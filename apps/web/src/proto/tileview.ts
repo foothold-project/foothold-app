@@ -2,7 +2,8 @@
 // 칸 하나 = 그 로봇 한 대: 서버 위치가 있으면 시안 3D 현장을 그 로봇 자리 · 방향에 두고 뒤 2.0 m(또는 정면) 시점, 없으면 시안 타일 그대로 바닥 점 위의 로봇만.
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
-import { STAND, ground } from '../screens/u4/go2view';
+import { STAND, ground, toStage } from '../screens/u4/go2view';
+import { tiltOf } from '../go2model';
 import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
 import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';
 import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
@@ -12,6 +13,8 @@ export type TileLook = {
   /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
   /** 부위 색(시안 hot: {FL_calf: 'hot'}) */ hot: Record<string, string>;
   /** 서버 관절 12 개(go2model JOINTS 순서 · 새 값일 때만). 있으면 걷기 기록 대신 이것 */ q?: number[] | null;
+  /** 몸 자세(robot_info.quaternion wxyz · go2model go2Pose). 관절(q)과 함께일 때만 몸을 앞뒤 · 옆으로 기울임(방향 yaw 는 뺌 · 로봇 탭 go2view setTilt 와 같은 규칙) */ tilt?: number[] | null;
+  /** 발밑 바닥 윗면 높이(m · 현장 위면 siteFloorY · 없으면 0) */ floor?: number;
   /** 시뮬 영상 칸이 있으면 이것을 먼저 그린다 */ video?: HTMLVideoElement | HTMLCanvasElement | null;
   /** 멈춘 로봇 바닥 표시(시안 u5_1 pad()): 충전 = 초록 고리 두 겹 · 점검 = 회색 네모 두 겹. 점 바닥(임무 밖)일 때만 */ pad?: TilePad;
   /** 숨 쉬듯 몸통이 아주 작게 오르내림: 임무 전 시뮬 로봇만(실기 · 데모는 실제 자세만) */ breathe?: boolean;
@@ -31,7 +34,8 @@ export function flyCam(k: number, to: THREE.Vector3, look: THREE.Vector3) {
 export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
-type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null };
+type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
+  /** 발밑 현장 바닥 높이(로봇이 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: { x: number; z: number; y: number } };
 /** 붙잡은 시점의 돌림 몫(mai 18:18 (3)): 현장은 -rot 로 돌므로 카메라 둘레 각에 -(rot - rot0) 를 더하면 땅에서 본 시점 각도가 그대로 */
 export const heldAz = (rot: number, rot0: number) => -(rot - rot0);
 /** 서버 위치 · yaw 를 부드럽게 따라감(시안 site3d.js 돌기 곡선: 한 프레임에 남은 차 × dt × 6 · 방향은 짧은 쪽). 5 m 넘게 뛰면(다시 잡힘) 바로 옮김.
@@ -136,18 +140,48 @@ export function feetUp(b: Body) {
   for (const L of ['FR', 'FL', 'RR', 'RL']) { const c = b.joints[`${L}_calf`]; if (c) box.expandByObject(c.o, true); }
   return box.isEmpty() ? 0 : -box.min.y;
 }
+/** 현장 바닥(땅 · 길 · 포장 · 둑 바닥) 이름. 금지 바닥 표시(fk_nogo_floor · 투명) · 건물 · 설비는 발 디딤이 아님 */
+const FLOOR_NAME = /^fk_(ground|road|pave|dikefloor)/;
+const floorOf = (o: THREE.Object3D | null) => { for (let n = o; n; n = n.parent) if (FLOOR_NAME.test(n.name)) return true; return false; };
+const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0));
+/** 로봇 자리(무대 원점) 바로 아래 현장 바닥 윗면 높이(m). 공장 터 glb 의 길 윗면 0.10 · 포장 0.06 · 둑 바닥 0.07 (팀장 12/01 00:09 「발이 바닥 아래」:
+ *  로봇 최저점을 y = 0 에 두면 판 안에 묻힘). 바닥이 없으면 0 */
+const floors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();   // 현장마다 바닥 메시만 한 번 모음(건물 · 설비 삼각형은 재지 않음)
+export function siteFloorY(world: THREE.Object3D) {
+  let list = floors.get(world);
+  if (!list?.length) { list = []; world.traverse((o) => { if ((o as THREE.Mesh).isMesh && floorOf(o)) list!.push(o); }); if (list.length) floors.set(world, list); }
+  world.updateMatrixWorld(true);
+  down.ray.origin.set(0, 5, 0); down.far = 10;
+  const hit = down.intersectObjects(list, false).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent);
+  return hit ? hit.point.y : 0;
+}
+/** 몸 기울기(wxyz)를 모형 뿌리에: 엉덩이 넷 가운데를 기울이기 전 자리(x · z)에 두고 앞뒤 · 옆만 돌림(방향은 바닥 · 현장이 맡음). 높이는 뒤에 바닥 맞춤 */
+function tiltRoot(b: Body, wxyz: readonly number[]) {
+  const hips = ['FR', 'FL', 'RR', 'RL'].map((L) => b.joints[`${L}_hip`]?.o).filter((o): o is THREE.Object3D => !!o);
+  const mid = () => { b.root.updateMatrixWorld(true); return hips.reduce((a, o) => a.add(o.getWorldPosition(new THREE.Vector3())), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, hips.length)); };
+  const c0 = mid();
+  b.root.quaternion.copy(toStage(tiltOf(wxyz)));
+  const c1 = mid();
+  b.root.position.x += c0.x - c1.x; b.root.position.z += c0.z - c1.z;
+}
 /** 칸 하나의 몸 자세 + 바닥 맞춤(팀장 20:51 «발이 바닥에 묻힌다»: 전에는 높이를 흔들림 값으로 덮어써 모형 높이가 사라졌다).
- *  서버 관절 > 걷기 기록(실제로 움직일 때만) > 엎드림 > 선 자세. 흔들림은 위로만(발이 바닥 아래로 가지 않게) */
-export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | 'breathe'>, walk: Walk | null, t: number, keep?: Map<string, number>) {
+ *  서버 관절 > 걷기 기록(실제로 움직일 때만) > 엎드림 > 선 자세. 흔들림은 위로만(발이 바닥 아래로 가지 않게).
+ *  서버 관절이면 받은 몸 기울기(tilt)로 몸을 기울인 뒤 최저점을 바닥에(앉기 pitch -0.85 · 인사 -1.36: 수평으로 그리면 접은 뒷발이 뜨고 인사가 눕혀 보임 · 12/01 00:09).
+ *  floor = 발밑 바닥 윗면(현장 위) · 최저점이 그 높이에 */
+export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | 'breathe' | 'tilt' | 'floor'>, walk: Walk | null, t: number, keep?: Map<string, number>) {
   const at = (k: string, f: () => number) => { let y = keep?.get(k); if (y === undefined) { y = f(); keep?.set(k, y); } b.root.position.y = y; };
+  const base = (b.root.userData.tileBase ??= { x: b.root.position.x, z: b.root.position.z }) as { x: number; z: number };
+  b.root.quaternion.identity(); b.root.position.x = base.x; b.root.position.z = base.z;   // 지난 판 기울기를 풂(기울기 없는 갈래 · keep 높이는 수평 기준)
   if (look.q && look.q.length === 12) {
     ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`)).forEach((n, i) => { const j = b.joints[n]; if (!j) return; j.o.rotation.copy(j.r0); j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += look.q![i] - STAND[i]; });
+    if (look.tilt && look.tilt.length === 4 && look.tilt.every(Number.isFinite)) tiltRoot(b, look.tilt);
     ground(b.root);   // 서버 자세는 엎드림 · 넘어짐일 수 있어 몸 전체 기준(로봇 탭 go2view 와 같음)
     if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2;   // 임무 전 시뮬 숨: 관절이 오는 시뮬도(GAP 64 · 전에는 관절 갈래에서 빠짐)
   } else if (look.walk && walk) {
     applyWalk(b, walk, t); b.root.position.y = feetUp(b) + 0.003 * (1 + Math.sin(t * 14));
   } else if (look.down) { applyDown(b); at('down', () => { ground(b.root); return b.root.position.y; }); }
   else { applyRest(b); at('rest', () => feetUp(b)); if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2; }
+  if (look.floor) b.root.position.y += look.floor;
   b.root.updateMatrixWorld(true);
 }
 
@@ -288,7 +322,10 @@ class Tiles {
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {
         this.paint(b, look);
-        poseBody(b, look, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
+        // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
+        if (ly.world && p && (!v.ground || Math.hypot(p.x - v.ground.x, p.z - v.ground.z) > 0.2)) v.ground = { x: p.x, z: p.z, y: siteFloorY(this.world) };
+        if (!ly.world) v.ground = undefined;
+        poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);
