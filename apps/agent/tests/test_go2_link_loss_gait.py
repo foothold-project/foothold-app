@@ -358,3 +358,82 @@ def test_unstopped_escalation_stop_move_3104_backs_off(monkeypatch):
         gaps = [b - a for a, b in zip(at, at[1:])]
         late = gaps[STOP_BACKOFF_AFTER-1:]
         assert all(g >= STOP_BACKOFF_S - 1e-9 for g in late), (at, gaps)
+
+
+# reviewer C3: 서버는 계속 말하는데 조종권만 링크 쪽으로 내려간 끊김 (입력 끊김 없이 sink 하강만). 1 s 시계가
+# 하강 때 켜지는지 본다 (입력 끊김 쪽 시계가 0.3 s 늦게 켜져 대신 잡지 않게, 시각 창으로 확인).
+
+def lease_link_drop(moving):
+    from test_go2_server_drive import rig as drive_rig, hold_for
+    from test_go2_feedback import low, sport
+    now, sink, normal, emergency, session, client, measured, frame = drive_rig()
+    hold_for(now, sink, session, measured, frame, (1.5, 0., 0.), .5)
+    feedback, count = session.feedback, [1000]
+    def feed():
+        count[0] += 1
+        feedback.lowstate(low(count[0], dq=1. if moving else 0.))
+        feedback.sportmodestate(sport(count[0], velocity=(.5, 0., 0.) if moving else (0., 0., 0.)))
+        feedback.consume(client)
+    normal.calls.clear()
+    emergency.calls.clear()
+    session.link_lost = True   # 조종권만 링크 쪽으로 내려감
+    client._emit(session.tick())
+    assert sink._gait_hold and not sink.latched
+    drop_at, stop_at = now(), None
+    for _ in range(40):   # 2 s: 서버 프레임은 계속 온다
+        now.value += .05
+        feed()
+        frame('cmd', lease_id='fake-lease', seq=session.last_seq+1, axes=[1.5, 0., 0.])
+        client._emit(session.tick())
+        sink.drain()
+        sink.check_watchdog()
+        if stop_at is None and ('StopMove', ()) in normal.calls + emergency.calls:
+            stop_at = now()
+            moving = False   # StopMove 를 먹고 선다
+    stops = [c for c in normal.calls + emergency.calls if c[0] == 'StopMove']
+    return sink, session, drop_at, stop_at, stops
+
+
+def test_lease_link_drop_server_talking_robot_moving_stop_move_once_and_latch():
+    sink, session, drop_at, stop_at, stops = lease_link_drop(True)
+    assert stops == [('StopMove', ())]
+    assert 1. <= stop_at - drop_at <= 1.1, (drop_at, stop_at)
+    assert sink.latched and sink.lock_notice == UNSTOPPED
+    assert session.core.latch and session.operator_stop and session.core.latch_cause == 'link_stop_unconfirmed'
+
+
+def test_lease_link_drop_server_talking_robot_stands_no_stop_move_no_latch():
+    sink, session, drop_at, stop_at, stops = lease_link_drop(False)
+    assert stops == [] and stop_at is None
+    assert not sink.latched and sink.lock_notice is None
+
+
+# reviewer 권장 U6/U10: 서버 침묵 → 다시 걷기 → 두 번째 침묵. 첫 침묵의 시계가 남아 두 번째에 일찍 잠그지 않는다.
+
+@pytest.mark.parametrize('first_moving', [False, True])
+def test_second_silence_does_not_stop_early_from_first_clock(monkeypatch, first_moving):
+    rig, sink = walking(monkeypatch)
+    robot_moves(rig, first_moving)
+    first_zero_at(rig, sink)
+    for _ in range(8):   # 첫 침묵 0.4 s (1 s 전에 서버가 돌아옴)
+        silent_step(rig, sink)
+    robot_moves(rig, True)
+    rig.cmd(0.)
+    for _ in range(4):   # 다시 걷기 (손 뗌 뒤 막대)
+        rig.clock.value += .05
+        rig.feed()
+        rig.cmd(1.5)
+        rig.client._emit(rig.session.tick())
+        sink.drain()
+        sink.check_watchdog()
+    assert stop_moves(rig) == [] and not sink.latched
+    rig.normal.calls.clear()
+    rig.emergency.calls.clear()
+    zero_at = first_zero_at(rig, sink)
+    stop_at = None
+    for _ in range(30):
+        silent_step(rig, sink)
+        if stop_moves(rig):
+            stop_at = rig.clock()
+            break
+    assert stop_at is not None and stop_at - zero_at >= 1., (zero_at, stop_at)

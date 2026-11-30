@@ -39,7 +39,9 @@ LATCH_REASONS = {
                       'action_requested posture_requested command_outside_table robot_stop '
                       'episode_changed reset_requested reset_finished sim_busy input_invalid '
                       'input_deadman audit_unavailable archive_blocked drive_command_rejected '
-                      'drive_frame_invalid drive_settings_changed'),
+                      'drive_frame_invalid drive_settings_changed '
+                      # 링크 끊김 Move(0) 뒤 1 s 에도 움직여 건 잠금 (agent sink._unstopped). 화면 문장은 결정 대기
+                      'link_stop_unconfirmed'),
 }
 
 
