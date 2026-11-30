@@ -123,6 +123,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const pickShown = picking && !m.open && !p;   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length ? scanNext(null) : null;
   const noLive = pool.every((r) => scanOff(r));   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
+  // 세션 없음(취소 · 끝난 뒤 포함) + 고른 로봇 연결 안 됨 = 처음 열 때와 같은 고르기 칸 · 섬 「로봇 연결 안 됨」 풀릴 때까지 · 「로봇 연결」(W141 · run4 남는 점 2 · C4)
+  const offIdle = !p && !m.open && m.prog !== undefined && !!robot && scanOff(robot);
+  useEffect(() => { if (offIdle) setPicking(true); }, [offIdle]);
   const choose = (r: Robot) => {
     if (scanOff(r)) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음
     setPicking(false); setSay(''); setPickWhy('');

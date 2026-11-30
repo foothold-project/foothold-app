@@ -358,3 +358,28 @@ describe('W139 새로고침 뒤 같은 스캔 화면', () => {
     expect(location.hash).toBe('#/map');
   });
 });
+
+// W141 (run4 남는 점 1 · 2 · 4): 「로봇 연결」 은 로봇 줄과 떨어짐 · 취소 뒤(연결 안 됨)도 처음 열 때와 같은 고르기 칸 · 꺼진 단추 커서 default
+describe('W141 스캔 고르기 칸 다듬기', () => {
+  const css = () => readFileSync(join(__dirname, '..', 'screens', 'u7', 'u7.css'), 'utf8');
+  it('1. 「로봇 연결」(고르기 칸 a.btnp) 위 틈 ≥ 16 px', () => {
+    const m = css().match(/\.u7 \.u7-scanpick>a\.btnp\{margin-top:(\d+)px\}/);
+    expect(m && Number(m[1])).toBeGreaterThanOrEqual(16);
+  });
+  it('2. 「버리고 취소」 뒤(연결 안 됨) → 「취소함」 → 고르기 칸 · 「로봇 연결」 · 섬 「로봇 연결 안 됨」 풀릴 때까지(data-persist)', async () => {
+    await openWith(STUCK(), [R('r-a', 'Go2-A', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
+    expect($('[data-scan-pick]')).toBeNull();   // 세션 중 = 고르기 없음
+    await discard();
+    expect(isle()).toBe('취소함');
+    expect($('[data-scan-pick]')).toBeTruthy();
+    expect([...box.querySelectorAll('[data-scan-pick] [data-scan-act="add"]')].map((x) => x.textContent)).toEqual(['로봇 연결']);
+    expect(off(start())).toBe(true);
+    await act(() => new Promise((r) => setTimeout(r, 6100))); await flush();
+    expect(isle()).toBe('로봇 연결 안 됨');
+    expect($('[data-scan-isle]')!.getAttribute('data-persist')).toBe('true');
+  }, 15000);
+  it('3. 꺼진 단추(aria-disabled) 커서 = default', () => {
+    expect(css()).toContain('.u7 [role=button][aria-disabled=true]{cursor:default}');
+  });
+});
