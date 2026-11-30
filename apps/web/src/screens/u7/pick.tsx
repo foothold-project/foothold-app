@@ -13,8 +13,8 @@ import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
 import { CloudPreview, type CloudFile } from './cloud-preview';
 import { mapName, mapText } from './map-names';
-import { Menu, shut } from '../mapscen';
 import { MetaSheet } from './vermeta';
+import { EmptyArt as Art } from '../../emptyart';
 import { AddFloor, FloorFlow, type FlowStep } from './floorflow';
 import type { Robot, User } from '../../fake';
 
@@ -91,8 +91,8 @@ const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; 
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
 /** 지도 없음 그림(팀장 12:29 · assets/art/empty/final map_dark · map_light 를 웹용 webp 로): 큰 빈 칸 · 층 줄 · 관리 줄 썸네일이 모두 같은 그림 */
-export const emptySrc = () => `./art/empty/map_${light() ? 'light' : 'dark'}.webp`;
-export const EmptyArt = ({ className }: { className?: string }) => <img className={className} src={emptySrc()} alt="" aria-hidden="true" draggable={false} data-empty-art />;
+/** 빈 상태 그림 = W64 생성 그림(emptyart · 절대 주소) 하나. 지도 탭은 map 그림 */
+export const EmptyArt = ({ className }: { className?: string }) => <Art kind="map" className={className} />;
 const EmptyThumb = () => <EmptyArt className="th-none-art" />;
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
@@ -341,8 +341,8 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
-            {x && <div className="u7-row-more" data-meta-menu onClick={(e) => e.stopPropagation()}><Menu label={ic(18, DOTS)} title="더 보기" end className="more u7-more">
-              <button type="button" className="btn" data-meta-edit onClick={(e) => { shut(e); setMeta({ v: x, where: `${mapName(cur.building.name, lang)} · ${mapName(f.name, lang)} · v${x.number}` }); }}>이름 · 메모 고치기</button></Menu></div>}
+            {x && <div className="u7-row-more" onClick={(e) => e.stopPropagation()}>
+              <button type="button" className="btns u7-row-meta" data-meta-edit onClick={() => setMeta({ v: x, where: `${mapName(cur.building.name, lang)} · ${mapName(f.name, lang)} · v${x.number}` })}>이름 · 메모</button></div>}
             {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</div>; })}</div>
         {floors.length >= 1 && <Stack floors={floors} sel={fl?.id} pick={setFid} />}
         <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12.5px', color: 'var(--mu2)', fontWeight: 600 }} data-legend>
