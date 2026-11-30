@@ -53,6 +53,26 @@ def robot_for_write(db, user, robot_id, fail, *, creating):
     return robot
 
 
+def add(db, user, scenario, version, robot, fail, memo=''):
+    """A new ACTIVE assignment (POST /assignments, and 임무 넘기기 for a receiving robot without one). The caller
+    checked user may write robot (robot_for_write)."""
+    require_assignable(db, version, fail, robot)
+    require_target(db, version, robot, fail)
+    live = db.scalars(select(Assignment).join(ScenarioVersion,
+        ScenarioVersion.id == Assignment.scenario_version_id).where(Assignment.org_id == user.org_id,
+            Assignment.robot_id == robot.id, ScenarioVersion.scenario_id == scenario.id,
+            Assignment.status.in_(['ACTIVE', 'PENDING'])))
+    if any(effective_version(db, db.get(ScenarioVersion, item.scenario_version_id), scenario).id == version.id for item in live):
+        fail(409, 'ASSIGNMENT_EXISTS', '이미 배정되었거나 결재를 기다리는 시나리오 판입니다.')
+    row = Assignment(org_id=user.org_id, scenario_version_id=version.id, robot_id=robot.id,
+        status='ACTIVE', memo=memo, created_by=user.id)
+    db.add(row)
+    db.flush()
+    record(db, user, row, 'ASSIGNMENT_CREATED')
+    db.flush()
+    return row
+
+
 def install(app, DB, Identity, fail, page):
     @app.get('/api/v1/assignments', response_model=C.AssignmentList)
     def listing(auth: Identity, db: DB, robot_id: UUID | None = None, status: C.AssignmentStatus | None = None, archived: bool = False,
@@ -85,20 +105,7 @@ def install(app, DB, Identity, fail, page):
         if version is None:
             fail(404, 'NOT_FOUND', '시나리오 판을 찾을 수 없습니다.')
         robot = robot_for_write(db, user, body.robot_id, fail, creating=True)
-        require_assignable(db, version, fail, robot)
-        require_target(db, version, robot, fail)
-        live = db.scalars(select(Assignment).join(ScenarioVersion,
-            ScenarioVersion.id == Assignment.scenario_version_id).where(Assignment.org_id == user.org_id,
-                Assignment.robot_id == body.robot_id, ScenarioVersion.scenario_id == scenario.id,
-                Assignment.status.in_(['ACTIVE', 'PENDING'])))
-        if any(effective_version(db, db.get(ScenarioVersion, item.scenario_version_id), scenario).id == version.id for item in live):
-            fail(409, 'ASSIGNMENT_EXISTS', '이미 배정되었거나 결재를 기다리는 시나리오 판입니다.')
-        row = Assignment(org_id=user.org_id, scenario_version_id=version.id, robot_id=body.robot_id,
-            status='ACTIVE', memo=body.memo, created_by=user.id)
-        db.add(row)
-        db.flush()
-        record(db, user, row, 'ASSIGNMENT_CREATED')
-        db.flush()
+        row = add(db, user, scenario, version, robot, fail, body.memo)
         return idempotency.finish(receipt, assignment_objects(db, [row])[0])
 
     @app.delete('/api/v1/assignments/{assignment_id}', status_code=204)

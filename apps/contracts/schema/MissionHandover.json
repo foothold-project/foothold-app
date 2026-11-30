@@ -2,7 +2,7 @@
   "$id": "fh-app/1/MissionHandover",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는\nRUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.",
+  "description": "202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는\nRUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.\nRUN_HANDOVER · RUN_HANDOVER_RECEIVED data 에는 return_code 도 있다: null = 넘긴 로봇에 return 을 보냄,\n아니면 보내지 못한 까닭 (LEASE_MISMATCH · RUN_MOVING 등, 그 사이 사람이 조종권을 놓았거나 움직임).",
   "properties": {
     "from_robot_id": {
       "format": "uuid",

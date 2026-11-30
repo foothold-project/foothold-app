@@ -189,6 +189,7 @@ class Scheduler:
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
+        self.handovers = {}  # 임무 넘기기 id -> callback(state, code): a start machine that is not a slot (handover.py)
 
     async def tick(self):
         at = self.clock()
@@ -198,6 +199,7 @@ class Scheduler:
             outcomes += self.begin(item, at)
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
+        outcomes = [o for o in outcomes if not self.handed(o)]
         for item in await asyncio.to_thread(started, self.factory, self.org_id, at):
             outcomes += self.watch(item, at)
         if outcomes:
@@ -220,31 +222,52 @@ class Scheduler:
 
     # -- start state machine (GRANT -> START -> RESULT) --
 
-    def begin(self, item, at):
-        rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
+    def unready(self, rid):
+        """Why the server cannot start a run on this robot now ((state, code)), or None. Also the 임무 넘기기
+        receiving-robot gate (handover.py), so a handover target waits for nothing a slot would not."""
+        rt = self.rt
         peer = rt.agents.get(rid)
         if peer is None or peer.closing or rt.clock() - peer.auth_checked > .5:
-            return [(slot_id, 'MISSED', 'ROBOT_OFFLINE')]
+            return 'MISSED', 'ROBOT_OFFLINE'
         if not peer.simulation and not self.real_enabled:
-            return [(slot_id, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')]
+            return 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED'
         if rt.owner_uncertain or getattr(rt, 'failed', False):
-            return [(slot_id, 'MISSED', 'SERVER_BUSY')]
+            return 'MISSED', 'SERVER_BUSY'
         r = rt.arbiter.robot(rid)
         if (r.holder and r.holder.holder_type == 'USER') or r.request or r.transfer:
-            return [(slot_id, 'SKIPPED', 'LEASE_HELD')]  # a person holds or is getting control: never wait
+            return 'SKIPPED', 'LEASE_HELD'  # a person holds or is getting control: never wait
         reported = peer.state.get('reported_run')
         if r.holder or (reported and reported.get('status') not in TERMINAL) or rid in rt.scheduled_runs:
-            return [(slot_id, 'SKIPPED', 'RUN_ACTIVE')]
+            return 'SKIPPED', 'RUN_ACTIVE'
         fresh = 0 <= rt.clock() - peer.state_received_at <= .5
         if not fresh or peer.state.get('latched') is not False:
-            return [(slot_id, 'SKIPPED', 'STOP_LATCHED')]  # only a person unlocks (SF-02); never auto-resume
+            return 'SKIPPED', 'STOP_LATCHED'  # only a person unlocks (SF-02); never auto-resume
         if peer.state.get('safety_reason') is not None:
-            return [(slot_id, 'SKIPPED', 'SAFETY_STOP')]
+            return 'SKIPPED', 'SAFETY_STOP'
+        return None
+
+    def begin(self, item, at):
+        rt, rid, slot_id = self.rt, item['robot_id'], item['slot_id']
+        blocked = self.unready(rid)
+        if blocked is not None:
+            return [(slot_id, *blocked)]
+        r = rt.arbiter.robot(rid)
         rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
         self.pending[slot_id] = dict(item, phase='GRANT', lease=None, ref=r.stop_ref,  # our own STOP's ref
                                      deadline=at + timedelta(seconds=START_TIMEOUT_S))
         return [(slot_id, 'STARTING', None)]
+
+    def handed(self, outcome):
+        """임무 넘기기: the start machine is a slot's, but the outcome goes to its own callback, never a slot row."""
+        slot_id, state, code = outcome
+        done = self.handovers.get(slot_id)
+        if done is None:
+            return False
+        if state != 'STARTING':
+            self.handovers.pop(slot_id)
+            done(state, code)
+        return True
 
     def _end(self, slot_id, p, state, code):
         self.pending.pop(slot_id, None)
@@ -298,7 +321,8 @@ class Scheduler:
                 body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),
                     scenario_id=p['scenario_id'], scenario_version=p['scenario_version'], floor_id=p['floor_id'],
-                    map_version_id=p['map_version_id'], assignment_id=p['assignment_id']).model_dump(mode='json')
+                    map_version_id=p['map_version_id'], assignment_id=p['assignment_id'],
+                    start_from=p.get('start_from')).model_dump(mode='json')
                 if rt.blocked_agent_control(peer, body):
                     return self._end(slot_id, p, 'SKIPPED', 'RUN_NOT_ALLOWED')
                 rt.put(peer, body)

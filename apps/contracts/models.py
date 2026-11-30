@@ -4768,7 +4768,8 @@ HandoverRejectCode = Literal['HANDOVER_SELF', 'HANDOVER_FORBIDDEN', 'HANDOVER_NO
 class MissionHandoverRequest(Contract):
     """POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).
     거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·
-    409 HANDOVER_NOT_CONTROLLER · 409 HANDOVER_NO_MISSION (돌고 있는 임무 · 남은 지점 없음, 여러 층 임무) ·
+    409 HANDOVER_NOT_CONTROLLER · 409 HANDOVER_NO_MISSION (돌고 있는 임무 · 남은 지점 없음, 여러 층 임무,
+    detail.reason HANDOVER_PENDING: 이 로봇의 넘기기가 이미 진행 중) ·
     409 HANDOVER_TARGET_OFFLINE · 409 HANDOVER_TARGET_BUSY (detail.reason: LEASE_HELD · RUN_ACTIVE · STOP_LATCHED ·
     SAFETY_STOP · REAL_ROBOT_DISABLED) · 409 HANDOVER_TARGET_BATTERY (detail.battery_pct, 모름이면 null) ·
     409 HANDOVER_TARGET_MAP (지금 층 · 지도 판이 다르거나 모름). 넘긴 로봇의 return 관문 (RUN_MOVING 등) 은 그 코드 그대로."""
@@ -4778,7 +4779,9 @@ class MissionHandoverRequest(Contract):
 
 class MissionHandover(Contract):
     """202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는
-    RUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수."""
+    RUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.
+    RUN_HANDOVER · RUN_HANDOVER_RECEIVED data 에는 return_code 도 있다: null = 넘긴 로봇에 return 을 보냄,
+    아니면 보내지 못한 까닭 (LEASE_MISMATCH · RUN_MOVING 등, 그 사이 사람이 조종권을 놓았거나 움직임)."""
     handover_id: UUID
     from_robot_id: UUID
     to_robot_id: UUID
