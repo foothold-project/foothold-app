@@ -508,3 +508,38 @@ def test_r2_p2_retry_before_any_upload_is_404(setup):
     session = start(s)['session_id']
     r = http.post(P + f'/robots/{rid}/slam/{session}/post/retry', headers=headers)
     assert r.status_code == 404 and r.json()['error']['code'] == 'SLAM_POST_NOT_FOUND', r.text
+
+
+def test_publish_of_largest_outputs_finishes_inside_the_idle_transaction_limit(setup, tmp_path):
+    """12/01: idle_in_transaction_session_timeout 30 s must not cut a map publish.
+
+    publish_job reads/hashes/writes the outputs while holding the org lock. Use the
+    largest files it accepts (MAX_MODEL each for points.glb and splat.splat; real
+    GLIM outputs so far are 0.9-1.2 MB GLB and 4.5-6.9 MB splat).
+    """
+    np = pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    from apps.server.fh_server.map_files import MAX_MODEL
+    def worker(root):
+        W.run_all(root)
+        for folder in (Path(root) / 'slam-post').iterdir():
+            job = J.read(folder) if folder.is_dir() else None
+            if job and job['state'] == 'DONE':
+                glb = folder / 'out' / 'points.glb'
+                glb.write_bytes(glb.read_bytes().ljust(MAX_MODEL, b' '))
+                (folder / 'out' / 'splat.splat').write_bytes(os.urandom(MAX_MODEL))
+                job['stages']['SPLAT'], job['splat'] = 'DONE', dict(status='DONE', gaussians=MAX_MODEL // 32)
+                J.write_json(folder / 'job.json', job)
+        return True
+    s = setup
+    http, headers, floor, rid, rt, peer, _ = s
+    http.app.state.slam_post_spawn = worker
+    session = start(s)['session_id']
+    assert action(s, 'save', session).status_code == 202
+    started = time.monotonic()
+    _upload_dump(http, rid, session, dump_files(tmp_path, np))
+    job = http.get(P + f'/robots/{rid}/slam/{session}/post', headers=headers).json()
+    print('publish_with_largest_outputs_s', round(time.monotonic() - started, 2))
+    assert job['state'] == 'DONE' and job['map_version_id'], job
+    version = http.get(P + f"/map-versions/{job['map_version_id']}", headers=auth(http)).json()
+    assert version['model_sha256'] and version['splat_sha256']
