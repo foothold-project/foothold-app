@@ -170,22 +170,25 @@ export type IslandTone = 'stop' | 'warn' | 'caution' | 'lease' | 'done';
 export type IslandNote = { tone: IslandTone; title: string; sub?: string; ms?: number; bell?: boolean };
 /** 넘기기 완료 같은 끝난 일 알림이 펼친 채 머무는 시간(승인 그림 s7_alert_kinds 「4 초 펼친 뒤 사라짐」) */
 export const ISLAND_DONE_MS = 4000;
+/** 한 번 일어난 경고(넘기기 실패 · 결과 모름 등 풀릴 상태가 없는 것)가 펼친 채 머무는 시간 · 종에도 남김 */
+export const ISLAND_WARN_MS = 8000;
 /** 주의가 펼친 채 머무는 시간 · 그 뒤 알약(승인 그림 「6 초 펼친 뒤 알약으로 줄어 남음」) */
 export const ISLAND_CAUTION_MS = 6000;
-type IslePush = IslandNote & { robot: string };
+type IslePush = IslandNote & { robots: string[] };
 const isleSubs = new Set<(p: IslePush) => void>();
 /** 종에 남긴 섬 알림(서버 알림과 따로 · 이 브라우저에서만 · 새로 고치면 사라짐) */
 export type LocalBell = { id: string; robot: string; title: string; sub: string; at: number; read: boolean };
 let bellLocal: LocalBell[] = [], bellSeq = 0;
 const bellSubs = new Set<() => void>();
 const bellBump = () => bellSubs.forEach((f) => f());
-/** 섬 알림 넣기(한 곳): 그 로봇 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
+/** 섬 알림 넣기(한 곳): 그 로봇(들 · 넘기기는 넘긴 · 받은 두 로봇) 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
  *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로 가는 중' }) */
-export function pushIsland(robot: string, note: IslandNote) {
+export function pushIsland(robot: string | string[], note: IslandNote) {
   if (!note.title) return;
-  isleSubs.forEach((f) => f({ ...note, robot }));
+  const robots = typeof robot === 'string' ? [robot] : robot;
+  isleSubs.forEach((f) => f({ ...note, robots }));
   if (note.bell ?? note.tone === 'done') {
-    bellLocal = [{ id: `isle-${++bellSeq}`, robot, title: note.title, sub: note.sub ?? '', at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
+    bellLocal = [{ id: `isle-${++bellSeq}`, robot: robots[0], title: note.title, sub: note.sub ?? '', at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
     bellBump();
   }
 }
@@ -193,7 +196,7 @@ export function pushIsland(robot: string, note: IslandNote) {
 export function useIslandPush(robot: string, f: (n: IslandNote) => void) {
   const cb = useRef(f); cb.current = f;
   useEffect(() => {
-    const on = (p: IslePush) => { if (p.robot === robot) cb.current(p); };
+    const on = (p: IslePush) => { if (p.robots.includes(robot)) cb.current(p); };
     isleSubs.add(on); return () => { isleSubs.delete(on); };
   }, [robot]);
 }

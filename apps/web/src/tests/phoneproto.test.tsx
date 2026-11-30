@@ -67,6 +67,9 @@ describe('폰 로그인 = 시안 u13_1', () => {
     expect(main.querySelector('button.link[data-pw-link]')!.textContent).toBe('비밀번호 바꾸기');
     expect(main.querySelector('[data-account-ask]')!.textContent).toBe('계정은 총괄에게 요청하세요');
     expect(box.querySelector('.fh-login, .btn, .fh-field, [data-pw-eye]')).toBeNull();
+    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(어둠 기본)
+    const logo = main.querySelector('.u13-logo [data-brand-box][data-brand-lit]')!;
+    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt')]).toEqual(['dark', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', 'FOOTHOLD']);
   });
 
   it('동작 그대로: 같은 요청 본문 · 서버 401 은 두 칸 .bad + 오류 한 줄 .msg.err · 초점 아이디', async () => {

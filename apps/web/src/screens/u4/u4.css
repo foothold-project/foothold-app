@@ -573,3 +573,20 @@
 /* 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 칸 · 큰 보기 = 동작 단추 줄 위 가운데 */
 .u4 .right[data-u4-zoom] .deck .zinfo{position:absolute;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .u4 .foot [data-u4-qr-wait],.u4 .foot [data-u4-whyb],.u4 .foot [data-u4-sim-pose]{white-space:nowrap}
+/* W108 받을 로봇 고르기(시안 s6_hand_pick): 줄 = 이름 · 상태 · 배터리 막대 · % · 거리 · 고름 점 */
+.u4 .hpick .hsub{font-size:13px;margin:6px 0 20px}
+.u4 .hpick .hhead,.u4 .hpick .hrow{display:grid;grid-template-columns:84px 64px 1fr 60px 124px 20px;column-gap:12px;align-items:center}
+.u4 .hpick .hhead{padding:0 18px 8px;font-size:11.5px;font-weight:700;opacity:.65}.u4 .hpick .hhead span:nth-child(3){grid-column:span 2}.u4 .hpick .hhead span:nth-child(4){text-align:right}
+.u4 .hpick .hrows{display:flex;flex-direction:column;gap:8px}
+.u4 .hpick .hrow{height:56px;padding:0 16px;box-sizing:border-box;border-radius:12px;background:rgba(255,255,255,.8);border:2px solid transparent;font-size:14px;cursor:pointer}
+.u4 .hpick .hrow>span:nth-child(2){font-size:13px}.u4 .hpick .hpct,.u4 .hpick .hdist{text-align:right;white-space:nowrap}
+.u4 .hpick .hrow.on{border-color:#00c389}
+.u4 .hpick .hrow[data-hand-other]{opacity:.5;cursor:default}
+.u4 .hpick .hrow[aria-disabled="true"]:not([data-hand-other]){cursor:default}
+.u4 .hpick .hbar{height:8px;border-radius:4px;background:rgba(0,0,0,.1);overflow:hidden}.u4 .hpick .hbar i{display:block;height:100%;border-radius:4px;background:#00a877}
+.u4 .hpick .hdot{width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(0,0,0,.35)}.u4 .hpick .hrow.on .hdot{border:5px solid #00c389;background:#fff}
+.u4 .hpick .hbtns{margin-top:10px}.u4 .hpick .hbtns>button:disabled{opacity:.55;cursor:default}
+.u4 .hpick .hfoot{text-align:center;font-size:12.5px;margin:14px 0 0}
+.u4 .hpick .hnone{padding:24px 0;text-align:center;font-weight:700}
+.u4 .modal .hwhy{margin:12px 0 0;font-size:13px;font-weight:700;color:#d93b3b}
+.u4 .endopts>button:disabled{opacity:.5;cursor:default}
