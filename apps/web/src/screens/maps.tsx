@@ -7,14 +7,13 @@ import { mapName, placeLabel } from './u7/map-names';
 import { keptMission } from './missiontab';
 import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
-import { DemoSite3D } from './u7/site3d';
 import { Empty } from '../empty';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, Scenario, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
-import { FactoryImage, MapFrame, MapImage } from '../mapframe';
+import { MapFrame, MapImage } from '../mapframe';
 import { leaving } from '../menu';
 import { Chip, inApp, type Ctx, type Dash } from '../screens';
 import { Compare, Rollback } from './mapdiff';
@@ -28,7 +27,7 @@ import { TerrainLink, VoxelUpload, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
 import { ScanScreen } from './u7/scan';
 import { UploadScreen } from './u7/upload';
-import { CUBE, EDIT as PEN, HIST, LAYERS, PickU7, ic, light, tagOf } from './u7/pick';
+import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, ic, light, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
 import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
@@ -50,15 +49,15 @@ const scenRun = (x: Scenario, places: Place[], vers: Record<string, MapVersion>)
 };
 /** 판 그림 + 저장된 요소(구역·지점·연결점·지우개·벽 선). 그림을 못 받으면 칸 안 글 + 다시 불러오기 */
 export type Layers = Record<'zones' | 'waypoints' | 'connectors' | 'edits', boolean>;
-export function MapView({ v, fill, terrain, show, demo, children }: { v: MapVersion; fill?: boolean; terrain?: boolean; show?: Layers; demo?: boolean; children?: ReactNode }) {
+export function MapView({ v, fill, terrain, show, children }: { v: MapVersion; fill?: boolean; terrain?: boolean; show?: Layers; children?: ReactNode }) {
   const framing = useFit(v), f = show ? { zones: show.zones ? v.features.zones : [], waypoints: show.waypoints ? v.features.waypoints : [], connectors: show.connectors ? v.features.connectors : [], edits: show.edits ? v.features.edits : [] } : v.features;
   // 지형은 바닥 전체가 작업 공간이다. 물체 하나의 벽 범위로 잘라 시작하지 않는다.
   if (terrain) framing.fit = framing.full;
   const [at, setAt] = useState<'wait' | 'ok' | 'bad'>('wait'), [n, setN] = useState(0);
   // fill = 지도·시나리오 틀(.mx-map)을 꽉 채움 — 확대 단추는 지도 오른쪽 아래 겹침, 불러오기·실패 글은 지도 아래쪽 띠
   if (fill) return <>
-    <MapFrame {...framing} photo={demo ? null : v} noScale={demo} at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="지도" data-map style={{ display: 'block', width: '100%', height: '100%' }}>
-      <MapImage key={n} id={v.id} width={v.width} height={v.height} onLoad={() => setAt('ok')} onError={() => setAt('bad')} />{demo && <FactoryImage v={v} />}
+    <MapFrame {...framing} photo={v} at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="지도" data-map style={{ display: 'block', width: '100%', height: '100%' }}>
+      <MapImage key={n} id={v.id} width={v.width} height={v.height} onLoad={() => setAt('ok')} onError={() => setAt('bad')} />
       <Shapes v={v} f={f} />{children}
     </MapFrame>
     {at !== 'ok' && <div className="mx-over" style={{ top: 'auto', bottom: 48 }}>
@@ -67,8 +66,8 @@ export function MapView({ v, fill, terrain, show, demo, children }: { v: MapVers
         <button type="button" className="btn" onClick={() => { setAt('wait'); setN(n + 1); }}>다시 불러오기</button></div>}</div>}
   </>;
   return <div>
-      <MapFrame {...framing} photo={demo ? null : v} noScale={demo} role="img" aria-label="지도" data-map style={{ display: 'block', width: '100%', maxHeight: '60vh', borderRadius: 8 }}>
-        <MapImage key={n} id={v.id} width={v.width} height={v.height} onLoad={() => setAt('ok')} onError={() => setAt('bad')} />{demo && <FactoryImage v={v} />}
+      <MapFrame {...framing} photo={v} role="img" aria-label="지도" data-map style={{ display: 'block', width: '100%', maxHeight: '60vh', borderRadius: 8 }}>
+        <MapImage key={n} id={v.id} width={v.width} height={v.height} onLoad={() => setAt('ok')} onError={() => setAt('bad')} />
         <Shapes v={v} f={v.features} />
       </MapFrame>
     {at === 'wait' && <p className="lv-note" role="status">지도 그림을 불러오는 중…</p>}
@@ -107,15 +106,15 @@ const IN_USE: Partial<Record<Kind, string>> = {
 /** 데모(SIM) 현장의 지도 · 장소 저장은 서버가 409 SIM_PLACE_BY_TERRAIN 로 막는다 · 날것 대신 이 한 줄 */
 /** 「지나온 경로」 켜기를 막는 까닭(서버가 로봇이 지나온 길 기록을 아직 주지 않음) */
 export const TRAIL_WHY = '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.';
-export const SIM_SAVE = '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
+export const SIM_SAVE = '데모 현장 지도 판은 서버에서 아직 바꿀 수 없습니다. 판 편집 · 올리기 · 되돌리기는 실제 현장만 됩니다.';
 /** 같은 층 번호가 이미 있음(현장 층 추가 409 · A1) */
 export const FLOOR_EXISTS = '이 현장에 같은 층 번호가 이미 있습니다. 다른 층 번호를 넣으세요.';
 /** 409 뒤 다시 받은 현장에 같은 번호 새 층이 다른 이름으로 생김(다른 사람이 만듦) · 그 층으로 잇지 않음(A1 낮음 A7) */
 export const floorTaken = (name: string) => `이 층 번호에 방금 다른 이름의 층 「${name}」 이 만들어졌습니다. 그 층을 쓰려면 목록에서 고르고, 아니면 다른 층 번호를 넣으세요.`;
-export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? SIM_SAVE : e.code === 'FLOOR_LEVEL_EXISTS' ? FLOOR_EXISTS : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
+export const placeFail = (e: ApiFail, k: Kind) => (e.code === 'SIM_PLACE_BY_TERRAIN' ? e.message || SIM_SAVE : e.code === 'FLOOR_LEVEL_EXISTS' ? FLOOR_EXISTS : e.code === 'RESOURCE_IN_USE' && IN_USE[k] ? IN_USE[k] : e.status === 404 ? `이 ${OBJ[k]} 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.` : trashFail(e));
 
 /** 고치기 칸: 새로 만들기(parent) 또는 이름 바꾸기(id). 층은 층 번호(지하 1층 = -1)도 */
-type Form = { kind: Kind; id?: string; parent?: string; title: string; name: string; level: string };
+type Form = { kind: Kind; id?: string; parent?: string; title: string; at?: string; name: string; level: string };
 
 
 /** 지도 탭(03 §5.6): ① 지도 고르기(건물 카드) → ② 그 건물 1층(가운데 지도 + 오른쪽 지도 요소, 위 줄 층 단추) → ⑤ 지도 편집. 시나리오는 없다(RB-MAP-NO-SCEN 11-18 — 시뮬 탭만).
@@ -124,10 +123,10 @@ type Form = { kind: Kind; id?: string; parent?: string; title: string; name: str
 export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
   const lang = useLang();
   const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel);
-  // 지도 탭 = 실기 장소만, 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11 — 시나리오는 실기·시뮬 같은 것을 시뮬 탭에서 고친다). 이름으로 거르지 않음 — 서버 purpose.
-  // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own)
+  // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
+  // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own · 데모 SIM 현장은 서버가 409 SIM_PLACE_BY_TERRAIN 으로 막아 지도 탭 관리에 넣지 않음)
   const own = (s: MapSite) => purposeOf(s) === purpose;
-  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.filter((s) => purposeOf(s) === 'REAL') } }), [t0.tree, t0.err]);
+  const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err]);
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
   const [pick, setPick] = useState(() => kept.d?.floor ?? keptPlan.floor), cur = places.find((p) => p.floor.id === pick);
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
@@ -175,24 +174,24 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   };
   // 장소 창(총괄·운영 관리자): 이름 바꾸기·삭제(휴지통으로)
   const tools = (kind: Kind, x: { id: string; name: string; level?: number }) => <span className="fh-row mx-acts">
-    <button type="button" className="btn" disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level })}>이름 바꾸기</button>
-    <button type="button" className="btn" disabled={busy} onClick={() => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); }}>삭제</button></span>;
+    <button type="button" className={sim ? 'btn' : 'btns'} disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level })}>이름 바꾸기</button>
+    <button type="button" className={sim ? 'btn' : 'btns'} disabled={busy} onClick={() => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); }}>삭제</button></span>;
 
   const [q, setQ] = useState(''), hit = (...s: string[]) => s.join(' ').toLowerCase().includes(q.trim().toLowerCase());
   const label = cur ? (lang === 'en' && !sim ? placeLabel(cur, lang) : `${cur.site.name} › ${cur.building.name} › ${cur.floor.name}`) : '';
   // 장소 창 — 지도 탭 «어느 층에?»는 층 고르기 + 장소·건물·층 만들기, 시뮬 탭 «장소 고치기»는 이름 바꾸기·삭제만(SIM-PAIR 11-09 — 시뮬 지도는 지도 탭 «+ 지형 만들기» 하나로만 생긴다)
   // 장소 창 아래칸(만들기·이름 바꾸기 칸, 삭제 확인, 안내) — 장소 창(placeBody)과 층 고치기 창(fixBody)이 같이 쓴다
   const edits = <div className="mx-dlg-foot">
-    {form && <form className="fh-form" onSubmit={submit} noValidate aria-label={form.title}>
-      <b>{form.title}</b>
-      <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={form.name} autoFocus onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-      {form.kind === 'floors' && <label className="fh-field"><span>층 번호(지하 1층 = -1)</span><input className="inp" inputMode="numeric" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} /></label>}
-      <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>저장</button><button type="button" className="btn" onClick={() => setForm(null)}>취소</button></div>
+    {form && <form className={sim ? 'fh-form' : 'fh-form u7-edit'} onSubmit={submit} noValidate aria-label={form.at ? `${form.title} · ${form.at}` : form.title} data-place-form={form.kind}>
+      <b>{form.title}{form.at && <span className="mu2" translate="no"> · {mapName(form.at, lang)}</span>}</b>
+      <label className={sim ? 'fh-field' : 'fh-field u7-register-field'}><span>이름</span><input className="inp" maxLength={128} value={form.name} autoFocus onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
+      {form.kind === 'floors' && <label className={sim ? 'fh-field' : 'fh-field u7-register-field'}><span>층 번호(지하 1층 = -1)</span><input className="inp" inputMode="numeric" value={form.level} onChange={(e) => setForm({ ...form, level: e.target.value })} /></label>}
+      <div className="fh-row"><button type="submit" className={sim ? 'btn pri' : 'btnp'} disabled={busy}>저장</button><button type="button" className={sim ? 'btn' : 'btns'} onClick={() => setForm(null)}>취소</button></div>
     </form>}
-    {ask && <div className="mx-ask" role="group" aria-label="확인">
-      <p><b>«{ask.name}» {OBJ[ask.kind]} 휴지통으로 옮길까요?</b> 휴지통에서 복원하거나 완전 삭제할 수 있습니다.</p>
-      <div className="fh-row"><button type="button" className="btn" onClick={() => setAsk(null)}>취소</button>
-        <button type="button" className="btn bad" disabled={busy} onClick={() => remove(ask)}>삭제</button></div>
+    {ask && <div className={sim ? 'mx-ask' : 'mx-ask u7-edit'} role="group" aria-label="확인" data-place-ask>
+      <p><b><span translate="no">«{mapName(ask.name, lang)}»</span> {OBJ[ask.kind]} 휴지통으로 옮길까요?</b> 휴지통에서 복원하거나 완전 삭제할 수 있습니다.</p>
+      <div className="fh-row"><button type="button" className={sim ? 'btn' : 'btns'} onClick={() => setAsk(null)}>취소</button>
+        <button type="button" className={sim ? 'btn bad' : 'btns u7-bad'} disabled={busy} onClick={() => remove(ask)}>삭제</button></div>
     </div>}
     <Note m={msg} />
     {t.err && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
@@ -205,10 +204,10 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     {places.length > 4 && <input className="inp" type="search" aria-label="장소 거르기" placeholder="장소·건물·층 이름으로 거르기" value={q} onChange={(e) => setQ(e.target.value)} />}
     <div className="mx-tree">{t.tree?.items.filter((s) => own(s) && (!q.trim() || s.buildings.some((b) => hit(s.name, b.name) || b.floors.some((f) => hit(s.name, b.name, f.name))) || hit(s.name))).map((s) => <div key={s.id} aria-label={`장소 ${s.name}`} className="mx-tsite">
       <div className="fh-row"><b className="fh-grow">{mapName(s.name, lang)}</b>{fixing('sites', s, s.buildings.every((b) => !b.floors.length))}
-        {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'buildings', parent: s.id, title: `${s.name} 에 새 건물` })}>+ 건물</button>}</div>
+        {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'buildings', parent: s.id, title: '새 건물', at: s.name })}>+ 건물</button>}</div>
       {s.buildings.filter((b) => !q.trim() || hit(s.name) || hit(s.name, b.name) || b.floors.some((f) => hit(s.name, b.name, f.name))).map((b) => <div key={b.id} className="mx-tbld">
         <div className="fh-row"><span className="fh-grow">{mapName(b.name, lang)}</span>{fixing('buildings', b, !b.floors.length)}
-          {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'floors', parent: b.id, title: `${s.name} ${b.name} 에 새 층` })}>+ 층</button>}</div>
+          {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'floors', parent: b.id, title: '새 층', at: b.name })}>+ 층</button>}</div>
         <ul className="fh-list" aria-label={`${b.name} 층`}>{b.floors.filter((f) => !q.trim() || hit(s.name, b.name, f.name)).map((f) => <li key={f.id} className="fh-row">
           <button type="button" onClick={() => choose(f.id, where ? make as Intent : null)}><span className="fh-grow">{mapName(f.name, lang)}</span>
             {f.approved_version_id ? <span className="lv-chip ok">지도 있음</span> : <span className="lv-chip">지도 없음</span>}</button>{fixing('floors', f)}</li>)}</ul>
@@ -255,18 +254,18 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const mk = (k: Make) => { setForm(null); setAsk(null); setMsg(null); setMake(k); };
   // u7_1 「+ 지도 만들기」 = 바로 시안 u7_6 (옛 «어느 층에?» 창 없음) · 층은 u7_6 머리줄 칩에서 고르면 그 층 화면의 u7_6 으로 이어진다
   // u7_1 「+ 파일 올리기」 = 시안 u7 틀 화면(옛 «어느 층에?» 창 없음) · 머리줄 층 칩이나 칸 안 목록으로 고르면 그 층의 올리기 화면 · 층이 없으면 칸 안에서 만든다
-  if (!sim && make === 'file') return <UploadScreen label={title} place={null} back={shut0} pick={(id) => choose(id, 'file')}
-    floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}>
-    <p className="lv-note mx-lead">지도 파일을 올릴 층을 고르세요. 없으면 «+ 장소»·«+ 건물»·«+ 층»으로 만듭니다.</p>{placeBody}
+  // 「기존 층에 지도 올리기」 = 시안 u7 층 줄(.frow)로 층 고르기 → 그 층의 올리기 화면(옛 장소 나무 · 펼침 목록 없음). 올리기 대상은 실제 현장(REAL)만: 서버가 SIM 장소 판 올리기를 409 로 막음
+  if (!sim && make === 'file') return <UploadScreen label={title} place={null} back={shut0}>
+    <FloorPick places={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')} vers={vers} pick={(id) => choose(id, 'file')} />
   </UploadScreen>;
   if (!sim && make === 'robot') return <ScanScreen place={null} back={shut0} toList={shut0} pick={(id) => choose(id, 'robot')}
     floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
   if (!sim) return <PickU7 admin={admin} maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
     ed={{ own, busy, edits: !make && edits,
-      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기 · ${x.name}`, name: x.name, level: x.level }),
+      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level }),
       del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
-      add: (kind, parent) => open(kind === 'sites' ? { kind, title: '새 장소' } : { kind, parent: parent!.id, title: `${parent!.name} 에 새 ${WHAT[kind]}` }) }}>
+      add: (kind, parent) => open(kind === 'sites' ? { kind, title: '새 장소' } : { kind, parent: parent!.id, title: `새 ${WHAT[kind]}`, at: parent!.name }) }}>
     {pop}
   </PickU7>;
   return <Chooser sim={sim} maker={maker} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} cancel={c.cancel}>
@@ -447,8 +446,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const sb = v?.slam_bundle && makers(user, robots).some((r) => r.id === v.slam_bundle!.robot_id) ? v.slam_bundle : null;
   // 실내 3D 모형(W3 MAP3D): 판에 model_sha256 이 있으면 «2D / 3D»(null = 없음 · 거절 → 2D 만). 404 면 2D 로 + 서버 까닭 한 줄
   // 데모 현장(지도 탭): 3D = 시안 공장 모형(서버 모형 유무와 상관없이 · u7/site3d). 실제 현장은 서버 모형(Map3D) 그대로
-  const demo3 = !sim && demoBoard(p.site, p.building);
-  const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && (!!model || demo3) && !editing && !cmp;
+  const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && !!model && !editing && !cmp;
   const splat = splatKey(v);
   const vox = voxelOf(v), [d3, setD3] = useState(false), [vu, setVu] = useState(open0 === 'voxel'), [vbusy, setVbusy] = useState(false), on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
   // 시뮬 탭(SIM-PAIR 11-09): 편집·새 지도 올리기·되돌리기 없음(지형 판은 «지형 만들기» 저장만 바꾼다), 짝 없는 시뮬 층은 안내.
@@ -470,7 +468,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       {drop && !editing && <div className="fh-row" role="group" aria-label="확인" data-drop><span>다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).</span>
         <button type="button" className="btn pri" onClick={() => { kept.d = null; setDrop(false); begin(); }}>버리고 편집</button>
         <button type="button" className="btn" onClick={() => setDrop(false)}>취소</button></div>}
-      {(model || (demo3 && v)) && !editing && !on3d && <span className="mx-seg" role="group" aria-label="2D·3D">
+      {model && !editing && !on3d && <span className="mx-seg" role="group" aria-label="2D·3D">
         <button type="button" className="btn" aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
         <button type="button" className="btn" aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></span>}
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
@@ -491,11 +489,10 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       <div className="mx-map">
         {v && cmp ? <div className="mx-scroll"><Compare key={v.id} v={v} list={list!} name={savedAs} cancel={cancel} gone={() => { setCmp(false); setDone({ text: '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.' }); reload(); }} />
             <div className="fh-row"><button type="button" className="btn" onClick={() => setCmp(false)}>비교 닫기</button></div></div>
-          : v && show3 && !on3d && demo3 ? <DemoSite3D key="site3d" nogo={lay.zones} robots={robots} floor={p.floor.id} vid={v.id} />
           : v && show3 && !on3d ? <Map3D key={v.id} v={v} robots={robots} missing={(why) => { setM3(false); setDone({ text: `${why || '이 층은 3D 모형이 없습니다.'} 2D 지도로 봅니다.` }); }} />
           : v && on3d ? (vox ? <VoxelView key={v.id} v={v} cancel={cancel} /> : <SlamSavedView key={v.id} robot={sb!.robot_id} session={sb!.session_id} cancel={cancel} />)
           : v ? <>
-            <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined} demo={!sim && demoBoard(p.site, p.building)}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
+            <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
             {left && splat && <MapSplat key={splat} version={v.id} />}
           </>
           : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
@@ -557,7 +554,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(3)} m / 칸`],
     ['점', NA], ['보정', NA], ['3D 모형', model ? '있음' : '없음'], ...(splat ? [['실사 표면 (3DGS)', '있음'] as [string, ReactNode]] : []),
     ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
-  const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
+  const flz = byLevel(p.building.floors), lays = v && !show3 && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>
     {/* D14: 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층 · 아래로 갈수록 한 칸 안쪽). 「전체 층 겹쳐 보기」 는 뺌(팀장 11/29) */}
@@ -581,7 +578,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
     {tg && now && <span className={tg[0]} style={{ height: '30px', fontSize: '13px' }}>{tg[1]} · v{now.number}</span>}
     <span style={{ marginLeft: 'auto' }} />
-    {(model || (demo3 && v)) && !on3d && <div className="seg2" role="group" aria-label="2D·3D">
+    {model && !on3d && <div className="seg2" role="group" aria-label="2D·3D">
       <button type="button" className={show3 ? '' : 'on'} aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
       <button type="button" className={show3 ? 'on' : ''} aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></div>}
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}

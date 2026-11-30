@@ -204,3 +204,43 @@
   .u7 select.u7-select option{min-height:38px;padding:8px 12px;border-radius:8px}
   .u7 select.u7-select option:is(:checked,:hover,:focus-visible){background:var(--acc-bg);color:var(--text)}
 }
+
+/* W51 새 현장 등록 오른쪽 미리 보기: 등록하면 왼쪽 목록에 들어갈 줄 · 첫 층 줄 · 다음 할 일 그림 */
+.u7 .u7-site-preview{display:flex;flex-direction:column;gap:14px;padding:24px;overflow:hidden}
+.u7 .u7-site-preview h2{margin:0;font-size:21px}
+.u7 .u7-site-preview>p{margin:-6px 0 0}
+.u7 .u7-site-preview .site{border:1px solid var(--accent);max-width:300px}
+.u7 .u7-site-preview .frow{max-width:620px}
+.u7 .u7-site-preview .u7-site-preview-art{position:relative;inset:auto;flex:1;min-height:0;border:0;background:none;box-shadow:none}
+.u7 .u7-site-preview .u7-site-preview-art .art{max-height:52%}
+/* W51 관리 칸 안 고치기 칸(＋ 건물 · ＋ 층 · 이름 바꾸기 · 휴지통 확인): 목록 아래에 붙어 굴러도 보임 · 시안 입력 · 단추 결 */
+.u7 [data-manage-edit] .mx-dlg-foot{position:sticky;bottom:-22px;margin:0 -20px -22px;padding:0 20px 18px;background:var(--panel,#121820)}
+.proto.light .u7 [data-manage-edit] .mx-dlg-foot{background:#FFFFFF}
+.u7 .u7-edit{display:flex;flex-direction:column;gap:12px;padding:16px 0 0;border-top:1px solid var(--line)}
+.u7 .u7-edit>b{font-size:16px}
+.u7 .u7-edit .fh-row{display:flex;gap:10px;align-items:center}
+.u7 .u7-edit .fh-row button{min-height:44px;padding:0 20px;font-size:14px}
+.u7 .u7-edit .fh-row .btnp{flex:1;max-width:320px}
+.u7 .u7-edit p{margin:0;line-height:1.55;font-size:13.5px}
+.u7 .u7-bad{color:var(--red);border-color:color-mix(in srgb,var(--red) 55%,transparent)}
+.u7 [data-fix] .btns{min-height:38px;padding:0 14px;font-size:13px}
+/* W51 「기존 층에 지도 올리기」 층 고르기 = 층 줄(.frow) */
+.u7 .u7-floor-pick{display:flex;flex-direction:column;gap:8px}
+.u7 .u7-floor-pick>p{margin:0 6px 6px;font-size:13.5px}
+.u7 .u7-floor-pick section{display:flex;flex-direction:column;gap:6px}
+.u7 .u7-floor-pick .frow{width:100%;border:1px solid var(--line)}
+.u7 .u7-floor-pick .frow:hover{border-color:var(--accent);background:var(--acc-bg)}
+.u7 .u7-floor-pick .frow .th{width:120px;height:72px}
+/* W51 층 올리기 칸(그림 · yaml · 3D 파일 폼): 시안 입력 · 단추 결(브라우저 기본 파일 칸 · 작은 단추 없음) */
+.u7[data-u7="u7_upload"] .fh-form{display:flex;flex-direction:column;gap:14px;max-width:760px}
+.u7[data-u7="u7_upload"] .fh-field{display:flex;flex-direction:column;gap:8px;font-weight:700;font-size:14px;color:var(--mu2)}
+.u7[data-u7="u7_upload"] .fh-field .inp{min-height:46px;padding:0 12px;font-size:15px;border-radius:12px}
+.u7[data-u7="u7_upload"] input[type=file].inp{padding:6px;display:flex;align-items:center;color:var(--mu2)}
+.u7[data-u7="u7_upload"] input[type=file]::file-selector-button{height:34px;margin-right:12px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:var(--btns,rgba(255,255,255,.07));color:var(--text);font:inherit;font-weight:700;cursor:pointer}
+.u7[data-u7="u7_upload"] .mx-seg{display:inline-flex;align-self:flex-start;gap:2px;padding:4px;border-radius:13px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.u7[data-u7="u7_upload"] .mx-seg .btn{height:36px;padding:0 18px;border-radius:10px;border:0;background:none;font-size:14px;font-weight:700;color:var(--mu2)}
+.u7[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#ffffff;color:#000000}
+.proto.light .u7[data-u7="u7_upload"] .mx-seg,.proto.light[data-u7="u7_upload"] .mx-seg{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
+.u7[data-u7="u7_upload"] .fh-row .btn{min-height:46px;padding:0 22px;font-size:14px;border-radius:14px}
+.u7[data-u7="u7_upload"] .fh-row .btn.pri{min-width:180px}

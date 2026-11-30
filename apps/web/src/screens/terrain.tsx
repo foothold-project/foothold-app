@@ -8,8 +8,11 @@ import { mapText } from './u7/map-names';
 import { simUrl } from '../simdrive';
 import { simWin } from '../simwin';
 import { toWorld } from '../simstart';
-import { Menu, shut } from './mapscen';
 import './mapscen.css';
+import '../proto/ui.pv.css';
+import '../proto/pc.pv.css';
+import '../proto/light.pv.css';
+import './u7/u7.css';
 import './terrain.css';
 
 const Terrain3D = lazy(() => import('./terrain3d'));   // three 는 3D 를 열 때만 받는다(첫 로딩 묶음 밖)
@@ -91,6 +94,9 @@ const KIND: Record<Kind, { name: string; make: () => Item; icon: ReactNode; hint
 type Tool = 'select' | Kind | 'spawn';
 const HINT3 = '물체를 끌어 바닥 위로 옮기고 둥근 손잡이로 돌립니다(R 15°) · 화살로 높이 · 빈 곳 끌기 = 카메라 돌리기, 오른쪽 끌기 = 이동, 휠 = 확대';
 const HINT: Record<'select' | 'spawn', string> = { select: '물체를 끌어 옮기고 둥근 손잡이로 돌립니다 · 방향키 5 cm(Shift 50 cm) · Delete 지우기', spawn: '판을 눌러 로봇 시작 위치를 정합니다' };
+/** 산 그림(지도 탭 관리 「지형 만들기」 칸과 같은 그림) */
+const MOUNT = <path d="m8 3 4 8 5-5 5 15H2L8 3z" />;
+const lightOn = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const IconTool = ({ d }: { d: ReactNode }) => <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">{d}</svg>;
 
 const snap = (v: number, by = 0.05) => +(Math.round(v / by) * by).toFixed(2);
@@ -291,89 +297,102 @@ export function Terrain() {
     <circle {...c} r={7 * px} className="tr-handle" />
     <circle {...c} r={18 * px} fill="transparent" style={{ cursor: 'grab' }} onPointerDown={(e) => grab(e, what, true)} /></g>; };
 
-  return <div className="mx tr" data-terrain>
-    <div className="mx-bar tr-bar">
-      <a className="btn" href="#/map" data-terrain-back>← 지도</a>
-      <h1>{server ? '시험 지형' : '새 시험 지형'}</h1>
-      <span className="fh-grow" />
-      <Menu label="내 지형" title="조직의 서버 지형과 이 브라우저의 임시본">
-        <button type="button" className="btn" data-terrain-new onClick={(e) => { open(blank()); shut(e); }}>+ 새 지형</button>
-        <p className="lv-note">서버 지형 · 저장할 때마다 위에서 본 지도도 만듭니다.</p>
-        {busy && <p className="lv-note" role="status" id="tr-busy" data-terrain-busy>서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.</p>}
-        <button type="button" className="btn" disabled={busy} aria-describedby={busy ? 'tr-busy' : undefined} onClick={() => serverTask(async () => {
+  // 지도 탭 「지형 만들기 → 새 시험 지형」 = 지도 탭과 같은 시안 u7 틀(팀장 11/30 02:43 · 9): 왼쪽 「내 지형」 카드 목록(맨 위 「＋ 새 지형」),
+  // 머리줄 = 뒤로 · 제목 · 저장 · 모의 실행, 아래 = 시작 지형 · 도구 · 크기 | 미리 보기 | 고른 것. 옛 「내 지형」 펼침(details) 없음
+  const removeLocal = (id: string) => {
+    try { localStorage.removeItem(keyOf(id)); localStorage.removeItem(baseKey(id)); delete bases.current[id]; if (localStorage.getItem(LAST) === id) localStorage.removeItem(LAST); } catch { /* 못 지우면 목록에 남음 */ }
+    setWipe('');
+    if (id === spec.id) open(blank()); else again((n) => n + 1);
+  };
+  return <div className={`proto${lightOn() ? ' light' : ''} u7 tr`} data-u7="u7_terrain" data-terrain>
+    <aside className="pane side tr-side" aria-label="내 지형">
+      <div className="row tr-side-head"><span className="ttl">내 지형</span>
+        <button type="button" className="btns" data-terrain-new onClick={() => open(blank())}><IconTool d={<><path d="M5 12h14" /><path d="M12 5v14" /></>} />새 지형</button></div>
+      <div className="tr-side-list">
+        {busy && <p className="mu2" role="status" id="tr-busy" data-terrain-busy>서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.</p>}
+        <div className="h3">서버 지형</div>
+        <ul className="tr-saved" aria-label="서버 지형">{remote.map((t) => <li key={t.spec.id} data-terrain-server={t.spec.id}>
+          <button type="button" className={`site${t.spec.id === spec.id ? ' on' : ''}`} aria-pressed={t.spec.id === spec.id} disabled={busy || !!t.archived_at} onClick={() => { void pull(t.spec.id); }}>
+            <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec.name}</span><small>{t.archived_at ? '휴지통' : `서버 저장본 · ${t.spec.size[0]}×${t.spec.size[1]} m`}</small></span></button>
+          {admin && <div className="tr-row-acts">{t.archived_at
+            ? <button type="button" className="u7-link" disabled={busy} onClick={() => serverTask(async () => {
+                const restored = await api.restoreTerrain(t.spec.id, cancel.current?.signal); if (!cancel.current?.signal.aborted) upsert(restored);
+              })}>되돌리기</button>
+            : <button type="button" className="u7-link" disabled={busy} onClick={() => setWipe(`server:${t.spec.id}`)}>휴지통</button>}</div>}
+          {wipe === `server:${t.spec.id}` && <span className="tr-wipe">«{t.spec.name}» 지형을 휴지통으로 옮길까요? 지도와 이 브라우저 사본은 남습니다.
+            <button type="button" className="btns" disabled={busy} onClick={() => serverTask(async () => {
+              await api.deleteTerrain(t.spec.id, cancel.current?.signal);
+              if (!cancel.current?.signal.aborted) { upsert({ ...t, archived_at: new Date().toISOString() }); setWipe(''); }
+            })}>옮기기</button><button type="button" className="btns" onClick={() => setWipe('')}>취소</button></span>}
+        </li>)}</ul>
+        {!remote.length && <p className="mu2 tr-side-none">{ready ? '서버에 저장된 지형이 없습니다.' : '서버 목록을 받는 중입니다'}</p>}
+        <button type="button" className="u7-link" disabled={busy} aria-describedby={busy ? 'tr-busy' : undefined} onClick={() => serverTask(async () => {
           const [rows, me] = await Promise.all([api.terrains(cancel.current?.signal), api.me(cancel.current?.signal)]);
           if (cancel.current?.signal.aborted) return;
           acceptRows(rows); setAdmin(me.role === 'ORG_ADMIN');
         })}>서버 목록 새로고침</button>
-        <ul className="mx-list tr-saved" aria-label="서버 지형">{remote.map((t) => <li key={t.spec.id} className="mx-row" data-terrain-server={t.spec.id}>
-          <button type="button" className="mx-name mx-name2" disabled={busy || !!t.archived_at} onClick={(e) => {
-            const target = e.currentTarget;
-            void pull(t.spec.id, () => target.closest('details')?.removeAttribute('open'));
-          }}><b>{t.spec.name}</b><small>{t.archived_at ? '휴지통' : `서버 저장본 · ${t.spec.size[0]}×${t.spec.size[1]} m`}</small></button>
-          {admin && (t.archived_at
-            ? <button type="button" className="btn" disabled={busy} onClick={() => serverTask(async () => {
-                const restored = await api.restoreTerrain(t.spec.id, cancel.current?.signal); if (!cancel.current?.signal.aborted) upsert(restored);
-              })}>되돌리기</button>
-            : <button type="button" className="btn" disabled={busy} onClick={() => setWipe(`server:${t.spec.id}`)}>휴지통</button>)}
-          {wipe === `server:${t.spec.id}` && <span className="tr-wipe">«{t.spec.name}» 지형을 휴지통으로 옮길까요? 지도와 이 브라우저 사본은 남습니다.
-            <button type="button" className="btn" disabled={busy} onClick={() => serverTask(async () => {
-              await api.deleteTerrain(t.spec.id, cancel.current?.signal);
-              if (!cancel.current?.signal.aborted) { upsert({ ...t, archived_at: new Date().toISOString() }); setWipe(''); }
-            })}>옮기기</button><button type="button" className="btn" onClick={() => setWipe('')}>취소</button></span>}
-        </li>)}</ul>
-        {saved.length ? <ul className="mx-list tr-saved" aria-label="저장된 지형">{saved.map((t) => <li key={t.id} className="mx-row" data-terrain-saved={t.id}>
+        <div className="h3">이 브라우저</div>
+        {saved.length ? <ul className="tr-saved" aria-label="저장된 지형">{saved.map((t) => <li key={t.id} data-terrain-saved={t.id}>
           {wipe === t.id ? <span className="tr-wipe"><span className="fh-grow">«{t.spec?.name ?? t.id}» 을 지울까요?</span>
-            <button type="button" className="btn" data-terrain-wipe-yes onClick={() => {
-              try { localStorage.removeItem(keyOf(t.id)); localStorage.removeItem(baseKey(t.id)); delete bases.current[t.id]; if (localStorage.getItem(LAST) === t.id) localStorage.removeItem(LAST); } catch { /* 못 지우면 목록에 남음 */ }
-              setWipe('');
-              if (t.id === spec.id) open(blank()); else again((n) => n + 1);
-            }}>지우기</button>
-            <button type="button" className="btn" onClick={() => setWipe('')}>취소</button></span>
-          : <><button type="button" className="mx-name mx-name2" aria-pressed={t.id === spec.id} disabled={!t.spec} onClick={(e) => { if (t.spec) { open(t.spec); shut(e); } }}>
-              <b>{t.spec?.name ?? t.id}</b><small>{t.spec ? `${t.spec.size[0]}×${t.spec.size[1]} m · 물체 ${t.spec.items.length}개 · 이 브라우저에만` : '읽을 수 없는 저장본'}</small></button>
-            {admin && t.spec && !remote.some((r) => r.spec.id === t.id) && <button type="button" className="btn" data-terrain-migrate disabled={busy || !ready || !!validateSpec(t.spec).errors.length} onClick={() => storeServer(t.spec!)}>서버에 저장</button>}
-            <button type="button" className="mx-x" aria-label={`${t.spec?.name ?? t.id} 지우기`} title="지우기" data-terrain-wipe onClick={() => setWipe(t.id)}>✕</button></>}
-        </li>)}</ul> : <p className="lv-note">아직 저장된 지형이 없습니다.</p>}
-      </Menu>
-      <span className="mx-tag" data-terrain-status>{synced ? '서버 저장됨' : '서버 저장 안 됨'}</span>
-      <button type="button" className="btn" data-terrain-save disabled={!admin || !ready || busy || !!errors.length || !!server?.archived_at} title={admin ? '지형과 위에서 본 지도를 서버에 저장합니다' : '총괄 계정만 서버에 저장할 수 있습니다'} aria-describedby={onlyAdmin ? 'tr-admin-note' : saveWhy ? 'tr-save-why' : undefined} onClick={() => storeServer(spec)}>{busy ? '저장 중…' : '저장'}</button>
-      {saveWhy && !onlyAdmin && <span className="lbl" id="tr-save-why" data-terrain-save-why>{saveWhy}</span>}
-      {!synced && (conflict || (!!server && !bases.current[spec.id])) && <button type="button" className="btn" disabled={!admin || busy || !!errors.length} onClick={() => { const copy = { ...spec, id: newId() }; open(copy); save(copy); void storeServer(copy); }}>새 지형으로 저장</button>}
-      {(errors.length > 0 || warnings.length > 0) && <span className="mx-tag" data-terrain-count>{[errors.length && `오류 ${errors.length}`, warnings.length && `경고 ${warnings.length}`].filter(Boolean).join(' · ')}</span>}
+            <button type="button" className="btns" data-terrain-wipe-yes onClick={() => removeLocal(t.id)}>지우기</button>
+            <button type="button" className="btns" onClick={() => setWipe('')}>취소</button></span>
+          : <><button type="button" className={`site${t.id === spec.id ? ' on' : ''}`} aria-pressed={t.id === spec.id} disabled={!t.spec} onClick={() => { if (t.spec) open(t.spec); }}>
+              <span className="av"><IconTool d={MOUNT} /></span><span className="u7-site-copy"><span translate="no">{t.spec?.name ?? t.id}</span><small>{t.spec ? `${t.spec.size[0]}×${t.spec.size[1]} m · 물체 ${t.spec.items.length}개 · 이 브라우저에만` : '읽을 수 없는 저장본'}</small></span></button>
+            <div className="tr-row-acts">
+              {admin && t.spec && !remote.some((r) => r.spec.id === t.id) && <button type="button" className="u7-link" data-terrain-migrate disabled={busy || !ready || !!validateSpec(t.spec).errors.length} onClick={() => storeServer(t.spec!)}>서버에 저장</button>}
+              <button type="button" className="u7-link" aria-label={`${t.spec?.name ?? t.id} 지우기`} data-terrain-wipe onClick={() => setWipe(t.id)}>지우기</button></div></>}
+        </li>)}</ul> : <p className="mu2 tr-side-none">아직 저장된 지형이 없습니다.</p>}
+      </div>
+      <div className="tr-side-foot mu2">
+        {conflict && <p role="alert" data-terrain-conflict>서버 지형이 바뀌었습니다. 내 수정은 이 브라우저에 남아 있습니다. 새 지형으로 저장하거나 내 지형에서 서버 사본을 확인하세요.</p>}
+        {notice && <p role="status" data-terrain-server-notice>{notice}</p>}
+        {!admin && <p id="tr-admin-note">서버 지형은 볼 수 있습니다. 서버 저장과 휴지통은 총괄 계정만 사용할 수 있습니다.</p>}
+        {!conflict && !notice && admin && <p>서버 지형 · 저장할 때마다 위에서 본 지도도 만듭니다.</p>}
+      </div>
+    </aside>
+    <div className="head tr-head">
+      <a className="g dk tr-back" href="#/map" aria-label="지도로" data-terrain-back><IconTool d={<path d="m15 18-6-6 6-6" />} /></a>
+      <h1 className="ttl">{server ? '시험 지형' : '새 시험 지형'}</h1>
+      <span className="tag" data-terrain-status>{synced ? '서버 저장됨' : '서버 저장 안 됨'}</span>
+      {(errors.length > 0 || warnings.length > 0) && <span className={`tag ${errors.length ? 'r' : 'w'}`} data-terrain-count>{[errors.length && `오류 ${errors.length}`, warnings.length && `경고 ${warnings.length}`].filter(Boolean).join(' · ')}</span>}
+      <span style={{ marginLeft: 'auto' }} />
+      {saveWhy && !onlyAdmin && <span className="mu2 tr-why" id="tr-save-why" data-terrain-save-why>{saveWhy}</span>}
+      {!synced && (conflict || (!!server && !bases.current[spec.id])) && <button type="button" className="btns" disabled={!admin || busy || !!errors.length} onClick={() => { const copy = { ...spec, id: newId() }; open(copy); save(copy); void storeServer(copy); }}>새 지형으로 저장</button>}
+      <button type="button" className="btns" data-terrain-save disabled={!admin || !ready || busy || !!errors.length || !!server?.archived_at} title={admin ? '지형과 위에서 본 지도를 서버에 저장합니다' : '총괄 계정만 서버에 저장할 수 있습니다'} aria-describedby={onlyAdmin ? 'tr-admin-note' : saveWhy ? 'tr-save-why' : undefined} onClick={() => storeServer(spec)}>{busy ? '저장 중…' : '저장'}</button>
       {errors.length
-        ? <button type="button" className="btn pri" disabled title="오류를 고쳐야 열 수 있습니다" data-terrain-open>이 지형으로 모의 실행</button>
-        : <a className="btn pri" href={terrainUrl(spec.id)} data-terrain-open onClick={(e) => {
+        ? <button type="button" className="btnp" disabled title="오류를 고쳐야 열 수 있습니다" data-terrain-open>이 지형으로 모의 실행</button>
+        : <a className="btnp" href={terrainUrl(spec.id)} data-terrain-open onClick={(e) => {
             if (!save(spec, bases.current[spec.id])) { e.preventDefault(); setFailed(true); return; }
             clearNewTool();
             // PC 웹은 앱 안 시뮬 창에서 열고, 새 탭 열기와 폰 틀은 링크를 쓴다.
             if (simWin.hosted() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); simWin.go(terrainUrl(spec.id)); } }}>이 지형으로 모의 실행</a>}
     </div>
-    {pendingOpen && <div className="tr-wipe" role="group" aria-label="지형 덮어쓰기 확인" data-terrain-replace>
+    {pendingOpen && <div className="g dk u7-note tr-replace" role="group" aria-label="지형 덮어쓰기 확인" data-terrain-replace>
       <span>«{pendingOpen.spec.name}»의 이 브라우저 수정본을 서버 사본으로 덮어쓸까요?</span>
-      <button type="button" className="btn" data-terrain-replace-yes onClick={() => openServer(pendingOpen)}>서버 사본 열기</button>
-      <button type="button" className="btn" data-terrain-replace-no onClick={() => setPendingOpen(null)}>내 수정 유지</button>
+      <button type="button" className="u7-link" data-terrain-replace-yes onClick={() => openServer(pendingOpen)}>서버 사본 열기</button>
+      <button type="button" className="u7-link" data-terrain-replace-no onClick={() => setPendingOpen(null)}>내 수정 유지</button>
     </div>}
-    {conflict && <p className="lv-note tr-server-note" role="alert" data-terrain-conflict>서버 지형이 바뀌었습니다. 내 수정은 이 브라우저에 남아 있습니다. 새 지형으로 저장하거나 내 지형에서 서버 사본을 확인하세요.</p>}
-    {notice && <p className="lv-note tr-server-note" role="status" data-terrain-server-notice>{notice}</p>}
-    {!admin && <p className="lv-note tr-server-note" id="tr-admin-note">서버 지형은 볼 수 있습니다. 서버 저장과 휴지통은 총괄 계정만 사용할 수 있습니다.</p>}
-    <div className="mx-body tr-workspace">
-      <aside className="card tr-setup" aria-label="시험 지형 설정">
+    <div className="tr-workspace">
+      <aside className="pane tr-setup" aria-label="시험 지형 설정">
         <div className="tr-setup-group">
-          <h2>지형 고르기</h2>
-          <Menu label="시작 지형" title="새 지형 틀 고르기">
-            <button type="button" className="btn" onClick={(e) => { open(blank()); shut(e); }}>빈 바닥</button>
-            {(Object.keys(KIND) as Kind[]).map((kind) => <button key={kind} type="button" className="btn"
-              onClick={(e) => {
+          <h2>시작 지형</h2>
+          <div className="tr-tools tr-starts" role="group" aria-label="시작 지형">
+            <button type="button" className="btns" data-terrain-start="blank" onClick={() => open(blank())}><IconTool d={<rect x="4" y="4" width="16" height="16" rx="2" />} />빈 바닥</button>
+            {(Object.keys(KIND) as Kind[]).map((kind) => <button key={kind} type="button" className="btns" data-terrain-start={kind}
+              onClick={() => {
                 const created = { ...blank(), name: mapText(KIND[kind].name, langPref()), items: [KIND[kind].make()] };
-                open(created); update(created); shut(e);
+                open(created); update(created);
               }}><IconTool d={KIND[kind].icon} />{KIND[kind].name}</button>)}
-          </Menu>
+          </div>
+        </div>
+        <div className="tr-setup-group">
+          <h2>도구</h2>
           <div className="tr-tools" role="toolbar" aria-label="지형 도구">
-            <button type="button" className="btn" aria-pressed={tool === 'select'} data-terrain-tool="select" onClick={() => setTool('select')}>
+            <button type="button" className="btns" aria-pressed={tool === 'select'} data-terrain-tool="select" onClick={() => setTool('select')}>
               <IconTool d={<path d="M6 3l12 10-5 1 3 6-3 1-3-6-4 3z" />} />고르기</button>
-            {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" className="btn" aria-pressed={tool === k} disabled={full} title={full ? `물체는 ${MAX_ITEMS}개까지입니다` : undefined}
+            {(Object.keys(KIND) as Kind[]).map((k) => <button key={k} type="button" className="btns" aria-pressed={tool === k} disabled={full} title={full ? `물체는 ${MAX_ITEMS}개까지입니다` : undefined}
               data-terrain-tool={k} onClick={() => setTool(k)}><IconTool d={KIND[k].icon} />{KIND[k].name}</button>)}
-            <button type="button" className="btn" aria-pressed={tool === 'spawn'} data-terrain-tool="spawn" onClick={() => setTool('spawn')}>
+            <button type="button" className="btns" aria-pressed={tool === 'spawn'} data-terrain-tool="spawn" onClick={() => setTool('spawn')}>
               <IconTool d={<><circle cx="12" cy="12" r="5" /><path d="M12 12h9" /></>} />시작</button>
           </div>
         </div>
@@ -386,11 +405,11 @@ export function Terrain() {
           </div>
         </div>
       </aside>
-      <div className="mx-map card tr-preview">
+      <div className="pane tr-preview">
         <div className="tr-preview-head">
           <h2>미리 보기</h2>
-          <span className="mx-seg" role="group" aria-label="보기">{([['top', '2D'], ['3d', '3D']] as const).map(([v, t]) =>
-            <button key={v} type="button" className="btn" aria-pressed={view === v} data-terrain-view={v} onClick={() => setView(v)}>{t}</button>)}</span>
+          <span className="seg2" role="group" aria-label="보기">{([['top', '2D'], ['3d', '3D']] as const).map(([v, t]) =>
+            <button key={v} type="button" className={view === v ? 'on' : ''} aria-pressed={view === v} data-terrain-view={v} onClick={() => setView(v)}>{t}</button>)}</span>
         </div>
         <div className="tr-preview-body">
         {view === '3d' && <Suspense fallback={<p className="lv-note tr-pad">3D 화면을 불러오는 중…</p>}>
@@ -434,7 +453,7 @@ export function Terrain() {
         <p className="mx-hint tr-hint" data-terrain-hint>{tool === 'select' || tool === 'spawn' ? (view === '3d' && tool === 'select' ? HINT3 : HINT[tool]) : KIND[tool].hint}</p>
         </div>
       </div>
-      <aside className="card mx-pane tr-pane" aria-label="지형 내용">
+      <aside className="pane mx-pane tr-pane" aria-label="지형 내용">
         {failed && <p className="fh-msg tr-pad" role="alert" data-terrain-failed>이 브라우저에 저장하지 못했습니다 · 저장 공간을 확인해 주세요. 저장되기 전에는 시뮬로 열 수 없습니다.</p>}
         {general.length > 0 && <ul className="tr-general" aria-label="지형 전체 오류·경고">{general.map((g) => <li key={g.msg} className="fh-msg">✕ {g.msg}</li>)}</ul>}
         <div className="mx-head"><b className="fh-grow">{chosen ? `${(sel as number) + 1} · ${KIND[chosen.kind].name}` : sel === 'spawn' ? '시작 위치' : '고른 것 없음'}</b>
