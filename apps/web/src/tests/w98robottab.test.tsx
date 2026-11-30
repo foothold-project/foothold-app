@@ -45,7 +45,7 @@ describe('시안 글', () => {
 
 describe('배치 · 보간', () => {
   it('mai 18:18 (2) 키 줄 접힘: 접힐 때는 글을 늦추지 않음(빈 띠 없음) · 펼칠 때만 늦게', () => {
-    expect(u4src).toContain("if (!b.mini) (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }]");
+    expect(u4src).toContain("if (b.form !== 'mini') (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }]");
   });
   it('GUARD 5d890ced 2 큰 보기 단추 묶음 한 폭', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock>.vgos{width:auto}');

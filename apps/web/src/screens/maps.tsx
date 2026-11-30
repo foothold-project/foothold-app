@@ -237,7 +237,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
           {!sim && <button type="button" className="btn mx-add" disabled={busy} onClick={() => open({ kind: 'floors', parent: b.id, title: '새 층', at: b.name })}>+ 층</button>}</div>
         <ul className="fh-list" aria-label={`${b.name} 층`}>{b.floors.filter((f) => !q.trim() || hit(s.name, b.name, f.name)).map((f) => <li key={f.id} className="fh-row">
           <button type="button" onClick={() => choose(f.id, where ? make as Intent : null)}><span className="fh-grow">{mapName(f.name, lang)}</span>
-            {f.approved_version_id ? <span className="lv-chip ok">지도 있음</span> : <span className="lv-chip">지도 없음</span>}</button>{fixing('floors', f)}</li>)}</ul>
+            {f.approved_version_id && <span className="lv-chip ok">지도 있음</span>}</button>{fixing('floors', f)}</li>)}</ul>
         {!b.floors.length && <p className="lv-note">아직 층이 없습니다.</p>}
       </div>)}
       {!s.buildings.length && <p className="lv-note">아직 건물이 없습니다.</p>}
@@ -327,14 +327,13 @@ function Chooser({ sim, maker, t, places, vers, choose, make, note, cancel, chil
   children: ReactNode }) {
   const [q, setQ] = useState(''), counts = useCounts(sim, cancel);
   const hit = (p: Place) => `${p.site.name} ${p.building.name} ${p.floor.name}`.toLowerCase().includes(q.trim().toLowerCase());
-  /** 카드 아래 줄: 층 수(2층 이상만)·시나리오 수(시뮬 탭만, 여러 층 시나리오는 한 번만)·지도 없음(시뮬 탭은 모든 층이 짝 없으면 «지형 없음» — 서버 정리 전 옛 층) */
+  /** 카드 아래 줄: 층 수(2층 이상만)·시나리오 수(시뮬 탭만, 여러 층 시나리오는 한 번만)·지형 없음(시뮬 탭은 모든 층이 짝 없으면 «지형 없음» — 서버 정리 전 옛 층) */
   // + 어디서 도는지(RB-SCEN-SIMTAB 11-11 — 카드 그림 층 기준, 판을 받기 전엔 없음)
   const facts = (s: MapSite, b: MapBuilding) => { const r = runOf({ site: s, building: b, floor: picFloor(b) ?? firstFloor(b) }, vers);
     return <small className="fh-row">{b.floors.length >= 2 && <span>층 {b.floors.length}</span>}
     {sim && <span>{counts ? `시나리오 ${new Set(b.floors.flatMap((f) => counts[f.id] ?? [])).size}` : counts === null ? '시나리오 ?' : ''}</span>}
     {r && <span className={`lv-chip ${r === 'both' ? 'ok' : 'off'}`} data-run={r}>{RUN[r]}</span>}
-    {sim && purposeOf(s) === 'SIM' ? b.floors.every((f) => lone(f, f.approved_version_id ? vers[f.approved_version_id] : undefined)) && <span className="lv-chip off" data-lone>지형 없음</span>
-      : !b.floors.some((f) => f.approved_version_id) && <span className="lv-chip off">지도 없음</span>}
+    {sim && purposeOf(s) === 'SIM' && b.floors.every((f) => lone(f, f.approved_version_id ? vers[f.approved_version_id] : undefined)) && <span className="lv-chip off" data-lone>지형 없음</span>}{/* 「지도 없음」 칩 없음(팀장 21:32 · W109) */}
     {!sim && b.floors.some((f) => f.approved_version_id && voxelOf(vers[f.approved_version_id])) && <span className="lv-chip" data-voxel-chip title="3D 지도 파일에서 만든 지도 · 시뮬 지형 연결됨">3D</span>}</small>; };
   const thumb = (b: MapBuilding) => { const id = picFloor(b)?.approved_version_id; return <Thumb key={id ?? ''} id={id} v={id ? vers[id] : undefined} />; };
   const shown = places.filter(hit), sites = t.tree?.items.filter((s) => shown.some((p) => p.site.id === s.id)) ?? [];
