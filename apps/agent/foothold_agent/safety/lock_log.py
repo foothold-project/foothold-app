@@ -26,9 +26,11 @@ HOLD_CAUSES = frozenset({
 STALE_CAUSES = frozenset({'agent_policy_stale', 'screen_policy_stale'})
 # 사람이 조종권을 가져간 서버 회수 (담당 변경 · 삭제 · 권한 거둠, mai 12/01 02:15 「시뮬도 빼앗김이면 잠금」).
 # 실기는 원래 잠근다. 시뮬 폰 허브 길 (phone.observer) 도 이 이름과 user_stop 은 잠근다.
-# screen_auth_revoked 는 넣지 않는다: 서버 deny_screen 의 기본 이름이라 화면 로그인 만료 (팀장 11/28 23:08
-# 서기) · 과부하 DB_RETRY_GRACE 닫기 · 거부가 한 이름으로 섞여 온다.
+# 화면 거부 (4403) 도 서버가 access_revoked 로 보낸다 (mai 12/01 02:20).
 TAKEN_CAUSES = frozenset({'robot_changed', 'access_revoked'})
+# 화면이 닫혀 거둔 것 (로그인 만료 4401 · 과부하 닫기 1013 · 형식 오류, mai 12/01 02:20): 사람이 가져간 것이 아니다.
+# 시뮬 · 실기 모두 0 으로 서기만 한다. 거부 (4403) 는 서버가 access_revoked 로 따로 보낸다 (TAKEN_CAUSES, 잠금).
+SCREEN_END_CAUSES = frozenset({'screen_auth_revoked'})
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
     'generation_exhausted', 'protocol_mismatch', 'history_blocked', 'history_unavailable',

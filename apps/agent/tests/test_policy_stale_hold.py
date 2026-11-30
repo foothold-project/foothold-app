@@ -7,7 +7,7 @@ POLICY_STALE 로 거절. 규칙: 그런 STOP 은 0 으로 서기만 하고 잠�
 """
 import pytest
 
-from foothold_agent.safety.lock_log import HOLD_CAUSES, SERVER_CAUSES, STALE_CAUSES, TAKEN_CAUSES
+from foothold_agent.safety.lock_log import HOLD_CAUSES, SCREEN_END_CAUSES, SERVER_CAUSES, STALE_CAUSES, TAKEN_CAUSES
 from test_link_session import Harness, F, N, zero
 import test_server_teleop_relay as relay
 from test_go2_server_drive import rig as drive_rig
@@ -20,6 +20,8 @@ def test_stale_causes_are_server_causes_and_not_handovers():
     assert STALE_CAUSES <= SERVER_CAUSES and not STALE_CAUSES & HOLD_CAUSES
     # 빼앗김 (잠금) 은 서버가 보내는 이름이고, 넘김 · 늦음과 겹치지 않는다 (mai 12/01 02:15)
     assert TAKEN_CAUSES <= SERVER_CAUSES and not TAKEN_CAUSES & (HOLD_CAUSES | STALE_CAUSES)
+    assert SCREEN_END_CAUSES == {'screen_auth_revoked'} and SCREEN_END_CAUSES <= SERVER_CAUSES
+    assert not SCREEN_END_CAUSES & (HOLD_CAUSES | STALE_CAUSES | TAKEN_CAUSES)
 
 
 # link.session (실기 go2_direct 와 서버 길 공통)
@@ -60,7 +62,7 @@ def test_session_persons_stop_still_latches():
     assert zero(h.s.tick())
 
 
-@pytest.mark.parametrize('cause', ['access_revoked', 'robot_changed', 'screen_auth_revoked'])
+@pytest.mark.parametrize('cause', ['access_revoked', 'robot_changed'])
 def test_session_lease_taken_away_still_latches(cause):
     h = Harness()
     h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': cause})
@@ -70,6 +72,20 @@ def test_session_lease_taken_away_still_latches(cause):
     h.cmd(N)
     h.cmd(F)
     assert zero(h.s.tick())
+
+
+# 화면이 닫힌 회수 (mai 12/01 02:20): 로그인 만료 (4401) · 과부하 닫기 (1013) 는 서버가 screen_auth_revoked 로
+# lease null · stop 을 보낸다. 사람이 거둔 것이 아니라 실기도 서기만 한다. 거부 (4403) 는 access_revoked 로 와 잠근다.
+
+def test_session_screen_closed_revoke_only_stands():
+    h = Harness()
+    h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'screen_auth_revoked'})
+    h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': 'screen_auth_revoked'})
+    assert not h.s.core.latch and not h.s.operator_stop and h.s.core.controller is None
+    h.lease('lease-b')   # 다시 로그인한 화면이 잡으면 unlock 없이 새 손 뗌 뒤 움직인다
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
 
 
 # 실기 Go2 서버 조종 (DriveSession · Go2Sink, 가짜 SDK)
