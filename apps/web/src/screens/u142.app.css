@@ -50,4 +50,6 @@
 .u142 .u142-row{height:40px;flex:none;border-radius:12px;display:flex;align-items:center;gap:8px;padding:0 12px;font-size:13px;font-weight:700;color:var(--ink);text-align:left}
 .u142 .u142-row span{font-size:11px;font-weight:600;color:var(--mu)}
 .u142 button[aria-disabled="true"]{cursor:default;opacity:.55}
+/* 서버 끊김 등으로 못 쓰는 「스캔 끝내기」 · 「다시 시작」(.p2): PC u7 rbtn 처럼 초록 채움을 빼고 「취소」(.p1) 와 같은 회색 판(W153 · mai 08:30) */
+.u142 .sp .bb button.p2[aria-disabled="true"]{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18)}
 .u142-over .sp .bb button.p1.u142-wide{width:auto;padding:0 13px}

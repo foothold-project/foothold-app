@@ -39,7 +39,7 @@ import './proto/ui.pv.css';
 import './proto/light.pv.css';
 import './screens/u1d.css';
 import './screens/u1.app.css';
-import { SERVER_DENIED, SERVER_OFF, askShown, remoteWhy } from './proto/u11';
+import { SERVER_DENIED_STOP, SERVER_OFF_STOP, askShown, remoteWhy } from './proto/u11';
 import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, type HeatStage } from './proto/u5';
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
@@ -593,8 +593,9 @@ function Screen(c: Ctx) {
   const mapBig = (PHONE_HOME.on ? !drv : !!mrun) || view === 'map', loc = l.state?.location ?? r.location;
   const home = useHomeMap(r.id, loc, mapBig && !mrun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
+  // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
   const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
-    : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
+    : scanOn ? null : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
@@ -641,8 +642,9 @@ function Screen(c: Ctx) {
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top. 조종 중(시안 u1_2 · u14_2) = 모드 · 지도로, 조종 전 · 임무(시안 u1_1 · u1_11) = 모드 · 조종 · 일시정지(이어 가기).
         「조종 끝내기」 는 시안에 없어 ⋯ 메뉴 「끝내기」 하나로(W88). 조종권 단추(D11 lease_actions)는 그 일이 있을 때만 */}
     <div className="col u1-col">
-      <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
-        <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>
+      {/* 걷기 모드를 모름(「모름」) + 스캔 겹 · 서버 끊김 = 칩을 숨김(빈 상태 글 금지 · W153). 그 밖(조종 · 조종 전)은 「모름」 칩 그대로 */}
+      {!(gaitCur == null && (scanOn || down)) && <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
+        <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>}
       {drv ? <button type="button" className="g dk btn u1-tomap" style={{ height: '44px', borderRadius: '14px' }} data-u1-tomap={view === 'map' ? 'cam' : 'map'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
           <Ic s={18}>{view === 'map' ? <><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3" /></> : MAP_IC}</Ic><span translate="no">{view === 'map' ? (en ? 'Camera' : '카메라로') : (en ? 'Map' : '지도로')}{/* 92 px 칸: 영어 글은 여기서 고름(사전 「지도로」 = Back to map 은 두 줄 · W89 16:48) */}</span></button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why && !scanOn ? whyId : undefined} onClick={() => start()}>
@@ -673,9 +675,9 @@ function Screen(c: Ctx) {
     {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
     <div className="u1-topban" data-u1-top><div data-u1-band-slot ref={setBandSlot} />
       {down ? <p className="ban amb" role="status" data-u1-down>
-          {/* 시안 u1_8 자리 · 글은 PC 섬과 같은 「서버 연결 끊김 · 다시 연결 중」(mai 결정 · W148) · 단추도 PC 와 같은 「다시 연결」 = rt.reconnect(W150 · 옛 「점검」 = u2_4 순서 점검 화면).
+          {/* 시안 u1_8 자리 · 글 = 「서버 연결 끊김 · 정지는 리모컨으로」(그동안 정지 단추가 회색이라 정지 길을 이 한 줄에 · W153 · 옛 W148 「… 다시 연결 중」) · 단추도 PC 와 같은 「다시 연결」 = rt.reconnect(W150 · 옛 「점검」 = u2_4 순서 점검 화면).
               PC 의 「핫스팟으로 바꾸기」 는 넣지 않음: 칩과 종 사이 띠 폭에 글 + 두 단추가 넘치고, 누르면 펼치는 네 줄 안내가 가로 폰 430 px 높이에서 조종 판을 덮음(앱 폰 띠 data-link-band 도 같은 까닭으로 「다시 연결」 하나) */}
-          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED : SERVER_OFF}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
+          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
         : <>
         {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
         {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
