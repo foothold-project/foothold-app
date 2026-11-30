@@ -58,6 +58,8 @@ def recording_size(folder):
     return total
 
 
+CAMERA_TOPICS = '/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info'
+
 class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
                  disk_usage=shutil.disk_usage, size=recording_size,
@@ -239,8 +241,9 @@ class RawRecorder:
                 ('FH_MAPPING_RAW_IMU_TOPIC', '/utlidar/imu'),
                 # Body height lets the server start GLIM after the stand-up transient.
                 ('FH_MAPPING_RAW_ODOM_TOPIC', '/utlidar/robot_odom')))
-            # Optional camera topics for the server 3DGS stage (comma separated, default none).
-            extra = self.env.get('FH_MAPPING_RAW_EXTRA_TOPICS', '')
+            # Front D435i colour + intrinsics for the server 3DGS stage (train_splat defaults).
+            # Comma separated, at most 4; an empty value records LiDAR/IMU/odom only.
+            extra = self.env.get('FH_MAPPING_RAW_EXTRA_TOPICS', CAMERA_TOPICS)
             topics += tuple(t.strip() for t in extra.split(',') if t.strip())[:4]
             if any(not re.fullmatch(r'/[A-Za-z0-9_/]{1,199}', topic) for topic in topics):
                 self.publish(job, 'SKIPPED', 'invalid_topics')

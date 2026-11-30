@@ -92,6 +92,8 @@ dump 폴더는 자동 삭제하지 않는다. `du -sh ~/foothold-slam/final-dump
 | `FH_MAPPING_RAW_RECORD_ENABLED` | `false`; 명시적 `true`일 때만 시도 |
 | `FH_MAPPING_RAW_CLOUD_TOPIC` | `/utlidar/cloud`; 원본 LiDAR ROS 토픽 |
 | `FH_MAPPING_RAW_IMU_TOPIC` | `/utlidar/imu`; 원본 IMU ROS 토픽 |
+| `FH_MAPPING_RAW_ODOM_TOPIC` | `/utlidar/robot_odom`; 서버가 일어서기 구간을 자르는 몸 높이 (서버 `FH_SLAM_ODOM_TOPIC` 과 같아야 함) |
+| `FH_MAPPING_RAW_EXTRA_TOPICS` | `/camera/camera/color/image_raw/compressed,/camera/camera/color/camera_info`; 앞 카메라(D435i 컬러) · 3DGS 입력, 쉼표로 최대 4 개, 빈 값이면 카메라 녹화 안 함 |
 | `FH_MAPPING_RAW_RECORD_DIR` | `~/foothold-slam/sessions`; 세션별 `map-<session UUID>/raw/`에 sqlite3 rosbag, 옆 `recorder.log`에 recorder 출력 |
 
 녹화는 **조각 2 GB(2,000,000,000 bytes)마다 다음 파일로 넘어가며 멈추지 않는다**(팀장 2026-11-30 13:22). `ros2 bag record --max-bag-size`가 같은 `raw/` 폴더에 `raw_0.db3`, `raw_1.db3` … 와 metadata.yaml 하나를 쓰고, 한 층 스캔은 한 지도 판 · 한 녹화로 남는다. 업로드는 `raw/` 전체를 올리고, 서버는 이어진 조각(`<이름>_0.db3` .. `_N.db3`, 빈 번호 없음)을 한 녹화로 받아 후처리 전에 한 db 로 합친다(`slam_post_job.bag_parts` · `slam_worker.link_bag`, 서버 한 세션 상한 20 GB). 조각 크기는 `FH_MAPPING_RAW_PART_BYTES`(기본 2,000,000,000) 또는 `RawRecorder(part_bytes=)`로 바꾼다(시험은 작은 값). 시작 전 **남은 공간 10 GB 이상**이어야 하고, 녹화 중 남은 공간이 **5 GB 밑**으로 내려가면 녹화만 멈춘다(`LIMIT` · `free_space_low`). 세션 전체 상한은 서버 `slam_post_job.MAX_RAW_BYTES` 와 같은 **20 GB**(`FH_MAPPING_RAW_MAX_BYTES` 또는 `RawRecorder(max_bytes=)`)이고, 크기 + 여유 500 MB 가 상한에 닿으면 녹화만 멈춘다(`LIMIT` · `total_limit`, 사유 「원본 녹화 전체 상한 20 GB 로 멈춤」). 여유는 250 ms 검사 간격과 SIGINT 정리 동안의 쓰기 몫이라, 다 쓴 녹화를 서버가 올리기에서 거절하지 않는다. 크기는 전용 스레드에서 250 ms마다 합산해 진행 표시에 쓴다. 조각 크기는 rosbag2 가 메시지를 쓸 때 재므로 조각 하나가 2 GB를 조금 넘을 수 있다. 디스크 하드 쿼터가 아니다. 같은 세션 폴더가 이미 있으면 덮어쓰지 않고 `session_path_exists`로 건너뛴다.
