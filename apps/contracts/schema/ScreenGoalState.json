@@ -1,0 +1,125 @@
+{
+  "$id": "fh-app/1/ScreenGoalState",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "서버 -> 화면 (약속 판 1.1). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot).",
+  "properties": {
+    "goal_id": {
+      "format": "uuid",
+      "title": "Goal Id",
+      "type": "string"
+    },
+    "path": {
+      "anyOf": [
+        {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Path"
+    },
+    "policy": {
+      "enum": [
+        "factory",
+        "start",
+        "ame2"
+      ],
+      "title": "Policy",
+      "type": "string"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "HAND",
+            "STOP",
+            "REMOTE",
+            "LEASE_LOST",
+            "REPLACED",
+            "CANCELLED",
+            "BLOCKED",
+            "STALL",
+            "ZONE",
+            "NO_PATH",
+            "NO_POSE",
+            "MAP_MISMATCH",
+            "LATCHED",
+            "POSTURE",
+            "UNSUPPORTED"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reason"
+    },
+    "remaining_m": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Remaining M"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "robot_id": {
+      "format": "uuid",
+      "title": "Robot Id",
+      "type": "string"
+    },
+    "state": {
+      "enum": [
+        "planning",
+        "moving",
+        "arrived",
+        "cancelled",
+        "failed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "t": {
+      "const": "goal.state",
+      "default": "goal.state",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "robot_id",
+    "goal_id",
+    "state",
+    "reason",
+    "path",
+    "remaining_m",
+    "policy"
+  ],
+  "title": "ScreenGoalState",
+  "type": "object"
+}

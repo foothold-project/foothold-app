@@ -1,0 +1,83 @@
+{
+  "$id": "fh-app/1/GoalPoint",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "floor_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Floor Id"
+    },
+    "frame": {
+      "enum": [
+        "map",
+        "odom"
+      ],
+      "title": "Frame",
+      "type": "string"
+    },
+    "goal_id": {
+      "format": "uuid",
+      "title": "Goal Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Map Version Id"
+    },
+    "x": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "anyOf": [
+        {
+          "maximum": 6.283185307179586,
+          "minimum": -6.283185307179586,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Yaw"
+    }
+  },
+  "required": [
+    "goal_id",
+    "frame",
+    "map_version_id",
+    "floor_id",
+    "x",
+    "y",
+    "yaw"
+  ],
+  "title": "GoalPoint",
+  "type": "object"
+}

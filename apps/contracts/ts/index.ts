@@ -87,6 +87,35 @@ export interface AgentGait {
   gait: "classic" | "sport" | "start" | "ame2";
 }
 
+export interface AgentGoal {
+  goal_id: string;
+  frame: "map" | "odom";
+  map_version_id: string | null;
+  floor_id: string | null;
+  x: number;
+  y: number;
+  yaw: number | null;
+  t: "goal";
+  request_id: string;
+  lease_id: string;
+}
+
+export interface AgentGoalCancel {
+  t: "goal.cancel";
+  goal_id: string;
+  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED";
+}
+
+export interface AgentGoalState {
+  t: "goal.state";
+  goal_id: string;
+  state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
+  reason?: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | null;
+  path?: [number, number][] | null;
+  remaining_m?: number | null;
+  policy: "factory" | "start" | "ame2";
+}
+
 export interface AgentHello {
   voice_reply_routing?: boolean;
   execution_capabilities?: ExecutionCapabilities;
@@ -991,6 +1020,16 @@ export interface Go2Temperature {
   imu: number | null;
   body: (number | null)[];
   age_s: number;
+}
+
+export interface GoalPoint {
+  goal_id: string;
+  frame: "map" | "odom";
+  map_version_id: string | null;
+  floor_id: string | null;
+  x: number;
+  y: number;
+  yaw: number | null;
 }
 
 export interface IdempotencyHeaders {
@@ -4859,6 +4898,43 @@ export interface ScreenGait {
   gait: "classic" | "sport" | "start" | "ame2";
 }
 
+export interface ScreenGoal {
+  goal_id: string;
+  frame: "map" | "odom";
+  map_version_id?: string | null;
+  floor_id?: string | null;
+  x: number;
+  y: number;
+  yaw?: number | null;
+  id: string;
+  /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
+  proto?: "fh-rt/1";
+  robot: string;
+  t: "goal";
+  lease_id: string;
+}
+
+export interface ScreenGoalCancel {
+  id: string;
+  /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
+  proto?: "fh-rt/1";
+  robot: string;
+  t: "goal.cancel";
+  goal_id: string;
+}
+
+export interface ScreenGoalState {
+  t: "goal.state";
+  robot: string;
+  robot_id: string;
+  goal_id: string;
+  state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
+  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | null;
+  path: [number, number][] | null;
+  remaining_m: number | null;
+  policy: "factory" | "start" | "ame2";
+}
+
 export interface ScreenLease {
   id: string;
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
@@ -5697,10 +5773,10 @@ export type RunFailCode = "NAV_GOAL_REJECTED" | "NAV_ROUTE_FAILED" | "NAV_TIMEOU
 export type RunRejectCode = "NOT_CONTROLLER" | "FORBIDDEN" | "RUN_ACTIVE" | "RUN_CONFLICT" | "RUN_NOT_FOUND" | "RUN_STATE_CONFLICT" | "RUN_OWNER_MISMATCH" | "RESUME_REJECTED" | "UNSUPPORTED_OPERATION" | "RECORDING_UNAVAILABLE" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE";
 export type RunReportTransientCode = "RUN_REPORT_SEQUENCE" | "RUN_REPORT_STORAGE";
 export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RUN_REPORT_PLAN" | "RUN_REPORT_STATE" | "RUN_REPORT_STEP" | "RUN_REPORT_PROVENANCE" | "RUN_REPORT_CONFLICT" | "RUN_REPORT_INSTANCE" | "RUN_REPORT_ROBOT" | "RUN_REPORT_NOT_FOUND" | "RUN_REPORT_INVALID";
-export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl;
-export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
+export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl | ScreenGoal | ScreenGoalCancel;
+export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";

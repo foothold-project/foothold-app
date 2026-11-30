@@ -1,0 +1,104 @@
+{
+  "$id": "fh-app/1/AgentGoal",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id).",
+  "properties": {
+    "floor_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Floor Id"
+    },
+    "frame": {
+      "enum": [
+        "map",
+        "odom"
+      ],
+      "title": "Frame",
+      "type": "string"
+    },
+    "goal_id": {
+      "format": "uuid",
+      "title": "Goal Id",
+      "type": "string"
+    },
+    "lease_id": {
+      "format": "uuid",
+      "title": "Lease Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Map Version Id"
+    },
+    "request_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Request Id",
+      "type": "string"
+    },
+    "t": {
+      "const": "goal",
+      "default": "goal",
+      "title": "T",
+      "type": "string"
+    },
+    "x": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "anyOf": [
+        {
+          "maximum": 6.283185307179586,
+          "minimum": -6.283185307179586,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Yaw"
+    }
+  },
+  "required": [
+    "goal_id",
+    "frame",
+    "map_version_id",
+    "floor_id",
+    "x",
+    "y",
+    "yaw",
+    "t",
+    "request_id",
+    "lease_id"
+  ],
+  "title": "AgentGoal",
+  "type": "object"
+}

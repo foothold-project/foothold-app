@@ -1519,8 +1519,69 @@ class ScreenRunControl(ScreenRobot):
         return self
 
 
+# 찍은 목표점으로 이동 (팀장 12/01 00:37 · 약속 판 1.1 /home/jay/data/foothold/GOAL-API-1201.md).
+# 예전 앱 mobile/sim/scenario.js 의 찍은 곳 가기를 로봇 쪽 (시뮬 · 실기 에이전트) 이 그대로 한다. 화면은 점 하나를 보내고
+# goal.state 한 갈래를 받는다. robot 은 robot_id 로도 받는다. id 가 없으면 goal_id 를 쓴다 (거절 reply 의 id).
+# 거절 (조종권 없음 · 정지 잠김 등) 은 posture · action 과 같은 reply ok=false 꼴.
+GoalFrame = Literal['map', 'odom']
+GoalStateName = Literal['planning', 'moving', 'arrived', 'cancelled', 'failed']
+# HAND 막대 · 키 · STOP · REMOTE 리모컨 · LEASE_LOST · REPLACED 새 목표 · CANCELLED goal.cancel · BLOCKED 앞 막힘 ·
+# STALL 나아가지 못함 · ZONE 금지 구역 · NO_PATH · NO_POSE · MAP_MISMATCH · LATCHED 정지 잠금 중 · POSTURE 먼저 세움 (거절 아님) ·
+# UNSUPPORTED 이 로봇 · 모드가 아직 목표를 받지 못함 (실기 AME-2 실행기 목표 칸 전)
+GoalReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'BLOCKED', 'STALL', 'ZONE',
+                     'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'LATCHED', 'POSTURE', 'UNSUPPORTED']
+GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED']
+GoalPolicy = Literal['factory', 'start', 'ame2']
+GoalCoordinate = Annotated[float, Field(ge=-10000, le=10000, allow_inf_nan=False)]
+GoalYaw = Annotated[float, Field(ge=-2 * math.pi, le=2 * math.pi, allow_inf_nan=False)]
+
+
+def _goal_screen_alias(value):
+    """robot_id -> robot (둘 다 오면 같아야 함), id 가 없으면 goal_id."""
+    if isinstance(value, dict):
+        value = dict(value)
+        if 'robot_id' in value:
+            other = value.pop('robot_id')
+            if 'robot' in value and str(value['robot']) != str(other):
+                raise ValueError('robot and robot_id differ')
+            value.setdefault('robot', other)
+        if 'id' not in value and isinstance(value.get('goal_id'), str):
+            value['id'] = value['goal_id']
+    return value
+
+
+class GoalPoint(Contract):
+    goal_id: UUID
+    frame: GoalFrame
+    map_version_id: UUID | None = None
+    floor_id: UUID | None = None
+    x: GoalCoordinate
+    y: GoalCoordinate
+    yaw: GoalYaw | None = None
+
+    @model_validator(mode='after')
+    def map_needs_version(self):
+        if self.frame == 'map' and (self.map_version_id is None or self.floor_id is None):
+            raise ValueError('frame map needs map_version_id and floor_id')
+        return self
+
+
+class ScreenGoal(ScreenRobot, GoalPoint):
+    t: Literal['goal']
+    lease_id: UUID
+
+    _alias = model_validator(mode='before')(_goal_screen_alias)
+
+
+class ScreenGoalCancel(ScreenRobot):
+    t: Literal['goal.cancel']
+    goal_id: UUID
+
+    _alias = model_validator(mode='before')(_goal_screen_alias)
+
+
 ScreenMessage = Annotated[ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait
-                          | ScreenRunStart | ScreenRunControl,
+                          | ScreenRunStart | ScreenRunControl | ScreenGoal | ScreenGoalCancel,
                           Field(discriminator='t')]
 
 
@@ -2367,7 +2428,19 @@ class AgentVoiceReply(AgentInput):
     cue: VoiceReplyCue
 
 
-AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply,
+class AgentGoalState(AgentInput):
+    """에이전트 -> 서버: 찍은 목표의 상태 (약속 판 1.1). 서버는 robot 을 붙여 ScreenGoalState 로 화면에 낸다.
+    path 는 planning 끝에 한 번 (map 또는 odom 좌표 m), remaining_m 은 moving 동안 1 Hz 안팎."""
+    t: Literal['goal.state']
+    goal_id: UUID
+    state: GoalStateName
+    reason: GoalReason | None = None
+    path: list[tuple[GoalCoordinate, GoalCoordinate]] | None = Field(default=None, max_length=2000)
+    remaining_m: Annotated[float, Field(ge=0, le=100000, allow_inf_nan=False)] | None = None
+    policy: GoalPolicy
+
+
+AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState,
                          Field(discriminator='t')]
 
 
@@ -2597,10 +2670,37 @@ class AgentMapAlignment(Contract):
         return self
 
 
+class AgentGoal(GoalPoint):
+    """서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id)."""
+    t: Literal['goal'] = 'goal'
+    request_id: str = Field(min_length=1, max_length=128)
+    lease_id: UUID
+
+
+class AgentGoalCancel(Contract):
+    """서버 -> 에이전트: 목표 취소. HAND 는 막대 입력 (잠그지 않음), CANCELLED 는 화면 goal.cancel."""
+    t: Literal['goal.cancel'] = 'goal.cancel'
+    goal_id: UUID
+    reason: GoalCancelReason
+
+
+class ScreenGoalState(Contract):
+    """서버 -> 화면 (약속 판 1.1). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot)."""
+    t: Literal['goal.state'] = 'goal.state'
+    robot: UUID
+    robot_id: UUID
+    goal_id: UUID
+    state: GoalStateName
+    reason: GoalReason | None
+    path: list[tuple[float, float]] | None
+    remaining_m: float | None
+    policy: GoalPolicy
+
+
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment | AgentGoal | AgentGoalCancel, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):

@@ -280,6 +280,122 @@
       "title": "AgentEvent",
       "type": "object"
     },
+    "AgentGoalState": {
+      "description": "에이전트 -> 서버: 찍은 목표의 상태 (약속 판 1.1). 서버는 robot 을 붙여 ScreenGoalState 로 화면에 낸다.\npath 는 planning 끝에 한 번 (map 또는 odom 좌표 m), remaining_m 은 moving 동안 1 Hz 안팎.",
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "items": {
+                "maxItems": 2,
+                "minItems": 2,
+                "prefixItems": [
+                  {
+                    "maximum": 10000,
+                    "minimum": -10000,
+                    "type": "number"
+                  },
+                  {
+                    "maximum": 10000,
+                    "minimum": -10000,
+                    "type": "number"
+                  }
+                ],
+                "type": "array"
+              },
+              "maxItems": 2000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "policy": {
+          "enum": [
+            "factory",
+            "start",
+            "ame2"
+          ],
+          "title": "Policy",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "HAND",
+                "STOP",
+                "REMOTE",
+                "LEASE_LOST",
+                "REPLACED",
+                "CANCELLED",
+                "BLOCKED",
+                "STALL",
+                "ZONE",
+                "NO_PATH",
+                "NO_POSE",
+                "MAP_MISMATCH",
+                "LATCHED",
+                "POSTURE",
+                "UNSUPPORTED"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "remaining_m": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Remaining M"
+        },
+        "state": {
+          "enum": [
+            "planning",
+            "moving",
+            "arrived",
+            "cancelled",
+            "failed"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal.state",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "goal_id",
+        "state",
+        "policy"
+      ],
+      "title": "AgentGoalState",
+      "type": "object"
+    },
     "AgentHello": {
       "properties": {
         "agent_version": {
@@ -3959,6 +4075,7 @@
     "mapping": {
       "cmd.ack": "#/$defs/AgentCmdAck",
       "event": "#/$defs/AgentEvent",
+      "goal.state": "#/$defs/AgentGoalState",
       "hello": "#/$defs/AgentHello",
       "media": "#/$defs/AgentMedia",
       "phone.revoke.ack": "#/$defs/AgentPhoneRevokeAck",
@@ -4000,6 +4117,9 @@
     },
     {
       "$ref": "#/$defs/AgentVoiceReply"
+    },
+    {
+      "$ref": "#/$defs/AgentGoalState"
     }
   ]
 }
