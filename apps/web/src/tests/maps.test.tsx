@@ -502,7 +502,10 @@ const dotTool = async (t: string) => { await tool(t); await click(btn('점으로
 const drag = async (x0: number, y0: number, x1: number, y1: number) => { await ptr('pointerdown', x0, y0); await ptr('pointermove', x1, y1); await ptr('pointerup', x1, y1); };
 /** jsdom 은 주소 바꿈(hashchange)을 몇 틱 뒤에 알린다 */
 const hashed = () => act(() => new Promise((r) => setTimeout(r, 30)));
-const choose = (label: string, from: ParentNode = box) => [...from.querySelectorAll('label')].find((l) => l.textContent!.startsWith(label))!.querySelector('select') as HTMLSelectElement;
+/** 편집 속성 칸 펼침(우리 Pick · 브라우저 기본 select 아님): 열어 보기 · 고르기 */
+const pickOf = (label: string, from: ParentNode = box) => [...from.querySelectorAll<HTMLElement>('.fh-field')].find((l) => l.firstElementChild?.textContent === label)!.querySelector<HTMLElement>('.pick')!;
+const pickOpts = async (label: string, from: ParentNode = box) => { const p = pickOf(label, from); await click(p.querySelector('[data-pick-open]')!); const t = [...p.querySelectorAll('[role="option"]')].map((o) => o.textContent); await click(p.querySelector('[data-pick-open]')!); return t; };
+const pickVal = async (label: string, v: string, from: ParentNode = box) => { const p = pickOf(label, from); await click(p.querySelector('[data-pick-open]')!); await click(p.querySelector(`[data-pick="${v}"]`)!); };
 const save = async (reason = '구역 추가') => { await setVal(field('바꾼 이유', card('지도 저장')), reason); await click(btn('새 버전으로 저장', card('지도 저장'))); };
 const body = () => sent('POST', '/floors/f1/map-versions').slice(-1)[0].body as { base_version_id: string; image: string; features: typeof FEAT; reason: string };
 const near = (pts: number[][]) => pts.map((p) => p.map((v) => Math.round(v * 1000) / 1000));
@@ -743,10 +746,10 @@ describe('지도 편집 — 도구', () => {
     serve(editSrv({ 'GET /sites': { status: 200, body: tree }, 'GET /map-versions/v9': { status: 200, body: V9 }, ...saved201 }));
     await startEdit();
     await tool('연결점'); await tap(2, 1);
-    expect([...choose('짝 층', card('고른 요소')).options].map((o) => o.textContent)).toEqual(['2층', '3층']);   // 다른 건물·이 층 없음
-    const pair = choose('짝 연결점', card('고른 요소'));
-    expect([...pair.options].map((o) => o.textContent)).toEqual(['새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)', '짝 층의 엘리베이터 연결점 (1.0, 1.0)']);
-    await setVal(pair, 'c-up');
+    expect(await pickOpts('짝 층(같은 건물)', card('고른 요소'))).toEqual(['2층', '3층']);   // 다른 건물·이 층 없음
+    expect(card('고른 요소').querySelector('select')).toBeNull();   // 펼침은 모두 우리 Pick(팀장 02:43 8 번)
+    expect(await pickOpts('짝 연결점', card('고른 요소'))).toEqual(['새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)', '짝 층의 엘리베이터 연결점 (1.0, 1.0)']);
+    await pickVal('짝 연결점', 'c-up', card('고른 요소'));
     await save();
     const c = body().features.connectors[1];
     expect([c.id, c.kind, c.pair_floor_id]).toEqual(['c-up', 'ELEVATOR', 'f2']);
@@ -2084,9 +2087,9 @@ describe('구역 지키기 — 지도 편집', () => {
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(0);
     await setVal(speed()!, '1.2');
     expect(box.textContent).toContain('· 1.2 m/s');                       // 요소 목록에도 값
-    await setVal(choose('종류', card('고른 요소')), 'NO_GO');
+    await pickVal('종류', 'NO_GO', card('고른 요소'));
     expect(speed()).toBeNull();
-    await setVal(choose('종류', card('고른 요소')), 'SLOW');
+    await pickVal('종류', 'SLOW', card('고른 요소'));
     expect(speed()!.value).toBe('0.3');                                   // 다시 감속 = 기본값부터
     await setVal(speed()!, '1.5');
     await save();
