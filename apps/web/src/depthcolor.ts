@@ -121,7 +121,7 @@ export function depthField(img: Img): DepthField {
 /** 겹쳐 보기(리더 14:18 「카메라가 또렷이 보이게」): OVER_NEAR_M(1.5 m) 에서 0 → OVER_FULL_M(0.3 m) 에서 최대 OVER_MAX(0.38 × 255) 로 부드럽게(smoothstep).
  *  색은 한 가지 따뜻한 주황(OVER_RGB · 거리마다 색을 바꾸면 테두리에 분홍 띠) · 그 밖 · 모름은 투명도 0.
  *  OVER_LINE_M(0.5 m) 를 지나는 자리에 가는 밝은 선(가까운 장애물 줄) */
-export const OVER_NEAR_M = 1.5, OVER_FULL_M = 0.3, OVER_MAX = 97, OVER_LINE_M = 0.5, OVER_LINE_A = 210;
+export const OVER_NEAR_M = 1.5, OVER_FULL_M = 0.3, OVER_MAX = 97, OVER_LINE_M = 0.5, OVER_LINE_A = 160;
 const OVER_RGB = [255, 176, 96] as const, LINE_RGB = [255, 236, 210] as const;
 /** 보이기 a → 투명도 비율(모름 테두리 깃털: 0.1 아래 0 · 0.9 위 1 · smoothstep) */
 const vis = (a: number) => { const x = Math.min(1, Math.max(0, (a - 0.1) / 0.8)); return x * x * (3 - 2 * x); };
@@ -142,7 +142,9 @@ export function paint(f: DepthField, out: Uint8ClampedArray, over = false, [lo, 
     }
     const m = mOf(v), x = i % w, y = (i / w) | 0;
     // 0.5 m 선: 오른쪽 · 아래 이웃과 0.5 m 를 사이에 두면
-    const r = x < w - 1 ? t[i + 1] : NaN, d = y < h - 1 ? t[i + w] : NaN;
+    // 모름 테두리 언저리(보이기 a < 0.95)에는 긋지 않음: 채운 값 · 번짐이 테두리를 따라 들쭉날쭉한 선을 만듦
+    const inner = (j: number) => (a[j] >= 0.95 ? t[j] : NaN);
+    const r = x < w - 1 && a[i] >= 0.95 ? inner(i + 1) : NaN, d = y < h - 1 && a[i] >= 0.95 ? inner(i + w) : NaN;
     const line = (r === r && (m - OVER_LINE_M) * (mOf(r) - OVER_LINE_M) < 0) || (d === d && (m - OVER_LINE_M) * (mOf(d) - OVER_LINE_M) < 0);
     if (line) { out[o] = LINE_RGB[0]; out[o + 1] = LINE_RGB[1]; out[o + 2] = LINE_RGB[2]; out[o + 3] = Math.round(OVER_LINE_A * al); continue; }
     out[o] = OVER_RGB[0]; out[o + 1] = OVER_RGB[1]; out[o + 2] = OVER_RGB[2];

@@ -83,6 +83,9 @@ describe('깊이 색(W69)', () => {
     let line = 0; const cols = new Set<string>();
     for (let y = 0; y < 20; y++) for (let x = 0; x < 80; x++) { const p = px(x, y); if (p[3] > OVER_MAX + 1) { line++; expect(p[3]).toBeLessThanOrEqual(OVER_LINE_A); expect(Math.abs(x - 30)).toBeLessThanOrEqual(3); } else if (p[3] > 0) cols.add(p.slice(0, 3).join()); }
     expect(line).toBeGreaterThanOrEqual(20); expect(line).toBeLessThanOrEqual(20 * 2); expect(cols.size).toBe(1);
+    // 모름 테두리(0.4 m 옆 큰 빈 곳 · 그 사이 0.7 m 번짐 두 줄)를 따라서는 선이 생기지 않음(02f15596 사진의 왼쪽 들쭉날쭉 선)
+    const g = depthField(turboImg(40, 20, (x) => (x < 18 ? 0.4 : x < 20 ? 0.7 : 0))), o2 = new Uint8ClampedArray(40 * 20 * 4); paint(g, o2, true, [0.2, 5]);
+    for (let i = 0; i < 40 * 20; i++) expect(o2[i * 4 + 3]).toBeLessThanOrEqual(OVER_MAX + 1);
   });
 
   it('모름 테두리 깃털 폭: 받은 160 · 320 폭 모두 화면(깊이 칸 약 612 px)에서 12 ~ 24 px 에 걸쳐 녹음(10 ~ 90 %) · 투명도 줄어드는 쪽으로만', () => {
