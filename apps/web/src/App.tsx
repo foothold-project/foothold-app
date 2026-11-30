@@ -11,7 +11,7 @@ import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore,
 import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
-import { PC_BOTTOM, PC_TABS, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
+import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
@@ -277,7 +277,6 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const borrow = tab === 'drive' ? borrowable.find((r) => r.id === sub) : undefined;
   const borrowed = !!borrow && !!rt.get(borrow.id).lease;
   const open = phone && tab === 'drive' && (borrowed || pool.some((r) => r.id === sub && serverDrive(r, user.id)));
-  const path = open || borrow ? `#/drive/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
   // 요청 화면과 발급 후 조종 화면이 같은 로봇을 계속 지킨다. 이 주소를 떠나면 늦은 발급은 rt가 반납한다.
   const watchedDrive = open || borrow ? sub : undefined;
   useEffect(() => {
@@ -293,6 +292,13 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const sv = useSim(), simUp = phone && sv.step === 'drive' && !sv.real, [small, setSmall] = useState<Cam | null>(null);
   const simOpen = phone && tab === 'drive' && !open && !borrow && sv.step === 'drive' && !(simUp && small);
   useEffect(() => { if (!simUp) setSmall(null); }, [simUp]);
+  // 폰 첫 화면 = 시안 u1_1 「내 로봇」(W78): #/drive 는 내 로봇 화면(#/drive/<id>)으로 바로. 내가 조종권을 쥔 로봇이 먼저, 없으면 목록 첫 로봇.
+  // 로봇 목록(옛 「로봇 연결」 · 다른 로봇 · 새 로봇 연결 · 조종권 요청)은 메뉴 「로봇 연결」 로만(list). 로봇 화면이 열리면 list 는 풀려 끝내기 뒤 다시 내 로봇으로
+  const [list, setList] = useState(false);
+  useEffect(() => { if (open) setList(false); }, [open]);
+  const homeBot = phone && !list && PHONE_HOME.on ? pool.find((r) => !!rt.get(r.id).lease && serverDrive(r, user.id)) ?? pool.find((r) => serverDrive(r, user.id)) : undefined;
+  const home = !!homeBot && tab === 'drive' && !simOpen;   // open · borrow 이면 path 가 그 주소를 먼저 고른다
+  const path = open || borrow ? `#/drive/${sub}` : home ? `#/drive/${homeBot.id}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
   // 두 영상 채널은 조종 화면·작은 창이 바뀌는 사이에도 받는다(일회 토큰 — 받는 칸이 0 이 되면 닫혀 부모 연결을 다시 열어야 함). 구독은 안 함(App 다시 그림 0)
   useEffect(() => { if (!simUp) return; media.want('external', 1); media.want('rgb', 1); return () => { media.want('external', -1); media.want('rgb', -1); }; }, [simUp]);
   useEffect(() => () => { if (!appDown.on) sim.clear(); }, []);   // 앱 전체 오류(AppGuard)로 내려가면 연결을 남김 · 안내 화면의 STOP · 나가기가 씀(Codex P1)
@@ -540,11 +546,13 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const moreEl = <details className="fh-more" ref={more} onKeyDown={(e) => { const d = more.current; if (e.key === 'Escape' && d?.open) { d.open = false; d.querySelector('summary')?.focus(); } }}>{u1   // 시안 u1_2 셋째 칸(설정) = 이 ⋯ 메뉴
         ? <summary aria-label="설정 · 더 보기"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg></summary>
         : <summary aria-label="더 보기">메뉴</summary>}   {/* mai 12:28 · MOB 14:20 사진: 「⋯」 단추 대신 글 (옛: ⋯) */}
-        <div className="card">{u1 && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => robot && endDrive(robot.id, go))}>끝내기</button>}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
+        <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
           : !installed() && <p className="lbl" data-full-tip>공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.</p>}
           {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan(true); }} />}
+          {/* 시안 u1 에 입구가 없는 것(W78 · 시안에 없음 · 남김): 로봇 목록(다른 로봇 · 새 로봇 연결 · 조종권 요청) · 기록 · 설정 · 로그아웃 */}
+          {phone && !(tab === 'drive' && !open && !simOpen) && <button type="button" className="btn" data-menu-robots onClick={(e) => shut(e, () => { setList(true); go('drive'); })}>로봇 연결</button>}
           {tab !== 'history' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('history'))}>기록</button>}
-          {phone && !open && tab !== 'settings' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('settings'))}>설정</button>}
+          {phone && tab !== 'settings' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('settings'))}>설정</button>}
           {logout && <button type="button" className="btn" onClick={(e) => shut(e, logout)}>로그아웃</button>}
           <ThemePick /></div></details>;
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
@@ -701,7 +709,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
       {phone
         ? <>{open ? <button type="button" className="btn" disabled={!!rel} onClick={() => robot && endDrive(robot.id, go)}>끝내기</button>
-          : tab !== 'drive' && <button type="button" className="btn" onClick={() => go('drive')}>로봇 연결</button>}<h1>{title}</h1></>
+          : (tab !== 'drive' || (list && pool.some((r) => serverDrive(r, user.id)))) && <button type="button" className="btn" data-home onClick={() => { setList(false); go('drive'); }}>내 로봇</button>}<h1>{title}</h1></>
         : <><BrandLogo h={24} /><div className="fh-sep" /><h1>{title}</h1></>}
       <span className="fh-grow" />
       {dotEl}

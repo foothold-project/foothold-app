@@ -41,6 +41,9 @@ export const PHONE_TABS: Tab[] = [
   { id: 'drive', label: '조종', icon: ICON.drive },
   { id: 'history', label: '기록', icon: ICON.history },
 ];
+/** 폰 첫 화면 = 내 로봇 화면(시안 u1_1 · W78). on = #/drive 를 내 로봇 화면(#/drive/<로봇 id>)으로 바로 연다.
+ *  옛 시험(로봇 연결 목록이 첫 화면이던 흐름 · 목록은 지금도 메뉴 「로봇 연결」 로 열림)은 tests/setup.ts 가 끈다. 첫 화면 시험(tests/w78phonehome)은 켠다 */
+export const PHONE_HOME = { on: true };
 /** 폰 로봇 연결 화면 ⋯ 메뉴의 지도 스캔(App, screens/scanentry.tsx). 조종 중(#/drive/<로봇 id>)에는 없다 */
 export const PHONE_SCAN = '지도 스캔';
 /** 폰 조종 화면 아래 줄 — 화면을 바꾸지 않고 시트로 연다(ADR-002 §3.2) */

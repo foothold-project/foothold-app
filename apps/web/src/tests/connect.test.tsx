@@ -279,7 +279,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(location.hash).toBe('#/history');
     expect($('header, .bar .rt')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
     const more = $('header details')!;
-    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['설정', '로그아웃']);   // 설정 = A12 폰 설정 길
+    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇 연결', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길 · 로봇 연결 = 로봇 목록(W78 · 머리줄 「내 로봇」 은 첫 화면)
     click([...more.querySelectorAll('button')].find((b) => b.textContent === '로그아웃')!);
     await flush();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
