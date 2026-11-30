@@ -39,7 +39,7 @@ AGENT_CAUSES = frozenset({
     'command_outside_table', 'other_stop', 'lease_changed', 'lock_transition',
     'episode_changed', 'robot_stop', 'reset_requested', 'reset_finished', 'sim_busy',
     'input_invalid', 'input_deadman', 'sim_unseen', 'sim_stale', 'sim_resetting',
-    'policy_not_running', 'executor_stalled', 'link_lost',
+    'policy_not_running', 'executor_stalled', 'link_lost', 'link_stop_unconfirmed',
     'approval_revoked', 'approval_invalid', 'approval_connection', 'approval_expired',
     'approval_replaced', 'preflight_unavailable', 'nic_mismatch', 'nic_check_failed',
     'nic_check_delayed', 'identity_changed', 'identity_unavailable', 'identity_check_failed',

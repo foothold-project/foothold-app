@@ -251,3 +251,110 @@ def test_link_drop_during_special_motion_sends_stop_move_and_latches(kind, drop)
         sink.drain()
     assert ('StopMove', ()) in normal.calls + emergency.calls, (normal.calls, emergency.calls)
     assert sink.latched
+
+
+# mai 12/01 04:09: 링크 쪽 끊김 (서버 침묵 · 링크 하강) 으로 Move(0) 만 낸 뒤 1.0 s 가 지나도 측정 속도가 0 이 아니면
+# StopMove 를 한 번 내고 잠근다. 화면 사유 「로봇이 멈추지 않아 정지 잠금 · 조종 시작으로 풀기」.
+# 서는 경우 (1 s 안에 측정 0) 에는 지금처럼 StopMove 0 회 · 잠금 없음. 3104 실패는 L5 간격 늘리기.
+
+UNSTOPPED = '로봇이 멈추지 않아 정지 잠금 · 조종 시작으로 풀기'
+
+
+def robot_moves(rig, moving):
+    """측정이 계속 움직임 (Move(0) 을 안 먹는 순정 걸음) · 또는 다시 섬."""
+    from test_go2_feedback import low, sport
+    def feed():
+        rig.seq += 1
+        rig.inputs.lowstate(low(rig.seq, sn=rig.sn, dq=1. if moving else 0.))
+        rig.inputs.sportmodestate(sport(rig.seq, velocity=(.5, 0., 0.) if moving else (0., 0., 0.)))
+        rig.gate.allowed()
+        if rig.gate.active is not None:
+            rig.inputs.feedback.consume(rig.client)
+    rig.feed = feed
+
+
+def silent_step(rig, sink):
+    rig.clock.value += .05
+    rig.feed()
+    rig.client._emit(rig.session.tick())
+    sink.drain()
+    sink.check_watchdog()
+
+
+def first_zero_at(rig, sink, limit=1.):
+    for _ in range(round(limit/.05)):
+        silent_step(rig, sink)
+        if ('Move', ZERO) in calls(rig):
+            return rig.clock()
+    raise AssertionError(calls(rig))
+
+
+def test_server_silence_robot_stands_within_one_second_no_stop_move_no_latch(monkeypatch):
+    rig, sink = walking(monkeypatch)
+    first_zero_at(rig, sink)
+    for _ in range(40):   # Move(0) 뒤 2 s: 측정 0 (선다)
+        silent_step(rig, sink)
+    assert rig.gate.active is not None and rig.gate.active.sink is sink
+    assert stop_moves(rig) == [] and not sink.latched and not rig.session.core.latch
+
+
+def test_server_silence_robot_keeps_moving_stop_move_once_and_latch(monkeypatch):
+    rig, sink = walking(monkeypatch)
+    robot_moves(rig, True)
+    zero_at = first_zero_at(rig, sink)
+    for _ in range(40):
+        silent_step(rig, sink)
+        if stop_moves(rig):
+            break
+    stop_at = rig.clock()
+    assert stop_moves(rig) == [('StopMove', ())], calls(rig)
+    assert 1. <= stop_at - zero_at <= 1.15, (zero_at, stop_at)
+    assert sink.latched and sink.lock_notice == UNSTOPPED
+    robot_moves(rig, False)   # StopMove 를 먹고 선다
+    for _ in range(20):
+        silent_step(rig, sink)
+    assert stop_moves(rig) == [('StopMove', ())], calls(rig)
+    # 세션도 잠금 (조종 시작으로 풀기) · 서버로 가는 원인 이름 · 사유 문장
+    assert rig.session.core.latch and rig.session.operator_stop
+    assert rig.session.core.latch_cause == 'link_stop_unconfirmed'
+    assert rig.session._latch_cause() == 'link_stop_unconfirmed'
+    assert any(e['text'] == UNSTOPPED for e in rig.session.core.events), list(rig.session.core.events)[:5]
+
+
+def test_link_lost_robot_keeps_moving_after_reconnect_stays_latched(monkeypatch):
+    # 같은 조종권자 재연결의 자동 이어 가기도 이 잠금은 풀지 않는다 (조종 시작으로만)
+    rig, sink = walking(monkeypatch)
+    robot_moves(rig, True)
+    first_zero_at(rig, sink)
+    for _ in range(30):
+        silent_step(rig, sink)
+    assert stop_moves(rig) and sink.latched
+    robot_moves(rig, False)
+    rig.link_lost()
+    rig.clock.value += .5
+    rig.up()
+    rig.run(10)
+    assert rig.gate.active.sink.latched and rig.session.core.latch and rig.session.operator_stop
+    assert not rig.resumed()
+
+
+def test_unstopped_escalation_stop_move_3104_backs_off(monkeypatch):
+    from foothold_agent.go2_direct.sink import STOP_BACKOFF_AFTER, STOP_BACKOFF_S
+    rig, sink = walking(monkeypatch)
+    robot_moves(rig, True)
+    for lane in (rig.normal, rig.emergency):
+        def timeout(lane=lane):
+            lane.calls.append(('StopMove', ()))
+            lane.stamps.append(rig.clock())
+            return 3104
+        lane.stamps = []
+        lane.StopMove = timeout
+    first_zero_at(rig, sink)
+    for _ in range(int(2.5/.05)):   # 서버 침묵 3 s 안 (link_lost 전)
+        silent_step(rig, sink)
+    assert rig.gate.active is not None and sink.latched
+    for lane in (rig.normal, rig.emergency):
+        at = lane.stamps
+        gaps = [b - a for a, b in zip(at, at[1:])]
+        late = gaps[STOP_BACKOFF_AFTER-1:]
+        assert all(g >= STOP_BACKOFF_S - 1e-9 for g in late), (at, gaps)

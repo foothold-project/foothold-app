@@ -292,7 +292,15 @@ class ServerSink:
         if self.sink.take_session_latch():
             # A handover that cancelled an app START latched the sink (Codex r5 decision). Latch the session
             # too, so the next holder sees Unlock and that unlock is accepted (Codex r6 P2 · F-COM-01).
-            self.session.core.stop('gait cancelled')
+            cause = self.sink.session_latch_cause
+            if cause is None:
+                self.session.core.stop('gait cancelled')
+            else:   # 링크 끊김 뒤 멈추지 않은 로봇 (sink._unstopped): 원인 이름 · 화면 사유 문장
+                self.sink.session_latch_cause = None
+                self.session.core.stop(self.sink.lock_notice, cause=cause)
+                # 이 잠금의 메아리 (피드백 stop_requested → robot_stop) 가 먼저 Core 를 잠갔어도 보고 원인은 이쪽
+                self.session.core.latch_cause = cause
+                self.session.core.ev('bad', self.sink.lock_notice)
             self.session.operator_stop = True
             allowed = True
         return allowed

@@ -22,6 +22,10 @@ FEEDBACK_MAX_AGE_S = .20
 STOP_RETRY_S = .20
 STOP_BACKOFF_AFTER = 5     # StopMove 가 이만큼 잇달아 실패 (3104 등) 하면 그 길의 재시도를 늦추고 기록을 줄인다 (L5)
 STOP_BACKOFF_S = 1.0
+# 링크 쪽 끊김의 Move(0) 만 정지 뒤 이 시간이 지나도 측정 속도가 0 이 아니면 StopMove 한 번 · 잠금 (mai 12/01 04:09)
+UNSTOPPED_CHECK_S = 1.0
+UNSTOPPED_CAUSE = 'link_stop_unconfirmed'
+UNSTOPPED_REASON = '로봇이 멈추지 않아 정지 잠금 · 조종 시작으로 풀기'
 QUIET_STOP_MAX_S = 1.0  # receipt-to-dispatch bound; an already running SDK RPC cannot be cancelled
 RUNNER_RELATCHED = ('START 실행기가 정지 잠금 상태입니다 (연결 프로그램이나 실행기가 다시 켜졌거나 해제가 닿지 않음) · '
                     '조종권자가 잠금을 풀어야 합니다')
@@ -219,6 +223,9 @@ class Go2Sink:
         self._gait_hold = False
         # 특수 동작을 본 뒤 아직 손 조종으로 다시 움직이지 않았다: 동작 취소 (STOP 이 먼저 거둠) 뒤에 온 끊김도 StopMove
         self._special_recent = False
+        self._zero_since = None   # 걸음 유지 Move(0) 정지를 시작한 때 (UNSTOPPED_CHECK_S 뒤 측정 확인)
+        self.lock_notice = None   # 이 sink 가 스스로 건 잠금의 화면 사유 문장 (UNSTOPPED_REASON)
+        self.session_latch_cause = None   # take_session_latch 로 세션을 잠글 때의 원인 이름 (None 이면 지금 그대로)
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -234,6 +241,7 @@ class Go2Sink:
             self._app_control = active
             if active != previous:
                 self._release_until = None
+                self._zero_since = None
                 if active and previous is False and self._handover_hold and not self._operator_stop:
                     # 넘김 정지 뒤 새 조종권자: 잠금 풀기 없이 연다. 다음 움직임은 새 손 뗌 (0) 뒤에만.
                     self.latched = False
@@ -254,6 +262,7 @@ class Go2Sink:
                     # 이미 잠겼거나 특수 동작 중 · 직후면 지금처럼 잠금. 승인 · Core 쪽 잠금은 setup Gate · Session 몫 그대로.
                     soft = not self.latched and self._zero_only()
                     if soft:
+                        self._zero_since = self.now()
                         self.pending = self._ramp_velocity = ZERO
                         self._ramp_at = (self.now(),) * 3
                         self.generation += 1   # 진행 중 Move 의 세대를 끊는다
@@ -654,6 +663,8 @@ class Go2Sink:
             emit('stop', 'output_input_stale')
         if not self._operator_stop and not self._special_busy():
             self._gait_hold = True   # 입력 끊김 (서버 침묵) 정지도 Move(0) 만
+            if self._zero_since is None:
+                self._zero_since = self.now()
         self.pending = self._ramp_velocity = ZERO
         self._ramp_at = (self.now(),) * 3
         self.generation += 1   # 진행 중 Move 의 세대를 끊고 두 길 정지 출력을 새로 낸다
@@ -687,6 +698,7 @@ class Go2Sink:
         self._ramp_velocity = ZERO
         self._ramp_at = (self.now(),) * 3
         self.latched = True
+        self._zero_since = None
         if repeated:
             return
         self._handover_hold = False   # 새 잠금 사유 (고장 · STOP) 는 넘김 정지가 아니다
@@ -768,6 +780,7 @@ class Go2Sink:
                 if (self._confirmed_generation == self.generation and
                         0 <= self.now()-self._feedback_received <= FEEDBACK_MAX_AGE_S):
                     self._operator_stop = False
+                    self.lock_notice = None
                     self._runner_relatched = False
                     self._session_latch_due = False
                     if self.runner is not None and not self._runner_stopping:
@@ -841,6 +854,7 @@ class Go2Sink:
             if target != ZERO:
                 # 손 조종으로 다시 걸으면 지난 끊김의 걸음 유지 정지 · 특수 동작 기억은 끝
                 self._gait_hold = self._special_recent = False
+                self._zero_since = None
             if not self.latched and self._neutral_required and velocity == ZERO:
                 self._neutral_required = False
 
@@ -1382,6 +1396,31 @@ class Go2Sink:
         finally:
             self._emergency.release()
 
+    def _unstopped(self, sample, emit):
+        # Caller owns the memory lock. 걸음 유지 Move(0) 정지를 UNSTOPPED_CHECK_S 낸 뒤에도 측정이 움직이면
+        # StopMove 를 이 (비상) 길에서 한 번 내고 잠근다. 세션도 잠가 「조종 시작」 으로만 푼다 (같은 조종권자 재연결도).
+        since = self._zero_since
+        if since is None or self.latched or not self._gait_hold or self.now()-since < UNSTOPPED_CHECK_S:
+            return False
+        if self.posture_feedback is None:
+            return False   # 측정 없는 옛 sink (폰 · 시험 가짜) 는 지금 그대로. 실기 server sink 는 늘 측정을 단다
+        self._zero_since = None
+        if sample.get('still', False):
+            return False   # 1 s 안에 섰다: 지금처럼 Move(0) 만 · 잠그지 않음
+        self._gait_hold = False
+        self._hold(reason=('stop', UNSTOPPED_CAUSE))
+        self._operator_stop = True
+        self._wait_operator_neutral = True
+        self._session_latch_due = True
+        self.session_latch_cause = UNSTOPPED_CAUSE
+        self.lock_notice = UNSTOPPED_REASON
+        # StopMove 1 회: 정상 길은 이 세대의 첫 정지를 낸 것으로 본다 (측정이 계속 움직이면 그 길의 재시도는 그대로)
+        self._stop_attempts['normal'] = (self.generation, self.now())
+        emit('stop', UNSTOPPED_CAUSE)
+        emit('lock', UNSTOPPED_CAUSE)
+        logging.getLogger(__name__).warning('GO2_UNSTOPPED %s', UNSTOPPED_REASON)
+        return True
+
     def check_watchdog(self):
         self.actions.poll()
         with self.lock_log.after_unlock() as emit, self._lock:
@@ -1390,6 +1429,7 @@ class Go2Sink:
             standing_ready = self._standing_stop_ready(sample, measured)
             if self._standing(sample):
                 measured = standing_ready
+            unstopped = self._unstopped(sample, emit)
             previous = self._stop_attempts.get('emergency')
             retry = (previous is not None and self.latched and
                      self.now()-previous[1] >= STOP_RETRY_S and
@@ -1406,7 +1446,7 @@ class Go2Sink:
             if expired and self._input_gap_only(self.now()):
                 self._input_gap(emit)   # 정상 길 drain 이 정지 출력을 낸다. 비상 길 · 잠금은 쓰지 않는다
                 expired = False
-            requested = self._stop_requested.is_set()
+            requested = self._stop_requested.is_set() or unstopped
             self._stop_requested.clear()
             # 링크 끊김의 안 잠근 서기 (mai 12/01 03:51 C): 비상 길도 Move(0) 를 내되 잠그지 않는다 (emergency_stop 은 잠근다)
             soft_release = (not self.latched and not requested and not expired and self._app_control is False
