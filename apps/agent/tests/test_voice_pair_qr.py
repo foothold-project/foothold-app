@@ -21,7 +21,7 @@ def test_pair_qr_puts_the_robot_into_qr_wait_without_moving(h):
     state = Observer(h.hub)._state()['qr_wait']
     assert state == {'state': 'WAITING', 'left_s': A.PAIR_QR_WAIT_S}
     assert voice_events(h)[-1]['outcome'] == 'qr_wait'
-    assert voice_events(h)[-1]['reason'].startswith('음성으로 QR 등록 대기 켬 · ') and voice_events(h)[-1]['reason'].endswith('들은 말 QR 등록')
+    assert voice_events(h)[-1]['reason'] == '음성으로 QR 등록 대기 켬 · QR 은 앱 로봇 추가 화면에서 읽기 · 들은 말 QR 등록'
 
 
 def test_qr_wait_ends_after_its_time(h):
@@ -50,9 +50,9 @@ def test_reply_does_not_promise_a_camera_read(h):
     from foothold_agent.voice.runner import REPLY
     text = A.QR_WAIT_KO
     assert not any(word in text for word in ('보여 주세요', '보여주세요', '읽습니다', '읽어요', '읽을게'))
-    assert '아직 없' in text and '앱' in text and '로봇 추가' in text
+    assert '아직 없' not in text and '앱 로봇 추가' in text  # app-design 12/01: 기능 설명 빼고 갈 곳만
     assert REPLY['qr_wait'] != 'done'
     a = actor(h)
     run(h, a.execute(PAIR))
     reason = voice_events(h)[-1]['reason']
-    assert '카메라에' not in reason and '아직 없' in reason
+    assert '카메라' not in reason and '아직 없' not in reason

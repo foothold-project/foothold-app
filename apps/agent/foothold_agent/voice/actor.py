@@ -22,7 +22,7 @@ COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음',
 REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중', 'latched': '정지 잠김, 앱에서 정지 풀기',
               'unsupported': '앱에서 해 주세요', 'stale': '받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요',
               'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류'}
-QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · 로봇 카메라로 QR 을 읽는 기능은 아직 없어 앱의 로봇 추가 화면 쓰기'
+QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · QR 은 앱 로봇 추가 화면에서 읽기'  # app-design 12/01: 기능 설명 없이 갈 곳만
 
 
 def voice_reason(outcome, command, transcript):
@@ -36,7 +36,8 @@ def voice_reason(outcome, command, transcript):
     if outcome == 'qr_wait':
         return QR_WAIT_KO + heard
     if outcome == 'interrupted':
-        return f'음성으로 {said} 하다가 멈춤 · 정지 · 조종권 바뀜{heard}'
+        # 까닭은 하나만 (app-design 12/01). execute 의 'interrupted' 는 정지 · 조종권 바뀜을 가르지 않으므로 까닭 없는 꼴.
+        return f'음성 {said} 멈춤{heard}'
     return '음성 명령 거절 · ' + REFUSED_KO.get(outcome, str(outcome))
 
 

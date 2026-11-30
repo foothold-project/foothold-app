@@ -199,6 +199,12 @@ def test_stop_during_a_voice_drive_cuts_it(h):
     assert h.outputs[-1].velocity in (Z, (0, 0, 0))
 
 
+def test_interrupted_reason_names_the_motion_without_guessing_why():
+    """app-design 12/01: 까닭은 하나만. 'interrupted' 는 정지인지 조종권 바뀜인지 싣지 않으므로 까닭 없는 꼴."""
+    from foothold_agent.voice.actor import voice_reason
+    assert voice_reason('interrupted', 'forward', '앞으로 가') == '음성 전진 멈춤 · 들은 말 앞으로 가'
+
+
 def test_unknown_and_app_only_commands_do_nothing(h):
     a = actor(h)
     before = len(h.outputs)
