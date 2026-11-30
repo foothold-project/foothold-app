@@ -437,7 +437,7 @@ class ScenarioRun:
         self._goal()
         return None, detail
 
-    def _skip_to(self, target):
+    def _skip_to(self, target, reason='OPERATOR_SELECTED'):
         """Record waypoints step..target-1 as skipped (their mission steps did not run) and go on."""
         c, s = self.current, self.hub.session
         goals = c['plan']['segments'][0]['goals']
@@ -446,7 +446,7 @@ class ScenarioRun:
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
             data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
                         map_version_id=c['request']['map_version_id'],
-                        reason='MANUAL_CONTROL' if manual else 'OPERATOR_SELECTED',
+                        reason='MANUAL_CONTROL' if manual else reason,
                         pose=deepcopy(c.get('manual_pose')) if manual else None)
             self._event('RUN_WAYPOINT_SKIPPED', data)
             if not self.active or self.storage_failed:
@@ -602,6 +602,8 @@ class ScenarioRun:
                     if not self.context(c['request'], c['plan']):
                         raise ValueError('MAP_VERSION_MISMATCH')
                     c['progress']['total'] = len(c['plan']['segments'][0]['goals'])
+                    if c['request'].get('start_from', 0) >= c['progress']['total']:
+                        raise ValueError('PLAN_UNAVAILABLE')  # 임무 넘기기: no point left to take over
                 except Exception as exc:
                     code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH', 'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE') else 'PLAN_UNAVAILABLE'
                     if code == 'EXECUTION_UNAVAILABLE':
@@ -616,7 +618,11 @@ class ScenarioRun:
                 if self.journal.jobs:
                     return  # initial metadata commits before goal submission
                 self.preparing = None
-                self._goal()
+                if c['request'].get('start_from'):
+                    # 임무 넘기기 (팀장 21:32): the points before were done by the robot that handed over.
+                    self._skip_to(c['request']['start_from'], reason='HANDOVER')
+                else:
+                    self._goal()
             return
         if self.next_goal_pending:
             if h.now() - self.cancel_wait_started >= self.arrival_wait_s:

@@ -45,7 +45,7 @@ def frame(raw, robot):
     if kind == 'hello':
         optional.add('display_name')  # display only (11/28)
     if kind == 'run.start':
-        optional.add('assignment_id')
+        optional |= {'assignment_id', 'start_from'}  # start_from: 임무 넘기기 (팀장 21:32)
     if kind == 'run.control':
         optional |= {'lease_id', 'screen_id', 'resume_token', 'resume_from'}
     if not required <= value.keys() or value.keys() - required - optional:
@@ -67,6 +67,9 @@ def frame(raw, robot):
     if kind == 'lease.respond' and type(value['accept']) is not bool:
         raise ValueError('VALIDATION')
     if kind == 'run.start' and (type(value['scenario_version']) is not int or value['scenario_version'] < 1):
+        raise ValueError('VALIDATION')
+    if kind == 'run.start' and 'start_from' in value and (type(value['start_from']) is not int
+                                                          or not 0 <= value['start_from'] <= 200):
         raise ValueError('VALIDATION')
     if kind == 'run.control':
         if value['op'] not in ('pause', 'resume', 'abort', 'return'):
