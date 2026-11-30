@@ -49,7 +49,8 @@ export const GOAL_REASON: Record<string, string> = {
   NO_POSE: '위치 모름',
   MAP_MISMATCH: '다른 지도',
   LATCHED: LATCH_LINE,   // 자세 · 동작 LATCHED 와 같은 글 하나(mai 01:39)
-  BAD_GOAL_OUTPUT: '목표 값 이상 · 멈춤',   // 정책 목표 출력이 범위 밖 · NaN(app-lx 01:41): 선 채 · 잠금 없음 · 조종권 그대로 · 막대 입력 바로 됨
+  BAD_GOAL_OUTPUT: '목표 값 이상 · 멈춤',
+  LINK_LOST: '연결 끊김 · 목표 멈춤',   // 가는 중 연결 끊김(mai 01:59): 잠금 없음 · 조종권 그대로 · 다시 붙어도 저절로 가지 않음 · 새로 찍어야 함   // 정책 목표 출력이 범위 밖 · NaN(app-lx 01:41): 선 채 · 잠금 없음 · 조종권 그대로 · 막대 입력 바로 됨
 };
 /** 이어 붙인 요청이 failed 로 끝남(판 1.3 · 그 요청 goal_id): 가는 목록은 그대로 · 글만 이 표가 먼저 */
 export const GOAL_APPEND_REASON: Record<string, string> = { LEASE_LOST: '조종권 바뀜' };
@@ -167,7 +168,8 @@ export function guardGoals() {
   for (const g of goals.values()) {
     if (!live(g)) continue;
     const l = rt.get(g.robot), s = l.state;
-    if ((l.stop?.n ?? null) !== g.stopN || s?.latched === true) dropGoal(g.robot, 'STOP');
+    if (rt.link().at !== 'open') dropGoal(g.robot, 'LINK_LOST');   // 내 소켓이 끊김: failed LINK_LOST 프레임이 못 올 수 있어 화면에서 먼저 지움(목록 · 점 · 길 · 고리)
+    else if ((l.stop?.n ?? null) !== g.stopN || s?.latched === true) dropGoal(g.robot, 'STOP');
     else if (s?.remote_held === true) dropGoal(g.robot, 'REMOTE');
     else if (l.lease !== g.lease) dropGoal(g.robot, 'LEASE_LOST');
   }
