@@ -2769,12 +2769,12 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     expect(voiceAxes('r7')).toBeNull();
   });
 
-  it('[조정 21:26] 폰 조종: state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐 · 웹은 0 을 끼워 넣지 않음', () => {
+  it('[W115 · 팀장 23:15] 폰 조종: state.safety_reason NEED_NEUTRAL(0.3 s 입력 끊김)이어도 글 없음 · 웹은 0 을 끼워 넣지 않음', () => {
     const { fwd } = open();
     expect($('[data-sd-need-neutral]')).toBeNull();
     fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
-    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')).toBeNull(); expect(document.body.textContent).not.toContain(NEED_NEUTRAL);
     expect(lastAxes()).toEqual([1.5, 0, 0]);   // 누르는 동안 웹이 0 을 넣지 않음(사람이 떼야 풀림)
     act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
     expect($('[data-sd-need-neutral]')).toBeNull();
@@ -5101,6 +5101,30 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     expect(w.of('gait')).toHaveLength(0);   // 받은 직후는 정지 잠금 → 보내지 않고 까닭(gait.tsx 막음 그대로 · 우회 없음)
     expect($('[data-gait-out]').textContent).toBe('정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.');
     expect($('[data-u1-mode-no]')).toBeNull();
+  });
+  it('[W115 · 팀장 23:15] 걷기 모드 창은 모드 넷(Classic · Sport · START · AME-2)을 늘 보임 · 고르면 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] } } as never));
+    click($('[data-a23="mode"]'));
+    const names = () => [...document.querySelectorAll('[data-u1-mode-ask] [data-u1-gait]')].map((x) => x.textContent);
+    expect(names()).toEqual(['Classic', 'Sport', 'START', 'AME-2']);
+    expect($('[data-u1-gait="classic"]').getAttribute('aria-pressed')).toBe('true');
+    click($('[data-u1-gait="start"]'));
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');
+    expect($('[data-u1-gait="sport"]').getAttribute('aria-disabled')).toBe('true');
+    click($('[data-u1-gait="sport"]'));
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');   // 못 쓰는 모드는 골라지지 않음
+    expect(w.of('gait')).toHaveLength(0); expect(w.of('lease.take')).toHaveLength(0);   // 고르기만 · 보냄 0
+  });
+  it('[W115] 모드 단추: 보고 없음 · 로봇 연결 끊김 = 「모름」(옛 보고 값 · 짐작 값을 쓰지 않음)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    expect($('[data-a23="mode"] b').textContent).toBe('모름');
+    act(() => push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as never));
+    expect($('[data-a23="mode"] b').textContent).toBe('Sport');
+    act(() => push('r7', { connection: 'OFFLINE' } as never));
+    expect($('[data-a23="mode"] b').textContent).toBe('모름');
   });
   it('[결정 3] 잠기지 않은 채 조종권을 받으면 고른 모드를 한 번 보냄 · Shift+1~4 도 조종권 없이 같은 확인 창', () => {
     mount(true, 'u-park', '#/drive/r7');

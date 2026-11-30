@@ -128,7 +128,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
     expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
     expect($$('.hdr .st small').map(text)).toEqual(['없음', '모드 확인 못 함', '', '최고 관절 온도']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 · A7)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
-    expect(text($('[data-cell="mode"]'))).toMatch(/^없음/);   // 걷기 모드 보고(state.gait) 전 = 모름
+    expect(text($('[data-cell="mode"]'))).toMatch(/^모름/);   // 걷기 모드 보고(state.gait) 전 = 모름(W115 · 옛 「없음」)
     act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('순정');
     act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
