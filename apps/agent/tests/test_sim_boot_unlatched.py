@@ -240,8 +240,10 @@ def test_a_lost_server_link_latches_a_real_robot_and_only_stands_a_simulation_ro
 # zero without a latch. 8830 evidence: K-01/02/05/07 22:41:58 run PAUSED LINK_LOST + screen_auth_revoked latch
 # (the 900 s screen token ran out), then CANCELED PAUSE_TIMEOUT and FAILED NAV_TIMEOUT latches.
 
+# 사람이 가져간 회수 (TAKEN_CAUSES: robot_changed · access_revoked) 는 시뮬도 잠근다 (mai 12/01 02:15):
+# test_hub_handover.test_sim_hub_lease_taken_away_latches.
 SERVER_REVOKES = ('screen_auth_revoked', 'screen_disconnected', 'screen_policy_stale', 'lease_expired',
-                  'access_revoked', 'screen_hidden', 'robot_changed', 'agent_silent', 'agent_disconnected',
+                  'screen_hidden', 'agent_silent', 'agent_disconnected',
                   'audit_unavailable', 'transfer_access_lost', 'field_approval_revoked')
 
 

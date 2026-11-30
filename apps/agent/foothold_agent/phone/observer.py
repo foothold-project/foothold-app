@@ -8,7 +8,7 @@ from copy import deepcopy
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
 from foothold_agent.link.metrics import advertised, attach
-from foothold_agent.safety.lock_log import HOLD_CAUSES, STALE_CAUSES, server_cause
+from foothold_agent.safety.lock_log import HOLD_CAUSES, STALE_CAUSES, TAKEN_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
 
@@ -56,10 +56,11 @@ class Observer:
     def _hold(self, f):
         """A server STOP / lease null that only stands the robot: a normal handover (11/28 19:24). On a
         simulation robot every named server cause but a person's STOP (owner 11/28 23:08: a screen login
-        running out, a lost screen, a revoke): zero and stand, no latch. user_stop and a cause-less
-        (legacy) STOP still latch. A real robot keeps its latches."""
+        running out, a lost screen): zero and stand, no latch. user_stop, a cause-less (legacy) STOP and
+        a person taking the lease away (TAKEN_CAUSES, mai 12/01 02:15) still latch. A real robot keeps its latches."""
         cause = server_cause(f)
-        return cause in HOLD_CAUSES | STALE_CAUSES or (self.phone.simulation is True and cause not in ('user_stop', 'unknown'))
+        return cause in HOLD_CAUSES | STALE_CAUSES or (
+            self.phone.simulation is True and cause not in ('user_stop', 'unknown', *TAKEN_CAUSES))
 
     @property
     def run(self):
