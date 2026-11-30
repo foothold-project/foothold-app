@@ -60,7 +60,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
     expect(PHONE_BASIS).not.toContain('—');
     // 실기 폰 조종(drive.tsx)이 PC 와 같은 손잡이 규칙 · 상한 검사를 쓰는 동안만 참
     expect(driveSrc).toContain("stickTok('L', -x, -y)");
-    expect(driveSrc).toContain('(demo ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current))');   // 실기 = PC 와 같은 permitted · 데모 = 로봇 탭과 같은 allowedAxes(시뮬)
+    expect(driveSrc).toContain('(simIn ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current))');   // 실기 · 데모 = PC 와 같은 permitted · 사용자 시뮬 = 로봇 탭과 같은 allowedAxes(시뮬) · W52 데모도 실기 식(예전 기대 demo ?)
     expect(driveSrc).toContain('allow(pick) ? pick : TABLE[\'\']');   // 손 입력 · 말 이동(A6) 같은 검사
   });
 

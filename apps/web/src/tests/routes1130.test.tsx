@@ -74,10 +74,12 @@ describe('지도 보기 화면: 동선 · 스위치 · 「임무 중 N 대」', 
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={ROB} />); });
     act(() => { FakeWS.last.open(); for (const r of ROB) FakeWS.last.recv(state(r.id, { status: r.status, ...(r.run ? { run: { run_id: `run-${r.id}`, status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 3 } } } : {}) })); });
     await act(async () => {});
-    expect(A).not.toHaveBeenCalled();   // 타일 보기에서는 받지 않음
+    // W52(팀장 11:32 작은 지도 경로선): 예전 기대 「타일 보기에서는 받지 않음」 을 바꿈 · 타일 보기 작은 지도도 같은 자료라 타일 보기에서 받고, 지도 보기로 넘어가도 다시 받지 않음
+    await act(async () => {});
+    expect(A.mock.calls.map((c) => c[0]).sort()).toEqual(['k1', 'k2']);   // 임무 없는 K-03 은 부르지 않음
     act(() => { [...box.querySelectorAll<HTMLElement>('.u5 .tb .seg2 [data-v]')][1].click(); });
     await act(async () => {}); await act(async () => {});
-    expect(A.mock.calls.map((c) => c[0]).sort()).toEqual(['k1', 'k2']);   // 임무 없는 K-03 은 부르지 않음
+    expect(A.mock.calls.map((c) => c[0]).sort()).toEqual(['k1', 'k2']);
     expect(P).toHaveBeenCalledTimes(2);
     const big = $('.u5 .big');
     expect([big.dataset.routes, big.dataset.overlaps, big.dataset.lines]).toEqual(['2', '1', 'on']);

@@ -3,9 +3,8 @@
 // 카드 이름 · 「오늘 n / m」 · 「예정 끝」 = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판. 남은 거리는 서버 값이 없어 그리지 않는다.
 // 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { Location, MapVersion, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot, SiteTree } from '../../../contracts/ts';
+import type { Location, MapVersion, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
-import { demoBoards } from '../proto/u5';
 import { routeOf } from './u4/route';
 import { MissionSite3D, siteBoard } from './u1site3d';
 import type { Tone } from '../fake';
@@ -93,18 +92,15 @@ export type MapSight = 'follow' | 'top' | '3d';
 /** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
 export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null, on3d }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight; fallback?: ReactNode;
   /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void }) {
-  const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [demo, setDemo] = useState<ReadonlySet<string>>(new Set()), [bad3, setBad3] = useState(false);
+  const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false);
   useEffect(() => {
     setV(null); setBad3(false);
     if (!mv) return;
     const ac = new AbortController();
-    api.version(mv, ac.signal).then((x) => {
-      if (ac.signal.aborted) return; setV(x);
-      if (!siteBoard(x)) api.sites(ac.signal).then((t) => { if (!ac.signal.aborted) setDemo(demoBoards(t as SiteTree)); }, () => {});   // 데모 현장 승인 판(관제 지도 보기와 같은 규칙)
-    }, () => {});
+    api.version(mv, ac.signal).then((x) => { if (!ac.signal.aborted) setV(x); }, () => {});   // 3D 판정 = 판 꼴(siteBoard) 하나 · 데모 현장 승인 판이라고 따로 3D 로 그리지 않음(W52 · 실기와 같은 규칙)
     return () => ac.abort();
   }, [mv]);
-  const use3 = !!m && !!v && !bad3 && siteBoard(v, demo);
+  const use3 = !!m && !!v && !bad3 && siteBoard(v);
   useEffect(() => { on3d?.(use3); }, [use3]);   // eslint-disable-line react-hooks/exhaustive-deps
   const view = sight === '3d' ? 'follow' : sight;
   // 판 그림 1 px 이 화면에서 몇 px 인가(slice). 점 · 글 크기를 화면 px 로 맞춘다(작은 판이 크게 늘어나도 글이 커지지 않게). 못 재면 1

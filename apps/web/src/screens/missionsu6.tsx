@@ -9,7 +9,7 @@ import '../proto/dark.pv.css';
 import '../proto/light.pv.css';
 import './missionsu6.css';
 import './missionsu6.app.css';
-import type { BusyHour, Estimate, MapVersion, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
+import type { BusyHour, Estimate, MapSite, MapVersion, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { dateOf, tagOf } from './u7/pick';
 import { api, type ApiFail } from '../api';
 import { robotStatus, runOn, type Robot, batPct } from '../fake';
@@ -48,6 +48,8 @@ const newest = (a: Scenario, b: Scenario) => Date.parse(b.created_at) - Date.par
 /** 화면(시안 장): 목록 · 일정(u6_1 · u6_8 · u6_9) / 새 임무 고르기(u6_2) / 만들기(u6_3 · 4 · 5) / 모의 실행(u6_6) / 보고서(u6_7) */
 export type View = { at: 'main' } | { at: 'setup' } | { at: 'plan'; id: string; floor: string; robot: string; gait: string } | { at: 'rehearse' } | { at: 'result'; run: string; robot: string };
 
+/** 임무 목록 앞 칸 현장: 실기(REAL) · 데모 현장(서버 sites demo)이 같은 칸(W52 · 팀장 11:21 「등록한 지도는 실제 지도」) · 사용자 시뮬 현장만 뒤 */
+export const frontSite = (site: MapSite) => purposeOf(site) === 'REAL' || (site as { demo?: boolean }).demo === true;
 export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
   const light = useTheme()[1];
   const tree = useTree(c.cancel), places = useMemo(() => floorsOf(tree.tree), [tree.tree]);
@@ -59,7 +61,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     if (!tree.tree) return [];
     const catalog = new Map(maps.map((p) => [p.floor.id, p]));
     const current = missions.list.filter((s) => s.floor_ids.length && s.floor_ids.every((id) => catalog.has(id)));
-    const real = (s: Scenario) => s.floor_ids.every((id) => purposeOf(catalog.get(id)!.site) === 'REAL');
+    const real = (s: Scenario) => s.floor_ids.every((id) => frontSite(catalog.get(id)!.site));
     const selected = missions.sel ? missions.cur : undefined;
     return [...(selected && !current.some((s) => s.id === selected.id) ? [selected] : []),
       ...current.sort((a, b) => Number(real(b)) - Number(real(a)) || newest(a, b))];

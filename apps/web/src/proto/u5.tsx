@@ -2,7 +2,7 @@
 // 고정 글 자리만 서버 값으로 바꿨다. 서버에 없는 값은 칸을 두고 그 글만 비운다. 명령은 기존 모듈(STOP = App 의 정지 처리, 고름 = controlPick)만 부른다.
 import { NO_SIGNAL, driveFeedText, useDriveFeed } from '../drivemedia';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { Event, Location, MapSite, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
+import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
@@ -16,11 +16,12 @@ import { fleetKind, fleetOrder, robotKind, stageOf, type Urgent } from '../fleet
 import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
-import { floorName, floorsOf, useTree } from '../screens/mapbase';
+import { floorName, floorsOf, toPixel, useTree } from '../screens/mapbase';
 import { EmptyPane } from './u11';
-import { sitePose, toMapPx } from './site';
+import { sitePose } from './site';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
+import type { Route } from '../screens/u4/route';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -74,6 +75,8 @@ const stateOf = (x: Robot): ScreenState | null => (x.unknown === 'summary' ? nul
 /** 지금 시각의 가용 한 줄: 데모(RobotAvailability.demo) · 구역 이름(location_label) · 충전(state CHARGING 만)
  *  · 하는 일(job): 점검 = state MAINTENANCE, 배터리 교체 = 지금 걸친 일정 칸 kind BATTERY_SWAP. 글은 서버 busy_label 그대로(없으면 «점검 중» · «배터리 교체») */
 export type Job = { kind: 'maint' | 'swap'; text: string };
+/** 값 없음 한 말(로봇 탭 robotu4 NONE · 시안 u4_8 「없음」 · em dash 안 씀) */
+export const NONE_VAL = '없음', NO_PLACE = '위치 없음';
 export type Avail = { demo: boolean; label: string | null; charging: boolean; job: Job | null };
 const two = (v: number) => String(v).padStart(2, '0');
 /** 10 초마다 GET /robots/availability(지금 ~ 1 분 뒤) + GET /schedule(오늘). 받지 못하면 null(충전 수는 빈 칸 · 위치는 층 이름 또는 좌표) */
@@ -188,9 +191,9 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     flag: incident ? incidentText(incident) : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h,
-    // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08): 데모와 같은 칸 규칙, 값이 정말 없을 때만 «없음»
-    bat: sim && bat == null ? ['없음', ''] : [bat ?? '', charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : ''],
-    temp: sim && !tv ? ['없음', '', ''] : tv ? [tv, lvTemp ? LEVEL_TEXT[lvTemp] : '보통', lvTemp === 'bad' || lvTemp === 'crit' ? ' r' : lvTemp === 'warn' ? ' w' : ''] : ['', '', ''],
+    // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 «없음»(로봇 탭 NONE 과 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
+    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : ''] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : ''],
+    temp: tv ? [tv, lvTemp ? LEVEL_TEXT[lvTemp] : '보통', lvTemp === 'bad' || lvTemp === 'crit' ? ' r' : lvTemp === 'warn' ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
   };
@@ -395,9 +398,10 @@ function BadgeTag({ b }: { b: Badge }) {
 
 /** 아래 네 칸: 배터리 · 관절 온도 · 연결 · 담당자. 타일(대수가 문턱 이하) 또는 고른 로봇 정보 칸(문턱 넘음)에 */
 function Sts({ f }: { f: TileFacts }) {
-  return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp, undefined, !f.temp[0])}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
+  return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
-function Tile({ f, sel, front, open, boards, cells = true, drop = 0 }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number }) {
+/** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
+function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
   const q = f.x.online && !f.x.unknown ? f.x.robotInfo?.temperature?.joints : null, qk = q ? q.join(',') : '';
   const hotMap = useMemo(() => Object.fromEntries((q && q.length === 12 ? q : []).flatMap((c, i) => { const lv = tempLevel(c ?? null); return lv ? [[JOINTS[i].replace(/_joint$/, ''), heatName(lv)]] : []; })), [qk]);
   const cls = `tile${f.level ? ` lv-${f.level}` : ''}${f.sim ? ' sim' : ''}${sel ? ' sel' : ''}${f.level ? ' warncell' : ''}`;
@@ -406,12 +410,12 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0 }: { f: Tile
     {...pickPress(f.x.id, sel, open)}>
     {f.flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{f.flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} />
-    <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
+    <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
         return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
       {drop < 2 && f.mission && f.mission.total > 0 && <div className="pg"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></div>}
-      {drop < 1 && <div className="ln">{I(16, IC.pin)}<span>{f.place}</span></div>}
+      {drop < 1 && <div className="ln">{I(16, IC.pin)}<span data-tile-place>{f.place || NO_PLACE}</span></div>}
       {cells && <Sts f={f} />}</div>
   </div>;
 }
@@ -465,7 +469,47 @@ export function labelSpots(items: { id: string; x: number; y: number; w: number;
 }
 /** 옛 이름(시험): 점 아래로 내린 이름표 id */
 export const labelsBelow = (items: { id: string; x: number; y: number; w: number }[]) => new Set([...labelSpots(items)].filter(([, s]) => s.dn).map(([id]) => id));
-function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boards: Set<string>; toMap?: (from: DOMRect, focus: string) => void }) {
+/** 서버 판 그림 어두운 판 색(로봇 탭 지도 칸 · 관제 작은 지도 같은 값): 회색으로 뺀 밝기 0 (벽) → #464e56 · 1 (빈 곳) → --paper #12161d · 미확인 회색은 그 사이 */
+export const PLAN_DARK = <><feColorMatrix type="saturate" values="0" /><feComponentTransfer><feFuncR type="table" tableValues="0.2745 0.0706" /><feFuncG type="table" tableValues="0.3059 0.0863" /><feFuncB type="table" tableValues="0.3373 0.1137" /></feComponentTransfer></>;
+/** 작은 지도 판(W52 · 팀장 11:21 「등록한 지도는 실제 지도 · 데모도 실제 로봇」): 고른 로봇의 위치 판, 없으면 가장 많은 로봇이 선 판. 실기 · 데모 · 시뮬 같은 규칙 */
+export function miniBoard(all: { id: string; v: string | null | undefined }[], sel: string): string | null {
+  const mine = all.find((x) => x.id === sel)?.v;
+  if (mine) return mine;
+  const n = new Map<string, number>(); for (const x of all) if (x.v) n.set(x.v, (n.get(x.v) ?? 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? null;
+}
+/** 서버 판 m → 작은 지도 칸 가운데 기준 px: 판 그림(width × height px)을 칸(w × h)에 들어가게 줄임(contain · 가운데) · toPixel 그대로. s = 줄인 비율 */
+export function miniPx(v: Pick<MapVersion, 'width' | 'height' | 'resolution' | 'origin'>, w: number, h: number, x: number, y: number) {
+  const s = Math.min(w / v.width, h / v.height), [px, py] = toPixel(v, x, y);
+  return { dx: (px - v.width / 2) * s, dy: (py - v.height / 2) * s, s };
+}
+/** 작은 지도 경로선(팀장 11:32 · 지도 보기 routeLines 와 같은 자료 · 같은 끝내기 규칙): 임무 경로 지점 가운데 이 판(map_version_id) 위 것만 이어 그음.
+ *  판이 다른 지점에서 끊고 다시 시작 · 두 점이 못 되는 줄은 뺌. 반환 = 칸 가운데 기준 px 줄들 */
+export function miniRoute(r: Route | undefined, v: Pick<MapVersion, 'id' | 'width' | 'height' | 'resolution' | 'origin'>, w: number, h: number): { dx: number; dy: number }[][] {
+  if (!r || !('wps' in r)) return [];
+  const wps = [...r.wps];
+  if (r.finish?.mode === 'RETURN_TO_START' && wps.length) wps.push(wps[0]); else if (r.finish?.mode === 'GO_TO' && r.finish.target) wps.push(r.finish.target as typeof wps[number]);
+  const out: { dx: number; dy: number }[][] = []; let cur: { dx: number; dy: number }[] | null = null;
+  for (const p of wps) {
+    if (p.map_version_id !== v.id || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { cur = null; continue; }
+    if (!cur) { cur = []; out.push(cur); }
+    const q = miniPx(v, w, h, p.x, p.y); cur.push({ dx: q.dx, dy: q.dy });
+  }
+  return out.filter((l) => l.length >= 2);
+}
+const miniSeen = new Map<string, MapVersion | null>();   // 판 id → 받은 판(null = 묻는 중)
+function useMiniVersion(id: string | null) {
+  const [, bump] = useState(0);
+  useEffect(() => {
+    if (!id || miniSeen.has(id)) return;
+    let live = true; miniSeen.set(id, null);
+    api.version(id).then((v) => { miniSeen.set(id, v); if (live) bump((n) => n + 1); }, () => { miniSeen.delete(id); });
+    return () => { live = false; };
+  }, [id]);
+  return id ? miniSeen.get(id) ?? null : null;
+}
+export const resetMiniVersions = () => miniSeen.clear();
+function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; routes?: Map<string, Route | undefined>; toMap?: (from: DOMRect, focus: string) => void }) {
   // 칸 너비(잰 값 · 못 재면 400). 칸이 400 px 보다 좁으면 바탕 그림(400×250)과 점을 같은 비율 k 로 줄임(조정 20:46 · 358 대 400). 칸만 바뀌어도 다시 잼(ResizeObserver)
   const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);
   // 작은 지도 고름(팀장 11/30 03:25 · 03:37): 한 번 = 로봇 카드처럼 초록 테두리 + 지도 안 오른쪽 아래 태그 · 잡힌 채 한 번 더(또는 더블 클릭) = 지도 보기. 칸 밖을 누르면 풂
@@ -480,17 +524,20 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
     const o = typeof ResizeObserver === 'function' && box.current ? new ResizeObserver(m) : null; if (o && box.current) o.observe(box.current);
     return () => { removeEventListener('resize', m); o?.disconnect(); };
   }, []);
-  const W = bw || 400, k = Math.min(1, W / 400);
-  const at = (f: TileFacts) => { const p = tilePose(locOf(f), boards); if (!p) return null; const [px, py] = toMapPx(p.x, p.z); return { dx: (px * 0.125 - 200) * k, dy: (py * 0.125 - 125) * k }; };   // 칸 가운데 기준 px
+  const W = bw || 400;
+  // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
+  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: locOf(f)?.map_version_id })), sel), v = useMiniVersion(vid), [miss, setMiss] = useState('');
+  const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
+  const at = (f: TileFacts) => { const l = locOf(f); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
   // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
-  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= Math.min(W / 2, 200 * k) && Math.abs(p.y - 125) <= 125 * k ? p : null; };   // 바탕 그림(가운데 400k × 250k) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
+  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= iw / 2 + 0.5 && Math.abs(p.y - 125) <= ih / 2 + 0.5 ? p : null; };   // 판 그림(가운데 iw × ih) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
   const spots = labelSpots(sorted.flatMap((f) => { const p = seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
   const dots = sorted.flatMap((f) => {
-    // 데모 현장 승인 판의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 시안 그림 px = design.json transform(25 + u·3.5, 20 + v·3.5 · v = -y)
+    // 작은 지도 판(miniBoard)의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 판 그림 px = toPixel × 줄인 비율(miniPx · 실기 · 데모 같음)
     const p = seen(at(f));
     if (!p) return [];
     const left = `calc(50% + ${p.x}px)`, top = `${p.y}px`;
@@ -502,9 +549,14 @@ function Mini({ all, sel, boards, toMap }: { all: TileFacts[]; sel: string; boar
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={{ backgroundImage: 'none' }} data-mini-board={v?.id ?? ''} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onClick={toMap && ((e) => { if (e.detail >= 2) return; if (!armed) { setArmed(true); return; } toMap(e.currentTarget.getBoundingClientRect(), sel); })}
-    onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{dots}
+    onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{v && miss !== v.id && <>{dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u5-mini-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
+      <img src={api.imageUrl(v.id)} alt="" data-mini-img={v.id} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
+    {v && <svg width={W} height={BH} viewBox={`0 0 ${W} ${BH}`} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }} aria-hidden data-mini-routes>
+      {sorted.flatMap((f) => miniRoute(routes?.get(f.x.id), v, W, BH).map((l, i) => <polyline key={`${f.x.id}-${i}`} points={l.map((p) => `${(W / 2 + p.dx).toFixed(1)},${(BH / 2 + p.dy).toFixed(1)}`).join(' ')}
+        fill="none" stroke="#00c389" strokeOpacity={sel && f.x.id !== sel ? 0.35 : 0.85} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" data-mini-route={f.x.id} />))}</svg>}
+    {dots}
     {toMap && armed && <span className="chip minihint" data-mini-hint>한 번 더 누르면 지도 보기</span>}</div></div>;
 }
 
@@ -612,15 +664,15 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const places = useMemo(() => new Map(floorsOf(t.tree).map((p) => [p.floor.id, `${p.building.name} ${floorName(p.floor.name)}`])), [t.tree]);
   const list = scope === 'mine' ? robots.filter((x) => x.owner === me) : robots;
   const every = order(list.map((x) => facts(x, me, places, av?.get(x.id), incidents.find((event) => event.robot_id === x.id))));
-  const all = demo ? every : every.filter((f) => !f.demo || isFake(f.x.id));   // 데모 표시 끔 = 데모 로봇을 타일 · 지도 · 수에서 뺌
+  const all = every;   // 데모 표시 끔 = 「데모」 칩만 끔 · 데모 로봇은 타일 · 지도 · 수에 실기처럼 그대로(W52 · 팀장 11:21 「데모도 실제 로봇」 · 설정 글 「끄면 표시만 사라지고」)
   const seen = useRef<Since>(new Map()).current; trackSince(seen, all);
   useEffect(() => { if (sel && !all.some((f) => f.x.id === sel)) controlPick.set(''); });
   const see = (s: 'all' | 'mine') => { if (s !== scope) controlPick.set(''); setScope(s); };
   const open = (id: string) => { if (isFake(id)) return; c.pick(id); c.go('fleet'); };   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 보내지 않음
   const n = (f: (x: TileFacts) => boolean) => all.filter(f).length;
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
-  // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 지도 보기일 때만 받음. 스위치 = 「동선 겹쳐 보기」
-  const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(view === 'map' ? shown : [], c.cancel);
+  // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
+  const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   // 모든 로봇을 한 화면에(팀장 02:41 · 스크롤 0): 대수에 따라 wallGrid 가 열 · 줄을 늘리고 줄임. 문턱을 넘으면 아래 네 칸은 고른 로봇 정보 칸으로
   const wall = wallOrder(shown), cells = cellsOn(wall.length), g = wallGridFor(wall.length, pick.length > 0, wallH()), split = pick.length > 0 && wall.length <= 2, drop = dropLines(g.zoom), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
@@ -658,13 +710,13 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>
       : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
-        why={<>{'폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.'}{scope === 'mine' && robots.length > list.length ? <> {'«모두»를 누르면 다른 로봇도 봅니다.'}</> : every.length > all.length ? <> {'데모 표시를 켜면 데모 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
+        why={<>{'폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다.'}{scope === 'mine' && robots.length > list.length ? <> {'«모두»를 누르면 다른 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
       : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
-      {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} /></ZoomBox>)}</div>
+      {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}</div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
     <div className="side">
       {view === 'tiles' ? <>
-        <Mini all={shown} sel={sel} boards={boards} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
+        <Mini all={shown} sel={sel} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
         {picked && <Picked key={picked.x.id} f={picked} open={() => open(picked.x.id)} me={me} cancel={c.cancel} refresh={c.refresh} cells={!cells} />}
         {crit && !picked && <Alarm f={crit} stop={!isFake(crit.x.id) && c.mayStop?.(crit.x.id) ? c.stop : undefined} open={() => open(crit.x.id)} />}
         <Recent list={all.filter((f) => (f.alert || f.lostNow) && f.x.id !== crit?.x.id)} pick={(id) => controlPick.set(id)} open={open} seen={seen} /></>

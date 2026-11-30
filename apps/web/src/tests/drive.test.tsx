@@ -767,17 +767,19 @@ describe('조종 화면', () => {
     expect($('.u1d .u1-chip .u1-st').textContent).toContain('정지 확인 실패');
     expect(text()).toContain(FAIL_TEXT);
   });
-  it('폰 총괄 · 남의 데모(아무도 안 쥠): 서버 action none 이면 「조종」 흐림 · take 0, take 면 눌러 take 1 (결정 81)', () => {
-    const DEMO = SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } as Robot : r));
-    mount(true, ADMIN, '#/drive/r7', DEMO); serve(KIM, 'r7');
-    recv({ ...lease('r7', null), lease_actions: 'none' });
-    const go = $<HTMLButtonElement>('.u1-go')!;
-    expect(go.disabled).toBe(true);
-    expect($('[data-why]')!.textContent).toBe(CHIEF_NO_TAKE);   // 총괄에게 「내 담당 … 만」 은 틀린 까닭(2 단계 조정 21:18 가)
-    click(go); expect(w.of('lease.take')).toHaveLength(0);
-    recv({ ...lease('r7', null), lease_actions: 'take' });
-    expect($<HTMLButtonElement>('.u1-go')!.disabled).toBe(false);
-    click($('.u1-go')!); expect(w.of('lease.take')).toHaveLength(1);
+  // W52(팀장 11:21 「데모도 실제 로봇」 · 서버도 데모 조종권을 실기와 같은 realtime 길로 받음 app-lx 11:27): 예전 기대(데모는 시뮬 관문 simDriveOk · action none 이면 흐림 + CHIEF_NO_TAKE)를 바꿈
+  it('폰 총괄 · 남의 데모(아무도 안 쥠): 실기와 같은 흐름 · action none 이어도 「조종」 열림 · 누르면 take 1 (W52 · 실기 같은 결과)', () => {
+    const seen: [boolean, number, string][] = [];
+    for (const demo of [true, false]) {
+      const L = SD_ROBOTS.map((r) => (r.id === 'r7' ? (demo ? { ...r, sim: true, demo: true } : r) as Robot : r));
+      mount(true, ADMIN, '#/drive/r7', L); serve(KIM, 'r7');
+      recv({ ...lease('r7', null), lease_actions: 'none' });
+      const go = $<HTMLButtonElement>('.u1-go')!, why = $('[data-why]')?.textContent ?? '';
+      click(go); seen.push([go.disabled, w.of('lease.take').length, why]);
+      act(() => root!.unmount()); root = null; box.remove(); FakeWS.all.length = 0;
+    }
+    expect(seen[0]).toEqual(seen[1]);
+    expect(seen[0][0]).toBe(false); expect(seen[0][1]).toBe(1); expect(seen[0][2]).not.toBe(CHIEF_NO_TAKE);
   });
   it('폰 총괄 · 데모를 내 다른 기기가 쥠(서버 action none): 「조종」 이 열리고 누르면 take 1 (2 단계 조정 21:18 가)', () => {
     const DEMO = SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, owner: 'u-lee' } as Robot : r));
@@ -803,8 +805,13 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: false }));
     expect(text()).not.toContain(GRANT_TEXT);
   });
-  it('데모 로봇(비례 입력)에는 「실기는 손잡이를 30 % 넘게…」 띠가 없음 (2 단계 조정 21:18 다)', () => {
+  // W52: 데모 로봇은 실기 식(켜짐/꺼짐 표)이라 실기와 같은 띠 · 비례 입력은 사용자 시뮬만(예전 기대 「데모는 띠 없음」을 바꿈)
+  it('데모 로봇은 실기와 같이 「실기는 손잡이를 30 % 넘게…」 띠 · 사용자 시뮬(비례 입력)은 띠 없음 (W52 · 2 단계 조정 21:18 다)', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
+    ready();
+    expect($('[data-real-stick]')).not.toBeNull();
+    act(() => root!.unmount()); root = null; box.remove();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: false } : r))); serve(PARK, 'r7');
     ready();
     expect(text()).not.toContain(REAL_STICK);
     expect($('[data-real-stick]')).toBeNull();
@@ -3120,7 +3127,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   const rstick = (el: Element, t: number) => { ptr(el, 'pointerdown', 60 - t * 60, 60); tick(200); const a = lastAxes() as number[]; ptr(el, 'pointerup'); tick(100); return a; };
 
   it('공용 식(contracts teleop): 조직 sim_* 칸이 없으면 시뮬 천장 앞 1.5 · 뒤 1.5 · 옆 0.5 · 돌기 1.2 — 실기 상한(real_*)은 쓰지 않음', () => {
-    open(true, { ...ORG, real_max_vx: 0.5, real_max_wz: 0.3, real_max_vy: 0, real_max_vx_back: 0.1 });
+    open(false, { ...ORG, real_max_vx: 0.5, real_max_wz: 0.3, real_max_vy: 0, real_max_vx_back: 0.1 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     expect(press('KeyW')).toEqual([1.5, 0, 0]);
     expect(press('KeyS')).toEqual([-1.5, 0, 0]);
@@ -3218,7 +3225,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     });
   }
   it('공용 식: 상한은 조직 sim_max_vx(뒤도 같은 값) · sim_max_vy · sim_max_wz · 키 앞뒤는 sim_key_vx · 손잡이 끝은 상한', () => {
-    open(true, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });
+    open(false, { ...ORG, sim_max_vx: 1.0, sim_key_vx: 0.8, sim_max_wz: 0.3, sim_max_vy: 0.2 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     expect(press('KeyW')).toEqual([0.8, 0, 0]);
     expect(press('KeyS')).toEqual([-0.8, 0, 0]);
@@ -3231,7 +3238,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   });
 
   it('공용 식 손잡이: 전후 s·|s| · 옆 · 돌기 직선 · 문턱 0.1 안은 0 · 최소값 없음 · 이동 손잡이는 두 축 함께', () => {
-    open(true);
+    open(false);   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const { fwd, turn } = sticks();
     expect(lstick(fwd, 0.05)).toEqual([0, 0, 0]);
@@ -3247,7 +3254,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
 
   // 세로 폰 손잡이 크기(u1.app.css · 폭 320 = 92 · 388 이상 = 118). 축 = 손가락 이동 / 반지름(비율) — 크기가 줄면 끝까지 미는 거리도 반지름에 비례해 준다. 끝까지(넘게) 밀어도 teleopCaps 천장
   for (const size of [92, 118]) it(`손잡이 ${size} px: 끝(축 1)까지 손가락 이동 = 반지름 ${size / 2} px · 반만 밀면 축 0.5 · 넘게 밀어도 상한(sim_max_vx 1.0 · sim_max_wz 0.3)을 넘지 않음`, () => {
-    open(true, { ...ORG, sim_max_vx: 1.0, sim_max_wz: 0.3, sim_max_vy: 0.2 });
+    open(false, { ...ORG, sim_max_vx: 1.0, sim_max_wz: 0.3, sim_max_vy: 0.2 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const { fwd, turn } = sticks(), r = size / 2;
     for (const el of [fwd, turn]) el.getBoundingClientRect = () => ({ top: 0, left: 0, width: size, height: size }) as DOMRect;
@@ -3268,7 +3275,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   });
 
   it('공용 식 문턱은 조직 stick_deadzone', () => {
-    open(true, { ...ORG, stick_deadzone: 0.2 });
+    open(false, { ...ORG, stick_deadzone: 0.2 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const { fwd } = sticks();
     expect(lstick(fwd, 0.15)).toEqual([0, 0, 0]);
@@ -3287,8 +3294,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(driveSrc).toContain('axesOf(keyToks(input.current.keys), settingsRef.current, true');
   });
 
-  it('데모는 표에 없는 키 조합(옆 + 돌기 · 앞 + 옆)도 막지 않음 · 까닭 줄 없음 (fe299a01 규칙 · 로봇 탭과 같음)', () => {
-    open(true);
+  it('사용자 시뮬은 표에 없는 키 조합(옆 + 돌기 · 앞 + 옆)도 막지 않음 · 까닭 줄 없음 (fe299a01 규칙 · 로봇 탭과 같음)', () => {
+    open(false);   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(100);
     const o = { ...ORG } as never;
@@ -3301,8 +3308,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(text()).not.toContain(COMBO_BLOCK);
   });
 
-  it('데모 손잡이 표 밖 조합(왼쪽 판 옆 + 오른쪽 판 왼 돌기)도 COMBO_BLOCK 줄 없이 값을 보냄 · 옆 키에 SIDE_BLOCK 띠 없음 (e6cec841 D1 · D4 · 실기는 위 「손잡이」 · 「표에 없는 키 조합」 시험이 0 + COMBO_BLOCK)', () => {
-    open(true);
+  it('사용자 시뮬 손잡이 표 밖 조합(왼쪽 판 옆 + 오른쪽 판 왼 돌기)도 COMBO_BLOCK 줄 없이 값을 보냄 · 옆 키에 SIDE_BLOCK 띠 없음 (e6cec841 D1 · D4 · 실기는 위 「손잡이」 · 「표에 없는 키 조합」 시험이 0 + COMBO_BLOCK)', () => {
+    open(false);   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const { fwd, turn } = sticks();
     ptr(turn, 'pointerdown', 0, 60); ptr(fwd, 'pointerdown', 0, 60); tick(200);   // 오른쪽 판 왼 끝 = 왼 돌기 · 왼쪽 판 왼 끝 = 왼 옆
@@ -3317,7 +3324,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
   });
 
   it('키를 누르면 손잡이는 keyStick 자리(sim_key_vx 1.5 의 1/4 이면 앞 반) · 떼면 가운데', () => {
-    open(true, { ...ORG, sim_key_vx: 0.375 });
+    open(false, { ...ORG, sim_key_vx: 0.375 });   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     const knob = (label: string) => ($(`[aria-label="${label} 조이스틱"] i`) as HTMLElement).style.transform;
     key('keydown', 'KeyW'); tick(100);
@@ -3326,8 +3333,8 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(knob('이동')).toBe('translate(0px, 0px)');
   });
 
-  it('후진 · 옆걸음은 「시험 기능」 표시', () => {
-    open(true);
+  it('사용자 시뮬 후진 · 옆걸음은 「시험 기능」 표시', () => {
+    open(false);   // W52: 시뮬 식 시험은 사용자 시뮬(demo false · 내 시뮬)로 옮김 · 데모 로봇은 아래 「데모 = 실기 식」 시험(팀장 11:21 「데모도 실제 로봇」)
     ready();
     key('keydown', 'KeyS'); tick(200);
     expect($('[data-demo-exp]')!.textContent).toContain('시험 기능');
@@ -3336,6 +3343,29 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     key('keydown', 'ArrowLeft'); tick(200);
     expect($('[data-demo-exp]')).not.toBeNull();
     key('keyup', 'ArrowLeft');
+  });
+
+  it('W52 데모 = 실기 식: 데모 로봇 키 · 손잡이 값이 같은 설정의 실기 로봇과 똑같음(command 표 · permitted · 실기 천장) · 표 밖 조합 0 + COMBO_BLOCK · 「시험 기능」 표시 없음 · REAL_STICK 띠', () => {
+    // 근거: 서버 realtime.py:186 은 화면 조종 축을 그대로 받음(app-lx 11:27) → 웹이 실기 식을 쓰면 그대로 감
+    const org = { ...ORG, real_max_vx: 1.5, real_max_wz: MAX_TURN_RATE };
+    const run = (demo: boolean) => {
+      if (demo) open(true, org);
+      else { settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(org); } }) as never); mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); }
+      ready();
+      const { fwd, turn } = sticks();
+      const out = { keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].map(press), sticks: [lstick(fwd, 0.25), lstick(fwd, 0.35), lstick(fwd, 1), rstick(turn, 0.5)] };
+      key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(100);
+      const combo = { axes: lastAxes(), why: text().includes(COMBO_BLOCK) };
+      key('keyup', 'KeyA'); key('keyup', 'ArrowLeft'); tick(100);
+      key('keydown', 'KeyS'); tick(200); const exp = !!$('[data-demo-exp]'); key('keyup', 'KeyS'); tick(100);
+      const stickBan = !!$('[data-real-stick]');
+      act(() => root!.unmount()); root = null; box.remove();
+      return { ...out, combo, exp, stickBan };
+    };
+    const demo = run(true), real = run(false);
+    expect(demo).toEqual(real);
+    expect(demo.keys[0]).toEqual([1.5, 0, 0]); expect(demo.sticks[0]).toEqual([0, 0, 0]); expect(demo.sticks[1]).toEqual([1.5, 0, 0]);
+    expect(demo.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(demo.exp).toBe(false); expect(demo.stickBan).toBe(true);
   });
 
   it('실기 값은 그대로(같은 문턱 · 최소값 함수): 손잡이 0.25 는 0 · 0.35 는 표 1.5 · 키는 표 값', () => {
