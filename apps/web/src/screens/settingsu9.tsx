@@ -333,12 +333,18 @@ export const TEMP_LIMITS = '시뮬은 50 · 60 °C 를 넘을 때만 보고해 5
  *  시뮬 보고를 고친 판이 배포되면 live = true 로 연다(값 보이기 · 화면 검사 코드는 그대로 둠). 시험은 이 값을 바꿔 열린 판을 본다 */
 export const TEMP_EDIT = { live: false };
 /** 잠긴 동안 한 줄(TEMP_LIMITS 와 겹치던 50 · 60 을 한 번만): 올리면 알림 빠짐 · 50 아래는 효과 없음 · 위험은 표시만 · 실기 알림 없음 */
-export const TEMP_LOCKED = '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기는 서버 온도 알림이 아직 없습니다.';
+export const TEMP_LOCKED = '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기의 주의 · 경고 온도 알림은 아직 없습니다(급상승 · 한 관절만 알림은 서버가 감지).';
 /** 다시 알림 준비(app-lx reviewer): 한 번 알린 뒤 온도가 48 °C 아래로 내려가야 다시 알린다. 48 은 고정 값 */
 export const TEMP_REARM = '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).';
 export const TEMP_NO_SERVER = '관절 온도 기준을 저장하는 서버 기능이 아직 없습니다(시안 기본 50 · 60 · 70 °C).';
 /** 소리 스위치(alert_sound): 값은 저장되지만 소리를 내는 곳이 아직 없다(서버 ed292210) → 스위치는 열고 「저장만」 을 밝힌다 */
 export const SOUND_STORED = '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.';
+/** 이상 감지 두 스위치(서버 45295c76 · app-lx): 서버가 실제로 감지해 알림(JOINT_TEMP_SPIKE · JOINT_TEMP_OUTLIER)을 낸다 → 「저장만」 글 없음.
+ *  문턱(°C · 창 초)은 시안에 입력 칸 자리가 없어 작은 글로 서버 값만 보인다(값이 없으면 서버 기본 10 °C · 120 초 · 15 °C). 조건은 서버와 같게 「이상」 */
+type Anom = 'joint_temp_spike_alert' | 'joint_temp_outlier_alert';
+export const spikeText = (c: number, s: number) => `${s % 60 === 0 ? `${s / 60} 분` : `${s} 초`} 안에 ${c} °C 이상 오르면`;
+export const outlierText = (c: number) => `같은 다리 다른 관절보다 ${c} °C 이상 높으면`;
+export const ANOM_400 = '서버가 값을 받지 않아 저장하지 않았습니다.';
 /** 한 칸 검사: 정수 · 범위, 그리고 서버가 합쳐 볼 저장값(stored)과 순서. 맞으면 '' */
 export function tempCheck(stored: Record<Temp, number>, k: Temp, raw: string): string {
   const t = TEMPS.find((x) => x.k === k)!, n = /^\d+$/.test(raw.trim()) ? Number(raw.trim()) : NaN;
@@ -352,11 +358,12 @@ export const alertFail = (f: ApiFail) => f.status === 422 ? TEMP_ORDER_422 : f.s
 /** 알림(u9_5). 관절 온도 단계 = 조직 설정 joint_temp_*_c(총괄만 바꿈 · 옛 서버면 시안 값 50 · 60 · 70 + 까닭). 이상 감지 기준 · 배터리 위험 10 % 는 시안 경보 값 그대로(서버 값 없음, 시안 결정).
  *  배터리 주의 = 조직 설정 battery_low_pct. 소리 = alert_sound(저장만 · 소리 내는 곳 없음을 밝힘) */
 function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
-  const org = useOrgSettings(cancel, alertFail);
+  const flipping = useRef<Anom | null>(null);   // 이상 감지 스위치 저장 중이면 400 을 온도 범위 글이 아닌 스위치 글로
+  const org = useOrgSettings(cancel, (f) => flipping.current && f.status === 400 ? ANOM_400 : alertFail(f));
   const low = org.v?.battery_low_pct, sound = org.v?.alert_sound;
   const c = org.v?.joint_temp_caution_c, w = org.v?.joint_temp_warning_c, d = org.v?.joint_temp_danger_c;
   const temps = c != null && w != null && d != null ? { joint_temp_caution_c: c, joint_temp_warning_c: w, joint_temp_danger_c: d } : null;
-  const [draft, setDraft] = useState<Partial<Record<Temp, string>>>({}), [bad, setBad] = useState<{ k: Temp | 'alert_sound'; why: string } | null>(null);
+  const [draft, setDraft] = useState<Partial<Record<Temp, string>>>({}), [bad, setBad] = useState<{ k: Temp | 'alert_sound' | Anom; why: string } | null>(null);
   const edit = TEMP_EDIT.live && admin && !!temps;
   const commit = async (k: Temp) => {
     const raw = draft[k];
@@ -368,7 +375,16 @@ function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
     if (await org.save({ [k]: Number(raw.trim()) })) setDraft(({ [k]: _, ...x }) => x); else setBad({ k, why: '' });   // why '' = 서버 글(org.err)
   };
   const flip = async () => { if (admin && sound != null && !org.busy) { setBad(null); if (!await org.save({ alert_sound: !sound })) setBad({ k: 'alert_sound', why: '' }); } };
-  const why = (k: Temp | 'alert_sound') => bad?.k === k ? bad.why || org.err : '';
+  const anom = (k: Anom) => org.v?.[k];
+  const flipAnom = async (k: Anom) => {
+    const on = anom(k);
+    if (!admin || on == null || org.busy) return;
+    setBad(null); flipping.current = k;
+    const ok = await org.save({ [k]: !on });
+    flipping.current = null;
+    if (!ok) setBad({ k, why: '' });
+  };
+  const why = (k: Temp | 'alert_sound' | Anom) => bad?.k === k ? bad.why || org.err : '';
   const tempWhy = TEMPS.find((t) => why(t.k));
   return <>
   <div className="hd"><span className="ttl">알림</span>
@@ -399,12 +415,15 @@ function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
     {org.v && <p className="why" style={{marginTop:temps ? "4px" : "12px",fontSize:"12.5px"}} data-u9-temp-rearm={temps ? '' : undefined} data-u9-temp-note={temps ? undefined : ''} data-why>{temps ? TEMP_REARM : TEMP_NO_SERVER}</p>}</div>
   <div className="pane" style={{left:"368px",top:"464px",width:"560px",height:"300px"}}>
     <div className="ph"><span className="ttl">이상 감지</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <div className="rw" style={{minHeight:"76px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>
-      <div>급상승</div>
-      <div className="r">{FIXED_SETTING}</div></div>
-    <div className="rw" style={{minHeight:"76px"}}><KindIcon kind="real" size={22} />
-      <div>한 관절만 뜨거움</div>
-      <div className="r">{FIXED_SETTING}</div></div></div>
+    {([['joint_temp_spike_alert', '급상승', '급상승 알림', spikeText(org.v?.joint_temp_spike_c ?? 10, org.v?.joint_temp_spike_window_s ?? 120)],
+      ['joint_temp_outlier_alert', '한 관절만 뜨거움', '한 관절만 뜨거움 알림', outlierText(org.v?.joint_temp_outlier_c ?? 15)]] as const).map(([k, name, label, rule]) => {
+      const on = anom(k), note = on == null ? '' : !admin ? ONLY_ADMIN : why(k);
+      return <div key={k} className="rw" style={{minHeight:"76px"}}>{k === 'joint_temp_spike_alert'
+        ? <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg> : <KindIcon kind="real" size={22} />}
+        <div>{name}{on != null && <small data-u9-anom-rule={k}>{rule}</small>}{note && <small role={admin ? 'alert' : undefined} style={admin ? {color:"#ff4d4f"} : undefined} data-u9-anom-note={k}>{note}</small>}</div>
+        <div className="r">{on == null ? FIXED_SETTING : <span className={`sw${on ? ' on' : ''}${admin ? '' : ' lock'}`} role="switch" tabIndex={admin ? 0 : -1} aria-checked={on} aria-disabled={!admin || undefined} aria-label={label}
+          onClick={() => flipAnom(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flipAnom(k); } }} data-u9-anom={k} />}</div></div>;
+    })}</div>
   <div className="pane" style={{left:"952px",top:"464px",width:"500px",height:"300px"}}>
     <div className="ph"><span className="ttl">배터리</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"16px",minHeight:"76px",borderTop:"1px solid var(--line)"}}><span style={{position:"relative",width:"58px",height:"28px",border:"2px solid #c9ced6",borderRadius:"7px",padding:"3px"}}><i style={{display:"block",height:"100%",width:`${low ?? 0}%`,borderRadius:"3px",background:"#f2b705"}} /></span><i style={{width:"4px",height:"8px",borderRadius:"2px",background:"#c9ced6",marginLeft:"-14px"}} />
