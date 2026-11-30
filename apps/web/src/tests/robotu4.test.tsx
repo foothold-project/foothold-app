@@ -1778,3 +1778,37 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
     expect(beforeRun({ ...r, run: RUN1 } as Robot, null)).toBe(false);
   });
 });
+
+describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터리 29 % 가 살아 있는 값처럼 보임)', () => {
+  const TEMP = { temperature: { joints: [33, 35, 36, 34, 37, 38, 52, 40, 41, 39, 39, 36], battery: [30], imu: 36, body: [38], age_s: 0.2 } };
+  const cells = () => ({ bat: text($('[data-cell="battery"]')), mode: text($('[data-cell="mode"]')), temp: text($('[data-cell="temp"]')), link: text($('[data-cell="link"]')),
+    rail: text($('.rail .rcard[data-robot-row="r7"] [data-rail-bat]')), cam: $('[data-metric-row="cam_fps"]')?.getAttribute('data-dot') ?? null,
+    remote: $('[data-drive-line="remote"]') != null, chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
+  const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
+    control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
+  const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: 'remote' };
+
+  it('로봇 연결: 연결 → OFFLINE(배터리 · 모드 · 관절 · 왕복 · 목록 배터리 · 센서 점이 마지막 값 대신 「없음」 · 「모름」) → 다시 연결(값 돌아옴)', () => {
+    mount('u-park'); serve('r7');
+    act(() => { livePush(); });
+    expect(cells()).toMatchObject(LIVE);
+    expect(cells().cam).toBe('ok');
+    act(() => { livePush({ connection: 'OFFLINE' }); });   // 서버는 끊긴 로봇의 마지막 state(배터리 29)를 그대로 줌
+    expect(cells()).toEqual({ bat: '없음배터리', mode: '모름모드 확인 못 함', temp: '없음최고 관절 온도', link: '끊김없음', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
+    act(() => { livePush({ battery: { soc: 16, updated_at: '2026-12-01T00:01:00Z' } } as Partial<ScreenState>); });
+    expect(cells()).toMatchObject({ ...LIVE, bat: '16 %', rail: '16' });
+  });
+
+  it('서버 실시간 끊김(1006): 로봇 state 는 ONLINE 그대로 남아도 칸은 「없음」 · 「모름」 · 다시 붙으면 값', () => {
+    mount('u-park'); serve('r7');
+    act(() => { livePush(); });
+    expect(cells()).toMatchObject(LIVE);
+    act(() => { w.drop(1006); });
+    expect(rt.link().at).toBe('lost');
+    expect(cells()).toMatchObject({ bat: '없음배터리', mode: '모름모드 확인 못 함', temp: '없음최고 관절 온도', link: '서버 연결 안 됨', rail: '없음' });
+    tick(1500);
+    serve('r7');
+    act(() => { livePush(); });
+    expect(cells()).toMatchObject(LIVE);
+  });
+});

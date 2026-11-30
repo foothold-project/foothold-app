@@ -128,3 +128,5 @@
 .proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .ctl{top:calc(var(--stage-h,1080px) - 466px)}
 .proto[data-layout=pc] .u4 .right:not([data-u4-zoom]) .deck{top:calc(var(--stage-h,1080px) - 398px)}
 .proto[data-layout=pc] .u4 .right[data-u4-zoom] .views{height:calc(var(--stage-h,1080px) - 64px)}
+/* W121(팀장 12/01 01:06 「Go2 X 리모컨 우선」 칩을 로봇 연결 표시 옆으로): 칩은 연결 줄 칸(.row) 첫 자리 · 흐름 배치. 시안 absolute(right:100%+22) 를 풀고 점과 15 px */
+.proto .bar .rt>.row>.livechip{position:static;transform:none;margin-right:8px}

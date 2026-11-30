@@ -33,7 +33,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     act(() => r.unmount());
   });
   it('로봇 탭 3D 칸에 붙음 · 끊긴 로봇은 값 없음', () => {
-    expect(u4src).toMatch(/<LiveMetrics s=\{online \? s : null\}/);
+    expect(u4src).toMatch(/<LiveMetrics s=\{live \? s : null\}/);   // W121: live = 로봇 연결 · 서버 실시간 열림
   });
   // S5 계약(app-lx a4dbd310 LiveMetrics): rtt_ms · body_temp_c 먼저, 없으면 latency_ms · robot_info.temperature.body. metrics 가 null 이면 모두 없음
   const vals = (s: Parameters<typeof metricRows>[0]) => { const { chips, rest } = metricRows(s); return [...chips, ...rest].map((r) => [r.k, r.v, r.tone]); };

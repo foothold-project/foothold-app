@@ -82,7 +82,7 @@ describe('시뮬 · 데모 문턱(app-lx 01:42 그대로)', () => {
     expect(cls('lidar_hz')).toBe('bad'); expect(cls('imu_hz')).toBe('bad');
   });
   it('로봇 탭은 시뮬 · 데모(robotKind ≠ real)를 sim 으로 넘김 · 큰 보기 카드와 표는 같은 폭', () => {
-    expect(u4src).toMatch(/<LiveMetrics s=\{online \? s : null\} robot=\{r\.id\} sim=\{robotKind\(r\) !== 'real'\} \/>/);
+    expect(u4src).toMatch(/<LiveMetrics s=\{live \? s : null\} robot=\{r\.id\} sim=\{robotKind\(r\) !== 'real'\} \/>/);
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .zleft>.lmx{width:100%;border-radius:18px}');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .zleft .lmx-tab{width:100%}');
   });
