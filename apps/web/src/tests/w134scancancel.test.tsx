@@ -174,7 +174,7 @@ describe('W134 PC 스캔 취소 (u7/scan · useMakeMap)', () => {
     expect(busyNote()).toBe(true);
     act(() => g.abort()); await flush();
     expect(busyNote()).toBe(false);
-    expect(isle()).toBeTruthy();
+    expect(isle()).toBe('요청이 끊김 · 다시 누르기');
   });
 
   it('(d1) 같은 화면에 세션 신호만 새로(enter 재호출) → 취소 요청은 새 신호로', async () => {
@@ -247,7 +247,7 @@ describe('W134 폰 스캔 취소 (phonescan)', () => {
     await openPhone(g.signal);
     await click(pbtn('취소')); await click(pbtn('취소하기'));
     act(() => g.abort()); await flush();
-    expect(box.querySelector('[role=alert]')?.textContent).toBeTruthy();
+    expect(box.querySelector('[role=alert]')?.textContent).toBe('요청이 끊김 · 다시 누르기');
     expect(pbtn('스캔 끝내기')?.disabled).toBe(false);
   });
 });

@@ -86,7 +86,7 @@ export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STA
   j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : ''].filter(Boolean).join(' · ');
 export const splatNone = (j: MappingPostJob | null | undefined) => !!j && (j.splat?.status === '미구현' || (j.stages?.SPLAT === 'SKIPPED' && !j.splat));
 /** 동작 답을 받기 전에 로그인 세션 신호가 거둬짐(W134) — 화면이 남아 있으면 이 한 줄 */
-export const CUT = '답을 받기 전에 요청이 끊겼습니다. 상태를 다시 확인합니다.';
+export const CUT = '요청이 끊김 · 다시 누르기';
 /** 누른 동작에 넘길 세션 신호: 이미 거둬진 옛 신호면 넘기지 않는다(보내기 전에 CANCELED 로 조용히 사라지던 길 · W134) */
 export const liveSig = (s?: AbortSignal) => (s?.aborted ? undefined : s);
 export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
