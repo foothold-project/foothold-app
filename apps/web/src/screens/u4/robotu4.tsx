@@ -460,7 +460,7 @@ export const STICK_TITLE: Record<'L' | 'R', string> = { L: '왼쪽 손잡이 · 
 /** 손잡이 하나(시안 .stick): 왼쪽 = 앞(세로만 · 뒤로는 막음) · 오른쪽 = 돌기(가로만). 처음 잡은 손가락 하나만 */
 /** 시뮬 손잡이 기울기 [전후, 옆, 돌기] → 방향 토큰(문턱 없음 · 0 이 아니면 그 방향). 속도 · 데드존은 serverdrive axesOf(teleop) 가 기울기로 정함 */
 export const simTok = ([f, y, t]: [number, number, number]): Tok[] => (f > 0 ? ['up'] : f < 0 ? ['down'] : y > 0 ? ['left'] : y < 0 ? ['right'] : t > 0 ? ['rotl'] : t < 0 ? ['rotr'] : []);
-function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el: HTMLElement, t: Tok[], an?: [number, number, number]) => void;
+export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: number, el: HTMLElement, t: Tok[], an?: [number, number, number]) => void;
   /** 시뮬 · 데모: 방향 토큰 문턱(0.3) 없이 기울기 그대로 → 문턱은 teleop 데드존 하나(serverdrive axesOf). 실기는 표라 stickTok 문턱 */ sim?: boolean;
   /** 키로 누른 막대 자리(-1..1 · 화면 x 오른쪽 + · y 아래 +) · 손가락으로 끄는 동안은 끈 자리가 이김 (팀장 23:08 키보드를 누르면 화면 손잡이도 움직임) */ show?: [number, number] }) {
   const own = useRef<number | null>(null), [xy, setXy] = useState([0, 0]), box = useRef<HTMLDivElement>(null);

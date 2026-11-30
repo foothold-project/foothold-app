@@ -27,7 +27,7 @@ import { media } from './media';
 import { Bell, History } from './screens/history';
 import { kept, keptMission } from './screens/keep';
 import { EmptyControl, useControlPick } from './screens/control';
-import { ScanOver, ScanPanel, ScanStart } from './screens/scanentry';
+import { ScanOver, ScanPanel, ScanStart, takeScanAfter } from './screens/scanentry';
 import { ThemeNav, ThemePick, useTheme } from './theme';
 import { BellFace, PcBar, stopAria, stopFace, stopLabel } from './proto/bar';
 import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watchQ } from './stage';
@@ -505,7 +505,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
 
   const cur = tabsFor(phone).find((t) => t.id === tab)!, title = !phone || tab !== 'drive' ? labelOf(cur, user.role) : open || simOpen ? '조종' : '로봇 연결';
   const [scan, setScan] = useState(false), more = useRef<HTMLDetailsElement>(null);   // ⋯ 지도 스캔: 로봇 연결 화면이면 스캔 칸, 실기 조종 화면이면 영상 칸 위 겹(u14_2)
-  useEffect(() => setScan(false), [open, open && robot?.id]);   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
+  useEffect(() => setScan(!!open && takeScanAfter(robot?.id)), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
   const problems = pool.filter(lost);
   const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, go, open, phone, setMe, refresh, cancel, focus, dash,
@@ -613,7 +613,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // PC 설정(시안 u9) = 무대(.proto) 바로 아래 1920 × 1080 화면. 옛 틀(.fh-main 여백 16 · 스크롤 · 머리줄 아래로 밀림)에 넣지 않는다
   const bare = !phone && tab === 'settings' && !simOpen;
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
-        : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={pool} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2)
+        : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
         : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} />
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />

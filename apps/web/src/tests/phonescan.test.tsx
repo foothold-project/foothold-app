@@ -51,11 +51,10 @@ const click = async (el: HTMLElement | null) => { act(() => { el!.click(); }); a
 const slamDo = () => calls.filter((c) => c.method === 'POST');
 
 describe('폰 지도 스캔 (u14_2 본체)', () => {
-  it('담당이 아니면 안내만 · 요청 없음', async () => {
+  it('담당이 아니어도(총괄) 실기면 바로 스캔 칸 · 다음 일 칸 없음(서버 2348eab9 · W70)', async () => {
     await open(KIM);
-    expect($('[data-scan]')!.textContent).toContain('지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.');
-    expect(calls).toEqual([]);
-    expect(btn('스캔 시작')).toBeNull();
+    expect($('[data-scan-next]')).toBeNull();
+    expect(btn('스캔 시작')).toBeTruthy();
   });
 
   it('시작 전: 층 고르기 · 고른 층 + point_lio 로 시작 · 연결 안 되면 시작 막힘', async () => {

@@ -19,6 +19,7 @@ import { useTheme } from '../theme';
 import type { Place } from './maps';
 import { actFail, clock, failText, makers, meters, points } from './mapmake';
 import { SlamGrid, useSlamLive } from './slammap';
+import { ScanNextDlg, scanAfterOpen, scanOff } from './scanentry';
 
 /** 조회를 이어가는 상태(그 밖 = 끝남) · 진행 화면을 여는 상태 */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
@@ -34,6 +35,7 @@ export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 const X = <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>, BACK = <path d="m15 18-6-6 6-6" />;
+const DRIVE_IC = <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>;
 
 /** 화면 틀(시안 u14_2 바탕 + 왼쪽 위 로봇 칩 + 오른쪽 단추 줄). robot 이 없으면 칩 없이 */
 /** over = 조종 화면 영상 칸 위 겹(시안 u14_2 그대로 조종 판 위): 바탕 · 로봇 칩 없이(칩 자리는 조종 화면 상태 줄), 제 칸만 손가락을 받는다 */
@@ -105,11 +107,12 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
 
   const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
   // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 취소는 아래 진행 줄의 시안 멈춤 자리(.p1 · 서버에 멈춤이 없어 그 자리), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
+  // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
   const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}
+    {mine && robot.online && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
     {close && <SideBtn ic={BACK} text="닫기" onClick={close} data-scan-close />}</>;
-  if (!mine) return <ScanFrame robot={robot} side={side} over={over}>
-    <div className="g dlg"><div className="h">지도 스캔 · {robot.name}</div><div className="s">지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.</div>
-      {over && close && <div className="bts"><button type="button" className="dsec" onClick={close} data-scan-close>닫기</button></div>}</div></ScanFrame>;
+  // 실기가 아님 = 막는 글 대신 다음 일 단추(로봇 연결)
+  if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p ? WALK.filter(([k]) => ok(p[k])) : [];
   const said = prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
   const end = p && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
@@ -137,9 +140,9 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
       <label className="u142-field"><span>층</span>
         <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
           {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x)}</option>)}</select></label>
-      {!robot.online && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
+      {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
       <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
-        <button type="button" className="dpri" disabled={busy || !robot.online || !floor} onClick={() => act('start')}>스캔 시작</button></div>
+        <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} onClick={() => act('start')}>스캔 시작</button></div>
     </div>}
   </ScanFrame>;
 }

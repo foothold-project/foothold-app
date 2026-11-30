@@ -3,13 +3,17 @@
 // 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 카메라 사진 · 3DGS · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」.
 import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
-import { ServerDrive } from '../../serverdrive';
+import { DriveView, canDrive, useServerDrive } from '../../serverdrive';
+import { useDriveFeed, type DriveCh } from '../../drivemedia';
+import { usePhone, useStopPress } from '../../App';
 import { GAITS } from '../../gait';
-import { useLive } from '../../rt';
+import { leaseNow, rt, useLive } from '../../rt';
+import { Stick } from '../u4/robotu4';
+import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
@@ -38,6 +42,8 @@ const I = {
   chip: '<path d="M12 20v2"/><path d="M12 2v2"/><path d="M17 20v2"/><path d="M17 2v2"/><path d="M2 12h2"/><path d="M2 17h2"/><path d="M2 7h2"/><path d="M20 12h2"/><path d="M20 17h2"/><path d="M20 7h2"/><path d="M7 20v2"/><path d="M7 2v2"/><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="8" y="8" width="8" height="8" rx="1"/>',
   cam: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  joy: '<line x1="6" x2="10" y1="11" y2="11"/><line x1="8" x2="8" y1="9" y2="13"/><line x1="15" x2="15.01" y1="12" y2="12"/><line x1="18" x2="18.01" y1="10" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258A4 4 0 0 0 17.32 5z"/>',
+  stop: '<path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/>',
 };
 
 /** 위치 맞춤(Point-LIO): 신선 · 위치 유효 · 이유 없음 = 좋음, 이유 코드 = 나쁨(켜는 · 저장 중 자료 없음은 기다림), 그 밖 = 모름 */
@@ -60,12 +66,45 @@ const postSteps = (j: MappingPostJob, at: Place) => {
     ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? '3DGS · 만듦' : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '3DGS · 만들지 못함' : `3DGS · ${NOPE}`],
     ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
 };
+/** 스캔 화면 조종 조각: 조종할 수 있는 로봇(canDrive)만 useServerDrive(키 · 조이스틱 · 조종권 · 정지 = 로봇 탭과 같은 길 하나). 보기만이면 정지 요청만 */
+type Drv = { can: boolean; mine: boolean; sim: boolean; stick: Parameters<typeof Stick>[0]['put']; stopPress: ReturnType<typeof useStopPress>; take: () => void; takeWhy: string; zero: () => void; why: string };
+function Driven({ user, r, children }: { user: User; r: Robot; children: (d: Drv) => ReactNode }) {
+  const d = useServerDrive({ user }, r), z = useRef(d.zero); z.current = d.zero;
+  useEffect(() => () => z.current(), []);   // 화면을 떠나면 누르던 입력 0(조종권 반납은 useServerDrive)
+  return <>{children({ can: true, mine: d.mine, sim: !!d.sim, stick: d.stick, stopPress: d.stopPress, take: d.take, takeWhy: d.takeWhy, zero: d.zero, why: d.why })}</>;
+}
+function Viewed({ r, children }: { r: Robot; children: (d: Drv) => ReactNode }) {
+  useLive(r.id);
+  const stopPress = useStopPress(() => rt.stop(r.id));
+  return <>{children({ can: false, mine: false, sim: false, stick: () => {}, stopPress, take: () => {}, takeWhy: '', zero: () => {}, why: '' })}</>;
+}
+const NoDrive = ({ children }: { children: (d: Drv) => ReactNode }) => <>{children({ can: false, mine: false, sim: false, stick: () => {}, stopPress: null as unknown as Drv['stopPress'], take: () => {}, takeWhy: '', zero: () => {}, why: '' })}</>;
+/** 카메라 · 라이다 한 칸(로봇 탭 · 조종 화면과 같은 DriveView · 같은 영상 길) */
+function Cam({ r, ch }: { r: Robot; ch: DriveCh }) {
+  const f = useDriveFeed(r.id, ch, true, !!r.sim, r.demo === true);
+  return <DriveView f={f} ch={ch} big={false} />;
+}
+const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
+
 type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null };
 
 /** p = 지금 층 지도 만들기. back = 층 화면(u7_3) 또는 지도 고르기(u7_1) · 지도 목록(u7_8 「지도 목록으로」) = toList.
  *  place = null 이면(u7_1 「+ 지도 만들기」) 머리줄 층 칩에서 floors 중 하나를 고른다(pick) · 고르기 전에는 스캔 시작을 막는다 */
 export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: Args; place: Place | null; back: () => void; toList: () => void; floors?: Place[]; pick?: (floor: string) => void }) {
-  const m = useMakeMap(a), { p, robot, busy, act, drive } = m;
+  const m = useMakeMap(a), { p, robot, busy, act } = m;
+  // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
+  // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
+  const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots), [a.user, a.robots]);
+  const [picking, setPicking] = useState(() => pool.length > 1 && pool.filter((r) => r.owner === a.user.id).length !== 1);
+  const [ch, setCh] = useState<DriveCh>('rgb'), [say, setSay] = useState('');
+  const cur = robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
+  const pickShown = picking && pool.length > 0 && !m.open && !p;
+  const nextFor = !pickShown && !m.open && !m.mine.length ? scanNext(null) : null;
+  const choose = (r: Robot) => {
+    setPicking(false); setSay('');
+    if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
+  };
+  const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
   const pic = useSlamLive(m.rid, p, m.link), gait = useLive(m.rid).state?.gait?.gait ?? null;
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
@@ -79,8 +118,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const g = (p?.sources?.glim ?? null) as { stage?: string; processed_chunks?: number; gpu?: boolean | null } | null;
   const step = (k: string, state: 'done' | 'now' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
     <i>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : null}</i><div>{name}<small>{small}</small></div></div>;
-  const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
-    <div className="big">{fin(v) ? f(v) : NOPE}{fin(v) && <small>{unit}</small>}</div></div>;
+  // 서버가 아직 안 준 값은 칸째 뺌(「확인 안 됨」 대신 · 팀장 13:15)
+  const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
+    <div className="big">{f(v)}<small>{unit}</small></div></div>;
   const chip = (k: string, d: string, text: string, small: string, warn?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}) }} data-chip={k}><Ic d={d} />{text}<small>{small}</small></span>;
   const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean } = {}) => <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={opt.off || busy || undefined} data-scan-act={k}
     style={opt.pri ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!opt.off && !busy) on(); }}><Ic d={d} s={18} />{text}</div>;
@@ -89,7 +129,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `«${m.elsewhere.building.name} ${m.elsewhere.floor.name}»` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
     [!!m.got, 'received', RECEIVED_TEXT, false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
-    [!!robot && !robot.online && !st, 'offline', '로봇이 연결되어 있지 않습니다.', true],
+    [!!robot && scanOff(robot) && !st, 'offline', '로봇이 연결되어 있지 않습니다.', true],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
     [st === 'STARTING', 'starting', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
@@ -146,7 +186,14 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <div style={{ fontSize: '12px' }} data-scan-sources><Sources st={pr.status} s={pr.sources} /></div></div></div>
   </div>;
 
-  return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
+  const lease = (d: Drv) => {   // D11 조종권 단추(서버 lease_actions 그대로 · 로봇 탭과 같은 rt 길). 회수 · 돌려주기 전에는 내 입력 0
+    if (!cur || d.mine) return null;
+    const x = rt.get(cur.id), a0 = leaseNow(cur), la = a0 === 'request' && x.outgoing && !x.lease ? 'cancel' : a0, t = la && LEASE_TEXT[la];
+    if (!la || !t) return null;
+    const go = () => { if (la === 'request') rt.askDuration(cur.id); else if (la === 'cancel') rt.cancel(cur.id); else { d.zero(); if (la === 'recall') rt.recall(cur.id); else rt.giveBack(cur.id); } };
+    return <div key="lease" className="g dk btn" role="button" tabIndex={0} data-scan-lease={la} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}><Ic d={I.joy} s={18} />{t}</div>;
+  };
+  const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
         {step('start', st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? '로봇이 지도 기능을 켬' : BEFORE)}
@@ -160,10 +207,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {big('points', '모은 점', p?.point_count, points, lost ? '점 · 멈춤' : '점')}</div>
       <div style={{ padding: '0 6px', marginTop: '18px' }}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>위치 맞춤</div>
         <div className="row" style={{ gap: '10px', marginTop: '8px' }} data-lio={lio ?? 'none'}><div style={{ flex: '1', height: '8px', borderRadius: '4px', background: 'rgba(255,255,255,.08)', overflow: 'hidden' }}>
-          {lio && <div style={{ width: '100%', height: '100%', background: lio === 'ok' ? '#00c389' : '#f2b705' }} />}</div><b style={{ fontSize: '13.5px' }}>{lio === 'ok' ? '좋음' : lio === 'bad' ? '나쁨' : NOPE}</b></div>
+          {lio && <div style={{ width: '100%', height: '100%', background: lio === 'ok' ? '#00c389' : '#f2b705' }} />}</div><b style={{ fontSize: '13.5px' }}>{lio === 'ok' ? '좋음' : lio === 'bad' ? '나쁨' : '대기'}</b></div>
         <div style={{ marginTop: '10px', fontSize: '12px' }} data-scan-sources><Sources st={st} s={p?.sources} /></div></div>
       <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>
-        {notes.length || m.got?.map_version_id ? noteList : `${drive ? '오른쪽 조종 칸이나 리모컨으로' : '리모컨이나 폰 조종 화면으로'} 로봇을 천천히 걷게 하세요.`}</div>
+        {notes.length || m.got?.map_version_id ? noteList : d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.'}
+        {(say || d.why) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || d.why}</span>}</div>
     </div>
     <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>
@@ -172,37 +220,62 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <select className="u7-select" value="" aria-label="지도 만들 층" onChange={(e) => e.target.value && pick?.(e.target.value)}>
           <option value="">층 고르기</option>{floors.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeLabel(x, lang)}</option>)}</select>
         <small>지도 만들 층</small></span>}
-      <span className="g dk st" style={{ position: 'relative' }} data-chip="robot"><Ic d={I.robot} />
-        {!(m.here && !m.stuck) ? <select className="u7-select" value={m.rid} aria-label="지도 만드는 로봇" disabled={busy}
-          onChange={(e) => { m.setRid(e.target.value); m.setProg(undefined); m.setMsg(null); m.setStale(false); }}>{m.mine.map((r) => <option key={r.id} value={r.id}>{r.name}{r.online ? '' : ' (연결 안 됨)'}</option>)}</select> : robot?.name ?? NOPE}
-        <small>지도 만드는 로봇</small></span>
-      {chip('mode', I.mode, mode, '모드')}
-      {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : NOPE, 'Point-LIO', lio === 'bad')}
-      {chip('bat', I.bat, robot?.battery != null ? `${batPct(robot.battery)} %` : NOPE, `남은 시간 ${NOPE}`)}</div>
+      <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
+        onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
+        <small>{cur && scanOff(cur) ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
+      {gait && chip('mode', I.mode, mode, '모드')}
+      {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
+      {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty="아직 받은 지도가 없습니다." />}
+      {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className="dot" />{p?.paused ? '잠시 멈춤' : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : st ? (p ? failText(p) : '') : '스캔 전'}</div>
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
-        : <div className="g dk tl" style={{ right: '20px', top: '20px', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
-          <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점까지 {NOPE}<span className="mu2" style={{ fontWeight: '600', fontSize: '13px' }}>출발점으로 돌아와서 끝내면 지도가 더 정확해집니다</span></div>}
+        : <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+          <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
+      {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
+        <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>
+        {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r);
+          return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={cur?.id === r.id} data-scan-robot={r.id} data-scan-link={link}
+            onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
+      </div>}
+      {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>
+        <span className="ttl" style={{ fontSize: '18px' }}>지도 스캔</span>
+        <span className="mu2" style={{ fontSize: '14px', fontWeight: '600' }} data-scan-why>{nextFor.why}</span>
+        <div className="row" style={{ gap: '10px', flexWrap: 'wrap' }}>
+          {nextFor.acts.map((x) => (x.href ? <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>
+            : <div key={x.k} className="btnp" role="button" tabIndex={0} data-scan-act={x.k} onClick={x.go} onKeyDown={(e) => { if (e.key === 'Enter') x.go?.(); }}>{x.label}</div>))}
+</div>
+      </div>}
     </div>
     <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }}>
       <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>
       <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="3D 칸을 아직 받지 못했습니다" first3d /></div></div>
-    <div className="pane" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }}>
-      {st === 'RUNNING' && drive && robot ? <div style={{ position: 'absolute', inset: '0', overflow: 'hidden', padding: '12px' }} data-make-drive><ServerDrive c={{ user: a.user }} r={robot} inline /></div>
-        : <div className="g dk" style={{ left: '14px', top: '14px', height: '34px', padding: '0 12px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '12.5px', fontWeight: '700' }}>
-          <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#9aa19d' }} />카메라 사진 {NOPE}</div>}</div>
+    {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
+    <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
+      data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
+      {cur ? <div style={{ position: 'absolute', inset: '0' }}><Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} /></div>
+        : <p className="mu2" style={{ padding: '120px 24px', textAlign: 'center' }}>로봇을 고르면 영상이 보입니다</p>}
+      <div className="g dk tl" style={{ left: '14px', top: '14px', height: '36px', padding: '0 4px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="영상">
+        {(['rgb', 'lidar'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={ch === k} data-scan-ch={k} onClick={() => setCh(k)}>{k === 'rgb' ? '카메라' : '라이다'}</button>)}</div>
+      {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
+    </div>
     <div className="rcol">
       {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot?.online || m.prog === undefined })
+        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || pickShown })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
           {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
           {!m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel')) : rbtn('cancel', I.x, '취소', () => m.setAsk(true))}</>}
+      {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
+        onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
+      {lease(d)}
+      {cur && d.stopPress && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop {...d.stopPress}
+        style={{ position: 'relative', marginTop: 'auto', height: '96px', flex: 'none', fontSize: '15px' }}><Ic d={I.stop} s={24} />정지</div>}
     </div>
   </div>;
+  return !cur ? <NoDrive>{body}</NoDrive> : dr === 'drive' ? <Driven key={cur.id} user={a.user} r={cur}>{body}</Driven> : <Viewed key={cur.id} r={cur}>{body}</Viewed>;
 }
