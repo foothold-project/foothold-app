@@ -16,7 +16,12 @@
       보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> 표시 파일이 사라지면 SUCCEEDED · OK.
     start -> 정책 중이면 그대로 SUCCEEDED · OK.
     sport -> GAIT_UNSUPPORTED: 「감쇠 뒤 순정 기본 걸음으로 서기」 키가 실행기에 없다 (C++ 남은 일).
-  ame2 -> GAIT_NOT_READY (student ONNX 받기 전).
+  ame2 (팀장 11/30 16:10): 준비는 정해진 자리의 student 모델 파일 (policy/ame2.py · FH_AME2_MODEL) 로 정한다.
+    파일이 없거나 입력 · 출력 꼴이 START 와 다르면 GAIT_NOT_READY (사람에게 「AME-2 모델 준비 중」), GaitState.available 에도 없다.
+    있으면 start 와 같은 길: 순정에서 실행기 키 START+DOWN (Ame2Policy, 리모컨 아래+Start 와 같은 키) -> 같은 회신 · 관문 · 성공 판정.
+    가정: 실행기가 그 키로 student 를 START 와 같은 관측 · 행동으로 띄운다. 지금 C++ 실행기 (runner_cpp app_input.cpp
+      action_table) 에는 이 키가 없어 묶음을 버린다 -> 20 초 뒤 GAIT_TIMEOUT (받은 척하지 않음). 실행기 쪽은 남은 일.
+    START 중에는 이미 ame2 면 SUCCEEDED · OK, start <-> ame2 를 실행기 안에서 바로 바꾸는 키는 없어 GAIT_UNSUPPORTED.
 """
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
@@ -30,6 +35,8 @@ ACTION_CODES = {
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
 }
 START_KEY = ('START+UP', 'StartPolicy')
+AME2_KEY = ('START+DOWN', 'Ame2Policy')   # 리모컨 아래+Start (policy/run.py). C++ 실행기 action_table 에 아직 없음
+POLICY_KEYS = {'start': START_KEY, 'ame2': AME2_KEY}
 RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING'}
 
 
@@ -38,10 +45,13 @@ def valid(request_id, gait):
 
 
 class Gait:
-    def __init__(self, sink):
+    def __init__(self, sink, ame2=None):
+        from ..policy.ame2 import Ame2Model
         self.sink = sink
         self.result = None
         self.pending = None   # dict(request_id, gait, route='factory' | 'runner', deadline)
+        self.ame2 = ame2 if ame2 is not None else Ame2Model.from_env()
+        self.policy = None    # 앱 키로 띄운 저수준 정책 (start · ame2). START 가 끝나면 None (실행기 상태로는 구분 안 됨)
 
     def _report(self, request_id, gait, status, code, sdk_code=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
@@ -55,17 +65,18 @@ class Gait:
             if self.pending is not None:
                 self.refresh()
             code = ('GAIT_LATCHED' if latched or s.latched else
-                    'GAIT_NOT_READY' if gait == 'ame2' else
+                    'GAIT_NOT_READY' if gait == 'ame2' and not self.ame2.ready else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
                     'GAIT_BUSY' if self.pending is not None else
                     'GAIT_MOVING' if moving else None)
             if code is None and not start_active():
-                if gait == 'start':
+                self.policy = None
+                if gait in POLICY_KEYS:
                     code = ('GAIT_UNSUPPORTED' if s.runner is None else
                             'GAIT_LATCHED' if s._operator_stop else self._still_standing())
                     if code is None:
                         try:
-                            s.runner.key(*START_KEY, request_id)
+                            s.runner.key(*POLICY_KEYS[gait], request_id)
                         except OSError:
                             self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
                             return False
@@ -81,11 +92,13 @@ class Gait:
                     return queued
             elif code is None:
                 status = s.runner.status() if s.runner is not None else None
-                if gait == 'start':
-                    if status is not None and status['phase'] == 'policy':
+                if gait in POLICY_KEYS:
+                    policy = status is not None and status['phase'] == 'policy'
+                    if policy and (self.policy or 'start') == gait:
                         self._report(request_id, gait, 'SUCCEEDED', 'OK')
                         return False
-                    code = 'GAIT_UNSUPPORTED' if s.runner is None else 'GAIT_BUSY'
+                    # 실행기 안에서 START <-> AME-2 를 바로 바꾸는 키는 없다 (classic 으로 나간 뒤 고른다)
+                    code = 'GAIT_UNSUPPORTED' if s.runner is None or policy else 'GAIT_BUSY'
                 elif gait == 'sport' or s.runner is None:
                     code = 'GAIT_UNSUPPORTED'
                 elif s.actions.busy or s._posture is not None:
@@ -170,6 +183,7 @@ class Gait:
             status = self.sink.runner.status() if start_active() and self.sink.runner is not None else None
             if p.get('code') == 'RUNNER_STARTED' and status is not None and status['phase'] == 'policy':
                 self.pending = None
+                self.policy = p['gait']
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
             elif self.sink._operator_stop:
                 self.cancel()
@@ -191,7 +205,11 @@ class Gait:
         from .sink import start_active
         s = self.sink
         if not start_active():
-            return dict(gait=None, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
+            self.policy = None
+            if s.runner is None:
+                return dict(gait=None, available=['classic', 'sport'])
+            return dict(gait=None, available=['classic', 'sport', 'start'] + (['ame2'] if self.ame2.ready else []))
         status = s.runner.status() if s.runner is not None else None
-        return dict(gait='start' if status is not None and status['phase'] == 'policy' else None,
-                    available=['classic', 'start'] if s.runner is not None else [])
+        policy = self.policy or 'start'
+        return dict(gait=policy if status is not None and status['phase'] == 'policy' else None,
+                    available=['classic', policy] if s.runner is not None else [])

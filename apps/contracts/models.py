@@ -1265,7 +1265,10 @@ class ScreenPosture(ScreenRobot):
 
 # 걷기 모드 (팀장 11/28 04:02 · app-design-lx 04:04 합의). 멈춰 있을 때만 받는다.
 # classic: 순정 Classic 걷기, sport: 순정 기본 걷기 (Sport, free_walk 와 다름) -> control FACTORY
-# start: 우리 START 정책, ame2: student 정책 (ONNX 받기 전까지 GAIT_NOT_READY) -> control LOWLEVEL
+# start: 우리 START 정책, ame2: student 정책 -> control LOWLEVEL
+# ame2 준비 (팀장 11/30 16:10): 로봇의 정해진 자리 (FH_AME2_MODEL) 에 student ONNX 가 있고 입력 · 출력 꼴이 START 와 같을 때만.
+#   준비되면 GaitState.available 에 ame2 가 들어가고 start 와 같은 길로 바꾼다. 아니면 gait_result GAIT_NOT_READY
+#   (사람에게 보이는 문구에 「AME-2 모델 준비 중」), 일정 확정도 같은 보고로 GAIT_NOT_READY (초안은 됨).
 # gait.gait 와 control 이 어긋나면 화면은 control 을 믿고 gait 는 모름으로 그린다 (control 이 실제 출력 주인).
 #
 # 거절이 오는 두 길:
@@ -1489,8 +1492,9 @@ class PostureState(Contract):
 
 class GaitState(Contract):
     gait: GaitName | None
-    # 지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서.
-    available: list[GaitName] = Field(max_length=4)
+    available: list[GaitName] = Field(max_length=4, description=(
+        '지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. '
+        '없으면 AME-2 모델 준비 중: 골라도 GAIT_NOT_READY 로 거절된다.'))
 
     @model_validator(mode='after')
     def ordered_unique(self):
