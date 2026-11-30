@@ -661,9 +661,12 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     next_policy_ += 20ms;
     if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
     if (inference_pending_) return;
-    const auto want = state.app_stop ? Wanted{}
-                      : state.app_want && !remote_active(state.remote) ? *state.app_want
-                                                                       : remote_want(state.remote, options_.fwd_max);
+    // The held physical remote wins, even over the app STOP lock (팀장 11/30 23:15, replaces 11/28). The lock
+    // zeroes app motion only; with the remote neutral it holds 0 until the app release.
+    const auto want = remote_active(state.remote) ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop             ? Wanted{}
+                      : state.app_want             ? *state.app_want
+                                                   : remote_want(state.remote, options_.fwd_max);
     const auto shaped = shape_command(want, options_.fwd_max, options_.lateral_min);
     slew_command(command_, shaped.command, options_.lateral_min);
     const auto dq = to_policy(state.dq);

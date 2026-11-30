@@ -1081,42 +1081,61 @@ int main() {
                 "app L2+B must damp even under a physical stick");
     }
     {
-        // App STOP beats the physical stick (11/28): want 0 under a deflected stick, the policy keeps
-        // standing (no damping), and it holds until the app release, not until the stick is released.
+        // The held physical remote wins over the app STOP (팀장 11/30 23:15, replaces 11/28): under the lock the
+        // stick drives, letting go stands still (want 0), and the lock itself stays until the app release.
+        // App motion stays at zero and is ignored "stopped" for the whole lock.
         Rig live(true);
         AppInput app(live.events, token);
         live.open(app);
         live.enter();
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
         require(live.events.last_want[0] == .375, "physical stick must drive before the app stop");
-        const auto acks = live.app_tick(app, {live.stop(true)}, 0, .5f);
-        require(acked(acks, "ACCEPTED") && acks[0].remote, "app stop under a physical stick must be accepted");
-        for (int i = 0; i < 400; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0 && live.events.last_command[0] == 0 && live.runner.phase() == Phase::policy,
-                "app stop must hold zero under a deflected stick and keep the policy standing");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        const auto acks = live.app_tick(app, {live.stop(true)});
+        require(acked(acks, "ACCEPTED") && acks[0].stopped, "app stop must be accepted");
+        // (a) App velocity under the lock: ignored "stopped", want stays 0.
+        for (int i = 0; i < 20; ++i)
+            require(acked(live.app_tick(app, {live.velocity(.6)}), "IGNORED", "stopped"), "app velocity under the lock is ignored");
+        require(live.events.last_want[0] == 0 && live.runner.phase() == Phase::policy,
+                "app velocity must not move the robot under the app stop");
+        // (b) Physical stick under the lock: want follows the stick, the policy keeps walking.
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "releasing and moving the stick again must not lift the app stop");
+        require(live.events.last_want[0] == .375 && live.runner.phase() == Phase::policy,
+                "the held physical stick must drive under the app stop");
+        const auto under = live.app_tick(app, {live.stop(true)}, 0, .5f);
+        require(acked(under, "ACCEPTED") && under[0].remote && under[0].stopped,
+                "ack under a deflected stick must report remote and stopped");
+        // (c) Let go of the stick: want 0, the app lock is still held.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        require(live.events.last_want[0] == 0, "releasing the stick must stand still");
+        const auto still = live.app_tick(app, {live.velocity(.6)});
+        require(acked(still, "IGNORED", "stopped") && still[0].stopped, "the app stop must survive the stick");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
         require(live.events.last_want[0] == 0, "app velocity must not lift the app stop");
-        require(acked(live.app_tick(app, {live.stop(false)}, 0, .5f), "ACCEPTED"), "app release must be accepted");
+        require(acked(live.app_tick(app, {live.stop(false)}), "ACCEPTED"), "app release must be accepted");
+        for (int i = 0; i < 4; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] > 0, "after the app release app velocity drives again");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == .375, "after the app release the physical stick drives again");
+        require(live.events.last_want[0] == .375, "after the app release the physical stick drives");
         // Remote L2+B still damps while the app stop holds.
         live.app_tick(app, {live.stop(true)});
         live.app_tick(app, {}, emergency);
         require(live.runner.phase() == Phase::damping, "physical L2+B must still damp during an app stop");
     }
     {
-        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it,
-        // even under a deflected physical stick (SF-02). Velocity is ignored "stopped" and the ack says so.
+        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it (SF-02).
+        // App velocity is ignored "stopped" and the ack says so. The held physical stick still drives
+        // (팀장 11/30 23:15), and letting go of it leaves the lock in place.
         Rig live(true);
         AppInput app(live.events, token);
         live.enter();
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "a fresh runner must start with the app stop held");
+        require(live.events.last_want[0] == .375, "the physical stick must drive a fresh runner's app stop");
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
         const auto acks = live.app_tick(app, {live.velocity(.6)});
         require(acked(acks, "IGNORED", "stopped") && acks[0].stopped, "velocity before the release must be ignored");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] == 0, "a fresh runner must start with the app stop held");
         const auto released = live.app_tick(app, {live.stop(false, 7)}, 0, .5f);
         require(acked(released, "ACCEPTED") && !released[0].stopped, "the release ack must report unlocked");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
@@ -1144,12 +1163,14 @@ int main() {
         live.open(app);
         live.enter();
         live.app_tick(app, {live.stop(true, 9)});
-        require(acked(live.app_tick(app, {live.stop(false, 8)}, 0, .5f), "IGNORED", "stale"), "stale release ignored");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        // The lock is probed with app velocity: the physical stick drives over it (팀장 11/30 23:15).
+        require(acked(live.app_tick(app, {live.stop(false, 8)}), "IGNORED", "stale"), "stale release ignored");
+        for (int i = 0; i < 20; ++i)
+            require(acked(live.app_tick(app, {live.velocity(.6)}), "IGNORED", "stopped"), "velocity after a stale release");
         require(live.events.last_want[0] == 0, "a stale release must leave the newer stop held");
-        require(acked(live.app_tick(app, {live.stop(false, 9)}, 0, .5f), "ACCEPTED"), "release of the newest stop");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == .375, "the newest stop's release unlocks");
+        require(acked(live.app_tick(app, {live.stop(false, 9)}), "ACCEPTED"), "release of the newest stop");
+        for (int i = 0; i < 4; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] > 0, "the newest stop's release unlocks");
     }
     {
         // Codex pr550 H3: a same-host sender without the session token cannot release the STOP,
@@ -1160,12 +1181,14 @@ int main() {
         const auto real = live.stop(false);
         const std::string forged = live.stop(false, 99, "ffffffffffffffffffffffffffffffff");
         const std::string bare = "{\"seq\":" + std::to_string(live.seq()) + ",\"stop\":0,\"id\":99}";
-        require(live.app_tick(app, {forged, bare}, 0, .5f).empty() && app.dropped() == 2, "untokened packets dropped");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "a forged release must not unlock");
+        require(live.app_tick(app, {forged, bare}).empty() && app.dropped() == 2, "untokened packets dropped");
+        // The lock is read from the state, not the stick: the physical stick drives over it (팀장 11/30 23:15),
+        // and no packet is sent here so the connector's older release keeps its seq.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        require(live.state.app_stop && live.events.last_want[0] == 0, "a forged release must not unlock");
         AppInput empty(live.events, "");
         require(empty.receive(live.time, real, 40000) != nullptr, "a runner without a token accepts nothing");
-        require(acked(live.app_tick(app, {real}, 0, .5f), "ACCEPTED"), "the connector's release still counts");
+        require(acked(live.app_tick(app, {real}), "ACCEPTED") && !live.state.app_stop, "the connector's release still counts");
     }
     {
         // Physical L2+B wins over any app key in the same tick; an app damp beats an app move in one batch.

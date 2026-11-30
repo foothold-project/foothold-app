@@ -13,8 +13,9 @@ namespace foothold {
 // Every packet carries "token": the session token the runner writes to app_token_path at start (0600).
 //   key packet:      {"seq": ns, "token": t, "key": "R1+B", "action": "Sit", "request_id": "..."}
 //   velocity packet: {"seq": ns, "token": t, "vx": m/s, "vy": m/s, "wz": rad/s}
-//   stop packet:     {"seq": ns, "token": t, "stop": 1, "id": n}   app STOP: hold want 0 over the physical
-//                    {"seq": ns, "token": t, "stop": 0, "id": n}   stick until the app release of that STOP.
+//   stop packet:     {"seq": ns, "token": t, "stop": 1, "id": n}   app STOP: app motion is 0 and ignored until
+//                    {"seq": ns, "token": t, "stop": 0, "id": n}   the app release of that STOP. The held physical
+//                    stick still drives over it (팀장 11/30 23:15); letting go stands still, the lock stays.
 //                    A release whose id is older than the newest STOP id is ignored ("stale").
 //                    The runner starts stopped (SF-02): only an app release unlocks it. Keys are unchanged.
 // seq is the sender's CLOCK_MONOTONIC in nanoseconds (the same clock as steady_clock on Linux).
@@ -53,7 +54,8 @@ std::string ack_json(const AppAck&);
 // Turns accepted packets into the same inputs the physical remote gives the runner.
 // The physical remote wins: while any physical stick or key is non-neutral, app keys and
 // velocity are dropped, except the app L2+B (damp), which is always passed through, and the
-// app STOP, which holds the walking target at zero over the stick until the app release.
+// app STOP, which is always accepted. The STOP locks app motion at zero until the app release;
+// the held physical stick still drives over it (팀장 11/30 23:15).
 class AppInput {
 public:
     AppInput(Observer& observer, std::string token, double fwd_max = 1.5)

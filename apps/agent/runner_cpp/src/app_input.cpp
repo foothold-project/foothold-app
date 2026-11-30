@@ -198,7 +198,8 @@ void AppInput::apply(Tick now, LowState& state) {
     std::optional<std::size_t> key;
     bool stop_pressed = false;
     for (auto& entry : pending_) {
-        // App STOP is not yielded to the physical remote (11/28).
+        // App STOP is accepted under the physical remote too. It locks app motion only: the held stick still
+        // drives over it (팀장 11/30 23:15, Runner::infer), and the lock stays until the app release.
         if (!entry.packet.stop) continue;
         if (*entry.packet.stop) {
             // Only a new STOP counts as pressed: the connector repeats the held one every cycle (Codex r8 P2).
@@ -236,6 +237,7 @@ void AppInput::apply(Tick now, LowState& state) {
             key = i;
         }
     }
+    // The lock drops app velocity at once; the physical remote also clears it (it never comes back after the stick).
     if (stop_ || remote_ || (velocity_ && now - velocity_stamp_ > app_velocity_timeout)) velocity_.reset();
     state.app_want = velocity_;
     state.app_stop = stop_;

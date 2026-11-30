@@ -39,7 +39,8 @@ struct LowState {
     // App velocity from the local channel (app_input.hpp). Used in place of the stick only
     // while the physical remote is neutral; expires like a deadman.
     std::optional<Wanted> app_want;
-    // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
+    // App STOP (app_input.hpp): app motion 0 until the app release. A deflected physical stick still drives
+    // (팀장 11/30 23:15); with the remote neutral want is 0.
     bool app_stop = false;
     // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
     // It cancels an app-started START (Codex e3daa4d7 P1).
