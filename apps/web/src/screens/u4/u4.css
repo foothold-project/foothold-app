@@ -515,11 +515,8 @@
 .u4 .endopts{display:flex;gap:10px;margin-top:22px}
 .u4 .endopts>button{flex:1;height:52px;box-sizing:border-box;justify-content:center;font-family:inherit;font-size:15px;cursor:pointer;border:0}
 .u4 .endopts>button.fld{border:1px solid rgba(0,0,0,.08);color:inherit}
-.u4 .endkeep{width:100%;height:44px;margin-top:10px;box-sizing:border-box;justify-content:center;font-family:inherit;font-size:14px;color:inherit;cursor:pointer}
 .u4 .simtag.vbtn::before{display:none}
 /* 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04): 3D 칸 위 빨간 두 줄 상자 대신. 까닭은 칩 안 짧은 한 줄(길면 두 줄까지) */
 .u4 .hdr .lockcell{flex:none;height:42px;padding:0 6px 0 13px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#ff4d4f;border-color:rgba(255,77,79,.55)!important}
 .u4 .hdr .lockcell small{max-width:116px;white-space:normal;line-height:1.2;color:inherit;opacity:.85}
-.u4 .hdr .lockcell .lockfree{height:30px;padding:0 12px;border-radius:9px;border:1px solid rgba(255,77,79,.55);background:rgba(255,77,79,.14);color:#ff4d4f;font:inherit;font-size:12.5px;font-weight:800;cursor:pointer}
-.u4 .hdr .lockcell .lockfree[aria-disabled="true"]{opacity:.45;cursor:default}
-.proto.light .u4 .hdr .lockcell,.proto.light .u4 .hdr .lockcell .lockfree{color:#B8361F;border-color:#B8361F!important}.proto.light .u4 .hdr .lockcell .lockfree{background:transparent}
+.proto.light .u4 .hdr .lockcell{color:#B8361F;border-color:#B8361F!important}

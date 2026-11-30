@@ -688,7 +688,7 @@ export const PLAY_NONE = '멈춘 임무가 없습니다';
 export const GOTO = { off: false };
 export const gotoGone = (e: { status?: number }) => e.status === 404 || e.status === 405 || e.status === 501;
 export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로', END_KEEP = '계속 조종';
-export const IDLE_MISSION = '임무 등록', IDLE_SIM = '시뮬 돌리기';
+export const IDLE_MISSION = '임무 추가', IDLE_SIM = '시뮬 돌리기';
 /** 머리 줄 「정지 잠금」 칩 옆 짧은 까닭 한 줄(GUARD cc2e06e9 · mai 20:04 6): 3D 칸 위 빨간 두 줄 상자 대신. 긴 풀 길 글(lockHow)은 큰 보기 알림 칸에 그대로 */
 export const LOCK_OWNER = '내 담당 로봇', LOCK_NO_WEB = '웹 조종 안 됨', LOCK_NOT_MINE = '내 담당 아님', LOCK_RUN = '임무가 조종권을 쥠';
 export const LOCK_REQUEST = '조종권 요청이 먼저', LOCK_SENT = '요청 보냄', LOCK_RECALL = '조종권 회수가 먼저', LOCK_OTHER = '다른 운영자 조종 중';
@@ -1309,11 +1309,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (zoom) flip(false);
   };
   const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
-  // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6): 「정지 잠금」 + 짧은 까닭 한 줄 + 풀기(= 조종 시작과 같은 길: 받기 · 풀기 확인 창 · 막혔으면 까닭만 말함). Space 처리 · 안전 값은 그대로
+  // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
   const lockWhy = lockTag ? lockShort(c, r, holderOf(r), can) : '';
   const lockCell = lockTag && !zoom ? <div className="g dk lockcell" role="status" data-u4-lock-how>
-    <b>정지 잠금</b>{lockWhy && <small data-u4-lock-why>{lockWhy}</small>}
-    <button type="button" className="lockfree" aria-disabled={!can || d.off || !!d.takeWhy || !!next || undefined} onClick={driveClick} data-u4-lock-free>풀기</button></div> : null;
+    <b>정지 잠금</b>{lockWhy && <small data-u4-lock-why>{lockWhy}</small>}</div> : null;   // mai 20:29: 상태만 · 풀기는 「조종 시작」(받기 · 풀기 · 팀장 17:24 2)
   const ctlBtns = <>
         <div className={`g dk btn${mine && !relatch ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={relatch || undefined} data-a23={relatch ? 'resume' : undefined} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy || !!next)) || (relatch && !!lentWhy) || undefined} aria-busy={unlockGo != null || unlockBusy || undefined} title={(relatch && lentWhy) || driveWhy || undefined}
           onClick={driveClick}>
@@ -1443,12 +1442,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div></>}
     {endAsk && <><div className="veil" onClick={() => setEndAsk(false)} />
       <div className="g modal" style={{ width: '520px' }} role="dialog" aria-label={END_ASK} data-u4-end-ask>
-        <span className="ttl">{END_ASK}</span>
+        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{END_ASK}</span>
+          {/* 팀장 20:18 (3): 고름은 이어 하기 · 충전 자리로 둘 · 「계속 조종」 은 닫기 X(조종 그대로) */}
+          <span className="xclose" role="button" tabIndex={0} aria-label={END_KEEP} data-u4-end="keep" onClick={() => setEndAsk(false)} onKeyDown={(e) => { if (e.key === 'Enter') setEndAsk(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span>
+        </div>
         <div className="endopts">
           <button type="button" className="btnp" onClick={() => endWith('resume')} data-u4-end="resume">{END_RESUME}</button>
           {returnOp.on && <button type="button" className="fld" onClick={() => endWith('return')} data-u4-end="return">{END_HOME}</button>}
         </div>
-        <button type="button" className="fld xclose endkeep" onClick={() => setEndAsk(false)} data-u4-end="keep">{END_KEEP}</button>
       </div></>}
     {askNow && <><div className="veil" onClick={restart.close} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="다시 시작 확인" data-u4-restart-ask>

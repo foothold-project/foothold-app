@@ -532,10 +532,10 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-u4-take-resume]')).toBeNull(); expect(resume()).toBeNull();
     expect(lockHow({ user: USERS.find((x) => x.id === 'u-park')! } as never, ON.find((x) => x.id === 'r7')!, { type: 'USER', id: 'u-kim', name: '김OO' }, true)).toBe('정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다');   // 큰 보기 알림 글 · 담당자는 되찾는 길 먼저(Codex P3)
     // GUARD cc2e06e9 · mai 20:04 6: 로봇 탭은 머리 줄 칩 「정지 잠금」 + 짧은 까닭 + 풀기(3D 칸 위 빨간 상자 없음)
-    expect(how()).toBe('정지 잠금내 담당 로봇풀기'); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull();
+    expect(how()).toBe('정지 잠금내 담당 로봇'); expect($('[data-u4-lock-how]')!.closest('[data-robot-head]')).not.toBeNull();
     expect($('[data-u4-leftcol] [data-u4-lock-how], [data-u4-stager] [data-u4-lock-how]')).toBeNull();
     expect($('[data-u4-lock-how]')!.hasAttribute('title')).toBe(false);
-    expect($('[data-u4-lock-free]')!.getAttribute('aria-disabled')).toBe($('[data-u4-drive]')!.getAttribute('aria-disabled'));   // 풀기 = 조종 시작과 같은 길(w95robottab 글 시험)
+    expect($('[data-u4-lock-how] button, [data-u4-lock-how] [role="button"]')).toBeNull();   // mai 20:29: 칩은 상태만 · 풀기는 「조종 시작」
   });
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
     mount('u-park'); serve('r7');
