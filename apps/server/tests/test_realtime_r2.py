@@ -42,7 +42,10 @@ def test_n2_stale_free_is_retried_after_snapshot_refresh(client, seeded, rt, mon
             rt.policy_cache[peer.actor.session] = peer.policy
         run(client, age)
         begin = time.monotonic()
-        ag.close()
+        # mai 12/01 01:36: 에이전트가 끊겨도 USER 조종권은 둔다. 비는 알림은 실제 회수 (인증 철회) 로 만든다.
+        async def free():
+            rt.retire_agent(rid, rt.agents[rid])
+        run(client, free)
         result = receive_open(ws, 'lease', predicate=lambda x: x['holder'] is None, timeout=2)
         assert result['holder'] is None
         assert .5 < time.monotonic() - begin < 2

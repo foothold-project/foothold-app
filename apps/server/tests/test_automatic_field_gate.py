@@ -55,8 +55,13 @@ def test_automatic_gate_checks_every_final_send(relay, reason):
         assert not await rt.send_body(peer, {'t': 'cmd', 'axes': [0, 0, 0]})
         assert not await rt.send_body(peer, {'t': 'unlock'})
         assert not await rt.send_body(peer, {'t': 'lease', 'lease_id': 'old', 'holder_type': 'USER'})
-        await rt.send_body(peer, {'t': 'field_approval', 'expires_at': 'queued-positive'})
-        assert sent[-1] == {'t': 'field_approval', 'expires_at': None}
+        before = len(sent)
+        delivered = await rt.send_body(peer, {'t': 'field_approval', 'expires_at': 'queued-positive'})
+        if reason in ('auth', 'link'):
+            # mai 12/01 01:36: 인증 · 수신이 늦을 뿐이면 비움 (None) 을 보내지 않고 앞 승인을 둔다 (잠금 없음)
+            assert delivered is False and len(sent) == before
+        else:
+            assert sent[-1] == {'t': 'field_approval', 'expires_at': None}
         assert await rt.send_body(peer, {'t': 'stop'})
         assert await rt.send_body(peer, {'t': 'lease', 'lease_id': None, 'holder_type': None})
 

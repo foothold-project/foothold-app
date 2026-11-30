@@ -241,6 +241,19 @@ class Arbiter:
                                    code='LEASE_PERIOD_END' if notice == PERIOD_END else None)]
         return effects
 
+    def link_kept(self, robot):
+        """같은 조종권 재연결 (mai 12/01 01:36): 로봇 연결이 끊겨도 사람 (USER) 조종권은 둔다."""
+        h = self.robot(robot).holder
+        return bool(h and h.actor and h.holder_type == 'USER')
+
+    def relink(self, robot, cause):
+        """다시 붙은 에이전트에 둔 조종권을 그대로 다시 알린다: 0 · 서기 stop (잠금 원인 아님) 뒤 같은 lease.
+        에이전트는 같은 lease 면 손 뗌 한 번 뒤 이어 가고, 다른 lease 면 잠근다."""
+        r = self.robot(robot)
+        h = r.holder
+        return [self.effect('agent', robot, t='stop', by_user_id=None, stop_ref=r.stop_ref, cause=cause),
+                self.effect('agent', robot, t='lease', lease_id=h.lease_id, holder_type=h.holder_type)]
+
     def begin(self, robot, actor, req=None, op='RELEASE', *, cause='lease_take', notice=None, granted=None):
         r = self.robot(robot)
         exhausted = r.stop_ref >= MAX_SAFE_INTEGER

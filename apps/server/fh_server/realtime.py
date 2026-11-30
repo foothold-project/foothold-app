@@ -1172,16 +1172,17 @@ class Realtime:
         try:
             # Revoke motion before waiting on bounded metadata SQL. A second
             # marker after commit excludes every pre-commit auth snapshot.
-            self.set_field_approval(rid, None)
+            # 새 연결의 승인 비움은 승인을 거두는 것이 아니다: 둔 USER 조종권은 남긴다 (mai 12/01 01:36)
+            self.set_field_approval(rid, None, reconnect=True)
             valid = await asyncio.to_thread(revoke_on_agent_connect, self.inventory.factory,
                                            self.settings.org_id, rid, token_hash)
-            self.set_field_approval(rid, None)
+            self.set_field_approval(rid, None, reconnect=True)
             if not valid:
                 raise self.api_error(403, 'FORBIDDEN', '에이전트 인증을 확인하세요.')
         finally:
             self.end_robot_change(rid)
 
-    def set_field_approval(self, rid, owner, *, observed=None):
+    def set_field_approval(self, rid, owner, *, observed=None, reconnect=False):
         # A SQL snapshot started before a local revoke cannot restore approval.
         if observed is not None and (rid in self.robot_changes or
                 observed < self.field_changed_at.get(rid, float('-inf'))):
@@ -1194,10 +1195,14 @@ class Realtime:
         if owner is None or (previous is not None and previous != owner):
             record = self.arbiter.robots.get(rid)
             if record and (previous is not None or record.holder or record.transfer or record.request):
-                self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='field_approval_revoked'))
+                if not (reconnect and owner is None and self.arbiter.link_kept(rid)):
+                    self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='field_approval_revoked'))
         agent = self.agents.get(rid)
         if agent is not None and not agent.simulation and (previous != owner or observed is None):
             self.put(agent, C.AgentFieldApproval(expires_at=None).model_dump(mode='json'))
+            if previous is None and owner is not None and self.arbiter.link_kept(rid):
+                # 다시 붙은 실기에 승인이 돌아왔다: 둔 조종권을 승인 뒤에 다시 알린다 (같은 lease)
+                self.apply(self.arbiter.relink(rid, 'agent_connected'))
 
     def revoke_robot_control(self, peer, rid):
         # Losing motion authority does not imply losing ROBOT_READ.
@@ -1880,6 +1885,12 @@ class Realtime:
                 return False
             if body.get('t') == 'field_approval':
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
+                if (not self.field_approved(rid) and self.field_approvals.get(rid) is not None
+                        and not peer.closing and rid not in self.robot_changes
+                        and self.settings.drive_enabled(UUID(rid))):
+                    # 인증 · 수신이 늦을 뿐 (과부하): 비움 (None) 을 보내지 않고 앞 승인을 둔다 (mai 12/01 01:36).
+                    # 실제로 거둘 때 (set_field_approval None · 담당 변경 · 끄기) 는 지금처럼 None.
+                    return False
                 # Resolve at final send: queued work cannot resurrect authority.
                 # Laptop markers retain their existing <=1800 s upper bound.
                 body = C.AgentFieldApproval(expires_at=(self.field_clock() + timedelta(minutes=30)
@@ -3032,7 +3043,12 @@ class Realtime:
             fresh_reference = r.stop_ref < C.MAX_SAFE_INTEGER
             r.stop_gen = hello.stop_gen
             r.latched = hello.latched
-            self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_connected'))
+            if self.arbiter.link_kept(rid):
+                # 같은 조종권 재연결 (mai 12/01 01:36): 끊긴 시간과 관계없이 조종권을 둔다. 실기는 승인이 돌아온 뒤
+                # (set_field_approval) lease 가 닿고, 그 전 lease 는 blocked_agent_control 이 막는다.
+                self.apply(self.arbiter.relink(rid, 'agent_connected'))
+            else:
+                self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_connected'))
             if peer.simulation:
                 # Right after the first lease frame, with no await since publishing this peer:
                 # a later PATCH reaches it through speed_cap_changed.
@@ -3204,7 +3220,8 @@ class Realtime:
             if self.agents.get(rid) is peer:
                 self.agents.pop(rid, None)
                 self.inventory.forget(rid)
-                self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_disconnected'))
+                if not self.arbiter.link_kept(rid):   # 사람 조종권은 둔다 (mai 12/01 01:36: 링크 잠금 없음)
+                    self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_disconnected'))
                 data = self.disconnect_data(peer, close_code)
                 self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED', 'data': data})])
                 if data['notify'] == 'deferred':
@@ -3438,7 +3455,8 @@ class Realtime:
                 if at - peer.last_rx >= 3 and not peer.closing and not peer.audit_waiting:
                     peer.closing = True
                     peer.close_reason = 'agent_silent'
-                    self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_silent'))
+                    if not self.arbiter.link_kept(rid):   # 사람 조종권은 둔다 (mai 12/01 01:36)
+                        self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_silent'))
                     asyncio.create_task(peer.socket.close(code=1013))
                 elif at - peer.last_ping >= 1 and not peer.closing:
                     peer.last_ping = at
