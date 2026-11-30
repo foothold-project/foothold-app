@@ -154,7 +154,7 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-scan-state]')!.textContent).toBe('지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.');
     expect(btn('스캔 끝내기')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
-    slam = () => prog('FAILED', { reason: '라이다 자료가 끊겼습니다.' });
+    slam = () => prog('FAILED', { reason: '라이다 자료가 끊겼습니다.', times: { start_ack_at: '2026-12-01T03:00:00Z' } } as Partial<MappingProgress>);   // 시작 확인 뒤 실패(확인 전이면 「스캔이 시작되지 않음」 · W146)
     await open();
     expect($('[data-scan-state]')!.textContent).toBe('라이다 자료가 끊겼습니다.');
     act(() => root?.unmount()); root = null; box.remove();

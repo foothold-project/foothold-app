@@ -8,8 +8,11 @@ import { rt, useLive } from '../rt';
 import { makers } from './mapmake';
 import { floorsOf, purposeOf, useTree } from './mapbase';
 import { CLOSE_IC, PhoneScan, ScanFrame, SideBtn } from './phonescan';
+import { useToast } from '../proto/toasts';
 
 export const SCAN_NO = '스캔할 실기 로봇이 없습니다.';
+/** 고르기 칸 섬 한 줄 = PC u7/scan OFF_PICK 과 같은 글(그 파일을 여기서 부르면 모듈 고리가 생겨 글만 같게 · 시험 w146 이 둘을 대조) */
+export const PICK_OFF = '로봇 연결 안 됨';
 
 /** 끊김이 확실한 로봇. 남의 로봇(실시간 구독 밖 · unknown summary)은 연결을 모르니 막지 않고 서버(409 ROBOT_OFFLINE)에 맡긴다 */
 export const scanOff = (r: Robot) => !r.online && r.unknown !== 'summary';
@@ -66,18 +69,32 @@ export function ScanStart({ user, robots, label, start, look }: { user: User; ro
     : <p className={look?.noCls ?? 'lbl'} data-scan-no>{SCAN_NO}</p>;
 }
 
-/** 스캔 칸(시안 u14_2 틀 · phonescan.tsx): 고를 로봇(담당 실기)이 여럿이면 오른쪽 단추 줄 맨 위에 고르기 → PhoneScan. 칸 안 칸 없이 화면 하나 */
+/** 폰 로봇 고르기 칸(시안 u14_2 .dlg 결 · PC u7/scan 고르기와 같은 규칙 · mai 04:08 · 04:44): 실기만 · 연결 안 됨 = 회색 줄(눌러도 고르지 않음 · 섬 한 줄 「로봇 연결 안 됨」).
+ *  모두 연결 안 됨(0 대 포함) = 섬 한 줄 + 「로봇 연결」 하나 · 그 밖에는 고르기 전까지 「스캔 시작」 회색 */
+export function ScanPickDlg({ user, pool, pick, close }: { user: User; pool: Robot[]; pick: (id: string) => void; close: () => void }) {
+  const [why, setWhy] = useState(''), noLive = pool.every((r) => scanOff(r)), isle = why || (noLive ? PICK_OFF : '');
+  useToast('scan-isle', isle ? <span data-tone="warn" data-persist data-scan-isle>{isle}</span> : null);
+  return <div className="g dlg" role="group" aria-label="로봇 고르기" data-scan-pick>
+    <div className="h">로봇 고르기</div>
+    <div className="u142-rows">{pool.map((r) => { const [own, link] = scanRobotTags(user, r), gone = scanOff(r);
+      return <button key={r.id} type="button" className="dsec u142-row" aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
+        onClick={() => (gone ? setWhy(PICK_OFF) : pick(r.id))}><b translate="no">{r.name}</b>{link && !gone && <span>{link}</span>}<span>{own}</span></button>; })}</div>
+    <div className="bts">{noLive ? <a className="dpri" href="#/drive" onClick={close} data-scan-act="add">로봇 연결</a>
+      : <button type="button" className="dpri" aria-disabled data-scan-start-off>스캔 시작</button>}</div>
+  </div>;
+}
+
+/** 스캔 칸(시안 u14_2 틀 · phonescan.tsx): 로봇 고르기가 첫 단계(실기 하나여도 · mai 04:08) → 고른 로봇의 PhoneScan. 칸 안 칸 없이 화면 하나.
+ *  처음 조회하는 로봇(담당 · 연결된 것 먼저)에 열린 세션이 있으면 고르기 없이 그 스캔(mai 04:44) · 고른 로봇이 연결 끊기면 다시 고르기(PC offIdle 과 같음) */
 export function ScanPanel({ user, robots, close, cancel }: { user: User; robots: Robot[]; close: () => void; cancel?: AbortSignal }) {
-  // 고를 로봇 = 실기 전부(연결 · 임무 없음 위 · 담당 · 연결 상태 글). 내 담당이 하나면 고르기 없이 그 로봇
   const mine = makers(user, robots), all = scanRobots(user, robots), [pick, setPick] = useState('');
   const r = all.find((x) => x.id === pick) ?? (mine.length ? scanRobots(user, mine)[0] : all[0]);
   const t = useTree(cancel), places = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL');
-  const picker = all.length > 1 && <label className="g dk u142-pick"><span>로봇</span><select aria-label="스캔할 로봇" data-scan-robot value={r?.id} onChange={(e) => setPick(e.target.value)}>
-    {all.map((x) => <option key={x.id} value={x.id}>{x.name} · {scanRobotTags(user, x).join(' · ')}</option>)}</select></label>;
   const shut = <SideBtn ic={CLOSE_IC} text="닫기" onClick={close} data-scan-close />;
-  if (r && t.tree && makers(user, [r]).length) return <PhoneScan key={r.id} user={user} robot={r} places={places} cancel={cancel} close={close} pick={picker} />;
-  if (!r || !makers(user, [r]).length) return <ScanFrame robot={r ?? undefined} side={<>{picker}{shut}</>}><ScanNextDlg robot={r ?? null} /></ScanFrame>;
-  return <ScanFrame side={<>{picker}{shut}</>}><div className="u142-says">
+  const choose = !pick || (r && scanOff(r)) ? <ScanPickDlg user={user} pool={all} pick={setPick} close={close} /> : undefined;
+  if (r && t.tree && makers(user, [r]).length) return <PhoneScan key={r.id} user={user} robot={r} places={places} cancel={cancel} close={close} choose={choose} />;
+  if (!r || !makers(user, [r]).length) return <ScanFrame robot={r ?? undefined} side={shut}><ScanNextDlg robot={r ?? null} /></ScanFrame>;
+  return <ScanFrame side={shut}><div className="u142-says">
     <p className={`u142-say${t.err ? ' bad' : ''}`} role={t.err ? 'alert' : 'status'}>{t.err || '층 목록을 받는 중…'}</p></div></ScanFrame>;
 }
 
