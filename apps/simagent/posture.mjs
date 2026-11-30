@@ -16,7 +16,7 @@
 //   [정책] 걷기 시작 자세 = 정책 기본 자세 (start-demo-adapter.js defaults, sim.reset 과 같음).
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { SDK_FROM_MJ } from './vitals.mjs';
-import { STOCK_KEYFRAMES, STOCK_TAU } from './stock-keyframes.mjs';
+import { STOCK_GRAV, STOCK_KEYFRAMES, STOCK_TAU } from './stock-keyframes.mjs';
 
 export const LIE_SDK = [0, 1.36, -2.65, 0, 1.36, -2.65, -0.2, 1.36, -2.65, 0.2, 1.36, -2.65]; // [SDK] _targetPos_1
 export const STAND_SDK = [0, 0.67, -1.3, 0, 0.67, -1.3, 0, 0.67, -1.3, 0, 0.67, -1.3];      // [SDK] _targetPos_2
@@ -83,6 +83,24 @@ const GESTURE_ROWS = {
 };
 const GESTURE_TAU = { ...STOCK_TAU, Sit: STOCK_TAU.Sit.slice(0, SIT_CUT), RiseSit: STOCK_TAU.Sit.slice(SIT_CUT) };
 const ZERO = new Array(12).fill(0);
+// 기록에 묶어 재생 (하트 · 인사, 팀장 11/30 16:10 「로봇 뷰는 실제 로봇 움직임과 같아야 한다」): 실기는 이 두 동작에서 뒷발로 선다
+// (pitch -1.34 · -1.36). 이 모델은 같은 관절 기록 · 실측 토크로 물리를 돌리면 뒷발로 서지 못하고 넘어진다 (11/30 측정,
+// K08-MOTION-1130.md 8 절). 그래서 동작 동안 물리를 돌리지 않고 관절 12 개와 몸 기울기 (STOCK_GRAV, 같은 기록의 IMU grav)
+// 를 기록대로 놓고 mj_forward 만 한다. 방향 (yaw) 은 기록에 없어 시작 때 방향 그대로, 몸 자리는 뒷발 두 개의 가운데가
+// 시작 때 자리에 머물도록 옮긴다 (뒷발로 서는 동작이라 뒷발이 바닥에 붙어 있다. 우리 선택, 기록 값 아님).
+// 관절 힘 (ctrl) 은 기록 실측 토크 그대로 넣어 배터리 · 온도 적분이 실기 값을 쓴다. 기록 끝 행 (네 발로 선 자세) 에서
+// 물리로 돌아와 반듯한 서기로 옮긴다. STOP 이면 그 걸음에 재생을 끊고 다른 동작과 같이 그 자리 관절을 물리로 붙잡는다.
+const BOUND = new Set(Object.keys(STOCK_GRAV));
+// 몸 자세 = Rz(방향) · Rx(옆 기울기) · Ry(앞뒤 기울기). 몸 좌표 중력 g = (sin p · cos r, -sin r, -cos p · cos r) 이라
+// r = asin(-gy), p = atan2(gx, -gz) 로 기록에서 한 가지로 정해진다. 하트 · 인사 기록은 몸이 수직을 넘어 뒤로 기운다
+// (gz 최대 +0.23, p 약 -1.80). ZYX roll · pitch 로 풀면 이 자세가 roll π 쪽으로 넘어가 몸이 뒤집혀 그려지고 사이 값이 돈다.
+const tiltOf = ([gx, gy, gz]) => ({ roll: Math.asin(Math.max(-1, Math.min(1, -gy))), pitch: Math.atan2(gx, -gz) });
+const mul = ([aw, ax, ay, az], [bw, bx, by, bz]) => [aw * bw - ax * bx - ay * by - az * bz, aw * bx + ax * bw + ay * bz - az * by,
+  aw * by - ax * bz + ay * bw + az * bx, aw * bz + ax * by - ay * bx + az * bw];
+const quatOf = (yaw, pitch, roll) => mul(mul([Math.cos(yaw / 2), 0, 0, Math.sin(yaw / 2)], [Math.cos(roll / 2), Math.sin(roll / 2), 0, 0]),
+  [Math.cos(pitch / 2), 0, Math.sin(pitch / 2), 0]);
+// 지금 몸의 같은 세 각. 방향 = 몸 y 축 (Rz · Rx 만 받는다) 의 수평 방향
+const bodyOf = ([w, x, y, z], grav) => ({ ...tiltOf(grav), yaw: Math.atan2(-2 * (x * y - w * z), 1 - 2 * (x * x + z * z)) });
 
 export function isStockAction(name) {
   return typeof name === 'string' && (name === 'Damp' || Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
@@ -111,6 +129,11 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   // damping: 힘 뺀 뒤 흐른 초 (주저앉는 중). null 이면 힘 빼기 아님
   let damping = null;
   const integral = new Float64Array(12);
+  let rearFeet = null; // 뒷발 geom 번호: 기록에 묶는 동작을 처음 할 때 찾는다
+  const rearMid = () => {
+    rearFeet ??= ['RL', 'RR'].map((n) => mj.mj_name2id(sim.m, mj.mjtObj.mjOBJ_GEOM.value, n));
+    return [0, 1, 2].map((k) => (sim.d.geom_xpos[rearFeet[0] * 3 + k] + sim.d.geom_xpos[rearFeet[1] * 3 + k]) / 2);
+  };
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
   const calm = () => Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) < WALK_DQ;
   // 정책에 넘긴다: 정책 기억 · 이전 행동 · 목표를 기본 자세로 지우고 걷기
@@ -133,15 +156,44 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
 
   function startGesture(id, name) {
     const wasWalking = name === 'RiseSit' ? sitWasWalking : walking;
-    const tau = GESTURE_TAU[name];
-    const frames = [{ at: 0, target: q(), tau: ZERO }, ...GESTURE_ROWS[name].map(([t, ...target], r) =>
-      ({ at: t + ACTION_BLEND_S, target: sim.I2M.map((i) => target[i]), tau: tau ? sim.I2M.map((i) => tau[r][i] * ACTION_TAU_SCALE) : ZERO }))];
+    const tau = GESTURE_TAU[name], grav = STOCK_GRAV[name];
+    const now = bodyOf(Array.from(sim.d.qpos.subarray(3, 7)), sim.grav);
+    const frames = [{ at: 0, target: q(), tau: ZERO, body: now }, ...GESTURE_ROWS[name].map(([t, ...target], r) =>
+      ({ at: t + ACTION_BLEND_S, target: sim.I2M.map((i) => target[i]), tau: tau ? sim.I2M.map((i) => tau[r][i] * ACTION_TAU_SCALE) : ZERO,
+        ...(grav ? { body: tiltOf(grav[r]), measured: sim.I2M.map((i) => tau[r][i]) } : {}) }))];
+    // 기록에 묶는 동작: 마지막 기록 행까지 재생 · 시작 방향 · 뒷발 가운데 자리
+    const bound = BOUND.has(name) ? { until: frames.at(-1).at, yaw: now.yaw, anchor: rearMid() } : null;
     if (name !== 'Sit') frames.push({ at: frames.at(-1).at + ACTION_RETURN_S, target: STAND_MJ, tau: ZERO });
     pausePolicy();
     sitting = null;
     job = null;
     state = 'TRANSITIONING';
-    action = { id, name, frames, t: 0, index: 0, wasWalking };
+    action = { id, name, frames, t: 0, index: 0, wasWalking, bound };
+  }
+
+  // 기록에 묶은 한 걸음 (물리 없음): 관절 · 몸 기울기를 기록 행 사이에서 놓고, 뒷발 가운데를 시작 자리에 맞추고, 속도는 앞 걸음과의 차
+  function boundStep(from, goal, frac) {
+    const { m, d } = sim, qp = d.qpos, v = d.qvel, prev = Array.from(qp.subarray(0, 7)), prevQ = q();
+    const lerp = (a, b) => a + (b - a) * frac;
+    for (let i = 0; i < 12; i++) qp[7 + i] = lerp(from.target[i], goal.target[i]);
+    const quat = quatOf(action.bound.yaw, lerp(from.body.pitch, goal.body.pitch), lerp(from.body.roll, goal.body.roll));
+    for (let k = 0; k < 4; k++) qp[3 + k] = quat[k];
+    mj.mj_forward(m, d);
+    const mid = rearMid();
+    for (let k = 0; k < 3; k++) qp[k] += action.bound.anchor[k] - mid[k];
+    for (let k = 0; k < 3; k++) v[k] = (qp[k] - prev[k]) / physicsDt;
+    // 몸 각속도 (몸통 좌표, 자유관절 qvel 3~5) = 2 · (앞 사원수⁻¹ · 새 사원수) 의 벡터 칸 / dt
+    const [aw, ax, ay, az] = prev.slice(3, 7), [bw, bx, by, bz] = quat;
+    const dw = aw * bw + ax * bx + ay * by + az * bz, s = dw < 0 ? -2 : 2;
+    v[3] = s * (aw * bx - ax * bw - ay * bz + az * by) / physicsDt;
+    v[4] = s * (aw * by + ax * bz - ay * bw - az * bx) / physicsDt;
+    v[5] = s * (aw * bz - ax * by + ay * bx - az * bw) / physicsDt;
+    for (let i = 0; i < 12; i++) {
+      v[6 + i] = (qp[7 + i] - prevQ[i]) / physicsDt;
+      d.ctrl[i] = from.measured && goal.measured ? lerp(from.measured[i], goal.measured[i]) : goal.measured ? goal.measured[i] * frac : 0;
+    }
+    mj.mj_forward(m, d);
+    onPhys();
   }
 
   function gestureStep() {
@@ -150,6 +202,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     while (action.index + 2 < frames.length && action.t >= frames[action.index + 1].at) action.index++;
     const from = frames[action.index], goal = frames[action.index + 1];
     const frac = Math.min(1, (action.t - from.at) / (goal.at - from.at));
+    if (action.bound && action.t <= action.bound.until + 1e-9) { boundStep(from, goal, frac); return; }
     // 기록 행 사이 속도 (rad/s) 를 감쇠의 목표로: 감쇠가 기록 속도를 거스르지 않게 (실행기 send_ff 가 기록 dq 를 함께 보내는 것과 같은 뜻)
     const span = goal.at - from.at, pd = ACTION_PD;
     physics(goal.target, from.target, frac, pd, 0, goal.tau.map((g, i) =>
@@ -277,7 +330,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
       sim.t += policyDt;
       sim.hold(0); // 물리 걸음 없이 몸 속도 · 중력 방향만 다시 읽는다
-      if (action && -sim.grav[2] < 0.5) this.cancelAction('FALLEN');
+      // 기록에 묶은 동안은 넘어짐을 보지 않는다 (몸 자세가 기록 그대로이고, 뒷발로 선 기록은 몸이 수직을 넘어 곧추섬 -0.23 까지 간다)
+      if (action && !(action.bound && action.t <= action.bound.until + 1e-9) && -sim.grav[2] < 0.5) this.cancelAction('FALLEN');
       if (action?.frames && action.t >= action.frames.at(-1).at - 1e-9) {
         if (action.name === 'Sit') { state = 'SITTING'; sitting = action.frames.at(-1); sitWasWalking = action.wasWalking; }
         else if (action.wasWalking) handOver();
