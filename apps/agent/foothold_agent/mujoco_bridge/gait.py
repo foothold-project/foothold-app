@@ -11,8 +11,17 @@ ame2 is ready only when the model file (policy/ame2.py, FH_AME2_MODEL) exists, i
 sim AME-2 contract (policy.ame2.SIM_IO: prop · mapping -> action · gaze) and it is the ame2-m30001 file (M30001_SHA256,
 foothold-lab PR #955); otherwise GAIT_NOT_READY (「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」) and it
 is not in GaitState.available. The real agent keeps its START contract (the C++ runner); the two never share a file.
-When a switch finishes, on_mode tells the child which ONNX to walk (child_policy): ame2 -> the AME-2 policy
-(apps/simagent world.mjs AME2_M30001), every other mode -> its START policy, as before.
+A switch that changes the ONNX the child walks (child_policy: ame2 -> the AME-2 policy, apps/simagent world.mjs
+AME2_M30001; every other mode -> its START policy) tells the child after the 1 s still wait (child.policy, a 'gait'
+line with a seq) and stays RUNNING until the child's own state line answers that seq (child.policy_report,
+reviewer 11/30 18:43: the screen shows what the body walks):
+  policy == target          -> SUCCEEDED OK, the mode changes
+  policy_failed == target   -> FAILED GAIT_NOT_READY (with its text), the mode stays (the child walks the old ONNX)
+  policy_wait loading · posture -> RUNNING GAIT_LOADING · GAIT_WAITING_POSTURE (the child loads the world, or waits
+                               until the body stands or lies still)
+  no answer for CHILD_WAIT_S -> FAILED GAIT_TIMEOUT, the child is told back
+A cancel after the child was told tells it back. GaitState.gait and control follow the ONNX the child reports
+while no switch runs, so a body still walking the other ONNX is never shown as the mode it left.
 It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic), except when
 FH_SIM_POLICY_DIR names a START policy folder (start-*): then it starts in start (LOWLEVEL) (mai 11/29 20:08).
 
@@ -44,6 +53,8 @@ GAITS = ('classic', 'sport', 'start', 'ame2')
 AVAILABLE = ['classic', 'sport', 'start']  # contract GAIT_ORDER; + ame2 when the student model is ready
 LOWLEVEL = ('start', 'ame2')
 SWITCH_S = 1.0
+CHILD_WAIT_S = 30.0   # the child loads the other world (~0.4 s) and waits for a still body; past this the switch fails
+WAIT_CODES = {'loading': 'GAIT_LOADING', 'posture': 'GAIT_WAITING_POSTURE'}   # child.mjs policy_wait
 INITIAL = 'classic'
 
 
@@ -58,13 +69,13 @@ def child_policy(gait):
 
 
 class SimGait:
-    def __init__(self, now=time.monotonic, *, initial=INITIAL, ame2=None, on_mode=None):
+    def __init__(self, now=time.monotonic, *, initial=INITIAL, ame2=None, child=None):
         self.now = now
         self.ame2 = ame2 if ame2 is not None else Ame2Model.from_env(io=ame2_model.SIM_IO,
                                                                      sha256=ame2_model.M30001_SHA256)
-        self.on_mode = on_mode
+        self.child = child   # mujoco_bridge.node.MujocoNode: policy(name) -> seq · policy_report
         self.mode = initial
-        self.job = None  # (request_id, gait, deadline)
+        self.job = None  # (request_id, gait, deadline, seq of the child 'gait' line or None)
         self.result = None
 
     @property
@@ -72,8 +83,16 @@ class SimGait:
         return self.job is not None
 
     @property
+    def current(self):
+        """The mode shown: self.mode, unless the child reports it walks the other ONNX (no switch running)."""
+        report = self.child.policy_report if self.child is not None else None
+        if self.job is None and report is not None and report[0] != child_policy(self.mode):
+            return 'ame2' if report[0] == 'ame2' else 'start'
+        return self.mode
+
+    @property
     def control(self):
-        return 'LOWLEVEL' if self.mode in LOWLEVEL else 'FACTORY'
+        return 'LOWLEVEL' if self.current in LOWLEVEL else 'FACTORY'
 
     @staticmethod
     def valid(frame):
@@ -105,26 +124,49 @@ class SimGait:
         if gait == self.mode:
             self._report(request_id, gait, 'SUCCEEDED', 'OK')
             return False
-        self.job = (request_id, gait, self.now() + SWITCH_S)
+        self.job = (request_id, gait, self.now() + SWITCH_S, None)
         self._report(request_id, gait, 'RUNNING', 'STARTED')
         return True
 
     def cancel(self, reason='GAIT_CANCELLED'):
         if self.job is not None:
-            request_id, gait, _ = self.job
+            request_id, gait, _, seq = self.job
             self.job = None
+            if seq is not None:
+                self.child.policy(child_policy(self.mode))   # told already: back to the mode's ONNX
             self._report(request_id, gait, 'FAILED', reason)
 
     def refresh(self):
-        if self.job is not None and self.now() >= self.job[2]:
-            request_id, gait, _ = self.job
+        if self.job is None or self.now() < self.job[2]:
+            return self.result
+        request_id, gait, deadline, seq = self.job
+        target = child_policy(gait)
+        if self.child is None or target == child_policy(self.mode):
             self.job = None
-            before, self.mode = self.mode, gait
+            self.mode = gait
             self._report(request_id, gait, 'SUCCEEDED', 'OK')
-            if self.on_mode is not None and child_policy(before) != child_policy(gait):
-                self.on_mode(child_policy(gait))
+            return self.result
+        if seq is None:
+            seq = self.child.policy(target)
+            self.job = (request_id, gait, deadline, seq)
+        if self.now() >= deadline + CHILD_WAIT_S:
+            self.cancel('GAIT_TIMEOUT')
+            return self.result
+        report = self.child.policy_report
+        if report is None or report[1] is None or report[1] < seq:
+            return self.result   # the child has not read this line yet
+        policy, _, failed, wait = report[:4]
+        if policy == target:
+            self.job = None
+            self.mode = gait
+            self._report(request_id, gait, 'SUCCEEDED', 'OK')
+        elif failed == target:
+            self.job = None
+            self._report(request_id, gait, 'FAILED', 'GAIT_NOT_READY')
+        else:
+            self._report(request_id, gait, 'RUNNING', WAIT_CODES.get(wait, 'STARTED'))
         return self.result
 
     def state(self):
-        """GaitState: the gait being switched to is not current until it finished."""
-        return {'gait': self.mode, 'available': AVAILABLE + (['ame2'] if self.ame2.ready else [])}
+        """GaitState: the gait being switched to is not current until it finished (and the child walks it)."""
+        return {'gait': self.current, 'available': AVAILABLE + (['ame2'] if self.ame2.ready else [])}

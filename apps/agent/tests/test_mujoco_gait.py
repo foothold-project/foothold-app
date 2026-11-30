@@ -7,6 +7,8 @@ from foothold_agent.link.session import Session
 from foothold_agent.mujoco_bridge.gait import SWITCH_S, SimGait
 from test_mujoco_posture import Clock, cloud, telemetry
 
+TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
 
 def frame(gait='start', lease=None, rid='g-1'):
     return {'t': 'gait', 'request_id': rid, 'gait': gait, 'lease_id': lease}
@@ -211,9 +213,24 @@ def test_start_initial_sim_still_takes_run_start():
 
 # ---- AME-2 (팀장 11/30 16:10): 실기와 같은 규칙. 모델 파일이 없거나 꼴이 다르면 GAIT_NOT_READY, 있으면 고를 수 있다 ----
 
-def _ame2_gait(clock, path, sha256=None, on_mode=None):
+class FakeChild:
+    """MujocoNode 의 자리 (policy 줄 · policy_report): 자식이 실제로 쓰는 정책을 알린다 (child.mjs 상태 줄)."""
+
+    def __init__(self):
+        self.sent = []
+        self.policy_report = None
+
+    def policy(self, name):
+        self.sent.append(name)
+        return len(self.sent)
+
+    def report(self, policy, *, failed=None, wait=None, ack=None):
+        self.policy_report = (policy, len(self.sent) if ack is None else ack, failed, wait, 0.0)
+
+
+def _ame2_gait(clock, path, sha256=None, child=None):
     from foothold_agent.policy.ame2 import SIM_IO, Ame2Model
-    return SimGait(now=clock, ame2=Ame2Model(path, io=SIM_IO, sha256=sha256), on_mode=on_mode)
+    return SimGait(now=clock, ame2=Ame2Model(path, io=SIM_IO, sha256=sha256), child=child)
 
 
 def test_ame2_without_model_is_model_pending(tmp_path):
@@ -239,39 +256,86 @@ def test_ame2_with_wrong_shaped_model_is_not_ready(tmp_path):
         assert g.result['code'] == 'GAIT_NOT_READY', name
 
 
-def test_ame2_with_model_switches_and_tells_the_child(tmp_path):
+def _ready(tmp_path, clock, child):
     from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, fake_onnx
-    clock = Clock()
-    path = tmp_path / 'ame2-student.onnx'
-    told = []
-    g = _ame2_gait(clock, path, on_mode=told.append)
-    assert 'ame2' not in g.state()['available']
-    fake_onnx(path, inputs=AME2_INPUTS, outputs=AME2_OUTPUTS)   # 모델이 들어오면 파일만 두면 된다 (다시 띄우지 않음)
-    assert g.state() == {'gait': 'classic', 'available': ['classic', 'sport', 'start', 'ame2']}
+    g = _ame2_gait(clock, fake_onnx(tmp_path / 'm.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS), child=child)
     assert g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
-    assert (g.result['status'], g.result['code']) == ('RUNNING', 'STARTED')
-    assert told == []   # 바꾸기가 끝나기 전에는 자식 정책 그대로
-    clock.t += SWITCH_S
-    assert g.refresh() == dict(request_id='g-1', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
-    assert (g.control, g.state()['gait']) == ('LOWLEVEL', 'ame2')
-    assert told == ['ame2']   # 자식 (apps/simagent) 이 AME-2 정책으로 걷는다
-    assert g.request(frame('classic', rid='g-2'), authorized=True, moving=False, latched=False,
-                     telemetry=telemetry('STANDING', clock.t))
+    return g
+
+
+def test_ame2_succeeds_only_when_the_child_walks_it(tmp_path):
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    assert (g.result['status'], g.result['code']) == ('RUNNING', 'STARTED') and child.sent == []
     clock.t += SWITCH_S
     g.refresh()
-    assert told == ['ame2', 'start']   # ame2 밖의 모드는 자식의 START 정책
+    assert child.sent == ['ame2']   # 1 s 가만히 뒤 자식에게 알림
+    assert (g.result['status'], g.state()['gait'], g.control, g.busy) == ('RUNNING', 'classic', 'FACTORY', True)
+    child.report('start', wait='loading')
+    assert (g.refresh()['status'], g.result['code']) == ('RUNNING', 'GAIT_LOADING')
+    child.report('ame2')
+    assert g.refresh() == dict(request_id='g-1', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert (g.state()['gait'], g.control, g.busy) == ('ame2', 'LOWLEVEL', False)
+    assert child.sent == ['ame2']
 
 
-def test_cancelled_ame2_switch_does_not_tell_the_child(tmp_path):
-    from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, fake_onnx
-    clock = Clock()
-    told = []
-    g = _ame2_gait(clock, fake_onnx(tmp_path / 'm.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS), on_mode=told.append)
-    assert g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+def test_child_load_failure_reports_failed_and_keeps_the_old_mode(tmp_path):
+    """고장 넣어 보기: 자식이 AME-2 를 불러오지 못함 (policy_load_failed) -> START 로 걷고, 부모도 그렇게 보고."""
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    child.report('start', failed='ame2')
+    result = g.refresh()
+    assert (result['status'], result['code'], result['message']) == ('FAILED', 'GAIT_NOT_READY', TEXT)
+    assert (g.state()['gait'], g.control, g.busy) == ('classic', 'FACTORY', False)
+
+
+def test_old_failure_from_an_earlier_line_is_not_this_answer(tmp_path):
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    child.report('start', failed='ame2', ack=0)   # 이번 gait 줄을 읽기 전에 쓴 줄
+    assert g.refresh()['status'] == 'RUNNING'
+    child.report('start', wait='posture')
+    assert (g.refresh()['status'], g.result['code']) == ('RUNNING', 'GAIT_WAITING_POSTURE')
+
+
+def test_cancel_after_telling_the_child_tells_it_back_and_shows_what_it_walks(tmp_path):
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    child.report('ame2')   # 자식은 이미 넘겼다
+    g.cancel()
+    assert child.sent == ['ame2', 'start']
+    assert (g.result['status'], g.result['code']) == ('FAILED', 'GAIT_CANCELLED')
+    assert (g.state()['gait'], g.control) == ('ame2', 'LOWLEVEL')   # 되돌아가기 전까지는 지금 걷는 대로
+    child.report('start')
+    assert (g.state()['gait'], g.control) == ('classic', 'FACTORY')
+
+
+def test_switch_that_keeps_the_child_policy_needs_no_child_answer(tmp_path):
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = SimGait(now=clock, child=child)
+    assert g.request(frame('start'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+    clock.t += SWITCH_S
+    assert g.refresh()['status'] == 'SUCCEEDED' and child.sent == []
+
+
+def test_cancelled_ame2_switch_before_telling_sends_nothing(tmp_path):
+    clock, child = Clock(), FakeChild()
+    g = _ready(tmp_path, clock, child)
     g.cancel()
     clock.t += SWITCH_S
     g.refresh()
-    assert told == [] and g.state()['gait'] == 'classic'
+    assert child.sent == [] and g.state()['gait'] == 'classic'
 
 
 def test_sim_ame2_pins_the_m30001_file(tmp_path, monkeypatch):
@@ -286,3 +350,80 @@ def test_sim_ame2_pins_the_m30001_file(tmp_path, monkeypatch):
     assert g.ame2.status()[0] == 'MISMATCH'
     monkeypatch.setattr(ame2, 'M30001_SHA256', hashlib.sha256(path.read_bytes()).hexdigest())
     assert 'ame2' in SimGait().state()['available']
+
+
+def test_child_that_never_answers_times_out_and_is_told_back(tmp_path):
+    from foothold_agent.mujoco_bridge.gait import CHILD_WAIT_S
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    clock.t += CHILD_WAIT_S - .1
+    assert g.refresh()['status'] == 'RUNNING'
+    clock.t += .2
+    assert (g.refresh()['status'], g.result['code']) == ('FAILED', 'GAIT_TIMEOUT')
+    assert child.sent == ['ame2', 'start'] and not g.busy and g.state()['gait'] == 'classic'
+
+
+# ---- 진짜 자식 (apps/simagent/child.mjs) 과 진짜 파이프: GaitState 가 자식이 걷는 정책을 따른다 ----
+import os as _os
+import pytest as _pytest
+
+_M30001 = _os.path.expanduser('~/foothold-policy/ame2/ame2-student.onnx')
+
+
+def _real_switch(tmp_path, model):
+    import asyncio
+    import shutil
+    import time
+    from pathlib import Path
+    from foothold_agent.mujoco_bridge.node import MujocoNode
+    from foothold_agent.policy.ame2 import M30001_SHA256, SIM_IO, Ame2Model
+    child = Path(__file__).resolve().parents[2] / 'simagent' / 'child.mjs'
+    env = {**_os.environ, 'FH_AME2_MODEL': str(model)}
+    seen = []
+
+    async def run():
+        bridge = MujocoNode([shutil.which('node'), str(child), '--map', 'factory-inspection'], env=env, cwd=str(child.parent))
+        await asyncio.wait_for(bridge.start(lambda raw: None), 60)
+        try:
+            # 부모 준비 검사는 진짜 파일로 통과시키고 (sha 고정), 자식에게는 env 의 파일을 준다: 둘이 어긋나는 고장
+            g = SimGait(ame2=Ame2Model(_M30001, io=SIM_IO, sha256=M30001_SHA256), child=bridge)
+            body = {'posture_sample': ('STANDING', True, time.monotonic())}
+            assert g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=body)
+            deadline = time.monotonic() + 40
+            while time.monotonic() < deadline:
+                result = dict(g.refresh())
+                if not seen or seen[-1] != (result['status'], result['code'], g.state()['gait']):
+                    seen.append((result['status'], result['code'], g.state()['gait']))
+                if result['status'] != 'RUNNING':
+                    break
+                await asyncio.sleep(.05)
+            return g, bridge.policy_report
+        finally:
+            bridge.close()
+    g, report = asyncio.run(run())
+    return g, report, seen
+
+
+_real = _pytest.mark.skipif(not (_os.environ.get('FH_SIM_SRC') and _os.environ.get('FH_SIM_ORT_NODE') and _os.path.exists(_M30001)),
+                            reason='MuJoCo · onnxruntime-node · ame2-m30001 사본 필요')
+
+
+@_real
+def test_real_child_switch_succeeds_only_after_it_walks_ame2(tmp_path):
+    g, report, seen = _real_switch(tmp_path, _M30001)
+    assert seen[-1] == ('SUCCEEDED', 'OK', 'ame2'), seen
+    assert ('RUNNING', 'STARTED', 'classic') in seen and report[0] == 'ame2'
+    assert g.control == 'LOWLEVEL'
+
+
+@_real
+def test_real_child_load_failure_is_reported_and_mode_stays(tmp_path):
+    bad = tmp_path / 'bad.onnx'
+    bad.write_bytes(b'not the m30001 file')
+    g, report, seen = _real_switch(tmp_path, bad)
+    assert seen[-1] == ('FAILED', 'GAIT_NOT_READY', 'classic'), seen
+    assert report[0] == 'start' and report[2] == 'ame2'
+    assert g.result['message'] == TEXT and g.control == 'FACTORY'

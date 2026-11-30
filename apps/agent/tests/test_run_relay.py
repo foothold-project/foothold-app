@@ -333,7 +333,7 @@ def test_run_start_and_resume_refused_while_a_gait_switch_runs(cloud):
     server_control(r)
     gait = r.hub.session.gait_handler = SimGait()
     r.hub.session._gait_gen = r.hub.session.core.stop_gen   # as Session._gait sets it on acceptance
-    gait.job = ('g-1', 'start', time.monotonic() + 60)  # a switch in progress
+    gait.job = ('g-1', 'start', time.monotonic() + 60, None)  # a switch in progress
     got = send_run(r, 'run.start')
     assert (got['status'], got['code']) == ('REJECTED', 'GAIT_BUSY') and r.actions.goals == []
     gait.job = None
@@ -341,7 +341,7 @@ def test_run_start_and_resume_refused_while_a_gait_switch_runs(cloud):
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
     assert wait_moving(r) == 'MOVING'
     assert send_run(r, 'run.control', op='pause')['code'] == 'OK'
-    gait.job = ('g-2', 'classic', time.monotonic() + 60)
+    gait.job = ('g-2', 'classic', time.monotonic() + 60, None)
     got = send_run(r, 'run.control', op='resume')
     assert (got['status'], got['code'], got['op']) == ('REJECTED', 'GAIT_BUSY', 'resume')
     assert r.runs.snapshot()['status'] == 'PAUSED'
@@ -358,7 +358,7 @@ def test_run_frame_after_a_watchdog_trip_cancels_the_due_gait_switch(cloud):
     session = r.hub.session
     gait = session.gait_handler = SimGait()
     session._gait_gen = session.core.stop_gen
-    gait.job = ('g-1', 'start', time.monotonic() - 1)   # timer already due
+    gait.job = ('g-1', 'start', time.monotonic() - 1, None)   # timer already due
     seen = session._output_stall_seen
     session.output_safety = lambda: ((seen or 0) + 1, False)   # the watchdog tripped meanwhile
     send_run(r, 'run.start')

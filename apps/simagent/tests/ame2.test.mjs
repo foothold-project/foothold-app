@@ -75,3 +75,68 @@ test('START 로 서 있던 몸을 그대로 AME-2 에 넘겨 걷는다 (자식�
     assert.ok(moved > 0.5, `2 s 에 ${moved.toFixed(2)} m`);
   } finally { start.dispose(); ame2.dispose(); }
 });
+
+// ---- 자식 child.mjs: 실제로 쓰는 정책을 상태 줄로 알린다 (reviewer 11/30 18:43) ----
+async function child(env = {}) {
+  const { spawn } = await import('node:child_process');
+  const { createInterface } = await import('node:readline');
+  const c = spawn(process.execPath, [new URL('../child.mjs', import.meta.url).pathname, '--map', FLAT, '--seed', '4'],
+    { stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, ...env } });
+  const rows = [], waiters = [];
+  let lastAt = null, maxGapMs = 0;
+  createInterface({ input: c.stdout }).on('line', (l) => {
+    const t = performance.now(); if (lastAt !== null) maxGapMs = Math.max(maxGapMs, t - lastAt); lastAt = t;
+    const s = JSON.parse(l); rows.push(s);
+    for (const w of waiters.splice(0)) if (!w.f(s)) waiters.push(w); else w.r(s);
+  });
+  c.stderr.resume();
+  return {
+    send: (m) => c.stdin.write(JSON.stringify(m) + '\n'), rows,
+    until: (f, ms = 30000) => new Promise((r, j) => { const last = rows.at(-1); if (last && f(last)) return r(last); waiters.push({ f, r }); setTimeout(() => j(new Error(`시간 초과: ${JSON.stringify(rows.at(-1))?.slice(0, 300)}`)), ms); }),
+    gap: { reset() { maxGapMs = 0; }, get ms() { return maxGapMs; } },
+    close: () => new Promise((r) => { c.on('exit', r); c.stdin.end(); }),
+  };
+}
+
+test('자식: gait ame2 를 읽고 넘기면 policy ame2 · policy_ack 를 알린다', { skip }, async (t) => {
+  const c = await child();
+  try {
+    const first = await c.until(() => true);
+    assert.equal(first.policy, 'start');
+    assert.equal(first.policy_ack, null);
+    c.gap.reset();
+    c.send({ t: 'gait', policy: 'ame2', seq: 1 });
+    const done = await c.until((s) => s.policy === 'ame2');
+    assert.equal(done.policy_ack, 1);
+    assert.equal(done.policy_failed, null);
+    assert.equal(done.posture, 'STANDING');
+    t.diagnostic(`처음 고를 때 상태 줄 최대 간격 ${c.gap.ms.toFixed(0)} ms (부모 STATE_STALE 1000 ms)`);
+  } finally { await c.close(); }
+});
+
+test('고장 넣어 보기: 모델이 m30001 이 아니면 policy_failed ame2 · START 로 계속', { skip: simSrc && ortNode ? false : 'FH_SIM_SRC 없음' }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'fh-ame2-bad-'));
+  const bad = join(root, 'bad.onnx');
+  writeFileSync(bad, 'not the m30001 file');
+  const c = await child({ FH_AME2_MODEL: bad });
+  try {
+    c.send({ t: 'gait', policy: 'ame2', seq: 7 });
+    const s = await c.until((r) => r.policy_ack === 7 && r.policy_failed !== null);
+    assert.equal(s.policy, 'start');
+    assert.equal(s.policy_failed, 'ame2');
+    assert.equal(s.policy_wait, null);
+  } finally { await c.close(); rmSync(root, { recursive: true, force: true }); }
+});
+
+test('엎드린 몸도 넘긴다: 넘긴 뒤 엎드린 채 (LYING) policy ame2', { skip }, async () => {
+  const c = await child();
+  try {
+    c.send({ t: 'posture', action: 'stand_down' });
+    await c.until((s) => s.posture === 'LYING');
+    c.send({ t: 'gait', policy: 'ame2', seq: 1 });
+    await c.until((s) => s.policy === 'ame2' && s.policy_ack === 1);
+    const lying = await c.until((s) => s.posture === 'LYING' && s.policy === 'ame2');
+    assert.equal(lying.fallen, false);
+    assert.ok(lying.base_height < 0.2, `엎드린 몸통 높이 ${lying.base_height}`);
+  } finally { await c.close(); }
+});

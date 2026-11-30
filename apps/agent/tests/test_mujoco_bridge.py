@@ -20,17 +20,19 @@ import json, os, sys, threading, time
 mode, log = sys.argv[1], sys.argv[2]
 stop = True
 sim_t = 0.0
+gait = ('start', None)  # (walking policy, policy_ack) as child.mjs reports them
 ack = None  # charge_ack: seq of the last charge line this child processed (child.mjs); mode noack never confirms
 out = open(log, 'a', buffering=1)
 out.write(json.dumps({'env_token': any(k.startswith('FOOTHOLD_AGENT_') for k in os.environ)}) + '\n')
 def read():
-    global stop, ack
+    global stop, ack, gait
     for line in sys.stdin:
         out.write(line)
         m = json.loads(line)
         if m['t'] == 'stop': stop = True
         if m['t'] == 'resume': stop = False
         if m['t'] == 'charge' and mode != 'noack': ack = m.get('seq')
+        if m['t'] == 'gait': gait = (m['policy'], m['seq'])
     os._exit(0)
 threading.Thread(target=read, daemon=True).start()
 start = time.monotonic()
@@ -48,7 +50,8 @@ while True:
         'joint_temp_c': [25.4, 31.6, 40.2, 25.0, 30.9, 39.5, 25.1, 33.2, 41.0, 24.6, 32.8, 40.4],
         'joint_q': [-0.1, 0.8, -1.5, 0.1, 0.81, -1.51, -0.11, 1.0, -1.52, 0.12, 1.01, -1.53],
         'battery_minutes_left': 287, 'roll': 0.01, 'pitch': -0.02, 'posture': 'STANDING',
-        'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack}), flush=True)
+        'battery_empty': mode == 'empty', 'battery_charging': mode == 'charging', 'charge_ack': ack,
+        'policy': gait[0], 'policy_ack': gait[1], 'policy_failed': None, 'policy_wait': None}), flush=True)
     time.sleep(.05)
 '''
 
@@ -443,23 +446,24 @@ def test_sim_policy_name_follows_the_policy_folder(tmp_path):
     assert sim_policy_name({'FH_SIM_SRC': str(tmp_path), 'FH_SIM_START_MAP': 'reconstruction'}) == 'start-m15500'
 
 
-def test_finished_ame2_switch_sends_the_child_its_walking_policy(tmp_path):
-    """SimGait.on_mode = MujocoNode.policy (__main__): one 'gait' line per change of the walking ONNX."""
+def test_policy_line_carries_a_seq_and_the_child_report_is_read(tmp_path):
+    """SimGait child = MujocoNode: 'gait' 줄에 seq, 자식 상태 줄의 policy · policy_ack · policy_failed · policy_wait 를 읽는다."""
     async def run():
         bridge, log = make(tmp_path, 'normal')
         try:
             await started(bridge, [])
-            bridge.policy('ame2')
-            bridge.policy('start')
-            await asyncio.sleep(.2)
+            assert bridge.policy('ame2') == 1 and bridge.policy('start') == 2
+            await asyncio.sleep(.3)
+            report = bridge.policy_report
         finally:
             bridge.close()
-        assert [c for c in lines(log)[1:] if c['t'] == 'gait'] == [{'t': 'gait', 'policy': 'ame2'},
-                                                                   {'t': 'gait', 'policy': 'start'}]
+        assert [c for c in lines(log)[1:] if c['t'] == 'gait'] == [{'t': 'gait', 'policy': 'ame2', 'seq': 1},
+                                                                   {'t': 'gait', 'policy': 'start', 'seq': 2}]
+        assert report[:4] == ('start', 2, None, None)
     asyncio.run(run())
 
 
 def test_main_wires_gait_switches_to_the_child():
     import inspect
     from foothold_agent.mujoco_bridge import __main__ as main
-    assert 'on_mode=bridge.policy' in inspect.getsource(main.run)
+    assert 'child=bridge' in inspect.getsource(main.run)
