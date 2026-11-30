@@ -112,6 +112,8 @@ class Subscriptions(ObservationInputs):
             directory.mkdir(parents=True, exist_ok=True)
             channel.ChannelConfigHasInterface = channel.ChannelConfigHasInterface.replace(
                 '/tmp/cdds.LOG', escape(str(directory/'cdds.LOG')))
+        from .. import dds_bytes
+        dds_bytes.install()  # octet sequences as bytes before any sample arrives
         ChannelFactoryInitialize(0, self.dds_name)
         try:
             for topic, data_type, callback in (
