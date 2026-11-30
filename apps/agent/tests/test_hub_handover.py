@@ -154,7 +154,14 @@ def test_real_hub_owner_change_revoke_latches(cloud):
     assert latched(r)
 
 
-@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale'])
+def test_real_hub_screen_denied_revoke_latches(cloud):
+    r = cloud
+    real_hub(r)
+    server_handover(r, 'access_revoked', 1)   # 서버 화면 거부 (4403, mai 12/01 02:20)
+    assert latched(r)
+
+
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked'])
 def test_real_hub_stale_revoke_only_stands(cloud, cause):
     r = cloud
     real_hub(r)
@@ -164,7 +171,7 @@ def test_real_hub_stale_revoke_only_stands(cloud, cause):
 
 # 시뮬 폰 허브 길 (mai 12/01 02:15 「시뮬도 빼앗김이면 잠금」): 서버 relay 가 허브를 쥔 시뮬에서
 # 사람이 가져간 회수 (담당 변경 · 삭제 · 권한 거둠) 와 사람 STOP 은 잠근다. 늦음 (권한 확인 늦음) 은 서기만.
-# screen_auth_revoked (로그인 만료와 섞임) 는 시뮬에서 지금처럼 서기: test_sim_boot_unlatched.
+# 로그인 만료 · 과부하 닫기 (screen_auth_revoked) 는 시뮬 · 실기 모두 서기, 거부는 access_revoked 로 와 잠금 (mai 12/01 02:20).
 
 def sim_relay_driving(r):
     free_phone(r)
@@ -180,7 +187,7 @@ def test_sim_hub_lease_taken_away_latches(cloud, cause):
     assert latched(r) and r.hub.owner is None
 
 
-@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale'])
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked'])
 def test_sim_hub_stale_revoke_only_stands(cloud, cause):
     r = cloud
     sim_relay_driving(r)

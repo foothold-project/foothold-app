@@ -6,7 +6,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.safety.core import Core, SCHEMA, Z
-from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SERVER_CAUSES, STALE_CAUSES
+from foothold_agent.safety.lock_log import HOLD_CAUSES, LockLog, SCREEN_END_CAUSES, SERVER_CAUSES, STALE_CAUSES
 from foothold_agent.link.session import Session, MotionCommand
 from foothold_agent.setup.runtime import Gate, GatedSession
 from foothold_agent.go2_direct.feedback import Feedback
@@ -20,8 +20,9 @@ def records(caplog, *, kind=None):
 
 
 # Normal handovers stand without a latch (owner 11/28 19:24): test_handover_hold.py.
-# 서버 권한 확인 늦음 (STALE_CAUSES) 도 서기만 (mai 12/01): test_policy_stale_hold.py.
-@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES))
+# 서버 권한 확인 늦음 (STALE_CAUSES) · 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 서기만 (mai 12/01):
+# test_policy_stale_hold.py.
+@pytest.mark.parametrize('cause', sorted(SERVER_CAUSES - HOLD_CAUSES - STALE_CAUSES - SCREEN_END_CAUSES))
 def test_server_stop_code_is_preserved_and_behavior_matches_legacy(cause, caplog):
     sessions = [Session(lambda: 100.), Session(lambda: 100.)]
     for session in sessions:

@@ -287,11 +287,20 @@ def test_a_server_stop_without_a_cause_still_latches_a_simulation_robot(sim):
     assert sim.hub.session.core.latch
 
 
-def test_a_real_robot_still_latches_on_a_screen_login_running_out(real):
+def test_a_real_robot_stands_on_a_screen_login_running_out(real):
+    # mai 12/01 02:20: 로그인 만료 · 과부하 닫기 (screen_auth_revoked) 는 실기도 서기. 이 시험은 전에 잠금을 단언했다.
     peer, _, _ = real.connect()
     assert real.take(peer)['ok']
     real.unlock(peer)
     server_stop(real, 'screen_auth_revoked', 1)
+    assert not real.hub.session.core.latch
+
+
+def test_a_real_robot_still_latches_on_a_screen_access_denied(real):
+    peer, _, _ = real.connect()
+    assert real.take(peer)['ok']
+    real.unlock(peer)
+    server_stop(real, 'access_revoked', 1)   # 거부 (4403)
     assert real.hub.session.core.latch
 
 
@@ -304,7 +313,7 @@ def test_an_unknown_kind_robot_latches_like_a_real_one():
         peer, _, _ = h.connect()
         assert h.take(peer)['ok']
         h.unlock(peer)
-        server_stop(h, 'screen_auth_revoked', 1)
+        server_stop(h, 'screen_disconnected', 1)   # 시뮬만 서는 이름 (screen_auth_revoked 는 12/01 02:20 부터 둘 다 서기)
         assert h.hub.session.core.latch
     finally:
         h.observer._messages.close(); h.hub.close(); h.runs.journal.close(); h.verifier.close()
