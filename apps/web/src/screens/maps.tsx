@@ -388,7 +388,7 @@ function useCounts(on: boolean, cancel?: AbortSignal) {
 function Floor({ p, sel, setSel, toAdmin, run, user, robots, places, cancel, top, name, ...v }: { p: Place; admin: boolean; open0: Intent; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void;
   top: ReactNode; name: string; user: User; robots: Robot[]; places: Place[]; sel: string | null; setSel: (x: string | null) => void; toAdmin: () => void; run: (x: Scenario) => Run | null }) {
   const [mine, setMine] = useState(false), l = useScenarios(p.floor.id, mine, cancel), [hov, setHov] = useState<Scenario | null>(null), [n, setN] = useState(0), [msg, setMsg] = useState<Msg>(null), [slot, setSlot] = useState<HTMLElement | null>(null);
-  const scenN = l.busy && !l.items.length ? '…' : `${l.items.length}${l.next ? '+' : ''}`, title = <SideTitle scen n={scenN} />;   // 오른쪽 창 = 시나리오만(RB-SIM-NO-MAPEL 11-18)
+  const scenN = l.busy && !l.items.length ? '' : `${l.items.length}${l.next ? '+' : ''}`, title = <SideTitle scen n={scenN} />;   // 오른쪽 창 = 시나리오만(RB-SIM-NO-MAPEL 11-18)
   const openScen = (id: string) => { setMsg(null); if (!id) setN((x) => x + 1); setSel(id); };
   if (sel != null) return <section className="mx" aria-label="시나리오 편집">
     <div className="mx-bar"><Locked text={name} why="시나리오를 닫으면 지도를 바꿀 수 있습니다" /><span className="mx-tag mx-why">시나리오를 닫으면 지도를 바꿀 수 있습니다</span><span ref={setSlot} style={{ display: 'contents' }} /></div>
@@ -505,7 +505,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
       {editing && <span className="mx-tag mx-edit" data-editing>편집 중</span>}
       <span className="fh-grow" />
-      {!editing && <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more">
+      {!editing && <Menu label="더 보기" title="더 보기" end className="more">
         {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기</button>}
         {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
         {fix && (sim || real) && <button type="button" className="btn" data-fix-open onClick={(e) => { shut(e); fix(); }}>이름 바꾸기 · 삭제</button>}
@@ -606,7 +606,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
     {/* 시안 밖 · 새로 그림: 더 보기(새 지도 올리기 · 지도 만들기 · 이름 바꾸기 · 휴지통) */}
-    <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more u7-more">
+    <Menu label="더 보기" title="더 보기" end className="more u7-more">
       {real && toFlow && <button type="button" className="btn" data-flow-up onClick={(e) => { shut(e); toFlow('home'); }}>새 지도 올리기</button>}
       {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 스캔</button>}
       {v && <button type="button" className="btn" data-meta-edit onClick={(e) => { shut(e); setMeta(v); }}>이름 · 메모 고치기</button>}{/* 실측 · 데모 현장 모두(서버가 데모 판에 여는 단 하나의 저장) */}

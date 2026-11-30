@@ -5,7 +5,6 @@ export const EN: Record<string, string> = {
  
  
  
- 
   '지하 1층은 -1을 입력하세요.': 'Enter -1 for the first basement level.',
   '등록하고 올리기': 'Register and upload',
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
@@ -17,9 +16,7 @@ export const EN: Record<string, string> = {
 
 
 
-
   '기존 층에 지도 올리기': 'Upload a map to an existing floor',
-
   '지도 파일 미리 보기': 'Map file preview',
   '점 지도 평면도': 'Point cloud plan view',
   '점 지도 입체도': '3D point cloud view',
@@ -158,9 +155,7 @@ export const EN: Record<string, string> = {
   '현장 네트워크를 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.': 'The server cannot store site networks yet, so none can be added.',
   '로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.': 'Each robot’s connection is shown and changed in the Robots tab.', '서버': 'Server', '정상': 'OK', '연결 안 됨': 'Not connected',
   '현장 확인': 'Site check',
-
   '끊겼을 때': 'When disconnected',
-
   // 혼잡 시간(u9_8)
   '사람이 많은 시간입니다. 총괄이 정하며 바꾼 기록이 남습니다.': 'Hours when many people are on site. Set by admins, with a change log.',
   '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.': 'When you plan a mission in these hours, you are told to avoid the area.',
@@ -211,7 +206,6 @@ export const EN: Record<string, string> = {
   '이미 띄운 내 시뮬 로봇의 이름이나 시작 자리가 다릅니다. 그 로봇을 먼저 끝낸 뒤 다시 하세요.': 'Your running sim robot already has a different name or start. Stop it first, then try again.',
   '서버가 시작 자리를 받지 않았습니다. 지도 지점이나 좌표 중 하나만 보내야 하고, 서버가 아직 시작 자리를 받지 않는 판일 수 있습니다. 기본 출발점으로 다시 하세요.': 'The server did not accept the start spot. Send either a map point or coordinates, not both. The server may not take start spots yet. Try again with the default start.',
   '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.': 'That floor was not found. Reload the floor list and pick again.',
-
   // 조작(u9_7)
   '키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.': 'Keyboard · joystick · voice · phone touch. PC and phone follow the same rules.',
   '누르는 동안 · 조직 속도 상한까지': 'While held · up to the org speed limit', '왼쪽 · 오른쪽': 'Left · right',
@@ -269,6 +263,7 @@ export const EN: Record<string, string> = {
   '.pcd · .ply 3D 지도나 .png · .pgm 그림과 .yaml 설정을 고르세요.': 'Choose a .pcd or .ply 3D map, or a .png or .pgm image with its .yaml settings.', '3D 지도 파일은 50 MB 까지 올립니다.': '3D map files can be up to 50 MB.', '3D 지도는 총괄 계정으로 올립니다.': '3D maps are uploaded by an admin account.', '건물 이름': 'Building name', '건물을 만들지 못했습니다.': 'Could not create the building.', '그림 고르기': 'Choose image', '그림 올리는 중': 'Uploading image', '그림은 .png 나 .pgm 이어야 합니다.': 'The image must be .png or .pgm.', '내 담당': 'Mine', '넘겨받는 중': 'Taking over', '넘겨줄 운영 계정이 없습니다.': 'No operator account to hand it to.', '담당 넘겨받기': 'Take over', '담당 정하기': 'Set owner', '담당은 총괄이나 지금 담당이 넘겨 줄 수 있습니다. 담당에게 요청하세요.': 'Only an admin or the current owner can hand it over. Ask the owner.', '로봇 탭': 'Robots tab', '에서 먼저 연결하세요.': 'to connect one first.', '연결된 실기 로봇이 없습니다.': 'No real robot is connected.', '새 건물 이름을 넣으세요.': 'Enter a name for the new building.', '새 지도 파일을 여기에 놓으세요': 'Drop a new map file here', '새 판으로 올리기': 'Upload as new version', '설정 고르기': 'Choose settings', '설정 없음': 'No settings', '설정 올리는 중': 'Uploading settings', '스캔은 담당 운영 계정이 시작합니다. 총괄은 담당을 정합니다.': 'The owning operator starts the scan. Admins set the owner.', '스캔할 실기 로봇': 'Real robot to scan with', '올리는 중': 'Uploading', '올린 결과를 확인하지 못했습니다. 버전 기록을 확인하세요.': 'Could not confirm the upload. Check the version history.', '이 건물에 같은 층 번호가 있습니다.': 'This building already has that floor number.', '이 로봇은 다른 층을 스캔하고 있습니다.': 'This robot is scanning another floor.', '이 층 지도가 그사이 바뀌었습니다. 다시 고르세요.': 'This floor map changed meanwhile. Choose again.', '이름에 줄바꿈이나 탭은 쓸 수 없습니다.': 'Names cannot contain line breaks or tabs.', '이어 하기': 'Resume', '저장 답을 받지 못했습니다. 저장됐을 수 있으니 버전 기록을 먼저 확인하세요.': 'No reply to the save. It may have been saved, so check the version history first.', '저장하는 중': 'Saving', '점 지도를 읽을 수 없습니다.': 'Cannot read the point map.', '점 지도를 읽을 수 없습니다. 압축하지 않은 PCD 나 XYZ 점만 있는 PLY 를 고르세요.': 'Cannot read the point map. Choose an uncompressed PCD or a PLY with XYZ points only.', '지도 파일 올림': 'Map file uploaded', '층 번호는 -1000부터 1000 사이 정수입니다. 지하 1층은 -1.': 'Floor numbers are whole numbers from -1000 to 1000. Basement 1 is -1.', '층 추가': 'Add floor', '층을 만들지 못했습니다.': 'Could not create the floor.', '파일을 읽는 중': 'Reading file', '안에서 먼저 옮긴 것은 휴지통에 있습니다.': 'Items already moved are in Trash.', '옮기는 중': 'Moving', '등록된 현장이 없습니다. 왼쪽 「추가」 로 등록하세요.': 'No sites yet. Register one with Add on the left.', '연필로 이름을 바꾸고 휴지통으로 지웁니다. 지운 것은 오른쪽에서 되돌립니다.': 'Rename with the pencil and delete with the trash can. Restore deleted items on the right.', '층을 추가했습니다. 오른쪽에서 지도를 만드세요.': 'Floor added. Make its map on the right.','· 점': '· points',
   '장소 목록을 불러오는 중': 'Loading places', '지도 그림을 불러오는 중': 'Loading map image', '복원 중': 'Restoring', '층 목록을 불러오는 중': 'Loading floors', '시나리오 동선과 겹치는지 확인하는 중': 'Checking for overlaps with scenario routes',
   '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop a 3D map (.pcd .ply) or an image with settings (.png .pgm and .yaml) to upload it right away.', '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop an image with settings (.png .pgm and .yaml) to upload it right away.', '지도 파일': 'Map file',
+  '이름 · 메모': 'Name and memo',
   '이름 · 메모 고치기': 'Edit name and memo', '지도 이름을 저장했습니다.': 'Map name saved.', '이름은 32 자까지 쓸 수 있습니다.': 'Names can be up to 32 characters.', '서버가 이 이름을 받지 않았습니다. 32 자 이하 보이는 글자로 넣으세요.': 'The server did not accept this name. Use up to 32 visible characters.', '이 지도를 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.': 'This map was not found. It may have been deleted, so the list is reloading.', '메모는 서버 칸이 정해지면 저장합니다. 지금은 이름만 저장합니다.': 'Memos will be saved once the server supports them. Only the name is saved for now.', '지도 그림 · 구역은 바뀌지 않습니다. 실측 현장과 데모 현장 모두 같은 방법으로 고칩니다.': 'The map image and zones stay the same. Measured and demo sites are edited the same way.',
   '3D 보기 · 미리 보기': '3D view · preview', '시뮬 지형': 'Sim terrain', '금지 구역': 'No-go zones', '지도 열기': 'Open map', '버전 기록': 'Version history', '장소': 'Places', '지도 고르기': 'Pick map', '고르기 · 관리': 'Pick · manage',
   '층 목록': 'Floors', '미리 보기': 'Preview', '3D 미리 보기': '3D preview', '장소 닫기': 'Close place',
@@ -869,7 +864,6 @@ export const EN: Record<string, string> = {
   '파일을 보내는 데 시간이 너무 오래 걸렸습니다. 네트워크를 확인한 뒤 다시 올리세요.': 'Sending the file took too long. Check the network and upload again.',
   '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 올리세요.': 'The server is busy with another map. Upload again in a moment.',
 
-  '저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response to the save. It may have been saved, so the save history is reloading. If a new record appears, do not upload again.',
 '지도 설정(yaml)': 'Map settings (yaml)', '지금 지도의 구역·지점·연결점 그대로 두기': 'Keep current zones, waypoints and connectors',
 '올리기': 'Upload',
   '범례': 'Legend', '받지 못함': 'Not loaded',
@@ -911,18 +905,15 @@ export const EN: Record<string, string> = {
   '지형 전체 오류·경고': 'Terrain-wide errors · warnings', '시작 위치': 'Start position', '고른 것 없음': 'Nothing selected',
   '왼쪽 도구로 판에 물체를 놓거나, 판·목록에서 물체를 고르면 여기서 고칩니다. 고친 내용은 이 브라우저에 바로 저장됩니다.': 'Place objects on the board with the tools on the left, or pick one on the board or in the list to edit it here. Edits are saved in this browser right away.',
   '방향 °': 'Heading °', '높이 m': 'Height m', '폭 m': 'Width m', '단 수': 'Steps', '단 높이 m': 'Step height m', '단 깊이 m': 'Step depth m', '길이 m': 'Length m', '물체': 'Objects', '물체 목록': 'Object list',
-  '시뮬 지형 수정하기': 'Edit sim terrain', '지도 이름을 입력하세요.': 'Enter a map name.', '지도 이름은 40자까지 씁니다.': 'Map names can be up to 40 characters.',
-  '지도 이름에 탭 같은 보이지 않는 글자는 쓸 수 없습니다.': 'Map names cannot contain invisible characters such as tabs.',
-  '파일을 올리고 만드는 데 시간이 너무 오래 걸렸습니다. 만들어졌을 수 있어 저장 기록을 다시 받습니다.': 'Uploading and building took too long. It may have been made, so the save history is reloading.',
-  '응답을 받지 못했습니다. 만들어졌을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response. It may have been made, so the save history is reloading. If a new record appears, do not upload again.',
-  '3D 지도 파일(.pcd·.ply)을 고르세요.': 'Pick a 3D map file (.pcd · .ply).', '3D 지도 파일은 .pcd 또는 .ply 파일이어야 합니다.': 'The 3D map file must be a .pcd or .ply file.',
-  '파일이 너무 큽니다. 3D 지도 파일은 50 MB 까지 올릴 수 있습니다.': 'The file is too large. 3D map files can be up to 50 MB.', '3D 지도 결과': '3D map result',
-  '3D 지도로 이 층의 지도와 시뮬 지형을 만들었습니다.': 'Made this floor\'s map and sim terrain from the 3D map.', '칸': 'Voxels', '개 · 시뮬 지형 «': ' · sim terrain «', '알아 둘 점': 'Notes', '3D 지도 올리기': 'Upload 3D map',
-  '로봇으로 만든 3D 지도 파일 하나로 이 층의 지도와 시뮬 지형이 함께 만들어집니다.': 'One robot-made 3D map file builds both this floor\'s map and its sim terrain.', '지도 이름': 'Map name',
-  '지금 지도를 바꿉니다. 지금 지도의 접근 금지·감속 구역, 지점, 연결점은 새 지도로 옮겨지지 않습니다.': 'This replaces the current map. Its no-go and slow zones, waypoints, and connectors are not carried over to the new map.',
-  '지금 지도를 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map has loaded.', '지금 지도 바꾸기 확인': 'Confirm replacing current map',
-  '기존 구역·지점·연결점이 비워집니다. 3D 지도로 지금 지도를 바꿀까요?': 'Existing zones, waypoints, and connectors will be cleared. Replace the current map with the 3D map?',
-  '3D 지도를 올리고 지도·시뮬 지형을 만드는 중…': 'Uploading the 3D map and building the map and sim terrain…', '파일이 크면 몇 분 걸립니다.': 'Large files take a few minutes.', '끝날 때까지 이 창은 닫히지 않습니다.': 'This window stays open until it finishes.',
+  '시뮬 지형 수정하기': 'Edit sim terrain',
+
+
+  '3D 지도 파일(.pcd·.ply)을 고르세요.': 'Pick a 3D map file (.pcd · .ply).',
+'칸': 'Voxels','3D 지도 올리기': 'Upload 3D map',
+'지도 이름': 'Map name',
+
+
+
   '받은 3D 지도 형식이 맞지 않습니다.': 'The received 3D map format is wrong.', '이 지도에는 3D 자료가 없습니다.': 'This map has no 3D data.', '3D 화면을 여는 중…': 'Opening 3D view…', '3D 지도를 받는 중…': 'Loading 3D map…', '3D 지도 받기': 'Load 3D map',
   '3D 지도를 다 받지 못했습니다(': 'Could not load the whole 3D map (', '이어 받기': 'Resume loading', '칸까지).': ' voxels loaded).', '높이 범례': 'Height legend', '높이': 'Height', '바닥 0 m': 'Floor 0 m', 'm 이상': 'm and up',
   '순서도 바뀜': 'order changed too', '지도 수정': 'Map edit', '지도 되돌리기': 'Map rollback', '시나리오 배정': 'Scenario assignment', '승인': 'Approve', '반려': 'Reject', '적용 불가(배정 대상이 바뀜)': 'Cannot apply (assignment target changed)',

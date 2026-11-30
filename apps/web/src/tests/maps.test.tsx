@@ -261,156 +261,6 @@ describe('지도 탭 — 장소 나무', () => {
     expect(mapscenCss).toMatch(/\.mx-choose\{[^}]*max-width:1600px/);
     expect(mapscenCss).toContain('.mx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))');
   });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('총괄: 고치기 · 관리 칸 ＋ 건물 · ＋ 층(시안 입력 결 · 이름은 제목과 따로) · 이름 바꾸기 요청 모양 · 「＋ 장소」 는 새 현장 등록', async () => {
-    serve(signedIn(KIM, { 'POST /sites/s1/buildings': { status: 201, body: { id: 'b2', site_id: 's1', name: '신동', floors: [] } },
-      'POST /buildings/b1/floors': { status: 201, body: floor('f3', '지하 1층', -1, null) },
-      'PATCH /floors/f2': { status: 200, body: floor('f2', '2층 동쪽', 2, null) } }));
-    await open('#/map');
-    expect(btn('이름 바꾸기')).toBeUndefined();
-    expect(btn('장소 고치기')).toBeUndefined();                                           // 11-12: 지도 탭엔 «장소 고치기» 없음(이름 바꾸기·삭제는 층 화면)
-    await toManage();
-    await click(mbtn('＋ 장소'));                                                       // W51: 옛 「새 장소」 폼 대신 새 현장 등록
-    expect($('[data-add-pane]')).toBeTruthy(); expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
-    await click($('[data-add-close]'));
-    await toManage();
-    await click(mbtn('＋ 건물'));
-    const b = card('새 건물 · 본관');
-    expect(b.classList.contains('u7-edit')).toBe(true); expect(b.querySelector('[translate="no"]')!.textContent).toBe(' · 본관');
-    await setVal(field('이름', b), '신동​');                                       // 보이지 않는 글자(서버 422) · 보내지 않음
-    await click(btn('저장', b));
-    expect(alertText()).toContain('보이지 않는 글자는 쓸 수 없습니다.');
-    expect(writes()).toEqual([]);
-    await setVal(field('이름', b), '  신동 ');
-    await click(btn('저장', b));
-    await click(mbtn('＋ 층'));
-    const f = card('새 층 · 본동');
-    await setVal(field('이름', f), '지하 1층');
-    await setVal(field('층 번호', f), '1.5');
-    await click(btn('저장', f));
-    expect(alertText()).toContain('층 번호는 -1000~1000 사이 정수');                // 보내지 않음
-    await setVal(field('층 번호', f), '-1');
-    await click(btn('저장', f));
-    await toManage();
-    await click($('[data-seg="고르기"]')); await click($('[data-floor-row="f2"]')); await click($('[data-empty-act]'));   // 2층 올리기 화면 → 닫으면 2층 화면
-    await click($('[aria-label="새 지도 올리기 닫기"]'));
-    await fixHere();
-    expect(fixRow('floors').textContent).toContain('2층'); expect(fixRow('buildings').textContent).toContain('본동'); expect(fixRow('sites').textContent).toContain('본관');
-    await click(btn('이름 바꾸기', fixRow('floors')));
-    await setVal(field('이름', card('층 이름 바꾸기 · 2층')), '2층 동쪽');
-    await click(btn('저장', card('층 이름 바꾸기 · 2층')));
-    expect(writes()).toEqual(['POST /sites/s1/buildings', 'POST /buildings/b1/floors', 'PATCH /floors/f2']);
-    expect(calls.filter((c) => c.method !== 'GET').map((c) => c.body)).toEqual([{ name: '신동' }, { name: '지하 1층', level: -1 }, { name: '2층 동쪽', level: 2 }]);
-    expect(card('고치기').textContent).toContain('이름을 바꿨습니다.');
-    expect($('dialog[open]')).toBeNull(); expect($('[data-u7="u7_upload"]')!.contains(card('고치기'))).toBe(true);   // 떠 있는 창 없이 층 화면 안 칸
-    await click($('[aria-label="고치기 닫기"]'));                                      // 닫으면 지난 알림은 지움
-    expect($('[aria-label="고치기"]')).toBeNull();
-    await fixHere();
-    expect(card('고치기').textContent).not.toContain('이름을 바꿨습니다.');
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('삭제 = 확인 뒤 DELETE(휴지통으로) + «되돌리기» = 복원, 409 RESOURCE_IN_USE·403·404·네트워크 실패를 쉬운 문구로, 휴지통 입구', async () => {
-    const replies: Route[] = [err(409, 'RESOURCE_IN_USE', '하위 자료나 사용 중인 지도가 있어 지울 수 없습니다.'), err(403, 'FORBIDDEN', '총괄 운영 관리자만 할 수 있습니다.'),
-      err(404, 'NOT_FOUND', '장소·지도 자료를 찾을 수 없습니다.'), () => { throw new TypeError('Failed to fetch'); }, { status: 204 }];
-    serve(signedIn(KIM, { 'DELETE /floors/f1': () => { const r = replies.shift()!; return typeof r === 'function' ? r(new URLSearchParams()) : r; },
-      'DELETE /sites/s1': err(409, 'RESOURCE_IN_USE', '휴지통 밖의 하위 장소·건물·층이 있어 옮길 수 없습니다.'), 'POST /trash/floor/f1/restore': { status: 204 } }));
-    await open('#/map');
-    await fixHere();
-    expect($('[data-trash-link]')!.getAttribute('href')).toBe('#/trash');
-    const del = async () => { await click(btn('삭제', fixRow('floors'))); expect(card('확인').textContent).toContain('«1층» 층을 휴지통으로 옮길까요?'); await click(btn('삭제', card('확인'))); };
-    await del();
-    expect(alertText()).toContain('실행 중이거나 배정된 곳에서 쓰는 중입니다. 하위 자료나 사용 중인 지도가 있어 지울 수 없습니다.');
-    await del();
-    expect(alertText()).toContain('총괄 운영 관리자만 할 수 있습니다.');
-    const before = sent('GET', '/sites').length;
-    await del();
-    expect(alertText()).toContain('이 층을 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.');
-    expect(sent('GET', '/sites').length).toBe(before + 1);
-    await del();
-    expect(alertText()).toContain('서버에 연결하지 못했습니다');
-    await del();
-    expect($('[aria-label="지도 고르기"]')).toBeTruthy();                                 // 지운 층에서 나와 고르기 화면 — 안내·«되돌리기»는 창에 남음
-    expect(card('고치기').textContent).toContain('«1층» 층을 휴지통으로 옮겼습니다.');
-    await click(btn('되돌리기', card('고치기')));
-    expect(sent('POST', '/trash/floor/f1/restore')).toHaveLength(1);
-    expect(card('고치기').textContent).toContain('«1층» 층을 되돌렸습니다.');
-    await click($('[data-building="b1"]')); await click($('[data-open-map]'));         // 다시 1층으로 → 장소 삭제
-    await fixHere();
-    await click(btn('삭제', fixRow('sites')));
-    await click(btn('삭제', card('확인')));
-    expect(alertText()).toContain('안에 건물이 남은 장소는 삭제할 수 없습니다. 안의 건물을 먼저 삭제하세요.');
-    expect(sent('DELETE', '/floors/f1')).toHaveLength(5);
-    await stopSends();
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 관리 「＋」 · 옛 올리기 폼을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('운영 관리자도 장소 고치기(서버 \'O\' — PLACE-EDIT-OPEN 11-02): 만들기·이름 바꾸기·삭제(확인 뒤 휴지통)·되돌리기, 올리기는 결재 없이 «올리기»(10-27)', async () => {
-    serve(signedIn(LEE, { 'POST /sites/s1/buildings': { status: 201, body: { id: 'b2', site_id: 's1', name: '신동', floors: [] } },
-      'PATCH /floors/f2': { status: 200, body: floor('f2', '2층 동쪽', 2, null) }, 'DELETE /floors/f2': { status: 204 }, 'POST /trash/floor/f2/restore': { status: 204 } }));
-    await open('#/map');
-    expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
-    expect(btn('이름 바꾸기')).toBeUndefined();
-    await toManage();
-    expect(mbtn('＋ 장소')).toBeTruthy();
-    expect($('[data-trash-link]')!.getAttribute('href')).toBe('#/trash');
-    await click(mbtn('＋ 건물'));
-    await setVal(field('이름', card('새 건물 · 본관')), '신동');
-    await click(btn('저장', card('새 건물 · 본관')));
-    await click($('[data-upload-existing]')); await click($('[data-pick-floor="f2"]'));   // 「기존 층에 지도 올리기」 → 2층 → 올리기 창이 바로(결재 없이 «올리기»)
-    expect(card('새 지도 올리기').textContent).not.toContain('결재');
-    expect(btn('올리기', card('새 지도 올리기'))).toBeTruthy();
-    await click($('[aria-label="새 지도 올리기 닫기"]'));
-    await fixHere();
-    await click(btn('이름 바꾸기', fixRow('floors')));
-    await setVal(field('이름', card('층 이름 바꾸기 · 2층')), '2층 동쪽');
-    await click(btn('저장', card('층 이름 바꾸기 · 2층')));
-    await click(btn('삭제', fixRow('floors')));
-    expect(card('확인').textContent).toContain('«2층» 층을 휴지통으로 옮길까요?');
-    await click(btn('삭제', card('확인')));
-    await click(btn('되돌리기', card('고치기')));
-    expect(writes()).toEqual(['POST /sites/s1/buildings', 'PATCH /floors/f2', 'DELETE /floors/f2', 'POST /trash/floor/f2/restore']);
-    expect(calls.filter((c) => c.method === 'POST' || c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: '신동' }, { name: '2층 동쪽', level: 2 }, undefined]);
-    expect(sent('GET', '/users')).toHaveLength(0);                                     // 계정 목록은 총괄만(그대로)
-    await stopSends();
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('「기존 층에 지도 올리기」 = 층 줄(.frow) 고르기 · 펼침 목록(select) · 옛 장소 나무 없음 · 실기 층만 · 고르면 그 층의 올리기 화면(떠 있는 창 없음)', async () => {
-    const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, null, 'b9')] }] }], next_cursor: null };
-    serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t } }));
-    await open('#/map');
-    await toWhere();
-    expect($('[data-u7="u7_upload"] select')).toBeNull(); expect($('.mx-tree')).toBeNull();
-    expect($$('[data-pick-floor]').map((b) => b.dataset.pickFloor)).toEqual(['f1', 'f2']);   // 데모(SIM) 현장 층은 서버가 판 올리기를 409 로 막아 고르지 않음
-    await click($('[data-pick-floor="f2"]'));
-    expect(card('새 지도 올리기')).toBeTruthy(); expect($('dialog[open]')).toBeNull();
-    expect($('[data-u7="u7_upload"] .head .ttl')!.textContent).toContain('새 지도 올리기 · ');
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('고르기 화면 맨 위(11-12): «+ 지도 만들기»(로봇 — 담당 운영자만)·«+ 파일 올리기»·«+ 지형 만들기»(11-19), «장소 고치기» 없음, 파일 올리기 = «어느 층에?»', async () => {
-    serve(signedIn(LEE));
-    await open('#/map');
-    await click($('[data-to-chooser]'));
-    expect($('[data-make-robot]')).toBeNull(); expect($('[data-add-place]')!.textContent).toBe('추가');   // D13: 머리 「새 지도 만들기」 없음 · 현장 목록 위 「추가」
-    expect(btn('장소 고치기')).toBeUndefined(); expect($('[data-upload-existing]')).toBeNull();
-    await click($('[data-seg="관리"]'));                                                     // 시안 u7_2: 지형 만들기 · 3D 지도 올리기는 관리 칸
-    expect($('[data-terrain-enter]')!.getAttribute('href')).toBe('#/terrain?add=select');
-    await click($('[data-upload-existing]'));
-    expect($('dialog[open]')).toBeNull();   // 떠 있는 창 없음 = 시안 u7 틀 화면
-    expect(card('파일 올리기 · 어느 층에? 화면').textContent).toContain('지도를 올릴 층을 고르세요.');
-    expect($('[data-u7="u7_upload"] select')).toBeNull();
-    expect(btn('+ 장소')).toBeUndefined(); expect(btn('이름 바꾸기')).toBeUndefined(); expect(btn('삭제')).toBeUndefined();
-    expect(box.textContent).not.toMatch(/SLAM/);
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('RV-394: 앱 WebView(FootholdApp) 지도 탭에는 «+ 지형 만들기» 없음(옛 시뮬 탭 입구처럼, 두 역할 모두)', async () => {
-    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.5-dev');
-    for (const me of [KIM, LEE]) {
-      serve(signedIn(me));
-      await open('#/map');
-      await click($('[data-to-chooser]')); await click($('[data-seg="관리"]'));
-      expect($('[data-upload-existing]')).toBeTruthy(); expect($('[data-terrain-enter]')).toBeNull();
-      act(() => root?.unmount()); root = null; box?.remove();
-    }
-  });
   // REVIEW-341: 층 없는 장소·건물은 들어갈 층 화면이 없어 «어느 층에?» 줄에서 바로 이름 바꾸기·삭제(층 있는 것은 층 화면에서)
   const HOLLOW = { ...TREE, items: [{ ...TREE.items[0], buildings: [...TREE.items[0].buildings, { id: 'b2', site_id: 's1', name: '신동', floors: [] }] },
     { id: 's2', name: '별관', purpose: 'REAL', buildings: [] }] } as unknown as SiteTree;
@@ -456,33 +306,6 @@ describe('지도 탭 — 장소 나무', () => {
     expect(writes()).toEqual(['DELETE /floors/f1', 'DELETE /floors/f2', 'DELETE /buildings/b1', 'DELETE /sites/s1']);
     await click([...$$('[data-u7-note] [role="button"]')].find((b) => b.textContent === '되돌리기'));
     expect(writes().slice(4)).toEqual(['POST /trash/site/s1/restore', 'POST /trash/building/b1/restore', 'POST /trash/floor/f2/restore', 'POST /trash/floor/f1/restore']);
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('총괄(담당 로봇 없음)은 «+ 파일 올리기»만', async () => {
-    serve(signedIn(KIM));
-    await open('#/map');
-    await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
-    expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');
-    await click($('[data-scan-start]'));
-    expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
-    await click($('[data-seg="관리"]')); expect($('[data-upload-existing]')).toBeTruthy();
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('관리 「＋ 층」 → 새 층을 만들면 그 층 화면으로', async () => {
-    let made = false;
-    const grown = () => ({ ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [...TREE.items[0].buildings[0].floors, floor('f3', '3층', 3, null)] }] }] });
-    serve(signedIn(KIM, { 'GET /sites': () => ({ status: 200, body: made ? grown() : TREE }),
-      'POST /buildings/b1/floors': () => { made = true; return { status: 201, body: floor('f3', '3층', 3, null) }; },
-      'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
-    await open('#/map');
-    await toManage();
-    await click(mbtn('＋ 층'));
-    const f = card('새 층 · 본동');
-    await setVal(field('이름', f), '3층'); await setVal(field('층 번호', f), '3');
-    await click(btn('저장', f));
-    expect(writes()).toEqual(['POST /buildings/b1/floors']);
-    expect(card('지도 보기')).toBeTruthy(); expect(box.textContent).toContain('본동 · 3층');
-    expect($$('dialog[open]')).toHaveLength(0);
   });
   it('장소가 없으면 운영 관리자에게도 «현장 · 층 추가» 로 먼저 등록하라는 안내(D13)', async () => {
     serve(signedIn(LEE, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
@@ -582,282 +405,6 @@ describe('지도 탭 — 보기', () => {
     expect(alertText()).toContain('저장 기록을 받지 못했습니다. 서버에 연결하지 못했습니다');
     await click(btn('다시 시도', card('지도 보기')));
     expect(img()).toBeTruthy();
-  });
-});
-
-describe('지도 탭 — 새 지도 올리기(총괄)', () => {
-  const ok = (more: Record<string, Route> = {}) => signedIn(KIM, {
-    'POST /uploads': (q) => ({ status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: 'cd'.repeat(32) } }),
-    'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3, { base_version_id: 'v2' }) },
-    'POST /floors/f2/map-versions': { status: 201, body: ver('v9', 1, { floor_id: 'f2' }) },
-    ...more });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('그림 → ?image=그림ID 로 yaml → 판 저장 순서, 본문·Content-Type·base(지금 승인 판)·지금 판 요소(벽 고침 선 빼고)', async () => {
-    serve(ok());
-    await open('#/map');
-    await fillUpload('  새로 스캔 ');
-    await click(btn('올리기'));
-    expect(writes()).toEqual(['POST /uploads', 'POST /uploads?image=up-img', 'POST /floors/f1/map-versions']);
-    const [a, b, save] = calls.filter((c) => c.method === 'POST');
-    expect([a.type, b.type]).toEqual(['image/x-portable-graymap', 'text/yaml']);
-    expect([(a.body as File).name, (b.body as File).name]).toEqual(['floor.pgm', 'floor.yaml']);   // 고른 파일 그대로(원시 본문)
-    expect(save.body).toEqual({ base_version_id: 'v2', image: 'up-yaml', reason: '새로 스캔', features: { zones: FEAT.zones, waypoints: FEAT.waypoints, connectors: FEAT.connectors, edits: [] } });
-    expect(card('지도 보기').textContent).toContain('저장했습니다. 다음 실행부터 이 지도를 씁니다.');
-    expect($('[aria-label="새 지도 올리기"]')).toBeNull();   // 올리면 층 화면으로(결재 단추 없음)                     // 총괄은 그대로 — 바로 승인 판
-    expect(sent('GET', '/floors/f1/map-versions').length).toBeGreaterThan(1);              // 판 목록·나무 다시 받기
-    expect(sent('GET', '/sites').length).toBeGreaterThan(1);
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('운영 관리자도 결재 없이 «올리기»(10-27) → 같은 순서, 201 APPROVED 면 «새 판을 저장했습니다»·«내 요청 보기» 없음', async () => {
-    const P3 = ver('v3', 3, { base_version_id: 'v2', created_by: LEE.id });
-    let asked = false;
-    serve(signedIn(LEE, {
-      'POST /uploads': (q) => ({ status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: 'cd'.repeat(32) } }),
-      'POST /floors/f1/map-versions': () => { asked = true; return { status: 201, body: P3 }; },
-      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: asked ? [P3, V2, V1] : [V2, V1], next_cursor: null } }) }));
-    await open('#/map');
-    await fillUpload('새로 스캔');
-    await click(btn('올리기'));
-    expect(writes()).toEqual(['POST /uploads', 'POST /uploads?image=up-img', 'POST /floors/f1/map-versions']);
-    expect(calls.filter((c) => c.method === 'POST')[2].body).toMatchObject({ base_version_id: 'v2', image: 'up-yaml', reason: '새로 스캔' });
-    expect(card('지도 보기').textContent).toContain('저장했습니다. 다음 실행부터 이 지도를 씁니다.');
-    expect($('[aria-label="새 지도 올리기"]')).toBeNull();   // 올리면 층 화면으로(결재 단추 없음)
-    expect(btn('내 요청 보기')).toBeUndefined();
-    await stopSends();
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('운영 관리자: 저장 403(서버 판정) → «올리지 못했습니다» + 서버 문구', async () => {
-    serve(signedIn(LEE, {
-      'POST /uploads': (q) => ({ status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: 'cd'.repeat(32) } }),
-      'POST /floors/f1/map-versions': err(403, 'FORBIDDEN', '권한이 없습니다.') }));
-    await open('#/map');
-    await fillUpload();
-    await click(btn('올리기'));
-    expect(card('새 지도 올리기').textContent).toContain('올리지 못했습니다. 권한이 없습니다.');
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('«그대로 두기»를 끄면 빈 요소, 승인 판 없는 층은 base null + 빈 요소', async () => {
-    serve(ok());
-    await open('#/map');
-    await fillUpload();
-    const keep = [...card('새 지도 올리기').querySelectorAll('input[type=checkbox]')][0] as HTMLInputElement;
-    act(() => keep.click()); await flush();
-    await click(btn('올리기'));
-    expect(sent('POST', '/floors/f1/map-versions')[0].body).toMatchObject({ base_version_id: 'v2', features: EMPTY });
-    await click(floorBtn('2층'));
-    await openUp();
-    expect(card('새 지도 올리기').querySelector('input[type=checkbox]')).toBeNull();
-    await fillUpload('첫 지도');
-    await click(btn('올리기'));
-    expect(sent('POST', '/floors/f2/map-versions')[0].body).toEqual({ base_version_id: null, image: 'up-yaml', features: EMPTY, reason: '첫 지도' });
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('보내기 전 검사: 파일 빠짐·확장자·크기 초과·이유 없음이면 요청 0', async () => {
-    serve(ok());
-    await open('#/map');
-    await openUp();
-    await click(btn('올리기'));
-    expect(alertText()).toContain('지도 그림(pgm·png)과 지도 설정(yaml) 파일을 모두 고르세요.');
-    await pickFile('지도 그림', new File(['x'], 'floor.jpg')); await pickFile('지도 설정', YAML());
-    await click(btn('올리기'));
-    expect(alertText()).toContain('지도 그림은 pgm 또는 png 파일이어야 합니다.');
-    await pickFile('지도 그림', new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'big.png'));
-    await click(btn('올리기'));
-    expect(alertText()).toContain('파일이 너무 큽니다.');
-    await pickFile('지도 그림', PGM());
-    await click(btn('올리기'));
-    expect(alertText()).toContain('바꾼 이유를 입력하세요.');
-    for (const r of [' \u200b ', '\u0001']) {                          // 공백·Cf·Cc 만 = 이유 없음
-      await setVal(field('바꾼 이유', card('새 지도 올리기')), r); await click(btn('올리기'));
-      expect(alertText()).toContain('바꾼 이유를 입력하세요.');
-    }
-    for (const r of ['새\t스캔', '스캔 👨\u200d👩\u200d👧']) {           // 섞여도 서버가 400 — 미리 막음(탭·이모지 잇개)
-      await setVal(field('바꾼 이유', card('새 지도 올리기')), r); await click(btn('올리기'));
-      expect(alertText()).toContain('바꾼 이유에 탭 같은 보이지 않는 글자는 쓸 수 없습니다');
-    }
-    expect(writes()).toEqual([]);
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('앞 단계가 실패하면 다음 단계를 보내지 않음 — 그림 422·yaml 413·저장 422 INVALID_FEATURES·403, 쉬운 문구', async () => {
-    const step1: Reply[] = [err(422, 'INVALID_UPLOAD', 'PNG CRC가 올바르지 않습니다.')], step2: Reply[] = [err(413, 'UPLOAD_TOO_LARGE', '올릴 수 있는 파일 크기를 넘었습니다.')];
-    const saves: Reply[] = [err(422, 'INVALID_FEATURES', '지도 범위 안의 좌표를 입력하세요.'), err(403, 'FORBIDDEN', '권한이 없습니다.')];
-    serve(ok({ 'POST /uploads': (q) => (q.get('image') ? step2.shift() : step1.shift()) ?? { status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: '' } },
-      'POST /floors/f1/map-versions': () => saves.shift()! }));
-    await open('#/map');
-    await fillUpload();
-    await click(btn('올리기'));
-    expect(writes()).toEqual(['POST /uploads']);
-    expect(alertText()).toContain('올리지 못했습니다. 지도 그림 파일을 읽을 수 없습니다.');
-    expect(alertText()).not.toContain('CRC');                                              // 서버의 파일 내부 용어는 보이지 않음
-    await click(btn('올리기'));
-    expect(writes()).toEqual(['POST /uploads', 'POST /uploads', 'POST /uploads?image=up-img']);
-    expect(alertText()).toContain('파일이 너무 큽니다. 지도 그림은 8 MB, 지도 설정(yaml)은 16 KB 까지');
-    await click(btn('올리기'));
-    expect(alertText()).toContain('새 지도 범위 밖에 있는 것이 있습니다.');
-    await click(btn('올리기'));
-    expect(alertText()).toContain('권한이 없습니다.');
-    expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(2);
-    expect(btn('올리기')!.disabled).toBe(false);
-    await stopSends();
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('409 STALE → «다른 사람이 먼저 바꿨습니다» + 새로 불러오기 → 새 승인 판을 base 로 다시 올림', async () => {
-    let tree = TREE;
-    const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
-    const V3 = ver('v3', 3, { reason: '다른 사람 판' });
-    serve(ok({ 'GET /sites': () => ({ status: 200, body: tree }), 'GET /map-versions/v3': { status: 200, body: V3 },
-      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: tree === TREE ? [V2, V1] : [V3, V2, V1], next_cursor: null } }),
-      'POST /floors/f1/map-versions': (_q, b) => ((b as { base_version_id: string }).base_version_id === 'v3' ? { status: 201, body: ver('v4', 4) }
-        : { status: 409, body: { error: { code: 'STALE', message: '승인된 지도 판이 바뀌었습니다.', detail: { approved_version_id: 'v3' } } } }) }));
-    await open('#/map');
-    await fillUpload();
-    tree = moved;                                                                           // 그 사이 다른 총괄이 판 3 승인
-    await click(btn('올리기'));
-    expect(alertText()).toContain('다른 사람이 먼저 이 층의 지도를 바꿨습니다. 새로 불러온 뒤 다시 올리세요.');
-    await click(btn('새로 불러오기'));
-    expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
-    await click(btn('올리기'));                                                            // 고른 파일·이유는 그대로
-    expect(sent('POST', '/floors/f1/map-versions').map((c) => (c.body as { base_version_id: string }).base_version_id)).toEqual(['v2', 'v3']);
-    expect(card('지도 보기').textContent).toContain('저장했습니다. 다음 실행부터 이 지도를 씁니다.');
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('검토 B1: 승인 판이 있는데 판 목록이 503·네트워크 실패면 올리기 막힘(빈 요소로 새 승인 판 금지) → 받은 뒤에는 그 판 요소를 그대로 보냄', async () => {
-    const lists: Route[] = [err(503, 'SERVICE_UNAVAILABLE', '잠시 뒤 다시 시도하세요.'), () => { throw new TypeError('Failed to fetch'); }];
-    serve(ok({ 'GET /floors/f1/map-versions': (q) => { const r = lists.shift(); return !r ? { status: 200, body: { items: [V2, V1], next_cursor: null } } : typeof r === 'function' ? r(q) : r; } }));
-    await open('#/map');
-    expect(alertText()).toContain('저장 기록을 받지 못했습니다.');
-    await fillUpload();
-    expect(btn('올리기')!.disabled).toBe(true);
-    expect(card('새 지도 올리기').querySelector('input[type=checkbox]')).toBeNull();
-    expect(card('새 지도 올리기').textContent).toContain('지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.');
-    act(() => (card('새 지도 올리기') as HTMLFormElement).requestSubmit()); await flush();   // 단추를 우회해 보내도
-    const shut = () => click($('[aria-label="새 지도 올리기 닫기"]'));   // 다시 시도는 층 화면에(올리기 화면을 닫고)
-    await shut(); await click(btn('다시 시도', card('지도 보기')));
-    await openUp();
-    expect(btn('올리기')!.disabled).toBe(true);                                               // 네트워크 실패도 같음
-    expect(writes()).toEqual([]);
-    await shut(); await click(btn('다시 시도', card('지도 보기')));
-    await fillUpload();
-    await click(btn('올리기'));
-    expect(sent('POST', '/floors/f1/map-versions')[0].body).toMatchObject({ base_version_id: 'v2', features: { zones: FEAT.zones, waypoints: FEAT.waypoints, connectors: FEAT.connectors, edits: [] } });
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('검토 B1: 빈 요소로 바꾸기는 «그대로 두기»를 끄는 명시적 선택 + 경고', async () => {
-    serve(ok());
-    await open('#/map');
-    await openUp();
-    expect(alertText()).not.toContain('모두 빠진 새 지도');
-    act(() => (card('새 지도 올리기').querySelector('input[type=checkbox]') as HTMLInputElement).click()); await flush();
-    expect(alertText()).toContain('끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.');
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('검토 B2: STALE 새로 불러오기에서 옛 기준 판 목록이 늦게 와도 최신 목록(판 3)을 덮지 않음, 새 판 자료 전엔 올리기 막힘', async () => {
-    let tree = TREE, n = 0, late: (r: Reply) => void = () => {};
-    const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
-    const V3 = ver('v3', 3, { features: { ...FEAT, zones: [{ ...FEAT.zones[0], id: 'z3' }] } });
-    serve(ok({ 'GET /sites': () => ({ status: 200, body: tree }), 'GET /map-versions/v3': { status: 200, body: V3 },
-      'GET /floors/f1/map-versions': () => (++n === 2 ? new Promise<Reply>((r) => { late = r; }) : { status: 200, body: { items: n === 1 ? [V2, V1] : [V3, V2, V1], next_cursor: null } }),
-      'POST /floors/f1/map-versions': (_q, b) => ((b as { base_version_id: string }).base_version_id === 'v3' ? { status: 201, body: ver('v4', 4) }
-        : { status: 409, body: { error: { code: 'STALE', message: '승인된 지도 판이 바뀌었습니다.', detail: { approved_version_id: 'v3' } } } }) }));
-    await open('#/map');
-    await fillUpload();
-    tree = moved;
-    await click(btn('올리기'));
-    await click(btn('새로 불러오기'));                       // 목록 A(옛 기준 v2)는 매달림, 나무가 v3 로 바뀌며 목록 B 는 바로 옴
-    expect(n).toBe(3);
-    expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
-    await act(async () => late({ status: 200, body: { items: [V2, V1], next_cursor: null } })); await flush();   // A 가 늦게 끝남
-    expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
-    expect(card('지도 보기').textContent).not.toContain('아직 지도가 없습니다');
-    await click(btn('올리기'));
-    expect(sent('POST', '/floors/f1/map-versions')[1].body).toMatchObject({ base_version_id: 'v3', features: { zones: V3.features.zones } });
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('검토 B2: 기준 판이 바뀐 뒤 새 목록이 오기 전에는 올리기 막힘', async () => {
-    let tree = TREE, n = 0, late: (r: Reply) => void = () => {};
-    const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
-    serve(ok({ 'GET /sites': () => ({ status: 200, body: tree }),
-      'GET /floors/f1/map-versions': () => (++n === 1 ? { status: 200, body: { items: [V2, V1], next_cursor: null } } : new Promise<Reply>((r) => { late = r; })),
-      'POST /floors/f1/map-versions': err(409, 'STALE', '승인된 지도 판이 바뀌었습니다.') }));
-    await open('#/map');
-    await fillUpload();
-    tree = moved;
-    await click(btn('올리기'));
-    await click(btn('새로 불러오기'));
-    expect(btn('올리기')!.disabled).toBe(true);
-    expect(img()).toBeNull();                                                              // 옛 판을 지금 판처럼 보이지 않음
-    expect(card('새 지도 올리기')).toBeTruthy();                                         // 올리기 화면 그대로(막힌 채)
-    expect(card('지도 보기').textContent).not.toContain('아직 지도가 없습니다');
-    await act(async () => late({ status: 200, body: { items: [ver('v3', 3), V2, V1], next_cursor: null } })); await flush();
-    expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('저장 응답이 끊기면 다시 올리라 하지 않고 판 목록·나무를 다시 받음, 408 은 쉬운 문구, 503 은 SERVER_BUSY 만 바쁨 문구', async () => {
-    const ups: Reply[] = [err(408, 'UPLOAD_TIMEOUT', 'request body timeout'), err(503, 'FILE_STORAGE_ERROR', '지도 파일을 확인할 수 없습니다.'),
-      err(503, 'SERVER_BUSY', 'map conversion slots full')];
-    serve(ok({ 'POST /uploads': (q) => ups.shift() ?? { status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: '' } },
-      'POST /floors/f1/map-versions': () => { throw new TypeError('Failed to fetch'); } }));
-    await open('#/map');
-    await fillUpload();
-    await click(btn('올리기'));
-    expect(alertText()).toContain('파일을 보내는 데 시간이 너무 오래 걸렸습니다.');
-    await click(btn('올리기'));
-    expect(alertText()).toContain('올리지 못했습니다. 지도 파일을 확인할 수 없습니다.');      // 검토 r2 권고: 모든 503 을 «바쁨»으로 덮지 않음
-    expect(alertText()).not.toMatch(/timeout|다른 지도를 처리/);
-    await click(btn('올리기'));
-    expect(alertText()).toContain('올리지 못했습니다. 서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 올리세요.');
-    expect(alertText()).not.toContain('map conversion');
-    const lists = sent('GET', '/floors/f1/map-versions').length, trees = sent('GET', '/sites').length;
-    await click(btn('올리기'));
-    expect(alertText()).toContain('저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다.');
-    expect(sent('GET', '/floors/f1/map-versions').length).toBe(lists + 1);
-    expect(sent('GET', '/sites').length).toBe(trees + 1);
-    expect(btn('새로 불러오기')).toBeUndefined();
-    await stopSends();
-  });
-});
-
-describe('검토 B3 — 저장 201 헤더 뒤 본문이 끊기거나 깨지면 저장 불확실로 재조회', () => {
-  const saveOk = () => signedIn(KIM, { 'POST /uploads': (q) => ({ status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: '' } }),
-    'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3) } });
-  /** 판 저장 요청만 바꿔 치기 — 나머지는 가짜 서버 그대로 */
-  const onSave = (make: (signal: AbortSignal) => Response) => {
-    const fetcher = globalThis.fetch;
-    vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
-      const r = await fetcher(url, init);
-      return init.method === 'POST' && url.endsWith('/floors/f1/map-versions') ? make(init.signal!) : r;
-    });
-  };
-  const uncertain = async (make: (signal: AbortSignal) => Response) => {
-    serve(saveOk()); onSave(make);
-    await open('#/map');
-    await fillUpload();
-    const lists = sent('GET', '/floors/f1/map-versions').length, trees = sent('GET', '/sites').length;
-    await click(btn('올리기'));
-    expect(alertText()).toContain('저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다.');
-    expect(alertText()).not.toMatch(/Cannot read|null/);
-    expect(sent('GET', '/floors/f1/map-versions').length).toBe(lists + 1);
-    expect(sent('GET', '/sites').length).toBe(trees + 1);
-    await stopSends();
-  };
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('201 헤더 뒤 본문 단절(스트림 오류)', () => uncertain(() => new Response(new ReadableStream({ start(c) { c.error(new TypeError('stream interrupted')); } }), { status: 201 })));
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('201 인데 본문이 깨진 JSON', () => uncertain(() => new Response('{"id": "v3", "numb', { status: 201 })));
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('201 인데 본문이 비었음(판 모양 아님)', () => uncertain(() => new Response(null, { status: 201 })));
-  it('api: 헤더 뒤 본문을 받는 중 60 s 마감이면 TIMEOUT(성공 null 아님), 빈 성공 본문은 그대로 null', async () => {
-    vi.useFakeTimers();
-    try {
-      vi.stubGlobal('fetch', async (_u: string, init: RequestInit) => new Response(new ReadableStream({
-        start(c) { c.enqueue(new TextEncoder().encode('{"id":')); init.signal!.addEventListener('abort', () => c.error(new DOMException('aborted', 'AbortError'))); } }), { status: 201 }));
-      const { api } = await import('../api');
-      const save = api.saveVersion('f1', { base_version_id: null, image: 'u', features: EMPTY, reason: 'r' }).then(() => 'ok', (e) => [e.status, e.code]);
-      await vi.advanceTimersByTimeAsync(60_000);
-      expect(await save).toEqual([0, 'TIMEOUT']);
-      vi.stubGlobal('fetch', async () => new Response('', { status: 202 }));
-      expect(await api.stop('r-a')).toBeNull();
-    } finally { vi.useRealTimers(); }
   });
 });
 
@@ -2381,18 +1928,6 @@ describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () =
     expect(card('요소 창').querySelector('[data-bad]')).toBeTruthy(); expect(card('고른 요소')).toBeTruthy();
     expect(writes()).toEqual([]);
   });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('«새 지도 올리기…»(«···»·지도 없음) = 올리기 화면(시안 u7 틀), ‹ 로 닫음 / 편집 중엔 «···» 대신 «▲ 편집 중»', async () => {
-    serve(editSrv());
-    await open('#/map');
-    expect(dlg('새 지도 올리기')).toBeUndefined(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    await click(btn('새 지도 올리기…', $('.mx-menu.more')!));
-    expect($('[data-u7="u7_upload"]')!.contains(card('새 지도 올리기'))).toBe(true);   // 떠 있는 창 없이 시안 u7 틀 화면
-    await click($('[aria-label="새 지도 올리기 닫기"]')!);
-    expect($('[aria-label="새 지도 올리기"]')).toBeNull();
-    await click(btn('편집', card('보기·편집')));
-    expect($('.mx-menu.more')).toBeNull(); expect($('[data-editing]')!.textContent).toBe('편집 중');
-  });
   it('서버 422 INVALID_FEATURES 도 화면 검사 실패처럼 — 저장 창을 닫고 접힌 오른쪽 창을 펼쳐 그 요소·오류, 그 요소 첫 칸으로 포커스(#234 B1)', async () => {
     serve(editSrv({ 'POST /floors/f1/map-versions': { status: 422, body: { error: { code: 'INVALID_FEATURES', message: '다각형 변이 서로 교차합니다.', detail: { element: 'features.zones.0.polygon' } } } } }));
     await startEdit();
@@ -2418,15 +1953,6 @@ describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () =
     expect(m.hasAttribute('open')).toBe(false); expect(document.activeElement).toBe(m.querySelector('summary'));
     await click(btn('편집', card('보기·편집')));
     expect(dlg('지도 저장')).toBeUndefined();   // 저장은 u7_5 머리줄 칸(떠 있는 창 없음)
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('층이 많아도 「기존 층에 지도 올리기」 는 층 줄 목록(거르기 칸 · 옛 장소 나무 없음)', async () => {
-    const many: SiteTree = { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [1, 2, 3, 4, 5, 6].map((n) => floor(`f${n}`, `${n}층`, n, n === 1 ? 'v2' : null)) }] }] };
-    serve(signedIn(KIM, { 'GET /sites': { status: 200, body: many } }));
-    await open('#/map');
-    await toWhere();
-    expect($$('[data-pick-floor]')).toHaveLength(6);
-    expect($('[aria-label="장소 거르기"]')).toBeNull();
   });
 });
 
@@ -2509,16 +2035,6 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toCard('b9');
       expect($('[data-lone]')).toBeNull();
       noMapOnly();
-    });
-    // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-    it.skip('지도 탭(REAL)은 그대로: 편집·새 지도 올리기·되돌리기·+ 장소', async () => {
-      serve(signedIn(KIM)); await open('#/map');
-      expect(btn('편집', card('보기·편집'))).toBeTruthy(); expect($('[data-flow-up]')).toBeTruthy(); expect($('[data-lone]')).toBeNull();   // 옛 기대: btn('새 지도 올리기…')
-      await click($('[data-open-u79]'));
-      expect($('[data-u7-restore]')).toBeTruthy();
-      await click($('[data-u7-back]'));
-      await toManage();
-      expect(['＋ 장소', '＋ 건물', '＋ 층'].every((t) => mbtn(t))).toBe(true);
     });
   });
   it('옛 시나리오 주소는 시뮬 장소의 시나리오여도 임무 탭으로 연다(W2)', async () => {
@@ -2853,31 +2369,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(tog('trail').disabled).toBe(true); expect(side.querySelector('[data-trail-why]')!.textContent).toBe(TRAIL_WHY);
   });
 
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층)', async () => {
-    serve(signedIn(KIM));
-    await open('#/map');
-    await click($('[data-to-sim]'));
-    expect(location.hash).toBe('#/missions');
-    expect(keptPlan.floor).toBe('f1');
-    expect(keptMission.rehearse).toEqual({ floor: 'f1', version: 'v2' });   // D16: 층 + 지금 보던 판(임무 탭이 그 판으로 모의 실행)
-    keptMission.rehearse = null;
-  });
 
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('승인 지도가 없는 층(2층 · 판은 검토 중만)은 「이 지도로 모의 실행」 을 막고 까닭 한 줄 · 눌러도 임무 탭으로 가지 않음(Codex P2)', async () => {
-    const P = ver('v9', 1, { floor_id: 'f2', status: 'PENDING' });
-    serve(signedIn(KIM, { 'GET /floors/f2/map-versions': { status: 200, body: { items: [P], next_cursor: null } }, 'GET /map-versions/v9': { status: 200, body: P } }));
-    await open('#/map');
-    expect(($('[data-to-sim]') as HTMLButtonElement).disabled).toBe(false);   // 1층(승인 판 v2)은 그대로
-    expect($('[data-to-sim-why]')).toBeNull();
-    await click(floorBtn('2층'));
-    const b = $('[data-to-sim]') as HTMLButtonElement;
-    expect(b.disabled).toBe(true);
-    expect($('[data-to-sim-why]')!.textContent).toBe(NO_APPROVED_SIM);
-    await click(b);
-    expect(location.hash).toBe('#/map'); expect(keptMission.rehearse).toBeNull();
-  });
 });
 
 describe('지도 탭 고르기 첫 줄', () => {
@@ -2989,47 +2481,6 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     act(() => setLang('en'));
     try { expect(card('현장').querySelector('[data-add-place] [translate="no"]')!.textContent).toBe('Add'); } finally { act(() => setLang('ko')); }
   });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('새 현장 등록(W51): 현장 이름 · 첫 층만(건물 칸 · 「기존 건물에 층」 전환 없음) · 오른쪽 미리 보기가 입력을 따라감 · 첫 층의 지도 스캔으로 연결', async () => {
-    let made = false;
-    serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
-      'POST /sites': { status: 201, body: S9 },
-      'POST /sites/s9/floors': () => { made = true; return { status: 201, body: floor('f9', '1층', 1, null, 'b9') }; } }));
-    await open('#/map'); await toPick();
-    await click($('[data-add-place]'));
-    expect($('[data-add-mode]', pane())).toBeNull(); expect(pane().textContent).not.toContain('건물 이름');
-    expect($('[data-add-preview-site]')!.textContent).toContain('새 현장');
-    await setVal(field('현장 이름', pane()), '새 공장');
-    await setVal(field('층 이름', pane()), '1층'); await setVal(field('층 번호', pane()), '1');
-    expect($('[data-add-preview-site]')!.textContent).toContain('새 공장'); expect($('[data-add-preview-floor]')!.textContent).toContain('1층');
-    await click($('[data-add-save]', pane()));
-    expect(writes()).toEqual(['POST /sites', 'POST /sites/s9/floors']);
-    expect(sent('POST', '/sites')[0].body).toEqual({ name: '새 공장', purpose: 'REAL' });
-    expect(sent('POST', '/sites/s9/floors')[0].body).toEqual({ name: '1층', level: 1 });
-    expect($('[data-add-pane]')).toBeNull();
-    expect($('[data-building="b9"]')!.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-floor-row="f9"]')!.getAttribute('aria-pressed')).toBe('true');
-    const e = card('미리 보기').querySelector('[data-empty="pick-floor"]')!;
-    expect(e.querySelector('[data-scan-start]')!.textContent).toBe('지도 스캔');
-    expect(e.querySelector('[data-scan-start]')!.className).toBe('btnp');
-    expect(e.querySelector('[data-empty-go]')).toBeNull();                                    // 「로봇 탭으로」 없음 · 바로 스캔
-    await click(e.querySelector('[data-scan-start]'));
-    expect($('[data-u7="u7_6_scan"] .head .ttl')!.textContent).toBe('새 지도 · 새 공장 1층');
-    expect(writes()).toHaveLength(2);                                                      // 스캔 화면만 · 로봇 명령 없음
-  });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('W51 관리 「＋ 층」 409 FLOOR_LEVEL_EXISTS = 쉬운 글 · 데모 현장 409 SIM_PLACE_BY_TERRAIN = 서버 글 그대로', async () => {
-    let n = 0;
-    serve(signedIn(KIM, { 'POST /buildings/b1/floors': () => (++n === 1 ? err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') : err(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 장소는 지형 저장으로만 바뀝니다.')) }));
-    await open('#/map'); await toPick(); await click($('[data-seg="관리"]'));
-    await click($$('[data-manage-edit] [role="button"]').find((b) => b.textContent === '＋ 층')!);
-    const f = card('새 층 · 본동');
-    await setVal(field('이름', f), '1층'); await setVal(field('층 번호', f), '1');
-    await click(btn('저장', f));
-    expect(alertText()).toContain(FLOOR_EXISTS);
-    await click(btn('저장', card('새 층 · 본동')));
-    expect(alertText()).toContain('시뮬 장소는 지형 저장으로만 바뀝니다.');
-  });
   it('등록 중에 왼쪽 현장을 누르면 등록을 닫고 그 현장의 지도를 미리 본다', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-add-place]'));
@@ -3085,19 +2536,6 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click($('[data-building="b9"]'));
     expect($('[data-floor-row="f9"]')).not.toBeNull();
   });
-  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
-  it.skip('담당 실기 없음(총괄): 「지도 스캔」 은 막힘 · 누르면 까닭 한 줄 · 보조 「파일 올리기」', async () => {
-    serve(signedIn(KIM)); await open('#/map'); await toPick();
-    await click($('[data-floor-row="f2"]'));
-    const e = card('미리 보기').querySelector('[data-empty="pick-floor"]')!;
-    expect(e.querySelector('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');
-    await click(e.querySelector('[data-scan-start]'));
-    expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
-    expect(e.querySelector('[data-empty-act]')!.textContent).toBe('파일 올리기');
-    // ① 알림 줄은 머리 줄(.head · 88~144 px) 안 흐름 칸: 카드 위 테두리(160 px)를 덮지 않음
-    const note = $('[data-u7-note]')!;
-    expect(note.parentElement!.classList.contains('head')).toBe(true); expect(note.style.position).toBe('static'); expect(note.style.top).toBe('');
-  });
   it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-floor-row="f2"]'));
@@ -3109,7 +2547,7 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
 // W60 판 이름 · 메모 고치기(mai 12:16): 층 줄 「⋯」 · 층 화면 「⋯」 → 같은 칸 · PATCH /map-versions/{id}/meta { label } · 데모 현장도 같음
 describe('지도 탭 — 판 이름 · 메모 고치기(W60)', () => {
   const toPick = async () => { await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
-  const openSheet = async (floor: string) => { await click($(`[data-floor-row="${floor}"] [data-meta-menu] summary`)); await click($(`[data-floor-row="${floor}"] [data-meta-edit]`)); return $('[data-meta-sheet]')!; };
+  const openSheet = async (floor: string) => { await click($(`[data-floor-row="${floor}"] [data-meta-edit]`)); return $('[data-meta-sheet]')!; };
   const nameIn = () => $<HTMLInputElement>('[data-meta-sheet] input')!;
   it('층 줄 ⋯ → 칸 · 저장 = PATCH { label } (앞뒤 빈칸 뺌) · 목록에 새 이름이 바로', async () => {
     serve(signedIn(KIM, { 'PATCH /map-versions/v2/meta': (_q, body) => ({ status: 200, body: { ...V2, ...(body as object) } }) }));

@@ -113,38 +113,7 @@ const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith
 const openMake = async () => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
-  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
-  it.skip('담당 운영자에게만 단추: 총괄·다른 운영자는 숨김', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open();
-      expect($('[aria-label="지도 보기"]')).toBeTruthy();
-      expect($('[data-make-open]')).toBeNull();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open();
-    expect(btn('지도 만들기')).toBeTruthy();
-    expect(btn('새 지도 올리기…')).toBeTruthy();
-  });
 
-  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
-  it.skip('고르기 화면 지도 없는 층 「지도 스캔」(D13 · 담당 운영자만) → 바로 그 층의 시안 u7_6 · 담당 실기 없으면 까닭 한 줄', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
-      expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 실기 없음 = 누르면 까닭 한 줄 · u7_6 안 열림
-      await click($('[data-scan-start]')); expect($('[data-u7="u7_6_scan"]')).toBeNull();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open(); await live(true); await click($('[data-to-chooser]'));
-    expect($('[data-make-robot]')).toBeNull();
-    await click($('[data-floor-row="f2"]')); await click($('[data-scan-start]'));
-    expect(box.querySelectorAll('dialog[open]')).toHaveLength(0);
-    expect(dlg().getAttribute('data-u7')).toBe('u7_6_scan');
-    expect(dlg().querySelector('.head .ttl')!.textContent).toBe('새 지도 · 본동 2층');
-    expect($('[data-chip="floor"]')).toBeNull();
-    expect(dlg().querySelector('[data-chip="robot"] select')).toBeTruthy();
-    expect(off(btn('스캔 시작', dlg()))).toBe(false);
-    expect(posts()).toEqual([]);
-  });
 
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
@@ -634,17 +603,6 @@ describe('지도 만들기 — 창 안에서 조종(11-13 RB-MAP-VIEW-WEB)', () 
     expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
   });
 
-  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
-  it.skip('담당이 아닌 운영자·총괄은 허용된 로봇이어도 창을 열 단추가 없어 조종이 붙지 않는다', async () => {
-    allowed = true;
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => prog('RUNNING')));
-      await open();
-      expect($('[data-make-open]')).toBeNull();
-      expect($('[data-make-drive]')).toBeNull();
-      act(() => root?.unmount()); root = null; box.remove();
-    }
-  });
 });
 
 describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27 RB-MAP-LIVE-WEB)', () => {
