@@ -528,3 +528,26 @@
 /* 리모컨 우선 알약(시안 u11_4 .whyb): 큰 보기는 임무 카드 아래(걷는 중) · 조종 단추 칸 맨 위(리모컨 조종 중) 흐름 칸 */
 .u4 .right[data-u4-zoom] .zdock>.whyb{position:static!important;align-self:center}
 .u4 .ctl:not(.dim) .btn.talk[aria-disabled="true"],.u4 .zdock:not(.dim)>.btn.talk[aria-disabled="true"]{opacity:1}   /* W107(팀장 20:50 말하기 색): 서버에 음성이 없어도 단추 색은 W100(c6ce856e) 전 그대로 · 누르면 까닭 한 줄(frame.css 흐림 .55 를 덮음) · 조종권 없는 흐림(.dim)은 그대로 */
+/* W108 알림 섬 잠깐 펼쳐 보이기(island.tsx peekIsland · W109 같이 씀): 머리 줄 가운데 작은 섬이 펼쳐 글을 보인 뒤 접혀 사라짐(컷 전환 없음) · 섬은 두 판 모두 검정 */
+.u4 .ipeek{position:absolute;left:50%;top:94px;z-index:20;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;box-sizing:border-box;overflow:hidden;white-space:nowrap;height:40px;max-width:900px;padding:0 20px;border-radius:999px;background:#05070a;border:1px solid rgba(255,255,255,.1);box-shadow:0 10px 30px rgba(0,0,0,.45);color:#fff;font-size:14.5px;font-weight:700;pointer-events:none;animation:ipeek 3.6s cubic-bezier(.32,.72,0,1) both}
+.u4 .ipeek>span{animation:ipeekt 3.6s ease both}
+@keyframes ipeek{0%{max-width:120px;height:10px;opacity:0}8%{max-width:120px;height:10px;opacity:1}26%{max-width:900px;height:40px}80%{max-width:900px;height:40px;opacity:1}95%{max-width:120px;height:10px;opacity:1}100%{max-width:120px;height:10px;opacity:0}}
+@keyframes ipeekt{0%,18%{opacity:0}28%,76%{opacity:1}84%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.u4 .ipeek,.u4 .ipeek>span{animation:none}}
+/* W108 받을 로봇 고르기(시안 s6_hand_pick): 줄 = 이름 · 상태 · 배터리 막대 · % · 거리 · 고름 점 */
+.u4 .hpick .hsub{font-size:13px;margin:6px 0 20px}
+.u4 .hpick .hhead,.u4 .hpick .hrow{display:grid;grid-template-columns:84px 64px 1fr 60px 124px 20px;column-gap:12px;align-items:center}
+.u4 .hpick .hhead{padding:0 18px 8px;font-size:11.5px;font-weight:700;opacity:.65}.u4 .hpick .hhead span:nth-child(3){grid-column:span 2}.u4 .hpick .hhead span:nth-child(4){text-align:right}
+.u4 .hpick .hrows{display:flex;flex-direction:column;gap:8px}
+.u4 .hpick .hrow{height:56px;padding:0 16px;box-sizing:border-box;border-radius:12px;background:rgba(255,255,255,.8);border:2px solid transparent;font-size:14px;cursor:pointer}
+.u4 .hpick .hrow>span:nth-child(2){font-size:13px}.u4 .hpick .hpct,.u4 .hpick .hdist{text-align:right;white-space:nowrap}
+.u4 .hpick .hrow.on{border-color:#00c389}
+.u4 .hpick .hrow[data-hand-other]{opacity:.5;cursor:default}
+.u4 .hpick .hrow[aria-disabled="true"]:not([data-hand-other]){cursor:default}
+.u4 .hpick .hbar{height:8px;border-radius:4px;background:rgba(0,0,0,.1);overflow:hidden}.u4 .hpick .hbar i{display:block;height:100%;border-radius:4px;background:#00a877}
+.u4 .hpick .hdot{width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(0,0,0,.35)}.u4 .hpick .hrow.on .hdot{border:5px solid #00c389;background:#fff}
+.u4 .hpick .hbtns{margin-top:10px}.u4 .hpick .hbtns>button:disabled{opacity:.55;cursor:default}
+.u4 .hpick .hfoot{text-align:center;font-size:12.5px;margin:14px 0 0}
+.u4 .hpick .hnone{padding:24px 0;text-align:center;font-weight:700}
+.u4 .modal .hwhy{margin:12px 0 0;font-size:13px;font-weight:700;color:#d93b3b}
+.u4 .endopts>button:disabled{opacity:.5;cursor:default}

@@ -362,6 +362,10 @@ export const EN: Record<string, string> = {
   // W100 로봇 탭 셋째(팀장 11/30 18:59): 임무 흐름 · 조종 끝내기 고르기 · 대기 로봇 단추 · 위치 맞추기 단추 하나
   '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point',
   '멈춘 임무가 없습니다': 'No paused mission',
+  // W108 임무 넘기기
+  '임무 넘기기': 'Hand over', '누구에게 넘길까요?': 'Who takes over the mission?', '대기 중이고 배터리가 넉넉한 로봇만 보입니다': 'Only idle robots with enough battery are shown',
+  '넘겨받을 수 있는 로봇이 없습니다': 'No robot can take over', '다른 지도': 'Other map', '거리': 'Distance', '넘기는 중': 'Handing over', '이 서버는 아직 임무 넘기기를 받지 않습니다': 'This server cannot hand over missions yet',
+  '같은 로봇에는 넘길 수 없습니다': 'Cannot hand over to the same robot', '받을 로봇을 찾을 수 없습니다': 'Receiving robot not found', '이 임무를 넘길 권한이 없습니다': 'You are not allowed to hand over this mission',
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
@@ -1628,6 +1632,19 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // W108 임무 넘기기(screens/u4/handover.tsx)
+  [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],
+  [/^넘기면 (.+) [은는] 충전 자리로 갑니다$/, (m) => `After handing over, ${m[1]} goes to the charger`],
+  [/^(.+) [이가] (.+)[을를] 이어 받았습니다$/, (m) => `${m[1]} took over ${m[2] === '임무' ? 'the mission' : m[2]}`],
+  [/^(.+) 조종권을 쥔 사람만 넘길 수 있습니다$/, (m) => `Only the person driving ${m[1]} can hand over`],
+  [/^(.+)에 넘길 임무가 없습니다$/, (m) => `${m[1]} has no mission to hand over`],
+  [/^(.+) 연결이 끊겨 넘길 수 없습니다$/, (m) => `${m[1]} is offline, cannot hand over`],
+  [/^(.+) 실기 예약 실행이 꺼져 있어 넘길 수 없습니다$/, (m) => `Scheduled runs are off for real robot ${m[1]}, cannot hand over`],
+  [/^(.+) [은는] 다른 일을 하고 있어 넘길 수 없습니다$/, (m) => `${m[1]} is busy, cannot hand over`],
+  [/^(.+) 배터리 (\d+) % 라 넘길 수 없습니다$/, (m) => `${m[1]} battery is ${m[2]} %, cannot hand over`],
+  [/^(.+) 배터리가 모자라 넘길 수 없습니다$/, (m) => `${m[1]} battery is too low, cannot hand over`],
+  [/^(.+) [은는] 다른 지도에 있어 넘길 수 없습니다$/, (m) => `${m[1]} is on another map, cannot hand over`],
+  [/^(.+) 임무를 시작하지 못했습니다$/, (m) => `${m[1]} could not start the mission`],
   // W101 로봇 추가 남은 시간 · 지금 담당
   [/^(\d+:\d\d) 뒤 만료 · 한 번만 씁니다$/, (m) => `Expires in ${m[1]} · one-time use`],
   [/^(.+) \(지금 담당\)$/, (m) => `${m[1]} (current owner)`],

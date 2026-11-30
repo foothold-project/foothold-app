@@ -44,6 +44,8 @@ import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
+import { HAND_GO, HAND_MS, HAND_OFF, HandoverPick, handSay, handoverGone, handoverOff, handoverRows, isHandoverDone, showHandover, type HandRow } from './handover';
+import { IslandPeek } from './island';
 import { ALIGN_AGAIN, ALIGN_NO_RIGHT, ALIGN_STALE, ALIGN_WEAK, ALIGN_WEAK_WHY, AlignPane, WEAK_BELOW, useAlignLost } from './align';
 /** 첫 맞춤 단추 글(W100 · 팀장 18:59: 「지도 위치 맞추기 전」 글과 「지도 위치 맞추기」 단추를 단추 하나로) */
 export const ALIGN_FIRST = '위치 맞추기';
@@ -1316,6 +1318,38 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     else if (paused) runGo('return', let1); else if (live1) returnLive(let1); else say(UNLOCK_WAIT);
     if (zoom) flip(false);
   };
+  // 임무 넘기기(W108 · 팀장 21:32 · 서버 계약 app-lx 21:37): 조종 끝내기 창의 셋째 고름 → 받을 로봇 고르기(같은 창 안). 보내는 동안(최대 약 20 초) 창 잠금.
+  //  200 = 「충전 자리로」 와 같게 바로 lease.release · 섬에 끝 알림. 거절 = 창은 열린 채 까닭 한 줄(release 없음 · 조종권 그대로). 길 없음(옛 서버) = 단추 끔
+  const [hand, setHand] = useState(false), [handBusy, setHandBusy] = useState(false), [handWhy, setHandWhy] = useState('');
+  useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
+  const names = useRef(c.robots); names.current = c.robots;
+  const nameOf = (id: string) => names.current.find((x) => x.id === id)?.name ?? id;
+  const handGo = (to: HandRow) => {
+    if (handBusy) return;
+    setHandBusy(true); setHandWhy('');
+    const mission = runNow && runNow.name !== RUN_NAME_WAIT ? runNow.name : null;
+    api.handover(r.id, { to_robot_id: to.id, lease_id: rt.get(r.id).lease }, HAND_MS, c.cancel).then((body) => {
+      setHandBusy(false); setHand(false); setEndAsk(false);
+      rt.release(r.id); if (zoom) flip(false);
+      showHandover(isHandoverDone(body) ? body : { from_robot_id: r.id, to_robot_id: to.id, scenario_name: mission }, (id) => (id === to.id ? to.name : nameOf(id)));
+    }, (e: ApiFail) => {
+      setHandBusy(false);
+      if (e.code === 'CANCELED') return;
+      if (handoverGone(e)) { setHand(false); return; }   // 고르는 창으로 돌아가 단추가 꺼지고 까닭 한 줄
+      setHandWhy(e.said ? handSay(e.code, e.detail, r.name, to.name, e.message) : e.message);
+    });
+  };
+  // 실시간 넘김 사건(다른 화면에서 넘긴 경우 포함): 이 로봇이 넘긴 쪽 · 받은 쪽이면 같은 섬 알림. 실패는 거절과 같은 문구
+  const handOpen = useRef(false); handOpen.current = hand;
+  useEffect(() => rt.onEvent((e) => {
+    if (e.code === 'RUN_HANDOVER' && isHandoverDone(e.data) && (e.data.from_robot_id === r.id || e.data.to_robot_id === r.id)) showHandover(e.data, nameOf);
+    else if (e.code === 'RUN_HANDOVER_FAILED') {
+      const x = (e.data ?? {}) as { from_robot_id?: unknown; to_robot_id?: unknown; code?: unknown; detail?: unknown };
+      if ((e.robot ?? x.from_robot_id) !== r.id || typeof x.code !== 'string') return;
+      const t = handSay(x.code, x.detail && typeof x.detail === 'object' ? x.detail as Record<string, unknown> : undefined, r.name, typeof x.to_robot_id === 'string' ? nameOf(x.to_robot_id) : '받을 로봇');
+      if (handOpen.current) setHandWhy(t); else say(t);
+    }
+  }), [r.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
   // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
   const lockWhy = lockTag ? lockShort(c, r, holderOf(r), can) : '';
@@ -1343,6 +1377,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</div>}
   </>;
   return <>
+    <IslandPeek />{/* 알림 섬 잠깐 펼쳐 보이기(W108 넘기기 끝 · W109 같이 씀 · island.tsx peekIsland) */}
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
       <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
       <span className="g dk st" data-cell="link">{IC_LINK}{linkMain}<small>{linkSub}</small></span>
@@ -1451,7 +1486,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
             onClick={() => { const g = modeAsk!; setModeAsk(null); if (lentWhy) say(lentWhy); else modeBind.go(() => d.gait.press(g)); }}>{GAITS.find((x) => x.g === modeAsk)!.name} 로 바꾸기</div>
         </div>
       </div></>}
-    {endAsk && <><div className="veil" onClick={() => setEndAsk(false)} />
+    {endAsk && hand && <><div className="veil" onClick={() => { if (!handBusy) setEndAsk(false); }} />
+      <div className="g modal hpick" style={{ width: '640px' }} role="dialog" aria-label={HAND_GO} aria-busy={handBusy || undefined} data-u4-hand>
+        <HandoverPick from={r} rows={handoverRows(r, c.robots, (id) => rt.get(id).state)} busy={handBusy} why={handWhy} back={() => { setHand(false); setHandWhy(''); }} go={handGo} />
+      </div></>}
+    {endAsk && !hand && <><div className="veil" onClick={() => setEndAsk(false)} />
       <div className="g modal" style={{ width: '520px' }} role="dialog" aria-label={END_ASK} data-u4-end-ask>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{END_ASK}</span>
           {/* 팀장 20:18 (3): 고름은 이어 하기 · 충전 자리로 둘 · 「계속 조종」 은 닫기 X(조종 그대로) */}
@@ -1460,7 +1499,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <div className="endopts">
           <button type="button" className="btnp" onClick={() => endWith('resume')} data-u4-end="resume">{END_RESUME}</button>
           {returnOp.on && <button type="button" className="fld" onClick={() => endWith('return')} data-u4-end="return">{END_HOME}</button>}
+          {/* W108 임무 넘기기(옛 「임무 취소」 자리 · 시안 s6_hand_choose) */}
+          <button type="button" className="fld" disabled={!!handoverOff()} onClick={() => { setHandWhy(''); setHand(true); }} data-u4-end="handover">{HAND_GO}</button>
         </div>
+        {handoverOff() && <p className="hwhy" role="status" data-hand-off>{HAND_OFF}</p>}
       </div></>}
     {askNow && <><div className="veil" onClick={restart.close} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="다시 시작 확인" data-u4-restart-ask>

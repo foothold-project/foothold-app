@@ -66,9 +66,14 @@ export const lost = (r: Robot) => !r.online && !r.unknown && r.status != null;
  *  경고 문턱이 주의 이상으로 저장돼 있으면 주의 문턱까지만(서버 robots.attention 과 같은 규칙) */
 const BAT_DEFAULT = { low: 20, critical: 10 };
 let bat = BAT_DEFAULT;
-export function setBatteryLevels(s: { battery_low_pct?: number; battery_critical_pct?: number } | null) {
+/** 임무 넘기기 받을 로봇의 배터리 문턱(W108 · mai 21:44): 조직 설정 run_min_battery_pct(실행 시작 최소 배터리) 초과만. 받기 전 · 칸 없는 옛 서버는 30(서버 넘기기 거절 값과 같음) */
+const HANDOVER_MIN_DEFAULT = 30;
+let handoverMin = HANDOVER_MIN_DEFAULT;
+export const handoverMinBat = () => handoverMin;
+export function setBatteryLevels(s: { battery_low_pct?: number; battery_critical_pct?: number; run_min_battery_pct?: number } | null) {
   const low = s?.battery_low_pct ?? BAT_DEFAULT.low;
   bat = { low, critical: Math.min(s?.battery_critical_pct ?? BAT_DEFAULT.critical, low) };
+  handoverMin = s?.run_min_battery_pct ?? HANDOVER_MIN_DEFAULT;
 }
 /** 상태 표시 하나(03 UX §4): 회색 = 꺼짐, 주황 = 나빠짐, 빨강 = 잠금·끊김 */
 export function robotStatus(r: Robot): { tone: Tone; text: string } {
