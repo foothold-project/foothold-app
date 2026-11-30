@@ -55,6 +55,7 @@ type Gate = 'ok' | 'wait' | 'fault';
 const gateOf = (s: { connection?: string; devices?: readonly Device[] } | null | undefined, mac: boolean): Gate =>
   !s || s.connection !== 'ONLINE' ? 'wait' : bodyFault(s.devices) ? 'fault'
     : mac && (!s.devices?.length || s.devices.some((d) => d.key === 'go2-identity' && d.state === 'MISSING')) ? 'wait' : 'ok';
+export const driveMediaGate = (robot: string, state: Parameters<typeof gateOf>[0]) => gateOf(state, macBody(robot));
 export const driveMediaUrl = (robot: string, ch: DriveCh) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/robots/${encodeURIComponent(robot)}/drive-media/${ch}`;
 
@@ -122,7 +123,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false,
     r.users++;
     return () => { if (!--r.users && EPS.get(robot) === r) EPS.delete(robot); };
   }, [robot]);
-  const gate = gateOf(useLive(robot).state, macBody(robot)), now = useRef(gate);
+  const gate = driveMediaGate(robot, useLive(robot).state), now = useRef(gate);
   now.current = gate;
   useEffect(() => {
     if (!on || simOff) return;

@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+const SIGNAL_PART = 4000;
+const START_TIMEOUT = 20000;
+const FRAME_TIMEOUT = 2000;
+const RETRY = 15000;
+
+function gather(pc: RTCPeerConnection, signal: AbortSignal) {
+  return new Promise<void>((resolve) => {
+    const finish = () => {
+      pc.removeEventListener('icegatheringstatechange', changed);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const changed = () => { if (pc.iceGatheringState === 'complete') finish(); };
+    pc.addEventListener('icegatheringstatechange', changed);
+    signal.addEventListener('abort', finish, { once: true });
+    if (signal.aborted) finish();
+    else changed();
+  });
+}
+
+/** Use the JPEG view until actual video frames arrive and whenever they stall. */
+export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallback: ReactNode; onLive?: (live: boolean) => void }) {
+  const el = useRef<HTMLVideoElement>(null);
+  const [live, setLive] = useState(false);
+  useEffect(() => {
+    onLive?.(live);
+    return () => onLive?.(false);
+  }, [live, onLive]);
+
+  useEffect(() => {
+    const video = el.current;
+    if (!video || typeof RTCPeerConnection === 'undefined') return;
+    let retry: number | undefined;
+    let dispose: () => void = () => {};
+
+    const start = () => {
+      const abort = new AbortController();
+      const protocol = location.protocol === 'https:' ? 'wss' : 'ws';
+      const url = `${protocol}://${location.host}/api/v1/robots/${encodeURIComponent(robot)}/camera-signal`;
+      let ws: WebSocket;
+      try { ws = new WebSocket(url); }
+      catch { retry = window.setTimeout(start, RETRY); return; }
+      let pc: RTCPeerConnection | undefined;
+      let frame: number | undefined;
+      let playing = false;
+      let lastFrame = performance.now();
+      let lastTime = -1;
+      let offered = false;
+      let answered = false;
+
+      const close = () => {
+        abort.abort();
+        window.clearInterval(watch);
+        if (frame !== undefined) video.cancelVideoFrameCallback(frame);
+        ws.onclose = ws.onerror = ws.onmessage = null;
+        if (pc) {
+          pc.ontrack = pc.onconnectionstatechange = null;
+          pc.close();
+        }
+        ws.close();
+        video.srcObject = null;
+      };
+      dispose = close;
+      const failed = () => {
+        if (abort.signal.aborted) return;
+        close();
+        setLive(false);
+        retry = window.setTimeout(start, RETRY);
+      };
+      const seen = () => {
+        if (abort.signal.aborted) return;
+        lastFrame = performance.now();
+        if (!playing) { playing = true; setLive(true); }
+      };
+      const presented = () => {
+        if (abort.signal.aborted) return;
+        seen();
+        frame = video.requestVideoFrameCallback(presented);
+      };
+      const watch = window.setInterval(() => {
+        if (video.srcObject && (!video.requestVideoFrameCallback || document.hidden)
+          && video.readyState >= 2 && video.currentTime !== lastTime) {
+          lastTime = video.currentTime;
+          seen();
+        }
+        if (performance.now() - lastFrame > (playing ? FRAME_TIMEOUT : START_TIMEOUT)) failed();
+      }, 250);
+
+      ws.onclose = ws.onerror = failed;
+      ws.onmessage = async ({ data }) => {
+        if (abort.signal.aborted) return;
+        try {
+          const signal = JSON.parse(data);
+          if (signal.type === 'ready' && !pc && Array.isArray(signal.iceServers)) {
+            const peer = pc = new RTCPeerConnection({ iceServers: signal.iceServers });
+            peer.onconnectionstatechange = () => {
+              if (peer.connectionState === 'failed' || peer.connectionState === 'closed') failed();
+            };
+            peer.ontrack = ({ track }) => {
+              if (abort.signal.aborted || video.srcObject) return;
+              track.addEventListener('ended', failed, { once: true, signal: abort.signal });
+              video.srcObject = new MediaStream([track]);
+              if (video.requestVideoFrameCallback) frame = video.requestVideoFrameCallback(presented);
+              void video.play().catch(failed);
+            };
+            peer.addTransceiver('video', { direction: 'recvonly' });
+            await peer.setLocalDescription(await peer.createOffer());
+            await gather(peer, abort.signal);
+            if (abort.signal.aborted) return;
+            const sdp = peer.localDescription?.sdp;
+            if (!sdp || ws.readyState !== 1) throw new Error('Camera offer unavailable');
+            const offer = JSON.stringify({ type: 'offer', sdp });
+            if (new TextEncoder().encode(offer).length + Math.ceil(offer.length / SIGNAL_PART) > 48000) {
+              throw new Error('Camera offer too large');
+            }
+            for (let start = 0; start < offer.length; start += SIGNAL_PART) {
+              const end = start + SIGNAL_PART;
+              ws.send((end < offer.length ? '+' : '.') + offer.slice(start, end));
+            }
+            offered = true;
+          } else if (signal.type === 'answer' && pc && offered && !answered && typeof signal.sdp === 'string') {
+            answered = true;
+            await pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp });
+          } else failed();
+        } catch {
+          failed();
+        }
+      };
+    };
+    setLive(false);
+    start();
+    return () => { window.clearTimeout(retry); dispose(); };
+  }, [robot]);
+
+  return <>
+    {!live && fallback}
+    <video ref={el} className="dv-video" autoPlay muted playsInline aria-label="카메라" aria-hidden={!live}
+      data-sd-cam={live ? '' : undefined} data-camera-webrtc={live ? 'live' : 'waiting'}
+      style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain',
+        opacity: live ? 1 : 0, pointerEvents: 'none' }} />
+    {live && <span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>}
+  </>;
+}
