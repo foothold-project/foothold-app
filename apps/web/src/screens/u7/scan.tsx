@@ -4,7 +4,7 @@
 import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { batPct } from '../../fake';
+import { batPct, lost as robotLost } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
 import { DriveView, canDrive, useServerDrive } from '../../serverdrive';
@@ -191,7 +191,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 섬 = 가장 중요한 것 하나(W135): 동작 답(취소함 · 실패) → 고르기 까닭 → 시작 안 됨 → 실패 · 끊김 까닭 → 조회 실패 → 스캔 전 로봇 연결 안 됨
   const off0 = !st && !pickShown && !!robot && scanOff(robot);
   // 서버 끊김(serverDown) = 앱 섬 하나만(이 화면 섬은 비움 · W135 mai 04:30)
-  const isle = serverDown ? '' : (m.msg ? m.msg.text : '') || (pickShown ? pickWhy || (!pool.length ? NO_PICK : noLive ? OFF_PICK : '') : '') || (nost && p ? notStartedLine(p) : '') || (failIsle ? failText(p!) : '') || m.poll || (off0 ? OFF_PICK : '');
+  const isle0 = serverDown ? '' : (m.msg ? m.msg.text : '') || (pickShown ? pickWhy || (!pool.length ? NO_PICK : noLive ? OFF_PICK : '') : '') || (nost && p ? notStartedLine(p) : '') || (failIsle ? failText(p!) : '') || m.poll || (off0 ? OFF_PICK : '');
+  // 같은 까닭 한 줄(W145 · GATE 34194de4 · C1): 상태를 받은 뒤 끊긴 로봇은 앱이 「K-01 연결이 끊겼습니다 …」 경고를 풀릴 때까지 띄움 → 이 화면의 「로봇 연결 안 됨」(409 ROBOT_OFFLINE · 고르기 · 스캔 전)은 다시 쓰지 않음
+  const isle = isle0 === OFF_PICK && !!robot && robotLost(robot) ? '' : isle0;
   // 고르기 칸의 「로봇 연결 안 됨」 · 「스캔할 로봇 없음」 은 풀릴 때까지 남는 상태(6 초 뒤 사라지면 회색 줄을 눌러도 같은 글이라 다시 안 뜸 · W135 S1-4 05:06)
   const isleHold = pickShown && (isle === OFF_PICK || isle === NO_PICK);
   useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-scan-isle>{isle}</span> : null);
@@ -277,7 +279,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
+      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
       {!nost && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>}
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>

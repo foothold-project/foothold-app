@@ -164,6 +164,14 @@ describe('W133 (7) 서버 끊김 섬 = 한 줄(GATE R-11)', () => {
     expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중');
     expect(row().querySelector('.isub')).toBeNull();
   });
+  it('W145 · GATE 34194de4 R-11: 조종권 없음 · 1006 · 7 초 뒤 → 섬 아래 「서버 연결 끊김」 · 「입력 0 전달 모름 · 현장 확인」 덧줄 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(1006); }); tick(7000);
+    expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중');
+    const shown = $$('[data-u4-notes] > *').filter((e) => !e.hidden).map((e) => e.textContent ?? '');
+    expect(shown.filter((t) => t.includes('서버 연결 끊김') || t.includes('전달 모름'))).toEqual([]);
+    expect($$('.isle .irow').map((x) => x.textContent ?? '').filter((t) => t.includes('서버 연결 끊김'))).toHaveLength(1);
+  });
   it('조종 중 · 1006 → 「서버 연결 끊김 · 조종 끝」 한 줄 · 따로 끊김 줄 없음', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { latched: false }); }); take();

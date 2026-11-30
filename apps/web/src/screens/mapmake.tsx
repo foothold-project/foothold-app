@@ -54,7 +54,17 @@ export const notStarted = (p: MappingProgress | null | undefined) => !!p && ((p.
   && p.phase !== 'SAVE_REQUESTED' && p.phase !== 'SLAM_SAVED' && !p.times?.save_requested_at && p.error_code !== 'LINK_LOST' && p.error_code !== 'POINTLIO_RESTARTING'));
 /** 섬 한 줄 = 「스캔이 시작되지 않음 · 서버 reason 그대로」(가공 없음 · 없으면 앞말만) */
 export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, (p.reason ?? '').trim().slice(0, 200)].filter(Boolean).join(' · ');
-export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.'));
+/** 에이전트 원본 녹화 꼬리 「(cause, N bytes)」(agent mapping/raw_recording.py reason) 의 cause → 사람이 할 일. 모르는 cause 는 꼬리째 뺌(C2 · GATE 34194de4) */
+const RAW_CAUSE: Record<string, string> = {
+  services_not_owned: '현장에서 로봇 지도 기능 확인', services_unavailable: '현장에서 로봇 지도 기능 확인',
+  free_space_below_10GB: '로봇 저장 공간을 비운 뒤 다시', invalid_topics: '현장에서 로봇 센서 확인', observation_unavailable: '현장에서 로봇 센서 확인',
+};
+/** 서버 · 에이전트 까닭 글에서 개발자 말(밑줄 코드 · bytes 괄호)을 빼고 사람 말만. 한국어 글은 그대로 */
+export const plainReason = (r: string) => r
+  .replace(/\s*\(\s*([A-Za-z0-9_]+)\s*,\s*\d+\s*bytes\s*\)/gi, (_, c: string) => (RAW_CAUSE[c] ? ` · ${RAW_CAUSE[c]}` : ''))
+  .replace(/\s*\([^()]*(?:_|\bbytes\b)[^()]*\)/gi, '')
+  .replace(/\s{2,}/g, ' ').trim();
+export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : plainReason(p.reason ?? '') || '지도를 저장하지 못했습니다.'));
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
   RUN_ACTIVE: '임무 중인 로봇은 스캔할 수 없습니다',
@@ -159,7 +169,8 @@ export const points = (n: number) => (n >= 1e8 ? `${(n / 1e8).toFixed(1)} 억` :
 const WALK: ['elapsed_s' | 'distance_m' | 'point_count', string, (n: number) => string][] = [['elapsed_s', '걸은 시간', clock], ['distance_m', '걸은 거리', meters], ['point_count', '로봇이 모은 점', points]];
 const WALK_KEY = { elapsed_s: 'time', distance_m: 'dist', point_count: 'points' } as const;
 /** given = 이미 받는 그림(지도 탭 시안 u7_6 이 한 번만 받아 여러 칸에 씀) · fill = 시안 칸을 꽉 채우고 줄은 칸 아래에 겹쳐 띄움 */
-export function MapBox({ robot, p, link, given, fill }: { robot: string; p: MappingProgress; link: number; given?: SlamPic; fill?: boolean }) {
+/** cells3d = false: 받은 3D 칸 수를 다른 칸(스캔 화면 3D 칸 머리)이 말하면 이 줄에서 뺌(W145 · GATE 34194de4 · 같은 수 두 번 없음) */
+export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot: string; p: MappingProgress; link: number; given?: SlamPic; fill?: boolean; cells3d?: boolean }) {
   const own = useSlamLive(robot, given ? null : p, link), pic = given ?? own;
   const [lio, setLio] = useState(true), [gl, setGl] = useState(true);
   const gp = obj(p.glim_preview);
@@ -180,7 +191,7 @@ export function MapBox({ robot, p, link, given, fill }: { robot: string; p: Mapp
         <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>GLIM</button></span>
       <span className="lv-note">GLIM 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
-      <span><b>{pic.n.toLocaleString('ko-KR')}</b>받은 3D 칸</span><span><b>{pic.patches.length.toLocaleString('ko-KR')}</b>받은 2D 조각</span></div>
+      {cells3d && <span><b>{pic.n.toLocaleString('ko-KR')}</b>받은 3D 칸</span>}<span><b>{pic.patches.length.toLocaleString('ko-KR')}</b>받은 2D 조각</span></div>
     {/* 걸은 시간 · 거리 · 모은 점은 스캔 화면 왼쪽 칸에만(지도 위 카드에 두 번 보이지 않게 · W70) */}
     {pic.gap && <p className="lv-note" data-gap>이 세션의 3D 칸은 서버에서 처음부터 받을 수 없습니다. 저장한 뒤 다시 열면 전부 보입니다.</p>}
     </div> : <>

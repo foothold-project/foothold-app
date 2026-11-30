@@ -1520,7 +1520,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useLayoutEffect(() => {
     const box = notesBox.current, said = new Set<string>();
     box?.parentElement?.querySelectorAll('.irow .itx').forEach((x) => { for (const y of [x, ...Array.from(x.children), ...Array.from(x.querySelectorAll('b'))]) said.add(noteKey(y.textContent ?? '')); });
-    if (hiddenSaid.current || said.has(noteKey(HIDDEN_STOP(r.name))) || said.has(noteKey(HIDDEN_STOP(r.name, true)))) { said.add(noteKey(SD_NOTE.hidden)); said.add(noteKey(HIDDEN_BACK)); }   // 「그 자리에 세웠습니다」 경고가 있으면 「창이 가려져 조종권을 반납했습니다」 · 「화면을 떠나 있어서 … 돌려놓았습니다」 는 같은 일
+    if (hiddenSaid.current || said.has(noteKey(HIDDEN_STOP(r.name))) || said.has(noteKey(HIDDEN_STOP(r.name, true)))) { said.add(noteKey(SD_NOTE.hidden)); said.add(noteKey(HIDDEN_BACK)); }
+    if (line?.at === 'link' && !mine) said.add(noteKey(SD_NOTE.link));   // 조종권 없이 서버 끊김(GATE 34194de4 R-11): 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음   // 「그 자리에 세웠습니다」 경고가 있으면 「창이 가려져 조종권을 반납했습니다」 · 「화면을 떠나 있어서 … 돌려놓았습니다」 는 같은 일
     let on = false;
     for (const el of Array.from(box?.children ?? [])) {
       const t = noteKey(el.textContent ?? ''), h = noteKey(el.querySelector('[data-note-title]')?.textContent ?? '');

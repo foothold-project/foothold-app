@@ -85,6 +85,8 @@ const btn = (t: string) => [...box.querySelectorAll('button, [role=button]')].fi
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam')).map((c) => c.path.replace('/robots/r-a/slam', ''));
 const isle = () => $('[data-scan-isle]')?.textContent ?? null;
+/** 앱 끊김 경고(App problems · lostText) 줄 수 */
+const appLost = (name: string) => box.textContent!.split(`${name} 연결이 끊겼습니다`).length - 1;
 const busyNote = () => !!$('[data-make-busy]');
 const live = () => { const w = FakeWS.last; if (w) { act(() => w.open()); act(() => w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never))); } };
 async function toScan() {
@@ -166,7 +168,8 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     await act(() => new Promise((r) => setTimeout(r, 3100))); await flush();
     expect(isle()).toBe('취소함');   // W139 S2-3: 「취소함」 은 섬 한 장 시간(TOAST_MS 6 s) 동안 남음(예전 3 s · 실화면 약 2 s)
     await act(() => new Promise((r) => setTimeout(r, 3000))); await flush();
-    expect(isle()).toBe('로봇 연결 안 됨');
+    expect(isle()).toBeNull();   // W145 · GATE 34194de4: 같은 까닭은 앱 끊김 경고 한 줄(「Go2-A 연결이 끊겼습니다 …」 · 풀릴 때까지)
+    expect(appLost('Go2-A')).toBe(1);
     expect(notesText()).not.toContain('로봇이 연결되어 있지 않습니다.');
   }, 15000);
 
@@ -216,6 +219,18 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     await click(btn('스캔 끝내기'));
     expect(isle()).toBe('로봇 연결 안 됨');
     expect(box.textContent).not.toContain('로봇이 연결되어 있지 않습니다.');
+  });
+
+  it('7b. W145 · GATE 34194de4: 스캔 중 로봇이 끊긴 뒤 저장 409 · 취소 → 앱 끊김 경고 한 줄 · 스캔 섬 「로봇 연결 안 됨」 겹치지 않음', async () => {
+    await openWith(RUN(), [R('r-a', 'Go2-A', { status: 'IDLE' } as Partial<RobotSummary>)]);
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
+    expect(appLost('Go2-A')).toBe(1);
+    routes['POST /robots/r-a/slam/save'] = err(409, 'ROBOT_OFFLINE', '로봇이 연결되어 있지 않습니다.');
+    await click(btn('스캔 끝내기'));
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/robots/r-a/slam/save')).toBe(true);
+    expect(isle()).toBeNull();
+    expect(appLost('Go2-A')).toBe(1);
+    expect(box.textContent).not.toContain('로봇 연결 안 됨');
   });
 
   it('8a. 저장 답 기다림 → 그 단추에 회전 표시 · 「요청을 보내는 중」 없음', async () => {
@@ -338,7 +353,8 @@ describe('W135 둘째 판 (mai 04:44 · 04:45)', () => {
     act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
     go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
     expect(go.map((x) => x.textContent)).toEqual(['로봇 연결']);
-    expect(isle()).toBe('로봇 연결 안 됨');
+    expect(isle()).toBeNull();   // W145: 상태를 받은 뒤 끊긴 로봇 = 앱 끊김 경고 한 줄
+    expect(appLost('Go2-A')).toBe(1);
   });
 });
 
@@ -376,8 +392,8 @@ describe('W141 스캔 고르기 칸 다듬기', () => {
     expect([...box.querySelectorAll('[data-scan-pick] [data-scan-act="add"]')].map((x) => x.textContent)).toEqual(['로봇 연결']);
     expect(off(start())).toBe(true);
     await act(() => new Promise((r) => setTimeout(r, 6100))); await flush();
-    expect(isle()).toBe('로봇 연결 안 됨');
-    expect($('[data-scan-isle]')!.getAttribute('data-persist')).toBe('true');
+    expect(isle()).toBeNull();   // W145: 섬 줄은 앱 끊김 경고 하나(data-persist · 풀릴 때까지)
+    expect(appLost('Go2-A')).toBe(1);
   }, 15000);
   it('3. 꺼진 단추(aria-disabled) 커서 = default', () => {
     expect(css()).toContain('.u7 [role=button][aria-disabled=true]{cursor:default}');
