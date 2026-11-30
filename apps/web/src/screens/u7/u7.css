@@ -244,3 +244,20 @@
 .proto.light[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
 .u7[data-u7="u7_upload"] .fh-row .btn{min-height:46px;padding:0 22px;font-size:14px;border-radius:14px}
 .u7[data-u7="u7_upload"] .fh-row .btn.pri{min-width:180px}
+
+/* W70 지도 스캔(u7_6): 로봇 고르기 · 다음 할 일 칸(지도 칸 가운데) · 영상 칸 카메라/라이다 고르기 · 조이스틱(로봇 탭 .stick 꼴) */
+.u7 .u7-scanpick{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:520px;max-height:calc(100% - 140px);overflow:auto;
+ padding:20px;border-radius:20px;display:flex;flex-direction:column;gap:10px}
+.u7 .u7-scanpick .frow{gap:10px;padding:10px 12px;font-size:15px}
+.u7 .u7-scanpick .frow b{flex:1;font-size:15px}
+.u7 .u7-scanpick .btnp,.u7 .u7-scanpick .btns{height:44px;padding:0 18px;font-size:14px;text-decoration:none}
+.u7 .u7-seg{height:28px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}
+.u7 .u7-scancam .stick{z-index:3;touch-action:none;cursor:grab}
+.u7 .u7-scancam .stick::before{content:"";position:absolute;inset:14px;border-radius:50%;border:1px solid rgba(255,255,255,.18)}
+.u7 .u7-scancam .stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
+ background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1);box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 -2px 4px rgba(0,0,0,.15)}
+.u7 .u7-scancam .stick.on{border-color:rgba(0,195,137,.7)}
+.u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}
+.u7 .rcol .stop{cursor:pointer;border-radius:18px}
+.u7 .rcol .btn.drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
