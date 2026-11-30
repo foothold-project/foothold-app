@@ -832,7 +832,7 @@ export function resumeWhyOff(c: Pick<Ctx, 'user'>, r: Robot, holder: Live['holde
 export const noDrive = (c: Pick<Ctx, 'user'>, r: Robot, demo = false) => r.sim === true && !demo && r.demo !== true ? (r.owner !== c.user.id ? c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : '내 담당 시뮬 로봇만 조종할 수 있습니다.' : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
   : r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN' ? '내 담당 로봇만 조종할 수 있습니다.'
   : r.sim === true ? (r.owner !== c.user.id ? CHIEF_NO_TAKE : '로봇이 서버에 연결되어 있지 않습니다.')   // 데모: 총괄 = 서버가 take 를 주지 않음 · 담당 = 연결 끊김(server_drive 는 데모에 늘 거짓이라 「웹 조종 허용」 은 틀린 까닭)
-  : '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.';
+  : !r.online ? '로봇 연결 안 됨' : '웹 조종 꺼짐';   // W133(mai 04:17 · app-lx 04:18): 연결 안 된 실기(에이전트 없음)에 「서버가 허용 안 함」 은 틀린 까닭 · 연결됐을 때만 서버가 막은 것
 /** 풀린 뒤 키를 누른 채면 재개 못 함 */
 /** 「재개」 한 번 누름이 풀림 보고 뒤 resume 까지 이어 가는 상한 */
 export const AUTO_RESUME_MS = 10_000;
@@ -1552,7 +1552,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const leadHeads = new Set([offTag, lostLine, lineTxt, inote ? inote.title : '', d.stopLine?.text ?? ''].filter(Boolean).map((t) => headKey(t as string)));
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
-  const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (stopTag === LATCH_LINE || lockTag === LATCH_LINE)));   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
+  const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (stopTag === LATCH_LINE || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` · ${inote.title}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;

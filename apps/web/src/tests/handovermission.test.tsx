@@ -152,7 +152,7 @@ describe('[reviewer 21:02] 넘겨받기 막을 시험', () => {
     pickR7();
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');   // 빌린 조종이면 열림(서버 막음을 웹이 건너뜀)
-    expect($('[data-u4-drive-why]')!.textContent).toContain('웹 조종을 허용하지 않았습니다');
+    expect($('[data-u4-drive-why]')!.textContent).toContain('웹 조종 꺼짐');   // W133(mai 04:17)
   });
   it('O8 취소 = 아무것도 보내지 않음(rt.release 도 없음)', () => {
     app('u-park', ON, true, '#/drive/r7');

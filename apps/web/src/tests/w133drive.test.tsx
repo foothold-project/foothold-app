@@ -209,3 +209,21 @@ describe('W133b (나) 이름 「조종 시작 / 조종 끝내기」 하나', () 
     expect(drive().textContent).toBe('조종 끝내기');
   });
 });
+describe('W133c 웹 조종 안 되는 까닭 = 로봇 연결 먼저(mai 04:17 · app-lx 04:18)', () => {
+  const OFF = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, online: false } : r));
+  it('연결 안 된 실기(에이전트 없음) → 섬 한 줄 「로봇 연결 안 됨」 · 「웹 조종」 까닭 없음', () => {
+    mount('u-park', OFF); serve('r7');
+    act(() => { push('r7', { connection: 'OFFLINE' }); }); tick(100);
+    click(drive()); tick(100);
+    const all = box.textContent ?? '';
+    expect(all).not.toContain('웹 조종');
+    expect($('.isle')!.textContent).toContain('로봇 연결 안 됨');
+    expect(all.split('로봇 연결 안 됨').length - 1).toBe(1);   // 같은 말 두 곳 금지
+  });
+  it('연결됐는데 서버가 막음 → 「웹 조종 꺼짐」 한 줄', () => {
+    mount('u-park', ROBOTS); serve('r7');
+    click(drive()); tick(100); expect(w.of('lease.take').length).toBe(0);
+    expect($('.isle')!.textContent).toContain('웹 조종 꺼짐');   // 잠금 줄 꼬리든 지나가는 줄이든 섬에 한 번
+    expect((box.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);
+  });
+});

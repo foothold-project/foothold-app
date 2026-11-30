@@ -1376,7 +1376,7 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
     act(() => { w.recv({ ...lease('r7', null), lease_actions: 'none' }); });
     click($('[data-robot-row="r7"]')!);
     click($('[data-u4-drive]')!);
-    expect(text($('[data-u4-why]'))).toBe(CHIEF_NO_TAKE);
+    expect(($('[data-u4-alert]')?.textContent ?? '').split(CHIEF_NO_TAKE).length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
     expect(w.of('lease.take')).toEqual([]);
     act(() => { w.recv({ ...lease('r7', { id: 'u-kim', name: '김OO' }, null), lease_actions: 'none' }); });   // 같은 계정 다른 기기가 쥠(서버는 take 를 주지 않음)
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBeNull();
@@ -1399,14 +1399,14 @@ describe('로봇 탭 · 시뮬 로봇 조종 열림', () => {
     click($('[data-robot-row="r7"]')!);
     expect($('.rail .rcard.on')!.getAttribute('data-robot-row')).toBe('r7');
     const b = $('[data-u4-drive]')!;
-    expect(b.getAttribute('aria-disabled')).toBe('true'); click(b); expect(text($('[data-u4-why]'))).toBe('내 담당 시뮬 로봇만 조종할 수 있습니다.');
+    expect(b.getAttribute('aria-disabled')).toBe('true'); click(b); expect(($('[data-u4-alert]')?.textContent ?? '').split('내 담당 시뮬 로봇만 조종할 수 있습니다.').length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
     expect(w.of('lease.take')).toEqual([]);
   });
   it('실기 Go2 X(서버 허용 없음): 내 것이어도 조종 시작이 꺼짐', () => {
     mount('u-park', ROBOTS); serve('r7');
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
     click($('[data-u4-drive]')!);
-    expect(text($('[data-u4-why]'))).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
     expect(w.of('lease.take')).toEqual([]);
   });
 });

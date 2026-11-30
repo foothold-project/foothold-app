@@ -135,7 +135,7 @@ describe('총괄 = 모든 권한: PC', () => {
     click(fleetRow(box, 'Go2-7'));
     expect($('[data-u4-can]')).toBeNull(); expect(u4().getAttribute('aria-disabled')).toBe('true');
     click(u4()); expect(w.of('lease.take')).toHaveLength(0);
-    expect($('[data-u4-why]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
   });
   it('A9: 총괄은 남 담당 실기도 이름 · 걷기 · 끊기 · 지우기 · 담당 바꾸기를 연다(옛 「2 차」 까닭 줄 없음) · 내가 담당인 실기도 관리', () => {
     mount(false, KIM, '#/fleet'); serve(KIM, 'r3', 'r7', 'ra');

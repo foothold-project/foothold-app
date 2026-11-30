@@ -96,7 +96,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park', ROBOTS); serve('r7');
     expect(can()).toBeNull(); expect(disabled(begin())).toBe(true);
     click(begin()); expect(w.of('lease.take').length).toBe(0);
-    expect($('[data-u4-why]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1);   // W133(mai 04:17): 까닭은 섬 한 곳(잠금 줄 꼬리면 지나가는 줄 없음)
     act(() => root!.unmount()); box.remove();
     mount('u-kim'); serve('r3', 'r7', 'r1');
     expect(can()).toBeNull(); click(begin()); expect(w.of('lease.take').length).toBe(0);
@@ -1112,9 +1112,9 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
     expect($('[data-u4-keys] .khint')).toBeNull();   // 접힘 · 그 자리가 알림 섬 한 몸이면 알림 글(W118)
     expect(box.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBeLessThanOrEqual(1);
-    expect(box.querySelector('.right')!.textContent!.split('서버가 이 로봇의 웹 조종을 허용하지 않았습니다').length - 1).toBe(1);
+    expect(box.querySelector('.right')!.textContent!.split('웹 조종 꺼짐').length - 1).toBe(1);
     expect($('[data-u4-act-why]')).toBeNull();
-    expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
+    expect($('.deck')!.textContent).not.toContain('웹 조종 꺼짐');   // 아래 동작 줄 위 중복 없음
     act(() => root?.unmount()); box.remove();
     mount('u-park', NODRIVE);
     window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -1124,7 +1124,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
   it('4(W95 · GUARD 208d5a68 1 · 2): 정지 잠김 · 웹 조종 허용 안 됨 → 정지 위 까닭 상자 · 꺼진 재개 없음 · 「조종 시작」 만 흐림 · 까닭 글은 한 곳 · 보통 칸 · 큰 보기 모두', () => {
     mount('u-park', NODRIVE); serve('r7');
     act(() => push('r7', { latched: true, stop_applied: false }));
-    const why = '서버가 이 로봇의 웹 조종을 허용하지 않았습니다';
+    const why = '웹 조종 꺼짐';   // W133(mai 04:17)
     const once = () => box.textContent!.split(why).length - 1;   // W111: 까닭은 알림 섬(로봇 탭은 3D 칸 위 · .right 밖)
     expect($('[data-u4-resume-wait]')).toBeNull(); expect($('.vwhy')).toBeNull(); expect($('[data-u4-unlock-off]')).toBeNull();
     expect($('.views .vstop')).not.toBeNull();
@@ -1201,7 +1201,7 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
   });
   it('권한 없음(웹 조종 허용 안 됨): 펼침 글 = 동작 단추와 같은 지금 글', () => {
     mount('u-park', NODRIVE); serve('r7');
-    key('keydown', 'ArrowUp'); expect(peek()).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.'); key('keyup', 'ArrowUp');
+    key('keydown', 'ArrowUp'); expect(($('[data-u4-alert]')?.textContent ?? '').split('웹 조종 꺼짐').length - 1).toBe(1); key('keyup', 'ArrowUp');   // W133(mai 04:17): 잠금 줄 꼬리에 있으면 펼침 글을 또 쓰지 않음 · 섬 한 곳
   });
   it('키 줄 펼침 꼴 없음(알림 섬 한 자리 · GUARD d7ad3456) · 새 글 영어 있음', () => {
     expect(u4css).not.toContain('.keys.peek'); expect(en(PEEK_START)).toBe('Press Start driving first');
