@@ -12,7 +12,7 @@ import { api, expireAuth, voiceFeature, type ApiFail } from '../api';
 import type { User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
-import { Account as AccountDetail, failText, PW_DONE, Settings, TAKEN, tempPassword } from './settings';
+import { Account as AccountDetail, failText, OrgPage, PW_DONE, Settings, TAKEN, tempPassword } from './settings';
 import { PushSettings } from './pushSettings';
 import { NotificationPreferences } from './notification-preferences';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
@@ -29,15 +29,17 @@ export type Page = 'account' | 'users' | 'network' | 'crowd' | 'robot' | 'safety
 export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { logout?: () => void; initial?: Page; pw?: boolean }) {
   const admin = c.user.role === 'ORG_ADMIN', [page, setPage] = useState<Page>(c.initial ?? 'account'), [pw, setPw] = useState(!!c.pw), light = useTheme()[1];
   const at = page === 'demo' ? 'display' : page;
-  // 고른 항목 = page(데모 로봇 표시는 표시 화면을 같이 쓰지만 항목은 따로 고른 것으로 보인다)
-  const ni = (id: string) => ({ className: page === id ? 'ni on' : 'ni', id: `nav-${id}`, role: 'tab', 'aria-selected': page === id, tabIndex: page === id ? 0 : -1,
+  // 고른 항목 = page(데모 로봇 표시는 표시 화면을 같이 쓰지만 항목은 따로 고른 것으로 보인다).
+  // 음성 명령은 왼쪽 항목이 없고 조작 › 음성 카드의 「음성 명령」 으로 들어간다(W54 · 팀장 11:32) → 그동안 조작을 고른 것으로
+  const on = page === 'voice' ? 'controls' : page;
+  const ni = (id: string) => ({ className: on === id ? 'ni on' : 'ni', id: `nav-${id}`, role: 'tab', 'aria-selected': on === id, tabIndex: on === id ? 0 : -1,
     hidden: id === 'users' && !admin, onClick: () => setPage(id as Page) });
   // 고른 항목을 보이는 곳으로(좁은 창). 처음 열 때는 밀지 않는다
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } document.getElementById(`nav-${page}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [page]);
   // 항목 목록 키(WAI-ARIA tabs): 화살표 앞뒤(끝에서 돌아감) · Home · End, 고르면서 초점도 옮긴다. 운영자는 «총괄만» 항목을 건너뛴다(누르면 열리기는 함)
   const key = (e: KeyboardEvent) => {
-    const keys = PAGES.filter((id) => admin || !ADMIN_ONLY.includes(id)), p = PAGES.indexOf(page);
+    const keys = PAGES.filter((id) => admin || !ADMIN_ONLY.includes(id)), p = PAGES.indexOf(on);
     const after = keys.filter((id) => PAGES.indexOf(id) > p), before = keys.filter((id) => PAGES.indexOf(id) < p);
     const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? after[0] ?? keys[0] : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? before[before.length - 1] ?? keys[keys.length - 1]
       : e.key === 'Home' ? keys[0] : e.key === 'End' ? keys[keys.length - 1] : null;
@@ -51,10 +53,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
     {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
-    {at === 'controls' && <Controls openVoiceGuide={() => {
-      setPage('voice');
-      document.getElementById('nav-voice')?.focus();
-    }} />}
+    {at === 'controls' && <Controls admin={admin} cancel={c.cancel} openVoiceGuide={() => setPage('voice')} />}
     {at === 'voice' && <>
       <div className="hd"><span className="ttl">음성 명령</span></div>
       <div className="pane voice-guide-pane" role="region" aria-label="음성 명령" tabIndex={0}
@@ -63,6 +62,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
       </div>
     </>}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
+    {(at === 'robot' || at === 'safety' || at === 'clip') && <OrgPage key={at} page={at} user={c.user} refresh={c.refresh} cancel={c.cancel} />}
     {LEGACY[at] && <>
       <div className="hd"><span className="ttl">{LEGACY[at][0]}</span></div>{/* D23: 「시안 그림이 아직 없어…」 남은 글 뺌 · 칸은 실제 설정 그대로 */}
       <div className="pane u9-legacy" style={{ left: '368px', top: '160px', width: '1528px', height: '896px' }} aria-label={LEGACY[at][0]}>
@@ -71,9 +71,8 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
   </div>;
 }
 
-/** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템): 지금 앱 판(settings.tsx)의 그 묶음을 시안 칸 안에 그린다.
- *  알림 · 조작 시안에 자리가 없는 조직 기준값 · 시뮬 속도 칸은 «로봇» 묶음에 함께 둔다(값 고치기를 잃지 않게) */
-const LEGACY: Record<string, [string, string[]]> = { robot: ['로봇', ['robot', 'alert', 'ctl']], safety: ['안전', ['safety']], clip: ['기록과 클립', ['clip']], system: ['시스템', ['sys']] };
+/** 시안 그림이 없는 묶음 중 아직 지금 앱 판(settings.tsx)을 시안 칸 안에 그리는 것: 시스템. 로봇 · 안전 · 기록과 클립은 u9 판(settings.tsx OrgPage · W54) */
+const LEGACY: Record<string, [string, string[]]> = { system: ['시스템', ['sys']] };
 const ACT_PER = () => more(6, 52), DEV_PER = () => more(8, 76), LOG_PER = () => more(3, 48);   // 줄 높이 = 각 줄 minHeight(최근 활동 52 · 로그인 기기 76 · 바꾼 기록 48)
 const ROLE: Record<string, string> = { ORG_ADMIN: '총괄', OPERATOR: '운영자' };
 /** 내 최근 활동에 보이는 계정 사건(서버 event code) */
@@ -93,7 +92,8 @@ export const resetFail = (f: ApiFail) => (f.status === 404 || f.status === 405) 
   : f.status === 403 ? '총괄만 임시 비밀번호를 다시 발급할 수 있습니다.'
   : f.status === 404 ? '이 사용자를 찾을 수 없습니다. 목록을 새로 받은 뒤 다시 하세요.'
   : f.status === 400 ? '임시 비밀번호는 1 ~ 1024 자로 넣으세요.' : f.message;
-const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
+/** 왼쪽 항목 순서(키 옮기기). 음성 명령은 항목이 없다(조작 › 음성 카드에서 들어감 · W54) */
+const PAGES: Page[] = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'demo', 'system'], ADMIN_ONLY: Page[] = ['users', 'demo'];
 export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: KeyboardEvent) => void }) => <div className="pane nav" onKeyDown={onKey}><h5>나</h5>
   <div {...ni('account')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>계정</div><h5>현장</h5>
   <div {...ni('users')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><path d="M16 3.128a4 4 0 0 1 0 7.744" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><circle cx="9" cy="7" r="4" /></svg>사용자와 권한<span className="only">총괄만</span></div>
@@ -107,7 +107,6 @@ export const Nav = ({ ni, onKey }: { ni: (id: string) => object; onKey?: (e: Key
   <div {...ni('clip')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="18" height="18" x="3" y="3" rx="2" /><path d="M7 3v18" /><path d="M3 7.5h4" /><path d="M3 12h18" /><path d="M3 16.5h4" /><path d="M17 3v18" /><path d="M17 7.5h4" /><path d="M17 16.5h4" /></svg>기록과 클립</div><h5>화면과 조작</h5>
   <div {...ni('controls')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M10 5H3" /><path d="M12 19H3" /><path d="M14 3v4" /><path d="M16 17v4" /><path d="M21 12h-9" /><path d="M21 19h-5" /><path d="M21 5h-7" /><path d="M8 10v4" /><path d="M8 12H3" /></svg>조작</div>
   <div {...ni('display')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>표시</div>
-  <div {...ni('voice')}><svg className="ic" viewBox="0 0 24 24" width="19" height="19"><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>음성 명령</div>
   <div {...ni('demo')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" /><circle cx="12" cy="12" r="3" /></svg>데모 로봇 표시<span className="only">총괄만</span></div><h5>기기</h5>
   <div {...ni('system')}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>시스템</div></div>;
 
@@ -178,18 +177,19 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     return { users, names: Object.fromEntries(robots.map((r) => [r.id, r.name])), seen };
   }, [n]);
   const log = useLoad(() => api.events(new URLSearchParams({ category: 'ACCOUNT', limit: '100' }), cancel), [n]);
-  const users = data.v?.users ?? [], who = Object.fromEntries(users.map((u) => [u.id, u.display_name]));
+  // 표에는 잠기지 않은 계정만(W54 · 팀장 11:32): 판정은 서버 User.locked 하나(이름 목록 없음). 숨긴 계정은 서버에 그대로 · 고치기 창 · 바꾼 기록 이름은 전체에서 찾는다
+  const all = data.v?.users ?? [], users = all.filter((u) => !u.locked), hidden = all.length - users.length, who = Object.fromEntries(all.map((u) => [u.id, u.display_name]));
   const changes = (log.v?.items ?? []).filter((e) => CHANGE.includes(e.code));
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span>
     <p>계정은 총괄과 운영자 두 가지입니다. 권한은 총괄이 가장 넓습니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
-    <div className="ph"><span className="ttl">사용자</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
+    <div className="ph"><span className="ttl">사용자</span>{hidden > 0 && <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-u9-locked-hidden>{`잠긴 계정 ${hidden} 개 숨김`}</span>}<span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
     {data.err && <Why alert>{data.err}</Why>}
     <table className="tbl"><tbody>
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
-      {users.slice(at * 6, at * 6 + 6).map((u) => { const i = users.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
-        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span>{u.locked && <span className="rp" data-u9-locked style={{marginLeft:"6px",color:"#ff4d4f",borderColor:"#ff4d4f"}}>잠김</span>}</td><td className="m">{u.username}</td>
+      {users.slice(at * 6, at * 6 + 6).map((u) => { const i = all.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
+        <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span></td><td className="m">{u.username}</td>
         <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
         <td style={{textAlign:"right"}}>{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
@@ -214,7 +214,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
-  {sel && users.some((u) => u.id === sel) && <EditUser u={users.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
+  {sel && all.some((u) => u.id === sel) && <EditUser u={all.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
     put={() => setN(n + 1)} gone={(t) => { setSel(''); setWhy(t); setN(n + 1); }} />}
   </>;
 }
@@ -521,14 +521,37 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
 }
 
 /** 조작(u9_7). 키 목록은 실제 키 배치(contracts/teleop KEYMAP)대로 · 줄 꼴은 시안 그대로(키 동작은 로봇 탭 몫, 여기서 바꾸지 않음). 켜고 끄는 값 · 조이스틱 · 음성은 앱 · 서버에 아직 없어 잠금 + 까닭 */
-function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
-  const pad = usePad();
+/** 조작 입력 끄기(W54 · 팀장 11:43). 서버 조직 설정 칸(app-lx 11:48: 키보드 · 조이스틱 · 모바일 셋 · 기본 켬 = 그 입력을 받음)의 이름.
+ *  칸 이름 · 꼴이 아직 오지 않아 null = 스위치 잠금 + 까닭. 서버가 칸을 주면 여기 이름만 채우면 스위치가 열린다(값 true = 받음 · 스위치 켬 = 끔) */
+export const INPUT_ON_KEY: Record<'keyboard' | 'joystick' | 'touch', string | null> = { keyboard: null, joystick: null, touch: null };
+export const INPUT_STOP_LINE = '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다';
+export const INPUT_NO_SERVER = '서버에 저장 칸이 아직 없습니다';
+/** 끈 입력으로 이동을 보내 서버가 INPUT_SOURCE_DISABLED 로 거절할 때 보일 글(조종 화면 쪽 표시는 그쪽 몫 · 여기는 글만) */
+export const INPUT_OFF_REFUSED = '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다';
+/** 카드 머리 줄의 「이 입력 끄기」 스위치. 서버 칸이 없으면 잠금(aria-disabled) · 운영자는 총괄만 */
+function InputOff({ kind, org, admin }: { kind: keyof typeof INPUT_ON_KEY; org: ReturnType<typeof useOrgSettings>; admin: boolean }) {
+  const key = INPUT_ON_KEY[kind], v = key ? (org.v as Record<string, unknown> | null)?.[key] : undefined, live = typeof v === 'boolean';
+  const off = live && v === false, can = live && admin;
+  const flip = () => { if (can && !org.busy) void org.save({ [key!]: !v } as Parameters<typeof org.save>[0]); };
+  return <span className="row" style={{gap:"8px"}}><span className="mu2" style={{fontSize:"13px",fontWeight:600}}>이 입력 끄기</span>
+    <span className={`sw${off ? ' on' : ''}${can ? '' : ' lock'}`} role="switch" tabIndex={can ? 0 : -1} aria-checked={off} aria-disabled={!can || undefined} aria-label="이 입력 끄기"
+      title={!live ? INPUT_NO_SERVER : !admin ? ONLY_ADMIN : undefined} data-u9-input-off={kind}
+      onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }} /></span>;
+}
+/** 카드마다 한 줄: 정지는 늘 · (서버 칸 없음 · 총괄만 · 저장 실패 까닭) */
+const inputLine = (kind: keyof typeof INPUT_ON_KEY, org: ReturnType<typeof useOrgSettings>, admin: boolean) => {
+  const key = INPUT_ON_KEY[kind], live = !!key && typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean';
+  const why = !live ? INPUT_NO_SERVER : !admin ? ONLY_ADMIN : org.err;
+  return <div className="why" style={{marginTop:"8px",fontSize:"12.5px"}} data-u9-input-line={kind}>{INPUT_STOP_LINE}{why && <> · <span role={live && admin ? 'alert' : undefined}>{why}</span></>}</div>;
+};
+function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => void; admin: boolean; cancel?: AbortSignal }) {
+  const pad = usePad(), org = useOrgSettings(cancel);
   return <>
   <div className="hd"><span className="ttl">조작</span>
     <p>키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.</p></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:grow(896)}} aria-label="키보드">
     <div className="kb">
-      <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{FIXED_SETTING}</span></div>
+      <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"14px",alignItems:"center"}}>{FIXED_SETTING}<InputOff kind="keyboard" org={org} admin={admin} /></span></div>
       {/* 실제 키 배치(contracts/teleop KEYMAP · 로봇 탭 · 시뮬 · 폰 같은 배치, 팀장 11-28 17:25): 시안 글(←→ 돌기 · ↓ 막힘)과 달라 실제대로 적는다 */}
       <div className="rw" data-keys="ArrowUp KeyW"><span className="keys"><kbd>↑</kbd><kbd>W</kbd></span>
         <div>앞으로<small>누르는 동안 걷습니다</small></div></div>
@@ -550,23 +573,26 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
         <div>AME-2 Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
       <div style={{marginTop:"12px",padding:"12px 20px",borderRadius:"14px",background:"rgba(255,255,255,.04)",border:"1px solid var(--line)"}} data-u9-clash>{/* D23: 키 줄 아홉 + 이 칸이 키보드 칸(896) 밖으로 9 px 넘치던 것 · 위 여백 · 안 여백을 줄임 */}
         <div className="row" style={{gap:"10px",fontSize:"15px",fontWeight:800}}><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>입력이 겹치면</div>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.7}}>정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.</div></div></div></div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.7}}>정지가 이동보다 우선합니다. 리모컨이 앱보다 우선합니다. 한 로봇은 한 번에 입력 하나만 받습니다.</div>
+        {inputLine('keyboard', org, admin)}</div></div></div>
   <div className="pane" style={{left:"1232px",top:"160px",width:"664px",height:"282px"}} aria-label="조이스틱">
-    <div className="ph"><span className="ttl">조이스틱</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{pad ? <span className="okb" data-pad="on">연결됨 · 1 순위</span> : <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-pad="off">연결 안 됨</span>}{FIXED_SETTING}</span></div>
+    <div className="ph"><span className="ttl">조이스틱</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{pad ? <span className="okb" data-pad="on">연결됨 · 1 순위</span> : <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-pad="off">연결 안 됨</span>}{FIXED_SETTING}<InputOff kind="joystick" org={org} admin={admin} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg></span>왼쪽 스틱 이동 · 오른쪽 스틱 돌기</div>
         {/* 시안 밖 · 새로 그림: 시안 「모드 변경도 조이스틱 입력이 우선합니다」 는 아직 아님(스틱 이동 · 돌기만) → 연결된 조이스틱 이름 또는 연결 방법 */}
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-pad-note>{pad ? pad.id.slice(0, 60) : '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.'}</div></div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}} data-pad-note>{pad ? pad.id.slice(0, 60) : '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.'}</div>
+        {inputLine('joystick', org, admin)}</div><svg viewBox="0 0 220 130" style={{width:"220px",height:"130px"}}><path d="M50 20h120a42 42 0 0 1 42 42v8a40 40 0 0 1-72 24l-6-8H86l-6 8a40 40 0 0 1-72-24v-8a42 42 0 0 1 42-42z" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="62" cy="60" r="20" fill="rgba(0,195,137,.18)" stroke="#00c389" strokeWidth="1.6" /><circle cx="62" cy="60" r="7" fill="#00c389" /><circle cx="152" cy="74" r="16" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.4)" strokeWidth="1.6" /><circle cx="152" cy="74" r="6" fill="rgba(255,255,255,.5)" /></svg></div></div>
   <div className="pane" style={{left:"1232px",top:"467px",width:"664px",height:"282px"}} aria-label="음성">
     <VoicePane openVoiceGuide={openVoiceGuide} />
   </div>
   <div className="pane" style={{left:"1232px",top:"774px",width:"664px",height:grow(282)}}>
-    <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{FIXED_SETTING}</span></div>
+    <div className="ph"><span className="ttl">모바일 (폰 터치)</span><span style={{marginLeft:"auto",display:"flex",gap:"14px",alignItems:"center"}}>{FIXED_SETTING}<InputOff kind="touch" org={org} admin={admin} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
       <div style={{flex:1}}>
         <div className="row" style={{gap:"14px",fontSize:"15px",fontWeight:700}}><span className="av2" style={{width:"48px",height:"48px"}}><svg className="ic" viewBox="0 0 24 24" style={{width:"24px",height:"24px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></span>왼쪽 스틱 이동 · 동작 단추</div>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>정지 버튼은 늘 오른쪽 아래에 있습니다.</div></div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>정지 버튼은 늘 오른쪽 아래에 있습니다.</div>
+        {inputLine('touch', org, admin)}</div><svg viewBox="0 0 220 120" style={{width:"220px",height:"120px"}}><rect x="6" y="10" width="208" height="100" rx="18" fill="rgba(255,255,255,.05)" stroke="rgba(255,255,255,.3)" strokeWidth="1.6" /><circle cx="48" cy="76" r="22" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.35)" strokeWidth="1.4" /><circle cx="48" cy="76" r="9" fill="rgba(255,255,255,.7)" /><rect x="166" y="74" width="38" height="28" rx="7" fill="#ff4d4f" /><rect x="166" y="20" width="38" height="46" rx="7" fill="rgba(255,255,255,.08)" stroke="rgba(255,255,255,.25)" /></svg></div></div>
   </>;
 }
 
@@ -575,21 +601,22 @@ function Controls({ openVoiceGuide }: { openVoiceGuide: () => void }) {
 function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
   const on = useVoicePref(), server = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), mic = useMicTest();
   const flip = () => { if (on) mic.up(); voicePref.set(!on); };
+  // 카드 꼴은 옆 조이스틱 · 폰 터치 칸과 같게(W54 · 팀장 11:32): 머리 줄 오른쪽 = 「음성 명령」 쪽으로 가는 단추 + 스위치, 몸 = 왼쪽 글 · 오른쪽 220 px 그림(파형)
   return <>
     <div className="ph"><span className="ttl">음성</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>
+      <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령<svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg></button>
       <span className={`sw${on ? ' on' : ''}`} role="switch" tabIndex={0} aria-checked={on} aria-label="이 기기에서 음성 쓰기" data-u9-voice-sw
         onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }} /></span></div>
     <div className="row" style={{gap:"20px",alignItems:"center"}}>
-      <div style={{flex:1}}>
+      <div style={{flex:1,minWidth:0}}>
         <button type="button" className="btns u9-ptt" disabled={!on} aria-pressed={mic.on} data-u9-ptt={mic.on ? 'listen' : 'idle'}
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
           <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
         <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.</div>
         <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
-      <div className="row u9-wave" aria-hidden="true" style={{gap:"5px",height:"90px",width:"220px",justifyContent:"center"}} data-u9-wave>
+      <div className="row u9-wave" aria-hidden="true" data-u9-wave>
         {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 72)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div></div>
-    <button type="button" className="btns sb" data-open-voice-guide onClick={openVoiceGuide}>음성 명령</button>
   </>;
 }
 

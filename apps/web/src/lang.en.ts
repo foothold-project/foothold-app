@@ -115,6 +115,13 @@ export const EN: Record<string, string> = {
   '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
   '계정': 'Account', '현장': 'Site', '사용자와 권한': 'Users & roles', '총괄만': 'Admin only', '현장 연결': 'Site network', '현장 혼잡 시간': 'Busy hours',
   '로봇과 안전': 'Robots & safety', '안전': 'Safety', '기록과 클립': 'Records & clips', '화면과 조작': 'Display & controls', '조작': 'Controls', '표시': 'Display',
+  // W54 설정 u9: 로봇 · 안전 · 기록과 클립 새 판 · 사용자 표 잠긴 계정 숨김 · 조작 입력 끄기(서버 칸 전 잠금 · INPUT_SOURCE_DISABLED 거절 글)
+  '시뮬 로봇 이름 · 대답 소리 · 조종권과 기준값 · 시뮬 값. 값은 총괄만 바꿉니다.': 'Sim robot names · voice replies · control and thresholds · sim values. Only the lead admin changes values.',
+  '실기 속도 상한과 고정 안전값. 값은 총괄만 바꿉니다.': 'Real robot speed limits and fixed safety values. Only the lead admin changes values.',
+  '사건 영상을 서버에 두는 기간. 값은 총괄만 바꿉니다.': 'How long event videos stay on the server. Only the lead admin changes values.',
+  '시뮬 로봇 · 대답 소리': 'Sim robots · voice replies', '조종권과 기준값': 'Control and thresholds', '시뮬 값': 'Sim values',
+  '이 입력 끄기': 'Turn this input off', '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다': 'Stop (STOP · Space) always works, even for an input that is off',
+  '서버에 저장 칸이 아직 없습니다': 'The server has no field to save this yet', '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다': 'This input is turned off in Settings · Stop always works',
   '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '듣는 중 · 떼면 멈춤': 'Listening · release to stop', '이 기기에서 음성 쓰기': 'Use voice on this device',
   '움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.': 'Movement commands appear once in the notice above before they run. Use the button for an emergency stop.',
   '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.': 'When off, the talk button is hidden in the Robot tab and phone drive.',
@@ -1555,6 +1562,8 @@ const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 로봇 탭 실시간 정보 표(W49 · metrics.tsx Val): 받은 주기 뒤 로봇이 보낸 값
   [/^로봇 쪽 (\d+(?:\.\d+)?(?: (?:Hz|fps))?)$/, (m) => `robot side ${m[1]}`],
+  // 사용자와 권한 표 위(W54 · settingsu9 Users)
+  [/^잠긴 계정 (\d+) 개 숨김$/, (m) => `${m[1]} locked account${m[1] === '1' ? '' : 's'} hidden`],
   // 알림(u9_5) 이상 감지 문턱(settingsu9 spikeText · outlierText)
   [/^(\d+) (분|초) 안에 (\d+) °C 이상 오르면$/, (m) => `Rises ${m[3]} °C or more within ${m[1]} ${m[2] === '분' ? 'min' : 's'}`],
   [/^같은 다리 다른 관절보다 (\d+) °C 이상 높으면$/, (m) => `${m[1]} °C or more above the other joints on the same leg`],

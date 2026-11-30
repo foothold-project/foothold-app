@@ -86,8 +86,8 @@ const tabName = (t: Element) => [...t.childNodes].filter((n) => !(n instanceof E
 const at = () => $('.proto.u9')!.getAttribute('data-u9');
 /** 그 묶음을 연다(이미 열려 있으면 그대로 · 열린 화면의 쓰던 칸을 지우지 않게) */
 const go = async (id: string) => { if (at() !== (id === 'demo' ? 'display' : id)) await click($(`#nav-${id}`)); };
-/** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템)의 지금 판 칸 */
-const legacy = () => $('.pane.u9-legacy')!;
+/** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템)의 칸. W54: 로봇 · 안전 · 기록과 클립은 옛 칸 하나(.u9-legacy)가 아니라 u9 판 .pane 여럿 → 설정 화면 전체에서 찾는다 */
+const legacy = () => $('.proto.u9')!;
 /** 사용자 표 한 줄: [이름, 역할, 아이디, 담당 로봇, 마지막 접속] */
 const users = () => [...card('사용자').querySelectorAll('tr[data-u9-user]')].map((tr) => [tr.querySelector('button')!.getAttribute('aria-label')!.replace(/ 고치기$/, ''),
   ...[...tr.querySelectorAll('td')].slice(1, 5).map((td) => td.textContent)]);
@@ -105,9 +105,11 @@ describe('총괄 — 계정 관리', () => {
     serve(signedIn(KIM));
     await open();
     await go('users');
-    expect(users()).toEqual([['김총괄', '총괄', 'kim', '없음', NO], ['이운영', '운영자', 'lee', '없음', NO], ['박운영', '운영자', 'park', 'r1 · r2', NO], ['최운영', '운영자잠김', 'choi', '없음', NO]]);
-    // 잠김 = 역할 칸 옆 표지(잠긴 계정만), 나 = 내 줄 aria-current
-    expect([...card('사용자').querySelectorAll('tr[data-u9-user]')].map((tr) => [!!tr.querySelector('[data-u9-locked]'), tr.getAttribute('aria-current')])).toEqual([[false, 'true'], [false, null], [false, null], [true, null]]);
+    // W54(팀장 11:32): 잠긴 계정(최운영 · 서버 User.locked)은 표에서 숨기고 숨긴 수만 작게 · 나 = 내 줄 aria-current
+    expect(users()).toEqual([['김총괄', '총괄', 'kim', '없음', NO], ['이운영', '운영자', 'lee', '없음', NO], ['박운영', '운영자', 'park', 'r1 · r2', NO]]);
+    expect([...card('사용자').querySelectorAll('tr[data-u9-user]')].map((tr) => tr.getAttribute('aria-current'))).toEqual(['true', null, null]);
+    expect($('[data-u9-locked-hidden]', card('사용자'))!.textContent).toBe('잠긴 계정 1 개 숨김');
+    expect(sent('PATCH', '/users/o3').concat(sent('DELETE', '/users/o3'))).toEqual([]);   // 숨기기만 · 서버에서 지우거나 바꾸지 않음
   });
 
   it('만들기: 임시 비밀번호를 서버에 보내고 한 번만 보임(닫으면 사라짐)', async () => {
@@ -127,7 +129,7 @@ describe('총괄 — 계정 관리', () => {
     expect(body.temp_password).toMatch(/^[A-HJ-NP-Za-km-np-z2-9]{12}$/);
     expect($<HTMLInputElement>('input[aria-label="임시 비밀번호"]')!.value).toBe(body.temp_password);
     expect(f.textContent).toContain('정운영(jung) 계정을 만들었습니다');
-    expect(users().map((r) => r[0])).toEqual(['김총괄', '이운영', '박운영', '최운영', '정운영']);   // 목록 5명
+    expect(users().map((r) => r[0])).toEqual(['김총괄', '이운영', '박운영', '정운영']);   // 목록 5명 중 잠긴 최운영은 숨김(W54)
     await click(btn('닫기', f));
     expect(box.innerHTML).not.toContain(body.temp_password);
     // 창을 닫으면 만든 계정을 바로 고른다(계정 상세)
@@ -325,8 +327,9 @@ describe('총괄 — 계정 관리', () => {
 describe('설정 묶음(U9-04 시안 배치)', () => {
   const ORG = { ...LIMITS, sim_max_vx: 0.5, sim_min_vx: 0.2, sim_max_vy: 0.3, sim_max_wz: 0.5, sim_key_vx: 0.4, stick_deadzone: 0.1, sim_runner_vx: 0.4, sim_runner_wz: 0.6, lidar_view_m: 12, real_no_fast_server_drive: false };
   const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
-  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '음성 명령', '데모 로봇 표시', '시스템'];
-  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'voice', 'display', 'system'];
+  // W54(팀장 11:32): 음성 명령은 왼쪽 항목이 없고 조작 › 음성 카드 「음성 명령」 으로 들어간다
+  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '데모 로봇 표시', '시스템'];
+  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'display', 'system'];
   /** 그 묶음을 열고 화면 안 이름 있는 칸 */
   const names = async (id: string) => { await go(id); return [...box.querySelectorAll('.proto.u9 input[name]')].map((i) => i.getAttribute('name')); };
   it('시안 묶음 순서(나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기), 처음 계정, 칸 자리: 알림=조직 기준값, 로봇=조종권 · 시뮬 로봇, 안전=속도 제한 · 고정 안전값, 조작=시뮬 값', async () => {
@@ -819,9 +822,8 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     const press = (k: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
     await go('display');
     $<HTMLElement>('#nav-display')!.focus();
-    press('ArrowRight'); expect(sel()).toBe('음성 명령'); expect(document.activeElement?.id).toBe('nav-voice');
+    // W54: 음성 명령 항목 없음(조작 › 음성 카드에서 들어감) → 표시 다음은 (데모 건너뛰고) 시스템
     press('ArrowRight'); expect(sel()).toBe('시스템'); expect(document.activeElement && tabName(document.activeElement)).toBe('시스템');
-    press('ArrowLeft'); expect(sel()).toBe('음성 명령');
     press('ArrowLeft'); expect(sel()).toBe('표시'); expect(document.activeElement && tabName(document.activeElement)).toBe('표시');
     press('Home'); expect(sel()).toBe('계정');
     press('ArrowRight'); expect(sel()).toBe('현장 연결');
@@ -834,7 +836,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     expect(sel()).toBe('데모 로봇 표시');
     press('ArrowRight'); expect(sel()).toBe('시스템');
     await click($('#nav-demo')); $<HTMLElement>('#nav-demo')!.focus();
-    press('ArrowLeft'); expect(sel()).toBe('음성 명령');
+    press('ArrowLeft'); expect(sel()).toBe('표시');
   });
   it('묶음을 고르면 그 항목을 보이는 곳으로 밀어 줌(좁은 화면 가로 한 줄), 처음 열 때는 밀지 않음', async () => {
     const seen: string[] = [];

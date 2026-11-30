@@ -1,6 +1,6 @@
 // 설정 탭(02 F-ST-01·02, 03 UX §5). 묶음은 시안 u9 배치(U9-04, 11-28): 나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기. 조직 값은 서버(05 §8)가 범위·교차 검사,
 // 고치기는 총괄만(운영 관리자는 보기만). 계정 관리(05 §2 /users)·시뮬 로봇 이름(05 §3)은 총괄에게만 보인다(01 AU-04: 권한 없는 기능은 숨김).
-import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
 import { api, expireAuth, type ApiFail } from '../api';
 import { ROLE_NAME, robotName, type Role, type User } from '../fake';
@@ -18,7 +18,7 @@ import { setLang, useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
 import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
-import { Crowd, Network } from './field-settings';
+import { Crowd, Network, Pager, Why, grow } from './field-settings';
 
 const NO_VALUE = '값을 받지 못했습니다';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
@@ -156,7 +156,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
 }
 
 type VoiceOutputMode = 'body' | 'app';
-function VoiceOutput({ org, admin, cancel }: { org: Org; admin: boolean } & Cancel) {
+function VoiceOutput({ org, admin, cancel, u9 }: { org: Org; admin: boolean; u9?: boolean } & Cancel) {
   const en = useLang() === 'en';
   const label = en ? 'Voice reply output' : '대답 소리 출력';
   const selected = org.saved && 'voice_reply_output' in org.saved ? org.saved.voice_reply_output : null;
@@ -183,9 +183,18 @@ function VoiceOutput({ org, admin, cancel }: { org: Org; admin: boolean } & Canc
     { value: 'body', label: en ? 'Robot speaker (default)' : '본체 스피커 (기본)' },
     { value: 'app', label: en ? 'App' : '앱' },
   ];
+  const note = en ? 'Choose where the robot’s replies play when it hears its name or a command.' : '로봇이 이름이나 명령을 들었을 때 대답이 나올 곳을 고릅니다.';
+  // PC 설정 u9(W54): 한 줄(.rw) · 고르기는 줄 오른쪽
+  if (u9) return <section className="u9-sub st-voice-output" aria-label={label}>
+    <div className="rw"><div>{label}<small>{note}</small></div>
+      <span className="r">{value ? <Pick style={{ width: 230 }} label={label} value={value} items={options} disabled={!admin || busy}
+        onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
+        : org.saved && <span className="mu2">{en ? 'Voice reply output is unavailable.' : '서버에 대답 소리 출력 설정이 없습니다.'}</span>}</span></div>
+    <Note msg={message} />
+  </section>;
   return <section className="lv-card st-voice-output" aria-label={label}>
     <h2>{label}</h2>
-    <p className="st-note">{en ? 'Choose where the robot’s replies play when it hears its name or a command.' : '로봇이 이름이나 명령을 들었을 때 대답이 나올 곳을 고릅니다.'}</p>
+    <p className="st-note">{note}</p>
     {value ? <Pick label={label} value={value} items={options} disabled={!admin || busy}
       onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
       : org.saved && <p className="st-note">{en ? 'Voice reply output is unavailable.' : '서버에 대답 소리 출력 설정이 없습니다.'}</p>}
@@ -287,7 +296,8 @@ function useOrg(cancel?: AbortSignal) {
 /** confirm = 실기 값: 저장 전에 바뀌는 값(지금 → 새 값)을 보이고 «이대로 저장»을 한 번 더 받는다.
  *  always = 값이 같아도 보냄(기본 표시값과 저장한 값이 뜻이 다른 칸) · warn = 확인 단계에 보일 되돌릴 수 없는 일 한 줄 */
 type CardProps = { org: Org; admin: boolean; id: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[]; top?: ReactNode } & Cancel;
-function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, always, warn, fields, top, cancel }: CardProps) {
+/** 조직 값 카드 하나의 초안 · 확인 · 저장 · 서버 거절을 칸에 붙이는 일(그리는 꼴과 나눔: 폰 = OrgCard 옛 판, PC 설정 u9 = OrgCardU9 · W54) */
+function useOrgForm({ org, admin, id, model, confirm, always, warn, fields, cancel }: CardProps) {
   const { saved } = org, [draft, setDraft] = useState<Record<string, string | boolean | null>>({});
   const [msg, setMsg] = useState<Msg>(null), [errs, setErrs] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [check, setCheck] = useState<string | null>(null), [warned, setWarned] = useState('');
   const over: Record<string, number | boolean> = (model && saved?.model_overrides?.[model]) || {};
@@ -331,26 +341,36 @@ function OrgCard({ org, admin, id, model, label, note, bad, cap, confirm, always
       if (!Object.keys(at).length) setMsg({ text });
     } finally { setBusy(false); }
   };
+  /** 칸 하나의 aria-describedby(오류 · 총괄만 까닭 · 모델 표) */
+  const desc = (f: Field) => [errs[f.key] && `st-e-${pre}${f.key}`, why, model && `st-o-${pre}${f.key}`].filter(Boolean).join(' ') || undefined;
+  const tail = (f: Field) => errs[f.key] && <span id={`st-e-${pre}${f.key}`} className="fh-msg" role="alert">{errs[f.key]}</span>;
+  const tagText = (f: Field) => <>{own(f) ? '이 모델 값' : `공통 값 사용(${saved?.[f.key] ?? '기본값'}${f.unit ? ` ${f.unit}` : ''})`}{pending(f) && ' · 저장 전'}</>;
+  return { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText };
+}
+
+/** 폰 설정(옛 판 카드). PC 설정 u9 는 OrgCardU9 */
+function OrgCard(p: CardProps) {
+  const { admin, model, label, note, bad, cap, fields, top } = p;
+  const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
   const row = (f: Field) => {
-    const v = shown(f), er = errs[f.key], eid = `st-e-${pre}${f.key}`, desc = [er && eid, why, model && `st-o-${pre}${f.key}`].filter(Boolean).join(' ') || undefined;
+    const v = shown(f), er = errs[f.key], d = desc(f);
     const tags = <>{f.cap && <span className="st-tag cap">시뮬 모드·연결 상한 안에서만</span>}</>;
-    const tail = er && <span id={eid} className="fh-msg" role="alert">{er}</span>;
     if (f.kind === 'switch') return <div key={f.key} className="st-sw-wrap">
       <label className="st-sw"><span>{f.label} {tags}</span>
-        <input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin} aria-describedby={[`st-h-${f.key}`, desc].filter(Boolean).join(' ')} onChange={(e) => edit(f, e.target.checked)} /></label>
-      <span id={`st-h-${f.key}`} className="st-note">{f.hint}</span>{tail}</div>;
+        <input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin} aria-describedby={[`st-h-${f.key}`, d].filter(Boolean).join(' ')} onChange={(e) => edit(f, e.target.checked)} /></label>
+      <span id={`st-h-${f.key}`} className="st-note">{f.hint}</span>{tail(f)}</div>;
     const head = <span className="st-lab">{f.label} <span className="lbl">({range(f)}{f.hint && <>, {f.hint}</>})</span>{tags}</span>;
     if (f.kind === 'range') return <label key={f.key} className="fh-field">{head}
-      <span className="st-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin || simOut(v, '') === NO_VALUE} aria-describedby={desc} onChange={(e) => edit(f, e.target.value)} />
-        <output>{simOut(v, f.unit)}</output></span>{tail}</label>;
+      <span className="st-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin || simOut(v, '') === NO_VALUE} aria-describedby={d} onChange={(e) => edit(f, e.target.value)} />
+        <output>{simOut(v, f.unit)}</output></span>{tail(f)}</label>;
     return <label key={f.key} className="fh-field">{head}
-      <span className="st-unit"><input className="inp" name={f.key} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} readOnly={!admin} aria-describedby={desc}
-        aria-invalid={er ? true : undefined} value={String(v)} onChange={(e) => edit(f, e.target.value)} />{f.unit && <span className="lbl">{f.unit}</span>}</span>{tail}</label>;
+      <span className="st-unit"><input className="inp" name={f.key} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} readOnly={!admin} aria-describedby={d}
+        aria-invalid={er ? true : undefined} value={String(v)} onChange={(e) => edit(f, e.target.value)} />{f.unit && <span className="lbl">{f.unit}</span>}</span>{tail(f)}</label>;
   };
   // 모델 칸: 이 칸 값이 어디서 오는지 + 되돌리기
   const modelRow = (f: Field) => <div key={f.key} className="st-ov-wrap">{row(f)}
     <div className="st-ov">
-      <span id={`st-o-${pre}${f.key}`} className={`st-tag${own(f) ? ' own' : ''}`}>{own(f) ? '이 모델 값' : `공통 값 사용(${saved?.[f.key] ?? '기본값'}${f.unit ? ` ${f.unit}` : ''})`}{pending(f) && ' · 저장 전'}</span>
+      <span id={`st-o-${pre}${f.key}`} className={`st-tag${own(f) ? ' own' : ''}`}>{tagText(f)}</span>
       {admin && own(f) && <button type="button" className="btn" onClick={() => back(f)}>공통으로 되돌리기</button>}
     </div></div>;
   return <section className="lv-card" aria-label={label}>
@@ -590,14 +610,29 @@ export function OwnerSelect({ ops, value, onChange, current }: { ops: ApiUser[];
     onChange={(v) => onChange?.(v)} /></div>;
 }
 
-function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
-  const [list, setList] = useState<RobotSummary[] | null>(null), [sel, setSel] = useState(''), [msg, setMsg] = useState<Msg>(null);
+function Robots({ refresh, cancel, u9 }: { refresh: () => void; u9?: boolean } & Cancel) {
+  const [list, setList] = useState<RobotSummary[] | null>(null), [sel, setSel] = useState(''), [msg, setMsg] = useState<Msg>(null), [pg, setPg] = useState(0);
   // 시뮬 로봇만(데모는 simulation=true 여도 데모 · 종류 판정은 fleetKind 하나 · D23)
   const load = () => api.robots('all', cancel).then((l) => setList(l.filter((r) => fleetKind(r.simulation, r.demo) === 'sim')), (e: ApiFail) => setMsg({ text: e.message }));
   useEffect(() => { load(); }, []);
   // 바꾼 뒤에는 이 목록과 관제·조종 목록(App)을 함께 다시 받는다
   const changed = () => { load(); refresh(); };
   const cur = list?.find((r) => r.id === sel);
+  const gone = (text: string) => { setSel(''); setMsg({ text, ok: true }); changed(); };
+  // PC 설정 u9(W54): 줄(.rw)마다 로봇 하나 · 누르면 그 줄이 이름 칸으로 바뀐다 · 칸에 다 안 들어가면 쪽으로 넘김
+  if (u9) {
+    const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
+    return <section className="u9-sub" aria-label="로봇">
+      <div className="ph"><span className="ttl">시뮬 로봇{list ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
+      <p className="mu2 u9-note" data-real-note>실기 로봇은 운영 관리자가 폰의 «+ 로봇 연결하기 › 새 로봇 추가»로 연결합니다. 실기 상태·담당은 «로봇» 탭에서 봅니다.</p>
+      {list && !list.length && <Why>시뮬 로봇이 없습니다. «시뮬» 탭에서 띄우면 여기에 보입니다.</Why>}
+      {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
+        {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} u9 />
+          : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
+            <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><span className="mu2">{r.owner?.display_name ?? '담당 없음'}</span><span className="r mu2">이름 바꾸기</span></button>}</li>)}</ul>}
+      <Note msg={msg} />
+    </section>;
+  }
   return <>
     <section className="lv-card" aria-label="로봇">
       <h2>시뮬 로봇{list ? ` (${list.length})` : ''}</h2>
@@ -608,11 +643,11 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
           <KindIcon kind="sim" /><b style={WRAP}>{robotName(r)}</b><span className="fh-grow">{r.owner?.display_name ?? '담당 없음'}</span></button></li>)}</ul>}
       <Note msg={msg} />
     </section>
-    {cur && <RobotEdit key={cur.id} r={cur} cancel={cancel} changed={changed} gone={(text) => { setSel(''); setMsg({ text, ok: true }); changed(); }} />}
+    {cur && <RobotEdit key={cur.id} r={cur} cancel={cancel} changed={changed} gone={gone} />}
   </>;
 }
 
-function RobotEdit({ r, changed, gone, cancel }: { r: RobotSummary; changed: () => void; gone: (text: string) => void } & Cancel) {
+function RobotEdit({ r, changed, gone, cancel, close, u9 }: { r: RobotSummary; changed: () => void; gone: (text: string) => void; close?: () => void; u9?: boolean } & Cancel) {
   const [name, setName] = useState(r.name), [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false);
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -625,6 +660,12 @@ function RobotEdit({ r, changed, gone, cancel }: { r: RobotSummary; changed: () 
     catch (err) { if ((err as ApiFail).status === 404) return gone(ROBOT_GONE); setMsg({ text: robotFail(err) }); }
     finally { setBusy(false); }
   };
+  if (u9) return <section className="u9-redit" aria-label="로봇 설정">
+    <form className="rw" onSubmit={save} noValidate><KindIcon kind="sim" />
+      <span className="inp"><input name="name" aria-label="로봇 이름" maxLength={128} value={name} autoFocus onChange={(e) => setName(e.target.value)} /></span>
+      <button type="submit" className="btnp sb" disabled={busy}>저장</button><button type="button" className="btns sb" onClick={close}>닫기</button></form>
+    {msg ? <Note msg={msg} /> : <p className="mu2 u9-note">담당·끝내기는 «시뮬» 탭(시뮬 관리자)에서 합니다.</p>}
+  </section>;
   return <section className="lv-card" aria-label="로봇 설정">
     <div className="fh-row"><h2 className="fh-grow" style={WRAP}>{robotName(r)}</h2><span className="lbl">{r.model}</span></div>
     <form className="fh-form" onSubmit={save} noValidate>
@@ -633,4 +674,111 @@ function RobotEdit({ r, changed, gone, cancel }: { r: RobotSummary; changed: () 
     </form>
     <Note msg={msg} />
   </section>;
+}
+
+// ── PC 설정 u9 판의 로봇 · 안전 · 기록과 클립(W54 · 팀장 11:32 「새 앱에 맞춰 다시」). 옛 lv-card 폼 대신 u9 판 부품(.pane · .ph · .rw · .inp · .sw · .btnp · .only).
+// 값 · 저장 끝점(PATCH /org/settings · PATCH /robots/{id}) · 확인 단계 · 총괄만 규칙은 위 useOrgForm · Robots · VoiceOutput 그대로 ──
+const ROBOT_PER = 3;
+/** 글 마디 하나로 따로 둬 영어 사전(lang.en.ts)이 맞게 */
+const CAP_TAG = '시뮬 모드·연결 상한 안에서만';
+/** 조직 값 카드 u9 꼴. frame 이 있으면 그 자리의 .pane, 없으면 .pane 안 작은 묶음(머리 줄 + 줄) */
+function OrgCardU9(p: CardProps & { frame?: CSSProperties; foot?: ReactNode }) {
+  const { admin, model, label, note, bad, cap, fields, frame, foot } = p;
+  const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
+  const ctl = (f: Field) => {
+    const v = shown(f), er = errs[f.key], d = desc(f);
+    if (f.kind === 'switch') return <span className="u9-swbox"><input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin}
+      aria-describedby={[`st-h-${f.key}`, d].filter(Boolean).join(' ')} onChange={(e) => edit(f, e.target.checked)} /><span className={`sw${v === true ? ' on' : ''}${admin ? '' : ' lock'}`} aria-hidden="true" /></span>;
+    if (f.kind === 'range') return <span className="u9-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin || simOut(v, '') === NO_VALUE} aria-describedby={d} onChange={(e) => edit(f, e.target.value)} />
+      <output>{simOut(v, f.unit)}</output></span>;
+    return <span className={`inp u9-num${er ? ' bad' : ''}`}><input name={f.key} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} readOnly={!admin} aria-describedby={d}
+      aria-invalid={er ? true : undefined} value={String(v)} onChange={(e) => edit(f, e.target.value)} />{f.unit && <span className="u9-unit">{f.unit}</span>}</span>;
+  };
+  // 줄: 이름 · 범위와 기본(작게) · 모델 표 / 오른쪽 칸. 모델 칸에서 덮어쓴 값은 «공통으로 되돌리기» 를 칸 앞에
+  const row = (f: Field) => <div key={f.key} className="rw u9-f" data-f={f.key}>
+    <label className="u9-lab">
+      <div className="u9-txt"><span className="u9-name">{f.label}{model && <span id={`st-o-${pre}${f.key}`} className={`rp u9-tag${own(f) ? ' lead' : ''}`}>{tagText(f)}</span>}</span>
+        {f.kind === 'switch' ? <small id={`st-h-${f.key}`}>{f.hint}</small>
+          : <small>{range(f)}{f.hint && <> · {f.hint}</>}{f.cap && <> · {CAP_TAG}</>}</small>}{tail(f)}</div>
+      <span className="r">{ctl(f)}</span></label>
+    {model && admin && own(f) && <button type="button" className="btns sb" onClick={() => back(f)}>공통으로 되돌리기</button>}
+  </div>;
+  const head = <div className="ph"><span className="ttl">{label}</span>{bad && <span className="rp u9-bad">{bad}</span>}<span className="only">총괄만</span>{cap && <span className="rp u9-tag">{CAP_TAG}</span>}
+    <span className="u9-act">{!admin && <span id={why} className="mu2 u9-orgwhy" data-why>{NO_EDIT}</span>}
+      {saved && check !== null && <button type="button" className="btns sb" onClick={() => setCheck(null)}>취소</button>}
+      {saved && <button type="submit" className="btnp sb" disabled={!admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>}</span></div>;
+  const lead = note && <p className="mu2 u9-note">{note}</p>;
+  return <section className={frame ? 'pane u9-org' : 'u9-sub'} style={frame} aria-label={label} data-u9-org={p.id}>
+    {saved ? <form onSubmit={save} noValidate>{head}{lead}
+      {check !== null && <p className="why u9-check" role="status" data-save-check>바뀌는 값: {check}</p>}
+      {check !== null && warned && <p className="why u9-warn" role="alert" data-save-warn>{warned}</p>}
+      {fields.map(row)}</form> : <>{head}{lead}</>}
+    <Note msg={msg} />
+    {foot}
+  </section>;
+}
+
+export type OrgPageId = 'robot' | 'safety' | 'clip';
+/** 설정 u9 의 로봇 · 안전 · 기록과 클립 화면(1920 × 1080 무대 자리). 알림 · 조작 시안에 칸 자리가 없는 조직 기준값 · 시뮬 값은 «로봇» 에 둔다(전과 같음) */
+export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user: User; refresh: () => void; cancel?: AbortSignal }) {
+  const admin = user.role === 'ORG_ADMIN', org = useOrg(cancel);
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties, foot?: ReactNode) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} foot={foot} {...p} />;
+  const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
+  const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
+  const modelName = SIM_MODELS.find(([id]) => id === model)?.[1];
+  const err = org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>;
+  if (page === 'robot') {
+    const top = admin ? 404 : 188;   // 왼쪽 위 칸: 총괄 = 시뮬 로봇 + 대답 소리, 운영자 = 대답 소리만
+    const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
+      {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, note: '모드·연결별 상한 안에서 적용합니다. 조직 설정으로 상한을 넓히지는 않습니다.', fields: SIM_CAP })}
+      {card({ id: 'siminput', model: m, label: '조종 입력·임무 실행기', fields: SIM_INPUT })}
+      {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
+    </div>;
+    return <>
+      <div className="hd"><span className="ttl">로봇</span><p>시뮬 로봇 이름 · 대답 소리 · 조종권과 기준값 · 시뮬 값. 값은 총괄만 바꿉니다.</p>{err}</div>
+      <div className="pane u9-org" style={{ left: 368, top: 160, width: 744, height: top - 24 }} aria-label="시뮬 로봇 · 대답 소리">
+        {admin && <Robots refresh={refresh} cancel={cancel} u9 />}
+        <VoiceOutput org={org} admin={admin} cancel={cancel} u9 />
+      </div>
+      <div className="pane u9-org" style={{ left: 368, top: 160 + top, width: 744, height: grow(896 - top) }} aria-label="조종권과 기준값">
+        {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
+        {card({ id: 'org', label: '조직 기준값', note: '실기·시뮬 모두에 쓰는 값. 저장하면 다음 실행부터 적용.', fields: COMMON })}
+      </div>
+      <div className="pane u9-org u9-sim" style={{ left: 1136, top: 160, width: 760, height: grow(896) }} aria-label="시뮬 값">
+        <div className="ph"><span className="ttl">시뮬 값</span><span className="u9-act"><span className="seg2 u9-seg" role="group" aria-label="값을 고칠 모델">
+          {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" className={model === id ? 'on' : ''} aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}</span></span></div>
+        <p className="mu2 u9-note">{modelName ? `${modelName} 모델이 돌 때만 공통 값 대신 씁니다. 안 바꾼 칸은 공통 값을 따릅니다.` : '모든 모델의 기본값입니다. 모델을 고르면 그 모델에서만 쓸 값을 정할 수 있습니다.'}</p>
+        {simCards('')}
+        {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
+      </div>
+    </>;
+  }
+  if (page === 'safety') return <>
+    <div className="hd"><span className="ttl">안전</span><p>실기 속도 상한과 고정 안전값. 값은 총괄만 바꿉니다.</p>{err}</div>
+    {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: '로봇 쪽 상한보다 높게 넣어도 로봇 상한까지만. 0은 그 축을 끕니다. 폰 막대 끝은 실효 상한이며, 서버 경유 고정 명령이 상한을 넘으면 비활성·STOP 거절합니다.', fields: REAL },
+      { left: 368, top: 160, width: 1040, height: grow(896) },
+      <div className="u9-info" data-u9-real-table><div className="row u9-infoh"><svg className="ic" viewBox="0 0 24 24" style={{ width: '19px', height: '19px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>서버 경유 고정 명령표</div>
+        <p className="mu2">앞뒤 1.5 m/s, 옆걸음 1.0 m/s. 컴퓨터는 항상 {REAL_CAPS.real_max_wz} 라디안/초로 회전을 요청하므로 회전 상한을 이보다 낮추면 컴퓨터 회전 단추가 꺼집니다. {RAMP} 폰 실효 상한은 연결한 로봇의 조종 화면에서 확인하세요.</p></div>)}
+    <section className="pane u9-org" style={{ left: 1432, top: 160, width: 464, height: grow(896) }} aria-label="고정 안전값">
+      <div className="ph"><span className="ttl">고정 안전값</span><span className="u9-act"><span className="rp">바꾸려면 별도 승인(보기만)</span></span></div>
+      <p className="mu2 u9-note">로봇·서버 코드에 묶인 값. 화면에서는 보기만 합니다.</p>
+      <div className="rw"><div>입력이 끊기면 정지</div><span className="r">0.3초 뒤</span></div>
+      <div className="rw"><div>로봇 출력 마감</div><span className="r">0.30초</span></div>
+      <div className="rw"><div>실기 서버 경유 조종</div><span className="r">담당·연결·전체 스위치</span></div>
+    </section>
+  </>;
+  const clipFrame = { left: 368, top: 160, width: 1040, height: 300 };
+  return <>
+    <div className="hd"><span className="ttl">기록과 클립</span><p>사건 영상을 서버에 두는 기간. 값은 총괄만 바꿉니다.</p>{err}</div>
+    {org.saved && org.saved.clip_retention_days == null
+      ? <section className="pane u9-org" style={clipFrame} aria-label="클립 보관 기간">
+        <div className="ph"><span className="ttl">클립 보관 기간</span></div>
+        <div className="rw" data-later><div><b>클립 보관 기간</b><small data-why>서버에 값 없음. 클립을 며칠 보관할지 서버가 값을 주면 여기서 바꿉니다.</small></div></div></section>
+      : card({ id: 'clip', label: '클립 보관 기간', note: CLIP_NOTE, fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) }, clipFrame)}
+    <section className="pane u9-org" style={{ left: 1432, top: 160, width: 464, height: 300 }} aria-label="기록에서 클립 보기">
+      <div className="ph"><span className="ttl">기록에서 클립 보기</span></div>
+      <p className="mu2 u9-note">기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.</p>
+      <a className="btns sb u9-link" href="#/history">기록으로 가기</a>
+    </section>
+  </>;
 }

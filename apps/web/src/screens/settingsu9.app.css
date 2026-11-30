@@ -79,3 +79,62 @@
 .u9 .u9-legacy .btn:disabled,.u9 .fh-push-settings .btn:disabled{opacity:.5}
 .proto.light.u9 .u9-legacy .btn,.proto.light.u9 .fh-push-settings .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
 .proto.light.u9 .u9-legacy .btn.pri{background:#18A07E;border-color:transparent;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
+/* W54 로봇 · 안전 · 기록과 클립 = u9 판(settings.tsx OrgPage · OrgCardU9). 칸 · 줄 · 스위치 · 단추는 시안 .pane · .ph · .rw · .inp · .sw · .btnp 그대로, 여기는 자리 맞춤만 */
+.u9 .u9-act{margin-left:auto;display:flex;gap:10px;align-items:center}
+.u9 .u9-note{font-size:13px;font-weight:600;line-height:1.55;margin:-8px 0 12px}
+.u9 .u9-sub+.u9-sub{margin-top:18px}
+.u9 .u9-sub .ph{margin-bottom:12px}
+.u9 .u9-sub .ph .ttl{font-size:16.5px}
+.u9 .u9-org .fh-msg{font-size:13px;font-weight:700;margin-top:8px}
+.u9 .u9-org .rw .fh-msg{display:block;margin-top:4px}
+.u9 .u9-orgwhy{font-size:12.5px;font-weight:600}
+.u9 .u9-orgerr{color:#ff4d4f}
+.u9 .u9-f{min-height:58px}
+.u9 .u9-f .u9-lab{display:contents}
+.u9 .u9-f .u9-txt{flex:1;min-width:0;padding:7px 0}
+.u9 .u9-f>.btns{order:1}
+.u9 .u9-f .u9-lab .r{order:2}
+.u9 .u9-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.u9 .u9-tag{height:22px;padding:0 8px;font-size:12px}
+.u9 .u9-bad{height:24px;padding:0 9px;font-size:12px;color:#f2b705;border-color:rgba(242,183,5,.45);background:rgba(242,183,5,.1)}
+.u9 .u9-num{height:42px;width:150px;padding:0 12px;gap:6px}
+.u9 .u9-num input{text-align:right;font-weight:800}
+.u9 .u9-unit{font-size:13px;font-weight:700;color:var(--mu2);white-space:nowrap}
+.u9 .u9-rng{display:flex;align-items:center;gap:12px}
+.u9 .u9-rng input{width:200px;accent-color:#00c389}
+.u9 .u9-rng output{width:92px;text-align:right;font-weight:800;font-size:14px}
+.u9 .u9-swbox{position:relative;display:inline-flex}
+.u9 .u9-swbox input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.u9 .u9-swbox input:disabled{cursor:default}
+.u9 .u9-swbox input:focus-visible+.sw{outline:2px solid var(--pr3);outline-offset:2px}
+.u9 .u9-check{color:#f2b705;font-size:13px;margin:0 0 6px}
+.u9 .u9-warn{color:#ff4d4f;font-size:13px;margin:0 0 6px}
+.u9 .u9-sim{overflow:auto}
+.u9 .u9-seg button{height:34px;padding:0 14px;border-radius:10px;display:flex;align-items:center;font-size:13.5px;font-weight:700;color:var(--mu2)}
+.u9 .u9-seg button.on{background:#ffffff;color:#000000}
+.proto.light.u9 .u9-seg button.on{background:#1F2421;color:#FFFFFF}
+.u9 .u9-list{list-style:none}
+.u9 .u9-pickrow{width:100%;min-height:56px;gap:12px;text-align:left}
+.u9 .u9-pickrow .r{font-size:13px;font-weight:600}
+.u9 .u9-redit .rw{min-height:56px;gap:10px}
+.u9 .u9-redit .inp{flex:1;height:42px}
+.u9 .u9-redit .u9-note{margin:4px 0 0}
+.u9 .u9-info{margin-top:18px;padding:14px 20px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.u9 .u9-info .u9-infoh{gap:10px;font-size:15px;font-weight:800}
+.u9 .u9-info p{font-size:13.5px;font-weight:600;margin-top:8px;line-height:1.7}
+.u9 .u9-link{display:inline-flex;width:max-content}
+.proto.light.u9 .u9-info{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u9 .u9-num,.proto.light.u9 .u9-redit .inp{background:#FFFFFF;border-color:#DCE0DE;box-shadow:none;color:#1F2421}
+.proto.light.u9 .u9-bad{color:#1F2421;border-color:#D9A21F;background:rgba(217,162,31,.14)}
+.proto.light.u9 .u9-rng input{accent-color:#18A07E}
+.u9 .u9-sim .u9-f{min-height:50px}
+.u9 .u9-sim .u9-f .u9-txt{padding:4px 0}
+.u9 .u9-sim .u9-sub+.u9-sub{margin-top:12px}
+.u9 .u9-sim .u9-sub .ph{margin-bottom:8px}
+.u9 .u9-sim .u9-sub .u9-note{margin:-4px 0 8px}
+/* W54 조작 · 음성 카드: 파형을 옆 칸 그림(220 px · 둥근 틀 · 옅은 채움 · 흰 선 .3)과 같은 틀 안에 */
+.u9 .u9-wave{flex:none;gap:5px;width:220px;height:120px;justify-content:center;border-radius:18px;background:rgba(255,255,255,.05);border:1.6px solid rgba(255,255,255,.3)}
+.proto.light.u9 .u9-wave{background:rgba(31,36,33,.06);border-color:#5E6662}
+.proto.light.u9 .u9-wave i{background:#18A07E!important}
+.u9 .u9-link{text-decoration:none}
+.u9 .kb .rw{min-height:76px}   /* W54: 키보드 칸 아래 「정지는 늘」 한 줄 자리 */
