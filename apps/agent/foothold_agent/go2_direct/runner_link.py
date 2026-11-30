@@ -22,7 +22,8 @@ RESULTS = frozenset({'STARTED', 'IGNORED', 'ACCEPTED'})
 PHASES = frozenset({'high', 'acquiring', 'standing_up', 'policy', 'sitting', 'dog_sitting', 'moving',
                     'damping', 'returning', 'recovering', 'unknown'})
 REASONS = frozenset({'phase', 'remote', 'busy', 'not_stopped', 'stopped', 'stale'})
-# 정책 중 어느 저수준 정책인지 (칩 start · ame2, lead 11/30 23:29). 칸이 없으면 옛 실행기 = START 하나뿐 (None).
+# 정책 중 어느 저수준 정책인지 (칩 start · ame2, lead 11/30 23:29). 칸이 없거나 모르는 이름이면 None (모름, 팀장 12/01 00:30).
+# 모르는 이름은 그 칸만 버리고 응답의 나머지 (stopped · 요청 회신) 는 받는다 (reviewer).
 POLICIES = frozenset({'start', 'ame2'})
 TOKEN_FILE = '/tmp/foothold-start-app.token'   # runner_cpp app_input.hpp app_token_path
 
@@ -40,6 +41,7 @@ class RunnerLink:
         self._sent = OrderedDict()   # seq -> request_id (키 묶음만 · 응답 짝 확인용)
         self._acks = []
         self._status = None
+        self._unknown_policy = None   # 마지막으로 기록한 모르는 정책 이름 (바뀔 때만 다시 기록)
         self._stop_id = 0     # 보낸 STOP 중 가장 새 번호 (그보다 옛 해제는 보내지 않는다)
         self._token = None    # ((st_dev, st_ino, st_mtime_ns), 값)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -126,11 +128,18 @@ class RunnerLink:
             stopped = msg['stopped']
             reason, request_id, policy = msg.get('reason'), msg.get('request_id'), msg.get('policy')
             if (type(seq) is not int or result not in RESULTS or phase not in PHASES or type(remote) is not bool
-                    or type(stopped) is not bool or (reason is not None and reason not in REASONS)
-                    or (policy is not None and policy not in POLICIES)):
+                    or type(stopped) is not bool or (reason is not None and reason not in REASONS)):
                 return
         except (ValueError, TypeError, KeyError):
             return
+        if policy is not None and not (type(policy) is str and policy in POLICIES):   # list · dict 도 모름으로
+            unknown = policy if isinstance(policy, str) and len(policy) <= 32 else '?'
+            if unknown != self._unknown_policy:
+                import logging
+                logging.getLogger(__name__).warning('GO2_GAIT_UNKNOWN policy=%r', unknown)
+            self._unknown_policy, policy = unknown, None
+        else:
+            self._unknown_policy = None
         with self._lock:
             if seq > self._seq:
                 return   # 보낸 적 없는 번호
