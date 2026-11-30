@@ -10,7 +10,7 @@ from uuid import uuid4
 
 import pytest
 
-from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES, RawRecorder
+from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES, RUN_MIN_FREE_BYTES, RawRecorder
 from test_slam_mapping import CLOUD, FRONTEND, cloud, command, pose, runtime, wait_for
 
 
@@ -118,15 +118,89 @@ def test_low_free_space_skips_before_session_directory(recorder):
     assert not list(Path(rec.env['FH_MAPPING_RAW_RECORD_DIR']).iterdir())
 
 
-def test_cap_stops_only_recorder_and_does_not_restart(recorder):
+def test_2gb_rolls_over_to_next_part_and_keeps_recording(recorder):
+    """팀장 11/30 13:22: 2 GB 에서 멈추지 않고 다음 조각 파일로 이어 쓴다 (ros2 bag --max-bag-size)."""
     rec, lane, _ = recorder
     count = NS(value=0)
     rec.size = lambda _:count.value
     rec.start(str(uuid4()))
     wait_for(lambda:rec.snapshot()['status']=='RECORDING')
-    count.value = MAX_BYTES
+    args = lane.calls[-1][0]
+    assert args[args.index('--max-bag-size')+1] == str(MAX_BYTES)  # 기본 조각 = 2 GB
+    count.value = MAX_BYTES * 3  # 조각 셋을 넘긴 세션 전체 크기
+    wait_for(lambda:rec.snapshot()['bytes']==MAX_BYTES * 3)
+    time.sleep(.03)
+    assert rec.snapshot()['status']=='RECORDING' and not lane.signals and len(lane.calls)==1
+    assert rec.services.status=='STARTED' and len(rec.services.owned)==1
+
+
+def test_part_size_is_injectable_by_parameter_and_env(tmp_path):
+    services = NS(status='STARTED', receiving_ready=lambda:True)
+    env = {'FH_MAPPING_RAW_RECORD_ENABLED':'true', 'FH_MAPPING_RAW_RECORD_DIR':str(tmp_path)}
+    assert RawRecorder(env, lambda:True, services).part_bytes == MAX_BYTES
+    assert RawRecorder({**env, 'FH_MAPPING_RAW_PART_BYTES':'4096'}, lambda:True, services).part_bytes == 4096
+    assert RawRecorder(env, lambda:True, services, part_bytes=1234).part_bytes == 1234
+    for bad in ('0', '-5', 'two'):  # 잘못된 값은 에이전트를 멈추지 않고 2 GB 로
+        assert RawRecorder({**env, 'FH_MAPPING_RAW_PART_BYTES':bad}, lambda:True, services).part_bytes == MAX_BYTES
+
+
+def test_small_part_threshold_splits_real_files_into_one_session_folder(tmp_path):
+    """작은 문턱 (64 bytes) 으로 실제 파일이 raw_0 · raw_1 · raw_2 로 나뉘고 한 폴더에 남는지."""
+    class SplittingRecorder:
+        """ros2 bag record 의 --max-bag-size 동작을 흉내 내는 가짜 (조각이 차면 다음 번호)."""
+        def __init__(self):
+            self.calls, self.processes = [], []
+        def popen(self, args, **kwargs):
+            self.calls.append(args)
+            out = Path(args[args.index('--output')+1]); out.mkdir()
+            limit = int(args[args.index('--max-bag-size')+1])
+            process = FakeProcess(20000)
+            def write():
+                index, written = 0, 0
+                for _ in range(10):  # 10 x 20 bytes = 200 bytes
+                    if written >= limit:
+                        index, written = index+1, 0
+                    with (out/f'raw_{index}.db3').open('ab') as handle:
+                        handle.write(b'x'*20)
+                    written += 20
+                (out/'metadata.yaml').write_text('rosbag2_bagfile_information: {}\n')
+            write()
+            self.processes.append(process)
+            return process
+        def killpg(self, pid, sig):
+            self.processes[0].release.set()
+    lane = SplittingRecorder()
+    services = NS(status='STARTED', receiving_ready=lambda:True)
+    env = {'FH_MAPPING_RAW_RECORD_ENABLED':'true', 'FH_MAPPING_RAW_RECORD_DIR':str(tmp_path),
+           'FH_MAPPING_RAW_PART_BYTES':'64'}
+    rec = RawRecorder(env, lambda:True, services, popen=lane.popen, killpg=lane.killpg,
+                      disk_usage=lambda _:NS(free=MIN_FREE_BYTES), poll_interval=.005)
+    sid = str(uuid4())
+    try:
+        rec.start(sid)
+        wait_for(lambda:rec.snapshot()['status']=='RECORDING' and rec.snapshot()['bytes']>=200)
+        time.sleep(.03)
+        assert rec.snapshot()['status']=='RECORDING'
+        rec.stop('save_requested')
+        wait_for(lambda:rec.snapshot()['status']=='STOPPED')
+    finally:
+        rec.close()
+        lane.processes[0].release.set()
+        rec.thread.join(2)
+    raw = tmp_path/('map-'+sid)/'raw'
+    assert sorted(p.name for p in raw.iterdir()) == ['metadata.yaml', 'raw_0.db3', 'raw_1.db3', 'raw_2.db3']
+    assert len(lane.calls) == 1  # 한 녹화 프로세스 · 한 세션
+
+
+def test_low_free_space_while_recording_stops_only_recorder(recorder):
+    rec, lane, _ = recorder
+    free = NS(value=MIN_FREE_BYTES)
+    rec.disk_usage = lambda _:NS(free=free.value)
+    rec.start(str(uuid4()))
+    wait_for(lambda:rec.snapshot()['status']=='RECORDING')
+    free.value = RUN_MIN_FREE_BYTES - 1
     wait_for(lambda:rec.snapshot()['status']=='LIMIT')
-    assert rec.snapshot()['bytes']==MAX_BYTES and len(lane.signals)==1
+    assert rec.snapshot()['cause']=='free_space_low' and len(lane.signals)==1
     assert rec.services.status=='STARTED' and len(rec.services.owned)==1
     time.sleep(.03)
     assert len(lane.calls)==1
@@ -418,8 +492,10 @@ def test_recording_outcomes_do_not_prevent_live_mapping_and_reason_fits_contract
         rt.raw.popen = fail
         expected_status, expected_reason = 'FAILED', '원본 녹화 실패'
     elif scenario=='limit':
-        rt.raw.size = lambda _:MAX_BYTES
-        expected_status, expected_reason = 'LIMIT', '원본 녹화 2 GB 상한 도달'
+        free = NS(value=MIN_FREE_BYTES)
+        rt.raw.disk_usage = lambda _:NS(free=free.value)
+        rt.raw.size = lambda _:free.__setattr__('value', RUN_MIN_FREE_BYTES-1) or MAX_BYTES
+        expected_status, expected_reason = 'LIMIT', '원본 녹화 남은 공간 부족으로 멈춤'
     else:
         rt.raw.disk_usage = lambda _:NS(free=MIN_FREE_BYTES-1)
         expected_status, expected_reason = 'SKIPPED', '원본 녹화 건너뜀'

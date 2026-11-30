@@ -18,8 +18,24 @@ import time
 from uuid import UUID
 
 LOG = logging.getLogger(__name__)
-MAX_BYTES = 2_000_000_000
-MIN_FREE_BYTES = 10_000_000_000
+MAX_BYTES = 2_000_000_000          # one part file: rosbag2 rolls over to the next part here (팀장 11/30 13:22)
+MIN_FREE_BYTES = 10_000_000_000    # free space needed to start a session
+RUN_MIN_FREE_BYTES = 5_000_000_000 # while recording: stop only the recorder below this (no total cap)
+
+
+def part_size(env, configured=None):
+    """Part file size for ros2 bag --max-bag-size. A bad env value falls back to 2 GB (never stops the agent)."""
+    if configured is not None:
+        return int(configured)
+    raw = env.get('FH_MAPPING_RAW_PART_BYTES')
+    try:
+        value = int(raw) if raw else MAX_BYTES
+    except ValueError:
+        value = 0
+    if value <= 0:
+        LOG.warning('SLAM_RAW FH_MAPPING_RAW_PART_BYTES is not a positive integer; using %d', MAX_BYTES)
+        return MAX_BYTES
+    return value
 
 
 def recording_size(folder):
@@ -37,8 +53,9 @@ class RawRecorder:
     def __init__(self, env, allowed, services, *, popen=None,
                  disk_usage=shutil.disk_usage, size=recording_size,
                  killpg=os.killpg, poll_interval=.25, uploader=None,
-                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10):
+                 upload_wait_s=900, upload_retries=3, upload_backoff_s=10, part_bytes=None):
         self.env, self.allowed, self.services = env, allowed, services
+        self.part_bytes = part_size(env, part_bytes)
         self.uploader = uploader
         self.upload_wait_s, self.upload_retries, self.upload_backoff_s = upload_wait_s, upload_retries, upload_backoff_s
         self.uploads = {}
@@ -152,7 +169,7 @@ class RawRecorder:
             return None
         labels = dict(STARTING='원본 녹화 준비', RECORDING='원본 녹화 켜짐',
                       SKIPPED='원본 녹화 건너뜀', STOPPING='원본 녹화 종료 중',
-                      STOPPED='원본 녹화 종료', LIMIT='원본 녹화 2 GB 상한 도달',
+                      STOPPED='원본 녹화 종료', LIMIT='원본 녹화 남은 공간 부족으로 멈춤',
                       FAILED='원본 녹화 실패')
         return f"{labels[state['status']]} ({state['cause']}, {state['bytes']} bytes)"
 
@@ -233,16 +250,18 @@ class RawRecorder:
                 return
             with (folder / 'recorder.log').open('xb') as output:
                 process = self.popen(['taskset', '--cpu-list', '0-3', 'nice', '-n', '10',
-                    'ros2', 'bag', 'record', '--storage', 'sqlite3', '--output', str(path), *topics],
+                    'ros2', 'bag', 'record', '--storage', 'sqlite3', '--output', str(path),
+                    # Split, never stop: raw_0.db3, raw_1.db3 ... in one folder, one metadata.yaml.
+                    '--max-bag-size', str(self.part_bytes), *topics],
                     stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
                     start_new_session=True)
             status, cause = 'RECORDING', 'recording'
             self.publish(job, status, cause, size, folder)
             last_log = time.monotonic()
             while process.poll() is None:
-                size = self.size(folder)  # includes bag sidecars and recorder log
-                if size >= MAX_BYTES:
-                    status, cause = 'LIMIT', 'size_limit'
+                size = self.size(folder)  # all parts, sidecars and recorder log
+                if self.disk_usage(root).free < RUN_MIN_FREE_BYTES:
+                    status, cause = 'LIMIT', 'free_space_low'
                     break
                 if not self.wanted(job):
                     with self.lock:
