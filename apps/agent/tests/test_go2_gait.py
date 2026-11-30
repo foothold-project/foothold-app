@@ -2,7 +2,8 @@
 
 순정 (FACTORY): classic · sport -> 순정 SDK ClassicWalk(True · False), 기존 동작 길의 관문 (정지 · 서 있음 · 조종권) 그대로.
 START (LOWLEVEL): classic -> 실행기 키 START+RIGHT (멈춘 뒤 1 초 지나야 넘김), start -> 이미 그 모드.
-ame2 -> GAIT_NOT_READY (student ONNX 전). 길이 없는 것은 GAIT_UNSUPPORTED (받은 척하지 않는다).
+ame2 -> 모델 파일 (policy/ame2.py) 이 없거나 꼴이 다르면 GAIT_NOT_READY, 있으면 start 와 같은 길 (키 START+DOWN).
+길이 없는 것은 GAIT_UNSUPPORTED (받은 척하지 않는다).
 """
 import pytest
 
@@ -562,3 +563,86 @@ def test_handover_cancel_latches_the_session_so_the_next_holder_can_unlock(tmp_p
     frame('unlock', lease_id=lease, stop_gen=session.core.stop_gen)
     sink.drain(); runner.serve(); sink.drain(); measured()
     assert not session.core.latch and not sink._operator_stop and session.unlock_refused is None
+
+
+# ---- AME-2 (팀장 11/30 16:10): 모델 파일 자리로 준비를 정한다. 없으면 GAIT_NOT_READY (모델 준비 중), 있으면 START 와 같은 길 ----
+
+def ame2_model(tmp_path, monkeypatch, **shape):
+    from test_policy_ame2 import fake_onnx
+    path = fake_onnx(tmp_path / 'ame2-student.onnx', **shape)
+    monkeypatch.setenv('FH_AME2_MODEL', str(path))
+    return path
+
+
+def test_factory_ame2_without_model_is_model_pending_and_sends_no_key(tmp_path, monkeypatch, runner):
+    (_, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    assert session._state()['gait'] == dict(gait=None, available=['classic', 'sport', 'start'])
+    gait(frame, 'ame2', request_id='a0')
+    runner.serve(wait=False)
+    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
+    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
+
+def test_factory_ame2_with_wrong_shaped_model_is_not_ready(tmp_path, monkeypatch, runner):
+    from test_policy_ame2 import FLOAT, START_OUTPUTS
+    ame2_model(tmp_path, monkeypatch, outputs=[('action', FLOAT, (1, 16))] + START_OUTPUTS[1:])
+    (_, sink, _, _, session, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
+    assert 'ame2' not in session._state()['gait']['available']
+    gait(frame, 'ame2', request_id='a1')
+    runner.serve(wait=False)
+    assert result(sink) == ('REJECTED', 'GAIT_NOT_READY') and not runner.keys
+    assert sink.gait.ame2.reason() == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.' and 'action' in sink.gait.ame2.status()[1]
+
+
+def test_factory_ame2_with_model_takes_the_start_path_with_the_down_key(tmp_path, monkeypatch, runner):
+    # 가정 (보고에 적음): student 는 START 와 같은 꼴이고, 실행기가 리모컨 아래+Start 와 같은 키로 띄운다.
+    ame2_model(tmp_path, monkeypatch)
+    (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
+    normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
+    assert session._state()['gait'] == dict(gait=None, available=['classic', 'sport', 'start', 'ame2'])
+    gait(frame, 'ame2', request_id='a2')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT')
+    runner.serve(phase='high', key_result='STARTED')
+    sink.drain()
+    assert runner.keys[-1]['key'] == 'START+DOWN' and runner.keys[-1]['action'] == 'Ame2Policy'
+    assert runner.keys[-1]['request_id'] == 'a2' and len(runner.keys) == 1
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    flag.touch()
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    state = session._state()
+    assert sink.gait.result == dict(request_id='a2', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert state['control'] == 'LOWLEVEL' and state['gait'] == dict(gait='ame2', available=['classic', 'ame2'])
+    # 이미 ame2 면 그대로 성공, 실행기 안에서 START 정책으로 바로 바꾸는 키는 없다 (classic 으로 나간 뒤)
+    gait(frame, 'ame2', request_id='a3')
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    gait(frame, 'start', request_id='a4')
+    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED') and len(runner.keys) == 1
+
+
+def test_start_policy_running_rejects_ame2_switch_without_a_key(tmp_path, monkeypatch, runner):
+    ame2_model(tmp_path, monkeypatch)
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'start'])
+    gait(frame, 'ame2', request_id='a5')
+    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED') and not runner.keys
+
+
+TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
+
+def test_not_ready_result_carries_the_message_only_for_that_code_and_only_to_a_server_that_knows_it():
+    # app-lx 11/30 16:32: GaitResult.message 는 GAIT_NOT_READY 에만. 서버 ping features 'gait_message' 가 온
+    # 연결에서만 싣는다 (옛 서버는 모르는 칸이 든 상태 프레임을 통째로 거절).
+    from apps.contracts.models import AgentState
+    _, sink, _, _, session, _, _, frame = rig(0)
+    gait(frame, 'ame2', request_id='m1')
+    assert session._state()['gait_result']['message'] == TEXT
+    assert 'message' not in session._report()['gait_result']   # 아직 알리지 않은 서버
+    session.receive({'t': 'ping', 't_server': '2026-11-30T00:00:00Z', 'features': ['metrics', 'gait_message']})
+    sent = session._report()
+    assert sent['gait_result'] == dict(request_id='m1', gait='ame2', status='REJECTED', code='GAIT_NOT_READY',
+                                       sdk_code=None, message=TEXT)
+    assert AgentState.model_validate({**sent, 'stop_ref': 0, 'mode': sent.get('mode') or 'IDLE'}).gait_result.message == TEXT
+    gait(frame, 'classic', request_id='m2', lease_id='other-lease')
+    assert session._report()['gait_result'].get('message') is None and sink.gait_result['code'] == 'GAIT_LEASE_LOST'

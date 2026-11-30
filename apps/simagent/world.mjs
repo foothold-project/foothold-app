@@ -3,12 +3,14 @@
 // 자산 묶는 법은 mobile/scripts/scenario-headless.mjs 와 같다 (FH_SIM_SRC = RS-6 시뮬 자산 폴더).
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createSim, ISAAC_LIKE } from '../../mobile/sim/sim.js';
 import { decodeMap } from '../../mobile/sim/lidar.js';
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { loadOnnxPolicy, withPolicyState } from '../../mobile/sim/policy-onnx.js';
+import { ame2Joystick } from '../../mobile/sim/ame2-adapter.js';
 import { MapSwitch, MAP_SWITCH_LIMITS_S } from './map-switch.mjs';
 
 // 결과 서버 시뮬은 START 정책만 쓴다. policy_v2 (nvidia-demo) 는 쓰지 않는다.
@@ -29,6 +31,36 @@ export function pickStartPolicy(policyDir, startMap) {
   if (!START_M15500[startMap]) throw new Error(`FH_SIM_START_MAP 은 off · reconstruction · auto 중 하나: ${startMap}`);
   for (const [model, files] of START_POLICIES) if (existsSync(join(policyDir, files[startMap].file))) return { model, ...files[startMap] };
   throw new Error(`정책 파일 없음: ${policyDir} 에 ${START_POLICIES.map(([, f]) => f[startMap].file).join(' · ')} 중 하나`);
+}
+// 걷기 모드 ame2 (부모 mujoco_bridge/gait.py 가 'gait' 줄로 고름): foothold-lab PR #955 ame2-m30001 (teacher X7C,
+// 같은 출력 확인 통과). 입력 prop [1,49] · mapping [1,29,13,3] 은 mobile/sim 의 AME-2 어댑터 (ame2-adapter.js) 가 조립한다.
+// 실기 학생 ame2-m20000 (3 단계 실패) 은 받지 않는다. 자리 · sha 는 에이전트 policy/ame2.py 와 같은 값.
+export const AME2_M30001 = { model: 'ame2-m30001', sha256: 'affdba3b071a1beb4d1cc02259693cb1626288d5f9dc457d756bed922242efb6' };
+export const ame2ModelPath = (env = process.env) => env.FH_AME2_MODEL || join(homedir(), 'foothold-policy/ame2/ame2-student.onnx');
+function readAme2Model(path) {
+  if (!existsSync(path)) throw new Error('AME-2 모델 파일 없음');
+  const model = readFileSync(path);
+  const sha = createHash('sha256').update(model).digest('hex');
+  if (sha !== AME2_M30001.sha256) throw new Error(`AME-2 모델 sha256 이 ame2-m30001 이 아님: ${sha.slice(0, 8)}`);
+  return model;
+}
+/** 몸통 속도 [vx, vy, wz] → AME-2 가까운 목표 [x, y, sin, cos] (브라우저 main.js 의 ame2Joystick 과 같은 식, 축은 ±1 로 자름) */
+export function makeAme2Command() {
+  let heading = null;
+  return (v, q) => {
+    const yaw = Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] ** 2 + q[6] ** 2));
+    const out = ame2Joystick(heading, yaw, v, POLICY_MODES.ame2.timing.policyDt);
+    heading = out.heading;
+    return out.command;
+  };
+}
+/** 걷기 모드 바꾸기: 같은 지도의 다른 정책 월드로 몸 (관절 · 자세 · 속도) 을 그대로 옮긴다. 정책 기억 · 이전 행동은 지운다 */
+export function carryBody(mj, from, to) {
+  to.cancelPolicyStep();
+  to.d.qpos.set(from.d.qpos); to.d.qvel.set(from.d.qvel);
+  mj.mj_forward(to.m, to.d);
+  to.clearPolicyState();
+  to.hold(0); // 물리 걸음 없이 몸 속도 · 중력 방향만 다시 읽는다
 }
 let ort; // onnxruntime-node 는 한 번만
 
@@ -67,12 +99,15 @@ function rng(seed) {
 
 export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.env.FH_SIM_POLICY_DIR ?? simSrc,
   startMap = process.env.FH_SIM_START_MAP ?? 'off', ortNode = process.env.FH_SIM_ORT_NODE, spawnXyYaw = null,
-  spawnFloorZ = null, resolveSpawnFloor = false, onMapSwitch = null }) {
+  spawnFloorZ = null, resolveSpawnFloor = false, onMapSwitch = null, policy: kind = 'start', ame2Model = ame2ModelPath() }) {
   if (!simSrc) throw new Error('simSrc (FH_SIM_SRC) 필요');
+  if (kind !== 'start' && kind !== 'ame2') throw new Error(`policy 는 start · ame2 중 하나: ${kind}`);
+  const ame2 = kind === 'ame2' ? readAme2Model(ame2Model) : null; // 무거운 것을 열기 전에 파일부터
+  if (ame2) startMap = null;
   const auto = startMap === 'auto'; // 깊이가 흐르면 map_on · 끊기면 map_off (map-switch.mjs, 실기 --mode auto 와 같은 규칙)
-  const picks = auto ? { off: pickStartPolicy(policyDir, 'off'), reconstruction: pickStartPolicy(policyDir, 'reconstruction') }
+  const picks = ame2 ? {} : auto ? { off: pickStartPolicy(policyDir, 'off'), reconstruction: pickStartPolicy(policyDir, 'reconstruction') }
     : { [startMap]: pickStartPolicy(policyDir, startMap) };
-  const pick = picks[auto ? 'off' : startMap];
+  const pick = ame2 ? { model: AME2_M30001.model, file: 'ame2-m30001.onnx' } : picks[auto ? 'off' : startMap];
   if (auto && picks.off.model !== picks.reconstruction.model) throw new Error('auto: map_on · map_off 가 같은 정책이 아님');
   if (!ortNode) throw new Error('FH_SIM_ORT_NODE (onnxruntime-node 입구 파일) 필요');
   const mapFile = mapSource(mapId);
@@ -91,14 +126,15 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
   mj.FS.writeFile('/go2/scene.xml', '<mujoco><include file="go2.xml"/><include file="world.xml"/></mujoco>');
 
   ort ??= await import(pathToFileURL(resolve(ortNode)));
-  const adapter = POLICY_MODES.start, runs = {}, shas = {};
+  const adapter = ame2 ? POLICY_MODES.ame2 : POLICY_MODES.start, runs = {}, shas = {};
+  if (ame2) { runs.ame2 = await loadOnnxPolicy(ort, ame2, { ...adapter.onnx, file: pick.file }, 'cpu'); shas.ame2 = AME2_M30001.sha256; }
   for (const [mode, p] of Object.entries(picks)) {
     const model = readFileSync(join(policyDir, p.file));
     const sha = createHash('sha256').update(model).digest('hex');
     if (sha !== p.sha256) throw new Error(`정책 파일 sha256 이 ${p.model} 이 아님: ${p.file} ${sha.slice(0, 8)}`);
     runs[mode] = await loadOnnxPolicy(ort, model, { ...adapter.onnx, file: p.file }, 'cpu'); shas[mode] = sha;
   }
-  const sha = shas[auto ? 'off' : startMap];
+  const sha = shas[ame2 ? 'ame2' : auto ? 'off' : startMap];
   // auto: 한 상태 (hist · h_prop · h_terr · 걸음 수) 를 두 세션이 이어 쓴다. 전환은 정책 걸음마다 그 걸음 입력 전에.
   // 시각은 정수 ms (시뮬 깊이는 0.1 s 마다라 countMax 경계에 딱 걸림 · 부동소수 합에 흔들리지 않게)
   const ms = auto ? new MapSwitch(Object.fromEntries(Object.entries(MAP_SWITCH_LIMITS_S).map(([k, v]) => [k, k.startsWith('slow') ? v : v * 1000]))) : null;
@@ -118,14 +154,14 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
     if (ms.mode === 'off' && inputs[tickAt]?.[0] && newest !== null && newest !== fedFrame && now - newest <= L.countMax) { ms.fed(); fedFrame = newest; }
     return runs[ms.mode](...inputs);
   }, { async: true, cancel() { runs.off.cancel?.(); runs.reconstruction.cancel?.(); },
-    dispose() { runs.off.dispose?.(); return runs.reconstruction.dispose?.(); } }) : runs[startMap];
+    dispose() { runs.off.dispose?.(); return runs.reconstruction.dispose?.(); } }) : runs[ame2 ? 'ame2' : startMap];
   const policy = withPolicyState(run, { ...adapter.onnx, file: pick.file });
   if (auto) { const reset = policy.reset; policy.reset = () => { reset(); restart = true; newest = null; }; } // 새 세션 · 시뮬 시계도 0 으로
   const r = rng(seed), [sx, sy, syaw] = spawnXyYaw ?? map.spawn_xyyaw;
   const spawn = [sx + (r() - 0.5) * 0.02, sy + (r() - 0.5) * 0.02, syaw + (r() - 0.5) * 0.04];
   sim = createSim(mj, '/go2/scene.xml', ISAAC_LIKE, policy,
     { floorZ: spawnFloorZ ?? map.floor_z, spawn, resolveSpawnFloor }, adapter.id,
-    { startMapMode: auto ? 'reconstruction' : startMap });
+    ame2 ? { ame2DelaySteps: 0 } : { startMapMode: auto ? 'reconstruction' : startMap });
   if (auto) { // 깊이 프레임 시각 = 그 프레임을 찍은 시뮬 시각. 멈춤 (시험 · 연출) 이면 마지막 프레임을 그대로 돌려주고 시각은 그대로
     const scan = sim.depthScanner; let last = null;
     sim.depthScanner = Object.assign((qpos) => {
@@ -136,9 +172,13 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
     }, { async: scan.async, dispose: () => scan.dispose?.() });
   }
   const feet = FEET.map((n) => mj.mj_name2id(sim.m, mj.mjtObj.mjOBJ_GEOM.value, n));
+  const toAme2 = ame2 ? makeAme2Command() : null;
+  /** 정책에 넣을 명령: START 는 몸통 속도 그대로, AME-2 는 가까운 목표 (지금 몸 yaw 기준이라 정책 걸음마다 다시) */
+  const command = (v) => (toAme2 ? toAme2(v, sim.d.qpos) : v.slice());
 
   return {
     mj, sim, map, spawn, mapEvents,
+    command, kind,
     policy: { model: pick.model, file: pick.file, sha256: sha, startMap,
       ...(auto ? { files: { off: picks.off.file, reconstruction: picks.reconstruction.file }, sha256s: shas } : {}),
       get map() { return auto ? ms.mode : startMap; } },
@@ -146,8 +186,7 @@ export async function loadWorld({ simSrc, mapId, seed = 0, policyDir = process.e
     depth: { stall(on) { stalled = !!on; } },
     /** 정책 주기(50 Hz)로 sec 초 진행. cmd = [vx, vy, wz] (몸통 좌표). ONNX 라 step 은 비동기 */
     async run(sec, cmd = [0, 0, 0]) {
-      sim.cmd = cmd.slice();
-      for (let k = 0, n = Math.round(sec / adapter.timing.policyDt); k < n; k++) await sim.step();
+      for (let k = 0, n = Math.round(sec / adapter.timing.policyDt); k < n; k++) { sim.cmd = command(cmd); await sim.step(); }
     },
     /** 몸통 높이 = 몸통 z − 네 발 중심 z 평균 (지형 높이와 무관) */
     baseHeight() {

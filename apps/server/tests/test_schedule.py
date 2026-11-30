@@ -271,6 +271,38 @@ def test_ame2_cannot_be_confirmed_and_events_are_run_category(maps, seeded):
     engine.dispose()
 
 
+def reports_gaits(http, robot, available):
+    """로봇이 보고한 걷기 모드 (AgentState.gait). ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다."""
+    rt = http.app.state.realtime
+    rt.agents[str(robot)] = SimpleNamespace(closing=False, state_received_at=rt.clock(), socket=None,
+        state={'gait': {'gait': 'classic', 'available': list(available)}, 'devices': [], 'status': 'IDLE'})
+
+
+def test_ame2_confirmed_follows_the_robots_model_readiness(maps, seeded):
+    # 팀장 11/30 16:10: 에이전트와 같은 규칙. 로봇이 AME-2 준비 (available 에 ame2) 를 알릴 때만 확정, 아니면
+    # GAIT_NOT_READY 와 「모델 준비 중」. 연결이 없으면 준비를 모르므로 확정하지 않는다.
+    http, admin, _ = maps
+    value = scenario(http, admin)
+    mine = seeded['robots']['mine']
+    times = ('2026-12-04T00:00:00Z', '2026-12-04T00:10:00Z')
+    for available in (None, ['classic', 'sport', 'start']):
+        if available is not None:
+            reports_gaits(http, mine, available)
+        refused = slot(http, admin, mine, *times, value, gait='ame2')
+        assert refused.status_code == 409 and refused.json()['error']['code'] == 'GAIT_NOT_READY'
+        assert refused.json()['error']['message'] == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+    draft = slot(http, admin, mine, *times, value, kind='DRAFT', gait='ame2')
+    assert draft.status_code == 201, draft.text
+    promote = http.patch(P + f"/schedule/slots/{draft.json()['id']}", headers=admin, json={'kind': 'CONFIRMED'})
+    assert promote.status_code == 409 and promote.json()['error']['message'] == 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+    reports_gaits(http, mine, ['classic', 'sport', 'start', 'ame2'])
+    promote = http.patch(P + f"/schedule/slots/{draft.json()['id']}", headers=admin, json={'kind': 'CONFIRMED'})
+    assert promote.status_code == 200, promote.text
+    assert promote.json()['kind'] == 'CONFIRMED' and promote.json()['gait'] == 'ame2'
+    later = slot(http, admin, mine, '2026-12-04T01:00:00Z', '2026-12-04T01:10:00Z', value, gait='ame2')
+    assert later.status_code == 201, later.text
+
+
 def avail(http, headers, start, end):
     response = http.get(P + '/robots/availability', headers=headers, params={'start': start, 'end': end})
     assert response.status_code == 200, response.text

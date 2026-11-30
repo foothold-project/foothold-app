@@ -254,6 +254,9 @@ class FakeNode:
     def action(self, frame):
         pass
 
+    def policy(self, name):  # walking ONNX line (SimGait.on_mode)
+        pass
+
     def charge(self, on, for_s=None):  # S16 sim.charge line
         pass
 

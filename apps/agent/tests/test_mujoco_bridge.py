@@ -441,3 +441,25 @@ def test_sim_policy_name_follows_the_policy_folder(tmp_path):
     assert sim_policy_name({'FH_SIM_SRC': '/x', 'FH_SIM_POLICY_DIR': str(tmp_path)}) == 'start-F-Gamp3s2-m250'
     assert sim_policy_name({'FH_SIM_SRC': str(tmp_path)}) == 'start-F-Gamp3s2-m250'
     assert sim_policy_name({'FH_SIM_SRC': str(tmp_path), 'FH_SIM_START_MAP': 'reconstruction'}) == 'start-m15500'
+
+
+def test_finished_ame2_switch_sends_the_child_its_walking_policy(tmp_path):
+    """SimGait.on_mode = MujocoNode.policy (__main__): one 'gait' line per change of the walking ONNX."""
+    async def run():
+        bridge, log = make(tmp_path, 'normal')
+        try:
+            await started(bridge, [])
+            bridge.policy('ame2')
+            bridge.policy('start')
+            await asyncio.sleep(.2)
+        finally:
+            bridge.close()
+        assert [c for c in lines(log)[1:] if c['t'] == 'gait'] == [{'t': 'gait', 'policy': 'ame2'},
+                                                                   {'t': 'gait', 'policy': 'start'}]
+    asyncio.run(run())
+
+
+def test_main_wires_gait_switches_to_the_child():
+    import inspect
+    from foothold_agent.mujoco_bridge import __main__ as main
+    assert 'on_mode=bridge.policy' in inspect.getsource(main.run)

@@ -7,7 +7,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 """
 
 from .history import History
-from .metrics import advertised, attach
+from .metrics import GAIT_MESSAGE, advertised, attach, gait_message
 from foothold_agent.safety.lock_log import AGENT_CAUSES, HOLD_CAUSES, SERVER_CAUSES, server_cause
 import asyncio
 from copy import deepcopy
@@ -108,6 +108,7 @@ class Session:
         self.executor_zero_only = None
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
+        self.server_gait_message = False  # 같은 방식으로 gait_result.message
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -264,7 +265,7 @@ class Session:
     def _report(self):
         """서버로 가는 상태: 마지막 _state (하위 클래스 투영 뒤) 에 metrics 를 붙인다."""
         state = self._state()
-        return attach(state, self._produced_metrics, self.server_metrics)
+        return gait_message(attach(state, self._produced_metrics, self.server_metrics), self.server_gait_message)
 
     def _generation(self):
         return min(MAX_SEQ, self.core.stop_gen)
@@ -439,6 +440,7 @@ class Session:
         self.lease_confirmed = False  # hello carries a copy, never authority
         self.connected = True
         self.server_metrics = False  # 새 연결 (되돌린 서버일 수 있음) 은 다시 알릴 때까지 싣지 않는다
+        self.server_gait_message = False
         self.stop_ref = 0  # a new transport cannot acknowledge an earlier server epoch
         self.reconnect_required = False
         self.protocol_rejected = False
@@ -797,6 +799,7 @@ class Session:
         ping_id = frame.get('ping_id')
         if kind == 'ping':
             self.server_metrics = advertised(frame)
+            self.server_gait_message = advertised(frame, GAIT_MESSAGE)
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
             return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
         return effects

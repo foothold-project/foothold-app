@@ -6,7 +6,7 @@ import { appendFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline';
 import { POLICY_DT } from '../../mobile/sim/sim.js';
-import { loadWorld } from './world.mjs';
+import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
@@ -38,19 +38,25 @@ const LIMIT = [1.5, 1.0, 2.0]; // |vx| m/s · |vy| m/s · |wz| rad/s 밖이면 �
 const spawnXyYaw = a.spawn === undefined ? null : a.spawn.split(',').map(Number);
 if (spawnXyYaw && (spawnXyYaw.length !== 3 || !spawnXyYaw.every(Number.isFinite))) throw new Error('--spawn x,y,yaw');
 // FH_SIM_START_MAP=auto 의 지도 켬/끔은 stderr 한 줄씩 (state 줄 계약은 그대로)
-const world = await loadWorld({ simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw,
-  onMapSwitch: (e) => process.stderr.write(JSON.stringify({ event: 'map_switch', ...e }) + '\n') });
-const sim = world.sim;
+const base = { simSrc: process.env.FH_SIM_SRC, mapId: a.map, seed, spawnXyYaw,
+  onMapSwitch: (e) => process.stderr.write(JSON.stringify({ event: 'map_switch', ...e }) + '\n') };
+let world = await loadWorld(base);
+let sim = world.sim;
+// 걷기 정책 (부모 mujoco_bridge/gait.py 의 'gait' 줄): start · ame2 (ame2-m30001). 같은 지도의 정책별 월드를 하나씩 두고,
+// 바꿀 때는 서 있는 몸을 그대로 옮긴다 (world.mjs carryBody). 처음 고를 때만 불러온다 (그동안 걷기는 이전 정책 그대로).
+const worlds = { start: world };
+let walkingPolicy = 'start', wantPolicy = 'start', loadingPolicy = null;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
 const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak });
-const physStep = sim.physStep, physDt = sim.m.opt.timestep;
+const physDt = sim.m.opt.timestep;
 // 자세 (엎드리기 · 일어서기, posture.mjs). 서 있지 않으면 정책을 돌리지 않고 이동 명령은 0 (실기 엎드림과 같은 뜻).
 // 엎드려 힘을 뺀 동안 (LYING) 은 배터리 대기 전력도 실측 엎드림 값 (vitals.mjs restingW).
 let posture = null;
 const addVitals = () => vitals.add(Array.from(sim.d.qfrc_actuator.subarray(6, 18)), Array.from(sim.d.qvel.subarray(6, 18)), physDt,
   posture?.state === 'LYING');
-sim.physStep = () => { physStep(); addVitals(); };
+const wire = (w) => { const step = w.sim.physStep; w.sim.physStep = () => { step(); addVitals(); }; };
+wire(world);
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
@@ -59,7 +65,7 @@ let lastStateT = -Infinity;
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
 const warn = (code, detail) => process.stderr.write(JSON.stringify({ error: code, ...(detail ? { detail } : {}) }) + '\n');
-const stop = () => { stopRequested = true; cmd = Z; sim.cmd = Z.slice(); posture.cancelAction('STOPPED'); };
+const stop = () => { stopRequested = true; cmd = Z; sim.cmd = world.command(Z); posture.cancelAction('STOPPED'); };
 // 빈 배터리 · 충전 중 (S16, vitals.mjs CHARGER): 움직이지 않는다. 이동 명령 0 · 서 있으면 엎드리기 · 일어서기 받지 않음.
 // 실기 Go2 X 도 켠 채 충전되지 않고 (배터리를 빼서 충전), 다 쓰면 꺼진다. 실행 거절 (BATTERY_EMPTY · BATTERY_CHARGING) 은 부모.
 const powerless = () => vitals.charging() || vitals.empty();
@@ -98,7 +104,8 @@ function onLine(line) {
     if (m.action === 'halt') { autoRising = false; if (!posture.actionBusy) posture.halt(); }
     // 받아들여진 자세만 자동 일어서기를 대신한다. 거절 (이미 일어서는 중 등) 이면 autoRising 그대로: 다음 STOP 이 멈춘다 (Codex P2, 8a8dbf93).
     else if (!resetting && !(m.action === 'stand_up' && powerless()) && posture.request(m.action)) { poweredDown = false; autoRising = false; }
-  } else if (kind === 'reset') {
+  } else if (kind === 'gait' && (m.policy === 'start' || m.policy === 'ame2')) { wantPolicy = m.policy; }
+  else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
   } else { stop(); warn('bad_line', String(line).slice(0, 80)); }
@@ -136,7 +143,7 @@ function emit() {
   process.stdout.write(JSON.stringify(s) + '\n');
 }
 
-createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); world.dispose(); process.exit(0); });
+createInterface({ input: process.stdin }).on('line', onLine).on('close', () => { stop(); clearInterval(loop); for (const w of Object.values(worlds)) w.dispose(); process.exit(0); });
 process.stdout.on('error', () => { stop(); process.exit(0); }); // 부모 쪽 파이프가 닫힘
 
 // 벽시계를 따라 정책 주기 (50 Hz) 로 진행, 상태는 20 Hz. 밀리면 최대 0.2 s 만 따라잡는다.
@@ -154,6 +161,29 @@ const stats = process.env.FH_SIM_STEP_STATS ? (() => {
     },
   };
 })() : null;
+// 걷기 정책 바꾸기: 가져올 월드가 없으면 뒤에서 불러오고, 있으면 서 있고 (자세 · 몸짓 · 리셋 중 아님) 몸이 그대로일 때 넘긴다.
+// 엎드려 있으면 일어선 뒤에 넘긴다. 불러오기 실패 (파일 없음 · sha 다름) 면 지금 정책 그대로 걷고 stderr 에 한 줄.
+function switchPolicy() {
+  const next = worlds[wantPolicy];
+  if (!next) {
+    if (!loadingPolicy) {
+      const kind = wantPolicy;
+      loadingPolicy = loadWorld({ ...base, policy: kind }).then((w) => { wire(w); worlds[kind] = w; },
+        (error) => { warn('policy_load_failed', `${kind}: ${String(error).slice(0, 100)}`); if (wantPolicy === kind) wantPolicy = walkingPolicy; })
+        .finally(() => { loadingPolicy = null; });
+    }
+    return;
+  }
+  if (resetting || posture.state !== 'STANDING' || posture.actionBusy) return;
+  sim.cancelPolicyStep();
+  carryBody(next.mj, sim, next.sim);
+  simBase += sim.t - next.sim.t; // sim_t 는 이어진다
+  world = next; sim = next.sim; walkingPolicy = wantPolicy;
+  posture = createPosture(world.mj, sim, { onPhys: addVitals });
+  sim.cmd = world.command(Z); lastApplied = Z;
+  process.stderr.write(JSON.stringify({ event: 'policy', policy: walkingPolicy, model: world.policy.model }) + '\n');
+}
+
 const start = now(); let steps = 0, nextState = 0, busy = false;
 emit();
 const loop = setInterval(async () => {
@@ -161,6 +191,7 @@ const loop = setInterval(async () => {
   busy = true;
   try {
     if (resetPending) { resetPending = false; simBase += sim.t; sim.reset(); posture.reset(); autoRising = poweredDown = false; episode++; resetting = false; }
+    if (wantPolicy !== walkingPolicy) switchPolicy();
     const due = Math.min(Math.floor((now() - start) / POLICY_DT), steps + 10);
     for (; steps < due; steps++) {
       if (vitals.charging() && now() >= chargeUntil) vitals.setCharging(false);
@@ -175,8 +206,8 @@ const loop = setInterval(async () => {
       const live = !(off || stopRequested || resetting || now() - cmdAt > CMD_TTL_S), applied = live ? cmd : Z;
       // 서서 0 이 이어지면 반듯이 서기 · 0 이 아니면 걷기로. 넘겨받는 동안 눌린 짧은 누름은 넘겨받은 뒤 그만큼 걷는다
       const use = posture.command(applied, world.upright(), live);
-      if (!posture.policy) { sim.cmd = Z.slice(); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
-      sim.cmd = use.slice(); lastApplied = use;
+      if (!posture.policy) { sim.cmd = world.command(Z); lastApplied = Z; posture.tick(); continue; } // 반듯이 서기 · 옮기는 중 · 엎드림
+      sim.cmd = world.command(use); lastApplied = use; // AME-2 는 몸통 속도를 가까운 목표로 (world.mjs makeAme2Command)
       const t0 = performance.now();
       if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
       if (stats) stats.add(performance.now() - t0);

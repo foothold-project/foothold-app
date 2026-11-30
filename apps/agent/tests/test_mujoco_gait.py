@@ -207,3 +207,82 @@ def test_start_initial_sim_still_takes_run_start():
     s.receive({'t': 'run.start', 'run_id': 'run-1', 'plan': {'segments': []}, 'missions': {},
                'policy': {'link_loss_wait_s': 30}})
     assert s.run is not None and s.run['run_id'] == 'run-1'
+
+
+# ---- AME-2 (팀장 11/30 16:10): 실기와 같은 규칙. 모델 파일이 없거나 꼴이 다르면 GAIT_NOT_READY, 있으면 고를 수 있다 ----
+
+def _ame2_gait(clock, path, sha256=None, on_mode=None):
+    from foothold_agent.policy.ame2 import SIM_IO, Ame2Model
+    return SimGait(now=clock, ame2=Ame2Model(path, io=SIM_IO, sha256=sha256), on_mode=on_mode)
+
+
+def test_ame2_without_model_is_model_pending(tmp_path):
+    clock = Clock()
+    g = _ame2_gait(clock, tmp_path / 'ame2-student.onnx')
+    assert g.state() == {'gait': 'classic', 'available': ['classic', 'sport', 'start']}
+    assert not g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+    assert (g.result['status'], g.result['code']) == ('REJECTED', 'GAIT_NOT_READY')
+    assert '모델 준비 중' in g.ame2.reason()
+
+
+def test_ame2_with_wrong_shaped_model_is_not_ready(tmp_path):
+    from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, FLOAT, START_INPUTS, START_OUTPUTS, fake_onnx
+    clock = Clock()
+    cases = {'start': (START_INPUTS, START_OUTPUTS),   # 실기 START 꼴은 시뮬 AME-2 자식이 돌릴 수 없다
+             'prop48': ([('prop', FLOAT, (1, 48))] + AME2_INPUTS[1:], AME2_OUTPUTS),
+             'map': (AME2_INPUTS[:1] + [('mapping', FLOAT, (1, 32, 16))], AME2_OUTPUTS),
+             'action16': (AME2_INPUTS, [('action', FLOAT, (1, 16))] + AME2_OUTPUTS[1:])}
+    for name, (inputs, outputs) in cases.items():
+        g = _ame2_gait(clock, fake_onnx(tmp_path / f'{name}.onnx', inputs=inputs, outputs=outputs))
+        assert 'ame2' not in g.state()['available'], name
+        assert not g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+        assert g.result['code'] == 'GAIT_NOT_READY', name
+
+
+def test_ame2_with_model_switches_and_tells_the_child(tmp_path):
+    from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, fake_onnx
+    clock = Clock()
+    path = tmp_path / 'ame2-student.onnx'
+    told = []
+    g = _ame2_gait(clock, path, on_mode=told.append)
+    assert 'ame2' not in g.state()['available']
+    fake_onnx(path, inputs=AME2_INPUTS, outputs=AME2_OUTPUTS)   # 모델이 들어오면 파일만 두면 된다 (다시 띄우지 않음)
+    assert g.state() == {'gait': 'classic', 'available': ['classic', 'sport', 'start', 'ame2']}
+    assert g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+    assert (g.result['status'], g.result['code']) == ('RUNNING', 'STARTED')
+    assert told == []   # 바꾸기가 끝나기 전에는 자식 정책 그대로
+    clock.t += SWITCH_S
+    assert g.refresh() == dict(request_id='g-1', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert (g.control, g.state()['gait']) == ('LOWLEVEL', 'ame2')
+    assert told == ['ame2']   # 자식 (apps/simagent) 이 AME-2 정책으로 걷는다
+    assert g.request(frame('classic', rid='g-2'), authorized=True, moving=False, latched=False,
+                     telemetry=telemetry('STANDING', clock.t))
+    clock.t += SWITCH_S
+    g.refresh()
+    assert told == ['ame2', 'start']   # ame2 밖의 모드는 자식의 START 정책
+
+
+def test_cancelled_ame2_switch_does_not_tell_the_child(tmp_path):
+    from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, fake_onnx
+    clock = Clock()
+    told = []
+    g = _ame2_gait(clock, fake_onnx(tmp_path / 'm.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS), on_mode=told.append)
+    assert g.request(frame('ame2'), authorized=True, moving=False, latched=False, telemetry=telemetry('STANDING', clock.t))
+    g.cancel()
+    clock.t += SWITCH_S
+    g.refresh()
+    assert told == [] and g.state()['gait'] == 'classic'
+
+
+def test_sim_ame2_pins_the_m30001_file(tmp_path, monkeypatch):
+    import hashlib
+    from foothold_agent.policy import ame2
+    from test_policy_ame2 import AME2_INPUTS, AME2_OUTPUTS, fake_onnx
+    path = fake_onnx(tmp_path / 'm.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS)
+    monkeypatch.setenv('FH_AME2_MODEL', str(path))
+    g = SimGait()
+    assert (g.ame2.io, g.ame2.sha256) == (ame2.SIM_IO, ame2.M30001_SHA256)
+    assert 'ame2' not in g.state()['available']   # 꼴은 맞아도 ame2-m30001 파일이 아니면 준비 안 됨
+    assert g.ame2.status()[0] == 'MISMATCH'
+    monkeypatch.setattr(ame2, 'M30001_SHA256', hashlib.sha256(path.read_bytes()).hexdigest())
+    assert 'ame2' in SimGait().state()['available']

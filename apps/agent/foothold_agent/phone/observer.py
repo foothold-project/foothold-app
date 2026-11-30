@@ -7,7 +7,7 @@ from copy import deepcopy
 
 from foothold_agent.link.session import Session, Effects, MAX_BUFFER, SAFETY_EVENTS
 from foothold_agent.link.history import History
-from foothold_agent.link.metrics import advertised, attach
+from foothold_agent.link.metrics import GAIT_MESSAGE, advertised, attach, gait_message
 from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
@@ -39,6 +39,7 @@ class Observer:
         self.last_report = float('-inf')
         self.last_ping = self.now()
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
+        self.server_gait_message = False  # 같은 방식으로 gait_result.message
         self._replay = []
         self.server_stop_ref = 0
         self._rgb_unavailable_since = None
@@ -87,7 +88,8 @@ class Observer:
     def _report(self):
         """서버로 가는 상태: 하위 클래스 (ReadOnlyObserver) 가 robot_info 를 붙인 뒤에 metrics."""
         state = self._state()
-        return attach(state, self.phone.session._produced_metrics, self.server_metrics)
+        return gait_message(attach(state, self.phone.session._produced_metrics, self.server_metrics),
+                            self.server_gait_message)
 
     def _finish(self):
         messages = ()
@@ -126,6 +128,7 @@ class Observer:
     def connect(self):
         self.connected = True
         self.server_metrics = False  # 새 연결은 다시 알릴 때까지 싣지 않는다
+        self.server_gait_message = False
         self.protocol_rejected = self.reconnect_required = self.link_lost = False
         self.last_ping = self.now()
         self.server_stop_ref = 0
@@ -140,7 +143,7 @@ class Observer:
                  'lease_id': None, 'run': self.run,
                  'devices': self.phone.session._device_snapshot(),
                  'execution_capabilities': self.phone.runs.support.hello()}
-        return Effects((), (hello, self._state()))
+        return Effects((), (hello, gait_message(self._state(), False)))   # 첫 상태는 ping 전: 옛 서버일 수 있다
 
     def disconnect(self):
         self.phone.session.cancel_action('DISCONNECTED')
@@ -235,6 +238,7 @@ class Observer:
             elif f.get('t') == 'ping':
                 self.last_ping = self.now()
                 self.server_metrics = advertised(f)
+                self.server_gait_message = advertised(f, GAIT_MESSAGE)
                 if self.relay is not None and self.relay in self.phone.peers:
                     self.phone.peers[self.relay].last_ping = self.now()  # server link keeps the relay alive
                 ping_id = f.get('ping_id')

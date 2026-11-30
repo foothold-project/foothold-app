@@ -13,5 +13,6 @@ export async function loadWorld() {
       for (let k = 0; k < 4; k++) this.physStep(); this.t += 0.02;
     },
   };
-  return { sim, mj: { mj_step() {} }, upright: () => 1, baseHeight: () => 0.32, dispose() {} };
+  return { sim, mj: { mj_step() {} }, upright: () => 1, baseHeight: () => 0.32, dispose() {}, command: (v) => v.slice(), policy: { model: 'stub' } };
 }
+export function carryBody() {} // 걷기 정책 바꾸기 (world.mjs) 자리만

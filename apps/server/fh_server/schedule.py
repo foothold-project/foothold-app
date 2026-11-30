@@ -13,7 +13,7 @@ from sqlalchemy import select
 from apps.contracts import models as C
 from . import idempotency
 from .event_messages import render
-from .robots import robot_objects
+from .robots import live_state, robot_objects
 from .models import (Assignment, Building, Event, Floor, MapVersion, MissionVersion, Organization, Robot, Scenario,
                      ScenarioVersion, ScheduleSlot, now)
 from .zones import location_zone
@@ -72,13 +72,21 @@ def lock_robots(db, user, ids, fail, *, creating):
     return robots
 
 
-# 걷기 모드 계약 (#525): ame2 는 student 모델이 오기 전까지 「준비 안 됨」. 확정 칸은 못 되고 초안만 된다.
-GAITS_NOT_READY = frozenset({'ame2'})
+# 걷기 모드 계약 (#525): ame2 는 로봇에 student 모델이 있어야 「준비됨」 (팀장 11/30 16:10, 에이전트와 같은 규칙).
+# 모델 자리 · 꼴 검사는 로봇 쪽 (foothold_agent/policy/ame2.py) 이 하고, 준비되면 GaitState.available 에 ame2 를 넣는다.
+# 서버는 그 보고만 믿는다: 연결 중인 로봇이 ame2 를 알릴 때만 확정 칸, 아니면 (모델 없음 · 꼴 다름 · 연결 없음) 초안만.
+GAITS_NEED_MODEL = frozenset({'ame2'})
+AME2_NOT_READY_TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
 
 
-def require_gait_ready(kind, gait, fail):
-    if kind == 'CONFIRMED' and gait in GAITS_NOT_READY:
-        fail(409, 'GAIT_NOT_READY', '이 걷기 모드는 아직 준비 중이라 확정 일정에 넣을 수 없습니다.')
+def require_gait_ready(kind, gait, fail, realtime, robot_id):
+    if kind != 'CONFIRMED' or gait not in GAITS_NEED_MODEL:
+        return
+    _, state = live_state(realtime, str(robot_id))
+    if gait not in ((state.get('gait') or {}).get('available') or ()):
+        # 문구는 한 글자도 바꾸지 않는다 (app-lx 11/30 16:31: 웹이 그대로 보여 주고 영어 사전도 이 글자로 짝짓는다).
+        # 에이전트 foothold_agent/policy/ame2.py NOT_READY_TEXT 와 같은 글자.
+        fail(409, 'GAIT_NOT_READY', AME2_NOT_READY_TEXT)
 
 
 def overlapping(db, org_id, robot_id, start, end, exclude=None):
@@ -216,7 +224,7 @@ def install(app, DB, Identity, fail):
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
         # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22). 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
         gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot.default_gait
-        require_gait_ready(body.kind, gait, fail)
+        require_gait_ready(body.kind, gait, fail, app.state.realtime, body.robot_id)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
             scenario_version=body.scenario_version, gait=gait, start_at=body.start, end_at=body.end,
@@ -257,7 +265,7 @@ def install(app, DB, Identity, fail):
             fail(400, 'VALIDATION', '끝 시각은 시작 시각보다 뒤여야 합니다.')
         if row.scenario_id is None and kind not in C.SCENARIOLESS_KINDS:
             fail(400, 'VALIDATION', '시나리오 없는 일정은 배터리 교체 · 정비만 됩니다.')
-        require_gait_ready(kind, values.get('gait', row.gait), fail)
+        require_gait_ready(kind, values.get('gait', row.gait), fail, app.state.realtime, target)
         require_free(db, user.org_id, target, start, end, fail, exclude=row.id)
         if kind != row.kind:  # who confirmed is who pre-pressed unlock (simulation scheduled run)
             row.confirmed_by = user.id if kind == 'CONFIRMED' else None
