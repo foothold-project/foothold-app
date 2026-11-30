@@ -79,9 +79,11 @@ export function DurationWin({ robots }: { robots: readonly { id: string; name: s
   </div>;
 }
 
-/** 에이전트가 보낸 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽이면 그 글(시안 u11_4). 글은 에이전트 것 그대로 */
+/** 에이전트가 보낸 «화면 조종이 막힌 까닭» 줄(driveinput.tsx 와 같은 key) 중 리모컨 쪽이면 그 글. 리모컨 우선 줄을 띄울지 가리는 데만 쓴다 */
 export const remoteWhy = (devices?: readonly Device[] | null) => { const t = devices?.find((d) => d.key === 'go2-drive-input')?.label?.trim(); return t && t.startsWith('리모컨') ? t : null; };
 
+/** 시안 u11_4 리모컨 우선 줄 뒷글 */
+export const REMOTE_SUB = '앱으로는 움직일 수 없습니다 · 정지는 됩니다';
 export type LineKind = 'err' | 'amb' | 'ok';
 export type DriveLineFacts = { kind: LineKind; title: string; sub: string; at: 'link' | 'remote' | 'ask' | 'handed' };
 /** 조종 화면 위 한 줄(시안 .line1 over) 하나를 고른다: 서버 끊김 → 리모컨 우선 → 내 요청 기다림 → 넘겨줌 */
@@ -89,7 +91,8 @@ export function driveLine(o: { link: Link; l: Live; me: string; now: number; han
   const { link, l, now } = o;
   if (link.at === 'lost' || link.at === 'denied') return { kind: 'err', title: '서버와 연결이 끊겼습니다', sub: link.at === 'denied' ? '서버가 연결을 받지 않습니다' : '다시 연결하는 중입니다', at: 'link' };
   const remote = o.fresh ? remoteWhy(l.state?.devices) : null;
-  if (remote) return { kind: 'amb', title: '리모컨이 우선입니다', sub: remote, at: 'remote' };
+  if (remote) return { kind: 'amb', title: '리모컨이 우선입니다', sub: REMOTE_SUB, at: 'remote' };   // 뒷글은 시안 u11_4 그대로(W102)
+  // 받는 사람 이름은 넣지 않음(W102): 서버(A4 · 24fe8c22)는 요청을 총괄 화면으로 보내고 지금 조종자에게 보내지 않으며, 요청한 쪽에 받는 사람을 알려 주지 않는다
   if (l.outgoing && !l.lease) return { kind: 'amb', title: ASK_APPROVAL, sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };
   if (o.handedTo && !l.lease) return { kind: 'ok', title: `조종권을 ${o.handedTo} 님에게 넘겼습니다`, sub: '보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다', at: 'handed' };
   return null;
@@ -128,7 +131,7 @@ export function DriveLine({ f, children }: { f: DriveLineFacts; children?: React
 }
 
 /** 시안 u4 조종 화면 위 한 줄(u11_2 ~ u11_5): 그 로봇의 rt 값만 읽어 driveLine 이 고른 줄 하나, 없으면 아무것도 안 그림.
- *  리모컨 줄은 에이전트 장치 줄 글 그대로이고, 1 초 넘게 지난 상태의 글은 쓰지 않는다(REPORT_STALE_MS). 요청 기다림 줄의 남은 초는 250 ms 마다 다시 셈 */
+ *  리모컨 줄은 에이전트 장치 줄로 켜고(글은 시안 u11_4), 1 초 넘게 지난 상태의 글은 쓰지 않는다(REPORT_STALE_MS). 요청 기다림 줄의 남은 초는 250 ms 마다 다시 셈 */
 export function useRobotLine(id: string, me: string): DriveLineFacts | null {
   const l = useLive(id), handedTo = useHanded(l, me), [, tick] = useState(0), waiting = !!l.outgoing;
   useEffect(() => { if (!waiting) return; const t = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(t); }, [waiting]);

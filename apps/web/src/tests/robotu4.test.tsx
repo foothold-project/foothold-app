@@ -1512,9 +1512,42 @@ describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
     expect(barChipText({ at: 'link', name: 'K-01', holder: null, driving: [] })).toBeNull();
   });
   it('리모컨 우선 덧말 둘은 시안 자리 · 모드 덧말은 걷는 동안만', () => {
-    expect(u4src).toContain("line?.at === 'remote' && moving && <div className=\"whyb\" style={{ left: '495px', top: '140px' }}");
+    expect(u4src).toContain("line?.at === 'remote' && moving ? <div className=\"whyb\" style={{ left: '495px', top: '140px' }}");
     expect(u4src).toContain("right: '60px', top: '846px'");
     expect(u4css).toMatch(/\.u4 \.whyb\{position:absolute;z-index:3;height:30px/);
+  });
+});
+
+describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 18:27 바탕은 큰 보기 그대로)', () => {
+  const REMOTE = [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }];
+  /** 조종 시작 → 큰 보기 열림(닫지 않음) */
+  const take = () => { click($('[data-u4-drive="take"]')!); act(() => { push('r7', { latched: false }); }); tick(100); expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true); };
+  it('u11_4 리모컨 우선: 줄은 키 줄 아래 가운데 칸 하나(글은 시안) · 「리모컨 조종 중」 은 조종 단추 칸 맨 위 · 「걷는 중 · 멈춘 뒤 바꾸기」 는 걷는 동안만 임무 카드 아래', () => {
+    mount('u-park'); serve('r7'); take();
+    act(() => { push('r7', { devices: REMOTE as never }); });
+    expect($$('[data-drive-line]').length).toBe(1);
+    const line = $('.right[data-u4-zoom] .ctl > [data-drive-line="remote"]')!;
+    expect(text(line)).toBe('리모컨이 우선입니다앱으로는 움직일 수 없습니다 · 정지는 됩니다');
+    expect(line.previousElementSibling!.hasAttribute('data-u4-keys')).toBe(true);
+    expect(text($('[data-u4-zdock] > [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');
+    expect($$('[data-u4-whyb="drive"]').length).toBe(1);
+    expect($('[data-u4-whyb="mode"]')).toBeNull();
+    act(() => { push('r7', { speed: WALK_MIN_SPEED + 0.2 } as Partial<ScreenState>); });
+    expect(text($('[data-u4-zleft] > [data-u4-whyb="mode"]'))).toBe('걷는 중 · 멈춘 뒤 바꾸기');
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl>.over{position:relative;left:auto;top:auto;transform:none;');
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .zdock>.whyb{position:static!important;align-self:center}');
+  });
+  it('u11_1 요청 창은 큰 보기 위 그대로 · u11_3 넘긴 뒤 넘김 줄은 키 줄 아래 · 「조종하려면 조종권 회수를 누르세요」 를 키 줄에 되풀이하지 않음 · 총괄 단추는 「조종권 회수」', () => {
+    mount('u-park'); serve('r7'); take();
+    act(() => { w.recv({ t: 'lease.requested', robot: 'r7', request_id: 'q7', requester: { id: 'u-lee', display_name: '운영자 B', role: 'OPERATOR' }, expires_at: new Date(Date.now() + 9000).toISOString() }); });
+    expect(text($('[data-takeover-ask] [data-keep]'))).toBe('계속 조종');
+    expect(text($('[data-takeover-ask] [data-give]'))).toBe('넘기기');
+    act(() => { rt.respond('r7', true); });
+    act(() => { w.recv({ ...lease('r7', { id: 'u-lee', name: '운영자 B' }), lease_actions: 'recall' }); });
+    expect($('.right')!.hasAttribute('data-u4-zoom')).toBe(true);
+    expect(text($('.right[data-u4-zoom] .ctl > [data-drive-line="handed"]'))).toBe('조종권을 운영자 B 님에게 넘겼습니다보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다');
+    expect(text($('[data-u4-keys]'))).not.toContain('조종하려면');
+    expect(text($('[data-u4-lease]'))).toBe('조종권 회수');
   });
 });
 

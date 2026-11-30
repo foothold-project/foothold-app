@@ -12,7 +12,7 @@ import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { ASK_APPROVAL, CHIEF_NO_TAKE, GATE_STOP_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -1160,7 +1160,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
   // 큰 보기 키 안내 줄임(팀장 12:50): 3 초 뒤 한 줄 = 못 하는 까닭(driveWhy) · 아니면 지금 상태 짧게. 줄 때는 폭 · 높이 보간(컷 없음) · 움직임 줄이기면 바로 좁은 꼴(useKeyShow)
   // 웹 조종 불가 같은 글은 한 곳만(GUARD 208d5a68 1 · 팀장 1724-1): 왼쪽 위 상태 줄(lockTag)이 이미 말하면 키 줄 위 · 접힌 줄에는 다시 쓰지 않음
-  const keyWhy = driveWhy && !(lockTag && lockTag.includes(driveWhy.replace(/\.$/, ''))) ? driveWhy : '';
+  // 위 한 줄이 요청 기다림(u11_2) · 넘김(u11_3)이면 조종권 까닭(요청했습니다 · 답 기다림 · 회수를 누르세요)은 그 줄이 이미 말하므로 키 줄에는 다시 쓰지 않음(W102). 누를 때 말하는 글(driveClick)은 그대로
+  const lineSaid = !mine && (line?.at === 'ask' || line?.at === 'handed'), leaseWait = d.takeWhy === USE_RECALL || d.takeWhy === `${ASK_APPROVAL}.`;
+  const shownWhy = lineSaid ? [lentWhy, borrower ? l.notice : ''].filter(Boolean).join(' · ') || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : leaseWait ? '' : d.takeWhy || '') : driveWhy;
+  const keyWhy = shownWhy && !(lockTag && lockTag.includes(shownWhy.replace(/\.$/, ''))) ? shownWhy : '';
   const keysMini = zoom && !keysOn, miniLine = keyWhy || (mine ? KEYS_MINE : KEYS_READY);
   const keysEl = useRef<HTMLDivElement>(null), keysBox = useRef<{ w: number; h: number; mini: boolean } | null>(null);
   useLayoutEffect(() => {
@@ -1311,6 +1314,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
   // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
   const lockWhy = lockTag ? lockShort(c, r, holderOf(r), can) : '';
+  const remoteWalk = line?.at === 'remote' && moving ? <div className="whyb" style={{ left: '495px', top: '140px' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</div> : null;
+  const remotePill = line?.at === 'remote' ? <div className="whyb" style={{ right: '60px', top: '846px' }} data-u4-whyb="drive">{INFO}리모컨 조종 중</div> : null;
   const lockCell = lockTag && !zoom ? <div className="g dk lockcell" role="status" data-u4-lock-how>
     <b>정지 잠금</b>{lockWhy && <small data-u4-lock-why>{lockWhy}</small>}</div> : null;   // mai 20:29: 상태만 · 풀기는 「조종 시작」(받기 · 풀기 · 팀장 17:24 2)
   const ctlBtns = <>
@@ -1346,10 +1351,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {([['drive', '조종', ''], ['check', '점검', 'u4_4_check'], ['settings', '로봇 설정', 'u4_5_settings']] as const).map(([k, t, go]) =>
           <span key={k} {...(go ? { 'data-go': go } : {})} className={tab === k ? 'on' : ''} data-seg={t} role="tab" aria-selected={tab === k} tabIndex={0} onClick={() => { setTab(k); setGuide(false); }}>{t}</span>)}
       </div></div>
-    {line && <DriveLine f={line} />}{/* 시안 u11_2 ~ u11_5 조종 화면 위 한 줄 */}
-    {/* 시안 u11_4: 리모컨 우선이면 모드 칸 아래 「걷는 중 · 멈춘 뒤 바꾸기」(걷는 동안만) · 조종 단추 위 「리모컨 조종 중」 */}
-    {line?.at === 'remote' && moving && <div className="whyb" style={{ left: '495px', top: '140px' }} data-u4-whyb="mode">{INFO}걷는 중 · 멈춘 뒤 바꾸기</div>}
-    {line?.at === 'remote' && <div className="whyb" style={{ right: '60px', top: '846px' }} data-u4-whyb="drive">{INFO}리모컨 조종 중</div>}
+    {line && !zoom && <DriveLine f={line} />}{/* 시안 u11_2 ~ u11_5 조종 화면 위 한 줄(큰 보기는 키 줄 아래 · W102) */}
+    {/* 시안 u11_4: 리모컨 우선이면 모드 칸 아래 「걷는 중 · 멈춘 뒤 바꾸기」(걷는 동안만) · 조종 단추 위 「리모컨 조종 중」. 큰 보기는 임무 카드 아래 · 조종 단추 칸 맨 위 */}
+    {!zoom && remoteWalk}
+    {!zoom && remotePill}
     <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(pose?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={pose?.q ?? null} tilt={att?.wxyz ?? null} odom={att?.odom ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
       at={mapPose(online && !stale ? onMap(s?.location) : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       tracks={tracks} />
@@ -1394,11 +1399,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : '지도'} />}{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} />}</span></div>
-      {zoom ? <div className="zleft" data-u4-zleft>{zcard}<LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
+      {zoom ? <div className="zleft" data-u4-zleft>{zcard}{remoteWalk}<LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
         : !aligning && jobCard}
       {/* 멈춘 임무 단추(팀장 11/30 01:13 · 01:06 배열): 조종권을 쥔 뒤 멈춘 임무가 있을 때만 「임무 재개」 · 「… 복귀」 · 「임무 취소」. 스틱 · 키 입력이 도는 동안은 접고(조종을 가리지 않게)
           입력이 0 이 되면(손을 뗌 · 정지 · 조종 끝) 다시 보인다. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 맨 위 작은 묶음 */}
-      {zoom ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
+      {zoom ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{remotePill}{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
     </div>
       <div className={`ctl${locked ? ' dim' : ''}`}>
         {!zoom && ctlBtns}
@@ -1409,6 +1414,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           {keyWhy && <div className="dwhy" role="status" data-u4-drive-why title={keyWhy}>{keyWhy}</div>}
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>
+        {zoom && line && <DriveLine f={line} />}{/* 큰 보기 u11_2 ~ u11_5 한 줄: 키 줄 바로 아래 가운데(임무 카드 · 작은 지도와 겹치지 않음 · W102) */}
         {zoom && hasNotes && <div className="g dk ztoast" data-u4-toast>{notes}</div>}{/* 큰 보기 알림: 키 줄 바로 아래 위 가운데 한 칸 */}
       </div>
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
