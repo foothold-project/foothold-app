@@ -572,10 +572,12 @@ export const ISLE_IC: Record<IslandTone, ReactNode> = {
   lease: isleIc(<><rect x="2" y="6" width="20" height="12" rx="6" /><path d="M6 12h4" /><path d="M8 10v4" /><path d="M15 12h.01" /><path d="M18 11h.01" /></>),
   done: isleIc(<path d="M20 6 9 17l-5-5" />),
 };
-/** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험 · 영어 사전 마디) */
+/** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
+ *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
 export function IsleText({ t, more }: { t: string; more?: ReactNode }) {
-  const i = t.indexOf(' · '), head = i < 0 ? t : t.slice(0, i), rest = i < 0 ? '' : t.slice(i + 3);
-  return <><b className="ihead">{head}</b>{(rest || more) && <><span className="isep"> · </span><small className="isub">{rest}{rest && more && ' · '}{more}</small></>}</>;
+  const l = useLang(), e = l === 'en' ? en(t) : null, x = e ?? t;
+  const i = x.indexOf(' · '), head = i < 0 ? x : x.slice(0, i), rest = i < 0 ? '' : x.slice(i + 3);
+  return <><b className="ihead" translate={e ? 'no' : undefined}>{head}</b>{(rest || more) && <><span className="isep"> · </span><small className="isub">{rest && <span translate={e ? 'no' : undefined}>{rest}</span>}{rest && more && ' · '}{more}</small></>}</>;
 }
 /** 섬에 글(또는 섬 알림 한 장)을 잠깐 펼쳐 보이는 장치. flash(값, ms) = 펼침 · 다시 부르면 값을 바꾸고 시계만 늘림. 꼴 바뀜 보간은 islandMorph.
  *  키 안내 칸(data-u4-keys)의 「조종하려면 조종권 회수」(W109) · 알림 섬(data-u4-alert)의 지나가는 알림(W111 · pushIsland)이 같이 씀 */
@@ -647,7 +649,7 @@ export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
 /** 로봇 탭 STOP 뒤 입력 0 안내: 정지 확인 줄은 로봇 그림 왼쪽 위(SD_NOTE.stop 의 «STOP 옆» 은 서버 조종 판 자리 · lead 09:14 Q2) */
 const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
-export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 섰는지는 왼쪽 위 상태 줄에서 보고 잠금을 푼 뒤 다시 누르세요.';
+export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 섰는지는 위 가운데 알림에서 보고 잠금을 푼 뒤 다시 누르세요.';   // W111: 정지 줄은 알림 섬(로봇 뷰 위 가운데)
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -1404,14 +1406,15 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const holdEl = offTag || stopRow || below ? notes : null;
   const holdTone: IslandTone | null = offTag ? 'warn' : !holdEl ? null : isleTop([stopRow ? (stopRow.tone === 'bad' ? 'stop' : stopRow.tone === 'ok' ? 'done' : 'caution') : null, below ? belowTone : null]);
   const heatHold = !zoom && !!group && heatRed(heat);   // 큰 보기는 로봇 카드 관절 줄(zc-heat)이 말함(데이터 칸 그대로)
-  const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} more={HEAT_SAY[heat!]} /></span> : null;
+  const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} /><small className="isub">{HEAT_SAY[heat!]}</small></span> : null;
   const actWhyShown = actCommon && actCommon !== noDrive(c, r, demo) && actCommon !== ACT_NEED_LEASE && actCommon !== keyWhy ? actCommon : '';
   const notesBox = useRef<HTMLDivElement>(null), [notesOn, setNotesOn] = useState(false);
   useLayoutEffect(() => { const on = !!notesBox.current?.childElementCount; if (on !== notesOn) setNotesOn(on); });
   const cautionKey = [heatHold ? '' : heatEl ? `heat${heat}` : '', keyWhy, actWhyShown, notesOn ? 'notes' : ''].filter(Boolean).join('|');
   const [cOpen, setCOpen] = useState(false);
   useEffect(() => { if (!cautionKey) { setCOpen(false); return undefined; } setCOpen(true); const t = window.setTimeout(() => setCOpen(false), ISLAND_CAUTION_MS); return () => clearTimeout(t); }, [cautionKey]);
-  const leaseEl = mine ? (zoom ? null : <b>{LEASE_MINE}</b>) : line?.at === 'remote' ? <b data-u4-whyb="drive">리모컨 조종 중</b>
+  const remote = line?.at === 'remote';   // 리모컨 우선: 내 조종 중이어도 알약(큰 보기 포함 · 옛 조종 단추 칸 맨 위 덧말)
+  const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
   const isleForm: 'full' | 'pill' | 'none' = holdEl || heatHold || inote ? 'full' : cautionKey ? (cOpen ? 'full' : 'pill') : leaseEl ? 'pill' : 'none';
   const isleTone: IslandTone = holdEl ? holdTone! : heatHold ? 'warn' : inote ? inote.tone : cautionKey ? 'caution' : 'lease';
@@ -1431,13 +1434,15 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {holdEl && <div className="irow" data-u4-isle-hold>{ISLE_IC[holdTone!]}<div className="itx">{holdEl}</div>
           {relatch && can && !lentWhy && <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go>{driveLabel({ mine: false })}</button>}</div>}
         {heatHold && heatEl && <div className="irow">{ISLE_IC.warn}<div className="itx">{heatEl}</div></div>}
-        {inote && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : { 'data-u4-isle-note': '' })}>
-          {inote.sub ? <><b>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
-      </> : cautionKey ? <div className="irow">{ISLE_IC.caution}<div className="itx">
-        {heatEl}{keyWhy && <div role="status" data-u4-drive-why title={keyWhy}><IsleText t={keyWhy} /></div>}{actWhyShown && <div data-u4-act-why><IsleText t={actWhyShown} /></div>}</div></div>
-      : leaseEl ? <div className="irow" data-u4-isle-lease>{ISLE_IC.lease}<div className="itx">{leaseEl}</div></div> : null}
+        {inote && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
+          {inote.sub ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
+      </> : null}
+      {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
+      {cautionKey && (heatEl && !heatHold || keyWhy || actWhyShown) ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
+        {!heatHold && heatEl}{keyWhy && <div role="status" data-u4-drive-why title={keyWhy}><IsleText t={keyWhy} /></div>}{actWhyShown && <div data-u4-act-why><IsleText t={actWhyShown} /></div>}</div></div> : null}
+      {leaseEl && (remote || (!isleLead && !cautionKey)) ? <div className="irow" data-u4-isle-lease>{ISLE_IC.lease}<div className="itx">{leaseEl}</div></div> : null}
     </div>
-    <div className="inotes" ref={notesBox} hidden={isleLead || !cautionKey ? true : undefined} data-u4-notes>{d.notes}</div>
+    <div className="inotes" ref={notesBox} data-u4-notes>{d.notes}</div>
   </div>;
   // 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 · 큰 보기 = 아래 동작 단추 줄 위 가운데
   const infoEls = <>{qrInfo}{remoteWalk}</>;

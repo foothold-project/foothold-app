@@ -563,13 +563,14 @@
 .u4 .isle[data-u4-alert="pill"] .itx{white-space:nowrap;font-size:14px}
 .u4 .isle[data-u4-alert="pill"] .itx>*:not(:first-child),.u4 .isle[data-u4-alert="pill"] .isub{display:none}
 .u4 .isle[data-u4-alert="pill"] .itx *{overflow:hidden;text-overflow:ellipsis}
+.u4 .isle .inotes:empty{display:none}
 .u4 .isle .inotes{margin:8px 0 0 48px;font-size:12.5px;font-weight:600;color:rgba(232,235,240,.72)}
 .u4 .isle .inotes .dv-note{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit}
 .u4 .isle .inotes .dv-note+.dv-note{margin-top:4px}
 .u4 .isle[data-u4-alert="pill"] .inotes{display:none}
 .proto.light .u4 .isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
 .proto.light .u4 .isle .isub,.proto.light .u4 .isle .inotes{color:#5E6662}
-.proto.light .u4 .isle .ibtn{background:#1F2421;color:#fff}
+.proto.light .u4 .isle .ibtn{background:#1F2421;color:#FFFFFF}
 /* 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 칸 · 큰 보기 = 동작 단추 줄 위 가운데 */
 .u4 .right[data-u4-zoom] .deck .zinfo{position:absolute;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .u4 .foot [data-u4-qr-wait],.u4 .foot [data-u4-whyb],.u4 .foot [data-u4-sim-pose]{white-space:nowrap}

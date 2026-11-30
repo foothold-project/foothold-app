@@ -121,12 +121,12 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     av.mockRestore();
   });
 
-  it('머리: 이름 · 칩 다섯(연결 · 모드 · 배터리 · 온도 · 조종자) 순서 · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
+  it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;
     expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
-    expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp', 'holder']);
-    expect($$('.hdr .st small').map(text)).toEqual(['없음', '모드 확인 못 함', '', '최고 관절 온도', '조종자']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 · A7)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
+    expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
+    expect($$('.hdr .st small').map(text)).toEqual(['없음', '모드 확인 못 함', '', '최고 관절 온도']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 · A7)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^없음/);   // 걷기 모드 보고(state.gait) 전 = 모름
     act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('순정');
@@ -141,7 +141,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
     expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('80');
     expect($('[data-cell="battery"] .bat')).toBeNull();   // 팀장 20:03 · 14: 머리 칸은 아이폰식 그림 말고 옆 칸처럼 글(「80 %」)
-    expect(text($('[data-cell="holder"]'))).toMatch(/^없음/);
+    expect($('[data-cell="holder"]')).toBeNull(); expect($('[data-u4-isle-lease]')).toBeNull();   // 아무도 안 쥠 = 조종권 알약 없음(W111)
     expect($$('.hdr .seg2 span').map(text)).toEqual(['조종', '점검', '로봇 설정']);
     act(() => { push('r7', { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"]'))).toMatch(/^START/);
@@ -1488,9 +1488,11 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
   });
   it('도움말 알약(시안 밖 · 새로 그림): 가는 선 · 작은 글 · 표시 붙음', () => {
     mount('u-park'); serve('r7');
-    const w = $('[data-u4-why]')!;
-    expect(w.getAttribute('data-off-proto')).toBe('help-pill');
-    expect(flat).toContain('.u4 .deck .why{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:4px 11px;border-radius:999px;background:rgba(20,24,30,.42);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.86);font-size:11.5px;font-weight:600');
+    // W111: 옛 조이스틱 칸 위 도움말 알약은 없앰 · 지나가는 글은 알림 섬(위 가운데) 한 자리
+    expect($('[data-u4-why]')).toBeNull(); expect($('.deck .why')).toBeNull();
+    click($('[data-cell="mode"]')!);   // 조종권 없이 모드 칩 = 까닭 한 줄(say)
+    expect($('[data-u4-alert] [data-u4-why]')).not.toBeNull();
+    expect(flat).toContain('.u4 .isle[data-u4-alert="pill"]{padding:6px 16px 6px 6px;border-radius:999px}');
   });
 });
 
@@ -1508,8 +1510,9 @@ describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
     expect(barChipText({ at: 'link', name: 'K-01', holder: null, driving: [] })).toBeNull();
   });
   it('리모컨 우선 덧말 둘은 시안 자리 · 모드 덧말은 걷는 동안만', () => {
-    expect(u4src).toContain("line?.at === 'remote' && moving ? <div className=\"whyb\" style={{ left: '495px', top: '140px' }}");
-    expect(u4src).toContain("right: '60px', top: '846px'");
+    // W111: 「걷는 중 · 멈춘 뒤 바꾸기」 = 정보 한 줄(로봇 뷰 아래) · 「리모컨 조종 중」 = 알림 섬 조종권 알약
+    expect(u4src).toContain("line?.at === 'remote' && moving ? <span className=\"g dk tag\" style={{ position: 'static' }} data-u4-whyb=\"mode\">");
+    expect(u4src).toContain('<b data-u4-whyb="drive">리모컨 조종 중</b>');
     expect(u4css).toMatch(/\.u4 \.whyb\{position:absolute;z-index:3;height:30px/);
   });
 });
@@ -1525,11 +1528,11 @@ describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 1
     const line = $('.right[data-u4-zoom] .ctl > [data-drive-line="remote"]')!;
     expect(text(line)).toBe('리모컨이 우선입니다앱으로는 움직일 수 없습니다 · 정지는 됩니다');
     expect(line.previousElementSibling!.hasAttribute('data-u4-keys')).toBe(true);
-    expect(text($('[data-u4-zdock] > [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');
+    expect(text($('[data-u4-alert] [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');   // W111: 알림 섬 조종권 알약
     expect($$('[data-u4-whyb="drive"]').length).toBe(1);
     expect($('[data-u4-whyb="mode"]')).toBeNull();
     act(() => { push('r7', { speed: WALK_MIN_SPEED + 0.2 } as Partial<ScreenState>); });
-    expect(text($('[data-u4-zleft] > [data-u4-whyb="mode"]'))).toBe('걷는 중 · 멈춘 뒤 바꾸기');
+    expect(text($('[data-u4-info] > [data-u4-whyb="mode"]'))).toBe('걷는 중 · 멈춘 뒤 바꾸기');   // W111: 정보 한 줄(큰 보기 = 동작 단추 줄 위)
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl>.over{position:relative;left:auto;top:auto;transform:none;');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .zdock>.whyb{position:static!important;align-self:center}');
   });
