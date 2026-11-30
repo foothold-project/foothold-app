@@ -3220,24 +3220,12 @@ describe('W60 오른쪽 칸 흐름', () => {
     expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy();
     expect(writes()).toEqual([]);
   });
-  it('지도 스캔: 담당 로봇이 없으면 같은 칸에서 실기 로봇 고르기 · 담당 넘겨받기(PATCH) 거절 까닭은 그 줄', async () => {
-    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } }, 'PATCH /robots/r-b': err(403, 'FORBIDDEN', '권한 없음') }));
+  // 팀장 13:15: 로봇 고르기 · 담당 넘겨받기 · 담당 정하기는 스캔 화면 안(W70). 칸 안 고르기(ScanPick)는 코드에 남지만 「지도 스캔」 단추 흐름에서 빠짐
+  it('지도 스캔: 담당 로봇이 없어도(총괄 · 운영) 고르기 없이 바로 스캔 화면', async () => {
+    serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } } }));
     await toPick(); await click($('[data-floor-row="f2"]'));
     await click($('[data-scan-start]'));
-    expect($('[data-flow-robots]')).toBeTruthy();
-    await click($('[data-flow-take="r-b"]'));
-    expect(sent('PATCH', '/robots/r-b').map((c) => c.body)).toEqual([{ owner_user_id: LEE.id }]);
-    expect($('[data-flow-robot="r-b"] [data-flow-robot-why]')).toBeTruthy();
-  });
-  it('총괄 스캔: 담당 정하기 = 운영 후보에서 골라 PATCH owner_user_id', async () => {
-    serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } },
-      'GET /robots/r-b/owner-candidates': { status: 200, body: { items: [{ user_id: LEE.id, display_name: '이운영' }], next_cursor: null } },
-      'PATCH /robots/r-b': { status: 200, body: { ...RB, owner: { id: LEE.id, display_name: '이운영' } } } }));
-    await toPick(); await click($('[data-floor-row="f2"]'));
-    await click($('[data-scan-start]'));
-    await click($('[data-flow-assign="r-b"]'));
-    await click(btn('이운영', $('[data-flow-cands]')!));
-    expect(sent('PATCH', '/robots/r-b').map((c) => c.body)).toEqual([{ owner_user_id: LEE.id }]);
+    expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(writes()).toEqual([]);
   });
   it('층 추가 = 오른쪽 칸 한 곳(관리 「＋」 없음) · POST /buildings/{id}/floors', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));

@@ -145,7 +145,8 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
       <footer className="row u7-flow-foot"><p className="u7-flow-ok" role="status" data-flow-made={made.status}>{text}</p>
         <button type="button" className="btnp" data-flow-done onClick={() => done(made.id, `${title} ${text}`)}>확인</button></footer></div>; }
   // 처음 = 이 칸 자체가 놓는 곳. 「지도 올리기」 하나로 3D · 그림 + 설정을 함께 고름. 「지도 스캔」 = 담당 로봇이 있으면 바로 스캔 화면
-  const scan = () => { if (live && makers(user, robots).length) live(); else setStep('scan'); };
+  // 팀장 13:15: 「지도 스캔」 = 바로 스캔 화면(로봇 고르기 · 조종권 · 넘겨받기는 그 화면 안 · W70). 칸 안 고르기(ScanPick)는 남겨 두되 이 단추 흐름에서 뺌
+  const scan = () => { if (live) live(); else setStep('scan'); };
   return <div className="u7-flow" data-flow="home">{head}
     <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <EmptyArt className="art" />

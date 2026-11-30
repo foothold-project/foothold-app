@@ -484,8 +484,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const real = purposeOf(p.site) === 'REAL', bad = sim && !real && !!list && !err && lone(p.floor, now ?? undefined);
   // 로봇으로 지도 만들기(RB-SLAM-WEB): 실기 장소·사람 층, 내가 담당 운영자인 실기 로봇이 있을 때만(지도 탭만 — 시뮬 탭에 넣지 않음)
   // 지도 스캔: 담당 실기가 있으면 바로 시안 u7_6 스캔 화면(실시간 · 위치 잃음 u7_7 · 후처리 u7_8), 없으면 고르기 화면 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기(W60)
-  const own = !sim && real && p.floor.provenance !== 'SIMULATION', [mk, setMk] = useState(open0 === 'robot' && own), canMake = own && (makers(user, robots).length > 0 || !!toFlow);
-  const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); if (makers(user, robots).length) setMk(true); else toFlow?.('scan'); };
+  const own = !sim && real && p.floor.provenance !== 'SIMULATION', [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
+  const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로는 값 없음)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
   const bar = <div className="mx-bar">
