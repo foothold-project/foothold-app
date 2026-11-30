@@ -302,6 +302,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}
     </div>
     <div className="rcol">
+      {/* 진행 상황을 한 번도 못 받음 = 취소는 살아 있음(누르면 한 번 더 읽고 열린 세션을 취소 · app-lx 04:41) */}
+      {m.prog === undefined && !!m.poll && (m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel'), { free: true }) : rbtn('cancel', I.x, '취소', () => m.setAsk(true), { free: true }))}
       {m.open && !m.here ? null : !st
         ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || pickShown })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}

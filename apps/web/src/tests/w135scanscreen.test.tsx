@@ -6,6 +6,7 @@
 //  6. RUNNING 뒤 GET slam 500 → 저장 · 취소 그대로 · 섬 「진행 상황 못 받음 · 다시 받는 중」 / 왼쪽 글 없음
 //  7. 저장 409 ROBOT_OFFLINE → 섬 「로봇 연결 안 됨」 한 곳 / 왼쪽 아래 「로봇이 연결되어 있지 않습니다.」 없음
 //  8. 저장 답 기다림 → 그 단추에 회전 표시 / 「요청을 보내는 중…」 없음 · 서버 연결 끊김 → 스캔 섬 없음(앱 섬 하나) · 조종권 단추 자리 유지 · 요청 끊김 → 섬 「요청이 끊김 · 다시 누르기」
+//  9. 진행 상황을 한 번도 못 받음(첫 GET 500) → 「취소」 살아 있음 → 누름 → GET slam 한 번 → 열린 세션 id 로 POST cancel / GET 도 실패 → 섬 「요청이 끊김 · 다시 누르기」 (app-lx 04:41)
 //  5. data-scan-act 단추 → aria-label 이 있으면 글과 같음
 
 import { act, useState } from 'react';
@@ -137,8 +138,8 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d
 const notesText = () => $('[data-scan-notes]')?.textContent ?? '';
 const say = (p: Partial<MappingProgress>) => ({ ...STUCK(), ...p } as MappingProgress);
 /** 세션이 있는 화면(고르기 없이 그 로봇) */
-async function openWith(p: MappingProgress | null, list: RobotSummary[] = [R('r-a', 'Go2-A')]) {
-  slamDown = false;
+async function openWith(p: MappingProgress | null, list: RobotSummary[] = [R('r-a', 'Go2-A')], down = false) {
+  slamDown = down;
   await openRoot(list, p);
 }
 let slamDown = false;
@@ -237,6 +238,29 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     await openWith(RUN());
     routes['POST /robots/r-a/slam/save'] = () => Promise.reject(new TypeError('Failed to fetch'));
     await click(btn('스캔 끝내기'));
+    expect(isle()).toBe('요청이 끊김 · 다시 누르기');
+  });
+
+  it('9a. 첫 GET 500 → 취소 살아 있음 → 누름 → GET 200 → 열린 세션 id 로 POST cancel', async () => {
+    await openWith(RUN(), undefined, true);
+    expect(isle()).toBe('진행 상황 못 받음 · 다시 받는 중');
+    const c = btn('취소')!;
+    expect(c).toBeTruthy(); expect(c.getAttribute('aria-disabled')).toBeNull();
+    await click(c);
+    slamDown = false;
+    const gets = calls.filter((x) => x.path === '/robots/r-a/slam').length;
+    await click(btn('버리고 취소'));
+    const at = calls.findIndex((x) => x.path === '/robots/r-a/slam/cancel');
+    expect(at).toBeGreaterThan(-1);
+    expect(calls.slice(0, at).filter((x) => x.path === '/robots/r-a/slam').length).toBe(gets + 1);   // 누를 때 한 번 더 읽고 그 세션으로
+    expect(calls.find((x) => x.path === '/robots/r-a/slam/cancel')?.body).toEqual({ session_id: SID });
+    expect(isle()).toBe('취소함');
+  });
+
+  it('9b. 첫 GET 500 → 취소 누름 → GET 도 실패 → POST 없음 · 섬 「요청이 끊김 · 다시 누르기」', async () => {
+    await openWith(RUN(), undefined, true);
+    await click(btn('취소')); await click(btn('버리고 취소'));
+    expect(starts()).toEqual([]);
     expect(isle()).toBe('요청이 끊김 · 다시 누르기');
   });
 });

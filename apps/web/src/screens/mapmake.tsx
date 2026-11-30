@@ -297,7 +297,16 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     if (busy && op !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
     inflight.current++; setBusy(true); setMsg(null); setAsk(false); setDoing(op);
     try {
-      const x = await src.slamDo(rid, op, op === 'start' ? { floor_id: floor, source: 'point_lio' } : { session_id: prog!.session_id }, liveSig(cancel));
+      // 진행 상황을 한 번도 못 받아 세션 id 를 모름(첫 조회 실패) = 누를 때 한 번 더 읽고 열린 세션으로(app-lx 04:41). 그것도 실패면 catch 의 「요청이 끊김」
+      let sid = prog?.session_id;
+      if (op !== 'start' && !sid) {
+        let now: MappingProgress | null;
+        try { now = (await src.slam(rid, liveSig(cancel))) ?? null; } catch { setMsg({ text: CUT }); return; }   // 다시 읽기도 실패 = 「요청이 끊김 · 다시 누르기」
+        setProg(now); setPoll('');
+        if (!now || !OPEN.has(now.status)) return;   // 열린 세션이 없음 = 화면이 그 상태를 보임
+        sid = now.session_id;
+      }
+      const x = await src.slamDo(rid, op, op === 'start' ? { floor_id: floor, source: 'point_lio' } : { session_id: sid! }, liveSig(cancel));
       if (op === 'start') setStale(false);
       if (op === 'cancel') { setMsg({ text: CANCELED_TEXT, ok: true }); }
       setProg(x); setScanning(rid, SCAN_LIVE.has(x.status));
