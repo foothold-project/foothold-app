@@ -35,6 +35,7 @@ export const MAKE_FAIL: Record<string, string> = {
   RUN_ACTIVE: '임무 중인 로봇은 스캔할 수 없습니다',
   MAPPING_ACTIVE: '이 로봇은 이미 스캔 중입니다',
   MAPPING_REAL_ONLY: '실기 로봇만 스캔할 수 있습니다',
+  MAPPING_OWNER_ONLY: '이 로봇의 담당 운영자만 스캔할 수 있습니다',   // 옛 서버(누구나 스캔 2348eab9 이전 · 403) · W76
   MAPPING_STATE_CONFLICT: '지금은 스캔 중이 아니라 멈추거나 이어 할 수 없습니다. 화면을 다시 받았습니다.',
   MAPPING_PAUSE_UNSUPPORTED: '이 로봇의 지도 방식은 잠시 멈춤을 지원하지 않습니다. 끝내거나 취소하세요.',
 };

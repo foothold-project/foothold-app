@@ -23,6 +23,10 @@ export const ALIGN_FAIL = '로봇이 위치를 맞추지 못했습니다. 다시
 export const ALIGN_NOT_APPROVED = '지금 승인된 판이 아닙니다. 층을 다시 고르세요';
 export const ALIGN_REAL_ONLY = '시뮬 로봇은 맞추지 않습니다';
 export const ALIGN_DONE = '지도 위치를 맞췄습니다', ALIGN_CLEARED = '맞춤을 풀었습니다';
+/** 옛 서버(map-alignment 길 없음 · W76): 칸 안 조용한 한 줄 · 판 · 맞추기 단추 숨김(빨간 글 · 다시 묻기 없음) */
+export const ALIGN_NONE = '이 서버에는 아직 지도 위치 맞추기가 없습니다';
+/** 길이 없는 404 = 서버 기본 처리(code NOT_FOUND · 「찾을 수 없습니다.」) 또는 서버 글 없음. 로봇을 못 찾은 404(「로봇을 찾을 수 없습니다.」)는 아님 (voice.tsx voiceFail 과 같은 가름) */
+export const alignGone = (e: { status: number; said?: boolean; message: string }) => e.status === 404 && (!e.said || e.message === '찾을 수 없습니다.');
 /** 맞춤 약함(location.confidence 0.5 미만 · 점군이 지도 벽과 맞지 않음) · 판이 바뀜(위치 판 ≠ 지금 승인 판) */
 export const ALIGN_WEAK = '맞춤 약함', ALIGN_WEAK_WHY = '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요';
 /** 판 바뀜: 위치 판 ≠ 지금 승인 판, 또는 새 판 승인으로 서버가 맞춤을 지움(W72 · 서버 5e39ed05). 계약 메모 문구 그대로 */
@@ -88,12 +92,13 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
   const t = useTree(cancel), places = approvedMapPlaces(floorsOf(t.tree)).filter((p) => purposeOf(p.site) === 'REAL');
   const [have, setHave] = useState<MapAlignment | null | undefined>(undefined), [floor, setFloor] = useState(''), [v, setV] = useState<MapVersion | null>(null);
   const [pt, setPt] = useState<[number, number] | null>(null), [yaw, setYaw] = useState(0), [note, setNote] = useState<Note>(null);
+  const [gone, setGone] = useState(false);
   const [phase, setPhase] = useState<'' | 'send' | 'wait' | 'clear'>(''), want = useRef<{ floor: string; ver: string } | null>(null), drag = useRef<[number, number] | null>(null);   // 끄는 중 = 누른 점(같은 일 안에 오는 이동도 그 점으로)
   const svg = useRef<SVGSVGElement>(null);
   const ver = places.find((x) => x.floor.id === floor)?.floor.approved_version_id ?? null;
   useEffect(() => {   // 지금 맞춤(있으면 「맞춤 풀기」 · 그 층을 먼저 고름). 옛 서버(경로 없음)면 없음으로
     let live = true;
-    api.alignment(robot, cancel).then((x) => { if (live) { setHave(x ?? null); if (x) keep(robot, x); } }, () => { if (live) setHave(null); });
+    api.alignment(robot, cancel).then((x) => { if (live) { setHave(x ?? null); if (x) keep(robot, x); } }, (e: ApiFail) => { if (live) { setHave(null); if (alignGone(e)) setGone(true); } });
     return () => { live = false; };
   }, [robot]);   // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {   // 처음 층: 지금 맞춤의 층 → 지금 위치의 층 → 첫 승인 층
@@ -136,19 +141,19 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     setPhase('send'); setNote(null);
     api.setAlignment(robot, { floor_id: floor, map_version_id: ver, x: pt[0], y: pt[1], yaw }, cancel).then((x) => {
       setHave(x); keep(robot, x); want.current = { floor, ver }; setPhase('wait');
-    }, (e: ApiFail) => { setPhase(''); if (e.code === 'MAP_VERSION_NOT_APPROVED') t.again(); setNote({ t: alignFail(e), bad: true }); });
+    }, (e: ApiFail) => { setPhase(''); if (alignGone(e)) return setGone(true); if (e.code === 'MAP_VERSION_NOT_APPROVED') t.again(); setNote({ t: alignFail(e), bad: true }); });
   };
   const drop = () => {
     if (!may) return setNote({ t: ALIGN_NO_RIGHT, bad: true });
     if (busy) return;
     setPhase('clear'); setNote(null);
-    api.clearAlignment(robot, cancel).then(() => { setPhase(''); setHave(null); keep(robot, null); done(ALIGN_CLEARED); }, (e: ApiFail) => { setPhase(''); setNote({ t: alignFail(e), bad: true }); });
+    api.clearAlignment(robot, cancel).then(() => { setPhase(''); setHave(null); keep(robot, null); done(ALIGN_CLEARED); }, (e: ApiFail) => { setPhase(''); if (alignGone(e)) return setGone(true); setNote({ t: alignFail(e), bad: true }); });
   };
   // 표시 크기는 판 그림 폭에 비례(판이 커도 점 · 화살표가 보이게): 점 반지름 폭 1.2 % · 화살 7 %, 실제 크기(0.25 m · 1.2 m)보다 작지 않게
   const mark = v && pt ? toPixel(v, pt[0], pt[1]) : null, len = v ? Math.max(1.2, v.width * 0.07 * v.resolution) : 1, r = v ? Math.max(0.25 / v.resolution, v.width * 0.012) : 5;
   const tip = v && pt ? toPixel(v, pt[0] + Math.cos(yaw) * len, pt[1] + Math.sin(yaw) * len) : null;
   const head = mark && tip ? (() => { const a = Math.atan2(tip[1] - mark[1], tip[0] - mark[0]), k = r * 1.6, l = (s: number) => `${tip[0] - k * Math.cos(a + s)},${tip[1] - k * Math.sin(a + s)}`; return `${tip[0]},${tip[1]} ${l(0.5)} ${l(-0.5)}`; })() : '';
-  const hint: Note = note ?? (phase === 'wait' || phase === 'send' ? { t: ALIGN_WAIT } : t.tree && !places.length ? { t: ALIGN_NO_PLACE } : v ? { t: pt ? ALIGN_TURN : ALIGN_PICK } : null);
+  const hint: Note = gone ? { t: ALIGN_NONE } : note ?? (phase === 'wait' || phase === 'send' ? { t: ALIGN_WAIT } : t.tree && !places.length ? { t: ALIGN_NO_PLACE } : v ? { t: pt ? ALIGN_TURN : ALIGN_PICK } : null);
   const shown = have && have.floor_id === floor && have.map_version_id === ver;   // 지금 맞춤이 이 판이면 맞춘 자리를 흐리게
   const old = shown && v ? toPixel(v, have.x, have.y) : null;
   return <div className="mapv u4-align" data-u4-align={phase || 'pick'} onDoubleClick={(e) => e.stopPropagation()}>
@@ -161,7 +166,7 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></button>
     </div>
     <div className="u4-al-map" data-u4-align-board={v?.id ?? ''}>
-      {v && <MapFrame ref={svg} {...look} edit at={{ position: 'absolute', right: '8px', bottom: '8px' }} role="img" aria-label="맞출 지도" data-u4-align-map
+      {v && !gone && <MapFrame ref={svg} {...look} edit at={{ position: 'absolute', right: '8px', bottom: '8px' }} role="img" aria-label="맞출 지도" data-u4-align-map
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; }} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
         <MapImage id={v.id} width={v.width} height={v.height} />
         {old && <circle cx={old[0]} cy={old[1]} r={r} style={{ fill: 'none', stroke: 'var(--muted)', strokeWidth: 2, pointerEvents: 'none' }} vectorEffect="non-scaling-stroke" data-u4-align-old />}
@@ -174,8 +179,8 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     <div className="g dk u4-al-side">
       {pt && <span className="u4-al-deg" data-u4-align-deg>방향 {deg(yaw)}°</span>}
       {hint && <p className={hint.bad ? 'u4-al-why bad' : 'u4-al-why'} role={hint.bad ? 'alert' : 'status'} data-u4-align-why={hint.bad ? 'bad' : 'hint'}>{hint.t}</p>}
-      <button type="button" className="btnp" disabled={busy || !pt || !ver} aria-disabled={why ? true : undefined} title={why || undefined} onClick={go} data-u4-align-go>{phase === 'send' || phase === 'wait' ? ALIGN_WAIT : '맞추기'}</button>
-      {have && <button type="button" className="btns" disabled={busy} onClick={drop} data-u4-align-drop>맞춤 풀기</button>}
+      {!gone && <button type="button" className="btnp" disabled={busy || !pt || !ver} aria-disabled={why ? true : undefined} title={why || undefined} onClick={go} data-u4-align-go>{phase === 'send' || phase === 'wait' ? ALIGN_WAIT : '맞추기'}</button>}
+      {have && !gone && <button type="button" className="btns" disabled={busy} onClick={drop} data-u4-align-drop>맞춤 풀기</button>}
     </div>
   </div>;
 }

@@ -345,6 +345,19 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(talkBtn()).not.toBeNull(); expect(voiceFeature.get()).toBe(true);
   });
 
+  it('W76 옛 서버: voice_command 가 끝내 오지 않아도 단추는 답을 받자마자 idle · 다시 누름 · 키 조종 · 정지 그대로', async () => {
+    r7 = {}; readyReal();
+    await speak(ok({ transcript: '안녕하세요' }));
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle'); expect(line()).toBe('들린 말: 「안녕하세요」');
+    tick(10_000); await flush();   // 로봇 마이크 몸 명령(voice_command)이 오지 않는 서버
+    expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    await speak(ok({ transcript: '다시' }));
+    expect(posts.length).toBe(2); expect(talkBtn().getAttribute('data-voice')).toBe('idle');
+    key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
+    const n = w.of('stop').length; key('keydown', 'Space'); key('keyup', 'Space'); tick(50);
+    expect(w.of('stop').length).toBeGreaterThan(n);
+  });
+
   it('답을 기다리는 사이 창 blur(입력 0) → 늦게 온 이동은 「그 사이 정지돼 버림」 · 이동 0 (Codex A6 2차 P1)', async () => {
     readyPc();
     let resolve!: (r: Response) => void;
