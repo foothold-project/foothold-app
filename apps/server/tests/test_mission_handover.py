@@ -347,3 +347,84 @@ def test_a_mission_being_handed_over_is_not_handed_to_another_robot_too(pair, se
             assert got.json()['error']['detail']['reason'] == 'HANDOVER_PENDING'
             tick(client, sched, a, b, c, n=3)
             assert not [f for f in c.seen[before:] if f.get('t') in ('run.start', 'stop', 'lease')]
+
+
+def status(client, headers, robot, handover_id):
+    return client.get(URL.format(robot) + '/' + str(handover_id), headers=headers)
+
+
+def test_status_goes_pending_then_done_with_the_handover_values(pair, seeded):
+    """GET .../mission/handover/{id} (app-design 21:59): the web asks again when no event came."""
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor)
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            body = s.post(headers).json()
+            got = status(client, headers, s.A, body['handover_id'])
+            assert got.status_code == 200, got.json()
+            assert got.json() == {**body, 'state': 'PENDING', 'return_code': None, 'reason': None}
+            for _ in range(30):
+                tick(client, sched, a, b)
+                if status(client, headers, s.A, body['handover_id']).json()['state'] != 'PENDING':
+                    break
+            got = status(client, headers, s.A, body['handover_id']).json()
+            assert got == {**body, 'state': 'DONE', 'return_code': None, 'reason': None}
+            assert any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen)
+
+
+def test_status_failed_names_the_reason_and_unknown_or_foreign_ids_are_refused(pair, seeded):
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor, result='NAV_UNAVAILABLE')
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            body = s.post(headers).json()
+            for _ in range(30):
+                tick(client, sched, a, b)
+                if status(client, headers, s.A, body['handover_id']).json()['state'] != 'PENDING':
+                    break
+            got = status(client, headers, s.A, body['handover_id']).json()
+            assert (got['state'], got['reason'], got['return_code']) == ('FAILED', 'NAV_UNAVAILABLE', None)
+            # Unknown id (also: a restarted server) and the id under the other robot's path: 404 HANDOVER_UNKNOWN.
+            for robot, ident in ((s.A, uuid4()), (s.B, body['handover_id'])):
+                got = status(client, headers, robot, ident)
+                assert (got.status_code, got.json()['error']['code']) == (404, 'HANDOVER_UNKNOWN')
+            # Same rights as the POST: someone who does not own both robots.
+            engine = create_engine(seeded['urls']['migrate'])
+            with DBSession(engine) as db:
+                db.get(Robot, seeded['robots']['theirs']).owner_user_id = seeded['users']['two']
+                db.commit()
+            engine.dispose()
+            got = status(client, headers, s.A, body['handover_id'])
+            assert (got.status_code, got.json()['error']['code']) == (403, 'HANDOVER_FORBIDDEN')
+            got = status(client, app_token(client, 'two'), s.A, body['handover_id'])
+            assert (got.status_code, got.json()['error']['code']) == (403, 'HANDOVER_FORBIDDEN')
+
+
+def test_finished_status_is_kept_ten_minutes(pair, seeded):
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = Agent(wa, floor=floor), Agent(wb, floor=floor, result='NAV_UNAVAILABLE')
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            body = s.post(headers).json()
+            for _ in range(30):
+                tick(client, sched, a, b)
+                if status(client, headers, s.A, body['handover_id']).json()['state'] != 'PENDING':
+                    break
+            record = sched.handover_records[UUID(body['handover_id'])]
+            record['ended_at'] -= 599
+            assert status(client, headers, s.A, body['handover_id']).status_code == 200
+            record['ended_at'] -= 2
+            got = status(client, headers, s.A, body['handover_id'])
+            assert (got.status_code, got.json()['error']['code']) == (404, 'HANDOVER_UNKNOWN')
