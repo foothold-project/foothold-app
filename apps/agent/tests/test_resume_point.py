@@ -119,7 +119,7 @@ def test_resume_point_only_with_resume(r):
 def test_a_phone_stop_is_still_not_cleared_by_a_resume_point(r):
     three(r)
     taken(r)
-    r.hub.stop()
+    r.hub.stop(cause='user_stop')  # the phone STOP button
     answer = resume(r, resume_from=2)
     assert not answer['ok'] and r.hub.session.core.latch and skipped(r) == []
 

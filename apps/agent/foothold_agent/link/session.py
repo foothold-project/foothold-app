@@ -358,7 +358,11 @@ class Session:
             self.cancel_action('WATCHDOG')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            self.core.stop("output stalled")
+            if self.core.simulation is True:
+                # Owner 12/01 00:09: a PC or sim stall does not latch a simulation robot; zero and a fresh neutral.
+                self.core._void(); self.core.lock_log.emit('stop', 'output_stalled')
+            else:
+                self.core.stop("output stalled")
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
         elif not self.core.latch:

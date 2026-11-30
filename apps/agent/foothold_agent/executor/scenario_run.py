@@ -238,7 +238,13 @@ class ScenarioRun:
             self._halt('PAUSED', reason, hold=True)
 
     def _latch_reason(self):
-        return 'SIM_SELF_STOP' if self.hub.session.core.latch_cause in SIM_SELF_STOPS else 'STOPPED_BY_USER'
+        core = self.hub.session.core
+        return 'SIM_SELF_STOP' if not core.latch or core.latch_cause in SIM_SELF_STOPS else 'STOPPED_BY_USER'
+
+    def self_stopped(self):
+        """A simulation robot stopped without a person (owner 12/01): PAUSED SIM_SELF_STOP, no latch (_halt)."""
+        if self.active and self.current['status'] != 'PAUSED':
+            self._halt('PAUSED', 'SIM_SELF_STOP')
 
     def stopped(self):
         if self.active and self.current['status'] != 'PAUSED':
@@ -583,7 +589,7 @@ class ScenarioRun:
             self._watch_manual()
             self.expire()
             return
-        if s.core.latch:
+        if s.core.latch or s.core.sim_stopped:
             self._halt('PAUSED', self._latch_reason())
             return
         if c['peer'] not in h.peers or h.now() - h.peers[c['peer']].last_ping >= 3:
@@ -746,8 +752,8 @@ class ScenarioRun:
             return
         # Only ZERO health: the normal Session/Core/sink gates still decide it.
         h._emit(s.executor_command(c['run_id'], Z))
-        if s.run is None or s.run['status'] != 'RUNNING' or s.core.latch:
-            self._halt('PAUSED', self._latch_reason() if s.core.latch else 'STOPPED_BY_USER')
+        if s.run is None or s.run['status'] != 'RUNNING' or s.core.latch or s.core.sim_stopped:
+            self._halt('PAUSED', self._latch_reason() if s.core.latch or s.core.sim_stopped else 'STOPPED_BY_USER')
             return
         if e['phase'] == 'GATING':
             zero = s.core.out == Z and s.core.intent == Z

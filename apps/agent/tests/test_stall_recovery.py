@@ -292,7 +292,20 @@ def test_phone_stall_requires_new_stop_feedback_unlock_and_neutral(simulation):
         assert outputs == [Z, 'STOP']
         sink.check_health()  # the process health monitor must keep all services alive
         snapshot = h.hub.state(peer)
-        assert snapshot['latched'] and snapshot['applied'] == list(Z)
+        assert snapshot['latched'] is (not simulation) and snapshot['applied'] == list(Z)
+        if simulation:
+            # Owner 12/01 00:24 (8830 K-08 23:29 apply/publisher stall): a brief stall only stands a simulation
+            # robot. The sim confirms the sink's STOP, the Hub lifts it without a person, then a fresh neutral.
+            assert h.cmd(peer)['applied'] == list(Z)
+            sink.flush()
+            feedback(True)
+            assert not h.hub.session.core.latch and outputs.count('RESUME') == 1
+            feedback(False)
+            assert not h.hub.session.core.latch and h.cmd(peer)['applied'] == list(Z)
+            h.cmd(peer, 0)
+            h.clock.t += .06
+            assert h.cmd(peer)['applied'] == [.6, 0, 0]
+            return
         assert snapshot['safety_reason'] == 'OUTPUT_STALLED'
         assert PhoneState.model_validate(snapshot).safety_reason == 'OUTPUT_STALLED'
         assert Observer(h.hub)._state()['safety_reason'] == 'OUTPUT_STALLED'

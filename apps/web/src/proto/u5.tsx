@@ -132,7 +132,7 @@ export const lying = (f: Pick<TileFacts, 'x' | 'act' | 'charging'>) => {
   return f.charging || (p === 'LYING' ? true : p === 'STANDING' || p === 'TRANSITIONING' ? false : f.act === 'lie');
 };
 /** 정지 잠금 까닭 = 서버 latch_reason(화면 소켓 state 가 칸을 주면 그 값, 아니면 로봇 목록 값) 하나만. 없거나 모르는 값이면 «까닭 미상»(다른 값으로 짐작하지 않음 · 팀장 21:37) */
-export const LATCH_WHY: Record<string, string> = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', OTHER: '기타' };
+export const LATCH_WHY: Record<string, string> = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', ROBOT_STOP: '로봇 스스로 정지', OTHER: '기타' };
 export const lockWhy = (x: Robot, s: ReturnType<typeof stateOf>) => {
   const st = s as { latch_reason?: string | null } | null | undefined, v = st && 'latch_reason' in st ? st.latch_reason : x.latchReason;
   return (v && LATCH_WHY[v]) || '까닭 미상';

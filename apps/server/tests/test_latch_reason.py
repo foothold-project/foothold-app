@@ -32,6 +32,8 @@ def agent_cause_names():
     ('agent_policy_stale', 'POLICY'), ('approval_revoked', 'POLICY'), ('access_revoked', 'POLICY'),
     ('lease_release', 'LEASE_END'), ('lease_expired', 'LEASE_END'), ('run_finished', 'LEASE_END'),
     ('admin_takeover', 'LEASE_END'), ('remote_takeover', 'LEASE_END'),
+    # 12/01: the robot's (sim's) own STOP or a new sim episode is not 「기타」 (8830 23:29 K-03 · K-06 · K-08)
+    ('robot_stop', 'ROBOT_STOP'), ('episode_changed', 'ROBOT_STOP'),
     ('unknown', 'OTHER'), ('other_stop', 'OTHER'), ('not_a_cause', 'OTHER'), ('', 'OTHER'),
     (None, None),
 ])

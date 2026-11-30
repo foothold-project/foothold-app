@@ -146,7 +146,7 @@ def test_phone_state_context_transit_keeps_manual_motion_and_existing_stop():
         PhoneState.model_validate(wire)
         assert wire['pose']['floor_context']['floor_state'] == raw['floor_state']
         assert h.hub.session.core.out[0] > 0
-    h.hub.stop()
+    h.hub.stop(cause='user_stop')  # the phone STOP button
     assert h.hub.session.core.out == (0., 0., 0.) and h.hub.session.core.latch
 
 

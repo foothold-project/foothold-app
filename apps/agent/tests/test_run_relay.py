@@ -151,7 +151,7 @@ def test_server_control_cannot_take_over_phone_run(cloud, op, code):
 def test_physical_hub_keeps_forbidden_and_no_unlock_bridge(cloud):
     r = cloud
     free_phone(r)
-    r.hub.simulation = False
+    r.hub.simulation = r.hub.session.core.simulation = False  # the Hub sets both from one value at start
     r.run_id = uid()
     server_control(r)
     assert r.hub.owner is None and r.hub.session.core.latch

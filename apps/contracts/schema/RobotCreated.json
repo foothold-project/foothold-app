@@ -1240,6 +1240,7 @@
                 "DEVICE_FAULT",
                 "POLICY",
                 "LEASE_END",
+                "ROBOT_STOP",
                 "OTHER"
               ],
               "type": "string"

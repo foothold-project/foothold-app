@@ -143,6 +143,7 @@ def test_a_fault_stands_a_simulation_robot_without_a_latch(r):
 
 
 def test_hub_stop_always_latches_even_with_a_handover_cause(r):
+    r.hub.simulation = False  # a real robot (a simulation robot stands on an unnamed STOP, test_sim_boot_unlatched)
     r.hub.stop(cause='lease_release')  # a STOP call is a STOP; handovers go through hold()
     assert latched(r)
 

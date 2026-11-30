@@ -408,8 +408,8 @@ describe('관제 탭', () => {
     const row = $('[aria-label="최근 경고"] [data-alert="g3"]');
     expect([...row.querySelector('div')!.childNodes].filter((n) => n.nodeType === 3 || (n as Element).getAttribute?.('translate') === 'no').map((n) => n.textContent).join('')).toBe('K-04 정지 잠금 · 까닭 미상');
     const T = temp([40, 41, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]);
-    const W = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', OTHER: '기타' };
-    const E = { BOOT: 'boot latch', USER_STOP: 'stopped by a person', FALL: 'fall', LINK_LOST: 'link lost', DEVICE_FAULT: 'device fault', POLICY: 'permission check late', LEASE_END: 'control ended', OTHER: 'other' };
+    const W = { BOOT: '기동 잠금', USER_STOP: '사람 정지', FALL: '넘어짐', LINK_LOST: '연결 끊김', DEVICE_FAULT: '장치 고장', POLICY: '권한 확인 늦음', LEASE_END: '조종권 끝남', ROBOT_STOP: '로봇 스스로 정지', OTHER: '기타' };
+    const E = { BOOT: 'boot latch', USER_STOP: 'stopped by a person', FALL: 'fall', LINK_LOST: 'link lost', DEVICE_FAULT: 'device fault', POLICY: 'permission check late', LEASE_END: 'control ended', ROBOT_STOP: 'robot stopped itself', OTHER: 'other' };
     for (const [k, v] of Object.entries(W)) {
       act(() => { FakeWS.last.recv(state('g3', { status: 'STOP_LATCHED', ...T, latch_reason: k, robot_info: { ...T.robot_info, fallen: k !== 'FALL' }, stop_applied: true } as never)); });
       expect(flag()).toBe(`경고 · 정지 잠금 · ${v}`);   // latch_reason 하나만 · fallen · stop_applied 로 짐작해 붙이지 않음
