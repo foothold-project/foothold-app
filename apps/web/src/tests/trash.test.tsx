@@ -124,6 +124,7 @@ describe('휴지통(05 §5.1)', () => {
     expect(statusText()).toContain('«옛 순찰» 시나리오를 완전히 지웠습니다.');
     expect(ids()).toEqual([]);
     expect($('[data-empty]')!.textContent).toBe('휴지통이 비었습니다.');
+    expect($('img[data-empty-art="archive"]')!.getAttribute('src')).toBe('/art/empty/archive_dark.webp');   // W64 생성 그림
   });
   it('409 코드별 쉬운 문구 — HAS_CHILDREN·HAS_REFERENCES·RESOURCE_IN_USE(+ 서버가 알려 준 무엇)·PARENT_ARCHIVED·NOT_IN_TRASH, 목록 실패 → 다시 시도', async () => {
     db = [item('site', 's1', '본관'), item('floor', 'f2', '2층', { parent_name: '본동' })];

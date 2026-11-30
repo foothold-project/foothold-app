@@ -1,4 +1,5 @@
-// 빈 화면(U11-04 · u11_6 로봇 · u11_7 지도 · u11_8 기록): 아이콘 하나 · 한 줄 까닭 · 다음 할 일 단추 하나. 생성 그림 없음(선 아이콘 svg)
+// 빈 화면(U11-04 · u11_6 로봇 · u11_7 지도 · u11_8 기록): 그림 하나 · 한 줄 까닭 · 다음 할 일 단추 하나.
+// 로봇 · 기록 = 생성 그림(emptyart · W64 · 팀장 12:28 「쓰려고 만든 것 왜 안 쓰나」), 지도 · 층 = 선 아이콘(지도 탭 W60 몫)
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,12 +47,18 @@ async function open(hash: string, phone = false) {
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
-/** 빈 칸 하나: 선 아이콘(svg) · 제목 · 한 줄 까닭(p 하나) · 다음 할 일(단추 · 링크) */
-function empty(kind: string) {
+const ART: Record<string, string> = { robots: 'robot', records: 'records' };
+/** 빈 칸 하나: 그림 하나(로봇 · 기록 = 생성 그림 img, 그 밖 = 선 아이콘 svg) · 제목 · 한 줄 까닭(p 하나) · 다음 할 일(단추 · 링크) */
+function empty(kind: string, art = !!ART[kind]) {   // art = false: 폰 기록(phonehistory · W64 범위 밖)은 선 아이콘 그대로
   const e = $(`[data-empty="${kind}"]`);
   expect(e, kind).toBeTruthy();
-  expect(e!.querySelectorAll('svg[data-empty-icon]')).toHaveLength(1);
-  expect(e!.querySelector('img, canvas')).toBeNull();   // 생성 그림 · 그림 파일 없음
+  if (art) {
+    expect([...e!.querySelectorAll('img[data-empty-art]')].map((x) => x.getAttribute('src'))).toEqual([`/art/empty/${ART[kind]}_dark.webp`]);
+    expect(e!.querySelector('svg[data-empty-icon], canvas')).toBeNull();
+  } else {
+    expect(e!.querySelectorAll('svg[data-empty-icon]')).toHaveLength(1);
+    expect(e!.querySelector('img, canvas')).toBeNull();
+  }
   const why = e!.querySelectorAll('p');
   expect(why).toHaveLength(1);
   expect(why[0].textContent).not.toMatch(/—/);
@@ -64,7 +71,7 @@ describe('로봇 0대', () => {
     const r = empty('robots');
     expect(r.title).toBe('등록된 로봇이 없습니다');
     expect(r.acts).toEqual(['시뮬 탭 열기']);
-    expect(r.why).toBe('운영 관리자가 실기 로봇을 연결하거나 «시뮬 탭 열기»에서 띄우면 여기에 보입니다.');   // 메뉴에 없는 «시뮬» 탭을 가리키지 않음(#542 U0-01 · #559 N2)
+    expect(r.why).toBe('실기를 연결하거나 시뮬을 띄우면 여기에 보입니다');   // 메뉴에 없는 «시뮬» 탭을 가리키지 않음(#542 U0-01 · #559 N2)
     expect(($('[data-empty="robots"] a') as HTMLAnchorElement).getAttribute('href')).toBe('#/sim');
   });
   it('운영자: 아이콘 · 한 줄 까닭 · 칠한 주 행동은 «+ 새 로봇 추가» 하나 + 칠하지 않은 보조 링크 «시뮬 탭 열기»(#542 U0-01 · #559 N2 · 08:27)', async () => {
@@ -76,7 +83,7 @@ describe('로봇 0대', () => {
     const sim = r.e.querySelector<HTMLAnchorElement>('a[href="#/sim"]')!;
     expect(sim.textContent).toBe('시뮬 탭 열기');
     expect(sim.className).toBe('btn');
-    expect(r.why).toBe('연결 코드로 실기를 등록하거나 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬 탭 열기»에서 띄웁니다.');
+    expect(r.why).toBe('연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요');
     expect($('[data-pair-start]')).toBeTruthy();
   });
 });
@@ -128,13 +135,13 @@ describe('기록 없음', () => {
     expect(e.classList.contains('pane')).toBe(true);
     expect(e.querySelector('h2')!.textContent).toBe('아직 기록이 없습니다');
     expect(e.querySelectorAll('p')).toHaveLength(1);
-    expect(e.querySelectorAll('svg.art')).toHaveLength(1);
-    expect(e.querySelector('img, canvas, a, button')).toBeNull();
+    expect([...e.querySelectorAll('img.art')].map((x) => x.getAttribute('src'))).toEqual(['/art/empty/records_dark.webp']);
+    expect(e.querySelector('svg, canvas, a, button')).toBeNull();
     expect($('[data-empty="records"]')).toBeNull();
   });
   it('폰(담당 로봇 0대): 지도 탭이 없어 다음 할 일은 «조종 화면으로» 하나', async () => {
     serve(LEE, []); await open('#/history', true);
-    const r = empty('records');
+    const r = empty('records', false);
     expect(r.acts).toEqual(['조종 화면으로']);
     expect(($('[data-empty="records"] a') as HTMLAnchorElement).getAttribute('href')).toBe('#/drive');
   });

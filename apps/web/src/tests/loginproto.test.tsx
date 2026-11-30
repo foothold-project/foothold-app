@@ -64,13 +64,15 @@ import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
 import u13Css from '../screens/u13.css?raw';
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
-  it('PC 어둠 · 밝음에서 u10_1 조감 그림과 58% 46% 위치를 함께 쓴다', () => {
-    expect(loginCss).toContain('.fh.lg[data-scale] { --lg-image: url(/proto-assets/shared/map_large_factory_iso.jpg); }');
-    const placements = [...loginCss.matchAll(/var\(--lg-image, none\) 58% 46% \/ cover/g)];
-    expect(placements).toHaveLength(2);
+  it('PC 무대(W64): 왼쪽 55 % 그림 칸(어둠 · 밝음 둘 다 40% 50% cover) · 오른쪽 45 % 입력 칸 가운데 · 옛 시안 공장 그림 없음', () => {
+    expect(loginCss).not.toContain('map_large_factory_iso.jpg');
+    expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 40% 50% \/ cover/g)]).toHaveLength(2);
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{ right: 45%;/);
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 55%; right: 0;[^}]*justify-content: center;/);
   });
-  it('폰은 u13_1 시점 그림과 40% 50% 위치를 쓰고, 그림을 못 받아도 바탕색을 쓴다', () => {
+  it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {
     expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');
+    expect(u13AppCss).toMatch(/@media \(orientation: landscape\) \{\n  \.u13\[data-u13="login"\] \.bg \{\n    background: #0B0E11 var\(--u13-art, none\) 50% 50% \/ cover;/);
     expect(u13AppCss).not.toMatch(/\.u13 \.bg\s*\{[^}]*background-image\s*:\s*none/);
   });
   it('폰 로그인 카드와 비밀번호 창은 좁은 화면에서도 양쪽 여백을 둔다', () => {

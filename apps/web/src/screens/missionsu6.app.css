@@ -111,3 +111,10 @@
 /* 모의 실행 위 띠 덧글: 어둠은 시안 연파랑, 밝은 판은 기존 흐린 글 값(연파랑은 밝은 바탕에서 안 보임) */
 .u6 .u6-bandsub{color:rgba(159,182,255,.75);font-weight:600}
 .proto.light.u6 .u6-bandsub{color:#5E6662}
+/* W64 빈 임무 목록 · 빈 오늘 일정(생성 그림 emptyart) */
+.u6 .u6-empty{display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;margin-top:56px}
+.u6 .u6-empty b{font-size:16px;font-weight:800;margin-top:6px}
+.u6 .u6-empty .u6-why{padding:0}
+.u6 .u6-dayempty{position:absolute;top:calc(50% + 22px);transform:translateY(-50%);display:flex;align-items:center;gap:14px;font-size:14px;font-weight:700;color:var(--mu2);pointer-events:none}
+.u6 .u6-dayempty>span{display:flex;flex-direction:column;gap:4px}
+.u6 .u6-dayempty small{font-size:12.5px;font-weight:600}

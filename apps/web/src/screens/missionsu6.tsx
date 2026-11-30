@@ -3,6 +3,7 @@
  *  일정 · 가용 · 예상은 폰 판(missiontab.tsx)과 같은 훅(usePlan · useRoute · useMissionList), 배정 · 실행은 시안 u15_2 창(missionsu6pre.tsx).
  *  탭 안의 모든 단추는 시안 화면 흐름(u6_1 ~ u6_9 · u15_1 · u15_2)으로만 간다 */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EmptyArt } from '../emptyart';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
 import '../proto/dark.pv.css';
@@ -306,7 +307,7 @@ function List({ x, m, p, select, edit, add }: { x?: Scenario; m: List; p: Plan; 
           <div><div>{y.name}{y.archived_at && <span className="lab" data-trash> 휴지통</span>}</div>
             <div className="mmeta num">{y.waypoints.length} 지점{y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}{n ? ` · 오늘 ${n} 번` : ''}</div></div>
           <span className="mu2 num" style={{ fontSize: '13px', alignSelf: 'flex-start', marginTop: '14px' }} data-dur /></button>; })}
-    {m.ready && !m.list.length && !m.err && <Why>임무가 없습니다. «새 임무»로 지도에 지점을 찍고 지점마다 할 일을 고르세요.</Why>}
+    {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>임무가 없습니다</b><Why>새 임무를 눌러 만드세요</Why></div>}
     {!m.ready && !m.err && <Why>임무 목록을 불러오는 중…</Why>}
     {m.err && <p className="lab u6-why" role="alert">임무 목록을 받지 못했습니다. {m.err} <button type="button" className="btns" onClick={m.retry}>다시 시도</button></p>}
   </div>;
@@ -463,7 +464,10 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
         <div style={{ position: 'absolute', left: X(at), top: '22px', bottom: '0', width: '2px', background: '#12b886' }} data-now />
         <div className="num" style={{ position: 'absolute', left: `calc(${X(at)} - 24px)`, top: '-2px', width: '50px', height: '22px', borderRadius: '7px', background: 'rgba(18,184,134,.18)', border: '1px solid #12b886', color: '#5ef0bf', fontSize: '12px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{hm(now.toISOString())}</div></>}
     </div>
-    {!all.length && <Why>로봇이 없습니다.</Why>}
+    {/* 오늘 일정 0 건(W64): 지금 선과 겹치지 않게 반대쪽에 작은 그림 · 한 줄. 로봇 0 대면 그 까닭도 같은 칸에(옛 「로봇이 없습니다.」 가 08 눈금 위에 겹치던 것) */}
+    {p.slots && !slots.length && !runs.length ? <div className="u6-dayempty" data-empty="schedule" style={{ left: at >= 0 && at < 0.5 ? '60%' : '22%' }}>
+      <EmptyArt kind="schedule" w={132} /><span>오늘 일정이 없습니다{!all.length && <small>로봇이 없습니다.</small>}</span></div>
+      : !all.length && <Why>로봇이 없습니다.</Why>}
     {!p.slots && !p.dayErr && <Why>오늘 일정을 불러오는 중…</Why>}
     {p.dayErr && <p className="lab u6-why" role="alert">오늘 일정을 받지 못했습니다. {p.dayErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
   </div>;

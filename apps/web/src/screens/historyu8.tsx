@@ -4,6 +4,7 @@
  *  화면: 목록 u8_1 · 거르기 칩 u8_3 · 사건 자세히 u8_2(클립) · u8_5(모의 실행 클립) · u8_4(기록만) · 내보내기 창 u8_6 → 내려받은 줄 u8_7 · 지금 장면 저장 창 u8_8 · 빈 기록 u11_8 */
 import { useToast } from '../proto/toasts';
 import { langPref, useLang } from '../lang';
+import { EmptyArt } from '../emptyart';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
@@ -655,11 +656,10 @@ export function MarkModal({ c, close, done }: { c: HistoryCtx; close: () => void
   </Modal>;
 }
 
-/** u11_8 빈 기록(.pane.empty · 그림은 시안 svg 그대로) */
-const LOG_ART = '<g stroke="rgba(255,255,255,.07)" stroke-width="1"><path d="M160 310 l-200 100" /><path d="M200 290 l-200 100" /><path d="M240 270 l-200 100" /><path d="M280 250 l-200 100" /><path d="M320 230 l-200 100" /><path d="M360 210 l-200 100" /><path d="M400 190 l-200 100" /><path d="M400 310 l200 100" /><path d="M360 290 l200 100" /><path d="M320 270 l200 100" /><path d="M280 250 l200 100" /><path d="M240 230 l200 100" /><path d="M200 210 l200 100" /><path d="M160 190 l200 100" /></g><ellipse cx="280" cy="300" rx="200" ry="26" fill="rgba(0,195,137,.08)"/><g fill="none" stroke-linecap="round"><rect x="170" y="110" width="220" height="180" rx="18" fill="rgba(255,255,255,.04)" stroke="rgba(255,255,255,.25)" stroke-width="1.6"/><path d="M200 150h120M200 190h160M200 230h90" stroke="rgba(255,255,255,.16)" stroke-width="10"/><circle cx="380" cy="270" r="34" fill="rgba(0,195,137,.10)" stroke="#00c389" stroke-width="2"/><path d="M380 254v16l10 8" stroke="#00c389" stroke-width="2.2"/></g>';
 /** #26: 클립만 보기인데 서버가 준 사건 중 클립을 남긴 것이 없음 */
 export const CLIPS_EMPTY = '재생할 수 있는 클립이 없습니다. 영상을 남긴 사건이 생기면 여기에 보입니다.';
 /** 클립만 거름은 받은 쪽에만 걸림: 다음 쪽(ev.next)이 남았으면 「없다」 고 단정하지 않음(검토 stage 3 · 4) */
 export const CLIPS_EMPTY_LOADED = '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.';
-export const EmptyLog = () => <div className="pane empty" data-empty="log" aria-label="아직 기록이 없습니다"><svg className="art" viewBox="0 0 560 340" aria-hidden="true" dangerouslySetInnerHTML={{ __html: LOG_ART }} />
-  <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p></div>;
+/** u11_8 빈 기록(.pane.empty · 그림은 생성 그림 records · emptyart W64) */
+export const EmptyLog = () => <div className="pane empty" data-empty="log" aria-label="아직 기록이 없습니다"><EmptyArt kind="records" className="art" w={480} />
+  <h2>아직 기록이 없습니다</h2><p>임무나 알림이 생기면 여기에 쌓입니다</p></div>;

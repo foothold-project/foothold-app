@@ -2,6 +2,7 @@
 // 로봇은 서버 위치가 온 것만 그 자리 · 방향에 둔다. 동선 = 지금 임무 중인 로봇의 배정 시나리오 지점(로봇 탭 경로와 같은 routeOf) · 겹치는 곳은 그 동선끼리 잼.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
+import type { Location } from '../../../contracts/ts';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
