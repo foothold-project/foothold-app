@@ -51,9 +51,10 @@ const click = async (el: HTMLElement | null) => { act(() => { el!.click(); }); a
 const slamDo = () => calls.filter((c) => c.method === 'POST');
 
 describe('폰 지도 스캔 (u14_2 본체)', () => {
-  it('담당이 아니면 안내만 · 요청 없음', async () => {
+  it('담당이 아니면 막는 글 대신 다음 일 단추(총괄 = 담당 정하기 · W70) · 스캔 요청 없음', async () => {
     await open(KIM);
-    expect($('[data-scan]')!.textContent).toContain('지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.');
+    expect($('[data-scan]')!.textContent).not.toContain('지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.');
+    expect($('[data-scan-next] [data-scan-act="assign"]')).toBeTruthy();
     expect(calls).toEqual([]);
     expect(btn('스캔 시작')).toBeNull();
   });
