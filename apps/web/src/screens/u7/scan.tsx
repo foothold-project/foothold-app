@@ -16,6 +16,7 @@ import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine } from '../mapmake';
+import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
 import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
@@ -85,7 +86,9 @@ function Viewed({ r, children }: { r: Robot; children: (d: Drv) => ReactNode }) 
 const NoDrive = ({ children }: { children: (d: Drv) => ReactNode }) => <>{children({ can: false, mine: false, sim: false, stick: () => {}, stopPress: null as unknown as Drv['stopPress'], take: () => {}, takeWhy: '', zero: () => {}, why: '' })}</>;
 /** 카메라 · 라이다 한 칸(로봇 탭 · 조종 화면과 같은 DriveView · 같은 영상 길) */
 function Cam({ r, ch }: { r: Robot; ch: DriveCh }) {
-  const f = useDriveFeed(r.id, ch, true, !!r.sim, r.demo === true);
+  const f0 = useDriveFeed(r.id, ch, true, !!r.sim, r.demo === true);
+  // 그림이 없을 때 글은 「카메라 신호 없음」 한 줄만(mai 03:45 · W133 로봇 탭과 같은 NO_SIGNAL) · 까닭 덧줄 없음
+  const f = f0.state !== 'live' && f0.why ? { ...f0, why: '' } : f0;
   return <DriveView f={f} ch={ch} big={false} />;
 }
 const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
@@ -130,8 +133,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const gp = useMemo(() => (gpv && Array.isArray(gpv.cells) ? { cells: gpv.cells, res: gpv.resolution ?? 0.25 } : null), [gpv]);
   const glimPic = useMemo(() => ({ ...pic, pose: null }), [pic]);
   const g = (p?.sources?.glim ?? null) as { stage?: string; processed_chunks?: number; gpu?: boolean | null } | null;
-  const step = (k: string, state: 'done' | 'now' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
-    <i>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : null}</i><div>{name}<small>{small}</small></div></div>;
+  const step = (k: string, state: 'done' | 'now' | 'fail' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
+    <i style={state === 'fail' ? { borderColor: '#ff4d4f', background: 'rgba(255,77,79,.18)', color: '#ff4d4f' } : undefined}>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : state === 'fail' ? <Ic d={I.x} s={15} /> : null}</i><div>{name}{small && <small>{small}</small>}</div></div>;
   // 서버가 아직 안 준 값은 칸째 뺌(「확인 안 됨」 대신 · 팀장 13:15)
   // 걸은 시간: 녹화가 확인된 뒤(RUNNING)에만 흐름 · 그 밖은 마지막 값에 멈춤 · 시작 확인 전 · 시작 안 됨이면 칸 없음(mai 03:30)
   const ran = useRef<{ sid: string; t: number } | null>(null);
@@ -154,7 +157,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
     [st === 'RUNNING' && !lost && !p?.paused, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
-    [(st === 'UNKNOWN' && !lioRe) || st === 'FAILED', st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
+    [!nost && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.msg, 'msg', m.msg?.text ?? '', !m.msg?.ok],
     [!!m.rej, 'rejected', `로봇이 보낸 자료 일부를 서버가 받지 않았습니다: ${m.rej?.reason ?? ''}`, false],
@@ -169,6 +172,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     {m.got?.map_version_id && <span role="button" tabIndex={0} style={{ textDecoration: 'underline', cursor: 'pointer' }} data-scan-received onClick={() => m.madeRef.current(m.got!.map_version_id!, RECEIVED_TEXT)}>받은 지도 보기</span>}</div>;
 
   // 실패 · 끊김 · 상태 모름(까닭 글) = 섬 한 줄 · 지도 칸 왼쪽 위는 짧은 말만(긴 까닭이 가운데 안내와 겹치던 것 · 팀장 사진 scan-1201-during)(W132 · 알림은 한 자리). 옆 칸 안내 글은 그대로
+  // 스캔이 시작되지 않음 = 섬 한 곳만(mai 03:45): 지도 칸 왼쪽 위 글 · 가운데 글 · 왼쪽 아래 빨간 글 · 단계 글 없음(단계는 빨간 표시만)
   const isle = (m.msg && !m.msg.ok ? m.msg.text : '') || (nost && p ? notStartedLine(p) : '') || (p && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason))) ? failText(p) : '') || m.poll;
   useToast('scan-isle', isle ? <span data-tone="warn" data-scan-isle>{isle}</span> : null);
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
@@ -219,7 +223,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
-        {step('start', st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? NOT_STARTED : st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 기능을 켬') : BEFORE)}
+        {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 기능을 켬') : BEFORE)}
         {step('scan', st === 'RUNNING' ? 'now' : saving ? 'done' : '', '지도 스캔', 'Point-LIO 실시간')}
         {step('glim', saving ? 'now' : '', 'GLIM 후처리', 'GPU 로 다듬기')}
         {step('save', '', '실측 지도로 저장', '지도 목록에 추가')}
@@ -250,9 +254,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p && nost ? <SlamView pic={pic} empty={`${NOT_STARTED} · 받은 칸이 없습니다.`} /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
-      <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
-        <i className="dot" />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>
+      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
+      {!nost && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
+        <i className="dot" />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>}
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
         : (!st || st === 'RUNNING') && <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
@@ -275,7 +279,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     </div>
     <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }}>
       <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>
-      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="3D 칸을 아직 받지 못했습니다" first3d /></div></div>
+      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
     <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
@@ -291,7 +295,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
           {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}
-          {!m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
+          {/* 시작 안 된 스캔: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 새 session_id · mai 03:45) */}
+          {nost ? rbtn('restart', I.play, '다시 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) })
+            : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
           {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel')) : rbtn('cancel', I.x, '취소', () => m.setAsk(true))}</>}
       {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
@@ -322,7 +328,7 @@ export function FloorScan({ floor, user, robots, demo = false, scan, upload, ope
         try {
           const p = await src.slam(rid, ac.signal);
           if (ac.signal.aborted) return;
-          if (!p || p.floor_id !== floor || p.status === 'CANCELLED') continue;
+          if (!p || p.floor_id !== floor || (p.status === 'CANCELLED' && !notStarted(p))) continue;
           let j: MappingPostJob | null | undefined;
           if (p.status === 'SAVED') { try { j = (await src.slamPost(rid, p.session_id, ac.signal)) ?? null; } catch { j = undefined; } }
           hit = { rid, p, j }; break;

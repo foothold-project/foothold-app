@@ -45,13 +45,15 @@ export function useLioRestart(p: MappingProgress | null | undefined) {
   else if (p && seen.current !== null && seen.current !== p.session_id) seen.current = null;
   return !!p && seen.current === p.session_id;
 }
-/** 스캔이 시작되지 않음(mai 03:30 · 실기 Point-LIO 가 이미 발산해 start 실패 · 세션 UNKNOWN): 상태 UNKNOWN · FAILED 인데 로봇의 시작 확인(times.start_ack_at)이 없고
- *  저장 요청 전 · 끊김 · Point-LIO 재시작이 아님. 할 일 글 = 서버 next_action(있을 때만 · 계약에 아직 없음 → w132-needs) */
+/** 스캔이 시작되지 않음(mai 03:30 · app-lx 03:48 scanclassic 7dc41b99): 서버가 start_ack 전에 막히면 세션을 CANCELLED 로 닫고 error_code 셋 중 하나 · 할 일 글은 reason 그대로.
+ *  옛 서버(8830)는 UNKNOWN · FAILED 로 남으므로 대체 길: 시작 확인(times.start_ack_at) 없음 · 저장 요청 전 · 끊김 · Point-LIO 재시작이 아님 */
 export const NOT_STARTED = '스캔이 시작되지 않음';
-export const notStarted = (p: MappingProgress | null | undefined) => !!p && (p.status === 'UNKNOWN' || p.status === 'FAILED') && !p.times?.start_ack_at
-  && p.phase !== 'SAVE_REQUESTED' && p.phase !== 'SLAM_SAVED' && !p.times?.save_requested_at && p.error_code !== 'LINK_LOST' && p.error_code !== 'POINTLIO_RESTARTING';
-export const nextAction = (p: MappingProgress | null | undefined) => { const x = (p as { next_action?: unknown } | null | undefined)?.next_action; return typeof x === 'string' && x.trim() ? x.trim().slice(0, 200) : ''; };
-export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, nextAction(p)].filter(Boolean).join(' · ');
+export const SCAN_START_BLOCKED = new Set(['SCAN_LATCHED', 'SCAN_GAIT_FAILED', 'SCAN_POSE_LOST']);
+export const notStarted = (p: MappingProgress | null | undefined) => !!p && ((p.status === 'CANCELLED' && SCAN_START_BLOCKED.has(p.error_code ?? ''))
+  || ((p.status === 'UNKNOWN' || p.status === 'FAILED') && !p.times?.start_ack_at
+  && p.phase !== 'SAVE_REQUESTED' && p.phase !== 'SLAM_SAVED' && !p.times?.save_requested_at && p.error_code !== 'LINK_LOST' && p.error_code !== 'POINTLIO_RESTARTING'));
+/** 섬 한 줄 = 「스캔이 시작되지 않음 · 서버 reason 그대로」(가공 없음 · 없으면 앞말만) */
+export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, (p.reason ?? '').trim().slice(0, 200)].filter(Boolean).join(' · ');
 export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.'));
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
@@ -71,7 +73,14 @@ export const POST_STATE: Record<string, string> = { WAITING_UPLOAD: '로봇 원�
 export const POST_BACKOFF_MS = [1000, 2000, 4000] as const;
 export const POST_GAVE_UP = '지도 다듬기 진행 상황을 서버에서 받지 못해 확인을 멈췄습니다. 로봇으로 받은 지도는 남아 있습니다. 잠시 뒤 지도 만들기를 다시 열어 확인하세요.';
 export const postStop = (why: string) => `지도 다듬기 진행 상황을 받지 못해 확인을 멈췄습니다 · ${why}`;
-export const postFail = (j: MappingPostJob) => `지도 다듬기에 실패했습니다${j.reason ? ` · ${j.reason.slice(0, 200)}` : ''}. 로봇으로 받은 지도는 남아 있습니다.`;
+/** 후처리 실패 한 줄(mai 03:45): 서버 까닭을 사람 말로 · 받은 바이트가 0 보다 클 때만 「받은 범위는 남아 있습니다」. 개발자 글(bytes · 밑줄 이름)은 보이지 않음 */
+const POST_WHY: [RegExp, string][] = [[/(^|\D)0 bytes|원본 녹화 0|bytes=0/i, '원본 녹화가 시작되지 않아 지도를 다듬지 못했습니다']];
+export const postFail = (j: MappingPostJob) => {
+  const r = (j.reason ?? '').trim(), known = POST_WHY.find(([re]) => re.test(r))?.[1];
+  const human = r && /[가-힣]/.test(r) && !/[_]|bytes|\(|\)/i.test(r) ? r.slice(0, 200).replace(/[.。]\s*$/, '') : '';
+  const why = known ?? (human ? `지도를 다듬지 못했습니다 · ${human}` : '지도를 다듬지 못했습니다');
+  return `${why}.${(j.received_bytes ?? 0) > 0 ? ' 받은 범위는 남아 있습니다.' : ''}`;
+};
 /** 한 줄 진행: 상태 · 단계 · 몇 % */
 export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state,
   j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : ''].filter(Boolean).join(' · ');
@@ -288,7 +297,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
     } finally { setBusy(false); setN((k) => k + 1); }   // 성공·실패 모두 서버 상태를 다시 받는다(409 세션 어긋남 등)
   };
 
-  const open = !!prog && OPEN.has(prog.status), here = open && prog!.floor_id === floor;
+  const open = !!prog && (OPEN.has(prog.status) || notStarted(prog)), here = open && prog!.floor_id === floor;
   const elsewhere = open && !here && places.find((x) => x.floor.id === prog!.floor_id);
   const p = here ? prog! : null, isStale = stale || p?.error_code === 'STALE';
   const got = prog?.status === 'RECEIVED_ONLY' && prog.floor_id === floor ? prog : null;
