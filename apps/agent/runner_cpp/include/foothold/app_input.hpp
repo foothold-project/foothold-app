@@ -48,6 +48,9 @@ struct AppAck {
     const char* phase = "unknown";
     bool remote = false;
     bool stopped = false;  // the app STOP lock after this tick (the connector checks its release with it)
+    // The low-level policy running in the policy phase ("start", the only one this runner has), else null (no field).
+    // The connector's gait chip shows exactly this name; a missing field reads as unknown (lead 12/01 00:30).
+    const char* policy = nullptr;
 };
 std::string ack_json(const AppAck&);
 

@@ -109,7 +109,7 @@ int main() {
     char reply[256]{};
     const auto size = recv(sender, reply, sizeof(reply) - 1, 0);
     require(size > 0 && std::string_view(reply, size) ==
-                            "{\"seq\":" + std::to_string(seq) + ",\"result\":\"ACCEPTED\",\"phase\":\"policy\",\"remote\":false,\"stopped\":false}",
+                            "{\"seq\":" + std::to_string(seq) + ",\"result\":\"ACCEPTED\",\"phase\":\"policy\",\"remote\":false,\"stopped\":false,\"policy\":\"start\"}",
             "ack must come back to the sender");
     input.apply(now + 302ms, state);
     require(!state.app_want, "velocity must expire after 0.3 s");

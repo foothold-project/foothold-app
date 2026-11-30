@@ -157,7 +157,9 @@ std::string ack_json(const AppAck& ack) {
     if (ack.reason) out += std::string(",\"reason\":\"") + ack.reason + '"';
     if (!ack.request_id.empty()) out += ",\"request_id\":\"" + ack.request_id + '"';
     out += std::string(",\"phase\":\"") + ack.phase + "\",\"remote\":" + (ack.remote ? "true" : "false") +
-           ",\"stopped\":" + (ack.stopped ? "true" : "false") + '}';
+           ",\"stopped\":" + (ack.stopped ? "true" : "false");
+    if (ack.policy) out += std::string(",\"policy\":\"") + ack.policy + '"';
+    out += '}';
     return out;
 }
 
@@ -271,6 +273,7 @@ std::vector<AppAck> AppInput::settle(Tick now, Phase before, Move before_move, P
     for (auto& entry : pending_) {
         AppAck ack{entry.peer, entry.packet.seq, std::move(entry.packet.request_id)};
         ack.phase = phase_name(after);
+        ack.policy = after == Phase::policy ? "start" : nullptr;
         ack.remote = remote_;
         ack.stopped = stop_;
         if (entry.packet.velocity || entry.packet.stop) {

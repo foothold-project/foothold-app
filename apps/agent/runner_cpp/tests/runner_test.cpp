@@ -1427,4 +1427,25 @@ int main() {
                     damped.events.texts_of(Event::factory_gait) == Texts{"free_walk"},
                 "gait change from damping");
     }
+    {
+        // The status reply names the running low-level policy (lead 12/01 00:30: the agent chip shows the runner's
+        // own name, missing field = unknown). This runner has only START, so "start" in policy and no field outside.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        auto acks = live.app_tick(app, {live.velocity(0)});
+        require(acks.size() == 1, "one reply outside policy");
+        require(std::string_view(acks[0].phase) != "policy" && !acks[0].policy &&
+                    ack_json(acks[0]).find("\"policy\"") == std::string::npos,
+                "no policy field outside the policy phase");
+        live.enter();
+        acks = live.app_tick(app, {live.velocity(0)});
+        require(acked(acks, "ACCEPTED") && std::string_view(acks[0].phase) == "policy" && acks[0].policy &&
+                    std::string_view(acks[0].policy) == "start" &&
+                    ack_json(acks[0]).find(",\"policy\":\"start\"") != std::string::npos,
+                "policy reply names the START policy");
+        live.tick(emergency);
+        acks = live.app_tick(app, {live.velocity(0)});
+        require(std::string_view(acks[0].phase) == "damping" && !acks[0].policy, "no policy field after damping");
+    }
 }
