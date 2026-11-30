@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
+import { rollPitch, steadyPose, tiltWxyz, type Steady } from '../../steady';
 import type { Live } from '../../rt';
 import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
@@ -177,6 +178,7 @@ export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 �
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
   /** 몸 자세(robot_info.quaternion wxyz · W61) · 모형을 그만큼 기울임(앞뒤 · 옆). 없으면 기울기 없음 */ tilt: number[] | null;
   /** 오돔(robot_info.position · quaternion yaw · W61) · 지도 자세(pose)가 없으면 바닥이 이것으로 돌고 흐름(명령 값 drive 보다 먼저) */ odom: Odom | null;
+  /** 실기(W71): 자리 · 방향 · 기울기 · 관절을 steady 로 거른 한 자세로 몸 · 바닥 · 카메라를 함께 놓는다(따로 부드럽게 하지 않음) · 보고가 끊겨도 마지막 자세 */ real: boolean;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
@@ -200,11 +202,35 @@ export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamer
   return o;
 }
 
+/** 실기 그림 한 자세(W71): 지도 자세(pose) 또는 오돔(odom) 의 자리 · 방향, 몸 기울기(tilt), 관절(q)을 steady 한 번에 거른다.
+ *  멈춤 판정은 로봇 자기 오돔(robot_info)으로(지도 위치는 가만히 있어도 헤맴). 자리 출처(지도 ↔ 오돔)가 바뀌면 처음부터.
+ *  보고가 끊기면(값 null) 마지막 자세를 그대로 낸다(원점 · 서기로 가지 않음) */
+export function realPose() {
+  const sp = steadyPose(); let src: 'map' | 'odom' | null = null, last: Steady | null = null;
+  let out: { pose: MapPose | null; odom: Odom | null; tilt: number[] | null; q: number[] | null } = { pose: null, odom: null, tilt: null, q: null };
+  return {
+    step(a: Pick<Go2Api, 'pose' | 'odom' | 'tilt' | 'q'>, dt: number) {
+      const s0 = a.pose ? 'map' : a.odom ? 'odom' : src;
+      if (s0 !== src) { sp.reset(); src = s0; last = null; }
+      const ref = a.odom ? { x: a.odom.x, y: a.odom.y, yaw: a.odom.yaw } : null, at = src === 'map' ? a.pose : ref;
+      const has = !!(a.pose || a.odom || a.tilt || a.q);
+      const s = sp.step(has ? { ...(at ? { x: at.x, y: at.y, yaw: at.yaw } : {}), ...(a.tilt ? rollPitch(a.tilt) : {}), q: a.q, ref } : null, dt);
+      if (s && s !== last) {
+        last = s;
+        const xyYaw = s.yaw != null ? { yaw: s.yaw, x: s.x, y: s.y } : null;
+        out = { pose: src === 'map' && xyYaw && xyYaw.x != null && xyYaw.y != null ? { x: xyYaw.x, y: xyYaw.y, yaw: xyYaw.yaw } : null,
+          odom: src === 'odom' ? xyYaw : null, tilt: s.roll != null && s.pitch != null ? tiltWxyz(s.roll, s.pitch) : null, q: s.q };
+      }
+      return out;
+    },
+  };
+}
+
 export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, real: false, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; api.setHot = (m) => { hotNow = m; }; return api; }   // 아래 setHot 은 뒤에 선언된 root 를 읽어 TDZ(W1 21:47 · 22:15: WebGL 못 만든 판) · 값만 받아 둠. WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -335,6 +361,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null, lastTilt: number[] | null = null, odomOn = false;
+  const steady = realPose();
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
@@ -348,10 +375,12 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     lightRobot(!!lit, hemi, key, rims); greyPadBody(greyPad(api.pad) && !opt.cyber, hemi, rims);   // 점검 몸만 회색(테두리 빛 뺌 · 관제 타일과 같은 값) · 충전은 보통 라이팅   // 바닥 위로 같은 꼴이 한 박씩 오름(움직임 줄이기면 바닥만)
     const d = api.drive;
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
-    const P = api.pose;
+    // 실기(W71): 거른 한 자세(steady)가 몸 자리 · 방향 · 기울기 · 관절을 함께 정하고 아래 따라가기는 바로(k = 1) · 데모 · 시뮬은 받은 값 그대로 · 옛 부드럽게
+    const R = api.real ? steady.step(api, dt) : null, real = !!R;
+    const P = R ? R.pose : api.pose;
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
-      const c = chase(P), k = seen ? 1 - Math.exp(-dt * 6) : 1, kc = seen ? 1 - Math.exp(-dt * 4) : 1;
+      const c = chase(P), k = seen && !real ? 1 - Math.exp(-dt * 6) : 1, kc = seen && !real ? 1 - Math.exp(-dt * 4) : 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
       camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
       const now = stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng);
@@ -364,21 +393,21 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
         seen = false; odomOn = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
         home(); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
       }
-      const o = api.odom;
+      const o = R ? R.odom : api.odom;
       if (o) {   // 실제 방향 · 오돔 위치로 바닥이 돌고 흐름(W61) · 처음은 바로 그 자리
-        gpos = odomStep(gpos, o, odomOn ? 1 - Math.exp(-dt * 8) : 1); odomOn = true;
+        gpos = odomStep(gpos, o, odomOn && !real ? 1 - Math.exp(-dt * 8) : 1); odomOn = true;
         gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th;
       } else {
         odomOn = false;
         if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
       }
     }
-    const q = api.q;
+    const q = R ? R.q : api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
     // 기울기는 관절과 함께 다시 놓는다(관절 → 모형 바닥 맞춤 → 틀 기울임 · 바닥 맞춤). 같은 배열이면 건너뜀
     if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { att.quaternion.identity(); att.position.set(0, 0, 0); walkPose(root, joints, gait, t); lastQ = null; lastTilt = null; }
     else if (root) {
-      const want = poseQ(q, api.down), tl = api.tilt;
+      const want = poseQ(q, api.down), tl = R ? R.tilt : api.tilt;
       if (!sameArr(want, lastQ) || !sameArr(tl, lastTilt)) { att.quaternion.identity(); att.position.set(0, 0, 0); if (!posed) applyQ(root, joints, want); setTilt(att, tl); lastQ = want; lastTilt = tl; }
     }
     if (!seen) ctl?.update();

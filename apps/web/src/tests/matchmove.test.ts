@@ -59,7 +59,7 @@ describe('매치무브(D5)', () => {
     }
   });
   it('자세가 있으면 바닥 흐름을 쓰지 않고 끌어 돌리기를 쉼 · 로봇 탭은 서버 location 을 넘김', () => {
-    expect(viewSrc).toMatch(/const P = api\.pose;\n\s+if \(P\) \{/);
+    expect(viewSrc).toMatch(/const P = R \? R\.pose : api\.pose;\n\s+if \(P\) \{/);   // W71: 실기는 거른 한 자세(realPose)
     expect(viewSrc).toMatch(/\} else \{[\s\S]{0,1400}if \(d\) \{ gpos = flow\(gpos, d, dt\)/);   // W61: 그 사이에 오돔 바닥(odomStep)이 먼저
     expect(viewSrc).toMatch(/if \(!seen\) ctl\?\.update\(\);/);
     expect(u4src).toMatch(/at=\{mapPose\(online \? onMap\(s\?\.location\) : null\)\}/);   // W61: floor_id 없는 위치는 지도 자세 아님

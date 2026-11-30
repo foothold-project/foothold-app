@@ -413,6 +413,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
   /** 관절을 따라가는 경고 라벨(D4) · j = glb 마디 이름 */ track?: { j: string; text: string; color: string } | null;
   /** 점검 탭: 관절 온도(JOINTS 순서) · 주면 마우스를 올린 관절의 이름 · 온도를 띄움(시안 u4_4) */ temps?: (number | null)[] | null }) {
   const cv = useRef<HTMLCanvasElement>(null), g = useRef<Go2Api | null>(null), sim = useSimLook()(r), [gen, setGen] = useState(0), [tip, setTip] = useState<{ j: string; x: number; y: number } | null>(null);
+  const real = robotKind(r, useContext(Demo).has(r.id)) === 'real';   // 실기만 자세 거르기(W71) · 데모 · 시뮬 꼴은 그대로
   // WebGL 맥락을 잃으면(숨긴 탭 · 맥락 수 한도) 새 캔버스 · 새 렌더러로 다시(예전: 빈 판이 그대로 · 팀장 23:41 10-hidden)
   useEffect(() => {
     const el = cv.current; if (!el) return;
@@ -426,7 +427,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, track, at, atAt, view
     if (a.fallback) cv.current.style.visibility = 'hidden';   // WebGL 을 못 만든 캔버스는 숨겨 시안 어두운 바탕 그대로
     return () => { a.dispose(); g.current = null; };
   }, [r.id, sim, gen]);
-  useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; g.current.view = view; g.current.tilt = tilt; g.current.odom = odom; } });
+  useEffect(() => { if (g.current) { g.current.q = q; g.current.down = down; g.current.walk = walk; g.current.pad = pad; g.current.drive = drive; g.current.pose = at ?? null; g.current.poseAt = atAt ?? null; g.current.view = view; g.current.tilt = tilt; g.current.odom = odom; g.current.real = real; } });
   const pin = useRef<HTMLSpanElement>(null);
   useEffect(() => { const a = g.current, el = pin.current; if (!a || !el || !track) return; a.tags.set(track.j, el); return () => { a.tags.delete(track.j); }; }, [track?.j, r.id, sim]);
   const key = JSON.stringify(hot);
