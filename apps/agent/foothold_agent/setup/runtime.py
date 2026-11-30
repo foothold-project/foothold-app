@@ -352,6 +352,13 @@ class Gate:
         self.identity_epoch = 0 if getattr(inputs, 'mac_identity', None) is None else inputs.mac_identity.failure_epoch
 
     def approve(self, expiry):
+        if expiry is None and self.active is None:
+            # mai 12/01 01:36: 출력이 없을 때의 승인 비움 (서버가 새 연결마다 승인을 비움) 은 거둘 것이 없다.
+            # 기다리던 승인만 버리고 잠금은 더하지 않는다 (같은 조종권자 재연결을 끝내지 않음). 출력이 있을 때
+            # 서버가 거두면 아래처럼 approval_revoked 로 잠근다.
+            self.pending = None
+            self.epoch += 1   # 진행 중인 출력 만들기 (finish_activation) 도 버린다 (revoke 와 같음)
+            return
         cause = "approval_revoked" if expiry is None else "approval_invalid"
         try:
             expiry = timestamp(expiry)

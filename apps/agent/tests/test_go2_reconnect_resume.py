@@ -1,4 +1,4 @@
-"""같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 5 초 안 · 같은 기체 재검사 · 같은 lease ·
+"""같은 조종권자 재연결 (mai 11/30 23:57 · 12/01 01:36 5 초 창 없앰 · 팀장 23:29 규칙): 같은 기체 재검사 · 같은 lease ·
 끊기기 전 잠금 없음일 때만 잠그지 않고 이어 간다. 하나라도 어긋나면 지금처럼 잠긴 채. 가짜 SDK · 시계만."""
 from types import SimpleNamespace as NS
 
@@ -60,10 +60,17 @@ def _reconnect_and_check_still_latched(now, sink, session, client, measured, fra
     assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
 
 
-def test_reconnect_after_five_seconds_stays_latched():
+def test_reconnect_after_five_seconds_resumes():
+    # mai 12/01 01:36: 끊긴 시간과 관계없이 같은 조종권이면 이어 간다 (옛 5 초 창 시험을 뒤집음)
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    _reconnect_and_check_still_latched(now, sink, session, client, measured, frame, gap=5.1)
+    now.value += 5.1
+    client._emit(session.connect())
+    frame('lease', lease_id='fake-lease', holder_type='USER')
+    settle(now, sink, measured)
+    assert not sink.latched and not session.core.latch
+    call = moves_after_neutral(frame, now, sink, 10)
+    assert call[0] == 'Move' and call[1][0] > 0
 
 
 def test_reconnect_with_other_lease_stays_latched():
@@ -223,13 +230,14 @@ def test_gated_reconnect_with_other_serial_stays_latched(monkeypatch):
     assert rig.gate.active is None or rig.gate.active.sink.latched
 
 
-def test_gated_reconnect_after_five_seconds_stays_latched(monkeypatch):
+def test_gated_reconnect_after_five_seconds_resumes(monkeypatch):
+    # mai 12/01 01:36: 5 초 창 없음 (옛 시험을 뒤집음)
     rig = GatedRig(monkeypatch)
     rig.link_lost()   # 마지막 서버 프레임부터 3.5 s
     rig.clock.value += 2.   # 5 s 넘겨 다시 붙음
     rig.up()
     rig.run(20)
-    assert rig.gate.active is not None and rig.gate.active.sink.latched and rig.session.core.latch
+    assert rig.resumed()
 
 
 def test_gated_reconnect_with_other_lease_stays_latched(monkeypatch):

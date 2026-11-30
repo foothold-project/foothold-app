@@ -21,9 +21,6 @@ import sys
 from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, speed_cap, _log_source
 
 LINK_TIMEOUT = 3.0
-# 같은 조종권자 재연결 (mai 11/30 23:57): 마지막 서버 프레임부터 이 안에 다시 붙어야 하고,
-# 다시 붙은 뒤에도 이 안에 잠금 풀기 (정지 실측 · 승인 · 신원 관문 그대로) 가 끝나야 이어 간다.
-RECONNECT_RESUME_S = 5.0
 RECONNECT_RETRY_S = 0.2
 LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
 REPORT_INTERVAL = 0.1
@@ -277,9 +274,9 @@ class Session:
         self._produced_metrics = measured.pop("metrics", None)  # 보낼 때 attach 가 쓴다
         return {"t": "state", **measured,
                 "devices_changed": self._device_snapshot(),
-                "latched": self.core.latch, "stop_gen": self._generation(),
-                "latch_cause": self._latch_cause(),
-                "safety_reason": "OUTPUT_STALLED" if self._output_stall_locked and self.core.latch else None,
+                "latched": self._reported_latch(), "stop_gen": self._generation(),
+                "latch_cause": self._latch_cause() if self._reported_latch() else None,
+                "safety_reason": "OUTPUT_STALLED" if self._output_stall_locked and self._reported_latch() else None,
                 "field_gate": None,
                 "unlock_refused": deepcopy(self.unlock_refused),
                 "stop_ref": self.stop_ref, "applied": list(self.core.out), "mode": self.holder_type or "FREE",
@@ -441,7 +438,7 @@ class Session:
         self.link_lost = False
         self.connected_at = self.now()
         self._connections += 1
-        hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self.core.latch,
+        hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self._reported_latch(),
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
                  "run": deepcopy(self.run)}
@@ -494,23 +491,33 @@ class Session:
             self._reconnect_resume = (self.lease_id, self.last_server, self._connections)
             self.core.reconnect_watch = True
 
+    def _reported_latch(self):
+        """서버 · 화면에 알리는 잠금 (mai · app-design 12/01 01:35). 같은 조종권자 재연결을 기다리는 동안의 연결 쪽
+        잠금 (RECONNECT_LOCK_CAUSES 만) 은 사람 STOP 도 조종권 빼앗김도 아니므로 잠금으로 알리지 않는다. 로봇은
+        출력 0 으로 서 있고, 같은 lease 가 오면 내부 풀기 (_unlock 관문 그대로) 뒤 손 뗌 한 번에 움직인다. 다른
+        조종권 · 사람 STOP · 다른 잠금이 끼면 후보가 지워져 지금처럼 잠금으로 알린다."""
+        return self.core.latch and not (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                                        and not self.operator_stop)
+
     def _forget_reconnect(self):
         self._reconnect_resume = None
         self.core.reconnect_watch = None
 
     def _reconnect_unlock_frame(self):
         """이어 가기 조건이 모두 맞으면 내부 잠금 풀기 묶음 (서버 unlock 과 같은 관문을 지난다). 하나라도
-        어긋나면 None, 시간 · 조종권 · 다른 잠금으로 끝났으면 후보를 지운다."""
+        어긋나면 None, 조종권 · 사람 STOP · 다른 잠금으로 끝났으면 후보를 지운다."""
         if self._reconnect_resume is None:
             return None
-        lease, lost_at, connection = self._reconnect_resume
+        lease, _, connection = self._reconnect_resume
         now = self.now()
         reconnected = self._connections > connection
-        expired = (self.connected_at - lost_at > RECONNECT_RESUME_S or now - self.connected_at > RECONNECT_RESUME_S
-                   if reconnected else now - lost_at > RECONNECT_RESUME_S)
+        # mai 12/01 01:36: 끊긴 시간과 관계없이 (5 초 창 없음). 다른 조종권 · 사람 STOP · 다른 잠금만 끝낸다.
         other_holder = self.lease_confirmed and (self.lease_id != lease or self.holder_type != 'USER')
-        if self.core.reconnect_watch is not True or self.operator_stop or expired or other_holder:
+        if self.core.reconnect_watch is not True or self.operator_stop or other_holder:
             self._forget_reconnect()
+            return None
+        if reconnected and self.lease_confirmed and not self.core.latch:
+            self._forget_reconnect()   # 이어 감 (내부 풀기가 끝남)
             return None
         if (not reconnected or not self.connected or self.link_lost or self.reconnect_required
                 or not self.lease_confirmed or not self.core.latch or self.core.resume_pending
@@ -662,7 +669,7 @@ class Session:
         if reason is None and self.core.resume(self.lease_id, gen):
             self.operator_stop = False
             if local:
-                self._forget_reconnect()
+                # 후보는 잠금이 실제로 풀린 뒤 (_reconnect_unlock_frame) 지운다: 풀기 확인 동안에도 잠금으로 알리지 않게
                 self.core._safety_log.emit('resume', 'reconnect_same_holder', _log_source(), stop_gen=self.core.stop_gen)
             else:
                 self.unlock_refused = None
