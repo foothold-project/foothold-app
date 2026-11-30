@@ -65,6 +65,10 @@ const ACTION_RETURN_S = 0.45;
 // move_tau_scale 0.5 · Kp 60) 와 같은 뜻. 11/30 잰 값: PD 만이면 기지개 숙임에서 뒤 허벅지가 0.2 rad 처져 몸이 기록보다 7 cm 낮고
 // 숙임 pitch 가 0.17 (기록 0.29) 이었다 (tests/posture-real-motion.test.mjs).
 export const ACTION_TAU_SCALE = 0.5;
+// 힘 빼기 (Damp, 팀장 11/30 13:40): 관절 위치 강성 0 · 감쇠만. [실행기] runner_cpp/src/runner.cpp Runner::damp 의 send(q, 0, 3).
+// 순정 펌웨어 Damp 의 감쇠 값은 재지 않았다. 몸이 주저앉아 관절이 멈추면 (|dq| < WALK_DQ, DAMP_MIN_S 뒤 · 길어야 DAMP_MAX_S) LYING.
+export const DAMP_PD = { kp: 0, kd: 3 };
+const DAMP_MIN_S = 0.5, DAMP_MAX_S = 3;
 const POSE_ACTION = { StandDown: 'stand_down', StandUp: 'stand_up' };
 // 앉기 · 앉은 자세에서 일어서기 (실기 Go2 X 순정 기록 moves_dog_sit.hpp dog_sit_down · dog_rise, 실행기 runner.cpp 와 같은 뜻):
 // Sit 은 앉는 기록 끝 자세를 붙잡고 앉아 있다 (SITTING). RiseSit 은 앉아 있을 때만 일어서는 기록을 돌고 선다.
@@ -81,7 +85,7 @@ const GESTURE_TAU = { ...STOCK_TAU, Sit: STOCK_TAU.Sit.slice(0, SIT_CUT), RiseSi
 const ZERO = new Array(12).fill(0);
 
 export function isStockAction(name) {
-  return typeof name === 'string' && (Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
+  return typeof name === 'string' && (name === 'Damp' || Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
 }
 
 /** 계약 PostureState.state 로 알릴 낱말. 넘어졌으면 (곧추섬 0.5 아래) 모름 (실기 feedback._posture 도 기울면 UNKNOWN).
@@ -104,6 +108,8 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   let action = null, actionResult = null;
   // sitting: 앉기 마지막 틀 { target, tau } (SITTING 동안 ACTION_PD + 기록 토크로 붙잡음) · sitWasWalking: 앉기 전 걷기 정책이 돌았음 (일어선 뒤 같은 데로)
   let sitting = null, sitWasWalking = false;
+  // damping: 힘 뺀 뒤 흐른 초 (주저앉는 중). null 이면 힘 빼기 아님
+  let damping = null;
   const integral = new Float64Array(12);
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
   const calm = () => Math.max(...Array.from(sim.d.qvel.subarray(6, 18), Math.abs)) < WALK_DQ;
@@ -177,7 +183,11 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     get actionResult() { return actionResult; },
     requestAction(id, name, refusal = null) {
       if (action) return false; // One in-flight action per child; the parent reports BUSY to other callers.
-      if (!refusal && Object.hasOwn(POSE_ACTION, name)) {
+      if (!refusal && name === 'Damp') {
+        // 실기 순정 Damp 는 서 있을 때만 (go2_direct actions.reason STANDING_REQUIRED). 확인 (confirmed) 은 부모 SimActions 가 본다
+        if (state === 'STANDING') { pausePolicy(); job = null; sitting = null; damping = 0; state = 'TRANSITIONING'; action = { id, name }; }
+        else refusal = 'WRONG_POSTURE';
+      } else if (!refusal && Object.hasOwn(POSE_ACTION, name)) {
         if (this.request(POSE_ACTION[name])) action = { id, name };
         else refusal = 'WRONG_POSTURE';
       } else if (!refusal && (name === 'RiseSit' ? state === 'SITTING' : state === 'STANDING')) {
@@ -256,6 +266,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     tick() {
       for (let k = 0; k < decimation; k++) {
         if (action?.frames) gestureStep();
+        else if (damping !== null) { damping += physicsDt; physics(ZERO, null, 1, DAMP_PD); }
         else if (job) {
           job.t += physicsDt;
           physics(job.goal, job.dur > 0 ? job.from : null, job.dur > 0 ? Math.min(1, job.t / job.dur) : 1, MOVE_PD, job.ki ?? 0);
@@ -273,6 +284,11 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
         else { state = 'STANDING'; still = true; }
         finishAction('SUCCEEDED', 'CONFIRMED');
       }
+      // 힘 빼기는 STOP 으로 결과가 FAILED 가 되어도 몸은 힘 뺀 채 끝까지 주저앉는다 (실기도 감쇠를 되돌리지 않는다)
+      if (damping !== null && ((damping >= DAMP_MIN_S && calm()) || damping >= DAMP_MAX_S)) {
+        damping = null; state = 'LYING';
+        if (action?.name === 'Damp') finishAction('SUCCEEDED', 'CONFIRMED');
+      }
       if (job && (job.t >= job.dur + job.settle - 1e-9 || (job.then === 'POLICY' && calm()))) {
         const then = job.then;
         job = null;
@@ -283,6 +299,6 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
       }
     },
     /** sim.reset (출발 자리, 정책 기본 자세) 뒤 */
-    reset() { sitting = null; sitWasWalking = false; action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
+    reset() { damping = null; sitting = null; sitWasWalking = false; action = actionResult = null; state = 'STANDING'; walking = true; job = null; still = false; held = null; quiet = 0; tap = null; replayed = false; integral.fill(0); },
   };
 }

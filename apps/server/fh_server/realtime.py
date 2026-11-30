@@ -2304,7 +2304,7 @@ class Realtime:
         if self.blocked_agent_control(peer, body):
             raise LeaseError('ACTION_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if peer.simulation:
-            if msg.action not in ('Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'):
+            if msg.action not in ('Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet', 'Damp'):
                 raise LeaseError('SIM_ACTION_UNSUPPORTED', '시뮬에서 지원하지 않는 동작입니다.')
         else:
             if peer.state.get('control') == 'LOWLEVEL' and msg.action not in get_args(C.LowlevelAction) + get_args(C.LowlevelQuery):

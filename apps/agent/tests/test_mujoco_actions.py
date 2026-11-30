@@ -57,6 +57,21 @@ def test_rise_sit_goes_to_child_and_its_result_is_read():
     assert child_result(raw) == (sent[-1]['request_id'], 'RiseSit', 'SUCCEEDED', 'CONFIRMED')
 
 
+def test_damp_needs_confirmation_like_the_real_agent():
+    # go2_direct actions.DANGEROUS: Damp without confirmed=True is CONFIRM_REQUIRED and never reaches the body.
+    clock, sent = Clock(), []
+    actions = SimActions(sent.append, now=clock)
+    sample = telemetry('STANDING', clock())
+    assert not actions.request(action('lease', 'Damp', 'd1'), authorized=True, moving=False, latched=False,
+                               telemetry=sample, busy=False)
+    assert actions.result['code'] == 'CONFIRM_REQUIRED' and sent == []
+    assert actions.request(dict(action('lease', 'Damp', 'd2'), confirmed=True), authorized=True, moving=False,
+                           latched=False, telemetry=sample, busy=False)
+    assert sent[-1]['action'] == 'Damp'
+    raw = dict(action_result=dict(request_id=sent[-1]['request_id'], action='Damp', status='SUCCEEDED', code='CONFIRMED'))
+    assert child_result(raw) == (sent[-1]['request_id'], 'Damp', 'SUCCEEDED', 'CONFIRMED')
+
+
 @pytest.mark.parametrize(('interruption', 'code'), [
     ('stop', 'STOPPED'), ('lease', 'LEASE_CHANGED'), ('disconnect', 'DISCONNECTED'),
 ])

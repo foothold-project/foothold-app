@@ -114,6 +114,16 @@ def test_unsupported_sim_action_never_reaches_child(relay):
     assert peer.queue.empty() and not records
 
 
+def test_sim_damp_reaches_child(relay):
+    """팀장 11/30 13:40: 시뮬 · 데모 (데모는 시뮬 로봇, models.py robot_demo_simulation) 도 실기처럼 Damp (힘 빼기) 를 받는다."""
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.simulation = True
+    realtime.send_action(rid, actor, msg.model_copy(update={'action': 'Damp', 'confirmed': True}))
+    body = peer.queue.get_nowait()
+    assert body['action'] == 'Damp' and body['confirmed'] is True
+    assert records[0].body['data']['action'] == 'Damp'
+
+
 @pytest.mark.parametrize(('transition', 'simulation'), [
     ('stop', False), ('release', False), ('approval', False), ('lease', False),
     ('stop', True), ('release', True), ('lease', True),

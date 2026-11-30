@@ -6,7 +6,9 @@ import time
 from foothold_agent.safety.core import STATE_STALE
 from .posture import TIMEOUT_S, sample_of
 
-STOCK_ACTIONS = ('Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')
+STOCK_ACTIONS = ('Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet', 'Damp')
+# go2_direct actions.DANGEROUS 중 시뮬이 하는 것: 확인 (confirmed) 없이는 몸에 보내지 않는다
+CONFIRM = frozenset({'Damp'})
 
 
 def child_result(raw):
@@ -51,7 +53,8 @@ class SimActions:
                   'DUPLICATE' if lease_request in self.seen else
                   'STOPPED' if latched else self.battery() or
                   ('STALE_STATE' if sample is None or not 0 <= self.now() - sample[2] <= STATE_STALE else
-                   'MOVING' if moving or sample[1] is not True else None))
+                   'MOVING' if moving or sample[1] is not True else
+                   'CONFIRM_REQUIRED' if name in CONFIRM and frame.get('confirmed') is not True else None))
         if reason:
             self._report(request_id, name, 'REJECTED', reason)
             return False

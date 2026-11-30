@@ -19,7 +19,7 @@
 |---|---|
 | `{"t":"cmd","v":[vx,vy,wz]}` | 몸통 좌표 속도 (m/s · rad/s). `|vx|≤1.5 · |vy|≤1.0 · |wz|≤2.0` 유한값. STOP 상태 · 리셋 중이면 버린다 |
 | `{"t":"stop"}` | `stop_requested=true`, 명령 0. 실행 중인 `action` 은 취소한다 |
-| `{"t":"action","request_id":"1","action":"Sit"}` | `Sit` · `StandUp` · `StandDown` · `Stretch` · `Hello` · `Heart` · `Greet`. 이동 입력을 비우고 관절 목표를 보간해 PD로 움직인다. 앉기는 앉은 뒤 다시 일어난다. 몸짓이 끝나면 기존 서기/걷기 제어로 돌아간다. `StandDown` 은 엎드린 상태에 머물고 `StandUp` 은 다시 선다. |
+| `{"t":"action","request_id":"1","action":"Sit"}` | `Sit` · `StandUp` · `StandDown` · `Stretch` · `Hello` · `Heart` · `Greet` · `Damp`. `Damp` 는 서 있을 때만: 관절 위치 강성 0 · 감쇠 3 (START 실행기 값) 으로 힘을 빼 주저앉고 `LYING` (부모가 confirmed 를 본다). 그 밖은 이동 입력을 비우고 관절 목표를 보간해 PD로 움직인다. 앉기는 앉은 뒤 다시 일어난다. 몸짓이 끝나면 기존 서기/걷기 제어로 돌아간다. `StandDown` 은 엎드린 상태에 머물고 `StandUp` 은 다시 선다. |
 | `{"t":"action.cancel","request_id":"1"}` | 같은 요청을 조종권 변경 · 연결 종료 · STOP 등으로 취소한다. 관절 궤적을 끊고 그 자리에서 관절 각을 붙잡는다. 다시 일어서기 전까지 걷기 정책은 정지 상태다. |
 | `{"t":"resume"}` | `stop_requested=false`. 명령은 0 에서 다시 시작 (재개 허가 판단은 부모 Core 가 이미 했다) |
 | `{"t":"posture","action":"stand_down"\|"stand_up"}` | 실기 StandDown · StandUp 과 같은 자세 (`posture.mjs`). 엎드리기: 정책을 멈추고 관절 목표를 1 s 동안 Unitree SDK 엎드림 자세로 옮긴 뒤 관절 힘을 빼고 엎드려 둔다. 일어서기: 1 s 동안 SDK 서기 자세 (`_targetPos_2`) 로 옮겨 반듯이 선다 (`posture: STANDING`). 지금 자세에서 할 수 없는 쪽 (서 있는데 일어서기 등) 은 아무것도 안 한다. 수락 · 거절 · 결과 (`posture_result`) 는 부모 `mujoco_bridge/posture.py` 가 실기 규칙대로. 모르는 `action` 은 잘못된 줄 |
