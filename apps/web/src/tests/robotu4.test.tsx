@@ -20,6 +20,7 @@ import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
 import { beforeRun } from '../screens/u4/route';
 import u4css from '../screens/u4/u4.css?raw';
+import drivecss from '../drive.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u5src from '../proto/u5.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
@@ -715,12 +716,34 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
-    expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toContain('멂 5 m');   // W58 · 팀장 12:01 범례 한 줄(옛 기대: 「멀리 5.0 m」)
+    expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toBe('0.2 m5 m');   // W69 · 팀장 12:59 작은 막대 양끝 숫자(옛 기대 W58: 「가까움 0.2 m ▬ 멂 5 m」 · 그 전: 「멀리 5.0 m」)
     expect($('[data-u4-big="depth"] [data-sd-depth-wrap] [data-sd-depth-canvas]')).not.toBeNull();   // 다시 칠할 canvas(시험 환경은 그리기 없음 → 받은 그림 그대로)
     // mai 12:22: 그림은 큰 칸을 꽉(겹 칸은 위에) · 범례는 그림 아래쪽 안(그림 비율 --ar 로 밑변 계산 · drive.css)
     const wrap = $('[data-u4-big="depth"] [data-sd-depth-wrap]')!;
     expect(wrap.parentElement!.getAttribute('data-u4-big')).toBe('depth'); expect(wrap.style.getPropertyValue('--ar')).not.toBe('');
     expect(wrap.querySelector('[data-sd-depth-legend]')).not.toBeNull();
+    // W69: 카메라 그림이 아직 없으면 깊이만(고르기 단추 없음)
+    expect(wrap.getAttribute('data-depth-mode')).toBe('pure'); expect($('[data-sd-depth-mode]')).toBeNull();
+    // 앞 카메라 그림이 오면 기본 겹쳐 보기(카메라 위 깊이) · 「깊이만」 으로 바꾸면 카메라 그림을 빼고 깊이만 · 다시 「겹쳐 보기」
+    const rgb = sock('rgb')!;
+    act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_front', mime: 'image/jpeg', jpeg: 'CCCC', width: 640, height: 360 }); });
+    const w2 = () => $('[data-u4-big="depth"] [data-sd-depth-wrap]')!;
+    expect(w2().getAttribute('data-depth-mode')).toBe('over');
+    expect(w2().querySelector('[data-sd-depth-cam]')!.getAttribute('src')).toBe('data:image/jpeg;base64,CCCC');
+    const modeBtns = () => [...w2().querySelectorAll<HTMLButtonElement>('[data-sd-depth-mode] button')];
+    expect(modeBtns().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['겹쳐 보기', 'true'], ['깊이만', 'false']]);
+    expect(w2().querySelector('[data-sd-depth-mode]')!.getAttribute('title')).toContain('대략');   // 정확한 정합이 아님을 숨기지 않음
+    click(modeBtns()[1]);
+    expect(w2().getAttribute('data-depth-mode')).toBe('pure'); expect(w2().querySelector('[data-sd-depth-cam]')).toBeNull();
+    click(modeBtns()[0]);
+    expect(w2().getAttribute('data-depth-mode')).toBe('over');
+    // 범례 · 앞 거리 · 고르기는 그림 안 오른쪽 아래 작은 칸 하나(옛: 바닥 가운데 긴 한 줄 left:50%) · 로봇 탭은 정지 칸(오른쪽 16 + 폭 132) 왼쪽
+    const flat = drivecss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(flat).toMatch(/\.dv-depth-hud\{position:absolute;z-index:2;right:calc\(\(100cqw - min\(100cqw, 100cqh \* var\(--ar, 1\.3333\)\)\) \/ 2 \+ 10px\);bottom:calc\(/);
+    expect(flat).not.toMatch(/\.dv-depth-legend\{[^}]*left:50%/);
+    expect(flat).toContain('.dv-depth-legend{display:flex;flex-direction:column;gap:3px;width:96px}');
+    expect(flat).toContain('.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}');   // 모름 칸은 투명 → 검은 판
+    expect(u4css).toContain('.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px,');
     expect(d.sent.length).toBe(0);   // 받기만
   });
 

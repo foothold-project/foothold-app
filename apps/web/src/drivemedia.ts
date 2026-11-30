@@ -229,12 +229,22 @@ export function driveFeedHeld(f: Feed, at = performance.now()) {
   return why == null || !hasPicture(f) ? '' : `마지막 그림 · ${Math.max(0, Math.floor((at - f.at) / 1000))}초 전${why ? `\n${why}` : ''}`;
 }
 
-/** 깊이 칸 글(W58 · 팀장 11/30 12:01): 개발자 글(«1초 넘게 새 자료가 없습니다 (No fresh source sample …)» · «마지막 그림 + 까닭») 대신 사용자 글.
- *  남겨 둔 그림이 있으면 «깊이 영상이 잠시 멈췄습니다 · N초 전 그림» 한 줄 · 그림 없이 멈춤(새 자료 없음)이면 «깊이 영상이 잠시 멈췄습니다». 그 밖의 까닭(거절 · 로그인 등)은 그대로 */
+/** 깊이 칸 글(W58 · 팀장 11/30 12:01): 그림이 없을 때 빈 칸 한 줄. 새 자료 없음이면 개발자 글 대신 «깊이 영상이 잠시 멈췄습니다». 그 밖의 까닭(거절 · 로그인 등)은 그대로.
+ *  그림이 있을 때 멈춤 글(옛 depthFeedHeld «… · N초 전 그림»)은 없앰 — 보기 단추 옆 점(feedTone · feedTip · 팀장 13:02) */
 export const DEPTH_PAUSED = '깊이 영상이 잠시 멈췄습니다';
 const NO_FRESH = reasonText('No fresh source sample within 1 second');
-export function depthFeedHeld(f: Feed, at = performance.now()) {
-  return driveFeedHeld(f, at) ? `${DEPTH_PAUSED} · ${Math.max(0, Math.floor((at - f.at) / 1000))}초 전 그림` : '';
+/** 보기 단추 옆 작은 점 색(팀장 11/30 13:02): live = 받는 중(초록) · late = 연결은 있고 새 판이 늦음(노랑) · off = 끊김 · 아직 없음(회색) */
+export type FeedTone = 'live' | 'late' | 'off';
+export function feedTone(f: Feed, at = performance.now()): FeedTone {
+  const why = whyNot(f, at);
+  return why == null ? 'live' : f.state === 'live' && hasPicture(f) ? 'late' : 'off';
+}
+/** 점에 마우스를 올리면 나오는 한 줄: 받는 중 · «3초 전 그림» · 그림이 없으면 빈 칸 글(한국어만) */
+export function feedTip(f: Feed, ch: DriveCh, at = performance.now()) {
+  const tone = feedTone(f, at);
+  if (tone === 'live') return '받는 중';
+  if (hasPicture(f)) return `${Math.max(0, Math.floor((at - f.at) / 1000))}초 전 그림`;
+  return (ch === 'depth' ? depthFeedText(f, at) : driveFeedText(f, ch, at)) || NO_SIGNAL[ch];
 }
 export function depthFeedText(f: Feed, at = performance.now()) {
   const t = driveFeedText(f, 'depth', at);

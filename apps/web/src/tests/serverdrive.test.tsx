@@ -16,6 +16,7 @@ import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
+import { FeedDot } from '../lidarmap';
 import { ROBOTS as LIST, toRobot } from '../fake';
 import { SITTING_TEXT, rt } from '../rt';
 
@@ -521,8 +522,8 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
 describe('서버 경유 카메라·라이다', () => {
   const video = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA', ...p });
   const cam = () => $('[data-sd-full] [data-sd-cam]')!;
-  /** 남겨 둔 마지막 그림 위 표시(없으면 null) */
-  const held = () => $('[data-sd-full] [data-feed-held]')?.textContent ?? null;
+  /** 남겨 둔 마지막 그림의 보기 단추 옆 점(팀장 11/30 13:02 · 그림 위 글 없음): 「점 색 + 마우스 올림 한 줄」 · 받는 중이거나 그림이 없으면 null(옛 판: 그림 위 [data-feed-held] 글) */
+  const held = () => { const d = $('[data-sd-full] [data-sd-ch][aria-pressed="true"] [data-feed-dot]'); const t = d?.getAttribute('title') ?? ''; return d && d.getAttribute('data-feed-dot') !== 'live' && t.endsWith('초 전 그림') ? `${d.getAttribute('data-feed-dot')} ${t}` : null; };
 
   it('같은 서버의 drive-media 경로로 받기만(보내는 것 0), 자료 없으면 «신호 없음»', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
@@ -538,11 +539,11 @@ describe('서버 경유 카메라·라이다', () => {
     expect(held()).toBeNull();
     tick(2100);   // 2 s 넘게 새 프레임 없음 → 마지막 그림을 흐리게 남기고 «마지막 그림 · N초 전» + 까닭(RB-FEED-HOLD-LAST)
     expect(cam().tagName).toBe('IMG'); expect(cam().getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
-    expect(held()).toContain('마지막 그림 · 2초 전'); expect(held()).toContain('2초 넘게');
+    expect(held()).toBe('late 2초 전 그림');   // 옛 기대: 그림 위 «마지막 그림 · 2초 전» + «2초 넘게»
     act(() => { rgb.recv(video({ seq: 2 })); });
     expect(cam().tagName).toBe('IMG'); expect(held()).toBeNull();   // 다시 받으면 표시 없이 새 그림
     act(() => { rgb.recv({ t: 'media.status', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, reason: 'No fresh source sample within 1 second' }); });
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림'); expect(held()).toContain('1초 넘게');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('off ');   // 옛 기대: «마지막 그림» + «1초 넘게»(로봇 알림 · 회색 점)
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
 
@@ -552,7 +553,7 @@ describe('서버 경유 카메라·라이다', () => {
     act(() => { rgb.open(); rgb.recv(video({ seq: 9 })); });
     expect(cam().tagName).toBe('IMG');
     act(() => { rgb.recv({ ...video({ epoch: 0, seq: 1 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 서버가 붙자마자 보내는 epoch 0 «최근 자료 없음» — 새 시작이 아님
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('초 전 그림');   // 옛 기대: «마지막 그림»
     act(() => { rgb.recv({ ...video({ epoch: 2, seq: 1 }), t: 'media.status', reason: 'RGB source is disabled' }); });   // 새 epoch 의 첫 자료가 상태 — 지난 그림 없음
     expect(cam().tagName).toBe('DIV');
     act(() => { rgb.recv(video({ epoch: 2, seq: 1 })); });   // 새 epoch 은 seq 1 부터 받는다
@@ -618,7 +619,7 @@ describe('서버 경유 카메라·라이다', () => {
       const rgb = mediaSock('rgb');
       act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
       act(() => { rgb.drop(code); });
-      expect(cam().tagName).toBe('IMG'); expect(held()).toContain('연결이 끊겼습니다');
+      expect(cam().tagName).toBe('IMG'); expect(held()).toContain('off ');   // 옛 기대: 그림 위 «연결이 끊겼습니다»(회색 점)
       const n = FakeWS.all.length;
       tick(RETRY_MS - 1); expect(FakeWS.all.length).toBe(n);
       tick(1); expect(mediaSock('rgb')).not.toBe(rgb); expect(FakeWS.all.length).toBe(n + 1);
@@ -630,15 +631,15 @@ describe('서버 경유 카메라·라이다', () => {
     let rgb = mediaSock('rgb');
     act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
     act(() => { rgb.drop(1006); });
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림 · 0초 전'); expect(held()).toContain('연결이 끊겼습니다');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toBe('off 0초 전 그림');   // 옛 기대: «마지막 그림 · 0초 전» + «연결이 끊겼습니다»
     tick(RETRY_MS); rgb = mediaSock('rgb');
     act(() => { rgb.open(); rgb.recv({ t: 'media.status', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 0, episode_id: null, reason: 'No fresh source sample within 1 second' }); });
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림 · 2초 전'); expect(held()).toContain('1초 넘게');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toBe('off 2초 전 그림');   // 옛 기대: «마지막 그림 · 2초 전» + «1초 넘게»
     act(() => { rgb.recv(video({ seq: 2, jpeg: 'CCCC' })); });   // 같은 epoch 순번을 이어 받는다
     expect(cam().getAttribute('src')).toBe('data:image/jpeg;base64,CCCC'); expect(held()).toBeNull();
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('초 전 그림');   // 옛 기대: «마지막 그림»
     delete (document as { visibilityState?: string }).visibilityState;
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     rgb = mediaSock('rgb');
@@ -650,12 +651,12 @@ describe('서버 경유 카메라·라이다', () => {
     mount('u-park', ON, false); serve('r7', 'r3');   // 상태 연결(App)은 그대로 두고 옆 칸에서 — 두 로봇의 장치 표를 받은 뒤
     const app = root!, appBox = box;
     box = document.createElement('div'); document.body.append(box);
-    function Probe({ robot }: { robot: string }) { return <div data-sd-full><DriveView f={useDriveFeed(robot, 'rgb')} ch="rgb" big /></div>; }
+    function Probe({ robot }: { robot: string }) { const f = useDriveFeed(robot, 'rgb'); return <div data-sd-full><button type="button" data-sd-ch="rgb" aria-pressed="true"><FeedDot f={f} ch="rgb" /></button><DriveView f={f} ch="rgb" big /></div>; }   // 점은 보기 단추 옆(팀장 13:02)
     act(() => { root = createRoot(box); root.render(<Probe robot="r7" />); });
     const rgb = mediaSock('rgb');
     act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
     act(() => { rgb.drop(1006); });
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('마지막 그림');
+    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('초 전 그림');   // 옛 기대: «마지막 그림»
     act(() => { root!.render(<Probe robot="r3" />); });
     expect(cam().tagName).toBe('DIV'); expect(cam().textContent).toBe(NO_SIGNAL.rgb); expect(held()).toBeNull();
     expect(FakeWS.all.some((x) => x.url.endsWith('/robots/r3/drive-media/rgb'))).toBe(true);
@@ -717,7 +718,7 @@ describe('서버 경유 카메라·라이다', () => {
     view(); ch('rgb');
     act(() => { w.drop(1006); });
     expect(rgb.readyState).toBe(3); expect(lid.readyState).toBe(3);
-    expect(cam().tagName).toBe('IMG'); expect(held()).toContain(BODY_CHECK);
+    expect(cam().tagName).toBe('IMG'); expect(held()).toContain('off ');   // 옛 기대: 그림 위 BODY_CHECK 까닭
     tick(1000); serve(); tick(5000);   // 다시 붙었지만 r7 표는 아직
     expect(mediaSock('rgb')).toBe(rgb); expect(cam().tagName).toBe('IMG');
     act(() => push('r7'));   // 오류 없는 표 — 다시 연다
@@ -810,7 +811,7 @@ describe('서버 경유 카메라·라이다', () => {
     expect($('[data-sd-full]')!.textContent).not.toContain(NO_SIGNAL.lidar); expect(held()).toBeNull();
     act(() => { lid.drop(1006); });   // 끊겨도 마지막 점은 남기고 같은 꼴의 표시
     expect($('[data-sd-full] [data-lidar-map]')!.getAttribute('data-lidar-map')).toBe('2');
-    expect(held()).toContain('마지막 그림 · 0초 전'); expect(held()).toContain('연결이 끊겼습니다');
+    expect(held()).toBe('off 0초 전 그림');   // 옛 기대: «마지막 그림 · 0초 전» + «연결이 끊겼습니다»
   });
 
   // 11-13 RB-MAP-VIEW-WEB: frame 'odom'(이미 로봇이 처음 켜진 곳 기준 + pose). 11-25 RB-SLAM-WEB3: odom 도 lidar_link 처럼 받은 한 판만(브라우저에서 쌓지 않음)
@@ -1150,15 +1151,20 @@ describe('서버 경유 뎁스', () => {
     act(() => { d.open(); d.recv(depth({ seq: 4, depth_min_m: 0.25, depth_max_m: 4.96 })); });
     expect(pic().tagName).toBe('IMG'); expect(pic().getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
     const lg = $('[data-sd-depth-legend]')!.textContent!;
-    // W58 · 팀장 12:01: 범례 한 줄 「가까움 0.3 m ▬ 멂 5 m」(끝 .0 뺌 · 「거리 모름」 칸은 범례에서 빼고 그림 설명에만). 옛 기대: 「멀리 5.0 m」 · 「거리 모름」
-    expect(lg).toContain('가까움 0.3 m'); expect(lg).toContain('멂 5 m'); expect(lg).not.toContain('거리 모름');
+    // W69 · 팀장 12:59: 오른쪽 아래 작은 막대 + 양끝 「0.3 m」 「5 m」(끝 .0 뺌 · 「거리 모름」 칸 없음). 옛 기대(W58): 「가까움 0.3 m ▬ 멂 5 m」 · 그 전: 「멀리 5.0 m」 · 「거리 모름」
+    expect([...$('[data-sd-depth-legend] .dv-depth-ends')!.children].map((e) => e.textContent)).toEqual(['0.3 m', '5 m']); expect(lg).not.toContain('거리 모름');
+    expect($('[data-sd-depth-hud] [data-sd-depth-legend]')).not.toBeNull();
     expect($('[data-sd-depth-legend] .dv-depth-bar')!.getAttribute('style')).toContain('linear-gradient');
-    tick(2100);   // 새 프레임 없음 → 마지막 그림·범례를 남기고 멈춤 한 줄
+    const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!;
+    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(dot().title).toBe('받는 중');
+    tick(2100);   // 새 프레임 없음 → 마지막 그림 · 범례를 흐리게 남기고, 그림 위 글 없이 깊이 단추 옆 노란 점 + 마우스 올림 한 줄
     expect(pic().tagName).toBe('IMG'); expect($('[data-sd-depth-legend]')).not.toBeNull();
-    // W58 · 팀장 12:01: 깊이는 «깊이 영상이 잠시 멈췄습니다 · N초 전 그림» (옛 기대: «마지막 그림 · 2초 전» + 까닭 줄)
-    expect($('[data-sd-full] [data-feed-held]')!.textContent).toBe('깊이 영상이 잠시 멈췄습니다 · 2초 전 그림');
-    act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» 도 개발자 글 없이 같은 한 줄
-    expect($('[data-sd-full] [data-feed-held]')!.textContent).toBe('깊이 영상이 잠시 멈췄습니다 · 2초 전 그림');
+    // 팀장 11/30 13:02: 영상 위 멈춤 글 없음(옛 기대 W58: 그림 위 «깊이 영상이 잠시 멈췄습니다 · 2초 전 그림» · 그 전: «마지막 그림 · 2초 전» + 까닭 줄)
+    expect($('[data-sd-full] [data-feed-held]')).toBeNull(); expect($('[data-sd-full]')!.textContent).not.toContain('멈췄습니다');
+    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().title).toBe('2초 전 그림');
+    expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('0.55');   // 흐리게만
+    act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» = 회색 점 · 글은 같은 한 줄
+    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().title).toBe('2초 전 그림');
     expect(document.body.textContent).not.toContain('No fresh source sample');
   });
 

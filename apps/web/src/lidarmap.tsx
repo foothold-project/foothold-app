@@ -3,7 +3,7 @@
 // 색 = 바닥부터 높이(3D 와 같은 색표 — lidar3d.tsx, 같은 자리에 겹치면 높은 점이 위 — 벽이 바닥에 묻히지 않게), 로봇 화살표. 바뀐 때만 0.5초에 한 번 다시 그림(끌기·확대는 화면 한 장에 한 번). 그림만 — 명령 0.
 // 11-20 RB-UNITREE-LOOK-WEB: 3D 는 높은 점도 그리고, 이 그림만 로봇보다 CEIL_M 넘게 높은 점(천장)을 숨긴다 — 천장이 바닥 그림을 덮지 않게.
 import { useEffect, useRef, useState } from 'react';
-import { CEIL_M, CELL_M, driveFeedHeld, type DriveFeed } from './drivemedia';
+import { CEIL_M, CELL_M, feedTip, feedTone, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { N, levelOf } from './heightcolor';
 import { FLOOR_DZ, HeightLegend, Lidar3D, rgbOf, ringOf, type Look } from './lidar3d';
 import { inBase } from './lidarmount';
@@ -23,21 +23,24 @@ const LUT = Uint32Array.from({ length: N }, (_, i) => { const [r, g, b] = rgbOf(
  *  ppm = 위에서 본 그림 축척(화면 px / m) 고정 · 현장 판 위에 겹칠 때 판과 같은 축척(폰 작은 지도 · onBoard · W31) */
 export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false, ppm }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean; ppm?: number }) {
   const [mode, setMode] = useState<'3d' | 'box' | 'top'>(start), [no3d, setNo3d] = useState(false), is3d = mode !== 'top' && !no3d;
-  return <div style={{ position: 'absolute', inset: 0 }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
+  return <div style={{ position: 'absolute', inset: 0, opacity: empty && feed.n ? 0.55 : undefined }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
     {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} views={false} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} ppm={ppm} />}
     {!small && !bare && <div className="fh-row" style={{ position: 'absolute', left: 8, top: 8, flexWrap: 'wrap' }}>
       {!no3d && <div className="fh-row" role="group" aria-label="보기">{(pick ? ['3d', 'box', 'top'] as const : ['3d', 'top'] as const).map((m) =>
         <button key={m} type="button" className="btn" aria-pressed={mode === m} data-lm-view={m} onClick={() => setMode(m)}>{m === '3d' ? '3D' : m === 'box' ? '상자' : '위에서'}</button>)}</div>}
     </div>}
     {no3d && !small && !compact && <div className="qd-legend" role="status" style={{ right: 'auto', left: 8, top: 52, bottom: 'auto' }} data-lm-no3d>이 브라우저는 3D 를 그릴 수 없어 위에서 본 그림으로 보입니다</div>}
-    {empty && (feed.n ? tag && <HeldTag text={driveFeedHeld(feed)} /> : <QEmpty text={empty} />)}
+    {empty && !feed.n && <QEmpty text={empty} />}
     {!small && !compact && !is3d && <HeightLegend edge={!!feed.edge} />}
   </div>;
 }
 
-/** 끊긴 뒤 남겨 둔 마지막 그림 위 오른쪽 구석 표시(카메라·뎁스·라이다 같은 꼴) — 매초 바뀌므로 읽어 주는 영역(role=status)으로 두지 않는다 */
-export function HeldTag({ text }: { text: string }) {
-  return text ? <div className="qd-legend" style={{ top: 8, bottom: 'auto', whiteSpace: 'pre-line' }} data-feed-held>{text}</div> : null;
+/** 영상 보기 단추 옆 작은 점(팀장 11/30 13:02): 초록 받는 중 · 노랑 늦음 · 회색 끊김, 마우스를 올리면 한 줄(«3초 전 그림»). 그림 위에는 멈춤 글을 띄우지 않는다(옛 HeldTag).
+ *  매초 바뀌므로 읽어 주는 영역(role=status)으로 두지 않는다 */
+export function FeedDot({ f, ch }: { f: DriveFeed; ch: DriveCh }) {
+  useFeedClock();
+  const tip = feedTip(f, ch);
+  return <i className="fd-dot" data-feed-dot={feedTone(f)} title={tip} aria-label={tip} />;
 }
 
 /** 현장 판 위에 겹칠 라이다(폰 작은 지도 · 시안 u1_2 .mm · W31): 점을 로봇 기준(몸 좌표)으로 옮긴 뒤 판 그림 방향으로 rot 만큼 돌림(rot = 판 위 로봇 방향 - 판 원점 회전).

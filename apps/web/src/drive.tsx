@@ -18,8 +18,8 @@ import { useTheme } from './theme';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
-import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
-import { LidarMap, onBoard } from './lidarmap';
+import { driveFeedText, hasPicture, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
+import { FeedDot, LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
@@ -475,7 +475,7 @@ function Screen(c: Ctx) {
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
     {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
-      <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}</button>)}
+      <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}{view === v && v !== 'map' && see && !r.sim && <FeedDot f={fs[v]} ch={v} />}</button>)}
   </div>;
   const unknown = ready && !(real && ok);
   useEffect(() => { setLong(false); if (!unknown) return; const id = window.setTimeout(() => setLong(true), 10000); return () => clearTimeout(id); }, [unknown]);
@@ -653,7 +653,7 @@ export const REAL_DEPTH = '뎁스 영상 없음 · 기능 준비 중';
 export const REAL_MAP = '지도·라이다 자료 없음 · 기능 준비 중';
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small }: { fs: Fs | null; depth?: boolean; small?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} />;
+  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
   return <div className="dv-video" role="img" aria-label={depth ? '뎁스 영상' : 'RGB 영상'}>
     {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
 }

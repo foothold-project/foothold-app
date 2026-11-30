@@ -45,7 +45,6 @@
 .u4 .views .small img{width:100%;height:100%;object-fit:cover}
 .u4 .views .small{background:#0e1116}
 .proto.light .u4 .views .small{background:#FFFFFF}
-.u4 .views .small [data-feed-held]{left:8px;right:8px;max-width:none;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-height:1.4em;top:auto!important;bottom:8px!important;transform:none}
 .u4 .views .small .cl{position:absolute;left:8px;bottom:7px;font-size:11.5px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
 .u4 .views .vsel{position:absolute;left:16px;top:16px;z-index:2;display:flex;gap:2px;padding:3px;border-radius:12px}
 .u4 .views .vsel span{height:32px;padding:0 12px;border-radius:9px;display:flex;align-items:center;font-size:12.5px;font-weight:700;color:rgba(255,255,255,.7)}
@@ -264,7 +263,6 @@
 .proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
 .u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk{top:-190px}   /* 다시 시작 하나(96)면 평소 자리 */
 /* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 — 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
-.u4 .mapv[data-u4-big] [data-feed-held]{left:50%;right:auto;top:48px!important;bottom:auto!important;transform:translateX(-50%);max-width:420px;text-align:center;z-index:3}
 .u4 .simtag.held{border-color:#F2B705;color:#F2B705}
 .proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
 /* D11 조종권 단추: 정지 잠금(.ctl.dim)에도 회수 · 돌려주기 · 요청 취소는 누를 수 있게. 요청은 흐림 그대로(잠금은 내가 쥔 로봇이라 요청이 나올 일이 없음) */
@@ -359,4 +357,6 @@
 .u4 .right[data-u4-zoom] .u4-splat-toggle{right:376px}
 .u4 .right[data-u4-zoom] .u4-splat-status{right:446px}
 /* W58 큰 칸 깊이(mai 12:22): 그림은 카메라 큰 칸처럼 칸을 꽉(겹 칸은 카메라 때처럼 위에 얹음) · 범례는 그림 아래쪽 안 · 정지 단추(오른쪽 16 + 132) 왼쪽 끝 전까지 */
-.u4 .mapv[data-u4-big="depth"] .dv-depth-legend{left:auto;right:160px;transform:none}
+/* W69: 깊이 오른쪽 아래 작은 칸은 정지 칸(오른쪽 16 · 폭 132) 왼쪽 · 옛 판: 범례 한 줄 right 160px */
+.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px, calc((100cqw - min(100cqw, 100cqh * var(--ar, 1.3333))) / 2 + 10px))}
+.u4 .right[data-u4-zoom] .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(24px, calc((100cqw - min(100cqw, 100cqh * var(--ar, 1.3333))) / 2 + 10px));bottom:max(24px, calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.3333))) / 2 + 10px))}
