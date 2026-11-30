@@ -407,6 +407,87 @@
       "title": "AgentLimits",
       "type": "object"
     },
+    "AgentMapAlignment": {
+      "additionalProperties": false,
+      "description": "서버 → 실기 에이전트 지도 위치 맞추기. anchor=true: 운영자가 방금 찍었다 (로봇이 지금 그 자리), 에이전트는 받는 순간의\nPoint-LIO odom 과 짝지어 odom → 지도 변환을 만든다. anchor=false: 다시 붙을 때 다시 보냄, 에이전트가 같은 alignment_id 를\n이미 쥐고 있을 때만 그대로 두고 아니면 지운다 (로봇이 그 사이 움직였을 수 있어 새로 짝짓지 않는다). alignment=null: 지움.\n에이전트는 odom 끊김 · 튐 · 관측 멈춤 때 스스로 지운다. 옛 에이전트는 모르는 t 를 버린다.",
+      "properties": {
+        "alignment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentMapAlignmentPose"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "anchor": {
+          "title": "Anchor",
+          "type": "boolean"
+        },
+        "t": {
+          "const": "map.align",
+          "default": "map.align",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "anchor",
+        "alignment"
+      ],
+      "title": "AgentMapAlignment",
+      "type": "object"
+    },
+    "AgentMapAlignmentPose": {
+      "additionalProperties": false,
+      "properties": {
+        "alignment_id": {
+          "format": "uuid",
+          "title": "Alignment Id",
+          "type": "string"
+        },
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "maximum": 3.141592653589793,
+          "minimum": -3.141592653589793,
+          "title": "Yaw",
+          "type": "number"
+        }
+      },
+      "required": [
+        "alignment_id",
+        "floor_id",
+        "map_version_id",
+        "x",
+        "y",
+        "yaw"
+      ],
+      "title": "AgentMapAlignmentPose",
+      "type": "object"
+    },
     "AgentMappingCommand": {
       "additionalProperties": false,
       "properties": {
@@ -1292,6 +1373,7 @@
       "gait": "#/$defs/AgentGait",
       "lease": "#/$defs/AgentLease",
       "limits": "#/$defs/AgentLimits",
+      "map.align": "#/$defs/AgentMapAlignment",
       "phone.revoke": "#/$defs/AgentPhoneRevoke",
       "ping": "#/$defs/AgentServerPing",
       "posture": "#/$defs/AgentPosture",
@@ -1361,6 +1443,9 @@
     },
     {
       "$ref": "#/$defs/AgentSimCharge"
+    },
+    {
+      "$ref": "#/$defs/AgentMapAlignment"
     }
   ]
 }

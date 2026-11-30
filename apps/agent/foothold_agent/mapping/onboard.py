@@ -28,6 +28,7 @@ from .raw_recording import RawRecorder
 from .world import WorldAccumulator
 from .tiles import Tiles
 from .glim_dump import DumpSession
+from .reloc import Relocalizer
 
 LOG = logging.getLogger(__name__)
 DISCONNECT_GRACE_SECONDS = 5 * 60
@@ -93,6 +94,7 @@ class OnboardRuntime(MappingRuntime):
         self.times={}
         self.last_odom=None
         self.live_sample=None  # (received, x, y, yaw): Point-LIO pose for state.pose, no session needed
+        self.reloc=Relocalizer(self.now)  # odom -> approved map version (server t='map.align')
         self.final_received=False
         self.save_requested=None
         self.frozen=self.rebuild=None
@@ -195,6 +197,7 @@ class OnboardRuntime(MappingRuntime):
             history.clear()
         self.rebuild=None
         self.live_sample=None
+        self.reloc.clear('OBSERVATION_STOPPED')
         if self.core.session_id and self.core.status not in ('SAVED','CANCELLED'):
             self.phase,self.core.status='UNKNOWN','UNKNOWN'
 
@@ -346,15 +349,22 @@ class OnboardRuntime(MappingRuntime):
             _,_,body=self.live.decode_pose(message)
         except (ValueError,AttributeError,TypeError,OverflowError):
             self.live_sample=None
+            self.reloc.clear('ODOM_REJECTED')
             return
         self.live_sample=received,body['x'],body['y'],body['yaw']
+        self.reloc.observe(*self.live_sample)
+
+    def align(self,frame):
+        """Server t='map.align' (WS loop): anchor odom to the placed map pose. None or a refusal code."""
+        return self.reloc.align(frame,self.live_sample)
 
     def live_pose(self):
-        """Fresh Point-LIO x/y/yaw in its own odom frame, else None (read from the WS loop)."""
+        """Fresh Point-LIO pose for state.pose, else None (read from the WS loop). Map-aligned x/y/yaw with
+        floor_id/map_version_id after t='map.align'; otherwise its own odom frame with null ids."""
         sample=self.live_sample
         if sample is None or not 0<=self.now()-sample[0]<=FRESH_SECONDS:
             return None
-        return dict(x=sample[1],y=sample[2],yaw=sample[3])
+        return self.reloc.pose(sample)
 
     def problem(self,code,reason):
         self.phase,self.core.status='UNKNOWN','UNKNOWN'

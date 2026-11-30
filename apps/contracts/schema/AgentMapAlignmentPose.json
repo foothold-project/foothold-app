@@ -1,0 +1,50 @@
+{
+  "$id": "fh-app/1/AgentMapAlignmentPose",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "alignment_id": {
+      "format": "uuid",
+      "title": "Alignment Id",
+      "type": "string"
+    },
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "format": "uuid",
+      "title": "Map Version Id",
+      "type": "string"
+    },
+    "x": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "maximum": 3.141592653589793,
+      "minimum": -3.141592653589793,
+      "title": "Yaw",
+      "type": "number"
+    }
+  },
+  "required": [
+    "alignment_id",
+    "floor_id",
+    "map_version_id",
+    "x",
+    "y",
+    "yaw"
+  ],
+  "title": "AgentMapAlignmentPose",
+  "type": "object"
+}

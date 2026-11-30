@@ -257,6 +257,14 @@ class GatedSession(DriveSession):
         if isinstance(frame, dict) and frame.get('t') == 'field_approval':
             self.gate.approve(frame.get('expires_at'))
             return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'map.align':
+            # Map alignment only changes reported coordinates, never output: accepted with the gate closed.
+            align = getattr(getattr(getattr(self, 'mapping', None), 'onboard', None), 'align', None)
+            if align is not None:
+                refused = align(frame)
+                if refused is not None:
+                    logging.getLogger(__name__).warning('지도 위치 맞추기 거절: %s', refused)
+            return self.tick()
         if not self.gate.allowed():
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
@@ -299,8 +307,9 @@ class GatedSession(DriveSession):
         value['field_gate'] = 'OPEN' if self.gate.allowed() else 'CLOSED'
         if self.gate.active is None:
             value['stop_ref'] = 0
-        # Point-LIO live pose (its own odom frame): x/y/yaw only. No floor or
-        # map version is claimed, so runs/zones never treat it as map-aligned.
+        # Point-LIO live pose. Without a server map alignment it is the odom frame and
+        # floor_id/map_version_id stay null, so runs/zones never treat it as map-aligned.
+        # After t='map.align' it is that map version's frame and carries both ids (mapping/reloc.py).
         live = getattr(getattr(getattr(self, 'mapping', None), 'onboard', None), 'live_pose', None)
         pose = live() if live is not None else None
         if pose is not None:
