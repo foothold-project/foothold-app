@@ -563,7 +563,12 @@ class Relay:
 
 
 def install(app, rt):
+    from .camera_signal import CameraSignal
+
     rt.drive_media = Relay(rt)
+    camera = CameraSignal(rt.drive_media)
     app.add_api_route('/api/v1/agent/drive-media/{channel}', rt.drive_media.upload, methods=['POST'])
     app.add_api_websocket_route('/api/v1/agent/media-ws', rt.drive_media.uplink)
     app.add_api_websocket_route('/api/v1/robots/{robot_id}/drive-media/{channel}', rt.drive_media.viewer)
+    app.add_api_websocket_route('/api/v1/agent/camera-signal', camera.agent)
+    app.add_api_websocket_route('/api/v1/robots/{robot_id}/camera-signal', camera.viewer)

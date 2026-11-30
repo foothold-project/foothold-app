@@ -56,6 +56,8 @@ class Settings:
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
     push_vapid_key_file: str | None = None
     push_vapid_subject: str | None = None
+    camera_turn_url: str | None = None
+    camera_turn_secret_file: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'ws_origin', parse_origins(self.ws_origin))
@@ -72,6 +74,8 @@ class Settings:
                    phone_pass_keys=os.environ.get('FH_PHONE_PASS_KEYS'),
                    push_vapid_key_file=os.environ.get('FH_PUSH_VAPID_KEY_FILE'),
                    push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT'),
+                   camera_turn_url=os.environ.get('FH_GO2_WEBRTC_TURN_URL'),
+                   camera_turn_secret_file=os.environ.get('FH_GO2_WEBRTC_TURN_SECRET_FILE'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
