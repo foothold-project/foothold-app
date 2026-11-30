@@ -23,7 +23,11 @@ describe('시안 로그인 카드 (u10_1)', () => {
     const card = box.querySelector('main[aria-label="로그인"] form.lg-card')!;
     expect(card).not.toBeNull();
     expect(box.querySelector('.fh.lg > .lg-bg')).not.toBeNull();
-    expect(card.querySelector('.lg-logo')!.textContent).toBe('FOOTHOLD');
+    // W110: FOOTHOLD 글자 → 공식 primary 로고(원본 SVG · 재색칠 없음) + 「빛 받은 면」 필터
+    const logo = card.querySelector('.lg-logo [data-brand-box][data-brand-lit]')!;
+    expect([...logo.querySelectorAll('img')].map((i) => [i.getAttribute('alt'), i.getAttribute('src'), i.style.height])).toEqual([
+      ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', '44px'], ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', '44px']]);
+    expect(document.querySelectorAll('#fh-lit-defs filter#fh-lit-d, #fh-lit-defs filter#fh-lit-l')).toHaveLength(2);
     expect(card.querySelector('h2')!.textContent).toBe('로그인');
     expect(card.querySelector('.lg-sub')!.textContent).toBe('총괄 · 운영자 계정으로 로그인합니다');
     const fields = card.querySelector('.lg-fields')!;
@@ -99,5 +103,32 @@ describe('밝은 판 틀린 칸 빨간 테 (GATE cc2e06e9)', () => {
     const bad = loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"] { border-color: #E04A2F;');
     expect(base).toBeGreaterThan(-1);
     expect(bad).toBeGreaterThan(base);
+  });
+});
+
+// W110 (팀장 21:32): 로그인 「빛 받은 면」 · FOOTHOLD 글씨 빛. 밝은 판은 시안보다 빛을 줄여(검정 글씨가 회색으로 뜨지 않게) 모든 FOOTHOLD 에 같은 규칙
+import brandCss from '../brand.css?raw';
+import { LIT } from '../BrandLogo';
+describe('FOOTHOLD 글씨 · 로고 빛 받은 면 (W110)', () => {
+  it('밝은 판 빛(k3) 이 시안(.75) 보다 약하고, 어둠은 시안 그대로', () => {
+    expect(LIT.dark.k3).toBe(0.75);
+    expect(LIT.light.k3).toBeLessThan(0.75);
+  });
+  it('공식 로고(lit) 와 PC 머리줄 FOOTHOLD 글씨가 같은 필터 · 테마별로 갈림, 글씨 색은 공식 로고 글씨 색', () => {
+    expect(brandCss).toContain('[data-brand-lit], .proto .bar > .logo { filter: url(#fh-lit-d); }');
+    expect(brandCss).toMatch(/:root\[data-theme="light"\] \[data-brand-lit\]:not\(\[data-tone="dark"\]\), \[data-brand-lit\]\[data-tone="light"\],\s*:root\[data-theme="light"\] \.proto \.bar > \.logo \{ filter: url\(#fh-lit-l\); \}/);
+    expect(brandCss).toContain('.proto .bar > .logo { color: #e9e7e1; }');
+    expect(brandCss).toContain(':root[data-theme="light"] .proto .bar > .logo { color: #161c26; }');
+  });
+  it('폰 가로 로그인 카드: 시안처럼 오른쪽(28) · 위아래 가운데 · 유리 값', () => {
+    expect(u13AppCss).toMatch(/\.u13\[data-u13="login"\] form\.g \{\n    left: auto !important;\n    right: 28px;\n    transform: translateY\(-50%\) !important;/);
+  });
+  it('PC 카드 유리 = 시안 fig2.css .glass 값 (어둠 · 밝음)', () => {
+    expect(loginCss).toContain('background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 45%, rgba(255,255,255,.08)); border: 1px solid rgba(255,255,255,.28);');
+    expect(loginCss).toContain('.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.28) 45%, rgba(255,255,255,.45));');
+  });
+  it('밝은 판 초점 규칙을 더해도 틀린 칸 빨간 테 규칙이 그 뒤', () => {
+    expect(loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"]')).toBeGreaterThan(loginCss.indexOf('.fh.lg.light .lg-fields .inp:focus'));
+    expect(loginCss.indexOf('.fh.lg .lg-fields .inp[aria-invalid="true"]')).toBeGreaterThan(loginCss.indexOf('.fh.lg .lg-fields .inp:focus'));
   });
 });

@@ -1,6 +1,7 @@
 /** 폰 로그인 = 시안 u13_1 (proto/screens/u13_1_login.html). 화면 마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 글 그대로),
  *  칸 div 는 input · 단추 div 는 button 으로만 바꿨다. 제출 · 로그인 요청 · 세션 처리 · 어느 칸이 틀렸는지는 session.tsx Login 그대로.
  *  시안에 없는 것(오류 · 안내 한 줄, 바꾼 뒤 알림)은 시안의 .msg 결로 그렸다(u13.app.css). 「비밀번호 바꾸기」 는 PC 와 같은 loginform PwChange 창(u10_2)을 연다.
+ *  로고(W110 · 팀장 21:32) = 공식 primary 로고 · 「빛 받은 면」. 이 화면엔 .fh 가 없어 html data-theme 가 늘 밝음이라 tone 을 직접 준다.
  *  PC 로그인 카드는 session.tsx 몫 */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import '../proto/ui.pv.css';
@@ -9,6 +10,7 @@ import './u13.css';
 import './u13.app.css';
 import { usePwChange, type LoginBad } from '../loginform';
 import { loginArtUrl } from '../emptyart';
+import { BrandLogo } from '../BrandLogo';
 
 /** 시안 아래 줄 글(마침표 없이 시안 그대로) */
 export const ACCOUNT_ASK_PHONE = '계정은 총괄에게 요청하세요';
@@ -28,7 +30,7 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
   return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login">
     <div className="bg" style={{ ['--u13-art' as string]: `url(${loginArtUrl('phone', light ? 'light' : 'dark')})` }} />
     <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '330px', padding: '20px 20px 16px', borderRadius: '22px' }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontWeight: 900, letterSpacing: '.08em', fontSize: '13px' }}>FOOTHOLD</span><h1 style={{ fontSize: '19px', fontWeight: 800 }}>로그인</h1></div>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="u13-logo"><BrandLogo kind="primary" h={22} lit tone={light ? 'light' : 'dark'} /></span><h1 style={{ fontSize: '19px', fontWeight: 800 }}>로그인</h1></div>
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}
       {msg && !note && <p className="msg err" role="alert" data-login-err style={{ marginTop: '12px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{msg}</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: '9px', marginTop: '12px' }}>

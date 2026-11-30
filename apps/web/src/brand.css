@@ -35,3 +35,11 @@ html .mono { font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', 'S
 [data-brand-box] img { display: block; width: auto; }
 :root[data-theme="light"] [data-brand-box]:not([data-tone]) .fh-logo-d,
 :root:not([data-theme="light"]) [data-brand-box]:not([data-tone]) .fh-logo-l { display: none; }
+
+/* FOOTHOLD 글씨 · 로고 「빛 받은 면」(시안 proposal-1130 bevel · 팀장 21:32 · W110). 필터 정의는 BrandLogo.tsx useLitDefs.
+   밝은 판은 시안보다 빛을 줄여(k3 .75 → .45) 검정 글씨가 회색으로 뜨지 않게. 글로 쓴 FOOTHOLD(PC 머리줄)도 공식 로고 글씨 색(어둠 #e9e7e1 · 밝음 #161c26)과 같은 빛 */
+[data-brand-lit], .proto .bar > .logo { filter: url(#fh-lit-d); }
+:root[data-theme="light"] [data-brand-lit]:not([data-tone="dark"]), [data-brand-lit][data-tone="light"],
+:root[data-theme="light"] .proto .bar > .logo { filter: url(#fh-lit-l); }
+.proto .bar > .logo { color: #e9e7e1; }
+:root[data-theme="light"] .proto .bar > .logo { color: #161c26; }
