@@ -107,7 +107,7 @@
       "conditionEn": "Control · stopped"
     },
     {
-      "command": null,
+      "command": "lie_down",
       "ko": "엎드려",
       "en": "Lie down",
       "action": "엎드리기",
@@ -151,7 +151,7 @@
       "conditionEn": "Control"
     },
     {
-      "command": null,
+      "command": "status",
       "ko": "상태 알려줘",
       "en": "Status",
       "action": "배터리 · 임무를 말로 답함",

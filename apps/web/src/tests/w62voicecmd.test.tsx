@@ -134,7 +134,7 @@ describe('W62 로봇 마이크 몸 명령 · 실기 로봇 탭', () => {
   it('자세 = 기존 rt.posture(stand_down · stand_up) · 임무 = 기존 rt.run(resume · return)', () => {
     readyReal();
     const pose = vi.spyOn(rt, 'posture'), run = vi.spyOn(rt, 'run');
-    hear(res({ transcript: '엎드려', command: 'lie_down' as never, posture: 'stand_down' }));
+    hear(res({ transcript: '엎드려', command: 'lie_down', posture: 'stand_down' }));
     expect(pose).toHaveBeenLastCalledWith('r7', 'stand_down', expect.any(Function));
     expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
     expect(line()).toBe(`${robotHeard('엎드려')} · 엎드리기을 보냈습니다`);

@@ -14,9 +14,8 @@ export const VOICE_MAX_MS = 10_000;
 export const VOICE_NAME: Record<VoiceCommand, string> = {
   forward: '앞으로', back: '뒤로', left: '왼쪽 옆걸음', right: '오른쪽 옆걸음', turn_left: '왼쪽으로 돌기', turn_right: '오른쪽으로 돌기',
   turn_around: '뒤로 돌기', stop: '정지', resume: '재개', return: '복귀', sit: '앉기', stand: '일어서기',
+  lie_down: '엎드리기', status: '상태 알려줘',   // lie_down 의 자세는 posture stand_down 으로 온다
 };
-/** 로봇 마이크 몸 명령(VoiceBodyCommand)에만 있는 말 · 자세는 posture stand_down 으로 온다 */
-const BODY_NAME: Record<string, string> = { lie_down: '엎드리기' };
 /** 오류 코드 · 상태 → 쉬운 말 한 줄 (lead 17:08) */
 export const VOICE_WHY = {
   415: '이 브라우저의 녹음 형식을 서버가 받지 않습니다. 다른 브라우저로 해 보세요.',
@@ -140,7 +139,7 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
   const h = heard(v.transcript);
   drives.delete(id);   // 새 말이 오면 앞 말 이동은 버림(cut 은 그대로: 이 답 자신을 무효로 만들지 않음)
   if (!v.command) return h;
-  const name = VOICE_NAME[v.command] ?? BODY_NAME[v.command] ?? v.command;
+  const name = VOICE_NAME[v.command] ?? v.command;
   if (v.command === 'stop') { rt.stop(id); return `${h} · 정지${v.stop_delivered === false ? ' · 서버가 로봇에 닿았는지 확인하지 못했습니다' : '를 걸었습니다'}`; }
   if (at && !sameAt(at, voiceAt(id))) return `${h} · ${name}: ${VOICE_STALE}`;
   const l = rt.get(id);
