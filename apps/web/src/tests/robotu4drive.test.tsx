@@ -16,7 +16,7 @@ import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
-import { CUT_WAIT_MS, DRIVE_CUT, rt } from '../rt';
+import { CUT_CAUSE, CUT_WAIT_MS, DRIVE_CUT, REMOTE_TEXT, rt } from '../rt';
 import { clearLocalBell, useLocalBell } from '../proto/toasts';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
@@ -1234,13 +1234,50 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(bell()).toEqual([]);
   });
 
-  it('조종 화면 연결(실시간 소켓)이 끊김 = 있던 끊김 줄(「… 다시 연결되면 [조종 시작]부터」) 하나 · 「연결 끊김 · 조종 끝」 을 겹쳐 쓰지 않음', () => {
+  it('서버 까닭 CUT_CAUSE(control_link_lost · holder null) = 기다림 없이 바로 한 번 · 까닭 없는 앞 프레임이 먼저 와도 섬 · 종은 한 번 · 단추 「조종 시작」', () => {
+    driving();
+    act(() => { w.recv({ ...lease('r7', null), cause: CUT_CAUSE }); }); tick(50);
+    expect(note()).toBe(DRIVE_CUT);
+    expect(begin().getAttribute('data-u4-drive')).toBe('take');
+    tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
+    act(() => root!.unmount()); box.remove();
+    driving();
+    act(() => { w.recv(lease('r7', null)); }); tick(100);   // 서버 방송(까닭 없음) → 조종권자 연결에 까닭 붙인 같은 프레임
+    act(() => { w.recv({ ...lease('r7', null), cause: CUT_CAUSE }); }); tick(50);
+    expect(note()).toBe(DRIVE_CUT);
+    act(() => { w.recv({ ...lease('r7', null), cause: CUT_CAUSE }); });
+    tick(CUT_WAIT_MS + 500);
+    expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);   // 추론 길 · 두 번째 프레임이 다시 내지 않음
+  });
+
+  it('조종 중 이 화면 소켓이 닫힘 = 섬 한 줄 「연결 끊김 · 조종 끝」(일반 서버 끊김 글 없음) · 다시 이으면 「조종 시작」', () => {
     driving();
     act(() => { w.drop(1006); }); tick(50);
-    expect($('[data-u4-why]')?.textContent).toContain('[조종 시작]부터');
-    tick(CUT_WAIT_MS + 500);
+    expect(note()).toBe(DRIVE_CUT);
+    expect($('[data-u4-alert]')!.textContent).not.toContain(SD_NOTE.link);
+    expect(box.textContent).not.toContain('[조종 시작]부터');
+    expect(($('[data-u4-alert]')!.textContent ?? '').split(DRIVE_CUT).length - 1).toBe(1);   // 섬에 한 줄
+    expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
+    tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);
+    expect(begin().getAttribute('data-u4-drive')).toBe('take');
+    tick(CUT_WAIT_MS + 500); expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);   // 다시 이어도 겹치지 않음
+  });
+
+  it('조종하지 않을 때 소켓이 닫힘 = 일반 끊김 글 그대로 · 「연결 끊김 · 조종 끝」 없음', () => {
+    mount('u-park'); serve('r7'); clearLocalBell();
+    act(() => { w.drop(1006); }); tick(50);
     expect(box.textContent).not.toContain(DRIVE_CUT);
     expect(bell()).toEqual([]);
+  });
+
+  it('큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 「조종 시작 전」 알약은 숨김(표지 하나)', () => {
+    driving();
+    expect($('[data-u4-zoom]')).not.toBeNull();
+    act(() => { w.recv({ ...lease('r7', null), cause: CUT_CAUSE }); }); tick(50);
+    expect(note()).toBe(DRIVE_CUT);
+    const k = $('[data-u4-keys]')!;
+    expect(k.hasAttribute('data-u4-keys-cut')).toBe(true); expect(k.style.visibility).toBe('hidden');
+    expect(KEYS_READY).toBe('조종 시작 전');
   });
 
   it('앱 STOP 잠금 중 리모컨(remote_held true · latched true) = 섬 「리모컨 조종 중」 줄 · 잠금 줄과 같이 · 큰 보기에도', () => {
@@ -1252,11 +1289,21 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');
     expect($('[data-u4-isle-hold]')).not.toBeNull();   // 잠금은 그대로
     expect(box.querySelectorAll('[data-u4-isle-lease]').length).toBe(1);   // 한 줄만
+    expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);   // 같은 뜻 「현장 리모컨이 조종하고 있습니다」 는 뺌(GUARD eb38dd29 1)
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50);
     expect($('[data-u4-zoom]')).toBeNull();
     expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');   // 로봇 탭
+    expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);
     act(() => push('r7', { remote_held: false, latched: true } as never)); tick(50);
     expect($('[data-u4-isle-lease]')).toBeNull();
+  });
+
+  it('보는 사람(조종권 없음) · 정지 잠금 + 리모컨: 섬 리모컨 줄은 「리모컨 조종 중」 하나 · 「현장 리모컨이 조종하고 있습니다」 없음(로봇 탭 · GUARD eb38dd29 1)', () => {
+    mount('u-park'); serve('r7');
+    act(() => push('r7', { remote_held: true, latched: true } as never)); tick(50);
+    const isle = $('[data-u4-alert]')!.textContent ?? '';
+    expect(isle.split('리모컨 조종 중').length - 1).toBe(1);
+    expect(isle).not.toContain(REMOTE_TEXT);
   });
 
   it('걷기 모드 칩: 보고 없음 · 연결 끊김 = 「모름」(옛 보고 값을 쓰지 않음) · 창은 늘 넷', () => {
@@ -1265,6 +1312,7 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(chip()).toBe('모름');
     act(() => push('r7', { gait: { gait: 'sport', available: ['classic', 'sport'] } } as never));
     expect(chip()).toBe('Sports');
+    expect($('[data-cell="mode"] small')!.textContent).toBe('');   // 모드를 알면 「모드 확인 못 함」 덧글 없음(GUARD eb38dd29 nit)
     act(() => push('r7', { connection: 'OFFLINE' } as never));
     expect(chip()).toBe('모름');
     act(() => push('r7', { connection: 'ONLINE', latched: false } as never));

@@ -82,7 +82,7 @@ describe('리모컨 우선 · PC 로봇 탭', () => {
     held(true);
     const drive = $('[data-u4-drive]')!;
     expect(drive.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-u4-drive-why]')!.textContent).toContain(REMOTE_TEXT);
+    expect($('[data-u4-isle-lease]')!.textContent).toBe('리모컨 조종 중'); expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);   // 정지 잠금 + 리모컨 = 리모컨 줄 하나(W115 · GUARD eb38dd29 1 · 옛 「현장 리모컨이 조종하고 있습니다」 줄)
     click(drive); expect(w.of('lease.take')).toHaveLength(0);
     const stop = $('[data-sd-stop="u4"]')!;
     expect(stop.getAttribute('aria-disabled')).toBeNull();
@@ -95,7 +95,7 @@ describe('리모컨 우선 · PC 로봇 탭', () => {
     act(() => { w.recv({ ...lease('r7', null, null), cause: 'remote_takeover' }); });
     held(true);
     expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).toBe('take');
-    expect($('[data-u4-drive-why]')!.textContent).toContain(REMOTE_TEXT);
+    expect($('[data-u4-isle-lease]')!.textContent).toBe('리모컨 조종 중'); expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);   // 정지 잠금 + 리모컨 = 리모컨 줄 하나(W115 · GUARD eb38dd29 1 · 옛 「현장 리모컨이 조종하고 있습니다」 줄)
   });
 });
 

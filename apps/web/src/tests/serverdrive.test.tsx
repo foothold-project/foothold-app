@@ -11,6 +11,7 @@ import { ROBOTS, USERS, type Robot } from './fixtures';
 import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
+import { DRIVE_CUT } from '../rt';
 import { NEED_NEUTRAL, isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
@@ -275,11 +276,11 @@ describe('서버 경유 시험 조종 패널', () => {
     expect(btn('조종 시작')).toBeTruthy();
   });
 
-  it('연결이 끊기면 0 + 안내, 다시 연결돼도 조종권 없이 시작 단추부터', () => {
+  it('조종 중 연결이 끊기면 0 + 「연결 끊김 · 조종 끝」(일반 끊김 글 대신 · W115 후속), 다시 연결돼도 조종권 없이 시작 단추부터', () => {
     ready();
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { w.drop(1006); });
-    expect($('[data-sd-why]')!.textContent).toBe(SD_NOTE.link);
+    expect($('[data-sd-why]')!.textContent).toBe(DRIVE_CUT);
     tick(1000);   // 다시 연결
     serve('r7');
     tick(200);
