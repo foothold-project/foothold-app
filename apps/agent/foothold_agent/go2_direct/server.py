@@ -21,6 +21,11 @@ def axes(value, *, local=False):
         return None
 
 
+# 스캔 시작이 내는 Classic 바꾸기의 조종권 자리 (mai 12/01 03:06: 스캔 시작은 사람이 누른 것이라 조종권과 무관).
+# JSON 으로 만들 수 없는 객체라 화면 · 서버 프레임의 lease_id 가 이 값과 같을 수 없다.
+SCAN_START = object()
+
+
 def project_velocity(vx, vy, wz):
     return server_velocity((vx, vy, wz)), ''
 
@@ -34,6 +39,7 @@ class DriveSession(Session):
         self.run_result = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
+        self.scan_start = None  # Classic 바꾸기가 끝나기를 기다리는 slam start 프레임 (끝나면 지도 길로)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
@@ -75,10 +81,42 @@ class DriveSession(Session):
         return super().connect()
 
     def _finish(self, actions=(), *, state=False):
+        if self.scan_start is not None and self.posture_sink is not None:
+            self.posture_sink.gait_result   # 걷기 결과를 지금 값으로 (순정 일감 · 실행기 넘김 끝)
+            if self.posture_sink.gait.pending is None:
+                self._forward_scan_start()
         effects = super()._finish(actions, state=state)
         if self.goal is not None and self.goal.outgoing and self.connected:
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
         return effects
+
+    def scanning(self):
+        """지도 길이 스캔 중 (start 뒤 save · cancel 전) 이거나 Classic 을 기다리는 start 가 있다."""
+        onboard = getattr(getattr(self, 'mapping', None), 'onboard', None)
+        return self.scan_start is not None or bool(onboard is not None and onboard.scanning())
+
+    def _forward_scan_start(self):
+        frame, self.scan_start = self.scan_start, None
+        if frame is not None:
+            self.mapping.command(frame)
+
+    def _scan_frame(self, frame):
+        """slam 프레임. start 에 gait='classic' 이 있으면 (새 서버) Classic 바꾸기를 먼저 내고 끝난 뒤 지도 길에 넘긴다.
+        바꾸기는 조종권 대신 SCAN_START 로 묻고, 정지 잠김 · 움직임 · 서 있음 관문은 화면 바꾸기와 같다.
+        거절돼도 스캔은 시작한다 (결과는 gait_result). 다른 slam 프레임은 기다리는 start 를 먼저 넘긴 뒤 넘긴다."""
+        self._forward_scan_start()
+        if frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None:
+            self.scan_start = {key: value for key, value in frame.items() if key != 'gait'}
+            request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
+            moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
+            if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
+                self.core.stop('gait requested')
+                self.posture_sink.actions.core_hold(self.core.stop_gen)
+            if self.posture_sink.gait.pending is None:
+                self._forward_scan_start()
+            return self._finish(state=True)
+        self.mapping.command(frame)
+        return Effects((), self.tick().messages)
 
     @property
     def remote_held(self):
@@ -129,8 +167,8 @@ class DriveSession(Session):
     def posture_authorized(self, lease):
         return (self.connected and not self.link_lost and not self.reconnect_required
                 and self.last_server is not None and 0 <= self.now()-self.last_server < LINK_TIMEOUT
-                and self.lease_confirmed and self.holder_type == 'USER'
-                and self.lease_id == lease and self.posture_gate())
+                and (lease is SCAN_START or self.lease_confirmed and self.holder_type == 'USER'
+                     and self.lease_id == lease) and self.posture_gate())
 
     def feedback_lost(self, *, cause='feedback_lost'):
         # Keep the transport reporting the lock; recovery still needs a fresh
@@ -155,8 +193,7 @@ class DriveSession(Session):
         except (ValueError, TypeError, UnicodeError, RecursionError):
             return self.tick()
         if isinstance(frame, dict) and frame.get('t') == 'slam' and getattr(self, 'mapping', None) is not None:
-            self.mapping.command(frame)
-            return Effects((), self.tick().messages)
+            return self._scan_frame(frame)
         if isinstance(frame, dict):
             if frame.get('t') == 'action' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
@@ -187,6 +224,11 @@ class DriveSession(Session):
                     op = 'start' if frame['t'] == 'run.start' else frame.get('op')
                     self.run_result = dict(request_id=request_id, op=op if op in ('pause', 'resume', 'abort') else 'start',
                                            run_id=frame['run_id'], status='REJECTED', code='RUN_UNSUPPORTED')
+            if frame.get('t') == 'gait' and self.posture_sink is not None and self.scanning():
+                # 스캔 중 걸음 바꾸기는 무시한다 (서버도 막는다, 겹친 방어). 결과 칸도 건드리지 않는다.
+                super().receive({'t': 'ping'})
+                logging.getLogger(__name__).warning('GO2_GAIT_IGNORED scanning request_id=%s', str(frame.get('request_id'))[:128])
+                return self.tick()
             if frame.get('t') == 'gait' and self.posture_sink is not None:
                 super().receive({'t': 'ping'})
                 from .gait import valid
