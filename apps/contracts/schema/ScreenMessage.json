@@ -388,6 +388,11 @@
     "ScreenGoal": {
       "additionalProperties": false,
       "properties": {
+        "append": {
+          "default": false,
+          "title": "Append",
+          "type": "boolean"
+        },
         "floor_id": {
           "anyOf": [
             {

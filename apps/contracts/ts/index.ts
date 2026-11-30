@@ -95,6 +95,7 @@ export interface AgentGoal {
   x: number;
   y: number;
   yaw: number | null;
+  append: boolean;
   t: "goal";
   request_id: string;
   lease_id: string;
@@ -114,6 +115,8 @@ export interface AgentGoalState {
   path?: [number, number][] | null;
   remaining_m?: number | null;
   policy: "factory" | "start" | "ame2";
+  marks?: GoalMark[] | null;
+  index?: number | null;
 }
 
 export interface AgentHello {
@@ -1022,6 +1025,13 @@ export interface Go2Temperature {
   age_s: number;
 }
 
+export interface GoalMark {
+  x: number;
+  y: number;
+  yaw: number | null;
+  state: "passed" | "current" | "pending";
+}
+
 export interface GoalPoint {
   goal_id: string;
   frame: "map" | "odom";
@@ -1030,6 +1040,7 @@ export interface GoalPoint {
   x: number;
   y: number;
   yaw: number | null;
+  append: boolean;
 }
 
 export interface IdempotencyHeaders {
@@ -4906,6 +4917,7 @@ export interface ScreenGoal {
   x: number;
   y: number;
   yaw?: number | null;
+  append?: boolean;
   id: string;
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
   proto?: "fh-rt/1";
@@ -4933,6 +4945,8 @@ export interface ScreenGoalState {
   path: [number, number][] | null;
   remaining_m: number | null;
   policy: "factory" | "start" | "ame2";
+  marks: GoalMark[] | null;
+  index: number | null;
 }
 
 export interface ScreenLease {

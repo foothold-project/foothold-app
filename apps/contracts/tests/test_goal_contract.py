@@ -71,3 +71,33 @@ def test_state_round_trip_to_screen():
                 {'path': [[0, 0]] * 2001}):
         with pytest.raises(ValidationError):
             AGENT_IN.validate_python({**raw, **bad})
+
+
+def test_append_defaults_false_and_forwards():
+    """판 1.2: append 가 없으면 false (새 목록), true 면 에이전트까지 그대로."""
+    assert SCREEN.validate_python(doc_goal()).append is False
+    screen = SCREEN.validate_python(doc_goal(append=True))
+    agent = C.AgentGoal(request_id=screen.id, lease_id=screen.lease_id,
+                        **screen.model_dump(include=set(C.GoalPoint.model_fields)))
+    assert AGENT_OUT.validate_python(agent.model_dump(mode='json')).append is True
+    with pytest.raises(ValidationError):
+        SCREEN.validate_python(doc_goal(append='yes'))
+
+
+def test_marks_and_index_round_trip():
+    """판 1.2: marks [{x, y, yaw, state}] 와 index (지금 가는 점)."""
+    gid, rid = str(uuid4()), str(uuid4())
+    marks = [{'x': 1.0, 'y': 0.0, 'yaw': None, 'state': 'passed'},
+             {'x': 2.0, 'y': 1.0, 'yaw': None, 'state': 'current'},
+             {'x': 3.0, 'y': 1.0, 'yaw': 0.5, 'state': 'pending'}]
+    raw = {'t': 'goal.state', 'goal_id': gid, 'state': 'moving', 'reason': None, 'path': None,
+           'remaining_m': 2.4, 'policy': 'start', 'marks': marks, 'index': 1}
+    agent = AGENT_IN.validate_python(raw)
+    out = C.ScreenGoalState(robot=rid, robot_id=rid, **agent.model_dump(exclude={'t'})).model_dump(mode='json')
+    assert out['marks'] == marks and out['index'] == 1
+    Draft202012Validator(C.ScreenGoalState.model_json_schema(mode='serialization')).validate(out)
+    old = AGENT_IN.validate_python({k: v for k, v in raw.items() if k not in ('marks', 'index')})
+    assert old.marks is None and old.index is None  # 판 1.1 에이전트도 받는다
+    for bad in ({'index': -1}, {'marks': [{**marks[0], 'state': 'done'}]}, {'marks': marks * 100}):
+        with pytest.raises(ValidationError):
+            AGENT_IN.validate_python({**raw, **bad})

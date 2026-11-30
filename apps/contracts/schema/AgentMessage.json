@@ -288,6 +288,36 @@
           "title": "Goal Id",
           "type": "string"
         },
+        "index": {
+          "anyOf": [
+            {
+              "maximum": 199,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Index"
+        },
+        "marks": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/GoalMark"
+              },
+              "maxItems": 200,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Marks"
+        },
         "path": {
           "anyOf": [
             {
@@ -2415,6 +2445,54 @@
         "age_s"
       ],
       "title": "Go2Temperature",
+      "type": "object"
+    },
+    "GoalMark": {
+      "additionalProperties": false,
+      "description": "판 1.2: 찍은 점 하나와 그 차례 (지난 점 passed · 지금 가는 점 current · 남은 점 pending).",
+      "properties": {
+        "state": {
+          "enum": [
+            "passed",
+            "current",
+            "pending"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Yaw"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "state"
+      ],
+      "title": "GoalMark",
       "type": "object"
     },
     "JsonValue": {},

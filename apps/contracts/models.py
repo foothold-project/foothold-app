@@ -1534,6 +1534,15 @@ GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', '
 GoalPolicy = Literal['factory', 'start', 'ame2']
 GoalCoordinate = Annotated[float, Field(ge=-10000, le=10000, allow_inf_nan=False)]
 GoalYaw = Annotated[float, Field(ge=-2 * math.pi, le=2 * math.pi, allow_inf_nan=False)]
+GoalMarkState = Literal['passed', 'current', 'pending']
+
+
+class GoalMark(Contract):
+    """판 1.2: 찍은 점 하나와 그 차례 (지난 점 passed · 지금 가는 점 current · 남은 점 pending)."""
+    x: GoalCoordinate
+    y: GoalCoordinate
+    yaw: GoalYaw | None
+    state: GoalMarkState
 
 
 def _goal_screen_alias(value):
@@ -1558,6 +1567,8 @@ class GoalPoint(Contract):
     x: GoalCoordinate
     y: GoalCoordinate
     yaw: GoalYaw | None = None
+    # 판 1.2: true 면 가는 목록 끝에 이어 붙임 (같은 출발 설정 · goal_id 는 지금 목록 것), false 면 새 목록 (앞은 REPLACED)
+    append: StrictBool = False
 
     @model_validator(mode='after')
     def map_needs_version(self):
@@ -2438,6 +2449,8 @@ class AgentGoalState(AgentInput):
     path: list[tuple[GoalCoordinate, GoalCoordinate]] | None = Field(default=None, max_length=2000)
     remaining_m: Annotated[float, Field(ge=0, le=100000, allow_inf_nan=False)] | None = None
     policy: GoalPolicy
+    marks: list[GoalMark] | None = Field(default=None, max_length=200)  # 판 1.2
+    index: Annotated[int, Field(ge=0, le=199)] | None = None
 
 
 AgentMessage = Annotated[AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply | AgentGoalState,
@@ -2685,7 +2698,7 @@ class AgentGoalCancel(Contract):
 
 
 class ScreenGoalState(Contract):
-    """서버 -> 화면 (약속 판 1.1). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot)."""
+    """서버 -> 화면 (약속 판 1.2). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot)."""
     t: Literal['goal.state'] = 'goal.state'
     robot: UUID
     robot_id: UUID
@@ -2695,6 +2708,8 @@ class ScreenGoalState(Contract):
     path: list[tuple[float, float]] | None
     remaining_m: float | None
     policy: GoalPolicy
+    marks: list[GoalMark] | None = None
+    index: int | None = None
 
 
 ServerAgentMessage = Annotated[

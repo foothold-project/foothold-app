@@ -1,13 +1,90 @@
 {
+  "$defs": {
+    "GoalMark": {
+      "additionalProperties": false,
+      "description": "판 1.2: 찍은 점 하나와 그 차례 (지난 점 passed · 지금 가는 점 current · 남은 점 pending).",
+      "properties": {
+        "state": {
+          "enum": [
+            "passed",
+            "current",
+            "pending"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Yaw"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "yaw",
+        "state"
+      ],
+      "title": "GoalMark",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/ScreenGoalState",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "서버 -> 화면 (약속 판 1.1). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot).",
+  "description": "서버 -> 화면 (약속 판 1.2). robot 과 robot_id 는 같은 값 (문서 이름 robot_id, 다른 서버 프레임 이름 robot).",
   "properties": {
     "goal_id": {
       "format": "uuid",
       "title": "Goal Id",
       "type": "string"
+    },
+    "index": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Index"
+    },
+    "marks": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/GoalMark"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Marks"
     },
     "path": {
       "anyOf": [
@@ -118,7 +195,9 @@
     "reason",
     "path",
     "remaining_m",
-    "policy"
+    "policy",
+    "marks",
+    "index"
   ],
   "title": "ScreenGoalState",
   "type": "object"

@@ -4,6 +4,11 @@
   "additionalProperties": false,
   "description": "서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id).",
   "properties": {
+    "append": {
+      "default": false,
+      "title": "Append",
+      "type": "boolean"
+    },
     "floor_id": {
       "anyOf": [
         {
@@ -95,6 +100,7 @@
     "x",
     "y",
     "yaw",
+    "append",
     "t",
     "request_id",
     "lease_id"

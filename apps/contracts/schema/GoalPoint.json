@@ -3,6 +3,11 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "append": {
+      "default": false,
+      "title": "Append",
+      "type": "boolean"
+    },
     "floor_id": {
       "anyOf": [
         {
@@ -76,7 +81,8 @@
     "floor_id",
     "x",
     "y",
-    "yaw"
+    "yaw",
+    "append"
   ],
   "title": "GoalPoint",
   "type": "object"
