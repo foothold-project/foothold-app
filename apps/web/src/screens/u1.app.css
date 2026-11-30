@@ -110,7 +110,12 @@
 /* 까닭 글(순정 확인 전 등)은 글 아래에 걸어 줄 높이를 늘리지 않음: 늘면 일곱 단추가 다 같이 12px 올라감(시안 u1_2 대조) */
 .u1d .act em{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}
 .u1d .act button[aria-expanded="true"] span{border-color:#18a07e;box-shadow:0 0 0 3px rgba(24,160,126,.30),0 6px 14px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.45)}
-.proto.light.u1d .act button{color:var(--ink);text-shadow:none}
+/* 밝은 판 동작 이름(W85): 영상 위에 바로 놓이는 글이라 어두운 판의 흰 글 + 검은 그림자처럼, 밝은 판은 진한 글 + 흰 테(지도 이름표 .u1-mmap .lbl 과 같은 결) · 어두운 영상에서도 읽힘 */
+/* 영상이 없으면 밝은 바탕이라 흰 글로 바꾸지 않음. 흐림(.na)은 단추 전체 .42 대신 동그라미만 .42 · 글은 --mu(진한 글보다 흐리되 흰 테로 읽힘) */
+.proto.light.u1d .act button{color:var(--ink);text-shadow:0 0 1px #fff,0 0 2px #fff,0 0 3px #fff,0 0 5px rgba(255,255,255,.9)}
+.proto.light.u1d .act button.na{opacity:1;filter:none;color:var(--mu)}
+.proto.light.u1d .act button.na span{opacity:.42;filter:grayscale(1)}
+.proto.light.u1d .act button.na em{opacity:1}
 .proto.light.u1d .act span{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.7));border-color:rgba(20,30,50,.14)}
 /* 시나리오 확인 창(시안 .dlg): 옛 .dv-ask 꼴이 이기지 않게 · 시안 .bts span 값을 button 에 · 가림막은 손가락을 막지 않음(STOP · 정지 머리줄 그대로) */
 /* 확인 창 폭(시안 372)은 좁은 세로(320)에서 화면 밖(-26 ~ 346)으로 나갔다: 모든 .dlg(다시 시작 · 걷기 모드 · 조종 시작)를 무대 폭 - 좌우 12 안으로 */
