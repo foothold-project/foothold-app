@@ -1166,7 +1166,7 @@
     },
     "PairingQrWait": {
       "additionalProperties": false,
-      "description": "음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null).",
+      "description": "음성 「QR 등록」 (OWNER-1859): QR 등록 대기를 켠 상태. left_s 는 남은 초 (끝나면 칸이 null).\n로봇이 QR 을 실제로 읽는 길은 아직 없다: 화면은 읽기를 약속하지 말고 로봇 추가 화면으로 보낸다.",
       "properties": {
         "left_s": {
           "maximum": 600,
