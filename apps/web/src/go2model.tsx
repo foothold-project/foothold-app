@@ -64,7 +64,19 @@ export function rate(a: Sample | undefined, b: Sample | undefined): number[] | n
   const dt = a && b ? (b.t - a.t) / 1000 : 0;
   return a && b && dt > 0 && dt <= 1 ? b.v.map((x, i) => (x - a.v[i]) / dt) : null;
 }
-export const yawOf = ([w, x, y, z]: readonly number[]) => Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+/** 몸 방향(yaw). 같은 자세를 뜻하는 오일러 두 벌 (방향 ψ, 앞뒤 θ, 옆 φ) 과 (ψ + π, π - θ, φ + π) 가운데 기울기 합(|θ| + |φ|)이 작은 쪽의 방향.
+ *  수직 가까이(|θ| 70 ~ 85° 에서 차츰 · 85° 넘음은 모두)는 오일러가 방향과 옆 기울기를 가르지 못해(짐벌 잠김) 몸 앞 축 · 위 축을 섞은 수평 방향(z위·x앞 - x위·z앞)으로.
+ *  뒷발로 서기 · 하트 · 인사처럼 몸이 수직을 넘는 동안 옛 식(첫 벌만)은 방향이 π 뒤집혔음(app-lx 11/30 17:58) */
+export const yawOf = ([w, x, y, z]: readonly number[]) => {
+  const psi0 = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)), phi = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+  const th = Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x))));
+  const psi = Math.abs(th) + Math.abs(phi) > Math.PI ? Math.atan2(-Math.sin(psi0), -Math.cos(psi0)) : psi0;
+  const k = Math.min(1, Math.max(0, (Math.abs(th) - (70 * Math.PI) / 180) / ((15 * Math.PI) / 180))), s = k * k * (3 - 2 * k);
+  if (s <= 0) return psi;
+  const xb = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], zb = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+  const v = Math.atan2(zb[2] * xb[1] - xb[2] * zb[1], zb[2] * xb[0] - xb[2] * zb[0]);
+  return Math.atan2((1 - s) * Math.sin(psi) + s * Math.sin(v), (1 - s) * Math.cos(psi) + s * Math.cos(v));
+};
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 이보다 오래된 센서 보고(age_s, 초)는 만료 — 그 센서 이력을 비운다(REPORT_STALE_MS 와 같은 1초) */
 const STALE_S = 1;

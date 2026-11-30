@@ -4,6 +4,7 @@
 // 보기 = 지도(승인 지도 + 로봇 위치) · 카메라 · 라이다 · 깊이. 값이 없으면 시안 틀은 그대로 두고 그 칸 글을 비우거나 「없음」(시안 u4_8 배터리 칸과 같은 말).
 // 조종 · STOP 은 serverdrive.tsx useServerDrive 하나(이 파일은 자리만): 키는 ↑ 앞으로 · ↓ 뒤로 · ← → 옆걸음 · A D 돌기 · Space 정지(팀장 11-28 17:25 · Q · E 없음).
 import { en, useLang } from '../../lang';
+import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
@@ -17,7 +18,7 @@ import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } fr
 import { HEAT_SAY, HEAT_WORD, NOT_ALIGNED, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
-import { LINK, LiveMetrics, rttOf } from './metrics';
+import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
@@ -31,7 +32,9 @@ import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText } from '../../gait';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
-import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, jointName, type Pose as Go2Pose } from '../../go2model';
+import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
+/** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
+import { jointName } from '../../proto/u5';
 import { actionResultText } from '../actiontrial';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote, RESTART_ASK } from '../../robotact';
 import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
@@ -98,6 +101,9 @@ export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: un
 export const driveLabel = (o: { mine: boolean }) => (o.mine ? '조종 끝내기' : '조종 시작');
 export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.tsx(11-29: 관제 묶음이 로봇 탭 없이 쓰게)
 
+/** 시안 u4_1 「끌어서 돌려 보기」 아이콘 · 시점 바꾸기 화살 */
+const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>;
+const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */
 export const hotBub = (joint: string, c: number | string) => { const k = joint.charCodeAt(joint.length - 1) - 0xac00; return `${joint}${k >= 0 && k <= 11171 && k % 28 ? '이' : '가'} 온도가 높습니다 · ${typeof c === 'number' ? `${Math.round(c)} °C` : c}`; };   // c 글 = 묶음 온도 몫(「79 · 78 °C」)
@@ -353,6 +359,16 @@ export const VIEW_ONLY = '보기만 하는 로봇이라 영상을 받지 않습�
 /** 실기 보기(카메라 · 깊이 · 라이다)는 조종 관문 없이 연다(서버 s20). 아직 그림이 없으면 이 한 줄 — 지금은 깊이만 올 수 있음(미확인) */
 export const FIELD_LATER = '현장 승인 뒤 보임';
 /** 조종권 없이 걷기 모드 칸을 누름: 창을 열지 않고 까닭 한 줄(검토 21:25 · noGait 과 같은 꼴) */
+/** 맞춤이 좋을 때 위치 표지 단추 뜻(마우스를 올리면) */
+export const ALIGN_LOC_TITLE = '누르면 지도 위치를 다시 맞춥니다';
+/** 시안 u4_7 「Shift + 3 을 눌렀습니다.」 · 조사는 숫자 읽기(일 · 이 · 삼 · 사) 받침대로 */
+export const modeKeySay = (n: number) => `Shift + ${n} ${n === 2 || n === 4 ? '를' : '을'} 눌렀습니다.`;
+export const MODE_REST = '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.';
+/** 기체번호 네 자씩(시안 u4_5 「B42D 4000 0P61」) */
+export const serialGroups = (x: string) => /^[A-Za-z0-9]{9,}$/.test(x) ? x.replace(/(.{4})(?=.)/g, '$1 ') : x;   // 이미 나눈 번호(1234-5678 등)는 그대로
+/** 음성 답 한 줄(voice applyVoice 「들린 말: 「앉아」 · 앉기를 보냈습니다」) → 꼬리표 · 말풍선 몫. 명령을 못 알아들었거나 거절(「이름: 까닭」)이면 null */
+export const voiceCard = (m: string) => { const g = /^들린 말: 「(.*)」 · ([^:]+)$/.exec(m); return g ? { h: g[1], t: g[2] } : null; };
+export const VOICE_CARD_MS = 6000;
 export const MODE_NEED_DRIVE = '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.';
 const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => <div className="dv-video" role="img" aria-label={ch === 'rgb' ? '카메라' : '깊이 카메라'} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
   <span style={{ padding: 12, textAlign: 'center' }}>{`${NO_SIGNAL[ch]} · ${why}`}</span></div>;
@@ -389,22 +405,22 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
   const look = useRef<TileLook>({ pose, front: false, cyber, walk, down, hot: {}, fly: at.current });
   look.current = { pose, front: false, cyber, walk, down, hot: {}, fly: at.current };
   const id = r.id;
-  // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손) · 뒤따라가기는 그 몫 위에서 계속.
-  //  손을 떼거나 위 가운데 「뒤 2 m」 표지를 누르면 뒤 2 m 로 날아 돌아옴(orbitBack · 컷 없음). 키는 받지 않음(Space = 정지 그대로)
-  const user = useRef<Orbit3>(ORBIT0), back = useRef(false), last = useRef(performance.now()), [moved, setMoved] = useState(false), home = useRef(() => {});
+  // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
+  //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
+  //  위 가운데 「뒤 2 m」 을 눌러야 뒤 2 m 로 날아 돌아옴(orbitBack · 컷 없음). 키는 받지 않음(Space = 정지 그대로)
+  const user = useRef<Orbit3>(ORBIT0), back = useRef(false), held = useRef(false), last = useRef(performance.now()), [moved, setMoved] = useState(false), home = useRef(() => {});
   useEffect(() => {
     const el = ref.current; if (!el) return undefined;
     const lerp = jointLerp();
+    const bake = (d: number) => { user.current = { ...user.current, az: user.current.az + d }; };
     const off = tileGl().add(el, () => {
       const now = performance.now(), dt = Math.min(0.1, (now - last.current) / 1000); last.current = now;
       if (back.current) { user.current = orbitBack(user.current, dt); if (user.current === ORBIT0) back.current = false; }
-      return { ...look.current, q: lerp(jointsNow(id), rt.now()), orbit: user.current };
+      return { ...look.current, q: lerp(jointsNow(id), rt.now()), orbit: user.current, hold: held.current, bake };
     });
-    const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; user.current = { ...user.current, ...u }; setMoved(true); });
-    home.current = () => { back.current = true; hand.clear(); setMoved(false); };
-    const up = () => { if (user.current !== ORBIT0) home.current(); };
-    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
-    return () => { off(); hand.dispose(); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); };
+    const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; held.current = true; user.current = { ...user.current, ...u }; setMoved(true); });
+    home.current = () => { held.current = false; back.current = true; hand.clear(); setMoved(false); };
+    return () => { off(); hand.dispose(); };
   }, []);
   return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? 'site' : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={REAR_LABEL} />
     <button type="button" className="g dk tag simtag" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back onClick={(e) => { home.current(); e.currentTarget.blur(); }}>{REAR_LABEL}</button></>;
@@ -554,6 +570,8 @@ const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← 
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
 /** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
+/** 동작 단추 글(상태 낱말과 같은 한국어 · 영어는 EN_ACTION) */
+export const ActLabel = ({ t }: { t: string }) => (useLang() === 'en' && EN_ACTION[t] ? <span translate="no">{EN_ACTION[t]}</span> : <>{t}</>);
 export const One = ({ t }: { t: string }) => (useLang() === 'en' && ONE_EN[t] ? <span translate="no">{ONE_EN[t]}</span> : <>{t}</>);
 /** 키 줄(#18 · 조정 22:07): 넘쳐 두 줄로 접히면 줄 첫 칸에 data-line-start → 그 칸 앞 구분점 「·」 을 숨김(같은 줄 사이에만 점) */
 export function KeyLine({ children }: { children: ReactNode }) {
@@ -646,6 +664,8 @@ const liveRun = (x: RunSnapshot | null | undefined): Run | null =>
   x && !RUN_END.has(x.status) ? { name: RUN_NAME_WAIT, status: x.status, progress: x.progress } : null;
 /** 정지 잠김 로봇의 「조종 시작」 확인 창(실기만 · 옛 「다시 시작」 창 · 같은 stop_gen 묶음 · W95) */
 export const UNLOCK_GO_ASK = (name: string) => `${name} 정지 잠금을 풀고 조종을 시작할까요?`, UNLOCK_GO_TEXT = '그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.', UNLOCK_GO_BTN = '풀고 조종 시작';
+/** 정지 잠김 중 조종권만 놓는 작은 단추(mai 18:18) */
+export const LETGO = '조종 놓기';
 export const UNLOCK_WAIT = '로봇 정지 확인 뒤 누를 수 있습니다';
 export const RUN_RESUME = '임무 이어 가기', RUN_ABORT = '임무 취소', RUN_FOLDED = '멈춘 임무 · 손을 떼면 단추가 보입니다';   // 옛 RUN_RESUME '임무 재개'(lead 13:40: 정지 풀기와 헷갈림)
 export const returnText = (_r?: Pick<Robot, 'chargePose'>) => '충전 자리로 복귀';
@@ -763,7 +783,6 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   };
   // D22: 네트워크 = 서버 계약(apps/contracts RobotSummary · RobotPatch)에 로봇 설정 칸이 없음 → 이름 붙인 빈 칸 · 쓰기 없음.
   //      링크는 실시간 metrics.link(LiveMetrics) 만 보기로
-  const linkNow = (useLive(r.id).state as { metrics?: { link?: string | null } | null } | null | undefined)?.metrics?.link;
   const not = '내 담당 로봇만 설정을 바꿀 수 있습니다.';
   // 연결 끊기 · 다시 연결 · 보관 = 서버 ROBOT_WRITE(A9): 담당 운영자 또는 총괄 · 시뮬 · 데모 · 실기 같음. 막히면 서버 403 · 409 쉬운 글(robotFail)
   const link = may, del = may;
@@ -785,7 +804,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>}
       <span className="mu" style={{ fontWeight: 600 }}>기체번호</span>
-      <b className={r.serial ? undefined : 'mu2'}>{look ? '시뮬' : r.serial ?? NONE}</b>
+      <b className={r.serial ? undefined : 'mu2'} translate="no" data-u4-serial>{look ? '시뮬' : r.serial ? serialGroups(r.serial) : NONE}</b>
       <span className="mu" style={{ fontWeight: 600 }}>담당</span>
       {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
@@ -805,10 +824,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <span className="mu" style={{ fontWeight: 600 }}>충전 자리</span>
       <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
         save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />
-      <span className="mu" style={{ fontWeight: 600 }}>지금 링크</span>
-      <div className={linkNow ? 'fld' : 'fld mu2'} style={linkNow ? { fontWeight: 800 } : undefined} data-u4-link>{linkNow ? LINK[linkNow.toLowerCase()] ?? linkNow : '받은 값 없음'}</div>
-      <span className="mu" style={{ fontWeight: 600 }}>네트워크 설정</span>
-      <div className="fld mu2" data-u4-net>서버에 아직 없음</div>
+      {/* 지금 링크(실시간 정보 표 · 연결 칩에 이미 있음 · R-01) · 네트워크 설정(서버 칸 없는 빈 줄)은 시안 u4_5 에 없어 뺌(W98) */}
     </div>
 {may && <>    <div style={{ marginTop: '26px', borderTop: '1px solid rgba(0,0,0,.08)', paddingTop: '20px', display: 'flex', gap: '10px' }}>
       <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
@@ -920,7 +936,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [modeAsk, setModeAsk] = useState<GaitName | null>(null);   // 시안 u4_7 「걷기 모드를 X 로 바꿀까요?」 창 · 고른 모드
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { setMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setMsg(''), 2600); };
-  const talk = useVoice(r.id, say, !r.sim, d.voiceGate), voiceOn = useVoiceOn();
+  // 시안 u4_3(큰 보기 아님): 알아들은 말은 3D 칸 왼쪽 위 「「앉아」 알아들음」 꼬리표 + 그 아래 답 말풍선(6 초). 못 알아들음 · 거절 · 오류는 옛 한 줄(say)
+  const [vc, setVc] = useState<{ h: string; t: string } | null>(null), vt = useRef(0);
+  const voiceSay = (m: string) => { const g = zoom ? null : voiceCard(m); if (!g) { setVc(null); return say(m); } setMsg(''); setVc(g); clearTimeout(vt.current); vt.current = window.setTimeout(() => setVc(null), VOICE_CARD_MS); };
+  useEffect(() => () => clearTimeout(vt.current), []);
+  const talk = useVoice(r.id, voiceSay, !r.sim, d.voiceGate), voiceOn = useVoiceOn();
   useEffect(() => { if (d.why && d.why !== U4_STOP_NOTE) say(d.why); }, [d.why]);   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
@@ -990,7 +1010,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const pausedRun = hasRun && mine && online && s?.run?.status === 'PAUSED' ? s.run : null, paused = pausedRun && s?.latched === false ? pausedRun : null, rq = l.runReq;
   // 보낸 때의 조종권(rev)이 바뀌면(다시 연결 · 새 lease) 「보내는 중」 을 풂(Codex b77e858c P2)
   const sentRev = useRef<number | null>(null);
-  const returnBusy = !!paused && rq?.op === 'return' && rq.run_id === paused.run_id && (rq.phase === 'sending' || rq.phase === 'sent') && sentRev.current === l.rev;
+  // 복귀 대상: 멈춘 임무 · 또는 내 조종권으로 도는 임무(GUARD 5d890ced 3 · 계약 RunControlOp return 「움직이는 중이면 pause 와 같은 관문」)
+  const live1 = hasRun && s?.run && !RUN_END.has(s.run.status) && s.run.status !== 'PAUSED' && mine && online ? s.run : null, retRun = paused ?? live1;
+  const returnBusy = !!retRun && rq?.op === 'return' && rq.run_id === retRun.run_id && (rq.phase === 'sending' || rq.phase === 'sent') && sentRev.current === l.rev;
   const resumeBusy = !!paused && rq?.op === 'resume' && rq.run_id === paused.run_id && (rq.phase === 'sending' || rq.phase === 'sent') && sentRev.current === l.rev;
   const resumeWhy = pausedRun && (rq?.op === 'resume' || rq?.op === 'return') && rq.run_id === pausedRun.run_id && rq.phase === 'rejected' ? runSay(rq.code ?? '', r.name) : '';
   // 새 중립(풀린 뒤 이 조종권으로 0 입력을 보냄 · rt neutral) 전에는 재개 꺼짐(05 API 재개 차례 · 에이전트 _safe · Codex 99003c5a P2)
@@ -1004,6 +1026,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 조종권이 없으면 위의 「조종 시작」 · 「조종권 회수」 하나만. 쥔 뒤 멈춘 임무가 있으면 아래 「임무 재개」 · 「… 복귀」 · 「임무 취소」
   const [askAbort, setAskAbort] = useState(false);
   const runGo = (op: Op) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }); } };
+  /** 도는 임무의 복귀(멈추지 않은 채 · 풀린 뒤 0 입력 기다림 없음 · 서버가 pause 와 같은 관문) */
+  const returnLive = () => { if (lentWhy) return say(lentWhy); if (!returnBusy && live1) { sentRev.current = l.rev; rt.run(r.id, 'return', { run_id: live1.run_id }); } };
   const resumeGo = () => runGo('resume');
   useEffect(() => {
     if (!autoRes) return;
@@ -1018,9 +1042,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   });
   const askNow = restart.live && latched, modeNow = !!modeAsk && modeBind.live;
   useEffect(() => { if (modeAsk && !modeBind.live) setModeAsk(null); }, [modeAsk, modeBind.live]);
-  const openMode = (g?: GaitName) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
+  const [modeKey, setModeKey] = useState<number | null>(null);   // Shift + N 으로 연 창(시안 u4_7 「Shift + 3 을 눌렀습니다.」) · 칩으로 열면 null
+  const openMode = (g?: GaitName, key: number | null = null) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); setModeKey(key); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
-  if (d.gaitAsk) d.gaitAsk.current = (g) => (mine && lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g) : d.gait.press(g));
+  if (d.gaitAsk) d.gaitAsk.current = (g) => (mine && lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));
   const [arm, setArm] = useState(-Infinity);   // 처음 = 아직 안 누름(0 이면 페이지 연 뒤 3 초 안 첫 누름이 바로 Damp · 폰 drive 와 같게)
   // Damping 단추가 보이는 조건 하나(정지 잠금 = 내 조종 · 연결 · latched, 그리고 엎드리지 않음). 이 값이 바뀌거나 칸을 바꾸면 한 번 누른 것을 버림 —
   // 다시 나타난 뒤 첫 누름은 안내만(검토 00:41 · 00:47: 정지 풀림 · 엎드림 · 조종권 잃음 · 끊김 모두 이 한 조건으로)
@@ -1060,7 +1085,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
   // 관절 온도 단계(proto/u5 heatStage 한 곳 · 팀장 11/30 12:54): 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드가 이 값 하나
   // 넘은 관절 모두(팀장 12:58 48.png): 3D 이름표는 관절마다 하나 · 칩 · 말풍선 · 전체 조종 카드는 묶음 한 줄(heatGroup). 단계 색은 가장 높은 값
-  const heat: HeatStage | null = heatStage(hotJ, lying), hots = hotOver(temps?.joints), group = heat ? heatGroup(hots) : null, hotTag = group ? group.line : null;
+  const heat: HeatStage | null = heatStage(hotJ, lying), hots = hotOver(temps?.joints), g0 = heat ? heatGroup(hots) : null, group = g0 && hots.length === 1 ? { ...g0, name: jointName(hots[0].j), line: `${jointName(hots[0].j)} ${g0.vals}` } : g0;
   const tracks = heat ? hots.map((h) => { const k = heatStage(h.t, lying) ?? 'warn'; return { j: h.j.replace(/_joint$/, ''), text: `${jointName(h.j)} ${Math.round(h.t)} °C · ${HEAT_WORD[k]}`, color: heatCss(heatRed(k) ? 'crit' : 'warn'), heat: k }; }) : [];
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const posture = s?.posture?.state;
@@ -1109,7 +1134,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     el.setAttribute('data-morph', '');
     const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
     const end = () => el.removeAttribute('data-morph'); m.onfinish = end; m.oncancel = end;
-    (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' });
+    // 펼칠 때만 글을 늦게 보임(좁은 칸에 긴 글이 잘려 보이지 않게). 접을 때는 긴 글이 먼저 사라지고 접힌 한 줄이 첫 틀부터 가운데에 있어 줄어드는 동안 빈 띠가 없음(mai 18:18 (2) · 옛: 접을 때도 0.17 s 빈 띠 뒤 서서히)
+    if (!b.mini) (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' });
   });
   const splat = vw === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
@@ -1125,7 +1151,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 보통 보기: 임무 카드 안 일시정지 · 취소(도는 임무). 큰 보기는 카드에 단추를 두지 않고 오른쪽 아래 임무 단추 묶음(vgos) 한 자리(GUARD 208d5a68 3 · W95)
   const runCtl = !zoom && live0 && (mine || byRun || askAbort) ? <>
     <div className="row" style={{ gap: '6px', marginTop: '8px' }} data-u4-runctl>
-      {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
+      {live0.status !== 'PAUSED' && <button type="button" className="btns" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause><ActLabel t="일시정지" /></button>}
       {mine && !askAbort && !(paused && !latched) && <button type="button" className="btns" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-run-abort>취소</button>}</div>
     {runConfirm}{runWhyEl}</> : null;
   // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
@@ -1202,19 +1228,23 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 임무 단추 한 자리(팀장 11/30 17:24 7 · GUARD 208d5a68 3 · W95): 멈춘 임무 = 「임무 이어 가기」(맨 위 · 임무 취소 바로 위) · 「임무 취소」 · 「충전 자리로 복귀」 같은 크기 세로 한 줄(정지 위 · 큰 보기는 조종 끝내기 위).
   //  큰 보기에서 도는 임무 = 「일시정지」 · 「임무 취소」 도 같은 자리(일시정지를 둘지 · 재생 목록 꼴은 팀장 논의 대기라 손대지 않음). 직접 조종 중이면 접힘(RUN_FOLDED 그대로)
   const runRunning = zoom && !!live0 && live0.status !== 'PAUSED' && (mine || byRun);
-  const vgoN = !latched && paused && !driving ? (continueShown(s) ? 1 : 0) + 1 + (returnOp.on ? 1 : 0) : runRunning ? 1 + (mine ? 1 : 0) : 0;
+  const vgoN = !latched && paused && !driving ? (continueShown(s) ? 1 : 0) + 1 + (returnOp.on ? 1 : 0) : runRunning ? 1 + (mine ? 1 + (returnOp.on ? 1 : 0) : 0) : 0;
   const vgos = !latched && (paused || runRunning) ? <div className="vgos" data-u4-vgos data-u4-vgos-n={vgoN} data-u4-vgos-fold={paused && driving ? '' : undefined}>
       {paused && driving ? <span className="g dk vfold" data-u4-vgos-folded>{RUN_FOLDED}</span> : <>
       {paused && continueShown(s) && <button type="button" className="vgo resume" onClick={resumeGo} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={resumeBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-resume data-a23="resume">{resumeBusy ? '이어 가기 보내는 중…' : RUN_RESUME}</button>}
-      {runRunning && <button type="button" className="vgo resume" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause>일시정지</button>}
+      {runRunning && <button type="button" className="vgo resume" disabled={ctlBusy} onClick={pauseGo} data-u4-run-pause><ActLabel t="일시정지" /></button>}
       {(paused || (runRunning && mine)) && <button type="button" className="vgo resume" onClick={() => setAskAbort(true)} disabled={askAbort || ctlBusy} data-u4-abort>{RUN_ABORT}</button>}
+      {runRunning && mine && returnOp.on && live1 && <button type="button" className="vgo resume" onClick={returnLive} aria-disabled={lentWhy ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : returnText(r)}</button>}
       {paused && returnOp.on && <button type="button" className="vgo resume" onClick={() => runGo('return')} aria-disabled={lentWhy || resumeWait ? true : undefined} aria-busy={returnBusy || undefined} title={lentWhy || resumeWait || undefined} data-u4-return data-a23="return">{returnBusy ? '복귀 보내는 중…' : returnText(r)}</button>}</>}
       {zoom && runConfirm}{zoom && runWhyEl}
       </div> : zoom && (runConfirm || runWhyEl) ? <div className="vgos" data-u4-vgos>{runConfirm}{runWhyEl}</div> : null;
   const ctlBtns = <>
         <div className={`g dk btn${mine && !relatch ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={relatch || undefined} data-a23={relatch ? 'resume' : undefined} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy || !!next)) || (relatch && !!lentWhy) || undefined} aria-busy={unlockGo != null || unlockBusy || undefined} title={(relatch && lentWhy) || driveWhy || undefined}
-          onClick={() => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { d.zero(); rt.release(r.id); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); }}>
+          onClick={() => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { d.zero(); rt.release(r.id); if (zoom) flip(false); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></svg>{driveLabel({ mine: mine && !relatch })}</div>
+        {/* mai 18:18 (1): 정지 잠김 중 내 조종권이면 주 단추(「조종 시작」 = 풀고 조종) 아래 작은 「조종 놓기」 · 조종권을 놓을 길은 늘 있음(반납 길은 「조종 끝내기」 와 같음) */}
+        {mine && relatch && <div className="g dk btn letgo" role="button" tabIndex={0} data-u4-letgo onClick={() => { d.zero(); rt.release(r.id); if (zoom) flip(false); }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { d.zero(); rt.release(r.id); if (zoom) flip(false); } }}>{LETGO}</div>}
         {(() => {   // D11 조종권 단추: 서버 lease_actions 그대로(none · 모름 = 없음). 회수 · 돌려주기 전에는 내 입력을 0 으로
           const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
           const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)
@@ -1248,12 +1278,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       at={mapPose(online && !stale ? onMap(s?.location) : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       tracks={tracks} />
       <RobotDemoIncident robotId={r.id} />
-      <div className="stagetr" data-u4-stagetr>{mapPose(online && !stale ? onMap(s?.location) : null) && <button type="button" className="g dk tag" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
-        onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{stageView === 'front' ? '뒤따라 보기' : '앞에서 보기'}</button>}
+      {/* 오른쪽 위(시안 u4_1 「끌어서 돌려 보기」 안내 자리) · 시점 바꾸기는 점 없는 단추(화살 + 바뀔 시점 · GUARD 5d890ced 1 · W98): 점 칩은 지금 시점 표지로 읽혔음 */}
+      <div className="stagetr" data-u4-stagetr>{mapPose(online && !stale ? onMap(s?.location) : null) && <button type="button" className="g dk tag vbtn" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
+        onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{SWAP_IC}{stageView === 'front' ? '뒤에서 보기' : '앞에서 보기'}</button>}
+        <span className="g dk tag hint" style={{ position: 'static' }} data-u4-drag-hint>{DRAG_IC}끌어서 돌려 보기</span>
       </div>
       {/* 왼쪽 위 줄 칸(STOP 상태 → 잠금 안내 → 실시간 정보): 흐름으로 쌓고 줄바꿈 · 폭은 말풍선(left 58%) 앞에서 끝나 겹치지 않음(Codex a93b9c18 P2 · K5) */}
       {!zoom && <div style={{ position: 'absolute', left: '24px', top: `${tagTop}px`, width: LEFT_COL, display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '10px', zIndex: 3 }} data-u4-leftcol>
         {notes}
+        {vc && <><span className="g dk tag" style={{ position: 'static', color: '#00c389' }} role="status" data-u4-voice-tag>{`「${vc.h}」 알아들음`}</span>
+          <div className="g dk vbub" data-u4-voice-bub><b>{vc.t}</b></div></>}
         <LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} />
       </div>}{/* D6 실시간 정보 · 안전 알림이 있으면 그 아래 */}
       <div className="g bub" style={{ left: '58%', top: line ? '140px' : '70px' }} data-u4-notes>{group && <span data-u4-hotbub data-heat={heat}>{hotBub(group.name, group.vals)}<small>{HEAT_SAY[heat!]}</small></span>}{d.notes}</div>
@@ -1262,15 +1296,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {online && s?.posture?.state === 'SITTING' && <span className="g dk tag" style={{ position: 'static', color: '#f2b705' }} data-u4-sitting>앉아 있음</span>}{/* 서버 SITTING(043a4349) · 시뮬만 옴 */}
         <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>시뮬 로봇</span></div>
       : <div className="foot"><span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk data-a23="speed">{walk}</span>
-        <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{placed ? '위치 추정 켜짐' : stale ? ALIGN_STALE : located ? NOT_ALIGNED : '위치 추정 없음'}</span>
+        {/* 맞춤이 좋으면 「다시 맞추기」 단추를 따로 두지 않고(시안 u4_1 · W98) 위치 표지를 누르면 다시 맞춤 · 첫 맞춤 · 판 바뀜 · 약함은 단추 그대로 */}
+        {realBot && located && !aligning && placed && !weak ? <button type="button" className="g dk tag u4-al-loc" style={{ position: 'static', color: '#ffffff' }} aria-disabled={mayAlign ? undefined : true}
+          title={mayAlign ? ALIGN_LOC_TITLE : ALIGN_NO_RIGHT} onClick={alignOpen} data-u4-loc data-u4-align-open="again">위치 추정 켜짐</button>
+        : <span className="g dk tag" style={{ position: 'static', color: '#ffffff' }} data-u4-loc>{placed ? '위치 추정 켜짐' : stale ? ALIGN_STALE : located ? NOT_ALIGNED : '위치 추정 없음'}</span>}
         {weak && <span className="g dk tag" style={{ position: 'static', color: '#f2b705' }} title={ALIGN_WEAK_WHY} data-u4-align-weak>{ALIGN_WEAK}</span>}
-        {realBot && located && !aligning && <button type="button" className="g dk tag u4-al-open" style={{ position: 'static' }} aria-disabled={mayAlign ? undefined : true} title={mayAlign ? undefined : ALIGN_NO_RIGHT}
+        {realBot && located && !aligning && !(placed && !weak) && <button type="button" className="g dk tag u4-al-open" style={{ position: 'static' }} aria-disabled={mayAlign ? undefined : true} title={mayAlign ? undefined : ALIGN_NO_RIGHT}
           onClick={alignOpen} data-u4-align-open={placed || stale ? 'again' : 'first'}>{weak ? ALIGN_REPICK : placed || stale ? ALIGN_AGAIN : ALIGN_OPEN}</button>}
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : '관절값을 받지 않아 서 있는 모양 그대로'}</span></div>}</div>
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
-        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span>
-          <button type="button" className="btns u4-settings-shortcut" onClick={() => setTab('check')}>점검으로 돌아가기</button></div>
+        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span></div>{/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98) */}
         <Settings c={c} r={r} /></div></div>
       : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} openSettings={() => setTab('settings')} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
@@ -1316,7 +1352,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {modeNow && <><div className="veil" onClick={closeMode} />
       <div className="g modal" style={{ width: '560px' }} role="dialog" aria-label="걷기 모드 바꾸기" data-u4-mode>
         <span className="ttl">걷기 모드를 {GAITS.find((x) => x.g === modeAsk)!.name} 로 바꿀까요?</span>
-        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }}>Shift + 1 ~ 4 로도 바꿉니다. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.</p>
+        <p className="mu" style={{ fontSize: '14px', marginTop: '10px', lineHeight: '1.55' }}>{`${modeKey ? modeKeySay(modeKey) : 'Shift + 1 ~ 4 로도 바꿉니다.'} ${MODE_REST}`}</p>
         <div style={{ display: 'flex', gap: '8px', marginTop: '18px' }}>{GAITS.map((x) => {
           const off = !!d.gait.avail && !d.gait.avail.includes(x.g), on = x.g === modeAsk;
           return <div key={x.g} className="fld" role="button" tabIndex={0} aria-pressed={on} aria-disabled={off || undefined} title={off ? '이 로봇에서 지금 쓸 수 없는 모드입니다.' : undefined} data-u4-gait={x.g}

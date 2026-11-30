@@ -526,7 +526,7 @@ describe('실기 직결 「다시 시작」 확인 창', () => {
     await click(btn('다시 시작'));
     expect(unlocks(a)).toHaveLength(0);
     expect(ask()?.getAttribute('role')).toBe('dialog');
-    expect(ask()?.textContent).toContain('GO2-friday를 일으킬까요?');
+    expect(ask()?.textContent).toContain('GO2-friday 를 일으킬까요?');
     expect(ask()?.textContent).toContain('주변에 사람이 없는지 보세요');
     await click(btn('취소'));
     expect(ask()).toBeNull();

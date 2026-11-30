@@ -121,7 +121,8 @@ async function speak(r: Reply) {
   await act(async () => { talkBtn().dispatchEvent(new Event('pointerup', { bubbles: true })); });
   await flush();
 }
-const line = () => $('[data-u4-why]')?.textContent ?? '';
+// W98 시안 u4_3: 알아들은 명령은 꼬리표 「「말」 알아들음」 + 말풍선으로 · 시험은 옛 한 줄 꼴로 되짚어 봄
+const line = () => { const t = $('[data-u4-voice-tag]')?.textContent, b = $('[data-u4-voice-bub]')?.textContent; return t && b ? `들린 말: ${t.replace(/ 알아들음$/, '')} · ${b}` : $('[data-u4-why]')?.textContent ?? ''; };
 const lastCmd = () => w.of('cmd').slice(-1)[0]?.axes as number[] | undefined;
 const FWD = { transcript: '전진.', command: 'forward' as const, drive: { axes: [0.5, 0, 0], duration_s: 2 } };
 
@@ -592,7 +593,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     await speak(ok({ transcript: '앉아', command: 'sit', posture: 'stand_down' }));
     expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
-    expect(line()).toBe(`${heard('앉아')} · 앉기을 보냈습니다`);
+    expect(line()).toBe(`${heard('앉아')} · 앉기를 보냈습니다`);
   });
 
   it.each([

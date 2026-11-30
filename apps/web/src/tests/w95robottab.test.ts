@@ -6,6 +6,7 @@ import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
 import tilesrc from '../proto/tileview.ts?raw';
 import { ORBIT0, orbitBack, orbitCam } from '../orbit3';
+import { heldAz } from '../proto/tileview';
 
 const flat = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -39,13 +40,23 @@ describe('6 · 7 키 줄', () => {
 });
 
 describe('9 · GUARD 4 큰 보기 3D 시점 돌리기', () => {
-  it('끌면 로봇 둘레로 돎(dragOrbit) · 놓거나 「뒤 2 m」 을 누르면 orbitBack 으로 날아 돌아옴 · 타일 그림이 orbit 을 얹음', () => {
-    const rear = u4src.slice(u4src.indexOf('function RearCam'), u4src.indexOf('function RearCam') + 3200);
+  it('끌면 로봇 둘레로 돎(dragOrbit) · 놓아도 그 시점에 머묾(mai 18:18 (3) · W98) · 「뒤 2 m」 을 눌러야 orbitBack 으로 날아 돌아옴 · 타일 그림이 orbit 을 얹음', () => {
+    const rear = u4src.slice(u4src.indexOf('function RearCam'), u4src.indexOf('function RearCam') + 3600);
     expect(rear).toContain('dragOrbit(el');
     expect(rear).toContain('orbitBack(user.current, dt)');
-    expect(rear).toContain("addEventListener('pointerup', up)");
+    expect(rear).not.toContain("addEventListener('pointerup'");   // 놓을 때 저절로 돌아가지 않음
+    expect(rear).toContain('hold: held.current, bake');
     expect(rear).toContain('data-u4-rear-back onClick');
-    expect(tilesrc).toContain('orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, look.orbit)');
+    expect(tilesrc).toContain('orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, orb)');
+  });
+  it('돌린 뒤 로봇이 돌아도 땅에서 본 시점 각도는 그대로(heldAz) · 로봇 자리만 따라감', () => {
+    // 현장은 -rot 로 돌고 카메라는 로봇 틀에 붙어 있음 → 땅에서 본 카메라 둘레 각 = 로봇 틀 각 + rot. 붙잡으면 az + heldAz 로 rot 몫이 지워짐
+    for (const [rot0, rot] of [[0, 0.7], [1.2, -2.1], [3, 3.4]]) {
+      const az = 0.5, world0 = az + rot0, world = az + heldAz(rot, rot0) + rot;
+      expect(Math.abs(world - world0)).toBeLessThan(1e-12);
+    }
+    expect(tilesrc).toContain('if (look.hold && p) { if (v.rot0 == null) v.rot0 = p.rot;');
+    expect(tilesrc).toContain('look.bake?.(d)');   // 풀 때 쌓인 몫을 사람 몫에 옮겨 컷 없이 날아옴
   });
   it('orbitBack 은 컷 없이 몇 틀에 걸쳐 ORBIT0 로', () => {
     let u = { az: 1.2, el: 0.2, zoom: 1 }, n = 0;

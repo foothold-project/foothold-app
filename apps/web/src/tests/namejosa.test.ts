@@ -30,9 +30,9 @@ describe('[F13-3] 로봇 이름 을/를', () => {
   it('eulReul: 받침 있음 = 을 · 없음 = 를 · 영문 · 숫자는 읽는 소리', () => {
     expect(['K-06', 'K-02', 'K-03', 'K-09', 'Go2-7', 'GO2-friday', 'Robot L', '현장', '데모'].map(eulReul)).toEqual(['을', '를', '을', '를', '을', '를', '을', '을', '를']);
   });
-  it('일으킬까요 · 그 자리에 세움: 이름에 붙여 씀 · 영어는 이름만', () => {
-    expect(RESTART_ASK('K-06')).toBe('K-06을 일으킬까요?');
-    expect(RESTART_ASK('K-02')).toBe('K-02를 일으킬까요?');
+  it('일으킬까요(영문 이름 뒤 한 칸 · 시안 u4_10 · W98) · 그 자리에 세움: 이름에 붙여 씀 · 영어는 이름만', () => {
+    expect(RESTART_ASK('K-06')).toBe('K-06 을 일으킬까요?');
+    expect(RESTART_ASK('K-02')).toBe('K-02 를 일으킬까요?');
     expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
     expect(HIDDEN_STOP('K-02')).toBe('조종 화면을 벗어나 K-02를 그 자리에 세웠습니다');
     expect(en('K-02를 일으킬까요?')).toBe('Stand K-02 up?');

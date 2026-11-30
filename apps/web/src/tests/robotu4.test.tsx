@@ -165,17 +165,17 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(u4src).not.toMatch(/sp < 0\.05/);   // 로봇 탭 안의 따로 둔 문턱은 없음
   });
 
-  it('고른 시뮬 카드도 파랑: .rcard.on.rehearse 가 고른 칸 초록을 덮음(어둠 #4C9BFF · 밝음 #2F6FE0)', () => {
+  it('시뮬 줄도 보통 줄(W98 · 시안 u4_1 · R-22): 점선 없음 · 고르면 다른 줄과 같은 초록', () => {
     const flat = u4css.replace(/\s+/g, ' ');
-    expect(flat).toContain('.proto .u4 .rcard.on.rehearse{background:rgba(76,155,255,.10);border:1px dashed #4C9BFF}');
-    expect(flat).toContain('.proto .u4 .rcard.on.rehearse .av{background:#4C9BFF;color:#fff}');
-    expect(flat).toContain('.proto.light .u4 .rcard.on.rehearse .av{background:#2F6FE0;color:#FFFFFF}');
+    expect(flat).toContain('.proto .u4 .rail .rcard.rehearse:not(.on){border:0;color:inherit}');
+    expect(flat).toContain('.proto .u4 .rail .rcard.on.rehearse{background:rgba(0,195,137,.10);border:1px solid rgba(0,195,137,.45);color:inherit}');
+    expect(flat).not.toContain('dashed #4C9BFF}');
   });
 
   it('가운데 3D · 아래 알약 · 오른쪽 보기(지도 · 카메라 · 라이다 · 깊이) · 작은 칸 · 정지 Space · 키 줄 · 동작 일곱 · 글은 시안 그대로', () => {
     mount('u-park'); serve('r7');
     expect($('.stage3d canvas#go2')).not.toBeNull();
-    expect($('.stage3d .hint')).toBeNull();   // W71: 끌기 · 휠이 늘 되어 안내 꼬리표 뺌 · 옮기면 「뒤 2 m」(RearBack)
+    expect($('.stage3d .hint')!.textContent).toBe('끌어서 돌려 보기');   // W98 시안 u4_1 오른쪽 위 안내(옛 W71 뺌) · 옮기면 「뒤 2 m」(RearBack)
     expect($('[data-u4-home3d]')).toBeNull();
     // 3D 칸 아래 안내는 받은 값 그대로(팀장 11-28 19:17): 관절값 없음 → 서기 · posture LYING → 자세 값 · 관절값 → 실제 관절값
     const note = () => $('[data-u4-jointnote]')!;
@@ -579,7 +579,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     await flush();
     const b = () => $('[data-u4-stageview]')!;
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
-    expect(text(b())).toBe('뒤따라 보기');
+    expect(text(b())).toBe('뒤에서 보기');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('follow');
     expect(b().getAttribute('aria-pressed')).toBe('true');
@@ -594,7 +594,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
     await flush();
     const tr = $('[data-u4-stagetr]')!;
-    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤따라 보기']);   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤에서 보기', '끌어서 돌려 보기']);   // W98: 시안 u4_1 안내 다시 · 시점 단추는 점 없는 단추(GUARD 5d890ced 1)   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
     expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
     const flat = u4css.replace(/\s+/g, ' ');
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
@@ -1509,8 +1509,8 @@ describe('관절 경고 말풍선 · 마우스 온도 (시안 u4_2 · u4_4)', ()
     expect(u4src).not.toContain('걷기는 계속');
   });
   it('마우스 꼬리표: 관절 이름 + 온도 · 값 없으면 보고 없음', () => {
-    expect(jointTip('FR_calf', 48.2)).toBe('앞 오른 종아리 48 °C');
-    expect(jointTip('RL_hip', null)).toBe('뒤 왼 고관절 온도 보고 없음');
+    expect(jointTip('FR_calf', 48.2)).toBe('오른쪽 앞다리 무릎 48 °C');
+    expect(jointTip('RL_hip', null)).toBe('왼쪽 뒷다리 고관절 온도 보고 없음');
     expect(u4src).toContain("temps={tab === 'check' ? temps?.joints ?? null : null}");
   });
 });

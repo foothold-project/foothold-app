@@ -119,7 +119,7 @@ describe('W72 맞춤 약함: confidence 0 = 0.5 미만과 같게', () => {
     expect(text($('[data-u4-align-weak]'))).toBe('맞춤 약함');
     expect(text(openBtn())).toBe(ALIGN_REPICK); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
     act(() => { push('r7', { location: ON_V1({ confidence: null }) } as never); }); await flush();
-    expect($('[data-u4-align-weak]')).toBeNull(); expect(text(openBtn())).toBe('다시 맞추기');
+    expect($('[data-u4-align-weak]')).toBeNull(); expect(text(openBtn())).toBe('위치 추정 켜짐');   // W98: 맞춤이 좋으면 위치 표지가 단추
     act(() => { push('r7', { location: ON_V1({ confidence: 0 }) } as never); }); await flush();
     click(openBtn()!); await flush(); await flush();
     expect($('[data-u4-align]')).not.toBeNull();

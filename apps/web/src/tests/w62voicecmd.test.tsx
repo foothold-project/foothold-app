@@ -137,7 +137,7 @@ describe('W62 로봇 마이크 몸 명령 · 실기 로봇 탭', () => {
     hear(res({ transcript: '엎드려', command: 'lie_down', posture: 'stand_down' }));
     expect(pose).toHaveBeenLastCalledWith('r7', 'stand_down', expect.any(Function));
     expect(w.of('posture').slice(-1)[0]).toMatchObject({ action: 'stand_down', robot: 'r7' });
-    expect(line()).toBe(`${robotHeard('엎드려')} · 엎드리기을 보냈습니다`);
+    expect(line()).toBe(`${robotHeard('엎드려')} · 엎드리기를 보냈습니다`);
     hear(res({ transcript: '일어나', command: 'stand', posture: 'stand_up' }));
     expect(pose).toHaveBeenLastCalledWith('r7', 'stand_up', expect.any(Function));
     push('r7', { run: { run_id: 'run-1', status: 'PAUSED', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } } as never);
@@ -208,6 +208,6 @@ describe('W62 영어 글', () => {
   const en = (t: string) => { for (const [re, f] of EN_RULES) { const g = re.exec(t); if (g) return f(g); } return t; };
   it('「로봇이 들은 말」 · 말 이름 「N 초」 · 「…을 보냈습니다」', () => {
     expect(en(`${robotHeard('앞으로 가')} · 앞으로 2 초`)).toBe('Robot heard: “앞으로 가” · Forward 2 s');
-    expect(en(`${robotHeard('엎드려')} · 엎드리기을 보냈습니다`)).toBe('Robot heard: “엎드려” · Sent lie down');
+    expect(en(`${robotHeard('엎드려')} · 엎드리기를 보냈습니다`)).toBe('Robot heard: “엎드려” · Sent lie down');
   });
 });
