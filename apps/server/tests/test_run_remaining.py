@@ -1,0 +1,118 @@
+"""run.remaining_m: 서버가 화면 run 상태에 남은 경로 거리 (m) 를 싣는다.
+에이전트 · 서버에 계획 경로 점이 없어, 지금 위치 → 다음 경유점 → … → 끝 경유점 꺾은선 길이다."""
+import time
+from types import SimpleNamespace
+from uuid import UUID, uuid4
+
+import pytest
+
+from apps.contracts import models as C
+from apps.server.fh_server.realtime import Peer, Realtime
+from apps.server.fh_server.runs import remaining_m, run_route
+from .test_leases import Clock
+from .test_realtime import agent, receive
+from .test_maps import maps  # noqa: F401  (fixture)
+from .test_runs import event, scenario  # noqa: F401  (fixture)
+
+RUN, FLOOR, MAP = str(uuid4()), str(uuid4()), str(uuid4())
+# 경유점 (3,4) → (3,0) → (6,4)
+ROUTE = dict(run_id=RUN, floor_id=FLOOR, map_version_id=MAP, points=[(3.0, 4.0), (3.0, 0.0), (6.0, 4.0)])
+
+
+def run(status='MOVING', done=1, total=3):
+    return dict(run_id=RUN, status=status, step=done, progress=dict(done=done, total=total),
+                wait_reason=None, fail_code=None)
+
+
+def at(x=0.0, y=0.0, **kw):
+    return dict(floor_id=FLOOR, map_version_id=MAP, x=x, y=y, yaw=0.0, confidence=None, **kw)
+
+
+def test_polyline_from_position_through_remaining_waypoints():
+    # 손 계산: (0,0)→(3,0) = 3, (3,0)→(6,4) = 5 → 8
+    assert remaining_m(run(done=1), at(0, 0), ROUTE) == 8.0
+    # 첫 경유점부터: (0,0)→(3,4) = 5, →(3,0) = 4, →(6,4) = 5 → 14
+    assert remaining_m(run(done=0), at(0, 0), ROUTE) == 14.0
+    # 마지막 경유점만 남음: (6,0)→(6,4) = 4
+    assert remaining_m(run(done=2), at(6, 0), ROUTE) == 4.0
+
+
+@pytest.mark.parametrize('where', [
+    None,
+    at(x=None),
+    at(y=None),
+    dict(at(), map_version_id=str(uuid4())),   # 다른 지도판 좌표는 이 경로와 잴 수 없다
+    dict(at(), floor_id=str(uuid4())),
+])
+def test_unknown_position_is_null(where):
+    assert remaining_m(run(), where, ROUTE) is None
+
+
+def test_unknown_route_is_null():
+    assert remaining_m(run(), at(), None) is None
+    assert remaining_m(run(), at(), dict(ROUTE, run_id=str(uuid4()))) is None   # 다른 run 의 경로
+    assert remaining_m(run(total=4), at(), ROUTE) is None   # 진행 total 과 경로 점 수가 어긋남
+
+
+def test_completed_is_zero_even_without_position():
+    assert remaining_m(run('COMPLETED', done=3), None, ROUTE) == 0.0
+    assert remaining_m(run('COMPLETED', done=3), at(), None) == 0.0
+
+
+@pytest.mark.parametrize('status', ['FAILED', 'CANCELED'])
+def test_stopped_short_is_null(status):
+    assert remaining_m(run(status), at(), ROUTE) is None
+
+
+def test_contract_field_optional_and_non_negative():
+    snap = C.RunSnapshot.model_validate(run())
+    assert snap.remaining_m is None
+    assert C.RunSnapshot.model_validate(dict(run(), remaining_m=8.0)).remaining_m == 8.0
+    with pytest.raises(Exception):
+        C.RunSnapshot.model_validate(dict(run(), remaining_m=-1))
+
+
+@pytest.fixture
+def runtime():
+    rid = str(UUID(int=1))
+    peer = Peer(None, auth_checked=0, simulation=True)
+    realtime = SimpleNamespace(agents={rid: peer}, clock=Clock(), arbiter=SimpleNamespace(robots={}))
+    return realtime, rid, peer
+
+
+def test_screen_state_carries_remaining_m(runtime):
+    realtime, rid, peer = runtime
+    peer.state_received_at = realtime.clock()
+    peer.state.update(reported_run=run(done=1), location=dict(at(0, 0), updated_at='2026-11-30T00:00:00Z'))
+    peer.route = ROUTE
+    frame = Realtime.screen_state(realtime, rid)
+    assert frame['run']['remaining_m'] == 8.0
+    peer.state['location'] = None
+    assert Realtime.screen_state(realtime, rid)['run']['remaining_m'] is None
+    peer.state['reported_run'] = run('COMPLETED', done=3)
+    assert Realtime.screen_state(realtime, rid)['run']['remaining_m'] == 0.0
+    # 에이전트가 보낸 값은 쓰지 않는다 (서버가 잰 값만)
+    peer.state.update(reported_run=dict(run(), remaining_m=1.0), location=None)
+    assert Realtime.screen_state(realtime, rid)['run']['remaining_m'] is None
+
+
+def test_route_from_stored_plan_and_loaded_on_run_report(scenario):  # noqa: F811
+    s = scenario
+    rid = str(s['seeded']['robots']['mine'])
+    with agent(s['client'], s['seeded']) as ws:
+        ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+        assert receive(ws, 'run.recorded')['report_seq'] == 1
+        route = run_route(s['factory'], s['seeded']['org'], rid, s['started']['run_id'])
+        assert route == dict(run_id=s['started']['run_id'], floor_id=s['started']['floor_id'],
+            map_version_id=s['started']['map_version_id'],
+            points=[(w['x'], w['y']) for w in s['body']['waypoints']])
+        peer = s['client'].app.state.realtime.agents[rid]
+        deadline = time.monotonic() + 2   # 영수증 뒤에 경로를 읽는다
+        while getattr(peer, 'route', None) is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert peer.route == route
+    # 다시 붙은 에이전트가 hello 로 같은 run 을 알리면 새 연결에도 경로를 싣는다 (보고를 기다리지 않음)
+    with agent(s['client'], s['seeded'], run=dict(run_id=s['started']['run_id'], status='MOVING', step=0,
+            progress=dict(done=0, total=2), wait_reason=None, fail_code=None)):
+        assert s['client'].app.state.realtime.agents[rid].route == route
+    assert run_route(s['factory'], s['seeded']['org'], rid, str(uuid4())) is None

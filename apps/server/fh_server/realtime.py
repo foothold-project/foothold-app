@@ -265,6 +265,7 @@ class Peer:
     link_rtt_at: float = float('-inf')
     state: dict = field(default_factory=dict)
     run: dict | None = None
+    route: dict | None = None  # runs.run_route of the reported run, for run.remaining_m
     closing: bool = False
     close_reason: str | None = None  # why the server itself closed this link (AGENT_DISCONNECTED data)
     simulation: bool = False
@@ -2276,7 +2277,8 @@ class Realtime:
             slam_pose=media.slam_pose(rid) if media else None,
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
             posture=state.get('posture'), posture_result=state.get('posture_result'),
-            run=state.get('reported_run'), run_result=state.get('run_result'),
+            run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
+            run_result=state.get('run_result'),
             gait=state.get('gait'), gait_result=state.get('gait_result'),
             action_result=state.get('action_result'), control=state.get('control'),
             response_health=state.get('response_health'),
@@ -2288,6 +2290,27 @@ class Realtime:
             latch_reason=state.get('latch_reason'),
             field_gate=state.get('field_gate'), stop_applied=stop_applied, unlock_refused=state.get('unlock_refused'), stop_gen=state.get('stop_gen'),
             applied=state.get('applied')).model_dump(mode='json')
+
+    @staticmethod
+    def run_with_remaining(run, location, peer):
+        """The reported run plus the server-measured remaining path length (never the agent's own value)."""
+        if run is None:
+            return None
+        from .runs import remaining_m
+        return {**run, 'remaining_m': remaining_m(run, location, getattr(peer, 'route', None))}
+
+    async def load_route(self, rid, peer, run_id):
+        """Cache the stored plan points of the run this agent reports (one DB read per run)."""
+        if run_id is None or (peer.route or {}).get('run_id') == str(run_id):
+            return
+        from .runs import run_route
+        try:
+            route = await self.read(run_route, self.run_factory, self.settings.org_id, rid, run_id)
+        except Exception:
+            log.warning('Run route unavailable')
+            return  # remaining_m stays null; never a guessed value
+        if self.agents.get(rid) is peer and not peer.closing and route is not None:
+            peer.route = route
 
     @staticmethod
     def sitting(peer):
@@ -2859,6 +2882,7 @@ class Realtime:
                             previous.update(status=payload.status, step=payload.step,
                                             wait_reason=payload.wait_reason, fail_code=payload.fail_code)
                         self.run_lease_end(rid)
+                        await self.load_route(rid, peer, identifier)
             except Exception:
                 raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
                 retry = rejection(raw, 'RUN_REPORT_STORAGE') if kind == 'report' else None
@@ -3002,6 +3026,8 @@ class Realtime:
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
             else:
                 self.runs.pop(rid, None)
+            if run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+                await self.load_route(rid, peer, run['run_id'])
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])
             sender = asyncio.create_task(self.writer(peer))
             watcher = asyncio.create_task(self.agent_watch(rid, peer))

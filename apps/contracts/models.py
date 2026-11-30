@@ -3994,6 +3994,7 @@ class PhoneEcho(Contract):
 
 
 class RunSnapshot(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('remaining_m'))
     run_id: UUID
     status: RunStatus
     step: Sequence
@@ -4001,6 +4002,11 @@ class RunSnapshot(Contract):
     wait_reason: RunWaitReason | None
     # Unknown future failure codes still reach the generic failure UI.
     fail_code: str | None
+    remaining_m: float | None = Field(default=None, ge=0, description=(
+        '남은 경로 거리 (m). 서버가 화면 상태 (ScreenState.run) 에 싣는다. 에이전트 · 서버에 계획 경로 점이 없어 '
+        '지금 위치 → 다음 경유점 (progress.done 번째) → … → 끝 경유점 꺾은선 길이다 (장애물을 돌아가는 실제 길보다 짧을 수 있다). '
+        '끝난 뒤 돌아가기 (finish) 는 넣지 않는다. COMPLETED 는 0. 위치를 모르거나 다른 층 · 지도판이거나 경로 · 진행이 어긋나거나 '
+        'FAILED · CANCELED 면 null. 에이전트가 보낸 값은 쓰지 않는다.'))
 
     @model_validator(mode='after')
     def paused_reason(self):
