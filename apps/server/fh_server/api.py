@@ -59,6 +59,10 @@ class Settings:
     push_vapid_subject: str | None = None
     camera_turn_url: str | None = None
     camera_turn_secret_file: str | None = None
+    # Depth Anything V2 Small depth tile (depth_v2.py). Off unless all three paths are set.
+    depth_v2_python: str | None = None
+    depth_v2_repo: str | None = None
+    depth_v2_ckpt: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, 'ws_origin', parse_origins(self.ws_origin))
@@ -77,6 +81,9 @@ class Settings:
                    push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT'),
                    camera_turn_url=os.environ.get('FH_GO2_WEBRTC_TURN_URL'),
                    camera_turn_secret_file=os.environ.get('FH_GO2_WEBRTC_TURN_SECRET_FILE'),
+                   depth_v2_python=os.environ.get('FH_DEPTH_V2_PYTHON'),
+                   depth_v2_repo=os.environ.get('FH_DEPTH_V2_REPO'),
+                   depth_v2_ckpt=os.environ.get('FH_DEPTH_V2_CKPT'),
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',

@@ -25,7 +25,9 @@ from .security import digest
 FRAME = TypeAdapter(C.MediaMessage)
 SLAM_FRAME = TypeAdapter(C.SlamMessage)
 SLAM_CHANNELS = ('slam', 'slam_pose')
-CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS)
+# depth_v2 is produced on the server (depth_v2.py) and only viewed; agents cannot upload it.
+VIEW_ONLY = ('depth_v2',)
+CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS, *VIEW_ONLY)
 SLAM_TTL = 2.5
 # Refusals upgraded at once so the browser sees 4401/4403/1008/1013. Separate
 # from the upload count (pending); past it a refusal is a pre-accept close
@@ -149,6 +151,8 @@ class Relay:
         self.media_results = Counter()
         self.media_window = Counter()
         self.next_media_report = time.monotonic()+30
+        from .depth_v2 import DepthV2, engine_from_settings
+        self.depth_v2 = DepthV2(self, engine_from_settings(rt.settings))
 
     async def read(self, function, *args):
         async with asyncio.timeout(2):
@@ -255,7 +259,7 @@ class Relay:
         authenticated = False
         self.pending += 1
         try:
-            if self.pending > 16 or channel not in CHANNELS:
+            if self.pending > 16 or channel not in CHANNELS or channel in VIEW_ONLY:
                 raise HTTPException(403)
             rid = await self.read(self.agent_auth, request.headers, channel)
             authenticated = True
@@ -485,6 +489,9 @@ class Relay:
                 except ValueError:
                     # require_eligible (org, archive, SLAM field approval) or a malformed robot id.
                     raise Close(4403) from None
+                if channel == 'depth_v2' and self.depth_v2.off:
+                    # Permanent for this server run: the screen shows the depth channel instead.
+                    raise Close(4404)
             await check()
             # Per-robot limit only after Origin, login and ROBOT_READ: an outsider
             # must not tell a busy channel (1013) from a denial. No await between
@@ -498,6 +505,8 @@ class Relay:
             queue.put_nowait(item if item and time.monotonic()-item[0] <= ttl else
                 (time.monotonic(), self.status(*key, 'No fresh source sample within 1 second'), None))
             self.viewers.setdefault(key, set()).add(queue)
+            if channel == 'depth_v2':
+                self.depth_v2.wake()
             await ws.accept()
             accepted = True
             self.sockets.add(ws)
@@ -558,6 +567,7 @@ class Relay:
             with suppress(Exception):
                 await asyncio.wait_for(ws.close(code=1001), .2)
         await asyncio.gather(*(close_socket(ws) for ws in tuple(self.sockets)))
+        await self.depth_v2.close()
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.engine.dispose()
 
