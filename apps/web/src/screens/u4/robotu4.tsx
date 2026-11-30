@@ -303,7 +303,9 @@ function usePlace(c: Ctx, b: Board) {
   const name = p.building.name;
   const floor = p.floor.name.startsWith(name + ' ') ? p.floor.name.slice(name.length + 1) : p.floor.name;
   // 영어: 층 이름 「1 층」(띄어 씀)은 사전 규칙 「N floors」 에 걸려 「Large Factory 1 floors」 가 됨 → 붙인 꼴(「1층」 → Floor 1)로 옮겨 찾음(W37 · AUDIT-tabs-0243 15행 · OWNER-0243 7)
-  const display = (part: string) => lang === 'en' ? en(part.replace(/^(\d+) 층$/, '$1층')) ?? part : part;
+  // 실서버 층 이름은 「1층 · 마당과 배관」 처럼 「 · 」 뒤 설명이 붙음(W41 live-0953) → 조각마다 바꿈(설명은 등록 자료라 사전에 없으면 그대로)
+  const one = (x: string) => en(x.replace(/^(\d+) 층$/, '$1층')) ?? x;
+  const display = (part: string) => lang === 'en' ? part.split(' · ').map(one).join(' · ') : part;
   return [name === floor ? display(name) : `${display(name)} ${display(floor)}`, demo] as const;
 }
 function MapName({ place, b }: { place: string; b: Board }) {

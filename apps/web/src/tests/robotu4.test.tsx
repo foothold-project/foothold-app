@@ -937,6 +937,25 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     } finally { act(() => { setLang('ko'); }); s.forEach((x) => x.mockRestore()); }
   });
 
+  it('W43 영어: 실서버 꼴 층 이름 「1층 · 마당과 배관」 = 「Floor 1 · 마당과 배관」 (「1층」 이 한글로 남지 않음 · live-0953)', async () => {
+    const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+      width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+      reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
+    const tree = { items: [{ id: 's1', name: '공장 터', purpose: 'SIM', demo: false, buildings: [{ id: 'b1', site_id: 's1', name: '큰 공장', floors: [
+      { id: 'f1', building_id: 'b1', name: '1층 · 마당과 배관', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }], next_cursor: null };
+    const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 100, y: -200, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+    const s = [vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'sites').mockResolvedValue(tree as never)];
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
+    await flush(); await flush();
+    expect(text($('[data-u4-mapname]'))).toContain('큰 공장 1층 · 마당과 배관');
+    act(() => { setLang('en'); });
+    try {
+      expect(text($('[data-u4-mapname]'))).toContain('Large Factory Floor 1 · 마당과 배관');
+      expect(text($('[data-u4-mapname]'))).not.toContain('1층');
+    } finally { act(() => { setLang('ko'); }); s.forEach((x) => x.mockRestore()); }
+  });
+
   it('지도 칸: 데모 현장(sites demo) 층의 승인 판이면 시안 공장 그림 위에 시안 변환(25 + 3.5 x, 20 − 3.5 y) · 아니면 서버 판 그림', async () => {
     const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
       width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
