@@ -71,7 +71,7 @@ def _events(seeded, code):
     engine = create_engine(seeded['urls']['migrate'])
     try:
         with DBSession(engine) as db:
-            return [(e.code, e.user_id, e.at, e.message, e.message_code, e.message_params)
+            return [(e.code, e.user_id, e.at, e.message, e.message_code, e.message_params, e.data)
                     for e in db.scalars(select(Event).where(Event.code == code))]
     finally:
         engine.dispose()
@@ -143,14 +143,16 @@ def test_b_handback_is_recorded_with_who_and_when(demo, seeded):
             assert _holder(rt, rid).holder_type == 'RUN'
     rows = _wait_events(seeded, HANDBACK)
     assert len(rows) == 1, rows
-    code, user, at, message, message_code, params = rows[0]
+    code, user, at, message, message_code, params, data = rows[0]
     assert user == seeded['users']['one'] and at is not None
     assert message_code == HANDBACK and params['person'] == 'one' and params['robot']
-    assert params['robot'] in message and 'one님' in message and '실행' in message
+    assert data.get('reason') == 'manual'  # mai 18:16: the row carries why (RunHandbackReason), the web tells them apart
+    assert message.endswith(f"one님이 {params['robot']} 조종권을 실행에 돌려주었습니다.")  # the person's sentence, not AUTO
+    assert '연결이 끊겨' not in message
     # The plain «조종을 끝냈습니다» RELEASE event is not written for the same act (one row, one meaning).
     assert _events(seeded, 'RELEASE') == []
     # The lease history keeps a RELEASE row for the person, with the reason.
-    assert (seeded['users']['one'], 'run_handback') in _release_logs(seeded)
+    assert (seeded['users']['one'], 'manual') in _release_logs(seeded)
 
 
 def test_c_release_without_resume_still_latches(demo, seeded):
@@ -250,8 +252,10 @@ def test_e_other_user_or_other_connection_release_cannot_trigger_return(demo, se
                 h = _holder(rt, rid)
                 assert (h.holder_type, h.lease_id, h.actor.user) == ('USER', lease, str(seeded['users']['one']))
             assert _lease_frames(agent, before) == []
-    drain_audit(client, client.app.state.realtime)
-    assert _events(seeded, HANDBACK) == []
+            # Checked while the holder's screen is still open: closing it later is the automatic
+            # disconnect handback (RUN_HANDBACK_AUTO), not something the refused releases caused.
+            drain_audit(client, rt)
+            assert _events(seeded, HANDBACK) == []
 
 
 def test_e2_resume_with_stale_lease_does_not_open_return(demo, seeded):
@@ -282,3 +286,149 @@ def test_e2_resume_with_stale_lease_does_not_open_return(demo, seeded):
             assert _holder(rt, rid) is None and agent.run['status'] == 'PAUSED' and not agent.latched
     drain_audit(client, client.app.state.realtime)
     assert _events(seeded, HANDBACK) == []
+
+
+# -- 자동 넘김 (mai 18:16): 탭 숨김 · 화면 닫힘 · 심장 박동 끊김 (· 기간 끝) 도 RUN_HANDBACK, 까닭으로 문장을 나눈다 --
+# 사람이 놓기 단추로 = RUN_HANDBACK 「{person}님이 {robot} 조종권을 실행에 돌려주었습니다.」 (까닭 manual)
+# 자동 = message_code RUN_HANDBACK_AUTO 「연결이 끊겨 {robot} 조종권이 실행으로 돌아갔습니다.」 (까닭 hidden · disconnect
+# · heartbeat). 사건 행 data.reason 과 lease_log end_reason 이 같은 까닭 값.
+import pytest  # noqa: E402
+
+from apps.server.fh_server.leases import Actor, Arbiter  # noqa: E402
+from apps.server.fh_server.models import now  # noqa: E402
+from .test_a3_hidden_run import Clock, _going, _quiet, _unlatched  # noqa: E402
+from .test_realtime import state, take  # noqa: E402
+from .test_run_relay import demo_trial, trial  # noqa: E402,F401
+
+AUTO = '연결이 끊겨 {robot} 조종권이 실행으로 돌아갔습니다.'
+
+
+def _robot_name(seeded):
+    from apps.server.fh_server.models import Robot
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with DBSession(engine) as db:
+            return db.get(Robot, seeded['robots']['mine']).name
+    finally:
+        engine.dispose()
+
+
+def _auto_row(seeded, reason):
+    rows = _wait_events(seeded, HANDBACK)
+    assert len(rows) == 1, rows
+    code, user, at, message, message_code, params, data = rows[0]
+    assert user == seeded['users']['one'] and at is not None  # who let go stays on the row
+    assert message_code == 'RUN_HANDBACK_AUTO' and data.get('reason') == reason
+    assert message.endswith(AUTO.format(robot=_robot_name(seeded)))
+    assert _events(seeded, 'RELEASE') == []
+    assert (seeded['users']['one'], reason) in _release_logs(seeded)
+
+
+@pytest.mark.parametrize('leave,reason', [('hidden', 'hidden'), ('close', 'disconnect')])
+def test_auto_hidden_or_closed_screen_records_auto_handback(demo_trial, seeded, leave, reason):
+    rid = seeded['robots']['mine']
+    with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop')
+        with screen(demo_trial, app_token(demo_trial)) as ws:
+            lease = take(ws, ag, rid)
+            ag.send_json({**state(3, stop_ref=ag.stop_ref), 'latched': False, 'mode': 'USER'})
+            _unlatched(demo_trial, rid)
+            rt, run_id = _going(demo_trial, ag, rid)
+            if leave == 'hidden':
+                send(ws, 'hidden', rid)
+                receive(ws, 'lease', predicate=lambda x: bool(x.get('holder')) and x['holder']['holder_type'] == 'RUN')
+        _quiet(ag)
+        h = rt.arbiter.robot(str(rid)).holder
+        assert (h.holder_type, h.actor, h.lease_id) == ('RUN', None, lease)
+        drain_audit(demo_trial, rt)
+    _auto_row(seeded, reason)
+
+
+def test_auto_hidden_while_driving_paused_run_keeps_todays_rule(demo_trial, seeded):
+    """RUN 에 넘길 임무가 없으면 (멈춘 임무를 손으로 조종) 지금 규칙: lease null → STOP(screen_hidden), 사건 RELEASE."""
+    rid = seeded['robots']['mine']
+    with demo_trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop')
+        with screen(demo_trial, app_token(demo_trial)) as ws:
+            take(ws, ag, rid)
+            ag.send_json({**state(3, stop_ref=ag.stop_ref), 'latched': False, 'mode': 'USER'})
+            _unlatched(demo_trial, rid)
+            rt, _ = _going(demo_trial, ag, rid, status='PAUSED')
+            assert reply(ws, send(ws, 'hidden', rid))['ok']
+            assert receive(ag, 'lease')['lease_id'] is None
+            assert receive(ag, 'stop')['cause'] == 'screen_hidden'
+        drain_audit(demo_trial, rt)
+    assert _wait_events(seeded, 'RELEASE') and _events(seeded, HANDBACK) == []
+
+
+def _arbiter(going):
+    clock = Clock()
+    a = Arbiter(clock, lambda: 'L')
+    a.run_continues = lambda robot: going
+    owner = Actor('a', 'sa', 'ca')
+    a.take('r', owner)
+    a.state('r', True, [0, 0, 0], 1, stop_ref=1)
+    return clock, a
+
+
+def _audits(effects):
+    return [e.body for e in effects if e.target == 'audit']
+
+
+def test_auto_heartbeat_loss_records_auto_handback_and_renders(client, seeded):
+    """심장 박동 15 s 끊김: RUN 으로 넘기고 RUN_HANDBACK · 까닭 heartbeat. 그 감사 행을 서버 기록 길로 써서 문장까지 본다."""
+    clock, a = _arbiter(True)
+    clock.at += 15
+    effects = a.tick()
+    assert [e for e in effects if e.target == 'agent'] == [] and a.robot('r').holder.holder_type == 'RUN'
+    (body,) = _audits(effects)
+    assert (body['op'], body['code'], body['reason'], body['data']) == ('RELEASE', HANDBACK, 'heartbeat', {'reason': 'heartbeat'})
+    from apps.server.fh_server.realtime import Effect
+    rid = str(seeded['robots']['mine'])
+    out = client.app.state.realtime.record(Effect('audit', rid, {**body, 'user_id': str(seeded['users']['one']),
+                                                                 'session_id': None, 'at': now()}))
+    assert out['code'] == HANDBACK and out['message_code'] == 'RUN_HANDBACK_AUTO' and out['data'].get('reason') == 'heartbeat'
+    assert out['message'].endswith(AUTO.format(robot=_robot_name(seeded)))
+    assert (seeded['users']['one'], 'heartbeat') in _release_logs(seeded)
+
+
+def test_auto_period_end_records_period_handback():
+    """기간 (H1 · TODAY) 끝으로 RUN 에 넘어가면 까닭 period_end, 문장은 기간 끝 (연결은 끊기지 않았으므로)."""
+    clock, a = _arbiter(True)
+    a.robot('r').holder.until = clock.at + 1
+    clock.at += 2
+    effects = a.tick()
+    (body,) = _audits(effects)
+    assert (body['code'], body['reason'], body['data']) == (HANDBACK, 'period_end', {'reason': 'period_end'})
+
+
+@pytest.mark.parametrize('period', [False, True])
+def test_auto_heartbeat_or_period_without_running_mission_keeps_todays_rule(period):
+    clock, a = _arbiter(False)
+    if period:
+        a.robot('r').holder.until = clock.at + 1
+    clock.at += 15
+    effects = a.tick()
+    assert [e.body['t'] for e in effects if e.target == 'agent'] == ['lease', 'stop']
+    assert a.robot('r').holder is None
+    assert [b['op'] for b in _audits(effects)] == ['EXPIRE'] and all(b.get('code') != HANDBACK for b in _audits(effects))
+
+
+def test_auto_reason_variants_render_their_own_sentence():
+    from apps.server.fh_server import event_messages as M
+    from apps.contracts import messages as R
+    assert set(R.EVENT_MESSAGE_PARAMS) >= {'RUN_HANDBACK', 'RUN_HANDBACK_AUTO', 'RUN_HANDBACK_PERIOD_END'}
+    params = {'time': '14:02', 'robot': '나비', 'person': '한별'}
+    assert M.render_ko('RUN_HANDBACK', params) == '14:02 한별님이 나비 조종권을 실행에 돌려주었습니다.'
+    assert M.render_ko('RUN_HANDBACK_AUTO', params) == '14:02 연결이 끊겨 나비 조종권이 실행으로 돌아갔습니다.'
+    assert M.render_ko('RUN_HANDBACK_PERIOD_END', params) == '14:02 요청한 기간이 끝나 나비 조종권이 실행으로 돌아갔습니다.'
+
+
+def test_contract_lists_handback_reasons():
+    from typing import get_args
+    from apps.contracts import models as C
+    assert set(get_args(C.TOP['RunHandbackReason'])) == {'manual', 'hidden', 'disconnect', 'heartbeat', 'period_end'}
