@@ -358,6 +358,5 @@
 .u4 .right[data-u4-zoom] .u4-splat-toggle,.u4 .right[data-u4-zoom] .u4-splat-status{top:24px;left:auto}   /* 3DGS 는 위 줄 · 작은 지도(1560~) 왼쪽 */
 .u4 .right[data-u4-zoom] .u4-splat-toggle{right:376px}
 .u4 .right[data-u4-zoom] .u4-splat-status{right:446px}
-/* W58 큰 칸 깊이(팀장 12:01 「양쪽도 잘렸다」): 그림 · 범례를 작은 칸(위 16 + 150) 아래 · 정지 · 임무 칸(아래 16 + 96) 위에 · 어느 겹 칸에도 가리지 않게 다 보임 */
-.u4 .mapv[data-u4-big="depth"] .dv-depth{top:174px;bottom:118px;left:16px;right:16px}
-.u4 .mapv[data-u4-big="depth"] .dv-depth [data-feed-held]{top:8px}
+/* W58 큰 칸 깊이(mai 12:22): 그림은 카메라 큰 칸처럼 칸을 꽉(겹 칸은 카메라 때처럼 위에 얹음) · 범례는 그림 아래쪽 안 · 정지 단추(오른쪽 16 + 132) 왼쪽 끝 전까지 */
+.u4 .mapv[data-u4-big="depth"] .dv-depth-legend{left:auto;right:160px;transform:none}

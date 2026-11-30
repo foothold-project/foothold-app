@@ -700,6 +700,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
     expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toContain('멂 5 m');   // W58 · 팀장 12:01 범례 한 줄(옛 기대: 「멀리 5.0 m」)
     expect($('[data-u4-big="depth"] [data-sd-depth-wrap] [data-sd-depth-canvas]')).not.toBeNull();   // 다시 칠할 canvas(시험 환경은 그리기 없음 → 받은 그림 그대로)
+    // mai 12:22: 그림은 큰 칸을 꽉(겹 칸은 위에) · 범례는 그림 아래쪽 안(그림 비율 --ar 로 밑변 계산 · drive.css)
+    const wrap = $('[data-u4-big="depth"] [data-sd-depth-wrap]')!;
+    expect(wrap.parentElement!.getAttribute('data-u4-big')).toBe('depth'); expect(wrap.style.getPropertyValue('--ar')).not.toBe('');
+    expect(wrap.querySelector('[data-sd-depth-legend]')).not.toBeNull();
     expect(d.sent.length).toBe(0);   // 받기만
   });
 
