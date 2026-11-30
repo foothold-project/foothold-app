@@ -514,9 +514,17 @@ class OnboardRuntime(MappingRuntime):
                 and self.save_requested is None and not self.services_disconnected
                 and not self.services_fault
                 and self.core.session_id and self.core.status not in ('SAVED','CANCELLED','FAILED')):
-            if self.services.pointlio_restarted:
+            if (not self.services.onboard_glim and self.services.status=='STARTED'
+                    and (self.services.pointlio_restarted or not self.services.pointlio_active)):
+                # Server GLIM: Point-LIO is the live view only. Its crash or restart
+                # freezes live accumulation but never ends the raw bag.
+                if self.input_wait_since is None:
+                    self.input_wait_since=self.now()
+                self.problem('POINTLIO_RESTARTING','위치 추정 재시작 중 · 원본 녹화는 계속')
+            elif self.services.pointlio_restarted:
                 self.services_fault='위치 계산이 다시 시작되어 기준을 확인할 수 없습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
-            elif self.pointlio.error or self.services.status!='STARTED' or not self.services.glim_ready():
+            elif (self.pointlio.error and self.services.onboard_glim or self.services.status!='STARTED'
+                    or not self.services.glim_ready()):
                 self.services_fault=self.services_fault or self.pointlio.error or self.services.start_error or (
                     '지도 기록이 꺼졌습니다. 받은 자료를 저장하거나 새로 시작해 주세요.')
             elif not self.services.receiving_ready():
@@ -527,12 +535,17 @@ class OnboardRuntime(MappingRuntime):
                 pose=self.pointlio.state[0]
                 if (pose is not None and self.core.last_pose is not None
                         and math.dist(pose[2],self.core.last_pose)>MAX_POSITION_JUMP_M):
+                    if not self.services.onboard_glim:
+                        # Live frame changed; keep the raw bag, keep live accumulation frozen.
+                        self.problem('POINTLIO_RESTARTING','위치 기준이 바뀌었습니다 · 원본 녹화는 계속')
+                        return
                     self.services_fault='위치 기준이 바뀌었습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
                 else:
                     self.input_wait_since=None
                     self.core.error_code=self.core.reason=None
                     self.phase,self.core.status=('STARTED','RUNNING') if self.core.cells else ('START_REQUESTED','STARTING')
-            if self.input_wait_since is not None and self.now()-self.input_wait_since>=POINTLIO_WAIT_SECONDS:
+            if (self.services.onboard_glim and self.input_wait_since is not None
+                    and self.now()-self.input_wait_since>=POINTLIO_WAIT_SECONDS):
                 self.services_fault=self.services_fault or '위치 자료를 30초 동안 받지 못했습니다. 받은 자료를 저장하거나 새로 시작해 주세요.'
         if self.services_fault and self.save_requested is None and self.core.status not in ('SAVED','CANCELLED','FAILED'):
             if self.core.error_code!='MAPPING_SERVICES_UNAVAILABLE':

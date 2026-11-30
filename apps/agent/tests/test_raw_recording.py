@@ -237,19 +237,118 @@ def test_existing_services_are_never_enough_to_start_a_bag(recorder, owned):
     assert rec.snapshot()['cause']=='services_not_owned' and not lane.calls and not lane.signals
 
 
+def real_services(onboard_glim):
+    from foothold_agent.mapping.services import Services
+    services=Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED':'true',
+                       'FH_MAPPING_ONBOARD_GLIM':'true' if onboard_glim else 'false'},lambda:True,fresh=lambda:True)
+    services.status,services.pointlio_active='STARTED',True
+    if onboard_glim:services.owned={services.glim}
+    return services
+
+
+@pytest.mark.parametrize('onboard_glim',[True,False],ids=['onboard-glim','server-glim'])
 @pytest.mark.parametrize('when',['before-start','recording'])
-def test_pointlio_health_is_required_for_raw_recording(recorder,when):
+def test_pointlio_health_is_required_for_raw_recording(recorder,when,onboard_glim):
+    # Onboard GLIM needs Point-LIO; server GLIM rebuilds from the raw bag, so a
+    # Point-LIO crash or stale output never skips or ends the raw recording.
     rec,lane,_=recorder
-    if when=='before-start':rec.services.pointlio_ok=False
+    rec.services=services=real_services(onboard_glim)
+    def pointlio_down():
+        services.pointlio_active,services.fresh=False,lambda:False
+    if when=='before-start':pointlio_down()
     rec.start(str(uuid4()))
     if when=='recording':
         wait_for(lambda:rec.snapshot()['status']=='RECORDING')
-        rec.services.pointlio_ok=False
-        wait_for(lambda:rec.snapshot()['status']=='STOPPED')
-        assert len(lane.signals)==1 and rec.snapshot()['cause']=='services_ended'
-    else:
+        pointlio_down()
+        if onboard_glim:
+            wait_for(lambda:rec.snapshot()['status']=='STOPPED')
+            assert len(lane.signals)==1 and rec.snapshot()['cause']=='services_ended'
+        else:
+            time.sleep(.1)
+            assert rec.snapshot()['status']=='RECORDING' and not lane.signals
+    elif onboard_glim:
         wait_for(lambda:rec.snapshot()['status']=='SKIPPED')
         assert rec.snapshot()['cause']=='services_not_owned' and not lane.calls
+    else:
+        wait_for(lambda:rec.snapshot()['status']=='RECORDING')
+        assert len(lane.calls)==1
+
+
+def pointlio_lane():
+    from test_slam_mapping import service_fake
+    calls=[]
+    return calls,service_fake(lambda action,name:calls.append((action,name)) or (3 if action=='is-active' else 0))
+
+
+@pytest.mark.parametrize('outcome',['fresh-later','never-fresh','cancelled'])
+def test_service_start_waits_bounded_for_pointlio_freshness(outcome):
+    from foothold_agent.mapping.services import Services
+    fresh=NS(value=False)
+    calls,run=pointlio_lane()
+    services=Services({'FH_MAPPING_SERVICE_CONTROL_ENABLED':'true','FH_MAPPING_ONBOARD_GLIM':'false'},
+                      lambda:True,run=run,fresh=lambda:fresh.value)
+    services.start_wait=.4
+    try:
+        started=time.monotonic()
+        assert services.start() and services.status=='STARTING'
+        if outcome=='fresh-later':
+            time.sleep(.15);fresh.value=True
+            wait_for(lambda:services.status=='STARTED')
+        elif outcome=='never-fresh':
+            wait_for(lambda:not services.starting and services.status in ('UNKNOWN','STOPPED'))
+            assert time.monotonic()-started>=.4
+            assert services.start_error=='실시간 위치와 점 자료가 끊겼습니다. 센서 상태를 확인해 주세요.'
+        else:
+            time.sleep(.1);services.stop()
+            wait_for(lambda:not services.starting and services.status!='STARTING')
+            assert services.status!='STARTED' and time.monotonic()-started<.4
+    finally:
+        services.close()
+        if services.thread:services.thread.join(2)
+
+
+def test_pointlio_start_wait_defaults_to_ten_seconds_and_is_bounded():
+    from foothold_agent.mapping.services import Services
+    assert Services({},lambda:True).start_wait==10
+    assert Services({'FH_MAPPING_POINTLIO_START_WAIT_S':'2.5'},lambda:True).start_wait==2.5
+    for bad in ('-1','nan','999','x'):
+        assert Services({'FH_MAPPING_POINTLIO_START_WAIT_S':bad},lambda:True).start_wait==10
+
+
+@pytest.mark.parametrize('failure',['restarted','down','stale'])
+def test_server_glim_session_keeps_raw_recording_and_reports_pointlio_restarting(tmp_path,failure):
+    lane = ProcessLane()
+    rt = runtime(tmp_path, service_run=lambda action, name:3 if action=='is-active' else 0)
+    rt.env.update(FH_MAPPING_SERVICE_CONTROL_ENABLED='true', FH_MAPPING_RAW_RECORD_ENABLED='true',
+                  FH_MAPPING_ONBOARD_GLIM='false', FH_MAPPING_RAW_RECORD_DIR=str(tmp_path/'sessions'))
+    rt.raw.popen, rt.raw.killpg = lane.popen, lane.killpg
+    rt.raw.disk_usage = lambda _:NS(free=MIN_FREE_BYTES)
+    rt.raw.poll_interval = .005
+    try:
+        rt.online = True
+        rt.command(command());rt.step()
+        wait_for(lambda:rt.raw.snapshot()['status']=='RECORDING')
+        if failure=='restarted':rt.services.pointlio_restarted=True
+        elif failure=='down':
+            rt.services.run=lambda action,name:3 if action=='is-active' else 'InvocationID='+'1'*32
+            rt.services.pointlio_active=False
+        else:rt.services.fresh=lambda:False
+        rt.input_wait_since=None
+        rt.now=lambda:time.monotonic()+60  # far past the 30 s input wait
+        for _ in range(3):rt.step()
+        time.sleep(.05)
+        assert rt.raw.snapshot()['status']=='RECORDING' and not lane.signals
+        assert rt.services_fault is None and rt.services.status=='STARTED'
+        # A crash/restart is named; plain stale output keeps the existing waiting code.
+        code='MAPPING_INPUT_WAITING' if failure=='stale' else 'POINTLIO_RESTARTING'
+        assert rt.core.error_code==code and not rt.core.cells
+        body=rt.report_body()[0]
+        assert body['error_code']==code and '원본 녹화 켜짐' in body['reason']
+    finally:
+        rt.close()
+        if rt.raw.thread:rt.raw.thread.join(2)
+        if rt.services.thread:rt.services.thread.join(2)
+        rt.io.shutdown(wait=True)
 
 
 def test_cancel_during_service_start_never_launches(recorder):

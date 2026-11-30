@@ -26,6 +26,7 @@ def always_on_runtime(tmp_path):
         return 0
     rt=runtime(tmp_path,now=lambda:clock.t,service_run=run,real_health=True)
     rt.env['FH_MAPPING_SERVICE_CONTROL_ENABLED']='true'
+    rt.services.start_wait=.1  # bounded start wait is covered in test_raw_recording; keep fail-fast here
     rt.online=True
     return rt,clock,active,calls
 
