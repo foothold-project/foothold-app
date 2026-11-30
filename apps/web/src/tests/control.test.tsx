@@ -268,8 +268,7 @@ describe('관제 탭', () => {
     expect($('[data-picked] [data-fake-block]').getAttribute('aria-disabled')).toBe('true');
     const hash = location.hash;
     act(() => { f1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(location.hash).toBe(hash);   // 로봇 탭(쓰기 단추)으로 가지 않음(W103: 타일 더블 클릭 = 관제 지도 보기)
-    fleetView.v = 'tiles';
+    expect(location.hash).toBe(hash);   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 가지 않음
     expect(robot.mock.calls.some(([id]) => String(id).startsWith('fake-'))).toBe(false);   // 상세 GET 도 묻지 않음
     expect(fakeRobots(20, EIGHT)).toHaveLength(12); expect(fakeRobots(10, TWENTY)).toHaveLength(0);
     act(() => root!.unmount()); root = null; box.remove();
@@ -652,7 +651,7 @@ describe('관제 탭', () => {
     expect(tile('g7').getAttribute('aria-pressed')).toBe('true');
     expect(tile('g7').classList.contains('sel')).toBe(true);
     expect($('[data-picked] .ttl').textContent).toBe('K-08');
-    expect($('[data-picked]').textContent).toContain('두 번 누르면 지도 보기');
+    expect($('[data-picked]').textContent).toContain('두 번 누르면 로봇 탭');
     click(tile('g7')); later();
     expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('');
     expect(location.hash).toBe('#/control');
@@ -663,7 +662,7 @@ describe('관제 탭', () => {
     click(tile('g7')); click(tile('g6'));
     expect(tile('g6').dataset.sel).toBe('true'); expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('g6');
   });
-  it('타일 더블클릭 = 관제 지도 보기(그 로봇 골라짐 · 그 로봇으로 다가감 · W103 팀장 20:18) · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
+  it('타일 더블클릭 = 로봇 탭(c35760c6 · 팀장 22:22 되돌림) · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const already of [false, true]) {
       fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
@@ -673,9 +672,9 @@ describe('관제 탭', () => {
       expect(tile('g7').dataset.sel).toBe('true');   // dblclick 직전: 고른 채
       act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); });
       later(); off();
-      expect(location.hash).toBe('#/control'); expect($('main.u5').dataset.view).toBe('map');
-      expect($('.u5 .big')!.getAttribute('data-focus')).toBe('g7'); expect(controlPick.get()).toBe('g7');
-      expect(seen).not.toContain('');   // 넘어가기 전 «골랐다 → 풀렸다» 없음 · 지도 보기에서도 고른 채
+      expect(location.hash).toBe('#/fleet'); expect($('main.u5')).toBeNull();   // 관제 지도 보기로 가지 않음
+      expect(seen.slice(0, seen.indexOf('') < 0 ? seen.length : seen.indexOf(''))).toEqual(already ? [] : ['g7']);   // 넘어가기 전 «골랐다 → 풀렸다» 없음
+      expect(seen.filter((x) => x === '').length).toBeLessThanOrEqual(1);   // 비움은 탭을 떠날 때 한 번뿐
       act(() => root?.unmount()); box.remove();
     }
     vi.useRealTimers();
@@ -833,10 +832,10 @@ describe('관제 탭', () => {
     });
   });
 
-  it('타일 dblclick = 지도 보기(W103) · 선택 칸 «로봇 탭에서 열기» 는 로봇 탭 그대로', () => {
+  it('타일 dblclick = 로봇 탭 · 선택 칸 «로봇 탭에서 열기» 도 같음 (팀장 22:22)', () => {
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(location.hash).not.toBe('#/fleet'); expect($('main.u5').dataset.view).toBe('map'); expect($('.u5 .big')!.getAttribute('data-focus')).toBe('g7');
+    expect(location.hash).toBe('#/fleet');
     act(() => root?.unmount()); box.remove();
     fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
     act(() => { tile('g6').click(); });

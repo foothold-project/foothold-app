@@ -272,7 +272,7 @@ export function Control(c: Ctx) {
           <div className="fh-row"><h2 className="fh-grow">작은 지도</h2><span className="lbl">점 = 로봇 · 고리 = 고른 로봇</span></div>
           <Guard>{floors(<SmallMap robots={tiles} sel={sel} places={places} cancel={c.cancel} />)}</Guard>
           {picked ? <div className="fh-row" data-picked><b className="fh-grow">{picked.name}</b><button type="button" className="btn" onClick={() => open(picked.id)}>로봇 탭에서 보기</button></div>
-            : <p className="lv-note">타일을 한 번 누르면 지도에서 강조, 두 번 누르면 지도 보기.</p>}
+            : <p className="lv-note">타일을 한 번 누르면 지도에서 강조, 두 번 누르면 로봇 탭이 열립니다.</p>}
         </section>
           : <section className="lv-card ct-list" aria-label="로봇 목록(지도 보기)"><ul className="fh-list">{tiles.map((x) => <li key={x.id}>
             <button type="button" aria-pressed={x.id === sel} onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
