@@ -403,3 +403,42 @@ def test_real_relocalizer_other_version_is_map_mismatch(g):
     anchored(g)
     goal(g, 4., 8., frame='map', map_version_id=GID, floor_id=GID)
     assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'MAP_MISMATCH')
+
+
+# ---- mai 01:27 (1) 후보: 예전 비례 식 그대로 · 한도로 자르기만 (출력에는 아직 잇지 않음) ----
+
+def old_runner_velocity(mode, error, dist_vx):
+    """scenario.js runner 의 찍은 목표 한 걸음 (시험 쪽 사본, mobile/sim/scenario.js 77~130 줄 식):
+    |err| < .4 면 앞으로 max_vx, wz = clamp(1.5 * err, max_wz). START 는 걸으며 돌기 ±1 · 속도 .3..8."""
+    forward = abs(error) < .4
+    vx = dist_vx if forward else 0
+    wz = max(-.6, min(.6, 1.5 * error))
+    if mode == 'start' and vx:
+        wz = max(-1, min(1, wz))
+        vx = vx if abs(wz) < .2 else min(dist_vx, max(.3, min(.8, vx)))
+    return [vx, 0, wz]
+
+
+@pytest.mark.parametrize('mode', ['factory', 'start'])
+def test_clip_keeps_the_old_proportional_formula_inside_the_limits(mode):
+    from foothold_agent.go2_direct.goal import clip
+    from foothold_agent.mujoco_bridge.route import GoalFollower
+    rows = inside = 0
+    for k in range(-60, 61):
+        error = k * math.pi / 60  # 목표 방향 오차 -pi..pi
+        f = GoalFollower(mode)
+        f.start([(math.cos(error) * 5, math.sin(error) * 5)], (0., 0.))
+        out = f._tick((0., 0., 0.), math.inf, POLICY_DT_)  # 예전 runner 한 걸음 (slew 앞 값)
+        assert out[0] == 'velocity'
+        old = old_runner_velocity(mode, error, f.max_vx)
+        assert out[1] == pytest.approx(old)  # GoalFollower 가 예전 식 그대로
+        got = clip(out[1])
+        assert got == pytest.approx((min(1.5, old[0]), 0, max(-.5, min(.5, old[2]))))
+        rows += 1
+        if abs(old[2]) <= .5 and old[0] <= 1.5:
+            inside += 1
+            assert got == pytest.approx(tuple(old))  # 한도 안이면 예전 값 그대로 (반올림 없음)
+    assert rows == 121 and inside > 0
+
+
+POLICY_DT_ = .02

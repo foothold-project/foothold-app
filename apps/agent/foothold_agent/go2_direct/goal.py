@@ -40,6 +40,14 @@ def quantize(velocity):
     return (forward, 0., turn)
 
 
+def clip(velocity):
+    """mai 01:27 결정 (1) 후보: 예전 runner 의 비례 속도를 그대로 두고 명령표 한도 (앞 0..1.5 · 회전 ±.5) 로 자르기만.
+    아직 출력에 잇지 않는다: 이 값은 SERVER_ALLOWED 정확한 표 밖이라 Core 투영 (server.project_velocity) 과
+    sink 서버 출력 검사가 거절한다. 그 검사를 바꿀지는 mai 결정 뒤 (조정 세션 01:28)."""
+    vx, _, wz = velocity
+    return (min(FORWARD, max(0., float(vx))), 0., max(-TURN, min(TURN, float(wz))))
+
+
 def odom_pose(snapshot):
     """(x, y, yaw) 또는 None: 신선한 sportmodestate position 과 lowstate quaternion (w, x, y, z)."""
     position, q = snapshot.get('position'), snapshot.get('quaternion')
