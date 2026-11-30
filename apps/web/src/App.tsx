@@ -18,7 +18,7 @@ import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleet
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip, chipCut } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopLatched, stopWaiting, useBandSlot, useDepthCtl, useStopSwap } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopLatched, stopWaiting, useBandSlot, useCheckOpen, useDepthCtl, useStopSwap, CHECK_MENU } from './drive';
 import { LATCH_LINE } from './stopcopy';
 /** 머리줄 조종 칩 로봇(W133 · mai 03:56): 내 조종권 + 서버 끊김으로 화면에서 비운 조종권(cutWhy link · 끊긴 동안만). 끊김은 서 있기만 · 같은 사람이 다시 붙으면 계속이라 칩은 회색으로 남김 */
 const chipPool = <R extends { id: string }>(pool: R[]) => pool.filter((r) => { const l = rt.get(r.id); return !!l.lease || (l.cutWhy === 'link' && rt.link().at !== 'open'); });
@@ -256,7 +256,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
   useOneMenu();
-  const bandSlot = useBandSlot(), tall = usePortrait(), stopSwap = useStopSwap(), depth = useDepthCtl();
+  const bandSlot = useBandSlot(), tall = usePortrait(), stopSwap = useStopSwap(), depth = useDepthCtl(), checkOpen = useCheckOpen();
   // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx). 탭에 마우스를 올리거나 누르면 그 탭 화면을 먼저,
   // 데이터 절약 · 느린 망이면 시간 맞춘 미리 받기 없이 그때만(11-29 빈 칸 측정 뒤)
   useEffect(() => {
@@ -565,7 +565,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         ? <summary aria-label="설정 · 더 보기"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg></summary>
         : <summary aria-label="더 보기">메뉴</summary>}   {/* mai 12:28 · MOB 14:20 사진: 「⋯」 단추 대신 글 (옛: ⋯) */}
         <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) · 「조종 끝내기」 는 이 하나(mai 17:22 결정 7) */}
-          {u1 && depth && <button type="button" className="btn" aria-pressed={depth.on} data-menu-depth onClick={(e) => shut(e, depth.flip)}>{depth.on ? '카메라 보기' : '깊이 보기'}</button>}{/* 깊이 보기는 오른쪽 줄이 아니라 ⋯ 안(mai 17:22 결정 7 · 조종 중 큰 보기만 바꿈) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
+          {u1 && depth && <button type="button" className="btn" aria-pressed={depth.on} data-menu-depth onClick={(e) => shut(e, depth.flip)}>{depth.on ? '카메라 보기' : '깊이 보기'}</button>}{/* 깊이 보기는 오른쪽 줄이 아니라 ⋯ 안(mai 17:22 결정 7 · 조종 중 큰 보기만 바꿈) */}
+          {u1 && checkOpen && <button type="button" className="btn" data-menu-check onClick={(e) => shut(e, checkOpen)}>{CHECK_MENU}</button>}{/* 시안 u2_4 순서 점검(W90 PhoneCheck) · 끊김 띠 단추가 PC 와 같은 「다시 연결」 이 되어 입구를 ⋯ 로(W150 · 팀장 02:55 잘된 부분 유지) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
           : !installed() && <p className="lbl" data-full-tip>공유 → 홈 화면에 추가를 누른 뒤 그 아이콘으로 열면 주소창 없이 넓게 보입니다.</p>}
           {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan('pick'); }} />}
           {/* 시안 u1 에 입구가 없는 것(W78 · 시안에 없음 · 남김): 로봇 목록(다른 로봇 · 새 로봇 연결 · 조종권 요청) · 기록 · 설정 · 로그아웃 */}

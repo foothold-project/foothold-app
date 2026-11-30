@@ -56,7 +56,8 @@ export function ScanNextDlg({ robot, pick, close }: { robot: Robot | null; pick?
     {pick}
     {line && <p className="u142-line" role="status" data-scan-ask>{line}</p>}
     <div className="bts">{close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
-      {n.acts.map((a) => (a.href ? <a key={a.k} className="dpri" href={a.href} data-scan-act={a.k}>{a.label}</a>
+      {/* 주소 단추도 button.dpri(옆 「닫기」 와 같은 .dlg .bts button 꼴 · 높이 44 · W150: a.dpri 는 밑줄 글로 깨짐) · 같은 주소 길 */}
+      {n.acts.map((a) => (a.href ? <button key={a.k} type="button" className="dpri" onClick={() => { location.hash = a.href!; }} data-scan-act={a.k}>{a.label}</button>
         : <button key={a.k} type="button" className="dpri" onClick={a.go} data-scan-act={a.k}>{a.label}</button>))}</div>
   </div>;
 }

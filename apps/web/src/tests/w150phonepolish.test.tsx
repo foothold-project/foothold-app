@@ -128,6 +128,18 @@ describe('W150 (1) 고르기 칸 「로봇 연결」 단추 꼴', () => {
     expect(location.hash).toBe('#/drive');
     expect(posts()).toEqual([]);
   });
+
+  it('실기 아님 칸(겹 안 ScanNextDlg) 「로봇 연결」 도 button.dpri · 누르면 주소 #/drive', async () => {
+    await draw(<ScanOver user={LEE} robot={K01({ sim: true } as Partial<Robot>)} robots={[K01({ sim: true } as Partial<Robot>)]} picked close={() => {}} />);
+    const add = $('[data-scan-next] [data-scan-act="add"]')!;
+    expect(add.tagName).toBe('BUTTON');
+    expect(add.className).toBe('dpri');
+    expect(add.closest('.bts')).not.toBeNull();
+    expect(box.querySelector('[data-scan-next] a')).toBeNull();
+    location.hash = '';
+    await click(add);
+    expect(location.hash).toBe('#/drive');
+  });
 });
 
 describe('W150 (2) 알림 한 자리 · 한 줄', () => {
@@ -234,5 +246,21 @@ describe('W150 (5) 폰 서버 끊김 띠 단추 = PC 와 같은 「다시 연결
     const n = FakeWS.all.length;
     await click(bts[0]);
     expect(FakeWS.all.length).toBe(n + 1);
+    expect($('[data-u1-check]')).toBeNull();   // 「다시 연결」 은 점검 화면을 열지 않음(입구는 ⋯)
+  });
+
+  it('순서 점검(시안 u2_4 · PhoneCheck) 입구 = ⋯ 메뉴 「순서 점검」 · ‹ 로 닫힘 · 정지 그대로(팀장 02:55 잘된 부분 유지)', async () => {
+    vi.spyOn(api, 'slam').mockResolvedValue(null as never);
+    await phone();
+    act(() => { box.querySelector<HTMLElement>('details.fh-more > summary')!.click(); });
+    const item = [...box.querySelectorAll('details.fh-more .card button')].find((x) => x.textContent === '순서 점검')!;
+    expect(item).toBeTruthy();
+    expect(item.hasAttribute('data-menu-check')).toBe(true);
+    await click(item);
+    const chk = $('[data-u1-check] [data-pair="check"]')!;
+    expect(chk.getAttribute('aria-label')).toBe('Go2-7 순서 점검');
+    expect($<HTMLButtonElement>('[data-stop]')!.disabled).toBe(false);
+    await click(chk.querySelector('button.bk')!);
+    expect($('[data-u1-check]')).toBeNull();
   });
 });

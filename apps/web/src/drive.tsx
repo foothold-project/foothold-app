@@ -14,6 +14,7 @@ import { Nearby } from './nearby';
 import { AddRobot, ManageRobot } from './pairing';
 import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
+import { PhoneCheck } from './screens/phonepair';
 import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
@@ -87,6 +88,13 @@ let depthCtl: DepthCtl | null = null;
 const depthSubs = new Set<() => void>();
 const setDepthCtl = (v: DepthCtl | null) => { if (v !== depthCtl) { depthCtl = v; depthSubs.forEach((f) => f()); } };
 export const useDepthCtl = () => useSyncExternalStore((f) => { depthSubs.add(f); return () => { depthSubs.delete(f); }; }, () => depthCtl);
+/** 폰 u1 순서 점검(시안 u2_4 · W90 PhoneCheck): App ⋯ 메뉴 「순서 점검」 이 조종 화면 위 점검 겹을 연다(W150 · 끊김 띠 단추는 PC 와 같은 「다시 연결」 이 되어 입구를 ⋯ 로 옮김).
+ *  null = 조종 화면이 없음(메뉴에 없음) */
+let checkOpen: (() => void) | null = null;
+const checkSubs = new Set<() => void>();
+const setCheckOpen = (v: (() => void) | null) => { if (v !== checkOpen) { checkOpen = v; checkSubs.forEach((f) => f()); } };
+export const useCheckOpen = () => useSyncExternalStore((f) => { checkSubs.add(f); return () => { checkSubs.delete(f); }; }, () => checkOpen);
+export const CHECK_MENU = '순서 점검';
 /** Damping 첫 누름 안내(시안 u1_3 위 줄 빨간 띠) · Damp 뒤 엎드림(시안 u1_5 노란 띠) · 리모컨 우선(시안 u1_9 노란 띠) */
 export const DAMP_HINT = '한 번 더 누르면 엎드려 힘을 뺍니다';
 /** 조종권 없이 모드를 고른 뒤(시안 u1_14 확인 창 → 조종권 요청) 조종권을 받지 못함(mai 17:22 결정 3 · 위 줄 띠) */
@@ -304,6 +312,8 @@ function Screen(c: Ctx) {
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
+  const [check, setCheck] = useState(false);   // 시안 u2_4 「순서 점검」(W90 PhoneCheck) · 입구 = App ⋯ 메뉴(useCheckOpen · W150)
+  useEffect(() => { const f = () => setCheck(true); setCheckOpen(f); return () => setCheckOpen(null); }, []);
   const [view, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');   // 큰 보기: 카메라 ↔ 지도(시안 u1_2 「지도로」). 깊이는 오른쪽 줄이 아니라 ⋯ 메뉴 「깊이 보기」(mai 17:22 결정 7 · useDepthCtl)
   // 임무 전에도 「지도로」 는 시안 u1_2 그대로(mai 17:22 결정 2 · 시안이 W48 팀장 11:02 「임무 전은 지도 탭을 뺀다」 보다 먼저). 임무 없는 큰 지도는 있는 판만, 없으면 「지도 없음」(useHomeMap · mapNone)
   const scanLive = useScanLive(r.id);   // 몰며 스캔 겹이 스캔 중(시안 u14_2 칩 「지도 스캔 중」 · 「지도로」)
@@ -749,6 +759,7 @@ function Screen(c: Ctx) {
         {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {u1}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
+        {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
         {q && <TakeoverAsk id="dv-ask-t" chief={approvalRoute(q.route)} title={approvalRoute(q.route) ? chiefAsk(q, r.name) : `${q.name || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
           left={secs(q.until, now)} bar={(Math.max(0, q.until - now) / q.ms) * 100}
           give={pointerOnly(() => rt.respond(r.id, true))} keep={pointerOnly(() => rt.respond(r.id, false))} />}
