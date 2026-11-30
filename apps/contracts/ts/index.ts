@@ -977,6 +977,25 @@ export interface LoginResponse {
   refresh_token: string | null;
 }
 
+export interface MapAlignment {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
+  alignment_id: string;
+  set_by: string;
+  set_at: string;
+}
+
+export interface MapAlignmentSet {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
+}
+
 export interface MapBuilding {
   archived_at?: string | null;
   sim_world_id?: string | null;
