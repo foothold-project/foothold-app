@@ -172,10 +172,12 @@ describe('계정(u9_1)', () => {
 });
 
 describe('조작 키 표(u9_7)는 실제 키 배치', () => {
-  it('teleop KEYMAP 의 키가 모두 표에 있고 뜻이 같다 · Space 정지 · Shift+1~4', () => {
+  it('teleop KEYMAP 의 키가 W · S 말고 모두 표에 있고 뜻이 같다 · Space 정지 · Shift+1~4', () => {
     const rows = [...u9src.matchAll(/data-keys="([^"]+)"[^]*?<div>([^<]+)</g)].map((m) => [m[1].split(' '), m[2]] as const);
     const MEAN: Record<string, string> = { forward: '앞으로', back: '뒤로', left: '옆걸음', right: '옆걸음', turn_left: '돌기', turn_right: '돌기' };
-    for (const [code, k] of Object.entries(KEYMAP)) expect(rows.find(([cs]) => cs.includes(code))?.[1]).toBe(MEAN[k]);
+    // R15(mai 12/01): 이동은 방향키만 적는다(로봇 탭 키 안내 「방향키 이동」 과 같게) · W · S 는 표에 없음
+    for (const [code, k] of Object.entries(KEYMAP)) expect(rows.find(([cs]) => cs.includes(code))?.[1]).toBe(code === 'KeyW' || code === 'KeyS' ? undefined : MEAN[k]);
+    expect(u9src).not.toMatch(/<kbd>[WS]<\/kbd>/);
     expect(u9src).toContain('<kbd>Space</kbd>'); expect(u9src).not.toContain('아직 막혀 있습니다');
   });
 });
@@ -288,7 +290,7 @@ describe('시안 그림이 없는 묶음', () => {
     serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, page);
     expect(box.querySelector('.u9-legacy, .lv-card, .fh-field, .fh-form, .st-card, .proto.u9 .btn')).toBeNull();
-    const inputs = [...box.querySelectorAll<HTMLInputElement>('.proto.u9 > .pane input[name]')];
+    const inputs = [...box.querySelectorAll<HTMLInputElement>('.proto.u9 .pane input[name]')];
     expect(inputs.length).toBeGreaterThan(0);
     for (const i of inputs) expect(i.closest('.rw'), i.name).not.toBeNull();
     for (const b of [...box.querySelectorAll('.proto.u9 button[type="submit"]')]) { expect(b.classList.contains('btnp')).toBe(true); expect(b.closest('.ph')).not.toBeNull(); }
@@ -633,5 +635,46 @@ describe('조작 · 이 입력 끄기', () => {
   it('사용자 표 잠긴 계정 숨김 글 영어', () => {
     expect(en('잠긴 계정 5 개 숨김')).toBe('5 locked accounts hidden');
     expect(en('잠긴 계정 1 개 숨김')).toBe('1 locked account hidden');
+  });
+});
+
+// W125(12/01): 팀장 P1 · P4 · R15 · M10
+describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
+  const SIM = (id: string, name: string, owner: { id: string; display_name: string } | null) => ({ id, name, model: 'go2', simulation: true, demo: false, owner, server_drive_allowed: true });
+  it('로봇: 서버가 안 준 값은 회색 「없음」 하나(까닭 글 · « » 없음) · 막대는 「없음」 · 대답 소리도 「없음」', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, lease_request_timeout_s: 10 } }, 'GET /robots': list([]), 'GET /events': list([]) });
+    await open(ADMIN, 'robot');
+    const t = box.textContent!;
+    for (const bad of ['«', '»', '값을 받지 못했습니다', '서버에 대답 소리 출력 설정이 없습니다', '값은 총괄만 바꿉니다', '모든 모델의 기본값입니다']) expect(t, bad).not.toContain(bad);
+    expect(pane('시뮬 값').querySelectorAll('input[type="range"]')).toHaveLength(0);
+    expect(texts('[data-none]', pane('시뮬 값')).every((x) => x === '없음')).toBe(true);
+    expect(texts('[data-none]', pane('시뮬 로봇 · 대답 소리'))).toEqual(['없음', '없음']);   // 시뮬 로봇 없음 · 대답 소리 없음
+    expect(box.querySelector<HTMLInputElement>('input[name="sim_key_vx"]')!.placeholder).toBe('없음');
+  });
+  it('M10: 사용자가 넣은 이름(담당자 · 로봇)은 영어 판에서 번역하지 않는다(translate="no")', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list([SIM('s1', '정지', { id: 'u-a', display_name: '총괄' }), SIM('s2', 'K-2', null)]), 'GET /events': list([]) });
+    await open(ADMIN, 'robot');
+    const rows = [...pane('시뮬 로봇 · 대답 소리').querySelectorAll('.u9-pickrow')];
+    expect(rows[0].querySelector('b')!.getAttribute('translate')).toBe('no');
+    expect([...rows[0].querySelectorAll('[translate="no"]')].map((e) => e.textContent)).toEqual(['정지', '총괄']);
+    expect(rows[1].querySelector('.mu2:not([translate])')!.textContent).toBe('담당 없음');   // 고정 글은 번역됨
+  });
+  it('P4: 음성 칸은 「움직이는 말은 바로 실행」 · 확인 뒤 실행 글 없음', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: {} } });
+    await open(ADMIN, 'controls');
+    expect(pane('음성').textContent).toContain('움직이는 말은 바로 실행');
+    expect(pane('음성').textContent).not.toContain('알림창에 한 번 보인 뒤');
+    expect(en('움직이는 말은 바로 실행 · 비상 정지는 단추로')).toBe('Move commands run at once · emergency stop by button');
+  });
+  it('안전 · 기록과 클립: 옆 칸이 한 줄(같은 묶음 · 같은 높이) · 고정 명령은 보기만 줄', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { real_max_vx: 1.5, clip_retention_days: null } }, 'GET /events': list([]) });
+    await open(ADMIN, 'safety');
+    expect(pane('속도 제한').parentElement).toBe(pane('고정 안전값').parentElement);
+    expect(pane('고정 안전값').querySelector('[data-u9-viewonly]')!.textContent).toBe('보기만');
+    expect(texts('[data-u9-real-table] .rw div')).toEqual(['앞뒤', '옆걸음', '돌기', '최고 속도까지', '떼면 멈춤']);
+    act(() => root?.unmount()); root = null; box.remove();
+    await open(ADMIN, 'clip');
+    expect(pane('클립 보관 기간').parentElement).toBe(pane('기록에서 클립 보기').parentElement);
+    expect(texts('[data-later] [data-none]')).toEqual(['없음']);
   });
 });

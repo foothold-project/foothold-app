@@ -125,7 +125,7 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
       <div>비밀번호<small data-u9-pw-at>{pwAt ? `${md(pwAt.at)} 에 바꿈` : evs.v || evs.err ? NO : ''}</small></div>
       <div className="r"><button type="button" className="btns sb" id="go-pw" onClick={openPw}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>비밀번호 바꾸기</button></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></svg>
-      <div>이름 표시<small>다른 사람 화면에는 「{user.name}」 로 보입니다</small></div>
+      <div>이름 표시<small>다른 사람 화면에는 「<span translate="no">{user.name}</span>」 로 보입니다</small></div>
       <div className="r"><button type="button" className="btns sb" id="go-name" onClick={() => setNaming(true)}>이름 바꾸기</button></div></div>
     <div className="rw"><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /></svg>
       <div>로그아웃<small>이 PC 에서만 로그아웃됩니다</small></div>
@@ -158,7 +158,7 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
     {rows.err && <Why>{rows.err}</Why>}
     {rows.v && !list.length && <Why>로그인한 기기가 없습니다.</Why>}
     {list.slice(at * DEV_PER(), at * DEV_PER() + DEV_PER()).map(({ u, x }) => <div key={x.id} className="rw" style={{minHeight:"76px"}} data-u9-dev><span className="av2">{x.client === 'web' ? pc : phone}</span>
-      <div>{x.client === 'web' ? 'PC' : '폰'} · {u.display_name}<small>{when(x.last_seen_at)}</small></div>
+      <div>{x.client === 'web' ? 'PC' : '폰'} · <span translate="no">{u.display_name}</span><small>{when(x.last_seen_at)}</small></div>
       <div className="r"><button type="button" className="btns sb" onClick={() => cut(u.id, x.id)}>끊기</button></div></div>)}
     {msg && <Why alert>{msg}</Why>}
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px",lineHeight:1.6}}>끊은 기기는 다시 로그인해야 쓸 수 있습니다. 조종 중인 기기를 끊으면 그 로봇은 그 자리에 멈춥니다.</p></div>;
@@ -199,7 +199,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = all.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
         <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span></td><td className="m">{u.username}</td>
-        <td className="m">{u.robot_ids.length ? u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ') : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
+        <td className="m">{u.robot_ids.length ? <span translate="no">{u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ')}</span> : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
         <td style={{textAlign:"right"}}>{showLocked && <button type="button" className="btns sb" style={{display:"inline-flex",marginRight:"8px"}} disabled={!!unlocking} onClick={() => void unlock(u)} data-u9-unlock={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>잠금 풀기</button>}{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
     : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>{showLocked ? LOCKED_NOTE : '임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.'}</p>}
@@ -224,7 +224,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
     {log.err && <Why alert>{log.err}</Why>}
     {log.v && !changes.length && <Why>바꾼 기록이 없습니다.</Why>}
-    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}}>{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
+    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && all.some((u) => u.id === sel) && <EditUser u={all.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}
@@ -315,7 +315,7 @@ function AddUser({ close, done, cancel }: { close: () => void; done: (id: string
   <form className="g modal" style={{width:"560px"}} role="dialog" aria-modal="true" aria-label="사용자 추가" onSubmit={submit} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} noValidate>
     <div className="row" style={{justifyContent:"space-between"}}><span className="ttl">사용자 추가</span></div>
     {made ? <div style={{display:"flex",flexDirection:"column",gap:"16px",marginTop:"22px"}}>
-      <p className="lab" style={{lineHeight:1.6}}>{made.name} 계정을 만들었습니다. 임시 비밀번호를 본인에게 전하세요. 이 창을 닫으면 다시 볼 수 없습니다.</p>
+      <p className="lab" style={{lineHeight:1.6}}><span translate="no">{made.name}</span> 계정을 만들었습니다. 임시 비밀번호를 본인에게 전하세요. 이 창을 닫으면 다시 볼 수 없습니다.</p>
       <div className="inp"><input aria-label="임시 비밀번호" readOnly value={made.pw} onFocus={(e) => e.currentTarget.select()} /></div>
       <div style={{display:"flex",gap:"10px"}}><button type="button" className="btnp mbtn" style={{flex:1}} onClick={close}>닫기</button></div></div>
     : <><div style={{display:"flex",flexDirection:"column",gap:"16px",marginTop:"22px"}}>
@@ -568,10 +568,11 @@ function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => voi
   <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:grow(896)}} aria-label="키보드">
     <div className="kb">
       <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"14px",alignItems:"center"}}>{inputFixed('keyboard', org)}<InputOff kind="keyboard" org={org} admin={admin} /></span></div>
-      {/* 실제 키 배치(contracts/teleop KEYMAP · 로봇 탭 · 시뮬 · 폰 같은 배치, 팀장 11-28 17:25): 시안 글(←→ 돌기 · ↓ 막힘)과 달라 실제대로 적는다 */}
-      <div className="rw" data-keys="ArrowUp KeyW"><span className="keys"><kbd>↑</kbd><kbd>W</kbd></span>
+      {/* 실제 키 배치(contracts/teleop KEYMAP · 로봇 탭 · 시뮬 · 폰 같은 배치, 팀장 11-28 17:25): 시안 글(←→ 돌기 · ↓ 막힘)과 달라 실제대로 적는다.
+          이동은 방향키만 적는다(R15 · mai 12/01: 로봇 탭 키 안내 「방향키 이동」 과 같게 · W · S 는 표에서 뺌) */}
+      <div className="rw" data-keys="ArrowUp"><span className="keys"><kbd>↑</kbd></span>
         <div>앞으로<small>누르는 동안 걷습니다</small></div></div>
-      <div className="rw" data-keys="ArrowDown KeyS"><span className="keys"><kbd>↓</kbd><kbd>S</kbd></span>
+      <div className="rw" data-keys="ArrowDown"><span className="keys"><kbd>↓</kbd></span>
         <div>뒤로<small>누르는 동안 · 조직 속도 상한까지</small></div></div>
       <div className="rw" data-keys="ArrowLeft ArrowRight"><span className="keys"><kbd>←</kbd><kbd>→</kbd></span>
         <div>옆걸음<small>왼쪽 · 오른쪽</small></div></div>
@@ -629,7 +630,7 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
           <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.</div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>움직이는 말은 바로 실행 · 비상 정지는 단추로</div>
         <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
       <div className="row u9-wave" aria-hidden="true" data-u9-wave>
         {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 72)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div></div>
