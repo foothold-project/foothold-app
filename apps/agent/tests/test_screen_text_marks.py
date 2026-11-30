@@ -1,4 +1,4 @@
-"""화면 규칙 C2: 안전 핵심이 서버 · 화면으로 올리는 글 (이벤트 · 거부 이유) 과 노트북 연결 프로그램 창 글에 « » 와 「」 가 없다.
+"""화면 규칙 C2: 안전 핵심이 서버 · 화면으로 올리는 글 (이벤트 · 거부 이유) · 음성 사건 글 (VOICE_COMMAND reason) 과 노트북 연결 프로그램 창 글에 « » 와 「」 가 없다.
 docstring · 주석 · stderr 로만 가는 print 는 보지 않는다."""
 import ast
 import pathlib
@@ -14,6 +14,7 @@ FILES = [
     AGENT / 'desktop' / '__main__.py',
     AGENT / 'setup' / '__main__.py',
     AGENT / 'setup' / 'view.py',
+    AGENT / 'voice' / 'actor.py',
 ]
 
 

@@ -98,8 +98,8 @@ class Actor:
     def audit(self, result, outcome, **extra):
         transcript = str(result.get('transcript', ''))[:200]
         said = COMMAND_KO.get(result.get('command'))
-        # 화면 문장 (서버 VOICE_COMMAND 「{robot} 음성: {reason}」): 들린 글 · 한 일
-        reason = f'「{transcript}」 → ' + (f'{said} {OUTCOME_KO.get(outcome, outcome)}' if said else OUTCOME_KO.get(outcome, outcome))
+        # 화면 문장 (서버 VOICE_COMMAND '{robot} 음성: {reason}'): 들은 말 · 한 일. 화면 글에 « » 「」 없음 (화면 규칙 C2)
+        reason = f'들은 말 {transcript} → ' + (f'{said} {OUTCOME_KO.get(outcome, outcome)}' if said else OUTCOME_KO.get(outcome, outcome))
         self.hub._audit('VOICE_COMMAND', transcript=transcript, command=result.get('command'), outcome=outcome,
                         source='robot_mic', reason=reason[:240], **extra)
 

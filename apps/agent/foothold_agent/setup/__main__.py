@@ -163,7 +163,7 @@ async def serve(args, status, *, stop=None):
                 status.update(mode='로봇 컴퓨터의 연결이 해제되었습니다. 담당자에게 새 등록을 요청하세요.')
                 print('로봇 컴퓨터의 연결이 해제되었습니다. 담당자에게 새 등록을 요청하세요. 코드: reconnect_forbidden', file=sys.stderr)
             else:
-                print('이 노트북의 연결이 해제되었습니다. 노트북 화면의 «다시 연결하기»를 누르고 웹의 «새 로봇 추가»에서 새 코드를 넣으세요.', file=sys.stderr)
+                print('이 노트북의 연결이 해제되었습니다. 노트북 화면의 다시 연결하기를 누르고 웹의 새 로봇 추가에서 새 코드를 넣으세요.', file=sys.stderr)
             if not getattr(args, 'headless', False):
                 await stop.wait()
             return False

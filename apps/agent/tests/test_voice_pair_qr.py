@@ -21,7 +21,7 @@ def test_pair_qr_puts_the_robot_into_qr_wait_without_moving(h):
     state = Observer(h.hub)._state()['qr_wait']
     assert state == {'state': 'WAITING', 'left_s': A.PAIR_QR_WAIT_S}
     assert voice_events(h)[-1]['outcome'] == 'qr_wait'
-    assert voice_events(h)[-1]['reason'].startswith('「QR 등록」 → QR 등록')
+    assert voice_events(h)[-1]['reason'].startswith('들은 말 QR 등록 → QR 등록')
 
 
 def test_qr_wait_ends_after_its_time(h):

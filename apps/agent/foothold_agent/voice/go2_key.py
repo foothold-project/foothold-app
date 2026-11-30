@@ -99,7 +99,7 @@ def env_get(path, name=ENV_KEY):
         return None
     loose = _loose(name)
     if any(loose.match(line) and not line.startswith(name + '=') for line in lines):
-        raise DuplicateKey(f'{name} 줄이 「{name}=」 로 시작하지 않음 (export · 들여쓰기 · 띄어쓰기를 빼 주세요)')
+        raise DuplicateKey(f'{name} 줄은 {name}= 로 시작해야 합니다. export · 들여쓰기 · 띄어쓰기를 빼 주세요')
     found = [line[len(name) + 1:].strip() for line in lines if line.startswith(name + '=')]
     if len(found) > 1:
         raise DuplicateKey(f'{name} 줄이 둘 이상 (하나만 남기세요)')
