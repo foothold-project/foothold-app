@@ -10,6 +10,7 @@ import { now } from './rt';
 import { useTheme } from './theme';
 import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
+import { RotateHint } from './screens/rotatehint';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
 // 받는 동안은 «불러오는 중» 화면(Wait) 그대로
@@ -133,7 +134,7 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     catch (err) { setBad((err as ApiFail).status === 401 ? 'both' : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login)
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
-  if (phone) return <AppGuard><Suspense fallback={<Wait />}><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
+  if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 제목 · 「총괄 · 운영자 계정으로 로그인합니다」. 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
   return <LgStage fh={fh} label="로그인">
     <form className="lg-card" onSubmit={submit} noValidate>

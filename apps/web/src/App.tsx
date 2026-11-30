@@ -39,6 +39,7 @@ import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './d
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
 export { PhoneLogin } from './screens/phonelogin';
+import { RotateHint } from './screens/rotatehint';
 
 // 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). 관제 첫 묶음 = 머리줄 · 관제 · 조종 · 시뮬 창. 로그인 때 비우는 편집 상태는 각 화면이 loginResets 에 넣는다
 const RobotTab = later(() => import('./screens/u4/robotu4').then((m) => m?.RobotTab), ['fleet']);
@@ -551,7 +552,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <span style={LINE} data-real-ask-tab>{TAB_NOTE}</span>
       <button type="button" className="btn pri" data-real-ask-go onClick={realGo}>일으키고 재개</button>
       <button type="button" className="btn" data-real-ask-cancel onClick={() => setRealAsk(null)}>닫기</button></div>;
-  const pickEl = realEl || choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기">
+  const pickEl = realEl || choose != null && !target && canStop && (here.length || allN ? <div className="fh-pick" role="dialog" aria-label="정지할 로봇 고르기" data-stop-pick>
       <span>어느 로봇을 정지할까요?</span>
       <select className="fh-user" aria-label="정지할 로봇" value={choose} onChange={(e) => setChoose(e.target.value)}>
         {!!allN && <option value={ALL} data-a23="stop-all">{`모두 정지 (${allN} 대${cut.length ? ` · 끊김 ${cut.length}` : ''}${unsure.length ? ` · 상태 모름 ${unsure.length}` : ''})`}</option>}
@@ -688,6 +689,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   /** 폰 조종 화면 종: 조종 중이라 못 연 알림은 기억해 두었다가(조종권은 그대로) 조종을 끝낸 로봇 연결 화면에서 한 줄로 연다(F-COM-03 · 폰 머리줄에는 종 없음 03 §3.2) */
   const bellRoute = (link: string) => { const to = phoneBellRoute(link, robot?.id, !!robot && !!rt.get(robot.id).lease, canOpen, inPool); if (to.why === BELL_HELD) { setLater(link); setLaterWhy(''); } else if (to.go && link === later) setLater(null); return to; };   // 미룬 것을 종에서 직접 열면 비움
   return <DemoIncidents.Provider value={incidents.items}><div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
+    {phone && <RotateHint />}   {/* W45 세로 = 「가로로 돌려 주세요」 덮개 · 정지 단추만 그 위(screens/rotatehint) */}
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
     <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
