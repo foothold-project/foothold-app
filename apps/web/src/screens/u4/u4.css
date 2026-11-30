@@ -43,6 +43,9 @@
 .u4 .views::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 55%,rgba(0,0,0,0) 55%,rgba(0,0,0,.55))}
 .u4 .views .small{position:absolute;right:16px;top:16px;width:248px;height:150px;border-radius:14px;overflow:hidden;z-index:2;border:1px solid rgba(255,255,255,.35);box-shadow:0 10px 24px rgba(0,0,0,.45)}
 .u4 .views .small img{width:100%;height:100%;object-fit:cover}
+.u4 .views .small{background:#0e1116}
+.proto.light .u4 .views .small{background:#FFFFFF}
+.u4 .views .small [data-feed-held]{left:8px;right:8px;max-width:none;white-space:nowrap!important;overflow:hidden;text-overflow:ellipsis;max-height:1.4em}
 .u4 .views .small .cl{position:absolute;left:8px;bottom:7px;font-size:11.5px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
 .u4 .views .vsel{position:absolute;left:16px;top:16px;z-index:2;display:flex;gap:2px;padding:3px;border-radius:12px}
 .u4 .views .vsel span{height:32px;padding:0 12px;border-radius:9px;display:flex;align-items:center;font-size:12.5px;font-weight:700;color:rgba(255,255,255,.7)}

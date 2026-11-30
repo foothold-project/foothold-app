@@ -613,17 +613,20 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     click(inset());
     expect($('[data-u4-big="lidar"] [data-lidar-map]')).not.toBeNull();
   });
-  it('[23:10 ①] 실기 · 임무 없음: 깊이(go2_depth) 그림이 오면 작은 칸 = 깊이 · 그 전에는 라이다(조정 23:26)', () => {
+  it('[팀장 11:55] 작은 칸 규칙: 임무 전 큰 칸 카메라 = 작은 칸 라이다 (깊이가 와도) · 큰 칸 깊이 · 라이다 = 작은 칸 앞 카메라 (카메라 늘 보임)', () => {
+    // 옛 기대(23:10 ① · 조정 23:26): 깊이 그림이 오면 작은 칸 = 깊이. 팀장 11:55 「메인 카메라 → 작은 칸 라이다 · 메인 깊이 · 라이다 → 작은 칸 카메라」 로 바뀜
     mount('u-park'); serve('r7');
-    const d = sockOf('depth')!;
-    expect(d).toBeTruthy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
+    expect(sockOf('depth')).toBeFalsy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
+    click($('[data-view="depth"]')!);
+    const d = sockOf('depth')!;
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
-    expect(inset().querySelector('[data-sd-depth]')?.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
-    expect(text(inset().querySelector('.cl'))).toBe('깊이');
-    click(inset());
     expect($('[data-u4-big="depth"] [data-sd-depth]')).not.toBeNull();
-    expect(text(inset().querySelector('.cl'))).toBe('앞 카메라');   // 큰 칸이 깊이면 작은 칸은 앞 카메라(임무 전 지도 칸 없음 · W48 팀장 11:02 · 옛 기대 「지도」)
+    expect(text(inset().querySelector('.cl'))).toBe('앞 카메라');
+    click($('[data-view="lidar"]')!);
+    expect(text(inset().querySelector('.cl'))).toBe('앞 카메라');
+    click($('[data-view="rgb"]')!);
+    expect(text(inset().querySelector('.cl'))).toBe('라이다');
   });
   it('[23:39] 작은 칸 라이다는 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음) · 이름 「라이다」 · 큰 칸 라이다는 범례 그대로', () => {
     mount('u-park'); serve('r7');
@@ -690,7 +693,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-big="lidar"] [data-lm-view]')).toBeNull();
     click($('[data-view="depth"]')!);
     const d = sock('depth')!;
-    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).not.toBe(3);   // 실기 · 임무 없음: 작은 칸이 라이다라 라이다는 계속 받음(팀장 23:07)
+    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).toBe(3);   // 팀장 11:55: 큰 칸 깊이면 작은 칸 = 앞 카메라라 라이다는 닫음 (옛 기대: 작은 칸 라이다라 계속 받음)
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
