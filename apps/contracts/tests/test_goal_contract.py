@@ -108,3 +108,10 @@ def test_bad_goal_output_reason():
     raw = {'t': 'goal.state', 'goal_id': str(uuid4()), 'state': 'failed', 'reason': 'BAD_GOAL_OUTPUT',
            'path': None, 'remaining_m': None, 'policy': 'factory'}
     assert AGENT_IN.validate_python(raw).reason == 'BAD_GOAL_OUTPUT'
+
+
+def test_link_lost_reason():
+    """mai 01:59: 목표 중 연결 · 목표 입력이 끊기면 failed LINK_LOST (다시 이어져도 스스로 가지 않음)."""
+    raw = {'t': 'goal.state', 'goal_id': str(uuid4()), 'state': 'failed', 'reason': 'LINK_LOST',
+           'path': None, 'remaining_m': None, 'policy': 'start'}
+    assert AGENT_IN.validate_python(raw).reason == 'LINK_LOST'

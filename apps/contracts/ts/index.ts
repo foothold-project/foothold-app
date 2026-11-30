@@ -111,7 +111,7 @@ export interface AgentGoalState {
   t: "goal.state";
   goal_id: string;
   state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
-  reason?: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | null;
+  reason?: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | null;
   path?: [number, number][] | null;
   remaining_m?: number | null;
   policy: "factory" | "start" | "ame2";
@@ -4941,7 +4941,7 @@ export interface ScreenGoalState {
   robot_id: string;
   goal_id: string;
   state: "planning" | "moving" | "arrived" | "cancelled" | "failed";
-  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | null;
+  reason: "HAND" | "STOP" | "REMOTE" | "LEASE_LOST" | "REPLACED" | "CANCELLED" | "BLOCKED" | "STALL" | "ZONE" | "NO_PATH" | "NO_POSE" | "MAP_MISMATCH" | "LATCHED" | "POSTURE" | "UNSUPPORTED" | "BAD_GOAL_OUTPUT" | "LINK_LOST" | null;
   path: [number, number][] | null;
   remaining_m: number | null;
   policy: "factory" | "start" | "ame2";

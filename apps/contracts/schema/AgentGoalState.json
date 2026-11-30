@@ -146,7 +146,8 @@
             "LATCHED",
             "POSTURE",
             "UNSUPPORTED",
-            "BAD_GOAL_OUTPUT"
+            "BAD_GOAL_OUTPUT",
+            "LINK_LOST"
           ],
           "type": "string"
         },
