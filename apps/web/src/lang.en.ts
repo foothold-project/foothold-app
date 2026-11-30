@@ -1316,7 +1316,7 @@ export const EN: Record<string, string> = {
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 다음 목록 갱신 때 다시 확인합니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Checking again at the next list refresh.',
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 목록을 다시 받습니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Reloading the list.',
   '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.': 'No robots registered. Robots appear here when an operator connects a real robot or you launch one from the «Sim» tab.', '로봇이 없습니다': 'No robots',
-  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '서버 연결 끊김 · 다시 연결 중': 'Server disconnected · reconnecting', '서버가 연결을 받지 않음': 'Server refused the connection', '조종권 요청 · 취소 중': 'Control request · canceling', '조종 시작부터 다시': 'Start driving again', '창 가려짐': 'Window hidden', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
+  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '서버 연결 끊김 · 다시 연결 중': 'Server disconnected · reconnecting', '서버가 연결을 받지 않음': 'Server refused the connection', '로봇 주변이 지도와 어긋남': 'Robot surroundings do not match the map', '조종권 요청 · 취소 중': 'Control request · canceling', '조종 시작부터 다시': 'Start driving again', '창 가려짐': 'Window hidden', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
   '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not process the request. Try again shortly.', 'PC 브라우저': 'PC browser', '휴대폰 브라우저': 'Phone browser', '휴대폰': 'Phone',
   '깊이 카메라 영상이 아직 오지 않습니다. 로봇 컴퓨터의 깊이 카메라 프로그램이 켜져 있는지 확인하세요': 'No depth camera video yet. Check that the depth camera program is running on the robot computer',
   '로봇 연결 정보가 바뀌어 받지 않습니다. 랜선을 확인한 뒤 로봇 프로그램을 다시 실행하세요': 'The robot connection info changed, so data is not accepted. Check the LAN cable, then restart the robot program',
@@ -1589,6 +1589,20 @@ export const EN: Record<string, string> = {
   // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
   '로봇에 붙이는 노트북 연결 프로그램의 판입니다.': 'Versions of the laptop connector program used with robots.',
   '받기': 'Download', '노트북 연결 프로그램': 'Laptop connector program', '서버 주소 · 응답 보기': 'View server address and response', '(이 기기)': '(this device)',
+  // W119 목표점 이동(goalpick.ts · goal.ts)
+  '걸을 수 있는 바닥을 찍으세요': 'Pick a floor the robot can walk on', '벽·천장·가파른 면으로는 갈 수 없습니다': 'Cannot go onto a wall, ceiling or steep surface',
+  '지도 밖은 갈 수 없습니다': 'Cannot go outside the map', '장애물·모르는 칸이라 갈 수 없습니다': 'Cannot go there: obstacle or unknown cell',
+  '지금 층의 걸을 수 있는 바닥을 찍으세요': 'Pick a walkable floor on this level', '길 찾는 중입니다 · 잠시 뒤 찍으세요': 'Finding a path · pick again in a moment',
+  '정지 잠금 중입니다 · 잠금을 푼 뒤 다시 찍으세요': 'Stop lock is on · release it, then pick again', '리모컨이 조종 중이라 목표점을 보낼 수 없습니다': 'The remote is driving, so the goal cannot be sent',
+  '지도 위치가 없어 목표점을 고를 수 없습니다': 'No map position, so a goal cannot be picked',
+  '목표점 길 찾는 중': 'Finding a path to the goal', '목표점 가기 전 먼저 일어섭니다': 'Standing up before going to the goal', '목표점으로 가는 중': 'Going to the goal',
+  '목표점 도착': 'Goal reached', '목표점 이동을 멈췄습니다': 'Stopped going to the goal',
+  '손 조종으로 목표점을 취소했습니다': 'Goal cancelled by manual control', '정지(잠금)로 목표점을 취소했습니다': 'Goal cancelled by stop (lock)',
+  '리모컨이 잡아 목표점을 취소했습니다': 'Goal cancelled: the remote took over', '조종권을 잃어 목표점을 취소했습니다': 'Goal cancelled: control was lost',
+  '새 목표점으로 바꿨습니다': 'Switched to the new goal', '목표점을 지웠습니다': 'Goal cleared', '막혀서 멈췄습니다': 'Stopped: blocked',
+  '나아가지 못해 멈췄습니다': 'Stopped: not making progress', '접근 금지 구역 앞에서 멈췄습니다': 'Stopped in front of a no-go zone',
+  '로봇 위치를 몰라 목표점으로 갈 수 없습니다': 'Robot position unknown, so it cannot go to the goal',
+  '로봇 지도 판이 달라 목표점으로 갈 수 없습니다': 'The robot is on a different map version, so it cannot go to the goal',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -1631,6 +1645,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^조종권 요청 · 답 기다림 (\d+) 초$/, (m) => `Control requested · waiting ${m[1]} s`],
   [/^답 기다림 (\d+) 초$/, (m) => `Waiting ${m[1]} s`],
   [/^(.+) 님에게 조종권 넘김$/, (m) => `Control handed to ${m[1]}`],
+  [/^목표점으로 가는 중 · 남은 ([\d.]+) m$/, (m) => `Going to the goal · ${m[1]} m left`],   // W119
   // W108 임무 넘기기(screens/u4/handover.tsx)
   [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],
   [/^넘기면 (.+) [은는] 충전 자리로 갑니다$/, (m) => `After handing over, ${m[1]} goes to the charger`],

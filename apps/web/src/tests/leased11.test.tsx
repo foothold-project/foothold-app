@@ -246,7 +246,7 @@ describe('[A4] 조종권 요청은 총괄 화면에만(app-lx 19:13)', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'request')); });
     click(btn()!);
-    expect(box.textContent).toContain('조종권을 요청했습니다');
+    expect(box.textContent).toContain('조종권 요청 · 답 기다림');   // W118 round 2b: 섬 한 줄
     expect(box.textContent).not.toContain('이OO 님에게 조종권을 요청했습니다');
     act(() => { w.recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED', route: 'ADMIN' }); });
     expect(box.textContent).toContain('총괄님이 조종권 요청을 반려했습니다.');

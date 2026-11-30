@@ -70,11 +70,11 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     click(lb('조종권 요청')!);
     expect(w.of('lease.request')).toMatchObject([{ robot: 'r7' }]);   // 남이 조종 중이면 요청
     expect(w.of('lease.take')).toHaveLength(0);
-    expect(text()).toContain('조종권을 요청했습니다답을 기다리는 중 · 10 초');   // 위 한 줄(시안 u11_2) 하나만 · 키 줄에 같은 글을 되풀이하지 않음(W102)
+    expect(text()).toContain('조종권 요청 · 답 기다림 10 초');   // 섬 한 줄(W118 round 2b · 옛 위 한 줄 시안 u11_2) 하나만 · 키 줄에 같은 글을 되풀이하지 않음(W102)
     expect(text()).not.toContain('조종권을 요청했습니다. (10초)');
     expect(lb('조종권 요청')).toBeUndefined();                          // 다시 요청할 단추 없음(요청 취소만)
     tick(3000);
-    expect(text()).toContain('답을 기다리는 중 · 7 초');
+    expect(text()).toContain('답 기다림 7 초');
     tick(7000);
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'TIMEOUT' });
     expect(text()).toContain('응답이 없어 요청이 끝났습니다.');
@@ -121,10 +121,10 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     recv(lease('r7', PARK));
     w.auto = (m) => (m.t === 'lease.request' ? undefined : { ok: true });   // 요청의 답이 아직 안 옴
     click(lb('조종권 요청')!);
-    expect(text()).toContain('조종권을 요청했습니다답을 기다리는 중');
+    expect(text()).toContain('조종권 요청 · 답 기다림');
     click(lb('요청 취소')!);
     expect(w.of('lease.cancel')).toMatchObject([{ robot: 'r7' }]);
-    expect(text()).toContain('조종권을 요청했습니다요청을 취소하는 중입니다');
+    expect(text()).toContain('조종권 요청 · 취소 중');
     expect(off(lb('요청 취소')!)).toBe(true);
     stopOn();
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'CANCELED' });

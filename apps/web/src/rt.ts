@@ -520,6 +520,7 @@ const stopBeat = () => { clearInterval(beat); clearInterval(keepBeat); };
 function receive(m: { t?: unknown }) {
   switch (m.t) {
     case 'reply': { const r = m as ScreenReply, f = waiting.get(r.id); if (f) { waiting.delete(r.id); f(r); }
+      else if (typeof (m as { goal_id?: unknown }).goal_id === 'string') for (const g of goalSubs) g(m);   // 목표점 거절이 id 없이 goal_id 로 짝지어 옴(GOAL-API 판 1.1)
       if (!r.ok && r.error?.code === 'INPUT_SOURCE_DISABLED') { const src = (r.error.detail as { source?: unknown } | undefined)?.source; if (typeof src === 'string' && SOURCES.includes(src)) onInputOff(src as CmdSource); }   // cmd 답은 기다리는 함수가 없음(펌프 · 워커) · 여기서 봄
       return; }
     case 'state': return onState(m as ScreenState);
@@ -531,10 +532,15 @@ function receive(m: { t?: unknown }) {
     case 'voice_command': return onVoiceCommand(m as ScreenVoiceCommand);
     case 'pairing_qr': return onPairingQr(m as Partial<PairingQr>);
     case 'event': return onEvent(m as { code?: unknown; robot?: unknown; data?: unknown });
+    case 'goal.state': for (const f of goalSubs) f(m); return;   // 목표점 상태(W119 · goal.ts 가 읽음)
     // ping·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
   }
 }
 
+/** 섬 잠깐 글(W109 · GUARD d7ad3456): 조종권 없이 이동 · 동작 · 목표점 입력을 쓸 때. 아무도 안 쥔 로봇은 「조종 시작」, 남이 쥐었으면 「회수」 */
+export const PEEK_TAKE = '조종하려면 조종권 회수', PEEK_START = '조종 시작을 먼저 누르세요';
+/** 목표점 상태 프레임 받을 곳(W119 · 모양 · 이름은 goal.ts 한 곳) */
+const goalSubs = new Set<(m: unknown) => void>();
 /** 실시간 사건 프레임 {t:'event', code, robot?, data}(W108 임무 넘기기 RUN_HANDOVER · RUN_HANDOVER_FAILED). 받을 화면이 rt.onEvent 로 등록 */
 export type RtEvent = { code: string; robot?: string; data: unknown };
 const eventSubs = new Set<(e: RtEvent) => void>();
@@ -935,6 +941,14 @@ export const rt = {
     send({ t: 'gait', robot: id, lease_id: l.lease, gait }, (r) => done(r.ok ? null : say(r.error), r.ok ? undefined : r.error?.code, r.ok ? undefined : r.error?.message), rid);
     return rid;
   },
+  /** 목표점 보내기 · 취소(W119 · app-lx GOAL-API-1201 판 1.1). 몸 모양은 goal.ts 한 곳 · 여기는 자세 · 동작과 같은 보내기 길과 거절 글(say)만.
+   *  조종권은 부르는 쪽이 lease_id 로 넣는다. done(null) = 서버 접수 · done(글, 코드) = 거절 */
+  goalSend(body: Record<string, unknown>, done: (why: string | null, code?: string) => void) {
+    if (link.at !== 'open') { done(say({ code: 'NETWORK', message: LINK_LOST, detail: {} }), 'NETWORK'); return; }
+    send(body, (r) => done(r.ok ? null : sitSay(String(body.robot ?? ''), r.error) ?? say(r.error), r.ok ? undefined : r.error?.code), crypto.randomUUID());
+  },
+  /** 목표점 상태 프레임 받기(돌려준 함수 = 풀기) */
+  onGoal(f: (m: unknown) => void) { goalSubs.add(f); return () => { goalSubs.delete(f); }; },
   action(id: string, action: ScreenAction['action'], params: ScreenAction['params'], confirmed: boolean, done: (why: string | null, id?: string) => void) {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return done('조종권과 서버 연결을 확인하세요.');

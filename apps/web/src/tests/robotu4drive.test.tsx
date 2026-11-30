@@ -152,7 +152,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { connection: 'OFFLINE', latched: null, robot_info: null }); });
     expect(can()).not.toBeNull(); expect(lastAxes()).toBe('0,0,0');
-    expect(offline()!.textContent).toBe('로봇 연결이 끊겼습니다 · 다시 연결되면 조종 시작을 누르세요');   // W100: 꺾쇠 · 겹말 없앰
+    expect(offline()!.textContent).toBe('로봇 연결 끊김');   // W100: 꺾쇠 · 겹말 없앰
     act(() => { w.recv(lease('r7', null)); }); relist(drop(ON, ['AGENT_OFFLINE']));
     key('keyup', 'ArrowUp');
     expect(can()).not.toBeNull(); expect($('.stage3d')!.hasAttribute('data-stale')).toBe(true);
@@ -1399,23 +1399,23 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     vis(); driving();
     act(() => { window.dispatchEvent(new Event('blur')); }); tick(50);
     const t = seen(isle());
-    expect(times(t, '창 초점이 빠져 조종 입력을 0으로 보냈습니다')).toBe(1);
+    expect(times(t, '창 초점 빠짐')).toBe(1);
     noRepeat();
     tick(3000);   // 섬 줄이 지나간 뒤 = 덧말 한 곳만
-    expect(times(seen(isle()), '창 초점이 빠져 조종 입력을 0으로 보냈습니다')).toBeLessThanOrEqual(1);
+    expect(times(seen(isle()), '창 초점 빠짐')).toBeLessThanOrEqual(1);
     act(() => { pushIsland('r7', { tone: 'warn', title: '같은 글 시험', sub: '같은 글 시험.' }); }); tick(10);
     const row = $('[data-u4-isle-note]')!;
     expect(times(seen(row), '같은 글 시험')).toBe(1);
     noRepeat();
-    expect(SD_NOTE.hidden.startsWith('창이 가려져 조종권을 반납했습니다')).toBe(true);
+    expect(SD_NOTE.hidden.startsWith('창 가려짐 · 조종권 반납')).toBe(true);
   });
 
   it('1-b) 로봇 연결 끊김도 로봇 탭에서는 섬 한 곳(머리줄 「연결이 끊겼습니다 … 전원과 통신」 상자 없음)', () => {
     vis(); mount('u-park'); serve('r7');
     act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(100);
-    expect(seen(isle())).toContain('로봇 연결이 끊겼습니다');
+    expect(seen(isle())).toContain('로봇 연결 끊김');
     expect($('[data-band]')?.textContent ?? '').not.toContain('전원과 통신');
-    expect(times(seen(isle()), '연결이 끊겼습니다')).toBe(1);   // 섬 안에서도 끊김 줄 하나(위 끊김 줄 · 아래 주의 줄 겹침 없음)
+    expect(times(seen(isle()), '연결 끊김')).toBe(1);   // 섬 안에서도 끊김 줄 하나(위 끊김 줄 · 아래 주의 줄 겹침 없음)
   });
 
   it('round 2 · 1) 큰 보기: 경고는 「조종 시작 전」 알약 자체가 펼친 섬(빨간 테) · 아래 따로 상자 없음(보이는 섬 하나)', () => {
@@ -1455,6 +1455,39 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     expect(feed!.closest('[data-u4-alert]')).toBe(isle());
     for (const n of ROBOTS.map((r) => r.name)) expect(times(seen(isle()), n)).toBeLessThanOrEqual(1);   // 로봇마다 결과 한 줄(섬 로봇 자신은 섬 정지 줄 · 다른 로봇은 섬 한 줄)
     noRepeat();
+  });
+
+  // W118 round 2b(팀장 01:06): 따로 뜨던 셋(노란 위 띠 「리모컨이 우선입니다」 · 3D 가운데 상자 · 빨간 위 창 「연결이 끊겼습니다 … 닫기」)을 섬 하나로 · 짧은 한 줄
+  const REMOTE = [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }];
+  const oneIsle = () => expect(document.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBe(1);
+  it('round 2b · 리모컨 우선: 위 띠(.line1) 없음 · 섬에 「리모컨 조종 중」 한 줄 · 「앱으로는 움직일 수 없습니다」 같은 덧말 없음', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { latched: false, devices: REMOTE as never })); tick(50);
+    expect(box.querySelector('.line1')).toBeNull(); expect(box.textContent).not.toContain('리모컨이 우선입니다'); expect(box.textContent).not.toContain('앱으로는 움직일 수 없습니다');
+    expect(times(seen(isle()), '리모컨 조종 중')).toBe(1); oneIsle(); noRepeat();
+  });
+  it('round 2b · 리모컨 + 정지 잠금: 섬 하나에 잠금 줄 · 리모컨 줄 · 「조종 시작」 은 섬 오른쪽 끝(마지막 자식) · 「현장 리모컨이 조종하고 있습니다」 겹말 없음', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { latched: true, remote_held: true, stop_applied: true, devices: REMOTE as never } as never)); tick(50);
+    const i = isle(); oneIsle();
+    expect(times(seen(i), '리모컨 조종 중')).toBe(1); expect(seen(i)).not.toContain('현장 리모컨이 조종하고 있습니다');
+    const go = i.querySelector('[data-u4-isle-go]');
+    expect(go).not.toBeNull(); expect(go!.parentElement).toBe(i); expect(i.lastElementChild).toBe(go);
+    noRepeat();
+  });
+  it('round 2b · 서버 끊김: 위 빨간 띠 없음 · 섬 한 줄 「서버 연결 끊김 · 다시 연결 중」', () => {
+    vis(); mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));
+    act(() => { w.close(); }); tick(100);
+    expect(box.querySelector('.line1')).toBeNull();
+    const row = isle().querySelector('[data-drive-line="link"]');
+    expect(row).not.toBeNull(); expect(row!.textContent).toContain('서버 연결 끊김');
+    expect(seen(isle())).not.toContain('서버와 연결이 끊겼습니다');
+  });
+  it('round 2b · 로봇 끊김: 머리줄 카드 없음 · 섬 한 줄 「로봇 연결 끊김」 한 번', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(100);
+    expect(box.querySelector('[data-band]')?.textContent ?? '').not.toContain('연결이 끊겼습니다');
+    expect(times(seen(isle()), '로봇 연결 끊김')).toBe(1); oneIsle(); noRepeat();
   });
 });
 const SAY_MS_PLUS = 2700;

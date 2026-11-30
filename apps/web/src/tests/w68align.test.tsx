@@ -264,7 +264,9 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     }
     act(() => { push('r7', { location: ON_V1({ confidence: 0.2 }) } as never); }); await flush();
     const chip = $('[data-u4-align-weak]')!;
-    expect(text(chip)).toBe('맞춤 약함'); expect(chip).toBe(openBtn()); expect(chip.style.color).toBe('rgb(242, 183, 5)'); expect(chip.title).toContain('지도와 맞지 않습니다');   // W100: 약함 = 맞추기 단추 하나의 글
+    // W118 round 2b(mai 01:16): 약함은 섬 쉬운 말 한 줄 · 단추는 할 일(「다시 맞추기」)만
+    expect(text(document.querySelector('[data-u4-isle-align-weak]'))).toBe('로봇 주변이 지도와 어긋남'); expect(document.querySelectorAll('[data-u4-isle-align-weak]').length).toBe(1);
+    expect(text(chip)).toBe('다시 맞추기'); expect(chip).toBe(openBtn()); expect(chip.style.color).toBe('rgb(242, 183, 5)'); expect(chip.title).toContain('지도와 맞지 않습니다');   // W100: 약함 = 맞추기 단추 하나의 글
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-align-weak]{color:#D9A21F!important}');   // 밝은 판 = 범례 「주의」 와 같은 값
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}');
   });

@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { driveBlock, ownerName, robotStatus, type Holder, type Robot, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
-import { CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { PEEK_START, PEEK_TAKE, holderOf, CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_HOME, PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -24,6 +24,8 @@ import { closedText, driveFeedText, hasPicture, useDriveFeed, useFeedClock, type
 import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
+import { goalLine, useGoal } from './goal';
+import { useGoalClock } from './screens/u4/goalview';
 import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
 import { useScanLive } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
@@ -320,6 +322,8 @@ function Screen(c: Ctx) {
   // 「다시 시작」 확인 창(u4_10 글): 연 때의 stop_gen · 조종권에 묶음(robotact useRestartAsk · reviewer H1)
   const restart = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const [actMsg, setActMsg] = useState(''), [pending, setPending] = useState<string | null>(null), tm = useRef(0);   // 동작 까닭 · 결과 한 줄(2.6 초) · 접수된 요청 id
+  const goalNow = useGoal(r.id), goalRow = goalLine(goalNow);   // 목표점 한 줄(W119 · 섬과 같은 글)
+  useGoalClock(goalNow);
   const say = (m: string) => { setActMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setActMsg(''), 2600); };
   const voiceGate = () => ({ ready: !!(readyRef.current && real && gotRef.current && isSettings(settingsRef.current)), gen: gen.current });
   const talk = useVoice(r.id, say, !r.sim, voiceGate), voiceOn = useVoiceOn();
@@ -585,7 +589,8 @@ function Screen(c: Ctx) {
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
-      <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail} />
+      <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
+        goal={{ robot: r.id, mine, say, lease: () => say(holderOf(r) ? PEEK_TAKE : PEEK_START) }} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
       {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} /><div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div></>
         : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className={light ? 'g' : 'g dk'}><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
@@ -683,6 +688,7 @@ function Screen(c: Ctx) {
       {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
       {ready && !(real && ok) && long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true })}   {/* 실기 손잡이 안내(REAL_STICK) 두 줄은 시안에 없어 뺌(W88) */}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
+      {goalRow && !actMsg && ban(goalRow.tone === 'caution' ? 'amb' : 'u1-info', goalRow.text, { 'data-u1-goal-line': true })}   {/* 목표점 한 줄(W119) */}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
       {back && mine && real && ok && !combo && !padWhy && !allow(cmdOf(['down'])) && ban('amb', CAP_BLOCK, { 'data-back-block': true })}

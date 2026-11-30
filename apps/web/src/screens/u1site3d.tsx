@@ -6,6 +6,9 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Location, MapVersion, ScenarioWaypoint } from '../../../contracts/ts';
+import { bindGoalPress, shownGoal, useGoalClock } from './u4/goalview';
+import { useGoal } from '../goal';
+import { siteFloorAt } from '../proto/tileview';
 import { TEX_LOOK, lightNow, loadSite, sitePose, toneSite } from '../proto/site';
 import { follow, type Held } from '../proto/tileview';
 import { flight, shotOf, type SiteShot } from '../proto/u5map';
@@ -27,8 +30,14 @@ export function sightShot(s: Sight, at: { x: number; z: number }, az: number, fa
 /** 지점 → 현장 좌표(sitePose 와 같은 식) */
 const wpAt = (w: Pick<ScenarioWaypoint, 'x' | 'y'>) => sitePose({ x: w.x, y: w.y } as Location)!;
 
-type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; pose?: Location | null; sight: Sight; fail: () => void };
-export function MissionSite3D({ v, wps, step, pose, sight, fail }: Props) {
+/** 목표점 길게 누름(W119): ray = 누른 자리 광선(지도 좌표 · goalpick judgePick 의 ray 칸) */
+export type PhoneGoalRay = { hits: { x: number; y: number; z: number; up: number; distance: number; key: unknown }[]; floorAt: (x: number, y: number) => number; top: boolean; front: { distance: number; up: number } | null; dirZ: number };
+type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; pose?: Location | null; sight: Sight; fail: () => void;
+  /** 목표점(W119): 이 로봇의 목표 · 경로를 그리고, 길게 누름을 pick 으로 */ goalRobot?: string; pick?: (ray: PhoneGoalRay | null) => void };
+export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick }: Props) {
+  const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPolylineElement>(null), gMark = useRef<SVGGElement>(null);
+  goalNow.current = goal && goal.frame === 'map' && goal.map_version_id === v.id ? goal : null; pickR.current = pick;
+  useGoalClock(goal);
   const host = useRef<HTMLDivElement>(null), rt = useRef<SVGPolylineElement>(null), rtDone = useRef<SVGPolylineElement>(null);
   const bot = useRef<HTMLDivElement>(null), lbl = useRef<HTMLSpanElement>(null), cone = useRef<HTMLDivElement>(null), dots = useRef<(SVGCircleElement | null)[]>([]);
   const now = useRef({ wps, step, pose, sight, v }); now.current = { wps, step, pose, sight, v };
@@ -67,6 +76,15 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail }: Props) {
       goSight.current = (s) => { trip = flight(shotOf(cam.position, ctl.target), shot(s)); ctl.enabled = false; };
       const grab = () => { if (!trip) return; trip.stop(); trip = null; ctl.enabled = true; };
       canvas.addEventListener('pointerdown', grab, true); canvas.addEventListener('wheel', grab, { capture: true, passive: true });
+      // 목표점 길게 누름(W119): 그린 시점 그대로 광선 · 현장 면(지도 좌표: x · y = -z · 높이 = y). 평면(바로 위) 시점은 위에서 보기(실내 허용)
+      const caster = new THREE.Raycaster();
+      const unpick = bindGoalPress(canvas, (x, y, cw, ch) => {
+        if (!cw || !ch) return pickR.current?.(null);
+        caster.setFromCamera(new THREE.Vector2((x / cw) * 2 - 1, 1 - (y / ch) * 2), cam); caster.far = 8000;
+        const hits = caster.intersectObject(site, true).filter((h) => h.face && !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent)
+          .map((h) => ({ x: h.point.x, y: -h.point.z, z: h.point.y, up: h.face!.normal.clone().transformDirection(h.object.matrixWorld).y, distance: h.distance, key: h.object as unknown }));
+        pickR.current?.({ hits, floorAt: (fx, fy) => siteFloorAt(site, fx, fy), top: now.current.sight === 'top', front: hits[0] ? { distance: hits[0].distance, up: hits[0].up } : null, dirZ: caster.ray.direction.y });
+      });
       const p0 = centre(); aim(sightShot(now.current.sight, p0, 0, far(p0), asp()));
       const v3 = new THREE.Vector3(), clock = new THREE.Clock();
       let w = 0, h = 0;
@@ -90,13 +108,17 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail }: Props) {
         if (bot.current) { bot.current.style.display = bs ? '' : 'none'; if (bs) bot.current.style.transform = `translate(${bs[0].toFixed(1)}px,${bs[1].toFixed(1)}px) translate(-50%,-50%)`; }
         if (at && cone.current) { const a = scr(at.x + Math.sin(at.rot) * 5, at.z + Math.cos(at.rot) * 5, 0); if (bs && a) cone.current.style.transform = `translate(-50%,-100%) rotate(${(Math.atan2(a[0] - bs[0], bs[1] - a[1]) * 180 / Math.PI).toFixed(1)}deg)`; }
         all.forEach(([x, i]) => { const c = dots.current[i], q = c && scr(pt(x).x, pt(x).z); if (!c) return; c.style.display = q ? '' : 'none'; if (q) { c.setAttribute('cx', q[0].toFixed(1)); c.setAttribute('cy', q[1].toFixed(1)); } });
+        // 목표점(W119): 받은 경로 · 고리(지도 칸과 같은 꼴 · 화면 px)
+        const g = goalNow.current, gs = g && scr(g.x, -g.y, 0);
+        gRt.current?.setAttribute('points', g?.path && g.state !== 'arrived' ? line(g.path.map(([x, y]) => ({ x, z: -y }))) : '');
+        if (gMark.current) { gMark.current.style.display = gs ? '' : 'none'; if (gs) gMark.current.setAttribute('transform', `translate(${gs[0].toFixed(1)},${gs[1].toFixed(1)})`); }
         const nx = all.find(([, i]) => i === n.step), ls = nx && scr(pt(nx[0]).x, pt(nx[0]).z);
         if (lbl.current) { lbl.current.style.display = ls ? '' : 'none'; if (ls) lbl.current.style.transform = `translate(${ls[0].toFixed(1)}px,${(ls[1] - 9).toFixed(1)}px) translate(-50%,-100%)`; }
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
       el.dataset.ready = '';
-      stop = () => { cancelAnimationFrame(raf); canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); ctl.dispose();
+      stop = () => { cancelAnimationFrame(raf); unpick(); canvas.removeEventListener('pointerdown', grab, true); canvas.removeEventListener('wheel', grab, true); ctl.dispose();
         site.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) (m.material as THREE.Material).dispose(); });
         ground.geometry.dispose(); (ground.material as THREE.Material).dispose(); gl.dispose(); gl.forceContextLoss(); canvas.remove(); goSight.current = null; };
     });
@@ -105,7 +127,13 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail }: Props) {
   const nx = wps[step];
   return <div ref={host} className="u1-m3" data-site3d-phone={sight} role="application" aria-label="현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대">
     <svg className="rt" aria-hidden="true"><polyline ref={rtDone} className="done" /><polyline ref={rt} />
-      {wps.map((x, i) => x.map_version_id === v.id && <circle key={i} ref={(c) => { dots.current[i] = c; }} className={i < step ? 'done' : undefined} r={i < step ? 5 : 5.5} style={{ display: 'none' }} />)}</svg>
+      {wps.map((x, i) => x.map_version_id === v.id && <circle key={i} ref={(c) => { dots.current[i] = c; }} className={i < step ? 'done' : undefined} r={i < step ? 5 : 5.5} style={{ display: 'none' }} />)}
+</svg>
+    <svg aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }} data-u1-goal-layer>
+      <polyline ref={gRt} fill="none" stroke="#00c389" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u1-goal-path />
+      <g ref={gMark} style={{ display: 'none' }} data-u1-goal={goal?.state ?? ''}><circle r="21" fill="none" stroke="#4c9bff" strokeWidth="2" /><circle r="15" fill="rgba(0,195,137,.16)" stroke="#00c389" strokeWidth="5" />
+        {goal?.state === 'arrived' ? <path d="M-6 0l4 4 8-8" fill="none" stroke="#00c389" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle r="4" fill="#00c389" />}</g>
+    </svg>
     {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}<em className="up">다음</em></span>}
     <div ref={bot} className="robot" style={{ display: 'none' }}><div className="halo" /><div ref={cone} className="cone" /><div className="core" /></div>
     {sight === '3d' && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}
