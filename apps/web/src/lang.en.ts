@@ -1593,7 +1593,7 @@ export const EN: Record<string, string> = {
   '목표점 길 찾는 중': 'Finding a path to the goal', '목표점 가기 전 먼저 일어섭니다': 'Standing up before going to the goal', '목표점으로 가는 중': 'Going to the goal',
   '목표점 도착': 'Goal reached', '목표점 이동을 멈췄습니다': 'Stopped going to the goal',
   '손 조종으로 목표점을 취소했습니다': 'Goal cancelled by manual control', '정지(잠금)로 목표점을 취소했습니다': 'Goal cancelled by stop (lock)',
-  '리모컨이 잡아 목표점을 취소했습니다': 'Goal cancelled: the remote took over', '조종권을 잃어 목표점을 취소했습니다': 'Goal cancelled: control was lost',
+  '리모컨이 가져감 · 목표 멈춤': 'Remote took over · goal stopped', '조종권을 잃어 목표점을 취소했습니다': 'Goal cancelled: control was lost',
   '새 목표점으로 바꿨습니다': 'Switched to the new goal', '목표점을 지웠습니다': 'Goal cleared', '막혀서 멈췄습니다': 'Stopped: blocked',
   '나아가지 못해 멈췄습니다': 'Stopped: not making progress', '접근 금지 구역 앞에서 멈췄습니다': 'Stopped in front of a no-go zone',
   // W123 목표점 판 1.3 섬 한 줄 · 로봇 끊김 한 줄 · Point-LIO 재시작(app-lx 01:27 · 01:34 · 01:41 · mai 01:30 · 01:35)

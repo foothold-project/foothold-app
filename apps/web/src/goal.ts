@@ -36,8 +36,8 @@ export const GOAL_TEXT = {
 export const GOAL_REASON: Record<string, string> = {
   HAND: '손 조종으로 목표점을 취소했습니다',
   STOP: '정지(잠금)로 목표점을 취소했습니다',
-  REMOTE: '리모컨이 잡아 목표점을 취소했습니다',
-  REMOTE_HELD: '리모컨이 잡아 목표점을 취소했습니다',
+  REMOTE: '리모컨이 가져감 · 목표 멈춤',
+  REMOTE_HELD: '리모컨이 가져감 · 목표 멈춤',
   LEASE_LOST: '조종권을 잃어 목표점을 취소했습니다',
   REPLACED: '새 목표점으로 바꿨습니다',
   CANCELLED: '목표점을 지웠습니다',
