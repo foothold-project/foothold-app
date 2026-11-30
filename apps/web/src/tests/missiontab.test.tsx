@@ -646,13 +646,15 @@ describe('임무 탭(W2)', () => {
   });
   it('W16 u6_4: 노드 고르기 이름은 두 줄까지 감고(한 줄 … 자르기 아님) 온 이름은 title', async () => {
     moreJobs = [{ ...M1, id: 'm9', name: '창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진' }];
+    // W131: 노드 고르기 = 이 지도(층) 임무들의 지점(자리 + 할 일) · 그래서 같은 층 임무에 m9 지점을 둔다
+    ALL.push(scen('s8', '긴 이름 지점', [{ ...wp(1, 1), mission_id: 'm9' }]));
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
       const n = $('[data-node-job="m9"] [data-node-job-name]')!;
       expect(n.title).toBe('창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진');
       expect(n.style.whiteSpace).not.toBe('nowrap'); expect(n.getAttribute('style')).toMatch(/line-clamp: 2/);
-    } finally { moreJobs = []; }
+    } finally { moreJobs = []; ALL.pop(); }
   });
   it('W16 u6_1: 일정 칸 없이 도는 임무(로봇 current_run)는 시작 시각(GET /runs/{id}/history)부터 진행 막대 · 머리 「임무 N 건」 = 그린 막대 수 · 칸에 붙은 실행은 한 번만', async () => {
     const t0 = new Date(Date.now() - 30 * 60_000).toISOString();
@@ -1081,7 +1083,7 @@ describe('임무 탭(W2)', () => {
     expect($('[aria-label="모의 실행"]')?.textContent).toContain('모의 실행 · 가스 점검');
     expect($('[data-mission-map]')?.getAttribute('aria-label')).toContain('가스 점검 경로');
   });
-  it('시안 u6_4 노드 · u6_5 지도: 같은 초안 · 노드 고르기 = 지도 보기에서 «○○ 고르는 중»', async () => {
+  it('시안 u6_4 노드 · u6_5 지도: 같은 초안 · 노드 고르기는 노드 보기에 남아 선 위 + 로 끼운다(W131)', async () => {
     await mount('#/missions');
     await click($('[data-edit-mission]')); await flush();
     await click($('[data-look="node"]'));
@@ -1093,15 +1095,17 @@ describe('임무 탭(W2)', () => {
     expect(mini.querySelector('[data-scale]')).toBeNull();
     // 노드 카드 자리 글도 밝은 판에서 보이게 판별 칸(.u6-at)으로
     expect($('[data-node="1"] .u6-at')!.style.color).toBe('');
+    // W131: 노드 고르기 = 고름(노드 보기에 남음) → 선 위 + 를 누르면 그 사이에 낀다(옛: 지도 보기로 넘어가 «고르는 중»)
     await click($('[data-node-job="m1"]'));
-    expect($('[data-look="map"]')!.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-pending]')!.textContent).toContain('게이지 읽기 고르는 중');
+    expect($('[data-node-job="m1"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-look="node"]')!.getAttribute('aria-pressed')).toBe('true');
+    await click($('[data-gap="2"]'));
+    expect($$('[data-node]').map((e) => e.dataset.node)).toEqual(['start', '1', '2', '3', 'end']);
+    await click($('[data-look="map"]'));
     expect($('[data-map-steps]')!.textContent).toContain('펌프');
-    // 밝은 판 대비: 자리 글 · 고르는 중 줄은 흰 글을 박지 않고 판별 칸(.u6-at · .u6-pend)으로 칠한다
+    // 밝은 판 대비: 자리 글은 흰 글을 박지 않고 판별 칸(.u6-at)으로 칠한다
     const at = $('[data-map-steps] .u6-at')!;
     expect(at.style.color).toBe('');
-    expect($('[data-pending]')!.classList.contains('u6-pend')).toBe(true);
-    expect($('[data-pending]')!.style.color).toBe('');
   });
   it('밝은 판 대비 (계산된 색): 같은 클래스가 어둠 판은 밝은 글 · 밝은 판은 어두운 글', () => {
     const st = document.createElement('style'); st.textContent = u6AppCss; document.head.appendChild(st);
