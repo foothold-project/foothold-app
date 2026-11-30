@@ -29,8 +29,8 @@ describe('3D 칸 실시간 정보(D6)', () => {
     const chips = [...box.querySelectorAll('[data-metric]')];
     expect(chips.map((c) => c.textContent)).toEqual(['왕복 350 ms', '카메라 30 fps', 'LiDAR 없음']);
     expect(chips.map((c) => c.className)).toEqual(['lchip bad', 'lchip', 'lchip']);
-    expect(box.querySelectorAll('[data-metric-row]').length).toBe(10);
-    expect(box.querySelector('[data-metric-row="link"]')!.textContent).toBe('링크없음');
+    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-metric-row'))).toEqual(['rtt', 'cam_fps', 'gait']);   // W100: 값 없는 줄은 숨김 · 왕복 · 걷기 모드는 늘
+    expect(box.querySelector('[data-metric-row="link"]')).toBeNull();
     act(() => (box.querySelector('.lmx-row') as HTMLButtonElement).click());
     expect(box.querySelector('table')).toBeNull();
     try { localStorage.clear(); } catch { /* */ }

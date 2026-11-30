@@ -91,6 +91,8 @@ const Val = ({ r, table = false }: { r: Row; table?: boolean }) => {
     {table && r.idle && <small className="side">{RX_IDLE}</small>}
     {table && r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
 };
+/** 표에 둘 줄(W100 · 팀장 11/29 05:31 「지저분하지 않게」 · app-design 19:46): 값이 없는 줄(없음 · 시뮬 없음 · 정책 쉼 · 재지 않음)은 숨김 · 왕복 · 걷기 모드는 늘 */
+export const tableShown = (r: Pick<Row, 'k' | 'v'>) => r.v != null || r.k === 'rtt' || r.k === 'gait';
 /** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
 /** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
 /** sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 · 「시뮬 없음」 */
@@ -103,6 +105,6 @@ export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: numbe
     <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title={open ? '실시간 정보 · 누르면 접힘' : '실시간 정보 · 누르면 펼침'} onClick={() => { saveOpen(!open); setOpen(!open); }}>
       {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
     </button>
-    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>}
+    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].filter(tableShown).map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>}
   </div>;
 }

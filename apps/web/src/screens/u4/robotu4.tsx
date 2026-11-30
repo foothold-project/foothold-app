@@ -106,7 +106,7 @@ export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.
 
 /** 시안 u4_1 「끌어서 돌려 보기」 아이콘 · 시점 바꾸기 화살 */
 const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>;
-/** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D 기본 Front · 조종 큰 보기 기본 Back */
+/** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D · 조종 큰 보기 3D 둘 다 기본 Front */
 export const sideLabel = (front: boolean) => (front ? 'Front' : 'Back');
 const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
@@ -407,8 +407,8 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
   const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now());
   // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
-  // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 뒤(Back)에서 시작 · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
-  const [front, setFront] = useState(false);
+  // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 기본 앞(Front · 로봇 탭 3D 와 같음 · app-design 19:46) · 누르면 뒤(Back)로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
+  const [front, setFront] = useState(true);
   const look = useRef<TileLook>({ pose, front, cyber, walk, down, hot: {}, fly: at.current });
   look.current = { pose, front, cyber, walk, down, hot: {}, fly: at.current };
   const id = r.id;

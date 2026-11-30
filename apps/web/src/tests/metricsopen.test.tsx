@@ -4,7 +4,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveMetrics, METRICS_OPEN_KEY, POLICY_REST, REAL_NONE, SIM_NONE } from '../screens/u4/metrics';
+import { LiveMetrics, METRICS_OPEN_KEY, POLICY_REST, REAL_NONE, SIM_NONE, metricRows, tableShown } from '../screens/u4/metrics';
 import { en } from '../lang';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
@@ -21,6 +21,8 @@ const show = (s: object | null, robot = 'r7') => {
 const $ = (q: string) => box.querySelector<HTMLElement>(q);
 const open = () => !!$('.lmx-tab');
 const td = (k: string) => $(`[data-metric-row="${k}"] td`)?.textContent?.replace(/\s+/g, ' ').trim();
+/** W100(app-design 19:46 · 팀장 11/29 05:31 「지저분하지 않게」): 값이 없는 줄은 표에서 숨김 · 왕복 · 걷기 모드는 늘. 빈 값 까닭 글은 행 계산(metricRows)과 칩에 남음 */
+const why = (s: object | null, k: string, sim = false) => { const { chips, rest } = metricRows(s as never, sim); const r = [...chips, ...rest].find((x) => x.k === k)!; return r.v ?? r.note ?? (r.simNone ? SIM_NONE : '없음'); };
 
 describe('실시간 정보 표 기본 펼침(팀장 01:14)', () => {
   it('처음부터 펼침 · 로봇을 바꿔도 펼침 · 다시 들어와도 펼침', () => {
@@ -56,11 +58,15 @@ describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
     expect(td('gait')).toBe('START');
   });
   it('값이 정말 없으면 「없음」(웹에서 숫자를 만들지 않음) · metrics null(낡은 상태)이면 걷기 모드도 없음', () => {
-    show({ ...ON, gait: { gait: 'start', available: ['start'] }, metrics: { policy_hz: 50 } });
-    for (const k of ['cam_fps', 'lidar_hz', 'cam_lat', 'imu_hz', 'body', 'link']) expect(td(k), k).toBe('없음');
-    expect(td('depth_fps')).toBe('재지 않음');   // mai 13:01 · app-lx 12:59: 서버가 depth_fps 를 재지 않음 (옛: '없음')
+    const S1 = { ...ON, gait: { gait: 'start', available: ['start'] }, metrics: { policy_hz: 50 } };
+    show(S1);
+    for (const k of ['cam_fps', 'lidar_hz', 'cam_lat', 'imu_hz', 'body', 'link']) { expect(why(S1, k), k).toBe('없음'); expect(td(k), k).toBeUndefined(); }   // W100: 빈 줄은 표에서 숨김
+    expect($('[data-metric="cam_fps"]')!.textContent).toBe('카메라 없음');   // 칩 줄은 그대로
+    expect(why(S1, 'depth_fps')).toBe('재지 않음');   // mai 13:01 · app-lx 12:59: 서버가 depth_fps 를 재지 않음 (옛: '없음')
+    expect(td('policy_hz')).toBe('50 Hz'); expect(td('rtt')).toBe('없음'); expect(td('gait')).toBe('START');
     show({ ...ON, gait: { gait: 'start', available: ['start'] }, metrics: null });
-    expect(td('gait')).toBe('없음'); expect(td('policy_hz')).toBe('없음');
+    expect(td('gait')).toBe('없음'); expect(td('policy_hz')).toBeUndefined();   // 걷기 모드 · 왕복 줄은 비어도 둠
+    expect(tableShown({ k: 'rtt', v: null })).toBe(true); expect(tableShown({ k: 'gait', v: null })).toBe(true); expect(tableShown({ k: 'imu_hz', v: null })).toBe(false);
   });
 });
 
@@ -88,11 +94,11 @@ describe('시뮬 · 데모 문턱과 「시뮬 없음」(app-lx 01:42)', () => {
   });
   it('시뮬 카메라 · 카메라 지연 · 깊이 · 본체 온도 · 링크 줄은 「시뮬 없음」 · 실기는 「없음」 · 영어판 글', () => {
     act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" sim /></div>); });
-    for (const k of ['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']) { expect(td(k), k).toBe(SIM_NONE); expect($(`[data-metric-row="${k}"] td .none`), k).not.toBeNull(); }
+    for (const k of ['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']) { expect(why(S, k, true), k).toBe(SIM_NONE); expect($(`[data-metric-row="${k}"]`), k).toBeNull(); }   // W100: 빈 줄은 표에서 숨김
     expect($('[data-metric="cam_fps"]')!.textContent).toBe(`카메라 ${SIM_NONE}`);
     expect(td('lidar_hz')).toBe('2.0 Hz화면 안 받음');   // mai 13:01 (옛: '없음로봇 쪽 2.0 Hz') expect(td('rtt')).toBe('없음');   // W49: 받은 판 없음 + 로봇 쪽   // 시뮬도 내는 줄이 비면 그냥 「없음」
     act(() => { root!.render(<div className="u4"><LiveMetrics s={S as never} robot="r7" /></div>); });
-    expect(td('cam_fps')).toBe('없음');
+    expect(why(S, 'cam_fps')).toBe('없음'); expect($('[data-metric="cam_fps"]')!.textContent).toBe('카메라 없음');
     expect(SIM_NONE).toBe('시뮬 없음'); expect(en(SIM_NONE)).toBe('Not in sim');
   });
   it('로봇 탭은 시뮬 · 데모(robotKind ≠ real)를 sim 으로 넘김', () => {
@@ -104,18 +110,16 @@ describe('시뮬 · 데모 문턱과 「시뮬 없음」(app-lx 01:42)', () => {
 describe('정책 줄 빈 값의 까닭(app-lx 03:30)', () => {
   const mk = (sim: boolean, st: object) => { act(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); root.render(<div className="u4"><LiveMetrics s={st as never} robot="r7" sim={sim} /></div>); }); };
   it('시뮬 · 서 있음 · policy null = 정책 쉼(색 없음) · 걸으면 숫자 · 자세 바꾸는 중이면 없음', () => {
-    mk(true, { ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 2, imu_hz: 20, policy_hz: null } });
-    expect(td('policy_hz')).toBe(POLICY_REST); expect($('[data-metric-row="policy_hz"]')!.className).toBe('');
+    const S0 = { ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 2, imu_hz: 20, policy_hz: null } };
+    mk(true, S0);
+    expect(why(S0, 'policy_hz', true)).toBe(POLICY_REST); expect($('[data-metric-row="policy_hz"]')).toBeNull();   // W100: 정책 쉼 줄은 표에서 숨김
     act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, posture: { state: 'STANDING' }, metrics: { policy_hz: 50 } } as never} robot="r7" sim /></div>); });
     expect(td('policy_hz')).toBe('50 Hz');
-    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, posture: { state: 'TRANSITIONING' }, metrics: { lidar_hz: 2 } } as never} robot="r7" sim /></div>); });
-    expect(td('policy_hz')).toBe('없음');
+    expect(why({ ...ON, posture: { state: 'TRANSITIONING' }, metrics: { lidar_hz: 2 } }, 'policy_hz', true)).toBe('없음');
   });
   it('실기 · policy null = 실기 값 없음 · metrics null(낡은 상태) = 없음 · 영어판', () => {
-    mk(false, { ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 10 } });
-    expect(td('policy_hz')).toBe(REAL_NONE);
-    act(() => { root!.render(<div className="u4"><LiveMetrics s={{ ...ON, metrics: null } as never} robot="r7" /></div>); });
-    expect(td('policy_hz')).toBe('없음');
+    expect(why({ ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 10 } }, 'policy_hz')).toBe(REAL_NONE);
+    expect(why({ ...ON, metrics: null }, 'policy_hz')).toBe('없음');
     expect(en(POLICY_REST)).toBe('Policy idle'); expect(en(REAL_NONE)).toBe('Not reported by robot');
   });
 });
