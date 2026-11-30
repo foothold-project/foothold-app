@@ -185,7 +185,17 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                     dds.enabled = False
                 # No more phone commands. Ticks and feedback must NOT feed the
                 # original input's independent 0.30 s watchdog.
-                await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
+                if outage == 'input':
+                    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 그 자리에 선다 (정상 길 Move(0) · StopMove)
+                    mark = len(dds.clients[0].calls)
+                    await until(lambda: sink.pending == (0., 0., 0.) and any(
+                        k == 'StopMove' for k, _ in dds.clients[0].calls[mark:]), task, timeout=1.)
+                    await asyncio.sleep(.4)
+                    assert not sink.latched and not hub.session.core.latch
+                    assert sink.pending == (0., 0., 0.)
+                    assert all(v == (0., 0., 0.) for k, v in dds.clients[0].calls[mark:][-3:] if k == 'Move')
+                else:
+                    await until(lambda: sink.latched and hub.session.core.latch, task, timeout=1.)
                 assert sink.pending == (0., 0., 0.)
                 assert dds.initializations == [(0, 'fake0')]
                 assert len(dds.clients) == 2

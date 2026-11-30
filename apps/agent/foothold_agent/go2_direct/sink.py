@@ -485,6 +485,34 @@ class Go2Sink:
             self._stall_sequence += 1
         self._hold(preserve=True)
 
+    def _input_gap_only(self, stamp):
+        # Caller owns the memory lock. 출력 쪽 (apply · drain) 은 제때 돌고 조종 입력만 낡음.
+        return (not self.latched and self._phone_watchdog and self._source_received is not None
+                and stamp-self._last_apply < DEADLINE_S and stamp-self._last_drain < DEADLINE_S
+                and stamp-self._source_received >= DEADLINE_S)
+
+    def _input_gap(self, emit):
+        # 조종 입력 끊김 (팀장 11/30 23:29): 속도만 0 으로 그 자리에 선다. 잠그지 않는다 (latched · lock 줄 ·
+        # 세션 stall 순번 없음). 새 입력이 오면 잠금 풀기 없이 바로 이어 간다. 5 초 넘는 공백 · 연결 끊김의
+        # 조종 끝은 서버 몫이고 여기서는 0 을 유지할 뿐이다. STOP 잠금은 앱 STOP 과 조종권 회수 때만.
+        if self.pending != ZERO or self._source_received is not None:
+            emit('stop', 'output_input_stale')
+        self.pending = self._ramp_velocity = ZERO
+        self._ramp_at = (self.now(),) * 3
+        self.generation += 1   # 진행 중 Move 의 세대를 끊고 두 길 정지 출력을 새로 낸다
+        self._confirmed_generation = None
+        self._urgent = True
+        self._source_received = None
+        self.lock_evidence['watchdog_input'] = None
+
+    def _watchdog_trip(self, emit, stamp):
+        # Caller owns the memory lock. 입력만 낡으면 잠그지 않는 정지, 그 밖 (SDK 쪽 멈춤) 은 지금처럼 잠금.
+        if self._input_gap_only(stamp):
+            self._input_gap(emit)
+            return
+        self._stall(emit)
+        self._stop_requested.set()
+
     def select_source(self, source):
         if source not in ('phone', 'nav2', 'server'):
             raise ValueError('known source required')
@@ -567,8 +595,7 @@ class Go2Sink:
             stamp = self.now()
             if (not self.latched or self.actions.executing is not None) and self._expired(stamp):
                 self.actions.cancel('WATCHDOG')
-                self._stall(emit)
-                self._stop_requested.set()
+                self._watchdog_trip(emit, stamp)
             if source != self.source or self.source is None:
                 emit('stop', 'output_source_invalid')
                 emit('lock', 'output_source_invalid')
@@ -622,11 +649,12 @@ class Go2Sink:
                 self.lock_evidence['output_input'] = (input_received_at
                     if type(input_received_at) in (int, float) and math.isfinite(input_received_at) else None)
                 if velocity != ZERO and not fresh_input:
-                    self._stall(emit)
-                    self._stop_requested.set()
                     if (type(input_received_at) in (int, float) and math.isfinite(input_received_at)
                             and input_received_at <= stamp):
-                        return  # ordinary input deadline: hold/STOP, keep the service alive
+                        self._input_gap(emit)
+                        return  # ordinary input deadline: zero in place, no latch (팀장 11/30 23:29)
+                    self._stall(emit)
+                    self._stop_requested.set()
                     raise ValueError('nonzero requires original fresh phone input time')
                 if (fresh_input
                         and (self._source_received is None or input_received_at > self._source_received)):
@@ -1074,8 +1102,7 @@ class Go2Sink:
                 if self.actions.executing is not None and self._expired(stamp):
                     self.actions.cancel('WATCHDOG')
                 if not self.latched and self._expired(stamp):
-                    self._stall(emit)
-                    self._stop_requested.set()
+                    self._watchdog_trip(emit, stamp)
                 generation, urgent = self.generation, self._urgent
                 movement_epoch = (generation, self._last_remote_activity)
                 velocity = ZERO if self.latched else self.pending
@@ -1117,8 +1144,7 @@ class Go2Sink:
                     # erase the outage by stamping its late completion as fresh.
                     if (not self.latched or self.actions.executing is not None) and self._expired(stamp):
                         self.actions.cancel('WATCHDOG')
-                        self._stall(emit)
-                        self._stop_requested.set()
+                        self._watchdog_trip(emit, stamp)
                     self._last_drain = stamp
                     changed = generation != self.generation or self._closed.is_set()
                     if changed:
@@ -1181,6 +1207,9 @@ class Go2Sink:
             expired = self._expired(self.now())
             if expired and self.actions.executing is not None:
                 self.actions.cancel('WATCHDOG')
+            if expired and self._input_gap_only(self.now()):
+                self._input_gap(emit)   # 정상 길 drain 이 정지 출력을 낸다. 비상 길 · 잠금은 쓰지 않는다
+                expired = False
             requested = self._stop_requested.is_set()
             self._stop_requested.clear()
             if not requested and not expired and not retry:

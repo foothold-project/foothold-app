@@ -141,7 +141,7 @@ def test_revoke_distinguishes_failed_operand(failure, expected, caplog):
 
 
 @pytest.mark.parametrize('failure,expected', [('apply','output_apply_stalled'),
-    ('drain','output_drain_stalled'), ('input','output_input_stale')])
+    ('drain','output_drain_stalled')])
 def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog):
     clock = Clock()
     sink = Go2Sink(FakeSport(), FakeSport(), now=clock, offline_test_mode=True, phone_watchdog=True)
@@ -155,6 +155,22 @@ def test_output_watchdog_subcause_does_not_change_hold(failure, expected, caplog
     assert sink.check_watchdog()
     assert sink.latched and sink.pending == Z
     assert any(f'kind=lock cause={expected} source=agent ' in x for x in records(caplog))
+
+
+def test_output_input_gap_zeroes_without_lock(caplog):
+    # 팀장 11/30 23:29: 입력만 낡으면 속도 0 · stop 줄 하나, 잠금 · lock 줄 없음 (test_go2_input_gap.py)
+    clock = Clock()
+    sink = Go2Sink(FakeSport(), FakeSport(), now=clock, offline_test_mode=True, phone_watchdog=True)
+    sink.select_source('phone')
+    unlock(sink, clock)
+    sink.apply(command(), source='phone', input_received_at=clock())
+    caplog.clear()
+    clock.value += .31
+    sink._last_apply = sink._last_drain = clock()
+    sink.check_watchdog()
+    assert not sink.latched and sink.pending == Z and sink._stall_sequence == 0
+    assert not records(caplog, kind='lock')
+    assert [x for x in records(caplog) if 'cause=output_input_stale source=agent ' in x and 'kind=stop ' in x]
 
 
 def test_deadman_zero_does_not_latch_or_release(caplog):

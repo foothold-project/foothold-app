@@ -167,13 +167,18 @@ def test_periodic_core_outputs_do_not_refresh_original_phone_input_deadline():
     sink.apply(command(), source='phone', input_received_at=original_input)
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=original_input)
     sink.drain()
+    gap = None
     for _ in range(7):
         now.value += .05
         sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=original_input)
+        if gap is None and sink.pending == (0., 0., 0.):
+            gap = len(sink.client.calls)
         sink.drain()
         sink.check_watchdog()
-    assert sink.latched and sink.pending == (0., 0., 0.)
-    assert sink.emergency_client.calls[-1][0] == 'StopMove'
+    # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도 0 · 정상 길 정지 출력. 같은 옛 입력 시각은 다시 움직이지 못한다
+    assert not sink.latched and sink.pending == (0., 0., 0.) and gap is not None
+    after = sink.client.calls[gap:]
+    assert ('StopMove', ()) in after and all(args == (0., 0., 0.) for method, args in after if method == 'Move')
 
 
 def test_phone_watchdog_requires_original_input_time_for_nonzero():
@@ -197,8 +202,11 @@ def test_input_deadline_boundary_holds_without_failing_service():
     sink.apply(command('unlock'), source='phone')
     sink.apply(command(), source='phone')
     sink.apply(command(velocity=(1.5, 0., 0.)), source='phone', input_received_at=0.)
-    assert sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
-    assert sink._stop_requested.is_set()
+    # 입력 끊김 (팀장 11/30 23:29): 서비스는 살고 속도 0 · 다음 drain 이 정지 출력 (잠금 · 비상 길 요청 없음)
+    assert not sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
+    assert sink._urgent and not sink._stop_requested.is_set()
+    sink.drain()
+    assert sink.client.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
 
 
 class CallbackGate:

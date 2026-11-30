@@ -38,9 +38,9 @@ def rig(monkeypatch, *, zero=False):
     return clock, inputs, gate, session
 
 
-def fields(caplog, cause):
+def fields(caplog, cause, kind='lock'):
     messages = [r.getMessage() for r in caplog.records]
-    line, = [line for line in messages if line.startswith(f'GO2_LOCK kind=lock cause={cause} ')]
+    line, = [line for line in messages if line.startswith(f'GO2_LOCK kind={kind} cause={cause} ')]
     return dict(token.split('=', 1) for token in line.split()[1:])
 
 
@@ -99,9 +99,12 @@ def test_output_lock_shows_rejected_packet_age(monkeypatch, caplog):
     sink.apply(command('unlock'), source='server')
     sink.apply(command(), source='server', input_received_at=clock())
     sink.apply(command(velocity=(1.5, 0., 0.)), source='server', input_received_at=clock()-.5)
-    row = fields(caplog, 'output_input_stale')
-    assert float(row['output_input_ms']) == 500 and float(row['watchdog_input_ms']) == 0
-    assert sink.latched and sink.pending == (0., 0., 0.)
+    # 입력 끊김은 잠그지 않는다 (팀장 11/30 23:29): stop 줄 하나 (stop 줄에는 진단 칸이 없다) · lock 줄 없음.
+    # 거절한 묶음의 원래 시각은 다음 lock 진단이 쓸 증거로 그대로 남는다.
+    fields(caplog, 'output_input_stale', kind='stop')
+    assert sink.lock_evidence['output_input'] == clock()-.5 and sink.lock_evidence['watchdog_input'] is None
+    assert not any(r.getMessage().startswith('GO2_LOCK kind=lock cause=output_input_stale ') for r in caplog.records)
+    assert not sink.latched and sink.pending == (0., 0., 0.)
 
 
 def test_interval_window_includes_rejects_and_cross_window_gap(monkeypatch, caplog):
