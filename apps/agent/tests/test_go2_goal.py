@@ -478,15 +478,25 @@ def test_goal_output_is_the_old_proportional_formula_clipped(g):
     assert math.hypot(g.odom.x - 2, g.odom.y - 1) <= .3 + 1.5 * .02
 
 
-def test_goal_path_refuses_out_of_box_and_nan_with_a_stop(g):
-    for bad in ((1.6, 0., 0.), (math.nan, 0., 0.)):
-        goal(g, 3., 0.)
-        g.session.goal.spin = lambda bad=bad: bad
-        g.client._emit(g.session.goal_tick())
-        assert g.session.core.latch and g.session.core.out == (0., 0., 0.)
-        g.sink.drain()
-        assert g.sink.pending == (0., 0., 0.)
-        g.session.goal.spin = type(g.session.goal).spin.__get__(g.session.goal)
+@pytest.mark.parametrize('bad', [(math.nan, 0., 0.), (1.6, 0., 0.), (0., 0., .6)])
+def test_bad_goal_output_drops_only_that_goal_and_stands(g, bad):
+    """mai 01:36: 상자 밖 · NaN 목표 출력은 잠금이 아니다. 그 목표만 failed BAD_GOAL_OUTPUT 로 버리고 선다.
+    값은 Core · sink 에 닿지 않고 0, 조종권은 그대로, 다음 막대 입력을 바로 먹는다."""
+    goal(g, 3., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    g.session.goal.spin = lambda: bad
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'BAD_GOAL_OUTPUT')
+    assert not g.session.goal.active and g.session.goal.goal is None
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert not g.session.core.latch and not g.sink.latched
+    assert g.session.lease_confirmed and g.session.lease_id == 'fake-lease'
+    del g.session.goal.spin
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
+    g.measured()
+    assert tuple(g.session.core.out) == (1.5, 0., 0.)
 
 
 def test_stop_during_goal_outputs_zero(g):
@@ -566,3 +576,14 @@ def test_goal_output_goes_through_the_posture_gate(g):
     g.session.feedback.posture_snapshot = lambda: {**snap(), 'walkable': False}
     g.client._emit(g.session.goal_tick())
     assert g.session.core.out == (0., 0., 0.)
+
+
+def test_latch_from_elsewhere_holds_and_ends_the_goal(g):
+    """화면 STOP 이 아닌 다른 길 (sink 감시 · 내부 정지) 로 잠겨도 목표 칸은 잠금을 풀지 못하고 목표는 LATCHED 로 끝."""
+    goal(g, 3., 0.)
+    step(g, 30)
+    g.session.core.stop('watchdog')
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert g.session.core.latch and g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'LATCHED')

@@ -42,16 +42,8 @@ class DriveSession(Session):
         return project_velocity(vx, vy, wz)
 
     def _goal_input(self, axes):
-        """목표점 칸 입력. 상자 밖 · NaN 이면 표 밖 손 조종과 같이 정지 잠금."""
-        try:
-            goal_velocity(axes)
-        except ValueError:
-            self.goal_intent = False
-            self.core.st = None
-            self.core.stop('outside goal output box')
-            return False
-        self._command_input(axes, goal=True)
-        return True
+        """목표점 칸 입력 (상자 안인 값만, goal_tick 이 먼저 거른다)."""
+        self._command_input(goal_velocity(axes), goal=True)
 
     def _goal_release(self):
         """목표가 바깥에서 끝났을 때 (화면 취소 · 조종권 바뀜): 남은 목표 입력을 바로 0 으로 (잠그지 않음)."""
@@ -75,13 +67,19 @@ class DriveSession(Session):
     def goal_tick(self):
         """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""
         axes = self.goal.spin() if self.goal is not None else None
+        if axes is not None:
+            try:
+                goal_velocity(axes)
+            except ValueError:
+                # mai 01:36: 상자 밖 · NaN 은 잠금이 아니다. 그 목표만 버리고 0 으로 선다 (Core · sink 에 닿지 않음, 조종권 그대로)
+                self.goal.fail('BAD_GOAL_OUTPUT')
+                axes = (0., 0., 0.)
         if axes is not None and self.lease_confirmed and self.holder_type == 'USER':
             neutral = axes == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()
             if self.movement_gate is None or not self.movement_gate(neutral=neutral):
                 if any(axes) and self.core.need_neutral and self.core.controller == self.lease_id:
                     axes = (0., 0., 0.)  # 끊김 (deadman) 뒤: 목표 시작 때처럼 0 한 번 다음 걸음부터 (손 뗌 관문 그대로)
-                if not self._goal_input(axes):
-                    return self._finish((MotionCommand('stop'),), state=True)
+                self._goal_input(axes)
         return self._finish()
 
     def shutdown(self):

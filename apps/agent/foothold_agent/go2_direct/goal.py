@@ -190,6 +190,11 @@ class RealGoal:
         g['future'] = self._submit(g, pose, point)
         self.goal = g
 
+    def fail(self, reason):
+        """출력 관문이 버린 목표 (BAD_GOAL_OUTPUT: 상자 밖 · NaN). 잠그지 않는다."""
+        if self.goal is not None:
+            self._end('failed', reason)
+
     def cancel(self, reason, goal_id=None):
         if self.goal is None or (goal_id is not None and goal_id != self.goal['id']):
             return
