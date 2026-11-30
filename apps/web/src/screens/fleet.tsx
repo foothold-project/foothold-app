@@ -181,7 +181,7 @@ export function Prepare({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }
         <span className="fl-mark" aria-hidden="true">{x.done ? '✓' : x.n}</span><div><h3>{x.title}</h3><p className="lv-note" id={x.id}>{x.text}</p>
           {x.guide && <button type="button" className="btn fl-small" onClick={guide}>연결 방법 보기</button>}</div></li>)}
     </ol>
-    {!ok && !r.sim && <ActionTrial robot={r} allowed={false} />}
+    {!ok && <ActionTrial robot={r} allowed={false} />}   {/* 시뮬 · 데모도 실기와 같은 동작 시험 미리 보기(조정 11/30) */}
     <ReadyCheck r={r} server={net} again={c.refresh} />
   </section>;
 }

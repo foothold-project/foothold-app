@@ -23,7 +23,7 @@ import { FeedDot, LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk } from './robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -439,13 +439,14 @@ function Screen(c: Ctx) {
   const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
   // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit · 앉은 채 몸짓 막음 · 실기 START 엎드림 뒤 서기만 막음
   const realLow = lowlevel && !r.sim, pose = usePoseActs(realLow, l.state?.posture?.state, r.id), canUp = !!pose.up;
+  const poseNote = useSimPoseNote();   // 하트 · 인사: 시뮬 · 데모만 「앉은 자세로 보여 줍니다」 몇 초(PC 로봇 탭과 같음 · 실기 없음)
   const doAct = (name: (typeof ACTS)[number][0]) => {
     if (!mine) return say(ACT_NEED_LEASE);
     const no = actWhy(name, realLow, canUp) || pose.restWhy(name); if (no) return say(no);
     if (!online) return say(ACT_OFFLINE);
     const cmd = pose.sendOf(name); if (!cmd) return say(pose.why);
     neutral(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); poseNote.show(name, robotKind(r)); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, em, ic]) => {
@@ -589,6 +590,7 @@ function Screen(c: Ctx) {
       {mine && l.state?.posture?.state === 'SITTING' && ban('amb', SITTING_TEXT, { 'data-sitting': true })}
       {ready && (real && ok ? !simIn && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
+      {poseNote.note && ban('u1-info', poseNote.note, { 'data-sim-pose': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
       {back && mine && real && ok && !combo && !padWhy && !allow(cmdOf(['down'])) && ban('amb', CAP_BLOCK, { 'data-back-block': true })}
