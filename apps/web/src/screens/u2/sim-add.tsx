@@ -3,7 +3,7 @@ import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, Sim
 import { api, notBuilt, type ApiFail, type SimEnv } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
-import { AddFrame } from './pairflow';
+import { AddModal } from './pairflow';
 import { ADD_FAIL, START_400 } from '../../pairing';
 import { MapFrame, MapImage } from '../../mapframe';
 import { toPixel, useFit } from '../mapbase';
@@ -124,57 +124,68 @@ export function SimAdd({ user, close, done, cancel }: {
     if (working.current) return;
     if (created || myPrevious) done((created ?? myPrevious)!.robot_id); else close();
   };
-  if (saved && created) return <AddFrame at="sim_done" title="시뮬 로봇 추가" close={exit}>
-    <section className="robot-add-pane">
-      <KindIcon kind="sim" size={34} />
+  // 판 결(mai 20:04 · GUARD-cc2e06e9 4): 실기 추가 창과 같은 밝은 유리 창 · 머리 줄 · 닫기 X · 아래 넓은 단추. 칸 구성은 그대로
+  if (saved && created) return <AddModal at="sim_done" title="시뮬 로봇 추가" close={exit}
+    foot={<><span /><button type="button" className="btnp" onClick={exit}>로봇 보기</button></>}>
+    <section className="addf-card" role="status">
+      <span className="addf-ok" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8" /></svg></span>
       <h3>시뮬 로봇 등록 완료</h3>
       <p translate="no">{name.trim()}</p>
-      <footer className="robot-add-actions"><button type="button" className="btn pri" onClick={exit}>로봇 보기</button></footer>
     </section>
-  </AddFrame>;
+    <section className="addf-card">
+      <dl className="addf-kv">
+        <div><dt>지도</dt><dd>{world ? shown(world.name) : ''}</dd></div>
+        <div><dt>환경</dt><dd>{ENVS.find((x) => x.value === env)?.label}</dd></div>
+      </dl>
+    </section>
+  </AddModal>;
 
   const note = data?.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
     : recovery ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
     : myPrevious ? '이미 사용 중인 시뮬 로봇이 있습니다.'
     : data && !worlds.length ? '선택할 수 있는 시뮬 지도가 없습니다.'
     : data && !available ? '사용할 수 있는 시뮬 자리가 없습니다.' : '';
-  return <AddFrame at="sim_start" title="시뮬 로봇 추가" close={exit}>
-    <div className="robot-add-columns">
-      <section className="robot-add-pane">
-        <KindIcon kind="sim" size={34} />
+  return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 추가" close={exit} tall
+    foot={<>
+      <button type="button" className="btns" disabled={busy} onClick={exit}>{created ? '로봇 보기' : '취소'}</button>
+      <button type="submit" className="btnp" data-sim-make disabled={busy || uncertain || !name.trim() || (!created && (!world || !!note))}>
+        {busy ? '저장하는 중' : created ? '이름 저장' : '만들기'}
+      </button></>}>
+      <section className="addf-card">
+        <KindIcon kind="sim" size={30} />
         <h3>지도와 출발점</h3>
         <p>지도와 시작 층을 선택하면 시뮬 로봇은 해당 층의 기본 출발점에서 시작합니다.</p>
         <p>출발점은 승인 지도의 지점이나 지도에서 찍은 자리로 바꿀 수 있습니다.</p>
         {world?.description && <p>{shown(world.description)}</p>}
         {note && <p role="status">{note}</p>}
-        {myPrevious && !created && <button type="button" className="btn" onClick={exit}>로봇 보기</button>}
+        {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
         {!data && !message && <p role="status">시뮬 지도를 받는 중…</p>}
-        {!data && message && <button type="button" className="btn" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
+        {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
       </section>
-      <form className="robot-add-pane fh-form" onSubmit={(e) => void create(e)}>
-        <div className="fh-field"><span>지도</span>
+      <section className="addf-card">
+        <div className="addf-field"><span>지도</span>
           <Pick label="지도" value={worldId} disabled={busy || !!created || uncertain || !worlds.length}
             items={[{ value: '', label: '시뮬 지도 고르기' }, ...worlds.map((w) => ({ value: w.id, label: shown(w.name) }))]}
             onChange={(id) => { setWorldId(id); setSpawn(''); setMessage(''); }} />
         </div>
-        <div className="fh-field" data-sim-env><span>환경</span>
+        <div className="addf-field" data-sim-env><span>환경</span>
           <Pick label="환경" value={env} disabled={busy || !!created || uncertain || envOff}
             items={ENVS} onChange={(v) => { setEnv(v as SimEnv); setMessage(''); }} />
         </div>
-        <div className="fh-field"><span>시작 층</span>
+        <div className="addf-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
             items={from ? spawns.map((id) => ({ value: id, label: shown(world?.floors?.find((f) => f.ros_floor_id === id)?.name ?? `${id[1]}층`) }))
               : [{ value: '', label: world ? '지도의 기본 층' : '지도를 먼저 고르세요' }]}
             onChange={(id) => setSpawn(id as Spawn)} />
         </div>
-        <div className="fh-field"><span>출발점</span>
+        <div className="addf-field"><span>출발점</span>
           <Pick label="출발점" value={startPick} disabled={busy || !!created || uncertain || !ver}
             items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(ver ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
             onChange={(v) => { setStartPick(v); setMessage(''); }} />
           {board?.why && <small data-start-why>{board.why}</small>}
           {world && !vid && <small data-start-why>이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.</small>}
         </div>
-        {choice.kind === 'xy' && ver && <div className="fh-field" data-start-xy>
+        {choice.kind === 'xy' && ver && <div className="addf-field" data-start-xy>
           <div style={{ height: 220, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--line2)' }}>
             <MapFrame ref={mapSvg} full={fit.full} fit={fit.fit} res={fit.res} edit role="application" aria-label="시작 자리 찍기" style={{ width: '100%', height: '100%' }}
               onClick={(e) => { if (!mapSvg.current || busy) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
@@ -182,22 +193,15 @@ export function SimAdd({ user, close, done, cancel }: {
               {dot && <circle cx={dot[0]} cy={dot[1]} r={6} style={{ fill: 'var(--accent)', stroke: '#fff', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" data-start-dot />}
             </MapFrame></div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <label className="fh-field" style={{ flex: 1 }}><span>x (m)</span><input className="inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
-            <label className="fh-field" style={{ flex: 1 }}><span>y (m)</span><input className="inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
+            <label className="addf-field" style={{ flex: 1 }}><span>x (m)</span><input className="addf-inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
+            <label className="addf-field" style={{ flex: 1 }}><span>y (m)</span><input className="addf-inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
           </div>
           <small>그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.</small>
         </div>}
-        <label className="fh-field"><span>로봇 이름</span>
-          <input className="inp" required name="name" maxLength={NAME_MAX} value={name} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
+        <label className="addf-field"><span>로봇 이름</span>
+          <input className="addf-inp" required name="name" maxLength={NAME_MAX} value={name} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
         </label>
-        {message && <p className="fh-msg" role="alert">{message}</p>}
-        <footer className="robot-add-actions">
-          <button type="button" className="btn" disabled={busy} onClick={exit}>{created ? '로봇 보기' : '취소'}</button>
-          <button type="submit" className="btn pri" disabled={busy || uncertain || !name.trim() || (!created && (!world || !!note))}>
-            {busy ? '저장 중…' : created ? '이름 저장' : '만들기'}
-          </button>
-        </footer>
-      </form>
-    </div>
-  </AddFrame>;
+        {message && <p className="addf-msg" role="alert">{message}</p>}
+      </section>
+  </AddModal></form>;
 }

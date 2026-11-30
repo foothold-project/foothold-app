@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import { HOW, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -207,7 +207,8 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect($('[data-installer]')).toBeNull();
     await click($('[data-u2-phone]'));
     expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => c.method)).toEqual(['POST']);
-    expect($('[data-u2-wait]')!.textContent).toContain('폰에 QR 을 띄웠습니다');
+    expect($('[data-u2-how]')!.textContent).toBe(HOW);   // 한 문장(같은 뜻 두 번 없음 · mai 20:04)
+    expect($('[data-u2-wait]')!.textContent).toBe('로봇이 읽기를 기다리는 중');
     expect($('[data-u2-phone]')!.textContent).toBe('폰으로 다시 보내기');
     st = 'READ';
     await tick();

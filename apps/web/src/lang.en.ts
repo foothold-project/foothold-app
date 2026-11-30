@@ -3,19 +3,16 @@
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN: Record<string, string> = {
+  '「폰으로 보내기」 를 누르고, 폰에 뜬 QR 을 로봇 얼굴 카메라 앞 30 cm 에 대세요.': 'Press Send to phone, then hold the QR on your phone 30 cm in front of the robot face camera.',
   // W101 로봇 추가 > 실기 (PC 등록 QR · 폰으로 보내기 · 연결 점검 · 등록 정보) · 시뮬 환경 · 폰이 받은 QR. 남은 시간 · 「이름 (지금 담당)」 은 EN_RULES
   '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.': 'The registration QR does not match or has expired. Try again with a new QR.',
   '운영 관리자 계정으로 로그인해야 로봇을 등록할 수 있습니다.': 'Sign in with an operator account to register a robot.',
   '아직 폰으로 보낼 수 없습니다. 이 화면을 로봇 카메라에 비춰 주세요.': 'Sending to the phone is not available yet. Hold this screen up to the robot camera.',
-  '로봇이 QR 을 기다리지 않으면 로봇에게 「Hey Foothold, QR 등록」 이라고 말하세요.': 'If the robot is not waiting for the QR, say "Hey Foothold, QR register" to it.',
   '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.': 'If the robot is not waiting for the QR, say "Hey Foothold, QR register".',
   '로봇 등록 QR': 'Robot registration QR',
   'QR 을 만드는 중': 'Making the QR',
   'QR 시간이 지났습니다': 'The QR has expired',
   '로봇에게 QR 보여 주기': 'Show the QR to the robot',
-  '「폰으로 보내기」 를 누르면 내 폰 앱에 이 QR 이 뜹니다.': 'Press Send to phone and this QR opens in your phone app.',
-  '폰 화면을 로봇 얼굴 카메라 앞 30 cm 에 대세요.': 'Hold the phone screen 30 cm in front of the robot face camera.',
-  '폰에 QR 을 띄웠습니다. 로봇이 읽기를 기다리는 중': 'QR is on your phone. Waiting for the robot to read it',
   '로봇이 읽기를 기다리는 중': 'Waiting for the robot to read it',
   '확인하는 중': 'Checking',
   '이 로봇': 'This robot',

@@ -3,12 +3,10 @@
 // 서버: QR = POST /pairing/offer · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
 // 폰으로 보내기 = POST /pairing/{code}/send-to-phone (임시 이름 · 서버 전). 404 · 501 이면 그 단추만 끄고 까닭 한 줄. 단추마다 서버 일: /home/jay/data/foothold/W101-BUTTONS.md
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, notBuilt, type ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
 import { ADD_FAIL } from '../../pairing';
-import { useTheme } from '../../theme';
 import { qr } from '../phone-offer';
 import { KindIcon } from '../u4/kindicon';
 import { Pick } from '../u4/pick';
@@ -24,7 +22,9 @@ export const failText = (f: ApiFail) => {
 };
 const POLL_MS = 1000, LOST_MS = 10_000;
 export const PHONE_OFF = '아직 폰으로 보낼 수 없습니다. 이 화면을 로봇 카메라에 비춰 주세요.';
-export const VOICE = '로봇이 QR 을 기다리지 않으면 로봇에게 「Hey Foothold, QR 등록」 이라고 말하세요.';
+export const VOICE = '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.';
+/** 연결 안내 한 문장(같은 뜻 두 번 쓰지 않음 · mai 20:04) */
+export const HOW = '「폰으로 보내기」 를 누르고, 폰에 뜬 QR 을 로봇 얼굴 카메라 앞 30 cm 에 대세요.';
 const STEPS = ['연결', '연결 점검', '등록 정보'];
 /** 폰으로 보내기가 서버에 없음(404 · 501)을 한 번 알면 이 탭이 닫힐 때까지 단추를 꺼 둔다 */
 let phoneOff = false;
@@ -39,22 +39,6 @@ type At =
 
 type Props = { user: User; mine: string[]; close: () => void; done: (id: string) => void; cancel?: AbortSignal };
 
-/** 시뮬 추가 틀(팀장 「좋음 · 심플」 그대로 둠) */
-export function AddFrame({ at, title, close, children }: { at: string; title: string; close: () => void; children: ReactNode }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  const [, light] = useTheme();
-  useEffect(() => { heading.current?.focus(); }, [at]);
-  return createPortal(<div className={`fh robot-add-overlay${light ? ' light' : ''}`} data-u2-veil>
-    <section className="robot-add" role="dialog" aria-labelledby="robot-add-title" data-u2={at}>
-      <header className="robot-add-header">
-        <h2 id="robot-add-title" tabIndex={-1} ref={heading}>{title}</h2>
-        <button type="button" className="btn" onClick={close} data-u2-back>닫기</button>
-      </header>
-      {children}
-    </section>
-  </div>, document.body);
-}
-
 const X = <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
 const OK = <><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.6L16 9.5" /></>;
 const BAD = <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.2v.01" /></>;
@@ -65,21 +49,28 @@ const Rows = ({ rows }: { rows: Row[] }) => <ul className="addf-rows" data-u2-kv
     <svg className="ic" viewBox="0 0 24 24" aria-hidden="true">{r.state === 'ok' ? OK : r.state === 'bad' ? BAD : WAIT}</svg>
     <span>{r.name}</span><b>{r.value}</b></li>)}</ul>;
 
-/** 실기 추가 창: 로봇 탭 「로봇 추가」 고르기 창과 같은 자리 · 같은 밝은 유리(.g.modal). 단계 줄 · 두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다 */
-function Frame({ at, step, close, children, foot }: { at: string; step: number; close: () => void; children: ReactNode; foot: ReactNode }) {
+/** 로봇 추가 창(실기 · 시뮬 같은 판): 로봇 탭 「로봇 추가」 고르기 창과 같은 자리 · 같은 밝은 유리(.g.modal) · 머리 줄 · 닫기 X · 아래 넓은 단추 둘.
+ *  두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다. tall = 칸 높이를 내용에 맞춤(시뮬 출발점 지도 찍기) */
+export function AddModal({ at, title, steps, close, children, foot, tall }: { at: string; title: string; steps?: ReactNode; close: () => void; children: ReactNode; foot: ReactNode; tall?: boolean }) {
   const heading = useRef<HTMLSpanElement>(null);
   useEffect(() => { heading.current?.focus(); }, [at]);
   return <><div className="veil" onClick={close} /><div className="g modal addf" role="dialog" aria-labelledby="addf-title" data-u2={at}>
-    <div className="addf-head"><span className="ttl" id="addf-title" tabIndex={-1} ref={heading}>실기 로봇 추가</span>
-      <ol className="addf-steps" aria-label="실기 등록 단계">{STEPS.map((s, i) => <li key={s} aria-current={i === step ? 'step' : undefined} data-complete={i < step || undefined}><i>{i + 1}</i>{s}</li>)}</ol>
+    <div className="addf-head"><span className="ttl" id="addf-title" tabIndex={-1} ref={heading}>{title}</span>
+      {steps ?? <span />}
       <button type="button" className="xclose" aria-label="닫기" onClick={close} data-u2-back>{X}</button></div>
-    <div className="addf-cols">{children}</div>
+    <div className={`addf-cols${tall ? ' addf-tall' : ''}`}>{children}</div>
     <div className="addf-foot">{foot}</div>
   </div></>;
 }
 
+function Frame({ at, step, close, children, foot }: { at: string; step: number; close: () => void; children: ReactNode; foot: ReactNode }) {
+  return <AddModal at={at} title="실기 로봇 추가" close={close} foot={foot}
+    steps={<ol className="addf-steps" aria-label="실기 등록 단계">{STEPS.map((s, i) => <li key={s} aria-current={i === step ? 'step' : undefined} data-complete={i < step || undefined}><i>{i + 1}</i>{s}</li>)}</ol>}>
+    {children}</AddModal>;
+}
+
 /** 연결: PC 가 만든 등록 QR · 폰으로 보내기 · 음성 안내 · 읽기를 기다림 */
-function Connect({ offer, left, waiting, sent, phoneWhy, busy }: { offer: PairingOffered | null; left: number; waiting: boolean; sent: boolean; phoneWhy: string; busy: boolean }) {
+function Connect({ offer, left, waiting, phoneWhy, busy }: { offer: PairingOffered | null; left: number; waiting: boolean; phoneWhy: string; busy: boolean }) {
   const art = useMemo(() => offer && /^[\w-]{8,64}$/.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
   return <>
     <section className="addf-card addf-qr" data-u2-qr>
@@ -90,14 +81,11 @@ function Connect({ offer, left, waiting, sent, phoneWhy, busy }: { offer: Pairin
     </section>
     <section className="addf-card">
       <h3>로봇에게 QR 보여 주기</h3>
-      <ol className="addf-how">
-        <li><i>1</i><span>「폰으로 보내기」 를 누르면 내 폰 앱에 이 QR 이 뜹니다.</span></li>
-        <li><i>2</i><span>폰 화면을 로봇 얼굴 카메라 앞 30 cm 에 대세요.</span></li>
-      </ol>
+      <p className="addf-how" data-u2-how>{HOW}</p>
       <p className="addf-voice" data-u2-voice><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" /><path d="M19 11a7 7 0 0 1-14 0M12 18v3" /></svg><span>{VOICE}</span></p>
       <div className="addf-state" role="status" data-u2-wait={waiting || undefined}>
         {phoneWhy ? <span data-u2-phone-why>{phoneWhy}</span>
-          : waiting ? <><span className="addf-spin" aria-hidden="true" /><span>{sent ? '폰에 QR 을 띄웠습니다. 로봇이 읽기를 기다리는 중' : '로봇이 읽기를 기다리는 중'}</span></>
+          : waiting ? <><span className="addf-spin" aria-hidden="true" /><span>로봇이 읽기를 기다리는 중</span></>
           : busy ? <span>확인하는 중</span> : null}
       </div>
     </section>
@@ -253,7 +241,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}
     foot={<><button type="button" className="btns" disabled={busy} data-u2-new onClick={() => setGen((n) => n + 1)}>새 QR</button>
       <button type="button" className="btnp" data-u2-phone disabled={busy || !offer || ended || left === 0 || !!phoneWhy} onClick={() => void sendToPhone()}>{sent ? '폰으로 다시 보내기' : '폰으로 보내기'}</button></>}>
-    <Connect offer={offer} left={left} waiting={!!offer && !ended && left > 0} sent={sent} phoneWhy={phoneWhy} busy={busy} />
+    <Connect offer={offer} left={left} waiting={!!offer && !ended && left > 0} phoneWhy={phoneWhy} busy={busy} />
     {msg}
   </Frame>;
 
