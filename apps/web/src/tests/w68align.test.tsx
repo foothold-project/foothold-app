@@ -52,7 +52,7 @@ function serve(...ids: string[]) {
 // 판 v1: 100 × 80 px · 0.05 m · 원점 (-1, -2) → 픽셀 (50, 40) = (1.5 m, 0 m) · (50, 20) = (1.5 m, 1.0 m)
 const V = (id: string, floor: string) => ({ id, floor_id: floor, number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'ab'.repeat(32),
   width: 100, height: 80, resolution: 0.05, origin: [-1, -2, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] }, reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-30T03:00:00Z' });
-const TREE = { next_cursor: null, items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [
+const TREE = { next_cursor: null, items: [{ id: 'sd', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'bd', site_id: 'sd', name: '공장', floors: [{ id: 'f9', building_id: 'bd', name: '1층', level: 1, approved_version_id: 'v9', pending_count: 0 }] }] }, { id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [
   { id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 },
   { id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] }] }] };
 const NOFLOOR = { floor_id: null, map_version_id: null, x: 0.98, y: -0.12, yaw: -2.94, confidence: null, updated_at: '2026-11-30T03:00:00Z' };
@@ -127,7 +127,7 @@ describe('W68 맞추기 칸: 층 · 점 · 방향 → PUT', () => {
     expect(aimOf([0, 0], [-1, 0], 0).yaw).toBe(Math.PI);   // 3.142 로 반올림하면 서버 범위(≤ π) 밖
     expect(aimOf([0, 0], [-1, -1e-9], 0).yaw).toBeGreaterThanOrEqual(-Math.PI);
   });
-  it('보기 칸 안(새 페이지 아님) · 3D · 작은 칸 라이다는 그대로 · 승인 판 층만 · 판 픽셀 → 판 좌표(m) · 끈 방향 → PUT 몸 · location 이 그 판으로 오면 닫힘 · 그려짐', async () => {
+  it('보기 칸 안(새 페이지 아님) · 3D · 작은 칸 라이다는 그대로 · 실기 현장 승인 판 층만(데모 시뮬 현장 빼고) · 판 픽셀 → 판 좌표(m) · 끈 방향 → PUT 몸 · location 이 그 판으로 오면 닫힘 · 그려짐', async () => {
     apis(); mount('u-park', R7({ run: RUN } as Partial<Robot>)); serve('r7');
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
     const hash = location.hash;
@@ -153,6 +153,17 @@ describe('W68 맞추기 칸: 층 · 점 · 방향 → PUT', () => {
     expect($('[data-u4-align]')).toBeNull(); expect(text($('[data-u4-why]'))).toBe(ALIGN_DONE);
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
     expect($('[data-u4-map="v1"]')).not.toBeNull(); expect($('[data-u4-map="v1"] #me')).not.toBeNull();   // 지도 칸 그리기 경로 그대로(작은 칸)
+  });
+  it('누름 · 끌기가 한 일(같은 렌더 전)에 와도 방향이 잡힘(누른 점을 상태가 아닌 쥔 값으로)', async () => {
+    apis(); mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
+    await openPane();
+    const svg = $('[data-u4-align-map]')!, vb = svg.getAttribute('viewBox')!.split(/[\s,]+/).map(Number);
+    svg.getBoundingClientRect = () => ({ left: vb[0], top: vb[1], width: vb[2], height: vb[3], right: vb[0] + vb[2], bottom: vb[1] + vb[3], x: vb[0], y: vb[1], toJSON() {} }) as DOMRect;
+    act(() => { for (const [type, x, y] of [['pointerdown', 50, 40], ['pointermove', 70, 40], ['pointerup', 70, 40]] as const) svg.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })); });
+    expect($('[data-u4-align-mark]')!.dataset.yaw).toBe('0');
+    act(() => { for (const [type, x, y] of [['pointerdown', 50, 40], ['pointermove', 30, 40], ['pointerup', 30, 40]] as const) svg.dispatchEvent(new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y })); });
+    expect($('[data-u4-align-mark]')!.dataset.yaw).toBe(String(Math.PI));   // 판 -x 쪽 = π (서버 범위 안)
   });
   it('PUT 200 뒤 2 초 안에 location 이 그 판으로 안 바뀌면 칸 안 까닭 · 칸은 그대로', async () => {
     apis(); mount('u-park'); serve('r7');

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { Location, MapAlignment, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { MapFrame, MapImage } from '../../mapframe';
-import { approvedMapPlaces, floorName, floorsOf, isVersion, placeLabels, shape, toPixel, useFit, useTree } from '../mapbase';
+import { approvedMapPlaces, floorName, floorsOf, isVersion, placeLabels, purposeOf, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
 import { Pick } from './pick';
 
@@ -51,10 +51,11 @@ type Props = { robot: string; loc: Location | null | undefined; may: boolean; mo
 type Note = { t: string; bad?: boolean } | null;
 
 export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Props) {
-  const t = useTree(cancel), places = approvedMapPlaces(floorsOf(t.tree));
+  // 고를 층 = 지도 탭 실기 현장(REAL)의 지금 승인 판만(시뮬 · 데모 현장 판은 실기 위치와 무관)
+  const t = useTree(cancel), places = approvedMapPlaces(floorsOf(t.tree)).filter((p) => purposeOf(p.site) === 'REAL');
   const [have, setHave] = useState<MapAlignment | null | undefined>(undefined), [floor, setFloor] = useState(''), [v, setV] = useState<MapVersion | null>(null);
   const [pt, setPt] = useState<[number, number] | null>(null), [yaw, setYaw] = useState(0), [note, setNote] = useState<Note>(null);
-  const [phase, setPhase] = useState<'' | 'send' | 'wait' | 'clear'>(''), want = useRef<{ floor: string; ver: string } | null>(null), drag = useRef(false);
+  const [phase, setPhase] = useState<'' | 'send' | 'wait' | 'clear'>(''), want = useRef<{ floor: string; ver: string } | null>(null), drag = useRef<[number, number] | null>(null);   // 끄는 중 = 누른 점(같은 일 안에 오는 이동도 그 점으로)
   const svg = useRef<SVGSVGElement>(null);
   const ver = places.find((x) => x.floor.id === floor)?.floor.approved_version_id ?? null;
   useEffect(() => {   // 지금 맞춤(있으면 「맞춤 풀기」 · 그 층을 먼저 고름). 옛 서버(경로 없음)면 없음으로
@@ -90,10 +91,11 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     if (e.button !== 0 || phase) return;
     const q = at(e); if (!q || !v) return;
     if (!inside(v, q[0], q[1])) return setNote({ t: ALIGN_OUT, bad: true });
-    setNote(null); setPt([fix(q[0]), fix(q[1])]); drag.current = true;
+    const p: [number, number] = [fix(q[0]), fix(q[1])];
+    setNote(null); setPt(p); drag.current = p;
   };
-  const move = (e: PointerEvent<SVGSVGElement>) => { if (!drag.current || !pt) return; const q = at(e); if (q) setYaw((k) => aimOf(pt, q, k).yaw); };
-  const up = (e: PointerEvent<SVGSVGElement>) => { move(e); drag.current = false; };
+  const move = (e: PointerEvent<SVGSVGElement>) => { const p = drag.current, q = p && at(e); if (p && q) setYaw((k) => aimOf(p, q, k).yaw); };
+  const up = (e: PointerEvent<SVGSVGElement>) => { move(e); drag.current = null; };
   const busy = !!phase, why = !may ? ALIGN_NO_RIGHT : moving ? ALIGN_MOVING : '';
   const go = () => {
     if (why) return setNote({ t: why, bad: true });
@@ -109,7 +111,8 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     setPhase('clear'); setNote(null);
     api.clearAlignment(robot, cancel).then(() => { setPhase(''); setHave(null); done(ALIGN_CLEARED); }, (e: ApiFail) => { setPhase(''); setNote({ t: alignFail(e), bad: true }); });
   };
-  const mark = v && pt ? toPixel(v, pt[0], pt[1]) : null, len = v ? Math.max(1.2, 40 * v.resolution) : 1, r = v ? Math.max(5, 0.25 / v.resolution) : 5;
+  // 표시 크기는 판 그림 폭에 비례(판이 커도 점 · 화살표가 보이게): 점 반지름 폭 1.2 % · 화살 7 %, 실제 크기(0.25 m · 1.2 m)보다 작지 않게
+  const mark = v && pt ? toPixel(v, pt[0], pt[1]) : null, len = v ? Math.max(1.2, v.width * 0.07 * v.resolution) : 1, r = v ? Math.max(0.25 / v.resolution, v.width * 0.012) : 5;
   const tip = v && pt ? toPixel(v, pt[0] + Math.cos(yaw) * len, pt[1] + Math.sin(yaw) * len) : null;
   const head = mark && tip ? (() => { const a = Math.atan2(tip[1] - mark[1], tip[0] - mark[0]), k = r * 1.6, l = (s: number) => `${tip[0] - k * Math.cos(a + s)},${tip[1] - k * Math.sin(a + s)}`; return `${tip[0]},${tip[1]} ${l(0.5)} ${l(-0.5)}`; })() : '';
   const hint: Note = note ?? (phase === 'wait' || phase === 'send' ? { t: ALIGN_WAIT } : t.tree && !places.length ? { t: ALIGN_NO_PLACE } : v ? { t: pt ? ALIGN_TURN : ALIGN_PICK } : null);
@@ -126,7 +129,7 @@ export function AlignPane({ robot, loc, may, moving, cancel, close, done }: Prop
     </div>
     <div className="u4-al-map" data-u4-align-board={v?.id ?? ''}>
       {v && <MapFrame ref={svg} {...look} edit at={{ position: 'absolute', right: '8px', bottom: '8px' }} role="img" aria-label="맞출 지도" data-u4-align-map
-        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = false; }} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; }} style={{ display: 'block', width: '100%', height: '100%', cursor: 'crosshair' }}>
         <MapImage id={v.id} width={v.width} height={v.height} />
         {old && <circle cx={old[0]} cy={old[1]} r={r} style={{ fill: 'none', stroke: 'var(--muted)', strokeWidth: 2, pointerEvents: 'none' }} vectorEffect="non-scaling-stroke" data-u4-align-old />}
         {mark && tip && <g data-u4-align-mark data-yaw={yaw} style={{ pointerEvents: 'none' }}>
