@@ -45,18 +45,6 @@ def test_factory_lying_action_stands_first_then_runs(action):
     assert sink.actions.result['request_id'] == 'request' and sink.actions.result['status'] == 'SUCCEEDED'
 
 
-def test_factory_lying_greet_stands_first_then_scrapes():
-    # reviewer 12/01 01:52 G2: 순정에서 엎드린 채 인사를 누르면 먼저 서고 Scrape (1029) 를 보낸다 (04219fd2).
-    _, sink, normal, _, _, _, measured, frame = rig(0)
-    record(normal, 'Scrape')
-    measured(5, body_height=.1)
-    send(frame, 'Greet')
-    assert (sink.actions.result['status'], sink.actions.result['code']) == ('RUNNING', 'PREPARING')
-    stand_up_measured(measured, sink)
-    assert names(normal) == ['StandUp', 'BalanceStand', 'Scrape']
-    assert sink.actions.result['action'] == 'Greet' and sink.actions.result['status'] == 'SUCCEEDED'
-
-
 def stand_from_seat(session, client, tick):
     seat(session.feedback, tick, q=STAND_Q, rpy=(0., 0., 0.), mode=1, body_height=.30)
     session.feedback.consume(client)

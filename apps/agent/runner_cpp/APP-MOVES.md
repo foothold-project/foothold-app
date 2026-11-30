@@ -53,7 +53,7 @@
 | StandDown | L2+A | 정책 중이면 엎드림 · 감쇠 중이면 다시 섬 |
 | Stretch | R2+A | 정책 중이면 기지개 |
 | Hello | R2+B | 정책 중이면 악수 |
-| Greet | L1+A | 정책 중이면 인사. 순정에서는 SDK 이름이 없어 Scrape (1029) 로 보낸다 (`actions.FACTORY_SDK`, mai 12/01 01:49) |
+| Greet | L1+A | 정책 중이면 인사 |
 | Heart | R2+Y | 정책 중이면 하트 |
 | Damp | L2+B | 바로 감쇠 (비상) |
 | FreeWalk · ClassicWalk | START+LEFT · START+RIGHT | 멈춘 뒤 1 초 지났을 때만 엎드려 순정 free walk · Classic 으로 넘김. 실행기만 받음 (아래 「정할 것」) |
