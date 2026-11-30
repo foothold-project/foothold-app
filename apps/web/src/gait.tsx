@@ -16,6 +16,8 @@ const BY_CODE: Record<string, GaitName> = Object.fromEntries(GAITS.map((x) => [`
 export const gaitKey = (e: KeyboardEvent): GaitName | undefined => (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? BY_CODE[e.code] : undefined);
 /** 모드 설명 한 줄(시안 u1 걷기 칸 둘째 줄 · u6 임무 칩) */
 export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', sport: '빠른 걷기', start: '험지 기본', ame2: '준비 중' };
+/** 지금 모드를 모름(로봇 보고 없음 · 끊김 · 순정 앱 Classic · Sport 는 아직 못 읽음). 짐작한 값을 쓰지 않는다(W115 · 팀장 23:15) */
+export const GAIT_UNKNOWN = '모름';
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)';
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
  *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
@@ -96,7 +98,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
-    <span className="lbl">걷기 모드 · 지금 {cur ? NAME[cur] : '모름'}</span>
+    <span className="lbl">걷기 모드 · 지금 {cur && s?.connection === 'ONLINE' ? NAME[cur] : GAIT_UNKNOWN}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask}
       onClick={() => (confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}

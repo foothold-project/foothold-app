@@ -19,7 +19,7 @@ import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { unsureStopLine } from './stopcopy';
-import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
+import { COMBO_BLOCK, DriveView, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { closedText, driveFeedText, hasPicture, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
@@ -31,7 +31,7 @@ import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_UNKNOWN, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -531,9 +531,11 @@ function Screen(c: Ctx) {
     if (scanTook.current || mine || why || missionOn(l.state?.run) || r.unknown || l.holder || l.busy || link !== 'open') return;
     scanTook.current = true; start();
   });   // eslint-disable-line react-hooks/exhaustive-deps
-  const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
+  // 지금 걷기 모드 = 연결 중 로봇이 보고한 값만(끊김 · 보고 없음 = 「모름」 · 짐작 안 함 · 순정 Classic · Sport 는 아직 못 읽음 · W115)
+  const gaitCur = l.state?.connection === 'ONLINE' ? l.state.gait?.gait ?? null : null;
+  const gaitNow = (gaitCur ? GAITS.find((x) => x.g === gaitCur)?.name : null) ?? GAIT_UNKNOWN;
   /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 짧게 「모드 확인 못 함」 */
-  const gaitSub = scanLive ? '지도 스캔용' : l.state?.gait?.gait ? GAIT_NOTE[l.state.gait.gait] ?? '' : CONTROL_NONE;
+  const gaitSub = scanLive ? '지도 스캔용' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : CONTROL_NONE;
   /** 모드 단추(시안 u1_14): 조종 중이면 고르는 칸(정책 시트 · 고르면 확인 창), 조종권이 없으면 바로 시안 확인 창(Classic ↔ START) */
   // 조종권 없이 누르면 Shift+N 과 같은 길(gaitRef) = 확인 창. 「바꾸기」 = 조종권 요청(「조종」 과 같은 start 길 · 같은 막음) → 받으면 그때 press(gait.tsx 막음 그대로) · 못 받으면 위 줄 띠(mai 17:22 결정 3)
   const modeTap = () => { if (mine) return pick(sheet === 'policy' ? null : 'policy'); gaitRef.current(l.state?.gait?.gait === 'classic' ? 'start' : 'classic'); };
@@ -677,7 +679,6 @@ function Screen(c: Ctx) {
       {!mine && !mrun && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
       {why && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
         {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
-      <NeedNeutralNote s={l.state} className="ban amb" />{/* 조정 21:26: 조종 패널 · 로봇 탭과 같은 한 줄 */}
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       {!remote && <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />}
       {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
@@ -716,8 +717,14 @@ function Screen(c: Ctx) {
     {modeAsk && modeBind.live && <><div className="scrim" />
       <div className="g dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>
         <div className="h">{GAITS.find((x) => x.g === modeAsk)!.name} Mode 로 바꿀까요?</div>
-        <div className="s">{l.state?.gait?.gait ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[l.state.gait.gait] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
-        <div className="bts"><button type="button" className="dsec" onClick={() => { setModeAsk(null); modeBind.close(); }}>취소</button>
+        <div className="s">{gaitCur ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
+        {/* 모드 넷을 늘 보임(W115 · 팀장 23:15 · PC 로봇 탭 u4_7 창과 같게): 고르면 위 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름 */}
+        <div className="bts" role="group" aria-label="걷기 모드" data-u1-gaits>{GAITS.map((x) => {
+          const off = !!gait.avail && !gait.avail.includes(x.g), on = x.g === modeAsk;
+          return <button key={x.g} type="button" className="dsec" aria-pressed={on} aria-disabled={off || undefined} data-u1-gait={x.g}
+            style={{ ...(on ? { border: '1.5px solid var(--pr)', color: 'var(--pr)' } : {}), ...(off ? { opacity: 0.45 } : {}) }} onClick={() => { if (!off) setModeAsk(x.g); }}>{x.name}</button>;
+        })}</div>
+        <div className="bts"><button type="button" className="dsec" data-u1-mode-cancel onClick={() => { setModeAsk(null); modeBind.close(); }}>취소</button>
           <button type="button" className="dpri" onClick={() => { const g = modeAsk; setModeAsk(null); modeBind.go(() => (rt.get(r.id).lease ? gait.press(g) : modeLease(g))); }}>바꾸기</button></div>
       </div></>}
     {restart.live && <><div className="scrim" />

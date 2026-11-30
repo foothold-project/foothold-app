@@ -12,7 +12,7 @@ import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { ASK_APPROVAL, CHIEF_NO_TAKE, GATE_STOP_TEXT, LEASE_NEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, LEASE_NEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -27,9 +27,9 @@ import type { ApiFail } from '../../api';
 import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, KEY as DRIVE_KEY, MEAS_VY, NeedNeutralNote, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
-import { GAITS, NO_GAIT, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
+import { GAITS, GAIT_UNKNOWN, NO_GAIT, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
@@ -62,7 +62,7 @@ import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
 import { DriveLine, useRobotLine } from '../../proto/u11';
-import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
+import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, pushIsland, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { SITE_TOP } from '../../proto/site';
 import { attach, factoryFrame, site, siteKey } from './simcam';
@@ -671,7 +671,7 @@ export const VIEW_STOP_SENDING = '정지 요청을 보내는 중입니다.';
 const viewStopLine = (l: Parameters<typeof stopLine>[0]) => (l.stop?.phase === 'sending' ? { tone: 'warn' as const, text: VIEW_STOP_SENDING } : stopLine(l));
 function Viewed({ c, r, o, see }: { c: Ctx; r: Robot; o: Look; see: boolean }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <NeedNeutralNote s={l.state} />, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -1029,6 +1029,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 지나가는 알림 한 자리 = 알림 섬(W111 · 팀장 21:52): say(옛 조이스틱 칸 위 글) · 말하기 답(옛 3D 칸 왼쪽 위 꼬리표 · 말풍선) · pushIsland(넘기기 완료 등)
   const [inote, flashNote] = useIslandPeek<IsleFlash>();
   useIslandPush(r.id, (n) => flashNote(n, n.ms ?? (n.tone === 'done' ? ISLAND_DONE_MS : SAY_MS)));
+  // 조종 입력 끊김(W115 · 팀장 23:15 · 23:29): 서버가 입력 없음 5 초 · 화면 연결 끊김으로 조종을 끝냄 = 경고 한 번 · 종에 남김. 로봇은 선 채(정지 잠금 아님) · 다시 하려면 「조종 시작」
+  const cutSeen = useRef(l.cut ?? 0);
+  useEffect(() => { const n = l.cut ?? 0; if (n === cutSeen.current) return; cutSeen.current = n; pushIsland(r.id, { tone: 'warn', title: DRIVE_CUT, ms: ISLAND_WARN_MS, bell: true }); }, [l.cut]);   // eslint-disable-line react-hooks/exhaustive-deps
   const noMapR = useRef(false);   // 임무 전(아래 noMap) · 숫자 키 처리기가 본다
   const [modeAsk, setModeAsk] = useState<GaitName | null>(null);   // 시안 u4_7 「걷기 모드를 X 로 바꿀까요?」 창 · 고른 모드
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
@@ -1050,7 +1053,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 「없음」
   const link = rt.link(), cut = link.at === 'lost' || link.at === 'denied', rtt = rttOf(s), ms = rtt != null ? `${Math.round(rtt)} ms` : '없음';
   const online = s?.connection === 'ONLINE';
-  const lowlevel = s?.control === 'LOWLEVEL', mode = GAITS.find((x) => x.g === d.gait.cur)?.name ?? NONE;   // 걷기 모드(로봇 보고 state.gait) · Shift+1~4 는 useServerDrive
+  const lowlevel = s?.control === 'LOWLEVEL', mode = (online ? GAITS.find((x) => x.g === d.gait.cur)?.name : null) ?? GAIT_UNKNOWN;   // 걷기 모드(로봇 보고 state.gait · 연결 중일 때만) · 모르면 「모름」(짐작 안 함 · 순정 Classic · Sport 는 아직 못 읽음 · W115) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
   // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
   const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';
@@ -1413,7 +1416,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 섬 잠깐 글(peek)이 조종권 글을 말하는 동안 아래 주의 줄의 같은 뜻 글(「조종하려면 조종권 회수를 누르세요」 등)은 빼서 섬 안 회수 글이 하나(GATE 12b5e5c4 · 팀장 21:32 글만)
   const leaseSaid = !!inote && inote.mark === 'peek' && Object.values(LEASE_NEXT).some((t) => !!t && keyWhy.replace(/\.$/, '') === t.replace(/\.$/, ''));
   const keyWhyIsle = leaseSaid ? '' : keyWhy;
-  const remote = line?.at === 'remote';   // 리모컨 우선: 내 조종 중이어도 알약(큰 보기 포함 · 옛 조종 단추 칸 맨 위 덧말)
+  // 리모컨 먼저(W115 · 팀장 23:29): 앱 STOP 잠금 중에도 리모컨 막대를 움직이면 로봇이 따르고 잠금은 그대로. 잠금 중에는 에이전트 장치 줄이 「비상정지」 라 위 줄(remote)이 안 뜸 →
+  //  START 실행기 답 remote · stopped 가 둘 다 참인 때 = 가정: 서버 state.remote_held true · state.latched true(새 값 1 초 안). 섬 알약 「리모컨 조종 중」 을 같은 줄로(큰 보기 포함)
+  const remoteLatched = tab === 'drive' && fresh && s?.remote_held === true && s?.latched === true && line?.at !== 'link';
+  const remote = line?.at === 'remote' || remoteLatched;   // 리모컨 우선: 내 조종 중이어도 알약(큰 보기 포함 · 옛 조종 단추 칸 맨 위 덧말)
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
   const isleForm: 'full' | 'pill' | 'none' = holdEl || heatHold || inote ? 'full' : cautionKey ? (cOpen ? 'full' : 'pill') : leaseEl ? 'pill' : 'none';

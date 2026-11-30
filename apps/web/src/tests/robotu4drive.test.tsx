@@ -16,7 +16,8 @@ import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
-import { rt } from '../rt';
+import { CUT_WAIT_MS, DRIVE_CUT, rt } from '../rt';
+import { clearLocalBell, useLocalBell } from '../proto/toasts';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
@@ -99,25 +100,26 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(can()).toBeNull(); click(begin()); expect(w.of('lease.take').length).toBe(0);
   });
 
-  it('[조정 21:26] PC 로봇 탭 조종 중(측정 아님): state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐 · 웹은 0 을 끼워 넣지 않음', () => {
+  // W115 (팀장 23:15): 0.3 s 입력 끊김(deadman → NEED_NEUTRAL)은 그 자리에 서기만 하고 잠그지 않음 = 글 없음(옛 조정 21:26 한 줄 뺌)
+  it('[W115] PC 로봇 탭 조종 중(측정 아님): state.safety_reason NEED_NEUTRAL 이어도 글 없음 · 웹은 0 을 끼워 넣지 않음', () => {
     mount('u-park'); serve('r7');
     click(begin()); unlock(); tick(100);
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     expect($('[data-sd-need-neutral]')).toBeNull();
     act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
-    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')).toBeNull(); expect(box.textContent).not.toContain(NEED_NEUTRAL);
     expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
     expect($('[data-sd-need-neutral]')).toBeNull();
     key('keyup', 'ArrowUp');
   });
 
-  it('[변이 N2] PC 로봇 탭 보기 화면(조종권 없음 · 담당 아님): NEED_NEUTRAL 한 줄 · 풀리면 사라짐', () => {
+  it('[W115] PC 로봇 탭 보기 화면(조종권 없음 · 담당 아님): NEED_NEUTRAL 글 없음', () => {
     mount('u-lee'); serve('r3', 'r7');
     click($('.rail .rcard[data-r="Go2-7"]')!);
     expect($('[data-u4-drive]')!.getAttribute('data-u4-drive')).not.toBe('mine');
     act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
-    expect($('[data-u4-notes] [data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')).toBeNull(); expect(box.textContent).not.toContain(NEED_NEUTRAL);
     act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
     expect($('[data-sd-need-neutral]')).toBeNull();
   });
@@ -722,7 +724,7 @@ describe('고정 속도 측정 단추', () => {
     });
   }
   // 조정 21:03 · app-lx: deadman 뒤 에이전트가 need_neutral 을 세우고 정확한 0 이 와야 풂 → state.safety_reason = 'NEED_NEUTRAL'
-  it('NEED_NEUTRAL: 측정 중에 오면 측정을 끝내고 0 · 줄 끝 · 단추 옆 · 조종 칸 말풍선에 「손을 떼고 다시 누르세요」 · 영어 · 풀리면 사라짐', () => {
+  it('NEED_NEUTRAL: 측정 중에 오면 측정을 끝내고 0 · 측정 줄 끝 · 측정 단추 옆에 「손을 떼고 다시 누르세요」 · 영어 · 서 있는 조종 줄은 없음(W115)', () => {
     const sent = go(0.1);
     tick(500);
     act(() => { push('r7', { latched: false, safety_reason: 'NEED_NEUTRAL' } as never); });
@@ -732,7 +734,7 @@ describe('고정 속도 측정 단추', () => {
     expect(line()).toMatch(/ · 손을 떼고 다시 누르세요$/);
     expect(en(line())).toMatch(/ · release and press again$/);
     expect($('[data-u4-meas-why]')?.textContent).toContain(NEED_NEUTRAL);
-    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')).toBeNull();
     expect(en(NEED_NEUTRAL)).toBe('Release and press again');
     const n = w.of('cmd').length; force($('[data-u4-meas="0.1"]')!); tick(200);
     expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);   // 그동안 측정을 다시 시작하지 않음
@@ -1193,5 +1195,82 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     expect(b!.closest('[data-u4-job] [data-u4-flow]')).not.toBeNull();   // W100: 임무 카드 흐름 줄(이전 · 재생 · 다음) 가운데
     expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)).toEqual(['임무 취소']);
     expect($('[data-u4-drive-unlock]')).toBeNull();
+  });
+});
+
+// W115 (팀장 23:15 · 23:29 · app-lx 전달): 입력 끊김 · 리모컨 먼저 · 모드 넷
+describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름', () => {
+  const note = () => $('[data-u4-isle-note]')?.textContent ?? '';
+  const bell = () => { let b: ReturnType<typeof useLocalBell> = []; const P = () => { b = useLocalBell(); return null; }; const r = createRoot(document.createElement('div')); act(() => r.render(<P />)); act(() => r.unmount()); return b; };
+  const driving = () => { mount('u-park'); serve('r7'); clearLocalBell(); click(begin()); unlock(); tick(100); expect(begin().getAttribute('data-u4-drive')).toBe('mine'); };
+
+  it('내 조종권이 내 조작 없이 비고 아무도 받지 않음 → CUT_WAIT_MS 뒤 섬 경고 「연결 끊김 · 조종 끝」 · 종에 남김 · 잠금 아님 · 「조종 시작」 으로 다시', () => {
+    driving();
+    act(() => { w.recv(lease('r7', null)); });
+    tick(CUT_WAIT_MS - 200); expect(note()).not.toContain(DRIVE_CUT);   // 넘김 · 회수는 새 조종권자가 2 s 안에 옴
+    tick(300);
+    expect(note()).toBe(DRIVE_CUT);
+    expect($('[data-u4-isle-note]')!.closest('.irow')!.getAttribute('data-tone')).toBe('warn');
+    expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
+    expect(begin().getAttribute('data-u4-drive')).toBe('take');   // 다시 하려면 「조종 시작」 그대로
+    expect(begin().hasAttribute('data-u4-drive-unlock')).toBe(false);   // 화면이 잠금을 지어내지 않음
+    expect(en(DRIVE_CUT)).toBe('Connection lost · driving ended');
+  });
+
+  it('내가 「조종 끝」 · STOP 으로 끝냄 · 남이 받음 = 끊김 글 없음', () => {
+    driving();
+    click(begin()); const end = $('[data-u4-end-go]'); if (end) click(end);   // 조종 끝(임무 없으면 바로 반납)
+    tick(CUT_WAIT_MS + 500); expect(note()).not.toContain(DRIVE_CUT);
+    act(() => root!.unmount()); box.remove();
+    driving();
+    click(stop()!); tick(100);   // 내 STOP(잠김 보고) 뒤 조종권이 빔
+    act(() => { w.recv(lease('r7', null)); }); tick(CUT_WAIT_MS + 500);
+    expect(note()).not.toContain(DRIVE_CUT);
+    act(() => root!.unmount()); box.remove();
+    driving();
+    act(() => { w.recv(lease('r7', null)); }); tick(1500);
+    act(() => { w.recv(lease('r7', { id: 'u-kim', name: '김OO' })); }); tick(CUT_WAIT_MS + 500);   // 넘김 · 회수 = 새 조종권자(잠금 경우 둘 중 하나 · 끊김 아님)
+    expect(note()).not.toContain(DRIVE_CUT);
+    expect(bell()).toEqual([]);
+  });
+
+  it('조종 화면 연결(실시간 소켓)이 끊김 = 있던 끊김 줄(「… 다시 연결되면 [조종 시작]부터」) 하나 · 「연결 끊김 · 조종 끝」 을 겹쳐 쓰지 않음', () => {
+    driving();
+    act(() => { w.drop(1006); }); tick(50);
+    expect($('[data-u4-why]')?.textContent).toContain('[조종 시작]부터');
+    tick(CUT_WAIT_MS + 500);
+    expect(box.textContent).not.toContain(DRIVE_CUT);
+    expect(bell()).toEqual([]);
+  });
+
+  it('앱 STOP 잠금 중 리모컨(remote_held true · latched true) = 섬 「리모컨 조종 중」 줄 · 잠금 줄과 같이 · 큰 보기에도', () => {
+    driving();
+    click(stop()!); tick(100);
+    expect($('[data-u4-isle-lease]')).toBeNull();
+    act(() => push('r7', { remote_held: true, latched: true } as never)); tick(50);
+    expect($('[data-u4-zoom]')).not.toBeNull();   // 조종권을 받으면 큰 보기
+    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');
+    expect($('[data-u4-isle-hold]')).not.toBeNull();   // 잠금은 그대로
+    expect(box.querySelectorAll('[data-u4-isle-lease]').length).toBe(1);   // 한 줄만
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50);
+    expect($('[data-u4-zoom]')).toBeNull();
+    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');   // 로봇 탭
+    act(() => push('r7', { remote_held: false, latched: true } as never)); tick(50);
+    expect($('[data-u4-isle-lease]')).toBeNull();
+  });
+
+  it('걷기 모드 칩: 보고 없음 · 연결 끊김 = 「모름」(옛 보고 값을 쓰지 않음) · 창은 늘 넷', () => {
+    mount('u-park'); serve('r7');
+    const chip = () => ($('[data-cell="mode"]')!.firstChild?.nextSibling?.textContent ?? '');
+    expect(chip()).toBe('모름');
+    act(() => push('r7', { gait: { gait: 'sport', available: ['classic', 'sport'] } } as never));
+    expect(chip()).toBe('Sport');
+    act(() => push('r7', { connection: 'OFFLINE' } as never));
+    expect(chip()).toBe('모름');
+    act(() => push('r7', { connection: 'ONLINE', latched: false } as never));
+    click(begin()); unlock(); tick(100);
+    click($('[data-cell="mode"]')!);
+    expect([...box.querySelectorAll('[data-u4-mode] [data-u4-gait]')].map((x) => x.textContent)).toEqual(['Classic', 'Sport', 'START', 'AME-2']);
+    expect($('[data-zc="mode"] b')?.textContent).toBe('Sport');   // 큰 보기 로봇 카드도 같은 값
   });
 });

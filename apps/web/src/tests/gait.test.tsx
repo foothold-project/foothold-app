@@ -380,7 +380,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     push('r7', { gait: AVAIL });
     shift(3);
     expect($('[data-u1-mode-ask] [data-u1-mode-lease]')).not.toBeNull(); expect(sent()).toHaveLength(0);
-    click(document.querySelector('[data-u1-mode-ask] button.dsec')!);
+    click(document.querySelector('[data-u1-mode-ask] [data-u1-mode-cancel]')!);   // W115: 창 안 모드 넷도 dsec 단추
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     shift(2);   // sport 는 AVAIL 에 없음
@@ -396,7 +396,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     expect(ask()!.querySelector('.h')!.textContent).toBe('START Mode 로 바꿀까요?');
     expect(ask()!.querySelector('.s')!.textContent).toBe('지금 Classic Mode · 평지 기본. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.');
     expect(sent()).toHaveLength(0);
-    click(ask()!.querySelector('button.dsec')!);
+    click(ask()!.querySelector('[data-u1-mode-cancel]')!);
     expect(ask()).toBeNull(); expect(sent()).toHaveLength(0);
     pol(); click(gb('start'));
     click(ask()!.querySelector('button.dpri')!);

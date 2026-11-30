@@ -93,11 +93,11 @@ const ch = (c: 'rgb' | 'lidar' | 'depth') => click($(`[data-sd-full] [data-sd-ch
 const hold = (keys: string[]) => { keys.forEach((k) => key('keydown', k)); tick(60); const a = lastAxes(); [...keys].reverse().forEach((k) => key('keyup', k)); return a; };
 
 describe('서버 경유 시험 조종 패널', () => {
-  it('[조정 21:26] 조종 패널: state.safety_reason NEED_NEUTRAL → 「손을 떼고 다시 누르세요」 · 풀리면 사라짐', () => {
+  it('[W115 · 팀장 23:15] 조종 패널: state.safety_reason NEED_NEUTRAL(0.3 s 입력 끊김)이어도 글 없음', () => {
     ready();
     expect($('[data-sd-need-neutral]')).toBeNull();
     act(() => { push('r7', { safety_reason: 'NEED_NEUTRAL' } as never); }); tick(100);
-    expect($('[data-sd-need-neutral]')?.textContent).toBe(NEED_NEUTRAL);
+    expect($('[data-sd-need-neutral]')).toBeNull(); expect(document.body.textContent).not.toContain(NEED_NEUTRAL);
     act(() => { push('r7', { safety_reason: null } as never); }); tick(100);
     expect($('[data-sd-need-neutral]')).toBeNull();
   });
