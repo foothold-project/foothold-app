@@ -227,12 +227,12 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty="아직 받은 지도가 없습니다." />}
+      {p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className="dot" />{p?.paused ? '잠시 멈춤' : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : st ? (p ? failText(p) : '') : '스캔 전'}</div>
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
-        : <div className="g dk tl" style={{ right: '20px', top: '20px', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
+        : <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
           <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
       {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
         <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>

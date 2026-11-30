@@ -263,6 +263,13 @@
  background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1);box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 -2px 4px rgba(0,0,0,.15)}
 .u7 .u7-scancam .stick.on{border-color:rgba(0,195,137,.7)}
 .u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}
+/* 밝음: 카메라/라이다 고르기와 조이스틱이 밝은 칸에서 묻히지 않게(올리기 칸 .mx-seg 밝음과 같은 값) */
+.proto.light .u7 .u7-seg,.proto.light.u7 .u7-seg{color:#1F2421}
+.proto.light .u7 .u7-seg[aria-pressed=true],.proto.light.u7 .u7-seg[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
+.proto.light.u7 .u7-scancam .stick{background:radial-gradient(circle at 50% 40%,rgba(31,36,33,.22),rgba(31,36,33,.10) 70%);
+ border-color:rgba(31,36,33,.38);box-shadow:0 10px 24px rgba(31,36,33,.22),inset 0 1px 0 rgba(255,255,255,.5)}
+.proto.light.u7 .u7-scancam .stick::before{border-color:rgba(31,36,33,.22)}
+.proto.light.u7 .u7-scancam .stick i{box-shadow:0 4px 10px rgba(31,36,33,.35),inset 0 -2px 4px rgba(0,0,0,.15)}
 .u7 .rcol .stop{cursor:pointer;border-radius:18px}
 .u7 .rcol .btn.drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
 

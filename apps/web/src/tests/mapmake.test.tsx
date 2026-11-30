@@ -665,6 +665,8 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     expect(css).toContain('.u7 .u7-scancam .stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;z-index:3');
     expect(css).toContain('.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}');
     expect(css).toContain('.u7 .rcol .stop{cursor:pointer;border-radius:18px}');
+    expect(css).toContain('.proto.light .u7 .u7-seg[aria-pressed=true],.proto.light.u7 .u7-seg[aria-pressed=true]{background:#1F2421;color:#FFFFFF}');   // 밝음 대비
+    expect(css).toContain('.proto.light.u7 .u7-scancam .stick{background:radial-gradient(circle at 50% 40%,rgba(31,36,33,.22)');
   });
 });
 

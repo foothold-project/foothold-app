@@ -138,9 +138,7 @@ export function MapBox({ robot, p, link, given, fill }: { robot: string; p: Mapp
       <span className="lv-note">GLIM 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
       <span><b>{pic.n.toLocaleString('ko-KR')}</b>받은 3D 칸</span><span><b>{pic.patches.length.toLocaleString('ko-KR')}</b>받은 2D 조각</span></div>
-    {/* 로봇이 보낸 진행 값(서버 MappingProgress)은 이 화면이 받은 칸과 출처가 달라 줄을 나눈다 */}
-    {walk.length > 0 && <div className="mx-sum" aria-label="로봇 진행" data-walk-row>
-      {walk.map(([k, name, f, x]) => <span key={k} data-walk={WALK_KEY[k]}><b>{f(x)}</b>{name}</span>)}</div>}
+    {/* 걸은 시간 · 거리 · 모은 점은 스캔 화면 왼쪽 칸에만(지도 위 카드에 두 번 보이지 않게 · W70) */}
     {pic.gap && <p className="lv-note" data-gap>이 세션의 3D 칸은 서버에서 처음부터 받을 수 없습니다. 저장한 뒤 다시 열면 전부 보입니다.</p>}
     </div> : <>
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
