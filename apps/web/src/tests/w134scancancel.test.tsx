@@ -199,8 +199,10 @@ describe('W134 PC 스캔 취소 (u7/scan · useMakeMap)', () => {
     const f = box.querySelector<HTMLFormElement>('form')!;
     act(() => { (f.querySelector('[name=username]') as HTMLInputElement).value = 'lee'; (f.querySelector('[name=password]') as HTMLInputElement).value = 'pw'; });
     act(() => { f.requestSubmit(); }); await flush(); await flush();
-    location.hash = '#/map'; await flush();
-    await toScan();
+    // W139 S2-5: 다시 로그인하면 「지도 스캔」 을 다시 누르지 않아도 같은 층 스캔 화면(주소 #/map/scan/f1)
+    expect(location.hash).toBe('#/map/scan/f1');
+    live(); await flush();
+    expect($('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')).toBeTruthy();
     await discard();
     expect(posts()).toEqual(['/cancel']);
   });

@@ -155,7 +155,7 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     expect($('[data-note="unknown"]')).toBeNull();
   });
 
-  it('2. 「버리고 취소」 뒤(연결 안 됨) → 섬 「취소함」 → 「로봇 연결 안 됨」 · 왼쪽 아래 글 없음', async () => {
+  it('2. 「버리고 취소」 뒤(연결 안 됨) → 섬 「취소함」 6 초 → 「로봇 연결 안 됨」 · 왼쪽 아래 글 없음', async () => {
     await openWith(STUCK(), [R('r-a', 'Go2-A', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
     act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();   // 실시간도 연결 안 됨
     await click(btn('취소')); await click(btn('버리고 취소'));
@@ -164,9 +164,11 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     expect(notesText()).not.toContain('로봇이 연결되어 있지 않습니다.');
     expect(notesText()).not.toContain('취소했습니다');
     await act(() => new Promise((r) => setTimeout(r, 3100))); await flush();
+    expect(isle()).toBe('취소함');   // W139 S2-3: 「취소함」 은 섬 한 장 시간(TOAST_MS 6 s) 동안 남음(예전 3 s · 실화면 약 2 s)
+    await act(() => new Promise((r) => setTimeout(r, 3000))); await flush();
     expect(isle()).toBe('로봇 연결 안 됨');
     expect(notesText()).not.toContain('로봇이 연결되어 있지 않습니다.');
-  });
+  }, 15000);
 
   it('3. 출발점 섬: 스캔 전 없음 · 스캔 중(저장 전) 있음 · 저장 요청 뒤 없음', async () => {
     await openWith(null);
@@ -234,6 +236,14 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     expect(isle()).toBeNull();
     expect(!!$('[data-scan-lease]')).toBe(had);
     expect(btn('스캔 끝내기')).toBeTruthy(); expect(btn('취소')).toBeTruthy();
+    // W139 S2-2: 서버가 끊긴 동안 스캔 끝내기 · 취소 = 회색(aria-disabled) · 눌러도 요청 없음 · 섬은 앱 하나 그대로
+    expect(off(btn('스캔 끝내기')!)).toBe(true); expect(off(btn('취소')!)).toBe(true);
+    const before = posts().length;
+    await click(btn('스캔 끝내기')); await click(btn('취소'));
+    expect(posts().length).toBe(before); expect(btn('버리고 취소')).toBeUndefined(); expect(isle()).toBeNull();
+    // 다시 붙으면 살아남
+    await act(() => new Promise((r) => setTimeout(r, 1100))); act(() => FakeWS.last.open()); await flush();
+    expect(off(btn('스캔 끝내기')!)).toBe(false); expect(off(btn('취소')!)).toBe(false);
   });
 
   it('8c. 요청이 끊김(답 못 받음 · 서버 연결은 있음) → 섬 「요청이 끊김 · 다시 누르기」', async () => {
@@ -329,5 +339,22 @@ describe('W135 둘째 판 (mai 04:44 · 04:45)', () => {
     go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
     expect(go.map((x) => x.textContent)).toEqual(['로봇 연결']);
     expect(isle()).toBe('로봇 연결 안 됨');
+  });
+});
+
+// W139 S2-4 · S2-5: 스캔 화면이 열린 채 새로고침(또는 다시 로그인) = 같은 층 스캔 화면(주소 #/map/scan/<층>) · 닫으면 #/map
+describe('W139 새로고침 뒤 같은 스캔 화면', () => {
+  it('스캔 화면 주소 = #/map/scan/f1 · 다시 그리면(새로고침) 누르지 않아도 스캔 화면 · 지도로 나가면 #/map', async () => {
+    await openWith(say({ status: 'RUNNING', times: { start_ack_at: '2026-12-01T03:00:00Z' } }));
+    expect(location.hash).toBe('#/map/scan/f1');
+    act(() => root?.unmount()); root = null; box.remove(); clearPlans();   // 새로고침 = 모듈 기억(keptPlan)도 없음
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush(); live(); await flush();
+    expect($('[data-u7="u7_6_scan"]')).toBeTruthy();
+    expect(location.hash).toBe('#/map/scan/f1');
+    await click($('[data-u7-back]'));
+    expect($('[data-u7="u7_6_scan"]')).toBeNull();
+    expect(location.hash).toBe('#/map');
   });
 });

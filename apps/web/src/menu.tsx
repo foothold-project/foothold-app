@@ -54,6 +54,13 @@ export const PHONE_SHEETS: { id: SheetId; label: string }[] = [
 
 export const tabsFor = (phone: boolean) => (phone ? [...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
 export const labelOf = (t: Tab, role: Role) => (typeof t.label === 'string' ? t.label : t.label[role]);
+/** 지도 탭 스캔 화면 주소 #/map/scan/<층 id> · 새로고침 · 다시 로그인 뒤 같은 층 스캔 화면으로(W139 S2-4 · S2-5) */
+export const scanHash = (floor: string) => `#/map/scan/${encodeURIComponent(floor)}`;
+export function scanFloorOf(hash: string): string {
+  const m = /^#\/?map\/scan\/([^/?]+)/.exec(hash);
+  if (!m) return '';
+  try { return decodeURIComponent(m[1]); } catch { return ''; }
+}
 /** 주소(#/<id>[/<로봇 id>][?…])에서 탭 고르기. 이 틀에 없는 탭이면 첫 탭(PC 관제, 폰 조종). PC 옛 #/drive(·/<로봇 id>)는 로봇 탭, 폰의 #/map 은 조종 */
 export function tabFromHash(hash: string, phone: boolean): TabId {
   const id = hash.replace(/^#\/?/, '').split(/[/?]/)[0], all = tabsFor(phone);   // 폰 #/drive/<로봇 id> 도 조종, #/history?event_id=… 도 기록 탭

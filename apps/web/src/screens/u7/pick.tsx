@@ -88,12 +88,12 @@ export function MapEmpty({ kind, className, style, title, why, children }: { kin
 }
 /** role=button 칸의 Enter · Space = 누름 */
 const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
-/** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
-const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
+/** 판 없는 층 썸네일 = 빈 칸(W139 S1-2 · 규칙 C3: 썸네일이 없으면 그림 자리 비움 · 지도처럼 보이는 그림 없음) */
+const ThArt = () => <div className="th empty" data-th-art />;
 /** 지도 없음 그림(팀장 12:29 · assets/art/empty/final map_dark · map_light 를 웹용 webp 로): 큰 빈 칸 · 층 줄 · 관리 줄 썸네일이 모두 같은 그림 */
 /** 빈 상태 그림 = W64 생성 그림(emptyart · 절대 주소) 하나. 지도 탭은 map 그림 */
 export const EmptyArt = ({ className }: { className?: string }) => <Art kind="map" className={className} />;
-const EmptyThumb = () => <EmptyArt className="th-none-art" />;
+const EmptyThumb = () => null;   // 관리 줄 판 없는 층 썸네일도 빈 칸(W139 S1-2)
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
 /** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 건물은 따로 받지 않는다(등록된 현장처럼 건물 = 현장 이름 · 서버 POST /sites/{id}/floors 가 만듦).

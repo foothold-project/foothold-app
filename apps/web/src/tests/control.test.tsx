@@ -530,11 +530,12 @@ describe('관제 탭', () => {
   it('값이 없는 칸은 시안 칸을 두고 「없음」(로봇 탭과 한 규칙 · em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · «미확인» 글자 없음', () => {
     const TW = SOME('g3', 'g4', 'g5', 'g15');   // 칸 값 · 줄 시험은 8 대 이하 판(20 대는 네 칸 · 둘째 줄을 뺌)
     mount('u-kim', TW); feed(TW);
-    expect(fact('g3', 'temp')).toBe('없음');
+    expect(fact('g3', 'temp')).toBe('–');   // W139 규칙 C3: 값 없음 = 줄표(「없음」 글 없음)
     expect(small('g3', 'temp')).toBe('');
     expect(fact('g3', 'battery')).toBe('70 %');
     expect(small('g3', 'battery')).toBe('');   // 남은 시간은 서버 값이 없음
-    expect(fact('g4', 'battery')).toBe('없음');
+    expect(fact('g4', 'battery')).toBe('–');
+    expect([...tiles()].flatMap((t) => [...t.querySelectorAll('[data-fact]')].map((c) => c.textContent ?? '')).some((x) => /없음|모름/.test(x))).toBe(false);   // 네 칸 어디에도 「없음 · 모름」 없음(W139)
     expect(tiles().some((t) => t.textContent!.includes('—'))).toBe(false);
     expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('');   // W133: 위치 없음 = 빈 줄(빈 상태 글 없음 · 자리는 그대로)
     expect(tiles().some((t) => t.textContent!.includes('미확인'))).toBe(false);
@@ -2057,7 +2058,7 @@ describe('관제 탭', () => {
     mount('u-kim', EIGHT); feed(EIGHT);
     expect(tile('k8').querySelector('.ln span')!.textContent).toBe('임무 전 · 시뮬 등록');
     expect(fact('k8', 'battery')).toBe('70 %'); expect(small('k8', 'battery')).not.toContain('해당 없음');   // 서버가 보낸 배터리
-    expect(fact('k8', 'temp')).toBe('없음');   // 관절 온도를 받지 않음
+    expect(fact('k8', 'temp')).toBe('–');   // 관절 온도를 받지 않음 = 줄표(W139)
     act(() => root!.unmount()); root = null; box.remove();
     const on8 = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true } : r));   // 서버에 붙은 시뮬
     mount('u-kim', on8); feed(on8, { k8: temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) });
@@ -2066,7 +2067,7 @@ describe('관제 탭', () => {
     const noBat = EIGHT.map((r) => (r.id === 'k8' ? { ...r, battery: null } : r));
     act(() => root!.unmount()); root = null; box.remove();
     mount('u-kim', noBat); feed(noBat, { k8: { battery: null } });
-    expect(fact('k8', 'battery')).toBe('없음');
+    expect(fact('k8', 'battery')).toBe('–');
   });
   it('데모 = 실기 꼴: 가용 demo = true 인 시뮬 로봇은 시뮬 점선 · 칩 · «배터리 해당 없음» 없이 실기 타일과 같고 «데모» 칩만 더함', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'k8', robot_name: 'K-08', state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: true, sim: true, location_label: null }] } as never);

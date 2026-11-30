@@ -14,7 +14,7 @@ import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion
 import { ApiFail, api } from '../api';
 import type { Robot, Tone, User } from '../fake';
 import { MapFrame, MapImage } from '../mapframe';
-import { leaving } from '../menu';
+import { leaving, scanFloorOf, scanHash } from '../menu';
 import { Chip, inApp, type Ctx, type Dash } from '../screens';
 import { Compare, Rollback } from './mapdiff';
 import { History } from './u7/history';
@@ -130,7 +130,8 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const own = (s: MapSite) => purposeOf(s) === purpose;
   const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err]);
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
-  const [pick, setPick] = useState(() => kept.d?.floor ?? keptPlan.floor), cur = places.find((p) => p.floor.id === pick);
+  const scan0 = sim ? '' : scanFloorOf(location.hash);   // #/map/scan/<층> = 새로고침 · 다시 로그인 전 열려 있던 스캔 화면(W139)
+  const [pick, setPick] = useState(() => scan0 || (kept.d?.floor ?? keptPlan.floor)), cur = places.find((p) => p.floor.id === pick);
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
   const [madmin, setMadmin] = useState(() => keptPlan.kind === 'missions');
   const [manage, setManage] = useState(false);
@@ -139,7 +140,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const [form, setForm] = useState<Form | null>(null), [ask, setAsk] = useState<{ kind: Kind; id: string; name: string } | null>(null);
   // make = 열린 장소 창('' = 닫힘): robot·file = «어느 층에?»(지도 만들기·파일 올리기 — 층을 고르거나 새로 만들면 그 층에서 그 창을 연다), fix = 고치기(지도 탭은 고른 층의 장소·건물·층, 시뮬 탭은 옛 «장소 고치기»)
   const [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false), [make, setMake] = useState<Make>(''), [found, setFound] = useState<Msg>(null);
-  const [intent, setIntent] = useState<Intent>(null), maker = !sim;   // intent = 층을 열 때 바로 띄울 창 · 스캔 권한은 ScanScreen 안에서(W70)
+  const [intent, setIntent] = useState<Intent>(scan0 ? 'robot' : null), maker = !sim;   // intent = 층을 열 때 바로 띄울 창 · 스캔 권한은 ScanScreen 안에서(W70)
   const names = useNames(c.user, admin, c.cancel), [vers, putVer] = useVers(places, c.cancel);
   const run = async (k: Kind, f: () => Promise<unknown>, ok: string, act?: NonNullable<Msg>['act']) => {
     setBusy(true); setMsg(null);
@@ -147,6 +148,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     catch (e) { const x = e as ApiFail; if (x.code === 'CANCELED') return false; setMsg({ text: placeFail(x, k) }); if (x.status === 404) t.again(); return false; }
     finally { setBusy(false); }
   };
+  useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick) history.replaceState(null, '', '#/map'); }, [pick]);   // 다른 층 · 고르기 화면으로 가면 스캔 주소를 지움
   /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
   const choose = (id: string, then: Intent = null) => {
     const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };
@@ -485,6 +487,10 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   // 지도 스캔: 담당 실기가 있으면 바로 시안 u7_6 스캔 화면(실시간 · 위치 잃음 u7_7 · 후처리 u7_8), 없으면 고르기 화면 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기(W60)
   const own = !sim && (demoOf(p.site) || (real && p.floor.provenance !== 'SIMULATION')),   // 데모 층 = 데모 로봇 스캔 재생(W132 · demoscan)
     [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
+  // 스캔 화면이 열려 있는 동안 주소 = #/map/scan/<층>(새로고침 · 다시 로그인 뒤 같은 화면) · 닫으면 #/map. 화면이 내려가는 것(로그아웃)으로는 지우지 않음
+  useEffect(() => { if (sim) return; const h = scanHash(p.floor.id);
+    if (mk && own) { if (/^#\/?map(\/|$|\?)/.test(location.hash) && location.hash !== h) history.replaceState(null, '', h); }
+    else if (location.hash === h) history.replaceState(null, '', '#/map'); }, [mk, own, sim, p.floor.id]);
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로는 값 없음)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;

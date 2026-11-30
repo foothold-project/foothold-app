@@ -48,11 +48,11 @@ describe('W52 데모 = 실기', () => {
     expect(u5Src).toContain('runRoutes = useRunRoutes(shown, c.cancel)');
     expect(u5Src).toContain('routes={runRoutes}');
   });
-  it('값 없음 한 규칙(팀장 11:32): 배터리 · 관절 온도 null 은 실기 · 데모 · 시뮬 모두 「없음」(로봇 탭 NONE 과 같은 말)', () => {
+  it('값 없음 한 규칙(팀장 11:32): 배터리 · 관절 온도 null 은 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 같은 말 · W139 C3)', () => {
     const base = { id: 'r', name: 'Go2 X', owner: 'u', online: true, battery: null, status: 'IDLE' } as unknown as Robot;
     for (const x of [base, { ...base, sim: true }, { ...base, sim: true, demo: true }] as Robot[]) {
       const f = facts(x, 'u', new Map());
-      expect([f.bat[0], f.temp[0]]).toEqual(['없음', '없음']);
+      expect([f.bat[0], f.temp[0]]).toEqual(['–', '–']);   // W139 규칙 C3: 줄표(로봇 탭 EMPTY 와 같은 말)
     }
   });
 });
