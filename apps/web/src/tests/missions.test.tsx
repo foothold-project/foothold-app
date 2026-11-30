@@ -1213,7 +1213,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     expect([pick(1).value, pick(2).value, pick(3).value]).toEqual(['MOVE', 'MOVE', 'MOVE']);
     expect(missionPosts()).toEqual([{ name: '이동', steps: [] }]);     // 세 지점에 이동 임무 하나
     await setVal(pick(1), 'PHOTO');
-    expect(last(missionPosts())).toEqual({ name: '사진 찍기(RGB)', steps: [{ action: 'PHOTO', params: { camera: 'rgb' } }] });
+    expect(last(missionPosts())).toEqual({ name: '사진 찍기', steps: [{ action: 'PHOTO', params: { camera: 'rgb' } }] });
     expect(pick(1).value).toBe('PHOTO');
     expect(point(0).querySelector('[data-do]')!.textContent).toBe('할 일: 사진');
     await setVal(pick(2), 'PHOTO');                                    // 같은 내용 = 다시 쓰기(새로 만들지 않음)
@@ -1369,7 +1369,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     await setVal(pick(1), 'PHOTO');
     expect(sent('POST', '/missions')).toHaveLength(1);
     expect(pick(1).value).toBe('PHOTO');
-    expect(db.missions.filter((m) => m.head.name === '사진 찍기(RGB)')).toHaveLength(1);
+    expect(db.missions.filter((m) => m.head.name === '사진 찍기')).toHaveLength(1);
   });
 });
 

@@ -161,7 +161,7 @@ export function Operators({ user, d }: { user: User; d: Dashboard | null }) {
   </section>;
 }
 
-export const KIND: Record<Device['kind'], string> = { CAMERA_RGB: '카메라', CAMERA_DEPTH: '뎁스 카메라', LIDAR: '라이다', BATTERY: '배터리', OTHER: '기타' };
+export const KIND: Record<Device['kind'], string> = { CAMERA_RGB: '카메라', CAMERA_DEPTH: '깊이 카메라', LIDAR: '라이다', BATTERY: '배터리', OTHER: '기타' };
 /** 장치 상태 코드(contracts DeviceStatusCode, #213): OK 는 숨김, 명시 허용(ACCEPTED)은 «허용된 상태 코드 n», 그 밖(ERROR·모르는 level)은 오류로 원시 코드 */
 export const codeText = ({ status_code: c }: Device) => {
   if (c?.raw == null || c.level === 'OK') return null;

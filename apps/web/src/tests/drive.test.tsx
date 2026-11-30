@@ -175,10 +175,10 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     click(btn('지도'));   // 큰 칸 = 라이다(위에서 본 그림) · 작은 칸 = 같은 카메라
     expect($('.dv-stage > [data-lidar-map]')).toBeTruthy();
     expect($('.dv-mini img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
-    click(btn('뎁스'));
+    click(btn('깊이'));
     expect(media('depth')).toBeTruthy();
-    expect($('[data-sd-depth]').textContent).toContain('뎁스 카메라 신호 없음');
-    click(btn('RGB'));
+    expect($('[data-sd-depth]').textContent).toContain('깊이 카메라 신호 없음');
+    click(btn('카메라'));
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
@@ -428,7 +428,7 @@ describe('조종 화면', () => {
     click(btn('지도'));
     expect($('.dv-stage > [data-lidar-map]')!.textContent).toContain('라이다 신호 없음');
     expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
-    click(btn('RGB'));
+    click(btn('카메라'));
     click(btn('조종'));
     expect(w.of('lease.take')).toMatchObject([{ robot: 'r7', proto: 'fh-rt/1' }]);
     expect(text()).toContain('조종 중(나)');
@@ -1073,7 +1073,7 @@ describe('실시간 연결(05 §9)', () => {
 describe('화면 안전 규칙', () => {
   it('[B6] 폰에도 뎁스 보기', () => {
     mount(true, 'u-park', '#/drive/r7');
-    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '뎁스')).toBe(true);
+    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '깊이')).toBe(true);
   });
   it('[B4] 관제에서 Space 는 고른 로봇을 STOP, 수정키가 눌려 있어도', () => {
     mount(false, 'u-kim', '#/fleet');
@@ -1891,7 +1891,7 @@ describe('폰 조종 앱 틀', () => {
     stays();
     expect($('[data-ending]').textContent).toContain('조종권을 반납하는 중입니다');
     expect(box.querySelector('.dv-mini')).toBeNull();        // [r4 R13] 반납 중 작은 지도 숨김(보기 단추와 겹침)
-    expect(btn('RGB')).toBeTruthy();   // 보기 단추는 그대로(임무 전이라 「지도」 는 없음 · W48 팀장 11:02 · 옛 기대 btn('지도'))
+    expect(btn('카메라')).toBeTruthy();   // 보기 단추는 그대로(임무 전이라 「지도」 는 없음 · W48 팀장 11:02 · 옛 기대 btn('지도'))
     expect(endBtn().disabled).toBe(true);
     click(endBtn());
     expect(w.of('lease.release')).toHaveLength(1);
@@ -4892,13 +4892,13 @@ describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
   for (const [name, p] of kinds) {
     it(`${name} · 임무 전: 지도 단추 0 · 「지도 크게」 작은 지도 0`, () => {
       mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p } : r))); serve(KIM, 'r7');
-      expect(views()).toEqual(['RGB', '뎁스']);
+      expect(views()).toEqual(['카메라', '깊이']);
       expect(box.querySelector('button.dv-mini')).toBeNull();
       expect(box.querySelector('[aria-label="지도 크게"]')).toBeNull();
     });
     it(`${name} · 임무 중(목록 current_run): 지도 단추 · 작은 지도 그대로`, () => {
       mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUNNING } : r))); serve(KIM, 'r7');
-      expect(views()).toEqual(['RGB', '뎁스', '지도']);
+      expect(views()).toEqual(['카메라', '깊이', '지도']);
       expect(box.querySelector('button.dv-mini[aria-label="지도 크게"]')).not.toBeNull();
     });
   }
@@ -4912,8 +4912,8 @@ describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
     mount(true, 'u-kim', '#/drive/r7', SD_RUN); serve(KIM, 'r7');
     click(btn('지도')); expect(btn('지도').getAttribute('aria-pressed')).toBe('true');
     act(() => push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as never));
-    expect(views()).toEqual(['RGB', '뎁스']);
-    expect(btn('RGB').getAttribute('aria-pressed')).toBe('true');
+    expect(views()).toEqual(['카메라', '깊이']);
+    expect(btn('카메라').getAttribute('aria-pressed')).toBe('true');
     expect(box.querySelector('.dv-stage.rgb')).not.toBeNull();
   });
 });
