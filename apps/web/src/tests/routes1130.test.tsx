@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Assignment, Scenario } from '../../../contracts/ts';
 import { pcBoard } from '../pcboard';
 import { App } from '../App';
-import { fleetView } from '../proto/u5';
+import { fleetView, miniTopPx, resetMiniVersions, resetSiteBoards } from '../proto/u5';
 import { ROUTE_NEAR_M, overlapMarks, routeGroup, routeLines } from '../proto/u5map';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
@@ -211,5 +211,31 @@ describe('routeOf: current_run.assignment_id 로 배정 고름 · 없거나 못 
       expect($('.u5 .big').dataset.routes).toBe(want);
       act(() => root?.unmount()); root = null; box.remove();
     }
+  });
+});
+
+// W103(팀장 11/30 20:18 「경로만 더하라」): 관제 작은 지도 바탕은 원래 3D Top 그림 그대로 · 경로선만 같은 좌표(점과 같은 시안 변환)로 얹음
+describe('W103 관제 작은 지도: 3D Top 바탕 위 경로선', () => {
+  it('현장 판(공장 꼴) 위 임무 중 로봇 = 바탕 3D Top(서버 판 그림 img 없음) · 경로선 점들 = miniTopPx(점과 같은 식) · 초록 #00c389', async () => {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    resetMiniVersions(); resetSiteBoards();
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ id, width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0] }) as never);
+    vi.spyOn(api, 'assignments').mockImplementation(async (robot?: string | null) => (robot === 'k1' ? [asg('k1', '가로 순찰')] : []));
+    vi.spyOn(api, 'plan').mockImplementation(async (_k, id) => scen(id as string, [wp(0, -50), wp(200, -50), wp(200, -150)]) as never);
+    location.hash = '';
+    box = document.createElement('div'); document.body.append(box);
+    const rs = ROB.slice(0, 1);
+    act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={rs} />); });
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('k1', { status: 'RUNNING', location: { floor_id: 'f1', map_version_id: 'fac', x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' },
+      run: { run_id: 'run-k1', status: 'MOVING', step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 3 } } })); });
+    await act(async () => {}); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.dataset.miniTop).toBe('true'); expect(mini.style.backgroundImage).toBe(''); expect(box.querySelector('.u5 .mini [data-mini-img]')).toBeNull();
+    const line = $('.u5 .mini [data-mini-routes] polyline[data-mini-route="k1"]');
+    const want = [[0, -50], [200, -50], [200, -150]].map(([x, y]) => { const q = miniTopPx(x, y, 1); return `${(200 + q.dx).toFixed(1)},${(125 + q.dy).toFixed(1)}`; }).join(' ');
+    expect(line.getAttribute('points')).toBe(want);
+    expect(line.getAttribute('stroke')).toBe('#00c389');
+    const dot = $('.u5 .mini .dotm[data-dot="k1"]'), d = miniTopPx(100, -50, 1);   // 점도 같은 식(경로 위 자리)
+    expect(dot.style.left).toBe(`calc(50% ${d.dx < 0 ? '-' : '+'} ${Math.abs(Math.round(d.dx))}px)`); expect(dot.style.top).toBe(`${Math.round(125 + d.dy)}px`);
   });
 });
