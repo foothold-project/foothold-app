@@ -2144,7 +2144,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^로봇이 모드를 바꾸지 못했습니다 \((.+)\)\. 현장에서 로봇을 확인하세요\.$/, (m) => `The robot could not switch modes (${part(m[1])}). Check the robot on site.`],
   [/^((?:앞|뒤) (?:오른|왼) \S+) (\d+)°C( · -?[\d.]+°)?$/, (m) => `${part(m[1])} ${m[2]}°C${m[3] || ''}`],
   [/^((?:앞|뒤) (?:오른|왼) \S+) 온도 모름( · -?[\d.]+°)?$/, (m) => `${part(m[1])} temperature unknown${m[2] || ''}`],
-  [/^라이다 3D · 높이별 색 (상자|점)( · 끌어서 돌리기, 휠·두 손가락 확대, 오른쪽 끌기·Shift\+끌기 옮기기)?$/, (m) => `Lidar 3D · height colors, ${m[1] === '상자' ? 'boxes' : 'points'}${m[2] ? ' · drag to rotate, wheel or two fingers to zoom, right-drag or Shift+drag to pan' : ''}`],
+  [/^라이다 3D · 높이별 색 (상자|점)( · 끌어서 돌리기, 휠·두 손가락 확대)?(, 오른쪽 끌기·Shift\+끌기 옮기기)?$/, (m) => `Lidar 3D · height colors, ${m[1] === '상자' ? 'boxes' : 'points'}${m[2] ? ' · drag to rotate, wheel or two fingers to zoom' : ''}${m[3] ? ', right-drag or Shift+drag to pan' : ''}`],   // 지금 lidar3d 이름은 옮기기 없는 꼴(GATE 058372ea · 한글 남음)
   [/^라이다로 그린 지도 · 위에서 본 그림(\(끌어서 옮기고 휠로 확대\))?$/, (m) => `Lidar map · top view${m[1] ? ' (drag to pan, wheel to zoom)' : ''}`],
   [/^(.+) 카메라$/, (m) => `${part(m[1])} camera`],
   [/^관절 (위험|경고|주의|과열로 멈춤)$/, (m) => `Joint ${part(m[1])}`],

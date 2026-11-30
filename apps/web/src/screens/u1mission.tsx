@@ -143,7 +143,9 @@ export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null
     <polyline className="rt" points={pts(on)} />
     <polyline className="rt done" points={pts(on.filter(([, i]) => i <= step))} />
     {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
-    {now && (() => { const [x, y] = px(v, now[0].x, now[0].y); return <text className="lbl" x={x + 10 / k} y={y - 10 / k} style={{ fontSize: `${13 / k}px`, strokeWidth: `${3 / k}px` }} data-wp-now><tspan className="no">{now[1] + 1}</tspan>{now[0].name ?? ''}</text>; })()}
+    {/* 다음 지점 이름표 = 시안 u1_1 .lbl(번호 동그라미 + 이름 + 칩 · 점 위 가운데) · 3D 겹(u1site3d)과 같은 꼴. 화면 px 로 그리려 1/k 로 줄인 HTML 겹(W83 · 「1게이지」 붙어 보임) */}
+    {now && (() => { const [x, y] = px(v, now[0].x, now[0].y); return <g transform={`translate(${x} ${y - 9 / k}) scale(${1 / k})`}><foreignObject className="u1-wpl" x={-160} y={-40} width={320} height={40}>
+      <span className="g dk lbl nx" data-wp-now><b>{now[1] + 1}</b>{now[0].name ?? ''}<em className="up">다음</em></span></foreignObject></g>; })()}
     {me && yaw != null && <path className="cone" d={`M${me[0]} ${me[1]}L${me[0] + 30 / k * Math.cos(yaw - 0.44)} ${me[1] + 30 / k * Math.sin(yaw - 0.44)}L${me[0] + 30 / k * Math.cos(yaw + 0.44)} ${me[1] + 30 / k * Math.sin(yaw + 0.44)}Z`} />}
     {me && <circle className="halo" cx={me[0]} cy={me[1]} r={23 / k} />}
     {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}

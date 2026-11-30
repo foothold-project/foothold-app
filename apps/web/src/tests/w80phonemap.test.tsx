@@ -131,7 +131,7 @@ describe('W80 지도 위 표지(시안 u1_1): 승인 판 · 로봇 이름표 · 
   it('임무 없음 · 다음 일이 있으면 그 판과 첫 지점 핀(1 입구)', async () => {
     await open({ slots: [NEXT] });
     await flush();
-    expect($('svg.u1-mmap [data-wp-now]')!.textContent).toBe('1입구');
+    expect($('svg.u1-mmap [data-wp-now]')!.textContent).toBe('1입구다음');   // W83: 번호(b) · 이름 · 칩(em.up 다음) 따로 · 구조는 w83enfix.test
     expect($('svg.u1-mmap polyline.rt')).not.toBeNull();
   });
   it('CSS: 큰 바탕은 영상 위 불투명 겹 · 시안 u1_1 에 동작 줄 없음 · 출입 금지 붉은 칸 · 걸은 길 시안 색', () => {

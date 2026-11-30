@@ -15,6 +15,7 @@ import { AddRobot, ManageRobot } from './pairing';
 import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
+import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
@@ -286,7 +287,7 @@ function Screen(c: Ctx) {
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
-  const [chip, setChip] = useState(false), light = useTheme()[1];   // chip = 로봇 칩 펼침(시안 u1_10)
+  const [chip, setChip] = useState(false), light = useTheme()[1], en = useLang() === 'en';   // chip = 로봇 칩 펼침(시안 u1_10)
   const [tempShut, setTempShut] = useState<HeatStage | null>(null);   // 관절 온도 띠(시안 u3_2)를 닫은 단계 · 그 단계 이하는 다시 띄우지 않음
   // 「다시 시작」 확인 창(u4_10 글): 연 때의 stop_gen · 조종권에 묶음(robotact useRestartAsk · reviewer H1)
   const restart = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
@@ -484,7 +485,8 @@ function Screen(c: Ctx) {
   });   // eslint-disable-line react-hooks/exhaustive-deps
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
-    {([['rgb', '카메라'], ['depth', '깊이'], ['map', '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
+    {/* 영어는 칸(92 px)에 들게 짧은 말(W83): 「Camera」 대신 「Cam」 · 보기 하나라 사전의 탭 이름 「Maps」 대신 단수 「Map」 */}
+    {([['rgb', en ? 'Cam' : '카메라'], ['depth', '깊이'], ['map', en ? 'Map' : '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
       <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}{view === v && v !== 'map' && see && !r.sim && <FeedDot f={fs[v]} ch={v} />}</button>)}
   </div>;
   const unknown = ready && !(real && ok);

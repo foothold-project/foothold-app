@@ -106,7 +106,7 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail }: Props) {
   return <div ref={host} className="u1-m3" data-site3d-phone={sight} role="application" aria-label="현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대">
     <svg className="rt" aria-hidden="true"><polyline ref={rtDone} className="done" /><polyline ref={rt} />
       {wps.map((x, i) => x.map_version_id === v.id && <circle key={i} ref={(c) => { dots.current[i] = c; }} className={i < step ? 'done' : undefined} r={i < step ? 5 : 5.5} style={{ display: 'none' }} />)}</svg>
-    {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}</span>}
+    {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}<em className="up">다음</em></span>}
     <div ref={bot} className="robot" style={{ display: 'none' }}><div className="halo" /><div ref={cone} className="cone" /><div className="core" /></div>
     {sight === '3d' && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}
   </div>;

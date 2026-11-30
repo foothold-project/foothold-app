@@ -81,7 +81,7 @@ describe('임무 바탕 지도: 현장 판이면 3D 겹', () => {
     expect(m3.hasAttribute('data-ready')).toBe(true);
     expect(m3.getAttribute('data-site3d-phone')).toBe('follow');
     tick();
-    expect($('.u1-m3 [data-wp-now]')!.textContent).toBe('2게이지 읽기');
+    expect($('.u1-m3 [data-wp-now]')!.textContent).toBe('2게이지 읽기다음');   // W83: 칩(em.up 다음) 붙음 · 2D 이름표와 같은 꼴
     expect($('.u1-m3 [data-wp-now]')!.style.display).toBe('');
     expect($('.u1-m3 .robot')!.style.display).toBe('');
     expect($('.u1-m3 [data-two-finger]')).toBeNull();   // 알약은 3D 시점만

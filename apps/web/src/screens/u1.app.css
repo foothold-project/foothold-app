@@ -80,7 +80,10 @@
 }
 /* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
 .u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
-.u1d .u1-views button{flex:1;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
+/* 폭 92 칸에 셋(W83 · GATE 058372ea 영어 Maps 10 px 넘침 · W80 「카메라」 접힘): 단추 폭은 글 길이 + 남는 폭 고루(flex auto) · 줄바꿈 없음.
+   받는 중 점(.fd-dot · 글 옆 13 px)은 글 줄에서 빼 단추 아래 가운데로 · 글 폭: 한국어 카메라 · 깊이 · 지도 = 67 px, 영어 Cam · Depth · Map = 76 px (안쪽 86 px) */
+.u1d .u1-views button{flex:1 1 auto;min-width:0;padding:0;white-space:nowrap;position:relative;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
+.u1d .u1-views button .fd-dot{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin:0;transform:translateX(-50%)}
 .u1d .u1-views button[aria-pressed="true"]{background:rgba(24,160,126,.85);color:#fff}
 .u1d .u1-go:not(:disabled) .ic{color:#2fd39a}
 .u1d .u1-unlock{right:12px!important;bottom:88px!important}
@@ -169,8 +172,14 @@
 .u1d .u1-m3 svg.rt polyline{fill:none;stroke:#18a07e;stroke-width:4.5;stroke-linejoin:round;stroke-linecap:round;paint-order:stroke;filter:drop-shadow(0 0 1.5px rgba(255,255,255,.9))}
 .u1d .u1-m3 svg.rt polyline.done{stroke:#8fb9ab;stroke-width:3.5}
 .u1d .u1-m3 svg.rt circle{fill:#fff;stroke:#18a07e;stroke-width:3}.u1d .u1-m3 svg.rt circle.done{fill:#9aa3ae;stroke:#fff;stroke-width:2}
-.u1d .u1-m3 .lbl{position:absolute;left:0;top:0;padding:4px 9px 4px 5px;border-radius:999px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink);pointer-events:none}
-.u1d .u1-m3 .lbl b{display:inline-flex;width:17px;height:17px;border-radius:50%;align-items:center;justify-content:center;font-size:10px;color:#fff;background:var(--pr)}
+.u1d .u1-m3 .lbl,.u1d .u1-wpl .lbl{position:absolute;left:0;top:0;padding:4px 9px 4px 5px;border-radius:999px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink);pointer-events:none}
+.u1d .u1-m3 .lbl b,.u1d .u1-wpl .lbl b{display:inline-flex;width:17px;height:17px;border-radius:50%;align-items:center;justify-content:center;font-size:10px;color:#fff;background:var(--pr)}
+/* 2D 지도(u1mission)의 다음 지점 이름표: 위 3D 이름표와 같은 시안 .lbl 값 · 점 위 가운데(시안 translate(-50%,-100%)) · SVG 글 규칙(.u1-mmap .lbl 굵기 800)을 시안 700 으로 되돌림 */
+.u1d .u1-mmap .u1-wpl{overflow:visible;pointer-events:none}
+.u1d .u1-wpl .lbl{left:50%;top:auto;bottom:0;transform:translateX(-50%);font-weight:700}
+/* 어둠 판은 왼쪽 고르개 · 오른쪽 단추와 같은 어둠 유리(g dk) 위 흰 글 · 칩은 흰 테(시안 .up 의 밝은 판 값을 뒤집음). 밝은 판은 시안 값 그대로(.proto.light .g.dk = 밝은 유리) */
+.proto:not(.light).u1d .u1-wpl .lbl{color:#fff}
+.proto:not(.light).u1d .u1-wpl .up{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.28);color:#fff}
 .u1d .u1-m3 .robot{position:absolute;left:0;top:0;pointer-events:none}
 .u1d .u1-m3 .robot .halo{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:radial-gradient(circle,rgba(24,160,126,.35),rgba(24,160,126,0) 70%)}
 .u1d .u1-m3 .robot .core{position:relative;width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--pr);box-shadow:0 3px 10px rgba(0,0,0,.25)}

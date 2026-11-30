@@ -146,6 +146,7 @@ const EMPTY: Live = { state: null, stateAt: 0, holder: null, lease: null, rev: 0
 /** 서버 오류 code → 무엇이 + 어떻게(03 U8). 없으면 서버 message 그대로 */
 const TEXT: Record<string, string> = {
   LEASE_HELD: '다른 사람이 조종 중이거나 조종권을 넘기는 중입니다. 잠시 뒤 다시 누르세요.',
+  SIM_ACTION_UNSUPPORTED: '시뮬에서는 아직 못 하는 동작입니다',   // 서버 거절 글(한국어)을 그대로 두지 않고 코드로 글을 정한다 · 영어 사전에 있는 글(actiontrial SIM_OFF_WHY 와 같은 글 · GATE 058372ea)
   REMOTE_HELD: REMOTE_TEXT,
   LEASE_REQUEST_COOLDOWN: `요청이 거절·시간 초과·취소로 끝난 뒤 ${COOLDOWN_S}초 안에는 다시 요청할 수 없습니다. 잠시 뒤 다시 누르세요.`,
   LEASE_REQUEST_PENDING: '이미 처리 중인 요청이 있습니다. 잠시 뒤 다시 누르세요.',

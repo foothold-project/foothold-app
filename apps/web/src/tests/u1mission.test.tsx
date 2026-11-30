@@ -128,7 +128,7 @@ describe('바탕 2D 지도 · 경로(시안 u1_1 · 판은 run 의 시나리오�
     expect(svg.querySelector('polyline.rt')!.getAttribute('points')).toBe('10,90 20,90 20,70 10,70');
     expect(svg.querySelector('polyline.rt.done')!.getAttribute('points')).toBe('10,90 20,90');   // 지난 길(지금 지점까지)
     expect(svg.querySelectorAll('circle.wp')).toHaveLength(4);
-    expect(svg.querySelector('[data-wp-now]')!.textContent).toBe('2게이지 읽기');
+    expect(svg.querySelector('[data-wp-now]')!.textContent).toBe('2게이지 읽기다음');   // W83: 시안 .lbl 꼴(번호 b · 이름 · 칩 em.up)
     const me = svg.querySelector('circle.me')!;
     expect([me.getAttribute('cx'), me.getAttribute('cy')]).toEqual(['15', '90']);
   });
