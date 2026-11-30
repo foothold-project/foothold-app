@@ -426,7 +426,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-mission="s1"] [data-dur]')!.textContent).toBe('27 분');
     // 여유 = 같은 로봇의 다음 일정 시작 - 예상 끝(#531 margin_s). null = 다음 일정 없음 · 실기 실측(REAL_MEASURED)은 표시 없음
     srv.est = { ...EST, margin_s: null, estimate_source: 'REAL_MEASURED' };
-    await click($('[data-mode="Sport"]'));
+    await click($('[data-mode="Sports"]'));
     expect($('[data-est="margin"]')!.textContent).toBe('다음 일정 없음');
     expect($('[data-est="margin"]')!.closest('div')!.querySelector('.lab')!.getAttribute('title')).toBe('다음 일정까지 여유');   // 무엇과 비교한 값인지(마감과 비교하는 «마감 넘음» 과 헷갈리지 않게)
     expect($$('[data-sim-measured]')).toEqual([]);
@@ -481,7 +481,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-busy-overlap]')!.textContent).toBe(`혼잡 시간과 겹침 · 점심 ${hm(at(12, 0))}~${hm(at(13, 0))} · 그래도 넣을 수 있습니다`);
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
     srv.est = { ...EST, eta: at(12, 40) };
-    await click($('[data-mode="Sport"]'));
+    await click($('[data-mode="Sports"]'));
     expect($('[data-busy-overlap]')).toBeNull();
   });
 
@@ -824,7 +824,7 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions');
     const b = $<HTMLButtonElement>('[data-mode="AME-2"]')!;
     expect(b.disabled).toBe(false); expect(b.textContent).toBe('AME-2');
-    for (const t of ['Classic', 'Sport', 'START']) expect($<HTMLButtonElement>(`[data-mode="${t}"]`)!.disabled).toBe(false);
+    for (const t of ['Classic', 'Sports', 'START']) expect($<HTMLButtonElement>(`[data-mode="${t}"]`)!.disabled).toBe(false);
     await setTime('end', '11:00'); await setTime('start', '10:30');
     srv.est = { ...EST, eta: at(10, 57) };
     await click($('[data-robot="r1"]')); await click(b);

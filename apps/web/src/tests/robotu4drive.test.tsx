@@ -1264,13 +1264,13 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     const chip = () => ($('[data-cell="mode"]')!.firstChild?.nextSibling?.textContent ?? '');
     expect(chip()).toBe('모름');
     act(() => push('r7', { gait: { gait: 'sport', available: ['classic', 'sport'] } } as never));
-    expect(chip()).toBe('Sport');
+    expect(chip()).toBe('Sports');
     act(() => push('r7', { connection: 'OFFLINE' } as never));
     expect(chip()).toBe('모름');
     act(() => push('r7', { connection: 'ONLINE', latched: false } as never));
     click(begin()); unlock(); tick(100);
     click($('[data-cell="mode"]')!);
-    expect([...box.querySelectorAll('[data-u4-mode] [data-u4-gait]')].map((x) => x.textContent)).toEqual(['Classic', 'Sport', 'START', 'AME-2']);
-    expect($('[data-zc="mode"] b')?.textContent).toBe('Sport');   // 큰 보기 로봇 카드도 같은 값
+    expect([...box.querySelectorAll('[data-u4-mode] [data-u4-gait]')].map((x) => x.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
+    expect($('[data-zc="mode"] b')?.textContent).toBe('Sports');   // 큰 보기 로봇 카드도 같은 값
   });
 });

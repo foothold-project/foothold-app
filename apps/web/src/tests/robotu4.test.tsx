@@ -144,7 +144,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('[data-cell="mode"]')!.getAttribute('title')).toBe('Shift + 1 ~ 4');
     expect($$('[data-a23="mode"]')).toEqual([$('[data-cell="mode"]')]);   // A23 시험표 이름(모드 칩 하나)
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
-    expect(text($('[data-cell="mode"]'))).toMatch(/^Sport/);
+    expect(text($('[data-cell="mode"]'))).toMatch(/^Sports/);
     expect(text($('[data-cell="battery"]'))).toMatch(/^80/);
     expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('80');
     expect($('[data-cell="battery"] .bat')).toBeNull();   // 팀장 20:03 · 14: 머리 칸은 아이폰식 그림 말고 옆 칸처럼 글(「80 %」)
@@ -1279,7 +1279,7 @@ describe('걷기 모드 창(시안 u4_7)', () => {
     expect(w.of('gait')).toEqual([]);
   });
 
-  it('시안 u4_7: Shift+2 는 창 없이 보내지 않고 Sport 를 고른 확인 창 · 바꾸기를 눌러야 gait 하나 · 못 쓰는 모드 · 조종권 없음은 원래 까닭', () => {
+  it('시안 u4_7: Shift+2 는 창 없이 보내지 않고 Sports 를 고른 확인 창 · 바꾸기를 눌러야 gait 하나 · 못 쓰는 모드 · 조종권 없음은 원래 까닭', () => {
     const key = (code: string) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code, shiftKey: true, bubbles: true, cancelable: true })); });
     mount('u-park'); serve('r7');
     act(() => { push('r7', { gait: { gait: 'classic', available: ['classic', 'sport'] } } as Partial<ScreenState>); });
@@ -1288,7 +1288,7 @@ describe('걷기 모드 창(시안 u4_7)', () => {
     drive();
     const n0 = w.of('gait').length;
     key('Digit2');
-    expect($('[data-u4-mode] .ttl')!.textContent).toBe('걷기 모드를 Sport 로 바꿀까요?');
+    expect($('[data-u4-mode] .ttl')!.textContent).toBe('걷기 모드를 Sports 로 바꿀까요?');
     expect(w.of('gait').length).toBe(n0);
     click($('[data-u4-mode-go]')!);
     expect(w.of('gait').length).toBe(n0 + 1);
@@ -1313,7 +1313,7 @@ describe('걷기 모드 창(시안 u4_7)', () => {
     click($('[data-u4-gait="start"]')!);
     expect($('[data-u4-mode] .ttl')!.textContent).toBe('걷기 모드를 Classic 로 바꿀까요?');   // 못 쓰는 모드는 고르지 않음
     click($('[data-u4-gait="sport"]')!); click($('[data-u4-gait="start"]')!);
-    expect($('[data-u4-mode] .ttl')!.textContent).toBe('걷기 모드를 Sport 로 바꿀까요?');
+    expect($('[data-u4-mode] .ttl')!.textContent).toBe('걷기 모드를 Sports 로 바꿀까요?');
     click($('[data-u4-mode-go]')!);
     const sent = w.of('gait'); expect(sent.length).toBe(n0 + 1); expect(sent[sent.length - 1].gait).toBe('sport');
     expect(sent.some((m) => m.gait === 'start')).toBe(false);

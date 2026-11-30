@@ -1336,7 +1336,7 @@ export const EN: Record<string, string> = {
   '로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.': 'No robots. Press «+ Connect a robot» and show the QR on your phone to the robot\'s front camera. The 6-digit code the robot says also works.',
   '담당 로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.': 'You have no robots. Press «+ Connect a robot» and show the QR on your phone to the robot\'s front camera. The 6-digit code the robot says also works.',
   '담당 로봇이 없습니다. «+ 로봇 연결하기»로 로봇이 말해 주는 코드를 넣어 로봇을 등록하세요.': 'You have no robots. Use «+ Connect a robot» and enter the code the robot says to register one.', 'Mode 로 바꿀까요?': 'Mode, switch to it?',
-  '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sport · START · AME-2)',
+  '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sports · START · AME-2)',
   '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.': 'The robot is moving. You can switch after it stops.', '로봇이 서 있지 않습니다. «일어서기» 뒤 바꿀 수 있습니다.': 'The robot is not standing. You can switch after «Stand up».',
   '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.': 'The robot is not ready to switch modes yet. Pick again shortly.',   '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.': 'Walking mode switching is not ready yet, so the server did not accept it. The mode is unchanged.',
   // AME-2 거절(GAIT_NOT_READY) 서버 · 에이전트 글(W87 · lead 16:10). 서버 schedule.py 글과 «모델 준비 중» 꼴. 사전에 없는 한국어 거절 글은 gait.tsx notReady 가 위 한 줄로 바꾼다

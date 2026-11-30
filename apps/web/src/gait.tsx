@@ -1,4 +1,4 @@
-// 걷기 모드 넷(Classic · Sport · START · AME-2) 칸과 Shift+1~4 (u03 · 11-28, 계약 #525 ScreenGait · GaitState · GaitResult).
+// 걷기 모드 넷(Classic · Sports · START · AME-2) 칸과 Shift+1~4 (u03 · 11-28, 계약 #525 ScreenGait · GaitState · GaitResult).
 // PC 서버 경유 조종(serverdrive)과 폰 조종(drive «정책» 시트)이 같이 쓴다. 보내기는 rt.gait, 지금 모드 · 쓸 수 있는 모드 · 결과는 로봇이 보고한 state 로만.
 // 결과 SUCCEEDED 에서만 «바꿨습니다» · 서버 접수 · RUNNING 은 «바꾸는 중». 지금 서버는 GAIT_UNSUPPORTED(501)로 거절하므로 받은 척하지 않고 까닭 한 줄.
 // 움직이는 중 · 조종권 없음 · 잠금 · 바꾸는 중이면 보내지 않고 까닭. STOP 은 이 칸과 따로라 언제나 먼저(바꾸는 중에도 눌림)
@@ -8,7 +8,7 @@ import { en, langPref } from './lang';
 import type { GaitName } from '../../contracts/ts';
 
 export const GAITS = [
-  { g: 'classic', name: 'Classic', n: 1 }, { g: 'sport', name: 'Sport', n: 2 }, { g: 'start', name: 'START', n: 3 }, { g: 'ame2', name: 'AME-2', n: 4 },
+  { g: 'classic', name: 'Classic', n: 1 }, { g: 'sport', name: 'Sports', n: 2 }, { g: 'start', name: 'START', n: 3 }, { g: 'ame2', name: 'AME-2', n: 4 },
 ] as const satisfies readonly { g: GaitName; name: string; n: number }[];
 const NAME = Object.fromEntries(GAITS.map((x) => [x.g, x.name])) as Record<GaitName, string>;
 const BY_CODE: Record<string, GaitName> = Object.fromEntries(GAITS.map((x) => [`Digit${x.n}`, x.g]));
@@ -16,9 +16,12 @@ const BY_CODE: Record<string, GaitName> = Object.fromEntries(GAITS.map((x) => [`
 export const gaitKey = (e: KeyboardEvent): GaitName | undefined => (e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey ? BY_CODE[e.code] : undefined);
 /** 모드 설명 한 줄(시안 u1 걷기 칸 둘째 줄 · u6 임무 칩) */
 export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', sport: '빠른 걷기', start: '험지 기본', ame2: '준비 중' };
-/** 지금 모드를 모름(로봇 보고 없음 · 끊김 · 순정 앱 Classic · Sport 는 아직 못 읽음). 짐작한 값을 쓰지 않는다(W115 · 팀장 23:15) */
+/** 지금 모드를 모름: 로봇 보고가 없음(에이전트 연결 끊김 포함). 화면이 기본값(Sports)을 지어내지 않는다(W115 · app-lx 23:57 · 에이전트가 늘 보고 · 재부팅 기본 Sports 는 에이전트 몫) */
 export const GAIT_UNKNOWN = '모름';
-export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)';
+/** 화면에 보일 지금 모드 = 연결 중(ONLINE) 로봇이 보고한 값만. 보고 없음 · 연결 끊김 = null(「모름」) */
+export const gaitShown = (s: { connection?: string | null; gait?: { gait?: GaitName | null } | null } | null | undefined): GaitName | null =>
+  s?.connection === 'ONLINE' ? s.gait?.gait ?? null : null;
+export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)';
 /** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
  *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
 export const GAIT_WAIT_MS = 35000;
@@ -98,7 +101,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const busy = ask ? `${NAME[ask.g]} 모드로 바꾸는 중…${step ? ` ${step}` : ''}` : '';
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
-    <span className="lbl">걷기 모드 · 지금 {cur && s?.connection === 'ONLINE' ? NAME[cur] : GAIT_UNKNOWN}</span>
+    <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
     {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask}
       onClick={() => (confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}

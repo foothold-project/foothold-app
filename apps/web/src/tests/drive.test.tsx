@@ -5102,13 +5102,13 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     expect($('[data-gait-out]').textContent).toBe('정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.');
     expect($('[data-u1-mode-no]')).toBeNull();
   });
-  it('[W115 · 팀장 23:15] 걷기 모드 창은 모드 넷(Classic · Sport · START · AME-2)을 늘 보임 · 고르면 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름', () => {
+  it('[W115 · 팀장 23:15] 걷기 모드 창은 모드 넷(Classic · Sports · START · AME-2)을 늘 보임 · 고르면 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] } } as never));
     click($('[data-a23="mode"]'));
     const names = () => [...document.querySelectorAll('[data-u1-mode-ask] [data-u1-gait]')].map((x) => x.textContent);
-    expect(names()).toEqual(['Classic', 'Sport', 'START', 'AME-2']);
+    expect(names()).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
     expect($('[data-u1-gait="classic"]').getAttribute('aria-pressed')).toBe('true');
     click($('[data-u1-gait="start"]'));
     expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');
@@ -5122,7 +5122,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     serve(PARK, 'r7');
     expect($('[data-a23="mode"] b').textContent).toBe('모름');
     act(() => push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as never));
-    expect($('[data-a23="mode"] b').textContent).toBe('Sport');
+    expect($('[data-a23="mode"] b').textContent).toBe('Sports');
     act(() => push('r7', { connection: 'OFFLINE' } as never));
     expect($('[data-a23="mode"] b').textContent).toBe('모름');
   });
@@ -5131,7 +5131,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     serve(PARK, 'r7');
     act(() => push('r7', { ...(GAIT as object), latched: false } as never));
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })); });
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sport Mode 로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sports Mode 로 바꿀까요?');
     click($('[data-u1-mode-ask] button.dpri'));
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('gait').map((m) => m.gait)).toEqual(['sport']);

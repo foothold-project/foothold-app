@@ -526,7 +526,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(picked(sel)).toBe('classic');
     expect(sel.querySelector('[data-pick-open]')!.textContent).toBe('Classic');
     await click(sel.querySelector('[data-pick-open]'));
-    expect([...sel.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['정하지 않음', 'Classic', 'Sport', 'START', 'AME-2']);
+    expect([...sel.querySelectorAll('[role="option"]')].map((o) => o.textContent)).toEqual(['정하지 않음', 'Classic', 'Sports', 'START', 'AME-2']);
     await click(sel.querySelector('[data-pick="start"]')); await flush();
     expect(sel.querySelector('[role="listbox"]')).toBeNull();   // 고르면 닫힘
     expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ default_gait: 'start' }]);
