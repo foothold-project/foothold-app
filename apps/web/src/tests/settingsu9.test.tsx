@@ -582,24 +582,34 @@ describe('조작 · 이 입력 끄기', () => {
     expect(en('이 입력 끄기')).toBe('Turn this input off');
     expect(en(INPUT_OFF_REFUSED)).toBe('This input is turned off in Settings · Stop always works');
   });
-  it('서버 칸 이름을 한 곳(INPUT_ON_KEY)에 채우면 열림: 값 true = 받음(스위치 꺼짐) · 누르면 PATCH {칸: false} · 운영자는 잠금', async () => {
-    INPUT_ON_KEY.keyboard = 'keyboard_input_on';
-    try {
-      const org = { battery_low_pct: 20, keyboard_input_on: true };
+  it('서버 칸(input_keyboard_enabled · W57 · 830a41f2)이 오면 열림: 값 true = 받음(스위치 꺼짐) · 누르면 PATCH {칸: false} · 칸이 안 온 쪽은 잠금 · 운영자는 잠금', async () => {
+    expect(INPUT_ON_KEY).toEqual({ keyboard: 'input_keyboard_enabled', joystick: 'input_joystick_enabled', touch: 'input_mobile_enabled' });
+    {
+      const org = { battery_low_pct: 20, input_keyboard_enabled: true };
       serve({ 'GET /org/settings': { status: 200, body: org }, 'PATCH /org/settings': (_u: URL, init?: RequestInit) => ({ status: 200, body: { ...org, ...JSON.parse(String(init!.body)) } }) });
       await open(ADMIN, 'controls');
       const kb = () => $('[data-u9-input-off="keyboard"]');
       expect([kb().getAttribute('aria-checked'), kb().getAttribute('aria-disabled')]).toEqual(['false', null]);
       await click(kb());
-      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ keyboard_input_on: false }]);
+      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ input_keyboard_enabled: false }]);
       expect(kb().getAttribute('aria-checked')).toBe('true');
       expect($('[data-u9-input-line="keyboard"]').textContent).toBe(INPUT_STOP_LINE);
-      expect($('[data-u9-input-off="joystick"]').getAttribute('aria-disabled')).toBe('true');   // 아직 칸 없는 쪽은 그대로 잠금
+      expect($('[data-u9-input-off="joystick"]').getAttribute('aria-disabled')).toBe('true');   // 응답에 칸이 없는 쪽은 그대로 잠금(옛 서버 · 8830)
       act(() => root?.unmount()); root = null; box.remove();
       serve({ 'GET /org/settings': { status: 200, body: org } }); await open(OP, 'controls');
       expect(kb().getAttribute('aria-disabled')).toBe('true');
       expect($('[data-u9-input-line="keyboard"]').textContent).toBe(`${INPUT_STOP_LINE} · 총괄만 바꿀 수 있습니다`);
-    } finally { INPUT_ON_KEY.keyboard = null; }
+    }
+  });
+  it('세 칸 모두 온 서버: 모바일 false = 스위치 켬(끔) · 조이스틱 눌러 끄기 PATCH {input_joystick_enabled: false}', async () => {
+    const org = { battery_low_pct: 20, input_keyboard_enabled: true, input_joystick_enabled: true, input_mobile_enabled: false };
+    serve({ 'GET /org/settings': { status: 200, body: org }, 'PATCH /org/settings': (_u: URL, init?: RequestInit) => ({ status: 200, body: { ...org, ...JSON.parse(String(init!.body)) } }) });
+    await open(ADMIN, 'controls');
+    const sw = (k: string) => $(`[data-u9-input-off="${k}"]`);
+    expect(['keyboard', 'joystick', 'touch'].map((k) => [sw(k).getAttribute('aria-checked'), sw(k).getAttribute('aria-disabled')])).toEqual([['false', null], ['false', null], ['true', null]]);
+    await click(sw('joystick'));
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ input_joystick_enabled: false }]);
+    expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(INPUT_STOP_LINE));
   });
   it('사용자 표 잠긴 계정 숨김 글 영어', () => {
     expect(en('잠긴 계정 5 개 숨김')).toBe('5 locked accounts hidden');

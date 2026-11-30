@@ -23,7 +23,7 @@ import { realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
 import type { GaitName, OrgSettings, UnlockRefused } from '../../contracts/ts';
 import orgSettingsSchema from '../../contracts/schema/OrgSettings.json';
-import { keyCode } from './padkeys';
+import { inputSource, keyCode } from './padkeys';
 
 /** 누름 하나: up·down = 전후(W·↑ / S·↓), left·right = 옆걸음(← / →), rotl·rotr = 제자리 회전(A / D). 모든 조종 화면 한 배치(팀장 11-28 17:25 · Q · E 없음) */
 export type Tok = 'up' | 'down' | 'left' | 'right' | 'rotl' | 'rotr';
@@ -365,7 +365,9 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     // 말 이동(A6): 손 입력이 없을 때만 그 축 · 손 입력이 오면 버림. 상한 검사는 같은 allowedAxes
     if (t?.size) dropVoiceDrive(r.id);
     const v = t && !t.size && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? voiceAxes(r.id, g.current) : null, pick = v ?? cmd;
-    const [vx, vy, wz] = allowedAxes(pick, settingsRef.current, sim) ? pick : TABLE['']; rt.cmd(r.id, [vx, wz], vy, !t);
+    // 입력 장치(서버 입력 장치별 끄기 · W57): 키보드 키만 = keyboard · 조이스틱 키만 = joystick · 화면 손잡이 · 섞임 · 말 이동 = 싣지 않음(서버가 둘 다 봄)
+    const n = sync(), src = t?.size && !v ? inputSource([...keys.current].filter(([, x]) => x === n).map(([c]) => c), [...pads.current.values()].some((p) => p.n === n && p.t.length > 0)) : undefined;
+    const [vx, vy, wz] = allowedAxes(pick, settingsRef.current, sim) ? pick : TABLE['']; rt.cmd(r.id, [vx, wz], vy, !t, src);
   };
   /** 누름이 바뀜: 그리고 바로 한 번 보낸다(뗀 그 자리에서 0) */
   const changed = () => { setOn(id(pressed() ?? [])); if (rt.get(r.id).lease) send(); };

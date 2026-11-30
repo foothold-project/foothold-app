@@ -121,7 +121,11 @@ export const EN: Record<string, string> = {
   '사건 영상을 서버에 두는 기간. 값은 총괄만 바꿉니다.': 'How long event videos stay on the server. Only the lead admin changes values.',
   '시뮬 로봇 · 대답 소리': 'Sim robots · voice replies', '조종권과 기준값': 'Control and thresholds', '시뮬 값': 'Sim values',
   '이 입력 끄기': 'Turn this input off', '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다': 'Stop (STOP · Space) always works, even for an input that is off',
-  '서버에 저장 칸이 아직 없습니다': 'The server has no field to save this yet', '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다': 'This input is turned off in Settings · Stop always works',
+  '서버에 저장 칸이 아직 없습니다': 'The server has no field to save this yet',
+  // W57 입력 장치별 끄기 거절(rt INPUT_OFF_NOTICE) · 음성 명령 옆걸음 줄 · 잠긴 계정 줄
+  '키보드 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Keyboard input is turned off in Settings. Stop always works.',
+  '조이스틱 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Joystick input is turned off in Settings. Stop always works.',
+  '모바일 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Mobile input is turned off in Settings. Stop always works.', '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다': 'This input is turned off in Settings · Stop always works',
   '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '듣는 중 · 떼면 멈춤': 'Listening · release to stop', '이 기기에서 음성 쓰기': 'Use voice on this device',
   '움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.': 'Movement commands appear once in the notice above before they run. Use the button for an emergency stop.',
   '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.': 'When off, the talk button is hidden in the Robot tab and phone drive.',

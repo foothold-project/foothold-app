@@ -521,12 +521,12 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
 }
 
 /** 조작(u9_7). 키 목록은 실제 키 배치(contracts/teleop KEYMAP)대로 · 줄 꼴은 시안 그대로(키 동작은 로봇 탭 몫, 여기서 바꾸지 않음). 켜고 끄는 값 · 조이스틱 · 음성은 앱 · 서버에 아직 없어 잠금 + 까닭 */
-/** 조작 입력 끄기(W54 · 팀장 11:43). 서버 조직 설정 칸(app-lx 11:48: 키보드 · 조이스틱 · 모바일 셋 · 기본 켬 = 그 입력을 받음)의 이름.
- *  칸 이름 · 꼴이 아직 오지 않아 null = 스위치 잠금 + 까닭. 서버가 칸을 주면 여기 이름만 채우면 스위치가 열린다(값 true = 받음 · 스위치 켬 = 끔) */
-export const INPUT_ON_KEY: Record<'keyboard' | 'joystick' | 'touch', string | null> = { keyboard: null, joystick: null, touch: null };
+/** 조작 입력 끄기(W54 · 팀장 11:43). 서버 조직 설정 칸(app-lx 830a41f2 · INPUT-SWITCH-NOTE: 키보드 · 조이스틱 · 모바일 셋 · 기본 true = 그 입력을 받음)의 이름(W57).
+ *  응답에 칸이 없으면(옛 서버) 그 스위치는 잠금 + 까닭 그대로 · 있으면 열린다(값 true = 받음 · 스위치 켬 = 끔) · PATCH 는 총괄만 */
+export const INPUT_ON_KEY: Record<'keyboard' | 'joystick' | 'touch', 'input_keyboard_enabled' | 'input_joystick_enabled' | 'input_mobile_enabled' | null> = { keyboard: 'input_keyboard_enabled', joystick: 'input_joystick_enabled', touch: 'input_mobile_enabled' };
 export const INPUT_STOP_LINE = '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다';
 export const INPUT_NO_SERVER = '서버에 저장 칸이 아직 없습니다';
-/** 끈 입력으로 이동을 보내 서버가 INPUT_SOURCE_DISABLED 로 거절할 때 보일 글(조종 화면 쪽 표시는 그쪽 몫 · 여기는 글만) */
+/** 끈 입력 안내 한 줄(조종 화면의 거절 글은 장치마다 rt INPUT_OFF_NOTICE · W57) */
 export const INPUT_OFF_REFUSED = '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다';
 /** 카드 머리 줄의 「이 입력 끄기」 스위치. 서버 칸이 없으면 잠금(aria-disabled) · 운영자는 총괄만 */
 function InputOff({ kind, org, admin }: { kind: keyof typeof INPUT_ON_KEY; org: ReturnType<typeof useOrgSettings>; admin: boolean }) {
