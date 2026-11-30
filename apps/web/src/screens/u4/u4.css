@@ -540,6 +540,10 @@
 .u4 .isle[data-u4-alert="none"]{padding:0;border:0;width:0;height:0;box-shadow:none;visibility:hidden}
 /* W118 round 2: 큰 보기 = 키 안내 알약(「조종 시작 전」 · data-u4-keys) 자리 · 같은 몸이 알림 섬(.isle)으로 펼쳐짐. 알림 동안 .keys 꼴(높이 · 글 크기)은 빠짐 */
 .u4 .isle .ifeed+.ifeed{margin-top:4px}
+.u4 .isle:not([data-u4-alert="none"]){display:flex;flex-wrap:wrap;align-items:center}
+.u4 .isle>.kin{flex:1 0 100%}
+.u4 .isle>.ibody{flex:1 1 auto;min-width:0}
+.u4 .isle>.ibtn{margin-left:16px}/* 「조종 시작」 = 섬 오른쪽 끝(W118 round 2b) */
 .u4 .isle .itx .tag::before{display:none}/* 섬 안 줄은 단계 아이콘이 말함 · 옛 꼬리표 점(•) 없음(W118 round 2) */
 .u4 .isle>.kin{display:flex;justify-content:center;margin:0 0 10px;font-size:13px;font-weight:700;white-space:nowrap}
 .u4 .isle>.kin .khint{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;row-gap:2px;gap:3px;max-width:100%}

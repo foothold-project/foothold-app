@@ -144,7 +144,7 @@ const runText = (l: Link) => {
 export const stopText = simStopText;
 
 /** 잠금 사유 OUTPUT_STALLED(에이전트 출력 지연 → 0·STOP·잠금) 안내. 해제 판정은 에이전트 몫이라 단추 동작은 그대로 */
-export const STALLED = '출력이 늦어져 로봇을 멈췄습니다 · 다시 잠금 해제하면 이어집니다.';
+export const STALLED = '출력 늦어 멈춤 · 잠금 풀면 이어짐';
 
 /** MuJoCo 시뮬(mobile/sim) 열기 주소. 앱 안 = 앱 번들(앱 시작 화면과 같은 출처, from=server 면 «집» = 뒤로),
  *  웹 = 같은 출처 /sim/(배포가 싣는다, from=web 면 «집» = 웹 «시뮬» 화면) */

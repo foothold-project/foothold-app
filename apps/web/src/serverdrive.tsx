@@ -129,10 +129,10 @@ const PAD: [Tok[], string, string][] = [
 export const TRIAL = '실기 · 서버 경유 시험 · 미검증';
 /** 입력 0 안내 — 화면이 보낸 0 일 뿐 로봇 정지 확인이 아니다(F-COM-01: 확인 없이 «멈췄습니다» 금지). 정지 확인은 stopLine 만 */
 export const SD_NOTE = {
-  blur: '창 초점이 빠져 조종 입력을 0으로 보냈습니다. 로봇이 섰다는 확인은 아닙니다. 계속하려면 다시 누르세요.',
-  hidden: '창이 가려져 조종권을 반납했습니다. 조종 입력은 0으로 보냈지만 로봇이 섰다는 확인은 아닙니다. [조종 시작]부터 다시 하세요.',
-  link: '서버 연결이 끊겼습니다. 입력 0이 로봇에 닿았는지 알 수 없으니 현장에서 로봇을 확인하세요. 다시 연결되면 [조종 시작]부터 하세요.',
-  stop: '조종 입력을 0으로 보냈습니다. 로봇이 섰는지는 STOP 옆 상태에서 확인하세요. 잠금을 푼 뒤 다시 누르세요.',
+  blur: '창 초점 빠짐 · 조종 입력 0 · 다시 누르면 이어짐',
+  hidden: '창 가려짐 · 조종권 반납 · 조종 시작부터 다시',
+  link: '서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인',
+  stop: '조종 입력 0 · 잠금 풀고 다시',
 };
 /** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
 export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
