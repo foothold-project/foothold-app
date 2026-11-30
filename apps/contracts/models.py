@@ -363,7 +363,7 @@ class StopRequest(Contract):
 #   posture: ScreenPosture (앉아 = stand_down · 일어나 = stand_up).
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
 VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                       'stop', 'resume', 'return', 'sit', 'stand']
+                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 
 
