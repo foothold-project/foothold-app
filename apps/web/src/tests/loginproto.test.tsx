@@ -68,6 +68,8 @@ describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
     expect(loginCss).not.toContain('map_large_factory_iso.jpg');
     expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 40% 50% \/ cover/g)]).toHaveLength(2);
     expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{ right: 45%;/);
+    // 그림 칸 오른쪽 끝 경계선 없음: 마스크로 끝(칸 36 % · 화면 약 20 %) 을 투명하게(무대 바탕과 이어짐 · 통합 12:54)
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{[^}]*-webkit-mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\);\s*mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\); \}/);
     expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 55%; right: 0;[^}]*justify-content: center;/);
   });
   it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {

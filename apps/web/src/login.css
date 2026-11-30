@@ -83,12 +83,13 @@
 /* 밝은 판 값 = 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」(바탕 #F6F7F6 · 칸 #FFFFFF · 글자 #1F2421 · 흐린 #5E6662 · 선 #DCE0DE · 강조 #18A07E · 강조 글자 #0E7F63 · 경고 #E04A2F) */
 /* PC 무대(1920 × 1080 · data-scale): 시안 u10_1 .card 자리 · 크기 그대로(left 180 · top 252 · 폭 480) */
 /* PC 무대(W64): 왼쪽 55 % = 그림 칸(1056 × 1080), 오른쪽 45 % = 입력 칸(카드 가운데). 그림 끝은 바탕색으로 살짝 녹인다 */
+/* 그림 오른쪽 끝(칸의 36 % = 화면 너비의 약 20 %) 은 마스크로 투명하게 녹여 아래 무대 바탕(어둠 #0c0f14 · 밝음 #F6F7F6) 과 이어지게(경계선 없음 · 통합 12:54) */
 .fh.lg[data-scale] .lg-bg { right: 45%; background:
-  linear-gradient(90deg, transparent 86%, #0c0f14),
   var(--lg-image, none) 40% 50% / cover,
-  #0B0E11; }
+  #0c0f14;
+  -webkit-mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%); }
 .fh.lg.light[data-scale] .lg-bg { background:
-  linear-gradient(90deg, transparent 86%, #F6F7F6),
   var(--lg-image, none) 40% 50% / cover,
   #F6F7F6; }
 .fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 55%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
