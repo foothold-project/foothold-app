@@ -37,6 +37,10 @@ describe('W67 관절 온도 단계', () => {
   it('영어판: 묶음 · 단계 글', () => {
     expect(en('뒤 고관절 두 곳 79 · 78 °C')).toBe('2 rear hips 79 · 78 °C');
     expect(en('관절 세 곳 · 가장 높음 79 °C')).toBe('3 joints highest 79 °C');
+    // GATE bd265a1e X01: 칩 · 카드는 이름 몫 · 온도 몫을 따로 그림
+    expect(en('관절 세 곳')).toBe('3 joints'); expect(en('관절 네 곳')).toBe('4 joints'); expect(en('뒤 고관절 두 곳')).toBe('2 rear hips');
+    expect(en('가장 높음 68 °C')).toBe('highest 68 °C'); expect(en('가장 높음 72 °C')).toBe('highest 72 °C');
+    expect(en('휴지통 확인')).toBe('Confirm move to trash');
     expect(en('과열로 멈춤 · 50 도 아래까지 세우지 마세요')).toBe('Overheat stop · do not stand it up until below 50 °C');
     expect(en('뒤 오른 고관절 79 °C · 과열로 멈춤')).toBe('Rear-right hip 79 °C · Overheat stop');
   });

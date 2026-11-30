@@ -1523,7 +1523,7 @@ export const EN: Record<string, string> = {
   '혼잡 시간과 겹침': 'Overlaps busy hours', '그래도 넣을 수 있습니다': 'You can still add it',
   '종료 시 배터리: 서버에 지금 배터리 값이 없음': 'Battery at end: server has no current battery',
   '지금 자리': 'Current position',
-  '가로로 돌려 주세요': 'Turn your phone sideways',   // W45 폰 세로 덮개(screens/rotatehint)
+  '가로로 돌려 주세요': 'Turn your phone sideways', '휴지통 확인': 'Confirm move to trash',   // W45 폰 세로 덮개(screens/rotatehint)
   // W64 빈 화면 그림 · 로그인 단추(짧은 글)
   '실기를 연결하거나 시뮬을 띄우면 여기에 보입니다': 'Connect a robot or start a sim to see it here', '연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요': 'Pair a robot with a code, or ask an Admin to assign one',
   '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera', '임무나 알림이 생기면 여기에 쌓입니다': 'Missions and alerts will show up here',
@@ -1679,6 +1679,9 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [new RegExp(`^(?:(위험|경고|주의) · )?정지 잠금 · (${Object.keys(LOCK_WHY).join('|')})$`), (m) => `${m[1] ? `${LV[m[1]]} · ` : ''}Stop latched · ${LOCK_WHY[m[2]]}`],
   [/^(위험|경고|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
   [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${joint(m[1])} ${heatVals(m[2])}`],
+  // GATE bd265a1e X01: 칩 · 카드는 이름 몫과 온도 몫을 따로 그림(proto/u5 heatGroup) · 「관절 세 곳」 · 「가장 높음 68 °C」 홀로
+  [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)$/, (m) => joint(m[1])],
+  [/^가장 높음 ([\d.]+) ?°C$/, (m) => `highest ${m[1]} °C`],
   [/^(.+?)이 조종 중이라 누를 수 없습니다$/, (m) => `${m[1] === '다른 운영자' ? 'Another operator' : m[1].replace(/ 님$/, '')} is driving · not available`],
   [/^관절 (위험|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
   [/^관절 (위험|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
