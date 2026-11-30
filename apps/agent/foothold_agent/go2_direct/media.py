@@ -133,21 +133,22 @@ def points(raw, *, max_points=MAX_POINTS, frames=('lidar_link', 'utlidar_lidar')
             offsets[name] = offset
     if set(offsets) != {'x','y','z'} or any(abs(a-b)<4 for i,a in enumerate(offsets.values()) for b in tuple(offsets.values())[i+1:]):
         raise ValueError('unique nonoverlapping XYZ fields required')
-    unpack = struct.Struct('>f' if big else '<f').unpack_from
-    output = bytearray()
+    import numpy as np
+    layout = np.dtype({'names': ['x','y','z'], 'formats': ['>f4' if big else '<f4']*3,
+                       'offsets': [offsets['x'], offsets['y'], offsets['z']], 'itemsize': step})
+    cells = np.ndarray((height, width), dtype=layout, buffer=data, strides=(row_step, step))
     stride = max(1, math.ceil(width*height/max_points))
-    for index in range(0, width*height, stride):
-        row, col = divmod(index, width)
-        at = row*row_step + col*step
-        xyz = tuple(unpack(data, at+offsets[key])[0] for key in ('x','y','z'))
-        if not all(math.isfinite(x) for x in xyz):
-            continue
-        if any(abs(x)>10000 for x in xyz):
-            raise ValueError('point range exceeded')
-        output.extend(struct.pack('<fff', *xyz))
+    picked = cells.reshape(-1)[::stride]  # same flat index order as row*width+col
+    xyz = np.empty((len(picked), 3), dtype='<f4')
+    for axis, key in enumerate(('x','y','z')):
+        xyz[:, axis] = picked[key]
+    xyz = xyz[np.isfinite(xyz).all(axis=1)]
+    if xyz.size and np.abs(xyz).max() > 10000:
+        raise ValueError('point range exceeded')
+    output = xyz.tobytes()
     return annotate(dict(t='media.points', source='l1', frame='lidar_link', map_version_id=None, pose=None,
         count=len(output)//12, truncated=stride>1, encoding='xyz_f32le', byte_length=len(output)),
-        bytes(output), edge_enabled=edge_enabled)
+        output, edge_enabled=edge_enabled)
 
 
 class Source:
