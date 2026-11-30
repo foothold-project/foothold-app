@@ -208,7 +208,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     await wait(1100); await flush(); await flush();
     expect($('[data-step="scan"]')!.dataset.state).toBe('done');
     expect($('[data-step="glim"]')!.dataset.state).toBe('now');
-    expect($('[data-step="glim"] small')!.textContent).toBe('GLIM 으로 다듬는 중');
+    expect($('[data-step="glim"] small')!.textContent).toBe('지도 다듬는 중');
     post = job({ stage: 'TOPVIEW', stages: { GLIM: 'DONE', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'SKIPPED' }, progress: 0.7 });
     await wait(1100); await flush();
     expect($('[data-step="glim"]')!.dataset.state).toBe('done');
@@ -394,7 +394,7 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
     await openFloor();
     expect($('[data-floor-scan]')!.dataset.floorScan).toBe('processing');
     expect($('[data-stage="GLIM"]')!.dataset.state).toBe('now');
-    expect($('[data-floor-scan-why]')!.textContent).toBe('GLIM 으로 다듬는 중 · 25%');
+    expect($('[data-floor-scan-why]')!.textContent).toBe('지도 다듬는 중 · 25%');
     clean();
   });
   it('실패(원본 0 bytes): 이유 그대로 + 「다시 스캔」 = 스캔 화면', async () => {

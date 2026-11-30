@@ -71,7 +71,7 @@ const postSteps = (j: MappingPostJob, at: Place) => {
   const glim: '' | 'done' | 'now' = st('GLIM') === 'DONE' ? 'done' : j.state === 'FAILED' ? '' : 'now';
   const none = splatNone(j), sp: '' | 'done' | 'now' = none ? '' : st('SPLAT') === 'DONE' ? 'done' : run('SPLAT') ? 'now' : '';
   const save: '' | 'done' | 'now' = j.state === 'DONE' ? 'done' : run('TOPVIEW') || run('POINTS') ? 'now' : '';
-  return [['glim', glim, 'GLIM 후처리', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? `로봇 원본을 받는 중${fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : ''}` : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
+  return [['glim', glim, '지도 다듬기', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? `로봇 원본을 받는 중${fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : ''}` : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
     ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? '3DGS · 만듦' : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '3DGS · 만들지 못함' : `3DGS · ${NOPE}`],
     ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
 };
@@ -205,7 +205,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{j ? postLine(j) : m.postWait ? POST_WAIT : `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span></div>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {([['scan', 'done', '지도 스캔', [ 'Point-LIO', fin(pr.elapsed_s) && clock(pr.elapsed_s), fin(pr.distance_m) && meters(pr.distance_m), fin(pr.point_count) && `${points(pr.point_count)} 점`].filter(Boolean).join(' · ')],
-          ...(j ? postSteps(j, at) : [['glim', 'now', `GLIM 후처리${g?.gpu ? ' · GPU' : ''}`, [m.postWait ? POST_WAIT : GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
+          ...(j ? postSteps(j, at) : [['glim', 'now', '지도 다듬기', [m.postWait ? POST_WAIT : GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
           ['3dgs', '', '실사 표면 만들기', `3DGS · ${NOPE}`], ['save', '', '실측 지도로 저장', `${at.building.name} · ${at.floor.name}`]] as const)] as const).map(([k, s2, name, small], i) =>
           <div key={k} className={`step ${s2}`} style={{ flex: '1', flexDirection: 'column', gap: '10px', padding: '0' }} data-step={k} data-state={s2 || 'wait'}>
             <div className="row" style={{ width: '100%', gap: '10px' }}><i>{s2 === 'done' ? <Ic d={I.ok} s={15} /> : s2 === 'now' ? <Ic d={I.now} s={15} /> : null}</i>
@@ -216,9 +216,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <SlamView pic={pic} empty="받은 지도 칸이 없습니다." />
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>보정 전 · Point-LIO 로 받은 것</div></div>
     <div className="pane" style={{ left: '978px', top: '282px', right: '24px', height: '580px', overflow: 'hidden', padding: '0' }}>
-      {gp ? <div style={{ position: 'absolute', inset: '0' }} data-glim-pic="cells"><SlamView pic={glimPic} over={gp} hideBase empty="받은 GLIM 칸이 없습니다." /></div>
-        : <p className="mu2" style={{ padding: '120px 24px', textAlign: 'center' }} data-glim-pic="none">GLIM 미리보기를 아직 받지 못했습니다</p>}
-      <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}><Ic d={I.chip} s={16} />GLIM 으로 다듬은 것 · {GLIM_STAGE[g?.stage ?? ''] ?? NOPE}</div></div>
+      {gp ? <div style={{ position: 'absolute', inset: '0' }} data-glim-pic="cells"><SlamView pic={glimPic} over={gp} hideBase empty="받은 다듬은 지도 칸이 없습니다." /></div>
+        : <p className="mu2" style={{ padding: '120px 24px', textAlign: 'center' }} data-glim-pic="none">다듬은 지도 미리보기를 아직 받지 못했습니다</p>}
+      <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}><Ic d={I.chip} s={16} />다듬은 지도 · {GLIM_STAGE[g?.stage ?? ''] ?? NOPE}</div></div>
     <div className="pane" style={{ left: '24px', top: '886px', width: '930px', bottom: '24px', padding: '18px 20px', display: 'flex', gap: '18px' }}>
       <div style={{ width: '210px', flex: 'none' }}><div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '700' }}><Ic d={I.cam} />카메라 사진</div>
         <div className="big" style={{ marginTop: '10px' }}>{NOPE}</div><div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px' }}>실사 표면 층 (3DGS) 에 씁니다</div></div>
@@ -250,7 +250,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div style={{ marginTop: '10px' }}>
         {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 기능을 켬') : '')}
         {step('scan', st === 'RUNNING' ? 'now' : saving ? 'done' : '', '지도 스캔', 'Point-LIO 실시간')}
-        {step('glim', saving ? 'now' : '', 'GLIM 후처리', 'GPU 로 다듬기')}
+        {step('glim', saving ? 'now' : '', '지도 다듬기', '저장할 때 서버가 다듬음')}
         {step('save', '', '실측 지도로 저장', '지도 목록에 추가')}
       </div>
       <div style={{ height: '1px', background: 'var(--line)', margin: '16px 4px' }} />
@@ -342,7 +342,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
  *  처리 중(단계) · 실패(이유 + 다시 스캔) · 완료(지도 보기) · 아무것도 없음(스캔 시작 하나 + 파일 올리기 보조). 서버 값만 · 명령 0 */
 export type FloorScanKind = 'live' | 'processing' | 'failed' | 'notstarted' | 'done' | 'none';
 const POST_STAGES = ['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT'] as const;
-const STAGE_NAME: Record<string, string> = { GLIM: 'GLIM 후처리', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면 (3DGS)' };
+const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면 (3DGS)' };
 export function FloorScan({ floor, user, robots, demo = false, scan, upload, open }: { floor: string; user: User; robots: Robot[]; demo?: boolean;
   scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
   const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();

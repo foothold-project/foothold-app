@@ -80,7 +80,7 @@ export const MAKE_FAIL: Record<string, string> = {
 /** 저장 뒤 서버 후처리(A1 · GET .../post) 글. SPLAT 미구현 = 실패 아님(그 칸만 「준비 안 됨」) */
 export const SPLAT_NONE = '3D 장면 (3DGS) 준비 안 됨';
 export const POST_DONE = '실측 지도로 저장했습니다.';
-export const POST_STAGE: Record<string, string> = { GLIM: 'GLIM 으로 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '3D 장면 (3DGS) 만드는 중' };
+export const POST_STAGE: Record<string, string> = { GLIM: '지도 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '3D 장면 (3DGS) 만드는 중' };
 export const POST_STATE: Record<string, string> = { WAITING_UPLOAD: '로봇 원본을 받는 중', QUEUED: '차례를 기다리는 중', DONE: '끝남', FAILED: '실패' };
 /** 후처리 조회 5xx · 끊김 뒤 다시 묻는 간격(늘어남 · 세 번). 기본 조회 1 s 에 맞춤 */
 export const POST_BACKOFF_MS = [1000, 2000, 4000] as const;
@@ -157,7 +157,7 @@ export function Sources({ st, s }: { st: MappingProgress['status'] | null; s?: M
   const gl: Lamp = stage === 'RECEIVING' ? 'ok' : stage === 'UNKNOWN' || (stage === 'OFF' && (st === 'RUNNING' || st === 'FAILED')) ? 'bad' : 'warn';
   return <div data-sources={st}>
     <Line k="point_lio" name="Point-LIO" lamp={lamp} text={text} more={at || undefined} />
-    <Line k="glim" name="GLIM" lamp={gl} text={and(word(GLIM_STAGE, stage) ?? stage ?? '기다리는 중', ga != null && `마지막 자료 ${ago(ga)}`,
+    <Line k="glim" name="지도 다듬기" lamp={gl} text={and(word(GLIM_STAGE, stage) ?? stage ?? '기다리는 중', ga != null && `마지막 자료 ${ago(ga)}`,
       stage === 'SAVING' && chunks != null && `${chunks.toLocaleString('ko-KR')}조각 처리`)} more={str(g.reason) ?? undefined} />
   </div>;
 }
@@ -193,8 +193,8 @@ export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot:
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
       <span role="group" aria-label="겹쳐 보기 고르기" className="fh-row">
         <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>Point-LIO</button>
-        <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>GLIM</button></span>
-      <span className="lv-note">GLIM 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
+        <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>다듬은 지도</button></span>
+      <span className="lv-note">다듬은 지도 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
       {cells3d && <span><b>{pic.n.toLocaleString('ko-KR')}</b>받은 3D 칸</span>}<span><b>{pic.patches.length.toLocaleString('ko-KR')}</b>받은 2D 조각</span></div>
     {/* 걸은 시간 · 거리 · 모은 점은 스캔 화면 왼쪽 칸에만(지도 위 카드에 두 번 보이지 않게 · W70) */}
@@ -203,8 +203,8 @@ export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot:
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
       <span role="group" aria-label="겹쳐 보기 고르기" className="fh-row">
         <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>Point-LIO</button>
-        <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>GLIM</button></span>
-      <span className="lv-note">GLIM 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
+        <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>다듬은 지도</button></span>
+      <span className="lv-note">다듬은 지도 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
       <span><b>{pic.n.toLocaleString('ko-KR')}</b>받은 3D 칸</span><span><b>{pic.patches.length.toLocaleString('ko-KR')}</b>받은 2D 조각</span></div>
     {/* 로봇이 보낸 진행 값(서버 MappingProgress)은 이 화면이 받은 칸과 출처가 달라 줄을 나눈다 */}

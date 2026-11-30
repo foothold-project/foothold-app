@@ -400,7 +400,7 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     }));
     await open(); await openMake(); await flush();
     expect(dlg().dataset.u7).toBe('u7_8_process');
-    expect($('[data-post-line]')!.textContent).toBe('GLIM 으로 다듬는 중 · 25% · 창을 닫아도 계속됩니다');
+    expect($('[data-post-line]')!.textContent).toBe('지도 다듬는 중 · 25% · 창을 닫아도 계속됩니다');
     expect(step('glim').dataset.state).toBe('now');
     j = job(sid, { state: 'RUNNING', stage: 'POINTS', progress: 0.5, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'PENDING', SPLAT: 'PENDING' } });
     await wait(1100); await flush();
@@ -747,7 +747,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     again();
     await shown(prog('SAVING', src({}, { stage: 'SAVING' })));
     expect($('[data-glim-pic]')!.dataset.glimPic).toBe('none');
-    expect($('[data-glim-pic]')!.textContent).toBe('GLIM 미리보기를 아직 받지 못했습니다');
+    expect($('[data-glim-pic]')!.textContent).toBe('다듬은 지도 미리보기를 아직 받지 못했습니다');
   });
 
   it('시작 전: Point-LIO · GLIM 줄 없음 · 「스캔 시작을 누르면 켜집니다」 없음(W135 · 단계 점 회색만)', async () => {
@@ -779,18 +779,18 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     await shown(prog('STARTING', src({ fresh: false, active: null, reason_code: 'MISSING_DATA', pose_age_s: null, position_m: null }, { stage: 'STARTING', data_age_s: null })));
     expect(line('point_lio').dataset.lamp).toBe('warn');
     expect(line('point_lio').textContent).toBe('● Point-LIO 기다리는 중');
-    expect(line('glim').textContent).toBe('● GLIM 켜는 중');
+    expect(line('glim').textContent).toBe('● 지도 다듬기 켜는 중');
   });
 
   it('GLIM 단계 글: 꺼짐·켜는 중·받는 중·저장 중(처리 조각)·모름, 만드는 중 꺼짐은 빨강', async () => {
     expect(GLIM_STAGE).toEqual({ OFF: '꺼짐', STARTING: '켜는 중', RECEIVING: '받는 중', SAVING: '저장 중', UNKNOWN: '상태를 알 수 없습니다' });
     await shown(prog('RUNNING', src({}, { stage: 'OFF', data_age_s: 75, reason: 'GLIM 이 응답하지 않습니다' })));
     expect(line('glim').dataset.lamp).toBe('bad');
-    expect(line('glim').textContent).toBe('● GLIM 꺼짐 · 마지막 자료 1분 전 · GLIM 이 응답하지 않습니다');
+    expect(line('glim').textContent).toBe('● 지도 다듬기 꺼짐 · 마지막 자료 1분 전 · GLIM 이 응답하지 않습니다');
     again();
     await shown(prog('SAVING', src({}, { stage: 'SAVING', data_age_s: 1.5, processed_chunks: 1200 })));
     expect(line('glim').dataset.lamp).toBe('warn');
-    expect(line('glim').textContent).toBe('● GLIM 저장 중 · 마지막 자료 1.5초 전 · 1,200조각 처리');
+    expect(line('glim').textContent).toBe('● 지도 다듬기 저장 중 · 마지막 자료 1.5초 전 · 1,200조각 처리');
   });
 
   it('시작이 거절돼도(FAILED · 시작 확인 없음) 원인이 보인다: 섬 「스캔이 시작되지 않음 · reason」(W132 mai 03:45 · 화면 안 빨간 글 대신) + 두 줄', async () => {
@@ -813,7 +813,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     await shown(prog('RUNNING', { ...src(), ...GP('map') }));   // 시험 Point-LIO 그림 frame = map
     const cv = () => $('canvas[data-slam-tiles]')!, on = (k: string) => $(`[data-layer="${k}"]`)!.getAttribute('aria-pressed');
     expect($('[data-glim-preview]')!.dataset.glimPreview).toBe('over');
-    expect($('[data-glim-preview]')!.textContent).toContain('GLIM 미리보기, 저장 전');
+    expect($('[data-glim-preview]')!.textContent).toContain('다듬은 지도 미리보기, 저장 전');
     expect($('[data-glim-preview]')!.textContent).not.toContain('좌표 맞춤 전');
     expect([on('point_lio'), on('glim'), cv().dataset.slamTiles, cv().dataset.overCells]).toEqual(['true', 'true', '1', '3']);
     await click($('[data-layer="glim"]'));
@@ -830,7 +830,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     await shown(prog('RUNNING', { ...src(), ...GP('glim_map') }));
     const cv = () => $('canvas[data-slam-tiles]')!, on = (k: string) => $(`[data-layer="${k}"]`)!.getAttribute('aria-pressed');
     expect($('[data-glim-preview]')!.dataset.glimPreview).toBe('apart');
-    expect($('[data-glim-preview]')!.textContent).toContain('GLIM 미리보기, 저장 전 · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다');
+    expect($('[data-glim-preview]')!.textContent).toContain('다듬은 지도 미리보기, 저장 전 · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다');
     expect([on('point_lio'), on('glim'), cv().dataset.slamTiles, cv().dataset.overCells]).toEqual(['true', 'false', '1', undefined]);
     await click($('[data-layer="glim"]'));
     expect([on('point_lio'), on('glim'), cv().dataset.slamTiles, cv().dataset.overCells]).toEqual(['false', 'true', '0', '3']);

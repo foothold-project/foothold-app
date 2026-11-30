@@ -1,9 +1,10 @@
 // 지도 바탕 도우미(11-29 가볍게): 관제 · 로봇 탭이 쓰는 층 이름 · 장소 나무 · 판 검사 · 좌표 · 요소 그리기 · 처음 화면.
 // 지도 탭 화면(maps.tsx)과 그 편집 · 임무 화면을 관제 묶음에 끌어오지 않게 여기로 옮겼다. 값과 동작은 maps.tsx 때 그대로이고 maps.tsx 가 다시 내보낸다
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { MapBuilding, MapFeatures, MapFloor, MapSite, MapUpload, MapVersion, MapZone, SiteTree } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import { around, useWalls, type Box } from '../mapframe';
+import { rt } from '../rt';
 
 export type Place = { site: MapSite; building: MapBuilding; floor: MapFloor };
 /** 시뮬 층 이름이 ROS 층 ID 그대로(서버가 floor_name 없이 넣은 창고 «f1» 등)면 사람이 읽는 이름으로 */
@@ -91,7 +92,9 @@ export function useFit(v?: MapVersion) {
   return { full, fit: useMemo(() => (v ? around(walls, featPx(v, v.features), full, v.resolution) : full), [walls, v]), res: v?.resolution ?? 1 };
 }
 
-/** 장소 나무(GET /sites). again = 다시 받기 */
+const linkAt = () => rt.link().at;
+/** 장소 나무(GET /sites). again = 다시 받기.
+ *  받지 못한 채(err) 서버가 돌아오면(실시간이 끊김 뒤 다시 열림 · REST 200 이면 W142 nudge 로 앞당김) 한 번 다시 받는다(W151 · 「다시 시도」 안 눌러도 풀림). 열림 한 번에 한 번 */
 export function useTree(cancel?: AbortSignal) {
   const [tree, setTree] = useState<SiteTree | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
@@ -99,6 +102,8 @@ export function useTree(cancel?: AbortSignal) {
     api.sites(cancel).then(shape(isTree)).then((t) => { if (live) { setTree(named(t)); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
     return () => { live = false; };
   }, [n]);
+  const at = useSyncExternalStore(rt.subscribe, linkAt), was = useRef(at);
+  useEffect(() => { const back = at === 'open' && was.current !== 'open'; was.current = at; if (back && err) setN((x) => x + 1); }, [at]);   // err = 이 그림의 값(열림으로 바뀐 그 그림)
   return { tree, err, again: () => setN((x) => x + 1) };
 }
 
