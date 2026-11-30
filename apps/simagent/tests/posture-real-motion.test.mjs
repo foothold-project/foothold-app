@@ -7,8 +7,8 @@
 //     악수 pitch 최소 -0.34
 // 허용 폭은 이 시험이 정한 값이다 (실측 아님): 관절 0.15 rad, pitch 0.08 rad, 높이 0.03 m.
 // 뒤 종아리만 MuJoCo 모델 한계 (go2.xml knee range -2.7227) 때문에 0.12 rad.
-// 하트 · 인사는 실기에서 뒷발로 서는 몸짓 (pitch -1.34 · -1.36) 이다. 11/30 기록 키프레임 + 실측 토크로 재생해 보니 이 모델은
-// 뒷발로 서지 못하고 넘어졌다 (K08-MOTION-1130.md 8 절). 앉은 자세 대역 그대로라 여기서 재지 않는다.
+// 하트 · 인사는 실기에서 뒷발로 서는 몸짓 (pitch -1.34 · -1.36) 이다. 이 모델은 물리로 뒷발로 서지 못해 (K08-MOTION-1130.md 8 절)
+// 몸 자세를 기록에 묶어 재생한다. 그 재생은 posture-record-replay.test.mjs 가 잰다. 여기서는 기록 행인지만 본다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -85,9 +85,9 @@ function recorded(names) {
   }
   return rows;
 }
-const SOURCES = { Sit: ['dog_sit_down', 'dog_rise'], Stretch: ['stretch_body'], Hello: ['shake_body'] };
+const SOURCES = { Sit: ['dog_sit_down', 'dog_rise'], Stretch: ['stretch_body'], Hello: ['shake_body'], Heart: ['love_body'], Greet: ['greet_body'] };
 
-test('키프레임 · 토크는 실기 기록 행 그대로 (앉기 · 기지개 · 악수)', () => {
+test('키프레임 · 토크는 실기 기록 행 그대로 (앉기 · 기지개 · 악수 · 하트 · 인사)', () => {
   for (const [name, sources] of Object.entries(SOURCES)) {
     const rec = recorded(sources), rows = STOCK_KEYFRAMES[name], tau = STOCK_TAU[name];
     assert.ok(Array.isArray(tau) && tau.length === rows.length, `${name}: 토크 행 ${tau?.length} · 키프레임 행 ${rows.length}`);
