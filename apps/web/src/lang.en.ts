@@ -1518,6 +1518,7 @@ export const EN: Record<string, string> = {
   '혼잡 시간과 겹침': 'Overlaps busy hours', '그래도 넣을 수 있습니다': 'You can still add it',
   '종료 시 배터리: 서버에 지금 배터리 값이 없음': 'Battery at end: server has no current battery',
   '지금 자리': 'Current position',
+  '가로로 돌려 주세요': 'Turn your phone sideways',   // W45 폰 세로 덮개(screens/rotatehint)
 };
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
