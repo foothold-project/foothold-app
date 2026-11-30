@@ -90,7 +90,7 @@ export type DriveLineFacts = { kind: LineKind; title: string; sub: string; at: '
 export function driveLine(o: { link: Link; l: Live; me: string; now: number; handedTo: string | null; fresh: boolean }): DriveLineFacts | null {
   const { link, l, now } = o;
   if (link.at === 'lost' || link.at === 'denied') return { kind: 'err', title: '서버와 연결이 끊겼습니다', sub: link.at === 'denied' ? '서버가 연결을 받지 않습니다' : '다시 연결하는 중입니다', at: 'link' };
-  const remote = o.fresh ? remoteWhy(l.state?.devices) : null;
+  const remote = o.fresh && l.state?.connection === 'ONLINE' ? remoteWhy(l.state?.devices) : null;   // W121: 끊긴 로봇의 마지막 장치 줄로 「리모컨 우선」 을 남기지 않음(로봇 탭 실시간 칸과 같은 연결 조건)
   if (remote) return { kind: 'amb', title: '리모컨이 우선입니다', sub: REMOTE_SUB, at: 'remote' };   // 뒷글은 시안 u11_4 그대로(W102)
   // 받는 사람 이름은 넣지 않음(W102): 서버(A4 · 24fe8c22)는 요청을 총괄 화면으로 보내고 지금 조종자에게 보내지 않으며, 요청한 쪽에 받는 사람을 알려 주지 않는다
   if (l.outgoing && !l.lease) return { kind: 'amb', title: ASK_APPROVAL, sub: l.outgoing.canceling ? '요청을 취소하는 중입니다' : `답을 기다리는 중 · ${Math.max(0, Math.ceil((l.outgoing.until - now) / 1000))} 초`, at: 'ask' };

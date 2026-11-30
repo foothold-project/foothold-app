@@ -215,7 +215,7 @@
 .u4 .mapv[data-u4-big] .simtag{top:16px;bottom:auto}
 .u4 .views .small:has(.simtag) .cl{display:none}
 /* D10: 말하기는 폰처럼 정지 위(보기 칸 안 정지 위 끝 488 - 8). .ctl(위 614) 기준. 정지 잠금이면 다시 시작 칸(52 + 8 + 96) 위 */
-.u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:16px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
+.u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:17px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
 .u4 .ctl .keys span{display:inline-flex;align-items:center;gap:3px}
 .u4 .ctl .keys span+span::before{content:"·";margin:0 6px 0 2px;opacity:.5}
 /* D12: 지도 칸 빈 자리는 바닥색(어두운 판 바탕 = 서버 판을 옮겨 칠하는 --paper) · 확대 조종 아래 동작은 가운데로 좁게 · 조이스틱은 안쪽 */
@@ -488,8 +488,11 @@
    두 칸 다 안쪽 24 · 같은 위 · 폭 320 · 아래 줄(foot)도 안쪽 24 */
 .u4 .leftcol{position:absolute;left:24px;width:320px;display:flex;flex-direction:column;align-items:stretch;gap:10px;z-index:3}
 .u4 .leftcol>.tag,.u4 .leftcol>.stopcard{display:block;width:100%;box-sizing:border-box;border-radius:12px;white-space:normal}
-.u4 .leftcol .lmx{align-items:stretch;width:100%}
-.u4 .leftcol .lmx-tab{width:100%}
+/* W121(팀장 12/01 01:06): 로봇 탭 센서 흐름 칸은 이름 · 값이 드는 만큼만(옛 320 px 꽉 찬 칸). 큰 보기(.zleft)는 카드 아래 같은 폭 그대로 */
+.u4 .leftcol{width:max-content;align-items:flex-start}   /* 빈 폭이 3D 끌어 돌리기를 막지 않게 칸도 내용만큼 */
+.u4 .leftcol .lmx{width:max-content;max-width:100%}
+.u4 .leftcol .lmx-tab{width:auto}
+.u4 .leftcol .lmx-tab th{padding-right:18px}
 .u4 .stager{position:absolute;right:24px;width:320px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
 .u4 .stager>.stagetr{position:static}
 .u4 .stager>.bub{position:static;max-width:100%;box-sizing:border-box;pointer-events:auto}
@@ -591,3 +594,6 @@
 .u4 .hpick .hnone{padding:24px 0;text-align:center;font-weight:700}
 .u4 .modal .hwhy{margin:12px 0 0;font-size:13px;font-weight:700;color:#d93b3b}
 .u4 .endopts>button:disabled{opacity:.5;cursor:default}
+/* W121(OWNER-1859 공통 「모든 칸은 위아래 줄이 맞아야」 · R-12): 로봇 탭 3D 칸 위 한 줄(u11 리모컨 우선 · 서버 끊김 …)은 아래 센서 흐름 · 시점 단추 · 바닥 줄과 같은 안쪽 24 px 선
+   (3D 칸 298 ~ 1058 · 테두리 1 · 안쪽 24 → 323 ~ 1033 = 폭 710 · 가운데 678 그대로). 큰 보기(.ctl>.over)는 따로 */
+.u4>.line1.over{width:710px}

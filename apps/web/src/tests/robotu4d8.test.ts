@@ -29,7 +29,7 @@ describe('D10 말하기 · 단축키', () => {
     const t = rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), ctlTop = 614, h = px(t, 'height');
     const stopTop = 600 - 16 - 96, talkBottom = ctlTop + px(t, 'top') + h;
     expect(stopTop - talkBottom).toBe(8);
-    expect(px(t, 'right')).toBe(16);
+    expect(px(t, 'right')).toBe(17);   // W121: 정지(보기 칸 안 · 테두리 1 + 16)와 오른쪽 끝 같은 세로선(ctl 은 테두리 없음 → 17)
     expect(rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk')).toBe('');   // W95: 잠김 칸도 정지 · Damping 하나(96 · 「정지 풀기」 없앰) = 평소 자리
   });
   it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내에서 뺌(팀장 01:06 · 키는 그대로) · 확대도 같은 틀', () => {

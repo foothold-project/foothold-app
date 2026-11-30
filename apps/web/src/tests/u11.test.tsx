@@ -17,7 +17,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); });
 const $ = (s: string) => box.querySelector<HTMLElement>(s)!;
 const L = (o: Partial<Live> = {}): Live => ({ state: null, stateAt: 0, holder: null, lease: null, rev: 0, neutral: false, busy: null, failed: false, incoming: null, outgoing: null, cooldown: 0, stop: null, releasing: null, released: 0, runReq: null, actions: null, ...o });
 const OPEN = { at: 'open' as const };
-const drive = (label: string) => ({ devices: [{ key: 'go2-drive-input', kind: 'OTHER', label, state: 'OK' }] }) as unknown as Live['state'];
+const drive = (label: string) => ({ connection: 'ONLINE', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label, state: 'OK' }] }) as unknown as Live['state'];
 
 describe('u11 겹 부품', () => {
   it('u11_1 조종권 요청 창: 시안 글 · 남은 초 · 막대 · 계속 조종 = 거절 · 넘기기 = 수락 · Enter/Space 는 고르지 않음', () => {
@@ -45,6 +45,7 @@ describe('u11 겹 부품', () => {
     expect(driveLine({ ...base, link: { at: 'lost' }, l: L({ state: drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다') }) })).toMatchObject({ kind: 'err', title: '서버와 연결이 끊겼습니다', at: 'link' });
     expect(driveLine({ ...base, l: L({ state: drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다') }) })).toEqual({ kind: 'amb', title: '리모컨이 우선입니다', sub: '앱으로는 움직일 수 없습니다 · 정지는 됩니다', at: 'remote' });
     expect(driveLine({ ...base, fresh: false, l: L({ state: drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다') }) })).toBeNull();   // 오래된 상태의 글은 안 씀
+    expect(driveLine({ ...base, l: L({ state: { ...drive('리모컨 동작 중이라 화면 조종은 멈춰 있습니다'), connection: 'OFFLINE' } as Live['state'] }) })).toBeNull();   // W121: 끊긴 로봇의 마지막 장치 줄은 안 씀
     expect(remoteWhy(drive('비상정지가 걸려 있습니다')!.devices)).toBeNull();
     expect(driveLine({ ...base, now: 2_100, l: L({ holder: { type: 'USER', id: 'u-a', name: '운영자 A' }, outgoing: { until: 10_000 } }) }))
       .toEqual({ kind: 'amb', title: '조종권을 요청했습니다', sub: '답을 기다리는 중 · 8 초', at: 'ask' });   // 받는 사람은 서버가 알려 주지 않음(A4 · 총괄 경로) · 지금 조종자 이름을 받는 사람으로 쓰지 않음(W102)

@@ -40,13 +40,14 @@ export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net,
     {approvals && <b className="ap-appr" data-approvals={approvals.n ?? ''} hidden={!approvals.n} role="link" tabIndex={approvals.n ? 0 : -1} title={approvals.why ?? `결재 대기 ${approvals.n ?? ''}`}
       onClick={() => go('approval')} onKeyDown={key(() => go('approval'))}>결재 {approvals.n}</b>}
   </div>{' '}<div className="rt">
-    <span className="row" style={{ gap: '7px' }} data-link-count={online}><i className="dot" style={online ? undefined : { background: '#5e6662', boxShadow: 'none' }}></i>{linkText(role, online)}</span>
+    {/* W121(팀장 12/01 01:06): 칩은 로봇 연결 표시 바로 왼쪽(같은 줄 칸 안 · 시안 자리 right 100%+22 는 연결 글 앞 빈 폭만큼 멀어 보였음) */}
+    <span className="row" style={{ gap: '7px' }} data-link-count={online}>{chip !== undefined ? chip : driving.length > 0 && <span className="livechip" role="status" data-driving={driving.join(' ')}><i></i>{driving.length > 1 ? `${driving[0]} 외 ${driving.length - 1} 대 조종 중` : `${driving[0]} 조종 중`}</span>}<i className="dot" style={online ? undefined : { background: '#5e6662', boxShadow: 'none' }}></i>{linkText(role, online)}</span>
     <span className="mu2" data-server={net} data-link={net === 'lost' || net === 'denied' ? net : undefined}>{serverText(net)}</span>{' '}{bell}{' '}<span className="ap-whobox">
       <span className="who" ref={who} role="button" tabIndex={0} aria-haspopup="menu" aria-expanded={open} aria-label={`${name}(${roleName})`} title={`${name}(${roleName})`}
         onClick={() => setOpen((o) => !o)} onKeyDown={key(() => setOpen((o) => !o))}><i>{i}</i>{label}</span>
       {open && <span className={`ap-menu fh${light ? ' light' : ''}`} role="menu" aria-label="내 차림" onClick={(e) => { if ((e.target as HTMLElement).closest('button:not([data-theme-pick])')) setOpen(false); }}>
         <b className="fh-me">{name}({roleName})</b>{menu}</span>}
-    </span>{chip !== undefined ? chip : driving.length > 0 && <span className="livechip" role="status" data-driving={driving.join(' ')}><i></i>{driving.length > 1 ? `${driving[0]} 외 ${driving.length - 1} 대 조종 중` : `${driving[0]} 조종 중`}</span>}
+    </span>
     {stop}
   </div></div>;
 }
