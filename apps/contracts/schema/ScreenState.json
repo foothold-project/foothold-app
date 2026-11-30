@@ -2005,17 +2005,6 @@
       ],
       "default": null
     },
-    "pairing_qr": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/PairingQrWait"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
     "phone_relay": {
       "anyOf": [
         {
@@ -2053,6 +2042,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/PostureResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "qr_wait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingQrWait"
         },
         {
           "type": "null"

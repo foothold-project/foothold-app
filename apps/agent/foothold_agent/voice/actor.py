@@ -32,8 +32,8 @@ SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '�
 PAIR_QR_WAIT_S = 120.0  # 음성 「QR 등록」 (OWNER-1859): QR 읽기 대기 시간
 
 
-def pairing_qr(hub):
-    """서버로 가는 상태 칸 AgentState.pairing_qr: 대기 중이면 {state WAITING, left_s}, 아니면 None."""
+def qr_wait(hub):
+    """서버로 가는 상태 칸 AgentState.qr_wait: 대기 중이면 {state WAITING, left_s}, 아니면 None."""
     until = getattr(hub, 'pairing_qr_until', None)
     left = None if until is None else until - hub.now()
     return {'state': 'WAITING', 'left_s': left} if left is not None and left > 0 else None

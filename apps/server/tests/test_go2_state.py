@@ -101,8 +101,8 @@ def test_start_map_state_reaches_screen_and_a_later_frame_clears_it(client, seed
             receive(ws, 'state', predicate=lambda row: row.get('policy_map') == value)
 
 
-def test_pairing_qr_wait_reaches_the_screen(client, seeded, rt):
-    """음성 QR 등록 (OWNER-1859): 에이전트 상태 pairing_qr 가 화면 state 의 pairing_qr 로 그대로 간다."""
+def test_qr_wait_reaches_the_screen(client, seeded, rt):
+    """음성 QR 등록 (OWNER-1859): 에이전트 상태 qr_wait 가 화면 state 의 qr_wait 로 그대로 간다."""
     rid = seeded['robots']['mine']
     headers = app_token(client)
     waiting = {'state': 'WAITING', 'left_s': 120.0}
@@ -111,6 +111,6 @@ def test_pairing_qr_wait_reaches_the_screen(client, seeded, rt):
         for value in (waiting, None):
             frame = state()
             if value is not None:
-                frame['pairing_qr'] = value
+                frame['qr_wait'] = value
             ag.send_text(json.dumps(frame))
-            receive(ws, 'state', predicate=lambda row: row.get('pairing_qr') == value)
+            receive(ws, 'state', predicate=lambda row: row.get('qr_wait') == value)

@@ -284,7 +284,7 @@ export interface AgentSimCharge {
 }
 
 export interface AgentState {
-  pairing_qr?: PairingQrWait | null;
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -3533,7 +3533,7 @@ export interface PhoneRunUpdate {
 }
 
 export interface PhoneState {
-  pairing_qr?: PairingQrWait | null;
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -4415,7 +4415,7 @@ export interface ScreenServerPing {
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
-  pairing_qr?: PairingQrWait | null;
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;

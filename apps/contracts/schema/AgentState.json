@@ -1808,17 +1808,6 @@
       "title": "Mode",
       "type": "string"
     },
-    "pairing_qr": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/PairingQrWait"
-        },
-        {
-          "type": "null"
-        }
-      ],
-      "default": null
-    },
     "policy_map": {
       "anyOf": [
         {
@@ -1848,6 +1837,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/PostureResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "qr_wait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingQrWait"
         },
         {
           "type": "null"
