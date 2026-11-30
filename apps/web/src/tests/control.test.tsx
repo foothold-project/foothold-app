@@ -1375,7 +1375,7 @@ describe('관제 탭', () => {
     vi.spyOn(api, 'robot').mockResolvedValue(ROBOT() as never);
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     await act(async () => { tile('g6').click(); });
-    act(() => { FakeWS.last.recv(state('g6', { location: { floor_id: null, map_version_id: null, x: 9, y: 1, yaw: 0, confidence: 1, updated_at: '2026-11-28T05:06:07Z' } })); });
+    act(() => { FakeWS.last.recv(state('g6', { location: { floor_id: 'f-unknown', map_version_id: null, x: 9, y: 1, yaw: 0, confidence: 1, updated_at: '2026-11-28T05:06:07Z' } })); });   // mai 12:46: floor_id 없는 위치는 「지도 위치 맞추기 전」 이라 층 있는 위치로 (옛: floor_id null)
     expect(kv('위치')).toContain('x 9.0 m');
   });
   it('선택 칸: 담당이 바뀌면 다시 받고, 옛 요청의 늦은 답은 버린다', async () => {
