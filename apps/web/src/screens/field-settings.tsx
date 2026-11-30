@@ -114,7 +114,7 @@ export function Network({ admin, cancel, mobile = false }: { admin: boolean; can
     <div className="ph"><span className="ttl">현장 네트워크 목록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{nets && <span className="mu2" style={{fontSize:"13px",fontWeight:700}} data-u9-net-nopw>{NO_PW}</span>}<button type="button" className="btnp sb" aria-disabled={!nets || !admin || nets.length >= NET_MAX || undefined} disabled={org.busy} onClick={add} data-u9-net-add><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>네트워크 추가</button></span></div>
     {nets && shown.map(({ n, i }) => <div key={`${n.kind}-${netName(n)}`} className="rw" style={{minHeight:"58px"}} data-u9-net={i}>
       <span className="mu2" style={{width:"64px",fontWeight:800}}>{NET_KIND.find((k) => k[0] === n.kind)![1]}</span>
-      <div>{netName(n)}<small>{n.note || '메모 없음'}</small></div>
+      <div>{n.ssid ?? n.apn ? <span translate="no">{netName(n)}</span> : netName(n)}<small>{n.note ? <span translate="no">{n.note}</span> : '메모 없음'}</small></div>
       <span className="mu2" style={{marginLeft:"auto",fontWeight:700}} data-u9-net-pri>우선 {n.priority}</span>
       {admin && <><button type="button" className="btns sb" disabled={org.busy} onClick={() => open(i)} aria-label={`${netName(n)} 고치기`}>고치기</button>
         <button type="button" className="btns sb" disabled={org.busy} onClick={() => put(nets.filter((_, j) => j !== i))} aria-label={`${netName(n)} 지우기`}>×</button></>}</div>)}
@@ -203,12 +203,12 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
         const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end));
         return b > a && <b key={`${x.start}-${x.end}-${x.label}`} style={{left:`${(a - H0) * PX_H}px`,width:`${(b - a) * PX_H}px`}} title={`${x.start} ~ ${x.end}`}>
           {admin && x.start >= '06:00' && x.end <= '22:00'
-            ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}>{x.label}</button> : x.label}</b>;
+            ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}><span translate="no">{x.label}</span></button> : <span translate="no">{x.label}</span>}</b>;
       })}</div></div>)}
     {scheduleRows.length > 0 && <ul className="st-crowd-rows">
       {scheduleRows.map((entry) => <li className="rw" key={`${entry.day}-${entry.start}-${entry.end}-${entry.label}`} data-busy>
         <span>{DAYS.find(([day]) => day === entry.day)?.[1]}{' '}{entry.start} ~ {entry.end}</span>{' '}
-        <b>{entry.label}</b>
+        <b translate="no">{entry.label}</b>
         {admin && <button type="button" className="btns sb" aria-label={`${entry.label} 고치기`}
           disabled={org.busy} onClick={() => edit(entry)}>고치기</button>}
       </li>)}

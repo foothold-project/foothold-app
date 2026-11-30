@@ -357,7 +357,7 @@ describe('설정 › 로봇(총괄 — 시뮬 이름만, ROBOT-PAIRING: 실기 �
     expect(sims().textContent).not.toContain('데모 K-02');
     // 「이 묶음은 시안 그림이 아직 없어…」 남은 글 없음
     expect($('[data-u9="robot"]')!.textContent).not.toContain('시안 그림이 아직 없어');
-    expect($('[data-real-note]')!.textContent).toContain('새 로봇 추가');
+    expect($('[data-real-note]')).toBeNull();   // W125(팀장 P1): « » 든 긴 안내 줄은 뺐다 · 실기 추가는 로봇 탭
     expect(btn('로봇 등록')).toBeUndefined();
     await pickRobot('시뮬 실험');
     const edit = card('로봇 설정');

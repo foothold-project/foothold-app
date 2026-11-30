@@ -110,9 +110,12 @@
 .u9 .u9-check{color:#f2b705;font-size:13px;margin:0 0 6px}
 .u9 .u9-warn{color:#ff4d4f;font-size:13px;margin:0 0 6px}
 .u9 .u9-sim{overflow:auto}
-.u9 .u9-seg button{height:34px;padding:0 14px;border-radius:10px;display:flex;align-items:center;font-size:13.5px;font-weight:700;color:var(--mu2)}
-.u9 .u9-seg button.on{background:#ffffff;color:#000000}
-.proto.light.u9 .u9-seg button.on{background:#1F2421;color:#FFFFFF}
+/* 시뮬 값 모델 고르기(W125): 흰 알약 대신 가는 선 · 고른 것만 민트 선(.rp.lead 와 같은 결) */
+.u9 .u9-seg{display:flex;gap:6px}
+.u9 .u9-seg button{height:30px;padding:0 12px;border-radius:8px;display:flex;align-items:center;font-size:13px;font-weight:700;color:var(--mu2);border:1px solid var(--line)}
+.u9 .u9-seg button.on{color:var(--pr3);background:rgba(0,195,137,.10);border-color:rgba(0,195,137,.4)}
+.proto.light.u9 .u9-seg button{border-color:#DCE0DE}
+.proto.light.u9 .u9-seg button.on{color:#0E7F63;background:rgba(24,160,126,.12);border-color:rgba(24,160,126,.35)}
 .u9 .u9-list{list-style:none}
 .u9 .u9-pickrow{width:100%;min-height:56px;gap:12px;text-align:left}
 .u9 .u9-pickrow .r{font-size:13px;font-weight:600}
@@ -146,3 +149,16 @@
 .proto.light.u9 .u9-locked-row{background:rgba(31,36,33,.03)}
 .proto.light.u9 .u9-locked-row:hover{background:rgba(31,36,33,.06)}
 .u9 .btns:disabled{opacity:.5;cursor:default}
+/* W125(팀장 P1 · 12/01) 로봇 · 안전 · 기록과 클립: 칸 높이는 내용만큼. .u9-col = 세로 묶음(아래 칸이 남은 높이) · .u9-pair = 가로 묶음(옆 칸끼리 같은 높이 · 위아래 줄 맞음) */
+.u9 .u9-col{position:absolute;display:flex;flex-direction:column;gap:24px}
+.u9 .u9-pair{position:absolute;display:flex;gap:24px;align-items:stretch}
+.u9 .u9-col>.pane,.u9 .u9-pair>.pane{position:relative;flex:none}
+.u9 .u9-col>.u9-fill{flex:1;min-height:0}
+/* 서버가 주지 않은 값: 회색 「없음」 하나 */
+.u9 .u9-none{font-size:14px;font-weight:700}
+.u9 .u9-num input::placeholder{color:var(--mu2);font-weight:700;opacity:1}
+/* 보기만 표: 자물쇠 + 짧은 말 */
+.u9 .u9-lock{gap:6px;color:var(--mu2)}
+.u9 [data-u9-real-table]{margin-top:14px}
+.u9 .u9-fixed .rw{min-height:46px}
+.u9 .u9-fixed [data-u9-real-table] h5{font-size:12.5px;font-weight:700;color:var(--mu2);padding:4px 0 8px}

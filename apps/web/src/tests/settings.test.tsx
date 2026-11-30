@@ -280,7 +280,7 @@ describe('총괄 — 계정 관리', () => {
     const d = card('계정 상세');
     expect([btn('잠그기', d)!.disabled, btn('지우기', d)!.disabled]).toEqual([true, true]);
     expect([$('form', d), $('select', d)]).toEqual([null, null]);
-    expect(d.textContent).toContain('내 이름은 «계정» 묶음의 「이름 바꾸기」에서 바꿉니다.');
+    expect(d.textContent).toContain('내 이름은 계정에서 바꿉니다.');
     expect($('#why-self')!.textContent).toContain('내 계정은 잠그거나 지우거나 역할을 바꿀 수 없습니다');
     expect([btn('잠그기', d)!.getAttribute('aria-describedby'), btn('지우기', d)!.getAttribute('aria-describedby')]).toEqual(['why-self', 'why-self']);
     expect($('#why-del')).toBeNull();
@@ -320,7 +320,7 @@ describe('총괄 — 계정 관리', () => {
     expect([...devs().querySelectorAll('li > span.lbl:not(.fh-grow)')].map((x) => x.textContent)).toEqual(['PC', '앱', '앱', '휴대폰']);   // 휴대폰 브라우저(조정 23:53) = 휴대폰
     await click(btn('로그아웃시키기', devs().querySelector('li')!));
     expect(sent('DELETE', '/users/o1/sessions/s1')).toHaveLength(0);   // 확인 전에는 보내지 않음
-    expect(card('확인').textContent).toContain('이운영의 «웹 브라우저» 로그인을 끝낼까요?');
+    expect(card('확인').textContent).toContain('이운영의 웹 브라우저 로그인을 끝낼까요?');
     await click(btn('취소', card('확인')));
     expect(sent('DELETE', '/users/o1/sessions/s1')).toHaveLength(0);
     await click(btn('로그아웃시키기', devs().querySelector('li')!));
@@ -374,16 +374,18 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect(await names('controls')).toEqual([]);
     expect(await names('robot')).toEqual(['lease_request_timeout_s', 'link_loss_wait_s', 'battery_low_pct', 'run_min_battery_pct', 'deviation_m',
       'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
-    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 서버 연결이 끊기고 이 시간이 지나면 로봇을 정지 잠금하고 임무를 멈춥니다. 3 초보다 짧게 둬도 3 초 뒤에 판단합니다.');
-    expect(en('실기 서버 경유: 앞뒤 · 옆 · 회전 모두 누르고 있으면 2 초에 걸쳐 최고 속도까지, 떼면 0.3 초 안에 멈춥니다.')).toBe('Real robot via server: hold forward/back, sideways or turn and it speeds up to top speed over 2 s; release and it stops within 0.3 s.');
-    expect(en('임무 중 서버 연결이 끊기고 이 시간이 지나면 로봇을 정지 잠금하고 임무를 멈춥니다. 3 초보다 짧게 둬도 3 초 뒤에 판단합니다.')).toBe('If the server link drops during a mission and this time passes, the robot is stop-latched and the mission stops. Values under 3 s are still judged after 3 s.');
+    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초');
+    expect(en('최고 속도까지')).toBe('To top speed'); expect(en('떼면 멈춤')).toBe('Stop on release');
+    expect(en('임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초')).toBe('During a mission, stop-lock after this long without link · at least 3 s');
+    expect(en('기본 2.5 · 낮추면 PC 회전 단추 꺼짐')).toBe('Default 2.5 · lower turns off the PC turn keys');
     expect(legacy().querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
     expect(legacy().querySelector('section[aria-label="로봇"]')).not.toBeNull();
     expect(await names('safety')).toEqual(['real_max_vx', 'real_max_vx_back', 'real_max_vy', 'real_max_wz', 'real_no_fast_server_drive']);
     expect(legacy().querySelector('[aria-label="고정 안전값"]')).not.toBeNull();
-    expect(legacy().textContent).toContain('켜면 서버 경유 1.5 m/s 이동을 받지 않고 STOP');
-    // reviewer 21:29: 2 초 가속은 세 축 모두 · 멈춤 0.3 초(S4), 연결 끊김 대기 = 임무 중 끊김 → 정지 잠금 · 3 초 아래는 3 초(R2)
-    expect(legacy().textContent).toContain('실기 서버 경유: 앞뒤 · 옆 · 회전 모두 누르고 있으면 2 초에 걸쳐 최고 속도까지, 떼면 0.3 초 안에 멈춥니다.');
+    expect(legacy().textContent).toContain('켜면 서버 경유 1.5 m/s 이동은 STOP');
+    // reviewer 21:29: 2 초 가속은 세 축 모두 · 멈춤 0.3 초(S4) · W125: 문단 대신 고정 안전값 칸의 줄
+    const fixed = legacy().querySelector('[data-u9-real-table]')!.textContent!;
+    for (const t of ['앞뒤1.5 m/s', '옆걸음1.0 m/s', '돌기2.5 라디안/초', '최고 속도까지2 초', '떼면 멈춤0.3 초 안']) expect(fixed).toContain(t);
     expect(legacy().textContent).not.toContain('회전 키나 단추를 누르고 있으면');
     await go('account'); expect($('[aria-label="내 계정"]')).not.toBeNull();
     await go('users'); expect($('[aria-label="사용자"]')).not.toBeNull();
@@ -416,7 +418,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
       }
     }
     const cap = card('시뮬 속도 상한');
-    expect(cap.textContent).toContain('AME-2는 위치 목표 정책');
+    expect(cap.textContent).toContain('AME-2 는 적용 안 됨');
     await submit($('form', cap)!);
     expect(sent('PATCH', '/org/settings')[0].body).toEqual({ sim_max_vx: 1.5 });
   });
@@ -442,7 +444,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     await go('safety');
     const cap = card('속도 제한');
     expect(cap.textContent).toContain('실기 미검증');
-    expect(cap.textContent).toContain('로봇 쪽 상한보다 높게 넣어도 로봇 상한까지만');
+    expect(cap.textContent).toContain('로봇 상한을 넘지 않음');
     expect($<HTMLInputElement>('input[name="real_max_wz"]', cap)!.value).toBe('2.5');
     for (const [name, value, max] of [['real_max_vx', '0', '1.5'], ['real_max_vx_back', '.5', '1.5'], ['real_max_vy', '.2', '1'], ['real_max_wz', '.3', '2.5']]) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`, cap)!;
@@ -912,23 +914,22 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     const sws = [...box.querySelectorAll('.proto.u9 [role="switch"]')];
     expect(sws.length).toBeGreaterThan(0);
     for (const sw of sws) { expect(sw.getAttribute('aria-disabled')).toBe('true'); expect(sw.getAttribute('title')!.length).toBeGreaterThan(8); }
-    // 시안 그림이 없는 묶음(지금 판): 항목 + 까닭 한 줄
-    const LATER: [string, string[]][] = [['clip', ['클립 보관 기간']]];   // 시스템은 실제 값(노트북 연결 프로그램 · settingsu9.test)
+    // 서버 값이 없는 칸(W125 · 팀장 P1): 항목 이름 + 회색 「없음」 하나 · 까닭 글 없음 · 켜고 끄는 척하는 칸 없음
+    const LATER: [string, string[]][] = [['clip', ['보관 기간']]];   // 시스템은 실제 값(노트북 연결 프로그램 · settingsu9.test)
     for (const [id, items] of LATER) {
       await go(id);
       const later = [...legacy().querySelectorAll('[data-later]')];
-      expect(later.map((l) => l.querySelector('b')!.textContent), name(id)).toEqual(items);
+      expect(later.map((l) => l.firstElementChild!.textContent), name(id)).toEqual(items);
       for (const l of later) {
-        expect(l.querySelector('[data-why]')!.textContent!.length, name(id)).toBeGreaterThan(8);
+        expect(l.querySelector('[data-none]')!.textContent, name(id)).toBe('없음');
+        expect(l.querySelector('[data-why]'), name(id)).toBeNull();
         expect(l.querySelectorAll('input, button, select, [role="switch"]'), name(id)).toHaveLength(0);
       }
       expect(legacy().querySelectorAll('input, button, select'), name(id)).toHaveLength(0);
     }
-    // 기록과 클립(표 C1): 시안 기록 탭이 «보관 기간은 설정 · 기록과 클립에서» 라고 하는데 서버 값이 없다 → 「서버에 값 없음」 · 지어낸 일수 없음
+    // 기록과 클립(표 C1): 서버 값이 없으면 지어낸 일수 없이 「없음」
     await go('clip');
-    const clip = legacy().querySelector('[data-later] [data-why]')!.textContent!;
-    expect(clip).toContain('서버에 값 없음');
-    expect(clip).not.toMatch(/\d+ ?일|클립 기능이 생긴 뒤/);
+    expect(legacy().textContent).not.toMatch(/\d+ ?일|클립 기능이 생긴 뒤/);
     await go('demo');
     expect($('[aria-label="데모 로봇 표시"]')!.textContent).toContain('총괄만');
   });

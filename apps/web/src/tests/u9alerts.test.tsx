@@ -9,7 +9,7 @@ import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
 import { ENV_NONE, NAME_WHY, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
-import { CLIP_NOTE, clipWarn } from '../screens/settings';
+import { clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
 import { ANOM_400, outlierText, spikeText } from '../screens/settingsu9';
 import { enMessage } from '../evmsg';
@@ -445,8 +445,7 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
     serve({ clip_retention_days: 30 }, (b) => ({ status: 200, body: { clip_retention_days: 30, ...b } }));
     await open(ADMIN, 'clip');
     const card = $('section[aria-label="클립 보관 기간"]')!;
-    expect(card.textContent).toContain(CLIP_NOTE);
-    expect(card.textContent).toContain('저장하기 전에는 지우지 않음');
+    expect(card.textContent).toContain('저장 전에는 안 지움');   // W125: 설명 문단 대신 칸 아래 짧은 한 줄
     expect(card.textContent).not.toContain('기본 30');
     expect(card.textContent).not.toContain('자동 정리는 아직');
     act(() => submit().click()); await flush();
@@ -459,7 +458,7 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
     expect(clipReason({ status: 'FAILED', reason: 'CLIP_EXPIRED' } as never)).toBe(CLIP_EXPIRED);
     expect(en(CLIP_EXPIRED)).toBe('This clip has passed its retention period and was deleted.');
     expect(en(clipWarn(7))).toBe("Once saved, videos older than 7 days are deleted, and deleted videos can't be recovered.");
-    for (const t of [CLIP_NOTE, '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
+    for (const t of ['보관 기간', '지난 영상만 지움 · 사건 기록은 남음 · 저장 전에는 안 지움']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
   });
 });
 
