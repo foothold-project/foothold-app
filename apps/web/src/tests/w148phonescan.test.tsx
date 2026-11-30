@@ -3,7 +3,7 @@
 // (2) 고르기 먼저: 열린 세션이 없으면 겹도 로봇 고르기(ScanPickDlg)가 첫 단계(로봇 하나여도) · 열린 세션이면 건너뜀
 // (3) 새로고침: 겹이 열린 동안 주소 #/drive/<로봇>/scan · 새로고침하면 같은 스캔 겹(PC #/map/scan/<층> 과 같은 길)
 // (4) 취소: 겹에도 「취소」 · PC 와 같은 확인(「버리고 취소」) · 같은 slam/cancel · 서버 끊김 = 회색 · 요청 0
-// (5) 끊김 글: 폰 위 줄 띠 = PC 와 같은 상수 SERVER_OFF 「서버 연결 끊김 · 다시 연결 중」
+// (5) 끊김 글: 폰 위 줄 띠 = 「서버 연결 끊김 · 정지는 리모컨으로」(W153 · 옛 SERVER_OFF 「… 다시 연결 중」)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,7 +17,7 @@ import { simTune } from '../phone';
 import { PhoneScan } from '../screens/phonescan';
 import { PICK_OFF, ScanOver } from '../screens/scanentry';
 import { CANCEL_LABEL, CANCEL_YES, CANCELED_TEXT } from '../screens/mapmake';
-import { SERVER_OFF } from '../proto/u11';
+import { SERVER_OFF_STOP } from '../proto/u11';
 import { Toasts } from '../proto/toasts';
 import { rt } from '../rt';
 import type { Place } from '../screens/maps';
@@ -237,13 +237,13 @@ describe('W148 (4) 겹 취소 = PC 와 같은 확인 · 같은 요청 · 같은 
 });
 
 describe('W148 (5) 폰 끊김 글 = PC 와 같은 상수', () => {
-  it('조종 화면 위 줄 띠 「서버 연결 끊김 · 다시 연결 중」(옛 「서버 연결 안 됨」 없음)', async () => {
+  it('조종 화면 위 줄 띠 「서버 연결 끊김 · 정지는 리모컨으로」(W153 · 옛 「서버 연결 안 됨」 없음)', async () => {
     vi.spyOn(api, 'slam').mockResolvedValue(null as never);
     await phone();
     act(() => w.drop(1006)); await flush();
     const ban = $('.u1d [data-u1-down]')!;
     expect(ban).not.toBeNull();
-    expect(ban.textContent).toContain(SERVER_OFF);
+    expect(ban.textContent).toContain(SERVER_OFF_STOP);
     expect(ban.textContent).not.toContain('서버 연결 안 됨');
   });
 });

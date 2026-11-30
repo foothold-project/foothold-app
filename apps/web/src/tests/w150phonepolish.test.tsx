@@ -18,7 +18,7 @@ import { simTune } from '../phone';
 import { PhoneScan } from '../screens/phonescan';
 import { PICK_OFF, ScanOver } from '../screens/scanentry';
 import { CANCELED_TEXT } from '../screens/mapmake';
-import { SERVER_OFF } from '../proto/u11';
+import { SERVER_OFF_STOP } from '../proto/u11';
 import { TOAST_MS, Toasts } from '../proto/toasts';
 import { rt } from '../rt';
 import type { Place } from '../screens/maps';
@@ -234,12 +234,12 @@ describe('W150 (4) 고르기 칸이 떠 있는 동안 세션이 열리면 그 �
 });
 
 describe('W150 (5) 폰 서버 끊김 띠 단추 = PC 와 같은 「다시 연결」', () => {
-  it('위 줄 띠 「서버 연결 끊김 · 다시 연결 중」 + 「다시 연결」 하나 · 누르면 실시간 다시 열기', async () => {
+  it('위 줄 띠 「서버 연결 끊김 · 정지는 리모컨으로」(W153) + 「다시 연결」 하나 · 누르면 실시간 다시 열기', async () => {
     vi.spyOn(api, 'slam').mockResolvedValue(null as never);
     await phone();
     act(() => w.drop(1006)); await flush();
     const ban = $('.u1d [data-u1-down]')!;
-    expect(ban.textContent).toContain(SERVER_OFF);
+    expect(ban.textContent).toContain(SERVER_OFF_STOP);
     const bts = [...ban.querySelectorAll('button')];
     expect(bts.map((x) => x.textContent)).toEqual(['다시 연결']);
     expect(bts[0].hasAttribute('data-reconnect')).toBe(true);
