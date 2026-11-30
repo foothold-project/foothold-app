@@ -265,6 +265,17 @@ class GatedSession(DriveSession):
                 frame.get('t') == 'ping' or frame.get('t') == 'slam' and frame.get('source') in SOURCES) else self.tick()
         return super().receive(frame)
 
+    def voice_stop(self):
+        """로봇 마이크 정지 (voice.actor.SessionActor): 앱 · 서버 사람 STOP 과 같은 잠김 (cause user_stop · operator_stop 우선).
+        서버 프레임이 아니므로 receive() 를 거치지 않는다 (연결 생존 시계를 새로 하지 않음). 승인이 닫혀 있어도
+        잠김과 우선은 남고 출력은 gate.apply 가 막는다. 풀기는 서버 unlock 으로만."""
+        if self.posture_sink is not None:
+            self.posture_sink.cancel_posture()
+        self.core.st = None  # 옛 측정이 이 STOP 세대를 확인하지 않게 (DriveSession stop 과 같음)
+        self.operator_stop = True
+        self.core.stop('voice STOP', cause='user_stop')
+        return self._finish((MotionCommand('stop'),), state=True)
+
     def disconnect(self):
         self.gate.revoke_with_cause("connection_changed")
         return super().disconnect()
@@ -554,6 +565,16 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             return bool(ready and nic_valid and inputs.identity() == observed_serial)
         except (ValueError, PermissionError):
             return False
+    voice = None
+    if os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
+        # A24 · A25 로봇 이름 부르기 (go2_direct runtime 과 같은 설정 · 같은 Runner). 조종권은 서버 것: SessionActor.
+        try:
+            from foothold_agent.voice.actor import SessionActor
+            from foothold_agent.voice import runner as voice_runner
+            voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
+                                        actor=SessionActor(session, client, gate, ready=observation_enabled))
+        except Exception as error:  # 음성이 안 떠도 에이전트는 그대로 (값 · 주소는 남기지 않는다)
+            logging.getLogger(__name__).warning('VOICE start_failed type=%s', type(error).__name__)
     try:
         if os.environ.get('FH_GO2_CAMERA_WEBRTC') == '1':
             from foothold_agent.media.camera_process import CameraWorker
@@ -710,6 +731,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     finally:
         # Local STOP precedes all network cancellation and waits.
         failed_sink = None if gate.active is None else gate.active.sink
+        if voice is not None:
+            voice.close()
         try:
             try:
                 gate.revoke_with_cause("runtime_exit")

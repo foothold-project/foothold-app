@@ -20,12 +20,17 @@ POSTURE_WAIT_S = 17.0  # 자세 처리기 자체 기한 (15 s) 보다 조금 길
 VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
-              'sit': '앉기', 'stand': '일어서기'}
+              'sit': '앉기', 'stand': '일어서기', 'lie_down': '엎드리기', 'status': '상태 알림'}
 OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
               'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
               'unknown': '알아듣지 못했습니다',
-              'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
+              'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)',
+              'gate_closed': '안 함 (현장 승인 없음, 앱에서 현장 확인)',
+              # 상태 알려줘 (11/30 mai 11:58): 몸 명령 없음 · 이 글이 곧 알림 말 (소리 파일 status_<무엇>.wav 가 있으면 그것)
+              'status_ready': '조종할 수 있습니다', 'status_latched': '정지 잠김입니다 (앱에서 정지 풀기)',
+              'status_gate_closed': '현장 승인이 없습니다 (앱에서 현장 확인)', 'status_run_active': '임무 중입니다',
+              'status_held': '다른 사람이 조종 중입니다', 'status_waiting': '로봇 상태를 아직 받지 못했습니다', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
 # 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」.
 APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요'
 SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '순정 앱 연결 중이라 본체 소리를 못 씀' + APP_SOUND,
@@ -80,14 +85,16 @@ class Actor:
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
         command, outcome = result.get('command'), None
         try:
-            if command != 'stop' and mark is not None and mark != self.mark():
+            if command not in ('stop', 'status') and mark is not None and mark != self.mark():
                 outcome = 'stale'
             elif command == 'stop':
                 self.hub.stop(cause='user_stop')
                 outcome = 'stopped'
             elif command is None:
                 outcome = 'unknown'
-            elif command == 'sit' and result.get('posture') == 'stand_down':
+            elif command == 'status':
+                outcome = self.status()
+            elif command in ('sit', 'lie_down') and result.get('posture') == 'stand_down':
                 outcome = self.busy_reason() or await self._posture('stand_down')
             elif not result.get('drive'):
                 outcome = 'unsupported'
@@ -97,17 +104,34 @@ class Actor:
         finally:
             self.audit(result, outcome or 'error', **extra)
 
+    def status(self):
+        """상태 알려줘: 읽기만 (몸 · 조종권 · 잠김을 건드리지 않는다). 몸 명령을 막는 까닭과 같은 차례."""
+        if not self.cues()['ready']:
+            return 'status_waiting'
+        return 'status_' + (self.busy_reason() or 'ready')
+
+    def status_extra(self):
+        return ''
+
     def audit(self, result, outcome, **extra):
         transcript = str(result.get('transcript', ''))[:200]
+        if result.get('command') == 'status':
+            reason = f'「{transcript}」 → 상태: ' + OUTCOME_KO.get(outcome, outcome) + self.status_extra()
+            self._event('VOICE_COMMAND', transcript=transcript, command='status', outcome=outcome,
+                        source='robot_mic', reason=reason[:240], **extra)
+            return
         said = COMMAND_KO.get(result.get('command'))
         # 화면 문장 (서버 VOICE_COMMAND 「{robot} 음성: {reason}」): 들린 글 · 한 일
         reason = f'「{transcript}」 → ' + (f'{said} {OUTCOME_KO.get(outcome, outcome)}' if said else OUTCOME_KO.get(outcome, outcome))
-        self.hub._audit('VOICE_COMMAND', transcript=transcript, command=result.get('command'), outcome=outcome,
-                        source='robot_mic', reason=reason[:240], **extra)
+        self._event('VOICE_COMMAND', transcript=transcript, command=result.get('command'), outcome=outcome,
+                    source='robot_mic', reason=reason[:240], **extra)
 
     def source(self, source, code):
         """소리 길 바뀜을 사건 VOICE_SOURCE 로 (Hub 루프에서). source 'go2' 면 본체, 'app' 이면 앱 소리를 쓰라는 뜻."""
-        self.hub._audit('VOICE_SOURCE', source=source, why=code, reason=SOURCE_KO.get(code or source, SOURCE_KO['error']))
+        self._event('VOICE_SOURCE', source=source, why=code, reason=SOURCE_KO.get(code or source, SOURCE_KO['error']))
+
+    def _event(self, code, **data):
+        self.hub._audit(code, **data)
 
     async def _drive(self, drive):
         axes, duration = [float(v) for v in drive['axes']], float(drive['duration_s'])
@@ -195,3 +219,72 @@ class Actor:
                 hub.peers.pop(self.key, None)
                 hub.closing.pop(self.key, None)
                 self.key = None
+
+
+class SessionActor(Actor):
+    """설치 길 (setup --onboard · 실기 Jetson): 조종권 · 현장 승인의 주인은 서버다 (GatedSession 은 서버 lease · cmd 만 따른다).
+    로봇 안 음성은 조종권을 만들거나 빌리지 않는다 (서버 lease 규칙 그대로).
+
+    - 정지: 언제나, 로봇 안에서 바로 (GatedSession.voice_stop: 앱 · 서버 STOP 과 같은 Core 잠김 + 출력 STOP, cause user_stop).
+      서버 프레임이 아니므로 연결 생존 시계는 새로 하지 않는다. 풀기는 앱에서만 (음성 재개 없음).
+    - 상태 알려줘: 읽기만 (status_<무엇> · 배터리). 몸 명령 없음.
+    - 그 밖 (전진 · 후진 · 옆 · 돌기 · 앉아 · 엎드려 · 일어나 · 재개 · 복귀): 몸을 움직이지 않고 까닭만 대답 · 사건으로.
+      현장 승인 닫힘 gate_closed · 임무 run_active · 정지 잠김 latched · 그 밖 unsupported (조종은 앱에서).
+    """
+
+    def __init__(self, session, client, gate, *, ready=lambda: False):
+        self.session, self.client, self.gate, self.ready = session, client, gate, ready
+
+    def busy_reason(self):
+        if not self.gate.allowed():
+            return 'gate_closed'
+        if self.session.holder_type == 'RUN':
+            return 'run_active'
+        if self.session.core.latch:
+            return 'latched'
+        return None
+
+    def mark(self):
+        core, session = self.session.core, self.session
+        return (core.stop_gen, core.control_gen, session.lease_id, session.holder_type, core.latch, self.gate.epoch)
+
+    def cues(self):
+        core = self.session.core
+        ready = bool(self.ready())
+        st = core.st or {}
+        return {'ready': ready, 'policy': ready and bool(st.get('policy_running')), 'latch': core.latch,
+                'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN'}
+
+    async def execute(self, result, *, mark=None, **extra):
+        command, outcome = result.get('command'), None
+        try:
+            if command not in ('stop', 'status') and mark is not None and mark != self.mark():
+                outcome = 'stale'
+            elif command == 'stop':
+                self.client._emit(self.session.voice_stop())
+                outcome = 'stopped'
+            elif command is None:
+                outcome = 'unknown'
+            elif command == 'status':
+                outcome = self.status()
+            else:
+                outcome = self.busy_reason() or 'unsupported'
+            return outcome
+        finally:
+            self.audit(result, outcome or 'error', **extra)
+
+    def status(self):
+        # 설치 길: 승인 닫힘이 먼저 (승인이 열려 있으면 측정 · 몸 확인이 이미 새로움 · Gate.valid)
+        return 'status_' + (self.busy_reason() or 'ready')
+
+    def status_extra(self):
+        try:
+            from foothold_agent.go2_direct.reporting import project
+            soc = project(self.session.feedback.telemetry(), self.session.now())['battery']['soc']
+        except Exception:
+            return ''
+        return f' · 배터리 {round(soc)}%' if isinstance(soc, (int, float)) else ''
+
+    def _event(self, code, **data):
+        self.session.retain([{'t': 'event', 'code': code, 'severity': 'info', 'robot_at': None, 'data': data}])
+        self.client._emit(self.session.tick())

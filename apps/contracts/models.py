@@ -340,10 +340,11 @@ class StopRequest(Contract):
 # 그 밖은 서버가 로봇에 보내지 않는다. 화면이 지금 쓰는 길 그대로 보낸다 (조종권 · 잠김 · 멈춤 관문을 그대로 탄다):
 #   drive: 화면 cmd 흐름에 axes (시뮬 SI vx · vy · wz) 를 duration_s 동안 넣고 0 으로 돌린다. 막대 · 키를 쥔 것과 같다.
 #   run_op: 지금 run 에 ScreenRunControl (resume · return).
-#   posture: ScreenPosture (앉아 = stand_down · 일어나 = stand_up).
+#   posture: ScreenPosture (앉아 sit · 엎드려 lie_down = stand_down · 일어나 = stand_up).
+#   status (상태 알려줘, 11/30 mai 11:58): 몸에 닿는 칸 없음 (drive · run_op · posture 모두 null). 말로 지금 상태만 알린다.
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
 VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                       'stop', 'resume', 'return', 'sit', 'stand']
+                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 
 

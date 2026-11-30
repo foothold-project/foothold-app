@@ -24,6 +24,10 @@ FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app
     ('전진해 주세요', 'forward'), ('복귀해', 'return'), ('앉아요.', 'sit'),
     ('앞으로 가세요', 'forward'), ('일어나세요', 'stand'), ('뒤로 가세요', 'back'), ('앉으세요', 'sit'),
     ('왼쪽으로 가세요', 'left'), ('계속 가세요', 'resume'), ('돌아오세요', 'return'),
+    # 11/30 mai 11:58: 엎드려 는 sit 에서 떼어 lie_down · 상태 알려줘 는 status (몸 명령 없음)
+    ('엎드려', 'lie_down'), ('엎드리세요', 'lie_down'), ('엎드려 주세요', 'lie_down'), ('앉아', 'sit'),
+    ('상태 알려줘', 'status'), ('상태 알려 주세요', 'status'), ('상태', 'status'), ('상태 보고해', 'status'),
+    ('상태 말해 줘', 'status'), ('상태가 이상해', None), ('엎드려서 기다려', None),
 ])
 def test_words(text, command):
     assert V.parse(text) == command
@@ -34,6 +38,12 @@ def test_result_shapes():
     assert forward.drive.axes == [0.5, 0.0, 0.0] and forward.run_op is None and forward.stop_delivered is None
     assert V.result('복귀', 'return').run_op == 'return'
     assert V.result('앉아', 'sit').posture == 'stand_down'
+    lie = V.result('엎드려', 'lie_down')
+    assert (lie.posture, lie.drive, lie.run_op) == ('stand_down', None, None)
+    status = V.result('상태 알려줘', 'status')  # 말로만 알림: 몸에 닿는 칸이 하나도 없다
+    assert (status.command, status.drive, status.run_op, status.posture, status.stop_delivered) == ('status', None, None, None, None)
+    assert {'lie_down', 'status'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 14
+    assert '엎드려' in V.PROMPT and '상태' in V.PROMPT
     unknown = V.result('안녕하세요', None)
     assert (unknown.command, unknown.drive, unknown.run_op, unknown.posture) == (None, None, None, None)
     # Every drive is inside the simulation box the screen cmd path accepts.

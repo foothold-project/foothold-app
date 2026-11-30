@@ -19,7 +19,9 @@ from .wake import STOP_WORDS, Flow, Segmenter, stop_said
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused'}
+         'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
+         # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
+         **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
 # 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
 CUES = {
@@ -323,8 +325,9 @@ class ServerSTT:
         return result
 
 
-def attach(hub, env, *, token, ws_url, loop=None):
-    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None."""
+def attach(hub, env, *, token, ws_url, loop=None, actor=None):
+    """FOOTHOLD_VOICE_NAME 이 있으면 음성 스레드를 띄우고 Runner 를 돌려준다. 없으면 None.
+    actor: 설치 길 (setup runtime) 은 SessionActor (Hub 없음 · 서버가 조종권 주인). 없으면 Hub 의 Actor."""
     names = [n.strip() for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]
     if not names:
         return None
@@ -342,14 +345,14 @@ def attach(hub, env, *, token, ws_url, loop=None):
                 raise
     if local is None and mode != 'server':
         # 로봇 안 모델이 없음: 깨우기 전 말을 서버로 올리지 않는다 (개인 정보 · 설정에서 server 를 명시했을 때만 · mai 22:17).
-        actor0 = Actor(hub)
+        actor0 = actor or Actor(hub)
         loop.call_soon_threadsafe(actor0.source, 'app', 'no_model')
         log.warning('voice off: no wake model (set FOOTHOLD_VOICE_STT=server to upload speech)')
         return None
     if local is None:  # server 명시: 서버 받아쓰기 (한 말에 서버 한 번)
         local = ServerSTT(relay)
         relay = local.send
-    actor = Actor(hub)
+    actor = actor or Actor(hub)
 
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)

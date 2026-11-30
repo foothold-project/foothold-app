@@ -47,9 +47,9 @@ def test_server_words_map_the_five_commands():
     assert server_voice.parse('멈춰') == 'stop'
     assert server_voice.parse('앞으로 가') == 'forward'
     assert server_voice.parse('돌아') == 'turn_around'
-    for said in ('앉아', '엎드려'):
-        assert server_voice.parse(said) == 'sit'
-        assert server_voice.result(said, 'sit').posture == 'stand_down'
+    for said, command in (('앉아', 'sit'), ('엎드려', 'lie_down')):  # 엎드려 는 11/30 mai 11:58 부터 lie_down (같은 자세 길)
+        assert server_voice.parse(said) == command
+        assert server_voice.result(said, command).posture == 'stand_down'
 
 
 # ---------------------------------------------------------------- 앉아 · 엎드려 (자세 길)
