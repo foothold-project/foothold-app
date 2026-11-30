@@ -42,6 +42,7 @@ from .floor_maps import approved_bindings, matches_context
 from .security import digest
 from .history import History, HistoryPending
 from .drive_media import settle
+from .joint_temp import JointTempWatch
 
 log = logging.getLogger(__name__)
 SCREEN = TypeAdapter(C.ScreenMessage)
@@ -201,6 +202,12 @@ def robot_speed_cap(factory, org_id, rid):
         return db.scalar(select(Robot.max_speed_mps).where(Robot.org_id == org_id, Robot.id == UUID(rid)))
 
 
+def stored_settings(factory, org_id):
+    with factory() as db:
+        settings = db.scalar(select(Organization.settings).where(Organization.id == org_id))
+        return C.OrgSettings.from_stored(settings or {})
+
+
 def stored_voice_output(factory, org_id):
     with factory() as db:
         settings = db.scalar(select(Organization.settings).where(Organization.id == org_id))
@@ -291,6 +298,7 @@ class Peer:
     phone_ack_pending: set = field(default_factory=set)
     phone_revoke_retry: int | None = None
     floor_token: tuple | None = None
+    joint_temps: JointTempWatch = field(default_factory=JointTempWatch)  # agent peer: joint temperature window
 
 
 @dataclass(frozen=True)
@@ -426,6 +434,9 @@ class Realtime:
         self.speed_caps = {}
         self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
         self.voice_output_update = (0, float('-inf'), 'body')
+        # Joint temperature alert policy (OrgSettings): read at agent hello, replaced after a settings commit.
+        self.temp_policy = None
+        self.temp_policy_update = (0, float('-inf'))  # (commit seq, clock) of the last published PATCH
         self.stop_cache_ttl = .25
         self.stop_listeners = []
         self.policy_peers = {}
@@ -2917,6 +2928,15 @@ class Realtime:
             voice_read_at = self.clock()
             voice_output = (await self.read(stored_voice_output, self.factory, self.settings.org_id)
                             if hello.voice_reply_routing is True and not peer.simulation else None)
+            policy_read_at, policy = self.clock(), None
+            if self.temp_policy is None:
+                try:
+                    policy = await self.read(stored_settings, self.factory, self.settings.org_id)
+                except Exception:
+                    # Alerts wait for the next hello or settings change; the link does not.
+                    log.warning('joint temperature alert policy unavailable')
+            if policy is not None and self.temp_policy_update[1] < policy_read_at:
+                self.temp_policy = policy
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
@@ -3220,6 +3240,7 @@ class Realtime:
         data = msg.model_dump(mode='json')
         peer.state.update({k: data[k] for k in ('speed', 'latched', 'safety_reason', 'field_gate', 'unlock_refused', 'stop_gen', 'stop_ref', 'applied')})
         peer.state['robot_info'] = data.get('robot_info')
+        Realtime.watch_joint_temps(self, rid, peer, data.get('robot_info'))
         peer.state['policy_map'] = data.get('policy_map')
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
@@ -3292,6 +3313,26 @@ class Realtime:
                 self.apply(self.arbiter.revoke(rid, pending.actor, cause='transfer_access_lost'))
         self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
         return True
+
+    def watch_joint_temps(self, rid, peer, info):
+        """Spike · outlier alerts from this state's joint temperatures (fh_server/joint_temp.py)."""
+        temperature = (info or {}).get('temperature') or {}
+        watch = getattr(peer, 'joint_temps', None)
+        if watch is None or not temperature.get('joints'):
+            return
+        alerts = watch.observe(self.clock(), temperature['joints'], getattr(self, 'temp_policy', None))
+        for code, data in alerts:
+            if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+                return  # this robot's history is full: no alert may block its source
+            self.queue_audit(Effect('audit', rid, {'op': code, 'code': code, 'severity': 'WARN',
+                                                   'data': data, 'at': now()}))
+
+    def temp_policy_changed(self, org_id, settings, seq):
+        # After the settings commit, on the owning loop. seq orders commits (as voice_output_changed).
+        if org_id != self.settings.org_id or seq <= self.temp_policy_update[0]:
+            return
+        self.temp_policy_update = (seq, self.clock())
+        self.temp_policy = settings
 
     async def ticker(self):
         while True:

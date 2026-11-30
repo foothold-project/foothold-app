@@ -2358,6 +2358,219 @@
       "title": "MessageParamsHistoryStorageBlocked",
       "type": "object"
     },
+    "MessageParamsJointTempOutlier": {
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta"
+        },
+        "delta_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta Text"
+        },
+        "joint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Joint"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "joint",
+        "temperature",
+        "temperature_text",
+        "delta",
+        "delta_text"
+      ],
+      "title": "MessageParamsJointTempOutlier",
+      "type": "object"
+    },
+    "MessageParamsJointTempSpike": {
+      "additionalProperties": false,
+      "properties": {
+        "delta": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta"
+        },
+        "delta_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Delta Text"
+        },
+        "joint": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Joint"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "seconds": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds"
+        },
+        "seconds_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Seconds Text"
+        },
+        "temperature": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature"
+        },
+        "temperature_text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Temperature Text"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot",
+        "joint",
+        "seconds",
+        "seconds_text",
+        "delta",
+        "delta_text",
+        "temperature",
+        "temperature_text"
+      ],
+      "title": "MessageParamsJointTempSpike",
+      "type": "object"
+    },
     "MessageParamsLeaseAdminOnly": {
       "additionalProperties": false,
       "properties": {
@@ -3562,6 +3775,18 @@
       "additionalProperties": false,
       "properties": {},
       "title": "MessageParamsNoticeDemoTempWarning",
+      "type": "object"
+    },
+    "MessageParamsNoticeJointTempOutlier": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeJointTempOutlier",
+      "type": "object"
+    },
+    "MessageParamsNoticeJointTempSpike": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeJointTempSpike",
       "type": "object"
     },
     "MessageParamsNoticeLeaseOwnerChanged": {
@@ -7363,6 +7588,12 @@
     "HISTORY_STORAGE_BLOCKED": {
       "$ref": "#/$defs/MessageParamsHistoryStorageBlocked"
     },
+    "JOINT_TEMP_OUTLIER": {
+      "$ref": "#/$defs/MessageParamsJointTempOutlier"
+    },
+    "JOINT_TEMP_SPIKE": {
+      "$ref": "#/$defs/MessageParamsJointTempSpike"
+    },
     "LEASE_ADMIN_ONLY": {
       "$ref": "#/$defs/MessageParamsLeaseAdminOnly"
     },
@@ -7479,6 +7710,12 @@
     },
     "NOTICE_DEMO_TEMP_WARNING": {
       "$ref": "#/$defs/MessageParamsNoticeDemoTempWarning"
+    },
+    "NOTICE_JOINT_TEMP_OUTLIER": {
+      "$ref": "#/$defs/MessageParamsNoticeJointTempOutlier"
+    },
+    "NOTICE_JOINT_TEMP_SPIKE": {
+      "$ref": "#/$defs/MessageParamsNoticeJointTempSpike"
     },
     "NOTICE_LEASE_OWNER_CHANGED": {
       "$ref": "#/$defs/MessageParamsNoticeLeaseOwnerChanged"
@@ -7833,6 +8070,8 @@
     "DEMO_TEMP_CAUTION",
     "DEMO_TEMP_WARNING",
     "DEMO_PERSON_STOP",
+    "JOINT_TEMP_SPIKE",
+    "JOINT_TEMP_OUTLIER",
     "REMOTE_HELD",
     "REMOTE_CONTROL_CHANGED",
     "GO2_ACTION",
@@ -8028,6 +8267,8 @@
     "NOTICE_DEMO_TEMP_CAUTION",
     "NOTICE_DEMO_TEMP_WARNING",
     "NOTICE_DEMO_PERSON_STOP",
+    "NOTICE_JOINT_TEMP_SPIKE",
+    "NOTICE_JOINT_TEMP_OUTLIER",
     "NOTICE_STOP_REQUESTED",
     "NOTICE_STOP_CONFIRMED",
     "NOTICE_APPROVAL_REQUESTED",

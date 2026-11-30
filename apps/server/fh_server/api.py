@@ -1111,7 +1111,8 @@ def create_app(settings: Settings | None = None):
 
     @app.patch(prefix + '/org/settings', response_model=C.OrgSettings)
     async def patch_settings(body: C.OrgSettingsPatch, auth: Identity, db: DB):
-        result, enabled, voice_seq = await asyncio.to_thread(save_settings, body, auth, db)
+        result, enabled, voice_seq, policy_seq = await asyncio.to_thread(save_settings, body, auth, db)
+        app.state.realtime.temp_policy_changed(auth[0].org_id, result, policy_seq)
         if voice_seq is not None:
             app.state.realtime.voice_output_changed(auth[0].org_id, result.voice_reply_output, voice_seq)
         caps_changed = bool(body.model_fields_set & (C.REAL_SETTING_FIELDS - {'real_no_fast_server_drive'}))
@@ -1164,9 +1165,10 @@ def create_app(settings: Settings | None = None):
         org.settings = stored
         event(db, user.org_id, 'ORG_SETTINGS_UPDATED', user.id, values)
         voice_seq = next(VOICE_OUTPUT_SEQ) if 'voice_reply_output' in values else None
+        policy_seq = next(VOICE_OUTPUT_SEQ)  # drawn under the organization lock: commit order
         # Only a successful commit may trigger the realtime safety effect.
         db.commit()
-        return result, not was_enabled and result.real_no_fast_server_drive, voice_seq
+        return result, not was_enabled and result.real_no_fast_server_drive, voice_seq, policy_seq
 
     @app.post(prefix + '/robots/{robot_id}/agent-token', response_model=C.AgentTokenResponse)
     def agent_token(robot_id: UUID, auth: Identity, db: DB, response: Response):

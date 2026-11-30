@@ -180,7 +180,8 @@ def test_notification_titles_have_codes_and_keep_the_korean_title():
     from apps.contracts import messages as R
     from apps.server.fh_server import notifications
     expected = {**OLD_TITLES, 'DEMO_TEMP_CAUTION': '관절 온도 주의',
-                'DEMO_TEMP_WARNING': '관절 온도 경고', 'DEMO_PERSON_STOP': '사람 감지 정지'}
+                'DEMO_TEMP_WARNING': '관절 온도 경고', 'DEMO_PERSON_STOP': '사람 감지 정지',
+                'JOINT_TEMP_SPIKE': '관절 온도 급상승', 'JOINT_TEMP_OUTLIER': '한 관절만 뜨거움'}
     assert set(notifications.KINDS) == set(expected)
     assert set(notifications.TITLES) == set(R.NOTICE_TITLE_CODES)
     for code, title in expected.items():

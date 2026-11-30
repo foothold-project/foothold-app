@@ -173,6 +173,42 @@
       "title": "Joint Temp Danger C",
       "type": "integer"
     },
+    "joint_temp_outlier_alert": {
+      "default": true,
+      "description": "한 관절만 뜨거움 알림 (JOINT_TEMP_OUTLIER).",
+      "title": "Joint Temp Outlier Alert",
+      "type": "boolean"
+    },
+    "joint_temp_outlier_c": {
+      "default": 15,
+      "description": "한 관절만: 같은 다리 나머지 둘 중 높은 값보다 이 °C 이상 높으면 알림 5~50.",
+      "maximum": 50,
+      "minimum": 5,
+      "title": "Joint Temp Outlier C",
+      "type": "integer"
+    },
+    "joint_temp_spike_alert": {
+      "default": true,
+      "description": "관절 온도 급상승 알림 (JOINT_TEMP_SPIKE).",
+      "title": "Joint Temp Spike Alert",
+      "type": "boolean"
+    },
+    "joint_temp_spike_c": {
+      "default": 10,
+      "description": "급상승: 창 안 최솟값보다 이 °C 이상 오르면 알림 3~50.",
+      "maximum": 50,
+      "minimum": 3,
+      "title": "Joint Temp Spike C",
+      "type": "integer"
+    },
+    "joint_temp_spike_window_s": {
+      "default": 120,
+      "description": "급상승을 보는 창 30~600 초.",
+      "maximum": 600,
+      "minimum": 30,
+      "title": "Joint Temp Spike Window S",
+      "type": "integer"
+    },
     "joint_temp_warning_c": {
       "default": 60,
       "description": "최고 관절 온도 경고 단계 시작 °C.",

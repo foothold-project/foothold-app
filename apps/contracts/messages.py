@@ -30,10 +30,11 @@ PARAM_TYPES = {
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
-    'temperature': 'number',
+    'temperature': 'number', 'joint': 'text', 'delta': 'number', 'seconds': 'number',
     'compensation': 'compensation', 'approved': 'bool', 'approval_kind': 'approval_kind',
     **{name + '_text': 'number_text' for name in (
-        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')},
+        'copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature',
+        'delta', 'seconds')},
 }
 
 DEMO_INCIDENT_CODES = frozenset(('DEMO_TEMP_CAUTION', 'DEMO_TEMP_WARNING', 'DEMO_PERSON_STOP'))
@@ -43,6 +44,10 @@ EVENT_MESSAGE_PARAMS = {
     'DEMO_TEMP_CAUTION': ('time', 'robot', 'temperature', 'temperature_text'),
     'DEMO_TEMP_WARNING': ('time', 'robot', 'temperature', 'temperature_text'),
     'DEMO_PERSON_STOP': ('time', 'robot'),
+    # Server-detected from AgentState robot_info.temperature (fh_server/joint_temp.py). joint = Korean leg · part label.
+    'JOINT_TEMP_SPIKE': ('time', 'robot', 'joint', 'seconds', 'seconds_text', 'delta', 'delta_text',
+                         'temperature', 'temperature_text'),
+    'JOINT_TEMP_OUTLIER': ('time', 'robot', 'joint', 'temperature', 'temperature_text', 'delta', 'delta_text'),
     'REMOTE_HELD': ('time', 'robot'),
     'REMOTE_CONTROL_CHANGED': ('time', 'robot'),
     'GO2_ACTION': ('time', 'action', 'person', 'robot'),
@@ -240,6 +245,7 @@ EVENT_MESSAGE_PARAMS = {
 # notification title codes (no params).
 NOTICE_TITLE_CODES = (
     'NOTICE_DEMO_TEMP_CAUTION', 'NOTICE_DEMO_TEMP_WARNING', 'NOTICE_DEMO_PERSON_STOP',
+    'NOTICE_JOINT_TEMP_SPIKE', 'NOTICE_JOINT_TEMP_OUTLIER',
     'NOTICE_STOP_REQUESTED', 'NOTICE_STOP_CONFIRMED', 'NOTICE_APPROVAL_REQUESTED', 'NOTICE_APPROVAL_DECIDED',
     'NOTICE_APPROVAL_CANCELED', 'NOTICE_APPROVAL_STALE', 'NOTICE_ASSIGNMENT_STALE', 'NOTICE_LEASE_REQUESTED',
     'NOTICE_LEASE_PERIOD_END', 'NOTICE_LEASE_OWNER_CHANGED',

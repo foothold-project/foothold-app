@@ -930,7 +930,8 @@ class OrgSettings(Contract):
         'real_max_vy', 'real_max_wz', 'model_overrides',
         'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
         'voice_reply_output', 'joint_temp_caution_c', 'joint_temp_warning_c', 'joint_temp_danger_c',
-        'alert_sound'))
+        'alert_sound', 'joint_temp_spike_alert', 'joint_temp_spike_c', 'joint_temp_spike_window_s',
+        'joint_temp_outlier_alert', 'joint_temp_outlier_c'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
@@ -964,6 +965,12 @@ class OrgSettings(Contract):
     joint_temp_warning_c: int = Field(default=60, ge=30, le=100, strict=True, description="최고 관절 온도 경고 단계 시작 °C.")
     joint_temp_danger_c: int = Field(default=70, ge=30, le=110, strict=True, description="최고 관절 온도 위험 단계 시작 °C. 서버 알림은 아직 주의 · 경고 두 단계만 낸다.")
     alert_sound: bool = Field(default=True, strict=True, description="경고 · 위험 알림에 소리. 지금은 값만 두고 소리를 내는 곳은 없다.")
+    # Anomaly alerts on the reported joint temperatures (server joint_temp.py). Alerts only, never a stop.
+    joint_temp_spike_alert: bool = Field(default=True, strict=True, description="관절 온도 급상승 알림 (JOINT_TEMP_SPIKE).")
+    joint_temp_spike_c: int = Field(default=10, ge=3, le=50, strict=True, description="급상승: 창 안 최솟값보다 이 °C 이상 오르면 알림 3~50.")
+    joint_temp_spike_window_s: int = Field(default=120, ge=30, le=600, strict=True, description="급상승을 보는 창 30~600 초.")
+    joint_temp_outlier_alert: bool = Field(default=True, strict=True, description="한 관절만 뜨거움 알림 (JOINT_TEMP_OUTLIER).")
+    joint_temp_outlier_c: int = Field(default=15, ge=5, le=50, strict=True, description="한 관절만: 같은 다리 나머지 둘 중 높은 값보다 이 °C 이상 높으면 알림 5~50.")
 
     @classmethod
     def from_stored(cls, settings):
@@ -1035,6 +1042,11 @@ class OrgSettingsPatch(Contract):
     joint_temp_warning_c: int = omitted(ge=30, le=100, strict=True)
     joint_temp_danger_c: int = omitted(ge=30, le=110, strict=True)
     alert_sound: bool = omitted(strict=True)
+    joint_temp_spike_alert: bool = omitted(strict=True)
+    joint_temp_spike_c: int = omitted(ge=3, le=50, strict=True)
+    joint_temp_spike_window_s: int = omitted(ge=30, le=600, strict=True)
+    joint_temp_outlier_alert: bool = omitted(strict=True)
+    joint_temp_outlier_c: int = omitted(ge=5, le=50, strict=True)
 
     @field_validator('model_overrides', mode='before')
     @classmethod

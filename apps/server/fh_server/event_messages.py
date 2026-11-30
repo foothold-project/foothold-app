@@ -22,6 +22,8 @@ TEMPLATES = {
     'DEMO_TEMP_CAUTION': '{robot} 관절 온도 주의 · {temperature} °C.',
     'DEMO_TEMP_WARNING': '{robot} 관절 온도 경고 · {temperature} °C.',
     'DEMO_PERSON_STOP': '{robot} 사람 감지 정지 (시연).',
+    'JOINT_TEMP_SPIKE': '{robot} {joint} 관절 온도가 {seconds}초 안에 {delta} °C 올랐습니다 · 지금 {temperature} °C.',
+    'JOINT_TEMP_OUTLIER': '{robot} {joint} 관절만 뜨겁습니다 · {temperature} °C, 같은 다리 다른 관절보다 {delta} °C 높음.',
     'REMOTE_HELD': '{robot}{object_particle} 리모컨으로 조종 중이어서 앱 입력을 거절했습니다.',
     'REMOTE_CONTROL_CHANGED': '{robot} 리모컨 조종 상태가 바뀌었습니다.',
     'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action}을 요청했습니다. 실제 동작 완료 확인 아님.',
@@ -214,7 +216,7 @@ CATEGORIES = {
     **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED'), 'RUN'),
     'ROUTE_DEVIATION': 'ROUTE', 'LEASE_HANDOVER': 'LEASE',
     'REMOTE_HELD': 'LEASE', 'REMOTE_CONTROL_CHANGED': 'LEASE',
-    **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',
+    **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_OUTLIER', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',
                     'EXECUTOR_STALLED', 'PROTOCOL_MISMATCH', 'TRANSPORT_BACKPRESSURE',
                     'STOP_GEN_EXHAUSTED', 'LEASE_INVALID', 'BRIDGE_STATE_INVALID',
                     'HISTORY_STORAGE_BLOCKED'), 'SAFETY'),
@@ -285,7 +287,13 @@ KO = {**TEMPLATES, **VARIANTS}
 
 # Numbers travel twice: the JSON number and the exact text the sentence shows (`<name>_text`),
 # because a JSON parser folds 100.0 into 100 (S8 review P2).
-NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature')
+NUMBER_PARAMS = ('copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'battery', 'temperature',
+                 'delta', 'seconds')
+# Go2 joint name (SDK order, event data['joint']) -> Korean label for the sentence's {joint}.
+JOINT_LEGS = {'FR': '오른쪽 앞다리', 'FL': '왼쪽 앞다리', 'RR': '오른쪽 뒷다리', 'RL': '왼쪽 뒷다리'}
+JOINT_PARTS = {'hip': '엉덩이', 'thigh': '허벅지', 'calf': '종아리'}
+JOINT_LABELS = {f'{leg}_{part}_joint': f'{leg_ko} {part_ko}' for leg, leg_ko in JOINT_LEGS.items()
+                for part, part_ko in JOINT_PARTS.items()}
 # Approval type label (approvals.py uses the same table for data['kind']).
 APPROVAL_LABELS = {'MAP_REVISION': '지도 수정', 'MAP_ROLLBACK': '지도 되돌리기', 'SCENARIO_ASSIGNMENT': '시나리오 배정',
                    'LEASE_REQUEST': '조종권'}
@@ -295,6 +303,7 @@ PLACEHOLDER_PARAM = {
     'robot': ('robot',), 'subject': ('robot',), 'with_particle': ('robot',), 'object_particle': ('robot',),
     'person': ('person',), 'other': ('other',), 'action': ('action',), 'place': ('place',), 'code': ('code',),
     'status': ('status',), 'scenario': ('scenario',), 'compensation': ('compensation',), 'reason': ('reason',),
+    'joint': ('joint',),
     # approval_kind is the stable value; kind is only the label text when it is not approval_kind's own label.
     'kind': ('approval_kind', 'kind'), 'decision': ('approved',),
     **{name: (name, name + '_text') for name in NUMBER_PARAMS},
@@ -348,7 +357,7 @@ def render_ko(code, params):
         scenario=or_default(params.get('scenario'), '시나리오'), kind=str(kind),
         compensation=COMPENSATION.get(params.get('compensation'), '이전 세대 로봇 정리를 확인하지 못했습니다.'),
         decision={True: '승인', False: '반려'}.get(params.get('approved'), '처리'),
-        **{key: or_default(params.get(key), UNKNOWN) for key in ('action', 'place', 'code', 'status', 'reason')},
+        **{key: or_default(params.get(key), UNKNOWN) for key in ('action', 'place', 'code', 'status', 'reason', 'joint')},
         **{key: or_default(params.get(key + '_text'), UNKNOWN) for key in NUMBER_PARAMS})
     return values['time'] + ' ' + KO[code].format(**values)
 
@@ -374,6 +383,8 @@ def render(db, ev, *, agent=False, other_user_id=None):
         compensation=compensation if compensation in COMPENSATION else None,
         reason=text_value(data.get('reason'), None), distance=number_param(data.get('distance_m')),
         battery=number_param(data.get('soc')), temperature=number_param(data.get('temperature_c')),
+        joint=JOINT_LABELS.get(data.get('joint')) if isinstance(data.get('joint'), str) else None,
+        delta=number_param(data.get('rise_c', data.get('diff_c'))), seconds=number_param(data.get('window_s')),
         kind=text_value(data.get('kind'), None),
         approval_kind=data.get('approval_kind') if data.get('approval_kind') in APPROVAL_LABELS else None,
         approved=approved if isinstance(approved, bool) else None)

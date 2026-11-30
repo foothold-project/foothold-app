@@ -158,6 +158,32 @@
       "title": "Joint Temp Danger C",
       "type": "integer"
     },
+    "joint_temp_outlier_alert": {
+      "title": "Joint Temp Outlier Alert",
+      "type": "boolean"
+    },
+    "joint_temp_outlier_c": {
+      "maximum": 50,
+      "minimum": 5,
+      "title": "Joint Temp Outlier C",
+      "type": "integer"
+    },
+    "joint_temp_spike_alert": {
+      "title": "Joint Temp Spike Alert",
+      "type": "boolean"
+    },
+    "joint_temp_spike_c": {
+      "maximum": 50,
+      "minimum": 3,
+      "title": "Joint Temp Spike C",
+      "type": "integer"
+    },
+    "joint_temp_spike_window_s": {
+      "maximum": 600,
+      "minimum": 30,
+      "title": "Joint Temp Spike Window S",
+      "type": "integer"
+    },
     "joint_temp_warning_c": {
       "maximum": 100,
       "minimum": 30,
