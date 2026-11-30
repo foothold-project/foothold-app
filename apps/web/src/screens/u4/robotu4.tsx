@@ -55,7 +55,7 @@ import { robotFail } from '../settings';
 import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
-import { WALK_MIN_SPEED, jointLerp, jointsNow } from '../../proto/u5';
+import { WALK_MIN_SPEED, jointLerp, jointsNow, tiltNow } from '../../proto/u5';
 import { REAR_DIST, tiles as tileGl, type TileLook } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
@@ -429,7 +429,7 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
     const off = tileGl().add(el, () => {
       const now = performance.now(), dt = Math.min(0.1, (now - last.current) / 1000); last.current = now;
       if (back.current) { user.current = orbitBack(user.current, dt); if (user.current === ORBIT0) back.current = false; }
-      return { ...look.current, q: lerp(jointsNow(id), rt.now()), orbit: user.current, hold: held.current, bake };
+      return { ...look.current, q: lerp(jointsNow(id), rt.now()), tilt: tiltNow(id), orbit: user.current, hold: held.current, bake };
     });
     const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; held.current = true; user.current = { ...user.current, ...u }; setMoved(true); });
     home.current = () => { held.current = false; back.current = true; hand.clear(); setMoved(false); };
