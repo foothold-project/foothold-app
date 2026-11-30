@@ -7,6 +7,7 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { ACCOUNT_ASK } from '../loginform';
+import { en } from '../lang';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
@@ -168,11 +169,12 @@ describe('로그인 오류 보기 (u10_3)', () => {
     expect(calls.some((c) => c.path === '/auth/login')).toBe(false);
   });
 
-  it('「계정은 총괄에게 요청하세요」 한 줄(시안 u10_1 · 마침표 없음) · 시안에 없는 「5분 안에 5번」 줄 없음 · 오류 없을 때 띠 없음', async () => {
+  it('「계정은 총괄에게」 한 줄(시안 s6 · W120 · 마침표 없음) · 시안에 없는 「5분 안에 5번」 줄 없음 · 오류 없을 때 띠 없음', async () => {
     serve({ 'GET /auth/session': NO_LOGIN });
     await open();
     expect(band()).toBeNull();
-    expect(ACCOUNT_ASK).toBe('계정은 총괄에게 요청하세요');
+    expect(ACCOUNT_ASK).toBe('계정은 총괄에게');
+    expect(en(ACCOUNT_ASK)).toBe('Ask an admin');
     expect($('main[aria-label="로그인"]')!.textContent).toContain(ACCOUNT_ASK);
     expect($('main[aria-label="로그인"]')!.textContent).not.toContain('5번 틀리면');
     expect($('.lg-note')).toBeNull();

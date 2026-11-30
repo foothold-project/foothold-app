@@ -31,7 +31,7 @@ import { useActionSay } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -533,8 +533,8 @@ function Screen(c: Ctx) {
   // 지금 걷기 모드(gaitShown): 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」(지어내지 않음 · W115 · app-lx 23:57)
   const gaitCur = gaitShown(l.state);
   const gaitNow = (gaitCur ? GAITS.find((x) => x.g === gaitCur)?.name : null) ?? GAIT_UNKNOWN;
-  /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 짧게 「모드 확인 못 함」 */
-  const gaitSub = scanLive ? '지도 스캔용' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : CONTROL_NONE;
+  /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 비움(「모름」 한 낱말 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120) */
+  const gaitSub = scanLive ? '지도 스캔용' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : '';
   /** 모드 단추(시안 u1_14): 조종 중이면 고르는 칸(정책 시트 · 고르면 확인 창), 조종권이 없으면 바로 시안 확인 창(Classic ↔ START) */
   // 조종권 없이 누르면 Shift+N 과 같은 길(gaitRef) = 확인 창. 「바꾸기」 = 조종권 요청(「조종」 과 같은 start 길 · 같은 막음) → 받으면 그때 press(gait.tsx 막음 그대로) · 못 받으면 위 줄 띠(mai 17:22 결정 3)
   const modeTap = () => { if (mine) return pick(sheet === 'policy' ? null : 'policy'); gaitRef.current(l.state?.gait?.gait === 'classic' ? 'start' : 'classic'); };

@@ -1,6 +1,5 @@
 // 폰 화면 시안 꼴(u13_1 로그인 · u13_4 로봇 없음 · u13_5 조종권 요청 창): 시안 DOM(.proto.pv + 시안 class)이 나오고 옛 부품(lv-card · fh-empty · .btn · dv-ask)이 없는지,
 // 동작(로그인 요청 본문 · 칸 표시 · 로봇 연결 입구 · 넘기기 / 계속 조종)은 그대로인지. 가짜 서버(fetch 가짜 · /api/v1 만) · FakeWS · 실기 없음.
-import { PW_NOTE_PHONE } from '../screens/phonelogin';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,20 +55,21 @@ const type = (el: HTMLInputElement, v: string) => act(() => {
 const NO_LOGIN = { 'GET /auth/session': err(401, 'AUTH_REQUIRED', '로그인이 필요합니다.') };
 
 describe('폰 로그인 = 시안 u13_1', () => {
-  it('시안 DOM(.proto.pv.u13 · .bg · .g 카드 · 아이디 / 비밀번호 .inp · .prim 로그인 · .link 비밀번호 바꾸기), 옛 로그인 틀 없음', async () => {
+  it('폰 가로 = 시안 s6_login_ph(W120 · mai 00:55): 로고 · 칸 둘 · 로그인 단추만 · 칸 이름은 자리표시 글 + aria-label · 「로그인」 제목 · 아래 줄 없음', async () => {
     serve(NO_LOGIN);
     await open(true);
     const main = $('main.proto.pv.u13[aria-label="로그인"]')!;
     expect(main).not.toBeNull();
     expect(main.querySelector('.bg')).not.toBeNull();
-    expect([...main.querySelectorAll('.lab')].map((x) => x.textContent)).toEqual(['아이디', '비밀번호']);
-    expect(main.querySelector('form.g button.prim[type="submit"]')!.textContent).toBe('로그인');
-    expect(main.querySelector('button.link[data-pw-link]')!.textContent).toBe('비밀번호 바꾸기');
-    expect(main.querySelector('[data-account-ask]')!.textContent).toBe('계정은 총괄에게 요청하세요');
+    const form = main.querySelector('form.g')!;
+    expect([...form.querySelectorAll('input.inp')].map((x) => [x.getAttribute('name'), x.getAttribute('placeholder'), x.getAttribute('aria-label')])).toEqual([['username', '아이디', '아이디'], ['password', '비밀번호', '비밀번호']]);
+    expect(form.querySelector('button.prim[type="submit"]')!.textContent).toBe('로그인');
+    expect(form.querySelectorAll('.lab, label, h1, [data-pw-link], [data-account-ask]')).toHaveLength(0);
+    expect(form.textContent).toBe('로그인');   // 글은 단추 하나뿐
     expect(box.querySelector('.fh-login, .btn, .fh-field, [data-pw-eye]')).toBeNull();
-    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(어둠 기본)
+    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(어둠 기본) · W120 높이 18(시안 글자 폭 84)
     const logo = main.querySelector('.u13-logo [data-brand-box][data-brand-lit]')!;
-    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt')]).toEqual(['dark', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', 'FOOTHOLD']);
+    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt'), logo.querySelector('img')!.style.height]).toEqual(['dark', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', 'FOOTHOLD', '18px']);
   });
 
   it('동작 그대로: 같은 요청 본문 · 서버 401 은 두 칸 .bad + 오류 한 줄 .msg.err · 초점 아이디', async () => {
@@ -81,31 +81,6 @@ describe('폰 로그인 = 시안 u13_1', () => {
     expect($('.msg.err[data-login-err]')!.textContent).toBe('계정 또는 비밀번호를 확인하세요.');
     expect([...box.querySelectorAll('input.inp.bad')].map((x) => x.getAttribute('name'))).toEqual(['username', 'password']);
     expect(document.activeElement).toBe($('input[name="username"]'));
-  });
-
-  it('비밀번호 바꾸기 = 시안 u13_2 창(.veil · 두 줄 두 칸 · 취소 / 바꾸기) → 바꾸면 시안 u13_3 위 알림 .msg.ok', async () => {
-    serve({ ...NO_LOGIN, 'POST /auth/login': { status: 200, body: { client: 'web', csrf_token: 'c' } }, 'POST /me/password': { status: 204 }, 'POST /auth/logout': { status: 204 } });
-    await open(true);
-    act(() => { $<HTMLButtonElement>('[data-pw-link]')!.click(); });
-    const dlg = $('main.u13 form.g[role="dialog"][data-u13="password"]')!;
-    expect(dlg).not.toBeNull();
-    expect($('main.u13 > .veil')).not.toBeNull();
-    expect([...dlg.querySelectorAll('.lab')].map((x) => x.textContent)).toEqual(['아이디', '현재 비밀번호', '새 비밀번호', '새 비밀번호 확인']);
-    expect([...dlg.querySelectorAll('button.sec, button.prim')].map((x) => x.textContent)).toEqual(['취소', '바꾸기']);
-    expect(box.querySelector('.lg-modal')).toBeNull();
-    // 안내 글 = 시안 u13_2 그대로(스페이스 금지 글 없음 · 스페이스는 보낼 때 막고 오류 줄로 · 서버 /me/password 는 그 사용자의 모든 세션을 끊는다 · revoke_user_sessions)
-    expect(dlg.querySelector('[data-pw-rule]')!.textContent).toBe(PW_NOTE_PHONE);
-    expect(PW_NOTE_PHONE).toBe('8 자 이상 입력하세요. 바꾸면 모든 기기에서 로그아웃됩니다.');
-    const set = (n: string, v: string) => type(dlg.querySelector<HTMLInputElement>(`input[name="${n}"]`)!, v);
-    set('pw-id', 'op-a'); set('pw-cur', 'old-pass-1'); set('pw-new', 'new-pass-1'); set('pw-again', 'new-pass-1');
-    act(() => { (dlg as HTMLFormElement).requestSubmit(); }); await flush();
-    expect(calls.find((c) => c.path === '/me/password')!.body).toMatchObject({ current_password: 'old-pass-1', new_password: 'new-pass-1' });
-    expect($('[data-u13="password"]')).toBeNull();
-    expect($('main.u13 > .msg.ok[data-pw-changed]')!.textContent).toBe('바꿨습니다. 새 비밀번호로 로그인하세요');
-    // 시안 u13_3: 아이디 칸 = 방금 바꾼 아이디 · 비밀번호 칸은 비우고 그 칸으로
-    expect($<HTMLInputElement>('input[name="username"]')!.value).toBe('op-a');
-    expect($<HTMLInputElement>('input[name="password"]')!.value).toBe('');
-    expect(document.activeElement).toBe($('input[name="password"]'));
   });
 
   it('PC 폭은 시안 u13 이 아님(PC 로그인 카드는 그대로)', async () => {

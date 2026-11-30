@@ -145,7 +145,8 @@ describe('W116 동작은 모드 · 제어 · 자세로 막지 않음 · 로봇 �
   const ALL = ['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'];
   const every = (p: Partial<ScreenState>, want: string[]) => {
     take(p);
-    for (const n of ALL) { const b = btn(n); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); expect(b.style.pointerEvents, n).toBe(''); click(b); }
+    for (const n of ALL) { const b = btn(n); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); expect(b.style.pointerEvents, n).toBe('');
+      expect(b.querySelector('em')!.textContent, n).toMatch(/^[LR][12]\+[ABXY]$/); click(b); }   // W120 · mai 00:55: 작은 글 = 리모컨 조합(L1+A 등)뿐 · 「순정 확인 전」 같은 조건 글 없음
     expect(sentActs()).toEqual(want);
     expect(box.textContent).not.toMatch(/순정 확인 전|저수준 제어 중에는 쓸 수 없음|START 중 안 됨/);
   };

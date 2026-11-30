@@ -133,14 +133,15 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     const hdr = $('.hdr')!;
     expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
     expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
-    expect($$('.hdr .st small').map(text)).toEqual(['없음', '모드 확인 못 함', '', '최고 관절 온도']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 · A7)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
+    expect($$('.hdr .st small').map(text)).toEqual(['없음', '', '', '최고 관절 온도']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^모름/);   // 걷기 모드 보고(state.gait) 전 = 모름(W115 · 옛 「없음」)
     act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('순정');
     act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('저수준 (START)');
     act(() => { push('r7', { control: null } as Partial<ScreenState>); });
-    expect(text($('[data-cell="mode"] small'))).toBe('모드 확인 못 함');
+    expect(text($('[data-cell="mode"] small'))).toBe('');
+    expect(text($('[data-cell="mode"]'))).toBe('모름');   // 칩 = 「모름」 한 낱말
     expect($('[data-cell="mode"]')!.getAttribute('title')).toBe('Shift + 1 ~ 4');
     expect($$('[data-a23="mode"]')).toEqual([$('[data-cell="mode"]')]);   // A23 시험표 이름(모드 칩 하나)
     act(() => { push('r7', { gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });

@@ -137,11 +137,11 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     catch (err) { setBad((err as ApiFail).status === 401 ? (phone ? 'both' : 'password') : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login). PC 는 시안 u10_3 처럼 다시 칠 칸(비밀번호)만 빨간 테, 폰(u13 · 이 일 범위 밖)은 두 칸 그대로 · 글은 서버 말 그대로
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
-  if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
+  if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} /></Suspense></AppGuard>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 로고(W110 공식 primary 로고 · 빛 받은 면) · 제목 · 「총괄 · 운영자 계정」(시안 s6_login · W117). 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
   return <LgStage fh={fh} label="로그인">
     <form className="lg-card" onSubmit={submit} noValidate>
-      <div className="lg-logo"><BrandLogo kind="primary" h={44} lit /></div>
+      <div className="lg-logo"><BrandLogo kind="primary" h={33} lit /></div>{/* W120: 시안 s6 로고 폭 153 · 높이 23(1440) */}
       <h2>로그인</h2>
       <p className="lg-sub">총괄 · 운영자 계정</p>
       <div className="lg-fields">{changed && !msg && <p className="lg-ok" role="status" data-pw-changed><svg className="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>{PW_DONE}</p>}

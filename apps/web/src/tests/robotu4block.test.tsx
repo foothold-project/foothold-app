@@ -10,6 +10,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
 import u4css from '../screens/u4/u4.css?raw';
+import { ACTS } from '../robotact';
 import { KEY_HINT, KEY_HINT_NOMAP, KEY_HINT_ZOOM, KEY_SHOW_MS, hintText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -57,6 +58,16 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
     expect(g.tabIndex).toBe(0);
     expect(g.style.pointerEvents).toBe('');
     expect(g.title).toBe('조종 시작 후 사용할 수 있습니다.');
+  });
+  it('단추 아래 작은 글 = 그 단추의 리모컨 조합(시안 · ACTS)뿐 · 인사 = L1+A · 조건 글(순정 확인 전 등) 없음(W120 · mai 00:55)', () => {
+    mount(); serve('r7');
+    act(() => push('r7', { control: 'FACTORY' } as Partial<ScreenState>));   // 순정 제어 · 걷기 모드 모름 · 조종권 전
+    const want = ACTS.map(([name, , em]) => [name, em]);
+    expect(acts().map((a) => [a.getAttribute('data-u4-act'), a.querySelector('em')!.textContent])).toEqual(want);
+    expect($('[data-u4-act="Greet"] em')!.textContent).toBe('L1+A');
+    act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
+    expect(acts().map((a) => [a.getAttribute('data-u4-act'), a.querySelector('em')!.textContent])).toEqual(want);
+    expect(acts().map((a) => a.textContent).join(' ')).not.toMatch(/확인 전|쓸 수 없음|안 됨/);
   });
   it('조종 중 · 엎드림 · 바뀌는 중 · 서 있음 어느 자세에서도 열림(팀장 12/01 00:09)', () => {
     mount(); serve('r7');
