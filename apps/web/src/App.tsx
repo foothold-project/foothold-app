@@ -36,7 +36,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
 import { DurationWin, EmptyRobots, HandoverWin, PcAsk } from './proto/u11';
-import { Toasts, useIslandRobots } from './proto/toasts';
+import { Toasts, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
@@ -588,6 +588,22 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <span>▲ 이 앱으로 멈출 로봇이 없습니다 · 현장에서 로봇을 직접 멈추세요.</span>
       <button type="button" className="btn" onClick={() => setChoose(null)}>닫기</button>
     </div>);
+  // 머리줄 STOP · 모두 정지 결과(W118 · mai 00:56): 로봇 탭(섬이 열림)이면 따로 카드 없이 섬 한 줄(useIslandFeed). 섬 로봇 자신의 줄은 섬 정지 줄(d.stopLine)이 말하므로 뺌. 섬 없는 화면은 지금 카드 그대로
+  const isleOn = !phone && isleRobots.length > 0, stopX = isleOn ? stopped.filter((r) => !inIsle(r.id)) : stopped;
+  const stopEls = ([
+      ...(grouped ? groupStops(stopX, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r, lang) : []),
+      ...(grouped ? [] : stopX).map((r) => { const s = rt.get(r.id).stop, now = pool.find((x) => x.id === r.id) ?? r;
+        if (relatch.includes(r.id) && now.online) return <span key={`stop-${r.id}`} data-stop-band data-stop-relatched={r.id}>■ <span translate="no">{r.name}</span> 다시 연결 · 잠긴 채 시작</span>;
+        return ctlOff.includes(r.id) && s?.phase === 'sent' ? lost(now) || now.online ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-lost={r.id}>▲ {lostSent(r)}</span>
+          : <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-unsure={r.id}>▲ {unsureStop(r)}.</span>
+          : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
+            {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
+          : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
+          : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
+      // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
+      simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>
+  ] as unknown[]).filter((x): x is JSX.Element => !!x && typeof x === 'object');
+  useIslandFeed('stops', isleOn ? stopEls : null);
   const bandBody = <Toasts pc={!phone}>{[   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
       note && <span key="note">▲ {note}</span>,
       gone && <span key="revoked" data-revoked data-persist>▲ {gone} <button type="button" className="btn" onClick={() => setGone('')}>닫기</button></span>,
@@ -598,17 +614,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       noWay === 'down' && <span key="none" data-stop-none data-persist>▲ 로봇에 닿을 길 없음 · 현장에서 멈추세요. 서버 연결이 끊겼고 이 폰은 로봇과 직결되어 있지 않아 정지 명령을 보내지 못했습니다.</span>,
       noWay === 'back' && <span key="none" data-stop-none data-stop-none-back data-persist>▲ 서버 다시 연결됨 · 앞선 정지는 보내지 못했음 · 로봇 상태를 확인하세요. <button type="button" className="btn" onClick={() => setNoWay('')}>닫기</button></span>,
       // A2: 관제에서 보낸 정지(한 대 · 모두)가 보낼 때 붙지 않은 로봇이고 서버가 받았으면(sent) «아직 닿지 않음 · 상태 모름». 보내는 중 · 대체 경로 · 실패 · 불확실, 정지 뒤 끊김은 기존 글 그대로
-      ...(grouped ? groupStops(stopped, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r, lang) : []),
-      ...(grouped ? [] : stopped).map((r) => { const s = rt.get(r.id).stop, now = pool.find((x) => x.id === r.id) ?? r;
-        if (relatch.includes(r.id) && now.online) return <span key={`stop-${r.id}`} data-stop-band data-stop-relatched={r.id}>■ <span translate="no">{r.name}</span> 다시 연결 · 잠긴 채 시작</span>;
-        return ctlOff.includes(r.id) && s?.phase === 'sent' ? lost(now) || now.online ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-lost={r.id}>▲ {lostSent(r)}</span>
-          : <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-unsure={r.id}>▲ {unsureStop(r)}.</span>
-          : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
-            {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
-          : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
-          : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
-      // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
-      simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>,
+      ...(isleOn ? [] : stopEls),   // 로봇 탭(섬)이면 정지 결과는 섬 한 줄(W118 · mai 00:56)
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지

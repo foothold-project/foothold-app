@@ -45,7 +45,7 @@ describe('시안 글', () => {
 
 describe('배치 · 보간', () => {
   it('mai 18:18 (2) 키 줄 접힘: 접힐 때는 글을 늦추지 않음(빈 띠 없음) · 펼칠 때만 늦게', () => {
-    expect(u4src).toContain("islandMorph(el, a, b, b.form !== 'mini');");   // W111: 보간은 키 안내 섬 · 알림 섬이 같이 쓰는 islandMorph
+    expect(u4src).toContain("islandMorph(el, a, b, b.form.startsWith('alert') ? b.w * b.h > a.w * a.h : b.form !== 'mini');");   // W118 round 2: 같은 몸이 알림 섬이 되면 커질 때만 늦게   // W111: 보간은 키 안내 섬 · 알림 섬이 같이 쓰는 islandMorph
     expect(u4src).toContain("if (grow) (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }]");
   });
   it('GUARD 5d890ced 2 큰 보기 단추 묶음 한 폭', () => {

@@ -279,7 +279,8 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
     expect($('[data-zc="holder"] b')!.textContent).toBe('나');   // W111: 머리 줄 조종자 칩 없앰 · 큰 보기 로봇 카드 · 키 안내 섬 「조종 중」
-    tick(KEY_SHOW_MS + 100); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_MINE); expect($('[data-u4-isle-lease]')).toBeNull();   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
+    expect($('[data-u4-keys]')!.textContent).toContain('조종권을 받았습니다');   // W118: 안내는 키 안내 알약 자리 한 섬
+    tick(ISLAND_CAUTION_MS + 100); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_MINE); expect($('[data-u4-isle-lease]')).toBeNull();   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
   });
 
   it('키 조종은 이 화면이 보이는 동안 그대로, 창 초점 잃음 = 바로 0 + 안내, 자동 재개 없음 · 다른 로봇을 고르면 키는 더 보내지 않음', () => {
@@ -1068,7 +1069,8 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-keys] .khint')).not.toBeNull();
     tick(3100);
     // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
-    expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전');
+    expect($('[data-u4-keys] .khint')).toBeNull();   // 접힘 · 그 자리가 알림 섬 한 몸이면 알림 글(W118)
+    expect(box.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBeLessThanOrEqual(1);
     expect(box.querySelector('.right')!.textContent!.split('서버가 이 로봇의 웹 조종을 허용하지 않았습니다').length - 1).toBe(1);
     expect($('[data-u4-act-why]')).toBeNull();
     expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
@@ -1076,7 +1078,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     mount('u-park', NODRIVE);
     window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     serve('r7'); zoomIn();
-    expect($('[data-u4-keys-mini]')).not.toBeNull();   // 바로 좁은 꼴
+    expect($('[data-u4-keys] .khint')).toBeNull();   // 바로 좁은 꼴(알림이 있으면 그 자리가 알림)
   });
   it('4(W95 · GUARD 208d5a68 1 · 2): 정지 잠김 · 웹 조종 허용 안 됨 → 정지 위 까닭 상자 · 꺼진 재개 없음 · 「조종 시작」 만 흐림 · 까닭 글은 한 곳 · 보통 칸 · 큰 보기 모두', () => {
     mount('u-park', NODRIVE); serve('r7');
@@ -1145,12 +1147,13 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
     expect(w.of('cmd').length).toBe(0);
   });
   it('큰 보기: 접힌 섬 「조종 시작 전」 → 입력하면 펼침 → 다시 접힌 꼴 · 조종 중이면 「조종 중」 만 · 조종 중 입력은 펼치지 않음', () => {
-    mount('u-park'); serve('r7');
-    zoomIn(); tick(KEY_SHOW_MS + 100);
+    mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));   // 정지 잠금이면 그 잠금 줄이 이 자리를 씀(W118) · 여기는 잠금 없는 「조종 시작 전」
+    zoomIn(); tick(Math.max(KEY_SHOW_MS, ISLAND_CAUTION_MS) + 100);   // 들어올 때 주의(6 초 펼침)가 같은 자리를 쓰므로 그 뒤
     expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_READY);
-    key('keydown', 'ArrowLeft'); expect(isle()).toBe('mini'); expect(peek()).toBe(PEEK_START); key('keyup', 'ArrowLeft');
+    // W118 round 2: 펼침 = 「조종 시작 전」 알약 자체가 알림으로(같은 몸 · data-u4-island alert) → 시간이 지나면 다시 접힌 꼴
+    key('keydown', 'ArrowLeft'); expect(isle()).toBe('alert'); expect(peek()).toBe(PEEK_START); expect($('[data-u4-keys] [data-u4-peek]')).not.toBeNull(); key('keyup', 'ArrowLeft');
     tick(ISLAND_PEEK_MS + 50); expect(isle()).toBe('mini');
-    click(begin()); unlock(); tick(KEY_SHOW_MS + 100);
+    click(begin()); unlock(); tick(ISLAND_CAUTION_MS + 100);
     expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 중');
     expect(KEYS_MINE).toBe('조종 중'); expect(box.textContent).not.toContain('키 안내');
     key('keydown', 'ArrowUp'); expect(isle()).toBe('mini'); key('keyup', 'ArrowUp');
@@ -1270,13 +1273,15 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect(bell()).toEqual([]);
   });
 
-  it('큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 「조종 시작 전」 알약은 숨김(표지 하나)', () => {
+  it('큰 보기: 끊김 = 위 가운데 「조종 시작 전」 알약 자체가 빨간 테 경고 섬으로 펼침(표지 하나 · W118 round 2)', () => {
     driving();
     expect($('[data-u4-zoom]')).not.toBeNull();
     act(() => { w.recv({ ...lease('r7', null), cause: CUT_CAUSE }); }); tick(50);
     expect(note()).toBe(DRIVE_CUT);
     const k = $('[data-u4-keys]')!;
-    expect(k.hasAttribute('data-u4-keys-cut')).toBe(true); expect(k.style.visibility).toBe('hidden');
+    expect(k.getAttribute('data-u4-island')).toBe('alert'); expect(k.getAttribute('data-u4-alert-tone')).toBe('warn');
+    expect(k.querySelector('[data-u4-isle-note]')!.textContent).toBe(DRIVE_CUT);
+    expect(box.querySelectorAll('[data-u4-alert]').length).toBe(1);
     expect(KEYS_READY).toBe('조종 시작 전');
   });
 
@@ -1411,6 +1416,45 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     expect(seen(isle())).toContain('로봇 연결이 끊겼습니다');
     expect($('[data-band]')?.textContent ?? '').not.toContain('전원과 통신');
     expect(times(seen(isle()), '연결이 끊겼습니다')).toBe(1);   // 섬 안에서도 끊김 줄 하나(위 끊김 줄 · 아래 주의 줄 겹침 없음)
+  });
+
+  it('round 2 · 1) 큰 보기: 경고는 「조종 시작 전」 알약 자체가 펼친 섬(빨간 테) · 아래 따로 상자 없음(보이는 섬 하나)', () => {
+    vis(); driving();
+    expect($('[data-u4-zoom]')).not.toBeNull();
+    hide(); show();
+    const k = $('[data-u4-keys]')!;
+    expect(k.getAttribute('data-u4-island')).toBe('alert'); expect(k.getAttribute('data-u4-alert-tone')).toBe('warn');
+    expect(k.querySelector('[data-u4-isle-note]')!.closest('.irow')!.querySelector('b')!.textContent).toBe(HIDDEN_STOP('Go2-7'));
+    expect(box.querySelectorAll('[data-u4-alert]').length).toBe(1);   // 키 안내 알약 = 섬(옛: 알약 + 아래 섬 둘)
+    tick(ISLAND_WARN_MS + ISLAND_CAUTION_MS + 500);
+        expect(k.getAttribute('data-u4-island')).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전');   // 알림이 끝나면 같은 몸이 다시 접힌 알약
+  });
+
+  const bar = () => box.querySelector<HTMLElement>('.bar button.allstop[data-stop]')!;
+  const cardStops = () => box.querySelectorAll('[data-band] [data-stop-result], [data-band] [data-stop-band]').length;
+  it('round 2 · 2) 로봇 탭: 머리줄 STOP 결과는 따로 카드 없이 섬 한 곳 · 같은 글 두 곳 없음', () => {
+    vis(); mount('u-park'); serve('r7'); act(() => push('r7', { latched: false })); clearLocalBell();
+    act(() => { bar().click(); }); if (!w.of('stop').length) act(() => { bar().click(); }); tick(50);
+    expect(w.of('stop').map((m) => m.robot)).toContain('r7');
+    expect(cardStops()).toBe(0);   // 머리줄 정지 결과 카드 없음
+    expect(isle().querySelector('[data-u4-isle-hold], [data-u4-isle-stops]')).not.toBeNull();   // 섬 정지 줄
+    noRepeat();
+    tick(10_000); expect(cardStops()).toBe(0);
+  });
+  it('round 2 · 2) 「모두 정지」 결과: 관제(섬 없음) = 머리줄 카드 그대로 · 로봇 탭으로 가면 카드 없이 섬 한 줄(다른 로봇 줄 = data-u4-isle-stops) · 섬 로봇 자신 줄은 섬 정지 줄 하나', () => {
+    vis(); mount('u-kim'); serve('r3', 'r7'); act(() => { push('r3', { latched: false }); push('r7', { latched: false }); });
+    act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(50);
+    act(() => { bar().click(); }); act(() => { bar().click(); }); tick(50);   // 관제 머리줄 「모두 정지」(두 번 = 확인)
+    expect(w.of('stop').map((m) => m.robot as string)).toEqual(expect.arrayContaining(['r3', 'r7']));
+    expect(box.querySelector('[data-u4-alert]')).toBeNull();
+    expect(cardStops()).toBeGreaterThan(0);   // 섬 없는 화면 = 카드
+    act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(50);
+    expect(cardStops()).toBe(0);   // 로봇 탭 = 카드 없음
+    const feed = $('[data-u4-isle-stops]');
+    expect(feed).not.toBeNull();
+    expect(feed!.closest('[data-u4-alert]')).toBe(isle());
+    for (const n of ROBOTS.map((r) => r.name)) expect(times(seen(isle()), n)).toBeLessThanOrEqual(1);   // 로봇마다 결과 한 줄(섬 로봇 자신은 섬 정지 줄 · 다른 로봇은 섬 한 줄)
+    noRepeat();
   });
 });
 const SAY_MS_PLUS = 2700;

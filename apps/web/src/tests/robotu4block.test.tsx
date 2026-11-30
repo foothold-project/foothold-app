@@ -152,8 +152,12 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     expect(zoomed()).toBe(true); expect(hidden()).toBe(false); expect($('[data-u4-keys] .khint')).not.toBeNull();
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS + 100); }); expect(hidden()).toBe(true);
-    expect($('[data-u4-keys]')!.classList.contains('mini')).toBe(true); expect($('[data-u4-keys] .khint')).toBeNull();
-    const line = $('[data-u4-keys-mini]')!.textContent!;
+    expect($('[data-u4-keys] .khint')).toBeNull();
+    // W118 round 2: 접힌 「조종 시작 전」 자리 = 알림 섬 한 몸. 알림(여기선 정지 잠금)이 있으면 그 자리가 알림으로 펼침(따로 상자 없음)
+    const k = $('[data-u4-keys]')!;
+    expect(k.classList.contains('mini') || k.getAttribute('data-u4-island') === 'alert').toBe(true);
+    expect(box.querySelectorAll('[data-u4-alert]:not([data-u4-alert="none"])').length).toBeLessThanOrEqual(1);
+    const line = (k.querySelector('[data-u4-keys-mini]') ?? k).textContent!;
     expect(line.length).toBeGreaterThan(0);
     expect($('[data-u4-act-why]')?.textContent ?? '').not.toBe(line);   // 같은 글 두 번 없음
   });

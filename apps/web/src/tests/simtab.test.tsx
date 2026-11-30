@@ -395,7 +395,9 @@ describe('PC «시뮬» 탭', () => {
     await recv(agent(), welcome);
     act(() => { location.hash = '#/fleet'; }); await flush();
     await click($('[data-stop]'));
-    expect($('[data-stop-band]')).toBeTruthy();
+    // W118 round 2(mai): 로봇 탭은 정지 결과를 섬 한 곳에만(머리줄 카드 없음 · 같은 글 두 곳 없음)
+    expect($('[data-u4-alert]')!.textContent).toContain('정지 요청');
+    expect($('[data-band] [data-stop-band], [data-band] [data-stop-result]')).toBeNull();
     expect(agent().sent.some((m) => m.t === 'stop')).toBe(false);
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
