@@ -230,7 +230,7 @@ describe('지도 탭 — 장소 나무', () => {
     await click($('[data-to-chooser]')); await click($('[data-building="b1"]'));
     expect(card('미리 보기').querySelector('[data-prev-title]')!.textContent).toBe('본동 · 지하');   // 판 없는 층 = 빈 칸 부품 · 지도 열기 없음
     expect(card('미리 보기').querySelector('[data-empty="pick-floor"]')).not.toBeNull(); expect($('[data-open-map]')).toBeNull();
-    expect($('[data-floor-row="f4"] [data-th-art] svg.art')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = ART
+    expect($('[data-floor-row="f4"] [data-th-art] img[data-empty-art]')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = 빈 상태 그림
     expect($('[data-building="b2"]')).toBeNull();                                         // 층 없는 건물은 열 지도가 없어 카드 없음(«장소 고치기»에서 층을 만듦)
     await click($('[data-building="b3"]')); await click($('[data-open-map]'));
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 작은 동 1층');
@@ -413,11 +413,11 @@ describe('지도 탭 — 장소 나무', () => {
     await open('#/map');
     await toManage();
     await click($('[data-del="b2"]'));
-    const ask = $('[data-manage-edit] [data-place-ask]')!;
-    expect(ask.textContent).toContain('«신동» 건물을 휴지통으로 옮길까요?');
-    await click(btn('삭제', ask));
+    const ask = $('[data-manage-building="b2"] [data-row-ask="b2"]')!;                 // W60: 그 줄 자리에서 확인(목록 아래 칸 없음)
+    expect(ask.textContent).toContain('휴지통으로 옮길까요?');
+    await click(ask.querySelector('[data-row-drop]'));
     expect(writes()).toEqual(['DELETE /buildings/b2']);
-    expect($('[data-manage-edit]')!.textContent).toContain('«신동» 건물을 휴지통으로 옮겼습니다.');
+    expect($('[data-u7-note]')!.textContent).toContain('신동 휴지통으로 옮김');
   });
   it('빈 장소(건물·층 없음)도 관리 칸에서 이름 바꾸기 · 삭제', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: HOLLOW }, 'PATCH /sites/s2': { status: 200, body: { id: 's2', name: '별관 2', purpose: 'REAL', buildings: [] } },
@@ -425,12 +425,31 @@ describe('지도 탭 — 장소 나무', () => {
     await open('#/map');
     await toManage();
     await click($('[data-rename="s2"]'));
-    await setVal(field('이름', card('장소 이름 바꾸기 · 별관')), '별관 2');
-    await click(btn('저장', card('장소 이름 바꾸기 · 별관')));
+    const row = $('[data-manage-site="s2"] [data-inline-edit="s2"]')!;                  // W60: 연필 = 그 줄 자리 입력
+    await setVal(row.querySelector('input')!, '별관 2');
+    await click(row.querySelector('[data-inline-save]'));
+    expect($('[data-inline-edit]')).toBeNull();
     await click($('[data-del="s2"]'));
-    expect(card('확인').textContent).toContain('«별관» 장소를 휴지통으로 옮길까요?');
-    await click(btn('삭제', card('확인')));
+    await click($('[data-row-ask="s2"] [data-row-drop]'));
     expect(writes()).toEqual(['PATCH /sites/s2', 'DELETE /sites/s2']);
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ name: '별관 2' });
+  });
+  it('W60 휴지통: 안에 건물 · 층이 있는 장소 = 층 → 건물 → 장소 순서로 지움(옛 화면은 409 를 목록 아래에 그려 안 보였음) · 거절은 그 줄 한 줄 · 되돌리기 = 반대 순서', async () => {
+    serve(signedIn(KIM, { 'DELETE /floors/f1': { status: 204 }, 'DELETE /floors/f2': err(409, 'RESOURCE_IN_USE', '로봇이 이 층을 쓰고 있습니다.') }));
+    await open('#/map');
+    await toManage();
+    await click($('[data-del="s1"]'));
+    expect($('[data-row-ask="s1"]')!.textContent).toContain('안의 건물 1, 층 2도 함께 휴지통으로 옮길까요?');
+    await click($('[data-row-ask="s1"] [data-row-drop]'));
+    expect(writes()).toEqual(['DELETE /floors/f1', 'DELETE /floors/f2']);               // 거절에서 멈춤 · 장소는 보내지 않음
+    const why = $('[data-row-why="s1"]')!;
+    expect(why.getAttribute('role')).toBe('alert'); expect(why.textContent).toContain('로봇이 이 층을 쓰고 있습니다.'); expect(why.textContent).toContain('먼저 옮긴 것은 휴지통에 있습니다');
+    serve(signedIn(KIM, { 'DELETE /floors/f1': { status: 204 }, 'DELETE /floors/f2': { status: 204 }, 'DELETE /buildings/b1': { status: 204 }, 'DELETE /sites/s1': { status: 204 },
+      'POST /trash/site/s1/restore': { status: 204 }, 'POST /trash/building/b1/restore': { status: 204 }, 'POST /trash/floor/f2/restore': { status: 204 }, 'POST /trash/floor/f1/restore': { status: 204 } }));
+    await click($('[data-del="s1"]')); await click($('[data-row-ask="s1"] [data-row-drop]'));
+    expect(writes()).toEqual(['DELETE /floors/f1', 'DELETE /floors/f2', 'DELETE /buildings/b1', 'DELETE /sites/s1']);
+    await click([...$$('[data-u7-note] [role="button"]')].find((b) => b.textContent === '되돌리기'));
+    expect(writes().slice(4)).toEqual(['POST /trash/site/s1/restore', 'POST /trash/building/b1/restore', 'POST /trash/floor/f2/restore', 'POST /trash/floor/f1/restore']);
   });
   it('총괄(담당 로봇 없음)은 «+ 파일 올리기»만', async () => {
     serve(signedIn(KIM));
@@ -2729,11 +2748,11 @@ describe('지도 탭 · 시안 u7', () => {
     expect(ed.querySelector('[data-manage-floor="f1"] .th [data-thumb="v2"]')).toBeTruthy();
     expect(u7Css).toContain('.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}');
     const none = ed.querySelector('[data-manage-floor="f2"] .th')!;
-    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('[data-thumb-none] svg')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
-    await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 이름 바꾸기 칸
-    expect(card('층 이름 바꾸기 · 2층')).toBeTruthy();
-    await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 확인 칸 뒤에만 지움
-    expect(card('확인').textContent).toContain('«본동» 건물을 휴지통으로 옮길까요?');
+    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('img[data-empty-art]')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
+    await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 그 줄 자리 입력(이름 · 층 번호)
+    expect(ed.querySelector('[data-manage-floor="f2"] [data-inline-edit="f2"]')!.querySelectorAll('input')).toHaveLength(2);
+    await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 그 줄 확인 뒤에만 지움
+    expect(ed.querySelector('[data-row-ask="b1"]')!.textContent).toContain('안의 층 2도 함께 휴지통으로 옮길까요?');
     expect(sent('DELETE', '/buildings/b1')).toHaveLength(0);
     expect($('[data-manage-terrain] [data-terrain-enter]')).toBeTruthy();
     expect($('[data-manage-up] [data-make-file]')).toBeTruthy();
@@ -3050,8 +3069,8 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
   it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-floor-row="f2"]'));
-    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] svg.art[data-scan-art]')).not.toBeNull();
-    expect($('[data-floor-row="f2"] [data-th-art] svg[data-scan-art]')).not.toBeNull();
+    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] img.art[data-empty-art]')).not.toBeNull();   // W60: 빈 상태 그림(map_dark · map_light) 하나로 통일
+    expect($('[data-floor-row="f2"] [data-th-art] img[data-empty-art]')).not.toBeNull();
   });
 });
 

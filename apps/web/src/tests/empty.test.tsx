@@ -50,8 +50,9 @@ const $ = (s: string) => box.querySelector<HTMLElement>(s);
 function empty(kind: string) {
   const e = $(`[data-empty="${kind}"]`);
   expect(e, kind).toBeTruthy();
-  expect(e!.querySelectorAll('svg[data-empty-icon]')).toHaveLength(1);
-  expect(e!.querySelector('img, canvas')).toBeNull();   // 생성 그림 · 그림 파일 없음
+  // 지도 탭 빈 칸만 만들어 둔 빈 상태 그림 파일(map_dark · map_light · 팀장 12:28 W60) · 다른 빈 칸은 선 아이콘
+  if (/^(map|pick-floor)$/.test(kind)) { expect(e!.querySelectorAll('img[data-empty-art]')).toHaveLength(1); expect(e!.querySelector('svg[data-empty-icon], canvas')).toBeNull(); }
+  else { expect(e!.querySelectorAll('svg[data-empty-icon]')).toHaveLength(1); expect(e!.querySelector('img, canvas')).toBeNull(); }   // 생성 그림 · 그림 파일 없음
   const why = e!.querySelectorAll('p');
   expect(why).toHaveLength(1);
   expect(why[0].textContent).not.toMatch(/—/);
@@ -89,7 +90,7 @@ describe('지도 없음', () => {
     expect(r.why).toBe('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
     expect(r.acts).toEqual(['새 현장 등록']);
     expect(r.e.querySelector('[data-empty-add]')!.className).toBe('btnp');
-    expect(r.e.querySelector('svg.art[data-scan-art]')!.children.length).toBeGreaterThan(0);
+    expect(r.e.querySelector('img.art[data-empty-art]')!.getAttribute('src')).toMatch(/art\/empty\/map_(dark|light)\.webp$/);
   });
   // 칠한 단추는 STOP 말고 하나(검수 07:47) · D13 뒤 머리 「새 지도 만들기」 없음
   const filled = () => [...box.querySelectorAll<HTMLElement>('main .btn.pri, [data-u7] .btnp')].map((b) => b.textContent);

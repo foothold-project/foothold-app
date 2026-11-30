@@ -260,3 +260,16 @@
 .u7 .u7-meta-note{font-size:12.5px;line-height:1.5;margin:-4px 0 0}
 .u7 .u7-meta footer{gap:10px}
 .u7 .u7-meta footer button{height:46px;padding:0 22px;font-size:14px}
+
+/* W60 관리 줄 안 고치기 · 휴지통 확인 · 거절 까닭 · 빈 상태 그림(map_dark · map_light webp) */
+.u7 .u7-inline{flex:1;min-width:0;gap:8px;padding:6px 0}
+.u7 .u7-inline .inp{height:36px;padding:0 10px;font-size:14px;flex:1;min-width:0}
+.u7 .u7-inline .u7-inline-level{flex:0 0 76px}
+.u7 .u7-inline button{height:36px;padding:0 14px;font-size:13px;flex:none}
+.u7 .u7-inline-q{flex:1;min-width:0;font-size:13.5px;font-weight:700}
+.u7 .u7-manage-floor.u7-editing{grid-template-columns:54px minmax(0,1fr)}
+.u7 .u7-row-why{margin:4px 12px 8px 44px;color:var(--bad);font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.u7 img.art{object-fit:contain;display:block}
+.u7 .empty img.art{width:420px;height:280px;max-width:80%;margin:0 auto}
+.u7 .frow .th.empty img.art{width:100%;height:100%;max-width:none;margin:0}
+.u7 [data-manage-floor] .th img.th-none-art{width:100%;height:100%;object-fit:contain;display:block}

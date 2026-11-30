@@ -173,6 +173,30 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
       { label: '되돌리기', run: () => run(kind, () => api.restore(TRASH[kind], id, c.cancel), `«${name}» ${OBJ[kind]} 되돌렸습니다.`) });
     if (ok && cur && [cur.floor.id, cur.building.id, cur.site.id].includes(id)) { setPick(''); keptPlan.floor = ''; setSel(null); setIntent(null); }
   };
+  /** 관리 줄 휴지통(W60 · 팀장 12:28 「테스트가 안 지워짐」): 서버는 안에 건물 · 층이 남은 장소를 409 RESOURCE_IN_USE 로 거절하고,
+   *  옛 화면은 그 까닭과 확인 칸을 목록 맨 아래에 그려 보이지 않았다. 이제 안쪽(층 → 건물 → 장소) 순서로 지우고, 거절되면 까닭을 그 줄에 돌려준다.
+   *  「되돌리기」 = 지운 순서의 반대(장소 → 건물 → 층)로 복원 */
+  const trashAll = async (kind: Kind, x: { id: string; name: string; buildings?: MapBuilding[]; floors?: MapFloor[] }) => {
+    const bs = kind === 'sites' ? x.buildings ?? [] : [], fs = kind === 'sites' ? bs.flatMap((b) => b.floors) : kind === 'buildings' ? x.floors ?? [] : [];
+    const order: [Kind, string][] = [...fs.map((f) => ['floors', f.id] as [Kind, string]), ...bs.map((b) => ['buildings', b.id] as [Kind, string]), [kind, x.id]];
+    const gone: [Kind, string][] = [];
+    setBusy(true);
+    try {
+      for (const [k, id] of order) { await api.deletePlace(k, id, c.cancel); gone.push([k, id]); }
+      setFound({ text: `${mapName(x.name, lang)} 휴지통으로 옮김`, ok: true, act: { label: '되돌리기', run: async () => {
+        setFound(null);
+        try { for (const [k, id] of [...gone].reverse()) await api.restore(TRASH[k], id, c.cancel); setFound({ text: `${mapName(x.name, lang)} 되돌림`, ok: true }); }
+        catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setFound({ text: `되돌리지 못했습니다. ${f.message}` }); }
+        t.again(); } } });
+      if (cur && gone.some(([, id]) => [cur.floor.id, cur.building.id, cur.site.id].includes(id))) { setPick(''); keptPlan.floor = ''; }
+      return '';
+    } catch (e) {
+      const f = e as ApiFail;
+      if (f.code === 'CANCELED') return '';
+      const k = order[gone.length]?.[0] ?? kind;
+      return placeFail(f, k) + (gone.length ? ' 안에서 먼저 옮긴 것은 휴지통에 있습니다.' : '');
+    } finally { setBusy(false); t.again(); }
+  };
   // 장소 창(총괄·운영 관리자): 이름 바꾸기·삭제(휴지통으로)
   const tools = (kind: Kind, x: { id: string; name: string; level?: number }) => <span className="fh-row mx-acts">
     <button type="button" className={sim ? 'btn' : 'btns'} disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level })}>이름 바꾸기</button>
@@ -264,8 +288,15 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
   if (!sim) return <PickU7 admin={admin} maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage} onMeta={putVer}
     ed={{ own, busy, edits: !make && edits,
-      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level }),
-      del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
+      save: async (kind, id, raw, lv) => {
+        const name = raw.trim(), level = Number(lv);
+        if (!name) return '이름을 입력하세요.';
+        if (/[\p{Cc}\p{Cf}]/u.test(raw)) return '이름에 줄바꿈이나 탭은 쓸 수 없습니다.';
+        if (kind === 'floors' && !(/^\s*-?\d+\s*$/.test(lv ?? '') && Math.abs(level) <= 1000)) return '층 번호는 -1000부터 1000 사이 정수입니다. 지하 1층은 -1.';
+        try { await api.savePlace(kind, id, kind === 'floors' ? { name, level } : { name }, c.cancel); t.again(); return ''; }
+        catch (e) { const x = e as ApiFail; if (x.code === 'CANCELED') return ''; if (x.status === 404) t.again(); return placeFail(x, kind); }
+      },
+      trash: (kind, x) => trashAll(kind, x),
       add: (kind, parent) => open(kind === 'sites' ? { kind, title: '새 장소' } : { kind, parent: parent!.id, title: `새 ${WHAT[kind]}`, at: parent!.name }) }}>
     {pop}
   </PickU7>;
