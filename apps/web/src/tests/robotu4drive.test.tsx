@@ -16,8 +16,8 @@ import { NEED_NEUTRAL, SD_NOTE, measLog } from '../serverdrive';
 import { toRobot } from '../fake';
 import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, SIM_DEPTH_NONE } from '../drivemedia';
 import { en } from '../lang';
-import { CUT_CAUSE, CUT_WAIT_MS, DRIVE_CUT, REMOTE_TEXT, rt } from '../rt';
-import { clearLocalBell, useLocalBell } from '../proto/toasts';
+import { CUT_CAUSE, CUT_WAIT_MS, DRIVE_CUT, HIDDEN_BACK, HIDDEN_STOP, HIDDEN_WHY, REMOTE_TEXT, rt } from '../rt';
+import { ISLAND_CAUTION_MS, ISLAND_WARN_MS, clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
@@ -1322,3 +1322,95 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect($('[data-zc="mode"] b')?.textContent).toBe('Sports');   // 큰 보기 로봇 카드도 같은 값
   });
 });
+
+// W118 (팀장 K-08 로봇 탭 넷): 알림은 위 가운데 섬 하나 · 섬 아래 빈 알약 없음 · 섬 안 같은 글 두 번 없음
+describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', () => {
+  const bell = () => { let b: ReturnType<typeof useLocalBell> = []; const P = () => { b = useLocalBell(); return null; }; const r = createRoot(document.createElement('div')); act(() => r.render(<P />)); act(() => r.unmount()); return b; };
+  const driving = () => { mount('u-park'); serve('r7'); clearLocalBell(); click(begin()); unlock(); tick(100); expect(begin().getAttribute('data-u4-drive')).toBe('mine'); };
+  let hidden = false;
+  const vis = () => { hidden = false; vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => (hidden ? 'hidden' : 'visible')); };
+  /** 숨김: 서버는 hidden 을 받은 뒤(동기 답이 아니라) lease null · cause screen_hidden 을 보냄(rt 가 먼저 조종권을 지운 뒤 · 끊김 추론 아님) */
+  const hide = () => act(() => {
+    const a = w.auto; w.auto = (m) => { if (m.t === 'hidden') w.recv({ t: 'reply', id: m.id, ok: true }); else a?.(m); };
+    hidden = true; document.dispatchEvent(new Event('visibilitychange'));
+    w.auto = a; w.recv({ ...lease('r7', null), cause: 'screen_hidden' });
+  });
+  const show = () => act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+  const isle = () => $('[data-u4-alert]')!;
+  /** 보이는 글만(hidden 덧말 · 나눈 자리 숨김 글 .isep 뺌) */
+  const seen = (el: Element) => { const c = el.cloneNode(true) as Element; c.querySelectorAll('[hidden],.isep,.ap-note-x').forEach((x) => x.remove()); return c.textContent ?? ''; };
+  const times = (t: string, sub: string) => t.split(sub).length - 1;
+  /** 섬 줄(irow) 제목이 아래 덧말에 다시 보이지 않음 · 한 줄 안 제목 = 설명 없음 */
+  const noRepeat = () => {
+    const rows = [...isle().querySelectorAll('.irow')];
+    const notes = [...isle().querySelectorAll('[data-u4-notes] > *')].filter((x) => !(x as HTMLElement).hidden).map((x) => seen(x).trim());
+    for (const r of rows) {
+      const head = (r.querySelector('b')?.textContent ?? '').replace(/[.]$/, '').trim(), sub = (r.querySelector('small')?.textContent ?? '').replace(/[.]$/, '').trim();
+      if (!head) continue;
+      expect(notes.filter((n) => n.startsWith(head))).toEqual([]);
+      expect(sub).not.toBe(head);
+    }
+  };
+  /** 알약이면 보일 줄이 있음(빈 알약 금지) */
+  const noEmptyPill = () => { if (isle().getAttribute('data-u4-alert') === 'pill') expect(seen(isle().querySelector('.irows')!).trim()).not.toBe(''); };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('1) 조종 중 화면을 떠나 세움 = 머리줄 빨간 상자 없음 · 섬 경고 한 줄(제목 + 설명) · 종에 남김 · 다른 화면에서 다시 뜨지 않음', () => {
+    vis(); driving();
+    hide(); show();
+    expect($('[data-band] [data-hidden-stop]')).toBeNull();
+    expect(box.querySelector('[data-hidden-stop]')).toBeNull();
+    const row = $('[data-u4-alert] [data-u4-isle-note]')!.closest('.irow')!;
+    expect(row.getAttribute('data-tone')).toBe('warn');
+    expect(row.querySelector('b')!.textContent).toBe(HIDDEN_STOP('Go2-7'));
+    expect(row.querySelector('small')!.textContent).toBe(HIDDEN_WHY);
+    expect(isle().getAttribute('data-u4-alert')).toBe('full');
+    expect(bell().map((x) => x.title)).toEqual([HIDDEN_STOP('Go2-7')]);
+    expect(rt.left()).toEqual([]);
+    // 같은 일(「창이 가려져 조종권을 반납했습니다」)을 섬에 다시 쓰지 않음
+    expect(seen(isle())).not.toContain('창이 가려져');
+    expect(seen(isle())).not.toContain(HIDDEN_BACK);
+    noRepeat();
+    tick(ISLAND_WARN_MS + 100);
+    expect($('[data-u4-isle-note]')).toBeNull();
+    expect(box.querySelector('[data-band] [data-hidden-stop]')).toBeNull();
+  });
+
+  it('2) 섬 아래 빈 알약 없음: 덧말뿐인 주의가 접힌 뒤 = 섬 없음(또는 보일 줄이 있는 알약 하나) · 큰 보기 「조종 시작 전」 아래도', () => {
+    vis(); driving();
+    hide(); show();
+    expect($('[data-u4-zoom]')).not.toBeNull();   // 조종권을 받으면 큰 보기 · 반납 뒤 키 안내 「조종 시작 전」
+    for (const ms of [500, SAY_MS_PLUS, ISLAND_WARN_MS, ISLAND_CAUTION_MS + 200, 4000]) { tick(ms); noEmptyPill(); noRepeat(); }
+    expect(['none', 'pill', 'full']).toContain(isle().getAttribute('data-u4-alert'));
+    expect(box.querySelectorAll('[data-u4-alert]').length).toBe(1);   // 섬은 하나
+    act(() => root!.unmount()); box.remove();
+    // 창 초점 잃음(blur): 입력 0 글이 덧말로 남아도 접힌 뒤 빈 알약이 아님
+    driving();
+    act(() => { window.dispatchEvent(new Event('blur')); });
+    for (const ms of [100, 3000, ISLAND_CAUTION_MS + 200, 4000]) { tick(ms); noEmptyPill(); }
+  });
+
+  it('3) 같은 줄 두 번 없음: 입력 0 글이 섬 줄(굵게)과 덧말(작게)에 겹치지 않음 · 섬 알림 설명이 제목과 같으면 한 줄', () => {
+    vis(); driving();
+    act(() => { window.dispatchEvent(new Event('blur')); }); tick(50);
+    const t = seen(isle());
+    expect(times(t, '창 초점이 빠져 조종 입력을 0으로 보냈습니다')).toBe(1);
+    noRepeat();
+    tick(3000);   // 섬 줄이 지나간 뒤 = 덧말 한 곳만
+    expect(times(seen(isle()), '창 초점이 빠져 조종 입력을 0으로 보냈습니다')).toBeLessThanOrEqual(1);
+    act(() => { pushIsland('r7', { tone: 'warn', title: '같은 글 시험', sub: '같은 글 시험.' }); }); tick(10);
+    const row = $('[data-u4-isle-note]')!;
+    expect(times(seen(row), '같은 글 시험')).toBe(1);
+    noRepeat();
+    expect(SD_NOTE.hidden.startsWith('창이 가려져 조종권을 반납했습니다')).toBe(true);
+  });
+
+  it('1-b) 로봇 연결 끊김도 로봇 탭에서는 섬 한 곳(머리줄 「연결이 끊겼습니다 … 전원과 통신」 상자 없음)', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(100);
+    expect(seen(isle())).toContain('로봇 연결이 끊겼습니다');
+    expect($('[data-band]')?.textContent ?? '').not.toContain('전원과 통신');
+    expect(times(seen(isle()), '연결이 끊겼습니다')).toBe(1);   // 섬 안에서도 끊김 줄 하나(위 끊김 줄 · 아래 주의 줄 겹침 없음)
+  });
+});
+const SAY_MS_PLUS = 2700;

@@ -40,6 +40,10 @@ function mount() {
 const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
 const hide = () => act(() => { hidden = true; document.dispatchEvent(new Event('visibilitychange')); });
 const show = () => act(() => { hidden = false; document.dispatchEvent(new Event('visibilitychange')); });
+/** W118: 로봇 탭(섬이 있는 화면)에서는 「그 자리에 세웠습니다」 가 머리줄 띠가 아니라 위 가운데 알림 섬 경고 한 줄(종에 남김) */
+const isle = () => box.querySelector('[data-u4-alert] [data-u4-isle-note]')?.closest('.irow') as HTMLElement | null;
+const isleSaid = () => isle()?.textContent ?? '';
+const inIsle = (name = 'Go2-7') => { expect(isleSaid()).toContain(HIDDEN_STOP(name)); expect(box.querySelector('[data-hidden-stop]')).toBeNull(); };
 const RUN = { run_id: 'run-1', status: 'MOVING', step: 1, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } } as unknown as ScreenState['run'];
 
 describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => {
@@ -62,11 +66,12 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     hide();
     expect(w.of('hidden').map((m) => m.robot)).toEqual(['r7']);
     show();
-    const band = box.querySelector('[data-hidden-stop="r7"]')!;
-    expect(band.textContent).toContain(HIDDEN_STOP('Go2-7'));
-    expect(band.textContent).toContain(HIDDEN_WHY);
+    inIsle();
+    expect(isleSaid()).toContain(HIDDEN_WHY);
+    expect(isle()!.getAttribute('data-tone')).toBe('warn');
     expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
     expect(HIDDEN_WHY).toBe('앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.');
+    expect(rt.left()).toEqual([]);   // 섬 · 종에 냈으면 띠 목록에서 뺌(다른 화면으로 가도 머리줄에 다시 뜨지 않음)
     act(() => { w.recv(lease('r7', PARK, 'L6')); });
     expect(box.querySelector('[data-hidden-stop]')).toBeNull();
   });
@@ -74,25 +79,25 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'PAUSED', run: { ...RUN!, status: 'PAUSED' } as ScreenState['run'] }); });
     hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
+    inIsle();
   });
   it('[reviewer H2] 임무가 MOVING 이어도 잠겨 있으면(latched true) 숨김 = 섬 · 띠', () => {
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: true, status: 'RUNNING', run: RUN }); });
     hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
+    inIsle();
   });
   it.each(['COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'])('[reviewer H3] 끝난 임무(%s)가 남은 채 직접 조종 · 숨김 = 섬 · 띠', (status) => {
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP', run: { ...RUN!, status } as ScreenState['run'] }); });
     hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
+    inIsle();
   });
   it('[reviewer H5] 로그아웃 뒤 다음 계정 화면에 앞 계정의 「세웠습니다」 띠가 없음', () => {
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP' }); });
     hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
+    inIsle();
     act(() => { root?.unmount(); }); root = null; box.remove();
     act(() => { rt.disconnect(); });   // 로그아웃
     box = document.createElement('div'); document.body.append(box);
@@ -103,17 +108,18 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     expect(rt.left()).toEqual([]);
     expect(box.querySelector('[data-hidden-stop]')).toBeNull();
   });
-  it('[reviewer H7] 띠의 「닫기」 = 띠 사라짐 · 같은 로봇이 다시 숨김으로 서면 띠가 다시 뜸', () => {
+  it('[reviewer H7 · W118] 섬 없는 화면(관제)으로 옮긴 뒤 돌아오면 머리줄 띠 · 「닫기」 = 띠 사라짐 · 같은 로봇이 다시 숨김으로 서면 띠가 다시 뜸', () => {
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP' }); });
-    hide(); show();
+    hide(); act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); show();
+    expect(box.querySelector('[data-u4-alert]')).toBeNull();   // 섬이 없는 화면
     const close = () => [...box.querySelectorAll<HTMLButtonElement>('[data-hidden-stop="r7"] button')].find((b) => b.textContent === '닫기')!;
     expect(close()).toBeTruthy();
     act(() => { close().click(); });
     expect(box.querySelector('[data-hidden-stop]')).toBeNull(); expect(rt.left()).toEqual([]);
     act(() => { w.recv(lease('r7', PARK, 'L6')); });   // 다시 조종 · 다시 숨김
     hide(); show();
-    expect(box.querySelector('[data-hidden-stop="r7"]')).not.toBeNull();
+    expect(box.querySelector('[data-band] [data-hidden-stop="r7"]')).not.toBeNull();
   });
   it('모두 재개 옆 글 · 영어 키', () => {
     expect(TAB_NOTE).toBe('탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤');
@@ -128,9 +134,8 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     hide();
     act(() => { w.recv(lease('r7', null)); });   // 서버: lease null → STOP (넘기지 않음)
     show();
-    const band = box.querySelector('[data-hidden-stop="r7"]')!;
-    expect(band.textContent).toContain(HIDDEN_STOP('Go2-7'));
-    expect(band.textContent).toContain(HIDDEN_RUN_WHY);
+    inIsle();
+    expect(isleSaid()).toContain(HIDDEN_RUN_WHY);
     expect(HIDDEN_RUN_WHY).toBe('임무를 시작 · 재개 · 복귀하거나 손으로 조종한 직후라 임무가 도는지 확인하기 전에 떠나, 안전하게 세웠습니다. 조종권을 받고 재개를 누르면 이어 갑니다.');
     expect(EN[HIDDEN_RUN_WHY]).toBeTruthy();
     act(() => { w.recv(lease('r7', PARK, 'L6')); });

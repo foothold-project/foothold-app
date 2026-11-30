@@ -183,8 +183,9 @@ const bellSubs = new Set<() => void>();
 const bellBump = () => bellSubs.forEach((f) => f());
 /** 섬 알림 넣기(한 곳): 그 로봇(들 · 넘기기는 넘긴 · 받은 두 로봇) 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
  *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로 가는 중' }) */
-export function pushIsland(robot: string | string[], note: IslandNote) {
-  if (!note.title) return;
+export function pushIsland(robot: string | string[], note0: IslandNote) {
+  if (!note0.title) return;
+  const note = sameNote(note0.sub ?? '', note0.title) ? { ...note0, sub: undefined } : note0;   // 설명이 제목과 같으면 제목 한 줄만(W118 · 같은 글 두 번 금지)
   const robots = typeof robot === 'string' ? [robot] : robot;
   isleSubs.forEach((f) => f({ ...note, robots }));
   if (note.bell ?? note.tone === 'done') {
@@ -192,12 +193,25 @@ export function pushIsland(robot: string | string[], note: IslandNote) {
     bellBump();
   }
 }
-/** 그 로봇에 넣은 섬 알림을 받는다(조종 화면 Body) */
+/** 섬 글 견주기: 앞 ■ ▲ · 끝 마침표 · 띄어쓰기 차이는 같은 글로 본다 */
+export const noteKey = (t: string) => t.replace(/^[■▲]\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.。]$/, '');
+/** 두 글이 같은 말인가(빈 글은 아님) */
+export const sameNote = (a: string, b: string) => !!noteKey(a) && noteKey(a) === noteKey(b);
+/** 섬을 그리는 로봇(그 로봇 조종 화면이 열림 · W118). App 은 이 로봇의 알림을 머리줄 상자 대신 섬으로 보낸다 */
+const isleOpen = new Map<string, number>();
+let isleOpenSnap: string[] = [];
+const isleOpenSubs = new Set<() => void>();
+const isleOpenBump = () => { isleOpenSnap = [...isleOpen.keys()]; isleOpenSubs.forEach((f) => f()); };
+const isleOpenSub = (f: () => void) => { isleOpenSubs.add(f); return () => { isleOpenSubs.delete(f); }; };
+/** 섬이 열린 로봇 id 목록 */
+export const useIslandRobots = () => useSyncExternalStore(isleOpenSub, () => isleOpenSnap);
+/** 그 로봇에 넣은 섬 알림을 받는다(조종 화면 Body) · 받는 동안 그 로봇은 「섬이 열림」 */
 export function useIslandPush(robot: string, f: (n: IslandNote) => void) {
   const cb = useRef(f); cb.current = f;
   useEffect(() => {
     const on = (p: IslePush) => { if (p.robots.includes(robot)) cb.current(p); };
-    isleSubs.add(on); return () => { isleSubs.delete(on); };
+    isleSubs.add(on); isleOpen.set(robot, (isleOpen.get(robot) ?? 0) + 1); isleOpenBump();
+    return () => { isleSubs.delete(on); const n = (isleOpen.get(robot) ?? 1) - 1; if (n > 0) isleOpen.set(robot, n); else isleOpen.delete(robot); isleOpenBump(); };
   }, [robot]);
 }
 const bellSub = (f: () => void) => { bellSubs.add(f); return () => { bellSubs.delete(f); }; };
