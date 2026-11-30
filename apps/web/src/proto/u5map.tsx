@@ -20,7 +20,9 @@ export const LIFT_MAX = 44;
 // 시뮬 로봇은 시안 K-08 처럼 파란 꼴(상자 아이콘 · 점선 이름표 · 파란 고리). 단 경고는 시뮬 색보다 먼저(GATE d279366c: 경고 시뮬 K-01 이 파란 이름표로 남아 3D 빨간 이름표 1 · 머리 줄 경고 2)
 // 경고 표시 = 머리 줄 「경고」 수와 같은 함수(GROUP · W15 C)
 const tone = (f: TileFacts): keyof typeof ST_COL => (GROUP['경고'](f) ? 'bad' : f.sim ? 'rest' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
-const poseOf = (f: TileFacts) => sitePose((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location));
+// 층(floor_id) 없는 위치(실기 Point-LIO 켠 자리 원점 · 승인 지도와 안 맞춤)는 현장 지도에 그리지 않음 (app-lx 12:20 · 6912d5bd)
+const onFloor = (l: Location | null | undefined) => (l && l.floor_id != null ? l : null);
+const poseOf = (f: TileFacts) => sitePose(onFloor((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location)));
 
 /** 지도 보기 이름표 자리(화면 px): 고른 로봇 먼저 · 그다음 아래(가까운) 것부터 놓고, 앞서 놓은 칸과 닿으면 위로 민다(LIFT_MAX 까지).
  *  그래도 닿으면 그 높이에서 옆으로 비킨다(dx · 화면 안) — 이름표끼리 가리지 않음(SCREEN-SPEC R06 · 실서버 live-0953 K-02 를 K-06 이 가림) */
