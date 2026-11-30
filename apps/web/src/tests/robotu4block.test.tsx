@@ -63,7 +63,8 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
     click($('[data-u4-drive]')!);
     act(() => push('r7', { latched: false, posture: { state: 'LYING' } as never }));
     expect($('[data-u4-act="Sit"]')!.title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
-    expect($('[data-u4-act="StandUp"]')!.getAttribute('aria-disabled')).toBeNull();
+    expect($('[data-u4-act="StandDown"]')!.getAttribute('aria-disabled')).toBeNull();   // W44: 엎드림의 일어서기 = L2+A 칸 하나(StandUp 칸은 숨김)
+    expect($('[data-u4-act="StandUp"]')).toBeNull();
     act(() => push('r7', { posture: { state: 'TRANSITIONING' } as never }));
     expect($('[data-u4-act="StandUp"]')!.title).toBe('자세가 바뀌는 중이거나 알 수 없어 동작을 막았습니다.');
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));

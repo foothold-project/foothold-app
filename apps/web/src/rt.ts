@@ -102,7 +102,7 @@ export const simDriveOk = (r: { id: string; sim?: boolean; owner?: string | null
 /** D11 한 규칙(lead 16:00 · 16:21 나 · 16:34 폰도): 조종 단추를 막는 실제 조종권 상태와 그 까닭(다음 할 일). '' = 막지 않음. 내가 쥐었는지는 부르는 쪽이 먼저 본다.
  *  막음: 남이 쥠 · 걸린 요청(내 기록 또는 서버 action cancel · Codex P2) · 서버 action request · recall. 까닭도 같은 상태에서(P3: 회수 중 · 답 기다림)
  *  담당자(총괄 아님)는 서버가 되찾기를 주지 않아(none) 조종권 단추를 가리키지 않음(app-lx 16:21) */
-export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '옆 조종권 요청을 누르세요', recall: '옆 조종권 회수를 누르세요' };
+export const LEASE_NEXT: Partial<Record<LeaseAction, string>> = { request: '조종하려면 조종권 요청을 누르세요', recall: '조종하려면 조종권 회수를 누르세요' };
 export const LEASE_HELD = '다른 사람이 조종 중입니다', LEASE_OWNER = '다른 사람이 조종 중입니다 · 되찾기는 총괄에게 요청하세요';   // action none · 없음이면 조종권 단추가 없으니 가리키지 않음(Codex P3 16:41)
 type LeaseRoute = 'OWNER' | 'ADMIN' | 'SITE';
 const leaseRoute = (v: unknown): LeaseRoute | undefined => v === 'OWNER' || v === 'ADMIN' || v === 'SITE' ? v : undefined;

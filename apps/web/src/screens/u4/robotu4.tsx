@@ -330,9 +330,9 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
 /** 카메라 · 깊이 · 라이다 받기. 세 채널 다 이 로봇 화면에 붙여 두고 보이는 칸만 켠다(on). 숨겼다 다시 열어도 epoch 기록이 이어진다(RV-450 ② · RV-452).
  *  can = 서버가 이 화면의 조종을 허용한 로봇만 받는다(허용 안 된 로봇은 보기만 · 카메라 · 라이다 연결도 없음 · 옛 세 칸 화면과 같음) */
 /*  sensor = 작은 칸이 센서(실기 · 임무 없음 · 팀장 23:07): 깊이 · 라이다를 함께 받는다. 깊이(go2_depth) 그림이 오면 깊이, 안 오면 라이다(조정 23:26 · VID 23:25 c9d89d8a 미리보기) */
-function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false) {
-  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || sensor), sim);
-  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim), depth: useDriveFeed(id, 'depth', can && (view === 'depth' || sensor), sim), lidar };
+function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false, demo = false) {
+  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || sensor), sim, demo);
+  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim, demo), depth: useDriveFeed(id, 'depth', can && (view === 'depth' || sensor), sim, demo), lidar };
 }
 /** 작은 칸(오른쪽 위) 센서: 깊이 그림이 와 있으면 깊이, 없으면 라이다 */
 const sensorCh = (fs: Feeds): 'lidar' | 'depth' => (fs.depth.img ? 'depth' : 'lidar');
@@ -573,7 +573,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   if (lz.lease && !had.current) { open.current = asked.current; asked.current = false; }
   had.current = !!lz.lease;
   useEffect(() => { if (open.current) { open.current = false; setGo(true); } });
-  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor) };
+  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor, r.demo === true) };
   // 실패 57: take 를 보낸 뒤 서버는 내 holder 프레임 전에 take 없는 lease 프레임(holder null · none)을 먼저 보낸다. 그 사이 canDrive 가 잠깐 거짓이 되어
   // Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일 · 열린 창 · 확인 줄 · 입력이 모두 사라졌음. 받는 중(busy take)에는 앞 조각을 그대로 둔다
   const was = useRef<'own' | 'lent' | null>(null), taking = rt.get(r.id).busy === 'take';
@@ -1146,7 +1146,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div>
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={d.stick} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={d.stick} show={[-keyPos[2], 0]} sim={!!d.sim} />
-        <div className="act">{ACTS.map(([name, t, em, ic]) => {
+        <div className="act">{ACTS.filter(([name]) => !acts.hidden(name)).map(([name, t, em, ic]) => {
           const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, !!up) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
           return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
             aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (why ? say(why) : act(name))}>

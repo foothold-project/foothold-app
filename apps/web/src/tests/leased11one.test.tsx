@@ -53,17 +53,17 @@ const count = (t: string) => ctlText().split(t).length - 1;
 const leases = () => box.querySelectorAll('[data-u4-lease]').length;
 
 describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
-  it('운영자 · 남이 쥔 로봇(action request): 조종 단추 「조종 시작」 흐림 · 까닭 「옆 조종권 요청을 누르세요」 · 조종권 요청은 조종권 단추 하나', () => {
+  it('운영자 · 남이 쥔 로봇(action request): 조종 단추 「조종 시작」 흐림 · 까닭 「조종하려면 조종권 요청을 누르세요」 · 조종권 요청은 조종권 단추 하나', () => {
     mount('u-lee', ON({ leaseActions: 'request' }));
     serve('r3', 'r7');
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', PARK, null, 'request')); });
     expect(drive().textContent).toContain('조종 시작');
     expect(drive().getAttribute('aria-disabled')).toBe('true');
-    expect(why()).toContain('옆 조종권 요청을 누르세요');
+    expect(why()).toContain('조종하려면 조종권 요청을 누르세요');
     expect(leases()).toBe(1);
     expect(btn()!.getAttribute('data-u4-lease')).toBe('request');
-    expect(count('조종권 요청')).toBe(2);   // 조종권 단추 글 + 까닭 글의 «옆 조종권 요청»
+    expect(count('조종권 요청')).toBe(2);   // 조종권 단추 글 + 까닭 글의 «조종하려면 조종권 요청»
     expect(drive().textContent).not.toContain('조종권 요청');
   });
   it('운영자가 조종 단추를 눌러도 lease.request 가 나가지 않음 · 조종권 단추로는 나감', () => {
@@ -81,14 +81,14 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
     expect(drive().textContent).not.toContain('요청');
     expect(drive().getAttribute('aria-disabled')).toBe('true');   // 빌린 조종 조각이 붙어도 남이 쥐는 동안은 흐림
   });
-  it('총괄 · 남이 쥔 로봇(action recall): 조종 단추 「조종 시작」 흐림 · 까닭 「옆 조종권 회수를 누르세요」 · 단추는 회수 하나 · 「조종권 요청」 글 없음', () => {
+  it('총괄 · 남이 쥔 로봇(action recall): 조종 단추 「조종 시작」 흐림 · 까닭 「조종하려면 조종권 회수를 누르세요」 · 단추는 회수 하나 · 「조종권 요청」 글 없음', () => {
     mount('u-kim', ON({ leaseActions: 'recall' }));
     serve('r3', 'r7');
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     expect(drive().textContent).toContain('조종 시작');
     expect(drive().getAttribute('aria-disabled')).toBe('true');
-    expect(why()).toContain('옆 조종권 회수를 누르세요');
+    expect(why()).toContain('조종하려면 조종권 회수를 누르세요');
     expect(leases()).toBe(1);
     expect(btn()!.getAttribute('data-u4-lease')).toBe('recall');
     expect(count('조종권 요청')).toBe(0);
@@ -205,7 +205,7 @@ describe('D11 폰 u1: 조종 단추 막음 · 까닭은 PC 와 같은 규칙', (
   it('총괄 · 회수를 누른 뒤(답 전): 까닭 「회수하는 중」 · 「조종」 으로 보냄 0', () => {
     phone('u-kim', 'recall');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
-    expect(pwhy()).toBe('옆 조종권 회수를 누르세요');
+    expect(pwhy()).toBe('조종하려면 조종권 회수를 누르세요');
     reply = (m) => (m.t === 'lease.recall' ? null : { ok: true });
     click($('[data-u1-lease]')!);
     expect(w.of('lease.recall')).toHaveLength(1);

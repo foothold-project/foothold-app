@@ -2868,14 +2868,14 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('run.control')).toHaveLength(0);   // 조종권 없는 run.control 길은 쓰지 않음
   });
-  it('총괄 · 임무가 쥠(RUN) · 서버 action recall: 「조종」 은 흐림 · 「옆 조종권 회수를 누르세요」(D11) · 「일시정지」 는 그대로 누를 수 있고 창 → take (reviewer 16:55)', async () => {
+  it('총괄 · 임무가 쥠(RUN) · 서버 action recall: 「조종」 은 흐림 · 「조종하려면 조종권 회수를 누르세요」(D11) · 「일시정지」 는 그대로 누를 수 있고 창 → take (reviewer 16:55)', async () => {
     apis();
     mount(true, ADMIN, '#/drive/r7'); serve(KIM, 'r7');
     recv({ ...lease('r7', { id: null, name: '', type: 'RUN' }), lease_actions: 'recall' }); act(() => push('r7', { run: RUN, latched: false } as never));
     await act(async () => {}); await act(async () => {});
     const go = $<HTMLButtonElement>('.u1-go'), pause = $<HTMLButtonElement>('[data-u1-pause]');
     expect(go.disabled).toBe(true);
-    expect($('[data-why]')!.textContent).toBe('옆 조종권 회수를 누르세요');
+    expect($('[data-why]')!.textContent).toBe('조종하려면 조종권 회수를 누르세요');
     expect(pause.disabled).toBe(false);   // 임무 일시정지는 조종권 일이 아님 · holdWhy 로 닫지 않음(79ae27fd 전 조건)
     click(pause);
     expect($('.dv-ask[role="dialog"]')!.textContent).toContain('일시정지하고 조종');
@@ -3161,6 +3161,18 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       expect(media('lidar')).toHaveLength(1);   // 꺼짐 = 새 소켓 없음(앞의 하나뿐)
       expect(media('rgb')).toHaveLength(0);
       expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('시뮬 로봇은 아직 영상 없음');
+    } finally { simMedia.on = true; }
+  });
+  it('W44 데모 u1(실서버 live-0953 폰 K-04): 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 「시뮬」 이라 말하지 않음 · simMedia 꺼도 「아직 영상 없음」', () => {
+    open(true);
+    expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('카메라 영상 없음 · 라이다만');
+    expect(box.textContent).not.toContain('시뮬 로봇은');
+    act(() => root?.unmount()); root = null; box.remove();
+    simMedia.on = false;
+    try {
+      open(true);
+      expect(box.querySelector('[data-sd-cam]')!.textContent).toContain('아직 영상 없음');
+      expect(box.textContent).not.toContain('시뮬 로봇은');
     } finally { simMedia.on = true; }
   });
   it('drive-media 닫힘 코드(app-lx 서버): 4403 = 권한 거절 · 다시 열지 않고 탭 숨김 · 다시 보임 · 로봇 끊김 → 다시 연결에도 거절 글 그대로 · 1013 · 1006 = 2 초 뒤 다시 엶 (Codex 4e5342bd P2)', () => {
@@ -4262,9 +4274,9 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     click(actBtn('StandUp'));
     expect(sent()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
-    expect(actBtn('StandUp').title).toBe(REAL_LYING_WHY);
+    expect(box.querySelector('[data-act="StandUp"]')).toBeNull();   // W44: 엎드림이면 일어서기는 L2+A 칸 하나(같은 명령 두 단추 → 하나)
     expect(actBtn('StandDown').title).toBe(REAL_LYING_WHY);
-    click(actBtn('StandDown')); click(actBtn('StandUp'));
+    click(actBtn('StandDown'));
     expect(sent()).toEqual(['Sit', 'RiseSit']);
   });
   it('[서버 SITTING 043a4349] 일어서기(RiseSit) 만 열림 · 나머지는 서버 글로 막음 · 칩 「앉아 있음」 · 손잡이 꺼짐 · 띠 한 줄', () => {
@@ -4294,7 +4306,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
     const auto = w.auto;
     w.auto = (m) => (m.t === 'action' ? { ok: false, error: { code: 'WRONG_POSTURE', message: 'x' } as never } : auto?.(m));
-    click(actBtn('StandUp'));
+    click(actBtn('StandDown'));   // W44: 엎드림의 일어서기 = L2+A 칸(StandUp 칸은 숨김)
     expect(says()).toContain('지금 자세에서는 할 수 없습니다');
   });
 });

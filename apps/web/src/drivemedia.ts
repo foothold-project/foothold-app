@@ -83,6 +83,8 @@ export const simMedia = { on: true };
 const SIM_CH: readonly DriveCh[] = ['lidar'];
 /** 시뮬 · 데모 깊이 칸: 서버(S9)가 깊이를 보내지 않음 — «신호 없음»(고장처럼 읽힘) 대신 이름 붙은 빈칸(D7) */
 export const SIM_DEPTH_NONE = '깊이 · 서버가 아직 보내지 않음';
+/** 데모 로봇(서버 시뮬 몸 · 화면은 실기와 같게 · 메모리 「데모 = 실기」): 「시뮬」 이라 말하지 않고 사실만(실서버 live-0953 폰 K-04) */
+export const DEMO_NO_MEDIA = '아직 영상 없음', DEMO_CAM_NONE = '카메라 영상 없음 · 라이다만';
 export const SIM_NO_MEDIA = '시뮬 로봇은 아직 영상 없음', SIM_CAM_NONE = '시뮬 로봇은 카메라 영상 없음 · 라이다만', MEDIA_DENIED = '영상 연결을 서버가 거절했습니다 (권한 또는 접속 주소)';
 /** 서버 drive-media 닫힘 코드(S17 · 실기 · 시뮬 같은 규칙) → 다시 붙지 않을 때의 글. null = 1013(서버 잠시 못 받음) · 1006(끊김 · 코드 없음) · 1001(서버 나감) · 1012(서버 다시 켬)만 2 초 뒤 다시 */
 export const closedText = (code: number | undefined): string | null =>
@@ -91,8 +93,8 @@ export const closedText = (code: number | undefined): string | null =>
   : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부 — 서버(S17)가 reason 을 싣지 않아 가를 수 없어 두 까닭을 다 말함
   : code === 1008 ? '서버가 이 영상 채널을 받지 않습니다'
   : `서버가 영상 연결을 닫았습니다 (코드 ${code})`;
-/** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음). 닫힘 코드 규칙은 실기와 같음(closedText) */
-export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false): DriveFeed {
+/** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음) · demo = 데모 로봇(같은 채널 규칙 · 빈칸 글만 DEMO_*). 닫힘 코드 규칙은 실기와 같음(closedText) */
+export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false, demo = false): DriveFeed {
   const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
   const [feed, setFeed] = useState<Raw>(blank), hold = useRef((_g: Gate) => {});
   useEffect(() => {
@@ -179,7 +181,7 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false)
     return () => { alive = false; hold.current = () => {}; close(); document.removeEventListener('visibilitychange', vis); setFeed(blank()); };
   }, [robot, ch, on, simOff, sim]);
   useEffect(() => hold.current(gate), [gate]);
-  return simOff ? blank('none', simMedia.on ? SIM_CAM_NONE : SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
+  return simOff ? blank('none', simMedia.on ? (demo ? DEMO_CAM_NONE : SIM_CAM_NONE) : demo ? DEMO_NO_MEDIA : SIM_NO_MEDIA) : gate === 'fault' ? blank('none', BODY_FAULT) : feed;
 }
 
 /** 신선도 시계: 켜진 동안 0.25 s 마다 다시 그림 — 소켓이 열린 채 판이 멈춰도 2 초(STALE_MS) 뒤 «마지막 그림» · «신호 없음» 으로 바꾼다.

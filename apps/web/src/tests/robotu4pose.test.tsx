@@ -45,13 +45,18 @@ const take = (p: Partial<ScreenState> = {}) => { mount(); serve('r7'); click($('
 const btn = (n: string) => $(`[data-u4-act="${n}"]`)!;
 
 describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 11/30 01:12 · app-lx 01:15 · 01:17)', () => {
-  it('엎드림(LYING): 「엎드리기」 단추가 「일어서기」 로 바뀌고 누르면 StandUp · 일어서기 단추도 StandUp', () => {
+  // W44(실서버 live-0953): 엎드림에서 두 단추가 같은 글 「일어서기」 · 같은 명령(StandUp)이라 따로 둔 StandUp 칸은 숨김 · 일어서기는 L2+A 칸 하나(전: 두 단추 다 StandUp)
+  it('엎드림(LYING): 「엎드리기」 단추가 「일어서기」 로 바뀌고 누르면 StandUp · 따로 둔 일어서기 칸은 숨어 「일어서기」 는 하나', () => {
     take({ posture: { state: 'LYING' } as never });
     expect(btn('StandDown').textContent).toContain('일어서기');
     expect(btn('StandDown').getAttribute('aria-disabled')).toBeNull();
+    expect($('[data-u4-act="StandUp"]')).toBeNull();
+    expect(acts().filter((a) => a.textContent!.includes('일어서기'))).toHaveLength(1);
+    expect(acts()).toHaveLength(6);
     click(btn('StandDown'));
-    click(btn('StandUp'));
-    expect(sentActs()).toEqual(['StandUp', 'StandUp']);
+    expect(sentActs()).toEqual(['StandUp']);
+    act(() => push('r7', { posture: { state: 'STANDING' } as never }));
+    expect(acts()).toHaveLength(7);   // 서면 일곱 칸 그대로
   });
   it('서 있음(STANDING): 엎드리기는 StandDown · 일어서기는 「이미 서 있습니다」 로 막힘', () => {
     take({ posture: { state: 'STANDING' } as never });
@@ -87,7 +92,7 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     click(btn('StandUp'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
-    expect(btn('StandUp').title).toBe(REAL_LYING_WHY);
+    expect($('[data-u4-act="StandUp"]')).toBeNull();   // W44: 엎드림이면 일어서기는 L2+A 칸 하나
     expect(btn('StandDown').title).toBe(REAL_LYING_WHY);
     click(btn('StandDown'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
@@ -95,7 +100,7 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
   it('거절 code 는 사람 말로 단추 아래 한 줄(WRONG_POSTURE)', () => {
     take({ posture: { state: 'LYING' } as never });
     w.auto = (m) => w.recv(m.t === 'action' ? { t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: 'x' } } : { t: 'reply', id: m.id, ok: true });
-    click(btn('StandUp'));
+    click(btn('StandDown'));   // W44: 엎드림의 일어서기 = L2+A 칸(StandUp 칸은 숨김)
     expect($('[data-u4-why]')!.textContent).toContain('지금 자세에서는 할 수 없습니다');
   });
 });
