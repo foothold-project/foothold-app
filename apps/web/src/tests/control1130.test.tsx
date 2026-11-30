@@ -205,6 +205,18 @@ describe('4. 작은 지도: 한 번 = 초록 테두리 + 태그 · 잡힌 채 �
       expect($('.u5 .mini .dotm[data-dot="k4"]')).toBeNull();
     } finally { sites.mockRestore(); }
   });
+  it('mai 12:46 floor_id 없는 위치는 타일 · 선택 칸 위치 글도 좌표 대신 「지도 위치 맞추기 전」 (옛: 위치 x, y m)', async () => {
+    const sites = siteMock();
+    try {
+      const noFloor = { location: { floor_id: null, map_version_id: null, x: 120, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never;
+      mount('u-kim', EIGHT); feed(EIGHT, { k4: noFloor });
+      await act(async () => {});
+      const all = document.body.textContent!;
+      expect(all).not.toContain('120.0'); expect(all).not.toContain('x 120');
+      click(tile('k4'));
+      expect($('[data-k="위치"]')?.textContent ?? '지도 위치 맞추기 전').toBe('지도 위치 맞추기 전');
+    } finally { sites.mockRestore(); }
+  });
   it('W61 영어 사전: 「지도 위치 맞추기 전」', () => { expect(en('지도 위치 맞추기 전')).toBe('Not aligned to the map yet'); });
   it('영어 사전: 태그 글', () => { expect(en('한 번 더 누르면 지도 보기')).toBe('Click again for map view'); });
 });

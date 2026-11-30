@@ -169,7 +169,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const m = missionOf(x.mission) ?? (run && runOn(x, s) && run.progress.total ? { name: '', done: run.progress.done, total: run.progress.total } : null);
   const loc = s?.location ?? (x.unknown === 'summary' ? null : x.location ?? null);
   const fl = loc?.floor_id ? places.get(loc.floor_id) : undefined;
-  const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : null) : null);
+  // mai 12:46: floor_id 없는 위치(Point-LIO 켠 자리 원점)는 좌표 대신 「지도 위치 맞추기 전」 (옛: `위치 x, y m`)
+  const at = av?.label ?? (loc ? fl ?? (loc.x != null && loc.y != null ? (loc.floor_id ? `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m` : NOT_ALIGNED) : null) : null);
   const place = at ? `${at}${gone ? ' (마지막 위치)' : ''}` : '', charging = !!av?.charging;
   const lat = s?.latency_ms, act = actOf(x, false);
   // 임무 중 = state.run, state 를 받지 않는 로봇(요약만)은 목록 current_run
