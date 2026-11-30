@@ -464,7 +464,9 @@ class Arbiter:
         if h.holder_type == 'USER' and self.run_continues(robot):
             # 돌려주기 (8830 11/29 19:37:50, 모두 재개 뒤): a running mission keeps going on the same lease (A3
             # to_run). Only a person driving by hand (no run, a paused run) stands the robot as before.
-            return self.to_run(robot)
+            # 시안 1130 표 「이어 간 뒤 조종권을 임무에 돌려주기」: 사건은 RUN_HANDBACK (누가 · 언제), lease_log 는
+            # RELEASE 행 그대로에 까닭 run_handback.
+            return self.to_run(robot, code='RUN_HANDBACK', reason='run_handback')
         return self.revoke(robot, actor, cause=cause)
 
     def hidden(self, robot, actor):
@@ -476,7 +478,7 @@ class Arbiter:
             return self.to_run(robot)
         return self.release(robot, actor, cause="screen_hidden")
 
-    def to_run(self, robot):
+    def to_run(self, robot, *, code=None, reason=None):
         """A3 (팀장 11/29 19:10): 임무는 사람이 보든 안 보든 돈다. 사람이 떠나도 (탭 숨김 · 화면 닫힘 · 심장 박동
         끊김) 이 로봇의 임무가 돌고 있으면 같은 lease 를 임무 몫 (RUN, 사람 없음) 으로 둔다. 에이전트에는 보내지 않는다:
         lease 가 그대로라 임무가 끊기지 않는다. 그 뒤는 RUN holder 규칙 그대로: STOP 은 바로 · take · 회수는
@@ -487,7 +489,7 @@ class Arbiter:
         if r.recall and h.actor == r.recall[0]:
             r.recall = None
         return [self.announce(robot), Effect(h.actor.connection, robot, self.announce(robot).body),
-                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor)]
+                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor, code=code, reason=reason)]
 
     def heartbeat(self, robot, actor, lease_id, seq, neutral=False):
         h = self.owned(self.robot(robot), actor, lease_id)

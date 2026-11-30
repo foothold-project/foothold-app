@@ -146,6 +146,7 @@ TEMPLATES = {
     'LEASE_OWNER_CHANGED': '{person}님의 결재로 {robot} 담당이 바뀌었습니다.',
     'RUN_TAKE': '{robot} 실행이 조종권을 받았습니다.',
     'RUN_PAUSE_TAKEOVER': '{robot} 실행을 일시정지하고 {person}님이 조종권을 받았습니다.',
+    'RUN_HANDBACK': '{person}님이 {robot} 조종권을 실행에 돌려주었습니다.',
     'STOP': '{person}님이 {robot} STOP 을 눌렀습니다.',
     'STOP_CONFIRM_FAILED': '{robot} 정지 확인에 실패했습니다.',
     'AUDIT_DROPPED': '{robot} 감사 기록 {count}개를 묶거나 생략했습니다.',

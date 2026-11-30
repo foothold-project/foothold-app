@@ -170,6 +170,7 @@ EVENT_MESSAGE_PARAMS = {
     'LEASE_OWNER_CHANGED': ('time', 'person', 'robot'),
     'RUN_TAKE': ('time', 'robot'),
     'RUN_PAUSE_TAKEOVER': ('time', 'person', 'robot'),
+    'RUN_HANDBACK': ('time', 'person', 'robot'),
     'STOP': ('time', 'person', 'robot'),
     'STOP_CONFIRM_FAILED': ('time', 'robot'),
     'AUDIT_DROPPED': ('time', 'count', 'count_text', 'robot'),
