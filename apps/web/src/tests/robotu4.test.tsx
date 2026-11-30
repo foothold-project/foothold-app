@@ -302,7 +302,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('.views .vstop')).toBeNull();
     expect(text($('[data-u4-restart]'))).toBe('Damping엎드려 힘 빼기');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
     expect($('[data-u4-drive]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-drive]'))).toBe('조종 시작');
-    expect(text($('[data-u4-stopped]'))).toBe('정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다');
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127(mai 02:16): 잠금 섬 = LATCH_LINE 한 줄 · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);

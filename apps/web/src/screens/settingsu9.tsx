@@ -190,8 +190,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   };
   const changes = (log.v?.items ?? []).filter((e) => CHANGE.includes(e.code));
   return <>
-  <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span>
-    <p>계정은 총괄과 운영자 두 가지입니다. 권한은 총괄이 가장 넓습니다.</p></div>
+  <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
     <div className="ph"><span className="ttl">{showLocked ? '잠긴 계정' : '사용자'}</span>{hidden > 0 && !showLocked && <span className="mu2" style={{fontSize:"13px",fontWeight:600}} data-u9-locked-hidden>{`잠긴 계정 ${hidden} 개 숨김`}</span>}<span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={users.length} per={6} at={at} go={setAt} /><button type="button" className="btnp sb" onClick={() => setAdding(true)}><svg className="ic" viewBox="0 0 24 24" style={{width:"16px",height:"16px"}}><path d="M5 12h14" /><path d="M12 5v14" /></svg>사용자 추가</button></span></div>
     {data.err && <Why alert>{data.err}</Why>}
@@ -563,8 +562,7 @@ const inputLine = (org: ReturnType<typeof useOrgSettings>, admin: boolean) => {
 function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => void; admin: boolean; cancel?: AbortSignal }) {
   const pad = usePad(), org = useOrgSettings(cancel);
   return <>
-  <div className="hd"><span className="ttl">조작</span>
-    <p>키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.</p></div>
+  <div className="hd"><span className="ttl">조작</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"840px",height:grow(896)}} aria-label="키보드">
     <div className="kb">
       <div className="ph"><span className="ttl">키보드</span><span style={{marginLeft:"auto",display:"flex",gap:"14px",alignItems:"center"}}>{inputFixed('keyboard', org)}<InputOff kind="keyboard" org={org} admin={admin} /></span></div>

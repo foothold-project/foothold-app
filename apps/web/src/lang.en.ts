@@ -167,7 +167,6 @@ export const EN: Record<string, string> = {
   '8 자 이상 입력하세요. 스페이스는 정지 키라서 쓸 수 없습니다.': 'Use at least 8 characters. Space is the stop key and cannot be used.',
   '바꾸면 모든 기기에서 로그아웃됩니다. 새 비밀번호로 다시 들어오세요.': 'Changing it logs you out on all devices. Sign in again with the new password.',
   // 사용자와 권한(u9_3)
-  '계정은 총괄과 운영자 두 가지입니다. 권한은 총괄이 가장 넓습니다.': 'There are two account types, admin and operator. Admins can do the most.',
   '사용자': 'Users', '사용자 추가': 'Add user', '이름': 'Name', '역할': 'Role', '담당 로봇': 'Robots', '마지막 접속': 'Last seen', '없음': 'None', '잠김': 'Locked', '임시 비밀번호': 'Temporary password',
   '임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.': 'Temporary passwords are 12 characters and shown once. The user must change it at first login.',
   '임시 비밀번호 다시 발급': 'Reissue temporary password', '새 임시 비밀번호': 'New temporary password', '다시 발급': 'Reissue', '서버가 아직 이 기능을 주지 않습니다': 'The server does not offer this yet',
@@ -239,7 +238,6 @@ export const EN: Record<string, string> = {
   '서버가 시작 자리를 받지 않았습니다. 지도 지점이나 좌표 중 하나만 보내야 하고, 서버가 아직 시작 자리를 받지 않는 판일 수 있습니다. 기본 출발점으로 다시 하세요.': 'The server did not accept the start spot. Send either a map point or coordinates, not both. The server may not take start spots yet. Try again with the default start.',
   '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.': 'That floor was not found. Reload the floor list and pick again.',
   // 조작(u9_7)
-  '키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.': 'Keyboard · joystick · voice · phone touch. PC and phone follow the same rules.',
   '누르는 동안 · 조직 속도 상한까지': 'While held · up to the org speed limit', '왼쪽 · 오른쪽': 'Left · right',
   '그 자리에서 왼쪽 · 오른쪽 · ↑ 와 함께 누르면 돌며 앞으로': 'Left · right in place · with ↑ it turns while walking forward',
   '키보드': 'Keyboard', '앞으로': 'Forward', '누르는 동안 걷습니다': 'Walks while held', '돌기': 'Turn', '그 자리에서 왼쪽 · 오른쪽': 'Left · right in place', '뒤로': 'Back',
@@ -1017,7 +1015,7 @@ export const EN: Record<string, string> = {
   '최소 이동 속도': 'Min move speed',
   '키보드 전진 속도': 'Keyboard forward speed', '막대 데드존': 'Stick dead zone',
   // W125 설정 로봇 · 안전 · 기록과 클립 · 조작(팀장 P1 · P4 · 12/01): 짧은 말 · 없는 값은 「없음」
-  '임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초': 'During a mission, stop-lock after this long without link · at least 3 s',
+  '임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초': 'During a mission, pause and stand after this long without link · at least 3 s',
   '켜면 서버 경유 1.5 m/s 이동은 STOP · 돌기와 정지는 그대로': 'When on, server-routed 1.5 m/s moves STOP · turning and stop stay',
   '기본 1.5 · AME-2 는 적용 안 됨': 'Default 1.5 · not applied to AME-2', '보관 기간': 'Retention',
   '지난 영상만 지움 · 사건 기록은 남음 · 저장 전에는 안 지움': 'Deletes only older videos · event records stay · nothing deleted before saving',
@@ -1461,7 +1459,7 @@ export const EN: Record<string, string> = {
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
   '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
   '이 로봇은 서버를 거친 정지가 꺼져 있습니다.': 'Server-relayed stop is turned off for this robot.', '지금 리모컨이나 현장에서 멈추세요.': 'Now use the remote or stop it on site.',
-  '정한 혼잡 시간이 없습니다': 'No busy hours set', '기본 걷기 모드': 'Default gait', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
+  '정한 혼잡 시간이 없습니다': 'No busy hours set', '기본 걷기 모드': 'Default gait', '기본 걷기': 'Default walk', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
   // S2 2 단계(W4 07:14): 로봇 409 쉬운 글 · 현장 네트워크 칸
   '쉬고 있는 시뮬 자리라 담당을 바꿀 수 없습니다. 시뮬을 띄운 뒤 다시 바꾸세요.': 'This sim slot is idle, so its owner cannot change. Start the sim, then try again.',
   '시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.': 'The sim is starting or shutting down. Try again when it finishes.',
