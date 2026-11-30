@@ -53,7 +53,7 @@
 .dv.ph .proto.u1d .mm.dv-mini{display:block;right:auto;bottom:auto}
 .u1d .mm .dv-video{font-size:11px}
 /* 오른쪽 줄: 첫 줄(36)은 머리줄 겹 .u1-top 이라 그 아래부터(시안 top 12 + 36 + 8) */
-.u1d .u1-col{top:calc(56px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px))}
+.u1d .u1-col{top:56px;right:12px}   /* 겹(.u1d)이 이미 safe-area 안쪽 상자(drive.css W74) · 여백을 또 더하지 않음 */
 .u1d .u1-col>button{position:relative;width:100%}
 .u1d .u1-mode{min-height:54px;border-radius:14px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;text-align:center}
 .u1d .u1-mode b{font-size:13.5px;font-weight:800;letter-spacing:.02em}
@@ -76,14 +76,14 @@
 /* Damping 제자리(아래 144 · 높이 56 → 위끝 = 높이 - 200)가 오른쪽 열 아래끝 266 보다 아래가 되려면 높이 474 이상. 가로 폰 높이 360~480 은 모두 겹침(GATE 1bacf9f4: 915×412 · 932×430 에서 「돌려주기」 0/5).
    가로이고 높이 500 이하(가로 폰 전부 · 태블릿 · PC 는 폰 틀이 아니거나 더 높음)면 정지 왼쪽 틈 8 로 */
 @media (orientation:landscape) and (max-height:500px){
-.u1d .u1-damp{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))!important;bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}
+.u1d .u1-damp{right:calc(12px + 92px + 8px)!important;bottom:12px!important}
 }
 /* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
 .u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
 .u1d .u1-views button{flex:1;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
 .u1d .u1-views button[aria-pressed="true"]{background:rgba(24,160,126,.85);color:#fff}
 .u1d .u1-go:not(:disabled) .ic{color:#2fd39a}
-.u1d .u1-unlock{right:calc(12px + env(safe-area-inset-right,0px))!important;bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
+.u1d .u1-unlock{right:12px!important;bottom:88px!important}
 /* 위 띠 줄(시안 .ban · 작은 지도와 오른쪽 줄 사이 · u14_2 상태 줄과 같은 자리). 시안 띠는 한 줄 40 높이, 앱 글은 길 수 있어 감싼다 */
 .u1d .u1-says{position:absolute;left:164px;right:116px;top:64px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:2;pointer-events:none}
 .u1d .u1-says .ban{position:relative;left:auto;transform:none;top:auto;height:auto;min-height:34px;padding:7px 16px 7px 14px;white-space:normal;line-height:1.35;text-align:center;word-break:keep-all;font-size:12.5px}
@@ -96,9 +96,9 @@
 .u1d .u1-says .banbt{flex:none;white-space:nowrap}
 .u1d .u1-says .dv-run{gap:8px}.u1d .u1-says .dv-run [data-run-stop]{opacity:.75;font-weight:600}
 /* 손잡이: 같은 Stick 에 시안 .stick 꼴 · 자리(left 22 · right 118). 옛 .dv-stick 크기 · 색(가로 낮은 폰 88 · 밝은 판 판 색)이 이기지 않게 */
-.fh .dv-stage .proto.u1d .dv-stick.stick{width:118px;height:118px;bottom:calc(14px + env(safe-area-inset-bottom,0px));display:block;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.22),rgba(255,255,255,.06) 70%)}
+.fh .dv-stage .proto.u1d .dv-stick.stick{width:118px;height:118px;bottom:14px;display:block;border:1px solid rgba(255,255,255,.35);background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.22),rgba(255,255,255,.06) 70%)}
 .fh .dv-stage .proto.u1d .dv-stick.stick>i{width:48px;height:48px;background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1)}
-.u1d .stick.v{left:calc(22px + env(safe-area-inset-left,0px))}.u1d .stick.h{right:calc(118px + env(safe-area-inset-right,0px))}
+.u1d .stick.v{left:22px}.u1d .stick.h{right:118px}
 .u1d .stick>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 .proto.light.u1d .dv-stick.stick{border-color:rgba(20,30,50,.18)!important;background:radial-gradient(circle at 50% 40%,rgba(20,30,50,.10),rgba(20,30,50,.03) 70%)!important}
 /* 아래 동작 줄: 시안 .act div 값을 button 에 그대로 · 옛 .dv-sheets 가운데 끌기 지움 */
@@ -220,7 +220,7 @@
 .fh.phone:has(.fh-head[data-u1]) .u1-says .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:auto;max-width:none;min-width:0}
 }
 /* 왼쪽 위 칩이 종을 덮지 않게(W2 사진 05:39 · 세로 390 에서 칩 끝 ~243 > 종 228): 최대 폭 = 무대 - 왼 12 - 종(오른 118 + 폭 44) - 틈 8. 넘치면 이름만 줄임표 */
-.u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
+.u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
 .u1d .u1-chip>*{flex:none}
 .u1d .u1-chip .chipnum{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* 넘치면 상태 글부터 줄임표 · 상태 글이 다 줄어도 넘치는 긴 이름만 이름을 줄임(mai 23:47).
@@ -282,10 +282,10 @@
    동작 줄 아래끝(--u1-act-b) = 손잡이 위끝(아래 14 + 아래 안전 여백 + 크기, 가로 규칙과 같은 --u1-stick-b) + 26(틈 14 + 단추 아래로 처진 글 em 12), 다만 말하기 위끝(94 + 44) + 8 = 146 아래로는 내리지 않음.
    한 변수에서 나오므로 여백 34 인 폰에서도 줄이 손잡이 칸에 겹치지 않는다(Codex P1: 손잡이 위끝 166 · 줄 146 으로 20 px 겹침) */
 @media (orientation:portrait){
-.proto.u1d{--u1-w:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));--u1-stick-b:calc(14px + env(safe-area-inset-bottom,0px));--u1-act-b:max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px);--u1-stick:clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px);--u1-stick-l:clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px);--u1-stick-r:clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)}
+.proto.u1d{--u1-w:calc(100vw - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));--u1-stick-b:14px;--u1-act-b:max(calc(var(--u1-stick-b) + var(--u1-stick) + 26px),146px);--u1-stick:clamp(92px,calc(92px + (var(--u1-w) - 320px) * 26 / 68),118px);--u1-stick-l:clamp(8px,calc(8px + (var(--u1-w) - 320px) * 14 / 68),22px);--u1-stick-r:clamp(116px,calc(116px + (var(--u1-w) - 320px) * 2 / 68),118px)}
 .fh .dv-stage .proto.u1d .dv-stick.stick{width:var(--u1-stick);height:var(--u1-stick);bottom:var(--u1-stick-b)}
-.u1d .stick.v{left:calc(var(--u1-stick-l) + env(safe-area-inset-left,0px))}
-.u1d .stick.h{right:calc(var(--u1-stick-r) + env(safe-area-inset-right,0px))}
+.u1d .stick.v{left:var(--u1-stick-l)}
+.u1d .stick.h{right:var(--u1-stick-r)}
 }
 /* 낮은 세로 폰의 「동작」 단추(Codex #2 A · lead 13:18): 320×568 · 390×524(아래 여백 34 포함)에서 두 줄 동작 줄(위끝 244 ~ 313)이 위 띠 줄(위 222 · 띠 둘이면 322 까지)과 겹쳤다.
    높이 660 이하 세로면 줄을 숨기고 줄 아래끝 자리(--u1-act-b · 손잡이 · 말하기 위)에 단추 하나, 누르면 drive.css .fh-sheet 시트(정지 위 틈 8 · 위 규칙)에 같은 일곱.
@@ -293,8 +293,8 @@
 .u1d .u1-acts{display:none}
 @media (orientation:portrait) and (max-height:660px){
 .proto.u1d .act{display:none}
-.u1d .u1-acts{display:flex;position:absolute;left:calc(12px + env(safe-area-inset-left,0px));bottom:var(--u1-act-b);width:56px;height:44px;padding:0;border-radius:14px;align-items:center;justify-content:center;z-index:3}
-.u1d .u1-says{left:calc(12px + 56px + 8px + env(safe-area-inset-left,0px))}
+.u1d .u1-acts{display:flex;position:absolute;left:12px;bottom:var(--u1-act-b);width:56px;height:44px;padding:0;border-radius:14px;align-items:center;justify-content:center;z-index:3}
+.u1d .u1-says{left:calc(12px + 56px + 8px)}
 .u1d:is([data-mission],[data-stop-held]) .u1-acts{visibility:hidden}
 .dv-stage:has(.u142-over .dlg)>.u1d .u1-acts{visibility:hidden}
 }

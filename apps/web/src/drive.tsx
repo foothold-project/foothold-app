@@ -472,6 +472,14 @@ function Screen(c: Ctx) {
   const simNo = mine || !simGate || simDriveOk(r, c.user.id) ? '' : c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
   const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || driveBlock(c.user, r) || (l.outgoing && requestLine(l, now)) || hold || simNo || wait || null, whyId = `why-${r.id}`;
   const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
+  // 몰며 스캔(W74 · 팀장 14:23): 스캔 겹이 열리면 「조종」 을 한 번 누른 것과 같다 = 조이스틱이 바로 나옴. 같은 start() 길 · 같은 막음(why)이고,
+  // 아무도 쥐지 않았고(조종권자 확인됨) 임무가 없을 때만 보낸다. 남이 쥐었거나 요청 중이면 보내지 않고 지금 규칙(조종 · 조종권 요청 단추) 그대로. 겹을 닫았다 다시 열면 다시 한 번
+  const scanOn = !!c.scan, scanTook = useRef(false);
+  useEffect(() => {
+    if (!scanOn) { scanTook.current = false; return; }
+    if (scanTook.current || mine || why || missionOn(l.state?.run) || r.unknown || l.holder || l.busy || link !== 'open') return;
+    scanTook.current = true; start();
+  });   // eslint-disable-line react-hooks/exhaustive-deps
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
     {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
