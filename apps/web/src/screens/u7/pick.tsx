@@ -220,7 +220,7 @@ export function FloorPick({ places, vers, pick }: { places: Place[]; vers: Recor
 function Stack({ floors, sel, pick }: { floors: MapFloor[]; sel?: string; pick: (id: string) => void }) {
   const lang = useLang();
   const l = byLevel(floors), step = l.length > 1 ? Math.min(78, 190 / (l.length - 1)) : 0;
-  return <svg viewBox="0 0 760 330" style={{ position: 'absolute', left: '24px', right: '24px', bottom: '66px', width: 'calc(100% - 48px)', height: '300px' }} role="group" aria-label="층 겹친 그림">
+  return <svg viewBox="0 0 760 330" style={{ display: 'block', width: '100%', height: '100%', maxHeight: '300px' }} role="group" aria-label="층 겹친 그림">
     {l.map((f, i) => { const y = 250 - i * step, on = f.id === sel, line = on ? '#00c389' : 'rgba(255,255,255,.22)';
       return <g key={f.id} data-stack={f.id} className={on ? 'sk on' : 'sk'} onClick={() => pick(f.id)} style={{ cursor: 'pointer' }}>
         <polygon points={`60,${y} 300,${y + 60} 300,${y + 72} 60,${y + 12}`} fill="rgba(255,255,255,.05)" stroke={line} strokeWidth="1" className="sk-l" />
@@ -333,9 +333,9 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
     {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} />
-      : !adding && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px' }} aria-label="층 목록">
+      : !adding && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>층마다 지도 하나</span></div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); setFloorAdd(false); if (flowOn !== f.id) setFlowOn(''); }}>
             {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
@@ -344,7 +344,8 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
             {x && <div className="u7-row-more" onClick={(e) => e.stopPropagation()}>
               <button type="button" className="btns u7-row-meta" data-meta-edit onClick={() => setMeta({ v: x, where: `${mapName(cur.building.name, lang)} · ${mapName(f.name, lang)} · v${x.number}` })}>이름 · 메모</button></div>}
             {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</div>; })}</div>
-        {floors.length >= 1 && <Stack floors={floors} sel={fl?.id} pick={setFid} />}
+        {/* W129: 그림은 목록 다음 남은 자리에만(바닥 붙임 · 최대 300 · 자리가 모자라면 줄어듦 · 없으면 0) · 목록이 칸을 넘으면 목록만 스크롤 */}
+        {floors.length >= 1 && <div style={{ flex: '1 1 0', minHeight: 0, display: 'flex', alignItems: 'flex-end', margin: '0 6px' }} data-stack-room><Stack floors={floors} sel={fl?.id} pick={setFid} /></div>}
         <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12.5px', color: 'var(--mu2)', fontWeight: 600 }} data-legend>
           <span className="tag m">실측 지도</span>현장 스캔<span className="tag">가져온 지도</span>외부 3D 파일<span className="tag d">시험 지형</span>직접 만든 지형</div></div>
       {floorAdd && <div className="pane" style={{ left: '992px', top: '160px', right: '24px', bottom: '24px', overflow: 'hidden', padding: 0 }} aria-label="층 추가" data-flow-pane>
