@@ -2665,6 +2665,22 @@ describe('W60 오른쪽 칸 흐름', () => {
     await click($('[data-scan-start]'));
     expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(writes()).toEqual([]);
   });
+  it('지도 스캔: 담당 로봇 없는 운영자도 바로 스캔 화면 · 막는 글 대신 다음 할 일 단추(로봇 연결 · 담당 넘겨받기 · 조종권 요청, W70)', async () => {
+    const PARK: User = { ...LEE, id: 'o2', username: 'park', display_name: '박운영', robot_ids: [] };
+    serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await click($('[data-scan-start]'));
+    expect($('[data-u7^="u7_6"]')).toBeTruthy();
+    expect([...box.querySelectorAll<HTMLElement>('[data-scan-next] [data-scan-act]')].map((x) => x.dataset.scanAct)).toEqual(['add']);
+    act(() => root?.unmount()); box.remove();
+    serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await click($('[data-scan-start]'));
+    expect($('[data-u7^="u7_6"]')).toBeTruthy();
+    await click($('[data-scan-pick] [data-scan-robot="r-b"]'));
+    expect([...box.querySelectorAll<HTMLElement>('[data-scan-next] [data-scan-act]')].map((x) => x.dataset.scanAct)).toEqual(['own', 'lease']);
+    expect(writes()).toEqual([]);
+  });
   it('층 추가 = 오른쪽 칸 한 곳(관리 「＋」 없음) · POST /buildings/{id}/floors', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));
     await toPick();
