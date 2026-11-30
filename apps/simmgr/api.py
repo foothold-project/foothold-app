@@ -107,10 +107,10 @@ def create_app(settings, launcher=None):
                 if any(item['id'] == world for item in items):
                     continue
                 items.append(dict(id=world, name='연결 건물' if world == 'v5_building' else w.name,
-                    description=w.description,
+                    description=w.description, env=C.SIM_WORLD_ENVS.get(world, 'site'),
                     spawn_floor_ids=[f for f in floors if world + '/' + f in settings.worlds]))
             else:
-                items.append(dict(id=w.id, name=w.name, description=w.description))
+                items.append(dict(id=w.id, name=w.name, description=w.description, env=C.SIM_WORLD_ENVS.get(world, 'site')))
         return dict(worlds=items,
                     slots=[rid for rid, slot in settings.slots.items() if slot.org_id == org_id],
                     max_robots=1 if manager.launcher.real else settings.max_robots,

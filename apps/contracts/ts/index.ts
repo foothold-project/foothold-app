@@ -4667,6 +4667,7 @@ export interface SimWorld {
   id: string;
   name: string;
   description: string;
+  env?: "site" | "empty" | "obstacles";
 }
 
 export interface SimWorldFloor {
