@@ -1,7 +1,7 @@
 // W69 · 팀장 12:59: 깊이 색 한 계열(가까움 밝은 주황 → 멂 어두운 남색 · 모름 투명) · 고르게 · 겹쳐 보기 경계선 · 가장 가까운 곳 셈 · 범례 숫자
 // 옛 판(W58): RdYlBu(가까움 따뜻 → 멂 차가움 파랑) · 모름 옅은 회색 반투명 · 3 × 3 평균
 import { describe, expect, it } from 'vitest';
-import { DEPTH_GRADIENT, DEPTH_STOPS, HOLE_FRAC, LUT, OVER_FULL_M, OVER_LINE_A, OVER_MAX, OVER_NEAR_M, featherOf, UNKNOWN_RGBA, depthField, depthM, depthT, nearest, paint, recolor, shade, turbo } from '../depthcolor';
+import { DEPTH_GRADIENT, DEPTH_STOPS, HOLE_FRAC, LUT, OVER_FULL_M, OVER_MAX, OVER_NEAR_M, featherOf, UNKNOWN_RGBA, depthField, depthM, depthT, nearest, paint, recolor, shade, turbo } from '../depthcolor';
 
 const lum = (i: number) => 0.2126 * LUT[i * 3] + 0.7152 * LUT[i * 3 + 1] + 0.0722 * LUT[i * 3 + 2];
 /** 서버(convert.py)처럼 거리(m) 판을 TURBO 역방향 RGBA 로 · 0 = 모름(검정) */
@@ -69,23 +69,22 @@ describe('깊이 색(W69)', () => {
     expect(farMax).toBe(0);
   });
 
-  it('겹쳐 보기는 옅게(리더 14:18): 최대 투명도 0.4 이하 · 1.5 m 0 → 0.3 m 최대로 부드럽게 · 0.5 m 를 지나는 자리만 가는 밝은 선 · 색은 한 가지(분홍 띠 없음)', () => {
-    expect(OVER_MAX).toBeLessThanOrEqual(Math.round(0.4 * 255)); expect(OVER_MAX).toBeGreaterThanOrEqual(Math.round(0.35 * 255)); expect(OVER_FULL_M).toBe(0.3);
+  it('겹쳐 보기는 힌트만(리더 14:18 · 조정 14:30): 최대 투명도 0.22 안팎 · 1.5 m 0 → 0.3 m 최대 · 1.5 m 쪽에서 빨리 0(smoothstep 제곱) · 선 · 윤곽 없음 · 색은 한 가지(분홍 띠 없음)', () => {
+    expect(OVER_MAX).toBeLessThanOrEqual(Math.round(0.24 * 255)); expect(OVER_MAX).toBeGreaterThanOrEqual(Math.round(0.2 * 255)); expect(OVER_FULL_M).toBe(0.3);
     const ms = [0.25, 0.3, 0.45, 0.7, 1.0, 1.3, 1.45, 1.6];
     const f = depthField(turboImg(80, 20, (x) => ms[Math.min(7, x / 10 | 0)]));
     const out = new Uint8ClampedArray(80 * 20 * 4); paint(f, out, true, [0.2, 5]);
     const px = (x: number, y = 10) => [...out.slice((y * 80 + x) * 4, (y * 80 + x) * 4 + 4)];
     const al = ms.map((_, i) => px(i * 10 + 5)[3]);
-    expect(al[0]).toBeGreaterThan(OVER_MAX - 3); expect(al[1]).toBeGreaterThan(OVER_MAX - 6);
-    for (let i = 2; i < 8; i++) expect(al[i]).toBeLessThan(al[i - 1]);
-    expect(al[6]).toBeLessThan(6); expect(al[7]).toBe(0);
-    // 0.45 → 0.7 m 사이(x 30 언저리)에 선 · 다른 곳 투명도는 OVER_MAX 이하 · 칠한 색은 선 빼고 모두 같음
-    let line = 0; const cols = new Set<string>();
-    for (let y = 0; y < 20; y++) for (let x = 0; x < 80; x++) { const p = px(x, y); if (p[3] > OVER_MAX + 1) { line++; expect(p[3]).toBeLessThanOrEqual(OVER_LINE_A); expect(Math.abs(x - 30)).toBeLessThanOrEqual(3); } else if (p[3] > 0) cols.add(p.slice(0, 3).join()); }
-    expect(line).toBeGreaterThanOrEqual(20); expect(line).toBeLessThanOrEqual(20 * 2); expect(cols.size).toBe(1);
-    // 모름 테두리(0.4 m 옆 큰 빈 곳 · 그 사이 0.7 m 번짐 두 줄)를 따라서는 선이 생기지 않음(02f15596 사진의 왼쪽 들쭉날쭉 선)
-    const g = depthField(turboImg(40, 20, (x) => (x < 18 ? 0.4 : x < 20 ? 0.7 : 0))), o2 = new Uint8ClampedArray(40 * 20 * 4); paint(g, o2, true, [0.2, 5]);
-    for (let i = 0; i < 40 * 20; i++) expect(o2[i * 4 + 3]).toBeLessThanOrEqual(OVER_MAX + 1);
+    expect(al[0]).toBeGreaterThan(OVER_MAX - 3); expect(al[1]).toBeGreaterThan(OVER_MAX - 4);
+    for (let i = 2; i < 5; i++) expect(al[i]).toBeLessThan(al[i - 1]);
+    for (let i = 5; i < 8; i++) expect(al[i]).toBeLessThanOrEqual(al[i - 1]);
+    expect(al[3]).toBeLessThan(OVER_MAX * 0.6); expect(al[4]).toBeLessThan(OVER_MAX * 0.2);   // 0.7 m · 1.0 m 는 이미 옅음
+    expect(al[6]).toBeLessThan(2); expect(al[7]).toBe(0);
+    // 0.5 m 언저리(x 30)에도 다른 곳에도 상한을 넘는 밝은 선 없음 · 칠한 색은 모두 같음
+    const cols = new Set<string>();
+    for (let y = 0; y < 20; y++) for (let x = 0; x < 80; x++) { const p = px(x, y); expect(p[3]).toBeLessThanOrEqual(OVER_MAX + 1); if (p[3] > 0) cols.add(p.slice(0, 3).join()); }
+    expect(cols.size).toBe(1);
   });
 
   it('모름 테두리 깃털 폭: 받은 160 · 320 폭 모두 화면(깊이 칸 약 612 px)에서 12 ~ 24 px 에 걸쳐 녹음(10 ~ 90 %) · 투명도 줄어드는 쪽으로만', () => {
