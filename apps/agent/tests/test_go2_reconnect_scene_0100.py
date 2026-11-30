@@ -172,3 +172,39 @@ def test_scene_approval_withdrawn_while_driving_still_latches(monkeypatch):
     rig.run(5)
     assert rig.gate.active is None and rig.session.core.latch
     assert rig.session.core.latch_cause == 'approval_revoked'
+
+
+def test_scene_drive_link_timeout_quiet_stop_stands_without_latch():
+    """02:05 목표점 하위 작업이 찾은 길: 서버 연결을 LINK_TIMEOUT 3 초 잃으면 sink.automatic_stop_allowed 가 조용히
+    세우고 (_hold), 정지 실측 (stop_requested) 이 Core 를 robot_stop 으로 잠가 이어 가기를 끝냈다 (손 조종만으로 재현).
+    끊김 → 서기 · 잠금 없음 (보고) → 재연결 뒤 손 뗌 한 번에 막대가 바로 먹는다."""
+    from test_go2_input_gap import server_moving
+    now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    sent = []
+    emit = client._emit
+    def recording(effects):
+        sent.extend(m for m in effects.messages if m.get('t') in ('hello', 'state'))
+        return emit(effects)
+    client._emit = recording
+    for _ in range(70):   # 서버 프레임 없이 3.5 s (실측 · tick · 출력 작업자는 계속)
+        now.value += .05
+        measured()
+        client._emit(session.tick())
+        sink.drain()
+        sink.check_watchdog()
+    assert session.link_lost and normal.calls[-1] in (('Move', ZERO), ('StopMove', ()))
+    client._emit(session.connect())
+    frame('lease', lease_id='fake-lease', holder_type='USER')
+    for _ in range(10):
+        now.value += .05
+        measured()
+        client._emit(session.tick())
+        sink.drain()
+        sink.check_watchdog()
+    assert not session.core.latch and not sink.latched
+    frame('cmd', seq=10, lease_id='fake-lease', axes=[0., 0., 0.])
+    frame('cmd', seq=11, lease_id='fake-lease', axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0
+    assert never_latched(sent)

@@ -29,8 +29,11 @@ BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
 # 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
 # feedback_lost 는 넣지 않는다 (검토 C1): 넘어짐 · 기울기 · 상태 끊김 같은 실제 상태 이상이 재연결로 풀리지 않게.
 # agent_connected · agent_disconnected · agent_silent: 서버가 연결이 바뀌거나 끊겨 보낸 원인 (사람 STOP 아님, mai 12/01 01:36).
+# robot_stop: 끊김으로 출력이 조용히 선 (sink.automatic_stop_allowed · _hold) 정지 실측의 메아리 (12/01 02:05). 이어 가기를
+# 기다리는 동안만 뜻이 있다 (reconnect_watch). SDK 멈춤 · 출력 고장은 세션의 output stalled 로 따로 끝낸다.
 RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport_closed', 'shutdown',
-                                   'approval_replaced', 'agent_connected', 'agent_disconnected', 'agent_silent'})
+                                   'approval_replaced', 'agent_connected', 'agent_disconnected', 'agent_silent',
+                                   'robot_stop'})
 
 
 class _SafetyLog:
