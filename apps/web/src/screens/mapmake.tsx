@@ -26,13 +26,15 @@ export const MADE = '로봇으로 만든 지도와 시뮬 지형을 만들었습
 export const SLOW_TEXT = '로봇 프로그램이 새 지도 기능을 아직 지원하지 않을 수 있습니다(로봇 프로그램 업데이트 필요).';
 export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확인 안 됨. 시뮬 지형은 만들지 않았고, 이 지도는 승인을 기다립니다.';
 
-/** 이 사람이 지도를 만들 수 있는 로봇 = 내가 담당 운영자인 실기 로봇(총괄·남의 로봇은 서버도 403 MAPPING_OWNER_ONLY) */
-export const makers = (u: User, robots: Robot[]) => (u.role === 'OPERATOR' ? robots.filter((r) => r.owner === u.id && !r.sim) : []);
+/** 지도를 스캔할 수 있는 로봇 = 실기 전부(총괄 · 운영자 모두, 담당과 무관 · 서버 2348eab9). 연결 · 임무 없음 · 다른 스캔 없음은 서버가 409 로 가른다 */
+export const makers = (u: User, robots: Robot[]) => (u.role === 'OPERATOR' || u.role === 'ORG_ADMIN' ? robots.filter((r) => !r.sim) : []);
 
 export const failText = (p: MappingProgress) => (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.');
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
-  MAPPING_OWNER_ONLY: '지도 스캔은 이 로봇의 담당 운영자만 할 수 있습니다. 담당 운영자 계정으로 하세요.',
+  RUN_ACTIVE: '임무 중인 로봇은 스캔할 수 없습니다',
+  MAPPING_ACTIVE: '이 로봇은 이미 스캔 중입니다',
+  MAPPING_REAL_ONLY: '실기 로봇만 스캔할 수 있습니다',
   MAPPING_STATE_CONFLICT: '지금은 스캔 중이 아니라 멈추거나 이어 할 수 없습니다. 화면을 다시 받았습니다.',
   MAPPING_PAUSE_UNSUPPORTED: '이 로봇의 지도 방식은 잠시 멈춤을 지원하지 않습니다. 끝내거나 취소하세요.',
 };
@@ -162,7 +164,7 @@ export function MapBox({ robot, p, link, given, fill }: { robot: string; p: Mapp
 export function useMakeMap({ floor, user, robots, places, cancel, made, approved, list }: { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void;
   approved: string | null; list: MapVersion[] | null }) {
   const mine = makers(user, robots);
-  const [rid, setRid] = useState(() => (mine.find((r) => r.online) ?? mine[0])?.id ?? ''), robot = mine.find((r) => r.id === rid);
+  const [rid, setRid] = useState(() => (mine.find((r) => r.online && r.owner === user.id) ?? mine.find((r) => r.online) ?? mine[0])?.id ?? ''), robot = mine.find((r) => r.id === rid);
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Msg>(null), [poll, setPoll] = useState(''), [ask, setAsk] = useState(false), [stale, setStale] = useState(false);
   const [link, setLink] = useState(0), lost = useRef(false);   // 조회가 끊겼다 이어지면 link+1 — 3D 칸을 처음부터 다시 받는다(slammap)

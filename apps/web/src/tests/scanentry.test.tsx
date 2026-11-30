@@ -152,27 +152,20 @@ describe('폰 로봇 연결 화면 ⋯ · 지도 스캔 (u14_2 입구)', () => {
     expect(slamGets('r-b').length).toBeGreaterThan(0);
   });
 
-  it('담당 실기가 없으면(총괄 · 남의 로봇) 스캔 칸에 막는 글 대신 다음 일 단추(W70): 총괄 = 담당 정하기 · 내 로봇 없음 = 로봇 연결', async () => {
-    for (const [me, act0] of [[KIM, 'assign'], [PARK, 'add']] as const) {
+  it('담당이 아니어도(총괄 · 담당 없는 운영자) 실기면 스캔 칸이 바로 그 로봇으로(서버 2348eab9 · W70)', async () => {
+    for (const me of [KIM, PARK]) {
       serve(signedIn(me, [RA]));
       await open('#/drive');
       expect($('[data-scan-no]', more())).toBeNull();
       await click(btn('지도 스캔', more()));
-      const n = $('[data-scan-next]')!;
-      expect(n.querySelector(`[data-scan-act="${act0}"]`)!.getAttribute('href')).toBe('#/drive');
-      expect(n.textContent).not.toContain(SCAN_NO);
-      expect(slamGets('r-a')).toHaveLength(0);
+      expect($('[data-scan-next]')).toBeNull();
+      expect(slamGets('r-a').length).toBeGreaterThan(0);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('운영자 · 남의 로봇: 「담당 넘겨받기」 = 조종권 요청 «계속»(PERMANENT) · 「조종권 요청」 = 기간 창(이미 있는 rt 길)', async () => {
-    const { rt } = await import('../rt'), { scanNext } = await import('../screens/scanentry'), { toRobot } = await import('../fake');
-    const req = vi.spyOn(rt, 'request').mockImplementation(() => {}), ask = vi.spyOn(rt, 'askDuration').mockImplementation(() => {});
-    const n = scanNext(PARK as never, toRobot(RA as never));
-    expect(n.acts.map((x) => x.k)).toEqual(['own', 'lease']);
-    n.acts[0].go!(); n.acts[1].go!();
-    expect(req).toHaveBeenCalledWith('r-a', 'PERMANENT'); expect(ask).toHaveBeenCalledWith('r-a');
-    vi.restoreAllMocks();
+  it('다음 일: 실기가 없으면 로봇 연결 하나(막는 글 대신)', async () => {
+    const { scanNext } = await import('../screens/scanentry');
+    expect(scanNext(null)).toEqual({ why: '스캔할 실기 로봇이 없습니다', acts: [{ k: 'add', label: '로봇 연결', href: '#/drive' }] });
   });
 
   it('기록으로 가면 스캔 화면은 내려간다', async () => {
@@ -223,11 +216,12 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([['/robots/r-a/slam/cancel', { session_id: SID }]]);
   });
 
-  it('남의 로봇을 조종 중이면 ⋯ 지도 스캔 → 조종 화면 위 다음 일 칸(막는 글 없음)', async () => {
+  it('남의 로봇을 조종 중이어도 ⋯ 지도 스캔 → 조종 화면 위 그 로봇 스캔 겹(담당 무관 · 서버 2348eab9)', async () => {
     serve(signedIn(KIM, [ON]));
     await open('#/drive/r-a');
     expect($('[data-scan-no]', more())).toBeNull();
     await click(btn('지도 스캔', more()));
-    expect($('[data-scan-next] [data-scan-act="assign"]')).toBeTruthy();
+    expect($('[data-scan-next]')).toBeNull();
+    expect(btn('스캔 시작')).toBeTruthy();
   });
 });

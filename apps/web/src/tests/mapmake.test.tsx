@@ -418,12 +418,12 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     let j: MappingPostJob = job(sid, { state: 'FAILED', stage: 'GLIM', error_code: 'GLIM_FAILED', reason: 'GLIM 이 멈춤' }), n = 0;
     serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
       [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
-      [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(403, 'MAPPING_OWNER_ONLY', 'owner only') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
+      [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(409, 'MAPPING_ACTIVE', 'mapping active') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
     }));
     await open(); await openMake(); await flush();
     expect($('[data-post-fail]')!.textContent).toBe('지도 다듬기에 실패했습니다 · GLIM 이 멈춤. 로봇으로 받은 지도는 남아 있습니다.');
     await click($('[data-post-retry]'));
-    expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_ACTIVE);
     await click($('[data-post-retry]'));
     expect(posts().map((c) => c.path)).toEqual([`/robots/r-a/slam/${sid}/post/retry`, `/robots/r-a/slam/${sid}/post/retry`]);
     await flush();
@@ -439,24 +439,24 @@ describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 
   it('403 한 번 = 바로 멈추고 쉬운 글(다시 묻지 않음)', async () => {
     const sid = S(1);
     serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
-      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다') }));
     await open(); await openMake(); await flush();
     expect(postGets(sid)).toBe(1);
     await wait(2200); await flush();
     expect(postGets(sid)).toBe(1);
-    expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+    expect(box.textContent).toContain(postStop('권한이 없습니다'));
   });
   it('[Codex 51637300 P2] 로봇 A 후처리 403 글은 로봇 B 로 바꾸면 따라가지 않음', async () => {
     const sid = S(9), B = { ...robot(true), id: 'r-b', name: 'Go2-B' };
     serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
       'GET /robots': { status: 200, body: { items: [robot(true), B], next_cursor: null } }, 'GET /robots/r-b': { status: 200, body: B },
       'GET /robots/r-b/slam': { status: 200, body: null },
-      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다') }));
     await open(); await openMake(); await flush();
-    expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+    expect(box.textContent).toContain(postStop('권한이 없습니다'));
     await click(dlg().querySelector('[data-chip="robot"][role="button"]'));   // 머리줄 로봇 칩 = 고르기 다시(W70)
     await click($('[data-scan-robot="r-b"]')); await wait(50); await flush();
-    expect(box.textContent).not.toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
+    expect(box.textContent).not.toContain(postStop('권한이 없습니다'));
   });
   it(`500 이 이어지면 ${POST_BACKOFF_MS.join(' · ')} ms 뒤 세 번만 더 묻고 멈춤 · 글`, async () => {
     const sid = S(2);
@@ -528,14 +528,17 @@ describe('A1 잠시 멈춤 · 이어 하기 · 서버 거절 쉬운 글', () => 
     await wait(1100); await flush();
     expect(off(btn('잠시 멈춤', dlg()))).toBe(false);   // 켜는 중도 서버가 받음(MAPPING.md)
     expect(actFail({ code: 'MAPPING_PAUSE_UNSUPPORTED', message: 'x', status: 409 } as never)).toBe(MAKE_FAIL.MAPPING_PAUSE_UNSUPPORTED);
-    expect(actFail({ code: 'MAPPING_OWNER_ONLY', message: 'x', status: 403 } as never)).toBe('지도 스캔은 이 로봇의 담당 운영자만 할 수 있습니다. 담당 운영자 계정으로 하세요.');
+    expect(actFail({ code: 'RUN_ACTIVE', message: 'x', status: 409 } as never)).toBe('임무 중인 로봇은 스캔할 수 없습니다');
+    expect(actFail({ code: 'MAPPING_REAL_ONLY', message: 'x', status: 409 } as never)).toBe('실기 로봇만 스캔할 수 있습니다');
+    expect(actFail({ code: 'MAPPING_ACTIVE', message: 'x', status: 409 } as never)).toBe('이 로봇은 이미 스캔 중입니다');
+    expect(actFail({ code: 'ROBOT_OFFLINE', message: 'x', status: 409 } as never)).toBe('로봇이 연결되어 있지 않습니다.');
   });
-  it('시작이 403 MAPPING_OWNER_ONLY 로 거절되면 서버 글 대신 쉬운 글', async () => {
-    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
+  it('시작이 409 RUN_ACTIVE(임무 중)로 거절되면 서버 글 대신 쉬운 글 한 줄', async () => {
+    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(409, 'RUN_ACTIVE', 'run active') }));
     await open(); await live(true); await openMake();
     await click(btn('스캔 시작', dlg()));
-    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
-    expect(dlg().textContent).not.toContain('owner only');
+    expect(dlg().textContent).toContain('임무 중인 로봇은 스캔할 수 없습니다');
+    expect(dlg().textContent).not.toContain('run active');
   });
 });
 
@@ -630,33 +633,29 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     expect(dlg().textContent).toContain('폰 조종 화면으로');
   });
 
-  it('로봇 고르기: 실기 여럿이면 화면 안 고르기 칸(연결 · 임무 없음 위 · 담당 · 연결 글) · 남의 로봇 = 막는 글 대신 담당 넘겨받기 · 조종권 요청', async () => {
-    const B = { ...robot(true), id: 'r-b', name: 'Go2-B', current_run: { id: 'run1', status: 'MOVING', scenario_name: '순찰', progress: { done: 1, total: 3 }, assignment_id: null, scenario_version_id: null } };
-    const C = { ...robot(true), id: 'r-c', name: 'Go2-C', owner: { id: PARK.id, display_name: PARK.display_name } };
+  it('로봇 고르기: 실기 여럿이면 화면 안 고르기 칸(연결 · 임무 없음 위 · 담당 · 연결 글) · 남의 로봇도 고르면 그 로봇으로 스캔 시작(서버 2348eab9)', async () => {
+    const B = { ...robot(true), id: 'r-b', name: 'Go2-B', current_run: { id: 'run1', status: 'MOVING', scenario_name: '순찰', progress: { done: 1, total: 3 }, started_at: '2026-11-30T00:00:00Z' } };
+    const C = { ...robot(true), id: 'r-c', name: 'Go2-C', owner: { id: PARK.id, display_name: PARK.display_name }, lease_actions: 'request' };
     const D = { ...robot(false), id: 'r-d', name: 'Go2-D' };
     serve(signedIn(LEE, true, () => null, { 'GET /robots': { status: 200, body: { items: [D, B, robot(true), C], next_cursor: null } },
-      'GET /robots/r-b/slam': { status: 200, body: null }, 'GET /robots/r-c/slam': { status: 200, body: null }, 'GET /robots/r-d/slam': { status: 200, body: null } }));
+      'GET /robots/r-b/slam': { status: 200, body: null }, 'GET /robots/r-c/slam': { status: 200, body: null }, 'GET /robots/r-d/slam': { status: 200, body: null },
+      'POST /robots/r-c/slam/start': { status: 202, body: { ...prog('STARTING', { voxels: null, odom: null }), floor_id: 'f2' } } }));
     await open(); await live(true);
-    act(() => { FakeWS.last.recv(state('r-b', { connection: 'ONLINE' })); }); await flush();   // 연결은 실시간 상태로(내 로봇만 구독)
+    act(() => { FakeWS.last.recv(state('r-b', { connection: 'ONLINE' })); FakeWS.last.recv(state('r-d', { connection: 'OFFLINE' })); }); await flush();   // 연결은 실시간 상태로(내 로봇만 구독)
     await openMake();
     const rows = [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
-    // 연결 · 비어 있음 → 연결 · 임무 중 → 연결 안 됨(같은 칸이면 내 담당 먼저). 남의 로봇 r-c 는 이 화면 목록에서 연결 안 됨으로 옴
-    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-d', 'r-c']);
-    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '연결 안 됨', '연결 안 됨']);
-    expect(rows[0].textContent).toContain('내 담당'); expect(rows[3].textContent).toContain('박운영 담당');
+    // 연결 · 비어 있음 → 임무 중 → 연결 모름(남의 로봇 · 구독 밖, 연결 글 없음) → 연결 안 됨
+    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-c', 'r-d']);
+    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '', '연결 안 됨']);
+    expect(rows[0].textContent).toContain('내 담당'); expect(rows[2].textContent).toContain('박운영 담당');
     expect(off(btn('스캔 시작', dlg()))).toBe(true);   // 고르기 전엔 시작 안 됨
-    const { rt } = await import('../rt');
-    const ask = vi.spyOn(rt, 'askDuration').mockImplementation(() => {}), req = vi.spyOn(rt, 'request').mockImplementation(() => {});
-    await click(rows[3]);
-    const n = $('[data-scan-next]')!;
-    expect(n.textContent).toContain('Go2-C');
-    await click(n.querySelector('[data-scan-act="own"]')); expect(req).toHaveBeenCalledWith('r-c', 'PERMANENT');
-    await click(n.querySelector('[data-scan-act="lease"]')); expect(ask).toHaveBeenCalledWith('r-c');
-    expect(off(btn('스캔 시작', dlg()))).toBe(true);
-    await click($('[data-scan-repick]')); await click($('[data-scan-pick] [data-scan-robot="r-a"]'));
+    await click(rows[2]);
     expect($('[data-scan-next]')).toBeNull();
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toContain('Go2-C');
+    expect($('[data-scan-lease]')).toBeTruthy();   // 조종은 조종권 요청으로(스캔 권한과 따로)
     expect(off(btn('스캔 시작', dlg()))).toBe(false);
-    expect(posts()).toEqual([]);
+    await click(btn('스캔 시작', dlg()));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/robots/r-c/slam/start']);
   });
 
   it('CSS: 고르기 · 다음 일 칸은 지도 칸 가운데 · 조이스틱은 조종권 전 흐림 · 정지는 오른쪽 줄 맨 아래(margin-top auto)', () => {

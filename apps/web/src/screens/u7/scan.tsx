@@ -13,8 +13,8 @@ import { usePhone, useStopPress } from '../../App';
 import { GAITS } from '../../gait';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
-import { scanNext, scanRobotTags, scanRobots, useAskLine } from '../scanentry';
-import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, makers, meters, points, useMakeMap } from '../mapmake';
+import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
+import { BEFORE, GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
 import '../../proto/ui.pv.css';
@@ -92,18 +92,16 @@ type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cance
  *  place = null 이면(u7_1 「+ 지도 만들기」) 머리줄 층 칩에서 floors 중 하나를 고른다(pick) · 고르기 전에는 스캔 시작을 막는다 */
 export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: Args; place: Place | null; back: () => void; toList: () => void; floors?: Place[]; pick?: (floor: string) => void }) {
   const m = useMakeMap(a), { p, robot, busy, act } = m;
-  // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 내 담당이 하나면 고르기 없이 그 로봇.
-  // 남의 로봇(other)을 고르면 스캔 대신 다음 일 단추(담당 넘겨받기 · 조종권 요청 · 담당 정하기)
+  // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
+  // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
   const phone = usePhone(), pool = useMemo(() => scanRobots(a.user, a.robots), [a.user, a.robots]);
-  const [other, setOther] = useState<Robot | null>(null), [picking, setPicking] = useState(() => makers(a.user, a.robots).length !== 1);
-  const [ch, setCh] = useState<DriveCh>('rgb'), [say, setSay] = useState(''), askLine = useAskLine(other?.id ?? '');
-  const cur = other ?? robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
+  const [picking, setPicking] = useState(() => pool.length > 1 && pool.filter((r) => r.owner === a.user.id).length !== 1);
+  const [ch, setCh] = useState<DriveCh>('rgb'), [say, setSay] = useState('');
+  const cur = robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
   const pickShown = picking && pool.length > 0 && !m.open && !p;
-  const nextFor = !pickShown && !m.open && (other || !m.mine.length) ? scanNext(a.user, other ?? null) : null;
+  const nextFor = !pickShown && !m.open && !m.mine.length ? scanNext(null) : null;
   const choose = (r: Robot) => {
     setPicking(false); setSay('');
-    if (!m.mine.some((x) => x.id === r.id)) return setOther(r);
-    setOther(null);
     if (r.id !== m.rid) { m.setRid(r.id); m.setProg(undefined); m.setMsg(null); m.setStale(false); }
   };
   const dr = cur && !phone ? (canDrive({ user: a.user, phone }, cur) ? 'drive' : 'view') : null;
@@ -131,7 +129,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `«${m.elsewhere.building.name} ${m.elsewhere.floor.name}»` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
     [!!m.got, 'received', RECEIVED_TEXT, false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
-    [!!robot && !robot.online && !st, 'offline', '로봇이 연결되어 있지 않습니다.', true],
+    [!!robot && scanOff(robot) && !st, 'offline', '로봇이 연결되어 있지 않습니다.', true],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
     [st === 'STARTING', 'starting', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
@@ -224,7 +222,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <small>지도 만들 층</small></span>}
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
         onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
-        <small>{cur && !cur.online ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
+        <small>{cur && scanOff(cur) ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
       {gait && chip('mode', I.mode, mode, '모드')}
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', 'Point-LIO', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
@@ -241,16 +239,15 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r);
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={cur?.id === r.id} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
-            <Ic d={I.robot} s={18} /><b>{r.name}</b><span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span><span className="tag">{own}</span></div>; })}
+            <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
       </div>}
       {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>
-        <span className="ttl" style={{ fontSize: '18px' }}>{other?.name ?? '지도 스캔'}</span>
+        <span className="ttl" style={{ fontSize: '18px' }}>지도 스캔</span>
         <span className="mu2" style={{ fontSize: '14px', fontWeight: '600' }} data-scan-why>{nextFor.why}</span>
-        {askLine && <span role="status" style={{ fontSize: '13px' }} data-scan-ask>{askLine}</span>}
         <div className="row" style={{ gap: '10px', flexWrap: 'wrap' }}>
           {nextFor.acts.map((x) => (x.href ? <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>
-            : <div key={x.k} className={x.k === 'own' ? 'btnp' : 'btns'} role="button" tabIndex={0} data-scan-act={x.k} onClick={x.go} onKeyDown={(e) => { if (e.key === 'Enter') x.go?.(); }}>{x.label}</div>))}
-          {pool.length > 1 && <div className="btns" role="button" tabIndex={0} data-scan-repick onClick={() => setPicking(true)}>다른 로봇</div>}</div>
+            : <div key={x.k} className="btnp" role="button" tabIndex={0} data-scan-act={x.k} onClick={x.go} onKeyDown={(e) => { if (e.key === 'Enter') x.go?.(); }}>{x.label}</div>))}
+</div>
       </div>}
     </div>
     <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }}>
@@ -267,7 +264,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     </div>
     <div className="rcol">
       {m.open && !m.here ? null : !st
-        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot?.online || m.prog === undefined || !!other || pickShown })
+        ? rbtn('start', I.ok, '스캔 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) || m.prog === undefined || pickShown })
         : <>{/* A1 잠시 멈춤 · 이어 하기(POST slam/pause · resume · 진행 paused) · 스캔 중(STARTING · RUNNING · UNKNOWN)만 */}
           {p?.paused ? rbtn('resume', I.play, '이어 하기', () => act('resume'), { pri: true, off: !PAUSABLE.has(st ?? '') })
             : rbtn('pause', I.pause, '잠시 멈춤', () => act('pause'), { off: !PAUSABLE.has(st ?? '') })}

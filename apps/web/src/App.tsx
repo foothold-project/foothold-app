@@ -613,7 +613,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // PC 설정(시안 u9) = 무대(.proto) 바로 아래 1920 × 1080 화면. 옛 틀(.fh-main 여백 16 · 스크롤 · 머리줄 아래로 밀림)에 넣지 않는다
   const bare = !phone && tab === 'settings' && !simOpen;
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
-        : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={pool} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2)
+        : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
         : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} />
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />

@@ -255,7 +255,7 @@ export const api = {
   zoneGrid: (id: string, cursor: number, cancel?: AbortSignal) => call<ZoneGrid>('GET', `/map-versions/${encodeURIComponent(id)}/zone-grid?cursor=${cursor}&limit=20000`, undefined, { cancel, ms: MAP_READ_MS }),
   /** 실기 3D 지도 판 → 그 지도에서 나온 시뮬 쪽 판 */
   simTwin: (id: string, cancel?: AbortSignal) => call<SimTwin>('GET', `/map-versions/${encodeURIComponent(id)}/simulation-twin`, undefined, { cancel, ms: 10_000 }),
-  /** 로봇으로 지도 만들기(apps/server/MAPPING.md) — 담당 운영자만(남은 403 MAPPING_OWNER_ONLY). 진행은 1초마다 slam() 으로(없으면 null) */
+  /** 로봇으로 지도 만들기(apps/server/MAPPING.md) — 총괄 · 운영자, 실기 어느 것이나(연결 · 임무 없음 · 다른 스캔 없음, 아니면 409). 진행은 1초마다 slam() 으로(없으면 null) */
   slam: (robot: string, cancel?: AbortSignal) => call<MappingProgress | null>('GET', `/robots/${encodeURIComponent(robot)}/slam`, undefined, { cancel, ms: 10_000 }),
   slamDo: (robot: string, op: 'start' | 'save' | 'cancel' | 'pause' | 'resume', body: MappingStart | { session_id: string }, cancel?: AbortSignal) =>
     call<MappingProgress>('POST', `/robots/${encodeURIComponent(robot)}/slam/${op}`, body, { cancel, ms: 20_000 }),

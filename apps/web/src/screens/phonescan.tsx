@@ -19,7 +19,7 @@ import { useTheme } from '../theme';
 import type { Place } from './maps';
 import { actFail, clock, failText, makers, meters, points } from './mapmake';
 import { SlamGrid, useSlamLive } from './slammap';
-import { ScanNextDlg, scanAfterOpen } from './scanentry';
+import { ScanNextDlg, scanAfterOpen, scanOff } from './scanentry';
 
 /** 조회를 이어가는 상태(그 밖 = 끝남) · 진행 화면을 여는 상태 */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
@@ -111,8 +111,8 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
   const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}
     {mine && robot.online && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
     {close && <SideBtn ic={BACK} text="닫기" onClick={close} data-scan-close />}</>;
-  // 권한 없음 = 막는 글 대신 다음 일 단추(담당 넘겨받기 · 조종권 요청 · 담당 정하기)
-  if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg user={user} robot={robot} close={over ? close : undefined} /></ScanFrame>;
+  // 실기가 아님 = 막는 글 대신 다음 일 단추(로봇 연결)
+  if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p ? WALK.filter(([k]) => ok(p[k])) : [];
   const said = prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
   const end = p && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
@@ -140,9 +140,9 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
       <label className="u142-field"><span>층</span>
         <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
           {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x)}</option>)}</select></label>
-      {!robot.online && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
+      {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
       <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
-        <button type="button" className="dpri" disabled={busy || !robot.online || !floor} onClick={() => act('start')}>스캔 시작</button></div>
+        <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} onClick={() => act('start')}>스캔 시작</button></div>
     </div>}
   </ScanFrame>;
 }

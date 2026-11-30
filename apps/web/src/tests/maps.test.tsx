@@ -2665,7 +2665,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     await click($('[data-scan-start]'));
     expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(writes()).toEqual([]);
   });
-  it('지도 스캔: 담당 로봇 없는 운영자도 바로 스캔 화면 · 막는 글 대신 다음 할 일 단추(로봇 연결 · 담당 넘겨받기 · 조종권 요청, W70)', async () => {
+  it('지도 스캔: 담당 로봇 없는 운영자도 바로 스캔 화면 · 실기가 없으면 다음 할 일(로봇 연결) · 남의 연결된 실기면 그 로봇으로 시작 POST(서버 2348eab9 · W70)', async () => {
     const PARK: User = { ...LEE, id: 'o2', username: 'park', display_name: '박운영', robot_ids: [] };
     serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [], next_cursor: null } } }));
     await toPick(); await click($('[data-floor-row="f2"]'));
@@ -2673,13 +2673,17 @@ describe('W60 오른쪽 칸 흐름', () => {
     expect($('[data-u7^="u7_6"]')).toBeTruthy();
     expect([...box.querySelectorAll<HTMLElement>('[data-scan-next] [data-scan-act]')].map((x) => x.dataset.scanAct)).toEqual(['add']);
     act(() => root?.unmount()); box.remove();
-    serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } } }));
+    const B = { ...RB, connection: 'ONLINE' as const };
+    serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [B], next_cursor: null } }, 'GET /robots/r-b/slam': { status: 200, body: null },
+      'POST /robots/r-b/slam/start': { status: 202, body: { session_id: 's1', floor_id: 'f2', status: 'STARTING', source: 'point_lio' } } }));
     await toPick(); await click($('[data-floor-row="f2"]'));
     await click($('[data-scan-start]'));
     expect($('[data-u7^="u7_6"]')).toBeTruthy();
-    await click($('[data-scan-pick] [data-scan-robot="r-b"]'));
-    expect([...box.querySelectorAll<HTMLElement>('[data-scan-next] [data-scan-act]')].map((x) => x.dataset.scanAct)).toEqual(['own', 'lease']);
-    expect(writes()).toEqual([]);
+    expect($('[data-scan-next]')).toBeNull(); expect($('[data-scan-pick]')).toBeNull();   // 실기 하나 = 고르기 없이 그 로봇
+    const go = [...box.querySelectorAll<HTMLElement>('[data-u7^="u7_6"] [role=button], [data-u7^="u7_6"] button')].find((b) => b.textContent === '스캔 시작')!;
+    expect(go.getAttribute('aria-disabled')).not.toBe('true');
+    await click(go);
+    expect(writes()).toEqual(['POST /robots/r-b/slam/start']);
   });
   it('층 추가 = 오른쪽 칸 한 곳(관리 「＋」 없음) · POST /buildings/{id}/floors', async () => {
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));
