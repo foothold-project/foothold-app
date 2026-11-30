@@ -457,6 +457,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   useEffect(() => { if (mine && (off || stale.current)) { zero(); rt.release(r.id); } }, [off, mine]);
   useEffect(() => { if (link === 'lost' || link === 'denied') zero(SD_NOTE.link); }, [link]);
   useEffect(() => { if (l.stop) zero(stopNoteText.current); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
+  useEffect(() => { if (!mine) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
   useEffect(() => { if (l.notice) setAsked(null); }, [l.notice]);
   useEffect(() => {

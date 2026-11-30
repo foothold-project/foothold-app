@@ -88,6 +88,10 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
     expect(u1AppCss).toMatch(/@media \(max-height:409px\)\{\n\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}\n\}/);
     expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:500px\)\{\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px \+ env\(safe-area-inset-right,0px\)\)!important;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)!important\}\n\}/);
   });
+  it('W44 낮은 가로 폰: 오른쪽 열 단추 넷이면 높이 420 미만에서 모드 칸 접음(말하기가 「조종권 회수」 를 덮던 것 · 844×390) · 여러 줄 꼴', () => {
+    expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:419px\)\{\n\.u1d \.u1-col:has\(>:nth-child\(4\)\) \.u1-mode\{display:none\}\n\}/);
+    expect(u1AppCss).toContain('.u1d .u1-talk{bottom:94px}');   // 말하기 자리는 그대로(시안 정지 위)
+  });
   it('PC 로봇 탭 까닭 줄: 화면 글 11px 이상(무대 배율 --stage-s) · 한 줄 … · 큰 보기 두 줄 그대로', () => {
     expect(appSrc).toContain("['--stage-s' as string]: stage.s.toFixed(4)");
     expect(u4css).toContain('.u4 .ctl .keys .dwhy{max-width:100%;font-size:max(11px,calc(11px / var(--stage-s,1)));');
