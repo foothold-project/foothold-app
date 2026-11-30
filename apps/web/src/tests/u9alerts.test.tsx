@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { ENV_NONE, NAME_WHY, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
+import { ENV_NONE, NAME_WHY, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { CLIP_NOTE, clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -535,6 +535,11 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     await openSim({ worlds: [], slots: ['s1'] });
     expect($<HTMLButtonElement>('button[aria-label="지도"]', document)!.disabled).toBe(true);
     expect($('[role="status"]', document)!.textContent).toBe('선택할 수 있는 시뮬 지도가 없습니다.');
+    // 자리(GUARD 21:36): 왼쪽 설명 칸이 아니라 지도 칸 바로 아래 한 줄 · 한 번만
+    const why = [...document.querySelectorAll('[data-u2] *, form *')].filter((e) => e.children.length === 0 && e.textContent === NO_MAPS);
+    expect(why.length).toBe(1); expect(why[0].matches('[data-sim-map-why]')).toBe(true);
+    expect(why[0].closest('.addf-field')!.querySelector('button[aria-label="지도"]')).not.toBeNull();
+    expect($('[data-sim-how]', document)!.closest('.addf-card')!.textContent).not.toContain(NO_MAPS);
   });
   it('세계 목록을 못 받으면 고르기 꺼짐 + 까닭 한 줄 · 다시 불러오기', async () => {
     await openSim(new ApiFail(503, 'SIM_MANAGER_UNAVAILABLE', '시뮬 관리자에 연결하지 못했습니다.'));
