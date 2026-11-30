@@ -92,6 +92,7 @@ class OnboardRuntime(MappingRuntime):
         self.tiles=Tiles()
         self.times={}
         self.last_odom=None
+        self.live_sample=None  # (received, x, y, yaw): Point-LIO pose for state.pose, no session needed
         self.final_received=False
         self.save_requested=None
         self.frozen=self.rebuild=None
@@ -193,6 +194,7 @@ class OnboardRuntime(MappingRuntime):
         for history in self.pose_histories.values():
             history.clear()
         self.rebuild=None
+        self.live_sample=None
         if self.core.session_id and self.core.status not in ('SAVED','CANCELLED'):
             self.phase,self.core.status='UNKNOWN','UNKNOWN'
 
@@ -332,6 +334,27 @@ class OnboardRuntime(MappingRuntime):
         self.command_id=frame['command_id']
         self.times['agent_received_at']=frame['_received_utc']
         self.next_report=float('-inf')
+
+    def note_live_pose(self,samples):
+        # Robot page location, independent of mapping sessions. Same frame/range
+        # checks as session input; a rejected sample only drops the display pose.
+        item=samples.get(self.live.odom_topic)
+        if item is None:
+            return
+        received,message=item
+        try:
+            _,_,body=self.live.decode_pose(message)
+        except (ValueError,AttributeError,TypeError,OverflowError):
+            self.live_sample=None
+            return
+        self.live_sample=received,body['x'],body['y'],body['yaw']
+
+    def live_pose(self):
+        """Fresh Point-LIO x/y/yaw in its own odom frame, else None (read from the WS loop)."""
+        sample=self.live_sample
+        if sample is None or not 0<=self.now()-sample[0]<=FRESH_SECONDS:
+            return None
+        return dict(x=sample[1],y=sample[2],yaw=sample[3])
 
     def problem(self,code,reason):
         self.phase,self.core.status='UNKNOWN','UNKNOWN'
@@ -681,6 +704,7 @@ class OnboardRuntime(MappingRuntime):
         if self.services.control_enabled():
             self.check_services_health()
         self.pointlio.update(samples)
+        self.note_live_pose(samples)
         for frame in commands:
             self.handle_command(frame)
         self.check_services_health()

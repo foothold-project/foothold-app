@@ -288,6 +288,12 @@ class GatedSession(DriveSession):
         value['field_gate'] = 'OPEN' if self.gate.allowed() else 'CLOSED'
         if self.gate.active is None:
             value['stop_ref'] = 0
+        # Point-LIO live pose (its own odom frame): x/y/yaw only. No floor or
+        # map version is claimed, so runs/zones never treat it as map-aligned.
+        live = getattr(getattr(getattr(self, 'mapping', None), 'onboard', None), 'live_pose', None)
+        pose = live() if live is not None else None
+        if pose is not None:
+            value['pose'] = {**value['pose'], **pose}
         return value
 
 
