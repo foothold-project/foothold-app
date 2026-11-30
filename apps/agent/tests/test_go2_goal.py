@@ -556,16 +556,23 @@ def test_server_link_loss_ends_the_goal_stands_and_waits_for_a_person(g):
     goal(g, 1., 5., goal_id='33333333-3333-4333-8333-333333333333', append=True)
     step(g, 20)
     assert g.session.core.out[0] > 0
-    lost_at, ended_at = g.now.value, None
+    lost_at, ended_at, heard, gen = g.now.value, None, g.session.last_server, g.session.core.stop_gen
     while g.now.value - lost_at < LINK_TIMEOUT + .2:  # 서버 frame 없음 (ping 도 없음)
         g.now.value += .02
         g.measured()
+        before = len(g.sent)
         g.client._emit(g.session.goal_tick())
         g.sink.drain()
         if ended_at is None and not g.session.goal.active:
             ended_at = g.now.value
-            assert not g.session.core.latch  # 목표가 끝나는 순간 목표 쪽 잠금 없음
-    assert ended_at is not None and g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+            # 끝난 그 순간 목표 쪽이 직접 낸 끝: failed LINK_LOST · 남은 점 지움 (잠금 · STOP 결과로 끝난 것이 아님)
+            assert not g.session.core.latch and g.session.core.stop_gen == gen
+            assert [(m['state'], m['reason']) for m in g.sent[before:]] == [('failed', 'LINK_LOST')]
+            assert g.session.goal.goal is None  # 이어 붙인 둘째 점 (계획 중 포함) 까지 그 tick 에 지움
+        if ended_at is None:
+            assert g.now.value - heard < LINK_TIMEOUT + .02  # 서버 침묵 3 초가 차기 전에는 걷는 중
+    assert ended_at is not None and ended_at - heard < LINK_TIMEOUT + .02  # 3 초 그 tick 에서 끝남
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
     g.frame('ping')  # 다시 이어짐 (Session.connect: hello)
     g.frame('lease', lease_id='fake-lease', holder_type='USER')
     outs = step(g, 50)
@@ -701,3 +708,32 @@ def test_socket_close_during_goal_reports_link_lost_after_reconnect(g):
     states = [m for m in g.sent if m['t'] == 'goal.state']
     assert (states[-1]['state'], states[-1]['reason']) == ('failed', 'LINK_LOST')
     assert all(o == (0., 0., 0.) for o in step(g, 30))
+
+
+def test_remote_stick_beats_the_goal_while_the_server_is_silent(g):
+    """mai 02:06 (1): 목표가 걷는 중 서버 frame 이 끊긴 뒤 3 초 안 (LINK_TIMEOUT 전) 에 리모컨 막대가 들어오면
+    리모컨이 먼저 먹는다: 그 tick 부터 SDK 로 목표 출력이 나가지 않고 목표는 끝나며, 손을 놓아도 다시 가지 않는다."""
+    from foothold_agent.link.session import LINK_TIMEOUT
+    from test_go2_remote_priority import packet, sample
+    goal(g, 5., 0.)
+    step(g, 30)
+    normal, heard = g.sink.client, g.session.last_server
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0  # 목표가 SDK 로 걷는 중
+    sent, moves, seq = len(normal.calls), [], 1000
+    for k in range(60):  # 1.2 초 · 서버 frame 없음
+        g.now.value += .02
+        seq += 1
+        assert g.now.value - heard < LINK_TIMEOUT
+        held = 5 <= k < 30  # 리모컨 막대 0.5 초 뒤 놓음
+        sample(g.session.feedback, seq, packet(ly=.8) if held else packet(), moving=True)
+        assert g.session.feedback.consume(g.client)
+        g.client._emit(g.session.goal_tick())
+        g.sink.drain()
+        g.sink.check_watchdog()
+        moves.append(len(normal.calls))
+        if k >= 5:
+            assert not g.session.goal.active and g.session.goal.goal is None
+            assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert moves[4] > sent  # 리모컨 전에는 목표 출력이 나감
+    assert all(n == moves[4] for n in moves[5:])  # 리모컨 뒤로는 SDK 호출 없음 (리모컨 몫), 놓은 뒤에도 다시 가지 않음
+    assert g.sent[-1]['state'] == 'failed' and g.session.core.controller == 'fake-lease'
