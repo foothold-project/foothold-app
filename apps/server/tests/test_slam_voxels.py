@@ -116,8 +116,9 @@ def test_new_revision_permissions_and_isolation(setup, seeded):
     assert cells(get(s, initial, revision=2).json()) == {(9, 8, 7): 1}
     http, headers, _, rid, _, _, engine = s
     url = P + f'/robots/{rid}/slam/{initial["session_id"]}/voxels?revision=2'
-    assert http.get(url, headers=auth(http, 'two')).status_code == 403
-    assert http.get(url, headers=auth(http, 'admin')).status_code == 403
+    # 팀장 11/30: 조직 안 총괄 · 운영자 누구나 본다. 다른 조직은 아래처럼 계속 막힌다.
+    assert http.get(url, headers=auth(http, 'two')).status_code == 200
+    assert http.get(url, headers=auth(http, 'admin')).status_code == 200
     with Session(engine) as db:
         foreign_org = db.get(User, seeded['users']['foreign']).org_id
     foreign_app = create_app(Settings(seeded['urls']['app'], foreign_org))
@@ -133,8 +134,8 @@ def test_new_revision_permissions_and_isolation(setup, seeded):
     with Session(engine) as db:
         db.get(Robot, rid).owner_user_id = seeded['users']['two']
         db.commit()
-    assert http.get(url, headers=headers).status_code == 403
-    # Match tiles: a reassigned current robot owner can recover existing sessions.
+    # 로봇 담당이 바뀌어도 시작한 사람 · 새 담당 둘 다 이어 본다 (팀장 11/30).
+    assert http.get(url, headers=headers).status_code == 200
     assert http.get(url, headers=auth(http, 'two')).status_code == 200
 
 

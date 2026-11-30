@@ -1,6 +1,6 @@
 """Synthetic room uploads with fake connected peers; no DDS/robot/simulator."""
 import asyncio
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -52,11 +52,19 @@ def upload(s, sid, data=None, token='mapping-token'):
         headers={'authorization': 'Bearer '+token}, content=data if data is not None else pcd(room(), True))
 
 
-def test_scope_and_only_rest_authorized_mapping_frames(setup):
+def test_scope_and_only_rest_authorized_mapping_frames(setup, seeded):
+    from apps.server.fh_server.models import User
     s = setup
     http, headers, floor, rid, rt, peer, engine = s
-    assert http.post(P+f'/robots/{rid}/slam/start', headers=auth(http, 'admin'), json={'floor_id': floor}).status_code == 403
-    assert http.post(P+f'/robots/{rid}/slam/start', headers=auth(http, 'two'), json={'floor_id': floor}).status_code == 403
+    # 팀장 11/30: 총괄 · 다른 운영자도 시작할 수 있다 (test_admin_or_other_operator_...). 잠긴 계정은 여전히 거부.
+    two = auth(http, 'two')
+    with Session(engine) as db:
+        db.get(User, seeded['users']['two']).locked = True
+        db.commit()
+    assert http.post(P+f'/robots/{rid}/slam/start', headers=two, json={'floor_id': floor}).status_code in (401, 403)
+    with Session(engine) as db:
+        db.get(User, seeded['users']['two']).locked = False
+        db.commit()
     with Session(engine) as db:
         r = db.get(Robot, rid)
         r.simulation = True
@@ -169,8 +177,9 @@ def test_disconnect_preview_bound_and_cancel_invalidates_pending(setup):
     assert http.post(endpoint, headers={'authorization': 'Bearer mapping-token'}, content=b'x'*65537).status_code == 413
 
 
-def test_upload_rechecks_owner_and_stale_base_and_size(setup, monkeypatch):
+def test_upload_rechecks_owner_and_stale_base_and_size(setup, seeded, monkeypatch):
     from apps.server.fh_server import mapping as module
+    from apps.server.fh_server.models import User
     s = setup
     http, headers, floor, rid, rt, peer, engine = s
     sid = start(s).json()['session_id']
@@ -182,12 +191,13 @@ def test_upload_rechecks_owner_and_stale_base_and_size(setup, monkeypatch):
     def reassign(*args, **kwargs):
         result = convert(*args, **kwargs)
         with Session(engine) as db:
-            db.get(Robot, rid).owner_user_id = None
+            # 로봇 담당 바꿈은 더 이상 거부 까닭이 아니다 (팀장 11/30). 시작한 사람이 잠기면 거부.
+            db.get(User, seeded['users']['one']).locked = True
             db.commit()
         return result
     monkeypatch.setattr(module, 'convert', reassign)
     response = upload(s, sid)
-    assert response.status_code == 403 and response.json()['error']['code']=='MAPPING_OWNER_ONLY'
+    assert response.status_code == 403 and response.json()['error']['code']=='FORBIDDEN'
     with Session(engine) as db:
         row = db.get(MappingSession, sid)
         assert row.status=='FAILED' and row.result is None
@@ -256,3 +266,130 @@ def test_active_mapping_blocks_archive_and_cancelled_session_does_not_block_purg
     assert deleted.status_code==204, deleted.text
     with Session(engine) as db:
         assert db.get(MappingSession,sid) is None
+
+
+# ---------- 팀장 11/30 13:22 · 누구든 스캔 (총괄 · 운영자, 로봇 담당과 무관) ----------
+
+def _starter(engine, sid):
+    with Session(engine) as db:
+        row = db.get(MappingSession, sid)
+        return str(row.owner_id), str(row.robot_id)
+
+
+def test_admin_or_other_operator_can_start_save_and_starter_is_recorded(setup, seeded):
+    s = setup
+    http, _, floor, rid, rt, peer, engine = s
+    peer.last_rx = rt.clock()
+    started = http.post(P+f'/robots/{rid}/slam/start', headers=auth(http, 'admin'),
+                        json={'floor_id': floor, 'source': 'legacy'})
+    assert started.status_code == 202, started.text
+    sid = started.json()['session_id']
+    assert _starter(engine, sid) == (str(seeded['users']['admin']), rid)
+    # 다른 운영자 (로봇 담당 아님) 가 총괄이 시작한 스캔을 저장할 수 있다.
+    saved = http.post(P+f'/robots/{rid}/slam/save', headers=auth(http, 'two'), json={'session_id': sid})
+    assert saved.status_code == 202, saved.text
+    assert http.get(P+f'/robots/{rid}/slam', headers=auth(http, 'two')).json()['status'] == 'SAVING'
+    published = upload(s, sid)
+    assert published.status_code == 201, published.text
+    # 기록된 시작한 사람은 저장한 사람으로 바뀌지 않는다.
+    assert _starter(engine, sid) == (str(seeded['users']['admin']), rid)
+    peer.last_rx = rt.clock()
+    second = http.post(P+f'/robots/{rid}/slam/start', headers=auth(http, 'two'),
+                       json={'floor_id': floor, 'source': 'legacy'})
+    assert second.status_code == 202, second.text
+    assert _starter(engine, second.json()['session_id']) == (str(seeded['users']['two']), rid)
+
+
+def test_robot_reassigned_mid_scan_does_not_reject_upload(setup, monkeypatch):
+    from apps.server.fh_server import mapping as module
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    sid = start(s).json()['session_id']
+    action(s, 'save', sid)
+    convert = module.convert
+    def reassign(*args, **kwargs):
+        result = convert(*args, **kwargs)
+        with Session(engine) as db:
+            db.get(Robot, rid).owner_user_id = None
+            db.commit()
+        return result
+    monkeypatch.setattr(module, 'convert', reassign)
+    response = upload(s, sid)
+    assert response.status_code == 201, response.text
+
+
+def test_scan_refusals_remain_for_any_user(setup, seeded):
+    from apps.server.fh_server.models import Run
+    s = setup
+    http, _, floor, rid, rt, peer, engine = s
+    two = auth(http, 'two')
+    def go():
+        peer.last_rx = rt.clock()
+        return http.post(P+f'/robots/{rid}/slam/start', headers=two, json={'floor_id': floor, 'source': 'legacy'})
+    # 연결 끊김
+    peer.closing = True
+    refused = go()
+    assert refused.status_code == 409 and refused.json()['error']['code'] == 'ROBOT_OFFLINE'
+    peer.closing = False
+    # 시뮬 로봇
+    with Session(engine) as db:
+        db.get(Robot, rid).simulation = True
+        db.commit()
+    assert go().json()['error']['code'] == 'MAPPING_REAL_ONLY'
+    with Session(engine) as db:
+        db.get(Robot, rid).simulation = False
+        db.commit()
+    # 임무가 도는 중 (DB 의 끝나지 않은 run)
+    run_id = uuid4()
+    with Session(engine) as db:
+        db.add(Run(id=run_id, org_id=seeded['org'], robot_id=UUID(rid), simulation=True,
+                   started_by=seeded['users']['one'], device_id=uuid4(), surface='WEB', screen_id=uuid4(),
+                   agent_instance_id=uuid4(), status='RUNNING', plan={}))
+        db.commit()
+    busy = go()
+    assert busy.status_code == 409 and busy.json()['error']['code'] == 'RUN_ACTIVE', busy.text
+    with Session(engine) as db:
+        db.get(Run, run_id).status = 'COMPLETED'
+        db.commit()
+    # 임무가 도는 중 (로봇이 방금 알린 reported_run)
+    peer.state['reported_run'] = {'status': 'PAUSED'}
+    busy = go()
+    assert busy.status_code == 409 and busy.json()['error']['code'] == 'RUN_ACTIVE', busy.text
+    peer.state['reported_run'] = {'status': 'COMPLETED'}
+    first = go()
+    assert first.status_code == 202, first.text
+    # 다른 스캔이 도는 중 (다른 사람이 시작했어도)
+    again = http.post(P+f'/robots/{rid}/slam/start', headers=auth(http, 'admin'), json={'floor_id': floor, 'source': 'legacy'})
+    assert again.status_code == 409 and again.json()['error']['code'] == 'MAPPING_ACTIVE'
+
+
+def test_org_boundary_and_inactive_users_still_refused(setup, seeded):
+    from apps.server.fh_server.mapping import owner_scope
+    from apps.server.fh_server.models import User
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    foreign_robot = str(seeded['robots']['foreign'])
+    assert http.post(P+f'/robots/{foreign_robot}/slam/start', headers=auth(http, 'admin'),
+                     json={'floor_id': floor}).status_code == 404
+    class Refused(Exception):
+        pass
+    def fail(status, code, message):
+        raise Refused(status, code)
+    with Session(engine) as db:
+        foreign = db.get(User, seeded['users']['foreign'])
+        with pytest.raises(Refused) as caught:
+            owner_scope(db, seeded['org'], rid, foreign, fail)
+        assert caught.value.args == (403, 'FORBIDDEN')
+        locked = db.get(User, seeded['users']['locked'])
+        with pytest.raises(Refused) as caught:
+            owner_scope(db, seeded['org'], rid, locked, fail)
+        assert caught.value.args == (403, 'FORBIDDEN')
+        from apps.server.fh_server.models import now
+        two = db.get(User, seeded['users']['two'])
+        two.archived_at = now()
+        with pytest.raises(Refused) as caught:
+            owner_scope(db, seeded['org'], rid, two, fail)
+        assert caught.value.args == (403, 'FORBIDDEN')
+        admin = db.get(User, seeded['users']['admin'])
+        robot, _ = owner_scope(db, seeded['org'], rid, admin, fail)
+        assert str(robot.id) == rid

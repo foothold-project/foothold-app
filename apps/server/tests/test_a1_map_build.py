@@ -261,8 +261,9 @@ def test_pause_stops_adding_points_and_resume_continues(setup, agent_mapper):
         assert current(s)['paused'] is False
         assert action(s, 'save', session).status_code == 202
         assert call('pause').status_code == 409                 # saving: nothing to pause
+        # 팀장 11/30: 다른 운영자도 권한은 통과하고, 저장 중이라 상태 규칙 (409) 에서 막힌다.
         assert http.post(P + f'/robots/{rid}/slam/pause', headers=auth(http, 'two'),
-                         json={'session_id': session}).status_code == 403
+                         json={'session_id': session}).status_code == 409
     finally:
         mapper.close()
         mapper.io.shutdown(wait=True)

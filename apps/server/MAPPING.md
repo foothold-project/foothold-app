@@ -5,9 +5,12 @@
 
 ## 화면 REST
 
-모든 경로 앞에 `/api/v1`. 기존 로그인/CSRF 사용. 요청자는 로봇의 **담당 OPERATOR**여야 한다.
-총괄·다른 운영자 거부(403 MAPPING_OWNER_ONLY). 실기 로봇, REAL 장소·HUMAN 층만 가능
-(422 MAPPING_REAL_ONLY), 휴지통 자원 거부(409 RESOURCE_ARCHIVED).
+모든 경로 앞에 `/api/v1`. 기존 로그인/CSRF 사용. 요청자는 같은 조직의 **총괄(ORG_ADMIN) 또는 운영자(OPERATOR)**
+누구나다. 로봇 담당이 아니어도 시작 · 저장 · 취소 · 다시 처리를 할 수 있다(팀장 2026-11-30 13:22). 잠긴 · 보관된
+계정, 다른 조직은 403 `FORBIDDEN`. 시작한 사람과 로봇은 `mapping_sessions.owner_id` · `robot_id` 에 남는다.
+실기 로봇, REAL 장소·HUMAN 층만 가능 (422 MAPPING_REAL_ONLY), 휴지통 자원 거부(409 RESOURCE_ARCHIVED).
+시작 거부: 연결 없음 409 `ROBOT_OFFLINE`, 임무 중 409 `RUN_ACTIVE`(끝나지 않은 run 또는 로봇이 알린 reported_run),
+이미 스캔 중 409 `MAPPING_ACTIVE`.
 
 - `POST /robots/{id}/slam/start` body `{floor_id}` → 202 MappingProgress.
 - `POST /robots/{id}/slam/save` body `{session_id}` → 202 MappingProgress.
@@ -218,7 +221,7 @@ DDS 구독을 닫도록 충돌을 해결했으며, 가짜 작업으로 동시 �
   현장의 첫 건물에 넣고, 건물이 없으면 현장 이름으로 만든다. 같은 건물에 같은 `level` 이 있으면
   409 `FLOOR_LEVEL_EXISTS`. SIM 현장은 409 `SIM_PLACE_BY_TERRAIN`.
 - 지도 스캔은 기존 `POST /robots/{id}/slam/start` `{floor_id, name, source:'point_lio'}` · `save` · `cancel`.
-  요청자는 로봇의 담당 OPERATOR(총괄은 403 `MAPPING_OWNER_ONLY`).
+  요청자는 같은 조직의 총괄 · 운영자 누구나(위 «화면 REST» 참조).
 - «잠시 멈춤» `POST /robots/{id}/slam/pause` · «이어 하기» `POST /robots/{id}/slam/resume` body `{session_id}`
   → 200 MappingProgress (`paused` true/false). Point-LIO 세션(STARTING · RUNNING · UNKNOWN)만, 그 밖은 409
   `MAPPING_STATE_CONFLICT`, legacy 는 409 `MAPPING_PAUSE_UNSUPPORTED`, 연결 없으면 409 `ROBOT_OFFLINE`.

@@ -1,4 +1,4 @@
-"""Owner-authorized SLAM sessions and observation uploads, independent of movement leases."""
+"""Org-authorized SLAM sessions (any active ORG_ADMIN or OPERATOR) and observation uploads, independent of movement leases."""
 import asyncio
 from contextlib import contextmanager
 import json
@@ -13,14 +13,16 @@ from typing import Annotated
 
 from apps.contracts import models as C
 from apps.contracts.mapping_sources import DEFAULT_FINAL_SOURCE, mapping_adapter
-from .models import Building, Floor, MappingSession, MappingTile, Robot, Site, User, now
+from .models import Building, Floor, MappingSession, MappingTile, Robot, Run, Site, User, now
 from .maps import upload_work
 from .voxel_files import MAX_BYTES, PointCloudError, convert
 from .voxel_maps import publish_cloud
+from .robots import TERMINAL_RUNS
 from . import mapping_voxels
 
 ACTIVE = ('STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN', 'FAILED')
 PERSISTED = ('SAVED', 'RECEIVED_ONLY')
+SCAN_ROLES = ('ORG_ADMIN', 'OPERATOR')
 
 
 @contextmanager
@@ -69,8 +71,10 @@ def owner_scope(db, org_id, robot_id, user, fail, floor_id=None):
     robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == robot_id))
     if robot is None:
         fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
-    if user is None or user.role != 'OPERATOR' or robot.owner_user_id != user.id or user.locked or user.archived_at:
-        fail(403, 'MAPPING_OWNER_ONLY', '이 로봇의 담당 운영자만 지도를 만들 수 있습니다.')
+    # 팀장 11/30 13:22: 조직 안 총괄 · 운영자 누구나 (로봇 담당과 무관). 시작한 사람은 MappingSession.owner_id.
+    if (user is None or user.org_id != org_id or user.role not in SCAN_ROLES
+            or user.locked or user.archived_at):
+        fail(403, 'FORBIDDEN', '이 조직의 총괄 · 운영자만 지도를 만들 수 있습니다.')
     if robot.archived_at:
         fail(409, 'RESOURCE_ARCHIVED', '휴지통의 로봇을 먼저 되돌려 주세요.')
     if robot.simulation:
@@ -362,15 +366,21 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         return db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
             MappingSession.robot_id == robot_id).order_by(MappingSession.created_at.desc()).limit(1))
 
-    def selected(db, robot_id, session_id, user, *, bind_owner=True):
+    def selected(db, robot_id, session_id, user):
         row = db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
             MappingSession.robot_id == robot_id, MappingSession.id == session_id))
         if row is None:
             fail(409, 'MAPPING_SESSION_MISMATCH', '지도를 다시 열어 현재 작업을 확인해 주세요.')
         owner_scope(db, settings.org_id, robot_id, user, fail, row.floor_id)
-        if bind_owner and row.owner_id != user.id:
-            fail(403, 'MAPPING_OWNER_ONLY', '지도를 만들기 시작한 담당 운영자만 저장할 수 있습니다.')
         return row
+
+    def run_active(db, robot_id):
+        if db.scalar(select(Run.id).where(Run.org_id == settings.org_id, Run.robot_id == robot_id,
+                Run.status.not_in(TERMINAL_RUNS)).limit(1)) is not None:
+            return True
+        peer = mapping.realtime.agents.get(str(robot_id))
+        reported = (peer.state.get('reported_run') if peer is not None else None) or {}
+        return bool(reported) and reported.get('status') not in TERMINAL_RUNS
 
     @app.get('/api/v1/robots/{robot_id}/slam', response_model=C.MappingProgress | None)
     def get(robot_id: UUID, response: Response, db: DB, auth: Identity):
@@ -395,6 +405,8 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             fail(409, 'MAPPING_ACTIVE', '이미 지도를 만들고 있습니다. 저장하거나 취소해 주세요.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
+        if run_active(db, robot_id):
+            fail(409, 'RUN_ACTIVE', '이 로봇은 임무 중입니다. 임무가 끝난 뒤 지도를 만들어 주세요.')
         row = MappingSession(id=uuid4(), org_id=settings.org_id, robot_id=robot_id,
             floor_id=floor.id, owner_id=auth[0].id, base_version_id=floor.approved_version_id,
             status='STARTING' if mapping_adapter(body.source) else 'RUNNING',
@@ -414,7 +426,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
               revision: Annotated[int, Query(ge=1)],
               cursor: Annotated[int, Query(ge=0, le=39_062_500)] = 0,
               since: Annotated[int, Query(ge=0)] = 0):
-        row = selected(db, robot_id, session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, session_id, auth[0])
         if revision != (row.progress or {}).get('revision'):
             fail(409, 'MAPPING_REVISION_CONFLICT', '지도 판이 바뀌었습니다. 처음부터 다시 받아 주세요.')
         rows = list(db.scalars(select(MappingTile).where(MappingTile.org_id == row.org_id,
@@ -434,7 +446,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
                since: Annotated[int, Query(ge=0, le=C.MAX_SAFE_INTEGER)] = 0,
                cursor: Annotated[str | None, Query(min_length=1, max_length=1024)] = None):
         lock_organization(db, settings.org_id)
-        row = selected(db, robot_id, session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, session_id, auth[0])
         if revision != (row.progress or {}).get('revision'):
             fail(409, 'MAPPING_REVISION_CONFLICT', '지도 판이 바뀌었습니다. 처음부터 다시 받아 주세요.')
         response.headers['Cache-Control'] = 'private, no-store'
@@ -493,7 +505,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
     @app.post('/api/v1/robots/{robot_id}/slam/cancel', response_model=C.MappingProgress)
     async def cancel(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
         lock_organization(db, settings.org_id)
-        row = selected(db, robot_id, body.session_id, auth[0], bind_owner=False)
+        row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
             fail(409, 'MAPPING_STATE_CONFLICT', '이미 저장한 지도입니다.')
         row.status = 'CANCELLED'

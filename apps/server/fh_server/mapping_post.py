@@ -430,9 +430,7 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
     @app.post('/api/v1/robots/{robot_id}/slam/{session_id}/post/retry', status_code=202, response_model=C.MappingPostJob)
     def post_retry(robot_id: UUID, session_id: UUID, db: DB, auth: Identity):
         lock_organization(db, settings.org_id)
-        row = user_session(db, robot_id, session_id, auth[0])
-        if row.owner_id != auth[0].id:
-            fail(403, 'MAPPING_OWNER_ONLY', '지도를 만든 담당 운영자만 다시 처리할 수 있습니다.')
+        user_session(db, robot_id, session_id, auth[0])  # 조직 안 총괄 · 운영자 누구나 (팀장 11/30 13:22)
         try:
             J.retry(folder(session_id))
         except J.JobError as exc:

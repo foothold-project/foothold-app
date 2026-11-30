@@ -327,8 +327,20 @@ def test_upload_api_flow_and_permissions(setup, tmp_path):
     assert body['received_bytes'] == len(bag) + len(meta) and body['outputs'] == {}
     assert http.get(status + '/files/topview.png', headers=headers).status_code == 404
     assert http.get(status + '/files/job.json', headers=headers).status_code == 404
-    assert http.get(status, headers=auth(http, 'two')).status_code == 403
+    two = auth(http, 'two')
+    assert http.get(status, headers=two).status_code == 200  # 팀장 11/30: 조직 안 운영자 이상이면 본다
     assert http.post(status + '/retry', headers=headers).status_code == 409  # QUEUED cannot be retried
+    # 다시 처리도 시작한 사람만이 아니라 조직 안 운영자 이상 누구나 (팀장 11/30 13:22)
+    (job_folder,) = [p for p in tmp_path.rglob('slam-post/*') if p.is_dir() and p.name == str(sid)]
+    job = J.read(job_folder)
+    J.transition(job, 'RUNNING')
+    J.transition(job, 'FAILED', error_code='SLAM_POST_TEST', reason='시험')
+    J.write_json(job_folder / 'job.json', job)
+    retried = http.post(status + '/retry', headers=two)
+    assert retried.status_code == 202, retried.text
+    assert retried.json()['state'] == 'QUEUED'
+    retried_admin = http.post(status + '/retry', headers=auth(http, 'admin'))
+    assert retried_admin.status_code == 409  # 권한은 통과하고 상태 규칙만 남는다
 
 
 def _odom_cdr(z, x=0.0, y=0.0):

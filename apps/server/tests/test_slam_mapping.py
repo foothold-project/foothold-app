@@ -215,7 +215,7 @@ def test_pair_roundtrip_retries_hash_and_cancel(setup):
     assert manifest['terrain_id'] is None and 'terrain' not in manifest
     assert http.get(prefix + '/grid', headers=headers).content == bytes(body['grid']['cells'])
     assert len(http.get(prefix + '/voxels', headers=headers).content) == len(set(body['voxels'])) * 12
-    assert http.get(prefix, headers=auth(http, 'two')).status_code == 403
+    assert http.get(prefix, headers=auth(http, 'two')).status_code == 200  # 팀장 11/30: 조직 안 운영자 누구나
     with Session(engine) as db:
         version = db.get(MapVersion, saved['map_version_id'])
         assert version.resolution == .05 and version.origin_x == -2
@@ -293,7 +293,8 @@ def test_cancel_and_token_rotation_during_bundle_processing(setup, monkeypatch):
     assert current(s)['status'] == 'CANCELLED'
 
 
-def test_final_send_rechecks_owner(setup):
+def test_final_send_rechecks_owner(setup, seeded):
+    from apps.server.fh_server.models import User
     s = setup
     start(s)
     http, _, _, rid, rt, peer, engine = s
@@ -304,7 +305,7 @@ def test_final_send_rechecks_owner(setup):
             sent.append(body)
     peer.socket = Socket()
     with Session(engine) as db:
-        db.get(Robot, rid).owner_user_id = None
+        db.get(User, seeded['users']['one']).locked = True  # 시작한 사람이 잠기면 마지막 보내기에서 막힘
         db.commit()
     assert not http.portal.call(rt.send_body, peer, command)
     assert not sent
@@ -369,7 +370,7 @@ def test_tiles_persist_paginate_catchup_and_reset(setup):
     assert http.get(url, headers=headers, params={'revision': 1}).status_code == 409
     fresh = http.get(url, headers=headers, params={'revision': 2}).json()
     assert [t['x'] for t in fresh['tiles']] == [7]
-    assert http.get(url, headers=auth(http, 'two'), params={'revision': 2}).status_code == 403
+    assert http.get(url, headers=auth(http, 'two'), params={'revision': 2}).status_code == 200  # 팀장 11/30
     assert not rt.field_approved(rid)
 
 
@@ -599,4 +600,4 @@ def test_current_assignee_cancel_uses_requesting_actor(setup, seeded):
     peer.socket = Socket()
     assert http.portal.call(rt.send_body, peer, cancel)
     assert sent == [cancel]
-    assert post_bundle(s, bundle(initial['session_id'])).status_code == 403
+    assert post_bundle(s, bundle(initial['session_id'])).status_code == 409  # 취소한 세션
