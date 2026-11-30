@@ -12,15 +12,24 @@
       (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님: 서기 전에 생긴다).
       20 초 안에 안 붙으면 GAIT_TIMEOUT. 실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 GAIT_UNSUPPORTED.
   START (LOWLEVEL, 실행기가 쥠)
-    classic -> 실행기 키 START+RIGHT (ClassicWalk). 실행기가 멈춘 뒤 1 초를 다시 확인하고 앉아 순정 Classic 으로 넘긴다.
-      보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED -> 표시 파일이 사라지면 SUCCEEDED · OK.
+    classic -> 실행기 키 START+RIGHT (ClassicWalk), sport -> START+LEFT (FreeWalk). 실행기가 멈춘 뒤 1 초를 다시
+      확인하고 앉아 순정으로 넘긴다. 보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED ->
+      표시 파일이 사라지고 순정 SportModeState 로 확인되면 SUCCEEDED · OK (mai 11/30 23:45, 표시 파일만으로는 아님:
+      실행기는 앉힌 채 순정으로 돌려줄 때 지운다). classic 은 error_code 2010 이고 서 있음, sport 는 2010 이 아니고
+      걸을 수 있음 (feedback walkable). 20 초 안에 확인이 안 되면 GAIT_TIMEOUT.
     start -> 정책 중이면 그대로 SUCCEEDED · OK.
-    sport -> GAIT_UNSUPPORTED: 「감쇠 뒤 순정 기본 걸음으로 서기」 키가 실행기에 없다 (C++ 남은 일).
   ame2 -> GAIT_NOT_READY (student ONNX 받기 전).
+
+걸음 칩 (state().gait, 서버로는 metrics.gait_mode): Go2 X 1.1.15 SportModeState 의 mode · gait_type 은 늘 0 이고
+하위 모드를 가르는 값은 error_code 하나 (11/30 trace 조사). 2010 = 순정 Classic (리모컨 START+RIGHT · 실행기 넘김 직후
+100 -> 2010, LEFT · RIGHT 로 100 복귀). 재부팅 · 실행기 재가동 뒤 순정 기본은 늘 Sports (팀장 실측 11/30 23:50).
+  START 정책 중 'start' · 순정 2010 'classic' · 순정 그 밖의 값 'sport' · 신선한 SportModeState 가 없으면 None.
 """
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
 RUNNER_KEY = ('START+RIGHT', 'ClassicWalk')
+RUNNER_KEYS = {'classic': RUNNER_KEY, 'sport': ('START+LEFT', 'FreeWalk')}   # runner_cpp/src/app_input.cpp
+CLASSIC_STATE = 2010   # 순정 Classic 중 SportModeState.error_code (Go2 X 1.1.15 실측, 11/30 trace 조사)
 DEADLINE_S = 20.   # 실행기 넘김 (앉기 2 초 · 모드 선택 · 다시 서기 · 걸음 선택) 상한
 # 동작 일감 코드 -> 계약 GaitRejectCode. 나머지 SDK 실패는 GAIT_SDK_ERROR.
 ACTION_CODES = {
@@ -86,13 +95,13 @@ class Gait:
                         self._report(request_id, gait, 'SUCCEEDED', 'OK')
                         return False
                     code = 'GAIT_UNSUPPORTED' if s.runner is None else 'GAIT_BUSY'
-                elif gait == 'sport' or s.runner is None:
+                elif s.runner is None:
                     code = 'GAIT_UNSUPPORTED'
                 elif s.actions.busy or s._posture is not None:
                     code = 'GAIT_BUSY'
                 else:
                     try:
-                        s.runner.key(*RUNNER_KEY, request_id)
+                        s.runner.key(*RUNNER_KEYS[gait], request_id)
                     except OSError:
                         self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
                         return False
@@ -182,7 +191,7 @@ class Gait:
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_TIMEOUT')
         elif self.sink._operator_stop:
             self.cancel()
-        elif not start_active() and p.get('code') == 'RUNNER_STARTED':
+        elif not start_active() and p.get('code') == 'RUNNER_STARTED' and self._confirmed(p['gait']):
             self.pending = None
             self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
         elif self.sink.now() >= p['deadline']:
@@ -190,12 +199,22 @@ class Gait:
             self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_TIMEOUT')
         return self.result
 
+    def _confirmed(self, gait):
+        """실행기가 순정으로 돌려준 뒤 SportModeState 로 본 넘김 끝 (feedback 의 신선한 표본만, 없으면 아님)."""
+        sample = self.sink._posture_sample()
+        state = sample.get('motion_state')
+        if gait == 'classic':
+            return state == CLASSIC_STATE and sample.get('state') == 'STANDING'
+        return type(state) is int and state != CLASSIC_STATE and sample.get('walkable', False)
+
     def state(self):
-        """지금 모드 · 고를 수 있는 모드. 순정 SDK 는 지금 걸음을 읽어 주지 않아 순정 중에는 모름 (None)."""
+        """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
         from .sink import start_active
         s = self.sink
         if not start_active():
-            return dict(gait=None, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
+            state = s._posture_sample().get('motion_state')   # 신선한 SportModeState 의 error_code, 없으면 None
+            gait = None if type(state) is not int else 'classic' if state == CLASSIC_STATE else 'sport'
+            return dict(gait=gait, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
         status = s.runner.status() if s.runner is not None else None
         return dict(gait='start' if status is not None and status['phase'] == 'policy' else None,
-                    available=['classic', 'start'] if s.runner is not None else [])
+                    available=['classic', 'sport', 'start'] if s.runner is not None else [])
