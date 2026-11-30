@@ -31,7 +31,7 @@ export const FREE_TEXT = '조종권이 비었습니다. [조종 시작]으로 �
 const LINK_LOST = '서버 연결이 끊겼습니다.';
 
 /** idle = 연결 안 함, connecting = 첫 연결 중, lost = 끊김(다시 연결 중), denied = 서버가 거부(다시 연결 안 함) */
-export type Link = { at: 'idle' | 'connecting' | 'open' | 'lost' | 'denied'; why?: string; retryAt?: number; latencyMs?: number; latencyAt?: number };
+export type Link = { at: 'idle' | 'connecting' | 'open' | 'lost' | 'denied'; why?: string; /** 섬 줄 끝 짧은 까닭(거부 · W128) */ short?: string; retryAt?: number; latencyMs?: number; latencyAt?: number };
 /** sending → sent(서버 접수) | fallback(HTTP 대체 경로 접수) | unsure(보냈지만 접수 답을 못 받음) | failed(보내지 못함). 로봇이 멈췄는지는 state 로만 본다 */
 export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed'; at: number; n: number; why?: string; /** 실패 · 불확실의 서버 오류 코드(글만 고를 때 · 판정은 phase) */ code?: string; g0: number; conn: number; rev: number; latched?: true; delivered?: false; /** 처음 잠김을 받은 세대(이 STOP 이 건 잠금의 stop_gen · 모두 재개는 이 세대만 풂) */ gen?: number };   // at = 이 단계가 된 때, g0·conn·rev = STOP 때 stop_gen·소켓·lease 차례, latched = 그 뒤 새 세대 잠금을 이 소켓에서 받음
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
@@ -327,7 +327,7 @@ const keepers = new Map<string, number>(), lastZero = new Map<string, boolean>()
 /** 화면을 숨겨 조종권을 돌려놓은 뒤(lease cause screen_hidden) 안내 */
 export const HIDDEN_BACK = '화면을 떠나 있어서 멈추고 조종권을 돌려놓았습니다';
 /** A3 (팀장 11/29 19:10): 직접 조종 중에 앱을 나가거나 탭을 바꿈 → 그 로봇만 그 자리에 섬. App 띠가 목록 이름으로 채움(rt 는 로봇 id 만 앎) */
-export const HIDDEN_STOP = (name: string) => `${name} 세움 · 화면 벗어남`;   // 섬 한 줄(W126 · mai 01:48 R35 · 옛 「조종 화면을 벗어나 K 를 그 자리에 세웠습니다」 세 줄 상자)
+export const HIDDEN_STOP = (name: string, run?: boolean) => `${name} 세움 · 화면 벗어남${run ? ` · ${HIDDEN_RUN_SHORT}` : ''}`;   // 섬 한 줄(W126 · mai 01:48 R35 · 옛 「조종 화면을 벗어나 K 를 그 자리에 세웠습니다」 세 줄 상자)
 /** 수락 · 거절이 서버에서 처리되지 않음(App 띠 · 로봇 이름 뒤에 붙음). 요청 창은 이미 닫혔고 조종권은 바뀌지 않음 */
 /** 답이 아예 없음(TIMEOUT · 조정 22:39): 반영됐는지 모르므로 「안 됐다」 고 하지 않고 확인을 부탁 */
 export const ANSWER_LOST = { accept: '조종권 수락에 서버 답을 받지 못했습니다. 넘어갔는지 로봇 탭에서 확인하세요.', reject: '조종권 거절에 서버 답을 받지 못했습니다. 조종권이 어떻게 됐는지 로봇 탭에서 확인하세요.' } as const;
@@ -335,6 +335,8 @@ export const ANSWER_FAIL = { accept: '조종권 수락이 반영되지 않았습
 export const HIDDEN_WHY = '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.';
 /** 임무가 도는 줄 알고 떠났는데 서버가 확인하지 못해 세운 경우(시작 · 재개 · 복귀 · 손 조종 직후 1 s, 서버 A3 창) */
 export const HIDDEN_RUN_WHY = '임무를 시작 · 재개 · 복귀하거나 손으로 조종한 직후라 임무가 도는지 확인하기 전에 떠나, 안전하게 세웠습니다. 조종권을 받고 재개를 누르면 이어 갑니다.';
+/** 임무 쪽 섬 줄 끝 짧은 까닭(W128 · mai 02:43): 긴 글(HIDDEN_RUN_WHY)은 종에만 */
+export const HIDDEN_RUN_SHORT = '재개로 이어 가기';
 /** 화면을 떠나 세운 로봇(id · 차례 · 임무 쪽이면 run). 다시 조종권을 받거나 「닫기」 면 빠짐 */
 let leftStops: { robot: string; n: number; run?: true }[] = [];
 /** 임무가 돌아 넘겼다고 본 로봇: 다음 lease 프레임이 비었음(서버가 세움)이면 띠, RUN 이면 넘김 확인 */
@@ -454,11 +456,13 @@ function open() {
   ws.onclose = (e) => { if (ws === sock) closed(e.code ?? 1006, up < 0 ? -1 : now() - up); };
 }
 
+/** 서버 거부 섬 줄 끝 짧은 까닭(W128 · mai 02:43): 긴 글(DENIED)은 종에만 */
+export const DENIED_SHORT = { 401: '로그인 끝남', 403: '권한 없음' } as const;
 const DENIED = { 401: '로그인이 끝났습니다. 다시 로그인하세요.', 403: '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.' };
 /** 영구 거부(4401/4403, 수락 전 HTTP 401/403): 다시 연결하지 않는다. 401 이면 로그인 화면 */
 function deny(status: 401 | 403) {
   want = false; stopBeat(); clearTimeout(retry); drop();
-  setLink({ at: 'denied', why: DENIED[status] });
+  setLink({ at: 'denied', why: DENIED[status], short: DENIED_SHORT[status] });
   if (status === 401) expireAuth();
 }
 

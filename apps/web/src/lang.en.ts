@@ -588,7 +588,6 @@ export const EN: Record<string, string> = {
   '요청이 취소되었습니다.': 'The request was canceled.', '요청을 취소했습니다.': 'Request canceled.', '요청을 취소했습니다. 조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.': 'Request canceled. Control is free. Take it with [Start driving].',
   '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다': 'Stop latched · press again to lie down and damp (go limp)', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다': 'Stop latched · lying down, damped (legs limp)',
   '담당자가 거절했습니다.': 'The owner declined.', '총괄이 거절했습니다.': 'The admin declined.', '조종권 요청이 거절되었습니다.': 'Your control request was declined.',
-  '조종 입력을 0으로 보냈습니다. 섰는지는 위 가운데 알림에서 보고 잠금을 푼 뒤 다시 누르세요.': 'Drive input sent as 0. Check the alert at the top center, release the latch, then press again.',
   '응답하지 않아 요청이 끝났습니다. 계속 조종합니다.': 'No answer, so the request ended. You keep driving.', '응답하지 않아 요청이 끝났습니다.': 'No answer, so the request ended.', '응답이 없어 요청이 끝났습니다.': 'No answer, so the request ended.', '조종권자님이 거절했습니다.': 'The control holder refused.',
   '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.': 'Control arrived before the cancel. If you do not want to drive, press [End control].', '조종권과 서버 연결을 확인하세요.': 'Check control and the server connection.',
   '동작 정지 요청': 'Stop motion request', '조종권 또는 현장 승인이 유효하지 않습니다': 'Control or site approval is not valid', '조종권 또는 현장 승인이 만료되어 취소했습니다': 'Canceled: control or site approval expired', 'STOP으로 취소했습니다': 'Canceled by STOP',
@@ -1309,7 +1308,7 @@ export const EN: Record<string, string> = {
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 다음 목록 갱신 때 다시 확인합니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Checking again at the next list refresh.',
   '목록의 로봇 중 실시간 상태를 받을 수 없는 로봇이 있습니다(지워졌거나 담당이 바뀌었을 수 있음). 목록을 다시 받습니다.': 'Live status is unavailable for some robots in the list (they may have been deleted or reassigned). Reloading the list.',
   '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.': 'No robots registered. Robots appear here when an operator connects a real robot or you launch one from the «Sim» tab.', '로봇이 없습니다': 'No robots',
-  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '서버 연결 끊김 · 다시 연결 중': 'Server disconnected · reconnecting', '서버가 연결을 받지 않음': 'Server refused the connection', '로봇 주변이 지도와 어긋남': 'Robot surroundings do not match the map', '조종권 요청 · 취소 중': 'Control request · canceling', '조종 시작부터 다시': 'Start driving again', '창 가려짐': 'Window hidden', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
+  '연결 거부': 'Refused', '로봇 연결 끊김': 'Robot disconnected', '서버 연결 끊김 · 다시 연결 중': 'Server disconnected · reconnecting', '서버가 연결을 받지 않음': 'Server refused the connection', '서버가 연결을 받지 않음 · 권한 없음': 'Server refused the connection · no permission', '서버가 연결을 받지 않음 · 로그인 끝남': 'Server refused the connection · signed out', '재개로 이어 가기': 'Resume to continue', '로봇 주변이 지도와 어긋남': 'Robot surroundings do not match the map', '조종권 요청 · 취소 중': 'Control request · canceling', '조종 시작부터 다시': 'Start driving again', '창 가려짐': 'Window hidden', '로봇 연결됨': 'Robot connected', '전체화면 끄기': 'Exit full screen', '실기 로봇': 'Real robots', '연결 전 로봇': 'Robots not yet connected', '연결 화면': 'Connection screen',
   '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.': 'Could not process the request. Try again shortly.', 'PC 브라우저': 'PC browser', '휴대폰 브라우저': 'Phone browser', '휴대폰': 'Phone',
   '깊이 카메라 영상이 아직 오지 않습니다. 로봇 컴퓨터의 깊이 카메라 프로그램이 켜져 있는지 확인하세요': 'No depth camera video yet. Check that the depth camera program is running on the robot computer',
   '로봇 연결 정보가 바뀌어 받지 않습니다. 랜선을 확인한 뒤 로봇 프로그램을 다시 실행하세요': 'The robot connection info changed, so data is not accepted. Check the LAN cable, then restart the robot program',
@@ -1712,6 +1711,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(?:시뮬|데모|실기) \d+(?: · (?:시뮬|데모|실기) \d+)*$/, (m) => m[0].replace(/시뮬/g, 'Sim').replace(/데모/g, 'Demo').replace(/실기/g, 'Real')],
   [/^모두 재개 \((\d+) 대\)$/, (m) => `Resume all (${m[1]})`],
   [/^(.+) 세움 · 화면 벗어남$/, (m) => `${m[1]} stopped · left the screen`],   // HIDDEN_STOP 섬 한 줄(W126 · R35)
+  [/^(.+) 세움 · 화면 벗어남 · 재개로 이어 가기$/, (m) => `${m[1]} stopped · left the screen · resume to continue`],   // HIDDEN_STOP 임무 쪽(W128)
   [/^돌려주기 \((\d+) 대\)$/, (m) => `Give back (${m[1]})`],
   [/^실기 (\d+) 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요$/, (m) => `Stand up ${m[1]} real robot${m[1] === '1' ? '' : 's'} and resume · check that no one is nearby`],
   // 지도 탭 D13 · D15 틀 글(W1 지도 가지)

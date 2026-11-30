@@ -36,7 +36,7 @@ describe('알림 한 자리', () => {
   it('자리(W126 · R35): 머리줄(64) 아래 가운데 작은 섬 · 로봇 탭 섬과 같은 꼴(.u4 .isle · .irow · .iic · .ibtn) · 옛 빨간 상자 없음', () => {
     const rule = (sel: string) => css.split('\n').find((l) => l.startsWith(sel + '{'))!;
     const b = rule('.proto>.fh.ap-top>.fh-band');
-    expect(b).toContain('left:50%'); expect(b).toContain('top:76px'); expect(b).toContain('align-items:center');
+    expect(b).toContain('top:10px'); expect(b).toContain('align-items:center');   // W128: 머리줄(64) 안 가운데 빈 자리 · left · width 는 PcToasts 가 잼(barGap)
     expect(b).not.toContain('right:');
     expect(rule('.proto>.fh.ap-top>.fh-band>.isle')).toContain('translate:none');
     expect(rule('.proto>.fh.ap-top>.fh-band .irow[data-leave]')).toContain('animation:ap-isle-away');

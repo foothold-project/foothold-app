@@ -35,8 +35,8 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED, SERVER_OFF } from './proto/u11';
-import { Toasts, useIslandFeed, useIslandRobots } from './proto/toasts';
+import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_OFF, serverDenied } from './proto/u11';
+import { Toasts, bellNote, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
@@ -241,6 +241,8 @@ function GuardExit({ exit }: { exit: () => Promise<boolean> }) {
 /** user·robots = 서버 /me·/robots?scope=<listScope> 값(시험은 가짜 자료) — 운영 관리자도 남의 로봇까지(D11 · 구독은 담당 로봇만). 남의 로봇은 보는 중(조종 비활성 + 이유, STOP 은 됨). fresh = 그 목록을 요청한 시각(rt.now()).
  *  logout 이 있으면 머리줄에 로그아웃. setMe = 내 정보가 서버에서 바뀌었을 때(설정 탭). refresh = 로봇 목록 다시 받기. cancel = 이 로그인 세션의 취소 신호(화면 요청용).
  *  note = 띠에 올릴 한 줄(로그아웃 실패 등). */
+/** 서버 거부를 종에 남긴 차례(거부될 때마다 한 번 · W128) */
+let deniedSeq = 0;
 export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refresh = () => {}, stale = false, logout, setMe = () => {}, cancel, note }: { user?: User; robots?: Robot[]; fresh?: number; refresh?: () => void; stale?: boolean; logout?: () => void; setMe?: (u: ApiUser) => void; cancel?: AbortSignal; note?: string }) {
   const stage = useStage(), lang = useLang();
   const incidents = useDemoIncidents(listed.some((r) => r.demo === true), user.id, cancel);
@@ -604,6 +606,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>
   ] as unknown[]).filter((x): x is JSX.Element => !!x && typeof x === 'object');
+  const leftName = (robot: string) => (listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇';
   useEffect(() => { if (net.at !== 'lost' && net.at !== 'denied') setHot(false); }, [net.at]);
   const bandItems = [   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
       note && <span key="note">▲ {note}</span>,
@@ -611,7 +614,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
       // 서버 끊김(W126 · R35): 로봇 탭 섬 「서버 연결 끊김 · 다시 연결 중」 과 같은 한 줄 · 다시 연결 · 핫스팟 안내는 줄 끝 단추. 로봇 탭(섬)이면 섬 줄이 말하므로 여기 없음
-      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist title={net.why || undefined}>▲ {net.at === 'denied' ? SERVER_DENIED : SERVER_OFF}
+      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>▲ {net.at === 'denied' ? serverDenied(net.short) : SERVER_OFF}
         {hot && <span className="ihot" data-hotspot-guide><HotSteps /></span>}
         {' '}<button type="button" className="btn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>
         {!phone && <button type="button" className="btn" aria-expanded={hot} data-hot onClick={() => setHot(!hot)}>{HOT_LABEL}</button>}</span>,
@@ -622,8 +625,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot} title={run ? HIDDEN_RUN_WHY : HIDDEN_WHY}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
-        <button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),   // 한 줄 「K 세움 · 화면 벗어남」(W126 · 옛 세 줄 상자) · 까닭은 마우스를 올리면
+      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot} data-hidden-run={run || undefined}>▲ {HIDDEN_STOP(leftName(robot), run)}{' '}
+        <button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),   // 한 줄 「K 세움 · 화면 벗어남」(임무 쪽 「 · 재개로 이어 가기」) · 긴 까닭은 종에만(W128 · 손가락 · 폰은 title 이 안 보임)
       // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
       ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
@@ -635,6 +638,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <button type="button" className="btn" onClick={() => incidents.close(event.id)}>닫기</button>
         </span>),
   ].filter((x): x is JSX.Element => !!x && typeof x === 'object');
+  // 긴 까닭은 종에만(W128 · mai 02:43): 화면 벗어나 세움 · 서버 거부. 섬 줄은 짧은 까닭까지. 같은 일은 한 번(열쇠 · 로봇 탭 섬이 먼저 남겼으면 건너뜀)
+  useEffect(() => { for (const { robot, run, n } of rt.left()) if (!inIsle(robot)) bellNote(robot, HIDDEN_STOP(leftName(robot), run), run ? HIDDEN_RUN_WHY : HIDDEN_WHY, `left-${robot}-${n}`); });
+  const wasDenied = useRef(false);
+  useEffect(() => { const d = net.at === 'denied'; if (d && !wasDenied.current) bellNote('', serverDenied(net.short), net.why ?? '', `denied-${++deniedSeq}`); wasDenied.current = d; }, [net.at]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림 한 자리(W126 · mai 01:48 R35): 로봇 탭(섬이 열림) = 로봇 화면 섬에 줄로(useIslandFeed) · 다른 탭 = 머리줄 아래 가운데 작은 섬(Toasts) · 폰 = 예전 띠
   useIslandFeed('stops', isleOn ? bandItems : null);
   const bandBody = <Toasts pc={!phone}>{isleOn ? [] : bandItems}</Toasts>;

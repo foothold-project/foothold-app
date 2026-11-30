@@ -13,6 +13,9 @@ import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
+import { useLocalBell } from '../proto/toasts';
+/** 종에 남긴 섬 알림(W128 · 긴 까닭은 종에만) */
+const useLocalBellSnap = () => { let b: ReturnType<typeof useLocalBell> = []; const P = () => { b = useLocalBell(); return null; }; const r = createRoot(document.createElement('div')); act(() => r.render(<P />)); act(() => r.unmount()); return b; };
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -115,10 +118,11 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     expect(box.querySelector('[data-u4-alert]:not([data-app-isle])')).toBeNull();   // 로봇 화면 섬이 없는 화면 · 머리줄 아래 작은 섬(W126)
     const close = () => [...box.querySelectorAll<HTMLButtonElement>('[data-hidden-stop="r7"] button')].find((b) => b.textContent === '닫기')!;
     expect(close()).toBeTruthy();
-    // W126(R35): 옛 세 줄 빨간 상자 대신 작은 섬 한 줄 「Go2-7 세움 · 화면 벗어남」 · 설명은 마우스를 올리면(title)
+    // W126(R35): 옛 세 줄 빨간 상자 대신 작은 섬 한 줄 「Go2-7 세움 · 화면 벗어남」 · W128: title 없음 · 긴 설명은 종에만
     const line = box.querySelector<HTMLElement>('[data-band] > .isle[data-app-isle] .irow[data-tone="stop"] [data-hidden-stop="r7"]')!;
     expect(line.textContent!.replace(/닫기$/, '').trim()).toBe(`▲ ${HIDDEN_STOP('Go2-7')}`);
-    expect(line.title).toBe(HIDDEN_WHY); expect(line.textContent).not.toContain(HIDDEN_WHY);
+    expect(line.title).toBe(''); expect(line.textContent).not.toContain(HIDDEN_WHY);
+    expect(useLocalBellSnap().some((x) => x.sub === HIDDEN_WHY && x.title === HIDDEN_STOP('Go2-7'))).toBe(true);
     expect(box.querySelector('.ap-toast, [data-toast]')).toBeNull();
     act(() => { close().click(); });
     expect(box.querySelector('[data-hidden-stop]')).toBeNull(); expect(rt.left()).toEqual([]);

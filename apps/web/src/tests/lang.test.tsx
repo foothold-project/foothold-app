@@ -122,6 +122,6 @@ describe('1 차 범위: 머리줄 · 설정(시안 u9)', () => {
     expect([...box.querySelectorAll('.bar .tabs > span')].map((e) => e.textContent)).toEqual(['Control', 'Robots', 'Maps', 'Missions', 'History', 'Settings']);
     // 정지 글 보기 칸은 일부러 두 언어 그대로
     await act(async () => { document.getElementById('nav-display')!.click(); }); await flush();
-    expect(box.textContent).toContain('정지됨'); expect(box.textContent).toContain('The robot has stopped');
+    expect(box.textContent).toContain('정지 잠금'); expect(box.textContent).toContain('Stop latched'); expect(box.textContent).toContain('The robot has stopped');   // W128 이름 하나
   });
 });

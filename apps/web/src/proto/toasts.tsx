@@ -4,7 +4,7 @@
 // 정지 확인 같은 «상태» 는 알림이 아니라 로봇 상태 칸 · 배지에 남긴다(그 칸은 이 파일 밖). 여기 카드는 모두 같은 자리 · 같은 움직임.
 // 글 · 단추 · 정지 동작은 App.tsx 와 화면들이 만든 그대로 넣고, 여기서는 보이는 방식만 정한다.
 // 남길 카드는 넣는 쪽이 단 data-persist 로 정하고, 지나가는 알림은 먼저 온 것부터(정지 결과 한 장은 맨 앞). 화면 안 알림(임무 · 기록 탭 등)은 useToast 로 같은 자리에 넣는다(흩어진 .toast 를 한 곳으로).
-import { Children, cloneElement, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { Children, cloneElement, createElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { en, useLang } from '../lang';
 
 /** 카드 한 장이 머무는 시간(마우스 올림 동안은 멈춤) */
@@ -53,7 +53,7 @@ export function NoteText({ t }: { t: string | (string | number)[] }) {
   const { mark, title, sep, body } = splitNote(all), tone = mark.startsWith('▲') ? 'warn' : 'info';
   return <span className="ap-note" data-note data-note-tone={tone} translate={l === 'en' ? 'no' : undefined}><i className="ap-note-ic" data-note-ic aria-hidden="true">{NOTE_IC[tone]}</i>
     {mark && <span className="ap-note-x">{mark}</span>}<b className="ap-note-t" data-note-title>{title}</b>
-    {body && <><span className="ap-note-x">{sep}</span><span className="ap-note-b" data-note-body>{body}</span></>}</span>;
+    {body && <><span className="ap-note-x" data-sep>{sep}</span><span className="ap-note-b" data-note-body>{body}</span></>}</span>;
 }
 // ── 섬 줄 부품(W126 · mai 01:48 R35 「알림은 한 자리」): 로봇 탭 섬(robotu4)과 다른 탭 작은 섬이 같이 씀 ──
 const ISLE_RANK: IslandTone[] = ['stop', 'warn', 'caution', 'done', 'lease'];
@@ -95,12 +95,17 @@ export function isleLine(el: ReactElement): ReactElement {
     if (isValidElement(x)) { const c = (x.props as { children?: ReactNode }).children; if (typeof c === 'string' && c.trim()) { first = false; return c.startsWith('■ ') ? <><span className="ap-note-x">■ </span>{cloneElement(x, undefined, c.slice(2))}</> : x; } }
     return x;
   };
-  const kids = Children.map(ch, (x0) => {
+  // 글 조각(단추 · 핫스팟 안내 밖)은 한 칸(.itxt)으로 묶음: 머리줄 섬에서 글만 말줄임 · 단추는 늘 보임(W128)
+  const out: ReactNode[] = []; let run: ReactNode[] = [];
+  const flush = () => { if (run.some((x) => typeof x !== 'string' || x.trim())) out.push(createElement('span', { key: `t${out.length}`, className: 'itxt' }, ...run)); else out.push(...run); run = []; };
+  Children.toArray(ch).forEach((x0) => {
     const x = strip(x0);
-    if (isValidElement(x) && x.type === 'button') { const c = String((x.props as { className?: string }).className ?? ''); return cloneElement(x as ReactElement<{ className?: string }>, { className: `${c.replace(/\bbtn\b/, '').trim()} ibtn`.trim() }); }
-    return x;
+    if (isValidElement(x) && x.type === 'button') { flush(); const c = String((x.props as { className?: string }).className ?? ''); out.push(cloneElement(x as ReactElement<{ className?: string }>, { className: `${c.replace(/\bbtn\b/, '').trim()} ibtn`.trim() })); return; }
+    if (isValidElement(x) && (x.props as { className?: string }).className === 'ihot') { flush(); out.push(x); return; }
+    run.push(x);
   });
-  return cloneElement(el, { 'data-isle-line': '' } as Record<string, unknown>, kids);
+  flush();
+  return cloneElement(el, { 'data-isle-line': '' } as Record<string, unknown>, ...out);
 }
 
 // ── 화면 안 알림을 같은 자리로 ──────────────────────────────
@@ -141,6 +146,19 @@ export const savedToastTimers = () => [...lefts].reduce((n, m) => n + m.size, 0)
 const overs = new Set<Set<string>>();
 /** 닫은 카드 열쇠 표 크기(시험용 · 빠진 알림 열쇠가 남지 않는지) */
 export const savedToastOvers = () => [...overs].reduce((n, m) => n + m.size, 0);
+
+/** 머리줄 메뉴와 상태 칸 사이 틈(양쪽 BAR_GAP_PAD 띄움). 무대(.proto) 좌표 · 못 재면(그리기 전 · jsdom) null */
+export const BAR_GAP_PAD = 24;
+export function barGap(band: HTMLElement | null): { left: number; width: number } | null {
+  const bar = band?.closest('.proto')?.querySelector<HTMLElement>(':scope > .bar');
+  if (!bar || !bar.offsetWidth) return null;
+  const b = bar.getBoundingClientRect(), k = b.width / bar.offsetWidth;
+  const box = (q: string) => Array.from(bar.querySelectorAll<HTMLElement>(q)).map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0);
+  const tabs = box('.tabs > *'), rt = box('.rt > *');
+  if (!k || !tabs.length || !rt.length) return null;
+  const left = Math.ceil((Math.max(...tabs.map((r) => r.right)) - b.left) / k) + BAR_GAP_PAD, right = Math.floor((Math.min(...rt.map((r) => r.left)) - b.left) / k) - BAR_GAP_PAD;
+  return { left, width: Math.max(0, right - left) };
+}
 
 function PcToasts({ children }: { children: ReactNode }) {
   const all = toCards(children);
@@ -200,9 +218,15 @@ function PcToasts({ children }: { children: ReactNode }) {
       {extra}
       {/* 줄이 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
       {!/닫기/.test(textOf(c.el)) && <button type="button" className="ibtn" data-isle-x aria-label="알림 닫기" onClick={() => { if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>; };
+  // 머리줄 가운데 빈 자리(W128 · mai 02:43): 메뉴 끝 ~ 상태 칸 앞을 재어(무대 좌표) 그 안에 섬. 머리줄 칩 · 재개 · 돌려주기로 상태 칸이 늘어도 겹치지 않음
+  const bandEl = useRef<HTMLDivElement>(null), [gap, setGap] = useState<{ left: number; width: number } | null>(null);
+  useLayoutEffect(() => {
+    const g = barGap(bandEl.current);
+    if (g && (g.left !== gap?.left || g.width !== gap?.width)) setGap(g);
+  });
   const shown = [...held, ...(cur ? [cur] : [])];
   const tone = shown.length ? isleTop(shown.map((c) => { const t = toneOf(c); return t === 'info' ? null : t; })) : 'caution';
-  return <div className="fh-band u4" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>
+  return <div ref={bandEl} className="fh-band u4" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined} style={gap ? { left: `${gap.left}px`, width: `${gap.width}px` } : undefined}>
     {!!shown.length && <div className="isle" data-u4-alert="full" data-u4-alert-tone={tone} data-app-isle><div className="ibody"><div className="irows">
       {!!held.length && <div className="iheld" data-held={held.length} data-open={open || undefined}>
         {held.map((c, i) => row(c, i === 0 && held.length > 1 ? <button type="button" className="ibtn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
@@ -217,7 +241,8 @@ function PcToasts({ children }: { children: ReactNode }) {
 // 정보는 섬을 쓰지 않음(로봇 뷰 아래 한 줄 · robotu4). 지나가는 알림은 pushIsland 하나로 넣는다(로봇 조종 화면이 열려 있으면 섬, 늘 종에 남김 여부는 bell).
 export type IslandTone = 'stop' | 'warn' | 'caution' | 'lease' | 'done';
 /** 섬 알림 한 장: 단계 · 제목 · 설명 · 머무는 시간(ms · 없으면 단계 기본) · 종에 남김(없으면 done 만 남김) */
-export type IslandNote = { tone: IslandTone; title: string; sub?: string; ms?: number; bell?: boolean };
+export type IslandNote = { tone: IslandTone; title: string; sub?: string; ms?: number; bell?: boolean;
+  /** 종에만 남길 긴 설명(섬 줄에는 안 보임 · W128 「긴 설명은 종 안에만」) */ bellSub?: string; /** 같은 일을 종에 두 번 남기지 않는 열쇠(App 다른 탭 섬과 로봇 탭 섬이 같은 일을 알릴 때) */ bellKey?: string };
 /** 넘기기 완료 같은 끝난 일 알림이 펼친 채 머무는 시간(승인 그림 s7_alert_kinds 「4 초 펼친 뒤 사라짐」) */
 export const ISLAND_DONE_MS = 4000;
 /** 한 번 일어난 경고(넘기기 실패 · 결과 모름 등 풀릴 상태가 없는 것)가 펼친 채 머무는 시간 · 종에도 남김 */
@@ -238,10 +263,15 @@ export function pushIsland(robot: string | string[], note0: IslandNote) {
   const note = sameNote(note0.sub ?? '', note0.title) ? { ...note0, sub: undefined } : note0;   // 설명이 제목과 같으면 제목 한 줄만(W118 · 같은 글 두 번 금지)
   const robots = typeof robot === 'string' ? [robot] : robot;
   isleSubs.forEach((f) => f({ ...note, robots }));
-  if (note.bell ?? note.tone === 'done') {
-    bellLocal = [{ id: `isle-${++bellSeq}`, robot: robots[0], title: note.title, sub: note.sub ?? '', at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
-    bellBump();
-  }
+  if (note.bell ?? note.tone === 'done') bellNote(robots[0], note.title, note.bellSub ?? note.sub ?? '', note.bellKey);
+}
+const bellKeys = new Set<string>();
+/** 종에만 남김(섬 줄 없음): 섬 줄은 짧은 글, 긴 까닭은 여기(W128). key 가 같으면 한 번만 */
+export function bellNote(robot: string, title: string, sub = '', key?: string) {
+  if (!title || (key && bellKeys.has(key))) return;
+  if (key) bellKeys.add(key);
+  bellLocal = [{ id: `isle-${++bellSeq}`, robot, title, sub, at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
+  bellBump();
 }
 /** 섬 글 견주기: 앞 ■ ▲ · 끝 마침표 · 띄어쓰기 차이는 같은 글로 본다 */
 export const noteKey = (t: string) => t.replace(/^[■▲]\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.。]$/, '');
@@ -290,4 +320,4 @@ export const useLocalBell = () => useSyncExternalStore(bellSub, () => bellLocal)
 /** 종에 남긴 섬 알림을 모두 읽음으로 */
 export function readLocalBell() { if (bellLocal.some((x) => !x.read)) { bellLocal = bellLocal.map((x) => ({ ...x, read: true })); bellBump(); } }
 /** 시험용: 종에 남긴 섬 알림 비우기 */
-export function clearLocalBell() { bellLocal = []; bellBump(); }
+export function clearLocalBell() { bellLocal = []; bellKeys.clear(); bellBump(); }

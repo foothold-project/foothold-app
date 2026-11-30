@@ -363,7 +363,7 @@ const signed = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${Math.abs(v).
 /** 화면 한 줄: 「vy +0.10 · 18:52:03 ~ 18:52:13 · 보낸 cmd 200 개」(끝나기 전 「~ 측정 중」 · 일찍 끝나면 까닭) */
 export const measLine = (m: MeasRec) => `vy ${signed(m.vy)} · ${m.inCap ? '상한 안' : '상한 넘음'} · ${m.start} ~ ${m.end ?? '측정 중'} · 보낸 cmd ${m.n} 개${m.how === 'input' ? ' · 입력으로 끝남' : m.how === 'stop' ? ' · 정지로 끝남' : m.how === 'neutral' ? ` · ${NEED_NEUTRAL}` : ''}`;
 
-/** stopText = STOP 뒤 입력 0 안내(화면마다 상태 줄 자리가 달라 바꿔 씀 · 로봇 탭은 U4_STOP_NOTE) */
+/** stopText = STOP 뒤 입력 0 안내(화면마다 상태 줄 자리가 달라 바꿔 씀 · 로봇 탭은 빈 글 = 안내 없음 · 섬 정지 줄 하나 · W128) */
 /** isle = 로봇 탭(섬이 끊김 경고 DRIVE_CUT 를 pushIsland 로 따로 냄 → notes 에 같은 글을 다시 넣지 않음 · W115) */
 export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: () => void }, lent = false, stopText: string = SD_NOTE.stop, isle = false) {
   const stopNoteText = useRef(stopText); stopNoteText.current = stopText;
@@ -452,6 +452,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const changed = () => { setOn(id(pressed() ?? [])); if (rt.get(r.id).lease) send(); };
   /** 0 으로: 입력 세대를 올려 지금 누른 것을 모두 앞 세대로 — 떼고 새로 눌러야 움직인다. 바로 보낸다 + 안내 */
   const zero = useRef((note = '') => { endMeas('stop'); dropVoiceDrive(r.id); g.bump(); changed(); if (note) setWhy(note); }).current;
+  /** STOP 입력 0: 안내 글을 STOP 글로 바꿈(빈 글이면 지움 · 로봇 탭은 섬 정지 줄이 말함 · W128) */
+  const stopZero = () => { zero(); setWhy(stopNoteText.current); };
   /** 측정 중 다른 입력(키 · 단추 · 손잡이): 측정을 끝내고 0 · 그 입력은 앞 세대로 적어 뗄 때까지 0(바로 움직이지 않게) */
   const cutMeas = () => { if (!meas.current) return false; endMeas('input'); g.bump(); changed(); return true; };
   /** 고정 속도 측정 시작(총괄 화면만 단추를 그림) */
@@ -509,7 +511,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       if (typing(e.target) || e.repeat) { if (t && !k.has(e.code)) { k.set(e.code, -1); changed(); } return; }
       if (e.code !== 'Space' && cutMeas()) return;   // 측정 중 다른 키 = 측정 끝 · 0. 그 키는 적지 않아 다시 눌러야 움직임(반복 keydown 은 위에서 앞 세대로) · Space 는 아래 정지 길
       const gk = gaitKey(e); if (gk) { e.preventDefault(); (gaitAsk.current ?? gaitRef.current)(gk); return; }   // Shift+1~4 걷기 모드 · 이동 키가 아님(입력칸 · 반복은 위에서 거름)
-      if (e.code === 'Space') return zero(stopNoteText.current);   // STOP 은 App 머리줄이 보낸다 — 여기는 입력만 먼저 0
+      if (e.code === 'Space') return stopZero();   // STOP 은 App 머리줄이 보낸다 · 여기는 입력만 먼저 0
       if (!t) return;
       if (!e.ctrlKey && !e.altKey) e.preventDefault();   // Ctrl·Alt 조합도 같은 누름으로 적는다(브라우저 단축키는 막지 않음)
       k.set(e.code, now());   // 잠긴 동안 누른 것도 적는다 — 해제(ready)되면 세대가 올라 앞 세대가 된다
@@ -540,8 +542,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) zero(); }, [off, mine]);
   // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
   useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : SD_NOTE.link); }, [link]);
-  useEffect(() => { if (l.stop) zero(stopNoteText.current); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
-  useEffect(() => { if (!mine) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
+  useEffect(() => { if (l.stop) stopZero(); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
+  useEffect(() => { if (!mine && stopNoteText.current) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
   useEffect(() => { if (l.notice) setAsked(null); }, [l.notice]);
   useEffect(() => {
@@ -559,7 +561,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   }, [pose]);
   const askPose = (k: PoseKey) => { zero(); setPoseMsg(''); setPose({ k, prev: res?.request_id ?? null, at: rt.now() }); rt.posture(r.id, POSE[k].act, (bad) => { if (bad) { setPose(null); setPoseMsg(bad === LATCH_LINE ? bad : `${POSE[k].fail} · ${bad}`); } }); };   // 서버가 해제 요청을 거절(rt.unlock notice) — 대기 아님
 
-  const stopPress = useStopPress(() => { zero(stopNoteText.current); rt.stop(r.id); });   // pointerdown 즉시(RV-456 1)
+  const stopPress = useStopPress(() => { stopZero(); rt.stop(r.id); });   // pointerdown 즉시(RV-456 1)
   const stop = (big: boolean) => <button type="button" className="fh-stop" aria-label="비상 정지 · 이 로봇" data-sd-stop={big ? 'full' : 'panel'}
     style={big ? { minHeight: 120, minWidth: 320 } : { minHeight: 56, width: '100%' }} {...stopPress}>
     <svg width="30" height="30" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="none" stroke="#FFFFFF" strokeWidth="2" /><rect x="8" y="8" width="8" height="8" fill="#FFFFFF" /></svg>

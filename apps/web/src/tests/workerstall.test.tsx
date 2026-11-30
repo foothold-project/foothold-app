@@ -103,7 +103,7 @@ describe('워커 멈춤 · 누른 채', () => {
     click(btn('조종'));
     click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
     act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED' } as never); }); tick(100);
-    expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');
+    expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
     const again = btn('다시 시작');
     expect(again).toBeTruthy(); expect(again.disabled).toBe(false);
     const n = w.of('unlock').length;
