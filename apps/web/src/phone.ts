@@ -8,6 +8,7 @@ import { ApiFail, api, authMark } from './api';
 import { media } from './media';
 import { phoneUrl } from './phoneTransport';
 import { GAP_MS, bumpInputs } from './rt';
+import { unsureStopLine } from './stopcopy';
 import { holdReload } from './chunkreload';
 
 
@@ -144,7 +145,7 @@ function stopBase({ stop: p, link: l, step, slotBusy }: Sim) {
   // 이 STOP 뒤 세대의 잠금만 확인으로 본다(STOP 전에 떠난 옛 세대 잠금 · 0 출력은 확인이 아님 · F-COM-01 · stopping 과 같은 afterStop)
   if (!afterStop(p, st) || !st.latched) return '■ 정지 요청을 보냈지만 로봇이 아직 잠금을 알리지 않았습니다.';
   // 빈 applied = 출력 보고 없음(현장 승인 닫힘 등) · [].every 는 참이라 따로
-  if (!st.applied?.length) return '▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.';
+  if (!st.applied?.length) return unsureStopLine();   // 「멈춤 확인 안 됨」 카드 글(W59 · 팀장 12:01)
   return st.applied.every((v) => v === 0) ? '■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.' : '▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.';
 }
 /** 지금 STOP 에 대한 로봇 보고가 왔나: 같은 연결(gen) · STOP 뒤에 받음 · STOP 뒤 세대 */

@@ -6,6 +6,7 @@ type SpawnFloor = NonNullable<SimProvision['spawn_floor_id']>;
 import { feedText, media, needsRelink, reasonText, useFeed, type Feed, type MediaChannel } from './media';
 import { useOrbit, viewBlock } from './extview';
 import { DEAD, HELD_RUN, RESULT, RUN_END, SAFE_NOTICE, allowed, limitCaps, runHolds, runMoving, sim, simStopText, stopping, tuned, useSim, velocity, type Sim } from './phone';
+import { StopNote } from './stopcard';
 import { KEYMAP, keyStick, type TeleopKey } from '../../contracts/teleop';
 import { runView, startBlock, startFloor, useScenarios } from './run';
 import { Sheet, Stick } from './drive';
@@ -88,8 +89,8 @@ export const More = ({ n, open, toggle }: { n: number; open: boolean; toggle: ()
   ? <button type="button" className="dv-more" aria-expanded={open} aria-label={open ? '알림 접기' : `알림 ${n}개 더 보기`} data-notes-more onClick={toggle}>{open ? '접기' : `+${n} 더 보기`}</button> : null;
 /** 알림 칸 줄들: 마지막 줄 오른쪽 끝에 «+N 더 보기»(같은 줄 · 카드가 한 줄 짧아짐) */
 export const Notes = ({ slot }: { slot: ReturnType<typeof useSlot> }) => <>{slot.show.map((t, i) => i === slot.show.length - 1 && slot.more > 0
-  ? <div key={t} className="dv-note-row" data-notes-row><p className="dv-note" role="status">{t}</p><More n={slot.more} open={slot.open} toggle={slot.toggle} /></div>
-  : <p key={t} className="dv-note" role="status">{t}</p>)}</>;
+  ? <div key={t} className="dv-note-row" data-notes-row><p className="dv-note" role="status"><StopNote>{t}</StopNote></p><More n={slot.more} open={slot.open} toggle={slot.toggle} /></div>
+  : <p key={t} className="dv-note" role="status"><StopNote>{t}</StopNote></p>)}</>;
 export function useTick(on: boolean) {
   const [, t] = useState(0);
   useEffect(() => { if (!on) return; const i = setInterval(() => t((n) => n + 1), 1000); return () => clearInterval(i); }, [on]);
@@ -220,7 +221,7 @@ export function SimLaunch({ me, view }: { me: string; view?: boolean; admin?: bo
     <h2>{title}</h2>
     {body}
     {s.step !== 'unsure' && s.step !== 'checking' && msg}
-    {stop && <p className="fh-why" role="status" data-sim-stop>{stop}</p>}
+    {stop && <p className="fh-why" role="status" data-sim-stop><StopNote>{stop}</StopNote></p>}
   </section>;
 }
 

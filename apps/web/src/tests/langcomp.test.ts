@@ -53,7 +53,8 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('정지 접수 확인 못함 · 현장 확인 (시간 초과)')).toBe('Stop acceptance not confirmed · check on site (timed out)');
     expect(en('정지 요청 접수 · 로봇 정지 확인 대기')).toBe('Stop request accepted by server · waiting for robot stop confirmation');
     expect(en('정지 요청 접수(대체 경로) · 로봇 정지 확인 대기')).toBe('Stop request accepted by server (fallback path) · waiting for robot stop confirmation');
-    expect(en('현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요')).toBe('Site approval is closed, so the stop does not reach the robot · stop it with the remote');
+    // W59 · 팀장 12:01: 관문 닫힘 글을 정지 잠김 카드 글로 바꿈(이은 글 · 마디 모두 영어)
+    expect(en('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.')).toBe('Site approval is off, so the app stop can\'t reach the robot. Use the remote to stop it.');
     expect(en('지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.')).toBe('No way to reach the robot right now. Stop it with the remote or on site.');
     expect(en('연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.')).toBe('Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.');
     expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Check on site that the robot has fully stopped (including vertical sway), then press again.');

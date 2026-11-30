@@ -6,7 +6,7 @@ import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
 import { NOTHING_HELD, RUN_ABORT, RUN_RESUME, heldGap, lockHow, returnText } from '../screens/u4/robotu4';
 import { en, setLang, syncLang } from '../lang';
-import { GATE_STOP_TEXT, rt as rt0 } from '../rt';
+import { rt as rt0 } from '../rt';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
@@ -164,7 +164,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     mount('u-park'); serve('r7');
     click(begin()); tick(100);
     for (const [p, t] of [[{ stop_applied: false }, '정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기'], [{ stop_applied: null }, '정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기'],
-      [{ stop_applied: true, field_gate: 'CLOSED' }, '정지 잠금 · 현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요']] as const) {
+      [{ stop_applied: true, field_gate: 'CLOSED' }, '정지 잠김현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.멈출 때는 리모컨을 쓰세요.']] as const) {   // 관문 닫힘 = 정지 잠김 카드(제목 · 문장 줄 · W59 팀장 12:01)
       act(() => { push('r7', p as Partial<ScreenState>); });
       expect($('[data-u4-unlock]')).toBeNull(); expect(gap()).toBe(t);
     }
@@ -214,7 +214,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', { latched: false }); });
     click($('.views .vstop')!); tick(50);
     act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
-    expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 닫혀 정지가 로봇에 가지 않음');
+    expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.');   // W59 · 팀장 12:01 카드 글
     expect(how()).toBeNull();
   });
   it('보기만 하는 화면(서버가 웹 조종을 허용 안 함) · 내 STOP 이 관문에 막힘 → 정지 줄 경고가 보임 · 풀 길 줄은 없음', () => {
@@ -222,7 +222,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', { latched: false }); });
     click($('.views .vstop')!); tick(50);
     act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
-    expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 닫혀 정지가 로봇에 가지 않음');
+    expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다.');   // W59 · 팀장 12:01 카드 글
     expect(how()).toBeNull();
   });
   // 조정 16:24: 보기만 하는 화면(Viewed)의 STOP 은 rt.stop(정지 요청)만 보내고 입력 0 명령(cmd)은 보내지 않음 → 답 전 글도 요청만
@@ -247,7 +247,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect($('[data-sd-stop-phase]')?.textContent ?? '').toContain('정지 요청 실패');
     act(() => { push('r7', { latched: true, stop_gen: st.r7.stop_gen! + 1, field_gate: 'CLOSED' }); });   // 다른 콘솔 STOP
     const shown = box.querySelector('.stage3d [role="status"]')?.textContent ?? '';
-    expect(shown).toContain('리모컨으로 멈추세요');
+    expect(shown).toContain('멈출 때는 리모컨을 쓰세요.');   // W59 · 팀장 12:01 카드 글
     expect(shown).not.toContain('정지 요청 실패');
   });
   // Codex 00a68908 P2(robotu4:652): 첫 상태 전에 누른 STOP(g0 = -1 · 세대 모름)이 실패 → 첫 잠김 상태는 「새 잠금」 이 아님 · 실패 글이 남음
@@ -270,7 +270,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     try {
       await act(async () => { setLang('en'); push('r7', { field_gate: 'CLOSED' }); await Promise.resolve(); });
       await act(async () => { await Promise.resolve(); });
-      expect(gap()).toBe(`${en('정지 잠금')} · ${en(GATE_STOP_TEXT)}`);
+      // W59 · 팀장 12:01: 관문 닫힘은 정지 잠김 카드(제목 · 마디마다 따로 번역)
+      expect($('[data-u4-held-gap] [data-stop-card-title]')?.textContent).toBe(en('정지 잠김'));
+      expect(gap()).toContain(en('멈출 때는 리모컨을 쓰세요.')!);
       expect(gap()).not.toMatch(/[가-힣]/);
     } finally { act(() => setLang('ko')); off(); }
   });
@@ -404,7 +406,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     press($('.views .vstop')!); tick(50);
     act(() => { push('r7', { latched: true, field_gate: 'CLOSED' }); });
     const t = $('[data-sd-stop-phase]')?.textContent ?? '';
-    expect(t.split('현장 승인이 닫혀').length - 1).toBe(1);
+    expect(t.split('현장 승인이 꺼져').length - 1).toBe(1);   // W59 · 팀장 12:01 카드 글
   });
   // Codex b77e858c P1: 재개가 거절된 뒤 STOP 을 누르면 STOP 줄이 옛 재개 거절 줄보다 먼저
   it('재개 거절 뒤 STOP → STOP 줄이 보이고 재개 거절 줄은 가려짐', () => {
