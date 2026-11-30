@@ -21,6 +21,11 @@ import sys
 from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, speed_cap, _log_source
 
 LINK_TIMEOUT = 3.0
+# 같은 조종권자 재연결 (mai 11/30 23:57): 마지막 서버 프레임부터 이 안에 다시 붙어야 하고,
+# 다시 붙은 뒤에도 이 안에 잠금 풀기 (정지 실측 · 승인 · 신원 관문 그대로) 가 끝나야 이어 간다.
+RECONNECT_RESUME_S = 5.0
+RECONNECT_RETRY_S = 0.2
+LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
 MAX_BUFFER = 256
@@ -102,6 +107,9 @@ class Session:
         self.protocol_rejected = False
         self.last_server = None
         self.link_lost = False
+        self._connections = 0
+        self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
+        self._reconnect_tried = float('-inf')
         self.run = None
         self.link_loss_wait_s = 30.0
         self.executor_t = None
@@ -209,6 +217,7 @@ class Session:
         # expired intent or cancel an elapsed grace deadline.
         if self.server_link and self.last_server is not None and self.now() - self.last_server >= LINK_TIMEOUT:
             if not self.link_lost:
+                self.note_link_loss()
                 self.link_lost = True
                 self._event("SERVER_LINK_LOST")
             if (self.holder_type == "RUN" and self.run is not None
@@ -321,6 +330,9 @@ class Session:
         cause = self.core.latch_cause
         return cause if isinstance(cause, str) and cause in AGENT_CAUSES | SERVER_CAUSES else "unknown"
 
+    def _output_replaced(self):
+        return False
+
     def _sync_output_hold(self):
         """Serialize watchdog observations before accepting input or reporting state."""
         if self.output_safety is None:
@@ -333,7 +345,11 @@ class Session:
                 self.posture_handler.cancel('WATCHDOG')  # same as go2_direct sink.cancel_posture on watchdog expiry
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
+            watch = self.core.reconnect_watch
             self.core.stop("output stalled")
+            if self._output_replaced():
+                # 승인 철회 · 새 승인으로 출력 자체가 바뀌어 순번이 달라진 것은 SDK 멈춤이 아니다 (재연결 이어 가기 유지)
+                self.core.reconnect_watch = watch
             self.core.out = Z
             self._pause("OUTPUT_STALLED", preserve_reason=True)
         elif not self.core.latch:
@@ -379,6 +395,9 @@ class Session:
     def _finish(self, actions=(), *, state=False):
         automatic_stop = self.automatic_stop_gate() if self.automatic_stop_gate else True
         self._advance()
+        reconnect = self._reconnect_unlock_frame()
+        if reconnect is not None:
+            actions = tuple(actions) + self._submit_reconnect_unlock(reconnect)
         if self.core.stop_gen > MAX_SEQ:
             if not self._generation_exhausted:
                 self.core.stop("wire generation exhausted")
@@ -420,6 +439,8 @@ class Session:
         self.protocol_rejected = False
         self.last_server = self.now()
         self.link_lost = False
+        self.connected_at = self.now()
+        self._connections += 1
         hello = {**deepcopy(self.identity), "t": "hello", "proto": "fh-agent/2", "latched": self.core.latch,
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
@@ -463,14 +484,55 @@ class Session:
         self._event("TRANSPORT_BACKPRESSURE")
         return self._finish((MotionCommand("stop"),))
 
+    def note_link_loss(self):
+        """끊기는 순간 (잠금 · 조종권 정리 전에) 부른다. 그때 같은 사용자 조종권이 있고 잠금 · 앱 STOP · 출력 멈춤이
+        없었을 때만 재연결 뒤 이어 가기 후보로 적는다 (mai 11/30 23:57). 그 밖은 지금처럼 잠긴 채 남는다."""
+        if (self._reconnect_resume is None and self.connected and not self.link_lost
+                and not self.reconnect_required and self.lease_confirmed and self.lease_id is not None
+                and self.holder_type == 'USER' and not self.core.latch and not self.operator_stop
+                and not self._output_stall_locked and self.last_server is not None):
+            self._reconnect_resume = (self.lease_id, self.last_server, self._connections)
+            self.core.reconnect_watch = True
+
+    def _forget_reconnect(self):
+        self._reconnect_resume = None
+        self.core.reconnect_watch = None
+
+    def _reconnect_unlock_frame(self):
+        """이어 가기 조건이 모두 맞으면 내부 잠금 풀기 묶음 (서버 unlock 과 같은 관문을 지난다). 하나라도
+        어긋나면 None, 시간 · 조종권 · 다른 잠금으로 끝났으면 후보를 지운다."""
+        if self._reconnect_resume is None:
+            return None
+        lease, lost_at, connection = self._reconnect_resume
+        now = self.now()
+        reconnected = self._connections > connection
+        expired = (self.connected_at - lost_at > RECONNECT_RESUME_S or now - self.connected_at > RECONNECT_RESUME_S
+                   if reconnected else now - lost_at > RECONNECT_RESUME_S)
+        other_holder = self.lease_confirmed and (self.lease_id != lease or self.holder_type != 'USER')
+        if self.core.reconnect_watch is not True or self.operator_stop or expired or other_holder:
+            self._forget_reconnect()
+            return None
+        if (not reconnected or not self.connected or self.link_lost or self.reconnect_required
+                or not self.lease_confirmed or not self.core.latch or self.core.resume_pending
+                or now - self._reconnect_tried < RECONNECT_RETRY_S):
+            return None
+        self._reconnect_tried = now
+        return {"t": "unlock", "lease_id": lease, "stop_gen": self.core.stop_gen, LOCAL_RECONNECT: True}
+
+    def _submit_reconnect_unlock(self, frame):
+        return self._unlock(frame, local=True)
+
     def disconnect(self):
         # A socket close doesn't restart the last-frame grace clock. The caller
         # must continue tick() while connecting/backing off.
+        self.note_link_loss()
         self.connected = False
         self._cancel_gait()  # a switch never completes across a link loss: the old mode stays (Codex A7 P2)
         return self._finish()
 
     def transport_closed(self, close_code, *, retry):
+        if retry:
+            self.note_link_loss()
         self.connected = False
         self._cancel_gait()
         self._event("SERVER_CLOSED", close_code=close_code, retry=retry)
@@ -588,6 +650,36 @@ class Session:
             if changed and holder == "RUN":
                 self.executor_t = self.now()
 
+    def _unlock(self, frame, *, local=False):
+        """서버 unlock 과 같은 관문 (조종권 · 잠금 세대 · 출력 멈춤 · 정지 실측). local 은 같은 조종권자 재연결의
+        내부 풀기 (mai 11/30 23:57): 성공하면 후보를 지우고, 거절은 화면 거절 사유로 올리지 않고 다시 시도한다."""
+        gen = frame.get("stop_gen")
+        self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
+        reason = ('LEASE_UNCONFIRMED' if not self.lease_confirmed else
+                  'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
+                  'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
+                  'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
+        if reason is None and self.core.resume(self.lease_id, gen):
+            self.operator_stop = False
+            if local:
+                self._forget_reconnect()
+                self.core._safety_log.emit('resume', 'reconnect_same_holder', _log_source(), stop_gen=self.core.stop_gen)
+            else:
+                self.unlock_refused = None
+            return (MotionCommand("unlock"),)
+        if not local:
+            if reason is None:
+                reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',
+                          'sim_stale': 'STATE_STALE', 'sim_resetting': 'STATE_RESETTING'}.get(
+                              self.core.resume_refused, (self.core.resume_refused or 'sim_busy').upper())
+            violations = self._still_axes if reason == 'STOP_UNCONFIRMED' else []
+            if violations:
+                reason = 'STILL_MOVING'
+            self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
+                                       axes=deepcopy(violations))
+            self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+        return ()
+
     def receive(self, frame):
         received_at = self.now()
         if isinstance(frame, (str, bytes)):
@@ -664,27 +756,7 @@ class Session:
                 actions = self._posture(frame, self.lease_confirmed and self.holder_type == "USER"
                                         and frame.get("lease_id") == self.lease_id)
         elif kind == "unlock":
-            gen = frame.get("stop_gen")
-            self.core._safety_log.emit('resume', 'session_unlock_received', _log_source(), stop_gen=self.core.stop_gen)
-            reason = ('LEASE_UNCONFIRMED' if not self.lease_confirmed else
-                      'LEASE_MISMATCH' if frame.get('lease_id') != self.lease_id else
-                      'INVALID_GENERATION' if type(gen) is not int or not 0 <= gen <= MAX_SEQ else
-                      'OUTPUT_HELD' if self._output_stall_locked and self._output_feedback_held else None)
-            if reason is None and self.core.resume(self.lease_id, gen):
-                self.operator_stop = False
-                actions = (MotionCommand("unlock"),)
-                self.unlock_refused = None
-            else:
-                if reason is None:
-                    reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',
-                              'sim_stale': 'STATE_STALE', 'sim_resetting': 'STATE_RESETTING'}.get(
-                                  self.core.resume_refused, (self.core.resume_refused or 'sim_busy').upper())
-                violations = self._still_axes if reason == 'STOP_UNCONFIRMED' else []
-                if violations:
-                    reason = 'STILL_MOVING'
-                self.unlock_refused = dict(reason=reason, at=datetime.now(timezone.utc).isoformat(),
-                                           axes=deepcopy(violations))
-                self.core._safety_log.emit('resume_rejected', 'session_unlock_gate', _log_source(), stop_gen=self.core.stop_gen)
+            actions = self._unlock(frame)
         elif kind == "gait" and self.gait_handler is not None:
             if self.gait_handler.valid(frame):
                 actions = self._gait(frame, self.lease_confirmed and self.holder_type == "USER"

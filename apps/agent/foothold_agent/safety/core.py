@@ -25,6 +25,10 @@ MAX_TURN_RATE = 2.5
 
 # 시뮬 기동 풀기가 살아 있는 잠금 원인 (lock_log 이름): 기동과 Hub 의 첫 연결뿐.
 BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
+# 같은 조종권자 재연결 (mai 11/30 23:57 · 팀장 23:29 규칙): 끊김 · 재연결 · 승인 다시 받기 자체가 거는 잠금 원인.
+# 끊긴 뒤 이 밖의 잠금 (앱 STOP · SDK 멈춤 · 출력 고장 · 신원 바뀜 ...) 이 하나라도 끼면 이어 가지 않는다.
+RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport_closed', 'shutdown',
+                                   'approval_replaced', 'feedback_lost'})
 
 
 class _SafetyLog:
@@ -173,6 +177,7 @@ class Core:
         # 시뮬 기동 풀기 (팀장 11/28 20:45): 시뮬 Hub 만 켠다. 기동 잠금 (startup · 첫 연결) 말고 다른 잠금이
         # 한 번이라도 걸리면 꺼지고, 풀기가 확인돼도 꺼진다. 사람 STOP · 넘어짐 · 고장 · 리셋은 그대로 잠근다.
         self.boot_release = False
+        self.reconnect_watch = None   # None: 안 봄 · True: 끊긴 뒤 RECONNECT_LOCK_CAUSES 잠금만 있었음 · False: 다른 잠금이 낌
         self.stop_gen = 0           # 잠금 세대(N1 10-15): 잠그는 모든 일(STOP — 이미 잠겼어도·조종권 해제·리셋·episode 변경·시뮬 STOP·시뮬 바쁨)마다 +1.
                                     # «조종 시작» 확인 때 본 값과 resume 의 stop_gen 이 다르면 거부 — 확인 뒤 끼어든 STOP 을 풀지 않는다(CAS)
         self.need_neutral = True    # 손 뗌(0) 한 번을 받아야 움직임
@@ -205,6 +210,8 @@ class Core:
         self.latch = True; self.resume_pending = None; self._void(); self.stop_gen += 1
         if cause not in BOOT_LOCK_CAUSES:
             self.boot_release = False
+        if self.reconnect_watch and cause not in RECONNECT_LOCK_CAUSES:
+            self.reconnect_watch = False
         self.lock_log.emit('stop', cause, source)
         self.lock_log.emit('lock', cause, source)
         self._safety_log.emit('lock', 'lock_transition', _log_source(2), stop_gen=self.stop_gen)
