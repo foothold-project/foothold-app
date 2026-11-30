@@ -1,7 +1,8 @@
 // 로봇 추가 > 실기 (W101 · 팀장 11/30 18:59). 사용자는 PC · 폰에 앱을 이미 깔았다: 설치 안내 없이 우리 앱 창(로봇 추가 고르기와 같은 밝은 유리 창) 안에서 끝난다.
 // 흐름: 연결(PC 가 등록 QR 을 만듦 · 「폰으로 보내기」 · 로봇이 읽음) → 연결 점검 → (바로 쓸 로봇이면) 등록 정보(이름 · 임무 · 지역 · 담당자) → 완료.
 // 서버: QR = POST /pairing/offer · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
-// 폰으로 보내기 = POST /pairing/{code}/send-to-phone (임시 이름 · 서버 전). 404 · 501 이면 그 단추만 끄고 까닭 한 줄. 단추마다 서버 일: /home/jay/data/foothold/W101-BUTTONS.md
+// 폰으로 보내기 = POST /pairing/offer/{offer_id}/send-to-phone 본문 {code} → {delivered}(OWNER-1859 · /home/jay/data/foothold/BUTTONS-SERVER-1130.md).
+//  delivered 0 = 폰 앱이 열려 있지 않음(안내 한 줄). 그 길이 없는 옛 서버(404 NOT_FOUND · 501)면 그 단추만 끄고 까닭 한 줄
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, notBuilt, type ApiFail } from '../../api';
@@ -22,6 +23,8 @@ export const failText = (f: ApiFail) => {
 };
 const POLL_MS = 1000, LOST_MS = 10_000;
 export const PHONE_OFF = '아직 폰으로 보낼 수 없습니다. 이 화면을 로봇 카메라에 비춰 주세요.';
+/** 보냈으나 받은 폰 연결이 없음(delivered 0) */
+export const PHONE_NONE = '폰에서 앱을 열어 주세요';
 export const VOICE = '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.';
 /** 연결 안내 한 문장(같은 뜻 두 번 쓰지 않음 · mai 20:04) */
 export const HOW = '「폰으로 보내기」 를 누르고, 폰에 뜬 QR 을 로봇 얼굴 카메라 앞 30 cm 에 대세요.';
@@ -188,7 +191,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const sendToPhone = async () => {
     if (working.current || !offer || phoneWhy) return;
     start();
-    try { await api.sendPairingToPhone(offer.code, cancel); setSent(true); }
+    try { const { delivered } = await api.sendPairingToPhone(offer.offer_id, offer.code, cancel); if (delivered > 0) { setSent(true); setMessage(''); } else setMessage(PHONE_NONE); }
     catch (e) {
       const f = e as ApiFail;
       if (f.code === 'CANCELED') return;

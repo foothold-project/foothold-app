@@ -8,6 +8,7 @@ export const EN: Record<string, string> = {
   '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.': 'The registration QR does not match or has expired. Try again with a new QR.',
   '운영 관리자 계정으로 로그인해야 로봇을 등록할 수 있습니다.': 'Sign in with an operator account to register a robot.',
   '아직 폰으로 보낼 수 없습니다. 이 화면을 로봇 카메라에 비춰 주세요.': 'Sending to the phone is not available yet. Hold this screen up to the robot camera.',
+  '폰에서 앱을 열어 주세요': 'Open the app on your phone',
   '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.': 'If the robot is not waiting for the QR, say "Hey Foothold, QR register".',
   '로봇 등록 QR': 'Robot registration QR',
   'QR 을 만드는 중': 'Making the QR',
@@ -34,9 +35,7 @@ export const EN: Record<string, string> = {
   '로봇 몸통 아래 기체번호와 같은지 보세요. 바로 쓸 로봇이면 임무 · 지역 · 담당자를 정합니다.': 'Check it matches the serial under the robot body. If you will use it now, set the mission, area and owner.',
   '등록 완료': 'registered',
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
-  '장애물 환경은 아직 만들 수 없습니다. 빈 공간으로 다시 누르세요.': 'Obstacle environments are not available yet. Choose Empty space and try again.',
   '환경': 'Environment',
-  '빈 공간': 'Empty space',
   '장애물': 'Obstacles',
   'PC 에서 보낸 등록 QR': 'Registration QR sent from the PC',
   '로봇이 읽으면 PC 와 폰에 같이 등록': 'When the robot reads it, the PC and phone both register it',
@@ -359,8 +358,8 @@ export const EN: Record<string, string> = {
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
   '조종 시작으로 풉니다': 'Start driving to release it', '내 담당 로봇': 'My assigned robot', '내 담당 로봇이라 조종 시작으로 풀 수 있습니다': 'Your robot · start driving to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '복귀': 'Return', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '다른 운영자가 조종 중': 'Another operator is driving',
   // W100 로봇 탭 셋째(팀장 11/30 18:59): 임무 흐름 · 조종 끝내기 고르기 · 대기 로봇 단추 · 위치 맞추기 단추 하나
-  '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point', '지점 이동을 보내지 못했습니다': 'Could not send the move to that point',
-  '서버가 아직 지점 이동을 받지 않습니다': 'The server does not take point moves yet', '멈춘 임무가 없습니다': 'No paused mission',
+  '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point',
+  '멈춘 임무가 없습니다': 'No paused mission',
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
@@ -1824,7 +1823,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
   [/^시점 (Front|Back) · 누르면 (Front|Back)$/, (m) => `View ${m[1]} · press for ${m[2]}`],   // W100 시점 단추 화면 밖 글
-  [/^(\d+) 번 지점으로 보냈습니다$/, (m) => `Sent to point ${m[1]}`],   // W100 조종 중 이전 · 다음 지점
+  [/^(\d+) 번 지점으로 보냈습니다$/, (m) => `Sent to point ${m[1]}`],
+  [/^QR 기다리는 중 \((\d+) 초\)$/, (m) => `Waiting for the QR (${m[1]} s)`],   // 음성 「QR 등록」 뒤 ScreenState.qr_wait   // W100 조종 중 이전 · 다음 지점
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`], [/^예상 끝 없음$/, () => 'Expected end unknown'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
@@ -1873,6 +1873,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^답을 기다리는 중 · (\d+) 초$/, (m) => `Waiting for an answer · ${m[1]} s`],
   [/^조종권을 (.+) 님에게 넘겼습니다$/, (m) => `Handed control to ${m[1]}`],
   [/^(.+) 조종권 · 현장 승인을 확인할 수 없어 임무 실행 요청을 거절했습니다\.$/, (m) => `${m[1]}: control or site approval could not be confirmed, so the mission run request was refused.`],
+  [/^(.+) 그 지점부터 이어 갈 수 없어 거절했습니다\. 사진을 찍는 지점으로는 되돌아갈 수 없고, 복귀 중 · 정지 잠금 중 · 길 찾기 준비 전에도 안 됩니다\.$/, (m) => `${m[1]}: cannot continue from that point, so it was refused. It cannot go back to a photo point, or continue while returning, stop-latched or before route planning is ready.`],
   [/^(.+) 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다\.$/, (m) => `${m[1]}: stop not confirmed, so the mission start or resume request was refused.`],
   [/^(.+) 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다\.$/, (m) => `${m[1]}: not an approved assignment, so the mission start request was refused.`],
   [/^(.+) 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다\.$/, (m) => `${m[1]}: stop was pressed while checking the assignment, so the mission start request was refused.`],
