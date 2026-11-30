@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import latch_reason, live_state, phone_relay, screen_metrics
+from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, screen_metrics
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
@@ -2196,7 +2196,7 @@ class Realtime:
                             self.send_posture(rid, actor, msg)
                         elif msg.t == 'run.start':
                             # 배정 확인은 DB 라 따로 돈다. 이 화면의 STOP 처리를 막지 않는다.
-                            self.send_run(rid, actor, msg, enqueue=False)  # fast reject; nothing queued yet
+                            self.send_run(rid, actor, msg, enqueue=False, settings=peer.policy.settings if peer.policy is not None else None)  # fast reject; nothing queued yet
                             record = self.arbiter.robot(rid)
                             mark = (record.stop_ref, record.stop_gen)  # a STOP during the DB read changes it
                             peer.run_tasks.add(task := asyncio.create_task(self.start_run(peer, rid, actor, msg, mark)))
@@ -2356,7 +2356,7 @@ class Realtime:
             raise LeaseError('ACTION_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         self.put(peer, body)
 
-    def send_run(self, rid, actor, msg, *, enqueue=True, reply_to=None):
+    def send_run(self, rid, actor, msg, *, enqueue=True, reply_to=None, settings=None):
         if msg.lease_id is None:  # only a RUN holder's pause goes without a lease id (schedule_pause)
             raise LeaseError('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.', 403)
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
@@ -2373,6 +2373,10 @@ class Realtime:
             raise LeaseError('RUN_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
         # 복귀 (Codex P2): never while a person drives. From PAUSED it starts motion like resume, so it needs
         # the same fresh stationary feedback; while the run moves, the run's own motion is not a person's input.
+        # 배터리 (mai 11/30): run_min_battery_pct 아래면 새 임무를 시작하지 않는다. 멈춤 · 복귀 · 취소는 막지 않는다.
+        if msg.t == 'run.start' and settings is not None and battery_blocks_run(peer.state, settings):
+            raise LeaseError('RUN_BATTERY_LOW', f'배터리가 {settings.run_min_battery_pct} % 아래라 임무를 시작하지 않습니다. 충전 뒤 다시 누르세요.',
+                             409, {'soc': peer.state['battery']['soc'], 'run_min_battery_pct': settings.run_min_battery_pct})
         if msg.t == 'run.control' and msg.op == 'return' and (peer.server_drive_axes != (0, 0, 0) or (
                 (peer.state.get('reported_run') or {}).get('status') == 'PAUSED'
                 and (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]))):
@@ -2485,7 +2489,7 @@ class Realtime:
             self.cached_access(peer, [rid], 'O_OWN')
             if rid not in self.agents or self.agents[rid].closing:
                 raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
-            self.send_run(rid, actor, msg, reply_to=peer)  # ok:true once it reaches the agent
+            self.send_run(rid, actor, msg, reply_to=peer, settings=peer.policy.settings if peer.policy is not None else None)  # ok:true once it reaches the agent
         except (self.api_error, LeaseError) as exc:
             self.put(peer, {'t': 'reply', 'id': msg.id, 'ok': False, 'error': {'code': exc.code, 'message': exc.message,
                 'detail': {**(exc.detail if isinstance(exc, LeaseError) else {}), 'status': exc.status}}})

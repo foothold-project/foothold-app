@@ -62,7 +62,8 @@ def child_command(env):
     unit = [*(['--robot-id', env['FH_SIM_ROBOT_ID']] if env.get('FH_SIM_ROBOT_ID') else []),
             *(['--ambient-c', env['FH_SIM_AMBIENT_C']] if env.get('FH_SIM_AMBIENT_C') else []),
             *(['--vitals-spread', env['FH_SIM_VITALS_SPREAD']] if env.get('FH_SIM_VITALS_SPREAD') else []),
-            *(['--weak-joint', env['FH_SIM_WEAK_JOINT']] if env.get('FH_SIM_WEAK_JOINT') else [])]
+            *(['--weak-joint', env['FH_SIM_WEAK_JOINT']] if env.get('FH_SIM_WEAK_JOINT') else []),
+            *(['--time-scale', env['FH_SIM_TIME_SCALE']] if env.get('FH_SIM_TIME_SCALE') else [])]  # demo battery clock (simmgr)
     return [node, str(CHILD), '--map', env.get('FH_SIM_MAP', 'collapsed-house-v2'),
             '--seed', env.get('FH_SIM_SEED', '0'),
             '--battery-start', env.get('FH_SIM_BATTERY_START', '100'), *unit, *spawn, *resume]

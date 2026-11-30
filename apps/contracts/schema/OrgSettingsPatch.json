@@ -116,6 +116,12 @@
       "title": "Alert Sound",
       "type": "boolean"
     },
+    "battery_critical_pct": {
+      "maximum": 30,
+      "minimum": 3,
+      "title": "Battery Critical Pct",
+      "type": "integer"
+    },
     "battery_low_pct": {
       "maximum": 50,
       "minimum": 5,

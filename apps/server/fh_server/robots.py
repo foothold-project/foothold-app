@@ -147,13 +147,24 @@ def attention(online, state, device_error, settings):
     if not online:
         return ['OFFLINE']
     result = ['STATE_STALE'] if not state else []
-    if state.get('battery') and state['battery']['soc'] < settings.battery_low_pct:
-        result.append('BATTERY_LOW')
+    if state.get('battery') and state['battery'].get('soc') is not None:
+        # 두 단계 (mai 11/30): 주의 battery_low_pct · 경고 battery_critical_pct (주의 문턱을 넘지 않음). 하나만 낸다.
+        soc = state['battery']['soc']
+        if soc < min(settings.battery_critical_pct, settings.battery_low_pct):
+            result.append('BATTERY_CRITICAL')
+        elif soc < settings.battery_low_pct:
+            result.append('BATTERY_LOW')
     if state.get('status') in ('ERROR', 'STOP_LATCHED'):
         result.append(state['status'])
     if device_error:
         result.append('DEVICE_ERROR')
     return result
+
+
+def battery_blocks_run(state, settings):
+    """run_min_battery_pct (mai 11/30): 이 아래면 새 임무를 시작하지 않는다. 배터리를 모르면 (실기 값 없음) 막지 않는다."""
+    soc = (state.get('battery') or {}).get('soc')
+    return soc is not None and soc < settings.run_min_battery_pct
 
 
 TERMINAL_RUNS = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}

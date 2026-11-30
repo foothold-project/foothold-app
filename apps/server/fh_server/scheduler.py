@@ -31,7 +31,10 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 from .event_messages import render
-from .models import Assignment, Event, Robot, ScenarioVersion, ScheduleSlot, User, now
+import math
+
+from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
+from .robots import battery_blocks_run
 from .runs import recent_inspection
 
 log = logging.getLogger(__name__)
@@ -181,6 +184,48 @@ def charging(factory, org_id, at):
         return {str(rid): ends.get(rid) for rid in robots}
 
 
+CHARGE_REACH_M = 0.8      # 충전 자리에 닿았다고 보는 거리 (데모 시뮬, mai 11/30)
+CHARGE_START_BELOW = 90   # 이 아래에서만 새로 꽂는다 (서기 · 엎드리기 깜빡임 막기)
+CHARGE_FULL = 95          # 여기까지 차면 뺀다
+CHARGE_BUCKET = timedelta(minutes=5)
+ACTIVE_RUN_DONE = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
+
+
+def pose_charge(state, pose, at, charging_now=False):
+    """충전 자리 충전 (mai 11/30 21:05): 데모 시뮬이 자기 charge_pose (같은 층 · 같은 지도 판, CHARGE_REACH_M 안) 에서
+    임무 없이 있으면 충전한다. 끝 시각은 5 분 칸 끝 + 5 분: 같은 칸 안에서는 같은 프레임이라 매 틱 보내지 않고,
+    끈 프레임을 놓쳐도 그 시각에 자식이 스스로 끈다. 다 차면 (CHARGE_FULL) None."""
+    if not pose or not pose.get('map_version_id'):
+        return None
+    loc, soc = state.get('location') or {}, (state.get('battery') or {}).get('soc')
+    if soc is None or loc.get('x') is None or loc.get('y') is None:
+        return None
+    if (str(loc.get('floor_id')), str(loc.get('map_version_id'))) != (str(pose.get('floor_id')), str(pose['map_version_id'])):
+        return None
+    if math.hypot(float(loc['x']) - float(pose['x']), float(loc['y']) - float(pose['y'])) > CHARGE_REACH_M:
+        return None
+    run = (state.get('reported_run') or {}).get('status')
+    if run is not None and run not in ACTIVE_RUN_DONE:
+        return None
+    if soc >= (CHARGE_FULL if charging_now else CHARGE_START_BELOW):
+        return None
+    epoch = at.replace(minute=0, second=0, microsecond=0)
+    return epoch + CHARGE_BUCKET * ((at - epoch) // CHARGE_BUCKET + 2)
+
+
+def demo_charge_poses(factory, org_id):
+    """{robot_id: charge_pose} 데모 시뮬 로봇 (charge_pose 가 있는 것만)."""
+    with factory() as db:
+        return {str(rid): pose for rid, pose in db.execute(select(Robot.id, Robot.charge_pose).where(
+            Robot.org_id == org_id, Robot.simulation.is_(True), Robot.demo.is_(True), Robot.archived_at.is_(None)))
+            if pose}
+
+
+def org_settings(factory, org_id):
+    with factory() as db:
+        return C.OrgSettings.from_stored(db.scalar(select(Organization.settings).where(Organization.id == org_id)) or {})
+
+
 class Scheduler:
     def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
@@ -189,9 +234,11 @@ class Scheduler:
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
+        self.settings = None   # org settings read each tick (run_min_battery_pct)
 
     async def tick(self):
         at = self.clock()
+        self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled)
         outcomes = []
         for item in claimed:
@@ -202,17 +249,21 @@ class Scheduler:
             outcomes += self.watch(item, at)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
-        self.charge(await asyncio.to_thread(charging, self.factory, self.org_id, at))
+        self.charge(await asyncio.to_thread(charging, self.factory, self.org_id, at),
+                    await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id), at)
 
-    def charge(self, states):
+    def charge(self, states, poses=None, at=None):
         """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
         a new slot end). on carries the slot end, so a missed off frame (link down past the end) never extends it."""
         for rid, until in states.items():
             peer = self.rt.agents.get(rid)
             if peer is None or peer.closing or not peer.simulation:
                 continue
-            frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
             last = self.charge_sent.get(rid)
+            if until is None and poses and at is not None:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
+                on_now = last is not None and last[0] is peer and last[1].get('on') is True
+                until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now)
+            frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
             if last is not None and last[0] is peer and last[1] == frame:
                 continue
             if self.rt.put(peer, frame):
@@ -294,6 +345,8 @@ class Scheduler:
             if fresh and peer.state.get('latched') is True:
                 # A latch after the grant is a fall · fault · old agent: only a person clears it.
                 return self._end(slot_id, p, 'SKIPPED', 'STOP_LATCHED')
+            if fresh and self.settings is not None and battery_blocks_run(peer.state, self.settings):
+                return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')  # 30 % 아래: 충전 먼저 (mai 11/30)
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
                 body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),

@@ -21,6 +21,7 @@ const { values: a } = parseArgs({ options: {
   'weak-joint': { type: 'string' }, // 시연용 약한 관절 (vitals.mjs WEAK): warn · caution. 없으면 없음 (simmgr 가 고른 로봇만 받는다)
   // 같은 몸 다시 띄우기 (11/29): 서버가 마지막으로 받은 관절 온도 SDK 순서 12 개 ('' = 모름) 와 그 뒤 꺼져 있던 초.
   'joint-temp-start': { type: 'string' }, 'rest-s': { type: 'string', default: '0' },
+  'time-scale': { type: 'string', default: '1' }, // 데모 압축 시계: 배터리만 이 배 (vitals.mjs timeScale, 1~120)
 } });
 const seed = Number(a.seed), socStart = Number(a['battery-start']), spreadOn = a['vitals-spread'] === 'on', restS = Number(a['rest-s']);
 if (!Number.isInteger(seed) || !(socStart >= 0 && socStart <= 100) || !['on', 'off'].includes(a['vitals-spread'])) throw new Error('--seed 정수 · --battery-start 0~100 · --vitals-spread on|off');
@@ -50,7 +51,7 @@ const worlds = { start: world };
 let walkingPolicy = 'start', wantPolicy = 'start', loadingPolicy = null, policyAck = null, policyFailed = null;
 // 배터리 · 관절 온도: 물리 한 걸음마다 MuJoCo 가 낸 관절 힘 (qfrc_actuator, 자유관절 6 칸 뒤 12 관절) 과 속도 (qvel) 를 적분.
 // 리셋 (출발 자리로) 해도 배터리 · 온도는 이어진다 (같은 몸).
-const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak });
+const vitals = createVitals({ socStart, ambientC, heatScale, jointStartC, restS, weak, timeScale: Number(a['time-scale']) });
 const physDt = sim.m.opt.timestep;
 // 자세 (엎드리기 · 일어서기, posture.mjs). 서 있지 않으면 정책을 돌리지 않고 이동 명령은 0 (실기 엎드림과 같은 뜻).
 // 엎드려 힘을 뺀 동안 (LYING) 은 배터리 대기 전력도 실측 엎드림 값 (vitals.mjs restingW).
