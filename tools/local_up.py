@@ -318,6 +318,11 @@ def server_env(values, passwords, data, sim=None):
     })
     for key in DROPPED:
         env.pop(key, None)
+    # 서버 구동 관문은 기본 꺼짐. FH_LOCAL_DRIVE_ROBOTS 에 UUID 로 적은 로봇만 켠다 (팀장 「구동 켜」 뒤에만 넣음).
+    listed = [value.strip() for value in os.environ.get('FH_LOCAL_DRIVE_ROBOTS', '').split(',') if value.strip()]
+    if listed:
+        env.pop('FH_SERVER_DRIVE_ENABLED')
+        env['FH_SERVER_DRIVE_ROBOTS'] = ','.join(str(UUID(value)) for value in listed)
     if sim:
         env.update({'FH_SIM_MANAGER_URL': f"http://127.0.0.1:{values['FH_SIM_PORT']}",
                     'FH_SIM_AUTH_FILE': sim['FH_SIM_AUTH_FILE'], 'FH_PHONE_PASS_KEYS': sim['FH_PHONE_PASS_KEYS'],
