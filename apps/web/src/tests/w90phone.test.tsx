@@ -33,7 +33,7 @@ const wifi = (ssid: string, priority: number) => ({ kind: 'WIFI', ssid, priority
 describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
   it('Wi-Fi 이름 = 서버 설정의 현장 Wi-Fi(우선순위 순 · 고르개) · 지어낸 이름 없음 · 시안 줄 · 30 cm 그림 · 6 자리 칸 · 정직한 QR 글', async () => {
     offer([wifi('SITE-B', 2), { kind: 'LTE', ssid: null, priority: 0, apn: 'x', note: '' }, wifi('SITE-A', 1)]);
-    await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
     const s = box.querySelector<HTMLElement>('[data-pair="waiting"]')!;
     expect(s.className).toBe('proto pv u2 u2-offer');
     expect(s.querySelector('.g.dk.top b')!.textContent).toBe('로봇 연결');
@@ -54,30 +54,40 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
   });
   it('현장 Wi-Fi 가 없거나 못 받으면 빈 상태 글(고르개 없음)', async () => {
     offer([]);
-    await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
     expect(box.querySelector('.field2[data-wifi="none"]')!.textContent).toBe('등록된 현장 Wi-Fi 없음');
     expect(box.querySelector('.u2-wifi-pick')).toBeNull();
     act(() => root!.unmount()); box.remove();
     offer(new ApiFail(403, 'FORBIDDEN', 'x'));
-    await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
     expect(box.querySelector('.field2[data-wifi="none"]')!.textContent).toBe('현장 Wi-Fi 이름을 받지 못했습니다');
   });
-  it('6 자리 칸: 숫자만 · 여섯째에서 노트북 코드 길(legacy(code)) 한 번', async () => {
+  it('6 자리 칸: 숫자만 · 여섯째에서 claim 한 번 · 채운 여섯 칸 그대로 · 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸 초점 (W113 후속)', async () => {
     offer();
-    const legacy = vi.fn();
-    await draw(<PhonePairOffer close={() => {}} legacy={legacy} ready={() => {}} />); await settle();
+    let end: (why: string) => void = () => {};
+    const claim = vi.fn((_c: string) => new Promise<string>((r) => { end = r; }));
+    await draw(<PhonePairOffer close={() => {}} claim={claim} ready={() => {}} />); await settle();
     const input = box.querySelector<HTMLInputElement>('[data-pair-digits]')!;
     const set = (v: string) => act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    const shown = () => [...box.querySelectorAll('.digits b')].map((b) => b.textContent).join('');
     set('12a3');
-    expect([...box.querySelectorAll('.digits b')].map((b) => b.textContent).join('')).toBe('123');
-    expect(legacy).not.toHaveBeenCalled();
-    set('123456');
-    expect(legacy).toHaveBeenCalledWith('123456');
+    expect(shown()).toBe('123');
+    expect(claim).not.toHaveBeenCalled();
+    set('482913');
+    expect(claim).toHaveBeenCalledTimes(1);
+    expect(claim).toHaveBeenCalledWith('482913');
+    expect(shown()).toBe('482913');   // 기다리는 동안 채운 여섯 칸이 보임(시안 s12_phone_code_filled)
+    expect(box.querySelector('[data-pair="waiting"]')).not.toBeNull();
+    await act(async () => { end('로봇이 말해 주는 새 코드로 다시 하세요.'); await new Promise((r) => setTimeout(r, 5)); });
+    expect(box.querySelector('[data-pair-digits-why]')!.textContent).toBe('로봇이 말해 주는 새 코드로 다시 하세요.');
+    expect(shown()).toBe('');
+    expect(document.activeElement).toBe(input);
+    expect(box.querySelector('[data-pair="waiting"]')).not.toBeNull();
   });
   it('u14_1: 30 초 동안 못 읽으면 오른쪽 칸 자리에 시안 .qf(제목 · 세 줄 · 새 QR 받기 · 계속 기다리기), 계속 기다리기 = 다시 안내 칸', async () => {
     vi.useFakeTimers();
     offer();
-    await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />);
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     const qf = box.querySelector<HTMLElement>('.u2-offer > section.qf[data-qr-fail]')!;
     expect(qf.querySelector('h2')!.textContent).toBe('QR 을 30 초 동안 읽지 못했습니다');
@@ -92,7 +102,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     const on = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const issue = vi.spyOn(api, 'newPairingOffer').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
     vi.spyOn(api, 'settings').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-    await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
     const s = box.querySelector<HTMLElement>('[data-pair="network"]')!;
     expect(s.className).toBe('proto pv u2 u2-offer u25');
     expect([...s.querySelectorAll('[data-chk-row]')].map((r) => r.getAttribute('data-state'))).toEqual(['bad', 'wait', 'wait']);
@@ -110,7 +120,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     const stop = syncLang(document.body); act(() => setLang('en'));
     try {
       offer([wifi('SITE-A', 0)]);
-      await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+      await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
       expect(hangul(box)).toEqual([]);
       await act(async () => vi.advanceTimersByTimeAsync(30_000));
       expect(box.querySelector('[data-qr-fail]')).not.toBeNull();
@@ -120,7 +130,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
       vi.spyOn(api, 'newPairingOffer').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
       vi.spyOn(api, 'settings').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-      await draw(<PhonePairOffer close={() => {}} legacy={() => {}} ready={() => {}} />); await settle();
+      await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
       expect(box.querySelector('[data-pair="network"]')).not.toBeNull();
       expect(hangul(box)).toEqual([]);
     } finally { act(() => setLang('ko')); stop(); }

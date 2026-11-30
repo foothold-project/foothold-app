@@ -102,7 +102,7 @@ describe('확인 칸(U2-01 · u2_2): 받은 값만', () => {
     const rows = [...card().querySelectorAll('[data-pair-check] > div')].map((d) => [d.querySelector('dt')!.textContent, d.querySelector('dd')!.textContent]);
     expect(rows).toEqual([['기종', '서버에 값 없음'], ['기체번호', SERIAL], ['담당', '나 (등록하는 사람)']]);
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect(card().textContent).toContain('노트북 화면의 기체번호와 같은지 보세요');
+    expect(card().textContent).toContain('로봇 몸통 아래 기체번호와 같은지 보세요');
   });
   it('폰은 /pairing/start 를 부르지 않는다(poll_secret 은 로봇 쪽 것)', async () => {
     serve();

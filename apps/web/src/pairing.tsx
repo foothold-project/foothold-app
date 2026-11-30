@@ -18,7 +18,7 @@ import { rt } from './rt';
 type Cancel = { cancel?: AbortSignal };
 const QR = /^foothold-pair:(\d{6})$/;
 
-export const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
+export const NOT_FOUND = '코드가 맞지 않거나 시간이 지났습니다. 로봇이 말해 주는 새 코드로 다시 하세요.';
 /** 로봇 추가 거절 code → 읽을 글(app-lx 서버 단위 1 · 2: 시뮬 추가 이름 · 시작 자리 3a320b07, 연결 확인 층 e85702b1). 시뮬 추가 · 연결 확인 · 폰 연결이 같이 쓴다 */
 export const ADD_FAIL: Record<string, string> = {
   SIM_START_POINT_UNKNOWN: '고른 시작 지점이 이 층 지도에 없습니다. 지도에서 지점을 다시 고르세요.',
@@ -41,13 +41,17 @@ export const pairFail = (e: unknown) => {
   return f.message;
 };
 
+/** 6 자리 칸 실패(PC 실기 로봇 추가 · 폰 QR 화면 같은 글): 코드 없음 · 만료는 한 줄 */
+export const CODE_NOT_FOUND = '로봇이 말해 주는 새 코드로 다시 하세요.';
+export const codeFail = (e: unknown) => { const t = pairFail(e); return t === NOT_FOUND ? CODE_NOT_FOUND : t; };
+
 /** 브라우저 카메라로 QR(foothold-pair:<6자리>) 읽기 — 내장 BarcodeDetector 만(새 라이브러리 없음). 안 되면 이유를 보이고 6자리 입력으로. 찾으면 카메라를 끈다 */
 export function Scan({ found, close, at }: { found: (code: string) => void; close: () => void; at: string }) {
   const v = useRef<HTMLVideoElement>(null), hit = useRef(found), [why, setWhy] = useState('');
   hit.current = found;
   useEffect(() => {
     const D = (window as { BarcodeDetector?: new (o: { formats: string[] }) => { detect: (s: HTMLVideoElement) => Promise<{ rawValue: string }[]> } }).BarcodeDetector;
-    if (!D || !navigator.mediaDevices?.getUserMedia) { setWhy(`이 브라우저는 QR 읽기를 지원하지 않습니다. 노트북 화면의 6자리 코드를 ${at} 넣으세요.`); return; }
+    if (!D || !navigator.mediaDevices?.getUserMedia) { setWhy(`이 브라우저는 QR 읽기를 지원하지 않습니다. 로봇이 말해 주는 6자리 코드를 ${at} 넣으세요.`); return; }
     let stream: MediaStream | null = null, timer = 0, off = false;
     const det = new D({ formats: ['qr_code'] });
     navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false }).then((s) => {
@@ -61,7 +65,7 @@ export function Scan({ found, close, at }: { found: (code: string) => void; clos
         if (!off) timer = window.setTimeout(look, 300);
       };
       look();
-    }, () => setWhy(`카메라를 쓸 수 없습니다(권한 거부·카메라 없음). 노트북 화면의 6자리 코드를 ${at} 넣으세요.`));
+    }, () => setWhy(`카메라를 쓸 수 없습니다(권한 거부·카메라 없음). 로봇이 말해 주는 6자리 코드를 ${at} 넣으세요.`));
     return () => { off = true; clearTimeout(timer); stream?.getTracks().forEach((t) => t.stop()); };
   }, []);
   return <div className="fh-form" data-scan>
@@ -128,7 +132,7 @@ function Installer({ cancel, phone }: Cancel & { phone: boolean }) {
           : <span className="lbl" data-why>{MAKING.has(i.reason) ? '만드는 중… 잠시 뒤 다시' : WHY[i.reason] ?? '아직 받을 수 없습니다.'}</span>}
       </div>)}
     <ol className="lbl" style={{ margin: 0, paddingLeft: 20 }} data-installer-steps>
-      <li>받은 파일을 더블클릭해 설치</li><li>랜선을 로봇에 꽂기</li><li>{phone ? '노트북 화면의 코드를 아래에 넣기' : '노트북 화면의 코드를 «6자리 코드» 칸에 넣기'}</li></ol>
+      <li>받은 파일을 더블클릭해 설치</li><li>랜선을 로봇에 꽂기</li><li>{phone ? '로봇이 말해 주는 코드를 아래에 넣기' : '로봇이 말해 주는 코드를 «6자리 코드» 칸에 넣기'}</li></ol>
   </div>;
 }
 
@@ -143,6 +147,7 @@ const Steps = ({ n }: { n: number }) => <span className="pair-steps" role="img" 
 export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; mine: string[]; close: () => void; refresh: () => void } & Cancel) {
   const [step, setStep] = useState<Step>({ at: 'code' }), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
+  const [byCode, setByCode] = useState(false);   // 폰 QR 화면 여섯 칸으로 확인함(「코드를 확인했습니다」 쪽 글)
   const [scan, setScan] = useState(false), [code, setCode] = useState(''), [name, setName] = useState('');
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
@@ -154,7 +159,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   const claim = async (c: string) => {
     setScan(false);
     if (busy) return;
-    if (!/^\d{6}$/.test(c)) return setMsg('노트북 화면의 6자리 숫자 코드를 넣으세요.');
+    if (!/^\d{6}$/.test(c)) return setMsg('로봇이 말해 주는 6자리 숫자 코드를 넣으세요.');
     want.current = c; setBusy(true); setMsg('');
     try {
       const p = await api.claimPairing(c, cancel);
@@ -163,6 +168,15 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
       setStep({ at: 'name', p });
     } catch (e) { if (want.current === c && (e as ApiFail).code !== 'CANCELED') setMsg(pairFail(e)); }
     finally { setBusy(false); }
+  };
+  // 폰 QR 화면의 여섯 칸(W113 후속): 같은 claim 요청 · 성공이면 이름 단계, 실패면 까닭 글을 돌려줘 그 화면 칸 아래에(옛 카드로 넘기지 않음)
+  const phoneClaim = async (c: string) => {
+    try {
+      const p = await api.claimPairing(c, cancel);
+      setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
+      setByCode(true); setStep({ at: 'name', p });
+      return '';
+    } catch (e) { return (e as ApiFail).code === 'CANCELED' ? '' : codeFail(e); }
   };
   const confirm = async (e: FormEvent, p: PairingClaimed) => {
     e.preventDefault();
@@ -182,15 +196,16 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   };
   const restart = () => { setStep({ at: 'code' }); setCode(''); setMsg(''); setLegacy(false); };
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
-  // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 노트북 6자리 코드 · 설치 파일은 그 화면의 보조 단추(legacy)
-  // 폰 QR 화면의 6 자리 칸(노트북 코드)을 다 채우면 옛 코드 단계로 넘어가 그 코드로 바로 확인한다
+  // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 설치 파일 · 옛 코드 단계는 legacy
+  // 폰 QR 화면의 6 자리 칸(로봇이 말해 주는 코드)을 다 채우면 그 화면에서 바로 확인한다(phoneClaim)
   if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
     paired={(r) => setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) })} />;
-  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={(c) => { setLegacy(true); if (c) { setCode(c); void claim(c); } }} ready={(p) => {
+  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p) => {
+    setByCode(false);
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
     setStep({ at: 'name', p });
   }} />;
-  const note = <p className="lv-note">노트북에서 FOOTHOLD 로봇 연결을 켜면 화면에 QR·6자리 코드가 나옵니다(10분 안에 한 번만 쓸 수 있습니다).</p>;
+  const note = <p className="lv-note">로봇이 QR 을 못 읽으면 6자리 코드를 말해 줍니다(10분 안에 한 번만 쓸 수 있습니다).</p>;
   const qr = scan ? <Scan found={(c) => { setCode(c); claim(c); }} close={() => setScan(false)} at={phone ? '아래에' : '«6자리 코드» 칸에'} />
     : <button type="button" className={phone ? 'btn pri' : 'btn'} disabled={busy} onClick={() => { setMsg(''); setScan(true); }}>QR 스캔</button>;
   const form = <form className="fh-row" noValidate onSubmit={(e) => { e.preventDefault(); claim(code.trim()); }}>
@@ -199,25 +214,25 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     <button type="submit" className={phone ? 'btn' : 'btn pri'} disabled={busy || code.length !== 6}>{busy ? '확인 중…' : '다음'}</button>
   </form>;
   const toMine = <button type="button" className="btn pri" onClick={() => { refresh(); close(); }}>내 로봇으로</button>;
-  const again = <p className="lbl">이미 등록한 로봇을 노트북에 다시 설치했으면 같은 방법으로 다시 연결하세요 · 같은 로봇으로 이어지고 옛 연결 키는 바로 폐기됩니다.</p>;
+  const again = <p className="lbl">이미 등록한 로봇도 같은 방법으로 다시 연결하세요 · 같은 로봇으로 이어지고 옛 연결 키는 바로 폐기됩니다.</p>;
   // 붙이기 끝 → 지도 스캔: 새 로봇 추가 카드를 스캔 칸으로 바꾼다(닫기 = 내 로봇으로와 같이 목록 다시 받기)
   if (step.at === 'scan' && user) return <ScanPanel user={user} robots={[step.robot]} close={() => { refresh(); close(); }} cancel={cancel} />;
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
-  if (phone && step.at === 'name') return <PairName fromOffer={!legacy} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
+  if (phone && step.at === 'name') return <PairName fromOffer={!legacy && !byCode} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
     submit={(e) => confirm(e, step.p)} close={close} />;
-  if (phone && step.at === 'done') return <PairDone fromOffer={!legacy} name={step.name} again={step.again} robot={step.robot} user={user}
+  if (phone && step.at === 'done') return <PairDone fromOffer={!legacy && !byCode} name={step.name} again={step.again} robot={step.robot} user={user}
     scan={() => setStep({ at: 'scan', robot: step.robot })} toMine={() => { refresh(); close(); }} close={close} />;
   return <section className={phone ? 'lv-card' : 'lv-card pair-pc'} style={{ flexBasis: '100%' }} aria-label="새 로봇 추가" data-pair={step.at}>
     <div className="fh-row"><h2>새 로봇 추가</h2><Steps n={STEP_N[step.at]} /><span className="fh-grow" /><button type="button" className="btn" onClick={close}>닫기</button></div>
     {step.at === 'code' && (phone ? <><Installer cancel={cancel} phone />{note}{qr}{form}{again}</>
       : <div className="pair-cols">
         <Installer cancel={cancel} phone={false} />
-        <div className="fh-form" role="group" aria-label="코드 넣기"><b>노트북 화면의 코드 넣기</b>
+        <div className="fh-form" role="group" aria-label="코드 넣기"><b>로봇이 말해 주는 코드 넣기</b>
           {/* 노트북에 설치된 연결 프로그램 창 띄우기(11-12 현민님 승인) — 설치 안 됐으면 아무 일도 없어 안내를 붙인다. 폰·앱 틀에는 없음 */}
           <div className="fh-form" style={{ gap: 6 }} data-agent-open><div className="fh-row"><a className="btn" href="foothold-robot://open">노트북 연결 프로그램 열기</a></div>
             <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 · 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 «열까요?» 하고 물으니 «열기»를 누르세요.</span></div>
           {note}{form}
-          {scan ? qr : <div className="fh-row">{qr}<span className="lbl">노트북 카메라로 QR 을 읽을 때</span></div>}{again}</div>
+          {scan ? qr : <div className="fh-row">{qr}<span className="lbl">이 컴퓨터 카메라로 QR 을 읽을 때</span></div>}{again}</div>
       </div>)}
     {step.at === 'name' && <form className="fh-form pair-one" noValidate onSubmit={(e) => confirm(e, step.p)}>
       {/* 확인 칸(u2_2): claim 답에 있는 값만. 기종은 답에 없어 칸을 두지 않는다 */}
@@ -225,15 +240,15 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
         <div><dt>기체번호</dt><dd className="mono" data-pair-serial>{step.p.robot_serial}</dd></div>
         <div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div>
       </dl>
-      <span className="lbl">노트북 화면의 기체번호와 같은지 보세요. 다르면 «처음으로».</span>
+      <span className="lbl">로봇 몸통 아래 기체번호와 같은지 보세요. 다르면 «처음으로».</span>
       <label className="fh-field"><span>로봇 이름</span><input className="inp" name="name" value={name} maxLength={128} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
       <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>{busy ? '등록 중…' : '등록'}</button><button type="button" className="btn" onClick={restart}>처음으로</button></div>
-      <span className="lbl">등록한 사람(나)이 이 로봇의 담당이 됩니다. 연결 키는 노트북 연결 프로그램이 받아 저장하며 화면에는 보이지 않습니다.</span>
+      <span className="lbl">등록한 사람(나)이 이 로봇의 담당이 됩니다. 연결 키는 로봇 쪽 연결 프로그램이 받아 저장하며 화면에는 보이지 않습니다.</span>
     </form>}
     {step.at === 'done' && <>
       <p className="pair-one" role="status" data-pair-done>{step.again
         ? `${step.name} · 기존 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다.`
-        : `${step.name} 로봇을 등록했습니다.`} 노트북 화면에 «연결됨»이 뜨면 내 로봇에서 조종권을 잡으세요.</p>
+        : `${step.name} 로봇을 등록했습니다.`} 로봇이 연결되면 내 로봇에서 조종권을 잡으세요.</p>
       {phone ? toMine : <div className="fh-row">{toMine}</div>}
       {/* 붙이기 끝(u2_3): 이 로봇으로 바로 지도 스캔. 권한은 PhoneScan 과 같은 makers() */}
       {user && <ScanStart user={user} robots={[step.robot]} label="이 현장 지도 스캔하기" start={() => setStep({ at: 'scan', robot: step.robot })} />}
