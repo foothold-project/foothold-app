@@ -393,3 +393,33 @@ def test_org_boundary_and_inactive_users_still_refused(setup, seeded):
         admin = db.get(User, seeded['users']['admin'])
         robot, _ = owner_scope(db, seeded['org'], rid, admin, fail)
         assert str(robot.id) == rid
+
+
+def test_link_lost_between_commit_and_dispatch_does_not_strand_row(setup, monkeypatch):
+    """reviewer R1: the write thread commits, then the agent drops before dispatch."""
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    original = rt.mapping.dispatch
+
+    def drop_then_dispatch(row, op, **kw):
+        peer.closing = True
+        return original(row, op, **kw)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rt.mapping, 'dispatch', drop_then_dispatch)
+        lost = start(s)
+    assert lost.status_code == 409 and lost.json()['error']['code'] == 'ROBOT_OFFLINE', lost.text
+    peer.closing = False
+    again = start(s)
+    assert again.status_code == 202, again.text
+    sid = again.json()['session_id']
+    with monkeypatch.context() as patch:
+        patch.setattr(rt.mapping, 'dispatch', drop_then_dispatch)
+        lost = action(s, 'save', sid)
+    assert lost.status_code == 409 and lost.json()['error']['code'] == 'ROBOT_OFFLINE', lost.text
+    peer.closing = False
+    with Session(engine) as db:
+        assert db.get(MappingSession, UUID(sid)).status == 'RUNNING'
+    queued = peer.queue.qsize()
+    assert action(s, 'save', sid).status_code == 202
+    assert peer.queue.qsize() == queued + 1

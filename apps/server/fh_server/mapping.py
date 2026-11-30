@@ -354,6 +354,7 @@ class Mapping:
 
 
 def install(app, DB, Identity, factory, settings, fail, event, lock_organization):
+    from .api import APIError
     mapping = Mapping(app.state.realtime, fail)
     mapping.pending = {}
     mapping.command_peers = {}
@@ -399,8 +400,17 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
     @app.post('/api/v1/robots/{robot_id}/slam/start', status_code=202, response_model=C.MappingProgress)
     async def start(robot_id: UUID, body: C.MappingStart, db: DB, auth: Identity):
         row = await asyncio.to_thread(start_write, robot_id, body, db, auth)
-        mapping.dispatch(row, 'start')
+        try:
+            mapping.dispatch(row, 'start')
+        except APIError:
+            # The link dropped after the commit: never leave an undispatched active row.
+            await asyncio.to_thread(undo_dispatch, db, row, 'CANCELLED', row.progress)
+            raise
         return progress(row)
+
+    def undo_dispatch(db, row, status, before):
+        row.status, row.progress = status, before
+        db.commit()
 
     def start_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
@@ -458,22 +468,27 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
 
     @app.post('/api/v1/robots/{robot_id}/slam/save', status_code=202, response_model=C.MappingProgress)
     async def save(robot_id: UUID, body: C.MappingAction, db: DB, auth: Identity):
-        row, send = await asyncio.to_thread(save_write, robot_id, body, db, auth)
+        row, send, before = await asyncio.to_thread(save_write, robot_id, body, db, auth)
         if send:
-            mapping.dispatch(row, 'save')
+            try:
+                mapping.dispatch(row, 'save')
+            except APIError:
+                await asyncio.to_thread(undo_dispatch, db, row, *before)
+                raise
         return progress(row)
 
     def save_write(robot_id, body, db, auth):
         lock_organization(db, settings.org_id)
         row = selected(db, robot_id, body.session_id, auth[0])
         if row.status in PERSISTED:
-            return row, False
+            return row, False, None
         if row.status == 'CANCELLED':
             fail(409, 'MAPPING_STATE_CONFLICT', '취소한 지도입니다. 새로 시작해 주세요.')
         if not mapping.connected(robot_id):
             fail(409, 'ROBOT_OFFLINE', '노트북 연결 프로그램을 먼저 연결해 주세요.')
         if row.status in ('SAVING', 'FINALIZING'):
-            return row, False
+            return row, False, None
+        before = (row.status, row.progress)
         row.status = 'SAVING'
         if builtin(row):
             row.progress = {**row.progress, 'command_id': str(uuid4()), 'phase': 'SAVE_REQUESTED',
@@ -481,7 +496,7 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
             server_time(row, 'server_received_at')
             server_time(row, 'save_requested_at')
         db.commit()
-        return row, True
+        return row, True, before
 
     async def pause_or_resume(robot_id, body, db, auth, op):
         row = await asyncio.to_thread(pause_write, robot_id, body, db, auth, op)
