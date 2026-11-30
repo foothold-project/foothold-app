@@ -195,6 +195,17 @@ describe('4. 작은 지도: 한 번 = 초록 테두리 + 태그 · 잡힌 채 �
       expect($('.u5 .big')).toBeNull();
     } finally { sites.mockRestore(); }
   });
+  it('W61 floor_id 없는 위치(Go2 X Point-LIO)는 작은 지도에 점을 찍지 않음 · 같은 판 다른 로봇은 그대로', async () => {
+    const sites = siteMock();
+    try {
+      const noFloor = { location: { floor_id: null, map_version_id: 'fac', x: 120, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never;
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: noFloor });
+      await act(async () => {});
+      expect($('.u5 .mini .dotm[data-dot="k3"]')).not.toBeNull();
+      expect($('.u5 .mini .dotm[data-dot="k4"]')).toBeNull();
+    } finally { sites.mockRestore(); }
+  });
+  it('W61 영어 사전: 「지도 위치 맞추기 전」', () => { expect(en('지도 위치 맞추기 전')).toBe('Not aligned to the map yet'); });
   it('영어 사전: 태그 글', () => { expect(en('한 번 더 누르면 지도 보기')).toBe('Click again for map view'); });
 });
 

@@ -29,6 +29,6 @@ it('원점 자세에서도 같음(바뀌기 전과 같은 결과)', () => {
   expect(Math.abs(mid.x)).toBeLessThan(1e-6); expect(Math.abs(mid.z)).toBeLessThan(1e-6); expect(b.min.y).toBeCloseTo(0, 6);
 });
 it('받은 모형은 mountModel 로만 붙임(로더 안에서 body.add(root) 뒤 재기 없음)', () => {
-  expect(viewSrc).toContain('root = g.scene; mountModel(body, root);');
+  expect(viewSrc).toContain('root = g.scene; mountModel(att, root);');   // W61: 모형은 기울기 틀(att · body 안)에
   expect(viewSrc).not.toMatch(/root = g\.scene; body\.add\(root\)/);
 });

@@ -5,7 +5,8 @@
 import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, loadWalk, type Walk } from '../../proto/site';
-import { go2Body, loadGo2 } from '../../go2model';
+import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
+import type { Live } from '../../rt';
 import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
 export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
@@ -87,6 +88,7 @@ export const gridLock = (at: THREE.Vector3) => ({ x: at.x, z: at.z, off: [-at.x,
 /** 셰이더(vertexShader)와 같은 감기 · 시험용 */
 export const gridPoint = (p0: number, off: number, center: number) => center + wrap(p0 + off);
 /** 각도 차를 -π..π 로(돌 때 짧은 쪽) */
+const sameArr = (a: readonly number[] | null, b: readonly number[] | null) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
 /** 멈춘 로봇 바닥 표시(시안 u5_1_tiles.html pad() 값 그대로 · 가는 선): 충전 = 받침 테두리 두 겹(초록) · 점검 = 점검대 네모 두 겹(회색).
  *  밝은 판 = 밝음 1 값(충전 #18A07E · 점검 #5E6662). 관제 타일(tileview)도 이것을 씀 */
@@ -115,6 +117,49 @@ export function ground(root: THREE.Object3D) {
   root.position.y = -new THREE.Box3().setFromObject(root, true).min.y; root.updateMatrixWorld(true);
 }
 
+/** 로봇 좌표(x 앞 · y 왼 · z 위) 회전 → 무대 좌표(앞 +z · 왼 +x · 위 +y) 회전. 축이 (x, y, z) → 무대 (z, x, y) 로 가는 고유 회전이라 각 부호는 그대로 */
+export const toStage = (q: THREE.Quaternion) => new THREE.Quaternion(q.y, q.z, q.x, q.w);
+/** 몸 기울기(W61 · 팀장 11/30 「똑같이」): robot_info.quaternion 의 앞뒤 · 옆 기울기(방향 yaw 는 바닥이 대신 돎)를 모형 틀(att)에.
+ *  엉덩이 관절 넷의 가운데를 기울이기 전 자리 위에 두고, 가장 낮은 점(발 · 엉덩이)을 바닥 y=0 에(앉기 = 뒷다리 접고 앞이 들림 · 엎드림 · 넘어짐 같은 규칙).
+ *  wxyz 가 없으면 기울기 없음(지어내지 않음). att 의 부모는 y 축 돌림만 있는 틀(body) */
+export function setTilt(att: THREE.Object3D, wxyz: readonly number[] | null) {
+  att.quaternion.identity(); att.position.set(0, 0, 0); att.updateMatrixWorld(true);
+  if (!wxyz) { att.position.y = -new THREE.Box3().setFromObject(att, true).min.y; att.updateMatrixWorld(true); return; }
+  const hips: THREE.Vector3[] = [];
+  att.traverse((o) => { if (/^(FL|FR|RL|RR)_hip$/.test(o.name)) hips.push(o.getWorldPosition(new THREE.Vector3())); });
+  const c0 = hips.length ? hips.reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(1 / hips.length) : new THREE.Box3().setFromObject(att, true).getCenter(new THREE.Vector3());
+  if (att.parent) att.parent.worldToLocal(c0);
+  att.quaternion.copy(toStage(tiltOf(wxyz)));
+  const c1 = c0.clone().applyQuaternion(att.quaternion);
+  att.position.set(c0.x - c1.x, 0, c0.z - c1.z); att.updateMatrixWorld(true);
+  att.position.y = -new THREE.Box3().setFromObject(att, true).min.y; att.updateMatrixWorld(true);
+}
+/** 오돔(W61): robot_info.position xyz(BOOT_ORIGIN_UNVERIFIED · 로봇 켠 자리 원점, m) · quaternion yaw(rad). 지도 자세(floor_id 있는 location)가 없을 때 바닥이 이것으로 돌고 흐른다 */
+export type Odom = { yaw: number; x: number | null; y: number | null };
+/** state.robot_info → 몸 자세(wxyz · 단위 길이로) · 오돔. 연결(ONLINE) · 새 보고(fresh) · 방향 보고 age_s ≤ 1 s 일 때만, 위치는 age_s ≤ 1 s 이고 값이 있을 때만(없으면 방향만).
+ *  posture.state(서 있음 · 앉음 글)는 보지 않는다(11/30 실측: 뒷다리 접고 앞 들림인데 STANDING) · 모양이 틀리면 null(지어내지 않음) */
+export function attOf(s: Live['state'], fresh: boolean): { wxyz: number[]; odom: Odom } | null {
+  const ri = s?.robot_info, qn = ri?.quaternion, w = qn?.wxyz;
+  if (!fresh || s?.connection !== 'ONLINE' || !w || w.length !== 4 || !w.every(Number.isFinite) || !((qn?.age_s ?? Infinity) <= 1)) return null;
+  const n = Math.hypot(...w); if (!(n > 0.9 && n < 1.1)) return null;
+  const wn = w.map((v) => v / n), p = ri?.position, xyz = p?.xyz;
+  const okP = !!xyz && xyz.length >= 2 && Number.isFinite(xyz[0]) && Number.isFinite(xyz[1]) && (p?.age_s ?? Infinity) <= 1;
+  return { wxyz: wn, odom: { yaw: yawOf(wn), x: okP ? xyz![0] : null, y: okP ? xyz![1] : null } };
+}
+/** 오돔 → 바닥 점 판(로봇이 원점에 서 앞 +z 를 봄 · 카메라 고정): 판 돌림 = -yaw, 판 안 좌표 off = -(로봇 자리)를 무대 축으로(왼 y → x · 앞 x → z).
+ *  위치가 없으면 돌림만(off 는 그대로 둠 = null) */
+export const odomGrid = (o: Odom) => ({ th: -o.yaw, off: o.x != null && o.y != null ? [-o.y * UNIT, -o.x * UNIT] as [number, number] : null });
+/** 판 돌림 · 판 안 좌표를 받은 값으로 부드럽게(약 8.5 Hz 보고 사이 · 컷 없음). 처음(k=1)은 바로 */
+export function odomStep(g: { x: number; z: number; th: number }, o: Odom, k: number) {
+  const w = odomGrid(o), th = g.th + angDiff(g.th, w.th) * k;
+  return w.off ? { th, x: g.x + (w.off[0] - g.x) * k, z: g.z + (w.off[1] - g.z) * k } : { th, x: g.x, z: g.z };
+}
+/** 바닥 점 하나(판 안 좌표 p · 셰이더처럼 감기 전)가 무대에서 어디 보이는가(판 돌림 th · off 적용) · 시험용 */
+export function gridSeen(p: [number, number], g: { x: number; z: number; th: number }) {
+  const v = new THREE.Vector3(p[0] + g.x, 0, p[1] + g.z).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.th);
+  return [v.x, v.z] as [number, number];
+}
+
 function cyberMat() {
   return new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
     uniforms: { col: { value: new THREE.Color(SIM) }, t: { value: 0 } },
@@ -130,6 +175,8 @@ export type Go2Api = { q: number[] | null; /** 서버 posture LYING (q 없을 �
   /** 지도 자세(D5) · 있으면 로봇을 세계에서 옮기고 카메라가 로봇을 따라감(view: 기본 앞 · 고르면 뒤 · 끌어 돌리기는 쉼), 없으면 바닥 흐름(drive) */ pose: MapPose | null;
   /** 자세가 있을 때 카메라 자리(팀장 14:33 기본 front) */ view: StageView;
   /** 그 자세의 state.location.updated_at · 오래 안 바뀌면 걸음을 멈춤(POSE_STALE_MS) */ poseAt: string | null;
+  /** 몸 자세(robot_info.quaternion wxyz · W61) · 모형을 그만큼 기울임(앞뒤 · 옆). 없으면 기울기 없음 */ tilt: number[] | null;
+  /** 오돔(robot_info.position · quaternion yaw · W61) · 지도 자세(pose)가 없으면 바닥이 이것으로 돌고 흐름(명령 값 drive 보다 먼저) */ odom: Odom | null;
   /** 관절을 따라갈 라벨(D4): glb 마디 이름(FR_calf 꼴) → 요소. 매 틀 left · top(캔버스 px)과 data-behind(몸 뒤에 가려짐)를 씀 */ tags: Map<string, HTMLElement>;
   /** 캔버스 안 자리(px · 캔버스 왼쪽 위 기준)에 닿는 관절 이름(FR_calf 꼴) · 없으면 null (시안 u4_4 마우스 온도) */ pick: (x: number, y: number) => string | null; dispose: () => void; fallback?: boolean };
 
@@ -157,7 +204,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; api.setHot = (m) => { hotNow = m; }; return api; }   // 아래 setHot 은 뒤에 선언된 root 를 읽어 TDZ(W1 21:47 · 22:15: WebGL 못 만든 판) · 값만 받아 둠. WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -175,6 +222,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const rim2 = new THREE.DirectionalLight(0x4c9bff, 0.8); rim2.position.set(1.6, 0.6, -1.4); scene.add(rim2);
   const rims: [THREE.DirectionalLight, number, number][] = [[rim, 1.6, 0x00c389], [rim2, 0.8, 0x4c9bff]];
   const body = new THREE.Group(); scene.add(body);   // 로봇 · 발밑 표시가 함께 움직이는 틀(D5 매치무브)
+  const att = new THREE.Group(); att.name = 'go2-att'; body.add(att);   // 모형만 기울이는 틀(W61 · 바닥 · 발밑 표시는 body 에 그대로)
   const floor = lightFloor(); body.add(floor);   // 밝은 판 점 아래 회색 바닥(관제 타일과 같은 값)
 
   const pools: THREE.Object3D[] = [];   // 어두운 판 바닥 빛 웅덩이(밝은 판에서는 회색 원으로 보여 끔)
@@ -210,7 +258,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
   import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(opt.src || GO2_GLB, (g) => {
     if (!live) return;
-    root = g.scene; mountModel(body, root);
+    root = g.scene; mountModel(att, root);
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     root.traverse((o) => {
       if (/^(FL|FR|RL|RR)_(hip|thigh|calf)$/.test(o.name)) joints[o.name] = { o, r0: o.rotation.clone() };
@@ -223,7 +271,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     }
     if (opt.cyber) { root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; }); lit = null; }
     setHot(hotNow);   // 시뮬도 같은 열 색(D4)
-  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => { if (!live || root) return; root = g; posed = true; mountModel(body, g); setHot(hotNow); }); })).catch(() => {});
+  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => { if (!live || root) return; root = g; posed = true; mountModel(att, g); setHot(hotNow); }); })).catch(() => {});
 
   // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
   const cyberHot = new Map<number, THREE.ShaderMaterial>();
@@ -286,7 +334,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   }
   let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
-  const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null;
+  const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null, lastTilt: number[] | null = null, odomOn = false;
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
@@ -313,17 +361,25 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       seen = true;
     } else {
       if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데 · 끌어 돌리기)
-        seen = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
+        seen = false; odomOn = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
         home(); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
       }
-      if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
+      const o = api.odom;
+      if (o) {   // 실제 방향 · 오돔 위치로 바닥이 돌고 흐름(W61) · 처음은 바로 그 자리
+        gpos = odomStep(gpos, o, odomOn ? 1 - Math.exp(-dt * 8) : 1); odomOn = true;
+        gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th;
+      } else {
+        odomOn = false;
+        if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
+      }
     }
     const q = api.q;
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
-    if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { walkPose(root, joints, gait, t); lastQ = null; }
-    else {
-      const want = poseQ(q, api.down);
-      if (want !== lastQ && root && !posed) { applyQ(root, joints, want); lastQ = want; }
+    // 기울기는 관절과 함께 다시 놓는다(관절 → 모형 바닥 맞춤 → 틀 기울임 · 바닥 맞춤). 같은 배열이면 건너뜀
+    if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { att.quaternion.identity(); att.position.set(0, 0, 0); walkPose(root, joints, gait, t); lastQ = null; lastTilt = null; }
+    else if (root) {
+      const want = poseQ(q, api.down), tl = api.tilt;
+      if (!sameArr(want, lastQ) || !sameArr(tl, lastTilt)) { att.quaternion.identity(); att.position.set(0, 0, 0); if (!posed) applyQ(root, joints, want); setTilt(att, tl); lastQ = want; lastTilt = tl; }
     }
     if (!seen) ctl?.update();
     if (api.tags.size && root) track();
