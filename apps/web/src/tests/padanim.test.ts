@@ -1,6 +1,7 @@
 // 충전 · 점검 바닥 표시 위로 오르는 층(팀장 11-29 01:37): 층 크기 · 박 단계 · 움직임 줄이기 · 관제 타일과 로봇 탭이 같은 함수
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
+import { GUARD_FLOWS, guardRing, padFade, padFlow } from '../proto/padanim';
 import { PAD_LINE_PX, padRes, PAD_BEATS, PAD_PLAN, PAD_PLANS, PAD_RISE, PAD_TOP, PAD_TOP_C, padGroup, padPlan, padRise, padStep, padTick } from '../proto/padanim';
 import tileSrc from '../proto/tileview.ts?raw';
 import go2Src from '../screens/u4/go2view.ts?raw';
@@ -9,11 +10,11 @@ const layers = (g: THREE.Object3D) => g.getObjectByName('rise')!.children;
 const shown = (g: THREE.Object3D) => layers(g).filter((l) => l.visible).length;
 
 describe('바닥 표시 오르는 층', () => {
-  it('기본은 확정 안 C = 11 층 · 꼭대기 0.40 m(몸까지) · 크기 0.90 · 진하기 0.5 → 0.18 · 회색 줄 · 박 0.24 s (팀장 03:14)', () => {
+  it('기본은 확정 안 C = 11 층 · 꼭대기 0.40 m(몸까지) · 크기 0.90 · 진하기 0.5 → 0.065(14:26 옛 값) · 회색 줄 · 박 0.24 s (팀장 03:14)', () => {
     expect(PAD_PLAN).toBe('C'); expect(PAD_PLANS).toEqual({ A: 5, B: 7, C: 11 });
     expect(PAD_RISE.scale.length).toBe(12); expect(PAD_RISE.scale[11]).toBeCloseTo(0.9, 9);
     expect(PAD_RISE.dy * 11).toBeCloseTo(PAD_TOP_C.dy, 9); expect(PAD_RISE.dy).toBeLessThanOrEqual(padRise(7).dy + 1e-3);   // B 만큼 촘촘
-    expect(PAD_RISE.op[1]).toBeCloseTo(0.5, 9); expect(PAD_RISE.op[11]).toBeCloseTo(0.18, 9);
+    expect(PAD_RISE.op[1]).toBeCloseTo(0.5, 9); expect(PAD_RISE.op[11]).toBeCloseTo(0.065, 9);
     expect(PAD_RISE.desat).toBe(1); expect(PAD_RISE.beat).toBe(0.24);
     for (const kind of ['charge', 'check'] as const) {
       const ls = layers(padGroup(kind)); expect(ls.length).toBe(11);
@@ -112,5 +113,23 @@ describe('바닥 표시 오르는 층', () => {
   it('밝은 판 오르는 줄은 #5E6662 · 어둠 판은 #8D9590 (04:46)', () => {
     const c = (l: boolean) => ((layers(padGroup('charge', l))[0].children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).color.getHex();
     expect(c(true)).toBe(0x5e6662); expect(c(false)).toBe(0x8d9590);
+  });
+  it('높을수록 옅어짐(14:26 「아래 진함 → 위 투명」): 관제 타일(padFlow · 굵은 줄)과 로봇 탭(padTick) 모두 같은 padFade', () => {
+    expect(padFade(0)).toBeCloseTo(0.5, 9); expect(padFade(1)).toBeCloseTo(0.065, 9); expect(padFade(1) / padFade(0)).toBeLessThan(0.15);
+    for (let h = 0.1; h <= 1; h += 0.1) expect(padFade(h)).toBeLessThan(padFade(h - 0.1));
+    const opOf = (l: THREE.Object3D) => ((l.children[0] as THREE.Line).material as THREE.Material & { opacity: number }).opacity;
+    const falls = (ls: THREE.Object3D[]) => { const s = ls.filter((l) => l.visible).sort((a, b) => a.position.y - b.position.y); expect(s.length).toBeGreaterThanOrEqual(6); s.slice(1).forEach((l, i) => expect(opOf(l)).toBeLessThan(opOf(s[i]))); return s; };
+    // 로봇 탭: 11 층 다 켠 때 층이 높을수록 진하기 낮음 · 꼭대기는 바닥 첫 층의 0.15 배 아래
+    for (const light of [false, true]) {
+      const g = padGroup('charge', light); padTick(g, 11.5 * PAD_RISE.beat, false); const s = falls(layers(g));
+      expect(opOf(s[s.length - 1]) / opOf(s[0])).toBeLessThan(0.15);
+    }
+    // 관제 타일: 흐름 고리 · 바닥 · 꼭대기 들고 나는 몫(edge) 밖에서 높을수록 진하기 낮음
+    for (const light of [false, true]) for (const t of [0.3, 1.1, 2.7]) {
+      const g = padGroup('charge', light, PAD_RISE, PAD_LINE_PX.tile); padFlow(g, t, GUARD_FLOWS.E, false);
+      const edge = (GUARD_FLOWS.E.edge ?? 0) * PAD_TOP_C.dy; falls(layers(g).filter((l) => l.position.y > edge && l.position.y < PAD_TOP_C.dy - edge));
+    }
+    const a = (h: number) => guardRing(GUARD_FLOWS.E, 0, h * GUARD_FLOWS.E.period).a;
+    expect(a(0.85) / a(0.15)).toBeLessThan(0.25);
   });
 });

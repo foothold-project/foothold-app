@@ -115,7 +115,7 @@ describe('3. 충전 · 점검 가드 흐름(박 계단 대신 이어서 오름)'
       for (const d of g) expect(d).toBeCloseTo(PAD_TOP_C.dy / 11, 6);
       expect(Math.min(...gaps(GUARD_FLOWS.A, t))).toBeGreaterThan(PAD_TOP_C.dy / 11 * 2);
     }
-    // 진하기: 아래 0.5 쪽 → 꼭대기 0.18 쪽(안 C 처럼 위로 연해짐)
+    // 진하기: 아래 0.5 쪽 → 꼭대기 0.065 쪽(padFade · 위로 연해짐 · 14:26)
     expect(guardRing(GUARD_FLOWS.E, 0, 0.3 * 3.6).a).toBeGreaterThan(guardRing(GUARD_FLOWS.E, 0, 0.8 * 3.6).a);
   });
   it('이음새 · 점프 없음: 1/60 초마다 높이 · 크기 · 진하기가 조금씩만 · 바닥과 꼭대기에서 진하기 0 · 한 주기 뒤 같은 모습', () => {
