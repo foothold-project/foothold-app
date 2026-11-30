@@ -42,6 +42,19 @@ def test_base_from_odom():
         raise AssertionError('invalid quaternion accepted')
 
 
+def test_urdf_base_in_body():
+    # go2_description radar_joint xyz (0.28945, 0, -0.046825) rpy (0, 2.8782, 0), cloud frame = radar Rz(pi),
+    # L2 IMU at (-0.007698, -0.014655, 0.00667) in the lidar frame (unilidar_sdk2), IMU axes = base axes.
+    c, s = math.cos(2.8782), math.sin(2.8782)
+    imu_in_base = (.28945 + .007698 * c + .00667 * s, .014655, -.046825 - .007698 * s + .00667 * c)
+    default = b.urdf_base_in_body()
+    assert np.allclose(default, (-imu_in_base[0], -imu_in_base[1], -imu_in_base[2], 0., 0., 0.), atol=1e-12), default
+    assert np.allclose(default[:3], (-.283754, -.014655, .055269), atol=1e-6), default
+    # The base sits 0.28 m behind and 5.5 cm above the L2 IMU: a body pose at the origin puts the base there.
+    _, pose = b.base_from_odom((0., 0., 0.), (1., 0., 0., 0.), b.matrix_arg(default))
+    assert np.allclose(pose, (*default[:3], 0.), atol=1e-12), pose
+
+
 def test_pose_buffer_and_pairing():
     buf = b.PoseBuffer(seconds=1.)
     for k in range(10):

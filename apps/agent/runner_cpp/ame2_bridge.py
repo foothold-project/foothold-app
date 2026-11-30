@@ -45,6 +45,14 @@ POSE_GAP_S = .05       # a point set needs a base pose received within this of i
 # training's six standing-pose boxes (their sizes are not in the contract), not measured.
 BODY_BOX = ((-.45, .45), (-.22, .22), (-.24, .20))
 
+# Point-LIO body (/utlidar/imu) -> base, the --base-in-body default.
+# Unitree go2_description radar_joint: base -> L2 at (0.28945, 0, -0.046825), rpy (0, 2.8782, 0); the
+# /utlidar/cloud frame is that link turned Rz(pi) (CMU's Rx(pi) + 15.1 deg). unilidar_sdk2: the L2 IMU origin is
+# (-0.007698, -0.014655, 0.00667) in the lidar frame. /utlidar/imu reads gravity +z (slam/README.md), so its axes
+# are taken as the base axes. Not measured on the robot.
+L2_IN_BASE = ((.28945, 0., -.046825), (0., 2.8782, 0.))
+L2_IMU_IN_LIDAR = (-.007698, -.014655, .00667)
+
 
 def rot_x(a):
     c, s = math.cos(a), math.sin(a)
@@ -257,6 +265,13 @@ class FrameBuilder:
         return older, pose, project(points, pose)
 
 
+def urdf_base_in_body():
+    """x y z roll pitch yaw of the base in the Point-LIO body frame from L2_IN_BASE and L2_IMU_IN_LIDAR."""
+    cloud_in_base = transform(*L2_IN_BASE) @ transform((0., 0., 0.), (0., 0., math.pi))
+    imu_in_base = cloud_in_base[:3, :3] @ np.array(L2_IMU_IN_LIDAR) + cloud_in_base[:3, 3]
+    return tuple(float(v) for v in -imu_in_base) + (0., 0., 0.)
+
+
 def matrix_arg(values):
     if len(values) != 6 or not all(map(math.isfinite, values)):
         raise argparse.ArgumentTypeError('six finite numbers: x y z roll pitch yaw')
@@ -266,8 +281,10 @@ def matrix_arg(values):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--socket', required=True)
-    parser.add_argument('--base-in-body', required=True, type=float, nargs=6, metavar=('X', 'Y', 'Z', 'R', 'P', 'YAW'),
-                        help='pose of the robot base in the Point-LIO body (L2 IMU) frame, m and rad (not measured yet)')
+    parser.add_argument('--base-in-body', type=float, nargs=6, metavar=('X', 'Y', 'Z', 'R', 'P', 'YAW'),
+                        default=urdf_base_in_body(),
+                        help='pose of the robot base in the Point-LIO body (L2 IMU) frame, m and rad '
+                             '(default from the Go2 URDF and the L2 IMU offset, not measured on the robot)')
     parser.add_argument('--odom', default='/aft_mapped_to_init')
     parser.add_argument('--cloud', default='/cloud_registered')
     parser.add_argument('--topic', default='/camera/camera/depth/image_rect_raw')
