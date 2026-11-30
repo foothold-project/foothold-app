@@ -10,6 +10,8 @@ import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
 import { NOT_STARTED } from '../screens/mapmake';
+import { gaitWhy } from '../gait';
+import { NO_SIGNAL } from '../drivemedia';
 import { DEMO, demoReset } from '../screens/demoscan';
 import { api } from '../api';
 import { App } from '../App';
@@ -250,21 +252,68 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect(isle()).toBe('디스크가 가득 찼습니다');
   });
 
-  it('스캔이 시작되지 않음(UNKNOWN · start_ack_at 없음 · mai 03:30): 왼쪽 위 · 1 단계 · 섬 = 「스캔이 시작되지 않음 · 서버 할 일 글」 · 걸은 시간 칸 없음(시계 안 돎)', async () => {
+  /** 「스캔이 시작되지 않음」 = 섬 한 곳만(mai 03:45): 지도 칸 왼쪽 위 글 · 가운데 글 · 왼쪽 아래 빨간 글 · 3D 빈 글 · 단계 글 없음 · 단계는 빨간 표시 · 끝내기 자리 = 다시 시작 */
+  const onlyIsle = (reason: string) => {
+    expect(isle()).toBe(reason ? `${NOT_STARTED} · ${reason}` : NOT_STARTED);
+    expect($('[data-scan-view] .tl')).toBeNull();
+    expect($('[data-scan-view]')!.textContent).not.toContain(NOT_STARTED);
+    expect($('[data-scan-view]')!.textContent).not.toContain('받은 칸');
+    expect($('[data-scan-view]')!.textContent).not.toContain('출발점으로 돌아와');
+    expect(box.textContent).not.toContain('3D 칸을 아직 받지 못했습니다');
+    expect($('[data-note="unknown"],[data-note="failed"]')).toBeNull();
+    if (reason) expect(dlg().textContent!.split(reason).length - 1).toBe(0);   // 섬(머리줄 자리 · 화면 밖 띠)에만 · 화면 안에는 없음
+    expect($('[data-step="start"]')!.dataset.state).toBe('fail');
+    expect($('[data-step="start"] small')).toBeNull();
+    expect(btn('스캔 끝내기', dlg())).toBeUndefined();
+    expect(btn('다시 시작', dlg())).toBeTruthy();
+    expect(btn('취소', dlg())).toBeTruthy();
+    expect($('[data-scan-walk="time"]')).toBeNull();
+  };
+  for (const [code, reason] of [['SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기'], ['SCAN_POSE_LOST', '위치 추정 다시 띄우기'], ['SCAN_GAIT_FAILED', '일어선 뒤 다시 누르기']] as const) {
+    it(`스캔이 시작되지 않음(app-lx 03:48): CANCELLED + ${code} → 섬 「스캔이 시작되지 않음 · reason 그대로」 만 · 다시 시작 = 새 slam/start`, async () => {
+      gait = { gait: 'classic', available: ['classic'] };
+      let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' } });
+      serve(() => now, { 'POST /robots/r-a/slam/start': () => { now = prog('STARTING', { session_id: 'new-session', times: { start_requested_at: 't2' } }); return { status: 202, body: now }; } });
+      await open();
+      now = prog('CANCELLED', { times: { start_requested_at: 't' }, error_code: code, reason, elapsed_s: 30, distance_m: 0, point_count: 0 });
+      await wait(1100); await flush();
+      onlyIsle(reason);
+      await click(btn('다시 시작', dlg()));
+      expect(posts()).toEqual(['/start']);
+      expect(isle()).toBeNull();
+    });
+  }
+  it('대체 길(옛 서버 8830): UNKNOWN · start_ack_at 없음 · 저장 전 → 같은 화면 · 할 일 글 = reason · reason 없으면 앞말만 · 시작 확인 전 시계 없음', async () => {
     gait = { gait: 'classic', available: ['classic'] };
     let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' }, elapsed_s: 12 });
     serve(() => now);
     await open();
     expect($('[data-scan-walk="time"]')).toBeNull();   // 시작 확인 전 = 시계 없음
-    now = prog('UNKNOWN', { times: { start_requested_at: 't' }, elapsed_s: 40, distance_m: 0, point_count: 0, reason: 'Point-LIO 위치가 발산했습니다', next_action: '위치 추정 다시 띄우기' } as Partial<MappingProgress>);
+    now = prog('UNKNOWN', { times: { start_requested_at: 't' }, elapsed_s: 40, distance_m: 0, point_count: 0, reason: '위치 추정 다시 띄우기' });
     await wait(1100); await flush();
-    expect($('[data-scan-view] .tl')!.textContent).toBe(NOT_STARTED);
-    expect($('[data-step="start"] small')!.textContent).toBe(NOT_STARTED);
-    expect(isle()).toBe(`${NOT_STARTED} · 위치 추정 다시 띄우기`);
-    expect($('[data-scan-walk="time"]')).toBeNull();
+    onlyIsle('위치 추정 다시 띄우기');
     now = prog('UNKNOWN', { times: { start_requested_at: 't' }, elapsed_s: 41 });
     await wait(1100); await flush();
-    expect(isle()).toBe(NOT_STARTED);   // 할 일 글이 없으면 그 줄 없음
+    onlyIsle('');
+  });
+  it('취소 · 다른 까닭의 CANCELLED 는 시작 안 됨이 아님(스캔 전 화면)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    serve(() => prog('CANCELLED', { times: { start_requested_at: 't' }, error_code: null, reason: null }));
+    await open();
+    expect(isle()).toBeNull();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();
+  });
+  it('걸음 요청 답 GAIT_SCANNING(서버가 스캔 중이라 무시) = 한 줄', () => {
+    expect(gaitWhy('GAIT_SCANNING')).toBe('스캔 중이라 걸음을 바꾸지 않았습니다.');
+  });
+  it('카메라 칸: 그림이 없으면 「카메라 신호 없음」 한 줄(까닭 덧줄 · 「라이다만」 없음 · W133 과 같은 NO_SIGNAL)', async () => {
+    gait = { gait: 'classic', available: ['classic'] };
+    serve(() => prog('RUNNING'));
+    await open();
+    const cam = $('[data-scan-cam]')!;
+    expect(cam.textContent).toContain(NO_SIGNAL.rgb);
+    expect(cam.textContent).not.toContain(`${NO_SIGNAL.rgb} · `);
+    expect(cam.textContent).not.toContain('라이다만');
   });
 
   it('녹화 확인 뒤 상태 모름이 되면 걸은 시간은 마지막 값에 멈춤', async () => {
@@ -350,8 +399,23 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
     await click($('[data-floor-scan-act="rescan"]'));
     expect(dlg()).toBeTruthy();
   });
-  it('시작 안 됨: 층 화면도 「스캔이 시작되지 않음」 + 할 일 글 + 다시 스캔', async () => {
-    noMap(() => prog('UNKNOWN', { times: { start_requested_at: 't' }, next_action: '위치 추정 다시 띄우기' } as Partial<MappingProgress>));
+  it('후처리 실패 · 받은 0: 사람 말 한 줄 · 「남아 있습니다」 없음 · 개발자 글(bytes) 없음', async () => {
+    noMap(() => prog('SAVED'), { [`GET /robots/r-a/slam/${SID}/post`]: { status: 200, body: job({ state: 'FAILED', stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, reason: '원본 녹화 0 bytes · 처리 안 됨', received_bytes: 0 }) } });
+    await openFloor();
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('failed');
+    expect($('[data-floor-scan-why]')!.textContent).toBe('원본 녹화가 시작되지 않아 지도를 다듬지 못했습니다.');
+    expect($('[data-floor-scan]')!.textContent).not.toMatch(/남아 있습니다|bytes/);
+    expect($('[data-floor-scan-act="rescan"]')).toBeTruthy();
+    clean();
+  });
+  it('후처리 실패 · 받은 > 0: 까닭 + 「받은 범위는 남아 있습니다」', async () => {
+    noMap(() => prog('SAVED'), { [`GET /robots/r-a/slam/${SID}/post`]: { status: 200, body: job({ state: 'FAILED', stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, reason: 'GLIM 이 멈춤', received_bytes: 52_000_000 }) } });
+    await openFloor();
+    expect($('[data-floor-scan-why]')!.textContent).toBe('지도를 다듬지 못했습니다 · GLIM 이 멈춤. 받은 범위는 남아 있습니다.');
+    clean();
+  });
+  it('시작 안 됨: 층 화면도 「스캔이 시작되지 않음」 + reason 그대로 + 다시 스캔 (CANCELLED · SCAN_POSE_LOST)', async () => {
+    noMap(() => prog('CANCELLED', { times: { start_requested_at: 't' }, error_code: 'SCAN_POSE_LOST', reason: '위치 추정 다시 띄우기' }));
     await openFloor();
     expect($('[data-floor-scan]')!.dataset.floorScan).toBe('notstarted');
     expect($('[data-floor-scan]')!.textContent).toContain(NOT_STARTED);
