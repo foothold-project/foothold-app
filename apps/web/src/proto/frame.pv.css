@@ -51,6 +51,8 @@
 .proto>.fh.ap-top>.fh-band .ap-toast{display:flex;flex-wrap:nowrap;align-items:center;gap:12px;min-width:0;overflow-wrap:anywhere;min-height:56px;box-sizing:border-box;padding:10px 12px 10px 18px;border-radius:16px;font-size:15px;font-weight:700;line-height:1.45;color:#fff;pointer-events:auto;
   background:linear-gradient(180deg,rgba(255,77,79,.3),rgba(255,77,79,.2)),rgba(12,15,20,.82);border:1px solid rgba(255,77,79,.5);box-shadow:0 10px 26px rgba(0,0,0,.3),inset 0 1px 0 rgba(255,255,255,.12);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);animation:ap-toast-down .28s ease-out both}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
+/* 성공 알림(일정에 넣음 · mai 11/30 18:00 결정 2): 빨간 판 · 빨간 테 없이 어두운 유리 + 초록 테 (시안 u6_8 띠) */
+.proto>.fh.ap-top>.fh-band .ap-toast[data-toast="ok"]{background:rgba(12,15,20,.86);border-color:rgba(0,195,137,.45)}
 .proto>.fh.ap-top>.fh-band .ap-toast[data-leave]{animation:ap-toast-away .28s ease-in both}
 .proto>.fh.ap-top>.fh-band .ap-toast>span{display:contents}
 .proto>.fh.ap-top>.fh-band .ap-toast+.ap-toast,.proto>.fh.ap-top>.fh-band .ap-held+.ap-toast{margin-top:8px}
@@ -113,6 +115,7 @@
 .proto.light .bar details.ap-bell>.card .ap-bell-all{color:#0E7F63}
 /* 결과 띠 밝은 판 = 시안 u11 .line1.err 밝은 값(light: rgba(224,74,47,.12) · #E04A2F 선 · 흑연 글자). 흰 바탕을 깔아 뒤 지도 위에서도 읽힘. 닫기 = .btns 밝은 값 */
 .proto.light>.fh.ap-top>.fh-band .ap-toast{color:#1F2421;background:linear-gradient(180deg,rgba(224,74,47,.12),rgba(224,74,47,.12)),#FFFFFF;border-color:#E04A2F;box-shadow:0 10px 26px rgba(31,36,33,.12)}
+.proto.light>.fh.ap-top>.fh-band .ap-toast[data-toast="ok"]{background:#FFFFFF;border-color:#18A07E}
 .proto.light>.fh.ap-top>.fh-band .ap-toast[data-toast="info"]{border-color:var(--pr)}
 .proto>.fh.ap-top>.fh-band .btn{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#fff;font-weight:700}
 .proto.light>.fh.ap-top>.fh-band .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}

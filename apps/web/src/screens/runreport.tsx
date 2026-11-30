@@ -13,9 +13,9 @@ const fail = (e: unknown) => (e instanceof ApiFail ? e.message : '서버에 닿�
 /** 한 실행의 사건을 끝까지(쪽 상한 20 × 100 건) */
 const PAGES = 20, PER = 100;
 const clock = (at: string) => new Date(at).toTimeString().slice(0, 8);
-const day = (at: string) => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${clock(at)}`; };
+const day = (at: string, n = 8) => { const d = new Date(at); return `${d.getMonth() + 1}/${d.getDate()} ${clock(at).slice(0, n)}`; };
 /** 시작 ~ 끝: 끝이 다른 날(현지)이면 끝에도 날짜 */
-const span = (a: string, b: string) => `${day(a)} ~ ${new Date(a).toDateString() === new Date(b).toDateString() ? clock(b) : day(b)}`;
+const span = (a: string, b: string, n = 8) => `${day(a, n)} ~ ${new Date(a).toDateString() === new Date(b).toDateString() ? clock(b).slice(0, n) : day(b, n)}`;
 /** 걸린 시간: 한 시간 아래 «M 분 S 초», 넘으면 «H 시간 M 분» */
 export const took = (ms: number) => {
   const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
@@ -119,7 +119,7 @@ export function RunReportU15({ id, cancel, close, robot, exp }: { id: string; ca
   return <><div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="실행 기록" style={{ left: '300px', top: '150px', width: '1320px', padding: '30px 36px 32px' }} data-run-report>
       <div style={{ display: 'flex', alignItems: 'flex-start' }}><div><h2 tabIndex={-1} ref={title} data-run-title>임무 보고서{r ? ` · ${r.scenario_name}` : ''}</h2>
-        <div className="sb">{r ? <>{[robot, r.floor_name, r.ended_at ? span(r.started_at, r.ended_at) : `${day(r.started_at)} ~ 끝나지 않음`].filter(Boolean).join(' · ')} · <span data-run-status>{RUN_STATUS[r.status] ?? r.status}</span></> : run && 'why' in run ? '' : '실행 기록을 받는 중…'}</div></div>
+        <div className="sb">{r ? <>{[robot, r.floor_name, r.ended_at ? span(r.started_at, r.ended_at, 5) : `${day(r.started_at, 5)} ~ 끝나지 않음`].filter(Boolean).join(' · ')} · <span data-run-status>{RUN_STATUS[r.status] ?? r.status}</span></> : run && 'why' in run ? '' : '실행 기록을 받는 중…'}</div></div>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '8px' }}>
           <button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14px' }} disabled={!exp || exp.busy} onClick={exp?.go} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button>
           <button type="button" aria-label="닫기" style={{ width: '44px', height: '44px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.06)' }} id="go-x" onClick={close}>{X}</button></div></div>

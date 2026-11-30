@@ -16,7 +16,7 @@ import { api, type ApiFail } from '../api';
 import { robotStatus, runOn, type Robot, batPct } from '../fake';
 import type { Ctx } from '../screens';
 import { MapFrame, MapImage, toView } from '../mapframe';
-import { rt, useLive } from '../rt';
+import { useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
 import { approvedMapPlaces, purposeOf } from './mapbase';
@@ -224,7 +224,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
   const unpick = () => { setPick(null); setDismissed(p.made); setPre(false); };
   // u15_2(W6 1130): 칸의 로봇 · 임무를 이 화면이 못 찾으면 점검 창을 그릴 수 없음 → 단추를 끄고 까닭 한 줄(눌러도 아무 일 없는 단추 금지)
   const preWhy = !slot ? null : !sr ? PRE_NO_ROBOT : !sx ? PRE_NO_SCEN : null;
-  useToast('mission-add', p.msg?.ok && x ? <span data-add-msg data-tone="info"><Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</span> : null);
+  useToast('mission-add', p.msg?.ok && x ? <span data-add-msg data-tone="ok"><Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</span> : null);
   return <>
     <List x={x} m={m} p={p} select={(id) => { if (id !== x?.id) unpick(); m.setSel(id); }}
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
@@ -649,7 +649,6 @@ function Mini({ t0, a, b, slots }: { t0: number; a: number; b: number; slots: Sc
 /** 시안 u6_1 지도 위 「● K-01 관제실 대기」: 일정 칸에서 고른 로봇의 지금 자리(실시간 state.location, 그 층일 때만) */
 export function RobotPill({ robot, route, label, bad }: { robot: Robot; route: Route; label: string; /** 시안 u6_9 고장 로봇: 빨간 점 · 빨간 글 */ bad?: boolean }) {
   const tone = bad ? '#e04a2f' : '#00c389';
-  useEffect(() => rt.watch(robot.id), [robot.id]);
   const l = useLive(robot.id), at = l.state?.location, rv = useRouteView(route);   // 3D 겹이면 화면 투영 자리
   // 이름 뒤 상태 글(「 비어 있음」 · 「 정지 · 오류」)은 따로 한 마디라 영어판 사전이 바꾼다(GATE 6dfb9a64 · 이름은 그대로) · 너비도 보이는 글로
   const rest = label.startsWith(robot.name) ? label.slice(robot.name.length) : null, english = useLang() === 'en';

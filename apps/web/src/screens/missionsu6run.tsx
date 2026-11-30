@@ -7,7 +7,7 @@ import type { Event as Ev, RunHistory, RunSnapshot, Scenario } from '../../../co
 import { ApiFail, api } from '../api';
 import type { Robot } from '../fake';
 import { RUN_FAIL, RUN_STATUS } from '../run';
-import { useLive } from '../rt';
+import { rt, useLive } from '../rt';
 import type { Ctx } from '../screens';
 import { DAY_KEYS, busyDuring, busyOverlap, busyText, durText, useOrgBusy } from '../orgbusy';
 import { floorName } from './maps';
@@ -48,6 +48,9 @@ function Dot({ robot, route }: { robot: Robot; route: Route }) {
 export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; chosenMap: AtMap | null; savedMapMismatch: boolean; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
   const sims = useSimRobot(robots), sim = sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
+  // 모의 실행은 시뮬 로봇의 실행일 뿐이라 화면을 떠날 때 그 로봇을 세우지 않는다(mai 18:00 결정 1 · u6_7). 실행이 끝났거나 아직 안 돌면 조종권만 조용히 반납, 도는 실행은 서버가 RUN 으로 이어 간다
+  const bye = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (sim) { const l = rt.get(sim.id), run = l.state?.run; if (l.lease && !(run && !DONE.includes(run.status) && run.status !== 'PAUSED')) rt.release(sim.id); } f(...a); };
+  const leave = bye(close), toReport = bye(toResult);
   // 혼잡 = 조직 설정 busy_hours 가운데 오늘 요일 · 이 일정 시간(p.start ~ p.end)과 겹치는 것(웹 계산 · 서버 판정 아님). 중복은 점검 기록 판정이라 서버 몫(아직 없음)
   const org = useOrgBusy(cancel), todayBusy = org.busy?.filter((b) => b.day === DAY_KEYS[new Date().getDay()]), hits = org.busy && busyOverlap(org.busy, DAY_KEYS[new Date().getDay()], p.start, p.end);
   return <>
@@ -82,9 +85,9 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
         {g.ownOn ? <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={g.sending || !g.lease} title={g.lease ? undefined : '멈춤 · 이어 가기는 조종권이 있어야 보냅니다'} data-rehearse-pause
             onClick={() => g.control(g.own!.status === 'PAUSED' ? 'resume' : 'pause')}>{g.own!.status === 'PAUSED' ? '이어 가기' : '멈춤'}</button>
           : <button type="button" className="btns" style={{ width: '110px', height: '54px', fontSize: '14.5px' }} disabled={mapMismatch || !g.can} data-rehearse-start onClick={g.go}><Ic d={IC.play} />{g.sending ? '보내는 중…' : '시작'}</button>}
-        <Done robot={sim} run={g.own} go={toResult} /></div>
+        <Done robot={sim} run={g.own} go={toReport} /></div>
     </div>
-    <button type="button" className="u6-close lab u6-link" onClick={close} data-rehearse-close>‹ 임무 목록</button>
+    <button type="button" className="u6-close lab u6-link" onClick={leave} data-rehearse-close>‹ 임무 목록</button>
     {g.dup && <DupAsk dup={g.dup} cancel={g.dupCancel} go={g.dupGo} />}
   </>;
 }
@@ -150,14 +153,14 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
   return <>
     <div className="band" data-band><Ic d={IC.play} />모의 실행 끝 · 시뮬<span className="u6-bandsub">결과를 보고 다음 단계를 고르세요</span></div>
     <div className="map" style={{ left: '24px', top: '128px', width: '820px', bottom: '24px', border: '1.5px dashed rgba(159,182,255,.5)' }} aria-label="모의 실행 지도">
-      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} rehearse /></div>
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} rehearse>{robot && <Dot robot={robot} route={route} />}</RouteStage></div>
       <div className="g dk pill" style={{ left: '16px', top: '16px' }}><Ic d={IC.pin} /><span data-result-tag>도착 {arrived} / {total}{badN ? ` · 실패 지점 ${badN}` : ''}</span></div>
     </div>
     <div className="pane" style={{ left: '868px', top: '128px', width: '560px', bottom: '24px', padding: '24px' }} aria-label="모의 실행 보고서">
       <div className="row" style={{ gap: '10px' }}><span className={pass ? 'ok' : 'bad'}><Ic d={IC.doc} s={20} /></span><span className="ttl">모의 실행 보고서</span>
         {r && <span data-verdict style={{ marginLeft: 'auto', height: '32px', padding: '0 12px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13.5px', fontWeight: '800',
           ...(pass ? { color: '#00c389', background: 'rgba(0,195,137,.12)', border: '1px solid rgba(0,195,137,.45)' } : { color: '#ff4d4f', background: 'rgba(255,77,79,.12)', border: '1px solid rgba(255,77,79,.45)' }) }}>
-          <Ic d={pass ? IC.check : IC.x} />{pass ? '통과' : RUN_STATUS[r.status] ?? r.status}</span>}</div>
+          <Ic d={pass ? IC.check : IC.x} />{pass ? '통과' : '통과 못 함'}</span>}</div>
       {!h && <Why>실행 기록을 받는 중…</Why>}
       {h && 'why' in h && <p className="lab u6-why" role="alert">실행 기록을 받지 못했습니다. {h.why} <button type="button" className="btns" onClick={() => setN((k) => k + 1)}>다시 시도</button></p>}
       {r && <>
