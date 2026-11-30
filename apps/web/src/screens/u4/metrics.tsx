@@ -1,4 +1,4 @@
-// 3D 칸 왼쪽 위 실시간 정보(팀장 11-29 05:24 · 05:31 D6 · W95 GUARD 208d5a68 7): 표 하나 · 늘 펼침 · 다른 칸에 있는 값(왕복 · 걷기 모드)과 값 없는 줄은 뺌, 기준을 넘은 값만 색. 글 크기 · 투명 바탕은 관제 타일 칩(.u5 .chip) 값. 받지 못한 값은 「없음」(지어내지 않음).
+// 3D 칸 왼쪽 위 데이터 정보 칸(팀장 11-29 D6 · W95 표 하나 · W106 11/30 20:50 센서 흐름 다섯 줄 · 상태 점). 바탕은 위 정지 카드와 같은 유리(g dk). 받지 못한 값은 「없음」(지어내지 않음).
 // 값 출처: state.metrics(S5 계약 LiveMetrics · app-lx 11-29). 왕복 = metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · 본체 온도 = metrics.body_temp_c,
 // 없으면 robot_info.temperature.body 최댓값. metrics 가 null 이면(서버: 3 s 넘게 낡은 상태 · 끊긴 로봇) 모든 칸 「없음」 · 칸이 없는 옛 서버(undefined)는 옛 값 그대로.
 // 시뮬 · 데모(robotKind ≠ real)는 policy_hz · gait_mode · rtt_ms · imu_hz(약 20 Hz) · lidar_hz(약 2 Hz)를 채움(app-lx 34d79eb1 · 01:42) · 문턱은 SIM_RULES.
@@ -78,25 +78,37 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
   return { chips, rest };
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
-showMetrics((s) => JSON.stringify(metricRows(s as St)));
-/** 표에 두지 않는 줄(GUARD 208d5a68 7 · 팀장 1724-9 · W95): 왕복 지연은 머리 · 큰 보기 카드 「연결 … ms」, 걷기 모드는 「모드」 칸에 이미 있음 */
-export const SHOWN_ELSEWHERE = new Set(['rtt', 'gait']);
-/** 표에 보일 줄: 다른 칸에 있는 값은 빼고, 값이 없는 줄(없음 · 시뮬 없음 · 정책 쉼 등)은 줄째 숨김(GUARD 7) */
-export const shownRows = (rows: Row[]) => rows.filter((r) => !SHOWN_ELSEWHERE.has(r.k) && r.v != null);
-const Val = ({ r }: { r: Row }) => <>
-  <b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}
-  {r.idle && <small className="side">{RX_IDLE}</small>}
-  {r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
-/** 3D 칸 왼쪽 위(큰 보기는 카드 아래) 실시간 표 하나(GUARD 7: 칩 줄 · 표 되풀이를 없애고 표만 · 늘 펼침). top 이 없으면 감싼 칸의 흐름을 따름
- *  sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱. 보일 줄이 없으면 아무것도 그리지 않음 */
+showMetrics((s) => JSON.stringify(sensorRows(s as St)));   // W106: 칸에 보이는 다섯 줄만 비교
+/** W106 데이터 정보 칸 = 센서 흐름 다섯 줄(팀장 11/30 20:50 승인 · 제안 v8 「데이터 정보 칸」). 연결 지연 · 배터리 · 관절 온도 · 조종자는 위 상태 줄에 있어 뺌.
+ *  정책 · 앞 카메라 지연 · 본체 온도 · 링크도 센서 흐름이 아니라 뺌. 줄은 값이 없어도 늘 다섯(회색 점 = 안 옴) */
+export const SENSOR_ROWS = ['cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'gait'] as const;
+const SENSOR_NAME: Record<(typeof SENSOR_ROWS)[number], string> = { cam_fps: '앞 카메라', lidar_hz: '라이다', depth_fps: '깊이', imu_hz: 'IMU', gait: '걷기 모드' };
+/** 점: ok 초록 = 정상 · slow 노랑 = 느림(RULES · SIM_RULES 문턱의 주의 · 나쁨 둘 다) · none 회색 = 안 옴(서버 3 s 낡음 = metrics null, 화면 받은 주기도 STALE_MS 지나면 null) */
+export type Dot = 'ok' | 'slow' | 'none';
+export type SensorRow = Row & { dot: Dot };
+export const NONE = '없음';
+export function sensorRows(s: St, sim = false, rx?: Rx): SensorRow[] {
+  const { chips, rest } = metricRows(s, sim, rx), all = [...chips, ...rest];
+  return SENSOR_ROWS.map((k) => {
+    const r = all.find((x) => x.k === k)!;
+    // 색은 로봇 값 문턱(받은 주기는 서버 중계 간격이라 문턱이 따로 없음 · W49). 로봇 값이 없고 받은 값만 있으면 그 값에 같은 문턱
+    const only = (k === 'cam_fps' || k === 'lidar_hz' || k === 'depth_fps') && r.side == null && !r.idle ? rx?.[k] : null;   // 받은 값만 있음(로봇 값 없음)
+    const t = r.v == null ? null : r.tone ?? (only != null ? tone(k as keyof typeof RULES, only, sim) : null);
+    return { ...r, name: SENSOR_NAME[k], tone: t, dot: r.v == null ? 'none' : t ? 'slow' : 'ok' };
+  });
+}
+const Val = ({ r }: { r: SensorRow }) => r.v == null ? <span className="none">{r.note ?? (r.simNone ? SIM_NONE : NONE)}</span>
+  : r.idle ? <><small className="side">{RX_IDLE}</small><small className="side">{' / '}</small><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>
+  : <><b>{r.v}</b>{r.side != null && <small className="side">{` / ${r.side}`}</small>}{r.unit && <small>{` ${r.unit}`}</small>}</>;
+/** 3D 칸 왼쪽 위(큰 보기는 카드 아래) 센서 흐름 칸. 줄마다 점 · 이름 · 받는 값 / 로봇 값. top 이 없으면 감싼 칸의 흐름을 따름
+ *  sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
   const [, tick] = useState(0);
-  const { chips, rest } = metricRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, 'depth') } : undefined);
+  const rows = sensorRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, 'depth') } : undefined);
   useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);
   useEffect(() => { if (!robot) return; const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, [robot]);   // 받은 주기는 rt 밖 값이라 1 s 마다 다시 셈   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
-  const rows = shownRows([...chips, ...rest]);
-  if (!rows.length) return null;
-  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics aria-label="실시간 정보">
-    <table className="lmx-tab"><tbody>{rows.map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} /></td></tr>)}</tbody></table>
+  return <div className="g dk lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics aria-label="센서 흐름">
+    <table className="lmx-tab"><thead><tr><th>센서 흐름</th><td>받는 값 / 로봇 값</td></tr></thead>
+      <tbody>{rows.map((r) => <tr key={r.k} data-metric-row={r.k} data-dot={r.dot} className={r.tone ?? undefined}><th><i className="lmx-dot" aria-hidden="true" />{r.name}</th><td><Val r={r} /></td></tr>)}</tbody></table>
   </div>;
 }
