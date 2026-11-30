@@ -4,6 +4,23 @@ const SIGNAL_PART = 4000;
 const START_TIMEOUT = 20000;
 const FRAME_TIMEOUT = 2000;
 const RETRY = 15000;
+// TURN credentials (coturn use-auth-secret, username "<expiry unix>:<id>") last 1 h.
+// Fetch fresh ones by reopening the same signal path 10 min before expiry and swap
+// them in with setConfiguration, keeping the current tracks.
+const REFRESH_BEFORE = 10 * 60_000;
+const REFRESH_RETRY = 60_000;
+const REFRESH_WAIT = 10_000;
+
+/** Earliest expiry (ms) in the TURN REST usernames, or undefined when none carries one. */
+export function turnExpiry(servers: unknown): number | undefined {
+  if (!Array.isArray(servers)) return undefined;
+  let at: number | undefined;
+  for (const server of servers) {
+    const match = typeof server?.username === 'string' ? /^(\d+):/.exec(server.username) : null;
+    if (match) at = Math.min(at ?? Infinity, Number(match[1]) * 1000);
+  }
+  return at;
+}
 
 function gather(pc: RTCPeerConnection, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -49,10 +66,60 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
       let lastTime = -1;
       let offered = false;
       let answered = false;
+      let expiry: number | undefined;
+      let renew: number | undefined;
+      let probe: WebSocket | undefined;
+
+      const dropProbe = () => {
+        if (!probe) return;
+        probe.onopen = probe.onclose = probe.onerror = probe.onmessage = null;
+        try { probe.close(); } catch { /* already closed */ }
+        probe = undefined;
+      };
+      const plan = (delay?: number) => {
+        window.clearTimeout(renew);
+        if (expiry === undefined || abort.signal.aborted) return;
+        const left = expiry - Date.now();
+        if (left <= 0) { failed(); return; }   // never refreshed in time: back to the JPEG rule
+        renew = window.setTimeout(refresh, Math.min(left, delay ?? Math.max(0, left - REFRESH_BEFORE)));
+      };
+      const refresh = () => {
+        if (abort.signal.aborted || !pc) return;
+        if (expiry !== undefined && expiry <= Date.now()) { failed(); return; }
+        dropProbe();
+        let next: WebSocket;
+        try { next = probe = new WebSocket(url); }
+        catch { plan(REFRESH_RETRY); return; }
+        const miss = () => {
+          if (probe !== next) return;
+          dropProbe();
+          plan(REFRESH_RETRY);
+        };
+        const wait = window.setTimeout(miss, REFRESH_WAIT);
+        next.onclose = next.onerror = () => { window.clearTimeout(wait); miss(); };
+        next.onmessage = ({ data }) => {
+          window.clearTimeout(wait);
+          if (probe !== next) return;
+          try {
+            const signal = JSON.parse(data);
+            const at = turnExpiry(signal.iceServers);
+            if (signal.type !== 'ready' || at === undefined || at <= Date.now() || !pc) throw new Error('No fresh TURN');
+            // Ready without an offer: closing now frees the slot and the server sends nothing on.
+            dropProbe();
+            pc.setConfiguration({ ...pc.getConfiguration(), iceServers: signal.iceServers });
+            expiry = at;
+            plan();
+          } catch {
+            miss();
+          }
+        };
+      };
 
       const close = () => {
         abort.abort();
         window.clearInterval(watch);
+        window.clearTimeout(renew);
+        dropProbe();
         if (frame !== undefined) video.cancelVideoFrameCallback(frame);
         ws.onclose = ws.onerror = ws.onmessage = null;
         if (pc) {
@@ -94,6 +161,7 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
         try {
           const signal = JSON.parse(data);
           if (signal.type === 'ready' && !pc && Array.isArray(signal.iceServers)) {
+            expiry = turnExpiry(signal.iceServers);
             const peer = pc = new RTCPeerConnection({ iceServers: signal.iceServers });
             peer.onconnectionstatechange = () => {
               if (peer.connectionState === 'failed' || peer.connectionState === 'closed') failed();
@@ -123,6 +191,7 @@ export function WebRtcCamera({ robot, fallback, onLive }: { robot: string; fallb
           } else if (signal.type === 'answer' && pc && offered && !answered && typeof signal.sdp === 'string') {
             answered = true;
             await pc.setRemoteDescription({ type: 'answer', sdp: signal.sdp });
+            plan();
           } else failed();
         } catch {
           failed();
