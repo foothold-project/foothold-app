@@ -1,4 +1,4 @@
-// 시안 로그인 카드(proto screens/u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 「로그인」 · 「총괄 · 운영자 계정으로 로그인합니다」 · 바탕.
+// 시안 로그인 카드(proto screens/u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 「로그인」 · 「총괄 · 운영자 계정」(W117 시안 s6) · 바탕.
 // 칸 · 오류 띠 · 초점 · 보기 단추 · 비밀번호 바꾸기 안내의 동작은 loginerr · pwlink 시험이 본다(그대로 통과해야 한다).
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
@@ -29,7 +29,7 @@ describe('시안 로그인 카드 (u10_1)', () => {
       ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', '44px'], ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', '44px']]);
     expect(document.querySelectorAll('#fh-lit-defs filter#fh-lit-d, #fh-lit-defs filter#fh-lit-l')).toHaveLength(2);
     expect(card.querySelector('h2')!.textContent).toBe('로그인');
-    expect(card.querySelector('.lg-sub')!.textContent).toBe('총괄 · 운영자 계정으로 로그인합니다');
+    expect(card.querySelector('.lg-sub')!.textContent).toBe('총괄 · 운영자 계정');
     const fields = card.querySelector('.lg-fields')!;
     expect(fields.querySelector('input[name="username"]')).not.toBeNull();
     expect(fields.querySelector('input[name="password"]')).not.toBeNull();
@@ -68,13 +68,16 @@ import loginCss from '../login.css?raw';
 import u13AppCss from '../screens/u13.app.css?raw';
 import u13Css from '../screens/u13.css?raw';
 describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
-  it('PC 무대(W64): 왼쪽 55 % 그림 칸(어둠 · 밝음 둘 다 40% 50% cover) · 오른쪽 45 % 입력 칸 가운데 · 옛 시안 공장 그림 없음', () => {
+  it('PC 무대(W117 · 시안 s6_login_pc_*_bevel): 그림이 화면 전체(어둠 · 밝음 둘 다 50% 50% cover · 마스크 · 오른쪽 칸 자름 없음) · 카드는 시안 크기 · 자리(가운데 75.5 %)', () => {
     expect(loginCss).not.toContain('map_large_factory_iso.jpg');
-    expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 40% 50% \/ cover/g)]).toHaveLength(2);
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{ right: 45%;/);
-    // 그림 칸 오른쪽 끝 경계선 없음: 마스크로 끝(칸 36 % · 화면 약 20 %) 을 투명하게(무대 바탕과 이어짐 · 통합 12:54)
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.lg-bg \{[^}]*-webkit-mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\);\s*mask-image: linear-gradient\(90deg, #000 64%, [^;]*transparent 100%\); \}/);
-    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 55%; right: 0;[^}]*justify-content: center;/);
+    expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 50% 50% \/ cover/g)]).toHaveLength(2);
+    expect(loginCss).not.toMatch(/\[data-scale\] \.lg-bg \{[^}]*(right: 45%|mask-image)/);
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 51\.1%; right: 0;[^}]*justify-content: center;/);
+    expect(loginCss).toContain('.fh.lg[data-scale] .lg-card { width: 480px; zoom: 1.2222; }');   // 1440 에서 폭 440 · 가운데 75.5 %
+  });
+  it('폰 가로 불러오는 중 · 화면 오류 = 폰 로그인과 같은 그림 전체 · 같은 자리(오른쪽 28 · 위아래 가운데 · 폭 330)', () => {
+    expect(loginCss).toMatch(/@media \(orientation: landscape\) \{\n  \.fh\.lg:not\(\[data-scale\]\) \.lg-bg \{\n    background: #0B0E11 var\(--lg-image, none\) 50% 50% \/ cover;/);
+    expect(loginCss).toMatch(/\.fh\.lg:not\(\[data-scale\]\) \.lg-card\[data-wait\] \{\n    position: absolute;\n    right: 28px;\n    top: 50%;\n    transform: translateY\(-50%\);\n    width: 330px;/);
   });
   it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {
     expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');

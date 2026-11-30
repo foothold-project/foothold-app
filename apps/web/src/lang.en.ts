@@ -1443,7 +1443,7 @@ export const EN: Record<string, string> = {
   '서버↔이 화면:': 'Server↔this screen:', '로봇 응답 느림 · 최근 3초': 'Robot slow to respond · last 3 s', '회 · 마지막': 'times · last',
   'W·↑ / S·↓ 앞뒤 1.5 m/s · ← / → 옆걸음 1.0 m/s · A / D 제자리 회전 최대': 'W·↑ / S·↓ forward/back 1.5 m/s · ← / → strafe 1.0 m/s · A / D turn in place up to',
   '. 누르고 있으면 2초에 걸쳐 최고 속도까지 올라가고, 떼면 바로(약 0.3초) 멈춥니다. ↑+A/D로 전진하며 회전합니다. 다른 조합을 누르면 입력은 0입니다. 조직 상한을 넘는 단추는 비활성입니다.': '. Hold to ramp up to top speed over 2 s; release to stop right away (about 0.3 s). ↑+A/D turns while moving forward. Any other combination sends 0 input. Buttons above the organization limit are disabled.',
-  '계정과 비밀번호를 입력하세요.': 'Enter your account and password.', '총괄 · 운영자 계정으로 로그인합니다': 'Log in with an Admin or Operator account', '불러오는 중': 'Loading', '층을 확인하는 중': 'Checking floor', '층 이동 중': 'Changing floors',
+  '계정과 비밀번호를 입력하세요.': 'Enter your account and password.', '총괄 · 운영자 계정': 'Admin or Operator account', '불러오는 중': 'Loading', '층을 확인하는 중': 'Checking floor', '층 이동 중': 'Changing floors',
   '지도를 받지 못했습니다': 'Could not load the map', '지도 판이 맞지 않습니다': 'Map version does not match', '지도를 불러오는 중': 'Loading map', '새 층': 'New floor',
   '시뮬을 열지 못했습니다 · 닫고 다시 열어 주세요': 'Could not open the sim · close it and open it again', '크기 조절': 'Resize', '끌어서 크기 조절': 'Drag to resize',
   // 5 차(11/29 W1) 안전 글 전체 훑기: 정지 · 잠금 · 조종권 · 임무 제어
