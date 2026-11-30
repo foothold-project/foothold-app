@@ -38,7 +38,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { jointName } from '../../proto/u5';
 import { actionResultText } from '../actiontrial';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
@@ -1053,7 +1053,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 「없음」
   const link = rt.link(), cut = link.at === 'lost' || link.at === 'denied', rtt = rttOf(s), ms = rtt != null ? `${Math.round(rtt)} ms` : '없음';
   const online = s?.connection === 'ONLINE';
-  const lowlevel = s?.control === 'LOWLEVEL', gaitNow = gaitShown(s), mode = (gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null) ?? GAIT_UNKNOWN;
+  const gaitNow = gaitShown(s), mode = (gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null) ?? GAIT_UNKNOWN;
   // 칩 덧글: 다리 쥔 쪽(control)을 알면 그 값, 모르는데 걷기 모드는 알면 비움(「Classic · 모드 확인 못 함」 처럼 아는 모드를 모른다고 읽히지 않게 · GUARD eb38dd29 nit), 둘 다 모르면 CONTROL_NONE
   const ctlNote = s?.control === 'FACTORY' || s?.control === 'LOWLEVEL' || !gaitNow ? controlText(s?.control) : '';   // 걷기 모드(gaitShown: 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」 · 지어내지 않음 · W115 · app-lx 23:57) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
@@ -1195,23 +1195,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const tracks = heat ? hots.map((h) => { const k = heatStage(h.t, lying) ?? 'warn'; return { j: h.j.replace(/_joint$/, ''), text: `${jointName(h.j)} ${Math.round(h.t)} °C · ${HEAT_WORD[k]}`, color: heatCss(heatRed(k) ? 'crit' : 'warn'), heat: k }; }) : [];
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const posture = s?.posture?.state;
-  const realLow = lowlevel && !r.sim, acts = usePoseActs(realLow, posture, r.id), up = acts.up;
+  const acts = usePoseActs(posture, r.id), up = acts.up;
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
-    const no = actWhy(name, realLow, !!up) || acts.restWhy(name); if (no) return say(no);
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
-    const cmd = acts.sendOf(name); if (!cmd) return say(acts.why);
+    const cmd = acts.sendOf(name);   // 모드 · 제어 · 자세로 막지 않음(팀장 12/01 00:09) · 거절은 서버 답 글
     d.zero(); say('서버 접수를 기다리고 있습니다.');
     rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
-  const offAct = (name: ScreenAction['action']) => actOff(name, realLow, !!up);
-  // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
+  // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 관리자 관문만. 걷기 모드 · 제어 · 자세로는 막지 않음(팀장 12/01 00:09)
   const actCommon = !can ? noDrive(c, r, demo) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
-  const actBlock = (name: ScreenAction['action']) => actCommon
-    || acts.poseWhy(name)   // 엎드린 뒤 엎드리기 = 일어서기로 봄
-    || acts.restWhy(name)
-    || actWhy(name, realLow, !!up);
   // D11 A 요청자(담당 아닌 운영자): 폰과 같은 요청 줄 + 서버 결과 글을 조종 시작 옆 한 줄에(조종 중이어도 · 남은 초는 250 ms 마다)
   const [, setTickN] = useState(0);
   const ticking = borrower && (!!l.outgoing || l.cooldown > now);
@@ -1554,10 +1548,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>
         <Stick side="L" put={stickPut} show={[-keyPos[1], -keyPos[0]]} sim={!!d.sim} /><Stick side="R" put={stickPut} show={[-keyPos[2], 0]} sim={!!d.sim} />
         <div className="act">{ACTS.filter(([name]) => !acts.hidden(name)).map(([name, t, em, ic]) => {
-          const off = offAct(name), dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, !!up) : actBlock(name);   // 순정 번호 확인 전 · 저수준에서 못 쓰는 동작 = 늘 disabled
-          return <div key={name} className={why ? 'no' : undefined} {...(off && name === 'StandUp' ? { 'data-why': STANDUP_WHY } : {})} role="button" tabIndex={dead ? -1 : 0} data-u4-act={name}
-            aria-disabled={why ? true : undefined} title={why || undefined} style={dead ? { pointerEvents: 'none' } : undefined} onClick={() => (!mine ? peekNeed.current() : why ? say(why) : act(name))}>
-            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{acts.label(name, t)}<em>{name === 'StandUp' ? (up === 'RiseSit' ? 'R1+B' : !realLow || up ? 'L2+A' : em) : off && !lowlevel ? '순정 확인 전' : em}</em></div>;
+          const why = actCommon;
+          return <div key={name} className={why ? 'no' : undefined} role="button" tabIndex={0} data-u4-act={name}
+            aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (!mine ? peekNeed.current() : why ? say(why) : act(name))}>
+            <span><svg className="ic" viewBox="0 0 24 24" style={IC24}>{ic}</svg></span>{acts.label(name, t)}<em>{name === 'StandUp' && up === 'RiseSit' ? 'R1+B' : em}</em></div>;
         })}</div>
         {zoom && hasInfo && <div className="zinfo" data-u4-info>{infoEls}</div>}{/* 큰 보기 정보 한 줄: 동작 단추 줄 위 가운데(W111 · 옛 조이스틱 칸 위 글 자리) */}
       </div>

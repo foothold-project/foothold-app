@@ -208,7 +208,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
-    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
+    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
     click($$('.views .vsel span')[1]);   // 라이다를 크게 → 작은 칸은 앞 카메라(임무 전 · 지도 칸 없음 · W48 팀장 11:02. 옛 「지도를 크게 → 앞 카메라」 는 임무 중 W48 시험)
     expect($('[data-u4-big="lidar"]')).not.toBeNull();
     expect(text($('.views .small .cl'))).toBe('앞 카메라');
@@ -405,7 +405,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     click($('[data-u4-act="Sit"]')!);
     expect(w.of('action').map((m) => m.action)).toEqual(['Sit']);
     act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
-    expect($('[data-u4-act="StandUp"]')!.className).not.toBe('no');   // 앉은 뒤에는 START 에서도 막지 않음 · 선 채 START 막음은 robotu4pose 시험
+    expect($('[data-u4-act="StandUp"]')!.className).not.toBe('no');   // START 에서도 막지 않음(W116 · 팀장 12/01 00:09)
     click($('[data-u4-act="StandUp"]')!);
     expect(w.of('action').map((m) => m.action)).toEqual(['Sit', 'RiseSit']);
   });

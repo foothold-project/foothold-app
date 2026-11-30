@@ -1,4 +1,4 @@
-// 조종 칸 막힘을 화면에서(lead 06:57): 동작 일곱은 조종권 · 연결 · 자세로 막고 까닭 한 줄(마우스 설명 + 흐린 글), 「인사 · 순정 확인 전」 은 disabled,
+// 조종 칸 막힘을 화면에서(lead 06:57): 동작 일곱은 조종권 · 연결로 막고 까닭 한 줄(마우스 설명 + 흐린 글) · 모드 · 제어 · 자세로는 막지 않음(팀장 12/01 00:09),
 // 「조종 시작」 을 못 누르면 그 까닭(서버 조건 그대로)을 단추 옆 한 줄 + 설명. 누름은 보내지 않음(가짜 WS)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -50,23 +50,23 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
     click(acts()[0]);
     expect(w.of('action')).toEqual([]);
   });
-  it('「인사 · 순정 확인 전」 은 늘 disabled(초점 · 누름 없음) · 설명은 순정 번호', () => {
+  it('인사(Greet) 도 조종권 전에는 다른 여섯과 같은 막음(조종권) · 늘 꺼 둠(순정 확인 전) 없음', () => {
     mount(); serve('r7');
     const g = $('[data-u4-act="Greet"]')!;
     expect(g.getAttribute('aria-disabled')).toBe('true');
-    expect(g.tabIndex).toBe(-1);
-    expect(g.style.pointerEvents).toBe('none');
-    expect(g.title).toContain('순정');
+    expect(g.tabIndex).toBe(0);
+    expect(g.style.pointerEvents).toBe('');
+    expect(g.title).toBe('조종 시작 후 사용할 수 있습니다.');
   });
-  it('조종 중 · 엎드림이면 일어서기만 · 바뀌는 중이면 모두 막힘 · 서 있으면 풀림', () => {
+  it('조종 중 · 엎드림 · 바뀌는 중 · 서 있음 어느 자세에서도 열림(팀장 12/01 00:09)', () => {
     mount(); serve('r7');
     click($('[data-u4-drive]')!);
     act(() => push('r7', { latched: false, posture: { state: 'LYING' } as never }));
-    expect($('[data-u4-act="Sit"]')!.title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
+    expect($('[data-u4-act="Sit"]')!.getAttribute('aria-disabled')).toBeNull();
     expect($('[data-u4-act="StandDown"]')!.getAttribute('aria-disabled')).toBeNull();   // W44: 엎드림의 일어서기 = L2+A 칸 하나(StandUp 칸은 숨김)
     expect($('[data-u4-act="StandUp"]')).toBeNull();
     act(() => push('r7', { posture: { state: 'TRANSITIONING' } as never }));
-    expect($('[data-u4-act="StandUp"]')!.title).toBe('자세가 바뀌는 중이거나 알 수 없어 동작을 막았습니다.');
+    expect($('[data-u4-act="StandUp"]')!.getAttribute('aria-disabled')).toBeNull();
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect($('[data-u4-act="Sit"]')!.getAttribute('aria-disabled')).toBeNull();
     expect($('[data-u4-act-why]')).toBeNull();

@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText, SIM_ACTIONS } from '../screens/actiontrial';
+import { ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS } from '../screens/actiontrial';
 import { ROBOTS } from './fixtures';
 import { state } from './fakeWs';
 
@@ -53,9 +53,11 @@ it('danger requires an inline second click and sends exactly one confirmed reque
   expect(box.textContent).toContain('자동 재전송하지 않습니다');
 });
 
-it('all dangerous buttons require standing and stationary evidence', () => {
-  mock.live.state = state('r7', { posture: { state: 'LYING', mode: 5 } }); render();
-  for (const name of DANGEROUS) expect(button(name).disabled).toBe(true);
+it('dangerous buttons need stationary evidence only · posture is not checked (W116 · lead 12/01 00:09)', () => {
+  for (const p of ['LYING', 'SITTING', 'UNKNOWN', 'STANDING'] as const) {
+    mock.live.state = state('r7', { posture: { state: p, mode: 5 } }); render();
+    for (const name of DANGEROUS) expect(button(name).disabled, `${p} ${name}`).toBe(false);
+  }
   expect(button('RecoveryStand').disabled).toBe(false);
   mock.live.state = state('r7', { posture: { state: 'STANDING', mode: 1 }, speed: .1 }); render();
   for (const name of DANGEROUS) expect(button(name).disabled).toBe(true);
@@ -100,32 +102,19 @@ it('submits Euler defaults and no confirmation for an ordinary one-shot action',
   expect(mock.action.mock.calls[0].slice(0, 4)).toEqual(['r7', 'Euler', { roll: 0, pitch: 0, yaw: 0 }, false]);
 });
 
-it('저수준 (START) 중에는 동작표 「저수준」 켬 일곱 개만 켜고 나머지는 꺼서 눌러도 보내지 않음 · 순정은 전부', () => {
-  expect([...LOWLEVEL].sort()).toEqual(['Damp', 'Greet', 'Heart', 'Hello', 'RiseSit', 'Sit', 'StandDown', 'Stretch']);
+it('W116 저수준 (START) · 순정 (FACTORY) 어느 제어에서도 동작은 회색 없이 보냄 · 거절은 서버 답 글(lead 12/01 00:09)', () => {
   expect([ACTION_NAMES.Hello, ACTION_NAMES.Greet]).toEqual(['악수', '인사']);
-  // 저수준 중 순정 자세 보고는 없을 수 있다: 서 있음 판정 없이도 비상 힘 빼기 (Damp) 는 켬
-  mock.live.state = state('r7', { posture: { state: 'UNKNOWN', mode: null }, control: 'LOWLEVEL' }); render();
-  expect(box.querySelector('[data-lowlevel]')).not.toBeNull();
-  for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name))).toBe(!LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name));
-  expect([...LOWLEVEL_QUERY].sort()).toEqual(['AutoRecoveryGet', 'CheckMode']);
-  for (const name of ['Scrape', 'FrontFlip', 'RecoveryStand', 'StandUp', 'SpeedLevel']) click(button(name));
-  expect(mock.action).not.toHaveBeenCalled();
-  expect(box.querySelector('[data-off-why]')?.textContent).toContain('저수준 제어 중에는 쓸 수 없음');
-  click(button('Stretch'));
-  expect(mock.action.mock.calls.map((c) => c[1])).toEqual(['Stretch']);
-  mock.action.mockReset(); act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
-  render(); click(button('Damp'));
-  click([...box.querySelectorAll('button')].find((b) => b.textContent === '위험을 확인했고 실행')!);
-  expect(mock.action.mock.calls.map((c) => c.slice(1, 4))).toEqual([['Damp', {}, true]]);
-  expect(actionResultText({ request_id: 'a', action: 'Scrape', status: 'REJECTED', code: 'LOWLEVEL_UNSUPPORTED', sdk_code: null, mode: null, enabled: null })).toContain('저수준 제어 중에는');
+  for (const control of ['LOWLEVEL', 'FACTORY'] as const) {
+    mock.action.mockReset(); act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
+    mock.live.state = state('r7', { posture: { state: control === 'LOWLEVEL' ? 'UNKNOWN' : 'SITTING', mode: null }, control }); render();
+    expect(box.querySelector('[data-lowlevel]')).toBeNull(); expect(box.querySelector('[data-factory-off]')).toBeNull();
+    for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name)), `${control} ${name}`).toBe(name === 'SelectMode');   // 모드 전환(SelectMode) 은 읽기 전용 그대로
+    click(button(control === 'LOWLEVEL' ? 'Scrape' : 'Greet'));
+    expect(mock.action.mock.calls.map((c) => c[1])).toEqual([control === 'LOWLEVEL' ? 'Scrape' : 'Greet']);
+    expect(box.querySelector('[data-off-why]')).toBeNull();
+  }
+  expect(actionResultText({ request_id: 'a', action: 'Scrape', status: 'REJECTED', code: 'LOWLEVEL_UNSUPPORTED', sdk_code: null, mode: null, enabled: null })).toContain('저수준 제어 중에는');   // 서버 답 글은 그대로
   expect(actionResultText({ request_id: 'a', action: 'Sit', status: 'REJECTED', code: 'RUNNER_NOT_CONNECTED', sdk_code: null, mode: null, enabled: null })).toContain('연결되지 않았습니다');
-  act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
-  mock.live.state = state('r7', { posture: { state: 'STANDING', mode: 1 }, control: 'FACTORY' }); render();
-  expect(box.querySelector('[data-lowlevel]')).toBeNull();
-  // 순정: 인사 (Greet) 는 SDK 번호가 없어 회색 · 눌러도 안 감
-  for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name))).toBe(name === 'SelectMode' || name === 'Greet');
-  mock.action.mockReset(); click(button('Greet')); expect(mock.action).not.toHaveBeenCalled();
-  expect(box.querySelector('[data-off-why]')?.textContent).toContain('순정 번호 확인 전'); expect(box.querySelector('[data-factory-off]')).not.toBeNull();
 });
 
 // W81 (조정 11/30): 시뮬 · 데모도 실기와 같은 Damp 단추 · 같은 확인 단계 · 같은 요청. 하트 · 인사 「앉은 자세」 한 줄은 시뮬 · 데모만

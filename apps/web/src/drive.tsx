@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { driveBlock, ownerName, robotStatus, type Holder, type Robot, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
-import { CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, SITTING_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_HOME, PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -26,7 +26,7 @@ import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
 import { useScanLive } from './screens/phonescan';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, actOff, actWhy, stickTok, usePoseActs, useRestartAsk } from './robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -112,7 +112,7 @@ function lockChip(l: Live, r: Robot, down = false): { tone: Tone; text: string; 
   if (!l.state || l.state.connection !== 'ONLINE') return { tone: 'off', text: '상태 모름' };
   if (l.state.latched !== false) return { tone: 'bad', text: l.state.latched ? '정지됨' : '정지 잠금' };   // 「정지됨」 은 로봇이 잠금을 알렸을 때만(시안 u1_3 · 모르면 정지 잠금)
   if (!l.lease) return { tone: 'off', text: '보는 중' };
-  if (l.state.posture?.state === 'SITTING') return { tone: 'warn', text: '앉아 있음', keep: true };   // 서버 SITTING(043a4349): 이동은 서버가 막음 · 손잡이도 꺼 둠(ready 아님) · RiseSit 만
+  if (l.state.posture?.state === 'SITTING') return { tone: 'warn', text: '앉아 있음', keep: true };   // 서버 SITTING(043a4349) 자세 보고 · 막음 아님(팀장 12/01 00:09 · 거절은 서버 답 글)
   return l.neutral ? { tone: 'ok', text: '조종 중' } : { tone: 'warn', text: '중립 확인 중' };   // 「조종 중」 = 시안 u1_2
 }
 const NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
@@ -456,7 +456,7 @@ function Screen(c: Ctx) {
     : requestLine(l, now);   // 요청자 줄 = PC 로봇 탭과 같은 글(robotact)
   const q = (l.incoming?.route === 'ADMIN' ? c.user.role === 'ORG_ADMIN' : mine || !!l.incoming?.route) && l.incoming && l.incoming.until > now ? l.incoming : null;   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도 · 총괄 경로는 총괄 화면만(A4)
   // ready 에는 «중립 확인 중»도 넣는다 — 중립은 이번 세대 입력으로 정해지므로 세대 키(sync)에 넣으면 그 입력이 앞 세대가 된다(RV-426 ⑧)
-  const down = link === 'lost' || link === 'denied', lock = lockChip(l, r, down), ready = mine && (lock.text === '조종 중' || lock.text === '중립 확인 중'), stopHeld = !!l.state && l.state.latched !== false, ok = got && isSettings(settings);   // stopHeld: 정지 잠금 중 = 조이스틱 · 동작 줄 숨김(시안 u1_3)
+  const down = link === 'lost' || link === 'denied', lock = lockChip(l, r, down), ready = mine && (lock.text === '조종 중' || lock.text === '중립 확인 중' || lock.text === '앉아 있음'), stopHeld = !!l.state && l.state.latched !== false, ok = got && isSettings(settings);   // stopHeld: 정지 잠금 중 = 조이스틱 · 동작 줄 숨김(시안 u1_3) · 앉아 있어도 손잡이 켬(W116 · 팀장 12/01 00:09)
   // 서버가 끊기면 rt 가 조종권을 비운다. 끊기기 전 조종 중이었으면 시안 u1_8 처럼 조종 화면 꼴(카메라 · 작은 지도 · 모드 · 지도로)을 그대로 둔다 — 보이기만, 명령 판정은 mine
   const wasMine = useRef(false); if (!down) wasMine.current = mine;
   const drv = mine || (down && wasMine.current);
@@ -474,24 +474,23 @@ function Screen(c: Ctx) {
   const goOnce = () => { const p = resumePlan(c.user, [r]), g = p.go[0]; if (!g) return say(p.no[0]?.why ?? ''); resumeAll([g], (n) => say(n.text)); };
   const resumeOnce = () => { if (!quick) return start(); if (!lying) return goOnce(); setStandGo(true); if (mine) restart.open(); else start(); };
   useEffect(() => { if (!standGo) return; if (!quick) return setStandGo(false); if (mine && !restart.live) restart.open(); }, [standGo, mine, quick, l.state?.stop_gen]);   // eslint-disable-line react-hooks/exhaustive-deps   // 받을 때 넘김 STOP 으로 세대가 오르면 창이 닫히므로 그 세대로 다시 엶
-  // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(robotact 막음 → rt.action). 결과는 로봇 보고(state.action_result)
-  const lowlevel = l.state?.control === 'LOWLEVEL', online = l.state?.connection === 'ONLINE';
-  // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit · 앉은 채 몸짓 막음 · 실기 START 엎드림 뒤 서기만 막음
-  const realLow = lowlevel && !r.sim, pose = usePoseActs(realLow, l.state?.posture?.state, r.id), canUp = !!pose.up;
+  // 동작 일곱(시안 u1 .act): PC 로봇 탭(robotu4 act)과 같은 규칙 · 같은 길(조종권 · 연결 → rt.action). 결과는 로봇 보고(state.action_result)
+  const online = l.state?.connection === 'ONLINE';
+  // 자세 단추 규칙은 PC 로봇 탭과 한 벌(robotact usePoseActs · 0f4c81c8): 엎드리기 ↔ 일어서기 · 앉은 뒤 RiseSit. 걷기 모드 · 제어 · 자세로 막지 않음(팀장 12/01 00:09)
+  const pose = usePoseActs(l.state?.posture?.state, r.id);
   const doAct = (name: (typeof ACTS)[number][0]) => {
     if (!mine) return say(ACT_NEED_LEASE);
-    const no = actWhy(name, realLow, canUp) || pose.restWhy(name); if (no) return say(no);
     if (!online) return say(ACT_OFFLINE);
-    const cmd = pose.sendOf(name); if (!cmd) return say(pose.why);
+    const cmd = pose.sendOf(name);   // 거절은 서버 답 글
     neutral(); say('서버 접수를 기다리고 있습니다.');
     rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
-  /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
+  /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 조종권 · 연결이 없을 때만 흐리게(.na), 눌러도 보내지 않고 까닭 */
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
-    const off = actOff(name, realLow, canUp), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
-    // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
-    const dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, canUp) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : pose.poseWhy(name) || pose.restWhy(name) || actWhy(name, realLow, canUp);
-    return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
+    const running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
+    // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결만
+    const why = !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : '';
+    return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
       <span><Ic s={17}>{ic}</Ic></span>{pose.label(name, t)}</button>;   {/* 시안 u1_2: 못 누르는 것은 흐림(.na)만 · 까닭은 title 과 누르면 한 줄(작은 글 「순정 확인 전」 은 시안에 없어 뺌 · W88) */}
   });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
@@ -682,7 +681,6 @@ function Screen(c: Ctx) {
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       {!remote && <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />}
       {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
-      {mine && l.state?.posture?.state === 'SITTING' && ban('amb', SITTING_TEXT, { 'data-sitting': true })}
       {ready && !(real && ok) && long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true })}   {/* 실기 손잡이 안내(REAL_STICK) 두 줄은 시안에 없어 뺌(W88) */}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}

@@ -86,7 +86,7 @@ describe('D11 폰 조종 화면 조종권 단추', () => {
 
 describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 규칙)', () => {
   const acts = () => [...box.querySelectorAll<HTMLButtonElement>('.act [data-act]')];
-  it('조종권 없음 = 모두 막힘 · 설명 · 눌러도 보내지 않음 · 순정 확인 전은 disabled', () => {
+  it('조종권 없음 = 모두 막힘 · 설명 · 눌러도 보내지 않음 · 인사도 같은 막음(순정 확인 전 없음 · W116)', () => {
     mount(); serve();
     act(() => { w.recv(leaseA(LEE, null)); });
     expect(acts().length).toBe(7);
@@ -96,14 +96,14 @@ describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 �
     click(sit);
     expect(w.of('action')).toEqual([]);
     const greet = acts().find((a) => a.dataset.act === 'Greet')!;
-    expect(greet.disabled).toBe(true);
-    expect(greet.title).toContain('순정');
+    expect(greet.disabled).toBe(false);
+    expect(greet.title).toBe('조종 시작 후 사용할 수 있습니다.');
   });
-  it('내 조종 · 엎드림 = 일어서기만', () => {
+  it('내 조종 · 엎드림이어도 모두 열림(팀장 12/01 00:09) · 엎드리기 칸 = 일어서기', () => {
     mount(); serve();
     act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { posture: { state: 'LYING' } as never }); });
     const by = (n: string) => acts().find((a) => a.dataset.act === n)!;
-    expect(by('Sit').title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
+    expect(by('Sit').getAttribute('aria-disabled')).toBeNull(); expect(by('Sit').title).toBe('');
     expect(by('StandDown').textContent).toContain('일어서기');   // W44: 엎드림의 일어서기 = L2+A 칸 하나(같은 명령 StandUp 칸은 숨김)
     expect(by('StandDown').getAttribute('aria-disabled')).toBeNull();
     expect(acts().some((a) => a.dataset.act === 'StandUp')).toBe(false);

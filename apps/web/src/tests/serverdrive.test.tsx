@@ -12,7 +12,7 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { DRIVE_CUT } from '../rt';
-import { NEED_NEUTRAL, isSettings, LYING_TEXT, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
+import { NEED_NEUTRAL, isSettings, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
@@ -348,19 +348,17 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
   const moves = () => [...box.querySelectorAll<HTMLButtonElement>('[data-sd-move]')];
   const locked = () => [pose('up').disabled, pose('down').disabled].join();
 
-  it('[서버 SITTING 043a4349] 앉아 있으면 일어서기 · 엎드리기 · 이동 모두 잠금 · 「앉아 있음」 · 서버 글 한 줄 · STOP 은 살아 있음', () => {
+  it('[서버 SITTING 043a4349 · W116] 앉아 있어도 일어서기 · 엎드리기 · 이동 모두 열림 · 「앉아 있음」 은 상태 글만 · 거절 글 없음 · STOP 은 살아 있음', () => {
     ready(); view(); posture('STANDING');
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     posture('SITTING');
-    expect(locked()).toBe('true,true'); expect(pose('up').title).toBe(SITTING_TEXT);
-    click(pose('up')); click(pose('down')); expect(w.of('posture').length).toBe(0);
-    expect($('[data-sd-sitting]')!.textContent).toBe(SITTING_TEXT);
+    expect(locked()).toBe('false,false'); expect(pose('up').title).toBe('');
+    expect(box.textContent).not.toContain(SITTING_TEXT);
     expect($('[data-sd-full-head]')!.textContent).toContain('앉아 있음');
-    expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
-    expect(hold(['ArrowUp'])).toBe('0,0,0');
+    expect(moves().every((b) => b.getAttribute('aria-disabled') !== 'true')).toBe(true);
+    expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     expect(($('[data-sd-stop="full"]') as HTMLButtonElement).disabled).toBe(false);
-    posture('STANDING'); tick(100);
-    expect($('[data-sd-sitting]')).toBeNull(); expect(locked()).toBe('false,false');
+    click(pose('up')); expect(w.of('posture').map((m) => m.action)).toEqual(['stand_up']);
   });
   it('[서버 SITTING 043a4349] 자세 명령 WRONG_POSTURE(서버 앉음 글)는 그 글로', () => {
     ready(); view(); posture('STANDING');
@@ -382,15 +380,13 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect($('[data-sd-posture]')).toBeNull();
   });
 
-  it('저수준 (START) 중: 일어서기는 꺼지고 눌러도 안 감 · 엎드리기는 보내고 «실행기에 보냈습니다» (전원 안내 아님)', () => {
+  it('저수준 (START) 중(W116): 엎드리기 · 일어서기 모두 켜져 보내고 «실행기에 보냈습니다» (전원 안내 아님)', () => {
     ready(); view(); posture('UNKNOWN'); act(() => push('r7', { control: 'LOWLEVEL' }));
-    expect(pose('up').disabled).toBe(true); expect(pose('down').disabled).toBe(false);
-    click(pose('up')); expect(w.of('posture').length).toBe(0);
+    expect(pose('up').disabled).toBe(false); expect(pose('down').disabled).toBe(false);
     click(pose('down')); expect(w.of('posture').map((m) => m.action)).toEqual(['stand_down']);
     result('q1', 'stand_down', 'SUCCEEDED', 'RUNNER_SENT');
     expect(msg()).toBe('START 실행기에 보냈습니다. 현장에서 로봇을 확인하세요.');
-    act(() => push('r7', { control: 'FACTORY' }));
-    expect(pose('up').disabled).toBe(false);
+    click(pose('up')); expect(w.of('posture').map((m) => m.action)).toEqual(['stand_down', 'stand_up']);
   });
 
   it('[app-lx eae4212e] 시뮬은 저수준 (LOWLEVEL) 중에도 일어서기가 켜져 있고 누르면 posture stand_up 을 보냄 (실기만 막음)', () => {
@@ -402,7 +398,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(w.of('posture').map((m) => [m.robot, m.action])).toEqual([['r7', 'stand_up']]);
   });
 
-  it('엎드리기: 실행 중 두 단추 잠금 + «엎드리는 중…» → 엎드리면 결과·안내, 이동 단추·키 잠금, STOP 은 살아 있음', () => {
+  it('엎드리기: 실행 중 두 단추 · 이동 잠금 + «엎드리는 중…» → 엎드리면 결과 · 이동 다시 열림(W116), STOP 은 살아 있음', () => {
     ready(); view(); posture('STANDING');
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     click(pose('down'));
@@ -416,10 +412,10 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     posture('LYING'); result('q1', 'stand_down', 'SUCCEEDED', 'CONFIRMED');
     expect(msg()).toBe(POSE.down.done);
     expect(locked()).toBe('false,false');
-    expect($('[data-sd-lying]')!.textContent).toBe(LYING_TEXT);
+    expect($('[data-sd-lying]')).toBeNull();   // 「걸을 수 없음」 글 없음(W116)
     expect($('[data-sd-full-head]')!.textContent).toContain('엎드려 있음');
-    expect(moves().length).toBe(8); expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true);
-    expect(hold(['ArrowUp'])).toBe('0,0,0');
+    expect(moves().length).toBe(8); expect(moves().every((b) => b.getAttribute('aria-disabled') !== 'true')).toBe(true);
+    tick(100); expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     const stop = $('[data-sd-stop="full"]') as HTMLButtonElement;
     expect(stop.disabled).toBe(false);
     click(stop);
@@ -477,7 +473,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(locked()).toBe('false,false');
   });
 
-  it('REVIEW-365 B1: «실행 중» 보고 뒤 최종 결과가 안 오면 20초 뒤 «결과를 받지 못했습니다» + 자세 단추 회복 — 실제 자세에 따른 이동 잠금·STOP 은 그대로', () => {
+  it('REVIEW-365 B1: «실행 중» 보고 뒤 최종 결과가 안 오면 20초 뒤 «결과를 받지 못했습니다» + 자세 단추 · 이동 회복(자세로 막지 않음 · W116) · STOP 은 그대로', () => {
     ready(); view(); posture('LYING');
     click(pose('up'));
     result('q1', 'stand_up', 'RUNNING', 'STARTED');   // 최종 결과는 끝내 안 옴, 자세도 엎드린 그대로
@@ -485,7 +481,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(msg()).toBe(POSE.up.doing); expect(locked()).toBe('true,true');
     tick(2000);
     expect(msg()).toBe(`${POSE.up.fail} · ${POSE_LOST}`); expect(locked()).toBe('false,false');
-    expect(moves().every((b) => b.getAttribute('aria-disabled') === 'true')).toBe(true); expect(hold(['ArrowUp'])).toBe('0,0,0');   // 엎드려 있으니 이동은 잠금
+    tick(100); expect(hold(['ArrowUp'])).toBe('1.5,0,0');   // 엎드려 있어도 이동은 보냄(로봇 쪽 판단 · W116)
     expect(($('[data-sd-stop="full"]') as HTMLButtonElement).disabled).toBe(false);
     click(pose('up'));   // 다시 누를 수 있고, 새 요청의 결과는 읽는다
     expect(msg()).toBe(POSE.up.doing);
@@ -499,12 +495,12 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');   // 서 있다고 보고 중이면 이동은 된다
   });
 
-  it('자세 모름·바꾸는 중이면 이동 잠금, 자세를 알리지 않는 로봇(옛 에이전트)은 전처럼 움직인다', () => {
+  it('자세 모름이어도 이동은 열림(W116) · 바꾸는 중(TRANSITIONING · 도는 중)만 잠금 · 자세를 알리지 않는 로봇(옛 에이전트)도 움직인다', () => {
     ready(); view();
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     expect($('[data-sd-lying]')).toBeNull();
     posture('UNKNOWN');
-    expect($('[data-sd-pose-unknown]')).not.toBeNull(); expect(hold(['ArrowUp'])).toBe('0,0,0'); expect(locked()).toBe('false,false');
+    expect($('[data-sd-pose-unknown]')).toBeNull(); expect(hold(['ArrowUp'])).toBe('1.5,0,0'); expect(locked()).toBe('false,false');
     posture('TRANSITIONING');   // 리모컨 등 다른 곳에서 바꾸는 중
     expect(msg()).toBe('자세를 바꾸는 중…'); expect(locked()).toBe('true,true'); expect(hold(['ArrowUp'])).toBe('0,0,0');
   });

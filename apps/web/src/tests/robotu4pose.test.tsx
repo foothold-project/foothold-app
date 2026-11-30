@@ -1,4 +1,4 @@
-// 조종 칸 막힘을 화면에서(lead 06:57): 동작 일곱은 조종권 · 연결 · 자세로 막고 까닭 한 줄(마우스 설명 + 흐린 글), 「인사 · 순정 확인 전」 은 disabled,
+// 조종 칸 막힘을 화면에서(lead 06:57): 동작 일곱은 조종권 · 연결로만 막고 까닭 한 줄(마우스 설명 + 흐린 글). 걷기 모드 · 제어 · 자세로는 막지 않음(팀장 12/01 00:09),
 // 「조종 시작」 을 못 누르면 그 까닭(서버 조건 그대로)을 단추 옆 한 줄 + 설명. 누름은 보내지 않음(가짜 WS)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -10,7 +10,6 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { simTune } from '../phone';
 import u4css from '../screens/u4/u4.css?raw';
-import { ACT_POSE_UNKNOWN, REAL_LYING_WHY, STANDUP_WHY } from '../robotact';
 import { SITTING_TEXT } from '../rt';
 import { en } from '../lang';
 import { PRE_SITTING } from '../screens/missionsu6pre';
@@ -58,33 +57,34 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(acts()).toHaveLength(7);   // 서면 일곱 칸 그대로
   });
-  it('서 있음(STANDING): 엎드리기는 StandDown · 일어서기는 「이미 서 있습니다」 로 막힘', () => {
+  it('서 있음(STANDING): 엎드리기는 StandDown · 일어서기도 막지 않고 StandUp 을 보냄(로봇 쪽 판단 · 팀장 12/01 00:09)', () => {
     take({ posture: { state: 'STANDING' } as never });
     expect(btn('StandDown').textContent).toContain('엎드리기');
-    expect(btn('StandUp').title).toBe('이미 서 있습니다.');
-    click(btn('StandDown'));
-    expect(sentActs()).toEqual(['StandDown']);
+    expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull(); expect(btn('StandUp').title).toBe('');
+    click(btn('StandDown')); click(btn('StandUp'));
+    expect(sentActs()).toEqual(['StandDown', 'StandUp']);
   });
-  it('앉기 접수 뒤: 일어서기 = RiseSit 으로 보임 · 눌림 · 몸짓은 막힘 · 일어선 뒤 다시 서 있음', () => {
+  it('앉기 접수 뒤: 일어서기 = RiseSit 으로 보임 · 눌림 · 몸짓도 열림 · 일어선 뒤 일어서기 = StandUp', () => {
     take({ posture: { state: 'STANDING' } as never });
     click(btn('Sit'));
     expect(sentActs()).toEqual(['Sit']);
     act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 지금 서버: 앉은 채 UNKNOWN(STANDING 이면 서버가 이김 · 043a4349)
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
-    expect(btn('Hello').title).toBe(ACT_POSE_UNKNOWN);   // UNKNOWN 에서는 자세 모름이 먼저(situnknown) · 서버 SITTING 이면 앉음 글(아래)
+    expect(btn('Hello').getAttribute('aria-disabled')).toBeNull();
     click(btn('StandUp'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
-    expect(btn('StandUp').title).toBe('이미 서 있습니다.');
+    expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
+    expect(btn('StandUp').querySelector('em')!.textContent).toBe('L2+A');
   });
   it('서버가 SITTING 을 보고하면 일어서기 = RiseSit', () => {
     take({ posture: { state: 'SITTING' } as never });
     click(btn('StandUp'));
     expect(sentActs()).toEqual(['RiseSit']);
   });
-  it('실기 START(LOWLEVEL): 앉은 뒤 일어서기를 막지 않음(RiseSit · R1+B) · 엎드림 뒤만 막고 까닭', () => {
+  it('실기 START(LOWLEVEL): 일어서기 · 앉은 뒤 일어서기(RiseSit · R1+B) · 엎드림 뒤 일어서기 모두 막지 않음', () => {
     take({ control: 'LOWLEVEL', posture: { state: 'STANDING' } as never } as never);
-    expect(btn('StandUp').title).toBe(STANDUP_WHY);
+    expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
     click(btn('Sit'));
     act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 실기 순정 앉음 = UNKNOWN(mode 10) · 탭 기억으로 RiseSit
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
@@ -93,9 +93,9 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
     expect($('[data-u4-act="StandUp"]')).toBeNull();   // W44: 엎드림이면 일어서기는 L2+A 칸 하나
-    expect(btn('StandDown').title).toBe(REAL_LYING_WHY);
+    expect(btn('StandDown').getAttribute('aria-disabled')).toBeNull();
     click(btn('StandDown'));
-    expect(sentActs()).toEqual(['Sit', 'RiseSit']);
+    expect(sentActs()).toEqual(['Sit', 'RiseSit', 'StandUp']);
   });
   it('거절 code 는 사람 말로 단추 아래 한 줄(WRONG_POSTURE)', () => {
     take({ posture: { state: 'LYING' } as never });
@@ -105,26 +105,25 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
   });
 });
 
-// 서버 SITTING (043a4349 · 배포 전): 로봇 탭 · 앉아 있으면 「일어서기」(RiseSit) 만 · 다른 동작 · 이동은 막고 서버와 같은 글
+// 서버 SITTING (043a4349 · 배포 전): 로봇 탭 · 앉아 있어도 동작 일곱 · 이동 모두 열림(팀장 12/01 00:09 · 로봇 쪽 판단 · 거절은 서버 답 글)
 describe('서버 SITTING · 로봇 탭', () => {
-  it('SITTING: 일어서기(RiseSit) 만 열림 · 나머지 여섯은 막힘(서버 글) · 「앉아 있음」 · 이동 키는 0', () => {
+  it('SITTING: 일어서기 = RiseSit · 나머지 여섯도 열려 그대로 보냄 · 「앉아 있음」 · 이동 키도 보냄 · 거절 글 없음', () => {
     take({ posture: { state: 'SITTING', mode: null } as never });
     for (const n of ['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']) {
       const b = btn(n);
-      if (b.style.pointerEvents === 'none') continue;   // 순정 확인 전(늘 꺼짐)은 그 까닭 그대로
-      expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe(SITTING_TEXT);
+      expect(b.getAttribute('aria-disabled')).toBeNull(); expect(b.title).toBe(''); expect(b.tabIndex).toBe(0);
       click(b);
     }
-    expect(sentActs()).toEqual([]);
+    expect(sentActs()).toEqual(['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
     expect(btn('StandUp').querySelector('em')!.textContent).toBe('R1+B');
     expect($('[data-u4-walk]')!.textContent).toBe('앉아 있음');
-    expect($('[data-u4-notes]')!.textContent).toContain(SITTING_TEXT);
+    expect(box.textContent).not.toContain(SITTING_TEXT);
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); vi.advanceTimersByTime(200); });
-    expect(w.of('cmd').every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+    expect(w.of('cmd').some((m) => (m.axes as number[]).some((v) => v !== 0))).toBe(true);
     act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true, cancelable: true })); });
     click(btn('StandUp'));
-    expect(sentActs()).toEqual(['RiseSit']);
+    expect(sentActs().slice(-1)).toEqual(['RiseSit']);
   });
   it('WRONG_POSTURE 거절(서버 SITTING 글)은 앉음 까닭 한 줄로', () => {
     take({ posture: { state: 'STANDING' } as never });   // 화면은 아직 서 있음으로 봄 · 서버가 먼저 앉음을 앎
@@ -138,5 +137,25 @@ describe('서버 SITTING · 로봇 탭', () => {
     expect(en(SITTING_TEXT)).toBe('The robot is sitting, so only «Rise from sitting» is available.');
     expect(en(PRE_SITTING)).toBe('Sitting · to walk, first «Rise from sitting»');
     expect(en(`Classic · ${PRE_SITTING} · 배터리 80 %`)).not.toMatch(/[가-힣]/);
+  });
+});
+
+// 팀장 12/01 00:09: 어느 걷기 모드(Classic · Sports · START · AME-2) · 어느 제어(순정 · 저수준) · 어느 자세에서도 동작 단추는 열리고 명령을 보낸다
+describe('W116 동작은 모드 · 제어 · 자세로 막지 않음 · 로봇 탭', () => {
+  const ALL = ['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'];
+  const every = (p: Partial<ScreenState>, want: string[]) => {
+    take(p);
+    for (const n of ALL) { const b = btn(n); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); expect(b.style.pointerEvents, n).toBe(''); click(b); }
+    expect(sentActs()).toEqual(want);
+    expect(box.textContent).not.toMatch(/순정 확인 전|저수준 제어 중에는 쓸 수 없음|START 중 안 됨/);
+  };
+  it('앉은 자세(SITTING): 일곱 모두 열림 · 일어서기 = RiseSit', () => every({ posture: { state: 'SITTING', mode: null } as never }, ['Sit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']));
+  it('Classic 걷기: 일곱 모두 열림 · 그대로 보냄', () => every({ gait: { gait: 'classic', available: ['classic', 'sport'] }, posture: { state: 'STANDING' } as never } as never, ALL));
+  it('순정 제어(FACTORY): 인사(Greet) 도 열림 · 일곱 모두 보냄', () => every({ control: 'FACTORY', posture: { state: 'STANDING' } as never } as never, ALL));
+  it('저수준 제어(LOWLEVEL · START): 일어서기도 열림 · 일곱 모두 보냄', () => every({ control: 'LOWLEVEL', gait: { gait: 'start', available: ['classic', 'start'] }, posture: { state: 'STANDING' } as never } as never, ALL));
+  it('조종권 없음은 그대로 막음(모드 막음 아님)', () => {
+    mount(); serve('r7'); act(() => push('r7', { control: 'FACTORY', latched: false }));
+    for (const n of ALL) click(btn(n));
+    expect(sentActs()).toEqual([]);
   });
 });

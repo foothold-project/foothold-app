@@ -27,7 +27,7 @@ import { scanAfterOpen } from '../screens/scanentry';
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
-import { ACTS, ACT_POSE_UNKNOWN, REAL_LYING_WHY, STANDUP_WHY, actWhy } from '../robotact';
+import { ACTS } from '../robotact';
 import appSrc from '../App.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import driveCss from '../drive.css?raw';
@@ -4126,11 +4126,11 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
   const actBtn = (t: string) => acts().find((b) => b.dataset.act === t)!;
   const says = () => $('.u1d [data-act-msg]')?.textContent ?? '';
 
-  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 · 조종권 전은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
+  it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 조종권 전은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     expect(acts().map((b) => b.textContent)).toEqual(ACTS.map(([, t]) => t));   // W88: 「순정 확인 전」 작은 글은 시안에 없어 뺌 · 까닭은 title 과 누르면 한 줄
-    expect(actBtn('Greet').title).toBe(actWhy('Greet', false));
+    expect(actBtn('Greet').title).toBe('조종 시작 후 사용할 수 있습니다.');   // 순정 확인 전 막음 없음(W116)
     expect(acts().map((b) => b.dataset.act)).toEqual(ACTS.map(([n]) => n));
     expect(actBtn('Greet').classList.contains('na')).toBe(true);
     expect(actBtn('Sit').classList.contains('na')).toBe(true);           // 조종권 전이면 화면이 먼저 막음(lead 06:57)
@@ -4152,21 +4152,17 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     key('keyup', 'KeyW');
   });
 
-  it('「순정 확인 전」(Greet) · 저수준 중 일어서기는 보내지 않고 PC 와 같은 까닭', () => {
+  it('인사(Greet) 순정 · 저수준 중 일어서기도 막지 않고 보냄(팀장 12/01 00:09)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
-    expect(actBtn('Greet').disabled).toBe(true);                       // 순정 확인 전 = disabled(누름 없음) · 까닭은 설명(lead 06:57)
-    expect(actBtn('Greet').title).toBe(actWhy('Greet', false));
+    expect(actBtn('Greet').disabled).toBe(false); expect(actBtn('Greet').title).toBe('');
     click(actBtn('Greet'));
-    expect(w.of('action')).toHaveLength(0);
-    act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
-    expect(actBtn('StandUp').classList.contains('na')).toBe(true);
-    click(actBtn('StandUp'));
-    expect(w.of('action')).toHaveLength(0);
-    expect(says()).toBe(STANDUP_WHY);
-    click(actBtn('Greet'));                                              // 저수준 표에는 있음
     expect(w.of('action')).toMatchObject([{ action: 'Greet' }]);
+    act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
+    expect(actBtn('StandUp').classList.contains('na')).toBe(false);
+    click(actBtn('StandUp'));
+    expect(w.of('action').map((m) => m.action)).toEqual(['Greet', 'StandUp']);
   });
 
   it('로봇 연결이 끊기면 보내지 않음', () => {
@@ -4299,16 +4295,16 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     ready();
     if (!$('[data-act-sheet]')) openActs();
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
-    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 엎드림 = 일어서기만
+    expect(sheetActs().map(gate)).toEqual(acts().map(gate));             // 엎드림도 모두 열림(W116)
     click(sheetAct('Sit'));
-    expect(w.of('action')).toHaveLength(0);
+    expect(w.of('action')).toHaveLength(1);
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(sheetActs().map(gate)).toEqual(acts().map(gate));
     for (const [n] of ACTS) {
       const before = w.of('action').length, ok = !sheetAct(n).getAttribute('aria-disabled');
       click(sheetAct(n));
       expect(w.of('action').length - before).toBe(ok ? 1 : 0);
-      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n === 'StandUp' ? 'RiseSit' : n, params: {}, confirmed: false });   // 앉기 바로 뒤 일어서기 = RiseSit(0f4c81c8 규칙)
+      if (ok) expect(w.of('action').slice(-1)[0]).toMatchObject({ robot: 'r7', action: n, params: {}, confirmed: false });   // 서버가 STANDING 을 알리면 탭 기억(앉음)보다 서버가 이김 → 일어서기 = StandUp(막지 않음 · W116)
     }
     expect(w.of('action').length).toBeGreaterThan(0);
   });
@@ -4385,19 +4381,19 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     click(actBtn('StandDown'));
     expect(sent()).toEqual(['StandDown', 'StandUp']);
   });
-  it('[앉은 뒤] 앉기 접수 뒤 일어서기 = RiseSit · 앉은 채 몸짓은 막고 까닭', () => {
+  it('[앉은 뒤] 앉기 접수 뒤 일어서기 = RiseSit · 앉은 채 몸짓도 보냄(W116)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     click(actBtn('Sit'));
     act(() => push('r7', { posture: { state: 'UNKNOWN' } as never }));   // 지금 서버: 앉은 채 UNKNOWN(STANDING 이면 서버가 이김 · 043a4349)
-    expect(actBtn('Hello').title).toBe(ACT_POSE_UNKNOWN);   // UNKNOWN 에서는 자세 모름이 먼저(situnknown) · 서버 SITTING 이면 앉음 글
+    expect(actBtn('Hello').title).toBe('');
     click(actBtn('Hello'));
     click(actBtn('StandUp'));
-    expect(sent()).toEqual(['Sit', 'RiseSit']);
+    expect(sent()).toEqual(['Sit', 'Hello', 'RiseSit']);
   });
-  it('[실기 START] 앉은 뒤 서기는 열고(RiseSit) · 엎드림 뒤 서기만 막음(StandDown 다시 보내지 않음)', () => {
+  it('[실기 START] 앉은 뒤 서기(RiseSit) · 엎드림 뒤 서기(StandUp) 모두 보냄(W116)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
@@ -4408,29 +4404,39 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     expect(sent()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
     expect(box.querySelector('[data-act="StandUp"]')).toBeNull();   // W44: 엎드림이면 일어서기는 L2+A 칸 하나(같은 명령 두 단추 → 하나)
-    expect(actBtn('StandDown').title).toBe(REAL_LYING_WHY);
+    expect(actBtn('StandDown').title).toBe('');
     click(actBtn('StandDown'));
-    expect(sent()).toEqual(['Sit', 'RiseSit']);
+    expect(sent()).toEqual(['Sit', 'RiseSit', 'StandUp']);
   });
-  it('[서버 SITTING 043a4349] 일어서기(RiseSit) 만 열림 · 나머지는 서버 글로 막음 · 칩 「앉아 있음」 · 손잡이 꺼짐 · 띠 한 줄', () => {
+  it('[서버 SITTING 043a4349] 일곱 모두 열려 그대로 보냄 · 일어서기 = RiseSit · 칩 「앉아 있음」 · 손잡이 켜짐 · 거절 띠 없음(W116)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
     act(() => push('r7', { posture: { state: 'SITTING', mode: null } as never }));
     for (const n of ['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']) {
       const b = actBtn(n);
-      if (b.disabled) continue;   // 순정 확인 전(늘 꺼짐)은 그 까닭 그대로
-      expect(b.title).toBe(SITTING_TEXT); click(b);
+      expect(b.disabled, n).toBe(false); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); click(b);
     }
-    expect(sent()).toEqual([]);
+    expect(sent()).toEqual(['Sit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet']);
     expect($('.u1-chip .u1-st')!.textContent).toBe('앉아 있음');
-    expect($('[data-sitting]')!.textContent).toBe(SITTING_TEXT);
-    expect(box.querySelector('[aria-label="이동 조이스틱"]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(box.textContent).not.toContain(SITTING_TEXT);
+    expect(box.querySelector('[aria-label="이동 조이스틱"]')!.getAttribute('aria-disabled')).not.toBe('true');
     expect(actBtn('StandUp').title).toBe('');
     click(actBtn('StandUp'));
-    expect(sent()).toEqual(['RiseSit']);
+    expect(sent().slice(-1)).toEqual(['RiseSit']);
     act(() => push('r7', { posture: { state: 'STANDING', mode: null } as never }));
-    expect($('.u1-chip .u1-st')!.textContent).not.toBe('앉아 있음'); expect($('[data-sitting]')).toBeNull();
+    expect($('.u1-chip .u1-st')!.textContent).not.toBe('앉아 있음');
+  });
+  it('[W116] Classic · 순정(FACTORY) · 저수준(LOWLEVEL) 어느 모드 · 제어에서도 일곱 모두 열려 보냄', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    const all = () => { for (const [n] of ACTS) { const b = actBtn(n); expect(b.disabled, n).toBe(false); expect(b.getAttribute('aria-disabled'), n).toBeNull(); click(b); } };
+    act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'sport'] }, control: 'FACTORY', posture: { state: 'STANDING' } as never } as Partial<ScreenState>));
+    all();
+    act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] }, control: 'LOWLEVEL' } as Partial<ScreenState>));
+    all();
+    expect(sent()).toEqual([...ACTS.map(([n]) => n), ...ACTS.map(([n]) => n)]);
   });
   it('[거절 code] WRONG_POSTURE 는 사람 말 한 줄', () => {
     mount(true, 'u-kim', '#/drive/r7');
