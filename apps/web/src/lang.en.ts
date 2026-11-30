@@ -322,7 +322,7 @@ export const EN: Record<string, string> = {
   // 3 차(11/29): 관제(u5) 화면에서 영어로 안 바뀌던 글 · 타일 배지(tileBadge) · 타일 덮개 · 작은 지도 · 오른쪽 칸 · 가짜 자료 띠 · 알림 카드 · 정지 고르기 창
   '대기 · 임무 전': 'Idle · no mission', '다시 연결 중': 'Reconnecting', '점검 중': 'Inspecting', '충전 중': 'Charging', '넘어짐': 'Fallen', '임무 멈춤': 'Mission paused',
   '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
-  '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery',
+  '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery', '배터리 매우 낮음': 'Battery critical',
   '담당 없음': 'No owner', '알 수 없음': 'Unknown', '운영 관리자': 'Operator', '최고 관절 온도': 'Hottest joint', '마지막 화면': 'Last frame',
   '현장 승인 뒤 보임': 'Shown after field approval', '시간 지남(답 없음)': 'Timed out (no answer)', '조종권 기간 끝': 'Control period ended', '담당 바뀜': 'Owner changed',
   '카메라 신호 없음': 'No camera signal', '라이다 신호 없음': 'No LiDAR signal', '깊이 카메라 신호 없음': 'No depth signal', '깊이 영상이 잠시 멈췄습니다': 'Depth video paused', '깊이 카메라 신호 없음 · 깊이 영상이 잠시 멈췄습니다': 'No depth signal · Depth video paused', '로봇 상태를 확인하는 중입니다': 'Checking robot status',

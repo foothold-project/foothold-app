@@ -166,7 +166,8 @@ describe('로그인·세션', () => {
   it('쓰는 중 401 → 로그인 화면 + «다시 로그인» 안내', async () => {
     serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
     await open('#/settings');
-    await settingsPage('robot');   // 조직 기준값을 읽는 묶음
+    // 조직 설정은 앱이 처음에 한 번 읽는다(배터리 문턱 · mai 11/30). 그 401 로 이미 로그인 화면이면 묶음을 열 수 없다
+    if ($('#nav-robot')) await settingsPage('robot');   // 조직 기준값을 읽는 묶음
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect($('[role="alert"]')!.textContent).toBe('로그인이 끝났습니다. 다시 로그인하세요.');
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);   // 401 뒤 메모리에도 이전 자료 0

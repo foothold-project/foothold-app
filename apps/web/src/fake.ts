@@ -62,6 +62,14 @@ export const lostText = (r: Robot) => `${r.name} 연결이 끊겼습니다. 마�
 /** 띠에 올릴 끊김: 한 번이라도 상태를 받은 로봇만(받은 적 없으면 «연결 전» — 끊김 경보가 아님) */
 export const lost = (r: Robot) => !r.online && !r.unknown && r.status != null;
 
+/** 배터리 두 단계 문턱(mai 11/30 21:05): 서버 조직 설정 battery_low_pct(주의) · battery_critical_pct(경고). 받기 전 · 칸 없는 옛 서버는 서버 기본 20 · 10.
+ *  경고 문턱이 주의 이상으로 저장돼 있으면 주의 문턱까지만(서버 robots.attention 과 같은 규칙) */
+const BAT_DEFAULT = { low: 20, critical: 10 };
+let bat = BAT_DEFAULT;
+export function setBatteryLevels(s: { battery_low_pct?: number; battery_critical_pct?: number } | null) {
+  const low = s?.battery_low_pct ?? BAT_DEFAULT.low;
+  bat = { low, critical: Math.min(s?.battery_critical_pct ?? BAT_DEFAULT.critical, low) };
+}
 /** 상태 표시 하나(03 UX §4): 회색 = 꺼짐, 주황 = 나빠짐, 빨강 = 잠금·끊김 */
 export function robotStatus(r: Robot): { tone: Tone; text: string } {
   if (r.unknown === 'summary') return { tone: 'off', text: '확인 안 됨' };
@@ -70,7 +78,8 @@ export function robotStatus(r: Robot): { tone: Tone; text: string } {
   if (!r.online) return r.status ? { tone: 'bad', text: '끊김' } : { tone: 'off', text: '연결 전' };
   if (!r.status) return { tone: 'off', text: '상태 확인 중' };
   if (r.status === 'STOP_LATCHED' || r.status === 'ERROR') return { tone: 'bad', text: STATUS_NAME[r.status] };
-  if (r.battery != null && r.battery < 20) return { tone: 'warn', text: '배터리 낮음' };
+  if (r.battery != null && r.battery < bat.critical) return { tone: 'bad', text: '배터리 매우 낮음' };
+  if (r.battery != null && r.battery < bat.low) return { tone: 'warn', text: '배터리 낮음' };
   if (r.status === 'PAUSED') return { tone: 'warn', text: STATUS_NAME[r.status] };
   return { tone: r.status === 'IDLE' ? 'off' : 'ok', text: STATUS_NAME[r.status] };
 }
