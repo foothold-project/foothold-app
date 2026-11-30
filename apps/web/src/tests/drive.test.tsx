@@ -3960,6 +3960,18 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(u1AppCss).toMatch(/\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{left:50%;right:auto;transform:translateX\(-50%\);width:max-content;max-width:calc\(100% - 560px\)/);
   });
 
+  it('css W66(GATE 1eec4b1c): 가로 폰 정지 잠금 · 깊이 = 범례 · 멈춤 글은 그림 아래 가운데, 정지 카드는 위 칩 ~ 종 사이 칸 가운데(설명 12px · 4 줄 꺾임 없앰)', () => {
+    const land = u1AppCss.split('/* W66 ')[1]?.split('@media (orientation:landscape){')[1]?.split('\n}')[0] ?? '';
+    // 범례 · 멈춤 글: 정지 잠금(조이스틱 · 동작 줄 숨김) 동안만 그림 아래끝 안 12 · 그 위 46 (W58 위 14 · 위 108 은 카드 아래로 깔렸다)
+    expect(land).toContain('.fh.phone:has(.u1d[data-stop-held]) .dv-depth-legend{top:auto;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 12px)}');
+    expect(land).toContain('.fh.phone:has(.u1d[data-stop-held]) .dv-depth [data-feed-held]{top:auto!important;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 46px)!important}');
+    // 카드 띠: 왼 280(칩 오른끝 ~272 + 8) · 오른 168(종 왼끝 160 + 8) 사이 가운데, 상자 폭 전체가 그 칸 안(border-box)
+    expect(land).toMatch(/\.fh-band:has\(\[data-stop-card\]\)\{left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc\(100% - 448px\);min-width:0\}/);
+    expect(land).toContain('.fh-band [data-stop-card] .stopcard-d{font-size:12px}');
+    // 옛 W58 세로 · 기본 자리는 그대로(세로 폰은 이 블록 밖)
+    expect(u1AppCss).toContain('.fh.phone .dv-depth-legend{top:14px;bottom:auto}');
+  });
+
   it('서버 끊김 · 조종권 반납 중에도 그 자리(누름은 기존 길 그대로)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
