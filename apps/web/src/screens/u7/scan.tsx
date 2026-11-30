@@ -143,8 +143,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const big = (k: string, name: string, v: unknown, f: (n: number) => string, unit: string) => fin(v) && <div data-scan-walk={k}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>{name}</div>
     <div className="big">{f(v)}<small>{unit}</small></div></div>;
   const chip = (k: string, d: string, text: string, small: string, warn?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}) }} data-chip={k}><Ic d={d} />{text}<small>{small}</small></span>;
-  const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean } = {}) => <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={opt.off || busy || undefined} data-scan-act={k}
-    style={opt.pri ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!opt.off && !busy) on(); }}><Ic d={d} s={18} />{text}</div>;
+  // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
+  const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean; free?: boolean } = {}) => { const no = opt.off || (busy && !opt.free); return <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={no || undefined} data-scan-act={k}
+    style={opt.pri ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!no) on(); }}><Ic d={d} s={18} />{text}</div>; };
   // 옛 창의 안내 글은 그대로 옆 칸 아래 한 줄씩(시안 그 자리는 도움말 한 줄)
   const notes: [string, string, boolean][] = ([
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `«${m.elsewhere.building.name} ${m.elsewhere.floor.name}»` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
@@ -298,7 +299,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           {/* 시작 안 된 스캔: 끝낼 것이 없음 → 그 자리 = 다시 시작(새 slam/start · 새 session_id · mai 03:45) */}
           {nost ? rbtn('restart', I.play, '다시 시작', () => act('start'), { pri: true, off: !place || !robot || scanOff(robot) })
             : !m.isStale && rbtn('finish', I.ok, m.stuck ? (m.asked || st === 'FAILED' ? '다시 저장' : '스캔 끝내기') : '스캔 끝내기', () => act('save'), { pri: true, off: !(st === 'RUNNING' || m.stuck) })}
-          {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel')) : rbtn('cancel', I.x, '취소', () => m.setAsk(true))}</>}
+          {m.ask ? rbtn('cancel-yes', I.x, '버리고 취소', () => act('cancel'), { free: true }) : rbtn('cancel', I.x, '취소', () => m.setAsk(true), { free: true })}</>}
       {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
       {lease(d)}
