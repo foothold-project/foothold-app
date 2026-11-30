@@ -90,11 +90,14 @@ class Actions:
                     and (action in EXECUTION_MAX_S or action == 'StopMove')
                     and not (action == 'RiseSit' and sample.get('sitting_settled', False)) else None)
 
-    def runner(self, request_id, action, lease, confirmed):
+    def runner(self, request_id, action, lease, confirmed, key=None):
         """START 중 요청 하나: (status, code). 실행기는 리모컨 키와 같은 조건 (정책 중 · 앉아 있는 중) 에서만 시작한다.
-        SDK 자세 · 정지 판정은 순정 상태 보고가 없어 쓰지 않는다. 보냄은 실행기 접수도 동작 완료도 아니다."""
+        SDK 자세 · 정지 판정은 순정 상태 보고가 없어 쓰지 않는다. 보냄은 실행기 접수도 동작 완료도 아니다.
+        key: LOWLEVEL 표 밖의 (키, 실행기 동작 이름) 한 쌍. 자세 일어서기만 gait.START_KEY 로 쓴다."""
         s = self.sink
-        reason = ('LOWLEVEL_UNSUPPORTED' if action not in LOWLEVEL else
+        if key is None and action in LOWLEVEL:
+            key = (LOWLEVEL[action], action)
+        reason = ('LOWLEVEL_UNSUPPORTED' if key is None else
                   'BUSY' if self.job is not None or self.inflight or self.executing is not None or s._posture is not None else
                   'DUPLICATE' if (lease, request_id) in self.seen else
                   'NOT_AUTHORIZED' if not s.posture_authorized(lease) else
@@ -104,7 +107,7 @@ class Actions:
         if s.runner is None:   # FH_START_MOVE_PORT 를 정하지 않음
             return 'REJECTED', 'RUNNER_NOT_CONNECTED'
         try:
-            s.runner.key(LOWLEVEL[action], action, request_id)
+            s.runner.key(*key, request_id)
         except OSError:
             return 'FAILED', 'RUNNER_SEND_FAILED'
         self.seen.append((lease, request_id))

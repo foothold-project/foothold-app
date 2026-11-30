@@ -130,6 +130,49 @@ def test_posture_lie_down_ack(tmp_path, monkeypatch, runner):
     assert runner.keys[-1]['key'] == LOWLEVEL['StandDown']
 
 
+def test_posture_stand_up_from_lying_sends_start_up(tmp_path, monkeypatch, runner):
+    # START + 엎드림 (실행기 damping): 일어서기는 START+UP · 실행기 STARTED 를 엎드리기와 같이 결과로 옮긴다.
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+    runner.serve(phase='damping', key_result='STARTED')
+    sink.drain()
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_STARTED')
+    assert (runner.keys[-1]['key'], runner.keys[-1]['action']) == ('START+UP', 'StartPolicy')
+    assert session._state()['posture_result']['code'] == 'RUNNER_STARTED'
+
+
+def test_posture_stand_up_while_runner_latched_is_ignored_stopped(tmp_path, monkeypatch, runner):
+    # 실행기 앱 STOP 잠금 중: 실행기가 START+UP 을 IGNORED stopped 로 버린다 -> 화면 「조종 시작 먼저」.
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    runner.locked = True
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    runner.serve(phase='damping')
+    sink.drain()
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'RUNNER_IGNORED_STOPPED')
+
+
+def test_posture_stand_up_while_app_stop_latched_sends_nothing(tmp_path, monkeypatch, runner):
+    # 이쪽이 이미 앱 STOP 으로 잠겨 있으면 키를 보내지도 않는다 (걷기 START 키와 같은 관문 · SF-02).
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink._operator_stop = True
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    assert (sink.posture_result['status'], sink.posture_result['code']) == ('REJECTED', 'RUNNER_IGNORED_STOPPED')
+    runner.serve(wait=False)
+    assert not any(k['key'] == 'START+UP' for k in runner.keys)
+
+
+def test_posture_result_log_line_start(tmp_path, monkeypatch, runner, caplog):
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    with caplog.at_level('WARNING', logger='foothold_agent.go2_direct.sink'):
+        frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+        runner.serve(phase='damping', key_result='IGNORED', reason='phase')
+        sink.drain()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith('GO2_POSTURE_RESULT')]
+    assert lines == ['GO2_POSTURE_RESULT request_id=up action=stand_up status=SUCCEEDED code=RUNNER_SENT',
+                     'GO2_POSTURE_RESULT request_id=up action=stand_up status=REJECTED code=RUNNER_IGNORED_PHASE']
+
+
 def start_drive_rig(tmp_path, monkeypatch, runner):
     from foothold_agent.policy import trace
     flag = tmp_path / 'foothold-start-active'

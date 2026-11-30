@@ -167,6 +167,21 @@ def test_stand_up_waits_for_measurements_then_balance_then_fresh_confirmation():
     assert not any(name == 'Move' and velocity != ZERO for name, velocity in normal.calls)
 
 
+def test_posture_result_log_line_factory(caplog):
+    # 순정 길도 결과마다 한 줄 (거절 포함): 다음 실기 기록 (~/foothold-robot-run.log) 에서 까닭을 본다.
+    _, sink, normal, _, _, _, measured, frame = rig()
+    with caplog.at_level('WARNING', logger='foothold_agent.go2_direct.sink'):
+        measured(0)
+        request(frame, request_id='wrong')
+        measured(5)
+        request(frame, request_id='ok')
+        sink.drain()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith('GO2_POSTURE_RESULT')]
+    assert lines == ['GO2_POSTURE_RESULT request_id=wrong action=stand_up status=REJECTED code=WRONG_POSTURE',
+                     'GO2_POSTURE_RESULT request_id=ok action=stand_up status=RUNNING code=STARTED']
+    assert ('StandUp', ()) in normal.calls
+
+
 def test_stand_down_stops_before_lowering_and_requires_measured_lying():
     _, sink, normal, _, session, _, measured, frame = rig(0)
     request(frame, 'stand_down')
