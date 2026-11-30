@@ -511,13 +511,13 @@ function Screen(c: Ctx) {
   const home = useHomeMap(r.id, loc, mapBig && !mrun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
   const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
-    : <div className="u1-mapnone" role="status" data-u1-map-none><p className="g"><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
+    : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
       <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
       {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />
-        : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className="g"><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
+        : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className={light ? 'g' : 'g dk'}><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
     </div>}
     {mapBig && <div className="g u1-vcol" role="group" aria-label="지도 시점">
       {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],

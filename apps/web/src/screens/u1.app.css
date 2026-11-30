@@ -333,9 +333,12 @@
 .u1d[data-map-big] .act{display:none}
 .u1d[data-map-big] .u1-acts{visibility:hidden}
 .u1d .u1-mapnone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.u1d .u1-mapnone p{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:14px 20px;border-radius:18px;color:var(--ink);text-align:center}
+.u1d .u1-mapnone p{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:14px 20px;border-radius:18px;text-align:center}
 .u1d .u1-mapnone b{font-size:15px;font-weight:800}
-.u1d .u1-mapnone span{font-size:12px;font-weight:600;color:var(--mu)}
+.u1d .u1-mapnone span{font-size:12px;font-weight:600;opacity:.75}
+/* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
+.u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:324px;bottom:22px}
+.u1d .u1-l3 .qd-legend{right:116px}
 .u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
 .u1d .u1-mmap .nogo-t{fill:#e5383b}
 .u1d .u1-mmap .walk{fill:none;stroke:#8fb9ab;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
