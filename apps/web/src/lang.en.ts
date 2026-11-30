@@ -1591,6 +1591,20 @@ export const EN: Record<string, string> = {
   // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
   '로봇에 붙이는 노트북 연결 프로그램의 판입니다.': 'Versions of the laptop connector program used with robots.',
   '받기': 'Download', '노트북 연결 프로그램': 'Laptop connector program', '서버 주소 · 응답 보기': 'View server address and response', '(이 기기)': '(this device)',
+  // W119 목표점 이동(goalpick.ts · goal.ts)
+  '걸을 수 있는 바닥을 찍으세요': 'Pick a floor the robot can walk on', '벽·천장·가파른 면으로는 갈 수 없습니다': 'Cannot go onto a wall, ceiling or steep surface',
+  '지도 밖은 갈 수 없습니다': 'Cannot go outside the map', '장애물·모르는 칸이라 갈 수 없습니다': 'Cannot go there: obstacle or unknown cell',
+  '지금 층의 걸을 수 있는 바닥을 찍으세요': 'Pick a walkable floor on this level', '길 찾는 중입니다 · 잠시 뒤 찍으세요': 'Finding a path · pick again in a moment',
+  '정지 잠금 중입니다 · 잠금을 푼 뒤 다시 찍으세요': 'Stop lock is on · release it, then pick again', '리모컨이 조종 중이라 목표점을 보낼 수 없습니다': 'The remote is driving, so the goal cannot be sent',
+  '지도 위치가 없어 목표점을 고를 수 없습니다': 'No map position, so a goal cannot be picked',
+  '목표점 길 찾는 중': 'Finding a path to the goal', '목표점 가기 전 먼저 일어섭니다': 'Standing up before going to the goal', '목표점으로 가는 중': 'Going to the goal',
+  '목표점 도착': 'Goal reached', '목표점 이동을 멈췄습니다': 'Stopped going to the goal',
+  '손 조종으로 목표점을 취소했습니다': 'Goal cancelled by manual control', '정지(잠금)로 목표점을 취소했습니다': 'Goal cancelled by stop (lock)',
+  '리모컨이 잡아 목표점을 취소했습니다': 'Goal cancelled: the remote took over', '조종권을 잃어 목표점을 취소했습니다': 'Goal cancelled: control was lost',
+  '새 목표점으로 바꿨습니다': 'Switched to the new goal', '목표점을 지웠습니다': 'Goal cleared', '막혀서 멈췄습니다': 'Stopped: blocked',
+  '나아가지 못해 멈췄습니다': 'Stopped: not making progress', '접근 금지 구역 앞에서 멈췄습니다': 'Stopped in front of a no-go zone',
+  '로봇 위치를 몰라 목표점으로 갈 수 없습니다': 'Robot position unknown, so it cannot go to the goal',
+  '로봇 지도 판이 달라 목표점으로 갈 수 없습니다': 'The robot is on a different map version, so it cannot go to the goal',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
@@ -1627,6 +1641,7 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^목표점으로 가는 중 · 남은 ([\d.]+) m$/, (m) => `Going to the goal · ${m[1]} m left`],   // W119
   // W108 임무 넘기기(screens/u4/handover.tsx)
   [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],
   [/^넘기면 (.+) [은는] 충전 자리로 갑니다$/, (m) => `After handing over, ${m[1]} goes to the charger`],

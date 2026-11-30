@@ -21,7 +21,15 @@ export type TileLook = {
   /** 사람이 끌어 옮긴 몫(orbit3 · 로봇 탭 조종 큰 보기 · 팀장 11/30 17:24 10 · W95): 기본 시점(뒤 2 m 따라가기) 위에 얹어 로봇 둘레로 돎 · 따라가면서도 그대로 */ orbit?: Orbit3;
   /** 사람이 돌린 시점을 땅에 붙잡음(mai 18:18 (3) · W98): 참이면 로봇이 돌아도 시점 각도는 그대로(로봇 자리만 따라감) · 거짓이 되는 판에 그동안 쌓인 몫을 bake 로 돌려줌(컷 없이 「뒤 2 m」 로 날아옴) */ hold?: boolean; bake?: (dAz: number) => void;
   /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
+  /** 찍은 목표점 · 받은 경로(지도 좌표 m · W119 목표점 이동). 동작은 옛 앱 · 꼴은 지금 앱 색(초록 #00c389 고리 · 파란 테) */ goal?: TileGoal | null;
 };
+/** 목표점 그림(지도 좌표: x 오른쪽 · y 위 · z 높이) */
+export type TileGoal = { x: number; y: number; z?: number; path?: readonly (readonly [number, number])[] | null };
+/** 목표점 고리 · 경로 색(앱 초록 · 시뮬 파랑 테 · 팀장 00:45 「우리 색」) · 고리 크기(m · 옛 고리 0.12 ~ 0.24 자리) · 경로 띠 폭(m) */
+export const GOAL_COLOR = 0x00c389, GOAL_RIM = 0x4c9bff, GOAL_RING = [0.12, 0.24] as const, GOAL_PATH_W = 0.05;
+/** 찍기 광선 결과(지도 좌표). goalpick.judgePick 의 ray 칸 그대로 */
+export type TileRay = { hits: { x: number; y: number; z: number; up: number; distance: number; key: unknown }[]; floorAt: (x: number, y: number) => number;
+  front: { distance: number; up: number } | null; dirZ: number; top: false };
 /** 날아오기 시간(ms)과 시작 자리: Go2 앞 카메라(머리 앞 · 높이 0.36 m)에서 앞을 봄. 로봇은 +z 를 본다(정면 시점 = +z 1.25 m) */
 export const FLY_MS = 900;
 const FLY_AT = new THREE.Vector3(0, 0.36, 0.3), FLY_LOOK = new THREE.Vector3(0, 0.3, 10);
@@ -35,7 +43,9 @@ export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
 type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
-  /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt };
+  /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt;
+  /** 마지막으로 그린 시점(찍기 광선용): 카메라 · 투영 역 · 현장 행렬 · 현장을 그렸나 */ snap?: { cam: THREE.Matrix4; projInv: THREE.Matrix4; world: THREE.Matrix4; site: boolean };
+  /** 그린 경로 띠의 열쇠(경로 · 현장이 바뀔 때만 다시 만듦) */ pathKey?: unknown };
 /** 붙잡은 시점의 돌림 몫(mai 18:18 (3)): 현장은 -rot 로 돌므로 카메라 둘레 각에 -(rot - rot0) 를 더하면 땅에서 본 시점 각도가 그대로 */
 export const heldAz = (rot: number, rot0: number) => -(rot - rot0);
 /** 서버 위치 · yaw 를 부드럽게 따라감(시안 site3d.js 돌기 곡선: 한 프레임에 남은 차 × dt × 6 · 방향은 짧은 쪽). 5 m 넘게 뛰면(다시 잡힘) 바로 옮김.
@@ -147,6 +157,30 @@ const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0
 /** 로봇 자리(무대 원점) 바로 아래 현장 바닥 윗면 높이(m). 공장 터 glb 의 길 윗면 0.10 · 포장 0.06 · 둑 바닥 0.07 (팀장 12/01 00:09 「발이 바닥 아래」:
  *  로봇 최저점을 y = 0 에 두면 판 안에 묻힘). 바닥이 없으면 0 */
 const floors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();   // 현장마다 바닥 메시만 한 번 모음(건물 · 설비 삼각형은 재지 않음)
+/** 현장 바닥 메시(같은 모음 · floors) */
+function floorMeshes(site: THREE.Object3D) {
+  let list = floors.get(site);
+  if (!list?.length) { list = []; site.traverse((o) => { if ((o as THREE.Mesh).isMesh && floorOf(o)) list!.push(o); }); if (list.length) floors.set(site, list); }
+  return list;
+}
+/** 현장이 그대로(돌림 · 옮김 없음) 놓인 장면에서 지도 좌표(x · y)의 바닥 높이(폰 현장 3D · u1site3d). 없으면 NaN */
+export function siteFloorAt(site: THREE.Object3D, x: number, y: number) {
+  const list = floorMeshes(site); if (!list.length) return NaN;
+  site.updateMatrixWorld(true);
+  down.ray.origin.set(x, 200, -y); down.ray.direction.set(0, -1, 0); down.far = 400;
+  const hit = down.intersectObjects(list, false).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent);
+  return hit ? hit.point.y : NaN;
+}
+/** 점 줄 → 바닥에 눕힌 띠(폭 w · 선 굵기가 1 px 로 묶이는 WebGL 선 대신) */
+export function ribbon(pts: THREE.Vector3[], w: number) {
+  const pos: number[] = [], idx: number[] = [];
+  pts.forEach((p, i) => {
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], d = new THREE.Vector3(b.x - a.x, 0, b.z - a.z).normalize(), n = new THREE.Vector3(-d.z, 0, d.x).multiplyScalar(w / 2);
+    pos.push(p.x + n.x, p.y, p.z + n.z, p.x - n.x, p.y, p.z - n.z);
+    if (i) { const k = i * 2; idx.push(k - 2, k - 1, k, k - 1, k + 1, k); }
+  });
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
+}
 export function siteFloorY(world: THREE.Object3D) { return siteFloor(world) ?? 0; }
 /** 같은 잼 · 바닥 메시가 아직 없으면(현장 glb 가 늦게 옴) null = 재지 못함(잰 값으로 붙잡지 않음) */
 export function siteFloor(world: THREE.Object3D): number | null {
@@ -210,6 +244,11 @@ class Tiles {
   world = new THREE.Group(); body: Body | null = null; walk: Walk | null = null; cyber: THREE.ShaderMaterial | null = null;
   /** 바닥 표시 [어두운 판, 밝은 판](밝은 판 = 밝음 1 색 · padanim PAD_LIGHT) */ pads: Record<'charge' | 'check', THREE.Group>[] | null = null;
   grid!: THREE.Points; gm!: THREE.ShaderMaterial; site: THREE.Group | null = null;
+  goalG = new THREE.Group(); goalRing: THREE.Object3D | null = null; goalPath: THREE.Mesh | null = null;
+  /** 고리 · 테 · 경로: 바닥 바로 위(로봇 몸 · 벽이 가리면 가려짐 · 바닥과 겹쳐 깜빡이지 않게 polygonOffset) · 경로는 조금 비침 */
+  goalMat = new THREE.MeshBasicMaterial({ color: GOAL_COLOR, depthWrite: false, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  goalRimMat = new THREE.MeshBasicMaterial({ color: GOAL_RIM, depthWrite: false, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  goalPathMat = new THREE.MeshBasicMaterial({ color: GOAL_COLOR, depthWrite: false, transparent: true, opacity: 0.7, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   t = 0.35; last = 0; raf = 0; failed = false; hemi!: THREE.HemisphereLight; key!: THREE.DirectionalLight; floor!: THREE.Mesh; rims: [THREE.DirectionalLight, number, number][] = [];
 
   add(c: HTMLCanvasElement, look: () => TileLook) {
@@ -263,6 +302,59 @@ class Tiles {
     loadGo2().then((b) => { if (b) { this.body = b; s.add(b.root); } });
     loadWalk().then((w) => { this.walk = w; });
     loadSite().then((g) => { if (g) { this.site = g; this.world.add(g); } });
+    // 목표점: 바닥에 눕힌 초록 고리 + 파란 바깥 테(가려도 보임) + 받은 경로 띠. 현장과 같은 행렬을 틀마다 받음(점 바닥 칸에서도 보이게 현장 밖에 둠)
+    const ring = new THREE.Group(); ring.name = 'goal-ring';
+    const g0 = new THREE.Mesh(new THREE.RingGeometry(GOAL_RING[0], GOAL_RING[1], 40), this.goalMat), g1 = new THREE.Mesh(new THREE.RingGeometry(GOAL_RING[1], GOAL_RING[1] + 0.03, 40), this.goalRimMat);
+    for (const m of [g0, g1]) { m.rotation.x = -Math.PI / 2; m.renderOrder = 900; ring.add(m); }
+    this.goalRing = ring; this.goalG.add(ring); this.goalG.matrixAutoUpdate = false; this.goalG.visible = false; s.add(this.goalG);
+  }
+  /** 이 칸의 목표점 그림 자리(현장 행렬 · 고리 · 경로 띠) */
+  private drawGoal(v: View, look: TileLook) {
+    const g = look.goal, ok = !!g && !!v.at;
+    this.goalG.visible = ok; if (!ok) return;
+    this.world.updateMatrixWorld(true); this.goalG.matrix.copy(this.world.matrix); this.goalG.matrixWorldNeedsUpdate = true;
+    const z = Number.isFinite(g!.z) ? g!.z! : this.floorAtLocal(g!.x, g!.y);
+    this.goalRing!.position.set(g!.x, (Number.isFinite(z) ? z : 0) + 0.03, -g!.y);
+    const key = `${this.site && this.world.visible ? 1 : 0}|${JSON.stringify(g!.path ?? null)}`;
+    if (v.pathKey !== key || !this.goalPath) {
+      v.pathKey = key;
+      if (this.goalPath) { this.goalG.remove(this.goalPath); this.goalPath.geometry.dispose(); this.goalPath = null; }
+      const pts = (g!.path ?? []).map(([x, y]) => { const h = this.floorAtLocal(x, y); return new THREE.Vector3(x, (Number.isFinite(h) ? h : 0) + 0.02, -y); });
+      if (pts.length > 1) { this.goalPath = new THREE.Mesh(ribbon(pts, GOAL_PATH_W), this.goalPathMat); this.goalPath.renderOrder = 899; this.goalPath.name = 'goal-path'; this.goalG.add(this.goalPath); }
+    }
+  }
+  /** 현장 좌표(지도 x · y)의 바닥 높이: 현장 바닥 메시만 위에서 아래로(없으면 NaN). 현장을 그리지 않는 칸(점 바닥)은 0 */
+  private floorAtLocal(x: number, y: number): number {
+    if (!this.site || !this.world.visible) return 0;
+    const list = floorMeshes(this.site); if (!list.length) return NaN;
+    this.world.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(this.world.matrixWorld).invert();
+    const o = new THREE.Vector3(x, 60, -y).applyMatrix4(this.world.matrixWorld);
+    down.ray.origin.copy(o); down.ray.direction.set(0, -1, 0); down.far = 200;
+    const hit = down.intersectObjects(list, false).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent);
+    return hit ? hit.point.clone().applyMatrix4(inv).y : NaN;
+  }
+  /** 우클릭 · 길게 누름 자리(칸 안 0~1)의 광선: 그 칸이 마지막으로 그린 시점 그대로. 현장(glb)을 그린 칸이면 현장 면, 점 바닥 칸이면 바닥 평면(y = 0).
+   *  돌려준 값은 지도 좌표(x · y · z 위) · up = 바깥 법선의 위 성분(뒤집지 않음) · key = 맞은 메시. 칸을 그린 적 없거나 위치가 없으면 null */
+  pick(c: HTMLCanvasElement, nx: number, ny: number): TileRay | null {
+    const v = [...this.views].find((x) => x.c === c), sn = v?.snap;
+    if (!v || !sn || !v.at) return null;
+    const camPos = new THREE.Vector3().setFromMatrixPosition(sn.cam);
+    const dir = new THREE.Vector3(nx * 2 - 1, 1 - ny * 2, 0.5).applyMatrix4(sn.projInv).applyMatrix4(sn.cam).sub(camPos).normalize();
+    // 현장 행렬을 그 칸의 것으로(다음 틀이 다시 덮음)
+    this.world.matrix.copy(sn.world); this.world.matrix.decompose(this.world.position, this.world.quaternion, this.world.scale); this.world.visible = sn.site; this.world.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(sn.world).invert(), rot = new THREE.Matrix3().setFromMatrix4(inv);
+    const local = (p: THREE.Vector3) => { const q = p.clone().applyMatrix4(inv); return { x: q.x, y: -q.z, z: q.y }; };
+    const dirZ = dir.clone().applyMatrix3(rot).normalize().y;
+    if (!sn.site || !this.site) {   // 점 바닥: 평면 y = 0 하나
+      if (dir.y >= 0) return { hits: [], floorAt: () => 0, front: null, dirZ, top: false };
+      const k = -camPos.y / dir.y, at = camPos.clone().addScaledVector(dir, k);
+      return { hits: [{ ...local(at), up: 1, distance: k, key: 'plane' }], floorAt: () => 0, front: null, dirZ, top: false };
+    }
+    ray.set(camPos, dir); ray.far = 400;
+    const all = ray.intersectObject(this.site, true).filter((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent && h.face);
+    const hits = all.map((h) => { const n = h.face!.normal.clone().transformDirection(h.object.matrixWorld); return { ...local(h.point), up: n.y, distance: h.distance, key: h.object as unknown }; });
+    return { hits, floorAt: (x, y) => this.floorAtLocal(x, y), front: hits[0] ? { distance: hits[0].distance, up: hits[0].up } : null, dirZ, top: false };
   }
   private paint(b: Body, look: TileLook) {
     b.root.traverse((o) => {
@@ -341,8 +433,12 @@ class Tiles {
       if (!ly.world) greyPadBody(greyPad(look.pad) && !look.cyber, this.hemi, this.rims);   // 점검 몸만 회색(테두리 빛 뺌) · 충전은 보통 라이팅
       (this.floor.material as THREE.ShaderMaterial).uniforms.op.value = light && ly.dots ? LIGHT_FLOOR.op : 0;
       r.toneMappingExposure = ly.world ? TEX_LOOK[light ? 'light' : 'dark'].exp + 0.15 : rl.exp;   // 현장 위: 지도 보기 질감판 노출(어둠 0.72 · 밝음 0.9)보다 조금 밝게(로봇이 묻히지 않게) · 점 바닥은 그대로
+      this.drawGoal(v, look);
       r.setClearColor(0x000000, 0); r.clear();
       r.render(this.scene, this.cam);
+      this.cam.updateMatrixWorld(); this.world.updateMatrixWorld();
+      v.snap ??= { cam: new THREE.Matrix4(), projInv: new THREE.Matrix4(), world: new THREE.Matrix4(), site: false };
+      v.snap.cam.copy(this.cam.matrixWorld); v.snap.projInv.copy(this.cam.projectionMatrixInverse); v.snap.world.copy(this.world.matrixWorld); v.snap.site = ly.world;
       ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, 0, v.c.width, v.c.height);
     }
   }
