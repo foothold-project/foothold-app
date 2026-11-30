@@ -35,12 +35,80 @@ def test_lidar_accepts_a_new_scan_every_tenth_second():
     assert media.LIDAR_PERIOD <= .1
 
 
-def test_lidar_still_drops_scans_faster_than_the_period():
+def test_lidar_callback_keeps_newest_scan_and_publisher_owns_the_period():
+    # 11/30 F3: the callback no longer time-gates (that gate capped 15.4 Hz input at 7.7 Hz).
     source = bare_source()
     first = cloud(); first.header.stamp.sec, first.header.stamp.nanosec = 1, 1
     source.cloud(first)
-    source.raw_cloud = None
-    source.now.t += .03          # 센서 15.4 Hz 의 다음 판 (65 ms) 보다 먼저
+    source.now.t += .03
     second = cloud(); second.header.stamp.sec, second.header.stamp.nanosec = 1, 2
     source.cloud(second)
-    assert source.raw_cloud is None
+    assert source.raw_cloud[0] == source.now.t           # newest scan kept
+    stale = cloud(); stale.header.stamp.sec, stale.header.stamp.nanosec = 1, 2
+    source.now.t += .03
+    source.cloud(stale)
+    assert source.raw_cloud[0] == source.now.t - .03     # same stamp never replaces
+
+
+def scheduled_source(monkeypatch, compute):
+    import random
+    from types import SimpleNamespace as NS
+    source = bare_source()
+    clock = source.now
+    source.env, source.max_points, source.config = {}, 4000, NS(robot='fake')
+    source.recorder = NS(lidar=lambda raw: None)
+    source.poses = NS(nearest=lambda received, stamp: 'pose')
+    source.seq, source.epoch, source.latest = {'lidar': 0}, 1, {}
+    source.raw_epoch, source.last_odom_points, source.next_lidar_publish = None, clock.t, float('-inf')
+    sent = []
+
+    def fake_points(data, **kwargs):
+        clock.t += compute                                  # compute time on the fake clock
+        return {'t': 'media.points'}, b''
+    monkeypatch.setattr(media, 'points', fake_points)
+    monkeypatch.setattr(media, 'media_pose', lambda pose: None)
+    monkeypatch.setattr(media, 'edges_enabled', lambda env: False)
+    original = source.publish
+    source.publish = lambda channel, received, frame: sent.append(clock.t - compute) or original(channel, received, frame)
+    rng = random.Random(7)
+    return source, clock, sent, rng
+
+
+def run_schedule(monkeypatch, compute, rate=15.4, duration=10.):
+    source, clock, sent, rng = scheduled_source(monkeypatch, compute)
+    start = clock.t
+    arrivals = sorted(start + k/rate + abs(rng.gauss(0, .01)) for k in range(int(duration*rate)))
+    poll, n = start, 0
+    while poll < start + duration:
+        while n < len(arrivals) and arrivals[n] <= poll:
+            clock.t = arrivals[n]
+            message = cloud(frame='odom')
+            message.header.stamp.sec, message.header.stamp.nanosec = 1, n+1
+            source.cloud(message, deskewed=True)
+            n += 1
+        clock.t = max(clock.t, poll)
+        source.publish_clouds()
+        poll = clock.t + .02                                 # lidar thread: closing.wait(.02)
+    return sent
+
+
+import pytest
+
+
+@pytest.mark.parametrize('compute', (0., .02, .06))
+def test_lidar_publishes_ten_hz_from_15_4_hz_input_with_compute_time(monkeypatch, compute):
+    sent = run_schedule(monkeypatch, compute)
+    assert 95 <= len(sent) <= 101, len(sent)                 # 00622ce1 two-gate logic: 77 / 72 / 56
+    gaps = [b - a for a, b in zip(sent, sent[1:])]
+    assert min(gaps) >= media.LIDAR_MIN_GAP - 1e-9 >= .08    # never faster than the server cap
+
+
+def test_lidar_late_scan_does_not_burst_after_a_stall(monkeypatch):
+    source, clock, sent, _ = scheduled_source(monkeypatch, 0.)
+    for n, at in enumerate((100., 100.1, 101.5, 101.52, 101.6, 101.7)):
+        clock.t = at
+        message = cloud(frame='odom'); message.header.stamp.sec, message.header.stamp.nanosec = 1, n+1
+        source.cloud(message, deskewed=True)
+        source.publish_clouds()
+    gaps = [b - a for a, b in zip(sent, sent[1:])]
+    assert min(gaps) >= media.LIDAR_MIN_GAP - 1e-9

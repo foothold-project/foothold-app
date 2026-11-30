@@ -32,6 +32,7 @@ from foothold_agent.media.edges import annotate, enabled as edges_enabled
 MAX_INPUT_BYTES = 2_000_000
 MAX_INPUT_POINTS = 100_000
 LIDAR_PERIOD = .1  # 팀장 11/30 13:01: 화면 라이다 10 Hz (센서 15.4 Hz · 전에는 0.5 s = 2 Hz)
+LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보내지 않음 (서버 라이다 상한 0.08 s)
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
 MAX_DRIVE_BODY = 4*((MAX_DRIVE_POINTS*12+2)//3) + 4*((MAX_DRIVE_POINTS+2)//3) + 8192
@@ -178,10 +179,8 @@ class Source:
         self.deskew_cloud = None
         self.poses = Poses(now)
         self.last_odom_points = self.now()
-        self.next_deskew = float('-inf')
         self.last_deskew_stamp = -1
         self.next_lidar_publish = float('-inf')
-        self.next_cloud = float('-inf')
         self.last_cloud_stamp = -1
         self.seq = dict.fromkeys(('rgb', 'lidar', *uslam.TOPICS), 0)
         self.epoch = secrets.randbits(52)
@@ -329,8 +328,8 @@ class Source:
         received = self.now()
         if not deskewed:
             RATES.tick('lidar')  # D6 보기 전용 · LIDAR_PERIOD 로 줄이기 전 센서 도착
-        next_cloud = self.next_deskew if deskewed else self.next_cloud
-        if received < next_cloud or self.closing.is_set() or not self.enabled():
+        # No time gate here: keep the newest scan; publish_clouds owns the 10 Hz schedule.
+        if self.closing.is_set() or not self.enabled():
             return
         epoch = None if deskewed else self.recording_epoch()
         try:
@@ -352,19 +351,24 @@ class Source:
                     if raw[-1] != 'odom':
                         return
                     self.deskew_cloud = received, raw, marker
-                    self.next_deskew, self.last_deskew_stamp = received+LIDAR_PERIOD, marker
+                    self.last_deskew_stamp = marker
                 else:
                     self.raw_cloud = received, raw
                     self.raw_epoch = epoch
-                    self.next_cloud, self.last_cloud_stamp = received+LIDAR_PERIOD, marker
+                    self.last_cloud_stamp = marker
         except (AttributeError, TypeError, ValueError, OverflowError):
             return
 
     def deskewed(self, message):
         self.cloud(message, deskewed=True)
 
+    def next_lidar_deadline(self, started):
+        # Anchor on the previous deadline so compute time is not added to the period.
+        return max(self.next_lidar_publish+LIDAR_PERIOD, started+LIDAR_MIN_GAP)
+
     def publish_clouds(self):
-        if self.now() < self.next_lidar_publish or self.closing.is_set() or not self.enabled():
+        started = self.now()
+        if started < self.next_lidar_publish or self.closing.is_set() or not self.enabled():
             return
         with self.lock:
             raw, self.raw_cloud = self.raw_cloud, None
@@ -384,14 +388,14 @@ class Source:
                     header.update(frame='odom', pose=media_pose(pose))
                     self.publish('lidar', received, (header, payload))
                     self.last_odom_points = self.now()
-                    self.next_lidar_publish = self.now()+LIDAR_PERIOD
+                    self.next_lidar_publish = self.next_lidar_deadline(started)
                     return
         except (ValueError, TypeError, OverflowError):
             pass
         try:
             if raw is not None and self.now()-self.last_odom_points >= 3:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
-                self.next_lidar_publish = self.now()+LIDAR_PERIOD
+                self.next_lidar_publish = self.next_lidar_deadline(started)
         except (ValueError, TypeError, OverflowError):
             pass
 
