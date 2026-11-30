@@ -1407,8 +1407,9 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     expect(box.querySelector('[data-hidden-stop]')).toBeNull();
     const row = $('[data-u4-alert] [data-u4-isle-note]')!.closest('.irow')!;
     expect(row.getAttribute('data-tone')).toBe('warn');
-    expect(row.querySelector('b')!.textContent).toBe(HIDDEN_STOP('Go2-7'));
-    expect(row.querySelector('small')!.textContent).toBe(HIDDEN_WHY);
+    expect(row.querySelector('.itx')!.textContent).toBe(HIDDEN_STOP('Go2-7'));   // 한 줄 「Go2-7 세움 · 화면 벗어남」(W126 · R35 · 설명 문장 없음)
+    expect(row.querySelector('b')!.textContent).toBe('Go2-7 세움');
+    expect(row.textContent).not.toContain(HIDDEN_WHY);
     expect(isle().getAttribute('data-u4-alert')).toBe('full');
     expect(bell().map((x) => x.title)).toEqual([HIDDEN_STOP('Go2-7')]);
     expect(rt.left()).toEqual([]);
@@ -1464,14 +1465,14 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     hide(); show();
     const k = $('[data-u4-keys]')!;
     expect(k.getAttribute('data-u4-island')).toBe('alert'); expect(k.getAttribute('data-u4-alert-tone')).toBe('warn');
-    expect(k.querySelector('[data-u4-isle-note]')!.closest('.irow')!.querySelector('b')!.textContent).toBe(HIDDEN_STOP('Go2-7'));
+    expect(k.querySelector('[data-u4-isle-note]')!.closest('.irow')!.querySelector('.itx')!.textContent).toBe(HIDDEN_STOP('Go2-7'));
     expect(box.querySelectorAll('[data-u4-alert]').length).toBe(1);   // 키 안내 알약 = 섬(옛: 알약 + 아래 섬 둘)
     tick(ISLAND_WARN_MS + ISLAND_CAUTION_MS + 500);
         expect(k.getAttribute('data-u4-island')).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전');   // 알림이 끝나면 같은 몸이 다시 접힌 알약
   });
 
   const bar = () => box.querySelector<HTMLElement>('.bar button.allstop[data-stop]')!;
-  const cardStops = () => box.querySelectorAll('[data-band] [data-stop-result], [data-band] [data-stop-band]').length;
+  const cardStops = () => box.querySelectorAll('[data-band] [data-isle-stops], [data-band] [data-stop-band]').length;
   it('round 2 · 2) 로봇 탭: 머리줄 STOP 결과는 따로 카드 없이 섬 한 곳 · 같은 글 두 곳 없음', () => {
     vis(); mount('u-park'); serve('r7'); act(() => push('r7', { latched: false })); clearLocalBell();
     act(() => { bar().click(); }); if (!w.of('stop').length) act(() => { bar().click(); }); tick(50);
@@ -1486,8 +1487,9 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(50);
     act(() => { bar().click(); }); act(() => { bar().click(); }); tick(50);   // 관제 머리줄 「모두 정지」(두 번 = 확인)
     expect(w.of('stop').map((m) => m.robot as string)).toEqual(expect.arrayContaining(['r3', 'r7']));
-    expect(box.querySelector('[data-u4-alert]')).toBeNull();
-    expect(cardStops()).toBeGreaterThan(0);   // 섬 없는 화면 = 카드
+    expect(box.querySelector('[data-u4-alert]:not([data-app-isle])')).toBeNull();
+    expect(cardStops()).toBeGreaterThan(0);   // 로봇 화면 섬 없는 화면 = 머리줄 아래 작은 섬의 정지 줄(W126 · 옛 카드)
+    expect(box.querySelector('[data-band] > .isle[data-app-isle] .irow[data-tone="stop"] [data-isle-stops] [data-stop-band]')).not.toBeNull();
     act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(50);
     expect(cardStops()).toBe(0);   // 로봇 탭 = 카드 없음
     const feed = $('[data-u4-isle-stops]');

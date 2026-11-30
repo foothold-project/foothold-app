@@ -33,10 +33,10 @@ describe('[F13-3] 로봇 이름 을/를', () => {
   it('일으킬까요(영문 이름 뒤 한 칸 · 시안 u4_10 · W98) · 그 자리에 세움: 이름에 붙여 씀 · 영어는 이름만', () => {
     expect(RESTART_ASK('K-06')).toBe('K-06 을 일으킬까요?');
     expect(RESTART_ASK('K-02')).toBe('K-02 를 일으킬까요?');
-    expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
-    expect(HIDDEN_STOP('K-02')).toBe('조종 화면을 벗어나 K-02를 그 자리에 세웠습니다');
+    expect(HIDDEN_STOP('K-03')).toBe('K-03 세움 · 화면 벗어남');   // 섬 한 줄(W126 · R35) · 조사 없음
+    expect(HIDDEN_STOP('K-02')).toBe('K-02 세움 · 화면 벗어남');
     expect(en('K-02를 일으킬까요?')).toBe('Stand K-02 up?');
-    expect(en('조종 화면을 벗어나 K-06을 그 자리에 세웠습니다')).toBe('You left the control screen, so K-06 was stopped where it stood');
+    expect(en('K-06 세움 · 화면 벗어남')).toBe('K-06 stopped · left the screen');
     expect(en('K-09를 연결했습니다')).toBe('Connected K-09');
   });
 });

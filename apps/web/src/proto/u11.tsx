@@ -119,6 +119,8 @@ const HOT = <><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933
 /** 서버 끊김 줄 오른쪽 «핫스팟으로 바꾸기»(시안 u11_5 #go-hot 단추 그대로). 제목은 끊긴 까닭을 지어내지 않고 지금 글 그대로(조정 22:27).
  *  누르면 펼치는 안내 칸은 시안 밖 · 새로 그림(줄 바로 아래 같은 너비) */
 export const HOT_LABEL = '핫스팟으로 바꾸기';
+/** 서버 끊김 섬 한 줄(로봇 탭 섬 · 다른 탭 작은 섬 같은 글 · W118 round 2b · W126) */
+export const SERVER_OFF = '서버 연결 끊김 · 다시 연결 중', SERVER_DENIED = '서버가 연결을 받지 않음';
 /** 핫스팟 안내 글(단추를 누르면 펼침 · 위 줄과 로봇 탭 섬이 같이 씀 · W123) */
 export const HotSteps = () => <><p>{HOT_TOP}</p><ol style={{ paddingLeft: '18px', marginTop: '6px' }}>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>서버 연결이 돌아오면 이 줄이 사라집니다.</li></ol></>;
 function HotBtn() {

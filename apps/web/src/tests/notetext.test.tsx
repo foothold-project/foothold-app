@@ -39,9 +39,10 @@ describe('알림 글 나눔', () => {
     // 제목 · 설명은 줄을 달리하고 나눈 자리 글은 보이지 않음
     expect(css).toMatch(/\.ap-note-x\{display:none\}/); expect(css).toMatch(/\.ap-note-b\{[^}]*display:block/);
   });
-  it('PC 토스트: 글만 든 카드(정지 결과 줄 · 안내)는 제목 + 설명으로', () => {
+  it('PC 섬 줄(W126): 글만 든 줄(정지 결과 줄 · 안내)은 제목 + 설명으로 · 아이콘은 섬 아이콘 하나', () => {
     act(() => root.render(<Toasts pc>{[<span key="s" data-stop-band data-persist>▲ K-01 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요.</span>]}</Toasts>));
-    const c = host.querySelector('.ap-toast')!;
+    const c = host.querySelector('[data-band] .isle .irow')!;
+    expect(c.querySelector(':scope > .iic')).toBeTruthy();
     expect(c.querySelector('[data-note-title]')!.textContent).toBe('K-01 정지 요청을 보내지 못했습니다.');
     expect(c.querySelector('[data-note-body]')!.textContent).toBe('현장에서 직접 멈추세요.');
     expect(c.querySelector('[data-note-tone="warn"]')).toBeTruthy();

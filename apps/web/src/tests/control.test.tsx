@@ -1678,7 +1678,7 @@ describe('관제 탭', () => {
     expect(simStop).toHaveBeenCalledTimes(1);
     expect(halt).toHaveBeenCalledTimes(10);
     expect($('[data-sim-stop-band]').textContent).toContain('정지 명령을 보낼 길이 없습니다');
-    expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.ap-toast')).not.toBeNull(); expect($('[data-sim-stop-band]')!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
+    expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.irow')).not.toBeNull(); expect($('[data-sim-stop-band]')!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
   });
   it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 «정지 요청됨»처럼 보이지 않는다', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
@@ -1735,7 +1735,7 @@ describe('관제 탭', () => {
     expect(b.textContent).toContain('K-05 정지 요청을 보내는 중입니다');
     expect(b.dataset.stopLost).toBeUndefined();
     expect(b.hasAttribute('data-persist')).toBe(false);   // 보내는 중은 지나가는 알림
-    const lostCards = $$('[data-band] [data-tone="warn"]');   // 끊긴 K-05 카드는 남김
+    const lostCards = $$('[data-band] .itx [data-tone="warn"]');   // 섬 줄(W126) 안의 알림 글(줄 틀 .irow 의 단계 표지는 뺌)   // 끊긴 K-05 카드는 남김
     expect(lostCards.length).toBeGreaterThan(0); expect(lostCards.every((x) => x.hasAttribute('data-persist'))).toBe(true);
   });
   it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 «정지 요청 뒤 로봇 연결이 끊겼습니다»', () => {

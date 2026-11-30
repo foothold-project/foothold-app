@@ -579,6 +579,14 @@
 .proto.light .u4 .isle .ihot{color:#5E6662}
 .u4 .isle .stopcard-ic{display:none}
 .u4 .isle .ibtn{flex:none;margin-left:8px;height:40px;padding:0 18px;border-radius:13px;border:0;background:#fff;color:#111;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+/* W126(mai 01:48 R35 알림 한 자리): App 머리줄 알림 줄(로봇 탭 섬 · 다른 탭 작은 섬)을 섬 줄로. 글 + 줄 끝 단추 · NoteText 아이콘은 섬 아이콘이 말함 */
+.u4 .isle [data-isle-line]{display:flex;flex-wrap:wrap;align-items:center;column-gap:8px;row-gap:6px}
+.u4 .isle [data-isle-line]>.ibtn{margin-left:0}
+.u4 .isle [data-isle-line]>.ibtn:first-of-type{margin-left:auto}
+.u4 .isle [data-isle-line]>.ihot{order:9;flex:1 0 100%}
+.u4 .isle .ap-note{display:block}
+.u4 .isle .ap-note-ic{display:none}
+.u4 .isle .ap-note-b{display:block;margin-top:2px;font-size:12.5px;font-weight:600;opacity:.72}
 .u4 .isle[data-u4-alert="pill"] .iic{width:28px;height:28px}
 .u4 .isle[data-u4-alert="pill"] .iic .ic{width:15px;height:15px}
 .u4 .isle[data-u4-alert="pill"] .itx{white-space:nowrap;font-size:14px}

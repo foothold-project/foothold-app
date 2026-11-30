@@ -67,9 +67,9 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     expect(w.of('hidden').map((m) => m.robot)).toEqual(['r7']);
     show();
     inIsle();
-    expect(isleSaid()).toContain(HIDDEN_WHY);
+    expect(isleSaid()).not.toContain(HIDDEN_WHY);   // 한 줄 · 설명 문장 없음(W126 · R35)
     expect(isle()!.getAttribute('data-tone')).toBe('warn');
-    expect(HIDDEN_STOP('K-03')).toBe('조종 화면을 벗어나 K-03을 그 자리에 세웠습니다');
+    expect(HIDDEN_STOP('K-03')).toBe('K-03 세움 · 화면 벗어남');
     expect(HIDDEN_WHY).toBe('앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.');
     expect(rt.left()).toEqual([]);   // 섬 · 종에 냈으면 띠 목록에서 뺌(다른 화면으로 가도 머리줄에 다시 뜨지 않음)
     act(() => { w.recv(lease('r7', PARK, 'L6')); });
@@ -112,9 +112,14 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     mount();
     act(() => { w.recv(lease('r7', PARK, 'L5')); push('r7', { latched: false, status: 'TELEOP' }); });
     hide(); act(() => { location.hash = '#/control'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); show();
-    expect(box.querySelector('[data-u4-alert]')).toBeNull();   // 섬이 없는 화면
+    expect(box.querySelector('[data-u4-alert]:not([data-app-isle])')).toBeNull();   // 로봇 화면 섬이 없는 화면 · 머리줄 아래 작은 섬(W126)
     const close = () => [...box.querySelectorAll<HTMLButtonElement>('[data-hidden-stop="r7"] button')].find((b) => b.textContent === '닫기')!;
     expect(close()).toBeTruthy();
+    // W126(R35): 옛 세 줄 빨간 상자 대신 작은 섬 한 줄 「Go2-7 세움 · 화면 벗어남」 · 설명은 마우스를 올리면(title)
+    const line = box.querySelector<HTMLElement>('[data-band] > .isle[data-app-isle] .irow[data-tone="stop"] [data-hidden-stop="r7"]')!;
+    expect(line.textContent!.replace(/닫기$/, '').trim()).toBe(`▲ ${HIDDEN_STOP('Go2-7')}`);
+    expect(line.title).toBe(HIDDEN_WHY); expect(line.textContent).not.toContain(HIDDEN_WHY);
+    expect(box.querySelector('.ap-toast, [data-toast]')).toBeNull();
     act(() => { close().click(); });
     expect(box.querySelector('[data-hidden-stop]')).toBeNull(); expect(rt.left()).toEqual([]);
     act(() => { w.recv(lease('r7', PARK, 'L6')); });   // 다시 조종 · 다시 숨김
@@ -135,7 +140,7 @@ describe('A3 화면을 떠남: 임무는 계속 · 직접 조종만 섬', () => 
     act(() => { w.recv(lease('r7', null)); });   // 서버: lease null → STOP (넘기지 않음)
     show();
     inIsle();
-    expect(isleSaid()).toContain(HIDDEN_RUN_WHY);
+    expect(isleSaid()).not.toContain(HIDDEN_RUN_WHY);   // 한 줄(W126)
     expect(HIDDEN_RUN_WHY).toBe('임무를 시작 · 재개 · 복귀하거나 손으로 조종한 직후라 임무가 도는지 확인하기 전에 떠나, 안전하게 세웠습니다. 조종권을 받고 재개를 누르면 이어 갑니다.');
     expect(EN[HIDDEN_RUN_WHY]).toBeTruthy();
     act(() => { w.recv(lease('r7', PARK, 'L6')); });

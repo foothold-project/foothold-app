@@ -992,7 +992,7 @@ describe('실시간 연결(05 §9)', () => {
     expect(w.of('ping').length).toBe(2);
     tick(250);
     expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
-    expect(band()).toContain('서버 연결이 끊겼습니다. 로봇 상태를 알 수 없습니다.');
+    expect(band()).toContain('서버 연결 끊김 · 다시 연결 중');   // 섬 한 줄과 같은 글(W126 · R35)
     expect($('[aria-label="내 로봇"]').textContent).toContain('상태 모름');
     expect(card('Go2-3').querySelector('button')!.textContent).toBe('보기만');
     expect(card('Go2-3').querySelector('[data-why]')!.textContent).toContain('서버 연결이 끊겨 조종할 수 없습니다');
@@ -1005,7 +1005,8 @@ describe('실시간 연결(05 §9)', () => {
     serve(KIM, 'r3', 'r7', 'r1');
     act(() => w.drop(4403));
     expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 거부');
-    expect(band()).toContain('서버가 실시간 연결을 거부했습니다(권한 없음)');
+    expect(band()).toContain('서버가 연결을 받지 않음');   // 한 줄(W126) · 까닭은 마우스를 올리면
+    expect($('[data-link-band]').title).toContain('서버가 실시간 연결을 거부했습니다(권한 없음)');
     tick(60_000);
     expect(FakeWS.all).toHaveLength(1);
     click(btn('다시 연결'));
@@ -1341,7 +1342,7 @@ describe('PR #12 검토 1차', () => {
     for (let i = 0; i < 6; i++) { act(() => FakeWS.last.drop(1006)); await settle(); tick(Math.min(10, 2 ** i) * 1000); }
     expect(FakeWS.all).toHaveLength(7);
     expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 끊김');
-    expect(band()).toContain('연결 재시도 중입니다');
+    expect(band()).toContain('서버 연결 끊김 · 다시 연결 중');
     expect(band()).not.toContain('거부');
   });
   it('[N1] REST 403 이면 영구 거부(다시 연결 안 함)', async () => {
@@ -4031,12 +4032,12 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(line()!.hasAttribute('data-persist')).toBe(true);
     tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
     expect(line()!.textContent).toContain('Go2-7 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.');
-    expect(line()!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(line()!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);
     act(() => push('r7', { speed: 0.6, latched: true, applied: [0.3, 0, 0] }));   // 잠금은 알렸지만 출력이 남음 = 남김(reviewer 46ae926e 낮음)
     expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
     expect(line()!.hasAttribute('data-persist')).toBe(true);
     tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
-    expect(line()!.closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+    expect(line()!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);
     act(() => push('r7', { speed: 0, latched: true, applied: [0, 0, 0] }));
     expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     expect(line()!.hasAttribute('data-persist')).toBe(false);
@@ -4892,12 +4893,12 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
       mount(phone, 'u-kim', hash); serve(KIM, 'r3', 'r7', 'r1');
       act(() => w.drop(1006)); tick(100);
       const band = $('[data-link-band]');
-      expect(band.textContent).toContain('로봇 상태를 알 수 없습니다');
+      expect(band.textContent).toContain('서버 연결 끊김 · 다시 연결 중');
       expect(band.textContent).not.toMatch(/\/\*|\*\//);
       expect(band.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
       tick(TOAST_MS + TOAST_LEAVE_MS);
       expect($('[data-link-band]')).not.toBeNull();
-      if (!phone) expect($('[data-link-band]').closest('.ap-toast')!.hasAttribute('data-hold')).toBe(true);
+      if (!phone) expect($('[data-link-band]').closest('.irow')!.hasAttribute('data-hold')).toBe(true);
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
