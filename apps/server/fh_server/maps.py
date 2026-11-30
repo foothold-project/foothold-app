@@ -67,7 +67,7 @@ def check_glb(data):
 
 def require_real_site(site, fail):
     if site.purpose == 'SIM':
-        fail(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 지도는 «지형 만들기» 저장으로만 만듭니다')
+        fail(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 지도는 지형 만들기에서 저장해야 만들어집니다')
 
 
 def ensure_space(root, required, fail):
@@ -316,7 +316,7 @@ def install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity,
         user = auth[0]
         authorize(user, 'O')
         if body.purpose == 'SIM':
-            fail(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 지도는 «지형 만들기» 저장으로만 만듭니다')
+            fail(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 지도는 지형 만들기에서 저장해야 만들어집니다')
         row = Site(org_id=user.org_id, name=body.name, purpose=body.purpose, region=body.region,
             scan_plan=body.scan_plan, sort_order=body.sort_order)
         db.add(row)

@@ -246,7 +246,7 @@ class Core:
             self._safety_log.emit('resume', 'sim_confirmed', _log_source(), stop_gen=self.stop_gen)
             self.ev('ok', 'STOP 해제 확인(시뮬) · 새 입력 전까지 0')
         elif d['stop_requested'] and not self.latch:      # 시뮬이 STOP 상태(리셋 뒤 등)면 앱도 잠근다
-            self._lock('robot_stop'); self.ev('warn', '시뮬이 STOP 상태 · «STOP 해제» 필요')
+            self._lock('robot_stop'); self.ev('warn', '시뮬이 STOP 상태 · STOP 해제가 필요합니다')
             self._safety_log.emit('relock', 'sim_stop_requested', _log_source(), stop_gen=self.stop_gen)
         return True
 
@@ -312,13 +312,13 @@ class Core:
         """조종권 · 앱 래치 · 시뮬이 STOP 을 확인한 상태에서만. 성공해도 시뮬 해제 확인 전까지 0.
         gen(«조종 시작» 확인 때 본 stop_gen)이 오면 지금 세대와 같을 때만 — 다르면 거부(재시도 0, 사람 재확인). None = 옛 클라이언트(따로 누르는 «STOP 해제», 그 순간의 사람 행동)"""
         why = ('조종권 없음' if cid != self.controller else '잠금 아님' if not self.latch
-               else '잠금 세대 다름 — 확인 뒤 새 STOP·잠금(다시 «조종 시작»)' if gen is not None and gen != self.stop_gen
+               else '잠금 세대 다름 · 확인 뒤 새 STOP·잠금(조종 시작을 다시 누르세요)' if gen is not None and gen != self.stop_gen
                else '리셋 처리 중' if self.reset_pending else '재개 확인 대기 중' if self.resume_pending
                else self.sim_block() or ('' if self.st['stop_requested'] else '시뮬 STOP 확인 전 — 잠시 뒤'))
         if why:
             diagnostic_reason = {
                 '조종권 없음': 'no_controller', '잠금 아님': 'not_latched',
-                '잠금 세대 다름 — 확인 뒤 새 STOP·잠금(다시 «조종 시작»)': 'generation_mismatch',
+                '잠금 세대 다름 · 확인 뒤 새 STOP·잠금(조종 시작을 다시 누르세요)': 'generation_mismatch',
                 '리셋 처리 중': 'reset_pending', '재개 확인 대기 중': 'resume_pending',
                 '시뮬 STOP 확인 전 — 잠시 뒤': 'sim_stop_unconfirmed',
                 '시뮬 상태 미수신': 'sim_unseen', '시뮬 상태 끊김': 'sim_stale',

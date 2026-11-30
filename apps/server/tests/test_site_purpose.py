@@ -38,7 +38,7 @@ def test_site_create_default_explicit_tree_and_immutable_purpose(maps):
     assert default.status_code == 201 and default.json()['purpose'] == 'REAL'
     sim = http.post(P + '/sites', headers=headers, json={'name': '시뮬 장소', 'purpose': 'SIM'})
     assert sim.status_code == 409 and sim.json()['error']['code'] == 'SIM_PLACE_BY_TERRAIN'
-    assert sim.json()['error']['message'] == '시뮬 지도는 «지형 만들기» 저장으로만 만듭니다'
+    assert sim.json()['error']['message'] == '시뮬 지도는 지형 만들기에서 저장해야 만들어집니다'
     assert http.post(P + '/sites', headers=headers, json={'name': '잘못된 장소', 'purpose': 'OTHER'}).status_code == 400
     path = P + '/sites/' + default.json()['id']
     assert http.patch(path, headers=headers, json={'name': '새 이름'}).json()['purpose'] == 'REAL'

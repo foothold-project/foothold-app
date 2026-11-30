@@ -65,7 +65,7 @@ SAFETY_CODES = {'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT', 'EXECUTOR_STALLED',
 from .audit import AuditQueue, FairAuditQueue, SourceArchiveFull
 
 
-SITTING_TEXT = '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.'
+SITTING_TEXT = '앉아 있어 앉은 자세에서 일어서기만 할 수 있습니다.'
 
 
 class BoundAgentHeaders(dict):
