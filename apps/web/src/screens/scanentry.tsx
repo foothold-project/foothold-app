@@ -15,7 +15,7 @@ export const SCAN_NO = '스캔할 실기 로봇이 없습니다.';
 export const scanOff = (r: Robot) => !r.online && r.unknown !== 'summary';
 /** 스캔에 고를 로봇(실기만): 연결되고 임무 없는 로봇 위 → 연결된 임무 중 → 연결 안 됨, 같은 칸이면 내 담당 먼저 */
 export const busyRun = (r: Robot) => !!r.run || r.status === 'RUNNING' || r.status === 'PAUSED';
-export const scanRobots = (u: User, robots: Robot[]) => robots.filter((r) => !r.sim)
+export const scanRobots = (u: User, robots: Robot[], demo = false) => robots.filter((r) => (demo ? !!r.sim && r.demo === true : !r.sim))   // demo = 데모 층(W132)
   .map((r) => [scanOff(r) ? 3 : busyRun(r) ? 1 : r.online ? 0 : 2, r.owner === u.id ? 0 : 1, r] as const)
   .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].name.localeCompare(b[2].name)).map((x) => x[2]);
 /** 로봇 한 줄 상태: 담당 · 연결 · 임무. 연결을 모르는 남의 로봇은 연결 글 없음('') */

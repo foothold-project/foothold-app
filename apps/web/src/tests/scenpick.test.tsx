@@ -95,7 +95,8 @@ describe('배정 화면 없음', () => {
     expect($('[data-building]')!.textContent).not.toContain('시나리오');
     expect($('[data-open-map]')).toBeNull();   // 판 없는 층(f1) = 고르기에 「지도 열기」 없음
     act(() => root?.unmount()); box.remove(); keptPlan.floor = 'f1'; await open('#/map');   // 이 층 화면은 앱이 기억한 층으로 바로 연다(다른 탭에서 돌아올 때와 같은 길)
-    expect($('[data-side="map"]')!.textContent).toBe('지도 요소 0');
+    expect($('[data-side="map"]')).toBeNull();   // W132(팀장 03:2x): 지도 없는 층은 「지도 요소 0 · 아직 지도가 없습니다」 창 없이 그 층 스캔 상태만
+    expect(box.textContent).not.toContain('이 층에는 아직 지도가 없습니다');
     expect($('[data-side="scen"]')).toBeNull();
     expect($('[data-plan]')).toBeNull();
     // 옛 기대(11-28 시안 u7_3): [data-to-sim] 「이 지도로 모의 실행」. W60(팀장 11/30 12:28): 이 단추를 지움

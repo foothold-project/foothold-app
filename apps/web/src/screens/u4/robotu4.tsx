@@ -705,7 +705,7 @@ export const VIEW_STOP_SENDING = '정지 요청을 보내는 중입니다.';
 const viewStopLine = (l: Parameters<typeof stopLine>[0]) => (l.stop?.phase === 'sending' ? { tone: 'warn' as const, text: VIEW_STOP_SENDING } : stopLine(l));
 function Viewed({ c, r, o, see }: { c: Ctx; r: Robot; o: Look; see: boolean }) {
   const l = useLive(r.id), stopPress = useStopPress(() => rt.stop(r.id));
-  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
+  return <Body c={c} r={r} d={{ l, s: l.state, mine: false, off: true, why: '', ready: false, voiceGate: () => ({ ready: false, gen: 0 }), zero: () => {}, stick: () => {}, stopPress, unlockAsk: () => {}, unlockState: null, refused: '', notes: <></>, stopLine: viewStopLine(l), take: () => {}, takeWhy: '', gait: { row: false, press: () => {}, scan: false, cur: l.state?.gait?.gait ?? null, avail: l.state?.gait?.available ?? null, msg: '' } }} can={false} see={see} o={o} />;   // 실기 보기는 조종 관문 없이(s20)
 }
 function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // D11 A: 담당 아닌 사람도 서버가 내 lease_id 를 주거나 내 요청이 진행 중이면 조종 조각을 붙인다(server_drive_allowed 는 기체 관문이라 보지 않음 · lead 07:32).
@@ -1115,7 +1115,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const borrower = r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN';
   // 같은 관문으로 「다시 시작」(일어서기) · Damping · 걷기 모드도 막음 · 정지 · 돌려주기는 그대로(Codex P2 0b3264b4 · 05 API 실기 조종 규칙)
   const lentWhy = (borrower && mine && !r.sim ? lentBlocked(r) : '') || adminGate;   // 허가로 쥔 사람 · 실기 관문 닫힘: 패널은 그대로, 까닭만 패널 안(lead 07:52)
-  const modeTap = () => (noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : openMode());
+  const modeTap = () => (d.gait.scan ? undefined : noGait ? say(NO_GAIT) : !mine ? say(MODE_NEED_DRIVE) : lentWhy ? say(lentWhy) : openMode());
   const noGait = !!d.gait.avail && !d.gait.avail.length;   // 쓸 수 있는 모드 빈 목록 = 바꾸기 꺼짐 · 까닭
   const sim = useSimLook()(r), demo = robotKind(r, useContext(Demo).has(r.id)) === 'demo', left = minutesLeft(s?.battery);
   const [stageView, setStageView] = useState<StageView>('front');   // 무대 시점: 기본 앞(팀장 11/30 17:24 「기본 시점은 앞」 · W95) · 뒤따라 보기는 고를 때만
@@ -1203,7 +1203,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [modeKey, setModeKey] = useState<number | null>(null);   // Shift + N 으로 연 창(시안 u4_7 「Shift + 3 을 눌렀습니다.」) · 칩으로 열면 null
   const openMode = (g?: GaitName, key: number | null = null) => { setModeAsk(g ?? d.gait.cur ?? GAITS[0].g); setModeKey(key); modeBind.open(); }, closeMode = () => { setModeAsk(null); modeBind.close(); };
   // 시안 u4_7: Shift+N 도 칩과 같은 확인 창을 그 모드를 고른 채 연다(창 없이 보내지 않음). 못 여는 때(조종권 없음 · 그 모드를 못 씀)는 원래 길(press)이 까닭을 알림
-  if (d.gaitAsk) d.gaitAsk.current = (g) => (!mine ? undefined : lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));   // 조종권 없음 = 섬 펼침 하나만(W109 · 아래 키 처리기)
+  if (d.gaitAsk) d.gaitAsk.current = (g) => (d.gait.scan || !mine ? undefined : lentWhy ? say(lentWhy) : mine && !noGait && (!d.gait.avail || d.gait.avail.includes(g)) ? openMode(g, GAITS.findIndex((x) => x.g === g) + 1 || null) : d.gait.press(g));   // 조종권 없음 = 섬 펼침 하나만(W109 · 아래 키 처리기)
   const [arm, setArm] = useState(-Infinity);   // 처음 = 아직 안 누름(0 이면 페이지 연 뒤 3 초 안 첫 누름이 바로 Damp · 폰 drive 와 같게)
   // Damping 단추가 보이는 조건 하나(정지 잠금 = 내 조종 · 연결 · latched, 그리고 엎드리지 않음). 이 값이 바뀌거나 칸을 바꾸면 한 번 누른 것을 버림 —
   // 다시 나타난 뒤 첫 누름은 안내만(검토 00:41 · 00:47: 정지 풀림 · 엎드림 · 조종권 잃음 · 끊김 모두 이 한 조건으로)
@@ -1609,7 +1609,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
       <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
       <span className="g dk st" data-cell="link">{IC_LINK}{linkMain}<small>{linkSub}</small></span>
-      <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
+      <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
       <span className="g dk st" data-cell="battery" data-empty={!batOn || undefined}>{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined}>{batMain}</span> : batMain}<small>{batSub}</small></span>
       <span className={`g dk st${tempCls}`} data-cell="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}{tempMain}<small>{tempSub}</small></span>

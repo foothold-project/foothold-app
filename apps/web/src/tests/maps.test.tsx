@@ -374,11 +374,12 @@ describe('지도 탭 — 보기', () => {
     expect($('[data-u7="u7_9_history"]')).toBeNull();
     expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
   });
-  it('승인 판이 없는 층 → «아직 지도가 없습니다»(그림 요청 없음)', async () => {
+  it('승인 판이 없는 층 → 그 층 스캔 상태(스캔 없음 = 「스캔 시작」 하나 · 빈 상태 글 없음 · W132 팀장 03:2x)(그림 요청 없음)', async () => {
     serve(signedIn(LEE));
     await open('#/map');
-    await click(floorBtn('2층'));
-    expect(card('지도 보기').textContent).toContain('이 층에 아직 지도가 없습니다지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다.');
+    await click(floorBtn('2층')); await flush();
+    expect(card('지도 보기').textContent).not.toContain('아직 지도가 없습니다');
+    expect(card('지도 보기').querySelector('[data-floor-scan]')).toBeTruthy();
     expect(img()).toBeNull();
   });
   it('그림을 못 받으면 칸 안 글 + 다시 불러오기(새 요청), STOP 은 그대로', async () => {

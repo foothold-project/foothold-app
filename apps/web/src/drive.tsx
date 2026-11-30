@@ -391,7 +391,7 @@ function Screen(c: Ctx) {
     !r.sim, (g) => askMode(g));   // 시트 단추 = 확인 창 · 실기 여부(시뮬 · 데모 = sim)
   // Shift+1~4 도 그 모드를 고른 확인 창부터(PC 로봇 탭 99a0c9c2 와 같은 규칙). 조종권이 없어도 모드 단추와 같은 확인 창(시안 u1_14 · mai 17:22 결정 3 · 바꾸기 = 조종권 요청 뒤).
   // 로봇이 쓸 수 있는 모드가 없거나 못 쓰는 모드면 원래 길(press)이 까닭을 알림
-  const gaitRef = useRef(gait.press); gaitRef.current = (g: GaitName) => (gait.avail?.length !== 0 && (!gait.avail || gait.avail.includes(g)) ? askMode(g) : gait.press(g));
+  const gaitRef = useRef(gait.press); gaitRef.current = (g: GaitName) => (gait.scan ? undefined : gait.avail?.length !== 0 && (!gait.avail || gait.avail.includes(g)) ? askMode(g) : gait.press(g));
 
   // 키보드(F-TO-05). 요청 창이 떠 있어도 방향키는 조종
   useEffect(() => {

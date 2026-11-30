@@ -2,10 +2,33 @@
 // PC 서버 경유 조종(serverdrive)과 폰 조종(drive «정책» 시트)이 같이 쓴다. 보내기는 rt.gait, 지금 모드 · 쓸 수 있는 모드 · 결과는 로봇이 보고한 state 로만.
 // 결과 SUCCEEDED 에서만 «바꿨습니다» · 서버 접수 · RUNNING 은 «바꾸는 중». 지금 서버는 GAIT_UNSUPPORTED(501)로 거절하므로 받은 척하지 않고 까닭 한 줄.
 // 움직이는 중 · 조종권 없음 · 잠금 · 바꾸는 중이면 보내지 않고 까닭. STOP 은 이 칸과 따로라 언제나 먼저(바꾸는 중에도 눌림)
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { api } from './api';
 import { rt, useLive } from './rt';
 import { en, langPref } from './lang';
 import type { GaitName } from '../../contracts/ts';
+
+// 스캔 중 걷기 모드 잠금(W132 · mai 03:06 · app-lx 03:08): 지도 스캔이 녹화 중 · 잠시 멈춤이면 모드 단추 회색 · 누름 = 아무것도 안 보냄 · 글 없음.
+// 스캔 시작 때 Classic 은 서버가 slam/start 안에서 바꿈(화면은 걸음 바꾸기를 따로 부르지 않음). 값 = 스캔 화면 · 데모 재생이 알려 주는 것 + 조종 중이면 GET slam 3 초마다(실기)
+export const SCAN_LIVE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
+const scanning = new Map<string, boolean>(), scanSubs = new Set<() => void>();
+export const setScanning = (id: string, on: boolean) => { if ((scanning.get(id) ?? false) === on) return; scanning.set(id, on); scanSubs.forEach((f) => f()); };
+const scanSub = (f: () => void) => { scanSubs.add(f); return () => { scanSubs.delete(f); }; };
+/** 이 로봇이 지금 스캔 중(녹화 · 잠시 멈춤). poll = 서버에 직접 물음(조종 중인 실기만) */
+export function useScanning(id: string, poll: boolean) {
+  const on = useSyncExternalStore(scanSub, () => scanning.get(id) ?? false);
+  useEffect(() => {
+    if (!poll || !id) return;
+    const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
+    const go = async () => {
+      try { const x = await api.slam(id, ac.signal); if (!ac.signal.aborted) setScanning(id, !!x && SCAN_LIVE.has(x.status)); } catch { /* 모르면 그대로(막지도 풀지도 않음) */ }
+      if (!ac.signal.aborted) t = setTimeout(go, 3000);
+    };
+    go();
+    return () => { ac.abort(); clearTimeout(t); };
+  }, [id, poll]);
+  return on;
+}
 
 export const GAITS = [
   { g: 'classic', name: 'Classic', n: 1 }, { g: 'sport', name: 'Sports', n: 2 }, { g: 'start', name: 'START', n: 3 }, { g: 'ame2', name: 'AME-2', n: 4 },
@@ -63,7 +86,7 @@ const LOST = '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었
 /** moving = 지금 입력이 0 이 아님(누른 키 · 단추 · 스틱, 로봇이 적용 중인 명령). 돌려주는 press 는 단추 · 단축키가 같이 쓴다.
  *  confirm = 칸 단추를 누르면 바로 보내지 않고 부르는 쪽 확인 창을 연다(폰 조종 시안 u1_14 · 확인 뒤 press). 없으면 바로 press(PC) */
 export function useGait(id: string, moving: () => boolean, real: boolean, confirm?: (g: GaitName) => void) {
-  const l = useLive(id), s = l.state, link = rt.link().at, mine = !!l.lease;
+  const l = useLive(id), s = l.state, link = rt.link().at, mine = !!l.lease, scan = useScanning(id, mine && real);
   const cur = s?.gait?.gait ?? null, avail = s?.gait?.available ?? null, res = s?.gait_result ?? null;
   // ask = 내가 보낸 바꾸기(결과까지), rid = 보낸 메시지 id(결과 gait_result.request_id 와 짝)
   const [ask, setAsk] = useState<{ g: GaitName; rid: string } | null>(null), [msg, setMsg] = useState('');
@@ -81,6 +104,7 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     : off(g) ? `${NAME[g]}: 이 로봇에서 지금 쓸 수 없는 모드입니다.`
     : cur === g ? `이미 ${NAME[g]} 모드입니다.` : '';
   const press = (g: GaitName) => {
+    if (scan) return;   // 스캔 중 = 아무것도 안 보냄 · 글 없음
     const no = block(g);
     if (no) return setMsg(no);
     setMsg('');
@@ -102,10 +126,10 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
   const offs = avail ? GAITS.filter((x) => off(x.g)).map((x) => x.name) : [];
   const row = mine && <div className="fh-row gait-row" role="group" aria-label="걷기 모드" data-gait-row>
     <span className="lbl">걷기 모드 · 지금 {(() => { const g = gaitShown(s); return g ? NAME[g] : GAIT_UNKNOWN; })()}</span>
-    {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask}
-      onClick={() => (confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
+    {GAITS.map((x) => <button key={x.g} type="button" className="btn" data-gait={x.g} aria-pressed={cur === x.g} aria-disabled={off(x.g) || !!ask || scan}
+      onClick={() => (scan ? undefined : confirm ? confirm(x.g) : press(x.g))}>{x.name}<small className="mono">Shift+{x.n}</small></button>)}
     {offs.length > 0 && <span className="lbl" data-gait-off style={{ flexBasis: '100%' }}>{offs.join(' · ')}: 이 로봇에서 지금 쓸 수 없음</span>}
     {(ask || msg) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-gait-msg>{ask ? busy : msg}</span>}
   </div>;
-  return { row, press, cur, avail, msg: ask ? busy : msg };
+  return { row, press, cur, avail, scan, msg: ask ? busy : msg };
 }
