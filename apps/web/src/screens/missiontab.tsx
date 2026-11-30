@@ -18,7 +18,8 @@ import './missiontab.css';
 
 /** 고른 임무 id · 옛 주소(#/mission/<id> · ?scenario_id=)면 App 이 넣고, 목록에서 고르면 탭이 넣는다(다른 탭에 갔다 와도 그대로) */
 /** sel = 고른 임무 · rehearse = 지도 탭 「이 지도로 모의 실행」 이 넘긴 층(임무 탭이 열리면 그 층 임무로 바로 모의 실행 · 한 번 쓰고 비움, 시안 u7_3 → u6_6) */
-import { keptMission } from './keep';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
+import { keptMission } from './keep';
+import { oldScenario } from '../menu';   // 11-29 keep.ts 로(App 이 이 화면 없이 쓰게)
 import { KIND_NAME, robotKind } from '../fleetorder';
 export { keptMission };
 /** 걷기 모드 넷(화면 이름 → 계약 값). 예상 · 일정 본문에만 쓰고 로봇에는 보내지 않는다(#525 전) */
@@ -284,7 +285,11 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
   const nowM = hm(now.toISOString());
   const [[start, end], setTimes] = useState(firstTimes), past = start < nowM, ok = start < end && !past;
-  const [rid, setRid] = useState(() => { const k = keptMission.robot; keptMission.robot = ''; return k; }), [gait, setGait] = useState<Gait | ''>('');   // 로봇 탭에서 넘긴 로봇이 골라진 채로(한 번 쓰고 비움)
+  // 로봇 탭에서 넘긴 로봇이 골라진 채로(mai 20:19). 고른 로봇은 keptMission.robot 에 두고 임무 탭을 떠날 때만 비움(GATE 3d2468c3):
+  //  로봇 탭 go('missions') 뒤 hashchange 가 임무 탭을 한 번 더 그려(App mapN) 처음 그리기에서 비우면 두 번째 그리기는 빈 값이었음
+  const [rid, setRid0] = useState(() => keptMission.robot), [gait, setGait] = useState<Gait | ''>('');
+  const setRid = (id: string) => { keptMission.robot = id; setRid0(id); };
+  useEffect(() => () => { if (oldScenario(location.hash) == null) keptMission.robot = ''; }, []);   // 다른 탭으로 감 = 비움 · 임무 탭 안 다시 그리기 = 남김
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
   const [estAt, setEstAt] = useState<{ key: string; e: Estimate | null; err: string } | null>(null);
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [dayErr, setDayErr] = useState(''), [dn, setDn] = useState(0);

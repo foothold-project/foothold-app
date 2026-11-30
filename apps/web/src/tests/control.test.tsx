@@ -1253,6 +1253,22 @@ describe('관제 탭', () => {
     expect($('.u5 .mini')!.dataset.miniTop).toBeUndefined(); expect($('.u5 .mini [data-mini-img]')!.getAttribute('src')).toBe(api.imageUrl('other'));   // 현장 꼴이 아닌 등록 판만 W52 판 그림
     expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k4']);
   });
+  it.each(['real', 'demo', 'sim'] as const)('작은 지도 등록 판 그림 = 실기 로봇일 때만(mai 20:45 · GATE 3d2468c3): 같은 비현장 판 위 데모 · 시뮬 = 3D Top 바탕 · 그 점 · 경로 없음 (%s)', async (kind) => {
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'other' ? { width: 3200, height: 2000, resolution: 0.2857, origin: [-7.1, -565.7, 0] } : {}) } as never));
+    const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
+    const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, ...(kind === 'sim' ? { sim: true } : kind === 'demo' ? { demo: true } : {}) } : r));
+    mount('u-kim', R); feed(R, { k1: at('other') });
+    await act(async () => {}); await act(async () => {});
+    act(() => { tile('k1').click(); }); await act(async () => {}); await act(async () => {});
+    const mini = $('.u5 .mini');
+    if (kind === 'real') {
+      expect(mini.getAttribute('data-mini-board')).toBe('other'); expect(mini.dataset.miniTop).toBeUndefined();
+      expect($('.u5 .mini [data-mini-img]').getAttribute('src')).toBe(api.imageUrl('other')); expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k1']);
+    } else {
+      expect(mini.dataset.miniTop).toBe('true'); expect(box.querySelector('.u5 .mini [data-mini-img]')).toBeNull();
+      expect($$('.u5 .mini .dotm')).toHaveLength(0); expect($$('.u5 .mini [data-mini-route]')).toHaveLength(0);   // Top 에 자리가 없는 판 = 점 · 경로를 그리지 않음
+    }
+  });
   it('작은 지도 점(W52 · W103): 데모 현장 승인 판 · 실기 현장 판이 같은 꼴이면 같은 자리(3D Top 그림 위 · 시안 변환 25 + u·3.5 × 0.125)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [

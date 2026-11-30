@@ -151,7 +151,7 @@ async function mount(hash: string, who = 'u-kim', robots = ROBOTS) {
   await flush(); await flush();
 }
 afterEach(() => { previewLen = 3; runStarts = {}; });
-afterEach(() => { assignReply = async (b) => new Response(JSON.stringify({ id: `new-${b.robot_id}`, robot_id: b.robot_id, scenario_id: b.scenario_id, scenario_version: b.scenario_version, status: 'ACTIVE' }), { status: 201, headers: { 'Content-Type': 'application/json' } }); act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); keptMission.sel = ''; fresh(); leaving.ask = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
+afterEach(() => { assignReply = async (b) => new Response(JSON.stringify({ id: `new-${b.robot_id}`, robot_id: b.robot_id, scenario_id: b.scenario_id, scenario_version: b.scenario_version, status: 'ACTIVE' }), { status: 201, headers: { 'Content-Type': 'application/json' } }); act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); keptMission.sel = ''; keptMission.robot = ''; fresh(); leaving.ask = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); localStorage.clear(); });
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const last = <T,>(l: T[]) => l[l.length - 1];
@@ -548,17 +548,25 @@ describe('임무 탭(W2)', () => {
     expect(rt.left()).toEqual([]);
     expect(document.querySelector('[data-hidden-stop]')).toBeNull();
   });
-  it('로봇 탭 대기 로봇 「임무 등록」(keptMission.robot) = 일정 칸에 그 로봇이 골라진 채로 · 한 번 쓰고 비움 (mai 20:19 · 팀장 18:59)', async () => {
+  /** 로봇 탭 go('missions') 뒤 오는 hashchange = App 이 임무 탭을 한 번 더 그림(mapN · GATE 3d2468c3 에서 넘긴 로봇이 빠진 까닭) */
+  const hashAgain = (h: string) => act(() => { location.hash = h; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+  it('로봇 탭 대기 로봇 「임무 등록」(keptMission.robot) = 일정 칸에 그 로봇이 골라진 채로 · 뒤이은 hashchange 로 다시 그려도 남음 · 임무 탭을 떠나면 비움 (mai 20:19 · GATE 3d2468c3)', async () => {
     keptMission.robot = 'r1';
     await mount('#/missions');
     expect($('[data-robot="r1"]')!.getAttribute('aria-pressed')).toBe('true');
+    hashAgain('#/missions'); await flush(); await flush();
+    expect($('[data-robot="r1"]')!.getAttribute('aria-pressed')).toBe('true');
+    hashAgain('#/fleet'); await flush();
     expect(keptMission.robot).toBe('');
   });
-  it('로봇 탭 「시뮬 돌리기」 로 넘긴 시뮬 로봇 = 모의 실행 로봇', async () => {
-    keptMission.robot = 'r2';
-    await mount('#/missions');
+  it('로봇 탭 「시뮬 돌리기」 로 넘긴 시뮬 로봇 = 모의 실행 로봇 · 목록 첫 시뮬이 아니어도 · 다시 그려도 (GATE 3d2468c3)', async () => {
+    const R = [...ROBOTS, { id: 'r4', name: '시뮬 K-08', owner: 'u-lee', ownerName: '이OO', battery: null, online: true, seenAt: '14:00:00', status: 'IDLE', sim: true } as Robot];
+    srv.avail = [...srv.avail, AV('r4', '시뮬 K-08', 'FREE', null, { sim: true })];
+    keptMission.robot = 'r4';
+    await mount('#/missions', 'u-kim', R);
+    hashAgain('#/missions'); await flush(); await flush();
     await click($('[data-rehearse]')); await flush();
-    expect($('[data-progress]')!.getAttribute('data-progress')).toBe('r2');
+    expect($('[data-progress]')!.getAttribute('data-progress')).toBe('r4');
   });
   it('시안 u6_6 모의 실행: 위 띠에 배속 · 배속 칸 고른 값과 같음 · 아래 진행 칸에 일정 시작 ~ 끝 시간 눈금 넷', async () => {
     await mount('#/missions');
