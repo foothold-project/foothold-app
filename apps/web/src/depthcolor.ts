@@ -80,7 +80,9 @@ function boxMask(src: Float32Array, w: number, h: number, r: number) {
 /** 작은 구멍 문턱: 이어진 모름 칸 수가 그림 넓이의 이 비율(최소 24 칸) 이하면 작은 구멍 = 이웃 값으로 메움. 큰 빈 곳(가장자리 · 먼 바깥)은 모름 그대로 */
 export const HOLE_FRAC = 0.006;
 /** 모름 칸 메우기 반복 수(한 번에 한 칸씩 안으로) · 테두리 깃털 반지름 */
-const FILL_PASS = 10, FEATHER = 2;
+const FILL_PASS = 10;
+/** 모름 테두리 깃털 반지름(받은 그림 px · 두 번 상자 평균): 폭 56 px 마다 1(160 → 3 · 320 → 6) · 화면에서 대략 12 ~ 24 px 에 걸쳐 녹음 */
+export const featherOf = (w: number) => Math.max(2, Math.round(w / 56));
 
 /** 받은 깊이 그림(TURBO) → 메우고 고르게 한 거리 비율 판.
  *  ① 작은 모름 구멍(HOLE_FRAC)은 바깥에서 안으로 이웃 평균을 반복해 메움 ② 큰 빈 곳 테두리도 몇 칸 이웃 값으로 넓혀 색을 둠(깃털 자리)
@@ -113,35 +115,38 @@ export function depthField(img: Img): DepthField {
     }
     cur = next; if (!changed) break;
   }
-  return { t: blur(blur(cur, w, h, 2), w, h, 2), raw, a: boxMask(boxMask(known, w, h, FEATHER), w, h, FEATHER), w, h };
+  return { t: blur(blur(cur, w, h, 2), w, h, 2), raw, a: boxMask(boxMask(known, w, h, featherOf(w)), w, h, featherOf(w)), w, h };
 }
 
-/** 겹쳐 보기: 이 거리(m) 안의 가까운 것만 칠함 · 가까울수록 진하게(최대 OVER_MAX) · 그 밖 · 모름은 투명(카메라 그대로) */
-export const OVER_NEAR_M = 1.5, OVER_MAX = 170;
-/** 보이기 a → 투명도 비율(모름 테두리 깃털: 0.15 아래 0 · 0.85 위 1) */
-/** 깊이 경계: 이웃 칸 거리 비율 차이(가로 + 세로)가 이것보다 크면 윤곽 */
-const EDGE_T = 0.03;
-const vis = (a: number) => Math.min(1, Math.max(0, (a - 0.15) / 0.7));
+/** 겹쳐 보기(리더 14:18 「카메라가 또렷이 보이게」): OVER_NEAR_M(1.5 m) 에서 0 → OVER_FULL_M(0.3 m) 에서 최대 OVER_MAX(0.38 × 255) 로 부드럽게(smoothstep).
+ *  색은 한 가지 따뜻한 주황(OVER_RGB · 거리마다 색을 바꾸면 테두리에 분홍 띠) · 그 밖 · 모름은 투명도 0.
+ *  OVER_LINE_M(0.5 m) 를 지나는 자리에 가는 밝은 선(가까운 장애물 줄) */
+export const OVER_NEAR_M = 1.5, OVER_FULL_M = 0.3, OVER_MAX = 97, OVER_LINE_M = 0.5, OVER_LINE_A = 210;
+const OVER_RGB = [255, 176, 96] as const, LINE_RGB = [255, 236, 210] as const;
+/** 보이기 a → 투명도 비율(모름 테두리 깃털: 0.1 아래 0 · 0.9 위 1 · smoothstep) */
+const vis = (a: number) => { const x = Math.min(1, Math.max(0, (a - 0.1) / 0.8)); return x * x * (3 - 2 * x); };
+const ease = (x: number) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 - 2 * k); };
 
 /** 색 자리: 거리를 로그로 펴서(가까운 0.2 ~ 1 m 에 색 폭을 더 줌 · 엎드린 로봇이 보는 바닥도 한 색으로 뭉치지 않게) 0 ~ 1. ratio = 멂 / 가까움(5 / 0.2 = 25) */
 export const shade = (t: number, ratio: number) => (ratio > 1 ? Math.log(1 + Math.min(1, Math.max(0, t)) * (ratio - 1)) / Math.log(ratio) : Math.min(1, Math.max(0, t)));
 /** 거리 비율 판 → RGBA(그 자리에 씀). range = 받은 [가까움, 멂] m.
- *  깊이만: 색 · 투명도 = 보이기(a). 겹쳐 보기(over): OVER_NEAR_M 안만 (1 - d / OVER_NEAR_M) 로 진하게, 그 밖 0 */
+ *  깊이만: 색 · 투명도 = 보이기(a). 겹쳐 보기(over): 위 OVER_* 규칙 · 테두리는 보이기(a)로 투명 쪽으로만 녹음(색은 그대로) */
 export function paint(f: DepthField, out: Uint8ClampedArray, over = false, [lo, hi]: [number, number] = [0, 1]) {
-  const { t, a, w, h } = f, ratio = lo > 0 ? hi / lo : 1;
+  const { t, a, w, h } = f, ratio = lo > 0 ? hi / lo : 1, mOf = (v: number) => lo + Math.min(1, Math.max(0, v)) * (hi - lo);
   for (let i = 0; i < w * h; i++) {
     const o = i * 4, v = t[i], al = vis(a[i]);
     if (v !== v || al <= 0) { out[o] = UNKNOWN_RGBA[0]; out[o + 1] = UNKNOWN_RGBA[1]; out[o + 2] = UNKNOWN_RGBA[2]; out[o + 3] = UNKNOWN_RGBA[3]; continue; }
-    const k = Math.round(shade(v, ratio) * 255) * 3;
-    out[o] = LUT[k]; out[o + 1] = LUT[k + 1]; out[o + 2] = LUT[k + 2];
-    if (!over) { out[o + 3] = Math.round(255 * al); continue; }
-    const m = lo + Math.min(1, Math.max(0, v)) * (hi - lo), near = m >= OVER_NEAR_M ? 0 : Math.min(1, (OVER_NEAR_M - m) / Math.max(0.01, OVER_NEAR_M - lo));
-    let av = OVER_MAX * near ** 0.8 * al;
-    if (near > 0) {   // 가까운 것의 깊이 경계선: 이웃 거리 차가 크면 밝고 진하게(윤곽)
-      const x = i % w, y = (i / w) | 0, g = (x > 0 && x < w - 1 ? Math.abs(t[i + 1] - t[i - 1]) : 0) + (y > 0 && y < h - 1 ? Math.abs(t[i + w] - t[i - w]) : 0);
-      if (g > EDGE_T) { av = Math.min(235, av + 80 * near); out[o] = Math.min(255, out[o] + 50); out[o + 1] = Math.min(255, out[o + 1] + 50); out[o + 2] = Math.min(255, out[o + 2] + 50); }
+    if (!over) {
+      const k = Math.round(shade(v, ratio) * 255) * 3;
+      out[o] = LUT[k]; out[o + 1] = LUT[k + 1]; out[o + 2] = LUT[k + 2]; out[o + 3] = Math.round(255 * al); continue;
     }
-    out[o + 3] = Math.round(av);
+    const m = mOf(v), x = i % w, y = (i / w) | 0;
+    // 0.5 m 선: 오른쪽 · 아래 이웃과 0.5 m 를 사이에 두면
+    const r = x < w - 1 ? t[i + 1] : NaN, d = y < h - 1 ? t[i + w] : NaN;
+    const line = (r === r && (m - OVER_LINE_M) * (mOf(r) - OVER_LINE_M) < 0) || (d === d && (m - OVER_LINE_M) * (mOf(d) - OVER_LINE_M) < 0);
+    if (line) { out[o] = LINE_RGB[0]; out[o + 1] = LINE_RGB[1]; out[o + 2] = LINE_RGB[2]; out[o + 3] = Math.round(OVER_LINE_A * al); continue; }
+    out[o] = OVER_RGB[0]; out[o + 1] = OVER_RGB[1]; out[o + 2] = OVER_RGB[2];
+    out[o + 3] = Math.round(OVER_MAX * ease((OVER_NEAR_M - m) / (OVER_NEAR_M - OVER_FULL_M)) * al);
   }
   return out;
 }
