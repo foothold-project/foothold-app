@@ -227,6 +227,18 @@ private:
     Tick session_{};
 };
 
+// AME-2 joint targets cut by the runner's ±1.6 rad envelope around the default pose (joint_targets).
+// The contract has no such clip (targetClip 100 in the sim and the vector tests); the live runner keeps
+// START's envelope (mai 12/01 00:56) and counts each adopted step's clipped joints, in the trace "target"
+// joint order: `total` since the runner started, `last_second` over the last 50 adopted AME-2 steps
+// (1 s at 50 Hz; cleared when an AME-2 session starts).
+struct ClipCount {
+    std::array<std::uint64_t, 12> total{};
+    std::array<std::uint32_t, 12> last_second{};
+};
+// The joints whose bounded target differs from the unbounded one, as a 12-bit mask (bit i = joint i).
+std::uint16_t clipped_joints(const Joints& action);
+
 struct MapStatus {
     bool automatic = false;
     MapMode map = MapMode::off;
@@ -269,6 +281,7 @@ public:
     // The AME-2 command [x, y, sin e, cos e] of the last step and whether it came from an app goal.
     const ame2::Cmds& ame2_command() const { return ame2_cmds_; }
     bool ame2_goal_active() const { return goal_.has_value(); }
+    const ClipCount& ame2_clips() const { return ame2_clips_; }
 
 private:
     const char* ame2_unready(Tick now) const;
@@ -308,6 +321,9 @@ private:
     };
     std::optional<Goal> goal_;
     ame2::Cmds ame2_cmds_{0, 0, 0, 1};
+    ClipCount ame2_clips_;
+    std::array<std::uint16_t, 50> ame2_clip_ring_{};
+    std::size_t ame2_clip_at_ = 0;
     bool ame2_pending_ = false, ame2_reset_ = false, ame2_neutral_ = true, up_latched_ = false;
     std::uint64_t ame2_frame_seq_ = 0;
     std::mt19937 ame2_rng_{0xa3e2};

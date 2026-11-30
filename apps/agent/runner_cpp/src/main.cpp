@@ -412,14 +412,15 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         }
         if (now >= next_status) {
             trace.status(now, runner.phase(), runner.commands(), writes(), policy_period, control_period, resyncs, state.battery,
-                         runner.map_status(now));
+                         runner.map_status(now), ame2 ? std::optional<ClipCount>(runner.ame2_clips()) : std::nullopt);
             next_status = now + status_interval;
         }
     }
 
     const auto finished = std::chrono::steady_clock::now();
     trace.status(finished, runner.phase(), runner.commands(), writes(),
-                 policy_period, control_period, resyncs, state.battery, runner.map_status(finished));
+                 policy_period, control_period, resyncs, state.battery, runner.map_status(finished),
+                 ame2 ? std::optional<ClipCount>(runner.ame2_clips()) : std::nullopt);
     trace.close();
     if (control_failure) std::rethrow_exception(control_failure);
     if (runner.phase() != Phase::high || (config.benchmark && policy_period.count == 0)) return 1;

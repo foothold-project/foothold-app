@@ -40,6 +40,7 @@ struct Row {
     std::uint64_t commands, writes, n_policy, n_control, late_policy, late_control, resyncs;
     double p99_policy, max_policy, recent_p99, recent_max, p99_control, max_control;
     MapStatus map;
+    std::optional<ClipCount> clips;
 };
 
 template<class Range>
@@ -370,6 +371,13 @@ struct Trace::Impl {
                 status << ',';
                 map_json(status, row.map);
             }
+            if (row.clips) {
+                // AME-2 targets cut by the ±1.6 rad envelope, per joint (trace "target" order).
+                status << ",\"ame2_clip_count\":";
+                array(status, row.clips->total);
+                status << ",\"ame2_clip_1s\":";
+                array(status, row.clips->last_second);
+            }
             status << "}\n";
             const auto message = status.str();
             std::cout << message << std::flush;
@@ -492,10 +500,12 @@ void Trace::sample(const Sample& sample) {
 
 void Trace::status(Tick now, Phase phase, std::uint64_t commands, std::uint64_t writes,
                    const PeriodStats& policy, const PeriodStats& control, std::uint64_t resyncs,
-                   const std::optional<Battery>& battery, const MapStatus& map) {
+                   const std::optional<Battery>& battery, const MapStatus& map,
+                   const std::optional<ClipCount>& ame2_clips) {
     Row row{};
     row.kind = Kind::status;
     row.map = map;
+    row.clips = ame2_clips;
     row.time = now;
     row.phase = phase;
     row.state.battery = battery;

@@ -86,3 +86,5 @@ Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·�
 `--ame2 DIR` 는 `ame2-m20000.onnx` · `ame2-m20000_mapper.onnx` (PR #955, sha256 계약 확인) 를 올린다. 리모컨 아래+Start 로 순정 · 감쇠에서 서서 AME-2 로 걷고, START 로 걷는 중이면 멈춰 있을 때 (넘김과 같은 1 초 규칙) AME-2 로 바꾼다. 위+Start 는 거꾸로. 정책 한 걸음마다 이력 20 줄 · 막대 → 목표 (ame2Joystick) 또는 앱 목표점 (ame2WorldGoal) · 융합 지도 읽기 · 정책을 감각 스레드에서 돌리고, 새 지도 장이 오면 매퍼와 융합을 먼저 한다. 계약은 `/home/jay/data/foothold/ame2-orin-vectors-1130/src/CONTRACT.md`. 목표각은 기본각 + 0.25 a 를 START 와 같은 ±1.6 rad 테두리 안에서 쓴다 (계약의 «자르기 없음» 과 다른 점).
 
 몸 자세 (odom x · y · z · yaw) 와 L2 + D435i 점으로 만든 66 × 48 지도 장이 있어야 걷는다. 실행기는 아직 둘을 받는 길이 없어서 live 에서는 `AME2_UNAVAILABLE no_map_source` 로 거부한다. `--benchmark --ame2 DIR --ame2-benchmark` 는 평지 합성 장 (10 Hz) 으로 아래+Start 를 눌러 송신 없이 돈다 (ctest `runner_ame2_dry_run`). 정책 중 지도나 자세가 끊기면 (자세 100 ms · 장 300 ms) START 의 깊이 끊김과 같이 앉아 순정으로 돌아간다.
+
+목표각 자르기 횟수: AME-2 정책 중 ±1.6 rad 테두리에 걸린 관절을 상태 줄에 `ame2_clip_count` (실행기가 뜬 뒤 누적, 관절 12 개, trace `target` 순서) 와 `ame2_clip_1s` (마지막 AME-2 정책 50 걸음 = 1 초) 로 남긴다 (`--ame2` 일 때만). 시뮬 · 계약 대조는 자르기 없음 그대로다 (mai 12/01 00:56).
