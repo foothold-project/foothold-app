@@ -178,7 +178,7 @@ export function fitShift(box: { w: number; h: number }, me: readonly [number, nu
 /** 작은 지도 다른 로봇 이름표 자리(W15 B · 11/30 K-02 「조종 중」 이 K-06 내 위치 표시를 덮음). 글 폭은 15 px 굵은 글 추정(한글 15 · 그 밖 9 · 빈칸 5).
  *  자리 차례: 전체 글(이름 · 상태) 점 오른쪽 → 왼쪽 → 아래 → 위, 그다음 이름만 같은 차례. 내 위치(반지름 66 원 = 시야 부채꼴까지) · 다른 점 · 앞에 놓은 이름표와
  *  겹치지 않고 보이는 칸(view · 지도 좌표) 안인 첫 자리 · 칸 안 자리가 없으면 겹치지 않는 첫 자리 · 다 겹치면 오른쪽 이름만 */
-export type OtherLabel = { text: string; at: 'right' | 'left' | 'below' | 'above' };
+export type OtherLabel = { text: string; at: 'right' | 'left' | 'below' | 'above'; dx?: number; dy?: number };
 export function otherLabels(items: { id: string; x: number; y: number; name: string; word: string }[], me: readonly [number, number] | null, view?: readonly [number, number, number, number], avoid: readonly (readonly [number, number, number, number])[] = []) {
   const tw = (t: string) => [...t].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
   type Box = [number, number, number, number];
@@ -189,14 +189,30 @@ export function otherLabels(items: { id: string; x: number; y: number; name: str
     const dots = items.filter((d) => d.id !== o.id).map((d): Box => [d.x - 9, d.y - 9, d.x + 9, d.y + 9]);
     const full = o.word ? `${o.name} · ${o.word}` : o.name, ats: OtherLabel['at'][] = ['right', 'left', 'below', 'above'];
     const tries: OtherLabel[] = [...ats.map((at) => ({ text: full, at })), ...ats.map((at) => ({ text: o.name, at }))];
-    const box = (l: OtherLabel): Box => { const w = tw(l.text);
+    const box0 = (l: OtherLabel): Box => { const w = tw(l.text);
       return l.at === 'right' ? [o.x + 16, o.y - 12, o.x + 16 + w, o.y + 6] : l.at === 'left' ? [o.x - 16 - w, o.y - 12, o.x - 16, o.y + 6]
         : l.at === 'below' ? [o.x - w / 2, o.y + 12, o.x + w / 2, o.y + 30] : [o.x - w / 2, o.y - 30, o.x + w / 2, o.y - 12]; };
+    const box = (l: OtherLabel): Box => { const q = box0(l), dx = l.dx ?? 0, dy = l.dy ?? 0; return [q[0] + dx, q[1] + dy, q[2] + dx, q[3] + dy]; };
     const free = (l: OtherLabel) => { const q = box(l); return !hitMe(q) && !dots.some((k) => hitBox(q, k)) && !put.some((k) => hitBox(q, k)) && !avoid.some((k) => hitBox(q, k as Box)); };
     const inside = (l: OtherLabel) => { if (!view) return true; const q = box(l); return q[0] >= view[0] && q[1] >= view[1] && q[2] <= view[2] && q[3] <= view[3]; };
     // 칸 안 빈 자리가 없으면: 칸 안에서 다른 글(이름표 · 칸 이름)과는 겹치지 않는 자리, 이름만 먼저(점 · 내 위치 원 위는 허용 · 칸 밖으로 잘려 안 보이는 것보다 나음 · W37)
     const soft = (l: OtherLabel) => { const q = box(l); return inside(l) && !put.some((k) => hitBox(q, k)) && !avoid.some((k) => hitBox(q, k as Box)); };
-    const pick = tries.find((l) => free(l) && inside(l)) ?? (avoid.length ? [...tries.slice(4), ...tries.slice(0, 4)].find(soft) : undefined) ?? tries.find(free) ?? tries[4];
+    // 작은 칸(avoid 있음)에서 점이 칸 안이면 이름표도 칸 안 · 칸 이름과 안 겹침(GATE 1bacf9f4 · OWNER-0243 19 · SPEC R06): 네 자리를 칸 끝으로 당기고(clamp) 칸 이름에 걸리면 그 아래 · 오른쪽으로 민 자리까지 후보.
+    //  차례: 빈 자리 → 다른 이름표와 안 겹침(점 · 내 위치 원 위 허용) → 다른 이름표와 겹침도 허용. 칸 이름 위 · 칸 밖은 끝까지 안 씀. 점이 칸 밖이면 예전 규칙
+    const dotIn = !!view && o.x >= view[0] && o.x <= view[2] && o.y >= view[1] && o.y <= view[3];
+    const fit = (l: OtherLabel): OtherLabel[] => { if (!view) return [l];
+      const q = box0(l), w = q[2] - q[0], h = q[3] - q[1], cl = (a: number, lo: number, hi: number) => Math.min(Math.max(a, lo), Math.max(lo, hi));
+      const x0 = cl(q[0], view[0] + 2, view[2] - 2 - w), y0 = cl(q[1], view[1] + 2, view[3] - 2 - h), out: OtherLabel[] = [{ ...l, dx: x0 - q[0], dy: y0 - q[1] }];
+      for (const k of avoid) if (hitBox([x0, y0, x0 + w, y0 + h], k as Box)) {
+        if (k[3] + 2 + h <= view[3] - 2) out.push({ ...l, dx: x0 - q[0], dy: k[3] + 2 - q[1] });   // 칸 이름 아래
+        if (k[2] + 2 + w <= view[2] - 2) out.push({ ...l, dx: k[2] + 2 - q[0], dy: y0 - q[1] });   // 칸 이름 오른쪽
+      }
+      return out.map((x) => (x.dx === 0 && x.dy === 0 ? l : x)); };
+    const clean = (l: OtherLabel) => inside(l) && !avoid.some((k) => hitBox(box(l), k as Box));
+    const near = [...tries.slice(4), ...tries.slice(0, 4)].flatMap(fit).filter(clean);   // 이름만 먼저
+    const pick = tries.find((l) => free(l) && inside(l))
+      ?? (avoid.length && dotIn ? near.find(free) ?? near.find(soft) ?? near[0] : undefined)
+      ?? (avoid.length ? [...tries.slice(4), ...tries.slice(0, 4)].find(soft) : undefined) ?? tries.find(free) ?? tries[4];
     put.push(box(pick)); out.set(o.id, pick);
   }
   return out;
@@ -251,7 +267,7 @@ function MapView({ c, r, b, run, route, onFactory, avs, mid = false, inset = fal
         <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill={ok ? '#00c389' : '#fff'}>{i + 1}</text></g>; })}
       {others.map(({ x, p }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
-        <text x={lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0} y={lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
+        <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
       {me && <g id="me" transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}

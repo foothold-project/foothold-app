@@ -189,6 +189,42 @@ describe('[GATE d279366c] W15 되돌림 세 가지', () => {
   });
 });
 
+describe('GATE 1bacf9f4: 작은 칸 안 점의 이름표는 칸 안 · 칸 이름과 안 겹침', () => {
+  const tw = (t: string) => [...t].reduce((a, ch) => a + (/[\uac00-\ud7a3]/.test(ch) ? 15 : ch === ' ' ? 5 : 9), 0);
+  const lbox = (o: { x: number; y: number }, l: { text: string; at: string; dx?: number; dy?: number }) => {
+    const w = tw(l.text), q = l.at === 'right' ? [o.x + 16, o.y - 12, o.x + 16 + w, o.y + 6] : l.at === 'left' ? [o.x - 16 - w, o.y - 12, o.x - 16, o.y + 6]
+      : l.at === 'below' ? [o.x - w / 2, o.y + 12, o.x + w / 2, o.y + 30] : [o.x - w / 2, o.y - 30, o.x + w / 2, o.y - 12];
+    return [q[0] + (l.dx ?? 0), q[1] + (l.dy ?? 0), q[2] + (l.dx ?? 0), q[3] + (l.dy ?? 0)];
+  };
+  const hit = (a: number[], b: readonly number[]) => a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+  for (const [W, H] of [[248, 150], [320, 194]] as const) for (const word of ['대기', 'Idle', '공정 순찰 A 1/4 중']) {
+    const v = [0, 0, W, H] as const, cap = [0, 0, 104, 30] as const, me = [W / 2, H / 2] as const;
+    const spots: [string, number, number][] = [['GATE 칸 이름 안', 14, 18], ['GATE 내 위치 옆', W / 2 - 30, H / 2 - 20],
+      ['왼위', 4, 4], ['오위', W - 4, 4], ['왼아래', 4, H - 4], ['오아래', W - 4, H - 4], ['위', W / 2, 3], ['아래', W / 2, H - 3], ['왼', 3, H / 2], ['오', W - 3, H / 2]];
+    it(`${W}×${H} · ${word}: 모서리 · 끝 · GATE 자리`, () => {
+      for (const [n, x, y] of spots) {
+        const o = { id: 'k4', x, y, name: 'K-04', word }, l = otherLabels([o], me, v, [cap]).get('k4')!, q = lbox(o, l);
+        expect(q[0] >= 0 && q[1] >= 0 && q[2] <= W && q[3] <= H, `${n} ${JSON.stringify(l)} ${q}`).toBe(true);
+        expect(hit(q, cap), `${n} ${JSON.stringify(l)}`).toBe(false);
+      }
+    });
+    it(`${W}×${H} · ${word}: 세 로봇 뭉침(왼위 · 가운데 · 오아래)`, () => {
+      for (const [cx, cy] of [[16, 20], [W / 2 - 40, H / 2], [W - 16, H - 14]]) {
+        const items = [0, 1, 2].map((i) => ({ id: `k${i}`, x: cx + (i - 1) * 6, y: cy + (i % 2) * 6, name: `K-0${i + 2}`, word }));
+        const m = otherLabels(items, me, v, [cap]);
+        for (const o of items) { const q = lbox(o, m.get(o.id)!); expect(q[0] >= 0 && q[1] >= 0 && q[2] <= W && q[3] <= H && !hit(q, cap), `${o.id}@${cx},${cy} ${JSON.stringify(m.get(o.id))}`).toBe(true); }
+      }
+    });
+  }
+  it('점이 칸 밖이면 예전 규칙 · 큰 칸(피할 자리 없음)은 dx · dy 없음', () => {
+    const v = [0, 0, 248, 150] as const;
+    const out = otherLabels([{ id: 'k', x: -30, y: 40, name: 'K-04', word: '대기' }], null, v, [[0, 0, 104, 30]]).get('k')!;
+    expect(out.dx).toBeUndefined(); expect(out.dy).toBeUndefined();   // 칸 밖 점은 당기지 않음(예전 규칙)
+    const big = otherLabels([{ id: 'k', x: 4, y: 4, name: 'K-04', word: '대기' }], null, v).get('k')!;
+    expect(big.dx).toBeUndefined(); expect(big.dy).toBeUndefined();
+  });
+});
+
 describe('W37 작은 칸 이름표는 왼쪽 위 칸 이름(「지도」 · 시뮬 시점) 자리를 피함', () => {
   it('피할 자리를 주면 겹치던 오른쪽 자리 대신 겹치지 않는 자리 · 안 주면 그대로', () => {
     const k = { id: 'k4', x: 20, y: 20, name: 'K-04', word: '충전 중' }, v = [0, 0, 248, 150] as const, cap = [0, 0, 104, 30] as const;
