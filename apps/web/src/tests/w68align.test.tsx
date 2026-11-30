@@ -270,6 +270,20 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-align-weak]{color:#D9A21F!important}');   // 밝은 판 = 범례 「주의」 와 같은 값
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}');
   });
+  it('W127: 맞춤 약함 섬 줄은 담당 · 총괄이 아닌 사람에게도 · 뜻은 title 없이 섬 글 · 지도 칸 로봇 표지 흐림(confidence 0 = 다듬기 상한 포함)', async () => {
+    apis(); mount('u-lee', R7({ run: RUN } as Partial<Robot>)); serve('r7', 'r3');   // 임무 중 = 지도 칸(임무 전은 지도 없음)
+    click([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === 'Go2-7')!);
+    for (const [c, has] of [[0, true], [0.3, true], [0.5, false], [null, false]] as const) {
+      act(() => { push('r7', { location: ON_V1({ confidence: c }) } as never); }); await flush(); await flush();
+      const line = document.querySelector('[data-u4-isle-align-weak]');
+      expect(!!line).toBe(has);
+      if (line) { expect(text(line)).toBe('로봇 주변이 지도와 어긋남'); expect(line.querySelector('[title]')).toBeNull(); }
+      expect(openBtn()).toBeNull();   // 「다시 맞추기」 단추만 담당 · 총괄(mayAlign)
+      const me = box.querySelector('[data-u4-map] #me');
+      expect(me).not.toBeNull(); expect(me!.hasAttribute('data-u4-weak')).toBe(has);
+    }
+    expect(u4css).toContain('.u4 .mapv [data-u4-weak]{opacity:.32}');
+  });
   it('위치 판(map_version_id)이 그 층 지금 승인 판과 다르면 지도 칸 · 3D 지도 자세에 그리지 않고 「지도 판이 바뀌었습니다」 + 「다시 맞추기」', async () => {
     apis(); mount('u-park', R7({ run: RUN } as Partial<Robot>)); serve('r7');
     act(() => { push('r7', { location: ON_V1({ map_version_id: 'v0' }) } as never); }); await flush(); await flush();

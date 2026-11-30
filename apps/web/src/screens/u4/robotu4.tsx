@@ -256,7 +256,9 @@ const INSET_CAP = [104, 30] as const;
 /** inset = 오른쪽 위 작은 칸에 들어감: 왼쪽 위 칸 이름(「지도」 · 시뮬 시점 표) 자리를 이름표가 피함(W37 · 팀장 그림 29 · OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
 /** 목표점 찍기 자리(W119): 3D 큰 보기 = 그 칸 광선(없으면 null · 위치 · 시점 없음) · 지도 칸 = 누른 지도 좌표 */
 export type GoalSrc = { ray: TileRay | null } | { at: { x: number; y: number } | null };
-function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void }) {
+/** 맞춤 약함 위치(W127 · RELOC-WEB-NOTE): 실기 · confidence < WEAK_BELOW(0 = 다듬기 상한). 지도 칸의 로봇 표지를 흐리게 · 로봇 탭 섬 줄(weak)과 같은 문턱 */
+export const weakFix = (r: Pick<Robot, 'sim'>, l: { confidence?: number | null } | null | undefined) => !r.sim && typeof l?.confidence === 'number' && l.confidence < WEAK_BELOW;
+function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, weak = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void; /** 이 로봇 위치 맞춤 약함 = 내 표지 흐림(robotu4 weak) */ weak?: boolean }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   // 목표점(W119): 이 판 위 목표 · 경로 그림, 우클릭 · 길게 누름 = 누른 판 그림 px → 지도 좌표
@@ -287,7 +289,7 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick }:
   const here = xy(loc), me = v && here ? at(here.x, here.y) : null;
   const others = v ? c.robots.filter((x) => x.id !== r.id).flatMap((x) => {
     const l = rt.get(x.id).state?.location ?? x.location;
-    return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, p: at(l.x, l.y) }] : [];
+    return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, p: at(l.x, l.y), weak: weakFix(x, l) }] : [];
   }) : [];
   const sh = me ? (mid ? [box.w / 2 - me[0], box.h / 2 - me[1]] : fitShift(box, me, W, H)) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
   const yaw = loc?.yaw ?? null;
@@ -313,11 +315,11 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick }:
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
         <circle r="15" fill="#0b0e12" stroke={ok ? '#00c389' : 'rgba(255,255,255,.55)'} strokeWidth="2.5" />
         <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill={ok ? '#00c389' : '#fff'}>{i + 1}</text></g>; })}
-      {others.map(({ x, p }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
+      {others.map(({ x, p, weak: wk }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other data-u4-weak={wk || undefined} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
         <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
       {goal && v && goal.frame === 'map' && goal.map_version_id === v.id && <GoalMarks g={goal} at={at} from={me} />}
-      {me && <g id="me" transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
+      {me && <g id="me" data-u4-weak={weak || undefined} transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
         <circle r="13" fill="#fff" stroke="#00c389" strokeWidth="5" /></g>}
@@ -337,7 +339,7 @@ function SiteMiniOn({ c, r, lidar, b }: MiniP & { b: Board }) {
   const ppm = 3200 / v.width / v.resolution * MINI, rot = (loc.yaw ?? 0) - v.origin[2];
   return <div className="u4" style={{ position: 'absolute', inset: 0 }} data-site-mini={v.id}>
     <div style={{ position: 'absolute', left: 0, top: 0, width: `${100 / MINI}%`, height: `${100 / MINI}%`, transform: `scale(${MINI})`, transformOrigin: '0 0' }}>
-      <MapView c={c} r={r} b={b} run={null} route={null} mid /></div>
+      <MapView c={c} r={r} b={b} run={null} route={null} mid weak={weakFix(r, loc)} /></div>
     {loc.yaw != null && lidar(ppm, rot)}</div>;
 }
 /** 지도 이름(시안 「큰 공장 1 층 · 지도 2026-11-25」): 건물 층 · 지도 판 만든 날 */
@@ -1216,7 +1218,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const stopSure = stopReach(s) === 'applied';
   const stopTag = !latched ? null : d.unlockState === 'unconfirmed' ? `미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. ${d.refused || '현장에서 로봇이 완전히 멈췄는지 확인한 뒤 다시 누르세요.'}`
     : d.unlockState === 'wait' ? `해제 대기 · 로봇이 정지를 확인하면 풀립니다.${d.refused ? ` ${d.refused}` : ''}`
-    : `${stopSure ? '정지됨' : '정지 잠금'} · ${lying ? '엎드린 뒤 다리 힘을 뺐습니다' : '한 번 더 누르면 엎드려 힘을 뺍니다'}`;
+    : lying ? `${stopSure ? '정지됨' : '정지 잠금'} · 엎드린 뒤 다리 힘을 뺐습니다` : LATCH_LINE;   // 잠금 섬 = 한 줄 「정지 잠금 · 조종 시작으로 풀기」(mai 02:16 · W127) · 「한 번 더 누르면 엎드려 …」 는 첫 누름 때 섬에 잠깐(damp)
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
@@ -1232,7 +1234,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸
   // 옛 내 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘(oldGate)이면 옛 정지 줄은 내리고 지금 잠금 줄만(Codex P2 · 위 gapTag)
   const stopRow = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
-  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line"><IsleText t={stopTag} more={pausedRun && !paused && <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span>} /></div>
+  const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line"><IsleText t={stopTag} one={stopTag === LATCH_LINE} more={pausedRun && !paused && <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span>} /></div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how><IsleText t={lockTag} /></div>   // 옛 로봇 탭 머리 줄 칩(lockCell) · 큰 보기 알림 칸 → 섬(W111)
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
@@ -1347,7 +1349,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     const k = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target) && activeGoal(r.id) && cancelGoal(r.id)) { e.stopImmediatePropagation(); e.preventDefault(); } };
     addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
   }, [r.id]);
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} /> : <NoMap />;
+  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} weak={weak} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
@@ -1357,7 +1359,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const canStream = (can || see) && !r.sim && !demo && driveMediaGate(r.id, s) === 'ok';
   const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} /> : camera;
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
-  const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline><IsleText t={offTag} /></div>
+  const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline><IsleText t={offTag} one /></div>
           : <>{stopRow && stopRow.text === GATE_STOP_TEXT && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-a23="stop-line" data-sd-stop-phase />
             : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}><IsleText t={stopRow.text} more={gapTail && <span data-u4-gap-tail>{gapTail}</span>} /></div>}
             {below}</>;
@@ -1489,7 +1491,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 정지 잠금 중 「리모컨 조종 중」 알약이 있으면 주의 줄의 같은 뜻 「현장 리모컨이 조종하고 있습니다」(REMOTE_TEXT)는 뺌 = 리모컨 줄 하나(GUARD eb38dd29 1 · 로봇 탭 · 큰 보기)
   const noRemote = (t: string) => (remote || d.off || lost(r) ? t.split(' · ').filter((x) => x.replace(/\.$/, '') !== REMOTE_TEXT).join(' · ') : t);
   const keyWhyR = noRemote(keyWhy);
-  const actWhyShown = noRemote(actCommon && actCommon !== noDrive(c, r, demo) && actCommon !== ACT_NEED_LEASE && actCommon !== keyWhy ? actCommon : '');
+  const actWhyShown = noRemote(actCommon && actCommon !== noDrive(c, r, demo) && actCommon !== ACT_NEED_LEASE && actCommon !== keyWhy && !(actCommon === ACT_OFFLINE && (d.off || lost(r))) ? actCommon : '');   // 끊김 줄이 있으면 「로봇과 서버 연결을 확인하세요」 는 같은 뜻(W127 · 끊김 섬 한 줄)
   const notesBox = useRef<HTMLDivElement>(null), [notesOn, setNotesOn] = useState(false);
   // 섬 한 줄 한 번(W118 · 팀장 「창이 가려져 …」 굵은 줄 + 작은 줄): 섬 줄(irow)이 이미 말하는 글은 아래 덧말(d.notes)에서 숨김. 덧말이 하나도 안 보이면 notesOn 아님(빈 알약 없게)
   useLayoutEffect(() => {
@@ -1524,7 +1526,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const leadHeads = new Set([offTag, lostLine, lineTxt, inote ? inote.title : '', d.stopLine?.text ?? ''].filter(Boolean).map((t) => headKey(t as string)));
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
-  const inoteDup = !!inote && !!lineTxt && headKey(inote.title) === headKey(lineTxt);   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
+  const inoteDup = !!inote && ((!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (stopTag === LATCH_LINE || lockTag === LATCH_LINE)));   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
@@ -1540,6 +1542,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedTone, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   // 큰 보기(W118 round 2 · 팀장 「조종 시작 전」 자리가 곧 알림 자리): 알림이 있으면 키 안내 알약 자체가 그 알림으로 펼쳐짐(섬 하나 · 경고면 빨간 테). 따로 아래 상자 없음
   const merged = zoom && isleForm !== 'none';
+  const latchIsle = stopTag === LATCH_LINE || lockTag === LATCH_LINE || (!!inote && inote.title === LATCH_LINE);   // 정지 잠금 섬은 잠금 한 줄만 · 키 안내 줄 없음(mai 02:16 · W127)
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null), isleBox = useRef<{ w: number; h: number; k: string } | null>(null);
   const isleKey = `${isleForm}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
@@ -1562,16 +1565,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {holdEl && <div className="irow" data-u4-isle-hold>{ISLE_IC[holdTone!]}<div className="itx">{holdEl}</div></div>}
         {feedOn && !!feedStops.length && <div className="irow" data-tone="stop" data-u4-isle-stops>{ISLE_IC.stop}<div className="itx" role="status">{feedStops.map((e, i) => <div key={String(e.key ?? i)} className="ifeed">{e}</div>)}</div></div>}
         {feedOn && feedRest.map((e, i) => { const t = feedLineTone(e); return <div key={String(e.key ?? i)} className="irow" data-tone={t} data-u4-isle-feed>{lineIcon(t)}<div className="itx">{isleLine(e)}</div></div>; })}
-        {lostLine && <div className="irow" data-tone="warn" data-u4-isle-lost>{ISLE_IC.warn}<div className="itx" role="status"><IsleText t={lostLine} /></div></div>}
+        {lostLine && <div className="irow" data-tone="warn" data-u4-isle-lost>{ISLE_IC.warn}<div className="itx" role="status"><IsleText t={lostLine} one /></div></div>}
         {ansFail && <div className="irow" data-tone="warn" role="alert" data-answer-fail={r.id} data-answer-code={ansFail.code}>{ISLE_IC.warn}<div className="itx"><IsleText t={`${r.name} · ${ansLine}`} /></div>
           <button type="button" className="ibtn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></div>}
         {heatHold && heatEl && <div className="irow">{ISLE_IC.warn}<div className="itx">{heatEl}</div></div>}
         {inote && !inoteDup && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'peek' ? { 'data-u4-peek': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
-          {inote.sub && !sameNote(inote.sub, inote.title) ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
+          {inote.sub && !sameNote(inote.sub, inote.title) ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} one={inote.title === LATCH_LINE} />}</div></div>}
       </> : null}
       {/* 목표점 한 줄(W119): 길 찾는 중 · 가는 중 · 남은 m · 도착 · 멈춘 까닭 */}
       {goalRow && <div className="irow" data-tone={goalRow.tone} data-u4-goal-line>{ISLE_IC[goalRow.tone]}<div className="itx" role="status"><IsleText t={goalRow.text} one /></div></div>}
-      {alignWeakTxt && <div className="irow" data-tone="caution" data-u4-isle-align-weak>{ISLE_IC.caution}<div className="itx" role="status" title={ALIGN_WEAK_WHY}><IsleText t={alignWeakTxt} /></div></div>}
+      {alignWeakTxt && <div className="irow" data-tone="caution" data-u4-isle-align-weak>{ISLE_IC.caution}<div className="itx" role="status"><IsleText t={alignWeakTxt} /></div></div>}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
       {cautionKey && cautionRow ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
         {!heatHold && heatEl}{keyWhyRow && <div role="status" data-u4-drive-why title={keyWhyRow}><IsleText t={keyWhyRow} /></div>}{actWhyRow && <div data-u4-act-why><IsleText t={actWhyRow} /></div>}</div></div> : null}
@@ -1669,7 +1672,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
         {merged ? <div ref={keysEl} className="isle" data-u4-keys data-u4-island="alert" data-u4-keys-hide={keysMini || undefined} data-u4-alert={isleForm} data-u4-alert-tone={isleTone} aria-live="polite" onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
-          {!keysMini && <div className="kin"><KeyLine><Hint h={keyHint} /></KeyLine></div>}{/* 키 안내가 펼친 동안(들어올 때 3 초 · 마우스 · ?)은 같은 섬 맨 위 줄 · 접힌 뒤 「조종 시작 전」 자리는 알림이 씀 */}{isleInner}</div>
+          {!keysMini && !latchIsle && <div className="kin"><KeyLine><Hint h={keyHint} /></KeyLine></div>}{/* 키 안내가 펼친 동안(들어올 때 3 초 · 마우스 · ?)은 같은 섬 맨 위 줄 · 접힌 뒤 「조종 시작 전」 자리는 알림이 씀 */}{isleInner}</div>
           : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && goalOwns ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
           {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>}

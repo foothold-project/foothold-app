@@ -677,4 +677,16 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     expect(pane('클립 보관 기간').parentElement).toBe(pane('기록에서 클립 보기').parentElement);
     expect(texts('[data-later] [data-none]')).toEqual(['없음']);
   });
+  // W127(mai 02:16): 조작 · 사용자도 머리 설명 줄 없음(로봇 · 안전 · 기록과 클립과 같게) · 안전 「속도 제한」 칸은 내용 높이(옆 칸 높이로 늘지 않음) · 시뮬 모델 이름 「nvidia」 대신 「기본 걷기」
+  it('W127: 조작 · 사용자 머리 줄은 제목만 · 속도 제한 칸 내용 높이 · 시뮬 모델 이름', async () => {
+    for (const page of ['controls', 'users', 'robot', 'safety', 'clip'] as const) {
+      serve({ 'GET /org/settings': { status: 200, body: {} }, 'GET /users': list([]), 'GET /robots': list([]), 'GET /events': list([]) });
+      await open(ADMIN, page);
+      expect(box.querySelector('.hd p'), page).toBeNull();
+      if (page === 'safety') expect(pane('속도 제한').style.alignSelf).toBe('flex-start');
+      if (page === 'robot') expect(texts('.u9-seg button')).toEqual(['공통', '기본 걷기', 'AME-2', 'START']);
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+    expect(en('기본 걷기')).toBe('Default walk');
+  });
 });

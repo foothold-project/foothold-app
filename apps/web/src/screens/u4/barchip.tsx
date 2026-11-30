@@ -15,6 +15,8 @@ export function barChipText(o: { at: 'link' | 'remote' | 'ask' | 'handed' | null
 /** 머리줄 칩(App PcBar 자리): 로봇 탭에서 보는 로봇(robot)의 u11 한 줄 상태 + 내 조종권 로봇들 */
 export function BarChip({ robot, me, driving }: { robot: Robot | null; me: string; driving: string[] }) {
   const f = useRobotLine(robot?.id ?? '', me), l = useLive(robot?.id ?? ''), h = l.holder ?? robot?.holder ?? null;
-  const t = barChipText({ at: robot ? f?.at ?? null : null, name: robot?.name ?? '', holder: h?.type === 'USER' && h.id !== me ? h.name || null : null, driving, isle: !!robot });   // robot = 로봇 탭(섬 있음)
-  return t ? <span className="livechip" role="status" data-driving={driving.join(' ')} data-bar-chip={robot ? (f?.at === 'remote' ? '' : f?.at ?? '') : ''}><i></i>{t}</span> : null;
+  // 로봇 탭에서 보는 로봇이 정지 잠금이면 그 로봇의 「조종 중」 은 빼고(섬 「정지 잠금 · 조종 시작으로 풀기」 와 어긋남 · mai 02:16 · W127) 남은 내 조종 로봇만
+  const shown = robot && l.state?.latched === true ? driving.filter((n) => n !== robot.name) : driving;
+  const t = barChipText({ at: robot ? f?.at ?? null : null, name: robot?.name ?? '', holder: h?.type === 'USER' && h.id !== me ? h.name || null : null, driving: shown, isle: !!robot });   // robot = 로봇 탭(섬 있음)
+  return t ? <span className="livechip" role="status" data-driving={shown.join(' ')} data-bar-chip={robot ? (f?.at === 'remote' ? '' : f?.at ?? '') : ''}><i></i>{t}</span> : null;
 }

@@ -51,7 +51,8 @@ const Later = ({ items, label }: { label: string; items: [string, string][] }) =
 
 /** 시뮬 탭에서 고를 모델: 등록부(mobile/sim/policy-modes.js) 정식 id·이름. go2-demo 는 명령·물리 없는 보기 전용이라 고칠 값이 없어 뺀다.
  *  등록부에 실기로 도는 모델이 없어 실기 탭은 «공통»만 보인다 */
-export const SIM_MODELS = [['nvidia-demo', 'nvidia'], ['ame2-demo', 'AME-2'], ['start-demo', 'START']] as const;
+/** nvidia-demo = 시뮬 기본 걷기 정책(등록부 DEFAULT_POLICY_ID · policy_v2 · 옛 이름 foothold-v2). 화면 이름은 회사 이름(nvidia) 대신 「기본 걷기」(mai 02:16 · W127) */
+export const SIM_MODELS = [['nvidia-demo', '기본 걷기'], ['ame2-demo', 'AME-2'], ['start-demo', 'START']] as const;
 
 /** 로봇이 0대여도 열리는 탭이라 Ctx 전체가 아니라 필요한 것만 받는다. 고른 탭은 화면 상태(주소 #해시 아님).
  *  묶음은 늘 그려 두고 hidden 으로만 숨긴다. 탭을 바꿔도 쓰던 칸·한 번만 보이는 임시 비밀번호가 사라지지 않게 */
@@ -245,7 +246,7 @@ export const clipWarn = (n: unknown) => `저장하면 ${n} 일보다 오래된 �
 const DEMO = [num('show_demo_label', '데모 로봇에 「데모」 표시', '', 0, 1, 1, { kind: 'switch' })];
 const LEASE = [
   num('lease_request_timeout_s', '조종권 요청 응답 시간', '초', 5, 30, 1),
-  num('link_loss_wait_s', '연결 끊김 대기 시간', '초', 0, 30, 1, { hint: '임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초' }),   // 에이전트 session: 끊김 판단 LINK_TIMEOUT 3 초 뒤 · 임무 RUNNING 일 때만 잠금
+  num('link_loss_wait_s', '연결 끊김 대기 시간', '초', 0, 30, 1, { hint: '임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초' }),   // 에이전트 session: 임무 RUNNING 중 서버가 이 시간 이상 조용하면 core.stop · 임무 PAUSED(LINK_LOSS_TIMEOUT) · 잠그지 않음 · 손 조종 · 목표점은 이 값과 관계없이 3 초
 ];
 const REAL = [
   num('real_max_vx', '최대 전진 속도', 'm/s', 0, 1.5, 0.05, { hint: '기본 1.5' }),
@@ -755,7 +756,7 @@ export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user
   if (page === 'safety') return <>
     <div className="hd"><span className="ttl">안전</span>{err}</div>
     <div className="u9-pair" style={{ left: 368, top: 160, width: 1528 }}>
-      {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040 })}
+      {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040, alignSelf: 'flex-start' })}{/* 칸 높이 = 내용만큼(옆 고정 안전값 높이로 늘리지 않음 · 아래 빈 띠 없음 · mai 02:16 · W127) */}
       <section className="pane u9-org u9-fixed" style={{ width: 464 }} aria-label="고정 안전값">
         <div className="ph"><span className="ttl">고정 안전값</span><span className="u9-act"><span className="rp u9-lock" data-u9-viewonly>{LOCK}보기만</span></span></div>
         {FIXED.map(([k, v]) => <div key={k} className="rw"><div>{k}</div><span className="r">{v}</span></div>)}

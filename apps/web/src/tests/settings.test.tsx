@@ -374,9 +374,9 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect(await names('controls')).toEqual([]);
     expect(await names('robot')).toEqual(['lease_request_timeout_s', 'link_loss_wait_s', 'battery_low_pct', 'run_min_battery_pct', 'deviation_m',
       'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
-    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초');
+    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초');
     expect(en('최고 속도까지')).toBe('To top speed'); expect(en('떼면 멈춤')).toBe('Stop on release');
-    expect(en('임무 중 끊기면 이 시간 뒤 정지 잠금 · 최소 3 초')).toBe('During a mission, stop-lock after this long without link · at least 3 s');
+    expect(en('임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초')).toBe('During a mission, pause and stand after this long without link · at least 3 s');
     expect(en('기본 2.5 · 낮추면 PC 회전 단추 꺼짐')).toBe('Default 2.5 · lower turns off the PC turn keys');
     expect(legacy().querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
     expect(legacy().querySelector('section[aria-label="로봇"]')).not.toBeNull();
@@ -565,7 +565,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
     await open();
     await go('robot');
-    expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['공통', 'true'], ['nvidia', 'false'], ['AME-2', 'false'], ['START', 'false']]);
+    expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['공통', 'true'], ['기본 걷기', 'false'], ['AME-2', 'false'], ['START', 'false']]);
     expect($('[data-model]')).toBeNull();
     expect(legacy().textContent).not.toContain('공통 값 사용');
     await go('safety');
@@ -597,12 +597,12 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: next } }));
     await open();
     await go('robot');
-    await chip('nvidia');
+    await chip('기본 걷기');
     setVal(field('nvidia-demo', 'sim_key_vx'), '0.45');
     expect(tag('nvidia-demo', 'sim_key_vx')).toBe('이 모델 값 · 저장 전');
     await chip('START');
     expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
-    await chip('nvidia');
+    await chip('기본 걷기');
     expect(field('nvidia-demo', 'sim_key_vx').value).toBe('0.45');
     await submit(form('nvidia-demo', '조종 입력·임무 실행기'));
     expect(sent('PATCH', '/org/settings').map((c) => c.body)).toEqual([{ model_overrides: { 'nvidia-demo': { sim_key_vx: 0.45 } } }]);
@@ -687,7 +687,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: { ...ORG, lidar_view_m: 20 } } }));
     await open();
     await go('robot');
-    await chip('nvidia');
+    await chip('기본 걷기');
     await chip('공통');
     const c = $('[aria-label="표시"]', legacy())!;
     setVal($<HTMLInputElement>('input[name="lidar_view_m"]', c)!, '20');

@@ -191,7 +191,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     click($('.vstop')!); tick(100);
-    expect($('[data-u4-alert]')!.textContent).toContain('정지됨');
+    expect($('[data-u4-alert]')!.textContent).toContain('정지 잠금 · 조종 시작으로 풀기');   // W127: 잠금 줄 = LATCH_LINE
     expect($('[data-u4-damp]')).not.toBeNull(); expect($('[data-u4-return]')).not.toBeNull();
     check('STOP 뒤');
   });
