@@ -27,7 +27,7 @@ void check(bool ok, const std::string& what) {
 bool near(double a, double b, double tol = 1e-6) { return std::abs(a - b) <= tol; }
 
 struct FakeRobot final : Robot {
-    bool factory = true;
+    bool factory = true, nonfinite = false;
     int writes = 0;
     Joints last{};
     RobotMode check_mode() override { return factory ? RobotMode::factory : RobotMode::low; }
@@ -40,6 +40,7 @@ struct FakeRobot final : Robot {
         if (factory) { std::cerr << "LowCmd while factory\n"; std::exit(1); }
         ++writes;
         last = q;
+        nonfinite |= !std::all_of(q.begin(), q.end(), [](float v) { return std::isfinite(v); });
     }
 };
 
@@ -47,9 +48,10 @@ struct FakeModes final : ModeExecutor {
     explicit FakeModes(FakeRobot& r) : robot(r) {}
     FakeRobot& robot;
     std::optional<ModeRequest> pending;
+    bool hold = false;   // a mode call in flight (the real ModeWorker answers later)
     void submit(ModeRequest request) override { pending = request; }
     std::optional<ModeResult> poll() override {
-        if (!pending) return std::nullopt;
+        if (!pending || hold) return std::nullopt;
         const auto request = *pending;
         pending.reset();
         return execute_mode(robot, request);
@@ -99,7 +101,7 @@ struct Rig {
     Ame2Input input;
     ame2::Frame frame;
     Tick time{};
-    bool feed = true, fresh_map = true;
+    bool feed = true, fresh_map = true, fresh_pose = true;
 
     explicit Rig(bool with_ame2 = true)
         : runner(robot, start, events, Options{true}, &modes, with_ame2 ? &ame2 : nullptr) {
@@ -113,7 +115,7 @@ struct Rig {
         time += 5ms;
         state.stamp = time;
         state.remote.keys = keys;
-        input.pose_stamp = time;
+        if (fresh_pose) input.pose_stamp = time;
         if (fresh_map) input.frame_stamp = time;
         // A new mapper frame every 100 ms (10 Hz).
         if (fresh_map && (time.time_since_epoch() / 5ms) % 20 == 0) ++frame.seq;
@@ -276,6 +278,115 @@ void switching() {
           "AME-2 -> START when stopped");
 }
 
+// Review REVIEW-runnerame2-1201 C1 (R4 R5): the app STOP zeroes an app velocity and drops a picked goal.
+void app_stop_clears() {
+    Rig r;
+    r.enter_ame2();
+    r.state.app_want = Wanted{1., 0., 0.};
+    r.wait(60ms);
+    check(r.ame2.jobs.back().cmds[0] > .5f, "app velocity drives AME-2 (a goal ahead)");
+    r.state.app_stop = true;   // the lock keeps the app velocity out
+    r.wait(60ms);
+    check(r.ame2.jobs.back().cmds == (ame2::Cmds{0, 0, 0, 1}), "app STOP zeroes the app velocity (R4)");
+    r.state.app_stop = false;
+    r.state.app_want.reset();
+    r.state.app_goal = AppGoal{4, 2, std::nullopt};
+    r.tick();
+    r.wait(60ms);
+    check(r.runner.ame2_goal_active() && near(r.ame2.jobs.back().cmds[0], 2, 1e-5), "walking to a picked goal");
+    r.state.app_stop = true;   // STOP alone, no goal packet this tick
+    r.wait(60ms);
+    check(!r.runner.ame2_goal_active() && r.ame2.jobs.back().cmds == (ame2::Cmds{0, 0, 0, 1}),
+          "app STOP drops the picked goal (R5)");
+    r.state.app_stop = false;
+    r.wait(60ms);
+    check(!r.runner.ame2_goal_active() && r.ame2.jobs.back().cmds == (ame2::Cmds{0, 0, 0, 1}),
+          "the goal stays dropped after the unlock");
+}
+
+// C2 (R14 R6): the held remote wins over the app velocity, the STOP lock and a picked goal.
+void remote_first() {
+    Rig r;
+    r.enter_ame2();
+    r.state.app_want = Wanted{-1., 0., 0.};   // app: backward
+    r.state.remote.ly = 1.f;                   // remote: forward
+    r.wait(60ms);
+    check(r.ame2.jobs.back().cmds[0] > .5f, "remote forward beats the app velocity (R14)");
+    r.state.app_stop = true;
+    r.wait(60ms);
+    check(r.ame2.jobs.back().cmds[0] > .5f, "remote drives through the app STOP lock (11/30 23:15)");
+    r.state.app_stop = false;
+    r.state.app_want.reset();
+    r.state.remote.ly = 0.f;
+    // A remote button held with the sticks centred is still the remote: no app goal (R6).
+    r.state.app_goal = AppGoal{4, 2, std::nullopt};
+    r.tick(1 << 6);   // F1 held (no runner action), sticks centred
+    r.wait(60ms);
+    check(!r.runner.ame2_goal_active() && r.ame2.jobs.back().cmds == (ame2::Cmds{0, 0, 0, 1}),
+          "app goal refused while the remote is held (R6)");
+}
+
+// C3 (R10 R2 R8 R9): NaN output damps, a stale pose refuses and sits, map loss while acquiring, tilt refusal.
+void faults() {
+    Rig n;
+    n.enter_ame2();
+    n.ame2.action = std::nanf("");
+    n.wait(40ms);
+    check(n.runner.phase() == Phase::damping && n.events.count(Event::inference_failed) == 1,
+          "NaN policy output damps (R10)");
+    check(!n.robot.nonfinite, "NaN never reaches LowCmd (R10)");
+
+    Rig p;
+    p.fresh_pose = false;
+    p.input.pose_stamp = Tick{};
+    p.tick(start_down);
+    check(p.runner.phase() == Phase::high && p.events.last_text(Event::ame2_unavailable) == "pose_stale",
+          "no fresh pose: refused pose_stale (R2)");
+    Rig q;
+    q.input.pose.yaw = std::nanf("");
+    q.tick(start_down);
+    check(q.runner.phase() == Phase::high && q.events.last_text(Event::ame2_unavailable) == "pose_stale",
+          "non-finite pose: refused");
+    Rig w;
+    w.enter_ame2();
+    w.fresh_pose = false;
+    w.wait(150ms);
+    check(w.events.last_text(Event::depth_lost) == "pose_stale" && w.runner.phase() == Phase::sitting,
+          "pose lost in policy: sits (R2)");
+
+    Rig a;
+    a.modes.hold = true;
+    a.tick(start_down);
+    a.tick();
+    check(a.runner.phase() == Phase::acquiring, "taking over (mode call in flight)");
+    a.input.frame = nullptr;   // map gone while taking over
+    a.tick();
+    a.modes.hold = false;
+    bool walked = false, stood = false;
+    std::vector<Phase> seen;
+    for (int i = 0; i < 800; ++i) {
+        a.tick();
+        walked |= a.runner.phase() == Phase::policy;
+        stood |= a.runner.phase() == Phase::standing || a.runner.phase() == Phase::folding;
+        if (seen.empty() || seen.back() != a.runner.phase()) seen.push_back(a.runner.phase());
+    }
+    std::string path;
+    for (auto ph : seen) path += std::string(phase_name(ph)) + " ";
+    check(!walked && a.ame2.jobs.empty(), "map lost while standing up: never walks");
+    check(!stood, "map lost while taking over: does not stand up (R8): " + path);
+
+    Rig t;
+    t.tick(start_up);
+    t.wait(3600ms);
+    t.tick(emergency);
+    t.wait(100ms);
+    check(t.runner.phase() == Phase::damping && t.runner.policy_kind() == PolicyKind::start, "damping after START");
+    t.state.orientation = {std::cos(.4), std::sin(.4), 0, 0};   // 46 deg roll
+    t.tick(start_down);
+    check(t.runner.phase() == Phase::damping && t.events.count(Event::stand_refused) == 1, "tilted: refused");
+    check(t.runner.policy_kind() == PolicyKind::start, "refused AME-2 start keeps the policy kind (R9)");
+}
+
 void app_ack() {
     Events events;
     AppInput app(events, "tok");
@@ -314,6 +425,9 @@ int main() {
     session();
     stop_and_moves();
     switching();
+    app_stop_clears();
+    remote_first();
+    faults();
     app_ack();
     if (failures) {
         std::cerr << failures << " failures\n";
