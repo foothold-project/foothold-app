@@ -1388,7 +1388,7 @@ class Realtime:
         """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window.
         Static: accept_state is also called with a stand-in self in tests (reviewer 11/29 23:41)."""
         sent = peer.__dict__.get('resumed')
-        if (sent and result and result.get('op') == 'resume' and result.get('status') == 'REJECTED'
+        if (sent and result and result.get('op') in ('resume', 'return') and result.get('status') == 'REJECTED'
                 and result.get('request_id') == sent[2]):
             peer.__dict__.pop('resumed', None)
 
@@ -1587,6 +1587,12 @@ class Realtime:
             asyncio.create_task(peer.socket.close(code=1013))
             return False
         return True
+
+    def to_other_sessions(self, user, session, body):
+        """로봇 추가 QR 폰으로 보내기 (OWNER-1859): this person's live screen connections on another login session.
+        Returns how many queues took it."""
+        return sum(1 for peer in list(self.screens.values())
+                   if peer.actor and peer.actor.user == user and peer.actor.session != session and self.put(peer, body))
 
     def speed_cap_changed(self, rid, value, seq=None):
         # After the robot PATCH commit, on the owning loop. Only simulation agents cap planar output (S19).
@@ -2276,6 +2282,7 @@ class Realtime:
             remote_held=peer.state.get('remote_held') if online else None,
             slam_pose=media.slam_pose(rid) if media else None,
             robot_info=state.get('robot_info'), policy_map=state.get('policy_map'),
+            qr_wait=state.get('qr_wait') if online else None,
             posture=state.get('posture'), posture_result=state.get('posture_result'),
             run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
             run_result=state.get('run_result'),
@@ -2388,7 +2395,8 @@ class Realtime:
     def run_delivered(self, peer, body, sent, code='RUN_NOT_DELIVERED'):
         peer.__dict__.get('halts', set()).discard(body.get('request_id'))
         if body.get('t') == 'run.control' and sent:  # A3 (Codex r6 P2): the resume window, closed by pause/abort
-            if body.get('op') == 'resume':
+            # 조종 끝내기 (팀장 18:59 · OWNER-1859): 「충전 자리로」 (return) also sets the run moving from PAUSED.
+            if body.get('op') in ('resume', 'return'):
                 peer.resumed = (str(body.get('run_id')), self.clock(), body.get('request_id'))
             elif body.get('op') in ('pause', 'abort'):
                 peer.__dict__.pop('resumed', None)
@@ -3268,6 +3276,7 @@ class Realtime:
         peer.state['robot_info'] = data.get('robot_info')
         Realtime.watch_joint_temps(self, rid, peer, data.get('robot_info'))
         peer.state['policy_map'] = data.get('policy_map')
+        peer.state['qr_wait'] = data.get('qr_wait')
         peer.state['posture'] = data.get('posture')
         peer.state['posture_result'] = data.get('posture_result')
         peer.state['run_result'] = data.get('run_result')

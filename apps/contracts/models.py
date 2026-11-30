@@ -383,8 +383,10 @@ class StopRequest(Contract):
 #   posture: ScreenPosture (앉아 sit · 엎드려 lie_down = stand_down · 일어나 = stand_up).
 #   status (상태 알려줘, 11/30 mai 11:58): 몸에 닿는 칸 없음 (drive · run_op · posture 모두 null). 말로 지금 상태만 알린다.
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
+# pair_qr (QR 등록, 팀장 18:59 · OWNER-1859): 몸에 닿는 칸 없음. 로봇 마이크로 들으면 에이전트가 QR 읽기 대기를 켠다
+#   (AgentState.qr_wait). 앱 마이크 /voice 로 들으면 결과만 돌려준다 (로봇에 보내는 길 없음).
 VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status']
+                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 
 
@@ -1370,8 +1372,9 @@ class ScreenRunControl(ScreenRobot):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
-    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
-    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 지금 지점보다 앞이면 이전 지점 (팀장 18:59 · OWNER-1859): 그 지점부터 다시
+    # 한다 (사건 RUN_WAYPOINT_REVISITED). 사진 단계가 있는 지점 · 복귀 중 · 끝 자리로 가는 중에는 되돌아가지 않는다 (RESUME_REJECTED). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
     # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
     resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
 
@@ -1614,7 +1617,14 @@ class StartMapState(Contract):
     map_hold: bool = Field(strict=True, description='좁은 지형 표시: 켬/끔 전환을 멈춤')
 
 
+class PairingQrWait(Contract):
+    """음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null)."""
+    state: Literal['WAITING']
+    left_s: float = Field(ge=0, le=600)
+
+
 class AgentState(AgentInput):
+    qr_wait: PairingQrWait | None = Field(default=None, exclude_if=lambda value: value is None)
     remote_held: StrictBool = omitted(exclude_if=lambda value: value is None)
     response_health: RobotResponseHealth | None = None
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -1699,14 +1709,16 @@ class AgentEvent(AgentInput):
             raise ValueError('report identity and monotonic time must be supplied together')
         if self.code in DEMO_INCIDENT_CODES and (len(identity) != 3 or 'run_id' not in self.data):
             raise ValueError('demo incidents require durable run identity')
-        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED',
+                         'RUN_WAYPOINT_REVISITED'):
             if len(identity) != 3:
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
-        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
-                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped}[self.code].model_validate(self.data)
+                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped,
+                       'RUN_WAYPOINT_REVISITED': RunWaypointRevisited}[self.code].model_validate(self.data)
             if (payload.agent_instance_id != self.agent_instance_id
                     or payload.report_seq != self.report_seq
                     or payload.monotonic_s != self.monotonic_s):
@@ -2352,7 +2364,7 @@ class AgentRunControl(Contract):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
-    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24 · 이전 지점 18:59): resume 때만. 다시 갈 지점 순번 (0 부터). 지점 수 이하
     # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
     # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
     resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
@@ -2449,8 +2461,10 @@ class ScreenState(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused',
         'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose',
-        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held'))
+        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held', 'qr_wait'))
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
+    # 음성 QR 등록 대기 (OWNER-1859): 에이전트 AgentState.qr_wait 그대로. 대기 아니거나 연결 없음이면 null.
+    qr_wait: PairingQrWait | None = None
     remote_held: StrictBool | None = None
     posture: PostureState | None = None
     posture_result: PostureResult | None = None
@@ -3432,6 +3446,24 @@ class RunWaypointArrived(Contract):
     floor_id: UUID
     map_version_id: UUID
     pose: AgentPose
+    agent_instance_id: UUID
+    report_seq: Sequence
+    monotonic_s: float = Field(ge=0, strict=True)
+
+
+class RunWaypointRevisited(Contract):
+    """이전 지점 (팀장 18:59 · OWNER-1859): 화면 · 폰이 resume_from 으로 지금 지점보다 앞 지점을 골라, 이 지점을
+    다시 한다. 서버는 이 지점의 RunStep 을 PENDING 으로 되돌린다 (앞 기록은 사건 표에 그대로). 사진 단계가 있는
+    지점은 에이전트가 되돌아가지 않는다 (사진 자리가 실행 · 지점 · 단계에 하나뿐)."""
+    run_id: UUID
+    idx: int = Field(ge=0, le=199, strict=True)
+    waypoint_ref: str | None = Field(min_length=1, max_length=128)
+    mission_id: UUID
+    mission_version: int = Field(ge=1, strict=True)
+    mission_name: str
+    floor_id: UUID
+    map_version_id: UUID
+    reason: Literal['OPERATOR_SELECTED']
     agent_instance_id: UUID
     report_seq: Sequence
     monotonic_s: float = Field(ge=0, strict=True)
@@ -4713,6 +4745,28 @@ class PairingOfferClaim(Contract):
         return self
 
 
+class PairingOfferSend(Contract):
+    """POST /pairing/offer/{offer_id}/send-to-phone (팀장 18:59 · OWNER-1859 「PC 에서 시작」): PC 가 만든 QR 의
+    코드를 같은 사람의 다른 연결 (폰 앱) 로 보낸다. 코드는 본문으로만 (주소 기록에 남지 않게). WAITING · 만든 사람 ·
+    코드 해시가 맞을 때만, 아니면 404 PAIRING_NOT_FOUND."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingOfferSent(Contract):
+    """delivered: 보낸 세션이 아닌 같은 사람의 실시간 연결 (fh-rt/1) 몇 곳에 ScreenPairingQr 를 넣었나. 0 이면 폰 앱이
+    열려 있지 않다 (화면은 「폰에서 앱을 열어 주세요」)."""
+    delivered: int = Field(ge=0)
+
+
+class ScreenPairingQr(Contract):
+    """서버 → 같은 사람의 다른 화면 연결. 폰은 code 로 QR (foothold-offer:<code>) 을 그려 로봇에 보인다.
+    그 뒤는 GET /pairing/offer/{offer_id} 를 PC · 폰이 함께 본다 (READ → PAIRED · robot_id)."""
+    t: Literal['pairing_qr'] = 'pairing_qr'
+    offer_id: UUID
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+    expires_at: UTCDateTime
+
+
 class PairingOfferClaimed(Contract):
     pairing_id: UUID
     expires_at: UTCDateTime
@@ -4776,7 +4830,8 @@ TOP.update(ScreenMessage=ScreenMessage, AgentMessage=AgentMessage, PhoneMessage=
            ServerAgentMessage=ServerAgentMessage)
 REQUEST_MODELS.update({PhoneHello, PhoneLease, PhoneRespond, PhoneCommand, PhoneUnlock, PhonePing, PhoneMessage, PhoneEnvelope})
 REQUEST_MODELS.update({PhoneRunStart, PhoneRunControl, PhoneRunConfirm})
-REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped})
+REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped,
+                       RunWaypointRevisited})
 REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenUnlock, ScreenPing,
                        AgentHello, AgentState, AgentPing, AgentEvent, AgentRunUpdate, AgentCmdAck, AgentMedia, ScreenMessage, AgentMessage})
 # Nested input models must have the same mode as their enclosing input union.

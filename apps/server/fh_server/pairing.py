@@ -239,6 +239,21 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         response.headers['Cache-Control'] = 'no-store'
         return offer_status(row)
 
+    @app.post(prefix + '/pairing/offer/{offer_id}/send-to-phone', response_model=C.PairingOfferSent)
+    async def offer_send(offer_id: UUID, body: C.PairingOfferSend, response: Response, auth: Identity, db: DB):
+        """PC side (팀장 18:59 · OWNER-1859): hand this QR to the same person's other connections (the phone app).
+        Only the maker's WAITING offer whose code hash matches; the sending session itself gets nothing."""
+        user, session = auth[0], auth[1]
+        row = db.scalar(select(PairingOffer).where(PairingOffer.id == offer_id,
+            PairingOffer.org_id == user.org_id, PairingOffer.created_by == user.id))
+        if (row is None or row.state != 'WAITING' or row.expires_at <= now()
+                or not secrets.compare_digest(row.code_hash, digest(body.code))):
+            missing()
+        frame = C.ScreenPairingQr(offer_id=row.id, code=body.code, expires_at=row.expires_at).model_dump(mode='json')
+        db.commit()
+        response.headers['Cache-Control'] = 'no-store'
+        return C.PairingOfferSent(delivered=app.state.realtime.to_other_sessions(str(user.id), str(session.id), frame))
+
     @app.post(prefix + '/pairing/start', response_model=C.PairingStarted)
     def start(body: C.PairingStart, request: Request, response: Response, db: DB):
         rate(db, request, 'start')

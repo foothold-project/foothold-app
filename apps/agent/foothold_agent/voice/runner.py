@@ -18,7 +18,7 @@ from .wake import STOP_WORDS, Flow, Segmenter, stop_said
 log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
-         'refused': 'refused', 'stale': 'refused'}
+         'refused': 'refused', 'stale': 'refused', 'qr_wait': 'done'}  # qr_wait: 음성 QR 등록 대기 (OWNER-1859)
 
 
 class Local:

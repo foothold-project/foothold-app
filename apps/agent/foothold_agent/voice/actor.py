@@ -17,11 +17,11 @@ TICK_S = 0.05
 VOICE_USER = 'robot-voice'
 COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음', 'right': '오른쪽 옆걸음', 'turn_left': '왼쪽 돌기',
               'turn_right': '오른쪽 돌기', 'turn_around': '뒤로 돌기', 'stop': '정지', 'resume': '재개', 'return': '복귀',
-              'sit': '앉기', 'stand': '일어서기'}
+              'sit': '앉기', 'stand': '일어서기', 'pair_qr': 'QR 등록'}
 OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 함 (다른 사람이 조종 중)',
               'run_active': '안 함 (임무 중)', 'latched': '안 함 (정지 잠김, 앱에서 정지 풀기)',
               'interrupted': '하다가 멈춤 (정지 · 조종권 바뀜)', 'unsupported': '안 함 (앱에서 해 주세요)',
-              'unknown': '알아듣지 못했습니다',
+              'unknown': '알아듣지 못했습니다', 'qr_wait': '대기 (로봇 앞 카메라에 폰 QR 을 보여 주세요)',
               'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)', 'server_error': '서버에 닿지 못해 안 함', 'refused': '안 함', 'error': '오류'}
 # 소리 길 (A25): 본체 마이크 · 스피커를 쓰는지, 못 쓰면 까닭. 화면 문장 「{robot} 음성: {reason}」.
 APP_SOUND = ' · 앱의 부르기 (앱 마이크 · 앱 스피커) 를 쓰세요'
@@ -29,6 +29,16 @@ SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '�
              'no_key': '키 파일이 없어 본체 소리를 못 씀' + APP_SOUND, 'key_rejected': '키가 맞지 않아 본체 소리를 못 씀' + APP_SOUND,
              'unreachable': '본체에 닿지 않아 본체 소리를 못 씀' + APP_SOUND,
              'lost': '본체 소리 연결이 끊겨 다시 붙는 중' + APP_SOUND, 'error': '본체 소리 오류' + APP_SOUND}
+PAIR_QR_WAIT_S = 120.0  # 음성 「QR 등록」 (OWNER-1859): QR 읽기 대기 시간
+
+
+def qr_wait(hub):
+    """서버로 가는 상태 칸 AgentState.qr_wait: 대기 중이면 {state WAITING, left_s}, 아니면 None."""
+    until = getattr(hub, 'pairing_qr_until', None)
+    left = None if until is None else until - hub.now()
+    return {'state': 'WAITING', 'left_s': left} if left is not None and left > 0 else None
+
+
 HELD = ('LEASE_HELD', 'RUN_ACTIVE', 'LEASE_ACQUIRE_LIMIT', 'STOP_CONFIRM_FAILED', 'FORBIDDEN')
 
 
@@ -73,6 +83,10 @@ class Actor:
                 outcome = 'stopped'
             elif command is None:
                 outcome = 'unknown'
+            elif command == 'pair_qr':
+                # 몸은 움직이지 않는다: 조종권 · 잠김 · 임무와 상관없이 QR 읽기 대기만 켠다.
+                self.hub.pairing_qr_until = self.hub.now() + PAIR_QR_WAIT_S
+                outcome = 'qr_wait'
             elif not result.get('drive'):
                 outcome = 'unsupported'
             else:

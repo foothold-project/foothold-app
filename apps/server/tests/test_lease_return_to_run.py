@@ -439,3 +439,79 @@ def test_contract_lists_handback_reasons():
     from typing import get_args
     from apps.contracts import models as C
     assert set(get_args(C.TOP['RunHandbackReason'])) == {'manual', 'hidden', 'disconnect', 'heartbeat', 'period_end'}
+
+
+# 조종 끝내기 = 반드시 고름 (팀장 18:59 · OWNER-1859): 「임무 이어 하기」 (run.control resume) 또는 「충전 자리로」
+# (run.control return) 를 보낸 뒤 lease.release. 고른 일이 에이전트에 닿고 (reply ok) 바로 놓아도, 에이전트의 다음
+# 보고 (MOVING) 를 기다리지 않고 임무 (RUN) 가 조종권을 다시 쥔다. 둘 다 정지 · lease null 을 로봇에 보내지 않는다.
+
+def _choose_then_release(rt, agent, sc, rid, lease, run_id, op):
+    agent.pump()  # a fresh PAUSED state (the real agent streams it at 10 Hz)
+    assert reply(sc, send(sc, 'run.control', rid, lease_id=lease, run_id=run_id,
+                          screen_id=str(uuid4()), op=op))['ok']
+    before = len(agent.seen)
+    assert reply(sc, send(sc, 'lease.release', rid))['ok']  # before the agent reports the new status
+    return before
+
+
+def test_end_control_choice_return_to_charge_hands_back_to_run(demo, seeded):
+    client, sched, clock = demo
+    rid, slot_id = _start_run(client, sched, clock, seeded)
+    rt = client.app.state.realtime
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        run_id = str(S.run_id_for(slot_id))
+        with screen(client, app_token(client)) as sc:
+            lease = _take_during_run(rt, agent, sc, rid)
+            before = _choose_then_release(rt, agent, sc, rid, lease, run_id, 'return')
+            agent.pump()
+            assert _lease_frames(agent, before) == []  # no lease null, no STOP: the robot walks to its charge spot
+            h = _holder(rt, rid)
+            assert (h.holder_type, h.actor, h.lease_id) == ('RUN', None, lease)
+            assert [f['op'] for f in agent.seen if f.get('t') == 'run.control'] == ['return']
+    rows = _wait_events(seeded, HANDBACK)
+    assert len(rows) == 1 and rows[0][6].get('reason') == 'manual'
+
+
+def test_end_control_choice_resume_hands_back_without_waiting_for_moving(demo, seeded):
+    client, sched, clock = demo
+    rid, slot_id = _start_run(client, sched, clock, seeded)
+    rt = client.app.state.realtime
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        run_id = str(S.run_id_for(slot_id))
+        with screen(client, app_token(client)) as sc:
+            lease = _take_during_run(rt, agent, sc, rid)
+            before = _choose_then_release(rt, agent, sc, rid, lease, run_id, 'resume')
+            agent.pump()
+            assert _lease_frames(agent, before) == []
+            assert _holder(rt, rid).holder_type == 'RUN'
+
+
+def test_end_control_return_refused_by_agent_keeps_todays_stop(demo, seeded):
+    """에이전트가 그 복귀를 거절하면 (RESUME_REJECTED 등) 창은 닫힌다: 놓으면 지금 규칙 (lease null → 0 으로 섬)."""
+    client, sched, clock = demo
+    rid, slot_id = _start_run(client, sched, clock, seeded)
+    rt = client.app.state.realtime
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws)
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        run_id = str(S.run_id_for(slot_id))
+        with screen(client, app_token(client)) as sc:
+            lease = _take_during_run(rt, agent, sc, rid)
+            agent.pump()
+            ident = send(sc, 'run.control', rid, lease_id=lease, run_id=run_id, screen_id=str(uuid4()), op='return')
+            assert reply(sc, ident)['ok']
+            agent.run_result = dict(request_id=ident, op='return', run_id=run_id, status='REJECTED',
+                                    code='RESUME_REJECTED')
+            assert _pump_until(agent, lambda: 'resumed' not in rt.agents[rid].__dict__)
+            before = len(agent.seen)
+            assert reply(sc, send(sc, 'lease.release', rid))['ok']
+            agent.pump()
+            assert _lease_frames(agent, before) == [('lease', 'lease_release'), ('stop', 'lease_release')]
+            assert _holder(rt, rid) is None

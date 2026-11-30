@@ -1178,6 +1178,29 @@
       "title": "MediaPose",
       "type": "object"
     },
+    "PairingQrWait": {
+      "additionalProperties": false,
+      "description": "음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null).",
+      "properties": {
+        "left_s": {
+          "maximum": 600,
+          "minimum": 0,
+          "title": "Left S",
+          "type": "number"
+        },
+        "state": {
+          "const": "WAITING",
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "left_s"
+      ],
+      "title": "PairingQrWait",
+      "type": "object"
+    },
     "PhoneRelayState": {
       "additionalProperties": false,
       "description": "Display only: never a direct connection, device inventory or capability.",
@@ -2033,6 +2056,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/PostureResult"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "qr_wait": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingQrWait"
         },
         {
           "type": "null"

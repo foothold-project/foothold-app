@@ -137,3 +137,66 @@ def test_skipped_point_report_meets_the_durable_event_contract(r):
     C.DurableAgentEvent.model_validate(message)
     for key in ('agent_instance_id', 'report_seq', 'monotonic_s'):
         assert message['data'][key] == message[key]
+
+
+# 이전 지점 (팀장 18:59 · OWNER-1859): 조종 중 「이전 지점」 은 보기용이 아니다. resume_from 이 지금 지점보다 앞이면
+# 로봇이 그 지점으로 가서 그 지점 일을 다시 하고, 그 뒤 지점들을 차례로 다시 간다. 다시 갈 지점마다 사건
+# RUN_WAYPOINT_REVISITED (서버가 그 지점을 PENDING 으로 되돌림) 를 남긴다.
+
+def revisited(h):
+    return [m['data'] for m in h.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_REVISITED']
+
+
+def back_at_two(h):
+    """사람이 0 · 1 을 건너뛰게 골라 2 로 가는 중 다시 멈추고 조종 (지금 지점 2)."""
+    three(h)
+    taken(h)
+    h.detail.update(go(h, resume_from=2)['detail'])
+    pause(h)
+    assert h.take(h.peer)['ok']
+    assert h.runs.snapshot()['status'] == 'PAUSED' and h.runs.snapshot()['step'] == 2
+
+
+def test_previous_point_goes_back_and_redoes_it(r):
+    back_at_two(r)
+    go(r, resume_from=1)
+    snap = r.runs.snapshot()
+    assert snap['status'] == 'MOVING' and snap['step'] == 1 and snap['progress'] == {'done': 1, 'total': 3}
+    assert r.actions.goals[-1][1]['x'] == 1.
+    [event] = revisited(r)
+    assert event['idx'] == 1 and event['reason'] == 'OPERATOR_SELECTED'
+    from apps.contracts import models as C
+    [message] = [m for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_REVISITED']
+    C.DurableAgentEvent.model_validate(message)
+    for key in ('agent_instance_id', 'report_seq', 'monotonic_s'):
+        assert message['data'][key] == message[key]
+
+
+def test_going_back_two_points_revisits_each_in_between(r):
+    back_at_two(r)
+    go(r, resume_from=0)
+    snap = r.runs.snapshot()
+    assert snap['step'] == 0 and snap['progress']['done'] == 0 and r.actions.goals[-1][1]['x'] == 0.
+    assert [e['idx'] for e in revisited(r)] == [0, 1]
+
+
+def test_going_back_over_a_photo_point_is_refused(r):
+    """사진 단계가 있는 지점은 다시 하지 않는다: 서버 사진 자리가 (실행 · 지점 · 단계) 에 하나뿐이라 두 번째 사진이
+    IDEMPOTENCY_CONFLICT 로 막혀 임무가 실패로 끝난다. 사진 판 (attempt) 은 DB 결정 뒤."""
+    back_at_two(r)
+    r.runs.current['plan']['segments'][0]['goals'][1]['mission_steps'] = [{'action': 'PHOTO'}]
+    r.cmd(r.peer, 0)
+    goals = len(r.actions.goals)
+    answer = resume(r, resume_from=0)
+    assert not answer['ok'] and answer['error']['code'] == 'RESUME_REJECTED'
+    assert r.runs.snapshot()['status'] == 'PAUSED' and len(r.actions.goals) == goals and revisited(r) == []
+
+
+def test_going_back_while_returning_is_refused(r):
+    three(r)
+    taken(r)
+    r.runs.current['returning'] = True  # 복귀 중에는 이전 지점이 없다 (충전 자리로 가는 길)
+    r.runs.current['ending'] = True
+    r.cmd(r.peer, 0)
+    answer = resume(r, resume_from=0)
+    assert not answer['ok'] and revisited(r) == []

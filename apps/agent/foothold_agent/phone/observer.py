@@ -11,6 +11,7 @@ from foothold_agent.link.metrics import GAIT_MESSAGE, advertised, attach, gait_m
 from foothold_agent.safety.lock_log import HOLD_CAUSES, server_cause
 from .tickets import json_object, uuid
 from .protocol import sequence
+from foothold_agent.voice.actor import qr_wait
 
 
 class DiscardSink:
@@ -83,7 +84,9 @@ class Observer:
                 'controller': identity[0], 'controller_device': identity[1],
                 'controller_connected': owner is not None,
                 'controller_since': self._controller_since,
-                'reported_run': self.phone.runs.snapshot(), 'run_result': self.run_result}
+                'reported_run': self.phone.runs.snapshot(), 'run_result': self.run_result,
+                # Only while waiting: an older server's AgentState does not know the field (OWNER-1859).
+                **({'qr_wait': wait} if (wait := qr_wait(self.phone)) else {})}
 
     def _report(self):
         """서버로 가는 상태: 하위 클래스 (ReadOnlyObserver) 가 robot_info 를 붙인 뒤에 metrics."""

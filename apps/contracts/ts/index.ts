@@ -284,6 +284,7 @@ export interface AgentSimCharge {
 }
 
 export interface AgentState {
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -3186,6 +3187,14 @@ export interface PairingOfferClaimed {
   poll_secret: string;
 }
 
+export interface PairingOfferSend {
+  code: string;
+}
+
+export interface PairingOfferSent {
+  delivered: number;
+}
+
 export interface PairingOfferStatus {
   offer_id: string;
   state: "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
@@ -3210,6 +3219,11 @@ export interface PairingPaired {
 
 export interface PairingPoll {
   poll_secret: string;
+}
+
+export interface PairingQrWait {
+  state: "WAITING";
+  left_s: number;
 }
 
 export interface PairingStart {
@@ -3521,6 +3535,7 @@ export interface PhoneRunUpdate {
 }
 
 export interface PhoneState {
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean;
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
@@ -4079,6 +4094,21 @@ export interface RunWaypointRecorded {
   results: RunDisplayResults | RunExecutedResults;
 }
 
+export interface RunWaypointRevisited {
+  run_id: string;
+  idx: number;
+  waypoint_ref: string | null;
+  mission_id: string;
+  mission_version: number;
+  mission_name: string;
+  floor_id: string;
+  map_version_id: string;
+  reason: "OPERATOR_SELECTED";
+  agent_instance_id: string;
+  report_seq: number;
+  monotonic_s: number;
+}
+
 export interface RunWaypointSkipped {
   run_id: string;
   idx: number;
@@ -4300,6 +4330,13 @@ export interface ScreenLeaseUpdate {
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 
+export interface ScreenPairingQr {
+  t: "pairing_qr";
+  offer_id: string;
+  code: string;
+  expires_at: string;
+}
+
 export interface ScreenPing {
   id: string;
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
@@ -4380,6 +4417,7 @@ export interface ScreenServerPing {
 export interface ScreenState {
   response_health?: RobotResponseHealth | null;
   policy_map?: StartMapState | null;
+  qr_wait?: PairingQrWait | null;
   remote_held?: boolean | null;
   posture?: PostureState | null;
   posture_result?: PostureResult | null;
@@ -4908,7 +4946,7 @@ export interface VoiceDrive {
 
 export interface VoiceResult {
   transcript: string;
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | null;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr" | null;
   stop_delivered: boolean | null;
   drive: VoiceDrive | null;
   run_op: "resume" | "return" | null;
@@ -5006,7 +5044,7 @@ export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd 
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting;
-export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status";
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;

@@ -1,0 +1,25 @@
+{
+  "$id": "fh-app/1/PairingQrWait",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null).",
+  "properties": {
+    "left_s": {
+      "maximum": 600,
+      "minimum": 0,
+      "title": "Left S",
+      "type": "number"
+    },
+    "state": {
+      "const": "WAITING",
+      "title": "State",
+      "type": "string"
+    }
+  },
+  "required": [
+    "state",
+    "left_s"
+  ],
+  "title": "PairingQrWait",
+  "type": "object"
+}
