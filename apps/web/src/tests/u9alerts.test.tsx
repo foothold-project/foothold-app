@@ -85,6 +85,9 @@ describe('알림(u9_5) 화면', () => {
     expect($('[data-u9-temp-rearm]')!.textContent).toBe(TEMP_REARM);
     expect($('[data-u9-temp-note]')).toBeNull();   // 50 · 60 을 되풀이하던 둘째 줄은 잠금 줄에 합침
     expect($('[data-u9-temp-admin]')!.closest('.pane')!.textContent!.split('50 · 60 °C')).toHaveLength(2);
+    expect(TEMP_LOCKED).toContain('실기의 주의 · 경고 온도 알림은 아직 없습니다(급상승 · 한 관절만 알림은 서버가 감지)');
+    expect(TEMP_LOCKED).not.toContain('실기는 서버 온도 알림이 아직 없습니다');
+    expect(en(TEMP_LOCKED)).toContain('the server detects sudden rise and one hot joint');
     expect($('[data-u9-sound]')!.getAttribute('aria-disabled')).toBeNull();
     act(() => $('[data-u9-sound]')!.click()); await flush();
     expect(patches().map((c) => c.body)).toEqual([{ alert_sound: false }]);
