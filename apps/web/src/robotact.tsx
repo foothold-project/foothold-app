@@ -126,6 +126,8 @@ export const postureWhy = (name: ScreenAction['action'], posture: string | null 
 /** 「다시 시작」 확인 창 글(시안 u4_10 · 폰 실기 조종 u1 도 같은 글). 일어서기 = 잠금 해제(rt.unlock) 한 번 */
 export const RESTART_ASK = (name: string) => `${name}${eulReul(name)} 일으킬까요?`;
 export const RESTART_TEXT = '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';
+/** 폰 u1_6 은 시안 글 「스틱과 동작」(폰은 화면 스틱 · PC u4_10 은 「조종과 동작」 · GATE 208d5a68) */
+export const RESTART_TEXT_PHONE = '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.';
 
 /** 「다시 시작」 창이 묶이는 값: 연 때의 stop_gen · 조종권(lease). mine = 지금 내 조종권이고 연결이 열림 */
 export type RestartNow = { mine: boolean; latched: boolean | null | undefined; gen: number | null | undefined; lease: string | null | undefined };

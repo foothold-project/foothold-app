@@ -26,7 +26,7 @@ import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
 import { useScanLive } from './screens/phonescan';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote } from './robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote } from './robotact';
 import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
@@ -662,7 +662,8 @@ function Screen(c: Ctx) {
         {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
         {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
         {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
-          <div style={{ flex: 1, minWidth: 0 }}><b>관절 {HEAT_WORD[hotBand]} · {hotG?.line}</b><p>{HEAT_SAY[hotBand]}</p></div>
+          {/* 시안 u3_2 배치: 굵은 줄 = 「관절 온도 71 °C · 위험」, 아래 줄 = 관절 이름 · 할 일. 할 일 글은 팀장 12:54 HEAT_SAY 그대로(시안 「걷기는 계속됩니다」 는 실기 과열 보호와 맞지 않음 · GATE 208d5a68) */}
+          <div style={{ flex: 1, minWidth: 0 }}><b>{'관절 온도 '}{hotG?.vals ?? `${Math.round(hot.t)} °C`}{' · '}{HEAT_WORD[hotBand]}</b><p>{hotG ? <>{hotG.name}{' · '}</> : null}{HEAT_SAY[hotBand]}</p></div>
           <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 단계 · 글은 proto/u5 heatStage 한 곳(팀장 11/30 12:54 · 실기는 과열 보호로 주저앉음) */}
       </>}
     </div>
@@ -719,7 +720,7 @@ function Screen(c: Ctx) {
     {restart.live && <><div className="scrim" />
       <div className="g dlg" role="dialog" aria-label="다시 시작 확인" data-restart-ask>
         <div className="h">{RESTART_ASK(r.name)}</div>
-        <div className="s">{RESTART_TEXT}</div>
+        <div className="s">{RESTART_TEXT_PHONE}</div>
         <div className="bts"><button type="button" className="dsec" onClick={() => { setStandGo(false); restart.close(); }}>취소</button>
           <button type="button" className="dpri" onClick={() => { const once = standGo && quick; setStandGo(false); restart.go(() => (once ? goOnce() : rt.unlock(r.id))); }}>일어서기</button></div>
       </div></>}
@@ -728,7 +729,7 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
+        {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 시안 겹 · 조종권 요청 창보다 아래 */}
         {u1}
         {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
@@ -754,8 +755,8 @@ export const REAL_RGB = '실기 영상 준비 중(미연결)';
 export const REAL_MAP = '지도·라이다 자료 없음 · 기능 준비 중';
 export const REAL_DEPTH = '깊이 영상 없음 · 기능 준비 중';
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
-function Video({ fs, depth, small }: { fs: Fs | null; depth?: boolean; small?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
+function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
+  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
   return <div className="dv-video" role="img" aria-label={depth ? '깊이 영상' : '카메라 영상'}>
     {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
 }

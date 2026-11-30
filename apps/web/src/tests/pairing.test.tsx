@@ -252,7 +252,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     const s = $('[aria-label="로봇 연결"][data-pair]')!;
     expect(s.dataset.pair).toBe('waiting');
     expect(s.querySelector('svg[aria-label="로봇 연결 QR"]')).not.toBeNull();
-    expect(s.textContent).toMatch(/\d:\d\d 후 만료 · 1회용/);
+    expect(s.textContent).toMatch(/\d:\d\d 후 만료 · 1 회용/);
     expect(sent('POST', '/pairing/offer')).toHaveLength(1);
     expect($('[data-installer]')).toBeNull();   // 첫 화면에 설치 파일 안내 없음
     setVal($<HTMLInputElement>('[data-pair-digits]')!, '424242');   // 노트북 6 자리(시안 .digits) → 옛 코드 단계로 넘어가 확인(이 서버는 404)

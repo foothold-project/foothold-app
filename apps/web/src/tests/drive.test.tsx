@@ -270,16 +270,16 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(62) }));
     // 팀장 11/30 12:54 · 12:58: 단계 글 + 넘은 관절 묶음(heatGroup). 옛: b 「관절 온도 62 °C · 경고」 · p 「왼쪽 앞다리 무릎 · 걷기는 계속됩니다」
-    expect($('[data-temp-band] b').textContent).toBe('관절 주의 · 앞 왼 종아리 62 °C');
-    expect($('[data-temp-band] p').textContent).toBe('70 °C 넘으면 주저앉습니다');
+    expect($('[data-temp-band] b').textContent).toBe('관절 온도 62 °C · 주의');   // 시안 u3_2 배치(GATE 208d5a68 · W94)
+    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 70 °C 넘으면 주저앉습니다');
     expect(chipText()).not.toBe('과열');
     click(btn('닫기'));
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(64) }));
     expect($('[data-temp-band]')).toBeNull();   // 같은 단계는 다시 띄우지 않음
     act(() => push('r7', { robot_info: info(71) }));
-    expect($('[data-temp-band] b').textContent).toBe('관절 위험 · 앞 왼 종아리 71 °C');   // 옛: 「관절 온도 71 °C · 위험」
-    expect($('[data-temp-band] p').textContent).toBe('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
+    expect($('[data-temp-band] b').textContent).toBe('관절 온도 71 °C · 위험');   // 시안 u3_2 그대로(W94 · 그 사이 「관절 위험 · 앞 왼 종아리 71 °C」)
+    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
     expect(chipText()).toBe('과열');
   });
   it('css: 온도 띠 꼴은 시안 u3_2 .al (340 폭 · 둥근 16)', () => {
@@ -5121,4 +5121,29 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     click($('header .fh-more .card button.btn'));
     expect(w.of('lease.release').map((m) => m.robot)).toEqual(['r7']);
   });
+});
+
+// GATE 208d5a68(mai 17:44 · W94): 앱 쪽에서 맞출 수 있는 「조금 다름」 · 밝은 판 말하기
+describe('W94 GATE 208d5a68 맞춤', () => {
+  it('u1_6 폰 「다시 시작」 본문 = 시안 「스틱과 동작」 (PC u4_10 은 「조종과 동작」 그대로) · 영어 사전', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    click(btn('다시 시작'));
+    expect($('[data-restart-ask] .s').textContent).toBe('그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
+    expect(EN['그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.']).toBeTruthy();
+  });
+  it('u1_13 밝은 판 듣는 중 = 시안 초록 채움(밝은 유리 .g.dk 규칙보다 구체적)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.proto.light.u1d .u1-talk.g.dk[data-voice="listen"]{background:linear-gradient(180deg,#18a07e,#0e7f63)');
+  });
+  it('u1_8 서버 끊김: 영상은 흐리지 않음(정지만 흐림 · 시안) · 소스 연결', () => {
+    expect(driveSrc).toContain("bright={down}");
+  });
+});
+it('W94 u3_2 띠 조각 영어(관절 온도 · 관절 이름 · 할 일)', async () => {
+  const { en } = await import('../lang');
+  expect(en('관절 온도')).toBe('Joint temperature');
+  expect(en('앞 왼 종아리')).toBe('Front-left calf');
+  expect(en('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요')).toBeTruthy();
 });
