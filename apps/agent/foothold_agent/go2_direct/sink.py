@@ -193,9 +193,9 @@ class Go2Sink:
         self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
         self.actions = Actions(self)
         from .gait import Gait
-        self.gait = Gait(self)
+        self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
         from .chain import Chain
-        self.chain = Chain(self)   # 앞 단계 (서기 · 앉음에서 일어나기) 로 이어 하는 앱 동작 (chain.py)   # 걷기 모드 (gait.py) · 결과는 gait_result
+        self.chain = Chain(self)   # 앞 단계 (서기 · 앉음에서 일어나기) 로 이어 하는 앱 동작 (chain.py)
 
     def automatic_stop_allowed(self, session):
         """Owning-loop lease observation; workers only read the memory snapshot."""

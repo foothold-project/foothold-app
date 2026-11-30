@@ -190,3 +190,64 @@ def test_start_app_stop_during_prep_stops_before_the_move(tmp_path, monkeypatch,
     runner.serve(wait=False)
     assert [k['key'] for k in runner.keys] == ['START+UP']
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+
+
+# ---- 앱 단추 일곱 (팀장 12/01 00:36): START · AME2 는 실행기 키로 바로, 순정은 펌웨어 ----
+# 실행기 runner_cpp/src/app_input.cpp action_table (실행기 판 d1e9446d). AME2 는 같은 실행기의 policy=ame2.
+SEVEN = [('action', 'Sit', 'R1+B'), ('posture', 'stand_up', 'START+UP'), ('posture', 'stand_down', 'L2+A'),
+         ('action', 'Stretch', 'R2+A'), ('action', 'Hello', 'R2+B'), ('action', 'Heart', 'R2+Y'),
+         ('action', 'Greet', 'L1+A')]
+
+
+@pytest.mark.parametrize('policy', ['start', 'ame2'])
+@pytest.mark.parametrize('kind,name,key', SEVEN)
+def test_seven_buttons_go_to_runner_keys_in_start_and_ame2(tmp_path, monkeypatch, runner, policy, kind, name, key):
+    _, (_, sink, normal, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink.drain(); runner.serve(phase='policy', extra=dict(policy=policy)); sink.drain()
+    if kind == 'action':
+        send(frame, name)
+        holder = sink.actions.result
+    else:
+        request(frame, name)
+        holder = sink.posture_result
+    assert (holder['status'], holder['code']) == ('SUCCEEDED', 'RUNNER_SENT')
+    runner.serve(phase='policy', extra=dict(policy=policy))
+    assert [(k['key'], k['request_id']) for k in runner.keys] == [(key, 'request')]
+    assert not names(normal)   # 순정 SDK 는 부르지 않는다
+
+
+@pytest.mark.parametrize('policy', ['start', 'ame2'])
+def test_heart_while_lying_stands_then_hearts(tmp_path, monkeypatch, runner, policy):
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    sink.drain(); runner.serve(phase='damping', extra=dict(policy=policy)); sink.drain()
+    send(frame, 'Heart')
+    sink.drain(); runner.serve(phase='standing_up', extra=dict(policy=policy)); sink.drain()
+    runner.serve(phase='policy', extra=dict(policy=policy)); sink.drain()
+    runner.serve(phase='policy', extra=dict(policy=policy))
+    assert [k['key'] for k in runner.keys] == ['START+UP', 'R2+Y']
+
+
+def test_app_stop_during_stand_first_drops_the_heart_and_keeps_the_latch(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    start_phase(sink, runner, 'damping')
+    send(frame, 'Heart')
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    frame('stop', cause='user_stop', stop_ref=3)
+    for _ in range(3):
+        sink.drain(); runner.serve(phase='policy')
+    assert [k['key'] for k in runner.keys] == ['START+UP']   # 하트는 버리고 선 채로
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+    assert sink._operator_stop and sink.latched and session.core.latch   # 잠금은 「조종 시작」 까지 그대로
+    assert 1 in runner.stops and 0 not in runner.stops
+
+
+@pytest.mark.parametrize('kind,name,sdk', [('action', 'Sit', 'Sit'), ('action', 'Stretch', 'Stretch'),
+                                           ('action', 'Hello', 'Hello'), ('action', 'Heart', 'Heart')])
+def test_factory_buttons_still_go_to_firmware(kind, name, sdk):
+    _, sink, normal, _, _, _, measured, frame = rig(0)
+    record(normal, sdk)
+    measured(1)
+    send(frame, name)
+    sink.drain(); sink.drain()
+    assert names(normal) == [sdk]
+    assert sink.actions.result['status'] == 'SUCCEEDED'
