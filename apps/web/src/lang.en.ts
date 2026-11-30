@@ -1043,7 +1043,7 @@ export const EN: Record<string, string> = {
   '지도·시나리오에서 «삭제»한 것이 여기 남습니다. 복원은 장소 → 건물 → 층 순서, 완전 삭제는 시나리오 → 층 → 건물 → 장소 순서로 하세요.': 'Items «deleted» in Maps · scenarios stay here. Restore in site → building → floor order; permanently delete in scenario → floor → building → site order.',
   '완전 삭제 확인': 'Confirm permanent delete', '완전히 지울까요?': '· delete permanently?', '되돌릴 수 없습니다. 끝난 실행 기록은 이름만 남습니다.': 'This cannot be undone. Finished run records keep only the name.', '완전 삭제': 'Delete permanently',
   '처리하는 중… 끝나면 단추가 다시 켜집니다.': 'Processing… The buttons come back when done.', '휴지통 목록': 'Trash list', '안': '(parent)', '지운 사람 모름': 'Deleted by: unknown', '휴지통이 비었습니다.': 'The trash is empty.',
-  '휴지통을 받지 못했습니다.': 'Could not load the trash.', '휴지통을 불러오는 중…': 'Loading the trash…', '지도 그림을 받지 못했습니다.': 'Could not load the map image.', '두 버전을 골라 비교합니다.': 'Pick two versions to compare.', '현재 버전': 'Current version',
+  '휴지통을 받지 못했습니다.': 'Could not load the trash.', '휴지통을 불러오는 중…': 'Loading the trash…', '두 버전을 골라 비교합니다.': 'Pick two versions to compare.', '현재 버전': 'Current version',
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
   '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted',
