@@ -15,7 +15,7 @@ import { DEPTH_GRADIENT, depthField, depthM, nearest, paint, upField } from './d
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
-import { DEPTH_HINT, depthFeedText, feedTone, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
+import { DEPTH_HINT, depthFeedText, depthPtAt, useDepthFeed, type DepthPt, feedTone, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
@@ -284,6 +284,22 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
       {under && <div className="dv-depth-mode" role="group" aria-label="깊이 보기" title={DEPTH_OVER_NOTE} data-sd-depth-mode>
         <button type="button" aria-pressed={over} onClick={() => pick('over')}>겹쳐 보기</button><button type="button" aria-pressed={!over} onClick={() => pick('pure')}>깊이만</button></div>}
       <DepthLegend range={range} />
+    </div>
+  </div>;
+}
+
+/** 새 깊이 그림(W122 · depth_v2 · 시안 #s2): 서버가 이미 색칠한 그림(Spectral_r)을 그대로 · 원래 비율로 칸 안에 다(contain · DepthPic 과 같은 판).
+ *  거리 점(D435i)마다 그 자리에 작은 「1.8 m」 · 범례 · 겹쳐 보기 · 「앞 N m」 없음(v2 는 색이 거리 눈금이 아님) */
+const DEPTH_V2_ALT = '깊이 그림 · 숫자는 그 자리까지 거리';
+function DepthV2Pic({ src, pts, held, dim }: { src: string; pts: DepthPt[]; held: boolean; dim?: number }) {
+  const [wh, setWh] = useState<[number, number]>([4, 3]);
+  const alt = `${DEPTH_V2_ALT}${held ? ' (마지막 그림)' : ''}`;
+  return <div className="dv-depth" style={{ ['--ar' as string]: wh[0] / wh[1], ['--har' as string]: wh[0] / wh[1] }} data-sd-depth-wrap data-depth-mode="v2">
+    <div className="dv-depth-frame" style={{ opacity: dim }}>
+      <div className="dv-depth-area">
+        <img src={src} alt={alt} draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setWh([i.naturalWidth, i.naturalHeight]); }} data-sd-depth data-held={held ? '' : undefined} />
+        {pts.map((p, k) => { const at = depthPtAt(p, wh[0], wh[1]); return at && <b key={k} className="dv-depth-pt" style={{ left: `${(at[0] * 100).toFixed(1)}%`, top: `${(at[1] * 100).toFixed(1)}%` }} data-sd-depth-pt>{`${depthM(p.m)} m`}</b>; })}
+      </div>
     </div>
   </div>;
 }
@@ -619,7 +635,7 @@ function PadButton({ gone, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { g
 /** inline = 작은 패널에도 조작부를 둔다(지도 만들기 창 — 실시간 지도를 보면서 바로 조종, 11-13) */
 export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; inline?: boolean }) {
   const [full, setFull] = useState<Big | null>(null), dlg = useRef<HTMLDivElement>(null), opener = useRef<HTMLElement | null>(null);
-  const feeds: Record<DriveCh, DriveFeed> = { rgb: useDriveFeed(r.id, 'rgb', true, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', true, !!r.sim, r.demo === true), depth: useDriveFeed(r.id, 'depth', full === 'depth', !!r.sim, r.demo === true) };   // 뎁스는 고른 동안만 연다
+  const feeds: Record<DriveCh, DriveFeed> = { rgb: useDriveFeed(r.id, 'rgb', true, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', true, !!r.sim, r.demo === true), depth: useDepthFeed(r.id, full === 'depth', !!r.sim, r.demo === true) };   // 뎁스는 고른 동안만 연다
   /** 전체화면 닫기는 이것 하나(Esc·작게 보기): 눌린 이동 키를 버리고 바로 0 을 보낸 뒤 닫는다(#214 r1) */
   const fullRef = useRef(full); fullRef.current = full;
   const esc = useRef(() => {});
@@ -685,6 +701,7 @@ export function DriveView({ f, ch, big, look, go2, under, bright }: { f: DriveFe
   // bright = 그림은 흐리지 않음(폰 u1_8 서버 끊김: 위 띠가 끊김을 알리고 시안은 정지만 흐림 · 마지막 그림 표지 data-held · alt 는 그대로)
   const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held && feedTone(f) !== 'live' && !bright ? 0.55 : undefined;   // 흐림은 점이 노랑 · 회색일 때만(느린 판 사이 깜박임 없음 · LATE_MS)
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
+  if (ch === 'depth' && f.v2 && pic) return <DepthV2Pic src={f.img} pts={f.pts ?? []} held={!!held} dim={dim} />;
   if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
     : <DepthPic src={f.img} range={f.range} under={under} held={!!held} dim={dim} />;
   return !pic ? <div className="dv-video" role="img" aria-label="카메라" data-sd-cam><span>{text}</span></div>
