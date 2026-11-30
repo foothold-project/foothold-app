@@ -16,6 +16,7 @@ import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL } from '../occmap';
 import { api } from '../api';
+import { en } from '../lang';
 import { FakeWS, lease, state } from './fakeWs';
 import u7css from '../screens/u7/u7.css?raw';
 import { FakeVox } from './fakeVox';
@@ -539,6 +540,19 @@ describe('A1 잠시 멈춤 · 이어 하기 · 서버 거절 쉬운 글', () => 
     await click(btn('스캔 시작', dlg()));
     expect(dlg().textContent).toContain('임무 중인 로봇은 스캔할 수 없습니다');
     expect(dlg().textContent).not.toContain('run active');
+  });
+  it('W76 옛 서버(누구나 스캔 이전): 시작이 403 MAPPING_OWNER_ONLY 면 쉬운 글 한 줄 · 화면 그대로(스캔 시작 단추 남음 · 다시 누를 수 있음) · 영어 화면도 사람 말', async () => {
+    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(403, 'MAPPING_OWNER_ONLY', '이 로봇의 담당 운영자만 지도를 만들 수 있습니다.') }));
+    await open(); await live(true); await openMake();
+    await click(btn('스캔 시작', dlg()));
+    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect(dlg().textContent).not.toContain('MAPPING_OWNER_ONLY');
+    const starts = () => calls.filter((c) => c.method === 'POST' && c.path === '/robots/r-a/slam/start').length;
+    expect(starts()).toBe(1);
+    await click(btn('스캔 시작', dlg())!);   // 멈추지 않음: 다시 누르면 다시 보냄 · 같은 글
+    expect(starts()).toBe(2); expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect(actFail({ code: 'MAPPING_OWNER_ONLY', message: 'owner only', status: 409 } as never)).toBe(MAKE_FAIL.MAPPING_OWNER_ONLY);   // 409 로 와도 같은 글
+    expect(en(MAKE_FAIL.MAPPING_OWNER_ONLY)).toBe('Only this robot\'s assigned operator can scan');
   });
 });
 

@@ -12,7 +12,7 @@ import { ApiFail, api } from '../api';
 import { pcBoard } from '../pcboard';
 import { fleetView, resetMiniVersions } from '../proto/u5';
 import { onBoard } from '../screens/map3d';
-import { ALIGN_CLEARED, ALIGN_DONE, ALIGN_FAIL, ALIGN_MOVING, ALIGN_NOT_APPROVED, ALIGN_NO_RIGHT, ALIGN_REAL_ONLY, ALIGN_STALE, ALIGN_WAIT_MS, aimOf, alignFail } from '../screens/u4/align';
+import { ALIGN_CLEARED, ALIGN_DONE, ALIGN_FAIL, ALIGN_MOVING, ALIGN_NOT_APPROVED, ALIGN_NO_RIGHT, ALIGN_REAL_ONLY, ALIGN_STALE, ALIGN_WAIT_MS, ALIGN_NONE, aimOf, alignFail, alignGone } from '../screens/u4/align';
 import { EN } from '../lang.en';
 import u4css from '../screens/u4/u4.css?raw';
 
@@ -218,6 +218,35 @@ describe('W68 맞추기 칸: 층 · 점 · 방향 → PUT', () => {
     expect($('.right[data-u4-zoom]')).toBeNull(); expect($('[data-u4-align]')).not.toBeNull();
     click($('[data-u4-align-close]')!);
     expect($('[data-u4-align]')).toBeNull(); expect($('.views .vsel')).not.toBeNull();
+  });
+});
+
+describe('W76 옛 서버: map-alignment 길 없음(404)', () => {
+  const GONE = () => new ApiFail(404, 'NOT_FOUND', '찾을 수 없습니다.', true);   // 서버 기본 404 처리(apps/server api.py http_error)
+  it('GET 404 = 칸 안 조용한 한 줄 · 판 · 맞추기 · 맞춤 풀기 없음 · 빨간 글 없음 · 다시 묻지 않음', async () => {
+    apis(); vi.mocked(api.alignment).mockRejectedValue(GONE()); mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
+    expect(openBtn()).not.toBeNull();
+    await openPane();
+    expect($('[data-u4-align]')).not.toBeNull();
+    expect(why()).toBe(ALIGN_NONE); expect($('[data-u4-align-why]')!.getAttribute('role')).toBe('status');
+    expect($('[data-u4-align-why="bad"]')).toBeNull(); expect($('[data-u4-align-map]')).toBeNull();
+    expect($('[data-u4-align-go]')).toBeNull(); expect($('[data-u4-align-drop]')).toBeNull();
+    const n = vi.mocked(api.alignment).mock.calls.length;
+    tick(30_000); await flush();
+    expect(vi.mocked(api.alignment).mock.calls.length).toBe(n);   // 되풀이 없음
+    expect(put).not.toHaveBeenCalled(); expect(text($('[data-u4-why]'))).toBe('');
+    click($('[data-u4-align-close]')!); expect($('[data-u4-align]')).toBeNull();
+  });
+  it('PUT 이 404 여도(GET 은 null) 빨간 글 대신 같은 조용한 한 줄 · 로봇을 못 찾은 404 는 서버 글 그대로', async () => {
+    apis(); put.mockRejectedValue(GONE()); mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
+    await openPane(); aim([50, 40]);
+    click($('[data-u4-align-go]')!); await flush();
+    expect(why()).toBe(ALIGN_NONE); expect($('[data-u4-align-why="bad"]')).toBeNull(); expect($('[data-u4-align-go]')).toBeNull();
+    expect(alignGone(new ApiFail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.', true))).toBe(false);
+    expect(alignGone(new ApiFail(404, 'INTERNAL_ERROR', '요청을 처리하지 못했습니다.', false))).toBe(true);
+    expect(EN[ALIGN_NONE]).toBeTruthy();
   });
 });
 
