@@ -23,13 +23,13 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(metricRows({ metrics: { link: 'wifi', gait_mode: 'trot' }, robot_info: { temperature: { body: [41, 63] } } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
       .toEqual([['gait', 'trot', null], ['body', '63', 'warn'], ['link', 'Wi-Fi', null]]);   // 옛: 'bad'. 공용 tempLevel 이 60 주의 · 70 위험으로(W67 · 팀장 11/30 12:54)
   });
-  it('표 하나(칩 줄 없음 · GUARD 208d5a68 7 · W95) · 왕복은 머리에 있어 표에 없음 · W106 센서 다섯 줄 늘 · 넘은 값은 노랑 점', () => {
+  it('표 하나(칩 줄 없음 · GUARD 208d5a68 7 · W95) · 왕복은 머리에 있어 표에 없음 · W106 센서 네 줄 늘 · 넘은 값은 노랑 점', () => {
     const box = document.createElement('div'), r = createRoot(box);
     act(() => r.render(<LiveMetrics s={{ latency_ms: 350, metrics: { cam_fps: 29.7, imu_hz: 10 } }} top={24} />));
     expect(box.querySelectorAll('[data-metric]').length).toBe(0); expect(box.querySelector('.lmx-row')).toBeNull();
-    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => [x.getAttribute('data-metric-row'), x.className])).toEqual([['cam_fps', ''], ['lidar_hz', ''], ['depth_fps', ''], ['imu_hz', 'bad'], ['gait', '']]);
-    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-dot'))).toEqual(['ok', 'none', 'none', 'slow', 'none']);
-    expect(box.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toBe('30 fps');
+    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => [x.getAttribute('data-metric-row'), x.className])).toEqual([['cam_fps', ''], ['lidar_hz', ''], ['depth_fps', ''], ['imu_hz', 'bad']]);
+    expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-dot'))).toEqual(['ok', 'none', 'none', 'slow']);
+    expect(box.querySelector('[data-metric-row="cam_fps"] td')!.textContent).toBe('없음 / 30 fps');   // 받는 값을 주지 않음(robot 없음) = 없음
     act(() => r.unmount());
   });
   it('로봇 탭 3D 칸에 붙음 · 끊긴 로봇은 값 없음', () => {
