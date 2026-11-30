@@ -187,7 +187,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const off0 = !st && !pickShown && !!robot && scanOff(robot);
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';   // 서버 끊김 = 앱 섬 하나만(이 화면 섬은 비움 · W135 mai 04:30)
   const isle = serverDown ? '' : (m.msg ? m.msg.text : '') || (pickShown ? pickWhy || (!pool.length ? NO_PICK : noLive ? OFF_PICK : '') : '') || (nost && p ? notStartedLine(p) : '') || (failIsle ? failText(p!) : '') || m.poll || (off0 ? OFF_PICK : '');
-  useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-scan-isle>{isle}</span> : null);
+  // 고르기 칸의 「로봇 연결 안 됨」 · 「스캔할 로봇 없음」 은 풀릴 때까지 남는 상태(6 초 뒤 사라지면 회색 줄을 눌러도 같은 글이라 다시 안 뜸 · W135 S1-4 05:06)
+  const isleHold = pickShown && (isle === OFF_PICK || isle === NO_PICK);
+  useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-scan-isle>{isle}</span> : null);
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), 3000); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 잠깐
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)

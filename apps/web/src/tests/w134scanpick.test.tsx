@@ -161,6 +161,15 @@ describe('스캔 로봇 고르기 (mai 04:08)', () => {
     expect(off(start())).toBe(true);
   });
 
+  it('(5) 연결 안 된 실기만 → 섬 「로봇 연결 안 됨」 은 풀릴 때까지 남음(6 초 뒤 사라지지 않음 · W135 S1-4 05:06)', async () => {
+    await openRoot([R('r-d', 'Go2-D', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
+    expect(isle()).toBe('로봇 연결 안 됨');
+    expect($('[data-scan-isle]')!.closest('[data-hold]')).toBeTruthy();
+    await click(rows()[0]);
+    expect(isle()).toBe('로봇 연결 안 됨');
+    expect($('[data-scan-isle]')!.closest('[data-hold]')).toBeTruthy();
+  });
+
   it('(4) 실기 0 대(시뮬만) → 고르기 칸 빈 목록 · 빈 글 없음 · 스캔 시작 회색 · 섬 「스캔할 로봇 없음」', async () => {
     await openRoot([R('r-s', 'Sim-1', { simulation: true })]);
     const pick = $('[data-scan-pick]')!;
