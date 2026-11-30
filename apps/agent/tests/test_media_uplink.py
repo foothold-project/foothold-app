@@ -103,3 +103,295 @@ def test_one_socket_sends_three_channels_with_bounded_binary_chunks():
                 runner.cancel()
                 await asyncio.gather(runner, return_exceptions=True)
     asyncio.run(scenario())
+
+
+# ---- 11/30 live silent death: Jetson CPython 3.10, any error, real source shapes ----
+import base64
+import json
+import logging
+import struct
+from datetime import datetime, timezone
+
+import pytest
+
+from foothold_agent.media import uplink as uplink_module
+from foothold_agent.media.uplink import Uplink, frame_chunks
+
+# Server contract in apps/server/fh_server/drive_media.py (589e19df, running on 8830).
+UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
+UPLINK_CHUNK = 4096
+UPLINK_HEADER = 32768
+UPLINK_FRAME = UPLINK_HEADER + 20_000 * 12
+
+
+class Relay:
+    """A fake media-ws peer that frames, validates and acknowledges like the relay."""
+
+    def __init__(self, robot, ack=None, fail=None):
+        self.robot, self.ack, self.fail = robot, ack, fail
+        self.buffer, self.total, self.head = None, 0, 0
+        self.acks, self.frames, self.closed = [], [], False
+
+    async def send(self, chunk):
+        if self.fail is not None:
+            raise self.fail
+        assert isinstance(chunk, bytes) and 0 < len(chunk) <= UPLINK_CHUNK
+        if self.buffer is None:
+            assert 8 < len(chunk)
+            self.total, self.head = struct.unpack_from('!II', chunk)
+            assert 0 < self.head <= UPLINK_HEADER and self.head <= self.total <= UPLINK_FRAME
+            self.buffer = bytearray(chunk[8:])
+        else:
+            self.buffer.extend(chunk)
+        assert len(self.buffer) <= self.total
+        if len(self.buffer) == self.total:
+            frame, self.buffer = self.buffer, None
+            self.acks.append(self.ack or self.accept(json.loads(frame[:self.head]), bytes(frame[self.head:])))
+
+    def accept(self, header, body):
+        from apps.contracts import models as C
+        from pydantic import TypeAdapter
+        from foothold_agent.go2_direct.media import dimensions
+        channel = header.get('channel')
+        assert channel in UPLINK_CHANNELS
+        if header.get('t') == 'media.video':
+            assert 'jpeg' not in header and body.startswith(b'\xff\xd8') and body.endswith(b'\xff\xd9')
+            header = {**header, 'jpeg': base64.b64encode(body).decode('ascii')}
+            body = None
+        msg = TypeAdapter(C.MediaMessage).validate_python(header)
+        assert str(msg.robot) == self.robot and msg.channel == channel and msg.episode_id is None
+        assert abs((datetime.now(timezone.utc)-msg.captured_at).total_seconds()) <= 1
+        if msg.t == 'media.points':
+            msg.validate_payload(body)
+        else:
+            assert msg.source == ('go2_depth' if channel == 'depth' else 'go2_front')
+            assert dimensions(base64.b64decode(msg.jpeg)) == (msg.width, msg.height)
+        self.frames.append(channel)
+        return '202'
+
+    async def recv(self):
+        while not self.acks:
+            await asyncio.sleep(0)
+        return self.acks.pop(0)
+
+
+def connector(peers, record):
+    """Replace websockets connect: each call yields the next fake peer."""
+    class Connection:
+        def __init__(self, url, **options):
+            record.append(url)
+            self.peer = peers.pop(0) if peers else Relay('unused', fail=OSError(111, 'refused'))
+        async def __aenter__(self):
+            if isinstance(self.peer, BaseException):
+                raise self.peer
+            return self.peer
+        async def __aexit__(self, *_):
+            return False
+    return Connection
+
+
+def config():
+    return NS(link=NS(url='ws://relay.invalid/api/v1/agent/ws', token='synthetic'), robot=str(uuid4()))
+
+
+def fresh(channel, robot, seq=[0]):
+    """A small valid lidar frame (the relay rejects media.status without seq)."""
+    seq[0] += 1
+    raw = (struct.pack('<fff', 1., 2., 3.), 1, 1, 12, 12, False,
+           (('x', 0, 7, 1), ('y', 4, 7, 1), ('z', 8, 7, 1)), 'lidar_link')
+    header, payload = media.points(raw)
+    header.update(version='media/1', robot=robot, epoch=5, episode_id=None, channel='lidar', seq=seq[0],
+                  captured_at=datetime.now(timezone.utc).isoformat())
+    return time.monotonic(), header, payload
+
+
+async def until(check, seconds=2):
+    async with asyncio.timeout(seconds):
+        while not check():
+            await asyncio.sleep(.005)
+
+
+def test_uplink_streams_without_asyncio_timeout_like_jetson_python_310(monkeypatch):
+    # Live 11/30: CPython 3.10.12 has no asyncio.timeout. The first frame raised
+    # AttributeError, closed the socket before any byte and ended run() silently.
+    import websockets.asyncio.client as client
+    cfg = config()
+    peer = Relay(cfg.robot)
+    monkeypatch.setattr(client, 'connect', connector([peer], []))
+    deadline = asyncio.timeout
+
+    async def scenario():
+        monkeypatch.delattr(asyncio, 'timeout')
+        uplink = Uplink(cfg)
+        uplink.attach(('rgb',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        task = asyncio.create_task(uplink.run())
+        try:
+            async with deadline(2):
+                while len(peer.frames) < 3:
+                    assert not task.done()
+                    await asyncio.sleep(.005)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize('case', ['ack_403', 'ack_unexpected', 'send_error', 'connect_error'])
+def test_every_failure_is_logged_and_reconnects(monkeypatch, caplog, case):
+    import websockets.asyncio.client as client
+    cfg = config()
+    first = {'ack_403': Relay(cfg.robot, ack='403'), 'ack_unexpected': Relay(cfg.robot, ack='ok'),
+             'send_error': Relay(cfg.robot, fail=RuntimeError('boom')),
+             'connect_error': LookupError('synthetic')}[case]
+    second = Relay(cfg.robot)
+    urls, sleeps = [], []
+    monkeypatch.setattr(client, 'connect', connector([first, second], urls))
+    real_sleep = asyncio.sleep
+
+    async def sleep(delay):
+        if delay >= .25:
+            sleeps.append(delay)
+            delay = 0
+        await real_sleep(delay)
+
+    async def scenario():
+        monkeypatch.setattr(uplink_module.asyncio, 'sleep', sleep)
+        uplink = Uplink(cfg)
+        uplink.attach(('rgb',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        task = asyncio.create_task(uplink.run())
+        try:
+            await until(lambda: second.frames)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+    with caplog.at_level(logging.WARNING, 'foothold_agent.media.uplink'):
+        asyncio.run(scenario())
+    expected = {'ack_403': 'PermissionError ack=403', 'ack_unexpected': 'ConnectionError',
+                'send_error': 'RuntimeError', 'connect_error': 'LookupError'}[case]
+    lines = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert any(line.startswith('GO2_MEDIA_WS reconnect reason='+expected) for line in lines), lines
+    assert len(urls) >= 2 and all('synthetic' not in line for line in lines)
+    assert sleeps[0] == (5 if case == 'ack_403' else .25)
+
+
+@pytest.mark.parametrize('bad', ['no_epoch', 'no_seq', 'not_json', 'nan', 'not_tuple', 'sample_raises', 'bad_jpeg'])
+def test_bad_item_is_dropped_counted_and_other_channels_continue(caplog, bad):
+    cfg = config()
+    peer = Relay(cfg.robot)
+
+    def broken(channel):
+        received, header, payload = fresh('depth', cfg.robot)
+        if bad == 'no_epoch':
+            del header['epoch']
+        elif bad == 'no_seq':
+            del header['seq']
+        elif bad == 'not_json':
+            header['extra'] = object()
+        elif bad == 'nan':
+            header['extra'] = float('nan')
+        elif bad == 'not_tuple':
+            return header
+        elif bad == 'sample_raises':
+            raise KeyError('synthetic')
+        elif bad == 'bad_jpeg':
+            header.update(t='media.video', jpeg='***')
+        return received, header, payload
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        uplink.attach(('depth',), NS(sample=broken))
+        uplink.attach(('rgb',), NS(sample=lambda channel: fresh(channel, cfg.robot)))
+        task = asyncio.create_task(uplink.stream(peer))
+        try:
+            await until(lambda: len(peer.frames) >= 3)
+            assert not task.done()
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        return uplink
+    with caplog.at_level(logging.WARNING, 'foothold_agent.media.uplink'):
+        uplink = asyncio.run(scenario())
+    assert set(peer.frames) == {'lidar'}
+    drops = {key: count for key, count in uplink.stats.items() if key[0] == 'depth'}
+    assert drops and all(key[1].startswith('local_') for key in drops)
+    lines = [r.getMessage() for r in caplog.records if 'drop' in r.getMessage()]
+    assert len(lines) == 1 and lines[0].startswith('GO2_MEDIA_WS drop channel=depth reason=')
+
+
+def test_results_line_reaches_warning_log(caplog):
+    uplink = Uplink(config())
+    uplink.stats['rgb', '202'] += 3
+    with caplog.at_level(logging.WARNING, 'foothold_agent.media.uplink'):
+        uplink.report()
+    assert [(r.levelno, r.getMessage()) for r in caplog.records] == [
+        (logging.WARNING, "GO2_MEDIA_WS results={('rgb', '202'): 3}")]
+    assert not uplink.stats
+
+
+def real_items(robot, tmp_path):
+    """rgb and lidar exactly as go2_direct.media.Source publishes them, depth as depth.source.Source."""
+    cv2 = pytest.importorskip('cv2')
+    import numpy as np
+    from foothold_agent.depth.preview import write_preview
+    from foothold_agent.depth.source import Source as DepthSource
+
+    source = media.Source(NS(robot=robot, approval=NS(robot_serial='test')), {'FH_GO2_MEDIA_WS': '1'}, None,
+                          include_depth=False, recorder=NS(start=lambda: None, rgb=lambda _: None))
+    camera = cv2.imencode('.jpg', np.full((720, 1280, 3), 90, np.uint8))[1].tobytes()
+    for data in (camera, cv2.imencode('.jpg', np.full((360, 640, 3), 90, np.uint8))[1].tobytes()):
+        source.publish('rgb', time.monotonic(), media.video(data, fast=True))
+        yield 'rgb', source.sample('rgb')
+    cloud = struct.pack('<' + 'fff' * 300, *[0.5] * 900)
+    raw = (cloud, 300, 1, 12, 3600, False, (('x', 0, 7, 1), ('y', 4, 7, 1), ('z', 8, 7, 1)), 'lidar_link')
+    source.publish('lidar', time.monotonic(), media.points(raw, max_points=4000))
+    yield 'lidar', source.sample('lidar')
+    header, payload = media.points(raw[:-1] + ('odom',), max_points=4000, frames=('odom',), edge_enabled=True)
+    header.update(frame='odom', pose=dict(x=1., y=2., z=0., yaw=.5))
+    source.publish('lidar', time.monotonic(), (header, payload))
+    yield 'lidar', source.sample('lidar')
+
+    path = tmp_path / 'depth.preview'
+    write_preview(path, time.monotonic_ns(), np.full((120, 160), 1500, np.uint16))  # PreviewWriter size
+    depth = DepthSource(NS(robot=robot), {'FH_GO2_DEPTH_PREVIEW': str(path)})
+    depth.start()
+    try:
+        deadline = time.monotonic() + 1
+        while depth.sample('depth') is None and time.monotonic() < deadline:
+            time.sleep(.01)
+        yield 'depth', depth.sample('depth')
+    finally:
+        depth.close()
+    from foothold_agent.depth.convert import colour
+    image = np.full((480, 640), 1500, '<u2')
+    message = NS(width=640, height=480, step=1280, encoding='16UC1', is_bigendian=0, data=image.tobytes(),
+                 header=NS(frame_id='camera_depth_optical_frame'))
+    frame, payload = colour(message)
+    frame.update(version='media/1', robot=robot, epoch=7, episode_id=None, channel='depth', seq=1,
+                 captured_at=datetime.now(timezone.utc).isoformat())
+    yield 'depth', (time.monotonic(), frame, payload)
+
+
+def test_real_source_shapes_pass_relay_framing_and_contract(tmp_path):
+    cfg = config()
+    items = list(real_items(cfg.robot, tmp_path))
+    assert all(item is not None for _, item in items)
+    peer = Relay(cfg.robot)
+
+    async def scenario():
+        uplink = Uplink(cfg)
+        for channel, item in items:
+            uplink.sources = {channel: NS(sample=lambda _, item=(time.monotonic(),) + item[1:]: item)}
+            uplink.sent.clear()
+            task = asyncio.create_task(uplink.stream(peer))
+            count = len(peer.frames)
+            try:
+                await until(lambda: len(peer.frames) > count)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        return uplink
+    uplink = asyncio.run(scenario())
+    assert peer.frames == [channel for channel, _ in items]
+    assert not [key for key in uplink.stats if key[1] != '202']
+    for _, (_, header, payload) in items:
+        assert max(len(chunk) for chunk in frame_chunks(header, payload)) <= UPLINK_CHUNK

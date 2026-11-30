@@ -34,6 +34,7 @@ class Uplink:
         self.sources = {}
         self.sent = {}
         self.stats = Counter()
+        self.dropped = set()
 
     def attach(self, channels, source):
         self.sources.update(dict.fromkeys(channels, source))
@@ -47,6 +48,40 @@ class Uplink:
         url = urlsplit(self.config.link.url)
         return urlunsplit((url.scheme, url.netloc, url.path.rsplit('/', 1)[0]+'/media-ws', '', ''))
 
+    def drop(self, channel, error):
+        """Count and log one unusable source item; the socket and other channels keep going."""
+        kind = type(error).__name__
+        self.stats[channel, 'local_'+kind] += 1
+        if (channel, kind) not in self.dropped:
+            self.dropped.add((channel, kind))
+            LOG.warning('GO2_MEDIA_WS drop channel=%s reason=%s', channel, kind)
+
+    def item(self, channel, source):
+        """One fresh, unsent frame as chunks, or None. A bad item never ends the stream."""
+        try:
+            item = source.sample(channel)
+            if item is None:
+                return None
+            received, header, payload = item
+            identity = header['epoch'], header['seq']
+        except Exception as error:
+            self.drop(channel, error)
+            return None
+        if identity == self.sent.get(channel) or not 0 <= time.monotonic()-received <= 1:
+            return None
+        # Do not replay after losing an ACK: the relay may already have accepted it.
+        self.sent[channel] = identity
+        try:
+            return list(frame_chunks(header, payload))
+        except Exception as error:
+            self.drop(channel, error)
+            return None
+
+    async def exchange(self, ws, chunks):
+        for chunk in chunks:
+            await ws.send(chunk)
+        return await ws.recv()
+
     async def stream(self, ws):
         next_report = time.monotonic()+30
         while True:
@@ -54,25 +89,14 @@ class Uplink:
             for channel, source in tuple(self.sources.items()):
                 if self.sources.get(channel) is not source:
                     continue
-                item = source.sample(channel)
-                if item is None:
-                    continue
-                received, header, payload = item
-                identity = header['epoch'], header['seq']
-                if identity == self.sent.get(channel) or not 0 <= time.monotonic()-received <= 1:
+                chunks = self.item(channel, source)
+                if chunks is None:
                     continue
                 activity = True
-                # Do not replay after losing an ACK: the relay may already have accepted it.
-                self.sent[channel] = identity
                 try:
-                    async with asyncio.timeout(.45):
-                        for chunk in frame_chunks(header, payload):
-                            await ws.send(chunk)
-                        result = await ws.recv()
-                except ValueError:
-                    self.stats[channel, 'local_invalid'] += 1
-                    continue
-                except TimeoutError:
+                    # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
+                    result = await asyncio.wait_for(self.exchange(ws, chunks), .45)
+                except asyncio.TimeoutError:
                     self.stats[channel, 'timeout'] += 1
                     raise
                 if result not in ('202', '400', '403', '409', '410', '413', '422', '425', '429'):
@@ -81,14 +105,17 @@ class Uplink:
                 if result == '403':
                     raise PermissionError('media uplink access rejected')
             if time.monotonic() >= next_report:
-                LOG.info('GO2_MEDIA_WS results=%s', dict(self.stats))
-                self.stats.clear()
+                self.report()
                 next_report = time.monotonic()+30
             await asyncio.sleep(0 if activity else .008)
 
+    def report(self):
+        # Field runs keep only WARNING lines; results must reach that log.
+        LOG.warning('GO2_MEDIA_WS results=%s', dict(self.stats))
+        self.stats.clear()
+
     async def run(self):
         from websockets.asyncio.client import connect
-        from websockets.exceptions import WebSocketException
 
         retry = .25
         while True:
@@ -99,9 +126,30 @@ class Uplink:
                 }, proxy=None, compression=None, max_size=128, max_queue=1,
                     open_timeout=2, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.stream(ws)
-            except (OSError, TimeoutError, WebSocketException) as error:
+            except Exception as error:
+                # Any failure reconnects: a silent end leaves viewers without media.
                 if time.monotonic()-opened >= 5:
                     retry = .25
-                LOG.warning('GO2_MEDIA_WS reconnect reason=%s', type(error).__name__)
-                await asyncio.sleep(retry)
+                detail, rejected = reason(error)
+                LOG.warning('GO2_MEDIA_WS reconnect reason=%s%s', type(error).__name__, detail)
+                if self.stats:
+                    self.report()
+                await asyncio.sleep(5 if rejected else retry)
                 retry = min(2, retry*2)
+
+
+def reason(error):
+    """A short, secret-free reason (no URL, address or token) and whether access was refused."""
+    response = getattr(error, 'response', None)
+    status = getattr(response, 'status_code', None)
+    if isinstance(status, int):
+        return f' http={status}', status in (401, 403)
+    close = getattr(error, 'rcvd', None)
+    code = getattr(close, 'code', None)
+    if isinstance(code, int):
+        return f' close={code}', code == 4403
+    if isinstance(error, PermissionError):
+        return ' ack=403', True
+    if isinstance(error, OSError) and isinstance(error.errno, int):
+        return f' errno={error.errno}', False
+    return '', False
