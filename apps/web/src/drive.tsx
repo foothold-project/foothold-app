@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { ROLE_NAME, driveBlock, ownerName, robotStatus, type Holder, type Robot, type Role, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
-import { CHIEF_NO_TAKE, CMD_MS, SITTING_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
+import { CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, SITTING_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
 import { STATUS as RUN_STATUS } from './screens/missionrun';
 import { PHONE_HOME, PHONE_SHEETS, type SheetId } from './menu';
 import { FallChip } from './go2status';
@@ -19,8 +19,8 @@ import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
-import { driveFeedText, hasPicture, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
-import { FeedDot, LidarMap, onBoard } from './lidarmap';
+import { closedText, driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
+import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
@@ -30,7 +30,7 @@ import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { GAITS, GAIT_KEYS, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -53,6 +53,9 @@ const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 /** 임무 바탕 3D 를 못 그릴 때(판이 공장 현장 좌표가 아니거나 WebGL · 모형 없음) 「3D」 단추 까닭 */
 /** 큰 지도 빈 상태(W80): 판도 라이다도 없을 때 · 3D 칸에 라이다 점이 없을 때 */
 export const MAP_NONE = '로봇 자리에 맞춘 지도가 아직 없습니다.', LIDAR_NONE = '로봇에서 라이다 점을 받지 못하고 있습니다.';
+/** 영상 거절(drive-media 닫힘 4401 · 4403 · 1008 · 그 밖 다시 붙지 않는 코드 · 실기 · 시뮬 같은 규칙)을 받은 칸인지. 조종 전 큰 지도 화면에는 영상 칸이 없어 그 글을 띠로 보인다(W84 · app-design 16:37) */
+const GONE = closedText(9999)!.replace(/ \(코드 9999\)$/, '');
+export const feedRefused = (f: DriveFeed) => f.state === 'none' && !!f.why && ([4401, 4403, 1008].map(closedText).includes(f.why) || f.why.startsWith(GONE));
 /** 조직 속도 상한 밖 명령(손잡이 · 키) 까닭 한 줄 · PC 서버 경유 조종(serverdrive)과 같은 글 */
 export const CAP_BLOCK = '조직 속도 상한을 넘는 명령입니다.';
 /** 조종권 요청 창 단추는 마우스·터치로만(F-TO-04 규칙 4): 키보드로 생긴 click 은 detail 0 */
@@ -71,6 +74,17 @@ let bandSlot: HTMLElement | null = null;
 const slotSubs = new Set<() => void>();
 const setBandSlot = (n: HTMLElement | null) => { if (n !== bandSlot) { bandSlot = n; slotSubs.forEach((f) => f()); } };
 export const useBandSlot = () => useSyncExternalStore((f) => { slotSubs.add(f); return () => { slotSubs.delete(f); }; }, () => bandSlot);
+/** 시안 u1_3 · u1_5: 정지 잠금 중 정지 자리를 Damping(u1_3) · 「다시 시작 · 일어섭니다」(u1_5)가 대신한다. 그동안 App 의 화면 정지 단추는 숨김(Space 정지 · 누름 길은 그대로) */
+let swap = false;
+const swapSubs = new Set<() => void>();
+const setStopSwap = (v: boolean) => { if (v !== swap) { swap = v; swapSubs.forEach((f) => f()); } };
+export const useStopSwap = () => useSyncExternalStore((f) => { swapSubs.add(f); return () => { swapSubs.delete(f); }; }, () => swap);
+/** Damping 첫 누름 안내(시안 u1_3 위 줄 빨간 띠) · Damp 뒤 엎드림(시안 u1_5 노란 띠) · 리모컨 우선(시안 u1_9 노란 띠) */
+export const DAMP_HINT = '한 번 더 누르면 엎드려 힘을 뺍니다';
+export const DAMPED_TEXT = '엎드린 뒤 다리 힘을 뺐습니다';
+export const REMOTE_BACK = '리모컨을 놓으면 앱으로 돌아옵니다';
+/** Damping 이 정지 자리에 나타난 뒤 이 시간 동안은 눌러도 무시(정지를 두 번 누른 손가락이 Damping 으로 이어지지 않게 · 시안 u1_3 「1 초 잠김」) */
+export const DAMP_LOCK_MS = 1000;
 
 export function holderText(l: Live, me: string, r: Robot) {
   if (r.unknown === 'summary') return r.holder ? `${who(r.holder, me)}(목록 ${r.listedAt})` : '조종권자 확인 안 됨';
@@ -84,7 +98,7 @@ function lockChip(l: Live, r: Robot, down = false): { tone: Tone; text: string; 
   if (r.unknown === 'summary') return { tone: 'off', text: '확인 안 됨' };
   if (l.failed) return { tone: 'bad', text: '정지 확인 실패' };
   if (l.busy) return { tone: 'warn', text: '정지 확인 중' };
-  if (down) return { tone: 'warn', text: '리모컨만' };   // 서버 실시간이 끊김(시안 u1_8): 앱 조종 길이 없고 리모컨만 남음
+  if (down) return { tone: 'off', text: '리모컨만' };   // 서버 실시간이 끊김(시안 u1_8): 앱 조종 길이 없고 리모컨만 남음
   if (!l.state || l.state.connection !== 'ONLINE') return { tone: 'off', text: '상태 모름' };
   if (l.state.latched !== false) return { tone: 'bad', text: l.state.latched ? '정지됨' : '정지 잠금' };   // 「정지됨」 은 로봇이 잠금을 알렸을 때만(시안 u1_3 · 모르면 정지 잠금)
   if (!l.lease) return { tone: 'off', text: '보는 중' };
@@ -273,15 +287,14 @@ function Screen(c: Ctx) {
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
-  const [view0, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');
+  const [view, setView] = useState<'rgb' | 'map'>('rgb');   // 큰 보기: 카메라 ↔ 지도(시안 u1_2 「지도로」). 깊이 보기는 시안에 자리가 없어 폰에서 뺌(W88 · lead 16:10)
   // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 RGB 로(PC 로봇 탭과 같은 beforeRun · W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
   const scanLive = useScanLive(r.id);   // 몰며 스캔 겹이 스캔 중(시안 u14_2 칩 「지도 스캔 중」 · 「지도로」)
-  const noMap = beforeRun(r, l.state?.run) && !scanLive, view = noMap && view0 === 'map' ? 'rgb' : view0;
-  useEffect(() => { if (noMap && view0 === 'map') setView('rgb'); }, [noMap, view0]);
+  const noMap = beforeRun(r, l.state?.run) && !scanLive;   // 임무 전: 작은 칸은 라이다(판 없음). 「지도로」 는 시안 u1_2 처럼 늘 있고 큰 지도는 다음 일 판 → 승인 판 → 라이다 → 지도 없음 차례(useHomeMap)
   // 카메라 · 라이다 · 뎁스(시안 u1_2): PC 로봇 탭과 같은 서버 drive-media 를 받기만. 서버 경유 실기 · 데모만 연다. 뎁스는 고른 동안만
   // 보기 구독은 조종 관문(server_drive_allowed)과 떼어 둔다(s20 · Codex P2 17:50): 실기 · 데모면 늘 연다 · 조종만 막는다
   const see = r.sim !== true || demo;
-  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDriveFeed(r.id, 'depth', see && view === 'depth', !!r.sim, r.demo === true) };
+  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true) };
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
   const [mview, setMview] = useState<MapSight>('follow'), [fit, setFit] = useState(true), [can3, setCan3] = useState(false);   // fit = 처음 열 때 맞춤(로봇 · 길 · 지점 · 출입 금지가 다 들어옴 · 조정 15:32) · 고르개를 누르면 끝   // 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 현장 3D 로 그릴 수 있음(MissionMap on3d). 3D 인데 현장 3D 가 없으면 라이다 3D(W80 · GATE 5553bd8e)
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
@@ -426,7 +439,10 @@ function Screen(c: Ctx) {
     : requestLine(l, now);   // 요청자 줄 = PC 로봇 탭과 같은 글(robotact)
   const q = (l.incoming?.route === 'ADMIN' ? c.user.role === 'ORG_ADMIN' : mine || !!l.incoming?.route) && l.incoming && l.incoming.until > now ? l.incoming : null;   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도 · 총괄 경로는 총괄 화면만(A4)
   // ready 에는 «중립 확인 중»도 넣는다 — 중립은 이번 세대 입력으로 정해지므로 세대 키(sync)에 넣으면 그 입력이 앞 세대가 된다(RV-426 ⑧)
-  const down = link === 'lost' || link === 'denied', lock = lockChip(l, r, down), ready = mine && (lock.text === '조종 중' || lock.text === '중립 확인 중'), stopHeld = !!l.state && l.state.latched !== false, speed = l.state?.speed, ok = got && isSettings(settings);   // stopHeld: 정지 잠금 중 = 조이스틱 · 동작 줄 숨김(시안 u1_3)
+  const down = link === 'lost' || link === 'denied', lock = lockChip(l, r, down), ready = mine && (lock.text === '조종 중' || lock.text === '중립 확인 중'), stopHeld = !!l.state && l.state.latched !== false, ok = got && isSettings(settings);   // stopHeld: 정지 잠금 중 = 조이스틱 · 동작 줄 숨김(시안 u1_3)
+  // 서버가 끊기면 rt 가 조종권을 비운다. 끊기기 전 조종 중이었으면 시안 u1_8 처럼 조종 화면 꼴(카메라 · 작은 지도 · 모드 · 지도로)을 그대로 둔다 — 보이기만, 명령 판정은 mine
+  const wasMine = useRef(false); if (!down) wasMine.current = mine;
+  const drv = mine || (down && wasMine.current);
   readyRef.current = ready; sync();   // 그릴 때도 세대를 맞춘다(조이스틱 누름이 새 세대를 보게)
   // 잠금 사유 OUTPUT_STALLED(에이전트 출력 지연 → 0·STOP·잠금) — 폰 시뮬 조종(simdrive.tsx)과 같은 문구. 잠금 해제·STOP 동작은 그대로
   const stalled = l.state?.connection === 'ONLINE' && !!l.state.latched && l.state.safety_reason === 'OUTPUT_STALLED';
@@ -451,19 +467,28 @@ function Screen(c: Ctx) {
     rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); poseNote.show(name, robotKind(r)); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
-  const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, em, ic]) => {
+  const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
     const off = actOff(name, realLow, canUp), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
     // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
     const dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, canUp) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : pose.poseWhy(name) || pose.restWhy(name) || actWhy(name, realLow, canUp);
     return <button key={name} type="button" className={[cls, why ? 'na' : running === name ? 'run' : ''].filter(Boolean).join(' ') || undefined} data-act={name} disabled={dead || undefined} aria-disabled={why ? true : undefined} title={why || undefined} onClick={() => (why ? say(why) : doAct(name))}>
-      <span><Ic s={17}>{ic}</Ic></span>{pose.label(name, t)}{off && <em>{name === 'StandUp' ? em : lowlevel ? '저수준 중 안 됨' : '순정 확인 전'}</em>}</button>;
+      <span><Ic s={17}>{ic}</Ic></span>{pose.label(name, t)}</button>;   {/* 시안 u1_2: 못 누르는 것은 흐림(.na)만 · 까닭은 title 과 누르면 한 줄(작은 글 「순정 확인 전」 은 시안에 없어 뺌 · W88) */}
   });
   // Damping(시안 u1_3 · PC 로봇 탭 robotu4 damp 와 같은 규칙 · 같은 길): 내 조종 · 정지 잠금 · 서 있을 때. 한 번 = 안내, 3 초 안에 한 번 더 = Damp(확인됨).
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
   const [arm, setArm] = useState(-Infinity), dampOn = mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
-  useEffect(() => { if (!dampOn) setArm(-Infinity); }, [dampOn]);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
+  useEffect(() => { if (!dampOn) setArm(-Infinity); }, [dampOn]);
+  const [dampReady, setDampReady] = useState(false);
+  useEffect(() => { setDampReady(false); if (!dampOn) return; const t = window.setTimeout(() => setDampReady(true), DAMP_LOCK_MS); return () => clearTimeout(t); }, [dampOn]);
+  // 시안 u1_5: Damp 를 로봇이 끝냈다고 알렸고 엎드려 잠김 = 「힘 뺌」 칩 · 노란 띠. 그 밖의 엎드림(엎드리기 뒤 정지 등)은 다리 힘을 뺐는지 모르므로 띠 없음
+  const damped = l.state?.latched === true && l.state?.posture?.state === 'LYING' && l.state?.action_result?.action === 'Damp' && l.state.action_result.status === 'SUCCEEDED';
+  const lyingStop = mine && l.state?.latched !== false && lying;   // 시안 u1_5: 정지 자리 = 큰 초록 「다시 시작 · 일어섭니다」
+  const swapOn = dampOn || lyingStop;
+  useEffect(() => { setStopSwap(swapOn); }, [swapOn]);
+  useEffect(() => () => setStopSwap(false), []);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
   const damp = () => {
-    if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
+    if (!dampReady) return;   // 나타난 뒤 1 초(DAMP_LOCK_MS) 잠김
+    if (rt.now() - arm > 3000) { setArm(rt.now()); return say(DAMP_HINT); }
     setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(`거부 · ${why}`); else setPending(id ?? null); });
   };
 
@@ -484,11 +509,10 @@ function Screen(c: Ctx) {
     scanTook.current = true; start();
   });   // eslint-disable-line react-hooks/exhaustive-deps
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
-  const views = <div className="g dk row u1-views" role="group" aria-label="보기">
-    {/* 영어는 칸(92 px)에 들게 짧은 말(W83): 「Camera」 대신 「Cam」 · 보기 하나라 사전의 탭 이름 「Maps」 대신 단수 「Map」 */}
-    {([['rgb', en ? 'Cam' : '카메라'], ['depth', '깊이'], ['map', en ? 'Map' : '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
-      <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}{view === v && v !== 'map' && see && !r.sim && <FeedDot f={fs[v]} ch={v} />}</button>)}
-  </div>;
+  /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 짧게 「모드 확인 못 함」 */
+  const gaitSub = scanLive ? '지도 스캔용' : l.state?.gait?.gait ? GAIT_NOTE[l.state.gait.gait] ?? '' : CONTROL_NONE;
+  /** 모드 단추(시안 u1_14): 조종 중이면 고르는 칸(정책 시트 · 고르면 확인 창), 조종권이 없으면 바로 시안 확인 창(Classic ↔ START · 바꾸기는 조종권 까닭을 알림) */
+  const modeTap = () => { if (mine) return pick(sheet === 'policy' ? null : 'policy'); askMode(l.state?.gait?.gait === 'classic' ? 'start' : 'classic'); };
   const unknown = ready && !(real && ok);
   useEffect(() => { setLong(false); if (!unknown) return; const id = window.setTimeout(() => setLong(true), 10000); return () => clearTimeout(id); }, [unknown]);
   const ban = (cls: string, x: ReactNode, p: Record<string, string | boolean> = {}) => <p className={`ban ${cls}`} role="status" {...p}>{x}</p>;
@@ -497,7 +521,7 @@ function Screen(c: Ctx) {
   const mrun = !mine && missionOn(l.state?.run) ? l.state!.run! : null, mis = useMission(r.id, mrun?.run_id ?? ''), lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING'), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
-  const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: '지도 스캔 중' } : chipBase;   // 시안 u14_2 칩
+  const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: '지도 스캔 중' } : lock.text === '정지됨' && damped ? { tone: 'warn', text: '힘 뺌' } : chipBase;   // 시안 u14_2 칩
   const RANK = { warn: 1, crit: 2, guard: 3 } as const, hotBand = lv && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
   useEffect(() => { if (!lv) setTempShut(null); }, [lv]);   // 60 °C 아래로 내려가면 닫은 기록을 지움
   // 일시정지 · 이어 가기(시안 u1_1 · u1_11 · 제안 A · 새 명령 길 없음). 조종권 없는 임무 화면: 일시정지 = 「일시정지하고 조종」 창(조종권 받기), 일시정지된 임무 · 쥔 사람 없음 = 조종권 받기.
@@ -505,56 +529,48 @@ function Screen(c: Ctx) {
   const myRun = mine && missionOn(l.state?.run) ? l.state!.run! : null, rq = l.runReq, runBusy = !!rq && (rq.phase === 'sending' || rq.phase === 'sent');
   const runMain = myRun?.status === 'PAUSED' ? (['resume', '이어 가기'] as const) : (['pause', '일시정지'] as const);
   const runGate = !myRun ? '' : !r.sim ? '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.' : l.state?.latched !== false && !quick ? '「다시 시작」 뒤 이어 갈 수 있습니다.' : '';
-  const vtag = <span className="g dk u1-vtag" data-u1-vtag>{r.sim && !r.demo ? '시뮬 시점' : '앞 카메라'}</span>;
   // 큰 바탕 규칙(W80 · 시안 u1_1 · u1_2 · u1_12): 내가 조종 중(조종권)이면 카메라(u1_2), 그 밖(조종 전 · 임무 중 · 남이 조종)은 지도(u1_1).
   // 조종 중에 「지도」(시안 u1_2 · u14_2 「지도로」)를 고르면 지도, 작은 칸 · 보기 단추로 다시 카메라. 지도는 임무 판 → 다음 일 판 → 로봇이 선 승인 판 → 라이다 위에서 본 그림 → 「지도 없음」 차례
   // 옛 흐름(PHONE_HOME 끔 · 로봇 목록에서 들어오던 조종 화면 · 옛 시험)은 임무 중 · 「지도」 만 지도
-  const mapBig = (PHONE_HOME.on ? !mine : !!mrun) || view === 'map', loc = l.state?.location ?? r.location;
+  const mapBig = (PHONE_HOME.on ? !drv : !!mrun) || view === 'map', loc = l.state?.location ?? r.location;
   const home = useHomeMap(r.id, loc, mapBig && !mrun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
   const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
     : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
-  const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined}>
+  // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
+  const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
+  const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
       <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
-      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />
+      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} /><div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div></>
         : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className={light ? 'g' : 'g dk'}><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
     </div>}
     {mapBig && <div className={light ? 'g u1-vcol' : 'g dk u1-vcol'} role="group" aria-label="지도 시점">
-      {([['follow', '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
+      {([['follow', en ? 'Robot' : '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', en ? 'Top' : '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
         ['3d', '3D', <><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z" /><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5" /></>]] as const).map(([v, t, ic]) =>
-        <button key={v} type="button" className="btn" aria-pressed={mview === v && !(fit && v === 'follow')} onClick={() => { setMview(v); setFit(false); }} data-view-3d={v === '3d' ? (can3 ? 'site' : 'lidar') : undefined}><svg className="ic" viewBox="0 0 24 24">{ic}</svg>{t}</button>)}
+        <button key={v} type="button" className="btn" aria-pressed={mview === v && !(fit && v === 'follow')} onClick={() => { setMview(v); setFit(false); }} data-view-3d={v === '3d' ? (can3 ? 'site' : 'lidar') : undefined}><svg className="ic" viewBox="0 0 24 24">{ic}</svg><span translate="no">{t}</span></button>)}{/* 46 px 칸: 글은 여기서 직접 고름(사전 「로봇」 = 탭 이름 Robots 로 넘침 · W89 16:48) */}
     </div>}
     {!light && <div className="vig" />}
     <div className="tl">
       <button type="button" className="g dk row u1-chip" aria-expanded={chip} aria-controls="u1-pane" onClick={() => setChip(!chip)} style={{ left: '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
         <span className="u1-ico"><Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
           {r.sim && !r.demo && <span className="u1-simk" title="시뮬" aria-hidden="true"><Ic s={9}><rect x="3" y="4" width="18" height="12" rx="2" /><path d="M8 20h8M12 16v4" /></Ic></span>}   {/* 세로 폰: 「시뮬」 표 대신 아이콘 머리 표(W36 · 글은 .tag 에 숨겨 읽기 프로그램용) */}
-          {mine && <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span>}</span>
+          {/* 시안 머리 표: 사람(앱 · 담당 조종) · 리모컨이 먼저면 게임패드(u1_9) */}
+          <span className="op" data-u1-op={remote ? 'pad' : 'person'}><Ic s={10}>{remote ? PAD : PERSON}</Ic></span></span>
         <span className="chipnum" translate="no">{r.name}</span>{r.sim && !r.demo && <span className="tag">시뮬</span>}
         {r.battery != null && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.max(0, Math.min(100, r.battery))}%` } as CSSProperties}><i /><span className="u1-batt">{pct(r.battery)}</span></span>}
         <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>
-        <Ic s={15}>{chip ? <path d="m6 15 6-6 6 6" /> : <path d="m6 9 6 6 6-6" />}</Ic>
       </button>
     </div>
-    {/* 칩 펼침(시안 u1_10 .pane): 조종권자 · 속도 · 지연 · 걷기 모드. 닫혀 있으면 hidden */}
+    {/* 칩 펼침(시안 u1_10 .pane 네 줄): 기종 · 기체번호 / 조종 / Wi-Fi / 관절 최고 °C. 속도 · 지연 · 걷기 · 제어 줄과 시나리오 · 지도·목표 · 정책 단추는 시안에 없어 뺌(W88 · 폰 범위 lead 16:10) */}
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
       <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
-      <div className="r"><span className="k">조종</span><span>{holderText(l, me, r)}</span></div>
+      <div className="r" data-pane-holder><Ic s={15}>{PERSON}</Ic><span className="k">조종</span>{mine ? '나' : holderText(l, me, r)}{mine && <span className="v">폰</span>}</div>
       {/* 시안 u1_10 Wi-Fi 줄: 로봇이 붙은 망 이름은 서버가 주지 않아 「없음」(지어내지 않음) · 오른쪽 = 로봇 연결(머리줄 연결 아이콘과 같은 값 · W21 재검) */}
       <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">Wi-Fi</span>없음<span className="v">{r.unknown ? '로봇 연결 모름' : r.online ? '로봇 연결됨' : '로봇 연결 끊김'}{/* 「로봇 연결」 은 연결 단추 글(Connect robots)과 겹침 · 상태는 「연결됨」(GATE a78f5504) */}</span></div>
-      {r.online && speed != null && <div className="r"><span className="k">속도</span><span className="mono" data-a23="speed">{speed.toFixed(1)} m/s</span></div>}
-      {r.online && l.state?.latency_ms != null && <div className="r"><span className="k">지연</span><span className="mono">{l.state.latency_ms} ms</span></div>}
-      <div className="r"><span className="k">걷기</span><span>{gaitNow}</span></div>
-      <div className="r" data-pane-control><span className="k">제어</span><span>{controlText(l.state?.control)}</span></div>
-      {hot && <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>최고 {Math.round(hot.t)} °C<span className="v">{lv ? HEAT_WORD[lv] : '정상'}</span></div>}
-      {/* 시트(시나리오 · 지도·목표 · 정책). 「자세」 는 아래 동작 일곱이 대신한다 */}
-      <div className="r u1-sheets dv-sheets" aria-label="조종 메뉴">{PHONE_SHEETS.map((x) =>
-        <button key={x.id} type="button" aria-expanded={sheet === x.id} onClick={() => { setChip(false); pick(sheet === x.id ? null : x.id); }}>{x.label}</button>)}</div>
+      <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>{hot ? `최고 ${Math.round(hot.t)} °C` : '온도 받지 못함'}{hot && <span className="v">{lv ? HEAT_WORD[lv] : '정상'}</span>}</div>
     </div>
-    {/* 큰 보기 표지(팀장 05:24 D8 · D9 · 시안 밖 · 새로 그림): RGB 면 실기 · 데모 「앞 카메라」, 시뮬 「시뮬 시점」. PC 로봇 탭 조종 칸과 같은 말 · 위 가운데 */}
-    {!mapBig && view === 'rgb' && vtag}
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도로. 반납 중에는 숨김(보기 단추로 같은 일) */}
     {/* 임무 전(W48 · 팀장 11:02): 지도 없이 라이다만(폰에는 라이다 단추가 없어 이 칸이 라이다 자리) · 누름 없음 · 받는 영상이 없으면 칸도 없음 */}
     {!l.releasing && !mapBig && noMap && real && <div className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0, cursor: 'default' }}
@@ -562,48 +578,65 @@ function Screen(c: Ctx) {
     {!l.releasing && !mapBig && !noMap && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label="지도 크게" onClick={() => setView('map')}>
       <MapView fs={real ? fs : null} site={{ c, r }} /></button>}   {/* 지도가 큰 바탕이면(W80) 이 칸은 없고 보기 단추 「카메라」 로 돌아옴(왼쪽 지도 시점 열 자리) */}
-    {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}
+    {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top. 조종 중(시안 u1_2 · u14_2) = 모드 · 지도로, 조종 전 · 임무(시안 u1_1 · u1_11) = 모드 · 조종 · 일시정지(이어 가기).
+        「조종 끝내기」 는 시안에 없어 ⋯ 메뉴 「끝내기」 하나로(W88). 조종권 단추(D11 lease_actions)는 그 일이 있을 때만 */}
     <div className="col u1-col">
-      <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : undefined} aria-expanded={sheet === 'policy'} onClick={() => pick(sheet === 'policy' ? null : 'policy')}>
-        <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{controlText(l.state?.control)}</span></button>
-      {(PHONE_HOME.on ? mine : !mrun) && views}   {/* 조종 전 · 임무 화면(시안 u1_1)은 보기 줄 대신 왼쪽 지도 시점(u1-vcol) */}
-      {mine ? <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!l.releasing} onClick={() => endDrive(r.id, c.go)}>
-          <Ic s={18}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></Ic>조종 끝내기</button>
+      <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
+        <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>
+      {drv ? <button type="button" className="g dk btn u1-tomap" style={{ height: '44px', borderRadius: '14px' }} data-u1-tomap={view === 'map' ? 'cam' : 'map'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
+          <Ic s={18}>{view === 'map' ? <><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3" /></> : MAP_IC}</Ic>{view === 'map' ? '카메라로' : '지도로'}</button>
         : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
       {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la} data-a23={la === 'recall' ? 'recall' : undefined}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
-      {mrun && mrun.status !== 'PAUSED' && l.holder?.type === 'RUN' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy} onClick={() => start()} data-u1-pause>일시정지</button>}
-      {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={resumeOnce} data-u1-resume-take>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
+      {mrun && mrun.status !== 'PAUSED' && <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} disabled={!!pauseWhy || l.holder?.type !== 'RUN'} title={l.holder?.type !== 'RUN' ? '임무가 조종권을 쥐고 있을 때 일시정지할 수 있습니다.' : undefined} onClick={() => start()} data-u1-pause>
+        <Ic s={18}><rect x="6" y="5" width="4" height="14" rx="1" /><rect x="14" y="5" width="4" height="14" rx="1" /></Ic>일시정지</button>}
+      {mrun && mrun.status === 'PAUSED' && !l.holder && <button type="button" className="g btn u1-resume" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} onClick={resumeOnce} data-u1-resume-take>
+        <Ic s={18}>{PLAY}</Ic>{r.sim ? '이어 가기' : '조종 받기'}</button>}   {/* 실기는 받은 뒤에도 화면에서 잇지 못함(runGate) → 하는 일(조종권 받기) 그대로 「조종 받기」 (검토 65d8fae1 짚을 것 1) */}
     </div>
-    {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다 */}
-    {mine && l.state?.latched !== false && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
-      <Ic s={18}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic>다시 시작</button>}
+    {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다. 엎드림(u1_5)이면 정지 자리의 큰 초록 단추가 대신 */}
+    {mine && l.state?.latched !== false && !lying && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
+      <Ic s={18}>{PLAY}</Ic>다시 시작</button>}
+    {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={restart.open} data-u1-rise>
+      <Ic s={20}>{PLAY}</Ic>다시 시작<small>일어섭니다</small></button>}
     {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길(voice.tsx · 누르는 동안 듣기 → 서버 → 결과 한 줄). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
-    {voiceOn && !(mine && l.state?.latched !== false) && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}
+    {voiceOn && !(mine && l.state?.latched !== false) && !down && !waitStop && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void talk.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') talk.up(); }}
       aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-u1-talk data-a23="talk">
-      <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
-    {/* Damping(시안 u1_3 은 정지 자리를 Damping 으로 바꿈). 정지 단추(App 공통 층 · Space)는 늘 그 자리에 두고, Damping 은 「다시 시작」 위 같은 폭 · 시안 밖 자리 */}
-    {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '144px', width: '92px', height: '56px', zIndex: 5 }} onClick={damp} data-u1-damp data-off-proto="damp-place">Damping<small>힘 빼기</small></button>}
-    {/* 위 띠 줄(시안 .ban): 작은 지도와 오른쪽 줄 사이. red = 출력 지연, amb = 막은 까닭 · 리모컨 */}
-    <div className="u1-says" data-u1-stack><div data-u1-band-slot ref={setBandSlot} />{down
-      /* 시안 u1_8: 서버가 끊기면 띠 하나. 시안 「점검」 → 「다시 연결」(rt.reconnect): 폰에 망 점검 화면(u2_5 · u9_4)이 없어 시안 밖 · 새로 그림 */
-      ? <p className="ban amb" role="status">서버 연결 안 됨 <button type="button" className="banbt" data-off-proto="reconnect" onClick={() => rt.reconnect()}>다시 연결</button></p>
-      : <>
-      {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
-        <div style={{ flex: 1, minWidth: 0 }}><b>관절 {HEAT_WORD[hotBand]} · {hotG?.line}</b><p>{HEAT_SAY[hotBand]}</p></div>
-        <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 단계 · 글은 proto/u5 heatStage 한 곳(팀장 11/30 12:54 · 실기는 과열 보호로 주저앉음) */}
+      {/* 시안 u1_13: 듣는 동안 초록 채움 · 소리 막대 */}
+      {talk.phase === 'listen' ? <span className="row u1-bars" aria-hidden="true">{[6, 12, 16, 9, 13, 5].map((h, i) => <i key={i} style={{ height: `${h}px` }} />)}</span>
+        : <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>}{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
+    {/* Damping(시안 u1_3): 정지 잠금 중 정지 자리(오른쪽 아래 92 × 68)를 대신한다. App 정지 단추는 그동안 숨김(useStopSwap) · Space 정지는 그대로.
+        나타난 뒤 1 초는 잠김(DAMP_LOCK_MS · 정지를 두 번 누른 손가락이 이어지지 않게) · 한 번 = 위 줄 안내, 3 초 안에 한 번 더 = Damp */}
+    {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={damp} aria-disabled={!dampReady || undefined} data-u1-damp data-lock={dampReady ? undefined : ''}>
+      <Ic s={20}><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="9" /></Ic>Damping<small>힘 빼기</small></button>}
+    {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
+    <div className="u1-topban" data-u1-top><div data-u1-band-slot ref={setBandSlot} />
+      {down ? <p className="ban amb" role="status" data-u1-down>
+          {/* 시안 u1_8: 「서버 연결 안 됨 · 점검」 · 폰에 망 점검 화면이 없어 점검 = 다시 연결 시도(rt.reconnect) */}
+          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>서버 연결 안 됨<button type="button" className="banbt" onClick={() => rt.reconnect()}>점검</button></p>
+        : <>
+        {actMsg === DAMP_HINT && <p className="ban red" role="status" data-damp-hint><Ic s={16}><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="9" /></Ic>{DAMP_HINT}</p>}
+        {damped && mine && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
+        {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
+        {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
+          <div style={{ flex: 1, minWidth: 0 }}><b>관절 {HEAT_WORD[hotBand]} · {hotG?.line}</b><p>{HEAT_SAY[hotBand]}</p></div>
+          <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 단계 · 글은 proto/u5 heatStage 한 곳(팀장 11/30 12:54 · 실기는 과열 보호로 주저앉음) */}
+      </>}
+    </div>
+    {/* 아래 띠 줄: 작은 지도와 오른쪽 줄 사이 · 조종 까닭 · 막음 · 결과 한 줄(시안 밖 · 앱 글). 서버가 끊기면 위 줄 띠 하나만(시안 u1_8) */}
+    <div className="u1-says" data-u1-stack>{down ? null : <>
+      {!drv && see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 조종 전 · 임무 큰 지도: 영상 칸이 없으니 거절 글을 띠로(조종 중은 영상 칸 안 글 그대로) */}
       {!mine && !mrun && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
       {why && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
         {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
       <NeedNeutralNote s={l.state} className="ban amb" />{/* 조정 21:26: 조종 패널 · 로봇 탭과 같은 한 줄 */}
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
-      <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />
-      {l.notice && ban('u1-info', l.notice)}
+      {!remote && <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />}
+      {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
       {mine && l.state?.posture?.state === 'SITTING' && ban('amb', SITTING_TEXT, { 'data-sitting': true })}
-      {ready && (real && ok ? !simIn && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
-      {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
+      {ready && !(real && ok) && long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true })}   {/* 실기 손잡이 안내(REAL_STICK) 두 줄은 시안에 없어 뺌(W88) */}
+      {actMsg && actMsg !== DAMP_HINT && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {poseNote.note && ban('u1-info', poseNote.note, { 'data-sim-pose': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
@@ -653,7 +686,7 @@ function Screen(c: Ctx) {
   return <section className="dv ph" style={{ flexBasis: '100%' }} aria-label="조종" onContextMenu={(e) => e.preventDefault()}>
     <div className="dv-body">
       <div className={`dv-stage ${view}`}>
-        {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
+        {view === 'map' ? null : <Video fs={real ? fs : null} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 시안 겹 · 조종권 요청 창보다 아래 */}
         {u1}
         {q && <TakeoverAsk id="dv-ask-t" chief={approvalRoute(q.route)} title={approvalRoute(q.route) ? chiefAsk(q, r.name) : `${[ROLE_NAME[q.role as Role], q.name].filter(Boolean).join(' ') || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
@@ -666,18 +699,21 @@ function Screen(c: Ctx) {
   </section>;
 }
 const THERMO = <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />;
+const PERSON = <><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></>;
+const PAD = <><line x1="6" x2="10" y1="11" y2="11" /><line x1="8" x2="8" y1="9" y2="13" /><line x1="15" x2="15.01" y1="12" y2="12" /><line x1="18" x2="18.01" y1="10" y2="10" /><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z" /></>;
+const PLAY = <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" />;
+const MAP_IC = <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>;
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 
 /** RGB·뎁스·지도 칸. fs = 서버 drive-media 로 받은 자료(PC serverdrive DriveView · LidarMap 그대로). 받은 값이 없으면 «… 신호 없음 · 까닭» 만(가짜 그림 0 · critique 11-10).
  *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 이유만. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
 export const REAL_RGB = '실기 영상 준비 중(미연결)';
-export const REAL_DEPTH = '깊이 영상 없음 · 기능 준비 중';
 export const REAL_MAP = '지도·라이다 자료 없음 · 기능 준비 중';
-type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
-function Video({ fs, depth, small }: { fs: Fs | null; depth?: boolean; small?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : fs.rgb} ch={depth ? 'depth' : 'rgb'} big={!small} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
-  return <div className="dv-video" role="img" aria-label={depth ? '깊이 영상' : '카메라 영상'}>
-    {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
+type Fs = Record<'rgb' | 'lidar', DriveFeed>;
+function Video({ fs, small }: { fs: Fs | null; small?: boolean }) {
+  if (fs) return <DriveView f={fs.rgb} ch="rgb" big={!small} />;
+  return <div className="dv-video" role="img" aria-label="카메라 영상">
+    {!small && <span>{REAL_RGB}</span>}</div>;
 }
 /** site = 폰 작은 지도(시안 u1_2 .mm · W31): 로봇 위치에 현장 판이 있으면 PC 로봇 탭 지도 칸(robotu4 SiteMini · 받는 대로)을 깔고 그 위에 같은 축척 · 로봇 가운데로 라이다.
  *  판이 없거나 · 아직 못 받았거나 · 라이다가 지도 기준(frame map · 판과 맞춤 모름)이면 오늘처럼 라이다만 */

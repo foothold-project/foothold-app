@@ -54,7 +54,10 @@ function eachPhoneScreen(user: string, f: (where: string) => void) {
     remount(true, user, h); f(h);
     if (h === '#/drive') continue;
     if (h === '#/history') continue;
-    for (const s of PHONE_SHEETS) { click($$('[aria-label="조종 메뉴"] button').find((b) => b.textContent === s.label)!); f(`${h} 시트 ${s.label}`); }
+    // W88: 시나리오 · 지도·목표 · 정책 시트 입구 줄은 시안 u1_2 에 없어 뺌(PHONE_SHEETS 정의는 그대로) · 조종권을 받으면 모드 단추가 정책 시트를 연다
+    // 여기서는 서버 상태를 주지 않아 조종권이 오지 않음 → 모드 단추는 모드 확인 창(시안 u1_14)을 연다. 그 겹 위에서도 STOP 은 하나
+    click($$('[data-a23="mode"]')[0]!);
+    f(`${h} 모드 단추`);
   }
 }
 const cardNames = () => $$('.dv-card b').map((b) => b.textContent);
@@ -353,8 +356,7 @@ describe('B4 폰 로봇 범위', () => {
     expect(cardNames()).toEqual(['Go2-7']);
     click($$('.dv-card button')[0]);
     expect(location.hash).toBe('#/drive/r7');
-    click($$('[aria-label="조종 메뉴"] button').find((b) => b.textContent === '시나리오')!);
-    expect($('[data-sheet]').textContent).toContain('시나리오 고르기');   // 이 로봇(r7)이 있는 층 것만 — scenpick.test
+    // W88: 「시나리오」 시트 입구는 폰에서 뺌(시안 u1_2) · 조종 화면에 남의 시나리오 글 없음만 본다
     expect($('main').textContent).not.toContain('2층 순찰');
     click($$('header details button').find((b) => b.textContent === '기록')!);
     expect(location.hash).toBe('#/history');

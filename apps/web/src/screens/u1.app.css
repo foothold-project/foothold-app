@@ -31,7 +31,7 @@
 .proto.pv.u1d{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b;font-family:Pretendard,"Noto Sans CJK KR",sans-serif}
 /* 겹: 영상 칸을 덮되 바탕 없이(시안 body 바탕 · 앱이 함께 읽는 pc.pv.css .proto 1920 판을 지움), 손가락은 제 칸만. z 1 = 조종권 요청 창(3) · 시트 밑 */
 .proto.pv.u1d{position:absolute;inset:0;width:auto;height:auto;background:transparent;z-index:1;pointer-events:none;overflow:hidden}
-.u1d>:not(.vig,.scrim,.u1-says),.u1d .u1-says button{pointer-events:auto}
+.u1d>:not(.vig,.scrim,.u1-says,.u1-topban),.u1d .u1-says button,.u1d .u1-topban>*{pointer-events:auto}
 .u1d button{font:inherit;color:inherit;letter-spacing:inherit;border:0;cursor:pointer;background:none;text-align:inherit}
 .u1d button:disabled{cursor:default;opacity:.5}
 .u1d button:focus-visible{outline:2px solid #2fd39a;outline-offset:2px}
@@ -61,30 +61,12 @@
 .u1d .u1-mode[aria-expanded="true"]{border-color:#18a07e}
 /* 낮은 화면(높이 380 이하 · 가로 폰): 오른쪽 열이 말하기 · STOP 을 덮지 않게 걷기 모드 칸을 접는다(아래 줄 「정책」 시트로 그대로 열림 · 56 + 44 + 8 + 44 = 152 < 320 - 94 - 44) */
 @media (max-height:380px){.u1d .u1-col .u1-mode{display:none}}
-/* 낮은 가로 폰의 정지 잠금(W37 사진 844×390 · W36): 오른쪽 열(위 56 · 모드 54 + 보기 + 조종 끝내기 + 돌려주기 = 아래끝 266)이 Damping(190~246) · 다시 시작(254~302)에 깔려
-   「조종 끝내기」 · 「돌려주기」 를 누를 수 없던 것. 조종을 끝내는 길은 늘 열려 있어야 한다(팀장 원문 351 Space 정지 · 355~356 회수 뒤 다시 넘기기).
-   높이 410 미만에서 정지 잠금 중이면 모드 칸을 접고(높이 380 이하와 같은 규칙 · 「정책」 시트로 그대로 열림 · 다시 시작 위끝 = 높이 - 136 ≥ 274), Damping 은 아래 규칙대로 정지 왼쪽 틈 8 로(시안 밖 자리 · 잠금 중엔 손잡이 · 동작 줄이 숨어 빈자리). 다시 시작 · 정지는 시안 자리 그대로 */
-@media (max-height:409px){
-.u1d[data-stop-held] .u1-col .u1-mode{display:none}
-}
 /* 말하기(아래 94 · 높이 44 → 위끝 = 높이 - 138)가 오른쪽 열에 깔림(W44 · 844×390 「조종권 회수」 아래 14 px 를 덮음 · before 사진에도 있음).
    열에 단추가 넷(모드 54 + 보기 · 조종 · 조종권 단추 44 셋 = 아래끝 56 + 54 + 8 + 3 × 52 = 274)이면 높이 420 미만에서 말하기 위끝보다 아래로 내려온다.
    그때는 높이 380 이하 · 정지 잠금 규칙처럼 모드 칸을 접는다(아래 줄 「정책」 시트로 그대로 열림 · 열 아래끝 204 ≤ 360 - 138 - 8) */
 @media (orientation:landscape) and (max-height:419px){
 .u1d .u1-col:has(>:nth-child(4)) .u1-mode{display:none}
 }
-/* Damping 제자리(아래 144 · 높이 56 → 위끝 = 높이 - 200)가 오른쪽 열 아래끝 266 보다 아래가 되려면 높이 474 이상. 가로 폰 높이 360~480 은 모두 겹침(GATE 1bacf9f4: 915×412 · 932×430 에서 「돌려주기」 0/5).
-   가로이고 높이 500 이하(가로 폰 전부 · 태블릿 · PC 는 폰 틀이 아니거나 더 높음)면 정지 왼쪽 틈 8 로 */
-@media (orientation:landscape) and (max-height:500px){
-.u1d .u1-damp{right:calc(12px + 92px + 8px)!important;bottom:12px!important}
-}
-/* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
-.u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
-/* 폭 92 칸에 셋(W83 · GATE 058372ea 영어 Maps 10 px 넘침 · W80 「카메라」 접힘): 단추 폭은 글 길이 + 남는 폭 고루(flex auto) · 줄바꿈 없음.
-   받는 중 점(.fd-dot · 글 옆 13 px)은 글 줄에서 빼 단추 아래 가운데로 · 글 폭: 한국어 카메라 · 깊이 · 지도 = 67 px, 영어 Cam · Depth · Map = 76 px (안쪽 86 px) */
-.u1d .u1-views button{flex:1 1 auto;min-width:0;padding:0;white-space:nowrap;position:relative;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
-.u1d .u1-views button .fd-dot{position:absolute;left:50%;bottom:4px;width:5px;height:5px;margin:0;transform:translateX(-50%)}
-.u1d .u1-views button[aria-pressed="true"]{background:rgba(24,160,126,.85);color:#fff}
 .u1d .u1-go:not(:disabled) .ic{color:#2fd39a}
 .u1d .u1-unlock{right:12px!important;bottom:88px!important}
 /* 위 띠 줄(시안 .ban · 작은 지도와 오른쪽 줄 사이 · u14_2 상태 줄과 같은 자리). 시안 띠는 한 줄 40 높이, 앱 글은 길 수 있어 감싼다 */
@@ -92,9 +74,9 @@
 .u1d .u1-says .ban{position:relative;left:auto;transform:none;top:auto;height:auto;min-height:34px;padding:7px 16px 7px 14px;white-space:normal;line-height:1.35;text-align:center;word-break:keep-all;font-size:12.5px}
 .u1d .u1-says .ban.u1-info,.u1d .u1-says .ban.u1-who{background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);color:#fff}
 .u1d .u1-says .fh-why{color:inherit}
-.u1d .u1-says>[data-u1-band-slot]:not(:has(>.fh-band:not(:empty))){display:none}
-.u1d .u1-says:has(>[data-u1-band-slot]>.fh-band:not(:empty)){z-index:auto}
-.u1d .u1-says>[data-u1-band-slot]{position:relative;z-index:61}   /* 정지 결과 띠 칸만 조종 판의 창(4) · 가림막 · 작은 지도 펼침(60) 위 · 정지 단추(머리 겹 80) 아래. 띠 줄은 그때 쌓기 맥락을 풀어(auto)
+.u1d .u1-topban>[data-u1-band-slot]:not(:has(>.fh-band:not(:empty))){display:none}
+.u1d .u1-topban:has(>[data-u1-band-slot]>.fh-band:not(:empty)){z-index:auto}
+.u1d .u1-topban>[data-u1-band-slot]{position:relative;z-index:61}   /* 정지 결과 띠 칸만 조종 판의 창(4) · 가림막 · 작은 지도 펼침(60) 위 · 정지 단추(머리 겹 80) 아래. 띠 줄은 그때 쌓기 맥락을 풀어(auto)
    끊김 「다시 연결」 · 안내 줄(.ban 2)은 창 아래 그대로 · 창의 확인 · 취소 단추를 덮지 않는다 (Codex 3e9de32d P2 · reviewer d9f3fecd 중간) */
 .u1d .u1-says .banbt{flex:none;white-space:nowrap}
 .u1d .u1-says .dv-run{gap:8px}.u1d .u1-says .dv-run [data-run-stop]{opacity:.75;font-weight:600}
@@ -103,15 +85,12 @@
 .fh .dv-stage .proto.u1d .dv-stick.stick>i{width:48px;height:48px;background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1)}
 .u1d .stick.v{left:22px}.u1d .stick.h{right:118px}
 .u1d .stick>span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.proto.light.u1d .dv-stick.stick{border-color:rgba(20,30,50,.18)!important;background:radial-gradient(circle at 50% 40%,rgba(20,30,50,.10),rgba(20,30,50,.03) 70%)!important}
+.proto.light.u1d[data-map-big] .dv-stick.stick{border-color:rgba(20,30,50,.18)!important;background:radial-gradient(circle at 50% 40%,rgba(20,30,50,.10),rgba(20,30,50,.03) 70%)!important}
 /* 아래 동작 줄: 시안 .act div 값을 button 에 그대로 · 옛 .dv-sheets 가운데 끌기 지움 */
 .u1d .act.dv-sheets{transform:none}
 .u1d .act button{display:flex;flex-direction:column;align-items:center;gap:4px;color:#fff;font-size:9.5px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.6);min-width:44px;position:relative}
-/* 까닭 글(순정 확인 전 등)은 글 아래에 걸어 줄 높이를 늘리지 않음: 늘면 일곱 단추가 다 같이 12px 올라감(시안 u1_2 대조) */
-.u1d .act em{position:absolute;top:100%;left:50%;transform:translateX(-50%);white-space:nowrap}
 .u1d .act button[aria-expanded="true"] span{border-color:#18a07e;box-shadow:0 0 0 3px rgba(24,160,126,.30),0 6px 14px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.45)}
-.proto.light.u1d .act button{color:var(--ink);text-shadow:none}
-.proto.light.u1d .act span{background:linear-gradient(180deg,rgba(255,255,255,.9),rgba(255,255,255,.7));border-color:rgba(20,30,50,.14)}
+/* 밝은 판도 동작 줄은 카메라 위(지도 큰 보기 · 임무 화면에서는 숨음)라 시안 u1_2 처럼 흰 글 · 어두운 유리 그대로(W88 · 옛 밝은 판 덮개 지움) */
 /* 시나리오 확인 창(시안 .dlg): 옛 .dv-ask 꼴이 이기지 않게 · 시안 .bts span 값을 button 에 · 가림막은 손가락을 막지 않음(STOP · 정지 머리줄 그대로) */
 /* 확인 창 폭(시안 372)은 좁은 세로(320)에서 화면 밖(-26 ~ 346)으로 나갔다: 모든 .dlg(다시 시작 · 걷기 모드 · 조종 시작)를 무대 폭 - 좌우 12 안으로 */
 .proto.u1d .dlg{max-width:calc(100% - 24px);box-sizing:border-box}
@@ -132,9 +111,6 @@
 .fh.phone.light .fh-head[data-u1] .u1-top :is(.fh-dot,.fh-more summary){color:#16191f}
 .proto.light.u1d .u1-says .ban.u1-info,.proto.light.u1d .u1-says .ban.u1-who{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.66));border-color:rgba(20,30,50,.12);color:#16191f;box-shadow:0 8px 24px rgba(20,30,50,.14)}
 /* 칩 펼침 맨 아래 시트 줄(시나리오 · 지도·목표 · 정책 · 시안 밖): 펼침 줄 결의 작은 단추 셋 */
-.u1d .pane .u1-sheets{position:static;transform:none;gap:6px;height:auto;padding-top:8px}   /* .dv-sheets(drive.css 아래 줄 절대 위치)를 칩 펼침 안 제 줄로 */
-.u1d .pane .u1-sheets button{flex:1;height:32px;border-radius:10px;background:rgba(20,30,50,.06);color:var(--ink);font-size:11.5px;font-weight:700;text-align:center}
-.u1d .pane .u1-sheets button[aria-expanded="true"]{background:rgba(24,160,126,.16);color:#0e7f63}
 /* 설정 확인 알약(시안 밖 · 새로 그림 · app-lead 11-28 22:26): 동작 줄(.act bottom 18px) 위 가운데 · 손가락을 막지 않음 */
 .u1d .u1-pill{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);margin:0;padding:4px 12px;border-radius:999px;font-size:11.5px;font-weight:600;line-height:1.3;white-space:nowrap;color:#fff;background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);z-index:2;pointer-events:none}
 .proto.light.u1d .u1-pill{background:rgba(255,255,255,.86);border-color:rgba(20,30,50,.12);color:#16191f}
@@ -197,12 +173,12 @@
 .u1d .u1-vcol .btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed}
 .u1d .u1-vcol .u1-vnote{position:absolute;left:54px;bottom:10px;white-space:nowrap;margin:0;padding:5px 10px;border-radius:999px;font-size:11.5px;font-weight:700;color:var(--ink)}   /* 시안 유리 .g(밝은 유리 · 시안 u1_12 「두 손가락으로 돌리기」 알약 결) · 어두운 판 바탕과 대비 */
 /* 관절 온도 띠(시안 u3_2 .al 그대로 · 위 띠 줄 안 제 자리) */
-.u1d .u1-says .al{position:relative;left:auto;transform:none;top:auto;width:340px;max-width:100%;display:flex;align-items:center;gap:9px;padding:6px 6px 6px 8px;border-radius:16px;text-align:left}
-.u1d .u1-says .al .ico{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
-.u1d .u1-says .al b{display:block;font-size:12.5px;font-weight:800;white-space:nowrap}
-.u1d .u1-says .al p{font-size:10.5px;font-weight:600;color:var(--mu);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.u1d .u1-says .al .bt{height:30px;padding:0 10px;border-radius:10px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;flex:none}
-.u1d .u1-says .al .sbtn{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);color:var(--ink)}
+.u1d .u1-topban .al{position:relative;left:auto;transform:none;top:auto;width:340px;max-width:100%;display:flex;align-items:center;gap:9px;padding:6px 6px 6px 8px;border-radius:16px;text-align:left}
+.u1d .u1-topban .al .ico{width:30px;height:30px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:none}
+.u1d .u1-topban .al b{display:block;font-size:12.5px;font-weight:800;white-space:nowrap}
+.u1d .u1-topban .al p{font-size:10.5px;font-weight:600;color:var(--mu);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u1d .u1-topban .al .bt{height:30px;padding:0 10px;border-radius:10px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;flex:none}
+.u1d .u1-topban .al .sbtn{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);color:var(--ink)}
 /* 일시정지된 임무 「이어 가기」(시안 u1_11 · 초록 단추) */
 .u1d .u1-col .btn.u1-resume{background:linear-gradient(180deg,#18a07e,#0e7f63);color:#fff;border-color:rgba(255,255,255,.5)}
 /* 시안 u1_2 알림 종(오른쪽 118 · 위 12 · 44 × 36) · 상태 줄 Wi-Fi(로봇 연결) 칸 */
@@ -220,16 +196,13 @@
 .fh-head[data-u1] .u1-bell .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 /* 세로 폰(시안 밖 · 새로 그림): 위 띠 줄이 작은 지도(왼 12~152)와 오른쪽 열(286~378) 사이 110 px 칸에 갇혀 세로 알약이 되던 것(W2 사진 05:18).
    세로면 둘 아래(작은 지도 아래 끝 160 · 오른쪽 열 아래 끝 214)에서 폭 전체 띠로. 가로는 위 규칙 그대로 */
-/* 큰 보기 표지(D9 · 시안 밖 · 새로 그림): 가로 = 위 가운데(왼쪽 칩 · 오른쪽 종 사이), 세로 = 작은 지도 아래 왼쪽(위 줄에 자리 없음) */
 /* 정지 결과 띠(W1 폰 u1 점검 문제 5): 세로 390 에는 칩과 종 사이 자리가 없어 칩 · 종 · 작은 지도 · 오른쪽 열 아래 위 띠 줄(.u1-says) 맨 위 칸에 넣는다(App 이 그 칸으로 옮김).
    따로 떠 있으면 같은 자리의 「서버 연결 안 됨 · 다시 연결」을 덮으므로 한 줄로 쌓는다(Codex 715442e0 P2). 실패 글은 그대로 남는다 */
-.u1d .u1-vtag{left:50%;top:18px;transform:translateX(-50%);height:26px;padding:0 11px;border-radius:999px;display:flex;align-items:center;font-size:11.5px;font-weight:800;white-space:nowrap;pointer-events:none;z-index:2}
 @media (orientation:portrait){
 .u1d .u1-says{left:12px;right:12px;top:222px}
-.u1d .u1-vtag{left:12px;top:168px;transform:none}
-.u1d[data-mission] .u1-vtag{left:70px;top:118px}   /* 임무 중(지도를 못 그려 영상): 왼쪽 지도 시점 열(left 12 · 폭 46 · top 118) 오른쪽 (mai 23:47) */
-.fh.phone:has(.fh-head[data-u1]) .u1-says>[data-u1-band-slot]{align-self:stretch;display:flex;flex-direction:column}
-.fh.phone:has(.fh-head[data-u1]) .u1-says .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:auto;max-width:none;min-width:0}
+.u1d .u1-topban{left:12px;right:12px;top:222px}
+.fh.phone:has(.fh-head[data-u1]) .u1-topban>[data-u1-band-slot]{align-self:stretch;display:flex;flex-direction:column}
+.fh.phone:has(.fh-head[data-u1]) .u1-topban .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:auto;max-width:none;min-width:0}
 }
 /* 왼쪽 위 칩이 종을 덮지 않게(W2 사진 05:39 · 세로 390 에서 칩 끝 ~243 > 종 228): 최대 폭 = 무대 - 왼 12 - 종(오른 118 + 폭 44) - 틈 8. 넘치면 이름만 줄임표 */
 .u1d .u1-chip{max-width:calc(100vw - 182px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));overflow:hidden}   /* 부모 .tl 은 내용 폭이라 % 가 아니라 화면 폭 기준 */
@@ -346,7 +319,8 @@
 .u1d .u1-mapnone b{font-size:15px;font-weight:800}
 .u1d .u1-mapnone span{font-size:12px;font-weight:600;opacity:.75}
 /* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
-.u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:324px;bottom:22px}
+.u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}   /* W88: 시안 u1_12 「두 손가락으로 돌리기」 알약(u1site3d 와 같은 꼴 · 같은 자리) */
+.u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:494px;bottom:22px}   /* 「뒤 2 m」 은 알약 오른쪽(알약 폭 약 160 + 틈 10) */
 .u1d .u1-l3 .qd-legend{right:116px}
 .u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
 .u1d .u1-mmap .nogo-t{fill:#e5383b}
@@ -355,3 +329,32 @@
 .u1d .u1-mmap .cone{fill:rgba(24,160,126,.28)}
 .dv-stage:has(>.u1d .u1-bigmap)>:is(img.dv-video,video){visibility:hidden}
 .u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
+/* ── W88(lead 16:10 · 시안 = 앱): 폰 조종 틀을 시안 u1_2 ~ u1_14 값으로 ── */
+/* 위 줄 띠(시안 .ban · .al top 12): 칩(오른끝 ~270)과 종(오른 118 + 44) 사이 가운데. 정지 결과 띠 칸(App)도 이 줄 맨 위 · 여러 개면 아래로 쌓음 */
+.u1d .u1-topban{position:absolute;left:280px;right:172px;top:12px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:2;pointer-events:none}
+.u1d .u1-topban .ban{position:relative;left:auto;transform:none;top:auto;max-width:100%}
+.u1d .u1-topban .ban .ic{flex:none}
+.u1d .u1-topban .al{top:auto}
+/* 정지 결과 띠를 위 줄 안에(제 자리 absolute 를 풀어 줄에 쌓음) · 시안 u1_7 「명령이 닿지 않았습니다 · 2 초 지남」 은 빨간 알약 */
+.fh.phone:has(.fh-head[data-u1]) .u1-topban .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:max-content;max-width:100%;min-width:0;box-sizing:border-box}
+.fh.phone:has(.fh-head[data-u1]) .u1-topban .fh-band:has(>[data-stop-wait]:only-child){height:40px;padding:0 16px 0 12px;justify-content:center;border-radius:999px;background:linear-gradient(180deg,rgba(214,47,51,.88),rgba(176,32,36,.80));border:1px solid rgba(255,255,255,.30);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.u1d .u1-topban [data-stop-wait]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
+.u1d .u1-topban [data-stop-wait] small{font-size:11.5px;font-weight:600;opacity:.8}
+/* 시안 u1_3 · u1_5: 정지 자리를 Damping · 다시 시작이 대신하는 동안 화면 정지 단추 숨김(Space 정지는 그대로) · u1_8 서버 끊김 = 흐린 회색(시안 .off) */
+.fh-head[data-u1] .fh-stop[data-swap]{visibility:hidden}
+.fh-head[data-u1] .fh-stop[data-dim]{opacity:.32;filter:grayscale(1)}
+/* 시안 u1_7 정지 안 두 줄(정지 · 다시 누르기): 가운데 맞춤 · 줄 간격(겹쳐 보이던 것) */
+.fh-head[data-u1] .fh-stop-t{align-items:center;line-height:1.25;gap:1px}
+/* 시안 u1_3 Damping · u1_5 다시 시작: 정지 자리 92 × 68 · 글 아래 작은 글 */
+.u1d .stop.u1-damp,.u1d .go.u1-rise{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:0;color:#fff;font-weight:800;font-size:14px;line-height:1.15}
+.u1d .stop.u1-damp{background:linear-gradient(180deg,#f2575a,#d62f33);box-shadow:0 10px 24px rgba(214,47,51,.42),inset 0 1px 0 rgba(255,255,255,.35)}
+.u1d .stop.u1-damp small,.u1d .go.u1-rise small{font-size:9.5px;font-weight:600;opacity:.85}
+.u1d .stop.u1-damp[data-lock]{cursor:default}
+/* 시안 u1_7 · u1_8 · u1_9: 조이스틱 · 동작 줄 접음(정지 잠금과 같은 visibility · 부품은 붙어 있음) */
+.u1d[data-fold] :is(.stick,.act){visibility:hidden}
+/* 시안 u1_13: 듣는 중 = 초록 채움 · 둘레 빛 · 소리 막대 */
+.u1d .u1-talk[data-voice="listen"]{background:linear-gradient(180deg,#18a07e,#0e7f63);border-color:rgba(255,255,255,.5);box-shadow:0 0 0 5px rgba(24,160,126,.22),0 8px 20px rgba(14,127,99,.4);color:#fff}
+.u1d .u1-bars{gap:2px;height:16px;align-items:center}
+.u1d .u1-bars i{display:block;width:3px;border-radius:2px;background:#fff}
+/* 칩 펼침 줄 아이콘(시안 u1_10) */
+.u1d .pane .r>.ic{flex:none;color:var(--mu)}

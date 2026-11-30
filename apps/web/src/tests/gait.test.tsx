@@ -289,6 +289,8 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
 });
 
 describe('걷기 모드 칸 (폰 조종)', () => {
+  // W88: 「정책」 시트 입구는 시안 u1_2 에 없어 뺌 · 조종권을 쥐면 오른쪽 모드 단추(시안 .ring)가 같은 시트를 연다(열려 있으면 그대로)
+  const pol = () => { const m = $('[data-a23="mode"]')!; if (m.getAttribute('aria-expanded') !== 'true') click(m); };
   it.each([['실기', {}, GAIT_WAIT_MS], ['데모', { sim: true, demo: true }, GAIT_WAIT_MS]])('폰 %s START 기다림 = 25 초', (_n, patch, wait) => {
     r7patch = patch; gaitMode = 'ok';
     try {
@@ -297,7 +299,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
       push('r7', { gait: AVAIL });
       shift(3); click($('[data-u1-mode-ask] button.dpri')!);
       expect(sent().map((m) => m.gait)).toEqual(['start']);
-      tick(wait - 100); click(btn('정책')); expect(msg()).toContain('바꾸는 중');
+      tick(wait - 100); pol(); expect(msg()).toContain('바꾸는 중');
       tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
     } finally { r7patch = {}; }
   });
@@ -310,7 +312,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
         push('r7', { gait: AVAIL });
         shift(3); click($('[data-u1-mode-ask] button.dpri')!);
         result(String(sent().slice(-1)[0].id), 'start', 'SUCCEEDED', 'OK');
-        click(btn('정책'));
+        pol();
         expect(msg().includes(GAIT_RELEASE_NOTE)).toBe(note);
       } finally { r7patch = {}; act(() => root?.unmount()); root = null; box.remove(); }
     }
@@ -319,7 +321,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
-    click(btn('정책'));
+    pol();
     expect(GAITS.map((x) => !!gb(x.g))).toEqual([true, true, true, true]);
     const inp = document.createElement('input'); box.append(inp); inp.focus();
     shift(3, inp); expect(sent()).toHaveLength(0);   // START 는 쓸 수 있는 모드 · 막힌 까닭은 초점뿐
@@ -329,7 +331,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     expect($('[data-u1-mode-ask] .h')!.textContent).toBe('START Mode 로 바꿀까요?');
     click($('[data-u1-mode-ask] button.dpri')!);
     expect(sent().map((m) => m.gait)).toEqual(['start']);
-    click(btn('정책'));
+    pol();
     expect(msg()).toContain('바꾸는 중');
   });
   it('Shift+N: 조종권이 없거나 그 모드를 못 쓰면 창 없이 원래 길이 까닭(보냄 0)', () => {
@@ -346,7 +348,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
-    click(btn('정책'));
+    pol();
     click(gb('start'));
     const ask = () => $('[data-u1-mode-ask]');
     expect(ask()!.querySelector('.h')!.textContent).toBe('START Mode 로 바꿀까요?');
@@ -354,7 +356,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     expect(sent()).toHaveLength(0);
     click(ask()!.querySelector('button.dsec')!);
     expect(ask()).toBeNull(); expect(sent()).toHaveLength(0);
-    click(btn('정책')); click(gb('start'));
+    pol(); click(gb('start'));
     click(ask()!.querySelector('button.dpri')!);
     expect(ask()).toBeNull();
     expect(sent().map((m) => m.gait)).toEqual(['start']);
@@ -363,7 +365,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
-    click(btn('정책')); click(gb('start'));
+    pol(); click(gb('start'));
     expect($('[data-u1-mode-ask]')).not.toBeNull();
     push('r7', { latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 });
     expect($('[data-u1-mode-ask]')).toBeNull();
@@ -373,7 +375,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
-    click(btn('정책'));
+    pol();
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', shiftKey: true, repeat: true, bubbles: true, cancelable: true })); });
     expect(sent()).toHaveLength(0);
     shift(3);

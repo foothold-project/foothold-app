@@ -80,6 +80,12 @@ afterEach(() => {
 
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s)!;
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
+/** W88(시안 u1_2 · u1_10): 칩 펼침의 시트 단추(시나리오 · 지도·목표 · 정책)는 시안에 없어 뺌. 「정책」 시트는 오른쪽 모드 단추가 연다 · 「동작」 시트는 그대로 */
+/** W88: 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 알약은 시안에 없어 화면에서 뺌(「다시 시작」 이 같은 일). 안내 상태(rt notice)는 그대로인지 본다 */
+const grantNote = (on: boolean) => { if (on) expect(rt.get('r7').notice).toBe(GRANT_TEXT); else expect(rt.get('r7').notice).not.toBe(GRANT_TEXT); expect(text()).not.toContain(GRANT_TEXT); };
+/** W88: 칩 펼침 조종 줄(시안 u1_10 「조종 · 나 · 폰」) */
+const holderNow = () => box.querySelector('[data-pane-holder]')?.textContent ?? '';
+const sbtn = (t: string) => (t === '정책' ? box.querySelector<HTMLButtonElement>('[data-a23="mode"]')! : btn(t));
 const text = () => box.textContent!;
 // D11(lead 07:28 · 07:30): 폰 요청자 시험 일곱은 담당 아닌 운영자의 PC 로봇 탭 길로 옮김(leased11asker.test.tsx · 폰 목록은 ADR-003 으로 담당 로봇만). 담당자는 남이 쥐어도 take
 /** 담당자 take 의 정지 확인을 서버 차례대로(답만 · lease 는 시험이 보냄) */
@@ -162,23 +168,23 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('rgb')).toBeTruthy();
     expect(media('lidar')).toBeTruthy();
   });
-  it('서버 경유 실기는 카메라 · 라이다를 받아 그리고, 뎁스는 고른 동안만 연다. 보내는 것 0', () => {
-    mount(true, 'u-kim', '#/drive', SD_RUN);   // 지도 단추는 임무 중에만(W48 팀장 11:02)
+  it('서버 경유 실기는 카메라 · 라이다를 받아 그리고, 뎁스는 열지 않는다(W88: 깊이 보기는 시안에 자리가 없어 폰에서 뺌). 보내는 것 0', () => {
+    mount(true, 'u-kim', '#/drive');   // W88: 「지도로」 는 조종 중이면 임무 전에도(시안 u1_2)
     serve(KIM, 'r3', 'r7', 'r1');
     click(card('Go2-7').querySelector('button')!);
+    click(btn('조종'));
     const rgb = media('rgb')!, lid = media('lidar')!;
     expect(rgb.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/rgb`);
     expect(lid).toBeTruthy();
     expect(media('depth')).toBeUndefined();
     act(() => { rgb.open(); rgb.recv(video()); });
     expect($('.dv-stage img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
-    click(btn('지도'));   // W80: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(보기 단추 「카메라」 로 돌아옴)
+    click(btn('지도로'));   // W80 · W88: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(오른쪽 「카메라로」 로 돌아옴 · 시안 u1_2 「지도로」)
     expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');
     expect($('.dv-mini')).toBeNull();
-    click(btn('깊이'));
-    expect(media('depth')).toBeTruthy();
-    expect($('[data-sd-depth]').textContent).toContain('깊이 카메라 신호 없음');
-    click(btn('카메라'));
+    expect(btn('깊이')).toBeUndefined();
+    click(btn('카메라로'));
+    expect($('.dv-stage img[data-sd-cam]')).not.toBeNull();
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
@@ -195,8 +201,7 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
     // 팀장 11/30 13:02: 그림 위 글 없이 보기 단추 옆 노란 점 + 마우스 올림 한 줄(옛 기대: 그림 위 «2초 넘게 새 자료가 없습니다»)
     expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
-    const dot = () => box.querySelector('.u1-views [aria-pressed="true"] [data-feed-dot]')!;
-    expect(dot().getAttribute('data-feed-dot')).toBe('live');   // 느린 판(0.5 장/초)도 3 초까지는 받는 중(LATE_MS · app-lx 13:31)
+    expect(box.querySelector('[data-feed-dot]')).toBeNull();   // W88: 보기 단추(카메라 · 깊이 · 지도)와 그 옆 점은 시안에 없어 뺌 · 흐림 규칙은 그대로
     expect($('.dv-stage img[data-sd-cam]').style.opacity).toBe('');   // 흐림도 점이 노랑 · 회색일 때만(노랑 3 초 · 회색은 아래 상태 연결 끊김 판정 뒤라 여기서는 보지 않음)
   });
   it('서버 경유 조종이 아닌 실기도 보기 영상 연결은 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
@@ -233,12 +238,14 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '조종 막대에서 손을 한 번 뗀 뒤 다시 조종해 주세요', state: 'OK' }] }));
     expect(chipText()).toBe('조종 중');
   });
-  it('u1_10: 펼침 칸 머리 = 실제 · 기체번호, 관절 줄 = 최고 온도 · 단계. 값이 없으면 줄을 그리지 않음', () => {
+  it('u1_10: 펼침 칸 머리 = 실제 · 기체번호, 관절 줄 = 최고 온도 · 단계(시안 네 줄 · 값이 없으면 「온도 받지 못함」 · W88). 속도 · 지연 · 걷기 · 제어 줄 · 시트 단추 없음', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serial: 'B42D40000P61' } : r)));
     serve(PARK, 'r7');
     click($('.u1-chip'));
     expect($('[data-pane-id]').textContent).toBe('실제B42D40000P61');
-    expect($('[data-pane-temp]')).toBeNull();
+    expect($('[data-pane-temp]').textContent).toBe('관절온도 받지 못함');
+    expect([...box.querySelectorAll('#u1-pane .r')].map((x) => x.querySelector('.k')?.textContent)).toEqual(['조종', 'Wi-Fi', '관절']);
+    expect(box.querySelector('#u1-pane button')).toBeNull();
     act(() => push('r7', { robot_info: info(48) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 48 °C정상');
     act(() => push('r7', { robot_info: info(55) }));
@@ -273,7 +280,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     expect(chipText()).toBe('과열');
   });
   it('css: 온도 띠 꼴은 시안 u3_2 .al (340 폭 · 둥근 16)', () => {
-    expect(u1AppCss).toMatch(/\.u1d \.u1-says \.al\{[^}]*width:340px;[^}]*border-radius:16px/);
+    expect(u1AppCss).toMatch(/\.u1d \.u1-topban \.al\{[^}]*width:340px;[^}]*border-radius:16px/);   // W88: 위 줄(칩 · 종 사이 · 시안 top 10)
   });
 });
 
@@ -322,14 +329,14 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     expect(short.length).toBe(1);
     const lim = +short[0][1];
     const px = (re: RegExp) => +(re.exec(css)?.[1] ?? NaN);
-    const top = px(/\.u1d \.u1-col\{top:(\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = px(/\.u1d \.u1-views\{position:relative;height:(\d+)px/), go = 44;
+    const top = px(/\.u1d \.u1-col\{top:(\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = 44, go = 44;   // W88: 보기 줄 대신 「지도로」(44)
     // 접는 높이(lim) 아래: 보기 줄 + 조종(또는 임무 단추 둘) · 위: 걷기 모드까지 셋 — 어느 쪽이든 말하기 위 8 px 넘게 비움
     expect(top + views + gap + go).toBeLessThan(talkTop - 8);
     expect(top + go + gap + go).toBeLessThan(talkTop - 8);
     expect(top + mode + gap + views + gap + go).toBeLessThan(lim + 1 - 94 - 44 - 8);
     // 걷기 모드는 아래 줄 「정책」 시트로 그대로 열린다
     mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
-    expect(btn('정책')).toBeTruthy();
+    expect(sbtn('정책')).toBeTruthy();
   });
   it('아래 안전 여백(0 · 21 px)이 있어도 높이 320 에서 말하기 · 조종 끝내기 · STOP 누르는 자리가 안 겹침 · 여백은 한 번만(Codex 2 차 P2)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -362,9 +369,16 @@ describe('폰 정지됨 Damping 두 번 누르기 (시안 u1_3 · PC 로봇 탭 
     expect(damp()).toBeNull();   // 조종권 없음
     click(btn('조종'));
     expect(damp().textContent).toBe('Damping힘 빼기');
+    expect(damp().style.bottom).toBe('12px');   // W88 시안 u1_3: 정지 자리를 대신함(92 × 68) · App 정지 단추는 숨김(Space 는 그대로)
+    expect($('[data-stop]').hasAttribute('data-swap')).toBe(true);
+    click(damp());   // 나타난 뒤 1 초는 잠김(DAMP_LOCK_MS · 정지를 두 번 누른 손가락)
+    expect($('[data-damp-hint]')).toBeNull();
+    expect(damp().getAttribute('aria-disabled')).toBe('true');
+    tick(1000);
     click(damp());
     expect(w.of('action')).toHaveLength(0);
-    expect($('[data-act-msg]').textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
+    expect($('[data-damp-hint]').textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
+    expect($('[data-damp-hint]').closest('[data-u1-top]')).not.toBeNull();   // 위 줄 빨간 띠(시안 .ban.red)
     tick(3100);
     click(damp());   // 3 초가 지나면 다시 처음 누름
     expect(w.of('action')).toHaveLength(0);
@@ -376,18 +390,20 @@ describe('폰 정지됨 Damping 두 번 누르기 (시안 u1_3 · PC 로봇 탭 
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
+    tick(1000);
     click(damp());
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
-    tick(500);
+    tick(1000);   // 다시 나타난 뒤 잠김 1 초(첫 누름에서 2 초 · 3 초 안)
     click(damp());
     expect(w.of('action')).toHaveLength(0);
-    expect($('[data-act-msg]').textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
+    expect($('[data-damp-hint]').textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
   });
   it('Damp 를 보내기 바로 전에 입력 0 을 한 번 보냄(neutral · PC d.zero 와 같음)', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
+    tick(1000);
     click(damp());
     const n = w.sent.length;
     click(damp());
@@ -425,15 +441,15 @@ describe('조종 화면', () => {
     expect(FakeWS.all.some((x) => /\/phone\/(media|camera)\/ws/.test(x.url))).toBe(false);
     // 지도·라이다 자료가 없으면 그리지 않는다(critique 11-10: 고정 벽·계산한 점이 실제 센서로 읽힘) — 작은 칸·큰 칸 모두 «신호 없음»
     expect($('.dv-mini [data-lidar-map]')!.textContent).toContain('라이다 신호 없음');
-    click(btn('지도'));
-    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
-    expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
-    click(btn('카메라'));
     click(btn('조종'));
     expect(w.of('lease.take')).toMatchObject([{ robot: 'r7', proto: 'fh-rt/1' }]);
-    expect(text()).toContain('조종 중(나)');
+    click(btn('지도로'));   // W88: 「지도로」 는 조종 중 오른쪽 줄(시안 u1_2)
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
+    expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
+    click(btn('카메라로'));
+    expect(holderNow()).toBe('조종나폰');
     expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');   // 로봇이 잠금을 알림 = 시안 u1_3 「정지됨」
-    expect(text()).toContain('조종권을 받았습니다');   // 내 take 의 ACCEPTED 를 «넘겼습니다»로 읽지 않음
+    grantNote(true);   // 내 take 의 ACCEPTED 를 «넘겼습니다»로 읽지 않음
     expect(text()).not.toContain('넘겼습니다');
     tick(200);
     expect(cmds().length).toBeGreaterThan(0);
@@ -450,10 +466,10 @@ describe('조종 화면', () => {
     const seq = cmds().map((m) => m.seq as number);
     expect(seq.every((s, i) => i === 0 || s > seq[i - 1])).toBe(true);
     act(() => push('r7', { speed: 0.6 }));
-    expect(text()).toContain('0.6 m/s');                   // 속도는 서버 state 값
+    expect(text()).not.toContain('0.6 m/s');               // W88: 칩 펼침 속도 줄은 시안 u1_10 에 없어 뺌(서버 state 값은 그대로 받음)
     key('keyup', 'KeyW'); key('keyup', 'KeyA'); tick(100);
     expect(lastAxes()).toEqual([0, 0, 0]);
-    click(btn('조종 끝내기'));
+    click(btn('끝내기'));
     expect(w.of('lease.release')).toHaveLength(1);
     expect(text()).toContain('조종하는 사람 없음');
   });
@@ -464,7 +480,7 @@ describe('조종 화면', () => {
     click(btn('조종'));
     act(() => push('r7', { safety_reason: 'OUTPUT_STALLED' }));   // 잠금(latched)은 그대로, 사유만 옴
     expect(text()).toContain(STALLED);
-    expect(text()).toContain('조종권을 받았습니다');   // 기존 안내도 그대로
+    grantNote(true);   // 기존 안내도 그대로
     expect(btn('다시 시작')).toBeTruthy();
     expect($('[data-stop]')).toBeTruthy();
     act(() => push('r7', { safety_reason: null }));
@@ -592,7 +608,7 @@ describe('조종 화면', () => {
     click($('[data-stop]'));
     tick(100);
     act(() => push('r7', { speed: 0.6 }));   // STOP 뒤 첫 state 가 아직 안 잠김
-    expect(band()).toContain('▲ 명령이 닿지 않았습니다 · 0 초 지남');   // 폰 실기 조종 = 시안 u1_7 글(PC 는 «정지 요청됨 — 로봇이 아직 잠금을…» 그대로)
+    expect(band()).toContain('명령이 닿지 않았습니다0 초 지남');   // W88 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「N 초 지남」(small)   // 폰 실기 조종 = 시안 u1_7 글(PC 는 «정지 요청됨 — 로봇이 아직 잠금을…» 그대로)
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 }));
     expect(band()).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     unlock();
@@ -624,7 +640,7 @@ describe('조종 화면', () => {
     delete (document as { visibilityState?: string }).visibilityState;
     key('keyup', 'KeyW');
     click(btn('조종'));
-    expect(text()).toContain('조종 중(나)');
+    expect(holderNow()).toBe('조종나폰');
     click(btn('기록'));                                    // ⋯ 기록 — 조종 화면을 떠남
     expect(location.hash).toBe('#/history');
     expect(w.of('hidden')).toHaveLength(2);
@@ -706,7 +722,7 @@ describe('조종 화면', () => {
     clickWith($('[data-ask="keep"]'), 1);
     expect(w.of('lease.respond')).toMatchObject([{ request_id: 'q1', accept: false }]);
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'DECLINED' });
-    expect(text()).toContain('조종 중(나)');
+    expect(holderNow()).toBe('조종나폰');
   });
 
   it('담당자 되찾기(남이 쥠 · take): «정지 확인 뒤 받습니다» → 내 lease 는 잠금 상태로 시작', () => {
@@ -725,7 +741,7 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: true, stop_gen: 2 }));
     recv(lease('r7', KIM, 'L-kim'));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
-    expect(text()).toContain('조종권을 받았습니다. 잠금 해제 후 조종하세요.');
+    grantNote(true);
     expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
     unlock();
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
@@ -766,7 +782,7 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: true, stop_gen: 2 }));
     recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' });
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
-    expect(text()).toContain('조종권을 받았습니다. 잠금 해제 후 조종하세요.');
+    grantNote(true);
     expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
     unlock();
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
@@ -803,24 +819,25 @@ describe('조종 화면', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
     act(() => push('r7', { latched: false }));
     click(btn('조종'));
-    expect(text()).toContain(GRANT_TEXT);
+    grantNote(true);
     act(() => push('r7'));   // 같은 상태(잠금 풀림)가 다시 옴
-    expect(text()).not.toContain(GRANT_TEXT);
+    grantNote(false);
   });
   it('잠긴 채 받으면 「잠금 해제 후 조종하세요」 는 남고 풀린 보고에서 지움 (2 단계 조정 21:18 나)', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
     act(() => push('r7', { latched: true }));
     click(btn('조종'));
     act(() => push('r7'));
-    expect(text()).toContain(GRANT_TEXT);
+    grantNote(true);
     act(() => push('r7', { latched: false }));
-    expect(text()).not.toContain(GRANT_TEXT);
+    grantNote(false);
   });
   // W52: 데모 로봇은 실기 식(켜짐/꺼짐 표)이라 실기와 같은 띠 · 비례 입력은 사용자 시뮬만(예전 기대 「데모는 띠 없음」을 바꿈)
-  it('데모 로봇은 실기와 같이 「실기는 손잡이를 30 % 넘게…」 띠 · 사용자 시뮬(비례 입력)은 띠 없음 (W52 · 2 단계 조정 21:18 다)', () => {
+  it('W88: 「실기는 손잡이를 30 % 넘게…」 두 줄 안내는 시안에 없어 데모 · 사용자 시뮬 모두 띠 없음(옛 W52: 데모는 띠)', () => {
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true } : r))); serve(PARK, 'r7');
     ready();
-    expect($('[data-real-stick]')).not.toBeNull();
+    expect($('[data-real-stick]')).toBeNull();
+    expect(text()).not.toContain(REAL_STICK);
     act(() => root!.unmount()); root = null; box.remove();
     mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: false } : r))); serve(PARK, 'r7');
     ready();
@@ -839,7 +856,7 @@ describe('조종 화면', () => {
     recv({ ...lease('r7', PARK), lease_actions: 'recall' });
     expect($('[data-a23="recall"]')?.textContent).toBe('조종권 회수');
     click($('.u1-chip')!);
-    expect($('[data-a23="speed"]')?.textContent).toBe('0.4 m/s');
+    expect($('[data-a23="speed"]')).toBeNull();   // W88: 칩 펼침 속도 줄은 시안 u1_10 에 없어 뺌(네 줄)
     click($('[data-a23="recall"]')!);
     recv(lease('r7', null)); recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' });
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
@@ -1013,8 +1030,12 @@ describe('실시간 연결(05 §9)', () => {
     ready();
     key('keydown', 'KeyW'); tick(100);
     act(() => w.drop(1006));
-    expect(text()).not.toContain('조종 중(나)');
-    expect(btn('조종').disabled).toBe(true);
+    expect(holderNow()).not.toBe('조종나폰');
+    // W88 시안 u1_8: 끊기기 전 조종 중이었으면 조종 화면 꼴(모드 · 지도로) 그대로 · 조이스틱 · 동작 줄 접음 · 손잡이 부품 없음(조종권 없음)
+    expect(btn('조종')).toBeUndefined();
+    expect(btn('지도로')).toBeTruthy();
+    expect($('.u1d').hasAttribute('data-fold')).toBe(true);
+    expect(box.querySelector('.dv-stick')).toBeNull();
     const n = cmds().length;
     tick(500);
     expect(cmds().length).toBe(n);
@@ -1071,9 +1092,10 @@ describe('실시간 연결(05 §9)', () => {
 
 // ── PR #7 검토 B 재현·조정 결정 R2 중 화면 쪽 규칙(판정 규칙은 서버 중재기 시험이 맡는다)
 describe('화면 안전 규칙', () => {
-  it('[B6] 폰에도 뎁스 보기', () => {
+  it('[B6 → W88] 폰 뎁스 보기는 시안(u1_2)에 자리가 없어 뺌 · 깊이 소켓도 열지 않음', () => {
     mount(true, 'u-park', '#/drive/r7');
-    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '깊이')).toBe(true);
+    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '깊이')).toBe(false);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);
   });
   it('[B4] 관제에서 Space 는 고른 로봇을 STOP, 수정키가 눌려 있어도', () => {
     mount(false, 'u-kim', '#/fleet');
@@ -1449,7 +1471,7 @@ describe('PR #12 검토 1차', () => {
     click(card('Go2-7').querySelector('button')!);
     expect(btn('조종').disabled).toBe(false);
     click(btn('조종'));
-    expect(text()).toContain('조종 중(나)');
+    expect(holderNow()).toBe('조종나폰');
     act(() => root!.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />));   // 다시 남의 로봇
     expect(end(w.of('sub'))).toMatchObject({ robots: ['r3', 'r1'] });
     expect(w.of('hidden')).toMatchObject([{ robot: 'r7' }]);
@@ -1697,7 +1719,7 @@ describe('Space 와 글 입력칸', () => {
 
 // ADR-002 §3 폰 조종 앱 틀(시안 A): 로봇 연결 → 조종 → 시트 → 끝내기. STOP 은 어느 화면·시트에서도 머리줄 맨 오른쪽
 describe('폰 조종 앱 틀', () => {
-  const SHEETS = ['시나리오', '지도·목표', '정책'];   // 「자세」 시트는 아래 동작 일곱(시안 u1 .act)이 대신함
+  const SHEETS = ['동작', '정책'];   // W88: 시나리오 · 지도·목표 시트 입구는 시안에 없어 뺌(폰 범위 lead 16:10) · 정책 = 모드 단추 · 동작 = 동작 시트
   const stopBtn = () => $<HTMLButtonElement>('[data-stop]');
   /** STOP: 머리줄 맨 끝, 시트 밖, 누를 수 있음, 64 px 이상 */
   const stopReachable = () => {
@@ -1773,9 +1795,9 @@ describe('폰 조종 앱 틀', () => {
   });
   // [B1] 시트·⋯ 가 조이스틱을 가리는 네 경우: 열기·전환·닫기·⋯ 열기
   for (const [name, before, act_] of [
-    ['시트 열기', () => {}, () => click(btn('지도·목표'))],
-    ['시트 전환', () => click(btn('지도·목표')), () => click(btn('시나리오'))],
-    ['시트 닫기', () => click(btn('지도·목표')), () => click(btn('닫기'))],
+    ['시트 열기', () => {}, () => click(sbtn('정책'))],
+    ['시트 전환', () => click(sbtn('정책')), () => click(btn('동작'))],
+    ['시트 닫기', () => click(sbtn('정책')), () => click(btn('닫기'))],
     ['⋯ 열기', () => {}, () => { click($('details.fh-more summary')); tick(0); }],
   ] as const) it(`조이스틱·키를 누른 채 ${name} → 바로 입력 0, 옛 포인터·키를 모두 떼고 새로 누르기 전까지 0(RB-DRIVE-FRESH-PRESS)`, () => {
     mount(true, 'u-kim', '#/drive/r7');
@@ -1814,7 +1836,7 @@ describe('폰 조종 앱 틀', () => {
 
   // [r2 Y3] 시트를 연 같은 틀(다시 그리기·effect 전)에 옛 포인터가 움직여도 입력은 0
   for (const [name, open] of [
-    ['시트 열기', () => btn('지도·목표').click()],
+    ['시트 열기', () => sbtn('정책').click()],
     ['⋯ 열기', () => { const d = $<HTMLDetailsElement>('details.fh-more'); d.open = true; d.dispatchEvent(new Event('toggle')); }],
   ] as const) it(`${name}와 같은 틀에 옛 포인터 move → 다음 입력도 0`, () => {
     mount(true, 'u-kim', '#/drive/r7');
@@ -1891,7 +1913,7 @@ describe('폰 조종 앱 틀', () => {
     stays();
     expect($('[data-ending]').textContent).toContain('조종권을 반납하는 중입니다');
     expect(box.querySelector('.dv-mini')).toBeNull();        // [r4 R13] 반납 중 작은 지도 숨김(보기 단추와 겹침)
-    expect(btn('카메라')).toBeTruthy();   // 보기 단추는 그대로(임무 전이라 「지도」 는 없음 · W48 팀장 11:02 · 옛 기대 btn('지도'))
+    expect(box.querySelector('.u1-col .u1-mode')).not.toBeNull();   // W88: 오른쪽 줄은 그대로(옛 기대 보기 단추 「카메라」)
     expect(endBtn().disabled).toBe(true);
     click(endBtn());
     expect(w.of('lease.release')).toHaveLength(1);
@@ -2142,7 +2164,7 @@ describe('폰 조종 앱 틀', () => {
     tick(100);
     expect((lastAxes() as number[])[0]).toBeCloseTo(FWD, 2);
     const srv = releaseReply('none');
-    click(btn('조종 끝내기'));
+    click(btn('끝내기'));
     zeroThenRelease();
     stays();
     expect($('[data-ending]')).not.toBeNull();
@@ -2159,14 +2181,13 @@ describe('폰 조종 앱 틀', () => {
     serve(KIM, 'r7');
     ready();
     for (const s of SHEETS) {
-      click(btn(s));
+      click(sbtn(s));
       const sheet = $('[data-sheet]');
       expect(sheet.getAttribute('aria-label')).toBe(s);
       expect(sheet.parentElement!.classList.contains('dv-stage')).toBe(true);
-      expect(btn(s).getAttribute('aria-expanded')).toBe('true');
-      if (s === '시나리오') expect(sheet.textContent).toContain('시나리오 고르기');   // 이 층 시나리오 고르기(screens/missions ScenarioPick — 목록·실행 비활성은 scenpick.test)
-      else if (s === '정책') expect(sheet.querySelectorAll('[data-gait]')).toHaveLength(4);   // 걷기 모드 칸(u03 · gait.test)
-      else expect(sheet.textContent).toContain('준비 중');
+      expect(sbtn(s).getAttribute('aria-expanded')).toBe('true');
+      if (s === '정책') expect(sheet.querySelectorAll('[data-gait]')).toHaveLength(4);   // 걷기 모드 칸(u03 · gait.test)
+      else expect(sheet.querySelectorAll('[data-act]')).toHaveLength(7);
       stopReachable();
     }
     expect(w.of('lease.release')).toHaveLength(0);
@@ -2175,7 +2196,7 @@ describe('폰 조종 앱 틀', () => {
     expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);
     click(btn('닫기'));
     expect(box.querySelector('[data-sheet]')).toBeNull();
-    click(btn('정책'));
+    click(sbtn('정책'));
     key('keydown', 'Space');
     expect(w.of('stop')).toHaveLength(2);
   });
@@ -2185,7 +2206,7 @@ describe('폰 조종 앱 틀', () => {
     serve(KIM, 'r7');
     ready();
     act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'sport', 'start', 'ame2'] }, applied: [0.5, 0, 0] } as never));   // 로봇이 0 아닌 명령을 적용 중 = 움직이는 중
-    click(btn('정책'));
+    click(sbtn('정책'));
     click($('[data-sheet] [data-gait="sport"]'));
     expect(box.querySelector('[data-sheet]')).toBeNull();   // 확인 창 전에 시트는 닫힘
     click(btn('바꾸기'));
@@ -2201,7 +2222,7 @@ describe('폰 조종 앱 틀', () => {
     expect(stage.querySelector('.dv-stick.h')!.getAttribute('aria-label')).toBe('회전 조이스틱');
     expect(stage.querySelector('.proto.u1d')).not.toBeNull();   // 폰 실기 조종 화면 상태 판 = 시안 u1 겹(옛 .dv-hud 대신)
     expect(stage.querySelector('.dv-stick.v')!.closest('.u1d')).not.toBeNull();
-    expect([...stage.querySelector('.dv-sheets')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['시나리오', '지도·목표', '정책']);   // 「자세」 는 아래 동작 일곱이 대신
+    expect(stage.querySelector('.dv-sheets')).toBeNull();   // W88: 칩 펼침 시트 줄 없음(시안 u1_10) · 「정책」 = 모드 단추
     expect(stage.querySelectorAll('.u1d .act button')).toHaveLength(7);
     const rule = (css: string, sel: string) => css.match(new RegExp(`(?:^|[}\\n])${sel.replace(/[.()]/g, '\\$&')}\\{([^}]*)\\}`))?.[1] ?? '';
     expect(rule(driveCss, '.dv-stage')).toMatch(/position:relative;.*overflow:hidden/);
@@ -2271,7 +2292,7 @@ describe('폰 조종 앱 틀', () => {
     stopReachable();
     click(card('Go2-7').querySelector('button')!);
     stopReachable();
-    for (const s of SHEETS) { click(btn(s)); stopReachable(); }
+    for (const s of SHEETS) { click(sbtn(s)); stopReachable(); }
   });
   // [B4] 320 폭에서 연결 글(연결 중·끊김·거부)이 STOP 을 밀어내지 않게: 좁은 폰은 점만(글은 화면 읽기용), 왼쪽 단추·제목은 줄고 STOP 은 안 줄어듦.
   // jsdom 은 배치를 계산하지 않아 규칙·구조를 보고, 실제 상자(STOP 오른쪽 끝 ≤ 320)는 Chrome 실측(PR 본문)
@@ -2422,7 +2443,7 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
     w.auto = () => {};   // 서버 답 없음
     click(btn('조종'));
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
-    expect(text()).not.toContain('조종 중(나)');
+    expect(holderNow()).not.toBe('조종나폰');
     again(true, '#/drive', [ROBOTS[1]]);
     expect(box.querySelector('[data-stop]')).not.toBeNull();
     space();
@@ -2589,7 +2610,7 @@ describe('폰 실기 조종 = 서버 명령표', () => {
 
   it('손잡이(팀장 11-28 17:33 · PC 로봇 탭과 같은 stickTok): 왼쪽 = 앞 · 뒤 · 옆, 오른쪽 = 돌기, 큰 축 하나 · 문턱 0.3, 표 값만', () => {
     const { fwd, turn } = open();
-    expect(text()).toContain(REAL_STICK);
+    expect(text()).not.toContain(REAL_STICK);   // W88: 시안에 없는 두 줄 안내 뺌
     fwdAt(fwd, 0.6); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     moveTo(fwd, 0, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
     moveTo(fwd, 0, 0.2); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);          // 문턱 0.3 아래 = 0
@@ -2697,7 +2718,7 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     key('keyup', 'KeyW'); tick(100); expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
     const { fwd } = sticks();
     fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
-    click($('.dv-sheets button')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
+    click(sbtn('정책')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);
     expect(lastAxes()).toEqual([0, 0, 0]);
     click(btn('닫기')); tick(100); expect(lastAxes()).toEqual([0, 0, 0]);   // 시트를 닫아도 쥐던 포인터는 되살리지 않음
     ptr(fwd, 'pointerup'); fwdAt(fwd, 1); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);     // 떼고 새로 누르면 움직임
@@ -2708,7 +2729,7 @@ describe('폰 실기 조종 = 서버 명령표', () => {
     mount(true, 'u-park', '#/drive/r7', SD); serve(PARK, 'r7');
     click(btn('조종'));
     const at = voiceAt('r7');   // 말하기를 누른 순간의 맥락
-    click($('.dv-sheets button')); tick(100);
+    click(sbtn('정책')); tick(100);
     expect(applyVoice('r7', { transcript: '전진.', command: 'forward', drive: { axes: [0.5, 0, 0], duration_s: 2 } } as never, () => {}, false, at)).toBe(`${heard('전진.')} · 앞으로: ${VOICE_STALE}`);
     expect(voiceAxes('r7')).toBeNull();
   });
@@ -2774,7 +2795,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d svg.u1-mmap')).toBeNull();
     expect($('.u1d [data-u1-map-none]')!.textContent).toContain('지도 없음');
     expect($('[data-u1-vtag]')).toBeNull();
-    expect(u1AppCss).toMatch(/\.u1d\[data-mission\] \.u1-vtag\{left:70px;top:118px\}/);   // vcol 은 left 12 · 폭 46
+    expect(u1AppCss).not.toMatch(/\.u1-vtag\{/);   // W88: 「앞 카메라」 표지는 시안에 없어 뺌
   });
   it('[23:47 · W31] 세로 390 칩: 넘치면 상태 글부터 줄임표(바탕 폭 0 · 남는 폭만) · 이름은 상태 글이 다 줄어도 넘칠 때만', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -2837,14 +2858,14 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     const stop = $<HTMLButtonElement>('[data-stop]')!;
     click(stop);
     expect($('.dv-ask[role="dialog"]')).toBe(dlg);   // 거절 뒤에도 창은 그대로
-    const stack = $('[data-u1-stack]')!, failBand = $('[data-stop-failed-phone]')!;
-    expect(failBand.closest('[data-u1-stack]')).toBe(stack);
+    const stack = $('[data-u1-top]')!, failBand = $('[data-stop-failed-phone]')!;   // W88: 띠 칸은 위 줄(시안 .ban top 12)
+    expect(failBand.closest('[data-u1-top]')).toBe(stack);
     expect(dlg.closest('.u1d')).toBe(stack.closest('.u1d'));   // 같은 층(조종 판) 안에서 z 로 가름
     // 띠가 든 띠 줄의 z > 조종 판의 창 · 가림막 · 단추 줄 · 작은 지도 펼침, 정지 단추(머리 겹)는 조종 판 밖 그 위
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
-    const lift = +(/\.u1d \.u1-says>\[data-u1-band-slot\]\{position:relative;z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
+    const lift = +(/\.u1d \.u1-topban>\[data-u1-band-slot\]\{position:relative;z-index:(\d+)\}/.exec(css)?.[1] ?? NaN);
     // 띠 칸만 올린다: 그때 띠 줄은 쌓기 맥락을 풀고(auto) 끊김 「다시 연결」 · 안내 줄(.ban)은 창 아래 · 창 단추를 덮지 않음(reviewer d9f3fecd 중간)
-    expect(css).toMatch(/\.u1d \.u1-says:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:auto\}/);
+    expect(css).toMatch(/\.u1d \.u1-topban:has\(>\[data-u1-band-slot\]>\.fh-band:not\(:empty\)\)\{z-index:auto\}/);
     const zOf = (sel: string) => +(new RegExp(`\\.u1d ${sel.replace(/\./g, '\\.')}\\{[^}]*z-index:(\\d+)`).exec(u1dCss)?.[1] ?? NaN);
     for (const sel of ['.dlg', '.scrim', '.go', '.mm.full']) expect(lift).toBeGreaterThan(zOf(sel));
     expect(zOf('.ban')).toBeLessThan(zOf('.dlg'));   // 띠 줄의 다른 줄(끊김 · 안내)은 창 아래
@@ -2862,14 +2883,14 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     click($('[data-u1-pause]'));
     w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
     click($('[data-stop]'));
-    const dlg = $('.dv-ask[role="dialog"]')!, stack = $('[data-u1-stack]')!, slot = $('[data-u1-band-slot]')!;
+    const dlg = $('.dv-ask[role="dialog"]')!, stack = $('[data-u1-top]')!, slot = $('[data-u1-band-slot]')!;
     expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
     const dbs = [...dlg.querySelectorAll('button')];
     expect(dbs.map((b) => b.textContent)).toEqual(['취소', '일시정지하고 조종']);
     for (const b of dbs) expect(stack.contains(b)).toBe(false);   // 창 단추는 띠 줄 밖(띠 줄에서 올라가는 것은 누를 것 없는 띠 칸뿐)
     expect(slot.querySelectorAll('button')).toHaveLength(0);
     act(() => w.drop(1006)); tick(100);
-    const re = $('.u1-says [data-off-proto="reconnect"]')!;
+    const re = $('[data-u1-down] .banbt')!;   // W88: 시안 u1_8 「점검」 · 위 줄
     expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
     expect(slot.contains(re)).toBe(false);   // 올라가는 것은 띠 칸뿐
     expect(re.closest('.ban')).toBeTruthy();   // .ban 층(2) < 창(4)
@@ -3371,14 +3392,14 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       const combo = { axes: lastAxes(), why: text().includes(COMBO_BLOCK) };
       key('keyup', 'KeyA'); key('keyup', 'ArrowLeft'); tick(100);
       key('keydown', 'KeyS'); tick(200); const exp = !!$('[data-demo-exp]'); key('keyup', 'KeyS'); tick(100);
-      const stickBan = !!$('[data-real-stick]');
+      const stickBan = !!$('[data-real-stick]');   // W88: 두 줄 안내 뺌 → 둘 다 false
       act(() => root!.unmount()); root = null; box.remove();
       return { ...out, combo, exp, stickBan };
     };
     const demo = run(true), real = run(false);
     expect(demo).toEqual(real);
     expect(demo.keys[0]).toEqual([1.5, 0, 0]); expect(demo.sticks[0]).toEqual([0, 0, 0]); expect(demo.sticks[1]).toEqual([1.5, 0, 0]);
-    expect(demo.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(demo.exp).toBe(false); expect(demo.stickBan).toBe(true);
+    expect(demo.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(demo.exp).toBe(false); expect(demo.stickBan).toBe(false);
   });
 
   it('실기 값은 그대로(같은 문턱 · 최소값 함수): 손잡이 0.25 는 0 · 0.35 는 표 1.5 · 키는 표 값', () => {
@@ -3536,7 +3557,7 @@ describe('RV-420: 실기인지·설정·중립을 모를 때 0', () => {
     tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 빠른 조종 끔: 전진은 상한 밖
     expect(cmds().some((m) => (m.axes as number[])[0] !== 0)).toBe(false);
-    expect(text()).toContain(REAL_STICK);
+    expect(text()).not.toContain(REAL_STICK);   // W88: 시안에 없는 두 줄 안내 뺌
   });
 
   it('[3] 빠른 조종 끔에서 W+A 를 누른 채 잠금 해제 → 상한이 만든 0 은 새 중립이 아님, W 만 떼도 A 회전 안 나감', () => {
@@ -3627,7 +3648,7 @@ describe('RV-425: 앞 세대에 누른 키·손가락은 떼고 다시 눌러야
   it('[1] W 유지 중 시트·⋯ 뒤 Ctrl+↑ 로 시작 → A 회전 안 나감', () => {   // blur 는 RV-426 ⑦(적은 키를 지움) — 아래 시험
     go();
     key('keydown', 'KeyW'); tick(100); expect(lastAxes()).toEqual([1.5, 0, 0]);
-    click(btn('지도·목표')); click(btn('닫기'));
+    click(sbtn('정책')); click(btn('닫기'));
     key('keydown', 'ArrowUp', window, true); key('keydown', 'KeyA'); tick(200);
     expect(lastAxes()).toEqual([0, 0, 0]);                  // 고치기 전: [0, 0, 2.5]
     key('keyup', 'KeyW'); key('keyup', 'ArrowUp'); key('keyup', 'KeyA'); tick(100);
@@ -3873,7 +3894,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(u1AppCss).toMatch(/\.fh\.phone \.fh-head\[data-u1\]\{[^}]*position:absolute;inset:0;[^}]*pointer-events:none/);
     // 화면 전체를 덮는 머리줄이 shell.css 폰 머리줄의 backdrop-filter(blur 20px)를 받으면 조종 판 전체가 흐려진다(미리보기 5195 사진)
     expect(u1AppCss).toMatch(/\.fh\.phone \.fh-head\[data-u1\]\{[^}]*backdrop-filter:none;-webkit-backdrop-filter:none/);
-    expect(u1AppCss).toMatch(/\.u1d \.pane \.u1-sheets\{position:static;transform:none;/);   // 칩 펼침 시트 줄이 drive.css .dv-sheets 절대 위치로 「걷기」 줄을 덮지 않게(사진)
+    expect(u1AppCss).not.toMatch(/\.u1-sheets\{/);   // W88: 칩 펼침 시트 줄 자체를 뺌   // 칩 펼침 시트 줄이 drive.css .dv-sheets 절대 위치로 「걷기」 줄을 덮지 않게(사진)
     // 정지 칸: 오른쪽 아래 92 × 68 · 오른쪽 위 줄처럼 safe-area 만큼 안쪽(가로 노치 · 홈 막대)
     expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.fh-stop\{[^}]*pointer-events:auto;[^}]*right:calc\(12px \+ env\(safe-area-inset-right,0px\)\);bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\);width:92px;height:68px/);
     expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.u1-top\{[^}]*right:calc\(12px \+ env\(safe-area-inset-right,0px\)\)/);
@@ -3885,7 +3906,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     inScreen();
     ready();
     inScreen();
-    click(btn('지도·목표')); inScreen(); click(btn('지도·목표'));
+    click(sbtn('정책')); inScreen(); click(sbtn('정책'));
     recv(ask());
     expect($('[data-takeover]')).toBeTruthy();
     inScreen();
@@ -3920,12 +3941,12 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     click(stopBtn());
     tick(100);
     act(() => push('r7', { speed: 0.6 }));   // 정지 뒤 첫 state 가 아직 안 잠김
-    expect(band()).toContain('▲ 명령이 닿지 않았습니다 · 0 초 지남');
+    expect(band()).toContain('명령이 닿지 않았습니다0 초 지남');   // W88 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「N 초 지남」(small)
     expect(band()).not.toContain('정지 요청됨');
     expect(stopBtn().textContent).toBe('정지다시 누르기');
     expect(stopBtn().dataset.again).toBe('');
     tick(2000);
-    expect(band()).toContain('▲ 명령이 닿지 않았습니다 · 2 초 지남');
+    expect(band()).toContain('명령이 닿지 않았습니다2 초 지남');
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 }));
     expect(band()).not.toContain('명령이 닿지 않았습니다');
     expect(stopBtn().textContent).toBe('정지');
@@ -4021,12 +4042,12 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
     w.auto = (m) => (m.t === 'lease.release' ? undefined : { ok: true });
-    expect(btn('조종 끝내기').disabled).toBe(false);
-    click(btn('조종 끝내기'));
+    expect(btn('끝내기').disabled).toBe(false);
+    click(btn('끝내기'));
     expect(w.of('lease.release')).toHaveLength(1);
     expect($('[data-ending]')).toBeTruthy();
     // 반납을 보내면 이 화면 조종권은 놓은 것으로 그린다: 조종 판 「조종 끝내기」 는 없고(있어도 disabled), 「조종 시작」 은 반납 확인 전엔 막힘
-    const end = btn('조종 끝내기');
+    const end = btn('끝내기');
     if (end) expect(end.disabled).toBe(true);
     expect(btn('조종').disabled).toBe(true);
     expect($(`#why-r7`).textContent).toBe('반납 확인 중');
@@ -4054,7 +4075,8 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
   it('아래 줄 = 시안 순서 일곱(앉기 … 인사) · 「순정 확인 전」 · 조종권 전은 흐리게(na) 표지 · 시트 단추 줄은 칩 펼침 안', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
-    expect(acts().map((b) => b.textContent)).toEqual(ACTS.map(([n, t]) => t + (actWhy(n, false) ? '순정 확인 전' : '')));
+    expect(acts().map((b) => b.textContent)).toEqual(ACTS.map(([, t]) => t));   // W88: 「순정 확인 전」 작은 글은 시안에 없어 뺌 · 까닭은 title 과 누르면 한 줄
+    expect(actBtn('Greet').title).toBe(actWhy('Greet', false));
     expect(acts().map((b) => b.dataset.act)).toEqual(ACTS.map(([n]) => n));
     expect(actBtn('Greet').classList.contains('na')).toBe(true);
     expect(actBtn('Sit').classList.contains('na')).toBe(true);           // 조종권 전이면 화면이 먼저 막음(lead 06:57)
@@ -4369,21 +4391,22 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
 });
 
 describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {
-  it('상태 칩은 「조종 중」, 걷기 칸 둘째 줄은 순정 · 저수준(로봇 보고 state.control · 없으면 「모드 확인 못 함」 · A7 lead 16:55)', () => {
+  it('상태 칩은 「조종 중」, 걷기 칸 = 모드 이름 + 그 모드 설명(시안 u1_2 「START · 험지 기본」 · W88). 모르면 「모름 · 모드 확인 못 함」 · 순정 · 저수준은 단추 title(A7 lead 16:55 값 그대로)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
     expect($('.u1-mode')!.textContent).toBe('모름모드 확인 못 함');
-    expect($('[data-pane-control]')!.textContent).toBe('제어모드 확인 못 함');
+    expect($('.u1-mode')!.title).toBe('모드 확인 못 함');
     expect(document.querySelectorAll('[data-a23="mode"]')).toHaveLength(1); expect($('[data-a23="mode"]')).toBe($('.u1-mode'));   // A23 시험표 이름
     act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] }, control: 'LOWLEVEL' }));
-    expect($('.u1-mode')!.textContent).toBe('START저수준 (START)');
-    expect($('[data-pane-control]')!.textContent).toBe('제어저수준 (START)');
+    expect($('.u1-mode')!.textContent).toBe('START험지 기본');
+    expect($('.u1-mode')!.title).toBe('저수준 (START)');
     act(() => push('r7', { gait: { gait: 'classic', available: ['classic', 'start'] }, control: 'FACTORY' }));
-    expect($('.u1-mode')!.textContent).toBe('Classic순정');
+    expect($('.u1-mode')!.textContent).toBe('Classic평지 기본');
+    expect($('.u1-mode')!.title).toBe('순정');
     act(() => push('r7', { control: null }));   // 보고가 끊기면 지난 값을 짐작해 남기지 않음
-    expect($('.u1-mode [data-control]')!.textContent).toBe('모드 확인 못 함');
+    expect($('.u1-mode')!.title).toBe('모드 확인 못 함');
   });
 
   it('지금 하는 동작(로봇 보고 action_result RUNNING)만 초록 테(.run) · 끝나면 지움', () => {
@@ -4403,7 +4426,7 @@ describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {
     expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.fh-stop-t>span\{font-size:14px;letter-spacing:normal\}/);
     expect(u1AppCss).toMatch(/\.fh-head\[data-u1\] \.fh-stop\[data-again\] small\{[^}]*font-size:9\.5px/);
     expect(u1AppCss).toMatch(/\.u1d \.act button\{[^}]*position:relative/);
-    expect(u1AppCss).toMatch(/\.u1d \.act em\{position:absolute;top:100%/);
+    expect(u1AppCss).not.toMatch(/\.u1d \.act em\{/);   // W88: 까닭 작은 글(em) 자체를 뺌
   });
 });
 
@@ -4500,7 +4523,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(location.hash).toBe('#/drive/r7');   // 조종 중이라 남음
     expect(w.of('lease.release')).toHaveLength(0);
     expect(box.querySelector('[data-bell-later]')).toBeNull();   // 조종 화면에서는 줄 없음
-    click(btn('조종 끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 로봇 연결
+    click(btn('끝내기')); tick(500);   // 사람이 끝냄 → 반납 확인 → 로봇 연결
     expect(location.hash).toBe('#/drive');
     const line = $('[data-bell-later]');
     expect(line.textContent).toContain('조종 중 고른 알림이 있습니다');
@@ -4545,7 +4568,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
     await act(async () => {});
     click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
-    click(btn('조종 끝내기')); tick(500);
+    click(btn('끝내기')); tick(500);
     const line = $('[data-bell-later]');
     click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
     expect(location.hash).toBe('#/drive');
@@ -4560,7 +4583,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     await act(async () => {});
     const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
     click(item('ev')); tick(50);   // 미룸
-    click(btn('조종 끝내기')); tick(500);
+    click(btn('끝내기')); tick(500);
     expect($('[data-bell-later]')).not.toBeNull();
     // 다시 r7 조종 화면을 열고 종에서 직접 연다 → 미룬 것은 비움
     act(() => { location.hash = '#/drive/r7'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
@@ -4594,7 +4617,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(item('stop7')); tick(50);
     expect(bell().querySelector('[data-bell-why]')).toBeNull();   // B2
     expect(bell().open).toBe(false);
-    click(btn('조종 끝내기')); tick(500);
+    click(btn('끝내기')); tick(500);
     expect(box.querySelector('[data-bell-later]')).toBeNull();
   });
   it('새 알림을 미루면 옛 「열 수 없음」 글은 비우고 새 줄 · 단추로(Codex 마지막 판 P3)', async () => {
@@ -4607,7 +4630,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
     const go = () => [...$('[data-bell-later]').querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기');
     click(item('gone')); tick(50);
-    click(btn('조종 끝내기')); tick(500);
+    click(btn('끝내기')); tick(500);
     click(go()!); tick(50);
     expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
     act(() => { location.hash = '#/drive/r7'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); tick(300);
@@ -4615,7 +4638,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(rt.get('r7').lease).toBeTruthy();
     await act(async () => {});
     click(item('ev')); tick(50);   // 조종 중 새로 미룸
-    click(btn('조종 끝내기')); tick(500);
+    click(btn('끝내기')); tick(500);
     expect($('[data-bell-later]').textContent).toContain('조종 중 고른 알림이 있습니다');
     expect($('[data-bell-later]').textContent).not.toContain('열 수 없습니다');
     expect(go()).toBeTruthy();
@@ -4708,7 +4731,7 @@ describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · S
     // 빈 칸(가로 · 띠 없음)은 자리 · 틈 0 (.u1-says 는 column gap 6)
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const outside = css.replace(/@media \(orientation:portrait\)\{[^@]*?\}\s*\}/, '');
-    expect(outside).toMatch(/\.u1d \.u1-says>\[data-u1-band-slot\]:not\(:has\(>\.fh-band:not\(:empty\)\)\)\{display:none\}/);
+    expect(outside).toMatch(/\.u1d \.u1-topban>\[data-u1-band-slot\]:not\(:has\(>\.fh-band:not\(:empty\)\)\)\{display:none\}/);
   });
   it('PC 화면의 Escape(창 · 입력 칸)는 알림 종을 건드리지 않음 · 폰 조종 화면(u1) 머리 메뉴만 (Codex 715442e0 P3)', async () => {
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items: [], unread_count: 0, next_cursor: null }) as never);
@@ -4729,7 +4752,7 @@ describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · S
   it('STOP 실패 띠: 세로 폰에서는 위 띠 줄(.u1-says) 맨 위 칸 · 같은 자리에 따로 떠서 덮지 않음 · 가로는 그대로 가운데 (문제 5 · Codex 715442e0 P2)', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const m = /@media \(orientation:portrait\)\{([^@]*?\})\s*\}/.exec(css)!;
-    const b = /\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.u1-says \.fh-band\{([^}]*)\}/.exec(m[1])?.[1] ?? '';
+    const b = /\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.u1-topban \.fh-band\{([^}]*)\}/.exec(m[1])?.[1] ?? '';
     expect(b).toMatch(/position:static/);
     expect(b).toMatch(/transform:none/);
     expect(m[1]).not.toMatch(/(^|\})[^{}]*\.fh-band\{[^}]*top:\d/);   // 띠가 절대 자리(위 222 등)로 따로 뜨지 않음
@@ -4740,10 +4763,10 @@ describe('폰 u1: 알림 · 설정 메뉴는 하나만 · Escape 로 닫힘 · S
     w.auto = (m) => (m.t === 'stop' ? fail('X_STOP_REFUSED', '로봇이 꺼져 있습니다.') : { ok: true });
     click($('[data-stop]'));
     act(() => w.drop(1006)); tick(100);
-    const stack = $('[data-u1-stack]')!, failBand = $('[data-stop-failed-phone]')!, re = $<HTMLButtonElement>('.u1-says [data-off-proto="reconnect"]')!;
-    expect(stack.classList.contains('u1-says')).toBe(true);
-    expect(failBand.closest('[data-u1-stack]')).toBe(stack);
-    expect(re.closest('[data-u1-stack]')).toBe(stack);
+    const stack = $('[data-u1-top]')!, failBand = $('[data-stop-failed-phone]')!, re = $<HTMLButtonElement>('[data-u1-down] .banbt')!;   // W88: 위 줄(시안 u1_8 · u1_7 .ban top 12)
+    expect(stack.classList.contains('u1-topban')).toBe(true);
+    expect(failBand.closest('[data-u1-top]')).toBe(stack);
+    expect(re.closest('[data-u1-top]')).toBe(stack);
     expect(failBand.compareDocumentPosition(re) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();   // 띠 위 · 끊김 글 아래
     expect(failBand.closest('.fh-band')!.parentElement!.matches('[data-u1-band-slot]')).toBe(true);
     const n = FakeWS.all.length;
@@ -4794,12 +4817,16 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
 
 describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
   const down = () => { mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready(); act(() => w.drop(1006)); tick(100); };
-  it('상태 칩 「리모컨만」 · 띠는 「서버 연결 안 됨 · 다시 연결」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 그대로 빨강', () => {
+  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 안 됨 · 점검」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
     down();
     expect($('.u1-chip .u1-st')!.textContent).toBe('리모컨만');
-    const bans = [...box.querySelectorAll('.u1-says .ban')];
-    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 안 됨 다시 연결']);   // 시안 「서버 연결 안 됨 [점검]」 꼴
+    expect($('.u1-chip .u1-st')!.classList.contains('off')).toBe(true);
+    const bans = [...box.querySelectorAll('.u1d .ban')];
+    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 안 됨점검']);   // 시안 「서버 연결 안 됨 [점검]」
+    expect(bans[0].closest('[data-u1-top]')).toBeTruthy();
     expect($('.u1-says')!.textContent).not.toMatch(/조종권자 확인 안 됨|로봇 상태를 확인하는 중/);
+    expect($('[data-u1-talk]')).toBeNull();   // 시안 u1_8: 말하기 없음
+    expect($('[data-stop]')!.hasAttribute('data-dim')).toBe(true);
     expect($('[data-band] [data-link-band]')).toBeNull();
     expect($('.u1-top [data-cloud-off]')).toBeTruthy();
     const s = $<HTMLButtonElement>('[data-stop]')!;
@@ -4807,10 +4834,10 @@ describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
     expect(s.dataset.place).toBe('screen');
   });
 
-  it('「다시 연결」(시안 「점검」 · 망 점검 화면이 없어 시안 밖 · 새로 그림) = 실시간 다시 열기', () => {
+  it('「점검」(시안 u1_8 글 · 폰에 망 점검 화면이 없어 하는 일은 실시간 다시 열기) = rt.reconnect', () => {
     down();
-    const b = $<HTMLButtonElement>('.u1-says [data-off-proto="reconnect"]')!;
-    expect(b.textContent).toBe('다시 연결');
+    const b = $<HTMLButtonElement>('[data-u1-down] .banbt')!;
+    expect(b.textContent).toBe('점검');
     const n = FakeWS.all.length;
     click(b);
     expect(FakeWS.all.length).toBe(n + 1);
@@ -4839,12 +4866,11 @@ describe('폰 조종 세로: 위 띠 줄이 좁은 칸에 갇히지 않음 (W2 �
 });
 
 describe('폰 조종 u1_2 (팀장 05:24 D9): 「앞 카메라」 표지 · 알림 배지 동그라미', () => {
-  it('실기 · 데모 큰 보기 RGB 면 위에 「앞 카메라」 · 지도 보기로 바꾸면 사라짐', () => {
+  it('W88: 「앞 카메라」 표지는 시안 u1_2 에 없어 실기 · 데모 모두 없음', () => {
     for (const demo of [false, true]) {
       mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...(demo ? { sim: true, demo: true } : {}) } : r))); serve(PARK, 'r7');
-      expect($('[data-u1-vtag]')?.textContent, `demo ${demo}`).toBe('앞 카메라');
-      click(box.querySelector<HTMLButtonElement>('.u1-views button:last-child')!);   // 지도
-      expect($('[data-u1-vtag]')).toBeNull();
+      expect($('[data-u1-vtag]'), `demo ${demo}`).toBeNull();
+      expect(text()).not.toContain('앞 카메라');
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
@@ -4878,29 +4904,29 @@ describe('[lead 09:31 ①] 폰 u1: STOP 결과 띠가 잠금 안내(Damping 첫 
     click($('[data-stop]'));
     tick(100);
     act(() => push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: true } as never));
+    tick(1000);   // Damping 잠김 1 초(W88)
     click($('[data-u1-damp]'));
-    const band = $('[data-stop-band]'), latch = $('[data-act-msg]');
+    const band = $('[data-stop-band]'), latch = $('[data-damp-hint]');
     expect(band.textContent).toContain('정지 잠금');
     expect(latch.textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
     expect(band.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
-// W48(팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」): 폰 가로 조종도 임무 전이면 「지도」 단추 · 작은 지도 없음(라이다만 그 자리)
-describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
-  const views = () => [...box.querySelectorAll('.u1-views button')].map((b) => b.textContent);
+// W48(팀장 11:02 「임무 전은 지도 탭을 뺀다」) → W88(lead 16:10 「시안 html 이 곧 앱」 · 시안 u1_2 오른쪽 「지도로」): 조종 중이면 임무 전에도 「지도로」 로 큰 지도
+// (다음 일 판 → 승인 판 → 라이다 → 지도 없음 · useHomeMap). 작은 칸은 그대로 임무 전 라이다만 · 임무 중 지도. 보기 단추(카메라 · 깊이 · 지도)는 시안에 없어 뺌
+describe('W48 → W88 폰 조종: 오른쪽 「지도로」 · 작은 칸 규칙', () => {
   const RUNNING = SD_RUN.find((r) => r.id === 'r7')!.run!;
   const kinds: [string, Partial<Robot>][] = [['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]];
   for (const [name, p] of kinds) {
-    it(`${name} · 임무 전: 지도 단추 0 · 「지도 크게」 작은 지도 0`, () => {
+    it(`${name} · 임무 전: 보기 단추 0 · 「지도 크게」 작은 지도 0`, () => {
       mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p } : r))); serve(KIM, 'r7');
-      expect(views()).toEqual(['카메라', '깊이']);
+      expect(box.querySelector('.u1-views')).toBeNull();
       expect(box.querySelector('button.dv-mini')).toBeNull();
       expect(box.querySelector('[aria-label="지도 크게"]')).toBeNull();
     });
-    it(`${name} · 임무 중(목록 current_run): 지도 단추 · 작은 지도 그대로`, () => {
+    it(`${name} · 임무 중(목록 current_run): 작은 지도 그대로`, () => {
       mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUNNING } : r))); serve(KIM, 'r7');
-      expect(views()).toEqual(['카메라', '깊이', '지도']);
       expect(box.querySelector('button.dv-mini[aria-label="지도 크게"]')).not.toBeNull();
     });
   }
@@ -4910,12 +4936,16 @@ describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
     expect(m.getAttribute('aria-label')).toBe('라이다');
     expect(m.querySelector('[data-lidar-map]')).not.toBeNull();
   });
-  it('지도 보기 중 임무가 끝나면(COMPLETED) RGB 로 · 지도 단추 사라짐', () => {
-    mount(true, 'u-kim', '#/drive/r7', SD_RUN); serve(KIM, 'r7');
-    click(btn('지도')); expect(btn('지도').getAttribute('aria-pressed')).toBe('true');
-    act(() => push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as never));
-    expect(views()).toEqual(['카메라', '깊이']);
-    expect(btn('카메라').getAttribute('aria-pressed')).toBe('true');
+  it('조종 중 · 임무 전: 오른쪽 줄 = 모드 · 「지도로」(시안 u1_2) → 큰 지도 · 「카메라로」 → 카메라. 「조종 끝내기」 는 ⋯ 「끝내기」 하나', () => {
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
+    ready();
+    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).toEqual(['모름모드 확인 못 함', '지도로']);
+    expect(btn('조종 끝내기')).toBeUndefined();
+    expect(box.querySelector('header .fh-more .btn')!.textContent).toBe('끝내기');
+    click(btn('지도로'));
+    expect($('.u1d').hasAttribute('data-map-big')).toBe(true);
+    expect(box.querySelector('.dv-stage.map')).not.toBeNull();
+    click(btn('카메라로'));
     expect(box.querySelector('.dv-stage.rgb')).not.toBeNull();
   });
 });

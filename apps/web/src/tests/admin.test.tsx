@@ -173,7 +173,7 @@ describe('총괄 = 모든 권한: 폰', () => {
     expect(location.hash).toBe('#/drive/r7');
     click(btn('조종')!);
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
-    expect(box.textContent).toContain('조종 중(나)');
+    expect(box.querySelector('[data-pane-holder]')?.textContent).toBe('조종나폰');   // W88 시안 u1_10 조종 줄
   });
   it('로봇 연결하기: 총괄도 «새 로봇 추가»', () => {
     mount(true, KIM, '#/drive'); serve(KIM, 'r3', 'r7', 'ra');

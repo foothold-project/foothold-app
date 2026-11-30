@@ -83,15 +83,15 @@ describe('W80 큰 바탕 규칙: 조종 전 = 지도(u1_1) · 내가 조종 = �
     expect($('.u1d .u1-views')).toBeNull();
     expect($('.u1d svg.u1-mmap')).toBeNull();   // 지어낸 그림 없음
   });
-  it('「조종」 → 조종권 = 카메라 큰 바탕(앞 카메라 표지 · 시점 칸 없음) → 「조종 끝내기」 = 다시 지도', async () => {
+  it('「조종」 → 조종권 = 카메라 큰 바탕(시점 칸 없음 · 「앞 카메라」 표지는 W88 에서 뺌) → ⋯ 「끝내기」 = 다시 지도', async () => {
     await open();
     click(btn('조종')); await flush();
     expect($('.u1d')!.hasAttribute('data-map-big')).toBe(false);
     expect($('[data-u1-bigmap]')).toBeNull();
     expect($('.u1d .u1-vcol')).toBeNull();
-    expect($('[data-u1-vtag]')!.textContent).toBe('앞 카메라');
+    expect($('[data-u1-vtag]')).toBeNull();
     expect($('.dv-stage img[data-sd-cam], .dv-stage [data-sd-cam]')).not.toBeNull();
-    click(btn('조종 끝내기')); await flush();
+    click($('header .fh-more .btn')!); await flush();   // W88: 「조종 끝내기」 는 오른쪽 줄에서 빼고 ⋯ 「끝내기」 하나
     expect($('[data-u1-bigmap]')).not.toBeNull();
   });
   it('남이 조종하면 지도(시안 u1_1 · 「조종하는 사람」 띠는 그대로)', async () => {
@@ -165,6 +165,7 @@ describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락
     click(btn('3D'));
     expect(btn('3D').getAttribute('aria-pressed')).toBe('true');
     expect($('[data-u1-lidar3d] [data-u1-lidar-none]')!.textContent).toBe(`라이다 점 없음${LIDAR_NONE}`);
+    expect($('[data-u1-lidar3d] [data-two-finger]')).toBeNull();   // 돌릴 것이 없으면 알약도 없음
   });
   it('라이다 점을 받으면 3D 를 눌러 Lidar3D 가 그려지고, 한 손가락 끌기로 시점이 바뀌면 「뒤 2 m」 · 누르면 돌아감', async () => {
     await open();
@@ -176,6 +177,11 @@ describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락
     const l3 = $('[data-u1-lidar3d] [data-lidar3d]')!;
     expect(l3).not.toBeNull();
     expect(gl.renders).toBeGreaterThan(0);
+    // W88 시안 u1_12: 현장 3D(u1site3d)와 같은 「두 손가락으로 돌리기」 알약(g toast) · 자리 왼 324 아래 22 · 「뒤 2 m」 은 그 오른쪽
+    const pill = $('[data-u1-lidar3d] [data-two-finger]')!;
+    expect(pill.className).toBe('g toast');
+    expect(pill.textContent).toBe('두 손가락으로 돌리기');
+    expect(u1AppCss).toContain('.u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}');
     const cam0 = l3.dataset.l3Cam;
     const cv = $('[data-u1-lidar3d] canvas')!;
     const ptr = (type: string, x: number, y: number) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y }); act(() => { cv.dispatchEvent(e); }); };
@@ -235,5 +241,21 @@ describe('W80 조정 15:32: 처음 맞춤 · 판 밖 바탕 · 어둠 고르개'
   it('왼쪽 고르개는 어둠 판에서 오른쪽 단추와 같은 어둠 유리(g dk)', () => {
     expect(driveSrc).toContain("className={light ? 'g u1-vcol' : 'g dk u1-vcol'}");
     expect(u1AppCss).toContain('.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]');
+  });
+});
+
+describe('W88 조종 전 큰 지도에도 영상 거절 글(W84 · app-design 16:37)', () => {
+  for (const [code, text] of [[4403, '영상 연결을 서버가 거절했습니다'], [4401, '로그인이 끝나 영상을 받지 않습니다'], [1008, '서버가 이 영상 채널을 받지 않습니다']] as const) it(`카메라 소켓 닫힘 ${code} → 조종 전 지도 화면 띠에 「카메라 신호 없음 · …」 · 1006(다시 시도)은 띠 없음`, async () => {
+    await open();
+    expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
+    const cam = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/rgb') && x.readyState !== 3).pop()!;
+    act(() => { cam().open(); cam().drop(1006); });
+    expect($('[data-u1-feed-refused]')).toBeNull();
+    await act(async () => { await new Promise((r) => setTimeout(r, 2100)); });
+    act(() => { cam().open(); cam().drop(code); });
+    const b = $('[data-u1-feed-refused]')!;
+    expect(b.getAttribute('data-u1-feed-refused')).toBe('rgb');
+    expect(b.textContent).toContain('카메라 신호 없음');
+    expect(b.textContent).toContain(text);
   });
 });

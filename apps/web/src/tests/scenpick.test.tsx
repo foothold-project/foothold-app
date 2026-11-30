@@ -65,7 +65,9 @@ const sheet = async () => {
 };
 const names = (s: Element) => [...s.querySelectorAll('[data-scen-pick] b')].map((b) => b.textContent);
 
-describe('폰 조종 시나리오 시트 — 조종할 때 고르기', () => {
+// W88(lead 16:10 「폰 범위 = 내 로봇 조종 · 지도 스캔 · 기록」 · 시안 u1_2 에 시트 입구 없음): 폰 조종 화면의 「시나리오」 시트 입구를 뺌.
+// 시트 부품(screens Scenario)은 그대로라 다시 붙일지 lead 결정 전까지 멈춰 둠(지우지 않음).
+describe.skip('폰 조종 시나리오 시트 — 조종할 때 고르기', () => {
   it('로봇이 있는 층(1층)의 실기 시나리오만(다른 층·시뮬 장소·휴지통 제외), 고르면 눌림 표시 · 실행 칸(이 로봇의 배정만 GET), STOP 그대로', async () => {
     RA = robotA(at('f1'));
     serve();

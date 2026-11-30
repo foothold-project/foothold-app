@@ -422,7 +422,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     };
     act(() => { w.open(); w.recv(state('r-k')); });
     act(() => btn('조종')!.click());
-    expect(box.textContent).toContain('조종 중(나)');
+    expect(box.querySelector('[data-pane-holder]')?.textContent).toBe('조종나폰');   // W88 시안 u1_10 조종 줄
     return w;
   }
   // 조종 화면은 폰에만 있다(ADR-002 §3) — 로그아웃은 머리줄 ⋯ 안

@@ -17,7 +17,7 @@ import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleet
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot, useStopSwap } from './drive';
 import { sim, simStopHold, useSim } from './phone';
 import { appDown } from './chunkreload';
 import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
@@ -211,8 +211,10 @@ const noServerStop = (r: Robot) => !r.sim && r.serverDrive !== true;
 const taken = (l: Live) => l.stop?.phase === 'sent' || l.stop?.phase === 'fallback';
 
 /** place = 'screen': 폰 실기 조종 화면(시안 u1)의 화면 안 오른쪽 아래 정지(u1.app.css). 누름 · 대상 · 결과는 같고 자리 · 글만 다르다 */
-export function Stop({ phone, onStop, place, again }: { phone: boolean; onStop: () => void; place?: 'screen'; again?: boolean }) {
-  return <button type="button" className="fh-stop" aria-label="비상 정지" data-stop data-a23="stop" data-place={place} data-again={again ? '' : undefined} style={{ minHeight: place ? 68 : phone ? 64 : 44, minWidth: phone ? 92 : 120 }} {...useStopPress(onStop)}>
+/** swap = 폰 조종 화면이 정지 자리를 Damping · 다시 시작으로 쓰는 동안(시안 u1_3 · u1_5) 숨김 · 누름 길과 Space 는 그대로.
+ *  dim = 서버 연결이 끊김(시안 u1_8 흐린 회색) · 눌리고 보내는 길(대체 경로 · 결과 띠)도 그대로 */
+export function Stop({ phone, onStop, place, again, swap, dim }: { phone: boolean; onStop: () => void; place?: 'screen'; again?: boolean; swap?: boolean; dim?: boolean }) {
+  return <button type="button" className="fh-stop" aria-label="비상 정지" data-stop data-a23="stop" data-place={place} data-again={again ? '' : undefined} data-swap={swap ? '' : undefined} data-dim={dim ? '' : undefined} style={{ minHeight: place ? 68 : phone ? 64 : 44, minWidth: phone ? 92 : 120 }} {...useStopPress(onStop)}>
     <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="none" stroke="#FFFFFF" strokeWidth="2" /><rect x="8" y="8" width="8" height="8" fill="#FFFFFF" /></svg>
     <span className="fh-stop-t"><span>{place ? '정지' : 'STOP'}</span>{!phone && <small>정지 요청</small>}{place && again && <small>다시 누르기</small>}</span>
   </button>;
@@ -246,7 +248,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
   useOneMenu();
-  const bandSlot = useBandSlot(), tall = usePortrait();
+  const bandSlot = useBandSlot(), tall = usePortrait(), stopSwap = useStopSwap();
   // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx). 탭에 마우스를 올리거나 누르면 그 탭 화면을 먼저,
   // 데이터 절약 · 느린 망이면 시간 맞춘 미리 받기 없이 그때만(11-29 빈 칸 측정 뒤)
   useEffect(() => {
@@ -596,7 +598,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-unsure={r.id}>▲ {unsureStop(r)}.</span>
           : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
             {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
-          : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait>▲ 명령이 닿지 않았습니다 · <Ago at={s!.at} /> 초 지남</span>   // 시안 u1_7
+          : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
           : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>,
@@ -706,7 +708,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} round />} pop={`fh${light ? ' light' : ''}`}
           route={bellRoute} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
-        {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} />}</> : <>
+        {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} swap={stopSwap} dim={net.at === 'lost' || net.at === 'denied'} />}</> : <>
       {phone
         ? <>{open ? <button type="button" className="btn" disabled={!!rel} onClick={() => robot && endDrive(robot.id, go)}>끝내기</button>
           : (tab !== 'drive' || (list && pool.some((r) => serverDrive(r, user.id)))) && <button type="button" className="btn" data-home onClick={() => { setList(false); go('drive'); }}>내 로봇</button>}<h1>{title}</h1></>

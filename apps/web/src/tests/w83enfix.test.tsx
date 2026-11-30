@@ -73,7 +73,7 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.res
 
 
 const HANGUL = /[가-힣]/;
-describe('W83 ① 보기 셋 줄(가로 폰 · 92 px 칸)', () => {
+describe('W83 ① → W88 보기 줄 대신 오른쪽 「지도로」(가로 폰)', () => {
   it('한국어 카메라 · 깊이 · 지도, 영어 Cam · Depth · Map(보기 하나 = 단수) · 영어에 한글 없음', async () => {
     vi.spyOn(api, 'sites').mockResolvedValue({ items: [{ id: 's1', name: '큰 공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '큰 공장', floors: [{ id: 'f1', name: '1층', level: 1, approved_version_id: null, building_id: 'b1', pending_count: 0 }] }] }] } as never);
     vi.spyOn(api, 'slam').mockResolvedValue({ session_id: 's1', floor_id: 'f1', status: 'RUNNING', revision: 1, elapsed_s: 30, distance_m: 4, point_count: 1000 } as never);
@@ -82,24 +82,30 @@ describe('W83 ① 보기 셋 줄(가로 폰 · 92 px 칸)', () => {
     click(box.querySelector<HTMLElement>('details.fh-more > summary')!);
     click([...box.querySelectorAll('details.fh-more .card button')].find((b) => b.textContent === '지도 스캔')!);
     await flush(); await flush();   // 스캔 중이면 보기 셋(카메라 · 깊이 · 지도 · GATE 사진과 같은 자리)
-    const names = () => [...$('.u1d .u1-views')!.querySelectorAll('button')].map((b) => b.childNodes[0].textContent);
-    expect(names()).toEqual(['카메라', '깊이', '지도']);
+    // W88: 보기 셋 줄(카메라 · 깊이 · 지도)은 시안 u1_2 · u14_2 에 없어 뺌 → 오른쪽 줄 「지도로」 / 「카메라로」 한 단추(시안 .col)
+    expect($('.u1d .u1-views')).toBeNull();
+    const tog = () => $('.u1d [data-u1-tomap]')!.textContent;
+    expect(tog()).toBe('지도로');
     const off = syncLang(box);
     try {
       act(() => setLang('en')); await flush();
-      expect(names()).toEqual(['Cam', 'Depth', 'Map']);
-      expect(names().some((t) => HANGUL.test(t!))).toBe(false);
+      expect(HANGUL.test(tog()!)).toBe(false);
       act(() => setLang('ko')); await flush();
-      expect(names()).toEqual(['카메라', '깊이', '지도']);
+      expect(tog()).toBe('지도로');
     } finally { act(() => setLang('ko')); off(); }
   });
-  it('CSS: 글 길이만큼 폭(flex auto) · 줄바꿈 없음 · 받는 중 점은 글 줄 밖(아래 가운데)', () => {
-    expect(u1AppCss).toContain('.u1d .u1-views button{flex:1 1 auto;min-width:0;padding:0;white-space:nowrap;position:relative;');
-    expect(u1AppCss).toContain('.u1d .u1-views button .fd-dot{position:absolute;left:50%;bottom:4px;');
-    // 칸 안쪽 = 92 - 안쪽 여백 3 × 2 = 86 px. 11 px 굵은 Pretendard 글 폭(Chrome 실측 · 사진 기록 w83/shot-log.txt)의 합이 그 안
-    const W = { 카메라: 28.5, 깊이: 19, 지도: 19, Cam: 23.8, Depth: 31.5, Map: 22.5 } as const;
-    expect(W.카메라 + W.깊이 + W.지도).toBeLessThanOrEqual(86);
-    expect(W.Cam + W.Depth + W.Map).toBeLessThanOrEqual(86);
+  it('왼쪽 시점 고르개(46 px 칸) 글은 화면이 직접 고름: 영어 Robot · Top · 3D(사전 「로봇」 = 탭 이름 Robots 로 넘치던 것 · W89 16:48) · translate="no"', async () => {
+    await open();
+    const vs = () => [...box.querySelectorAll('.u1d .u1-vcol button span')].map((x) => [x.textContent, x.getAttribute('translate')]);
+    expect(vs()).toEqual([['로봇', 'no'], ['평면', 'no'], ['3D', 'no']]);
+    const off = syncLang(box);
+    try {
+      act(() => setLang('en')); await flush();
+      expect(vs()).toEqual([['Robot', 'no'], ['Top', 'no'], ['3D', 'no']]);
+    } finally { act(() => setLang('ko')); off(); }
+  });
+  it('CSS: 옛 보기 줄 규칙은 남지 않음(W88)', () => {
+    expect(u1AppCss).not.toContain('.u1d .u1-views button{');
   });
 });
 
