@@ -2,7 +2,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS } from '../screens/actiontrial';
+import { ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS, useActionSay } from '../screens/actiontrial';
+import type { ActionResult } from '../../../contracts/ts';
+import { en } from '../lang';
 import { ROBOTS } from './fixtures';
 import { state } from './fakeWs';
 
@@ -152,4 +154,24 @@ it('W81 시뮬 · 데모: 서버 허용 아홉 밖은 회색 · 누르면 까닭
   }
   act(() => root.render(<ActionTrial key="real" robot={ROBOTS[1]} allowed />));
   for (const name of ['FrontFlip', 'Dance1', 'Scrape']) expect(button(name).getAttribute('aria-disabled')).toBeNull();
+});
+
+// W116 app-lx 01:12: 결과 새 code 넷 · 같은 요청에 같은 글은 한 번
+it('W116 PREPARING · ALREADY_LYING · LATCHED · RUNNER_IGNORED_STOPPED 글 · 영어 · 겹침 없음', () => {
+  const r = (code: string, status: ActionResult['status'] = 'REJECTED', action: ActionResult['action'] = 'Hello', request_id = 'q1'): ActionResult => ({ request_id, action, status, code, sdk_code: null, mode: null, enabled: null });
+  expect(actionResultText(r('PREPARING', 'RUNNING'))).toBe('일어서는 중 · 이어서 악수');
+  expect(actionResultText(r('ALREADY_LYING', 'SUCCEEDED', 'StandDown'))).toBe('이미 엎드려 있습니다');
+  expect(actionResultText(r('LATCHED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
+  expect(actionResultText(r('RUNNER_IGNORED_STOPPED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
+  expect(en('일어서는 중 · 이어서 악수')).toBe('Standing up · then Shake');
+  expect(en('이미 엎드려 있습니다')).toBe('Already lying down');
+  expect(en('정지 잠금 중 · 조종 시작 먼저')).toBe('Stop lock on · start driving first');
+  const said: string[] = [], done = vi.fn();
+  const H = ({ res, pending }: { res: ActionResult | null; pending: string | null }) => { useActionSay(res, pending, done, (m) => said.push(m)); return null; };
+  const go = (res: ActionResult | null, pending: string | null = 'q1') => act(() => root.render(<H res={res} pending={pending} />));
+  go(r('PREPARING', 'RUNNING')); go(r('RUNNER_IGNORED_STOPPED', 'RUNNING')); go(r('LATCHED', 'FAILED'));
+  expect(said).toEqual(['일어서는 중 · 이어서 악수', '정지 잠금 중 · 조종 시작 먼저']);   // 잠금 글은 한 번
+  expect(done).toHaveBeenCalledTimes(1);
+  go(r('OTHER', 'SUCCEEDED', 'Hello', 'zz')); expect(said).toHaveLength(2);   // 남의 요청 결과는 말하지 않음
+  go(r('SDK_ACCEPTED', 'RUNNING', 'Hello', 'q2'), 'q2'); expect(said).toHaveLength(2);   // 진행 글 없는 RUNNING 은 조용
 });

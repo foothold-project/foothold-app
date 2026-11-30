@@ -4438,6 +4438,19 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     all();
     expect(sent()).toEqual([...ACTS.map(([n]) => n), ...ACTS.map(([n]) => n)]);
   });
+  it('[W116 app-lx 01:12] 결과 새 code: PREPARING 진행 글 · LATCHED · RUNNER_IGNORED_STOPPED 같은 글 · ALREADY_LYING', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    ready();
+    act(() => push('r7', { posture: { state: 'SITTING' } as never }));
+    const res = (id: string, code: string, status: string, action = 'Heart') => act(() => push('r7', { action_result: { request_id: id, action, status, code, sdk_code: null, mode: null, enabled: null } } as never));
+    click(actBtn('Heart')); const id = w.of('action')[0].id as string;
+    res(id, 'PREPARING', 'RUNNING'); expect(says()).toBe('일어서는 중 · 이어서 하트');
+    res(id, 'RUNNER_IGNORED_STOPPED', 'RUNNING'); expect(says()).toBe('정지 잠금 중 · 조종 시작 먼저');
+    res(id, 'LATCHED', 'FAILED'); expect(says()).toBe('정지 잠금 중 · 조종 시작 먼저');
+    click(actBtn('StandDown')); const id2 = w.of('action')[1].id as string;
+    res(id2, 'ALREADY_LYING', 'SUCCEEDED', 'StandDown'); expect(says()).toBe('이미 엎드려 있습니다');
+  });
   it('[거절 code] WRONG_POSTURE 는 사람 말 한 줄', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');

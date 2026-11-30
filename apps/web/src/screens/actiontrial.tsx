@@ -33,7 +33,28 @@ const REASONS: Record<string, string> = {
   RUNNER_NOT_CONNECTED: 'START 실행기와 아직 연결되지 않았습니다 · 리모컨 키로 하세요', RUNNER_SENT: 'START 실행기에 보냈습니다 · 실제 동작은 현장에서 확인하세요',
   RUNNER_SEND_FAILED: 'START 실행기에 보내지 못했습니다', MODE_READ_ONLY: '안전한 전환 대상이 확인되지 않아 현재 모드 조회만 가능합니다',
 };
+/** 에이전트가 먼저 일으킨 뒤 누른 동작을 한다(app-lx 01:12 · 엎드림 · 앉음 · START 힘 뺌): 앞 단계 · 이미 엎드림 · 정지 잠금 글.
+ *  PREPARING 은 RUNNING 중 진행 글(거절 아님). RUNNER_IGNORED_STOPPED(실행기 잠김)는 LATCHED 와 같은 글 */
+export const ACT_LATCHED = '정지 잠금 중 · 조종 시작 먼저', ACT_ALREADY_LYING = '이미 엎드려 있습니다';
+export const actPreparing = (name: Name) => `일어서는 중 · 이어서 ${ACTION_NAMES[name]}`;
+export function actionNote(result: Pick<ActionResult, 'action' | 'code'>): string | null {
+  if (result.code === 'PREPARING') return actPreparing(result.action);
+  if (result.code === 'ALREADY_LYING') return ACT_ALREADY_LYING;
+  if (result.code === 'LATCHED' || result.code === 'RUNNER_IGNORED_STOPPED') return ACT_LATCHED;
+  return null;
+}
+/** 내 요청의 결과 → 보일 글(RUNNING 은 진행 글이 있을 때만) · 같은 요청에 같은 글은 한 번(LATCHED · RUNNER_IGNORED_STOPPED 가 둘 다 와도) */
+export function useActionSay(res: ActionResult | null | undefined, pending: string | null, done: () => void, say: (m: string) => void) {
+  const said = useRef('');
+  useEffect(() => {
+    if (!pending || !res || res.request_id !== pending) return;
+    const t = res.status === 'RUNNING' ? actionNote(res) : actionResultText(res), k = `${res.request_id}|${t}`;
+    if (t && k !== said.current) { said.current = k; say(t); }
+    if (res.status !== 'RUNNING') done();
+  }, [res?.request_id, res?.status, res?.code, pending]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
 export function actionResultText(result: ActionResult) {
+  const note = actionNote(result); if (note) return note;
   const status = { RUNNING: '대기', SUCCEEDED: '성공', REJECTED: '거부', FAILED: '실패' }[result.status];
   return `${ACTION_NAMES[result.action]}: ${status} · ${REASONS[result.code] ?? result.code}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
 }

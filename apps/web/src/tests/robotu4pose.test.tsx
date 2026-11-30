@@ -159,3 +159,20 @@ describe('W116 동작은 모드 · 제어 · 자세로 막지 않음 · 로봇 �
     expect(sentActs()).toEqual([]);
   });
 });
+
+// app-lx 01:12: 에이전트가 먼저 일으킨 뒤 누른 동작 · 결과 새 code 넷은 알림 섬(data-u4-why) 글로
+describe('W116 동작 결과 새 code · 로봇 탭', () => {
+  const res = (id: string, code: string, status = 'RUNNING', action = 'Hello') => act(() => push('r7', { action_result: { request_id: id, action, status, code, sdk_code: null, mode: null, enabled: null } } as never));
+  const why = () => $('[data-u4-why]')?.textContent ?? '';
+  it('엎드림에서 악수: PREPARING = 「일어서는 중 · 이어서 악수」(진행 · 거절 아님) → 끝나면 결과 글', () => {
+    take({ posture: { state: 'LYING' } as never });
+    click(btn('Hello')); const id = w.of('action')[0].id as string;
+    res(id, 'PREPARING'); expect(why()).toBe('일어서는 중 · 이어서 악수'); expect(why()).not.toContain('거부');
+    res(id, 'SDK_ACCEPTED', 'SUCCEEDED'); expect(why()).toContain('악수: 성공');
+  });
+  it.each([['ALREADY_LYING', '이미 엎드려 있습니다'], ['LATCHED', '정지 잠금 중 · 조종 시작 먼저'], ['RUNNER_IGNORED_STOPPED', '정지 잠금 중 · 조종 시작 먼저']])('%s = %s', (code, text) => {
+    take({ posture: { state: 'LYING' } as never });
+    click(btn('StandDown')); const id = w.of('action')[0].id as string;
+    res(id, code, 'REJECTED', 'StandUp'); expect(why()).toBe(text);
+  });
+});
