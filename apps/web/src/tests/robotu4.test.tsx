@@ -698,7 +698,8 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
-    expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toContain('멀리 5.0 m');
+    expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toContain('멂 5 m');   // W58 · 팀장 12:01 범례 한 줄(옛 기대: 「멀리 5.0 m」)
+    expect($('[data-u4-big="depth"] [data-sd-depth-wrap] [data-sd-depth-canvas]')).not.toBeNull();   // 다시 칠할 canvas(시험 환경은 그리기 없음 → 받은 그림 그대로)
     expect(d.sent.length).toBe(0);   // 받기만
   });
 

@@ -1150,10 +1150,16 @@ describe('서버 경유 뎁스', () => {
     act(() => { d.open(); d.recv(depth({ seq: 4, depth_min_m: 0.25, depth_max_m: 4.96 })); });
     expect(pic().tagName).toBe('IMG'); expect(pic().getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
     const lg = $('[data-sd-depth-legend]')!.textContent!;
-    expect(lg).toContain('가까움 0.3 m'); expect(lg).toContain('멀리 5.0 m'); expect(lg).toContain('거리 모름');
-    tick(2100);   // 새 프레임 없음 → 마지막 그림·범례를 남기고 «마지막 그림 · N초 전»
+    // W58 · 팀장 12:01: 범례 한 줄 「가까움 0.3 m ▬ 멂 5 m」(끝 .0 뺌 · 「거리 모름」 칸은 범례에서 빼고 그림 설명에만). 옛 기대: 「멀리 5.0 m」 · 「거리 모름」
+    expect(lg).toContain('가까움 0.3 m'); expect(lg).toContain('멂 5 m'); expect(lg).not.toContain('거리 모름');
+    expect($('[data-sd-depth-legend] .dv-depth-bar')!.getAttribute('style')).toContain('linear-gradient');
+    tick(2100);   // 새 프레임 없음 → 마지막 그림·범례를 남기고 멈춤 한 줄
     expect(pic().tagName).toBe('IMG'); expect($('[data-sd-depth-legend]')).not.toBeNull();
-    expect($('[data-sd-full] [data-feed-held]')!.textContent).toContain('마지막 그림 · 2초 전');
+    // W58 · 팀장 12:01: 깊이는 «깊이 영상이 잠시 멈췄습니다 · N초 전 그림» (옛 기대: «마지막 그림 · 2초 전» + 까닭 줄)
+    expect($('[data-sd-full] [data-feed-held]')!.textContent).toBe('깊이 영상이 잠시 멈췄습니다 · 2초 전 그림');
+    act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» 도 개발자 글 없이 같은 한 줄
+    expect($('[data-sd-full] [data-feed-held]')!.textContent).toBe('깊이 영상이 잠시 멈췄습니다 · 2초 전 그림');
+    expect(document.body.textContent).not.toContain('No fresh source sample');
   });
 
   it('로봇 관측 칸에 «뎁스» 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 «뎁스 카메라 신호 없음»', () => {

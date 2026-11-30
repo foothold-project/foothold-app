@@ -11,10 +11,11 @@ import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
 import { NoteText } from './proto/toasts';
 import { HeldTag, LidarMap } from './lidarmap';
+import { DEPTH_GRADIENT, depthM, recolor } from './depthcolor';
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
-import { DEPTH_HINT, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
+import { DEPTH_HINT, depthFeedHeld, depthFeedText, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
@@ -222,14 +223,43 @@ const CH_NAME: Record<DriveCh, string> = { rgb: '카메라', lidar: '라이다',
 /** 조종 화면 큰 화면 고르기 — 채널 셋 + «상자»(라이다 받은 판을 5 cm 상자로, 11-20 RB-UNITREE-LOOK-FIX) */
 type Big = DriveCh | 'box';
 const BIG_NAME: Record<Big, string> = { ...CH_NAME, box: '상자' };
-/** 뎁스 색(계약: OpenCV TURBO 역방향 — 가까움 빨강 → 멀리 파랑), 범례용 띠 */
-const TURBO_R = 'linear-gradient(90deg,#7a0403,#e4460a,#faba39,#a4fc3b,#1bcfd4,#4686fb,#30123b)';
-/** 뎁스 그림 아래 작은 범례 — 범위는 받은 프레임의 depth_min_m·depth_max_m(소수 한 자리) */
-export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="lbl mono" aria-label="뎁스 색 범례" data-sd-depth-legend
-  style={{ flex: 'none', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', padding: '4px 8px', fontSize: 11, color: '#DDE5EC' }}>
-  <span>가까움 {a.toFixed(1)} m</span><span aria-hidden="true" style={{ flex: 1, minWidth: 60, height: 8, borderRadius: 2, background: TURBO_R }} /><span>멀리 {b.toFixed(1)} m</span>
-  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><span aria-hidden="true" style={{ width: 10, height: 10, background: '#000', border: '1px solid #DDE5EC' }} />거리 모름</span>
+/** 뎁스 범례 한 줄(W58 · 팀장 11/30 12:01 「사용자 친화적으로」): 「가까움 0.2 m ▬ 멂 5 m」 · 띠는 그림을 다시 칠한 색 목록 그대로(depthcolor DEPTH_GRADIENT).
+ *  범위는 받은 프레임의 depth_min_m·depth_max_m(소수 한 자리 · 끝 .0 뺌). 거리 모름(옅은 반투명 칸)은 그림 설명(alt)에만 */
+export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="dv-depth-legend" aria-label="뎁스 색 범례" data-sd-depth-legend>
+  <span>{`가까움 ${depthM(a)} m`}</span><span aria-hidden="true" className="dv-depth-bar" style={{ background: DEPTH_GRADIENT }} /><span>{`멂 ${depthM(b)} m`}</span>
 </div>;
+/** 뎁스 그림: 받은 JPEG(서버 TURBO 색)을 canvas 에 다시 칠해(depthcolor recolor) 원래 비율 그대로 칸 안에 다 보이게(contain · 남는 자리는 판 색).
+ *  canvas 를 못 쓰면(그리기 실패 · 시험 환경) 받은 그림을 그대로 */
+const DEPTH_ALT = '깊이 카메라 · 가까울수록 붉게, 멀수록 푸르게';
+function DepthPic({ src, held, dim }: { src: string; held: boolean; dim?: number }) {
+  const cv = useRef<HTMLCanvasElement>(null), [ok, setOk] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const im = new Image();
+    im.onload = () => {
+      const c = cv.current, w = im.naturalWidth, h = im.naturalHeight;
+      if (!live || !c || !w || !h) return;
+      try {
+        const off = document.createElement('canvas'); off.width = w; off.height = h;
+        const g = off.getContext('2d', { willReadFrequently: true }), o = c.getContext('2d');
+        if (!g || !o) return setOk(false);
+        g.drawImage(im, 0, 0);
+        const d = recolor(g.getImageData(0, 0, w, h));
+        g.putImageData(d as ImageData, 0, 0);
+        if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
+        o.clearRect(0, 0, w, h); o.drawImage(off, 0, 0);
+        setOk(true);
+      } catch { setOk(false); }
+    };
+    im.src = src;
+    return () => { live = false; im.onload = null; };
+  }, [src]);
+  const alt = `${DEPTH_ALT}${held ? ' (마지막 그림)' : ''}`;
+  return <div className="dv-depth-area">
+    <img src={src} alt={alt} draggable={false} hidden={ok} style={{ opacity: dim }} data-sd-depth />
+    <canvas ref={cv} role="img" aria-label={alt} hidden={!ok} style={{ opacity: dim }} data-sd-depth-canvas />
+  </div>;
+}
 
 /** 서버 경유 조종 패널을 붙일 수 있음: 서버 목록 server_drive_allowed(담당·기체번호·서버 전체 스위치·로봇 연결을 서버가 자동 확인, #323) + PC 웹 + 내 실기(총괄은 모든 실기 · 11/28).
  *  시뮬 · 데모 로봇(r.sim === true)은 서버가 server_drive_allowed 를 늘 거짓으로 준다(실기 전용 값) — 「내 것 && 연결됨」 으로 연다(총괄도 남의 시뮬은 막힘). 조종권 · 인증 · 주인은 서버 WS 가 다시 본다 */
@@ -625,10 +655,8 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
 export function DriveView({ f, ch, big, look, go2 }: { f: DriveFeed; ch: DriveCh; big: boolean; look?: Look; go2?: Pose }) {
   const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held ? 0.55 : undefined;
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
-  if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{text}<br />{DEPTH_HINT}</span></div>
-    : <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }}>
-      <img src={f.img} alt={`뎁스 카메라${held ? '(마지막 그림)' : ''} · 가까움 빨강, 멀리 파랑, 검정은 거리 모름`} draggable={false} style={{ flex: 1, minHeight: 0, width: '100%', objectFit: 'contain', opacity: dim }} data-sd-depth />
-      <DepthLegend range={f.range} /><HeldTag text={held} /></div>;
+  if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
+    : <div className="dv-depth" data-sd-depth-wrap><DepthPic src={f.img} held={!!held} dim={dim} /><DepthLegend range={f.range} /><HeldTag text={depthFeedHeld(f)} /></div>;
   return !pic ? <div className="dv-video" role="img" aria-label="카메라" data-sd-cam><span>{text}</span></div>
     : <><img className="dv-video" src={f.img} alt={held ? '카메라(마지막 그림)' : '카메라'} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: dim }} data-sd-cam /><HeldTag text={held} /></>;
 }

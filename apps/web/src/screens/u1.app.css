@@ -311,3 +311,6 @@
 @media (orientation:portrait){
 .u1d .u1-m3 .toast{left:auto;right:12px;bottom:auto;top:222px}
 }
+/* W58 폰 깊이: 범례는 위 가운데(아래 동작 단추 줄과 겹치지 않게) · 멈춤 글은 그 아래 */
+.fh.phone .dv-depth-legend{position:absolute;top:14px;left:50%;transform:translateX(-50%);margin:0;z-index:2}
+.fh.phone .dv-depth [data-feed-held]{top:108px!important;left:50%;right:auto;transform:translateX(-50%)}
