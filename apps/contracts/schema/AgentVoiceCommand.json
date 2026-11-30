@@ -1,0 +1,37 @@
+{
+  "$id": "fh-app/1/AgentVoiceCommand",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /api/v1/agent/voice/command (에이전트 토큰). 로봇이 들은 몸 명령 하나.",
+  "properties": {
+    "command": {
+      "enum": [
+        "forward",
+        "back",
+        "left",
+        "right",
+        "turn_left",
+        "turn_right",
+        "turn_around",
+        "resume",
+        "return",
+        "sit",
+        "stand",
+        "lie_down"
+      ],
+      "title": "Command",
+      "type": "string"
+    },
+    "transcript": {
+      "maxLength": 200,
+      "title": "Transcript",
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "transcript"
+  ],
+  "title": "AgentVoiceCommand",
+  "type": "object"
+}

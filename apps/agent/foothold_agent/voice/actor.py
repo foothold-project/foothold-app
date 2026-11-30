@@ -27,6 +27,7 @@ OUTCOME_KO = {'done': '했습니다', 'stopped': '했습니다', 'held': '안 �
               'unknown': '알아듣지 못했습니다',
               'stale': '안 함 (받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요)',
               'gate_closed': '안 함 (현장 승인 없음, 앱에서 현장 확인)',
+              'sent': '조종 중인 화면으로 보냄 (그 화면이 실행)', 'no_lease': '안 함 (조종 중인 화면 없음, 앱에서 조종 시작)',
               # 상태 알려줘 (11/30 mai 11:58): 몸 명령 없음 · 이 글이 곧 알림 말 (소리 파일 status_<무엇>.wav 가 있으면 그것)
               'status_ready': '조종할 수 있습니다', 'status_latched': '정지 잠김입니다 (앱에서 정지 풀기)',
               'status_gate_closed': '현장 승인이 없습니다 (앱에서 현장 확인)', 'status_run_active': '임무 중입니다',
@@ -228,12 +229,14 @@ class SessionActor(Actor):
     - 정지: 언제나, 로봇 안에서 바로 (GatedSession.voice_stop: 앱 · 서버 STOP 과 같은 Core 잠김 + 출력 STOP, cause user_stop).
       서버 프레임이 아니므로 연결 생존 시계는 새로 하지 않는다. 풀기는 앱에서만 (음성 재개 없음).
     - 상태 알려줘: 읽기만 (status_<무엇> · 배터리). 몸 명령 없음.
-    - 그 밖 (전진 · 후진 · 옆 · 돌기 · 앉아 · 엎드려 · 일어나 · 재개 · 복귀): 몸을 움직이지 않고 까닭만 대답 · 사건으로.
-      현장 승인 닫힘 gate_closed · 임무 run_active · 정지 잠김 latched · 그 밖 unsupported (조종은 앱에서).
+    - 그 밖 (전진 · 후진 · 옆 · 돌기 · 앉아 · 엎드려 · 일어나 · 재개 · 복귀): 로봇 안에서는 움직이지 않는다.
+      현장 승인 닫힘 gate_closed · 임무 run_active · 정지 잠김 latched 이면 까닭만. 아니면 서버로 올리고 (forward =
+      Relay.command), 서버가 그 로봇의 조종권을 쥔 화면 하나에만 보낸다 (시뮬 /voice 와 같은 꼴 · 몸은 화면의 기존 길).
+      sent · no_lease (쥔 화면 없음) · server_error. forward 가 없으면 unsupported.
     """
 
-    def __init__(self, session, client, gate, *, ready=lambda: False):
-        self.session, self.client, self.gate, self.ready = session, client, gate, ready
+    def __init__(self, session, client, gate, *, ready=lambda: False, forward=None):
+        self.session, self.client, self.gate, self.ready, self.forward = session, client, gate, ready, forward
 
     def busy_reason(self):
         if not self.gate.allowed():
@@ -268,10 +271,20 @@ class SessionActor(Actor):
             elif command == 'status':
                 outcome = self.status()
             else:
-                outcome = self.busy_reason() or 'unsupported'
+                outcome = self.busy_reason() or await self._forward(command, result.get('transcript', ''))
             return outcome
         finally:
             self.audit(result, outcome or 'error', **extra)
+
+    async def _forward(self, command, transcript):
+        if self.forward is None:
+            return 'unsupported'
+        from .relay import RelayError
+        try:
+            reply = await asyncio.to_thread(self.forward, command, transcript)  # 이 루프 (제어 · 감시) 를 막지 않게
+        except RelayError:
+            return 'server_error'
+        return 'sent' if reply.get('delivered') else 'no_lease'
 
     def status(self):
         # 설치 길: 승인 닫힘이 먼저 (승인이 열려 있으면 측정 · 몸 확인이 이미 새로움 · Gate.valid)

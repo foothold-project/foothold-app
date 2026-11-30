@@ -20,6 +20,7 @@ log = logging.getLogger('foothold.voice')
 REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupported': 'refused',
          'held': 'refused', 'run_active': 'refused', 'latched': 'refused', 'interrupted': 'stopped',
          'refused': 'refused', 'stale': 'refused', 'gate_closed': 'refused',
+         'sent': 'sent', 'no_lease': 'no_lease',  # sent.wav 「네, 화면으로 보냈어요」 · no_lease.wav (없으면 묶음 소리)
          # 상태 알려줘: status_<무엇>.wav (없으면 status.wav · 그것도 없으면 묶음 소리). 「했습니다」 로 대신하지 않는다.
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).

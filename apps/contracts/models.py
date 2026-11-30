@@ -369,6 +369,35 @@ class VoiceWake(Contract):
     result: VoiceResult | None = None
 
 
+# 실기 설치 길 로봇 마이크 몸 명령 (11/30 app-lx 12:13 · 팀장 「음성 명령 다 해」). 시뮬과 같은 꼴: 몸은 화면이 움직인다.
+# 에이전트는 정지 (로봇 안에서 바로) · 상태 알려줘 (로봇 안 읽기) 밖의 몸 명령만 올린다. 서버는 그 로봇의 지금 조종권
+# (USER lease) 을 쥔 화면 연결 하나에만 ScreenVoiceCommand 를 보낸다. 없으면 delivered false · reason no_lease.
+# 화면이 받은 뒤의 조종은 화면의 기존 길 (cmd · posture · run.control) 이라 서버 구동 관문 · 현장 승인 · 잠김이 그대로 걸린다.
+VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
+                           'resume', 'return', 'sit', 'stand', 'lie_down']
+
+
+class AgentVoiceCommand(Contract):
+    """POST /api/v1/agent/voice/command (에이전트 토큰). 로봇이 들은 몸 명령 하나."""
+    command: VoiceBodyCommand
+    transcript: str = Field(max_length=200)
+
+
+class AgentVoiceCommandResult(Contract):
+    """delivered: 조종권을 쥔 화면 연결의 보낼 줄에 들어갔다 (화면이 실행했다는 뜻은 아님)."""
+    delivered: bool
+    reason: Literal['no_lease'] | None = None
+
+
+class ScreenVoiceCommand(Contract):
+    """서버 → 그 로봇의 lease_id 를 지금 쥔 화면 연결 하나 (fh-rt/1). 그 lease 가 끝났으면 보내지 않는다.
+    화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · run_op)."""
+    t: Literal['voice_command'] = 'voice_command'
+    robot: UUID
+    lease_id: str = Field(min_length=1, max_length=128)
+    result: VoiceResult
+
+
 class StopAccepted(Contract):
     """POST /robots/{id}/stop 202. delivered: the stop entered a connected agent
     queue at that moment. False is not "did not stop"; see contracts README."""
@@ -4533,6 +4562,7 @@ TOP = {name: value for name, value in list(globals().items())
 REQUEST_MODELS = {SiteCreate, AssignmentCreate, IdempotencyHeaders, ApprovalApprove, ApprovalReject, MapRollback, MapName, FloorCreate, FloorPatch, MapZone, MapWaypoint, MapConnector, MapEdit, MapFeatures, MapVersionCreate, LoginRequest, RefreshRequest, MePatch, PasswordChange,
                   UserCreate, UserPatch, OrgSettingsPatch, RobotCreate, RobotPatch, NotificationsRead}
 REQUEST_MODELS.update({SitePatch, MapVersionMetaPatch})
+REQUEST_MODELS.add(AgentVoiceCommand)
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
 REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
@@ -4555,7 +4585,7 @@ REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenU
 REQUEST_MODELS.update(T for T in TOP.values() if isinstance(T, type)
                       and issubclass(T, (AgentInput, ScreenEnvelope)))
 
-TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode)
+TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode, VoiceBodyCommand=VoiceBodyCommand)
 TOP.update(SlamMessage=SlamMessage, MediaMessage=MediaMessage, MediaChannel=MediaChannel, MediaSource=MediaSource,
            ExecutionCapabilityKey=ExecutionCapabilityKey)
 REQUEST_MODELS.update({MediaHello, ExternalCameraViewRequest, PhotoUploadMetadata, PhoneRunStartV2})

@@ -138,21 +138,97 @@ def test_voice_moves_refused_when_field_gate_closed_and_replied():
     assert REPLY['gate_closed'] == 'refused'
 
 
-def test_voice_moves_never_take_or_borrow_the_server_lease():
+class Forward:
+    """서버 POST /api/v1/agent/voice/command 자리 (Relay.command). 답을 차례로 돌려준다."""
+
+    def __init__(self, *answers):
+        self.answers, self.calls = list(answers), []
+
+    def __call__(self, command, transcript):
+        self.calls.append((command, transcript))
+        answer = self.answers.pop(0) if self.answers else {'delivered': True, 'reason': None}
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+def test_voice_moves_go_to_the_server_not_the_body_and_never_touch_the_lease():
+    """몸 명령은 로봇 안에서 움직이지 않고 서버로만 (서버가 조종권 쥔 화면에 보냄). 로봇 쪽 lease · seq · 출력 그대로."""
+    from foothold_agent.voice.relay import RelayError
     gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
     open_and_drive(gate, session, client, activate, inputs)
     calls = [len(c.calls) for c in made[0]]
     before = (session.lease_id, session.holder_type, session.last_seq, session.core.intent, session.core.latch)
-    actor = SessionActor(session, client, gate)
+    forward = Forward()
+    actor = SessionActor(session, client, gate, forward=forward)
     for m in MOVES:
-        assert execute(actor, m) == 'unsupported'
+        assert execute(actor, m) == 'sent'
+    assert forward.calls == [(m['command'], m['transcript']) for m in MOVES]
     assert (session.lease_id, session.holder_type, session.last_seq, session.core.intent, session.core.latch) == before
     new = [c for n, sport_ in zip(calls, made[0]) for c in sport_.calls[n:]]
     assert not any(c[0] == 'Move' and c[1] != (0, 0, 0) for c in new) and len(made) == 1
-    assert all(e['outcome'] == 'unsupported' for e in events(session)[-len(MOVES):])
+    assert all(e['outcome'] == 'sent' and '조종 중인 화면' in e['reason'] for e in events(session)[-len(MOVES):])
+    # 조종권 쥔 화면 없음 · 서버에 닿지 않음: 몸은 그대로, 까닭만
+    forward.answers = [{'delivered': False, 'reason': 'no_lease'}, RelayError('SERVER_UNREACHABLE')]
+    assert execute(actor, MOVES[0]) == 'no_lease' and execute(actor, MOVES[0]) == 'server_error'
+    assert REPLY['no_lease'] == 'no_lease' and REPLY['sent'] == 'sent'
+    assert session.core.intent == before[3]
     client._emit(session.receive({'t': 'lease', 'lease_id': 'R1', 'holder_type': 'RUN:r1'}))
     assert execute(actor, MOVES[0]) == 'gate_closed'  # 설치 길은 RUN lease 를 받지 않음 (연결을 끊고 승인 닫힘)
     gate.revoke()
+
+
+def test_latched_gate_closed_stop_and_status_never_reach_the_server():
+    gate, session, client, inputs, wall, now, nic_ok, made, activate = rig()
+    forward = Forward()
+    actor = SessionActor(session, client, gate, forward=forward)
+    assert execute(actor, MOVES[0]) == 'gate_closed'  # 승인 닫힘
+    open_and_drive(gate, session, client, activate, inputs)
+    assert execute(actor, STOP) == 'stopped' and session.core.latch  # 정지는 로봇 안에서 바로
+    for m in MOVES:
+        assert execute(actor, m) == 'latched'  # 잠김 중 거절 (풀기는 앱에서)
+    assert execute(actor, STATUS) == 'status_latched'
+    assert forward.calls == []
+    gate.revoke()
+
+
+def test_relay_command_posts_json_with_agent_token():
+    import json
+    from io import BytesIO
+    from urllib.error import HTTPError
+    from foothold_agent.voice.relay import Relay, RelayError
+    seen = []
+
+    class Reply(BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    class Opener:
+        def __init__(self, reply):
+            self.reply = reply
+
+        def open(self, request, timeout):
+            seen.append((request.full_url, request.get_method(), dict(request.header_items()), request.data, timeout))
+            if isinstance(self.reply, Exception):
+                raise self.reply
+            return Reply(self.reply)
+    relay = Relay('https://server.test', 'fake-agent-token', opener=Opener(b'{"delivered": true, "reason": null}'))
+    assert relay.command('forward', '앞으로 가') == {'delivered': True, 'reason': None}
+    url, method, headers, data, timeout = seen[-1]
+    assert url == 'https://server.test/api/v1/agent/voice/command' and method == 'POST' and timeout <= 5
+    assert headers['Authorization'] == 'Bearer fake-agent-token' and headers['Content-type'] == 'application/json'
+    assert json.loads(data) == {'command': 'forward', 'transcript': '앞으로 가'}
+    bad = Relay('https://server.test', 'fake-agent-token', opener=Opener(b'[]'))
+    with pytest.raises(RelayError):
+        bad.command('forward', 'x')
+    denied = Relay('https://server.test', 'fake-agent-token', opener=Opener(
+        HTTPError('https://server.test', 403, 'x', {}, BytesIO(b'{"error": {"code": "FORBIDDEN"}}'))))
+    with pytest.raises(RelayError) as error:
+        denied.command('forward', 'x')
+    assert error.value.code == 'FORBIDDEN'
 
 
 def test_mark_changes_on_stop_lease_and_approval_so_old_speech_is_stale():
@@ -265,6 +341,8 @@ def test_setup_runtime_attaches_voice_with_session_actor(monkeypatch):
     assert token == credentials().link.token and url == credentials().link.url
     assert isinstance(actor, SessionActor) and actor.session is client.session and actor.gate is client.sink
     assert actor.client is client and actor.ready() in (True, False)
+    assert actor.forward.__self__.origin == 'http://127.0.0.1'  # 같은 서버 (링크 주소에서) · 같은 토큰
+    assert actor.forward.__self__.token == credentials().link.token
     assert closed == [True]
 
 

@@ -1,0 +1,31 @@
+{
+  "$id": "fh-app/1/AgentVoiceCommandResult",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "delivered: 조종권을 쥔 화면 연결의 보낼 줄에 들어갔다 (화면이 실행했다는 뜻은 아님).",
+  "properties": {
+    "delivered": {
+      "title": "Delivered",
+      "type": "boolean"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "const": "no_lease",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    }
+  },
+  "required": [
+    "delivered",
+    "reason"
+  ],
+  "title": "AgentVoiceCommandResult",
+  "type": "object"
+}

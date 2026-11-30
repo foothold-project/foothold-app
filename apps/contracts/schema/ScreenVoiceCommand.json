@@ -1,0 +1,166 @@
+{
+  "$defs": {
+    "VoiceDrive": {
+      "additionalProperties": false,
+      "properties": {
+        "axes": {
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "title": "Axes",
+          "type": "array"
+        },
+        "duration_s": {
+          "exclusiveMinimum": 0,
+          "maximum": 5,
+          "title": "Duration S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axes",
+        "duration_s"
+      ],
+      "title": "VoiceDrive",
+      "type": "object"
+    },
+    "VoiceResult": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "anyOf": [
+            {
+              "enum": [
+                "forward",
+                "back",
+                "left",
+                "right",
+                "turn_left",
+                "turn_right",
+                "turn_around",
+                "stop",
+                "resume",
+                "return",
+                "sit",
+                "stand",
+                "lie_down",
+                "status"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Command"
+        },
+        "drive": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VoiceDrive"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "posture": {
+          "anyOf": [
+            {
+              "enum": [
+                "stand_up",
+                "stand_down"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Posture"
+        },
+        "run_op": {
+          "anyOf": [
+            {
+              "enum": [
+                "resume",
+                "return"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Run Op"
+        },
+        "stop_delivered": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stop Delivered"
+        },
+        "transcript": {
+          "maxLength": 200,
+          "title": "Transcript",
+          "type": "string"
+        }
+      },
+      "required": [
+        "transcript",
+        "command",
+        "stop_delivered",
+        "drive",
+        "run_op",
+        "posture"
+      ],
+      "title": "VoiceResult",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/ScreenVoiceCommand",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "서버 → 그 로봇의 lease_id 를 지금 쥔 화면 연결 하나 (fh-rt/1). 그 lease 가 끝났으면 보내지 않는다.\n화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · run_op).",
+  "properties": {
+    "lease_id": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Lease Id",
+      "type": "string"
+    },
+    "result": {
+      "$ref": "#/$defs/VoiceResult"
+    },
+    "robot": {
+      "format": "uuid",
+      "title": "Robot",
+      "type": "string"
+    },
+    "t": {
+      "const": "voice_command",
+      "default": "voice_command",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "robot",
+    "lease_id",
+    "result"
+  ],
+  "title": "ScreenVoiceCommand",
+  "type": "object"
+}

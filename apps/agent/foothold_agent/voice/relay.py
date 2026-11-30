@@ -34,9 +34,25 @@ class Relay:
         request = Request(self.origin + '/api/v1/agent/voice', data=wav, method='POST',
                           headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'audio/wav',
                                    **({'X-FH-Voice-Names': self.names} if self.names else {})})
+        body = self._send(request, self.timeout)
+        if not isinstance(body, dict) or not isinstance(body.get('transcript'), str):
+            raise RelayError('BAD_REPLY')
+        return body
+
+    def command(self, command, transcript):
+        """설치 길 몸 명령 (contracts AgentVoiceCommand): 서버가 조종권 쥔 화면에만 보낸다. {'delivered', 'reason'}."""
+        request = Request(self.origin + '/api/v1/agent/voice/command', method='POST',
+                          data=json.dumps({'command': command, 'transcript': str(transcript)[:200]}).encode(),
+                          headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
+        body = self._send(request, min(self.timeout, 5.0))
+        if not isinstance(body, dict) or not isinstance(body.get('delivered'), bool):
+            raise RelayError('BAD_REPLY')
+        return body
+
+    def _send(self, request, timeout):
         try:
-            with self.opener.open(request, timeout=self.timeout) as reply:
-                body = json.loads(reply.read(65537))
+            with self.opener.open(request, timeout=timeout) as reply:
+                return json.loads(reply.read(65537))
         except HTTPError as error:
             try:
                 detail = json.loads(error.read(8193))
@@ -46,6 +62,3 @@ class Relay:
             raise RelayError(code if isinstance(code, str) else f'HTTP_{error.code}') from None
         except (URLError, OSError, ValueError):
             raise RelayError('SERVER_UNREACHABLE') from None
-        if not isinstance(body, dict) or not isinstance(body.get('transcript'), str):
-            raise RelayError('BAD_REPLY')
-        return body

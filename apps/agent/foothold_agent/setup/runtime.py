@@ -571,8 +571,13 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
         try:
             from foothold_agent.voice.actor import SessionActor
             from foothold_agent.voice import runner as voice_runner
+            from foothold_agent.voice.relay import Relay, origin_from_ws
+            # 몸 명령은 서버로만 (조종권 쥔 화면이 실행). 같은 서버 · 같은 에이전트 토큰 (voice runner.attach 와 같은 주소 규칙)
+            commands = Relay(os.environ.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(credentials.link.url),
+                             credentials.link.token)
             voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
-                                        actor=SessionActor(session, client, gate, ready=observation_enabled))
+                                        actor=SessionActor(session, client, gate, ready=observation_enabled,
+                                                           forward=commands.command))
         except Exception as error:  # 음성이 안 떠도 에이전트는 그대로 (값 · 주소는 남기지 않는다)
             logging.getLogger(__name__).warning('VOICE start_failed type=%s', type(error).__name__)
     try:

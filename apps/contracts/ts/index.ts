@@ -342,6 +342,16 @@ export interface AgentUnlock {
   stop_gen: number;
 }
 
+export interface AgentVoiceCommand {
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
+  transcript: string;
+}
+
+export interface AgentVoiceCommandResult {
+  delivered: boolean;
+  reason: "no_lease" | null;
+}
+
 export interface ApiError {
   error: ErrorBody;
 }
@@ -4166,6 +4176,13 @@ export interface ScreenUnlock {
   stop_gen: number;
 }
 
+export interface ScreenVoiceCommand {
+  t: "voice_command";
+  robot: string;
+  lease_id: string;
+  result: VoiceResult;
+}
+
 export interface SensorLogParams {
   device?: "rgb" | "depth" | "lidar" | "battery";
   seconds?: number;
@@ -4699,6 +4716,7 @@ export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | 
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
+export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;
 export type MediaChannel = "rgb" | "external" | "lidar" | "depth";
