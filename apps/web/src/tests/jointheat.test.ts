@@ -9,9 +9,10 @@ import u4src from '../screens/u4/robotu4.tsx?raw';
 import viewSrc from '../screens/u4/go2view.ts?raw';
 
 describe('관절 열 색 · 따라가는 라벨(D4)', () => {
-  it('단계: 50 주의 노랑 · 60 경고 · 70 위험 빨강 · 50 아래와 값 없음은 칠하지 않음', () => {
-    const t = Array<number | null>(12).fill(40); t[0] = 49.9; t[1] = 50; t[2] = 61; t[5] = 70; t[7] = null;
-    expect(jointHeat(t)).toEqual({ FR_thigh: 'warn', FR_calf: 'bad', FL_calf: 'crit' });
+  // 팀장 11/30 12:54: 60 주의 노랑 · 70 위험 빨강(옛: 50 주의 · 60 경고 · 70 위험 · 기대 { FR_thigh: 'warn', FR_calf: 'bad', FL_calf: 'crit' })
+  it('단계: 60 주의 노랑 · 70 위험 빨강 · 60 아래와 값 없음은 칠하지 않음', () => {
+    const t = Array<number | null>(12).fill(40); t[0] = 59.9; t[1] = 50; t[2] = 61; t[5] = 70; t[7] = null;
+    expect(jointHeat(t)).toEqual({ FR_calf: 'warn', FL_calf: 'crit' });
     expect(jointHeat(null)).toEqual({});
     expect([heatCss('warn'), heatCss('crit')]).toEqual(['#f2b705', '#ff4d4f']);
   });

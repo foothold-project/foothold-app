@@ -547,13 +547,14 @@ describe('관제 탭', () => {
     mount('u-kim', TW);
     feed(TW, { g3: { ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]), location: { floor_id: 'f1', map_version_id: 'v1', x: 1.25, y: 2, yaw: 0, confidence: 1, updated_at: '' } } });
     expect(fact('g3', 'temp')).toBe('61 °C');
-    expect(small('g3', 'temp')).toBe('경고');
-    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s r');
-    expect(tile('g3').dataset.tone).toBe('bad');
-    expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('경고 · 왼쪽 앞다리 허벅지 61 °C');   // JOINTS 순서 FR · FL · RR · RL × hip · thigh · calf → 5 번째 = FL_thigh
+    // 팀장 11/30 12:54 단계 바꿈: 60 주의(노랑) · 70 위험(빨강) · 보호 동작. 옛: 61 = 경고 · 's r' · tone bad · 「경고 · …」
+    expect(small('g3', 'temp')).toBe('주의');
+    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s w');
+    expect(tile('g3').dataset.tone).toBe('warn');
+    expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 앞 왼 허벅지 61 °C');   // 관절 이름은 로봇 탭과 같은 heatGroup(옛: 왼쪽 앞다리 허벅지)   // JOINTS 순서 FR · FL · RR · RL × hip · thigh · calf → 5 번째 = FL_thigh
     expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('위치 1.3, 2.0 m');
-    expect(JSON.parse(tile('g3').querySelector('canvas')!.dataset.go2!).hot).toEqual({ FL_thigh: 'hot' });   // 타일 카메라: 그 관절만 칠함(관절마다 자기 단계)
-    expect([tempLevel(48), tempLevel(51), tempLevel(61), tempLevel(72), tempLevel(null)]).toEqual([null, 'warn', 'bad', 'crit', null]);
+    expect(JSON.parse(tile('g3').querySelector('canvas')!.dataset.go2!).hot).toEqual({ FL_thigh: 'warn' });   // 옛: 'hot'(61 = 경고 빨강)   // 타일 카메라: 그 관절만 칠함(관절마다 자기 단계)
+    expect([tempLevel(48), tempLevel(51), tempLevel(61), tempLevel(72), tempLevel(null)]).toEqual([null, null, 'warn', 'crit', null]);   // 옛: [null, 'warn', 'bad', 'crit', null]
   });
 
   // 팀장 21:26: Go2 X 처럼 정지 잠금과 높지 않은 관절 온도(41 °C)가 붙어 온도가 잠금 원인처럼 읽혔다 → 머리표 = 잠금 까닭(서버 값만), 온도 칩은 온도 문턱(tempLevel)을 넘을 때만 경고색
@@ -593,7 +594,7 @@ describe('관제 탭', () => {
       { ...TWENTY[3], id: 'a2', name: 'A-2', status: 'STOP_LATCHED', mission: undefined },
       { ...TWENTY[3], id: 'a3', name: 'A-3', status: 'STOP_LATCHED', mission: '공정 순찰 A 2/4' },
     ];
-    mount('u-kim', R); feed(R, { a2: temp([40, 41, 42, 43, 52, 44, 45, 46, 47, 48, 49, null]) });
+    mount('u-kim', R); feed(R, { a2: temp([40, 41, 42, 43, 62, 44, 45, 46, 47, 48, 49, null]) });   // 옛: 52(주의 문턱 50 시절)
     const sub = (id: string) => $(`[aria-label="최근 경고"] [data-alert="${id}"] small`).textContent;
     const row = (id: string) => $(`[aria-label="최근 경고"] [data-alert="${id}"]`).textContent!;
     expect(sub('a1')).toBe(''); expect(sub('a2')).toBe('');
@@ -606,14 +607,15 @@ describe('관제 탭', () => {
   });
   it('정지 잠금 + 문턱 넘은 온도(61 °C): 머리표는 잠금(위험 70 °C 전까지), 온도 칩만 경고색 · 관절 이름, 잠금 없으면 전처럼 온도가 머리표', () => {
     url('?cells=on');   // 20 대 = 네 칸 없는 판이 기본 · 칸 값 시험은 네 칸을 켠 판으로
-    mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) }, g5: temp([40, 41, 42, 43, 52, 44, 45, 46, 47, 48, 49, null]) });
+    // 팀장 11/30 12:54: 60 주의 · 70 위험. 옛: g3 61 = 경고('s r' · 빨강) · g5 52 = 주의
+    mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) }, g5: temp([40, 41, 42, 43, 62, 44, 45, 46, 47, 48, 49, null]) });
     expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('경고 · 정지 잠금 · 까닭 미상');
-    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s r');
-    expect(tile('g5').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 왼쪽 앞다리 허벅지 52 °C');
+    expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s w');
+    expect(tile('g5').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 앞 왼 허벅지 62 °C');
     act(() => { $('.u5 .flipb').click(); });
     const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;
-    expect(ov.textContent).toBe('왼쪽 앞다리 허벅지 61 °C'); expect(ov.style.color).toBe('var(--u5-red)');
-    expect(tile('g5').querySelector<HTMLElement>('.cv .ov')!.style.color).toBe('var(--u5-amb)');   // 주의(50 °C ~) = 주황
+    expect(ov.textContent).toBe('앞 왼 허벅지 61 °C'); expect(ov.style.color).toBe('var(--u5-amb)');
+    expect(tile('g5').querySelector<HTMLElement>('.cv .ov')!.style.color).toBe('var(--u5-amb)');   // 주의(60 °C ~) = 주황
   });
 
   it('관절 위험(70 °C 이상) = 경보 칸(u5_5): 제목 · 그 로봇 정지 · 로봇 탭에서 보기, 정지는 기존 정지 길(rt.stop)로 그 로봇만', () => {
@@ -622,7 +624,8 @@ describe('관제 탭', () => {
     expect(tile('g4').dataset.tone).toBe('crit');
     const a = $('[data-alarm="g4"]');
     expect(a.querySelector('.ttl')!.textContent).toBe('경보 · K-05 관절 위험');
-    expect(a.textContent).toContain('왼쪽 뒷다리 무릎이 72 °C 입니다.');
+    expect(a.textContent).toContain('뒤 왼 종아리 72 °C · 곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');   // 옛 「왼쪽 뒷다리 무릎이 72 °C 입니다. 로봇은 스스로 멈추지 않습니다.」
+    expect(a.textContent).not.toContain('스스로 멈추지');
     act(() => { a.querySelector<HTMLElement>('.rstop')!.click(); });
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g4']);
     expect($$('[aria-label="최근 경고"] [data-alert]').some((e) => e.dataset.alert === 'g4')).toBe(false);   // 경보 칸에 나온 로봇은 최근 경고에서 뺌
@@ -2040,8 +2043,8 @@ describe('관제 탭', () => {
     act(() => root!.unmount()); root = null; box.remove();
     const on8 = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true } : r));   // 서버에 붙은 시뮬
     mount('u-kim', on8); feed(on8, { k8: temp([40, 41, 42, 43, 61, 44, 45, 46, 47, 48, 49, null]) });
-    expect([fact('k8', 'temp'), small('k8', 'temp')]).toEqual(['61 °C', '경고']);   // 머리띠 · 최근 경고의 관절 경고와 같은 값(60 °C 이상 = 경고)
-    expect(tile('k8').querySelector('[data-fact="temp"]')!.className).toBe('s r');
+    expect([fact('k8', 'temp'), small('k8', 'temp')]).toEqual(['61 °C', '주의']);   // 옛: '경고'(팀장 11/30 12:54 60 = 주의)   // 머리띠 · 최근 경고의 관절 경고와 같은 값(60 °C 이상 = 경고)
+    expect(tile('k8').querySelector('[data-fact="temp"]')!.className).toBe('s w');   // 옛: 's r'(61 = 경고 빨강) · 팀장 11/30 12:54 = 주의 노랑
     const noBat = EIGHT.map((r) => (r.id === 'k8' ? { ...r, battery: null } : r));
     act(() => root!.unmount()); root = null; box.remove();
     mount('u-kim', noBat); feed(noBat, { k8: { battery: null } });

@@ -318,10 +318,13 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     padNow = null;   // 판이 바뀌면 바닥 표시 색도 다시
   };
   // 라벨이 관절을 따라감(D4): 관절 자리를 화면에 투영, 카메라에서 관절로 쏜 빛이 다른 부위에 먼저 맞으면 몸 뒤 → data-behind(흐리게 · 선만)
+  const TAG_GAP = 34;   // 같은 쪽 라벨 사이 최소 세로 칸(라벨 높이 + 틈)
   const tray = new THREE.Raycaster(), wp = new THREE.Vector3(), dir = new THREE.Vector3();
   function track() {
     const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H || !root) return;
     root.updateMatrixWorld();
+    // 라벨이 여럿이면(넘은 관절마다 하나 · 팀장 12:58) 몸 가운데보다 왼쪽 관절은 라벨을 왼쪽으로, 같은 쪽 라벨은 위아래로 비켜 겹치지 않게(data-side · --dy)
+    const mid = spot(root.getWorldPosition(wp), cam, W, H).x, put: { el: HTMLElement; y: number; l: boolean }[] = [];
     api.tags.forEach((el, name) => {
       const n = joints[name]?.o ?? root!.getObjectByName(name); if (!n) return;
       n.getWorldPosition(wp);
@@ -330,7 +333,12 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       const hit = tray.intersectObject(root!, true)[0], behind = !at.front || (!!hit && hit.distance < d - 0.01 && !under(hit.object, n));
       el.style.left = `${at.x.toFixed(1)}px`; el.style.top = `${at.y.toFixed(1)}px`;
       if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
+      const l = api.tags.size > 1 && at.x < mid; el.toggleAttribute('data-side-l', l); put.push({ el, y: at.y, l });
     });
+    for (const l of [true, false]) {
+      let last = -Infinity;
+      put.filter((p) => p.l === l).sort((a, b) => a.y - b.y).forEach((p) => { const dy = Math.max(0, last + TAG_GAP - p.y); p.el.style.setProperty('--dy', `${dy.toFixed(1)}px`); p.el.style.setProperty('--dyk', ((40 + dy) / 40).toFixed(3)); last = p.y + dy; });
+    }
   }
   let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();

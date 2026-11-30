@@ -524,8 +524,34 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     // 새 표본(수신 시각이 바뀐 관절 보고)과 함께 온 온도 — rt 는 같은 표본이면 다시 그리지 않는다
     const hot = warm(0.5, { joints: JT.map((v, i) => (i === 0 ? 62 : v)) })!; hot.joints!.received_at = '2026-11-19T00:00:01Z';
     act(() => push('r7', { robot_info: hot }));
-    expect(temp().textContent).toBe('62 °C앞 오른 고관절'); expect(temp().className).toBe('g dk st bad warncell');
-    expect($('[data-u4-hot]')!.textContent).toBe('앞 오른 고관절 62 °C · 경고');
+    // 팀장 11/30 12:54: 60 주의(노랑) · 70 위험(빨강). 옛: 62 = 'g dk st bad warncell' · 「· 경고」
+    expect(temp().textContent).toBe('62 °C앞 오른 고관절'); expect(temp().className).toBe('g dk st warn');
+    expect($('[data-u4-hot]')!.textContent).toBe('앞 오른 고관절 62 °C · 주의');
+  });
+
+  // 팀장 11/30 12:54 온도 단계(proto/u5 heatStage 한 곳): 59 보통 · 60 주의 노랑 · 69 주의 · 70 위험 빨강 · 79 + 엎드림 = 보호 동작. 칩 · 3D 꼬리표 · 말풍선 같은 값
+  it('W67 온도 단계 59 · 60 · 69 · 70 · 79 · 12:52:43 실측(1002 · LYING · 뒤 고관절 79 · 78) 칩 · 꼬리표 · 말풍선 같은 단계', () => {
+    mount('u-park'); serve('r7');
+    let n = 1;
+    const put = (j: number[], extra: Partial<ScreenState> = {}, code = 100) => { const x = warm(0.5, { joints: j })!; x.joints!.received_at = `2026-11-19T00:00:0${n++}Z`; (x as { error_code: number }).error_code = code; act(() => push('r7', { robot_info: x, ...extra })); };
+    const at = (t: number) => JT.map((v, i) => (i === 0 ? t : v));
+    const tag = () => $('[data-u4-hot]')?.textContent ?? null, bub = () => $('[data-u4-hotbub]')?.textContent ?? null;
+    put(at(59)); expect(temp().className).toBe('g dk st'); expect(tag()).toBeNull(); expect(bub()).toBeNull();
+    put(at(60)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('앞 오른 고관절 60 °C · 주의'); expect(bub()).toContain('70 °C 넘으면 주저앉습니다');
+    put(at(69)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('앞 오른 고관절 69 °C · 주의');
+    put(at(70)); expect(temp().className).toBe('g dk st bad warncell'); expect(tag()).toBe('앞 오른 고관절 70 °C · 위험'); expect(bub()).toContain('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
+    put(at(79)); expect(tag()).toBe('앞 오른 고관절 79 °C · 위험');   // 서 있으면 위험(보호 동작 판정은 엎드림까지)
+    // 12:52:43 실측: 뒤 오른 고관절 79 · 뒤 왼 고관절 78 · 나머지 33~41 · 자세 LYING · error_code 1002
+    const real = [33, 35, 36, 34, 37, 38, 79, 40, 41, 78, 39, 36];
+    put(real, { posture: { state: 'LYING', mode: 0 } as ScreenState['posture'] }, 1002);
+    // 넘은 관절 둘(팀장 12:58 48.png): 칩 · 말풍선은 묶음 한 줄 · 3D 이름표는 관절마다 하나
+    expect(temp().textContent).toBe('79 · 78 °C뒤 고관절 두 곳'); expect(temp().className).toBe('g dk st bad warncell'); expect(temp().dataset.heat).toBe('guard');
+    expect([...box.querySelectorAll('[data-u4-hot]')].map((e) => e.textContent)).toEqual(['뒤 오른 고관절 79 °C · 과열로 멈춤', '뒤 왼 고관절 78 °C · 과열로 멈춤']);
+    expect([...box.querySelectorAll('[data-u4-pin]')].map((e) => e.getAttribute('data-u4-pin'))).toEqual(['RR_hip', 'RL_hip']);
+    expect(bub()).toContain('뒤 고관절 두 곳이 온도가 높습니다 · 79 · 78 °C');
+    expect(bub()).toContain('과열로 멈춤 · 50 도 아래까지 세우지 마세요');
+    expect(box.textContent).not.toContain('1002');   // error_code 1002 = 리모컨 동작 상태(과열 신호 아님 · app-lx 12:59) · 화면에 코드 없음
+    expect(box.textContent).not.toContain('걷기는 계속');
   });
 
   it('온도가 없거나 오래되면(3초 넘음) 칩 「없음」 · 3D 칸 흐림과 따로', () => {

@@ -260,7 +260,7 @@ export const EN: Record<string, string> = {
   '정면 상태로 뒤집기': 'Flip to front view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
   '정지 잠금': 'Stop latched', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
   '카메라 신호 없음 · 로봇 상태를 확인하는 중입니다': 'No camera signal · checking robot status', '연결 전': 'Not connected', '작은 지도': 'Mini map', '점 = 로봇 · 점선 = 시뮬': 'Dot = robot · dashed = sim',
-  '경보 ·': 'Alarm ·', '관절 위험': 'Joint danger', '로봇은 스스로 멈추지 않습니다.': 'The robot does not stop by itself.', '로봇 탭에서 보기': 'View in Robots', '최근 경고': 'Recent warnings',
+  '경보 ·': 'Alarm ·', '관절 위험': 'Joint danger', '관절 주의': 'Joint caution', '관절 과열로 멈춤': 'Joint overheat stop', '로봇 탭에서 보기': 'View in Robots', '최근 경고': 'Recent warnings',
   '기록 탭에서 모두 보기': 'See all in History', '보기': 'View', '범위': 'Scope', '로봇 타일': 'Robot tiles', '작은 지도 · 누르면 지도 보기': 'Mini map · click for map',
   '실시간 3D · 끌어서 돌리기 · 휠 확대': 'Live 3D · drag to rotate · wheel to zoom', '동선 겹쳐 보기': 'Route overlap', '기존 동선': 'Current routes', '대': 'robots', '새 동선': 'New route', '겹치는 곳': 'Overlaps', '현장 3D': 'Site 3D',
   '로봇 추가': 'Add robot', '데모 · 정지 잠금': 'Demo · stop latched', '시뮬 · 정지 잠금': 'Sim · stop latched', '실제 · 연결 끊김': 'Real · disconnected', '바꿀 수 있는 모드 없음': 'No modes to switch', '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.': 'Start driving to change the walking mode.',
@@ -339,7 +339,7 @@ export const EN: Record<string, string> = {
   '담당': 'Owner', '연결 끊기': 'Disconnect', '로봇 삭제': 'Delete robot', '확인': 'OK', '로봇을 지웠습니다.': 'Robot deleted.', '지우기': 'Delete', '순서 점검': 'Step check', '점검 보기': 'View check', '상세': 'Details', '모두 통과': 'All passed',
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '걷기 보고 없음': 'No walking report', '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use',
-  '경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」': 'Warning above 60 °C · keeps walking · to rest, «Sit»', '주의 50 °C': 'Caution 50 °C', '경고 60 °C': 'Warning 60 °C',
+  '주의 60 °C': 'Caution 60 °C', '과열로 멈춤': 'Overheat stop', '70 °C 넘으면 주저앉습니다': 'Sits down by itself above 70 °C', '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요': 'About to sit down to protect itself · sit it down to cool', '과열로 멈춤 · 50 도 아래까지 세우지 마세요': 'Overheat stop · do not stand it up until below 50 °C',
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '지도 위치 맞추기 전': 'Not aligned to the map yet', '현장 모름': 'Site unknown',
   '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
@@ -373,7 +373,7 @@ export const EN: Record<string, string> = {
   '앞+왼쪽 회전 최대': 'Fwd + left turn max', '앞 1.5': 'Fwd 1.5', '앞+오른쪽 회전 최대': 'Fwd + right turn max', '옆 왼쪽 1': 'Side left 1', '뒤 1.5': 'Back 1.5', '옆 오른쪽 1': 'Side right 1', '제자리 왼쪽 최대': 'Turn left max',
   '제자리 오른쪽 최대': 'Turn right max', '실기 · 서버 경유 시험 · 미검증': 'Real · server-routed test · unverified', '시나리오 실행 중': 'Scenario running', '리모컨만': 'Remote only', '안 멈춤': 'Not stopped', '리모컨 조종': 'Remote control',
   '과열': 'Overheat', '지도 시점': 'Map view', '평면': 'Top', '이 지도는 3D 현장이 없어 평면으로 봅니다': 'This map has no 3D site · showing the flat map', '두 손가락으로 돌리기': 'Two fingers to rotate', '현장 3D · 한 손가락 옮기기 · 두 손가락 돌리기 · 벌려 확대': 'Site 3D · one finger to move · two fingers to rotate · pinch to zoom', '로봇 상태': 'Robot status', '기체번호 없음': 'No serial', '속도': 'Speed', '지연': 'Latency', '걷기': 'Walk', '관절': 'Joints', '최고': 'Max',
-  '조종 메뉴': 'Drive menu', '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '· 걷기는 계속됩니다': '· keeps walking', '회전': 'Turn', '동작': 'Actions', '저수준 중 안 됨': 'Not during low-level',
+  '조종 메뉴': 'Drive menu', '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '회전': 'Turn', '동작': 'Actions', '저수준 중 안 됨': 'Not during low-level',
   '지금 모드는 모릅니다.': 'Current mode unknown.', '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Driving pauses about 1 s while switching. Only switches when the robot is stopped.',
   '실기 영상 준비 중(미연결)': 'Real video not ready (not connected)', '뎁스 영상 없음 · 기능 준비 중': 'No depth video · coming soon', '지도·라이다 자료 없음 · 기능 준비 중': 'No map · LiDAR data · coming soon', '뎁스 영상': 'Depth video',
   'RGB 영상': 'RGB video', '지도·라이다 없음': 'No map · LiDAR', '시험 기능 · 후진과 옆걸음은 시뮬에서 시험 중입니다.': 'Test feature · reverse and strafe are being tested in sim.',
@@ -1559,13 +1559,19 @@ export const EN: Record<string, string> = {
 
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
-const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution' };
+const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution', '과열로 멈춤': 'Overheat stop' };
 const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른쪽 앞다리': 'Front-right', '왼쪽 뒷다리': 'Rear-left', '오른쪽 뒷다리': 'Rear-right', '앞 왼': 'Front-left', '앞 오른': 'Front-right', '뒤 왼': 'Rear-left', '뒤 오른': 'Rear-right' };
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
 const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
 const PART: Record<string, string> = { 고관절: 'hip', 엉덩이: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
 /** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
-export const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
+const NUM: Record<string, string> = { 두: '2', 세: '3', 네: '4' }, SIDE1: Record<string, string> = { 앞: 'front', 뒤: 'rear', 오른: 'right', 왼: 'left' };
+/** 넘은 관절 묶음 이름(proto/u5 heatGroup «뒤 고관절 두 곳» · «관절 세 곳») → «2 rear hips» · «3 joints» */
+const jointGroup = (s: string) => { const g = /^(?:(앞|뒤|오른|왼) )?(고관절|허벅지|종아리) (두|세|네|\d+) 곳$/.exec(s); if (g) return `${NUM[g[3]] ?? g[3]} ${g[1] ? `${SIDE1[g[1]]} ` : ''}${PART[g[2]]}s`;
+  const k = /^관절 (두|세|네|\d+) 곳$/.exec(s); return k ? `${NUM[k[1]] ?? k[1]} joints` : null; };
+export const joint = (s: string) => { const j = jointGroup(s); if (j) return j; const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
+/** 묶음 온도 몫(«79 · 78 °C» · «가장 높음 79 °C») */
+const heatVals = (v: string) => v.replace(/^가장 높음 /, 'highest ');
 
 /** 「 · 」 로 이은 글(맨 끝 규칙) */
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
@@ -1687,8 +1693,12 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^사건 (\d+) 건 이상$/, (m) => `${m[1]}+ events`],
   [/^오늘 · (\d+)월 (\d+)일$/, (m) => `Today · ${m[1]}/${m[2]}`],
   [new RegExp(`^(?:(위험|경고|주의) · )?정지 잠금 · (${Object.keys(LOCK_WHY).join('|')})$`), (m) => `${m[1] ? `${LV[m[1]]} · ` : ''}Stop latched · ${LOCK_WHY[m[2]]}`],
-  [/^(위험|경고|주의) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  [/^(.+) (\d+) °C · (위험|경고|주의)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
+  [/^(위험|경고|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^((?:(?:앞|뒤|오른|왼) )?(?:고관절|허벅지|종아리|관절) (?:두|세|네|\d+) 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `${joint(m[1])} ${heatVals(m[2])}`],
+  [/^관절 (위험|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
+  [/^관절 (위험|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(위험|경고|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
+  [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
   [/^(.+?)이? (\d+) °C 입니다\.$/, (m) => `${joint(m[1])} is ${m[2]} °C.`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+) (\d+) °C$/, (m) => `${joint(m[1])} ${m[2]} °C`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+)$/, (m) => joint(m[1])],
@@ -1767,6 +1777,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) · 초안$/, (m) => `${m[1]} · draft`],   // 시뮬 월드 목록(이름은 그대로)
   [/^(.+) 위에서 본 모습 · 눌러 시작 위치 고르기$/, (m) => `${m[1]} top view · tap to pick a start point`],
   [/^시작 위치: 고른 곳 \(x (-?[\d.]+) m, y (-?[\d.]+) m\) · 흰 고리 = 기본 시작 지점$/, (m) => `Start: picked point (x ${m[1]} m, y ${m[2]} m) · white ring = default start`],
+  [/^(.+? 곳)[이가] 온도가 높습니다 · (.+ °C)$/, (m) => `${joint(m[1])} are hot · ${heatVals(m[2])}`],
   [/^(.+?)[이가] 온도가 높습니다 · (\d+) °C$/, (m) => `${joint(m[1])} is hot · ${m[2]} °C`],
   [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`], [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`],
   [/^남은 직선 약 (\d+) m( · 다른 층 지점 더)?$/, (m) => `About ${m[1]} m left (straight)${m[2] ? ' · more points on another floor' : ''}`],
@@ -2139,7 +2150,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^라이다 3D · 높이별 색 (상자|점)( · 끌어서 돌리기, 휠·두 손가락 확대, 오른쪽 끌기·Shift\+끌기 옮기기)?$/, (m) => `Lidar 3D · height colors, ${m[1] === '상자' ? 'boxes' : 'points'}${m[2] ? ' · drag to rotate, wheel or two fingers to zoom, right-drag or Shift+drag to pan' : ''}`],
   [/^라이다로 그린 지도 · 위에서 본 그림(\(끌어서 옮기고 휠로 확대\))?$/, (m) => `Lidar map · top view${m[1] ? ' (drag to pan, wheel to zoom)' : ''}`],
   [/^(.+) 카메라$/, (m) => `${part(m[1])} camera`],
-  [/^관절 (위험|경고|주의)$/, (m) => `Joint ${part(m[1])}`],
+  [/^관절 (위험|경고|주의|과열로 멈춤)$/, (m) => `Joint ${part(m[1])}`],
   [/^(.+) · ([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · ${part(m[2])} · Task ${m[3]} / ${m[4]}`],
   [/^([^·]+) · 할 일 (\d+) \/ (\d+)$/, (m) => `${m[1]} · Tasks ${m[2]} / ${m[3]}`],
   [/^전체화면 안 됨\((.+)\) · 큰 칸으로 보입니다$/, (m) => `Full screen unavailable (${part(m[1])}) · shown in a large pane`],
