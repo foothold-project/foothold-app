@@ -1,14 +1,14 @@
 /** 시안 u6_3 · u6_4 · u6_5 만들기와 u15_1 시간 넘김 알림. 머리줄(이름 · 지도 · 로봇 · 걷기 모드 · 시간 칩 · 목록 / 노드 / 지도) · 가운데 · 왼쪽 · 오른쪽 «이 임무» 모두 시안 DOM.
  *  편집 상태 · 저장 · 저장 확인 · 충돌 · 휴지통 · 저장 기록은 지도 탭 편집 칸과 같은 훅(missions.tsx usePlanEdit) */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { Estimate, Mission, ScenarioWrite } from '../../../contracts/ts';
+import type { Estimate, Mission, Scenario, ScenarioWrite } from '../../../contracts/ts';
 import type { Robot, User } from '../fake';
 import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
 import { GAIT_MEASURED, Guess, SimMeasured, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
 import { IC, Ic, Why, dist } from './missionsu6';
-import { blockOf, EditMap, ListPane, MapSteps, NodePane, useDraftRoute, type Look } from './missionsu6edit';
+import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodePane, useDraftRoute, type Cand, type Look } from './missionsu6edit';
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
 import { KIND_NAME, robotKind } from '../fleetorder';
@@ -16,6 +16,7 @@ import { has3D } from './missionsu6map3d';
 
 
 type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
+  /** 조직 임무 목록(GET /scenarios) · 이 지도 할 일 후보를 모은다(W131) */ scens?: Scenario[] | null;
   /** 일정 칸 임무 이름(시나리오 목록에서 · ScheduleSlot.scenario_name 이 오면 그것) */ names: (id: string | null) => string | undefined;
   close: () => void; saved: (id: string) => void; rehearse: (id: string) => void };
 
@@ -29,29 +30,34 @@ export function MissionPlan(props: Props) {
     done={(x, m) => { setMsg(m); if (x) { props.saved(x.id); if (x.id !== cur) setCur(x.id); } }} />;
 }
 
-function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
+function Body({ id, floor, user, robots, cancel, places, p, jobs, at, scens, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
   const e = usePlanEdit('scenarios', id, user, cancel, (x, m) => done(x, m));
   const body = e.body as ScenarioWrite | null, ro = !!e.view || !e.editable;
   const { x, route, checking } = useDraftRoute(body, id, floor, places, cancel, at);
   const block = blockOf(body, route, checking);
   const pointHint = look === 'list' && body?.waypoints.length === 0;
   useEffect(() => { e.setBlock(block); }, [block]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const [sel, setSel] = useState<number | 'end' | null>(null), [adding, setAdding] = useState(false), [pending, setPending] = useState<Mission | null>(null), [last, setLast] = useState<number | null>(null);
+  const [sel, setSel] = useState<number | 'end' | null>(null), [adding, setAdding0] = useState(false), [ins, setIns] = useState<number | null>(null), [pending, setPending] = useState<Mission | null>(null), [last, setLast] = useState<number | null>(null);
   // 시안처럼 처음엔 첫 할 일을 골라 자세히를 보인다(한 번만)
   const first = useRef(true);
   useEffect(() => { if (first.current && body?.waypoints.length) { first.current = false; setSel(0); } }, [body]);   // eslint-disable-line react-hooks/exhaustive-deps
   const put = (b: ScenarioWrite) => {
     if (e.lock || ro || !body) return;
-    if (b.waypoints.length > body.waypoints.length) setLast(b.waypoints.length - 1); else setLast(null);
+    // 방금 넣은 것 = 처음 달라진 자리(사이에 끼워도 · W131)
+    if (b.waypoints.length > body.waypoints.length) { const k = b.waypoints.findIndex((w, i) => w !== body.waypoints[i]); setLast(k < 0 ? b.waypoints.length - 1 : k); } else setLast(null);
     e.setBody(b); e.setBad([]); e.setMsg(null);
   };
   const ed = body && { body, put, ro, jobs };
+  const setAdding = (b: boolean, k?: number) => { setAdding0(b); setIns(b ? k ?? null : null); };
+  // W131: 이 지도(층) 할 일 후보 · 목록 «새 할 일» · 노드 «노드 고르기» 가 같은 것. 고르면 k 자리에 끼우고 그 줄을 고른다
+  const cands = useMemo(() => candsOf(scens, route.floor, jobs, route), [scens, route.floor, jobs, route.v]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const putCand = (c: Cand, k: number) => { const w = candPoint(route, c); if (!w || !ed) return; insert(ed, k, w); setSel(k); setAdding(false); };
   const r = robots.find((y) => y.id === p.rid), g = p.gait, gName = MODES.find(([, v]) => v === g)?.[0];
   const place = route.place ?? places.find((y) => y.floor.id === floor);
   const seg = (v: Look, label: string, cls: string, d: React.ReactNode) => <button type="button" className={`${look === v ? 'on ' : ''}${cls}`} aria-pressed={look === v} data-look={v} onClick={() => setLook(v)}><Ic d={d} />{label}</button>;
   const nameBad = e.bad.find((b) => b.at === 'name');
   const pick = (i: number | null) => { setSel(i); };
-  const map = ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null}
+  const map = (top: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={adding ? ins : null}
     setPending={(m) => { setPending(m); setAdding(false); }} robot={r} />;
   return <section aria-label="임무 편집" data-plan>
     <div className="hdr">
@@ -72,12 +78,12 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, names, clo
     {!body ? <div className="pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', padding: '22px' }}>
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>
       : look === 'list' ? <>
-        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={(b) => { setAdding(b); setPending(null); }} />
-        <div className="map" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map}
-          {adding && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />지도를 누르면 그 자리에 할 일을 고릅니다</div>}</div></>
-      : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} setSel={(i) => { setSel(i); setLook('list'); }} pickJob={(m) => { setPending(m); setLook('map'); }}
+        <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={(b, k) => { setAdding(b, k); setPending(null); }} at={ins} cands={cands} putCand={putCand} />
+        <div className="map" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(true)}
+          {adding && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `지도를 누르면 ${ins}번 뒤에 할 일을 넣습니다` : '지도를 누르면 그 자리에 할 일을 고릅니다'}</div>}</div></>
+      : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel} cands={cands} putCand={putCand}
         mini={<div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still /></div>} />
-      : <div className="map" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px' }} aria-label="편집 지도">{map}
+      : <div className="map" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px' }} aria-label="편집 지도">{map(false)}
         <MapSteps e={ed!} route={route} pending={pending} />
         <div className="g dk" style={{ position: 'absolute', left: '50%', bottom: '20px', transform: 'translateX(-50%)', zIndex: 3, display: 'flex', gap: '18px', alignItems: 'center', padding: '10px 18px', borderRadius: '14px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }}>
           {has3D(route.v) ? <span className="row" style={{ gap: '4px' }} data-walk-hint><kbd className="u6-kbd">우클릭</kbd>&nbsp;이 자리에 할 일 · <kbd className="u6-kbd">WASD</kbd>&nbsp;걷기</span>
