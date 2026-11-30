@@ -273,7 +273,8 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     act(() => { push('r7', { location: ON_V1({ map_version_id: 'v0' }) } as never); }); await flush(); await flush();
     expect(text($('[data-u4-loc]'))).toBe('다시 맞추기'); expect(openBtn()!.title).toBe(ALIGN_STALE);   // W100: 판 바뀜 = 「다시 맞추기」 단추 하나(까닭은 마우스를 올리면)
     expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
-    expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).not.toBeNull();
+    expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).toBeNull();   // GATE 2e4e702c: 판 바뀜 = 그릴 지도 없음 → 4 잠금 · 「지도 없음」 글 없음
+    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBe('true');
     expect($('[data-u4-stageview]')).not.toBeNull();   // W100: 앞 · 뒤 한 단추는 지도 자세 없이도 늘(무대 시점만 바꿈)
     act(() => { push('r7', { location: ON_V1() } as never); }); await flush(); await flush();
     expect(text($('[data-u4-loc]'))).toBe('다시 맞추기'); expect($('[data-u4-map="v1"] #me')).not.toBeNull();

@@ -944,9 +944,10 @@ describe('서버 경유 카메라·라이다', () => {
 
   it('쌓는 지도는 0.5초에 한 번만 다시 그린다(그 사이 여러 장이 와도)', () => {
     let draws = 0;
-    const ctx = new Proxy({} as Record<string, unknown>, { set: () => true, get: (_, k) => k === 'putImageData' ? () => { draws++; }
+    // GATE 2e4e702c: 임무 중 지도 없음 = 작은 칸 라이다(그 칸도 그림) → 패널(data-sd-full) 칸의 그리기만 셈
+    const ctxOf = (el: HTMLCanvasElement) => new Proxy({} as Record<string, unknown>, { set: () => true, get: (_, k) => k === 'putImageData' ? () => { if (el.closest('[data-sd-full]')) draws++; }
       : k === 'createImageData' ? (a: number, b: number) => ({ width: a, height: b, data: new Uint8ClampedArray(a * b * 4) }) : () => {} });
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(ctx as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) { return ctxOf(this) as never; });
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(200); vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(100);
     mount('u-park', RUNNING); serve('r7'); click(row('Go2-7'));
     const lid = mediaSock('lidar');
