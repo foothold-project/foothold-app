@@ -21,7 +21,7 @@ export const LIFT_MAX = 44;
 // 경고 표시 = 머리 줄 「경고」 수와 같은 함수(GROUP · W15 C)
 const tone = (f: TileFacts): keyof typeof ST_COL => (GROUP['경고'](f) ? 'bad' : f.sim ? 'rest' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 // 층(floor_id) 없는 위치(실기 Point-LIO 켠 자리 원점 · 승인 지도와 안 맞춤)는 현장 지도에 그리지 않음 (app-lx 12:20 · 6912d5bd)
-const onFloor = (l: Location | null | undefined) => (l && l.floor_id != null ? l : null);
+const onFloor = (l: Parameters<typeof sitePose>[0]) => (l && l.floor_id != null ? l : null);
 const poseOf = (f: TileFacts) => sitePose(onFloor((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location)));
 
 /** 지도 보기 이름표 자리(화면 px): 고른 로봇 먼저 · 그다음 아래(가까운) 것부터 놓고, 앞서 놓은 칸과 닿으면 위로 민다(LIFT_MAX 까지).
