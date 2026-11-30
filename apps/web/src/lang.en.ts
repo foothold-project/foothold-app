@@ -197,6 +197,9 @@ export const EN: Record<string, string> = {
   '시뮬은 50 · 60 °C 를 처음 넘을 때만 알려, 기준을 올리면 알림이 빠지고 50 °C 아래로 내려도 효과가 없어 시뮬 보고를 고친 뒤 엽니다. 위험 단계는 화면 표시만 하고, 실기는 서버 온도 알림이 아직 없습니다.': 'The sim alerts only when it first passes 50 and 60 °C, so raising a level drops alerts and going below 50 °C has no effect. Editing opens once the sim report is fixed. Danger is shown on screen only, and physical robots have no server temperature alerts yet.',
   '한 번 알린 뒤에는 온도가 48 °C 아래로 내려가야 다시 알립니다(48 °C 는 고정 값).': 'After an alert, the temperature must drop below 48 °C before it can alert again (48 °C is fixed).',
   '저장만 됩니다. 아직 소리를 내는 곳이 없습니다.': 'Stored only. Nothing plays a sound yet.', '경고 · 위험 알림 소리': 'Sound for warning and danger alerts',
+  // 이상 감지 스위치(서버 45295c76 · JOINT_TEMP_SPIKE · JOINT_TEMP_OUTLIER) · 알림 제목
+  '급상승 알림': 'Sudden rise alert', '한 관절만 뜨거움 알림': 'One joint hot alert', '서버가 값을 받지 않아 저장하지 않았습니다.': 'Not saved: the server did not accept the value.',
+  '관절 온도 급상승': 'Joint temperature rising fast',
   // 로봇 추가 거절(pairing.tsx ADD_FAIL · 서버 단위 1 · 2)
   '출발점은 승인 지도의 지점이나 지도에서 찍은 자리로 바꿀 수 있습니다.': 'You can also start at a point on the approved map or a spot you click on the map.',
   '지도에서 찍기': 'Click on the map', '시작 자리 찍기': 'Click the start spot',
@@ -1523,9 +1526,9 @@ const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의
 const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른쪽 앞다리': 'Front-right', '왼쪽 뒷다리': 'Rear-left', '오른쪽 뒷다리': 'Rear-right', '앞 왼': 'Front-left', '앞 오른': 'Front-right', '뒤 왼': 'Rear-left', '뒤 오른': 'Rear-right' };
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
 const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
-const PART: Record<string, string> = { 고관절: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
+const PART: Record<string, string> = { 고관절: 'hip', 엉덩이: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
 /** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
-const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
+export const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
 
 /** 「 · 」 로 이은 글(맨 끝 규칙) */
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
@@ -1546,6 +1549,9 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 알림(u9_5) 이상 감지 문턱(settingsu9 spikeText · outlierText)
+  [/^(\d+) (분|초) 안에 (\d+) °C 이상 오르면$/, (m) => `Rises ${m[3]} °C or more within ${m[1]} ${m[2] === '분' ? 'min' : 's'}`],
+  [/^같은 다리 다른 관절보다 (\d+) °C 이상 높으면$/, (m) => `${m[1]} °C or more above the other joints on the same leg`],
   // 폰 연결 QR 남은 시간(u2_1 · phone-offer.tsx 한 글 마디)
   [/^(\d+:\d{2}) 후 만료 · 1회용$/, (m) => `Expires in ${m[1]} · one-time use`],
   // 중복 점검 확인 창(u9_8 · robotact dupText): 분 · 이 기기 시각 HH:MM

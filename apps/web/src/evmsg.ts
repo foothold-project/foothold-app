@@ -3,6 +3,7 @@
 // 시각 접두(HH:MM)는 쓰지 않는다(화면은 stamp 시각을 따로 보임). 조사 자리(subject · object_particle · with_particle)는 영어에서 빈 글.
 // 안전 문구(정지 · 잠금)는 뜻을 바꾸지 않고 옮긴다: «실제 정지 확인 아님» = «not a confirmed stop».
 import { batPct } from './fake';
+import { joint } from './lang.en';
 
 type Params = Record<string, string | number | boolean | null> | null | undefined;
 
@@ -10,6 +11,8 @@ export const EN_MSG: Record<string, string> = {
   DEMO_TEMP_CAUTION: '{robot} joint temperature caution · {temperature} °C.',
   DEMO_TEMP_WARNING: '{robot} joint temperature warning · {temperature} °C.',
   DEMO_PERSON_STOP: '{robot} stopped on person detection (demo).',
+  JOINT_TEMP_SPIKE: '{robot} {joint} joint temperature rose {delta} °C within {seconds} s · now {temperature} °C.',
+  JOINT_TEMP_OUTLIER: 'Only the {robot} {joint} joint is hot · {temperature} °C, {delta} °C above the other joints on the same leg.',
   CMD_DROPPED: 'Did not send the drive input because the {robot} connection check had not finished.',
   SIM_JOINT_HOT: '{robot} joint temperature reached {reason} during the rehearsal.',
   SIM_ROUTE_CONFLICT: '{robot} came within {distance} m of another robot on the rehearsal route.',
@@ -204,7 +207,7 @@ export const EN_MSG: Record<string, string> = {
 
 const KIND: Record<string, string> = { MAP_REVISION: 'map revision', MAP_ROLLBACK: 'map rollback', SCENARIO_ASSIGNMENT: 'scenario assignment', LEASE_REQUEST: 'lease' };
 const COMP: Record<string, string> = { NOT_CREATED: 'Nothing was created, so there is no robot to clean up.', REMOVED_OR_ABSENT: 'The previous-generation robot was removed or is already gone.' };
-const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'temperature'];   // 서버 NUMBER_PARAMS 와 같게 · `${k}_text`(실패 53: 온도가 빈 칸)
+const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'step', 'distance', 'temperature', 'delta', 'seconds'];   // 서버 NUMBER_PARAMS 와 같게 · `${k}_text`(실패 53: 온도가 빈 칸)
 
 /** 영어 사건 글. 코드를 모르거나 틀의 자리값을 채울 수 없으면 null(호출하는 곳은 서버 한국어 문장을 씀) */
 export function enMessage(code: string | null | undefined, params: Params): string | null {
@@ -220,6 +223,7 @@ export function enMessage(code: string | null | undefined, params: Params): stri
     subject: '', object_particle: '', with_particle: '',
   };
   for (const k of ['action', 'place', 'code', 'status']) v[k] = s(k, 'unknown');
+  v.joint = joint(s('joint', 'unknown'));   // 서버 JOINT_LABELS «오른쪽 앞다리 엉덩이» → «Front-right hip»
   v.reason = s('reason', 'none');   // 서버 «이유: 확인되지 않음» 은 화면에서 «이유 없음»(history sentence)
   for (const k of NUMS) v[k] = s(`${k}_text`, 'unknown');
   const charge = p.battery ?? (typeof p.battery_text === 'string' && p.battery_text.trim() ? Number(p.battery_text) : NaN);

@@ -11,6 +11,10 @@ import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { CLIP_NOTE, clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
+import { ANOM_400, outlierText, spikeText } from '../screens/settingsu9';
+import { enMessage } from '../evmsg';
+import { evText } from '../screens/history';
+import type { Event as Ev } from '../../../contracts/ts';
 import { PW_NO_SERVER, PW_RESET_DONE, SOUND_STORED, SettingsU9, resetFail, TEMP_EDIT, TEMP_LIMITS, TEMP_LOCKED, TEMP_REARM, TEMP_NO_SERVER, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, alertFail, tempCheck } from '../screens/settingsu9';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -152,6 +156,77 @@ describe('알림(u9_5) 화면', () => {
   it('새 글은 모두 영어 사전에 있다', () => {
     for (const k of [TEMP_LOCKED, TEMP_REARM, TEMP_ORDER, TEMP_ORDER_422, TEMP_RANGE_400, TEMP_LIMITS, TEMP_NO_SERVER, SOUND_STORED, '주의 시작 온도', '경고 시작 온도', '위험 시작 온도', '경고 · 위험 알림 소리'])
       expect(en(k), k).toMatch(/^[^가-힣]+$/);
+  });
+});
+
+describe('이상 감지 두 스위치(W42 · 서버 45295c76)', () => {
+  const ANOM = { ...NEW, joint_temp_spike_alert: true, joint_temp_spike_c: 12, joint_temp_spike_window_s: 90, joint_temp_outlier_alert: false, joint_temp_outlier_c: 20 };
+  const sw = (k: string) => $(`[data-u9-anom="${k}"]`);
+  const rows = () => [...box.querySelectorAll('.rw')].filter((r) => /급상승|한 관절만 뜨거움/.test(r.textContent ?? ''));
+  it('칸 없음(옛 서버): 두 줄 모두 「설정에서 변경할 수 없음」 · 스위치 없음', async () => {
+    serve(NEW);
+    await open(ADMIN);
+    expect(sw('joint_temp_spike_alert')).toBeNull();
+    expect(sw('joint_temp_outlier_alert')).toBeNull();
+    expect(rows().map((r) => r.querySelector('.r')!.textContent)).toEqual(['설정에서 변경할 수 없음', '설정에서 변경할 수 없음']);
+  });
+  it('칸 있음(총괄): 스위치 · 서버 문턱 글 · 누르면 그 칸만 PATCH · 「저장만」 글 없음', async () => {
+    let now: Record<string, unknown> = { ...ANOM };
+    serve(ANOM, (b) => ({ status: 200, body: (now = { ...now, ...b }) }));
+    await open(ADMIN);
+    expect(sw('joint_temp_spike_alert')!.getAttribute('aria-checked')).toBe('true');
+    expect(sw('joint_temp_outlier_alert')!.getAttribute('aria-checked')).toBe('false');
+    expect($('[data-u9-anom-rule="joint_temp_spike_alert"]')!.textContent).toBe('90 초 안에 12 °C 이상 오르면');
+    expect($('[data-u9-anom-rule="joint_temp_outlier_alert"]')!.textContent).toBe('같은 다리 다른 관절보다 20 °C 이상 높으면');
+    expect(rows().some((r) => r.textContent!.includes(SOUND_STORED))).toBe(false);
+    act(() => sw('joint_temp_spike_alert')!.click()); await flush();
+    act(() => sw('joint_temp_outlier_alert')!.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ joint_temp_spike_alert: false }, { joint_temp_outlier_alert: true }]);
+    expect(sw('joint_temp_spike_alert')!.getAttribute('aria-checked')).toBe('false');
+    expect(sw('joint_temp_outlier_alert')!.getAttribute('aria-checked')).toBe('true');
+  });
+  it('문턱 칸이 없으면 서버 기본 2 분 · 10 °C · 15 °C 로 글을 짓는다', async () => {
+    serve({ ...NEW, joint_temp_spike_alert: true, joint_temp_outlier_alert: true });
+    await open(ADMIN);
+    expect($('[data-u9-anom-rule="joint_temp_spike_alert"]')!.textContent).toBe('2 분 안에 10 °C 이상 오르면');
+    expect($('[data-u9-anom-rule="joint_temp_outlier_alert"]')!.textContent).toBe('같은 다리 다른 관절보다 15 °C 이상 높으면');
+  });
+  it('운영자: 스위치 잠김 · 「총괄만」 · 눌러도 PATCH 없음', async () => {
+    serve(ANOM);
+    await open(OP);
+    expect(sw('joint_temp_spike_alert')!.getAttribute('aria-disabled')).toBe('true');
+    expect($('[data-u9-anom-note="joint_temp_spike_alert"]')!.textContent).toBe(ONLY_ADMIN);
+    act(() => sw('joint_temp_spike_alert')!.click()); await flush();
+    act(() => { sw('joint_temp_outlier_alert')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); }); await flush();
+    expect(patches()).toHaveLength(0);
+  });
+  it('400 VALIDATION: 스위치 줄에 오류(온도 범위 글 아님) · 값은 그대로', async () => {
+    serve(ANOM, () => err(400, 'VALIDATION'));
+    await open(ADMIN);
+    act(() => sw('joint_temp_spike_alert')!.click()); await flush();
+    expect(patches().map((c) => c.body)).toEqual([{ joint_temp_spike_alert: false }]);
+    expect($('[data-u9-anom-note="joint_temp_spike_alert"]')!.textContent).toBe(ANOM_400);
+    expect(box.textContent).not.toContain(TEMP_RANGE_400);
+    expect(sw('joint_temp_spike_alert')!.getAttribute('aria-checked')).toBe('true');
+    expect($('[data-u9-anom-note="joint_temp_outlier_alert"]')).toBeNull();
+  });
+  it('영어: 새 글 · 문턱 글 · 알림 제목 한글 0', () => {
+    for (const k of [ANOM_400, spikeText(10, 120), spikeText(12, 90), outlierText(15), '급상승 알림', '한 관절만 뜨거움 알림', '관절 온도 급상승', '한 관절만 뜨거움', '급상승'])
+      expect(en(k), k).toMatch(/^[^가-힣]+$/);
+    expect(en(spikeText(10, 120))).toBe('Rises 10 °C or more within 2 min');
+  });
+  it('사건 두 코드: 영어는 message_code 글(관절 이름도 영어) · 한국어는 서버 글', () => {
+    const spike = { robot: 'K-03', joint: '오른쪽 앞다리 엉덩이', seconds: 120, seconds_text: '120', delta: 11, delta_text: '11', temperature: 58, temperature_text: '58' };
+    const out = { robot: 'K-03', joint: '왼쪽 뒷다리 종아리', temperature: 63, temperature_text: '63', delta: 16, delta_text: '16' };
+    expect(enMessage('JOINT_TEMP_SPIKE', spike)).toBe('K-03 Front-right hip joint temperature rose 11 °C within 120 s · now 58 °C.');
+    expect(enMessage('JOINT_TEMP_OUTLIER', out)).toBe('Only the K-03 Rear-left calf joint is hot · 63 °C, 16 °C above the other joints on the same leg.');
+    const ko = '10:05 K-03 오른쪽 앞다리 엉덩이 관절 온도가 120초 안에 11 °C 올랐습니다 · 지금 58 °C.';
+    const ev = { message: ko, message_code: 'JOINT_TEMP_SPIKE', message_params: spike } as unknown as Ev;
+    expect(evText(ev, 'en')).not.toMatch(/[가-힣]/);
+    expect(evText(ev, 'ko')).toContain('K-03 오른쪽 앞다리 엉덩이 관절 온도가 120초 안에 11 °C 올랐습니다');
+    const ev2 = { message: '10:05 K-03 왼쪽 뒷다리 종아리 관절만 뜨겁습니다 · 63 °C, 같은 다리 다른 관절보다 16 °C 높음.', message_code: 'JOINT_TEMP_OUTLIER', message_params: out } as unknown as Ev;
+    expect(evText(ev2, 'en')).not.toMatch(/[가-힣]/);
+    expect(evText(ev2, 'ko')).toContain('관절만 뜨겁습니다');
   });
 });
 
