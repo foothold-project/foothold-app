@@ -320,6 +320,70 @@ void clip_count() {
           "new session clears the window only");
 }
 
+// The agent's gait 'ame2' (Ame2Policy = START+DOWN) through the app socket: STARTED, then policy "ame2".
+void app_key_ame2() {
+    Rig r;
+    AppInput app(r.events, "tok");
+    std::uint64_t seq = 1000;
+    const auto send = [&](const std::string& body) {
+        seq = std::max<std::uint64_t>(seq + 1, r.time.time_since_epoch().count());   // seq = sender clock (ns)
+        const auto text = "{\"seq\":" + std::to_string(seq) + ",\"token\":\"tok\"," + body + "}";
+        check(!app.receive(r.time, text, 1), "app packet accepted: " + text);
+    };
+    const auto step = [&] {
+        r.time += 5ms;
+        r.state.stamp = r.time;
+        r.state.remote = {};
+        r.input.pose_stamp = r.input.frame_stamp = r.time;
+        app.apply(r.time, r.state);
+        r.runner.ame2_input(&r.input);
+        const auto phase = r.runner.phase();
+        const auto move = r.runner.move();
+        r.runner.tick(r.time, r.state);
+        return app.settle(r.time, phase, move, r.runner.phase(), r.runner.move(), r.runner.refusal(),
+                          r.runner.policy_name());
+    };
+    send("\"stop\":0,\"id\":1");   // a new runner starts locked: release first
+    step();
+    send("\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\",\"request_id\":\"g-1\"");
+    auto acks = step();
+    check(acks.size() == 1 && acks[0].result && std::string(acks[0].result) == "STARTED", "Ame2Policy STARTED");
+    for (int i = 0; i < 720; ++i) step();
+    check(r.runner.phase() == Phase::policy && r.runner.policy_kind() == PolicyKind::ame2, "app key walks AME-2");
+    send("\"vx\":0,\"vy\":0,\"wz\":0");
+    acks = step();
+    check(acks.size() == 1 && ack_json(acks[0]).find("\"policy\":\"ame2\"") != std::string::npos,
+          "ack policy ame2: " + (acks.empty() ? std::string() : ack_json(acks[0])));
+    // Without a map source the same key is refused with the reason.
+    Rig none;
+    none.feed = false;
+    AppInput app2(none.events, "tok");
+    check(!app2.receive(none.time, "{\"seq\":5,\"token\":\"tok\",\"stop\":0,\"id\":1}", 1), "release");
+    check(!app2.receive(none.time, "{\"seq\":6,\"token\":\"tok\",\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\","
+                                   "\"request_id\":\"g-2\"}", 1), "key");
+    none.time += 5ms;
+    none.state.stamp = none.time;
+    app2.apply(none.time, none.state);
+    none.runner.ame2_input(nullptr);
+    none.runner.tick(none.time, none.state);
+    acks = app2.settle(none.time, Phase::high, Move::dog_sit, none.runner.phase(), none.runner.move(),
+                       none.runner.refusal(), none.runner.policy_name());
+    check(acks.size() == 2 && ack_json(acks[1]).find("\"reason\":\"no_map_source\"") != std::string::npos,
+          "no source: IGNORED no_map_source: " + (acks.size() < 2 ? std::string() : ack_json(acks[1])));
+    // App STOP wins over Ame2Policy like StartPolicy.
+    Rig locked;
+    AppInput app3(locked.events, "tok");
+    check(!app3.receive(locked.time, "{\"seq\":5,\"token\":\"tok\",\"stop\":1,\"id\":1}", 1), "stop");
+    check(!app3.receive(locked.time, "{\"seq\":6,\"token\":\"tok\",\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\","
+                                     "\"request_id\":\"g-3\"}", 1), "key under stop");
+    locked.time += 5ms;
+    locked.state.stamp = locked.time;
+    app3.apply(locked.time, locked.state);
+    locked.runner.ame2_input(&locked.input);
+    locked.runner.tick(locked.time, locked.state);
+    check(locked.runner.phase() == Phase::high, "app STOP: Ame2Policy does not stand up");
+}
+
 // Review REVIEW-runnerame2-1201 C1 (R4 R5): the app STOP zeroes an app velocity and drops a picked goal.
 void app_stop_clears() {
     Rig r;
@@ -471,6 +535,7 @@ int main() {
     app_stop_clears();
     remote_first();
     faults();
+    app_key_ame2();
     app_ack();
     if (failures) {
         std::cerr << failures << " failures\n";

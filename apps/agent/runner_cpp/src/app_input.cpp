@@ -11,7 +11,7 @@ namespace foothold {
 namespace {
 // Same bits as runner.cpp (Unitree wireless_remote key bits).
 constexpr std::uint16_t r1 = 1 << 0, l1 = 1 << 1, r2 = 1 << 4, l2 = 1 << 5;
-constexpr std::uint16_t a = 1 << 8, b = 1 << 9, y = 1 << 11, start = 1 << 2, up = 1 << 12, right = 1 << 13, left = 1 << 15;
+constexpr std::uint16_t a = 1 << 8, b = 1 << 9, y = 1 << 11, start = 1 << 2, up = 1 << 12, right = 1 << 13, down = 1 << 14, left = 1 << 15;
 constexpr std::uint16_t damp_keys = l2 | b;
 
 struct KeyName {
@@ -23,12 +23,16 @@ constexpr KeyName key_table[]{
     {"R2+Y", r2 | y}, {"L1+A", l1 | a}, {"L2+B", damp_keys},
     {"START+LEFT", start | left}, {"START+RIGHT", start | right},  // factory handover (only when stopped)
     {"START+UP", start | up},  // policy start from high/damping: the same press as the remote (A7 11/29)
+    {"START+DOWN", start | down},  // AME-2: from high/damping like START+UP, from START when stopped (runner.cpp)
 };
+// Keys that stand the robot up into a policy: app STOP wins over them, and a STOP cancels their stand-up.
+constexpr bool policy_start(std::uint16_t keys) { return keys == (start | up) || keys == (start | down); }
 // App action -> key (apps/agent foothold_agent/go2_direct/actions.py LOWLEVEL).
 constexpr std::pair<const char*, const char*> action_table[]{
     {"Sit", "R1+B"}, {"RiseSit", "R1+B"}, {"StandDown", "L2+A"}, {"Stretch", "R2+A"},
     {"Hello", "R2+B"}, {"Heart", "R2+Y"}, {"Damp", "L2+B"}, {"Greet", "L1+A"},
     {"FreeWalk", "START+LEFT"}, {"ClassicWalk", "START+RIGHT"}, {"StartPolicy", "START+UP"},
+    {"Ame2Policy", "START+DOWN"},  // gait.py 'ame2'
 };
 
 constexpr unsigned f_seq = 1, f_key = 2, f_action = 4, f_request = 8, f_vx = 16, f_vy = 32, f_wz = 64, f_stop = 128, f_token = 256, f_id = 512,
@@ -288,14 +292,14 @@ void AppInput::apply(Tick now, LowState& state) {
         if (entry.packet.velocity || entry.packet.stop || entry.packet.goal) continue;
         if (!key || i != *key) entry.ignored = "busy";
         else if (remote_ && entry.packet.keys != damp_keys) entry.ignored = "remote";
-        else if (stop_ && entry.packet.keys == (start | up)) entry.ignored = "stopped";  // app STOP wins over app START
+        else if (stop_ && policy_start(entry.packet.keys)) entry.ignored = "stopped";  // app STOP wins over app START
         // A STOP accepted this tick also drops the batch's other keys (Codex r7): a START queued before a STOP and
         // its unlock must not stand up (SF-02), and a key next to a STOP that cancels an app stand-up must not be
         // acked STARTED by the cancel's own transition. Damp still goes.
         else if (stop_pressed && entry.packet.keys != damp_keys) entry.ignored = "stopped";
         else {
             state.remote.keys |= entry.packet.keys;
-            state.app_start = entry.packet.keys == (start | up);
+            state.app_start = policy_start(entry.packet.keys);
             state.app_key = true;
             entry.applied = true;
         }
