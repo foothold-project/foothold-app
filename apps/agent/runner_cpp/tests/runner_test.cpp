@@ -64,8 +64,17 @@ struct FakeRobot final : Robot {
         return true;
     }
     std::optional<std::uint32_t> sport_error_code() override { return sport_code; }
-    // CheckMode name: 'mcf' in factory, empty in low level.
-    std::optional<std::string> mode_name() override { return factory ? std::optional<std::string>("mcf") : std::string(); }
+    // CheckMode name: 'mcf' in factory, empty in low level. firmware_name: the phone app (or anything
+    // outside) selected a sport mode while START holds low level. name_fails: CheckMode error or timeout.
+    std::optional<std::string> firmware_name;
+    bool name_fails = false;
+    int name_calls = 0;
+    std::optional<std::string> mode_name() override {
+        ++name_calls;
+        if (name_fails) return std::nullopt;
+        if (firmware_name) return firmware_name;
+        return factory ? std::optional<std::string>("mcf") : std::string();
+    }
     void send(const Joints& q, float p, float d) override {
         require(!factory, "LowCmd and factory control overlapped");
         ++writes;
@@ -1305,5 +1314,66 @@ int main() {
         require(stuck.robot.gaits == 3 && count(stuck.events, Event::factory_gait_failed) == 1 &&
                     count(stuck.events, Event::factory_gait) == 0,
                 "free walk still in Classic (2010) must fail");
+    }
+    {
+        // mai 11/30 23:45 B: double control guard. Policy reads CheckMode about once a second.
+        const auto count = [](const Events& events, Event event) {
+            return std::count(events.seen.begin(), events.seen.end(), event);
+        };
+        // (d) CheckMode names 'mcf' during policy: no LowCmd from the tick that reads it, one event, no damping.
+        Rig taken(true);
+        taken.enter();
+        taken.wait(2500ms);
+        require(taken.robot.name_calls >= 2 && taken.robot.name_calls <= 4, "policy must read CheckMode about once a second");
+        taken.robot.firmware_name = "mcf";
+        bool silent = false;
+        for (int i = 0; i < 400 && count(taken.events, Event::firmware_took_over) == 0; ++i) {
+            const auto before = taken.robot.writes;
+            taken.tick();
+            silent = taken.robot.writes == before;
+        }
+        const auto writes = taken.robot.writes;
+        const auto damping = count(taken.events, Event::damping);
+        taken.wait(3s);
+        require(count(taken.events, Event::firmware_took_over) == 1 && silent && taken.robot.writes == writes &&
+                    count(taken.events, Event::damping) == damping && taken.runner.phase() == Phase::high,
+                "firmware takeover must stop LowCmd at once, once, without damping");
+        // A takeover during a factory move replay (also LowCmd) is the same.
+        Rig move(true);
+        move.enter();
+        move.tick(stretch);
+        move.robot.firmware_name = "mcf";
+        move.wait(1500ms);
+        require(count(move.events, Event::firmware_took_over) == 1 && move.runner.phase() == Phase::high,
+                "takeover during a move");
+        // (e) CheckMode errors or timeouts never stop the policy; only a run of failures is recorded.
+        Rig flaky(true);
+        flaky.enter();
+        flaky.robot.name_fails = true;
+        const auto before = flaky.robot.writes;
+        flaky.wait(5s);
+        require(flaky.runner.phase() == Phase::policy && flaky.robot.writes - before == 1000 &&
+                    count(flaky.events, Event::firmware_took_over) == 0 &&
+                    count(flaky.events, Event::mode_watch_failed) == 1,
+                "CheckMode failures must not stop LowCmd (one record per run of failures)");
+        flaky.robot.name_fails = false;
+        flaky.wait(2s);
+        flaky.robot.name_fails = true;
+        flaky.wait(4s);
+        require(count(flaky.events, Event::mode_watch_failed) == 2 && flaky.runner.phase() == Phase::policy,
+                "a new run of failures is recorded again");
+        // A CheckMode still in flight never blocks a handover: the return waits for it, then proceeds.
+        Rig busy(true);
+        busy.enter();
+        busy.modes.delayed_call = ModeCall::watch_low;
+        busy.wait(1500ms);
+        busy.tick(classic);
+        require(busy.runner.phase() == Phase::sitting, "handover with a CheckMode in flight");
+        busy.wait(2500ms);
+        busy.modes.delayed_call.reset();
+        busy.wait(8s);
+        require(busy.robot.factory && busy.runner.phase() == Phase::high &&
+                    count(busy.events, Event::factory_gait) == 1 && count(busy.events, Event::firmware_took_over) == 0,
+                "handover after a CheckMode in flight");
     }
 }

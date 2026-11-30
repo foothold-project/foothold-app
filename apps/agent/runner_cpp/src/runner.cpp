@@ -74,6 +74,11 @@ constexpr std::uint32_t classic_error_code = 2010;
 constexpr auto gait_confirm_window = std::chrono::seconds(2);
 constexpr auto gait_confirm_step = std::chrono::milliseconds(200);
 constexpr int gait_attempts = 3;
+// Double control guard (mai 11/30 23:45): while START walks, CheckMode is read about once a second on the
+// mode worker (never on the 200 Hz control thread). One second matches the CheckMode RPC timeout (1 s in
+// unitree_robot.cpp), so at most one call is in flight and a takeover is seen within about 2 s.
+constexpr auto watch_period = std::chrono::seconds(1);
+constexpr int watch_failures_logged = 3;   // a run this long records MODE_WATCH_FAILED once
 constexpr double dog_settle = .5;     // last rise row -> default_pose
 constexpr double dog_gain_ramp = 1.;  // transition gains -> policy gains, as at the end of stand-up
 
@@ -177,6 +182,7 @@ const char* mode_name(ModeCall call) {
     case ModeCall::recovery_stand: return "recovery_stand";
     case ModeCall::select_gait: return "select_gait";
     case ModeCall::confirm_gait: return "confirm_gait";
+    case ModeCall::watch_low: return "watch_low";
     }
     return "unknown";
 }
@@ -221,6 +227,8 @@ const char* event_name(Event event) {
     case Event::app_start_cancelled: return "APP_START_CANCELLED";
     case Event::map_switch: return "MAP_SWITCH";
     case Event::factory_gait_failed: return "FACTORY_GAIT_FAILED";
+    case Event::firmware_took_over: return "FIRMWARE_TOOK_OVER";
+    case Event::mode_watch_failed: return "MODE_WATCH_FAILED";
     }
     return "UNKNOWN";
 }
@@ -275,6 +283,11 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
         result.succeeded = gait_confirmed(request.gait, robot.sport_error_code(),
                                           request.gait == Gait::free_walk ? robot.mode_name() : std::nullopt);
         break;
+    case ModeCall::watch_low: {
+        const auto name = robot.mode_name();
+        result.mode = !name ? RobotMode::unknown : name->empty() ? RobotMode::low : RobotMode::factory;
+        break;
+    }
     }
     result.duration_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - started).count();
@@ -384,6 +397,8 @@ void Runner::start(Tick now, const Joints& q, const Vec3& grav) {
 }
 
 std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) {
+    // A guard CheckMode in flight is drained only by watch_firmware: other calls wait for it.
+    if (mode_pending_ == ModeCall::watch_low) return std::nullopt;
     if (!mode_pending_) {
         modes_->submit({call, gait});
         mode_pending_ = call;
@@ -395,6 +410,48 @@ std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) 
         observer_.event(now, Event::mode_rpc, {mode_name(call), result->duration_ms});
     }
     return result;
+}
+
+// Double control guard (mai 11/30 23:45). If something outside (the phone app, a factory remote key) selects a
+// sport mode while START drives the body, CheckMode names it. Stop LowCmd at once and leave the body to the
+// firmware: no damping, no taking low level back. A failed or timed-out CheckMode proves nothing and only a run
+// of failures is recorded. Returns true when the firmware took over on this tick.
+bool Runner::watch_firmware(Tick now) {
+    if (!options_.live) return false;
+    if (mode_pending_ == ModeCall::watch_low) {
+        const auto result = modes_->poll();
+        if (!result) return false;
+        mode_pending_.reset();
+        if (result->mode == RobotMode::unknown) {
+            if (++watch_failures_ == watch_failures_logged)
+                observer_.event(now, Event::mode_watch_failed, {nullptr, double(watch_failures_)});
+            return false;
+        }
+        watch_failures_ = 0;
+        // Only phases where START commands the body. While acquiring, returning or recovering the runner
+        // itself moves between modes and a late result says nothing new.
+        const bool driving = phase_ == Phase::folding || phase_ == Phase::standing || phase_ == Phase::policy ||
+                             phase_ == Phase::sitting || phase_ == Phase::dog_sitting || phase_ == Phase::moving ||
+                             phase_ == Phase::damping;
+        if (result->mode != RobotMode::factory || !driving) return false;
+        observer_.event(now, Event::firmware_took_over, {phase_name(phase_)});
+        pending_sample_.reset();
+        app_started_ = false;
+        app_cancel_on_low_ = false;
+        return_after_sit_ = false;
+        gait_ = Gait::none;
+        fall_recovery_ = false;
+        stale_since_.reset();
+        fall_since_.reset();
+        phase_ = Phase::high;
+        return true;
+    }
+    const bool walking = phase_ == Phase::policy || phase_ == Phase::dog_sitting || phase_ == Phase::moving;
+    if (mode_pending_ || !walking || now < next_watch_) return false;
+    modes_->submit({ModeCall::watch_low});
+    mode_pending_ = ModeCall::watch_low;
+    next_watch_ = now + watch_period;
+    return false;
 }
 
 void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
@@ -780,6 +837,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // The worker may finish after a safety transition. Drain that result without
     // applying it before submitting work from a new policy session.
     if (!pending_sample_) collect(now);
+    if (watch_firmware(now)) return;
 
     if (phase_ == Phase::returning) {
         advance_return(now);

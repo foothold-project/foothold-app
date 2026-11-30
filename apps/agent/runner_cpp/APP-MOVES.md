@@ -2,7 +2,7 @@
 > 작성: Claude 세션 (오흥재 지시, app-lx) · 2026-11-26
 > 근거: 팀장 11/26 08:01 「저수준 열」 · 10:17 Greet · 10:49 「리모컨 · 앱 · 키보드 · 음성이 순정이든 START 든 같게」 · 넘김은 멈춘 뒤 (조정 세션 11/26) · 실행기 `src/app_input.cpp` `src/app_socket.cpp` `src/runner.cpp` · 연결 프로그램 `foothold_agent/go2_direct/runner_link.py` `sink.py` `feedback.py` `actions.py`
 > 요지: 같은 기기 127.0.0.1 UDP. 앱 동작 하나 = 리모컨 키 한 번, 화면 조종 = 막대 대신 속도 (0.3 초 끊기면 0). 리모컨이 늘 우선. 실행기가 묶음마다 응답해 연결 프로그램이 STARTED · IGNORED 를 정직하게 보고
-> 상태: 양쪽 코드 · 가짜 로봇 · 가짜 소켓 시험 통과 (feat/start-input-1126-app-lx). 실기 0 회 · Jetson 설정 안 바꿈. 포트 값과 자동 시작 넣기는 팀장 결정 · 11/30 23:15 팀장: 앱 STOP 중에도 손에 쥔 리모컨 막대가 이긴다 (실행기 코드 · 시험만, 실기 미확인)
+> 상태: 양쪽 코드 · 가짜 로봇 · 가짜 소켓 시험 통과 (feat/start-input-1126-app-lx). 실기 0 회 · Jetson 설정 안 바꿈. 포트 값과 자동 시작 넣기는 팀장 결정 · 11/30 23:15 팀장: 앱 STOP 중에도 손에 쥔 리모컨 막대가 이긴다 (실행기 코드 · 시험만, 실기 미확인) · 11/30 23:45 mai: 순정 걸음 확인 · 이중 제어 감시 (실행기 시험만, 실기 미확인)
 
 # 앱 동작 → START 실행기
 
@@ -90,6 +90,10 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 아니면 무시하고 `HANDOVER_REFUSED {not_stopped}` 를 남기며 정책은 계속 돈다. 누른 채 기다려도 넘기지 않는다 (떼고 다시 눌러야). 감쇠 중 넘김 · L2+B · 넘어짐 처리는 그대로.
 
 넘김 끝의 걸음 선택은 펌웨어 상태로 확인한다 (mai 11/30 23:45). FreeWalk · ClassicWalk 답이 0 이어도 2 초 안에 Classic 은 SportModeState `error_code` 2010, free walk 는 2010 이 아니면서 CheckMode 이름 `mcf` 가 보여야 `FACTORY_GAIT` 이다. 세 번 다 안 되면 `FACTORY_GAIT_FAILED {classic|free_walk, 시도 수}` 를 내고 phase 는 `high` 로 돌아간다. 키 응답 (`STARTED`) 은 엎드리기가 시작된 것만 뜻하므로, 연결 프로그램과 화면은 넘김 결과를 이 두 사건 중 무엇이 왔는지로 판단한다 (실행기 표준 출력 `{"code":...}` 과 trace).
+
+## 이중 제어 감시 (mai 11/30 23:45)
+
+START 정책과 순정 동작 재생 중 실행기는 CheckMode 를 약 1 초마다 모드 일꾼에서 읽는다. 이름이 비지 않으면 (순정 폰 앱 등 밖에서 `mcf` 를 다시 고름) 그 틱부터 LowCmd 를 멈추고 `FIRMWARE_TOOK_OVER {phase}` 를 남기며 phase 는 `high` 가 된다. 실행기는 힘을 빼거나 저수준을 되찾지 않는다. 연결 프로그램과 화면은 이 사건 또는 응답 `phase` 가 `policy` 에서 `high` 로 바뀐 것을 보고 «순정이 몸을 가져감» 으로 알린다. 같은 `high` 라도 직전 사건이 `FACTORY_GAIT` · `MODE_HIGH` 이면 실행기가 스스로 넘긴 것이다. CheckMode 실패 · 시간 초과로는 멈추지 않고, 세 번 이어지면 `MODE_WATCH_FAILED` 를 한 번 남긴다.
 
 ## 시험 (실기 전, 실행한 것)
 

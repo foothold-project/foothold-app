@@ -160,7 +160,9 @@ std::optional<std::uint32_t> UnitreeRobot::sport_error_code() {
 std::optional<std::string> UnitreeRobot::mode_name() {
     if (!impl_->switcher) return std::nullopt;
     std::string form, name;
-    if (impl_->switcher->CheckMode(form, name) != 0) return std::nullopt;
+    if (impl_->switcher->CheckMode(form, name) != 0) return std::nullopt;  // proves nothing: LowCmd goes on
+    // The firmware sport mode is on: never mix LowCmd into a body it holds (mai 11/30 23:45).
+    if (!name.empty()) impl_->owned.store(false, std::memory_order_release);
     return name;
 }
 void UnitreeRobot::send(const Joints& q, float kp, float kd) { send_ff(q, Joints{}, Joints{}, kp, kd, kp); }
