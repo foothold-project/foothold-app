@@ -1,0 +1,93 @@
+{
+  "$id": "fh-app/1/RunWaypointRevisited",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "이전 지점 (팀장 18:59 · OWNER-1859): 화면 · 폰이 resume_from 으로 지금 지점보다 앞 지점을 골라, 이 지점을\n다시 한다. 서버는 이 지점의 RunStep 을 PENDING 으로 되돌린다 (앞 기록은 사건 표에 그대로). 사진 단계가 있는\n지점은 에이전트가 되돌아가지 않는다 (사진 자리가 실행 · 지점 · 단계에 하나뿐).",
+  "properties": {
+    "agent_instance_id": {
+      "format": "uuid",
+      "title": "Agent Instance Id",
+      "type": "string"
+    },
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Idx",
+      "type": "integer"
+    },
+    "map_version_id": {
+      "format": "uuid",
+      "title": "Map Version Id",
+      "type": "string"
+    },
+    "mission_id": {
+      "format": "uuid",
+      "title": "Mission Id",
+      "type": "string"
+    },
+    "mission_name": {
+      "title": "Mission Name",
+      "type": "string"
+    },
+    "mission_version": {
+      "minimum": 1,
+      "title": "Mission Version",
+      "type": "integer"
+    },
+    "monotonic_s": {
+      "minimum": 0,
+      "title": "Monotonic S",
+      "type": "number"
+    },
+    "reason": {
+      "const": "OPERATOR_SELECTED",
+      "title": "Reason",
+      "type": "string"
+    },
+    "report_seq": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "title": "Report Seq",
+      "type": "integer"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "waypoint_ref": {
+      "anyOf": [
+        {
+          "maxLength": 128,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Waypoint Ref"
+    }
+  },
+  "required": [
+    "run_id",
+    "idx",
+    "waypoint_ref",
+    "mission_id",
+    "mission_version",
+    "mission_name",
+    "floor_id",
+    "map_version_id",
+    "reason",
+    "agent_instance_id",
+    "report_seq",
+    "monotonic_s"
+  ],
+  "title": "RunWaypointRevisited",
+  "type": "object"
+}

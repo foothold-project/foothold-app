@@ -4077,6 +4077,21 @@ export interface RunWaypointRecorded {
   results: RunDisplayResults | RunExecutedResults;
 }
 
+export interface RunWaypointRevisited {
+  run_id: string;
+  idx: number;
+  waypoint_ref: string | null;
+  mission_id: string;
+  mission_version: number;
+  mission_name: string;
+  floor_id: string;
+  map_version_id: string;
+  reason: "OPERATOR_SELECTED";
+  agent_instance_id: string;
+  report_seq: number;
+  monotonic_s: number;
+}
+
 export interface RunWaypointSkipped {
   run_id: string;
   idx: number;

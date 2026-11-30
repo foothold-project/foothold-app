@@ -348,7 +348,8 @@ class ScenarioRun:
         target = f.get('resume_from')
         if target is None:
             target = c['step'] + (c.get('manual') == c['step'] and not c['ending'])
-        elif c['ending'] or not c['step'] <= target <= c['progress']['total']:
+        elif c['ending'] or not 0 <= target <= c['progress']['total'] or (
+                target < c['step'] and self._photo_between(target)):
             return 'RESUME_REJECTED', None
         token = secrets.token_urlsafe(32)
         c['token_hash'] = hashlib.sha256(token.encode()).digest()
@@ -356,6 +357,8 @@ class ScenarioRun:
         self._promote(peer)
         if target > c['step']:
             self._skip_to(target)
+        elif target < c['step']:
+            self._back_to(target)
         elif self.execution is not None:
             c.pop('manual', None)
             if self.performer is not None:
@@ -462,6 +465,38 @@ class ScenarioRun:
             self._goal()
         else:
             self._halt('COMPLETED', hold=True)
+
+    def _photo_between(self, target):
+        """이전 지점 (팀장 18:59): a waypoint from target up to the current one (the current one too once its steps
+        started) with a PHOTO step is not done again. The server keeps one photo per run · waypoint · step, so a
+        second photo would be refused and the run would fail."""
+        c = self.current
+        goals = c['plan']['segments'][0]['goals']
+        last = c['step'] + (self.execution is not None)
+        return any(step.get('action') == 'PHOTO' for goal in goals[target:last]
+                   for step in (goal.get('mission_steps') or ()))
+
+    def _back_to(self, target):
+        """이전 지점 (팀장 18:59 · OWNER-1859): record waypoints target..step-1 as revisited and go to target; the
+        run then does each of them again in order."""
+        c, s = self.current, self.hub.session
+        goals = c['plan']['segments'][0]['goals']
+        for idx in range(target, c['step']):
+            goal = goals[idx]
+            data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
+            data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
+                        map_version_id=c['request']['map_version_id'], reason='OPERATOR_SELECTED')
+            self._event('RUN_WAYPOINT_REVISITED', data)
+            if not self.active or self.storage_failed:
+                return
+        if self.performer is not None:
+            self.performer.interrupt()
+        self.execution = self.performer = None
+        c.pop('manual', None)
+        c.pop('manual_pose', None)
+        c['progress']['done'] = target
+        c['step'] = s.run['step'] = target
+        self._goal()
 
     def _arrived_pose(self, binding, goal, proof):
         """The current arrival condition: fresh measured pose for this binding, same floor and map, 0.5 m."""

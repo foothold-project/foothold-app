@@ -1367,8 +1367,9 @@ class ScreenRunControl(ScreenRobot):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
-    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
-    # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
+    # 재개 지점 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지점 수 이하
+    # (지점 수 = 남은 지점을 모두 건너뜀). 지금 지점보다 앞이면 이전 지점 (팀장 18:59 · OWNER-1859): 그 지점부터 다시
+    # 한다 (사건 RUN_WAYPOINT_REVISITED). 사진 단계가 있는 지점 · 복귀 중 · 끝 자리로 가는 중에는 되돌아가지 않는다 (RESUME_REJECTED). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
     # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
     resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
 
@@ -1690,14 +1691,16 @@ class AgentEvent(AgentInput):
             raise ValueError('report identity and monotonic time must be supplied together')
         if self.code in DEMO_INCIDENT_CODES and (len(identity) != 3 or 'run_id' not in self.data):
             raise ValueError('demo incidents require durable run identity')
-        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+        if self.code in ('RUN_STARTED', 'RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED',
+                         'RUN_WAYPOINT_REVISITED'):
             if len(identity) != 3:
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
-        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+        if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
-                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped}[self.code].model_validate(self.data)
+                       'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped,
+                       'RUN_WAYPOINT_REVISITED': RunWaypointRevisited}[self.code].model_validate(self.data)
             if (payload.agent_instance_id != self.agent_instance_id
                     or payload.report_seq != self.report_seq
                     or payload.monotonic_s != self.monotonic_s):
@@ -2342,7 +2345,7 @@ class AgentRunControl(Contract):
     run_id: UUID
     screen_id: UUID
     op: RunControlOp
-    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24): resume 때만. 다시 갈 지점 순번 (0 부터). 지금 지점 이상, 지점 수 이하
+    # ScreenRunControl.resume_from 그대로 (팀장 11/28 19:24 · 이전 지점 18:59): resume 때만. 다시 갈 지점 순번 (0 부터). 지점 수 이하
     # (지점 수 = 남은 지점을 모두 건너뜀). 없으면 에이전트가 정한다: 사람이 조종하는 동안 지금 지점의 도착
     # 조건이 맞았으면 그다음 지점, 아니면 지금 지점. 건너뛴 지점은 사건 RUN_WAYPOINT_SKIPPED 로 남는다.
     resume_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
@@ -3422,6 +3425,24 @@ class RunWaypointArrived(Contract):
     floor_id: UUID
     map_version_id: UUID
     pose: AgentPose
+    agent_instance_id: UUID
+    report_seq: Sequence
+    monotonic_s: float = Field(ge=0, strict=True)
+
+
+class RunWaypointRevisited(Contract):
+    """이전 지점 (팀장 18:59 · OWNER-1859): 화면 · 폰이 resume_from 으로 지금 지점보다 앞 지점을 골라, 이 지점을
+    다시 한다. 서버는 이 지점의 RunStep 을 PENDING 으로 되돌린다 (앞 기록은 사건 표에 그대로). 사진 단계가 있는
+    지점은 에이전트가 되돌아가지 않는다 (사진 자리가 실행 · 지점 · 단계에 하나뿐)."""
+    run_id: UUID
+    idx: int = Field(ge=0, le=199, strict=True)
+    waypoint_ref: str | None = Field(min_length=1, max_length=128)
+    mission_id: UUID
+    mission_version: int = Field(ge=1, strict=True)
+    mission_name: str
+    floor_id: UUID
+    map_version_id: UUID
+    reason: Literal['OPERATOR_SELECTED']
     agent_instance_id: UUID
     report_seq: Sequence
     monotonic_s: float = Field(ge=0, strict=True)
@@ -4766,7 +4787,8 @@ TOP.update(ScreenMessage=ScreenMessage, AgentMessage=AgentMessage, PhoneMessage=
            ServerAgentMessage=ServerAgentMessage)
 REQUEST_MODELS.update({PhoneHello, PhoneLease, PhoneRespond, PhoneCommand, PhoneUnlock, PhonePing, PhoneMessage, PhoneEnvelope})
 REQUEST_MODELS.update({PhoneRunStart, PhoneRunControl, PhoneRunConfirm})
-REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped})
+REQUEST_MODELS.update({RunStarted, ProvenRunStarted, ExecutableRunStarted, RunWaypointArrived, RunWaypointRecorded, RunWaypointSkipped,
+                       RunWaypointRevisited})
 REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenUnlock, ScreenPing,
                        AgentHello, AgentState, AgentPing, AgentEvent, AgentRunUpdate, AgentCmdAck, AgentMedia, ScreenMessage, AgentMessage})
 # Nested input models must have the same mode as their enclosing input union.

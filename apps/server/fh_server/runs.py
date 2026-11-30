@@ -510,9 +510,10 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
                 if tier[0] in seen or 'DEMO_TEMP_WARNING' in seen:
                     return
             msg = msg.model_copy(update={'code': tier[0], 'severity': tier[1]})
-        if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED'):
+        if msg.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             body = {'RUN_WAYPOINT_ARRIVED': C.RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': C.RunWaypointRecorded,
-                    'RUN_WAYPOINT_SKIPPED': C.RunWaypointSkipped}[msg.code].model_validate(msg.data)
+                    'RUN_WAYPOINT_SKIPPED': C.RunWaypointSkipped,
+                    'RUN_WAYPOINT_REVISITED': C.RunWaypointRevisited}[msg.code].model_validate(msg.data)
             if run is None or run.status in TERMINAL:
                 raise ReportRejected('RUN_REPORT_STATE')
             step = db.get(RunStep, (run.id, body.idx))
@@ -526,6 +527,10 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
             if msg.code == 'RUN_WAYPOINT_ARRIVED':
                 if step.status == 'PENDING':
                     step.status, step.arrived_at = 'ARRIVED', received
+            elif msg.code == 'RUN_WAYPOINT_REVISITED':
+                # 이전 지점 (팀장 18:59): the person sent the run back here; it will be reached and recorded again.
+                # The earlier record stays in the event table (RUN_WAYPOINT_RECORDED rows).
+                step.status, step.arrived_at, step.done_at, step.results = 'PENDING', None, None, None
             elif msg.code == 'RUN_WAYPOINT_SKIPPED':
                 # Resume went past it (reached by hand, or chosen on the screen); its mission steps did not run.
                 if step.status in ('DONE', 'FAILED'):
