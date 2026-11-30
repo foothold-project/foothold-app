@@ -7,7 +7,7 @@ POLICY_STALE 로 거절. 규칙: 그런 STOP 은 0 으로 서기만 하고 잠�
 """
 import pytest
 
-from foothold_agent.safety.lock_log import HOLD_CAUSES, SERVER_CAUSES, STALE_CAUSES
+from foothold_agent.safety.lock_log import HOLD_CAUSES, SERVER_CAUSES, STALE_CAUSES, TAKEN_CAUSES
 from test_link_session import Harness, F, N, zero
 import test_server_teleop_relay as relay
 from test_go2_server_drive import rig as drive_rig
@@ -18,6 +18,8 @@ STALE = sorted(STALE_CAUSES)
 def test_stale_causes_are_server_causes_and_not_handovers():
     assert STALE_CAUSES == {'agent_policy_stale', 'screen_policy_stale'}
     assert STALE_CAUSES <= SERVER_CAUSES and not STALE_CAUSES & HOLD_CAUSES
+    # 빼앗김 (잠금) 은 서버가 보내는 이름이고, 넘김 · 늦음과 겹치지 않는다 (mai 12/01 02:15)
+    assert TAKEN_CAUSES <= SERVER_CAUSES and not TAKEN_CAUSES & (HOLD_CAUSES | STALE_CAUSES)
 
 
 # link.session (실기 go2_direct 와 서버 길 공통)

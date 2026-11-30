@@ -7,7 +7,7 @@ schedule start, a resume or a handover, even one that arrived after the RUN leas
 import pytest
 
 from test_scenario_run import r, uid, start, pause, resume  # noqa: F401  (fixture reuse)
-from test_run_relay import cloud, free_phone, send_run, wait_moving  # noqa: F401
+from test_run_relay import cloud, free_phone, send_run, server_control, wait_moving  # noqa: F401
 from foothold_agent.executor.scenario_run import ServerRelay
 
 
@@ -160,6 +160,39 @@ def test_real_hub_stale_revoke_only_stands(cloud, cause):
     real_hub(r)
     server_handover(r, cause, 1)
     assert not latched(r) and r.observer._state()['stop_ref'] == 1
+
+
+# 시뮬 폰 허브 길 (mai 12/01 02:15 「시뮬도 빼앗김이면 잠금」): 서버 relay 가 허브를 쥔 시뮬에서
+# 사람이 가져간 회수 (담당 변경 · 삭제 · 권한 거둠) 와 사람 STOP 은 잠근다. 늦음 (권한 확인 늦음) 은 서기만.
+# screen_auth_revoked (로그인 만료와 섞임) 는 시뮬에서 지금처럼 서기: test_sim_boot_unlatched.
+
+def sim_relay_driving(r):
+    free_phone(r)
+    server_control(r)
+    assert r.hub.simulation is True and isinstance(r.hub.owner, ServerRelay) and not latched(r)
+
+
+@pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])
+def test_sim_hub_lease_taken_away_latches(cloud, cause):
+    r = cloud
+    sim_relay_driving(r)
+    server_handover(r, cause, 1)
+    assert latched(r) and r.hub.owner is None
+
+
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale'])
+def test_sim_hub_stale_revoke_only_stands(cloud, cause):
+    r = cloud
+    sim_relay_driving(r)
+    server_handover(r, cause, 1)
+    assert not latched(r) and r.hub.owner is None and r.observer._state()['stop_ref'] == 1
+
+
+def test_sim_hub_persons_stop_latches(cloud):
+    r = cloud
+    sim_relay_driving(r)
+    r.observer.receive({'t': 'stop', 'by_user_id': r.user, 'stop_ref': 1, 'cause': 'user_stop'})
+    assert latched(r)
 
 def test_a_fault_stands_a_simulation_robot_without_a_latch(r):
     start(r)
