@@ -12,6 +12,7 @@ import { MissionSite3D, siteBoard } from './u1site3d';
 import type { Tone } from '../fake';
 import { MapImage } from '../mapframe';
 import { useLive } from '../rt';
+import { useLang } from '../lang';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 /** 끝나지 않은 실행이 있으면 임무 화면 */
@@ -55,6 +56,8 @@ export const jobKind = (w: ScenarioWaypoint | undefined, jobs: Record<string, Jo
   return a in JOB_WORD ? a : null;
 };
 const kindLabel = (k: JobKind) => JOB_WORD[k];
+/** 영어 화면의 할 일 말: 사전 키 「기록」 이 탭 이름 History 로 바뀌어 이 말 마디는 translate="no" 로 두고 여기서 고른다 */
+const JOB_WORD_EN: Record<JobKind, string> = { PHOTO: 'photo', WAIT: 'wait', OPERATOR_CONFIRM: 'person check', SENSOR_LOG: 'log' };
 /** 남은 거리 m(W89): 로봇 위치 → 지금 지점(next) · 그 뒤 남은 지점까지 이은 곧은 거리(left). 로봇이 지금 지점과 다른 판이거나 위치가 없으면 null.
  *  남은 지점 가운데 다른 판(층)이 있으면 left 는 그 앞까지가 아니라 null(층 사이 거리를 모름) */
 export function leftOf(pose: Location | null | undefined, wps: readonly ScenarioWaypoint[], step: number): { next: number; left: number | null } | null {
@@ -120,11 +123,12 @@ const PAUSE_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" styl
  *  할 일 말 · 거리는 자료가 있을 때만(지점 임무 · 같은 판 로봇 위치) */
 export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string; pose?: Location | null }) {
   const { done, total } = run.progress, at = Math.min(run.step + 1, total), w = m?.wps[run.step], wp = w?.name || '', paused = run.status === 'PAUSED';
-  const k = jobKind(w, m?.jobs), what = [wp, k ? kindLabel(k) : ''].filter(Boolean).join(' '), far = m ? leftOf(pose, m.wps, run.step) : null;
+  const k = jobKind(w, m?.jobs), far = m ? leftOf(pose, m.wps, run.step) : null, en = useLang() === 'en';
   const line: ReactNode = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
     : !total ? missionChip(run).text
-    : paused ? <>{PAUSE_IC}{'\u00a0'}{`${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
-    : <>{`${at} / ${total}`}{what ? ` \u00a0${what}` : ''}{far?.left != null && <span className="mu"> · {meters(far.left)} 남음</span>}</>;
+    : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
+    // 글 마디를 나눠 둔다(영어 사전이 마디마다 바꿈): 번호 · 지점 이름(서버 값) · 할 일 말(translate="no" · 위 JOB_WORD_EN · 앞 빈칸은 \u00a0: 줄이 inline-flex 라 마디 앞 보통 빈칸이 사라짐) · 꼬리
+    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? JOB_WORD_EN[k] : kindLabel(k)}`}</span>}{far?.left != null && <span className="mu">{` · ${meters(far.left)} 남음`}</span>}</>;
   return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={`예정 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 
@@ -231,7 +235,7 @@ export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
   const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000), n = m.wps.length;
   const ks = new Set(m.wps.map((w) => jobKind(w, m.jobs))), k = ks.size === 1 ? [...ks][0] : null;
   return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={n} done={0}
-    line={<>{`${k ? kindLabel(k) : '지점'} ${n} 곳`}<span className="mu"> · 약 {mins} 분</span></>} dots={dots} />;
+    line={<>{`${k ? kindLabel(k) : '지점'} ${n} 곳`}<span className="mu">{` · 약 ${mins} 분`}</span></>} dots={dots} />;
 }
 
 /** 지난 일 칸의 끝 말(일정 run_state) */

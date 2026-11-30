@@ -248,7 +248,7 @@ describe('W89 카드 아래 줄 · 넘기기 점(시안 순서)', () => {
   it('걷는 중: 지점 이름 + 할 일 말 · 「· n m 남음」(시안 var(--mu) 꼬리)', async () => {
     withJobs();
     await show(<Card1 r={run('MOVING', 1, 1, 4)} pose={at0(2, 4)} />);
-    expect($('.u1-mission .ml')!.textContent).toBe('2 / 4 \u00a0게이지 읽기 사진 · 6 m 남음');
+    expect($('.u1-mission .ml')!.textContent).toBe('2 / 4 \u00a0게이지 읽기\u00a0사진 · 6 m 남음');
     expect($('.u1-mission .ml .mu')!.textContent).toBe(' · 6 m 남음');
   });
 
@@ -284,5 +284,33 @@ describe('W89 CSS(시안 u1_1 · u1_12)', () => {
     expect(u1AppCss).toContain('.u1d .u1-vcol:not(:has([aria-pressed="true"])) .btn:first-child{background:#1f2421!important;color:#fff!important}');
     expect(u1AppCss).toContain('.u1d .u1-l3 [data-height-legend],.u1d .u1-l3 [data-l3-nopose]{display:none}');
     expect(u1AppCss).not.toContain('nogo-t');
+  });
+});
+
+describe('W89 영어 사전(새 카드 글 · 한글 남지 않음)', () => {
+  it('꼬리 · 일시정지 거리 · 다음 일 수 · 지난 일', async () => {
+    const { en } = await import('../lang');
+    expect(en(' · 10 m 남음')).toBe(' · 10 m left');
+    expect(en(' 게이지 2 m 전에 서 있음')).toBe(' Stopped 2 m before 게이지');
+    expect(en(' 2 / 4 지점 3 m 전에 서 있음')).toBe(' Stopped 3 m before waypoint 2 / 4');
+    expect(en('사진 4 곳')).toBe('4 photo spots');
+    expect(en('기록 2 곳')).toBe('2 log spots');
+    expect(en('지점 4 곳')).toBe('4 points');
+    expect(en(' · 약 25 분')).toBe(' · about 25 min');
+    expect(en('09:30 끝')).toBe('Ended 09:30');
+    for (const k of ['지난 일', '끝남', '실패', '건너뜀', '못 함', '지금 임무', '다음 일', '카드 넘기기']) expect(en(k)).not.toBeNull();
+  });
+  it('할 일 말 마디는 translate="no"(사전 「기록」 = History 와 겹치지 않게) · 영어면 영어 말', async () => {
+    const { setLang } = await import('../lang');
+    vi.spyOn(api, 'schedule').mockResolvedValue(DAY as never);
+    vi.spyOn(api, 'plan').mockImplementation(((k: string) => Promise.resolve(k === 'missions' ? { id: 'm', name: 'x', steps: [{ action: 'SENSOR_LOG' }] } : SC)) as never);
+    vi.spyOn(api, 'version').mockResolvedValue(MV as never);
+    function C() { const r = run('MOVING', 1, 1, 4); return <MissionCard m={useMission('r1', r.run_id)} run={r} />; }
+    setLang('en');
+    try {
+      await show(<C />);
+      const w = $('.u1-mission .ml [translate="no"]')!;
+      expect(w.textContent).toBe('\u00a0log');
+    } finally { setLang('ko'); }
   });
 });
