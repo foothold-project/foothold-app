@@ -40,7 +40,7 @@ describe('실기 보기 열기(로봇 탭 실기 상세)', () => {
     expect(box.querySelector('[data-go2-replay], [data-go2-open]')).toBeNull();
     expect(box.textContent).not.toContain('Go2 실기 보기');
   });
-  it('총괄: 실기 줄을 고르고 «점검» 창을 열면 실기 보기 단추(창을 닫으면 없음)', async () => {
+  it('총괄: 실기 줄을 고르고 점검 창을 열면 실기 보기 단추(창을 닫으면 없음)', async () => {
     await mount('u-kim');
     expect(box.querySelector('[data-go2-open]')).toBeNull();
     const real = ROBOTS.find((r) => !r.sim)!;
@@ -50,7 +50,7 @@ describe('실기 보기 열기(로봇 탭 실기 상세)', () => {
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="조종"]')!.click(); }); await flush();   // 점검 → 조종
     expect(box.querySelector('[data-go2-open]')).toBeNull();
   });
-  it('지도 고르기: 로봇이 있는 층이 기본, 3D 지도 판은 그 시뮬 지형으로 열고(누르는 순간 지형 사본), 지형 없는 판은 꺼짐 + 이유, «지도 없이»는 기본 지형', async () => {
+  it('지도 고르기: 로봇이 있는 층이 기본, 3D 지도 판은 그 시뮬 지형으로 열고(누르는 순간 지형 사본), 지형 없는 판은 꺼짐 + 이유, 지도 없이는 기본 지형', async () => {
     const TREE = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [
       { id: 'f1', name: '1층', level: 1, approved_version_id: 'v1' }, { id: 'f2', name: '2층', level: 2, approved_version_id: 'v2' }, { id: 'f3', name: '3층', level: 3, approved_version_id: null }] }] }], next_cursor: null };
     const ver = (id: string, extra: object) => ({ upload_id: `up-${id}`, id, floor_id: 'f1', number: 1, base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'cd'.repeat(32),

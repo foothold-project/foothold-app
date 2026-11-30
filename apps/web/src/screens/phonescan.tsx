@@ -36,7 +36,7 @@ const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
   SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.', CANCELLED: '스캔을 취소했습니다.',
 };
-export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 «스캔 끝내기»를 누릅니다.';
+export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 const X = <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>, BACK = <path d="m15 18-6-6 6-6" />;

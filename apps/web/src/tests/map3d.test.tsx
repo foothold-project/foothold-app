@@ -128,7 +128,7 @@ describe('3D 에 얹는 로봇 거르기', () => {
   });
 });
 
-describe('지도 탭 층 지도판 «2D / 3D»', () => {
+describe('지도 탭 층 지도판 2D / 3D', () => {
   it('model_sha256 이 없으면 3D 단추 없음', async () => {
     serve(signedIn(KIM, 'v1')); await open();
     expect($('[data-map]')).toBeTruthy();
@@ -155,7 +155,7 @@ describe('지도 탭 층 지도판 «2D / 3D»', () => {
     expect($('[data-map3d]')).toBeNull();
     expect(models()).toHaveLength(0);
   });
-  it('404 MODEL_NOT_FOUND → 2D 로 돌아가고 서버가 준 까닭 한 줄 + «2D 지도로 봅니다»', async () => {
+  it('404 MODEL_NOT_FOUND → 2D 로 돌아가고 서버가 준 까닭 한 줄 + 2D 지도로 봅니다', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'MODEL_NOT_FOUND', '이 층은 3D 모형이 없습니다.') })); await open();
     await click(pick('3D'));
     expect($('[data-map3d]')).toBeNull();
@@ -164,7 +164,7 @@ describe('지도 탭 층 지도판 «2D / 3D»', () => {
     const line = [...box.querySelectorAll('.mx-over .fh-msg')].map((e) => e.textContent);
     expect(line).toEqual(['이 층은 3D 모형이 없습니다. 2D 지도로 봅니다.']);
   });
-  it('404 다른 까닭(판이 없음 · 다른 조직) → 그 까닭을 한 줄로(«모형이 없습니다» 로 바꿔 말하지 않음)', async () => {
+  it('404 다른 까닭(판이 없음 · 다른 조직) → 그 까닭을 한 줄로(모형이 없습니다로 바꿔 말하지 않음)', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(404, 'NOT_FOUND', '장소·지도 자료를 찾을 수 없습니다.') })); await open();
     await click(pick('3D'));
     expect($('[data-map3d]')).toBeNull();
@@ -228,14 +228,14 @@ describe('3D 모형 받기 · 실패 경로', () => {
     await click(pick('2D'));
     expect(sig.aborted).toBe(true);
   });
-  it('받은 본문이 GLB 가 아니면(읽기 예외) 실패 문구, «불러오는 중» 에 멈추지 않음', async () => {
+  it('받은 본문이 GLB 가 아니면(읽기 예외) 실패 문구, 불러오는 중에 멈추지 않음', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': { status: 200, body: { not: 'glb' } } })); await open();
     await click(pick('3D'));
     await flush();
     expect($('[data-map3d-wait]')).toBeNull();
     expect($('[data-map3d-bad]')).toBeTruthy();
   });
-  it('401 → 로그인 화면으로(세션 만료 처리, «네트워크 확인» 아님)', async () => {
+  it('401 → 로그인 화면으로(세션 만료 처리, 네트워크 확인 아님)', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/model': err(401, 'UNAUTHENTICATED', '로그인이 필요합니다.') })); await open(false);   // 미리 보기 3D 가 받다 401
     expect(box.querySelector('input[type="password"]')).toBeTruthy();
   });

@@ -237,7 +237,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-preflight-why]')!.textContent).toContain('배정은 담당 로봇에만 할 수 있습니다');
     expect(calls.some((c) => c.method === 'POST' && c.path === '/assignments')).toBe(false);
   });
-  it('u15_2(W6 1130): 로봇 목록에 없는 로봇의 칸 · 목록에 없는 임무의 칸 = «실제 로봇 시작 전 점검» 꺼짐 + 까닭 한 줄(눌러도 아무 일 없는 단추 금지)', async () => {
+  it('u15_2(W6 1130): 로봇 목록에 없는 로봇의 칸 · 목록에 없는 임무의 칸 = 실제 로봇 시작 전 점검 꺼짐 + 까닭 한 줄(눌러도 아무 일 없는 단추 금지)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl7', 'r99', 'CONFIRMED', 11, 0, 11, 30, 's2'), slot('sl6', 'r2', 'CONFIRMED', 12, 0, 12, 30, 's77')];
     await mount('#/missions');
     await click($('[data-slot="sl7"]'));
@@ -252,7 +252,7 @@ describe('임무 탭(W2)', () => {
     expect($<HTMLButtonElement>('[data-preflight]')!.disabled).toBe(false); expect($('[data-pre-why]')).toBeNull();
     for (const k of [PRE_NO_ROBOT, PRE_NO_SCEN]) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
   });
-  it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 «조종권 잡기»로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
+  it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 조종권 잡기로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl9', 'r2', 'CONFIRMED', 11, 0, 11, 30, 's1')];   // r2 · s1 ACTIVE(as1)
     await mount('#/missions');
     await preflight('sl9');
@@ -329,7 +329,7 @@ describe('임무 탭(W2)', () => {
     expect(picked()).toEqual(['s2']);
   });
 
-  it('옛 주소가 휴지통 임무를 가리키면 목록 맨 위에 «휴지통»으로 따로 보이고, 없는 id 면 한 줄 알림', async () => {
+  it('옛 주소가 휴지통 임무를 가리키면 목록 맨 위에 휴지통으로 따로 보이고, 없는 id 면 한 줄 알림', async () => {
     await mount('#/mission/s3');
     expect(picked()).toEqual(['s3']);
     expect($('[data-mission="s3"] [data-trash]')).toBeTruthy();
@@ -405,7 +405,7 @@ describe('임무 탭(W2)', () => {
     expect(small('k6')).toBe('데모 · 점검');
     expect(small('r2')).toBe('시뮬 · 비어 있음');
   });
-  it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = «다음 일정 없음»', async () => {
+  it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = 다음 일정 없음', async () => {
     await mount('#/missions');
     for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
     expect(calls.filter((c) => c.path === '/estimates')).toEqual([]);
@@ -485,7 +485,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-busy-overlap]')).toBeNull();
   });
 
-  it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 «실제 로봇 시작 전 점검»', async () => {
+  it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 실제 로봇 시작 전 점검', async () => {
     await mount('#/missions');
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);   // 로봇 · 걷기 모드 전
     expect($<HTMLButtonElement>('[data-rehearse]')!.disabled).toBe(false);   // 모의 실행 = 시뮬 로봇(r2)으로 run.start
@@ -779,7 +779,7 @@ describe('임무 탭(W2)', () => {
     expect(b.title).toContain('시뮬 로봇이 없습니다');
   });
 
-  it('마감 넘음: 예상 끝이 고른 마감보다 늦으면 빨간 한 줄 «마감 넘음 · 예상 끝 HH:MM» + 일정에 추가 막음, 안이면 풀림', async () => {
+  it('마감 넘음: 예상 끝이 고른 마감보다 늦으면 빨간 한 줄 마감 넘음 · 예상 끝 HH:MM + 일정에 추가 막음, 안이면 풀림', async () => {
     await mount('#/missions');
     await setTime('end', '10:30'); await setTime('start', '10:00');
     srv.est = { ...EST, eta: at(10, 50), margin_s: null };
@@ -818,7 +818,7 @@ describe('임무 탭(W2)', () => {
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);
   });
 
-  it('폼을 열어 둔 채 시각이 지나면(분마다 다시 잼) 그 시작은 «지난 시각»으로 막힌다', async () => {
+  it('폼을 열어 둔 채 시각이 지나면(분마다 다시 잼) 그 시작은 지난 시각으로 막힌다', async () => {
     await mount('#/missions');
     await setTime('start', '08:10'); await setTime('end', '09:00');
     srv.est = { ...EST, eta: at(8, 37) };
@@ -875,7 +875,7 @@ describe('임무 탭(W2)', () => {
     expect([bar('sl1').className, bar('sl2').className, bar('sl3').className]).toEqual(['bk kp', 'bk k2', 'bk k3']);
   });
 
-  it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 «일정 N건» 과 그린 막대 수가 같다', async () => {
+  it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 일정 N건 과 그린 막대 수가 같다', async () => {
     fresh();
     srv.slots = [...srv.slots, slot('late', 'r1', 'CONFIRMED', 21, 0, 21, 40), slot('early', 'r2', 'DRAFT', 6, 30, 7, 0)];
     await mount('#/missions');
@@ -902,7 +902,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-length]')!.textContent).toBe('30 m');
   });
 
-  it('시안 u6_1 «+ 새 임무» 는 칠한 단추 (계산된 바탕 = 초록 · 시안 html 의 테두리 꼴 .newm 아님)', async () => {
+  it('시안 u6_1 + 새 임무는 칠한 단추 (계산된 바탕 = 초록 · 시안 html 의 테두리 꼴 .newm 아님)', async () => {
     await mount('#/missions');
     const cls = $('[data-new-mission]')!.className;
     expect(cls.split(' ')).not.toContain('newm');
@@ -915,7 +915,7 @@ describe('임무 탭(W2)', () => {
       expect(c.color).toBe('rgb(255, 255, 255)');
     } finally { st.remove(); box.remove(); }
   });
-  it('짜기: «편집» = 그 임무를 탭 안 편집 칸(이름 · 목록 ↔ 노드)으로, «‹ 임무 목록»으로 돌아옴 · «새 임무» = 빈 편집 칸', async () => {
+  it('짜기: 편집 = 그 임무를 탭 안 편집 칸(이름 · 목록 ↔ 노드)으로, ‹ 임무 목록으로 돌아옴 · 새 임무 = 빈 편집 칸', async () => {
     await mount('#/missions');
     await click($('[data-edit-mission]'));
     expect($('h1')!.textContent).toBe('임무');
@@ -1158,9 +1158,9 @@ describe('임무 탭(W2)', () => {
   });
 
   // 지도 탭이 시안 u7 로 바뀜: 고르기(u7_1)에는 안내 글이 없고, 임무로 가는 길은 층 화면(u7_3) «이 지도로 모의 실행» = 임무 탭
-  it('지도 탭 링크: 지도 고르기(u7_1)는 «시뮬» 탭으로 보내지 않고, 층 화면 «이 지도로 모의 실행»은 임무 탭으로', async () => {
+  it('지도 탭 링크: 지도 고르기(u7_1)는 시뮬 탭으로 보내지 않고, 층 화면 이 지도로 모의 실행은 임무 탭으로', async () => {
     await mount('#/map');
-    expect($('[aria-label="지도 고르기"]')!.textContent).not.toContain('«시뮬» 탭');
+    expect($('[aria-label="지도 고르기"]')!.textContent).not.toContain('시뮬 탭');
     expect($('[aria-label="지도 고르기"] a[href="#/sim"]')).toBeNull();
     act(() => { location.hash = '#/missions'; window.dispatchEvent(new HashChangeEvent('hashchange', { oldURL: 'http://x/#/map', newURL: 'http://x/#/missions' })); });
     await flush(); await flush();

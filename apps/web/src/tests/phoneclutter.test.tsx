@@ -175,7 +175,7 @@ describe('시뮬 조종 화면 · 한 사실은 한 곳 · 힌트', () => {
     expect(slot('[data-sim-card]').join(' ')).not.toMatch(/띄우는 중|정리하는 중/);
   });
 
-  it('임무 · 확인 · 힌트(등급 3~5)는 한 칸, 나머지는 «+N» 뒤 · 펼치면 모두', async () => {
+  it('임무 · 확인 · 힌트(등급 3~5)는 한 칸, 나머지는 +N 뒤 · 펼치면 모두', async () => {
     const a = await simDrive();
     act(() => a.recv({ t: 'run.update', run_id: 'r-1', status: 'FAILED', step: 0, progress: { done: 0, total: 3 }, wait_reason: null, fail_code: 'LOCALIZATION_LOST' })); await flush();
     expect(slot('[data-sim-card]')).toEqual(['시나리오 실패 · 로봇이 지도 위 자기 위치를 잃었습니다.']);
@@ -206,7 +206,7 @@ describe('시뮬 조종 화면 · 한 사실은 한 곳 · 힌트', () => {
 
   // 접힌 채(펼치지 않고) 보이는 글. 연결 끊김 · 정지 확인 실패 · 다른 사람 조종 중 = 등급 2(결정 1-4) → «+N» 뒤로 숨지 않는다(검수 #548 R1)
   const RUN = { t: 'run.update', run_id: 'r-1', status: 'RUNNING', step: 1, progress: { done: 1, total: 3 }, wait_reason: null, fail_code: null };
-  it('실행 중 화면 연결이 끊기면 «화면 연결이 끊겼습니다» 줄이 접힌 채 보인다(실행 안내 뒤 «+N» 에 숨지 않음)', async () => {
+  it('실행 중 화면 연결이 끊기면 화면 연결이 끊겼습니다 줄이 접힌 채 보인다(실행 안내 뒤 +N 에 숨지 않음)', async () => {
     const a = await simDrive();
     act(() => a.recv(RUN)); await flush();
     act(() => a.drop(1006)); await flush();

@@ -121,7 +121,7 @@ describe('폰 로그인 = 시안 u13_1', () => {
 });
 
 describe('폰 로봇 없음 = 시안 u13_4', () => {
-  it('운영자 0대: 시안 DOM · 옛 칸 없음 · «로봇 연결» = 새 로봇 추가(같은 길)', async () => {
+  it('운영자 0대: 시안 DOM · 옛 칸 없음 · 로봇 연결 = 새 로봇 추가(같은 길)', async () => {
     serve(signedIn(LEE, []));
     await open(true);
     const s = $('[data-u13="no-robot"]')!;
@@ -142,7 +142,7 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect($('[data-u13="no-robot"]')).toBeNull();
   });
 
-  it('총괄 0대: 제목 «등록된 로봇이 없습니다» · 시안에 없는 «시뮬 로봇 띄우기» 없음', async () => {
+  it('총괄 0대: 제목 등록된 로봇이 없습니다 · 시안에 없는 시뮬 로봇 띄우기 없음', async () => {
     serve(signedIn(KIM, []));
     await open(true);
     expect($('[data-u13="no-robot"] h2')!.textContent).toBe('등록된 로봇이 없습니다');
@@ -206,7 +206,7 @@ describe('조종권 요청 창 = 시안 u13_5 요청 칸', () => {
     expect(d.querySelector('.btn, .dv-ask')).toBeNull();
   });
 
-  it('직결(시뮬 · 실기)은 요청에 만료 시각이 없어 남은 초 · 막대 없이 «넘겨주시겠습니까?»만', () => {
+  it('직결(시뮬 · 실기)은 요청에 만료 시각이 없어 남은 초 · 막대 없이 넘겨주시겠습니까?만', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<TakeoverAsk id="t" title="다른 사람이 이 로봇의 조종권을 요청했습니다" give={() => {}} keep={() => {}} />); });
     expect($('[data-takeover-left]')!.textContent).toBe('넘겨주시겠습니까?');
@@ -262,7 +262,7 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn, .fh-main table, .fh-main .hs-tile')).toBeNull();
   });
 
-  it('등급 칸 = 서버 등급(severity) 거르기 · 고른 칸 .on · 타일을 누르면 오른쪽 칸이 그 알림, run_id 있으면 «실행 기록 보기»', async () => {
+  it('등급 칸 = 서버 등급(severity) 거르기 · 고른 칸 .on · 타일을 누르면 오른쪽 칸이 그 알림, run_id 있으면 실행 기록 보기', async () => {
     serve(routes());
     await open(true, '#/history');
     act(() => { segs()[1].click(); }); await flush();

@@ -176,7 +176,7 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
         {box && <i data-seen style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${box[2] * 100}%`, height: `${box[3] * 100}%` }} />}</div></>}
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-site3d-wait>3D 모형을 불러오는 중…</p>}
-      {at === 'nogl' && <p className="lv-note" role="alert">이 브라우저에서는 3D 화면을 볼 수 없습니다. «2D 보기» 로 보세요.</p>}
+      {at === 'nogl' && <p className="lv-note" role="alert">이 브라우저에서는 3D 화면을 볼 수 없습니다. 2D 보기로 보세요.</p>}
       {at === 'bad' && <div className="fh-row" data-site3d-bad><p className="fh-msg" role="alert">3D 모형을 불러오지 못했습니다. 다시 불러오세요.</p>
         <button type="button" className="btn" onClick={() => setN(n + 1)}>다시 불러오기</button></div>}
     </div>

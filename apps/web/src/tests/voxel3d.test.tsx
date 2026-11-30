@@ -7,12 +7,12 @@ import Voxel3D, { type Props } from '../screens/voxel3d';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-it('3D 를 못 그리면 «지도 보기»로 안내 — WebGL 말 없음', () => {
+it('3D 를 못 그리면 지도 보기로 안내 — WebGL 말 없음', () => {
   const box = document.createElement('div'), root = createRoot(box);
   const v = { width: 10, height: 10, resolution: 0.1, origin: [0, 0, 0] } as unknown as Props['v'];
   act(() => root.render(<Voxel3D v={v} pages={[]} n={0} />));
   const p = box.querySelector('[data-voxel-3d-failed]')!;
-  expect(p.textContent).toBe('이 브라우저에서는 3D 화면을 볼 수 없습니다. «지도 보기»로 보세요.');
+  expect(p.textContent).toBe('이 브라우저에서는 3D 화면을 볼 수 없습니다. 지도 보기로 보세요.');
   expect(p.textContent).not.toMatch(/WebGL/i);
   act(() => root.unmount());
 });

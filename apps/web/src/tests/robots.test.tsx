@@ -185,7 +185,7 @@ describe('관제 요약 = GET /dashboard(05 §4)', () => {
     await open('#/fleet');
     expect(kpi()).toEqual({ 전체: '0', 연결: '0', '임무 중': '0', '주의 필요': '0', '결재 대기': '0' });
   });
-  it('운영 관리자: 요약 수치·운영 관리자 표 없이 내 로봇 한 대 집중, 남의 로봇은 «다른 로봇» 접기(ROBOT-TAB 11-02)', async () => {
+  it('운영 관리자: 요약 수치·운영 관리자 표 없이 내 로봇 한 대 집중, 남의 로봇은 다른 로봇 접기(ROBOT-TAB 11-02)', async () => {
     serve(signedIn(LEE, [RA, RB_HIDDEN], { 'GET /dashboard': { status: 200, body: { ...DASH, robots_total: 1, robots_attention: 0, operators: [] } } }));
     await open('#/fleet');
     expect($('[aria-label="요약"]')).toBeNull();
@@ -193,7 +193,7 @@ describe('관제 요약 = GET /dashboard(05 §4)', () => {
     expect($('[aria-label="운영 관리자"]')).toBeNull();
     expect(row('Go2-B').textContent).toContain('박운영 · 보는 중');
   });
-  it('요약 실패(403·500·네트워크·형식 틀림) → 숫자를 지어내지 않고 «—» + 이유', async () => {
+  it('요약 실패(403·500·네트워크·형식 틀림) → 숫자를 지어내지 않고 — + 이유', async () => {
     for (const [rep, says] of [[err(403, 'FORBIDDEN', '권한이 없습니다.'), '권한이 없습니다.'], [err(500, 'INTERNAL', '서버 오류'), ''],
       [() => { throw new TypeError('Failed to fetch'); }, '서버에 연결하지 못했습니다'], [{ status: 200, body: {} }, '요약 형식이 맞지 않습니다'],
       [{ status: 200, body: { ...DASH, robots_total: '2' } }, '요약 형식이 맞지 않습니다'], [{ status: 200, body: { ...DASH, robots_online: null } }, '요약 형식이 맞지 않습니다']] as const) {
@@ -204,7 +204,7 @@ describe('관제 요약 = GET /dashboard(05 §4)', () => {
       act(() => root!.unmount()); box.remove();
     }
   });
-  it('로봇 0대: 선택 로봇 없이도 GET /dashboard·요약·운영 관리자 표, «로봇 없음»', async () => {
+  it('로봇 0대: 선택 로봇 없이도 GET /dashboard·요약·운영 관리자 표, 로봇 없음', async () => {
     serve(signedIn(KIM, [], { 'GET /dashboard': { status: 200, body: { ...DASH, robots_total: 0, robots_online: 0, robots_attention: 0 } } }));
     await open('#/fleet');
     expect(sent('GET', '/dashboard')).toHaveLength(1);
@@ -248,7 +248,7 @@ describe('상세 서랍 = GET /robots/{id}', () => {
     expect($('[data-detail-alert]')!.textContent).toBe('▲ 장치 문제: 라이다 연결 끊겨 확인 안 됨');
     expect($('[data-detail-links]')!.textContent).toMatch(/^서버.+로봇.+잠금/);   // 서버·로봇 연결·잠금을 한 줄에 따로
   });
-  it('null 은 null 대로: 배터리 «측정 안 됨», 위치 «위치 없음», 장치 «장치 정보 없음», 담당 없음', async () => {
+  it('null 은 null 대로: 배터리 측정 안 됨, 위치 위치 없음, 장치 장치 정보 없음, 담당 없음', async () => {
     const bare = robot('r-n', 'Go2-N', null, { connection: 'ONLINE' });
     serve(signedIn(KIM, [bare]));
     await open('#/fleet');
@@ -258,7 +258,7 @@ describe('상세 서랍 = GET /robots/{id}', () => {
     expect([line('담당'), line('배터리'), line('위치'), line('장치')]).toEqual(['담당 없음', '측정 안 됨', '위치 없음', '장치 정보 없음']);
     expect(row('Go2-N').textContent).toContain('없음');   // 목록 배터리도 «없음», 0% 아님
   });
-  it('운영 관리자가 남의 로봇(UNKNOWN): 상태·배터리·위치·장치 «확인 안 됨», 조종 단추 없음 + STOP 은 됨', async () => {
+  it('운영 관리자가 남의 로봇(UNKNOWN): 상태·배터리·위치·장치 확인 안 됨, 조종 단추 없음 + STOP 은 됨', async () => {
     serve(signedIn(LEE, [RA, RB_HIDDEN]));
     await open('#/fleet');
     await click(row('Go2-B'));
@@ -319,7 +319,7 @@ describe('상세 서랍 = GET /robots/{id}', () => {
     expect(card('로봇 연결 상태').textContent).toContain('담당 이운영');   // 내 로봇 집중 화면: 담당은 머리(11-11 시안)
     expect(card('로봇 상세').textContent).not.toContain('박운영');
   });
-  it('상세 404 → «찾을 수 없음» + 목록 다시 받기, 그 밖 실패는 이유', async () => {
+  it('상세 404 → 찾을 수 없음 + 목록 다시 받기, 그 밖 실패는 이유', async () => {
     serve(signedIn(KIM, [RA], { 'GET /robots/r-a': err(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.') }));
     await open('#/fleet');
     await drawer();   // 총괄: 상세는 행을 누르면 여는 서랍(03 §5.1)
@@ -458,8 +458,8 @@ describe('subscription.revoked(05 §9)', () => {
   });
 });
 
-describe('sub 404(apps/server README «S0» — 등록·담당 변경 직후 서버가 정책을 한 번 더 확인)', () => {
-  it('목록의 새 로봇을 서버가 모르면 그 sub 만 거절: 이전 구독·state 유지, 새 로봇은 «확인 안 됨», 목록은 한 번만 다시 받음', async () => {
+describe('sub 404(apps/server README S0 — 등록·담당 변경 직후 서버가 정책을 한 번 더 확인)', () => {
+  it('목록의 새 로봇을 서버가 모르면 그 sub 만 거절: 이전 구독·state 유지, 새 로봇은 확인 안 됨, 목록은 한 번만 다시 받음', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     serve(signedIn(LEE, [RA]));
     await open('#/fleet');

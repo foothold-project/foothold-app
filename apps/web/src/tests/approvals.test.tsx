@@ -138,7 +138,7 @@ describe('결재함(총괄)·내 요청(운영 관리자) 목록', () => {
     expect($('[aria-label="주 메뉴"] [data-href="#/approval"]')).toBeNull();   // 10-27 결재 탭은 메뉴에서 숨김(주소로는 열림) — 배지 자리도 없음
     await stopSends();
   });
-  it('«더 보기» = next_cursor 로 이어 받기, «전체» = status 없이(끝난 것 포함) — STALE 은 «적용 불가(지도가 바뀜)»', async () => {
+  it('더 보기 = next_cursor 로 이어 받기, 전체 = status 없이(끝난 것 포함) — STALE 은 적용 불가(지도가 바뀜)', async () => {
     serve(KIM, [ap('a1', 3), ap('a2', 4), ap('a3', 5, { status: 'STALE' }), ap('a4', 6, { status: 'REJECTED' })], { page: 1 });
     await open('#/approval');
     expect(rows()).toHaveLength(1);
@@ -153,7 +153,7 @@ describe('결재함(총괄)·내 요청(운영 관리자) 목록', () => {
     await click(btn('더 보기')); await click(btn('더 보기')); await click(btn('더 보기'));
     expect(rows().map((b) => b.querySelector('.lv-chip')!.textContent)).toEqual(['▲대기', '▲대기', '■적용 불가(지도가 바뀜)', '■반려']);
   });
-  it('운영 관리자: «내 요청» = 같은 API(서버가 본인 것만), 기본은 전체 보기·요청자 이름 없음, 배지 = 내 대기 수', async () => {
+  it('운영 관리자: 내 요청 = 같은 API(서버가 본인 것만), 기본은 전체 보기·요청자 이름 없음, 배지 = 내 대기 수', async () => {
     serve(LEE, [ap('a1', 3), ap('k1', 4, { requester: who(KIM) }), ap('a2', 5, { status: 'REJECTED', decider: who(KIM), decision_comment: '구역이 너무 넓음' })]);
     await open('#/approval');
     expect($('h1')!.textContent).toBe('내 요청');
@@ -193,13 +193,13 @@ describe('상세·전후 비교', () => {
     expect(detail().textContent).toContain('1층 · 판 2 → 판 3 (요청)');
     expect(detail().textContent).toContain('요청 이유a1 요청 이유');
   });
-  it('이유 없이 요청하면 «요청 이유» 줄에 «이유 없음»(10-22 QA R9, U9)', async () => {
+  it('이유 없이 요청하면 요청 이유 줄에 이유 없음(10-22 QA R9, U9)', async () => {
     serve(KIM, [ap('a1', 3, { reason: '' })]);
     await open('#/approval');
     await pick('a1');
     expect(detail().textContent).toContain('요청 이유이유 없음');
   });
-  it('운영 관리자 빈 «전체» 안내는 메뉴 이름 «시나리오 탭»(10-22 QA R6)', async () => {
+  it('운영 관리자 빈 전체 안내는 메뉴 이름 시나리오 탭(10-22 QA R6)', async () => {
     serve(LEE, []);
     await open('#/approval');
     await click(btn('전체', card('보기')));
@@ -226,7 +226,7 @@ describe('상세·전후 비교', () => {
     expect(alertText()).toContain('이 결재 요청을 볼 수 없습니다.');
     expect(btn('다시 시도', card('내용'))).toBeTruthy();
   });
-  it('모르는 종류 = «지원 전 종류», 처리 단추·비교 없음', async () => {
+  it('모르는 종류 = 지원 전 종류, 처리 단추·비교 없음', async () => {
     serve(KIM, [ap('x1', 3, { kind: 'EMERGENCY_RUN' as ApprovalDetail['kind'], target: { type: 'assignment', id: 'assignment-1' }, base_ref: null,
       preview: { scenario_id: 'scenario-1', scenario_name: '순찰', scenario_version: 3, robot_id: 'r-a', robot_name: 'Go2-A' } })]);
     await open('#/approval');
@@ -248,7 +248,7 @@ describe('시나리오 배정 결재(W6b)', () => {
     serve(KIM, [asg('g1')]);
     await open('#/approval');
     expect(rows()[0].textContent).toContain('시나리오 배정');
-    expect(rows()[0].textContent).toContain('«1층 순찰» 판 2 → Go2-A');
+    expect(rows()[0].textContent).toContain('1층 순찰 판 2 → Go2-A');
     await pick('g1');
     const pv = $('[data-assign-preview]', detail())!;
     expect(pv.textContent).toContain('시나리오1층 순찰'); expect(pv.textContent).toContain('판판 2');
@@ -256,7 +256,7 @@ describe('시나리오 배정 결재(W6b)', () => {
     expect(calls.filter((c) => c.path.startsWith('/map-versions'))).toHaveLength(0);
     await click(btn('승인', detail()));
     expect(writes()).toEqual(['POST /approvals/g1/approve']);
-    expect(statusText() + alertText() + box.textContent).toContain('승인했습니다. 이제 Go2-A에 «1층 순찰» 판 2이 배정됐습니다.');
+    expect(statusText() + alertText() + box.textContent).toContain('승인했습니다. 이제 Go2-A에 1층 순찰 판 2이 배정됐습니다.');
     await stopSends();
   });
   it('반려(이유 필수 + 확인)도 같은 틀', async () => {
@@ -269,7 +269,7 @@ describe('시나리오 배정 결재(W6b)', () => {
     await click(btn('반려', $('[aria-label="확인"]')!));
     expect(writes()).toEqual(['POST /approvals/g2/reject']);
   });
-  it('APPROVAL_STALE = 배정 대상이 바뀌었다는 이유 문구 + 다시 받으면 «적용 불가(배정 대상이 바뀜)»', async () => {
+  it('APPROVAL_STALE = 배정 대상이 바뀌었다는 이유 문구 + 다시 받으면 적용 불가(배정 대상이 바뀜)', async () => {
     serve(KIM, [asg('g3', { base_ref: null })]);   // 가짜 서버: 기준이 지금 승인 판과 다르면 STALE
     await open('#/approval');
     await pick('g3');
@@ -278,7 +278,7 @@ describe('시나리오 배정 결재(W6b)', () => {
     expect(detail().textContent).toContain('적용 불가(배정 대상이 바뀜)');
     expect(btn('승인', detail())).toBeUndefined();
   });
-  it('운영 관리자 내 요청: 배정 요청은 «요청 취소»만', async () => {
+  it('운영 관리자 내 요청: 배정 요청은 요청 취소만', async () => {
     serve(LEE, [asg('g4')]);
     await open('#/approval');
     await pick('g4');
@@ -299,7 +299,7 @@ describe('영어판 미리보기(Codex 4 차 P2)', () => {
     try {
       await flush();
       const lines = list.map((r) => r.querySelector('.fh-wide')!.textContent);
-      expect(lines).toEqual(expect.arrayContaining(['1층 · v2 → v3', 'B1 · empty map → v1', '«Night patrol» v2 → Go2-A']));
+      expect(lines).toEqual(expect.arrayContaining(['1층 · v2 → v3', 'B1 · empty map → v1', 'Night patrol v2 → Go2-A']));
     } finally { act(() => setLang('ko')); off(); }
   });
 });
@@ -344,7 +344,7 @@ describe('처리', () => {
     expect(sent('POST', '/approvals/a1/reject')[0].body).toEqual({ reason: '구역이 너무 넓음' });
     expect(statusText()).toContain('반려했습니다.');
   });
-  it('확인창 «취소» = 보내지 않음', async () => {
+  it('확인창 취소 = 보내지 않음', async () => {
     serve(KIM, [ap('a1', 3)]);
     await open('#/approval');
     await pick('a1');
@@ -353,7 +353,7 @@ describe('처리', () => {
     await click(btn('취소', card('확인')));
     expect($('[aria-label="확인"]')).toBeNull(); expect(writes()).toEqual([]);
   });
-  it('총괄 본인 요청: 승인·반려 없이 «요청 취소»만', async () => {
+  it('총괄 본인 요청: 승인·반려 없이 요청 취소만', async () => {
     serve(KIM, [ap('k1', 3, { requester: who(KIM) })]);
     await open('#/approval');
     await pick('k1');
@@ -363,7 +363,7 @@ describe('처리', () => {
     expect(writes()).toEqual(['POST /approvals/k1/cancel']);
     expect(statusText()).toContain('요청을 취소했습니다.');
   });
-  it('운영 관리자: 내 대기 요청 = «요청 취소»만 → POST cancel, 상태 «취소», 배지 다시 받기', async () => {
+  it('운영 관리자: 내 대기 요청 = 요청 취소만 → POST cancel, 상태 취소, 배지 다시 받기', async () => {
     serve(LEE, [ap('a1', 3)]);
     await open('#/approval');
     await pick('a1');
@@ -376,7 +376,7 @@ describe('처리', () => {
     expect(row('a1').textContent).toContain('취소');
     expect(sent('GET', '/dashboard').length).toBe(dash + 1);
   });
-  it('409 APPROVAL_STALE: 서버 문구 + 다시 받아 «적용 불가(지도가 바뀜)», 승인 단추 없음', async () => {
+  it('409 APPROVAL_STALE: 서버 문구 + 다시 받아 적용 불가(지도가 바뀜), 승인 단추 없음', async () => {
     const db = [ap('a1', 3), ap('a2', 4)];
     serve(KIM, db);
     await open('#/approval');
@@ -465,7 +465,7 @@ describe('PR #36 검토 — 다시 받는 동안 잠금·늦은 응답·목록 �
     expect(btn('승인', detail())!.disabled).toBe(false);
     expect(statusText()).not.toContain('지금 상태를 다시 불러오는 중…');
   });
-  it('검토 1: ALREADY_DECIDED → «다시 불러왔습니다»는 받은 뒤에만, 다시 받기 404 면 기존 상세 위에 오류 + 다시 시도·처리 잠김', async () => {
+  it('검토 1: ALREADY_DECIDED → 다시 불러왔습니다는 받은 뒤에만, 다시 받기 404 면 기존 상세 위에 오류 + 다시 시도·처리 잠김', async () => {
     const db = [ap('a1', 3)], o = { over: {} as Over };
     serve(KIM, db, o);
     await open('#/approval');
@@ -555,7 +555,7 @@ describe('PR #36 검토 — 다시 받는 동안 잠금·늦은 응답·목록 �
     await click(btn('반려', card('확인')));
     expect((sent('POST', '/approvals/a2/reject')[0].body as { reason: string }).reason).toHaveLength(2000);
   });
-  it('권고: «더 보기» 답을 기다리는 사이 보기를 바꾸면 늦게 온 앞 보기 답은 버림', async () => {
+  it('권고: 더 보기 답을 기다리는 사이 보기를 바꾸면 늦게 온 앞 보기 답은 버림', async () => {
     const o = { page: 1, over: {} as Over };
     serve(KIM, [ap('a1', 3), ap('a2', 4), ap('a3', 5, { status: 'APPROVED' })], o);
     await open('#/approval');
@@ -583,7 +583,7 @@ describe('PR #36 검토 — 다시 받는 동안 잠금·늦은 응답·목록 �
 });
 
 describe('지워진 시나리오·층의 끝난 결재(05 §5.1 — 휴지통 완전 삭제 뒤 기록 보존)', () => {
-  it('scenario_id·판·target.id·floor_id 가 null 이어도 목록·상세가 깨지지 않고 «(삭제됨) 이름», 지워진 판은 비교 요청 없이 안내', async () => {
+  it('scenario_id·판·target.id·floor_id 가 null 이어도 목록·상세가 깨지지 않고 (삭제됨) 이름, 지워진 판은 비교 요청 없이 안내', async () => {
     const gone = ap('d1', 3, { kind: 'SCENARIO_ASSIGNMENT', status: 'APPROVED', target: { type: 'assignment', id: 'as-d1' }, base_ref: null,
       preview: { scenario_id: null, scenario_name: '삭제된 시나리오: 옛 순찰', scenario_version: null, robot_id: 'r-a', robot_name: 'Go2-A' } });
     const map = ap('d2', 4, { status: 'APPROVED', target: { type: 'map_version', id: null }, base_ref: { type: 'map_version', id: null },
@@ -592,7 +592,7 @@ describe('지워진 시나리오·층의 끝난 결재(05 §5.1 — 휴지통 �
     await open('#/approval');
     await click(btn('전체', card('보기')));
     expect(alertText()).not.toContain('형식이 맞지 않습니다');
-    expect(rows().map((r) => r.textContent).join(' ')).toContain('«(삭제됨) 옛 순찰» 판 ? → Go2-A');
+    expect(rows().map((r) => r.textContent).join(' ')).toContain('(삭제됨) 옛 순찰 판 ? → Go2-A');
     await pick('d1');
     const pv = $('[data-assign-preview]', detail())!;
     expect(pv.textContent).toContain('시나리오(삭제됨) 옛 순찰'); expect(pv.textContent).toContain('판판 ?');
@@ -613,7 +613,7 @@ describe('null 참조는 끝난 결재에만(PR #230 검토)', () => {
     expect(btn('승인', document.body)).toBeFalsy();
     await stopSends();
   });
-  it('대기 결재 상세의 대상 판이 null 이면 형식 오류 — «완전 삭제» 안내·[승인] 없음', async () => {
+  it('대기 결재 상세의 대상 판이 null 이면 형식 오류 — 완전 삭제 안내·[승인] 없음', async () => {
     serve(KIM, [ap('bad2', 3, { preview: { floor_id: null, floor_name: '1층', target_version_number: null, base_version_number: null } })]);
     await open('#/approval'); await pick('bad2');
     expect(alertText()).toContain('형식이 맞지 않습니다');
@@ -621,7 +621,7 @@ describe('null 참조는 끝난 결재에만(PR #230 검토)', () => {
     expect(btn('승인', document.body)).toBeFalsy();
     await stopSends();
   });
-  it('대기·끝난 지도 결재에서 floor_id 만 null(대상·판은 있음)이면 형식 오류 — «(삭제됨)»·[승인] 없음', async () => {
+  it('대기·끝난 지도 결재에서 floor_id 만 null(대상·판은 있음)이면 형식 오류 — (삭제됨)·[승인] 없음', async () => {
     const half = { target: { type: 'map_version' as const, id: 't3' }, preview: { floor_id: null, floor_name: '1층', target_version_number: 3, base_version_number: 2 } };
     serve(KIM, [ap('half', 3, half), ap('half2', 4, { ...half, status: 'APPROVED' })]);
     await open('#/approval'); await pick('half');

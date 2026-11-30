@@ -67,7 +67,7 @@ export function simAt(f: MapFloor, v: MapVersion): { map: string; floor: string;
   if (tw) return /^[a-z0-9-]{1,32}$/.test(tw) ? { map: 'custom', floor: '', terrain: tw } : '지형 id 형식이 시뮬과 맞지 않습니다.';
   if (f.terrain_id) return !/^[a-z0-9-]{1,32}$/.test(f.terrain_id) ? '지형 id 형식이 시뮬과 맞지 않습니다.'
     : terrainMade(v) ? { map: 'custom', floor: '', terrain: f.terrain_id }
-    : '이 지도 판은 «지형 만들기» 저장으로 만든 판이 아닙니다(사람이 올리거나 고친 판) · 시뮬과 좌표가 같은지 알 수 없어 실행하지 않습니다. «지형 만들기»에서 다시 저장하세요.';
+    : '이 지도 판은 지형 만들기 저장으로 만든 판이 아닙니다(사람이 올리거나 고친 판) · 시뮬과 좌표가 같은지 알 수 없어 실행하지 않습니다. 지형 만들기에서 다시 저장하세요.';
   const map = topOf(v) && SIM_TOP.get(v.image_sha256);
   if (!map) return '이 층은 시뮬 세계·지형과 이어져 있지 않아 시뮬에서 실행할 수 없습니다(지도 좌표가 시뮬과 같은지 확인되지 않음).';
   const fl = META[dir(map, 'top.json')]?.floors;

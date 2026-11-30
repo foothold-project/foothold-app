@@ -141,7 +141,7 @@ describe('media/1 수신', () => {
     expect(pointsBody(xyz(1, 2), head(1, 1) as never)).toBeNull();
   });
 
-  it('토큰은 일회·10초: 칸을 내렸다 다시 올리거나 10초 뒤 처음 올리면 열지 않고 «다시 받기»', () => {
+  it('토큰은 일회·10초: 칸을 내렸다 다시 올리거나 10초 뒤 처음 올리면 열지 않고 다시 받기', () => {
     let t = 1000; vi.spyOn(performance, 'now').mockImplementation(() => t);
     media.offer(welcome(), ADDR);
     media.want('rgb', 1); openAll();
@@ -206,7 +206,7 @@ describe('media/1 수신', () => {
     expect(mediaWelcome({ ...welcome(), episode_id: null })).not.toBeNull();   // README 예: 회차 없음 null
   });
 
-  it('토큰 10초: 열리는 중 10초를 넘기면 hello 없이 닫고 «다시 받기», 열린 때가 10초 뒤여도 보내지 않음', () => {
+  it('토큰 10초: 열리는 중 10초를 넘기면 hello 없이 닫고 다시 받기, 열린 때가 10초 뒤여도 보내지 않음', () => {
     vi.useFakeTimers();
     let t = 1000; vi.spyOn(performance, 'now').mockImplementation(() => t);
     want('rgb'); want('lidar'); media.offer(welcome(), ADDR);

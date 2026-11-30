@@ -32,7 +32,7 @@ export function scenarioTree(s: ScenarioWrite, missions: Mission[]): Tree | stri
     const m = missions.find((x) => x.id === w.mission_id);
     if (!m || m.latest_version !== w.mission_version) return `${i + 1}번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요.`;
     for (const st of m.steps) {
-      if (NO_SIM[st.action]) return `${i + 1}번 지점: «${NO_SIM[st.action]}»은 시뮬에서 실행할 수 없습니다.`;
+      if (NO_SIM[st.action]) return `${i + 1}번 지점: ${NO_SIM[st.action]}은 시뮬에서 실행할 수 없습니다.`;
       if (st.action === 'PHOTO') nodes.push({ type: 'photo' });
       if (st.action === 'WAIT') {
         const raw = w.wait_s ?? st.params?.seconds, sec = Number(raw);   // 지점 대기(wait_s)가 임무 판 값을 덮는다(서버 실행과 같게)

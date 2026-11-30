@@ -117,7 +117,7 @@ async function driving(a: FakeWS) {
 }
 
 describe('실기 직결 조종 화면 배치', () => {
-  it('media 주소가 없는 실기 경로(지금 정상 연결): 큰 화면 = 카메라, 라이다 칸은 «카메라만» 안내뿐 — 3D·교환 단추 없음, 라이다를 받으려 하지 않음 (RV-449 ③)', async () => {
+  it('media 주소가 없는 실기 경로(지금 정상 연결): 큰 화면 = 카메라, 라이다 칸은 카메라만 안내뿐 — 3D·교환 단추 없음, 라이다를 받으려 하지 않음 (RV-449 ③)', async () => {
     const want = vi.spyOn(media, 'want');
     await connected(MEDIA);
     expect($('[data-real-drive]')?.getAttribute('data-main')).toBe('rgb');
@@ -395,7 +395,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect($('[data-real-drive]')!.getAttribute('data-main')).toBe('rgb');
   });
 
-  it('300 ms 마다 점 0개(또는 아주 적은) 새 판이 와도 빈 라이다는 큰 화면에 두지 않음 — «라이다 대기», 큰 화면 = 카메라 (RV-454 2)', async () => {
+  it('300 ms 마다 점 0개(또는 아주 적은) 새 판이 와도 빈 라이다는 큰 화면에 두지 않음 — 라이다 대기, 큰 화면 = 카메라 (RV-454 2)', async () => {
     let n = 0, at = performance.now();
     fakeLidar(() => live({ at, n }));
     const a = await connected(MEDIA, { addr: true });
@@ -424,7 +424,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(say('받은 자료가 media/1 약속과 달라 연결을 닫았습니다')).toBe('받은 자료가 약속과 달라 연결을 닫았습니다');
   });
 
-  it('지도 판(map)도 받은 한 판만: 6점 두 번 뒤 0점 판을 300 ms 마다 8번 받으면 «라이다 대기», 큰 화면 = 카메라 (RV-455 2 · RB-SLAM-WEB4)', async () => {
+  it('지도 판(map)도 받은 한 판만: 6점 두 번 뒤 0점 판을 300 ms 마다 8번 받으면 라이다 대기, 큰 화면 = 카메라 (RV-455 2 · RB-SLAM-WEB4)', async () => {
     const a = await connected(MEDIA, { addr: MEDIA_AT });
     const ws = await mediaWs('lidar');
     let seq = 0;
@@ -461,11 +461,11 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(say('JPEG decoder (Pillow) is unavailable')).toBe('로봇에서 영상을 받지 못하고 있습니다');
     expect(say(reasonText('JPEG decoder (Pillow) is unavailable'))).toBe('로봇 쪽 JPEG 해독기가 없어 영상을 보낼 수 없습니다');   // 알려진 것 = 쉬운 한국어
     expect(say(reasonText('RGB source is disabled'))).toBe('카메라가 꺼져 있습니다');
-    expect(why({ state: 'expired', why: '영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요' } as Feed, 'rgb')).toBe('영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요');   // 앱 자체 글은 why 가 say 를 거치지 않는다(RV-456 2)
+    expect(why({ state: 'expired', why: '영상 연결 권한(10초·1회)이 끝났습니다 · 영상 다시 받기로 다시 연결하세요' } as Feed, 'rgb')).toBe('영상 연결 권한(10초·1회)이 끝났습니다 · 영상 다시 받기로 다시 연결하세요');   // 앱 자체 글은 why 가 say 를 거치지 않는다(RV-456 2)
     expect(say('')).toBe('');
   });
 
-  it('전각 사유 «수신기 오류 （５０４）»·«라이다 오류 （５０３）»도 화면에 원문을 내지 않음 (RV-457 4)', async () => {
+  it('전각 사유 수신기 오류 （５０４）·라이다 오류 （５０３）도 화면에 원문을 내지 않음 (RV-457 4)', async () => {
     await connected(MEDIA, { addr: MEDIA_AT });
     for (const [ch, reason] of [['rgb', '수신기 오류 （５０４）'], ['lidar', '라이다 오류 （５０３）']]) {
       const ws = await mediaWs(ch);

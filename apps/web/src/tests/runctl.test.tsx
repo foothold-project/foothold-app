@@ -47,7 +47,7 @@ const last = <T,>(l: T[]) => l[l.length - 1];
 const runMsgs = (w: FakeWS) => w.sent.filter((m) => m.t === 'run.start' || m.t === 'run.control');
 
 describe('임무 실행 단추', () => {
-  it('조종권이 없으면 실행 단추를 회색으로 두지 않고 «조종권 잡기»로 잇는다 · 실행 명령은 보내지 않는다', () => {
+  it('조종권이 없으면 실행 단추를 회색으로 두지 않고 조종권 잡기로 잇는다 · 실행 명령은 보내지 않는다', () => {
     const w = mount();
     expect(btns()).toContain('조종권 잡기');
     expect(btn('실행')).toBeUndefined();
@@ -55,14 +55,14 @@ describe('임무 실행 단추', () => {
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r1']);
     expect(runMsgs(w)).toEqual([]);
   });
-  it('다른 사람이 조종 중이면 까닭 한 줄 + «조종권 요청»', () => {
+  it('다른 사람이 조종 중이면 까닭 한 줄 + 조종권 요청', () => {
     const w = mount({ holder: { id: 'u-park', name: '박OO' } });
     expect($('[data-run-gate]')!.textContent).toContain('박OO 님이 조종 중입니다');
     click('조종권 요청');
     expect(w.of('lease.request')).toHaveLength(1);
     expect(runMsgs(w)).toEqual([]);
   });
-  it('조종권은 있는데 잠겨 있으면 «다시 시작»이 먼저 · 확인 창(u4_10) 「일어서기」 뒤에만 unlock 한 번 · 취소면 0', () => {
+  it('조종권은 있는데 잠겨 있으면 다시 시작이 먼저 · 확인 창(u4_10) 「일어서기」 뒤에만 unlock 한 번 · 취소면 0', () => {
     const w = mount({ own: true, latched: true });
     expect(btn('실행')).toBeUndefined();
     click('다시 시작');
@@ -85,7 +85,7 @@ describe('임무 실행 단추', () => {
     expect(box.querySelector('[data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
   });
-  it('대기 → «실행»: run.start 본문(배정 · 판 · 층 · 지도 판 · lease · 화면 id) · 결과 전엔 «보내는 중», 성공 문구는 state.run 이 실제로 바뀐 뒤에만', () => {
+  it('대기 → 실행: run.start 본문(배정 · 판 · 층 · 지도 판 · lease · 화면 id) · 결과 전엔 보내는 중, 성공 문구는 state.run 이 실제로 바뀐 뒤에만', () => {
     const w = mount({ own: true });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['실행']);
     click('실행');
@@ -100,14 +100,14 @@ describe('임무 실행 단추', () => {
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', m.run_id as string), run_result: { request_id: m.id, op: 'start', run_id: m.run_id as string, status: 'SUCCEEDED', code: 'OK' } })); });
     expect(said()).toContain('임무를 시작했습니다');
   });
-  it('실행 중 → 주 단추는 «일시정지» 하나 · run.control pause(run_id · lease · 화면 id)', () => {
+  it('실행 중 → 주 단추는 일시정지 하나 · run.control pause(run_id · lease · 화면 id)', () => {
     const w = mount({ own: true, r: run('MOVING') });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['일시정지']);
     click('일시정지');
     expect(w.of('run.control')[0]).toMatchObject({ robot: 'r1', op: 'pause', run_id: 'run-x', lease_id: LEASE });
     expect(w.of('run.control')[0].screen_id).toMatch(/^[0-9a-f-]{36}$/);
   });
-  it('R3: 일시정지에 run_result SUCCEEDED 가 와도 state.run 이 PAUSED 가 아니면 «보내는 중…» 그대로 · 성공 문구 없음', () => {
+  it('R3: 일시정지에 run_result SUCCEEDED 가 와도 state.run 이 PAUSED 가 아니면 보내는 중… 그대로 · 성공 문구 없음', () => {
     const w = mount({ own: true, r: run('MOVING') });
     click('일시정지');
     const m = w.of('run.control')[0];
@@ -124,13 +124,13 @@ describe('임무 실행 단추', () => {
     expect($('[data-run-gate]')!.textContent).toBe('실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.');   // 코드 이름 노출 없음(N4)
     expect(runMsgs(w)).toEqual([]);
   });
-  it('일시정지 → «이어 가기» · run.control resume', () => {
+  it('일시정지 → 이어 가기 · run.control resume', () => {
     const w = mount({ own: true, r: run('PAUSED') });
     expect(btns().filter((t) => ['실행', '일시정지', '이어 가기'].includes(t!))).toEqual(['이어 가기']);
     click('이어 가기');
     expect(w.of('run.control')[0]).toMatchObject({ op: 'resume', run_id: 'run-x', lease_id: LEASE });
   });
-  it('취소는 확인 한 번: 첫 누름은 묻기만, «취소 확정»에서 abort', () => {
+  it('취소는 확인 한 번: 첫 누름은 묻기만, 취소 확정에서 abort', () => {
     const w = mount({ own: true, r: run('PAUSED') });
     click('취소');
     expect(runMsgs(w)).toEqual([]);
@@ -184,7 +184,7 @@ describe('임무 실행 단추', () => {
     expect($('[data-run-gate]')!.textContent).toContain('이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.');
     expect(runMsgs(w)).toEqual([]);
   });
-  it('조종권을 잃으면(다른 사람에게 넘어감) 보내지 않고 «조종권 요청»으로', () => {
+  it('조종권을 잃으면(다른 사람에게 넘어감) 보내지 않고 조종권 요청으로', () => {
     const w = mount({ own: true, r: run('MOVING') });
     act(() => { w.recv(lease('r1', { id: 'u-park', name: '박OO' })); });
     expect(btn('일시정지')).toBeUndefined();
@@ -194,7 +194,7 @@ describe('임무 실행 단추', () => {
 });
 
 describe('시뮬 탭과 lease 충돌 (#537: 서버 길이 데모 Hub 조종자)', () => {
-  it('재현: 서버 lease 의 중계가 Hub 를 잡고 있으면 시뮬 탭 «조종 시작»은 LEASE_HELD · 지금은 «다른 사람이 조종 중입니다.» 한 줄뿐(넘겨받기 길 없음)', async () => {
+  it('재현: 서버 lease 의 중계가 Hub 를 잡고 있으면 시뮬 탭 조종 시작은 LEASE_HELD · 지금은 다른 사람이 조종 중입니다. 한 줄뿐(넘겨받기 길 없음)', async () => {
     vi.spyOn(api, 'phonePass').mockResolvedValue({ token: 'fake', exp: 9999999999, kid: 'fake' });
     await sim.attach({ robot_id: 'r7', generation: 1, agent_address: 'ws://127.0.0.1:9481/phone/ws', remaining_s: null } as SimRobot);
     const a = FakeWS.last;
@@ -221,7 +221,7 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
     expect(sim.get().link!.lease).toBeNull();
     return sim.get().link!.notice;
   };
-  it('USER + 이름: «OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.» (어느 화면인지는 모름 · 07:09)', async () => {
+  it('USER + 이름: OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다. (어느 화면인지는 모름 · 07:09)', async () => {
     expect(await held({ holder_type: 'USER', holder_name: '박OO' })).toBe('박OO 님이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.');
   });
   it('USER + 이름 모름(null · 빈 글): 이름 없이 한 줄', async () => {
@@ -229,12 +229,12 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
     sim.clear();
     expect(await held({ holder_type: 'USER', holder_name: '  ' })).toBe('다른 사람이 다른 화면에서 조종 중입니다 · 거기서 조종을 놓으면 잡을 수 있습니다.');
   });
-  it('RUN: «예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.» (이름이 와도 쓰지 않음)', async () => {
+  it('RUN: 예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다. (이름이 와도 쓰지 않음)', async () => {
     expect(await held({ holder_type: 'RUN', holder_name: null })).toBe('예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.');
     sim.clear();
     expect(await held({ holder_type: 'RUN', holder_name: '박OO' })).toBe('예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.');
   });
-  it('holder_type null · 칸 없음(옛 에이전트): 기존 한 줄 «다른 사람이 조종 중입니다.»', async () => {
+  it('holder_type null · 칸 없음(옛 에이전트): 기존 한 줄 다른 사람이 조종 중입니다.', async () => {
     expect(await held({ holder_type: null, holder_name: '박OO' })).toBe('다른 사람이 조종 중입니다.');
     sim.clear();
     expect(await held({})).toBe('다른 사람이 조종 중입니다.');
@@ -255,7 +255,7 @@ describe('시뮬 탭 LEASE_HELD 조종자 표시 (#537 a8cac9f2 holder_type · h
   });
 });
 
-describe('시뮬 탭 RUN 이 쥐면 «조종 시작» 회색의 까닭 한 줄 (08:14 · 일시정지 못 함은 실행 칸 한 곳에만)', () => {
+describe('시뮬 탭 RUN 이 쥐면 조종 시작 회색의 까닭 한 줄 (08:14 · 일시정지 못 함은 실행 칸 한 곳에만)', () => {
   const SIM_ID = 'r7';
   const WHY = '예약 임무가 조종 중입니다 · 임무가 끝나거나 멈춘 뒤 조종할 수 있습니다.';
   /** 서버 실시간(rt) 먼저 + 시뮬 직결. st = state.holder_type, take = LEASE_HELD 답의 holder_type(undefined 면 조종 시작을 누르지 않음) */

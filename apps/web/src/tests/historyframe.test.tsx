@@ -236,7 +236,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(line()).not.toContain('필터 없음');
     expect(line()).toContain('안전'); expect(line()).toContain('주의'); expect(line()).toContain('필터 모두 풀기');
   });
-  it('서버가 더 있다고 하면(next_cursor) 받은 수 뒤에 «이상» · 지어낸 전체 수 없음', async () => {
+  it('서버가 더 있다고 하면(next_cursor) 받은 수 뒤에 이상 · 지어낸 전체 수 없음', async () => {
     serve(true); await open(false);
     expect($('[data-hs-sum]')!.textContent).toContain('사건 5 건 이상');
   });

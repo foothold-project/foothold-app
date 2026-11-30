@@ -161,14 +161,14 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     expect(evs().map((r) => r.children[4].textContent)).toEqual(['이름 모름', '없음', '없음']);   // 로봇 칸
     expect(evs().map((r) => r.querySelector('[data-who]')?.textContent ?? null)).toEqual([null, '이름 모름', null]);   // 사람 = 사건 칸 아래 줄
   });
-  it('INFO 는 «정상»이라 단정하지 않음 · 서버가 INFO 로 저장한 실패 코드(정지 확인 실패 등)는 주의', async () => {
+  it('INFO 는 정상이라 단정하지 않음 · 서버가 INFO 로 저장한 실패 코드(정지 확인 실패 등)는 주의', async () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('2', { category: 'SAFETY', code: 'STOP_CONFIRM_FAILED', severity: 'INFO', message: 'Go2-A 정지 확인에 실패했습니다.' }),
       ev('1', { category: 'RUN', code: 'NAV_GOAL_REJECTED', severity: 'INFO' })]) }));
     await open('#/history');
     expect(evs().map((r) => r.children[0].textContent)).toEqual(['주의', '주의']);
     expect(card('사건').textContent).not.toContain('정상');
   });
-  it('cursor 로 «더 보기» — 다음 쪽을 이어 붙이고 끝이면 단추가 없어짐', async () => {
+  it('cursor 로 더 보기 — 다음 쪽을 이어 붙이고 끝이면 단추가 없어짐', async () => {
     serve(signedIn(KIM, { 'GET /events': (q) => (q.get('cursor') === 'c1' ? list([ev('1')]) : list([ev('3'), ev('2')], 'c1')) }));
     await open('#/history');
     expect(rows()).toHaveLength(2);
@@ -317,7 +317,7 @@ describe('시각 접두', () => {
     expect(location.hash).toBe('#/history');
     expect(evs().map(at)).toEqual([show('2026-10-20T01:15:00Z'), show('2026-10-20T05:00:00Z')]);
   });
-  it('알림 본문도 같은 규칙, 서랍 «최근 사건»도', async () => {
+  it('알림 본문도 같은 규칙, 서랍 최근 사건도', async () => {
     serve(signedIn(KIM, {
       'GET /notifications': { status: 200, body: { items: [note('1', { body: '23:47 Go2-7과 연결이 끊겼습니다.', created_at: AT }), note('2', { body: 'Go2-7 배터리가 낮습니다.', created_at: AT })], next_cursor: null, unread_count: 2 } },
       'GET /events': list([ev('1', { at: AT, message: '08:47 Go2-7이 연결되었습니다.' })]),
@@ -473,7 +473,7 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     expect($('[data-got]')).toBeNull();
     expect($('#n-export')).not.toBeNull();
   });
-  it('Android 앱(UA FootholdApp/) → 받지 않고 «앱에선 내려받기 안 됨» 안내, 파일 없음', async () => {
+  it('Android 앱(UA FootholdApp/) → 받지 않고 앱에선 내려받기 안 됨 안내, 파일 없음', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.1.0-dev');
     serve(signedIn(KIM, withRows({ 'GET /events/export.csv': { status: 200, body: 'id,at\n' } })));
     await open('#/history');
@@ -591,7 +591,7 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
   const S2 = { ...robot('1a2b3c4d-0000-4000-8000-000000000002', '시뮬 1a2b3c4d', LEE), simulation: true };
   const S3 = { ...robot('ffff0000-0000-4000-8000-000000000003', '내 연습 시뮬', LEE), simulation: true };
   const withSims = (more: Record<string, Route> = {}) => signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RA, S1, S2, S3], next_cursor: null } }, ...more });
-  it('서버가 모르는 로봇 사건 코드 = 한국어 문구(표 밖은 «기타 사건»), 코드 원문은 사건 자세히에만', async () => {
+  it('서버가 모르는 로봇 사건 코드 = 한국어 문구(표 밖은 기타 사건), 코드 원문은 사건 자세히에만', async () => {
     serve(withSims({ 'GET /events': list([
       ev('2', { category: 'LINK', code: 'PHONE_LEASE_RELEASED', severity: 'INFO', message: '15:03 Go2-A에서 사건 PHONE_LEASE_RELEASED이(가) 기록되었습니다.' }),
       ev('1', { category: 'LINK', code: 'SOMETHING_NEW', severity: 'INFO', message: 'Go2-A에서 사건 SOMETHING_NEW이(가) 기록되었습니다.' })]) }));
@@ -618,7 +618,7 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     await click(a);
     expect(box.textContent).not.toContain('RUN_WAYPOINT_RECORDED');
   });
-  it('시뮬 로봇 16진 id 는 «시뮬 로봇 N»(목록·문장 같은 번호), 사람이 붙인 이름은 그대로, 빈 이유는 «이유 없음»', async () => {
+  it('시뮬 로봇 16진 id 는 시뮬 로봇 N(목록·문장 같은 번호), 사람이 붙인 이름은 그대로, 빈 이유는 이유 없음', async () => {
     serve(withSims({ 'GET /events': list([
       ev('2', { message: '김총괄님이 시뮬 628962ca에 시나리오 순찰 1판을 배정했습니다. 이유: 확인되지 않음.' }),
       ev('1', { message: '시뮬 1a2b3c4d 배터리가 부족합니다.' })]) }));
@@ -630,7 +630,7 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     await click($('[aria-label="주 메뉴"] [data-href="#/fleet"]'));
     expect([...card('로봇 목록').querySelectorAll('b')].map((x) => x.textContent)).toEqual(['Go2-A']);   // TAB-SPLIT: 로봇 탭은 실기만
   });
-  it('폰에서 남의 로봇 주소 = 내 로봇 화면(W78 첫 화면)으로 돌아가며 «담당 로봇이 아닙니다» 한 줄(닫기)', async () => {
+  it('폰에서 남의 로봇 주소 = 내 로봇 화면(W78 첫 화면)으로 돌아가며 담당 로봇이 아닙니다 한 줄(닫기)', async () => {
     serve(signedIn(LEE));
     await open('#/drive/r-b', true);
     expect(location.hash).toBe('#/drive/r-a');   // 폰 첫 화면 = 내 로봇 화면(옛: 로봇 연결 목록 #/drive)
@@ -672,7 +672,7 @@ describe('폰 기록', () => {
   });
 });
 
-describe('서랍 «최근 사건»', () => {
+describe('서랍 최근 사건', () => {
   it('그 로봇의 최근 5개(robot_id·limit=5)', async () => {
     serve(signedIn(KIM, { 'GET /events': (q) => (q.get('robot_id') === 'r-a' ? list([ev('2', { message: 'Go2-A 최근 사건' })]) : list([])) }));
     await open('#/fleet');
@@ -682,7 +682,7 @@ describe('서랍 «최근 사건»', () => {
     expect(card('로봇 상세').textContent).toContain('Go2-A 최근 사건');
     expect(card('로봇 상세').textContent).not.toContain('최근 사건 자리');
   });
-  it('정지 확인 실패(서버 INFO)는 서랍에서도 «정상»이 아닌 ▲주의', async () => {
+  it('정지 확인 실패(서버 INFO)는 서랍에서도 정상이 아닌 ▲주의', async () => {
     serve(signedIn(KIM, { 'GET /events': (q) => (q.get('robot_id') === 'r-a' ? list([ev('2', { category: 'SAFETY', code: 'STOP_CONFIRM_FAILED', severity: 'INFO', message: 'Go2-A 정지 확인 실패' })]) : list([])) }));
     await open('#/fleet');
     await drawer();   // 총괄: 상세는 행을 누르면 여는 서랍(03 §5.1)
@@ -693,7 +693,7 @@ describe('서랍 «최근 사건»', () => {
     expect($('[data-recent-trouble]')!.closest('details')).toBeNull();   // 문제 사건은 접힌 밖에 늘
     expect($('[data-recent-trouble]')!.textContent).toContain('Go2-A 정지 확인 실패');
   });
-  it('잇단 같은 문제는 «최근 문제» 한 줄(시각 범위·N번), 낱낱은 접힌 «최근 사건»에 그대로', async () => {
+  it('잇단 같은 문제는 최근 문제 한 줄(시각 범위·N번), 낱낱은 접힌 최근 사건에 그대로', async () => {
     const f = (id: string, at: string) => ev(id, { category: 'SAFETY', code: 'STOP_CONFIRM_FAILED', severity: 'INFO', message: 'Go2-A 정지 확인 실패', at });
     serve(signedIn(KIM, { 'GET /events': (q) => (q.get('robot_id') === 'r-a' ? list([f('4', '2026-10-30T08:30:00Z'), f('3', '2026-10-30T08:29:00Z'), f('2', '2026-10-30T08:28:00Z'), f('1', '2026-10-30T08:27:00Z')]) : list([])) }));
     await open('#/fleet');
@@ -856,7 +856,7 @@ describe('사진 사건(VQ-F1)', () => {
     data: { photo_id: PID, run_id: 'run-1', waypoint_idx: 0, step_idx: 0, source: 'rgb', url: `/api/v1/photos/${PID}`, thumbnail_url: `/api/v1/photos/${PID}/thumbnail` } });
   const failed = ev('p2', { category: 'RUN', code: 'PHOTO_STORE_FAILED', severity: 'ERROR', message: 'Go2-A 사진 저장에 실패했습니다. 이유: 저장 공간 부족.', run_id: 'run-1',
     data: { run_id: 'run-1', waypoint_idx: 1, step_idx: 0, source: 'rgb', reason: '저장 공간 부족' } });
-  it('PHOTO_STORED = 클립 칸에 썸네일(사용자 세션 /photos/{id}/thumbnail), 누르면 자세히에 원본 · 못 받으면 «사진을 불러오지 못함», PHOTO_STORE_FAILED = 실패(사진 없음)', async () => {
+  it('PHOTO_STORED = 클립 칸에 썸네일(사용자 세션 /photos/{id}/thumbnail), 누르면 자세히에 원본 · 못 받으면 사진을 불러오지 못함, PHOTO_STORE_FAILED = 실패(사진 없음)', async () => {
     serve(signedIn(KIM, { 'GET /events': list([stored, failed, ev('3')]) }));
     await open('#/history');
     const [a, b, c] = evs();
@@ -875,7 +875,7 @@ describe('사진 사건(VQ-F1)', () => {
     expect($('[data-info-pane] img')).toBeNull();
     stopOk();
   });
-  it('photo_id 가 없는 PHOTO_STORED 는 그림을 요청하지 않고 «사진을 불러오지 못함», 폰은 고른 알림 칸(시안 u3_3 .clip)에 같은 썸네일', async () => {
+  it('photo_id 가 없는 PHOTO_STORED 는 그림을 요청하지 않고 사진을 불러오지 못함, 폰은 고른 알림 칸(시안 u3_3 .clip)에 같은 썸네일', async () => {
     serve(signedIn(PARK, { 'GET /events': list([{ ...stored, robot_id: 'r-b', data: {} }, { ...stored, id: 'p3', robot_id: 'r-b' }]) }));
     await open('#/history', true);
     const [, b] = [...card('사건').querySelectorAll<HTMLElement>('[data-tile]')], det = () => $('.u33 .g.det')!;

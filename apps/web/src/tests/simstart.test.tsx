@@ -74,7 +74,7 @@ describe('MuJoCo 시뮬 띄우기 칸', { timeout: 30_000 }, () => {
     expect($('[data-sim-mark="pick"]')).toBeNull();
   });
 
-  it('사진 누름 → 시작 표시·&start=x,y(소수 2자리), «기본 위치로» → start 없음', async () => {
+  it('사진 누름 → 시작 표시·&start=x,y(소수 2자리), 기본 위치로 → start 없음', async () => {
     mount(); await loaded();
     expect(($('[data-sim-home]') as HTMLButtonElement).disabled).toBe(true);
     const [x, y] = clear();

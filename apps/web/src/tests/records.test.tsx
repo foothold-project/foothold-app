@@ -112,7 +112,7 @@ describe('등급 거르기(U8-10 중 지금 자료로 되는 것)', () => {
     expect(lastQuery()).toEqual({ category: 'SAFETY' });
     expect(btn('정보', g)!.getAttribute('aria-pressed')).toBe('false');
   });
-  it('등급을 고르면 빈 목록 문구는 «조건에 맞는 기록이 없습니다»', async () => {
+  it('등급을 고르면 빈 목록 문구는 조건에 맞는 기록이 없습니다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
     serve();
@@ -246,7 +246,7 @@ describe('「지금 장면 저장」(u8_8 · U8-11 · 계약 RecordMarkRequest)'
     expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual([MARK_PATH]);
     expect(sent('POST', MARK_PATH)[0].body).toEqual({ severity: 'WARN', note: '밸브 주변 물 고임', clip: true });
   });
-  it('결과를 그대로: 클립 NOT_BUILT 면 까닭 한 줄(«클립 준비됨» 아님), 창은 닫히고 목록을 다시 받음', async () => {
+  it('결과를 그대로: 클립 NOT_BUILT 면 까닭 한 줄(클립 준비됨 아님), 창은 닫히고 목록을 다시 받음', async () => {
     withRow({ [`POST ${MARK_PATH}`]: { status: 201, body: { event: MARK, clip: clipOf({ clip_id: null, event_id: '9', status: 'NOT_BUILT', url: null, reason: 'CLIP_PIPELINE_NOT_BUILT' }) } } });
     await open();
     const before = sent('GET', '/events').length;
@@ -261,7 +261,7 @@ describe('「지금 장면 저장」(u8_8 · U8-11 · 계약 RecordMarkRequest)'
     await click(btn('닫기', out));
     expect($('[data-mark-out]')).toBeNull();
   });
-  it('클립 null → «영상 없이 기록만», 서버 거절(400)은 서버 문장 · 창은 그대로 · 다시 누를 수 있음', async () => {
+  it('클립 null → 영상 없이 기록만, 서버 거절(400)은 서버 문장 · 창은 그대로 · 다시 누를 수 있음', async () => {
     withRow({ [`POST ${MARK_PATH}`]: { status: 201, body: { event: { ...MARK, data: { note: null, clip: false } }, clip: null } } });
     await open();
     await click(opener());
@@ -361,7 +361,7 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
       act(() => root?.unmount()); root = null; box.remove();
     }
   });
-  it('PENDING 이면 «만드는 중» + 다시 확인 = 그 clip_id 한 건을 다시 받음 → READY 면 영상', async () => {
+  it('PENDING 이면 만드는 중 + 다시 확인 = 그 clip_id 한 건을 다시 받음 → READY 면 영상', async () => {
     serve({ 'GET /events': list([ev('1', { data: { clip: true } })]), 'GET /robots/r-a/records/clips': { status: 200, body: { items: [clipOf({ status: 'PENDING', url: null })], next_cursor: null } },
       'GET /robots/r-a/records/clips/c1': { status: 200, body: clipOf() }, 'GET /robots/r-a/records/events/1/joint-log': JOINT_501 });
     await open();
@@ -415,7 +415,7 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
     await click(rep);
     expect(v.loop).toBe(true);
   });
-  it('사건 기준 시각 막대: 5 초 눈금 −10 · −5 · 0 · +5, 넘어짐(end_at null)은 «일어설 때까지»', async () => {
+  it('사건 기준 시각 막대: 5 초 눈금 −10 · −5 · 0 · +5, 넘어짐(end_at null)은 일어설 때까지', async () => {
     await openClip();
     expect([...$('[data-trp]')!.querySelectorAll('[data-tick]')].map((x) => x.textContent)).toEqual(['−10 초', '−5 초', '0 초', '+5 초']);
     expect($('[data-trp]')!.textContent).toContain('사건');
@@ -500,7 +500,7 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     expect(trs[1][5]).toBe('단계 2 개 중 1 개 실패 · 카메라 새 화면이 없습니다.');
     expect(trs[2][5]).toBe('결과 기록 없음');
   });
-  it('걸린 시간 글: 한 시간 아래 «분 초», 넘으면 «시간 분»', () => {
+  it('걸린 시간 글: 한 시간 아래 분 초, 넘으면 시간 분', () => {
     expect([took(0), took(59_400), took(31 * 60_000), took(3_725_000), took(-5)]).toEqual(['0 분 0 초', '0 분 59 초', '31 분 0 초', '1 시간 2 분', '0 분 0 초']);
   });
   it('같은 지점 도착이 또 오면 먼저 온 시각 · 지점은 번호 순(늦게 온 앞 번호도 제자리), 머리 칸은 보임', async () => {
@@ -513,7 +513,7 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     await openRun({ 'GET /events': list([wp('41', 'RUN_WAYPOINT_ARRIVED', 6, { idx: 0, mission_name: '가' }), wp('42', 'RUN_WAYPOINT_ARRIVED', 3, { idx: 1, mission_name: '나' })]) });
     expect([...report()!.querySelectorAll('tbody tr')].map((tr) => tr.children[1].textContent)).toEqual(['지점 1', '지점 2']);
   });
-  it('끝나지 않은 실행은 «끝나지 않음», 걸린 시간 없음', async () => {
+  it('끝나지 않은 실행은 끝나지 않음, 걸린 시간 없음', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 200, body: { ...HIST, status: 'PAUSED', ended_at: null } } });
     expect($('[data-run-status]', report()!)!.textContent).toBe('일시정지');
     expect(report()!.textContent).toContain('끝나지 않음');

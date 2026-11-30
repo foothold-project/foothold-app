@@ -92,7 +92,7 @@ describe('지형 모양 그림', () => {
     expect(inner).toBeGreaterThan(500);
   });
 
-  it('보기 단추: «장애물 지도» 누르면 그림 없이, «실제 모습» 누르면 다시', () => {
+  it('보기 단추: 장애물 지도 누르면 그림 없이, 실제 모습 누르면 다시', () => {
     draw(frame(ver()));
     const svg = box.querySelector('svg')!;
     expect(svg.getAttribute('data-look')).toBe('photo');

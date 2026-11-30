@@ -155,7 +155,7 @@ function SimView({ admin }: { admin: boolean }) {
         {key('W/↑', '전진', !running)}{key('S/↓', '후진', can.back && !running)}{key('A / D', '제자리 회전', !running)}{key('← / →', '옆걸음', (can.left || can.right) && !running, running || can.left || can.right ? '' : SIDE_OFF)}{key('Space', '정지')}{/* Space = STOP — 실행 중에도 눌리므로 줄긋지 않는다 */}
         <span className="mono" data-sim-vx>{(live ? out.vx : 0).toFixed(2)} m/s</span>
         {can.experimental && <span className="lbl" data-sim-exp>{EXP}</span>}
-        <span className="lbl" data-sim-tapnote>지도 찍어서 이동은 MuJoCo(«시뮬 열기»)만 · 이 시뮬은 키 · 시나리오로</span>
+        <span className="lbl" data-sim-tapnote>지도 찍어서 이동은 MuJoCo(시뮬 열기)만 · 이 시뮬은 키 · 시나리오로</span>
         <span className="lbl" data-sim-gait>걷기 모드 바꾸기(Shift+1~4)는 실기 조종 화면만. 이 시뮬은 {w?.policy?.name ? `정책 ${w.policy.name}` : '정해진 정책'} 하나로 걷습니다.</span>{/* u03: 시뮬 직결에는 gait 경로가 없다 */}
       </div>}
     </section>
@@ -175,7 +175,7 @@ function SimQuad({ fm, hasMap, mine }: { fm: FloorMap; hasMap: boolean; mine: bo
   ];
   return <section className="dv" style={{ flexBasis: '100%' }} aria-label="보기" data-sim-quad>
     <Quad label="시뮬 보기 4칸" tiles={tiles} fs={<SimStop />}
-      top={again && (mine ? <span className="lbl" data-media-again>영상을 다시 받으려면 조종권을 반납한 뒤 «영상 다시 받기»를 누르세요.</span>
+      top={again && (mine ? <span className="lbl" data-media-again>영상을 다시 받으려면 조종권을 반납한 뒤 영상 다시 받기를 누르세요.</span>
         : <button type="button" className="btn" data-media-again onClick={() => sim.connect()}>영상 다시 받기(다시 연결)</button>)} />
   </section>;
 }
@@ -195,6 +195,6 @@ function ScenarioPick({ s, r }: { s: Sim; r: SimRobot }) {
     <button type="button" className="btn pri" disabled={!picked || !!block || s.link?.busy === 'run'} aria-describedby="sim-scn-why"
       onClick={() => picked && sim.runStart(picked, startFloor(picked, floors))}>실행</button>
     {/* Nav2 없음은 위 안내 줄(l.notice)이 이미 말하면 여기서 다시 쓰지 않는다 */}
-    <span id="sim-scn-why" className="lbl" role="status">{s.link?.navOff && s.link.notice ? '' : picked ? block || '«실행»을 누르면 고른 시나리오를 시작합니다.' : '실행할 시나리오를 고르세요.'}</span>
+    <span id="sim-scn-why" className="lbl" role="status">{s.link?.navOff && s.link.notice ? '' : picked ? block || '실행을 누르면 고른 시나리오를 시작합니다.' : '실행할 시나리오를 고르세요.'}</span>
   </div>;
 }

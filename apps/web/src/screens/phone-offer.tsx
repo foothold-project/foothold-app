@@ -112,7 +112,7 @@ function NetBlocked({ again, back }: { again: () => void; back: () => void }) {
     <div className="g u25-card" style={{ left: '50%', top: '84px', height: '270px', width: '520px', transform: 'translateX(-50%)', padding: '22px 24px', borderRadius: '22px' }}>
       <div className="row" style={{ gap: '12px' }}><span style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(217,162,31,.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d9a21f', flex: 'none' }}><Ic s={22}>{WIFI}</Ic></span>
         <div><div className="h" style={{ fontSize: '17px' }} role="alert">폰의 네트워크 연결을 확인하세요</div>
-          <div className="sub" style={{ marginTop: '2px' }}>{hot ? '폰 설정에서 개인용 핫스팟을 켠 뒤 «다시 점검» 을 누르세요.' : '폰이 네트워크에 연결되어 있지 않아 서버에 닿지 않습니다.'}</div></div></div>
+          <div className="sub" style={{ marginTop: '2px' }}>{hot ? '폰 설정에서 개인용 핫스팟을 켠 뒤 다시 점검을 누르세요.' : '폰이 네트워크에 연결되어 있지 않아 서버에 닿지 않습니다.'}</div></div></div>
       <Chk rows={rows} style={{ marginTop: '16px' }} />
       <button type="button" className="prim" style={{ left: '24px', right: '24px', bottom: '22px', height: '52px' }} onClick={hot ? again : () => setHot(true)} data-hotspot={hot ? 'again' : 'show'}>
         {hot ? '다시 점검' : <><Ic s={18}><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /></Ic>핫스팟으로 바꾸기</>}</button>

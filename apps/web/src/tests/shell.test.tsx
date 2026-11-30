@@ -71,7 +71,7 @@ describe('메뉴 정의(한 곳)', () => {
     expect(PHONE_TABS.map((t) => labelOf(t, 'OPERATOR'))).toEqual(['조종', '기록']);
     expect(PHONE_SHEETS.map((t) => t.label)).toEqual(['시나리오', '지도·목표', '정책']);   // 「자세」 는 조종 화면 동작 일곱이 대신
   });
-  it('운영자는 결재 탭 이름이 «내 요청»', () => {
+  it('운영자는 결재 탭 이름이 내 요청', () => {
     expect(labelOf(PC_TABS.find((t) => t.id === 'approval')!, 'OPERATOR')).toBe('내 요청');
   });
   it('주소의 탭이 이 틀에 없으면 첫 탭(PC 첫 화면 = 관제, 옛 #/drive → 로봇, 옛 #/mission → 임무 탭)', () => {
@@ -111,13 +111,13 @@ describe('탭 전환', () => {
     expect($('[aria-label="조종"]')).toBeNull();
     expect($('[aria-label="주 메뉴"] [aria-current="page"]').getAttribute('data-href')).toBe('#/fleet');
   });
-  it('PC 로봇 목록: 행마다 «마지막 수신» 시각, 상세에 조종 단추 없음', () => {
+  it('PC 로봇 목록: 행마다 마지막 수신 시각, 상세에 조종 단추 없음', () => {
     mount(false, 'u-kim', '#/fleet'); feed();
     expect($$('[aria-label="로봇 목록"] [data-seen]').map((e) => e.textContent)).toEqual(expect.arrayContaining(['마지막 수신 13:40:05']));
     expect($$('[aria-label="로봇 목록"] [data-seen]')).toHaveLength(3);
     expect($$('main button').filter((b) => /조종/.test(b.textContent!))).toEqual([]);
   });
-  it('폰 브라우저: 아래 탭 줄 없음, 처음은 내 로봇 화면(W78) · 메뉴 «로봇 연결»(내 로봇 + MuJoCo «시뮬 열기» 만 · 같은 출처 /sim/, from=web)', () => {
+  it('폰 브라우저: 아래 탭 줄 없음, 처음은 내 로봇 화면(W78) · 메뉴 로봇 연결(내 로봇 + MuJoCo 시뮬 열기만 · 같은 출처 /sim/, from=web)', () => {
     mount(true, 'u-lee');
     expect($('nav')).toBeNull();
     expect(location.hash).toBe('#/drive/r3');   // 폰 첫 화면 = 내 로봇 화면(W78 · 옛: 로봇 연결)
@@ -132,7 +132,7 @@ describe('탭 전환', () => {
     expect([...card.querySelectorAll('button')].filter((b) => b.textContent === '띄우기')).toEqual([]);
     expect($<HTMLAnchorElement>('[data-sim-app]').getAttribute('href')).toBe('/sim/index.html?from=web&map=warehouse');
   });
-  it('폰 앱(UA FootholdApp/): Gazebo 띄우기 대신 «시뮬 열기» → 앱 번들 시뮬(서버 화면에서 왔다고 표시)', () => {
+  it('폰 앱(UA FootholdApp/): Gazebo 띄우기 대신 시뮬 열기 → 앱 번들 시뮬(서버 화면에서 왔다고 표시)', () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.1-dev');
     mount(true, 'u-lee');
     phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
@@ -181,7 +181,7 @@ describe('탭 전환', () => {
 });
 
 describe('역할 전환', () => {
-  it('운영자로 바꿔도 결재·«내 요청» 탭은 메뉴에 없고 남의 로봇은 보는 중, 폰에는 내 로봇만', () => {
+  it('운영자로 바꿔도 결재·내 요청 탭은 메뉴에 없고 남의 로봇은 보는 중, 폰에는 내 로봇만', () => {
     mount(false, 'u-kim', '#/fleet'); feed();
     pickUser('u-lee');
     expect(navLabels()).not.toContain('내 요청');
@@ -193,7 +193,7 @@ describe('역할 전환', () => {
     phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect(cardNames()).toEqual(['Go2-3', 'Go2-1']);
   });
-  it('운영자 결재 탭 = «내 요청»(목록은 서버가 본인 것만 — tests/approvals.test.tsx)', () => {
+  it('운영자 결재 탭 = 내 요청(목록은 서버가 본인 것만 — tests/approvals.test.tsx)', () => {
     mount(false, 'u-lee', '#/approval');
     expect($('h1').textContent).toBe('내 요청');
     expect($('main section[aria-label="내 요청"]')).not.toBeNull();
@@ -219,7 +219,7 @@ describe('STOP 상시 표시', () => {
     mount(true, u.id);
     eachPhoneScreen(u.id, (where) => one(true, where));
   });
-  it('STOP 을 누르면 실시간 연결로 보내고, 서버가 받으면 띠에 «정지 요청됨»', () => {
+  it('STOP 을 누르면 실시간 연결로 보내고, 서버가 받으면 띠에 정지 요청됨', () => {
     mount(false, 'u-lee', '#/fleet');   // 로봇 탭 = 고른 로봇이 STOP 대상(관제 탭은 다른 탭처럼 고르기)
     act(() => FakeWS.last.open());
     click($('[data-stop]'));

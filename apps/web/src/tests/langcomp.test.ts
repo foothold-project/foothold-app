@@ -13,7 +13,7 @@ describe('컴포넌트 글 사전', () => {
     for (const [k, v] of Object.entries(want)) expect(en(k), k).toBe(v);
   });
   it('값이 섞인 글(규칙)', () => {
-    expect(en('K-04 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.')).toMatch(/^Disconnect K-04\?/);
+    expect(en('K-04 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 새 로봇 추가로 다시 연결합니다.')).toMatch(/^Disconnect K-04\?/);
     expect(en('K-04 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.')).toMatch(/^Delete robot K-04\?/);
     expect(en('큰 공장 · 초안')).toBe('큰 공장 · draft');   // 지도 이름은 그대로
     expect(en('창고 위에서 본 모습 · 눌러 시작 위치 고르기')).toBe('창고 top view · tap to pick a start point');
@@ -45,7 +45,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('힘 빼기')).toBe('Damp · go limp');
     expect(en('한 번 더 누르면 엎드려 힘을 뺍니다')).toBe('Press again to lie down and damp (go limp)');
     expect(en('수평 속도')).toBe('Horizontal speed');
-    expect(en('먼저 «다시 시작»을 누르세요.')).toBe('Press «Resume» first.');
+    expect(en('먼저 다시 시작을 누르세요.')).toBe('Press Resume first.');
     expect(en('조종 → 다시 시작 뒤 키보드로 움직입니다')).not.toMatch(/Restart/);
   });
   it('정지 줄 완성 문장(stopLine · 사유 · 대체 경로)과 잠금 풀기 시간 초과 꼬리 둘(Codex P1 · P2)', () => {
@@ -108,7 +108,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   });
   it('지도 탭 D13 · D15 틀 글(지도 가지 합치기 전 · 규칙만)', () => {
     expect(en('본동 에 층')).toBe('Floor in 본동');
-    expect(en('«새 공장 1층» 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added «새 공장 1층». Press [Map scan] to make its map.');
+    expect(en('새 공장 1층 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added 새 공장 1층. Press [Map scan] to make its map.');
     expect(en('격자 맞춤 (0.25 m)')).toBe('Snap to grid (0.25 m)'); expect(en('격자 0.1 m')).toBe('Grid 0.1 m');
     expect(en('넓이 1,234 m² · 둘레 3.4 m')).toBe('Area 1,234 m² · Perimeter 3.4 m'); expect(en('길이 2.0 m')).toBe('Length 2.0 m');
     expect(en('편집한 내용을 모두 버리고 원본(v2)으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.')).toBe('Discard all edits and revert to the original (v2)? You can still undo it with Ctrl+Z.');
@@ -129,7 +129,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('3번 지점 지우기')).toBe('Remove point 3');
     expect(en('2번 지점 편집')).toBe('Edit point 2');
     expect(en('장소 고치기')).toBe('Edit places');
-    expect(en('감속 구역 «A» → 접근 금지 구역 «A»')).toBe('Slow zone «A» → No-go zone «A»');
+    expect(en('감속 구역 A → 접근 금지 구역 A')).toBe('Slow zone A → No-go zone A');
     expect(en('판 3')).toBe('v3');
     expect(en('본관 2층 · 판 2 → 판 3')).toBe('본관 2층 · v2 → v3');
     expect(en('되돌리지 못했습니다. 서버가 바쁩니다. 잠시 뒤 다시 누르세요.')).toBe('Could not revert. The server is busy. Try again shortly.');

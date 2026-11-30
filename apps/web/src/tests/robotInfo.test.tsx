@@ -38,14 +38,14 @@ it('넘어짐 의심 = 경고 토큰 Chip + 글자(색만 아님), 목록에는 
   expect(el.textContent).toBe('');
 });
 
-it('NaN 등으로 서버가 거른 null 은 그 값만 «모름», 옛 agent(robot_info 없음)는 전부 «모름»', () => {
+it('NaN 등으로 서버가 거른 null 은 그 값만 모름, 옛 agent(robot_info 없음)는 전부 모름', () => {
   expect(text(R({ robotInfo: info({ attitude: { roll: null, pitch: 0 }, error_code: null, fallen: null }) })))
     .toBe('자세roll 모름 · pitch +0.0°상태 번호모름넘어짐 추정모름');
   act(() => root!.unmount()); box.remove();
   expect(text(R({ robotInfo: undefined }))).toBe('자세·상태모름');   // 받은 값이 없으면 한 줄
 });
 
-it('폰 경유: 직접 값이 없을 때만, «폰 경유» 라벨로 — 둘 다 있으면 직접 값', () => {
+it('폰 경유: 직접 값이 없을 때만, 폰 경유 라벨로 — 둘 다 있으면 직접 값', () => {
   const ph = info({ attitude: { roll: -0.2, pitch: 0 }, error_code: 7 });
   expect(pickInfo(R({ robotInfo: info(), phoneRelay: relay(ph), phoneRelayAt: 0 }), 0)!.via).toBeUndefined();
   const s = pickInfo(R({ online: false, robotInfo: null, phoneRelay: relay(ph), phoneRelayAt: 0 }), 500)!;
@@ -55,7 +55,7 @@ it('폰 경유: 직접 값이 없을 때만, «폰 경유» 라벨로 — 둘 �
   expect(pickInfo(R({ online: false, robotInfo: null, phoneRelay: relay(ph, 2.5), phoneRelayAt: 0 }), 1000)).toEqual({ v: null, why: '모름(끊김)' });
 });
 
-it('시뮬은 숨김, 끊김·실시간 끊김은 «모름(끊김)», 첫 state 전·연결 전은 «모름», 남의 로봇은 «확인 안 됨»', () => {
+it('시뮬은 숨김, 끊김·실시간 끊김은 모름(끊김), 첫 state 전·연결 전은 모름, 남의 로봇은 확인 안 됨', () => {
   expect(pickInfo(R({ sim: true, robotInfo: info() }))).toBeNull();
   expect(pickInfo(R({ online: false, robotInfo: info() }))).toEqual({ v: null, why: '모름(끊김)' });
   expect(pickInfo(R({ online: false, unknown: 'link' }))).toEqual({ v: null, why: '모름(끊김)' });

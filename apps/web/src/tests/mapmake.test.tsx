@@ -131,7 +131,7 @@ describe('지도 만들기 — 보이는 조건', () => {
 });
 
 describe('지도 만들기 — 진행', () => {
-  it('«지도 만들기» = POST start {floor_id, source: point_lio}, 뒤로 1초마다 조회 + 받은 3D 칸·2D 조각·로봇, 화면 글에 SLAM 없음', async () => {
+  it('지도 만들기 = POST start {floor_id, source: point_lio}, 뒤로 1초마다 조회 + 받은 3D 칸·2D 조각·로봇, 화면 글에 SLAM 없음', async () => {
     let now: MappingProgress | null = null;
     serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; } }));
     await open(); await live(true); await openMake();
@@ -153,7 +153,7 @@ describe('지도 만들기 — 진행', () => {
     expect(box.textContent).not.toMatch(/SLAM/);
   });
 
-  it('지도 저장 → SAVING 표시 → SAVED 면 창 닫고 층 판 목록을 다시 받아 새 지도 선택 + 완료 알림, 기록에 «로봇으로 만든 지도»', async () => {
+  it('지도 저장 → SAVING 표시 → SAVED 면 창 닫고 층 판 목록을 다시 받아 새 지도 선택 + 완료 알림, 기록에 로봇으로 만든 지도', async () => {
     let now: MappingProgress | null = prog('RUNNING'), saved = false;
     serve(signedIn(LEE, true, () => now, {
       'POST /robots/r-a/slam/save': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('SAVING'); return { status: 202, body: now }; },
@@ -229,7 +229,7 @@ describe('지도 만들기 — 진행', () => {
     expect(btn('스캔 시작', dlg())).toBeTruthy();
   });
 
-  it('FAILED: 쉬운 이유 + «다시 저장»(FAILED 에서 save), LINK_LOST 는 정해진 문구, 409 STALE 이면 취소하고 다시 시작 안내', async () => {
+  it('FAILED: 쉬운 이유 + 다시 저장(FAILED 에서 save), LINK_LOST 는 정해진 문구, 409 STALE 이면 취소하고 다시 시작 안내', async () => {
     let now: MappingProgress | null = prog('FAILED', { error_code: 'LINK_LOST', reason: '연결 끊김' }), stale = false;
     serve(signedIn(LEE, true, () => now, {
       'POST /robots/r-a/slam/save': () => (stale ? err(409, 'STALE', 'stale') : (now = prog('FAILED', { error_code: 'CONVERT', reason: '점이 너무 적어 지도를 만들지 못했습니다.', times: { start_ack_at: 't', save_requested_at: 't' } }), { status: 202, body: now })),
@@ -268,7 +268,7 @@ describe('지도 만들기 — 진행', () => {
   it('같은 로봇이 다른 층에서 만드는 중이면 그 층 이름과 안내, 시작 없음', async () => {
     serve(signedIn(LEE, true, () => prog('RUNNING', { floor_id: 'f2' })));
     await open(); await openMake();
-    expect($('[data-elsewhere]')!.textContent).toContain('«본동 2층»');
+    expect($('[data-elsewhere]')!.textContent).toContain('본동 2층');
     expect(btn('스캔 시작', dlg())).toBeUndefined();
   });
 });
@@ -337,7 +337,7 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     expect(shown()[0]).toBe('1');
   });
 
-  it('RECEIVED_ONLY: 창을 닫지 않고 «받은 범위만 — 저장 확인 안 됨» + 서버가 받지 않은 자료 이유, «받은 지도 보기»로 그 판', async () => {
+  it('RECEIVED_ONLY: 창을 닫지 않고 받은 범위만 — 저장 확인 안 됨 + 서버가 받지 않은 자료 이유, 받은 지도 보기로 그 판', async () => {
     const V9 = ver('v9', 9, { source: 'SLAM', status: 'PENDING', reason: 'SLAM 저장 미확인 · 받은 범위' });
     serve(signedIn(LEE, true, () => prog('RECEIVED_ONLY', { session_id: '55555555-5555-4555-8555-555555555555', map_version_id: 'v9', terrain_status: 'SKIPPED_UNCONFIRMED_SAVE',
       last_report_rejection: { code: 'MAPPING_SOURCE_CONFLICT', reason: '지도 출처를 확인해 주세요.', received_at: '2026-11-25T01:00:00Z' } }), {
@@ -574,7 +574,7 @@ describe('로봇으로 만든 지도 다시 열기(bundle voxels·grid)', () => 
   });
   const view3d = async () => { await click($('[data-voxel-toggle]')); await flush(); };
 
-  it('담당 운영자: «3D 로 보기» = 저장 묶음의 3D 칸·2D 격자를 같은 그리기로(3D 를 못 그리는 브라우저면 위에서 보기)', async () => {
+  it('담당 운영자: 3D 로 보기 = 저장 묶음의 3D 칸·2D 격자를 같은 그리기로(3D 를 못 그리는 브라우저면 위에서 보기)', async () => {
     serve(server(3)); await open(); await view3d();
     expect(calls.filter((c) => c.path.includes('/bundle')).map((c) => c.path).sort()).toEqual([`/robots/r-a/slam/${SID}/bundle`, `/robots/r-a/slam/${SID}/bundle/grid`, `/robots/r-a/slam/${SID}/bundle/voxels`]);
     expect($('[data-slam-saved] [data-slam-boxes]')!.dataset.slamBoxes).toBe('3');
@@ -715,7 +715,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect($('[data-lio-restart]')).toBeNull();
   });
 
-  it('시안 u7_6 · u7_7 · u7_8: 위치 맞춤 정상 = 스캔 화면, 이유 코드 = 위치 잃음 화면, 저장 중 = 처리 화면 · 서버에 없는 값은 «확인 안 됨»', async () => {
+  it('시안 u7_6 · u7_7 · u7_8: 위치 맞춤 정상 = 스캔 화면, 이유 코드 = 위치 잃음 화면, 저장 중 = 처리 화면 · 서버에 없는 값은 확인 안 됨', async () => {
     await shown(prog('RUNNING', { elapsed_s: 402, distance_m: 182, ...src() }));
     expect(dlg().dataset.u7).toBe('u7_6_scan');
     expect($('[data-chip="lio"]')!.textContent).toBe('위치 잡힘Point-LIO');
@@ -734,7 +734,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect(btn('지도 목록으로', dlg())).toBeTruthy();
   });
 
-  it('계약에 있는 값 붙임: 모드 칩 = 로봇 state.gait(없으면 «확인 안 됨») · 처리 화면 GLIM 칸 = glim_preview 칸(없으면 한 줄 안내)', async () => {
+  it('계약에 있는 값 붙임: 모드 칩 = 로봇 state.gait(없으면 확인 안 됨) · 처리 화면 GLIM 칸 = glim_preview 칸(없으면 한 줄 안내)', async () => {
     await shown(prog('RUNNING', src()));
     act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE', gait: { gait: 'classic', available: ['classic', 'sport'] } }))); await flush();
     expect($('[data-chip="mode"]')!.textContent).toBe('Classic Mode지도 만들기 걸음');   // W132 시안 u7_6 「Classic Mode」 · 작은 글은 화면 표지(자동 전환은 서버 몫이라 쓰지 않음)
@@ -754,7 +754,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect($('[data-sources]')).toBeNull(); expect(dlg().textContent).not.toContain(BEFORE);
   });
 
-  it('정상: «실시간 위치 정상 · 0.1초 전 · 10Hz» + 위치 x,y m(초록) · GLIM 받는 중 + 마지막 자료 나이', async () => {
+  it('정상: 실시간 위치 정상 · 0.1초 전 · 10Hz + 위치 x,y m(초록) · GLIM 받는 중 + 마지막 자료 나이', async () => {
     await shown(prog('RUNNING', src()));
     expect(line('point_lio').dataset.lamp).toBe('ok');
     expect(line('point_lio').textContent).toBe('● Point-LIO 실시간 위치 정상 · 0.1초 전 · 10Hz · x 1.23 · y -2.35 m');
@@ -808,7 +808,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect(dlg().textContent).toContain('만드는 중');
   });
 
-  it('같은 기준(frame_id)이면 Point-LIO 위에 GLIM 칸을 겹치고, 두 단추로 각각 켜고 끈다(기본 둘 다) · «GLIM 미리보기, 저장 전»', async () => {
+  it('같은 기준(frame_id)이면 Point-LIO 위에 GLIM 칸을 겹치고, 두 단추로 각각 켜고 끈다(기본 둘 다) · GLIM 미리보기, 저장 전', async () => {
     await shown(prog('RUNNING', { ...src(), ...GP('map') }));   // 시험 Point-LIO 그림 frame = map
     const cv = () => $('canvas[data-slam-tiles]')!, on = (k: string) => $(`[data-layer="${k}"]`)!.getAttribute('aria-pressed');
     expect($('[data-glim-preview]')!.dataset.glimPreview).toBe('over');
@@ -825,7 +825,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect($('[data-slam-view]')!.textContent).toContain('보이게 고른 지도에 아직 받은 칸이 없습니다.');
   });
 
-  it('기준이 다르면(glim_map ≠ Point-LIO) 겹치지 않고 «좌표 맞춤 전» + 하나만 보기: 기본 Point-LIO, GLIM 을 누르면 GLIM 만(로봇 화살표 뺌)', async () => {
+  it('기준이 다르면(glim_map ≠ Point-LIO) 겹치지 않고 좌표 맞춤 전 + 하나만 보기: 기본 Point-LIO, GLIM 을 누르면 GLIM 만(로봇 화살표 뺌)', async () => {
     await shown(prog('RUNNING', { ...src(), ...GP('glim_map') }));
     const cv = () => $('canvas[data-slam-tiles]')!, on = (k: string) => $(`[data-layer="${k}"]`)!.getAttribute('aria-pressed');
     expect($('[data-glim-preview]')!.dataset.glimPreview).toBe('apart');
@@ -863,7 +863,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
   const live = (revision: number, frame: string, gp: unknown = { frame_id: frame, resolution: 0.25, cells: [[revision, 0, 0]] }) => ({ session_id: 'session', floor_id: 'floor', status: 'RUNNING', source: 'point_lio',
     revision, update_seq: revision, voxels: { revision, seq: 1, frame_id: frame }, glim_preview: gp }) as unknown as MappingProgress;
 
-  it('sources 일부·null·잘못된 모양이어도 예외 없이 «기다리는 중»(노랑), 옛 서버(없음)는 그대로 안 그림', () => {
+  it('sources 일부·null·잘못된 모양이어도 예외 없이 기다리는 중(노랑), 옛 서버(없음)는 그대로 안 그림', () => {
     expect(html(undefined)).toBe(''); expect(html(null)).toBe('');
     const lamp = (h: string, k: string) => new RegExp(`data-src="${k}" data-lamp="(\\w+)"`).exec(h)![1];
     // [보낸 sources, Point-LIO 점, GLIM 점] — 없거나 틀린 쪽은 «기다리는 중»(노랑)
@@ -877,7 +877,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
     expect(html({ point_lio: { ...PL, fresh: false, reason_code: 'constructor' }, glim: { ...GL, stage: 'toString' } })).toContain('위치 자료에 문제가 있습니다');
   });
 
-  it('음수·NaN 나이, NaN 위치, position_valid 누락, fresh 만 있음 → 초록 «정상» 아님', () => {
+  it('음수·NaN 나이, NaN 위치, position_valid 누락, fresh 만 있음 → 초록 정상 아님', () => {
     const lamp = (h: string) => /data-src="point_lio" data-lamp="(\w+)"/.exec(h)![1];
     expect(lamp(html({ point_lio: PL, glim: GL }))).toBe('ok');
     for (const pl of [{ ...PL, pose_age_s: -3 }, { ...PL, pose_age_s: Number.NaN }, { ...PL, position_m: [Number.NaN, 2, 3] }, { ...PL, position_valid: undefined }, { ...PL, pose_hz: Number.NaN }, { fresh: true }]) {
@@ -944,17 +944,17 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
   });
 
   // RV-521: 초록은 세 좌표 모두 유한수 · 점군 나이도 유한 ≥0 일 때만
-  it('정상 상태는 0Hz 포함 «실시간 위치 정상»(초록)', () => {
+  it('정상 상태는 0Hz 포함 실시간 위치 정상(초록)', () => {
     for (const pose_hz of [0, 10, 4096]) expect(html({ point_lio: { ...PL, pose_hz }, glim: GL })).toContain('실시간 위치 정상');
   });
   for (const position_m of [[1, 2], [1, 2, 'bad'], [1, 2, null], [1, 2, Number.NaN]]) {
-    it(`위치 [${position_m.map(String).join(",")}] → 초록 아님, «기다리는 중»(노랑)`, () => {
+    it(`위치 [${position_m.map(String).join(",")}] → 초록 아님, 기다리는 중(노랑)`, () => {
       const h = html({ point_lio: { ...PL, position_m }, glim: GL });
       expect(h).not.toContain('실시간 위치 정상'); expect(h).toContain('data-src="point_lio" data-lamp="warn"');
     });
   }
   for (const cloud_age_s of [-3, Number.NaN]) {
-    it(`점군 나이 ${cloud_age_s} → 초록 아님, «기다리는 중»(노랑)`, () => {
+    it(`점군 나이 ${cloud_age_s} → 초록 아님, 기다리는 중(노랑)`, () => {
       const h = html({ point_lio: { ...PL, cloud_age_s }, glim: GL });
       expect(h).not.toContain('실시간 위치 정상'); expect(h).toContain('data-src="point_lio" data-lamp="warn"');
     });

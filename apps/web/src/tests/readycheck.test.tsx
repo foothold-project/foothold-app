@@ -148,7 +148,7 @@ describe('다시 점검', () => {
 
 describe('운영 관리자 로봇 탭 자리', () => {
   // PC 로봇 탭(시안 u4_4): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(이 checks 그대로) · 그 아래 조종 준비 세 단계. 남의 로봇(요약만)은 줄 없음
-  it('내 로봇이면 «점검» 칸에 순서 점검 일곱 줄 + 조종 준비, 남의 로봇(요약만)은 없음', async () => {
+  it('내 로봇이면 점검 칸에 순서 점검 일곱 줄 + 조종 준비, 남의 로봇(요약만)은 없음', async () => {
     const { App } = await import('../App');
     const { ROBOTS, USERS } = await import('./fixtures');
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;

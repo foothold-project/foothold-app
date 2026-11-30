@@ -106,12 +106,12 @@ describe('휴지통(05 §5.1)', () => {
     await open();
     await click(btn('복원', row('f2')));
     expect(writes()).toEqual(['POST /trash/floor/f2/restore']);
-    expect(statusText()).toContain('«2층» 층을 복원했습니다.');
+    expect(statusText()).toContain('2층 층을 복원했습니다.');
     expect(ids()).toEqual(['sc1']);
     await click(btn('완전 삭제', row('sc1')));
     const ask = $('[data-purge-ask]')!;
     expect(ask.getAttribute('role')).toBe('alertdialog');
-    expect(ask.textContent).toContain('«옛 순찰» 시나리오를 완전히 지울까요?');
+    expect(ask.textContent).toContain('옛 순찰 시나리오를 완전히 지울까요?');
     expect(ask.textContent).toContain('되돌릴 수 없습니다. 끝난 실행 기록은 이름만 남습니다.');
     await click(btn('취소', ask));
     expect(writes()).toHaveLength(1); expect($('[data-purge-ask]')).toBeNull();
@@ -121,7 +121,7 @@ describe('휴지통(05 §5.1)', () => {
     await click(btn('완전 삭제', $('[data-purge-ask]')!));
     expect(confirm).not.toHaveBeenCalled();
     expect(writes()).toEqual(['POST /trash/floor/f2/restore', 'DELETE /trash/scenario/sc1']);
-    expect(statusText()).toContain('«옛 순찰» 시나리오를 완전히 지웠습니다.');
+    expect(statusText()).toContain('옛 순찰 시나리오를 완전히 지웠습니다.');
     expect(ids()).toEqual([]);
     expect($('[data-empty]')!.textContent).toBe('휴지통이 비었습니다.');
     expect($('img[data-empty-art="archive"]')!.getAttribute('src')).toBe('/art/empty/archive_dark.webp');   // W64 생성 그림

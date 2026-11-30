@@ -119,7 +119,7 @@ const WAIT = it.fails;
 const OFFER = { 'POST /pairing/offer': { status: 200, body: { code: '482913', expires_at: inMin(10) } } };
 
 describe('계약 기다림: 폰이 QR · 6 자리를 보여 줌(U2-02 · u14_1)', () => {
-  WAIT('QR 표시 + 남은 시간 «m:ss 후 만료 · 1 회용»', async () => {
+  WAIT('QR 표시 + 남은 시간 m:ss 후 만료 · 1 회용', async () => {
     serve(OFFER);
     await open();
     await startPair();
@@ -127,7 +127,7 @@ describe('계약 기다림: 폰이 QR · 6 자리를 보여 줌(U2-02 · u14_1)'
     expect($('[data-pair-left]')!.textContent).toMatch(/^\d{1,2}:\d\d 후 만료 · 1 회용$/);
   });
   // 구현됨(phone-offer · 서버 /pairing/offer · W90): 1회용 24 자 코드 QR, 만료 = QR 지움 · 「새 QR 받기」 = 새 offer
-  it('만료되면 QR 을 지우고 «새 QR 받기» → 코드를 다시 받음', async () => {
+  it('만료되면 QR 을 지우고 새 QR 받기 → 코드를 다시 받음', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     serve({ 'POST /pairing/offer': { status: 200, body: { offer_id: 'o1', code: 'abcdefghijklmnopqrstuvwx', expires_at: inMin(10) } },
       'GET /pairing/offer/o1': { status: 200, body: { offer_id: 'o1', state: 'WAITING', expires_at: inMin(10), robot_serial: null, pairing_id: null, robot_id: null } } });
@@ -148,7 +148,7 @@ describe('계약 기다림: 폰이 QR · 6 자리를 보여 줌(U2-02 · u14_1)'
     await startPair();
     expect($('[data-pair-show-code]')!.textContent!.replace(/\D/g, '')).toBe('482913');
   });
-  WAIT('읽음 신호 전에는 성공 표시 없이 «로봇이 읽었는지는 아직 알 수 없음 · 로봇 화면에서 확인»', async () => {
+  WAIT('읽음 신호 전에는 성공 표시 없이 로봇이 읽었는지는 아직 알 수 없음 · 로봇 화면에서 확인', async () => {
     serve(OFFER);
     await open();
     await startPair();
@@ -158,7 +158,7 @@ describe('계약 기다림: 폰이 QR · 6 자리를 보여 줌(U2-02 · u14_1)'
 });
 
 describe('계약 기다림: 읽음 신호 · 설정 모드 자동 풀림(U2-08)', () => {
-  WAIT('로봇이 읽으면 «로봇이 QR 을 읽었습니다» → 확인 단계(2/3)로', async () => {
+  WAIT('로봇이 읽으면 로봇이 QR 을 읽었습니다 → 확인 단계(2/3)로', async () => {
     serve({ ...OFFER, 'GET /pairing/offer/state': { status: 200, body: { state: 'read', pairing_id: 'p1', robot_serial: SERIAL } } });
     await open();
     await startPair();

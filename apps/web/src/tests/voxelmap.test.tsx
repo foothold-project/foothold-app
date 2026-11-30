@@ -124,7 +124,7 @@ describe('3D 로 보기', () => {
     expect($('[data-voxel-view]')).toBeNull();
     expect(got[0].signal?.aborted).toBe(true);
   });
-  it('중간 묶음 실패 → 받은 데까지 두고 «이어 받기»는 실패한 자리부터', async () => {
+  it('중간 묶음 실패 → 받은 데까지 두고 이어 받기는 실패한 자리부터', async () => {
     let fail = true;
     const ok = pages(30000, 20000);
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/voxels': (q) => (q.get('cursor') === '20000' && fail ? (fail = false, err(503, 'FILE_STORAGE_ERROR', '3D 칸 자료를 읽을 수 없습니다.')) : ok(q)) }));
@@ -137,7 +137,7 @@ describe('3D 로 보기', () => {
     expect(last?.n).toBe(2);
     expect($('[data-voxel-view] [role=alert]')).toBeNull();
   });
-  it('빈 지도: 칸 자료 없음(404)·빈 묶음 → «3D 자료가 없습니다», 그리지 않음', async () => {
+  it('빈 지도: 칸 자료 없음(404)·빈 묶음 → 3D 자료가 없습니다, 그리지 않음', async () => {
     serve(signedIn(KIM, 'v2', { 'GET /map-versions/v2/voxels': err(404, 'NOT_FOUND', '이 지도 판에는 3D 칸 자료가 없습니다.') }));
     await open();
     await click($('[data-voxel-toggle]'));
@@ -149,7 +149,7 @@ describe('3D 로 보기', () => {
     await click($('[data-voxel-toggle]'));
     expect($('[data-voxel-empty]')).toBeTruthy();
   });
-  it('3D 아닌 지도: «3D 로 보기»·3D 표시 없음', async () => {
+  it('3D 아닌 지도: 3D 로 보기·3D 표시 없음', async () => {
     serve(signedIn(KIM, 'v1'));
     await open();
     expect($('[data-voxel-toggle]')).toBeNull();
@@ -158,7 +158,7 @@ describe('3D 로 보기', () => {
 });
 
 describe('3D 표시·지형 수정하기 길', () => {
-  it('지도 고르기 카드에 «3D», 저장 기록 줄에도', async () => {
+  it('지도 고르기 카드에 3D, 저장 기록 줄에도', async () => {
     serve(signedIn(KIM, 'v2'));
     await open(false);
     expect($('[data-floor-row="f1"] [data-voxel-chip]')!.textContent).toBe('3D');
@@ -167,7 +167,7 @@ describe('3D 표시·지형 수정하기 길', () => {
     await open(false);
     expect($('[data-voxel-chip]')).toBeNull();
   });
-  it('«시뮬 지형 수정하기» → 지형 화면이 서버 목록을 받은 뒤 그 지형을 연다', async () => {
+  it('시뮬 지형 수정하기 → 지형 화면이 서버 목록을 받은 뒤 그 지형을 연다', async () => {
     serve(signedIn(KIM, 'v2'));
     await open();
     const a = $('[data-voxel-summary] [data-voxel-terrain]')!;

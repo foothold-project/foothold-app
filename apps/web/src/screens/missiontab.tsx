@@ -120,7 +120,7 @@ export function MissionTab(c: Pick<Ctx, 'user' | 'robots' | 'cancel'>) {
             </button>
             {on && <Steps x={x} jobs={jobs} edit={() => open(x.id)} />}
           </li>; })}</ul>
-        {all && !list.length && !err && <p className="lv-note">임무가 없습니다. «새 임무»로 지도에 지점을 찍고 지점마다 할 일을 고르세요.</p>}
+        {all && !list.length && !err && <p className="lv-note">임무가 없습니다. 새 임무로 지도에 지점을 찍고 지점마다 할 일을 고르세요.</p>}
         {!all && !err && <p className="lv-note" role="status">임무 목록을 불러오는 중…</p>}
         {err && <div className="fh-row"><p className="fh-msg" role="alert">임무 목록을 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={again}>다시 시도</button></div>}
       </aside>
@@ -201,7 +201,7 @@ export type Route = ReturnType<typeof useRoute>;
 function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, segs, hits, inNoGo, px, r, more }: Route & { x?: Scenario; est: Estimate | null }) {
   return <div className="mt-card mt-map" aria-label="임무 지도">
     {!x ? <div className="mt-empty"><p className="lv-note">임무를 고르면 지도에 경로가 보입니다.</p></div>
-      : !vid ? <div className="mt-empty"><p className="lv-note">{floor ? '이 임무의 층에 승인된 지도가 없습니다.' : '이 임무에는 지점이 없습니다. «편집»에서 지도에 지점을 찍으세요.'}</p></div>
+      : !vid ? <div className="mt-empty"><p className="lv-note">{floor ? '이 임무의 층에 승인된 지도가 없습니다.' : '이 임무에는 지점이 없습니다. 편집에서 지도에 지점을 찍으세요.'}</p></div>
       : !v ? <div className="mt-empty">{mapErr ? <div className="fh-row"><p className="fh-msg" role="alert">지도를 받지 못했습니다. {mapErr}</p><button type="button" className="btn" onClick={retry}>다시 시도</button></div>
           : <p className="lv-note" role="status">지도를 불러오는 중…</p>}</div>
       : <MapFrame {...look} photo={v} at={{ right: 10, top: 10 }} role="img" aria-label={`${x.name} 경로 · ${floorName(place!.floor.name)}`} data-map data-mission-map style={{ display: 'block', width: '100%', height: '100%' }}>
