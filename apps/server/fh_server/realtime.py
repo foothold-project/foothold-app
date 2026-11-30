@@ -360,6 +360,7 @@ class Peer:
     fall_upright: tuple | None = None
     fall_incident: tuple | None = None
     pending_gait_records: dict = field(default_factory=dict)
+    gait_line: object = False  # 스캔 중 한 줄을 쓸 때 에이전트의 마지막 gait_result.request_id (False = 한 줄 없음)
 
 
 @dataclass(frozen=True)
@@ -2868,10 +2869,26 @@ class Realtime:
             if rid in screen.subscriptions and screen.queue.qsize() < screen.queue.maxsize // 2:
                 self.put(screen, body)
 
+    def keep_gait_line(self, peer, reported):
+        """에이전트가 보고한 gait_result. 서버의 스캔 중 한 줄은 에이전트가 새 결과 (다른 request_id) 를 낼 때까지 둔다."""
+        line = getattr(peer, 'gait_line', False)
+        if line is not False and (reported or {}).get('request_id') == line:
+            return
+        peer.gait_line = False
+        peer.state['gait_result'] = reported
+
     def send_gait(self, rid, actor, msg):
         # 멈춰 있을 때만 (속도 입력 0 · 에이전트 보고 0 · 0.5 초 안 상태). 실제 전환 여부는 에이전트의 gait_result.
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
+        mapping = getattr(self, 'mapping', None)
+        if mapping is not None and mapping.scanning(rid):
+            # mai 12/01 03:06: 스캔 중 걸음 바꾸기는 보내지 않는다. 거절 오류 대신 상태 한 줄 (화면 답은 ok).
+            if peer.gait_line is False:   # 두 번째 한 줄도 에이전트의 같은 옛 결과를 기준으로 둔다
+                peer.gait_line = (peer.state.get('gait_result') or {}).get('request_id')
+            peer.state['gait_result'] = C.GaitResult(request_id=msg.id, gait=msg.gait, status='REJECTED',
+                code='GAIT_SCANNING', sdk_code=None).model_dump(mode='json')
+            return
         body = C.AgentGait(request_id=msg.id, lease_id=msg.lease_id, gait=msg.gait).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
@@ -3779,7 +3796,7 @@ class Realtime:
         peer.state['run_result'] = data.get('run_result')
         Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
-        peer.state['gait_result'] = data.get('gait_result')
+        self.keep_gait_line(peer, data.get('gait_result'))
         Realtime.record_gait_state(self, rid, peer, msg)
         peer.state['action_result'] = data.get('action_result')
         peer.state['control'] = data.get('control')
