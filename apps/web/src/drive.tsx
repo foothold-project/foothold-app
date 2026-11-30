@@ -662,7 +662,7 @@ function Screen(c: Ctx) {
         {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
         {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
         {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
-          {/* 시안 u3_2 배치: 굵은 줄 = 「관절 온도 71 °C · 위험」, 아래 줄 = 관절 이름 · 할 일. 할 일 글은 팀장 12:54 HEAT_SAY 그대로(시안 「걷기는 계속됩니다」 는 실기 과열 보호와 맞지 않음 · GATE 208d5a68) */}
+          {/* 시안 u3_2 배치: 굵은 줄 = 「관절 온도 71 °C · 위험」, 아래 줄 = 관절 이름 · 할 일. 할 일 글은 팀장 12:54 HEAT_SAY 그대로(시안의 「걷기 계속」 안내는 실기 과열 보호와 맞지 않음 · GATE 208d5a68) */}
           <div style={{ flex: 1, minWidth: 0 }}><b>{'관절 온도 '}{hotG?.vals ?? `${Math.round(hot.t)} °C`}{' · '}{HEAT_WORD[hotBand]}</b><p>{hotG ? <>{hotG.name}{' · '}</> : null}{HEAT_SAY[hotBand]}</p></div>
           <button type="button" className="bt sbtn" onClick={() => setTempShut(hotBand)}>닫기</button></div>}   {/* 시안 u3_2 · 단계 · 글은 proto/u5 heatStage 한 곳(팀장 11/30 12:54 · 실기는 과열 보호로 주저앉음) */}
       </>}
