@@ -148,7 +148,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { connection: 'OFFLINE', latched: null, robot_info: null }); });
     expect(can()).not.toBeNull(); expect(lastAxes()).toBe('0,0,0');
-    expect(offline()!.textContent).toBe('로봇 연결이 끊겼습니다 · 다시 연결되면 «조종 시작»을 다시 누르세요');
+    expect(offline()!.textContent).toBe('로봇 연결이 끊겼습니다 · 다시 연결되면 조종 시작을 누르세요');   // W100: 꺾쇠 · 겹말 없앰
     act(() => { w.recv(lease('r7', null)); }); relist(drop(ON, ['AGENT_OFFLINE']));
     key('keyup', 'ArrowUp');
     expect(can()).not.toBeNull(); expect($('.stage3d')!.hasAttribute('data-stale')).toBe(true);
@@ -1040,14 +1040,13 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
   const zoomIn = () => act(() => { box.querySelector('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
   const cell = (k: string) => { const c = $(`[data-cell="${k}"]`)!; return [c.childNodes[1]?.textContent ?? '', c.querySelector('small')?.textContent ?? '']; };
   const row = (k: string) => { const c = $(`[data-zc="${k}"]`)!; return [c.querySelector('b')?.textContent ?? '', c.querySelector('small')?.textContent ?? '']; };
-  it('1 · 2: 지도 이름표는 보기 단추 줄 오른쪽 · 이름 칩 대신 카드 한 장 「Go2-7 실제 · 임무 없음」 · 값은 머리 칩과 같음', () => {
+  it('1 · 2: 이름 칩 대신 카드 한 장 「Go2-7 실제」 · 지도가 없으면 지도 이름표 없음 · 임무가 없으면 「임무 없음」 글 없음(W100) · 값은 머리 칩과 같음', () => {
     mount('u-park', NODRIVE); serve('r7');
     zoomIn();
-    expect($('[data-u4-zbar] .vsel + [data-u4-mapname]')!.textContent).toBe('지도 없음');
-    expect($('.zleft [data-u4-mapname]')).toBeNull();
+    expect($('[data-u4-mapname]')).toBeNull();   // W100 팀장 18:59: 「지도 없음」 표지 없음
     expect($('.zname')).toBeNull();
     expect($('[data-u4-zcard] [data-u4-zname]')!.textContent).toBe('Go2-7실제');
-    expect($('[data-u4-zrun]')!.textContent).toBe('임무 없음');
+    expect($('[data-u4-zrun]')).toBeNull();
     expect($('[data-u4-zcard] .zc-bar')).toBeNull();   // 임무 없으면 막대 없음
     for (const k of ['link', 'battery', 'temp']) expect(row(k), k).toEqual(cell(k));
     expect(row('holder')[0]).toBe($('[data-cell="holder"]')!.childNodes[1]!.textContent);
@@ -1136,9 +1135,9 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     act(() => push('r7', { latched: false, run: { run_id: 'run-1', status: 'PAUSED', step: 1, progress: { done: 1, total: 4 }, wait_reason: null, fail_code: null } as ScreenState['run'] }));
     click(begin()); tick(50);
     const b = $('[data-u4-resume]');
-    expect(b?.textContent).toBe('임무 이어 가기');
-    expect(b!.closest('[data-u4-vgos]')).not.toBeNull();   // W95 팀장 17:24 7: 임무 취소 바로 위 같은 묶음
-    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)[0]).toBe('임무 이어 가기');
+    expect(b?.getAttribute('aria-label')).toBe('임무 이어 가기');
+    expect(b!.closest('[data-u4-job] [data-u4-flow]')).not.toBeNull();   // W100: 임무 카드 흐름 줄(이전 · 재생 · 다음) 가운데
+    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)).toEqual(['임무 취소']);
     expect($('[data-u4-drive-unlock]')).toBeNull();
   });
 });

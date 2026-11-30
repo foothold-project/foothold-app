@@ -12,9 +12,9 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, IDLE_SIM, NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
 import { EN } from '../lang.en';
-import { setLang } from '../lang';
+import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
 import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
@@ -492,11 +492,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');
     act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null, x: 0.98, y: -0.12, yaw: -2.94 } } as never); });
     await flush();
-    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');
+    expect($('[data-u4-loc]')).toBeNull();   // W100: 맞출 승인 지도가 없으면 「지도 위치 맞추기 전」 글 · 단추 둘 다 없음
     click($('[data-view="map"]')!);
     expect($('[data-u4-nomap]')).not.toBeNull(); expect($('[data-u4-map="v1"]')).toBeNull();
     expect(ver).not.toHaveBeenCalled();
-    expect($('[data-u4-stageview]')).toBeNull();   // 3D 도 지도 자세로 따라가지 않음(오돔 바닥 흐름)
+    expect($('[data-u4-stageview]')!.getAttribute('data-u4-stageview')).toBe('front');   // W100: 앞 · 뒤 한 단추는 늘(3D 는 지도 자세로 따라가지 않음 · 오돔 바닥 흐름)
     act(() => { push('r7', { location: LOC }); });
     await flush();
     expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
@@ -538,9 +538,8 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', withRun()); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     click($('[data-view="map"]')!);
     expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).not.toBeNull();   // 지도판이 없으면 빈 검은 칸 대신 할 일 한 줄(팀장 23:07)
-    expect(text($('[data-u4-mapname]'))).toBe('지도 없음');
-    // 일반 보기도 지도 이름표는 보기 단추 줄 바로 오른쪽 한 줄(zbar · 큰 보기와 같은 꼴 · 조정 14:55) · 옛: 탭 줄 아래 top 62
-    expect($('.right:not([data-u4-zoom]) [data-u4-zbar] > .vsel + [data-u4-mapname]')).not.toBeNull();
+    expect($('[data-u4-mapname]')).toBeNull();   // W100 팀장 18:59: 지도가 없으면 「지도 없음」 표지도 없음
+    expect($('.right:not([data-u4-zoom]) [data-u4-zbar] > .vsel')).not.toBeNull();
     expect(u4css).toContain('.u4 .views .zbar{position:absolute;left:16px;top:16px;z-index:2;display:flex;align-items:center;gap:8px}');
     expect(u4css).toContain('.u4 .views .zbar>.vsel,.u4 .views .zbar>.mapname{position:static}');
     act(() => { push('r7', { location: LOC }); });
@@ -571,21 +570,27 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
   });
 
-  it('무대 시점 고르개(팀장 11/30 17:24 기본 앞 · W95 · 옛 lead 13:40 뒤 2 m): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
+  // W100(팀장 11/30 18:59): 앞 · 뒤 한 단추 · 글은 지금 보는 쪽(Front / Back · 기본 Front) · 위치가 없어도 늘 · 「뒤 2 m」 따로 단추 없음
+  it('무대 시점 단추 하나: 기본 Front(지금 보는 쪽) · 누르면 Back · 다시 누르면 Front · 위치가 없어도 있음 · 「뒤 2 m」 따로 단추 없음', async () => {
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
     mount('u-park'); serve('r7');
-    expect($('[data-u4-stageview]')).toBeNull();
+    const b = () => $('[data-u4-stageview]')!;
+    expect(text(b())).toBe('Front');
     act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
     await flush();
-    const b = () => $('[data-u4-stageview]')!;
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
-    expect(text(b())).toBe('뒤에서 보기');
+    expect(text(b())).toBe('Front');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('follow');
     expect(b().getAttribute('aria-pressed')).toBe('true');
-    expect(text(b())).toBe('앞에서 보기');
+    expect(text(b())).toBe('Back');
     click(b());
-    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+    expect(b().getAttribute('data-u4-stageview')).toBe('front'); expect(text(b())).toBe('Front');
+    expect($('[data-u4-rear-back]')).toBeNull(); expect(box.textContent).not.toContain('뒤 2 m');
+    expect(sideLabel(true)).toBe('Front'); expect(sideLabel(false)).toBe('Back');
+    expect(b().hasAttribute('title')).toBe(false); expect(b().getAttribute('aria-label')).toBe('시점 Front · 누르면 Back');   // GUARD w100-pre 2-1: 반대쪽 툴팁 없음
+    expect(en('시점 Back · 누르면 Front')).toBe('View Back · press for Front');
+    expect($('.lmx-row')!.hasAttribute('title')).toBe(false); expect($('.lmx-tab')).not.toBeNull();   // 2-2: 설명 툴팁 없음 · 늘 펼침(mai 19:51)
   });
 
   it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {
@@ -594,10 +599,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
     await flush();
     const tr = $('[data-u4-stagetr]')!;
-    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤에서 보기', '끌어서 돌려 보기']);   // W98: 시안 u4_1 안내 다시 · 시점 단추는 점 없는 단추(GUARD 5d890ced 1)   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['Front', '끌어서 돌려 보기']);   // W100: 지금 보는 쪽   // W98: 시안 u4_1 안내 다시 · 시점 단추는 점 없는 단추(GUARD 5d890ced 1)   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
     expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
     const flat = u4css.replace(/\s+/g, ' ');
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
+    expect(flat).toContain('.u4 .stager>.stagetr{position:static}');   // W100: 오른쪽 줄 칸 안(왼쪽 줄 칸과 같은 위)
     expect(flat).toContain('.u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));');   // 다섯 칩 한 줄 · 같은 폭(줄바꿈 없음)
     expect(flat).not.toMatch(/\.u4 \.rchips\{[^}]*flex-wrap:wrap/);
     expect(flat).toContain(':root:lang(en) .u4 .rchips{grid-template-columns:repeat(3,minmax(0,1fr))}');   // A20: 영어는 세 칸 두 줄(겹침 없음)
@@ -759,12 +765,18 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(d.sent.length).toBe(0);   // 받기만
   });
 
-  it('임무 없음 · 위치 없음: 임무 칸 「임무 없음」 + 빈 줄 · 막대 0 · 지도 이름 「지도 없음」 · 경로 없음', () => {
+  // W100(팀장 11/30 18:59 로봇 탭 사용자 흐름): 대기 로봇은 빈 「임무 없음」 칸 대신 낮은 단추 줄 「임무 등록」 · 「시뮬 돌리기」 · 「지도 없음」 표지 없음
+  it('임무 없음 · 위치 없음: 「임무 없음」 칸 · 「지도 없음」 표지 없음 · 단추 줄 「임무 등록」 → 임무 탭 · 「시뮬 돌리기」 → 시뮬 탭(층 없음) · 경로 없음', () => {
     mount('u-park'); serve('r7');
-    expect(text($('[data-u4-job] b'))).toBe('임무 없음'); expect(text($('[data-u4-job] span'))).toBe('');
-    expect($('[data-u4-job] em')!.style.width).toBe('0%');
-    expect(text($('[data-u4-mapname]'))).toBe('지도 없음');
+    expect($('[data-u4-job]')).toBeNull(); expect(box.textContent).not.toContain('임무 없음');
+    expect($('[data-u4-mapname]')).toBeNull();
+    expect($$('[data-u4-idle] button').map(text)).toEqual([IDLE_MISSION, IDLE_SIM]);
     expect($$('[data-u4-wp]').length).toBe(0);
+    click($('[data-u4-go-sim]')!);
+    expect(location.hash).toBe('#/sim');
+    act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    click($('[data-u4-go-mission]')!);
+    expect(location.hash).toBe('#/missions');
   });
 
   it('배정 하나 = 경로: 끝낸 길 · 남은 길 · 지점 번호 · 다음 지점 · 남은 직선 거리 · 지도 판 날 · 시뮬 시점 표지', async () => {
@@ -838,14 +850,14 @@ describe('머리 연결 칸 = 시안 u11_5', () => {
 describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
   it('머리 연결 칸 · 3D 칸 왕복 칩 · 펼친 표가 같은 값(state.metrics.rtt_ms · 없으면 state.latency_ms) · metrics null 이면 셋 다 「없음」', () => {
     mount('u-park'); serve('r7');
-    // W95 GUARD 208d5a68 7: 왕복은 머리 연결 칸 한 곳(3D 칸 칩 · 표 줄 없음 · 같은 값 되풀이 없앰)
-    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => $('[data-metric="rtt"]'), row = () => $('[data-metric-row="rtt"]');
+    // W100(팀장 11/30 18:59): 실시간 정보 칸을 1e8654b8 꼴(칩 줄 + 늘 펼친 표)로 되돌림 · 왕복 칩 · 표 줄 다시
+    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => text($('[data-metric="rtt"] b')), row = () => text($('[data-metric-row="rtt"] td'));
     act(() => { push('r7', { metrics: { rtt_ms: 42 }, latency_ms: 9 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['42 ms', null, null]);
+    expect([head(), chip(), row()]).toEqual(['42 ms', '42', '42 ms']);
     act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['17 ms', null, null]);
+    expect([head(), chip(), row()]).toEqual(['17 ms', '17', '17 ms']);
     act(() => { push('r7', { metrics: null, latency_ms: 17 } as unknown as Partial<ScreenState>); });   // 서버: 낡은 상태 = 모든 칸 없음
-    expect([head(), chip(), row()]).toEqual(['없음', null, null]);
+    expect([head(), chip(), row()]).toEqual(['없음', '없음', '없음']);
   });
 });
 

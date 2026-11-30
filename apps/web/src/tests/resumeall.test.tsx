@@ -707,7 +707,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     u4(R('s1', { sim: true, demo: false }), true, true);
     click(btn()!); walk(800);
     expect(of('s1')).toContain('unlock'); expect(of('s1')).not.toContain('run.control');
-    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)[0]).toBe('임무 이어 가기');
+    expect($('[data-u4-flow] [data-u4-resume]')!.getAttribute('aria-label')).toBe('임무 이어 가기');   // W100: 이어 하기 = 임무 카드 흐름 줄 재생
   });
   it('[F7-1] 잠긴 채 멈춘 임무에 「복귀」 (정지 칸 위)', () => {
     expect(returnOp.on).toBe(true);
@@ -736,7 +736,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
     act(() => { push('s1', { latched: false, ...PAUSED('s1') }); });
     tick(300);
-    expect($('[data-u4-resume]')?.textContent).toBe('임무 이어 가기');
+    expect($('[data-u4-resume]')?.getAttribute('aria-label')).toBe('임무 이어 가기');   // W100: 재생 그림 단추 · 글은 aria-label
   });
   it('[mai 18:18 (1)] 잠김 중 내 조종권: 주 단추 「조종 시작」 아래 「조종 놓기」 · 누르면 lease.release 한 번(unlock 없음) · 남의 조종권 없을 때는 없음', () => {
     u4(R('s1', { sim: true, demo: false }));
@@ -762,6 +762,8 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     expect($('[data-u4-zoom]')).not.toBeNull();
     const end = $('[data-u4-drive="mine"]')!; expect(end.textContent).toBe('조종 끝내기');
     click(end); tick(50);
+    expect($('[data-u4-end-ask]')).not.toBeNull(); expect(of('s1')).not.toContain('lease.release');   // W100: 임무가 있으면 고르기 창
+    click($('[data-u4-end="resume"]')!); tick(50);
     expect(of('s1')).toContain('lease.release');
     expect($('[data-u4-zoom]')).toBeNull();
     expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');

@@ -9,7 +9,7 @@ import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite,
 
 export type TileLook = {
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
-  /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
+  /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
   /** 부위 색(시안 hot: {FL_calf: 'hot'}) */ hot: Record<string, string>;
   /** 서버 관절 12 개(go2model JOINTS 순서 · 새 값일 때만). 있으면 걷기 기록 대신 이것 */ q?: number[] | null;
   /** 시뮬 영상 칸이 있으면 이것을 먼저 그린다 */ video?: HTMLVideoElement | HTMLCanvasElement | null;
@@ -260,7 +260,7 @@ class Tiles {
       }
       r.setPixelRatio(dpr); r.setSize(w, h, false);
       // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
-      const yaw = look.front ? 0 : Math.PI, dist = look.front ? FRONT_DIST : REAR_DIST;
+      const yaw = look.front ? 0 : Math.PI, dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
       const ty = aimY(look);
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);

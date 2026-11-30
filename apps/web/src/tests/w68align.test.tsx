@@ -15,6 +15,7 @@ import { onBoard } from '../screens/map3d';
 import { ALIGN_CLEARED, ALIGN_DONE, ALIGN_FAIL, ALIGN_MOVING, ALIGN_NOT_APPROVED, ALIGN_NO_RIGHT, ALIGN_REAL_ONLY, ALIGN_STALE, ALIGN_WAIT_MS, ALIGN_NONE, aimOf, alignFail, alignGone } from '../screens/u4/align';
 import { EN } from '../lang.en';
 import u4css from '../screens/u4/u4.css?raw';
+import { ALIGN_FIRST } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
@@ -85,15 +86,21 @@ beforeEach(() => {
 afterEach(() => { act(() => root?.unmount()); spies.splice(0).forEach((x) => x.mockRestore()); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
 
 describe('W68 로봇 탭 「지도 위치 맞추기」 단추', () => {
-  it('실기 · 위치는 오는데 floor_id 없음 = 「지도 위치 맞추기」 (글 「지도 위치 맞추기 전」 옆) · 위치 없음 = 단추 없음 · 맞춘 뒤 = 「다시 맞추기」', async () => {
+  // W100(팀장 11/30 18:59): 「지도 위치 맞추기 전」 글 + 「지도 위치 맞추기」 단추 둘 → 단추 하나 · 상태는 단추 글(위치 맞추기 · 다시 맞추기 · 맞춤 약함)
+  it('실기 · 위치는 오는데 floor_id 없음 = 단추 하나 「위치 맞추기」(따로 「맞추기 전」 글 없음) · 위치 없음 = 단추 없음 · 맞춘 뒤 = 「다시 맞추기」', async () => {
     apis(); mount('u-park'); serve('r7'); await flush();
     expect(openBtn()).toBeNull();   // 위치 자체가 없음
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
-    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');
-    expect(openBtn()!.dataset.u4AlignOpen).toBe('first'); expect(text(openBtn())).toBe('지도 위치 맞추기');
-    expect(openBtn()!.parentElement).toBe($('[data-u4-loc]')!.parentElement);   // 그 글 자리(3D 칸 아래 줄) 안
+    expect(box.querySelectorAll("[data-u4-loc]")).toHaveLength(1); expect($('[data-u4-loc]')).toBe(openBtn());
+    expect(openBtn()!.dataset.u4AlignOpen).toBe('first'); expect(text(openBtn())).toBe(ALIGN_FIRST);
+    expect(box.textContent).not.toContain('지도 위치 맞추기 전');
     act(() => { push('r7', { location: ON_V1({ confidence: 0.9 }) } as never); }); await flush();
-    expect(text(openBtn())).toBe('위치 추정 켜짐'); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');   // W98: 맞춤이 좋으면 위치 표지가 단추
+    expect(text(openBtn())).toBe('다시 맞추기'); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
+  });
+  it('[W100] 맞출 승인 지도가 하나도 없으면 단추 · 글 둘 다 없음', async () => {
+    apis(); vi.mocked(api.sites).mockResolvedValue([] as never); mount('u-park'); serve('r7');
+    act(() => { push('r7', { location: NOFLOOR } as never); }); await flush(); await flush();
+    expect(openBtn()).toBeNull(); expect($('[data-u4-loc]')).toBeNull();
   });
   it('시뮬 · 데모 로봇에는 단추 없음(서버가 REAL 만 받음)', async () => {
     for (const p of [{ sim: true }, { demo: true }] as Partial<Robot>[]) {
@@ -103,13 +110,11 @@ describe('W68 로봇 탭 「지도 위치 맞추기」 단추', () => {
       act(() => root!.unmount()); root = null; box.remove(); spies.splice(1).forEach((x) => x.mockRestore());
     }
   });
-  it('담당 · 총괄이 아니면 눌러도 칸이 열리지 않고 까닭 한 줄 · 총괄은 남의 로봇도 엶', async () => {
+  it('담당 · 총괄이 아니면 단추 자체가 없음(W100 · 맞추기를 쓸 수 없으면 숨김) · 총괄은 남의 로봇도 엶', async () => {
     apis(); mount('u-park', R7({ owner: 'u-lee', ownerName: '이OO' })); serve('r7');
     if ($('[data-robot-head]')?.dataset.robotHead !== 'r7') click($('[data-robot-row="r7"]')!);
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
-    expect(openBtn()!.getAttribute('aria-disabled')).toBe('true'); expect(openBtn()!.title).toBe(ALIGN_NO_RIGHT);
-    click(openBtn()!);
-    expect($('[data-u4-align]')).toBeNull(); expect(text($('[data-u4-why]'))).toBe(ALIGN_NO_RIGHT);
+    expect(openBtn()).toBeNull(); expect($('[data-u4-align]')).toBeNull(); expect(ALIGN_NO_RIGHT).toBeTruthy();
     act(() => root!.unmount()); root = null; box.remove();
     mount('u-kim', R7({ owner: 'u-lee', ownerName: '이OO' })); serve('r7', 'r3');
     if ($('[data-robot-head]')?.dataset.robotHead !== 'r7') click($('[data-robot-row="r7"]')!);
@@ -151,7 +156,7 @@ describe('W68 맞추기 칸: 층 · 점 · 방향 → PUT', () => {
     expect(text($('[data-u4-align-go]'))).toBe('로봇이 맞추는 중');
     act(() => { push('r7', { location: ON_V1() } as never); }); await flush(); await flush();
     expect($('[data-u4-align]')).toBeNull(); expect(text($('[data-u4-why]'))).toBe(ALIGN_DONE);
-    expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
+    expect(text($('[data-u4-loc]'))).toBe('다시 맞추기');
     expect($('[data-u4-map="v1"]')).not.toBeNull(); expect($('[data-u4-map="v1"] #me')).not.toBeNull();   // 지도 칸 그리기 경로 그대로(작은 칸)
   });
   it('누름 · 끌기가 한 일(같은 렌더 전)에 와도 방향이 잡힘(누른 점을 상태가 아닌 쥔 값으로)', async () => {
@@ -207,7 +212,7 @@ describe('W68 맞추기 칸: 층 · 점 · 방향 → PUT', () => {
     expect($('[data-u4-align]')).toBeNull(); expect(text($('[data-u4-why]'))).toBe(ALIGN_CLEARED);
     vi.mocked(api.alignment).mockResolvedValue(null);   // 서버도 지움
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush();
-    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');
+    expect(text($('[data-u4-loc]'))).toBe(ALIGN_FIRST);
     await openPane(); expect($('[data-u4-align]')).not.toBeNull(); expect($('[data-u4-align-drop]')).toBeNull();
   });
   it('닫기 · 큰 보기(더블클릭) 열림이면 칸이 닫히고 판 위 더블클릭은 큰 보기로 가지 않음', async () => {
@@ -259,19 +264,19 @@ describe('W68 맞춘 뒤 표시: 맞춤 약함 · 판 바뀜', () => {
     }
     act(() => { push('r7', { location: ON_V1({ confidence: 0.2 }) } as never); }); await flush();
     const chip = $('[data-u4-align-weak]')!;
-    expect(text(chip)).toBe('맞춤 약함'); expect(chip.style.color).toBe('rgb(242, 183, 5)'); expect(chip.title).toContain('지도와 맞지 않습니다');
+    expect(text(chip)).toBe('맞춤 약함'); expect(chip).toBe(openBtn()); expect(chip.style.color).toBe('rgb(242, 183, 5)'); expect(chip.title).toContain('지도와 맞지 않습니다');   // W100: 약함 = 맞추기 단추 하나의 글
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-align-weak]{color:#D9A21F!important}');   // 밝은 판 = 범례 「주의」 와 같은 값
     expect(u4css).toContain('.proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}');
   });
   it('위치 판(map_version_id)이 그 층 지금 승인 판과 다르면 지도 칸 · 3D 지도 자세에 그리지 않고 「지도 판이 바뀌었습니다」 + 「다시 맞추기」', async () => {
     apis(); mount('u-park', R7({ run: RUN } as Partial<Robot>)); serve('r7');
     act(() => { push('r7', { location: ON_V1({ map_version_id: 'v0' }) } as never); }); await flush(); await flush();
-    expect(text($('[data-u4-loc]'))).toBe(ALIGN_STALE);
+    expect(text($('[data-u4-loc]'))).toBe('다시 맞추기'); expect(openBtn()!.title).toBe(ALIGN_STALE);   // W100: 판 바뀜 = 「다시 맞추기」 단추 하나(까닭은 마우스를 올리면)
     expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
     expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).not.toBeNull();
-    expect($('[data-u4-stageview]')).toBeNull();
+    expect($('[data-u4-stageview]')).not.toBeNull();   // W100: 앞 · 뒤 한 단추는 지도 자세 없이도 늘(무대 시점만 바꿈)
     act(() => { push('r7', { location: ON_V1() } as never); }); await flush(); await flush();
-    expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐'); expect($('[data-u4-map="v1"] #me')).not.toBeNull();
+    expect(text($('[data-u4-loc]'))).toBe('다시 맞추기'); expect($('[data-u4-map="v1"] #me')).not.toBeNull();
   });
   it('현장 판(map3d onBoard): 맞춘 위치는 그 판에, 판 id 가 다르거나 floor 없는 위치는 안 그림', () => {
     const list = [{ id: 'a', l: ON_V1() }, { id: 'b', l: ON_V1({ map_version_id: 'v0' }) }, { id: 'c', l: NOFLOOR }];

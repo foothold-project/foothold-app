@@ -21,7 +21,7 @@ describe('GATE 5d890ced 7 · 일시정지 단추 영어', () => {
     expect(box.textContent).toBe('일시정지');
     act(() => root.unmount()); box.remove();
     expect(en('일시정지')).toBe('Paused');
-    expect(u4src.match(/<ActLabel t="일시정지" \/>/g)?.length).toBe(2);   // 임무 카드 · 큰 보기 묶음 두 단추
+    expect(u4src.match(/<ActLabel t="일시정지" \/>/g)).toBeNull();   // W100 팀장 11/30 18:59: 로봇 탭 일시정지 단추 없앰(ActLabel 은 다른 화면용으로 남음)
   });
 });
 

@@ -15,6 +15,7 @@ import { en } from '../lang';
 import { leaseGate } from '../screens/missionrun';
 import { LENT_BLOCKED, U4_STOP_NOTE } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
+import u4css from '../screens/u4/u4.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -528,11 +529,15 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     for (const el of [line, latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
     expect(metrics.style.position).toBe('static');
   });
-  it('왼쪽 위 칸 폭은 말풍선(left 58%) 앞에서 끝남 · 긴 잠금 경고도 그 안에서 줄바꿈(Codex P2 겹침)', () => {
+  it('[W100 팀장 18:59 줄 맞춤] 왼쪽 줄 칸(.leftcol)과 오른쪽 줄 칸(.stager · 말풍선)은 같은 위 · 같은 안쪽 24 · 고정 폭(겹침 없음) · 긴 잠금 경고는 칸 안에서 줄바꿈', () => {
     const { col } = stopNow(true);
-    expect(col.style.left).toBe('24px');
-    expect(col.style.width).toBe('calc(58% - 36px)');
-    expect($('[data-u4-notes]')!.style.left).toBe('58%');
+    const right = $('[data-u4-stager]')!;
+    expect(col.classList.contains('leftcol')).toBe(true);
+    expect(col.style.top).toBe(right.style.top);
+    expect($('[data-u4-notes]')!.parentElement).toBe(right);
+    const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/\.u4 \.leftcol\{position:absolute;left:24px;width:320px;/);
+    expect(css).toMatch(/\.u4 \.stager\{position:absolute;right:24px;width:320px;/);
   });
   it('STOP 안내는 말풍선 한 곳 · 글은 왼쪽 위 줄을 가리킴 · 「STOP 옆」 은 화면에 없음(Codex P2)', () => {
     stopNow(true);
