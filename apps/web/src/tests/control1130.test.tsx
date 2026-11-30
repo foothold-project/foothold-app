@@ -99,10 +99,23 @@ describe('2. 시뮬 카드: 점선 없음 · 다른 카드와 같은 실선 · �
 describe('3. 충전 · 점검 가드 흐름(박 계단 대신 이어서 오름)', () => {
   const rings = (g: THREE.Object3D) => g.getObjectByName('rise')!.children;
   const op = (l: THREE.Object3D) => ((l.children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).opacity;
-  it('안 넷(곡선 · 주기 · 위상차가 다름) · 고른 안 = A', () => {
-    expect(Object.keys(GUARD_FLOWS)).toEqual(['A', 'B', 'C', 'D']); expect(GUARD_FLOW).toBe('A');
-    const k = Object.values(GUARD_FLOWS);
+  it('안 넷(곡선 · 주기 · 위상차가 다름) + 안 E · 고른 안 = E (팀장 11:26 어제 간격)', () => {
+    expect(Object.keys(GUARD_FLOWS)).toEqual(['A', 'B', 'C', 'D', 'E']); expect(GUARD_FLOW).toBe('E');
+    const k = Object.values(GUARD_FLOWS).slice(0, 4);
     expect(new Set(k.map((f) => f.curve)).size).toBe(4); expect(new Set(k.map((f) => f.period)).size).toBe(4);
+  });
+  it('안 E: 보이는 고리 사이 높이 = 어제 승인 안 C 층 간격(0.40 / 11 m) · 안 A 는 그 약 세 배', () => {
+    const gaps = (f: (typeof GUARD_FLOWS)['A'], t: number) => {
+      const y = Array.from({ length: f.n }, (_, i) => guardRing(f, i, t)).filter((r) => r.a > 0.05).map((r) => r.y).sort((a, b) => a - b);
+      return y.slice(1).map((v, i) => v - y[i]);
+    };
+    for (const t of [0.3, 1.1, 2.7]) {
+      const g = gaps(GUARD_FLOWS.E, t); expect(g.length).toBeGreaterThanOrEqual(7);
+      for (const d of g) expect(d).toBeCloseTo(PAD_TOP_C.dy / 11, 6);
+      expect(Math.min(...gaps(GUARD_FLOWS.A, t))).toBeGreaterThan(PAD_TOP_C.dy / 11 * 2);
+    }
+    // 진하기: 아래 0.5 쪽 → 꼭대기 0.18 쪽(안 C 처럼 위로 연해짐)
+    expect(guardRing(GUARD_FLOWS.E, 0, 0.3 * 3.6).a).toBeGreaterThan(guardRing(GUARD_FLOWS.E, 0, 0.8 * 3.6).a);
   });
   it('이음새 · 점프 없음: 1/60 초마다 높이 · 크기 · 진하기가 조금씩만 · 바닥과 꼭대기에서 진하기 0 · 한 주기 뒤 같은 모습', () => {
     for (const f of Object.values(GUARD_FLOWS)) {
