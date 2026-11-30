@@ -27,7 +27,7 @@ class FakeRunner:
         # 실행기 앱 STOP 잠금 흉내 (app_input.cpp): 다시 켜진 실행기는 잠긴 채 (locked=True), 옛 번호 해제는 stale
         self.locked, self.stop_id, self.ignored = locked, 0, []
 
-    def serve(self, *, phase='policy', key_result='STARTED', reason=None, reply=True, wait=True):
+    def serve(self, *, phase='policy', key_result='STARTED', reason=None, reply=True, wait=True, policy='auto'):
         got = []
         self.sock.settimeout(.5 if wait else 0.)
         try:
@@ -63,6 +63,10 @@ class FakeRunner:
                     ack.update(result='IGNORED', reason='stopped')
                     self.ignored.append(msg)
             ack['stopped'] = self.locked
+            # 정책 중 어느 정책인지 (runner_cpp ack_json: 정책 단계에서만 "policy":"start"). None 이면 칸 없음 (옛 실행기)
+            name = ('start' if phase == 'policy' else None) if policy == 'auto' else policy
+            if name is not None:
+                ack['policy'] = name
             if reply:
                 self.sock.sendto(json.dumps(ack).encode(), peer)
         return got
