@@ -7,7 +7,7 @@ import { App } from '../App';
 import { Control } from '../screens/control';
 import { Fix } from '../screens/missionsu6';
 import { Hint, KEY_HINT, KEY_HINT_ZOOM, One, VIEWS } from '../screens/u4/robotu4';
-import { ROBOTS, USERS, type Robot } from './fixtures';
+import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
@@ -33,6 +33,7 @@ function mount(user: string, robots: Robot[], hash: string, phone = false) {
   box = document.createElement('div'); document.body.append(box);
   stop = syncLang(box); act(() => setLang('en'));
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+  if (phone && hash === '#/drive') phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 function serve(...ids: string[]) {
   w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};

@@ -7,7 +7,7 @@ import type { RobotSummary, SimRobot, User as ApiUser } from '../../../contracts
 import { App } from '../App';
 import { sim } from '../phone';
 import { LIST_MS, Root as Session } from '../session';
-import { USERS, type Robot } from './fixtures';
+import { USERS, phoneList, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,6 +39,7 @@ async function mount(robots: Robot[] = [R1], hash = '#/drive') {
   act(() => { root = createRoot(box); root.render(<App user={USERS[1]} robots={robots} />); });
   w = FakeWS.last;
   await flush();
+  if (hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 이 규칙의 로봇 연결 화면은 메뉴 「로봇 연결」 로
 }
 const open = () => act(() => { w.open(); });
 const recv = (m: object) => act(() => { w.recv(m); });
@@ -116,6 +117,7 @@ describe('폰 홈 머리 STOP — 멈출 것이 없을 때만 숨김', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<Session />); });
     await flush();
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 이 규칙의 로봇 연결 화면은 메뉴 「로봇 연결」 로
     w = FakeWS.last;
     open(); recv(state('r1', { connection: 'OFFLINE' }));
     expect(stopShown()).toBe(false);

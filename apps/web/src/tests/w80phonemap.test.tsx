@@ -70,7 +70,7 @@ beforeEach(() => {
   PHONE_HOME.on = true; gl.renders = 0;
   settings = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never);
 });
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); settings.mockRestore(); simTune(null); PHONE_HOME.on = false; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); settings.mockRestore(); simTune(null); PHONE_HOME.on = true; });   // 제품 값으로 되돌림(전역 끔은 W84 에서 없앰)
 
 describe('W80 큰 바탕 규칙: 조종 전 = 지도(u1_1) · 내가 조종 = 카메라(u1_2)', () => {
   it('지도가 없으면 「지도 없음」 빈 상태 · 왼쪽 시점 칸(로봇 · 평면 · 3D) · 카메라 표지 · 작은 칸 · 보기 단추 없음', async () => {

@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, state, type Msg } from './fakeWs';
 import { NO_RELAY_MS, sim } from '../phone';
 import { rt } from '../rt';
@@ -72,6 +72,7 @@ async function pick() {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   await click(btn('+ 로봇 연결하기'));
   await click(btn('주변 로봇 찾기'));
   const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
@@ -361,6 +362,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={robots} />); });
     await flush();
+    if (hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   }
 
   it('서버 끊김 + 실기 직결 있음 → STOP 은 직결 {t:stop} 한 번(via agent), 띠는 직결로 보냈다고 알림', async () => {
@@ -563,6 +565,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect($('[data-stop-none]')).toBeTruthy();
     act(() => { root!.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
     await flush();
+    phoneList(box); await flush();   // 로봇이 생기면 폰 첫 화면(W78)은 내 로봇 화면 · 목록 머리 STOP(정지 가능한 로봇 모두)은 메뉴 「로봇 연결」 에서
     await click($('[data-stop]'));
     await wait(50);
     expect($('[data-stop-none]')).toBeNull();
@@ -579,6 +582,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={[mine, other]} />); });
     await flush();
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 목록 머리 STOP 은 메뉴 「로봇 연결」 에서
     await cut();
     await click($('[data-stop]'));
     await wait(50);

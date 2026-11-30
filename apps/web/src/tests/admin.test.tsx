@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenState } from '../../../contracts/ts';
 import { App } from '../App';
-import { ROBOTS, USERS, type Robot } from './fixtures';
+import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { fleetRow } from './fleetRow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
@@ -39,6 +39,7 @@ function mount(phone: boolean, user: typeof KIM, hash: string, robots: Robot[] =
   location.hash = hash;
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={user} robots={robots} />); });
+  if (phone && hash === '#/drive') phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t);
