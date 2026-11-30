@@ -193,7 +193,7 @@ describe('시뮬 층 이름(검토 PR #85 B1)', () => {
 });
 
 describe('지도 탭 — 장소 나무', () => {
-  it('장소 → 건물 → 층, 층마다 승인 판 번호(없으면 «지도 없음»), 처음 층의 승인 판을 보인다', async () => {
+  it('장소 → 건물 → 층, 층마다 승인 판 번호(없으면 지도 없음), 처음 층의 승인 판을 보인다', async () => {
     serve(signedIn(KIM));
     await open('#/map');
     expect(floorBtn('1층').getAttribute('aria-pressed')).toBe('true');
@@ -308,7 +308,7 @@ describe('지도 탭 — 장소 나무', () => {
     await click([...$$('[data-u7-note] [role="button"]')].find((b) => b.textContent === '되돌리기'));
     expect(writes().slice(4)).toEqual(['POST /trash/site/s1/restore', 'POST /trash/building/b1/restore', 'POST /trash/floor/f2/restore', 'POST /trash/floor/f1/restore']);
   });
-  it('장소가 없으면 운영 관리자에게도 «현장 · 층 추가» 로 먼저 등록하라는 안내(D13)', async () => {
+  it('장소가 없으면 운영 관리자에게도 현장 · 층 추가로 먼저 등록하라는 안내(D13)', async () => {
     serve(signedIn(LEE, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
     expect($('[data-empty="map"]')!.textContent).toContain('아직 지도가 없습니다현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');   // 시안 u11_7 빈 화면
@@ -334,7 +334,7 @@ describe('지도 탭 — 장소 나무', () => {
     expect($('[data-building="b1"]')).toBeTruthy();
     await stopSends();
   });
-  it('장소가 없으면 안내(총괄도 같은 «현장 · 층 추가»)', async () => {
+  it('장소가 없으면 안내(총괄도 같은 현장 · 층 추가)', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/map');
     expect($('[data-empty="map"]')!.textContent).toContain('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
@@ -569,7 +569,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기')).toBe(true);   // 옛 글 「새 지도 올리기…」(W60: 「…」 뺌)
   });
-  it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 «편집 중 · 저장 안 됨»', async () => {
+  it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 편집 중 · 저장 안 됨', async () => {
     serve(editSrv());
     await startEdit();
     const t = (k: string) => $(`[data-u7-tool="${k}"]`)!;
@@ -582,7 +582,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect($('[data-editing]')!.textContent).toBe('편집 중 · 저장 안 됨');
     expect(writes()).toEqual([]);
   });
-  it('운영 관리자도 «새 판으로 저장»(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내(«내 요청 보기» 없음), 승인 판을 그대로 보임·배지 다시 받기 / 총괄도 승인 판 없는 층은 토글 없음', async () => {
+  it('운영 관리자도 새 판으로 저장(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내(내 요청 보기 없음), 승인 판을 그대로 보임·배지 다시 받기 / 총괄도 승인 판 없는 층은 토글 없음', async () => {
     const P3 = ver('v3', 3, { base_version_id: 'v2', source: 'EDIT', status: 'PENDING', created_by: LEE.id });
     let asked = false;
     serve(editSrv({ 'POST /floors/f1/map-versions': () => { asked = true; return { status: 201, body: P3 }; },
@@ -740,7 +740,7 @@ describe('지도 편집 — 도구', () => {
     expect(b.features.edits.slice(0, 2)).toEqual(OLD.features.edits);
     expect(b.features.waypoints).toEqual(FEAT.waypoints);
   });
-  it('연결점: 같은 건물 다른 층만 짝 층, 짝 층 승인 판의 «이 층 짝» 연결점을 고르면 같은 id·종류', async () => {
+  it('연결점: 같은 건물 다른 층만 짝 층, 짝 층 승인 판의 이 층 짝 연결점을 고르면 같은 id·종류', async () => {
     const tree = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [
       { id: 'b1', site_id: 's1', name: '본동', floors: [floor('f1', '1층', 1, 'v2'), floor('f2', '2층', 2, 'v9'), floor('f3', '3층', 3, null)] },
       { id: 'b2', site_id: 's1', name: '별동', floors: [floor('f8', '별동 1층', 1, null, 'b2')] }] }], next_cursor: null } as unknown as SiteTree;
@@ -790,7 +790,7 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
   const pressed = () => rows().map((li) => li.querySelector('.mx-name')!.getAttribute('aria-pressed'));
   const zone = () => canvas().querySelector('[data-zone]')!;
   const picked = () => field('이름', card('고른 요소')).value;
-  it('요소 창: 구역·지점·연결점·지우개/벽 순 한 줄씩(아이콘·이름·짧은 부가), 줄 누름 = 창이 그 요소 속성 + 지도에서 강조 / 지도에서 구역 누름 = 그 구역 속성, «‹» = 목록(MAPSCEN-UI)', async () => {
+  it('요소 창: 구역·지점·연결점·지우개/벽 순 한 줄씩(아이콘·이름·짧은 부가), 줄 누름 = 창이 그 요소 속성 + 지도에서 강조 / 지도에서 구역 누름 = 그 구역 속성, ‹ = 목록(MAPSCEN-UI)', async () => {
     serve(editSrv());
     await startEdit();
     const pane = card('요소 창');
@@ -812,7 +812,7 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
     await click($('button[aria-label="요소 목록으로"]')!);
     expect($('[aria-label="고른 요소"]')).toBeNull(); expect(rows()).toHaveLength(4); expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
   });
-  it('요소 창 접기 → 지도 옆 세로 막대 «◂ 요소 4», 눌러 펼친다(옛 ≤440 px 자동 접기 대신 — 창 폭 320 고정)', async () => {
+  it('요소 창 접기 → 지도 옆 세로 막대 ◂ 요소 4, 눌러 펼친다(옛 ≤440 px 자동 접기 대신 — 창 폭 320 고정)', async () => {
     serve(editSrv());
     await startEdit();
     // «모든 지도 보기»는 위 단추 줄 맨 앞, 창 맨 위는 «지도 요소 N» 제목만(RB-MAP-NO-SCEN 11-18 — 지도 탭에 시나리오 탭 없음)
@@ -837,7 +837,7 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
     await save('구역 옮김');
     expect(near(body().features.zones[0].polygon)).toEqual([[0.5, -0.5], [1.5, -0.5], [1.5, 0.5]]);   // (-1,-2)(0,-2)(0,-1) + (1.5, 1.5)
   });
-  it('고른 구역 오른쪽 위 작은 X = 확인창 없이 지움 + «되돌리기» 한 번 / 요소 창 ✕ 도 같음, 다른 편집 뒤엔 되돌리기 사라짐', async () => {
+  it('고른 구역 오른쪽 위 작은 X = 확인창 없이 지움 + 되돌리기 한 번 / 요소 창 ✕ 도 같음, 다른 편집 뒤엔 되돌리기 사라짐', async () => {
     serve(editSrv(saved201));
     await startEdit();
     const confirm = vi.spyOn(window, 'confirm');
@@ -861,7 +861,7 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
     await save('정리');
     expect(body().features.waypoints).toHaveLength(0); expect(body().features.connectors).toHaveLength(2); expect(body().features.zones).toEqual(FEAT.zones);
   });
-  it('결재 단추 없음 — 총괄·운영 관리자 모두 보기·편집·되돌리기에 «결재» 글자 단추 0', async () => {
+  it('결재 단추 없음 — 총괄·운영 관리자 모두 보기·편집·되돌리기에 결재 글자 단추 0', async () => {
     for (const me of [KIM, LEE]) {
       serve(editSrv({}, me));
       await startEdit();
@@ -878,7 +878,7 @@ describe('지도 편집 — 확대·이동 뒤 좌표(mapframe)', () => {
   /** 화면 좌표 그대로 누름(button 1 = 가운데 단추) */
   const raw = async (type: string, sx: number, sy: number, button = 0) => { act(() => { canvas().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: sx, clientY: sy, button })); }); await flush(); };
   const vb = () => canvas().getAttribute('viewBox')!.split(' ').map((x) => Math.round(Number(x) * 1000) / 1000);
-  it('확대(가운데 기준 1.5배) → 가운데 단추 끌기 = 이동만(연결점 안 생김) → 찍은 연결점이 지금 viewBox 기준 지도 좌표 → «맞춤» = 처음 화면', async () => {
+  it('확대(가운데 기준 1.5배) → 가운데 단추 끌기 = 이동만(연결점 안 생김) → 찍은 연결점이 지금 viewBox 기준 지도 좌표 → 맞춤 = 처음 화면', async () => {
     serve(editSrv(saved201));
     await startEdit();
     expect(vb()).toEqual([0, 0, 100, 80]);   // jsdom 은 그림 화소를 못 읽어 자르기 없음 = 전체 그림(실패 시 전체)
@@ -907,7 +907,7 @@ describe('지도 편집 — 저장', () => {
     await ptr('pointerdown', -0.8, -1.9, canvas().querySelector('[data-zone]')!);
     await setVal(field('이름', card('고른 요소')), '공사\u0007');
     await save();
-    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 «공사\u0007»: 이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.');
+    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 공사\u0007: 이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.');
     expect((canvas().querySelector('[data-zone]') as SVGElement).style.strokeDasharray).toBe('6 4');
     await setVal(field('이름', card('고른 요소')), '공사 구역');
     await save('  ');
@@ -927,15 +927,15 @@ describe('지도 편집 — 저장', () => {
     await startEdit();
     await tool('연결점'); await tap(1, 1);
     await save();
-    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 «공사»: 다각형 변이 서로 교차합니다. 고친 뒤 다시 저장하세요.');
+    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 공사: 다각형 변이 서로 교차합니다. 고친 뒤 다시 저장하세요.');
     expect(field('이름', card('고른 요소')).value).toBe('공사');
     await save();
-    expect($('[data-bad]')!.textContent).toBe('지점 «계기판 A»: 저장할 수 있는 모양이 아닙니다. 이름·점 개수·굵기를 확인하세요.');
+    expect($('[data-bad]')!.textContent).toBe('지점 계기판 A: 저장할 수 있는 모양이 아닙니다. 이름·점 개수·굵기를 확인하세요.');
     await save();
     expect($('[data-bad]')!.textContent).toBe('계단 연결점: 짝 층을 같은 건물의 다른 층으로 다시 고르세요.');
     expect(canvas().querySelectorAll('[data-connector]')).toHaveLength(2);      // 편집 내용 그대로
   });
-  it('409 STALE: 편집 내용 유지 + «다른 사람이 먼저 바꿨습니다», 새로 불러오기는 잃는다는 확인 뒤에만', async () => {
+  it('409 STALE: 편집 내용 유지 + 다른 사람이 먼저 바꿨습니다, 새로 불러오기는 잃는다는 확인 뒤에만', async () => {
     serve(editSrv({ 'POST /floors/f1/map-versions': { status: 409, body: { error: { code: 'STALE', message: '승인된 지도 판이 바뀌었습니다.', detail: { approved_version_id: 'v5' } } } } }));
     await startEdit();
     await tool('연결점'); await tap(1, 1);
@@ -1285,7 +1285,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(body().features.waypoints.map((w) => w.name)).toEqual(['계기판 B']);
     expect(box.textContent).toContain('저장했습니다. 다음 실행부터 이 지도를 씁니다.');
   });
-  it('B2 편집 중 ‹(u7_5): 저장 안 한 편집이면 먼저 묻는다 — 계속 편집이면 편집 그대로, 버리고 나가기면 층 보기 · 그 뒤 «모든 지도 보기»로 첫 화면(«+ 파일 올리기»는 거기서만)', async () => {
+  it('B2 편집 중 ‹(u7_5): 저장 안 한 편집이면 먼저 묻는다 — 계속 편집이면 편집 그대로, 버리고 나가기면 층 보기 · 그 뒤 모든 지도 보기로 첫 화면(+ 파일 올리기는 거기서만)', async () => {
     serve(editSrv());
     await startEdit();
     await tool('연결점'); await tap(1, 1);
@@ -1494,7 +1494,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(diffSvg()).toBeNull(); expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
   });
 
-  it('시뮬 월드 판 «실제 모습»: 같은 그림·첫 판·뒤 판 단독은 그림 투명도를 덮지 않고(--fh-map-a 그대로), 겹쳐 보기는 묶음 반투명', async () => {
+  it('시뮬 월드 판 실제 모습: 같은 그림·첫 판·뒤 판 단독은 그림 투명도를 덮지 않고(--fh-map-a 그대로), 겹쳐 보기는 묶음 반투명', async () => {
     const sim = { provenance: 'SIMULATION' as const, image_sha256: 'ce79faafe42fbe7c3239699802c6422701e760d98edc96e8b980f7f322c3480b', width: 300, height: 440, origin: [-7.5, -11, 0] as [number, number, number] };
     const S1 = { ...V1, ...sim }, S2 = { ...V2, ...sim }, after = () => diffSvg().querySelector<SVGImageElement>('image[data-image="after"]')!;
     const own = () => { expect(after().style.opacity).not.toBe('1'); expect(after().parentElement!.getAttribute('opacity')).toBeNull(); };   // jsdom 은 var() 투명도를 못 읽어 «덮지 않음»만 본다
@@ -1561,7 +1561,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: DIFF } }));
     await open('#/map');
     await compare();
-    expect(rows()).toEqual(['추가 · 접근 금지 구역 «공사»', '삭제 · 지점 «옛 지점»', '바뀜 · 지점 «계기판» → 지점 «계기판 A»', '순서 바뀜 · 벽 선 (2번째 → 1번째)']);
+    expect(rows()).toEqual(['추가 · 접근 금지 구역 공사', '삭제 · 지점 옛 지점', '바뀜 · 지점 계기판 → 지점 계기판 A', '순서 바뀜 · 벽 선 (2번째 → 1번째)']);
     expect(card('차이 수').textContent).toBe('■ 추가 1■ 삭제 1■ 바뀜 1■ 순서 바뀜 1');
     const g = (k: string) => diffSvg().querySelector(`g[data-change="${k}"]`)!, stroke = (e: Element) => (e as SVGElement).style.stroke;
     expect(stroke(g('added').querySelector('polygon')!)).toBe('var(--ok)');
@@ -1632,7 +1632,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     serve(signedIn(KIM, { 'GET /map-versions/v2/diff': { status: 200, body: { ...DIFF, changes: [chg('waypoints', 'changed', W, { ...W, yaw: 0 }), chg('edits', 'changed', E, { ...E, width: 0.1 }, 0, 0)] } } }));
     await open('#/map');
     await compare();
-    expect(rows()).toEqual(['바뀜 · 지점 «계기판 A» · 방향 180° → 0°', '바뀜 · 벽 선 · 너비 2 m → 0.1 m']);
+    expect(rows()).toEqual(['바뀜 · 지점 계기판 A · 방향 180° → 0°', '바뀜 · 벽 선 · 너비 2 m → 0.1 m']);
     const [wp, ed] = diffSvg().querySelectorAll('g[data-change="changed"]');
     const heads = [...wp.querySelectorAll('line')].map((l) => Number(l.getAttribute('x2')) - Number(l.getAttribute('x1')));
     expect(heads[0]).toBeLessThan(0); expect(heads[1]).toBeGreaterThan(0);   // 앞 = 왼쪽(π), 뒤 = 오른쪽(0)
@@ -1684,7 +1684,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     await stopSends();
   });
 
-  it('운영 관리자도 비교 + «되돌리기»(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내, 승인 판(판 2) 그대로', async () => {
+  it('운영 관리자도 비교 + 되돌리기(10-27) — 옛 서버가 201 PENDING 이면 대기로 받았다고 안내, 승인 판(판 2) 그대로', async () => {
     const P3 = { ...V3, status: 'PENDING' as const, created_by: LEE.id };
     serve(rollSrv({ status: 201, body: P3 }, {}, LEE));
     await open('#/map');
@@ -1703,7 +1703,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층');
   });
 
-  it('운영 관리자도 답 끊김은 총괄과 같이(목록 다시 받기 — 내 대기 요청 조회·«상태 확인» 없음, 10-27)', async () => {
+  it('운영 관리자도 답 끊김은 총괄과 같이(목록 다시 받기 — 내 대기 요청 조회·상태 확인 없음, 10-27)', async () => {
     serve(rollSrv(() => { throw new TypeError('Failed to fetch'); }, {}, LEE));
     await open('#/map');
     await compare();
@@ -1713,7 +1713,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(sent('GET', '/approvals')).toHaveLength(0); expect(btn('상태 확인')).toBeUndefined();
   });
 
-  it('저장 기록 상태: 적용 안 됨·적용 불가(기준 판 뒤 승인 판이 바뀜)·반려됨·취소됨, «결재 대기» 글 없음', async () => {
+  it('저장 기록 상태: 적용 안 됨·적용 불가(기준 판 뒤 승인 판이 바뀜)·반려됨·취소됨, 결재 대기 글 없음', async () => {
     const list = [ver('v6', 6, { status: 'CANCELED' }), ver('v5', 5, { status: 'REJECTED' }), ver('v4', 4, { status: 'PENDING', base_version_id: 'v1' }), ver('v3', 3, { status: 'PENDING', base_version_id: 'v2' }), V2, V1];
     const T = { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [{ ...floor('f1', '1층', 1, 'v2'), pending_count: 2 }, floor('f2', '2층', 2, null)] }] }] };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: T }, 'GET /floors/f1/map-versions': { status: 200, body: { items: list, next_cursor: null } } }));
@@ -1834,7 +1834,7 @@ describe('판 비교·되돌리기(W4c)', () => {
     expect(card('이 기록으로 되돌리기')).toBeTruthy(); expect(writes().filter((w) => w.includes('rollback'))).toEqual([]);
   });
 
-  it('저장하지 않은 편집이 있으면 되돌리기 전에 확인 — 보기로 나가려면 «나가기», 계속 편집이면 되돌리기 단추에 못 감', async () => {
+  it('저장하지 않은 편집이 있으면 되돌리기 전에 확인 — 보기로 나가려면 나가기, 계속 편집이면 되돌리기 단추에 못 감', async () => {
     serve(editSrv({ 'POST /map-versions/v1/rollback': { status: 201, body: V3 } }));
     await startEdit();
     await tool('연결점'); await tap(1, 1);
@@ -1858,7 +1858,7 @@ describe('판 비교·되돌리기(W4c)', () => {
   });
 });
 
-describe('지도 탭 — 층 레이어(10-30 «전체·1층·2층»)', () => {
+describe('지도 탭 — 층 레이어(10-30 전체·1층·2층)', () => {
   /** 2층 판: 다른 origin·회전(90°)·해상도 — 겹칠 때 지도 좌표로 맞춘다 */
   const F2 = ver('w1', 1, { floor_id: 'f2', width: 40, height: 40, resolution: 0.1, origin: [0, 0, Math.PI / 2] });
   const two = (more: Record<string, Route> = {}) => signedIn(KIM, { 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0],
@@ -1920,7 +1920,7 @@ describe('지도 탭 — 층 레이어(10-30 «전체·1층·2층»)', () => {
 
 describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () => {
   const dlg = (name: string) => [...box.querySelectorAll('dialog')].find((d) => d.querySelector('b')?.textContent === name)!;
-  it('u7_5 머리줄 = 바꾼 이유 칸 + «새 버전으로 저장»(옛 «지도 저장» 창 없음), 검사 실패면 그 요소를 오른쪽 창에', async () => {
+  it('u7_5 머리줄 = 바꾼 이유 칸 + 새 버전으로 저장(옛 지도 저장 창 없음), 검사 실패면 그 요소를 오른쪽 창에', async () => {
     serve(editSrv());
     await startEdit();
     expect(dlg('지도 저장')).toBeUndefined();
@@ -1942,7 +1942,7 @@ describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () =
     await save();
     expect(writes()).toEqual(['POST /floors/f1/map-versions']);                       // API·인자는 그대로(한 번 보냄)
     expect(card('요소 창').hasAttribute('data-fold')).toBe(false);
-    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 «공사»: 다각형 변이 서로 교차합니다. 고친 뒤 다시 저장하세요.');
+    expect($('[data-bad]')!.textContent).toBe('접근 금지 구역 공사: 다각형 변이 서로 교차합니다. 고친 뒤 다시 저장하세요.');
     expect(document.activeElement).toBe(field('이름', card('고른 요소')));
     expect(canvas().querySelectorAll('[data-connector]')).toHaveLength(2);           // 편집 내용 그대로
   });
@@ -1981,12 +1981,12 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
     expect($('[data-sim-places]')).toBeTruthy();
     expect(sitesShown()).toEqual(['장소 본관', '장소 시뮬 지형', '장소 옛 장소(purpose 없음)']);   // 내장 시뮬 지도 묶음 없음(BUILTIN-DROP 11-09)
   });
-  it('빈 시뮬 칸은 «지형 만들기» 안내, 장소 고치기에도 만들기 단추 없음', async () => {
+  it('빈 시뮬 칸은 지형 만들기 안내, 장소 고치기에도 만들기 단추 없음', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: { items: [], next_cursor: null } } }));
     await open('#/sim');
-    expect(card('지도 고르기').textContent).toContain('서버 시뮬 지도가 없습니다. 지도 탭의 «+ 지형 만들기»로 지형을 저장하면 여기에 보입니다.');
+    expect(card('지도 고르기').textContent).toContain('서버 시뮬 지도가 없습니다. 지도 탭의 + 지형 만들기로 지형을 저장하면 여기에 보입니다.');
     await click(btn('장소 고치기'));
-    expect(card('장소').textContent).toContain('등록된 시뮬 장소가 없습니다. 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.');
+    expect(card('장소').textContent).toContain('등록된 시뮬 장소가 없습니다. 시뮬 지도는 지도 탭의 + 지형 만들기로 만듭니다.');
     expect(btn('+ 장소')).toBeUndefined();
   });
   // SIM-PAIR(11-09 «지형만·지도만은 아예 없게»): 시뮬 탭에서는 지도만 생기는 단추가 없고, 짝 없는 층(simAt 실패)은 안내 + 카드 «지형 없음»
@@ -2003,18 +2003,18 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
     const toCard = async (b: string) => { await toChooser(); await click($(`[data-building="${b}"]`)); };
     const noMapOnly = () => { expect(btn('편집')).toBeUndefined(); expect(btn('새 지도 올리기…')).toBeUndefined(); expect(btn('편집 시작')).toBeUndefined(); expect(btn('이 기록으로 되돌리기')).toBeUndefined(); };
 
-    it('장소 고치기: «+ 장소/+ 건물/+ 층» 없음, 이름 바꾸기·삭제는 남음', async () => {
+    it('장소 고치기: + 장소/+ 건물/+ 층 없음, 이름 바꾸기·삭제는 남음', async () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toChooser();
       await click(btn('장소 고치기'));
       expect(['+ 장소', '+ 건물', '+ 층'].map((t) => btn(t, card('장소')))).toEqual([undefined, undefined, undefined]);
       const n = (t: string) => btns(card('장소')).filter((b) => b.textContent === t).length;
       expect([n('이름 바꾸기'), n('삭제')]).toEqual([8, 8]);   // 장소 2 + 건물 3 + 층 3
     });
-    it('시뮬 탭 층 화면엔 «이름 바꾸기·삭제…» 없음(11-12 — 시뮬은 고르기 화면 «장소 고치기» 그대로)', async () => {
+    it('시뮬 탭 층 화면엔 이름 바꾸기·삭제… 없음(11-12 — 시뮬은 고르기 화면 장소 고치기 그대로)', async () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toCard('b9');
       expect($('[data-fix-open]')).toBeNull(); expect($('[data-upload-existing]')).toBeNull();
     });
-    it('카드: 짝 없는 층만 있는 건물은 «지형 없음», 지형 층 건물은 칩 없음', async () => {
+    it('카드: 짝 없는 층만 있는 건물은 지형 없음, 지형 층 건물은 칩 없음', async () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toChooser();
       const chip = (b: string) => $(`[data-building="${b}"] [data-lone]`)?.textContent ?? null;
       expect([chip('b9'), chip('b8'), chip('b7')]).toEqual([null, '지형 없음', '지형 없음']);
@@ -2024,7 +2024,7 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toCard('b8');
       expect($('[data-sim-open]')!.hasAttribute('disabled')).toBe(true);
       noMapOnly();
-      expect($('[data-lone]')!.textContent).toBe('지형이 없는 층입니다 · 삭제하거나 지도 탭의 «지형 만들기»로 다시 만드세요.');
+      expect($('[data-lone]')!.textContent).toBe('지형이 없는 층입니다 · 삭제하거나 지도 탭의 지형 만들기로 다시 만드세요.');
       expect($('[data-lone] a')!.getAttribute('href')).toBe('#/terrain');
       await click(saveRow(1));                                   // 지난 저장(SUPERSEDED) 고름
       expect(btn('비교', card('저장 기록 관리'))).toBeTruthy();
@@ -2099,7 +2099,7 @@ describe('구역 지키기 — 지도 편집', () => {
     expect(z.map((x) => [x.type, 'max_speed_mps' in x ? x.max_speed_mps : '없음'])).toEqual([['NO_GO', '없음'], ['NO_GO', '없음'], ['SLOW', 1.5]]);
     expect((sent('POST', '/floors/f1/zone-overlaps')[0].body as { features: typeof FEAT }).features.zones).toEqual(z);   // 겹침 검사에도 같은 구역
   });
-  it('옛 감속 구역(값 없음): 칸이 비어 «값 없음», 그대로 저장하면 속도 키를 보내지 않는다', async () => {
+  it('옛 감속 구역(값 없음): 칸이 비어 값 없음, 그대로 저장하면 속도 키를 보내지 않는다', async () => {
     const OLD = { ...UP, features: { ...FEAT, zones: [...FEAT.zones, { id: 'z2', type: 'SLOW' as const, name: '옛 감속', polygon: [[1, 1], [2, 1], [2, 0]] as [number, number][] }] } };
     serve(editSrv({ ...saved201, 'GET /map-versions/v2': { status: 200, body: OLD } }, KIM, OLD));
     await startEdit();
@@ -2111,7 +2111,7 @@ describe('구역 지키기 — 지도 편집', () => {
     await save('이름만');
     expect(body().features.zones.map((x) => Object.keys(x).sort().join())).toEqual(['id,name,polygon,type', 'id,name,polygon,type']);
   });
-  it('저장 전 겹침: 창에 시나리오 이름·겹친 꼴, «아니요» = 저장 안 하고 편집 계속, «예» = 저장한 뒤 임무 탭에서 첫 시나리오를 고름(W2)', async () => {
+  it('저장 전 겹침: 창에 시나리오 이름·겹친 꼴, 아니요 = 저장 안 하고 편집 계속, 예 = 저장한 뒤 임무 탭에서 첫 시나리오를 고름(W2)', async () => {
     serve(editSrv({ ...saved201, 'POST /floors/f1/zone-overlaps': hits() }));
     await startEdit();
     await tool('접근 금지'); await drag(1, 1, 2, 0);
@@ -2129,7 +2129,7 @@ describe('구역 지키기 — 지도 편집', () => {
     expect(location.hash).toBe('#/missions'); expect(keptMission.sel).toBe('s9');
     expect($('main')!.getAttribute('aria-label')).toBe('임무');
   });
-  it('겹침 검사 실패: 저장을 막지 않고 «겹침을 확인하지 못했습니다» — «계속 편집» 또는 «그래도 저장»', async () => {
+  it('겹침 검사 실패: 저장을 막지 않고 겹침을 확인하지 못했습니다 — 계속 편집 또는 그래도 저장', async () => {
     serve(editSrv({ ...saved201, 'POST /floors/f1/zone-overlaps': err(500, 'INTERNAL', '서버 오류') }));
     await startEdit();
     await tool('접근 금지'); await drag(1, 1, 2, 0);
@@ -2185,7 +2185,7 @@ describe('구역 지키기 — 지도 편집', () => {
 // 값이 없는 칸(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로)은 그리지 않는다.
 describe('지도 탭 · 시안 u7', () => {
   const toPick = async () => { await open('#/map'); await click($('[data-to-chooser]')); };
-  it('u7_1 고르기: 왼쪽 현장(건물) · 가운데 층 줄(그림 · 넓이 · 날짜 · 판) · 오른쪽 미리 보기와 «지도 열기»', async () => {
+  it('u7_1 고르기: 왼쪽 현장(건물) · 가운데 층 줄(그림 · 넓이 · 날짜 · 판) · 오른쪽 미리 보기와 지도 열기', async () => {
     serve(signedIn(KIM));
     await toPick();
     const sites = card('현장');
@@ -2266,7 +2266,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(featSub(f, 'zones.0')).toBe('');
   });
 
-  it('u7_1 «버전 기록»: 그 층의 버전 기록 화면(시안 u7_9)으로 연다', async () => {
+  it('u7_1 버전 기록: 그 층의 버전 기록 화면(시안 u7_9)으로 연다', async () => {
     serve(signedIn(KIM));
     await toPick();
     await click($('[data-open-history]'));

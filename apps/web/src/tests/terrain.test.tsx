@@ -289,7 +289,7 @@ describe('입구', () => {
     app(true, '#/terrain');
     expect($('[data-terrain]')).toBeNull();
   });
-  it('App: PC «시뮬» 탭·폰 로봇 연결 화면에는 입구가 없다(11-19 지도 탭으로 옮김 — maps.test)', () => {
+  it('App: PC 시뮬 탭·폰 로봇 연결 화면에는 입구가 없다(11-19 지도 탭으로 옮김 — maps.test)', () => {
     app(false, '#/sim');
     expect($('[data-terrain-enter]')).toBeNull();
     act(() => root!.unmount()); box.remove();
@@ -298,7 +298,7 @@ describe('입구', () => {
     expect($('[data-sim-open]')).toBeNull();
     expect($('[data-terrain-enter]')).toBeNull();
   });
-  it('시작 화면: PC 탭(make)만 «지형 만들기», 폰·앱은 없음', () => {
+  it('시작 화면: PC 탭(make)만 지형 만들기, 폰·앱은 없음', () => {
     render(<SimPick make />);
     expect($('[data-terrain-enter]').getAttribute('href')).toBe('#/terrain');
     act(() => root!.unmount()); box.remove();

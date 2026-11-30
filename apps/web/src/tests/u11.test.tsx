@@ -55,7 +55,7 @@ describe('u11 겹 부품', () => {
     expect($('.line1.ok.over[data-drive-line="handed"]').textContent).toBe('조종권을 운영자 A 님에게 넘겼습니다보기 전용입니다 · 정지 버튼은 계속 쓸 수 있습니다');
   });
 
-  it('u11_5 서버 끊김 줄: 제목은 지금 글(까닭을 지어내지 않음) · 오른쪽 «핫스팟으로 바꾸기» 단추 · 누르면 안내 펼침, 다른 줄에는 단추 없음', () => {
+  it('u11_5 서버 끊김 줄: 제목은 지금 글(까닭을 지어내지 않음) · 오른쪽 핫스팟으로 바꾸기 단추 · 누르면 안내 펼침, 다른 줄에는 단추 없음', () => {
     const base = { link: { at: 'lost' as const }, me: 'u-me', now: 0, handedTo: null, fresh: true };
     draw(<DriveLine f={driveLine({ ...base, l: L() })!} />);
     const line = $('[data-drive-line="link"]');

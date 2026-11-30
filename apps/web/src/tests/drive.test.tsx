@@ -193,7 +193,7 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);
   });
-  it('카메라 소켓이 열린 채 판이 멈추면 새 판 · 상태가 없어도 2 초 뒤 «마지막 그림» 으로 바뀐다(PC 와 같은 신선도 시계)', () => {
+  it('카메라 소켓이 열린 채 판이 멈추면 새 판 · 상태가 없어도 2 초 뒤 마지막 그림으로 바뀐다(PC 와 같은 신선도 시계)', () => {
     mount(true, 'u-kim', '#/drive');
     serve(KIM, 'r3', 'r7', 'r1');
     click(card('Go2-7').querySelector('button')!);
@@ -621,7 +621,7 @@ describe('조종 화면', () => {
     expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
   });
 
-  it('STOP 뒤 잠금 보고 전에는 «아직 잠금 안 됨» 유지, 잠금 → 해제되면 STOP 띠를 지움', () => {
+  it('STOP 뒤 잠금 보고 전에는 아직 잠금 안 됨 유지, 잠금 → 해제되면 STOP 띠를 지움', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -638,7 +638,7 @@ describe('조종 화면', () => {
     expect(band()).not.toContain('정지');
   });
 
-  it('STOP 답이 거부면 «보내지 못함», 성공처럼 보이지 않는다', () => {
+  it('STOP 답이 거부면 보내지 못함, 성공처럼 보이지 않는다', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     w.auto = (m) => (m.t === 'stop' ? fail('ROBOT_OFFLINE') : { ok: true });
@@ -667,7 +667,7 @@ describe('조종 화면', () => {
     expect(w.of('hidden')).toHaveLength(2);
   });
 
-  it('요청이 시간 초과로 끝난 뒤(«계속 조종합니다») 화면을 숨겨 반납하면 그 안내를 지운다', () => {
+  it('요청이 시간 초과로 끝난 뒤(계속 조종합니다) 화면을 숨겨 반납하면 그 안내를 지운다', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -703,7 +703,7 @@ describe('조종 화면', () => {
     expect(w.of('lease.respond')).toMatchObject([{ robot: 'r7', request_id: 'q1', accept: true }]);
   });
 
-  it('넘기는 중 입력 0(키를 누르고 있어도) → 서버가 넘기면 «넘겼습니다·보는 중»', () => {
+  it('넘기는 중 입력 0(키를 누르고 있어도) → 서버가 넘기면 넘겼습니다·보는 중', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -746,7 +746,7 @@ describe('조종 화면', () => {
     expect(holderNow()).toBe('조종나폰');
   });
 
-  it('담당자 되찾기(남이 쥠 · take): «정지 확인 뒤 받습니다» → 내 lease 는 잠금 상태로 시작', () => {
+  it('담당자 되찾기(남이 쥠 · take): 정지 확인 뒤 받습니다 → 내 lease 는 잠금 상태로 시작', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     slowTake();
@@ -768,7 +768,7 @@ describe('조종 화면', () => {
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
   });
 
-  it('담당자 되찾기 넘김 실패(정지 확인 실패): «정지 잠금»이 아니라 «정지 확인 실패» + 할 일', () => {
+  it('담당자 되찾기 넘김 실패(정지 확인 실패): 정지 잠금이 아니라 정지 확인 실패 + 할 일', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     slowTake();
@@ -919,7 +919,7 @@ describe('조종 화면', () => {
     expect(w.of('lease.take')).toHaveLength(0);
   });
 
-  it('시나리오 실행 중 조종 시작 → «일시정지됩니다» 확인 → 받기', () => {
+  it('시나리오 실행 중 조종 시작 → 일시정지됩니다 확인 → 받기', () => {
     mount(true, 'u-lee', '#/drive/r3');
     serve(LEE, 'r3', 'r1');
     recv(lease('r3', { id: null, name: '', type: 'RUN' }));
@@ -987,7 +987,7 @@ describe('마지막 수신 시각', () => {
 });
 
 describe('실시간 연결(05 §9)', () => {
-  it('3 s 동안 아무것도 못 받으면 «연결 끊김» + 로봇 상태 모름 + 조종 불가, 1 s 마다 ping', () => {
+  it('3 s 동안 아무것도 못 받으면 연결 끊김 + 로봇 상태 모름 + 조종 불가, 1 s 마다 ping', () => {
     mount(true, 'u-kim', '#/drive');
     serve(KIM, 'r3', 'r7', 'r1');
     w.auto = null;                                         // 서버가 말이 없어짐
@@ -1067,7 +1067,7 @@ describe('실시간 연결(05 §9)', () => {
   describe('STOP 은 끊김 중에도 거짓 성공을 보이지 않는다', () => {
     const down = () => { mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); act(() => w.drop(1006)); };
     const settle = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); });
-    it('[F1] 대체 경로(HTTP)의 응답을 못 받음(처리 뒤 연결만 끊겼을 수 있음) → «접수 확인 못함·현장에서 직접», 보내지 못했다고 단정 안 함', async () => {
+    it('[F1] 대체 경로(HTTP)의 응답을 못 받음(처리 뒤 연결만 끊겼을 수 있음) → 접수 확인 못함·현장에서 직접, 보내지 못했다고 단정 안 함', async () => {
       down();
       vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
       click($('[data-stop]'));
@@ -1079,7 +1079,7 @@ describe('실시간 연결(05 §9)', () => {
       expect(band()).not.toMatch(/정지 요청됨|정지 잠금/);
       expect(w.of('stop')).toHaveLength(0);
     });
-    it('[F1] 서버가 대체 경로 STOP 을 명시적으로 거절(4xx) → «보내지 못했습니다»와 서버 문구', async () => {
+    it('[F1] 서버가 대체 경로 STOP 을 명시적으로 거절(4xx) → 보내지 못했습니다와 서버 문구', async () => {
       down();
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'FORBIDDEN', message: '이 로봇의 권한이 없습니다.', detail: {} } }), { status: 403 })));
       click($('[data-stop]'));
@@ -1091,7 +1091,7 @@ describe('실시간 연결(05 §9)', () => {
       ['500(서버 오류 본문이어도 처리 여부 모름)', 500, JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: '서버 오류', detail: {} } })],
       ['400 본문 없음', 400, null], ['409 형식 다른 본문', 409, JSON.stringify({ detail: 'conflict' })],
     ];
-    for (const [name, status, body] of notOurs) it(`[G1] 대체 경로 ${name} → 명시적 거절 아님 «접수 확인 못함·현장에서 직접»`, async () => {
+    for (const [name, status, body] of notOurs) it(`[G1] 대체 경로 ${name} → 명시적 거절 아님 접수 확인 못함·현장에서 직접`, async () => {
       down();
       vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
       click($('[data-stop]'));
@@ -1100,7 +1100,7 @@ describe('실시간 연결(05 §9)', () => {
       expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
       expect(band()).not.toContain('보내지 못했습니다');
     });
-    it('대체 경로 접수(202) → «정지 요청됨(대체 경로)·확인은 보이지 않음», 정지 잠금이라 하지 않음', async () => {
+    it('대체 경로 접수(202) → 정지 요청됨(대체 경로)·확인은 보이지 않음, 정지 잠금이라 하지 않음', async () => {
       down();
       const f = vi.fn(async () => new Response(null, { status: 202 }));
       vi.stubGlobal('fetch', f);
@@ -1158,8 +1158,8 @@ describe('화면 안전 규칙', () => {
   });
 });
 
-describe('RV-457 1: 정지 단추의 «같은 누름 click 넘김»은 그 누름에만', () => {
-  it('고르기 창 «정지»를 마우스로 눌러(창이 닫혀 click·뗌 없음) 멈춘 뒤, 창을 다시 열어 누른 클릭(pointerdown 없음)도 정지', () => {
+describe('RV-457 1: 정지 단추의 같은 누름 click 넘김은 그 누름에만', () => {
+  it('고르기 창 정지를 마우스로 눌러(창이 닫혀 click·뗌 없음) 멈춘 뒤, 창을 다시 열어 누른 클릭(pointerdown 없음)도 정지', () => {
     mount(false, 'u-kim', '#/mission');
     serve(KIM, 'r3', 'r7', 'r1');
     const choose = (id: string) => { click($('[data-stop]')); const pick = $<HTMLSelectElement>('select[aria-label="정지할 로봇"]');
@@ -1197,7 +1197,7 @@ describe('PR #12 검토 1차', () => {
     recv({ t: 'reply', id: w.of('stop')[0].id, ok: false, error: { code: 'SERVER_BUSY', message: '', detail: {} } });
     expect(band()).toContain('정지 요청됨(대체 경로)');
   });
-  it('[B1·N2] WS·HTTP 모두 답이 없으면 «보냈지만 접수 확인 못함·현장에서 직접»(보내지 못했다고 단정 안 함)', async () => {
+  it('[B1·N2] WS·HTTP 모두 답이 없으면 보냈지만 접수 확인 못함·현장에서 직접(보내지 못했다고 단정 안 함)', async () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     vi.stubGlobal('fetch', hang);
@@ -1227,7 +1227,7 @@ describe('PR #12 검토 1차', () => {
   // Codex #536 M1 (11-28): 서버가 delivered=false(붙은 에이전트에 넣지 못함)를 돌려주면 «접수»와 같게 보이지 않는다. delivered 칸이 없는 옛 답은 그대로
   const NO_WAY = '지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.';
   const NOT_SENT = '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.';
-  it('[M1] WS 접수 delivered=false · 로봇 ONLINE → «보낼 길 없음» 한 줄, 접수 문구 없음', async () => {
+  it('[M1] WS 접수 delivered=false · 로봇 ONLINE → 보낼 길 없음 한 줄, 접수 문구 없음', async () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     w.auto = (m) => (m.t === 'ping' ? { ok: true } : undefined);
@@ -1237,7 +1237,7 @@ describe('PR #12 검토 1차', () => {
     expect(band()).toContain(`▲ Go2-7 ${NO_WAY}`);
     expect(band()).not.toContain('서버가 받았습니다');
   });
-  it('[M1] WS 접수 delivered=false · 에이전트 끊김(OFFLINE) → 정한 «보내지 못했습니다» 문구', async () => {
+  it('[M1] WS 접수 delivered=false · 에이전트 끊김(OFFLINE) → 정한 보내지 못했습니다 문구', async () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     w.auto = (m) => (m.t === 'ping' ? { ok: true } : undefined);
@@ -1247,7 +1247,7 @@ describe('PR #12 검토 1차', () => {
     await settle();
     expect(band()).toContain(`▲ Go2-7 ${NOT_SENT}`);
   });
-  it('[M1] HTTP 대체 경로 202 본문 delivered=false → 같은 «보낼 길 없음», delivered=true 는 지금 그대로(대체 경로)', async () => {
+  it('[M1] HTTP 대체 경로 202 본문 delivered=false → 같은 보낼 길 없음, delivered=true 는 지금 그대로(대체 경로)', async () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ requested: true, delivered: false }), { status: 202 })));
@@ -1257,7 +1257,7 @@ describe('PR #12 검토 1차', () => {
     expect(band()).toContain(`▲ Go2-7 ${NO_WAY}`);
     expect(band()).not.toContain('정지 요청됨(대체 경로)');
   });
-  it('[M1] delivered=false 뒤 이 STOP 뒤 세대의 잠금을 로봇이 알리면 «보낼 길 없음» 을 내리고 로봇 보고를 따른다', async () => {
+  it('[M1] delivered=false 뒤 이 STOP 뒤 세대의 잠금을 로봇이 알리면 보낼 길 없음을 내리고 로봇 보고를 따른다', async () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     w.auto = (m) => (m.t === 'ping' ? { ok: true } : undefined);
@@ -1281,7 +1281,7 @@ describe('PR #12 검토 1차', () => {
     expect(band()).toContain('정지 요청됨(대체 경로)');
     expect(band()).not.toContain(NO_WAY);
   });
-  it('[M1] 조종 패널 stopLine: delivered=false 면 «보낼 길 없음»(끊김이면 정한 문구), 없으면 지금 그대로', () => {
+  it('[M1] 조종 패널 stopLine: delivered=false 면 보낼 길 없음(끊김이면 정한 문구), 없으면 지금 그대로', () => {
     const base = { phase: 'sent' as const, at: 1, n: 1, g0: 1, conn: 1, rev: 0 };
     const on = state('r7', {}) as ScreenState, off = state('r7', { connection: 'OFFLINE', latched: null, stop_gen: null, applied: null }) as ScreenState;
     expect(stopLine({ stop: { ...base, delivered: false }, state: on })).toEqual({ tone: 'bad', text: NO_WAY });
@@ -1341,7 +1341,7 @@ describe('PR #12 검토 1차', () => {
     expect(FakeWS.all).toHaveLength(1);
     setAuthLost(() => {});
   });
-  it('[N1] REST 로그인 정상 + 수락 전 끊김(1006)이 몇 번이든 거부로 단정하지 않고 늘려 가며 «연결 재시도 중»', async () => {
+  it('[N1] REST 로그인 정상 + 수락 전 끊김(1006)이 몇 번이든 거부로 단정하지 않고 늘려 가며 연결 재시도 중', async () => {
     vi.stubGlobal('fetch', me(200));
     mount(false, 'u-kim', '#/fleet');
     for (let i = 0; i < 6; i++) { act(() => FakeWS.last.drop(1006)); await settle(); tick(Math.min(10, 2 ** i) * 1000); }
@@ -1421,7 +1421,7 @@ describe('PR #12 검토 1차', () => {
     expect(card('Go2-3').querySelector('button')!.textContent).toBe('연결');
   });
 
-  it('[B6] 운영 관리자의 남의 로봇: 목록의 조종권자 + 받은 시각, 연결값은 «확인 안 됨»(끊김 경보 아님)', () => {
+  it('[B6] 운영 관리자의 남의 로봇: 목록의 조종권자 + 받은 시각, 연결값은 확인 안 됨(끊김 경보 아님)', () => {
     const r7 = { ...ROBOTS[1], online: false, holder: { type: 'USER' as const, id: 'u-park', name: '박OO' }, listedAt: '14:05:20' };
     mount(false, 'u-lee', '#/fleet', [ROBOTS[0], r7, ROBOTS[2]]);
     serve(LEE, 'r3', 'r1');
@@ -1432,7 +1432,7 @@ describe('PR #12 검토 1차', () => {
     click($('[data-stop]'));
     expect(w.of('stop')).toMatchObject([{ robot: 'r7' }]);
   });
-  it('[B6] 목록에 조종권 값이 없거나 null 이면 «없음»으로 단정하지 않음', () => {
+  it('[B6] 목록에 조종권 값이 없거나 null 이면 없음으로 단정하지 않음', () => {
     mount(false, 'u-lee', '#/fleet', [ROBOTS[0], { ...ROBOTS[1], holder: null, listedAt: '14:05:20' }, ROBOTS[2]]);
     serve(LEE, 'r3', 'r1');
     click(row('Go2-7'));
@@ -1471,7 +1471,7 @@ describe('PR #12 검토 1차', () => {
     expect(rt.link().at).not.toBe('denied');
     rt.disconnect(); setAuthLost(() => {});
   });
-  it('[G2] 남이 조종 중인 걸 보다가 4403 으로 관측이 끊기면 조종권자 «확인 안 됨»(없음이라 하지 않음)', () => {
+  it('[G2] 남이 조종 중인 걸 보다가 4403 으로 관측이 끊기면 조종권자 확인 안 됨(없음이라 하지 않음)', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     recv(lease('r7', { id: 'u-kim', name: '김OO' }));
@@ -1480,7 +1480,7 @@ describe('PR #12 검토 1차', () => {
     expect(text()).toContain('조종권자 확인 안 됨');
     expect(text()).not.toContain('조종하는 사람 없음');
   });
-  it('[G2] 1006 재시도 중·다시 연결 뒤 첫 값 전에도 «확인 안 됨», 서버가 알린 조종권자는 보이고 빈 조종권을 알리면 그때 «없음»', () => {
+  it('[G2] 1006 재시도 중·다시 연결 뒤 첫 값 전에도 확인 안 됨, 서버가 알린 조종권자는 보이고 빈 조종권을 알리면 그때 없음', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     recv(lease('r7', { id: 'u-kim', name: '김OO' }));
@@ -1533,7 +1533,7 @@ describe('PR #12 검토 1차', () => {
     expect(FakeWS.all).toHaveLength(4);
   });
 
-  it('[C2] take 의 CANCELED 결과가 응답보다 먼저 와도 «받는 중»에 갇히지 않음', () => {
+  it('[C2] take 의 CANCELED 결과가 응답보다 먼저 와도 받는 중에 갇히지 않음', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     w.auto = (m) => {
@@ -1547,10 +1547,10 @@ describe('PR #12 검토 1차', () => {
   });
 });
 
-describe('S0 서버 후속(apps/server README «S0»)', () => {
+describe('S0 서버 후속(apps/server README S0)', () => {
   const stopOn = () => { const s = $<HTMLButtonElement>('[data-stop]'); expect(s.disabled).toBe(false); expect(s.hidden).toBe(false); };
 
-  it('조종권자: 요청자가 취소한 CANCELED 로 «넘겨주시겠습니까» 창이 닫히고 계속 조종', () => {
+  it('조종권자: 요청자가 취소한 CANCELED 로 넘겨주시겠습니까 창이 닫히고 계속 조종', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -1563,7 +1563,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     stopOn();
   });
 
-  it('조종 중 3 s 무수신 → 0 한 번 보내고 cmd 멈춤, «연결 끊김», STOP 은 그대로', () => {
+  it('조종 중 3 s 무수신 → 0 한 번 보내고 cmd 멈춤, 연결 끊김, STOP 은 그대로', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
@@ -1630,7 +1630,7 @@ describe('S0 서버 후속(apps/server README «S0»)', () => {
     stopOn();
   });
 
-  it('조종권자: 넘기는 중 요청자가 취소하면 «계속 조종» 이 아니라 조종권이 비었다고 안내', () => {
+  it('조종권자: 넘기는 중 요청자가 취소하면 계속 조종이 아니라 조종권이 비었다고 안내', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     ready();
@@ -1921,7 +1921,7 @@ describe('폰 조종 앱 틀', () => {
   };
   const stays = () => { expect(location.hash).toBe('#/drive/r7'); expect($('main').getAttribute('aria-label')).toBe('조종'); stopReachable(); };
 
-  it('끝내기 — 서버가 거절: 이 화면에 머물러 «확인 못함» + [다시 시도]·[연결 화면], 다시 시도가 성공하면 로봇 연결', () => {
+  it('끝내기 — 서버가 거절: 이 화면에 머물러 확인 못함 + [다시 시도]·[연결 화면], 다시 시도가 성공하면 로봇 연결', () => {
     holding();
     releaseReply('reject');
     click(endBtn());
@@ -1941,7 +1941,7 @@ describe('폰 조종 앱 틀', () => {
     expect(box.querySelector('[data-end-fail]')).toBeNull();
   });
 
-  it('끝내기 — 답 없음: «반납 중»(끝내기 막힘, 두 번 눌러도 한 번) → 3 s 뒤 «서버가 답하지 않습니다», [연결 화면]은 사람이 고를 때만', () => {
+  it('끝내기 — 답 없음: 반납 중(끝내기 막힘, 두 번 눌러도 한 번) → 3 s 뒤 서버가 답하지 않습니다, [연결 화면]은 사람이 고를 때만', () => {
     holding();
     releaseReply('none');
     click(endBtn());
@@ -1977,7 +1977,7 @@ describe('폰 조종 앱 틀', () => {
     expect($('[data-ending]')).not.toBeNull();
   });
 
-  it('끝내기 — 늦은 성공: «확인 못함» 뒤에 서버 확인이 오면 로봇 연결로', () => {
+  it('끝내기 — 늦은 성공: 확인 못함 뒤에 서버 확인이 오면 로봇 연결로', () => {
     holding();
     const srv = releaseReply('none');
     click(endBtn());
@@ -1991,7 +1991,7 @@ describe('폰 조종 앱 틀', () => {
 
   // [r2 Y1] 반납 미확인은 로봇별로 남아 [연결 화면]으로 가도 카드에 보이고, 그동안 조종 시작은 요청을 보내지 않는다
   const toConnect = () => { click(btn('연결 화면')); expect(location.hash).toBe('#/drive'); expect($('main').getAttribute('aria-label')).toBe('로봇 연결'); };
-  it('반납 확인 못함 → [연결 화면]: 카드에 «이 창 · 반납 확인 중»·[다시 시도], STOP 그대로, 다시 들어가도 조종 시작은 요청을 안 보냄, 늦은 확인 뒤 풀림', () => {
+  it('반납 확인 못함 → [연결 화면]: 카드에 이 창 · 반납 확인 중·[다시 시도], STOP 그대로, 다시 들어가도 조종 시작은 요청을 안 보냄, 늦은 확인 뒤 풀림', () => {
     holding();
     const srv = releaseReply('none');
     click(endBtn());
@@ -2045,7 +2045,7 @@ describe('폰 조종 앱 틀', () => {
   for (const [name, done] of [
     ['서버 만료(조종권 빔)', () => recv(lease('r7', null))],
     ['다른 사람이 조종권을 받음', () => recv(lease('r7', LEE, null))],
-    ['[다시 시도]에 «내 조종권 아님» 답', () => { w.auto = (m) => { if (m.t === 'lease.release') w.recv({ t: 'reply', id: m.id, ...fail('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.') }); }; click(btn('다시 시도')); }],
+    ['[다시 시도]에 내 조종권 아님 답', () => { w.auto = (m) => { if (m.t === 'lease.release') w.recv({ t: 'reply', id: m.id, ...fail('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.') }); }; click(btn('다시 시도')); }],
   ] as const) it(`반납 확인 못함 중 ${name} → 반납 완료, 로봇 연결로`, () => {
     holding();
     releaseReply('none');
@@ -2139,7 +2139,7 @@ describe('폰 조종 앱 틀', () => {
   });
 
   // [r4 R1] 앞 lease 의 늦은 «내 조종권 아님» 답도 새 lease 의 반납을 확인하지 않는다
-  it('lease A 반납이 만료로 끝난 뒤 lease B 반납 중에 A 의 늦은 «내 조종권 아님» → B 경고·조종 시작 막힘 유지, B 확인 뒤에만 풀림', () => {
+  it('lease A 반납이 만료로 끝난 뒤 lease B 반납 중에 A 의 늦은 내 조종권 아님 → B 경고·조종 시작 막힘 유지, B 확인 뒤에만 풀림', () => {
     holding();
     const base = w.auto!, pending: string[] = [];
     w.auto = (m) => { if (m.t === 'lease.release') pending.push(m.id); else base(m); };
@@ -2168,7 +2168,7 @@ describe('폰 조종 앱 틀', () => {
   });
 
   // [r4 R1] 같은 lease 의 다시 시도: 앞 시도의 늦은 거절은 지금 시도를 실패로 덮지 않고, 앞 시도의 늦은 성공은 반납 확인
-  it('같은 lease 다시 시도 중 앞 시도의 늦은 거절 → 지금 시도는 «반납 중» 그대로, 앞 시도의 늦은 성공 → 반납 완료', () => {
+  it('같은 lease 다시 시도 중 앞 시도의 늦은 거절 → 지금 시도는 반납 중 그대로, 앞 시도의 늦은 성공 → 반납 완료', () => {
     holding();
     const base = w.auto!, pending: string[] = [];
     w.auto = (m) => { if (m.t === 'lease.release') pending.push(m.id); else base(m); };
@@ -2194,7 +2194,7 @@ describe('폰 조종 앱 틀', () => {
   });
 
   // [r2 Y5] 조종 판의 «조종 끝내기»도 머리줄 [끝내기]와 같은 길
-  it('조이스틱을 누른 채 «조종 끝내기» → 입력 0 먼저, 반납 중·확인 못함·[다시 시도] 같은 길', () => {
+  it('조이스틱을 누른 채 조종 끝내기 → 입력 0 먼저, 반납 중·확인 못함·[다시 시도] 같은 길', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     ready();
@@ -2277,7 +2277,7 @@ describe('폰 조종 앱 틀', () => {
     expect(frameCss).toMatch(/\.fh\.phone \.fh-head>\.btn\{flex:0 1 auto;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap/);   // 320 폭: 왼쪽 단추는 줄되 꺾이지 않음(실제 폭은 Chrome 으로 확인)
   });
 
-  it('10-22 QA R1·R2·R12: PC 는 창 높이 틀(메뉴·본문 따로 스크롤 — «설정»이 첫 화면 안), 좁은 칸 긴 글은 줄 통째로, 체크 칸 20px', () => {
+  it('10-22 QA R1·R2·R12: PC 는 창 높이 틀(메뉴·본문 따로 스크롤 — 설정이 첫 화면 안), 좁은 칸 긴 글은 줄 통째로, 체크 칸 20px', () => {
     expect(frameCss).toMatch(/(^|\n)\.fh\[data-layout="pc"\]\{height:100vh\}/);
     expect(frameCss).toContain('.fh-row>.btn:not(.pri,.bad)[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}');   // 고른 로봇·층이 보임(critique 11-10)
     expect(frameCss).toContain('.btn.bad{border-color:var(--bad);color:var(--bad);background:var(--bad-bg)}');               // 되돌릴 수 없는 확인은 저장 청록과 다르게
@@ -2337,7 +2337,7 @@ describe('폰 조종 앱 틀', () => {
   });
   // [B4] 320 폭에서 연결 글(연결 중·끊김·거부)이 STOP 을 밀어내지 않게: 좁은 폰은 점만(글은 화면 읽기용), 왼쪽 단추·제목은 줄고 STOP 은 안 줄어듦.
   // jsdom 은 배치를 계산하지 않아 규칙·구조를 보고, 실제 상자(STOP 오른쪽 끝 ≤ 320)는 Chrome 실측(PR 본문)
-  for (const hash of ['#/drive/r7', '#/history']) for (const link of ['연결 중', '연결 끊김', '연결 거부'] as const) it(`320×568 ${hash} «${link}»: 연결은 점만, STOP 은 머리줄 끝·안 줄어듦`, () => {
+  for (const hash of ['#/drive/r7', '#/history']) for (const link of ['연결 중', '연결 끊김', '연결 거부'] as const) it(`320×568 ${hash} ${link}: 연결은 점만, STOP 은 머리줄 끝·안 줄어듦`, () => {
     mountAt(320, 568, true, hash);
     if (link !== '연결 중') {
       serve(KIM, 'r3', 'r7', 'r1');
@@ -2474,7 +2474,7 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
     expect(w.of('stop').map((m) => m.robot)).toEqual(['s1', 'r3']);
   });
 
-  it('폰 로봇 연결: 실기 카드도 «연결», 실기 조종 화면에서 조종 시작 = 조종권 요청(서버 답 전에는 조종 중 아님)', () => {
+  it('폰 로봇 연결: 실기 카드도 연결, 실기 조종 화면에서 조종 시작 = 조종권 요청(서버 답 전에는 조종 중 아님)', () => {
     mount(true, ADMIN, '#/drive', MIX);
     serve(KIM, 'r7', 's1');
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-7', '시뮬 로봇 1']);
@@ -2511,12 +2511,12 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
   });
 
   // PR #99: 폰 «내 로봇»도 같은 판정 · 끝낸 시뮬 슬롯(담당 없음)은 빼고 내가 띄운 시뮬은 보인다. 11/28: 실기도 보인다
-  it('폰 총괄 «내 로봇»: IDLE 시뮬 슬롯은 없음, 실기와 내가 띄운 시뮬은 보임', () => {
+  it('폰 총괄 내 로봇: IDLE 시뮬 슬롯은 없음, 실기와 내가 띄운 시뮬은 보임', () => {
     mount(true, ADMIN, '#/drive', [ROBOTS[1], { ...SIM, id: 's2', name: '시뮬 로봇 2', owner: '' }, SIM]);
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-7', '시뮬 로봇 1']);
   });
 
-  it('서버 403 PHONE_DIRECT_REQUIRED: STOP(실시간) 은 서버 문구로 «보내지 못함», 대체 경로로 다시 보내지 않음. 조종권도 한 번만', () => {
+  it('서버 403 PHONE_DIRECT_REQUIRED: STOP(실시간) 은 서버 문구로 보내지 못함, 대체 경로로 다시 보내지 않음. 조종권도 한 번만', () => {
     const f = vi.fn((_u: RequestInfo | URL) => new Promise<Response>(() => {})); vi.stubGlobal('fetch', f);   // 답 없음 — 대체 경로로 STOP 을 보내는지만 셈
     mount(false, ADMIN, '#/fleet', [SIM]);
     serve(KIM, 's1');
@@ -2531,7 +2531,7 @@ describe('총괄 · 실기도 조종·STOP(11/28), 시뮬은 그대로', () => {
     expect(w.of('lease.take')).toHaveLength(1);
   });
 
-  it('서버 403 PHONE_DIRECT_REQUIRED(대체 경로 HTTP): 서버 문구로 «보내지 못함», 다시 보내지 않음', async () => {
+  it('서버 403 PHONE_DIRECT_REQUIRED(대체 경로 HTTP): 서버 문구로 보내지 못함, 다시 보내지 않음', async () => {
     const f = vi.fn(async (_u: RequestInfo | URL) => new Response(JSON.stringify({ error: { code: 'PHONE_DIRECT_REQUIRED', message: NO, detail: {} } }), { status: 403 }));
     vi.stubGlobal('fetch', f);
     mount(false, ADMIN, '#/fleet', [SIM]);
@@ -2563,7 +2563,7 @@ describe('전체화면(⋯ 메뉴)', () => {
     return { req, exit };
   };
 
-  it('되는 브라우저: «전체화면» 켜기/끄기 — 누르는 키 입력·조종권·cmd 박자 그대로, 반납·hidden 0, STOP 은 보이고 눌림', async () => {
+  it('되는 브라우저: 전체화면 켜기/끄기 — 누르는 키 입력·조종권·cmd 박자 그대로, 반납·hidden 0, STOP 은 보이고 눌림', async () => {
     const { req, exit } = fsApi();
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
@@ -2606,7 +2606,7 @@ describe('전체화면(⋯ 메뉴)', () => {
     expect($('header, .bar .rt').lastElementChild).toBe($('[data-stop]'));
   });
 
-  it('아이폰(요소 전체화면 없음): 단추 없이 «홈 화면에 추가» 안내, 홈 화면 앱으로 열렸으면 안내도 없음 — STOP 그대로', () => {
+  it('아이폰(요소 전체화면 없음): 단추 없이 홈 화면에 추가 안내, 홈 화면 앱으로 열렸으면 안내도 없음 — STOP 그대로', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     expect($('[data-full]')).toBeNull();
@@ -3994,7 +3994,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     press('r7');
   });
 
-  it('시나리오가 쥔 로봇 «조종 시작» 확인 창 위에서도', () => {
+  it('시나리오가 쥔 로봇 조종 시작 확인 창 위에서도', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     recv(lease('r7', { id: null, name: '', type: 'RUN' }));
@@ -4034,7 +4034,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(stopBtn().dataset.again).toBeUndefined();
   });
 
-  it('PC 는 u1_7 글로 바꾸지 않음: «정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.» · 정지 단추 글 그대로', () => {
+  it('PC 는 u1_7 글로 바꾸지 않음: 정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다. · 정지 단추 글 그대로', () => {
     mount(false, 'u-lee', '#/fleet');
     serve(LEE, 'r3', 'r1');
     click(row('Go2-7'));

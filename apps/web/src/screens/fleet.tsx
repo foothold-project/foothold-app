@@ -75,7 +75,7 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
     : s.latched ? { tone: 'bad' as const, text: '잠김' } : { tone: 'ok' as const, text: '풀림' });
   const st = robotStatus(r);
   const [sym, tone, title, copy]: [keyof typeof SYM, Tone, string, string] = {
-    on: ['ok', 'ok', '로봇이 연결되었습니다', ok ? '«조종 화면 열기»로 카메라·라이다를 보며 조종할 수 있습니다.' : '서버가 아직 조종을 허용하지 않았습니다 · 오른쪽 «조종 준비»를 보세요.'],
+    on: ['ok', 'ok', '로봇이 연결되었습니다', ok ? '조종 화면 열기로 카메라·라이다를 보며 조종할 수 있습니다.' : '서버가 아직 조종을 허용하지 않았습니다 · 오른쪽 조종 준비를 보세요.'],
     lost: ['cut', 'bad', '로봇과의 연결이 끊겼습니다', '통신을 확인하세요. 연결이 돌아와도 조종 입력을 자동으로 다시 보내지 않습니다.'],
     server: ['cut', 'bad', '서버와의 연결이 끊겼습니다', '네트워크를 확인하세요. 다시 연결되어도 조종 입력을 자동으로 다시 보내지 않습니다.'],
     wait: ['plug', 'off', '로봇 상태를 확인하는 중입니다', '서버에서 이 로봇의 첫 상태를 기다리고 있습니다.'],
@@ -94,7 +94,7 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
     <div className={`lv-card fl-status${bad ? ' bad' : ''}`} data-kind={k}>
       <div className="fl-lead">
         <Sym k={sym} tone={tone} />
-        <div className="fh-grow"><h3>{title}</h3><p className="lv-note">{copy}{bad && r.mission ? ' 임무 «이어서»는 실행을 건 같은 화면에서만 할 수 있습니다.' : ''}</p></div>
+        <div className="fh-grow"><h3>{title}</h3><p className="lv-note">{copy}{bad && r.mission ? ' 임무 이어 가기는 실행을 건 같은 화면에서만 할 수 있습니다.' : ''}</p></div>
         {own && <div className="fh-row fl-acts"><button type="button" className="btn" onClick={guide} data-open-guide>연결 방법</button>
           <button type="button" className="btn pri" disabled={!ok} aria-describedby={ok ? undefined : 'fl-step-drive'} onClick={drive} data-open-drive>조종 화면 열기</button></div>}
       </div>
@@ -117,7 +117,7 @@ const VIEW: [View, string][] = [['map', '지도'], ['rgb', '카메라'], ['lidar
 function Observe({ c, r }: { c: Ctx; r: Robot }) {
   const [v, setV] = useState<View>('map'), k = kindOf(r);
   const why = isLost(r) ? '연결이 끊겼습니다' : !r.online ? '로봇이 아직 연결되지 않았습니다'
-    : canDrive(c, r) ? '«조종 화면 열기»를 누르면 조종 화면에서 받습니다' : '서버 경유 조종이 허용되면 조종 화면에서 받습니다';
+    : canDrive(c, r) ? '조종 화면 열기를 누르면 조종 화면에서 받습니다' : '서버 경유 조종이 허용되면 조종 화면에서 받습니다';
   const pill = k === 'on' ? { tone: 'ok' as const, text: '수신 중' } : k === 'lost' || k === 'server' ? { tone: 'bad' as const, text: '수신 끊김' } : { tone: 'off' as const, text: '정보 수신 대기' };
   return <section className="lv-card fl-obs" aria-label="로봇 관측">
     <div className="fh-row"><h2 className="fh-grow">로봇 관측</h2><Chip {...pill} /></div>
@@ -202,9 +202,9 @@ function Sheet({ title, open, close, children }: { title: string; open: boolean;
 }
 export const Guide = ({ r }: { r: Robot }) => <ol className="fl-guide">
   <li><b>로봇과 노트북 연결</b><span className="lv-note">현장에서 쓰는 연결 방식(유선·현장 네트워크)으로 Go2 와 노트북을 잇습니다.</span></li>
-  <li><b>노트북 연결 프로그램 켜기</b><span className="lv-note">«Go2 기체번호 찾음»에 보이는 번호가 이 로봇{r.serial ? <> (<span className="mono">{r.serial}</span>)</> : ''}과 같은지 확인합니다.</span></li>
-  <li><b>로봇 상태 받기 확인</b><span className="lv-note">연결 프로그램에 «연결됨»이 뜨고 이 화면의 «로봇»이 «연결», «마지막 보고»가 초 단위로 바뀌면 됩니다.</span></li>
-  <li><b>노트북을 다시 설치했으면</b><span className="lv-note">«+ 새 로봇 추가»에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
+  <li><b>노트북 연결 프로그램 켜기</b><span className="lv-note">Go2 기체번호 찾음에 보이는 번호가 이 로봇{r.serial ? <> (<span className="mono">{r.serial}</span>)</> : ''}과 같은지 확인합니다.</span></li>
+  <li><b>로봇 상태 받기 확인</b><span className="lv-note">연결 프로그램에 연결됨이 뜨고, 이 화면의 로봇 칸이 연결로 바뀌고 마지막 보고 시각이 초 단위로 바뀌면 됩니다.</span></li>
+  <li><b>노트북을 다시 설치했으면</b><span className="lv-note">+ 새 로봇 추가에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
 </ol>;
 
 /** 관제 지도(기존 지도 칸과 같은 GET /sites · /map-versions/{id}) + 로봇 위치 점. 판이 같은 위치만 그린다(지어내지 않음), 끊긴 로봇은 회색 점.
@@ -302,7 +302,7 @@ function RealViewPick({ r }: { r: Robot }) {
       <a className="btn" data-go2-open href={href} aria-disabled={href ? undefined : true}
         onClick={(e) => { const no = !href ? '-' : p ? o.prep() : ''; if (no) { e.preventDefault(); if (no !== '-') setErr(no); } }}>실기 보기 열기</a></div>
     {(err || why) && <p className="fh-why" role={err ? 'alert' : 'status'} data-go2-why>{err || why}</p>}
-    <p className="lv-note" data-go2-note>로봇 움직임을 화면으로 보기만 합니다(조종 안 됨) · 처음에는 위치가 지도와 맞지 않을 수 있습니다 · 열린 화면에서 «로봇 지금 여기 맞추기»로 한 번 맞추세요</p>
+    <p className="lv-note" data-go2-note>로봇 움직임을 화면으로 보기만 합니다(조종 안 됨) · 처음에는 위치가 지도와 맞지 않을 수 있습니다 · 열린 화면에서 로봇 지금 여기 맞추기로 한 번 맞추세요</p>
   </section>;
 }
 /** 상세 + 실기 보기 한 칸(격자 자리 detail — 총괄 서랍은 이 칸째 붙어 내린다) */
@@ -317,7 +317,7 @@ export function useReal(c: Ctx): Ctx | null {
   return robots.length ? { ...c, robot, robots } : null;
 }
 export const NoReal = () => <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="실기 로봇 없음" data-no-real><h2>실기 로봇이 없습니다</h2>
-  <p className="lv-note">로봇 탭에는 실기 로봇만 보입니다. 시뮬 로봇은 «시뮬» 탭에서 보고 조종합니다.</p>
+  <p className="lv-note">로봇 탭에는 실기 로봇만 보입니다. 시뮬 로봇은 시뮬 탭에서 보고 조종합니다.</p>
   <div className="fh-row"><a className="btn" href="#/sim">시뮬 탭 열기</a></div></section>;
 
 /** 로봇 탭: PC 는 시안 u4 화면(robotu4.tsx · 실기만 — 시뮬은 시뮬 탭), 폰은 아래 옛 배치 그대로 */
@@ -354,7 +354,7 @@ function Operator(c: Ctx) {
       {(mine.length > 1 || (!own && mine.length > 0)) && <section className="lv-card fl-pick" aria-label="내 로봇 고르기"><h2>내 실기 로봇 {mine.length}대</h2>
         <div className="fh-row" role="group" aria-label="실기">{mine.map((x) => <button key={x.id} type="button" className="btn" aria-pressed={x.id === r.id} onClick={() => c.pick(x.id)}><Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /></button>)}</div></section>}
       {!mine.length && <section className="lv-card fl-pick" aria-label="로봇 없음"><h2>담당 로봇이 없습니다</h2>
-        <p className="lv-note">«+ 새 로봇 추가»에서 연결 코드로 실기를 등록하거나, 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬» 탭에서 띄웁니다.</p>
+        <p className="lv-note">+ 새 로봇 추가에서 연결 코드로 실기를 등록하거나, 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 시뮬 탭에서 띄웁니다.</p>
         <div className="fh-row"><a className="btn" href="#/sim">시뮬 탭 열기</a></div></section>}
       <StateLine c={c} r={r} own={own} guide={guide} settings={() => setSheet('settings')} drive={() => setList(false)} />
       {/* 남의 로봇은 서버가 실시간 값을 감춘다 — 관측·로봇 상태·조종 준비 없이 요약 상세만 */}

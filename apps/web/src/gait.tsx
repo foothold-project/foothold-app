@@ -63,7 +63,7 @@ export const NO_GAIT = '이 로봇은 걷기 모드를 바꿀 수 없습니다 (
 /** 거절 · 실패 코드(계약 GaitRejectCode, 열린 문자열) → 다음 할 일 한 줄 */
 const WHY: Record<string, string> = {
   GAIT_MOVING: '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.',
-  GAIT_NOT_STANDING: '로봇이 서 있지 않습니다. «일어서기» 뒤 바꿀 수 있습니다.',
+  GAIT_NOT_STANDING: '로봇이 서 있지 않습니다. 일어서기 뒤 바꿀 수 있습니다.',
   GAIT_NOT_READY: '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.',
   GAIT_LATCHED: '정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.',   // 안전 글(langsafe) 그대로
   GAIT_BUSY: '리모컨을 쓰는 중이거나 다른 전환 · 임무 시작이 진행 중입니다. 끝난 뒤 다시 고르세요.',

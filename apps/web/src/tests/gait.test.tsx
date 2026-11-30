@@ -143,7 +143,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(notReady('에이전트가 처음 보는 한국어 거절 글')).toBe('에이전트가 처음 보는 한국어 거절 글');
   });
 
-  it('보낸 뒤 결과 전엔 «바꾸는 중», SUCCEEDED 에서만 «바꿨습니다» · 거절은 코드의 다음 할 일 · 모르는 코드도 깨지지 않음', () => {
+  it('보낸 뒤 결과 전엔 바꾸는 중, SUCCEEDED 에서만 바꿨습니다 · 거절은 코드의 다음 할 일 · 모르는 코드도 깨지지 않음', () => {
     gaitMode = 'ok'; readyPc();
     click(gb('start'));
     expect(sent()).toHaveLength(1);
@@ -168,7 +168,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).toContain('GAIT_SOMETHING_NEW');
   });
 
-  it('결과가 35 초 안에 안 오면 «결과를 받지 못함» (모든 로봇 · 모드 · 에이전트 30 초 GAIT_TIMEOUT 보다 길게 · app-lx 19:15)', () => {
+  it('결과가 35 초 안에 안 오면 결과를 받지 못함 (모든 로봇 · 모드 · 에이전트 30 초 GAIT_TIMEOUT 보다 길게 · app-lx 19:15)', () => {
     gaitMode = 'ok'; readyPc();
     expect(GAIT_WAIT_MS).toBe(35000);
     shift(3); expect(msg()).toContain('바꾸는 중');
@@ -346,7 +346,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
       } finally { r7patch = {}; act(() => root?.unmount()); root = null; box.remove(); }
     }
   });
-  it('«정책» 시트에 넷 · Shift+1~4 로 보냄 · 입력칸 초점이면 무시', () => {
+  it('정책 시트에 넷 · Shift+1~4 로 보냄 · 입력칸 초점이면 무시', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });

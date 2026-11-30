@@ -380,7 +380,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     result(n, 'stand_up', 'REJECTED', 'LATCHED');
     expect(msg()).toBe(ACT_LATCHED);
   });
-  it('조종 중일 때만 보인다 — 보는 중·총괄에게는 없음, «전원을 끄기 전에» 안내가 옆에', () => {
+  it('조종 중일 때만 보인다 — 보는 중·총괄에게는 없음, 전원을 끄기 전에 안내가 옆에', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     expect($('[data-sd-posture]')).toBeNull();   // 조종 시작 전
     click(btn('조종 시작'));
@@ -393,7 +393,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect($('[data-sd-posture]')).toBeNull();
   });
 
-  it('저수준 (START) 중(W116): 엎드리기 · 일어서기 모두 켜져 보내고 «실행기에 보냈습니다» (전원 안내 아님)', () => {
+  it('저수준 (START) 중(W116): 엎드리기 · 일어서기 모두 켜져 보내고 실행기에 보냈습니다 (전원 안내 아님)', () => {
     ready(); view(); posture('UNKNOWN'); act(() => push('r7', { control: 'LOWLEVEL' }));
     expect(pose('up').disabled).toBe(false); expect(pose('down').disabled).toBe(false);
     click(pose('down')); expect(w.of('posture').map((m) => m.action)).toEqual(['stand_down']);
@@ -411,7 +411,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(w.of('posture').map((m) => [m.robot, m.action])).toEqual([['r7', 'stand_up']]);
   });
 
-  it('엎드리기: 실행 중 두 단추 · 이동 잠금 + «엎드리는 중…» → 엎드리면 결과 · 이동 다시 열림(W116), STOP 은 살아 있음', () => {
+  it('엎드리기: 실행 중 두 단추 · 이동 잠금 + 엎드리는 중… → 엎드리면 결과 · 이동 다시 열림(W116), STOP 은 살아 있음', () => {
     ready(); view(); posture('STANDING');
     expect(hold(['ArrowUp'])).toBe('1.5,0,0');
     click(pose('down'));
@@ -465,7 +465,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(w.of('stop').length).toBe(1);
   });
 
-  it('거부·실패는 이유를 쉬운 말로(개발 용어 없음), 결과가 안 오면 «확인하지 못함» — 모두 잠금이 풀린다', () => {
+  it('거부·실패는 이유를 쉬운 말로(개발 용어 없음), 결과가 안 오면 확인하지 못함 — 모두 잠금이 풀린다', () => {
     ready(); view(); posture('LYING');
     const base = w.auto!;
     w.auto = (m) => (m.t === 'posture' ? fail('X', '로봇에 닿지 않았습니다.') : base(m));
@@ -486,7 +486,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(locked()).toBe('false,false');
   });
 
-  it('REVIEW-365 B1: «실행 중» 보고 뒤 최종 결과가 안 오면 20초 뒤 «결과를 받지 못했습니다» + 자세 단추 · 이동 회복(자세로 막지 않음 · W116) · STOP 은 그대로', () => {
+  it('REVIEW-365 B1: 실행 중 보고 뒤 최종 결과가 안 오면 20초 뒤 결과를 받지 못했습니다 + 자세 단추 · 이동 회복(자세로 막지 않음 · W116) · STOP 은 그대로', () => {
     ready(); view(); posture('LYING');
     click(pose('up'));
     result('q1', 'stand_up', 'RUNNING', 'STARTED');   // 최종 결과는 끝내 안 옴, 자세도 엎드린 그대로
@@ -518,7 +518,7 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     expect(msg()).toBe('자세를 바꾸는 중…'); expect(locked()).toBe('true,true'); expect(hold(['ArrowUp'])).toBe('0,0,0');
   });
 
-  it('바꾸는 도중 STOP · 실패로 붙잡히면(TRANSITIONING 그대로 + 결과 STOPPED · FAILED) 글은 «자세 멈춤» · 이동 잠금은 그대로(app-lx 03:48)', () => {
+  it('바꾸는 도중 STOP · 실패로 붙잡히면(TRANSITIONING 그대로 + 결과 STOPPED · FAILED) 글은 자세 멈춤 · 이동 잠금은 그대로(app-lx 03:48)', () => {
     ready(); view();
     posture('TRANSITIONING'); act(() => push('r7', { posture_result: { request_id: 'x1', action: 'stand_up', status: 'STOPPED' as 'FAILED', code: 'ESTOP', sdk_code: null } }));
     expect(msg()).toBe('자세 멈춤 · 일어서기나 엎드리기로 다시'); expect($('[data-sd-pose-halted]')).not.toBeNull();
@@ -535,7 +535,7 @@ describe('서버 경유 카메라·라이다', () => {
   /** 남겨 둔 마지막 그림의 보기 단추 옆 점(팀장 11/30 13:02 · 그림 위 글 없음): 「점 색 + 마우스 올림 한 줄」 · 받는 중이거나 그림이 없으면 null(옛 판: 그림 위 [data-feed-held] 글) */
   const held = () => { const d = $('[data-sd-full] [data-sd-ch][aria-pressed="true"] [data-feed-dot]'); const t = d?.getAttribute('data-tip') ?? ''; return d && d.getAttribute('data-feed-dot') !== 'live' && t.endsWith('초 전 그림') ? `${d.getAttribute('data-feed-dot')} ${t}` : null; };
 
-  it('같은 서버의 drive-media 경로로 받기만(보내는 것 0), 자료 없으면 «신호 없음»', () => {
+  it('같은 서버의 drive-media 경로로 받기만(보내는 것 0), 자료 없으면 신호 없음', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     const rgb = mediaSock('rgb'), lid = mediaSock('lidar');
     expect(rgb.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/rgb`);
@@ -610,7 +610,7 @@ describe('서버 경유 카메라·라이다', () => {
   }
   // 코드마다 새 화면 · 새 소켓(거절 뒤엔 다시 붙지 않아 한 소켓으로 이어 보면 첫 코드만 시험됨 · Codex 5cb58363 P3)
   for (const code of [4401, 4403, 1008, 1011]) {
-    it(`S17 영어 모드 ${code}: 거절 글이 칸 안에서 다른 글과 « · » 로 이어져도 한글이 남지 않음 (Codex ff7f945a P3)`, async () => {
+    it(`S17 영어 모드 ${code}: 거절 글이 칸 안에서 다른 글과  ·  로 이어져도 한글이 남지 않음 (Codex ff7f945a P3)`, async () => {
       mount('u-park'); serve('r7'); click(row('Go2-7')); view();
       const off = syncLang(box);
       try {
@@ -637,7 +637,7 @@ describe('서버 경유 카메라·라이다', () => {
     });
   }
 
-  it('받은 그림은 끊겨도 남긴다: 연결 끊김·다시 연결·탭 숨김 동안 «마지막 그림», 다시 받으면 표시 없음, 약속 위반이면 지움', () => {
+  it('받은 그림은 끊겨도 남긴다: 연결 끊김·다시 연결·탭 숨김 동안 마지막 그림, 다시 받으면 표시 없음, 약속 위반이면 지움', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7')); view();
     let rgb = mediaSock('rgb');
     act(() => { rgb.open(); rgb.recv(video({ seq: 1 })); });
@@ -658,7 +658,7 @@ describe('서버 경유 카메라·라이다', () => {
     expect(cam().tagName).toBe('DIV'); expect(cam().textContent).toContain(NO_SIGNAL.rgb); expect(held()).toBeNull();
   });
 
-  it('다른 로봇으로 바뀌면 마지막 그림을 지우고 «신호 없음»', () => {
+  it('다른 로봇으로 바뀌면 마지막 그림을 지우고 신호 없음', () => {
     mount('u-park', ON, false); serve('r7', 'r3');   // 상태 연결(App)은 그대로 두고 옆 칸에서 — 두 로봇의 장치 표를 받은 뒤
     const app = root!, appBox = box;
     box = document.createElement('div'); document.body.append(box);
@@ -677,7 +677,7 @@ describe('서버 경유 카메라·라이다', () => {
   // RV-435 ①: 기체 확인(go2-identity) 영구 오류 = 랜선이 바뀌어 다른 몸일 수 있음 — 세 채널 구독을 놓고 남은 그림·쌓은 지도를 버린다. «잠시 안 됨»은 그림 남김
   const ident = (label: string) => ({ devices: [{ key: 'go2-identity', kind: 'OTHER', label, state: 'ERROR' }] }) as Partial<ScreenState>;
   const identOk = { devices: [{ key: 'go2-identity', kind: 'OTHER', label: '로봇 확인', state: 'OK' }] } as Partial<ScreenState>;
-  it('기체 확인 영구 오류면 카메라·라이다 구독을 놓고 남은 그림·쌓은 지도를 지운다(«신호 없음» + 까닭), 잠깐 오류는 그림 남김', () => {
+  it('기체 확인 영구 오류면 카메라·라이다 구독을 놓고 남은 그림·쌓은 지도를 지운다(신호 없음 + 까닭), 잠깐 오류는 그림 남김', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     const rgb = mediaSock('rgb'), lid = mediaSock('lidar');
     act(() => { rgb.open(); lid.open(); rgb.recv(video()); });
@@ -721,7 +721,7 @@ describe('서버 경유 카메라·라이다', () => {
     expect(media()).toBeGreaterThan(n); expect(mediaSock('rgb')).not.toBe(rgb);
   });
 
-  it('상태 소켓이 끊기면 장치 표를 다시 받을 때까지 세 채널을 닫되, 받은 그림은 «마지막 그림»으로 남긴다(RV-442)', () => {
+  it('상태 소켓이 끊기면 장치 표를 다시 받을 때까지 세 채널을 닫되, 받은 그림은 마지막 그림으로 남긴다(RV-442)', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     const rgb = mediaSock('rgb'), lid = mediaSock('lidar');
     act(() => { rgb.open(); lid.open(); rgb.recv(video()); });
@@ -845,7 +845,7 @@ describe('서버 경유 카메라·라이다', () => {
     expect(map()?.dataset.lidarMap ?? '0').toBe('0');
   });
 
-  it('RB-LIDAR-EDGEWEB: 서버 경유도 edge_u8 를 받아 범례에 «모서리» — 없거나 깨지면 범례 줄 없이 점은 그대로', () => {
+  it('RB-LIDAR-EDGEWEB: 서버 경유도 edge_u8 를 받아 범례에 모서리 — 없거나 깨지면 범례 줄 없이 점은 그대로', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7')); view(); ch('lidar');
     const lid = mediaSock('lidar'), edge = () => $('[data-sd-full] [data-edge-legend]');
     act(() => lid.open()); scan(lid, head(1, 2), [1, 0, 0.5, 2, 0, 0]);
@@ -879,7 +879,7 @@ describe('서버 경유 카메라·라이다', () => {
     expect(lid.readyState).toBe(3); expect(map()?.dataset.lidarMap ?? '0').toBe('0');
   });
 
-  it('odom 라이다는 받은 한 판만(쌓지 않음): 조종 화면이 라이다로 열리고 조작부·STOP 이 함께, «처음부터 다시» 단추 없음', () => {
+  it('odom 라이다는 받은 한 판만(쌓지 않음): 조종 화면이 라이다로 열리고 조작부·STOP 이 함께, 처음부터 다시 단추 없음', () => {
     ready();
     const lid = mediaSock('lidar');
     act(() => { lid.open(); });
@@ -974,7 +974,7 @@ describe('서버 경유 카메라·라이다', () => {
     vi.restoreAllMocks();
   });
 
-  it('«조종 화면 열기» = 전체화면 — STOP 이 가장 크게 보이고 키 조종 그대로, 카메라를 눌러도 그대로(11-11), «작게 보기»·Esc 로 복귀', () => {
+  it('조종 화면 열기 = 전체화면 — STOP 이 가장 크게 보이고 키 조종 그대로, 카메라를 눌러도 그대로(11-11), 작게 보기·Esc 로 복귀', () => {
     ready();
     view();
     const full = $('[data-sd-full]')!, stop = full.querySelector<HTMLElement>('[data-sd-stop="full"]')!;
@@ -1002,7 +1002,7 @@ describe('서버 경유 카메라·라이다', () => {
 describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
   // 이 패널의 STOP 줄(칩). 뒤 로봇 탭 보기 화면도 같은 STOP 줄을 보임(Codex 99003c5a P1 · 보기만 하는 화면의 내 STOP 결과)
   const phase = () => $('span[data-sd-stop-phase]')?.textContent ?? '';
-  it('STOP 요청이 거절되면 «정지 요청 실패 · 현장 확인», 어디에도 «멈췄습니다» 없음 — 전체화면에도 STOP 옆에 보임', () => {
+  it('STOP 요청이 거절되면 정지 요청 실패 · 현장 확인, 어디에도 멈췄습니다 없음 — 전체화면에도 STOP 옆에 보임', () => {
     ready();
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? fail('ROBOT_OFFLINE', '거절') : auto(m));
@@ -1016,7 +1016,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect(box.textContent).not.toContain('멈췄습니다');
   });
 
-  it('접수만으로는 «확인 대기», 이 STOP 뒤 잠금·출력 0·수평 속도 0 보고가 와야 «로봇 정지 확인»', () => {
+  it('접수만으로는 확인 대기, 이 STOP 뒤 잠금·출력 0·수평 속도 0 보고가 와야 로봇 정지 확인', () => {
     ready();
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'stop' ? { ok: true } : auto(m));   // 서버 접수만, 로봇 보고 아직
@@ -1035,7 +1035,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect(SD_NOTE.stop + SD_NOTE.blur + SD_NOTE.hidden + SD_NOTE.link).not.toContain('멈췄습니다');
   });
 
-  it('잠금 해제: 요청 뒤 «해제 대기» → 안 풀리면 «미확인 — 로봇이 정지 확인을 못 함», 거절 사유가 오면 축 값·기준까지', () => {
+  it('잠금 해제: 요청 뒤 해제 대기 → 안 풀리면 미확인 — 로봇이 정지 확인을 못 함, 거절 사유가 오면 축 값·기준까지', () => {
     mount('u-park'); serve('r7');
     const auto = w.auto!;
     w.auto = (m) => (m.t === 'unlock' ? { ok: true } : auto(m));   // 서버 전달은 성공, 로봇 잠금 그대로
@@ -1053,7 +1053,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     expect($('[data-sd-unlock]')).toBeNull();
   });
 
-  it('전체화면은 모달: 열면 «작게 보기»에 초점, 배경 inert, Tab·Shift+Tab 은 안에서 돌고, 닫으면 연 칸으로 초점 복귀 · 잠금 해제도 안에서', () => {
+  it('전체화면은 모달: 열면 작게 보기에 초점, 배경 inert, Tab·Shift+Tab 은 안에서 돌고, 닫으면 연 칸으로 초점 복귀 · 잠금 해제도 안에서', () => {
     ready();
     click($('[data-sd-stop]')!); tick(100);   // 잠김
     const tile = $('[data-sd-open]')!; tile.focus(); click(tile);
@@ -1197,7 +1197,7 @@ describe('서버 경유 뎁스', () => {
     expect(pic().tagName).toBe('IMG');   // 마지막 그림은 그대로
   });
 
-  it('로봇 관측 칸에 «뎁스» 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 «뎁스 카메라 신호 없음»', () => {
+  it('로봇 관측 칸에 뎁스 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 뎁스 카메라 신호 없음', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     click($('.u4 .views .vsel [data-view="depth"]')!);   // PC 로봇 탭(시안 u4) 보기 고르기
     expect($('[data-u4-big="depth"]')!.textContent).toContain(NO_SIGNAL.depth);

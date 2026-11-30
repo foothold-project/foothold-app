@@ -183,7 +183,7 @@ const TEXT: Record<string, string> = {
   LATCHED: LATCH_LINE,   // 정지 잠금 중 자세 · 동작 · 목표점 거절(app-lx 01:31 · mai 01:39 글 하나 · W123)
 };
 /** 서버 SITTING 거절 글(서버 realtime SITTING_TEXT 043a4349 와 같은 글): 앉아 있는 동안 RiseSit 밖 동작 · 자세 · 이동을 막은 까닭 */
-export const SITTING_TEXT = '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.';
+export const SITTING_TEXT = '앉아 있어 앉은 자세에서 일어서기만 할 수 있습니다.';
 /** WRONG_POSTURE 가운데 앉음 때문인 것(서버 글이 SITTING_TEXT 이거나 로봇이 SITTING)은 SITTING_TEXT · 아니면 null */
 const sitSay = (id: string, e?: ErrorBody | null) => (e?.code === 'WRONG_POSTURE' && (e.message === SITTING_TEXT || get(id).state?.posture?.state === 'SITTING') ? SITTING_TEXT : null);
 /** 동작 단추 거절 code → 사람 말(app-lx 11/30 01:15 서버 code 목록 · 단추 아래 까닭 한 줄). 없으면 위 TEXT · 서버 message */

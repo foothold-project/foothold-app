@@ -151,7 +151,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     expect(off(lb('요청 취소')!)).toBe(false);
     stopOn();
   });
-  it('요청자(PC 로봇 탭 · 담당 아닌 운영자): 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 «조종권이 비었습니다»', () => {
+  it('요청자(PC 로봇 탭 · 담당 아닌 운영자): 수락 뒤 정지 확인 중(lease null)에도 [요청 취소] → CANCELED 로 닫히고 조종권이 비었습니다', () => {
     mount(false, 'u-lee', '#/fleet', R7ASK);
     serve(LEE, 'r3', 'r1');
     pickR('Go2-7');
@@ -168,7 +168,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     expect(text()).not.toContain('정지를 확인한 뒤');
     stopOn();
   });
-  it('취소가 확정보다 늦음(PC 로봇 탭 · 담당 아닌 운영자): 내 lease 를 받은 뒤 STALE → «이미 받았습니다·조종 끝내기» 안내, 취소 단추 없음', () => {
+  it('취소가 확정보다 늦음(PC 로봇 탭 · 담당 아닌 운영자): 내 lease 를 받은 뒤 STALE → 이미 받았습니다·조종 끝내기 안내, 취소 단추 없음', () => {
     mount(false, 'u-lee', '#/fleet', R7ASK);
     serve(LEE, 'r3', 'r1');
     pickR('Go2-7');

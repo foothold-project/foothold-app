@@ -35,7 +35,7 @@ export function RobotArchive(c: Pick<Ctx, 'cancel'> & { refresh?: () => void }) 
   const restore = (x: ArchivedRobot) => {
     setBusy(true); setMsg(null);
     api.restoreRobot(x.id, c.cancel).then(
-      () => { setMsg({ text: x.simulation || x.demo ? `«${x.name}» 로봇을 되살렸습니다.` : `«${x.name}» 로봇을 되살렸습니다. 연결 코드로 다시 붙여야 명령을 보낼 수 있습니다.`, ok: true }); c.refresh?.(); },
+      () => { setMsg({ text: x.simulation || x.demo ? `${x.name} 로봇을 되살렸습니다.` : `${x.name} 로봇을 되살렸습니다. 연결 코드로 다시 붙여야 명령을 보낼 수 있습니다.`, ok: true }); c.refresh?.(); },
       (e: ApiFail) => { if (e.code !== 'CANCELED') setMsg({ text: `되살리지 못했습니다. ${restoreFail(e)}` }); })
       .finally(() => { setBusy(false); setN((k) => k + 1); });
   };

@@ -185,7 +185,7 @@ describe('시뮬 연속 앞 속도(02 F-TO-05)', () => {
   });
 });
 
-describe('시뮬 조종 화면 — 컴퓨터 키(10-29 «컴퓨터는 화살표, 조이스틱은 폰만»)', () => {
+describe('시뮬 조종 화면 — 컴퓨터 키(10-29 컴퓨터는 화살표, 조이스틱은 폰만)', () => {
   const key = async (type: 'keydown' | 'keyup', code: string, o: KeyboardEventInit & { target?: EventTarget } = {}) => {
     act(() => { (o.target ?? window).dispatchEvent(new KeyboardEvent(type, { code, bubbles: true, cancelable: true, ...o })); }); await flush();
   };
@@ -568,7 +568,7 @@ describe('시뮬 로봇 직결 흐름', () => {
     expect(a.sent.length).toBe(sent);   // 닫은 뒤 cmd 0
   });
 
-  it('SIM_SLOT_BUSY(불확실) → 다음 슬롯 자동 시도 0, 목록으로 확인 → 남의 것이면 «사용 중», 사람이 다시 띄우면 다른 슬롯', async () => {
+  it('SIM_SLOT_BUSY(불확실) → 다음 슬롯 자동 시도 0, 목록으로 확인 → 남의 것이면 사용 중, 사람이 다시 띄우면 다른 슬롯', async () => {
     let n = 0;
     serve({ 'POST /simulation/robots': () => (n++ === 0 ? err(409, 'SIM_SLOT_BUSY', '사용 중인 슬롯입니다.') : { status: 201, body: simRobot(S2) }),
       [`POST /robots/${S2}/phone-pass`]: { status: 200, body: { token: 't2', exp: Math.floor(Date.now() / 1000) + 600, kid: 'k1' } } });
@@ -595,7 +595,7 @@ describe('시뮬 로봇 직결 흐름', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
   });
 
-  it('SIM_SLOT_BUSY 인데 목록을 못 받음 → «확인 중» 그대로(정리 단추 없음), 다시 확인', async () => {
+  it('SIM_SLOT_BUSY 인데 목록을 못 받음 → 확인 중 그대로(정리 단추 없음), 다시 확인', async () => {
     serve({ 'POST /simulation/robots': err(409, 'SIM_SLOT_BUSY', '사용 중인 슬롯입니다.') });
     await mount();
     routes['GET /simulation/robots'] = err(503, 'SIMMGR_UNAVAILABLE', '시뮬 관리자에 닿지 못했습니다.');
@@ -607,7 +607,7 @@ describe('시뮬 로봇 직결 흐름', () => {
     expect($('[data-sim-msg]')!.textContent).toContain('사용 중인 슬롯입니다.');
   });
 
-  it('이미 떠 있는 내 시뮬 로봇(PC 에서 띄움): 폰은 Gazebo 띄우기 없이 «조종 화면 띄우기»로 다시 붙는다', async () => {
+  it('이미 떠 있는 내 시뮬 로봇(PC 에서 띄움): 폰은 Gazebo 띄우기 없이 조종 화면 띄우기로 다시 붙는다', async () => {
     serve(); mine = [simRobot()];
     await mount();
     expect(btn('띄우기')).toBeUndefined();
@@ -727,7 +727,7 @@ describe('시뮬 직결 실패', () => {
     expect(agents()).toHaveLength(0);
   });
 
-  it('START 503 → «확인 중»(서버 STARTING 일 수 있음) + 목록 다시, 정리는 DELETE', async () => {
+  it('START 503 → 확인 중(서버 STARTING 일 수 있음) + 목록 다시, 정리는 DELETE', async () => {
     serve({ 'POST /simulation/robots': err(503, 'SIMMGR_UNAVAILABLE', '시뮬 관리자에 닿지 못했습니다.') });
     await mount();
     const lists = calls.filter((c) => c.path === '/simulation/robots' && c.method === 'GET').length;
@@ -934,7 +934,7 @@ describe('시뮬 직결 실패', () => {
     expect(simStopText(sim.get())).toBe('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요. · 마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0');   // 새 연결의 가장 새 보고는 보이되 옛 STOP 의 확인은 아님(app-lx 08:44)
     expect(heldStopText()).toBe(simStopText(sim.get()));
   });
-  it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 «연결 전 · 명령 없음», 201 이 오면 바로 DELETE 1·연결 0', async () => {
+  it('띄우는 중 STOP → 서버 stop 0·다른 로봇(rt) stop 0, 문구 연결 전 · 명령 없음, 201 이 오면 바로 DELETE 1·연결 0', async () => {
     let answer!: (r: Reply) => void;
     serve({ 'POST /simulation/robots': () => new Promise<Reply>((f) => { answer = f; }) });
     await mount();
@@ -1043,7 +1043,7 @@ describe('시뮬 직결 실패', () => {
     expect(calls.filter((c) => c.path === `/robots/${S1}/phone-pass`)).toHaveLength(1);
   });
 
-  it('정리 실패(503) → «확인 중» + 목록 다시, 다시 끝내기 가능', async () => {
+  it('정리 실패(503) → 확인 중 + 목록 다시, 다시 끝내기 가능', async () => {
     const a = await launch();
     routes[`DELETE /simulation/robots/${S1}`] = err(503, 'SIMMGR_UNAVAILABLE', '시뮬 관리자에 닿지 못했습니다.');
     const lists = calls.filter((c) => c.path === '/simulation/robots' && c.method === 'GET').length;
@@ -1150,7 +1150,7 @@ it('기한 정리 실패 ERROR는 확인 중·STOP·다시 끝내기를 남기�
 });
 
 describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메뉴·속도 표시)', () => {
-  it('새로고침 뒤 내 RUNNING 시뮬 로봇 → 카드 맨 위 «조종 화면 띄우기» 한 개, 자동 연결·자동 조종권 0', async () => {
+  it('새로고침 뒤 내 RUNNING 시뮬 로봇 → 카드 맨 위 조종 화면 띄우기 한 개, 자동 연결·자동 조종권 0', async () => {
     serve(); mine = [simRobot(), { ...simRobot(S2), owner_id: 'u-kim' }];   // 새로고침 = 빈 상태에서 목록만 받음
     await mount();
     expect(calls.some((c) => c.method === 'GET' && c.path === '/simulation/robots')).toBe(true);
@@ -1178,7 +1178,7 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect(btn('조종 화면 띄우기')).toBeTruthy();   // 뜻 바뀜: 카드 단추 옛 「직접 연결」 → 「조종 화면 띄우기」(직결 글 거둠 · 서버 경유 조종 화면으로)
   });
 
-  it('기본 화면: 상태 줄·정책·지연은 숨기고 위 가운데 알약 «시뮬 · 0.40 m/s»만, 정보 메뉴에서 보임', async () => {
+  it('기본 화면: 상태 줄·정책·지연은 숨기고 위 가운데 알약 시뮬 · 0.40 m/s만, 정보 메뉴에서 보임', async () => {
     const a = await launch({ ...welcome(), limits: CONT }); await drive(a);
     const top = $('.dv-top')!;
     expect(top.textContent).toBe('시뮬 · 0.00 m/s');   // 정상이면 시뮬 표시 + 속도뿐(10-26 — 잠금·실행·끊김일 때만 그 말)
@@ -1279,7 +1279,7 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect(b.of('cmd')).toHaveLength(0);
   });
 
-  it('나가기 반납 거절: 조종 화면에 남아 «확인하지 못했습니다»·다시 반납·STOP, 입력 0, 작은 창 0 → 다시 반납 확인되면 작은 창으로', async () => {
+  it('나가기 반납 거절: 조종 화면에 남아 확인하지 못했습니다·다시 반납·STOP, 입력 0, 작은 창 0 → 다시 반납 확인되면 작은 창으로', async () => {
     const a = await launch(); await drive(a);
     a.auto = ((m: Msg) => m.t === 'lease.release' ? undefined : agentAuto!(m)) as FakeWS['auto'];
     await click($('[data-sim-leave]'));
@@ -1303,7 +1303,7 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect(a.readyState).toBe(1);
   });
 
-  it('«조종 시작» 답 대기 중 나가기(#329 검토): 답까지 기다렸다 받은 조종권을 입력 0 으로 반납한 뒤 작은 창 — 조종권 안 남음, 답이 2 s 안 오면 조종 화면 «다시 반납»', async () => {
+  it('조종 시작 답 대기 중 나가기(#329 검토): 답까지 기다렸다 받은 조종권을 입력 0 으로 반납한 뒤 작은 창 — 조종권 안 남음, 답이 2 s 안 오면 조종 화면 다시 반납', async () => {
     const a = await launch(); await recv(a, phoneState());
     a.auto = ((m: Msg) => m.t === 'lease.take' || m.t === 'lease.release' ? undefined : agentAuto!(m)) as FakeWS['auto'];
     await click(btn('조종'));
@@ -1388,7 +1388,7 @@ describe('시뮬 조종 화면 덮개(10-23 — 다시 들어가기·설정 메�
     expect(a.readyState).toBe(1);
   });
 
-  it('작은 창 + 실기 조종 화면: «시뮬 정지»에 초점 → Space 는 시뮬에 정지(뒤의 실기로 새지 않음), 누르는 순간에도 정지 (RV-457 3)', async () => {
+  it('작은 창 + 실기 조종 화면: 시뮬 정지에 초점 → Space 는 시뮬에 정지(뒤의 실기로 새지 않음), 누르는 순간에도 정지 (RV-457 3)', async () => {
     const a = await launch(); await drive(a);
     await click($('[data-sim-leave]'));
     act(() => { location.hash = '#/drive/r3'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); await flush();
@@ -1426,7 +1426,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
   const scenarios = (items: Scenario[]) => ({ 'GET /simulation/worlds': { status: 200, body: MAPPED }, 'GET /scenarios': { status: 200, body: { items, next_cursor: null } } });
   const items = () => [...box.querySelectorAll('[data-sim-scn] li button')].map((b) => b.textContent);
 
-  it('구도(10-26): 왼쪽 위 «<»·위 가운데 알약(잠금 반영)·머리줄은 STOP 만, 왼쪽 아래 메뉴 하나(시나리오·설정·정보·시뮬 끝내기)', async () => {
+  it('구도(10-26): 왼쪽 위 <·위 가운데 알약(잠금 반영)·머리줄은 STOP 만, 왼쪽 아래 메뉴 하나(시나리오·설정·정보·시뮬 끝내기)', async () => {
     const a = await launch();
     await recv(a, phoneState());
     expect($('[data-sim-pill]')!.textContent).toBe('시뮬 · 정지 잠금 · 0.00 m/s');
@@ -1516,7 +1516,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     expect(cam()).toBe(true);
   });
 
-  it('STOP 뒤 잠금 보고 applied: [] 이면 «알렸습니다» 대신 멈춤 출력 확인 안 됨(이름 없이)', async () => {
+  it('STOP 뒤 잠금 보고 applied: [] 이면 알렸습니다 대신 멈춤 출력 확인 안 됨(이름 없이)', async () => {
     const a = await launch();
     await drive(a);
     const held = { lease_id: LEASE, controller: 'u-lee', controller_connected: true };
@@ -1529,7 +1529,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     await recv(a, phoneState({ ...held, latched: true, stop_gen: 2, applied: [0, 1, 0] }));
     expect(box.textContent).toContain('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
   });
-  it('STOP → 잠금 알림 → 해제 → 주행이면 STOP 안내 0, 잠금을 아직 못 받았으면 «아직 잠금 안 됨» 유지', async () => {
+  it('STOP → 잠금 알림 → 해제 → 주행이면 STOP 안내 0, 잠금을 아직 못 받았으면 아직 잠금 안 됨 유지', async () => {
     const a = await launch();
     await drive(a);
     const held = { lease_id: LEASE, controller: 'u-lee', controller_connected: true };
@@ -1595,7 +1595,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     expect(last(a.of('cmd'))).toMatchObject({ vx: 0.6 });
   });
 
-  it('이 월드 지도(층)를 지나는 보관 안 된 시나리오만, 고르면 «고름» — 실행 능력 알림 없는 로봇은 실행 막힘·이유, 실행 요청 0', async () => {
+  it('이 월드 지도(층)를 지나는 보관 안 된 시나리오만, 고르면 고름 — 실행 능력 알림 없는 로봇은 실행 막힘·이유, 실행 요청 0', async () => {
     const a = await launch(welcome(), scenarios([scn('s-a', '1층 순찰', F1), scn('s-b', '남의 지도', F2), scn('s-c', '보관됨', F1, '2026-10-01T00:00:00Z')]));
     await drive(a);
     await scnToggle();
@@ -1613,7 +1613,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     expect(a.sent.filter((m) => m.t !== 'cmd' && m.t !== 'ping')).toHaveLength(sent);
   });
 
-  it('시나리오 0개면 «이 지도에 시나리오가 없습니다»', async () => {
+  it('시나리오 0개면 이 지도에 시나리오가 없습니다', async () => {
     await launch(welcome(), scenarios([scn('s-b', '남의 지도', F2)]));
     await scnToggle();
     expect($('[data-sim-scn]')!.textContent).toBe('이 지도에 시나리오가 없습니다.');
@@ -1627,7 +1627,7 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     expect(calls.some((c) => c.path.startsWith('/scenarios'))).toBe(false);
   });
 
-  it('목록 실패는 «받지 못했습니다»·다시', async () => {
+  it('목록 실패는 받지 못했습니다·다시', async () => {
     await launch(welcome(), { ...scenarios([]), 'GET /scenarios': err(503, 'INTERNAL_ERROR', 'x') });
     await scnToggle();
     expect($('[data-sim-scn]')!.textContent).toContain('시나리오 목록을 받지 못했습니다.');
@@ -1832,7 +1832,7 @@ describe('직결 시뮬 조종 — 새로 누른 입력만(RB-SIMDRIVE-FRESH-PRE
 });
 
 describe('폰 시뮬 조종 RUN 이 쥐면 (#537 state.holder_type · 08:04)', () => {
-  it('«조종 시작» 회색 + 까닭 한 줄 · 일시정지 못 함은 실행 칸 한 곳 · 칠한 단추 없음 · RUN 이 놓으면 «조종 시작» 다시 켜짐', async () => {
+  it('조종 시작 회색 + 까닭 한 줄 · 일시정지 못 함은 실행 칸 한 곳 · 칠한 단추 없음 · RUN 이 놓으면 조종 시작 다시 켜짐', async () => {
     const a = await launch();
     a.auto = ((m: Msg) => (['hello', 'cmd', 'ping', 'stop', 'lease.take'].includes(m.t) ? undefined : {})) as FakeWS['auto'];
     await recv(a, phoneState({ holder_type: 'RUN', holder_name: null, run: { run_id: 'run-o', status: 'MOVING', step: 0, progress: { done: 0, total: 3 }, wait_reason: null, fail_code: null } }));

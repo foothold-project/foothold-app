@@ -263,7 +263,7 @@ export function Control(c: Ctx) {
     </div>
     <div className="ct-body">
       {view === 'tiles' ? <section className="ct-grid" aria-label="로봇 타일" data-count={tiles.length}>
-        {!tiles.length && <p className="lv-note">{scope === 'mine' ? '내 로봇이 없습니다. «모두»를 누르면 보이는 모든 로봇을 봅니다.' : '보이는 로봇이 없습니다.'}</p>}
+        {!tiles.length && <p className="lv-note">{scope === 'mine' ? '내 로봇이 없습니다. 모두를 누르면 보이는 모든 로봇을 봅니다.' : '보이는 로봇이 없습니다.'}</p>}
         {tiles.map((x) => <Tile key={x.id} x={x} sel={x.id === sel} front={front(x)} sim={!!x.sim} pick={() => setSel(x.id)} open={() => open(x.id)} flip={() => flip(x.id)} />)}
       </section>
         : <section className="lv-card ct-bigmap" aria-label="지도 보기"><Guard>{floors(<SmallMap robots={tiles} sel={sel} places={places} cancel={c.cancel} big />)}</Guard></section>}

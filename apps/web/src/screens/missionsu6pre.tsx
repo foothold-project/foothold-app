@@ -14,7 +14,7 @@ import type { Rehearse as AtMap } from './keep';
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 const GAIT: Record<string, string> = { classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' };
 /** 로봇 상태 줄의 앉음(서버 SITTING · 043a4349): 앉은 채로는 걷지 못해 주의 · 먼저 할 일 */
-export const PRE_SITTING = '앉아 있음 · 걸으려면 먼저 «앉은 자세에서 일어서기»';
+export const PRE_SITTING = '앉아 있음 · 걸으려면 먼저 앉은 자세에서 일어서기';
 const POSE: Record<string, string> = { STANDING: '서 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중', UNKNOWN: '자세 모름', SITTING: PRE_SITTING };
 /** 시작 자리 어긋남이 이보다 크면 주의(m) */
 export const START_OFF_M = 0.5;

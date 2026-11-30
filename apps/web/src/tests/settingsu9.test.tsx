@@ -641,7 +641,7 @@ describe('조작 · 이 입력 끄기', () => {
 // W125(12/01): 팀장 P1 · P4 · R15 · M10
 describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
   const SIM = (id: string, name: string, owner: { id: string; display_name: string } | null) => ({ id, name, model: 'go2', simulation: true, demo: false, owner, server_drive_allowed: true });
-  it('로봇: 서버가 안 준 값은 회색 「없음」 하나(까닭 글 · « » 없음) · 막대는 「없음」 · 대답 소리도 「없음」', async () => {
+  it('로봇: 서버가 안 준 값은 회색 「없음」 하나(까닭 글 ·   없음) · 막대는 「없음」 · 대답 소리도 「없음」', async () => {
     serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, lease_request_timeout_s: 10 } }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');
     const t = box.textContent!;

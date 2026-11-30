@@ -18,10 +18,10 @@ export const PROBLEM: Record<string, string> = {
   'wifi-off': 'Wi-Fi 가 꺼져 있거나 연결되지 않았습니다 · 로봇과 같은 Wi-Fi(또는 Go2 핫스팟)에 연결하세요.',
   'other-subnet': '폰과 노트북(로봇)이 같은 Wi-Fi 에 있어야 합니다 · 폰 Wi-Fi 와 로봇 주소의 망이 달라 연결하지 않았습니다.',
   'bt-off': '블루투스가 꺼져 있습니다 · 켜면 Go2 를 블루투스로도 찾습니다.',
-  'bt-perm': '블루투스 찾기 권한이 거부되어 Wi-Fi 로만 찾았습니다. 설정 › 앱 › FOOTHOLD › 권한에서 «주변 기기»(Android 11 이하는 «위치»)를 허용하세요.',
+  'bt-perm': '블루투스 찾기 권한이 거부되어 Wi-Fi 로만 찾았습니다. 설정 › 앱 › FOOTHOLD › 권한에서 주변 기기(Android 11 이하는 위치)를 허용하세요.',
   'loc-off': 'Android 11 이하에서는 위치(GPS)를 켜야 블루투스 찾기가 됩니다.',
-  'bt-fail': '블루투스 찾기를 시작하지 못했습니다. 잠시 뒤 «다시 찾기»를 누르세요.',
-  'mdns-fail': 'Wi-Fi 에서 FOOTHOLD 에이전트 찾기를 시작하지 못했습니다. 잠시 뒤 «다시 찾기»를 누르세요.',
+  'bt-fail': '블루투스 찾기를 시작하지 못했습니다. 잠시 뒤 다시 찾기를 누르세요.',
+  'mdns-fail': 'Wi-Fi 에서 FOOTHOLD 에이전트 찾기를 시작하지 못했습니다. 잠시 뒤 다시 찾기를 누르세요.',
 };
 /** 앱이 이 시간 안에 아무 답도 없으면 찾기를 모르는 옛 앱(1.2.1-dev 이하) */
 export const NO_APP_MS = 3000;
@@ -57,12 +57,12 @@ export function merge(items: Found[]): Found[] {
 
 /** 항목을 눌렀을 때 안내. 폰에서 쓸 연결 등록 API 는 아직 없다(POST /robots 는 총괄 등록이고, 받은 에이전트 토큰을 로봇에 넣는 길이 없음) */
 export function detail(f: Found, robots: Robot[]): string {
-  if (f.via !== 'mdns') return 'Go2 발견 · FOOTHOLD 에이전트가 아직 없음(설치 필요). 로봇 온보드 컴퓨터에 에이전트를 설치·실행하면 Wi-Fi 에서 «에이전트 발견»으로 보입니다.';
+  if (f.via !== 'mdns') return 'Go2 발견 · FOOTHOLD 에이전트가 아직 없음(설치 필요). 로봇 온보드 컴퓨터에 에이전트를 설치·실행하면 Wi-Fi 에서 에이전트 발견으로 보입니다.';
   if (f.mode === 'discovery-only') return '찾기 시험 신호 · 실제 연결 아님. 등록·연결하지 않습니다.';
   if (f.mode === 'go2-readonly') return `상태 전용 에이전트: ${f.name} ${f.host ?? ''}${f.port ? `:${f.port}` : ''} · 로봇 쪽 8자리 현장 코드를 넣으면 배터리·자세만 읽습니다(조종·등록·STOP 없음).`;
   const mine = f.rid && robots.find((r) => r.id === f.rid);
-  if (mine) return `이미 내 조직에 등록된 로봇입니다(${mine.name}). «연결»을 누르면 서버에서 출입증을 받아 이 로봇에 직접 연결합니다(실기 미검증).`;
-  if (realTarget(f)) return `에이전트 발견: ${f.name} ${f.host}:${f.port ?? ''} · 내 로봇 목록에 없습니다. «연결»을 누르면 서버가 등록·담당을 확인합니다.`;
+  if (mine) return `이미 내 조직에 등록된 로봇입니다(${mine.name}). 연결을 누르면 서버에서 출입증을 받아 이 로봇에 직접 연결합니다(실기 미검증).`;
+  if (realTarget(f)) return `에이전트 발견: ${f.name} ${f.host}:${f.port ?? ''} · 내 로봇 목록에 없습니다. 연결을 누르면 서버가 등록·담당을 확인합니다.`;
   return `에이전트 발견: ${f.name} ${f.host ?? ''}${f.port ? `:${f.port}` : ''} · 이 로봇은 폰 연결 정보를 알리지 않아 이 화면에서 연결할 수 없습니다. 관리자에게 로봇 설정 확인을 부탁하세요.`;
 }
 
@@ -126,7 +126,7 @@ export function Nearby({ robots, close }: { robots: Robot[]; close: () => void }
       <button type="button" className="btn" aria-expanded={hot} aria-controls="nearby-hotspot" onClick={() => setHot(!hot)}>핫스팟으로 바꾸기 · 안내만</button>
       {hot && <div id="nearby-hotspot" className="lv-note" data-hotspot-guide>
         <p>{HOT_TOP}</p>
-        <ol>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>이 화면으로 돌아와 아래 «다시 찾기»를 누릅니다.</li></ol>
+        <ol>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>이 화면으로 돌아와 아래 다시 찾기를 누릅니다.</li></ol>
       </div>}</>}
     {items.length > 0 && <ul className="dv-cards">{items.map((f) => <li key={f.key} className="card dv-card">
       <button type="button" className="btn" style={{ textAlign: 'left', flexDirection: 'column', alignItems: 'flex-start' }} aria-expanded={open === f.key} onClick={() => setOpen(open === f.key ? null : f.key)}>

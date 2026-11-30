@@ -122,6 +122,6 @@ export function RobotTiles({ robots, open }: { robots: Robot[]; open: (id: strin
           <Tile x={x} flipped={f} flip={() => setFlip((m) => ({ ...m, [x.id]: !f }))} open={() => open(x.id)} />
         </li>; })}
     </ul>
-    <p className="lv-note">보기 전용입니다. «정면 상태 보기» 나 타일을 누르면 Go2 정면 상태를 봅니다. 상세는 «자세히».</p>
+    <p className="lv-note">보기 전용입니다. 정면 상태 보기 나 타일을 누르면 Go2 정면 상태를 봅니다. 상세는 자세히.</p>
   </section>;
 }

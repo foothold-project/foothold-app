@@ -34,7 +34,7 @@ async function mount(r: RunSnapshot | null) {
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 
 describe('u15_2 점검 창 · 내 실행만', () => {
-  it('로봇이 다른 실행 중이면 실행 막음 · 까닭 한 줄 · «시작함» 아님 · run 명령 0', async () => {
+  it('로봇이 다른 실행 중이면 실행 막음 · 까닭 한 줄 · 시작함 아님 · run 명령 0', async () => {
     const w = await mount(run('MOVING', 'run-other'));
     const go = $('[data-preflight-go]') as HTMLButtonElement;
     expect(go.disabled).toBe(true);
@@ -42,7 +42,7 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-why]')!.textContent).toContain('이미 임무를 실행 중');
     expect(w.sent.filter((m) => m.t.startsWith('run.'))).toEqual([]);
   });
-  it('«실행» = run.start(새 run_id) · 그 run_id 가 state.run 에 와야 «시작함» · 다른 run_id 면 아님', async () => {
+  it('실행 = run.start(새 run_id) · 그 run_id 가 state.run 에 와야 시작함 · 다른 run_id 면 아님', async () => {
     const w = await mount(null);
     expect($('[data-ck="lease"]')!.dataset.ok).toBe('true');
     act(() => { ($('[data-preflight-go]') as HTMLButtonElement).click(); });
@@ -67,7 +67,7 @@ describe('u15_2 점검 창 · 내 실행만', () => {
 });
 
 describe('u15_2 점검 창 · 서버 SITTING (043a4349)', () => {
-  it('앉아 있으면 로봇 상태 줄이 주의 · 「앉아 있음 · 걸으려면 먼저 «앉은 자세에서 일어서기»」', async () => {
+  it('앉아 있으면 로봇 상태 줄이 주의 · 「앉아 있음 · 걸으려면 먼저 앉은 자세에서 일어서기」', async () => {
     const w = await mount(null);
     expect($('[data-ck="state"]')!.dataset.ok).toBe('true');
     act(() => { w.recv(state('r1', { latched: false, run: null, posture: { state: 'SITTING', mode: null } } as never)); });

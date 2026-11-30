@@ -31,7 +31,7 @@ describe('지도 만들기 진행: 걸은 시간 · 거리 · 점 수(U7-06)', (
     expect(b.querySelectorAll('[aria-label="로봇 진행"] > span')).toHaveLength(1);
     expect(html({}).querySelector('[aria-label="로봇 진행"]')).toBeNull();
   });
-  it('받은 칸이 없을 때 빈 지도 글: 로봇 진행 값이 0 보다 크면 «로봇은 지도를 만드는 중», 아니면 그대로', () => {
+  it('받은 칸이 없을 때 빈 지도 글: 로봇 진행 값이 0 보다 크면 로봇은 지도를 만드는 중, 아니면 그대로', () => {
     expect(html({ point_count: 4_120_000 }).textContent).toContain('로봇은 지도를 만드는 중 · 화면에 아직 받은 칸이 없습니다.');
     expect(html({ distance_m: 3 }).textContent).toContain('로봇은 지도를 만드는 중');
     for (const p of [{}, { elapsed_s: 0, distance_m: 0, point_count: 0 }, { point_count: -5 }]) {

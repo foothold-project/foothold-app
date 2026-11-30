@@ -29,7 +29,7 @@ const CHIP: Record<Conn, Record<'phone' | 'robot', string>> = {
   STALE: { phone: '늦음 · 폰↔노트북 2초 넘게 응답 없음', robot: '늦음 · 노트북↔로봇 자료 끊김' },
   OFFLINE: { phone: '오프라인 · 폰↔노트북 응답 없음', robot: '오프라인 · 노트북↔로봇 자료 끊김' } };
 const CUT_NOTE = { phone: { STALE: '마지막 값 · 폰 Wi-Fi·노트북 전원을 확인하세요', OFFLINE: '10초 넘게 응답 없음 · 값 지움. 폰 Wi-Fi·노트북 전원을 확인하세요' },
-  robot: { STALE: '노트북은 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 «없음») · 노트북↔Go2 유선·DDS 를 확인하세요', OFFLINE: '노트북은 답하지만 로봇 자료가 끊겼습니다 · 노트북↔Go2 유선·DDS 를 확인하세요' } } as const;
+  robot: { STALE: '노트북은 답하지만 로봇 자료 일부가 낡았습니다(낡은 값은 없음으로 표시) · 노트북↔Go2 유선·DDS 를 확인하세요', OFFLINE: '노트북은 답하지만 로봇 자료가 끊겼습니다 · 노트북↔Go2 유선·DDS 를 확인하세요' } } as const;
 
 const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>) : {});

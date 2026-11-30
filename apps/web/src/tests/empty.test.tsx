@@ -70,7 +70,7 @@ function empty(kind: string, art = !!ART[kind]) {   // art = false: 폰 기록(p
 }
 
 describe('로봇 0대', () => {
-  it('총괄: 아이콘 · 한 줄 까닭 · «시뮬 탭 열기» 하나', async () => {
+  it('총괄: 아이콘 · 한 줄 까닭 · 시뮬 탭 열기 하나', async () => {
     serve(KIM, []); await open('#/fleet');
     const r = empty('robots');
     expect(r.title).toBe('등록된 로봇이 없습니다');
@@ -78,7 +78,7 @@ describe('로봇 0대', () => {
     expect(r.why).toBe('실기를 연결하거나 시뮬을 띄우면 여기에 보입니다');   // 메뉴에 없는 «시뮬» 탭을 가리키지 않음(#542 U0-01 · #559 N2)
     expect(($('[data-empty="robots"] a') as HTMLAnchorElement).getAttribute('href')).toBe('#/sim');
   });
-  it('운영자: 아이콘 · 한 줄 까닭 · 칠한 주 행동은 «+ 새 로봇 추가» 하나 + 칠하지 않은 보조 링크 «시뮬 탭 열기»(#542 U0-01 · #559 N2 · 08:27)', async () => {
+  it('운영자: 아이콘 · 한 줄 까닭 · 칠한 주 행동은 + 새 로봇 추가 하나 + 칠하지 않은 보조 링크 시뮬 탭 열기(#542 U0-01 · #559 N2 · 08:27)', async () => {
     serve(LEE, []); await open('#/fleet');
     const r = empty('robots');
     expect(r.title).toBe('담당 로봇이 없습니다');
@@ -145,7 +145,7 @@ describe('기록 없음', () => {
     expect(e.querySelector('svg, canvas, a, button')).toBeNull();
     expect($('[data-empty="records"]')).toBeNull();
   });
-  it('폰(담당 로봇 0대): 지도 탭이 없어 다음 할 일은 «조종 화면으로» 하나', async () => {
+  it('폰(담당 로봇 0대): 지도 탭이 없어 다음 할 일은 조종 화면으로 하나', async () => {
     serve(LEE, []); await open('#/history', true);
     const r = empty('records', false);
     expect(r.acts).toEqual(['조종 화면으로']);

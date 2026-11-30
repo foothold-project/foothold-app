@@ -134,7 +134,7 @@ function fake2d() {
 }
 
 describe('라이다 칸 3D', () => {
-  it('기본 3D, «위에서»를 누르면 지금 2D 그림, 다시 «3D»', () => {
+  it('기본 3D, 위에서를 누르면 지금 2D 그림, 다시 3D', () => {
     show(feed(3, 1));
     expect($('[data-lm-mode]')!.dataset.lmMode).toBe('3d');
     expect($('[data-lidar3d]')!.dataset.lidar3d).toBe('3');
@@ -202,7 +202,7 @@ describe('라이다 칸 3D', () => {
     expect(gl.drawn).toBe(CAP_BIG);
   });
 
-  it('범례 «바닥 · 1 m · 2 m+»(개발자 말 없음), 손으로 확대하면 「뒤 2 m」(REAR_LABEL) 하나로 되돌림(W73)', () => {
+  it('범례 바닥 · 1 m · 2 m+(개발자 말 없음), 손으로 확대하면 「뒤 2 m」(REAR_LABEL) 하나로 되돌림(W73)', () => {
     show(feed(3, 1));
     expect($('[data-height-legend]')!.textContent).toBe('바닥1 m2 m+');
     const band = ($('[data-height-legend] > div') as HTMLElement).style.background;   // 점·상자·지도 탭 같은 막대(LEGEND_BG)
@@ -254,7 +254,7 @@ describe('라이다 칸 3D', () => {
     expect(gl.renders).toBe(0);
   });
 
-  it('lidar_link(센서 기준 한 장)도 3D, 쌓지 않으니 «처음부터 다시» 없음', () => {
+  it('lidar_link(센서 기준 한 장)도 3D, 쌓지 않으니 처음부터 다시 없음', () => {
     show(feed(2, 1, 'lidar_link'));
     expect($('[data-lidar3d]')!.dataset.lidar3d).toBe('2');
     expect($('[data-lm-wipe]')).toBeNull();
@@ -273,7 +273,7 @@ describe('라이다 칸 3D', () => {
     expect(gl.alive).toBe(0);
   });
 
-  it('RB-UNITREE-LOOK-FIX A·B: 라이다 칸은 점(Points), «보기» 줄 «상자»는 같은 그림을 상자(InstancedMesh)로 — WebGL 하나 그대로, 다시 3D 면 점', () => {
+  it('RB-UNITREE-LOOK-FIX A·B: 라이다 칸은 점(Points), 보기 줄 상자는 같은 그림을 상자(InstancedMesh)로 — WebGL 하나 그대로, 다시 3D 면 점', () => {
     act(() => root!.render(<LidarMap feed={feed(3, 1)} empty="" pick />)); act(() => { vi.advanceTimersByTime(600); });
     expect(gl.pts).toBeGreaterThan(0); expect(gl.inst).toBe(0); expect($('[data-lidar3d]')!.dataset.l3Look).toBe('points');
     expect($('.qd-legend')?.textContent).toContain('바닥');
@@ -286,7 +286,7 @@ describe('라이다 칸 3D', () => {
     expect($('[data-lm-view="box"]')).toBeNull();   // pick 없으면(서버 경유 — 바깥 고르기가 «상자») 줄엔 3D·위에서만
   });
 
-  it('bare (로봇 탭 보기 칸, 팀장 11/28): 칸 왼쪽 위 «3D · 상자 · 위에서» 단추를 두지 않고 받은 점을 바로 그린다', () => {
+  it('bare (로봇 탭 보기 칸, 팀장 11/28): 칸 왼쪽 위 3D · 상자 · 위에서 단추를 두지 않고 받은 점을 바로 그린다', () => {
     act(() => root!.render(<LidarMap feed={feed(5, 1)} empty="" pick bare />)); act(() => { vi.advanceTimersByTime(600); });
     expect($('[data-lm-view]')).toBeNull();
     expect(box.querySelector('[role="group"][aria-label="보기"]')).toBeNull();
@@ -320,7 +320,7 @@ describe('라이다 칸 3D', () => {
     BANDS.forEach(([, c]) => { expect(L(c)).toBeGreaterThan(35); expect(L(c)).toBeLessThan(85); });   // 검은·흰 배경 둘 다에서 보이게
   });
 
-  it('RB-UNITREE-LOOK-FIX E: 받은 관절각이 바뀌면 3D 속 Go2 다리가 그 판에 바로 움직이고, 없으면 선 자세 + «자세 정보 없음»', () => {
+  it('RB-UNITREE-LOOK-FIX E: 받은 관절각이 바뀌면 3D 속 Go2 다리가 그 판에 바로 움직이고, 없으면 선 자세 + 자세 정보 없음', () => {
     const f = feed(3, 1), at = (go2: Pose) => act(() => root!.render(<Lidar3D feed={f} small={false} onFail={() => {}} go2={go2} />));
     at(null); act(() => { vi.advanceTimersByTime(600); });
     const stand = gl.snap;
@@ -420,7 +420,7 @@ describe('RB-LIDAR-EDGEWEB 모서리 점', () => {
     expect(fillEdges(p[0], p[1], xyz, 3, Uint8Array.of(0, 0, 0), floor, false)).toBe(0);
   });
 
-  it('3D 점·상자: edge 가 있으면 모서리 층(큰 점·큰 상자)을 더 그리고 범례 «모서리», 없으면 지금과 같음', () => {
+  it('3D 점·상자: edge 가 있으면 모서리 층(큰 점·큰 상자)을 더 그리고 범례 모서리, 없으면 지금과 같음', () => {
     act(() => root!.render(<LidarMap feed={withEdge(5, 1, null)} empty="" pick />)); act(() => { vi.advanceTimersByTime(600); });
     expect(gl.drawn).toBe(5); expect(gl.pts).toBe(1); expect($('[data-lidar3d]')!.dataset.l3Edges).toBeUndefined(); expect($('[data-edge-legend]')).toBeNull();
     act(() => root!.render(<LidarMap feed={withEdge(5, 2, [255, 0, 255, 0, 0])} empty="" pick />)); act(() => { vi.advanceTimersByTime(600); });
@@ -434,7 +434,7 @@ describe('RB-LIDAR-EDGEWEB 모서리 점', () => {
     expect(gl.drawn).toBe(5); expect($('[data-edge-legend]')).toBeNull();
   });
 
-  it('위에서 본 그림: 모서리 점은 테두리를 둘러 더 크게 맨 위에, 범례 «모서리» — 없으면 그대로', () => {
+  it('위에서 본 그림: 모서리 점은 테두리를 둘러 더 크게 맨 위에, 범례 모서리 — 없으면 그대로', () => {
     const painted = fake2d(), pts = (e: number[] | null, ver: number) => ({ ...withEdge(2, ver, e, 'lidar_link'), xyz: new Float32Array([0, 0, -0.29, 1, 0, -0.29]) }) as DriveFeed;
     show(pts(null, 1), { start: 'top' });
     const k0 = painted();
@@ -472,13 +472,13 @@ describe('U1-08 시점 단추 셋(따라 · 위 · 3D) · 폰 실기 조종 라�
   const views = () => box.querySelector('[role="group"][aria-label="시점"]');
   const pressed = () => [...views()!.querySelectorAll('[aria-pressed="true"]')].map((b) => b.textContent);
   const press = (t: string) => act(() => { [...views()!.querySelectorAll('button')].find((b) => b.textContent === t)!.click(); });
-  it('단추 셋, 처음은 «따라» 눌림 · 옛 «로봇 뒤에서 보기» 단추 없음', () => {
+  it('단추 셋, 처음은 따라 눌림 · 옛 로봇 뒤에서 보기 단추 없음', () => {
     put(at(1, 1));
     expect([...views()!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['따라', '위', '3D']);
     expect(pressed()).toEqual(['따라']);
     expect($('[data-l3-follow]')).toBeNull();
   });
-  it('«위» = 로봇 바로 위에서 내려다봄, 로봇이 움직이면 같이 옮김', () => {
+  it('위 = 로봇 바로 위에서 내려다봄, 로봇이 움직이면 같이 옮김', () => {
     put(at(1, 1));
     press('위');
     expect($('[data-l3-view]')!.dataset.l3View).toBe('top');
@@ -491,7 +491,7 @@ describe('U1-08 시점 단추 셋(따라 · 위 · 3D) · 폰 실기 조종 라�
     expect(nums('l3At').slice(0, 2)).toEqual([4, 2]);
     expect($('[data-l3-view]')!.dataset.l3View).toBe('top');
   });
-  it('«3D» = 비스듬히 위에서 로봇을 봄, 그 자리에 머묾(로봇을 따라가지 않음) · «따라» 로 되돌림', () => {
+  it('3D = 비스듬히 위에서 로봇을 봄, 그 자리에 머묾(로봇을 따라가지 않음) · 따라로 되돌림', () => {
     put(at(1, 1));
     press('3D');
     expect(pressed()).toEqual(['3D']);
@@ -507,7 +507,7 @@ describe('U1-08 시점 단추 셋(따라 · 위 · 3D) · 폰 실기 조종 라�
     expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
     expect(nums('l3At')[0]).toBeGreaterThan(4);   // 로봇 앞쪽을 봄
   });
-  it('따라 보는 중 손으로 확대해도 «따라» 그대로 눌림(손댄 몫 그대로 따라감) · 「뒤 2 m」 이 나옴(W73)', () => {
+  it('따라 보는 중 손으로 확대해도 따라 그대로 눌림(손댄 몫 그대로 따라감) · 「뒤 2 m」 이 나옴(W73)', () => {
     put(at(1, 1));
     act(() => { $('canvas')!.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, cancelable: true })); });
     expect($('[data-l3-view]')!.dataset.l3View).toBe('chase');
@@ -520,7 +520,7 @@ describe('U1-08 시점 단추 셋(따라 · 위 · 3D) · 폰 실기 조종 라�
     put(at(1, 1));
     expect(views()).toBeNull();
   });
-  it('PC · 서버 조종의 LidarMap 은 «보기» 줄이 따로 있어 시점 단추 셋을 넣지 않음', () => {
+  it('PC · 서버 조종의 LidarMap 은 보기 줄이 따로 있어 시점 단추 셋을 넣지 않음', () => {
     show(feed(3, 1));
     expect(views()).toBeNull();
     expect($('[data-lm-view="top"]')).toBeTruthy();

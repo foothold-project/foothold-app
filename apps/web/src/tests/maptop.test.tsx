@@ -48,7 +48,7 @@ describe('보기', () => {
     expect(box.querySelector('[data-look-btn]')).toBeNull();
     expect(box.querySelector('svg')!.getAttribute('data-look')).toBeNull();
   });
-  it('기본 = 실제 모습(사진 밑 + 장애물 지도 반투명), «장애물 지도» 누르면 사진 없이·기억, 저장 실패해도 동작', () => {
+  it('기본 = 실제 모습(사진 밑 + 장애물 지도 반투명), 장애물 지도 누르면 사진 없이·기억, 저장 실패해도 동작', () => {
     draw(frame(ver(WAREHOUSE, [-7.5, -11, 0], 300, 440)));
     const svg = box.querySelector('svg')!, img = svg.querySelector('[data-map-top]')!;
     expect(svg.firstElementChild).toBe(img);   // 다른 그림 밑

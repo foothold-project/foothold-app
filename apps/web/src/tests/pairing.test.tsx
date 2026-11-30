@@ -149,7 +149,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();
   });
 
-  it('재연결: confirm 이 내 기존 로봇 id 를 주면 «기존 로봇에 다시 연결 · 옛 연결 키 폐기» 안내', async () => {
+  it('재연결: confirm 이 내 기존 로봇 id 를 주면 기존 로봇에 다시 연결 · 옛 연결 키 폐기 안내', async () => {
     serve(signedIn(LEE, [RA], {
       'POST /pairing/claim': { status: 200, body: { pairing_id: 'p2', robot_serial: SERIAL, expires_at: inMin(9) } },
       'POST /pairing/p2/confirm': { status: 200, body: RA },
@@ -161,7 +161,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect($('[data-pair-done] .sub')!.textContent).toContain('옛 연결 키는 폐기');
   });
 
-  it('총괄 폰: «새 로봇 추가» 있음(11/28 · 서버 #544 총괄도 붙임)', async () => {
+  it('총괄 폰: 새 로봇 추가 있음(11/28 · 서버 #544 총괄도 붙임)', async () => {
     serve(signedIn(KIM, [RA]));
     await open('#/drive', true);
     await click(btn('+ 로봇 연결하기'));
@@ -258,7 +258,7 @@ describe('PC 총괄 · 로봇 탭 대시보드(남 담당 실기 관리는 2 차
     expect($('[data-stop]')).not.toBeNull();   // 총괄도 실기 STOP(11/28)
   });
 
-  it('담당 없는 실기만 «담당 지정»: 잠기지 않은 운영 관리자 → 확인 → PATCH {owner_user_id} 한 필드', async () => {
+  it('담당 없는 실기만 담당 지정: 잠기지 않은 운영 관리자 → 확인 → PATCH {owner_user_id} 한 필드', async () => {
     serve(signedIn(KIM, [RA, RB], { 'PATCH /robots/r-b': { status: 200, body: { ...RB, owner: { id: 'o2', display_name: '박운영' } } } }));
     await open('#/fleet', false);
     await click([...card('로봇 목록').querySelectorAll('button')].find((b) => b.textContent!.includes('Go2-B')));
@@ -276,7 +276,7 @@ describe('PC 총괄 · 로봇 탭 대시보드(남 담당 실기 관리는 2 차
 });
 
 describe('PC 웹 운영 관리자', () => {
-  it('내 실기 상세에 내 로봇 관리, 현장 확인 없음, 목록 위 «+ 새 로봇 추가» → 같은 추가 화면', async () => {
+  it('내 실기 상세에 내 로봇 관리, 현장 확인 없음, 목록 위 + 새 로봇 추가 → 같은 추가 화면', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/fleet', false);
     expect($('[data-field-check]')).toBeNull();
@@ -352,7 +352,7 @@ describe('PC 운영 관리자 실기 상세 — 11-11 시안 배치(연결 전·
   const title = () => card('로봇 연결 상태').querySelector('h3')!.textContent;
   const steps = () => [...card('조종 준비').querySelectorAll('[data-step]')].map((x) => x.classList.contains('done') ? 'done' : x.classList.contains('cur') ? 'cur' : 'todo');
   const drive = () => $<HTMLButtonElement>('[data-open-drive]')!;
-  it('세 상태 문구·조종 준비 단계는 서버 값만, «조종 화면 열기»는 server_drive_allowed 일 때만 서버 경유 조종 화면을 연다', async () => {
+  it('세 상태 문구·조종 준비 단계는 서버 값만, 조종 화면 열기는 server_drive_allowed 일 때만 서버 경유 조종 화면을 연다', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       serve(signedIn(LEE, [RA]));
@@ -386,7 +386,7 @@ describe('PC 운영 관리자 실기 상세 — 11-11 시안 배치(연결 전·
       expect($('[data-stop]')).not.toBeNull();   // 머리줄 STOP 은 그대로
     } finally { vi.useRealTimers(); }
   });
-  it('«로봇 설정»·«연결 방법»은 화면 위 창 — 머리줄 STOP 을 막지 않고, Esc·닫기로 닫으면 연 단추로 초점', async () => {
+  it('로봇 설정·연결 방법은 화면 위 창 — 머리줄 STOP 을 막지 않고, Esc·닫기로 닫으면 연 단추로 초점', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/fleet', false); online();
     const set = card('로봇 설정');
@@ -411,9 +411,9 @@ describe('PC 운영 관리자 실기 상세 — 11-11 시안 배치(연결 전·
   });
 });
 
-describe('r1 — 총괄 실기 상세에는 «배정» 없음(시뮬은 로봇 탭에 없음 — TAB-SPLIT) · 부품 → W1 u5', () => {
+describe('r1 — 총괄 실기 상세에는 배정 없음(시뮬은 로봇 탭에 없음 — TAB-SPLIT) · 부품 → W1 u5', () => {
   board();
-  it('실기 상세 «배정» 숨김, 시뮬 행은 목록에 없음', async () => {
+  it('실기 상세 배정 숨김, 시뮬 행은 목록에 없음', async () => {
     const SIM = robot('s-1', '창고 시뮬', LEE, { simulation: true });
     serve(signedIn(KIM, [RA, SIM]));
     await open('#/fleet', false);
@@ -527,7 +527,7 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     expect(btn('넘기기', card('담당 넘기기 확인'))!.disabled).toBe(false);   // 다시 누를 수 있음
   });
 
-  it('넘기기 응답 대기 중 내 로봇 A→B→A 로 다시 들어와도 «넘기는 중» 잠금 — 같은 로봇 두 번째 PATCH 0, 끝나면 풀림', async () => {
+  it('넘기기 응답 대기 중 내 로봇 A→B→A 로 다시 들어와도 넘기는 중 잠금 — 같은 로봇 두 번째 PATCH 0, 끝나면 풀림', async () => {
     const RB = robot('r-b', 'Go2-B', LEE);
     let answer = (_: Reply) => {};
     serve(signedIn(KIM, [RA, RB], {

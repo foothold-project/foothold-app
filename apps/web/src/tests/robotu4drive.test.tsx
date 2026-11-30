@@ -85,7 +85,7 @@ const view = (v: 'map' | 'rgb' | 'lidar' | 'depth') => click($(`.views .vsel [da
 const disabled = (el: Element) => el.getAttribute('aria-disabled') === 'true';
 
 describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮김', () => {
-  it('허용 로봇을 고르면 이 화면에 조종이 붙는다 — 모달 · «조종 화면 열기» 없음', () => {
+  it('허용 로봇을 고르면 이 화면에 조종이 붙는다 — 모달 · 조종 화면 열기 없음', () => {
     mount('u-park'); serve('r7');
     expect(can()).not.toBeNull();
     expect($('[data-sd-open]')).toBeNull(); expect($('[data-sd-full]')).toBeNull(); expect($('[role="dialog"][aria-modal="true"]')).toBeNull();
@@ -210,7 +210,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keyup', 'KeyW');
   });
 
-  it('요청 보류 중 끊김 → 복구 뒤 늦은 승인은 바로 반납 — 잠금 해제 · ↑ 해도 0 이 아닌 명령 없음, «조종 시작» 다시 누르면 이동', () => {
+  it('요청 보류 중 끊김 → 복구 뒤 늦은 승인은 바로 반납 — 잠금 해제 · ↑ 해도 0 이 아닌 명령 없음, 조종 시작 다시 누르면 이동', () => {
     mount('u-park'); serve('r7');
     const auto = w.auto!; let held: string | null = null;
     w.auto = (m) => (m.t === 'lease.take' && !held ? void (held = m.id as string) : auto(m));
@@ -245,7 +245,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(can()).toBeNull();
   });
 
-  it('끊김 유지는 한 번 허용됐던 로봇만, 까닭이 «로봇 연결 없음» 하나일 때만 — 처음부터 끊긴 로봇 · 스위치 꺼짐은 읽기 전용', () => {
+  it('끊김 유지는 한 번 허용됐던 로봇만, 까닭이 로봇 연결 없음 하나일 때만 — 처음부터 끊긴 로봇 · 스위치 꺼짐은 읽기 전용', () => {
     const X = (rs: Robot[]) => rs.map((r) => (r.id === 'r7' ? { ...r, id: 'r7x' } : r)), drop = (rs: Robot[], blocked: NonNullable<Robot['serverDriveBlocked']>) => X(rs).map((r) => (r.id === 'r7x' ? { ...r, serverDrive: false, serverDriveBlocked: blocked } : r));
     mount('u-park', drop(ROBOTS, ['AGENT_OFFLINE'])); serve('r7x');
     expect(can()).toBeNull();
@@ -269,7 +269,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keyup', 'ArrowUp');
   });
 
-  it('STOP 이 거절되면 3D 칸 위에 «정지 요청 실패 · 현장 확인»', () => {
+  it('STOP 이 거절되면 3D 칸 위에 정지 요청 실패 · 현장 확인', () => {
     mount('u-park'); serve('r7');
     const auto = w.auto!; w.auto = (m) => (m.t === 'stop' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'ROBOT_OFFLINE', message: '거절', detail: {} } }) : auto(m));
     click(begin()); unlock(); tick(100);
@@ -337,7 +337,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
       pose: null, count: pts.length / 3, byte_length: pts.length * 4, truncated: false });
     lid.onmessage?.({ data: new Float32Array(pts).buffer } as never);
   });
-  it('D7 시뮬 라이다 2 Hz(lidar_link): 판마다 그려지고 0.5 s 간격으로는 «신호 없음» · «마지막 그림» 이 뜨지 않음', () => {
+  it('D7 시뮬 라이다 2 Hz(lidar_link): 판마다 그려지고 0.5 s 간격으로는 신호 없음 · 마지막 그림이 뜨지 않음', () => {
     mount('u-park', SIMR); serve('r7'); view('lidar');
     const lid = lidSock();
     expect(lid).toBeDefined();
@@ -484,7 +484,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(u4css).not.toContain('[data-feed-held]');
   });
 
-  it('라이다 칸이 멈추면 그림 위 글 없이 흐리게 · 라이다 단추 옆 노란 점(팀장 11/30 13:02 · 옛: 칸 안 «마지막 그림 · N초 전»), 로봇 지도 고르기 · 자료 연결은 없다', () => {
+  it('라이다 칸이 멈추면 그림 위 글 없이 흐리게 · 라이다 단추 옆 노란 점(팀장 11/30 13:02 · 옛: 칸 안 마지막 그림 · N초 전), 로봇 지도 고르기 · 자료 연결은 없다', () => {
     mount('u-park'); serve('r7'); view('lidar');
     const lid = lidSock();
     act(() => lid.open());

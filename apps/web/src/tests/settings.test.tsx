@@ -286,7 +286,7 @@ describe('총괄 — 계정 관리', () => {
     expect($('#why-del')).toBeNull();
   });
 
-  it('B2 내 이름은 «내 정보» 한 곳에서: 바꾸고 되돌리기 왕복 — PATCH /me 만, 바뀐 칸만, 목록·상세·머리줄 같은 값', async () => {
+  it('B2 내 이름은 내 정보 한 곳에서: 바꾸고 되돌리기 왕복 — PATCH /me 만, 바뀐 칸만, 목록·상세·머리줄 같은 값', async () => {
     const db = liveUsers([KIM, LEE, PARK, CHOI]);
     serve(signedIn(KIM, { 'GET /users': db.get, 'PATCH /me': () => ({ status: 200, body: db.put({ ...KIM, ...(calls[calls.length - 1].body as object) }) }) }));
     await open();
@@ -487,7 +487,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect([check(), sent('PATCH', '/org/settings').length]).toEqual([null, 1]);
     expect(c.textContent).toContain('바뀐 값이 없습니다');
   });
-  it('실기 «서버 경유 빠른 이동 끄기»: 바꾼 칸만 PATCH(true)', async () => {
+  it('실기 서버 경유 빠른 이동 끄기: 바꾼 칸만 PATCH(true)', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, 'PATCH /org/settings': { status: 200, body: { ...ORG, real_no_fast_server_drive: true } } }));
     await open();
     await go('safety');
@@ -573,7 +573,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     expect(legacy().querySelector('[aria-label="실기 값을 고칠 모델"]')).toBeNull();
     expect(legacy().querySelector('[aria-label="속도 제한"]')).not.toBeNull();   // 안전 칸은 그대로(reviewer 몫)
   });
-  it('모델 고르기: 같은 9칸, 안 바꾼 칸은 «공통 값 사용(값)», 덮어쓴 칸은 그 모델 값 + 되돌리기, 모델 선택과 무관한 공통 값은 숨김', async () => {
+  it('모델 고르기: 같은 9칸, 안 바꾼 칸은 공통 값 사용(값), 덮어쓴 칸은 그 모델 값 + 되돌리기, 모델 선택과 무관한 공통 값은 숨김', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: withAme } }));
     await open();
     await go('robot');
@@ -683,7 +683,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     await submit($('form', cap)!);
     expect($('[role="alert"].fh-msg:not([id])', cap)!.textContent).toBe('START 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 에이전트 상한을 넘습니다.');
   });
-  it('공통 값을 저장하면 모델 화면의 «공통 값 사용(값)» 도 바뀜', async () => {
+  it('공통 값을 저장하면 모델 화면의 공통 값 사용(값) 도 바뀜', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: { ...ORG, lidar_view_m: 20 } } }));
     await open();
     await go('robot');
@@ -899,7 +899,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     for (const [id, words] of WHY) {
       await go(id);
       const why = [...box.querySelectorAll('.proto.u9 [data-why]')].map((w) => w.textContent ?? '');
-      for (const w of words) expect(why.some((t) => t.includes(w)), `${name(id)} 에 «${w}» 까닭`).toBe(true);
+      for (const w of words) expect(why.some((t) => t.includes(w)), `${name(id)} 에 ${w} 까닭`).toBe(true);
       for (const t of why) expect(t === '서버에 값 없음' || t.length > 8, `${name(id)} «${t}»`).toBe(true);   // 시안 칸 안 「서버에 값 없음」 또는 까닭 한 줄
       for (const sw of box.querySelectorAll('.proto.u9 [role="switch"]')) expect(sw.getAttribute('aria-disabled'), name(id)).toBe('true');
       expect(box.querySelectorAll('.proto.u9 input, .proto.u9 select'), name(id)).toHaveLength(0);
