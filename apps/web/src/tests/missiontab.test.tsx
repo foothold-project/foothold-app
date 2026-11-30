@@ -548,6 +548,18 @@ describe('임무 탭(W2)', () => {
     expect(rt.left()).toEqual([]);
     expect(document.querySelector('[data-hidden-stop]')).toBeNull();
   });
+  it('로봇 탭 대기 로봇 「임무 등록」(keptMission.robot) = 일정 칸에 그 로봇이 골라진 채로 · 한 번 쓰고 비움 (mai 20:19 · 팀장 18:59)', async () => {
+    keptMission.robot = 'r1';
+    await mount('#/missions');
+    expect($('[data-robot="r1"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect(keptMission.robot).toBe('');
+  });
+  it('로봇 탭 「시뮬 돌리기」 로 넘긴 시뮬 로봇 = 모의 실행 로봇', async () => {
+    keptMission.robot = 'r2';
+    await mount('#/missions');
+    await click($('[data-rehearse]')); await flush();
+    expect($('[data-progress]')!.getAttribute('data-progress')).toBe('r2');
+  });
   it('시안 u6_6 모의 실행: 위 띠에 배속 · 배속 칸 고른 값과 같음 · 아래 진행 칸에 일정 시작 ~ 끝 시간 눈금 넷', async () => {
     await mount('#/missions');
     await setTime('end', '11:00'); await setTime('start', '10:30');

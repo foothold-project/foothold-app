@@ -1,4 +1,5 @@
 // 로봇 탭(PC) = 시안 u4_1 DOM 그대로(robotu4.tsx). 시안 글 · 칸 순서 · 키 배치 · STOP 늘 보임 · 값 없으면 틀 그대로 글을 비우거나 「없음」.
+import { keptMission } from '../screens/keep';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -773,9 +774,14 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($$('[data-u4-wp]').length).toBe(0);
     click($('[data-u4-go-sim]')!);
     expect(location.hash).toBe('#/sim');
+    expect(keptMission.robot).toBe('');   // 층 없음 = 시뮬 탭 · 임무 탭에 넘길 로봇 없음
     act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
+    let v = '', handed = '';   // 넘긴 값을 잡음(임무 탭이 열리며 곧 한 번 쓰고 비우므로)
+    Object.defineProperty(keptMission, 'robot', { configurable: true, get: () => v, set: (x: string) => { v = x; if (x) handed = x; } });
     click($('[data-u4-go-mission]')!);
     expect(location.hash).toBe('#/missions');
+    expect(handed).toBe('r7');   // mai 20:19: 그 로봇이 골라진 채로 임무 탭
+    Object.defineProperty(keptMission, 'robot', { configurable: true, writable: true, enumerable: true, value: '' });
   });
 
   it('배정 하나 = 경로: 끝낸 길 · 남은 길 · 지점 번호 · 다음 지점 · 남은 직선 거리 · 지도 판 날 · 시뮬 시점 표지', async () => {
