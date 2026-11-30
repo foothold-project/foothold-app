@@ -178,7 +178,8 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   const restart = () => { setStep({ at: 'code' }); setCode(''); setMsg(''); setLegacy(false); };
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
   // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 노트북 6자리 코드 · 설치 파일은 그 화면의 보조 단추(legacy)
-  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={() => setLegacy(true)} ready={(p) => {
+  // 폰 QR 화면의 6 자리 칸(노트북 코드)을 다 채우면 옛 코드 단계로 넘어가 그 코드로 바로 확인한다
+  if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={(c) => { setLegacy(true); if (c) { setCode(c); void claim(c); } }} ready={(p) => {
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
     setStep({ at: 'name', p });
   }} />;
@@ -196,7 +197,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   if (step.at === 'scan' && user) return <ScanPanel user={user} robots={[step.robot]} close={() => { refresh(); close(); }} cancel={cancel} />;
   // 폰 확인 · 완료 = 시안 u2_2 · u2_3 꼴(screens/phonepair.tsx). 흐름 · 요청 · 값은 아래 옛 카드와 같다(PC 와 코드 단계는 옛 카드 그대로)
   if (phone && step.at === 'name') return <PairName fromOffer={!legacy} serial={step.p.robot_serial} expires={step.p.expires_at} name={name} setName={setName} busy={busy} msg={msg}
-    submit={(e) => confirm(e, step.p)} restart={restart} close={close} />;
+    submit={(e) => confirm(e, step.p)} close={close} />;
   if (phone && step.at === 'done') return <PairDone fromOffer={!legacy} name={step.name} again={step.again} robot={step.robot} user={user}
     scan={() => setStep({ at: 'scan', robot: step.robot })} toMine={() => { refresh(); close(); }} close={close} />;
   return <section className={phone ? 'lv-card' : 'lv-card pair-pc'} style={{ flexBasis: '100%' }} aria-label="새 로봇 추가" data-pair={step.at}>

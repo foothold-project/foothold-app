@@ -1,14 +1,22 @@
+/** 폰 로봇 연결 첫 단계 = 시안 u2_1 · u14_1 · u2_4 · u2_5 (proto/screens/u2_1_scan.html · u14_1_qr_fail.html · u2_4_check_blocked.html · u2_5_net_blocked.html).
+ *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div 는 button. 앱 머리줄은 이 화면에서 숨긴다(u2.app.css).
+ *  받은 값만: QR = 서버 발급 코드(POST /pairing/offer · 비밀 없음), 남은 시간 = expires_at, 현장 Wi-Fi = 설정의 현장 네트워크(GET /org/settings networks · 비밀번호 없음).
+ *  Wi-Fi 이름이 없으면 빈 칸 글, 신호 세기는 앱이 모르므로 쓰지 않는다. 6 자리 칸 = 노트북 연결 프로그램의 코드 넣기(옛 코드 단계로 넘김).
+ *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'qrcode';
 import type { PairingClaimed, PairingOffered } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
+import { BACK, CheckScreen, Chk, ROBOT_ART, Steps, hideBroken, type ChkRow } from './phonepair';
 import './phone-offer.css';
 
 const RETRY_MS = 1000;
 const READ_WAIT_MS = 30000;
 const NETWORK_WAIT_MS = 10000;
 type Stage = 'start' | 'waiting' | 'network' | 'check' | 'expired' | 'failed';
+/** 현장 Wi-Fi: 이름들(우선순위 순) · 못 받음 */
+type Wifi = { names: string[] } | { fail: true } | null;
 
 function qr(code: string) {
   const { modules } = create(`foothold-offer:${code}`, { errorCorrectionLevel: 'M' });
@@ -21,8 +29,83 @@ function qr(code: string) {
   return { size: modules.size + 8, path: path.join('') };
 }
 
+const WIFI = <path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.859a10 10 0 0 1 14 0M8.5 16.429a5 5 0 0 1 7 0" />;
+const Ic = ({ s, children, style }: { s: number; children: JSX.Element; style?: React.CSSProperties }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px`, ...style }} aria-hidden="true">{children}</svg>;
+
+/** 시안 .field2 · 현장 Wi-Fi 이름(설정 값). 둘 이상이면 고르개(보기만 · 폰 Wi-Fi 는 폰 설정에서 붙는다) */
+function WifiField({ wifi }: { wifi: Wifi }) {
+  const names = wifi && 'names' in wifi ? wifi.names : [], [pick, setPick] = useState(0);
+  const text = !wifi ? '현장 Wi-Fi 를 확인하는 중' : 'fail' in wifi ? '현장 Wi-Fi 이름을 받지 못했습니다' : names.length ? names[Math.min(pick, names.length - 1)] : '등록된 현장 Wi-Fi 없음';
+  return <div className="field2" data-wifi={names.length ? 'named' : wifi ? 'none' : 'wait'}><Ic s={16}>{WIFI}</Ic>
+    <span className="u2-wifi-name" translate={names.length ? 'no' : undefined}>{text}</span>
+    {names.length > 1 && <><Ic s={14} style={{ opacity: 0.6, marginLeft: 'auto' }}><path d="m6 9 6 6 6-6" /></Ic>
+      <select className="u2-wifi-pick" aria-label="현장 Wi-Fi" value={pick} onChange={(e) => setPick(Number(e.target.value))}>{names.map((n, i) => <option key={n} value={i}>{n}</option>)}</select></>}
+  </div>;
+}
+
+/** 시안 .digits · 노트북 연결 프로그램의 6 자리 코드. 칸 위 투명 input 하나로 받는다(키보드 · 붙여넣기 · 자동 채움) */
+function Digits({ done }: { done: (code: string) => void }) {
+  const [v, setV] = useState('');
+  return <div style={{ position: 'relative' }}>
+    <div className="lab" style={{ marginTop: 0 }} id="u2-digits-lab">인식이 안 되면 노트북의 6 자리 코드</div>
+    <div className="digits" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ display: 'contents' }}>{i === 3 && <i />}<b className={i === v.length ? 'cur' : undefined}>{v[i] ?? ''}</b></span>)}</div>
+    <input className="u2-digits-in" aria-labelledby="u2-digits-lab" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} data-pair-digits
+      onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); if (c.length === 6) done(c); }} />
+  </div>;
+}
+
+/** 시안 u2_1 오른쪽 칸(두 단계 · 폰 → 로봇 그림 · 6 자리) */
+function Howto({ wifi, waiting, legacy }: { wifi: Wifi; waiting: boolean; legacy: (code: string) => void }) {
+  return <div className="g dk u2-howto" data-pair-steps-card style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
+    <div className="stp"><i>1</i>현장 Wi-Fi 에 연결하기</div>
+    <WifiField wifi={wifi} />
+    <div className="stp" style={{ marginTop: '14px' }}><i>2</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
+    <div className="howto">
+      <svg className="ph" viewBox="0 0 84 46" aria-hidden="true"><rect x="1.5" y="1.5" width="81" height="43" rx="8" fill="#e9edf1" stroke="rgba(255,255,255,.7)" strokeWidth="1.5" /><rect x="8" y="7" width="32" height="32" rx="3" fill="#fff" />
+        <g fill="#1b2027"><rect x="10" y="9" width="9" height="9" /><rect x="29" y="9" width="9" height="9" /><rect x="10" y="28" width="9" height="9" /><rect x="22" y="21" width="3" height="3" /><rect x="29" y="28" width="3" height="3" /><rect x="34" y="33" width="3" height="3" /><rect x="22" y="30" width="4" height="4" /></g>
+        <rect x="46" y="9" width="30" height="5" rx="2.5" fill="#c3cad1" /><rect x="46" y="19" width="22" height="5" rx="2.5" fill="#c3cad1" /></svg>
+      <div className="beam"><span>약 30 cm</span></div>
+      <div className="bot"><img src={ROBOT_ART} alt="" onError={hideBroken} /><b className="cam" /></div>
+      {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
+    </div>
+    <div className="row" style={{ gap: '12px', marginTop: '12px', alignItems: 'flex-end' }}><Digits done={legacy} /></div>
+  </div>;
+}
+
+/** 시안 u14_1 .qf: 30 초 동안 못 읽음 · 오른쪽 칸 자리 */
+function QrFail({ again, wait }: { again: () => void; wait: () => void }) {
+  return <section className="qf" role="dialog" aria-label="연결 QR 읽기 안내" data-qr-fail>
+    <div className="t"><span><Ic s={19}><><circle cx="12" cy="12" r="10" /><path d="M12 8v4" /><path d="M12 16h.01" /></></Ic></span><h2>QR 을 30 초 동안 읽지 못했습니다</h2></div>
+    <ul>
+      <li><i><Ic s={15}><><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z" /><path d="m14.5 12.5 2-2M11.5 9.5l2-2M8.5 6.5l2-2M17.5 15.5l2-2" /></></Ic></i>폰을 로봇 머리 앞 30 cm 에 똑바로 대 주세요</li>
+      <li><i><Ic s={15}><><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></></Ic></i>폰 화면 밝기를 최대로 올려 주세요</li>
+      <li><i><Ic s={15}><><path d="M12 2v10" /><path d="M18.4 6.6a9 9 0 1 1-12.77.04" /></></Ic></i>로봇이 연결 대기인지 확인해 주세요 (처음 켠 로봇은 저절로 · 이미 연결한 로봇은 리모컨 키 조합 3 초)</li>
+    </ul>
+    <div className="ft"><button type="button" className="b1" id="go-new" onClick={again}><Ic s={17}><><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" /><path d="M8 16H3v5" /></></Ic>새 QR 받기</button>
+      <button type="button" className="b2" id="go-retry" onClick={wait}>계속 기다리기</button></div>
+  </section>;
+}
+
+/** 시안 u2_5: 폰 오프라인 · 한 칸 창. 핫스팟은 폰 설정에서만 켤 수 있어 단추는 안내를 열고 «다시 점검» 으로 바뀐다 */
+function NetBlocked({ again, back }: { again: () => void; back: () => void }) {
+  const light = useTheme()[1], [hot, setHot] = useState(false);
+  const rows: ChkRow[] = [{ key: 'phone', name: '폰 네트워크', state: 'bad', note: '연결 없음' }, { key: 'login', name: 'Wi-Fi 로그인', state: 'wait', note: '확인 못 함' }, { key: 'server', name: '서버', state: 'wait', note: '확인 못 함' }];
+  return <section className={`proto pv u2 u2-offer u25${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="network">
+    <div className="bgcam" />
+    <div className="g dk top"><button type="button" className="bk" aria-label="닫기" onClick={back}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
+    <div className="g u25-card" style={{ left: '50%', top: '84px', height: '270px', width: '520px', transform: 'translateX(-50%)', padding: '22px 24px', borderRadius: '22px' }}>
+      <div className="row" style={{ gap: '12px' }}><span style={{ width: '42px', height: '42px', borderRadius: '50%', background: 'rgba(217,162,31,.16)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#d9a21f', flex: 'none' }}><Ic s={22}>{WIFI}</Ic></span>
+        <div><div className="h" style={{ fontSize: '17px' }} role="alert">폰의 네트워크 연결을 확인하세요</div>
+          <div className="sub" style={{ marginTop: '2px' }}>{hot ? '폰 설정에서 개인용 핫스팟을 켠 뒤 «다시 점검» 을 누르세요.' : '폰이 네트워크에 연결되어 있지 않아 서버에 닿지 않습니다.'}</div></div></div>
+      <Chk rows={rows} style={{ marginTop: '16px' }} />
+      <button type="button" className="prim" style={{ left: '24px', right: '24px', bottom: '22px', height: '52px' }} onClick={hot ? again : () => setHot(true)} data-hotspot={hot ? 'again' : 'show'}>
+        {hot ? '다시 점검' : <><Ic s={18}><path d="M12 3q1 4 4 6.5t3 5.5a1 1 0 0 1-14 0 5 5 0 0 1 1-3 1 1 0 0 0 5 0c0-2-1.5-3-1.5-5q0-2 2.5-4" /></Ic>핫스팟으로 바꾸기</>}</button>
+    </div>
+  </section>;
+}
+
 export function PhonePairOffer({ close, legacy, ready, cancel }: {
-  close: () => void; legacy: () => void; ready: (claim: PairingClaimed) => void; cancel?: AbortSignal;
+  close: () => void; legacy: (code?: string) => void; ready: (claim: PairingClaimed) => void; cancel?: AbortSignal;
 }) {
   const light = useTheme()[1];
   const [generation, setGeneration] = useState(0);
@@ -31,6 +114,7 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
   const [elapsed, setElapsed] = useState(false);
   const [message, setMessage] = useState('');
   const [clock, setClock] = useState(Date.now);
+  const [wifi, setWifi] = useState<Wifi>(null);
   const notify = useRef(ready);
   notify.current = ready;
   const code = offer?.code;
@@ -40,6 +124,15 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
   const retry = () => {
     setOffer(null); setStage('start'); setElapsed(false); setMessage(''); setGeneration((n) => n + 1);
   };
+
+  // 현장 Wi-Fi 이름(설정 · 비밀번호 없음). 못 받아도 QR 은 그대로
+  useEffect(() => {
+    const op = new AbortController(), abort = () => op.abort();
+    cancel?.addEventListener('abort', abort, { once: true });
+    api.settings(op.signal).then((s) => setWifi({ names: (s.networks ?? []).filter((n) => n.kind === 'WIFI' && n.ssid).sort((a, b) => a.priority - b.priority).map((n) => n.ssid!) }),
+      (e: ApiFail) => { if (!op.signal.aborted && e.code !== 'CANCELED') setWifi({ fail: true }); });
+    return () => { abort(); cancel?.removeEventListener('abort', abort); };
+  }, [cancel]);
 
   useEffect(() => {
     const op = new AbortController();
@@ -102,39 +195,29 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
     return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
   }, [generation, cancel]);
 
+  if (stage === 'network') return <NetBlocked again={retry} back={close} />;
+  // u2_4: 폰은 연결 표시인데 서버가 답하지 않음. 로봇 쪽 단계는 서버를 거쳐야 알 수 있어 흐림(확인 전)
+  if (stage === 'check') return <CheckScreen title="로봇 연결" steps={1} back={close} again={retry} head="서버가 응답하지 않습니다"
+    sub="폰은 네트워크에 연결돼 있지만 서버가 답하지 않습니다. 현장 공유기가 인터넷에 연결되는지 확인하세요. 필요하면 핫스팟으로 바꾼 뒤 다시 점검하세요."
+    rows={[{ key: 'phone', name: '폰 네트워크', state: 'ok', note: '연결 표시' }, { key: 'server', name: '서버', state: 'bad', note: '응답 없음' },
+      ...['에이전트', '걷기 정책', '몸통', '센서', '배터리 · 관절'].map((name): ChkRow => ({ key: name, name, state: 'wait' }))]} />;
   const waiting = stage === 'waiting' && graphic;
   return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair={stage}>
     <div className="bgcam" />
-    <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>‹</button><b>로봇 연결</b><span>1 / 3</span></div>
-    <div className="u2-offer-grid">
-      <div className="g u2-offer-code">
-        {waiting && <><svg role="img" aria-label="로봇 연결 QR" viewBox={`0 0 ${waiting.size} ${waiting.size}`} shapeRendering="crispEdges">
-          <rect width={waiting.size} height={waiting.size} fill="white" /><path d={waiting.path} fill="black" />
-        </svg><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 후 만료 · 1회용`}</strong></>}
-        {stage === 'start' && <p role="status">연결 QR을 받는 중…</p>}
-        {stage === 'expired' && <p role="status">연결 QR이 만료됐습니다.</p>}
-        {stage === 'failed' && <p role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}
-        {(stage === 'network' || stage === 'check') && <><h2>{stage === 'network' ? '폰의 네트워크 연결을 확인하세요' : '서버가 응답하지 않습니다'}</h2>
-          <p>폰의 Wi-Fi 설정에서 현장망과 로그인 안내를 확인하세요. 필요하면 핫스팟으로 바꾼 뒤 다시 점검하세요.</p></>}
-        {(stage === 'expired' || stage === 'failed' || stage === 'network' || stage === 'check') && <button type="button" className="btn pri" onClick={retry}>{stage === 'network' || stage === 'check' ? '다시 점검' : '새 QR 받기'}</button>}
-      </div>
-      {(stage === 'network' || stage === 'check') ? <div className="g u2-offer-steps">
-        <h2>순서 점검</h2>
-        <dl><div><dt>폰 네트워크</dt><dd>{navigator.onLine ? '연결 표시' : '연결 없음'}</dd></div>
-          <div><dt>Wi-Fi 로그인</dt><dd>확인 못 함</dd></div>
-          <div><dt>서버</dt><dd>{stage === 'check' ? '응답 없음' : '확인 못 함'}</dd></div>
-          {['Wi-Fi (Jetson)', 'foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절'].map((step) => <div key={step}><dt>{step}</dt><dd>확인 못 함</dd></div>)}
-        </dl>
-      </div> : <div className="g u2-offer-steps">
-        <h2>1 · 현장 Wi-Fi에 연결하기</h2><p>폰의 Wi-Fi 설정에서 현장 네트워크를 확인하세요.</p>
-        <h2>2 · 폰 화면을 로봇 얼굴 카메라에 비추기</h2><p>약 30 cm 앞에서 비추면 읽은 로봇의 기체번호가 표시됩니다.</p>
-        {waiting && <p role="status">인식 기다리는 중</p>}
-        <button type="button" className="btn" onClick={legacy}>노트북에서 받은 6자리 코드 입력</button>
-      </div>}
+    <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
+    <div className="g u2-qr" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', borderRadius: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      {waiting && <>
+        <div style={{ background: '#fff', borderRadius: '14px', padding: 0, boxShadow: 'inset 0 0 0 1px rgba(0,0,0,.05)' }}>
+          <svg className="u2-qr-code" role="img" aria-label="로봇 연결 QR" viewBox={`0 0 ${waiting.size} ${waiting.size}`} shapeRendering="crispEdges">
+            <rect width={waiting.size} height={waiting.size} fill="white" /><path d={waiting.path} fill="#1f2421" /></svg></div>
+        <div className="row" style={{ gap: '6px', justifyContent: 'center', fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)', marginTop: '14px' }}>
+          <Ic s={14}><><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></></Ic><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 후 만료 · 1회용`}</strong></div>
+        <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--mu)', marginTop: '4px' }} data-qr-keep>한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요</div></>}
+      {stage === 'start' && <p className="u2-say" role="status">연결 QR을 받는 중…</p>}
+      {stage === 'expired' && <p className="u2-say" role="status">연결 QR이 만료됐습니다.</p>}
+      {stage === 'failed' && <p className="u2-say" role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}
+      {(stage === 'expired' || stage === 'failed') && <button type="button" className="u2-again" onClick={retry}>새 QR 받기</button>}
     </div>
-    {waiting && elapsed && <section className="g u2-offer-reminder" role="dialog" aria-label="연결 QR 읽기 안내">
-      <h2>QR을 30초 동안 읽지 못했습니다</h2><p>폰을 로봇 머리 앞 30 cm에 똑바로 대고 화면 밝기와 로봇의 연결 대기 상태를 확인하세요.</p>
-      <div><button type="button" className="btn pri" onClick={retry}>새 QR 받기</button><button type="button" className="btn" onClick={() => setElapsed(false)}>계속 기다리기</button></div>
-    </section>}
+    {waiting && elapsed ? <QrFail again={retry} wait={() => setElapsed(false)} /> : <Howto wifi={wifi} waiting={!!waiting} legacy={legacy} />}
   </section>;
 }

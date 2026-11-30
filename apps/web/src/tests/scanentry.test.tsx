@@ -78,9 +78,8 @@ const more = () => $('details.fh-more')!, pair = () => $('[aria-label="새 로�
 /** 폰 브라우저: «로봇 연결»(로봇 0대 = 시안 u13_4) → 6자리 → 이름 → 등록(confirm 답 = done) */
 async function pairTo(done: RobotSummary) {
   await click($('[data-robot-connect]'));   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
-  await click([...document.querySelectorAll('button')].find((b) => b.textContent === '노트북에서 받은 6자리 코드 입력'));   // 폰 QR(u2_1) 의 보조 길
-  setVal($<HTMLInputElement>('[data-pair-code]')!, '123456');
-  await submit($('[data-pair-code]')!.closest('form')!);
+  setVal($<HTMLInputElement>('[data-pair-digits]')!, '123456');   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
+  await flush();
   routes['POST /pairing/p1/confirm'] = { status: 200, body: done };
   await submit($('[aria-label="새 로봇 추가"] input[name="name"]')!.closest('form')!);
   expect($('[data-pair-done]')).toBeTruthy();

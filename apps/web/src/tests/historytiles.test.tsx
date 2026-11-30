@@ -70,13 +70,14 @@ describe('폰 기록 = 타일', () => {
     expect(a.querySelector('[data-tile-title]')!.textContent).toBe('사건 1 문장');
     expect(a.querySelector('[data-tile-title]')!.tagName).toBe('B');   // 시안 .tile b · 문장은 글만(코드 원문 접힌 상세는 표에만)
     expect(b.querySelector('[data-tile-title]')!.textContent).toBe('길을 못 찾았습니다.');
-    expect(a.querySelector('[data-tile-sub]')!.textContent).toBe('Go2-A · 안전');   // 시안 아래 줄: 로봇 · 내용(등급은 타일 색 · 오른쪽 칸 표지)
-    expect(c.querySelector('[data-tile-sub]')!.textContent).toBe('Go2-A · 이운영 · 연결');
+    expect(a.querySelector('[data-tile-sub]')!.textContent).toBe('Go2-A');   // 시안 아래 줄: 로봇 · 사람 · 모드(등급은 타일 색 · 분류는 아이콘 · 오른쪽 칸 줄)
+    expect(c.querySelector('[data-tile-sub]')!.textContent).toBe('Go2-A · 이운영');
     const hm = (iso: string) => (new Date(iso).toDateString() === new Date().toDateString() ? new Date(iso).toTimeString().slice(0, 5) : `${new Date(iso).getMonth() + 1}/${new Date(iso).getDate()}`);
     expect(a.querySelector('[data-tile-time]')!.textContent).toBe(hm(ITEMS[0].at));   // 오늘이면 시안처럼 HH:MM, 아니면 M/D
     expect(c.querySelector('[data-tile-time]')!.textContent).toBe(hm(ITEMS[2].robot_at!));   // 늦게 온 로봇 사건은 로봇 발생 시각(표와 같은 stamp)
     const icon = (t: HTMLElement) => t.querySelector('[data-tile-icon]')!.innerHTML;
-    expect(new Set(tiles().map(icon)).size).toBe(4);   // 분류마다 다른 아이콘
+    expect(new Set(tiles().map(icon)).size).toBe(3);   // 길 이탈(ROUTE) · 임무(RUN) = 시안 r-route 같은 아이콘, 나머지는 분류마다 다름
+    expect(icon(b)).toBe(icon(tiles()[3]));
   });
   it('run_id 있는 알림을 고르면 오른쪽 칸에만 「실행 기록 보기」 → 보고서, 닫으면 초점은 그 단추로', async () => {
     serve();

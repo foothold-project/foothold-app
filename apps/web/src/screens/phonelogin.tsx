@@ -7,7 +7,7 @@ import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u13.css';
 import './u13.app.css';
-import { PW_RULE, usePwChange, type LoginBad } from '../loginform';
+import { usePwChange, type LoginBad } from '../loginform';
 import { loginArtUrl } from '../emptyart';
 
 /** 시안 아래 줄 글(마침표 없이 시안 그대로) */
@@ -45,16 +45,19 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
     </form>
     {changed && !msg && <p className="msg ok" role="status" data-pw-changed style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: '10px', zIndex: 3, whiteSpace: 'nowrap' }}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }} aria-hidden="true">{OK}</svg>{PW_DONE_PHONE}</p>}
-    {open && <PhonePw close={() => { setOpen(false); link.current?.focus(); }} done={() => { setOpen(false); setChanged(true); done?.(); }} />}
+    {/* 시안 u13_3: 바꾼 뒤 로그인 카드의 아이디 칸은 방금 바꾼 아이디로 채우고 비밀번호 칸으로(비밀번호는 채우지 않음) */}
+    {open && <PhonePw close={() => { setOpen(false); link.current?.focus(); }} done={(id) => { setOpen(false); setChanged(true); done?.(); if (user.current && id) { user.current.value = id; pass.current?.focus(); } }} />}
   </main>;
 }
 
-/** 시안 u13_2 아래 안내 둘째 문장 */
-const PW_ALL = '바꾸면 모든 기기에서 로그아웃됩니다.';
+/** 시안 u13_2 아래 안내 글(시안 그대로). 스페이스 금지는 보낼 때 막고 그 칸 아래 오류로 알린다(loginform usePwChange) */
+export const PW_NOTE_PHONE = '8 자 이상 입력하세요. 바꾸면 모든 기기에서 로그아웃됩니다.';
 /** 시안 u13_2 비밀번호 바꾸기 창(가림 .veil · 560 폭 .g · 두 줄 두 칸). 값 확인 · 요청은 PC 창과 같은 usePwChange.
- *  시안 밖: 오류 한 줄(.msg.err 결). 아래 안내 글 = PC 와 같은 규칙 글 + 시안 「모든 기기에서 로그아웃」(서버 /me/password 가 그 사용자의 모든 세션을 끊음 · revoke_user_sessions) */
-function PhonePw({ close, done }: { close: () => void; done: () => void }) {
-  const { err, bad, busy, refs, submit } = usePwChange(done), title = useId();
+ *  시안 밖: 오류 한 줄(.msg.err 결). 아래 안내 글 = 시안 그대로(서버 /me/password 가 그 사용자의 모든 세션을 끊음 · revoke_user_sessions) */
+function PhonePw({ close, done }: { close: () => void; done: (id: string) => void }) {
+  const idOf = useRef<() => string>(() => '');
+  const { err, bad, busy, refs, submit } = usePwChange(() => done(idOf.current())), title = useId();
+  idOf.current = () => refs.id.current?.value.trim() ?? '';
   const field = (k: 'id' | 'cur' | 'new' | 'again', label: string, name: string, type: string, auto: string) => <div><label className="lab" htmlFor={`u132-${k}`}>{label}</label>
     <input id={`u132-${k}`} ref={refs[k]} className={`inp${bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) ? ' bad' : ''}`} name={name} type={type} autoComplete={auto}
       aria-invalid={bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) || undefined} /></div>;
@@ -71,7 +74,7 @@ function PhonePw({ close, done }: { close: () => void; done: () => void }) {
         {field('again', '새 비밀번호 확인', 'pw-again', 'password', 'new-password')}
       </div>
       {err && <p className="msg err" role="alert" data-pw-err style={{ marginTop: '10px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{err}</p>}
-      <p style={{ fontSize: '11.5px', fontWeight: 600, color: '#5e6662', marginTop: '10px' }} data-pw-rule>{PW_RULE} {PW_ALL}</p>
+      <p style={{ fontSize: '11.5px', fontWeight: 600, color: '#5e6662', marginTop: '10px' }} data-pw-rule>{PW_NOTE_PHONE}</p>
       <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}><button type="button" className="sec" style={{ flex: 1 }} id="go-cancel" onClick={close} disabled={busy}>취소</button>
         <button type="submit" className="prim" style={{ flex: 1 }} id="go-change" disabled={busy}>{busy ? '바꾸는 중' : '바꾸기'}</button></div>
     </form>
