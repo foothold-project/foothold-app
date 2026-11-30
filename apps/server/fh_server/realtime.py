@@ -45,6 +45,8 @@ from .drive_media import settle
 from .joint_temp import JointTempWatch
 
 log = logging.getLogger(__name__)
+CMD_LOG = logging.getLogger('uvicorn.error.fh_cmd')   # up-svc.log 에 보이게 (FH_READS 와 같은 길)
+CMD_GAP_LOG_S = .2
 SCREEN = TypeAdapter(C.ScreenMessage)
 AGENT = TypeAdapter(C.AgentMessage)
 MAX_FRAME = 4096
@@ -1506,6 +1508,24 @@ class Realtime:
             self.finish_effects()
         return accepted
 
+    def log_cmd_gap(self, rid, peer, axes):
+        """실기 조종 끊김 근거 (mai 11/30 23:18): 움직이는 cmd 뒤 다음 cmd 가 200 ms 넘게 늦으면 서버 기록에 한 줄."""
+        at, last = self.clock(), peer.__dict__.get('cmd_relayed')
+        if last is not None and any(last[1]) and at - last[0] > CMD_GAP_LOG_S:
+            CMD_LOG.warning('FH_CMD_GAP robot=%s gap_ms=%d', rid, round((at - last[0]) * 1000))
+        peer.cmd_relayed = (at, tuple(v != 0 for v in axes))
+
+    def log_cmd_dropped(self, rid, peer, reason):
+        """버린 cmd 는 로봇마다 1 초에 한 줄 (그 사이 버린 수와 인증 나이)."""
+        at = self.clock()
+        since, count = peer.__dict__.get('cmd_drop_log', (float('-inf'), 0))
+        if at - since < 1:
+            peer.cmd_drop_log = (since, count + 1)
+            return
+        CMD_LOG.warning('FH_CMD_DROPPED robot=%s reason=%s auth_age_ms=%d dropped_since_last=%d',
+                        rid, reason, round((at - peer.auth_checked) * 1000) if peer.auth_checked > float('-inf') else -1, count)
+        peer.cmd_drop_log = (at, 0)
+
     def note_audit(self, rid, body):
         if (isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid)
                 and body['op'] not in self.audit.RESERVED):
@@ -1722,11 +1742,13 @@ class Realtime:
                                 if body['t'] == 'cmd':
                                     # Still dropped, now visible: note_audit groups (robot, code) to the first
                                     # record plus a count summary at most once a second.
-                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {
-                                        'reason': 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'}})
+                                    reason = 'OWNER_UNCERTAIN' if self.owner_uncertain else 'AUTH_STALE'
+                                    self.note_audit(rid, {'op': 'CMD_DROPPED', 'data': {'reason': reason}})
+                                    self.log_cmd_dropped(rid, peer, reason)
                                 continue
                         if body['t'] == 'cmd':
                             body['t_server'] = now().isoformat().replace('+00:00', 'Z')
+                            self.log_cmd_gap(rid, peer, body['axes'])
                             self.manual_input(peer, body['axes'])
                         elif body['t'] in ('stop', 'lease'):
                             peer.server_drive_axes = (0, 0, 0)
