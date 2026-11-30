@@ -539,7 +539,8 @@ describe('서버 경유 카메라·라이다', () => {
     expect(held()).toBeNull();
     tick(2100);   // 2 s 넘게 새 프레임 없음 → 마지막 그림을 흐리게 남기고 «마지막 그림 · N초 전» + 까닭(RB-FEED-HOLD-LAST)
     expect(cam().tagName).toBe('IMG'); expect(cam().getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
-    expect(held()).toBe('late 2초 전 그림');   // 옛 기대: 그림 위 «마지막 그림 · 2초 전» + «2초 넘게»
+    expect(held()).toBeNull();   // 2.1 초는 아직 받는 중(느린 판 허용 LATE_MS 3 초 · app-lx 13:31)
+    tick(1000); expect(held()).toBe('late 3초 전 그림');   // 옛 기대: 2.1 초에 그림 위 «마지막 그림 · 2초 전» + «2초 넘게»
     act(() => { rgb.recv(video({ seq: 2 })); });
     expect(cam().tagName).toBe('IMG'); expect(held()).toBeNull();   // 다시 받으면 표시 없이 새 그림
     act(() => { rgb.recv({ t: 'media.status', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, reason: 'No fresh source sample within 1 second' }); });
@@ -1161,11 +1162,28 @@ describe('서버 경유 뎁스', () => {
     expect(pic().tagName).toBe('IMG'); expect($('[data-sd-depth-legend]')).not.toBeNull();
     // 팀장 11/30 13:02: 영상 위 멈춤 글 없음(옛 기대 W58: 그림 위 «깊이 영상이 잠시 멈췄습니다 · 2초 전 그림» · 그 전: «마지막 그림 · 2초 전» + 까닭 줄)
     expect($('[data-sd-full] [data-feed-held]')).toBeNull(); expect($('[data-sd-full]')!.textContent).not.toContain('멈췄습니다');
-    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('2초 전 그림');
+    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('');   // 2.1 초는 아직 받는 중 · 흐림 없음
+    tick(1000);
+    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
     expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('0.55');   // 흐리게만
     act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» = 회색 점 · 글은 같은 한 줄
-    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('2초 전 그림');
+    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
     expect(document.body.textContent).not.toContain('No fresh source sample');
+  });
+
+  it('실기 깊이 0.5 장/초(app-lx 13:31 · 2 초마다 한 판): 판 사이에 점이 초록 그대로 · 흐림 · 깜박임 없음 · 판마다 새 그림, 멈추면 3 초 뒤 노랑 · 10 초 뒤 회색', () => {
+    mount('u-park'); serve('r7'); click(row('Go2-7')); view(); ch('depth');
+    const d = mediaSock('depth'); act(() => { d.open(); });
+    const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!, frame = () => $('[data-sd-full] .dv-depth-frame');
+    for (let k = 1; k <= 6; k++) {
+      act(() => { d.recv(depth({ seq: k, jpeg: `F${k}`, width: 160, height: 120 })); });
+      expect(pic().getAttribute('src')).toBe(`data:image/jpeg;base64,F${k}`);
+      for (const step of [500, 500, 500, 499]) { tick(step); expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(frame()!.style.opacity).toBe(''); expect(pic().tagName).toBe('IMG'); }
+      tick(1);
+    }
+    tick(1100); expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(frame()!.style.opacity).toBe('0.55');   // 마지막 판 뒤 3.1 초
+    tick(7000); expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('10초 전 그림');   // 10.1 초
+    expect(pic().tagName).toBe('IMG');   // 마지막 그림은 그대로
   });
 
   it('로봇 관측 칸에 «뎁스» 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 «뎁스 카메라 신호 없음»', () => {

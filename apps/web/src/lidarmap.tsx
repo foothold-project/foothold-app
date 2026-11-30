@@ -23,7 +23,7 @@ const LUT = Uint32Array.from({ length: N }, (_, i) => { const [r, g, b] = rgbOf(
  *  ppm = 위에서 본 그림 축척(화면 px / m) 고정 · 현장 판 위에 겹칠 때 판과 같은 축척(폰 작은 지도 · onBoard · W31) */
 export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false, ppm }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean; ppm?: number }) {
   const [mode, setMode] = useState<'3d' | 'box' | 'top'>(start), [no3d, setNo3d] = useState(false), is3d = mode !== 'top' && !no3d;
-  return <div style={{ position: 'absolute', inset: 0, opacity: empty && feed.n ? 0.55 : undefined }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
+  return <div style={{ position: 'absolute', inset: 0, opacity: feed.n && feedTone(feed) !== 'live' ? 0.55 : undefined }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
     {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} views={false} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} ppm={ppm} />}
     {!small && !bare && <div className="fh-row" style={{ position: 'absolute', left: 8, top: 8, flexWrap: 'wrap' }}>
       {!no3d && <div className="fh-row" role="group" aria-label="보기">{(pick ? ['3d', 'box', 'top'] as const : ['3d', 'top'] as const).map((m) =>

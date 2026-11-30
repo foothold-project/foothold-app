@@ -194,8 +194,9 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
     // 팀장 11/30 13:02: 그림 위 글 없이 보기 단추 옆 노란 점 + 마우스 올림 한 줄(옛 기대: 그림 위 «2초 넘게 새 자료가 없습니다»)
     expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
-    const dot = box.querySelector('.u1-views [aria-pressed="true"] [data-feed-dot]')!;
-    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('data-tip')).toBe('2초 전 그림');
+    const dot = () => box.querySelector('.u1-views [aria-pressed="true"] [data-feed-dot]')!;
+    expect(dot().getAttribute('data-feed-dot')).toBe('live');   // 느린 판(0.5 장/초)도 3 초까지는 받는 중(LATE_MS · app-lx 13:31)
+    expect($('.dv-stage img[data-sd-cam]').style.opacity).toBe('');   // 흐림도 점이 노랑 · 회색일 때만(노랑 3 초 · 회색은 아래 상태 연결 끊김 판정 뒤라 여기서는 보지 않음)
   });
   it('서버 경유 조종이 아닌 실기도 보기 영상 연결은 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
     mount(true, 'u-kim', '#/drive', ROBOTS);

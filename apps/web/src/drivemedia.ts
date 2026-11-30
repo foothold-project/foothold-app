@@ -235,9 +235,13 @@ export const DEPTH_PAUSED = '깊이 영상이 잠시 멈췄습니다';
 const NO_FRESH = reasonText('No fresh source sample within 1 second');
 /** 보기 단추 옆 작은 점 색(팀장 11/30 13:02): live = 받는 중(초록) · late = 연결은 있고 새 판이 늦음(노랑) · off = 끊김 · 아직 없음(회색) */
 export type FeedTone = 'live' | 'late' | 'off';
+/** 점 · 흐림 문턱(app-lx 13:31 실기 깊이 0.54 장/초 · 라이다 1.95 Hz): 판 사이가 2 초 가까워도 깜박이지 않게 마지막 판에서 3 초까지 받는 중,
+ *  10 초까지 늦음, 그 뒤 끊김. 연결이 닫히거나 로봇이 «새 자료 없음» 을 알리면(state 가 live 아님) 바로 끊김. 주기 · 크기(160 × 120 · 320 × 240 · 10 장/초)에 매이지 않음 */
+export const LATE_MS = 3000, OFF_MS = 10_000;
 export function feedTone(f: Feed, at = performance.now()): FeedTone {
-  const why = whyNot(f, at);
-  return why == null ? 'live' : f.state === 'live' && hasPicture(f) ? 'late' : 'off';
+  if (f.state !== 'live' || !hasPicture(f)) return 'off';
+  const age = at - f.at;
+  return age <= LATE_MS ? 'live' : age <= OFF_MS ? 'late' : 'off';
 }
 /** 점에 마우스를 올리면 나오는 한 줄: 받는 중 · «3초 전 그림» · 그림이 없으면 빈 칸 글(한국어만) */
 export function feedTip(f: Feed, ch: DriveCh, at = performance.now()) {

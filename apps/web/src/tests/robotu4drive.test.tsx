@@ -460,10 +460,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     act(() => lid.open());
     act(() => { lid.recv({ t: 'media.points', version: 'media/1', channel: 'lidar', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'l1', encoding: 'xyz_f32le', frame: 'odom', map_version_id: null,
       pose: { x: 0, y: 0, z: 0, yaw: 0 }, count: 2, byte_length: 24, truncated: false }); lid.onmessage?.({ data: new Float32Array([1, 2, 0.5, -1, 0, 0]).buffer } as never); });
-    tick(2100);
+    tick(3100);   // 3 초(LATE_MS) 넘게 새 판 없음(옛: 2.1 초)
     expect($('.views [data-feed-held]')).toBeNull();   // 옛 기대: 큰 칸 안 «마지막 그림 · 2초 전»
     const dot = $('.vsel [data-view="lidar"] [data-feed-dot]')!;
-    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('data-tip')).toBe('2초 전 그림');
+    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('data-tip')).toBe('3초 전 그림');
     expect(($('[data-u4-big="lidar"] [data-lidar-map]') as HTMLElement).style.opacity).toBe('0.55');
     expect(FakeWS.all.some((s) => /drive-media\/slam/.test(s.url))).toBe(false);
   });

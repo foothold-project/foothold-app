@@ -311,6 +311,6 @@
 @media (orientation:portrait){
 .u1d .u1-m3 .toast{left:auto;right:12px;bottom:auto;top:222px}
 }
-/* W69 폰 깊이: 작은 칸(앞 거리 · 보기 고르기 · 범례)은 오른쪽 가운데 아래(아래 동작 단추 줄 · 위 가운데 정지 카드와 겹치지 않게 · 자리는 사진으로 잼).
+/* W69 폰 깊이: 작은 칸(앞 거리 · 보기 고르기 · 범례)은 왼쪽 라이다 작은 지도 아래(오른쪽 단추 줄 · 아래 동작 줄 · 위 가운데 정지 카드와 겹치지 않게 · 844 · 740 · 915 사진으로 잼).
    멈춤 글은 없앰(보기 단추 옆 점 · 팀장 13:02). 옛 판(W58): 범례 위 가운데 · 멈춤 글 그 아래 */
-.fh.phone .dv-depth-hud{top:50%;bottom:auto;transform:translateY(-50%)}
+.fh.phone .dv-depth-hud{left:12px;right:auto;top:172px;bottom:auto;align-items:flex-start}

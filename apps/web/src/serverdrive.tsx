@@ -15,7 +15,7 @@ import { DEPTH_GRADIENT, depthField, depthM, nearest, paint } from './depthcolor
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
-import { DEPTH_HINT, depthFeedText, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
+import { DEPTH_HINT, depthFeedText, feedTone, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
@@ -684,7 +684,7 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
  *  끊김 · 늦음은 그림 위 글 없이 보기 단추 옆 작은 점(FeedDot · 팀장 11/30 13:02). 옛 판: 그림 위 «마지막 그림 · N초 전» + 까닭 줄(HeldTag)
  *  look·go2 = 3D 점/상자·Go2 관절각(RB-UNITREE-LOOK-FIX). under = 깊이 겹쳐 보기 밑 앞 카메라 그림(W69). 11-25 RB-SLAM-WEB2: «로봇 지도»(Unitree 내장 지도) 고르기는 없앰 — 지도는 지도 탭 «지도 만들기» */
 export function DriveView({ f, ch, big, look, go2, under }: { f: DriveFeed; ch: DriveCh; big: boolean; look?: Look; go2?: Pose; under?: string }) {
-  const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held ? 0.55 : undefined;
+  const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held && feedTone(f) !== 'live' ? 0.55 : undefined;   // 흐림은 점이 노랑 · 회색일 때만(느린 판 사이 깜박임 없음 · LATE_MS)
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
   if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
     : <DepthPic src={f.img} range={f.range} under={under} held={!!held} dim={dim} />;
