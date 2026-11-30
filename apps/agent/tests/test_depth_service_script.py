@@ -16,6 +16,7 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[1] / 'installer' / 'policy-runner' / 'depth.sh'
 UNIT = SCRIPT.with_name('foothold-depth.service')
 BRIDGE_DROPIN = SCRIPT.parent / 'foothold-depth-bridge.service.d' / 'zz-follow-depth.conf'
+DEPTH_DROPIN = SCRIPT.parent / 'foothold-depth.service.d' / 'zz-want-bridge.conf'
 
 
 def fake_bin(tmp, cam_ignores_int_s, device_flag, launch_ignores_int=False):
@@ -171,3 +172,13 @@ def test_depth_bridge_follows_depth_service():
     assert 'foothold-depth.service' in bound, keys
     assert 'foothold-depth.service' in keys.get(('Unit', 'After'), []), keys
     assert BRIDGE_DROPIN.parent.name == 'foothold-depth-bridge.service.d'
+
+
+def test_depth_start_pulls_bridge_in():
+    """stop 뒤 start 로 깊이 서비스만 켜도 다리가 따라 켜지게 (PartOf 는 멈춤 · 재시작만 따라감 · reviewer 11/30 14:17).
+    깊이 본 단위는 그대로 두고 drop-in 으로 Wants. 다리는 After 로 깊이 뒤에 뜬다."""
+    keys = unit_keys(DEPTH_DROPIN)
+    assert 'foothold-depth-bridge.service' in keys.get(('Unit', 'Wants'), []), keys
+    assert DEPTH_DROPIN.parent.name == 'foothold-depth.service.d'
+    assert 'foothold-depth.service' in unit_keys(BRIDGE_DROPIN).get(('Unit', 'After'), [])
+    assert 'Wants=' not in UNIT.read_text()
