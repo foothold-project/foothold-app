@@ -60,3 +60,79 @@ def test_rejects_incomplete_oversize_and_future_records(tmp_path):
     for raw in (b"short", b"x" * 65537, (now + 1).to_bytes(8, "little") + b"invalid"):
         path.write_bytes(raw)
         assert read_preview(path, now) is None
+
+
+def _write_times(writer, path, seconds, shape=(120, 160), rate=30):
+    """Offer frames at the D435i rate and record each new preview generation."""
+    from foothold_agent.depth.preview import STAMP
+    raster = np.full(shape, 1500, np.uint16)
+    seen, last = [], None
+    start = time.monotonic()
+    due = start
+    while time.monotonic() - start < seconds:
+        if time.monotonic() >= due:
+            writer.offer(time.monotonic_ns(), raster)
+            due += 1 / rate
+        try:
+            stamp = STAMP.unpack(path.read_bytes()[:STAMP.size])[0]
+        except (FileNotFoundError, Exception):
+            stamp = last
+        if stamp != last:
+            seen.append(time.monotonic())
+            last = stamp
+        time.sleep(.002)
+    return [b - a for a, b in zip(seen, seen[1:])]
+
+
+@pytest.mark.parametrize("shape", [(120, 160), (480, 848)])
+def test_thirty_hz_offers_write_close_to_five_hz(tmp_path, shape):
+    # 11/30 field: the preview file changed only every ~2 s. A 30 Hz camera grid
+    # must not stretch the 200 ms period to 233 ms either (one frame of jitter).
+    pytest.importorskip("cv2")
+    from foothold_agent.depth.preview import PreviewWriter
+    path = tmp_path / "depth.preview"
+    writer = PreviewWriter(path)
+    try:
+        gaps = _write_times(writer, path, 2.2, shape)
+    finally:
+        writer.close()
+    gaps.sort()
+    assert len(gaps) >= 9
+    assert .18 <= gaps[len(gaps) // 2] <= .21
+    assert gaps[0] >= .18  # never faster than the relay's depth spacing
+
+
+def test_writer_reports_offers_and_stage_costs_at_warning(tmp_path, caplog, monkeypatch):
+    pytest.importorskip("cv2")
+    import logging
+    from foothold_agent.depth import preview
+    monkeypatch.setattr(preview, "REPORT_SECONDS", .3)
+    path = tmp_path / "depth.preview"
+    writer = preview.PreviewWriter(path)
+    with caplog.at_level(logging.WARNING, "foothold_agent.depth.preview"):
+        try:
+            _write_times(writer, path, 1.)
+        finally:
+            writer.close()
+            writer.worker.join(1)
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("D435i preview offers=")]
+    assert lines and all(r.levelno == logging.WARNING for r in caplog.records)
+    assert "written=" in lines[0] and "lag_ms_max=" in lines[0] and "encode_ms_max=" in lines[0]
+
+
+@pytest.mark.parametrize("rate", [30, 20, 15])
+def test_period_gate_keeps_five_hz_on_a_jittered_camera_grid(tmp_path, rate):
+    # Deterministic: the gate reads only the bridge's arrival stamps (3 s, +-2 ms jitter).
+    from types import SimpleNamespace
+    from foothold_agent.depth import preview
+    writer = preview.PreviewWriter(tmp_path / "depth.preview")
+    writer.close()
+    writer.worker.join(1)
+    accepted = []
+    writer.pending = SimpleNamespace(append=accepted.append)
+    raster = np.zeros((480, 848), np.uint16)
+    for index in range(3 * rate):
+        writer.offer(10**12 + round(index * 1e9 / rate) + (index % 3 - 1) * 2_000_000, raster)
+    stamps = [stamp for stamp, _ in accepted]
+    assert len(stamps) == 15 and writer.offers == 3 * rate
+    assert min(b - a for a, b in zip(stamps, stamps[1:])) >= preview.PERIOD_NS - preview.JITTER_NS

@@ -7,6 +7,7 @@ import stat
 import struct
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from .convert import colour_jpeg
@@ -14,6 +15,10 @@ from .convert import colour_jpeg
 WIDTH, HEIGHT = 160, 120
 LOW, HIGH = .2, 5.
 PERIOD_NS = 200_000_000
+# A 30 Hz camera delivers about every 33.3 ms, so the sixth frame can land a hair
+# before 200 ms and the period becomes 233 ms (4.3 Hz). Accept that frame.
+JITTER_NS = 15_000_000
+REPORT_SECONDS = 30.
 MAX_AGE_NS = 1_000_000_000
 MAX_JPEG = 65_536
 STAMP = struct.Struct("<Q")
@@ -61,17 +66,19 @@ class PreviewWriter:
         self.path = Path(path)
         self.next_frame = 0
         self.pending = deque(maxlen=1)
+        self.offers = 0  # one integer add on the bridge's hot path; read only by the report
         self.ready = threading.Event()
         self.closed = threading.Event()
         self.worker = threading.Thread(target=self.run, name="fh-depth-preview", daemon=True)
         self.worker.start()
 
     def offer(self, observed, raster):
+        self.offers += 1
         if observed < self.next_frame:
             return
         import numpy as np
 
-        self.next_frame = observed + PERIOD_NS
+        self.next_frame = observed + PERIOD_NS - JITTER_NS
         height, width = raster.shape
         rows = np.arange(HEIGHT) * height // HEIGHT
         cols = np.arange(WIDTH) * width // WIDTH
@@ -86,23 +93,40 @@ class PreviewWriter:
             LOG.warning("D435i preview needs OpenCV in the bridge Python")
             return
         last_error = None
+        written = errors = 0
+        lag = encode = 0.
+        offers = self.offers
+        report = time.monotonic() + REPORT_SECONDS
         while not self.closed.is_set():
-            self.ready.wait()
+            woke = self.ready.wait(max(0., report - time.monotonic()))
             if self.closed.is_set():
                 break
-            self.ready.clear()
-            try:
-                observed, raster = self.pending.popleft()
-            except IndexError:
-                continue
-            try:
-                write_preview(self.path, observed, raster)
-                last_error = None
-            except Exception as exc:
-                error = type(exc).__name__
-                if error != last_error:
-                    LOG.warning("D435i preview write failed: %s", error)
-                    last_error = error
+            if woke:
+                self.ready.clear()
+                try:
+                    observed, raster = self.pending.popleft()
+                except IndexError:
+                    observed = None
+                if observed is not None:
+                    began = time.monotonic_ns()
+                    try:
+                        write_preview(self.path, observed, raster)
+                        last_error = None
+                        written += 1
+                        lag = max(lag, (began - observed) / 1e6)
+                        encode = max(encode, (time.monotonic_ns() - began) / 1e6)
+                    except Exception as exc:
+                        errors += 1
+                        error = type(exc).__name__
+                        if error != last_error:
+                            LOG.warning("D435i preview write failed: %s", error)
+                            last_error = error
+            if time.monotonic() >= report:
+                # The bridge keeps only WARNING lines; a field log must show where the period went.
+                LOG.warning("D435i preview offers=%d written=%d errors=%d lag_ms_max=%.1f encode_ms_max=%.1f",
+                            self.offers - offers, written, errors, lag, encode)
+                offers, written, errors, lag, encode = self.offers, 0, 0, 0., 0.
+                report = time.monotonic() + REPORT_SECONDS
 
     def close(self):
         self.closed.set()
