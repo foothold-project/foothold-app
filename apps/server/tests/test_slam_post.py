@@ -1404,3 +1404,25 @@ def test_too_large_message_is_built_from_the_limit(tmp_path, monkeypatch):
         J.append_chunk(folder, 'raw_1.db3', 0, b'x')
     assert '20 GB' in str(caught.value)
 
+
+def test_merging_parts_twice_never_touches_the_uploaded_first_part(tmp_path):
+    """Q8: 다시 처리 (link_bag 두 번) 해도 메시지 수가 같고, 올린 첫 조각은 바이트 그대로."""
+    import hashlib
+    import os
+    import sqlite3
+    pytest.importorskip('numpy')
+    from apps.server.fh_server import slam_worker as W
+    raw = tmp_path / 'job' / 'raw'
+    _, total = _split_parts(raw, [0.05] * 20 + [0.31] * 40, 3)
+    first = raw / 'raw_0.db3'
+    before = hashlib.sha256(first.read_bytes()).hexdigest()
+    with sqlite3.connect(first) as con:
+        (own,) = con.execute('SELECT COUNT(*) FROM messages').fetchone()
+    for _ in range(2):
+        out = W.link_bag(raw, tmp_path / 'job' / 'work' / 'bag')
+        with sqlite3.connect(out / 'bag_0.db3') as con:
+            assert con.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == total
+        assert not os.path.samefile(first, out / 'bag_0.db3')
+    assert hashlib.sha256(first.read_bytes()).hexdigest() == before
+    with sqlite3.connect(first) as con:
+        assert con.execute('SELECT COUNT(*) FROM messages').fetchone()[0] == own
