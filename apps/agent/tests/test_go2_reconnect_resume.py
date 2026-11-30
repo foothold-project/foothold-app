@@ -112,6 +112,100 @@ def test_input_gap_then_drop_still_counts_as_unlatched():
     assert not sink.latched and not session.core.latch
 
 
+
+# reviewer 12/01 02:33 C1: 같은 조종권 재연결을 기다리는 안쪽 잠금 중에 lease null 이 빼앗김이 아닌 사유로 오면
+# (연결 쪽 · 넘김 · 늦음 · 화면 닫힘) 0 · 서기로 바뀌고, 다음 lease (같든 다르든) 에서 손 뗌 뒤 막대가 먹는다.
+# 그동안 서버 · 화면에 잠금 (latched=true) 이 한 번도 가지 않는다. 빼앗김이면 지금처럼 잠금으로 알린다.
+
+def reported(session):
+    return session._state()['latched']
+
+
+def _drop_reconnect_then_null(cause):
+    now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    client._emit(session.disconnect())
+    assert session.core.latch and reported(session) is False   # 안쪽 잠금 · 알림 없음
+    now.value += 1.
+    client._emit(session.connect())
+    assert reported(session) is False
+    frame('lease', lease_id=None, holder_type=None, cause=cause)
+    frame('stop', by_user_id=None, stop_ref=1, cause=cause)
+    return now, sink, normal, emergency, session, client, measured, frame
+
+
+@pytest.mark.parametrize('lease', ['fake-lease', 'lease-b'])
+@pytest.mark.parametrize('cause', ['agent_disconnected', 'agent_silent', 'agent_connected', 'lease_release',
+                                   'screen_policy_stale', 'screen_auth_revoked'])
+def test_waiting_reconnect_lease_null_not_taken_stands_and_next_lease_drives(cause, lease):
+    now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
+    seen = [reported(session)]
+    for _ in range(4):
+        settle(now, sink, measured, steps=1)
+        seen.append(reported(session))
+    frame('lease', lease_id=lease, holder_type='USER')
+    for _ in range(8):
+        settle(now, sink, measured, steps=1)
+        seen.append(reported(session))
+    assert seen == [False] * len(seen), (cause, lease, seen)
+    assert not sink.latched and not session.core.latch and not session.operator_stop
+    frame('cmd', seq=10, lease_id=lease, axes=[0., 0., 0.])
+    frame('cmd', seq=11, lease_id=lease, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    call = sink.client.calls[-1]
+    assert call[0] == 'Move' and call[1][0] > 0, call
+
+
+@pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])
+def test_waiting_reconnect_lease_taken_away_reports_latch(cause):
+    now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
+    assert reported(session) is True
+    frame('lease', lease_id='fake-lease', holder_type='USER')
+    settle(now, sink, measured, steps=40)
+    assert reported(session) is True and sink.latched and session.core.latch
+    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+
+
+def test_reconnect_same_lease_other_holder_reports_latch():
+    # reviewer J5: 이어 가기는 「같은 lease 이고 같은 holder」 다. lease 가 같아도 holder 가 다르면 (USER → RUN)
+    # 잠금으로 알린다. link.session 공통 길 (Go2 직접 조종은 RUN holder 를 받지 않고 닫는다).
+    from test_link_session import Harness
+    h = Harness()
+    h.s.disconnect()
+    h.t += 1.
+    h.s.connect()
+    h.lease('lease-a', 'RUN')
+    h.t += 1.
+    h.s.tick()
+    assert h.s.core.latch and h.s._state()['latched'] is True
+
+
+
+def test_reconnect_gate_compares_holder_when_no_handover_lock_came_first():
+    # J5 관문 단위: 위 시험은 holder 가 바뀌면 core.drop 의 잠금이 먼저 후보를 지워 holder 비교 줄까지 가지 않는다.
+    # 서버 프레임으로는 그 줄만 닿는 길이 없어, 조종권이 이미 비어 (drop 없음) 기다림이 살아 있는 상태를 직접 만든다.
+    from test_link_session import Harness
+    h = Harness()
+    h.s.disconnect()
+    h.t += 1.
+    h.s.connect()
+    h.s.core.controller = None   # 꾸밈: 잠금 없이 조종권만 빈 상태
+    h.lease('lease-a', 'RUN')
+    assert h.s._reconnect_unlock_frame() is None and h.s._reconnect_resume is None
+    assert h.s._state()['latched'] is True
+
+def test_reconnect_same_lease_same_holder_resumes_unreported():
+    # J5 의 짝: 같은 lease · 같은 holder 면 잠금으로 알리지 않고 이어 간다 (위 시험이 holder 비교만 가르게).
+    from test_link_session import Harness
+    h = Harness()
+    h.s.disconnect()
+    h.t += 1.
+    h.s.connect()
+    h.lease('lease-a', 'USER')
+    h.t += 1.
+    h.s.tick()
+    assert h.s._state()['latched'] is False
+
 class GatedRig:
     """setup 의 Gate (승인 · NIC · serial) 를 지나는 실제 순서: link_lost → 승인 철회 · 출력 닫힘 → 재연결 →
     새 승인 (approval_replaced) → 새 출력 (잠긴 채) → 같은 lease."""

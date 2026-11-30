@@ -24,6 +24,10 @@ from foothold_agent.safety.core import Core, DEAD, Z, valid_axes, quantize, spee
 LINK_TIMEOUT = 3.0
 RECONNECT_RETRY_S = 0.2
 LOCAL_RECONNECT = '_local_reconnect'   # 내부 풀기 표지: 서버 프레임에서 오면 지운다 (go2_direct.server)
+# 같은 조종권 재연결을 기다리는 중에 와도 빼앗김이 아닌 lease null 이름 (reviewer 12/01 02:33 C1): 서버가 에이전트
+# 연결 쪽으로 거둔 것 · 넘김 · 권한 확인 늦음 · 화면 닫힘.
+RESUME_ANY_CAUSES = (frozenset({'agent_connected', 'agent_disconnected', 'agent_silent'})
+                     | HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES)
 REPORT_INTERVAL = 0.1
 MAX_SEQ = 2**53 - 1
 MAX_BUFFER = 256
@@ -222,9 +226,8 @@ class Session:
                     and self.run["status"] == "RUNNING"
                     and self.now() - self.last_server >= self.link_loss_wait_s):
                 # mai 12/01 02:21 (팀장 규칙: 잠금은 사람 STOP · 빼앗김뿐): 임무를 멈추고 0 으로 서기만, 잠금 없음.
-                # PAUSED 임무는 스스로 이어 가지 않는다 (사람의 resume · 새 조종권만). 입력은 버려 새 손 뗌이 필요
-                self.core._void()
-                self.core.out = Z
+                # PAUSED 임무는 스스로 이어 가지 않는다 (사람의 resume · 새 조종권만). 입력 버림 (새 손 뗌 필요) 은
+                # _pause 의 core._void 하나로 한다 (reviewer 02:33 J2 · J3 · J7: 따로 둔 _void · out=Z 는 겹쳐 뺌).
                 self.core.lock_log.emit("stop", "link_grace_expired")
                 self._pause("LINK_LOSS_TIMEOUT")
                 self._event("LINK_LOSS_TIMEOUT")
@@ -518,7 +521,8 @@ class Session:
         now = self.now()
         reconnected = self._connections > connection
         # mai 12/01 01:36: 끊긴 시간과 관계없이 (5 초 창 없음). 다른 조종권 · 사람 STOP · 다른 잠금만 끝낸다.
-        other_holder = self.lease_confirmed and (self.lease_id != lease or self.holder_type != holder)
+        # lease None: 빼앗김 아닌 null 뒤라 다음 조종권 누구든 이어 간다 (C1)
+        other_holder = lease is not None and self.lease_confirmed and (self.lease_id != lease or self.holder_type != holder)
         if self.core.reconnect_watch is not True or self.operator_stop or other_holder:
             self._forget_reconnect()
             return None
@@ -530,7 +534,8 @@ class Session:
                 or now - self._reconnect_tried < RECONNECT_RETRY_S):
             return None
         self._reconnect_tried = now
-        return {"t": "unlock", "lease_id": lease, "stop_gen": self.core.stop_gen, LOCAL_RECONNECT: True}
+        return {"t": "unlock", "lease_id": self.lease_id if lease is None else lease, "stop_gen": self.core.stop_gen,
+                LOCAL_RECONNECT: True}
 
     def _submit_reconnect_unlock(self, frame):
         return self._unlock(frame, local=True)
@@ -632,6 +637,11 @@ class Session:
             self._event("LEASE_INVALID")
         if invalid or lease is None:
             lease, holder, run_id = None, None, None
+        if lease is None and not invalid and self._reconnect_resume is not None and server_cause(frame) in RESUME_ANY_CAUSES:
+            # reviewer 12/01 02:33 C1: 같은 조종권 재연결을 기다리는 중 빼앗김이 아닌 lease null (연결 쪽 · 넘김 · 늦음 ·
+            # 화면 닫힘) 은 0 · 서기로 바뀐다. 안쪽 잠금은 다음 lease (같든 다르든) 에서 같은 내부 풀기 관문으로 풀리고,
+            # 그동안 잠금으로 알리지 않는다. 빼앗김 · 사람 STOP · 이름 없는 null 은 core.drop 의 잠금이 후보를 지운다.
+            self._reconnect_resume = (None, *self._reconnect_resume[1:3], None)
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
             if self.posture_handler is not None:
