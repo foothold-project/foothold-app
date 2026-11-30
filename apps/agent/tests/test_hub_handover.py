@@ -4,6 +4,8 @@ A person taking control pauses the run and the robot stands; releasing leaves it
 the next schedule start need no unlock. A person's STOP (phone · screen button) is never cleared by a
 schedule start, a resume or a handover, even one that arrived after the RUN lease. Fake Nav2 only.
 """
+import pytest
+
 from test_scenario_run import r, uid, start, pause, resume  # noqa: F401  (fixture reuse)
 from test_run_relay import cloud, free_phone, send_run, wait_moving  # noqa: F401
 from foothold_agent.executor.scenario_run import ServerRelay
@@ -134,6 +136,30 @@ def test_phone_stop_after_the_run_lease_is_never_cleared_by_the_server(cloud):
     r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': stop_gen, 'user_id': r.user})
     assert latched(r)
 
+
+
+# 폰 허브 길 (Observer, 실기): 서버가 화면 스냅샷이 늦어 조종권을 거둘 때 (mai 12/01 02:01 · reviewer S3).
+# 사람이 가져간 것 (담당 변경 · 삭제) 은 서버가 robot_changed 로 보내고 잠근다. 늦음은 screen_policy_stale 로
+# 오고 서기만 한다. 실기 허브는 서버 relay 가 허브를 쥐지 않으므로 STOP 프레임이 갈래를 정한다.
+
+def real_hub(r):
+    r.hub.simulation = r.hub.session.core.simulation = False  # the Hub sets both from one value at start
+    assert not latched(r)
+
+
+def test_real_hub_owner_change_revoke_latches(cloud):
+    r = cloud
+    real_hub(r)
+    server_handover(r, 'robot_changed', 1)
+    assert latched(r)
+
+
+@pytest.mark.parametrize('cause', ['screen_policy_stale', 'agent_policy_stale'])
+def test_real_hub_stale_revoke_only_stands(cloud, cause):
+    r = cloud
+    real_hub(r)
+    server_handover(r, cause, 1)
+    assert not latched(r) and r.observer._state()['stop_ref'] == 1
 
 def test_a_fault_stands_a_simulation_robot_without_a_latch(r):
     start(r)
