@@ -1,0 +1,107 @@
+{
+  "$id": "fh-app/1/MissionHandoverStatus",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET /robots/{robot_id}/mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는다. 권한은 POST\n와 같다 (403 HANDOVER_FORBIDDEN). PENDING: 받는 로봇이 아직 시작 중. DONE: 받는 로봇이 시작했고 return_code 는 사건과 같다\n(null = 넘긴 로봇에 return 을 보냄). FAILED: reason 은 받는 로봇의 시작 거절 코드. 서버는 끝난 넘기기를 10 분 동안만\n둔다. 모르는 id · 서버 재시작 · 10 분 지남 · 다른 로봇 길이면 404 HANDOVER_UNKNOWN: 웹은 「결과 모름」 으로 읽고\n조종권을 놓지 않는다.",
+  "properties": {
+    "from_robot_id": {
+      "format": "uuid",
+      "title": "From Robot Id",
+      "type": "string"
+    },
+    "from_run_id": {
+      "format": "uuid",
+      "title": "From Run Id",
+      "type": "string"
+    },
+    "handover_id": {
+      "format": "uuid",
+      "title": "Handover Id",
+      "type": "string"
+    },
+    "points": {
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Points",
+      "type": "integer"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Reason"
+    },
+    "return_code": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Return Code"
+    },
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "scenario_name": {
+      "title": "Scenario Name",
+      "type": "string"
+    },
+    "scenario_version": {
+      "minimum": 1,
+      "title": "Scenario Version",
+      "type": "integer"
+    },
+    "start_idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Start Idx",
+      "type": "integer"
+    },
+    "state": {
+      "enum": [
+        "PENDING",
+        "DONE",
+        "FAILED"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "to_robot_id": {
+      "format": "uuid",
+      "title": "To Robot Id",
+      "type": "string"
+    },
+    "to_run_id": {
+      "format": "uuid",
+      "title": "To Run Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "handover_id",
+    "from_robot_id",
+    "to_robot_id",
+    "from_run_id",
+    "to_run_id",
+    "scenario_id",
+    "scenario_version",
+    "scenario_name",
+    "start_idx",
+    "points",
+    "state",
+    "return_code",
+    "reason"
+  ],
+  "title": "MissionHandoverStatus",
+  "type": "object"
+}

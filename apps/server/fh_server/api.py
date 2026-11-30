@@ -1205,6 +1205,8 @@ def create_app(settings: Settings | None = None):
     from . import scheduler
     app.state.scheduler = scheduler.Scheduler(app.state.realtime, factory, settings.org_id,
                                               real_enabled=settings.schedule_real_robots)
+    from . import handover
+    handover.install(app, DB, Identity, fail)
     from . import mapping
     mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization)
     trash.install(app, DB, Identity, fail, authorize, event)

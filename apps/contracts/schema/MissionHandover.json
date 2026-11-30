@@ -1,0 +1,73 @@
+{
+  "$id": "fh-app/1/MissionHandover",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는\nRUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.\nRUN_HANDOVER · RUN_HANDOVER_RECEIVED data 에는 return_code 도 있다: null = 넘긴 로봇에 return 을 보냄,\n아니면 보내지 못한 까닭 (LEASE_MISMATCH · RUN_MOVING 등, 그 사이 사람이 조종권을 놓았거나 움직임).",
+  "properties": {
+    "from_robot_id": {
+      "format": "uuid",
+      "title": "From Robot Id",
+      "type": "string"
+    },
+    "from_run_id": {
+      "format": "uuid",
+      "title": "From Run Id",
+      "type": "string"
+    },
+    "handover_id": {
+      "format": "uuid",
+      "title": "Handover Id",
+      "type": "string"
+    },
+    "points": {
+      "maximum": 200,
+      "minimum": 1,
+      "title": "Points",
+      "type": "integer"
+    },
+    "scenario_id": {
+      "format": "uuid",
+      "title": "Scenario Id",
+      "type": "string"
+    },
+    "scenario_name": {
+      "title": "Scenario Name",
+      "type": "string"
+    },
+    "scenario_version": {
+      "minimum": 1,
+      "title": "Scenario Version",
+      "type": "integer"
+    },
+    "start_idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Start Idx",
+      "type": "integer"
+    },
+    "to_robot_id": {
+      "format": "uuid",
+      "title": "To Robot Id",
+      "type": "string"
+    },
+    "to_run_id": {
+      "format": "uuid",
+      "title": "To Run Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "handover_id",
+    "from_robot_id",
+    "to_robot_id",
+    "from_run_id",
+    "to_run_id",
+    "scenario_id",
+    "scenario_version",
+    "scenario_name",
+    "start_idx",
+    "points"
+  ],
+  "title": "MissionHandover",
+  "type": "object"
+}

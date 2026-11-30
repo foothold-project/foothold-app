@@ -2346,6 +2346,7 @@ class AgentGait(Contract):
 
 class AgentRunStart(Contract):
     """ScreenRunStart 를 서버가 확인한 뒤 넘긴 꼴. user_id 는 서버가 인증한 요청자."""
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from"))
     t: Literal['run.start'] = 'run.start'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -2357,6 +2358,9 @@ class AgentRunStart(Contract):
     floor_id: UUID
     map_version_id: UUID
     assignment_id: UUID
+    # 임무 넘기기 (팀장 21:32): 서버가 넘겨받는 로봇에 보낼 때만. 이 지점 (0 부터) 부터 시작하고, 그 앞 지점은
+    # RUN_WAYPOINT_SKIPPED reason HANDOVER 로 남긴다. 지점 수 이상이면 에이전트가 PLAN_UNAVAILABLE 로 끝낸다.
+    start_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
 
 
 class AgentRunControl(Contract):
@@ -3476,7 +3480,9 @@ class RunWaypointRevisited(Contract):
 class RunWaypointSkipped(Contract):
     """재개가 건너뛴 지점 (팀장 11/28 19:24). MANUAL_CONTROL: 사람이 조종하는 동안 그 지점의 도착 조건
     (같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.
-    pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다."""
+    pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다.
+    OPERATOR_RETURN: 충전 자리로 (return) 가 남은 지점을 건너뜀. HANDOVER: 임무 넘기기로 받은 실행이 start_from 앞
+    지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함)."""
     run_id: UUID
     idx: int = Field(ge=0, le=199, strict=True)
     waypoint_ref: str | None = Field(min_length=1, max_length=128)
@@ -3485,7 +3491,7 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN']
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence
@@ -4747,6 +4753,58 @@ class PairingOfferClaim(Contract):
         if any(int(part) > 0xFFFFFFFF for part in self.robot_serial.split('-')):
             raise ValueError('serial components must be uint32')
         return self
+
+
+# 임무 넘기기 (팀장 21:32 승인): 조종 끝내기의 셋째 고름. 지금 조종권을 쥔 화면이 남은 지점을 다른 로봇에 넘긴다.
+# 받는 로봇: 연결됨 · 대기 (조종 · 요청 · 임무 · 잠김 · 안전 정지 없음) · 배터리 HANDOVER_MIN_BATTERY % 초과 ·
+#   지금 위치가 임무의 층 · 지도 판과 같음. 받는 로봇은 예약 실행과 같은 RUN 조종권 길로 같은 시나리오 판을
+#   start_from 부터 시작한다. 시작이 확인되면 서버가 넘긴 로봇에 run.control return (충전 자리로) 을 보낸다.
+#   그 사건 (RUN_HANDOVER) 이 화면에 오면 화면은 return 때와 같이 lease.release 를 보낸다.
+# 사진 자리 (실행 · 지점 · 단계에 하나) 는 받는 쪽이 새 실행이라 걸리지 않는다.
+HANDOVER_MIN_BATTERY = 30
+HandoverRejectCode = Literal['HANDOVER_SELF', 'HANDOVER_FORBIDDEN', 'HANDOVER_NOT_CONTROLLER', 'HANDOVER_NO_MISSION',
+                             'HANDOVER_TARGET_OFFLINE', 'HANDOVER_TARGET_BUSY', 'HANDOVER_TARGET_BATTERY',
+                             'HANDOVER_TARGET_MAP']
+
+
+class MissionHandoverRequest(Contract):
+    """POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).
+    거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·
+    409 HANDOVER_NOT_CONTROLLER · 409 HANDOVER_NO_MISSION (돌고 있는 임무 · 남은 지점 없음, 여러 층 임무,
+    detail.reason HANDOVER_PENDING: 이 로봇의 넘기기가 이미 진행 중) ·
+    409 HANDOVER_TARGET_OFFLINE · 409 HANDOVER_TARGET_BUSY (detail.reason: LEASE_HELD · RUN_ACTIVE · STOP_LATCHED ·
+    SAFETY_STOP · REAL_ROBOT_DISABLED) · 409 HANDOVER_TARGET_BATTERY (detail.battery_pct, 모름이면 null) ·
+    409 HANDOVER_TARGET_MAP (지금 층 · 지도 판이 다르거나 모름). 넘긴 로봇의 return 관문 (RUN_MOVING 등) 은 그 코드 그대로."""
+    to_robot_id: UUID
+    lease_id: UUID
+
+
+class MissionHandover(Contract):
+    """202 본문이자 사건 RUN_HANDOVER (넘긴 로봇) · RUN_HANDOVER_RECEIVED (받은 로봇) 의 data. 실패는
+    RUN_HANDOVER_FAILED (넘긴 로봇) data 에 이것과 reason (받는 로봇의 시작 거절 코드). points: 넘긴 지점 수.
+    RUN_HANDOVER · RUN_HANDOVER_RECEIVED data 에는 return_code 도 있다: null = 넘긴 로봇에 return 을 보냄,
+    아니면 보내지 못한 까닭 (LEASE_MISMATCH · RUN_MOVING 등, 그 사이 사람이 조종권을 놓았거나 움직임)."""
+    handover_id: UUID
+    from_robot_id: UUID
+    to_robot_id: UUID
+    from_run_id: UUID
+    to_run_id: UUID
+    scenario_id: UUID
+    scenario_version: int = Field(ge=1)
+    scenario_name: str
+    start_idx: int = Field(ge=0, le=199)
+    points: int = Field(ge=1, le=200)
+
+
+class MissionHandoverStatus(MissionHandover):
+    """GET /robots/{robot_id}/mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는다. 권한은 POST
+    와 같다 (403 HANDOVER_FORBIDDEN). PENDING: 받는 로봇이 아직 시작 중. DONE: 받는 로봇이 시작했고 return_code 는 사건과 같다
+    (null = 넘긴 로봇에 return 을 보냄). FAILED: reason 은 받는 로봇의 시작 거절 코드. 서버는 끝난 넘기기를 10 분 동안만
+    둔다. 모르는 id · 서버 재시작 · 10 분 지남 · 다른 로봇 길이면 404 HANDOVER_UNKNOWN: 웹은 「결과 모름」 으로 읽고
+    조종권을 놓지 않는다."""
+    state: Literal['PENDING', 'DONE', 'FAILED']
+    return_code: str | None
+    reason: str | None
 
 
 class PairingOfferSend(Contract):
