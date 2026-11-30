@@ -6,7 +6,7 @@ import type { Robot, User } from '../fake';
 import { GAIT_NOTE } from '../gait';
 import { floorName, Note, type Msg, type Place } from './maps';
 import { usePlanEdit } from './missions';
-import { Guess, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
+import { GAIT_MEASURED, Guess, hm, hourOf, mins, MODES, roughEst, taskSeconds, type Plan } from './missiontab';
 import { IC, Ic, Why, dist } from './missionsu6';
 import { blockOf, EditMap, ListPane, MapSteps, NodePane, useDraftRoute, type Look } from './missionsu6edit';
 import { RouteStage } from './missionsu6';
@@ -135,7 +135,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
   const mine = robots.find((r) => r.id === p.rid);   // 시안 첫 줄: 고른 로봇 · 이 임무(예상 끝까지)
   // 서버 예상이 없을 때(로봇 안 고름): 같은 표로 셈한 «약» 값. 걷기 모드를 안 골랐으면 고를 수 있는 셋(Classic · Sport · START)의 범위
   // 로봇을 골랐으면 서버 예상(POST /estimates)을 기다린다(받는 중 · 오류는 까닭 줄)
-  const rough = !e && !mine && L != null && task != null ? (p.gait ? [p.gait] : (['classic', 'sport', 'start'] as const)).map((g) => roughEst(L, task, g, p.start)) : null;
+  const rough = GAIT_MEASURED && !e && !mine && L != null && task != null ? (p.gait ? [p.gait] : (['classic', 'sport', 'start'] as const)).map((g) => roughEst(L, task, g, p.start)) : null;
   const span = (l: number[], show: (n: number) => string) => { const x = Math.min(...l), y = Math.max(...l); return show(x) === show(y) ? show(x) : `${show(x)}~${show(y)}`; };
   const rWalk = rough && span(rough.map((r) => r.walk_s), (s) => String(mins(s))), rEta = rough && span(rough.map((r) => Date.parse(r.eta)), (t) => hm(new Date(t).toISOString()));
   const ranged = !!rough && rough.length > 1, big = { fontSize: ranged ? '18px' : '22px' };
@@ -154,6 +154,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
         : <><b className="num" style={{ fontSize: '22px' }} data-plan-bat>없음</b>{!e && !mine && <div className="lab" style={{ fontSize: '12px', marginTop: '2px' }} data-plan-bat-why>로봇 고르지 않음</div>}</>}</div>
     </div>
     {!e && <Why data-plan-why>{mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : L == null ? '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.' : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
+      : !GAIT_MEASURED ? '로봇을 고르면 서버 예상이 나옵니다 · 걷기 모드별 속도는 아직 재는 중이라 표 값으로 셈하지 않습니다.'
       : ranged ? '로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.' : '로봇을 고르기 전이라 재지 않은 표 값으로 셈한 값입니다.'}</Why>}
     <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
       <div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '800', color: '#4c9bff' }}><Ic d={IC.play} />모의 실행 전</div>

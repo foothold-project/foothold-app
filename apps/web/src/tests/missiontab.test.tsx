@@ -9,7 +9,7 @@ import { App } from '../App';
 import { en, setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
-import { GAIT_TABLE, keptMission, roughEst, taskSeconds } from '../screens/missiontab';
+import { GAIT_MEASURED, GAIT_TABLE, keptMission, roughEst, taskSeconds } from '../screens/missiontab';
 import u6AppCss from '../screens/missionsu6.app.css?raw';
 import u6Css from '../screens/missionsu6.css?raw';
 import pcPvCss from '../proto/pc.pv.css?raw';
@@ -544,7 +544,8 @@ describe('임무 탭(W2)', () => {
     await click($('[data-new-mission]'));
     const gaits = $$('[data-setup-gait]');
     expect(gaits.length).toBe(3);
-    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')!.textContent).toMatch(/^1 km 에 약 \d+ 분$/); expect(g.textContent).toContain('예상 시간'); }
+    // 팀장 11/30 11:43: 재지 않은 걷기 모드 예상 시간은 잰 값이 올 때까지 숨김(GAIT_MEASURED false)
+    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')).toBeNull(); expect(g.textContent).not.toContain('예상 시간'); }
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
     await click($('[data-setup-make]')); await flush();
     expect($('[aria-label="임무 편집"]')).toBeTruthy();
@@ -553,12 +554,11 @@ describe('임무 탭(W2)', () => {
     await click($('[data-edit-mission]')); await flush();
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
   });
-  it('W16 u6_2: 새 임무 걷기 모드마다 1 km 를 서버 표 속도로 걸은 약 시간(Classic 0.4 · Sport 0.8 · START 0.5 m/s) · 「미확인」 없음', async () => {
+  it('W16 u6_2 → 팀장 11:43: 새 임무 걷기 모드 카드의 재지 않은 표 예상 시간은 숨김 (GAIT_MEASURED false · 잰 값이 오면 true)', async () => {
+    expect(GAIT_MEASURED).toBe(false);
     await mount('#/missions');
     await click($('[data-new-mission]'));
-    const est = (g: string) => $(`[data-setup-gait="${g}"] [data-setup-est]`)!.textContent;
-    expect([est('classic'), est('sport'), est('start')]).toEqual(['1 km 에 약 42 분', '1 km 에 약 21 분', '1 km 에 약 33 분']);
-    expect($('[data-setup-gait="start"] [data-setup-why]')!.textContent).toBe('경로가 아직 없어 1 km 기준');
+    for (const g of ['classic', 'sport', 'start']) { expect($(`[data-setup-gait="${g}"]`)).toBeTruthy(); expect($(`[data-setup-gait="${g}"] [data-setup-est]`)).toBeNull(); expect($(`[data-setup-gait="${g}"] [data-setup-why]`)).toBeNull(); }
     expect(en('1 km 에 약')).toBe('Per 1 km, about'); expect(en('경로가 아직 없어 1 km 기준')).toBe('No route yet · per 1 km');
   });
   it('W16 u6_3 ~ u6_5: 로봇을 안 고른 편집기 이 임무 칸 = 미리 확인 길이 · 걷기 모드별 약 범위 · 예상 끝 범위, 배터리는 「없음」 + 까닭', async () => {
@@ -567,14 +567,12 @@ describe('임무 탭(W2)', () => {
     await click($('[data-edit-mission]')); await flush();
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();   // 미리 확인은 손을 멈춘 뒤 400 ms(useDraftRoute)
     expect($('[data-plan-len]')!.textContent).toBe('1.20');
-    // 걷기 = 1200 m ÷ (0.8 · 0.5 · 0.4 m/s) = 25 · 40 · 50 분, 할 일 = 사진 5 초 × 2 = 0 분
-    expect($('[data-plan-walk]')!.textContent).toBe('25~50 + 0');
-    const start = $$('.chip').map((c) => c.textContent!).find((t) => /^\d{2}:\d{2} ~ \d{2}:\d{2}$/.test(t))!.slice(0, 5);
-    const plus = (m: number) => { const [h, mm] = start.split(':').map(Number), d = new Date(); d.setHours(h, mm + m, 10, 0); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
-    expect($('[data-plan-eta]')!.textContent).toBe(`${plus(25)}~${plus(50)}`);
+    // 팀장 11/30 11:43: 로봇을 안 고른 표 값 «약» 범위는 걷기 모드 속도를 잴 때까지 숨김 · 「없음」 + 까닭 한 줄 (셈 자체는 아래 roughEst 시험이 지킴)
+    expect($('[data-plan-walk]')!.textContent).toBe('없음');
+    expect($('[data-plan-eta]')!.textContent).toBe('없음');
     expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');
-    expect($('[data-plan-why]')!.textContent).toBe('로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.');
-    expect($$('[data-about]').length).toBe(2);
+    expect($('[data-plan-why]')!.textContent).toBe('로봇을 고르면 서버 예상이 나옵니다 · 걷기 모드별 속도는 아직 재는 중이라 표 값으로 셈하지 않습니다.');
+    expect($$('[data-about]').length).toBe(0);
     expect(en('약')).toBe('about'); expect(en('로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.')).toMatch(/^No robot/);
   });
   it('W16 u6_3: 지점이 없는 새 임무는 길이 · 예상 「없음」 + 까닭 한 줄', async () => {

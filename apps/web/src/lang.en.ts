@@ -703,6 +703,7 @@ export const EN: Record<string, string> = {
   '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.': 'No estimate: there are no points yet, or the route is not checked yet.', '할 일 정보를 받지 못해 예상이 없습니다.': 'No estimate: task details were not received.',
   '로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.': 'No robot or walking mode chosen yet, so this is the range across walking modes from unmeasured table values.',
   '로봇을 고르기 전이라 재지 않은 표 값으로 셈한 값입니다.': 'No robot chosen yet, so this is calculated from unmeasured table values.',
+  '로봇을 고르면 서버 예상이 나옵니다 · 걷기 모드별 속도는 아직 재는 중이라 표 값으로 셈하지 않습니다.': 'Choose a robot to get the server estimate · per-mode walking speeds are still being measured, so no table estimate is shown.',
   '모드는 로봇이 서 있을 때만 바뀝니다. 임무 중에는 고른 모드로 끝까지 걷습니다.': 'The mode changes only while the robot is standing. During a mission it walks in the chosen mode to the end.', '고른 것': 'Selected', '로봇 고르지 않음': 'No robot selected',
   '물리 계산 MuJoCo': 'Physics MuJoCo', '임무 만들기': 'Create mission', '갈 수 없는 지점이 있습니다. 표시한 지점을 옮기세요.': 'Some points are unreachable. Move the marked points.', '돌아옴': 'Returns', '머무르기만': 'Stay only',
   '임무 정보를 받지 못함': 'Mission info not received', '여기로 가기': 'Go here', '게이지 읽기': 'Read gauge', '온도 측정': 'Measure temperature', '가스 점검': 'Gas check', '기다리기': 'Wait', '사람 확인': 'Person check',

@@ -234,6 +234,9 @@ export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'TABLE_U
 /** 로봇을 아직 고르지 않아 서버 예상(POST /estimates · robot_id 필수)이 없을 때 화면이 같은 표로 내는 «약» 예상(u6_2 ~ u6_5).
  *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_UNMEASURED(걷기 속도) · TASK_TABLE_UNMEASURED(사진 5 초 · 사람 확인 30 초),
  *  대기 · 기록 기본 초는 계약 WaitParams.seconds(30) · SensorLogParams.seconds(10). 서버 estimate 와 같은 셈(걷기 = 길이 ÷ 속도) */
+/** 팀장 11/30 11:43 「걷기 모드별 예상 시간은 app-lx 가 다시 잰 값이 오면 표시 · 그 전엔 숨김」. 재지 않은 표(GAIT_TABLE)로 낸 «약» 시간
+ *  (새 임무 걷기 모드 카드 · 로봇 안 고른 편집기 범위)을 숨긴다. 잰 값이 서버 표에 들어오면 true 로 */
+export const GAIT_MEASURED = false;
 export const GAIT_TABLE: Record<Gait, { speed_mps: number }> = { classic: { speed_mps: 0.4 }, sport: { speed_mps: 0.8 }, start: { speed_mps: 0.5 }, ame2: { speed_mps: 0.5 } };
 const TASK_S: Record<string, number> = { PHOTO: 5, OPERATOR_CONFIRM: 30 }, WAIT_S = 30, LOG_S = 10;
 /** 할 일 초(서버 task_seconds 와 같은 규칙: 지점 wait_s 가 WAIT 초를 덮음). 할 일(임무)을 못 받았거나 모르는 동작이면 null.
