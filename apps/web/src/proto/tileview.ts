@@ -35,7 +35,7 @@ export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
 type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; front: boolean; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
-  /** 발밑 현장 바닥 높이(로봇이 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: { x: number; z: number; y: number } };
+  /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt };
 /** 붙잡은 시점의 돌림 몫(mai 18:18 (3)): 현장은 -rot 로 돌므로 카메라 둘레 각에 -(rot - rot0) 를 더하면 땅에서 본 시점 각도가 그대로 */
 export const heldAz = (rot: number, rot0: number) => -(rot - rot0);
 /** 서버 위치 · yaw 를 부드럽게 따라감(시안 site3d.js 돌기 곡선: 한 프레임에 남은 차 × dt × 6 · 방향은 짧은 쪽). 5 m 넘게 뛰면(다시 잡힘) 바로 옮김.
@@ -147,13 +147,23 @@ const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0, -1, 0
 /** 로봇 자리(무대 원점) 바로 아래 현장 바닥 윗면 높이(m). 공장 터 glb 의 길 윗면 0.10 · 포장 0.06 · 둑 바닥 0.07 (팀장 12/01 00:09 「발이 바닥 아래」:
  *  로봇 최저점을 y = 0 에 두면 판 안에 묻힘). 바닥이 없으면 0 */
 const floors = new WeakMap<THREE.Object3D, THREE.Object3D[]>();   // 현장마다 바닥 메시만 한 번 모음(건물 · 설비 삼각형은 재지 않음)
-export function siteFloorY(world: THREE.Object3D) {
+export function siteFloorY(world: THREE.Object3D) { return siteFloor(world) ?? 0; }
+/** 같은 잼 · 바닥 메시가 아직 없으면(현장 glb 가 늦게 옴) null = 재지 못함(잰 값으로 붙잡지 않음) */
+export function siteFloor(world: THREE.Object3D): number | null {
   let list = floors.get(world);
   if (!list?.length) { list = []; world.traverse((o) => { if ((o as THREE.Mesh).isMesh && floorOf(o)) list!.push(o); }); if (list.length) floors.set(world, list); }
+  if (!list.length) return null;
   world.updateMatrixWorld(true);
   down.ray.origin.set(0, 5, 0); down.far = 10;
   const hit = down.intersectObjects(list, false).find((h) => !((h.object as THREE.Mesh).material as THREE.Material | undefined)?.transparent);
   return hit ? hit.point.y : 0;
+}
+export type GroundAt = { x: number; z: number; y: number; site: THREE.Object3D };
+/** 발밑 바닥 높이를 다시 잴지: 처음 · 현장 모형이 바뀜(늦게 옴) · 0.2 m 넘게 움직임이면 measure(), 재지 못하면(null) 붙잡지 않음(다음 판에 다시) */
+export function groundAt(prev: GroundAt | undefined, p: { x: number; z: number }, site: THREE.Object3D, measure: () => number | null): GroundAt | undefined {
+  if (prev && prev.site === site && Math.hypot(p.x - prev.x, p.z - prev.z) <= 0.2) return prev;
+  const y = measure();
+  return y == null ? undefined : { x: p.x, z: p.z, y, site };
 }
 /** 몸 기울기(wxyz)를 모형 뿌리에: 엉덩이 넷 가운데를 기울이기 전 자리(x · z)에 두고 앞뒤 · 옆만 돌림(방향은 바닥 · 현장이 맡음). 높이는 뒤에 바닥 맞춤 */
 function tiltRoot(b: Body, wxyz: readonly number[]) {
@@ -323,8 +333,7 @@ class Tiles {
       if (b) {
         this.paint(b, look);
         // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
-        if (ly.world && p && (!v.ground || Math.hypot(p.x - v.ground.x, p.z - v.ground.z) > 0.2)) v.ground = { x: p.x, z: p.z, y: siteFloorY(this.world) };
-        if (!ly.world) v.ground = undefined;
+        v.ground = ly.world && p && this.site ? groundAt(v.ground, p, this.site, () => siteFloor(this.world)) : undefined;
         poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
