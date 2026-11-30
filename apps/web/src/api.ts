@@ -76,6 +76,9 @@ export const voiceFeature = { get: () => voiceOn, sub: (f: () => void) => { voic
 let authLost = (_why?: string) => {};
 /** 로그인·세션 확인 밖의 요청이 401 이면 부른다 — 화면은 로그인으로. why = 로그인 화면에 보일 이유(없으면 기본 문구) */
 export const onAuthLost = (f: (why?: string) => void) => { authLost = f; };
+let restOk = () => {};
+/** REST 가 2xx 로 답할 때마다 부른다(W142 · mai 05:48 가): 실시간 연결이 끊긴 채 기다리면 rt 가 한 번 앞당겨 다시 잇는다. api 는 rt 를 가져오지 않는다(순환 없음) */
+export const onRestOk = (f: () => void) => { restOk = f; };
 /** 로그인이 끝났다(401·실시간 4401·비밀번호 변경) — CSRF 를 버리고 화면은 로그인으로 */
 const ended = new Set<() => void>();
 /** 로그인 세션이 끝날 때(만료 · 로그아웃) 비울 것(받아 둔 3D 모형 등) */
@@ -114,7 +117,7 @@ async function call<T>(method: string, path: string, body?: unknown, { ms, cance
     }
   } finally { clearTimeout(timer); cancel?.removeEventListener('abort', off); }
   if (cancel?.aborted) throw new ApiFail(0, 'CANCELED', NETWORK);   // 거둔 뒤 온 답(앞 세션의 401 등)은 반영하지 않는다
-  if (res.ok) return data as T;
+  if (res.ok) { restOk(); return data as T; }
   const e = (data as Partial<ApiError> | null)?.error;
   if (res.status === 401 && path !== '/auth/login' && path !== '/auth/session') expireAuth();
   throw new ApiFail(res.status, e?.code ?? 'INTERNAL_ERROR', e?.message || fallbackText(res.status), typeof e?.code === 'string', e?.detail ?? undefined);

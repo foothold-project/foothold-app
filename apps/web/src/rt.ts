@@ -3,7 +3,7 @@
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
-import { api, expireAuth, type ApiFail } from './api';
+import { api, expireAuth, onRestOk, type ApiFail } from './api';
 import { type Holder, type Robot, type Status, type Tone } from './fake';
 import { iGa } from './josa';
 import { holdReload } from './chunkreload';
@@ -432,8 +432,21 @@ function subscribe() {
   });
 }
 
+/** 서버가 돌아옴(W142 · mai 05:48 가): 끊긴 채 다음 시도를 기다리는 중(소켓 없음)에 REST 가 2xx 로 답하면 기다림(최대 10 s)을 끝내고 한 번 바로 다시 잇는다.
+ *  한 끊김에 한 번: 여러 요청이 한꺼번에 와도 nudged 하나로 묶고, 열리면(onopen) 다시 쓸 수 있다. 여러 탭이 같은 때 몰리지 않게 0~500 ms 흩뜨림.
+ *  그 밖의 늘어나는 간격(1·2·4·8·10 s · §9.4)은 그대로 — 막 살아난 서버에 요청을 쌓지 않는다 */
+export const NUDGE_JITTER_MS = 500;
+let nudged = false, nudgeT: ReturnType<typeof setTimeout> | undefined;
+const waitingRetry = () => want && link.at === 'lost' && !sock;
+function nudge() {
+  if (nudged || !waitingRetry()) return;
+  nudged = true;
+  nudgeT = setTimeout(() => { if (waitingRetry()) { tries = 0; open(); } }, Math.random() * NUDGE_JITTER_MS);
+}
+onRestOk(nudge);
+
 function open() {
-  clearTimeout(retry); clearTimeout(subRetry); drop();
+  clearTimeout(retry); clearTimeout(nudgeT); clearTimeout(subRetry); drop();
   if (link.at !== 'lost') setLink({ at: 'connecting' });
   mainPump.endAll(); mainPump = newPump();   // 옛 펌프의 미뤄 둔 움직임은 버림(검토 stage 3 · 3) · 새 소켓 = 새 한도 기록(시계가 다시 시작해도 옛 기록이 막지 않게)
   const ws = openSock(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/ws`);
@@ -442,7 +455,7 @@ function open() {
   ws.onopen = () => {
     if (ws !== sock) return;
     lastRx = lastPing = up = now();
-    held = []; sending = null; subTries = 0;
+    held = []; sending = null; subTries = 0; nudged = false;
     setLink({ at: 'open' });
     subscribe();
   };
@@ -795,7 +808,7 @@ export const rt = {
   /** 로그아웃·화면 내림: 쥔 조종권을 먼저 돌려주고 닫는다 */
   disconnect() {
     for (const [id] of live) leave(id);
-    want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
+    want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry); clearTimeout(nudgeT); nudged = false;
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
     for (const id of [...cutWait.keys()]) cutDrop(id);
