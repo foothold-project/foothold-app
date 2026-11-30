@@ -358,7 +358,7 @@ export const EN: Record<string, string> = {
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
-  '조종 시작으로 풉니다': 'Start driving to release it', '내 담당 로봇': 'My assigned robot', '내 담당 로봇이라 조종 시작으로 풀 수 있습니다': 'Your robot · start driving to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '복귀': 'Return', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '다른 운영자가 조종 중': 'Another operator is driving',
+  '내 담당 로봇': 'My assigned robot', '내 담당 로봇이라 조종 시작으로 풀 수 있습니다': 'Your robot · start driving to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '복귀': 'Return', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '다른 운영자가 조종 중': 'Another operator is driving',
   // W100 로봇 탭 셋째(팀장 11/30 18:59): 임무 흐름 · 조종 끝내기 고르기 · 대기 로봇 단추 · 위치 맞추기 단추 하나
   '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point',
   '멈춘 임무가 없습니다': 'No paused mission',
