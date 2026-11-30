@@ -23,11 +23,13 @@ import { Hint, Locked, Menu, Pane, Pop, SideTitle, shut } from './mapscen';
 import { MissionAdmin, ScenList, ScenarioEdit, SimOpen, keptPlan, useScenarios } from './missions';
 import { simAt, twinOf } from '../simstart';
 import { TrashLink, trashFail, type TrashKind } from './trash';
-import { TerrainLink, VoxelUpload, VoxelView, voxelOf } from './voxelmap';
+import { TerrainLink, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
-import { ScanScreen } from './u7/scan';
 import { UploadScreen } from './u7/upload';
+import { ScanScreen } from './u7/scan';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, ic, light, tagOf } from './u7/pick';
+import { MetaSheet } from './u7/vermeta';
+import type { FlowStep } from './u7/floorflow';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
 import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
@@ -61,7 +63,7 @@ export function MapView({ v, fill, terrain, show, children }: { v: MapVersion; f
       <Shapes v={v} f={f} />{children}
     </MapFrame>
     {at !== 'ok' && <div className="mx-over" style={{ top: 'auto', bottom: 48 }}>
-      {at === 'wait' && <p className="lv-note" role="status">지도 그림을 불러오는 중…</p>}
+      {at === 'wait' && <p className="lv-note" role="status">지도 그림을 불러오는 중</p>}
       {at === 'bad' && <div className="fh-row"><p className="fh-msg" role="alert">지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.</p>
         <button type="button" className="btn" onClick={() => { setAt('wait'); setN(n + 1); }}>다시 불러오기</button></div>}</div>}
   </>;
@@ -70,7 +72,7 @@ export function MapView({ v, fill, terrain, show, children }: { v: MapVersion; f
         <MapImage key={n} id={v.id} width={v.width} height={v.height} onLoad={() => setAt('ok')} onError={() => setAt('bad')} />
         <Shapes v={v} f={v.features} />
       </MapFrame>
-    {at === 'wait' && <p className="lv-note" role="status">지도 그림을 불러오는 중…</p>}
+    {at === 'wait' && <p className="lv-note" role="status">지도 그림을 불러오는 중</p>}
     {at === 'bad' && <div className="fh-row"><p className="fh-msg" role="alert">지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.</p>
       <button type="button" className="btn" onClick={() => { setAt('wait'); setN(n + 1); }}>다시 불러오기</button></div>}
   </div>;
@@ -131,13 +133,14 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const [pick, setPick] = useState(() => kept.d?.floor ?? keptPlan.floor), cur = places.find((p) => p.floor.id === pick);
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
   const [madmin, setMadmin] = useState(() => keptPlan.kind === 'missions');
-  const [manage, setManage] = useState(false);   // 지도 탭 첫 화면 «고르기 · 관리»(시안 u7_1 · u7_2)
+  const [manage, setManage] = useState(false);
+  const [flow, setFlow] = useState<{ floor: string; step: FlowStep } | null>(null);   // 층 화면 ⋯ 「새 지도 올리기」 · 「지도 스캔」 = 고르기 화면 오른쪽 칸 흐름으로   // 지도 탭 첫 화면 «고르기 · 관리»(시안 u7_1 · u7_2)
   const multi = !!cur && cur.building.floors.length >= 2;
   const [form, setForm] = useState<Form | null>(null), [ask, setAsk] = useState<{ kind: Kind; id: string; name: string } | null>(null);
   // make = 열린 장소 창('' = 닫힘): robot·file = «어느 층에?»(지도 만들기·파일 올리기 — 층을 고르거나 새로 만들면 그 층에서 그 창을 연다), fix = 고치기(지도 탭은 고른 층의 장소·건물·층, 시뮬 탭은 옛 «장소 고치기»)
   const [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false), [make, setMake] = useState<Make>(''), [found, setFound] = useState<Msg>(null);
   const [intent, setIntent] = useState<Intent>(null), maker = !sim && makers(c.user, robots).length > 0;   // intent = 층을 열 때 바로 띄울 창
-  const names = useNames(c.user, admin, c.cancel), vers = useVers(places, c.cancel);
+  const names = useNames(c.user, admin, c.cancel), [vers, putVer] = useVers(places, c.cancel);
   const run = async (k: Kind, f: () => Promise<unknown>, ok: string, act?: NonNullable<Msg>['act']) => {
     setBusy(true); setMsg(null);
     try { await f(); setForm(null); setAsk(null); setMsg({ text: ok, ok: true, act }); t.again(); return true; }
@@ -172,6 +175,30 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
       { label: '되돌리기', run: () => run(kind, () => api.restore(TRASH[kind], id, c.cancel), `«${name}» ${OBJ[kind]} 되돌렸습니다.`) });
     if (ok && cur && [cur.floor.id, cur.building.id, cur.site.id].includes(id)) { setPick(''); keptPlan.floor = ''; setSel(null); setIntent(null); }
   };
+  /** 관리 줄 휴지통(W60 · 팀장 12:28 「테스트가 안 지워짐」): 서버는 안에 건물 · 층이 남은 장소를 409 RESOURCE_IN_USE 로 거절하고,
+   *  옛 화면은 그 까닭과 확인 칸을 목록 맨 아래에 그려 보이지 않았다. 이제 안쪽(층 → 건물 → 장소) 순서로 지우고, 거절되면 까닭을 그 줄에 돌려준다.
+   *  「되돌리기」 = 지운 순서의 반대(장소 → 건물 → 층)로 복원 */
+  const trashAll = async (kind: Kind, x: { id: string; name: string; buildings?: MapBuilding[]; floors?: MapFloor[] }) => {
+    const bs = kind === 'sites' ? x.buildings ?? [] : [], fs = kind === 'sites' ? bs.flatMap((b) => b.floors) : kind === 'buildings' ? x.floors ?? [] : [];
+    const order: [Kind, string][] = [...fs.map((f) => ['floors', f.id] as [Kind, string]), ...bs.map((b) => ['buildings', b.id] as [Kind, string]), [kind, x.id]];
+    const gone: [Kind, string][] = [];
+    setBusy(true);
+    try {
+      for (const [k, id] of order) { await api.deletePlace(k, id, c.cancel); gone.push([k, id]); }
+      setFound({ text: `${mapName(x.name, lang)} 휴지통으로 옮김`, ok: true, act: { label: '되돌리기', run: async () => {
+        setFound(null);
+        try { for (const [k, id] of [...gone].reverse()) await api.restore(TRASH[k], id, c.cancel); setFound({ text: `${mapName(x.name, lang)} 되돌림`, ok: true }); }
+        catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setFound({ text: `되돌리지 못했습니다. ${f.message}` }); }
+        t.again(); } } });
+      if (cur && gone.some(([, id]) => [cur.floor.id, cur.building.id, cur.site.id].includes(id))) { setPick(''); keptPlan.floor = ''; }
+      return '';
+    } catch (e) {
+      const f = e as ApiFail;
+      if (f.code === 'CANCELED') return '';
+      const k = order[gone.length]?.[0] ?? kind;
+      return placeFail(f, k) + (gone.length ? ' 안에서 먼저 옮긴 것은 휴지통에 있습니다.' : '');
+    } finally { setBusy(false); t.again(); }
+  };
   // 장소 창(총괄·운영 관리자): 이름 바꾸기·삭제(휴지통으로)
   const tools = (kind: Kind, x: { id: string; name: string; level?: number }) => <span className="fh-row mx-acts">
     <button type="button" className={sim ? 'btn' : 'btns'} disabled={busy} onClick={() => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level })}>이름 바꾸기</button>
@@ -195,9 +222,9 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     </div>}
     <Note m={msg} />
     {t.err && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
-    {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중…</p>}
+    {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중</p>}
   </div>;
-  // where(지도 탭 «어느 층에?»)는 층 고르기·만들기만 — 고치기는 층 화면 «이름 바꾸기·삭제…»(fixBody).
+  // where(지도 탭 «어느 층에?»)는 층 고르기·만들기만 — 고치기는 층 화면 «이름 바꾸기 · 삭제»(fixBody).
   // 단, 층이 하나도 없는 장소·건물은 들어갈 층 화면이 없으니 그 줄에 이름 바꾸기·삭제를 둔다(REVIEW-341)
   const where = make === 'robot' || make === 'file', fixing = (k: Kind, x: { id: string; name: string; level?: number }, empty = false) => (where && !empty ? null : tools(k, x));
   const placeBody = <div role="group" aria-label="장소" className="fh-form">
@@ -241,7 +268,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
       : make && <><p className="lv-note mx-lead">{sim ? '시뮬 장소의 이름을 바꾸거나 지웁니다. 새 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.'
         : `지도 파일을 올릴 층을 고르세요. 없으면 «+ 장소»·«+ 건물»·«+ 층»으로 만듭니다.`}</p>{placeBody}</>}
   </Pop>;
-  // 층 화면 «··· › 이름 바꾸기·삭제…» = 시안 u7 틀 화면 안 칸(옛 창 없음) · 지운 것은 휴지통 · 확인은 같은 칸 안
+  // 층 화면 «··· › 이름 바꾸기 · 삭제» = 시안 u7 틀 화면 안 칸(옛 창 없음) · 지운 것은 휴지통 · 확인은 같은 칸 안
   if (!sim && cur && make === 'fix') return <UploadScreen label="고치기" place={cur} back={() => { shut0(); setMsg(null); setIntent(null); }} lock={busy} head={`이름 바꾸기 · 삭제 · ${cur.building.name} ${cur.floor.name}`}
     side={{ ttl: '이름 바꾸기 · 삭제', text: '이 지도의 장소 · 건물 · 층 이름을 바꾸거나 휴지통으로 옮깁니다.', foot: '지운 장소 · 건물 · 층은 휴지통에서 되돌립니다.' }}>
     {fixBody}
@@ -249,22 +276,22 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   if (cur) return <>{sim ? <Floor key={cur.floor.id} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={top} name={label} user={c.user} robots={robots} open0={intent}
       places={places} sel={sel} setSel={setSel} toAdmin={() => setMadmin(true)} run={(x) => scenRun(x, places, vers)} />
     : <FloorView key={cur.floor.id} pickFloor={choose} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={back} toPick={() => choose('')} side={side} name={label} user={c.user} robots={robots} places={places} open0={intent}
-      fix={() => { setForm(null); setAsk(null); setMsg(null); setMake('fix'); }} toScen={(id) => { keptPlan.floor = cur.floor.id; location.hash = id ? `#/mission/${encodeURIComponent(id)}` : '#/missions'; }} />}   {/* 겹침 «예» = 임무 탭에서 그 임무 · u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층) */}
+      fix={() => { setForm(null); setAsk(null); setMsg(null); setMake('fix'); }} onMeta={putVer} toFlow={(step) => { const f = cur.floor.id; const go = () => { setFlow({ floor: f, step }); setPick(''); keptPlan.floor = ''; setIntent(null); }; if (leaving.ask) leaving.ask(go); else go(); }} toScen={(id) => { keptPlan.floor = cur.floor.id; location.hash = id ? `#/mission/${encodeURIComponent(id)}` : '#/missions'; }} />}   {/* 겹침 «예» = 임무 탭에서 그 임무 · u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층) */}
     {pop}</>;
   const mk = (k: Make) => { setForm(null); setAsk(null); setMsg(null); setMake(k); };
-  // u7_1 「+ 지도 만들기」 = 바로 시안 u7_6 (옛 «어느 층에?» 창 없음) · 층은 u7_6 머리줄 칩에서 고르면 그 층 화면의 u7_6 으로 이어진다
-  // u7_1 「+ 파일 올리기」 = 시안 u7 틀 화면(옛 «어느 층에?» 창 없음) · 머리줄 층 칩이나 칸 안 목록으로 고르면 그 층의 올리기 화면 · 층이 없으면 칸 안에서 만든다
-  // 「기존 층에 지도 올리기」 = 시안 u7 층 줄(.frow)로 층 고르기 → 그 층의 올리기 화면(옛 장소 나무 · 펼침 목록 없음). 올리기 대상은 실제 현장(REAL)만: 서버가 SIM 장소 판 올리기를 409 로 막음
-  if (!sim && make === 'file') return <UploadScreen label={title} place={null} back={shut0}>
-    <FloorPick places={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')} vers={vers} pick={(id) => choose(id, 'file')} />
-  </UploadScreen>;
-  if (!sim && make === 'robot') return <ScanScreen place={null} back={shut0} toList={shut0} pick={(id) => choose(id, 'robot')}
-    floors={places.filter((x) => purposeOf(x.site) === 'REAL' && x.floor.provenance !== 'SIMULATION')}
-    a={{ floor: '', approved: null, list: null, user: c.user, robots, places, cancel: c.cancel, made: () => {} }} />;
-  if (!sim) return <PickU7 admin={admin} maker={maker} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} make={mk} note={found} manage={manage} setManage={setManage}
+  // W60: 지도 탭 올리기 · 스캔은 고르기 화면 오른쪽 큰 칸 안 흐름(u7/floorflow) 하나. 옛 「어느 층에?」 · 올리기 화면 · 스캔 화면 없음
+  if (!sim) return <PickU7 key={flow ? `${flow.floor}:${flow.step}` : ''} admin={admin} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} note={found} manage={manage} setManage={setManage} onMeta={putVer}
+    user={c.user} robots={robots} start={flow}
     ed={{ own, busy, edits: !make && edits,
-      rename: (kind, x) => open({ kind, id: x.id, title: `${WHAT[kind]} 이름 바꾸기`, at: x.name, name: x.name, level: x.level }),
-      del: (kind, x) => { setAsk({ kind, id: x.id, name: x.name }); setForm(null); setMsg(null); },
+      save: async (kind, id, raw, lv) => {
+        const name = raw.trim(), level = Number(lv);
+        if (!name) return '이름을 입력하세요.';
+        if (/[\p{Cc}\p{Cf}]/u.test(raw)) return '이름에 줄바꿈이나 탭은 쓸 수 없습니다.';
+        if (kind === 'floors' && !(/^\s*-?\d+\s*$/.test(lv ?? '') && Math.abs(level) <= 1000)) return '층 번호는 -1000부터 1000 사이 정수입니다. 지하 1층은 -1.';
+        try { await api.savePlace(kind, id, kind === 'floors' ? { name, level } : { name }, c.cancel); t.again(); return ''; }
+        catch (e) { const x = e as ApiFail; if (x.code === 'CANCELED') return ''; if (x.status === 404) t.again(); return placeFail(x, kind); }
+      },
+      trash: (kind, x) => trashAll(kind, x),
       add: (kind, parent) => open(kind === 'sites' ? { kind, title: '새 장소' } : { kind, parent: parent!.id, title: `새 ${WHAT[kind]}`, at: parent!.name }) }}>
     {pop}
   </PickU7>;
@@ -336,7 +363,7 @@ function Chooser({ sim, maker, t, places, vers, choose, make, note, cancel, chil
           : <button type="button" className="btn pri" onClick={() => make('file')}>+ 파일 올리기</button>}</Empty>}
       {t.tree && !!places.length && !shown.length && <p className="lv-note">«{q.trim()}»에 맞는 지도가 없습니다.</p>}
       {t.err && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
-      {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중…</p>}
+      {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중</p>}
       <div className="fh-row"><TrashLink /><span className="lv-note">{sim ? '지운 장소·층·시나리오는 휴지통에서 되돌립니다.' : '지운 장소·층은 휴지통에서 되돌립니다.'}</span></div>
     </div></div>
     {children}
@@ -388,7 +415,9 @@ function useVers(places: Place[], cancel?: AbortSignal) {
   useEffect(() => {
     for (const id of ids) if (feats[id] == null) api.version(id, cancel).then(shape(isVersion)).then((v) => setFeats((o) => ({ ...o, [id]: v })), () => {});
   }, [ids.join()]);
-  return feats;
+  /** 판 이름을 고친 뒤 서버가 돌려준 판으로 바로 바꾼다(받아 둔 판만) */
+  const put = (v: MapVersion) => setFeats((o) => (o[v.id] ? { ...o, [v.id]: v } : o));
+  return [feats, put] as const;
 }
 
 /** 만든 사람: 나는 내 이름, 총괄은 계정 목록(GET /users)에서. 모르면 줄을 숨긴다(U9) — 판 응답에는 사람 id 만 있다 */
@@ -400,7 +429,7 @@ function useNames(me: User, admin: boolean, cancel?: AbortSignal) {
 
 /** 고른 층: 판 목록(GET /floors/{id}/map-versions) → 승인 판(또는 고른 옛 판) 그림, 보기/편집 토글(승인 판이 있을 때), 아래 접힌 «저장 기록»(옛 판 보기·비교·한때 승인된 판 되돌리기), 새 지도 올리기.
  *  저장·되돌리기는 누구나 바로 새 승인 판 — 서버가 아직 PENDING 으로 받으면 고르지 않고 승인 판을 그대로 보인다. told = 그때 배지 다시 받기 */
-function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix }: { pickFloor?: (id: string) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
+function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix, onMeta, toFlow }: { pickFloor?: (id: string) => void; toFlow?: (step: FlowStep) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; onMeta?: (v: MapVersion) => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
   /** 시뮬 탭만 — 오른쪽 창 = 시나리오(지도 탭은 지도 요소만) */ scenN?: string; head?: ReactNode; hov?: Scenario | null; scenList?: ReactNode }) {
   const lang = useLang();
   const approved = p.floor.approved_version_id;
@@ -410,6 +439,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   // 비교 보기, 되돌리기 칸(연 때의 옛 판·승인 판 — 답이 끊겨 목록을 다시 받는 동안에도 칸과 안내가 남게 목록 밖에 둔다)
   const [cmp, setCmp] = useState(false), [undo, setUndo] = useState<{ v: MapVersion; now: MapVersion } | null>(null);
   const [h9, setH9] = useState(open0 === 'history');   // 시안 u7_9 버전 기록 화면(지도 탭)
+  const [meta, setMeta] = useState<MapVersion | null>(null);   // 「⋯ › 이름 · 메모 고치기」 칸(실측 · 데모 현장 같음 · u7/vermeta)
   // 목록은 받을 때의 기준(몇 번째 받기 + 승인 판 id)과 묶어 둔다 — 기준이 바뀌면 새 목록이 올 때까지 없음으로(늦게 온 옛 목록이 덮지 않게)
   const key = `${n}:${approved}`;
   useEffect(() => {
@@ -432,13 +462,13 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const reload = () => { setN(n + 1); again(); };
   /** 판 번호 대신 부르는 이름: 저장 시각 · 만든 사람(모르면 시각만, U9) */
   const savedAs = ({ id }: { id: string }) => { const x = list?.find((y) => y.id === id), who = x && names(x.created_by); return x ? `${day(x.created_at)}${who ? ` · ${who}` : ''}` : '이전 저장'; };
-  const [up, setUp] = useState(open0 === 'file' || (admin && open0 === 'voxel')), [pane, setPane] = useState(true), [slot, setSlot] = useState<HTMLElement | null>(null);   // 올리기 창·오른쪽 창·편집 저장 단추 자리
+  const [pane, setPane] = useState(true), [slot, setSlot] = useState<HTMLElement | null>(null);   // 올리기 창·오른쪽 창·편집 저장 단추 자리
   const canUp = !!list && (!approved || !!now);   // 승인 판이 있으면 그 판의 요소를 받은 뒤에만 올리기(못 받은 채 올리면 접근 금지·감속 구역이 빈 채로 새 승인 판이 된다)
-  const upBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setUp(true); };
+  const upBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); toFlow?.('home'); };   // W60: 올리기 = 고르기 화면 오른쪽 칸 흐름
   const keys = v ? featKeys(v.features) : [];
   // 다른 층에 남겨 둔 저장 안 한 편집(kept.d)이 있으면 새 편집이 그것을 비우기 전에 묻는다 — 취소하면 그 층을 열어 이어 쓸 수 있다
   const [drop, setDrop] = useState(false);
-  const begin = () => { if (now && !vbusy) { setEditing(now); setSel(''); setDone(null); setCmp(false); setUndo(null); setUp(false); } };
+  const begin = () => { if (now && !vbusy) { setEditing(now); setSel(''); setDone(null); setCmp(false); setUndo(null); } };
   const start = () => { if (editing || !now) return; if (kept.d && kept.d.floor !== p.floor.id) setDrop(true); else begin(); };
   const fz = v?.features;
   // 3D 지도(RB-VOXEL-VIEW): 3D 파일에서 만든 판이면 «3D 로 보기»·«시뮬 지형 수정하기». vu = 올리기 창에서 3D 파일 고름(총괄만 — 서버 권한)
@@ -448,12 +478,13 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   // 데모 현장(지도 탭): 3D = 시안 공장 모형(서버 모형 유무와 상관없이 · u7/site3d). 실제 현장은 서버 모형(Map3D) 그대로
   const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && !!model && !editing && !cmp;
   const splat = splatKey(v);
-  const vox = voxelOf(v), [d3, setD3] = useState(false), [vu, setVu] = useState(open0 === 'voxel'), [vbusy, setVbusy] = useState(false), on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
+  const vox = voxelOf(v), [d3, setD3] = useState(false), vbusy = false, on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
   // 시뮬 탭(SIM-PAIR 11-09): 편집·새 지도 올리기·되돌리기 없음(지형 판은 «지형 만들기» 저장만 바꾼다), 짝 없는 시뮬 층은 안내.
   // 실기 장소 층(RB-SCEN-SIMTAB 11-11)은 지도 편집·올리기가 지도 탭 — 짝 없음 안내 대신 «시뮬 열기» 이유(«실기만»)
   const real = purposeOf(p.site) === 'REAL', bad = sim && !real && !!list && !err && lone(p.floor, now ?? undefined);
   // 로봇으로 지도 만들기(RB-SLAM-WEB): 실기 장소·사람 층, 내가 담당 운영자인 실기 로봇이 있을 때만(지도 탭만 — 시뮬 탭에 넣지 않음)
-  const [mk, setMk] = useState(open0 === 'robot'), canMake = !sim && real && p.floor.provenance !== 'SIMULATION' && makers(user, robots).length > 0;
+  // 지도 스캔: 담당 실기가 있으면 바로 시안 u7_6 스캔 화면(실시간 · 위치 잃음 u7_7 · 후처리 u7_8), 없으면 고르기 화면 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기(W60)
+  const own = !sim && real && p.floor.provenance !== 'SIMULATION', [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로는 값 없음)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
@@ -472,12 +503,12 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
         <button type="button" className="btn" aria-pressed={!show3} data-model-toggle="2D" onClick={() => setM3(false)}>2D 보기</button>
         <button type="button" className="btn" aria-pressed={show3} data-model-toggle="3D" onClick={() => { setM3(true); setCmp(false); setDone(null); }}>3D 보기</button></span>}
       {(vox || sb) && !editing && <button type="button" className="btn" aria-pressed={on3d} data-voxel-toggle onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}
-      {editing && <span className="mx-tag mx-edit" data-editing>▲ 편집 중</span>}
+      {editing && <span className="mx-tag mx-edit" data-editing>편집 중</span>}
       <span className="fh-grow" />
       {!editing && <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more">
-        {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
+        {!sim && real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기</button>}
         {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
-        {fix && (sim || real) && <button type="button" className="btn" data-fix-open onClick={(e) => { shut(e); fix(); }}>이름 바꾸기·삭제…</button>}
+        {fix && (sim || real) && <button type="button" className="btn" data-fix-open onClick={(e) => { shut(e); fix(); }}>이름 바꾸기 · 삭제</button>}
         <TrashLink />
       </Menu>}
       <span ref={setSlot} style={{ display: 'contents' }} />
@@ -498,21 +529,21 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
           : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
             {/* 층에 지도 0 개(U11-04 빈 화면): 다음 할 일 하나 = 올리기. «지도 만들기»는 ··· 메뉴에 그대로 */}
             <Empty kind="floor" title="이 층에 아직 지도가 없습니다" why="지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다." card={false}>
-              <button type="button" className="btn pri" disabled={!canUp} onClick={() => upBtn()}>새 지도 올리기…</button></Empty></div>)}
+              <button type="button" className="btn pri" disabled={!canUp} onClick={() => upBtn()}>새 지도 올리기</button></Empty></div>)}
         <div className="mx-over">
           {done && <Note m={done} />}
           {bad && v && LONE}
           {v && v.id !== approved && <div className="fh-row" data-old-save><p className="lv-note fh-grow" role="status">{v.status === 'PENDING' ? '적용되지 않은 저장 기록을 보는 중입니다. 실행에는 이 기록을 쓰지 않습니다.' : '지난 저장 기록을 보는 중입니다.'}</p>
             {now && <button type="button" className="btn" onClick={() => { setSel(''); setUndo(null); }}>지금 지도 보기</button>}</div>}
           {err && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => setN(n + 1)}>다시 시도</button></div>}
-          {!list && !err && <p className="lv-note" role="status">지도를 불러오는 중…</p>}
+          {!list && !err && <p className="lv-note" role="status">지도를 불러오는 중</p>}
         </div>
         {v && !cmp && !on3d && !show3 && !left && <Hint text={now && !sim && real ? '보기만. «편집»을 누르면 도구가 나옵니다' : '보기만'} more={`휠·두 손가락으로 확대, 끌어서 옮깁니다.${sim ? (real ? ' 구역·벽은 «지도» 탭에서 고칩니다.' : '') : real ? ' 구역·벽은 «편집»에서 고칩니다.' : ''}`} />}
       </div>
       {/* 오른쪽 창: 지도 탭 = 지도 요소 N, 시뮬 탭 = 시나리오 N(RB-SIM-NO-MAPEL 11-18 — 지도 요소는 지도 탭) */}
       {!cmp && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
         {sim ? scenList : <>
-          {!v ? <p className="lv-note mx-in">{list ? '이 층에는 아직 지도가 없습니다.' : '지도를 불러오는 중…'}</p> : <>
+          {!v ? <p className="lv-note mx-in">{list ? '이 층에는 아직 지도가 없습니다.' : '지도를 불러오는 중'}</p> : <>
             <div className="mx-in" aria-label="지도 요약" data-summary><b>지도 요약</b>
               <div className="mx-sum"><span><b>{fz!.zones.length}</b>구역</span><span><b>{fz!.waypoints.length}</b>지점</span><span><b>{fz!.connectors.length}</b>연결점</span><span><b>{fz!.edits.length}</b>고친 선</span></div></div>
             {keys.length ? <ul className="mx-list" aria-label="요소 목록">{keys.map((k) => <li key={k} className="mx-row" data-el={k}><span className="mx-name"><Glyph f={v.features} k={k} /><b>{featName(v.features, k)}</b><small>{featSub(v.features, k, p.building.floors)}</small></span></li>)}</ul>
@@ -529,16 +560,6 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const rollForm = undo && <Rollback key={undo.v.id} v={undo.v} name={savedAs(undo.v)} cancel={cancel} now={undo.now} close={() => setUndo(null)} reload={reload}
         done={(x) => { setUndo(null); setCmp(false); setH9(false); if (x.status === 'PENDING') { setSel(''); setDone(asked); told(); }
           else { setSel(x.id); setDone({ text: `${savedAs(undo.v)} 기록으로 되돌렸습니다. 다음 실행부터 이 지도를 씁니다.`, ok: true }); } reload(); }} />;
-  // 새 지도 올리기 = 시안 u7 틀 안 칸(옛 «새 지도 올리기» 창 없음)
-  const upScreen = <UploadScreen label="새 지도 올리기" place={p} back={() => setUp(false)} lock={vbusy}>
-      {admin && <span className="mx-seg" role="group" aria-label="올릴 파일" data-up-kind><button type="button" className="btn" aria-pressed={!vu} disabled={vbusy} onClick={() => setVu(false)}>그림·yaml</button>
-        <button type="button" className="btn" aria-pressed={vu} disabled={vbusy} onClick={() => setVu(true)}>3D 지도 파일(.pcd·.ply)</button></span>}
-      {admin && vu ? up && <VoxelUpload floor={p.floor.id} base={approved} had={!!approved} title={`${p.building.name} ${p.floor.name}`} ready={canUp} cancel={cancel}
-          made={() => { setSel(''); setDone({ text: '3D 지도로 지도와 시뮬 지형을 만들었습니다.', ok: true }); setN(n + 1); again(); }}
-          go={(how) => { setUp(false); setD3(how === '3d'); }} again={() => { setN(n + 1); again(); }} onBusy={setVbusy} />
-      : <Upload floor={p.floor.id} base={approved} keep={now?.features ?? null} ready={canUp} cancel={cancel}
-        saved={(x) => { setUp(false); if (x.status === 'PENDING') { setDone(asked); told(); } else { setSel(x.id); setDone(SAVED); } setN(n + 1); again(); }} again={() => { setN(n + 1); again(); }} />}
-  </UploadScreen>;
   const hist = !editing && !!list?.length && <details className="fh-fold mx-hist" data-history open={open0 === 'history' || undefined}><summary>저장 기록 {list.length}</summary>
       <ul className="mx-list" aria-label="저장 기록 목록">{list.map((x) => <li key={x.id} className="mx-row" data-save={x.id}>
         <button type="button" className="mx-name" aria-pressed={x.id === v?.id} onClick={() => { setSel(x.id); setUndo(null); }}><b>{savedAs(x)}</b><small>{x.reason}</small>{voxelOf(x) && <span className="lv-chip">3D</span>}{x.source === 'SLAM' && <span className="lv-chip" data-slam-chip>로봇으로 만든 지도</span>}<Chip {...stateOf(x, approved)} /></button></li>)}</ul>
@@ -551,7 +572,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const LAY: [keyof Layers, string, string][] = [['zones', '구역 (접근 금지 · 감속)', 'var(--bad)'], ['waypoints', '지점', 'var(--accent)'], ['connectors', '연결점 (계단 · 엘리베이터)', 'var(--warn)'], ['edits', '벽 · 지운 선', 'var(--muted)']];
   const who = now && names(now.created_by);
   // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만 · 서버가 주지 않는 칸(점 · 보정 · 실사 표면 · 카메라)은 「확인 안 됨」
-  const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(3)} m / 칸`],
+  const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [...(v.label ? [['이름', <span key="l" translate="no" data-ver-label>{v.label}</span>] as [string, ReactNode]] : []), ['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(3)} m / 칸`],
     ['점', NA], ['보정', NA], ['3D 모형', model ? '있음' : '없음'], ...(splat ? [['실사 표면 (3DGS)', '있음'] as [string, ReactNode]] : []),
     ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
   const flz = byLevel(p.building.floors), lays = v && !show3 && !on3d && !cmp;
@@ -584,13 +605,11 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     {/* 시안 밖 · 새로 그림: 3D 지도 파일 · 로봇 저장 묶음 보기(기능 있음) */}
     {(vox || sb) && <button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} aria-pressed={on3d} data-voxel-toggle data-off-proto onClick={() => { setD3(!on3d); setCmp(false); setM3(false); }}>{ic(16, CUBE)}{on3d ? '지도 보기' : '3D 로 보기'}</button>}
     {now && real && <div role="group" aria-label="보기·편집" style={{ display: 'contents' }}><button type="button" className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} onClick={start}>{ic(16, PEN)}편집</button></div>}
-    {toScen && !inApp() && <button type="button" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px' }} data-to-sim disabled={!approved} title={approved ? undefined : NO_APPROVED_SIM} onClick={() => { if (!approved) return; keptMission.rehearse = { floor: p.floor.id, version: v?.id ?? approved }; toScen(''); }}>이 지도로 모의 실행</button>}
-    {toScen && !inApp() && !approved && <span className="mu" style={{ fontSize: '12.5px', alignSelf: 'center' }} data-to-sim-why>{NO_APPROVED_SIM}</span>}
     {/* 시안 밖 · 새로 그림: 더 보기(새 지도 올리기 · 지도 만들기 · 이름 바꾸기 · 휴지통) */}
     <Menu label={<span aria-hidden="true">···</span>} title="더 보기" end className="more u7-more">
-      {real && <button type="button" className="btn" onClick={upBtn}>새 지도 올리기…</button>}
-      {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 만들기</button>}
-      {fix && real && <button type="button" className="btn" data-fix-open onClick={(e) => { shut(e); fix(); }}>이름 바꾸기·삭제…</button>}
+      {real && toFlow && <button type="button" className="btn" data-flow-up onClick={(e) => { shut(e); toFlow('home'); }}>새 지도 올리기</button>}
+      {canMake && <button type="button" className="btn" data-make-open onClick={mkBtn}>지도 스캔</button>}
+      {v && <button type="button" className="btn" data-meta-edit onClick={(e) => { shut(e); setMeta(v); }}>이름 · 메모 고치기</button>}{/* 실측 · 데모 현장 모두(서버가 데모 판에 여는 단 하나의 저장) */}
       <TrashLink />
     </Menu></div>;
   const lnote = left && (drop ? <div className="g dk u7-note" role="group" aria-label="확인" data-drop>다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).
@@ -601,23 +620,24 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   return <section className="mx" aria-label="지도 보기">
     <h2 className="mx-sr">{title}{editing ? ' · 편집 중' : ''}</h2>
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음) */}
-    {left && up && real ? upScreen
-      : left && canMake && mk ? <ScanScreen place={p} back={() => setMk(false)} toList={() => { setMk(false); toPick?.(); }}
+    {left && own && mk ? <ScanScreen place={p} back={() => setMk(false)} toList={() => { setMk(false); toPick?.(); }}
       a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
       : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />
       : editing ? main   /* 편집 = 시안 u7_5 화면(머리줄 · 저장은 Editor 안) */
-      : left ? <div className={`proto${light() ? ' light' : ''} u7`} data-u7={show3 || on3d ? 'u7_4_open3d' : 'u7_3_open2d'}>{panel}{uhead}{lnote}<div className="view">{main}{vlabel}</div><span ref={setSlot} style={{ display: 'contents' }} /></div>
+      : left ? <div className={`proto${light() ? ' light' : ''} u7`} data-u7={show3 || on3d ? 'u7_4_open3d' : 'u7_3_open2d'}>{panel}{uhead}{lnote}<div className="view">{main}{vlabel}</div><span ref={setSlot} style={{ display: 'contents' }} />
+        {meta && <MetaSheet key={meta.id} v={meta} where={`${mapName(p.building.name, lang)} · ${mapName(p.floor.name, lang)} · v${meta.number}`} cancel={cancel} close={() => setMeta(null)} gone={reload}
+          saved={(x) => { setMeta(null); setGot((g) => g && { ...g, list: g.list.map((y) => (y.id === x.id ? x : y)) }); onMeta?.(x); setDone({ text: '지도 이름을 저장했습니다.', ok: true }); }} />}</div>
       : <>{bar}{main}{hist}</>}
   </section>;
 }
 
-const IMAGE_MAX = 8 * 1024 * 1024, YAML_MAX = 16 * 1024;   // 서버 상한(apps/server README S3a) — 넘으면 보내기 전에 알린다
-const TOO_BIG = '파일이 너무 큽니다. 지도 그림은 8 MB, 지도 설정(yaml)은 16 KB 까지 올릴 수 있습니다.';
+export const IMAGE_MAX = 8 * 1024 * 1024, YAML_MAX = 16 * 1024;   // 서버 상한(apps/server README S3a) — 넘으면 보내기 전에 알린다
+export const TOO_BIG = '파일이 너무 큽니다. 지도 그림은 8 MB, 지도 설정(yaml)은 16 KB 까지 올릴 수 있습니다.';
 const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 새로 불러온 뒤 다시 올리세요.';
-const imageType = (f: File) => (/\.pgm$/i.test(f.name) ? 'image/x-portable-graymap' : /\.png$/i.test(f.name) ? 'image/png' : '');
+export const imageType = (f: File) => (/\.pgm$/i.test(f.name) ? 'image/x-portable-graymap' : /\.png$/i.test(f.name) ? 'image/png' : '');
 /** 올리기 실패 = 어느 단계에서 + 어떻게. 서버의 형식 오류 문구(파일 내부 용어)는 쉬운 말로 바꾸고, 403 등은 서버 문구 그대로 */
-function upFail(e: ApiFail, step: number) {
+export function upFail(e: ApiFail, step: number) {
   if (e.code === 'UPLOAD_TOO_LARGE') return TOO_BIG;
   if (e.code === 'STALE') return STALE;
   if (e.code === 'INVALID_FEATURES') return '지금 지도의 구역·지점·연결점 중 새 지도 범위 밖에 있는 것이 있습니다. «지금 지도의 구역·지점·연결점 그대로 두기»를 끄고 다시 올리세요.';
@@ -628,56 +648,6 @@ function upFail(e: ApiFail, step: number) {
   if (e.code === 'SERVER_BUSY') return '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 올리세요.';   // 변환 칸이 차면 대기 없이 503(05 §1.4)
   return e.message;   // 다른 503(FILE_STORAGE_FULL·FILE_STORAGE_ERROR 등)은 서버의 원인 문구 그대로
 }
-
-/** 새 지도 올리기(MP-02 의 파일 올리기): 그림 → 그 ID 로 yaml → 판 저장. 앞 단계가 실패하면 다음 단계를 보내지 않는다.
- *  base = 지금 승인 판(다르면 서버가 409 STALE). keep = 지금 판의 구역·지점·연결점(벽 고침 선은 옛 그림 것이라 빼고) */
-function Upload({ floor, base, keep, ready, cancel, saved, again }: { floor: string; base: string | null; keep: MapFeatures | null; ready: boolean; cancel?: AbortSignal; saved: (v: MapVersion) => void; again: () => void }) {
-  const [img, setImg] = useState<File | null>(null), [yml, setYml] = useState<File | null>(null), [reason, setReason] = useState(''), [hold, setHold] = useState(true);
-  const [step, setStep] = useState(''), [msg, setMsg] = useState<Msg>(null), [stale, setStale] = useState(false), [fresh, setFresh] = useState(0);   // fresh = 저장 뒤 파일 칸 비우기
-  const go = async (e: FormEvent) => {
-    e.preventDefault();
-    if (step || !ready) return;
-    setStale(false);
-    const type = img && imageType(img);
-    if (!img || !yml) return setMsg({ text: '지도 그림(pgm·png)과 지도 설정(yaml) 파일을 모두 고르세요.' });
-    if (!type) return setMsg({ text: '지도 그림은 pgm 또는 png 파일이어야 합니다.' });
-    if (!/\.ya?ml$/i.test(yml.name)) return setMsg({ text: '지도 설정은 yaml 파일이어야 합니다.' });
-    if (img.size > IMAGE_MAX || yml.size > YAML_MAX) return setMsg({ text: TOO_BIG });
-    const why = reasonBad(reason, '바꾼 이유');
-    if (why) return setMsg({ text: why });
-    setMsg(null);
-    let at = 0;
-    try {
-      setStep('지도 그림을 올리는 중…');
-      const a = await api.upload(img, type, undefined, cancel).then(shape(isUpload));
-      at = 1; setStep('지도 설정을 올리는 중…');
-      const b = await api.upload(yml, 'text/yaml', a.upload_id, cancel).then(shape(isUpload));
-      at = 2; setStep('저장하는 중…');
-      const features: MapFeatures = hold && keep ? { zones: keep.zones, waypoints: keep.waypoints, connectors: keep.connectors, edits: [] } : { zones: [], waypoints: [], connectors: [], edits: [] };
-      const v = await api.saveVersion(floor, { base_version_id: base, image: b.upload_id, features, reason: reason.trim() }, cancel).then(shape(isVersion));   // 빈·어긋난 201 = 저장 불확실(status 0)
-      setMsg(v.status === 'PENDING' ? asked : SAVED); setImg(null); setYml(null); setReason(''); setFresh(fresh + 1);
-      saved(v);
-    } catch (x) {
-      const f = x as ApiFail;
-      if (f.code === 'CANCELED') return;
-      // 저장 요청을 보낸 뒤 답이 끊기면(헤더 전·본문 중·마감·깨진 본문) 저장됐을 수도 있다 — 목록을 다시 받아 보여 주고 같은 파일을 두 번 올리지 않게 알린다
-      if (at === 2 && f.status === 0) { setMsg({ text: '저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.' }); again(); return; }
-      setMsg({ text: `올리지 못했습니다. ${upFail(f, at)}` }); setStale(f.code === 'STALE' || f.status === 404);
-    } finally { setStep(''); }
-  };
-  return <form className="fh-form" onSubmit={go} noValidate aria-label="새 지도 올리기" key={fresh}>
-    <label className="fh-field"><span>지도 그림(pgm·png)</span><input type="file" className="inp" accept=".pgm,.png" onChange={(e) => setImg(e.target.files?.[0] ?? null)} /></label>
-    <label className="fh-field"><span>지도 설정(yaml)</span><input type="file" className="inp" accept=".yaml,.yml" onChange={(e) => setYml(e.target.files?.[0] ?? null)} /></label>
-    <label className="fh-field"><span>바꾼 이유</span><input className="inp" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} /></label>
-    {keep && <label className="fh-row"><input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} /><span>지금 지도의 구역·지점·연결점 그대로 두기</span></label>}
-    {keep && !hold && <p className="fh-msg" role="alert">끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.</p>}
-    {!ready && !step && <p className="lv-note" role="status">지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.</p>}
-    <div className="fh-row"><button type="submit" className="btn pri" disabled={!!step || !ready}>올리기</button>{stale && <button type="button" className="btn" onClick={() => { setStale(false); setMsg(null); again(); }}>새로 불러오기</button>}</div>
-    {step && <p className="lv-note" role="status">{step}</p>}
-    <Note m={msg} />
-  </form>;
-}
-
 
 /** 관제 지도 칸(FL-03): 층 단추 + 그 층 승인 판 그림. 로봇 점은 위치에 판이 묶이면(D5) — 지금은 그리지 않는다(지어내지 않음) */
 export function FloorMap({ cancel }: { cancel?: AbortSignal }) {
@@ -691,7 +661,7 @@ export function FloorMap({ cancel }: { cancel?: AbortSignal }) {
       : cur ? <p className="lv-note">아직 지도가 없습니다.</p>
       : t.tree && <p className="lv-note">등록된 층이 없습니다. 지도 탭에서 장소·층을 만들면 여기에 보입니다.</p>}
     {t.err && <div className="fh-row"><p className="fh-msg" role="alert">층 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
-    {!t.tree && !t.err && <p className="lv-note" role="status">층 목록을 불러오는 중…</p>}
+    {!t.tree && !t.err && <p className="lv-note" role="status">층 목록을 불러오는 중</p>}
   </>;
 }
 
@@ -704,5 +674,5 @@ function Approved({ id, cancel }: { id: string; cancel?: AbortSignal }) {
   }, [n]);
   if (v) return <MapView v={v} />;
   return err ? <div className="fh-row"><p className="fh-msg" role="alert">지도를 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={() => setN(n + 1)}>다시 시도</button></div>
-    : <p className="lv-note" role="status">지도를 불러오는 중…</p>;
+    : <p className="lv-note" role="status">지도를 불러오는 중</p>;
 }

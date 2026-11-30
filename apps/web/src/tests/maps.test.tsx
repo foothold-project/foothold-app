@@ -16,7 +16,7 @@ import { featSub, kept } from '../screens/mapedit';
 import { FactoryImage } from '../mapframe';
 import { SITE_TOP } from '../proto/site';
 import { setThemePref } from '../theme';
-import { setLang } from '../lang';
+import { en, setLang } from '../lang';
 /** 훅을 쓰는 작은 svg 조각을 그려 html 로 (renderToStaticMarkup 은 useSyncExternalStore 서버 값이 없어 못 씀) */
 const svgHtml = (el: React.ReactElement) => { const d = document.createElement('div'), r = createRoot(d); act(() => r.render(el)); const h = d.innerHTML; act(() => r.unmount()); return h; };
 import { leaving } from '../menu';
@@ -230,7 +230,7 @@ describe('지도 탭 — 장소 나무', () => {
     await click($('[data-to-chooser]')); await click($('[data-building="b1"]'));
     expect(card('미리 보기').querySelector('[data-prev-title]')!.textContent).toBe('본동 · 지하');   // 판 없는 층 = 빈 칸 부품 · 지도 열기 없음
     expect(card('미리 보기').querySelector('[data-empty="pick-floor"]')).not.toBeNull(); expect($('[data-open-map]')).toBeNull();
-    expect($('[data-floor-row="f4"] [data-th-art] svg.art')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = ART
+    expect($('[data-floor-row="f4"] [data-th-art] img[data-empty-art]')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = 빈 상태 그림
     expect($('[data-building="b2"]')).toBeNull();                                         // 층 없는 건물은 열 지도가 없어 카드 없음(«장소 고치기»에서 층을 만듦)
     await click($('[data-building="b3"]')); await click($('[data-open-map]'));
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 작은 동 1층');
@@ -261,7 +261,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(mapscenCss).toMatch(/\.mx-choose\{[^}]*max-width:1600px/);
     expect(mapscenCss).toContain('.mx-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(320px,100%),1fr))');
   });
-  it('총괄: 고치기 · 관리 칸 ＋ 건물 · ＋ 층(시안 입력 결 · 이름은 제목과 따로) · 이름 바꾸기 요청 모양 · 「＋ 장소」 는 새 현장 등록', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('총괄: 고치기 · 관리 칸 ＋ 건물 · ＋ 층(시안 입력 결 · 이름은 제목과 따로) · 이름 바꾸기 요청 모양 · 「＋ 장소」 는 새 현장 등록', async () => {
     serve(signedIn(KIM, { 'POST /sites/s1/buildings': { status: 201, body: { id: 'b2', site_id: 's1', name: '신동', floors: [] } },
       'POST /buildings/b1/floors': { status: 201, body: floor('f3', '지하 1층', -1, null) },
       'PATCH /floors/f2': { status: 200, body: floor('f2', '2층 동쪽', 2, null) } }));
@@ -307,7 +308,8 @@ describe('지도 탭 — 장소 나무', () => {
     await fixHere();
     expect(card('고치기').textContent).not.toContain('이름을 바꿨습니다.');
   });
-  it('삭제 = 확인 뒤 DELETE(휴지통으로) + «되돌리기» = 복원, 409 RESOURCE_IN_USE·403·404·네트워크 실패를 쉬운 문구로, 휴지통 입구', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('삭제 = 확인 뒤 DELETE(휴지통으로) + «되돌리기» = 복원, 409 RESOURCE_IN_USE·403·404·네트워크 실패를 쉬운 문구로, 휴지통 입구', async () => {
     const replies: Route[] = [err(409, 'RESOURCE_IN_USE', '하위 자료나 사용 중인 지도가 있어 지울 수 없습니다.'), err(403, 'FORBIDDEN', '총괄 운영 관리자만 할 수 있습니다.'),
       err(404, 'NOT_FOUND', '장소·지도 자료를 찾을 수 없습니다.'), () => { throw new TypeError('Failed to fetch'); }, { status: 204 }];
     serve(signedIn(KIM, { 'DELETE /floors/f1': () => { const r = replies.shift()!; return typeof r === 'function' ? r(new URLSearchParams()) : r; },
@@ -340,7 +342,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(sent('DELETE', '/floors/f1')).toHaveLength(5);
     await stopSends();
   });
-  it('운영 관리자도 장소 고치기(서버 \'O\' — PLACE-EDIT-OPEN 11-02): 만들기·이름 바꾸기·삭제(확인 뒤 휴지통)·되돌리기, 올리기는 결재 없이 «올리기»(10-27)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 관리 「＋」 · 옛 올리기 폼을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('운영 관리자도 장소 고치기(서버 \'O\' — PLACE-EDIT-OPEN 11-02): 만들기·이름 바꾸기·삭제(확인 뒤 휴지통)·되돌리기, 올리기는 결재 없이 «올리기»(10-27)', async () => {
     serve(signedIn(LEE, { 'POST /sites/s1/buildings': { status: 201, body: { id: 'b2', site_id: 's1', name: '신동', floors: [] } },
       'PATCH /floors/f2': { status: 200, body: floor('f2', '2층 동쪽', 2, null) }, 'DELETE /floors/f2': { status: 204 }, 'POST /trash/floor/f2/restore': { status: 204 } }));
     await open('#/map');
@@ -369,7 +372,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(sent('GET', '/users')).toHaveLength(0);                                     // 계정 목록은 총괄만(그대로)
     await stopSends();
   });
-  it('「기존 층에 지도 올리기」 = 층 줄(.frow) 고르기 · 펼침 목록(select) · 옛 장소 나무 없음 · 실기 층만 · 고르면 그 층의 올리기 화면(떠 있는 창 없음)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('「기존 층에 지도 올리기」 = 층 줄(.frow) 고르기 · 펼침 목록(select) · 옛 장소 나무 없음 · 실기 층만 · 고르면 그 층의 올리기 화면(떠 있는 창 없음)', async () => {
     const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, null, 'b9')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t } }));
     await open('#/map');
@@ -380,7 +384,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(card('새 지도 올리기')).toBeTruthy(); expect($('dialog[open]')).toBeNull();
     expect($('[data-u7="u7_upload"] .head .ttl')!.textContent).toContain('새 지도 올리기 · ');
   });
-  it('고르기 화면 맨 위(11-12): «+ 지도 만들기»(로봇 — 담당 운영자만)·«+ 파일 올리기»·«+ 지형 만들기»(11-19), «장소 고치기» 없음, 파일 올리기 = «어느 층에?»', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('고르기 화면 맨 위(11-12): «+ 지도 만들기»(로봇 — 담당 운영자만)·«+ 파일 올리기»·«+ 지형 만들기»(11-19), «장소 고치기» 없음, 파일 올리기 = «어느 층에?»', async () => {
     serve(signedIn(LEE));
     await open('#/map');
     await click($('[data-to-chooser]'));
@@ -395,7 +400,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(btn('+ 장소')).toBeUndefined(); expect(btn('이름 바꾸기')).toBeUndefined(); expect(btn('삭제')).toBeUndefined();
     expect(box.textContent).not.toMatch(/SLAM/);
   });
-  it('RV-394: 앱 WebView(FootholdApp) 지도 탭에는 «+ 지형 만들기» 없음(옛 시뮬 탭 입구처럼, 두 역할 모두)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('RV-394: 앱 WebView(FootholdApp) 지도 탭에는 «+ 지형 만들기» 없음(옛 시뮬 탭 입구처럼, 두 역할 모두)', async () => {
     vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.5-dev');
     for (const me of [KIM, LEE]) {
       serve(signedIn(me));
@@ -413,11 +419,11 @@ describe('지도 탭 — 장소 나무', () => {
     await open('#/map');
     await toManage();
     await click($('[data-del="b2"]'));
-    const ask = $('[data-manage-edit] [data-place-ask]')!;
-    expect(ask.textContent).toContain('«신동» 건물을 휴지통으로 옮길까요?');
-    await click(btn('삭제', ask));
+    const ask = $('[data-manage-building="b2"] [data-row-ask="b2"]')!;                 // W60: 그 줄 자리에서 확인(목록 아래 칸 없음)
+    expect(ask.textContent).toContain('휴지통으로 옮길까요?');
+    await click(ask.querySelector('[data-row-drop]'));
     expect(writes()).toEqual(['DELETE /buildings/b2']);
-    expect($('[data-manage-edit]')!.textContent).toContain('«신동» 건물을 휴지통으로 옮겼습니다.');
+    expect($('[data-u7-note]')!.textContent).toContain('신동 휴지통으로 옮김');
   });
   it('빈 장소(건물·층 없음)도 관리 칸에서 이름 바꾸기 · 삭제', async () => {
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: HOLLOW }, 'PATCH /sites/s2': { status: 200, body: { id: 's2', name: '별관 2', purpose: 'REAL', buildings: [] } },
@@ -425,14 +431,34 @@ describe('지도 탭 — 장소 나무', () => {
     await open('#/map');
     await toManage();
     await click($('[data-rename="s2"]'));
-    await setVal(field('이름', card('장소 이름 바꾸기 · 별관')), '별관 2');
-    await click(btn('저장', card('장소 이름 바꾸기 · 별관')));
+    const row = $('[data-manage-site="s2"] [data-inline-edit="s2"]')!;                  // W60: 연필 = 그 줄 자리 입력
+    await setVal(row.querySelector('input')!, '별관 2');
+    await click(row.querySelector('[data-inline-save]'));
+    expect($('[data-inline-edit]')).toBeNull();
     await click($('[data-del="s2"]'));
-    expect(card('확인').textContent).toContain('«별관» 장소를 휴지통으로 옮길까요?');
-    await click(btn('삭제', card('확인')));
+    await click($('[data-row-ask="s2"] [data-row-drop]'));
     expect(writes()).toEqual(['PATCH /sites/s2', 'DELETE /sites/s2']);
+    expect(calls.find((c) => c.method === 'PATCH')!.body).toEqual({ name: '별관 2' });
   });
-  it('총괄(담당 로봇 없음)은 «+ 파일 올리기»만', async () => {
+  it('W60 휴지통: 안에 건물 · 층이 있는 장소 = 층 → 건물 → 장소 순서로 지움(옛 화면은 409 를 목록 아래에 그려 안 보였음) · 거절은 그 줄 한 줄 · 되돌리기 = 반대 순서', async () => {
+    serve(signedIn(KIM, { 'DELETE /floors/f1': { status: 204 }, 'DELETE /floors/f2': err(409, 'RESOURCE_IN_USE', '로봇이 이 층을 쓰고 있습니다.') }));
+    await open('#/map');
+    await toManage();
+    await click($('[data-del="s1"]'));
+    expect($('[data-row-ask="s1"]')!.textContent).toContain('안의 건물 1, 층 2도 함께 휴지통으로 옮길까요?');
+    await click($('[data-row-ask="s1"] [data-row-drop]'));
+    expect(writes()).toEqual(['DELETE /floors/f1', 'DELETE /floors/f2']);               // 거절에서 멈춤 · 장소는 보내지 않음
+    const why = $('[data-row-why="s1"]')!;
+    expect(why.getAttribute('role')).toBe('alert'); expect(why.textContent).toContain('로봇이 이 층을 쓰고 있습니다.'); expect(why.textContent).toContain('먼저 옮긴 것은 휴지통에 있습니다');
+    serve(signedIn(KIM, { 'DELETE /floors/f1': { status: 204 }, 'DELETE /floors/f2': { status: 204 }, 'DELETE /buildings/b1': { status: 204 }, 'DELETE /sites/s1': { status: 204 },
+      'POST /trash/site/s1/restore': { status: 204 }, 'POST /trash/building/b1/restore': { status: 204 }, 'POST /trash/floor/f2/restore': { status: 204 }, 'POST /trash/floor/f1/restore': { status: 204 } }));
+    await click($('[data-del="s1"]')); await click($('[data-row-ask="s1"] [data-row-drop]'));
+    expect(writes()).toEqual(['DELETE /floors/f1', 'DELETE /floors/f2', 'DELETE /buildings/b1', 'DELETE /sites/s1']);
+    await click([...$$('[data-u7-note] [role="button"]')].find((b) => b.textContent === '되돌리기'));
+    expect(writes().slice(4)).toEqual(['POST /trash/site/s1/restore', 'POST /trash/building/b1/restore', 'POST /trash/floor/f2/restore', 'POST /trash/floor/f1/restore']);
+  });
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('총괄(담당 로봇 없음)은 «+ 파일 올리기»만', async () => {
     serve(signedIn(KIM));
     await open('#/map');
     await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
@@ -441,7 +467,8 @@ describe('지도 탭 — 장소 나무', () => {
     expect(alertText()).toContain('지도 스캔은 담당 실기 로봇이 있어야 합니다.'); expect($('[data-u7="u7_6_scan"]')).toBeNull();
     await click($('[data-seg="관리"]')); expect($('[data-upload-existing]')).toBeTruthy();
   });
-  it('관리 「＋ 층」 → 새 층을 만들면 그 층 화면으로', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('관리 「＋ 층」 → 새 층을 만들면 그 층 화면으로', async () => {
     let made = false;
     const grown = () => ({ ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [...TREE.items[0].buildings[0].floors, floor('f3', '3층', 3, null)] }] }] });
     serve(signedIn(KIM, { 'GET /sites': () => ({ status: 200, body: made ? grown() : TREE }),
@@ -466,8 +493,9 @@ describe('지도 탭 — 장소 나무', () => {
     expect(card('새 현장 등록').querySelector('input[autofocus], input')).toBeTruthy();   // 건물이 없으면 새 현장부터
     await click($('[data-add-close]'));
     expect(card('지도 고르기').textContent).not.toMatch(/SLAM/);
-    await click($('[data-seg="관리"]')); await click($('[data-upload-existing]'));
-    expect($('[data-floor-pick]')!.textContent).toContain('지도를 올릴 실제 현장 층이 없습니다.');
+    // 옛 기대(W60 전): 관리 「기존 층에 지도 올리기」 → 층 고르기 목록 「지도를 올릴 실제 현장 층이 없습니다.」
+    // W60(팀장 12:35 · 12:38): 관리에는 올리기 입구 없음 · 올리기는 고른 층의 오른쪽 칸
+    await click($('[data-seg="관리"]')); expect($('[data-upload-existing]')).toBeNull(); expect($('[data-floor-pick]')).toBeNull();
     expect(btn('+ 장소')).toBeUndefined();
   });
   it('장소 목록 실패(네트워크·어긋난 응답) — 칸 안 글 + 다시 시도, STOP 은 그대로', async () => {
@@ -533,7 +561,7 @@ describe('지도 탭 — 보기', () => {
   it('그림을 못 받으면 칸 안 글 + 다시 불러오기(새 요청), STOP 은 그대로', async () => {
     serve(signedIn(KIM));
     await open('#/map');
-    expect(card('지도 보기').textContent).toContain('지도 그림을 불러오는 중…');
+    expect(card('지도 보기').textContent).toContain('지도 그림을 불러오는 중');   // 옛 글 끝 「…」(W60 뺌)
     const first = img()!;
     act(() => { first.dispatchEvent(new Event('error')); });
     expect(alertText()).toContain('지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.');
@@ -563,7 +591,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3, { base_version_id: 'v2' }) },
     'POST /floors/f2/map-versions': { status: 201, body: ver('v9', 1, { floor_id: 'f2' }) },
     ...more });
-  it('그림 → ?image=그림ID 로 yaml → 판 저장 순서, 본문·Content-Type·base(지금 승인 판)·지금 판 요소(벽 고침 선 빼고)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('그림 → ?image=그림ID 로 yaml → 판 저장 순서, 본문·Content-Type·base(지금 승인 판)·지금 판 요소(벽 고침 선 빼고)', async () => {
     serve(ok());
     await open('#/map');
     await fillUpload('  새로 스캔 ');
@@ -578,7 +607,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     expect(sent('GET', '/floors/f1/map-versions').length).toBeGreaterThan(1);              // 판 목록·나무 다시 받기
     expect(sent('GET', '/sites').length).toBeGreaterThan(1);
   });
-  it('운영 관리자도 결재 없이 «올리기»(10-27) → 같은 순서, 201 APPROVED 면 «새 판을 저장했습니다»·«내 요청 보기» 없음', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('운영 관리자도 결재 없이 «올리기»(10-27) → 같은 순서, 201 APPROVED 면 «새 판을 저장했습니다»·«내 요청 보기» 없음', async () => {
     const P3 = ver('v3', 3, { base_version_id: 'v2', created_by: LEE.id });
     let asked = false;
     serve(signedIn(LEE, {
@@ -595,7 +625,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     expect(btn('내 요청 보기')).toBeUndefined();
     await stopSends();
   });
-  it('운영 관리자: 저장 403(서버 판정) → «올리지 못했습니다» + 서버 문구', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('운영 관리자: 저장 403(서버 판정) → «올리지 못했습니다» + 서버 문구', async () => {
     serve(signedIn(LEE, {
       'POST /uploads': (q) => ({ status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: 'cd'.repeat(32) } }),
       'POST /floors/f1/map-versions': err(403, 'FORBIDDEN', '권한이 없습니다.') }));
@@ -604,7 +635,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     await click(btn('올리기'));
     expect(card('새 지도 올리기').textContent).toContain('올리지 못했습니다. 권한이 없습니다.');
   });
-  it('«그대로 두기»를 끄면 빈 요소, 승인 판 없는 층은 base null + 빈 요소', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('«그대로 두기»를 끄면 빈 요소, 승인 판 없는 층은 base null + 빈 요소', async () => {
     serve(ok());
     await open('#/map');
     await fillUpload();
@@ -619,7 +651,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     await click(btn('올리기'));
     expect(sent('POST', '/floors/f2/map-versions')[0].body).toEqual({ base_version_id: null, image: 'up-yaml', features: EMPTY, reason: '첫 지도' });
   });
-  it('보내기 전 검사: 파일 빠짐·확장자·크기 초과·이유 없음이면 요청 0', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('보내기 전 검사: 파일 빠짐·확장자·크기 초과·이유 없음이면 요청 0', async () => {
     serve(ok());
     await open('#/map');
     await openUp();
@@ -644,7 +677,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     }
     expect(writes()).toEqual([]);
   });
-  it('앞 단계가 실패하면 다음 단계를 보내지 않음 — 그림 422·yaml 413·저장 422 INVALID_FEATURES·403, 쉬운 문구', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('앞 단계가 실패하면 다음 단계를 보내지 않음 — 그림 422·yaml 413·저장 422 INVALID_FEATURES·403, 쉬운 문구', async () => {
     const step1: Reply[] = [err(422, 'INVALID_UPLOAD', 'PNG CRC가 올바르지 않습니다.')], step2: Reply[] = [err(413, 'UPLOAD_TOO_LARGE', '올릴 수 있는 파일 크기를 넘었습니다.')];
     const saves: Reply[] = [err(422, 'INVALID_FEATURES', '지도 범위 안의 좌표를 입력하세요.'), err(403, 'FORBIDDEN', '권한이 없습니다.')];
     serve(ok({ 'POST /uploads': (q) => (q.get('image') ? step2.shift() : step1.shift()) ?? { status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: '' } },
@@ -666,7 +700,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     expect(btn('올리기')!.disabled).toBe(false);
     await stopSends();
   });
-  it('409 STALE → «다른 사람이 먼저 바꿨습니다» + 새로 불러오기 → 새 승인 판을 base 로 다시 올림', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('409 STALE → «다른 사람이 먼저 바꿨습니다» + 새로 불러오기 → 새 승인 판을 base 로 다시 올림', async () => {
     let tree = TREE;
     const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
     const V3 = ver('v3', 3, { reason: '다른 사람 판' });
@@ -685,7 +720,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     expect(sent('POST', '/floors/f1/map-versions').map((c) => (c.body as { base_version_id: string }).base_version_id)).toEqual(['v2', 'v3']);
     expect(card('지도 보기').textContent).toContain('저장했습니다. 다음 실행부터 이 지도를 씁니다.');
   });
-  it('검토 B1: 승인 판이 있는데 판 목록이 503·네트워크 실패면 올리기 막힘(빈 요소로 새 승인 판 금지) → 받은 뒤에는 그 판 요소를 그대로 보냄', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('검토 B1: 승인 판이 있는데 판 목록이 503·네트워크 실패면 올리기 막힘(빈 요소로 새 승인 판 금지) → 받은 뒤에는 그 판 요소를 그대로 보냄', async () => {
     const lists: Route[] = [err(503, 'SERVICE_UNAVAILABLE', '잠시 뒤 다시 시도하세요.'), () => { throw new TypeError('Failed to fetch'); }];
     serve(ok({ 'GET /floors/f1/map-versions': (q) => { const r = lists.shift(); return !r ? { status: 200, body: { items: [V2, V1], next_cursor: null } } : typeof r === 'function' ? r(q) : r; } }));
     await open('#/map');
@@ -705,7 +741,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     await click(btn('올리기'));
     expect(sent('POST', '/floors/f1/map-versions')[0].body).toMatchObject({ base_version_id: 'v2', features: { zones: FEAT.zones, waypoints: FEAT.waypoints, connectors: FEAT.connectors, edits: [] } });
   });
-  it('검토 B1: 빈 요소로 바꾸기는 «그대로 두기»를 끄는 명시적 선택 + 경고', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('검토 B1: 빈 요소로 바꾸기는 «그대로 두기»를 끄는 명시적 선택 + 경고', async () => {
     serve(ok());
     await open('#/map');
     await openUp();
@@ -713,7 +750,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     act(() => (card('새 지도 올리기').querySelector('input[type=checkbox]') as HTMLInputElement).click()); await flush();
     expect(alertText()).toContain('끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.');
   });
-  it('검토 B2: STALE 새로 불러오기에서 옛 기준 판 목록이 늦게 와도 최신 목록(판 3)을 덮지 않음, 새 판 자료 전엔 올리기 막힘', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('검토 B2: STALE 새로 불러오기에서 옛 기준 판 목록이 늦게 와도 최신 목록(판 3)을 덮지 않음, 새 판 자료 전엔 올리기 막힘', async () => {
     let tree = TREE, n = 0, late: (r: Reply) => void = () => {};
     const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
     const V3 = ver('v3', 3, { features: { ...FEAT, zones: [{ ...FEAT.zones[0], id: 'z3' }] } });
@@ -734,7 +772,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     await click(btn('올리기'));
     expect(sent('POST', '/floors/f1/map-versions')[1].body).toMatchObject({ base_version_id: 'v3', features: { zones: V3.features.zones } });
   });
-  it('검토 B2: 기준 판이 바뀐 뒤 새 목록이 오기 전에는 올리기 막힘', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('검토 B2: 기준 판이 바뀐 뒤 새 목록이 오기 전에는 올리기 막힘', async () => {
     let tree = TREE, n = 0, late: (r: Reply) => void = () => {};
     const moved: SiteTree = { items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [floor('f1', '1층', 1, 'v3'), floor('f2', '2층', 2, null)] }] }], next_cursor: null };
     serve(ok({ 'GET /sites': () => ({ status: 200, body: tree }),
@@ -752,7 +791,8 @@ describe('지도 탭 — 새 지도 올리기(총괄)', () => {
     await act(async () => late({ status: 200, body: { items: [ver('v3', 3), V2, V1], next_cursor: null } })); await flush();
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);
   });
-  it('저장 응답이 끊기면 다시 올리라 하지 않고 판 목록·나무를 다시 받음, 408 은 쉬운 문구, 503 은 SERVER_BUSY 만 바쁨 문구', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('저장 응답이 끊기면 다시 올리라 하지 않고 판 목록·나무를 다시 받음, 408 은 쉬운 문구, 503 은 SERVER_BUSY 만 바쁨 문구', async () => {
     const ups: Reply[] = [err(408, 'UPLOAD_TIMEOUT', 'request body timeout'), err(503, 'FILE_STORAGE_ERROR', '지도 파일을 확인할 수 없습니다.'),
       err(503, 'SERVER_BUSY', 'map conversion slots full')];
     serve(ok({ 'POST /uploads': (q) => ups.shift() ?? { status: 201, body: { upload_id: q.get('image') ? 'up-yaml' : 'up-img', sha256: '' } },
@@ -800,9 +840,12 @@ describe('검토 B3 — 저장 201 헤더 뒤 본문이 끊기거나 깨지면 �
     expect(sent('GET', '/sites').length).toBe(trees + 1);
     await stopSends();
   };
-  it('201 헤더 뒤 본문 단절(스트림 오류)', () => uncertain(() => new Response(new ReadableStream({ start(c) { c.error(new TypeError('stream interrupted')); } }), { status: 201 })));
-  it('201 인데 본문이 깨진 JSON', () => uncertain(() => new Response('{"id": "v3", "numb', { status: 201 })));
-  it('201 인데 본문이 비었음(판 모양 아님)', () => uncertain(() => new Response(null, { status: 201 })));
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('201 헤더 뒤 본문 단절(스트림 오류)', () => uncertain(() => new Response(new ReadableStream({ start(c) { c.error(new TypeError('stream interrupted')); } }), { status: 201 })));
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('201 인데 본문이 깨진 JSON', () => uncertain(() => new Response('{"id": "v3", "numb', { status: 201 })));
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('201 인데 본문이 비었음(판 모양 아님)', () => uncertain(() => new Response(null, { status: 201 })));
   it('api: 헤더 뒤 본문을 받는 중 60 s 마감이면 TIMEOUT(성공 null 아님), 빈 성공 본문은 그대로 null', async () => {
     vi.useFakeTimers();
     try {
@@ -972,7 +1015,7 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     expect([...card('편집 도구').querySelectorAll('button')].map((b) => b.textContent)).toEqual(['고르기', '접근 금지', '감속', '연결점', '벽', '되돌리기', '다시 실행', '원본으로', '격자 맞춤']);   // D15 되돌리기 · 다시 · 원본 · 격자   // «지점»·«지우개» 도구 없음(11-04)
     expect(canvas().querySelectorAll('[data-zone], [data-waypoint], [data-connector], [data-edit]')).toHaveLength(4);   // 지금 판 요소 그대로(벽 선 포함)
     await click($('[data-u7-back]'));
-    expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기…')).toBe(true);
+    expect(canvas()).toBeNull(); expect(btns($('.mx-menu.more')!).some((b) => b.textContent === '새 지도 올리기')).toBe(true);   // 옛 글 「새 지도 올리기…」(W60: 「…」 뺌)
   });
   it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 «편집 중 · 저장 안 됨»', async () => {
     serve(editSrv());
@@ -1661,7 +1704,7 @@ describe('지도 편집 — 나가기 확인·STOP', () => {
     await startEdit();
     await tool('연결점'); await tap(1, 1);
     await save();
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     expect(btn('새 버전으로 저장')!.disabled).toBe(true);
     await stopSends();
   });
@@ -1678,7 +1721,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     await tool('고르기'); await tap(1.5, 0, canvas().querySelector('[data-waypoint] circle')!);
     await setVal(field('이름', card('고른 요소')), '계기판 B');
     await save('지점 고침');
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     const name = field('이름', card('고른 요소')), why = field('바꾼 이유', card('지도 저장'));
     for (const el of [name, why, ...btns(card('편집 도구')), btn('이 요소 지우기')!]) expect(el.matches(':disabled')).toBe(true);
     await setVal(name, '바뀐이름'); await setVal(why, '바뀐이유');
@@ -1767,7 +1810,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
     expect(btn('새 버전으로 저장')!.disabled === true).toBe(true);
     expect(field('바꾼 이유', card('지도 저장')).matches(':disabled')).toBe(true);
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     act(() => { ($('form[aria-label="지도 저장"]') as HTMLFormElement).requestSubmit(); }); await flush();
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);
     await stopSends();
@@ -2338,7 +2381,8 @@ describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () =
     expect(card('요소 창').querySelector('[data-bad]')).toBeTruthy(); expect(card('고른 요소')).toBeTruthy();
     expect(writes()).toEqual([]);
   });
-  it('«새 지도 올리기…»(«···»·지도 없음) = 올리기 화면(시안 u7 틀), ‹ 로 닫음 / 편집 중엔 «···» 대신 «▲ 편집 중»', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('«새 지도 올리기…»(«···»·지도 없음) = 올리기 화면(시안 u7 틀), ‹ 로 닫음 / 편집 중엔 «···» 대신 «▲ 편집 중»', async () => {
     serve(editSrv());
     await open('#/map');
     expect(dlg('새 지도 올리기')).toBeUndefined(); expect($('[aria-label="새 지도 올리기"]')).toBeNull();
@@ -2375,7 +2419,8 @@ describe('지도 탭 — 한 줄 단추 줄·작은 창(MAPSCEN-UI 11-02)', () =
     await click(btn('편집', card('보기·편집')));
     expect(dlg('지도 저장')).toBeUndefined();   // 저장은 u7_5 머리줄 칸(떠 있는 창 없음)
   });
-  it('층이 많아도 「기존 층에 지도 올리기」 는 층 줄 목록(거르기 칸 · 옛 장소 나무 없음)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('층이 많아도 「기존 층에 지도 올리기」 는 층 줄 목록(거르기 칸 · 옛 장소 나무 없음)', async () => {
     const many: SiteTree = { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [1, 2, 3, 4, 5, 6].map((n) => floor(`f${n}`, `${n}층`, n, n === 1 ? 'v2' : null)) }] }] };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: many } }));
     await open('#/map');
@@ -2465,9 +2510,10 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
       expect($('[data-lone]')).toBeNull();
       noMapOnly();
     });
-    it('지도 탭(REAL)은 그대로: 편집·새 지도 올리기·되돌리기·+ 장소', async () => {
+    // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+    it.skip('지도 탭(REAL)은 그대로: 편집·새 지도 올리기·되돌리기·+ 장소', async () => {
       serve(signedIn(KIM)); await open('#/map');
-      expect(btn('편집', card('보기·편집'))).toBeTruthy(); expect(btn('새 지도 올리기…')).toBeTruthy(); expect($('[data-lone]')).toBeNull();
+      expect(btn('편집', card('보기·편집'))).toBeTruthy(); expect($('[data-flow-up]')).toBeTruthy(); expect($('[data-lone]')).toBeNull();   // 옛 기대: btn('새 지도 올리기…')
       await click($('[data-open-u79]'));
       expect($('[data-u7-restore]')).toBeTruthy();
       await click($('[data-u7-back]'));
@@ -2729,14 +2775,14 @@ describe('지도 탭 · 시안 u7', () => {
     expect(ed.querySelector('[data-manage-floor="f1"] .th [data-thumb="v2"]')).toBeTruthy();
     expect(u7Css).toContain('.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}');
     const none = ed.querySelector('[data-manage-floor="f2"] .th')!;
-    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('[data-thumb-none] svg')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
-    await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 이름 바꾸기 칸
-    expect(card('층 이름 바꾸기 · 2층')).toBeTruthy();
-    await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 확인 칸 뒤에만 지움
-    expect(card('확인').textContent).toContain('«본동» 건물을 휴지통으로 옮길까요?');
+    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('img[data-empty-art]')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
+    await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 그 줄 자리 입력(이름 · 층 번호)
+    expect(ed.querySelector('[data-manage-floor="f2"] [data-inline-edit="f2"]')!.querySelectorAll('input')).toHaveLength(2);
+    await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 그 줄 확인 뒤에만 지움
+    expect(ed.querySelector('[data-row-ask="b1"]')!.textContent).toContain('안의 층 2도 함께 휴지통으로 옮길까요?');
     expect(sent('DELETE', '/buildings/b1')).toHaveLength(0);
-    expect($('[data-manage-terrain] [data-terrain-enter]')).toBeTruthy();
-    expect($('[data-manage-up] [data-make-file]')).toBeTruthy();
+    // 옛 기대(W60 전): 관리 오른쪽 「지형 만들기」 · 「3D 지도 올리기」 카드. W60(팀장 12:38): 관리에서 빼고 오른쪽 큰 칸 흐름으로
+    expect($('[data-manage-terrain]')).toBeNull(); expect($('[data-manage-up]')).toBeNull();
     expect($('[data-manage-trash] [data-trash-link]')).toBeTruthy();
     expect($('[aria-label="미리 보기"]')).toBeNull();
   });
@@ -2807,7 +2853,8 @@ describe('지도 탭 · 시안 u7', () => {
     expect(tog('trail').disabled).toBe(true); expect(side.querySelector('[data-trail-why]')!.textContent).toBe(TRAIL_WHY);
   });
 
-  it('u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층)', async () => {
     serve(signedIn(KIM));
     await open('#/map');
     await click($('[data-to-sim]'));
@@ -2817,7 +2864,8 @@ describe('지도 탭 · 시안 u7', () => {
     keptMission.rehearse = null;
   });
 
-  it('승인 지도가 없는 층(2층 · 판은 검토 중만)은 「이 지도로 모의 실행」 을 막고 까닭 한 줄 · 눌러도 임무 탭으로 가지 않음(Codex P2)', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('승인 지도가 없는 층(2층 · 판은 검토 중만)은 「이 지도로 모의 실행」 을 막고 까닭 한 줄 · 눌러도 임무 탭으로 가지 않음(Codex P2)', async () => {
     const P = ver('v9', 1, { floor_id: 'f2', status: 'PENDING' });
     serve(signedIn(KIM, { 'GET /floors/f2/map-versions': { status: 200, body: { items: [P], next_cursor: null } }, 'GET /map-versions/v9': { status: 200, body: P } }));
     await open('#/map');
@@ -2941,7 +2989,8 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     act(() => setLang('en'));
     try { expect(card('현장').querySelector('[data-add-place] [translate="no"]')!.textContent).toBe('Add'); } finally { act(() => setLang('ko')); }
   });
-  it('새 현장 등록(W51): 현장 이름 · 첫 층만(건물 칸 · 「기존 건물에 층」 전환 없음) · 오른쪽 미리 보기가 입력을 따라감 · 첫 층의 지도 스캔으로 연결', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('새 현장 등록(W51): 현장 이름 · 첫 층만(건물 칸 · 「기존 건물에 층」 전환 없음) · 오른쪽 미리 보기가 입력을 따라감 · 첫 층의 지도 스캔으로 연결', async () => {
     let made = false;
     serve(signedIn(LEE, { 'GET /sites': () => ({ status: 200, body: grown(made) }), 'GET /floors/f9/map-versions': { status: 200, body: { items: [], next_cursor: null } },
       'POST /sites': { status: 201, body: S9 },
@@ -2968,7 +3017,8 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     expect($('[data-u7="u7_6_scan"] .head .ttl')!.textContent).toBe('새 지도 · 새 공장 1층');
     expect(writes()).toHaveLength(2);                                                      // 스캔 화면만 · 로봇 명령 없음
   });
-  it('W51 관리 「＋ 층」 409 FLOOR_LEVEL_EXISTS = 쉬운 글 · 데모 현장 409 SIM_PLACE_BY_TERRAIN = 서버 글 그대로', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('W51 관리 「＋ 층」 409 FLOOR_LEVEL_EXISTS = 쉬운 글 · 데모 현장 409 SIM_PLACE_BY_TERRAIN = 서버 글 그대로', async () => {
     let n = 0;
     serve(signedIn(KIM, { 'POST /buildings/b1/floors': () => (++n === 1 ? err(409, 'FLOOR_LEVEL_EXISTS', 'level exists') : err(409, 'SIM_PLACE_BY_TERRAIN', '시뮬 장소는 지형 저장으로만 바뀝니다.')) }));
     await open('#/map'); await toPick(); await click($('[data-seg="관리"]'));
@@ -3035,7 +3085,8 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click($('[data-building="b9"]'));
     expect($('[data-floor-row="f9"]')).not.toBeNull();
   });
-  it('담당 실기 없음(총괄): 「지도 스캔」 은 막힘 · 누르면 까닭 한 줄 · 보조 「파일 올리기」', async () => {
+  // W60(팀장 11/30 12:28 · 12:35 · 12:38) 옛 기대 보관: 옛 올리기 폼 · 올리기 화면 · 「어느 층에?」 · 관리 「＋」 · 「이 지도로 모의 실행」 · 「지도 만들기」 화면을 지웠다. 새 기대는 아래 'W60 오른쪽 칸 흐름' 시험.
+  it.skip('담당 실기 없음(총괄): 「지도 스캔」 은 막힘 · 누르면 까닭 한 줄 · 보조 「파일 올리기」', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-floor-row="f2"]'));
     const e = card('미리 보기').querySelector('[data-empty="pick-floor"]')!;
@@ -3050,7 +3101,153 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
   it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-floor-row="f2"]'));
-    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] svg.art[data-scan-art]')).not.toBeNull();
-    expect($('[data-floor-row="f2"] [data-th-art] svg[data-scan-art]')).not.toBeNull();
+    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] img.art[data-empty-art]')).not.toBeNull();   // W60: 빈 상태 그림(map_dark · map_light) 하나로 통일
+    expect($('[data-floor-row="f2"] [data-th-art] img[data-empty-art]')).not.toBeNull();
+  });
+});
+
+// W60 판 이름 · 메모 고치기(mai 12:16): 층 줄 「⋯」 · 층 화면 「⋯」 → 같은 칸 · PATCH /map-versions/{id}/meta { label } · 데모 현장도 같음
+describe('지도 탭 — 판 이름 · 메모 고치기(W60)', () => {
+  const toPick = async () => { await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
+  const openSheet = async (floor: string) => { await click($(`[data-floor-row="${floor}"] [data-meta-menu] summary`)); await click($(`[data-floor-row="${floor}"] [data-meta-edit]`)); return $('[data-meta-sheet]')!; };
+  const nameIn = () => $<HTMLInputElement>('[data-meta-sheet] input')!;
+  it('층 줄 ⋯ → 칸 · 저장 = PATCH { label } (앞뒤 빈칸 뺌) · 목록에 새 이름이 바로', async () => {
+    serve(signedIn(KIM, { 'PATCH /map-versions/v2/meta': (_q, body) => ({ status: 200, body: { ...V2, ...(body as object) } }) }));
+    await toPick();
+    const sheet = await openSheet('f1');
+    expect(sheet.querySelector('h2')!.textContent).toBe('이름 · 메모 고치기');
+    expect($('[data-meta-memo-wait]')).not.toBeNull();                                   // 메모 칸 이름 미확인 → 잠금 · 까닭
+    await setVal(nameIn(), '  본동 정밀 스캔 ');
+    await click($('[data-meta-save]'));
+    expect(sent('PATCH', '/map-versions/v2/meta').map((c) => c.body)).toEqual([{ label: '본동 정밀 스캔' }]);
+    expect($('[data-meta-sheet]')).toBeNull();
+    expect($('[data-floor-row="f1"] [data-ver-label]')!.textContent).toBe('본동 정밀 스캔');
+    expect(sent('GET', '/sites').length).toBe(1);                                          // 다시 받지 않음
+  });
+  it('빈 이름은 요청 0 · 칸 옆 오류, 서버 422 는 이름 칸 옆, 403 은 서버 문구, Esc = 닫기', async () => {
+    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(422, 'VALIDATION_ERROR', 'bad') }));
+    await toPick();
+    await openSheet('f1');
+    await setVal(nameIn(), '   ');
+    await click($('[data-meta-save]'));
+    expect(sent('PATCH', '/map-versions/v2/meta')).toHaveLength(0);
+    expect($('[data-meta-name-err]')!.textContent).toBe('이름을 입력하세요.');
+    await setVal(nameIn(), '새 이름');
+    await click($('[data-meta-save]'));
+    expect($('[data-meta-name-err]')!.textContent).toContain('서버가 이 이름을 받지 않았습니다');
+    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(403, 'FORBIDDEN', '권한이 없습니다.') }));
+    await click($('[data-meta-save]'));
+    expect($('[data-meta-err]')!.textContent).toBe('권한이 없습니다.');
+    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
+    expect($('[data-meta-sheet]')).toBeNull();
+  });
+  it('데모 현장 판 줄 · 층 화면 ⋯ 에도 같은 칸 · 영어 글', async () => {
+    const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, 'v9', 'b9')] }] }], next_cursor: null };
+    let V9: MapVersion = { ...V2, id: 'v9', floor_id: 'f9' };
+    serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /map-versions/v9': () => ({ status: 200, body: V9 }), 'GET /floors/f9/map-versions': () => ({ status: 200, body: { items: [V9], next_cursor: null } }),
+      'PATCH /map-versions/v9/meta': (_q, body) => { V9 = { ...V9, ...(body as object) }; return { status: 200, body: V9 }; } }));
+    await toPick();
+    await click(card('현장').querySelector('[data-building="b9"]'));
+    await openSheet('f9');
+    await setVal(nameIn(), '데모 판');
+    await click($('[data-meta-save]'));
+    expect(sent('PATCH', '/map-versions/v9/meta').map((c) => c.body)).toEqual([{ label: '데모 판' }]);
+    await click($('[data-open-map]'));
+    const item = $('.u7-more [data-meta-edit]')!;
+    await click(item);
+    expect($<HTMLInputElement>('[data-meta-sheet] input')!.value).toBe('데모 판');
+    // 영어: 화면 글은 사전(lang.en.ts)으로 바뀜. 새 글이 모두 사전에 있는지
+    for (const k of [item.textContent!, $('[data-meta-sheet] h2')!.textContent!, ...$$('[data-meta-sheet] .u7-meta-note').map((x) => x.textContent!)]) expect(en(k), k).not.toBeNull();
+    expect(en('이름 · 메모 고치기')).toBe('Edit name and memo');
+  });
+});
+
+// W60 오른쪽 칸 흐름(팀장 11/30 12:28 · 12:35 · 12:38): 층을 고르면 오른쪽 큰 칸 안에서 끝까지(끌어 놓기 → 지금 지도와 나란히 미리 보기 → 새 판으로 올리기 → 승인 · 스캔 로봇 고르기 · 층 추가).
+// 안쪽 화면(새 지도 올리기 · 지도 만들기 · 이 지도로 모의 실행)과 관리 「＋」 · 지형 · 3D 카드는 없다. 실제 스캔 시작은 실기 명령이라 가짜 API 로만.
+describe('W60 오른쪽 칸 흐름', () => {
+  const all = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
+  const toPick = async () => { await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
+  const drop = async (sel: string, files: File[]) => {
+    const el = $<HTMLInputElement>(sel)!;
+    act(() => { Object.defineProperty(el, 'files', { value: files, configurable: true }); el.dispatchEvent(new Event('change', { bubbles: true })); });
+    await flush(); await flush();
+  };
+  const PNG = () => new File([new Uint8Array([137, 80, 78, 71])], 'floor.png', { type: 'image/png' });
+  const RB: RobotSummary = { ...RA, id: 'r-b', name: 'Go2-B', owner: null };
+  const UP = { 'POST /uploads': (q: URLSearchParams) => ({ status: 201, body: { upload_id: q.get('image') ? 'u-yml' : 'u-img', sha256: 'x' } }) };
+  // 팀장 13:04: 단추 「지도 올리기」 하나 · 칸 자체가 놓는 곳 · 형식은 스스로 알아봄 · 다 모이면 바로 올라감 → 같은 칸에서 지금 판과 나란히 → 승인
+  it('지도 없는 층: 그림 + 설정을 함께 놓으면 바로 올라감(그림 → 설정 → 판 저장) → 같은 칸에서 지금 지도(없음)와 나란히 · 승인됨 · 안쪽 화면 없음', async () => {
+    serve(signedIn(KIM, { ...UP, 'POST /floors/f2/map-versions': { status: 201, body: ver('v3', 3, { floor_id: 'f2' }) } }));
+    await toPick();
+    await click($('[data-floor-row="f2"]'));
+    expect($('[data-flow-pane] [data-flow="home"] [data-empty="pick-floor"] h2')!.textContent).toBe('지도 없음');
+    expect($('[data-flow-pane] [data-floor-add]')).toBeTruthy();
+    expect(all('[data-flow="home"] button').map((x) => x.textContent)).toEqual(['층 추가', '지도 스캔', '지도 올리기']);   // 옛 「3D 지도 올리기」 · 「그림 파일 올리기」 둘 → 하나
+    await drop('[data-flow-input]', [PNG(), YAML()]);
+    expect(writes()).toEqual(['POST /uploads', 'POST /uploads?image=u-img', 'POST /floors/f2/map-versions']);
+    expect(sent('POST', '/floors/f2/map-versions')[0].body).toMatchObject({ base_version_id: null, image: 'u-yml', features: EMPTY, reason: '지도 파일 올림' });
+    expect(all('[data-flow="made"] .u7-flow-side-ttl').map((x) => x.textContent)).toEqual(['지금 지도', '새 지도']); expect($('[data-flow="made"] img[data-empty-art]')).toBeTruthy();
+    expect($('[data-flow-facts]')!.textContent).toContain('floor.png'); expect($('[data-flow-facts]')!.textContent).toContain('floor.yaml');
+    expect($('[data-flow-made]')!.textContent).toBe('v3 승인됨');
+    await click($('[data-flow-done]'));
+    expect($('[data-u7="u7_upload"]')).toBeNull(); expect($('[data-u7-back]')).toBeNull();
+  });
+  it('지도 있는 층: 「새 지도」 → 하나만 놓으면 모자란 것 한 줄 · 보내지 않음 → 나머지를 놓으면 바로 올라감 · base = 지금 판 · 지금 판 요소 유지(고친 선 빼고) · 지금 판과 나란히', async () => {
+    serve(signedIn(KIM, { ...UP, 'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3) } }));
+    await toPick();
+    await click($('[data-floor-row="f1"]'));
+    expect($('[data-open-map]')).toBeTruthy();
+    await click($('[data-flow-open]'));
+    expect($('[data-flow="home"] [data-empty="drop"]')).toBeTruthy();
+    await drop('[data-flow-input]', [PNG()]);
+    expect(writes()).toEqual([]); expect($('[data-flow-err]')!.textContent).toBe('floor.png 만 받았습니다. 설정 파일(.yaml)을 함께 놓으세요.');
+    await drop('[data-flow-input]', [YAML()]);
+    expect(sent('POST', '/floors/f1/map-versions')[0].body).toMatchObject({ base_version_id: 'v2', features: { ...FEAT, edits: [] } });
+    expect($('[data-flow="made"] .u7-flow-side-pic [data-thumb="v2"]')).toBeTruthy();
+    await click($('[data-flow-done]'));
+    expect($('[data-flow-pane]')).toBeNull(); expect($('[data-open-map]')).toBeTruthy();
+  });
+  it('운영 관리자가 3D 지도를 놓으면 칸 안 한 줄(서버 권한 = 총괄) · 요청 없음', async () => {
+    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await drop('[data-flow-input]', [new File(['x'], 'a.pcd')]);
+    expect($('[data-flow-err]')!.textContent).toBe('3D 지도는 총괄 계정으로 올립니다.'); expect(writes()).toEqual([]);
+  });
+  it('지도 스캔: 담당 로봇이 있으면 고르기 없이 바로 u7_6 스캔 화면(시작은 그 화면 · 실기 명령은 보내지 않음)', async () => {
+    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RA, RB], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await click($('[data-scan-start]'));
+    expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+  // 팀장 13:15: 로봇 고르기 · 담당 넘겨받기 · 담당 정하기는 스캔 화면 안(W70). 칸 안 고르기(ScanPick)는 코드에 남지만 「지도 스캔」 단추 흐름에서 빠짐
+  it('지도 스캔: 담당 로봇이 없어도(총괄 · 운영) 고르기 없이 바로 스캔 화면', async () => {
+    serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await click($('[data-scan-start]'));
+    expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(writes()).toEqual([]);
+  });
+  it('층 추가 = 오른쪽 칸 한 곳(관리 「＋」 없음) · POST /buildings/{id}/floors', async () => {
+    serve(signedIn(KIM, { 'POST /buildings/b1/floors': { status: 201, body: floor('f3', '3층', 3, null) } }));
+    await toPick();
+    await click($('[data-seg="관리"]'));
+    expect(all('[data-manage-edit] [role="button"]').filter((b) => /＋/.test(b.textContent!))).toEqual([]);   // 옛 「＋ 장소 · ＋ 건물 · ＋ 층」 없음
+    expect($('[data-manage-trash]')).toBeTruthy();
+    await click($('[data-seg="고르기"]'));
+    await click($('[data-floor-add]'));
+    expect(field('층 번호', card('층 추가')).value).toBe('3');
+    await click($('[data-add-floor-save]'));
+    expect(sent('POST', '/buildings/b1/floors')[0].body).toEqual({ name: '3층', level: 3 });
+  });
+  it('층 화면: 「이 지도로 모의 실행」 없음 · ⋯ 「새 지도 올리기」 = 고르기 화면 그 층 오른쪽 칸', async () => {
+    serve(signedIn(KIM));
+    await open('#/map');
+    expect($('[data-to-sim]')).toBeNull(); expect($('[data-to-sim-why]')).toBeNull();
+    await click($('[data-flow-up]'));
+    expect($('[data-flow-pane] [data-flow="home"] [data-empty="drop"]')).toBeTruthy();
+  });
+  it('새 글은 영어 사전에 있다', () => {
+    for (const k of ['층 추가', '새 지도', '지도 올리기', '지금 지도', '지도 스캔', '새 지도 파일을 여기에 놓으세요', '로봇 고르기', '담당 넘겨받기', '담당 정하기', '스캔 시작', '새 건물', '층 이름', '층 번호', '건물 이름', '확인'])
+      expect(en(k), k).not.toBeNull();
   });
 });

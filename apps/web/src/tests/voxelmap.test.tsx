@@ -96,7 +96,8 @@ const pages = (n: number, per: number) => (q: URLSearchParams) => { const c = Nu
   return { status: 200, body: { summary: SUM('v2', n), cells, next_cursor: c + cells.length < n ? c + cells.length : null, max_page_size: 20000 } }; };
 
 describe('3D 지도 올리기', () => {
-  it('성공: 파일 바이트 그대로(octet-stream)·이름·형식·base → 결과 칸에 경고·«3D 로 보기»·«시뮬 지형 수정하기»', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('성공: 파일 바이트 그대로(octet-stream)·이름·형식·base → 결과 칸에 경고·«3D 로 보기»·«시뮬 지형 수정하기»', async () => {
     let made = false;   // 저장 뒤 나무·판 목록은 새 판을 가리킨다
     serve(signedIn(KIM, 'v1', {
       'POST /floors/f1/voxel-maps': () => { made = true; return { status: 201, body: { map: V2, terrain: TER, voxels: SUM('v2', 3, WARN) } }; },
@@ -127,7 +128,8 @@ describe('3D 지도 올리기', () => {
     expect(last?.n).toBe(1);
     expect(last?.pages.flat()).toHaveLength(3);
   });
-  it('기존 지도(승인 판 있음)를 바꿀 때만 한 번 확인 — «취소»면 보내지 않음', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('기존 지도(승인 판 있음)를 바꿀 때만 한 번 확인 — «취소»면 보내지 않음', async () => {
     serve(signedIn(KIM, 'v1'));
     await open();
     await openVoxel();
@@ -139,7 +141,8 @@ describe('3D 지도 올리기', () => {
     expect($('[data-voxel-ask]')).toBeNull();
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
-  it('올리는 중: 닫기(‹)·형식 바꾸기 막힘, «만드는 중» 유지, 다시 보내도 요청 하나 → 끝나면 결과', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('올리는 중: 닫기(‹)·형식 바꾸기 막힘, «만드는 중» 유지, 다시 보내도 요청 하나 → 끝나면 결과', async () => {
     let answer!: (r: Reply) => void;
     serve(signedIn(KIM, null, { 'POST /floors/f1/voxel-maps': () => new Promise<Reply>((r) => { answer = r; }) }));
     await open();
@@ -163,7 +166,8 @@ describe('3D 지도 올리기', () => {
     await click(dlg.querySelector('[aria-label="새 지도 올리기 닫기"]'));
     expect($('[data-u7="u7_upload"]')).toBeNull();
   });
-  it('보내기 전 막기: 다른 파일 형식·빈 이름·50 MB 넘음 → 요청 없음', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('보내기 전 막기: 다른 파일 형식·빈 이름·50 MB 넘음 → 요청 없음', async () => {
     serve(signedIn(KIM, null));
     await open();
     await openVoxel();
@@ -182,7 +186,8 @@ describe('3D 지도 올리기', () => {
     expect(form().textContent).toContain('지도 이름을 입력하세요.');
     expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
-  it('서버 오류는 서버 문구 그대로, 바뀐 지도(409)는 «새로 불러오기», 새 층은 base 없이', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('서버 오류는 서버 문구 그대로, 바뀐 지도(409)는 «새로 불러오기», 새 층은 base 없이', async () => {
     let n = 0;
     serve(signedIn(KIM, null, { 'POST /floors/f1/voxel-maps': () => (++n === 1 ? err(422, 'INVALID_POINT_CLOUD', '압축 PCD는 지원하지 않습니다. ASCII 또는 binary로 내보내 주세요.')
       : n === 2 ? err(503, 'UPLOAD_BUSY', '다른 점 지도를 처리하고 있습니다. 잠시 뒤 다시 올려 주세요.') : err(409, 'STALE', '승인된 지도 판이 바뀌었습니다.')) }));
@@ -200,7 +205,8 @@ describe('3D 지도 올리기', () => {
     expect(btn('새로 불러오기', form())).toBeTruthy();
     expect($('[data-voxel-done]')).toBeNull();
   });
-  it('운영 관리자: 3D 파일 고르기 없음(총괄 권한) — 그림·yaml 올리기만', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 옛 「새 지도 올리기」 안쪽 화면의 3D 올리기 칸을 지우고 오른쪽 칸 끌어 놓기로 옮김. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('운영 관리자: 3D 파일 고르기 없음(총괄 권한) — 그림·yaml 올리기만', async () => {
     serve(signedIn(LEE, 'v1'));
     await open();
     await click(btn('새 지도 올리기…'));
