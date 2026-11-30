@@ -551,7 +551,7 @@ export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
 export const KEYS_MORPH_MS = 420, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
 /** 섬 잠깐 펼쳐 보이기(W109 · 팀장 21:32): 조종권 없이 이동 · 동작 입력을 쓰면 섬이 커지며 이 글, ISLAND_PEEK_MS 뒤 원래 꼴로(크기 보간 · 컷 없음) */
-export const PEEK_TAKE = '조종하려면 조종권 회수', ISLAND_PEEK_MS = 2200;
+export const PEEK_TAKE = '조종하려면 조종권 회수', PEEK_START = '조종 시작을 먼저 누르세요', ISLAND_PEEK_MS = 2200;   // GUARD d7ad3456: 아무도 안 쥔 로봇은 「회수」 가 아니라 지금 할 일
 /** 지나가는 알림이 섬에 머무는 시간(옛 조이스틱 칸 위 글 2.6 초 그대로) */
 export const SAY_MS = 2600;
 /** 로봇 탭 알림 섬 위 끝: 3D 칸 왼쪽 위 줄 칸(실시간 정보 표) 아래(승인 그림 s7_alert_plan_tab) */
@@ -559,7 +559,7 @@ export const ISLE_TOP = 182;
 /** 조종권 알약 글(내 조종 · 로봇 탭. 큰 보기는 키 안내 섬 「조종 중」) */
 export const LEASE_MINE = '내가 조종 중';
 /** 섬 지나가는 알림 한 장 + 옛 자리 표지(why = 옛 조이스틱 칸 위 글 data-u4-why · voice = 말하기 답) */
-export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' };
+export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
 const ISLE_RANK: IslandTone[] = ['stop', 'warn', 'caution', 'done', 'lease'];
 /** 여러 줄 중 가장 높은 단계 */
 export const isleTop = (t: (IslandTone | null)[]) => ISLE_RANK.find((x) => t.includes(x)) ?? 'caution';
@@ -998,7 +998,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   }, [zoom]);
   useEffect(() => { if (tab !== 'drive') setZoom(false); }, [tab]);
   const [keysOn, , hoverKeys] = useKeyShow(mine, zoom);
-  const [peek, flashIsland] = useIslandPeek(), peekNeed = useRef(() => {});   // peekNeed 는 아래(까닭 계산 뒤)에서 채움
+  const peekNeed = useRef(() => {});   // peekNeed 는 아래(까닭 계산 뒤)에서 채움
   // 조종권 없이 이동 키(방향키 · W S A D) · 걷기 모드 키(Shift+숫자)를 누르면 섬 펼침. Space(정지) · 보기 숫자 키는 그대로 · 입력은 로봇에 보내지 않음(useServerDrive 가 mine 일 때만 보냄)
   useEffect(() => {
     if (mine || tab !== 'drive') return;
@@ -1228,8 +1228,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const keyWhy = shownWhy && !(lockTag && lockTag.includes(shownWhy.replace(/\.$/, ''))) ? shownWhy : '';
   const keysMini = zoom && !keysOn, miniLine = mine ? KEYS_MINE : KEYS_READY;   // 조종 중이면 「조종 중」 만(W109) · 못 하는 까닭은 알림 섬 주의(W111)
   // 섬 펼침 글: 조종권을 쥘 수 있으면 「조종하려면 조종권 회수」, 권한이 없으면 지금 앱의 같은 글(동작 단추 noDrive · 요청 · 기다림 까닭 holdWhy)
-  peekNeed.current = () => { if (!mine) flashIsland(!can ? noDrive(c, r, demo) : next && next !== LEASE_NEXT.recall ? next : PEEK_TAKE); };
-  const isle: 'peek' | 'mini' | 'full' = peek ? 'peek' : keysMini ? 'mini' : 'full';
+  // 위 가운데 알림 섬에 잠깐(GUARD d7ad3456 · 팀장 21:32 「섬이 펼쳐졌다 돌아감」): 키 줄은 그대로. 아무도 안 쥐었으면 「조종 시작을 먼저 누르세요」, 남이 쥐었으면 회수 · 요청 글
+  peekNeed.current = () => { if (!mine) flashNote({ tone: 'lease', title: !can ? noDrive(c, r, demo) : !holderOf(r) ? PEEK_START : next && next !== LEASE_NEXT.recall ? next : PEEK_TAKE, mark: 'peek' }, ISLAND_PEEK_MS); };
+  const isle: 'mini' | 'full' = keysMini ? 'mini' : 'full';
   // 화면 손잡이: 조종권 없이 끌면 섬 펼침(입력은 지금처럼 d.stick 이 mine 일 때만 보냄)
   const stickPut: typeof d.stick = (p, el, t, an) => { if (!mine && t.length) peekNeed.current(); d.stick(p, el, t, an); };
   const keysEl = useRef<HTMLDivElement>(null), keysBox = useRef<{ w: number; h: number; form: typeof isle } | null>(null);
@@ -1238,12 +1239,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     const b = { w: el.offsetWidth, h: el.offsetHeight, form: isle }, a = keysBox.current; keysBox.current = b;
     if (!a || a.form === b.form || typeof el.animate !== 'function' || reducedMotion()) return;
     // 보통 보기는 섬 폭이 줄 폭 그대로라 크기 보간 대신 살짝 부풀었다 돌아옴 + 글 서서히(펼침 · 되돌림 모두 · W109)
-    if (!zoom || (a.w === b.w && a.h === b.h)) {
-      if (a.form !== 'peek' && b.form !== 'peek') return;
-      el.animate([{ transform: 'scale(1)' }, { transform: `scale(${b.form === 'peek' ? 1.04 : 0.98})` }, { transform: 'scale(1)' }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
-      (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.7 });
-      return;
-    }
+    if (!zoom || (a.w === b.w && a.h === b.h)) return;
     // 보간 중에는 글 줄이 좁은 폭에 맞춰 다시 접히지 않게(data-morph · u4.css nowrap) 하고 글 전체(.kin 한 칸)를 늦게 보임(팀장 그림 58 「중간에 뒤틀림」 · W95)
     // 펼칠 때만 글을 늦게 보임(좁은 칸에 긴 글이 잘려 보이지 않게). 접을 때는 긴 글이 먼저 사라지고 접힌 한 줄이 첫 틀부터 가운데에 있어 줄어드는 동안 빈 띠가 없음(mai 18:18 (2) · 옛: 접을 때도 0.17 s 빈 띠 뒤 서서히)
     islandMorph(el, a, b, b.form !== 'mini');
@@ -1434,7 +1430,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {holdEl && <div className="irow" data-u4-isle-hold>{ISLE_IC[holdTone!]}<div className="itx">{holdEl}</div>
           {relatch && can && !lentWhy && <button type="button" className="ibtn" onClick={driveClick} data-u4-isle-go>{driveLabel({ mine: false })}</button>}</div>}
         {heatHold && heatEl && <div className="irow">{ISLE_IC.warn}<div className="itx">{heatEl}</div></div>}
-        {inote && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
+        {inote && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'peek' ? { 'data-u4-peek': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
           {inote.sub ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
       </> : null}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
@@ -1533,8 +1529,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
-        <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}${isle === 'peek' ? ' peek' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
-          {peek ? <div className="kpeek" role="status" data-u4-keys-peek>{peek}</div> : keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
+        <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
+          {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>
         {zoom && line && <DriveLine f={line} />}{/* 큰 보기 u11_2 ~ u11_5 한 줄: 키 줄 바로 아래 가운데(임무 카드 · 작은 지도와 겹치지 않음 · W102) */}
         {zoom && island}{/* 큰 보기 알림 섬: 키 안내 섬 바로 아래 가운데(옛 ztoast 자리 · W111) */}

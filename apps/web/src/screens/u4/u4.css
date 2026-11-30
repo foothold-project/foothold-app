@@ -346,10 +346,6 @@
 .u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}
 .u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;min-height:0;padding:0 16px;border-radius:18px}
 .u4 .ctl .keys .kmini{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1060px}
-/* 섬 잠깐 펼침(W109 · 팀장 21:32): 조종권 없이 입력 = 「조종하려면 조종권 회수」 한 줄. 큰 보기는 한 줄 꼴(36)보다 크게(44 · 글 15) */
-.u4 .ctl .keys .kpeek{font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1060px}
-.u4 .right[data-u4-zoom] .ctl .keys.peek{height:44px;min-height:0;padding:0 22px;border-radius:22px}
-.u4 .right[data-u4-zoom] .ctl .keys .kpeek{font-size:15px}
 @media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
 /* 큰 보기 배열 한 벌(팀장 11/30 02:43 29.png · 02:48 30.png 「하나씩 다 설명해줘야 하냐」): 상태마다 자리를 따로 셈하지 않고 세 칸 흐름으로만 쌓는다.
    왼쪽 위 = zleft(이름 → 지도 이름표 → 임무 카드 → 실시간 정보) · 위 가운데 = .ctl 세로(키 줄 → 알림 한 칸 ztoast) · 오른쪽 아래 = zdock(멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 재개 · 복귀 · 정지/Damping).

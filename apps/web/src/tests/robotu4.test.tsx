@@ -390,7 +390,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     mount('u-park'); serve('r7');
     click($('[data-u4-act="Sit"]')!);
     // W109(팀장 21:32): 조종권 없이 누르면 섬이 펼쳐 「조종하려면 조종권 회수」 한 곳만(아래 말풍선 「조종 시작 후 …」 는 띄우지 않음)
-    expect(text($('[data-u4-keys-peek]'))).toBe('조종하려면 조종권 회수'); expect(text($('[data-u4-why]'))).toBe('');
+    expect(text($('[data-u4-alert] [data-u4-peek]'))).toBe('조종 시작을 먼저 누르세요');   // 아무도 안 쥔 로봇(GUARD d7ad3456)
+    expect(text($('[data-u4-why]'))).toBe('');
     expect(w.of('action').length).toBe(0);
     drive();
     click($('[data-u4-act="Sit"]')!);
