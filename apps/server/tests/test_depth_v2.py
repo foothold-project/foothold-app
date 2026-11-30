@@ -1,0 +1,169 @@
+"""Depth Anything V2 tile channel (depth_v2): off path, viewer ACL, conversion, 10 Hz bound, worker protocol."""
+import asyncio
+import base64
+import sys
+import time
+
+import pytest
+
+from apps.server.fh_server import depth_v2 as D
+from .test_drive_media import JPEG, closed_after_accept, frame, trial, upload  # noqa: F401 (fixtures)
+from .test_server_drive import trial as drive_trial  # noqa: F401
+from .test_realtime import app_token, receive
+
+
+class FakeEngine:
+    """Returns the input front JPEG; centre 1.5 m when a D435i frame came with it."""
+    def __init__(self, fail=False):
+        self.calls, self.fail, self.stopped = [], fail, False
+
+    def start(self):
+        return {'ready': True, 'device': 'fake', 'load_ms': 0}
+
+    def infer(self, rgb, width, height, depth=None, low=None, high=None):
+        self.calls.append((time.monotonic(), depth is not None, low, high))
+        if self.fail:
+            raise RuntimeError('CUDA error')
+        return {'ok': True, 'ms': 1., 'centre_m': 1.5 if depth else None}, rgb
+
+    def stop(self):
+        self.stopped = True
+
+
+def use(trial, engine):
+    relay = trial.app.state.realtime.drive_media
+    relay.depth_v2 = D.DepthV2(relay, engine)
+    return relay
+
+
+def path(rid):
+    return f'/api/v1/robots/{rid}/drive-media/depth_v2'
+
+
+def test_off_by_default_closes_viewer_4404_and_agents_cannot_upload(trial, seeded):
+    rid = seeded['robots']['mine']
+    assert trial.app.state.realtime.drive_media.depth_v2.off
+    closed_after_accept(trial, path(rid), app_token(trial), 4404)
+    header = frame(rid, 'rgb'); header['channel'] = 'depth_v2'
+    assert upload(trial, rid, header).status_code == 403
+
+
+@pytest.mark.parametrize('case', ['other-owner', 'foreign-robot', 'no-login'])
+def test_viewer_needs_robot_read_before_anything_else(trial, seeded, case):
+    rid = seeded['robots']['mine']; target = path(rid); headers = app_token(trial)
+    engine = FakeEngine(); use(trial, engine)
+    if case == 'other-owner': headers = app_token(trial, 'two')
+    elif case == 'foreign-robot': target = path(seeded['robots']['foreign'])
+    else: headers = {'origin': 'http://testserver'}
+    closed_after_accept(trial, target, headers, 4401 if case == 'no-login' else 4403)
+    # Off is not revealed to a stranger either: ACL first.
+    use(trial, None)
+    closed_after_accept(trial, target, headers, 4401 if case == 'no-login' else 4403)
+    assert engine.calls == []
+
+
+def test_front_frame_becomes_depth_v2_with_d435i_centre_point(trial, seeded):
+    rid = seeded['robots']['mine']; engine = FakeEngine(); use(trial, engine)
+    assert upload(trial, rid, frame(rid, 'rgb', seq=1)).status_code == 202
+    time.sleep(.2)
+    assert engine.calls == []   # nobody watching: no inference
+    with trial.websocket_connect(path(rid), headers=app_token(trial)) as viewer:
+        assert upload(trial, rid, frame(rid, 'depth', seq=1)).status_code == 202
+        assert upload(trial, rid, frame(rid, 'rgb', seq=2)).status_code == 202
+        # seq 1 is still fresh when the viewer opens, so it may come first.
+        got = receive(viewer, 'media.video', predicate=lambda m: m['seq'] == 2)
+        assert got['channel'] == 'depth_v2' and got['robot'] == str(rid) and got['seq'] == 2
+        assert got['version'] == 'media/1' and got['epoch'] == 123 and got['episode_id'] is None
+        assert (got['width'], got['height'], got['jpeg']) == (64, 36, JPEG)
+        assert got['depth_points'] == [{'u': .5, 'v': .5, 'm': 1.5}]
+        assert engine.calls[-1][1:] == (True, .2, 5.)
+
+
+def test_without_fresh_d435i_frame_points_are_empty(trial, seeded):
+    rid = seeded['robots']['mine']; use(trial, FakeEngine())
+    with trial.websocket_connect(path(rid), headers=app_token(trial)) as viewer:
+        assert upload(trial, rid, frame(rid, 'rgb', seq=5)).status_code == 202
+        assert receive(viewer, 'media.video')['depth_points'] == []
+
+
+def test_inference_failure_turns_channel_off_and_closes_viewer(trial, seeded):
+    from starlette.websockets import WebSocketDisconnect
+    rid = seeded['robots']['mine']; engine = FakeEngine(fail=True); relay = use(trial, engine)
+    with trial.websocket_connect(path(rid), headers=app_token(trial)) as viewer:
+        assert upload(trial, rid, frame(rid, 'rgb', seq=1)).status_code == 202
+        with pytest.raises(WebSocketDisconnect) as closed:
+            receive(viewer, 'media.video')
+        assert closed.value.code == 4404
+    assert relay.depth_v2.off and engine.stopped
+
+
+def test_conversion_is_bounded_to_ten_per_second_per_robot():
+    class Relay:
+        viewers, latest = {('r1', 'depth_v2'): {object()}}, {}
+        published = []
+        def publish(self, key, header): self.published.append(header)
+
+    async def scenario():
+        relay = Relay(); engine = FakeEngine(); v2 = D.DepthV2(relay, engine)
+        v2.wake()
+        jpeg = base64.b64decode(JPEG)
+        end = time.monotonic() + 1.
+        seq = 0
+        while time.monotonic() < end:   # a new front frame every 5 ms (200 Hz)
+            seq += 1
+            relay.latest[('r1', 'rgb')] = (time.monotonic(), dict(frame('r1', 'rgb', seq), jpeg=JPEG), None)
+            await asyncio.sleep(.005)
+        relay.viewers = {}
+        await asyncio.sleep(.3)
+        idle = len(engine.calls)
+        relay.latest[('r1', 'rgb')] = (time.monotonic(), dict(frame('r1', 'rgb', seq+1), jpeg=JPEG), None)
+        await asyncio.sleep(.3)
+        await v2.close()
+        return engine.calls, idle, jpeg
+
+    calls, idle, _ = asyncio.run(scenario())
+    gaps = [b[0]-a[0] for a, b in zip(calls, calls[1:])]
+    assert 8 <= len(calls) <= 11 and min(gaps) >= D.PERIOD - .005, (len(calls), gaps)
+    assert len(calls) == idle   # no viewer: no more inference
+
+
+def test_simulation_frames_are_not_converted():
+    class Relay:
+        viewers = {('r1', 'depth_v2'): {object()}}
+        latest = {('r1', 'rgb'): (0, None, None)}
+        def publish(self, key, header): raise AssertionError('published a sim frame')
+
+    async def scenario():
+        relay = Relay(); engine = FakeEngine(); v2 = D.DepthV2(relay, engine)
+        relay.latest[('r1', 'rgb')] = (time.monotonic(), dict(frame('r1', 'rgb'), episode_id='e', jpeg=JPEG), None)
+        v2.wake(); await asyncio.sleep(.25); await v2.close()
+        return engine.calls
+    assert asyncio.run(scenario()) == []
+
+
+def test_worker_protocol_round_trip_in_fake_mode():
+    engine = D.Engine(sys.executable, '/nonexistent', '/nonexistent', fake=True)
+    try:
+        assert engine.start()['ready'] is True
+        jpeg = base64.b64decode(JPEG)
+        meta, out = engine.infer(jpeg, 64, 36)
+        assert out == jpeg and meta['centre_m'] is None
+        meta, out = engine.infer(jpeg, 64, 36, jpeg, .2, 5.)
+        assert out == jpeg and meta['centre_m'] == 1.5
+    finally:
+        engine.stop()
+
+
+def test_settings_names_and_missing_paths_keep_it_off(monkeypatch, tmp_path):
+    from uuid import uuid4
+    from apps.server.fh_server.api import Settings
+    monkeypatch.setenv('FH_DATABASE_URL', 'fake-unused'); monkeypatch.setenv('FH_ORG_ID', str(uuid4()))
+    for name in ('FH_DEPTH_V2_PYTHON', 'FH_DEPTH_V2_REPO', 'FH_DEPTH_V2_CKPT'):
+        monkeypatch.delenv(name, raising=False)
+    assert D.engine_from_settings(Settings.from_env()) is None
+    monkeypatch.setenv('FH_DEPTH_V2_PYTHON', sys.executable)
+    monkeypatch.setenv('FH_DEPTH_V2_REPO', str(tmp_path))
+    monkeypatch.setenv('FH_DEPTH_V2_CKPT', str(tmp_path / 'missing.pth'))
+    assert D.engine_from_settings(Settings.from_env()) is None
+    (tmp_path / 'missing.pth').write_bytes(b'')
+    assert isinstance(D.engine_from_settings(Settings.from_env()), D.Engine)
