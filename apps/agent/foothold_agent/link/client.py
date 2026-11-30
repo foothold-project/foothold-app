@@ -4,6 +4,7 @@ import asyncio
 from copy import deepcopy
 from dataclasses import dataclass, field
 import json
+import logging
 import os
 from collections import deque
 from urllib.parse import urlsplit
@@ -16,6 +17,10 @@ TICK_S = 0.05
 FATAL_CLOSE_CODES = (4401, 4403)
 PROTOCOL_CLOSE_CODE = 4406
 PROTOCOL_RETRY_S = 30.0
+# Bounded wait for one connection's reader/writer/replay after cancel. On CPython
+# 3.10 (Jetson) asyncio.wait_for drops a cancel that lands in the same loop turn
+# as the inner send/recv finishing, so cleanup must never wait for them forever.
+TASK_CLEANUP_S = 1.0
 
 
 class Outbox:
@@ -25,6 +30,12 @@ class Outbox:
         self.telemetry = {}
         self.ready = asyncio.Event()
         self.inflight = None
+        self.closed = False
+
+    def close(self):
+        # Wakes a writer whose cancel was lost; get() then returns None.
+        self.closed = True
+        self.ready.set()
 
     def put_nowait(self, message):
         if message['t'] in ('state', 'cmd.ack'):
@@ -36,7 +47,7 @@ class Outbox:
         self.ready.set()
 
     async def put(self, message):
-        while True:
+        while not self.closed:
             try:
                 self.put_nowait(message)
                 return
@@ -46,6 +57,8 @@ class Outbox:
     async def get(self):
         while True:
             await self.ready.wait()
+            if self.closed:
+                return None
             index = next((i for i, m in enumerate(self.frames) if m['t'] == 'hello'), None)
             if index is not None:
                 message = self.frames[index]
@@ -232,6 +245,8 @@ class Client:
     async def _writer(self, websocket, queue):
         while True:
             message = await queue.get()
+            if message is None:
+                return  # connection cleanup closed this queue
             # Bounded writes cannot suspend the local watchdog.
             await asyncio.wait_for(websocket.send(json.dumps(message, allow_nan=False)), 0.2)
             queue.inflight = None
@@ -245,9 +260,11 @@ class Client:
         index = 0
         try:
             for message in messages:
+                if queue.closed:
+                    return
                 await queue.put(message)
                 index += 1
-            while live:
+            while live and not queue.closed:
                 await self.session.history_ready.wait()
                 try:
                     messages = self.session.pop_history(1)
@@ -261,12 +278,15 @@ class Client:
                     continue
                 index = 0
                 for message in messages:
+                    if queue.closed:
+                        return
                     await queue.put(message)
                     index += 1
         finally:
             self.session.restore(messages[index:])
 
     async def _reader(self, websocket):
+        queue = self._outgoing  # this connection's outbox; cleanup detaches it
         while True:
             if self.storage_blocked:
                 return
@@ -276,8 +296,8 @@ class Client:
                 if self.session.link_lost or self.session.reconnect_required:
                     return
                 continue
-            if self.storage_blocked:
-                return
+            if self.storage_blocked or self._outgoing is not queue:
+                return  # never feed a frame from a connection already cleaned up
             self._emit(self.session.receive(frame))
             if self.session.reconnect_required:
                 return
@@ -348,11 +368,19 @@ class Client:
                             else:
                                 raise
                         finally:
-                            reader.cancel()
-                            writer.cancel()
-                            overflow.cancel()
-                            replay.cancel()
-                            await asyncio.gather(reader, writer, overflow, replay, return_exceptions=True)
+                            tasks = (reader, writer, overflow, replay)
+                            for task in tasks:
+                                task.cancel()
+                            queue.close()
+                            ended, stuck = await asyncio.wait(tasks, timeout=TASK_CLEANUP_S)
+                            for task in ended:
+                                if not task.cancelled():
+                                    task.exception()  # retrieved, as gather(return_exceptions) did
+                            if stuck:
+                                # Not awaited further: the closed queue and the
+                                # detached outbox keep them from sending or emitting.
+                                logging.getLogger(__name__).warning(
+                                    'LINK_TASK_STUCK count=%d after_s=%.1f', len(stuck), TASK_CLEANUP_S)
                             self.session.restore(queue.unsent())
                             self.session.emit_history = False
             except ConnectionClosed as exc:

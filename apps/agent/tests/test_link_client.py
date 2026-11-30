@@ -985,3 +985,122 @@ def test_client_auth_close_preserves_paused_reason_and_nonretry_event(close_code
         assert session.run["wait_reason"] == "SERVER_AUTH_REJECTED"
         assert session.core.latch and sink.commands[-1][1].velocity == Z
     asyncio.run(scenario())
+
+
+
+
+class _LostCancelConnection:
+    """Fake socket whose writer cancel gets lost during connection cleanup.
+
+    mode "race": the in-flight send finishes in the same loop turn as the drop,
+    so cleanup cancels a writer whose send is already done. CPython 3.10
+    asyncio.wait_for then returns the send result instead of CancelledError
+    (Jetson runs 3.10; 3.12 propagates the cancel). mode "swallow": send()
+    itself returns on cancel, which loses the cancel on every version.
+    """
+    made = []
+
+    def __init__(self, mode, drop):
+        self.mode, self.drop = mode, drop
+        self.sending = None
+        self.polls = 0
+        self.made.append(self)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        pass
+
+    async def send(self, message):
+        if self.mode == "race":
+            if self.polls < 2:  # slow until the drop; afterwards the buffer accepts at once
+                self.sending = asyncio.get_running_loop().create_future()
+                await self.sending
+            return
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            return
+
+    async def recv(self):
+        # The reader polls recv() every TICK_S; the first link drops on its second poll.
+        self.polls += 1
+        if self.polls == 2 and self is self.made[0]:
+            if self.sending is not None and not self.sending.done():
+                self.sending.set_result(None)  # the slow send completes just as the link drops
+            self.drop()
+        await asyncio.Event().wait()
+
+
+def _run_bounded(scenario):
+    # A hang must fail the test, not the run: never wait for tasks that ignore cancel.
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(scenario())
+    finally:
+        loop.close()
+
+
+@pytest.mark.parametrize("mode", ["race", "swallow"])
+def test_link_drop_reconnects_even_when_writer_cancel_is_lost(mode, monkeypatch):
+    """12:04 실기: 링크가 끊긴 뒤 정리 단계가 writer 를 기다리다 멈추면 다시 붙지 않는다."""
+    async def scenario():
+        import websockets.asyncio.client as ws_client
+        _LostCancelConnection.made = []
+
+        def drop():
+            raise ConnectionResetError("link lost")
+
+        monkeypatch.setattr(ws_client, "connect", lambda *a, **k: _LostCancelConnection(mode, drop))
+        session, sink = Session(), FakeMotionSink()
+        client = Client(session, sink, Settings("ws://127.0.0.1:1", "fake-test-token", 0.01, 0.04))
+        task = asyncio.create_task(client.run())
+        deadline = time.monotonic() + 3
+        while len(_LostCancelConnection.made) < 2 and time.monotonic() < deadline and not task.done():
+            await asyncio.sleep(0.01)
+        assert not task.done()
+        assert len(_LostCancelConnection.made) >= 2, "no reconnect after link loss"
+        assert session.core.latch and sink.commands[-1][1].velocity == Z
+        task.cancel()
+        done, _ = await asyncio.wait({task}, timeout=2)
+        assert done, "client did not stop on cancel"
+        assert sink.commands[-1][1].velocity == Z
+    _run_bounded(scenario)
+
+
+@pytest.mark.parametrize("mode", ["race", "swallow"])
+def test_local_output_failure_ends_client_even_when_writer_cancel_is_lost(mode, monkeypatch):
+    """출력 실패 (session.shutdown 길) 는 run() 을 끝내 systemd 가 다시 띄우게 한다. 멈춘 채 남지 않는다."""
+    async def scenario():
+        import websockets.asyncio.client as ws_client
+        _LostCancelConnection.made = []
+
+        class Sink(FakeMotionSink):
+            armed = False
+
+            def apply(self, command):
+                super().apply(command)
+                if self.armed and command.kind == "stop":
+                    # Like setup Gate: the failed output is detached at once, so later
+                    # watchdog STOPs succeed and only the network path sees the fault.
+                    self.armed = False
+                    raise OSError("SDK worker did not stop")
+
+        sink = Sink()
+
+        def drop():
+            sink.armed = True
+            client._emit(session.tick())  # the latched STOP reaches the failing sink
+
+        monkeypatch.setattr(ws_client, "connect", lambda *a, **k: _LostCancelConnection(mode, drop))
+        session = Session()
+        client = Client(session, sink, Settings("ws://127.0.0.1:1", "fake-test-token", 0.01, 0.04))
+        task = asyncio.create_task(client.run())
+        done, _ = await asyncio.wait({task}, timeout=3)
+        assert done, "client stayed alive after local output failure (session.shutdown path)"
+        with pytest.raises(LocalPortError):
+            task.result()
+        assert session.core.latch
+        assert any(c.kind == "apply" and c.velocity == Z for _, c in sink.commands)
+    _run_bounded(scenario)
