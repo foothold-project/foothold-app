@@ -94,19 +94,21 @@ function dockBoxes(H: number, viewsTop: number): Box[] {
   void viewsTop;
   return out;
 }
-/** 왼쪽 칸 높이: 이름 40 · 지도 이름표 26 · 임무 카드(이름 · 줄 · 막대 70 + 일시정지 · 취소 줄 42 + 확인 줄 44) · 실시간 정보(칩 줄 21 + 표 줄 19 씩 + 틈 6) */
+/** 왼쪽 칸 높이(W67 · 팀장 12:50 로봇 카드 한 장): 카드(안쪽 틈 28 + 머리 30 + 다섯 줄 151 + 막대 · 줄 + 관절 경고 58 + 일시정지 · 취소 줄 42 + 확인 줄 44) · 실시간 정보(칩 줄 21 + 표 줄 19 씩 + 틈 6).
+ *  옛: 이름 40 · 지도 이름표 26 · 임무 카드 70 + … (지도 이름표는 보기 단추 줄 오른쪽 zbar 로 감) */
 function leftBox(viewsTop: number): Box {
-  const gap = px(`${Z} .zleft`, 'gap'), x1 = px(`${Z} .zleft`, 'left'), top = viewsTop + px(`${Z} .zleft`, 'top');
-  const job = 70 + ($('[data-u4-runctl]') ? 42 : 0) + ($('[data-u4-run-confirm]') ? 44 : 0) + ($('[data-u4-run-why]') ? 20 : 0);
+  const gap = px(`${Z} .zleft`, 'gap'), x1 = px(`${Z} .zleft`, 'left'), top = viewsTop + px(`${Z} .zleft`, 'top'), cg = px('.u4 .zcard', 'gap');
+  const card = 28 + 30 + cg + 151 + ($('[data-u4-zcard] .zc-bar') ? 4 + cg + 17 + cg : 0) + ($('[data-u4-zheat]') ? 58 + cg : 0) + ($('[data-u4-runctl]') ? 42 : 0) + ($('[data-u4-run-confirm]') ? 44 : 0) + ($('[data-u4-run-why]') ? 20 : 0);
   const metrics = 21 + ($$('[data-metric-row]').length ? 6 + $$('[data-metric-row]').length * 19 + 2 : 0);
-  return { name: 'zleft', x1, y1: top, x2: x1 + px(`${Z} .zleft`, 'width'), y2: top + 40 + 26 + job + metrics + gap * 3 };
+  return { name: 'zleft', x1, y1: top, x2: x1 + px(`${Z} .zleft`, 'width'), y2: top + card + metrics + gap };
 }
 function boxes(H: number): Box[] {
   const viewsTop = px(`${Z} .views`, 'top');
   const ctlTop = px(`${Z} .ctl`, 'top'), lane = px(`${Z} .ctl>.keys`, 'max-width');
   const keysH = $('[data-u4-keys]')!.classList.contains('haswhy') ? 4 + 16 + 2 + 2 * 15 + 4 : px(`${Z} .ctl .keys`, 'height');
   const keys: Box = { name: 'keys', x1: (W - lane) / 2, y1: ctlTop, x2: (W + lane) / 2, y2: ctlTop + keysH };
-  const out: Box[] = [leftBox(viewsTop), keys];
+  const zb = px(`${Z} .zbar`, 'left'), zt = viewsTop + px(`${Z} .zbar`, 'top');
+  const out: Box[] = [leftBox(viewsTop), keys, { name: 'zbar', x1: zb, y1: zt, x2: zb + 330, y2: zt + 38 }];   // 보기 단추 줄 + 지도 이름표(넉넉히 330)
   if ($('[data-u4-toast]')) out.push({ name: 'toast', x1: (W - lane) / 2, y1: keys.y2 + px(`${Z} .ctl`, 'gap'), x2: (W + lane) / 2, y2: keys.y2 + px(`${Z} .ctl`, 'gap') + 8 + 8 + 13.5 * 1.5 });
   const mx2 = W - px(`${Z} .small`, 'right'), my1 = viewsTop + px(`${Z} .small`, 'top');
   out.push({ name: 'minimap', x1: mx2 - px(`${Z} .small`, 'width'), y1: my1, x2: mx2, y2: my1 + px(`${Z} .small`, 'height') });
@@ -134,7 +136,9 @@ function placed(label: string) {
   expect($('[data-u4-leftcol]'), `${label}: 큰 보기에는 3D 칸 줄 칸 없음`).toBeNull();
   const left = $('[data-u4-zleft]')!;
   expect(left, label).not.toBeNull();
-  expect([...left.children].map((x) => (x as HTMLElement).matches('[data-u4-zname]') ? 'name' : x.matches('[data-u4-mapname]') ? 'map' : x.matches('[data-u4-job]') ? 'job' : x.matches('[data-u4-metrics]') ? 'metrics' : x.className), label).toEqual(['name', 'map', 'job', 'metrics']);
+  expect([...left.children].map((x) => (x as HTMLElement).matches('[data-u4-zname]') ? 'name' : x.matches('[data-u4-mapname]') ? 'map' : x.matches('[data-u4-job]') ? 'job' : x.matches('[data-u4-metrics]') ? 'metrics' : x.className), label).toEqual(['job', 'metrics']);   // 옛: ['name', 'map', 'job', 'metrics'] · 이름은 카드 안 · 지도 이름표는 zbar
+  expect(left.querySelector('[data-u4-zcard] [data-u4-zname]'), label).not.toBeNull();
+  expect($('[data-u4-zbar] [data-u4-mapname]'), label).not.toBeNull();
   // 알림 줄(정지 확인 · 잠금 · 풀 길 · 재개 거절 · 끊김)은 위 가운데 알림 칸 안에만 · 그 칸은 키 줄 바로 다음
   for (const n of $$('[data-sd-stop-phase],[data-u4-stopped],[data-u4-lock-how],[data-u4-resume-why],[data-u4-held-gap],[data-u4-offline]')) expect(n.closest('[data-u4-toast]'), `${label}: ${n.textContent}`).not.toBeNull();
   const toast = $('[data-u4-toast]');

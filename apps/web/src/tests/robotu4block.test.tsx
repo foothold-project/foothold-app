@@ -143,17 +143,23 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
     esc(); expect(zoomed()).toBe(false); expect(hidden()).toBe(false);   // 큰 보기를 닫으면 다시 늘 보임
   });
-  it('큰 보기라도 조종하지 않으면 숨기지 않음', () => {
+  // 옛: 「큰 보기라도 조종하지 않으면 숨기지 않음」. W67(팀장 12:50): 큰 보기는 누구나 3 초 뒤 한 줄로 줄어듦(못 하는 까닭 · 지금 상태)
+  it('큰 보기 조종 전: 3 초 다 보이고 그 뒤 한 줄(까닭)로 · 아래 동작 줄의 같은 글은 빠짐', () => {
     mount(); serve('r7');
     act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(zoomed()).toBe(true);
-    act(() => { vi.advanceTimersByTime(10_000); }); expect(hidden()).toBe(false);
+    expect(zoomed()).toBe(true); expect(hidden()).toBe(false); expect($('[data-u4-keys] .khint')).not.toBeNull();
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS + 100); }); expect(hidden()).toBe(true);
+    expect($('[data-u4-keys]')!.classList.contains('mini')).toBe(true); expect($('[data-u4-keys] .khint')).toBeNull();
+    const line = $('[data-u4-keys-mini]')!.textContent!;
+    expect(line.length).toBeGreaterThan(0);
+    expect($('[data-u4-act-why]')?.textContent ?? '').not.toBe(line);   // 같은 글 두 번 없음
   });
   it('CSS: 숨김은 흐려짐(opacity 전환) · 움직임 줄이기면 전환 없음 · 까닭 줄은 남김', () => {
     expect(u4css).toContain('.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}');
-    expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
-    expect(u4css).toContain('.u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}');
-    expect(u4css).toContain('.u4 .ctl .keys.haswhy[data-u4-keys-hide] .khint{display:none}');   // 빈 칸 없음: 까닭 줄만 남으면 키 줄 자리를 비우지 않고 없앰(31.png)
+    // 옛: .keys[data-u4-keys-hide]:not(.haswhy){opacity:0} · .khint opacity 0 · haswhy 면 .khint 없앰. W67: 숨기지 않고 한 줄(.mini)로 줄어듦
+    expect(u4css).not.toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;');
+    expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}');
     expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });
