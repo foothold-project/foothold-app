@@ -1388,7 +1388,7 @@ class Realtime:
         """Codex r7 P2: the agent refused THAT resume, so the run stays paused: no window.
         Static: accept_state is also called with a stand-in self in tests (reviewer 11/29 23:41)."""
         sent = peer.__dict__.get('resumed')
-        if (sent and result and result.get('op') == 'resume' and result.get('status') == 'REJECTED'
+        if (sent and result and result.get('op') in ('resume', 'return') and result.get('status') == 'REJECTED'
                 and result.get('request_id') == sent[2]):
             peer.__dict__.pop('resumed', None)
 
@@ -2388,7 +2388,8 @@ class Realtime:
     def run_delivered(self, peer, body, sent, code='RUN_NOT_DELIVERED'):
         peer.__dict__.get('halts', set()).discard(body.get('request_id'))
         if body.get('t') == 'run.control' and sent:  # A3 (Codex r6 P2): the resume window, closed by pause/abort
-            if body.get('op') == 'resume':
+            # 조종 끝내기 (팀장 18:59 · OWNER-1859): 「충전 자리로」 (return) also sets the run moving from PAUSED.
+            if body.get('op') in ('resume', 'return'):
                 peer.resumed = (str(body.get('run_id')), self.clock(), body.get('request_id'))
             elif body.get('op') in ('pause', 'abort'):
                 peer.__dict__.pop('resumed', None)
