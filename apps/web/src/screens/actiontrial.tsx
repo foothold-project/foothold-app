@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rt, useLive } from '../rt';
 import type { Robot } from '../fake';
+import { robotKind, type FleetKind } from '../fleetorder';
 import type { ActionResult, FactoryUnsupportedAction, LowlevelAction, LowlevelQuery, ScreenAction } from '../../../contracts/ts';
 import lowlevelQuerySchema from '../../../contracts/schema/LowlevelQuery.json';
 import lowlevelSchema from '../../../contracts/schema/LowlevelAction.json';
@@ -49,7 +50,29 @@ export function actionResultText(result: ActionResult) {
   return `${ACTION_NAMES[result.action]}: ${status} · ${REASONS[result.code] ?? result.code}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
 }
 
-/** Plain trial controls inside the existing real-robot drive surface. */
+/** 하트 · 인사(뒷발 서기)는 시뮬 · 데모에서 앉은 자세로 보인다(MuJoCo 에서 실기대로 하면 넘어짐 · app-lx 조정 11/30).
+ *  그 동작을 서버가 받은 시뮬 · 데모 로봇에만 몇 초 한 줄. 실기(kind real)에는 띄우지 않는다 */
+export const SIM_POSE_NOTE = '시뮬에서는 앉은 자세로 보여 줍니다';
+export const SIM_POSE_MS = 4000;
+const SIM_POSE = new Set<ScreenAction['action']>(['Heart', 'Greet']);
+export const simPoseNote = (name: ScreenAction['action'], kind: FleetKind) => (kind !== 'real' && SIM_POSE.has(name) ? SIM_POSE_NOTE : '');
+/** 위 한 줄을 SIM_POSE_MS 동안 보이는 값(note = '' 이면 없음) · show = 서버 접수 뒤 부름 */
+export function useSimPoseNote() {
+  const [note, setNote] = useState(''), tm = useRef(0);
+  useEffect(() => () => clearTimeout(tm.current), []);
+  return { note, show: (name: ScreenAction['action'], kind: FleetKind) => {
+    const t = simPoseNote(name, kind); if (!t) return;
+    setNote(t); clearTimeout(tm.current); tm.current = window.setTimeout(() => setNote(''), SIM_POSE_MS);
+  } };
+}
+
+/** 시뮬 서버가 받는 동작 아홉(서버 apps/server/fh_server/realtime.py send_action 의 peer.simulation 허용 목록 · app-lx c51628c2 realtime.py:2307).
+ *  지금 운영 판은 Damp 없는 여덟 · 그때는 서버가 SIM_ACTION_UNSUPPORTED 로 거절하고 그 글을 그대로 보인다 */
+export const SIM_ACTIONS = new Set<Name>(['Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet', 'Damp']);
+export const SIM_OFF_WHY = '시뮬에서는 아직 못 하는 동작입니다';
+/** 시뮬 · 데모에서 조종 허용이 없을 때(실기 글 「서버가 … 실기 조종을 허용하지 않았습니다」 대신) */
+export const SIM_NOT_ALLOWED = '이 시뮬 로봇을 조종할 권한이 없습니다.';
+/** 동작 시험(실기 · 시뮬 · 데모 같은 단추 · 같은 확인 단계 · 팀장 11/30 조정: 시뮬 · 데모에서도 Damp 를 실기처럼). */
 export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robot: Robot; allowed: boolean; beforeSend?: () => void }) {
   const l = useLive(r.id), link = rt.link().at;
   const [confirm, setConfirm] = useState<Name | null>(null), [enabled, setEnabled] = useState(false);
@@ -57,16 +80,19 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
   const [angles, setAngles] = useState(['0', '0', '0']), [level, setLevel] = useState('0'), [mode, setMode] = useState('');
   const [pending, setPending] = useState<{ id?: string; at: number } | null>(null), [message, setMessage] = useState('');
   const [clock, setClock] = useState(rt.now());
+  const poseNote = useSimPoseNote();   // 하트 · 인사: 시뮬 · 데모만 몇 초(robotact · 로봇 탭 · 폰과 같은 글)
   useEffect(() => { const timer = setInterval(() => setClock(rt.now()), 250); return () => clearInterval(timer); }, []);
   const result = l.state?.action_result, recent = clock - l.stateAt <= 1000;
   const running = useRef({ id: '', at: 0 });
   if (result?.status === 'RUNNING' && running.current.id !== result.request_id) running.current = { id: result.request_id, at: rt.now() };
   const busy = !!pending || result?.status === 'RUNNING' && clock - running.current.at <= 5000 || l.state?.posture_result?.status === 'RUNNING';
-  const reason = !allowed ? '서버가 이 로봇의 실기 조종을 허용하지 않았습니다.' : !l.lease ? '조종 시작 후 사용할 수 있습니다.'
+  const reason = !allowed ? (r.sim ? SIM_NOT_ALLOWED : '서버가 이 로봇의 실기 조종을 허용하지 않았습니다.') : !l.lease ? '조종 시작 후 사용할 수 있습니다.'
     : link !== 'open' || l.state?.connection !== 'ONLINE' ? '로봇과 서버 연결을 확인하세요.' : !recent ? '새 로봇 상태를 기다리고 있습니다.'
     : busy ? '동작 결과를 기다리고 있습니다.' : '';
   // 저수준: 실행기 동작만. 서 있음 판정은 순정 상태 보고라 쓰지 않고 실행기가 정한다
-  const lowlevel = l.state?.control === 'LOWLEVEL', off = (name: Name) => lowlevel ? !LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name) : FACTORY_OFF.has(name);
+  // 시뮬 · 데모: 서버 시뮬 허용 아홉(SIM_ACTIONS) 밖은 회색 · 누르면 까닭만(보내지 않음). 실기는 그대로
+  const simOff = (name: Name) => r.sim === true && !SIM_ACTIONS.has(name);
+  const lowlevel = l.state?.control === 'LOWLEVEL', off = (name: Name) => simOff(name) || (lowlevel ? !LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name) : FACTORY_OFF.has(name));
   const standing = l.state?.posture?.state === 'STANDING' && l.state?.speed != null && l.state.speed <= .02
     && !!l.state?.applied?.length && l.state.applied.every((x) => x === 0);
   useEffect(() => { setConfirm(null); }, [r.id, l.lease, link, l.state?.stop_gen, allowed]);
@@ -77,7 +103,6 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
       setMessage('동작 결과를 확인하지 못했습니다. 현장에서 로봇을 확인하고 STOP을 누르세요. 자동 재전송하지 않습니다.'); setPending(null);
     }
   }, [clock, result, pending]);
-  if (r.sim) return null;
   const send = (action: Name, confirmed = false) => {
     if (reason || action === 'SelectMode' || off(action)) return;
     let params: ScreenAction['params'] = {};
@@ -89,14 +114,14 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     beforeSend(); setConfirm(null); setMessage('서버 접수를 기다리고 있습니다.'); setPending({ at: rt.now() });
     rt.action(r.id, action, params, confirmed, (why, id) => {
       if (why) { setMessage(`거부 · ${why}`); setPending(null); }
-      else { setMessage('서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.'); setPending({ id, at: rt.now() }); }
+      else { setMessage('서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.'); setPending({ id, at: rt.now() }); poseNote.show(action, robotKind(r)); }
     });
   };
   const buttons = (danger: boolean) => (Object.keys(ACTION_NAMES) as Name[]).filter((name) => DANGEROUS.has(name) === danger).map((name) =>
     // 회색이어도 터치는 받아 까닭을 보인다 (폰에는 hover 가 없음 · app-design 10:28). 동작은 보내지 않는다.
     <button key={name} type="button" className="btn" data-go2-action={name} disabled={!!reason || name === 'SelectMode' || danger && !standing && !lowlevel}
       aria-disabled={off(name) || undefined}
-      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
+      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${simOff(name) ? SIM_OFF_WHY : lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
   return <details data-action-trial><summary>동작 시험</summary>
     <p className="lbl">실기 미검증 · 단추를 누른 결과로 지원 여부를 확인합니다. SDK 접수 성공은 실제 동작 완료 확인이 아닙니다.</p>
     {reason && <p className="fh-why" role="status">{reason}</p>}
@@ -117,6 +142,7 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     {confirm && <div role="group" aria-label="위험 동작 확인"><p>{ACTION_NAMES[confirm]} ({confirm}){FLAGS.has(confirm) ? ` · ${enabled ? '켜기' : '끄기'}` : ''}를 한 번 실행할까요?</p>
       <button className="btn" type="button" disabled={!!reason || off(confirm) || !standing && !lowlevel} onClick={() => send(confirm, true)}>위험을 확인했고 실행</button>{' '}
       <button className="btn" type="button" onClick={() => setConfirm(null)}>취소</button></div>}
+    {poseNote.note && <p className="lbl" role="status" data-sim-pose>{poseNote.note}</p>}
     <p className="lbl" role="status" data-action-result>{message || (result ? actionResultText(result) : '아직 실행한 동작이 없습니다.')}</p>
   </details>;
 }

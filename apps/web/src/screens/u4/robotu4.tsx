@@ -33,7 +33,7 @@ import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, jointName, type Pose as Go2Pose } from '../../go2model';
 import { actionResultText } from '../actiontrial';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote, RESTART_ASK } from '../../robotact';
 import { floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
@@ -1039,6 +1039,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const posture = s?.posture?.state;
   const realLow = lowlevel && !r.sim, acts = usePoseActs(realLow, posture, r.id), up = acts.up;
+  const poseNote = useSimPoseNote();   // 하트 · 인사: 시뮬 · 데모만 「앉은 자세로 보여 줍니다」 몇 초(실기 없음)
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
@@ -1046,7 +1047,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
     const cmd = acts.sendOf(name); if (!cmd) return say(acts.why);
     d.zero(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); poseNote.show(name, robotKind(r, demo)); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   const offAct = (name: ScreenAction['action']) => actOff(name, realLow, !!up);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
@@ -1231,11 +1232,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.filter(([k]) => !(noMap && k === 'map')).map(([k, t]) => <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={vw === k} onClick={() => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" title="받는 중" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} />)}</span>)}</div>;
-        // 큰 보기: 지도 이름표(「지도 없음」)는 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png)
-        return zoom ? <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div> : sel; })()}
+        // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
+        return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : '지도'} />}{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} />}</span></div>
       {zoom ? <div className="zleft" data-u4-zleft>{zcard}<LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
-        : !aligning && <>{jobCard}<MapName place={place} b={b} /></>}
+        : !aligning && jobCard}
       {/* 멈춘 임무 단추(팀장 11/30 01:13 · 01:06 배열): 조종권을 쥔 뒤 멈춘 임무가 있을 때만 「임무 재개」 · 「… 복귀」 · 「임무 취소」. 스틱 · 키 입력이 도는 동안은 접고(조종을 가리지 않게)
           입력이 0 이 되면(손을 뗌 · 정지 · 조종 끝) 다시 보인다. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 맨 위 작은 묶음 */}
       {zoom ? <div className={`zdock${locked ? ' dim' : ''}`} data-u4-zdock>{vgos}{ctlBtns}{stopSlot}</div> : <>{stopSlot}{vgos}</>}
@@ -1261,6 +1262,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         })}</div>
         <div className={`why${msg ? ' on' : ''}`} role="status" data-u4-why data-off-proto="help-pill">{msg && <NoteText t={msg} />}</div>
         {!msg && actCommon && !(zoom && actCommon === (keysMini ? miniLine : driveWhy)) && <div className="why on dim" data-u4-act-why>{actCommon}</div>}{/* 큰 보기는 위 키 줄이 같은 글이면 빼서 한 번만(팀장 12:50) */}
+        {poseNote.note && <div className="why on" role="status" data-u4-sim-pose style={{ top: 'auto', bottom: 'calc(100% + 6px)' }}><NoteText t={poseNote.note} /></div>}
       </div>
     </div>}
     {modeNow && <><div className="veil" onClick={closeMode} />

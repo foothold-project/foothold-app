@@ -538,6 +538,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     click($('[data-view="map"]')!);
     expect($('[data-u4-map]')).toBeNull(); expect($('[data-u4-nomap]')).not.toBeNull();   // 지도판이 없으면 빈 검은 칸 대신 할 일 한 줄(팀장 23:07)
     expect(text($('[data-u4-mapname]'))).toBe('지도 없음');
+    // 일반 보기도 지도 이름표는 보기 단추 줄 바로 오른쪽 한 줄(zbar · 큰 보기와 같은 꼴 · 조정 14:55) · 옛: 탭 줄 아래 top 62
+    expect($('.right:not([data-u4-zoom]) [data-u4-zbar] > .vsel + [data-u4-mapname]')).not.toBeNull();
+    expect(u4css).toContain('.u4 .views .zbar{position:absolute;left:16px;top:16px;z-index:2;display:flex;align-items:center;gap:8px}');
+    expect(u4css).toContain('.u4 .views .zbar>.vsel,.u4 .views .zbar>.mapname{position:static}');
     act(() => { push('r7', { location: LOC }); });
     await flush();
     expect($('[data-u4-map="v1"]')).not.toBeNull();
