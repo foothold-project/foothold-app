@@ -85,6 +85,16 @@ describe('로그인 바탕(PC)', () => {
     expect(lg.classList.contains('light')).toBe(true);
     expect(lg.querySelector('button[type="submit"]')!.textContent).toBe('로그인');
   });
+  it('폰 불러오는 중(무대 없음)도 폰 로그인과 같은 phone_*_land 그림(W117 · 유리 카드 뒤가 빈 그러데이션이 아니게)', async () => {
+    setThemePref('dark');
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    const lg = box.querySelector<HTMLElement>('.fh.lg:not([data-scale])')!;
+    expect(lg.querySelector('.lg-card[data-wait]')).not.toBeNull();
+    expect(lg.style.getPropertyValue('--lg-image')).toBe(`url(${new URL('/art/login/phone_plant_dark_land.webp', document.baseURI).href})`);
+  });
 });
 
 describe('영어 글(W64 에서 바꾼 빈 화면 · 로그인 단추)', () => {

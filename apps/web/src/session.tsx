@@ -153,10 +153,11 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
 
 /** 로그인 무대(시안 u10_1 바탕 · 카드 자리). PC = 1920 × 1080 을 창에 맞춤(팀장 «어떤 모니터도 fit» · 앱 틀과 같은 useStage). 폰은 기존 흐름 그대로 */
 function LgStage({ fh, label, children }: { fh: string; label: string; children: ReactNode }) {
-  const phone = usePhone(), stage = useStage();
+  const phone = usePhone(), stage = useStage(), tone = fh.includes('light') ? 'light' : 'dark';
+  // 폰(불러오는 중 · 화면 오류)도 폰 로그인과 같은 그림(W64 폰 가로 그림) · 유리 카드 뒤가 빈 그러데이션이 아니게(W117)
   const page = <div className={`${fh} lg`} data-scale={phone ? undefined : stage.s.toFixed(4)}
-    style={phone ? undefined : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
-      ['--lg-image' as string]: `url(${loginArtUrl('pc', fh.includes('light') ? 'light' : 'dark')})` }}>
+    style={phone ? { ['--lg-image' as string]: `url(${loginArtUrl('phone', tone)})` } : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
+      ['--lg-image' as string]: `url(${loginArtUrl('pc', tone)})` }}>
     <div className="lg-bg" aria-hidden="true" /><main className="fh-login" aria-label={label}>{children}</main></div>;
   return phone ? page : <div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: fh.includes('light') ? '#F6F7F6' : '#000000' }}>{page}</div>;
 }

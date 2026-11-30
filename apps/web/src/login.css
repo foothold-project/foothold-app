@@ -1,8 +1,8 @@
 /* 시안 로그인(proto screens/u10_1 · u10_3). 값은 시안 ui.css .g.dk · u10 화면 <style> 그대로.
    카드 .card(480 폭 · 둥글기 28 · 안 여백 40/40/34) · 입력 .inp(52 높이 · 둥글기 12) · 오류 줄 .line1.err · 로그인 단추 .btnp(56 높이).
    칸 · 오류 · 초점 · 보기 단추의 동작은 loginform.tsx 그대로이고, 여기서는 모양만 바꾼다(loginform 의 인라인 모양은 이 카드 안에서만 덮는다).
-   바탕(W64 · 11/30): PC 무대는 왼쪽 55 % 칸에 생성 그림(public/art/login, 어둠 = 점토 공장 · 밝음 = 점토 지형 · W110 · session.tsx LgStage 가 --lg-image 로 줌), 오른쪽 칸 가운데에 카드.
-   폰 세션 확인 화면처럼 무대가 없을 때는 그림 없이 그러데이션만.
+   바탕(W64 · 11/30 · W117 12/01): 생성 그림(public/art/login, 어둠 = 점토 공장 · 밝음 = 점토 지형 · W110 · session.tsx LgStage 가 --lg-image 로 줌)이 PC 무대 전체를 덮고, 오른쪽 45 % 칸 가운데에 카드.
+   폰(무대 없음 · 불러오는 중 · 화면 오류)은 폰 가로 그림 · 폰 로그인과 같은 자리(아래 W117).
    밝은 판: 같은 구조에 공식 토큰(foothold.tokens.css, 값 수정 없음). */
 .fh.lg { position: relative; min-height: 100vh; overflow: hidden; background: #0c0f14; }
 .fh.lg .lg-bg { position: absolute; inset: 0; background:
@@ -89,15 +89,14 @@
 
 /* 밝은 판 값 = 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」(바탕 #F6F7F6 · 칸 #FFFFFF · 글자 #1F2421 · 흐린 #5E6662 · 선 #DCE0DE · 강조 #18A07E · 강조 글자 #0E7F63 · 경고 #E04A2F) */
 /* PC 무대(1920 × 1080 · data-scale): 시안 u10_1 .card 자리 · 크기 그대로(left 180 · top 252 · 폭 480) */
-/* PC 무대(W64): 왼쪽 55 % = 그림 칸(1056 × 1080), 오른쪽 45 % = 입력 칸(카드 가운데). 그림 끝은 바탕색으로 살짝 녹인다 */
-/* 그림 오른쪽 끝(칸의 36 % = 화면 너비의 약 20 %) 은 마스크로 투명하게 녹여 아래 무대 바탕(어둠 #0c0f14 · 밝음 #F6F7F6) 과 이어지게(경계선 없음 · 통합 12:54) */
-.fh.lg[data-scale] .lg-bg { right: 45%; background:
-  var(--lg-image, none) 40% 50% / cover,
-  #0c0f14;
-  -webkit-mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%);
-  mask-image: linear-gradient(90deg, #000 64%, rgba(0,0,0,.55) 82%, rgba(0,0,0,.15) 94%, transparent 100%); }
+/* PC 무대: 입력 칸(.fh-login) = 오른쪽 45 %(카드 가운데).
+   W117 · 팀장 00:24 「내가 승인한 게 이거냐」: 승인 시안 proposal-1130 s6_login_pc_*_bevel 처럼 그림이 화면 전체를 덮고 유리 카드가 그 위에 뜬다.
+   (W64 의 왼쪽 55 % 그림 칸 · 오른쪽 검은 칸은 유리 뒤에 흐릴 것이 없어 검은 네모로 보였음) */
+.fh.lg[data-scale] .lg-bg { background:
+  var(--lg-image, none) 50% 50% / cover,
+  #0c0f14; }
 .fh.lg.light[data-scale] .lg-bg { background:
-  var(--lg-image, none) 40% 50% / cover,
+  var(--lg-image, none) 50% 50% / cover,
   #F6F7F6; }
 .fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 55%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
 .fh.lg[data-scale] .lg-card { width: 480px; }
@@ -117,3 +116,30 @@
 @media (prefers-reduced-motion: reduce) { .fh.lg .lg-wait i { animation: none; width: 100%; opacity: .5; } }
 .fh.lg.light .lg-wait { background: #DCE0DE; }
 .fh.lg.light .lg-wait i { background: #18A07E; }
+
+/* W117: 폰 가로(무대 없음)의 불러오는 중 · 화면 오류 = 폰 로그인(시안 s6_login_ph_*_bevel · u13.app.css)과 같은 바탕 · 같은 자리.
+   그림 전체(LgStage 가 폰 그림을 --lg-image 로 줌) · 카드는 오른쪽 28 · 위아래 가운데 · 폭 330 · 둥글기 28 */
+@media (orientation: landscape) {
+  .fh.lg:not([data-scale]) .lg-bg {
+    background: #0B0E11 var(--lg-image, none) 50% 50% / cover;
+  }
+  .fh.lg.light:not([data-scale]) .lg-bg {
+    background-color: #F6F7F6;
+  }
+  .fh.lg:not([data-scale]) .fh-login {
+    position: absolute;
+    inset: 0;
+    padding: 0;
+  }
+  .fh.lg:not([data-scale]) .lg-card[data-wait] {
+    position: absolute;
+    right: 28px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 330px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 24px);
+    overflow-y: auto;
+    padding: 20px 20px 16px;
+  }
+}
