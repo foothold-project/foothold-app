@@ -1794,7 +1794,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     expect(cells().cam).toBe('ok');
     act(() => { livePush({ connection: 'OFFLINE' }); });   // 서버는 끊긴 로봇의 마지막 state(배터리 29)를 그대로 줌
-    expect(cells()).toEqual({ bat: '없음배터리', mode: '모름모드 확인 못 함', temp: '없음최고 관절 온도', link: '끊김없음', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
+    expect(cells()).toEqual({ bat: '없음배터리', mode: '모름', temp: '없음최고 관절 온도', link: '끊김없음', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
     act(() => { livePush({ battery: { soc: 16, updated_at: '2026-12-01T00:01:00Z' } } as Partial<ScreenState>); });
     expect(cells()).toMatchObject({ ...LIVE, bat: '16 %', rail: '16' });
   });
@@ -1805,7 +1805,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     act(() => { w.drop(1006); });
     expect(rt.link().at).toBe('lost');
-    expect(cells()).toMatchObject({ bat: '없음배터리', mode: '모름모드 확인 못 함', temp: '없음최고 관절 온도', link: '서버 연결 안 됨', rail: '없음' });
+    expect(cells()).toMatchObject({ bat: '없음배터리', mode: '모름', temp: '없음최고 관절 온도', link: '서버 연결 안 됨', rail: '없음' });
     tick(1500);
     serve('r7');
     act(() => { livePush(); });
