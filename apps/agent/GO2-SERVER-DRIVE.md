@@ -23,20 +23,23 @@ STOP·비상 정지·잠금·승인 회수·연결 끊김·입력 watchdog/deadl
 손에 쥔 리모컨이 이긴다. 앱 STOP 잠금 중이라도 리모컨 막대를 움직이면 로봇이 따르고, 손을 떼면 서며
 앱 잠금은 그대로 남는다. 앱에서 온 움직임(화면·키보드·모바일·음성·임무·정책 명령)은 앱 STOP 한 번이면 바로 0이고,
 잠금 중 앱 입력은 무시하며 명시적 잠금 해제(«조종 시작»)로만 푼다. 순정 경로(`go2_direct/sink.py`)도 이 규칙이다:
-앱 STOP(`_operator_stop`) 중 손에 쥔 리모컨 활동(막대·키, hold 0.5초. 리모컨 동작 상태 코드 1001·1002·2006·2010만으로는 양보하지 않음)이 있는 동안 일반·비상 두 출력 경로 모두 `Move(0)`·`StopMove`를
+앱 STOP(`_operator_stop`) 중 손에 쥔 리모컨 활동(막대·키, hold 0.5초. 리모컨 동작 상태 코드 1001·1002·2006만으로는 양보하지 않음)이 있는 동안 일반·비상 두 출력 경로 모두 `Move(0)`·`StopMove`를
 보내지 않고, 화면 사유는 «리모컨 조종 중이라 화면 조종은 멈춰 있습니다 (앱 정지 잠금은 그대로 · 조종 시작으로 풀기)»다.
 리모컨 활동이 끝나면 두 경로가 같은 STOP 세대라도 정지 출력을 새로 한 번 보내고(서 있어도 생략하지 않음) 기존 재시도로 돌아간다.
 연결 프로그램 종료(`close`)와 출력 고장(`_fail` 뒤 비상 정지)의 정지는 앱 STOP과 달리 지금처럼 리모컨이 움직여도
 계속 보낸다(고장이면 서는 쪽). START 실행기(`runner_cpp`, APP-MOVES.md 5번)는 별도 가지 `local/remote-first-1130`(d8502e02)에서 같은 규칙으로 바꿨다.
 둘 다 모의 SDK·실행기 시험만이며 실기 미확인이다.
 
-`SportModeState.error_code`의 1001·1002·2006·2010은 **공식 정의 없음, 실측 근거**로
+`SportModeState.error_code`의 1001·1002·2006은 **공식 정의 없음, 실측 근거**로
 리모컨 동작 상태로 인정한다. RS-REMOTE-STOP/RS-REMOTE-STATES의 관측은
-2010이 Classic 입력 뒤, 1002가 L2+A 뒤, 1001·2006이 리모컨 조작 뒤 나타났다는
+1002가 L2+A 뒤, 1001·2006이 리모컨 조작 뒤 나타났다는
 범위다. 정확한 자세·펌웨어 열거값의 뜻을 확정한 것이 아니다.
+2010은 리모컨 동작이 아니라 **순정 Classic 상태값**이다 (11/30 trace 조사, Go2 X 1.1.15:
+리모컨 START+RIGHT·실행기 Classic 넘김 직후 100 → 2010, LEFT·RIGHT로 100 복귀, Classic 중 내내 2010).
+2010은 건강한 상태값으로 인정하되 앱 이동 출력을 막지 않는다 (`remote.py` `FACTORY_GAIT_STATES`. 막히던 것은 팀장 11/30 23:50 실기 확인, 고친 판은 실기 미확인).
 [공식 상태 문서](https://github.com/unitreerobotics/unitree_ros2#1-sportmode-state)의
 `mode`와 [sport API 번호](https://github.com/unitreerobotics/unitree_sdk2_python/blob/master/unitree_sdk2py/go2/sport/sport_api.py)는 이 상태값과 별개다.
-이 네 값은 오류 잠금·feedback_lost를 만들지 않으며, 앱 이동 출력을 차단하고 기존
+리모컨 세 값은 오류 잠금·feedback_lost를 만들지 않으며, 앱 이동 출력을 차단하고 기존
 장치 상태 줄에 «리모컨 동작 중»을 표시한다. 신선한 동일 기체 자료 관문과
 모르는 값의 기존 오류 처리는 유지한다. 상태와 조용히 시작/끝 기록은 전환 때만 남긴다.
 `consume()`의 보행 가능 판정과 `healthy()`의 자료 건강 판정은 별개다. 서버·setup·

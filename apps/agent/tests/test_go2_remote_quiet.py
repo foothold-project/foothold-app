@@ -79,7 +79,7 @@ def test_explicit_stop_dominates_remote_state_and_quiet_without_lease(owned, eme
         _, sink, _, _, session, client, _, _ = rig()
     else:
         _, sink, session, client = idle_rig()
-    sample(session.feedback, client, 100, error_code=2010)
+    sample(session.feedback, client, 100, error_code=1002)
     sink.client.calls.clear()
     sink.emergency_client.calls.clear()
     if emergency:
@@ -243,7 +243,7 @@ def test_direct_phone_uses_the_same_quiet_release_and_explicit_stop_policy(physi
     sink.emergency_client.calls.clear()
     for seq in range(4, 30):
         h.clock.t += .05
-        sample(feedback, hub, seq, error_code=2010, dq=.155)
+        sample(feedback, hub, seq, error_code=1002, dq=.155)
         hub.tick()
         sink.check_watchdog()
         sink.drain()
@@ -305,8 +305,8 @@ def test_phone_runtime_remote_state_is_healthy_but_unknown_and_stale_feedback_st
         try:
             await until(lambda: hubs and hubs[0].session.core.st is not None)
             assert not normal.calls and not emergency.calls  # startup has no lease
-            channel.code = 2010
-            await until(lambda: channel.feedback.telemetry()['error_code'] == 2010)
+            channel.code = 1002
+            await until(lambda: channel.feedback.telemetry()['error_code'] == 1002)
             for _ in range(5):
                 channel.emit()
                 await asyncio.sleep(.02)
@@ -384,7 +384,7 @@ def test_remote_tilt_failure_reaches_live_runtime_stop_with_or_without_lease(
                 message = low(self.sequence)
                 message.imu_state.rpy = [self.roll, 0., 0.]
                 self.feedback.lowstate(message)
-                self.feedback.sportmodestate(sport(self.sequence, error_code=2010))
+                self.feedback.sportmodestate(sport(self.sequence, error_code=1002))
         def close(self):
             pass
 
@@ -467,3 +467,29 @@ def test_remote_tilt_failure_reaches_live_runtime_stop_with_or_without_lease(
             finally:
                 h.hub = original_hub
     asyncio.run(scenario())
+
+
+# ---- 2010 = 순정 Classic 상태값 (11/30 trace 조사): 리모컨 동작이 아니다 (mai 11/30 23:45) ----
+# Go2 X 1.1.15 는 Classic 에 있는 동안 error_code 2010 을 낸다 (리모컨 START+RIGHT · 실행기 넘김 직후 100 -> 2010).
+# 그 동안 앱 조종이 늘 막히면 안 된다. 1001 · 1002 · 2006 (리모컨 조작 뒤 관측) 은 그대로 막는다.
+
+@pytest.mark.parametrize('code,blocked', [(2010, False), (1001, True), (1002, True), (2006, True)])
+def test_classic_state_2010_does_not_block_app_drive_but_remote_states_do(code, blocked):
+    now, sink, normal, emergency, session, client, _, frame = rig()
+    normal.calls.clear()
+    emergency.calls.clear()
+    for seq in range(100, 125):
+        now.value += .05
+        ready = sample(session.feedback, client, seq, error_code=code)
+        assert ready is not blocked
+        assert session.feedback.healthy()
+        assert session.feedback.posture_snapshot()['walkable'] is not blocked
+        frame('cmd', seq=seq, lease_id='fake-lease', axes=[1.5, 0., 0.])
+        sink.drain()
+        sink.check_watchdog()
+    moved = [v for name, v in normal.calls if name == 'Move' and v != ZERO]
+    assert bool(moved) is not blocked, normal.calls
+    assert not sink.latched and not session.core.latch
+    assert sink.remote.state_active() is blocked
+    assert session.feedback.telemetry()['status_code'] == dict(
+        raw=code, level='ACCEPTED', reason='REMOTE_MOTION_STATE' if blocked else None)

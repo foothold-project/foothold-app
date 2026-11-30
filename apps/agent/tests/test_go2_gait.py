@@ -679,3 +679,20 @@ def test_start_chip_is_start_then_factory_follows_2010(tmp_path, monkeypatch, ru
     assert chip(session) == 'start'
     flag.unlink(); measured(0, error_code=2010)   # 리모컨 START+RIGHT 로 Classic
     assert chip(session) == 'classic'
+
+
+def test_factory_app_sport_requested_from_classic_is_not_blocked():
+    # 2010 (Classic) 중에도 앱 걷기 요청이 막히지 않는다 (remote.py 2010 고침, 팀장 11/30 23:50 Classic 에서 W 막힘 확인).
+    # 넘김 직후 남은 2010 은 Classic 으로 보이고, 2010 이 빠지면 sport.
+    _, sink, normal, _, session, _, measured, frame = rig(0)
+    calls = []
+    normal.ClassicWalk = lambda value: calls.append(value) or 0
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    gait(frame, 'sport')
+    sink.drain(); sink.drain()
+    assert calls == [False] and result(sink) == ('SUCCEEDED', 'OK')
+    measured(0, error_code=2010)
+    assert chip(session) == 'classic'
+    measured(0, error_code=0)
+    assert chip(session) == 'sport'
