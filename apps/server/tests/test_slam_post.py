@@ -1384,3 +1384,23 @@ def test_link_bag_merges_parts_into_one_recording(tmp_path):
         assert con.execute('SELECT MIN(timestamp) FROM messages').fetchone()[0] == t0
     # 원본 조각은 그대로 둔다
     assert sorted(p.name for p in raw.iterdir()) == ['metadata.yaml', 'raw_0.db3', 'raw_1.db3', 'raw_2.db3']
+
+
+# ---------- 검토 REVIEW-decide1322-1130 조건 2 · Q8 ----------
+
+def test_too_large_message_is_built_from_the_limit(tmp_path, monkeypatch):
+    from apps.server.fh_server import slam_post_job as J
+    folder = J.job_dir(tmp_path, 'sess-cap')
+    J.ensure(folder, 'sess-cap', 'robot-1')
+    monkeypatch.setattr(J, 'MAX_RAW_BYTES', 1_500_000_000)
+    monkeypatch.setattr(J, 'raw_sizes', lambda _: {'raw_0.db3': 1_500_000_000})
+    with pytest.raises(J.JobError) as caught:
+        J.append_chunk(folder, 'raw_1.db3', 0, b'x')
+    assert caught.value.code == 'UPLOAD_TOO_LARGE'
+    assert '1.5 GB' in str(caught.value) and '4 GB' not in str(caught.value)
+    monkeypatch.setattr(J, 'MAX_RAW_BYTES', 20_000_000_000)
+    monkeypatch.setattr(J, 'raw_sizes', lambda _: {'raw_0.db3': 20_000_000_000})
+    with pytest.raises(J.JobError) as caught:
+        J.append_chunk(folder, 'raw_1.db3', 0, b'x')
+    assert '20 GB' in str(caught.value)
+

@@ -130,7 +130,7 @@ def append_chunk(folder, name, offset, data):
     if name not in sizes and len(sizes) >= MAX_FILES:
         raise JobError('UPLOAD_TOO_LARGE', '파일 수가 너무 많습니다.')
     if sum(sizes.values()) + len(data) > MAX_RAW_BYTES:
-        raise JobError('UPLOAD_TOO_LARGE', '원본은 한 지도에 4 GB 까지 받습니다.')
+        raise JobError('UPLOAD_TOO_LARGE', f'원본은 한 지도에 {MAX_RAW_BYTES / 1e9:g} GB 까지 받습니다.')
     path = Path(folder) / 'raw' / name
     current = sizes.get(name, 0)
     if offset != current:
