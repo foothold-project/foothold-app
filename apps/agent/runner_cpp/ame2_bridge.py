@@ -22,6 +22,7 @@ import math
 import os
 import socket
 import struct
+import sys
 import time
 
 import numpy as np
@@ -278,11 +279,17 @@ def matrix_arg(values):
     return transform(values[:3], values[3:])
 
 
+def base_in_body_choice(cli_values):
+    """(x y z roll pitch yaw, source, log line): the CLI values when given, else the URDF default."""
+    values, source = (tuple(cli_values), 'cli') if cli_values is not None else (urdf_base_in_body(), 'urdf_default')
+    line = 'AME2_BRIDGE base_in_body=' + ','.join(f'{v:.6f}' for v in values) + ' source=' + source
+    return values, source, line
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--socket', required=True)
     parser.add_argument('--base-in-body', type=float, nargs=6, metavar=('X', 'Y', 'Z', 'R', 'P', 'YAW'),
-                        default=urdf_base_in_body(),
                         help='pose of the robot base in the Point-LIO body (L2 IMU) frame, m and rad '
                              '(default from the Go2 URDF and the L2 IMU offset, not measured on the robot)')
     parser.add_argument('--odom', default='/aft_mapped_to_init')
@@ -290,7 +297,9 @@ def main():
     parser.add_argument('--topic', default='/camera/camera/depth/image_rect_raw')
     parser.add_argument('--camera-info', default='/camera/camera/depth/camera_info')
     args = parser.parse_args()
-    base_in_body = matrix_arg(args.base_in_body)
+    values, _, line = base_in_body_choice(args.base_in_body)
+    base_in_body = matrix_arg(values)
+    print(line, file=sys.stderr, flush=True)
 
     if os.environ.setdefault('ROS_LOCALHOST_ONLY', '1') != '1':
         raise SystemExit('the AME-2 bridge requires ROS_LOCALHOST_ONLY=1')

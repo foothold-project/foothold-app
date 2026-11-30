@@ -55,6 +55,15 @@ def test_urdf_base_in_body():
     assert np.allclose(pose, (*default[:3], 0.), atol=1e-12), pose
 
 
+def test_base_in_body_log_line():
+    values, source, line = b.base_in_body_choice(None)
+    assert values == b.urdf_base_in_body() and source == 'urdf_default'
+    assert line == 'AME2_BRIDGE base_in_body=-0.283754,-0.014655,0.055269,0.000000,0.000000,0.000000 source=urdf_default', line
+    values, source, line = b.base_in_body_choice([-.3, 0., .05, 0., .1, -.2])
+    assert values == (-.3, 0., .05, 0., .1, -.2) and source == 'cli'
+    assert line == 'AME2_BRIDGE base_in_body=-0.300000,0.000000,0.050000,0.000000,0.100000,-0.200000 source=cli', line
+
+
 def test_pose_buffer_and_pairing():
     buf = b.PoseBuffer(seconds=1.)
     for k in range(10):
