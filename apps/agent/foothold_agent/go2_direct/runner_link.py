@@ -27,6 +27,7 @@ REASONS = frozenset({'phase', 'remote', 'busy', 'not_stopped', 'stopped', 'stale
 # 모르는 이름은 그 칸만 버리고 응답의 나머지 (stopped · 요청 회신) 는 받는다 (reviewer).
 POLICIES = frozenset({'start', 'ame2'})
 TOKEN_FILE = '/tmp/foothold-start-app.token'   # runner_cpp app_input.hpp app_token_path
+REASONS |= {'not_loaded', 'no_map_source', 'pose_stale', 'map_stale'}   # AME-2 refusals (runner.cpp ame2_unready, 12/01)
 
 
 def port_from(env=os.environ):

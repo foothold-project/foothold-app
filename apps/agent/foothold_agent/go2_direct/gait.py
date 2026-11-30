@@ -45,7 +45,11 @@ ACTION_CODES = {
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
 }
 START_KEY = ('START+UP', 'StartPolicy')
-RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING'}
+AME2_KEY = ('START+DOWN', 'Ame2Policy')   # runner_cpp/src/app_input.cpp (12/01)
+RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING',
+                  # AME-2 refusals (runner.cpp ame2_unready): no model, no pose / map source, stale pose or map
+                  'not_loaded': 'GAIT_NOT_READY', 'no_map_source': 'GAIT_NOT_READY', 'pose_stale': 'GAIT_NOT_READY',
+                  'map_stale': 'GAIT_NOT_READY'}
 
 
 def valid(request_id, gait):
@@ -67,6 +71,8 @@ class Gait:
         정지 잠김이면 어느 길이든 아무것도 시작하지 않는다 (SF-02: 넘김 키는 몸을 다시 세운다)."""
         from .sink import start_active
         s = self.sink
+        if gait == 'ame2' and s.runner is not None and not start_active():
+            return self._factory_ame2(request_id, lease, moving=moving, latched=latched)
         with s._lock:
             if self.pending is not None:
                 self.refresh()
@@ -125,6 +131,31 @@ class Gait:
         return ('GAIT_MOVING' if sample.get('sequence', -1) < 0 or s.pending != (0., 0., 0.)
                 or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
                 'GAIT_NOT_STANDING' if sample['state'] != 'STANDING' else None)
+
+    def _factory_ame2(self, request_id, lease, *, moving, latched):
+        """순정 -> AME-2: 실행기 키 START+DOWN (Ame2Policy, 리모컨 아래+Start 와 같은 길 · 12/01). 관문과 결과 길은
+        start (START+UP) 와 같다: 조종권 · 잠금 없음 · 앱 STOP 없음 · 서 있음 · 실측 정지, 보냄 RUNNER_SENT -> STARTED 회신
+        RUNNER_STARTED -> 표시 파일 + 실행기 상태 policy 면 OK. 실행기가 모델 · 자세 · 지도가 없어 거절하면 GAIT_NOT_READY."""
+        s = self.sink
+        with s._lock:
+            if self.pending is not None:
+                self.refresh()
+            code = ('GAIT_LATCHED' if latched or s.latched or s._operator_stop else
+                    'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
+                    'GAIT_BUSY' if self.pending is not None else
+                    'GAIT_MOVING' if moving else self._still_standing())
+            if code is None:
+                try:
+                    s.runner.key(*AME2_KEY, request_id)
+                except OSError:
+                    self._report(request_id, 'ame2', 'FAILED', 'GAIT_SDK_ERROR')
+                    return False
+                self.pending = dict(request_id=request_id, gait='ame2', route='start_key', deadline=s.now()+DEADLINE_S)
+                self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
+                s._wait_operator_neutral = True   # 넘김 동안 화면 조종 0, 끝난 뒤 손 뗌 한 번 (start 와 같음)
+                return False
+            self._report(request_id, 'ame2', 'REJECTED', code)
+            return False
 
     def runner_pending(self):
         return self.pending is not None and self.pending['route'] == 'runner'
