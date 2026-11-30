@@ -475,6 +475,20 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '취소 확정')!); tick(50);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['pause', 'abort']);
   });
+  // GATE 9ed385b9 X01: 영어에서 취소 확인 묶음의 aria-label 이 「임무 취소 확인」 으로 남던 것
+  it('영어: 임무 취소 확인 묶음 = 글 · 단추 · aria-label 모두 한글 없음', async () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
+    const off = syncLang(box);
+    try {
+      await act(async () => { setLang('en'); await Promise.resolve(); });
+      click($('[data-u4-run-abort]')!);
+      await act(async () => { await Promise.resolve(); });
+      const g = $('[data-u4-run-confirm]')!;
+      expect(g.getAttribute('aria-label')).toBe('Confirm mission cancel');
+      expect(g.textContent).not.toMatch(/[가-힣]/);
+    } finally { act(() => setLang('ko')); off(); }
+  });
   it('[58] 취소 확인 줄이 떠도 「일시정지」 가 보이고 눌림 · 확인 중인 임무 카드는 위로 · 「헤이」 알약 없음', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
