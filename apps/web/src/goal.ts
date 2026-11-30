@@ -79,6 +79,8 @@ const appendTo = (robot: string, ask: GoalAsk) => {
 };
 /** 목표 하나 보내기. 가는 중이면 목록 끝에 이어 붙임(append:true · 가는 점은 끊지 않음), 아니면 새 목록(append:false · 앞 목록 REPLACED).
  *  조종권이 없으면 보내지 않고 null. 돌려준 값 = 이 요청 goal_id */
+/** 목표 높이 z 를 보내는 몸에 실을지(판 1.4 · app-lx 03:14). 새 서버가 8830 에 올라가기 전엔 false: 지금 계약(extra forbid)은 모르는 칸이면 목표째 거절 */
+export const GOAL_SEND_Z = false;
 export function sendGoal(robot: string, ask: GoalAsk): string | null {
   const l = rt.get(robot);
   if (!l.lease) return null;
@@ -88,7 +90,7 @@ export function sendGoal(robot: string, ask: GoalAsk): string | null {
   else put({ ...ask, id, robot, state: 'sent', reason: null, why: null, path: null, remaining: null, policy: null, at: performance.now(), stopN: l.stop?.n ?? null, lease: l.lease,
     marks: [mark], index: 0, reqs: [], note: null });
   rt.goalSend({ t: 'goal', robot_id: robot, robot, lease_id: l.lease, goal_id: id, frame: ask.frame,
-    map_version_id: ask.frame === 'map' ? ask.map_version_id : null, floor_id: ask.frame === 'map' ? ask.floor_id : null, x: ask.x, y: ask.y, yaw: ask.yaw, append: !!list }, (why, code) => {
+    map_version_id: ask.frame === 'map' ? ask.map_version_id : null, floor_id: ask.frame === 'map' ? ask.floor_id : null, x: ask.x, y: ask.y, ...(GOAL_SEND_Z && Number.isFinite(ask.z) ? { z: ask.z } : {}), yaw: ask.yaw, append: !!list }, (why, code) => {
     if (why == null) return;
     if (list) unappend(robot, id, code ?? null, why); else refuse(robot, id, code ?? null, why);
   });
@@ -154,12 +156,14 @@ export function onGoalFrame(m: unknown) {
 const parseMarks = (raw: unknown[]) => raw.flatMap((m): GoalMark[] => {
   const o = m as Record<string, unknown>;
   if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || (o.state !== 'passed' && o.state !== 'current' && o.state !== 'pending')) return [];
-  return [{ x: o.x as number, y: o.y as number, yaw: Number.isFinite(o.yaw) ? (o.yaw as number) : null, state: o.state }];
+  const z = typeof o.z === 'number' && Number.isFinite(o.z) && Math.abs(o.z) <= 10000 ? o.z : undefined;   // 판 1.4 선택 칸 z(m · ±10000)
+  return [{ x: o.x as number, y: o.y as number, ...(z !== undefined ? { z } : {}), yaw: Number.isFinite(o.yaw) ? (o.yaw as number) : null, state: o.state }];
 });
 function marksOf(raw: unknown[], g: Goal): GoalMark[] {
   const got = parseMarks(raw);
   const extra = g.marks.slice(got.length).filter((m) => m.state === 'pending' && m.req);
-  return [...got.map((m, i) => ({ ...m, z: g.marks[i]?.z, req: g.marks[i]?.req })), ...extra];
+  // 표지 높이: 서버가 돌려준 z 가 먼저, 없으면(시뮬 · 옛 서버) 화면이 고른 z(W130)
+  return [...got.map((m, i) => ({ ...m, z: m.z ?? g.marks[i]?.z, req: g.marks[i]?.req })), ...extra];
 }
 rt.onGoal(onGoalFrame);
 

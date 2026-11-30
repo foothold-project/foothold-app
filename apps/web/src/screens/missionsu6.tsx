@@ -27,7 +27,7 @@ import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
 import { Preflight } from './missionsu6pre';
-import { has3D, MissionMap3D, route3, RouteView, useRouteView, type Proj } from './missionsu6map3d';
+import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
 import { useToast } from '../proto/toasts';
@@ -156,19 +156,33 @@ export const dist = (m: number) => (m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : 
 export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, hide }: { x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
   /** 작은 지도(u6_4 노드 오른쪽 아래): 시안처럼 그림만 · 확대 · 보기 · 축척 단추 없음 */ still?: boolean;
   /** 지도 칩으로 끈 층(u6_1 경로 · 구역) · 경로를 끄면 잇는 선만 숨기고 지점 번호는 둠 */ hide?: { route?: boolean; zone?: boolean };
-  /** 지도 누름 → 지도 좌표(m) · 그 자리 화면 좌표(칸 안 px). 편집기(u6_3 · u6_5)만 */ pick?: (m: [number, number], at: [number, number], ctx: boolean) => void;
+  /** 지도 누름 → 지도 좌표(m) · 그 자리 화면 좌표(칸 안 px) · 우클릭인가 · 3D 면 그 표면 높이 z · 법선 위 성분(서버에 보내지 않고 들고만 있음). 편집기(u6_3 · u6_5)만 */
+  pick?: (m: [number, number], at: [number, number], ctx: boolean, s?: { d3: boolean; z?: number; up?: number }) => void;
   /** 지점 누름(번호 · 그 자리 화면 좌표(칸 안 px)) */ pickAt?: (i: number, at: [number, number]) => void; sel?: number | null }) {
   const { v, vid, look, mapErr, retry, inNoGo, place, floor } = route;
   const svg = useRef<SVGSVGElement | null>(null);
   // 판에 3D 모형이 있으면 점토 3D(missionsu6map3d) 위 겹에 같은 경로 · 지점 · 로봇. 못 그리면(404 · WebGL 없음) 그 판은 2D 로
   const [p3, setP3] = useState<Proj | null>(null), [off3, setOff3] = useState<string | null>(null);
   const use3 = !still && has3D(v) && off3 !== v!.id;
-  const rel = (e: React.MouseEvent) => { const b = (e.currentTarget as Element).closest('.map, .stage, .pane')?.getBoundingClientRect(); return (b ? [e.clientX - b.left, e.clientY - b.top] : [0, 0]) as [number, number]; };
+  // 칸 안 css px(둥근 차림 자리): 무대가 scale 로 줄어 있으면 client px 를 그 칸의 css 크기로 되돌림(W130 · missionsu6map3d viewPx)
+  const rel = (e: React.MouseEvent) => { const el = (e.currentTarget as Element).closest<HTMLElement>('.map, .stage, .pane'), b = el?.getBoundingClientRect();
+    return (b && el ? viewPx(e.clientX, e.clientY, b, el.offsetWidth || b.width, el.offsetHeight || b.height) : [0, 0]) as [number, number]; };
+  const [why3, setWhy3] = useState<{ t: string; n: number } | null>(null);
+  useEffect(() => { if (!why3) return; const t = setTimeout(() => setWhy3(null), 3000); return () => clearTimeout(t); }, [why3]);
+  useToast('mission-3d-pick', why3 ? <span data-pick-why data-tone="info">{why3.t}</span> : null);
   const hit = (e: React.MouseEvent, ctx: boolean) => {
     if (!pick || !v || !svg.current) return;
     if ((e.target as Element).closest('[data-pt]')) return;
     if (ctx) e.preventDefault();
-    if (use3) { if (!p3) return; const b = svg.current.getBoundingClientRect(), m = p3.from([e.clientX - b.left, e.clientY - b.top]); if (m) pick(m, rel(e), ctx); return; }
+    // 3D: 우클릭 = 그 픽셀 아래 표면(계단 윗면 · 지붕 거절 · goalpick 한 곳) · 모형 밖이면 바닥면. 좌클릭은 창을 띄우지 않음(받는 쪽이 ctx 로 가름)
+    if (use3) {
+      if (!p3) return;
+      const s = viewPx(e.clientX, e.clientY, svg.current.getBoundingClientRect(), p3.w, p3.h), got = p3.pick?.(s);
+      if (got && 'why' in got) { if (ctx) setWhy3((o) => ({ t: got.why, n: (o?.n ?? 0) + 1 })); else pick([NaN, NaN], rel(e), false, { d3: true }); return; }
+      const m: [number, number] | null = got ? [got.x, got.y] : p3.from(s);
+      if (m) pick(m, rel(e), ctx, { d3: true, z: got?.z, up: got?.up });
+      return;
+    }
     const [qx, qy] = toView(svg.current, e.clientX, e.clientY);
     pick(toMap(v, qx, qy), rel(e), ctx);
   };
@@ -192,10 +206,10 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} ready={setP3} off={() => { setOff3(v.id); setP3(null); }} />
+      <MissionMap3D v={v} label={label} ready={setP3} off={() => { setOff3(v.id); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
-        data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={pick ? (e) => hit(e, true) : undefined}>
-        {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}
+        data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
+        {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>
     </div>;
   }
   return <MapFrame ref={svg} {...look} still={still} photo={v} at={{ right: 10, bottom: 10 }} role={pick ? 'application' : 'img'} aria-label={label} data-map data-mission-map className={`u6-stage${rehearse ? ' u6-reh' : ''}`}

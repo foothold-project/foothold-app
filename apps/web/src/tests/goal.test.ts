@@ -13,7 +13,7 @@ vi.mock('../rt', () => ({
     link: () => f.link,
   },
 }));
-import { GOAL_END_MS, GOAL_REASON, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
+import { GOAL_END_MS, GOAL_REASON, GOAL_SEND_Z, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
 
 const frame = (m: Record<string, unknown>) => { for (const g of f.goal) g(m); };
 const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>) => {
@@ -29,6 +29,25 @@ describe('W119 goal.ts = GOAL-API 판 1.1', () => {
     expect(id).toMatch(/[0-9a-f-]{36}/);
     expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_TEXT.planning, tone: 'lease' });
     expect(goalBusy('r7')).toBe(true);
+  });
+  it('W130 계단 위 목표: z 를 들고 있어도 보내는 몸에는 z · 법선(surface_up) 없음(계약 v1.3 extra forbid · app-lx 03:07) · 표지는 z 를 둠', () => {
+    const id = sendGoal('r7', { ...ASK, z: 1.1 })!;
+    expect(sent).toHaveLength(1);
+    expect(Object.keys(sent[0]).sort()).toEqual(['append', 'floor_id', 'frame', 'goal_id', 'lease_id', 'map_version_id', 'robot', 'robot_id', 't', 'x', 'y', 'yaw']);
+    expect('z' in sent[0] || 'surface_up' in sent[0]).toBe(false);
+    expect(goalOf('r7')!.marks[0]).toMatchObject({ z: 1.1, req: id });
+    expect(GOAL_SEND_Z).toBe(false);
+  });
+  it('W130 표지 높이: goal.state marks 에 z 가 있으면 그 z · 없으면(시뮬) 화면이 고른 z · 틀린 z(문자 · 범위 밖)는 없는 것', () => {
+    const id = sendGoal('r7', { ...ASK, z: 1.1 })!;
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', marks: [{ x: 3.2, y: -1.05, yaw: null, state: 'current' }], index: 0 });
+    expect(goalOf('r7')!.marks[0].z).toBe(1.1);
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', marks: [{ x: 3.2, y: -1.05, z: 0.95, yaw: null, state: 'current' }], index: 0 });
+    expect(goalOf('r7')!.marks[0].z).toBe(0.95);
+    for (const z of ['1', 20000]) {
+      frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', marks: [{ x: 3.2, y: -1.05, z, yaw: null, state: 'current' }], index: 0 });
+      expect(goalOf('r7')!.marks[0].z).toBe(0.95);
+    }
   });
   it('조종권이 없으면 보내지 않음 · map 인데 판 · 층이 없으면 보내지 않음', () => {
     rtSet('r7', { lease: null });

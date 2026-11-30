@@ -709,14 +709,23 @@ describe('임무 탭(W2)', () => {
         expect(b[0]).toBeGreaterThan(a[0]);   // 지점 2(x 3.5) 는 지점 1(x 0) 의 동쪽 = 화면 오른쪽
         const seg = $('[data-seg="0"]')!;
         expect([Number(seg.getAttribute('x1')), Number(seg.getAttribute('y1')), Number(seg.getAttribute('x2')), Number(seg.getAttribute('y2'))]).toEqual([...a, ...b]);
-        // 편집 지도: 지점 1 화면 자리 바로 옆 빈 곳을 누르면 둥근 메뉴 → 사진 → 새 지점이 지도 (0, 0) 근처
+        // 편집 지도(W130): 3D 는 좌클릭으로 둥근 메뉴를 띄우지 않음 · 우클릭만 그 자리에 · ESC · 빈 곳 좌클릭으로 닫힘 → 사진 → 새 지점
         await click($('[data-edit-mission]')); await flush(); await click($('[data-look="map"]')); await settle();
         const s2 = $('svg[data-map3d]')!, p1 = [Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cx')), Number($('[data-pt="1"] circle:last-of-type')!.getAttribute('cy'))];
-        await act(async () => { s2.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: p1[0], clientY: p1[1] })); });
+        const fire = async (type: string) => { await act(async () => { s2.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: p1[0], clientY: p1[1], button: type === 'contextmenu' ? 2 : 0 })); }); };
+        await fire('click');
+        expect($('[data-radial]')).toBeNull();
+        await fire('contextmenu');
         expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 자리에 할 일');
+        await act(async () => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+        expect($('[data-radial]')).toBeNull();
+        await fire('contextmenu'); expect($('[data-radial]')).toBeTruthy();
+        await fire('click'); expect($('[data-radial]')).toBeNull();   // 빈 곳 좌클릭 = 닫힘
+        await fire('contextmenu');
         await click($('[data-radial-kind="PHOTO"]'));
         await click($('[data-look="list"]'));
-        expect($('[data-row="task"][data-row-i="2"]')!.textContent).toContain('(0.0, 0.0) m');
+        // 가짜 모형(상자 윗면 z 1.4)을 맞힌 표면 자리: 지도 판 안 · 지점이 하나 늘어남
+        expect($('[data-row="task"][data-row-i="2"]')!.textContent).toMatch(/\(-?\d+\.\d, -?\d+\.\d\) m/);
       } finally { undo(); }
     });
   });
