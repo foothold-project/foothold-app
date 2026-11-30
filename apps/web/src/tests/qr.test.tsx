@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { HOW, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import { HOW, PHONE_NONE, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -198,7 +198,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
 
   it('PC QR → 폰으로 보내기 → 로봇이 읽음 → 기본 이름으로 등록 → 연결 점검 → 바로 쓰기 → 이름 · 임무 저장 → 완료 → 로봇 보기', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    base({ 'POST /pairing/ABCDEFGHIJKLMNOPQRSTUVWX/send-to-phone': { status: 204 } });
+    base({ 'POST /pairing/offer/of1/send-to-phone': { status: 200, body: { delivered: 1 } } });
     await start();
     expect(scr()).toBe('u2_connect');
     expect(step()).toEqual({ active: 0, complete: 0 });
@@ -206,7 +206,9 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect($('[data-u2-voice]')!.textContent).toContain('Hey Foothold, QR 등록');
     expect($('[data-installer]')).toBeNull();
     await click($('[data-u2-phone]'));
-    expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => c.method)).toEqual(['POST']);
+    // OWNER-1859 계약: offer_id 는 주소 · 코드는 본문(주소에 넣지 않음 · 접속 기록에 남지 않게)
+    expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => [c.method, c.path, c.body])).toEqual([['POST', '/pairing/offer/of1/send-to-phone', { code: OFFER.code }]]);
+    expect(calls.some((c) => c.path.includes(OFFER.code))).toBe(false);
     expect($('[data-u2-how]')!.textContent).toBe(HOW);   // 한 문장(같은 뜻 두 번 없음 · mai 20:04)
     expect($('[data-u2-wait]')!.textContent).toBe('로봇이 읽기를 기다리는 중');
     expect($('[data-u2-phone]')!.textContent).toBe('폰으로 다시 보내기');
@@ -241,7 +243,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
   it('폰으로 보내기가 서버에 없으면(404 · 501) 그 단추만 꺼지고 짧은 까닭 · QR 은 그대로 기다림', async () => {
     for (const rep of [{ status: 404, body: { error: { code: 'NOT_FOUND', message: 'x', detail: {} } } }, { status: 501, body: {} }]) {
       resetPhoneOff();
-      base({ 'POST /pairing/ABCDEFGHIJKLMNOPQRSTUVWX/send-to-phone': rep });
+      base({ 'POST /pairing/offer/of1/send-to-phone': rep });
       await start();
       await click($('[data-u2-phone]'));
       expect($<HTMLButtonElement>('[data-u2-phone]')!.disabled).toBe(true);
@@ -249,6 +251,15 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
       expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
       act(() => root?.unmount()); root = null; box.remove();
     }
+  });
+  it('받은 폰 연결이 없으면(delivered 0) 「폰에서 앱을 열어 주세요」 · 단추는 그대로 「폰으로 보내기」', async () => {
+    resetPhoneOff();
+    base({ 'POST /pairing/offer/of1/send-to-phone': { status: 200, body: { delivered: 0 } } });
+    await start();
+    await click($('[data-u2-phone]'));
+    expect($('[data-u2] [role="alert"]')!.textContent).toBe(PHONE_NONE);
+    expect($('[data-u2-phone]')!.textContent).toBe('폰으로 보내기');
+    expect($<HTMLButtonElement>('[data-u2-phone]')!.disabled).toBe(false);
   });
   it('나중에 쓰기 = 등록 정보 없이 완료 (이름 · 담당 · 임무 요청 없음)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

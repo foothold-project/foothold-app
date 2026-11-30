@@ -680,13 +680,16 @@ export const UNLOCK_WAIT = '로봇 정지 확인 뒤 누를 수 있습니다';
 export const RUN_RESUME = '임무 이어 가기', RUN_ABORT = '임무 취소', RUN_FOLDED = '손을 떼면 임무 단추가 보입니다';   // 옛 RUN_RESUME '임무 재개'(lead 13:40: 정지 풀기와 헷갈림)
 export const returnText = (_r?: Pick<Robot, 'chargePose'>) => '충전 자리로 복귀';
 /** W100 조종 중 임무 흐름 · 조종 끝내기 고르기 · 대기 로봇 단추(팀장 11/30 18:59) */
-export const GOTO_PREV = '이전 지점', GOTO_NEXT = '다음 지점', GOTO_FAIL = '지점 이동을 보내지 못했습니다';
-export const GOTO_OFF = '서버가 아직 지점 이동을 받지 않습니다';
+export const GOTO_PREV = '이전 지점', GOTO_NEXT = '다음 지점';
 export const gotoSent = (n: number) => `${n} 번 지점으로 보냈습니다`;
 export const PLAY_NONE = '멈춘 임무가 없습니다';
-/** 지점 이동 길이 없는 서버(404 · 405 · 501): 이 세션 동안 이전 · 다음을 꺼 둠 */
-export const GOTO = { off: false };
-export const gotoGone = (e: { status?: number }) => e.status === 404 || e.status === 405 || e.status === 501;
+/** 음성 「QR 등록」(pair_qr) 뒤 로봇이 QR 읽기를 기다리는 중(ScreenState.qr_wait {state: WAITING, left_s} · OWNER-1859 · 끝나면 null) */
+export const qrWaitText = (left: number) => `QR 기다리는 중 (${left} 초)`;
+type QrWait = { state?: unknown; left_s?: unknown };
+export const qrWaitLeft = (st: unknown): number | null => {
+  const q = (st as { qr_wait?: QrWait | null } | null | undefined)?.qr_wait;
+  return q && q.state === 'WAITING' && typeof q.left_s === 'number' && Number.isFinite(q.left_s) ? Math.max(0, Math.ceil(q.left_s)) : null;
+};
 export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로', END_KEEP = '계속 조종';
 export const IDLE_MISSION = '임무 추가', IDLE_SIM = '시뮬 돌리기';
 /** 머리 줄 「정지 잠금」 칩 옆 짧은 까닭 한 줄(GUARD cc2e06e9 · mai 20:04 6): 3D 칸 위 빨간 두 줄 상자 대신. 긴 풀 길 글(lockHow)은 큰 보기 알림 칸에 그대로 */
@@ -1062,9 +1065,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 팀장 11/30 01:13: 조종권이 없을 때의 「재개」 · 「조종 받고 복귀」 · 「조종 받고 취소」(받기 + 그 일 합친 단추 · 실패 52 · 57)는 없앰.
   // 조종권이 없으면 위의 「조종 시작」 · 「조종권 회수」 하나만. 쥔 뒤 멈춘 임무가 있으면 아래 「임무 재개」 · 「… 복귀」 · 「임무 취소」
   const [askAbort, setAskAbort] = useState(false);
-  const runGo = (op: Op) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }); } };
+  // x = rt.run 덧붙임(resume_from: 이전 · 다음 지점 · ok: 서버 답 ok 뒤 한 번 · 조종 끝내기의 lease.release)
+  const runGo = (op: Op, x?: Parameters<typeof rt.run>[4]) => { if (lentWhy) return say(lentWhy); if (resumeWait) return say(resumeWait); if (!resumeBusy && !returnBusy && paused) { sentRev.current = l.rev; rt.run(r.id, op, { run_id: paused.run_id }, false, x); } };
   /** 도는 임무의 복귀(멈추지 않은 채 · 풀린 뒤 0 입력 기다림 없음 · 서버가 pause 와 같은 관문) */
-  const returnLive = () => { if (lentWhy) return say(lentWhy); if (!returnBusy && live1) { sentRev.current = l.rev; rt.run(r.id, 'return', { run_id: live1.run_id }); } };
+  const returnLive = (x?: Parameters<typeof rt.run>[4]) => { if (lentWhy) return say(lentWhy); if (!returnBusy && live1) { sentRev.current = l.rev; rt.run(r.id, 'return', { run_id: live1.run_id }, false, x); } };
   const resumeGo = () => runGo('resume');
   useEffect(() => {
     if (!autoRes) return;
@@ -1119,7 +1123,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
     : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
       : <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{'정지 잠금'}{' · '}{gap}</div>
-    : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
+    : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div>
+    : online && qrWaitLeft(s) != null ? <div className="g dk tag" style={{ ...COL_TAG, color: '#00c389' }} role="status" data-u4-qr-wait>{qrWaitText(qrWaitLeft(s)!)}</div> : null;
   // 관절 온도 단계(proto/u5 heatStage 한 곳 · 팀장 11/30 12:54): 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드가 이 값 하나
   // 넘은 관절 모두(팀장 12:58 48.png): 3D 이름표는 관절마다 하나 · 칩 · 말풍선 · 전체 조종 카드는 묶음 한 줄(heatGroup). 단계 색은 가장 높은 값
   const heat: HeatStage | null = heatStage(hotJ, lying), hots = hotOver(temps?.joints), g0 = heat ? heatGroup(hots) : null, group = g0 && hots.length === 1 ? { ...g0, name: jointName(hots[0].j), line: `${jointName(hots[0].j)} ${g0.vals}` } : g0;
@@ -1215,28 +1220,25 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           : <>{stopRow && stopRow.text === GATE_STOP_TEXT && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-a23="stop-line" data-sd-stop-phase />
             : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}>{stopRow.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>}
             {below}</>;
-  // 조종 중 임무 흐름(팀장 11/30 18:59 · W100): 이전 · 다음 = 로봇이 그 지점으로 가서 그 지점 일(서버 mission/goto · 길이 없는 서버면 꺼 두고 까닭) · 가운데 재생 = 멈춘 임무 이어 하기(기존 resume 길)
-  const total = run?.progress.total ?? 0, at0 = run ? Math.min(run.progress.done, Math.max(0, total - 1)) : 0;
-  const [gotoBusy, setGotoBusy] = useState(false), [gotoOff, setGotoOff] = useState(GOTO.off);
+  // 조종 중 임무 흐름(팀장 11/30 18:59 · W100 · 서버 계약 BUTTONS-SERVER-1130): 이전 · 다음 = 조종권을 쥔 채 run.control resume + resume_from(지금 지점 run.step ∓ 1 · 0 부터).
+  //  로봇이 그 지점으로 가서 그 지점 일. 다음은 마지막 지점에서도 됨(resume_from = total · 끝 자리로 가거나 임무를 끝냄). 가운데 재생 = 멈춘 임무 이어 하기(resume_from 없음)
+  //  거절(RESUME_REJECTED · RUN_MOVING …)은 재생과 같은 거절 줄(resumeWhy · runSay)
+  const total = s?.run?.progress.total ?? run?.progress.total ?? 0, at0 = s?.run?.step ?? 0;
   const gotoGo = (i: number) => {
     if (!mine) return say(ACT_NEED_LEASE);
-    if (gotoOff) return say(GOTO_OFF);
-    if (gotoBusy || i < 0 || i >= total) return;
-    setGotoBusy(true); d.zero();
-    api.missionGoto(r.id, i, c.cancel).then(() => say(gotoSent(i + 1)), (e: ApiFail) => {
-      if (gotoGone(e)) { GOTO.off = true; setGotoOff(true); say(GOTO_OFF); } else if (e.code !== 'CANCELED') say(e.message || GOTO_FAIL);
-    }).finally(() => setGotoBusy(false));
+    if (!paused) return say(playWhy);
+    if (i < 0 || i > total) return;
+    d.zero(); runGo('resume', { resume_from: i, ...(i < total && { ok: () => say(gotoSent(i + 1)) }) });   // 마지막 다음(= total)은 끝 자리 · 지점 번호 없음
   };
   const playWhy = !paused ? (pausedRun ? UNLOCK_WAIT : PLAY_NONE) : lentWhy || resumeWait;
   const flow = mine && run ? <div className="jflow" data-u4-flow>
     {cardAbort}
-    <button type="button" className="jfb" aria-label={GOTO_PREV} title={gotoOff ? GOTO_OFF : GOTO_PREV} aria-disabled={gotoOff || gotoBusy || at0 <= 0 || undefined} onClick={() => (at0 <= 0 ? undefined : gotoGo(at0 - 1))} data-u4-goto="prev">
+    <button type="button" className="jfb" aria-label={GOTO_PREV} title={GOTO_PREV} aria-disabled={resumeBusy || at0 <= 0 || undefined} onClick={() => (at0 <= 0 ? undefined : gotoGo(at0 - 1))} data-u4-goto="prev">
       <svg className="ic" viewBox="0 0 24 24"><path d="M17 18 9 12l8-6z" /><path d="M6 6v12" /></svg></button>
     <button type="button" className="jfb play" aria-label={RUN_RESUME} title={playWhy || RUN_RESUME} aria-disabled={!!playWhy || resumeBusy || undefined} aria-busy={resumeBusy || undefined} onClick={() => (playWhy ? say(playWhy) : resumeGo())} data-u4-play data-u4-resume={paused && !driving ? "" : undefined} data-a23={paused && !driving ? "resume" : undefined}>
       <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
-    <button type="button" className="jfb" aria-label={GOTO_NEXT} title={gotoOff ? GOTO_OFF : GOTO_NEXT} aria-disabled={gotoOff || gotoBusy || at0 >= total - 1 || undefined} onClick={() => (at0 >= total - 1 ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
-      <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button>
-    {gotoOff && <span className="jwhy" data-u4-goto-off>{GOTO_OFF}</span>}</div> : null;
+    <button type="button" className="jfb" aria-label={GOTO_NEXT} title={GOTO_NEXT} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
+      <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
   // 대기 · 임무 전 로봇(팀장 18:59 로봇 탭 사용자 흐름): 「임무 없음」 빈 칸 대신 바로 임무 등록 · 시뮬 돌리기. 임무 탭 · 시뮬 길은 이미 있는 것만 부름(임무 탭 안은 고치지 않음)
   const goMission = () => { keptMission.robot = r.id; c.go('missions'); };   // 그 로봇이 골라진 채로(mai 20:19)
   const goSim = () => { const fl = b.loc?.floor_id; if (fl) { keptMission.robot = r.id; keptMission.rehearse = { floor: fl, version: b.loc?.map_version_id ?? null }; c.go('missions'); } else c.go('sim'); };
@@ -1302,10 +1304,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const [endAsk, setEndAsk] = useState(false), endRun = !!(pausedRun || live1);
   useEffect(() => { if (endAsk && (!mine || !endRun)) setEndAsk(false); }, [endAsk, mine, endRun]);
   const endDrive = () => { d.zero(); rt.release(r.id); if (zoom) flip(false); };
+  // 고른 run.control(이어 하기 resume · 충전 자리로 return)의 서버 답 ok 를 받은 뒤 바로 lease.release(서버가 같은 lease 를 임무에 돌려줌 · BUTTONS-SERVER-1130).
+  //  거절이면 놓지 않음(조종권 그대로 · 거절 줄)
   const endWith = (op: Op) => {
     setEndAsk(false);
-    if (op === 'resume') { if (paused) resumeGo(); else if (live1) endDrive(); else say(UNLOCK_WAIT); }
-    else if (paused) runGo('return'); else if (live1) returnLive(); else say(UNLOCK_WAIT);
+    const let1 = { ok: () => rt.release(r.id) };
+    if (op === 'resume') { if (paused) runGo('resume', let1); else if (live1) endDrive(); else say(UNLOCK_WAIT); }
+    else if (paused) runGo('return', let1); else if (live1) returnLive(let1); else say(UNLOCK_WAIT);
     if (zoom) flip(false);
   };
   const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
@@ -1508,7 +1513,7 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
       : <EmptyCard kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요"><button type="button" className="btn pri" onClick={add} data-pair-start>+ 새 로봇 추가</button><a className="btn" href="#/sim">시뮬 탭 열기</a></EmptyCard>} />}
     {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} close={() => setAdding(null)} cancel={cancel}
       done={done} />}
-    {adding === 'sim' && <SimAdd user={user} close={() => setAdding(null)} cancel={cancel} done={done} />}
+    {adding === 'sim' && <SimAdd user={user} close={() => setAdding(null)} cancel={cancel} done={done} names={(c?.robots ?? []).map((x) => x.name)} />}
     {adding === 'pick' && <><div className="veil" onClick={() => setAdding(null)} /><div className="g modal" style={{ width: '680px' }} role="dialog" aria-label="로봇 추가" data-u4-adding={adding}>
       {<>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">로봇 추가</span>

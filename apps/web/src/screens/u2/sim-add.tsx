@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest } from '../../../../contracts/ts';
-import { api, notBuilt, type ApiFail, type SimEnv } from '../../api';
+import { api, type ApiFail } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
 import { AddModal } from './pairflow';
@@ -17,9 +17,9 @@ type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
 export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string } | { kind: 'xy'; x: string; y: string };
 export const NAME_MAX = 128;
 export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
-/** 환경(W101 · 팀장 11/30 18:59): 빈 공간 · 장애물. 서버 env 칸은 계약 전(임시 이름) · 지금 서버가 거절하면 장애물을 끄고 까닭 한 줄 */
-export const ENV_OFF = '장애물 환경은 아직 만들 수 없습니다. 빈 공간으로 다시 누르세요.';
-export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
+/** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · OWNER-2050): 지금 로봇 이름 K-숫자 가운데 가장 큰 수 + 1, 두 자리(K-07 다음 K-08 · 없으면 K-01).
+ *  서버 계약에는 이름을 정해 주는 길이 없음(SimStartRequest.name 없으면 서버는 「시뮬 xxxx」) · 화면이 정해 저장 */
+export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
 export const XY_WHY = '지도를 눌러 자리를 찍거나 x · y 를 숫자(m)로 넣으세요.';
 /** 고른 출발점 → 요청에 더할 칸(꼴 하나만: 지점이면 waypoint_id 만, 좌표면 x · y 만) 또는 까닭 글. 기본은 빈 칸(start 키 없음) */
 export function startOf(c: StartChoice): { start?: SimStartPoint } | string {
@@ -30,8 +30,8 @@ export function startOf(c: StartChoice): { start?: SimStartPoint } | string {
 }
 const choiceOf = (v: string, x: string, y: string): StartChoice => v === 'xy' ? { kind: 'xy', x, y } : v.startsWith('wp:') ? { kind: 'waypoint', id: v.slice(3) } : { kind: 'default' };
 
-export function SimAdd({ user, close, done, cancel }: {
-  user: User; close: () => void; done: (id: string) => void; cancel?: AbortSignal;
+export function SimAdd({ user, close, done, cancel, names = [] }: {
+  user: User; close: () => void; done: (id: string) => void; cancel?: AbortSignal; /** 지금 보이는 로봇 이름(빈 이름의 K-## 번호) */ names?: string[];
 }) {
   const [data, setData] = useState<Catalogue | null>(null), [read, setRead] = useState(0);
   const [worldId, setWorldId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
@@ -39,10 +39,10 @@ export function SimAdd({ user, close, done, cancel }: {
   const [created, setCreated] = useState<SimRobot | null>(null), [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
-  const [env, setEnv] = useState<SimEnv>('empty'), [envOff, setEnvOff] = useState(false);
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
   const english = useLang() === 'en';
+  const auto = nextK(names), finalName = name.trim() || auto;
   const shown = (label: string) => english ? en(label) ?? label : label;
 
   useEffect(() => {
@@ -82,8 +82,8 @@ export function SimAdd({ user, close, done, cancel }: {
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (working.current || !name.trim() || uncertain || (!created && (!world || !available || myPrevious || recovery))) return;
-    if (name.trim().length > NAME_MAX) { setMessage(NAME_WHY); return; }
+    if (working.current || uncertain || (!created && (!world || !available || myPrevious || recovery))) return;
+    if (finalName.length > NAME_MAX) { setMessage(NAME_WHY); return; }
     const start = created ? {} : startOf(choice);
     if (typeof start === 'string') { setMessage(start); return; }
     working.current = true;
@@ -92,19 +92,17 @@ export function SimAdd({ user, close, done, cancel }: {
     let robot = created;
     try {
       if (!robot && world && available) {
-        robot = await api.simStart({ world_id: world.id, robot_id: available, ...(from ? { spawn_floor_id: from } : {}), ...start, ...(env !== 'empty' ? { env } : {}) }, cancel);
+        robot = await api.simStart({ world_id: world.id, robot_id: available, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
         setCreated(robot);
       }
       if (!robot) return;
-      await api.saveRobot(robot.robot_id, { name: name.trim() }, cancel);
+      await api.saveRobot(robot.robot_id, { name: finalName }, cancel);
       setSaved(true);
     } catch (e) {
       const f = e as ApiFail;
       if (f.code === 'CANCELED') return;
       if (robot) {
         setMessage(`시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다. ${ADD_FAIL[f.code] ?? f.message}`);
-      } else if (env !== 'empty' && (notBuilt(f) || ((f.status === 400 || f.status === 422) && f.code === 'VALIDATION'))) {
-        setEnvOff(true); setEnv('empty'); setMessage(ENV_OFF);
       } else if (f.code === 'SIM_SLOT_BUSY' && available) {
         setExcluded((ids) => [...ids, available]);
         setMessage('다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.');
@@ -130,12 +128,11 @@ export function SimAdd({ user, close, done, cancel }: {
     <section className="addf-card" role="status">
       <span className="addf-ok" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8" /></svg></span>
       <h3>시뮬 로봇 등록 완료</h3>
-      <p translate="no">{name.trim()}</p>
+      <p translate="no">{finalName}</p>
     </section>
     <section className="addf-card">
       <dl className="addf-kv">
         <div><dt>지도</dt><dd>{world ? shown(world.name) : ''}</dd></div>
-        <div><dt>환경</dt><dd>{ENVS.find((x) => x.value === env)?.label}</dd></div>
       </dl>
     </section>
   </AddModal>;
@@ -148,7 +145,7 @@ export function SimAdd({ user, close, done, cancel }: {
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 추가" close={exit} tall
     foot={<>
       <button type="button" className="btns" disabled={busy} onClick={exit}>{created ? '로봇 보기' : '취소'}</button>
-      <button type="submit" className="btnp" data-sim-make disabled={busy || uncertain || !name.trim() || (!created && (!world || !!note))}>
+      <button type="submit" className="btnp" data-sim-make disabled={busy || uncertain || (!created && (!world || !!note))}>
         {busy ? '저장하는 중' : created ? '이름 저장' : '만들기'}
       </button></>}>
       <section className="addf-card">
@@ -166,10 +163,6 @@ export function SimAdd({ user, close, done, cancel }: {
           <Pick label="지도" value={worldId} disabled={busy || !!created || uncertain || !worlds.length}
             items={[{ value: '', label: '시뮬 지도 고르기' }, ...worlds.map((w) => ({ value: w.id, label: shown(w.name) }))]}
             onChange={(id) => { setWorldId(id); setSpawn(''); setMessage(''); }} />
-        </div>
-        <div className="addf-field" data-sim-env><span>환경</span>
-          <Pick label="환경" value={env} disabled={busy || !!created || uncertain || envOff}
-            items={ENVS} onChange={(v) => { setEnv(v as SimEnv); setMessage(''); }} />
         </div>
         <div className="addf-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
@@ -198,7 +191,7 @@ export function SimAdd({ user, close, done, cancel }: {
           <small>그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.</small>
         </div>}
         <label className="addf-field"><span>로봇 이름</span>
-          <input className="addf-inp" required name="name" maxLength={NAME_MAX} value={name} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
+          <input className="addf-inp" name="name" maxLength={NAME_MAX} value={name} placeholder={auto} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
         </label>
         {message && <p className="addf-msg" role="alert">{message}</p>}
       </section>

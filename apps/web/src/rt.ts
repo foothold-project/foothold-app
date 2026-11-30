@@ -193,6 +193,8 @@ const RUN_TEXT: Record<string, string> = {
   RUN_MOVING: '{robot} 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.',
   RUN_ASSIGNMENT_INVALID: '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
   RUN_STOPPED: '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
+  // 에이전트 거절(BUTTONS-SERVER-1130): 사진 단계가 있는 지점으로 되돌아가기 · 복귀 중 · 끝 자리로 가는 중의 이전 지점 · 정지 잠김 · 길 찾기 준비 안 됨
+  RESUME_REJECTED: '{robot} 그 지점부터 이어 갈 수 없어 거절했습니다. 사진을 찍는 지점으로는 되돌아갈 수 없고, 복귀 중 · 정지 잠금 중 · 길 찾기 준비 전에도 안 됩니다.',
 };
 export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
 const say = (e?: ErrorBody | null) => (e && (TEXT[e.code] ?? e.message)) || '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.';
@@ -514,8 +516,20 @@ function receive(m: { t?: unknown }) {
     case 'subscription.revoked': return onRevoked(m as ScreenSubscriptionRevoked);
     case 'voice.reply': return handleVoiceReply(m as { robot?: unknown; cue?: unknown });
     case 'voice_command': return onVoiceCommand(m as ScreenVoiceCommand);
+    case 'pairing_qr': return onPairingQr(m as Partial<PairingQr>);
     // ping·event·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
   }
+}
+
+/** PC 가 「폰으로 보내기」 한 로봇 추가 QR(서버 프레임 pairing_qr {offer_id, code, expires_at} · OWNER-1859). 같은 사람의 다른 로그인 연결만 받는다.
+ *  마지막 것을 시간이 지날 때까지 들고 있다가 폰 로봇 추가 화면(pairing.tsx)이 열리면 그린다 */
+type PairingQr = { offer_id: string; code: string; expires_at: string };
+let pairingQr: PairingQr | null = null;
+const pairingQrSubs = new Set<(o: PairingQr) => void>();
+function onPairingQr(m: Partial<PairingQr>) {
+  if (typeof m.offer_id !== 'string' || typeof m.code !== 'string' || typeof m.expires_at !== 'string') return;
+  pairingQr = { offer_id: m.offer_id, code: m.code, expires_at: m.expires_at };
+  for (const f of pairingQrSubs) f(pairingQr);
 }
 
 /** 로봇 마이크 몸 명령(ScreenVoiceCommand · 서버가 조종권 쥔 연결 하나에만 · VOICE-ONB-WEB-NOTE). 이 화면이 지금 그 lease 를 쥐었을 때만,
@@ -552,6 +566,7 @@ export const mountMetrics = (id: string) => {
   return () => { const k = (metricsOn.get(id) ?? 1) - 1; if (k > 0) metricsOn.set(id, k); else metricsOn.delete(id); };
 };
 const mins = (s: ScreenState) => (s.battery as { minutes_left?: unknown } | null | undefined)?.minutes_left ?? null;
+const qrShown = (x: ScreenState) => { const q = (x as { qr_wait?: { state?: unknown; left_s?: unknown } | null }).qr_wait; return q ? `${q.state}:${typeof q.left_s === 'number' ? Math.ceil(q.left_s) : ''}` : ''; };
 function onState(s: ScreenState) {
   const l0 = get(s.robot);
   if (l0.lease && s.latched === false && granted(l0.notice)) set(s.robot, { notice: undefined });   // 「잠금 해제 후 조종하세요」 는 풀린 보고에서 지움(잠기지 않은 채 받음 포함 · 2 단계 조정 21:18 나)
@@ -570,7 +585,8 @@ function onState(s: ScreenState) {
     && mins(p) === mins(s)   // 배터리 남은 시간(battery.minutes_left · 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음)
     && JSON.stringify(p.response_health ?? null) === JSON.stringify(s.response_health ?? null)
     && shown(p) === shown(s)
-    && JSON.stringify(p.unlock_refused ?? null) === JSON.stringify(s.unlock_refused ?? null)   // 잠금 해제 거절 사유(contracts UnlockRefused)
+    && JSON.stringify(p.unlock_refused ?? null) === JSON.stringify(s.unlock_refused ?? null)
+    && qrShown(p) === qrShown(s)   // 음성 「QR 등록」 QR 읽기 대기(qr_wait {state, left_s} · OWNER-1859 · 계약 생성물에 오기 전이라 선택 칸) · 보이는 초가 바뀔 때만   // 잠금 해제 거절 사유(contracts UnlockRefused)
     && JSON.stringify([p.posture?.state, p.posture_result, p.action_result]) === JSON.stringify([s.posture?.state, s.posture_result, s.action_result])   // 자세·자세 명령 결과(contracts PostureState·PostureResult)
     && JSON.stringify([p.gait ?? null, p.gait_result ?? null]) === JSON.stringify([s.gait ?? null, s.gait_result ?? null])   // 걷기 모드 · 바꾸기 결과(contracts GaitState · GaitResult)
     && JSON.stringify([p.run ?? null, p.run_result ?? null]) === JSON.stringify([s.run ?? null, s.run_result ?? null])   // 임무 실행 · 실행 명령 결과(contracts RunSnapshot · RunCommandResult)
@@ -704,6 +720,12 @@ export const rt = {
     return () => { const x = (voiceCmds.get(id) ?? []).filter((g) => g !== f); if (x.length) voiceCmds.set(id, x); else voiceCmds.delete(id); };
   },
   link: () => link,
+  /** 폰: PC 가 보낸 로봇 추가 QR 받기. 이미 받은 것(시간 안)은 바로 한 번. 돌려준 함수 = 풀기 */
+  onPairingQr(f: (o: PairingQr) => void) {
+    if (pairingQr && Date.parse(pairingQr.expires_at) > Date.now()) f(pairingQr);
+    pairingQrSubs.add(f);
+    return () => { pairingQrSubs.delete(f); };
+  },
   /** 마지막 구독 회수(없으면 null) */
   revoked: () => lastRevoked,
   /** A3: 화면을 떠나 그 자리에 세운 로봇(App 띠) · 닫기 */
@@ -724,7 +746,7 @@ export const rt = {
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
     era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
-    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
+    live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear(); pairingQr = null;   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
   /** 상태를 받을 로봇이 바뀜(목록 갱신으로 담당이 바뀜 등): 빠진 로봇은 조종권을 돌려주고 상태를 지우며, 열려 있으면 sub 를 다시 보낸다.
@@ -879,20 +901,23 @@ export const rt = {
     send({ t: 'action', robot: id, lease_id: l.lease, action, params, confirmed }, (r) => done(r.ok ? null : sitSay(id, r.error) ?? ((r.error && ACT_TEXT[r.error.code]) || say(r.error)), r.id), crypto.randomUUID());
   },
   /** 임무 실행 시작 · 일시정지 · 이어 가기 · 취소(05 §6.5 · 서버 실시간 길). 조종권(USER lease)이 있어야 보낸다 — 없으면 false(보내지 않음).
-   *  서버 답이 거절이면 rejected(code), 접수면 sent. 로봇 결과는 state.run_result(같은 request_id) · 진행은 state.run */
-  run(id: string, op: RunReq['op'], ref: RunRef, confirmDup = false) {
+   *  서버 답이 거절이면 rejected(code), 접수면 sent. 로봇 결과는 state.run_result(같은 request_id) · 진행은 state.run.
+   *  x.resume_from = 이어 갈 지점 순번(resume 만 · 0 부터 · 이전 = run.step - 1 · 다음 = + 1). x.ok = 서버 답이 ok 일 때 한 번(조종 끝내기 뒤 lease.release 등) */
+  run(id: string, op: RunReq['op'], ref: RunRef, confirmDup = false, x: { resume_from?: number; ok?: () => void } = {}) {
     const l = get(id);
     if (!l.lease || link.at !== 'open') return false;
     const rid = crypto.randomUUID(), q: RunReq = { op, id: rid, run_id: ref.run_id, phase: 'sending', stopN: l.stop?.n ?? null };
     set(id, { runReq: q });
     const dupOk: Pick<ScreenRunStart, 'confirm_duplicate'> = confirmDup ? { confirm_duplicate: true } : {};
-    const body = op === 'start' ? { t: 'run.start', ...ref, ...dupOk } : { t: 'run.control', op, run_id: ref.run_id };
+    const from = op === 'resume' && x.resume_from != null ? { resume_from: x.resume_from } : {};
+    const body = op === 'start' ? { t: 'run.start', ...ref, ...dupOk } : { t: 'run.control', op, run_id: ref.run_id, ...from };
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
       // 중복 점검(u9_8): 확인하지 않은 시작만 묻는다(다시 보낸 시작이 또 거절되면 그 거절 줄 그대로 · 되풀이 없음)
       const dup = !r.ok && op === 'start' && !confirmDup && r.error?.code === 'RUN_DUPLICATE_INSPECTION' ? dupOf(r.error.detail) : undefined;
       set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp(), ...(dup && { dup, ref }) } });
+      if (r.ok) x.ok?.();
     }, rid);
   },
   /** 중복 점검 창 「그래도 시작」: 거절된 그 run.start 를 그대로(같은 run_id · 배정 · 판) + confirm_duplicate 로 한 번. 창은 새 요청으로 바로 닫힌다 */

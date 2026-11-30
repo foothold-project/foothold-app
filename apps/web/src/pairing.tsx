@@ -13,6 +13,7 @@ import { Chip, inApp } from './screens';
 import { OwnerSelect, robotFail } from './screens/settings';
 import { ROBOT_409 } from './screens/robotarchive';
 import { Pick } from './screens/u4/pick';
+import { rt } from './rt';
 
 type Cancel = { cancel?: AbortSignal };
 const QR = /^foothold-pair:(\d{6})$/;
@@ -146,15 +147,10 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
   useEffect(() => () => { want.current = ''; }, []);
-  // PC 에서 시작(W101): PC 가 「폰으로 보내기」 한 등록 QR 이 있으면 폰 QR 대신 그것을 띄운다. 없음 · 서버에 아직 없음(404 · 501)이면 폰 QR 그대로
+  // PC 에서 시작(W101 · OWNER-1859): PC 가 「폰으로 보내기」 한 등록 QR(실시간 프레임 pairing_qr)이 오면 폰 QR 대신 그것(foothold-offer:<code>)을 띄운다. 없으면 폰 QR 그대로
   const [sent, setSent] = useState<PairingOffered | null>(null);
   const phoneNow = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;
-  useEffect(() => {
-    if (!phoneNow) return;
-    let live = true;
-    api.pairingSentToPhone(cancel).then((o) => { if (live && o?.offer_id && o.code) setSent(o); }, () => {});
-    return () => { live = false; };
-  }, []);
+  useEffect(() => (phoneNow ? rt.onPairingQr(setSent) : undefined), []);
   const claim = async (c: string) => {
     setScan(false);
     if (busy) return;
