@@ -469,7 +469,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
       </form>
     </div>
-    {(over || checking || busy || (saving && msg) || stale) && <div className="pane" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
+    {(over || checking || busy || (saving && msg) || stale) && <div className="pane u7-meta-solid" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
       {over && (over.list ? <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap>
           <p className="fh-msg" role="alert">시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?</p>
           <ul className="fh-list" aria-label="겹치는 시나리오">{over.list.map((x) => <li key={x.scenario_id} className="lbl">{overlapText(x)}</li>)}</ul>
