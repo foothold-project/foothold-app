@@ -1397,7 +1397,7 @@ export const EN: Record<string, string> = {
   '마지막 수신': 'Last received', '관절 최고': 'Hottest joint', '아직 지도가 없습니다. 지도 탭에서 지도를 만들어 주세요.': 'No map yet. Create one in the Maps tab.', '등록된 층이 없습니다.': 'No floors registered.', '이 지도에 없는 로봇': 'Robots not on this map',
   '대(위치 없음·다른 층).': '(no location or another floor).', '요약': 'Summary', '동작 보기로 뒤집기': 'Flip to motion view', '내 로봇이 없습니다. «모두»를 누르면 보이는 모든 로봇을 봅니다.': 'You have no robots. Press «All» to see every visible robot.',
   '보이는 로봇이 없습니다.': 'No visible robots.', '점 = 로봇 · 고리 = 고른 로봇': 'Dot = robot · ring = selected robot',
-  '타일을 한 번 누르면 지도에서 강조, 두 번 누르면 로봇 탭이 열립니다.': 'Press a tile once to highlight it on the map, twice to open the Robots tab.', '로봇 목록(지도 보기)': 'Robot list (map view)', '경보': 'Alarm',
+  '타일을 한 번 누르면 지도에서 강조, 두 번 누르면 지도 보기.': 'Press a tile once to highlight it on the map, twice for map view.', '로봇 목록(지도 보기)': 'Robot list (map view)', '경보': 'Alarm',
   '주의가 필요한 로봇이 없습니다.': 'No robots need attention.', '다른 경고가 없습니다.': 'No other warnings.', '받은 시각': 'Received',
   '관제할 로봇이 없습니다. 로봇을 등록하거나 담당을 받으면 여기에 타일로 보입니다.': 'No robots to monitor. Robots appear here as tiles once registered or assigned to you.', '로봇 탭 열기': 'Open Robots tab', '모름(서버 끊김)': 'Unknown (server lost)',
   '로봇이 연결되었습니다': 'Robot connected', '«조종 화면 열기»로 카메라·라이다를 보며 조종할 수 있습니다.': 'Use «Open drive screen» to drive while watching the camera and lidar.',
