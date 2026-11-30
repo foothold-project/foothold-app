@@ -215,7 +215,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
     {needsPoint && <p className="lab u6-why bad" id="plan-waypoints-required" role="alert" data-waypoints-required>{WAYPOINTS_REQUIRED}</p>}
     {adding && <div style={{ marginTop: '14px', maxHeight: '420px', overflow: 'auto' }} data-add-cands>
       <div className="lab" style={{ marginBottom: '8px' }}>이 지도 점검 자리 · 또는 오른쪽 지도를 누르세요</div>
-      <CandList cands={cands} on={null} ro={e.ro} per={6} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></div>}
+      <CandList cands={cands} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></div>}
     {!adding && w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
       <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }}>{jobName(e, w)} · {place(w, route)}</b>
         <span className="row" style={{ marginLeft: 'auto', gap: '6px' }}>
@@ -241,7 +241,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
       <div className="mseg" role="group" aria-label="끝나면" style={{ marginTop: '12px' }}>{(['STAY', 'RETURN_TO_START'] as const).map((k) =>
         <button key={k} type="button" className={fin.mode === k ? 'on' : ''} aria-pressed={fin.mode === k} disabled={e.ro} data-finish={k} onClick={() => e.put({ ...e.body, finish: { mode: k, target: null } })}>{FINISH[k]}</button>)}</div>
       {fin.mode === 'GO_TO' && <Why>지정 지점으로 이동은 지도 탭 편집 칸에서 고칩니다.</Why>}</div>}
-    <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>
+    {!adding && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
   </div>;
 }
 
