@@ -92,7 +92,7 @@ def test_take_and_request_after_handoff_follow_run_rules(rig):
 
 
 def test_heartbeat_loss_while_run_goes_hands_to_run(rig):
-    """화면이 조용히 사라짐 (15 s 심장 박동 없음): 임무가 돌면 임무 계속, 아니면 지금처럼 EXPIRE STOP."""
+    """화면이 조용히 사라짐 (5 s 심장 박동 없음): 임무가 돌면 임무 계속, 아니면 지금처럼 EXPIRE STOP."""
     c, a, owner, other, going = rig
     going['r'] = True
     c.at += 15

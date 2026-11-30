@@ -75,7 +75,7 @@ def test_timeout_at_thirty_seconds_and_thirty_second_cooldown(rig):
     a.request('r', other)
     c.step(29.999)
     c.wall -= 86_400  # NTP wall-clock correction cannot move a safety deadline.
-    a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat) while asked
+    a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (5 s heartbeat) while asked
     assert a.tick() == []
     c.step(.001)
     effects = a.tick()
@@ -140,7 +140,7 @@ def test_cancel_and_expiry_emit_one_terminal_result_per_recipient(rig, cancel_fi
         c.at = 29.999
         effects = a.cancel('r', other)
         c.at = 30
-        a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (15 s heartbeat)
+        a.robot('r').holder.heartbeat = c.at  # the holder keeps driving (5 s heartbeat)
         effects += a.tick()
     else:
         c.at = 30
@@ -177,17 +177,18 @@ def test_cancel_and_confirmation_emit_one_terminal_result_per_recipient(rig, can
     assert a.robot('r').transfer is None
 
 
-def test_heartbeat_expires_at_fifteen_only_valid_cmd_refreshes(rig):
+def test_heartbeat_expires_at_five_only_valid_cmd_refreshes(rig):
     c, a, owner, other = held(rig)
     lease = a.robot('r').holder.lease_id
-    c.step(14.999)
+    # binary-exact steps: the boundary is exactly 5 s after the last valid cmd
+    c.step(4.875)
     a.cmd('r', owner, lease, 0, [0, 0, 0])
-    c.step(14.999)
+    c.step(4.875)
     assert a.tick() == []
     with pytest.raises(LeaseError):
         a.cmd('r', other, lease, 1, [1, 0, 0])
     c.wall -= 1_000_000
-    c.step(.001)
+    c.step(.125)
     effects = a.tick()
     assert a.robot('r').holder is None
     assert [e.body['t'] for e in effects[:2]] == ['lease', 'stop']

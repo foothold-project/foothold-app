@@ -12,7 +12,8 @@ MAX_SAFE_INTEGER = 2**53 - 1
 CMD_RATE, CMD_BURST = 25, 10.0  # moving cmd token bucket: average per second · bunch (K-06 r3 11/29)
 # Normal handovers (owner 11/28 19:24): the agent zeroes and stands, never latches; the same set as
 # foothold_agent.safety.lock_log.HOLD_CAUSES. A latch is only a STOP button, a fall, a fault or a
-# lost link (lease_expired · screen_disconnected · agent_* ...), and only a person clears it.
+# lost robot link (agent_* ...), and only a person clears it. A lost control screen (closed or 5 s without
+# cmd) is not a latch since 11/30 23:29: see CONTROL_GAP_S.
 HOLD_CAUSES = frozenset({
     'lease_release', 'lease_take', 'lease_transfer', 'run_takeover', 'transfer_canceled',
     'run_finished', 'scheduled_run', 'run_paused',
@@ -20,7 +21,7 @@ HOLD_CAUSES = frozenset({
 })
 # 관제 배지 「조종 중」 (팀장 11/29 01:19): 조종권 보유만으로는 아니고, 움직이는 입력 (0 이 아닌 axes) 이
 # 이 초 안에 서버를 지났을 때만. 화면은 20 Hz 로 보내므로 2 초는 40 프레임, 주행 중 짧은 손 뗌 · 망 끊김은
-# 덮고, 조종권 유지용 0 입력 (데모 유지 스크립트 등) 은 세지 않는다. 0 입력도 heartbeat 라 15 초 만료와는 별개.
+# 덮고, 조종권 유지용 0 입력 (데모 유지 스크립트 등) 은 세지 않는다. 0 입력도 heartbeat 라 5 초 만료 (CONTROL_GAP_S) 와는 별개.
 DRIVING_WINDOW_S = 2.0
 # 조종권 규칙 (팀장 11/29 18:04, D11 05:24 「담당자에게」 를 대체): 남의 로봇 요청은 늘 총괄에게 (담당자에게 가지 않음).
 # 총괄이 접속해 있지 않으면 바로 LEASE_NO_APPROVER, 30 초 안 답이 없으면 거절 (TIMEOUT). 수락 · 거절은 결재
@@ -32,6 +33,12 @@ LEASE_ACTIONS = ('none', 'request', 'cancel', 'recall', 'return')
 # TODAY 그날 23:59 KST 까지 · PERMANENT 아예 (담당 바꾸기 결재, 시간 끝 없음). 끝나면 PERIOD_END 로 반납.
 LEASE_DURATIONS = ('URGENT', 'H1', 'TODAY', 'PERMANENT')
 PERIOD_END = 'lease_period_end'
+# 조종 입력 끊김 (팀장 11/30 23:29, 순정 · START · AME2 같음): 조종 화면 연결이 끊기거나 cmd (0 입력 포함) 가
+# CONTROL_GAP_S 동안 없으면 조종이 끝난 것. 넘김처럼 0 으로 세우고 (잠그지 않음: 에이전트 원인 lease_release)
+# 조종권을 놓는다. 쥐었던 화면은 lease 프레임 cause LINK_LOST, 감사 · lease_log 까닭도 LINK_LOST.
+# 돌고 있는 임무는 A3 그대로 RUN 으로 이어 간다. 잠금은 앱 STOP 과 조종권을 빼앗겼을 때만.
+CONTROL_GAP_S = 5.0
+LINK_LOST = 'control_link_lost'
 KST = timezone(timedelta(hours=9))
 
 
@@ -237,7 +244,9 @@ class Arbiter:
             effects += [self.audit(robot, op, h.actor if h else tr.actor,
                                    actor if cause == 'admin_takeover' else None,
                                    duration=h.duration if h else None,
-                                   reason=(notice or cause) if h and h.duration else None,  # 기간 조종권만
+                                   # 기간 조종권 · 조종 입력 끊김만
+                                   reason=(notice or cause) if h and (h.duration or notice == LINK_LOST) else None,
+                                   data={'reason': LINK_LOST} if notice == LINK_LOST else None,
                                    code='LEASE_PERIOD_END' if notice == PERIOD_END else None)]
         return effects
 
@@ -588,7 +597,7 @@ class Arbiter:
                 # (돌고 있는 임무는 heartbeat 만료와 같이 RUN 으로 이어 간다).
                 effects += (self.to_run(robot, 'period_end') if r.holder.holder_type == 'USER' and self.run_continues(robot)
                             else self.revoke(robot, op='EXPIRE', cause='lease_release', notice=PERIOD_END))
-            elif r.holder and r.holder.actor and at - r.holder.heartbeat >= 15:
+            elif r.holder and r.holder.actor and at - r.holder.heartbeat >= CONTROL_GAP_S:
                 effects += (self.to_run(robot, 'heartbeat') if r.holder.holder_type == 'USER' and self.run_continues(robot)
-                            else self.revoke(robot, op='EXPIRE'))
+                            else self.revoke(robot, op='EXPIRE', cause='lease_release', notice=LINK_LOST))
         return effects

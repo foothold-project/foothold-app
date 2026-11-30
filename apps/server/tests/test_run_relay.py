@@ -310,7 +310,8 @@ def test_demo_holder_screen_close_releases_relay_at_once(demo_trial, seeded):
             assert reply(ws, send(ws, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
             receive(ag, 'unlock')
         assert receive(ag, 'lease', timeout=1)['lease_id'] is None
-        assert receive(ag, 'stop', timeout=1)['cause'] == 'screen_disconnected'
+        # 조종 화면 끊김 (11/30 23:29): 실기와 같은 넘김 원인, 0 으로 서고 잠그지 않는다
+        assert receive(ag, 'stop', timeout=1)['cause'] == 'lease_release'
 
 
 @pytest.mark.parametrize('op', ['pause', 'abort'])

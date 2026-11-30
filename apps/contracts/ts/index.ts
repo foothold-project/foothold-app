@@ -4407,7 +4407,7 @@ export interface ScreenLeaseUpdate {
   holder: Record<string, unknown> | null;
   lease_id?: string | null;
   since: string | null;
-  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | null;
+  cause?: "admin_takeover" | "owner_takeover" | "same_user_handover" | "lease_period_end" | "control_link_lost" | null;
   lease_actions?: "none" | "take" | "request" | "cancel" | "recall" | "return" | null;
 }
 

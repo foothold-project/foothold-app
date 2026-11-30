@@ -2447,8 +2447,11 @@ class ScreenLeaseUpdate(Contract):
     # Only on the frame sent to the holder that lost the lease to an ORG_ADMIN (11/28), to the
     # robot's assignee taking it back (owner_takeover, 11/29), to the same person's other device
     # (same_user_handover, 11/29 20:09), or when the requested period (H1 · TODAY) ended
-    # (lease_period_end, A4 11/29). holder.client_kind: 'web' | 'app' (None for a RUN holder).
-    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # (lease_period_end, A4 11/29), or when the control screen went quiet for 5 s or its link closed
+    # (control_link_lost, 11/30 23:29: the robot stood without a latch and the lease is free; the screen
+    # shows 「연결 끊김 · 조종 끝」 and 「조종 시작」 takes it again). holder.client_kind: 'web' | 'app' (None for a RUN holder).
+    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end',
+                   'control_link_lost'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 

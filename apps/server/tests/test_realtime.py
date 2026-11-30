@@ -428,7 +428,7 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
         assert reply(requester, ident)['ok']
         req = receive(ws, 'lease.requested')
         assert req['expires_at'].endswith('Z')
-        for at, seq in ((10, 0), (20, 1)):  # 쥔 사람은 계속 조종한다 (15 초 heartbeat)
+        for seq, at in enumerate(range(4, 30, 4)):  # 쥔 사람은 계속 조종한다 (5 초 안에 cmd, 11/30 23:29)
             clock.at = at
             assert reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0]))['ok']
             receive(ag, 'cmd')
@@ -439,7 +439,7 @@ def test_request_timeout_cooldown_and_transfer_verified_on_wire(client, seeded, 
         limited = reply(requester, ident)
         assert limited['error']['code'] == 'LEASE_REQUEST_COOLDOWN'
         assert limited['error']['detail']['status'] == 429
-        for at, seq in ((30, 2), (40, 3), (50, 4), (60, 5)):
+        for seq, at in enumerate(range(32, 61, 4), start=7):
             clock.at = at
             ident = send(ws, 'cmd', rid, lease_id=lease, seq=seq, axes=[0, 0, 0])
             assert reply(ws, ident)['ok']

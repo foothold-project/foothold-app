@@ -10,7 +10,8 @@
             "admin_takeover",
             "owner_takeover",
             "same_user_handover",
-            "lease_period_end"
+            "lease_period_end",
+            "control_link_lost"
           ],
           "type": "string"
         },

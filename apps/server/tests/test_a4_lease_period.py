@@ -113,9 +113,9 @@ def test_no_duration_keeps_old_behaviour(arb):
     h = granted(a, admin, other, None, None)
     assert (h.duration, h.until) == (None, None)
     clock.at += 20
-    effects = a.tick()  # heartbeat 15 초 만료는 그대로
+    effects = a.tick()  # 기간 없는 조종권은 cmd 5 초 끊김으로 끝난다 (11/30 23:29)
     (row,) = audits(effects, 'EXPIRE')
-    assert (row.get('duration'), row.get('reason')) == (None, None)  # 기간 없는 조종권은 옛 audit 그대로
+    assert (row.get('duration'), row.get('reason')) == (None, 'control_link_lost')
 
 
 def test_recall_then_return_keeps_remaining_period(arb):

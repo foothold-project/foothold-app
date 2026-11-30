@@ -31,7 +31,7 @@ from sqlalchemy.orm import sessionmaker, Session as ORMSession
 from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError, TimeoutError as PoolTimeout
 
 from apps.contracts import models as C
-from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
+from .leases import Actor, Arbiter, Effect, LeaseError, LINK_LOST, Transfer, period_seconds
 from .inventory import InventoryWriter
 from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, screen_metrics
 from .event_messages import render, CATEGORIES, AGENT_CODES
@@ -1245,7 +1245,7 @@ class Realtime:
             self.deleted_robots.add(rid)
             self.deleted_at[rid] = self.clock()
             self.inventory.forget(rid)
-        # Ordinary socket loss retains a holder for 15 s. Reassignment must
+        # A holder without a screen peer lasts until the next disconnect/expiry check. Reassignment must
         # revoke that actor too, even though it no longer has a screen peer.
         r = self.arbiter.robots.get(rid)
         actor = r.holder.actor if r and r.holder else r.transfer.actor if r and r.transfer else None
@@ -1423,18 +1423,12 @@ class Realtime:
                     and rid in self.agents and self.run_continues(rid)):
                 self.apply(self.arbiter.to_run(rid, 'disconnect'))  # A3: a gone screen leaves the running mission going
                 continue
-            if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
-                    and rid in self.agents and self.agents[rid].simulation):
-                # Demo robot: this lease IS the relay's Hub controller, and server pings keep the relay
-                # alive. A gone screen lets go now, as a phone link loss does (Codex M2, 11/28).
-                self.apply(self.arbiter.revoke(rid, actor, cause='screen_disconnected'))
-                continue
-            if r.holder and r.holder.actor == actor and rid in self.agents:
-                self.agents[rid].server_drive_axes = (0, 0, 0)
+            if (r.holder and r.holder.actor == actor) or (r.transfer and r.transfer.actor == actor):
+                # 조종 화면 연결 끊김 (팀장 11/30 23:29): 조종 끝. 실기 · 시뮬 같게 0 으로 세우고 (잠그지 않음)
+                # 조종권을 바로 놓는다 (예전: 실기는 15 s 뒤 lease_expired 잠금, 시뮬은 screen_disconnected).
+                self.apply(self.arbiter.revoke(rid, actor, cause='lease_release', notice=LINK_LOST))
             if r.request and r.request.actor == actor:
                 self.apply(self.arbiter.cancel_request(rid))
-            if r.transfer and r.transfer.actor == actor:
-                self.apply(self.arbiter.revoke(rid, actor, cause='screen_disconnected'))
 
     async def deny_screen(self, peer, code):
         peer.closing = True
@@ -1752,6 +1746,7 @@ class Realtime:
                             self.manual_input(peer, body['axes'])
                         elif body['t'] in ('stop', 'lease'):
                             peer.server_drive_axes = (0, 0, 0)
+                            peer.__dict__.pop('cmd_relayed', None)  # FH_CMD_GAP: the next drive is not a gap
                             peer.__dict__.pop('resumed', None)  # A3 (Codex r6 P2): STOP · lease change end the window
                         # Safety transitions discard any unsent movement inputs. They
                         # keep lease-null/stop order and bypass queued telemetry/ping.
@@ -2294,8 +2289,7 @@ class Realtime:
             self.screens.pop(cid, None)
             if peer.revoke_on_close:
                 self.revoke_actor(actor)
-            # Ordinary socket loss retains the existing holder for 15 s, but
-            # pending requests/transfers cannot survive a vanished connection.
+            # A vanished control screen ends its control (LINK_LOST); a running mission goes on (A3).
             self.disconnect_pending(actor)
             sender.cancel()
             urgent_sender.cancel()

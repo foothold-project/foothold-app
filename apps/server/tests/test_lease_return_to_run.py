@@ -380,7 +380,7 @@ def _audits(effects):
 
 
 def test_auto_heartbeat_loss_records_auto_handback_and_renders(client, seeded):
-    """심장 박동 15 s 끊김: RUN 으로 넘기고 RUN_HANDBACK · 까닭 heartbeat. 그 감사 행을 서버 기록 길로 써서 문장까지 본다."""
+    """심장 박동 5 s 넘게 끊김 (11/30 23:29, 예전 15 s): RUN 으로 넘기고 RUN_HANDBACK · 까닭 heartbeat. 그 감사 행을 서버 기록 길로 써서 문장까지 본다."""
     clock, a = _arbiter(True)
     clock.at += 15
     effects = a.tick()
