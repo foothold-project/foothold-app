@@ -1,0 +1,19 @@
+{
+  "$id": "fh-app/1/VoiceBodyCommand",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "enum": [
+    "forward",
+    "back",
+    "left",
+    "right",
+    "turn_left",
+    "turn_right",
+    "turn_around",
+    "resume",
+    "return",
+    "sit",
+    "stand",
+    "lie_down"
+  ],
+  "type": "string"
+}

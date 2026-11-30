@@ -1479,6 +1479,8 @@ export const EN: Record<string, string> = {
   '마이크를 쓸 수 없습니다. 브라우저의 마이크 권한을 확인하세요.': 'The microphone is unavailable. Check the browser microphone permission.', '이 브라우저는 녹음을 지원하지 않습니다.': 'This browser cannot record audio.',
   '말을 보내지 못했습니다. 서버 연결을 확인하세요.': 'Could not send the speech. Check the server connection.', '복귀를 시작했습니다.': 'Return started.',
   '지금은 움직일 수 없어 버림': 'Dropped because the robot cannot move right now',
+  // 로봇 마이크 몸 명령(voice.tsx runVoiceCommand · W62) · 「로봇이 들은 말」 · 말 이름 · 「N 초」 · 「…을 보냈습니다」 는 EN_RULES
+  '왼쪽 옆걸음': 'Strafe left', '오른쪽 옆걸음': 'Strafe right', '왼쪽으로 돌기': 'Turn left', '오른쪽으로 돌기': 'Turn right', '뒤로 돌기': 'Turn around', '그 사이 정지돼 버림': 'Dropped because the robot stopped meanwhile',
   // 충전 자리 (chargepose.tsx)
   '정하지 않음 · 복귀는 임무 출발점으로': 'Not set · Return goes to the mission start', '이 층에는 승인된 지도가 없어 자리를 찍을 수 없습니다.': 'This floor has no approved map, so a spot cannot be picked.', '지도를 눌러 충전 자리를 찍으세요.': 'Click the map to pick the charging spot.', '충전 자리': 'Charging spot', '자리 정하기': 'Set spot', '자리 바꾸기': 'Change spot', '충전 자리를 저장했습니다.': 'Charging spot saved.', '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.': 'Charging spot cleared. Return goes to the mission start.', '방향': 'Heading', '방향은 도 단위 숫자로 넣으세요 (예: 90).': 'Enter the heading in degrees (e.g. 90).', '충전 자리 고르기': 'Pick charging spot', '충전 자리 층': 'Charging spot floor', '충전 자리 방향 (도)': 'Charging spot heading (degrees)', '충전 자리 지도': 'Charging spot map',
   '층을 고르면 그 층 승인 지도에서 자리를 찍습니다.': 'Pick a floor to place the spot on its approved map.',
@@ -2199,6 +2201,10 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+)번 지점 (.+)$/, (m) => `Point ${m[1]} ${part(m[2])}`],
   [/^서버가 영상 연결을 닫았습니다 \(코드 (\d+)\)$/, (m) => `The server closed the video connection (code ${m[1]})`],
   [/^(층|지도|끝 지점|\d+번 지점|(?:\d+번 지점|끝 지점)과 (?:\d+번 지점|끝 지점) 사이(?: 연결점)?): (.+)$/, (m) => `${part(m[1])}: ${part(m[2])}`],
+  // 로봇 마이크 몸 명령 한 줄(W62): 들은 말은 그대로(사람 말) · 말 이름은 사전 · 사전에 없는 이름이면 한국어 그대로
+  [/^로봇이 들은 말: 「([^」]*)」$/, (m) => `Robot heard: “${m[1]}”`],
+  [/^(앞으로|뒤로|왼쪽 옆걸음|오른쪽 옆걸음|왼쪽으로 돌기|오른쪽으로 돌기|뒤로 돌기) ([\d.]+) 초$/, (m) => `${part(m[1])} ${m[2]} s`],
+  [/^(재개|복귀|앉기|일어서기|엎드리기)을 보냈습니다$/, (m) => `Sent ${part(m[1]).toLowerCase()}`],
   [JOIN, (m) => join(m[0])],
 ];
 

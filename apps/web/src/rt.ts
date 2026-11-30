@@ -2,7 +2,7 @@
 // 조종권·넘김·정지 확인 판정은 서버 중재기가 한다. 여기는 서버가 준 lease·state 를 그대로 들고,
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
 import { useSyncExternalStore } from 'react';
-import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
+import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import { type Holder, type Robot, type Status, type Tone } from './fake';
 import { eulReul, iGa } from './josa';
@@ -512,8 +512,20 @@ function receive(m: { t?: unknown }) {
     case 'lease.result': return onResult(m as ScreenLeaseResult);
     case 'subscription.revoked': return onRevoked(m as ScreenSubscriptionRevoked);
     case 'voice.reply': return handleVoiceReply(m as { robot?: unknown; cue?: unknown });
+    case 'voice_command': return onVoiceCommand(m as ScreenVoiceCommand);
     // ping·event·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
   }
+}
+
+/** 로봇 마이크 몸 명령(ScreenVoiceCommand · 서버가 조종권 쥔 연결 하나에만 · VOICE-ONB-WEB-NOTE). 이 화면이 지금 그 lease 를 쥐었을 때만,
+ *  마지막에 붙은 조종 화면 하나(voicecmd.ts useVoiceCommand)에 넘긴다. 다른 lease · 반납 뒤 · 받을 화면 없음 = 버림 */
+const voiceCmds = new Map<string, ((v: VoiceResult) => void)[]>();
+function onVoiceCommand(m: ScreenVoiceCommand) {
+  if (typeof m.robot !== 'string' || typeof m.lease_id !== 'string' || !m.result || typeof m.result !== 'object') return;
+  const l = get(m.robot);
+  if (!l.lease || l.lease !== m.lease_id) return;
+  const fs = voiceCmds.get(m.robot);
+  fs?.[fs.length - 1]?.(m.result);
 }
 
 /** 상세 서랍에 보이는 위치(0.1 m·초)·장치 — 이것만 바뀌어도 다시 그린다.
@@ -685,6 +697,11 @@ const onPageHide = () => { for (const [id] of live) leave(id); };
 export const rt = {
   now,
   get,
+  /** 로봇 마이크 몸 명령을 받을 조종 화면 등록(돌려준 함수 = 풀기) */
+  onVoiceCommand(id: string, f: (v: VoiceResult) => void) {
+    voiceCmds.set(id, [...(voiceCmds.get(id) ?? []), f]);
+    return () => { const x = (voiceCmds.get(id) ?? []).filter((g) => g !== f); if (x.length) voiceCmds.set(id, x); else voiceCmds.delete(id); };
+  },
   link: () => link,
   /** 마지막 구독 회수(없으면 null) */
   revoked: () => lastRevoked,
