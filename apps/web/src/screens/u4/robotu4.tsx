@@ -54,7 +54,7 @@ import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
 import { WALK_MIN_SPEED, jointLerp, jointsNow } from '../../proto/u5';
-import { tiles as tileGl, type TileLook } from '../../proto/tileview';
+import { REAR_DIST, tiles as tileGl, type TileLook } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
@@ -107,7 +107,11 @@ export { BarChip, barChipText } from './barchip';   // 머리줄 칩은 barchip.
 /** 시안 u4_1 「끌어서 돌려 보기」 아이콘 · 시점 바꾸기 화살 */
 const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M16.466 7.5C15.643 4.237 13.952 2 12 2 9.239 2 7 6.477 7 12s2.239 10 5 10c.342 0 .677-.069 1-.2" /><path d="m15.194 13.707 3.814 1.86-1.86 3.814" /><path d="M19 15.57c-1.804.885-4.274 1.43-7 1.43-5.523 0-10-2.239-10-5s4.477-5 10-5c4.838 0 8.873 1.718 9.8 4" /></svg>;
 /** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D · 조종 큰 보기 3D 둘 다 기본 Front */
+/** 조종 큰 보기 3D 의 Front 거리 = Back 과 같은 2 m(app-design 19:50: 관제 FRONT_DIST 1.25 m 면 발이 동작 단추 줄을 덮음 · 관제 값은 그대로) */
+export const BIG_FRONT_DIST = REAR_DIST;
 export const sideLabel = (front: boolean) => (front ? 'Front' : 'Back');
+/** 시점 단추의 화면 밖 글(툴팁 없음 · GUARD w100-pre 2-1): 지금 쪽과 누르면 갈 쪽 */
+export const sideAria = (front: boolean) => `시점 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
 const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */
@@ -409,8 +413,8 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 기본 앞(Front · 로봇 탭 3D 와 같음 · app-design 19:46) · 누르면 뒤(Back)로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(true);
-  const look = useRef<TileLook>({ pose, front, cyber, walk, down, hot: {}, fly: at.current });
-  look.current = { pose, front, cyber, walk, down, hot: {}, fly: at.current };
+  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current });
+  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -430,7 +434,7 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
     return () => { off(); hand.dispose(); };
   }, []);
   return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? 'site' : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
-    <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front}
+    <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
       onClick={(e) => { setFront((x) => !x); home.current(); e.currentTarget.blur(); }}>{SWAP_IC}{sideLabel(front)}</button></>;
 }
 /** 카메라 칸: 받은 영상(지금 · 마지막 그림)이 먼저. 영상이 없으면 서버 위치 · 지도판 3D 로 시뮬 시점, 그것도 없으면 신호 없음 + 까닭 */
@@ -1340,7 +1344,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 오른쪽 위 줄 칸(W100 · 팀장 18:59 「모든 칸은 위아래 줄이 맞아야」): 시점 단추 줄 → 그 아래 안내 말풍선. 왼쪽 줄 칸과 같은 위 · 같은 안쪽 여백(24) */}
       <div className="stager" style={{ top: `${tagTop}px` }} data-u4-stager>
       <div className="stagetr" data-u4-stagetr><button type="button" className="g dk tag vbtn" style={{ position: 'static', cursor: 'pointer', pointerEvents: 'auto' }} data-u4-stageview={stageView} aria-pressed={stageView === 'follow'}
-        title={stageView === 'front' ? 'Back' : 'Front'} onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{SWAP_IC}{sideLabel(stageView === 'front')}</button>
+        aria-label={sideAria(stageView === 'front')} onClick={() => setStageView((v) => (v === 'front' ? 'follow' : 'front'))}>{SWAP_IC}{sideLabel(stageView === 'front')}</button>
         <span className="g dk tag hint" style={{ position: 'static' }} data-u4-drag-hint>{DRAG_IC}끌어서 돌려 보기</span>
       </div>
       <div className="g bub" data-u4-notes>{group && <span data-u4-hotbub data-heat={heat}>{hotBub(group.name, group.vals)}<small>{HEAT_SAY[heat!]}</small></span>}{d.notes}</div></div>

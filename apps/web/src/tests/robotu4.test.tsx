@@ -14,7 +14,7 @@ import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contract
 import { keyAxes } from '../simdrive';
 import { IDLE_MISSION, IDLE_SIM, NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
 import { EN } from '../lang.en';
-import { setLang } from '../lang';
+import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
 import { CHIEF_NO_TAKE, rt } from '../rt';
 import { api } from '../api';
@@ -588,6 +588,9 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(b().getAttribute('data-u4-stageview')).toBe('front'); expect(text(b())).toBe('Front');
     expect($('[data-u4-rear-back]')).toBeNull(); expect(box.textContent).not.toContain('뒤 2 m');
     expect(sideLabel(true)).toBe('Front'); expect(sideLabel(false)).toBe('Back');
+    expect(b().hasAttribute('title')).toBe(false); expect(b().getAttribute('aria-label')).toBe('시점 Front · 누르면 Back');   // GUARD w100-pre 2-1: 반대쪽 툴팁 없음
+    expect(en('시점 Back · 누르면 Front')).toBe('View Back · press for Front');
+    expect($('.lmx-row')!.hasAttribute('title')).toBe(false); expect($('.lmx-tab')).not.toBeNull();   // 2-2: 설명 툴팁 없음 · 늘 펼침(mai 19:51)
   });
 
   it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {

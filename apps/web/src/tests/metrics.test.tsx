@@ -23,7 +23,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(metricRows({ metrics: { link: 'wifi', gait_mode: 'trot' }, robot_info: { temperature: { body: [41, 63] } } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
       .toEqual([['gait', 'trot', null], ['body', '63', 'warn'], ['link', 'Wi-Fi', null]]);   // 옛: 'bad'. 공용 tempLevel 이 60 주의 · 70 위험으로(W67 · 팀장 11/30 12:54)
   });
-  it('평소 칩 한 줄 · 넘은 값만 색 · 표는 처음부터 펼침(팀장 01:14) · 누르면 접힘', () => {
+  it('평소 칩 한 줄 · 넘은 값만 색 · 표는 처음부터 펼침(팀장 01:14) · 눌러도 그대로(W100 mai 19:51)', () => {
     const box = document.createElement('div'), r = createRoot(box);
     act(() => r.render(<LiveMetrics s={{ latency_ms: 350, metrics: { cam_fps: 29.7 } }} top={24} />));
     const chips = [...box.querySelectorAll('[data-metric]')];
@@ -31,8 +31,8 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(chips.map((c) => c.className)).toEqual(['lchip bad', 'lchip', 'lchip']);
     expect([...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-metric-row'))).toEqual(['rtt', 'cam_fps', 'gait']);   // W100: 값 없는 줄은 숨김 · 왕복 · 걷기 모드는 늘
     expect(box.querySelector('[data-metric-row="link"]')).toBeNull();
-    act(() => (box.querySelector('.lmx-row') as HTMLButtonElement).click());
-    expect(box.querySelector('table')).toBeNull();
+    act(() => (box.querySelector('.lmx-row') as HTMLElement).click());
+    expect(box.querySelector('table')).not.toBeNull();   // W100 mai 19:51: 접지 않음
     try { localStorage.clear(); } catch { /* */ }
     act(() => r.unmount());
   });

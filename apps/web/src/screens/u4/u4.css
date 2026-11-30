@@ -257,7 +257,7 @@
 .u4 .jpin[data-side-l] .jline{left:-40px;transform:scale(-1,var(--dyk,1))}
 /* 3D 칸 왼쪽 위 실시간 정보(D6 · 11-29): 칩 = 관제 타일 칩(.u5 .chip)과 같은 크기 · 투명 바탕, 기준 넘은 값만 색(관제 --u5-amb · --u5-red 값, .u4 밖이라 값으로) */
 .u4 .lmx{position:absolute;left:24px;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
-.u4 .lmx-row{display:flex;gap:6px;padding:0;margin:0;border:0;background:none;cursor:pointer;font:inherit}
+.u4 .lmx-row{display:flex;gap:6px;padding:0;margin:0;border:0;background:none;font:inherit}
 .u4 .lchip{height:21px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;gap:3px;font-size:11px;font-weight:700;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);white-space:nowrap}
 .u4 .lchip b{font-weight:800}.u4 .lchip small,.u4 .lmx-tab small{font-size:10px;font-weight:600;opacity:.8}
 .u4 .lchip .none,.u4 .lmx-tab .none{font-weight:600;opacity:.7}

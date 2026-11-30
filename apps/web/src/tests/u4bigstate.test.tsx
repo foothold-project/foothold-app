@@ -12,7 +12,8 @@ import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
-import { END_HOME, END_KEEP, END_RESUME, GOTO, GOTO_OFF, RUN_NAME_WAIT, gotoGone } from '../screens/u4/robotu4';
+import { FRONT_DIST, REAR_DIST } from '../proto/tileview';
+import { BIG_FRONT_DIST, END_HOME, END_KEEP, END_RESUME, GOTO, GOTO_OFF, RUN_NAME_WAIT, gotoGone } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -230,6 +231,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     // W100(OWNER-1859 「기본 앞」 · app-design 19:46): 큰 보기 3D 도 기본 Front · 누르면 Back · 글 = 지금 보는 쪽
     const side = $('[data-u4-rear-back]')!;
     expect(side.getAttribute('data-u4-side')).toBe('front'); expect(side.textContent).toBe('Front');
+    expect(BIG_FRONT_DIST).toBe(REAR_DIST); expect(FRONT_DIST).toBe(1.25);   // app-design 19:50: 큰 보기 Front 는 Back 과 같은 2 m · 관제 정면 거리는 그대로
     click(side); expect($('[data-u4-rear-back]')!.getAttribute('data-u4-side')).toBe('back'); expect($('[data-u4-rear-back]')!.textContent).toBe('Back');
   });
   it('임무 중(예약 임무가 쥠 · 걷는 중)', () => {

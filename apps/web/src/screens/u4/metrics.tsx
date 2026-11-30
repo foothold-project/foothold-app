@@ -80,10 +80,7 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
 showMetrics((s) => JSON.stringify(metricRows(s as St)));
-/** 펼침 기억(팀장 01:14 「계속 띄워 놓으랬지」): 기본 펼침 · 사용자가 접었을 때만 '0'. 로봇 · 화면 공통 한 값. 저장소가 막혀도 펼침 */
-export const METRICS_OPEN_KEY = 'fh.u4.metrics.open';
-const readOpen = () => { try { return localStorage.getItem(METRICS_OPEN_KEY) !== '0'; } catch { return true; } };
-const saveOpen = (on: boolean) => { try { localStorage.setItem(METRICS_OPEN_KEY, on ? '1' : '0'); } catch { /* 기억만 못 함 */ } };
+/** 늘 펼침(mai 11/30 19:51 · W100): 접기 · 접힘 기억 없음 · 칩 줄 + 표가 늘 보임(값 없는 줄만 숨김) */
 /** side(표만): 받은 값 뒤 작게 「로봇 쪽 15.4 Hz」 · 칩은 받은 값이 없을 때 로봇 값을 그대로(칩 줄 길이 · 옛 칩 꼴) */
 const Val = ({ r, table = false }: { r: Row; table?: boolean }) => {
   const v = r.v ?? (table ? null : r.side ?? null);
@@ -97,14 +94,14 @@ export const tableShown = (r: Pick<Row, 'k' | 'v'>) => r.v != null || r.k === 'r
 /** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
 /** sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 · 「시뮬 없음」 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
-  const [open, setOpen] = useState(readOpen), [, tick] = useState(0);
+  const [, tick] = useState(0);
   const { chips, rest } = metricRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, 'depth') } : undefined);
   useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);
   useEffect(() => { if (!robot) return; const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, [robot]);   // 받은 주기는 rt 밖 값이라 1 s 마다 다시 셈   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
-  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
-    <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title={open ? '실시간 정보 · 누르면 접힘' : '실시간 정보 · 누르면 펼침'} onClick={() => { saveOpen(!open); setOpen(!open); }}>
+  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics>
+    <div className="lmx-row" role="group" aria-label="실시간 정보">
       {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
-    </button>
-    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].filter(tableShown).map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>}
+    </div>
+    <table className="lmx-tab"><tbody>{[...chips, ...rest].filter(tableShown).map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>
   </div>;
 }

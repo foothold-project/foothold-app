@@ -4,7 +4,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { LiveMetrics, METRICS_OPEN_KEY, POLICY_REST, REAL_NONE, SIM_NONE, metricRows, tableShown } from '../screens/u4/metrics';
+import { LiveMetrics, POLICY_REST, REAL_NONE, SIM_NONE, metricRows, tableShown } from '../screens/u4/metrics';
 import { en } from '../lang';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
@@ -24,31 +24,19 @@ const td = (k: string) => $(`[data-metric-row="${k}"] td`)?.textContent?.replace
 /** W100(app-design 19:46 · 팀장 11/29 05:31 「지저분하지 않게」): 값이 없는 줄은 표에서 숨김 · 왕복 · 걷기 모드는 늘. 빈 값 까닭 글은 행 계산(metricRows)과 칩에 남음 */
 const why = (s: object | null, k: string, sim = false) => { const { chips, rest } = metricRows(s as never, sim); const r = [...chips, ...rest].find((x) => x.k === k)!; return r.v ?? r.note ?? (r.simNone ? SIM_NONE : '없음'); };
 
-describe('실시간 정보 표 기본 펼침(팀장 01:14)', () => {
-  it('처음부터 펼침 · 로봇을 바꿔도 펼침 · 다시 들어와도 펼침', () => {
+describe('실시간 정보는 늘 펼침(팀장 01:14 · mai 11/30 19:51 · W100 접기 없앰)', () => {
+  it('처음부터 칩 줄 + 표 · 로봇을 바꿔도 · 다시 들어와도 · 칩 줄을 눌러도 그대로 · 저장소에 아무것도 쓰지 않음', () => {
+    const set = vi.spyOn(Storage.prototype, 'setItem');
     show(ON);
-    expect(open()).toBe(true); expect($('[data-u4-metrics]')!.hasAttribute('data-open')).toBe(true);
-    expect($('.lmx-row')!.getAttribute('aria-expanded')).toBe('true');
+    expect(open()).toBe(true); expect($('.lmx-row')!.tagName).toBe('DIV'); expect($('.lmx-row')!.hasAttribute('aria-expanded')).toBe(false); expect($('.lmx-row')!.hasAttribute('title')).toBe(false);
+    act(() => { $('.lmx-row')!.click(); }); expect(open()).toBe(true);
     show(ON, 'r8'); expect(open()).toBe(true);
     act(() => root!.unmount()); root = null; box.remove();
     show(ON); expect(open()).toBe(true);
-  });
-  it('접기는 누를 때만 · 그 선택을 기억(다시 들어와도 · 로봇을 바꿔도 접힘) · 다시 누르면 펼침도 기억', () => {
-    show(ON);
-    act(() => { $('.lmx-row')!.click(); });
-    expect(open()).toBe(false); expect(localStorage.getItem(METRICS_OPEN_KEY)).toBe('0');
-    act(() => root!.unmount()); root = null; box.remove();
-    show(ON, 'r8'); expect(open()).toBe(false);
-    act(() => { $('.lmx-row')!.click(); });
-    expect(open()).toBe(true); expect(localStorage.getItem(METRICS_OPEN_KEY)).toBe('1');
-  });
-  it('저장소가 막혀도(읽기 · 쓰기 throw) 펼침으로 시작하고 누르면 접힘', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
-    show(ON); expect(open()).toBe(true);
-    act(() => { $('.lmx-row')!.click(); }); expect(open()).toBe(false);
+    expect(set).not.toHaveBeenCalled();
   });
 });
+
 
 describe('시뮬 · 데모 값 채움(rt 에 이미 오는 것만)', () => {
   it('시뮬: metrics 의 정책 주기 · 서버가 주는 센서 주기를 그대로 · 걷기 모드는 metrics 가 없으면 state.gait', () => {
