@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS, useActionSay } from '../screens/actiontrial';
+import { ACT_LATCHED, ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS, useActionSay } from '../screens/actiontrial';
 import type { ActionResult } from '../../../contracts/ts';
 import { en } from '../lang';
 import { ROBOTS } from './fixtures';
@@ -161,17 +161,25 @@ it('W116 PREPARING · ALREADY_LYING · LATCHED · RUNNER_IGNORED_STOPPED 글 · 
   const r = (code: string, status: ActionResult['status'] = 'REJECTED', action: ActionResult['action'] = 'Hello', request_id = 'q1'): ActionResult => ({ request_id, action, status, code, sdk_code: null, mode: null, enabled: null });
   expect(actionResultText(r('PREPARING', 'RUNNING'))).toBe('일어서는 중 · 이어서 악수');
   expect(actionResultText(r('ALREADY_LYING', 'SUCCEEDED', 'StandDown'))).toBe('이미 엎드려 있습니다');
-  expect(actionResultText(r('LATCHED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
-  expect(actionResultText(r('RUNNER_IGNORED_STOPPED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
+  expect(actionResultText(r('LATCHED'))).toBe('정지 잠금 · 조종 시작으로 풀기');
+  expect(actionResultText(r('RUNNER_IGNORED_STOPPED'))).toBe('정지 잠금 · 조종 시작으로 풀기');
   expect(en('일어서는 중 · 이어서 악수')).toBe('Standing up · then Shake');
   expect(en('이미 엎드려 있습니다')).toBe('Already lying down');
-  expect(en('정지 잠금 중 · 조종 시작 먼저')).toBe('Stop lock on · start driving first');
+  expect(en('정지 잠금 · 조종 시작으로 풀기')).toBe('Stop lock · start driving to release');
   const said: string[] = [], done = vi.fn();
   const H = ({ res, pending }: { res: ActionResult | null; pending: string | null }) => { useActionSay(res, pending, done, (m) => said.push(m)); return null; };
   const go = (res: ActionResult | null, pending: string | null = 'q1') => act(() => root.render(<H res={res} pending={pending} />));
   go(r('PREPARING', 'RUNNING')); go(r('RUNNER_IGNORED_STOPPED', 'RUNNING')); go(r('LATCHED', 'FAILED'));
-  expect(said).toEqual(['일어서는 중 · 이어서 악수', '정지 잠금 중 · 조종 시작 먼저']);   // 잠금 글은 한 번
+  expect(said).toEqual(['일어서는 중 · 이어서 악수', '정지 잠금 · 조종 시작으로 풀기']);   // 잠금 글은 한 번
   expect(done).toHaveBeenCalledTimes(1);
   go(r('OTHER', 'SUCCEEDED', 'Hello', 'zz')); expect(said).toHaveLength(2);   // 남의 요청 결과는 말하지 않음
   go(r('SDK_ACCEPTED', 'RUNNING', 'Hello', 'q2'), 'q2'); expect(said).toHaveLength(2);   // 진행 글 없는 RUNNING 은 조용
+});
+
+it('W123 새 섬 글 영어(정지 잠금 하나 · 목표점 판 1.3 · 로봇 끊김 · Point-LIO 재시작)', () => {
+  expect(ACT_LATCHED).toBe('정지 잠금 · 조종 시작으로 풀기');
+  expect(Object.fromEntries(['정지 잠금 · 조종 시작으로 풀기', '길 없음', '다른 지도', '위치 모름', '조종권 바뀜', '목표 값 이상 · 멈춤', '로봇 연결 끊김 · 다시 연결 중', '위치 추정 재시작 중 · 녹화는 계속'].map((k) => [k, en(k)]))).toEqual({
+    '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '길 없음': 'No path', '다른 지도': 'Other map', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed',
+    '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '위치 추정 재시작 중 · 녹화는 계속': 'Localization restarting · recording continues',
+  });
 });

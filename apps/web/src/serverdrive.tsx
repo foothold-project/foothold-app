@@ -24,6 +24,7 @@ import { realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
 import type { GaitName, OrgSettings, UnlockRefused } from '../../contracts/ts';
 import orgSettingsSchema from '../../contracts/schema/OrgSettings.json';
+import { LATCH_LINE } from './stopcopy';
 import { SCREEN_CMD_SOURCE, VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 
 /** 누름 하나: up·down = 전후(W·↑ / S·↓), left·right = 옆걸음(← / →), rotl·rotr = 제자리 회전(A / D). 모든 조종 화면 한 배치(팀장 11-28 17:25 · Q · E 없음) */
@@ -166,6 +167,7 @@ const POSE_WHY: Record<string, string> = {
   LOWLEVEL_UNSUPPORTED: '저수준 (START) 제어 중에는 엎드리기만 쓸 수 있습니다.',
   RUNNER_NOT_CONNECTED: 'START 실행기와 아직 연결되지 않았습니다. 리모컨 L2+A 로 엎드리세요.',
   RUNNER_SEND_FAILED: 'START 실행기에 보내지 못했습니다. 리모컨 L2+A 로 엎드리세요.',
+  LATCHED: LATCH_LINE,   // 정지 잠금 중 자세 거절(app-lx 01:31 · 동작 ACT_LATCHED 와 같은 글 하나 · W123)
 };
 /** 20초(POSE_WAIT_MS) 안에 최종 결과가 없을 때 */
 export const POSE_LOST = '로봇에서 결과를 받지 못했습니다. 현장에서 로봇을 확인하세요.';
@@ -393,7 +395,11 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // lent(허가로 쥔 조종권): 기체 관문(server_drive_allowed)은 보는 사람마다 같아 쥔 사람을 끊지 않는다 — 막힘은 서버가 cmd 를 거절하고 까닭은 server_drive_blocked(lead 07:32)
   const off = (lent ? false : !linked(r)) || (!!s && s.connection !== 'ONLINE');
   // 끊김을 본 뒤 «조종 시작»을 새로 누르기 전 = 그 전에 보낸 조종권 요청은 무효. 늦게 승인이 와도 바로 반납·이동 잠금(RB-PC-DRIVE-OFFLINE-FIX2)
-  const stale = useRef(false); if (off) stale.current = true;
+  // 같은 조종권으로 다시 붙음(mai 12/01 01:35 · W123): 끊길 때 쥐고 있던 조종권(keep)이 다시 붙은 뒤에도 같으면 잠그지 않고 반납하지 않음 →
+  //  끊길 때 · 다시 붙을 때 입력 세대를 올려(zero) 손을 한 번 뗀 뒤(중립 한 번)부터 이어 조종. 조종권이 바뀌었거나 끊긴 동안 받은 조종권은 옛 규칙(stale) 그대로
+  const keep = useRef<string | null>(null), stale = useRef(false);
+  if (off) { if (mine && (keep.current === null || keep.current === l.lease)) keep.current = l.lease; else stale.current = true; }
+  else if (keep.current !== null && keep.current !== l.lease) keep.current = null;
   // 총괄이 회수로 쥔 남의 실기(lent) · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작 입력은 막음(Codex P2 400be3ff · 담당자 길과 같게 까닭은 server_drive_blocked)
   const gated = lent && !r.sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';   // 데모 로봇도 빼 둠: 서버가 시뮬 · 데모에 server_drive_allowed 를 늘 거짓으로 줘(실기 전용 값) 데모 회수가 막히지 않게(W57)
   const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting;
@@ -528,8 +534,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     };
   }, []);
   useEffect(() => { if (!ready) zero(); }, [ready]);   // 움직일 수 없게 되면 누른 것을 버린다(자동 재개 없음)
-  // 끊기면 0 을 보내고 조종권을 돌려준다 — 다시 연결돼도 «조종 시작»을 다시 누르고 새로 눌러야 움직인다(화면 안내와 같게)
-  useEffect(() => { if (mine && (off || stale.current)) { zero(); rt.release(r.id); } }, [off, mine]);
+  // 로봇 끊김: 0 을 보내고 누른 것은 앞 세대로(쥔 조종권은 그대로 · 같은 조종권으로 다시 붙으면 손을 한 번 뗀 뒤 이어 조종 · mai 01:35).
+  //  다시 붙을 때도 세대를 올려 끊긴 동안 누른 키가 바로 움직이지 않게. 끊긴 동안 받은 조종권(stale)은 옛 규칙대로 반납
+  const wasOff = useRef(off);
+  useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) zero(); }, [off, mine]);
   // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
   useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : SD_NOTE.link); }, [link]);
   useEffect(() => { if (l.stop) zero(stopNoteText.current); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
@@ -540,7 +548,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     if (!pose || !res || res.request_id === pose.prev || res.action !== POSE[pose.k].act || res.status === 'RUNNING') return;
     // 저수준: 실행기에 보냄은 자세 완료가 아니다 (전원 꺼도 된다고 쓰지 않음)
     if (res.status === 'SUCCEEDED' && res.code === 'RUNNER_SENT') { setPose(null); setPoseMsg('START 실행기에 보냈습니다. 현장에서 로봇을 확인하세요.'); return; }
-    setPose(null); setPoseMsg(res.status === 'SUCCEEDED' ? POSE[pose.k].done : `${POSE[pose.k].fail} · ${poseWhy(res.code)}`);
+    setPose(null); setPoseMsg(res.status === 'SUCCEEDED' ? POSE[pose.k].done : res.code === 'LATCHED' ? LATCH_LINE : `${POSE[pose.k].fail} · ${poseWhy(res.code)}`);
   }, [pose, res?.request_id, res?.status]);
   useEffect(() => { if (!mine) setPose(null); }, [mine]);
   useEffect(() => { if (res?.status === 'RUNNING') setPoseMsg(''); }, [res?.request_id]);   // 새 동작이 시작되면 앞 결과 글은 지운다
@@ -549,7 +557,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     const t = setTimeout(() => { setPose(null); setPoseMsg(`${POSE[pose.k].fail} · ${POSE_LOST}`); }, POSE_WAIT_MS);
     return () => clearTimeout(t);
   }, [pose]);
-  const askPose = (k: PoseKey) => { zero(); setPoseMsg(''); setPose({ k, prev: res?.request_id ?? null, at: rt.now() }); rt.posture(r.id, POSE[k].act, (bad) => { if (bad) { setPose(null); setPoseMsg(`${POSE[k].fail} · ${bad}`); } }); };   // 서버가 해제 요청을 거절(rt.unlock notice) — 대기 아님
+  const askPose = (k: PoseKey) => { zero(); setPoseMsg(''); setPose({ k, prev: res?.request_id ?? null, at: rt.now() }); rt.posture(r.id, POSE[k].act, (bad) => { if (bad) { setPose(null); setPoseMsg(bad === LATCH_LINE ? bad : `${POSE[k].fail} · ${bad}`); } }); };   // 서버가 해제 요청을 거절(rt.unlock notice) — 대기 아님
 
   const stopPress = useStopPress(() => { zero(stopNoteText.current); rt.stop(r.id); });   // pointerdown 즉시(RV-456 1)
   const stop = (big: boolean) => <button type="button" className="fh-stop" aria-label="비상 정지 · 이 로봇" data-sd-stop={big ? 'full' : 'panel'}
@@ -588,7 +596,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const connection = rt.link();
   const freshState = rt.now()-l.stateAt < 3000 ? s : null;
   const latency = <ResponseLine state={freshState} screenMs={link === 'open' && connection.latencyAt != null && rt.now()-connection.latencyAt < 3000 ? connection.latencyMs ?? null : null} />;
-  const notes = <><DriveInputNote devices={freshState?.devices} /><SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{/* 엎드림 · 앉음 · 자세 모름 「걸을 수 없음」 글은 뺌(W116 · 팀장 12/01 00:09 · 이동은 자세로 막지 않음 · 자세는 머리 상태 글) */}
+  const notes = <><DriveInputNote devices={freshState?.connection === 'ONLINE' ? freshState.devices : undefined} />{/* 끊긴 로봇의 마지막 장치 줄(리모컨 조종 중 등)은 알 수 없음(mai 01:35 · W123) */}<SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{/* 엎드림 · 앉음 · 자세 모름 「걸을 수 없음」 글은 뺌(W116 · 팀장 12/01 00:09 · 이동은 자세로 막지 않음 · 자세는 머리 상태 글) */}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
     {why && !(isle && why === DRIVE_CUT) && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
     {l.notice && <p className="dv-note" role="status"><NoteText t={l.notice} /></p>}

@@ -29,7 +29,20 @@ export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확�
 /** 지도를 스캔할 수 있는 로봇 = 실기 전부(총괄 · 운영자 모두, 담당과 무관 · 서버 2348eab9). 연결 · 임무 없음 · 다른 스캔 없음은 서버가 409 로 가른다 */
 export const makers = (u: User, robots: Robot[]) => (u.role === 'OPERATOR' || u.role === 'ORG_ADMIN' ? robots.filter((r) => !r.sim) : []);
 
-export const failText = (p: MappingProgress) => (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.');
+/** 스캔 중 Point-LIO 재시작(app-lx 01:34 · 글 mai 01:30): 에이전트 slam.update error_code POINTLIO_RESTARTING(status · phase UNKNOWN · MAPPING_INPUT_WAITING 과 같은 꼴).
+ *  reason 글이 아니라 code 로 고르고, 한 번 받으면 그 스캔이 끝날 때까지(useLioRestart) 이 한 줄 */
+export const LIO_RESTART = '위치 추정 재시작 중 · 녹화는 계속';
+export const SCAN_CODE_LINE: Record<string, string> = { POINTLIO_RESTARTING: LIO_RESTART };
+const SCAN_ENDED = new Set(['SAVED', 'RECEIVED_ONLY', 'FAILED', 'CANCELLED']);
+/** 이 스캔(session_id)에서 POINTLIO_RESTARTING 을 받았으면 그 스캔이 끝날 때까지(저장 · 취소 · 실패 · 다른 세션) 참 */
+export function useLioRestart(p: MappingProgress | null | undefined) {
+  const seen = useRef<string | null>(null);
+  if (p && SCAN_ENDED.has(p.status)) seen.current = null;
+  else if (p?.error_code === 'POINTLIO_RESTARTING') seen.current = p.session_id;
+  else if (p && seen.current !== null && seen.current !== p.session_id) seen.current = null;
+  return !!p && seen.current === p.session_id;
+}
+export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : p.reason || '지도를 저장하지 못했습니다.'));
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
   RUN_ACTIVE: '임무 중인 로봇은 스캔할 수 없습니다',

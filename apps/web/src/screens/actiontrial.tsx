@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rt, useLive } from '../rt';
 import type { Robot } from '../fake';
+import { LATCH_LINE } from '../stopcopy';
 import type { ActionResult, ScreenAction } from '../../../contracts/ts';
 
 type Name = ScreenAction['action'];
@@ -35,7 +36,7 @@ const REASONS: Record<string, string> = {
 };
 /** 에이전트가 먼저 일으킨 뒤 누른 동작을 한다(app-lx 01:12 · 엎드림 · 앉음 · START 힘 뺌): 앞 단계 · 이미 엎드림 · 정지 잠금 글.
  *  PREPARING 은 RUNNING 중 진행 글(거절 아님). RUNNER_IGNORED_STOPPED(실행기 잠김)는 LATCHED 와 같은 글 */
-export const ACT_LATCHED = '정지 잠금 중 · 조종 시작 먼저', ACT_ALREADY_LYING = '이미 엎드려 있습니다';
+export const ACT_LATCHED = LATCH_LINE, ACT_ALREADY_LYING = '이미 엎드려 있습니다';
 export const actPreparing = (name: Name) => `일어서는 중 · 이어서 ${ACTION_NAMES[name]}`;
 export function actionNote(result: Pick<ActionResult, 'action' | 'code'>): string | null {
   if (result.code === 'PREPARING') return actPreparing(result.action);

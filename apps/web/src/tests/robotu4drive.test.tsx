@@ -23,6 +23,8 @@ import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
 import pickSrc from '../screens/u7/pick.tsx?raw';
 import mapsSrc from '../screens/maps.tsx?raw';
+import { DriveLine, HOT_TOP } from '../proto/u11';
+import { barChipText } from '../screens/u4/barchip';
 import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEY_SHOW_MS, KeyLine, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
@@ -152,7 +154,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     act(() => { push('r7', { connection: 'OFFLINE', latched: null, robot_info: null }); });
     expect(can()).not.toBeNull(); expect(lastAxes()).toBe('0,0,0');
-    expect(offline()!.textContent).toBe('로봇 연결 끊김');   // W100: 꺾쇠 · 겹말 없앰
+    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 연결 중');   // W100: 꺾쇠 · 겹말 없앰 · W123(mai 01:35) 한 줄
     act(() => { w.recv(lease('r7', null)); }); relist(drop(ON, ['AGENT_OFFLINE']));
     key('keyup', 'ArrowUp');
     expect(can()).not.toBeNull(); expect($('.stage3d')!.hasAttribute('data-stale')).toBe(true);
@@ -169,23 +171,43 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(begin()); expect(w.of('lease.take').length).toBe(takes + 1);
   });
 
-  it('목록 끊김이 먼저 와도 끊김 동안 · 복구 뒤 0 이 아닌 명령 없음, «조종 시작» 다시 누르고 새로 눌러야만 이동 · STOP 은 그대로', () => {
+  // W123(mai 12/01 01:35): 같은 조종권으로 다시 붙으면 잠그지 않음 · 반납 없음 · 「조종 시작」 다시 누를 것 없음 · 손을 한 번 떼면(중립 한 번) 이어 조종
+  it('[W123] 목록 끊김이 먼저 와도 끊김 동안 · 복구 뒤 누르던 키로는 0 · 조종권 그대로(반납 · 잠금 없음) · 한 번 떼고 다시 누르면 이동 · STOP 은 그대로', () => {
     mount('u-park'); serve('r7');
     click(begin()); unlock(); tick(100);
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     const n = axes().length, moving = () => axes().slice(n).filter((a) => a !== '0,0,0');
     relist(drop(ON, ['AGENT_OFFLINE']));
     tick(150);
-    expect(moving()).toEqual([]); expect(w.of('lease.release').length).toBe(1);
-    expect(offline()).not.toBeNull(); expect(stop()).not.toBeNull();
+    expect(moving()).toEqual([]); expect(w.of('lease.release').length).toBe(0);   // 반납 없음(같은 조종권 유지)
+    expect(offline()!.textContent).toBe('로봇 연결 끊김 · 다시 연결 중'); expect(stop()).not.toBeNull();
+    expect($('[data-u4-alert]')!.textContent).not.toContain('조종 시작을 누르');
     relist(ON); tick(300);
-    expect(moving()).toEqual([]); expect(offline()).toBeNull();
-    key('keydown', 'ArrowUp'); tick(100); expect(moving()).toEqual([]);
-    click(begin()); tick(100);
-    expect(moving()).toEqual([]);
-    key('keyup', 'ArrowUp'); key('keydown', 'ArrowUp'); tick(60);
-    expect(lastAxes()).toBe('1.5,0,0');
+    expect(moving()).toEqual([]); expect(offline()).toBeNull();   // 끊기기 전부터 누르던 키 = 0(중립 기다림)
+    expect(begin().getAttribute('data-u4-drive')).toBe('mine'); expect(w.of('unlock').length).toBe(1);   // 「조종 시작」 · 잠금 해제 다시 없음
+    const takes = w.of('lease.take').length;
+    key('keyup', 'ArrowUp'); tick(60); expect(moving()).toEqual([]);   // 중립 한 번
+    key('keydown', 'ArrowUp'); tick(60);
+    expect(lastAxes()).toBe('1.5,0,0'); expect(w.of('lease.take').length).toBe(takes);
     key('keyup', 'ArrowUp'); click(stop()!); expect(w.of('stop').length).toBe(1);
+  });
+  it('[W123] 끊긴 동안 새로 누른 키도 다시 붙은 뒤 바로 움직이지 않음 · 떼고 누르면 이동 · 다시 붙을 때 서버가 잠그면 잠금 그대로', () => {
+    mount('u-park'); serve('r7');
+    click(begin()); unlock(); tick(100);
+    const n = axes().length, moving = () => axes().slice(n).filter((a) => a !== '0,0,0');
+    act(() => { push('r7', { connection: 'OFFLINE', latched: null }); }); tick(100);
+    key('keydown', 'KeyW'); tick(100);
+    act(() => { push('r7', { connection: 'ONLINE', latched: false }); }); tick(200);
+    expect(moving()).toEqual([]); expect(w.of('lease.release').length).toBe(0);
+    key('keyup', 'KeyW'); tick(60); key('keydown', 'KeyW'); tick(60);
+    expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
+    // 서버가 잠금을 보내면(조종권 바뀜 · STOP · 서버 잠금) 옛 규칙 그대로: 0 · 「조종 시작」 으로 풀기
+    act(() => { push('r7', { connection: 'OFFLINE', latched: null }); }); tick(100);
+    act(() => { push('r7', { connection: 'ONLINE', latched: true, stop_gen: (st.r7.stop_gen ?? 0) + 1 }); }); tick(100);
+    const m = axes().length;
+    key('keydown', 'KeyW'); tick(100); key('keyup', 'KeyW'); key('keydown', 'KeyW'); tick(100);
+    expect(axes().slice(m).filter((a) => a !== '0,0,0')).toEqual([]);
+    key('keyup', 'KeyW');
   });
 
   it('요청 보류 중 끊김 → 복구 뒤 늦은 승인은 바로 반납 — 잠금 해제 · ↑ 해도 0 이 아닌 명령 없음, «조종 시작» 다시 누르면 이동', () => {
@@ -1506,6 +1528,50 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
     act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(100);
     expect(box.querySelector('[data-band]')?.textContent ?? '').not.toContain('연결이 끊겼습니다');
     expect(times(seen(isle()), '로봇 연결 끊김')).toBe(1); oneIsle(); noRepeat();
+  });
+  // W123: 서버 끊김 줄 오른쪽 끝 「핫스팟으로 바꾸기」(W118 에서 빠진 u11 HotBtn) · 로봇 끊김 정확히 한 줄 · 끊긴 동안 리모컨 줄 없음 · 머리줄 「리모컨 우선」 칩 없음
+  it('[W123] 서버 끊김: 섬 끊김 줄 오른쪽 끝에 「핫스팟으로 바꾸기」 · 누르면 u11 HotBtn 과 같은 안내 펼침 · 다시 누르면 접음 · 다시 붙으면 단추 없음', () => {
+    vis(); mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));
+    expect(isle().querySelector('[data-hot]')).toBeNull();
+    act(() => { w.close(); }); tick(100);
+    const row = isle().querySelector('[data-drive-line="link"]')!;
+    const hot = row.querySelector<HTMLButtonElement>('button[data-hot]')!;
+    expect(hot).not.toBeNull(); expect(hot.textContent).toBe('핫스팟으로 바꾸기'); expect(hot.className).toBe('ibtn');   // 「조종 시작」 과 같은 섬 단추
+    expect(row.lastElementChild).toBe(hot);   // 줄 오른쪽 끝
+    expect(hot.getAttribute('aria-expanded')).toBe('false'); expect(isle().querySelector('[data-hotspot-guide]')).toBeNull();
+    click(hot);
+    const guide = isle().querySelector('[data-hotspot-guide]')!;
+    expect(hot.getAttribute('aria-expanded')).toBe('true');
+    // 같은 동작: u11 위 줄(DriveLine)의 HotBtn 을 눌렀을 때 펼치는 글과 같음
+    const host = document.createElement('div'); document.body.append(host); const r2 = createRoot(host);
+    act(() => { r2.render(<DriveLine f={{ kind: 'err', title: '서버와 연결이 끊겼습니다', sub: '다시 연결하는 중입니다', at: 'link' }} />); });
+    act(() => { host.querySelector<HTMLElement>('[data-hot]')!.click(); });
+    expect(guide.textContent).toBe(host.querySelector('[data-hotspot-guide]')!.textContent);
+    expect(guide.textContent).toContain(HOT_TOP);
+    act(() => r2.unmount()); host.remove();
+    click(hot); expect(isle().querySelector('[data-hotspot-guide]')).toBeNull();
+    expect([...isle().querySelectorAll('.irow')].filter((x) => seen(x).trim()).map((x) => x.getAttribute('data-drive-line'))).toEqual(['link']);   // 「서버 연결이 끊겨 조종할 수 없습니다」 주의 줄 겹침 없음
+    oneIsle();
+  });
+  it('[W123] 로봇 끊김: 섬은 정확히 한 줄 「로봇 연결 끊김 · 다시 연결 중」 · 「조종 시작을 누르세요」 없음 · 끊긴 동안 「리모컨 조종 중」 없음', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { latched: true, remote_held: true, stop_applied: true, devices: REMOTE as never } as never)); tick(50);
+    expect(times(seen(isle()), '리모컨 조종 중')).toBe(1);
+    act(() => push('r7', { connection: 'OFFLINE' } as never)); tick(100);
+    const rows = [...isle().querySelectorAll('.irow')].filter((x) => seen(x).trim()).map((x) => (x.textContent ?? '').trim());
+    expect(rows).toEqual(['로봇 연결 끊김 · 다시 연결 중']);   // 「현장 리모컨이 조종하고 있습니다」 주의 줄도 없음
+    expect(seen(isle())).not.toContain('리모컨'); expect(seen(isle())).not.toContain('조종 시작을 누르');
+    oneIsle();
+  });
+  it('[W123] 리모컨 상태는 섬 한 곳: 로봇 탭 머리줄 「<이름> 리모컨 우선」 칩 없음 · 섬 없는 화면용 글은 그대로', () => {
+    vis(); mount('u-park'); serve('r7');
+    act(() => push('r7', { latched: false, devices: REMOTE as never })); tick(50);
+    expect(times(seen(isle()), '리모컨 조종 중')).toBe(1);
+    expect(document.querySelector('[data-bar-chip="remote"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('리모컨 우선');
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [], isle: true })).toBeNull();
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: ['Go2-7'], isle: true })).toBe('Go2-7 조종 중');
+    expect(barChipText({ at: 'remote', name: 'Go2-7', holder: null, driving: [] })).toBe('Go2-7 리모컨 우선');
   });
 });
 const SAY_MS_PLUS = 2700;

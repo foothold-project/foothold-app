@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const sent: Record<string, unknown>[] = [];
 let reply: (why: string | null, code?: string) => void = () => {};
-const f = vi.hoisted(() => ({ live: new Map<string, { lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>(), subs: new Set<() => void>(), goal: new Set<(m: unknown) => void>() }));
+const f = vi.hoisted(() => ({ live: new Map<string, { lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>(), subs: new Set<() => void>(), goal: new Set<(m: unknown) => void>(), link: { at: 'open' } }));
 vi.mock('../rt', () => ({
   rt: {
     get: (id: string) => f.live.get(id) ?? { lease: null, stop: null, state: null },
     goalSend: (b: Record<string, unknown>, done: (why: string | null, code?: string) => void) => { sent.push(b); reply = done; },
     onGoal: (g: (m: unknown) => void) => { f.goal.add(g); return () => f.goal.delete(g); },
     subscribe: (s: () => void) => { f.subs.add(s); return () => f.subs.delete(s); },
+    link: () => f.link,
   },
 }));
 import { GOAL_END_MS, GOAL_REASON, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
@@ -19,7 +20,7 @@ const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number 
   f.live.set(id, { lease: null, stop: null, state: null, ...f.live.get(id), ...p }); for (const s of f.subs) s();
 };
 const ASK = { frame: 'map' as const, map_version_id: 'v1', floor_id: 'f1', x: 3.2, y: -1.05, yaw: null };
-beforeEach(() => { sent.length = 0; f.live.clear(); resetGoals(); rtSet('r7', { lease: 'L1', stop: { n: 2 }, state: { latched: false } }); });
+beforeEach(() => { sent.length = 0; f.live.clear(); f.link.at = 'open'; resetGoals(); rtSet('r7', { lease: 'L1', stop: { n: 2 }, state: { latched: false } }); });
 
 describe('W119 goal.ts = GOAL-API 판 1.1', () => {
   it('보내는 몸: t goal · robot_id(+ 옛 이름 robot) · lease_id · 화면 uuid · frame map · 판 · 층 · x · y · yaw null', () => {
@@ -138,5 +139,73 @@ describe('W119 goal.ts = GOAL-API 판 1.2 여러 점', () => {
     st(a, { state: 'cancelled', reason: 'HAND' });
     expect(activeGoal('r7')).toBeNull();
     expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_REASON.HAND, tone: 'caution' });
+  });
+});
+
+describe('W123 goal.ts = GOAL-API 판 1.3 (app-lx 01:27 · 01:41)', () => {
+  const st = (id: string, p: Record<string, unknown>) => frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, ...p });
+  const M2 = [{ x: 1, y: 0, yaw: null, state: 'current' }, { x: 2, y: 1, yaw: null, state: 'pending' }];
+  it.each([['NO_PATH', '길 없음'], ['MAP_MISMATCH', '다른 지도'], ['NO_POSE', '위치 모름'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기']])('moving + reason %s = 섬 한 줄 「%s」 4 초 · 목록 · marks · 남은 m 그대로', (reason, text) => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5, index: 0, marks: M2 });
+    const b = sendGoal('r7', { ...ASK, x: 9 })!;   // 이어 붙인 점(화면에 먼저 pending)
+    expect(goalOf('r7')!.marks).toHaveLength(3);
+    st(a, { state: 'moving', reason, remaining_m: 5, index: 0, marks: M2 });
+    const g = goalOf('r7')!;
+    expect(GOAL_REASON[reason]).toBe(text);
+    expect(g.id).toBe(a); expect(g.state).toBe('moving'); expect(activeGoal('r7')).not.toBeNull();
+    expect(g.marks.map((m) => [m.x, m.state])).toEqual([[1, 'current'], [2, 'pending']]);   // 서버 목록 그대로 · 받지 않은 이어 붙인 점만 빠짐
+    expect(g.reqs).not.toContain(b);
+    expect(goalLine(g)).toEqual({ text, tone: 'caution' });
+    expect(goalLine(g, g.note!.at + GOAL_END_MS - 1)!.text).toBe(text);
+    expect(goalLine(g, g.note!.at + GOAL_END_MS + 1)!.text).toBe('목표점 1/2 · 남은 5.0 m');   // 4 초 뒤 가는 중 줄로
+    st(a, { state: 'moving', remaining_m: 4, index: 0, marks: M2 });   // 다음 moving(까닭 없음)은 글을 다시 켜지 않음
+    expect(goalOf('r7')!.note!.at).toBe(g.note!.at);
+  });
+  it('이어 붙인 요청이 그 요청 goal_id 로 failed + LEASE_LOST = 「조종권 바뀜」 · 가는 목록은 그대로', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 });
+    const b = sendGoal('r7', { ...ASK, x: 9 })!;
+    st(b, { state: 'failed', reason: 'LEASE_LOST' });
+    const g = goalOf('r7')!;
+    expect(g.id).toBe(a); expect(g.state).toBe('moving'); expect(g.marks).toHaveLength(1); expect(g.reqs).toEqual([]);
+    expect(goalLine(g)).toEqual({ text: '조종권 바뀜', tone: 'caution' });
+    // 가는 목록 자체의 LEASE_LOST 는 옛 글 그대로
+    st(a, { state: 'failed', reason: 'LEASE_LOST' });
+    expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_REASON.LEASE_LOST);
+  });
+  it('failed + BAD_GOAL_OUTPUT = 목록 · 점 지움 · 섬 「목표 값 이상 · 멈춤」 4 초 · 잠금 줄 아님(주의)', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5, marks: M2 });
+    st(a, { state: 'failed', reason: 'BAD_GOAL_OUTPUT' });
+    const g = goalOf('r7')!;
+    expect(activeGoal('r7')).toBeNull();   // 그릴 목록 · 점 없음
+    expect(goalLine(g)).toEqual({ text: '목표 값 이상 · 멈춤', tone: 'caution' });
+    expect(goalLine(g, g.at + GOAL_END_MS + 1)).toBeNull();
+    expect(goalBusy('r7')).toBe(false);   // 막힘 없음 · 바로 다시 찍을 수 있음
+    expect(sendGoal('r7', { ...ASK, x: 4 })).not.toBeNull();
+  });
+});
+
+describe('W123 goal.ts LINK_LOST (mai 01:59)', () => {
+  const st = (id: string, p: Record<string, unknown>) => frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, ...p });
+  it('failed + LINK_LOST = 목록 · 점 · 길 지움 · 섬 「연결 끊김 · 목표 멈춤」 4 초 · 다시 붙어도 저절로 살지 않음', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5, path: [[0, 0], [1, 1]], marks: [{ x: 1, y: 0, yaw: null, state: 'current' }] });
+    st(a, { state: 'failed', reason: 'LINK_LOST' });
+    const g = goalOf('r7')!;
+    expect(activeGoal('r7')).toBeNull();
+    expect(goalLine(g)).toEqual({ text: '연결 끊김 · 목표 멈춤', tone: 'caution' });
+    expect(goalLine(g, g.at + GOAL_END_MS + 1)).toBeNull();
+    st(a, { state: 'moving', remaining_m: 4 });   // 늦은 moving 이 다시 살리지 않음
+    expect(activeGoal('r7')).toBeNull();
+  });
+  it('내 소켓이 끊기면 프레임 없이도 화면에서 지움(LINK_LOST · 남은 고리 없음) · 조종권 잃음보다 먼저', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 });
+    f.link.at = 'lost'; rtSet('r7', { lease: null });   // rt 는 끊길 때 lease 도 비움
+    const g = goalOf('r7')!;
+    expect(activeGoal('r7')).toBeNull(); expect(g.reason).toBe('LINK_LOST');
+    expect(goalLine(g)!.text).toBe('연결 끊김 · 목표 멈춤');
   });
 });

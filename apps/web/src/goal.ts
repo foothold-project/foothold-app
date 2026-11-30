@@ -8,6 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { rt } from './rt';
 import type { IslandTone } from './proto/toasts';
+import { LATCH_LINE } from './stopcopy';
 
 export type GoalState = 'sent' | 'planning' | 'moving' | 'arrived' | 'cancelled' | 'failed';
 export type GoalFrame = 'map' | 'odom';
@@ -43,11 +44,16 @@ export const GOAL_REASON: Record<string, string> = {
   BLOCKED: '막혀서 멈췄습니다',
   STALL: '나아가지 못해 멈췄습니다',
   ZONE: '접근 금지 구역 앞에서 멈췄습니다',
-  NO_PATH: '갈 수 있는 길이 없습니다',
-  NO_POSE: '로봇 위치를 몰라 목표점으로 갈 수 없습니다',
-  MAP_MISMATCH: '로봇 지도 판이 달라 목표점으로 갈 수 없습니다',
-  LATCHED: '정지 잠금 중입니다 · 잠금을 푼 뒤 다시 찍으세요',
+  // 판 1.3(app-lx 01:27): 섬 한 줄 짧은 말(가는 중 moving + reason 도 같은 글 · 목록은 그대로)
+  NO_PATH: '길 없음',
+  NO_POSE: '위치 모름',
+  MAP_MISMATCH: '다른 지도',
+  LATCHED: LATCH_LINE,   // 자세 · 동작 LATCHED 와 같은 글 하나(mai 01:39)
+  BAD_GOAL_OUTPUT: '목표 값 이상 · 멈춤',
+  LINK_LOST: '연결 끊김 · 목표 멈춤',   // 가는 중 연결 끊김(mai 01:59): 잠금 없음 · 조종권 그대로 · 다시 붙어도 저절로 가지 않음 · 새로 찍어야 함   // 정책 목표 출력이 범위 밖 · NaN(app-lx 01:41): 선 채 · 잠금 없음 · 조종권 그대로 · 막대 입력 바로 됨
 };
+/** 이어 붙인 요청이 failed 로 끝남(판 1.3 · 그 요청 goal_id): 가는 목록은 그대로 · 글만 이 표가 먼저 */
+export const GOAL_APPEND_REASON: Record<string, string> = { LEASE_LOST: '조종권 바뀜' };
 /** 남은 거리 한 줄(옛 「찍은 곳으로 가는 중 · … m」 은 소수 한 자리) · 점이 둘 이상이면 「목표점 2/3 · 남은 X.X m」(조정 01:12 · 짧게) */
 export const movingText = (m: number | null, at = 0, of = 1) => {
   const head = of > 1 ? `목표점 ${Math.min(at, of - 1) + 1}/${of}` : GOAL_TEXT.moving;
@@ -91,7 +97,7 @@ export function sendGoal(robot: string, ask: GoalAsk): string | null {
 /** 이어 붙임 거절: 그 점만 빼고 가던 목록은 그대로 · 섬 한 줄에 까닭 */
 const unappend = (robot: string, req: string, code: string | null, why: string) => {
   const g = goalOf(robot); if (!g || !g.reqs.includes(req)) return;
-  put({ ...g, marks: g.marks.filter((m) => m.req !== req), reqs: g.reqs.filter((x) => x !== req), note: { text: (code && GOAL_REASON[code]) || why, at: performance.now() } });
+  put({ ...g, marks: g.marks.filter((m) => m.req !== req), reqs: g.reqs.filter((x) => x !== req), note: { text: (code && (GOAL_APPEND_REASON[code] ?? GOAL_REASON[code])) || why, at: performance.now() } });
 };
 const refuse = (robot: string, id: string, code: string | null, why: string) => {
   const g = goalOf(robot); if (!g || g.id !== id || !live(g)) return;
@@ -125,6 +131,8 @@ export function onGoalFrame(m: unknown) {
     else if (f.ok === false && g.reqs.includes(id)) unappend(robot, id, code, msg);
     return;
   }
+  // 판 1.3: 이어 붙인 요청이 그 요청 goal_id 로 failed(LEASE_LOST 등) = 그 점만 빼고 가던 목록은 그대로 · 섬 한 줄
+  if (g.id !== id && g.reqs.includes(id) && f.state === 'failed') { unappend(robot, id, typeof f.reason === 'string' ? f.reason : null, GOAL_TEXT.ended); return; }
   if (g.id !== id) return;   // 앞 목록(REPLACED 등)의 늦은 프레임 · 이어 붙인 요청 id 로 온 상태는 버림(목록 goal_id 하나)
   if (!live(g)) return;   // 화면이 이미 지움(STOP · Esc): 늦은 moving 이 다시 살리지 않음
   const st = f.state;
@@ -132,16 +140,24 @@ export function onGoalFrame(m: unknown) {
   const path = Array.isArray(f.path) && f.path.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])) ? (f.path as [number, number][]).map((p) => [p[0], p[1]] as [number, number]) : null;
   const rem = typeof f.remaining_m === 'number' && Number.isFinite(f.remaining_m) ? f.remaining_m : null;
   const marks = Array.isArray(f.marks) ? marksOf(f.marks, g) : g.marks, index = typeof f.index === 'number' && Number.isInteger(f.index) ? f.index : Math.max(0, marks.findIndex((m) => m.state === 'current'));
-  put({ ...g, state: st, reason: typeof f.reason === 'string' ? f.reason : null, path: path ?? g.path, remaining: rem ?? (st === 'moving' ? g.remaining : null),
-    policy: typeof f.policy === 'string' ? f.policy : g.policy, at: g.state === st ? g.at : performance.now(), marks, index });
+  const reason = typeof f.reason === 'string' ? f.reason : null;
+  // 판 1.3: 가는 중(moving)에 reason(NO_PATH · MAP_MISMATCH · NO_POSE · LATCHED …) = 이어 붙인 점을 받지 않음 → 섬 한 줄(GOAL_END_MS) · 목록 · marks 는 서버 것 그대로
+  //  서버 marks 에 없는 화면 쪽 기다리는 점(이어 붙인 점) 가운데 가장 앞 것이 받지 않은 점 → 그 점만 뺌(남겨 두면 가지 않을 점이 그려진 채 남음)
+  const note = st === 'moving' && reason ? { text: GOAL_REASON[reason] ?? GOAL_TEXT.ended, at: performance.now() } : g.note;
+  const got = Array.isArray(f.marks) ? parseMarks(f.marks).length : marks.length;
+  const drop = st === 'moving' && reason && Array.isArray(f.marks) ? marks.slice(got).find((m) => m.req)?.req : undefined;
+  put({ ...g, state: st, reason, path: path ?? g.path, remaining: rem ?? (st === 'moving' ? g.remaining : null),
+    policy: typeof f.policy === 'string' ? f.policy : g.policy, at: g.state === st ? g.at : performance.now(), index, note,
+    marks: drop ? marks.filter((m, i) => i < got || m.req !== drop) : marks, reqs: drop ? g.reqs.filter((x) => x !== drop) : g.reqs });
 }
 /** 받은 marks(판 1.2): 틀린 줄은 버리고, 아직 서버가 모르는 이어 붙인 점(화면에 먼저 둔 pending)은 끝에 남김 */
+const parseMarks = (raw: unknown[]) => raw.flatMap((m): GoalMark[] => {
+  const o = m as Record<string, unknown>;
+  if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || (o.state !== 'passed' && o.state !== 'current' && o.state !== 'pending')) return [];
+  return [{ x: o.x as number, y: o.y as number, yaw: Number.isFinite(o.yaw) ? (o.yaw as number) : null, state: o.state }];
+});
 function marksOf(raw: unknown[], g: Goal): GoalMark[] {
-  const got = raw.flatMap((m): GoalMark[] => {
-    const o = m as Record<string, unknown>;
-    if (!o || !Number.isFinite(o.x) || !Number.isFinite(o.y) || (o.state !== 'passed' && o.state !== 'current' && o.state !== 'pending')) return [];
-    return [{ x: o.x as number, y: o.y as number, yaw: Number.isFinite(o.yaw) ? (o.yaw as number) : null, state: o.state }];
-  });
+  const got = parseMarks(raw);
   const extra = g.marks.slice(got.length).filter((m) => m.state === 'pending' && m.req);
   return [...got.map((m, i) => ({ ...m, z: g.marks[i]?.z, req: g.marks[i]?.req })), ...extra];
 }
@@ -152,7 +168,8 @@ export function guardGoals() {
   for (const g of goals.values()) {
     if (!live(g)) continue;
     const l = rt.get(g.robot), s = l.state;
-    if ((l.stop?.n ?? null) !== g.stopN || s?.latched === true) dropGoal(g.robot, 'STOP');
+    if (rt.link().at !== 'open') dropGoal(g.robot, 'LINK_LOST');   // 내 소켓이 끊김: failed LINK_LOST 프레임이 못 올 수 있어 화면에서 먼저 지움(목록 · 점 · 길 · 고리)
+    else if ((l.stop?.n ?? null) !== g.stopN || s?.latched === true) dropGoal(g.robot, 'STOP');
     else if (s?.remote_held === true) dropGoal(g.robot, 'REMOTE');
     else if (l.lease !== g.lease) dropGoal(g.robot, 'LEASE_LOST');
   }

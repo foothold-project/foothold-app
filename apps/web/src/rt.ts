@@ -10,6 +10,7 @@ import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
 import { CmdPump } from './cmdpump';
+import { LATCH_LINE } from './stopcopy';
 import type { CmdSource } from './padkeys';
 
 
@@ -179,6 +180,7 @@ const TEXT: Record<string, string> = {
   LEASE_ADMIN_ONLY: '총괄만 조종권을 회수하거나 돌려줄 수 있습니다.',
   NOT_ROBOT_OWNER: '이 로봇의 담당자가 아닙니다.',
   NETWORK: `${LINK_LOST} 다시 연결되면 누르세요.`,
+  LATCHED: LATCH_LINE,   // 정지 잠금 중 자세 · 동작 · 목표점 거절(app-lx 01:31 · mai 01:39 글 하나 · W123)
 };
 /** 서버 SITTING 거절 글(서버 realtime SITTING_TEXT 043a4349 와 같은 글): 앉아 있는 동안 RiseSit 밖 동작 · 자세 · 이동을 막은 까닭 */
 export const SITTING_TEXT = '앉아 있어 «앉은 자세에서 일어서기» 만 할 수 있습니다.';

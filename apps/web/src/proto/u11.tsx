@@ -118,13 +118,16 @@ export const HOT_STEPS = [
 const HOT = <><path d="M16.247 7.761a6 6 0 0 1 0 8.478" /><path d="M19.075 4.933a10 10 0 0 1 0 14.134" /><path d="M4.925 19.067a10 10 0 0 1 0-14.134" /><path d="M7.753 16.239a6 6 0 0 1 0-8.478" /><circle cx="12" cy="12" r="2" /></>;
 /** 서버 끊김 줄 오른쪽 «핫스팟으로 바꾸기»(시안 u11_5 #go-hot 단추 그대로). 제목은 끊긴 까닭을 지어내지 않고 지금 글 그대로(조정 22:27).
  *  누르면 펼치는 안내 칸은 시안 밖 · 새로 그림(줄 바로 아래 같은 너비) */
+export const HOT_LABEL = '핫스팟으로 바꾸기';
+/** 핫스팟 안내 글(단추를 누르면 펼침 · 위 줄과 로봇 탭 섬이 같이 씀 · W123) */
+export const HotSteps = () => <><p>{HOT_TOP}</p><ol style={{ paddingLeft: '18px', marginTop: '6px' }}>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>서버 연결이 돌아오면 이 줄이 사라집니다.</li></ol></>;
 function HotBtn() {
   const [open, setOpen] = useState(false);
   return <>
     <span className="btns" style={{ marginLeft: 'auto', height: '40px', padding: '0 14px', fontSize: '13.5px' }} role="button" tabIndex={0} aria-expanded={open} aria-controls="line-hotspot" data-hot
-      onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setOpen(!open); } }}>{I(16, HOT)}핫스팟으로 바꾸기</span>
+      onClick={() => setOpen(!open)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setOpen(!open); } }}>{I(16, HOT)}{HOT_LABEL}</span>
     {open && <div id="line-hotspot" className="g" data-hotspot-guide style={{ position: 'absolute', left: 0, right: 0, top: '64px', padding: '14px 18px', borderRadius: '16px', fontSize: '13.5px', fontWeight: 600, lineHeight: 1.6 }}>
-      <p>{HOT_TOP}</p><ol style={{ paddingLeft: '18px', marginTop: '6px' }}>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>서버 연결이 돌아오면 이 줄이 사라집니다.</li></ol></div>}</>;
+      <HotSteps /></div>}</>;
 }
 export function DriveLine({ f, children }: { f: DriveLineFacts; children?: ReactNode }) {
   return <div className={`line1 ${f.kind} over`} role="status" data-drive-line={f.at}>{I(19, LINE_IC[f.at])}{f.title}<small>{f.sub}</small>{f.at === 'link' && <HotBtn />}{children}</div>;
