@@ -561,7 +561,7 @@ describe('지도 탭 — 보기', () => {
   it('그림을 못 받으면 칸 안 글 + 다시 불러오기(새 요청), STOP 은 그대로', async () => {
     serve(signedIn(KIM));
     await open('#/map');
-    expect(card('지도 보기').textContent).toContain('지도 그림을 불러오는 중…');
+    expect(card('지도 보기').textContent).toContain('지도 그림을 불러오는 중');   // 옛 글 끝 「…」(W60 뺌)
     const first = img()!;
     act(() => { first.dispatchEvent(new Event('error')); });
     expect(alertText()).toContain('지도 그림을 불러오지 못했습니다. 네트워크를 확인한 뒤 다시 불러오세요.');
@@ -1704,7 +1704,7 @@ describe('지도 편집 — 나가기 확인·STOP', () => {
     await startEdit();
     await tool('연결점'); await tap(1, 1);
     await save();
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     expect(btn('새 버전으로 저장')!.disabled).toBe(true);
     await stopSends();
   });
@@ -1721,7 +1721,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     await tool('고르기'); await tap(1.5, 0, canvas().querySelector('[data-waypoint] circle')!);
     await setVal(field('이름', card('고른 요소')), '계기판 B');
     await save('지점 고침');
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     const name = field('이름', card('고른 요소')), why = field('바꾼 이유', card('지도 저장'));
     for (const el of [name, why, ...btns(card('편집 도구')), btn('이 요소 지우기')!]) expect(el.matches(':disabled')).toBe(true);
     await setVal(name, '바뀐이름'); await setVal(why, '바뀐이유');
@@ -1810,7 +1810,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 본동 1층 · 편집 중');
     expect(btn('새 버전으로 저장')!.disabled === true).toBe(true);
     expect(field('바꾼 이유', card('지도 저장')).matches(':disabled')).toBe(true);
-    expect(box.textContent).toContain('저장하는 중…');
+    expect(box.textContent).toContain('저장하는 중');   // 옛 글 끝 「…」(W60 뺌)
     act(() => { ($('form[aria-label="지도 저장"]') as HTMLFormElement).requestSubmit(); }); await flush();
     expect(sent('POST', '/floors/f1/map-versions')).toHaveLength(1);
     await stopSends();
@@ -3213,7 +3213,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     await toPick(); await click($('[data-floor-row="f2"]'));
     expect($('[data-flow-pane]')).toBeTruthy(); expect($('[data-flow-pick-cloud]')).toBeNull();
   });
-  it('지도 스캔: 칸 안에서 실기 로봇 고르기 · 남의 로봇 = 담당 넘겨받기(PATCH) 거절 까닭은 그 줄 · 내 담당 = 고르고 시작(가짜 slam/start)', async () => {
+  it('지도 스캔: 칸 안에서 실기 로봇 고르기 · 남의 로봇 = 담당 넘겨받기(PATCH) 거절 까닭은 그 줄 · 내 담당 = 고르면 u7_6 스캔 화면', async () => {
     serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RA, RB], next_cursor: null } },
       'PATCH /robots/r-b': err(403, 'FORBIDDEN', '권한 없음'),
       'POST /robots/r-a/slam/start': { status: 200, body: { session_id: 's-1', robot_id: 'r-a', floor_id: 'f2', status: 'STARTING', revision: 1 } } }));
@@ -3225,8 +3225,8 @@ describe('W60 오른쪽 칸 흐름', () => {
     expect(sent('PATCH', '/robots/r-b').map((c) => c.body)).toEqual([{ owner_user_id: LEE.id }]);
     expect($('[data-flow-robot="r-b"] [data-flow-robot-why]')).toBeTruthy();
     if ($('[data-flow-use="r-a"]')) await click($('[data-flow-use="r-a"]'));
-    await click($('[data-flow-scan-go]'));
-    expect(sent('POST', '/robots/r-a/slam/start')).toHaveLength(1);
+    await click($('[data-flow-scan-go]'));   // 내 담당 = 시안 u7_6 스캔 화면(실시간 · 위치 잃음 · 후처리)으로. 시작은 그 화면에서(실기 명령 · 이 시험은 보내지 않음)
+    expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(sent('POST', '/robots/r-a/slam/start')).toHaveLength(0);
   });
   it('총괄 스캔: 담당 정하기 = 운영 후보에서 골라 PATCH owner_user_id', async () => {
     serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } },

@@ -479,9 +479,9 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           <p className="fh-msg" role="alert">겹침을 확인하지 못했습니다. 시나리오 동선과 겹치는지 모르는 채로 저장할까요?</p>
           <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send()}>그래도 저장</button>
             <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>계속 편집</button></div></div>)}
-      {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중…</p>}
+      {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중</p>}
       {stale && !over && <div className="fh-row"><button type="button" className="btn" onClick={() => setAsk({ text: '새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?', yes: '새로 불러오기', go: () => { leaving.ask = null; left.current = true; quit(); recheck(); } })}>새로 불러오기</button></div>}
-      {busy && <p className="lv-note" role="status">저장하는 중…</p>}
+      {busy && <p className="lv-note" role="status">저장하는 중</p>}
       {saving && note}
     </div>}
     <div className="view" style={{ right: '24px', overflow: 'hidden' }}>

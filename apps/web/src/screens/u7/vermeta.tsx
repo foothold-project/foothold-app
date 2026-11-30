@@ -21,9 +21,9 @@ export const memoOf = (v: MapVersion) => (MEMO_KEY ? String((v as unknown as Rec
 export const saveMeta = (id: string, d: MetaDraft, cancel?: AbortSignal) => api.versionMeta(id, metaBody(d), cancel).then(shape(isVersion));
 
 const NAME_EMPTY = '이름을 입력하세요.';
-const NAME_LONG = `이름은 ${LABEL_MAX} 자까지 쓸 수 있습니다.`;
+const NAME_LONG = '이름은 32 자까지 쓸 수 있습니다.';   // LABEL_MAX 와 같게(영어 사전 열쇠가 글 그대로)
 const NAME_HIDDEN = '이름에 줄바꿈·탭 같은 보이지 않는 글자는 쓸 수 없습니다.';
-const NAME_SERVER = `서버가 이 이름을 받지 않았습니다. ${LABEL_MAX} 자 이하 보이는 글자로 넣으세요.`;
+const NAME_SERVER = '서버가 이 이름을 받지 않았습니다. 32 자 이하 보이는 글자로 넣으세요.';
 const GONE = '이 지도를 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.';
 const MEMO_WAIT = '메모는 서버 칸이 정해지면 저장합니다. 지금은 이름만 저장합니다.';
 /** 이름 검사(서버와 같은 규칙) · 문제 없으면 '' */
@@ -72,7 +72,7 @@ export function MetaSheet({ v, where, close, saved, gone, cancel }: { v: MapVers
       <p className="mu2 u7-meta-note">지도 그림 · 구역은 바뀌지 않습니다. 실측 현장과 데모 현장 모두 같은 방법으로 고칩니다.</p>
       {err && <p role="alert" className="u7-register-error" data-meta-err>{err}</p>}
       <footer className="row">
-        <button type="submit" className="btnp" disabled={busy} data-meta-save>{busy ? '저장 중…' : '저장'}</button>
+        <button type="submit" className="btnp" disabled={busy} data-meta-save>{busy ? '저장 중' : '저장'}</button>
         <button type="button" className="btns" disabled={busy} onClick={close} data-meta-cancel>취소</button>
       </footer>
     </form>

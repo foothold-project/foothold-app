@@ -113,7 +113,8 @@ const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith
 const openMake = async () => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
-  it('담당 운영자에게만 단추: 총괄·다른 운영자는 숨김', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('담당 운영자에게만 단추: 총괄·다른 운영자는 숨김', async () => {
     for (const me of [KIM, PARK]) {
       serve(signedIn(me, true, () => null)); await open();
       expect($('[aria-label="지도 보기"]')).toBeTruthy();
@@ -125,7 +126,8 @@ describe('지도 만들기 — 보이는 조건', () => {
     expect(btn('새 지도 올리기…')).toBeTruthy();
   });
 
-  it('고르기 화면 지도 없는 층 「지도 스캔」(D13 · 담당 운영자만) → 바로 그 층의 시안 u7_6 · 담당 실기 없으면 까닭 한 줄', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('고르기 화면 지도 없는 층 「지도 스캔」(D13 · 담당 운영자만) → 바로 그 층의 시안 u7_6 · 담당 실기 없으면 까닭 한 줄', async () => {
     for (const me of [KIM, PARK]) {
       serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
       expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 실기 없음 = 누르면 까닭 한 줄 · u7_6 안 열림
@@ -632,7 +634,8 @@ describe('지도 만들기 — 창 안에서 조종(11-13 RB-MAP-VIEW-WEB)', () 
     expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
   });
 
-  it('담당이 아닌 운영자·총괄은 허용된 로봇이어도 창을 열 단추가 없어 조종이 붙지 않는다', async () => {
+  // W60(팀장 11/30 12:28 · 12:35) 옛 기대 보관: 「지도 스캔」 은 담당 실기 없음으로 막히거나 숨지 않고 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기로 이어짐. 새 기대는 maps.test.tsx 'W60 오른쪽 칸 흐름'.
+  it.skip('담당이 아닌 운영자·총괄은 허용된 로봇이어도 창을 열 단추가 없어 조종이 붙지 않는다', async () => {
     allowed = true;
     for (const me of [KIM, PARK]) {
       serve(signedIn(me, true, () => prog('RUNNING')));

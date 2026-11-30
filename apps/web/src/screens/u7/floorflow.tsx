@@ -11,7 +11,7 @@ import { useLang } from '../../lang';
 import { IMAGE_MAX, TOO_BIG, YAML_MAX, imageType, upFail } from '../maps';
 import { isUpload, isVersion, reasonBad, shape, type Place } from '../mapbase';
 import { Thumb } from '../mapthumb';
-import { MapBox, failText, useMakeMap } from '../mapmake';
+import { MapBox, failText, makers, useMakeMap } from '../mapmake';
 import { CloudPreview, type CloudFile } from './cloud-preview';
 import { EmptyArt, ic } from './pick';
 import { mapName } from './map-names';
@@ -46,8 +46,9 @@ async function pgmUrl(f: File): Promise<{ url: string; w: number; h: number } | 
 }
 
 /** 오른쪽 큰 칸 안 흐름. now = 지금 승인 판(없으면 null) · done = 새 판 id(목록 · 나무를 다시 받음) · close = 올리기 칸 닫기(지도 있는 층만) */
-export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, close, addFloor }: { p: Place; now: MapVersion | null; user: User; robots: Robot[]; admin: boolean; cancel?: AbortSignal;
-  start?: FlowStep; done: (id: string, text: string) => void; close?: () => void; /** 오른쪽 칸 「층 추가」 */ addFloor?: () => void }) {
+export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, close, addFloor, live }: { p: Place; now: MapVersion | null; user: User; robots: Robot[]; admin: boolean; cancel?: AbortSignal;
+  start?: FlowStep; done: (id: string, text: string) => void; close?: () => void; /** 오른쪽 칸 「층 추가」 */ addFloor?: () => void;
+  /** 내 담당 로봇이 정해지면 시안 u7_6 스캔 화면으로(실시간 · 위치 잃음 · 후처리) */ live?: () => void }) {
   const lang = useLang();
   const [step, setStep] = useState<FlowStep>(start ?? 'home');
   const [pick, setPick] = useState<Picked | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [name, setName] = useState(''), [over, setOver] = useState(false);
@@ -132,7 +133,7 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
     {addFloor && !busy && !pick && <button type="button" className="btns" data-floor-add onClick={addFloor}>층 추가</button>}
     {close && !busy && <button type="button" className="btns" data-flow-close onClick={close}>닫기</button>}</header>;
   if (step === 'scan') return <div className="u7-flow" data-flow="scan">{head}
-    <ScanPick p={p} user={user} robots={robots} admin={admin} cancel={cancel} made={(id, text) => done(id, text)} back={() => setStep('home')} /></div>;
+    <ScanPick p={p} user={user} robots={robots} admin={admin} cancel={cancel} live={live} made={(id, text) => done(id, text)} back={() => setStep('home')} /></div>;
   // 올린 뒤: 결과 한 줄 + 지도 열기(나무 · 목록은 done 이 다시 받음)
   if (made) return <div className="u7-flow" data-flow="made">{head}
     <div className="u7-flow-made"><div className="u7-flow-side-pic"><Thumb id={made.id} v={made} /></div>
@@ -172,7 +173,7 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
 }
 
 /** 스캔할 실기 로봇 고르기 → (담당 아니면 넘겨받기) → 스캔 시작 · 진행 · 저장. 실제 시작은 실기 명령(시험은 가짜 API) */
-function ScanPick({ p, user, robots, admin, cancel, made, back }: { p: Place; user: User; robots: Robot[]; admin: boolean; cancel?: AbortSignal; made: (id: string, text: string) => void; back: () => void }) {
+function ScanPick({ p, user, robots, admin, cancel, made, back, live: toLive }: { live?: () => void; p: Place; user: User; robots: Robot[]; admin: boolean; cancel?: AbortSignal; made: (id: string, text: string) => void; back: () => void }) {
   const [mine, setMine] = useState<Record<string, string>>({});   // 넘겨받아 담당이 바뀐 로봇 = 새 담당 id
   const real = robots.filter((r) => !r.sim);
   const list = useMemo(() => robots.map((r) => (mine[r.id] ? { ...r, owner: mine[r.id] } : r)), [robots, mine]);
@@ -220,7 +221,7 @@ function ScanPick({ p, user, robots, admin, cancel, made, back }: { p: Place; us
     {m.msg && <p role={m.msg.ok ? 'status' : 'alert'} className={m.msg.ok ? 'mu2' : 'u7-register-error'} data-flow-scan-msg>{m.msg.text}</p>}
     {m.open && !m.here && <p role="alert" className="u7-register-error">이 로봇은 다른 층을 스캔하고 있습니다.</p>}
     <footer className="row u7-flow-foot">
-      <button type="button" className="btnp" disabled={!chosen || m.busy || (m.open && !m.here)} data-flow-scan-go onClick={() => m.act('start')}>{m.busy ? '시작하는 중' : '스캔 시작'}</button>
+      <button type="button" className="btnp" disabled={!chosen || m.busy || (m.open && !m.here)} data-flow-scan-go onClick={() => (toLive && chosen && makers(user, robots).some((r) => r.id === chosen.id) ? toLive() : m.act('start'))}>{m.busy ? '시작하는 중' : '스캔 시작'}</button>
       <button type="button" className="btns" onClick={back}>취소</button>
     </footer></div>;
 }
