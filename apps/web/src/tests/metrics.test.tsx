@@ -21,7 +21,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(chips.map((r) => [r.k, r.v])).toEqual([['rtt', '42'], ['cam_fps', null], ['lidar_hz', null]]);
     expect(rest.every((r) => r.v == null)).toBe(true);
     expect(metricRows({ metrics: { link: 'wifi', gait_mode: 'trot' }, robot_info: { temperature: { body: [41, 63] } } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
-      .toEqual([['gait', 'trot', null], ['body', '63', 'bad'], ['link', 'Wi-Fi', null]]);
+      .toEqual([['gait', 'trot', null], ['body', '63', 'warn'], ['link', 'Wi-Fi', null]]);   // 옛: 'bad'. 공용 tempLevel 이 60 주의 · 70 위험으로(W67 · 팀장 11/30 12:54)
   });
   it('평소 칩 한 줄 · 넘은 값만 색 · 표는 처음부터 펼침(팀장 01:14) · 누르면 접힘', () => {
     const box = document.createElement('div'), r = createRoot(box);
@@ -61,7 +61,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
   });
   it('rtt_ms · body_temp_c 가 없으면 latency_ms · robot_info 로(같은 값)', () => {
     expect(vals({ latency_ms: 160, metrics: { cam_fps: 30 }, robot_info: { temperature: { body: [41, 63] } } }).filter(([k]) => k === 'rtt' || k === 'body'))
-      .toEqual([['rtt', '160', 'warn'], ['body', '63', 'bad']]);
+      .toEqual([['rtt', '160', 'warn'], ['body', '63', 'warn']]);   // 옛: body 'bad'(W67 tempLevel 60 주의)
   });
 });
 

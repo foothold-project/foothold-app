@@ -22,6 +22,8 @@
 .u4 .hdr .st:nth-of-type(2){min-width:200px}.u4 .hdr .st:nth-of-type(3){min-width:196px}.u4 .hdr .st:nth-of-type(3) small{margin-left:auto}.u4 .hdr .st:nth-of-type(4){min-width:130px}.u4 .hdr .st:nth-of-type(5){min-width:236px}.u4 .hdr .st:nth-of-type(6){min-width:200px}.u4 .hdr .st:nth-of-type(6) small{margin-left:auto}
 .u4 .st small{font-size:11.5px;font-weight:600;color:var(--mu2)}
 .u4 .st.bad{border-color:rgba(255,77,79,.55)!important;color:#ff4d4f}
+.u4 .st.warn{border-color:rgba(242,183,5,.55)!important;color:#f2b705}   /* 관절 주의 60 °C(노랑 · 팀장 11/30 12:54) */
+.proto.light .u4 .st.warn{border-color:#D9A21F!important;color:#D9A21F}
 .u4 .stage3d{position:absolute;left:298px;top:156px;width:760px;bottom:24px;border-radius:24px;overflow:hidden;
  background:radial-gradient(520px 420px at 50% 42%,#111312,#000000 75%);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
 .u4 .stage3d canvas{position:absolute;inset:0;width:100%;height:100%}
@@ -150,6 +152,7 @@
 .proto.light .u4 .stage3d [data-u4-loc]{color:#1F2421!important}
 .proto.light .u4 .stage3d [data-u4-hot],.proto.light .u4 .stage3d [data-u4-legend] .g.dk:last-child{color:#B8361F!important}
 .proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}
+.proto.light .u4 .stage3d [data-u4-hot][data-heat="warn"]{color:#D9A21F!important}
 .proto.light .u4 .stage3d [data-u4-simplace]{color:#2F6FE0!important}
 .proto.light .u4 .act div{color:#1F2421;text-shadow:none}
 .proto.light .u4 .act span{background:#FFFFFF;border:1px solid #DCE0DE;box-shadow:0 1px 2px rgba(31,36,33,.06)}
@@ -248,6 +251,10 @@
 .u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:4}
 .u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
 .u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}
+.u4 .jpin .warntag{left:26px;top:calc(-39px - var(--dy,0px))}   /* 넘은 관절마다 라벨(W67 · 팀장 12:58) · 같은 쪽은 go2view 가 --dy 만큼 위로 비킴 */
+.u4 .jpin .jline{transform-origin:50% 100%;transform:scale(1,var(--dyk,1))}   /* 비킨 만큼 선을 늘려 라벨에 닿게 */
+.u4 .jpin[data-side-l] .warntag{left:auto;right:26px}
+.u4 .jpin[data-side-l] .jline{left:-40px;transform:scale(-1,var(--dyk,1))}
 /* 3D 칸 왼쪽 위 실시간 정보(D6 · 11-29): 칩 = 관제 타일 칩(.u5 .chip)과 같은 크기 · 투명 바탕, 기준 넘은 값만 색(관제 --u5-amb · --u5-red 값, .u4 밖이라 값으로) */
 .u4 .lmx{position:absolute;left:24px;z-index:3;display:flex;flex-direction:column;gap:6px;align-items:flex-start}
 .u4 .lmx-row{display:flex;gap:6px;padding:0;margin:0;border:0;background:none;cursor:pointer;font:inherit}
@@ -327,9 +334,10 @@
 .u4 .deck .why:has(.ap-note-b){white-space:normal;width:max-content;max-width:440px;border-radius:12px;padding:8px 12px}   /* 제목 + 설명 두 줄이면 알약 대신 둥근 칸(팀장 23:41) */
 /* 키 안내 보이기(팀장 01:06): 조종 시작 · 큰 보기에 3 초 뒤 흐려지며 숨음(robotu4 useKeyShow · 마우스 올림 · ? 로 다시). 까닭 줄(.dwhy)은 남김 · 움직임 줄이기면 전환 없이 */
 .u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}
-.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}
-.u4 .ctl .keys[data-u4-keys-hide] .khint{opacity:0}
-.u4 .ctl .keys.haswhy[data-u4-keys-hide] .khint{display:none}   /* 까닭 줄만 남을 때 빈 키 줄 자리를 두지 않음(팀장 02:50 31.png 빈 칸) */
+/* 옛: 숨김 = opacity 0(.keys[data-u4-keys-hide]:not(.haswhy) · .khint opacity 0 · haswhy 면 .khint 없앰). W67(팀장 12:50): 큰 보기는 3 초 뒤 한 줄(.mini)로 줄어듦(폭 · 높이 보간은 robotu4 KEYS_MORPH_MS) */
+.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}
+.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;min-height:0;padding:0 16px;border-radius:18px}
+.u4 .ctl .keys .kmini{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1060px}
 @media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
 /* 큰 보기 배열 한 벌(팀장 11/30 02:43 29.png · 02:48 30.png 「하나씩 다 설명해줘야 하냐」): 상태마다 자리를 따로 셈하지 않고 세 칸 흐름으로만 쌓는다.
    왼쪽 위 = zleft(이름 → 지도 이름표 → 임무 카드 → 실시간 정보) · 위 가운데 = .ctl 세로(키 줄 → 알림 한 칸 ztoast) · 오른쪽 아래 = zdock(멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 재개 · 복귀 · 정지/Damping).
@@ -384,3 +392,42 @@
 .u4 .u4-al-why{margin:0;font-size:12.5px;line-height:1.45;color:var(--mu2)}
 .u4 .u4-al-why.bad{color:#ff4d4f}
 .proto.light .u4 .u4-al-why.bad{color:#B8361F}
+
+/* W67 큰 보기(팀장 12:50 · 12:53 · 46 · 47.png): 지도 이름표는 보기 단추 줄 바로 오른쪽 · 로봇 이름 칩 대신 로봇 카드 한 장(이름 종류 · 임무 + 머리 칩 값 다섯 줄 + 관절 경고) */
+.u4 .right[data-u4-zoom] .zbar{position:absolute;left:172px;top:24px;z-index:2;display:flex;align-items:center;gap:8px}
+.u4 .right[data-u4-zoom] .zbar>.vsel,.u4 .right[data-u4-zoom] .zbar>.mapname{position:static}
+.u4 .right[data-u4-zoom] .zbar>.mapname{height:38px;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;border-radius:12px;font-size:12.5px}
+.u4 .zcard{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:18px;display:flex;flex-direction:column;gap:8px}
+.u4 .zcard .zc-head{display:flex;align-items:center;gap:9px;min-width:0;font-size:15px}
+.u4 .zcard .zc-ico{flex:none;width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:rgba(0,195,137,.16);color:#00c389}
+.u4 .zcard .zc-name{display:flex;align-items:baseline;gap:6px;flex:none}
+.u4 .zcard .zc-name b{font-weight:800}
+.u4 .zcard .zc-name span{font-size:12px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-run{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.u4 .zcard .zc-run::before{content:"·";margin:0 7px 0 1px;opacity:.5}
+.u4 .zcard .zc-bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.14)}
+.u4 .zcard .zc-bar em{display:block;height:100%;border-radius:2px;background:#00c389}
+.u4 .zcard .zc-line{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-rows{display:flex;flex-direction:column;border-top:1px solid rgba(255,255,255,.08)}
+.u4 .zcard .zc-rows .r{display:flex;align-items:center;gap:8px;height:30px;font-size:13px;border-bottom:1px solid rgba(255,255,255,.06)}
+.u4 .zcard .zc-rows .r:last-child{border-bottom:0}
+.u4 .zcard .zc-rows .r .ic{flex:none;opacity:.75}
+.u4 .zcard .zc-rows .k{flex:none;width:44px;color:var(--mu2);font-weight:600}
+.u4 .zcard .zc-rows b{font-weight:800;white-space:nowrap}
+.u4 .zcard .zc-rows small{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-rows .r.warn b,.u4 .zcard .zc-rows .r.warn .ic{color:#f2b705;opacity:1}
+.u4 .zcard .zc-rows .r.bad b,.u4 .zcard .zc-rows .r.bad .ic{color:#ff4d4f;opacity:1}
+.u4 .zcard .zc-heat{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;font-size:13px;line-height:1.4}
+.u4 .zcard .zc-heat small{font-size:12px;font-weight:600;color:var(--mu)}
+.u4 .zcard .zc-heat.warn{background:rgba(242,183,5,.12);color:#f2b705}
+.u4 .zcard .zc-heat.bad{background:rgba(255,77,79,.12);color:#ff4d4f}
+.proto.light .u4 .zcard .zc-bar{background:rgba(31,36,33,.10)}
+.proto.light .u4 .zcard .zc-rows{border-top-color:rgba(31,36,33,.08)}
+.proto.light .u4 .zcard .zc-rows .r{border-bottom-color:rgba(31,36,33,.06)}
+.proto.light .u4 .zcard .zc-rows .r.warn b,.proto.light .u4 .zcard .zc-rows .r.warn .ic,.proto.light .u4 .zcard .zc-heat.warn{color:#D9A21F}
+.proto.light .u4 .zcard .zc-rows .r.bad b,.proto.light .u4 .zcard .zc-rows .r.bad .ic,.proto.light .u4 .zcard .zc-heat.bad{color:#B8361F}
+/* W67 정지 잠김인데 풀 수 없음(팀장 12:50 「재개가 안 보임」): 정지 바로 위 꺼진 「재개」 + 까닭 한 줄 */
+.u4 .vslot[data-u4-resume-wait]>.vstop{position:relative!important;right:auto;bottom:auto;width:auto}
+.u4 .vgo.off{opacity:.5;filter:grayscale(.6);cursor:not-allowed;box-shadow:none}
+.u4 .vslot .vwhy{position:relative;display:block;padding:6px 8px;border-radius:10px;font-size:11.5px;font-weight:600;line-height:1.35;white-space:normal;text-align:center}
+.u4 .right:not([data-u4-zoom]):has([data-u4-resume-wait]) .ctl .talk{top:-310px}

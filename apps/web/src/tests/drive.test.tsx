@@ -241,7 +241,9 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { robot_info: info(48) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 48 °C정상');
     act(() => push('r7', { robot_info: info(55) }));
-    expect($('[data-pane-temp]').textContent).toBe('관절최고 55 °C주의');
+    expect($('[data-pane-temp]').textContent).toBe('관절최고 55 °C정상');   // 옛: 주의(50 문턱). 팀장 11/30 12:54 = 60 주의
+    act(() => push('r7', { robot_info: info(61) }));
+    expect($('[data-pane-temp]').textContent).toBe('관절최고 61 °C주의');
   });
   it('u1_10 재검(W21): 펼침 칸 Wi-Fi 줄 = 망 이름은 서버 값이 없어 「없음」 · 오른쪽 = 로봇 연결 상태(지어낸 이름 없음)', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -256,15 +258,17 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { robot_info: info(58) }));
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(62) }));
-    expect($('[data-temp-band] b').textContent).toBe('관절 온도 62 °C · 경고');
-    expect($('[data-temp-band] p').textContent).toBe('왼쪽 앞다리 무릎 · 걷기는 계속됩니다');
+    // 팀장 11/30 12:54 · 12:58: 단계 글 + 넘은 관절 묶음(heatGroup). 옛: b 「관절 온도 62 °C · 경고」 · p 「왼쪽 앞다리 무릎 · 걷기는 계속됩니다」
+    expect($('[data-temp-band] b').textContent).toBe('관절 주의 · 앞 왼 종아리 62 °C');
+    expect($('[data-temp-band] p').textContent).toBe('70 °C 넘으면 주저앉습니다');
     expect(chipText()).not.toBe('과열');
     click(btn('닫기'));
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(64) }));
     expect($('[data-temp-band]')).toBeNull();   // 같은 단계는 다시 띄우지 않음
     act(() => push('r7', { robot_info: info(71) }));
-    expect($('[data-temp-band] b').textContent).toBe('관절 온도 71 °C · 위험');
+    expect($('[data-temp-band] b').textContent).toBe('관절 위험 · 앞 왼 종아리 71 °C');   // 옛: 「관절 온도 71 °C · 위험」
+    expect($('[data-temp-band] p').textContent).toBe('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
     expect(chipText()).toBe('과열');
   });
   it('css: 온도 띠 꼴은 시안 u3_2 .al (340 폭 · 둥근 16)', () => {

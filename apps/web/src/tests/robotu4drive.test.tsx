@@ -20,7 +20,7 @@ import { rt } from '../rt';
 import { rtWorker } from '../rtsock';
 import { runRtWorker, type WIn } from '../rtworkercore';
 import u4css from '../screens/u4/u4.css?raw';
-import { KeyLine } from '../screens/u4/robotu4';
+import { KeyLine, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -531,8 +531,34 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     // 새 표본(수신 시각이 바뀐 관절 보고)과 함께 온 온도 — rt 는 같은 표본이면 다시 그리지 않는다
     const hot = warm(0.5, { joints: JT.map((v, i) => (i === 0 ? 62 : v)) })!; hot.joints!.received_at = '2026-11-19T00:00:01Z';
     act(() => push('r7', { robot_info: hot }));
-    expect(temp().textContent).toBe('62 °C앞 오른 고관절'); expect(temp().className).toBe('g dk st bad warncell');
-    expect($('[data-u4-hot]')!.textContent).toBe('앞 오른 고관절 62 °C · 경고');
+    // 팀장 11/30 12:54: 60 주의(노랑) · 70 위험(빨강). 옛: 62 = 'g dk st bad warncell' · 「· 경고」
+    expect(temp().textContent).toBe('62 °C앞 오른 고관절'); expect(temp().className).toBe('g dk st warn');
+    expect($('[data-u4-hot]')!.textContent).toBe('앞 오른 고관절 62 °C · 주의');
+  });
+
+  // 팀장 11/30 12:54 온도 단계(proto/u5 heatStage 한 곳): 59 보통 · 60 주의 노랑 · 69 주의 · 70 위험 빨강 · 79 + 엎드림 = 보호 동작. 칩 · 3D 꼬리표 · 말풍선 같은 값
+  it('W67 온도 단계 59 · 60 · 69 · 70 · 79 · 12:52:43 실측(1002 · LYING · 뒤 고관절 79 · 78) 칩 · 꼬리표 · 말풍선 같은 단계', () => {
+    mount('u-park'); serve('r7');
+    let n = 1;
+    const put = (j: number[], extra: Partial<ScreenState> = {}, code = 100) => { const x = warm(0.5, { joints: j })!; x.joints!.received_at = `2026-11-19T00:00:0${n++}Z`; (x as { error_code: number }).error_code = code; act(() => push('r7', { robot_info: x, ...extra })); };
+    const at = (t: number) => JT.map((v, i) => (i === 0 ? t : v));
+    const tag = () => $('[data-u4-hot]')?.textContent ?? null, bub = () => $('[data-u4-hotbub]')?.textContent ?? null;
+    put(at(59)); expect(temp().className).toBe('g dk st'); expect(tag()).toBeNull(); expect(bub()).toBeNull();
+    put(at(60)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('앞 오른 고관절 60 °C · 주의'); expect(bub()).toContain('70 °C 넘으면 주저앉습니다');
+    put(at(69)); expect(temp().className).toBe('g dk st warn'); expect(tag()).toBe('앞 오른 고관절 69 °C · 주의');
+    put(at(70)); expect(temp().className).toBe('g dk st bad warncell'); expect(tag()).toBe('앞 오른 고관절 70 °C · 위험'); expect(bub()).toContain('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
+    put(at(79)); expect(tag()).toBe('앞 오른 고관절 79 °C · 위험');   // 서 있으면 위험(보호 동작 판정은 엎드림까지)
+    // 12:52:43 실측: 뒤 오른 고관절 79 · 뒤 왼 고관절 78 · 나머지 33~41 · 자세 LYING · error_code 1002
+    const real = [33, 35, 36, 34, 37, 38, 79, 40, 41, 78, 39, 36];
+    put(real, { posture: { state: 'LYING', mode: 0 } as ScreenState['posture'] }, 1002);
+    // 넘은 관절 둘(팀장 12:58 48.png): 칩 · 말풍선은 묶음 한 줄 · 3D 이름표는 관절마다 하나
+    expect(temp().textContent).toBe('79 · 78 °C뒤 고관절 두 곳'); expect(temp().className).toBe('g dk st bad warncell'); expect(temp().dataset.heat).toBe('guard');
+    expect([...box.querySelectorAll('[data-u4-hot]')].map((e) => e.textContent)).toEqual(['뒤 오른 고관절 79 °C · 과열로 멈춤', '뒤 왼 고관절 78 °C · 과열로 멈춤']);
+    expect([...box.querySelectorAll('[data-u4-pin]')].map((e) => e.getAttribute('data-u4-pin'))).toEqual(['RR_hip', 'RL_hip']);
+    expect(bub()).toContain('뒤 고관절 두 곳이 온도가 높습니다 · 79 · 78 °C');
+    expect(bub()).toContain('과열로 멈춤 · 50 도 아래까지 세우지 마세요');
+    expect(box.textContent).not.toContain('1002');   // error_code 1002 = 리모컨 동작 상태(과열 신호 아님 · app-lx 12:59) · 화면에 코드 없음
+    expect(box.textContent).not.toContain('걷기는 계속');
   });
 
   it('온도가 없거나 오래되면(3초 넘음) 칩 「없음」 · 3D 칸 흐림과 따로', () => {
@@ -1003,5 +1029,111 @@ describe('조종 cmd 워커 펌프', () => {
     tick(30000);
     expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).length).toBeGreaterThan(first);   // 다시 이음
     expect(makes).toBe(1);   // 워커는 다시 만들지 않음 = 주 스레드 소켓
+  });
+});
+
+// W67 전체 조종 화면(큰 보기 · 팀장 12:50 · 12:53 · 46 · 47.png)
+describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개 · 관절 경고', () => {
+  const NODRIVE = ON.map((r) => (r.id === 'r7' ? { ...r, serverDrive: false } : r));
+  const zoomIn = () => act(() => { box.querySelector('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
+  const cell = (k: string) => { const c = $(`[data-cell="${k}"]`)!; return [c.childNodes[1]?.textContent ?? '', c.querySelector('small')?.textContent ?? '']; };
+  const row = (k: string) => { const c = $(`[data-zc="${k}"]`)!; return [c.querySelector('b')?.textContent ?? '', c.querySelector('small')?.textContent ?? '']; };
+  it('1 · 2: 지도 이름표는 보기 단추 줄 오른쪽 · 이름 칩 대신 카드 한 장 「Go2-7 실제 · 임무 없음」 · 값은 머리 칩과 같음', () => {
+    mount('u-park', NODRIVE); serve('r7');
+    zoomIn();
+    expect($('[data-u4-zbar] .vsel + [data-u4-mapname]')!.textContent).toBe('지도 없음');
+    expect($('.zleft [data-u4-mapname]')).toBeNull();
+    expect($('.zname')).toBeNull();
+    expect($('[data-u4-zcard] [data-u4-zname]')!.textContent).toBe('Go2-7실제');
+    expect($('[data-u4-zrun]')!.textContent).toBe('임무 없음');
+    expect($('[data-u4-zcard] .zc-bar')).toBeNull();   // 임무 없으면 막대 없음
+    for (const k of ['link', 'battery', 'temp']) expect(row(k), k).toEqual(cell(k));
+    expect(row('holder')[0]).toBe($('[data-cell="holder"]')!.childNodes[1]!.textContent);
+  });
+  it('2: 임무가 있으면 카드에 임무 이름 · 진행 막대', () => {
+    mount('u-park', RUNNING.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A 1/4' } : r))); serve('r7');
+    zoomIn();
+    expect($('[data-u4-zrun]')!.textContent).not.toBe('임무 없음');
+    expect($('[data-u4-zcard] .zc-bar em')).not.toBeNull();
+  });
+  it('3: 키 줄 3 초 뒤 한 줄(웹 조종 허용 안 됨 까닭) · 아래 동작 줄 같은 글 없음 · 움직임 줄이기면 처음부터 한 줄', () => {
+    mount('u-park', NODRIVE); serve('r7');
+    zoomIn();
+    expect($('[data-u4-keys] .khint')).not.toBeNull();
+    tick(3100);
+    expect($('[data-u4-keys-mini]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect($('[data-u4-act-why]')).toBeNull();
+    expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
+    act(() => root?.unmount()); box.remove();
+    mount('u-park', NODRIVE);
+    window.matchMedia = ((q: string) => ({ matches: q.includes('reduce'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    serve('r7'); zoomIn();
+    expect($('[data-u4-keys-mini]')).not.toBeNull();   // 바로 좁은 꼴
+  });
+  it('4: 정지 잠김 · 조종권 없음(웹 조종 허용 안 됨) → 정지 바로 위 꺼진 「재개」 + 까닭 · 누르면 까닭만 · 보통 칸 · 큰 보기 모두', () => {
+    mount('u-park', NODRIVE); serve('r7');
+    act(() => push('r7', { latched: true, stop_applied: false }));
+    const wait = () => $('[data-u4-resume-wait]');
+    expect(wait()).not.toBeNull();
+    expect(wait()!.querySelector('[data-u4-unlock-off]')!.getAttribute('aria-disabled')).toBe('true');
+    expect(wait()!.querySelector('[data-u4-resume-why-off]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    expect(wait()!.lastElementChild!.matches('.vstop')).toBe(true);   // 재개 · 까닭 · 정지 차례
+    const n = w.of('unlock').length;
+    click(wait()!.querySelector('[data-u4-unlock-off]')!);
+    expect(w.of('unlock').length).toBe(n);   // 보내지 않음
+    zoomIn();
+    expect($('.zdock [data-u4-resume-wait] [data-u4-unlock-off]')).not.toBeNull();
+    act(() => push('r7', { latched: false }));
+    expect(wait()).toBeNull();
+  });
+  it('4: 조종권이 있으면 기존 길 그대로(실기 = 「일으킬까요?」 창 · 꺼진 재개 없음)', () => {
+    mount('u-park'); serve('r7');
+    act(() => push('r7', { latched: false }));
+    click(begin()); tick(50);
+    act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
+    expect($('[data-u4-resume-wait]')).toBeNull();
+    click($('[data-u4-unlock]')!);
+    expect($('[data-u4-restart-ask]')).not.toBeNull();
+  });
+  it('5: 관절 경고는 큰 보기 카드에도 · 말풍선과 같은 글 · 12:52 실측 두 관절 묶음', () => {
+    mount('u-park', NODRIVE); serve('r7');
+    const x = { ...info(), temperature: { joints: [33, 35, 36, 34, 37, 38, 79, 40, 41, 78, 39, 36], battery: [28, 30, null, 29], imu: 36, body: [38, null], age_s: 0.5 } } as unknown as ScreenState['robot_info'];
+    act(() => push('r7', { robot_info: x, posture: { state: 'LYING', mode: 0 } as ScreenState['posture'] }));
+    const bub = $('[data-u4-hotbub]')!.textContent;
+    zoomIn();
+    expect($('[data-u4-zheat]')!.textContent).toBe(bub);
+    expect($('[data-u4-zheat]')!.textContent).toContain('뒤 고관절 두 곳이 온도가 높습니다 · 79 · 78 °C');
+    expect($('[data-u4-zheat]')!.textContent).toContain('과열로 멈춤 · 50 도 아래까지 세우지 마세요');
+    expect(row('temp')).toEqual(['79 · 78 °C', '뒤 고관절 두 곳']);
+    expect($('[data-zc="temp"]')!.className).toContain('bad');
+  });
+});
+
+// lead 13:40(추가 7): 정지 잠김을 푸는 단추 = 「정지 풀기」(잠김일 때만) · 멈춘 임무 = 카드 안 「임무 이어 가기」(PAUSED 일 때만) · 조건 함수 하나씩
+describe('W67 정지 풀기 · 임무 이어 가기', () => {
+  it('조건 함수: 잠김만 정지 풀기 · PAUSED 만 이어 가기', () => {
+    expect([releaseShown({ latched: false }), releaseShown({ latched: true }), releaseShown(null)]).toEqual([false, true, false]);
+    expect([continueShown({ run: null }), continueShown({ run: { status: 'MOVING' } }), continueShown({ run: { status: 'PAUSED' } })]).toEqual([false, false, true]);
+  });
+  it('K-08 꼴(시뮬 · 임무 없음 · 잠기지 않음): 두 단추 다 없음 · 잠김: 정지 풀기만', () => {
+    const SIM = ON.map((r) => (r.id === 'r7' ? { ...r, name: 'K-08', sim: true, demo: true } : r));
+    mount('u-park', SIM); serve('r7');
+    act(() => push('r7', { latched: false }));
+    click(begin()); tick(50);
+    const txt = () => box.querySelector('.right')!.textContent!;
+    expect(txt()).not.toContain('정지 풀기'); expect(txt()).not.toContain('임무 이어 가기'); expect(txt()).not.toMatch(/(^|[^임무 ])재개/);
+    expect($('[data-u4-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
+    act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
+    expect($('[data-u4-unlock]')!.textContent).toBe('정지 풀기');
+    expect($('[data-u4-resume]')).toBeNull();
+  });
+  it('임무 멈춤(PAUSED · 잠김 풀림): 카드 안 「임무 이어 가기」 · 정지 풀기 없음', () => {
+    mount('u-park', RUNNING); serve('r7');
+    act(() => push('r7', { latched: false, run: { run_id: 'run-1', status: 'PAUSED', step: 1, progress: { done: 1, total: 4 }, wait_reason: null, fail_code: null } as ScreenState['run'] }));
+    click(begin()); tick(50);
+    const b = $('[data-u4-resume]');
+    expect(b?.textContent).toBe('임무 이어 가기');
+    expect(b!.closest('[data-u4-runctl]')).not.toBeNull();
+    expect($('[data-u4-unlock]')).toBeNull();
   });
 });

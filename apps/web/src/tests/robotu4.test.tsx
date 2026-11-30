@@ -293,7 +293,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
-    expect(text($('[data-u4-restart]'))).toBe('재개Damping엎드려 힘 빼기');
+    expect(text($('[data-u4-restart]'))).toBe('정지 풀기Damping엎드려 힘 빼기');   // 옛: '재개Damping…'(lead 13:40)
     expect(text($('[data-u4-stopped]'))).toBe('정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다');
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
@@ -1208,7 +1208,7 @@ describe('railOrder', () => {
   it('뜨거운 관절(경고) 시뮬도 맨 위 · 그다음 실기 · 데모 · 사용자 시뮬', () => {
     const base = ON.find((r) => r.id === 'r7')!, temp = (t: number) => ({ temperature: { joints: Array.from({ length: 12 }, (_, i) => (i === 0 ? t : 30)) } });
     const real = { ...base, id: 'a', sim: false, online: true, unknown: undefined, robotInfo: { ...base.robotInfo, ...temp(30) } } as Robot;
-    const demo = { ...real, id: 'b', sim: true }, user = { ...real, id: 'c', sim: true }, hot = { ...user, id: 'd', robotInfo: { ...real.robotInfo, ...temp(65) } } as Robot;
+    const demo = { ...real, id: 'b', sim: true }, user = { ...real, id: 'c', sim: true }, hot = { ...user, id: 'd', robotInfo: { ...real.robotInfo, ...temp(72) } } as Robot;   // 옛: 65(경고). 60~69 는 이제 주의라 다른 주의와 같은 칸 · 맨 위는 위험(70 ~)
     expect(railOrder([user, demo, hot, real], new Set(['b'])).map((x) => x.id)).toEqual(['d', 'a', 'b', 'c']);
   });
   it('연결 끊김(한 번 붙었다 끊김)은 그 밖보다 앞 · 연결 전은 그 밖(팀장 11/28 16:14 · 11/30 00:47)', () => {
@@ -1492,7 +1492,9 @@ describe('관절 경고 말풍선 · 마우스 온도 (시안 u4_2 · u4_4)', ()
   it('말풍선 첫 줄 조사는 받침대로 · 둘째 줄은 시안 글', () => {
     expect(hotBub('앞 오른 고관절', 61.6)).toBe('앞 오른 고관절이 온도가 높습니다 · 62 °C');
     expect(hotBub('앞 왼 종아리', 60)).toBe('앞 왼 종아리가 온도가 높습니다 · 60 °C');
-    expect(u4src).toContain('<small>경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」</small>');
+    // 옛 둘째 줄 「경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」」 은 없앰(팀장 11/30 12:54) → 단계 글 HEAT_SAY
+    expect(u4src).toContain('<small>{HEAT_SAY[heat!]}</small>');
+    expect(u4src).not.toContain('걷기는 계속');
   });
   it('마우스 꼬리표: 관절 이름 + 온도 · 값 없으면 보고 없음', () => {
     expect(jointTip('FR_calf', 48.2)).toBe('앞 오른 종아리 48 °C');

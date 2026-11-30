@@ -10,7 +10,7 @@ import { stopLine } from '../serverdrive';
 import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
 import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
-import { JOINTS, REPORT_STALE_MS, go2Pose } from '../go2model';
+import { JOINTS, REPORT_STALE_MS, go2Pose, jointName as legName } from '../go2model';
 import { stageOn, vh } from '../stage';
 import { fleetKind, fleetOrder, robotKind, stageOf, type Urgent } from '../fleetorder';
 import { rt, useRt } from '../rt';
@@ -57,8 +57,22 @@ const PART: Record<string, string> = { hip: '고관절', thigh: '허벅지', cal
 /** 관절 이름(JOINTS 순서 · FL_calf_joint) → «왼쪽 앞다리 무릎» */
 export const jointName = (j: string) => { const [s, p] = j.split('_'); return `${SIDE[s] ?? s} ${PART[p] ?? p}`; };
 export type Level = 'crit' | 'bad' | 'warn' | null;
-/** 관절 온도 단계(시안 글: 보통 48 · 주의 51 · 경고 61 · 위험 72 °C) */
-export const tempLevel = (t: number | null): Level => (t == null ? null : t >= 70 ? 'crit' : t >= 60 ? 'bad' : t >= 50 ? 'warn' : null);
+/** 관절 온도 단계 한 곳(팀장 11/30 12:54 · 실기 Go2 X 가 79 °C 에서 과열 보호로 엎드림): 60 주의(노랑) · 70 위험(빨강). 옛 문턱 50 주의 · 60 경고 · 70 위험 */
+export const TEMP_WARN = 60, TEMP_CRIT = 70;
+export const tempLevel = (t: number | null): Level => (t == null ? null : t >= TEMP_CRIT ? 'crit' : t >= TEMP_WARN ? 'warn' : null);
+/** 과열 보호 동작 들어감 판정 한 곳. 서버 계약에 과열 보호 신호가 없음(robot_info error_code = SportModeState 원 값 · fallen = IMU 기울기 추정 · posture = 자세만).
+ *  가정: 위험(70 °C 이상) + 엎드림(posture LYING). 서버 신호가 생기면 이 함수만 바꾼다 */
+export const heatGuard = (t: number | null, lying: boolean) => t != null && t >= TEMP_CRIT && lying;
+export type HeatStage = 'warn' | 'crit' | 'guard';
+/** 관절 온도 단계(주의 · 위험 · 보호 동작). 로봇 탭 칩 · 3D 꼬리표 · 말풍선 · 전체 조종 카드 · 관제 타일 · 최근 경고 · 폰 띠가 이 하나를 씀 */
+export const heatStage = (t: number | null, lying = false): HeatStage | null => (heatGuard(t, lying) ? 'guard' : tempLevel(t) === 'crit' ? 'crit' : tempLevel(t) === 'warn' ? 'warn' : null);
+export const HEAT_WORD: Record<HeatStage, string> = { warn: '주의', crit: '위험', guard: '과열로 멈춤' };
+/** 단계마다 할 일 한 줄(팀장 12:54 글 그대로 · 짧게) */
+export const HEAT_SAY: Record<HeatStage, string> = { warn: '70 °C 넘으면 주저앉습니다', crit: '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요', guard: '과열로 멈춤 · 50 도 아래까지 세우지 마세요' };
+/** 빨강(위험 · 보호 동작) · 노랑(주의) */
+export const heatRed = (h: HeatStage | null) => h === 'crit' || h === 'guard';
+/** 로봇의 엎드림 보고(state.posture LYING) · heatStage 의 lying 값 */
+export const lyingNow = (x: Robot) => stateOf(x)?.posture?.state === 'LYING';
 const LEVEL_TEXT: Record<Exclude<Level, null>, string> = { crit: '위험', bad: '경고', warn: '주의' };
 /** 연결 중인 실기의 관절 온도 최고값과 그 관절(robot_info.temperature.joints · JOINTS 순서). 없으면 null */
 export function hotJoint(x: Robot): { t: number; j: string } | null {
@@ -67,6 +81,28 @@ export function hotJoint(x: Robot): { t: number; j: string } | null {
   let best: { t: number; j: string } | null = null;
   q.forEach((c, i) => { if (c != null && Number.isFinite(c) && (!best || c > best.t)) best = { t: c, j: JOINTS[i] }; });
   return best;
+}
+export type Hot = { t: number; j: string };
+/** 문턱(주의 60 °C)을 넘은 관절 모두 · 높은 순(팀장 11/30 12:58 48.png: 뒤 두 고관절이 다 빨간데 이름표 · 칩은 하나만이었음). q = JOINTS 순서 12 개 */
+export const hotOver = (q: readonly (number | null | undefined)[] | null | undefined): Hot[] =>
+  q && q.length === 12 ? q.flatMap((c, i) => (c != null && Number.isFinite(c) && tempLevel(c) ? [{ t: c, j: JOINTS[i] }] : [])).sort((a, b) => b.t - a.t) : [];
+/** 연결 중인 로봇의 넘은 관절 모두(hotJoint 와 같은 값 출처 robot_info.temperature.joints) */
+export const hotJoints = (x: Robot): Hot[] => hotOver(x.online && !x.unknown ? x.robotInfo?.temperature?.joints : null);
+const COUNT = ['', '한', '두', '세', '네'];
+/** 넘은 관절 묶음 한 줄(칩 · 경고 카드 · 관제 타일 · 최근 경고 · 전체 조종 카드 같은 글): 한 곳 「뒤 오른 고관절 79 °C」 ·
+ *  같은 부위 「뒤 고관절 두 곳 79 · 78 °C」 · 다른 부위 「관절 세 곳 · 가장 높음 79 °C」. name = 이름 몫 · vals = 온도 몫(칩은 둘을 나눠 씀) */
+export function heatGroup(list: readonly Hot[]): { name: string; vals: string; line: string } | null {
+  if (!list.length) return null;
+  const deg = (t: number) => Math.round(t), n = list.length, cnt = `${COUNT[n] ?? n} 곳`;
+  if (n === 1) { const name = legName(list[0].j), vals = `${deg(list[0].t)} °C`; return { name, vals, line: `${name} ${vals}` }; }
+  const parts = new Set(list.map((h) => h.j.split('_')[1])), fb = new Set(list.map((h) => h.j[0])), lr = new Set(list.map((h) => h.j[1]));
+  if (parts.size === 1) {
+    const part = legName(list[0].j).split(' ').pop()!, side = fb.size === 1 ? (list[0].j[0] === 'F' ? '앞' : '뒤') : lr.size === 1 ? (list[0].j[1] === 'R' ? '오른' : '왼') : '';
+    const name = `${side ? `${side} ` : ''}${part} ${cnt}`, vals = `${list.map((h) => deg(h.t)).join(' · ')} °C`;
+    return { name, vals, line: `${name} ${vals}` };
+  }
+  const name = `관절 ${cnt}`, vals = `가장 높음 ${deg(list[0].t)} °C`;
+  return { name, vals, line: `${name} · ${vals}` };
 }
 const hm = (iso?: string | null) => { if (!iso) return null; const m = /(\d\d:\d\d)/.exec(iso.includes('T') ? new Date(iso).toTimeString() : iso); return m?.[1] ?? null; };
 const missionOf = (m?: string) => { const g = m ? /^(.*) (\d+)\/(\d+)$/.exec(m) : null; return g ? { name: g[1], done: +g[2], total: +g[3] } : m ? { name: m, done: 0, total: 0 } : null; };
@@ -152,18 +188,18 @@ export type TileFacts = {
   /** 정지 한 줄(serverdrive stopLine 과 같은 판정 · 미전달 · 현장 관문 포함). 정지를 보낸 적 없으면 null */ stop: { tone: string; text: string } | null;
   mode: string; mission: { name: string; done: number; total: number } | null; place: string;
   incident?: Event;
-  bat: [string, string]; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null;
+  bat: [string, string]; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null; /** 문턱 넘은 관절 모두(높은 순 · 묶음 글 heatGroup) */ hots: Hot[];
 };
 export function facts(x: Robot, me: string, places: Map<string, string>, av?: Avail, incident?: Event): TileFacts {
   // 데모 로봇(가용 demo = true)은 시뮬이어도 실기 타일과 똑같이(2.0 m 뒤 모형 · 배터리 · 온도 · 연결 · 걸음 · 담당), 차이는 «데모» 칩 하나. 시뮬 꼴은 사용자 시뮬만
-  const s = stateOf(x), h = hotJoint(x), lvTemp = tempLevel(h?.t ?? null), gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
+  const s = stateOf(x), h = hotJoint(x), hs = heatStage(h?.t ?? null, lyingNow(x)), lvTemp: Level = hs === 'guard' ? 'crit' : hs, gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
   // 테두리 · 머리표: 관절 온도 단계, 아니면 연결 중인 로봇의 기존 경고(잠금 · 오류 = 빨강, 배터리 낮음 · 일시정지 · 남은 주의 코드 = 주황). 끊김은 칸 위 «다시 연결 중»(시안 K-07)
   // 팀장 21:26: 정지 잠금이면 머리표 = 잠금(+ 서버가 준 까닭). 관절 온도는 위험(70 °C ~)일 때만 잠금보다 앞서고, 그 아래 온도는 온도 칩에만 단계 색
   const lk: Level = gone || !needs(x) ? null : st.tone === 'bad' ? 'bad' : 'warn', latched = !gone && x.online && x.status === 'STOP_LATCHED';
-  const level: Level = lvTemp === 'crit' ? 'crit' : lvTemp === 'bad' || lk === 'bad' || incident?.severity === 'ERROR' ? 'bad'
+  const level: Level = lvTemp === 'crit' ? 'crit' : lk === 'bad' || incident?.severity === 'ERROR' ? 'bad'
     : lvTemp ?? lk ?? (incident ? 'warn' : null);
   const byTemp = !!lvTemp && !!h && (lvTemp === 'crit' || !latched), lw = latched ? lockWhy(x, s) : '';
-  const why = byTemp ? `${jointName(h!.j)} ${Math.round(h!.t)} °C` : latched ? (lw ? `${st.text} · ${lw}` : st.text) : flagNote(x) || st.text;
+  const hots = hotJoints(x), why = byTemp ? heatGroup(hots)?.line ?? '' : latched ? (lw ? `${st.text} · ${lw}` : st.text) : flagNote(x) || st.text;
   const run = s?.run ?? null, pr = s ? run : x.run ?? null, paused = pr?.status === 'PAUSED' ? (('wait_reason' in pr ? pr.wait_reason : null) === 'LINK_LOST' ? '일시정지 · 연결 끊김' : '일시정지') : null;
   // 진행 막대: 목록 current_run(x.mission), 없으면 화면 state.run 이 아직 도는 임무일 때만(01:02 K-07: 끝난 run 이 state 에 남아 «할 일 34/36» 이 남던 것)
   const m = missionOf(x.mission) ?? (run && runOn(x, s) && run.progress.total ? { name: '', done: run.progress.done, total: run.progress.total } : null);
@@ -189,12 +225,12 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   return {
     stop: x.unknown === 'summary' ? null : stopLine(rt.get(x.id)),
     x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: needs(x) || !!lvTemp || !!incident,
-    flag: incident ? incidentText(incident) : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
+    flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
-    act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h,
+    act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 «없음»(로봇 탭 NONE 과 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
     bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : ''] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : ''],
-    temp: tv ? [tv, lvTemp ? LEVEL_TEXT[lvTemp] : '보통', lvTemp === 'bad' || lvTemp === 'crit' ? ' r' : lvTemp === 'warn' ? ' w' : ''] : [NONE_VAL, '', ''],
+    temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
   };
@@ -271,10 +307,10 @@ export const onMap = <L extends { floor_id?: string | null }>(l: L | null | unde
 /** 위치는 오는데 floor_id 가 없을 때 로봇 탭 글(영어 사전 'Not aligned to the map yet') */
 export const NOT_ALIGNED = '지도 위치 맞추기 전';
 const locOf = (f: TileFacts) => stateOf(f.x)?.location ?? (f.x.unknown === 'summary' ? null : f.x.location);
-/** 정면 온도 칩: 관절 온도가 문턱(tempLevel · 50 / 60 / 70 °C)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
+/** 정면 온도 칩: 관절 온도가 문턱(heatStage · 60 / 70 °C · 보호 동작)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
 function TempOv({ f }: { f: TileFacts }) {
-  const lv = f.hot ? tempLevel(f.hot.t) : null, col = lv === 'warn' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
-  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{f.hot ? (lv ? `${jointName(f.hot.j)} ${Math.round(f.hot.t)} °C` : `최고 관절 온도 ${Math.round(f.hot.t)} °C`) : '최고 관절 온도'}</span>;
+  const lv = f.hot ? heatStage(f.hot.t, lyingNow(f.x)) : null, col = lv === 'warn' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
+  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{f.hot ? (lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`) : '최고 관절 온도'}</span>;
 }
 function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string> }) {
   const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
@@ -594,7 +630,7 @@ function Recent({ list, pick, open, seen }: { list: TileFacts[]; pick: (id: stri
         <span style={{ color: red ? 'var(--u5-red)' : 'var(--u5-amb)' }}>{I(18, joint ? IC.temp : IC.warn)}</span>
         <div>{incidentText(f.incident)}</div><time data-alert-at>{hm(f.incident.at)}</time>
       </a>;
-      const head = joint ? `관절 ${LEVEL_TEXT[tempLevel(f.hot!.t)!]}` : f.lostNow ? '연결 끊김' : f.why;
+      const head = joint ? `관절 ${HEAT_WORD[heatStage(f.hot!.t, lyingNow(f.x))!]}` : f.lostNow ? '연결 끊김' : f.why;
       const sub = joint ? f.why : f.lostNow ? `${f.place ? `${f.place.replace(' (마지막 위치)', '')} · ` : ''}다시 연결 중` : f.mission?.name ?? (f.why.startsWith(stText(f.x)) ? '' : stText(f.x));   // 제목이 이미 상태 글이면(정지 잠금) 덧말은 비움 · 시각은 오른쪽 칸만(21:56 · 같은 줄에 «이어진 상태» 두 번 나오던 것)
       return <div className="al" key={f.x.id} data-alert={f.x.id} role="button" tabIndex={0} onClick={() => pick(f.x.id)} onDoubleClick={() => open(f.x.id)}><span style={{ color: red ? 'var(--u5-red)' : 'var(--u5-amb)' }}>{I(18, joint ? IC.temp : f.lostNow ? IC.wifi : IC.warn)}</span><div><span translate="no">{f.x.name}</span> {head}<small>{sub}</small></div>{at && <time data-alert-at title={at.title}>{at.t}</time>}</div>; })}</div>
   </div>;
@@ -634,8 +670,10 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
 }
 function Alarm({ f, stop, open }: { f: TileFacts; stop?: (id: string) => void; open: () => void }) {
   const press = stop ? { 'data-stop-press': '', onPointerDown: (e: { button: number }) => { if (e.button === 0) stop(f.x.id); }, onClick: (e: { detail: number }) => { if (!e.detail) stop(f.x.id); } } : {};
-  return <div className="pane abox" style={{ padding: '18px' }} data-alarm={f.x.id}><div className="row" style={{ gap: '10px', color: 'var(--u5-red)' }}>{I(22, IC.warn)}<span className="ttl" style={{ fontSize: '18px', color: 'var(--u5-red)' }}>경보 · <span translate="no">{f.x.name}</span> 관절 위험</span></div>
-    <p style={{ fontSize: '14px', lineHeight: '1.55', marginTop: '10px', color: '#ffffff' }}>{f.hot ? `${jointName(f.hot.j)}이 ${Math.round(f.hot.t)} °C 입니다.` : ''} 로봇은 스스로 멈추지 않습니다.</p>
+  const st = (f.hot && heatStage(f.hot.t, lyingNow(f.x))) || 'crit';   // 경보 칸은 위험 · 보호 동작에만 뜸
+  return <div className="pane abox" style={{ padding: '18px' }} data-alarm={f.x.id}><div className="row" style={{ gap: '10px', color: 'var(--u5-red)' }}>{I(22, IC.warn)}<span className="ttl" style={{ fontSize: '18px', color: 'var(--u5-red)' }}>경보 · <span translate="no">{f.x.name}</span> {`관절 ${HEAT_WORD[st]}`}</span></div>
+    {/* 옛 글(로봇이 스스로 서지 않는다는 뜻)은 틀림(실기 Go2 X 79 °C 과열 보호로 엎드림 · 팀장 11/30 12:54) → 단계 글(heatStage) */}
+    <p style={{ fontSize: '14px', lineHeight: '1.55', marginTop: '10px', color: '#ffffff' }}>{f.hot ? `${heatGroup(f.hots)?.line ?? ''} · ` : ''}{HEAT_SAY[st]}</p>
     <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>{stop && <div className="rstop" style={{ flex: '1' }} role="button" tabIndex={0} aria-label={`${f.x.name} 정지`} {...press}>{I(18, IC.stop)}{f.x.name} 정지</div>}<div className="btns k5open" style={{ flex: '1', height: '52px', fontSize: '14px' }} role="button" tabIndex={0} onClick={open}>{I(17, IC.dog)}로봇 탭에서 보기</div></div></div>;
 }
 
