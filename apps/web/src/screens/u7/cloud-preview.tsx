@@ -4,7 +4,8 @@ import { useTheme } from '../../theme';
 export type CloudFile = { file: File; format: 'pcd' | 'ply'; points: Float32Array; count: number };
 
 /** Raw XYZ preview. In 3D, drag to change the angle of the orthographic view. */
-export function CloudPreview({ cloud }: { cloud: CloudFile }) {
+/** bare = 지도 탭 오른쪽 큰 칸 안(떠 있는 칸 자리 없이 · W60 흐름) */
+export function CloudPreview({ cloud, bare }: { cloud: CloudFile; bare?: boolean }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [view, setView] = useState<'2d' | '3d'>('3d');
   const [angle, setAngle] = useState(Math.PI / 5);
@@ -47,7 +48,7 @@ export function CloudPreview({ cloud }: { cloud: CloudFile }) {
     draw();
   }, [angle, view, cloud, light]);
 
-  return <section className="pane u7-register-preview u7-cloud" aria-label="지도 파일 미리 보기">
+  return <section className={bare ? 'u7-cloud u7-cloud-bare' : 'pane u7-register-preview u7-cloud'} aria-label="지도 파일 미리 보기">
     <header className="row">
       <div><h2 className="ttl">지도 파일 미리 보기</h2><p className="mu2">{cloud.file.name}</p></div>
       <div className="seg2" role="group" aria-label="보기">
