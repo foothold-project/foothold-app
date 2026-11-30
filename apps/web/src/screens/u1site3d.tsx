@@ -6,8 +6,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import type { Location, MapVersion, ScenarioWaypoint } from '../../../contracts/ts';
-import { bindGoalPress, shownGoal, useGoalClock } from './u4/goalview';
-import { useGoal } from '../goal';
+import { bindGoalPress, shownGoal, trimFrom, useGoalClock } from './u4/goalview';
+import { drawMarks, useGoal } from '../goal';
 import { siteFloorAt } from '../proto/tileview';
 import { TEX_LOOK, lightNow, loadSite, sitePose, toneSite } from '../proto/site';
 import { follow, type Held } from '../proto/tileview';
@@ -35,7 +35,7 @@ export type PhoneGoalRay = { hits: { x: number; y: number; z: number; up: number
 type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; pose?: Location | null; sight: Sight; fail: () => void;
   /** 목표점(W119): 이 로봇의 목표 · 경로를 그리고, 길게 누름을 pick 으로 */ goalRobot?: string; pick?: (ray: PhoneGoalRay | null) => void };
 export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick }: Props) {
-  const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPolylineElement>(null), gMark = useRef<SVGGElement>(null);
+  const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPolylineElement>(null), gMarks = useRef<(SVGGElement | null)[]>([]);
   goalNow.current = goal && goal.frame === 'map' && goal.map_version_id === v.id ? goal : null; pickR.current = pick;
   useGoalClock(goal);
   const host = useRef<HTMLDivElement>(null), rt = useRef<SVGPolylineElement>(null), rtDone = useRef<SVGPolylineElement>(null);
@@ -109,9 +109,11 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick
         if (at && cone.current) { const a = scr(at.x + Math.sin(at.rot) * 5, at.z + Math.cos(at.rot) * 5, 0); if (bs && a) cone.current.style.transform = `translate(-50%,-100%) rotate(${(Math.atan2(a[0] - bs[0], bs[1] - a[1]) * 180 / Math.PI).toFixed(1)}deg)`; }
         all.forEach(([x, i]) => { const c = dots.current[i], q = c && scr(pt(x).x, pt(x).z); if (!c) return; c.style.display = q ? '' : 'none'; if (q) { c.setAttribute('cx', q[0].toFixed(1)); c.setAttribute('cy', q[1].toFixed(1)); } });
         // 목표점(W119): 받은 경로 · 고리(지도 칸과 같은 꼴 · 화면 px)
-        const g = goalNow.current, gs = g && scr(g.x, -g.y, 0);
-        gRt.current?.setAttribute('points', g?.path && g.state !== 'arrived' ? line(g.path.map(([x, y]) => ({ x, z: -y }))) : '');
-        if (gMark.current) { gMark.current.style.display = gs ? '' : 'none'; if (gs) gMark.current.setAttribute('transform', `translate(${gs[0].toFixed(1)},${gs[1].toFixed(1)})`); }
+        const g = goalNow.current, gp = g?.path && g.state !== 'arrived' ? g.path.map(([x, y]) => ({ x, z: -y })) : [];
+        const gq = trimFrom(gp.map((q) => [q.x, q.z] as const), at ? [at.x, at.z] : null).map(([x, z]) => ({ x, z }));   // 경로 = 로봇 자리에서 시작(mai 01:13)
+        gRt.current?.setAttribute('points', gq.length > 1 ? line(gq) : '');
+        gMarks.current.forEach((el, i) => { const m = g?.marks[i], q = m && scr(m.x, -m.y, 0); if (!el) return; el.style.display = q ? '' : 'none';
+          if (q) el.setAttribute('transform', `translate(${q[0].toFixed(1)},${q[1].toFixed(1)}) scale(${m!.state === 'pending' ? 0.62 : 1})`); });
         const nx = all.find(([, i]) => i === n.step), ls = nx && scr(pt(nx[0]).x, pt(nx[0]).z);
         if (lbl.current) { lbl.current.style.display = ls ? '' : 'none'; if (ls) lbl.current.style.transform = `translate(${ls[0].toFixed(1)}px,${(ls[1] - 9).toFixed(1)}px) translate(-50%,-100%)`; }
         raf = requestAnimationFrame(frame);
@@ -131,8 +133,9 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick
 </svg>
     <svg aria-hidden="true" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', pointerEvents: 'none', overflow: 'visible' }} data-u1-goal-layer>
       <polyline ref={gRt} fill="none" stroke="#00c389" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u1-goal-path />
-      <g ref={gMark} style={{ display: 'none' }} data-u1-goal={goal?.state ?? ''}><circle r="21" fill="none" stroke="#4c9bff" strokeWidth="2" /><circle r="15" fill="rgba(0,195,137,.16)" stroke="#00c389" strokeWidth="5" />
-        {goal?.state === 'arrived' ? <path d="M-6 0l4 4 8-8" fill="none" stroke="#00c389" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle r="4" fill="#00c389" />}</g>
+      {goal && drawMarks(goal).map((m, i) => <g key={i} ref={(el) => { gMarks.current[i] = el; }} style={{ display: 'none' }} opacity={m.state === 'passed' ? 0.4 : 1} data-u1-goal={m.state}>
+        <circle r="21" fill="none" stroke="#4c9bff" strokeWidth="2" /><circle r="15" fill="rgba(0,195,137,.16)" stroke="#00c389" strokeWidth="5" />
+        {m.state === 'arrived' ? <path d="M-6 0l4 4 8-8" fill="none" stroke="#00c389" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle r="4" fill="#00c389" />}</g>)}
     </svg>
     {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}<em className="up">다음</em></span>}
     <div ref={bot} className="robot" style={{ display: 'none' }}><div className="halo" /><div ref={cone} className="cone" /><div className="core" /></div>

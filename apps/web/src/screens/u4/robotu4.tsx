@@ -36,7 +36,7 @@ import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
 import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
 import { judgePick, worldOf, type Grid } from '../../goalpick';
-import { activeGoal, cancelGoal, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
+import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
 import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
@@ -314,7 +314,7 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick }:
       {others.map(({ x, p }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
         <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
-      {goal && v && goal.frame === 'map' && goal.map_version_id === v.id && <GoalMarks g={goal} at={at} />}
+      {goal && v && goal.frame === 'map' && goal.map_version_id === v.id && <GoalMarks g={goal} at={at} from={me} />}
       {me && <g id="me" transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
@@ -434,7 +434,7 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
   const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now());
   const goal = shownGoal(useGoal(r.id)), pickR = useRef(pick); pickR.current = pick;
   useGoalClock(goal);
-  const goalLook = goal && goal.frame === 'map' && goal.map_version_id === b.v?.id ? { x: goal.x, y: goal.y, z: goal.z, path: goal.path } : null;
+  const goalLook = goal && goal.frame === 'map' && goal.map_version_id === b.v?.id ? { marks: drawMarks(goal), path: goal.path } : null;
   // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
@@ -601,9 +601,9 @@ export const ISLE_IC: Record<IslandTone, ReactNode> = {
 };
 /** 섬 글: 첫 「 · 」 앞 = 제목(굵게), 뒤 = 설명(작게). 나눈 자리 글은 숨김(.isep)이라 글 전체는 원문 그대로(시험).
  *  영어판: 나누기 전에 글 전체를 사전으로 옮겨 그 결과를 나눔(나눈 조각이 사전에 없어 한글이 남지 않게 · NoteText 와 같은 길) */
-export function IsleText({ t, more }: { t: string; more?: ReactNode }) {
+export function IsleText({ t, more, one }: { t: string; more?: ReactNode; /** 한 줄 그대로(목표점 「목표점 2/3 · 남은 X.X m」 · mai 01:13) */ one?: boolean }) {
   const l = useLang(), e = l === 'en' ? en(t) : null, x = e ?? t;
-  const i = x.indexOf(' · '), head = i < 0 ? x : x.slice(0, i), rest0 = i < 0 ? '' : x.slice(i + 3), rest = sameNote(rest0, head) ? '' : rest0;   // 설명이 제목과 같으면 한 줄(W118)
+  const i = one ? -1 : x.indexOf(' · '), head = i < 0 ? x : x.slice(0, i), rest0 = i < 0 ? '' : x.slice(i + 3), rest = sameNote(rest0, head) ? '' : rest0;   // 설명이 제목과 같으면 한 줄(W118)
   return <><b className="ihead" translate={e ? 'no' : undefined}>{head}</b>{(rest || more) && <><span className="isep"> · </span><small className="isub">{rest && <span translate={e ? 'no' : undefined}>{rest}</span>}{rest && more && ' · '}{more}</small></>}</>;
 }
 /** 섬에 글(또는 섬 알림 한 장)을 잠깐 펼쳐 보이는 장치. flash(값, ms) = 펼침 · 다시 부르면 값을 바꾸고 시계만 늘림. 꼴 바뀜 보간은 islandMorph.
@@ -1502,7 +1502,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음
   const cautionRow = !!((heatEl && !heatHold) || keyWhyRow || actWhyRow);
   const isleLead = holdEl || heatHold || inote || warnRows;
-  const leaseRow = !!leaseEl && (remote || (!isleLead && !cautionRow));
+  // 목표점 한 줄이 내 조종 알약(로봇 탭 「내가 조종 중」 · 큰 보기 키 안내 「조종 중」)을 대신함 = 섬 한 줄(mai 01:13 · 정지 · 경고 · 주의 · 리모컨이 있으면 그쪽이 먼저)
+  const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote;
+  const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow));
   const isleForm: 'full' | 'pill' | 'none' = isleLead || goalRow ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
   const isleTone: IslandTone = holdEl || warnRows ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
@@ -1528,7 +1530,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           {inote.sub && !sameNote(inote.sub, inote.title) ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
       </> : null}
       {/* 목표점 한 줄(W119): 길 찾는 중 · 가는 중 · 남은 m · 도착 · 멈춘 까닭 */}
-      {goalRow && <div className="irow" data-tone={goalRow.tone} data-u4-goal-line>{ISLE_IC[goalRow.tone]}<div className="itx" role="status"><IsleText t={goalRow.text} /></div></div>}
+      {goalRow && <div className="irow" data-tone={goalRow.tone} data-u4-goal-line>{ISLE_IC[goalRow.tone]}<div className="itx" role="status"><IsleText t={goalRow.text} one /></div></div>}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
       {cautionKey && cautionRow ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
         {!heatHold && heatEl}{keyWhyRow && <div role="status" data-u4-drive-why title={keyWhyRow}><IsleText t={keyWhyRow} /></div>}{actWhyRow && <div data-u4-act-why><IsleText t={actWhyRow} /></div>}</div></div> : null}
@@ -1625,7 +1627,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
-        <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
+        <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && goalOwns ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
           {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>
         {zoom && line && <DriveLine f={line} />}{/* 큰 보기 u11_2 ~ u11_5 한 줄: 키 줄 바로 아래 가운데(임무 카드 · 작은 지도와 겹치지 않음 · W102) */}

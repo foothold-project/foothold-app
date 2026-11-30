@@ -12,7 +12,7 @@ vi.mock('../rt', () => ({
     subscribe: (s: () => void) => { f.subs.add(s); return () => f.subs.delete(s); },
   },
 }));
-import { GOAL_END_MS, GOAL_REASON, GOAL_TEXT, activeGoal, cancelGoal, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
+import { GOAL_END_MS, GOAL_REASON, GOAL_TEXT, activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
 
 const frame = (m: Record<string, unknown>) => { for (const g of f.goal) g(m); };
 const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>) => {
@@ -24,7 +24,7 @@ beforeEach(() => { sent.length = 0; f.live.clear(); resetGoals(); rtSet('r7', { 
 describe('W119 goal.ts = GOAL-API 판 1.1', () => {
   it('보내는 몸: t goal · robot_id(+ 옛 이름 robot) · lease_id · 화면 uuid · frame map · 판 · 층 · x · y · yaw null', () => {
     const id = sendGoal('r7', ASK);
-    expect(sent).toEqual([{ t: 'goal', robot_id: 'r7', robot: 'r7', lease_id: 'L1', goal_id: id, frame: 'map', map_version_id: 'v1', floor_id: 'f1', x: 3.2, y: -1.05, yaw: null }]);
+    expect(sent).toEqual([{ t: 'goal', robot_id: 'r7', robot: 'r7', lease_id: 'L1', goal_id: id, frame: 'map', map_version_id: 'v1', floor_id: 'f1', x: 3.2, y: -1.05, yaw: null, append: false }]);
     expect(id).toMatch(/[0-9a-f-]{36}/);
     expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_TEXT.planning, tone: 'lease' });
     expect(goalBusy('r7')).toBe(true);
@@ -96,5 +96,47 @@ describe('W119 goal.ts = GOAL-API 판 1.1', () => {
     rtSet('r7', { state: {} });
     sendGoal('r7', ASK); rtSet('r7', { lease: null });
     expect(goalOf('r7')!.reason).toBe('LEASE_LOST');
+  });
+});
+
+describe('W119 goal.ts = GOAL-API 판 1.2 여러 점', () => {
+  const st = (id: string, p: Record<string, unknown>) => frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, ...p });
+  it('가는 중에 또 찍기 = append:true · 같은 목록(goal_id 하나) · 화면에 기다리는 점 먼저 · 길 찾는 중이면 새 목록', () => {
+    const a = sendGoal('r7', ASK)!;
+    expect(sent[0].append).toBe(false);
+    st(a, { state: 'moving', remaining_m: 5 });
+    const b = sendGoal('r7', { ...ASK, x: 6 })!;
+    expect(sent[1]).toMatchObject({ t: 'goal', goal_id: b, append: true, x: 6 });
+    expect(goalOf('r7')!.id).toBe(a);
+    expect(goalOf('r7')!.marks.map((m) => m.state)).toEqual(['current', 'pending']);
+    // 다른 판이면 이어 붙이지 않음(새 목록)
+    sendGoal('r7', { ...ASK, map_version_id: 'v2' });
+    expect(sent[2].append).toBe(false); expect(goalOf('r7')!.marks).toHaveLength(1);
+  });
+  it('marks · index 받기 → 섬 한 줄 「목표점 2/3 · 남은 X.X m」 · 지남은 흐림(passed) · 도착 = 마지막 점 arrived', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 3, index: 1, marks: [{ x: 1, y: 0, yaw: null, state: 'passed' }, { x: 2, y: 1, yaw: null, state: 'current' }, { x: 3, y: 1, yaw: null, state: 'pending' }] });
+    expect(goalLine(goalOf('r7'))!.text).toBe('목표점 2/3 · 남은 3.0 m');
+    expect(drawMarks(goalOf('r7')!).map((m) => m.state)).toEqual(['passed', 'current', 'pending']);
+    st(a, { state: 'arrived', remaining_m: 0, index: 2, marks: [{ x: 1, y: 0, state: 'passed' }, { x: 2, y: 1, state: 'passed' }, { x: 3, y: 1, state: 'passed' }] });
+    expect(drawMarks(goalOf('r7')!).map((m) => m.state)).toEqual(['passed', 'passed', 'arrived']);
+    expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_TEXT.arrived);
+  });
+  it('이어 붙임 거절(reply ok:false · 그 요청 goal_id) = 그 점만 빼고 가던 목록은 그대로 · 섬에 까닭', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 });
+    const b = sendGoal('r7', { ...ASK, x: 9 })!;
+    frame({ t: 'reply', ok: false, goal_id: b, error: { code: 'NO_PATH' } });
+    const g = goalOf('r7')!;
+    expect(g.id).toBe(a); expect(g.state).toBe('moving'); expect(g.marks).toHaveLength(1);
+    expect(goalLine(g)!.text).toBe(GOAL_REASON.NO_PATH);
+    expect(goalLine(g, g.note!.at + GOAL_END_MS + 1)!.text).toBe('목표점으로 가는 중 · 남은 5.0 m');
+  });
+  it('HAND(막대 · 키) = 목록 전체 끝 · cancelled HAND · 점 모두 지움', () => {
+    const a = sendGoal('r7', ASK)!;
+    st(a, { state: 'moving', remaining_m: 5 }); sendGoal('r7', { ...ASK, x: 6 });
+    st(a, { state: 'cancelled', reason: 'HAND' });
+    expect(activeGoal('r7')).toBeNull();
+    expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_REASON.HAND, tone: 'caution' });
   });
 });

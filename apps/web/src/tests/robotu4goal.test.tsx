@@ -129,4 +129,31 @@ describe('W119 목표점 · 지도 칸', () => {
     expect(w.of('goal')).toHaveLength(1);
     expect(text($('[data-u4-alert] [data-u4-why]'))).toBe(PICK_NOTE.stopped);
   });
+  it('판 1.2: 세 점(지남 흐림 · 지금 · 기다림) · 섬 한 줄이 조종 알약을 대신 · 도착은 잠금 아님(키로 바로 조종 · 회색 · 조종권 글 없음)', async () => {
+    const map = await openMap(true);
+    rightClick(map, 500, 600);
+    const [g] = w.of('goal');
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'moving', remaining_m: 7, index: 1, path: [[30, -60], [60, -100], [g.x, g.y]],
+      marks: [{ x: 40, y: -70, yaw: null, state: 'passed' }, { x: 60, y: -100, yaw: null, state: 'current' }, { x: g.x, y: g.y, yaw: null, state: 'pending' }] }); });
+    expect([...box.querySelectorAll('[data-u4-goal-mark]')].map((e) => e.getAttribute('data-u4-goal-mark'))).toEqual(['passed', 'current', 'pending']);
+    expect($('[data-u4-goal-mark="passed"]')!.getAttribute('opacity')).toBe('0.4');
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점 2/3 · 남은 7.0 m');
+    expect($('[data-u4-isle-lease]')).toBeNull();   // 「내가 조종 중」 알약 대신 목표 한 줄
+    // 가는 중에 또 찍기 = append:true
+    rightClick(map, 700, 500);
+    expect(w.of('goal')[1]).toMatchObject({ append: true });
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'arrived', remaining_m: 0, index: 3,
+      marks: [{ x: 40, y: -70, state: 'passed' }, { x: 60, y: -100, state: 'passed' }, { x: g.x, y: g.y, state: 'passed' }, { x: 80, y: -90, state: 'passed' }] }); });
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점 도착');
+    expect($('[data-u4-goal-mark="arrived"]')).not.toBeNull();
+    expect($('[data-u4-alert]')!.getAttribute('data-u4-alert-tone')).not.toBe('stop');
+    expect($('[data-u4-peek]')).toBeNull(); expect($('[data-u4-why]')).toBeNull();
+    const n = w.of('cmd').length;
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', code: 'ArrowUp', bubbles: true })); }); tick(200);
+    const sentAxes = w.of('cmd').slice(n).map((m) => (m.axes as number[])[0]);
+    expect(sentAxes.some((x) => x > 0)).toBe(true);   // 도착 뒤 키 = 바로 앞으로(잠금 · 조종권 다시 받기 없음)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowUp', code: 'ArrowUp', bubbles: true })); });
+    expect($('[data-u4-peek]')).toBeNull();
+  });
 });
+

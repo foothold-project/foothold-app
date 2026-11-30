@@ -1642,6 +1642,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^목표점으로 가는 중 · 남은 ([\d.]+) m$/, (m) => `Going to the goal · ${m[1]} m left`],   // W119
+  [/^목표점 (\d+)\/(\d+) · 남은 ([\d.]+) m$/, (m) => `Goal ${m[1]}/${m[2]} · ${m[3]} m left`],   // W119 판 1.2 여러 점
+  [/^목표점 (\d+)\/(\d+)$/, (m) => `Goal ${m[1]}/${m[2]}`],
   // W108 임무 넘기기(screens/u4/handover.tsx)
   [/^(.+) 에게 넘기기$/, (m) => `Hand over to ${m[1]}`],
   [/^넘기면 (.+) [은는] 충전 자리로 갑니다$/, (m) => `After handing over, ${m[1]} goes to the charger`],
