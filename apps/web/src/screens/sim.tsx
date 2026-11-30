@@ -168,7 +168,7 @@ function SimView({ admin }: { admin: boolean }) {
 function SimQuad({ fm, hasMap, mine }: { fm: FloorMap; hasMap: boolean; mine: boolean }) {
   const pts = useFeed('lidar', false), again = relink('rgb') || relink('external') || needsRelink(pts);   // lidar 받기는 Cloud3D 칸이 — 여기선 상태만 읽음(숨긴 칸이면 구독 해지)
   const tiles: QTile[] = [
-    { id: 'rgb', label: 'RGB · 시뮬 카메라', body: () => <Video ch="rgb" /> },
+    { id: 'rgb', label: '시뮬 카메라', body: () => <Video ch="rgb" /> },
     { id: 'external', label: '외부 카메라', body: () => <Video ch="external" /> },
     { id: 'map', label: '지도', body: (z) => hasMap ? <div data-sim-mapbox><SimMap m={fm} big={z === 'big'} /></div> : <QEmpty text="이 월드에는 지도가 없습니다" /> },
     { id: 'lidar', label: '3D 점군 · L1 센서 기준 1스캔', body: (z) => <Cloud3D small={z === 'thumb'} big={z === 'big'} /> },

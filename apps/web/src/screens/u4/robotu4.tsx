@@ -353,11 +353,11 @@ export const VIEW_ONLY = '보기만 하는 로봇이라 영상을 받지 않습�
 export const FIELD_LATER = '현장 승인 뒤 보임';
 /** 조종권 없이 걷기 모드 칸을 누름: 창을 열지 않고 까닭 한 줄(검토 21:25 · noGait 과 같은 꼴) */
 export const MODE_NEED_DRIVE = '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.';
-const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => <div className="dv-video" role="img" aria-label={ch === 'rgb' ? '카메라' : '뎁스 카메라'} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
+const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => <div className="dv-video" role="img" aria-label={ch === 'rgb' ? '카메라' : '깊이 카메라'} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
   <span style={{ padding: 12, textAlign: 'center' }}>{`${NO_SIGNAL[ch]} · ${why}`}</span></div>;
 /** sim = 시뮬 · 데모(r.sim): 서버가 깊이를 보내지 않아 받기 칸 대신 이름 붙은 빈칸(D7 · 소켓도 열지 않음 — drivemedia SIM_CH) · see = 조종 관문 없이 보기(s20) */
 const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
-  : sim && simMedia.on ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth data-u4-depth-none><span style={{ padding: 12, textAlign: 'center' }}>{SIM_DEPTH_NONE}</span></div>
+  : sim && simMedia.on ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth data-u4-depth-none><span style={{ padding: 12, textAlign: 'center' }}>{SIM_DEPTH_NONE}</span></div>
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
 const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : see ? `${NO_SIGNAL.lidar} · ${FIELD_LATER}` : `${NO_SIGNAL.lidar} · ${VIEW_ONLY}`} bare compact={compact} />;

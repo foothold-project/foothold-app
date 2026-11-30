@@ -233,7 +233,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(box.textContent).not.toMatch(/media\/1/);
     expect(plain(BAD_WELCOME)).not.toMatch(/media/);
     expect(plain('받은 자료가 media/1 약속과 달라 연결을 닫았습니다')).toBe('받은 자료가 약속과 달라 연결을 닫았습니다');
-    expect(plain('RGB 카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(plain('카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('카메라가 꺼져 있습니다');
     expect(plain('영상 연결 권한(10초·1회)이 끝났습니다')).toBe('영상 연결 권한(10초·1회)이 끝났습니다');
   });
 
@@ -419,7 +419,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(view('lidar').textContent).toBe('라이다 신호 없음 · 로봇에서 영상을 받지 못하고 있습니다');
     expect(box.textContent).not.toMatch(/Media|ROS|reader|unavailable/);
     expect(say('Media ROS reader unavailable')).toBe('로봇에서 영상을 받지 못하고 있습니다');
-    expect(say('RGB 카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(say('카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('카메라가 꺼져 있습니다');
     expect(say('받은 자료가 media/1 약속과 달라 연결을 닫았습니다')).toBe('받은 자료가 약속과 달라 연결을 닫았습니다');
   });
 
@@ -459,7 +459,7 @@ describe('실기 직결 조종 화면 배치', () => {
     for (const t of ['수신기 E_TIMEOUT', '(decoder offline)', 'decoder offline', '영상 수신기 오프라인 [decoder]', '카메라 오류: E504']) expect(say(t)).toBe('로봇에서 영상을 받지 못하고 있습니다');
     expect(say('JPEG decoder (Pillow) is unavailable')).toBe('로봇에서 영상을 받지 못하고 있습니다');
     expect(say(reasonText('JPEG decoder (Pillow) is unavailable'))).toBe('로봇 쪽 JPEG 해독기가 없어 영상을 보낼 수 없습니다');   // 알려진 것 = 쉬운 한국어
-    expect(say(reasonText('RGB source is disabled'))).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(say(reasonText('RGB source is disabled'))).toBe('카메라가 꺼져 있습니다');
     expect(why({ state: 'expired', why: '영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요' } as Feed, 'rgb')).toBe('영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요');   // 앱 자체 글은 why 가 say 를 거치지 않는다(RV-456 2)
     expect(say('')).toBe('');
   });

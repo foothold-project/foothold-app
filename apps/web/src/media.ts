@@ -28,7 +28,7 @@ type Binding = Pick<PhoneMediaWelcome, 'robot' | 'epoch' | 'episode_id'>;
 /** 에이전트 reason(영문 고정 문구) → 화면 문구 */
 const WHY: Record<string, string> = {
   'External camera source is not connected': '외부 카메라 연결 전 · 시뮬 외부 카메라 소스가 아직 연결되지 않았습니다',
-  'RGB source is disabled': 'RGB 카메라가 꺼져 있습니다',
+  'RGB source is disabled': '카메라가 꺼져 있습니다',
   'JPEG decoder (Pillow) is unavailable': '로봇 쪽 JPEG 해독기가 없어 영상을 보낼 수 없습니다',
   'Media binding or worker is unavailable': '로봇 영상 처리가 준비되지 않았습니다',
   'No fresh source sample within 1 second': '1초 넘게 새 자료가 없습니다',
