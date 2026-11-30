@@ -336,15 +336,15 @@ describe('상세 서랍 = GET /robots/{id}', () => {
 
 describe('설정 › 로봇(총괄 — 시뮬 이름만, ROBOT-PAIRING: 실기 등록·토큰 없음)', () => {
   const SIM = robot('s-1', '시뮬 실험', KIM, { simulation: true });
-  /** 시안 u9 설정의 «로봇» 묶음(지금 판 칸 .u9-legacy)을 연다. 시뮬 로봇 칸은 그 안 section[aria-label=로봇] */
+  /** 시안 u9 설정의 «로봇» 묶음을 연다. 시뮬 로봇 칸은 section[aria-label=로봇](W54: 옛 칸 .u9-legacy 대신 u9 판 .pane 안 · 셀렉터만 바꿈) */
   const robotPage = () => click($('#nav-robot'));
-  const sims = () => $('.u9-legacy section[aria-label="로봇"]')!;
+  const sims = () => $('.proto.u9 section[aria-label="로봇"]')!;
   const pickRobot = (name: string) => click([...sims().querySelectorAll('li button')].find((b) => b.textContent!.includes(name)));
   it('운영 관리자에게는 없음(권한 없는 기능 숨김)', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/settings');
     await robotPage();
-    expect($('.u9-legacy section[aria-label="로봇"]')).toBeNull();
+    expect($('.proto.u9 section[aria-label="로봇"]')).toBeNull();
   });
   it('총괄: 시뮬 로봇만 목록, 실기 등록·토큰·지우기·담당 단추 없음 + 실기는 운영 관리자가 연결한다는 안내', async () => {
     // D23: 데모 로봇(simulation=true · demo=true)은 시뮬 목록에 섞이지 않음(종류 판정 fleetKind 하나)

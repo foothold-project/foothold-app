@@ -348,7 +348,8 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
 
 describe('임시 비밀번호 다시 발급(서버 단위 4 · 배포 전)', () => {
   const FAKE = 'fake-temp-0000';   // 시험용 가짜 글(실제 비밀번호 아님)
-  const UU = (id: string, name: string, role: string) => ({ id, username: id, display_name: name, role, locked: id === 'u-b', robot_ids: [], created_at: '2026-11-01T00:00:00Z' });
+  // W54: 잠긴 계정은 사용자 표에서 숨김 → 다시 발급 대상 u-b 는 잠기지 않은 계정(창 안 「잠긴 계정은 잠긴 채로」 글은 그대로 본다)
+  const UU = (id: string, name: string, role: string) => ({ id, username: id, display_name: name, role, locked: false, robot_ids: [], created_at: '2026-11-01T00:00:00Z' });
   let rep: Rep = { status: 204 };
   function serveUsers() {
     calls = [];

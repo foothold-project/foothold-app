@@ -6,7 +6,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
-import { NO, SettingsU9, netCheck, when, type Page } from '../screens/settingsu9';
+import { INPUT_NO_SERVER, INPUT_OFF_REFUSED, INPUT_ON_KEY, INPUT_STOP_LINE, NO, SettingsU9, netCheck, when, type Page } from '../screens/settingsu9';
+import { en } from '../lang';
 import { Settings } from '../screens/settings';
 import uiCss from '../proto/ui.css?raw';
 import { setStage } from '../stage';
@@ -42,13 +43,16 @@ const pane = (l: string) => $(`[aria-label="${l}"]`);
 const texts = (s: string, from: ParentNode = box) => [...from.querySelectorAll(s)].map((e) => e.textContent);
 const click = async (el: Element) => { await act(async () => { (el as HTMLElement).click(); }); await flush(); };
 
-it('shows the editable bilingual voice reference under 화면과 조작 and links to it from 조작', async () => {
+// W54(팀장 11:32): 왼쪽 「음성 명령」 항목은 없고, 조작 › 음성 카드 머리 줄의 「음성 명령」 단추로 들어간다(그동안 왼쪽은 조작이 고른 상태)
+it('opens the bilingual voice reference from the 조작 voice card (no left-panel item)', async () => {
   serve({});
   await open(OP, 'controls');
-  const heading = [...box.querySelectorAll('.nav h5')].find((item) => item.textContent === '화면과 조작');
-  expect(heading?.parentElement?.querySelector('#nav-voice')?.textContent ?? '').toContain('음성 명령');
+  expect(box.querySelector('#nav-voice')).toBeNull();
+  expect(texts('.nav .ni')).not.toContain('음성 명령');
+  expect(pane('음성').querySelector('.ph [data-open-voice-guide]')).not.toBeNull();   // 단추 자리 = 머리 줄(다른 카드와 같게)
   await click($('button[data-open-voice-guide]'));
-  expect($('#nav-voice').getAttribute('aria-selected')).toBe('true');
+  expect($('.proto.u9').getAttribute('data-u9')).toBe('voice');
+  expect($('#nav-controls').getAttribute('aria-selected')).toBe('true');
   const guide = $('[data-voice-guide]');
   expect(guide.querySelector('[lang=ko]')?.textContent).toContain('헤이 풋홀드');
   expect(guide.querySelector('[lang=en]')?.textContent).toContain('Hey Foothold');
@@ -277,12 +281,28 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
 });
 
 describe('시안 그림이 없는 묶음', () => {
-  it('로봇 · 안전 · 기록과 클립 · 시스템은 지금 앱 판 칸을 시안 칸 안에 그린다(값 고치기를 잃지 않음)', async () => {
-    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 } }, 'GET /robots': list([]), 'GET /events': list([]) });
+  // W54(팀장 11:32 「새 앱에 맞춰 다시」): 로봇 · 안전 · 기록과 클립은 옛 폼(lv-card · fh-field · .btn) 없이 u9 판(.pane · .ph · .rw · .inp · .sw · .btnp)
+  const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30, real_max_vx: 1.5, real_no_fast_server_drive: false, clip_retention_days: 30 };
+  for (const page of ['robot', 'safety', 'clip'] as const) it(`${page}: 옛 설정 부품 없이 u9 판 · 값 칸은 .rw 줄 안 · 저장은 머리 줄 .btnp`, async () => {
+    serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
+    await open(ADMIN, page);
+    expect(box.querySelector('.u9-legacy, .lv-card, .fh-field, .fh-form, .st-card, .proto.u9 .btn')).toBeNull();
+    const inputs = [...box.querySelectorAll<HTMLInputElement>('.proto.u9 > .pane input[name]')];
+    expect(inputs.length).toBeGreaterThan(0);
+    for (const i of inputs) expect(i.closest('.rw'), i.name).not.toBeNull();
+    for (const b of [...box.querySelectorAll('.proto.u9 button[type="submit"]')]) { expect(b.classList.contains('btnp')).toBe(true); expect(b.closest('.ph')).not.toBeNull(); }
+    for (const sw of box.querySelectorAll('.proto.u9 input[role="switch"]')) expect(sw.nextElementSibling?.classList.contains('sw')).toBe(true);
+  });
+  it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 아직 지금 앱 판', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');
-    expect(box.querySelector('.u9-legacy [aria-label="조직 기준값"]')).not.toBeNull();
-    expect(box.querySelector('.u9-legacy [aria-label="조종권·연결"]')).not.toBeNull();
-    expect(box.querySelector('.u9-legacy [role="tablist"]')).toBeNull();
+    expect(pane('조종권과 기준값').querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
+    expect(pane('조종권과 기준값').querySelector('[aria-label="조종권·연결"]')).not.toBeNull();
+    expect(pane('시뮬 값').querySelector('[aria-label="시뮬 속도 상한"]')).not.toBeNull();
+    expect(box.querySelector('[role="tablist"]:not(.nav)')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove();
+    serve({}); await open(ADMIN, 'system');
+    expect(box.querySelector('.u9-legacy')).not.toBeNull();
   });
 });
 
@@ -539,5 +559,50 @@ describe('W26 알림 예시 카드 · 음성 누르는 동안 듣기', () => {
     expect(stop).toHaveBeenCalled(); expect(close).toHaveBeenCalled();
     expect(ptt().getAttribute('aria-pressed')).toBe('false');
     expect(calls.some((c) => c.url.pathname.includes('/voice'))).toBe(false);   // 로봇에 보내지 않음
+  });
+});
+
+// W54(팀장 11:43 · app-lx 11:48): 조작 카드마다 「이 입력 끄기」. 서버 칸 이름이 아직 없어 잠근 채 + 까닭, 정지는 늘 먹는다는 한 줄
+describe('조작 · 이 입력 끄기', () => {
+  it('키보드 · 조이스틱 · 모바일 세 카드: 머리 줄 스위치(잠금 · 꺼짐 아님) · 카드마다 정지 한 줄 + 서버 칸 없음 · 누르면 아무것도 보내지 않음', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 20 } } });
+    await open(ADMIN, 'controls');
+    const sws = [...box.querySelectorAll<HTMLElement>('[data-u9-input-off]')];
+    expect(sws.map((s) => s.dataset.u9InputOff)).toEqual(['keyboard', 'joystick', 'touch']);
+    for (const s of sws) {
+      expect([s.getAttribute('role'), s.getAttribute('aria-checked'), s.getAttribute('aria-disabled'), s.getAttribute('aria-label')]).toEqual(['switch', 'false', 'true', '이 입력 끄기']);
+      expect(s.classList.contains('lock')).toBe(true);
+      expect(s.closest('.ph')).not.toBeNull();
+      await click(s);
+    }
+    expect(calls.filter((c) => c.method === 'PATCH')).toEqual([]);
+    expect(texts('[data-u9-input-line]')).toEqual(Array(3).fill(`${INPUT_STOP_LINE} · ${INPUT_NO_SERVER}`));
+    expect(en(INPUT_STOP_LINE)).toBe('Stop (STOP · Space) always works, even for an input that is off');
+    expect(en(INPUT_NO_SERVER)).toBe('The server has no field to save this yet');
+    expect(en('이 입력 끄기')).toBe('Turn this input off');
+    expect(en(INPUT_OFF_REFUSED)).toBe('This input is turned off in Settings · Stop always works');
+  });
+  it('서버 칸 이름을 한 곳(INPUT_ON_KEY)에 채우면 열림: 값 true = 받음(스위치 꺼짐) · 누르면 PATCH {칸: false} · 운영자는 잠금', async () => {
+    INPUT_ON_KEY.keyboard = 'keyboard_input_on';
+    try {
+      const org = { battery_low_pct: 20, keyboard_input_on: true };
+      serve({ 'GET /org/settings': { status: 200, body: org }, 'PATCH /org/settings': (_u: URL, init?: RequestInit) => ({ status: 200, body: { ...org, ...JSON.parse(String(init!.body)) } }) });
+      await open(ADMIN, 'controls');
+      const kb = () => $('[data-u9-input-off="keyboard"]');
+      expect([kb().getAttribute('aria-checked'), kb().getAttribute('aria-disabled')]).toEqual(['false', null]);
+      await click(kb());
+      expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ keyboard_input_on: false }]);
+      expect(kb().getAttribute('aria-checked')).toBe('true');
+      expect($('[data-u9-input-line="keyboard"]').textContent).toBe(INPUT_STOP_LINE);
+      expect($('[data-u9-input-off="joystick"]').getAttribute('aria-disabled')).toBe('true');   // 아직 칸 없는 쪽은 그대로 잠금
+      act(() => root?.unmount()); root = null; box.remove();
+      serve({ 'GET /org/settings': { status: 200, body: org } }); await open(OP, 'controls');
+      expect(kb().getAttribute('aria-disabled')).toBe('true');
+      expect($('[data-u9-input-line="keyboard"]').textContent).toBe(`${INPUT_STOP_LINE} · 총괄만 바꿀 수 있습니다`);
+    } finally { INPUT_ON_KEY.keyboard = null; }
+  });
+  it('사용자 표 잠긴 계정 숨김 글 영어', () => {
+    expect(en('잠긴 계정 5 개 숨김')).toBe('5 locked accounts hidden');
+    expect(en('잠긴 계정 1 개 숨김')).toBe('1 locked account hidden');
   });
 });
