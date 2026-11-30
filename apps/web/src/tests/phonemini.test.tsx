@@ -79,10 +79,13 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
     expect(driveSrc).toMatch(/r\.sim && !r\.demo && <span className="u1-simk" title="시뮬" aria-hidden="true">/);
     expect(driveSrc).toContain('title={chipNow.text}>{chipNow.text}</span>');
     expect(u1AppCss).toContain('.u1d .u1-simk{display:none}\n@media (orientation:portrait){\n');   // 가로 · PC 는 아이콘 없음 · 여러 줄 꼴
-    expect(u1AppCss).toContain('.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;');
-    expect(u1AppCss).toContain('.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;');
+    expect(u1AppCss).toContain('.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;align-content:flex-start;row-gap:16px;overflow:hidden}');   // 둘째 줄(넘어간 %)이 칸 밖에서 시작(GATE 3c950807)
+    expect(u1AppCss).toContain('.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:5px;row-gap:16px;');
     expect(u1AppCss).toMatch(/@media \(orientation:portrait\) and \(max-width:389px\)\{\n\.u1d \.u1-chip\{gap:4px!important\}\n\.u1d \.u1-chip>svg\.ic\{display:none\}\n\}/);
     expect(u1AppCss).not.toMatch(/\.u1-chip[^{]*\.(tag|bat|u1-st)[^{]*\{[^}]*display:none/);   // 빼는 것은 화면에서만(display:none 이면 읽기 프로그램에서도 사라짐)
+  });
+  it('W37 · W36 낮은 가로 폰 정지 잠금: 모드 칸 접고 Damping 은 정지 왼쪽(조종 끝내기 · 돌려주기를 덮지 않게) · 여러 줄 꼴', () => {
+    expect(u1AppCss).toMatch(/@media \(max-height:409px\)\{\n\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px \+ env\(safe-area-inset-right,0px\)\)!important;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)!important\}\n\}/);
   });
   it('PC 로봇 탭 까닭 줄: 화면 글 11px 이상(무대 배율 --stage-s) · 한 줄 … · 큰 보기 두 줄 그대로', () => {
     expect(appSrc).toContain("['--stage-s' as string]: stage.s.toFixed(4)");

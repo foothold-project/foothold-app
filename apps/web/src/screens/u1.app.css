@@ -61,6 +61,13 @@
 .u1d .u1-mode[aria-expanded="true"]{border-color:#18a07e}
 /* 낮은 화면(높이 380 이하 · 가로 폰): 오른쪽 열이 말하기 · STOP 을 덮지 않게 걷기 모드 칸을 접는다(아래 줄 「정책」 시트로 그대로 열림 · 56 + 44 + 8 + 44 = 152 < 320 - 94 - 44) */
 @media (max-height:380px){.u1d .u1-col .u1-mode{display:none}}
+/* 낮은 가로 폰의 정지 잠금(W37 사진 844×390 · W36): 오른쪽 열(위 56 · 모드 54 + 보기 + 조종 끝내기 + 돌려주기 = 아래끝 266)이 Damping(190~246) · 다시 시작(254~302)에 깔려
+   「조종 끝내기」 · 「돌려주기」 를 누를 수 없던 것. 조종을 끝내는 길은 늘 열려 있어야 한다(팀장 원문 351 Space 정지 · 355~356 회수 뒤 다시 넘기기).
+   높이 410 미만에서 정지 잠금 중이면 모드 칸을 접고(높이 380 이하와 같은 규칙 · 「정책」 시트로 그대로 열림) Damping 은 정지 왼쪽 틈 8 로(시안 밖 자리 · 잠금 중엔 손잡이 · 동작 줄이 숨어 빈자리). 다시 시작 · 정지는 시안 자리 그대로 */
+@media (max-height:409px){
+.u1d[data-stop-held] .u1-col .u1-mode{display:none}
+.u1d .u1-damp{right:calc(12px + 92px + 8px + env(safe-area-inset-right,0px))!important;bottom:calc(12px + env(safe-area-inset-bottom,0px))!important}
+}
 /* 보기 셋(시안 「지도로」 칸 자리 · 시안 첫 줄 결로 셋을 한 줄): 고른 것은 초록 */
 .u1d .u1-views{position:relative;height:44px;border-radius:14px;padding:0 3px;justify-content:space-between}
 .u1d .u1-views button{flex:1;height:36px;border-radius:10px;font-size:11px;font-weight:700;text-align:center}
@@ -224,6 +231,7 @@
    세로 360 은 칩 최대 178px 라 이름(K-04 35 · Go2 X 43)과 배터리 % · 상태 글 · 시뮬 표가 다 안 들어감(이름 27px).
    · 시뮬 표: 글 칩 대신 로봇 아이콘 오른쪽 위 작은 아이콘(.u1-simk · 폭 0). 글은 화면 밖으로 숨겨 읽기 프로그램 이름에 남김
    · 배터리 · 상태: 바탕 폭 0 · 남는 폭만 받음(배터리 몫 1000 : 상태 1 · 둘 다 제 글 폭까지). 자리가 모자라면 글이 둘째 줄로 넘어가 잘려 아이콘(배터리 칸 · 상태 색 점)만 보임.
+     둘째 줄 위끝은 첫 줄 높이(점만이면 12 · 배터리 칸만이면 약 14) + 줄 틈 16 이라 늘 칸(16) 밖: 줄 틈이 없으면 첫 줄이 16 보다 낮아 넘어간 글 윗부분이 점 아래 2px 보이던 것(GATE 3c950807).
      넘어간 글은 지우지 않아 버튼 이름(읽기 프로그램)에 그대로 · 상태는 title 에도. 이름만 줄어들 수 있어(바탕 폭 auto) 긴 이름만 줄임표.
    가로 · PC 는 위 규칙 그대로(시안 9px · 글) */
 .u1d .u1-simk{display:none}
@@ -231,10 +239,10 @@
 .u1d .u1-chip .tag{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .u1d .u1-simk{display:flex;position:absolute;right:-5px;top:-5px;width:15px;height:15px;border-radius:50%;background:#fff;color:#0e7f63;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.35)}
 .u1d .u1-simk .ic{stroke-width:2.6}
-.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;align-content:flex-start;overflow:hidden}
+.u1d .u1-chip .bat{flex:1000 1 0;min-width:30px;max-width:max-content;height:16px;flex-wrap:wrap;align-content:flex-start;row-gap:16px;overflow:hidden}
 .u1d .u1-chip .bat>*{flex:none;height:16px;display:inline-flex;align-items:center;white-space:nowrap}
 .u1d .u1-chip .bat>i{height:11px;margin-top:2.5px}
-.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:5px;line-height:16px;overflow:hidden;text-overflow:clip}
+.u1d .u1-chip .u1-st:not([data-keep]){flex:1 1 0;min-width:8px;max-width:max-content;height:16px;display:flex;flex-wrap:wrap;align-content:flex-start;column-gap:5px;row-gap:16px;line-height:16px;overflow:hidden;text-overflow:clip}
 .u1d .u1-chip .u1-st:not([data-keep])::before{content:"";flex:none;width:8px;height:8px;margin-top:4px;border-radius:50%;background:currentColor}
 .u1d .u1-chip:has(.u1-st[data-keep]) .bat{display:flex;position:absolute;width:1px;height:1px;min-width:0;overflow:hidden;clip:rect(0 0 0 0)}
 }
