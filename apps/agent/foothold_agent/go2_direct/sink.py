@@ -65,12 +65,16 @@ def server_velocity(value):
 GOAL_VX_MAX, GOAL_WZ_MAX = 1.5, .5   # 손 조종 표의 앞 최댓값 · 회전 낮은 값 안
 
 
-def goal_velocity(value):
-    """목표점 칸 검사: vx 0..1.5 · vy 0 · wz ±.5, 유한한 수만. 밖이면 ValueError."""
+def goal_velocity(value, limits=None):
+    """목표점 칸 검사: vx 0..1.5 · vy 0 · wz ±.5, 유한한 수만. limits (설정으로 좁힌 Limits) 가 있으면 그 안도
+    (손 조종 서버 길과 같은 값). 밖이면 ValueError."""
     if (not isinstance(value, (list, tuple)) or len(value) != 3 or
             not all(type(x) in (int, float) and math.isfinite(x) for x in value) or
             not (0 <= value[0] <= GOAL_VX_MAX and value[1] == 0 and -GOAL_WZ_MAX <= value[2] <= GOAL_WZ_MAX)):
         raise ValueError('outside goal output box')
+    if limits is not None and not (limits.vx[0] <= value[0] <= limits.vx[1]
+                                   and limits.wz[0] <= value[2] <= limits.wz[1]):
+        raise ValueError('goal output exceeds local limit')
     return tuple(float(x) for x in value)
 
 
@@ -716,7 +720,7 @@ class Go2Sink:
                 raise ValueError('unsupported motion kind')
             try:
                 if source == 'server' and goal:
-                    velocity = goal_velocity(command.velocity)  # 목표점 칸: 상자 한도 (손 조종 표 아님)
+                    velocity = goal_velocity(command.velocity, self.limits)  # 목표점 칸: 상자 한도 · 설정 한도
                 elif source == 'server':
                     velocity = server_velocity(command.velocity)
                     if not self.limits.wz[0] <= velocity[2] <= self.limits.wz[1]:

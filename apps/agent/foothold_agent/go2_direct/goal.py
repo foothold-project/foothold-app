@@ -32,11 +32,16 @@ MIN_CONFIDENCE = .5         # mapping/reloc_scan.MIN_CONFIDENCE 와 같은 값 (
 FREE_GRAY = 250             # 승인 지도 PNG: 이 값 이상만 빈칸 (map_files: ROS 지도 254 빈칸 · 205 모름 · 0 벽)
 
 
-def clip(velocity):
+def clip(velocity, limits=None):
     """mai 01:31 결정 (가): 예전 runner 의 비례 속도를 그대로 두고 목표점 칸 상자 (sink.goal_velocity: 앞 0..1.5 ·
     회전 ±.5) 로 자르기만. 손 조종 표 (SERVER_ALLOWED) 는 쓰지 않고 바꾸지도 않는다."""
-    vx, _, wz = velocity
-    return (min(FORWARD, max(0., float(vx))), 0., max(-TURN, min(TURN, float(wz))))
+    vx, _, wz = (float(v) for v in velocity)
+    if not (math.isfinite(vx) and math.isfinite(wz)):
+        raise ValueError('non-finite goal velocity')  # min · max 가 NaN 을 상자 안 값으로 바꾸지 않게 (리뷰 C1)
+    top, low, high = FORWARD, -TURN, TURN
+    if limits is not None:  # 설정으로 좁힌 Limits (손 조종 서버 길과 같은 값)
+        top, low, high = min(top, limits.vx[1]), max(low, limits.wz[0]), min(high, limits.wz[1])
+    return (min(top, max(0., vx)), 0., max(low, min(high, wz)))
 
 
 def odom_pose(snapshot):
@@ -101,8 +106,9 @@ class OnboardLocator:
 class RealGoal:
     """DriveSession 이 서버 goal · goal.cancel 을 넘기고, 서버 루프 (.02 s) 마다 spin() 의 축을 Core 입력으로 넣는다."""
 
-    def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None):
+    def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None, limits=None):
         self.session, self.telemetry, self.policy, self.now = session, telemetry, policy, now
+        self.limits = limits  # () -> sink.Limits: 설정으로 좁힌 한도
         self.locator = locator
         self.planner = planner
         self.goal = None
@@ -193,7 +199,8 @@ class RealGoal:
     def fail(self, reason):
         """출력 관문이 버린 목표 (BAD_GOAL_OUTPUT: 상자 밖 · NaN). 잠그지 않는다."""
         if self.goal is not None:
-            self._end('failed', reason)
+            return self._end('failed', reason)
+        return Z
 
     def cancel(self, reason, goal_id=None):
         if self.goal is None or (goal_id is not None and goal_id != self.goal['id']):
@@ -241,6 +248,10 @@ class RealGoal:
         if g['first']:
             g['first'] = False
             return Z  # 손 뗌 한 번 (Core: 무효화 뒤 새 0) 다음 걸음부터 움직인다
+        # 리뷰 C1: runner 식은 min · max 로 NaN · inf 를 상자 안 값으로 바꿀 수 있다. 들어가는 값과 나오는 값을 모두 본다
+        ahead = [c for p in follower.points[follower.index:] for c in p if c is not None]
+        if not all(math.isfinite(v) for v in tuple(pose) + tuple(ahead)):
+            return self.fail('BAD_GOAL_OUTPUT')
         out = follower.tick(pose, math.inf, POLICY_DT)
         if out[0] == 'done':
             if out[1] == 'ARRIVED':
@@ -259,7 +270,10 @@ class RealGoal:
         elif self.now() - g['remaining_at'] >= REMAINING_EVERY_S:
             g['remaining_at'] = self.now()
             self._state(g['id'], 'moving', None, g['policy'], remaining=follower.remaining(pose))
-        return clip(out[1])  # mai 01:31 (가): 예전 비례 식 그대로, 목표점 칸 상자 한도로 자르기만
+        try:  # mai 01:31 (가): 예전 비례 식 그대로, 목표점 칸 상자 · 설정 한도로 자르기만
+            return clip(out[1], self.limits() if self.limits is not None else None)
+        except ValueError:
+            return self.fail('BAD_GOAL_OUTPUT')
 
     # ---- 안쪽 ----
     def _leg(self, grid, a, b):

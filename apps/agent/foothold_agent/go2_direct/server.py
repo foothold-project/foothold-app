@@ -5,6 +5,7 @@ import logging
 
 from foothold_agent.link.client import Client
 from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
+from foothold_agent.safety.core import DEAD
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -48,10 +49,12 @@ class DriveSession(Session):
     def _goal_release(self):
         """목표가 바깥에서 끝났을 때 (화면 취소 · 조종권 바뀜): 남은 목표 입력을 바로 0 으로 (잠그지 않음)."""
         if self.goal_intent and self.lease_confirmed and self.holder_type == 'USER':
-            self._goal_input((0., 0., 0.))
+            self._command_input((0., 0., 0.))  # 0 은 두 표에 다 있다. 손 조종 표로 넣어 목표 칸을 푼다 (goal_intent False)
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
+        if self.goal is not None:
+            self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
         return self.shutdown()
 
@@ -65,12 +68,34 @@ class DriveSession(Session):
             effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
         return effects
 
+    @property
+    def remote_held(self):
+        """리모컨을 쥔 중: sink._remote_active 와 같은 RemoteActivity 관측 (부수 효과 없이 읽기만)."""
+        remote = getattr(self.feedback, 'remote', None)
+        return remote is not None and remote.snapshot()[0] is True
+
     def goal_tick(self):
         """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""
+        if self.goal is not None and self.goal.active and self.remote_held:
+            # 리모컨이 잡으면 Core 입력이 지워져 (movement_gate) 아래 입력 끊김 갈래보다 먼저 REMOTE 로 끝낸다
+            self.goal.cancel('REMOTE')
+            self._goal_release()
+            return self._finish()
+        if self.goal is not None and self.goal.active and (
+                not self.connected
+                # 서버 침묵 3 초. link_lost 는 Session._advance 가 같은 조건으로만 세우고 frame 이 오면 지우므로 따로 보지 않는다
+                or (self.last_server is not None and self.now() - self.last_server >= LINK_TIMEOUT)
+                or (self.goal_intent and not self.core.latch and self.now() - self.core.intent_t > DEAD)):
+            # mai 01:59 (C2): 서버 연결이나 목표 입력 (Core deadman) 이 끊기면 그 목표를 끝내고 선다.
+            # 잠그지 않고 조종권 그대로, 다시 이어져도 스스로 가지 않는다 (남은 점도 모두 지움, 사람이 새로 찍음)
+            self.goal.fail('LINK_LOST')
+            self._goal_release()
+            return self._finish()
         axes = self.goal.spin() if self.goal is not None else None
+        limits = self.goal.limits() if self.goal is not None and self.goal.limits is not None else None
         if axes is not None:
             try:
-                goal_velocity(axes)
+                goal_velocity(axes, limits)
             except ValueError:
                 # mai 01:36: 상자 밖 · NaN 은 잠금이 아니다. 그 목표만 버리고 0 으로 선다 (Core · sink 에 닿지 않음, 조종권 그대로)
                 self.goal.fail('BAD_GOAL_OUTPUT')
@@ -78,15 +103,12 @@ class DriveSession(Session):
         if axes is not None and self.lease_confirmed and self.holder_type == 'USER':
             neutral = axes == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()
             if self.movement_gate is None or not self.movement_gate(neutral=neutral):
-                if any(axes) and self.core.need_neutral and self.core.controller == self.lease_id:
-                    axes = (0., 0., 0.)  # 끊김 (deadman) 뒤: 목표 시작 때처럼 0 한 번 다음 걸음부터 (손 뗌 관문 그대로)
                 self._goal_input(axes)
         return self._finish()
 
     def shutdown(self):
         if self.goal is not None:
-            self.goal.cancel('LEASE_LOST')
-            self.goal.outgoing = []
+            self.goal.cancel('LEASE_LOST')  # 끝난 상태는 버리지 않는다: 다시 이어지면 _finish 가 화면으로 보낸다
         if self.posture_sink is not None:
             self.posture_sink.cancel_posture('DISCONNECTED')
         self.lease_confirmed = False
@@ -329,6 +351,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         from .goal import OnboardLocator, RealGoal
         from .sink import start_active
         session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now, locator=OnboardLocator(session),
+                                limits=lambda: sink.limits,
                                 policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory')
         client = client_factory(session, ServerSink(sink, session), config.link)
         from foothold_agent.mapping.runtime import attach
