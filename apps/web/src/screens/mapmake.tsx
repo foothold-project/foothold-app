@@ -90,6 +90,8 @@ export const CUT = '요청이 끊김 · 다시 누르기';
 /** 누른 동작에 넘길 세션 신호: 이미 거둬진 옛 신호면 넘기지 않는다(보내기 전에 CANCELED 로 조용히 사라지던 길 · W134) */
 export const liveSig = (s?: AbortSignal) => (s?.aborted ? undefined : s);
 export const actFail = (e: ApiFail) => (e.code === 'STALE' ? STALE_TEXT : e.code === 'ROBOT_OFFLINE' ? OFF : MAKE_FAIL[e.code] ?? e.message);
+/** 스캔 화면 섬 한 줄(W135 · mai 04:30): 로봇 연결 안 됨은 짧게 · 답을 못 받은 요청(끊김 · 시간 초과 · 거둠)은 「요청이 끊김 · 다시 누르기」 */
+export const scanFail = (e: ApiFail) => (e.code === 'ROBOT_OFFLINE' ? '로봇 연결 안 됨' : e.status === 0 && e.code !== 'BAD_BODY' ? CUT : actFail(e));
 /** SAVED 알림 글 — 시뮬 지형은 저장 뒤 따로 만든다(terrain_status) */
 const savedText = (p: MappingProgress) => (p.terrain_id || p.terrain_status === 'READY' ? MADE
   : p.terrain_status === 'FAILED' ? '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 만들지 못했습니다.' : '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 이어서 만듭니다.');
@@ -103,6 +105,10 @@ export const LIO_WHY: Record<string, string> = {
 };
 export const GLIM_STAGE: Record<string, string> = { OFF: '꺼짐', STARTING: '켜는 중', RECEIVING: '받는 중', SAVING: '저장 중', UNKNOWN: '상태를 알 수 없습니다' };
 export const BEFORE = '스캔 시작을 누르면 켜집니다';
+/** 조회가 잠깐 실패(끊김 · 5xx) = 마지막 상태 · 단추는 그대로, 섬 한 줄(W135 · mai 04:21) */
+export const POLL_RETRY = '진행 상황 못 받음 · 다시 받는 중';
+/** 취소 성공 = 섬 잠깐(W135 · mai 04:20) */
+export const CANCELED_TEXT = '취소함';
 const LAMP = { ok: 'var(--ok)', warn: 'var(--warn)', bad: 'var(--bad)' } as const;
 type Lamp = keyof typeof LAMP;
 /** 받은 값 검사(RV-519 — 서버·로봇이 보낸 모양을 믿지 않음): 유한수만 · 나이는 0 이상만 · 글은 200자까지 · 객체만 */
@@ -121,7 +127,7 @@ const Line = ({ k, name, lamp, text, more }: { k: string; name: string; lamp: La
 
 /** Point-LIO·GLIM 상태 두 줄. st = 세션 상태(null = 아직 시작 전). 세션 중인데 sources 가 없으면(옛 서버) 그리지 않는다 */
 export function Sources({ st, s }: { st: MappingProgress['status'] | null; s?: MappingSources | null }) {
-  if (!st) return <div data-sources="before"><Line k="point_lio" name="Point-LIO" lamp="warn" text={BEFORE} /><Line k="glim" name="GLIM" lamp="warn" text={BEFORE} /></div>;
+  if (!st) return null;   // 스캔 전 = 글 없음(단계 점 회색만 · W135 mai 04:20)
   if (!s) return null;
   // 한쪽이 없거나 모양이 틀려도(옛·고장 보고) 예외 없이 «기다리는 중» — 초록 «정상»은 신선·위치 유효·이유 없음·나이·위치·Hz 가 모두 맞을 때만
   const pl = obj(obj(s)?.point_lio) ?? {}, g = obj(obj(s)?.glim) ?? {}, code = str(pl.reason_code);
@@ -201,6 +207,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const mine = makers(user, robots, demo);
   const [rid, setRid] = useState(() => (mine.find((r) => r.online && r.owner === user.id) ?? mine.find((r) => r.online) ?? mine[0])?.id ?? ''), robot = mine.find((r) => r.id === rid);
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
+  const [doing, setDoing] = useState('');   // 답을 기다리는 동작(그 단추에 회전 표시 · W135)
   const [msg, setMsg] = useState<Msg>(null), [poll, setPoll] = useState(''), [ask, setAsk] = useState(false), [stale, setStale] = useState(false);
   const inflight = useRef(0);   // 답을 기다리는 동작 수(취소는 저장과 겹칠 수 있음 · 다 끝나야 busy 풀림)
   const [link, setLink] = useState(0), lost = useRef(false);   // 조회가 끊겼다 이어지면 link+1 — 3D 칸을 처음부터 다시 받는다(slammap)
@@ -226,7 +233,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;
-        setPoll(`진행 상황을 받지 못했습니다. ${f.message}`); lost.current = true;
+        setPoll(f.status === 0 || f.status >= 500 ? POLL_RETRY : `진행 상황을 받지 못했습니다. ${f.message}`); lost.current = true;   // 잠깐 실패면 마지막 상태 그대로(prog 안 지움)
         if (f.status === 0 || f.status >= 500) t = setTimeout(go, 1000);   // 4xx(권한 등)는 다시 묻지 않는다
       }
     };
@@ -288,17 +295,17 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   }, [prog, list, approved, post]);
   const act = async (op: 'start' | 'save' | 'cancel' | 'pause' | 'resume') => {
     if (busy && op !== 'cancel') return;   // 취소는 저장 · 시작 답을 기다리는 중에도 보낸다(W134 · 팀장 실기 03:54)
-    inflight.current++; setBusy(true); setMsg(null); setAsk(false);
+    inflight.current++; setBusy(true); setMsg(null); setAsk(false); setDoing(op);
     try {
       const x = await src.slamDo(rid, op, op === 'start' ? { floor_id: floor, source: 'point_lio' } : { session_id: prog!.session_id }, liveSig(cancel));
       if (op === 'start') setStale(false);
-      if (op === 'cancel') { setMsg({ text: '지도 만들기를 취소했습니다.', ok: true }); }
+      if (op === 'cancel') { setMsg({ text: CANCELED_TEXT, ok: true }); }
       setProg(x); setScanning(rid, SCAN_LIVE.has(x.status));
     } catch (e) {
       const f = e as ApiFail;
       if (f.code === 'STALE') setStale(true);
-      setMsg({ text: f.code === 'CANCELED' ? CUT : actFail(f) });   // 거둠도 글 한 줄(로그아웃이면 화면이 이미 내려가 보이지 않음)
-    } finally { if (--inflight.current <= 0) { inflight.current = 0; setBusy(false); } setN((k) => k + 1); }   // 성공·실패 모두 서버 상태를 다시 받는다(409 세션 어긋남 등)
+      setMsg({ text: scanFail(f) });   // 거둠도 글 한 줄(로그아웃이면 화면이 이미 내려가 보이지 않음)
+    } finally { if (--inflight.current <= 0) { inflight.current = 0; setBusy(false); setDoing(''); } setN((k) => k + 1); }   // 성공·실패 모두 서버 상태를 다시 받는다(409 세션 어긋남 등)
   };
 
   const open = !!prog && (OPEN.has(prog.status) || notStarted(prog)), here = open && prog!.floor_id === floor;
@@ -310,6 +317,6 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   const asked = !!p?.times?.save_requested_at, stuck = p?.status === 'FAILED' || p?.status === 'UNKNOWN';
   const rej = p?.last_report_rejection ?? got?.last_report_rejection;
   const postOn = !!saved && (!!post || postWait);   // u7_8 을 후처리 결과로 계속 보임
-  return { src, demo, saved, post, postOn, postWait, retry, postMsg, mine, rid, setRid, robot, prog, setProg, busy, msg, setMsg, poll, ask, setAsk, stale, setStale, link, act, drive, how, madeRef, open, here, elsewhere, p, isStale, got, slow, asked, stuck, rej };
+  return { doing, src, demo, saved, post, postOn, postWait, retry, postMsg, mine, rid, setRid, robot, prog, setProg, busy, msg, setMsg, poll, ask, setAsk, stale, setStale, link, act, drive, how, madeRef, open, here, elsewhere, p, isStale, got, slow, asked, stuck, rej };
 }
 

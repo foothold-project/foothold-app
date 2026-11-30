@@ -80,7 +80,7 @@ const btn = (t: string) => [...box.querySelectorAll('button, [role=button]')].fi
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam')).map((c) => c.path.replace('/robots/r-a/slam', ''));
 const isle = () => $('[data-scan-isle]')?.textContent ?? null;
-const busyNote = () => !!$('[data-make-busy]');
+const busyNote = () => !!$('[data-spin]');   // 기다리는 단추의 회전 표시(W135 · 글 대신)
 const live = () => { const w = FakeWS.last; if (w) { act(() => w.open()); act(() => w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never))); } };
 async function toScan() {
   const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
@@ -122,7 +122,7 @@ describe('W134 PC 스캔 취소 (u7/scan · useMakeMap)', () => {
     await discard();
     expect(posts()).toEqual(['/cancel']);
     expect(calls.find((c) => c.path === '/robots/r-a/slam/cancel')!.body).toEqual({ session_id: SID });
-    expect($('[data-note="msg"]')?.textContent).toBe('지도 만들기를 취소했습니다.');
+    expect(isle()).toBe('취소함');   // 섬 잠깐(W135)
   });
 
   it('(b) 저장 답을 기다리는 중(busy) 「취소」 · 「버리고 취소」 → POST slam/cancel 이 나감', async () => {
@@ -163,7 +163,7 @@ describe('W134 PC 스캔 취소 (u7/scan · useMakeMap)', () => {
     await act(async () => { vi.advanceTimersByTime(20_000); for (let i = 0; i < 20; i++) await Promise.resolve(); });
     vi.useRealTimers(); await flush();
     expect(busyNote()).toBe(false);
-    expect(isle()).toBe('서버가 제시간에 답하지 않았습니다.');
+    expect(isle()).toBe('요청이 끊김 · 다시 누르기');   // 시간 초과도 짧은 말(W135)
   });
 
   it('(c4) 답을 기다리는 중 세션 신호가 거둬짐(CANCELED) · 화면은 남음 → busy 풀림 · 섬 한 줄(조용히 끝나지 않음)', async () => {
