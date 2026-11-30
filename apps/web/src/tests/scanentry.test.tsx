@@ -225,3 +225,10 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect(btn('스캔 시작')).toBeTruthy();
   });
 });
+
+// mai 12:28 · MOB 14:20 사진: 폰 머리줄 더 보기 단추는 「⋯」 기호가 아니라 글 「메뉴」
+import appSrc from '../App.tsx?raw';
+it('폰 머리줄 더 보기 = 「메뉴」 글 · 「⋯」 단추 없음', () => {
+  expect(appSrc).not.toMatch(/>⋯<\/summary>/);
+  expect(appSrc).toMatch(/<summary aria-label="더 보기">메뉴<\/summary>/);
+});
