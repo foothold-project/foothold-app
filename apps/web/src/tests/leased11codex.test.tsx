@@ -209,7 +209,7 @@ describe('총괄은 요청하지 않음(lead 07:28): 남이 쥐면 조종 시작
     pick('Go2-7');
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-u4-drive-why]')?.textContent).toBe('옆 조종권 회수를 누르세요');   // D11 한 규칙(lead 16:00): 까닭 = 다음 할 일
+    expect($('[data-u4-drive-why]')?.textContent).toBe('조종하려면 조종권 회수를 누르세요');   // D11 한 규칙(lead 16:00): 까닭 = 다음 할 일
     click($('[data-u4-drive]')!);
     expect(w.of('lease.request')).toEqual([]);
     expect(w.of('lease.take')).toEqual([]);

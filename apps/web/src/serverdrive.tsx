@@ -560,7 +560,7 @@ function PadButton({ gone, ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { g
 /** inline = 작은 패널에도 조작부를 둔다(지도 만들기 창 — 실시간 지도를 보면서 바로 조종, 11-13) */
 export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; inline?: boolean }) {
   const [full, setFull] = useState<Big | null>(null), dlg = useRef<HTMLDivElement>(null), opener = useRef<HTMLElement | null>(null);
-  const feeds: Record<DriveCh, DriveFeed> = { rgb: useDriveFeed(r.id, 'rgb', true, !!r.sim), lidar: useDriveFeed(r.id, 'lidar', true, !!r.sim), depth: useDriveFeed(r.id, 'depth', full === 'depth', !!r.sim) };   // 뎁스는 고른 동안만 연다
+  const feeds: Record<DriveCh, DriveFeed> = { rgb: useDriveFeed(r.id, 'rgb', true, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', true, !!r.sim, r.demo === true), depth: useDriveFeed(r.id, 'depth', full === 'depth', !!r.sim, r.demo === true) };   // 뎁스는 고른 동안만 연다
   /** 전체화면 닫기는 이것 하나(Esc·작게 보기): 눌린 이동 키를 버리고 바로 0 을 보낸 뒤 닫는다(#214 r1) */
   const fullRef = useRef(full); fullRef.current = full;
   const esc = useRef(() => {});

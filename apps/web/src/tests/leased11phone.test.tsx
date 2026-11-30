@@ -104,7 +104,9 @@ describe('폰 동작 일곱도 화면이 먼저 막음(lead 06:57 · PC 로봇 �
     act(() => { w.recv(leaseA(PARK, 'L1')); push('r7', { posture: { state: 'LYING' } as never }); });
     const by = (n: string) => acts().find((a) => a.dataset.act === n)!;
     expect(by('Sit').title).toBe('엎드린 자세라 일어서기만 할 수 있습니다.');
-    expect(by('StandUp').getAttribute('aria-disabled')).toBeNull();
+    expect(by('StandDown').textContent).toContain('일어서기');   // W44: 엎드림의 일어서기 = L2+A 칸 하나(같은 명령 StandUp 칸은 숨김)
+    expect(by('StandDown').getAttribute('aria-disabled')).toBeNull();
+    expect(acts().some((a) => a.dataset.act === 'StandUp')).toBe(false);
   });
 });
 

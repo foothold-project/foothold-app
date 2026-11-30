@@ -22,6 +22,34 @@ export const LIFT_MAX = 44;
 const tone = (f: TileFacts): keyof typeof ST_COL => (GROUP['경고'](f) ? 'bad' : f.sim ? 'rest' : f.lostNow ? 'link' : f.walk ? 'walk' : 'idle');
 const poseOf = (f: TileFacts) => sitePose((f.x.unknown === 'summary' ? null : rt.get(f.x.id).state?.location) ?? (f.x.unknown === 'summary' ? null : f.x.location));
 
+/** 지도 보기 이름표 자리(화면 px): 고른 로봇 먼저 · 그다음 아래(가까운) 것부터 놓고, 앞서 놓은 칸과 닿으면 위로 민다(LIFT_MAX 까지).
+ *  그래도 닿으면 그 높이에서 옆으로 비킨다(dx · 화면 안) — 이름표끼리 가리지 않음(SCREEN-SPEC R06 · 실서버 live-0953 K-02 를 K-06 이 가림) */
+export function placeTags<T extends { x: number; y: number; hw: number; bh: number; sel?: boolean }>(vis: T[], w: number, gap = 4): (T & { lift: number; dx: number })[] {
+  const order = [...vis].sort((a, b) => Number(!!b.sel) - Number(!!a.sel) || b.y - a.y);
+  const placed: { l: number; r: number; t: number; b: number }[] = [], out: (T & { lift: number; dx: number })[] = [];
+  const hitAt = (L: T, lift: number, dx: number) => { const top = L.y - STEM - lift - L.bh, bot = L.y - STEM - lift, cx = L.x + dx;
+    return placed.find((p) => cx - L.hw < p.r + gap && cx + L.hw > p.l - gap && top < p.b + gap && bot > p.t - gap); };
+  for (const L of order) {
+    let lift = 0, dx = 0, hit = hitAt(L, 0, 0);
+    for (let k = 0; hit && k < 8; k++) {
+      const next = L.y - STEM - (hit.t - gap);
+      if (next > LIFT_MAX) { lift = LIFT_MAX; break; }   // 멀리 당겨 무리가 좁으면 긴 줄이 달림(03:42) → 줄 길이 상한
+      lift = next; hit = hitAt(L, lift, 0);
+    }
+    hit = hitAt(L, lift, 0);
+    if (hit) {   // 위로 다 밀어도 닿음 → 옆으로(오른쪽 · 왼쪽 중 덜 가는 쪽 · 화면 안)
+      const fits = (d: number) => L.x + d - L.hw >= 10 && L.x + d + L.hw <= w - 10;
+      const tries: number[] = [];
+      for (const s of [1, -1]) { let d = 0; for (let k = 0; k < 8; k++) { const h2 = hitAt(L, lift, d); if (!h2) break; d = s > 0 ? h2.r + gap + L.hw - L.x : h2.l - gap - L.hw - L.x; }
+        if (!hitAt(L, lift, d) && fits(d)) tries.push(d); }
+      if (tries.length) dx = tries.sort((a, b) => Math.abs(a) - Math.abs(b))[0];
+    }
+    placed.push({ l: L.x + dx - L.hw, r: L.x + dx + L.hw, t: L.y - STEM - lift - L.bh, b: L.y - STEM - lift });
+    out.push({ ...L, lift, dx });
+  }
+  return out;
+}
+
 /** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),
  *  Nav2 로봇 반경 robot_radius 0.782 m(apps/agent/tools/nav2/nav2_params.yaml) 두 대 몫 = 1.564 → 1.6 m. 이 안이면 두 로봇 몸 둘레가 닿을 수 있다 */
 export const ROUTE_NEAR_M = 1.6;
@@ -320,7 +348,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-      const seen = new Set<string>(), vis: { el: HTMLElement; x: number; y: number; hw: number; bh: number }[] = [];
+      const seen = new Set<string>(), vis: { el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
       for (const f of now.current) {
         const p = poseOf(f), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
         if (!p) { if (el) el.style.display = 'none'; continue; }   // 위치가 없으면 그리지 않음
@@ -336,22 +364,15 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
         v.copy(R.g.position); v.y += R.top + 2; v.project(cam);
         const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
         el.style.display = on ? '' : 'none'; if (!on) continue;
-        const hw = (el.offsetWidth || 120) / 2, bh = (el.offsetHeight || 42) - STEM;
-        vis.push({ el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh });
+        // bh = 이름표 칸(.lb) 높이만. 예전 el 높이 − STEM 은 지난 틀에 늘린 줄기(STEM + lift)까지 넣어 칸을 키워 LIFT_MAX 에 걸리고 겹친 채 남음(실서버 live-0953 K-02 를 K-06 이 가림)
+        const hw = (el.offsetWidth || 120) / 2, bh = el.querySelector<HTMLElement>('.lb')?.offsetHeight || 26;
+        vis.push({ el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh, sel: f.x.id === picked.current });
       }
       for (const [id, R] of robots) if (!seen.has(id)) { over.remove(R.g); robots.delete(id); }
-      vis.sort((a, b) => b.y - a.y);
-      const placed: { l: number; r: number; t: number; b: number }[] = [];
-      for (const L of vis) {
-        let lift = 0;
-        for (let k = 0; k < 8; k++) {
-          const top = L.y - STEM - lift - L.bh, bot = L.y - STEM - lift;
-          const hit = placed.find((p) => L.x - L.hw < p.r + 4 && L.x + L.hw > p.l - 4 && top < p.b + 4 && bot > p.t - 4);
-          if (!hit) break; lift = L.y - STEM - (hit.t - 4);
-          if (lift > LIFT_MAX) { lift = LIFT_MAX; break; }   // 멀리 당겨 무리가 좁으면 겹침 피하기가 이름표를 높이 밀어 긴 줄이 달림(03:42) → 줄 길이 상한
-        }
-        placed.push({ l: L.x - L.hw, r: L.x + L.hw, t: L.y - STEM - lift - L.bh, b: L.y - STEM - lift });
-        const st = L.el.querySelector('i'); if (st) (st as HTMLElement).style.height = `${STEM + lift}px`;
+      for (const L of placeTags(vis, w)) {
+        const st = L.el.querySelector('i'), lb = L.el.querySelector<HTMLElement>('.lb');
+        if (st) (st as HTMLElement).style.height = `${STEM + L.lift}px`;
+        if (lb) lb.style.transform = L.dx ? `translateX(${L.dx.toFixed(1)}px)` : '';   // 옆으로 비킨 이름표 · 줄기는 로봇 위 그대로
         L.el.style.transform = `translate(${L.x.toFixed(1)}px,${L.y.toFixed(1)}px) translate(-50%,-100%)`;
       }
       if (look > 0 && !touched) {

@@ -81,6 +81,8 @@ export function usePoseActs(realLow: boolean, posture: string | null | undefined
     up, lying, standish,
     /** 단추 글: 엎드린 뒤 「엎드리기」 = 「일어서기」 */
     label: (name: ScreenAction['action'], t: string) => (name === 'StandDown' && lying ? '일어서기' : t),
+    /** 엎드린 동안 따로 둔 「일어서기」(StandUp) 칸은 숨김: L2+A 칸이 「일어서기」 가 되어 같은 명령(up)을 보내 두 단추가 같은 글 · 같은 동작이었음(실서버 live-0953 폰 K-04) */
+    hidden: (name: ScreenAction['action']) => name === 'StandUp' && lying,
     /** 누른 단추 → 보낼 명령(null = 보낼 길 없음 · why) */
     sendOf: (name: ScreenAction['action']) => (standish(name) ? up : name),
     why: st.why,

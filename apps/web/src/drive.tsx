@@ -268,7 +268,7 @@ function Screen(c: Ctx) {
   // 카메라 · 라이다 · 뎁스(시안 u1_2): PC 로봇 탭과 같은 서버 drive-media 를 받기만. 서버 경유 실기 · 데모만 연다. 뎁스는 고른 동안만
   // 보기 구독은 조종 관문(server_drive_allowed)과 떼어 둔다(s20 · Codex P2 17:50): 실기 · 데모면 늘 연다 · 조종만 막는다
   const see = r.sim !== true || demo;
-  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim), depth: useDriveFeed(r.id, 'depth', see && view === 'depth', !!r.sim) };
+  const fs = { rgb: useDriveFeed(r.id, 'rgb', see, !!r.sim, r.demo === true), lidar: useDriveFeed(r.id, 'lidar', see, !!r.sim, r.demo === true), depth: useDriveFeed(r.id, 'depth', see && view === 'depth', !!r.sim, r.demo === true) };
   useFeedClock(see);   // 시뮬은 drivemedia simMedia 가 켜질 때만(S9)   // 판이 멈춰도(소켓은 열림) 2 초 뒤 «마지막 그림» — PC 와 같은 시계
   const [mview, setMview] = useState<MapSight>('follow'), [d3, setD3] = useState(false), [can3, setCan3] = useState(false);   // 임무 바탕 지도 시점(시안 u1_1 왼쪽 고르개) · can3 = 이 판을 3D 로 그릴 수 있음(MissionMap on3d)
   useEffect(() => { if (!d3) return; const id = window.setTimeout(() => setD3(false), 3000); return () => clearTimeout(id); }, [d3]);
@@ -437,7 +437,7 @@ function Screen(c: Ctx) {
     rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); pose.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 지금 못 누르는 것(순정 확인 전 · 저수준 중 · START 중 일어서기)은 흐리게(.na), 눌러도 보내지 않고 까닭 */
-  const actBtns = (cls = '') => ACTS.map(([name, t, em, ic]) => {
+  const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, em, ic]) => {
     const off = actOff(name, realLow, canUp), running = l.state?.action_result?.status === 'RUNNING' ? l.state.action_result.action : null;   // 지금 하는 동작 = 로봇 보고(시안 .act .run 초록 테)
     // 화면이 먼저 막음(lead 06:57 · PC 로봇 탭과 같은 차례): 조종권 · 연결 · 자세 · 동작별. 순정 확인 전 · 저수준 중 못 쓰는 것은 disabled
     const dead = off && name !== 'StandUp', why = dead ? actWhy(name, realLow, canUp) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : pose.poseWhy(name) || pose.restWhy(name) || actWhy(name, realLow, canUp);
