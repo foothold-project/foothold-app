@@ -133,12 +133,13 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     const hdr = $('.hdr')!;
     expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
     expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
-    expect($$('.hdr .st small').map(text)).toEqual(['없음', '', '', '최고 관절 온도']);   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
+    expect($$('.hdr .st small').map(text)).toEqual(['', '', '', '']);   // W124: 값이 없는 칸은 덧말 없음(왕복 없음 · 모드 모름 · 온도 없음)   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^모름/);   // 걷기 모드 보고(state.gait) 전 = 모름(W115 · 옛 「없음」)
     act(() => { push('r7', { control: 'FACTORY' } as Partial<ScreenState>); });
-    expect(text($('[data-cell="mode"] small'))).toBe('순정');
-    act(() => { push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>); });
+    expect(text($('[data-cell="mode"] small'))).toBe('');   // W124: 모드 모름 = 덧말 없음(「모름 · 순정」 두 말 없음)
+    act(() => { push('r7', { control: 'LOWLEVEL', gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('저수준 (START)');
+    act(() => { push('r7', { gait: null } as unknown as Partial<ScreenState>); });
     act(() => { push('r7', { control: null } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('');
     expect(text($('[data-cell="mode"]'))).toBe('모름');   // 칩 = 「모름」 한 낱말
@@ -870,7 +871,7 @@ describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
     act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
     expect([head(), chip(), row()]).toEqual(['17 ms', null, null]);
     act(() => { push('r7', { metrics: null, latency_ms: 17 } as unknown as Partial<ScreenState>); });   // 서버: 낡은 상태 = 모든 칸 없음
-    expect([head(), chip(), row()]).toEqual(['없음', null, null]);
+    expect([head(), chip(), row()]).toEqual(['', null, null]);   // W124: 왕복 없음 = 덧말 비움(「연결 없음」 두 말 없음)
   });
 });
 
@@ -1793,7 +1794,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     expect(cells().cam).toBe('ok');
     act(() => { livePush({ connection: 'OFFLINE' }); });   // 서버는 끊긴 로봇의 마지막 state(배터리 29)를 그대로 줌
-    expect(cells()).toEqual({ bat: '없음배터리', mode: '모름', temp: '없음최고 관절 온도', link: '끊김없음', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
+    expect(cells()).toEqual({ bat: '없음', mode: '모름', temp: '없음', link: '끊김', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
     act(() => { livePush({ battery: { soc: 16, updated_at: '2026-12-01T00:01:00Z' } } as Partial<ScreenState>); });
     expect(cells()).toMatchObject({ ...LIVE, bat: '16 %', rail: '16' });
   });
@@ -1804,7 +1805,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     act(() => { w.drop(1006); });
     expect(rt.link().at).toBe('lost');
-    expect(cells()).toMatchObject({ bat: '없음배터리', mode: '모름', temp: '없음최고 관절 온도', link: '서버 연결 안 됨', rail: '없음' });
+    expect(cells()).toMatchObject({ bat: '없음', mode: '모름', temp: '없음', link: '서버 연결 안 됨', rail: '없음' });
     tick(1500);
     serve('r7');
     act(() => { livePush(); });

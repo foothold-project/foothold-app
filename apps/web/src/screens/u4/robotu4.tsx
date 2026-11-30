@@ -6,7 +6,7 @@
 import { en, useLang } from '../../lang';
 import { EN_ACTION } from '../../lang.en';
 import { RobotDemoIncident } from '../../demoIncidents';
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as PEv, type ReactNode } from 'react';
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
@@ -24,7 +24,7 @@ import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
-import { NO_SIGNAL, SIM_DEPTH_NONE, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
+import { BODY_CHECK, NO_SIGNAL, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
@@ -384,8 +384,12 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
 function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false, demo = false) {
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 카메라가 아니면 작은 칸 = 앞 카메라 → 카메라는 늘 받음. 임무 전 큰 칸 카메라면 작은 칸 = 라이다
   const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || (sensor && (view === 'rgb' || view === 'map'))), sim, demo), depth = useDepthFeed(id, can && view === 'depth', sim, demo);
-  return { rgb: useDriveFeed(id, 'rgb', can, sim, demo), depth, lidar };
+  const rgb = useDriveFeed(id, 'rgb', can, sim, demo);
+  return { rgb: useQuiet(rgb), depth, lidar: useQuiet(lidar) };
 }
+/** 로봇 탭 카메라 · 라이다 칸(W124 · mai 01:39): 로봇 상태 확인 중(BODY_CHECK) 까닭은 덧줄로 쓰지 않고 「카메라 신호 없음」 · 「라이다 신호 없음」 만.
+ *  다른 까닭(끊김 · 거절 · 랜선)은 그대로. 받는 쪽(drivemedia) · 폰 · 관제 첫 연결 단계 글은 손대지 않음 */
+const useQuiet = (f: DriveFeed) => useMemo(() => (f.why === BODY_CHECK ? { ...f, why: '' } : f), [f]);
 /** 지도가 없는 현장(로봇 위치에 지도 판이 없음): 빈 검은 칸 대신 할 일 한 줄(팀장 23:07) */
 export const NO_MAP_HERE = '이 현장 지도 없음 · 지도 탭에서 스캔';
 const NoMap = () => <div className="mapv nomap" role="status" data-u4-nomap><span>{NO_MAP_HERE}</span></div>;
@@ -1098,15 +1102,15 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useActionSay(res, pending, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
   const rl = useRobotLine(r.id, c.user.id), line = tab === 'drive' ? rl : null;   // 시안 u11_2 ~ u11_5 한 줄. 뜨면 아래 옛 글은 비켜 섬
   // 시안 u11_5: 서버와 실시간이 끊기거나 거절되면 연결 칸 = 「서버 연결 안 됨」(노랑). 덧말 「현장 Wi-Fi」 는 줄 값이 없어 비움(지어내지 않음)
-  // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 「없음」
+  // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 덧말 비움(「끊김 없음」 · 「연결 없음」 두 말 없음 · W124)
   const link = rt.link(), cut = link.at === 'lost' || link.at === 'denied';
   const online = s?.connection === 'ONLINE';
   // W121(팀장 12/01 01:06 · 끊긴 뒤 배터리 29 % 가 살아 있는 값처럼 보임): 실시간 칸(왕복 · 모드 · 배터리 · 관절 · 걷기 · 센서 흐름)은 live 일 때만 값.
   //  live = 로봇 연결(online · state.connection) 이고 서버 실시간도 열림(!cut · 머리 연결 칸 「서버 연결 안 됨」 과 같은 조건). 아니면 마지막 값을 지우고 「없음」 · 「모름」(새 타이머 없음)
-  const live = online && !cut, rtt = live ? rttOf(s) : null, ms = rtt != null ? `${Math.round(rtt)} ms` : '없음';
+  const live = online && !cut, rtt = live ? rttOf(s) : null, ms = rtt != null ? `${Math.round(rtt)} ms` : '';
   const now = rt.now(), fresh = !!s && live && now - l.stateAt < REPORT_STALE_MS;
   const pose = go2Pose(s, fresh), att = attOf(s, fresh), temps = go2Temps(s, fresh, s ? (now - l.stateAt) / 1000 : 0);
-  const gaitNow = live ? gaitShown(s) : null, mode = (gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null) ?? GAIT_UNKNOWN;
+  const gaitNow = live ? gaitShown(s) : null, modeName = gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
   // 칩 덧글: 다리 쥔 쪽(control)을 알면 그 값(순정 · 저수준), 모르면 비움(「Classic · 모드 확인 못 함」 · 「모름 · 모드 확인 못 함」 처럼 같은 말 두 번이 되지 않게 · GUARD eb38dd29 nit · GUARD bf53a6ee W120)
   const ctl = live ? s?.control : null, ctlNote = ctl === 'FACTORY' || ctl === 'LOWLEVEL' ? controlText(ctl) : '';   // 걷기 모드(gaitShown: 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」 · 지어내지 않음 · W115 · app-lx 23:57) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
@@ -1134,7 +1138,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 글도 모형과 같은 차례: 관절값이 오면 모형은 그 값대로라 자세 보고(LYING)만, 없으면 관제 타일 판단(down)
   const lie = pose ? s?.posture?.state === 'LYING' : down;
   const walk = moving ? `걷는 중 · ${sp.toFixed(1)} m/s ${a && a[0] < 0 ? '뒤로' : a && Math.abs(a[1] ?? 0) > Math.abs(a[0] ?? 0) ? '옆으로' : '앞으로'}`
-    : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : live && s?.posture?.state === 'SITTING' ? '앉아 있음' : pose || (live && sp != null) ? '서 있음' : '걷기 보고 없음');
+    : !live ? GAIT_UNKNOWN : postureHalted(s) ? POSTURE_HALTED : (pad === 'charge' ? '충전 중 · ' : '') + (lie ? '엎드림' : s?.posture?.state === 'SITTING' ? '앉아 있음' : pose || sp != null || s?.posture?.state === 'STANDING' ? '서 있음' : GAIT_UNKNOWN);
+  // W124(mai 01:39 · 「걷기 보고 없음」 은 읽히지 않음): 끊김 · 자세 보고 없음 = 회색 「모름」 한 낱말, 연결 중이면 자세 이름(서 있음 · 앉아 있음 · 엎드림)
+  const walkNone = walk === GAIT_UNKNOWN;
   // 3D 관절 색(D4): 두 칸 · 시뮬 · 데모 · 실기 모두 jointHeat 하나 = 관절마다 주의 60 노랑 · 위험 70 빨강(관제 타일과 같은 색 · 팀장 11/30 12:54)
   const hot: Record<string, string> = heatPaint(jointHeat(temps?.joints));
   const ready = d.ready;
@@ -1387,8 +1393,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const jobCard = run ? <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{flow}{runCtl}</div> : idleBar;
   // 머리 칩 값 한 벌(연결 · 모드 · 배터리 · 온도 · 조종자): 머리 줄과 큰 보기 로봇 카드가 같은 값 · 같은 색(W67 · 팀장 12:53)
   const linkMain = cut ? <span style={{ color: '#f2b705' }}>서버 연결 안 됨</span> : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : ms;
-  const batOn = r.unknown !== 'summary' && soc != null, batMain = batOn ? `${batPct(soc!)} %` : r.unknown === 'summary' ? '확인 안 됨' : NONE, batSub = sim ? '시뮬' : soc == null ? '배터리' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : '';
-  const tempMain = hotJ == null ? NONE : group ? group.vals : `${Math.round(hotJ)} °C`, tempSub = group ? group.name : '최고 관절 온도', tempCls = heat ? heatRed(heat) ? ' bad warncell' : ' warn' : '';
+  // W124(mai 01:39): 값이 없으면 값 자리 회색 「없음」(모드 = 「모름」) 하나 · 둘째 줄(덧말)은 비움. 「없음 배터리」 · 「없음 최고 관절 온도」 처럼 두 말이 되지 않게
+  const modeNone = !modeName, modeSub = modeNone ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote;
+  const batOn = r.unknown !== 'summary' && soc != null, batMain = batOn ? `${batPct(soc!)} %` : r.unknown === 'summary' ? '확인 안 됨' : NONE, batSub = !batOn ? '' : sim ? '시뮬' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : '';
+  const tempMain = hotJ == null ? NONE : group ? group.vals : `${Math.round(hotJ)} °C`, tempSub = hotJ == null ? '' : group ? group.name : '최고 관절 온도', tempCls = heat ? heatRed(heat) ? ' bad warncell' : ' warn' : '';
   const IC_LINK = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>;
   const IC_MODE = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>, IC_TEMP = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>;
   const IC_WHO = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></svg>;
@@ -1399,10 +1407,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {run && <><i className="zc-bar"><em style={{ width: `${job.pct}%` }} /></i>{job.line && <span className="zc-line">{job.line}</span>}{flow}</>}
     <div className="zc-rows">
       <div className="r" data-zc="holder">{IC_WHO}<span className="k">조종</span><b>{who}</b></div>
-      <div className="r" data-zc="mode">{IC_MODE}<span className="k">모드</span><b>{mode}</b><small>{noGait ? '바꿀 수 있는 모드 없음' : ctlNote}</small></div>
+      <div className="r" data-zc="mode" data-empty={modeNone || undefined}>{IC_MODE}<span className="k">모드</span><b>{mode}</b><small>{modeSub}</small></div>
       <div className="r" data-zc="link">{IC_LINK}<span className="k">연결</span><b>{linkMain}</b><small>{linkSub}</small></div>
-      <div className="r" data-zc="battery">{BAT_IC}<span className="k">배터리</span><b>{batMain}</b><small>{batSub}</small></div>
-      <div className={`r${tempCls ? heatRed(heat) ? ' bad' : ' warn' : ''}`} data-zc="temp" data-heat={heat ?? undefined}>{IC_TEMP}<span className="k">관절</span><b>{tempMain}</b><small>{tempSub}</small></div>
+      <div className="r" data-zc="battery" data-empty={!batOn || undefined}>{BAT_IC}<span className="k">배터리</span><b>{batMain}</b><small>{batSub}</small></div>
+      <div className={`r${tempCls ? heatRed(heat) ? ' bad' : ' warn' : ''}`} data-zc="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}<span className="k">관절</span><b>{tempMain}</b><small>{tempSub}</small></div>
     </div>
     {group && <div className={`zc-heat${heatRed(heat) ? ' bad' : ' warn'}`} role="status" data-u4-zheat data-heat={heat}><b>{hotBub(group.name, group.vals)}</b><small>{HEAT_SAY[heat!]}</small></div>}</div>;
   // 정지 칸(정지 · 잠금 뒤 재개 · Damping · 복귀)과 멈춘 임무 단추. 큰 보기에서는 오른쪽 아래 조종 단추 한 줄 칸(zdock) 안 자기 자리(팀장 11/30 02:43 · 02:48)
@@ -1602,10 +1610,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
       <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
       <span className="g dk st" data-cell="link">{IC_LINK}{linkMain}<small>{linkSub}</small></span>
-      <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0}
-        onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{noGait ? '바꿀 수 있는 모드 없음' : ctlNote}</small></span>
-      <span className="g dk st" data-cell="battery">{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined}>{batMain}</span> : batMain}<small>{batSub}</small></span>
-      <span className={`g dk st${tempCls}`} data-cell="temp" data-heat={heat ?? undefined}>{IC_TEMP}{tempMain}<small>{tempSub}</small></span>
+      <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || undefined} title={noGait ? NO_GAIT : r.sim ? `Shift + 1 ~ 4 · ${SIM_GAIT_NOTE}` : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
+        onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
+      <span className="g dk st" data-cell="battery" data-empty={!batOn || undefined}>{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined}>{batMain}</span> : batMain}<small>{batSub}</small></span>
+      <span className={`g dk st${tempCls}`} data-cell="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}{tempMain}<small>{tempSub}</small></span>
       <div className="seg2" style={{ marginLeft: 'auto' }} role="tablist">
         {([['drive', '조종', ''], ['check', '점검', 'u4_4_check'], ['settings', '로봇 설정', 'u4_5_settings']] as const).map(([k, t, go]) =>
           <span key={k} {...(go ? { 'data-go': go } : {})} className={tab === k ? 'on' : ''} data-seg={t} role="tab" aria-selected={tab === k} tabIndex={0} onClick={() => { setTab(k); setGuide(false); }}>{t}</span>)}
@@ -1632,7 +1640,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       : sim ? <div className="foot" data-u4-simfoot>{!zoom && infoEls}<span className="g dk tag" style={{ position: 'static', color: '#4c9bff' }} data-u4-simplace>{'시뮬'} · {place ? <span translate="no">{place}</span> : '현장 모름'}</span>
         {live && s?.posture?.state === 'SITTING' && <span className="g dk tag" style={{ position: 'static', color: '#f2b705' }} data-u4-sitting>앉아 있음</span>}{/* 서버 SITTING(043a4349) · 시뮬만 옴 */}
         <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>시뮬 로봇</span></div>
-      : <div className="foot">{!zoom && infoEls}<span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk data-a23="speed">{walk}</span>
+      : <div className="foot">{!zoom && infoEls}<span className="g dk tag" style={{ position: 'static', color: '#00c389', minWidth: '178px', justifyContent: 'center' }} data-u4-walk={walkNone ? 'none' : ''} data-a23="speed">{walk}</span>
         {/* 지도 위치 맞추기(W100 · 팀장 18:59): 승인 지도가 있고 맞출 수 있을 때(실기 · 위치 옴 · 담당 · 총괄)만 단추 하나 · 상태는 단추 글. 그 밖에는 글 · 단추 둘 다 없음 */}
         {alignBtn ? <button type="button" className="g dk tag u4-al-open" style={{ position: 'static', ...(weak ? { color: '#f2b705' } : {}) }} title={weak ? ALIGN_WEAK_WHY : stale ? ALIGN_STALE : undefined}
           onClick={alignOpen} data-u4-align-open={placed || stale ? 'again' : 'first'} data-u4-align-weak={weak || undefined} data-u4-loc>{alignText}</button>
