@@ -1,6 +1,6 @@
 // 임무 탭(W2 · U6-01 · U6-03 · U6-05 · 시연 판 u6_1): 왼쪽 임무 목록 · 가운데 지도 경로 · 오른쪽 일정 칸 · 아래 오늘 일정.
 // 임무 = 서버 «시나리오»(지점 + 지점마다 할 일 + 끝 동작). 목록·할 일·경로·금지 구역 겹침·미리 확인·로봇은 이미 있는 자료로 채운다.
-// 일정 · 가용 · 예상은 서버 계약(#531: GET /schedule · /robots/availability · POST /estimates · /schedule/slots)을 그대로 쓴다. 표 값(TABLE_UNMEASURED)은 «추정».
+// 일정 · 가용 · 예상은 서버 계약(#531: GET /schedule · /robots/availability · POST /estimates · /schedule/slots)을 그대로 쓴다. 출처(estimate_source)가 시뮬 실측(SIM_MEASURED)이면 값 옆 「시뮬에서 잰 값」.
 // 걷기 모드는 예상 · 일정 본문에만 들어가고 로봇에 보내지 않는다(#525 전). 모의 실행(예행)은 다음 단계라 회색.
 // 지금 실행(오른쪽 칸 위): 이 임무가 배정된 로봇마다 실행 · 일시정지 · 이어 가기 · 취소(missionrun.tsx · 05 §6.5 서버 길).
 // 짜기(새 임무 · 편집)는 시뮬 탭과 같은 ScenarioEdit(목록 ↔ 노드)를 이 탭 안에서 연다. STOP 은 App 머리줄 그대로 · 이 화면은 키·조종을 잡지 않는다.
@@ -228,16 +228,23 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
   </div>;
 }
 
-/** 표 값(아직 재지 않음)이면 값 옆 «추정» */
-export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'TABLE_UNMEASURED' ? <small className="mt-guess" data-guess title="재지 않은 표 값으로 낸 예상입니다">추정</small> : null);
+/** 서버 계약 b62e6e17: EstimateSource = SIM_MEASURED | REAL_MEASURED (옛 TABLE_UNMEASURED · MEASURED 없어짐). 시뮬 실측이면 값 옆 「시뮬에서 잰 값」, 실기 실측이면 표시 없음.
+ *  string 으로 비교: 이 가지의 계약 ts 는 아직 옛 이름(서버 가지와 합치면 맞춰짐) */
+export const SimMeasured = () => <small className="mu2" data-sim-measured style={{ marginLeft: '6px', fontSize: '11px', fontWeight: 700 }}>시뮬에서 잰 값</small>;
+export const Guess = ({ e }: { e: Estimate }) => ((e.estimate_source as string) === 'SIM_MEASURED' ? <SimMeasured /> : null);
 
 /** 로봇을 아직 고르지 않아 서버 예상(POST /estimates · robot_id 필수)이 없을 때 화면이 같은 표로 내는 «약» 예상(u6_2 ~ u6_5).
- *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_UNMEASURED(걷기 속도) · TASK_TABLE_UNMEASURED(사진 5 초 · 사람 확인 30 초),
+ *  로봇을 고른 뒤에는 서버 예상을 그대로 쓴다(시뮬 로봇 min(표, 0.57) 상한도 서버 몫 · 웹은 따로 셈하지 않음).
+ *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_SIM_MEASURED(걷기 속도 · b62e6e17) · TASK_TABLE_UNMEASURED(사진 5 초 · 사람 확인 30 초),
  *  대기 · 기록 기본 초는 계약 WaitParams.seconds(30) · SensorLogParams.seconds(10). 서버 estimate 와 같은 셈(걷기 = 길이 ÷ 속도) */
-/** 팀장 11/30 11:43 「걷기 모드별 예상 시간은 app-lx 가 다시 잰 값이 오면 표시 · 그 전엔 숨김」. 재지 않은 표(GAIT_TABLE)로 낸 «약» 시간
- *  (새 임무 걷기 모드 카드 · 로봇 안 고른 편집기 범위)을 숨긴다. 잰 값이 서버 표에 들어오면 true 로 */
-export const GAIT_MEASURED = false;
-export const GAIT_TABLE: Record<Gait, { speed_mps: number }> = { classic: { speed_mps: 0.4 }, sport: { speed_mps: 0.8 }, start: { speed_mps: 0.5 }, ame2: { speed_mps: 0.5 } };
+/** 팀장 11/30 11:43 「걷기 모드별 예상 시간은 app-lx 가 다시 잰 값이 오면 표시 · 그 전엔 숨김」 → W65 · mai 12:31 시뮬 실측 값이 와서 다시 표시.
+ *  근거 /home/jay/data/foothold/gait-speed-1130/REPORT.md (K-06 직선 정속 · 3 회 평균). ame2 는 시뮬이 거절해 못 잼(옛 값 0.5).
+ *  battery_pct_per_min 은 같은 실측의 시뮬 SoC 감소(ame2 는 못 잼 · 서버와 같은 옛 값 0.9). 화면은 시작 배터리를 모르는 «약» 예상에만 표를 쓰므로 셈에 안 씀.
+ *  실기 Go2 X 값은 lead 시험 C 뒤에 */
+export const GAIT_MEASURED = true;
+export const GAIT_TABLE: Record<Gait, { speed_mps: number; battery_pct_per_min: number }> = {
+  classic: { speed_mps: 0.38, battery_pct_per_min: 0.53 }, sport: { speed_mps: 0.76, battery_pct_per_min: 0.83 },
+  start: { speed_mps: 0.47, battery_pct_per_min: 0.6 }, ame2: { speed_mps: 0.5, battery_pct_per_min: 0.9 } };
 const TASK_S: Record<string, number> = { PHOTO: 5, OPERATOR_CONFIRM: 30 }, WAIT_S = 30, LOG_S = 10;
 /** 할 일 초(서버 task_seconds 와 같은 규칙: 지점 wait_s 가 WAIT 초를 덮음). 할 일(임무)을 못 받았거나 모르는 동작이면 null.
  *  ponytail: 서버는 지점에 고정된 임무 판의 단계로 세고, 화면은 받은 임무(최신 판) 단계로 센다 */

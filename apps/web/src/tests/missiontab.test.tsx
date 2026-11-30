@@ -73,7 +73,7 @@ const slot = (id: string, robot_id: string, kind: ScheduleSlot['kind'], h0: numb
   ({ id, robot_id, scenario_id, scenario_version: scenario_id ? 1 : null, gait: null, start: at(h0, m0), end: at(h1, m1), kind, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null });
 const AV = (robot_id: string, robot_name: string, state: RobotAvailability['state'], battery_pct: number | null, x: Partial<RobotAvailability> = {}): RobotAvailability =>
   ({ robot_id, robot_name, state, busy_until: null, busy_slot_id: null, busy_label: null, battery_pct, demo: false, sim: false, location_label: null, ...x });
-const EST: Estimate = { length_m: 1280, walk_s: 1260, task_s: 360, eta: at(14, 27), margin_s: 180, end_battery_pct: 54.4, estimate_source: 'TABLE_UNMEASURED' };
+const EST: Estimate = { length_m: 1280, walk_s: 1260, task_s: 360, eta: at(14, 27), margin_s: 180, end_battery_pct: 54.4, estimate_source: 'SIM_MEASURED' as Estimate['estimate_source'] };   // W65 · 서버 계약 b62e6e17: SIM_MEASURED | REAL_MEASURED (이 가지 계약 ts 는 옛 이름)
 let srv: { slots: ScheduleSlot[]; avail: RobotAvailability[]; est: Estimate | null; conflict: string[] | null; org?: object };   // org = GET /org/settings(없으면 404 · 옛 서버)   // est null = 예상 오류(503)
 const fresh = () => { srv = { slots: [slot('sl1', 'r1', 'CONFIRMED', 9, 0, 10, 0), slot('sl2', 'r2', 'DRAFT', 13, 0, 13, 30), slot('sl3', 'r1', 'BATTERY_SWAP', 15, 0, 15, 20, null)],
   avail: [AV('r1', 'K-01', 'FREE', 86), AV('r2', '시뮬 Go2', 'FREE', null, { sim: true })], est: EST, conflict: null }; };
@@ -401,7 +401,7 @@ describe('임무 탭(W2)', () => {
     expect(small('k6')).toBe('데모 · 점검');
     expect(small('r2')).toBe('시뮬 · 비어 있음');
   });
-  it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 표 값이면 «추정», 여유 null = «다음 일정 없음»', async () => {
+  it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = «다음 일정 없음»', async () => {
     await mount('#/missions');
     for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
     expect(calls.filter((c) => c.path === '/estimates')).toEqual([]);
@@ -416,15 +416,15 @@ describe('임무 탭(W2)', () => {
     expect($('[data-est="eta"]')!.textContent).toBe(hm(EST.eta));
     expect($('[data-est="margin"]')!.textContent).toBe('3 분');
     expect($('[data-est="battery"]')!.textContent).toBe('54 %');
-    expect($$('[data-guess]').length).toBeGreaterThan(0);
-    expect($('[data-walk-task]')!.textContent).toBe('21 + 6 분추정');
+    expect($$('[data-sim-measured]').length).toBeGreaterThan(0);
+    expect($('[data-walk-task]')!.textContent).toBe('21 + 6 분시뮬에서 잰 값');
     expect($('[data-mission="s1"] [data-dur]')!.textContent).toBe('27 분');
-    // 여유 = 같은 로봇의 다음 일정 시작 - 예상 끝(#531 margin_s). null = 다음 일정 없음 · 잰 값(MEASURED)은 «추정» 없음
-    srv.est = { ...EST, margin_s: null, estimate_source: 'MEASURED' };
+    // 여유 = 같은 로봇의 다음 일정 시작 - 예상 끝(#531 margin_s). null = 다음 일정 없음 · 실기 실측(REAL_MEASURED)은 표시 없음
+    srv.est = { ...EST, margin_s: null, estimate_source: 'REAL_MEASURED' as Estimate['estimate_source'] };
     await click($('[data-mode="Sport"]'));
     expect($('[data-est="margin"]')!.textContent).toBe('다음 일정 없음');
     expect($('[data-est="margin"]')!.closest('div')!.querySelector('.lab')!.getAttribute('title')).toBe('다음 일정까지 여유');   // 무엇과 비교한 값인지(마감과 비교하는 «마감 넘음» 과 헷갈리지 않게)
-    expect($$('[data-guess]')).toEqual([]);
+    expect($$('[data-sim-measured]')).toEqual([]);
     // 여유가 음수 = 다음 일정과 겹침 · 크기는 쓰지 않는다(겹친 길이가 아님)
     srv.est = { ...EST, margin_s: -300 };
     await click($('[data-mode="Classic"]'));
@@ -544,8 +544,8 @@ describe('임무 탭(W2)', () => {
     await click($('[data-new-mission]'));
     const gaits = $$('[data-setup-gait]');
     expect(gaits.length).toBe(3);
-    // 팀장 11/30 11:43: 재지 않은 걷기 모드 예상 시간은 잰 값이 올 때까지 숨김(GAIT_MEASURED false)
-    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')).toBeNull(); expect(g.textContent).not.toContain('예상 시간'); }
+    // W65 · mai 12:31 시뮬 실측: 걷기 모드 예상 시간을 다시 보임 · 값이 있으니 「미확인」 아님
+    for (const g of gaits) { expect(g.querySelector('[data-setup-est]')).toBeTruthy(); expect(g.textContent).not.toContain('미확인'); }
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
     await click($('[data-setup-make]')); await flush();
     expect($('[aria-label="임무 편집"]')).toBeTruthy();
@@ -554,12 +554,17 @@ describe('임무 탭(W2)', () => {
     await click($('[data-edit-mission]')); await flush();
     expect(document.body.textContent!.replace(/\s+/g, ' ')).not.toMatch(/없음 ?(분|%)/);
   });
-  it('W16 u6_2 → 팀장 11:43: 새 임무 걷기 모드 카드의 재지 않은 표 예상 시간은 숨김 (GAIT_MEASURED false · 잰 값이 오면 true)', async () => {
-    expect(GAIT_MEASURED).toBe(false);
+  it('W16 u6_2 → W65: 새 임무 걷기 모드 카드 = 1 km 에 약 44 · 22 · 35 분 + 「시뮬에서 잰 값」 · 시뮬 상한은 서버 몫이라 웹 표는 로봇과 상관없음', async () => {
+    // W65 · mai 12:31 시뮬 실측(K-06 · classic 0.38 · sport 0.76 · start 0.47 m/s)으로 GAIT_MEASURED 다시 true
+    expect(GAIT_MEASURED).toBe(true);
     await mount('#/missions');
     await click($('[data-new-mission]'));
-    for (const g of ['classic', 'sport', 'start']) { expect($(`[data-setup-gait="${g}"]`)).toBeTruthy(); expect($(`[data-setup-gait="${g}"] [data-setup-est]`)).toBeNull(); expect($(`[data-setup-gait="${g}"] [data-setup-why]`)).toBeNull(); }
-    expect(en('1 km 에 약')).toBe('Per 1 km, about'); expect(en('경로가 아직 없어 1 km 기준')).toBe('No route yet · per 1 km');
+    const est = (g: string) => $(`[data-setup-gait="${g}"] [data-setup-est]`)!.textContent!.replace(/\s+/g, ' ');
+    expect(est('classic')).toBe('1 km 에 약 44 분'); expect(est('sport')).toBe('1 km 에 약 22 분'); expect(est('start')).toBe('1 km 에 약 35 분');
+    for (const g of ['classic', 'sport', 'start']) { expect($(`[data-setup-gait="${g}"] [data-sim-measured]`)!.textContent).toBe('시뮬에서 잰 값'); expect($(`[data-setup-gait="${g}"] [data-setup-why]`)).toBeTruthy(); }
+    await click($('[data-setup-robot="r2"]'));   // W65 app-lx 12:35: 시뮬 로봇 min(표, 0.57) 은 서버 estimate 몫 · 웹 카드는 표 그대로
+    expect(est('sport')).toBe('1 km 에 약 22 분');
+    expect(en('1 km 에 약')).toBe('Per 1 km, about'); expect(en('경로가 아직 없어 1 km 기준')).toBe('No route yet · per 1 km'); expect(en('시뮬에서 잰 값')).toBe('Measured in sim');
   });
   it('W16 u6_3 ~ u6_5: 로봇을 안 고른 편집기 이 임무 칸 = 미리 확인 길이 · 걷기 모드별 약 범위 · 예상 끝 범위, 배터리는 「없음」 + 까닭', async () => {
     previewLen = 1200;
@@ -567,13 +572,14 @@ describe('임무 탭(W2)', () => {
     await click($('[data-edit-mission]')); await flush();
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();   // 미리 확인은 손을 멈춘 뒤 400 ms(useDraftRoute)
     expect($('[data-plan-len]')!.textContent).toBe('1.20');
-    // 팀장 11/30 11:43: 로봇을 안 고른 표 값 «약» 범위는 걷기 모드 속도를 잴 때까지 숨김 · 「없음」 + 까닭 한 줄 (셈 자체는 아래 roughEst 시험이 지킴)
-    expect($('[data-plan-walk]')!.textContent).toBe('없음');
-    expect($('[data-plan-eta]')!.textContent).toBe('없음');
-    expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');
-    expect($('[data-plan-why]')!.textContent).toBe('로봇을 고르면 서버 예상이 나옵니다 · 걷기 모드별 속도는 아직 재는 중이라 표 값으로 셈하지 않습니다.');
-    expect($$('[data-about]').length).toBe(0);
-    expect(en('약')).toBe('about'); expect(en('로봇 · 걷기 모드를 고르기 전이라 재지 않은 표 값으로 셈한 걷기 모드별 범위입니다.')).toMatch(/^No robot/);
+    // W65 · mai 12:31 시뮬 실측: 로봇을 안 고른 «약» 범위를 다시 보임. 1200 m ÷ 0.76 · 0.38 m/s = 26 ~ 53 분 (+ 할 일 분)
+    expect($('[data-plan-walk]')!.textContent).toMatch(/^26~53 \+ \d+$/);
+    expect($('[data-plan-eta]')!.textContent).toMatch(/^\d\d:\d\d~\d\d:\d\d$/);
+    expect($('[data-sim-measured]')!.textContent).toBe('시뮬에서 잰 값');
+    expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');   // 시작 배터리를 몰라 배터리 소모 표를 셈에 쓰지 않음
+    expect($('[data-plan-why]')!.textContent).toBe('로봇 고르기 전 · 걷기 모드별 범위');
+    expect($$('[data-about]').length).toBe(2);
+    expect(en('약')).toBe('about'); expect(en('로봇 고르기 전 · 걷기 모드별 범위')).toMatch(/^Before robot/);
   });
   it('W16 u6_3: 지점이 없는 새 임무는 길이 · 예상 「없음」 + 까닭 한 줄', async () => {
     await mount('#/missions');
@@ -581,10 +587,14 @@ describe('임무 탭(W2)', () => {
     expect($('[data-plan-len]')!.textContent).toBe('없음'); expect($('[data-plan-walk]')!.textContent).toBe('없음');
     expect($('[data-plan-why]')!.textContent).toBe('지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.');
   });
-  it('W16 예상 표 값은 서버 schedule.py GAIT_TABLE_UNMEASURED · TASK_TABLE_UNMEASURED 와 같다 · 할 일 초는 서버 task_seconds 규칙', async () => {
+  it('W16 → W65: 예상 표 값 = 시뮬 실측 · 걷기 모드 이름과 할 일 표는 서버 schedule.py 와 같다 · 할 일 초는 서버 task_seconds 규칙', async () => {
     const { readFileSync } = await import('node:fs');
     const py = readFileSync(`${process.cwd()}/../server/fh_server/schedule.py`, 'utf8');
-    for (const [g, v] of Object.entries(GAIT_TABLE)) expect(py).toContain(`'${g}': {'speed_mps': ${v.speed_mps},`);
+    // W65 · mai 12:31 시뮬 실측(REPORT.md): 서버 b62e6e17 의 GAIT_TABLE_SIM_MEASURED 와 값까지 같아야 함. 이 가지 서버는 아직 옛 표라 그때는 모드 이름만
+    for (const g of Object.keys(GAIT_TABLE)) expect(py).toContain(`'${g}': {'speed_mps': `);
+    if (py.includes('GAIT_TABLE_SIM_MEASURED')) for (const [g, v] of Object.entries(GAIT_TABLE)) expect(py).toMatch(new RegExp(`'${g}': \\{'speed_mps': ${v.speed_mps}, 'battery_pct_per_min': ${v.battery_pct_per_min}0?\\}`));
+    expect(Object.fromEntries(Object.entries(GAIT_TABLE).map(([g, v]) => [g, v.speed_mps]))).toEqual({ classic: 0.38, sport: 0.76, start: 0.47, ame2: 0.5 });
+    expect(Object.fromEntries(Object.entries(GAIT_TABLE).map(([g, v]) => [g, v.battery_pct_per_min]))).toEqual({ classic: 0.53, sport: 0.83, start: 0.6, ame2: 0.9 });
     expect(py).toContain("TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0}");
     const w = (wait_s?: number) => ({ ...wp(0, 0), wait_s });
     const job = (steps: Mission['steps']): Record<string, Mission> => ({ m1: { ...M1, steps } });
@@ -593,7 +603,7 @@ describe('임무 탭(W2)', () => {
     expect(taskSeconds([w()], job([{ action: 'WAIT' }, { action: 'SENSOR_LOG' }]))).toBe(40);   // 기본 30 · 10
     expect(taskSeconds([w()], {})).toBeNull();
     const r = roughEst(800, 60, 'sport', '10:00');
-    expect(r.walk_s).toBe(1000); expect(new Date(r.eta).getHours() * 60 + new Date(r.eta).getMinutes()).toBe(10 * 60 + 17);   // 10:00 + 1060 초
+    expect(r.walk_s).toBeCloseTo(800 / 0.76, 6); expect(new Date(r.eta).getHours() * 60 + new Date(r.eta).getMinutes()).toBe(10 * 60 + 18);   // W65 시뮬 실측 0.76: 10:00 + 1112.6 초
   });
   it('W16 u6_4: 노드 고르기 이름은 두 줄까지 감고(한 줄 … 자르기 아님) 온 이름은 title', async () => {
     moreJobs = [{ ...M1, id: 'm9', name: '창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진' }];
