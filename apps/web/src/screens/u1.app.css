@@ -117,10 +117,13 @@
 .u1d .dlg .bts .dsec{border:1px solid rgba(0,0,0,.06)}
 /* 지도 스캔 겹(u14_2)이 있으면 시안 u14_2 배치: 스캔 작은 지도가 .mm 자리 · 진행 줄 · 칸은 아래 동작 줄 위 */
 .dv-stage:has(.u142-over) .u1d .mm{display:none!important}
-.dv-stage:has(.u1d) .u142-over .sm{top:64px;bottom:auto;width:140px;height:96px}
-.dv-stage:has(.u1d) .u142-over .sp{bottom:80px}
-.dv-stage:has(.u1d) .u142-over .dlg{bottom:80px}
-.dv-stage:has(.u1d) .u142-over .u142-says{bottom:150px}
+/* W80: 시안 u14_2 값 그대로 · 작은 지도 176 × 116(.sm) · 진행 줄 · 시작 칸은 아래 12(시안은 동작 줄이 없음 = 스캔 겹이 열린 동안 동작 줄 숨김) */
+.dv-stage:has(.u1d) .u142-over .sm{top:64px;bottom:auto;width:176px;height:116px}
+.dv-stage:has(.u1d) .u142-over .sp{bottom:12px}
+.dv-stage:has(.u1d) .u142-over .dlg{bottom:12px}
+.dv-stage:has(.u1d) .u142-over .u142-says{bottom:84px}
+.u1d[data-scan-on] .act{visibility:hidden}
+.u1d[data-scan-on] .u1-vcol{top:188px}
 /* 밝은 판: 시안 u1_10(밝은 유리 .g) 결. 오른쪽 위 상태 줄 · 위 안내 띠도 같은 유리로 */
 .fh.phone.light .fh-head[data-u1] .u1-top{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
 .fh.phone.light .fh-head[data-u1] .u1-top :is(.fh-dot,.fh-more summary){color:#16191f}
@@ -323,3 +326,22 @@
 .fh.phone:has(.fh-head[data-u1]) .fh-band:has([data-stop-card]){left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc(100% - 448px);min-width:0}
 .fh.phone:has(.fh-head[data-u1]) .fh-band [data-stop-card] .stopcard-d{font-size:12px}
 }
+/* 내 로봇 큰 바탕 지도(W80 · 시안 u1_1 · u1_12): 조종 전 · 임무 중 · 남이 조종 · 조종 중 「지도」 = 지도가 큰 바탕(영상 위 겹 · 손가락은 3D 칸만).
+   시안 u1_1 에는 동작 줄이 없다. 접근 금지 구역(시안 「출입 금지」 붉은 칸) · 걸은 길(시안 지난 길 #8fb9ab) · 로봇 둘레 · 방향 부채꼴(시안 .robot .halo · .cone) */
+.u1d .u1-bigmap{position:absolute;inset:0;z-index:0;background:var(--bg);overflow:hidden}
+.u1d .u1-l3{position:absolute;inset:0;z-index:0;background:var(--bg)}
+.u1d[data-map-big] .act{display:none}
+.u1d[data-map-big] .u1-acts{visibility:hidden}
+.u1d .u1-mapnone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.u1d .u1-mapnone p{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:14px 20px;border-radius:18px;text-align:center}
+.u1d .u1-mapnone b{font-size:15px;font-weight:800}
+.u1d .u1-mapnone span{font-size:12px;font-weight:600;opacity:.75}
+/* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
+.u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:324px;bottom:22px}
+.u1d .u1-l3 .qd-legend{right:116px}
+.u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
+.u1d .u1-mmap .nogo-t{fill:#e5383b}
+.u1d .u1-mmap .walk{fill:none;stroke:#8fb9ab;stroke-width:3.5;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.u1d .u1-mmap .halo{fill:rgba(24,160,126,.18)}
+.u1d .u1-mmap .cone{fill:rgba(24,160,126,.28)}
+.dv-stage:has(>.u1d .u1-bigmap)>:is(img.dv-video,video){visibility:hidden}

@@ -90,14 +90,16 @@ export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: Ru
  *  판이 공장 현장 좌표(siteBoard)면 셋 다 현장 3D(u1site3d · 시점끼리 날아감), 아니거나 WebGL · 모형이 없으면 2D(3d 는 follow 로) */
 export type MapSight = 'follow' | 'top' | '3d';
 /** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
-export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null, on3d }: { m: Mission | null; run: RunSnapshot; pose?: Location | null; view?: MapSight; fallback?: ReactNode;
-  /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void }) {
-  const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false);
+/** run = null(W80 · 내 로봇 첫 화면 · 임무 없음): 다음 일 판이면 그 경로 · 첫 지점 핀(시안 u1_1 「다음」 핀), 로봇이 선 판이면 지도 · 로봇만.
+ *  name = 로봇 이름표(시안 u1_1 로봇 위 이름) · trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 「출입 금지」) */
+export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null, on3d, name, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight; fallback?: ReactNode;
+  /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void; name?: string; trail?: readonly { x: number; y: number }[] }) {
+  const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false), [lost, setLost] = useState(false);
   useEffect(() => {
-    setV(null); setBad3(false);
+    setV(null); setBad3(false); setLost(false);
     if (!mv) return;
     const ac = new AbortController();
-    api.version(mv, ac.signal).then((x) => { if (!ac.signal.aborted) setV(x); }, () => {});   // 3D 판정 = 판 꼴(siteBoard) 하나 · 데모 현장 승인 판이라고 따로 3D 로 그리지 않음(W52 · 실기와 같은 규칙)
+    api.version(mv, ac.signal).then((x) => { if (!ac.signal.aborted) setV(x); }, () => { if (!ac.signal.aborted) setLost(true); });   // 3D 판정 = 판 꼴(siteBoard) 하나 · 데모 현장 승인 판이라고 따로 3D 로 그리지 않음(W52 · 실기와 같은 규칙)
     return () => ac.abort();
   }, [mv]);
   const use3 = !!m && !!v && !bad3 && siteBoard(v);
@@ -121,19 +123,39 @@ export function MissionMap({ m, run, pose, view: sight = 'top', fallback = null,
       const a = b.width / b.height; if (asp == null || Math.abs(a - asp) > 1e-3) setAsp(a);
     }
   });
-  if (!m || !v) return <>{fallback}</>;
+  if (!m || !v) return <>{!mv || lost ? fallback : null}</>;   // 판을 받는 동안은 빈 바탕(「지도 없음」 이 잠깐 비치지 않게)
+  const step = run ? run.step : -1, done = run ? run.progress.done : 0;
   const on = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);
   const pts = (l: typeof on) => l.map(([w]) => px(v, w.x, w.y).join(',')).join(' ');
-  const now = on.find(([, i]) => i === run.step);
+  const now = run ? on.find(([, i]) => i === step) : on[0];   // 임무 없음 = 다음 일 첫 지점
+  const nogo = (v.features?.zones ?? []).filter((z) => z.type === 'NO_GO' && z.polygon.length > 2);
+  const walk = (trail ?? []).map((p) => px(v, p.x, p.y).join(',')).join(' ');
+  const yaw = me && pose?.yaw != null ? -(pose.yaw - v.origin[2]) : null;   // 판 그림 위 방향(그림 y 는 아래로)
   // 3D 겹은 2D 뒤(같은 z · 늦게 = 위): 모형이 준비되면 2D 를 덮고, 못 그리면 2D 가 그대로 보인다
   return <><svg ref={el} className="u1-mmap" viewBox={box.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map>
     <MapImage id={v.id} width={v.width} height={v.height} />
+    {nogo.map((z, i) => { const q = z.polygon.map(([x, y]) => px(v, x, y)); const [lx, ly] = [Math.min(...q.map((c) => c[0])), Math.min(...q.map((c) => c[1]))];
+      return <g key={z.id || i} data-nogo={z.name}><polygon className="nogo" points={q.map((c) => c.join(',')).join(' ')} />
+        <text className="lbl nogo-t" x={lx + 8 / k} y={ly + 18 / k} style={{ fontSize: `${12 / k}px`, strokeWidth: `${3 / k}px` }}>출입 금지</text></g>; })}
+    {walk && <polyline className="walk" points={walk} data-walk-trail />}
     <polyline className="rt" points={pts(on)} />
-    <polyline className="rt done" points={pts(on.filter(([, i]) => i <= run.step))} />
-    {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < run.progress.done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
+    <polyline className="rt done" points={pts(on.filter(([, i]) => i <= step))} />
+    {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
     {now && (() => { const [x, y] = px(v, now[0].x, now[0].y); return <text className="lbl" x={x + 10 / k} y={y - 10 / k} style={{ fontSize: `${13 / k}px`, strokeWidth: `${3 / k}px` }} data-wp-now><tspan className="no">{now[1] + 1}</tspan>{now[0].name ?? ''}</text>; })()}
+    {me && yaw != null && <path className="cone" d={`M${me[0]} ${me[1]}L${me[0] + 30 / k * Math.cos(yaw - 0.44)} ${me[1] + 30 / k * Math.sin(yaw - 0.44)}L${me[0] + 30 / k * Math.cos(yaw + 0.44)} ${me[1] + 30 / k * Math.sin(yaw + 0.44)}Z`} />}
+    {me && <circle className="halo" cx={me[0]} cy={me[1]} r={23 / k} />}
     {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
-  </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={run.step} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
+    {me && name && <text className="lbl me-t" x={me[0]} y={me[1] - 20 / k} textAnchor="middle" style={{ fontSize: `${12 / k}px`, strokeWidth: `${3 / k}px` }} data-me-name>{name}</text>}
+  </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
+}
+
+/** 내 로봇 첫 화면 바탕 판(W80 · 시안 u1_1): 임무 없음 = 다음 일 판(경로 · 첫 지점 핀) → 없으면 로봇이 선 승인 판(층이 있는 위치의 map_version_id · 로봇 탭 useBoard 와 같은 규칙) → 없으면 null(「지도 없음」).
+ *  on 이 거짓이면 일정을 받지 않는다 */
+export function useHomeMap(robot: string, loc: Location | null | undefined, on: boolean): Mission | null {
+  const next = useNext(robot, on), mv = loc?.floor_id ? loc.map_version_id : null;
+  if (!on) return null;
+  if (next?.mv) return next;
+  return mv ? { n: 0, of: 0, slot: null, name: '', wps: [], mv } : null;
 }
 
 /** 지금 뒤 첫 칸(실행 전) · 그 시나리오. on 이 거짓이면 받지 않는다 */

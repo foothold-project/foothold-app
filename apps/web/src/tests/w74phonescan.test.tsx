@@ -88,7 +88,7 @@ describe('4) 실기 앞 카메라 = 서버가 보낸 그림만', () => {
   });
   it('폰 조종 화면은 영상 칸에 시안 사진 · 3D 대체 그림을 쓰지 않음(서버 drive-media 만)', () => {
     expect(driveSrc).not.toMatch(/cam\.jpg|proto-assets|SimCam|simcam/);
-    expect(driveSrc).toContain('{view === \'map\' ? <MapView fs={real ? fs : null} big /> : <Video fs={real ? fs : null} depth={view === \'depth\'} />}');
+    expect(driveSrc).toContain('{view === \'map\' ? null : <Video fs={real ? fs : null} depth={view === \'depth\'} />}');   // 지도 큰 보기는 u1 바탕 층(W80)
   });
 });
 

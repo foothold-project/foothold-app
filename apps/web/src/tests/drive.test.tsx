@@ -172,9 +172,9 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('depth')).toBeUndefined();
     act(() => { rgb.open(); rgb.recv(video()); });
     expect($('.dv-stage img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
-    click(btn('지도'));   // 큰 칸 = 라이다(위에서 본 그림) · 작은 칸 = 같은 카메라
-    expect($('.dv-stage > [data-lidar-map]')).toBeTruthy();
-    expect($('.dv-mini img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
+    click(btn('지도'));   // W80: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(보기 단추 「카메라」 로 돌아옴)
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');
+    expect($('.dv-mini')).toBeNull();
     click(btn('깊이'));
     expect(media('depth')).toBeTruthy();
     expect($('[data-sd-depth]').textContent).toContain('깊이 카메라 신호 없음');
@@ -426,7 +426,7 @@ describe('조종 화면', () => {
     // 지도·라이다 자료가 없으면 그리지 않는다(critique 11-10: 고정 벽·계산한 점이 실제 센서로 읽힘) — 작은 칸·큰 칸 모두 «신호 없음»
     expect($('.dv-mini [data-lidar-map]')!.textContent).toContain('라이다 신호 없음');
     click(btn('지도'));
-    expect($('.dv-stage > [data-lidar-map]')!.textContent).toContain('라이다 신호 없음');
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
     expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
     click(btn('카메라'));
     click(btn('조종'));
@@ -2769,10 +2769,11 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d .u1-mission .mn')).toBeNull();   // 오늘 n / m 은 일정 칸이 있을 때만
     expect($('[data-u1-vtag]')).toBeNull();
   });
-  it('[23:47] 임무 중 지도를 못 받으면 큰 보기는 영상 → 보기 표지 「앞 카메라」 · 세로는 왼쪽 지도 시점 열 오른쪽(겹치지 않음)', async () => {
+  it('[23:47 → W80] 임무 중 지도를 못 받으면 큰 바탕은 「지도 없음」 빈 상태(그린 그림 없음) · 보기 표지 없음', async () => {
     await open(RUN, null);
     expect($('.u1d svg.u1-mmap')).toBeNull();
-    expect($('[data-u1-vtag]')!.textContent).toBe('앞 카메라');
+    expect($('.u1d [data-u1-map-none]')!.textContent).toContain('지도 없음');
+    expect($('[data-u1-vtag]')).toBeNull();
     expect(u1AppCss).toMatch(/\.u1d\[data-mission\] \.u1-vtag\{left:70px;top:118px\}/);   // vcol 은 left 12 · 폭 46
   });
   it('[23:47 · W31] 세로 390 칩: 넘치면 상태 글부터 줄임표(바탕 폭 0 · 남는 폭만) · 이름은 상태 글이 다 줄어도 넘칠 때만', () => {
@@ -3060,14 +3061,13 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     click(btn('평면'));
     expect(btn('평면').getAttribute('aria-pressed')).toBe('true');
     expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
-    const d3 = btn('3D');
-    expect(d3.getAttribute('aria-disabled')).toBe('true');   // mv-x 200 × 100 판 = 공장 현장 좌표 아님 → 3D 없음
+    const d3 = btn('3D');   // W80 · GATE 5553bd8e: 공장 현장 판이 아니면 3D = 라이다 3D(로봇 탭과 같은 Lidar3D) · 라이다 점이 없으면 3D 칸 안 빈 상태 글
+    expect(d3.getAttribute('aria-disabled')).toBeNull();
+    expect(d3.getAttribute('data-view-3d')).toBe('lidar');
     click(d3);
-    expect(text()).toContain('이 지도는 3D 현장이 없어 평면으로 봅니다');
+    expect(d3.getAttribute('aria-pressed')).toBe('true');
+    expect($('.u1d [data-u1-lidar3d] [data-u1-lidar-none]')!.textContent).toContain('라이다 점 없음');
     expect(text()).not.toContain('3D 지도 준비 중');
-    expect($('.u1-vnote')!.classList.contains('g')).toBe(true);   // 어두운 판 대비: 시안 유리 알약 .g · 글 --ink
-    expect(u1AppCss).toMatch(/\.u1-vnote\{[^}]*color:var\(--ink\)\}/);
-    expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
     expect(u1AppCss).toMatch(/\.u1d \.u1-vcol\{position:absolute;left:12px;top:118px;width:46px;padding:5px;display:flex;flex-direction:column;gap:4px;border-radius:16px/);
     // 밝은 판: 폰 틀 .fh.light .dv-hud .btn 규칙(drive.css)이 덮지 않게 — 고른 칸 = 시안 #1f2421 채움 · 흰 글자, 안 고른 칸 = 바탕 없음
     expect(u1AppCss).toContain('.u1d .u1-vcol .btn[aria-pressed="true"]{background:#1f2421!important;color:#fff!important}');

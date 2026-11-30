@@ -6,7 +6,7 @@
 // 진행 값(스캔 시간 · 걸은 거리 · 모은 점)은 서버 MappingProgress 그대로이고 이상한 값은 칸째 뺀다. 서버에 멈춤(pause) 길이 없어 시안의 멈춤 단추는 두지 않는다.
 // 위치 인식은 서버 location.confidence 수 그대로(시안 「좋음」 같은 말로 나눌 기준이 아직 없다). 이 파일은 주행 명령을 만들지 않는다.
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 취소 확인(시안 .scrim + .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
-import { useEffect, useState, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { batPct } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
@@ -40,6 +40,11 @@ export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 const X = <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>, BACK = <path d="m15 18-6-6 6-6" />;
 const DRIVE_IC = <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>;
+
+/** 몰며 스캔 겹(over)이 스캔 중인 로봇(W80): 조종 화면 칩 「지도 스캔 중」(시안 u14_2) · 「지도로」 를 연다. 보이기만 · 명령 0 */
+const scanning = new Set<string>(), scanSubs = new Set<() => void>();
+const scanTell = () => scanSubs.forEach((f) => f());
+export const useScanLive = (id: string) => useSyncExternalStore((f) => { scanSubs.add(f); return () => { scanSubs.delete(f); }; }, () => scanning.has(id));
 
 /** 화면 틀(시안 u14_2 바탕 + 왼쪽 위 로봇 칩 + 오른쪽 단추 줄). robot 이 없으면 칩 없이 */
 /** over = 조종 화면 영상 칸 위 겹(시안 u14_2 그대로 조종 판 위): 바탕 · 로봇 칩 없이(칩 자리는 조종 화면 상태 줄), 제 칸만 손가락을 받는다 */
@@ -117,6 +122,8 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
   };
 
   const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
+  const live = !!over && !!p && LIVE.has(p.status);
+  useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
   // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 취소는 아래 진행 줄의 시안 멈춤 자리(.p1 · 서버에 멈춤이 없어 그 자리), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
   // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
   const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}

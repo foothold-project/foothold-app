@@ -70,7 +70,7 @@ describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가�
 describe('drive.tsx 작은 지도 연결 · CSS', () => {
   it('작은 지도만 SiteMini(받는 대로 · 못 받으면 라이다만) · 큰 보기 · 지도 기준 라이다(frame map)는 그대로', () => {
     expect(driveSrc).toContain("<MapView fs={real ? fs : null} site={{ c, r }} />");
-    expect(driveSrc).toContain("<MapView fs={real ? fs : null} big />");
+    expect(driveSrc).toContain("<LidarMap feed={fs.lidar} empty=\"\" small={false} start=\"top\" bare />");   // 큰 지도(W80 u1-bigmap): 판이 없으면 라이다 위에서 본 그림
     expect(driveSrc).toContain("import('./screens/u4/robotu4').then((m) => { siteMini = m.SiteMini;");
     expect(driveSrc).toMatch(/Mini && site && !big && fs\.lidar\.frame !== 'map'/);
   });
