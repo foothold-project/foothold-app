@@ -18,6 +18,7 @@ import { FakeWS, fail, lease, state } from './fakeWs';
 import { STALLED } from '../simdrive';
 import { driveBlock } from '../fake';
 import { EN } from '../lang.en';
+import { applyLang, setLang } from '../lang';
 import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../serverdrive';
 import { simTune } from '../phone';
 import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
@@ -414,6 +415,19 @@ describe('폰 정지됨 Damping 두 번 누르기 (시안 u1_3 · PC 로봇 탭 
     expect(after.indexOf('cmd')).toBeGreaterThanOrEqual(0);
     expect(after.indexOf('cmd')).toBeLessThan(after.indexOf('action'));
     expect(w.sent.slice(n).find((m) => m.t === 'cmd')).toMatchObject({ axes: [0, 0, 0] });
+  });
+  it('R-11 힘 뺀 띠 「엎드린 뒤 다리 힘을 뺐습니다」는 다시 시작 창(u1_6)이 뜨면 숨김 · 창을 닫으면 다시', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    act(() => push('r7', { latched: true, posture: { state: 'LYING' }, action_result: { request_id: 'q1', action: 'Damp', status: 'SUCCEEDED', code: 'OK', sdk_code: null, mode: null, enabled: null } } as never));
+    expect($('[data-damped]')!.textContent).toBe('엎드린 뒤 다리 힘을 뺐습니다');
+    click($('[data-u1-rise]'));   // 엎드림(u1_5)이면 큰 초록 「다시 시작」
+    expect($('[data-restart-ask]')).not.toBeNull();
+    expect($('[data-damped]')).toBeNull();
+    click($('[data-restart-ask] button.dsec'));
+    expect($('[data-restart-ask]')).toBeNull();
+    expect($('[data-damped]')).not.toBeNull();
   });
   it('엎드림(LYING)이거나 잠금이 풀리면 Damping 단추 없음', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -3076,6 +3090,20 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
     expect($('[data-u1-runctl]')!.textContent).toContain('실기는 아직 화면에서 임무를 이어 갈 수 없습니다');
     expect($('[data-u1-runctl] button')).toBeNull();
+  });
+
+  it('R-41 영어 화면: 실기 임무 띠 까닭도 영어(한글 0)', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    click(btn('조종')); unlock(); tick(100);
+    act(() => push('r7', { run: { ...RUN, status: 'PAUSED' } } as never));
+    try {
+      act(() => setLang('en'));
+      applyLang(document.body, 'en');
+      const t = $('[data-u1-runctl]')!.textContent!;
+      expect(t).toContain('A real robot cannot resume the mission from the screen yet · press STOP to stop.');
+      expect(t).not.toMatch(/[가-힣]/);
+    } finally { act(() => setLang('ko')); applyLang(document.body, 'ko'); }
   });
 
   it('위 띠: 다른 사람이 쥐면(임무 아님) u1-who 띠는 그대로', async () => {

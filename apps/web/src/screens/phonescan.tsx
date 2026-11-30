@@ -4,7 +4,7 @@
 // 조종 중 ⋯ «지도 스캔» 은 over 로 조종 화면 영상 칸 위에 얹는다(시안 배치 · 조종 화면 동작은 그대로).
 // 요청은 PC 지도 탭 «지도 만들기»(mapmake.tsx)와 같은 길: 시작 · 끝내기(저장) · 취소 = api.slamDo start · save · cancel, 진행 = 1초마다 api.slam. 시작은 고른 층 + source=point_lio.
 // 진행 값(스캔 시간 · 걸은 거리 · 모은 점)은 서버 MappingProgress 그대로이고 이상한 값은 칸째 뺀다. 서버에 멈춤(pause) 길이 없어 시안의 멈춤 단추는 두지 않는다.
-// 위치 인식은 서버 location.confidence 수 그대로(시안 「좋음」 같은 말로 나눌 기준이 아직 없다). 이 파일은 주행 명령을 만들지 않는다.
+// 위치 인식은 점 색만(글은 app-lx 기준값 대기 · mai 11/30 17:58). 이 파일은 주행 명령을 만들지 않는다.
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 취소 확인(시안 .scrim + .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
 import { useEffect, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
 import { batPct } from '../fake';
@@ -82,7 +82,8 @@ export function MiniMap({ robot, p, conf }: { robot: string; p: MappingProgress;
     <div style={{ position: 'absolute', inset: 0 }} data-slam-view="2d">{draw && <SlamGrid pic={pic} legend={false} mini trail={trail.key === key ? trail.tr : []} />}
       {!draw && <i className="u142-dot" aria-hidden="true" data-scan-dot />}
       {!map && <p className="u142-empty" role="status" data-scan-wait>{MINI_WAIT}</p>}</div>
-    {ok(conf) && <div className="h" data-scan-conf>위치 인식 <b style={{ color: '#2fd39a' }}>{conf.toFixed(2)}</b></div>}
+    {/* 위치 인식 글(수 · 「좋음」 같은 등급)은 app-lx 기준값이 정해질 때까지 숨기고 점 색만 둔다 */}
+    {ok(conf) && <div className="h" data-scan-conf role="img" aria-label="위치 인식"><i style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#2fd39a' }} data-scan-conf-dot /></div>}
   </div>;
 }
 

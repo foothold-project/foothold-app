@@ -7,6 +7,10 @@ beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
 // 시험마다 새 탭(탭 저장소 · 앉기 기억 REST_KEY 가 앞 시험에서 넘어오지 않게)
 beforeEach(() => { try { sessionStorage.clear(); } catch { /* */ } });
 
+// 폰 로봇 연결 목록의 시뮬 시작 카드(drive.tsx phoneSimForTest): 앱에서는 뺐고(mai 11/30 17:58 · 폰 범위 = 내 로봇) 그 카드를 거쳐 시뮬로 가는 옛 시험만 연다.
+// 앱 빌드는 MODE 가 'test' 가 아니라 이 전역을 보지 않는다. 카드가 없는 실제 꼴은 phonesim.test.tsx 가 끄고 본다
+(globalThis as { __fhPhoneSim?: boolean }).__fhPhoneSim = true;
+
 // SCEN-NODE-PREVIEW: React Flow(시나리오 노드 보기)가 쓰는 브라우저 기능 — jsdom 에 없을 때만 최소 대역
 const g = globalThis as Record<string, unknown>;
 g.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} };

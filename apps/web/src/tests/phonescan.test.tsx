@@ -78,7 +78,7 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($<HTMLSelectElement>('select[data-scan-floor]')!.value).toBe('f2');
   });
 
-  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 위치 인식 수 · 멈춤 단추 없음', async () => {
+  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 멈춤 단추 없음', async () => {
     slam = () => prog('RUNNING', { elapsed_s: 252, distance_m: 86.4, point_count: 12_400_000 });
     await open();
     expect($('[data-walk="time"]')!.textContent).toBe('04:12스캔 시간');
@@ -86,7 +86,6 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($('[data-walk="points"]')!.textContent).toBe('1,240 만모은 점');
     expect($('[data-scan-floor-name]')!.textContent).toBe('인공지능사관학교 본관 2층');   // 진행 중인 세션의 층
     expect($('[data-slam-view]')).not.toBeNull();
-    expect($('[data-scan-conf]')!.textContent).toBe('위치 인식 0.82');
     expect([...box.querySelectorAll('button')].some((x) => /멈춤|일시정지/.test(x.textContent ?? ''))).toBe(false);
     expect($('select[data-scan-floor]')).toBeNull();
     // 시안 u14_2 꼴: 왼쪽 위 로봇 칩 · 작은 지도 .sm · 아래 진행 줄 .sp · 스캔 끝내기 .p2, 옛 칸(lv-card · fh-msg · mx-sum · .btn 단추) 없음
@@ -97,6 +96,16 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect([...box.querySelectorAll('.sp .k')].map((x) => x.textContent)).toEqual(['04:12스캔 시간', '86 m걸은 거리', '1,240 만모은 점']);
     expect($('.sp .bb button.p2')!.textContent).toBe('스캔 끝내기');
     expect(box.querySelector('.lv-card, .fh-msg, .mx-sum, button.btn:not(.g)')).toBeNull();
+  });
+
+  it('위치 인식은 점 색만 · 수나 「좋음」 같은 글은 숨김(app-lx 기준값 대기 · mai 11/30 17:58)', async () => {
+    slam = () => prog('RUNNING', { elapsed_s: 10 });
+    await open();
+    const row = $('[data-scan-conf]')!;
+    expect(row.textContent).toBe('');
+    expect(row.getAttribute('aria-label')).toBe('위치 인식');
+    expect(row.querySelector<HTMLElement>('[data-scan-conf-dot]')!.style.background).toBe('rgb(47, 211, 154)');
+    expect(box.textContent).not.toMatch(/0\.82|좋음|나쁨/);
   });
 
   it('이상한 진행 값(음수 · 수 아님)은 칸째 빼고 · 위치 인식 값이 없으면 줄째 뺀다', async () => {
