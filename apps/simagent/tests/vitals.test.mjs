@@ -346,3 +346,18 @@ test('빈 배터리: SoC 0 이면 empty() · 조금이라도 남거나 충전으
   run(v, 10, () => STAND_TAU, zeros);
   assert.equal(v.empty(), false);
 });
+
+// 데모 압축 시계 (mai 11/30 21:05): timeScale 배로 배터리만 빨리 닳고 빨리 찬다. 관절 온도는 그대로.
+test('timeScale 30: 같은 물리 걸음에 배터리가 30 배 닳고 30 배 찬다 · 온도는 같다', () => {
+  const tau = new Array(12).fill(5), w = new Array(12).fill(2);
+  const one = createVitals({ socStart: 80 }), fast = createVitals({ socStart: 80, timeScale: 30 });
+  for (let i = 0; i < 100; i++) { one.add(tau, w, 0.02); fast.add(tau, w, 0.02); }
+  assert.ok(Math.abs((80 - fast.soc()) - 30 * (80 - one.soc())) < 1e-6, `${80 - fast.soc()} vs ${30 * (80 - one.soc())}`);
+  assert.deepEqual(fast.jointTempsC(), one.jointTempsC());
+  const c1 = createVitals({ socStart: 10 }), c30 = createVitals({ socStart: 10, timeScale: 30 });
+  c1.setCharging(true); c30.setCharging(true);
+  for (let i = 0; i < 100; i++) { c1.add(tau, w, 0.02); c30.add(tau, w, 0.02); }
+  assert.ok(Math.abs((c30.soc() - 10) - 30 * (c1.soc() - 10)) < 1e-6);
+  assert.throws(() => createVitals({ timeScale: 0 }));
+  assert.throws(() => createVitals({ timeScale: 121 }));
+});

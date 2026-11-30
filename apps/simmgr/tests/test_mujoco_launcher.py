@@ -553,3 +553,37 @@ def test_no_vitals_keeps_the_configured_start(tmp_path, monkeypatch):
     (tmp_path / 'b').mkdir()
     seen = vitals_env(tmp_path / 'b', monkeypatch, {'battery_soc': None, 'joint_temp_c': [40] * 12, 'rest_s': 0})
     assert 'FH_SIM_BATTERY_START' not in seen and seen['FH_SIM_JOINT_TEMP_START'] == ','.join(['40'] * 12)
+
+
+def test_demo_clock_and_start_battery_only_for_named_robots(tmp_path, monkeypatch):
+    """mai 11/30 21:05: FH_SIM_TIME_SCALES · FH_SIM_BATTERY_STARTS name demo robots; only those slots get
+    FH_SIM_TIME_SCALE (child --time-scale) · FH_SIM_BATTERY_START. A same-body restart (vitals) keeps its own battery."""
+    from apps.simmgr.mujoco_launcher import robot_numbers
+    assert robot_numbers(None, 'X', 1, 120) == {} and robot_numbers(' a:30 , b:1 ', 'X', 1, 120) == {'a': 30.0, 'b': 1.0}
+    for bad in ('a', 'a:0', 'a:121', ':3', 'a:3,a:4', 'a:x'):
+        with pytest.raises(ValueError):
+            robot_numbers(bad, 'X', 1, 120)
+
+    async def run(named):
+        cfg, launch = launcher(tmp_path, 'ready')
+        slot = next(iter(cfg.slots.values()))
+        launch.time_scale = {slot.robot_id: 30.0} if named else {'other': 30.0}
+        launch.battery_start = {slot.robot_id: 55.0} if named else {}
+        seen, original = {}, subprocess.Popen
+        def spy(cmd, **kw):
+            seen.update(kw['env'])
+            return original(cmd, **kw)
+        monkeypatch.setattr('apps.simmgr.mujoco_launcher.subprocess.Popen', spy)
+        manager = Manager(cfg, launch)
+        try:
+            await manager.add('collapsed-house-v2', slot.robot_id, str(uuid4()), slot.org_id, 'x' * 32, 1)
+        finally:
+            await manager.close()
+        return seen
+    seen = asyncio.run(run(True))
+    assert seen['FH_SIM_TIME_SCALE'] == '30.0' and seen['FH_SIM_BATTERY_START'] == '55.0'
+    seen = asyncio.run(run(False))
+    assert 'FH_SIM_TIME_SCALE' not in seen and 'FH_SIM_BATTERY_START' not in seen
+    from apps.simmgr.mujoco_launcher import MujocoLauncher
+    got = MujocoLauncher(settings(tmp_path), env={'FH_SIM_SRC': str(tmp_path), 'FH_SIM_TIME_SCALES': 'r1:30', 'FH_SIM_BATTERY_STARTS': 'r1:85'})
+    assert got.time_scale == {'r1': 30.0} and got.battery_start == {'r1': 85.0}

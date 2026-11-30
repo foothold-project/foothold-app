@@ -92,7 +92,10 @@ const WEAK_MJ = MJ_LEGS.indexOf(WEAK.joint.split('_')[0]) * 3 + KIND.indexOf(WEA
 // restS: 그 보고 뒤 꺼져 있던 초. 꺼진 동안은 토크 0 이라 위 모형의 해 T = 주변 + (T0 − 주변)·e^(−restS/tauS) 로 식힌다.
 // 주변은 ambientC 하나 (child 는 개체 값 individualThermal 을 넘긴다) 라 식히는 목표도 그 로봇의 주변 온도다.
 // weak: null (기본, 약한 관절 없음) · 'warn' · 'caution' (WEAK). 실기에는 이 모듈이 쓰이지 않는다 (시뮬 child 만).
-export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale = 1, jointStartC = null, restS = 0, weak = null } = {}) {
+// timeScale (mai 11/30 21:05 데모 압축 시계): 배터리 에너지 (닳기 · 차기) 만 이 배로 빨리 간다. 관절 온도 · 몸 물리는 그대로.
+//   1 = 실시간 (실기와 같음, 기본). 데모 로봇만 simmgr (FH_SIM_TIME_SCALES) 가 30 을 준다: 임무 100 → 30 % 약 4 분.
+export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale = 1, jointStartC = null, restS = 0, weak = null, timeScale = 1 } = {}) {
+  if (!(Number.isFinite(timeScale) && timeScale >= 1 && timeScale <= 120)) throw new Error('timeScale 1~120');
   if (!(weak === null || weak === 'warn' || weak === 'caution')) throw new Error("weak: null · 'warn' · 'caution'");
   if (!(Number.isFinite(heatScale) && heatScale > 0 && heatScale < 2)) throw new Error('heatScale (0, 2)');
   if (!(Number.isFinite(socStart) && socStart >= 0 && socStart <= 100)) throw new Error('socStart 0~100');
@@ -124,8 +127,9 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
       }
       powerW = (resting ? BATTERY.restingW : BATTERY.standbyW) + BATTERY.mechToElec * mech;
       meanW = meanW === null ? powerW : meanW + (powerW - meanW) * (dt / POWER_WINDOW_S);
-      energyWh = charging ? Math.min(BATTERY.capacityWh, energyWh + BATTERY.capacityWh * CHARGER.currentA / CHARGER.capacityAh * dt / 3600)
-        : Math.max(0, energyWh - powerW * dt / 3600);
+      const et = dt * timeScale; // 배터리만 압축 시계
+      energyWh = charging ? Math.min(BATTERY.capacityWh, energyWh + BATTERY.capacityWh * CHARGER.currentA / CHARGER.capacityAh * et / 3600)
+        : Math.max(0, energyWh - powerW * et / 3600);
     },
     /** 충전기에 꽂음 · 뺌 (child.mjs 충전 줄). 충전 중에는 몸 전력을 빼지 않고 충전기 전류만큼 채운다 */
     setCharging(on) { if (typeof on !== 'boolean') throw new Error('setCharging(bool)'); charging = on; },
@@ -135,7 +139,7 @@ export function createVitals({ socStart = 100, ambientC = AMBIENT_C, heatScale =
     /** 남은 충전량 % (0~100) */
     soc() { return 100 * energyWh / BATTERY.capacityWh; },
     /** 남은 분 (정수, 내림). 물리 걸음 전에는 모름 (null) */
-    minutesLeft() { return meanW === null ? null : Math.floor(energyWh / meanW * 60); },
+    minutesLeft() { return meanW === null ? null : Math.floor(energyWh / meanW * 60 / timeScale); }, // 압축 시계면 그 시계의 분
     /** 마지막 물리 걸음의 배터리 전력 (W) */
     powerW() { return powerW; },
     /** 관절 모터 온도 °C, SDK 순서 12 개. 계약 Go2TemperatureReading (1~150 °C 정수, 밖이면 null) 에서 관절이 사라지지 않게

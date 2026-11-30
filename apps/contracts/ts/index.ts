@@ -3046,6 +3046,8 @@ export interface OperatorCount {
 
 export interface OrgSettings {
   battery_low_pct: number;
+  /** 배터리 경고 문턱 %, 기본 10. 주의 (battery_low_pct) 보다 아래만 뜻이 있다. */
+  battery_critical_pct?: number;
   run_min_battery_pct: number;
   deviation_m: number;
   lease_request_timeout_s: number;
@@ -3101,6 +3103,7 @@ export interface OrgSettings {
 export interface OrgSettingsPatch {
   voice_reply_output?: "body" | "app";
   battery_low_pct?: number;
+  battery_critical_pct?: number;
   run_min_battery_pct?: number;
   deviation_m?: number;
   lease_request_timeout_s?: number;

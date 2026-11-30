@@ -961,9 +961,10 @@ class OrgSettings(Contract):
         'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
         'voice_reply_output', 'joint_temp_caution_c', 'joint_temp_warning_c', 'joint_temp_danger_c',
         'alert_sound', 'joint_temp_spike_alert', 'joint_temp_spike_c', 'joint_temp_spike_window_s',
-        'joint_temp_outlier_alert', 'joint_temp_outlier_c'))
+        'joint_temp_outlier_alert', 'joint_temp_outlier_c', 'battery_critical_pct'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
+    battery_critical_pct: int = Field(default=10, ge=3, le=30, strict=True, description="배터리 경고 문턱 %, 기본 10. 주의 (battery_low_pct) 보다 아래만 뜻이 있다.")
     run_min_battery_pct: int = Field(default=30, ge=10, le=90, strict=True)
     deviation_m: float = Field(default=1.5, ge=0.5, le=5, strict=True)
     lease_request_timeout_s: int = Field(default=30, ge=5, le=30, strict=True)
@@ -1043,6 +1044,7 @@ class OrgSettings(Contract):
 class OrgSettingsPatch(Contract):
     voice_reply_output: VoiceReplyOutput = omitted()
     battery_low_pct: int = omitted(ge=5, le=50, strict=True)
+    battery_critical_pct: int = omitted(ge=3, le=30, strict=True)
     run_min_battery_pct: int = omitted(ge=10, le=90, strict=True)
     deviation_m: float = omitted(ge=0.5, le=5, strict=True)
     lease_request_timeout_s: int = omitted(ge=5, le=30, strict=True)

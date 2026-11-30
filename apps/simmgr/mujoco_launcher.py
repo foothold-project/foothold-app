@@ -89,6 +89,22 @@ def weak_joints(value):
     return out
 
 
+def robot_numbers(value, name, lo, hi):
+    """'robot_id:number,...' -> {robot_id: float} in [lo, hi] (demo clock FH_SIM_TIME_SCALES 1~120,
+    demo start battery FH_SIM_BATTERY_STARTS 0~100, mai 11/30 21:05). Unset or '' = none. Bad item or a robot twice: refused."""
+    out = {}
+    for item in filter(None, (part.strip() for part in (value or '').split(','))):
+        robot, sep, raw = item.rpartition(':')
+        try:
+            number = float(raw)
+        except ValueError:
+            number = None
+        if not sep or not robot or robot in out or number is None or not lo <= number <= hi:
+            raise ValueError(f'{name}: robot_id:{lo}~{hi}, each robot once ({item!r})')
+        out[robot] = number
+    return out
+
+
 class MujocoLauncher:
     real = False   # not the native Gazebo episode; Manager keeps its non-native rules
     live = True    # but rows are live processes, so RUNNING/ERROR instead of PREPARED
@@ -104,6 +120,9 @@ class MujocoLauncher:
         self.base_env.setdefault('PATH', os.defpath)
         self.weak = weak_joints(source.get('FH_SIM_WEAK_JOINTS'))  # never in base_env: only the named slot gets its tier
         self.demo_person_robot = source.get('FH_SIM_DEMO_PERSON_ROBOT')
+        # Demo only (mai 11/30): a compressed battery clock and a staggered start SoC per named robot.
+        self.time_scale = robot_numbers(source.get('FH_SIM_TIME_SCALES'), 'FH_SIM_TIME_SCALES', 1, 120)
+        self.battery_start = robot_numbers(source.get('FH_SIM_BATTERY_STARTS'), 'FH_SIM_BATTERY_STARTS', 0, 100)
         self.ready_timeout, self.stop_timeout = ready_timeout, stop_timeout
         self.children = {}
         self.world = None
@@ -154,6 +173,10 @@ class MujocoLauncher:
         env['FH_SIM_ROBOT_ID'] = slot.robot_id
         if slot.robot_id in self.weak:
             env['FH_SIM_WEAK_JOINT'] = self.weak[slot.robot_id]  # demo weak joint (child.mjs --weak-joint)
+        if slot.robot_id in self.time_scale:
+            env['FH_SIM_TIME_SCALE'] = repr(self.time_scale[slot.robot_id])  # child --time-scale (battery only)
+        if slot.robot_id in self.battery_start:
+            env['FH_SIM_BATTERY_START'] = repr(self.battery_start[slot.robot_id])  # a vitals restart below wins
         if slot.robot_id == self.demo_person_robot:
             env['FH_SIM_DEMO_PERSON'] = '1'
         vitals = credentials.get('vitals')
