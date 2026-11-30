@@ -120,7 +120,7 @@ function Installer({ cancel, phone }: Cancel & { phone: boolean }) {
   const rows = [...(items ?? [])].sort((a, b) => Number(b.platform === mine) - Number(a.platform === mine));
   return <div className="fh-form" role="group" aria-label="설치 파일 받기" data-installer style={phone ? { padding: 8, borderRadius: 8, border: '1px solid var(--line)' } : undefined}>
     <b>노트북에 연결 프로그램이 없나요?</b>
-    {phone && <p className="lv-note" data-installer-phone>노트북 브라우저에서 이 사이트에 로그인해 «+ 로봇 연결하기 → 새 로봇 추가» 에서 받으세요.</p>}
+    {phone && <p className="lv-note" data-installer-phone>노트북 브라우저에서 이 사이트에 로그인해 + 로봇 연결하기 → 새 로봇 추가에서 받으세요.</p>}
     {fail ? <p className="lbl" role="status" data-installer-fail>{fail}</p>
       : !items ? <p className="lbl" role="status">설치 파일을 확인하는 중…</p>
       : rows.map((i) => <div key={i.platform} className="fh-row" data-os={i.platform} data-mine={i.platform === mine || undefined}
@@ -132,7 +132,7 @@ function Installer({ cancel, phone }: Cancel & { phone: boolean }) {
           : <span className="lbl" data-why>{MAKING.has(i.reason) ? '만드는 중… 잠시 뒤 다시' : WHY[i.reason] ?? '아직 받을 수 없습니다.'}</span>}
       </div>)}
     <ol className="lbl" style={{ margin: 0, paddingLeft: 20 }} data-installer-steps>
-      <li>받은 파일을 더블클릭해 설치</li><li>랜선을 로봇에 꽂기</li><li>{phone ? '로봇이 말해 주는 코드를 아래에 넣기' : '로봇이 말해 주는 코드를 «6자리 코드» 칸에 넣기'}</li></ol>
+      <li>받은 파일을 더블클릭해 설치</li><li>랜선을 로봇에 꽂기</li><li>{phone ? '로봇이 말해 주는 코드를 아래에 넣기' : '로봇이 말해 주는 코드를 6자리 코드 칸에 넣기'}</li></ol>
   </div>;
 }
 
@@ -206,7 +206,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     setStep({ at: 'name', p });
   }} />;
   const note = <p className="lv-note">로봇이 QR 을 못 읽으면 6자리 코드를 말해 줍니다(10분 안에 한 번만 쓸 수 있습니다).</p>;
-  const qr = scan ? <Scan found={(c) => { setCode(c); claim(c); }} close={() => setScan(false)} at={phone ? '아래에' : '«6자리 코드» 칸에'} />
+  const qr = scan ? <Scan found={(c) => { setCode(c); claim(c); }} close={() => setScan(false)} at={phone ? '아래에' : '6자리 코드 칸에'} />
     : <button type="button" className={phone ? 'btn pri' : 'btn'} disabled={busy} onClick={() => { setMsg(''); setScan(true); }}>QR 스캔</button>;
   const form = <form className="fh-row" noValidate onSubmit={(e) => { e.preventDefault(); claim(code.trim()); }}>
     <label className={phone ? 'fh-field fh-grow' : 'fh-field'}><span className="lbl">{phone ? '또는 6자리 코드' : '6자리 코드'}</span>
@@ -230,7 +230,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
         <div className="fh-form" role="group" aria-label="코드 넣기"><b>로봇이 말해 주는 코드 넣기</b>
           {/* 노트북에 설치된 연결 프로그램 창 띄우기(11-12 현민님 승인) — 설치 안 됐으면 아무 일도 없어 안내를 붙인다. 폰·앱 틀에는 없음 */}
           <div className="fh-form" style={{ gap: 6 }} data-agent-open><div className="fh-row"><a className="btn" href="foothold-robot://open">노트북 연결 프로그램 열기</a></div>
-            <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 · 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 «열까요?» 하고 물으니 «열기»를 누르세요.</span></div>
+            <span className="lbl">안 열리면 아직 설치하지 않은 것입니다 · 설치 파일을 먼저 받으세요. 처음 한 번은 브라우저가 열지 물으니 열기를 누르세요.</span></div>
           {note}{form}
           {scan ? qr : <div className="fh-row">{qr}<span className="lbl">이 컴퓨터 카메라로 QR 을 읽을 때</span></div>}{again}</div>
       </div>)}
@@ -240,7 +240,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
         <div><dt>기체번호</dt><dd className="mono" data-pair-serial>{step.p.robot_serial}</dd></div>
         <div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div>
       </dl>
-      <span className="lbl">로봇 몸통 아래 기체번호와 같은지 보세요. 다르면 «처음으로».</span>
+      <span className="lbl">로봇 몸통 아래 기체번호와 같은지 보세요. 다르면 처음으로 단추를 누르세요.</span>
       <label className="fh-field"><span>로봇 이름</span><input className="inp" name="name" value={name} maxLength={128} autoComplete="off" onChange={(e) => setName(e.target.value)} /></label>
       <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>{busy ? '등록 중…' : '등록'}</button><button type="button" className="btn" onClick={restart}>처음으로</button></div>
       <span className="lbl">등록한 사람(나)이 이 로봇의 담당이 됩니다. 연결 키는 로봇 쪽 연결 프로그램이 받아 저장하며 화면에는 보이지 않습니다.</span>
@@ -343,7 +343,7 @@ export function ManageRobot({ r, admin, refresh, cancel }: { r: Robot; admin: bo
       <button type="button" className="btn" disabled={busy} onClick={() => setAsk('delete')}>로봇 지우기</button></div>
     {ask && <div className="fh-row" role="group" aria-label="확인">
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
-        ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 «새 로봇 추가»로 다시 연결합니다.`
+        ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 새 로봇 추가로 다시 연결합니다.`
         : `${r.name} 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.`}</span>
       <button type="button" className="btn bad" onClick={() => (ask === 'cut'
         ? run(() => api.disconnectRobot(r.id, cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.')

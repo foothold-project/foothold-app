@@ -132,7 +132,7 @@ describe('폰 홈 머리 STOP — 멈출 것이 없을 때만 숨김', () => {
     await tick();
     expect(stopShown()).toBe(false);
   });
-  it('불확실한 띄우기 뒤 «처음으로» → 새 시뮬 목록이 없다고 확인할 때까지 보임(예전 빈 목록으로 숨기지 않음)', async () => {
+  it('불확실한 띄우기 뒤 처음으로 → 새 시뮬 목록이 없다고 확인할 때까지 보임(예전 빈 목록으로 숨기지 않음)', async () => {
     list = ok();
     await mount();
     open(); recv(state('r1', { connection: 'OFFLINE' }));
@@ -162,7 +162,7 @@ describe('폰 홈 머리 STOP — 멈출 것이 없을 때만 숨김', () => {
     await act(async () => { await sim.load(); });
     expect(stopShown()).toBe(true);
   });
-  it('멈출 후보 0(내 로봇 0대) 인데 상태 모름 → STOP 은 보이고, 누르면 빈 고르기 대신 «멈출 로봇 없음» 안내', async () => {
+  it('멈출 후보 0(내 로봇 0대) 인데 상태 모름 → STOP 은 보이고, 누르면 빈 고르기 대신 멈출 로봇 없음 안내', async () => {
     list = ok();
     await mount([]);   // 소켓 열리기 전 = 모름 → 보임
     expect(stopShown()).toBe(true);

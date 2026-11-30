@@ -105,7 +105,7 @@ describe('총괄 = 모든 권한: PC', () => {
   });
   // PC 로봇 탭(시안 u4): 총괄도 고른 실기에 바로 조종이 붙는다(옛 서랍 «조종 화면» 단추 자리)
   const u4 = () => $('[data-u4-drive]')!;
-  it('로봇 탭에서 남 담당 실기 → 조종 시작이 조종권 요청을 보내고, 성공은 서버 lease 뒤에만 «조종 중»', () => {
+  it('로봇 탭에서 남 담당 실기 → 조종 시작이 조종권 요청을 보내고, 성공은 서버 lease 뒤에만 조종 중', () => {
     const auto = () => { const a = w.auto!; let held: Msg | null = null; w.auto = (m) => (m.t === 'lease.take' && !held ? void (held = m) : a(m)); return () => { w.auto = a; act(() => a(held!)); }; };
     mount(false, KIM, '#/fleet'); serve(KIM, 'r3', 'r7', 'ra');
     click(fleetRow(box, 'Go2-7'));
@@ -150,7 +150,7 @@ describe('총괄 = 모든 권한: PC', () => {
     expect($('[data-manage]')).not.toBeNull();
     expect($('[data-admin-later]')).toBeNull();
   });
-  it('«+ 새 로봇 추가» 가 총괄에게도', () => {
+  it('+ 새 로봇 추가가 총괄에게도', () => {
     mount(false, KIM, '#/fleet'); serve(KIM, 'r3', 'r7', 'ra');
     click($('[data-u4-add]')!);
     expect($('[role="dialog"][aria-label="로봇 추가"] [data-u4-kind="real"]')!.getAttribute('aria-checked')).toBe('true');   // 시안 u4_6 실제 · 시뮬 고르기
@@ -161,7 +161,7 @@ describe('총괄 = 모든 권한: PC', () => {
 });
 
 describe('총괄 = 모든 권한: 폰', () => {
-  it('로봇 연결: 남 담당 실기 카드도 «연결» · 조종 화면에서 조종 시작 → 조종권 요청 · 남 담당 실기 카드에도 관리(A9) · 옛 「2 차」 까닭 줄 없음', () => {
+  it('로봇 연결: 남 담당 실기 카드도 연결 · 조종 화면에서 조종 시작 → 조종권 요청 · 남 담당 실기 카드에도 관리(A9) · 옛 「2 차」 까닭 줄 없음', () => {
     mount(true, KIM, '#/drive'); serve(KIM, 'r3', 'r7', 'ra');
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-3', 'Go2-7', 'Go2-A']);
     const card = [...box.querySelectorAll('.dv-card')].find((x) => x.textContent!.includes('Go2-7'))!;
@@ -176,7 +176,7 @@ describe('총괄 = 모든 권한: 폰', () => {
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
     expect(box.querySelector('[data-pane-holder]')?.textContent).toBe('조종나폰');   // W88 시안 u1_10 조종 줄
   });
-  it('로봇 연결하기: 총괄도 «새 로봇 추가»', () => {
+  it('로봇 연결하기: 총괄도 새 로봇 추가', () => {
     mount(true, KIM, '#/drive'); serve(KIM, 'r3', 'r7', 'ra');
     expect($('[data-robot-connect]')).not.toBeNull();
   });

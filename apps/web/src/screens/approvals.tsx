@@ -47,7 +47,7 @@ const scenName = (p: ApprovalAssignmentPreview) => (p.scenario_id === null ? del
 const floorOf = (p: ApprovalMapPreview) => (p.floor_id === null ? deleted(p.floor_name) : p.floor_name);
 const pan = (n: number | null) => `판 ${n ?? '?'}`;
 /** 층 · 기준 판 → 대상 판 */
-const what = (p: ApprovalDetail['preview']) => (isLeasePreview(p) ? `${p.robot_name} · ${p.assignee ? `${p.assignee.display_name} 담당` : '담당 없음'}` : isAssignPreview(p) ? `«${scenName(p)}» ${pan(p.scenario_version)} → ${p.robot_name}`
+const what = (p: ApprovalDetail['preview']) => (isLeasePreview(p) ? `${p.robot_name} · ${p.assignee ? `${p.assignee.display_name} 담당` : '담당 없음'}` : isAssignPreview(p) ? `${scenName(p)} ${pan(p.scenario_version)} → ${p.robot_name}`
   : isMapPreview(p) ? `${floorOf(p)} · ${p.base_version_number != null ? `판 ${p.base_version_number}` : '빈 지도'} → ${pan(p.target_version_number)}` : '');
 
 type View = 'PENDING' | 'ALL';
@@ -177,7 +177,7 @@ function Detail({ id, me, admin, cancel, done, recheck, seen, first }: { id: str
       const body = comment.trim() || null;
       await (a === 'approve' ? api.approve(d.id, body, cancel) : a === 'reject' ? api.reject(d.id, reason.trim(), cancel) : api.cancelApproval(d.id, cancel)).then(fit(isWritten));   // 빈·어긋난 200 = 불확실(status 0)
       done(d.id, { text: a === 'approve' && p ? `승인했습니다. 이제 ${p.floor_name}의 승인 판은 판 ${p.target_version_number}입니다. 다음 실행부터 이 판을 씁니다.`
-        : a === 'approve' && ap ? `승인했습니다. 이제 ${ap.robot_name}에 «${ap.scenario_name}» 판 ${ap.scenario_version}이 배정됐습니다.` : DONE[a], ok: true });
+        : a === 'approve' && ap ? `승인했습니다. 이제 ${ap.robot_name}에 ${ap.scenario_name} 판 ${ap.scenario_version}이 배정됐습니다.` : DONE[a], ok: true });
     } catch (x) {
       const f = x as ApiFail;
       if (f.code === 'CANCELED') return;

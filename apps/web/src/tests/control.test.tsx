@@ -105,7 +105,7 @@ describe('관제 탭', () => {
     expect($$('.u5 .side > .pane').map((e) => e.querySelector('.ttl')!.textContent)).toEqual(['작은 지도', '최근 경고']);
   });
 
-  it('u11_6(W6 1130): 담당 0 대 운영자 = 검은 빈 벽 대신 시안 빈 그림 · 까닭 · 로봇 연결 · «모두» 를 누르면 남의 로봇 타일', async () => {
+  it('u11_6(W6 1130): 담당 0 대 운영자 = 검은 빈 벽 대신 시안 빈 그림 · 까닭 · 로봇 연결 · 모두를 누르면 남의 로봇 타일', async () => {
     const others = EIGHT.map((r) => ({ ...r, owner: 'u-park', ownerName: '박OO' }));
     mount('u-lee', others); feed(others);
     await act(async () => {});
@@ -115,14 +115,14 @@ describe('관제 탭', () => {
     expect(pane.querySelector('img.art')!.getAttribute('src')).toBe('/art/empty/robot_dark.webp');   // 생성 그림(W64 · 절대 주소 · 「../assets」 상대 주소 깨짐 W25 없음)
     expect(pane.querySelector('svg.art')).toBeNull();
     expect(pane.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
-    expect(pane.querySelector('p')!.textContent).toContain('«모두»를 누르면 다른 로봇도 봅니다.');
+    expect(pane.querySelector('p')!.textContent).toContain('모두를 누르면 다른 로봇도 봅니다.');
     expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.textContent).toBe('로봇 연결');
     expect(pane.querySelector<HTMLAnchorElement>('a.btnp')!.getAttribute('href')).toBe('#/fleet');
     expect($$('.u5 .side > .pane').length).toBeGreaterThan(0);   // 오른쪽 칸은 그대로
     act(() => { seg('범위', 0).click(); });
     expect($('[data-wall-empty]')).toBeNull(); expect(tiles().length).toBe(8);
     // W52: 「데모 표시를 켜면 데모 로봇도 봅니다.」 뺌 · 데모 표시 끔이 로봇을 숨기지 않아 이 글이 화면에 없음
-    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '«모두»를 누르면 다른 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+    for (const k of ['담당 로봇이 없습니다', '내 로봇이 없습니다', '보이는 로봇이 없습니다', '모두를 누르면 다른 로봇도 봅니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
     expect(u11Css).toContain('.proto .u5 .wall>.empty{inset:0}');   // 벽 안을 꽉 채움(top 88 밀림 없음)
   });
 
@@ -291,7 +291,7 @@ describe('관제 탭', () => {
     expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.inf .ln').length).toBe(2);
     expect(tile('g9').closest<HTMLElement>('[data-tz]')!.style.getPropertyValue('--minpx')).toBe('');
   });
-  it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 «신호 없음» 없음) · 줄은 진짜 로봇 뒤', async () => {
+  it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 신호 없음 없음) · 줄은 진짜 로봇 뒤', async () => {
     url('?fake=20'); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
     const ids = tiles().map((t) => t.dataset.robot!), firstFake = ids.findIndex((id) => id.startsWith('fake-'));
@@ -406,7 +406,7 @@ describe('관제 탭', () => {
     const k10 = F({ id: 'k10', name: 'K-10', sim: true, status: 'IDLE' }, av(false));
     expect(wallPick(order([k01, ...demos, go2, k10])).map((f) => f.x.name).filter((n) => ['K-01', 'K-10'].includes(n))).toEqual(['K-01']);
   });
-  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(시뮬 임무만 «시뮬 중»)', () => {
+  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(시뮬 임무만 시뮬 중)', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUNX = (status: string) => ({ id: 'r1', run_id: 'r1', scenario_name: '순찰', status, step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
     const kinds = { real: { sim: false, demo: false }, demo: { sim: true, demo: true }, sim: { sim: true, demo: false } } as const;
@@ -503,7 +503,7 @@ describe('관제 탭', () => {
       (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO0; sites.mockRestore();
     }
   });
-  it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 «시뮬» 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
+  it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 시뮬 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
     mount('u-kim', L); feed(L, { k8: RUN() });
     const b = tile('k8').querySelector<HTMLElement>('[data-badge="simrun"]')!;
@@ -527,7 +527,7 @@ describe('관제 탭', () => {
   });
 
   // W52(팀장 11:32 · W50 실기 Go2 X: 같은 battery null 을 로봇 탭은 「없음」 · 관제 타일은 빈칸): 예전 기대(빈칸)를 한 규칙 「없음」 으로 바꿈 · 위치는 「위치 없음」
-  it('값이 없는 칸은 시안 칸을 두고 「없음」(로봇 탭과 한 규칙 · em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · «미확인» 글자 없음', () => {
+  it('값이 없는 칸은 시안 칸을 두고 「없음」(로봇 탭과 한 규칙 · em dash 없음) · 온도 · 배터리 · 위치를 지어내지 않는다 · 미확인 글자 없음', () => {
     const TW = SOME('g3', 'g4', 'g5', 'g15');   // 칸 값 · 줄 시험은 8 대 이하 판(20 대는 네 칸 · 둘째 줄을 뺌)
     mount('u-kim', TW); feed(TW);
     expect(fact('g3', 'temp')).toBe('–');   // W139 규칙 C3: 값 없음 = 줄표(「없음」 글 없음)
@@ -559,7 +559,7 @@ describe('관제 탭', () => {
   });
 
   // 팀장 21:26: Go2 X 처럼 정지 잠금과 높지 않은 관절 온도(41 °C)가 붙어 온도가 잠금 원인처럼 읽혔다 → 머리표 = 잠금 까닭(서버 값만), 온도 칩은 온도 문턱(tempLevel)을 넘을 때만 경고색
-  it('정지 잠금 + 보통 온도: 머리표 «경고 · 정지 잠금 · 까닭»(서버 latch_reason · 없으면 까닭 미상), 정면 온도 칩은 회색 «최고 관절 온도 41 °C», 최근 경고 제목도 잠금', () => {
+  it('정지 잠금 + 보통 온도: 머리표 경고 · 정지 잠금 · 까닭(서버 latch_reason · 없으면 까닭 미상), 정면 온도 칩은 회색 최고 관절 온도 41 °C, 최근 경고 제목도 잠금', () => {
     url('?cells=on');   // 20 대 = 네 칸 없는 판이 기본 · 칸 값 시험은 네 칸을 켠 판으로
     mount('u-kim', TWENTY); feed(TWENTY, { g3: { status: 'STOP_LATCHED', ...temp([40, 41, 30, 30, 30, 30, 30, 30, 30, 30, 30, 30]) } });
     const flag = () => tile('g3').querySelector('[data-warn-flag]')!.textContent;
@@ -770,7 +770,7 @@ describe('관제 탭', () => {
       act(() => { mk('g3').click(); });
       expect(location.hash).toBe('#/fleet'); expect(fleetRobot()).toBe('g3');
     });
-    it('«로봇 탭에서 열기» 는 선택이 있을 때만 · 누르면 그 로봇의 로봇 탭 · 지도 보기에서만', () => {
+    it('로봇 탭에서 열기는 선택이 있을 때만 · 누르면 그 로봇의 로봇 탭 · 지도 보기에서만', () => {
       mount('u-kim', S8(), '#/control'); feed(S8());
       act(() => { tile('g6').click(); });
       expect(btn()).toBeNull();   // 타일 보기는 그대로(단추 없음)
@@ -833,7 +833,7 @@ describe('관제 탭', () => {
     });
   });
 
-  it('타일 dblclick = 로봇 탭 · 선택 칸 «로봇 탭에서 열기» 도 같음 (팀장 22:22)', () => {
+  it('타일 dblclick = 로봇 탭 · 선택 칸 로봇 탭에서 열기 도 같음 (팀장 22:22)', () => {
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
     expect(location.hash).toBe('#/fleet');
@@ -930,7 +930,7 @@ describe('관제 탭', () => {
     expect(['c1', 'c2', 'c3', 'c4'].map((id) => tile(id).dataset.live ?? '-')).toEqual(['-', '-', '-', '1']);   // c4 = 세 조건 모두 맞는 대조군
   });
 
-  it('걷기 판정 문턱 0.05 m/s(rt 가 속도를 0.1 자리까지만 견주므로 그 반 · 가장 느린 시뮬 이동 0.2 보다 아래 · 로봇 탭 robotu4 «서 있음» 0.05 와 같음)', () => {
+  it('걷기 판정 문턱 0.05 m/s(rt 가 속도를 0.1 자리까지만 견주므로 그 반 · 가장 느린 시뮬 이동 0.2 보다 아래 · 로봇 탭 robotu4 서 있음 0.05 와 같음)', () => {
     expect(WALK_MIN_SPEED).toBe(0.05);
     expect(walking('walk', null, 0)).toBe(false);       // 조종권 쥔 채 0 축(K-04 · 06 · 08)
     expect(walking('walk', null, 0.049)).toBe(false);
@@ -1093,7 +1093,7 @@ describe('관제 탭', () => {
     } finally { sites.mockRestore(); }
   });
 
-  it('운영 관리자도 같은 틀(u5_6) · 처음은 «내 로봇»만, «모두»로 받은 목록 전부', () => {
+  it('운영 관리자도 같은 틀(u5_6) · 처음은 내 로봇만, 모두로 받은 목록 전부', () => {
     const S8 = TWENTY.slice(0, 8);
     mount('u-lee', S8); feed(S8.filter((r) => r.owner === 'u-lee'));
     expect($('h1').textContent).toBe('관제');
@@ -1118,7 +1118,7 @@ describe('관제 탭', () => {
     expect(order([G(sim), G(demo, true), G({ ...real, status: 'ERROR' as const }), G({ ...sim, id: 's2', status: 'ERROR' as const })]).map((f) => f.x.id)).toEqual(['x', 's2', 'd', 's']);
   });
 
-  it('끊긴 로봇(u5_1 K-07): 칸 위 «다시 연결 중 · 마지막 화면 HH:MM» · 배터리는 값만(시안 «49 %») · 끊긴 시각은 연결 칸 «연결 중 HH:MM 끊김»', () => {
+  it('끊긴 로봇(u5_1 K-07): 칸 위 다시 연결 중 · 마지막 화면 HH:MM · 배터리는 값만(시안 49 %) · 끊긴 시각은 연결 칸 연결 중 HH:MM 끊김', () => {
     const R = SOME('g0', 'g3', 'g15'); mount('u-kim', R); feed(R);
     expect(tile('g15').querySelector('.lk')!.textContent).toBe('다시 연결 중마지막 화면 14:05');
     expect(fact('g15', 'battery')).toBe('70 %');
@@ -1196,7 +1196,7 @@ describe('관제 탭', () => {
     expect(location.hash).toBe('#/fleet');
   });
 
-  it('한 번도 연결된 적 없는 로봇(연결 전)은 경고가 아니다: 테두리 · 머리표 · 경고 수 · 경보 칸 · 최근 경고 없음, «연결 끊김» 글자 없음', () => {
+  it('한 번도 연결된 적 없는 로봇(연결 전)은 경고가 아니다: 테두리 · 머리표 · 경고 수 · 경보 칸 · 최근 경고 없음, 연결 끊김 글자 없음', () => {
     const pre: Robot[] = ['p1', 'p2'].map((id, i) => ({ id, name: `Go2-${i + 7}`, owner: 'u-park', ownerName: '박OO', battery: null, online: false, seenAt: '', status: null, attention: ['OFFLINE'] }));
     mount('u-park', pre); feed(pre);   // 운영 관리자 = 받은 로봇 상태로 센 경고 수(총괄은 서버 요약 값 · 아래 시험)
     expect(tiles()).toHaveLength(2);
@@ -1219,14 +1219,14 @@ describe('관제 탭', () => {
     expect($('[aria-label="최근 경고"]').textContent).not.toContain('미확인');
   });
 
-  it('끝난 임무(state.run COMPLETED · 목록 current_run 없음)는 진행 막대 · «할 일» 을 남기지 않고 임무 전 꼴(01:02 K-07)', () => {
+  it('끝난 임무(state.run COMPLETED · 목록 current_run 없음)는 진행 막대 · 할 일을 남기지 않고 임무 전 꼴(01:02 K-07)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k7' ? { ...r, online: true, status: 'IDLE' as const, mission: undefined } : r));
     mount('u-kim', L); feed(L, { k7: { run: { run_id: 'r9', status: 'COMPLETED', step: 0, wait_reason: null, fail_code: null, progress: { done: 34, total: 36 } } }, k2: RUN() });
     expect(tile('k7').textContent).not.toContain('할 일'); expect(tile('k7').dataset.live).toBeUndefined();
     expect(tile('k7').querySelector('[data-face]')!.getAttribute('data-face')).toBe('front');
     expect(tile('k2').textContent).toContain('할 일 2 / 4');   // 도는 임무는 그대로
   });
-  it('서버가 임무를 PAUSED(LINK_LOST)로 두면 타일 칸에 시안 상태 표지 «일시정지 · 연결 끊김»', () => {
+  it('서버가 임무를 PAUSED(LINK_LOST)로 두면 타일 칸에 시안 상태 표지 일시정지 · 연결 끊김', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k2: { run: { run_id: 'r1', status: 'PAUSED', wait_reason: 'LINK_LOST', progress: { done: 1, total: 4 } } } });
     expect(tile('k2').querySelector('.stb[data-paused]')!.textContent).toBe('임무 멈춤');   // 배지 글(팀장 01:17) · 까닭은 title
     expect(tile('k2').querySelector<HTMLElement>('.stb[data-paused]')!.title).toBe('일시정지 · 연결 끊김');
@@ -1364,13 +1364,13 @@ describe('관제 탭', () => {
     await act(async () => { tile('g6').click(); });
     expect(kv('위치')).toBe('제어실 앞 주도로');
   });
-  it('선택 칸: 위치 null = «위치 없음», 임무 없음 = «진행 중인 임무가 없습니다», 조종권 없음 = «없음»', async () => {
+  it('선택 칸: 위치 null = 위치 없음, 임무 없음 = 진행 중인 임무가 없습니다, 조종권 없음 = 없음', async () => {
     vi.spyOn(api, 'robot').mockResolvedValue(ROBOT({ id: 'g3', location: null, current_run: null, lease: null }) as never);
     mount('u-kim', TWENTY);
     await act(async () => { tile('g3').click(); });
     expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['진행 중인 임무가 없습니다', '위치 없음', '없음']);
   });
-  it('선택 칸: 운영 관리자가 남의 로봇(요약만) = «확인 안 됨» · 상세 실패 = 까닭 한 줄 · 404 = 목록 다시 받기', async () => {
+  it('선택 칸: 운영 관리자가 남의 로봇(요약만) = 확인 안 됨 · 상세 실패 = 까닭 한 줄 · 404 = 목록 다시 받기', async () => {
     vi.spyOn(api, 'robot').mockRejectedValue({ code: 'INTERNAL', status: 500, message: '서버 오류' });
     const hid = TWENTY.slice(0, 8).map((r) => (r.owner === 'u-park' ? { ...r, unknown: 'summary' as const } : r));
     mount('u-lee', hid); feed(hid.filter((r) => r.owner === 'u-lee'));
@@ -1379,7 +1379,7 @@ describe('관제 탭', () => {
     expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['확인 안 됨', '확인 안 됨', '확인 안 됨']);
     expect($('[data-detail-err]').textContent).toBe('상세를 받지 못했습니다. 서버 오류');
   });
-  it('선택 칸: 상세 404 = «찾을 수 없음» + 목록 다시 받기(refresh 한 번), 그 밖 실패는 까닭 · 다시 받지 않음', async () => {
+  it('선택 칸: 상세 404 = 찾을 수 없음 + 목록 다시 받기(refresh 한 번), 그 밖 실패는 까닭 · 다시 받지 않음', async () => {
     for (const [rep, says, n] of [[{ code: 'NOT_FOUND', status: 404, message: '로봇을 찾을 수 없습니다.' }, '이 로봇을 찾을 수 없습니다', 1], [{ code: 'NETWORK', message: '서버에 연결하지 못했습니다.' }, '상세를 받지 못했습니다. 서버에 연결하지 못했습니다', 0]] as const) {
       vi.spyOn(api, 'robot').mockRejectedValue(rep);
       const refresh = vi.fn();
@@ -1441,7 +1441,7 @@ describe('관제 탭', () => {
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g6']);
     expect($('[aria-label="정지할 로봇 고르기"]')).toBeNull();
   });
-  it('관제 STOP: 고른 로봇이 없으면 첫 누름은 고르기(보냄 0) · 맨 위 «모두 정지 (N 대 · 끊김 M)» · 같은 자리 두 번째 누름이면 정지 가능 로봇 전부(끊긴 로봇 포함, R1)', () => {
+  it('관제 STOP: 고른 로봇이 없으면 첫 누름은 고르기(보냄 0) · 맨 위 모두 정지 (N 대 · 끊김 M) · 같은 자리 두 번째 누름이면 정지 가능 로봇 전부(끊긴 로봇 포함, R1)', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));   // 이OO 로봇 10 대 중 g4(K-05 · 임무 중이던) 끊김
     mount('u-lee', T); feed(T);
     press(stopBtn());
@@ -1490,7 +1490,7 @@ describe('관제 탭', () => {
     expect(stopBtn().textContent).toBe(`${T.find((r) => r.id === 'g6')!.name} 정지`);
   });
   // bundle5e 서버 7b5a89eb: 서버 경유 조종이 꺼진(SWITCH_OFF) 실기도 user_stop STOP 은 에이전트로 넘김(WS · REST · 모두 정지) → 모두 정지에 다시 듦 · 현장 폰 줄 없음
-  it('SWITCH_OFF 실기도 «모두 정지» 대수 · 보냄에 듦(STOP 한 번) · 현장 폰 안내 없음', () => {
+  it('SWITCH_OFF 실기도 모두 정지 대수 · 보냄에 듦(STOP 한 번) · 현장 폰 안내 없음', () => {
     const T = TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
     mount('u-lee', T); feed(T);
     press(stopBtn());
@@ -1505,7 +1505,7 @@ describe('관제 탭', () => {
   });
   // reviewer 20:30 (SWITCH_OFF 한 대 고름): 글은 「K-07 정지」 그대로(누르면 가는 대상이 그 한 대) · 누르기 전에 현장 폰 안내 한 줄 · 거절은 실패 줄
   const OFF = () => TWENTY.map((r) => (r.id === 'g6' ? { ...r, serverDrive: false, serverDriveBlocked: ['SWITCH_OFF'] as Robot['serverDriveBlocked'] } : r));
-  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 «K-07 정지» · 현장 폰 안내 없음 · 누르면 그 한 대 STOP', () => {
+  it('SWITCH_OFF 실기 한 대를 고르면 단추 글 K-07 정지 · 현장 폰 안내 없음 · 누르면 그 한 대 STOP', () => {
     const T = OFF();
     mount('u-lee', T); feed(T);
     act(() => { tile('g6').click(); });
@@ -1590,7 +1590,7 @@ describe('관제 탭', () => {
     act(() => { FakeWS.last.recv(state('g6', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 })); });
     expect(tile('g6').querySelector('.stb[data-stop-line]')!.textContent).toBe(stopLine(rt.get('g6'))!.text);
   });
-  it('R3: «모두»에서 남의 로봇을 고른 뒤 «내 로봇»으로 되돌리면 고름이 비고, STOP 한 번은 숨은 로봇이 아니라 고르기', () => {
+  it('R3: 모두에서 남의 로봇을 고른 뒤 내 로봇으로 되돌리면 고름이 비고, STOP 한 번은 숨은 로봇이 아니라 고르기', () => {
     mount('u-lee', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { seg('범위', 0).click(); });   // 모두
     act(() => { tile('g7').click(); });                           // 박OO 로봇
@@ -1651,7 +1651,7 @@ describe('관제 탭', () => {
   const NOSRV = '실기 K-05 는 서버 경유 조종이 꺼져 있을 수 있습니다 · 정지는 보내고 결과는 아래 띠에 보입니다. 닿지 않으면 현장 폰이나 현장에서 멈추세요';
   const LOST = '연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.';
   const SIM = { robot_id: 'sx', generation: 1, owner_id: 'u-lee', world_id: 'w', simulation: true, state: 'RUNNING', agent_address: '' } as never;
-  it('A1: 첫 state 전(wait)이어도 정지 가능 로봇은 모두 정지에 들고, 그 줄은 «상태 모름»으로 따로', () => {
+  it('A1: 첫 state 전(wait)이어도 정지 가능 로봇은 모두 정지에 들고, 그 줄은 상태 모름으로 따로', () => {
     mount('u-lee', TWENTY); act(() => { FakeWS.last.open(); });   // 구독은 됐지만 state 0
     const halt = vi.spyOn(rt, 'stop');
     press(stopBtn());
@@ -1681,7 +1681,7 @@ describe('관제 탭', () => {
     expect($('[data-sim-stop-band]').textContent).toContain('정지 명령을 보낼 길이 없습니다');
     expect($('[data-sim-stop-band]')!.hasAttribute('data-persist')).toBe(true); expect($('[data-sim-stop-band]')!.closest('.irow')).not.toBeNull(); expect($('[data-sim-stop-band]')!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
   });
-  it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 «정지 요청됨»처럼 보이지 않는다', () => {
+  it('A2: 타일에서 끊긴 로봇 한 대를 골라 정지해도 정지 요청됨처럼 보이지 않는다', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
     mount('u-lee', T); feed(T);
     act(() => { tile('g4').click(); });
@@ -1691,7 +1691,7 @@ describe('관제 탭', () => {
     expect(b.dataset.stopLost).toBe('g4');
     expect(b.textContent).toContain(`K-05 ${LOST}`);
   });
-  it('A4 · 후속 2: 초점은 고르기 창이 처음 열릴 때만 정지 단추로 · 화살표로 «모두 정지»까지 내려도 초점은 고르기 칸에 그대로', () => {
+  it('A4 · 후속 2: 초점은 고르기 창이 처음 열릴 때만 정지 단추로 · 화살표로 모두 정지까지 내려도 초점은 고르기 칸에 그대로', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     press(stopBtn());
     const go = $('[aria-label="정지할 로봇 고르기"] button.fh-stop');
@@ -1704,7 +1704,7 @@ describe('관제 탭', () => {
     expect(document.activeElement).toBe(sel);
     expect(FakeWS.last.of('stop')).toHaveLength(0);
   });
-  it('후속 1: 정지 못 하는 실기가 화면에 없으면(운영 관리자 · 모두 내 로봇) «실기 N 대» 줄 없음 · 라벨 «모두 정지»', () => {
+  it('후속 1: 정지 못 하는 실기가 화면에 없으면(운영 관리자 · 모두 내 로봇) 실기 N 대 줄 없음 · 라벨 모두 정지', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     press(stopBtn());
     const pick = $('[aria-label="정지할 로봇 고르기"]');
@@ -1726,7 +1726,7 @@ describe('관제 탭', () => {
     press(stopBtn());
     expect(FakeWS.last.of('stop').map((m) => m.robot).sort()).toEqual(['a1', 'a2', 's1', 's2']);
   });
-  it('후속 3: 서버가 받기 전(sending)과 대체 경로(fallback)는 기존 정지 문구 그대로(«상태 모름»으로 덮지 않음)', () => {
+  it('후속 3: 서버가 받기 전(sending)과 대체 경로(fallback)는 기존 정지 문구 그대로(상태 모름으로 덮지 않음)', () => {
     const T = TWENTY.map((r) => (r.id === 'g4' ? { ...r, online: false } : r));
     mount('u-lee', T); feed(T);
     FakeWS.last.auto = null;   // 서버 답 없음 = sending 에 머묾
@@ -1739,7 +1739,7 @@ describe('관제 탭', () => {
     const lostCards = $$('[data-band] .itx [data-tone="warn"]');   // 섬 줄(W126) 안의 알림 글(줄 틀 .irow 의 단계 표지는 뺌)   // 끊긴 K-05 카드는 남김
     expect(lostCards.length).toBeGreaterThan(0); expect(lostCards.every((x) => x.hasAttribute('data-persist'))).toBe(true);
   });
-  it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 «정지 요청 뒤 로봇 연결이 끊겼습니다»', () => {
+  it('후속 3: 붙어 있을 때 정지해 서버가 받은 뒤 끊긴 로봇은 기존 정지 요청 뒤 로봇 연결이 끊겼습니다', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
     act(() => { tile('g4').click(); });
     press(stopBtn());
@@ -1795,7 +1795,7 @@ describe('관제 탭', () => {
   // t21 (#529 재검 낮음 셋)
   // N4 → #529 H2(11:09): 다시 붙음만으로는 확인이 아니다. 서버는 끊긴 동안의 STOP 을 받아 두지 않는다. 확인 = 다시 붙은 뒤 latched=true · stop_gen 이 끊기기 전 값보다 오름
   // (서버가 hello 뒤 revoke(agent_connected) 로 연결 STOP 을 보내 stop_gen 을 올림 · leases.py 134~137, 에이전트도 잠긴 채 시작 · SF-02)
-  it('t21-1: 끊긴 채 보낸 정지가 다시 붙어 확인된 뒤 또 끊기면 «아직 닿지 않음» 줄을 다시 띄우지 않는다(다음 STOP 전까지)', () => {
+  it('t21-1: 끊긴 채 보낸 정지가 다시 붙어 확인된 뒤 또 끊기면 아직 닿지 않음 줄을 다시 띄우지 않는다(다음 STOP 전까지)', () => {
     mount('u-lee', TWENTY); feed(TWENTY);   // 끊기기 전 세대 1(기준 있음 · r2 M2)
     act(() => { FakeWS.last.recv(state('g4', { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null })); });
     act(() => { tile('g4').click(); });
@@ -1812,7 +1812,7 @@ describe('관제 탭', () => {
     press(stopBtn());   // 다음 STOP(끊긴 채) = 다시 «아직 닿지 않음»
     expect($('[data-stop-band][data-stop-lost="g4"]')).not.toBeNull();
   });
-  it('R2: 끊긴 두 대를 모두 정지 · 한 대만 다시 붙으면 다른 한 대는 «아직 닿지 않음» 그대로', () => {
+  it('R2: 끊긴 두 대를 모두 정지 · 한 대만 다시 붙으면 다른 한 대는 아직 닿지 않음 그대로', () => {
     mount('u-lee', TWENTY); feed(TWENTY);   // 끊기기 전 세대 1(기준 있음 · r2 M2)
     const off = { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null } as const;
     act(() => { FakeWS.last.recv(state('g4', off)); FakeWS.last.recv(state('g6', off)); });   // 이OO 로봇 K-05 · K-07 끊김
@@ -1824,7 +1824,7 @@ describe('관제 탭', () => {
     expect($('[data-stop-band][data-stop-lost="g4"]')).toBeNull();
     expect($('[data-stop-band][data-stop-lost="g6"]')!.textContent).toContain(`K-07 ${LOST}`);
   });
-  it('t21-2: 모두 정지 라벨 전체 · 총괄(실기 + 내 시뮬 · 11/28 모든 권한) = 일반과 같이 «모두 정지» · 셋째 라벨 «멈출 수 있는 로봇 모두 정지»는 두 계정 어느 쪽에서도 나오지 않음', () => {
+  it('t21-2: 모두 정지 라벨 전체 · 총괄(실기 + 내 시뮬 · 11/28 모든 권한) = 일반과 같이 모두 정지 · 셋째 라벨 멈출 수 있는 로봇 모두 정지는 두 계정 어느 쪽에서도 나오지 않음', () => {
     const R: Robot[] = [
       { id: 'a1', name: 'K-21', owner: 'u-lee', ownerName: '이OO', battery: 70, online: true, seenAt: '14:05:20', status: 'RUNNING', serverDrive: true },
       { id: 'a2', name: 'K-22', owner: 'u-park', ownerName: '박OO', battery: 70, online: true, seenAt: '14:05:20', status: 'RUNNING', serverDrive: true },
@@ -2002,7 +2002,7 @@ describe('관제 탭', () => {
     act(() => { home().click(); });
     expect(big().querySelector('canvas')).toBe(cv);   // 컷 전환 없음: 같은 캔버스에서 카메라가 날아감(proto/u5map flight · mapfull 시험)
   });
-  it('가용(GET /robots/availability) · 오늘 일정(GET /schedule): 구역 이름 = location_label · 데모 칩 · 충전 = state CHARGING 만 · 지금 걸친 BATTERY_SWAP 칸 = «배터리 교체» · MAINTENANCE = «점검 중» 칩 + busy_label 줄 · 실패면 수를 비움', async () => {
+  it('가용(GET /robots/availability) · 오늘 일정(GET /schedule): 구역 이름 = location_label · 데모 칩 · 충전 = state CHARGING 만 · 지금 걸친 BATTERY_SWAP 칸 = 배터리 교체 · MAINTENANCE = 점검 중 칩 + busy_label 줄 · 실패면 수를 비움', async () => {
     const item = (id: string, o: object = {}) => ({ robot_id: id, robot_name: id, state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: false, sim: false, location_label: null, ...o });
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [
       item('k1', { demo: true, location_label: '정비동 · 1 층' }),   // demo 플래그 PR 전: 시험 자료는 demo=true 고정
@@ -2047,14 +2047,14 @@ describe('관제 탭', () => {
     expect((tile('g5').querySelector('.ln svg') as SVGElement).style.visibility).toBe('');
     expect(tile('g3').querySelector('.nm .md svg')).toBeNull();
   });
-  it('임무 없는 데모 · 실기 대기 타일 = 상태 줄 «임무 전 · 대기» · 바닥 꼬리표 «대기 중 · 정면 보기», 충전 · 점검은 그 글(팀장 01:08)', () => {
+  it('임무 없는 데모 · 실기 대기 타일 = 상태 줄 임무 전 · 대기 · 바닥 꼬리표 대기 중 · 정면 보기, 충전 · 점검은 그 글(팀장 01:08)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k4' ? { ...r, online: true, status: 'IDLE' as const, mission: undefined } : r));
     mount('u-kim', L); feed(L);
     expect(tile('k4').querySelector('.ln span')!.textContent).toBe('임무 전 · 대기');
     expect(tile('k4').querySelector('.cv .ov')!.textContent).toBe('대기 중 · 정면 보기');
     expect(tile('k2').querySelector('.ln span')!.textContent).toBe('공정 순찰 A');
   });
-  it('시뮬 임무 전 = 시안 고정 글 «임무 전 · 시뮬 등록» · 배터리 · 온도 칸은 데모와 같은 규칙(서버 값 · 정말 없을 때만 «없음»)', () => {
+  it('시뮬 임무 전 = 시안 고정 글 임무 전 · 시뮬 등록 · 배터리 · 온도 칸은 데모와 같은 규칙(서버 값 · 정말 없을 때만 없음)', () => {
     mount('u-kim', EIGHT); feed(EIGHT);
     expect(tile('k8').querySelector('.ln span')!.textContent).toBe('임무 전 · 시뮬 등록');
     expect(fact('k8', 'battery')).toBe('70 %'); expect(small('k8', 'battery')).not.toContain('해당 없음');   // 서버가 보낸 배터리
@@ -2069,7 +2069,7 @@ describe('관제 탭', () => {
     mount('u-kim', noBat); feed(noBat, { k8: { battery: null } });
     expect(fact('k8', 'battery')).toBe('–');
   });
-  it('데모 = 실기 꼴: 가용 demo = true 인 시뮬 로봇은 시뮬 점선 · 칩 · «배터리 해당 없음» 없이 실기 타일과 같고 «데모» 칩만 더함', async () => {
+  it('데모 = 실기 꼴: 가용 demo = true 인 시뮬 로봇은 시뮬 점선 · 칩 · 배터리 해당 없음 없이 실기 타일과 같고 데모 칩만 더함', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'k8', robot_name: 'K-08', state: 'FREE', busy_until: null, busy_slot_id: null, busy_label: null, battery_pct: 70, demo: true, sim: true, location_label: null }] } as never);
     const sc = vi.spyOn(api, 'schedule').mockResolvedValue({ day: '2026-11-28', tz: 'Asia/Seoul', slots: [] } as never);
     try {
@@ -2083,7 +2083,7 @@ describe('관제 탭', () => {
       expect(t.textContent).not.toContain('시뮬 등록');
     } finally { av.mockRestore(); sc.mockRestore(); }
   });
-  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 «카메라 신호 없음 · 까닭» · 시뮬 · 데모는 열지 않음', () => {
+  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 카메라 신호 없음 · 까닭 · 시뮬 · 데모는 열지 않음', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k8']));
     const sock = (id: string) => FakeWS.all.filter((w) => w.url.endsWith(`/api/v1/robots/${id}/drive-media/rgb`)).pop();
     expect(sock('k8')).toBeUndefined();   // 시뮬은 모형 그대로
@@ -2096,12 +2096,12 @@ describe('관제 탭', () => {
     expect(tile('k1').querySelector<HTMLImageElement>('img[data-cam="live"]')!.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     expect(tile('k1').querySelector('[data-cam="none"]')).toBeNull();
   });
-  it('배터리 칸 남은 시간: battery.minutes_left 가 있으면 «약 N 분», null · 없음이면 % 만(지어내지 않음)', () => {
+  it('배터리 칸 남은 시간: battery.minutes_left 가 있으면 약 N 분, null · 없음이면 % 만(지어내지 않음)', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k1: { battery: { soc: 66, updated_at: '', minutes_left: 47 } } as never, k2: { battery: { soc: 64, updated_at: '', minutes_left: null } } as never });
     expect([fact('k1', 'battery'), small('k1', 'battery')]).toEqual(['66 %', '약 47 분']);
     expect([fact('k2', 'battery'), small('k2', 'battery')]).toEqual(['64 %', '']);
   });
-  it('최근 경고 제목은 경고 종류대로: 정지 잠금(관절 온도는 보통)이면 «정지 잠금», 관절 이름 · 온도 아이콘을 붙이지 않음', () => {
+  it('최근 경고 제목은 경고 종류대로: 정지 잠금(관절 온도는 보통)이면 정지 잠금, 관절 이름 · 온도 아이콘을 붙이지 않음', () => {
     mount('u-kim', EIGHT); feed(EIGHT, { k2: { ...temp([30, 31, 32, 30, 31, 32, 30, 31, 32, 30, 31, 32]), latched: true, status: 'STOP_LATCHED' } as never });
     const al = $('[data-alert="k2"]');
     expect(al).not.toBeNull();

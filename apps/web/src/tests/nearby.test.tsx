@@ -39,7 +39,7 @@ describe('parse·merge·detail', () => {
   });
 });
 
-describe('폰 홈 «내 로봇» 카드', () => {
+describe('폰 홈 내 로봇 카드', () => {
   let root: ReactRoot | null = null, box: HTMLDivElement;
   const ua = vi.spyOn(navigator, 'userAgent', 'get');
   const $ = (s: string) => box.querySelector<HTMLElement>(s);
@@ -55,7 +55,7 @@ describe('폰 홈 «내 로봇» 카드', () => {
   beforeEach(() => { vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 })); });
   afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
-  it('앱 안 + 연결된 실기 0 → «+ 로봇 연결하기» 큰 단추가 목록 위, 내 로봇 목록(오프라인·이유)은 그대로(연결 전 로봇·시뮬만 online 이어도)', async () => {
+  it('앱 안 + 연결된 실기 0 → + 로봇 연결하기 큰 단추가 목록 위, 내 로봇 목록(오프라인·이유)은 그대로(연결 전 로봇·시뮬만 online 이어도)', async () => {
     await render([robot('r1', false), robot('s1', true, true)], true);
     const add = btn('+ 로봇 연결하기')!;
     expect(add.className).toBe('btn pri');
@@ -77,7 +77,7 @@ describe('폰 홈 «내 로봇» 카드', () => {
     expect(btn('+ 로봇 연결하기')?.className).toBe('btn');
   });
 
-  it('W29 앱 안 «로봇 연결하기» 메뉴 글 = 빈 카드와 같은 방향(폰에 뜬 QR → 로봇 앞 카메라 · 노트북 6자리는 보조) · 영어 한글 0', async () => {
+  it('W29 앱 안 로봇 연결하기 메뉴 글 = 빈 카드와 같은 방향(폰에 뜬 QR → 로봇 앞 카메라 · 노트북 6자리는 보조) · 영어 한글 0', async () => {
     await render([robot('r1', false)], true);
     act(() => btn('+ 로봇 연결하기')!.click());
     const t = $('[aria-label="로봇 연결하기"] .lbl')!.textContent!;

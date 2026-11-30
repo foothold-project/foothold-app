@@ -38,7 +38,7 @@ export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isV
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
 const lone = (f: MapFloor, v?: MapVersion) => !f.approved_version_id || (!!v && typeof simAt(f, v) === 'string');
 /** 짝 없는 층 안내 — 시뮬 지도는 지도 탭 «지형 만들기» 저장으로만 만든다(11-19 입구를 지도 탭으로) */
-const LONE = <p className="fh-msg" role="status" data-lone>지형이 없는 층입니다 · 삭제하거나 지도 탭의 <a href="#/terrain" style={{ color: 'inherit', fontWeight: 700 }}>«지형 만들기»</a>로 다시 만드세요.</p>;
+const LONE = <p className="fh-msg" role="status" data-lone>지형이 없는 층입니다 · 삭제하거나 지도 탭의 <a href="#/terrain" style={{ color: 'inherit', fontWeight: 700 }}>지형 만들기</a>로 다시 만드세요.</p>;
 /** 어디서 도는지(RB-SCEN-SIMTAB 11-11) — 서버 값만: 장소 종류(purpose) + 승인 판 voxel_map(3D 지도 파일로 만든 실기 지도 = 시뮬 지형 있음). 판을 아직 못 받았으면 null(표시 안 함) */
 export type Run = 'both' | 'real' | 'sim';
 export const RUN: Record<Run, string> = { both: '실기·시뮬', real: '실기만', sim: '시뮬만' };
@@ -173,8 +173,8 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   // 휴지통으로(DELETE, §5.1) + 안내의 «되돌리기» = 복원
   // 지금 연 층(또는 그 건물·장소)을 지우면 고르기 화면으로 — 안내·«되돌리기»가 남게 창은 열어 둔다
   const remove = async ({ kind, id, name }: { kind: Kind; id: string; name: string }) => {
-    const ok = await run(kind, () => api.deletePlace(kind, id, c.cancel), `«${name}» ${OBJ[kind]} 휴지통으로 옮겼습니다.`,
-      { label: '되돌리기', run: () => run(kind, () => api.restore(TRASH[kind], id, c.cancel), `«${name}» ${OBJ[kind]} 되돌렸습니다.`) });
+    const ok = await run(kind, () => api.deletePlace(kind, id, c.cancel), `${name} ${OBJ[kind]} 휴지통으로 옮겼습니다.`,
+      { label: '되돌리기', run: () => run(kind, () => api.restore(TRASH[kind], id, c.cancel), `${name} ${OBJ[kind]} 되돌렸습니다.`) });
     if (ok && cur && [cur.floor.id, cur.building.id, cur.site.id].includes(id)) { setPick(''); keptPlan.floor = ''; setSel(null); setIntent(null); }
   };
   /** 관리 줄 휴지통(W60 · 팀장 12:28 「테스트가 안 지워짐」): 서버는 안에 건물 · 층이 남은 장소를 409 RESOURCE_IN_USE 로 거절하고,
@@ -218,7 +218,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
       <div className="fh-row"><button type="submit" className={sim ? 'btn pri' : 'btnp'} disabled={busy}>저장</button><button type="button" className={sim ? 'btn' : 'btns'} onClick={() => setForm(null)}>취소</button></div>
     </form>}
     {ask && <div className={sim ? 'mx-ask' : 'mx-ask u7-edit'} role="group" aria-label="확인" data-place-ask>
-      <p><b><span translate="no">«{mapName(ask.name, lang)}»</span> {OBJ[ask.kind]} 휴지통으로 옮길까요?</b> 휴지통에서 복원하거나 완전 삭제할 수 있습니다.</p>
+      <p><b><span translate="no">{mapName(ask.name, lang)}</span> {OBJ[ask.kind]} 휴지통으로 옮길까요?</b> 휴지통에서 복원하거나 완전 삭제할 수 있습니다.</p>
       <div className="fh-row"><button type="button" className={sim ? 'btn' : 'btns'} onClick={() => setAsk(null)}>취소</button>
         <button type="button" className={sim ? 'btn bad' : 'btns u7-bad'} disabled={busy} onClick={() => remove(ask)}>삭제</button></div>
     </div>}
@@ -244,7 +244,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
       </div>)}
       {!s.buildings.length && <p className="lv-note">아직 건물이 없습니다.</p>}
     </div>)}</div>
-    {t.tree && !t.tree.items.some(own) && <p className="lv-note">{sim ? '등록된 시뮬 장소가 없습니다. 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.' : '등록된 장소가 없습니다. «+ 장소»로 만드세요.'}</p>}
+    {t.tree && !t.tree.items.some(own) && <p className="lv-note">{sim ? '등록된 시뮬 장소가 없습니다. 시뮬 지도는 지도 탭의 + 지형 만들기로 만듭니다.' : '등록된 장소가 없습니다. + 장소로 만드세요.'}</p>}
     {!sim && <button type="button" className="btn mx-new" disabled={busy} onClick={() => open({ kind: 'sites', title: '새 장소' })}>+ 장소</button>}
     <div className="fh-row mx-dlg-util"><span className="lv-note fh-grow">지운 장소·건물·층은 휴지통에서 되돌립니다.</span><TrashLink /></div>
     {edits}
@@ -267,8 +267,8 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const title = make === 'file' ? '파일 올리기 · 어느 층에?' : sim ? '장소 고치기' : '이름 바꾸기·삭제';
   const pop = <Pop open={!!make} close={shut0} label={make ? title : '장소'}>
     {make === 'fix' && !sim ? <><p className="lv-note mx-lead">이 지도의 장소·건물·층 이름을 바꾸거나 휴지통으로 옮깁니다.</p>{fixBody}</>
-      : make && <><p className="lv-note mx-lead">{sim ? '시뮬 장소의 이름을 바꾸거나 지웁니다. 새 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.'
-        : `지도 파일을 올릴 층을 고르세요. 없으면 «+ 장소»·«+ 건물»·«+ 층»으로 만듭니다.`}</p>{placeBody}</>}
+      : make && <><p className="lv-note mx-lead">{sim ? '시뮬 장소의 이름을 바꾸거나 지웁니다. 새 시뮬 지도는 지도 탭의 + 지형 만들기로 만듭니다.'
+        : `지도 파일을 올릴 층을 고르세요. 없으면 + 장소, + 건물, + 층 단추로 만듭니다.`}</p>{placeBody}</>}
   </Pop>;
   // 층 화면 «··· › 이름 바꾸기 · 삭제» = 시안 u7 틀 화면 안 칸(옛 창 없음) · 지운 것은 휴지통 · 확인은 같은 칸 안
   if (!sim && cur && make === 'fix') return <UploadScreen label="고치기" place={cur} back={() => { shut0(); setMsg(null); setIntent(null); }} lock={busy} head={`이름 바꾸기 · 삭제 · ${cur.building.name} ${cur.floor.name}`}
@@ -343,8 +343,8 @@ function Chooser({ sim, maker, t, places, vers, choose, make, note, cancel, chil
   return <section className="mx" aria-label="지도 고르기">
     <div className="mx-scroll"><div className="mx-choose">
       <h2>{sim ? '어느 지도로 시뮬할까요?' : '어느 지도에서 일할까요?'}</h2>
-      <p className="lv-note">{sim ? '지도를 고르면 위쪽 «시뮬 열기»로 시뮬을 열고, 그 지도의 시나리오를 만들고 고쳐 «시뮬에서 실행»합니다. 실기 지도의 시나리오도 여기서 고칩니다(실기 로봇은 조종 화면에서 시나리오를 고릅니다).'
-        : <>지도를 고르면 그 지도의 구역·벽을 보고 고칩니다. <a href="#/missions" data-mission-link>임무(경로·할 일)는 «임무» 탭에서 만들고 고칩니다</a></>}</p>
+      <p className="lv-note">{sim ? '지도를 고르면 위쪽 시뮬 열기로 시뮬을 열고, 그 지도의 시나리오를 만들고 고쳐 시뮬에서 실행합니다. 실기 지도의 시나리오도 여기서 고칩니다(실기 로봇은 조종 화면에서 시나리오를 고릅니다).'
+        : <>지도를 고르면 그 지도의 구역·벽을 보고 고칩니다. <a href="#/missions" data-mission-link>임무(경로·할 일)는 임무 탭에서 만들고 고칩니다</a></>}</p>
       <Note m={note} />
       <div className="fh-row"><input className="inp fh-grow" type="search" aria-label="지도 찾기" placeholder="장소·건물·층 이름으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} />
         {sim ? <button type="button" className="btn" onClick={() => make('fix')}>장소 고치기</button>
@@ -356,13 +356,13 @@ function Chooser({ sim, maker, t, places, vers, choose, make, note, cancel, chil
         <div className="mx-cards">{s.buildings.filter((b) => shown.some((p) => p.building.id === b.id)).map((b) =>
           <button key={b.id} type="button" className="card mx-bld" data-building={b.id} onClick={() => choose(firstFloor(b).id)}>{thumb(b)}<b>{b.name}</b>{facts(s, b)}</button>)}</div></section>)}
       {/* 시뮬 탭: 실기 카드는 보이되 시뮬로 쓸 지도(시뮬 장소·3D 실기)가 하나도 없으면 안내 — 판을 아직 못 받은 층(null)은 모름이라 안내 안 함 */}
-      {t.tree && sim && places.every((p) => runOf(p, vers) === 'real') && <p className="lv-note" data-empty>서버 시뮬 지도가 없습니다. 지도 탭의 «+ 지형 만들기»로 지형을 저장하면 여기에 보입니다.</p>}
+      {t.tree && sim && places.every((p) => runOf(p, vers) === 'real') && <p className="lv-note" data-empty>서버 시뮬 지도가 없습니다. 지도 탭의 + 지형 만들기로 지형을 저장하면 여기에 보입니다.</p>}
       {/* 지도 0 개(U11-04 빈 화면 · u11_7): 아이콘 · 한 줄 까닭 · 다음 할 일 하나(담당 실기가 있으면 로봇으로 그리기, 없으면 파일 올리기) */}
       {none && <Empty kind="map" title="아직 지도가 없습니다" card={false}
         why={maker ? '담당 실기 로봇이 돌아다니며 그리거나 지도 파일을 올리면 여기에 보입니다.' : '지도 파일(그림 · yaml)을 올리면 여기에 보입니다.'}>
         {maker ? <button type="button" className="btn pri" onClick={() => make('robot')}>+ 지도 만들기</button>
           : <button type="button" className="btn pri" onClick={() => make('file')}>+ 파일 올리기</button>}</Empty>}
-      {t.tree && !!places.length && !shown.length && <p className="lv-note">«{q.trim()}»에 맞는 지도가 없습니다.</p>}
+      {t.tree && !!places.length && !shown.length && <p className="lv-note">{q.trim()}에 맞는 지도가 없습니다.</p>}
       {t.err && <div className="fh-row"><p className="fh-msg" role="alert">장소 목록을 받지 못했습니다. {t.err}</p><button type="button" className="btn" onClick={t.again}>다시 시도</button></div>}
       {!t.tree && !t.err && <p className="lv-note" role="status">장소 목록을 불러오는 중</p>}
       <div className="fh-row"><TrashLink /><span className="lv-note">{sim ? '지운 장소·층·시나리오는 휴지통에서 되돌립니다.' : '지운 장소·층은 휴지통에서 되돌립니다.'}</span></div>
@@ -534,7 +534,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
           </>
           : list && !err && left && !sim ? <FloorScan floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} scan={own ? () => mkBtn() : null}
             upload={real && toFlow ? () => toFlow('home') : null} open={(id) => { setSel(id); reload(); }} />   /* 지도 없는 층 = 그 층 스캔 세션 상태(W132) · 빈 상태 글 없음 */
-          : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
+          : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 지도 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
             {/* 층에 지도 0 개(U11-04 빈 화면): 다음 할 일 하나 = 올리기. «지도 만들기»는 ··· 메뉴에 그대로 */}
             <Empty kind="floor" title="이 층에 아직 지도가 없습니다" why="지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다." card={false}>
               <button type="button" className="btn pri" disabled={!canUp} onClick={() => upBtn()}>새 지도 올리기</button></Empty></div>)}
@@ -546,7 +546,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
           {err && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => setN(n + 1)}>다시 시도</button></div>}
           {!list && !err && <p className="lv-note" role="status">지도를 불러오는 중</p>}
         </div>
-        {v && !cmp && !on3d && !show3 && !left && <Hint text={now && !sim && real ? '보기만. «편집»을 누르면 도구가 나옵니다' : '보기만'} more={`휠·두 손가락으로 확대, 끌어서 옮깁니다.${sim ? (real ? ' 구역·벽은 «지도» 탭에서 고칩니다.' : '') : real ? ' 구역·벽은 «편집»에서 고칩니다.' : ''}`} />}
+        {v && !cmp && !on3d && !show3 && !left && <Hint text={now && !sim && real ? '보기만. 편집을 누르면 도구가 나옵니다' : '보기만'} more={`휠·두 손가락으로 확대, 끌어서 옮깁니다.${sim ? (real ? ' 구역·벽은 지도 탭에서 고칩니다.' : '') : real ? ' 구역·벽은 편집에서 고칩니다.' : ''}`} />}
       </div>
       {/* 오른쪽 창: 지도 탭 = 지도 요소 N, 시뮬 탭 = 시나리오 N(RB-SIM-NO-MAPEL 11-18 — 지도 요소는 지도 탭) */}
       {!cmp && (v || !left || sim) && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
@@ -556,7 +556,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
               <div className="mx-sum"><span><b>{fz!.zones.length}</b>구역</span><span><b>{fz!.waypoints.length}</b>지점</span><span><b>{fz!.connectors.length}</b>연결점</span><span><b>{fz!.edits.length}</b>고친 선</span></div></div>
             {keys.length ? <ul className="mx-list" aria-label="요소 목록">{keys.map((k) => <li key={k} className="mx-row" data-el={k}><span className="mx-name"><Glyph f={v.features} k={k} /><b>{featName(v.features, k)}</b><small>{featSub(v.features, k, p.building.floors)}</small></span></li>)}</ul>
               : <div className="mx-in"><div className="mx-empty"><p className="lv-note">이 지도에는 구역·벽이 없습니다.</p>{now && v.id === now.id && <button type="button" className="btn pri" onClick={start}>편집 시작</button>}</div></div>}
-            {now && real && !!keys.length && <p className="lv-note mx-in">구역·벽은 «편집»에서 고칩니다.</p>}
+            {now && real && !!keys.length && <p className="lv-note mx-in">구역·벽은 편집에서 고칩니다.</p>}
             {vox && <div className="mx-in" data-voxel-summary><b>3D 지도 <span className="lv-chip">3D</span></b>
               <p className="lv-note">3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.</p>
               <div className="fh-row">{!editing && <button type="button" className="btn" onClick={() => { setD3(!on3d); setCmp(false); }}>{on3d ? '지도 보기' : '3D 로 보기'}</button>}<TerrainLink id={vox.terrain_id} /></div></div>}</>}
@@ -649,7 +649,7 @@ export const imageType = (f: File) => (/\.pgm$/i.test(f.name) ? 'image/x-portabl
 export function upFail(e: ApiFail, step: number) {
   if (e.code === 'UPLOAD_TOO_LARGE') return TOO_BIG;
   if (e.code === 'STALE') return STALE;
-  if (e.code === 'INVALID_FEATURES') return '지금 지도의 구역·지점·연결점 중 새 지도 범위 밖에 있는 것이 있습니다. «지금 지도의 구역·지점·연결점 그대로 두기»를 끄고 다시 올리세요.';
+  if (e.code === 'INVALID_FEATURES') return '지금 지도의 구역·지점·연결점 중 새 지도 범위 밖에 있는 것이 있습니다. 지금 지도의 구역·지점·연결점 그대로 두기를 끄고 다시 올리세요.';
   if (e.code === 'INVALID_UPLOAD') return step === 0 ? '지도 그림 파일을 읽을 수 없습니다. 지도를 만들 때 저장한 pgm·png 파일인지, 가로·세로 4096 픽셀 이하인지 확인하세요.'
     : step === 1 ? '지도 설정 파일을 읽을 수 없습니다. 그림과 함께 저장된 yaml 파일인지 확인하세요.' : '올린 파일을 지도로 쓸 수 없습니다. 두 파일을 다시 골라 올리세요.';
   if (e.status === 404) return '이 층을 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';

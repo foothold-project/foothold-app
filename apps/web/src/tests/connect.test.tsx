@@ -111,7 +111,7 @@ describe('로그인·세션', () => {
     expect($('[data-stop]')).toBeNull();
     expect($('[role="alert"]')).toBeNull();   // 첫 방문은 «끝났습니다» 안내 없음
   });
-  it('기기 이름: 브라우저 «PC 브라우저»(실패 목록 11 · 화면 글에 「웹」 대신 PC), 앱(UA FootholdApp/<판>) «FOOTHOLD 앱 <판>» — 둘 다 쿠키 세션이라 client 는 web', async () => {
+  it('기기 이름: 브라우저 PC 브라우저(실패 목록 11 · 화면 글에 「웹」 대신 PC), 앱(UA FootholdApp/<판>) FOOTHOLD 앱 <판> — 둘 다 쿠키 세션이라 client 는 web', async () => {
     const body = async () => {
       serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
       await api.login('kim', 'pw');
@@ -164,7 +164,7 @@ describe('로그인·세션', () => {
     await flush();
     expect(calls.find((c) => c.method === 'PATCH')!.headers['X-FH-CSRF']).toBe('csrf-1');
   });
-  it('쓰는 중 401 → 로그인 화면 + «다시 로그인» 안내', async () => {
+  it('쓰는 중 401 → 로그인 화면 + 다시 로그인 안내', async () => {
     serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
     await open('#/settings');
     // 조직 설정은 앱이 처음에 한 번 읽는다(배터리 문턱 · mai 11/30). 그 401 로 이미 로그인 화면이면 묶음을 열 수 없다
@@ -395,7 +395,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(btn('조종')!.disabled).toBe(false);
     } finally { vi.useRealTimers(); }
   });
-  it('상태를 받은 적 없는 로봇은 «연결 전»(끊김 경보 아님) + 조종 불가 이유, 개발용 표시 없음', async () => {
+  it('상태를 받은 적 없는 로봇은 연결 전(끊김 경보 아님) + 조종 불가 이유, 개발용 표시 없음', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
     await open();
     expect($('[aria-label="로봇 연결 상태"]')!.textContent).toContain('상태 확인 중');   // 첫 state 전(한 대 — 고르기 없이 상태 한 줄)
@@ -406,7 +406,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect($('[aria-label="로봇 상세"] [data-why]')).toBeNull();   // 조종 단추·이유는 폰 로봇 연결 화면에(아래 시험)
     expect($('[data-dev]')).toBeNull();   // 오래된 개발용 표시 줄 없음(ROBOT-TAB-TIDY)
   });
-  it('폰 로봇 연결: 상태를 받은 적 없는 로봇은 «보기만» + 조종 불가 이유', async () => {
+  it('폰 로봇 연결: 상태를 받은 적 없는 로봇은 보기만 + 조종 불가 이유', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
     await open('#/drive', true);
     act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, latched: null, stop_gen: null, applied: null })); });

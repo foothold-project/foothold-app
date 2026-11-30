@@ -195,7 +195,7 @@ export function Map3D({ v, robots, missing, still }: { v: MapVersion; robots: Ro
     </div>
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-map3d-wait>3D 모형을 불러오는 중…</p>}
-      {at === 'nogl' && <p className="lv-note" role="alert" data-map3d-nogl>이 브라우저에서는 3D 화면을 볼 수 없습니다. «2D» 로 보세요.</p>}
+      {at === 'nogl' && <p className="lv-note" role="alert" data-map3d-nogl>이 브라우저에서는 3D 화면을 볼 수 없습니다. 2D 로 보세요.</p>}
       {at === 'bad' && <div className="fh-row" data-map3d-bad><p className="fh-msg" role="alert">3D 모형을 불러오지 못했습니다. {why || '파일을 읽지 못했습니다.'} 다시 불러오세요.</p>
         <button type="button" className="btn" onClick={() => setN(n + 1)}>다시 불러오기</button></div>}
     </div>

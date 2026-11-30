@@ -127,7 +127,7 @@ describe('붙이기 끝 화면 · 이 현장 지도 스캔하기 (u2_3)', () => 
 });
 
 describe('폰 로봇 연결 화면 ⋯ · 지도 스캔 (u14_2 입구)', () => {
-  it('담당 실기가 있으면 ⋯ «지도 스캔» → PhoneScan, 닫기로 로봇 연결', async () => {
+  it('담당 실기가 있으면 ⋯ 지도 스캔 → PhoneScan, 닫기로 로봇 연결', async () => {
     serve(signedIn(LEE, [RA]));
     await open('#/drive');
     expect($('[data-scan]')).toBeNull();
@@ -184,7 +184,7 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
   const run = { 'GET /robots/r-a/slam': { status: 200, body: { session_id: SID, floor_id: 'f1', status: 'RUNNING', revision: 1, update_seq: 1, elapsed_s: 252, distance_m: 86.4, point_count: 12_400_000 } } };
   const stage = () => $('.dv.ph .dv-stage')!;
 
-  it('⋯ «지도 스캔» → 조종 화면(.dv.ph) 안 영상 칸 위에 스캔 겹, 조종 화면 · 조종 시작 · STOP 그대로 · 닫기로 겹만 내려감', async () => {
+  it('⋯ 지도 스캔 → 조종 화면(.dv.ph) 안 영상 칸 위에 스캔 겹, 조종 화면 · 조종 시작 · STOP 그대로 · 닫기로 겹만 내려감', async () => {
     serve(signedIn(LEE, [ON]));
     await open('#/drive/r-a');
     await click(btn('지도 스캔', more()));

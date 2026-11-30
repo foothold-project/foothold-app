@@ -134,8 +134,8 @@ describe('서버 SITTING · 로봇 탭', () => {
   });
   it('영어 글: 앉아 있음 · 서버 글 · 점검 줄', () => {
     expect(en('앉아 있음')).toBe('Sitting');
-    expect(en(SITTING_TEXT)).toBe('The robot is sitting, so only «Rise from sitting» is available.');
-    expect(en(PRE_SITTING)).toBe('Sitting · to walk, first «Rise from sitting»');
+    expect(en(SITTING_TEXT)).toBe('The robot is sitting, so only Rise from sitting is available.');
+    expect(en(PRE_SITTING)).toBe('Sitting · to walk, first Rise from sitting');
     expect(en(`Classic · ${PRE_SITTING} · 배터리 80 %`)).not.toMatch(/[가-힣]/);
   });
 });

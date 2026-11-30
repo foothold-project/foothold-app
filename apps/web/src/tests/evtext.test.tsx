@@ -21,7 +21,7 @@ describe('[변이 2865ff4d] evText', () => {
     const t = evText(ev({ message_params: { time: '14:20', person: 'Kim', robot: '시뮬 0a1b2c3d' } }), 'en');
     expect(t).toMatch(/^Kim paused the Sim robot( \d+)? mission\.$/);
   });
-  it('정지 요청 영어는 «실제 정지 확인 아님» 을 지움 없이', () => {
+  it('정지 요청 영어는 실제 정지 확인 아님을 지움 없이', () => {
     for (const c of ['STOP_REQUESTED', 'STOP_REQUEST_RECEIVED', 'STOP_REQUEST_ACKNOWLEDGED']) expect(enMessage(c, { robot: 'Go2-A', person: 'Kim' }), c).toContain('Not a confirmed stop.');
   });
 });

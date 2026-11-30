@@ -78,7 +78,7 @@ describe('폰 조종 화면에 시나리오 시트 입구 없음 (mai 17:22 결�
 });
 
 describe('배정 화면 없음', () => {
-  it('로봇 탭 상세에 «배정» 단추가 없고 /assignments 를 부르지 않는다', async () => {
+  it('로봇 탭 상세에 배정 단추가 없고 /assignments 를 부르지 않는다', async () => {
     RA = robotA(at('f1'));
     serve();
     await open('#/fleet');
@@ -88,7 +88,7 @@ describe('배정 화면 없음', () => {
     expect(calls.some((c) => c.includes('/assignments'))).toBe(false);
   });
 
-  it('지도 탭: 지도 고르기 카드에 시나리오 수 없음, 층 화면 오른쪽 창은 «지도 요소»만(시나리오 탭·목록·시뮬 탭 단추 없음), 시나리오를 받지 않는다', async () => {
+  it('지도 탭: 지도 고르기 카드에 시나리오 수 없음, 층 화면 오른쪽 창은 지도 요소만(시나리오 탭·목록·시뮬 탭 단추 없음), 시나리오를 받지 않는다', async () => {
     RA = robotA(at('f1'));
     serve();
     await open('#/map');

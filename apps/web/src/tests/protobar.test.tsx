@@ -43,7 +43,7 @@ describe('PC 시안 머리줄', () => {
     expect(rt[4].textContent).toBe('모두 정지');
     expect(rt).toHaveLength(5);
   });
-  it('시안 글: «로봇 8 대 연결» · «서버 정상» · 나 칸 «나 총괄» / 운영자 «A 운영자 A»', () => {
+  it('시안 글: 로봇 8 대 연결 · 서버 정상 · 나 칸 나 총괄 / 운영자 A 운영자 A', () => {
     expect(linkText('ORG_ADMIN', 8)).toBe('로봇 8 대 연결');
     expect(linkText('OPERATOR', 4)).toBe('내 로봇 4 대 연결');
     expect(linkText('ORG_ADMIN', 0)).toBe('연결된 로봇 없음');
@@ -90,7 +90,7 @@ describe('PC 시안 머리줄', () => {
     while (!$('.proto').classList.contains('light')) act(() => { $<HTMLButtonElement>('[role="menu"] [data-theme-pick]').click(); });
     expect($('.proto > .bar')).not.toBeNull();
   });
-  it('«K-01 조종 중» 칩 = 이 연결이 가진 조종권(rt lease · 서버 lease_id) 로봇 · 없으면 칩 없음 · STOP 은 늘 맨 끝', () => {
+  it('K-01 조종 중 칩 = 이 연결이 가진 조종권(rt lease · 서버 lease_id) 로봇 · 없으면 칩 없음 · STOP 은 늘 맨 끝', () => {
     mount('u-lee');
     act(() => { FakeWS.last.open(); for (const r of EIGHT) if (r.online) FakeWS.last.recv(state(r.id, {})); });
     expect($('.bar .livechip')).toBeNull();

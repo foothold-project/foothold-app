@@ -29,7 +29,7 @@ describe('폰 조종 화면 · 밝은 판', () => {
   // 영상 있음 · 없음을 가르는 조건: 영상 칸 안에 실제 그림(img · canvas · video)이 있는가. 없으면 «영상 준비 중» 글만 있는 div
   const NV = '.fh.light .dv-stage:not(:has(img,canvas,video))', V = '.fh.light .dv-stage:has(img,canvas,video)';
   const WHITE = [255, 255, 255];   // 영상 있음의 가장 나쁜 경우 = 하얀 영상 프레임
-  it('영상 없음(밝음): 판 · 단추 · 조이스틱은 «지도 없음» 칸과 같은 결 — 바탕 --panel · 가는 선 --line2 · 글자 --text, 어두운 scrim 없음', () => {
+  it('영상 없음(밝음): 판 · 단추 · 조이스틱은 지도 없음 칸과 같은 결 — 바탕 --panel · 가는 선 --line2 · 글자 --text, 어두운 scrim 없음', () => {
     for (const sel of [' .dv-hud .dv-line', ' .dv-hud .dv-note', ' .dv-hud .btn:not(.pri)', ' .dv-sheets .btn', ' .dv-stick']) {
       const r = rule(drive, NV + sel);
       expect(r, sel).toMatch(/background:var\(--panel\)/);

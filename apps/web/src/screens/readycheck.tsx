@@ -61,7 +61,7 @@ export function ReadyCheck({ r, server, again }: { r: Robot; server: boolean; ag
         <span className="ck-state" data-check-state>{STATE[s.state][1]}</span>
         <span className="lbl ck-why" data-check-why>{s.why}</span>
       </li>)}</ol>
-      <div className="fh-row ck-foot"><p className="lv-note fh-grow">보기 전용입니다. 조종 가부는 조종 화면이 정합니다. «다시 점검» 은 서버 값을 다시 받기만 합니다.</p>
+      <div className="fh-row ck-foot"><p className="lv-note fh-grow">보기 전용입니다. 조종 가부는 조종 화면이 정합니다. 다시 점검은 서버 값을 다시 받기만 합니다.</p>
         <button type="button" className="btn" onClick={again}>다시 점검</button></div>
     </details>
   </div>;

@@ -531,7 +531,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, go, open, phone, setMe, refresh, cancel, focus, dash,
     scan: phone && open && scan ? <ScanOver key={robot.id} user={user} robot={robot} close={() => setScan(false)} cancel={cancel} /> : undefined } : null;
   const Body = BODY[tab];
-  const none = <section className="lv-card" aria-label="로봇 없음"><h2>로봇이 없습니다</h2><p className="lv-note">{user.role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 «시뮬» 탭에서 띄우면 여기에 보입니다.' : NO_ROBOT}</p></section>;
+  const none = <section className="lv-card" aria-label="로봇 없음"><h2>로봇이 없습니다</h2><p className="lv-note">{user.role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다. 운영 관리자가 실기 로봇을 연결하거나 시뮬 탭에서 띄우면 여기에 보입니다.' : NO_ROBOT}</p></section>;
 
   const navTab = tab === 'terrain' ? 'map' : tab;   // 지형 만들기는 지도 탭 안 화면(11-19)
   const link = (t: Tab, cls: string) => {
@@ -562,7 +562,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : <summary aria-label="더 보기">메뉴</summary>}   {/* mai 12:28 · MOB 14:20 사진: 「⋯」 단추 대신 글 (옛: ⋯) */}
         <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) · 「조종 끝내기」 는 이 하나(mai 17:22 결정 7) */}
           {u1 && depth && <button type="button" className="btn" aria-pressed={depth.on} data-menu-depth onClick={(e) => shut(e, depth.flip)}>{depth.on ? '카메라 보기' : '깊이 보기'}</button>}{/* 깊이 보기는 오른쪽 줄이 아니라 ⋯ 안(mai 17:22 결정 7 · 조종 중 큰 보기만 바꿈) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
-          : !installed() && <p className="lbl" data-full-tip>공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.</p>}
+          : !installed() && <p className="lbl" data-full-tip>공유 → 홈 화면에 추가를 누른 뒤 그 아이콘으로 열면 주소창 없이 넓게 보입니다.</p>}
           {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan(true); }} />}
           {/* 시안 u1 에 입구가 없는 것(W78 · 시안에 없음 · 남김): 로봇 목록(다른 로봇 · 새 로봇 연결 · 조종권 요청) · 기록 · 설정 · 로그아웃 */}
           {phone && !(tab === 'drive' && !open && !simOpen) && <button type="button" className="btn" data-menu-robots onClick={(e) => shut(e, () => { setList(true); go('drive'); })}>로봇 연결</button>}

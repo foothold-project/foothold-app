@@ -114,8 +114,8 @@ function label(f: MapFeatures, k: string) {
   if (!k) return '';
   const [g, i] = split(k), x = f[g][i] as Item | undefined;
   if (!x) return '';
-  if (g === 'zones') return `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 «${(x as MapZone).name}»: `;
-  if (g === 'waypoints') return `지점 «${(x as MapWaypoint).name}»: `;
+  if (g === 'zones') return `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 ${(x as MapZone).name}: `;
+  if (g === 'waypoints') return `지점 ${(x as MapWaypoint).name}: `;
   if (g === 'connectors') return `${KIND[(x as MapConnector).kind] ?? ''} 연결점: `;
   return `${EDIT[(x as MapEdit).op]?.text ?? ''} 선: `;
 }
@@ -130,7 +130,7 @@ export function serverBad(e: ApiFail): Bad {
 /** 저장 실패(422 밖) = 무엇이 + 어떻게. 403 등은 서버 문구 그대로 */
 function saveFail(e: ApiFail) {
   if (e.status === 404) return '이 층이나 지도를 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';
-  if (e.code === 'SIM_PLACE_BY_TERRAIN') return '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
+  if (e.code === 'SIM_PLACE_BY_TERRAIN') return '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 지형 만들기에서 바꿉니다.';
   if (e.code === 'SERVER_BUSY') return '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 저장하세요.';
   if (e.code === 'TIMEOUT') return '서버가 제시간에 답하지 않았습니다. 네트워크를 확인한 뒤 다시 저장하세요.';
   return e.message;
@@ -164,7 +164,7 @@ import { kept } from './keep';   // 남겨 둔 편집(11-29 keep.ts 로 · App �
 export { kept };
 loginResets.push(() => { kept.d = null; kept.job = null; });   // 로그인 화면이 되면 비움(session.tsx)
 addEventListener('beforeunload', (e) => { if (kept.d) { e.preventDefault(); e.returnValue = ''; } });
-const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. «새로 불러오기»를 누르면 지금 편집 내용을 잃습니다.';
+const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. 새로 불러오기를 누르면 지금 편집 내용을 잃습니다.';
 
 /** 편집. v = 편집 시작 때 승인 판(저장 기준·그림), p = 그 층. saved = 새 판, quit = 보기로, recheck = 판 목록·나무 다시 받기
  *  toScen = 겹침 물음에 «예» → 저장한 뒤 시뮬 탭의 그 시나리오 편집으로
@@ -319,7 +319,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     setMsg(null);
     if (zone && !dots) { rect.current = [e.clientX, e.clientY]; setBox([rect.current, rect.current]); svg.current!.setPointerCapture?.(e.pointerId); return; }
     if (tool === 'connector') {
-      if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. «장소 고치기»에서 층을 먼저 만드세요.' });
+      if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.' });
       const c = snapP(q); add('connectors', { id: newId(), kind: 'STAIRS', pair_floor_id: others[0].id, x: c[0], y: c[1], yaw: 0 });
     } else setPts([...pts, snapP(q)]);
   };
@@ -405,13 +405,13 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     follow(j);
   };
 
-  const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 «점으로 그리기»를 누르세요.'
-    : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 «닫기»를 누르세요.`
-    : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 «끝내기»를 누르세요.`
-    : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. «장소 고치기»에서 층을 먼저 만드세요.')
+  const hint = zone && !dots ? '지도에서 누른 채 끌면 사각형 구역이 생깁니다. 연달아 여러 개 그릴 수 있고, 그린 구역을 누르고 끌면 옮깁니다. 다른 모양은 점으로 그리기를 누르세요.'
+    : zone ? `점 ${pts.length}개. 지도를 눌러 구역 둘레를 차례로 찍고, 3개 이상이면 닫기를 누르세요.`
+    : line ? `점 ${pts.length}개. 지도를 눌러 선을 찍고, 2개 이상이면 끝내기를 누르세요.`
+    : tool === 'connector' ? (others.length ? '지도를 누르면 계단·엘리베이터 연결점을 놓습니다. 놓은 뒤 짝 층을 고르세요.' : '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. 장소 고치기에서 층을 먼저 만드세요.')
     : '요소를 눌러 고르고, 끌어서 옮기세요(구역은 통째로). 고른 구역은 오른쪽 위 X 로 지웁니다.';
   // 지도 왼쪽 아래 한 줄(긴 설명은 ⓘ 툴팁 — Hint)
-  const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 «닫기»` : line ? `점 ${pts.length}개 · 2개 이상이면 «끝내기»`
+  const short = zone && !dots ? '끌어서 사각형 구역 그리기' : zone ? `점 ${pts.length}개 · 3개 이상이면 닫기` : line ? `점 ${pts.length}개 · 2개 이상이면 끝내기`
     : tool === 'connector' ? (others.length ? '지도를 누르면 연결점을 놓습니다' : '다른 층이 없어 연결점을 놓을 수 없습니다') : '끌어서 옮기기 · 빨간 X 로 지우기';
   const color = zone ? fillOf(f.zones.length) : line ? EDIT[tool as 'WALL'].color : 'var(--accent)';
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s));
@@ -473,7 +473,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       {over && (over.list ? <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap>
           <p className="fh-msg" role="alert">시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?</p>
           <ul className="fh-list" aria-label="겹치는 시나리오">{over.list.map((x) => <li key={x.scenario_id} className="lbl">{overlapText(x)}</li>)}</ul>
-          <p className="lv-note">예 = 지도를 저장하고 «{over.list[0].scenario_name}» 편집으로 갑니다{over.list.length > 1 ? '. 나머지는 시나리오 목록에 «수정 필요»로 보입니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.</p>
+          <p className="lv-note">{`예 = 지도를 저장하고 ${over.list[0].scenario_name} 편집으로 갑니다${over.list.length > 1 ? '. 나머지는 시나리오 목록에 수정 필요라고 표시됩니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.`}</p>
           <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send(over.list![0].scenario_id)}>예</button>
             <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>아니요</button></div></div>
         : <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap="fail">

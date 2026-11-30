@@ -24,7 +24,7 @@ export const isDiff = (d: MapDiff) => !!d && isVersion(d.version) && (d.against 
 export const CH = { added: { text: '추가', color: 'var(--ok)' }, removed: { text: '삭제', color: 'var(--bad)' }, changed: { text: '바뀜', color: 'var(--warn)' } } as const;
 /** 내용은 같고 자리만 달라짐(편집선은 칠하는 순서가 뜻이 있어 서버가 changed 로 알림) */
 const moved = (c: Change) => c.change === 'changed' && JSON.stringify(c.before) === JSON.stringify(c.after);
-const nameOf = (k: Change['kind'], x: Item) => (k === 'zones' ? `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 «${(x as MapZone).name}»` : k === 'waypoints' ? `지점 «${(x as MapWaypoint).name}»`
+const nameOf = (k: Change['kind'], x: Item) => (k === 'zones' ? `${ZONE[(x as MapZone).type]?.text ?? ''} 구역 ${(x as MapZone).name}` : k === 'waypoints' ? `지점 ${(x as MapWaypoint).name}`
   : k === 'connectors' ? `${KIND[(x as MapConnector).kind] ?? ''} 연결점` : `${EDIT[(x as MapEdit).op]?.text ?? ''} 선`);
 /** 차이 한 줄. 편집선 자리(before_index·after_index, 0부터)가 바뀌면 «순서 바뀜» */
 export function says(c: Change) {

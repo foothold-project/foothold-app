@@ -249,7 +249,7 @@ const stopSends = async () => {
 };
 
 describe('목록 [임무 | 시나리오]', () => {
-  it('시나리오 창 기본(MAP-TAB-MERGE) — 고른 층 것만(floor_id)·휴지통 제외, 이름·판·지점 수, 휴지통 링크·«다른 지도는 지도를 바꿔서», «임무 관리…»', async () => {
+  it('시나리오 창 기본(MAP-TAB-MERGE) — 고른 층 것만(floor_id)·휴지통 제외, 이름·판·지점 수, 휴지통 링크·다른 지도는 지도를 바꿔서, 임무 관리…', async () => {
     seed(); serve(KIM);
     await open();
     const q = sent('GET', '/scenarios');
@@ -282,7 +282,7 @@ describe('목록 [임무 | 시나리오]', () => {
     expect(row('m1').querySelector('[data-col]')).toBeNull();
     await stopSends();
   });
-  it('거르기 «내 것만» = 서버 mine, 층은 지도 탭에서 고른 층(floor_id) — 맞는 것이 없으면 안내, 임무에는 거르기 없음', async () => {
+  it('거르기 내 것만 = 서버 mine, 층은 지도 탭에서 고른 층(floor_id) — 맞는 것이 없으면 안내, 임무에는 거르기 없음', async () => {
     seed();
     make('scenarios', { name: '2층 점검', waypoints: [wp('f2', 1, 1)] }, LEE);
     serve(LEE);
@@ -301,7 +301,7 @@ describe('목록 [임무 | 시나리오]', () => {
     expect(last(sent('GET', '/missions'))!.q.get('mine')).toBeNull(); expect(last(sent('GET', '/missions'))!.q.get('floor_id')).toBeNull();
     await stopSends();
   });
-  it('«더 보기» = next_cursor 로 이어 받기(앞 것 유지)', async () => {
+  it('더 보기 = next_cursor 로 이어 받기(앞 것 유지)', async () => {
     seed(); serve(KIM, { page: 1 });
     await open();
     await kind('임무');
@@ -380,7 +380,7 @@ describe('임무 편집', () => {
     expect(step(0).querySelectorAll('[data-why]')).toHaveLength(3);
     expect(step(0).textContent).toContain('라이다: 필요한 장치가 없거나 정상 상태가 아닙니다: 라이다');
   });
-  it('409 VERSION_CONFLICT(남이 먼저 저장) = 입력 그대로 + «최신 판 받기» 뒤 다음 판으로 저장', async () => {
+  it('409 VERSION_CONFLICT(남이 먼저 저장) = 입력 그대로 + 최신 판 받기 뒤 다음 판으로 저장', async () => {
     seed(); serve(KIM);
     await open(); await kind('임무');
     await click(row('m1'));
@@ -433,7 +433,7 @@ describe('임무 편집', () => {
     await setVal($<HTMLSelectElement>('select[aria-label="저장 기록"]')!, '2');
     expect(name().value).toBe('사진 순찰 v2'); expect(btn('저장')).toBeTruthy();
   });
-  it('보관 = 화면 안 확인창(되돌릴 수 없음)을 거쳐 DELETE — 취소면 안 보냄, 목록에서 빠지고 «보관된 것도 보기»에서 읽기 전용', async () => {
+  it('보관 = 화면 안 확인창(되돌릴 수 없음)을 거쳐 DELETE — 취소면 안 보냄, 목록에서 빠지고 보관된 것도 보기에서 읽기 전용', async () => {
     seed(); serve(KIM);
     const confirm = vi.spyOn(window, 'confirm');
     await open(); await kind('임무');
@@ -456,7 +456,7 @@ describe('임무 편집', () => {
 });
 
 describe('시나리오 휴지통(05 §5.1, 11-02)', () => {
-  it('삭제 = 화면 안 확인창 → DELETE(휴지통으로) → «휴지통으로 옮겼습니다 · 되돌리기» = 복원, 휴지통 보기에서 읽기 전용 + 복원', async () => {
+  it('삭제 = 화면 안 확인창 → DELETE(휴지통으로) → 휴지통으로 옮겼습니다 · 되돌리기 = 복원, 휴지통 보기에서 읽기 전용 + 복원', async () => {
     seed(); serve(LEE);   // 운영 관리자도 같은 기능(10-25)
     const confirm = vi.spyOn(window, 'confirm');
     await open();
@@ -529,7 +529,7 @@ const floorSel = () => $<HTMLSelectElement>('select[aria-label="지도"]')!;
 const floorOpt = (n: string) => [...floorSel().options].find((o) => o.textContent!.startsWith(`본관 › 본동 › ${n}`))!;
 const pickFloor = (n: string) => setVal(floorSel(), floorOpt(n).value);
 describe('시나리오 편집(03 §5.3)', () => {
-  it('임무가 0개여도 안내 없이 지점을 찍을 수 있다 — 기본 «이동» 임무(steps 없음)를 만들어 잇는다(11-04)', async () => {
+  it('임무가 0개여도 안내 없이 지점을 찍을 수 있다 — 기본 이동 임무(steps 없음)를 만들어 잇는다(11-04)', async () => {
     seed(); db.missions = []; serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -563,7 +563,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     expect(writes()).toEqual(['POST /missions', 'POST /scenarios']);
     expect(last(sent('POST', '/scenarios'))!.body).toMatchObject({ name: '새 순찰' });
   });
-  it('SCEN-LIFECYCLE-EDITOR: 지도 탭 노드 보기 = 운영 흐름(real 판정) — 연결 단계 8개 «됨», 다른 단계는 읽기만, «시뮬에서 실행 못 함» 없음', async () => {
+  it('SCEN-LIFECYCLE-EDITOR: 지도 탭 노드 보기 = 운영 흐름(real 판정) — 연결 단계 8개 됨, 다른 단계는 읽기만, 시뮬에서 실행 못 함 없음', async () => {
     seed(); serve(KIM);
     await open(); await click(row('s1')); await settle();
     expect($('button[data-stage="임무"]')!.getAttribute('aria-pressed')).toBe('true');
@@ -577,19 +577,19 @@ describe('시나리오 편집(03 §5.3)', () => {
     expect($('.sn-hint')!.textContent).toContain('실기체 검증과 다름');
     expect(writes()).toEqual([]);
   });
-  it('미리보기 422 가 이름(name)이면 이름 안내, 임무 판이면 «임무를 다시 고르세요» (11-11 audit)', async () => {
+  it('미리보기 422 가 이름(name)이면 이름 안내, 임무 판이면 임무를 다시 고르세요 (11-11 audit)', async () => {
     seed();
     const over: Record<string, ((real: () => Reply) => Reply | Promise<Reply>)[]> = { 'POST /scenarios/preview': [() => err(422, 'VALIDATION', '입력 값을 확인하세요.', { elements: ['name'] })] };
     serve(KIM, { over });
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
     await tap(1, 1); await settle();
-    expect($('p.fh-msg[role=alert]')!.textContent).toBe('시나리오 이름을 넣으세요(«목록» 보기의 «이름» 칸).');
+    expect($('p.fh-msg[role=alert]')!.textContent).toBe('시나리오 이름을 넣으세요(목록 보기의 이름 칸).');
     over['POST /scenarios/preview'].push(() => err(422, 'PRECHECK_FAILED', '임무 판을 찾을 수 없습니다.', { elements: ['waypoints.0.mission_version'] }));
     await tap(1.5, 1); await settle();
     expect($('p.fh-msg[role=alert]')!.textContent).toBe('고른 임무를 쓸 수 없습니다(보관됐을 수 있음). 표시한 지점의 임무를 다시 고르세요.');
   });
-  it('REVIEW-302: 노드 보기(기본)에서도 저장을 막는 이유(지점 없음·접근 금지)와 경로 확인 실패 «다시 확인»이 지도 위에 보인다(hidden 조상 없음)', async () => {
+  it('REVIEW-302: 노드 보기(기본)에서도 저장을 막는 이유(지점 없음·접근 금지)와 경로 확인 실패 다시 확인이 지도 위에 보인다(hidden 조상 없음)', async () => {
     seed(); MAPS.v1 = ver('v1', 'f1', { ...F1, zones: [] });   // 화면이 받은 판에는 구역이 없고 서버만 거절(구역이 보이면 화면이 먼저 막는다 — RB-ZONE-WEB)
     const over: Record<string, ((real: () => Reply) => Reply | Promise<Reply>)[]> = { 'POST /scenarios/preview': [] };
     serve(KIM, { over });
@@ -700,7 +700,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     const c = await save();
     expect('name' in c.waypoints[0]).toBe(false);
   });
-  it('SCEN-ONE-FLOW-R5: 목록 편집(지도 끌기·↓·할 일 대기로)이 이름·대기를 지우지 않고, 목록 대기 초 «적용»은 그 초 임무를 잇고 wait_s 를 뗀다', async () => {
+  it('SCEN-ONE-FLOW-R5: 목록 편집(지도 끌기·↓·할 일 대기로)이 이름·대기를 지우지 않고, 목록 대기 초 적용은 그 초 임무를 잇고 wait_s 를 뗀다', async () => {
     seed(); make('scenarios', { name: '이름 순찰', waypoints: [{ ...wp('f1', 1, 1), name: '정문', wait_s: 45 }, wp('f1', 0.5, 0.5)] }, KIM); serve(KIM);
     const save = async () => { await settle(); expect(saveBtn().disabled).toBe(false); await click(saveBtn()); return last(sent('PUT', '/scenarios/s3'))!.body as ScenarioWrite; };
     await open(); await click(row('s3')); await settle(); await click($('[data-look="list"]'));
@@ -730,17 +730,17 @@ describe('시나리오 편집(03 §5.3)', () => {
     await setVal(name(), '새 순찰');
     await tap(1, 1);
     await tap(0, 0, map().querySelector('[data-key="waypoints.0"]')!);
-    expect(point(0).textContent).toContain('(1.0, 1.0) m'); expect(point(1).textContent).toContain('«입구»');
+    expect(point(0).textContent).toContain('(1.0, 1.0) m'); expect(point(1).textContent).toContain('입구');
     expect($<HTMLSelectElement>('select[aria-label="1번 지점 할 일"]')!.value).toBe('MOVE');   // 기본 = 이동(11-04)
     await click(aria('2번 지점 위로'));
-    expect(point(0).textContent).toContain('«입구»');
+    expect(point(0).textContent).toContain('입구');
     sized(); await ptr('pointerdown', 1, 1, map().querySelector('[data-pt="1"]')!); await ptr('pointermove', 1.5, 0.5); await ptr('pointerup', 1.5, 0.5);
     expect(point(1).textContent).toContain('(1.5, 0.5) m');
     await pickFloor('2층');
     await tap(2, 0);
     await setVal($<HTMLSelectElement>('select[aria-label="3번 지점 할 일"]')!, 'PHOTO');
     expect(floorOpt('1층').textContent).toBe('본관 › 본동 › 1층 (지점 2)');
-    expect(point(0).textContent).toContain('본동 1층 · «입구»'); expect(point(2).querySelector('.mx-name')!.textContent).not.toContain('본동');   // 층 이름은 지금 보는 지도와 다른 층 지점에만
+    expect(point(0).textContent).toContain('본동 1층 · 입구'); expect(point(2).querySelector('.mx-name')!.textContent).not.toContain('본동');   // 층 이름은 지금 보는 지도와 다른 층 지점에만
     await settle();
     const pre = sent('POST', '/scenarios/preview');
     expect(pre.length).toBeGreaterThan(0);
@@ -813,7 +813,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     expect(point(1).textContent).toContain('갈 수 없음: 두 층을 직접 잇는 연결점 짝이 없습니다.');
     expect(saveBtn().disabled).toBe(true);
   });
-  it('끝나면 «지정 지점으로 이동» = 끝 지점을 찍어야 미리보기·저장, 끝 지점은 finish.target', async () => {
+  it('끝나면 지정 지점으로 이동 = 끝 지점을 찍어야 미리보기·저장, 끝 지점은 finish.target', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -830,7 +830,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     await settle();
     expect(last(sent('POST', '/scenarios/preview'))!.body).toMatchObject({ finish: { mode: 'RETURN_TO_START', target: null } });
   });
-  it('저장이 409 STALE(지도가 바뀜) = 지점 그대로 + «새 지도로 다시 확인» → 새 승인 판으로 다시 미리보기 → 저장', async () => {
+  it('저장이 409 STALE(지도가 바뀜) = 지점 그대로 + 새 지도로 다시 확인 → 새 승인 판으로 다시 미리보기 → 저장', async () => {
     seed(); serve(KIM);
     await open();
     await click(row('s1'));
@@ -841,7 +841,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     await click(saveBtn());
     expect(sent('PUT', '/scenarios/s1')).toHaveLength(1);
     expect(text()).toContain('지도가 바뀌었습니다. 지점은 그대로 두었습니다.');
-    expect([0, 1].map((i) => point(i).textContent)).toEqual([expect.stringContaining('(1.0, 1.0) m'), expect.stringContaining('«입구»')]);
+    expect([0, 1].map((i) => point(i).textContent)).toEqual([expect.stringContaining('(1.0, 1.0) m'), expect.stringContaining('입구')]);
     await settle();
     await click(btn('새 지도로 다시 확인'));
     await settle();
@@ -870,13 +870,13 @@ describe('시나리오 편집(03 §5.3)', () => {
     await click(row('s1'));
     // 끌다가 0.05 m 안으로 돌아오면 그대로(누름 판정 8px 을 넘긴 끌기)
     sized(); await ptr('pointerdown', 0, 0, map().querySelector('[data-pt="1"]')!); await ptr('pointermove', 0.5, 0); await ptr('pointermove', 0.02, 0); await ptr('pointerup', 0.02, 0);
-    expect(point(1).textContent).toContain('«입구»');
+    expect(point(1).textContent).toContain('입구');
     sized(); await ptr('pointerdown', 0, 0, map().querySelector('[data-pt="1"]')!); await ptr('pointermove', 0.5, 0); await ptr('pointerup', 0.5, 0);
     expect(point(1).textContent).toContain('(0.5, 0.0) m');
     await settle();
     expect(last(sent('POST', '/scenarios/preview'))!.body).toMatchObject({ waypoints: [{}, { x: 0.5, y: 0, waypoint_ref: null }] });
   });
-  it('지점 누름 = 고르기만(단계 창 그 줄 강조·굴림), 지우기는 고른 지점 오른쪽 위 X — 확인창 없이 «되돌리기» 한 번, 끌면 옮김 — 단계 창 «지우기»도 같음', async () => {
+  it('지점 누름 = 고르기만(단계 창 그 줄 강조·굴림), 지우기는 고른 지점 오른쪽 위 X — 확인창 없이 되돌리기 한 번, 끌면 옮김 — 단계 창 지우기도 같음', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -929,7 +929,7 @@ describe('시나리오 편집(03 §5.3)', () => {
     await touch('pointerdown', 2, 0, 4, x); await touch('pointerup', 2, 0, 4, x);
     expect($('[data-wp="1"]')).toBeNull(); expect($('[data-undo]')!.textContent).toContain('지점 2 지움');
   });
-  it('끝 지점도 X 로 지움 — 누름은 고르기만(끝나면 «지정 지점으로 이동»은 그대로, 다시 찍어야 저장) + 되돌리기', async () => {
+  it('끝 지점도 X 로 지움 — 누름은 고르기만(끝나면 지정 지점으로 이동은 그대로, 다시 찍어야 저장) + 되돌리기', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -979,7 +979,7 @@ describe('저장 응답 끊김(불확실)', () => {
     expect(text()).toContain('저장된 것을 확인했습니다.');
     expect(db.missions.filter((r) => r.head.name === '끊김 임무')).toHaveLength(1);
   });
-  it('아무것도 안 생겼으면 확정하지 않고 초안 유지(입력 잠김) — «다시 저장»은 확인창에서 고른 뒤에만 보낸다', async () => {
+  it('아무것도 안 생겼으면 확정하지 않고 초안 유지(입력 잠김) — 다시 저장은 확인창에서 고른 뒤에만 보낸다', async () => {
     seed(); serve(KIM, { over: { 'POST /missions': [() => { throw new TypeError('끊김'); }] } });
     await open(); await kind('임무');
     await click(btn('새 임무'));
@@ -1059,7 +1059,7 @@ describe('검토 반영(PR #38 B1~B6)', () => {
     expect(writes()).toEqual(['POST /missions']);
     expect(db.missions.filter((r) => r.head.name === '느린 새 임무')).toHaveLength(1);
   });
-  it('B2 409 뒤 «최신 판 받기»가 실패해도 «다시 받기»는 기준 판만 갱신 — 내 입력을 덮지 않는다', async () => {
+  it('B2 409 뒤 최신 판 받기가 실패해도 다시 받기는 기준 판만 갱신 — 내 입력을 덮지 않는다', async () => {
     seed();
     const over: Record<string, Reply[]> = { 'GET /missions/m1': [] };
     serve(KIM, { over });
@@ -1099,7 +1099,7 @@ describe('검토 반영(PR #38 B1~B6)', () => {
     expect(btn('＋ 사진 찍기')!.disabled).toBe(true);
     expect(step(0).textContent).toContain('고른 카메라는 이 로봇으로 할 수 없습니다.');
   });
-  it('계약에 없는 작업 key 는 추가 단추 없이 «지원 전 작업» 안내', async () => {
+  it('계약에 없는 작업 key 는 추가 단추 없이 지원 전 작업 안내', async () => {
     seed();
     const dance = { key: 'DANCE', label: '춤추기', params: {}, requires: [], available: true, why_unavailable: null, options: [] } as unknown as Action;
     serve(KIM, { over: { 'GET /actions': [(real) => { const r = real(); return { ...r, body: [...(r.body as Action[]), dance] }; }] } });
@@ -1109,7 +1109,7 @@ describe('검토 반영(PR #38 B1~B6)', () => {
     expect(card('작업 추가').textContent).toContain('춤추기: 지원 전 작업입니다.');
     expect(btn('＋ 대기')).toBeTruthy();
   });
-  it('B4 저장 422 에 실린 서버 미리보기(갈 수 없음)가 앞의 «모두 갈 수 있음»을 대신 — 저장 막힘', async () => {
+  it('B4 저장 422 에 실린 서버 미리보기(갈 수 없음)가 앞의 모두 갈 수 있음을 대신 — 저장 막힘', async () => {
     seed();
     const no = { reachable: false, points: [{ element: 'waypoints.0', reachable: true, reasons: [] }, { element: 'waypoints.1', reachable: false, reasons: ['층 연결점이 꺼졌습니다.'] }],
       segments: [], floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: 5, distance_note: '' };
@@ -1138,9 +1138,9 @@ describe('검토 반영(PR #38 B1~B6)', () => {
     expect($('[data-old]')).toBeTruthy();
     expect(sent('GET', '/map-versions/v1')).toHaveLength(1);
     expect(map().querySelector('image')!.getAttribute('href')).toContain('/map-versions/v1/image');
-    expect(point(1).textContent).toContain('«입구»');
+    expect(point(1).textContent).toContain('입구');
   });
-  it('B6 지도를 못 받았을 때 «다시 받기»는 실제로 다시 요청한다', async () => {
+  it('B6 지도를 못 받았을 때 다시 받기는 실제로 다시 요청한다', async () => {
     seed(); serve(KIM);
     await open();
     serve(KIM, { over: { 'GET /map-versions/v1': [err(503, 'UNAVAILABLE', '잠시 뒤 다시 시도하세요.')] } });   // 지도 탭이 먼저 받은 판 다음 — 시나리오 지도부터 실패
@@ -1184,7 +1184,7 @@ describe('STOP·Space', () => {
 });
 
 describe('저장 안 한 편집', () => {
-  it('다른 탭에 갔다 와도 이어 쓰고, 목록에 «저장 안 한 편집»', async () => {
+  it('다른 탭에 갔다 와도 이어 쓰고, 목록에 저장 안 한 편집', async () => {
     seed(); serve(KIM);
     await open(); await kind('임무');
     await click(row('m1'));
@@ -1257,7 +1257,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     await tap(1, 1);
     expect(missionPosts()).toEqual([{ name: '이동', steps: [] }]);
   });
-  it('서버가 이동 임무를 거절(422) = «이동 임무를 만들지 못했습니다» 한 줄, 또 보내지 않음 · «다시 시도»로 다시 만들어 잇는다', async () => {
+  it('서버가 이동 임무를 거절(422) = 이동 임무를 만들지 못했습니다 한 줄, 또 보내지 않음 · 다시 시도로 다시 만들어 잇는다', async () => {
     seed(); serve(KIM, { over: { 'POST /missions': [err(422, 'VALIDATION_ERROR', 'steps 는 한 개 이상')] } });
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -1297,7 +1297,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     expect($('[data-other]', point(0))).toBeNull();
     expect(missionPosts()).toEqual([]);                                 // 이미 있는 이동 임무를 잇는다
   });
-  it('실행 불가 정직 표시: 로봇을 고르지 않으면 표시 없음(MAPSCEN-UI), 고른 로봇이 장치 없음(카탈로그 why_unavailable) = 그 단계 줄 ⚠ + «저장은 되지만 지금은 실행 불가 · 이유», 할 수 있는 대기는 문구 없음, 저장은 막지 않음', async () => {
+  it('실행 불가 정직 표시: 로봇을 고르지 않으면 표시 없음(MAPSCEN-UI), 고른 로봇이 장치 없음(카탈로그 why_unavailable) = 그 단계 줄 ⚠ + 저장은 되지만 지금은 실행 불가 · 이유, 할 수 있는 대기는 문구 없음, 저장은 막지 않음', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -1314,7 +1314,7 @@ describe('지점에서 사진·대기 바로 고르기(VQ-F1)', () => {
     await settle();
     expect(saveBtn().disabled).toBe(false);
   });
-  it('실행기 미광고(서버 이유)도 그대로, 카탈로그를 못 받으면 «확인하지 못했습니다» + 다시 받기', async () => {
+  it('실행기 미광고(서버 이유)도 그대로, 카탈로그를 못 받으면 확인하지 못했습니다 + 다시 받기', async () => {
     seed();
     serve(KIM, { over: { 'GET /actions': [{ status: 200, body: acts('r-a').map((a) => a.key === 'WAIT' ? { ...a, available: false, why_unavailable: '실행기가 해당 기능을 아직 광고하지 않았습니다' } : a) }, err(503, 'UNAVAILABLE', '잠시 뒤 다시 시도하세요.')] } });
     await open();
@@ -1379,7 +1379,7 @@ describe('시나리오 탭 — 단추 줄·[단계 | 배정] 창(MAPSCEN-UI 11-0
     const e = new Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(e, 'dataTransfer', { value: { setData() {}, effectAllowed: '', dropEffect: '' } }); el.dispatchEvent(e);
   });
-  it('단계 줄 손잡이를 끌어 다른 줄에 놓으면 순서가 바뀐다(키보드는 «더 보기» ↑↓) · 줄 누름 = 그 단계만 보이고 «‹» 로 목록', async () => {
+  it('단계 줄 손잡이를 끌어 다른 줄에 놓으면 순서가 바뀐다(키보드는 더 보기 ↑↓) · 줄 누름 = 그 단계만 보이고 ‹ 로 목록', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -1398,7 +1398,7 @@ describe('시나리오 탭 — 단추 줄·[단계 | 배정] 창(MAPSCEN-UI 11-0
     await click(aria('단계 목록으로'));
     expect([0, 1, 2].every((i) => !point(i).hidden)).toBe(true);
   });
-  it('«단계 N» 제목: 편집 창에는 배정 탭 없음(배정 화면 없음 — RB-MAP-NO-SCEN) · 경로는 한 줄(✓ 모두 갈 수 있음 · 약 N m) + «경로 더 보기»', async () => {
+  it('단계 N 제목: 편집 창에는 배정 탭 없음(배정 화면 없음 — RB-MAP-NO-SCEN) · 경로는 한 줄(✓ 모두 갈 수 있음 · 약 N m) + 경로 더 보기', async () => {
     seed(); serve(KIM);
     await open();
     await click(row('s1'));
@@ -1427,7 +1427,7 @@ describe('시나리오 탭 — 단추 줄·[단계 | 배정] 창(MAPSCEN-UI 11-0
     const w = (last(sent('PUT', '/scenarios/s1'))!.body as ScenarioWrite).waypoints;
     expect(w.map((p) => ({ x: p.x, y: p.y, m: p.mission_id }))).toEqual([{ x: 1, y: 1, m: 'm4' }, { x: 0, y: 0, m: 'm1' }]);
   });
-  it('#235 B4 끌기 손잡이는 화면 읽기에 «N번 단계 끌어 옮기기»로 보이고, 키보드 대체는 «더 보기»의 ↑↓', async () => {
+  it('#235 B4 끌기 손잡이는 화면 읽기에 N번 단계 끌어 옮기기로 보이고, 키보드 대체는 더 보기의 ↑↓', async () => {
     seed(); serve(KIM);
     await open(); await click(row('s1'));
     const grip = point(0).querySelector('.mx-grip')!;
@@ -1436,7 +1436,7 @@ describe('시나리오 탭 — 단추 줄·[단계 | 배정] 창(MAPSCEN-UI 11-0
     await click(point(0).querySelector('.mx-name'));
     expect(aria('1번 지점 아래로')).toBeTruthy();
   });
-  it('새 시나리오(저장 전)는 배정 탭 없음 · 저장은 단추 줄, 이름은 창 맨 위(사진 ④ — MAP-TAB-MERGE), 삭제는 «···» 안, 위 줄 지도는 잠김', async () => {
+  it('새 시나리오(저장 전)는 배정 탭 없음 · 저장은 단추 줄, 이름은 창 맨 위(사진 ④ — MAP-TAB-MERGE), 삭제는 ··· 안, 위 줄 지도는 잠김', async () => {
     seed(); serve(KIM);
     await open();
     await click(btn('+ 이 지도에 새 시나리오'));
@@ -1465,7 +1465,7 @@ describe('시뮬 시나리오', () => {
   const scen = async () => { const b = $('[data-side="scen"]'); if (b) await click(b); };
   const assigned = () => { assigns = [{ id: 'a1', scenario_id: 's1', scenario_version: 1, robot_id: 'r-a', memo: '', scenario_name: '1층 순찰', scenario_name_snapshot: null,
     robot_name: 'Go2-A', status: 'ACTIVE', approval_id: null, created_by: KIM.id, created_at: '2026-10-20T00:00:00Z', removed_at: null } as Assignment]; };
-  it('시뮬 탭: 로봇·배정 칸 없음, «시뮬에서 실행» = validateTree 통과 나무를 저장하고 시뮬 ?bt= 주소로', async () => {
+  it('시뮬 탭: 로봇·배정 칸 없음, 시뮬에서 실행 = validateTree 통과 나무를 저장하고 시뮬 ?bt= 주소로', async () => {
     seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV }; assigned();
     serve(KIM);
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
@@ -1484,7 +1484,7 @@ describe('시뮬 시나리오', () => {
     expect(m.tree.root.children.map((n: BtNode) => n.type)).toEqual(['goto', 'photo', 'wait', 'goto', 'photo', 'wait']);   // m1 = 사진 → 대기 5초
     expect(writes()).toEqual([]);   // 서버에는 아무것도 안 보냄(배정 없음)
   });
-  it('SCEN-LIFECYCLE-EDITOR: 시뮬 탭 노드 보기 = 운영 흐름(websim 판정), 시뮬이 못 하는 지점(센서 기록)은 «시뮬에서 실행 못 함», «목록에서 이 지점 편집» = 목록·그 지점', async () => {
+  it('SCEN-LIFECYCLE-EDITOR: 시뮬 탭 노드 보기 = 운영 흐름(websim 판정), 시뮬이 못 하는 지점(센서 기록)은 시뮬에서 실행 못 함, 목록에서 이 지점 편집 = 목록·그 지점', async () => {
     seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV };
     make('scenarios', { name: '센서 순찰', waypoints: [wp('f1', 1, 1), wp('f1', 0, 0, 'm2')], finish: { mode: 'STAY', target: null }, notes: '' }, KIM);
     serve(KIM);
@@ -1497,13 +1497,13 @@ describe('시뮬 시나리오', () => {
     expect(nd('w0').querySelector('[data-st="no"]')).toBeNull();
     expect(nd('w1').querySelector('[data-st="no"]')!.textContent).toBe('시뮬에서 실행 못 함');
     await click(nd('w1'));
-    expect($('[data-miss]')!.textContent).toContain('«센서 값 기록»은 시뮬에서 실행할 수 없습니다.');
+    expect($('[data-miss]')!.textContent).toContain('센서 값 기록은 시뮬에서 실행할 수 없습니다.');
     await click($('[data-edit-point="1"]'));
     expect($('[data-look="list"]')!.getAttribute('aria-pressed')).toBe('true');
     expect(text()).toContain('2번 지점');
     expect(writes()).toEqual([]);
   });
-  it('R8 REVIEW-316 P1: 크게 보기(넓은 창·노드) = 창 머리 한 줄에 [노드|목록]·«시뮬에서 실행»(누르면 실행), 목록 보기는 창 안 그대로 — CSS 는 머리를 숨기지 않음', async () => {
+  it('R8 REVIEW-316 P1: 크게 보기(넓은 창·노드) = 창 머리 한 줄에 [노드|목록]·시뮬에서 실행(누르면 실행), 목록 보기는 창 안 그대로 — CSS 는 머리를 숨기지 않음', async () => {
     seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV };
     serve(KIM);
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
@@ -1519,7 +1519,7 @@ describe('시뮬 시나리오', () => {
     const big = mapscenCss.split('\n').filter((l) => l.includes('.sn[data-big]') && l.includes('display:none'));
     expect(big.some((l) => /\.mx-top[,{]|\.mx-head|data-sim-run/.test(l))).toBe(false);   // 옛 규칙(머리·실행 줄 숨김) 없음 — 고르기 줄(.mx-pick)만 숨김
   });
-  it('시뮬과 좌표가 같다고 확인되지 않는 층(사람이 올린 지도) = «시뮬에서 실행» 회색 + 이유', async () => {
+  it('시뮬과 좌표가 같다고 확인되지 않는 층(사람이 올린 지도) = 시뮬에서 실행 회색 + 이유', async () => {
     seed(); sitePurpose = 'SIM';
     serve(KIM);
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
@@ -1551,7 +1551,7 @@ describe('시뮬 시나리오', () => {
     expect(JSON.parse(localStorage.getItem('fh.btMission.ss1')!)).toMatchObject({ map: 'custom', floor: '' });
   });
   // SIM-TAB-CHOOSER(11-09): 층 화면 위 띠 «시뮬 열기» — simAt 규칙 그대로(세계 층 = map·floor, 지형 층 = custom&terrain, 그 밖 = 꺼짐 + 이유)
-  it('층 위 «시뮬 열기»: 세계 층 = 그 지도, 지형 층 = custom&terrain(사본 씀·다른 편집본이면 멈춤), 이어지지 않은 층 = 꺼짐 + 이유', async () => {
+  it('층 위 시뮬 열기: 세계 층 = 그 지도, 지형 층 = custom&terrain(사본 씀·다른 편집본이면 멈춤), 이어지지 않은 층 = 꺼짐 + 이유', async () => {
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
     const openBtn = () => $('.mx-bar [data-sim-open]') as HTMLButtonElement;
     seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV };
@@ -1592,7 +1592,7 @@ describe('시뮬 시나리오', () => {
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
     await openHill({ origin: [-2.5, -2, Math.PI / 2] });   // x·y·해상도·크기는 맞고 회전만 다름
     expect(btn('시뮬에서 실행')!.disabled).toBe(true);
-    expect($('[data-sim-run-why]')!.textContent).toContain('«지형 만들기» 저장으로 만든 판이 아닙니다');
+    expect($('[data-sim-run-why]')!.textContent).toContain('지형 만들기 저장으로 만든 판이 아닙니다');
     act(() => root?.unmount()); root = null; clearPlans();
     await openHill({ reason: '현장 도면으로 바꿈' });   // 같은 층에 사람이 올린 판(지형 id 는 그대로)
     expect(btn('시뮬에서 실행')!.disabled).toBe(true);
@@ -1633,7 +1633,7 @@ describe('시뮬 시나리오', () => {
     await open('#/sim'); await scen();
     await click(row('s3')); await settle();
     expect(btn('시뮬에서 실행')!.disabled).toBe(true);
-    expect($('[data-sim-run-why]')!.textContent).toBe('1번 지점: «센서 값 기록»은 시뮬에서 실행할 수 없습니다.');
+    expect($('[data-sim-run-why]')!.textContent).toBe('1번 지점: 센서 값 기록은 시뮬에서 실행할 수 없습니다.');
   });
   it('RB-SCEN-SIMTAB 지도 탭: 시뮬 장소는 보이지 않고, 시나리오 창·목록·배정이 없다(RB-MAP-NO-SCEN 11-18) — 실기 지도 시나리오는 시뮬 탭에서 고친다', async () => {
     seed(); sitePurpose = 'SIM';
@@ -1657,7 +1657,7 @@ describe('시뮬 시나리오', () => {
     expect(writes()).toEqual(['PUT /scenarios/s1']);   // 시뮬 탭에서 실기 지도 시나리오 편집 = 같은 저장 요청
     expect(last(sent('PUT', '/scenarios/s1'))!.body).toMatchObject({ name: '1층 순찰 고침' });
   });
-  it('옛 주소 #/mission/<id> = 임무 탭에서 그 시나리오를 고름(«편집»으로 엶), #/mission 만이면 임무 탭(W2)', async () => {
+  it('옛 주소 #/mission/<id> = 임무 탭에서 그 시나리오를 고름(편집으로 엶), #/mission 만이면 임무 탭(W2)', async () => {
     seed(); serve(KIM);
     await open('#/mission/s1'); await settle();
     expect(location.hash).toBe('#/missions');
@@ -1669,7 +1669,7 @@ describe('시뮬 시나리오', () => {
     expect($('main')!.getAttribute('aria-label')).toBe('임무');
     expect($('[data-plan]')).toBeNull(); expect($('[data-name]')).toBeNull();
   });
-  it('RB-SCEN-SIMTAB 시뮬 탭 표시 셋: 실기만(시뮬 지형 없는 실기 지도) = «시뮬에서 실행» 막고 이유 한 줄 · 실기·시뮬(3D 지도로 만든 그 판) = 지형으로 실행 · 시뮬만(시뮬 장소)', async () => {
+  it('RB-SCEN-SIMTAB 시뮬 탭 표시 셋: 실기만(시뮬 지형 없는 실기 지도) = 시뮬에서 실행 막고 이유 한 줄 · 실기·시뮬(3D 지도로 만든 그 판) = 지형으로 실행 · 시뮬만(시뮬 장소)', async () => {
     const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
     seed(); serve(KIM);
     await open();
@@ -1726,7 +1726,7 @@ describe('시뮬 시나리오', () => {
       await tap(1, 1); await settle();
       expect(point(0)).toBeTruthy();
     });
-    it('구역 칸으로 거절 + 지점 사이 길이 구역을 지나면 돌아가는 길, 길이 없으면 그 구간에 «갈 수 있는 길이 없습니다»(저장은 막지 않음)', async () => {
+    it('구역 칸으로 거절 + 지점 사이 길이 구역을 지나면 돌아가는 길, 길이 없으면 그 구간에 갈 수 있는 길이 없습니다(저장은 막지 않음)', async () => {
       seed(); MAPS.v1 = ver('v1', 'f1', BOX);
       const G = zoneGrid(40, 49, 30, 49);
       serve(KIM, { over: { 'GET /map-versions/v1/zone-grid': [G, G, G] } });
@@ -1746,7 +1746,7 @@ describe('시뮬 시나리오', () => {
       expect(alertText()).not.toContain('갈 수 있는 길이 없습니다');
       expect(saveBtn().disabled).toBe(false);
     });
-    it('길이 없는 구간: 빨간 점선 + «갈 수 있는 길이 없습니다», 저장 단추는 그대로', async () => {
+    it('길이 없는 구간: 빨간 점선 + 갈 수 있는 길이 없습니다, 저장 단추는 그대로', async () => {
       seed(); MAPS.v1 = ver('v1', 'f1', { ...F1, zones: [{ ...BOX.zones[0], polygon: [[1, -2], [1.5, -2], [1.5, 2], [1, 2]] }] });
       const G = zoneGrid(40, 49, 0, 79);                                  // 지도를 위아래로 가로지르는 구역
       serve(KIM, { over: { 'GET /map-versions/v1/zone-grid': [G, G, G] } });
@@ -1758,7 +1758,7 @@ describe('시뮬 시나리오', () => {
       expect(none.textContent).toContain('갈 수 있는 길이 없습니다');
       expect(saveBtn().disabled).toBe(false);                             // 서버 미리보기가 통과하면 저장은 막지 않는다
     });
-    it('목록·실행 칸의 최신 지도 표시: 자동 반영 = 작은 글, 수정 필요 = 표시 + 원인 + «시뮬에서 실행» 막힘, 최신 = 표시 없음', async () => {
+    it('목록·실행 칸의 최신 지도 표시: 자동 반영 = 작은 글, 수정 필요 = 표시 + 원인 + 시뮬에서 실행 막힘, 최신 = 표시 없음', async () => {
       seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV };
       serve(KIM);
       await open('#/sim'); await scen();
@@ -1781,7 +1781,7 @@ describe('시뮬 시나리오', () => {
       expect($('[data-sim-run-why]')!.textContent).toBe('수정 필요 · 1번 지점: 접근 금지 구역 안입니다. 시나리오를 고쳐 저장하세요.');
       expect(sent('POST', '/scenarios/s1/apply-latest-map')).toHaveLength(0);
     });
-    it('자동 반영: «시뮬에서 실행» = 먼저 apply-latest-map → 성공하면 그 판으로 시뮬, 409 수정 필요면 열지 않고 이유', async () => {
+    it('자동 반영: 시뮬에서 실행 = 먼저 apply-latest-map → 성공하면 그 판으로 시뮬, 409 수정 필요면 열지 않고 이유', async () => {
       seed(); sitePurpose = 'SIM'; MAPS.v1 = { ...MAPS.v1, ...SIMV }; setMu(mu('AUTO_APPLICABLE'));
       const applied = () => { const r = rec('scenarios', 's1')!; r.head = { ...r.head, name: '1층 순찰(새 지도)', version: r.head.version + 1, latest_version: r.head.latest_version + 1, map_update: mu('CURRENT') } as typeof r.head; return { status: 200, body: r.head }; };
       serve(KIM, { over: { 'POST /scenarios/s1/apply-latest-map': [applied] } });
@@ -1850,7 +1850,7 @@ describe('시뮬 시나리오', () => {
       await click(btn('시뮬에서 실행')); await settle();
       expect(go).toHaveBeenCalledWith('/sim/index.html?from=web&map=custom&terrain=hill&bt=ss1&zones=sim-v');
     });
-    it('검토 2: 시뮬 쪽 판을 확인하지 못하면(이어진 판은 있는데 받기 실패) 열지 않고 «다시 확인»', async () => {
+    it('검토 2: 시뮬 쪽 판을 확인하지 못하면(이어진 판은 있는데 받기 실패) 열지 않고 다시 확인', async () => {
       const go = vi.spyOn(simNav, 'go').mockImplementation(() => {});
       const FAIL = err(500, 'INTERNAL', '서버 오류');
       voxSeed();
@@ -1865,7 +1865,7 @@ describe('시뮬 시나리오', () => {
       expect(go).toHaveBeenCalledWith('/sim/index.html?from=web&map=custom&terrain=hill&bt=ss1&zones=sim-v');
     });
     // 검토 5번: zone-grid 실패를 무시하고 금지 구역을 관통하는 직선을 정상 길처럼 그리던 것
-    it('검토 5: 구역 칸을 못 받으면 «구역을 불러오지 못했습니다» + 지점 사이 길을 그리지 않는다, «다시 시도»로 받으면 돌아가는 길', async () => {
+    it('검토 5: 구역 칸을 못 받으면 구역을 불러오지 못했습니다 + 지점 사이 길을 그리지 않는다, 다시 시도로 받으면 돌아가는 길', async () => {
       seed(); MAPS.v1 = ver('v1', 'f1', BOX);
       serve(KIM, { over: { 'GET /map-versions/v1/zone-grid': [err(500, 'INTERNAL', '서버 오류')] } });
       await open();

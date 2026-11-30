@@ -227,7 +227,7 @@ describe('RV-403 막는 결함', () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it('RV-409 5 WebGL 이 없을 때 «간단한 그림» 안내는 그림 칸 밖 아래 줄 — 범례(그림 칸 오른쪽 아래)와 겹치지 않는다', () => {
+  it('RV-409 5 WebGL 이 없을 때 간단한 그림 안내는 그림 칸 밖 아래 줄 — 범례(그림 칸 오른쪽 아래)와 겹치지 않는다', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} temps={JOINTS.map(() => 40)} />);
     const note = $('.pd-go2-fail')!;
@@ -269,7 +269,7 @@ describe('RV-403 막는 결함', () => {
       if (more.length) expect($('[data-go2-more]')!.textContent).toMatch(/(앞|뒤) (오른|왼) (고관절|허벅지|종아리)/);
     } finally { delete (HTMLElement.prototype as { clientWidth?: number }).clientWidth; delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight; }
   });
-  it('RB-GO2-ORBIT 끌면 시점이 바뀌고(관절 자리·선 그림이 따라 움직임) «처음 보기»·두 번 누름이면 돌아온다 · 휠 확대 · 위아래는 한계', () => {
+  it('RB-GO2-ORBIT 끌면 시점이 바뀌고(관절 자리·선 그림이 따라 움직임) 처음 보기·두 번 누름이면 돌아온다 · 휠 확대 · 위아래는 한계', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} temps={JOINTS.map(() => 40)} />);
     const view = $('[data-go2-orbit]')!, dot = () => $('[data-go2-temp="FR_calf_joint"]')!.style.cssText, sk = () => $('[data-go2-leg="RR"] polyline')!.getAttribute('points');
@@ -292,7 +292,7 @@ describe('RV-403 막는 결함', () => {
     fire('pointermove', 0, -20000); const low = dot(); fire('pointermove', 0, -30000); expect(dot()).toBe(low); fire('pointerup', 0, 0);
   });
 
-  it('RB-GO2-ORBIT 그림·«처음 보기» 를 눌러도 초점을 옮기지 않고(mousedown 기본 막음) 끄는 중 조종 키 입력은 창까지 그대로 간다', () => {
+  it('RB-GO2-ORBIT 그림·처음 보기를 눌러도 초점을 옮기지 않고(mousedown 기본 막음) 끄는 중 조종 키 입력은 창까지 그대로 간다', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 404 })));
     show(<Go2Figure pose={POSE} />);
     const view = $('[data-go2-orbit]')!, md = (el: Element) => { const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true }); act(() => { el.dispatchEvent(e); }); return e.defaultPrevented; };

@@ -223,7 +223,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
       {/* 한 사실은 한 곳: 남 담당 실기 관리(2 차) 까닭은 카드마다가 아니라 목록 머리 아래 한 번 */}
       {!live && add(true)}
       {c.robots.length ? <ul className="dv-cards">{c.robots.map((r) => <Card key={r.id} c={c} r={r} refresh={refresh} />)}</ul>
-        : <p className="lv-note">{c.user.role === 'ORG_ADMIN' ? '로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.' : '담당 로봇이 없습니다. «+ 로봇 연결하기»를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.'}</p>}
+        : <p className="lv-note">{c.user.role === 'ORG_ADMIN' ? '로봇이 없습니다. + 로봇 연결하기를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.' : '담당 로봇이 없습니다. + 로봇 연결하기를 누르고 폰에 뜬 QR 을 로봇 앞 카메라에 보여 주세요. 로봇이 말해 주는 6자리 코드로도 됩니다.'}</p>}
       {live && add(false)}
     </section>}
     {view === null && !s.real && !!c.borrowable?.length && <section className="lv-card" aria-labelledby="borrow-robots" style={{ flexBasis: '100%' }}>
@@ -254,7 +254,7 @@ export function BorrowRequest({ robot, back }: { robot: Robot; back: () => void 
   </section>;
 }
 /** 담당 로봇 0대 안내(운영 관리자) */
-export const NO_ROBOT = '담당 로봇이 없습니다. «+ 로봇 연결하기»로 로봇이 말해 주는 코드를 넣어 로봇을 등록하세요.';
+export const NO_ROBOT = '담당 로봇이 없습니다. + 로봇 연결하기로 로봇이 말해 주는 코드를 넣어 로봇을 등록하세요.';
 function Card({ c, r, refresh }: { c: Pick<Ctx, 'user' | 'go' | 'cancel'>; r: Robot; refresh: () => void }) {
   const why = driveBlock(c.user, r), id = `why-${r.id}`, l = rt.get(r.id), rel = l.releasing, own = !r.sim && (r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && !!r.owner));   // 관리 = 담당 또는 총괄(A9 · 서버 ROBOT_WRITE)
   const [manage, setManage] = useState(false);

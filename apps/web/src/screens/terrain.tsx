@@ -319,7 +319,7 @@ export function Terrain() {
                 const restored = await api.restoreTerrain(t.spec.id, cancel.current?.signal); if (!cancel.current?.signal.aborted) upsert(restored);
               })}>되돌리기</button>
             : <button type="button" className="u7-link" disabled={busy} onClick={() => setWipe(`server:${t.spec.id}`)}>휴지통</button>}</div>}
-          {wipe === `server:${t.spec.id}` && <span className="tr-wipe">«{t.spec.name}» 지형을 휴지통으로 옮길까요? 지도와 이 브라우저 사본은 남습니다.
+          {wipe === `server:${t.spec.id}` && <span className="tr-wipe">{t.spec.name} 지형을 휴지통으로 옮길까요? 지도와 이 브라우저 사본은 남습니다.
             <button type="button" className="btns" disabled={busy} onClick={() => serverTask(async () => {
               await api.deleteTerrain(t.spec.id, cancel.current?.signal);
               if (!cancel.current?.signal.aborted) { upsert({ ...t, archived_at: new Date().toISOString() }); setWipe(''); }
@@ -333,7 +333,7 @@ export function Terrain() {
         })}>서버 목록 새로고침</button>
         <div className="h3">이 브라우저</div>
         {saved.length ? <ul className="tr-saved" aria-label="저장된 지형">{saved.map((t) => <li key={t.id} data-terrain-saved={t.id}>
-          {wipe === t.id ? <span className="tr-wipe"><span className="fh-grow">«{t.spec?.name ?? t.id}» 을 지울까요?</span>
+          {wipe === t.id ? <span className="tr-wipe"><span className="fh-grow">{t.spec?.name ?? t.id}을 지울까요?</span>
             <button type="button" className="btns" data-terrain-wipe-yes onClick={() => removeLocal(t.id)}>지우기</button>
             <button type="button" className="btns" onClick={() => setWipe('')}>취소</button></span>
           : <><button type="button" className={`site${t.id === spec.id ? ' on' : ''}`} aria-pressed={t.id === spec.id} disabled={!t.spec} onClick={() => { if (t.spec) open(t.spec); }}>
@@ -368,7 +368,7 @@ export function Terrain() {
             if (simWin.hosted() && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); simWin.go(terrainUrl(spec.id)); } }}>이 지형으로 모의 실행</a>}
     </div>
     {pendingOpen && <div className="g dk u7-note tr-replace" role="group" aria-label="지형 덮어쓰기 확인" data-terrain-replace>
-      <span>«{pendingOpen.spec.name}»의 이 브라우저 수정본을 서버 사본으로 덮어쓸까요?</span>
+      <span>{pendingOpen.spec.name}의 이 브라우저 수정본을 서버 사본으로 덮어쓸까요?</span>
       <button type="button" className="u7-link" data-terrain-replace-yes onClick={() => openServer(pendingOpen)}>서버 사본 열기</button>
       <button type="button" className="u7-link" data-terrain-replace-no onClick={() => setPendingOpen(null)}>내 수정 유지</button>
     </div>}
