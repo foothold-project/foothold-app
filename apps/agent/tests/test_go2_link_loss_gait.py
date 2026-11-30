@@ -221,3 +221,33 @@ def test_link_lock_lines_carry_internal_auto_resume_marker(monkeypatch, caplog):
     assert link and all(' internal=1 auto_resume=same_holder' in x for x in link), lines
     other = [x for x in lines if x not in link and ' cause=transport_closed ' not in x]
     assert all('internal=1' not in x for x in other), other
+
+
+# reviewer 12/01 04:09 C1: 특수 동작 (자세 바꾸기 · 순정 동작 · 앞 단계 chain) 중 링크가 끊기면 걸음 유지가 아니라
+# 지금처럼 StopMove 와 잠금. DriveSession · ServerSink 길 (setup Gate 철회 없이 sink 하강만 보는 길).
+
+@pytest.mark.parametrize('kind', ['posture', 'action'])
+@pytest.mark.parametrize('drop', ['disconnect', 'link_lost'])
+def test_link_drop_during_special_motion_sends_stop_move_and_latches(kind, drop):
+    from test_go2_server_drive import rig as drive_rig
+    now, sink, normal, emergency, session, client, measured, frame = drive_rig()
+    normal.Hello = lambda: normal.calls.append(('Hello', ())) or 0
+    if kind == 'posture':
+        sink.request_posture('pose', 'stand_down', 'fake-lease')
+    else:
+        frame('action', request_id='r1', action='Hello', params={}, lease_id='fake-lease', confirmed=False)
+    with sink._lock:
+        assert sink._special_busy(), (kind, sink.actions.result, sink.posture_result)
+    normal.calls.clear()
+    emergency.calls.clear()
+    if drop == 'disconnect':
+        client._emit(session.disconnect())
+    else:
+        session.link_lost = True
+        client._emit(session.tick())
+    for _ in range(3):
+        now.value += .05
+        sink.check_watchdog()
+        sink.drain()
+    assert ('StopMove', ()) in normal.calls + emergency.calls, (normal.calls, emergency.calls)
+    assert sink.latched

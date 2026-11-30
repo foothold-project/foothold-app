@@ -486,6 +486,9 @@ class Go2Sink:
 
     def cancel_posture(self, reason='STOPPED'):
         with self._lock:
+            if self._special_busy():
+                # 끊김 (DriveSession.shutdown) 이 조종권 하강보다 먼저 거둔 특수 동작도 StopMove · 잠금 길로 (reviewer C1)
+                self._special_recent = True
             self.actions.cancel(reason)
             self._cancel_runner_gait()
             if self._posture is not None:
