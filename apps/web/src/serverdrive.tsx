@@ -5,7 +5,7 @@
 // 그 안에도 STOP 이 가장 크게. 키 조종은 패널이 열린 동안 그대로
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type KeyboardEvent as KeyEv, type PointerEvent, type ReactNode } from 'react';
 import { dropVoiceDrive, voiceAxes } from './voice';
-import { ASK_APPROVAL, CMD_MS, GATE_STOP_TEXT, SITTING_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
+import { ASK_APPROVAL, CMD_MS, GATE_STOP_TEXT, STOP_UNKNOWN_TEXT, USE_RECALL, holdWhy, leaseNow, serverTakes, simDriveOk, inputGen, metaCut, rt, stopLine, stopReach, undelivered, useLive, type Live } from './rt';
 import { typing, useStopPress } from './App';
 import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
@@ -172,7 +172,6 @@ export const POSE_LOST = '로봇에서 결과를 받지 못했습니다. 현장�
 export const poseWhy = (code?: string | null) => POSE_WHY[code ?? ''] ?? '로봇이 동작을 하지 못했습니다. 현장에서 로봇을 확인하세요.';
 /** 자세 명령 뒤 이 시간 안에 로봇의 결과 보고가 없으면 «확인하지 못함». 로봇 쪽 동작 시한보다 길게(실기 동작 시간에 맞춰 고치는 값) */
 export const POSE_WAIT_MS = 20000;
-export const LYING_TEXT = '로봇이 엎드려 있습니다. «일어서기»를 누르면 걸을 수 있습니다.';
 export const POWER_HINT = '전원을 끄기 전에 엎드리게 하세요.';
 /** 잠금 해제 요청 뒤 이 시간 안에 잠금이 안 풀리면 «미확인» */
 export const UNLOCK_WAIT_MS = 3000;
@@ -372,7 +371,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const lost = res?.status === 'RUNNING' && !running ? `${POSE[POSE_KEY[res.action]].fail} · ${POSE_LOST}` : '';
   const halted = !pose && !running && postureHalted(s);
   const poseNow: PoseKey | null = pose?.k ?? running, shifting = !!poseNow || posture === 'TRANSITIONING' || s?.action_result?.status === 'RUNNING';
-  // 서 있을 때만 이동(자세 보고가 없는 옛 에이전트는 그대로). 엎드림·자세 모름·자세 바꾸는 중에는 이동 단추·키 잠금 — STOP 은 따로라 늘 살아 있다
+  // 이동은 어느 자세 · 걷기 모드 · 제어에서도 엶(팀장 12/01 00:09 · 로봇 쪽이 판단). 자세 명령 · 동작이 도는 중(shifting)만 잠금. STOP 은 따로라 늘 살아 있다
   // off = 로봇 연결 끊김(서버 목록 허용 꺼짐 — 보통 AGENT_OFFLINE · 시뮬은 목록 연결 끊김, 또는 state OFFLINE). 어느 쪽이 먼저 와도 이동 잠금(RB-PC-DRIVE-OFFLINE-FIX)
   // lent(허가로 쥔 조종권): 기체 관문(server_drive_allowed)은 보는 사람마다 같아 쥔 사람을 끊지 않는다 — 막힘은 서버가 cmd 를 거절하고 까닭은 server_drive_blocked(lead 07:32)
   const off = (lent ? false : !linked(r)) || (!!s && s.connection !== 'ONLINE');
@@ -380,7 +379,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const stale = useRef(false); if (off) stale.current = true;
   // 총괄이 회수로 쥔 남의 실기(lent) · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작 입력은 막음(Codex P2 400be3ff · 담당자 길과 같게 까닭은 server_drive_blocked)
   const gated = lent && !r.sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';   // 데모 로봇도 빼 둠: 서버가 시뮬 · 데모에 server_drive_allowed 를 늘 거짓으로 줘(실기 전용 값) 데모 회수가 막히지 않게(W57)
-  const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting && (posture == null || posture === 'STANDING');
+  const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting;
   const readyRef = useRef(ready); readyRef.current = ready;
   const sync = () => g.sync(r.id, [settingsRef.current, readyRef.current]);
   /** 지금 세대에 누른 것. 앞 세대에 누른 키·단추가 아직 눌려 있으면 null(→ 0) */
@@ -571,9 +570,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const connection = rt.link();
   const freshState = rt.now()-l.stateAt < 3000 ? s : null;
   const latency = <ResponseLine state={freshState} screenMs={link === 'open' && connection.latencyAt != null && rt.now()-connection.latencyAt < 3000 ? connection.latencyMs ?? null : null} />;
-  const notes = <><DriveInputNote devices={freshState?.devices} /><SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{posture === 'LYING' && <p className="dv-note" role="status" data-sd-lying>{mine ? LYING_TEXT : '로봇이 엎드려 있습니다. [조종 시작] 뒤 «일어서기»를 누르면 걸을 수 있습니다.'}</p>}
-    {posture === 'SITTING' && <p className="dv-note" role="status" data-sd-sitting>{SITTING_TEXT}</p>}{/* 서버 SITTING(043a4349): 이동 · 일어서기 · 엎드리기 모두 막힘 · RiseSit 만(로봇 탭 · 폰 동작 줄) */}
-    {posture === 'UNKNOWN' && mine && <p className="dv-note" role="status" data-sd-pose-unknown>로봇 자세를 아직 알 수 없어 이동 단추를 잠갔습니다. 현장에서 로봇을 확인한 뒤 «일어서기»를 누르세요.</p>}
+  const notes = <><DriveInputNote devices={freshState?.devices} /><SlowResponse health={freshState?.connection === 'ONLINE' ? freshState.response_health : null} />{/* 엎드림 · 앉음 · 자세 모름 「걸을 수 없음」 글은 뺌(W116 · 팀장 12/01 00:09 · 이동은 자세로 막지 않음 · 자세는 머리 상태 글) */}
     {ready && !(got && isSettings(settings)) && <p className="dv-note" role="status" data-real-wait>{REAL_WAIT}</p>}
     {why && <p className="dv-note" role="status" data-sd-why><NoteText t={why} /></p>}
     {l.notice && <p className="dv-note" role="status"><NoteText t={l.notice} /></p>}
@@ -594,8 +591,8 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const take = () => { if (hold) return setWhy(hold); setWhy(''); stale.current = false; const assignee = r.owner === c.user.id && !admin; if (admin && othersHold) return setWhy(USE_RECALL); if (l.holder?.type === 'USER' && !assignee && l.holder.id !== c.user.id) rt.askDuration(r.id); else rt.take(r.id, !assignee && !admin, c.user.id); };   // 내 다른 기기가 쥠 = take → 409 → 「가져오기」 창(넘겨받기)
   const begin = <DriveButton c={c} r={r} label="조종 시작" wait={wait || hold} onClick={take} />;
   const poseRow = mine && <div className="fh-row" role="group" aria-label="로봇 자세" style={{ flexWrap: 'wrap' }} data-sd-posture>
-    {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || posture === 'SITTING' || link !== 'open' || s?.connection !== 'ONLINE' || k === 'up' && !sim && s?.control === 'LOWLEVEL'}
-      title={posture === 'SITTING' ? SITTING_TEXT : undefined} onClick={() => askPose(k)}>{POSE[k].name}</button>)}
+    {(['up', 'down'] as const).map((k) => <button key={k} type="button" className="btn" data-sd-pose={k} disabled={shifting || link !== 'open' || s?.connection !== 'ONLINE'}
+      onClick={() => askPose(k)}>{POSE[k].name}</button>)}
     <span className="lbl">{POWER_HINT}</span>
     {(shifting || poseMsg || lost) && <span role="status" className="lbl" style={{ flexBasis: '100%' }} data-sd-pose-msg data-sd-pose-halted={halted ? '' : undefined}>{poseNow ? POSE[poseNow].doing : halted ? POSTURE_HALTED : shifting ? '자세를 바꾸는 중…' : poseMsg || lost}</span>}
   </div>;

@@ -1,10 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { rt, useLive } from '../rt';
 import type { Robot } from '../fake';
-import type { ActionResult, FactoryUnsupportedAction, LowlevelAction, LowlevelQuery, ScreenAction } from '../../../contracts/ts';
-import lowlevelQuerySchema from '../../../contracts/schema/LowlevelQuery.json';
-import lowlevelSchema from '../../../contracts/schema/LowlevelAction.json';
-import factoryOffSchema from '../../../contracts/schema/FactoryUnsupportedAction.json';
+import type { ActionResult, ScreenAction } from '../../../contracts/ts';
 
 type Name = ScreenAction['action'];
 export const ACTION_NAMES: Record<Name, string> = {
@@ -19,14 +16,6 @@ export const ACTION_NAMES: Record<Name, string> = {
   FrontJump: '앞으로 점프', FrontPounce: '앞으로 덮치기', HandStand: '물구나무', WalkUpright: '직립 걸음', FreeJump: '자유 점프', FreeBound: '자유 도약',
 };
 export const DANGEROUS = new Set<Name>(['FrontFlip', 'LeftFlip', 'BackFlip', 'FrontJump', 'FrontPounce', 'HandStand', 'WalkUpright', 'FreeJump', 'FreeBound', 'Damp']);
-/** 저수준 (START · AME-2) 제어 중에도 누를 수 있는 동작 (계약 LowlevelAction · 동작표 「저수준」 열). 순정에서는 FACTORY_OFF 밖 전부 */
-// 값 하나뿐인 목록은 생성기가 enum 대신 const 로 쓴다
-const names = (s: { enum?: string[]; const?: string }) => s.enum ?? (s.const === undefined ? [] : [s.const]);
-export const LOWLEVEL = new Set<Name>(names(lowlevelSchema) as LowlevelAction[]);
-/** 저수준 중에도 켜는 읽기 전용 순정 조회 (계약 LowlevelQuery · 실행기 키 아님) */
-export const LOWLEVEL_QUERY = new Set<Name>(names(lowlevelQuerySchema) as LowlevelQuery[]);
-/** 순정에서 안 되는 동작 (SDK 번호 모름 · 계약 FactoryUnsupportedAction). START 중에만 켬 */
-export const FACTORY_OFF = new Set<Name>(names(factoryOffSchema) as FactoryUnsupportedAction[]);
 const FLAGS = new Set<Name>(['SwitchJoystick', 'Pose', 'HandStand', 'FreeBound', 'FreeJump', 'FreeAvoid', 'ClassicWalk', 'WalkUpright', 'CrossStep', 'AutoRecoverySet']);
 const REASONS: Record<string, string> = {
   STARTED: '응답을 기다리고 있습니다', SDK_ACCEPTED: 'SDK 접수 성공 · 실제 동작 완료는 현장에서 확인하세요',
@@ -72,12 +61,12 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
   const reason = !allowed ? (r.sim ? SIM_NOT_ALLOWED : '서버가 이 로봇의 실기 조종을 허용하지 않았습니다.') : !l.lease ? '조종 시작 후 사용할 수 있습니다.'
     : link !== 'open' || l.state?.connection !== 'ONLINE' ? '로봇과 서버 연결을 확인하세요.' : !recent ? '새 로봇 상태를 기다리고 있습니다.'
     : busy ? '동작 결과를 기다리고 있습니다.' : '';
-  // 저수준: 실행기 동작만. 서 있음 판정은 순정 상태 보고라 쓰지 않고 실행기가 정한다
   // 시뮬 · 데모: 서버 시뮬 허용 아홉(SIM_ACTIONS) 밖은 회색 · 누르면 까닭만(보내지 않음). 실기는 그대로
-  const simOff = (name: Name) => r.sim === true && !SIM_ACTIONS.has(name);
-  const lowlevel = l.state?.control === 'LOWLEVEL', off = (name: Name) => simOff(name) || (lowlevel ? !LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name) : FACTORY_OFF.has(name));
-  const standing = l.state?.posture?.state === 'STANDING' && l.state?.speed != null && l.state.speed <= .02
-    && !!l.state?.applied?.length && l.state.applied.every((x) => x === 0);
+  // 걷기 모드 · 제어(순정 · 저수준) · 자세로는 막지 않음(팀장 12/01 00:09): 할 수 있는지는 로봇 쪽이 판단 · 거절은 서버 답 글. 위험 동작 확인 단계는 그대로
+  const simOff = (name: Name) => r.sim === true && !SIM_ACTIONS.has(name), off = simOff;
+  // 위험 동작은 멈춤 증거(속도 0.02 이하 · 적용 출력이 비지 않은 0)가 있을 때만(자세는 보지 않음 · W116). 저수준은 순정 상태 보고가 없을 수 있어 실행기가 정함(전과 같음)
+  const lowlevel = l.state?.control === 'LOWLEVEL';
+  const still = l.state?.speed != null && l.state.speed <= .02 && !!l.state?.applied?.length && l.state.applied.every((x) => x === 0);
   useEffect(() => { setConfirm(null); }, [r.id, l.lease, link, l.state?.stop_gen, allowed]);
   useEffect(() => {
     if (pending?.id && result?.request_id === pending.id && result.status !== 'RUNNING') {
@@ -102,15 +91,13 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
   };
   const buttons = (danger: boolean) => (Object.keys(ACTION_NAMES) as Name[]).filter((name) => DANGEROUS.has(name) === danger).map((name) =>
     // 회색이어도 터치는 받아 까닭을 보인다 (폰에는 hover 가 없음 · app-design 10:28). 동작은 보내지 않는다.
-    <button key={name} type="button" className="btn" data-go2-action={name} disabled={!!reason || name === 'SelectMode' || danger && !standing && !lowlevel}
+    <button key={name} type="button" className="btn" data-go2-action={name} disabled={!!reason || name === 'SelectMode' || danger && !still && !lowlevel}
       aria-disabled={off(name) || undefined}
-      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${simOff(name) ? SIM_OFF_WHY : lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
+      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${SIM_OFF_WHY}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
   return <details data-action-trial><summary>동작 시험</summary>
     <p className="lbl">실기 미검증 · 단추를 누른 결과로 지원 여부를 확인합니다. SDK 접수 성공은 실제 동작 완료 확인이 아닙니다.</p>
     {reason && <p className="fh-why" role="status">{reason}</p>}
     {why && <p className="fh-why" role="status" data-off-why>{why}</p>}
-    {!lowlevel && <p className="fh-why" data-factory-off>인사는 순정 SDK 번호 확인 전이라 꺼 둡니다. 순정 리모컨 L1+A 와 START 에서는 됩니다.</p>}
-    {lowlevel && <p className="fh-why" data-lowlevel>저수준 (START) 제어 중입니다. START 실행기 동작과 읽기 전용 조회만 누를 수 있고 나머지는 꺼 둡니다.</p>}
     <div className="fh-row" style={{ flexWrap: 'wrap' }}>
       {['roll', 'pitch', 'yaw'].map((name, i) => <label key={name}>{name} (rad)
         <input className="inp" type="number" min={-.5} max={.5} step={.05} value={angles[i]} onChange={(e) => setAngles((prev) => prev.map((v, j) => j === i ? e.target.value : v))} /></label>)}
@@ -120,10 +107,10 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     <div className="fh-row" style={{ flexWrap: 'wrap' }}>{buttons(false)}</div>
     <label>전환할 모드 이름 <input className="inp" value={mode} maxLength={32} onChange={(e) => setMode(e.target.value)} disabled /></label>
     <p className="lbl">모드 전환은 읽기 전용입니다. 고수준 동작 서비스 유지가 확인되지 않아 현재 모드 조회만 허용합니다.</p>
-    <h3>위험</h3><p className="fh-why">넘어짐·충돌·주저앉음 위험. 주변 공간을 비우고 현장에서 확인하세요. 서 있음과 정지가 필요합니다.</p>
+    <h3>위험</h3><p className="fh-why">넘어짐·충돌·주저앉음 위험. 주변 공간을 비우고 현장에서 확인하세요. 정지가 필요합니다.</p>
     <div className="fh-row" style={{ flexWrap: 'wrap' }}>{buttons(true)}</div>
     {confirm && <div role="group" aria-label="위험 동작 확인"><p>{ACTION_NAMES[confirm]} ({confirm}){FLAGS.has(confirm) ? ` · ${enabled ? '켜기' : '끄기'}` : ''}를 한 번 실행할까요?</p>
-      <button className="btn" type="button" disabled={!!reason || off(confirm) || !standing && !lowlevel} onClick={() => send(confirm, true)}>위험을 확인했고 실행</button>{' '}
+      <button className="btn" type="button" disabled={!!reason || off(confirm) || !still && !lowlevel} onClick={() => send(confirm, true)}>위험을 확인했고 실행</button>{' '}
       <button className="btn" type="button" onClick={() => setConfirm(null)}>취소</button></div>}
     <p className="lbl" role="status" data-action-result>{message || (result ? actionResultText(result) : '아직 실행한 동작이 없습니다.')}</p>
   </details>;

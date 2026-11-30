@@ -540,16 +540,23 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
 
-  it('엎드린 동안(조종 준비 안 됨 · 잠금은 풀림) 들린 이동은 싣지 않음 · 서면 다음 말부터', async () => {
+  it('자세 바꾸는 중(조종 준비 안 됨 · 잠금은 풀림) 들린 이동은 싣지 않음', async () => {
     readyPc();
-    push('r7', { posture: { state: 'LYING', mode: null } } as never); tick(100);
+    push('r7', { posture: { state: 'TRANSITIONING', mode: null } } as never); tick(100);
     await speak(ok(FWD));
     tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
   });
 
+  it.each(['LYING', 'SITTING', 'UNKNOWN'] as const)('W116 %s 자세에서도 말한 이동을 보냄(자세로 막지 않음 · 팀장 12/01 00:09)', async (p) => {
+    readyPc();
+    push('r7', { posture: { state: p, mode: null } } as never); tick(100);
+    await speak(ok(FWD));
+    tick(200); expect(lastCmd()).toEqual([0.5, 0, 0]);
+  });
+
   it('준비 안 된 때 받은 이동은 받는 순간 버림: 곧 일어서도 그 말로 움직이지 않음 (Codex A6 2차 P2)', async () => {
     readyPc();
-    push('r7', { posture: { state: 'LYING', mode: null } } as never); tick(100);
+    push('r7', { posture: { state: 'TRANSITIONING', mode: null } } as never); tick(100);
     await speak(ok(FWD));
     expect(line()).toBe(`${heard('전진.')} · 앞으로: ${VOICE_NOT_READY}`);
     expect(voiceAxes('r7')).toBeNull();
