@@ -100,13 +100,13 @@ function readyPc() {
   click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100);
   expect($('[data-server-drive]')!.textContent).toContain('움직일 수 있음');
 }
-/** 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각 · 「조종 시작」(data-u4-drive) → 「다시 시작」 → 「일어서기」 → 키로 움직일 수 있음 */
+/** 실기(r7 = {}): 실제 앱처럼 로봇 탭 자신이 조종 조각 · 「조종 시작」(data-u4-drive · 받기) → 잠김이면 「조종 시작」(풀기 · W95) → 확인 창 → 키로 움직일 수 있음 */
 function readyReal() {
   mountPc(); serve(rtSock());
   push('r7', { stop_applied: true } as Partial<ScreenState>);   // 정지 확인 근거(robotu4drive 와 같음): 「다시 시작」 은 확인 뒤에만
   click(fleetRow(box, 'Go2-7'));
   click($('[data-u4-drive="take"]')!); tick(100);
-  click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
+  click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!); tick(100);
   key('keydown', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual(TABLE.up); key('keyup', 'ArrowUp'); tick(100); expect(lastCmd()).toEqual([0, 0, 0]);
 }
 const flush = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve(); }); };

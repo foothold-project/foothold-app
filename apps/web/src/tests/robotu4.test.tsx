@@ -194,9 +194,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('.views .small .cl'))).toBe('라이다');   // 실기 · 임무 없음 = 작은 칸 라이다(팀장 23:07 · 임무 중 · 시뮬은 지도)
     expect($('.views .small [data-lidar-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
-    expect($('.ctl .keys')!.textContent).toBe('↑↓←→이동AD돌기Space정지134화면Shift1~4모드');   // 팀장 05:24 D10 글 · 임무 전은 2 키(지도) 빠짐(W48 팀장 11:02)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
+    expect($('.ctl .keys')!.textContent).toBe('방향키이동AD돌기Space정지134화면Shift1~4모드');   // W95 GUARD 5 「방향키」   // 팀장 05:24 D10 글 · 임무 전은 2 키(지도) 빠짐(W48 팀장 11:02)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
     expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
-    expect($$('.ctl .keys kbd').map(text)).toEqual(['↑', '↓', '←', '→', 'A', 'D', 'Space', '1', '3', '4', 'Shift', '1', '4']);   // 임무 전(W48)
+    expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '3', '4', 'Shift', '1', '4']);   // 임무 전(W48)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
@@ -238,12 +238,12 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   });
   it('실시간 정보: metrics 나 본체 온도만 바뀌어도 다시 그림(Codex 재검토 · rt onState 바뀜 검사)', () => {
     mount('u-park'); serve('r7');
-    const cam = () => text($('[data-metric="cam_fps"]'));
+    const cam = () => text($('[data-metric-row="cam_fps"] td'));   // W95 GUARD 7: 칩 줄 없이 표 하나
     act(() => { push('r7', { metrics: { cam_fps: 30 } } as never); });
-    expect(cam()).toBe('카메라 30 fps');
+    expect(cam()).toMatch(/^30 fps/);
     act(() => { push('r7', { metrics: { cam_fps: 1 } } as never); });
-    expect(cam()).toBe('카메라 1 fps');
-    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip bad');
+    expect(cam()).toMatch(/^1 fps/);
+    expect($('[data-metric-row="cam_fps"]')!.className).toBe('bad');
     act(() => { push('r7', { robot_info: { temperature: { body: [40] } } } as never); });
     const body = () => text($('[data-metric-row="body"] td'));
     expect(body()).toBe('40 °C');
@@ -253,7 +253,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   it('실시간 정보 비교는 그 칸이 붙은 로봇만(Codex P3 rt.ts:288): 탭을 떠나면 metrics 만 바뀐 state 로 다시 그리지 않음 · 돌아오면 온도만 바뀌어도 다시 그림', () => {
     mount('u-park'); serve('r7');
     act(() => { push('r7', { metrics: { cam_fps: 30 }, robot_info: { temperature: { body: [40] } } } as never); });   // robot_info 가 처음 생기는 것은 상세 서랍 값(shown)이라 미리 둠
-    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 30 fps');
+    expect(text($('[data-metric-row="cam_fps"] td'))).toMatch(/^30 fps/);
     act(() => { location.hash = '#/settings'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     expect($('[data-u4-metrics]')).toBeNull();
     let n = 0; const off = rt.subscribe(() => { n++; });
@@ -262,7 +262,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect((rt.get('r7').state as { metrics?: { cam_fps?: number } }).metrics?.cam_fps).toBe(1);   // 날 state 는 그대로 담음
     off();
     act(() => { location.hash = '#/fleet'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
-    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 1 fps');          // 돌아오면 담아 둔 값
+    expect(text($('[data-metric-row="cam_fps"] td'))).toMatch(/^1 fps/);          // 돌아오면 담아 둔 값
     expect(text($('[data-metric-row="body"] td'))).toBe('70 °C');
     act(() => { push('r7', { robot_info: { temperature: { body: [41] } } } as never); });
     expect(text($('[data-metric-row="body"] td'))).toBe('41 °C');            // 온도만 바뀌어도 다시 그림
@@ -273,15 +273,15 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     let n = 0; const off = rt.subscribe(() => { n++; });
     act(() => { push('r7', { metrics: { cam_fps: 4.9 } } as never); });
     expect(n).toBe(0);
-    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 5 fps');
+    expect(text($('[data-metric-row="cam_fps"] td'))).toMatch(/^5 fps/);
     act(() => { push('r7', { metrics: { cam_fps: 4.2 } } as never); });   // 「5」 → 「4」 글이 바뀜
     expect(n).toBeGreaterThan(0);
-    expect(text($('[data-metric="cam_fps"]'))).toBe('카메라 4 fps');
-    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip');   // 4 초과라 색 없음
+    expect(text($('[data-metric-row="cam_fps"] td'))).toMatch(/^4 fps/);
+    expect($('[data-metric-row="cam_fps"]')!.className).toBe('');   // 4 초과라 색 없음
     n = 0;
     act(() => { push('r7', { metrics: { cam_fps: 3.9 } } as never); });   // 글은 「4 fps」 그대로 · 색만 주의로
     expect(n).toBeGreaterThan(0);
-    expect($('[data-metric="cam_fps"]')!.className).toBe('lchip warn');
+    expect($('[data-metric-row="cam_fps"]')!.className).toBe('warn');
     off();
   });
   it('STOP 은 늘 보인다: 조종 전 · 조종 중 · 정지 잠금 · 연결 끊김. 누르면 이 로봇 정지 요청', () => {
@@ -293,13 +293,14 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(1);
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
-    expect(text($('[data-u4-restart]'))).toBe('정지 풀기Damping엎드려 힘 빼기');   // 옛: '재개Damping…'(lead 13:40)
+    expect(text($('[data-u4-restart]'))).toBe('Damping엎드려 힘 빼기');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
+    expect($('[data-u4-drive]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-drive]'))).toBe('조종 시작');
     expect(text($('[data-u4-stopped]'))).toBe('정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다');
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);
     // 다시 시작 = 잠금 해제 요청 → 해제 대기 → 풀리면 정지 칸이 다시
-    click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
     expect(text($('[data-u4-stopped]'))).toBe('해제 대기 · 로봇이 정지를 확인하면 풀립니다.');
     tick(3000);
@@ -570,21 +571,21 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('canvas[data-u4-splat="ready"]')).not.toBeNull();
   });
 
-  it('무대 시점 고르개(lead 11/30 13:40 기본 뒤 2 m): 서버 위치가 있으면 기본 「뒤따라」 · 누르면 「앞에서」 · 다시 누르면 뒤 · 위치가 없으면 고르개 없음', async () => {
+  it('무대 시점 고르개(팀장 11/30 17:24 기본 앞 · W95 · 옛 lead 13:40 뒤 2 m): 서버 위치가 있으면 기본 「앞에서」 · 누르면 「뒤따라」 · 다시 누르면 앞 · 위치가 없으면 고르개 없음', async () => {
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
     mount('u-park'); serve('r7');
     expect($('[data-u4-stageview]')).toBeNull();
     act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
     await flush();
     const b = () => $('[data-u4-stageview]')!;
+    expect(b().getAttribute('data-u4-stageview')).toBe('front');
+    expect(text(b())).toBe('뒤따라 보기');
+    click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('follow');
     expect(b().getAttribute('aria-pressed')).toBe('true');
     expect(text(b())).toBe('앞에서 보기');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
-    expect(text(b())).toBe('뒤따라 보기');
-    click(b());
-    expect(b().getAttribute('data-u4-stageview')).toBe('follow');
   });
 
   it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {
@@ -593,7 +594,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
     await flush();
     const tr = $('[data-u4-stagetr]')!;
-    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['앞에서 보기']);   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['뒤따라 보기']);   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
     expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
     const flat = u4css.replace(/\s+/g, ' ');
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');
@@ -837,13 +838,14 @@ describe('머리 연결 칸 = 시안 u11_5', () => {
 describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
   it('머리 연결 칸 · 3D 칸 왕복 칩 · 펼친 표가 같은 값(state.metrics.rtt_ms · 없으면 state.latency_ms) · metrics null 이면 셋 다 「없음」', () => {
     mount('u-park'); serve('r7');
-    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => text($('[data-metric="rtt"] b')), row = () => text($('[data-metric-row="rtt"] td'));
+    // W95 GUARD 208d5a68 7: 왕복은 머리 연결 칸 한 곳(3D 칸 칩 · 표 줄 없음 · 같은 값 되풀이 없앰)
+    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => $('[data-metric="rtt"]'), row = () => $('[data-metric-row="rtt"]');
     act(() => { push('r7', { metrics: { rtt_ms: 42 }, latency_ms: 9 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['42 ms', '42', '42 ms']);
+    expect([head(), chip(), row()]).toEqual(['42 ms', null, null]);
     act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['17 ms', '17', '17 ms']);
+    expect([head(), chip(), row()]).toEqual(['17 ms', null, null]);
     act(() => { push('r7', { metrics: null, latency_ms: 17 } as unknown as Partial<ScreenState>); });   // 서버: 낡은 상태 = 모든 칸 없음
-    expect([head(), chip(), row()]).toEqual(['없음', '없음', '없음']);
+    expect([head(), chip(), row()]).toEqual(['없음', null, null]);
   });
 });
 
@@ -1165,7 +1167,7 @@ describe('메인 칸 더블클릭 = 무대 안 확대(시안 밖 · 새로 그�
     expect($('[data-u4-zback]')!.textContent).toContain('돌아가기');
     expect($('.right .vstop[data-sd-stop="u4"]')).not.toBeNull();
     expect($$('.right [data-u4-stick]').length).toBe(2);
-    expect(text($('.right .keys'))).toBe('↑↓←→이동AD회전1카메라2지도3라이다4깊이Shift1~4모드');   // 확대도 같은 틀(팀장 05:24 D10)
+    expect(text($('.right .keys'))).toBe('방향키이동AD돌기Space정지1~4화면Shift1~4모드');   // 확대도 같은 글(W95 GUARD 5)
     key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'Escape'); expect(on()).toBe(false);
@@ -1385,13 +1387,14 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
   it('다시 시작 → 「K을 일으킬까요?」 · 취소는 보내지 않음 · 일어서기만 unlock 1 회', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     expect(w.of('unlock')).toEqual([]);
-    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7을 일으킬까요?');
-    expect(text($('[data-u4-restart-ask] p'))).toBe('그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
+    expect(text($('[data-u4-restart-ask] .ttl'))).toBe('Go2-7 정지 잠금을 풀고 조종을 시작할까요?');   // W95: 「조종 시작」 이 여는 같은 창(풀기만)
+    expect(text($('[data-u4-restart-ask] p'))).toBe('그 자리에서 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
+    expect(text($('[data-u4-restart-go]'))).toBe('풀고 조종 시작');
     click($('[data-u4-restart-cancel]')!);
     expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     click($('[data-u4-restart-go]')!);
     expect($('[data-u4-restart-ask]')).toBeNull();
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
@@ -1401,7 +1404,7 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
   it('창을 연 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen +1) 이 와도 창이 저절로 다시 뜨지 않고 unlock 0', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     expect($('[data-u4-restart-ask]')).not.toBeNull();
     const g = st.r7.stop_gen ?? 0;
     act(() => push('r7', { latched: false }));   // 다른 화면에서 풀림
@@ -1415,25 +1418,26 @@ describe('로봇 탭 · 다시 시작 확인 창', () => {
   it('창이 열린 채 잠금은 그대로인데 세대만 바뀌면(새 STOP) 창을 닫음 · 다시 열어 누르면 새 세대로 1 회', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     const g = st.r7.stop_gen ?? 0;
     act(() => push('r7', { latched: true, stop_gen: g + 1 }));
     expect($('[data-u4-restart-ask]')).toBeNull(); expect(w.of('unlock')).toEqual([]);
-    click($('[data-u4-unlock]')!); click($('[data-u4-restart-go]')!);
+    click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);
     expect(w.of('unlock').map((m) => [m.robot, m.stop_gen])).toEqual([['r7', g + 1]]);
   });
 
-  it('정지됨 칸 「다시 시작」 · Damping 도 진짜 <button type="button"> (검토 L3) · 모양은 css 초기화 한 줄로 그대로', () => {
+  it('정지됨 칸 Damping 은 진짜 <button type="button"> (검토 L3) · 「조종 시작」(풀기)은 키보드로 누를 수 있는 role=button', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
-    for (const k of ['[data-u4-unlock]', '[data-u4-damp]']) { expect($(k)!.tagName).toBe('BUTTON'); expect($(k)!.getAttribute('type')).toBe('button'); }
+    expect($('[data-u4-damp]')!.tagName).toBe('BUTTON'); expect($('[data-u4-damp]')!.getAttribute('type')).toBe('button');
+    expect($('[data-u4-drive-unlock]')!.getAttribute('role')).toBe('button'); expect($('[data-u4-drive-unlock]')!.tabIndex).toBe(0);
     expect(u4css).toContain(':where(.u4 .vslot) button{border:0;padding:0;font-family:inherit;cursor:pointer}');
   });
 
   it('확인 창 단추는 진짜 <button> (키보드 Enter 로 누를 수 있음)', () => {
     mount('u-park'); serve('r7'); drive();
     click($('.views .vstop')!);
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     expect($('[data-u4-restart-cancel]')!.tagName).toBe('BUTTON');
     expect($('[data-u4-restart-go]')!.tagName).toBe('BUTTON');
     expect($('[data-u4-restart-go]')!.getAttribute('type')).toBe('button');
@@ -1454,8 +1458,8 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
     expect(text($('.right .keys'))).toContain('Space정지');
     dbl($('.right .views')!);
     const k = $('.right .keys')!;
-    expect(text(k)).toBe('↑↓←→이동AD회전1카메라2지도3라이다4깊이Shift1~4모드');   // 팀장 05:24 D10 확대 글
-    expect([...k.querySelectorAll('kbd')].slice(0, 4).map((x) => x.getAttribute('aria-label'))).toEqual(['위', '아래', '왼쪽', '오른쪽']);
+    expect(text(k)).toBe('방향키이동AD돌기Space정지1~4화면Shift1~4모드');   // W95 GUARD 5: 평소 · 큰 보기 같은 글
+    expect(k.querySelector('kbd')!.textContent).toBe('방향키');
     expect(flat).toContain('.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}');   // 11/30 01:06 배열: 위 줄(돌아가기 · 보기) 아래 · transform 없음(말하기 fixed 기준이 바뀌지 않게)
   });
   it('자리: 손잡이 아래 양끝(오른쪽은 정지 왼쪽) · 정지 오른쪽 아래 · 말하기는 정지 바로 위 · 판 바탕 없음 · 임무 카드 자리 그대로 · 돌아가기 오른쪽 여백', () => {

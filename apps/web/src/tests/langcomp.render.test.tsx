@@ -126,8 +126,8 @@ describe('영어판 화면에 남는 한글', () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
     act(() => { root = createRoot(box); root.render(<><p data-k="s"><Hint h={KEY_HINT} /></p><p data-k="z"><Hint h={KEY_HINT_ZOOM} /></p></>); });
     await act(async () => {});
-    expect(box.querySelector('[data-k="s"]')!.textContent).toBe('↑↓←→MoveADTurnSpaceStop1~4ViewShift1~4Mode');
-    expect(box.querySelector('[data-k="z"]')!.textContent).toBe('↑↓←→MoveADTurn1Camera2Map3LiDAR4DepthShift1~4Mode');
+    expect(box.querySelector('[data-k="s"]')!.textContent).toBe('Arrow keysMoveADTurnSpaceStop1~4ViewShift1~4Mode');
+    expect(box.querySelector('[data-k="z"]')!.textContent).toBe('Arrow keysMoveADTurnSpaceStop1~4ViewShift1~4Mode');   // W95 GUARD 5: 큰 보기도 같은 글
   });
   it('조종 칸 보기 고르개 · 작은 칸 이름: 「지도」 단추도 한 칸 표지라 Map(W2 점검 06:57)', async () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));

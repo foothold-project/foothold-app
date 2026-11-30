@@ -37,10 +37,12 @@ export function LidarMap({ feed, empty, small = false, start = '3d', tag = true,
 
 /** 영상 보기 단추 옆 작은 점(팀장 11/30 13:02): 초록 받는 중 · 노랑 늦음 · 회색 끊김, 단추에 마우스를 올리면 아래 작은 말풍선 한 줄(«3초 전 그림» · data-tip · drive.css). 그림 위에는 멈춤 글을 띄우지 않는다(옛 HeldTag).
  *  매초 바뀌므로 읽어 주는 영역(role=status)으로 두지 않는다 */
-export function FeedDot({ f, ch }: { f: DriveFeed; ch: DriveCh }) {
+/** quiet = 받는 중(초록)이면 말풍선 없음(로봇 탭 보기 단추 · 팀장 11/30 17:24 2-3 · W95 · 점 하나로 충분). 다른 화면은 옛 그대로 */
+export function FeedDot({ f, ch, quiet = false }: { f: DriveFeed; ch: DriveCh; quiet?: boolean }) {
   useFeedClock();
   const tip = feedTip(f, ch);
-  return <i className="fd-dot" data-feed-dot={feedTone(f)} data-tip={tip} aria-label={tip} />;
+  const tone = feedTone(f);
+  return <i className="fd-dot" data-feed-dot={tone} data-tip={quiet && tone === 'live' ? undefined : tip} aria-label={tip} />;
 }
 
 /** 현장 판 위에 겹칠 라이다(폰 작은 지도 · 시안 u1_2 .mm · W31): 점을 로봇 기준(몸 좌표)으로 옮긴 뒤 판 그림 방향으로 rot 만큼 돌림(rot = 판 위 로봇 방향 - 판 원점 회전).

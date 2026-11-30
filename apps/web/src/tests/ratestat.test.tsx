@@ -62,8 +62,7 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     expect(td('cam_fps').textContent).toBe('4 fps화면 안 받음');   // 카메라 판을 받지 않음 · mai 13:01 로봇 값 앞 (옛: '없음로봇 쪽 4 fps')
     expect(td('depth_fps').textContent).toBe('3.5 fps');   // 로봇 값 없음 = 받은 값만
     expect(td('depth_fps').querySelector('small.side')).toBeNull();
-    // 칩: 받은 값이 있으면 그것, 없으면 로봇 값(옛 칩 꼴 · 로봇 쪽 글 없음)
-    expect([...box.querySelectorAll('[data-metric]')].map((c) => c.textContent)).toEqual(['왕복 없음', '카메라 4 fps', 'LiDAR 1.9 Hz']);
+    expect(box.querySelectorAll('[data-metric]').length).toBe(0);   // W95 GUARD 7: 칩 줄 없음(표 하나)
     act(() => r.unmount());
   });
   it('시뮬: 받은 것도 로봇 값도 없는 카메라는 「시뮬 없음」 그대로', () => {

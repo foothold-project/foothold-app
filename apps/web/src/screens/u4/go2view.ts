@@ -222,7 +222,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const w = canvas.clientWidth || 760, h = canvas.clientHeight || 900;
   let r: THREE.WebGLRenderer;
   let hotNow: Record<string, string> = opt.hot || {};   // 모형을 받기 전에 온 값도 받은 뒤 칠함 · api.setHot 보다 먼저 선언(W1 21:47 TDZ: hotNow before initialization)
-  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, real: false, moved: false, home: () => {}, view: 'follow', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
+  const api: Go2Api = { q: null, down: false, walk: false, pad: null, drive: null, pose: null, poseAt: null, tilt: null, odom: null, real: false, moved: false, home: () => {}, view: 'front', setHot, tags: new Map(), pick: () => null, dispose: () => {} };
   try { r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
   catch { api.fallback = true; api.setHot = (m) => { hotNow = m; }; return api; }   // 아래 setHot 은 뒤에 선언된 root 를 읽어 TDZ(W1 21:47 · 22:15: WebGL 못 만든 판) · 값만 받아 둠. WebGL 이 없는 PC: 캔버스만 빈 채로 (시안의 정면 그림은 자산이라 넣지 않음)
   r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(w, h, false);
@@ -356,7 +356,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       side.forEach((p, i) => { p.el.style.setProperty('--dy', `${dys[i].toFixed(1)}px`); p.el.style.setProperty('--dyk', ((40 + dys[i]) / 40).toFixed(3)); });
     }
   }
-  let seen = false, camAng = STAGE_ANG.follow, viewNow = api.view; const look = new THREE.Vector3(0, CHASE.look, 0);
+  let seen = false, camAng = NaN, viewNow = api.view; const look = new THREE.Vector3(0, CHASE.look, 0);
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null, lastTilt: number[] | null = null, odomOn = false;
   const steady = realPose();
@@ -391,7 +391,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데)
         seen = false; odomOn = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
       }
-      camAng = camAngStep(camAng, STAGE_ANG[api.view], dt);   // 처음 무대도 같은 시점(로봇 원점 · 앞 +z) · 끌어 돌림
+      camAng = Number.isNaN(camAng) ? STAGE_ANG[api.view] : camAngStep(camAng, STAGE_ANG[api.view], dt);   // 첫 틀은 고른 시점 그대로(W95) · 처음 무대도 같은 시점(로봇 원점 · 앞 +z) · 끌어 돌림
       const now = orbitCam(stageCam({ x: 0, y: 0, yaw: -Math.PI / 2 }, camAng), user);
       cam.position.copy(now.cam); look.copy(now.look); cam.lookAt(look);
       const o = R ? R.odom : api.odom;

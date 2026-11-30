@@ -30,14 +30,14 @@ describe('D10 말하기 · 단축키', () => {
     const stopTop = 600 - 16 - 96, talkBottom = ctlTop + px(t, 'top') + h;
     expect(stopTop - talkBottom).toBe(8);
     expect(px(t, 'right')).toBe(16);
-    const d = rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk'), slotTop = 600 - 16 - (52 + 8 + 96);
-    expect(slotTop - (ctlTop + px(d, 'top') + h)).toBe(8);
+    expect(rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk')).toBe('');   // W95: 잠김 칸도 정지 · Damping 하나(96 · 「정지 풀기」 없앰) = 평소 자리
   });
   it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내에서 뺌(팀장 01:06 · 키는 그대로) · 확대도 같은 틀', () => {
-    expect(hintText(KEY_HINT)).toBe('↑↓←→ 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
-    expect(hintText(KEY_HINT_ZOOM)).toBe('↑↓←→ 이동 · A D 회전 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이 · Shift 1~4 모드');
+    // W95 · GUARD 208d5a68 5: 두 곳 같은 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」
+    expect(hintText(KEY_HINT)).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+    expect(hintText(KEY_HINT_ZOOM)).toBe(hintText(KEY_HINT));
     const shown = (h: [string, string][]) => h.map(([k]) => k).join(' ');
-    const glyph: Record<string, string> = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→' };
+    const glyph: Record<string, string> = { ArrowUp: '방향키', ArrowDown: '방향키', ArrowLeft: '방향키', ArrowRight: '방향키' };   // W95 GUARD 5: 네 화살표 = 「방향키」 한 칸
     // 팀장 01:06: 안내에서 W S 글쇠는 뺌(↑ ↓ 와 같은 뜻) · 키 W S 자체는 그대로 동작
     expect(Object.keys(KEY)).toEqual(expect.arrayContaining(['KeyW', 'KeyS']));
     for (const code of Object.keys(KEY).filter((c) => c !== 'KeyW' && c !== 'KeyS')) for (const h of [KEY_HINT, KEY_HINT_ZOOM]) expect(shown(h), code).toContain(glyph[code] ?? code.replace('Key', ''));
@@ -75,20 +75,17 @@ describe('D12 확대 조종', () => {
   });
 });
 
-describe('D10 뒤따름: 정지 잠금 「하나」 꼴(다시 시작만 96)', () => {
-  it('다시 시작 하나면 말하기는 그 위 8 px(평소 자리) · 둘(52 + 8 + 96)이면 그 위 8 px', () => {
-    const one = rule('.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk'), h = px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
-    expect((600 - 16 - 96) - (614 + px(one, 'top') + h)).toBe(8);
+describe('W95 잠금 칸 · 임무 단추 묶음 위 말하기(팀장 11/30 17:24)', () => {
+  const h = () => px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
+  it('잠금 칸에 복귀(52 + 8) + 정지/Damping 96 이면 그 위 8 px', () => {
+    const two = rule('.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk');
+    expect((600 - 16 - (52 + 8 + 96)) - (614 + px(two, 'top') + h())).toBe(8);
   });
-});
-
-describe('W37 잠금 칸에 복귀까지 있으면 말하기가 가려지지 않음(팀장 그림 29 · OWNER-0243 12)', () => {
-  it('재개 52 + Damping 96 + 복귀 52(사이 8) 위 8 px · 다시 시작 96 + 복귀 52 면 그 위 8 px', () => {
-    const h = px(rule('.u4 .right:not([data-u4-zoom]) .ctl .talk'), 'height');
-    const three = rule('.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk');
-    expect((600 - 16 - (52 + 8 + 96 + 8 + 52)) - (614 + px(three, 'top') + h)).toBe(8);
-    const two = rule('.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big):has(.vslot [data-u4-return]) .ctl.dim .talk');
-    expect((600 - 16 - (96 + 8 + 52)) - (614 + px(two, 'top') + h)).toBe(8);
+  it('임무 단추 세로 묶음(40 · 사이 6 · 아래 120) 1 · 2 · 3 개면 그 위 8 px', () => {
+    const vg = rule('.u4 .vgos'); expect(vg).toMatch(/flex-direction:column/); expect(px(vg, 'bottom')).toBe(120);
+    expect(px(rule('.u4 .right:not([data-u4-zoom]) .vgo.resume'), 'height')).toBe(40);
+    const top = (n: number) => px(rule(n === 1 ? '.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk' : `.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="${n}"]) .ctl .talk`), 'top');
+    for (const n of [1, 2, 3]) expect((600 - 120 - (n * 40 + (n - 1) * 6)) - (614 + top(n) + h()), String(n)).toBe(8);
   });
 });
 

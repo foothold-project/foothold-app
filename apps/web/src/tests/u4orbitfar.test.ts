@@ -21,6 +21,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {});
   canvas = document.createElement('canvas');
   api = mount(canvas, { orbit: true });
+  api.view = 'follow';   // 아래 시험은 뒤 2 m 시점 기준(무대 기본은 앞 · 팀장 11/30 17:24 · W95 · 따로 봄)
 });
 afterEach(() => { api?.dispose(); api = null; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 /** n 틀(60 fps 시계) · each = 틀마다 할 일(실기 자세 보고 등) */
@@ -32,7 +33,16 @@ const drag = (dx: number) => { ptr('pointerdown', 1, 100, 100); ptr('pointermove
 const around = (P: { x: number; y: number; yaw: number }) => { const c = chase(P), v = camP().sub(c.at); return Math.atan2(Math.sin(Math.atan2(v.x, v.z) - (c.rot + Math.PI)), Math.cos(Math.atan2(v.x, v.z) - (c.rot + Math.PI))); };
 const BEHIND = Math.hypot(CHASE.back, CHASE.height - CHASE.look);
 
-describe('로봇 탭 3D 카메라 · 기본 뒤 2 m', () => {
+describe('무대 기본 시점 = 앞(팀장 11/30 17:24 · W95)', () => {
+  it('처음 그림부터 앞(뒤에서 앞으로 날아가는 첫 움직임 없음)', () => {
+    api!.dispose(); api = mount(canvas, { orbit: true });
+    expect(api.view).toBe('front');
+    run(1);
+    const p = camP(); expect(p.z).toBeGreaterThan(1.9);   // 모형 앞 +z
+  });
+});
+
+describe('로봇 탭 3D 카메라 · 뒤 2 m', () => {
   it('먼 자리(x ≈ 608 m) 지도 자세: 카메라는 로봇 바로 뒤 2 m · 높이 0.55(원점 곁으로 당기지 않음)', () => {
     const P = { x: 608.6, y: -348.3, yaw: 1.587 }; api!.pose = P; api!.poseAt = 'a';
     run(3);
@@ -41,7 +51,7 @@ describe('로봇 탭 3D 카메라 · 기본 뒤 2 m', () => {
     expect(Math.abs(around(P))).toBeLessThan(1e-6);
   });
   it('자세 없는 로봇(오돔만 · 실기 Go2 X)도 같은 거리 · 높이 · 뒤', () => {
-    run(2);
+    run(400);   // 첫 틀(mount 안)은 무대 기본 앞 · 뒤로 고른 뒤 날아옴(W95)
     const p = camP(); expect(p.distanceTo(new THREE.Vector3(0, CHASE.look, 0))).toBeCloseTo(BEHIND, 6);
     expect(p.y).toBeCloseTo(CHASE.height, 6); expect(p.z).toBeLessThan(-1.9);   // 모형 앞 +z · 카메라는 뒤(-z)
   });

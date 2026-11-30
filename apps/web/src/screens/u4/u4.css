@@ -213,7 +213,6 @@
 .u4 .views .small:has(.simtag) .cl{display:none}
 /* D10: 말하기는 폰처럼 정지 위(보기 칸 안 정지 위 끝 488 - 8). .ctl(위 614) 기준. 정지 잠금이면 다시 시작 칸(52 + 8 + 96) 위 */
 .u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:16px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
-.u4 .right:not([data-u4-zoom]) .ctl.dim .talk{top:-250px}
 .u4 .ctl .keys span{display:inline-flex;align-items:center;gap:3px}
 .u4 .ctl .keys span+span::before{content:"·";margin:0 6px 0 2px;opacity:.5}
 /* D12: 지도 칸 빈 자리는 바닥색(어두운 판 바탕 = 서버 판을 옮겨 칠하는 --paper) · 확대 조종 아래 동작은 가운데로 좁게 · 조이스틱은 안쪽 */
@@ -268,7 +267,6 @@
 .u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
 .proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
 .proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
-.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big) .ctl.dim .talk{top:-190px}   /* 다시 시작 하나(96)면 평소 자리 */
 /* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 — 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
 .u4 .simtag.held{border-color:#F2B705;color:#F2B705}
 .proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
@@ -279,13 +277,15 @@
 /* 조종 칸 막힘 까닭(lead 06:57): 동작 아래 흐린 한 줄 · 조종 시작 옆 한 줄(키 안내 자리) */
 .u4 .deck .why.dim{opacity:.7}
 /* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
-.u4 .vgos{position:absolute;right:16px;bottom:120px;z-index:5;display:flex;gap:6px;flex-direction:row-reverse}   /* 재개 · 복귀 · 취소 한 줄(실패 52 · 단추마다 자기 자리) · 말하기(z 4)보다 위 */
+.u4 .vgos{position:absolute;right:16px;bottom:120px;z-index:5;display:flex;gap:6px;flex-direction:column;align-items:stretch;width:150px}   /* 임무 단추 한 자리 · 세로(이어 가기 → 취소 → 복귀 · 팀장 11/30 17:24 7 · W95) · 말하기(z 4)보다 위 */
+.u4 .right:not([data-u4-zoom]) .vgo.resume{height:40px;border-radius:13px;font-size:13px}
 .u4 .vgo.resume{position:static;width:auto;min-width:96px;padding:0 14px;white-space:nowrap;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
 .u4 .vfold{height:36px;padding:0 12px;border-radius:12px;display:flex;align-items:center;font-size:12px;font-weight:700;white-space:nowrap}   /* 직접 조종 중 접힌 멈춘 임무 */
-.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-250px}   /* 풀린 뒤 재개(정지 위 428~480)가 있으면 말하기를 그 위로(Codex 99003c5a P2) */
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-238px}   /* 임무 단추(40 · 사이 6)가 정지 위에 쌓인 만큼 말하기를 그 위로(Codex 99003c5a P2 · W95 세로 묶음) */
+.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="2"]) .ctl .talk{top:-284px}
+.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="3"]) .ctl .talk{top:-330px}
 /* 잠금 뒤 칸에 「복귀」 가 더 있으면(재개 52 + Damping 96 + 복귀 52) 말하기를 한 칸(60) 더 위로 · 다시 시작 하나(96) + 복귀면 평소 잠금 자리(W37 · 팀장 그림 29 「재개가 말하기를 덮음」 OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
-.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk{top:-310px}
-.u4 .right:not([data-u4-zoom]):has(.vslot .vgo.big):has(.vslot [data-u4-return]) .ctl.dim .talk{top:-250px}
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk{top:-250px}   /* W95: 잠금 칸 = 복귀 52 + 정지/Damping 96(「정지 풀기」 없앰) */
 /* 로봇 설정 창 어둠 판(lead 15:30): 시안 창 유리(.g · 밝음)가 어둠 판에서도 밝은 유리라 흰 글 · 흐린 글이 묻힘 → 머리줄 펼침(frame.pv.css ap-menu)의 어둠 값 그대로.
    기체번호 「없음」(.mu2) 도 이 판의 흐린 글 값으로 올라감. 밝은 판(.proto.light)은 그대로 */
 .proto:not(.light) .u4 .set[data-u4-tab="settings"]{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03)),rgba(12,15,20,.95);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;--ink:#fff;--mu:rgba(232,235,240,.7);--mu2:rgba(232,235,240,.7);--line:rgba(255,255,255,.1)}
@@ -432,8 +432,30 @@
 .proto.light .u4 .zcard .zc-rows .r{border-bottom-color:rgba(31,36,33,.06)}
 .proto.light .u4 .zcard .zc-rows .r.warn b,.proto.light .u4 .zcard .zc-rows .r.warn .ic,.proto.light .u4 .zcard .zc-heat.warn{color:#D9A21F}
 .proto.light .u4 .zcard .zc-rows .r.bad b,.proto.light .u4 .zcard .zc-rows .r.bad .ic,.proto.light .u4 .zcard .zc-heat.bad{color:#B8361F}
-/* W67 정지 잠김인데 풀 수 없음(팀장 12:50 「재개가 안 보임」): 정지 바로 위 꺼진 「재개」 + 까닭 한 줄 */
-.u4 .vslot[data-u4-resume-wait]>.vstop{position:relative!important;right:auto;bottom:auto;width:auto}
-.u4 .vgo.off{opacity:.5;filter:grayscale(.6);cursor:not-allowed;box-shadow:none}
-.u4 .vslot .vwhy{position:relative;display:block;padding:6px 8px;border-radius:10px;font-size:11.5px;font-weight:600;line-height:1.35;white-space:normal;text-align:center}
-.u4 .right:not([data-u4-zoom]):has([data-u4-resume-wait]) .ctl .talk{top:-310px}
+
+
+/* W95 (팀장 11/30 17:24 · GUARD 208d5a68) */
+/* 4 · GUARD 6: 보통 보기는 지도 이름표를 보기 단추 줄 밑으로(위 가운데 「앞 카메라」 표지를 가리지 않게) · 큰 보기는 그대로 옆 */
+.u4 .right:not([data-u4-zoom]) .views .zbar{flex-direction:column;align-items:flex-start;gap:6px}
+/* 3: 큰 보기 알림 한 칸(ztoast) 안 정지 카드는 유리 한 겹만(겉 칸이 유리 · 카드는 글만) */
+.u4 .right[data-u4-zoom] .ztoast>.stopcard.g{background:none;border:0;box-shadow:none;padding:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+/* 7: 키 안내는 한 줄(방향키 한 칸 · 사이 점 좁게). 칸이 모자라면 옛 규칙대로 접음 */
+.u4 .ctl .keys .kin{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%}
+.u4 .ctl .keys .khint{gap:3px}
+.u4 .ctl .keys span+span::before{margin:0 4px 0 1px}
+/* 6: 큰 보기 키 줄이 줄고 펴지는 동안(data-morph) 글이 좁은 폭에 다시 접히지 않음 · 칸 밖은 잘림(뒤틀림 없음) */
+.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}
+.u4 .ctl .keys[data-morph] .dwhy{white-space:nowrap;display:block}
+.u4 .ctl .keys[data-morph] .kin{width:max-content}
+/* GUARD 3: 큰 보기 임무 단추 묶음(조종 끝내기 위) · 취소 확인 줄은 그 묶음 안 */
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm]{margin:2px 0 0;padding:8px 10px;border-radius:12px;font-size:12px;line-height:1.4;background:rgba(12,15,20,.82);color:#fff}
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm] .btns{height:30px;padding:0 10px;margin-top:6px;font-size:12px}
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-why]{font-size:12px;color:#ff4d4f}
+.proto.light .u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm]{background:#FFFFFF;color:#1F2421;border:1px solid #DCE0DE}
+.proto.light .u4 .right[data-u4-zoom] .zdock [data-u4-run-why]{color:#B8361F}
+/* 10 · GUARD 7: 큰 보기 왼쪽 위 카드와 아래 실시간 표 같은 폭 · 같은 좌우 선 · 카드 머리 임무 이름은 오른쪽 끝(빈 칸 없음) */
+.u4 .right[data-u4-zoom] .zleft{width:340px}
+.u4 .right[data-u4-zoom] .zleft>.lmx{width:100%}
+.u4 .right[data-u4-zoom] .zleft .lmx-tab{width:100%}
+.u4 .zcard .zc-run{margin-left:auto;text-align:right}
+.u4 .zcard .zc-run::before{content:none}

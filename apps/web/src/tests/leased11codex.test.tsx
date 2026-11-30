@@ -413,7 +413,7 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     const sent = () => w.sent.filter((m) => !['cmd', 'hb', 'ping', 'watch', 'hidden'].includes(m.t as string)).length;
     const n0 = sent();
     const why = () => $('[data-u4-why]')!.textContent;
-    for (const sel of ['[data-u4-unlock]', '[data-u4-damp]']) {
+    for (const sel of ['[data-u4-drive-unlock]', '[data-u4-damp]']) {
       expect($(sel)!.getAttribute('aria-disabled')).toBe('true');
       expect($(sel)!.getAttribute('title')).toContain(DRIVE_BLOCKED.SWITCH_OFF);
       click($(sel)!); click($(sel)!);
@@ -515,7 +515,7 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     act(() => { w.recv(leaseA('r7', PARK, 'LP', 'none')); push('r7', { latched: false, stop_gen: 1, connection: 'ONLINE' }); });
     act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 1 })); });
     expect(w.of('stop').length).toBe(1);
-    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: applied, latch_reason: 'USER_STOP' } as never); });
+    act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: applied, latch_reason: 'USER_STOP', metrics: { imu_hz: 500 } } as never); });   // W95 GUARD 7: 값 있는 줄이 있어야 표가 보임
     return { line: $('[data-sd-stop-phase]')!, latch: $('[data-u4-stopped]')!, col: $('[data-u4-leftcol]')!, metrics: $('[data-u4-metrics]')! };
   };
   it('잠김 · stop_applied true → 「로봇 정지 확인」 이 잠금 안내 위 · 실시간 정보는 둘 아래 · 셋이 한 칸에서 흐름으로 쌓임', () => {

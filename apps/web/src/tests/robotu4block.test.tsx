@@ -89,7 +89,7 @@ describe('「조종 시작」 을 못 누르는 까닭', () => {
     const why = $('[data-u4-drive-why]')!;
     expect(why.getAttribute('role')).toBe('status');
     expect(why.getAttribute('title')).toBe('내 담당 로봇만 조종할 수 있습니다.');
-    expect(keys.contains(why) && keys.firstElementChild === why).toBe(true);   // 단축키 글보다 위
+    expect(keys.contains(why) && keys.querySelector('.kin')!.firstElementChild === why).toBe(true);   // 단축키 글보다 위(W95: 글 묶음 .kin 한 칸 안)
   });
   it('D10 CSS: 까닭 줄은 한 줄 … 로 자르고, 확대 화면에서는 두 줄까지', () => {
     const rule = (sel: string) => (new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(u4css) ?? [, ''])[1];
@@ -112,7 +112,7 @@ describe('키 안내 보이기(팀장 01:06)', () => {
   const hidden = () => $('[data-u4-keys]')!.hasAttribute('data-u4-keys-hide');
   const key = (k: string) => act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
   it('이동 안내에 W S 글쇠 없음(↑ ↓ ← → 만) · 큰 보기 안내도', () => {
-    expect(KEY_HINT[0]).toEqual(['↑↓←→', '이동']); expect(KEY_HINT_ZOOM[0]).toEqual(['↑↓←→', '이동']);
+    expect(KEY_HINT[0]).toEqual(['방향키', '이동']); expect(KEY_HINT_ZOOM[0]).toEqual(['방향키', '이동']);   // W95 GUARD 5: 두 곳 같은 글
     mount(); serve('r7');
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['W']));
     expect([...$('[data-u4-keys]')!.querySelectorAll('kbd')].map((k) => k.textContent)).not.toEqual(expect.arrayContaining(['S']));
@@ -140,6 +140,9 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     key('?'); expect(hidden()).toBe(false);
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
     act(() => { $('[data-u4-keys]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); }); expect(hidden()).toBe(false);
+    // W95(팀장 그림 58 호버 뒤틀림): 마우스가 칸 위에 있는 동안은 접지 않음 · 내리면 3 초 뒤 접음
+    act(() => { vi.advanceTimersByTime(KEY_SHOW_MS * 3); }); expect(hidden()).toBe(false);
+    act(() => { $('[data-u4-keys]')!.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body })); }); expect(hidden()).toBe(false);
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS); }); expect(hidden()).toBe(true);
     esc(); expect(zoomed()).toBe(false); expect(hidden()).toBe(false);   // 큰 보기를 닫으면 다시 늘 보임
   });
@@ -160,7 +163,8 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     expect(u4css).not.toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}');
-    expect(u4css).toContain('.u4 .vslot .vwhy{position:relative;');   // W67: 까닭 줄이 .g 의 absolute 로 꺼진 재개를 덮지 않게(촬영에서 찾음)
+    expect(u4css).not.toContain('.vwhy');   // W95: 정지 위 까닭 상자 없앰(웹 조종 불가 글은 상태 줄 한 곳 · GUARD 208d5a68 1)
+    expect(u4css).toContain('.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}');   // 줄고 펴지는 동안 글이 다시 접히지 않음(그림 58)
     expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });

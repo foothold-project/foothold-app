@@ -71,7 +71,8 @@ const info = (age = 0.05) => ({ source: 'GO2_DDS', attitude: { roll: 0, pitch: 0
 
 /** 이 화면의 자리: 조종 시작 단추 · 다시 시작(잠금 해제) · STOP · 조종 붙음 표시 · 끊김 안내 */
 const begin = () => $('[data-u4-drive]')!;
-const unlock = () => { click($('[data-u4-unlock]')!); const go = $('[data-u4-restart-go]'); if (go) click(go); };   // 실기만 확인 창 「일어서기」 · 시뮬 · 데모는 창 없이 바로(c856e6f4 결정 78)
+// W95: 「조종 시작」 이 잠금도 풂. 받기 뒤 정지 확인이면 시뮬 · 데모는 저절로 풀리고(이미 풀렸으면 누를 것 없음) 실기는 확인 창 「풀고 조종 시작」
+const unlock = () => { const b = $('[data-u4-drive="mine"][data-u4-drive-unlock]'); if (b && b.getAttribute('aria-busy') !== 'true' && !$('[data-u4-restart-go]')) click(b); const go = $('[data-u4-restart-go]'); if (go) click(go); };
 const stop = () => $('.views .vstop');
 const can = () => $('[data-u4-can]');
 const offline = () => $('[data-u4-offline]');
@@ -193,7 +194,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     act(() => { w.recv({ t: 'reply', id: held, ok: true }); w.recv(lease('r7', PARK, 'Llate')); w.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' }); });
     tick(100);
     expect(w.of('lease.release').length).toBe(1);
-    if ($('[data-u4-unlock]')) unlock();
+    if ($('[data-u4-drive="mine"][data-u4-drive-unlock]')) unlock();   // W95: 남의 조종권 때 같은 단추는 「조종 시작」(받기)이라 누르지 않음
     key('keydown', 'ArrowUp'); tick(300); key('keyup', 'ArrowUp');
     expect(axes().filter((a) => a !== '0,0,0')).toEqual([]);
     expect(w.of('lease.take').length).toBe(1);
@@ -444,6 +445,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-u4-big="rgb"] [data-feed-held]')).toBeNull();
     const dot = () => $('.vsel [data-view="rgb"] [data-feed-dot]')!;
     expect(dot().getAttribute('data-feed-dot')).toBe('live');
+    expect(dot().hasAttribute('data-tip')).toBe(false); expect(dot().hasAttribute('title')).toBe(false);   // W95(팀장 17:24 2-3): 받는 중이면 점만 · 「받는 중」 말풍선 없음
     tick(3100);
     // 옛 기대: 그림 위 «마지막 그림» · 배지 「앞 카메라 · 멈춤」 · u4.css [data-feed-held] 큰 칸 위 가운데 규칙(GATE 6d13871c)
     expect($('[data-u4-big="rgb"] [data-feed-held]')).toBeNull(); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain('마지막 그림');
@@ -1061,7 +1063,9 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     zoomIn();
     expect($('[data-u4-keys] .khint')).not.toBeNull();
     tick(3100);
-    expect($('[data-u4-keys-mini]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
+    // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
+    expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 시작 전 · ? 키 안내');
+    expect(box.querySelector('.right')!.textContent!.split('서버가 이 로봇의 웹 조종을 허용하지 않았습니다').length - 1).toBe(1);
     expect($('[data-u4-act-why]')).toBeNull();
     expect($('.deck')!.textContent).not.toContain('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');   // 아래 동작 줄 위 중복 없음
     act(() => root?.unmount()); box.remove();
@@ -1070,21 +1074,21 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     serve('r7'); zoomIn();
     expect($('[data-u4-keys-mini]')).not.toBeNull();   // 바로 좁은 꼴
   });
-  it('4: 정지 잠김 · 조종권 없음(웹 조종 허용 안 됨) → 정지 바로 위 꺼진 「재개」 + 까닭 · 누르면 까닭만 · 보통 칸 · 큰 보기 모두', () => {
+  it('4(W95 · GUARD 208d5a68 1 · 2): 정지 잠김 · 웹 조종 허용 안 됨 → 정지 위 까닭 상자 · 꺼진 재개 없음 · 「조종 시작」 만 흐림 · 까닭 글은 한 곳 · 보통 칸 · 큰 보기 모두', () => {
     mount('u-park', NODRIVE); serve('r7');
     act(() => push('r7', { latched: true, stop_applied: false }));
-    const wait = () => $('[data-u4-resume-wait]');
-    expect(wait()).not.toBeNull();
-    expect(wait()!.querySelector('[data-u4-unlock-off]')!.getAttribute('aria-disabled')).toBe('true');
-    expect(wait()!.querySelector('[data-u4-resume-why-off]')!.textContent).toBe('서버가 이 로봇의 웹 조종을 허용하지 않았습니다.');
-    expect(wait()!.lastElementChild!.matches('.vstop')).toBe(true);   // 재개 · 까닭 · 정지 차례
+    const why = '서버가 이 로봇의 웹 조종을 허용하지 않았습니다';
+    const once = () => box.querySelector('.right')!.textContent!.split(why).length - 1;
+    expect($('[data-u4-resume-wait]')).toBeNull(); expect($('.vwhy')).toBeNull(); expect($('[data-u4-unlock-off]')).toBeNull();
+    expect($('.views .vstop')).not.toBeNull();
+    expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true'); expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');
+    expect(once()).toBe(1);
     const n = w.of('unlock').length;
-    click(wait()!.querySelector('[data-u4-unlock-off]')!);
-    expect(w.of('unlock').length).toBe(n);   // 보내지 않음
+    click($('[data-u4-drive]')!);
+    expect(w.of('unlock').length).toBe(n); expect(w.of('lease.take').length).toBe(0);   // 보내지 않음
     zoomIn();
-    expect($('.zdock [data-u4-resume-wait] [data-u4-unlock-off]')).not.toBeNull();
-    act(() => push('r7', { latched: false }));
-    expect(wait()).toBeNull();
+    tick(3000);   // 누른 뒤 잠깐 뜨는 말풍선(say 2.6 s)이 지나면 다시 한 곳
+    expect($('[data-u4-resume-wait]')).toBeNull(); expect(once()).toBe(1);
   });
   it('4: 조종권이 있으면 기존 길 그대로(실기 = 「일으킬까요?」 창 · 꺼진 재개 없음)', () => {
     mount('u-park'); serve('r7');
@@ -1092,7 +1096,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     click(begin()); tick(50);
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
     expect($('[data-u4-resume-wait]')).toBeNull();
-    click($('[data-u4-unlock]')!);
+    click($('[data-u4-drive-unlock]')!);
     expect($('[data-u4-restart-ask]')).not.toBeNull();
   });
   it('5: 관절 경고는 큰 보기 카드에도 · 말풍선과 같은 글 · 12:52 실측 두 관절 묶음', () => {
@@ -1122,9 +1126,9 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     click(begin()); tick(50);
     const txt = () => box.querySelector('.right')!.textContent!;
     expect(txt()).not.toContain('정지 풀기'); expect(txt()).not.toContain('임무 이어 가기'); expect(txt()).not.toMatch(/(^|[^임무 ])재개/);
-    expect($('[data-u4-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
+    expect($('[data-u4-drive-unlock]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
     act(() => push('r7', { latched: true, stop_gen: 5, stop_applied: true, applied: [0, 0, 0], speed: 0 }));
-    expect($('[data-u4-unlock]')!.textContent).toBe('정지 풀기');
+    expect($('[data-u4-drive-unlock]')!.textContent).toBe('조종 시작');   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂
     expect($('[data-u4-resume]')).toBeNull();
   });
   it('임무 멈춤(PAUSED · 잠김 풀림): 카드 안 「임무 이어 가기」 · 정지 풀기 없음', () => {
@@ -1133,7 +1137,8 @@ describe('W67 정지 풀기 · 임무 이어 가기', () => {
     click(begin()); tick(50);
     const b = $('[data-u4-resume]');
     expect(b?.textContent).toBe('임무 이어 가기');
-    expect(b!.closest('[data-u4-runctl]')).not.toBeNull();
-    expect($('[data-u4-unlock]')).toBeNull();
+    expect(b!.closest('[data-u4-vgos]')).not.toBeNull();   // W95 팀장 17:24 7: 임무 취소 바로 위 같은 묶음
+    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((x) => x.textContent)[0]).toBe('임무 이어 가기');
+    expect($('[data-u4-drive-unlock]')).toBeNull();
   });
 });
