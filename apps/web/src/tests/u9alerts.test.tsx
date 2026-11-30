@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
+import { ENV_OFF, NAME_WHY, SimAdd, XY_WHY, startOf } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { CLIP_NOTE, clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -248,7 +248,7 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
   });
   it('그냥 404(코드 없음 · NOT_FOUND · PAIRING_NOT_FOUND)는 「코드 만료」, 404 FLOOR_NOT_FOUND 는 층 글', () => {
     for (const code of ['NOT_FOUND', 'PAIRING_NOT_FOUND', '']) {
-      expect(failText(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+      expect(failText(new ApiFail(404, code, 'x')), code).toContain('시간이 지났습니다');   // W101: PC 는 등록 QR
       expect(pairFail(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
     }
     expect(failText(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
@@ -460,5 +460,43 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
     expect(en(CLIP_EXPIRED)).toBe('This clip has passed its retention period and was deleted.');
     expect(en(clipWarn(7))).toBe("Once saved, videos older than 7 days are deleted, and deleted videos can't be recovered.");
     for (const t of [CLIP_NOTE, '저장하기 전에는 지우지 않음 · 보이는 30 은 기본 표시값']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
+  });
+});
+
+describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물)', () => {
+  async function openSim() {
+    vi.spyOn(api, 'simWorlds').mockResolvedValue({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }], slots: ['s1'] } as never);
+    vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
+    vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    await flush();
+    act(() => $<HTMLButtonElement>('button[aria-label="지도"]', document)!.click()); await flush(); act(() => $<HTMLElement>('[data-pick="w1"]', document)!.click()); await flush();
+    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+  }
+  const pickEnv = async (v: string) => { act(() => $<HTMLButtonElement>('button[aria-label="환경"]', document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
+  const go = async () => { act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush(); };
+  it('기본 빈 공간은 env 를 보내지 않고, 장애물은 env: obstacles', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+    await openSim();
+    expect($('[data-sim-env]', document)!.textContent).toContain('빈 공간');
+    await pickEnv('obstacles');
+    await go();
+    expect((start.mock.calls[0][0] as unknown as Record<string, unknown>).env).toBe('obstacles');
+  });
+  it('빈 공간은 env 칸 없음', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+    await openSim();
+    await go();
+    expect('env' in (start.mock.calls[0][0] as unknown as Record<string, unknown>)).toBe(false);
+  });
+  it('서버가 env 를 거절하면(VALIDATION) 장애물을 끄고 빈 공간으로 돌리고 까닭 한 줄', async () => {
+    vi.spyOn(api, 'simStart').mockRejectedValueOnce(new ApiFail(422, 'VALIDATION', 'extra'));
+    await openSim();
+    await pickEnv('obstacles');
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(ENV_OFF);
+    expect($<HTMLButtonElement>('button[aria-label="환경"]', document)!.disabled).toBe(true);
+    expect($('[data-sim-env]', document)!.textContent).toContain('빈 공간');
   });
 });

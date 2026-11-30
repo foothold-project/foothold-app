@@ -2,13 +2,13 @@
 // 총괄도 로봇을 붙인다(11/28 · 서버 #544) · 담당 없는 실기의 담당 지정(AssignOwner). 남 담당 실기의 관리는 서버 2 차 전. 연결 키는 화면에 오지 않는다(노트북 연결 프로그램이 poll 로 한 번 받음).
 // 담당 넘기기(TransferOwner): 내 로봇 관리 안 — 넘길 대상 목록(owner-candidates) → 같은 화면 확인 → PATCH owner_user_id.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { PairingClaimed, RobotInstallerInfo, RobotOwnerCandidate, User as ApiUser } from '../../contracts/ts';
+import type { PairingClaimed, PairingOffered, RobotInstallerInfo, RobotOwnerCandidate, User as ApiUser } from '../../contracts/ts';
 import { api, type ApiFail } from './api';
 import { PHONE_Q } from './App';
 import { toRobot, type Robot, type User } from './fake';
 import { ScanPanel, ScanStart } from './screens/scanentry';
 import { PairDone, PairName } from './screens/phonepair';
-import { PhonePairOffer } from './screens/phone-offer';
+import { PhonePairOffer, PhoneSentQr } from './screens/phone-offer';
 import { Chip, inApp } from './screens';
 import { OwnerSelect, robotFail } from './screens/settings';
 import { ROBOT_409 } from './screens/robotarchive';
@@ -146,6 +146,15 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
   useEffect(() => () => { want.current = ''; }, []);
+  // PC 에서 시작(W101): PC 가 「폰으로 보내기」 한 등록 QR 이 있으면 폰 QR 대신 그것을 띄운다. 없음 · 서버에 아직 없음(404 · 501)이면 폰 QR 그대로
+  const [sent, setSent] = useState<PairingOffered | null>(null);
+  const phoneNow = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;
+  useEffect(() => {
+    if (!phoneNow) return;
+    let live = true;
+    api.pairingSentToPhone(cancel).then((o) => { if (live && o?.offer_id && o.code) setSent(o); }, () => {});
+    return () => { live = false; };
+  }, []);
   const claim = async (c: string) => {
     setScan(false);
     if (busy) return;
@@ -179,6 +188,8 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
   // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 노트북 6자리 코드 · 설치 파일은 그 화면의 보조 단추(legacy)
   // 폰 QR 화면의 6 자리 칸(노트북 코드)을 다 채우면 옛 코드 단계로 넘어가 그 코드로 바로 확인한다
+  if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
+    paired={(r) => setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) })} />;
   if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} legacy={(c) => { setLegacy(true); if (c) { setCode(c); void claim(c); } }} ready={(p) => {
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);
     setStep({ at: 'name', p });

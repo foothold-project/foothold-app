@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest } from '../../../../contracts/ts';
-import { api, type ApiFail } from '../../api';
+import { api, notBuilt, type ApiFail, type SimEnv } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
 import { AddFrame } from './pairflow';
@@ -17,6 +17,9 @@ type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
 export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string } | { kind: 'xy'; x: string; y: string };
 export const NAME_MAX = 128;
 export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
+/** 환경(W101 · 팀장 11/30 18:59): 빈 공간 · 장애물. 서버 env 칸은 계약 전(임시 이름) · 지금 서버가 거절하면 장애물을 끄고 까닭 한 줄 */
+export const ENV_OFF = '장애물 환경은 아직 만들 수 없습니다. 빈 공간으로 다시 누르세요.';
+export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
 export const XY_WHY = '지도를 눌러 자리를 찍거나 x · y 를 숫자(m)로 넣으세요.';
 /** 고른 출발점 → 요청에 더할 칸(꼴 하나만: 지점이면 waypoint_id 만, 좌표면 x · y 만) 또는 까닭 글. 기본은 빈 칸(start 키 없음) */
 export function startOf(c: StartChoice): { start?: SimStartPoint } | string {
@@ -36,6 +39,7 @@ export function SimAdd({ user, close, done, cancel }: {
   const [created, setCreated] = useState<SimRobot | null>(null), [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
+  const [env, setEnv] = useState<SimEnv>('empty'), [envOff, setEnvOff] = useState(false);
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
   const english = useLang() === 'en';
@@ -88,7 +92,7 @@ export function SimAdd({ user, close, done, cancel }: {
     let robot = created;
     try {
       if (!robot && world && available) {
-        robot = await api.simStart({ world_id: world.id, robot_id: available, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
+        robot = await api.simStart({ world_id: world.id, robot_id: available, ...(from ? { spawn_floor_id: from } : {}), ...start, ...(env !== 'empty' ? { env } : {}) }, cancel);
         setCreated(robot);
       }
       if (!robot) return;
@@ -99,6 +103,8 @@ export function SimAdd({ user, close, done, cancel }: {
       if (f.code === 'CANCELED') return;
       if (robot) {
         setMessage(`시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다. ${ADD_FAIL[f.code] ?? f.message}`);
+      } else if (env !== 'empty' && (notBuilt(f) || ((f.status === 400 || f.status === 422) && f.code === 'VALIDATION'))) {
+        setEnvOff(true); setEnv('empty'); setMessage(ENV_OFF);
       } else if (f.code === 'SIM_SLOT_BUSY' && available) {
         setExcluded((ids) => [...ids, available]);
         setMessage('다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.');
@@ -150,6 +156,10 @@ export function SimAdd({ user, close, done, cancel }: {
           <Pick label="지도" value={worldId} disabled={busy || !!created || uncertain || !worlds.length}
             items={[{ value: '', label: '시뮬 지도 고르기' }, ...worlds.map((w) => ({ value: w.id, label: shown(w.name) }))]}
             onChange={(id) => { setWorldId(id); setSpawn(''); setMessage(''); }} />
+        </div>
+        <div className="fh-field" data-sim-env><span>환경</span>
+          <Pick label="환경" value={env} disabled={busy || !!created || uncertain || envOff}
+            items={ENVS} onChange={(v) => { setEnv(v as SimEnv); setMessage(''); }} />
         </div>
         <div className="fh-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}

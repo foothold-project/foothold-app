@@ -5,20 +5,23 @@
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'qrcode';
-import type { PairingClaimed, PairingOffered } from '../../../contracts/ts';
+import type { PairingClaimed, PairingOffered, RobotSummary } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
 import { BACK, CheckScreen, Chk, ROBOT_ART, Steps, hideBroken, type ChkRow } from './phonepair';
 import './phone-offer.css';
 
 const RETRY_MS = 1000;
+/** 음성 안내 한 줄(W101 · 팀장 11/30 18:59): 로봇이 이 말을 들으면 QR 읽기 대기로 간다 */
+export const VOICE_SHORT = '로봇이 QR 을 기다리지 않으면 「Hey Foothold, QR 등록」 이라고 말하세요.';
 const READ_WAIT_MS = 30000;
 const NETWORK_WAIT_MS = 10000;
 type Stage = 'start' | 'waiting' | 'network' | 'check' | 'expired' | 'failed';
 /** 현장 Wi-Fi: 이름들(우선순위 순) · 못 받음 */
 type Wifi = { names: string[] } | { fail: true } | null;
 
-function qr(code: string) {
+/** 등록 QR 그림(foothold-offer:<코드>) · PC 등록 화면 · 폰이 받은 QR 도 같이 쓴다 */
+export function qr(code: string) {
   const { modules } = create(`foothold-offer:${code}`, { errorCorrectionLevel: 'M' });
   const path = [];
   for (let y = 0; y < modules.size; y++) {
@@ -68,7 +71,8 @@ function Howto({ wifi, waiting, legacy }: { wifi: Wifi; waiting: boolean; legacy
       <div className="bot"><img src={ROBOT_ART} alt="" onError={hideBroken} /><b className="cam" /></div>
       {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
     </div>
-    <div className="row" style={{ gap: '12px', marginTop: '12px', alignItems: 'flex-end' }}><Digits done={legacy} /></div>
+    <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
+    <div className="row" style={{ gap: '12px', marginTop: '4px', alignItems: 'flex-end' }}><Digits done={legacy} /></div>
   </div>;
 }
 
@@ -219,5 +223,54 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
       {(stage === 'expired' || stage === 'failed') && <button type="button" className="u2-again" onClick={retry}>새 QR 받기</button>}
     </div>
     {waiting && elapsed ? <QrFail again={retry} wait={() => setElapsed(false)} /> : <Howto wifi={wifi} waiting={!!waiting} legacy={legacy} />}
+  </section>;
+}
+
+/** PC 가 보낸 등록 QR (W101 · 팀장 11/30 18:59 「PC 에서 시작」): PC 가 만든 QR 을 폰 화면에 그대로 띄우고, 로봇이 읽어 PC 가 등록을 마치면 같이 완료로 간다.
+ *  받은 값만: QR = 서버가 폰에 건넨 offer(code · expires_at), 상태 = GET /pairing/offer/{id}. 폰은 등록(confirm)을 하지 않는다(PC 가 한다). 가로 화면(시안 u2_1 틀) */
+export function PhoneSentQr({ offer, close, paired, cancel }: { offer: PairingOffered; close: () => void; paired: (r: RobotSummary) => void; cancel?: AbortSignal }) {
+  const light = useTheme()[1];
+  const [state, setState] = useState<'WAITING' | 'READ' | 'ENDED'>('WAITING'), [clock, setClock] = useState(Date.now);
+  const done = useRef(paired);
+  done.current = paired;
+  const art = useMemo(() => /^[\w-]{8,64}$/.test(offer.code) ? qr(offer.code) : null, [offer.code]);
+  const remaining = Math.max(0, Math.ceil((Date.parse(offer.expires_at) - clock) / 1000));
+  useEffect(() => {
+    const op = new AbortController(), abort = () => op.abort();
+    cancel?.addEventListener('abort', abort, { once: true });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = setInterval(() => setClock(Date.now()), RETRY_MS);
+    const poll = async () => {
+      try {
+        const s = await api.pairingOffer(offer.offer_id, op.signal);
+        if (op.signal.aborted) return;
+        if (s.state === 'PAIRED' && s.robot_id) { const r = await api.robot(s.robot_id, op.signal); if (!op.signal.aborted) done.current(r); return; }
+        if (s.state === 'EXPIRED' || s.state === 'FAILED') { setState('ENDED'); return; }
+        setState(s.state === 'READ' ? 'READ' : 'WAITING');
+      } catch (e) { if (op.signal.aborted || (e as ApiFail).code === 'CANCELED') return; }
+      timer = setTimeout(() => void poll(), RETRY_MS);
+    };
+    timer = setTimeout(() => void poll(), RETRY_MS);
+    return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
+  }, [offer.offer_id, cancel]);
+  const ended = state === 'ENDED' || remaining === 0;
+  return <section className={`proto pv u2 u2-offer${light ? ' light' : ''}`} aria-label="로봇 연결" data-pair="sent" data-sent-state={ended ? 'ended' : state.toLowerCase()}>
+    <div className="bgcam" />
+    <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>로봇 연결</b><Steps n={1} /></div>
+    <div className="g u2-qr" style={{ left: '12px', top: '68px', bottom: '12px', width: '404px', borderRadius: '22px', textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+      {art && !ended ? <><div style={{ background: '#fff', borderRadius: '14px' }}>
+        <svg className="u2-qr-code" role="img" aria-label="로봇 등록 QR" viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges"><rect width={art.size} height={art.size} fill="white" /><path d={art.path} fill="#1f2421" /></svg></div>
+        <div className="row" style={{ gap: '6px', justifyContent: 'center', fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)', marginTop: '14px' }}>
+          <Ic s={14}><><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></></Ic><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 뒤 만료 · 한 번만 씁니다`}</strong></div></>
+        : <p className="u2-say" role="status">QR 시간이 지났습니다. PC 에서 새 QR 을 보내 주세요.</p>}
+    </div>
+    <div className="g dk u2-howto u2-sent" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
+      <div className="u2-sent-h">PC 에서 보낸 등록 QR</div>
+      <div className="stp" style={{ marginTop: '12px' }}><i>1</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
+      <div className="stp" style={{ marginTop: '10px' }}><i>2</i>로봇이 읽으면 PC 와 폰에 같이 등록</div>
+      <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
+      {!ended && <div className="wait u2-sent-wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} />
+        <span>{state === 'READ' ? '로봇이 읽었습니다. PC 에서 등록을 마치는 중' : '로봇이 읽기를 기다리는 중'}</span></div>}
+    </div>
   </section>;
 }

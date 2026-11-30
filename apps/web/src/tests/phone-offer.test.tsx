@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { api, ApiFail } from '../api';
-import { PhonePairOffer } from '../screens/phone-offer';
+import { PhonePairOffer, PhoneSentQr, VOICE_SHORT } from '../screens/phone-offer';
 import { setLang, syncLang } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,4 +95,42 @@ it('W29 u2_1 English: QR name, expiry, steps, waiting status, laptop code and ne
       expect(hangul(box)).toEqual([]);
     });
   } finally { act(() => setLang('ko')); stop(); }
+});
+
+it('W101 폰 QR 화면에 음성 안내 한 줄', async () => {
+  vi.useFakeTimers();
+  const expires_at = new Date(Date.now() + 300_000).toISOString();
+  vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'offer', code: 'x'.repeat(24), expires_at });
+  vi.spyOn(api, 'pairingOffer').mockResolvedValue({ offer_id: 'offer', state: 'WAITING', expires_at, robot_serial: null, pairing_id: null, robot_id: null });
+  await inPanel(async (box) => {
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+    expect(box.querySelector('[data-u2-voice]')!.textContent).toBe(VOICE_SHORT);
+    expect(VOICE_SHORT).toContain('Hey Foothold, QR 등록');
+  });
+});
+
+it('W101 PC 가 보낸 QR: 폰은 그 QR 을 띄우고 등록(confirm)은 하지 않으며, PAIRED 가 되면 로봇을 받아 완료로 넘긴다', async () => {
+  vi.useFakeTimers();
+  const expires_at = new Date(Date.now() + 300_000).toISOString();
+  let state: 'WAITING' | 'READ' | 'PAIRED' = 'WAITING';
+  const issue = vi.spyOn(api, 'newPairingOffer');
+  const confirm = vi.spyOn(api, 'confirmPairing');
+  vi.spyOn(api, 'pairingOffer').mockImplementation(async () => ({ offer_id: 'pc1', state, expires_at, robot_serial: null, pairing_id: null, robot_id: state === 'PAIRED' ? 'r9' : null }));
+  vi.spyOn(api, 'robot').mockResolvedValue({ id: 'r9', name: 'K-09' } as never);
+  const paired = vi.fn();
+  const box = document.createElement('div'); document.body.append(box);
+  const root = createRoot(box);
+  try {
+    await act(async () => root.render(<PhoneSentQr offer={{ offer_id: 'pc1', code: 'y'.repeat(24), expires_at }} close={() => {}} paired={paired} />));
+    expect(box.querySelector('[data-pair="sent"] [aria-label="로봇 등록 QR"]')).toBeTruthy();
+    expect(box.querySelector('[data-u2-voice]')).toBeTruthy();
+    state = 'READ';
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(box.querySelector('[data-pair="sent"]')!.getAttribute('data-sent-state')).toBe('read');
+    state = 'PAIRED';
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(paired).toHaveBeenCalledWith({ id: 'r9', name: 'K-09' });
+    expect(issue).not.toHaveBeenCalled();
+    expect(confirm).not.toHaveBeenCalled();
+  } finally { await act(async () => root.unmount()); box.remove(); }
 });

@@ -49,6 +49,10 @@ export const PLAN_PAGE = 50;
 
 /** 화면에 그대로 보여도 되는 오류. status 0 = 서버에 닿지 못했거나 성공 답을 끝까지 못 읽음(처리됐을 수 있음), said = 서버가 계약 오류 본문(error.code)으로 답함.
  *  detail = 서버 오류 본문의 detail(지도 요소 오류의 element·elements 등) */
+/** 시뮬 환경 (W101 · 임시 이름): 빈 공간 · 장애물 */
+export type SimEnv = 'empty' | 'obstacles';
+/** 서버에 그 길이 아직 없음 (라우트 404 · 501). 서버가 알고 낸 404(code 있음)는 아님 */
+export const notBuilt = (f: { status: number; code: string }) => f.status === 501 || (f.status === 404 && (f.code === 'NOT_FOUND' || f.code === 'INTERNAL_ERROR'));
 export class ApiFail extends Error {
   constructor(readonly status: number, readonly code: string, message: string, readonly said = false, readonly detail?: Record<string, unknown>) { super(message); }
 }
@@ -183,6 +187,10 @@ export const api = {
   pairingOffer: (id: string, cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOfferStatus>('GET', `/pairing/offer/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),
   claimPairing: (code: string, cancel?: AbortSignal) => call<PairingClaimed>('POST', '/pairing/claim', { code }, { cancel }),
   confirmPairing: (id: string, name: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/pairing/${encodeURIComponent(id)}/confirm`, { name }, { cancel }),
+  /** PC 에서 만든 등록 QR 을 내 폰 앱에 띄워 달라고 서버에 부탁한다 (W101 · 임시 이름, app-design 과 app-lx 가 계약을 맞추는 중). 404 · 501 = 서버에 아직 없음 */
+  sendPairingToPhone: (code: string, cancel?: AbortSignal) => call<void>('POST', `/pairing/${encodeURIComponent(code)}/send-to-phone`, undefined, { cancel, ms: 10000 }),
+  /** 폰: PC 가 나에게 보낸 등록 QR (W101 · 임시 이름). 없으면 404, 서버에 아직 없으면 404 · 501 */
+  pairingSentToPhone: (cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOffered>('GET', '/pairing/sent-to-phone', undefined, { cancel, ms: 10000 }),
   /** 노트북 연결 프로그램 설치 파일 상태(운영체제별). 받기는 링크 GET /robot-installer/{linux|windows}(로그인 쿠키) — apps/server/ROBOT-INSTALLER.md */
   installerInfo: (cancel?: AbortSignal) => call<RobotInstallerInfo>('GET', '/robot-installer/info', undefined, { cancel, ms: 15_000 }),
   /** 연결 끊기: 연결 키·폰 출입증 폐기, 진행 중 조종 STOP·잠금(204) */
@@ -351,7 +359,8 @@ export const api = {
   /** 내 시뮬 로봇(총괄은 조직 전체). 빈 목록만으로 «정리됨(IDLE)»이라고 단정하지 않는다 */
   simRobots: (cancel?: AbortSignal) => call<SimRobotList>('GET', '/simulation/robots', undefined, { cancel, ms: 10_000 }),
   /** 201 = 서버 ACTIVE. 답을 못 받음(status 0)·5xx = 서버에 STARTING 이 남았을 수 있음 — 같은 권한 DELETE 로 정리 */
-  simStart: (p: SimStartRequest, cancel?: AbortSignal) => call<SimRobot>('POST', '/simulation/robots', p, { cancel, ms: SIM_WRITE_MS }),
+  /** env = 시뮬 환경 (W101 · 임시 칸, 계약 전). 빈 공간이면 보내지 않는다(지금 서버는 모르는 칸을 거절) */
+  simStart: (p: SimStartRequest & { env?: SimEnv }, cancel?: AbortSignal) => call<SimRobot>('POST', '/simulation/robots', p, { cancel, ms: SIM_WRITE_MS }),
   /** 204 = 서버 IDLE(이미 IDLE 이어도 204) */
   simEnd: (robot: string, cancel?: AbortSignal) => call<void>('DELETE', `/simulation/robots/${encodeURIComponent(robot)}`, undefined, { cancel, ms: SIM_WRITE_MS }),
   /** 출입증(05 §13.7) — 토큰은 응답 본문에만. 저장·로그 금지(부른 쪽이 hello 에만 싣고 버린다). surface = 'pc'(PC «시뮬» 탭, ADR-003 §6.2) */
