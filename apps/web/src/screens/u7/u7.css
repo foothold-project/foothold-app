@@ -214,7 +214,7 @@
 .u7 .u7-site-preview .u7-site-preview-art{position:relative;inset:auto;flex:1;min-height:0;border:0;background:none;box-shadow:none}
 .u7 .u7-site-preview .u7-site-preview-art .art{max-height:52%}
 /* W51 관리 칸 안 고치기 칸(＋ 건물 · ＋ 층 · 이름 바꾸기 · 휴지통 확인): 목록 아래에 붙어 굴러도 보임 · 시안 입력 · 단추 결 */
-.u7 [data-manage-edit] .mx-dlg-foot{position:sticky;bottom:-22px;margin:0 -20px -22px;padding:0 20px 18px;background:var(--panel,#121820)}
+.u7 [data-manage-edit] .mx-dlg-foot{position:sticky;bottom:-22px;margin:16px -20px -22px;padding:0 20px 18px;background:var(--panel,#121820)}
 .proto.light .u7 [data-manage-edit] .mx-dlg-foot{background:#FFFFFF}
 .u7 .u7-edit{display:flex;flex-direction:column;gap:12px;padding:16px 0 0;border-top:1px solid var(--line)}
 .u7 .u7-edit>b{font-size:16px}
