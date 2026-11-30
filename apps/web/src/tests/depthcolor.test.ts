@@ -95,6 +95,15 @@ describe('깊이 색(W69)', () => {
     for (let i = 1; i < edge.length; i++) expect(Math.abs(edge[i] - edge[i - 1]), `y${60 + i}`).toBeLessThanOrEqual(3);
   });
 
+  it('모름 옆 「가장 멂」 번짐 한 줄은 모름으로(실기 표본 frame-01): 0.3 m 물체 테두리에 가짜 0.5 m 윤곽 · 굳은 끝 없이 투명 쪽으로만 녹음', () => {
+    // 왼쪽 큰 모름 · 그 옆 한 줄 5 m(JPEG 번짐) · 오른쪽 0.26 m
+    const g = depthField(turboImg(60, 30, (x) => (x < 20 ? 0 : x === 20 ? 5 : 0.26))), k = 6, u = upField(g, k);
+    const out = new Uint8ClampedArray(u.w * u.h * 4); paint(u, out, true, [0.2, 5]);
+    const row = Array.from({ length: u.w }, (_, x) => out[((u.h / 2) * u.w + x) * 4 + 3]);
+    expect(Math.max(...row)).toBeLessThanOrEqual(OVER_SOLID + 1);   // 밝은 윤곽 없음
+    for (let x = 1; x < u.w; x++) expect(row[x], `x${x}`).toBeGreaterThanOrEqual(row[x - 1] - 1);   // 왼쪽 → 오른쪽 투명도가 줄었다 늘지 않음
+  });
+
   it('「앞 x m」 고리 자리 = 진한 색 덩어리 위(조정 14:55): 같은 해상도 · 같은 칸 가운데 좌표로 키운 판에서도 그 자리가 0.5 m 안 진한 칸', () => {
     // 0.55 m 바닥 앞 가는 기둥(0.3 m · 폭 3 칸 x 17 ~ 19): 가장 가까운 셈 칸(x 16 ~ 23)의 가운데(x 20)는 기둥 밖 → 고리는 그 칸 안 칠하는 판이 가장 가까운 칸
     const g = depthField(turboImg(64, 48, (x, y) => (x >= 17 && x <= 19 && y >= 4 && y <= 44 ? 0.3 : 0.55)));
