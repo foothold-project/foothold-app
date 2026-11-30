@@ -22,6 +22,8 @@ export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
 export type SimEnv = 'empty' | 'obstacles';
 export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
 export const ENV_NONE = '서버에 아직 없음';
+/** 세계 목록이 빔 · 왼쪽 설명 칸이 아니라 지도 칸 바로 아래(환경 칩 까닭 줄과 같은 꼴 · GUARD 21:36) */
+export const NO_MAPS = '선택할 수 있는 시뮬 지도가 없습니다.';
 /** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
 export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.';
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
@@ -155,7 +157,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const note = data?.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
     : recovery ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
     : myPrevious ? '이미 사용 중인 시뮬 로봇이 있습니다.'
-    : data && !worlds.length ? '선택할 수 있는 시뮬 지도가 없습니다.'
+    : data && !worlds.length ? NO_MAPS
     : data && !available ? '사용할 수 있는 시뮬 자리가 없습니다.' : '';
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 추가" close={exit} tall
     foot={<>
@@ -168,7 +170,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
         <h3>지도와 출발점</h3>
         <p data-sim-how>출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.</p>
         {world?.description && <p>{shown(world.description)}</p>}
-        {note && <p role="status">{note}</p>}
+        {note && note !== NO_MAPS && <p role="status">{note}</p>}
         {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
         {!data && !message && <p role="status">시뮬 지도를 받는 중…</p>}
         {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
@@ -178,6 +180,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
           <Pick label="지도" value={env ? '' : worldId} disabled={busy || !!created || uncertain || !sites.length}
             items={[{ value: '', label: '시뮬 지도 고르기' }, ...sites.map((w) => ({ value: w.id, label: shown(w.name) }))]}
             onChange={(id) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); }} />
+          {note === NO_MAPS && <small role="status" data-sim-map-why>{NO_MAPS}</small>}
         </div>
         <div className="addf-field" data-sim-env><span>환경</span>
           {/* 칩 두 개 늘 보임(mai 21:17) · 모양은 이 창의 고르기 칸(.pick>.fld · 꺼짐 흐림) 그대로 · 고른 칩은 이 창의 확인 표시(addf-ok 와 같은 체크) · 그 env 세계가 없는 칩은 꺼짐 */}
