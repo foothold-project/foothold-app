@@ -10,7 +10,7 @@ from types import SimpleNamespace as NS
 import pytest
 
 from foothold_agent.mapping.onboard import DISCONNECT_GRACE_SECONDS, POINTLIO_WAIT_SECONDS
-from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES
+from foothold_agent.mapping.raw_recording import MAX_BYTES, MIN_FREE_BYTES, RUN_MIN_FREE_BYTES
 from test_mapping_service_invariants import (
     always_on_runtime, prime, drain, close_runtime, assert_pointlio_read_only,
 )
@@ -174,16 +174,18 @@ def test_pointlio_gap_never_attaches_a_discontinuous_or_late_frame(tmp_path,faul
         close_runtime(rt)
 
 
-def test_raw_size_limit_still_applies_offline(tmp_path):
+def test_raw_free_space_limit_still_applies_offline(tmp_path):
+    # 6d868a4b (팀장 11/30 13:22): 2 GB 는 조각 크기일 뿐 멈추지 않는다. 오프라인에서도 남은 공간 문턱은 그대로 멈춘다.
     rt,_,_,_=always_on_runtime(tmp_path)
     lane=record(rt,tmp_path)
     try:
         begin(rt);wait_for(lambda:rt.raw.snapshot()['status']=='RECORDING')
         rt.connection(False)
         rt.raw.size=lambda _:MAX_BYTES
+        rt.raw.disk_usage=lambda _:NS(free=RUN_MIN_FREE_BYTES-1)
         wait_for(lambda:rt.raw.snapshot()['status']=='LIMIT')
         assert len(lane.signals)==1 and rt.services.owned=={'foothold-glim'}
-        assert rt.raw.snapshot()['cause']=='size_limit'
+        assert rt.raw.snapshot()['cause']=='free_space_low'
     finally:
         close_runtime(rt)
         if rt.raw.thread:rt.raw.thread.join(2)
