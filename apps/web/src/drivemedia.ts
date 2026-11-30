@@ -228,3 +228,15 @@ export function driveFeedHeld(f: Feed, at = performance.now()) {
   const why = whyNot(f, at);
   return why == null || !hasPicture(f) ? '' : `마지막 그림 · ${Math.max(0, Math.floor((at - f.at) / 1000))}초 전${why ? `\n${why}` : ''}`;
 }
+
+/** 깊이 칸 글(W58 · 팀장 11/30 12:01): 개발자 글(«1초 넘게 새 자료가 없습니다 (No fresh source sample …)» · «마지막 그림 + 까닭») 대신 사용자 글.
+ *  남겨 둔 그림이 있으면 «깊이 영상이 잠시 멈췄습니다 · N초 전 그림» 한 줄 · 그림 없이 멈춤(새 자료 없음)이면 «깊이 영상이 잠시 멈췄습니다». 그 밖의 까닭(거절 · 로그인 등)은 그대로 */
+export const DEPTH_PAUSED = '깊이 영상이 잠시 멈췄습니다';
+const NO_FRESH = reasonText('No fresh source sample within 1 second');
+export function depthFeedHeld(f: Feed, at = performance.now()) {
+  return driveFeedHeld(f, at) ? `${DEPTH_PAUSED} · ${Math.max(0, Math.floor((at - f.at) / 1000))}초 전 그림` : '';
+}
+export function depthFeedText(f: Feed, at = performance.now()) {
+  const t = driveFeedText(f, 'depth', at);
+  return t && (f.state === 'live' || f.why === NO_FRESH) ? `${NO_SIGNAL.depth} · ${DEPTH_PAUSED}` : t;
+}
