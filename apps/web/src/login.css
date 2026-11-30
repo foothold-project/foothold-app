@@ -98,8 +98,10 @@
 .fh.lg.light[data-scale] .lg-bg { background:
   var(--lg-image, none) 50% 50% / cover,
   #F6F7F6; }
-.fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 55%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
-.fh.lg[data-scale] .lg-card { width: 480px; }
+/* W117 · 팀장 「시안대로」(00:35): 카드 크기 · 자리 = s6_login_pc_*_bevel(1440 × 900 에서 폭 440 · 가운데 가로 75.5 % · 세로 가운데).
+   무대 1920 에서는 폭 587(= 440 ÷ 0.75) · 가운데 1451: 입력 칸 = 왼쪽 51.1 % ~ 오른쪽 끝(가운데 75.55 %), 카드는 u10_1 안 배치(폭 480)를 통째로 1.2222 배(zoom) */
+.fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 51.1%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
+.fh.lg[data-scale] .lg-card { width: 480px; zoom: 1.2222; }
 /* 비밀번호 바꾸기 창(u10_2) 밝은 판: 초점 · 주 단추 · 오류를 밝음 1 값으로(창 바탕은 두 판 모두 밝은 유리) */
 .fh.lg.light .lg-modal .inp:focus { border-color: #18A07E; box-shadow: 0 0 0 3px rgba(24,160,126,.2); }
 .fh.lg.light .lg-modal .inp[aria-invalid="true"] { border-color: #E04A2F; box-shadow: 0 0 0 3px rgba(224,74,47,.14); }

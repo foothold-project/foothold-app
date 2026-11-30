@@ -138,12 +138,12 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
   if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
-  // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 로고(W110 공식 primary 로고 · 빛 받은 면) · 제목 · 「총괄 · 운영자 계정으로 로그인합니다」. 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
+  // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 로고(W110 공식 primary 로고 · 빛 받은 면) · 제목 · 「총괄 · 운영자 계정」(시안 s6_login · W117). 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
   return <LgStage fh={fh} label="로그인">
     <form className="lg-card" onSubmit={submit} noValidate>
       <div className="lg-logo"><BrandLogo kind="primary" h={44} lit /></div>
       <h2>로그인</h2>
-      <p className="lg-sub">총괄 · 운영자 계정으로 로그인합니다</p>
+      <p className="lg-sub">총괄 · 운영자 계정</p>
       <div className="lg-fields">{changed && !msg && <p className="lg-ok" role="status" data-pw-changed><svg className="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>{PW_DONE}</p>}
         <LoginFields msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} /></div>
       <LoginFoot done={() => { setMsg(undefined); setBad(null); setChanged(true); }} />
