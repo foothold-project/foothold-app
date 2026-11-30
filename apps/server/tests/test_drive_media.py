@@ -891,3 +891,22 @@ def test_slam_upload_never_uses_auth_cache_after_field_approval_revoked(drive_tr
     time.sleep(.25)  # past the 0.2 s per-channel spacing (429), still inside AUTH_TTL
     assert upload(drive_trial, rid, header).status_code == 403
     assert time.monotonic() - revoked < 1.0
+
+
+@pytest.mark.parametrize('channel,gap,ok', [('lidar', .1, True), ('depth', .1, True), ('rgb', .05, True),
+                                            ('lidar', .01, False), ('depth', .01, False)])
+def test_upload_spacing_allows_ten_hertz_lidar_and_depth(trial, seeded, channel, gap, ok):
+    """팀장 11/30 13:01: 라이다 10 Hz · 깊이 10 장/초 · 카메라 15 장/초 이상. 서버 간격 상한이 그보다 낮으면 안 된다."""
+    rid = seeded['robots']['mine']
+    points = struct.pack('<3f', 1, 2, 3) if channel == 'lidar' else None
+    assert upload(trial, rid, frame(rid, channel, 1), points).status_code == 202
+    time.sleep(gap)
+    second = upload(trial, rid, frame(rid, channel, 2), points)
+    assert (second.status_code == 202) is ok, second.text
+    if not ok:
+        assert second.status_code == 429
+
+
+def test_binary_uplink_periods_leave_room_for_targets():
+    from apps.server.fh_server.drive_media import UPLINK_PERIOD
+    assert 1/UPLINK_PERIOD['rgb'] >= 15 and 1/UPLINK_PERIOD['lidar'] >= 10 and 1/UPLINK_PERIOD['depth'] >= 10

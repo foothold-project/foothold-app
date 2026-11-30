@@ -48,7 +48,7 @@ MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 # XYZ + optional edge_u8 (one byte/point), base64 encoded, plus bounded metadata.
 MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
-UPLINK_PERIOD = {'rgb': .04, 'lidar': .4, 'depth': .16}
+UPLINK_PERIOD = {'rgb': .04, 'lidar': .08, 'depth': .08}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값)
 UPLINK_CHUNK = 4096
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
@@ -312,8 +312,8 @@ class Relay:
         key = rid, channel
         previous = self.publishers.get(key)
         stamp = time.monotonic()
-        # Nominal source periods are .05/.5/.2. Leave headroom for scheduling/network jitter.
-        period = UPLINK_PERIOD[channel] if binary else .2
+        # Targets 20/10/10 Hz (rgb/lidar/depth); the periods leave headroom for scheduling/network jitter.
+        period = UPLINK_PERIOD.get(channel, .2)  # slam · slam_pose keep the old 0.2 s HTTP spacing
         if previous is not None and stamp-previous[2] < period:
             raise MediaReject('rate', 429)
         seq = previous[1] if previous and previous[0] == msg.epoch else -1
