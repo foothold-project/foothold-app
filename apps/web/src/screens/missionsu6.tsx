@@ -21,7 +21,7 @@ import { floorName, floorsOf, useTree, type Place } from './maps';
 import { approvedMapPlaces, purposeOf } from './mapbase';
 import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
-import { DAY_FROM, DAY_TO, GAIT_MEASURED, GAIT_TABLE, Guess, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
+import { DAY_FROM, DAY_TO, GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
@@ -617,8 +617,8 @@ function Setup({ robots, maps, cancel, p, close, make }: { robots: Robot[]; maps
             <span style={{ marginTop: '1px', color: on ? '#00c389' : '#9aa19d' }}><Ic d={IC.mount} s={19} /></span>
             <div style={{ flex: '1', textAlign: 'left' }}><b style={{ fontSize: '15.5px' }}>{MODE[g][0]}</b><div className="lab" style={{ marginTop: '5px', lineHeight: '1.5', fontSize: '13.5px' }}>{MODE[g][1]}</div>
               {GAIT_MEASURED && <div className="row" style={{ gap: '8px', marginTop: '12px', paddingTop: '12px', borderTop: '1px solid var(--line)' }}><span className="lab">예상 시간</span>
-                {/* 새 임무라 경로가 없다 · 1 km 를 이 모드 표 속도(GAIT_TABLE = 서버 GAIT_TABLE_UNMEASURED)로 걸은 «약» 시간 */}
-                <b style={{ fontSize: '15px' }} data-setup-est><span>1 km 에 약</span> <span className="num">{mins(1000 / GAIT_TABLE[g].speed_mps)}</span> <span>분</span></b>
+                {/* 새 임무라 경로가 없다 · 1 km 를 이 모드 표 속도(GAIT_TABLE · 시뮬 실측)로 걸은 «약» 시간. 로봇별 상한(시뮬 0.57)은 서버 예상 몫 */}
+                <b style={{ fontSize: '15px' }} data-setup-est><span>1 km 에 약</span> <span className="num">{mins(1000 / GAIT_TABLE[g].speed_mps)}</span> <span>분</span></b><SimMeasured />
                 <span className="lab" style={{ marginLeft: 'auto' }} data-setup-why>경로가 아직 없어 1 km 기준</span></div>}</div></button>; })}
       </div>
       <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '10px', lineHeight: '1.55', fontSize: '13.5px', padding: '14px 16px', borderRadius: '14px', background: 'rgba(255,255,255,.03)', border: '1px solid var(--line)' }}>
