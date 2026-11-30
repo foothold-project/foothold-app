@@ -1,4 +1,5 @@
 #include "foothold/ame2_ort.hpp"
+#include "foothold/ame2_receiver.hpp"
 #include "foothold/app_socket.hpp"
 #include "foothold/depth_receiver.hpp"
 #include "foothold/depth_sampler.hpp"
@@ -34,7 +35,7 @@ volatile std::sig_atomic_t interrupted = 0;
 void request_stop(int) { interrupted = 1; }
 
 struct Config {
-    std::filesystem::path bundle, trace, depth_socket, debug_est, status_log, ame2,
+    std::filesystem::path bundle, trace, depth_socket, debug_est, status_log, ame2, ame2_socket,
         map_hold_file = "/tmp/foothold-map-hold";
     std::optional<DepthLink> assume_link;
     std::string nic, factory_mode = "mcf";
@@ -51,7 +52,7 @@ const char* usage = "foothold_start --folder BUNDLE [--nic NIC | --benchmark] "
     "[--mode off|reconstruction|auto] [--map-hold-file PATH] [--assume-depth-link usb3|usb2|none] [--debug-est DIR] [--depth-socket PATH] [--seconds N] [--status N] [--status-log FILE] [--trace-dir DIR] "
     "[--cpu-range FIRST-LAST | --control-cpus CPUSET --sensing-cpus CPUSET --io-cpus CPUSET] "
     "[--rt-priority N] [--sensing-rt-priority N] [--mlock] [--fwd-max N] [--lateral-min 0-0.15] "
-    "[--stand-only] [--stop-mode sit] [--app-port PORT] [--ame2 DIR [--ame2-benchmark]] [--live --armed-by-remote]";
+    "[--stand-only] [--stop-mode sit] [--app-port PORT] [--ame2 DIR [--ame2-benchmark] [--ame2-socket PATH]] [--live --armed-by-remote]";
 
 double number(std::string_view value) {
     std::size_t end = 0;
@@ -89,6 +90,7 @@ Config parse(int argc, char** argv) {
         else if (option == "--debug-est") config.debug_est = value();
         else if (option == "--ame2") config.ame2 = value();
         else if (option == "--ame2-benchmark") config.ame2_benchmark = true;
+        else if (option == "--ame2-socket") config.ame2_socket = value();
         else if (option == "--trace-dir") config.trace = value();
         else if (option == "--depth-socket") config.depth_socket = value();
         else if (option == "--nic") config.nic = value();
@@ -156,6 +158,8 @@ Config parse(int argc, char** argv) {
         throw std::invalid_argument("--assume-depth-link is for --benchmark only");
     if (config.ame2_benchmark && (!config.benchmark || config.ame2.empty()))
         throw std::invalid_argument("--ame2-benchmark requires --benchmark and --ame2");
+    if (!config.ame2_socket.empty() && config.ame2.empty())
+        throw std::invalid_argument("--ame2-socket requires --ame2");
     if (config.benchmark && config.runner.stand_only)
         throw std::invalid_argument("benchmark requires policy inference");
     if (config.runner.live) {
@@ -270,9 +274,9 @@ private:
     std::thread worker_;
 };
 
-// AME-2 perception. Benchmark only: flat ground 0.27 m below a body standing still at the origin,
-// one map frame per 100 ms. A live source (L2 + D435i points with an odometry pose) does not exist
-// yet, so live START+DOWN is refused with no_map_source.
+// AME-2 perception. Benchmark without --ame2-socket: flat ground 0.27 m below a body standing still at
+// the origin, one map frame per 100 ms. Live: --ame2-socket (ame2_bridge.py, Ame2Receiver); without it
+// live START+DOWN is refused with no_map_source.
 class SyntheticAme2 {
 public:
     SyntheticAme2() {
@@ -306,10 +310,11 @@ Tick::duration interval(double seconds) {
 
 template<class DepthRead, class Read, class Writes>
 int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace,
-        DepthRead read_depth, Read read, Writes writes, ModeExecutor* modes = nullptr, Ame2Executor* ame2 = nullptr) {
+        DepthRead read_depth, Read read, Writes writes, ModeExecutor* modes = nullptr, Ame2Executor* ame2 = nullptr,
+        Ame2Receiver* ame2_source = nullptr) {
     Runner runner(robot, policy, trace, config.runner, modes, ame2);
     std::optional<SyntheticAme2> synthetic_ame2;
-    if (ame2 && config.benchmark) synthetic_ame2.emplace();
+    if (ame2 && config.benchmark && !ame2_source) synthetic_ame2.emplace();
     std::cout << "{\"lateral_min\":" << config.runner.lateral_min << "}\n";   // start record (21:25)
     std::optional<LinkWatch> link_watch;
     if (config.runner.auto_map) link_watch.emplace(config.assume_link, config.map_hold_file);
@@ -356,11 +361,15 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         if (stamp != Tick{}) depth_newest = stamp;
         if (link_watch) runner.depth_status(depth_newest, link_watch->link(), link_watch->hold());
         const bool shutdown = interrupted || now >= end || control_failure;
+        const Ame2Input* ame2_in = ame2_source      ? ame2_source->latest(now)
+                                   : synthetic_ame2 ? synthetic_ame2->update(now, state)
+                                                    : nullptr;
         if (config.benchmark) {
             // Only simulate the local arming input. Dry-run never opens write clients.
             state.remote = {};
             if (!benchmark_armed && state.stamp != Tick{} && now - state.stamp <= 50ms && !shutdown &&
-                (config.runner.map != MapMode::reconstruction || depth)) {
+                (config.runner.map != MapMode::reconstruction || depth) &&
+                (!ame2_source || (ame2_in->frame && ame2_in->pose_stamp != Tick{}))) {   // wait for the bridge
                 state.remote.keys = (config.ame2_benchmark ? 1 << 14 : 1 << 12) | (1 << 2);   // START+DOWN / UP
                 benchmark_armed = true;
             }
@@ -371,7 +380,7 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         }
         if (previous_tick) control_period.mark(now - *previous_tick);
         previous_tick = now;
-        runner.ame2_input(synthetic_ame2 ? synthetic_ame2->update(now, state) : nullptr);
+        runner.ame2_input(ame2_in);
         const auto steps = runner.policy_steps();
         const auto phase_before = runner.phase();
         const auto move_before = runner.move();
@@ -486,6 +495,9 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("live AME-2 inference real-time setup failed");
         }
         Ame2Executor* ame2 = ame2_worker ? &*ame2_worker : nullptr;
+        std::optional<Ame2Receiver> ame2_source;
+        if (!config.ame2_socket.empty()) ame2_source.emplace(config.ame2_socket);
+        Ame2Receiver* source = ame2_source ? &*ame2_source : nullptr;
         std::cout << "{\"policy_sched_fifo\":" << (worker.realtime() ? "true" : "false") << "}\n";
         if (config.runner.live && !worker.realtime())
             throw std::runtime_error("live inference real-time setup failed");
@@ -508,7 +520,7 @@ int main(int argc, char** argv) {
             if (config.runner.live) modes.emplace(robot);
             start_control();
             return run(config, robot, worker, trace, read_depth, [&](Tick) { return robot.read(); },
-                       [&] { return robot.writes(); }, modes ? &*modes : nullptr, ame2);
+                       [&] { return robot.writes(); }, modes ? &*modes : nullptr, ame2, source);
 #else
             throw std::invalid_argument("binary was built without the Unitree SDK");
 #endif
@@ -521,7 +533,7 @@ int main(int argc, char** argv) {
                        state.stamp = now;
                        state.q = to_sdk(default_pose);
                        return state;
-                   }, [] { return 0; }, nullptr, ame2);
+                   }, [] { return 0; }, nullptr, ame2, source);
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';
         return 1;

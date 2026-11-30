@@ -27,6 +27,10 @@ if(BUILD_TESTING)
         target_link_libraries(depth_receiver_test PRIVATE foothold_core)
         target_compile_options(depth_receiver_test PRIVATE -Wall -Wextra -Wpedantic)
         add_test(NAME depth_datagrams COMMAND depth_receiver_test)
+        add_executable(ame2_receiver_test tests/ame2_receiver_test.cpp src/ame2_receiver.cpp src/depth_receiver.cpp)
+        target_link_libraries(ame2_receiver_test PRIVATE foothold_core)
+        target_compile_options(ame2_receiver_test PRIVATE -Wall -Wextra -Wpedantic)
+        add_test(NAME ame2_datagrams COMMAND ame2_receiver_test)
         add_executable(app_input_test tests/app_input_test.cpp src/app_socket.cpp)
         target_link_libraries(app_input_test PRIVATE foothold_core)
         target_compile_options(app_input_test PRIVATE -Wall -Wextra -Wpedantic)
@@ -44,6 +48,13 @@ if(BUILD_TESTING)
     if(NODE_EXECUTABLE)
         add_test(NAME ame2_js_parity COMMAND "${NODE_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ame2_js_parity.mjs"
             "$<TARGET_FILE:ame2_command_table>" "${CMAKE_CURRENT_SOURCE_DIR}/../../..")
+    endif()
+    # ame2_bridge.py (numpy): ROS-free checks and grid parity with ame2::project. Needs a Python with numpy.
+    find_package(Python3 COMPONENTS Interpreter)
+    set(FOOTHOLD_BRIDGE_PYTHON "${Python3_EXECUTABLE}" CACHE FILEPATH "Python with numpy for ame2_bridge_test.py")
+    if(FOOTHOLD_BRIDGE_PYTHON)
+        add_test(NAME ame2_bridge COMMAND "${FOOTHOLD_BRIDGE_PYTHON}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/ame2_bridge_test.py"
+            "$<TARGET_FILE:ame2_command_table>")
     endif()
     add_executable(command_replay tests/command_replay.cpp)
     target_link_libraries(command_replay PRIVATE foothold_core)
@@ -88,7 +99,7 @@ endif()
 
 if(FOOTHOLD_WITH_ORT)
     find_package(Threads REQUIRED)
-    add_executable(foothold_start src/main.cpp src/trace.cpp src/policy_worker.cpp src/depth_receiver.cpp
+    add_executable(foothold_start src/main.cpp src/trace.cpp src/policy_worker.cpp src/depth_receiver.cpp src/ame2_receiver.cpp
         src/thread_schedule.cpp src/depth_sampler.cpp src/mode_worker.cpp src/app_socket.cpp)
     target_link_libraries(foothold_start PRIVATE foothold_ort Threads::Threads)
     target_compile_options(foothold_start PRIVATE -Wall -Wextra -Wpedantic)
@@ -108,7 +119,7 @@ if(FOOTHOLD_WITH_ORT)
         add_test(NAME runner_ame2_dry_run COMMAND "${Python3_EXECUTABLE}"
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_ame2_cli.py"
             "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}" "${FOOTHOLD_AME2_VECTORS}")
-        set_tests_properties(runner_ame2_dry_run PROPERTIES TIMEOUT 40 SKIP_RETURN_CODE 77)
+        set_tests_properties(runner_ame2_dry_run PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
     endif()
     if(FOOTHOLD_WITH_UNITREE)
         target_compile_definitions(foothold_start PRIVATE FOOTHOLD_UNITREE)

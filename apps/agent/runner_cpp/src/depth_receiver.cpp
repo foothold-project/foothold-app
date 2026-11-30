@@ -22,27 +22,27 @@ struct Packet {
     Depth depths;
 };
 static_assert(sizeof(Packet) == 8 + 3600 * sizeof(float));
+}
 
-int bind_depth(const std::filesystem::path& path) {
+int bind_private_datagram(const std::filesystem::path& path) {
     const auto parent = path.parent_path();
     struct stat info{};
     if (!path.is_absolute() || lstat(parent.c_str(), &info) != 0 ||
         !S_ISDIR(info.st_mode) || info.st_uid != geteuid() || (info.st_mode & 077) != 0)
-        throw std::invalid_argument("depth socket needs an absolute path in a private, owned directory");
+        throw std::invalid_argument("datagram socket needs an absolute path in a private, owned directory");
     sockaddr_un local{};
     local.sun_family = AF_UNIX;
     if (path.native().size() >= sizeof(local.sun_path))
-        throw std::invalid_argument("depth socket path is too long");
+        throw std::invalid_argument("datagram socket path is too long");
     std::memcpy(local.sun_path, path.c_str(), path.native().size() + 1);
     const int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-    if (fd == -1) throw std::system_error(errno, std::generic_category(), "depth socket");
+    if (fd == -1) throw std::system_error(errno, std::generic_category(), "datagram socket");
     if (::bind(fd, reinterpret_cast<const sockaddr*>(&local), sizeof(local)) != 0) {
         const int error = errno;
         close(fd);
-        throw std::system_error(error, std::generic_category(), "bind depth socket");
+        throw std::system_error(error, std::generic_category(), "bind datagram socket");
     }
     return fd;
-}
 }
 
 namespace {
@@ -70,7 +70,7 @@ DepthLink read_depth_link(const std::filesystem::path& usb_devices) {
     return DepthLink::none;
 }
 
-DepthReceiver::DepthReceiver(std::filesystem::path path) : path_(std::move(path)), fd_(bind_depth(path_)) {}
+DepthReceiver::DepthReceiver(std::filesystem::path path) : path_(std::move(path)), fd_(bind_private_datagram(path_)) {}
 DepthReceiver::~DepthReceiver() {
     close(fd_);
     unlink(path_.c_str());

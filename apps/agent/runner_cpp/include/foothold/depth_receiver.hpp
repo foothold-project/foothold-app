@@ -8,6 +8,9 @@ namespace foothold {
 
 inline constexpr auto depth_freshness = std::chrono::milliseconds(250);
 
+// A non-blocking Unix datagram socket bound at `path` (absolute, in a 0700 directory owned by this user).
+int bind_private_datagram(const std::filesystem::path& path);
+
 // One datagram: CLOCK_MONOTONIC nanoseconds (u64), followed by 3600 float32s.
 // The socket directory is private to the runner's Unix user.
 // RealSense (Intel 8086: D435i 0b3a · D435 0b07 · D455 0b5c) link speed from sysfs. No device: none.
