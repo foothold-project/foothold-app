@@ -8,6 +8,7 @@
 seq 는 CLOCK_MONOTONIC ns (같은 기기라 실행기가 0.5 초 넘은 묶음을 버린다).
 """
 import json
+import math
 import os
 import socket
 import stat
@@ -90,6 +91,14 @@ class RunnerLink:
             self._send(dict(vx=float(velocity[0]), vy=float(velocity[1]), wz=float(velocity[2])))
         except OSError:
             pass
+
+    def goal(self, x, y, yaw):
+        """AME-2 찍은 목표 (약속 판 1.1): {t: goal, x, y, yaw} (odom m · rad). 실행기 C++ 에 아직 받는 칸이 없어 에이전트는
+        부르지 않는다 (go2_direct.goal: UNSUPPORTED). 모양만 정해 FakeRunner 시험으로 묶어 둔다. 소켓 오류는 OSError."""
+        values = (float(x), float(y), float(yaw))
+        if not all(math.isfinite(v) for v in values) or max(abs(values[0]), abs(values[1])) > 10000 or abs(values[2]) > 2 * math.pi:
+            raise ValueError('goal outside odom range')
+        return self._send(dict(t='goal', x=values[0], y=values[1], yaw=values[2]))
 
     def stop(self, on, stop_id):
         """앱 STOP 묶음 {stop: 1, id} (리모컨 막대보다 앞섬) · 해제 {stop: 0, id}. 실패는 velocity 처럼 삼킨다.
