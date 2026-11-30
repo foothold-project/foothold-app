@@ -180,6 +180,21 @@ def test_posture_stand_up_while_sink_latched_sends_nothing(tmp_path, monkeypatch
     assert not any(k['key'] == 'START+UP' for k in runner.keys)
 
 
+def test_posture_lie_down_while_latched_is_rejected(tmp_path, monkeypatch, runner):
+    # mai 12/01 01:33: 잠긴 START 에서는 엎드리기 (StandDown) 도 예외 없이 거절한다. 리모컨이 늘 먼저다.
+    for operator_stop in (False, True):
+        rig_dir = tmp_path / str(operator_stop)
+        rig_dir.mkdir()
+        _, (_, sink, _, _, _, _, _, frame) = start_rig(rig_dir, monkeypatch, runner.port)
+        sink._operator_stop = operator_stop
+        assert sink.latched or operator_stop
+        frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
+        assert sink.posture_result['status'] == 'REJECTED'
+        assert sink.posture_result['code'] in ('LATCHED', 'RUNNER_IGNORED_STOPPED')
+        sink.drain(); runner.serve(wait=False)
+        assert not any(k['key'] == LOWLEVEL['StandDown'] for k in runner.keys)
+
+
 def test_posture_result_log_line_start(tmp_path, monkeypatch, runner, caplog):
     _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     with caplog.at_level('WARNING', logger='foothold_agent.go2_direct.sink'):
