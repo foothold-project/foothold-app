@@ -148,13 +148,15 @@ class GatedRig:
         self.cmd_seq = getattr(self, 'cmd_seq', 0) + 1
         self.frame('cmd', lease_id='fake-lease', seq=self.cmd_seq, axes=[vx, 0., 0.])
 
-    def up(self, lease='fake-lease'):
+    def up(self, lease='fake-lease', *, before_lease=None):
         self.client._emit(self.session.connect())
         self.feed()
         self.frame('field_approval', expires_at=self.clock()+600)
         self.gate.activate(None, connect=lambda *_: (FakeSport(), FakeSport()),
                            sink_factory=lambda *a, **kw: OfflineSink(*a, now=self.clock, **kw))
         self.feed()
+        if before_lease is not None:
+            before_lease()
         self.frame('lease', lease_id=lease, holder_type='USER')
         self.feed()
 
@@ -285,10 +287,63 @@ def test_reconnect_unlock_goes_through_identity_gate_like_server_unlock():
 
 
 def test_server_frame_cannot_claim_local_reconnect_marker():
+    # 서버가 보낸 unlock 에 내부 표지가 붙어 와도 지워져, 신원 관문 뒤에도 보통 서버 unlock (거절 사유 보고) 이다
     from foothold_agent.link.session import LOCAL_RECONNECT
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    requested = []
+    session.identity_gate = NS(request=lambda f, s: requested.append(dict(f)))
     frame('stop', cause='user_stop')
     settle(now, sink, measured, steps=2)
     frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen+5, **{LOCAL_RECONNECT: True})
+    assert requested and LOCAL_RECONNECT not in requested[-1]
+    client._emit(session.unlock_verified(requested[-1]))
     assert session.unlock_refused is not None and session.unlock_refused['reason'] == 'GENERATION_MISMATCH'
     assert sink.latched and session.core.latch and session.operator_stop
+
+
+# 끊긴 뒤 5 초 안에 앱 STOP 이 아닌 잠금 (넘어짐 · 기울기 · 상태 끊김 = feedback_lost, SDK 멈춤) 이 끼면
+# 같은 조종권자 · 같은 lease 로 다시 붙어도 잠긴 채다 (검토 C2). Core.reconnect_watch 를 지우는 줄이 없으면 실패한다.
+def test_feedback_lost_inside_window_stays_latched():
+    now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    client._emit(session.disconnect())
+    now.value += .5
+    client._emit(session.connect())
+    client._emit(session.feedback_lost())   # 넘어짐 · 기울기 · 상태 끊김 (feedback.healthy() 거짓) 과 같은 길
+    frame('lease', lease_id='fake-lease', holder_type='USER')
+    settle(now, sink, measured, steps=40)   # 새 실측은 다시 신선하게 들어온다
+    assert sink.latched and session.core.latch
+    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+
+
+def test_feedback_lost_before_reconnect_stays_latched():
+    now, sink, normal, emergency, session, client, measured, frame = server_moving()
+    client._emit(session.disconnect())
+    client._emit(session.feedback_lost())   # 끊긴 사이 상태 이상
+    _reconnect_and_check_still_latched(now, sink, session, client, measured, frame, gap=.5)
+
+
+def test_gated_feedback_lost_inside_window_stays_latched(monkeypatch):
+    rig = GatedRig(monkeypatch)
+    rig.link_lost()
+    rig.clock.value += .5
+    rig.up(before_lease=lambda: rig.client._emit(rig.session.feedback_lost()))
+    rig.run(20)
+    assert rig.gate.active.sink.latched and rig.session.core.latch
+
+
+def test_gated_sdk_stall_on_new_output_inside_window_stays_latched(monkeypatch):
+    rig = GatedRig(monkeypatch)
+    rig.client._emit(rig.session.disconnect())
+    rig.clock.value += .5
+    def stall():
+        rig.client._emit(rig.session.tick())   # 세션이 새 출력을 한 번 본 뒤
+        sink = rig.gate.active.sink
+        # 조종권이 오기 전 (조용히) 이라 watchdog 이 안 돈다. SDK 멈춤 · 출력 고장이 하는 일 (_stall · _fail 의
+        # 순번 올림) 만 같은 sink 에 그대로 한다.
+        with sink._lock:
+            sink._stall_sequence += 1
+        rig.client._emit(rig.session.tick())
+        assert rig.session._output_stall_locked
+    rig.up(before_lease=stall)
+    rig.run(20)
+    assert rig.gate.active.sink.latched and rig.session.core.latch
