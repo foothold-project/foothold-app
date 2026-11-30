@@ -10,7 +10,6 @@ export const EN: Record<string, string> = {
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
   '아직 층이 있는 건물이 없습니다.': 'No buildings with registered floors yet.',
   '등록한 층에서 지도를 추가하세요': 'Add a map to the registered floor',
-  '로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다.': 'Scan the site with a robot or upload a map file.',
   '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.': 'Site and floor saved. Scan the floor or upload a map file.',
   '3D 지도를 저장했습니다.': '3D map saved.',
 
@@ -1023,7 +1022,7 @@ export const EN: Record<string, string> = {
   '이 3D 지도를 둘 현장 이름과 층을 정하세요.': 'Name the site and floor for this 3D map.',
   '지하 1층은 -1을 입력하세요. 층은 등록한 뒤 관리에서 더 넣습니다.': 'Enter -1 for basement 1. Add more floors in Manage after registering.',
   '등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.': 'After registering, the site appears in the list on the left like this.',
-  '다음: 지도 스캔 또는 파일 올리기': 'Next: scan a map or upload a file', '등록 미리 보기': 'Registration preview',
+  '등록 미리 보기': 'Registration preview',
   '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.': 'Could not confirm the registration. Check the site in the Manage list.',
   '지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.': 'Pick the floor to upload the map to. Register a new site with «Add» on the map tab.',
   '올리면 새 버전이 됩니다': 'Uploading makes a new version',
