@@ -1,0 +1,28 @@
+<?xml version='1.0' encoding='utf-8'?>
+<sdf version="1.9">
+  <world name="sim_empty">
+    <model name="sim_empty">
+      <static>true</static>
+      <link name="ground">
+        <pose>0.000 0.000 -0.100 0.000 0.000 0.000</pose>
+        <collision name="c">
+          <geometry>
+            <box>
+              <size>20.000 20.000 0.200</size>
+            </box>
+          </geometry>
+        </collision>
+        <visual name="v">
+          <geometry>
+            <box>
+              <size>20.000 20.000 0.200</size>
+            </box>
+          </geometry>
+          <material>
+            <diffuse>0.62 0.64 0.66 1</diffuse>
+          </material>
+        </visual>
+      </link>
+    </model>
+  </world>
+</sdf>
