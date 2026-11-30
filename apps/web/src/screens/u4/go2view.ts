@@ -336,8 +336,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       const l = api.tags.size > 1 && at.x < mid; el.toggleAttribute('data-side-l', l); put.push({ el, y: at.y, l });
     });
     for (const l of [true, false]) {
-      let last = -Infinity;
-      put.filter((p) => p.l === l).sort((a, b) => a.y - b.y).forEach((p) => { const dy = Math.max(0, last + TAG_GAP - p.y); p.el.style.setProperty('--dy', `${dy.toFixed(1)}px`); p.el.style.setProperty('--dyk', ((40 + dy) / 40).toFixed(3)); last = p.y + dy; });
+      const side = put.filter((p) => p.l === l), dys = tagLift(side.map((p) => p.y), TAG_GAP);
+      side.forEach((p, i) => { p.el.style.setProperty('--dy', `${dys[i].toFixed(1)}px`); p.el.style.setProperty('--dyk', ((40 + dys[i]) / 40).toFixed(3)); });
     }
   }
   let seen = false, camAng = STAGE_ANG.front; const look = new THREE.Vector3(0, CHASE.look, 0);
@@ -409,4 +409,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     r.dispose(); r.forceContextLoss();
   };
   return api;
+}
+
+/** 같은 쪽 라벨 위로 비킬 거리(W67 · 팀장 12:58 겹침 없음): 아래 라벨부터 그대로 두고, 위 라벨은 바로 아래 라벨보다 gap 이상 위로. 넣은 차례대로 돌려줌 */
+export function tagLift(ys: number[], gap: number): number[] {
+  const out = ys.map(() => 0); let last = Infinity;
+  ys.map((y, i) => [y, i] as const).sort((a, b) => b[0] - a[0]).forEach(([y, i]) => { out[i] = Math.max(0, y - (last - gap)); last = y - out[i]; });
+  return out;
 }

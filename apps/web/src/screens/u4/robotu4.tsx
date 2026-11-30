@@ -499,6 +499,8 @@ export const KEY_REARM_MS = KEY_SHOW_MS;
 export function useKeyShow(mine: boolean, zoom: boolean): [boolean, () => void] {
   const [on, setOn] = useState(false), t = useRef(0), was = useRef({ mine, zoom }), off = useRef(-Infinity);
   const show = useCallback(() => { setOn(true); clearTimeout(t.current); t.current = window.setTimeout(() => setOn(false), KEY_SHOW_MS); }, []);
+  const [pz, setPz] = useState(zoom);
+  if (pz !== zoom) { setPz(zoom); if (zoom && !on && !reducedMotion()) setOn(true); }   // 큰 보기 첫 그림부터 다 보임(한 줄 꼴이 한 번 번쩍이고 펼쳐지지 않게) · 3 초 시계는 아래 효과
   useEffect(() => {
     const p = was.current, now = performance.now(); was.current = { mine, zoom };
     if (!mine && p.mine) off.current = now;

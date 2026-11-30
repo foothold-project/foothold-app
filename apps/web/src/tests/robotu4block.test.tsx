@@ -160,6 +160,7 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     expect(u4css).not.toContain('.u4 .ctl .keys[data-u4-keys-hide]:not(.haswhy){opacity:0}');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}');
+    expect(u4css).toContain('.u4 .vslot .vwhy{position:relative;');   // W67: 까닭 줄이 .g 의 absolute 로 꺼진 재개를 덮지 않게(촬영에서 찾음)
     expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });
