@@ -200,3 +200,26 @@ def test_going_back_while_returning_is_refused(r):
     r.cmd(r.peer, 0)
     answer = resume(r, resume_from=0)
     assert not answer['ok'] and revisited(r) == []
+
+
+def test_going_back_after_a_photo_at_the_current_point_is_refused(r):
+    """reviewer O3 (20:58): 지금 지점의 단계가 이미 시작됐고 (사진을 찍었을 수 있음) 그 지점에 사진 단계가 있으면,
+    앞 지점으로 되돌아가기는 RESUME_REJECTED. 되돌아가면 지금 지점을 다시 지나며 같은 (실행 · 지점 · 단계) 사진을
+    또 올리고 서버가 거절해 임무가 실패한다. 앞 지점 (1) 에는 사진이 없다."""
+    back_at_two(r)
+    r.runs.current['plan']['segments'][0]['goals'][2]['mission_steps'] = [{'action': 'PHOTO'}]
+    r.runs.execution = {'phase': 'STEPS'}  # 지금 지점 (2) 의 단계가 시작된 채로 멈춤 (사진 찍은 뒤)
+    r.cmd(r.peer, 0)
+    goals = len(r.actions.goals)
+    answer = resume(r, resume_from=1)
+    assert not answer['ok'] and answer['error']['code'] == 'RESUME_REJECTED'
+    assert r.runs.snapshot()['status'] == 'PAUSED' and len(r.actions.goals) == goals and revisited(r) == []
+
+
+def test_going_back_before_the_current_photo_ran_is_allowed(r):
+    """같은 지점이어도 단계가 아직 시작되지 않았으면 (사진 없음) 되돌아갈 수 있다: 다시 지날 때 처음 찍는다."""
+    back_at_two(r)
+    r.runs.current['plan']['segments'][0]['goals'][2]['mission_steps'] = [{'action': 'PHOTO'}]
+    assert r.runs.execution is None
+    go(r, resume_from=1)
+    assert r.runs.snapshot()['step'] == 1 and [e['idx'] for e in revisited(r)] == [1]

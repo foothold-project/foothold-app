@@ -42,3 +42,17 @@ def test_pair_qr_works_even_while_someone_drives(h):
     a = actor(h)
     assert run(h, a.execute(PAIR)) == 'qr_wait'
     assert h.hub.owner is peer  # 그 사람은 계속 조종한다
+
+
+def test_reply_does_not_promise_a_camera_read(h):
+    """reviewer U4 (20:58): 돌고 있는 에이전트에는 QR 을 읽는 곳이 없다. 답 문구 · 소리가 읽기나 성공을 약속하지 않는다.
+    대기만 켰다고 말하고 앱의 로봇 추가 화면으로 보낸다. 소리는 done 이 아니라 refused (할 수 없는 일을 들었을 때와 같음)."""
+    from foothold_agent.voice.runner import REPLY
+    text = A.OUTCOME_KO['qr_wait']
+    assert not any(word in text for word in ('보여 주세요', '보여주세요', '읽습니다', '읽어요', '읽을게'))
+    assert '아직 없' in text and '앱' in text and '로봇 추가' in text
+    assert REPLY['qr_wait'] != 'done'
+    a = actor(h)
+    run(h, a.execute(PAIR))
+    reason = voice_events(h)[-1]['reason']
+    assert '카메라에' not in reason and '아직 없' in reason

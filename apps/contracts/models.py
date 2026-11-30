@@ -385,6 +385,7 @@ class StopRequest(Contract):
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
 # pair_qr (QR 등록, 팀장 18:59 · OWNER-1859): 몸에 닿는 칸 없음. 로봇 마이크로 들으면 에이전트가 QR 읽기 대기를 켠다
 #   (AgentState.qr_wait). 앱 마이크 /voice 로 들으면 결과만 돌려준다 (로봇에 보내는 길 없음).
+#   대기만 켠다: 돌고 있는 에이전트에는 QR 을 읽는 곳이 아직 없다 (reviewer 20:58). 답 소리는 refused, 문구는 앱의 로봇 추가 화면으로 보낸다.
 VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
                        'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
@@ -1618,7 +1619,8 @@ class StartMapState(Contract):
 
 
 class PairingQrWait(Contract):
-    """음성 「QR 등록」 (OWNER-1859): 로봇이 QR 읽기를 기다리는 중. left_s 는 남은 초 (끝나면 칸이 null)."""
+    """음성 「QR 등록」 (OWNER-1859): QR 등록 대기를 켠 상태. left_s 는 남은 초 (끝나면 칸이 null).
+    로봇이 QR 을 실제로 읽는 길은 아직 없다: 화면은 읽기를 약속하지 말고 로봇 추가 화면으로 보낸다."""
     state: Literal['WAITING']
     left_s: float = Field(ge=0, le=600)
 
