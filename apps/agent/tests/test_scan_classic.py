@@ -7,6 +7,7 @@
 """
 from test_go2_gait import rig, gait, result
 
+SID2, CID2 = '44444444-4444-4444-8444-444444444444', '55555555-5555-4555-8555-555555555555'
 SID, FID, CID = ('11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222',
                  '33333333-3333-4333-8333-333333333333')
 
@@ -24,7 +25,10 @@ class Mapping:
     def __init__(self, calls):
         self.calls, self.frames, self.onboard = calls, [], Onboard()
 
-    def command(self, frame):
+    def command(self, frame, refuse=None):
+        if refuse is not None:   # 지도 길은 녹화 · Point-LIO 없이 이 까닭으로 세션을 닫게 한다
+            self.frames.append(('refuse', frame['session_id'], refuse[0]))
+            return
         self.frames.append((frame['op'], len(self.calls)))
         if frame['op'] == 'start':
             self.onboard.live = True
@@ -32,9 +36,9 @@ class Mapping:
             self.onboard.live = False
 
 
-def slam(frame, op, **extra):
-    frame('slam', op=op, session_id=SID, floor_id=FID, source='point_lio', pipeline='point_lio+glim',
-          final_source='glim', command_id=CID, requested_at='2026-12-01T03:10:00Z', revision=1, **extra)
+def slam(frame, op, sid=SID, cid=CID, **extra):
+    frame('slam', op=op, session_id=sid, floor_id=FID, source='point_lio', pipeline='point_lio+glim',
+          final_source='glim', command_id=cid, requested_at='2026-12-01T03:10:00Z', revision=1, **extra)
 
 
 def scan_rig():
@@ -73,15 +77,44 @@ def test_scan_start_classic_needs_no_lease():
     assert session.mapping.frames == [('start', 1)]
 
 
-def test_scan_start_keeps_latch_gate_and_still_starts_scan():
-    (_, sink, _, _, session, _, _, frame), calls = scan_rig()
+def test_latched_scan_start_records_nothing_then_unlock_and_press_again():
+    # mai 12/01 03:19: 잠금 관문은 그대로. 잠금으로 Classic 이 거절되면 스캔을 시작하지 않는다 (녹화 · Point-LIO 없음)
+    r, calls = scan_rig()
+    _, sink, _, _, session, _, _, frame = r
     frame('stop')
     sink.drain()
     slam(frame, 'start', gait='classic')
     sink.drain(); frame('ping')
     assert calls == []
     assert result(sink) == ('REJECTED', 'GAIT_LATCHED')
-    assert session.mapping.frames == [('start', 0)]   # 바꾸지 못해도 스캔은 시작한다
+    assert session.mapping.frames == [('refuse', SID, 'SCAN_LATCHED')]
+    assert not session.scanning()
+    # 풀고 다시 누름 (서버는 새 세션) -> Classic 뒤 녹화
+    _, _, _, _, _, _, measured, _ = r
+    sink.check_watchdog(); measured()
+    frame('unlock', lease_id='fake-lease', stop_gen=session.core.stop_gen)
+    measured(); sink.drain(); measured()
+    frame('cmd', lease_id='fake-lease', seq=session.last_seq+1, axes=[0, 0, 0])   # 풀기 뒤 손 뗌 한 번 (화면 조종과 같은 관문)
+    sink.drain(); measured()
+    assert not session.core.latch and not sink.latched and not sink.movement_reason()
+    slam(frame, 'start', sid=SID2, cid=CID2, gait='classic')
+    assert session.mapping.frames[-1][0] == 'refuse'   # 아직 바꾸는 중
+    sink.drain(); sink.drain(); frame('ping')
+    assert calls == [True]
+    assert session.mapping.frames[-1] == ('start', 1)
+
+
+def test_already_classic_starts_recording_even_when_latched_without_body_command():
+    (_, sink, normal, _, session, _, measured, frame), calls = scan_rig()
+    measured(0, error_code=2010)   # 순정 Classic (gait.py CLASSIC_STATE)
+    assert session._state()['gait']['gait'] == 'classic'
+    frame('stop')
+    sink.drain()
+    normal.calls.clear()
+    slam(frame, 'start', gait='classic')
+    assert session.mapping.frames == [('start', 0)]
+    sink.drain(); frame('ping')
+    assert calls == [] and sink.gait_result is None   # 걷기 요청 자체가 없다 (ClassicWalk · 실행기 키 없음)
 
 
 def test_scan_start_without_gait_field_is_forwarded_as_before():
@@ -89,7 +122,7 @@ def test_scan_start_without_gait_field_is_forwarded_as_before():
     slam(frame, 'start')   # 옛 서버: gait 칸 없음
     assert session.mapping.frames == [('start', 0)]
     sink.drain(); sink.drain()
-    assert calls == [] and sink.gait_result is None
+    assert calls == [] and sink.gait_result is None   # 걷기 요청 자체가 없다 (ClassicWalk · 실행기 키 없음)
 
 
 def test_gait_change_is_ignored_while_scanning_and_accepted_after():
@@ -133,3 +166,32 @@ def test_onboard_scanning_spans_start_pause_until_save_or_cancel(tmp_path):
             assert not rt.scanning()
         finally:
             rt.close(); rt.io.shutdown(wait=True)
+
+
+def test_onboard_refused_start_closes_without_recording(tmp_path):
+    # 잠금 거절: 지도 길은 세션을 FAILED · SCAN_LATCHED 로 보고만 하고 서비스 · 원본 녹화를 켜지 않는다
+    from test_slam_mapping import runtime, command
+    ran = []
+    rt = runtime(tmp_path, service_run=lambda action, name: ran.append((action, name)) or 0)
+    try:
+        start = command()
+        rt.command({**start, 'gait': 'classic', '_refuse': ('FAKE', '서버가 넣은 칸')})   # 서버 프레임의 _refuse 는 버린다
+        rt.step()
+        assert rt.core.error_code != 'FAKE'
+        second = command()
+        ran.clear()
+        rt.command(second, refuse=('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')); rt.step()
+        assert rt.core.session_id == second['session_id']
+        assert (rt.phase, rt.core.status, rt.core.error_code) == ('FAILED', 'FAILED', 'SCAN_LATCHED')
+        assert not [a for a in ran if a[0] == 'start']
+        assert rt.raw.state['session_id'] != second['session_id']
+        assert not rt.scanning()
+        body, _, _ = rt.report_body()
+        assert (body['status'], body['phase'], body['error_code'], body['reason']) == (
+            'FAILED', 'FAILED', 'SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
+        rt.finish_remote_report({'accepted': True, 'status': 'CANCELLED'}, second['session_id'])
+        third = command()
+        rt.command(third); rt.step()
+        assert rt.core.session_id == third['session_id'] and rt.scanning()
+    finally:
+        rt.close(); rt.io.shutdown(wait=True)

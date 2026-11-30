@@ -125,7 +125,8 @@ class OnboardRuntime(MappingRuntime):
         self.services.close()
         super().close()
 
-    def command(self, frame):
+    def command(self, frame, refuse=None):
+        """refuse=(code, reason): start 를 받되 녹화 · Point-LIO 없이 FAILED 로 보고만 한다 (DriveSession 의 SCAN_LATCHED)."""
         if self.stopping.is_set() or not self.enabled():
             return
         if frame.get('source') not in SOURCES:
@@ -146,6 +147,7 @@ class OnboardRuntime(MappingRuntime):
         except (KeyError, TypeError, ValueError, AttributeError):
             return
         frame['_received_monotonic'],frame['_received_utc']=self.now(),utc()
+        frame['_refuse']=refuse if frame['op']=='start' else None   # 서버 프레임의 같은 이름 칸은 덮어쓴다
         if (frame['op']=='cancel' and frame['session_id']==self.core.session_id
                 and frame['floor_id']==self.core.floor_id):
             self.services.stop()
@@ -189,7 +191,8 @@ class OnboardRuntime(MappingRuntime):
     def scanning(self):
         """스캔 중: start 를 받은 세션이 아직 save · cancel 전이다 (잠시 멈춤 포함). 이 동안 걸음 바꾸기는 무시한다."""
         return (self.core.session_id is not None and not self.remote_terminal and self.save_requested is None
-                and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED'))
+                and self.frozen is None and self.core.status not in ('SAVED', 'CANCELLED')
+                and self.core.error_code != 'SCAN_LATCHED')
 
     def local_recording_allowed(self):
         return (not self.stopping.is_set() and self.local_enabled()
@@ -291,7 +294,11 @@ class OnboardRuntime(MappingRuntime):
             self.input_wait_since=None
             self.paused=False
             self.phase,self.core.status='START_REQUESTED','STARTING'
-            if not self.live.configured:
+            if frame.get('_refuse'):
+                self.phase,self.core.status='FAILED','FAILED'
+                self.core.error_code,self.core.reason=frame['_refuse']
+                LOG.warning('SLAM start_refused session_id=%s code=%s',sid,frame['_refuse'][0])
+            elif not self.live.configured:
                 self.problem('MAPPING_FRAME_REQUIRED','Point-LIO 토픽과 지도 좌표 설정을 확인해 주세요.')
             else:
                 root=self.env.get('FH_MAPPING_GLIM_DUMP_ROOT','')

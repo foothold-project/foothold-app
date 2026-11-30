@@ -24,6 +24,8 @@ def axes(value, *, local=False):
 # 스캔 시작이 내는 Classic 바꾸기의 조종권 자리 (mai 12/01 03:06: 스캔 시작은 사람이 누른 것이라 조종권과 무관).
 # JSON 으로 만들 수 없는 객체라 화면 · 서버 프레임의 lease_id 가 이 값과 같을 수 없다.
 SCAN_START = object()
+# Classic 이 정지 잠금으로 거절되면 스캔을 시작하지 않는다 (mai 12/01 03:19). 지도 길이 이 까닭으로 세션을 닫게 보고한다.
+SCAN_LATCHED = ('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
 
 
 def project_velocity(vx, vy, wz):
@@ -39,7 +41,7 @@ class DriveSession(Session):
         self.run_result = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
         self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
-        self.scan_start = None  # Classic 바꾸기가 끝나기를 기다리는 slam start 프레임 (끝나면 지도 길로)
+        self.scan_start = None  # (slam start 프레임, Classic 바꾸기 request_id): 바꾸기가 끝나면 지도 길로
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
                          axes_validator=axes, velocity_projection=self._project, **kwargs)
         self.core.physical = True   # 실기: 측정 정지 1 s 로 정지 재발행을 멈춘다 (safety/core.py want_stop_pub · L5)
@@ -96,18 +98,26 @@ class DriveSession(Session):
         return self.scan_start is not None or bool(onboard is not None and onboard.scanning())
 
     def _forward_scan_start(self):
-        frame, self.scan_start = self.scan_start, None
-        if frame is not None:
+        held, self.scan_start = self.scan_start, None
+        if held is None:
+            return
+        frame, request_id = held
+        result = self.posture_sink.gait.result
+        if result is not None and result['request_id'] == request_id and result['code'] == 'GAIT_LATCHED':
+            self.mapping.command(frame, refuse=SCAN_LATCHED)   # 녹화 · Point-LIO 없이 세션만 닫는다
+        else:
             self.mapping.command(frame)
 
     def _scan_frame(self, frame):
         """slam 프레임. start 에 gait='classic' 이 있으면 (새 서버) Classic 바꾸기를 먼저 내고 끝난 뒤 지도 길에 넘긴다.
         바꾸기는 조종권 대신 SCAN_START 로 묻고, 정지 잠김 · 움직임 · 서 있음 관문은 화면 바꾸기와 같다.
-        거절돼도 스캔은 시작한다 (결과는 gait_result). 다른 slam 프레임은 기다리는 start 를 먼저 넘긴 뒤 넘긴다."""
+        정지 잠금 거절 (GAIT_LATCHED) 이면 스캔을 시작하지 않는다 (SCAN_LATCHED). 다른 거절 · 실패는 Classic 없이 시작한다
+        (결과는 gait_result). 이미 Classic 이면 바꾸기 없이 바로 넘긴다. 다른 slam 프레임은 기다리는 start 를 먼저 넘긴다."""
         self._forward_scan_start()
-        if frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None:
-            self.scan_start = {key: value for key, value in frame.items() if key != 'gait'}
+        if (frame.get('op') == 'start' and frame.get('gait') == 'classic' and self.posture_sink is not None
+                and self.posture_sink.gait.state()['gait'] != 'classic'):   # 이미 Classic 이면 몸 명령 없이 바로 녹화
             request_id = 'scan:' + str(frame.get('command_id') or frame.get('session_id'))[:120]
+            self.scan_start = ({key: value for key, value in frame.items() if key != 'gait'}, request_id)
             moving = self.core.intent != (0., 0., 0.) or self.core.out != (0., 0., 0.)
             if self.posture_sink.gait.request(request_id, 'classic', SCAN_START, moving=moving, latched=self.core.latch):
                 self.core.stop('gait requested')
