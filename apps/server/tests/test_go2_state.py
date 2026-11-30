@@ -114,3 +114,19 @@ def test_qr_wait_reaches_the_screen(client, seeded, rt):
                 frame['qr_wait'] = value
             ag.send_text(json.dumps(frame))
             receive(ws, 'state', predicate=lambda row: row.get('qr_wait') == value)
+
+
+def test_qr_wait_is_null_for_a_robot_without_a_live_link(client, seeded, rt):
+    """reviewer O12 (20:58): 연결이 닫히는 중 (closing) 이거나 끊긴 로봇의 qr_wait 는 null. 마지막으로 받은 대기를 남기지 않는다."""
+    rid = str(seeded['robots']['mine'])
+    with agent(client, seeded) as ag:
+        frame = state()
+        frame['qr_wait'] = {'state': 'WAITING', 'left_s': 120.0}
+        ag.send_text(json.dumps(frame))
+        deadline = time.monotonic() + 2
+        while rt.screen_state(rid).get('qr_wait') is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert rt.screen_state(rid).get('qr_wait') is not None
+        rt.agents[rid].closing = True
+        assert rt.screen_state(rid).get('qr_wait') is None
+    assert rt.screen_state(rid).get('qr_wait') is None
