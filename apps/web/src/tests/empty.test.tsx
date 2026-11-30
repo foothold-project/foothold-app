@@ -115,9 +115,9 @@ describe('지도 없음', () => {
     const r = empty('pick-floor');
     expect(r.title).toBe('지도 없음');
     // 옛 기대(W60 전): acts = ['지도 스캔', '3D 지도 올리기', '파일 올리기'] · 보조 [data-empty-act]
-    // W60(팀장 12:28 · 12:35): 같은 칸이 끌어 놓는 곳 · 그림 파일은 「그림 파일 올리기」
-    expect(r.acts).toEqual(['지도 스캔', '3D 지도 올리기', '그림 파일 올리기']);
-    expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-flow-pick-image]')!.className).toBe('btns');
+    // W60(팀장 12:28 · 13:04): 같은 칸이 끌어 놓는 곳 · 올리기 단추는 「지도 올리기」 하나(형식은 스스로 알아봄)
+    expect(r.acts).toEqual(['지도 스캔', '지도 올리기']);
+    expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-flow-pick]')!.className).toBe('btns');
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull();
     expect($('[data-empty="map"]')).toBeNull();
   });

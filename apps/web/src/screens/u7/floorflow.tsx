@@ -51,14 +51,15 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
   /** 내 담당 로봇이 정해지면 시안 u7_6 스캔 화면으로(실시간 · 위치 잃음 · 후처리) */ live?: () => void }) {
   const lang = useLang();
   const [step, setStep] = useState<FlowStep>(start ?? 'home');
-  const [pick, setPick] = useState<Picked | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [name, setName] = useState(''), [over, setOver] = useState(false);
+  const [pick, setPick] = useState<Picked | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [over, setOver] = useState(false);
   const [made, setMade] = useState<MapVersion | null>(null);
-  const cloudIn = useRef<HTMLInputElement>(null), imgIn = useRef<HTMLInputElement>(null), worker = useRef<Worker>();
+  const fileIn = useRef<HTMLInputElement>(null), worker = useRef<Worker>();
   useEffect(() => () => worker.current?.terminate(), []);
   const title = `${mapName(p.building.name, lang)} · ${mapName(p.floor.name, lang)}`;
   const real = (p.site as { purpose?: string }).purpose === 'REAL';
-  /** 끌어 놓은 · 고른 파일들을 가른다 */
+  /** 끌어 놓은 · 고른 파일들을 스스로 가르고(팀장 13:04: 형식 고르는 단계 없음) 다 모이면 바로 올린다. 그림 + 설정 중 하나만 오면 모자란 것을 한 줄로 */
   const take = async (files: File[]) => {
+    if (busy) return;
     setErr(''); setMade(null);
     const cloud = files.find((f) => /\.(pcd|ply)$/i.test(f.name));
     if (cloud) {
@@ -70,7 +71,8 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
       worker.current?.terminate(); worker.current = w; setBusy('파일을 읽는 중');
       const end = () => { w.terminate(); if (worker.current === w) worker.current = undefined; setBusy(''); };
       w.onmessage = ({ data }) => { end(); if (data.error) return setErr('점 지도를 읽을 수 없습니다. 압축하지 않은 PCD 나 XYZ 점만 있는 PLY 를 고르세요.');
-        setName(cloud.name.replace(/\.(pcd|ply)$/i, '').slice(0, 40)); setPick({ kind: 'cloud', cloud: { file: cloud, format, points: data.points, count: data.count } }); };
+        const x: Picked = { kind: 'cloud', cloud: { file: cloud, format, points: data.points, count: data.count } };
+        setPick(x); void send(x); };
       w.onerror = () => { end(); setErr('점 지도를 읽을 수 없습니다.'); };
       w.postMessage({ file: cloud, format });
       return;
@@ -85,91 +87,78 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
       else if (typeof URL.createObjectURL === 'function') { url = URL.createObjectURL(img); w = 0; h = 0; }   // 크기는 그린 뒤 onLoad 로
     }
     const res = yml ? Number(/^\s*resolution\s*:\s*([0-9.eE+-]+)/m.exec(await yml.text().catch(() => ''))?.[1]) || null : prev?.res ?? null;
-    setName((n) => n || '지도 파일 올림');
-    setPick({ kind: 'image', img, yml, url, w, h, res });
+    const x: Picked = { kind: 'image', img, yml, url, w, h, res };
+    setPick(x);
+    if (!img) return setErr(`${yml!.name} 만 받았습니다. 지도 그림(.png 나 .pgm)을 함께 놓으세요.`);
+    if (!yml) return setErr(`${img.name} 만 받았습니다. 설정 파일(.yaml)을 함께 놓으세요.`);
+    void send(x);
   };
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); take([...e.dataTransfer.files]); };
-  /** 새 판으로 올리기 — 서버가 바로 승인 판으로 받는다(10-27 결재 없음). PENDING 이면 승인 기다림으로 보인다 */
-  const send = async () => {
-    if (!pick || busy) return;
+  /** 새 판으로 올리기: 서버가 바로 승인 판으로 받는다(10-27 결재 없음). PENDING 이면 승인 기다림으로 보인다 */
+  const send = async (x: Picked) => {
     setErr('');
-    if (pick.kind === 'cloud') {
-      const why = reasonBad(name, '지도 이름'); if (why) return setErr(why);
+    if (x.kind === 'cloud') {
       setBusy('올리는 중');
       try {
-        const r = await api.voxelUpload(p.floor.id, pick.cloud.file, { name: name.trim(), format: pick.cloud.format, base: now?.id ?? null }, cancel);
+        const r = await api.voxelUpload(p.floor.id, x.cloud.file, { name: x.cloud.file.name.replace(/\.(pcd|ply)$/i, '').slice(0, 40) || '3D 지도', format: x.cloud.format, base: now?.id ?? null }, cancel);
         if (!r?.map?.id) throw new ApiFail(0, 'BAD_BODY', '올린 결과를 확인하지 못했습니다. 버전 기록을 확인하세요.');
-        setMade(r.map); setPick(null);
+        setMade(r.map);
       } catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setErr(f.status === 409 ? (f.message || '이 층 지도가 그사이 바뀌었습니다. 다시 고르세요.') : f.message); }
       finally { setBusy(''); }
       return;
     }
-    const type = pick.img && imageType(pick.img);
-    if (!pick.img || !pick.yml) return setErr('그림(.png · .pgm)과 설정(.yaml)을 둘 다 놓으세요.');
+    const type = x.img && imageType(x.img);
+    if (!x.img || !x.yml) return;
     if (!type) return setErr('그림은 .png 나 .pgm 이어야 합니다.');
-    const why = reasonBad(name, '메모'); if (why) return setErr(why);
     let at = 0;
     try {
       setBusy('그림 올리는 중');
-      const a = await api.upload(pick.img, type, undefined, cancel).then(shape(isUpload));
+      const a = await api.upload(x.img, type, undefined, cancel).then(shape(isUpload));
       at = 1; setBusy('설정 올리는 중');
-      const b = await api.upload(pick.yml, 'text/yaml', a.upload_id, cancel).then(shape(isUpload));
+      const b = await api.upload(x.yml, 'text/yaml', a.upload_id, cancel).then(shape(isUpload));
       at = 2; setBusy('저장하는 중');
       const k: MapFeatures | null = now?.features ?? null;
       const features: MapFeatures = k ? { zones: k.zones, waypoints: k.waypoints, connectors: k.connectors, edits: [] } : { zones: [], waypoints: [], connectors: [], edits: [] };
-      const v = await api.saveVersion(p.floor.id, { base_version_id: now?.id ?? null, image: b.upload_id, features, reason: name.trim() }, cancel).then(shape(isVersion));
-      setMade(v); setPick(null);
+      const v = await api.saveVersion(p.floor.id, { base_version_id: now?.id ?? null, image: b.upload_id, features, reason: '지도 파일 올림' }, cancel).then(shape(isVersion));
+      setMade(v);
     } catch (e) {
       const f = e as ApiFail;
       if (f.code === 'CANCELED') return;
       setErr(at === 2 && f.status === 0 ? '저장 답을 받지 못했습니다. 저장됐을 수 있으니 버전 기록을 먼저 확인하세요.' : upFail(f, at));
     } finally { setBusy(''); }
   };
-  const inputs = <>
-    <input ref={cloudIn} type="file" accept=".pcd,.ply" className="u7-hide" tabIndex={-1} aria-label="3D 지도 파일" data-flow-cloud-input onChange={(e) => { take([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
-    <input ref={imgIn} type="file" accept=".png,.pgm,.yaml,.yml" multiple className="u7-hide" tabIndex={-1} aria-label="그림과 설정 파일" data-flow-image-input onChange={(e) => { take([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
-  </>;
+  const input = <input ref={fileIn} type="file" accept=".pcd,.ply,.png,.pgm,.yaml,.yml" multiple className="u7-hide" tabIndex={-1} aria-label="지도 파일" data-flow-input onChange={(e) => { take([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />;
   const head = <header className="u7-flow-head"><h2 className="ttl" translate="no" data-prev-title>{title}</h2>
-    {addFloor && !busy && !pick && <button type="button" className="btns" data-floor-add onClick={addFloor}>층 추가</button>}
+    {addFloor && !busy && !made && <button type="button" className="btns" data-floor-add onClick={addFloor}>층 추가</button>}
     {close && !busy && <button type="button" className="btns" data-flow-close onClick={close}>닫기</button>}</header>;
   if (step === 'scan') return <div className="u7-flow" data-flow="scan">{head}
     <ScanPick p={p} user={user} robots={robots} admin={admin} cancel={cancel} live={live} made={(id, text) => done(id, text)} back={() => setStep('home')} /></div>;
-  // 올린 뒤: 결과 한 줄 + 지도 열기(나무 · 목록은 done 이 다시 받음)
-  if (made) return <div className="u7-flow" data-flow="made">{head}
-    <div className="u7-flow-made"><div className="u7-flow-side-pic"><Thumb id={made.id} v={made} /></div>
-      <p className="u7-flow-ok" role="status" data-flow-made={made.status}>{made.status === 'APPROVED' ? `v${made.number} 승인됨` : `v${made.number} 승인 기다림`}</p>
-      <button type="button" className="btnp" data-flow-done onClick={() => done(made.id, made.status === 'APPROVED' ? `${title} v${made.number} 승인됨` : `${title} v${made.number} 승인 기다림`)}>확인</button></div></div>;
-  if (pick) return <div className="u7-flow" data-flow="preview">{head}
-    <div className="u7-flow-pair">
-      <Side title="지금 지도">{now ? <Thumb id={now.id} v={now} /> : <EmptyArt className="art" />}</Side>
-      <Side title="새 지도">{pick.kind === 'cloud' ? <CloudPreview cloud={pick.cloud} bare />
-        : pick.url ? <img src={pick.url} alt="" className="u7-flow-img" data-flow-new-img onLoad={(e) => { const i = e.currentTarget; setPick((x) => (x?.kind === 'image' && x.url === pick.url ? { ...x, w: i.naturalWidth, h: i.naturalHeight } : x)); }} /> : <span className="mu2">그림을 놓으면 보입니다</span>}</Side>
-    </div>
-    <div className="u7-flow-facts mu2" data-flow-facts>{pick.kind === 'cloud' ? <span>{pick.cloud.file.name} · 점 {pick.cloud.count.toLocaleString()}</span>
-      : <><span>{pick.img?.name ?? '그림 없음'}</span><span>{pick.yml?.name ?? '설정 없음'}</span>{pick.w > 0 && pick.res && <span>{Math.round(pick.w * pick.res * 10) / 10} × {Math.round(pick.h * pick.res * 10) / 10} m</span>}</>}</div>
-    <label className="fh-field u7-register-field u7-flow-name"><span>{pick.kind === 'cloud' ? '지도 이름' : '메모'}</span>
-      <input className="inp" value={name} maxLength={pick.kind === 'cloud' ? 40 : 200} disabled={!!busy} onChange={(e) => setName(e.target.value)} /></label>
-    {err && <p role="alert" className="u7-register-error" data-flow-err>{err}</p>}
-    <footer className="row u7-flow-foot">
-      <button type="button" className="btnp" disabled={!!busy} data-flow-send onClick={send}>{busy || '새 판으로 올리기'}</button>
-      {pick.kind === 'image' && (!pick.img || !pick.yml) && <button type="button" className="btns" disabled={!!busy} onClick={() => imgIn.current?.click()}>{pick.img ? '설정 고르기' : '그림 고르기'}</button>}
-      <button type="button" className="btns" disabled={!!busy} data-flow-repick onClick={() => { setPick(null); setErr(''); }}>다시 고르기</button>
-    </footer>{inputs}</div>;
-  // 처음: 끌어 놓는 칸 + 고르기 단추 + 지도 스캔
+  // 올린 뒤: 같은 칸에서 지금 판과 나란히 → 승인 결과 → 확인(나무 · 목록은 done 이 다시 받음)
+  if (made) { const ok = made.status === 'APPROVED', text = `v${made.number} ${ok ? '승인됨' : '승인 기다림'}`;
+    return <div className="u7-flow" data-flow="made">{head}
+      <div className="u7-flow-pair">
+        <Side title="지금 지도">{now ? <Thumb id={now.id} v={now} /> : <EmptyArt className="art" />}</Side>
+        <Side title="새 지도">{pick?.kind === 'cloud' ? <CloudPreview cloud={pick.cloud} bare /> : pick?.kind === 'image' && pick.url ? <img src={pick.url} alt="" className="u7-flow-img" data-flow-new-img /> : <Thumb id={made.id} v={made} />}</Side>
+      </div>
+      {pick && <div className="u7-flow-facts mu2" data-flow-facts>{pick.kind === 'cloud' ? <span>{pick.cloud.file.name}</span>
+        : <><span>{pick.img?.name}</span><span>{pick.yml?.name}</span>{pick.w > 0 && pick.res && <span>{Math.round(pick.w * pick.res * 10) / 10} × {Math.round(pick.h * pick.res * 10) / 10} m</span>}</>}</div>}
+      <footer className="row u7-flow-foot"><p className="u7-flow-ok" role="status" data-flow-made={made.status}>{text}</p>
+        <button type="button" className="btnp" data-flow-done onClick={() => done(made.id, `${title} ${text}`)}>확인</button></footer></div>; }
+  // 처음 = 이 칸 자체가 놓는 곳. 「지도 올리기」 하나로 3D · 그림 + 설정을 함께 고름. 「지도 스캔」 = 담당 로봇이 있으면 바로 스캔 화면
+  const scan = () => { if (live && makers(user, robots).length) live(); else setStep('scan'); };
   return <div className="u7-flow" data-flow="home">{head}
-    <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+    <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <EmptyArt className="art" />
       <h2>{now ? '새 지도 파일을 여기에 놓으세요' : '지도 없음'}</h2>
-      <p className="mu2">{now ? '지금 지도와 나란히 비교한 뒤 새 판으로 올립니다.' : '파일을 여기에 놓거나 로봇으로 스캔합니다.'} 3D 지도 .pcd .ply, 그림 .png .pgm 과 설정 .yaml</p>
+      <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p>
       <div className="row u7-drop-acts">
-        {real && <button type="button" className="btnp" data-scan-start onClick={() => setStep('scan')}>{ic(18, SCAN)}지도 스캔</button>}
-        {admin && <button type="button" className="btns" data-flow-pick-cloud onClick={() => cloudIn.current?.click()}>{ic(16, UP)}3D 지도 올리기</button>}
-        <button type="button" className="btns" data-flow-pick-image onClick={() => imgIn.current?.click()}>그림 파일 올리기</button>
+        {real && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} data-scan-start onClick={scan}>{ic(18, SCAN)}지도 스캔</button>}
+        <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} data-flow-pick onClick={() => fileIn.current?.click()}>{ic(16, UP)}지도 올리기</button>
       </div>
+      {busy && <p className="mu2" role="status" data-flow-busy>{busy}</p>}
     </div>
-    {busy && <p className="mu2" role="status">{busy}</p>}
     {err && <p role="alert" className="u7-register-error" data-flow-err>{err}</p>}
-    {inputs}</div>;
+    {input}</div>;
 }
 
 /** 스캔할 실기 로봇 고르기 → (담당 아니면 넘겨받기) → 스캔 시작 · 진행 · 저장. 실제 시작은 실기 명령(시험은 가짜 API) */

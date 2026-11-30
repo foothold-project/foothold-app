@@ -3175,58 +3175,59 @@ describe('W60 오른쪽 칸 흐름', () => {
   const PNG = () => new File([new Uint8Array([137, 80, 78, 71])], 'floor.png', { type: 'image/png' });
   const RB: RobotSummary = { ...RA, id: 'r-b', name: 'Go2-B', owner: null };
   const UP = { 'POST /uploads': (q: URLSearchParams) => ({ status: 201, body: { upload_id: q.get('image') ? 'u-yml' : 'u-img', sha256: 'x' } }) };
-  it('지도 없는 층: 칸 안 끌어 놓기 → 나란히 미리 보기(지금 지도 없음) → 새 판으로 올리기 = 그림 → 설정 → 판 저장 순서 · 승인 결과 · 안쪽 화면 없음', async () => {
+  // 팀장 13:04: 단추 「지도 올리기」 하나 · 칸 자체가 놓는 곳 · 형식은 스스로 알아봄 · 다 모이면 바로 올라감 → 같은 칸에서 지금 판과 나란히 → 승인
+  it('지도 없는 층: 그림 + 설정을 함께 놓으면 바로 올라감(그림 → 설정 → 판 저장) → 같은 칸에서 지금 지도(없음)와 나란히 · 승인됨 · 안쪽 화면 없음', async () => {
     serve(signedIn(KIM, { ...UP, 'POST /floors/f2/map-versions': { status: 201, body: ver('v3', 3, { floor_id: 'f2' }) } }));
     await toPick();
     await click($('[data-floor-row="f2"]'));
     expect($('[data-flow-pane] [data-flow="home"] [data-empty="pick-floor"] h2')!.textContent).toBe('지도 없음');
     expect($('[data-flow-pane] [data-floor-add]')).toBeTruthy();
-    await drop('[data-flow-image-input]', [PNG(), YAML()]);
-    expect($('[data-flow="preview"]')).toBeTruthy();
-    expect($('.u7-flow-side-ttl')!.textContent).toBe('지금 지도'); expect($('[data-flow="preview"] img[data-empty-art]')).toBeTruthy();
-    expect($('[data-flow-facts]')!.textContent).toContain('floor.png'); expect($('[data-flow-facts]')!.textContent).toContain('floor.yaml');
-    await click($('[data-flow-send]'));
+    expect(all('[data-flow="home"] button').map((x) => x.textContent)).toEqual(['층 추가', '지도 스캔', '지도 올리기']);   // 옛 「3D 지도 올리기」 · 「그림 파일 올리기」 둘 → 하나
+    await drop('[data-flow-input]', [PNG(), YAML()]);
     expect(writes()).toEqual(['POST /uploads', 'POST /uploads?image=u-img', 'POST /floors/f2/map-versions']);
-    expect(sent('POST', '/floors/f2/map-versions')[0].body).toMatchObject({ base_version_id: null, image: 'u-yml', features: EMPTY });
-    expect($('[data-flow-made]')!.textContent).toContain('v3 승인됨');
+    expect(sent('POST', '/floors/f2/map-versions')[0].body).toMatchObject({ base_version_id: null, image: 'u-yml', features: EMPTY, reason: '지도 파일 올림' });
+    expect(all('[data-flow="made"] .u7-flow-side-ttl').map((x) => x.textContent)).toEqual(['지금 지도', '새 지도']); expect($('[data-flow="made"] img[data-empty-art]')).toBeTruthy();
+    expect($('[data-flow-facts]')!.textContent).toContain('floor.png'); expect($('[data-flow-facts]')!.textContent).toContain('floor.yaml');
+    expect($('[data-flow-made]')!.textContent).toBe('v3 승인됨');
     await click($('[data-flow-done]'));
     expect($('[data-u7="u7_upload"]')).toBeNull(); expect($('[data-u7-back]')).toBeNull();
   });
-  it('지도 있는 층: 「새 지도」 → 같은 칸에서 지금 지도와 나란히 · base = 지금 판 · 지금 판 요소 유지(고친 선 빼고) · 파일 하나만이면 보내지 않음', async () => {
+  it('지도 있는 층: 「새 지도」 → 하나만 놓으면 모자란 것 한 줄 · 보내지 않음 → 나머지를 놓으면 바로 올라감 · base = 지금 판 · 지금 판 요소 유지(고친 선 빼고) · 지금 판과 나란히', async () => {
     serve(signedIn(KIM, { ...UP, 'POST /floors/f1/map-versions': { status: 201, body: ver('v3', 3) } }));
     await toPick();
     await click($('[data-floor-row="f1"]'));
     expect($('[data-open-map]')).toBeTruthy();
     await click($('[data-flow-open]'));
     expect($('[data-flow="home"] [data-empty="drop"]')).toBeTruthy();
-    await drop('[data-flow-image-input]', [PNG()]);
-    expect(writes()).toEqual([]);
-    await drop('[data-flow-image-input]', [PNG(), YAML()]);
-    expect($('[data-flow="preview"] .u7-flow-side-pic [data-thumb]')).toBeTruthy();
-    await click($('[data-flow-send]'));
+    await drop('[data-flow-input]', [PNG()]);
+    expect(writes()).toEqual([]); expect($('[data-flow-err]')!.textContent).toBe('floor.png 만 받았습니다. 설정 파일(.yaml)을 함께 놓으세요.');
+    await drop('[data-flow-input]', [YAML()]);
     expect(sent('POST', '/floors/f1/map-versions')[0].body).toMatchObject({ base_version_id: 'v2', features: { ...FEAT, edits: [] } });
+    expect($('[data-flow="made"] .u7-flow-side-pic [data-thumb="v2"]')).toBeTruthy();
     await click($('[data-flow-done]'));
     expect($('[data-flow-pane]')).toBeNull(); expect($('[data-open-map]')).toBeTruthy();
   });
-  it('3D 지도 고르기는 총괄만(운영에는 단추 없음)', async () => {
-    serve(signedIn(LEE));
+  it('운영 관리자가 3D 지도를 놓으면 칸 안 한 줄(서버 권한 = 총괄) · 요청 없음', async () => {
+    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [], next_cursor: null } } }));
     await toPick(); await click($('[data-floor-row="f2"]'));
-    expect($('[data-flow-pane]')).toBeTruthy(); expect($('[data-flow-pick-cloud]')).toBeNull();
+    await drop('[data-flow-input]', [new File(['x'], 'a.pcd')]);
+    expect($('[data-flow-err]')!.textContent).toBe('3D 지도는 총괄 계정으로 올립니다.'); expect(writes()).toEqual([]);
   });
-  it('지도 스캔: 칸 안에서 실기 로봇 고르기 · 남의 로봇 = 담당 넘겨받기(PATCH) 거절 까닭은 그 줄 · 내 담당 = 고르면 u7_6 스캔 화면', async () => {
-    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RA, RB], next_cursor: null } },
-      'PATCH /robots/r-b': err(403, 'FORBIDDEN', '권한 없음'),
-      'POST /robots/r-a/slam/start': { status: 200, body: { session_id: 's-1', robot_id: 'r-a', floor_id: 'f2', status: 'STARTING', revision: 1 } } }));
+  it('지도 스캔: 담당 로봇이 있으면 고르기 없이 바로 u7_6 스캔 화면(시작은 그 화면 · 실기 명령은 보내지 않음)', async () => {
+    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RA, RB], next_cursor: null } } }));
+    await toPick(); await click($('[data-floor-row="f2"]'));
+    await click($('[data-scan-start]'));
+    expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy();
+    expect(writes()).toEqual([]);
+  });
+  it('지도 스캔: 담당 로봇이 없으면 같은 칸에서 실기 로봇 고르기 · 담당 넘겨받기(PATCH) 거절 까닭은 그 줄', async () => {
+    serve(signedIn(LEE, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } }, 'PATCH /robots/r-b': err(403, 'FORBIDDEN', '권한 없음') }));
     await toPick(); await click($('[data-floor-row="f2"]'));
     await click($('[data-scan-start]'));
     expect($('[data-flow-robots]')).toBeTruthy();
-    expect($('[data-flow-robot="r-a"]')).toBeTruthy(); expect($('[data-flow-robot="r-b"]')).toBeTruthy();
     await click($('[data-flow-take="r-b"]'));
     expect(sent('PATCH', '/robots/r-b').map((c) => c.body)).toEqual([{ owner_user_id: LEE.id }]);
     expect($('[data-flow-robot="r-b"] [data-flow-robot-why]')).toBeTruthy();
-    if ($('[data-flow-use="r-a"]')) await click($('[data-flow-use="r-a"]'));
-    await click($('[data-flow-scan-go]'));   // 내 담당 = 시안 u7_6 스캔 화면(실시간 · 위치 잃음 · 후처리)으로. 시작은 그 화면에서(실기 명령 · 이 시험은 보내지 않음)
-    expect($('[data-u7^="u7_6"]')).toBeTruthy(); expect(sent('POST', '/robots/r-a/slam/start')).toHaveLength(0);
   });
   it('총괄 스캔: 담당 정하기 = 운영 후보에서 골라 PATCH owner_user_id', async () => {
     serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } },
@@ -3258,7 +3259,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     expect($('[data-flow-pane] [data-flow="home"] [data-empty="drop"]')).toBeTruthy();
   });
   it('새 글은 영어 사전에 있다', () => {
-    for (const k of ['층 추가', '새 지도', '새 판으로 올리기', '지금 지도', '그림 파일 올리기', '3D 지도 올리기', '지도 스캔', '새 지도 파일을 여기에 놓으세요', '로봇 고르기', '담당 넘겨받기', '담당 정하기', '스캔 시작', '새 건물', '층 이름', '층 번호', '건물 이름', '확인', '다시 고르기'])
+    for (const k of ['층 추가', '새 지도', '지도 올리기', '지금 지도', '지도 스캔', '새 지도 파일을 여기에 놓으세요', '로봇 고르기', '담당 넘겨받기', '담당 정하기', '스캔 시작', '새 건물', '층 이름', '층 번호', '건물 이름', '확인'])
       expect(en(k), k).not.toBeNull();
   });
 });
