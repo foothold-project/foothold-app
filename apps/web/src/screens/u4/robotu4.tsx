@@ -53,7 +53,7 @@ import { NoteText } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { K as SITE_K, SITE_TOP } from '../../proto/site';
 import { FACTORY_H, FACTORY_W, attach, factoryFrame, factoryPx, site, siteKey } from './simcam';
-import { nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
+import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
@@ -331,8 +331,9 @@ export function jobLine(run: Run | null, route: Route | null, b: Board) {
  *  can = 서버가 이 화면의 조종을 허용한 로봇만 받는다(허용 안 된 로봇은 보기만 · 카메라 · 라이다 연결도 없음 · 옛 세 칸 화면과 같음) */
 /*  sensor = 작은 칸이 센서(실기 · 임무 없음 · 팀장 23:07): 깊이 · 라이다를 함께 받는다. 깊이(go2_depth) 그림이 오면 깊이, 안 오면 라이다(조정 23:26 · VID 23:25 c9d89d8a 미리보기) */
 function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor = false, demo = false) {
-  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || sensor), sim, demo);
-  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb'), sim, demo), depth: useDriveFeed(id, 'depth', can && (view === 'depth' || sensor), sim, demo), lidar };
+  const lidar = useDriveFeed(id, 'lidar', can && (view === 'lidar' || sensor), sim, demo), depth = useDriveFeed(id, 'depth', can && (view === 'depth' || sensor), sim, demo);
+  // 임무 전(W48 · 팀장 11:02): 큰 칸이 작은 칸 센서와 같으면 작은 칸 = 앞 카메라라 카메라도 받는다
+  return { rgb: useDriveFeed(id, 'rgb', can && (view === 'map' || view === 'rgb' || (sensor && view === (depth.img ? 'depth' : 'lidar'))), sim, demo), depth, lidar };
 }
 /** 작은 칸(오른쪽 위) 센서: 깊이 그림이 와 있으면 깊이, 없으면 라이다 */
 const sensorCh = (fs: Feeds): 'lidar' | 'depth' => (fs.depth.img ? 'depth' : 'lidar');
@@ -480,6 +481,9 @@ export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Di
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
 export const KEY_HINT: [string, string][] = [['↑↓←→', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
 export const KEY_HINT_ZOOM: [string, string][] = [['↑↓←→', '이동'], ['A D', '회전'], ['1', '카메라'], ['2', '지도'], ['3', '라이다'], ['4', '깊이'], ['Shift 1~4', '모드']];
+/** 임무 전(지도 보기 없음 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」 · W48): 2 키는 아무것도 안 함 · 번호는 그대로(1 카메라 · 3 라이다 · 4 깊이) */
+export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT.map(([k, t]) => (t === '화면' ? ['1 3 4', t] : [k, t]));
+export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_ZOOM.filter(([, t]) => t !== '지도');
 /** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
 export const KEY_SHOW_MS = 3000;
 /** 키 안내 보이기: 조종 시작(mine 이 켜질 때) · 큰 보기에 들어갈 때 KEY_SHOW_MS 보이고 숨김. 돌려준 show 는 마우스 올림 · ? 키(입력 칸 밖)에 다시 */
@@ -507,7 +511,7 @@ const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
 });
 /** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
 const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
-  화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드', 카메라: '카메라 보기', 라이다: '라이다 보기', 깊이: '깊이 보기' };   // 확대 키 줄(KEY_HINT_ZOOM) 칸 제목 · 영어는 사전
+  화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', '1 3 4 화면': '보기 칸 바꾸기 · 1 카메라 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드', 카메라: '카메라 보기', 라이다: '라이다 보기', 깊이: '깊이 보기' };   // 확대 키 줄(KEY_HINT_ZOOM) 칸 제목 · 영어는 사전
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
 /** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
@@ -524,7 +528,7 @@ export function KeyLine({ children }: { children: ReactNode }) {
   });
   return <div className="khint" ref={ref}>{children}</div>;
 }
-export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
+export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[`${k} ${t}`] ?? HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
@@ -564,7 +568,7 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
-  const sensor = r.sim !== true && !runOf(r, rt.get(r.id).state?.run);   // 실기 · 임무 없음 = 작은 칸 센서(팀장 23:07)
+  const sensor = beforeRun(r, rt.get(r.id).state?.run);   // 임무 전 = 작은 칸 센서(실기 팀장 23:07 · 지도 칸 없음은 모든 로봇 팀장 11:02 W48)
   const [go, setGo] = useState(false);
   // 조종 큰 보기: 이 화면에서 받기(조종 시작 take · 조종권 회수 recall = busy take)를 보낸 뒤 내 조종권이 오면 한 번
   const lz = rt.get(r.id), asked = useRef(false), had = useRef(!!lz.lease), open = useRef(false);
@@ -848,11 +852,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || field(e.target)) return;
-      const v = VIEW_KEY[e.code]; if (v) { e.preventDefault(); setView(v); }
+      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 임무 전 2 키 = 아무것도 안 함(W48 · 팀장 11:02)
+      e.preventDefault(); setView(v);
     };
     addEventListener('keydown', down); return () => removeEventListener('keydown', down);
   }, []);
   const [msg, setMsg] = useState(''), [pending, setPending] = useState<string | null>(null), tm = useRef(0);
+  const noMapR = useRef(false);   // 임무 전(아래 noMap) · 숫자 키 처리기가 본다
   const [modeAsk, setModeAsk] = useState<GaitName | null>(null);   // 시안 u4_7 「걷기 모드를 X 로 바꿀까요?」 창 · 고른 모드
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { setMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(() => setMsg(''), 2600); };
@@ -1021,7 +1027,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || ''));
   const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
     run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run), job = jobLine(run, route, b);
-  const splat = view === 'map' ? splatKey(b.v) : null;
+  // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 카메라로(W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
+  const noMap = !run, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // vw = 그리는 보기(돌리기 전 한 판도 지도를 그리지 않게)
+  useEffect(() => { if (noMap && view === 'map') setView('rgb'); }, [noMap, view]);
+  const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
+  const splat = vw === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
   // 예약 임무(RUN 이 쥠)는 일시정지만(lease 없이 · rt.pauseRun · 담당 · 총괄만 서버가 받음). 서버 거절은 까닭 한 줄
   const live0 = hasRun && s?.run && !RUN_END.has(s.run.status) ? s.run : null, runRq = l.runReq;
@@ -1038,9 +1048,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
   const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} avs={avs} inset={view !== 'map'} /> : <NoMap />;
-  // 작은 칸: 실기 · 임무 없음 = 라이다(없으면 깊이) · 임무 중 · 시뮬 = 지도. 큰 칸이 이미 그것이면 지도(지도가 크면 앞 카메라)
-  const sense = !r.sim && !run ? sensorCh(fs) : null, subV: View = view === 'map' ? 'rgb' : sense && view !== sense ? sense : 'map';
-  const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={false} see={see} /> : map;
+  // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
+  const sense = noMap ? sensorCh(fs) : null, subV: View = vw === 'map' ? 'rgb' : sense ? (vw !== sense ? sense : 'rgb') : 'map';
+  const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} /> : map;
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
   const hasNotes = !!(offTag || stopRow || below);
   const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline>{offTag}</div>
@@ -1125,9 +1135,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
-      {view === 'map' ? map : <div className="mapv" data-u4-big={view}>{view === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : view === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={onFactory} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={view} big can={can} sim={!!r.sim} see={see} />}</div>}
+      {vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={onFactory} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && <MapSplat key={splat} version={b.v.id} />}
-      <div className="g dk vsel">{VIEWS.map(([k, t]) => <span key={k} className={view === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={view === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
+      <div className="g dk vsel">{VIEWS.filter(([k]) => !(noMap && k === 'map')).map(([k, t]) => <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={vw === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : subV === 'depth' ? '깊이' : '지도'} />}</span></div>
       {zoom ? <div className="zleft" data-u4-zleft>{zname}<MapName place={place} b={b} />{jobCard}<LiveMetrics s={online ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
         : <>{jobCard}<MapName place={place} b={b} /></>}
@@ -1139,9 +1149,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {!zoom && ctlBtns}
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
-        <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys data-u4-keys-hide={(zoom && mine && !keysOn) || undefined} onMouseEnter={showKeys} title={hintText(zoom ? KEY_HINT_ZOOM : KEY_HINT)}>
+        <div className={`g dk keys${driveWhy ? ' haswhy' : ''}`} data-u4-keys data-u4-keys-hide={(zoom && mine && !keysOn) || undefined} onMouseEnter={showKeys} title={hintText(keyHint)}>
           {driveWhy && <div className="dwhy" role="status" data-u4-drive-why title={driveWhy}>{driveWhy}</div>}
-          <KeyLine><Hint h={zoom ? KEY_HINT_ZOOM : KEY_HINT} /></KeyLine></div>
+          <KeyLine><Hint h={keyHint} /></KeyLine></div>
         {zoom && hasNotes && <div className="g dk ztoast" data-u4-toast>{notes}</div>}{/* 큰 보기 알림: 키 줄 바로 아래 위 가운데 한 칸 */}
       </div>
       <div className={`deck joybig${locked ? ' dim' : ''}`} data-u4-deck data-ready={ready || undefined}>

@@ -20,6 +20,7 @@ import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, ax
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
+import { beforeRun } from './screens/u4/route';
 import { MissionCards, MissionMap, missionChip, missionOn, useMission, type MapSight } from './screens/u1mission';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT, actOff, actWhy, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { actionResultText } from './screens/actiontrial';
@@ -264,7 +265,10 @@ function Screen(c: Ctx) {
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
-  const [view, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');
+  const [view0, setView] = useState<'rgb' | 'depth' | 'map'>('rgb');
+  // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 RGB 로(PC 로봇 탭과 같은 beforeRun · W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
+  const noMap = beforeRun(r, l.state?.run), view = noMap && view0 === 'map' ? 'rgb' : view0;
+  useEffect(() => { if (noMap && view0 === 'map') setView('rgb'); }, [noMap, view0]);
   // 카메라 · 라이다 · 뎁스(시안 u1_2): PC 로봇 탭과 같은 서버 drive-media 를 받기만. 서버 경유 실기 · 데모만 연다. 뎁스는 고른 동안만
   // 보기 구독은 조종 관문(server_drive_allowed)과 떼어 둔다(s20 · Codex P2 17:50): 실기 · 데모면 늘 연다 · 조종만 막는다
   const see = r.sim !== true || demo;
@@ -462,7 +466,7 @@ function Screen(c: Ctx) {
   const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
   const views = <div className="g dk row u1-views" role="group" aria-label="보기">
-    {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).map(([v, t]) =>
+    {([['rgb', 'RGB'], ['depth', '뎁스'], ['map', '지도']] as const).filter(([v]) => !(noMap && v === 'map')).map(([v, t]) =>
       <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>{t}</button>)}
   </div>;
   const unknown = ready && !(real && ok);
@@ -521,7 +525,10 @@ function Screen(c: Ctx) {
     {/* 큰 보기 표지(팀장 05:24 D8 · D9 · 시안 밖 · 새로 그림): RGB 면 실기 · 데모 「앞 카메라」, 시뮬 「시뮬 시점」. PC 로봇 탭 조종 칸과 같은 말 · 위 가운데 */}
     {!mrun && view === 'rgb' && vtag}
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도 ↔ 영상으로. 반납 중에는 숨김(보기 단추로 같은 일) */}
-    {!l.releasing && !mrun && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
+    {/* 임무 전(W48 · 팀장 11:02): 지도 없이 라이다만(폰에는 라이다 단추가 없어 이 칸이 라이다 자리) · 누름 없음 · 받는 영상이 없으면 칸도 없음 */}
+    {!l.releasing && !mrun && noMap && real && <div className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0, cursor: 'default' }}
+      role="img" aria-label="라이다" data-u1-mini-lidar><MapView fs={fs} /></div>}
+    {!l.releasing && !mrun && !noMap && <button type="button" className="g dk mm dv-mini" style={{ left: '12px', top: '64px', width: '140px', height: '96px', borderRadius: '16px', overflow: 'hidden', padding: 0 }}
       aria-label={view === 'map' ? '영상 크게' : '지도 크게'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
       {view === 'map' ? <Video fs={real ? fs : null} small /> : <MapView fs={real ? fs : null} site={{ c, r }} />}</button>}
     {/* 오른쪽 줄(시안 .col): 첫 줄(연결 · ⋯)은 머리줄 겹 .u1-top, 아래로 걷기 모드(START 자리) · 보기 · 조종 */}

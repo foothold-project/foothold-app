@@ -53,6 +53,8 @@ const as = (user: string, robots: Robot[] = ROBOTS) => {
 /** robots = 서버 /robots 응답(기본 = 가짜 3대 전부). 붙이면 rt.connect → 가짜 WebSocket 하나(아직 안 열림) */
 /** 폰 기본 = 서버 경유 실기(목록 server_drive 허용) — 폰 조종 화면의 비례 입력은 시뮬로 확인된 로봇만(RB-PHONE-REAL-TABLE-FIX), 실기는 표 값 */
 const SD_ROBOTS = ROBOTS.map((r) => ({ ...r, serverDrive: true }));
+/** W48(팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」): 「지도」 보기 · 작은 지도는 임무 중(목록 current_run)에만. 지도 단추를 누르는 옛 시험은 이 꼴로 */
+const SD_RUN = SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, run: { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } } : r));
 function mount(phone: boolean, user: string, hash: string, robots: Robot[] = phone ? SD_ROBOTS : ROBOTS) {
   window.matchMedia = ((q: string) => ({ matches: phone, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = hash;
@@ -160,7 +162,7 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(media('lidar')).toBeTruthy();
   });
   it('서버 경유 실기는 카메라 · 라이다를 받아 그리고, 뎁스는 고른 동안만 연다. 보내는 것 0', () => {
-    mount(true, 'u-kim', '#/drive');
+    mount(true, 'u-kim', '#/drive', SD_RUN);   // 지도 단추는 임무 중에만(W48 팀장 11:02)
     serve(KIM, 'r3', 'r7', 'r1');
     click(card('Go2-7').querySelector('button')!);
     const rgb = media('rgb')!, lid = media('lidar')!;
@@ -405,7 +407,7 @@ describe('조종 화면', () => {
   });
 
   it('폰 누름 수: 로봇 연결 → [연결] → 조종 시작 = 조종권(2), + 잠금 해제 = 움직일 수 있음(3). 입력은 lease_id·늘어나는 seq·50 ms', () => {
-    mount(true, 'u-kim', '#/drive');
+    mount(true, 'u-kim', '#/drive', SD_RUN);   // 지도 단추는 임무 중에만(W48 팀장 11:02)
     serve(KIM, 'r3', 'r7', 'r1');
     click(card('Go2-7').querySelector('button')!);
     expect(location.hash).toBe('#/drive/r7');
@@ -1871,7 +1873,7 @@ describe('폰 조종 앱 틀', () => {
     stays();
     expect($('[data-ending]').textContent).toContain('조종권을 반납하는 중입니다');
     expect(box.querySelector('.dv-mini')).toBeNull();        // [r4 R13] 반납 중 작은 지도 숨김(보기 단추와 겹침)
-    expect(btn('지도')).toBeTruthy();
+    expect(btn('RGB')).toBeTruthy();   // 보기 단추는 그대로(임무 전이라 「지도」 는 없음 · W48 팀장 11:02 · 옛 기대 btn('지도'))
     expect(endBtn().disabled).toBe(true);
     click(endBtn());
     expect(w.of('lease.release')).toHaveLength(1);
@@ -4826,5 +4828,39 @@ describe('[lead 09:31 ①] 폰 u1: STOP 결과 띠가 잠금 안내(Damping 첫 
     expect(band.textContent).toContain('정지 잠금');
     expect(latch.textContent).toBe('한 번 더 누르면 엎드려 힘을 뺍니다');
     expect(band.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+// W48(팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」): 폰 가로 조종도 임무 전이면 「지도」 단추 · 작은 지도 없음(라이다만 그 자리)
+describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
+  const views = () => [...box.querySelectorAll('.u1-views button')].map((b) => b.textContent);
+  const RUNNING = SD_RUN.find((r) => r.id === 'r7')!.run!;
+  const kinds: [string, Partial<Robot>][] = [['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]];
+  for (const [name, p] of kinds) {
+    it(`${name} · 임무 전: 지도 단추 0 · 「지도 크게」 작은 지도 0`, () => {
+      mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p } : r))); serve(KIM, 'r7');
+      expect(views()).toEqual(['RGB', '뎁스']);
+      expect(box.querySelector('button.dv-mini')).toBeNull();
+      expect(box.querySelector('[aria-label="지도 크게"]')).toBeNull();
+    });
+    it(`${name} · 임무 중(목록 current_run): 지도 단추 · 작은 지도 그대로`, () => {
+      mount(true, 'u-kim', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUNNING } : r))); serve(KIM, 'r7');
+      expect(views()).toEqual(['RGB', '뎁스', '지도']);
+      expect(box.querySelector('button.dv-mini[aria-label="지도 크게"]')).not.toBeNull();
+    });
+  }
+  it('실기 · 임무 전: 작은 칸 자리는 라이다만(지도 밑판 없음 · 누름 없음)', () => {
+    mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
+    const m = box.querySelector('[data-u1-mini-lidar]')!;
+    expect(m.getAttribute('aria-label')).toBe('라이다');
+    expect(m.querySelector('[data-lidar-map]')).not.toBeNull();
+  });
+  it('지도 보기 중 임무가 끝나면(COMPLETED) RGB 로 · 지도 단추 사라짐', () => {
+    mount(true, 'u-kim', '#/drive/r7', SD_RUN); serve(KIM, 'r7');
+    click(btn('지도')); expect(btn('지도').getAttribute('aria-pressed')).toBe('true');
+    act(() => push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as never));
+    expect(views()).toEqual(['RGB', '뎁스']);
+    expect(btn('RGB').getAttribute('aria-pressed')).toBe('true');
+    expect(box.querySelector('.dv-stage.rgb')).not.toBeNull();
   });
 });
