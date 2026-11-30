@@ -12,11 +12,11 @@ from pathlib import Path
 
 from .convert import colour_jpeg
 
-WIDTH, HEIGHT = 160, 120
+WIDTH, HEIGHT = 320, 240  # 팀장 11/30 12:59: 160x120 은 큰 네모 픽셀
 LOW, HIGH = .2, 5.
-PERIOD_NS = 200_000_000
-# A 30 Hz camera delivers about every 33.3 ms, so the sixth frame can land a hair
-# before 200 ms and the period becomes 233 ms (4.3 Hz). Accept that frame.
+PERIOD_NS = 100_000_000  # 팀장 11/30 13:01: 깊이 10 장/초
+# A 30 Hz camera delivers about every 33.3 ms, so the third frame can land a hair
+# before 100 ms and the period becomes 133 ms (7.5 Hz). Accept that frame.
 JITTER_NS = 15_000_000
 REPORT_SECONDS = 30.
 MAX_AGE_NS = 1_000_000_000

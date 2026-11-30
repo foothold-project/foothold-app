@@ -16,7 +16,7 @@ def test_local_preview_feeds_existing_contract_without_dds(tmp_path):
 
     path = tmp_path / "depth.preview"
     stamp = time.monotonic_ns()
-    raster = np.tile(np.repeat([250, 4500, 0, 1500], 40), (120, 1)).astype(np.uint16)
+    raster = np.tile(np.repeat([250, 4500, 0, 1500], 80), (240, 1)).astype(np.uint16)
     write_preview(path, stamp, raster)
     opened = []
 
@@ -37,13 +37,13 @@ def test_local_preview_feeds_existing_contract_without_dds(tmp_path):
         assert observed == stamp / 1e9
         assert header["source"] == "go2_depth" and header["robot"] == config.robot
         assert MediaVideoFrame.model_validate(header).channel == "depth"
-        assert (header["width"], header["height"]) == (160, 120)
+        assert (header["width"], header["height"]) == (320, 240)  # 팀장 11/30 12:59 큰 네모 픽셀
         assert (header["depth_min_m"], header["depth_max_m"]) == (.2, 5.)
         jpeg = cv2.imdecode(np.frombuffer(base64.b64decode(header["jpeg"]), np.uint8), cv2.IMREAD_COLOR)
-        assert jpeg.shape == (120, 160, 3)
-        assert jpeg[60, 20, 2] > jpeg[60, 20, 0]  # near: red
-        assert jpeg[60, 60, 0] > jpeg[60, 60, 2]  # far: blue
-        assert max(jpeg[60, 100]) == 0            # missing depth: black
+        assert jpeg.shape == (240, 320, 3)
+        assert jpeg[120, 40, 2] > jpeg[120, 40, 0]  # near: red
+        assert jpeg[120, 120, 0] > jpeg[120, 120, 2]  # far: blue
+        assert max(jpeg[120, 200]) == 0           # missing depth: black
         assert source.sample("depth")[1]["seq"] == 1
         source.now = lambda: observed + 1.01
         assert source.sample("depth") is None
@@ -85,7 +85,7 @@ def _write_times(writer, path, seconds, shape=(120, 160), rate=30):
 
 
 @pytest.mark.parametrize("shape", [(120, 160), (480, 848)])
-def test_thirty_hz_offers_write_close_to_five_hz(tmp_path, shape):
+def test_thirty_hz_offers_write_close_to_ten_hz(tmp_path, shape):
     # 11/30 field: the preview file changed only every ~2 s. A 30 Hz camera grid
     # must not stretch the 200 ms period to 233 ms either (one frame of jitter).
     pytest.importorskip("cv2")
@@ -97,9 +97,9 @@ def test_thirty_hz_offers_write_close_to_five_hz(tmp_path, shape):
     finally:
         writer.close()
     gaps.sort()
-    assert len(gaps) >= 9
-    assert .18 <= gaps[len(gaps) // 2] <= .21
-    assert gaps[0] >= .18  # never faster than the relay's depth spacing
+    assert len(gaps) >= 18  # 팀장 11/30 13:01: 깊이 10 장/초
+    assert .085 <= gaps[len(gaps) // 2] <= .115
+    assert gaps[0] >= .08  # never faster than the relay's depth spacing (8830 0.08 s)
 
 
 def test_writer_reports_offers_and_stage_costs_at_warning(tmp_path, caplog, monkeypatch):
@@ -121,7 +121,7 @@ def test_writer_reports_offers_and_stage_costs_at_warning(tmp_path, caplog, monk
 
 
 @pytest.mark.parametrize("rate", [30, 20, 15])
-def test_period_gate_keeps_five_hz_on_a_jittered_camera_grid(tmp_path, rate):
+def test_period_gate_keeps_ten_hz_on_a_jittered_camera_grid(tmp_path, rate):
     # Deterministic: the gate reads only the bridge's arrival stamps (3 s, +-2 ms jitter).
     from types import SimpleNamespace
     from foothold_agent.depth import preview
@@ -134,5 +134,5 @@ def test_period_gate_keeps_five_hz_on_a_jittered_camera_grid(tmp_path, rate):
     for index in range(3 * rate):
         writer.offer(10**12 + round(index * 1e9 / rate) + (index % 3 - 1) * 2_000_000, raster)
     stamps = [stamp for stamp, _ in accepted]
-    assert len(stamps) == 15 and writer.offers == 3 * rate
+    assert len(stamps) == {30: 30, 20: 30, 15: 23}[rate] and writer.offers == 3 * rate
     assert min(b - a for a, b in zip(stamps, stamps[1:])) >= preview.PERIOD_NS - preview.JITTER_NS

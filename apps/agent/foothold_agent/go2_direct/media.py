@@ -31,6 +31,7 @@ from foothold_agent.media.edges import annotate, enabled as edges_enabled
 
 MAX_INPUT_BYTES = 2_000_000
 MAX_INPUT_POINTS = 100_000
+LIDAR_PERIOD = .1  # 팀장 11/30 13:01: 화면 라이다 10 Hz (센서 15.4 Hz · 전에는 0.5 s = 2 Hz)
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
 MAX_DRIVE_BODY = 4*((MAX_DRIVE_POINTS*12+2)//3) + 4*((MAX_DRIVE_POINTS+2)//3) + 8192
@@ -326,7 +327,7 @@ class Source:
     def cloud(self, message, *, deskewed=False):
         received = self.now()
         if not deskewed:
-            RATES.tick('lidar')  # D6 보기 전용 · 0.5 s 줄이기 전 센서 도착
+            RATES.tick('lidar')  # D6 보기 전용 · LIDAR_PERIOD 로 줄이기 전 센서 도착
         next_cloud = self.next_deskew if deskewed else self.next_cloud
         if received < next_cloud or self.closing.is_set() or not self.enabled():
             return
@@ -350,11 +351,11 @@ class Source:
                     if raw[-1] != 'odom':
                         return
                     self.deskew_cloud = received, raw, marker
-                    self.next_deskew, self.last_deskew_stamp = received+.5, marker
+                    self.next_deskew, self.last_deskew_stamp = received+LIDAR_PERIOD, marker
                 else:
                     self.raw_cloud = received, raw
                     self.raw_epoch = epoch
-                    self.next_cloud, self.last_cloud_stamp = received+.5, marker
+                    self.next_cloud, self.last_cloud_stamp = received+LIDAR_PERIOD, marker
         except (AttributeError, TypeError, ValueError, OverflowError):
             return
 
@@ -382,14 +383,14 @@ class Source:
                     header.update(frame='odom', pose=media_pose(pose))
                     self.publish('lidar', received, (header, payload))
                     self.last_odom_points = self.now()
-                    self.next_lidar_publish = self.now()+.5
+                    self.next_lidar_publish = self.now()+LIDAR_PERIOD
                     return
         except (ValueError, TypeError, OverflowError):
             pass
         try:
             if raw is not None and self.now()-self.last_odom_points >= 3:
                 self.publish('lidar', raw[0], points(raw[1], max_points=self.max_points, edge_enabled=edges_enabled(self.env)))
-                self.next_lidar_publish = self.now()+.5
+                self.next_lidar_publish = self.now()+LIDAR_PERIOD
         except (ValueError, TypeError, OverflowError):
             pass
 

@@ -351,7 +351,8 @@ def real_items(robot, tmp_path):
     yield 'lidar', source.sample('lidar')
 
     path = tmp_path / 'depth.preview'
-    write_preview(path, time.monotonic_ns(), np.full((120, 160), 1500, np.uint16))  # PreviewWriter size
+    from foothold_agent.depth.preview import HEIGHT, WIDTH
+    write_preview(path, time.monotonic_ns(), np.full((HEIGHT, WIDTH), 1500, np.uint16))  # PreviewWriter size
     depth = DepthSource(NS(robot=robot), {'FH_GO2_DEPTH_PREVIEW': str(path)})
     depth.start()
     try:
