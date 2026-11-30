@@ -14,7 +14,6 @@ import { Nearby } from './nearby';
 import { AddRobot, ManageRobot } from './pairing';
 import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
-import { PhoneCheck } from './screens/phonepair';
 import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
@@ -318,7 +317,6 @@ function Screen(c: Ctx) {
   const [ask, setAsk] = useState<string | null>(null);   // 시나리오 일시정지 확인창(F-TO-03, 03 §2 U10) = 그 창을 연 임무 run_id(다른 임무 B 에는 다시 뜨지 않음 · Codex P2 17:30)
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
-  const [check, setCheck] = useState(false);   // 시안 u2_4 「순서 점검」(u1_8 「점검」 · W90 PhoneCheck)
   const [chip, setChip] = useState(false), light = useTheme()[1], en = useLang() === 'en';   // chip = 로봇 칩 펼침(시안 u1_10)
   const [tempShut, setTempShut] = useState<HeatStage | null>(null);   // 관절 온도 띠(시안 u3_2)를 닫은 단계 · 그 단계 이하는 다시 띄우지 않음
   // 「다시 시작」 확인 창(u4_10 글): 연 때의 stop_gen · 조종권에 묶음(robotact useRestartAsk · reviewer H1)
@@ -637,7 +635,7 @@ function Screen(c: Ctx) {
         <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>
       {drv ? <button type="button" className="g dk btn u1-tomap" style={{ height: '44px', borderRadius: '14px' }} data-u1-tomap={view === 'map' ? 'cam' : 'map'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
           <Ic s={18}>{view === 'map' ? <><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3" /></> : MAP_IC}</Ic><span translate="no">{view === 'map' ? (en ? 'Camera' : '카메라로') : (en ? 'Map' : '지도로')}{/* 92 px 칸: 영어 글은 여기서 고름(사전 「지도로」 = Back to map 은 두 줄 · W89 16:48) */}</span></button>
-        : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why ? whyId : undefined} onClick={() => start()}>
+        : <button type="button" className="g dk btn u1-go" style={{ height: '44px', borderRadius: '14px' }} disabled={!!why} aria-describedby={why && !scanOn ? whyId : undefined} onClick={() => start()}>
           <Ic s={18}><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" /></Ic>조종</button>}
       {la && LEASE_LABEL[la] && <button type="button" className="g dk btn u1-lease" style={{ height: '44px', borderRadius: '14px' }} data-u1-lease={la} data-a23={la === 'recall' ? 'recall' : undefined}
         disabled={recalling || undefined} onClick={() => leaseGo(r.id, la, neutral)}>{recalling ? '회수 중…' : LEASE_LABEL[la]}</button>}   {/* D11: 서버 lease_actions 그대로(PC 로봇 탭과 같은 규칙) */}
@@ -665,8 +663,9 @@ function Screen(c: Ctx) {
     {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
     <div className="u1-topban" data-u1-top><div data-u1-band-slot ref={setBandSlot} />
       {down ? <p className="ban amb" role="status" data-u1-down>
-          {/* 시안 u1_8 자리 · 글은 PC 섬과 같은 「서버 연결 끊김 · 다시 연결 중」(mai 결정 · W148) · 폰에 망 점검 화면이 없어 점검 = 다시 연결 시도(rt.reconnect) */}
-          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED : SERVER_OFF}<button type="button" className="banbt" onClick={() => { setCheck(true); rt.reconnect(); }}>점검</button></p>
+          {/* 시안 u1_8 자리 · 글은 PC 섬과 같은 「서버 연결 끊김 · 다시 연결 중」(mai 결정 · W148) · 단추도 PC 와 같은 「다시 연결」 = rt.reconnect(W150 · 옛 「점검」 = u2_4 순서 점검 화면).
+              PC 의 「핫스팟으로 바꾸기」 는 넣지 않음: 칩과 종 사이 띠 폭에 글 + 두 단추가 넘치고, 누르면 펼치는 네 줄 안내가 가로 폰 430 px 높이에서 조종 판을 덮음(앱 폰 띠 data-link-band 도 같은 까닭으로 「다시 연결」 하나) */}
+          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED : SERVER_OFF}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
         : <>
         {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
         {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
@@ -683,8 +682,9 @@ function Screen(c: Ctx) {
     <div className="u1-says" data-u1-stack>{down ? null : <>
       {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
       {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
-      {!mine && !mrun && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
-      {why && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
+      {/* 스캔 겹 · 고르기 칸이 떠 있는 동안(scanOn)은 조종 상태 두 줄(조종하는 사람 · 막는 까닭)을 쉼: 겹 · 고르기가 그 자리 한 줄(알림 한 자리 C1 · W150 run7). 겹이 없으면 그대로 */}
+      {!mine && !mrun && !scanOn && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
+      {why && !scanOn && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
         {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
       {stalled && ban('red', STALLED, { 'data-stalled': true })}
       {!remote && <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />}
@@ -749,7 +749,6 @@ function Screen(c: Ctx) {
         {view === 'map' ? null : <Video fs={real ? fs : null} depth={view === 'depth'} bright={down} />}{/* 지도 큰 보기는 u1 바탕 층(u1-bigmap · W80) */}
         {u1}
         {c.scan}{/* 지도 스캔 겹(시안 u14_2): 단추 겹(.u1d)과 같은 z 1 이라 그 뒤에 두어 위에 보이고 누름도 받음(W148 · 큰 바탕 지도 u1-bigmap 이 덮던 것) · 조종권 요청 창보다 아래 */}
-        {check && <div className="u1-check" data-u1-check style={{ position: 'absolute', inset: 0, zIndex: 70 }}><PhoneCheck r={r} server={!down} again={() => rt.reconnect()} back={() => setCheck(false)} /></div>}{/* 정지(머리 겹 z 80)는 그 위 그대로 */}
         {q && <TakeoverAsk id="dv-ask-t" chief={approvalRoute(q.route)} title={approvalRoute(q.route) ? chiefAsk(q, r.name) : `${q.name || '다른 사람'} 님이 ${r.name} 조종권을 요청했습니다${durTail(q)}`}
           left={secs(q.until, now)} bar={(Math.max(0, q.until - now) / q.ms) * 100}
           give={pointerOnly(() => rt.respond(r.id, true))} keep={pointerOnly(() => rt.respond(r.id, false))} />}

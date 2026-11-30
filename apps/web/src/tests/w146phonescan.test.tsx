@@ -89,7 +89,7 @@ describe('W146 (2) 연결 화면 스캔 칸 = 로봇 고르기가 첫 단계', (
   it('섬 글은 PC 고르기와 같음', () => { expect(PICK_OFF).toBe(OFF_PICK); });
 
   it('연결 안 된 K-01 하나: 회색 줄 · 섬 한 줄 「로봇 연결 안 됨」 · 「로봇 연결」 하나 · 층 · 시작 없음 · 보낸 것 0', async () => {
-    await draw(<ScanPanel user={LEE} robots={[K01({ online: false })]} close={() => {}} />);
+    await draw(<ScanPanel user={LEE} robots={[K01({ online: false, status: undefined })]} close={() => {}} />);   // 한 번도 상태를 받지 못한 실기(앱 끊김 경고 없음 · 받은 뒤 끊긴 로봇은 앱 한 줄이 말함 W150)
     const pick = $('[data-scan-pick]')!;
     expect(pick).toBeTruthy();
     expect($('select[data-scan-floor]')).toBeNull();
