@@ -86,3 +86,19 @@ def test_session_touch_is_throttled_and_outside_request_transaction(seeded, clie
     assert client.get('/api/v1/me').status_code == 200
     assert seen() - stale > timedelta(seconds=100)
     engine.dispose()
+
+
+def test_url_options_survive_next_to_request_limits(seeded):
+    # reviewer C1: the timeouts must be appended to options already in the URL,
+    # not replace them (a URL timezone would silently vanish).
+    from sqlalchemy.engine import make_url
+    from apps.server.fh_server.api import Settings, create_app
+    url = make_url(seeded['urls']['app']).update_query_dict({'options': '-c timezone=Pacific/Chatham'})
+    app = create_app(Settings(url.render_as_string(hide_password=False), seeded['org']))
+    try:
+        with app.state.engine.connect() as conn:
+            assert conn.scalar(text('SHOW timezone')) == 'Pacific/Chatham'
+            assert conn.scalar(text('SHOW lock_timeout')) == '5s'
+            assert conn.scalar(text('SHOW statement_timeout')) == '1min'
+    finally:
+        app.state.engine.dispose()
