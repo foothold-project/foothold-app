@@ -1187,7 +1187,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 보통 보기: 임무 카드 안 일시정지 · 취소(도는 임무). 큰 보기는 카드에 단추를 두지 않고 오른쪽 아래 임무 단추 묶음(vgos) 한 자리(GUARD 208d5a68 3 · W95)
   // 일시정지 단추는 없음(팀장 11/30 18:59: 조종을 잡으면 임무는 이미 멈춤 · W100). 임무 취소는 오른쪽 아래 임무 단추 자리 하나, 카드에는 확인 줄 · 거절 까닭만
   // 정지 잠금 중(임무 단추 자리 없음)에는 카드 「취소」 하나(옛 자리 그대로)
-  const vgosOn = !latched && mine && !!live0 && (!!paused || zoom);
+  const vgosOn = !latched && mine && !!live0 && zoom;   // GATE 7b684e5b: 로봇 탭은 멈춘 임무도 「임무 취소」 를 카드 흐름 줄에(cardAbort) · 따로 칸은 큰 보기만
   const runCtl = !zoom && live0 && (mine || askAbort) ? <>{runConfirm}{runWhyEl}</> : null;
   // 카드 「임무 취소」(GUARD cc2e06e9 3 · mai 20:04): 큰 보기와 같은 글 · 같은 초록 단추 꼴 · 이전 · 재생 · 다음과 한 줄(위아래 선 맞춤)
   const cardAbort = !zoom && live0 && mine && !askAbort && !vgosOn
