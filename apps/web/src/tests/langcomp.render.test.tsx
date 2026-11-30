@@ -133,7 +133,7 @@ describe('영어판 화면에 남는 한글', () => {
     box = document.createElement('div'); document.body.append(box); stop = syncLang(box); act(() => setLang('en'));
     act(() => { root = createRoot(box); root.render(<p data-k="v">{VIEWS.map(([k, t]) => <span key={k}><One t={t} /></span>)}</p>); });
     await act(async () => {});
-    expect([...box.querySelectorAll('[data-k="v"] > span')].map((e) => e.textContent)).toEqual(['Camera', 'Map', 'LiDAR', 'Depth']);
+    expect([...box.querySelectorAll('[data-k="v"] > span')].map((e) => e.textContent)).toEqual(['Camera', 'LiDAR', 'Depth', 'Map']);   // W114 팀장 23:03 지도 맨 끝(옛 차례보다 이 결정이 이김)
   });
   it('폰 조종(조종 · 과열 · 임무 멈춤 · 정지 잠금 · 단추)', async () => {
     seen.clear();
