@@ -911,7 +911,8 @@ def test_long_outage_recovers_on_first_socket_with_original_safety_events_in_ord
             try:
                 attempts += 1
                 hello = await until_message(ws, "hello")
-                assert hello["latched"] and hello["run"]["wait_reason"] == "LINK_LOSS_TIMEOUT"
+                # mai 12/01 02:24: 같은 RUN 조종권 재연결은 잠금으로 알리지 않는다 (임무는 PAUSED 그대로)
+                assert hello["latched"] is False and hello["run"]["wait_reason"] == "LINK_LOSS_TIMEOUT"
                 received = []
                 while True:
                     msg = json.loads(await ws.recv())

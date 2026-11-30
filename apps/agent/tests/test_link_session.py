@@ -183,7 +183,8 @@ def test_next_waypoint_wait_wins_before_grace_and_cannot_auto_resume():
     assert not h.s.core.latch  # waypoint wait wins, no later timeout lock
     e = h.s.connect()
     hello = e.messages[0]
-    assert zero(e) and hello["run"]["status"] == "PAUSED" and hello["latched"]
+    # mai 12/01 02:24: 같은 RUN 조종권의 재연결은 잠금으로 알리지 않는다 (0 · PAUSED 는 그대로)
+    assert zero(e) and hello["run"]["status"] == "PAUSED" and hello["latched"] is False
     assert zero(h.s.executor_command("run-a", F))
 
 
@@ -195,7 +196,8 @@ def test_reconnect_stops_before_hello_with_lease_run_copy_and_events_in_order():
     effects = h.s.connect()
     assert effects.motion[0].kind == "stop" and zero(effects)
     hello = effects.messages[0]
-    assert hello["t"] == "hello" and hello["latched"] and hello["lease_id"] == "lease-a"
+    # mai 12/01 02:24: 0 · 서기 stop 은 hello 전에 간다 (위). 같은 조종권 재연결은 잠금으로 알리지 않는다
+    assert hello["t"] == "hello" and hello["latched"] is False and hello["lease_id"] == "lease-a"
     assert hello["run"]["run_id"] == "run-a" and hello["run"]["status"] == "PAUSED"
     assert hello["run"]["wait_reason"] == "RECONNECTED"
     assert [m["code"] for m in effects.messages if m["t"] == "event"] == ["SERVER_LINK_LOST"]
@@ -712,3 +714,47 @@ def test_run_link_grace_expiry_pauses_and_stands_without_latch(wait):
     assert h.s._state()["latched"] is False
     assert zero(h.advance_run(3 + wait + 40))   # 실행기가 계속 보내도 스스로 이어 가지 않음
     assert h.s.run["status"] == "PAUSED" and not h.s.core.latch
+
+
+@pytest.mark.parametrize("gap", [3.5, 40])
+def test_run_reconnect_reports_no_latch_stays_paused_and_person_drives(gap):
+    """mai 12/01 02:24 (01:36 「연결이 닫혀도 잠그지 않는다」): RUN 이 끊겼다 이어져도 hello · state 에
+    latched=true 가 없다. 몸은 hello 전에 0 · 서기, 임무는 PAUSED 그대로 스스로 이어 가지 않고, 같은 RUN 조종권이
+    다시 오면 안쪽 관문이 사람 없이 풀린다. 그 뒤 사람이 손 조종을 잡으면 손 뗌 한 번에 막대가 바로 먹는다."""
+    h = Harness("RUN", 30)
+    h.s.disconnect()
+    h.advance_run(gap)
+    e = h.s.connect()
+    assert e.motion[0].kind == "stop" and zero(e)
+    hello = e.messages[0]
+    assert hello["t"] == "hello" and hello["latched"] is False
+    assert hello["run"]["status"] == "PAUSED"
+    sent = list(e.messages)
+    sent += h.lease("lease-a", "RUN").messages
+    for _ in range(20):   # 몸이 정지를 보고 (정지 실측) 하면 안쪽 관문이 사람 없이 풀린다
+        h.t += .05
+        sent += h.state(not h.s.core.resume_pending).messages
+        sent += h.s.executor_command("run-a", N).messages
+        sent += h.s.tick().messages
+        if not h.s.core.latch:
+            break
+    assert not h.s.core.latch
+    assert zero(h.s.executor_command("run-a", F)) and h.s.run["status"] == "PAUSED"   # 스스로 이어 가지 않음
+    # 사람이 서버에서 조종권을 받음 (서버 넘김 이름 lease_take: 서기만, 잠금 아님)
+    sent += h.s.receive({"t": "lease", "lease_id": "lease-b", "holder_type": "USER", "cause": "lease_take"}).messages
+    h.seq = 0
+    sent += h.cmd(N).messages
+    sent += h.cmd(F).messages
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
+    assert not [m for m in sent if m.get("t") in ("hello", "state") and m.get("latched") is True]
+
+
+def test_run_reconnect_to_another_run_lease_still_latches():
+    """다른 조종권 (다른 lease) 이 잡았으면 그대로 잠금으로 알린다."""
+    h = Harness("RUN", 30)
+    h.s.disconnect()
+    h.advance_run(3.5)
+    h.s.connect()
+    h.lease("lease-z", "RUN")
+    h.s.tick()
+    assert h.s.core.latch and h.s._state()["latched"] is True

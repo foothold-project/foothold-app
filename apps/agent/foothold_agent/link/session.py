@@ -490,9 +490,10 @@ class Session:
         없었을 때만 재연결 뒤 이어 가기 후보로 적는다 (mai 11/30 23:57). 그 밖은 지금처럼 잠긴 채 남는다."""
         if (self._reconnect_resume is None and self.connected and not self.link_lost
                 and not self.reconnect_required and self.lease_confirmed and self.lease_id is not None
-                and self.holder_type == 'USER' and not self.core.latch and not self.operator_stop
+                and self.holder_type in ('USER', 'RUN') and not self.core.latch and not self.operator_stop
                 and not self._output_stall_locked and self.last_server is not None):
-            self._reconnect_resume = (self.lease_id, self.last_server, self._connections)
+            # mai 12/01 02:24: RUN 도 같은 방식 (연결이 닫혀도 잠금으로 알리지 않음). 임무는 PAUSED 로 남는다
+            self._reconnect_resume = (self.lease_id, self.last_server, self._connections, self.holder_type)
             self.core.reconnect_watch = True
 
     def _reported_latch(self):
@@ -512,11 +513,11 @@ class Session:
         어긋나면 None, 조종권 · 사람 STOP · 다른 잠금으로 끝났으면 후보를 지운다."""
         if self._reconnect_resume is None:
             return None
-        lease, _, connection = self._reconnect_resume
+        lease, _, connection, holder = self._reconnect_resume
         now = self.now()
         reconnected = self._connections > connection
         # mai 12/01 01:36: 끊긴 시간과 관계없이 (5 초 창 없음). 다른 조종권 · 사람 STOP · 다른 잠금만 끝낸다.
-        other_holder = self.lease_confirmed and (self.lease_id != lease or self.holder_type != 'USER')
+        other_holder = self.lease_confirmed and (self.lease_id != lease or self.holder_type != holder)
         if self.core.reconnect_watch is not True or self.operator_stop or other_holder:
             self._forget_reconnect()
             return None
