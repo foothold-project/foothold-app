@@ -161,3 +161,46 @@ function PcToasts({ children }: { children: ReactNode }) {
     {cur && box(cur)}
   </div>;
 }
+
+// ── 섬 알림(W111 · 팀장 21:52 승인안): 로봇 뷰 위 가운데 다이나믹 아일랜드 한 자리 ──
+// 단계: 정지 · 경고 = 풀릴 때까지 펼친 채, 주의 = 몇 초 펼친 뒤 알약, 조종권 = 알약, 넘기기 완료(done) = ISLAND_DONE_MS 펼친 뒤 접히고 종에 남음.
+// 정보는 섬을 쓰지 않음(로봇 뷰 아래 한 줄 · robotu4). 지나가는 알림은 pushIsland 하나로 넣는다(로봇 조종 화면이 열려 있으면 섬, 늘 종에 남김 여부는 bell).
+export type IslandTone = 'stop' | 'warn' | 'caution' | 'lease' | 'done';
+/** 섬 알림 한 장: 단계 · 제목 · 설명 · 머무는 시간(ms · 없으면 단계 기본) · 종에 남김(없으면 done 만 남김) */
+export type IslandNote = { tone: IslandTone; title: string; sub?: string; ms?: number; bell?: boolean };
+/** 넘기기 완료 같은 끝난 일 알림이 펼친 채 머무는 시간(승인 그림 s7_alert_kinds 「4 초 펼친 뒤 사라짐」) */
+export const ISLAND_DONE_MS = 4000;
+/** 주의가 펼친 채 머무는 시간 · 그 뒤 알약(승인 그림 「6 초 펼친 뒤 알약으로 줄어 남음」) */
+export const ISLAND_CAUTION_MS = 6000;
+type IslePush = IslandNote & { robot: string };
+const isleSubs = new Set<(p: IslePush) => void>();
+/** 종에 남긴 섬 알림(서버 알림과 따로 · 이 브라우저에서만 · 새로 고치면 사라짐) */
+export type LocalBell = { id: string; robot: string; title: string; sub: string; at: number; read: boolean };
+let bellLocal: LocalBell[] = [], bellSeq = 0;
+const bellSubs = new Set<() => void>();
+const bellBump = () => bellSubs.forEach((f) => f());
+/** 섬 알림 넣기(한 곳): 그 로봇 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
+ *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로 가는 중' }) */
+export function pushIsland(robot: string, note: IslandNote) {
+  if (!note.title) return;
+  isleSubs.forEach((f) => f({ ...note, robot }));
+  if (note.bell ?? note.tone === 'done') {
+    bellLocal = [{ id: `isle-${++bellSeq}`, robot, title: note.title, sub: note.sub ?? '', at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
+    bellBump();
+  }
+}
+/** 그 로봇에 넣은 섬 알림을 받는다(조종 화면 Body) */
+export function useIslandPush(robot: string, f: (n: IslandNote) => void) {
+  const cb = useRef(f); cb.current = f;
+  useEffect(() => {
+    const on = (p: IslePush) => { if (p.robot === robot) cb.current(p); };
+    isleSubs.add(on); return () => { isleSubs.delete(on); };
+  }, [robot]);
+}
+const bellSub = (f: () => void) => { bellSubs.add(f); return () => { bellSubs.delete(f); }; };
+/** 종에 남긴 섬 알림 목록(최근 것이 앞) */
+export const useLocalBell = () => useSyncExternalStore(bellSub, () => bellLocal);
+/** 종에 남긴 섬 알림을 모두 읽음으로 */
+export function readLocalBell() { if (bellLocal.some((x) => !x.read)) { bellLocal = bellLocal.map((x) => ({ ...x, read: true })); bellBump(); } }
+/** 시험용: 종에 남긴 섬 알림 비우기 */
+export function clearLocalBell() { bellLocal = []; bellBump(); }
