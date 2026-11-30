@@ -5,24 +5,43 @@
 #        (3) 지연이 음수거나 0.5 초를 5 초 이어 넘으면 (시계 어긋남) 다시 켬 · START 중에는 안 함.
 #        (2) 깊이가 들어오다가 10 초 이어 0 장이면 (11:37 VIDIOC_QBUF 오류 뒤 40 분 0 장) 실패로 끝내
 #            systemd 가 10 초 뒤 다시 켬 (Restart=on-failure). 켠 뒤 90 초 안에 한 장도 없어도 같음.
-source /opt/ros/humble/setup.bash
+source "${FH_ROS_SETUP:-/opt/ros/humble/setup.bash}"
 export ROS_LOCALHOST_ONLY=1
 for _ in $(seq 90); do
   [ "$(timedatectl show -p NTPSynchronized --value 2>/dev/null)" = yes ] && break
   sleep 1
 done
 TRACE="$HOME/foothold-policy-1122/trace"
+FIRST_FRAME_S=${FH_DEPTH_FIRST_FRAME_S:-90}
+STOP_GRACE_S=${FH_DEPTH_STOP_GRACE_S:-20}   # 11/30: INT 뒤 카메라 노드를 이만큼 기다림 (초기화 · USB 리셋 중 KILL 하면 D435i 가 -71 로 굳음 · 12:15)
+TERM_GRACE_S=${FH_DEPTH_TERM_GRACE_S:-5}
+POLL_S=${FH_DEPTH_DEVICE_POLL_S:-2}
+# 11/30: D435i 가 USB 에 없으면 노드를 띄우지 않고 기다림 (12:15 뒤 빠른 재시작 19 번이 장치를 더 흔들지 않게).
+waited=0
+until lsusb 2>/dev/null | grep -qi '8086:0b3a'; do
+  [ $waited = 0 ] && echo "depth: 카메라가 USB 에 없음 → 나타날 때까지 기다림 (선 확인)"
+  waited=1; sleep "$POLL_S"
+done
+[ $waited = 1 ] && echo "depth: 카메라가 USB 에 다시 보임 → 켬"
 rm -f "$TRACE/depth-health-status.json"   # 앞 실행의 상태 파일을 「이미 들어옴」 으로 잘못 읽지 않게 (12:24:44 실행이 13 초 만에 다시 켜짐)
-taskset -c 0-3 ros2 launch realsense2_camera rs_launch.py enable_color:=false enable_infra1:=false enable_infra2:=false \
+taskset -c 5 ros2 launch realsense2_camera rs_launch.py enable_color:=false enable_infra1:=false enable_infra2:=false \
   depth_module.depth_profile:=640x480x30 initial_reset:=false > "$TRACE/depth-camera-$(date +%Y%m%d-%H%M%S).log" 2>&1 &
 CAM=$!
 cd "$HOME/foothold-policy-1122/run"
-PYTHONPATH="$HOME/foothold-policy-1122/run:$PYTHONPATH" python3 -m foothold_agent.policy.depth_health --out ../trace &
+PYTHONPATH="$HOME/foothold-policy-1122/run:$PYTHONPATH" nice -n 5 python3 -m foothold_agent.policy.depth_health --out ../trace &
 HEALTH=$!
-# 끝낼 때: INT → 5 초 기다림 → 아직 살아 있으면 KILL (11/24 16:27 USB 카메라가 죽어 INT 에 안 끝나 wait 에서 멈춘 채 다시 켜지지 않음)
+# 끝낼 때: INT → STOP_GRACE_S 기다림 → TERM → TERM_GRACE_S → 그래도 살아 있으면 마지막에만 KILL
+# (11/24 16:27 죽은 카메라가 INT 에 안 끝나 멈춘 일 · 11/30 12:15 5 초 만의 KILL 이 초기화 중 D435i 를 굳힘)
+alive() { kill -0 $HEALTH 2>/dev/null || kill -0 $CAM 2>/dev/null || pgrep -P $CAM >/dev/null 2>&1; }
+wait_gone() { local end=$(( $(date +%s%N) + ${1%.*}000000000 )); while alive; do [ $(date +%s%N) -ge $end ] && return 1; sleep 0.2; done; return 0; }
 stop_children() {
-  kill -INT $HEALTH $CAM 2>/dev/null
-  for _ in 1 2 3 4 5; do kill -0 $HEALTH 2>/dev/null || kill -0 $CAM 2>/dev/null || return 0; sleep 1; done
+  trap - EXIT INT TERM
+  kill -INT $HEALTH $CAM 2>/dev/null; pkill -INT -P $CAM 2>/dev/null
+  wait_gone "$STOP_GRACE_S" && return 0
+  echo "depth: 카메라가 INT 뒤 ${STOP_GRACE_S} 초에도 안 끝남 → TERM"
+  pkill -TERM -P $CAM 2>/dev/null; kill -TERM $HEALTH $CAM 2>/dev/null
+  wait_gone "$TERM_GRACE_S" && return 0
+  echo "depth: TERM 뒤에도 남음 → KILL (마지막 수단)"
   pkill -KILL -P $CAM 2>/dev/null; kill -KILL $HEALTH $CAM 2>/dev/null; return 0
 }
 trap stop_children EXIT INT TERM
@@ -36,6 +55,6 @@ while kill -0 $HEALTH 2>/dev/null && kill -0 $CAM 2>/dev/null; do
   if [ "${badlat:-0}" = 1 ] && [ ! -e /tmp/foothold-start-active ]; then badn=$((${badn:-0} + 1)); else badn=0; fi
   if [ "${badn:-0}" -ge 5 ]; then echo "depth: 지연 값이 5 초 이어 터무니없음 (시계 어긋남) → 다시 켬"; exit 1; fi
   if [ $seen = 1 ] && [ $zero -ge 10 ]; then echo "depth: 10 초 이어 0 장 → 다시 켬"; exit 1; fi
-  if [ $seen = 0 ] && [ $t -ge 90 ]; then echo "depth: 90 초 동안 한 장도 없음 → 다시 켬"; exit 1; fi
+  if [ $seen = 0 ] && [ $t -ge $FIRST_FRAME_S ]; then echo "depth: ${FIRST_FRAME_S} 초 동안 한 장도 없음 → 다시 켬"; exit 1; fi
 done
 echo "depth: 카메라 또는 기록이 끝남 → 다시 켬"; exit 1

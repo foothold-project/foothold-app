@@ -8,7 +8,7 @@ ExecStart=%h/foothold-policy-1122/depth.sh
 Restart=on-failure
 RestartSec=10
 KillSignal=SIGINT
-TimeoutStopSec=15
+TimeoutStopSec=40
 
 [Install]
 WantedBy=default.target
