@@ -27,10 +27,10 @@ export function MapSplat({ version }: { version: string }) {
   return <>
     {on && <canvas ref={canvas} className="u4-splat" data-u4-splat={status} aria-hidden="true" />}
     <button type="button" className="g dk u4-splat-toggle" data-u4-splat-toggle aria-pressed={on}
-      onClick={() => setStatus(on ? 'off' : 'loading')}>3DGS</button>
-    {status === 'loading' && <span className="g dk u4-splat-status" role="status">{en ? 'Loading 3DGS…' : '3DGS 받는 중…'}</span>}
+      onClick={() => setStatus(on ? 'off' : 'loading')}>{en ? 'Photoreal surface' : '실사 표면'}</button>
+    {status === 'loading' && <span className="g dk u4-splat-status" role="status">{en ? 'Loading photoreal surface…' : '실사 표면 받는 중…'}</span>}
     {status === 'failed' && <span className="g dk u4-splat-status" role="status">
-      {en ? 'Could not open 3DGS. Showing the map.' : '3DGS를 열 수 없어 지도를 표시합니다.'}
+      {en ? 'Could not open the photoreal surface. Showing the map.' : '실사 표면을 열 수 없어 지도를 표시합니다.'}
     </span>}
   </>;
 }

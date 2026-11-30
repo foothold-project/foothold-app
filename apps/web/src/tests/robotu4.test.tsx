@@ -573,7 +573,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     await flush();
     expect($('[data-u4-map="v1"]')).not.toBeNull();
     expect($('canvas[data-u4-splat]')).toBeNull();
-    expect(text($('.u4-splat-status'))).toBe('3DGS를 열 수 없어 지도를 표시합니다.');
+    expect(text($('.u4-splat-status'))).toBe('실사 표면을 열 수 없어 지도를 표시합니다.');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     get.mockResolvedValue(new ArrayBuffer(32));
     click(toggle);

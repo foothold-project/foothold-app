@@ -52,8 +52,8 @@ export const SCAN_START_BLOCKED = new Set(['SCAN_LATCHED', 'SCAN_GAIT_FAILED', '
 export const notStarted = (p: MappingProgress | null | undefined) => !!p && ((p.status === 'CANCELLED' && SCAN_START_BLOCKED.has(p.error_code ?? ''))
   || ((p.status === 'UNKNOWN' || p.status === 'FAILED') && !p.times?.start_ack_at
   && p.phase !== 'SAVE_REQUESTED' && p.phase !== 'SLAM_SAVED' && !p.times?.save_requested_at && p.error_code !== 'LINK_LOST' && p.error_code !== 'POINTLIO_RESTARTING'));
-/** 섬 한 줄 = 「스캔이 시작되지 않음 · 서버 reason 그대로」(가공 없음 · 없으면 앞말만) */
-export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, (p.reason ?? '').trim().slice(0, 200)].filter(Boolean).join(' · ');
+/** 섬 한 줄 = 「스캔이 시작되지 않음 · 서버 reason 그대로」(가공 없음 · 없으면 앞말만 · 개발자 말이 든 까닭만 사람 말 한 줄 · W151) */
+export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, devPlain((p.reason ?? '').trim().slice(0, 200))].filter(Boolean).join(' · ');
 /** 에이전트 원본 녹화 꼬리 「(cause, N bytes)」(agent mapping/raw_recording.py reason) 의 cause → 사람이 할 일. 모르는 cause 는 꼬리째 뺌(C2 · GATE 34194de4) */
 const RAW_CAUSE: Record<string, string> = {
   services_not_owned: '현장에서 로봇 지도 기능 확인', services_unavailable: '현장에서 로봇 지도 기능 확인',
@@ -62,11 +62,21 @@ const RAW_CAUSE: Record<string, string> = {
 /** 에이전트 GLIM_FINAL_UNCONFIRMED 까닭(agent mapping/onboard.py 「… GLIM 최종 저장 … 받은 범위만 저장합니다」 두 꼴 + 원본 녹화 꼬리) → 한 줄(원본 녹화 꼬리는 뺌) 「일어난 일 · 할 일」(W147 · C2: GLIM 은 개발자 말) */
 export const PARTIAL_SAVE = '지도 일부만 저장됨';
 export const PARTIAL_SAVE_LINE = `${PARTIAL_SAVE} · ${RAW_CAUSE.services_not_owned}`;
-/** 서버 · 에이전트 까닭 글에서 개발자 말(밑줄 코드 · bytes 괄호)을 빼고 사람 말만. 한국어 글은 그대로 */
-export const plainReason = (r: string) => /GLIM 최종 저장/.test(r) ? PARTIAL_SAVE_LINE : r
+/** 까닭 글의 개발자 말(W151 · C2) → 화면 이름. GPU 는 지도 다듬기(GLIM)가 쓰는 것 */
+const DEV_WORD: [RegExp, string][] = [[/GLIM|GPU/i, '지도 다듬기'], [/Point-?LIO/i, '실시간 지도'], [/3DGS/i, '실사 표면']];
+export const DEV_RE = /GLIM|GPU|Point-?LIO|3DGS/i;
+/** 서버 · 에이전트 까닭 글에서 개발자 말(밑줄 코드 · bytes 괄호)을 빼고 사람 말만. 한국어 글은 그대로.
+ *  GLIM · Point-LIO · 3DGS · GPU 가 든 까닭은 한 줄 「(화면 이름) 응답 없음 · 다시 시도」 또는 「… 문제 · 다시 시도」(W151) */
+export const plainReason = (r: string) => /GLIM 최종 저장/.test(r) ? PARTIAL_SAVE_LINE : DEV_RE.test(r) ? devLine(r) : r
   .replace(/\s*\(\s*([A-Za-z0-9_]+)\s*,\s*\d+\s*bytes\s*\)/gi, (_, c: string) => (RAW_CAUSE[c] ? ` · ${RAW_CAUSE[c]}` : ''))
   .replace(/\s*\([^()]*(?:_|\bbytes\b)[^()]*\)/gi, '')
   .replace(/\s{2,}/g, ' ').trim();
+/** 개발자 말(GLIM · Point-LIO · 3DGS · GPU)이 든 까닭만 사람 말 한 줄로, 나머지는 그대로(W151) */
+export const devPlain = (r: string) => (DEV_RE.test(r) ? plainReason(r) : r);
+function devLine(r: string) {
+  const name = DEV_WORD.find(([re]) => re.test(r))![1];
+  return `${name} ${/응답|time\s*-?out|시간\s*초과/i.test(r) ? '응답 없음' : '문제'} · 다시 시도`;
+}
 export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : plainReason(p.reason ?? '') || '지도를 저장하지 못했습니다.'));
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
@@ -78,9 +88,9 @@ export const MAKE_FAIL: Record<string, string> = {
   MAPPING_PAUSE_UNSUPPORTED: '이 로봇의 지도 방식은 잠시 멈춤을 지원하지 않습니다. 끝내거나 취소하세요.',
 };
 /** 저장 뒤 서버 후처리(A1 · GET .../post) 글. SPLAT 미구현 = 실패 아님(그 칸만 「준비 안 됨」) */
-export const SPLAT_NONE = '3D 장면 (3DGS) 준비 안 됨';
+export const SPLAT_NONE = '실사 표면 준비 안 됨';
 export const POST_DONE = '실측 지도로 저장했습니다.';
-export const POST_STAGE: Record<string, string> = { GLIM: '지도 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '3D 장면 (3DGS) 만드는 중' };
+export const POST_STAGE: Record<string, string> = { GLIM: '지도 다듬는 중', TOPVIEW: '2D 지도 만드는 중', POINTS: '3D 점 지도 만드는 중', SPLAT: '실사 표면 만드는 중' };
 export const POST_STATE: Record<string, string> = { WAITING_UPLOAD: '로봇 원본을 받는 중', QUEUED: '차례를 기다리는 중', DONE: '끝남', FAILED: '실패' };
 /** 후처리 조회 5xx · 끊김 뒤 다시 묻는 간격(늘어남 · 세 번). 기본 조회 1 s 에 맞춤 */
 export const POST_BACKOFF_MS = [1000, 2000, 4000] as const;
@@ -90,7 +100,7 @@ export const postStop = (why: string) => `지도 다듬기 진행 상황을 받�
 const POST_WHY: [RegExp, string][] = [[/(^|\D)0 bytes|원본 녹화 0|bytes=0/i, '원본 녹화가 시작되지 않아 지도를 다듬지 못했습니다']];
 export const postFail = (j: MappingPostJob) => {
   const r = (j.reason ?? '').trim(), known = POST_WHY.find(([re]) => re.test(r))?.[1];
-  const human = r && /[가-힣]/.test(r) && !/[_]|bytes|\(|\)/i.test(r) ? r.slice(0, 200).replace(/[.。]\s*$/, '') : '';
+  const human = r && /[가-힣]/.test(r) && !/[_]|bytes|\(|\)/i.test(r) && !DEV_RE.test(r) ? r.slice(0, 200).replace(/[.。]\s*$/, '') : '';
   const why = known ?? (human ? `지도를 다듬지 못했습니다 · ${human}` : '지도를 다듬지 못했습니다');
   return `${why}.${(j.received_bytes ?? 0) > 0 ? ' 받은 범위는 남아 있습니다.' : ''}`;
 };
@@ -130,6 +140,7 @@ type Lamp = keyof typeof LAMP;
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const age = (v: unknown) => { const n = num(v); return n != null && n >= 0 ? n : null; };
 const str = (v: unknown) => (typeof v === 'string' && v ? v.slice(0, 200) : null);
+const reasonOf = (v: unknown) => { const s = str(v); return s && plainReason(s); };   // 서버 까닭 글 = 사람 말(W151)
 const obj = <T,>(v: T | null | undefined): Partial<T> | null => (v && typeof v === 'object' ? v : null);
 const word = (m: Record<string, string>, k: unknown) => (typeof k === 'string' && Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null);
 const ago = (s: number | null) => (s == null ? '' : s < 60 ? `${s.toFixed(1)}초 전` : `${Math.round(s / 60)}분 전`);
@@ -151,14 +162,14 @@ export function Sources({ st, s }: { st: MappingProgress['status'] | null; s?: M
   const at = pos && pos[0] != null && pos[1] != null ? `x ${pos[0].toFixed(2)} · y ${pos[1].toFixed(2)} m` : null;
   const xyz = pos?.length === 3 && pos.every((v) => v != null);   // RV-521: 세 좌표 모두 유한수 · 점군 나이도 유한 ≥0 이어야 초록
   const [lamp, text]: [Lamp, string] = pl.fresh === true && pl.position_valid === true && !code && pa != null && age(pl.cloud_age_s) != null && xyz && at && hz != null ? ['ok', and('실시간 위치 정상', ago(pa), `${hz}Hz`)]
-    : code && !(waiting && (code === 'MISSING_DATA' || code === 'STALE')) ? ['bad', and(word(LIO_WHY, code) ?? str(pl.reason) ?? '위치 자료에 문제가 있습니다', ago(pa))]
+    : code && !(waiting && (code === 'MISSING_DATA' || code === 'STALE')) ? ['bad', and(word(LIO_WHY, code) ?? reasonOf(pl.reason) ?? '위치 자료에 문제가 있습니다', ago(pa))]
     : ['warn', and('기다리는 중', ago(pa))];
   const stage = str(g.stage), ga = age(g.data_age_s), chunks = age(g.processed_chunks);
   const gl: Lamp = stage === 'RECEIVING' ? 'ok' : stage === 'UNKNOWN' || (stage === 'OFF' && (st === 'RUNNING' || st === 'FAILED')) ? 'bad' : 'warn';
   return <div data-sources={st}>
-    <Line k="point_lio" name="Point-LIO" lamp={lamp} text={text} more={at || undefined} />
+    <Line k="point_lio" name="실시간 지도" lamp={lamp} text={text} more={at || undefined} />
     <Line k="glim" name="지도 다듬기" lamp={gl} text={and(word(GLIM_STAGE, stage) ?? stage ?? '기다리는 중', ga != null && `마지막 자료 ${ago(ga)}`,
-      stage === 'SAVING' && chunks != null && `${chunks.toLocaleString('ko-KR')}조각 처리`)} more={str(g.reason) ?? undefined} />
+      stage === 'SAVING' && chunks != null && `${chunks.toLocaleString('ko-KR')}조각 처리`)} more={reasonOf(g.reason) ?? undefined} />
   </div>;
 }
 
@@ -192,7 +203,7 @@ export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot:
     {fill ? <div className="g dk" style={{ left: '20px', bottom: '20px', maxWidth: 'calc(100% - 40px)', padding: '10px 14px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '12.5px' }} data-mapbox-rows>
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
       <span role="group" aria-label="겹쳐 보기 고르기" className="fh-row">
-        <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>Point-LIO</button>
+        <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>실시간 지도</button>
         <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>다듬은 지도</button></span>
       <span className="lv-note">다듬은 지도 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
@@ -202,7 +213,7 @@ export function MapBox({ robot, p, link, given, fill, cells3d = true }: { robot:
     </div> : <>
     {gp && <div className="fh-row" style={{ flexWrap: 'wrap', alignItems: 'center' }} data-glim-preview={same ? 'over' : 'apart'}>
       <span role="group" aria-label="겹쳐 보기 고르기" className="fh-row">
-        <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>Point-LIO</button>
+        <button type="button" className="btn" aria-pressed={onLio} data-layer="point_lio" onClick={() => pick('lio')}>실시간 지도</button>
         <button type="button" className="btn" aria-pressed={onGl} data-layer="glim" onClick={() => pick('gl')}>다듬은 지도</button></span>
       <span className="lv-note">다듬은 지도 미리보기, 저장 전{same ? '' : ' · 좌표 맞춤 전이라 겹치지 않고 따로 봅니다'}</span></div>}
     <div className="mx-sum" aria-label="진행" data-progress={p.status}>
