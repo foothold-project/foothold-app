@@ -375,7 +375,8 @@
                 "MAP_MISMATCH",
                 "LATCHED",
                 "POSTURE",
-                "UNSUPPORTED"
+                "UNSUPPORTED",
+                "BAD_GOAL_OUTPUT"
               ],
               "type": "string"
             },

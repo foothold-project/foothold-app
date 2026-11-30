@@ -1528,8 +1528,9 @@ GoalStateName = Literal['planning', 'moving', 'arrived', 'cancelled', 'failed']
 # HAND 막대 · 키 · STOP · REMOTE 리모컨 · LEASE_LOST · REPLACED 새 목표 · CANCELLED goal.cancel · BLOCKED 앞 막힘 ·
 # STALL 나아가지 못함 · ZONE 금지 구역 · NO_PATH · NO_POSE · MAP_MISMATCH · LATCHED 정지 잠금 중 · POSTURE 먼저 세움 (거절 아님) ·
 # UNSUPPORTED 이 로봇 · 모드가 아직 목표를 받지 못함 (실기 AME-2 실행기 목표 칸 전)
+# BAD_GOAL_OUTPUT 목표가 낸 속도가 목표점 칸 상자 밖 · NaN: 그 목표만 버리고 섬, 잠그지 않음 (mai 01:36)
 GoalReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'BLOCKED', 'STALL', 'ZONE',
-                     'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'LATCHED', 'POSTURE', 'UNSUPPORTED']
+                     'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'LATCHED', 'POSTURE', 'UNSUPPORTED', 'BAD_GOAL_OUTPUT']
 GoalCancelReason = Literal['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED']
 GoalPolicy = Literal['factory', 'start', 'ame2']
 GoalCoordinate = Annotated[float, Field(ge=-10000, le=10000, allow_inf_nan=False)]

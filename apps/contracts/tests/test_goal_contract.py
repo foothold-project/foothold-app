@@ -101,3 +101,10 @@ def test_marks_and_index_round_trip():
     for bad in ({'index': -1}, {'marks': [{**marks[0], 'state': 'done'}]}, {'marks': marks * 100}):
         with pytest.raises(ValidationError):
             AGENT_IN.validate_python({**raw, **bad})
+
+
+def test_bad_goal_output_reason():
+    """mai 01:36: 실기 목표 출력이 상자 밖 · NaN 이면 failed BAD_GOAL_OUTPUT (잠금 아님)."""
+    raw = {'t': 'goal.state', 'goal_id': str(uuid4()), 'state': 'failed', 'reason': 'BAD_GOAL_OUTPUT',
+           'path': None, 'remaining_m': None, 'policy': 'factory'}
+    assert AGENT_IN.validate_python(raw).reason == 'BAD_GOAL_OUTPUT'
