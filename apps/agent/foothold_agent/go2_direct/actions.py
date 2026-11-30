@@ -129,6 +129,10 @@ class Actions:
             started = ack['result'] == 'STARTED'
             code = 'RUNNER_STARTED' if started else 'RUNNER_IGNORED_' + (ack['reason'] or 'phase').upper()
             with s._lock:
+                j = s.chain.job   # 이어 하기 앞 단계 키: 거절이면 시간 초과를 기다리지 않고 그 까닭으로 끝낸다 (검토 P1)
+                if j is not None and j.get('key_status') is not None and j['key_status']['request_id'] == ack['request_id'] \
+                        and j['key_status']['code'] == 'RUNNER_SENT':
+                    j['key_status'] = dict(j['key_status'], status='SUCCEEDED' if started else 'REJECTED', code=code)
                 for holder, name in ((self, 'result'), (s, 'posture_result')):
                     result = getattr(holder, name)
                     if result and result['request_id'] == ack['request_id'] and result['code'] == 'RUNNER_SENT':

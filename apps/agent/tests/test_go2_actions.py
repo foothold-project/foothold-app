@@ -335,6 +335,7 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
         frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
         assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
         assert json.loads(rx.recv(512))['key'] == 'L2+A'
+        sink.latched = False   # 「조종 시작」 뒤 흉내: 잠금 중 일어서기는 LATCHED (검토 C1 · test_go2_start_input)
         frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
         assert (sink.posture_result['status'], sink.posture_result['code']) == ('SUCCEEDED', 'RUNNER_SENT')
         msg = json.loads(rx.recv(512))

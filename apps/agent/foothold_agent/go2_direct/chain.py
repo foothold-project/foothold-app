@@ -124,12 +124,12 @@ class Chain:
         kind, name = j['steps'][j['index']]
         if j['sent']:
             result = self._result(kind, j['step_id'])
+            if result is not None and result['status'] not in ('RUNNING', 'SUCCEEDED'):
+                return self._end(result['status'], result['code'])   # 거절 · 실패는 끝을 기다리지 않는다 (검토 P1)
             if result is None or result['status'] == 'RUNNING' or not self._settled(kind, name):
                 if s.now() >= j['deadline']:
                     self._end('FAILED', 'PREP_TIMEOUT')
                 return
-            if result['status'] != 'SUCCEEDED':
-                return self._end(result['status'], result['code'])
             j['index'] += 1
             j['sent'] = False
             j['deadline'] = s.now() + STEP_S

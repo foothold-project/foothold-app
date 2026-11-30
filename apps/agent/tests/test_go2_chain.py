@@ -202,7 +202,9 @@ SEVEN = [('action', 'Sit', 'R1+B'), ('posture', 'stand_up', 'START+UP'), ('postu
 @pytest.mark.parametrize('policy', ['start', 'ame2'])
 @pytest.mark.parametrize('kind,name,key', SEVEN)
 def test_seven_buttons_go_to_runner_keys_in_start_and_ame2(tmp_path, monkeypatch, runner, policy, kind, name, key):
-    _, (_, sink, normal, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    from test_go2_start_input import unlocked_start_rig   # 일어서기는 「조종 시작」 뒤에만 (검토 C1)
+    _, (_, sink, normal, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    runner.keys.clear()
     sink.drain(); runner.serve(phase='policy', extra=dict(policy=policy)); sink.drain()
     if kind == 'action':
         send(frame, name)
@@ -323,3 +325,37 @@ def test_held_stop_repeat_keeps_the_chain_but_a_new_stop_ends_it():
     assert not sink.chain.active
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
 
+
+
+# ---- 검토 C2 · P1 (12/01 01:25) ----
+
+def unlocked_lying_heart(tmp_path, monkeypatch, runner):
+    from test_go2_start_input import unlocked_start_rig
+    _, r = unlocked_start_rig(tmp_path, monkeypatch, runner)
+    sink, frame = r[1], r[7]
+    runner.keys.clear()
+    start_phase(sink, runner, 'damping')
+    send(frame, 'Heart')
+    sink.drain()
+    return r
+
+
+def test_classic_gait_key_is_busy_during_a_chain(tmp_path, monkeypatch, runner):
+    # 이어 하기 (일어서기 -> 하트) 도중 걷기 모드 Classic 키 (START+RIGHT) 는 GAIT_BUSY: 일어서는 단계와 넘김이 겹치면 안 된다.
+    _, sink, _, _, _, _, _, frame = unlocked_lying_heart(tmp_path, monkeypatch, runner)
+    runner.serve(phase='standing_up'); sink.drain()
+    assert sink.chain.active and not sink.latched
+    frame('gait', request_id='g1', lease_id='fake-lease', gait='classic')
+    assert (sink.gait_result['status'], sink.gait_result['code']) == ('REJECTED', 'GAIT_BUSY')
+    runner.serve(phase='standing_up', wait=False)
+    assert [k['key'] for k in runner.keys] == ['START+UP']
+
+
+def test_first_key_ignored_ends_with_its_own_reason_not_prep_timeout(tmp_path, monkeypatch, runner):
+    # 검토 P1: 앞 단계 키 (START+UP) 를 실행기가 IGNORED 로 버리면 20 초 PREP_TIMEOUT 까지 기다리지 않고 그 까닭으로 끝낸다.
+    _, sink, _, _, _, _, _, _ = unlocked_lying_heart(tmp_path, monkeypatch, runner)
+    runner.serve(phase='damping', key_result='IGNORED', reason='remote'); sink.drain()
+    assert not sink.chain.active
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'RUNNER_IGNORED_REMOTE')
+    runner.serve(phase='policy'); sink.drain(); runner.serve(phase='policy', wait=False)
+    assert [k['key'] for k in runner.keys] == ['START+UP']

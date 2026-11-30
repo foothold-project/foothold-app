@@ -57,7 +57,7 @@ class Gait:
             code = ('GAIT_LATCHED' if latched or s.latched else
                     'GAIT_NOT_READY' if gait == 'ame2' else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
-                    'GAIT_BUSY' if self.pending is not None else
+                    'GAIT_BUSY' if self.pending is not None or s.chain.active else   # 이어 하기 도중 (검토 C2)
                     'GAIT_MOVING' if moving else None)
             if code is None and not start_active():
                 if gait == 'start':

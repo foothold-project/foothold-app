@@ -311,11 +311,14 @@ class Go2Sink:
             elif start_active():
                 # START 중 엎드리기는 실행기 L2+A 로 (동작표 「저수준」 켬). 일어서기는 실행기 START+UP (gait.START_KEY:
                 # 감쇠 · 순정에서 리모컨 위+Start 와 같은 start() 길). 실행기는 앱 STOP 잠금 중 키를 IGNORED stopped 로
-                # 버리고, 이쪽이 이미 앱 STOP 으로 잠겨 있으면 보내지도 않는다 (걷기 START 키와 같은 관문 · SF-02).
+                # 버린다. 이쪽이 앱 STOP 이나 연결 프로그램 잠금 (latched: 연결 종료 · 출력 고장 · 「조종 시작」 전) 이면
+                # 보내지도 않는다: 걷기 START 키 (gait.py GAIT_LATCHED) 와 같은 관문 · SF-02 (검토 C1 12/01).
                 if action == 'stand_down':
                     status, code = self.actions.runner(request_id, 'StandDown', lease, False)
                 elif self._operator_stop:
                     status, code = 'REJECTED', 'RUNNER_IGNORED_STOPPED'
+                elif self.latched:
+                    status, code = 'REJECTED', 'LATCHED'
                 else:
                     from .gait import START_KEY
                     status, code = self.actions.runner(request_id, 'StandUp', lease, False, key=START_KEY)
