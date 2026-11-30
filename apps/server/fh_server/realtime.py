@@ -1403,7 +1403,7 @@ class Realtime:
         for rid, r in self.arbiter.robots.items():
             if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
                     and rid in self.agents and self.run_continues(rid)):
-                self.apply(self.arbiter.to_run(rid))  # A3: a gone screen leaves the running mission going
+                self.apply(self.arbiter.to_run(rid, 'disconnect'))  # A3: a gone screen leaves the running mission going
                 continue
             if (r.holder and r.holder.actor == actor and r.holder.holder_type == 'USER'
                     and rid in self.agents and self.agents[rid].simulation):

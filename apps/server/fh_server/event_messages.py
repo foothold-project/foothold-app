@@ -267,6 +267,9 @@ VARIANTS = {
     'SCENARIO_VERSION_AUTO_MAP': '{person}님이 시나리오 {place} {number}판을 지도 구역 변경으로 자동 갱신했습니다.',
     'APPROVAL_STALE_ASSIGNMENT': '{other}님의 시나리오 배정 {number}판 요청 이후 대상이 바뀌어 승인을 막았습니다. 배정을 다시 요청하세요.',
     'ROBOT_DISCONNECTED_SIM': '{robot} 연결을 끊었습니다. 다시 연결할 때까지 서버가 이 시뮬 로봇의 연결을 받지 않습니다.',
+    # RUN_HANDBACK 자동 넘김 (mai 18:16): 사람이 놓기 단추로 돌려준 것 (manual) 이 아닐 때. 까닭은 data.reason.
+    'RUN_HANDBACK_AUTO': '연결이 끊겨 {robot} 조종권이 실행으로 돌아갔습니다.',
+    'RUN_HANDBACK_PERIOD_END': '요청한 기간이 끝나 {robot} 조종권이 실행으로 돌아갔습니다.',
 }
 # Events written without render() (sim_maps.py): fixed sentence, no time prefix, no params.
 PLAIN = {
@@ -338,6 +341,8 @@ def message_code(ev, agent):
         code = 'APPROVAL_STALE_ASSIGNMENT'
     if not agent and ev.code == 'ROBOT_DISCONNECTED' and (ev.data or {}).get('simulation') is True:
         code = 'ROBOT_DISCONNECTED_SIM'
+    if not agent and ev.code == 'RUN_HANDBACK' and (ev.data or {}).get('reason', 'manual') != 'manual':
+        code = 'RUN_HANDBACK_PERIOD_END' if ev.data['reason'] == 'period_end' else 'RUN_HANDBACK_AUTO'
     if agent and ev.code in AGENT_CODES and ev.code == 'HISTORY_STORAGE_BLOCKED':
         code = 'AGENT_HISTORY_STORAGE_BLOCKED'
     return code

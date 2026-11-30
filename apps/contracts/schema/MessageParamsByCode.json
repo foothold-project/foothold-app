@@ -5016,6 +5016,60 @@
       "title": "MessageParamsRunHandback",
       "type": "object"
     },
+    "MessageParamsRunHandbackAuto": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunHandbackAuto",
+      "type": "object"
+    },
+    "MessageParamsRunHandbackPeriodEnd": {
+      "additionalProperties": false,
+      "properties": {
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "robot"
+      ],
+      "title": "MessageParamsRunHandbackPeriodEnd",
+      "type": "object"
+    },
     "MessageParamsRunMoving": {
       "additionalProperties": false,
       "properties": {
@@ -7888,6 +7942,12 @@
     "RUN_HANDBACK": {
       "$ref": "#/$defs/MessageParamsRunHandback"
     },
+    "RUN_HANDBACK_AUTO": {
+      "$ref": "#/$defs/MessageParamsRunHandbackAuto"
+    },
+    "RUN_HANDBACK_PERIOD_END": {
+      "$ref": "#/$defs/MessageParamsRunHandbackPeriodEnd"
+    },
     "RUN_MOVING": {
       "$ref": "#/$defs/MessageParamsRunMoving"
     },
@@ -8303,6 +8363,8 @@
     "SCENARIO_VERSION_AUTO_MAP",
     "APPROVAL_STALE_ASSIGNMENT",
     "ROBOT_DISCONNECTED_SIM",
+    "RUN_HANDBACK_AUTO",
+    "RUN_HANDBACK_PERIOD_END",
     "SIM_PAIR_REPAIRED",
     "SIM_MAP_REGISTERED",
     "SIM_MODEL_REJECTED",

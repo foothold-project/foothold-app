@@ -464,9 +464,8 @@ class Arbiter:
         if h.holder_type == 'USER' and self.run_continues(robot):
             # 돌려주기 (8830 11/29 19:37:50, 모두 재개 뒤): a running mission keeps going on the same lease (A3
             # to_run). Only a person driving by hand (no run, a paused run) stands the robot as before.
-            # 시안 1130 표 「이어 간 뒤 조종권을 임무에 돌려주기」: 사건은 RUN_HANDBACK (누가 · 언제), lease_log 는
-            # RELEASE 행 그대로에 까닭 run_handback.
-            return self.to_run(robot, code='RUN_HANDBACK', reason='run_handback')
+            # 시안 1130 표 「이어 간 뒤 조종권을 임무에 돌려주기」: 사건 RUN_HANDBACK (누가 · 언제) 까닭 manual.
+            return self.to_run(robot, 'manual')
         return self.revoke(robot, actor, cause=cause)
 
     def hidden(self, robot, actor):
@@ -475,21 +474,23 @@ class Arbiter:
             return self.revoke(robot, actor, cause="screen_hidden")
         h = self.owned(r, actor)
         if h.holder_type == 'USER' and self.run_continues(robot):
-            return self.to_run(robot)
+            return self.to_run(robot, 'hidden')
         return self.release(robot, actor, cause="screen_hidden")
 
-    def to_run(self, robot, *, code=None, reason=None):
+    def to_run(self, robot, reason):
         """A3 (팀장 11/29 19:10): 임무는 사람이 보든 안 보든 돈다. 사람이 떠나도 (탭 숨김 · 화면 닫힘 · 심장 박동
         끊김) 이 로봇의 임무가 돌고 있으면 같은 lease 를 임무 몫 (RUN, 사람 없음) 으로 둔다. 에이전트에는 보내지 않는다:
         lease 가 그대로라 임무가 끊기지 않는다. 그 뒤는 RUN holder 규칙 그대로: STOP 은 바로 · take · 회수는
-        lease null → STOP → 0 확인 넘김 · 임무 끝은 run_finished 반납 · 사람 심장 박동 만료 없음."""
+        lease null → STOP → 0 확인 넘김 · 임무 끝은 run_finished 반납 · 사람 심장 박동 만료 없음.
+        reason (contracts RunHandbackReason): 사건 RUN_HANDBACK 의 data.reason 과 lease_log end_reason (mai 18:16)."""
         r = self.robot(robot)
         h = r.holder
         r.holder = Holder(None, h.lease_id, h.since, self.clock(), 'RUN')
         if r.recall and h.actor == r.recall[0]:
             r.recall = None
         return [self.announce(robot), Effect(h.actor.connection, robot, self.announce(robot).body),
-                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor, code=code, reason=reason)]
+                *self.cancel_request(robot), self.audit(robot, 'RELEASE', h.actor, code='RUN_HANDBACK',
+                                                                 reason=reason, data={'reason': reason})]
 
     def heartbeat(self, robot, actor, lease_id, seq, neutral=False):
         h = self.owned(self.robot(robot), actor, lease_id)
@@ -585,9 +586,9 @@ class Arbiter:
             if r.holder and r.holder.actor and r.holder.until is not None and at >= r.holder.until:
                 # 기간 끝 (A4): 넘김처럼 0 으로 세우고 (잠그지 않음) 쥔 화면에 까닭. 조종권은 풀려 담당자에게
                 # (돌고 있는 임무는 heartbeat 만료와 같이 RUN 으로 이어 간다).
-                effects += (self.to_run(robot) if r.holder.holder_type == 'USER' and self.run_continues(robot)
+                effects += (self.to_run(robot, 'period_end') if r.holder.holder_type == 'USER' and self.run_continues(robot)
                             else self.revoke(robot, op='EXPIRE', cause='lease_release', notice=PERIOD_END))
             elif r.holder and r.holder.actor and at - r.holder.heartbeat >= 15:
-                effects += (self.to_run(robot) if r.holder.holder_type == 'USER' and self.run_continues(robot)
+                effects += (self.to_run(robot, 'heartbeat') if r.holder.holder_type == 'USER' and self.run_continues(robot)
                             else self.revoke(robot, op='EXPIRE'))
         return effects

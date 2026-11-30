@@ -237,6 +237,8 @@ EVENT_MESSAGE_PARAMS = {
     'SCENARIO_VERSION_AUTO_MAP': ('time', 'number', 'number_text', 'person', 'place'),
     'APPROVAL_STALE_ASSIGNMENT': ('time', 'number', 'number_text', 'other'),
     'ROBOT_DISCONNECTED_SIM': ('time', 'robot'),
+    'RUN_HANDBACK_AUTO': ('time', 'robot'),
+    'RUN_HANDBACK_PERIOD_END': ('time', 'robot'),
     'SIM_PAIR_REPAIRED': (),
     'SIM_MAP_REGISTERED': (),
     'SIM_MODEL_REJECTED': (),

@@ -42,6 +42,11 @@ LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
+# 사건 RUN_HANDBACK 의 data.reason (mai 18:16): 사람 lease 가 돌고 있는 임무 (RUN) 몫으로 넘어간 까닭. lease_log
+# end_reason 도 같은 값. manual = 사람이 놓기 (돌려주기) 단추 · hidden = 탭 숨김 · disconnect = 화면 연결 끊김 ·
+# heartbeat = 15 s 심장 박동 없음 · period_end = 요청한 기간 (H1 · TODAY) 끝. manual 밖은 message_code
+# RUN_HANDBACK_AUTO (period_end 는 RUN_HANDBACK_PERIOD_END).
+RunHandbackReason = Literal['manual', 'hidden', 'disconnect', 'heartbeat', 'period_end']
 RunStatus = Literal['QUEUED', 'PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING',
                     'WAIT_CONFIRM', 'PAUSED', 'COMPLETED', 'FAILED', 'CANCELED']
 # Read compatibility only: new direct reports must use RunStatus.
@@ -4753,6 +4758,7 @@ REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, 
 TOP['RobotDemoErrorCode'] = Literal['DEMO_REQUIRES_SIMULATION']
 TOP['MessageCode'] = Literal[tuple(MESSAGE_PARAMS)]
 TOP['ScenarioTargetErrorCode'] = Literal['SIM_MAP_REQUIRES_SIM_ROBOT', 'SIM_SCENARIO_NO_ASSIGN', 'SCENARIO_MIXED_PURPOSE']
+TOP.update(RunHandbackReason=RunHandbackReason)
 TOP.update(RunStatus=RunStatus, RunRecordStatus=RunRecordStatus, RunWaitReason=RunWaitReason,
            RunFailCode=RunFailCode, RunRejectCode=RunRejectCode,
            RunReportTransientCode=RunReportTransientCode, RunReportPermanentCode=RunReportPermanentCode)
