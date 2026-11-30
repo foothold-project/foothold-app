@@ -1,5 +1,6 @@
 // 화면 ↔ 서버 REST(05 API §1·§2·§3·§8) — fetch 를 가짜 서버로 바꿔 로그인·세션 복원·401·429·로봇 범위·조직 기준값을 본다.
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
@@ -55,6 +56,7 @@ async function open(hash = '#/fleet', phone = false) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (phone && hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 beforeEach(() => { calls = []; });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
@@ -273,6 +275,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
   it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 설정 · 로그아웃', async () => {
     serve(signedIn(LEE, ROBOTS, { 'POST /auth/logout': { status: 204 } }));
     await open('#/fleet', true);
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-A']);
     expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길(0f13cd5d) · 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
     click(btn('기록')!);
@@ -368,7 +371,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(w.of('sub')).toMatchObject([{ robots: [] }, { robots: ['r-c'] }]);
       expect(FakeWS.all).toHaveLength(1);
       act(() => w.recv(state('r-c')));
-      act(() => btn('연결')!.click());
+      // 폰 첫 화면(W78): 내 담당이 된 로봇은 「연결」 을 누르지 않아도 내 로봇 화면으로 바로 열린다(옛: 목록 카드 「연결」)
       expect(location.hash).toBe('#/drive/r-c');
       expect(btn('조종')!.disabled).toBe(false);
     } finally { vi.useRealTimers(); }

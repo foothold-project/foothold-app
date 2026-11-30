@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { ROBOTS, USERS, type Robot } from './fixtures';
+import { ROBOTS, USERS, phoneList, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { sim } from '../phone';
 import { leaseNow, rt } from '../rt';
@@ -60,6 +60,7 @@ async function mount(phone: boolean, hash: string, robots: Robot[] = [...ROBOTS,
   localStorage.setItem('fh.simEngine', 'gazebo');
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(app(robots)); });
+  if (phone && hash === '#/drive') phoneList(box);   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   const w = relay();
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
@@ -254,7 +255,7 @@ describe('(b) 내 시뮬 STOP = 서버 STOP(rt) · 직결 소켓 0', () => {
     serve(); mine = [simRobot()];
     const w = await mount(true, '#/drive', [SIM]);
     click(btn('조종 화면 띄우기')!); await flush();
-    act(() => { location.hash = '#/drive'; window.dispatchEvent(new HashChangeEvent('hashchange')); }); await flush();
+    phoneList(box); await flush();   // 폰 첫 화면(W78) = 띄운 내 시뮬 화면 · 로봇 연결 화면은 메뉴 「로봇 연결」 로(옛: 주소 #/drive)
     expect(location.hash).toBe('#/drive');
     click($('[data-stop]')!);
     await flush();

@@ -2,6 +2,7 @@
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 화면은 서버가 준 목록·문장만 그리고 필터는 요청 매개변수로만 넘긴다.
 // 401·403·404·400 EXPORT_LIMIT·네트워크 실패, cursor 더 보기, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { pcBoard } from '../pcboard';
@@ -74,6 +75,7 @@ async function open(hash: string, phone = false) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (phone && hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -626,10 +628,10 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     await click($('[aria-label="주 메뉴"] [data-href="#/fleet"]'));
     expect([...card('로봇 목록').querySelectorAll('b')].map((x) => x.textContent)).toEqual(['Go2-A']);   // TAB-SPLIT: 로봇 탭은 실기만
   });
-  it('폰에서 남의 로봇 주소 = 로봇 연결로 돌아가며 «담당 로봇이 아닙니다» 한 줄(닫기)', async () => {
+  it('폰에서 남의 로봇 주소 = 내 로봇 화면(W78 첫 화면)으로 돌아가며 «담당 로봇이 아닙니다» 한 줄(닫기)', async () => {
     serve(signedIn(LEE));
     await open('#/drive/r-b', true);
-    expect(location.hash).toBe('#/drive');
+    expect(location.hash).toBe('#/drive/r-a');   // 폰 첫 화면 = 내 로봇 화면(옛: 로봇 연결 목록 #/drive)
     expect($('[data-foreign]')!.textContent).toContain('담당 로봇이 아닙니다.');
     await click(btn('닫기', $('[data-foreign]')!));
     expect($('[data-foreign]')).toBeNull();

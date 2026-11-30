@@ -1,6 +1,7 @@
 // ROBOT-PAIRING C 화면(05 §3.1) — 운영 관리자 새 로봇 추가(QR·6자리 → 이름(기체번호 작게) → 끝, RB-EASY-PAIR)·내 로봇 관리, 총괄 읽기 전용 대시보드·담당 지정.
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 연결 키는 화면에 오지 않는다(서버 confirm 답에도 없음).
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RobotSummary, User } from '../../../contracts/ts';
@@ -61,6 +62,7 @@ async function open(hash: string, phone: boolean) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (phone && hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 
@@ -119,7 +121,9 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect(calls.filter((c) => c.path.startsWith('/robots?')).length).toBe(lists);   // 안내가 보이는 동안은 안 바꿈
     await click(btn('내 로봇 보기'));   // 폰 끝 화면 = 시안 u2_3 «내 로봇 보기»(옛 «내 로봇으로», 같은 동작)
     expect(calls.filter((c) => c.path.startsWith('/robots?')).length).toBeGreaterThan(lists);
-    expect(card('내 로봇').textContent).toContain('Go2-A');
+    // 폰 첫 화면(W78): 「내 로봇 보기」 = 새로 붙인 내 로봇 화면(옛: 로봇 연결 목록의 「내 로봇」 칸)
+    expect(location.hash).toBe('#/drive/r-a');
+    expect($('.u1-chip')!.textContent).toContain('Go2-A');
     expect(box.innerHTML).not.toMatch(/agent_token|poll_secret/);
   });
 

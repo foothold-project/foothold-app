@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import { sim } from '../phone';
 import type { Found } from '../nearby';
@@ -57,6 +57,7 @@ async function real({ exp = 600 } = {}) {
   phone();
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 직결은 메뉴 「로봇 연결」 목록에서
   await click(btn('+ 로봇 연결하기'));
   await click(btn('주변 로봇 찾기'));
   const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
@@ -155,6 +156,7 @@ async function simDrive(media?: unknown) {
   localStorage.setItem('fh.simEngine', 'gazebo');
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 직결은 메뉴 「로봇 연결」 목록에서
   act(() => { void sim.start(sim.get().catalog!.worlds[0].id, 'u-lee'); }); await flush();
   const a = FakeWS.all.filter((w) => w.url === AGENT).pop()!;
   a.auto = ((m: Msg) => (m.t === 'lease.take' ? { lease_id: LEASE } : ['hello', 'cmd', 'ping', 'stop'].includes(m.t) ? undefined : {})) as FakeWS['auto'];

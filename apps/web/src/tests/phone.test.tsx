@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FloorContext, Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { en } from '../lang';
 import { FakeWS, type Msg } from './fakeWs';
 import { DEAD, NUDGE, allowed, heldStopText, sim, simStopText, useSim, velocity, type Axes } from '../phone';
@@ -71,6 +71,7 @@ async function mount(pc = false) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  if (!pc) { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면 · 시뮬 · 실기 직결은 메뉴 「로봇 연결」 목록에서 연다
 }
 afterEach(() => { boom.on = false; boom.app = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 /** Gazebo 띄우기 = PC «띄우기» 단추와 같은 sim.start(첫 월드). 폰에는 단추가 없어(10-29) 폰 조종 화면 흐름은 이것으로 띄운다 */
@@ -998,7 +999,7 @@ describe('시뮬 직결 실패', () => {
   });
 
   // 뜻 바뀜(시뮬 = 실기 · lead 09:01): 옛 「내 시뮬 직접 주소는 서버 경유 조종 화면을 열지 않음(직결만)」 → 내 시뮬은 실기처럼 서버 경유 u1, 남이 띄운 시뮬은 로봇 연결로
-  it('#/drive/<내 시뮬 로봇 id> 직접 주소 → 서버 경유 u1 조종 화면 · 남의 시뮬은 로봇 연결', async () => {
+  it('#/drive/<내 시뮬 로봇 id> 직접 주소 → 서버 경유 u1 조종 화면 · 남의 시뮬은 열지 않고 내 로봇 화면', async () => {
     serve();
     window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
     location.hash = `#/drive/${S1}`;
@@ -1013,8 +1014,11 @@ describe('시뮬 직결 실패', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={[...ROBOTS, { ...ROBOTS[0], id: S1, name: 'sim1', sim: true, owner: 'u-kim' }]} />); });
     await flush();
-    expect($('.u1d')).toBeNull();
-    expect($('h1')!.textContent).toBe('로봇 연결');
+    // 폰 첫 화면(W78): 남의 시뮬 주소는 열지 않고 내 로봇 화면(목록 첫 내 로봇 Go2-3)으로 · 「담당 로봇이 아닙니다」 한 줄
+    expect(location.hash).toBe('#/drive/r3');
+    expect($('.u1-chip')!.textContent).toContain('Go2-3');
+    expect($('.u1-chip')!.textContent).not.toContain('sim1');
+    expect($('[data-foreign]')!.textContent).toContain('담당 로봇이 아닙니다.');
   });
 
   it('출입증 거절(409) → 연결하지 않고 이유 표시', async () => {
@@ -1997,6 +2001,8 @@ describe('조종 화면을 못 불러오면 Guard 의 나가기(Codex 재검토)
 
 // Codex P1 · P2(11-29): 앱 전체가 깨져(AppGuard) App 이 내려가도 직결 연결은 남아 안내 화면의 STOP(단추 · Space) 이 로봇에 닿고 결과를 보임
 describe('앱 전체 오류 안내 화면의 STOP', () => {
+  // 앞 시험이 남긴 직결(안내 화면 STOP 시험은 연결을 일부러 남김)을 다음 시험에 넘기지 않음: 폰 첫 화면(W78)은 직결 조종 화면이 아닐 때 내 로봇 화면으로 가므로 남은 연결이 다음 시험의 첫 화면을 바꾼다
+  afterEach(() => { act(() => { sim.clear(); }); });
   const Crash = () => { useSim(); if (boom.app) throw new Error('app'); return null; };   // 상태가 바뀔 때 다시 그려져 깨짐
   async function mountGuarded(pc = false) {
     window.matchMedia = ((q: string) => ({ matches: !pc, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -2005,6 +2011,7 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<AppGuard><Crash /><App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} /></AppGuard>); });
     await flush();
+    if (!pc) { phoneList(box); await flush(); }   // 폰 직결은 메뉴 「로봇 연결」 목록에서(첫 화면 = 내 로봇 화면)
   }
   const vx = (m: unknown) => (m as { vx: number }).vx;
   /** 조종 중 앞으로 누른 채(폰 = 조이스틱 · PC = W 키) 0 아닌 vx 가 cmd 로 나가는 것을 먼저 맞댄 뒤 앱 전체를 깨뜨림 */
