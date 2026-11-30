@@ -45,7 +45,7 @@ export type Row = { k: string; name: string; v: string | null; unit: string; ton
 export type Rx = { cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null };
 /** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
 export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
-export const DEPTH_UNMEASURED = '재지 않음', RX_IDLE = '화면 안 받음';
+export const DEPTH_UNMEASURED = '재지 않음', RX_IDLE = '안 받음';
 export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
   const body = gone ? [] : (s?.robot_info?.temperature?.body ?? []).filter((x): x is number => typeof x === 'number');
@@ -78,28 +78,40 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
   return { chips, rest };
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
-showMetrics((s) => JSON.stringify(sensorRows(s as St)));   // W106: 칸에 보이는 다섯 줄만 비교
-/** W106 데이터 정보 칸 = 센서 흐름 다섯 줄(팀장 11/30 20:50 승인 · 제안 v8 「데이터 정보 칸」). 연결 지연 · 배터리 · 관절 온도 · 조종자는 위 상태 줄에 있어 뺌.
- *  정책 · 앞 카메라 지연 · 본체 온도 · 링크도 센서 흐름이 아니라 뺌. 줄은 값이 없어도 늘 다섯(회색 점 = 안 옴) */
-export const SENSOR_ROWS = ['cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'gait'] as const;
-const SENSOR_NAME: Record<(typeof SENSOR_ROWS)[number], string> = { cam_fps: '앞 카메라', lidar_hz: '라이다', depth_fps: '깊이', imu_hz: 'IMU', gait: '걷기 모드' };
+showMetrics((s) => JSON.stringify(sensorRows(s as St)));   // W106: 칸에 보이는 네 줄만 비교
+/** W106 데이터 정보 칸 = 센서 흐름 네 줄(팀장 11/30 20:50 승인 · 제안 v8 「데이터 정보 칸」 · mai 21:21). 연결 지연 · 배터리 · 관절 온도 · 조종자 · 걷기 모드는 위 상태 줄에 있어 뺌.
+ *  정책 · 앞 카메라 지연 · 본체 온도 · 링크도 센서 흐름이 아니라 뺌. 줄은 값이 없어도 늘 넷(회색 점 = 안 옴) */
+export const SENSOR_ROWS = ['cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz'] as const;
+type SensorKey = (typeof SENSOR_ROWS)[number];
+const SENSOR_NAME: Record<SensorKey, string> = { cam_fps: '앞 카메라', lidar_hz: '라이다', depth_fps: '깊이', imu_hz: 'IMU' };
+/** 받는 값 / 로봇 값 두 칸 꼴인 줄(화면이 그 영상을 받음). IMU 는 화면이 받지 않아 로봇 값 하나 */
+const STREAM = new Set<SensorKey>(['cam_fps', 'lidar_hz', 'depth_fps']);
 /** 점: ok 초록 = 정상 · slow 노랑 = 느림(RULES · SIM_RULES 문턱의 주의 · 나쁨 둘 다) · none 회색 = 안 옴(서버 3 s 낡음 = metrics null, 화면 받은 주기도 STALE_MS 지나면 null) */
 export type Dot = 'ok' | 'slow' | 'none';
-export type SensorRow = Row & { dot: Dot };
+/** rec = 화면이 받는 값 · rob = 로봇 값(글). recMiss · robMiss = 그 칸이 비었을 때 글. pair = 두 칸 꼴 */
+export type SensorRow = Row & { dot: Dot; pair: boolean; rec: string | null; rob: string | null; recMiss: string; robMiss: string };
 export const NONE = '없음';
 export function sensorRows(s: St, sim = false, rx?: Rx): SensorRow[] {
   const { chips, rest } = metricRows(s, sim, rx), all = [...chips, ...rest];
   return SENSOR_ROWS.map((k) => {
-    const r = all.find((x) => x.k === k)!;
-    // 색은 로봇 값 문턱(받은 주기는 서버 중계 간격이라 문턱이 따로 없음 · W49). 로봇 값이 없고 받은 값만 있으면 그 값에 같은 문턱
-    const only = (k === 'cam_fps' || k === 'lidar_hz' || k === 'depth_fps') && r.side == null && !r.idle ? rx?.[k] : null;   // 받은 값만 있음(로봇 값 없음)
-    const t = r.v == null ? null : r.tone ?? (only != null ? tone(k as keyof typeof RULES, only, sim) : null);
-    return { ...r, name: SENSOR_NAME[k], tone: t, dot: r.v == null ? 'none' : t ? 'slow' : 'ok' };
+    const r = all.find((x) => x.k === k)!, pair = STREAM.has(k);
+    // metricRows 가 rx 로 바꿔 둔 글을 두 칸으로 되돌림: idle = 받는 값 없음(v 가 로봇 값) · 아니면 v = 받는 값, side = 로봇 값
+    const rec = pair && rx && !r.idle ? r.v : null, rob = !pair ? r.v : rx ? (r.idle ? r.v : r.side ?? null) : r.v;
+    const raw = rec != null ? rx![k as 'cam_fps'] : null;
+    // 점(mai 21:21): 받는 값이 있으면 그 값에 문턱, 없으면(안 받음 포함) 로봇 값에 문턱(metricRows 의 tone 은 로봇 값으로 셈)
+    const t = rec != null && raw != null ? tone(k, raw, sim) : rob != null ? r.tone : null;
+    return { ...r, name: SENSOR_NAME[k], tone: t, dot: rec == null && rob == null ? 'none' : t ? 'slow' : 'ok', pair, rec, rob,
+      recMiss: rx ? RX_IDLE : NONE, robMiss: sim && SIM_NOT_MADE.has(k) ? SIM_NONE : NONE };
   });
 }
-const Val = ({ r }: { r: SensorRow }) => r.v == null ? <span className="none">{r.note ?? (r.simNone ? SIM_NONE : NONE)}</span>
-  : r.idle ? <><small className="side">{RX_IDLE}</small><small className="side">{' / '}</small><b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>
-  : <><b>{r.v}</b>{r.side != null && <small className="side">{` / ${r.side}`}</small>}{r.unit && <small>{` ${r.unit}`}</small>}</>;
+/** 값 칸: 둘 다 없으면 까닭 글 하나. 두 칸 줄은 「받는 값 / 로봇 값 단위」, 한쪽이 비면 그 자리에 「안 받음」 · 「없음」 · 「시뮬 없음」. 단위는 마지막 숫자 뒤 */
+const Val = ({ r }: { r: SensorRow }) => {
+  const unit = r.unit ? <small>{` ${r.unit}`}</small> : null;
+  if (r.rec == null && r.rob == null) return <span className="none">{r.note ?? (r.simNone ? SIM_NONE : NONE)}</span>;
+  if (!r.pair) return <><b>{r.rob}</b>{unit}</>;
+  return <>{r.rec != null ? <><b>{r.rec}</b>{r.rob == null && unit}</> : <small className="side">{r.recMiss}</small>}<small className="side">{' / '}</small>
+    {r.rob != null ? <><small className="side">{r.rob}</small>{unit}</> : <small className="side">{r.robMiss}</small>}</>;
+};
 /** 3D 칸 왼쪽 위(큰 보기는 카드 아래) 센서 흐름 칸. 줄마다 점 · 이름 · 받는 값 / 로봇 값. top 이 없으면 감싼 칸의 흐름을 따름
  *  sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
