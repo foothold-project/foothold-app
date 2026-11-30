@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText, simPoseNote } from '../screens/actiontrial';
+import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText, simPoseNote, SIM_ACTIONS } from '../screens/actiontrial';
 import { ROBOTS } from './fixtures';
 import { state } from './fakeWs';
 
@@ -152,4 +152,21 @@ it('W81 시뮬 · 허용 없음 = 실기 글 대신 시뮬 글', () => {
 it('W81 simPoseNote: 하트 · 인사만 · 실기 없음', () => {
   for (const k of ['sim', 'demo'] as const) { expect(simPoseNote('Heart', k)).toBe('시뮬에서는 앉은 자세로 보여 줍니다'); expect(simPoseNote('Greet', k)).toBe('시뮬에서는 앉은 자세로 보여 줍니다'); expect(simPoseNote('Sit', k)).toBe(''); }
   expect(simPoseNote('Heart', 'real')).toBe(''); expect(simPoseNote('Greet', 'real')).toBe('');
+});
+it('W81 시뮬 · 데모: 서버 허용 아홉 밖은 회색 · 누르면 까닭만 · 실기는 그대로', () => {
+  expect([...SIM_ACTIONS].sort()).toEqual(['Damp', 'Greet', 'Heart', 'Hello', 'RiseSit', 'Sit', 'StandDown', 'StandUp', 'Stretch']);
+  for (const p of [{ sim: true, demo: false }, { sim: true, demo: true }]) {
+    mock.action.mockReset();
+    act(() => root.render(<ActionTrial key={String(p.demo)} robot={{ ...ROBOTS[1], ...p }} allowed />));   // 로봇마다 새 칸(앞 접수 기다림 없음)
+    for (const name of ['FrontFlip', 'Dance1', 'Scrape']) expect(button(name).getAttribute('aria-disabled')).toBe('true');
+    click(button('Dance1'));
+    expect(mock.action).not.toHaveBeenCalled();
+    expect(box.querySelector('[data-off-why]')?.textContent).toBe('춤 1: 시뮬에서는 아직 못 하는 동작입니다');
+    click(button('FrontFlip'));   // 위험 동작도 확인 창 없이 까닭만
+    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '위험을 확인했고 실행')).toBe(false);
+    for (const name of ['Sit', 'Heart', 'Damp']) expect(button(name).getAttribute('aria-disabled')).toBeNull();
+    click(button('Sit')); expect(mock.action.mock.calls.map((c) => c[1])).toEqual(['Sit']);
+  }
+  act(() => root.render(<ActionTrial key="real" robot={ROBOTS[1]} allowed />));
+  for (const name of ['FrontFlip', 'Dance1', 'Scrape']) expect(button(name).getAttribute('aria-disabled')).toBeNull();
 });

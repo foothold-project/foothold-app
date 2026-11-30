@@ -66,6 +66,10 @@ export function useSimPoseNote() {
   } };
 }
 
+/** 시뮬 서버가 받는 동작 아홉(서버 apps/server/fh_server/realtime.py send_action 의 peer.simulation 허용 목록 · app-lx c51628c2 realtime.py:2307).
+ *  지금 운영 판은 Damp 없는 여덟 · 그때는 서버가 SIM_ACTION_UNSUPPORTED 로 거절하고 그 글을 그대로 보인다 */
+export const SIM_ACTIONS = new Set<Name>(['Sit', 'RiseSit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet', 'Damp']);
+export const SIM_OFF_WHY = '시뮬에서는 아직 못 하는 동작입니다';
 /** 시뮬 · 데모에서 조종 허용이 없을 때(실기 글 「서버가 … 실기 조종을 허용하지 않았습니다」 대신) */
 export const SIM_NOT_ALLOWED = '이 시뮬 로봇을 조종할 권한이 없습니다.';
 /** 동작 시험(실기 · 시뮬 · 데모 같은 단추 · 같은 확인 단계 · 팀장 11/30 조정: 시뮬 · 데모에서도 Damp 를 실기처럼). */
@@ -86,7 +90,9 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     : link !== 'open' || l.state?.connection !== 'ONLINE' ? '로봇과 서버 연결을 확인하세요.' : !recent ? '새 로봇 상태를 기다리고 있습니다.'
     : busy ? '동작 결과를 기다리고 있습니다.' : '';
   // 저수준: 실행기 동작만. 서 있음 판정은 순정 상태 보고라 쓰지 않고 실행기가 정한다
-  const lowlevel = l.state?.control === 'LOWLEVEL', off = (name: Name) => lowlevel ? !LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name) : FACTORY_OFF.has(name);
+  // 시뮬 · 데모: 서버 시뮬 허용 아홉(SIM_ACTIONS) 밖은 회색 · 누르면 까닭만(보내지 않음). 실기는 그대로
+  const simOff = (name: Name) => r.sim === true && !SIM_ACTIONS.has(name);
+  const lowlevel = l.state?.control === 'LOWLEVEL', off = (name: Name) => simOff(name) || (lowlevel ? !LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name) : FACTORY_OFF.has(name));
   const standing = l.state?.posture?.state === 'STANDING' && l.state?.speed != null && l.state.speed <= .02
     && !!l.state?.applied?.length && l.state.applied.every((x) => x === 0);
   useEffect(() => { setConfirm(null); }, [r.id, l.lease, link, l.state?.stop_gen, allowed]);
@@ -115,7 +121,7 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     // 회색이어도 터치는 받아 까닭을 보인다 (폰에는 hover 가 없음 · app-design 10:28). 동작은 보내지 않는다.
     <button key={name} type="button" className="btn" data-go2-action={name} disabled={!!reason || name === 'SelectMode' || danger && !standing && !lowlevel}
       aria-disabled={off(name) || undefined}
-      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
+      onClick={() => off(name) ? setWhy(`${ACTION_NAMES[name]}: ${simOff(name) ? SIM_OFF_WHY : lowlevel ? '저수준 제어 중에는 쓸 수 없음' : '순정 번호 확인 전'}`) : danger ? setConfirm(name) : send(name)}>{ACTION_NAMES[name]} <small>{name}</small></button>);
   return <details data-action-trial><summary>동작 시험</summary>
     <p className="lbl">실기 미검증 · 단추를 누른 결과로 지원 여부를 확인합니다. SDK 접수 성공은 실제 동작 완료 확인이 아닙니다.</p>
     {reason && <p className="fh-why" role="status">{reason}</p>}
