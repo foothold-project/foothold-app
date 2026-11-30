@@ -244,3 +244,19 @@
 .proto.light[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
 .u7[data-u7="u7_upload"] .fh-row .btn{min-height:46px;padding:0 22px;font-size:14px;border-radius:14px}
 .u7[data-u7="u7_upload"] .fh-row .btn.pri{min-width:180px}
+
+/* W60 판 이름 · 메모 고치기 칸(u7/vermeta.tsx) · 층 줄 「⋯」 · 판 이름 */
+.u7 .u7-row-more{flex:none;display:flex}
+.u7 .u7-row-more .u7-more>summary{width:40px;height:40px;padding:0;display:flex;align-items:center;justify-content:center;border-radius:12px}
+.u7 .u7-ver-label{color:var(--tx,#e8ecef);font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proto.light .u7 .u7-ver-label{color:#1A1F1C}
+.u7 .u7-meta-scrim{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.45)}
+.proto.light .u7 .u7-meta-scrim{background:rgba(20,24,22,.22)}
+.u7 .u7-meta{left:50%;top:220px;width:520px;transform:translateX(-50%);padding:24px;display:flex;flex-direction:column;gap:14px}
+.u7 .u7-meta h2{margin:0;font-size:21px}
+.u7 .u7-meta header p{margin-top:7px;font-size:13px}
+.u7 .u7-meta textarea.inp{height:auto;min-height:96px;padding:10px 12px;resize:vertical;line-height:1.5;font:inherit;font-size:14px}
+.u7 .u7-meta textarea.inp:disabled{opacity:.55}
+.u7 .u7-meta-note{font-size:12.5px;line-height:1.5;margin:-4px 0 0}
+.u7 .u7-meta footer{gap:10px}
+.u7 .u7-meta footer button{height:46px;padding:0 22px;font-size:14px}

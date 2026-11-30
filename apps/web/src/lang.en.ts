@@ -282,6 +282,7 @@ export const EN: Record<string, string> = {
   '지형 만들기로': 'Open terrain editor',
   '이 지형으로 모의 실행': 'Rehearse on this terrain',
   '이 임무는 다른 지도 판에 저장돼 있습니다. 선택한 지도로 저장된 임무에서 모의 실행을 시작하세요.': 'This mission uses a different map version. Choose a mission saved on the selected map to start a rehearsal.',
+  '이름 · 메모 고치기': 'Edit name and memo', '지도 이름을 저장했습니다.': 'Map name saved.', '이름은 32 자까지 쓸 수 있습니다.': 'Names can be up to 32 characters.', '서버가 이 이름을 받지 않았습니다. 32 자 이하 보이는 글자로 넣으세요.': 'The server did not accept this name. Use up to 32 visible characters.', '이 지도를 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.': 'This map was not found. It may have been deleted, so the list is reloading.', '메모는 서버 칸이 정해지면 저장합니다. 지금은 이름만 저장합니다.': 'Memos will be saved once the server supports them. Only the name is saved for now.', '지도 그림 · 구역은 바뀌지 않습니다. 실측 현장과 데모 현장 모두 같은 방법으로 고칩니다.': 'The map image and zones stay the same. Measured and demo sites are edited the same way.',
   '3D 보기 · 미리 보기': '3D view · preview', '시뮬 지형': 'Sim terrain', '금지 구역': 'No-go zones', '지도 열기': 'Open map', '버전 기록': 'Version history', '장소': 'Places', '지도 고르기': 'Pick map', '고르기 · 관리': 'Pick · manage',
   '층 목록': 'Floors', '미리 보기': 'Preview', '3D 미리 보기': '3D preview', '장소 닫기': 'Close place',
   '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '조종 받고 복귀': 'Take control & return', '조종 받고 취소': 'Take control & cancel', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',

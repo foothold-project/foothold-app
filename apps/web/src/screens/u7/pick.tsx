@@ -13,6 +13,8 @@ import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
 import { CloudPreview, type CloudFile } from './cloud-preview';
 import { mapName, mapText } from './map-names';
+import { Menu, shut } from '../mapscen';
+import { MetaSheet } from './vermeta';
 
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
@@ -272,8 +274,9 @@ export function railGroups(sites: MapSite[], blds: { site: Place['site']; buildi
     ...(late.length ? [{ head: '실제 현장 · 아직 스캔 전', rows: late, late: true }] : [])];
 }
 
-export function PickU7({ admin, maker, t, places, vers, choose, make, note, manage, setManage, ed, cancel, children }: { cancel?: AbortSignal; admin: boolean; maker: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
-  choose: (id: string, then?: 'history' | 'robot' | 'file' | 'voxel') => void; make: (k: 'robot' | 'file') => void; note: Msg; manage: boolean; setManage: (m: boolean) => void; ed: Ed; children: ReactNode }) {
+export function PickU7({ admin, maker, t, places, vers, choose, make, note, manage, setManage, ed, cancel, onMeta, children }: { cancel?: AbortSignal; admin: boolean; maker: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
+  choose: (id: string, then?: 'history' | 'robot' | 'file' | 'voxel') => void; make: (k: 'robot' | 'file') => void; note: Msg; manage: boolean; setManage: (m: boolean) => void; ed: Ed;
+  /** 판 이름을 고쳐 서버가 돌려준 판(목록 · 미리 보기를 다시 받지 않고 바로 바꿈) */ onMeta?: (v: MapVersion) => void; children: ReactNode }) {
   const blds = places.reduce<{ site: Place['site']; building: Place['building'] }[]>((a, p) => (a.some((x) => x.building.id === p.building.id) ? a : [...a, { site: p.site, building: p.building }]), []);
   // 처음 고른 건물 = 왼쪽 목록 첫 줄(지도 있는 현장 먼저 · 시안 u7_1 첫 줄 on). 서버 /sites 는 이름순이라 blds[0] 은 스캔 전 현장일 수 있음
   const rail = railGroups(t.tree?.items ?? [], blds), first = rail[0]?.rows[0]?.building.id;
@@ -300,6 +303,8 @@ export function PickU7({ admin, maker, t, places, vers, choose, make, note, mana
   const mode = (next: boolean) => { if (!registering) { close(); setManage(next); } };
   const readyCloud = (file: CloudFile) => { add(); setCloud(file); };
   const msg = why || added || note?.text;
+  // 층 줄 「⋯」 → 이름 · 메모 고치기(실측 · 데모 현장 같은 칸 · vermeta.tsx). meta = 고칠 판과 그 층 이름
+  const [meta, setMeta] = useState<{ v: MapVersion; where: string } | null>(null);
   return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 고르기" data-u7={manage ? 'u7_2_manage' : 'u7_1_pick'}>
     <div className="pane side" aria-label="현장"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 4px' }}><span className="ttl">현장</span><span className="row" style={{ gap: '10px' }}>{t.tree && <span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }} data-map-count>지도 {maps} 개</span>}
         <button type="button" className="btns" aria-pressed={adding} disabled={registering} style={{ height: '32px', padding: '0 12px', fontSize: '12.5px', borderRadius: '10px' }} data-add-place onClick={add}>{ic(14, PLUS)}{lang === 'en' ? <span translate="no">Add</span> : '추가'}</button></span></div>
@@ -339,7 +344,9 @@ export function PickU7({ admin, maker, t, places, vers, choose, make, note, mana
             {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
             <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x ? <span className={tc}>{tt}</span> : !f.approved_version_id && <span className="tag">지도 없음</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
-              {x && <div className="meta"><span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
+              {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
+            {x && <div className="u7-row-more" data-meta-menu onClick={(e) => e.stopPropagation()}><Menu label={ic(18, DOTS)} title="더 보기" end className="more u7-more">
+              <button type="button" className="btn" data-meta-edit onClick={(e) => { shut(e); setMeta({ v: x, where: `${mapName(cur.building.name, lang)} · ${mapName(f.name, lang)} · v${x.number}` }); }}>이름 · 메모 고치기</button></Menu></div>}
             {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</div>; })}</div>
         {floors.length >= 2 && <Stack floors={floors} sel={fl?.id} pick={setFid} />}
         <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12.5px', color: 'var(--mu2)', fontWeight: 600 }} data-legend>
@@ -367,6 +374,8 @@ export function PickU7({ admin, maker, t, places, vers, choose, make, note, mana
           {fl.approved_version_id && <div className="row" style={{ gap: '10px', marginTop: '20px' }}><div className="btnp" role="button" tabIndex={0} style={{ height: '52px', flex: 1, fontSize: '15px' }} data-open-map onClick={() => choose(fl.id)}>지도 열기</div>
             <div className="btns pv-hist" role="button" tabIndex={0} style={{ height: '52px', width: '170px', fontSize: '14px' }} data-open-history onClick={() => choose(fl.id, 'history')}>{ic(17, HIST)}버전 기록</div></div>}</div>
       </div>}</>}
+    {meta && <MetaSheet key={meta.v.id} v={meta.v} where={meta.where} cancel={cancel} close={() => setMeta(null)} gone={t.again}
+      saved={(x) => { setMeta(null); onMeta?.(x); setWhy(''); setAdded('지도 이름을 저장했습니다.'); }} />}
     {children}
   </div>;
 }
