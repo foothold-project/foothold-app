@@ -486,7 +486,7 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None):
+              mapping_factory=None, media_uplink=None):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -643,10 +643,12 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                     # Body binding only (NIC and serial); its expiry is never read.
                     binding = Approval(nic.name, identity.serial if identity is not None
                                        else credentials.robot_serial, float('-inf'))
+                    media_opts = {'uplink': media_uplink} if media_uplink is not None else {}
                     media = media_factory(credentials, binding, subscriptions,
                                           ApprovedRecording(recorder, lambda: gate.active),
                                           lambda current=current: (link_up and media_session == current
-                                                                   and nic_confirmed and observation_enabled()))
+                                                                   and nic_confirmed and observation_enabled()),
+                                          **media_opts)
                     media_task = asyncio.create_task(media.run())
                 except Exception as error:
                     media = None

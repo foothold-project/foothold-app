@@ -73,27 +73,33 @@ def compressed_depth(message):
     return result
 
 
-def colour(message, low=.2, high=5.):
+def colour_jpeg(image, low, high):
     import cv2
     import numpy as np
+    valid = np.isfinite(image) & (image > 0)
+    bounded = np.where(valid, np.clip(image, low, high), high)
+    indices = np.rint(255*(high-bounded)/(high-low)).astype(np.uint8)
+    coloured = cv2.applyColorMap(indices, cv2.COLORMAP_TURBO)
+    coloured[~valid] = 0
+    for quality in (75, 60, 45, 30, 20, 10):
+        ok, encoded = cv2.imencode('.jpg', coloured, [cv2.IMWRITE_JPEG_QUALITY, quality])
+        if ok and len(encoded) <= 65536:
+            return encoded.tobytes()
+    raise ValueError('depth JPEG exceeds bounds')
+
+
+def colour(message, low=.2, high=5.):
+    import cv2
     low, high = limits(low, high)
     image = compressed_depth(message) if hasattr(message, 'format') else raw_depth(message)
     height, width = image.shape
     scale = min(1., 640/width, 360/height)
     width, height = max(1, int(width*scale)), max(1, int(height*scale))
     image = cv2.resize(image, (width, height), interpolation=cv2.INTER_NEAREST)
-    valid = np.isfinite(image) & (image > 0)
-    bounded = np.where(valid, np.clip(image, low, high), high)
-    indices = np.rint(255*(high-bounded)/(high-low)).astype(np.uint8)
-    coloured = cv2.applyColorMap(indices, cv2.COLORMAP_TURBO)
-    coloured[~valid] = 0
     frame = getattr(getattr(message, 'header', None), 'frame_id', '')
     if not isinstance(frame, str) or not re.fullmatch(r'[A-Za-z0-9_/-]{1,128}', frame):
         frame = 'depth_camera'
-    for quality in (75, 60, 45, 30, 20, 10):
-        ok, encoded = cv2.imencode('.jpg', coloured, [cv2.IMWRITE_JPEG_QUALITY, quality])
-        if ok and len(encoded) <= 65536:
-            return dict(t='media.video', source='go2_depth', frame=frame, mime='image/jpeg',
-                        width=width, height=height, jpeg=base64.b64encode(encoded).decode('ascii'),
-                        depth_min_m=low, depth_max_m=high), None
-    raise ValueError('depth JPEG exceeds bounds')
+    encoded = colour_jpeg(image, low, high)
+    return dict(t='media.video', source='go2_depth', frame=frame, mime='image/jpeg',
+                width=width, height=height, jpeg=base64.b64encode(encoded).decode('ascii'),
+                depth_min_m=low, depth_max_m=high), None
