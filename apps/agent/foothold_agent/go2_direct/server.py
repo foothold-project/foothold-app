@@ -9,7 +9,7 @@ from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
 from .reporting import devices, project
-from .sink import Go2Sink, server_velocity
+from .sink import Go2Sink, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
 
 
@@ -32,8 +32,31 @@ class DriveSession(Session):
         self.posture_gate = lambda: True
         self.run_result = None
         self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
+        self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
-                         axes_validator=axes, velocity_projection=project_velocity, **kwargs)
+                         axes_validator=axes, velocity_projection=self._project, **kwargs)
+
+    def _project(self, vx, vy, wz):
+        if self.goal_intent:
+            return goal_velocity((vx, vy, wz)), ''
+        return project_velocity(vx, vy, wz)
+
+    def _goal_input(self, axes):
+        """목표점 칸 입력. 상자 밖 · NaN 이면 표 밖 손 조종과 같이 정지 잠금."""
+        try:
+            goal_velocity(axes)
+        except ValueError:
+            self.goal_intent = False
+            self.core.st = None
+            self.core.stop('outside goal output box')
+            return False
+        self._command_input(axes, goal=True)
+        return True
+
+    def _goal_release(self):
+        """목표가 바깥에서 끝났을 때 (화면 취소 · 조종권 바뀜): 남은 목표 입력을 바로 0 으로 (잠그지 않음)."""
+        if self.goal_intent and self.lease_confirmed and self.holder_type == 'USER':
+            self._goal_input((0., 0., 0.))
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
@@ -55,7 +78,10 @@ class DriveSession(Session):
         if axes is not None and self.lease_confirmed and self.holder_type == 'USER':
             neutral = axes == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()
             if self.movement_gate is None or not self.movement_gate(neutral=neutral):
-                self._command_input(axes)
+                if any(axes) and self.core.need_neutral and self.core.controller == self.lease_id:
+                    axes = (0., 0., 0.)  # 끊김 (deadman) 뒤: 목표 시작 때처럼 0 한 번 다음 걸음부터 (손 뗌 관문 그대로)
+                if not self._goal_input(axes):
+                    return self._finish((MotionCommand('stop'),), state=True)
         return self._finish()
 
     def shutdown(self):
@@ -146,6 +172,8 @@ class DriveSession(Session):
             if frame.get('t') == 'goal.cancel' and self.goal is not None:
                 if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
                     self.goal.cancel(frame['reason'], frame.get('goal_id'))
+                    if not self.goal.active:
+                        self._goal_release()
                 return self.tick()
             if frame.get('t') == 'cmd' and self.goal is not None and self.goal.active:
                 if axes(frame.get('axes')) == (0., 0., 0.):
@@ -171,7 +199,8 @@ class DriveSession(Session):
                 return self.tick()
         return super().receive(frame)
 
-    def _command_input(self, axes):
+    def _command_input(self, axes, goal=False):
+        self.goal_intent = goal  # 손 조종 · 다른 입력은 손 조종 표, 목표점 칸만 상자 한도
         # Posture can project a deflection to zero only after the input gate
         # has checked the original, authorized joystick sample for neutral.
         if self.posture_sink is not None and (
@@ -236,7 +265,7 @@ class ServerSink:
     def apply(self, command):
         # Tick/telemetry output cannot refresh the original operator input clock.
         self.sink.apply(command, source='server', input_received_at=self.session.core.intent_t,
-                        operator_stop=self.session.operator_stop)
+                        operator_stop=self.session.operator_stop, goal=self.session.goal_intent)
 
     def output_safety(self):
         return self.sink.output_safety()

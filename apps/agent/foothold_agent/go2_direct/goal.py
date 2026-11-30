@@ -11,9 +11,9 @@
 판 1.2: append 면 마지막 점에서 이어 같은 실행기 끝에 붙이고, 중간 점은 지나가기만, 점을 지날 때마다 moving 한 번,
 마지막 점에서 선다. 도착은 잠금이 아니다 (서고 조종권 그대로, 다음 막대 cmd 가 바로 움직인다).
 
-출력은 서버 손 조종과 같은 Core 입력 (lease · 잠금 · 손 뗌 · movement_gate · deadman) 이고, 실기 서버 조종 명령표
-(apps/contracts/server_drive.ALLOWED) 를 넓히지 않는다: runner 의 연속 속도를 명령표 값으로 반올림한다
-(앞 1.5 m/s 또는 0, 회전 ±.5 rad/s 또는 0). 예전 식의 1.2 m/s · 비례 회전과 다르다 (보고에 적음).
+출력은 서버 손 조종과 같은 Core 입력 (lease · 잠금 · 손 뗌 · movement_gate · deadman · 리모컨 우선) 을 지나되,
+목표점 칸 (DriveSession._goal_input · sink.goal_velocity) 으로 들어간다: 예전 runner 의 비례 속도를 앞 0..1.5 ·
+회전 ±.5 상자로 자르기만 한다 (mai 01:31 결정 (가)). 손 조종 명령표 (SERVER_ALLOWED) 는 그대로다.
 
 AME-2 는 실행기에 목표 칸이 아직 없어 UNSUPPORTED 로 끝낸다. 실행기에 보낼 요청은 odom 좌표 (runner_target: 지도 점이면
 지금 변환의 역으로 odom 에) 로 runner_link.RunnerLink.goal ({"t": "goal", "x", "y", "yaw"}) 모양만 정해 두었다.
@@ -32,18 +32,9 @@ MIN_CONFIDENCE = .5         # mapping/reloc_scan.MIN_CONFIDENCE 와 같은 값 (
 FREE_GRAY = 250             # 승인 지도 PNG: 이 값 이상만 빈칸 (map_files: ROS 지도 254 빈칸 · 205 모름 · 0 벽)
 
 
-def quantize(velocity):
-    """runner 속도 -> 실기 서버 조종 명령표 (넓히지 않는다)."""
-    vx, _, wz = velocity
-    forward = FORWARD if vx >= .2 else 0.
-    turn = 0. if abs(wz) < TURN / 2 else math.copysign(TURN, wz)
-    return (forward, 0., turn)
-
-
 def clip(velocity):
-    """mai 01:27 결정 (1) 후보: 예전 runner 의 비례 속도를 그대로 두고 명령표 한도 (앞 0..1.5 · 회전 ±.5) 로 자르기만.
-    아직 출력에 잇지 않는다: 이 값은 SERVER_ALLOWED 정확한 표 밖이라 Core 투영 (server.project_velocity) 과
-    sink 서버 출력 검사가 거절한다. 그 검사를 바꿀지는 mai 결정 뒤 (조정 세션 01:28)."""
+    """mai 01:31 결정 (가): 예전 runner 의 비례 속도를 그대로 두고 목표점 칸 상자 (sink.goal_velocity: 앞 0..1.5 ·
+    회전 ±.5) 로 자르기만. 손 조종 표 (SERVER_ALLOWED) 는 쓰지 않고 바꾸지도 않는다."""
     vx, _, wz = velocity
     return (min(FORWARD, max(0., float(vx))), 0., max(-TURN, min(TURN, float(wz))))
 
@@ -263,7 +254,7 @@ class RealGoal:
         elif self.now() - g['remaining_at'] >= REMAINING_EVERY_S:
             g['remaining_at'] = self.now()
             self._state(g['id'], 'moving', None, g['policy'], remaining=follower.remaining(pose))
-        return quantize(out[1])
+        return clip(out[1])  # mai 01:31 (가): 예전 비례 식 그대로, 목표점 칸 상자 한도로 자르기만
 
     # ---- 안쪽 ----
     def _leg(self, grid, a, b):

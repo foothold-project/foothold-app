@@ -7,8 +7,7 @@ import socket
 
 import pytest
 
-from foothold_agent.go2_direct.goal import RealGoal, quantize, odom_pose
-from foothold_agent.go2_direct.sink import SERVER_ALLOWED
+from foothold_agent.go2_direct.goal import RealGoal, odom_pose
 from test_go2_server_drive import rig
 from test_go2_start_input import FakeRunner, runner  # noqa: F401 (fixture)
 
@@ -72,12 +71,6 @@ def step(g, n, until=None):
     return outs
 
 
-def test_quantize_stays_inside_the_server_alphabet():
-    for vx in (0, .1, .3, .8, 1.2):
-        for wz in (-.6, -.3, -.1, 0, .1, .3, .6):
-            assert quantize((vx, 0, wz)) in SERVER_ALLOWED
-
-
 def test_odom_pose_needs_both_fresh_topics():
     odom = Odom(1, 2, .5)
     assert odom_pose(odom()) == pytest.approx((1, 2, .5))
@@ -92,8 +85,8 @@ def test_straight_goal_turns_then_drives_and_arrives(g):
     assert states[0] == ('planning', None) and states[1][0] == 'moving' and states[-1] == ('arrived', None)
     assert g.sent[0]['path'] == [[0., 0.], [-2., 0.]] and g.sent[0]['policy'] == 'factory'
     moving = [o for o in outs if any(o)]
-    assert moving[0][0] == 0 and abs(moving[0][2]) == pytest.approx(.5)  # 큰 방향 오차: 제자리 회전 먼저
-    assert all(tuple(round(v, 6) for v in o) in SERVER_ALLOWED for o in outs)
+    assert moving[0][0] == 0 and abs(moving[0][2]) == pytest.approx(.5)  # 큰 방향 오차: 제자리 회전 먼저 (.6 을 .5 로 자름)
+    assert all(0 <= o[0] <= 1.5 and o[1] == 0 and -.5 <= o[2] <= .5 for o in outs)  # 목표점 칸 상자 (mai 01:31)
     assert math.hypot(g.odom.x + 2, g.odom.y) <= .3 + 1.5 * .02
     assert not g.session.core.latch
 
@@ -101,7 +94,7 @@ def test_straight_goal_turns_then_drives_and_arrives(g):
 def test_hand_cancels_without_latch_and_zero_heartbeat_is_ignored(g):
     goal(g, 3., 0.)
     step(g, 30)
-    assert g.session.goal.active and g.session.core.out[0] == pytest.approx(1.5)
+    assert g.session.goal.active and g.session.core.out[0] == pytest.approx(.4)  # 순정 찍은 목표 vx (GOAL_MODES factory)
     g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
     assert g.session.goal.active
     g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, .5])
@@ -442,3 +435,134 @@ def test_clip_keeps_the_old_proportional_formula_inside_the_limits(mode):
 
 
 POLICY_DT_ = .02
+
+
+# ---- mai 01:31 결정 (가): 목표점 출력만 받는 칸 (상자 한도 vx 0..1.5 · wz ±.5), 손 조종 표는 그대로 ----
+
+HAND_TABLE = frozenset({(0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (0., -1., 0.)}
+                       | {(vx, 0., wz) for vx in (0., 1.5) for wz in (-2.5, -.5, .5, 2.5)})
+
+
+def test_hand_table_is_unchanged_and_still_refuses_proportional_values(g):
+    from foothold_agent.go2_direct.sink import SERVER_ALLOWED, server_velocity
+    assert SERVER_ALLOWED == HAND_TABLE
+    with pytest.raises(ValueError):
+        server_velocity((1.2, 0., .3))
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.2, 0, .3])  # 손 조종 칸으로 오면
+    assert g.session.core.latch  # 예전처럼 표 밖 = 정지 잠금
+
+
+@pytest.mark.parametrize('value, ok', [((1.2, 0., .3), True), ((1.5, 0., -.5), True), ((0., 0., 0.), True),
+                                       ((1.51, 0., 0.), False), ((0., 0., .51), False), ((-.1, 0., 0.), False),
+                                       ((0., .1, 0.), False), ((math.nan, 0., 0.), False),
+                                       ((0., 0., math.inf), False)])
+def test_goal_box(value, ok):
+    from foothold_agent.go2_direct.sink import goal_velocity
+    if ok:
+        assert goal_velocity(value) == value
+    else:
+        with pytest.raises(ValueError):
+            goal_velocity(value)
+
+
+def test_goal_output_is_the_old_proportional_formula_clipped(g):
+    """출력 = 예전 runner 비례 식을 한도로 자른 값 (반올림 없음), Core 와 sink 를 그대로 지난다."""
+    from foothold_agent.go2_direct.goal import clip
+    goal(g, 2., 1.)
+    outs = step(g, 400, until=lambda: not g.session.goal.active)
+    moving = [o for o in outs if any(o)]
+    assert moving and any(o not in HAND_TABLE for o in moving)  # 표 값이 아닌 비례 값
+    assert all(0 <= o[0] <= 1.5 and o[1] == 0 and -.5 <= o[2] <= .5 for o in outs)
+    assert all(clip(o) == o for o in outs)
+    assert g.sent[-1]['state'] == 'arrived' and not g.session.core.latch and not g.sink.latched
+    assert math.hypot(g.odom.x - 2, g.odom.y - 1) <= .3 + 1.5 * .02
+
+
+def test_goal_path_refuses_out_of_box_and_nan_with_a_stop(g):
+    for bad in ((1.6, 0., 0.), (math.nan, 0., 0.)):
+        goal(g, 3., 0.)
+        g.session.goal.spin = lambda bad=bad: bad
+        g.client._emit(g.session.goal_tick())
+        assert g.session.core.latch and g.session.core.out == (0., 0., 0.)
+        g.sink.drain()
+        assert g.sink.pending == (0., 0., 0.)
+        g.session.goal.spin = type(g.session.goal).spin.__get__(g.session.goal)
+
+
+def test_stop_during_goal_outputs_zero(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    assert any(g.session.core.out)
+    g.frame('stop', stop_ref=1, cause='user_stop')
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+
+
+def test_remote_takes_precedence_over_goal_output(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    g.sink.drain()
+    assert g.sink.pending != (0., 0., 0.)
+    g.sink._remote_active = lambda: True  # 리모컨이 잡음 (sink 가 보는 그대로)
+    g.sink.pending = (0., 0., 0.)
+    step(g, 10)
+    assert g.sink.pending == (0., 0., 0.)  # 목표 출력은 버려진다 (손 조종과 같은 길)
+
+
+def test_goal_input_gap_stands_without_latch(g):
+    """목표 입력이 0.3 초 끊기면 서기만 (Core deadman · sink 입력 끊김), 잠그지 않고 다음 입력이 움직인다."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    active = g.session.goal
+    g.session.goal = None  # 루프가 목표 입력을 못 넣음
+    for _ in range(20):
+        g.now.value += .02
+        g.measured()
+        g.client._emit(g.session.tick())
+        g.sink.drain()
+    assert g.session.core.out == (0., 0., 0.) and not g.session.core.latch and not g.sink.latched
+    g.session.goal = active
+    outs = step(g, 30)
+    assert any(o[0] > 0 for o in outs)
+
+
+def test_cancel_by_screen_stops_the_goal_output_at_once(g):
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED')
+    assert g.session.core.out == (0., 0., 0.)  # 0.3 초 기다리지 않고 바로 0
+    assert not g.session.core.latch
+
+
+def test_sink_discards_goal_output_while_the_remote_holds(g):
+    """sink 층만: 리모컨이 잡은 동안 목표점 칸 출력도 버린다 (손 조종과 같은 줄)."""
+    from foothold_agent.link.session import MotionCommand
+    g.sink._remote_active = lambda: True
+    g.sink.pending = (0., 0., 0.)
+    g.sink.apply(MotionCommand(velocity=(1.2, 0., .3)), source='server', goal=True,
+                 input_received_at=g.now(), operator_stop=False)
+    assert g.sink.pending == (0., 0., 0.)
+
+
+def test_hand_input_after_a_goal_uses_the_hand_table_again(g):
+    """목표가 HAND 로 끊긴 뒤 손 조종 표 값 (회전 2.5 처럼 목표 상자 밖) 이 그대로 움직인다."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.goal_intent
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 2.5])
+    assert not g.session.goal.active and not g.session.goal_intent
+    assert g.session.core.out[2] > .5 and not g.session.core.latch
+
+
+def test_goal_output_goes_through_the_posture_gate(g):
+    """목표점 칸도 손 조종과 같은 자세 관문: 걷지 못하는 자세면 0 (DriveSession._command_input)."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    snap = g.session.feedback.posture_snapshot
+    g.session.feedback.posture_snapshot = lambda: {**snap(), 'walkable': False}
+    g.client._emit(g.session.goal_tick())
+    assert g.session.core.out == (0., 0., 0.)
