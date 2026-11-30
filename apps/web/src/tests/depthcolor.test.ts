@@ -1,7 +1,7 @@
 // W69 · 팀장 12:59: 깊이 색 한 계열(가까움 밝은 주황 → 멂 어두운 남색 · 모름 투명) · 고르게 · 겹쳐 보기 경계선 · 가장 가까운 곳 셈 · 범례 숫자
 // 옛 판(W58): RdYlBu(가까움 따뜻 → 멂 차가움 파랑) · 모름 옅은 회색 반투명 · 3 × 3 평균
 import { describe, expect, it } from 'vitest';
-import { DEPTH_GRADIENT, DEPTH_STOPS, LUT, OVER_EDGE, OVER_FILL, UNKNOWN_RGBA, depthField, depthM, depthT, nearest, paint, recolor, shade, turbo } from '../depthcolor';
+import { DEPTH_GRADIENT, DEPTH_STOPS, HOLE_FRAC, LUT, OVER_MAX, OVER_NEAR_M, UNKNOWN_RGBA, depthField, depthM, depthT, nearest, paint, recolor, shade, turbo } from '../depthcolor';
 
 const lum = (i: number) => 0.2126 * LUT[i * 3] + 0.7152 * LUT[i * 3 + 1] + 0.0722 * LUT[i * 3 + 2];
 /** 서버(convert.py)처럼 거리(m) 판을 TURBO 역방향 RGBA 로 · 0 = 모름(검정) */
@@ -39,26 +39,34 @@ describe('깊이 색(W69)', () => {
     expect(shade(0.3, 1)).toBeCloseTo(0.3, 6);
   });
 
-  it('다시 칠하기: 가까운 쪽 주황 · 먼 쪽 남색 · 모름 투명 · JPEG 8 칸 계단이 고르게 펴짐', () => {
-    const img = turboImg(48, 32, (x, y) => (x > 40 && y < 6 ? 0 : x === 10 && y === 20 ? 0 : x < 24 ? 0.5 + Math.floor(y / 8) * 0.1 : 4.5));
-    recolor(img, 25);
+  it('다시 칠하기: 가까운 쪽 주황 · 먼 쪽 남색 · JPEG 8 칸 계단이 고르게 펴짐 · 작은 구멍은 메우고 큰 빈 곳은 투명 · 그 테두리는 계단 없이 서서히', () => {
+    // 큰 빈 곳(오른쪽 위 16 × 14 · 가장자리에 닿음) · 작은 안쪽 구멍(3 × 3 · 9 칸) · 한 점 구멍
+    const img = turboImg(48, 32, (x, y) => (x >= 32 && y < 14 ? 0 : (x >= 9 && x <= 11 && y >= 19 && y <= 21) || (x === 4 && y === 26) ? 0 : x < 24 ? 0.5 + Math.floor(y / 8) * 0.1 : 4.5));
+    recolor(img, [0.2, 5]);
     const px = (x: number, y: number) => [...img.data.slice((y * 48 + x) * 4, (y * 48 + x) * 4 + 4)];
-    const n = px(4, 16), f = px(32, 16);
+    const n = px(4, 16), f = px(28, 24);
     expect(n[0]).toBeGreaterThan(n[2] + 60); expect(f[2]).toBeGreaterThan(f[0]); expect(n[3]).toBe(255);
-    expect(px(44, 2)).toEqual([0, 0, 0, 0]);
-    expect(px(10, 20)[3]).toBe(255);   // 바닥 위 홀로 빈 한 점은 둘레로 메움(검은 핀 구멍 없음) · 큰 빈 곳은 그대로 투명
+    expect(px(44, 3)).toEqual([0, 0, 0, 0]);   // 큰 빈 곳 안 = 투명(뒤 검은 판)
+    expect(px(10, 20)[3]).toBe(255); expect(px(4, 26)[3]).toBe(255);   // 작은 구멍 · 한 점은 이웃 값으로 메움(검은 핀 · 얼룩 없음)
+    // 큰 빈 곳 테두리(아래 변 y = 14 → 위로 들어가며): 투명도가 한 칸에 255 → 0 으로 끊기지 않고 여러 칸에 걸쳐 줄어듦
+    const col = [16, 15, 14, 13, 12, 11, 10].map((y) => px(40, y)[3]);
+    expect(col.filter((v) => v > 0 && v < 255).length).toBeGreaterThanOrEqual(2);
+    for (let i = 1; i < col.length; i++) expect(col[i]).toBeLessThanOrEqual(col[i - 1]);
+    expect(Math.max(24, Math.round(48 * 32 * HOLE_FRAC))).toBeGreaterThanOrEqual(9);
     // 8 칸 띠(0.5 · 0.6 m) 경계: 바로 옆 줄끼리 색 차이가 띠 사이 전체 차이보다 작음(계단 대신 기울기)
     const a = px(4, 7), b = px(4, 8), whole = Math.abs(px(4, 3)[1] - px(4, 12)[1]);
     expect(Math.abs(a[1] - b[1])).toBeLessThan(whole);
   });
 
-  it('겹쳐 보기: 면은 옅게(투명도 OVER_FILL) · 깊이가 크게 바뀌는 경계는 진하게(OVER_EDGE) · 모름은 투명', () => {
-    const f = depthField(turboImg(40, 20, (x) => (x < 20 ? 0.6 : x < 36 ? 4 : 0)));
-    const out = new Uint8ClampedArray(40 * 20 * 4); paint(f, out, true, 25);
-    const al = (x: number, y = 10) => out[(y * 40 + x) * 4 + 3];
-    expect(al(5)).toBe(OVER_FILL); expect(al(30)).toBe(OVER_FILL);
-    expect([18, 19, 20, 21].some((x) => al(x) === OVER_EDGE)).toBe(true);
-    expect(al(38)).toBe(0);
+  it('겹쳐 보기: 1.5 m 안 가까운 것만 칠함(가까울수록 진하게) · 1.5 m 넘으면 · 모름은 투명도 0 = 카메라 그대로(mai 13:46 · 옛: 화면 전체 옅은 주황 OVER_FILL 105)', () => {
+    const f = depthField(turboImg(60, 20, (x) => (x < 10 ? 0.4 : x < 20 ? 1.0 : x < 30 ? 1.6 : x < 45 ? 4 : 0)));
+    const out = new Uint8ClampedArray(60 * 20 * 4); paint(f, out, true, [0.2, 5]);
+    const al = (x: number, y = 10) => out[(y * 60 + x) * 4 + 3];
+    expect(OVER_NEAR_M).toBe(1.5);
+    expect(al(4)).toBeGreaterThan(al(14)); expect(al(14)).toBeGreaterThan(0); expect(al(4)).toBeLessThanOrEqual(OVER_MAX + 1);
+    expect(al(25)).toBe(0); expect(al(38)).toBe(0); expect(al(55)).toBe(0);   // 1.6 m · 4 m · 모름
+    let farMax = 0; for (let y = 0; y < 20; y++) for (let x = 24; x < 60; x++) farMax = Math.max(farMax, al(x, y));
+    expect(farMax).toBe(0);
   });
 
   it('가장 가까운 곳: 4 m 벽 앞 0.6 m 상자 → 「0.6 m」 · 상자 자리 · 홀로 튄 0.2 m 한 점은 안 셈 · 모두 모름이면 없음', () => {

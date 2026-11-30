@@ -231,9 +231,8 @@ export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <
 export type DepthMode = 'over' | 'pure';
 /** 겹쳐 보기 · 깊이만 고른 것(화면을 바꿔도 이어 감) */
 let depthMode: DepthMode = 'over';
-/** 겹쳐 보기 자리(근사): 깊이(D435i 가로 화각 약 87°)를 앞 카메라(Go2 가로 화각 약 120° · 미확인) 가운데에 화각 비율 폭으로. 두 카메라는 자리 · 방향이 달라 정확한 정합이 아님 */
-export const DEPTH_FOV = 87 / 120;
-export const DEPTH_OVER_NOTE = '카메라와 깊이는 화각 비율로 대략 맞춘 자리입니다';
+/** 겹쳐 보기 자리(근사): 깊이를 앞 카메라 판 가운데에 빈틈없이 덮어 둠(cover). 두 카메라는 자리 · 방향 · 화각이 달라 정확한 정합이 아님(옛: 화각 비율 87/120 폭 → 잘린 선이 보임 · mai 13:46) */
+export const DEPTH_OVER_NOTE = '카메라와 깊이는 자리를 대략 맞춰 겹친 것입니다';
 /** 뎁스 그림(W69): 받은 JPEG(서버 TURBO 색)을 거리로 되돌려 고르게 한 뒤(depthcolor) 두 배 크기 canvas 에 부드럽게 늘려 그림. 원래 비율 그대로 칸 안에 다(contain · 카메라 큰 칸과 같은 크기).
  *  under = 앞 카메라 그림이 있으면 기본은 그 위에 옅은 깊이 + 경계선(겹쳐 보기) · 작은 단추로 깊이만. 가장 가까운 곳 「앞 0.4 m」 + 그림 안 작은 표식.
  *  canvas 를 못 쓰면(그리기 실패 · 시험 환경) 받은 그림을 그대로 */
@@ -257,7 +256,7 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
         g.drawImage(im, 0, 0);
         const d = g.getImageData(0, 0, w, h), fd = depthField(d);
         setNear(nearest(fd, [lo, hi]));
-        paint(fd, d.data, over, lo > 0 ? hi / lo : 1); g.putImageData(d, 0, 0);
+        paint(fd, d.data, over, [lo, hi]); g.putImageData(d, 0, 0);
         // 폭 960 px 안팎까지 부드럽게 늘림(계단 없음 · 받은 160 × 120 · 320 × 240 · 480 × 360 어느 것이든) · 그 위 화면 크기까지는 브라우저가 부드럽게(image-rendering auto)
         const up = Math.max(2, Math.ceil(960 / w));
         if (c.width !== w * up || c.height !== h * up) { c.width = w * up; c.height = h * up; }
@@ -275,7 +274,7 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
   return <div className="dv-depth" style={{ ['--ar' as string]: over ? car : ar, ['--har' as string]: under ? car : ar }} data-sd-depth-wrap data-depth-mode={over ? 'over' : 'pure'}>
     <div className="dv-depth-frame" style={{ opacity: dim }}>
       {over && <img className="dv-depth-cam" src={under} alt="" draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setCar(i.naturalWidth / i.naturalHeight); }} data-sd-depth-cam />}
-      <div className="dv-depth-area" style={over ? { ['--k' as string]: DEPTH_FOV, ['--kr' as string]: car / ar } : undefined}>
+      <div className="dv-depth-area" style={over ? { ['--kr' as string]: car / ar } : undefined}>
         <img src={src} alt={alt} draggable={false} hidden={ok} data-sd-depth />
         <canvas ref={cv} role="img" aria-label={alt} hidden={!ok} data-sd-depth-canvas />
         {ok && near && <i className="dv-depth-mark" style={{ left: `${(near.x * 100).toFixed(1)}%`, top: `${(near.y * 100).toFixed(1)}%` }} aria-hidden="true" data-sd-depth-mark />}
