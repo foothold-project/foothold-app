@@ -148,7 +148,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     act(() => { push('r7', { latched: false, speed: null }); });
     click($('.views .vstop')!); tick(100);
-    expect($('[data-sd-stop-phase]')!.textContent).toBe('정지 요청 접수 · 로봇 정지 확인 대기 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
+    expect($('[data-sd-stop-phase]')!.textContent).toBe('정지 확인 중 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');   // W128: 확인 전 한 줄 「정지 확인 중」 + 빈칸 꼬리
     expect(gap()).toBeNull(); expect($('[data-u4-drive-unlock]')).toBeNull();
   });
   it('applied null → 단추 없이 「출력 확인 못 함」 한 줄 · STOP 칸 그대로', () => {
@@ -233,9 +233,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(w.of('stop')).toHaveLength(1);
     expect(w.of('cmd')).toHaveLength(0);
     const said = $('[data-sd-stop-phase]')?.textContent ?? '';
-    expect(said).toBe('정지 요청을 보내는 중입니다.');
+    expect(said).toBe('정지 확인 중');   // W128: STOP 직후 섬 한 줄
     expect(said).not.toContain('입력 0');
-    expect(en(said)).toBe('Sending stop request.');
+    expect(en(said)).toBe('Confirming stop');
   });
   // Codex 62a9b905..194bce1f P2: 옛 내 STOP 실패가 남은 채 다른 콘솔 STOP 으로 새 잠금 · 현장 승인 닫힘 → 지금 잠금 경고(리모컨으로)가 옛 실패를 이김
   it('옛 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘 → 「리모컨으로 멈추세요」 줄 · 옛 실패 글은 안 보임', () => {

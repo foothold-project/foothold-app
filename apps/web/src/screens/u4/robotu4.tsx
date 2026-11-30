@@ -12,7 +12,7 @@ import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_STOP, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -66,7 +66,7 @@ import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
-import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, useRobotLine } from '../../proto/u11';
+import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, serverDenied, useRobotLine } from '../../proto/u11';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { SITE_TOP } from '../../proto/site';
@@ -598,8 +598,8 @@ export const ROBOT_OFF_LINE = '로봇 연결 끊김 · 다시 연결 중';
 export const ROBOT_OFF = '로봇 연결 끊김';
 export { SERVER_DENIED, SERVER_OFF };   // 서버 끊김 한 줄은 다른 탭 작은 섬(App)도 같은 글(proto/u11 · W126)
 /** 위 한 줄(u11 driveLine)을 섬 한 줄 글로: 리모컨은 조종권 알약 「리모컨 조종 중」 이 말하므로 없음 */
-export const lineShort = (f: { at: string; title: string; sub: string } | null) => !f || f.at === 'remote' ? ''
-  : f.at === 'link' ? (f.sub === '서버가 연결을 받지 않습니다' ? SERVER_DENIED : SERVER_OFF)
+export const lineShort = (f: { at: string; title: string; sub: string } | null, denied?: string) => !f || f.at === 'remote' ? ''
+  : f.at === 'link' ? (f.sub === '서버가 연결을 받지 않습니다' ? serverDenied(denied) : SERVER_OFF)
   : f.at === 'ask' ? `조종권 요청 · ${f.sub.replace('답을 기다리는 중 · ', '답 기다림 ').replace('요청을 취소하는 중입니다', '취소 중')}`
   : f.title.replace(/^조종권을 (.+) 님에게 넘겼습니다$/, '$1 님에게 조종권 넘김');
 /** 조종권 알약 글(내 조종 · 로봇 탭. 큰 보기는 키 안내 섬 「조종 중」) */
@@ -681,10 +681,23 @@ export function KeyLine({ children }: { children: ReactNode }) {
 export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <span key={k + t} title={HINT_TITLE[`${k} ${t}`] ?? HINT_TITLE[t] ?? `${t} 보기`}>{kbds(k)}<One t={t} /></span>)}</>;
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
+/** STOP 직후 섬 한 줄(W128): 정지 확인 중 → 확인되면 잠금 줄. 로봇이 아직 잠금을 알리지 않음은 짧은 한 줄(drive NOT_LATCHED 와 같은 글) */
+export const STOP_CONFIRMING = '정지 확인 중', STOP_NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
+/** 접수 뒤 이만큼 지나도 새 상태가 잠기지 않으면 「아직 잠금을 알리지 않음」(바로 뒤 한 틀 늦은 상태로 깜빡이지 않게) */
+export const STOP_LATCH_WAIT_MS = 1000;
+export function stopIsle(row: ReturnType<typeof stopLine>, l: Pick<Live, 'stop' | 'state' | 'stateAt'>, lockBelow: boolean, now: number): ReturnType<typeof stopLine> {
+  const p = l.stop;
+  if (!row || !p) return row;
+  if (row.tone === 'ok') return lockBelow ? null : row;   // 확인 = 아래 잠금 줄 하나
+  if (row.tone !== 'warn') return row;   // 실패 · 접수 모름 · 관문 · 닿지 않음
+  if (p.phase === 'sending') return { tone: 'warn', text: STOP_CONFIRMING };
+  if (!row.text.startsWith('정지 요청 접수')) return row;   // 미확인(서버 보고 없음) 그대로
+  const st = l.state;
+  return st && l.stateAt > p.at && st.connection === 'ONLINE' && st.latched === false && now - p.at > STOP_LATCH_WAIT_MS ? { tone: 'warn', text: STOP_NOT_LATCHED } : { tone: 'warn', text: STOP_CONFIRMING };
+}
 type D = Pick<ReturnType<typeof useServerDrive>, 'l' | 's' | 'mine' | 'off' | 'why' | 'ready' | 'voiceGate' | 'zero' | 'stick' | 'stopPress' | 'unlockAsk' | 'unlockState' | 'refused' | 'notes' | 'stopLine' | 'gait' | 'take' | 'takeWhy'> & Partial<Pick<ReturnType<typeof useServerDrive>, 'gaitAsk' | 'on' | 'sim' | 'measure'>>;
 /** 로봇 탭 STOP 뒤 입력 0 안내: 정지 확인 줄은 로봇 그림 왼쪽 위(SD_NOTE.stop 의 «STOP 옆» 은 서버 조종 판 자리 · lead 09:14 Q2) */
 const COL_TAG: CSSProperties = { position: 'static', whiteSpace: 'normal', fontSize: '14px', fontWeight: '800', lineHeight: 1.35 };
-export const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 섰는지는 위 가운데 알림에서 보고 잠금을 푼 뒤 다시 누르세요.';   // W111: 정지 줄은 알림 섬(로봇 뷰 위 가운데)
 export const LENT_BLOCKED = '서버가 이 로봇의 실기 조종을 아직 허용하지 않았습니다 · 입력이 로봇에 가지 않을 수 있습니다';
 /** 허가로 조종권을 받은 사람에게 보이는 기체 관문 까닭(서버 server_drive_blocked 그대로 · 목록이 없으면 일반 한 줄) */
 const lentBlocked = (r: Robot) => {
@@ -696,7 +709,8 @@ type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기�
   /** 조종 큰 보기(팀장 11/30 00:53): 조종권 회수 · 조종 시작이 받아지면 카메라 칸이 큰 보기. go = 열어 달라는 한 번 신호(Body 가 받아 펼침) */
   go: boolean; setGo: (on: boolean) => void };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
-  const d = useServerDrive(c, r, undefined, lent, U4_STOP_NOTE, true), z = useRef(d.zero); z.current = d.zero;
+  const d = useServerDrive(c, r, undefined, lent, '', true),   // STOP 뒤 입력 0 안내 글 없음(W128 · 섬 정지 줄 하나가 말함)
+    z = useRef(d.zero); z.current = d.zero;
   useEffect(() => () => z.current(), []);   // 조각이 떨어지면(조종권 끝 · 다른 로봇) 누르던 입력 0
   return <Body c={c} r={r} d={d} can o={o} />;
 }
@@ -1079,7 +1093,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (mine) hiddenSaid.current = false; }, [mine]);
   useEffect(() => {
     if (!leftMe) return undefined;
-    const go = () => { if (document.visibilityState === 'hidden') return; hiddenSaid.current = true; pushIsland(r.id, { tone: 'warn', title: HIDDEN_STOP(r.name), ms: ISLAND_WARN_MS, bell: true }); /* 한 줄 「K 세움 · 화면 벗어남」(W126 · 설명 문장 없음) */ rt.dismissLeft(r.id); };
+    const go = () => { if (document.visibilityState === 'hidden') return; hiddenSaid.current = true; const run = !!leftMe.run; pushIsland(r.id, { tone: 'warn', title: HIDDEN_STOP(r.name, run), ms: ISLAND_WARN_MS, bell: true, bellSub: run ? HIDDEN_RUN_WHY : HIDDEN_WHY, bellKey: `left-${r.id}-${leftMe.n}` }); /* 한 줄 「K 세움 · 화면 벗어남」(임무 쪽 「 · 재개로 이어 가기」) · 긴 까닭은 종에만(W128) */ rt.dismissLeft(r.id); };
     go(); document.addEventListener('visibilitychange', go); return () => document.removeEventListener('visibilitychange', go);
   }, [leftMe?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
   const noMapR = useRef(false);   // 임무 전(아래 noMap) · 숫자 키 처리기가 본다
@@ -1092,7 +1106,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 말하기(W100 · 팀장 18:59 「조종 전체 화면에서 말하기가 왜 빠졌나」): 서버 세션이 features.voice 를 주지 않으면 단추 자체가 사라졌음(dde47793 의 useVoiceOn 관문).
   //  이제 단추는 늘 두고(이 기기 설정에서 끈 때만 숨김), 서버가 말하기를 받지 않으면 누를 때 까닭 한 줄
   const voiceSrv = useSyncExternalStore(voiceFeature.sub, voiceFeature.get), voiceOn = useVoicePref();
-  useEffect(() => { if (d.why && d.why !== U4_STOP_NOTE && d.why !== DRIVE_CUT) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
+  useEffect(() => { if (d.why && d.why !== DRIVE_CUT) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
   useActionSay(res, pending, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
@@ -1214,11 +1228,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
     setArm(-Infinity); d.zero(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else setPending(id ?? null); });
   };
-  // 「정지됨」 은 잠긴 채 서버가 stop_applied true 를 알릴 때만. 아니면 잠금 상태만(위 줄이 「정지 확인 대기」 인데 「정지됨」 이 같이 뜨지 않게 · Codex a93b9c18 P2)
-  const stopSure = stopReach(s) === 'applied';
   const stopTag = !latched ? null : d.unlockState === 'unconfirmed' ? `미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. ${d.refused || '현장에서 로봇이 완전히 멈췄는지 확인한 뒤 다시 누르세요.'}`
     : d.unlockState === 'wait' ? `해제 대기 · 로봇이 정지를 확인하면 풀립니다.${d.refused ? ` ${d.refused}` : ''}`
-    : lying ? `${stopSure ? '정지됨' : '정지 잠금'} · 엎드린 뒤 다리 힘을 뺐습니다` : LATCH_LINE;   // 잠금 섬 = 한 줄 「정지 잠금 · 조종 시작으로 풀기」(mai 02:16 · W127) · 「한 번 더 누르면 엎드려 …」 는 첫 누름 때 섬에 잠깐(damp)
+    : lying ? '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다' : LATCH_LINE;   // 잠금 섬 = 한 줄 「정지 잠금 · 조종 시작으로 풀기」(mai 02:16 · W127) · 「한 번 더 누르면 엎드려 …」 는 첫 누름 때 섬에 잠깐(damp)
   // 한 번 허용된 로봇이 끊김(keepDrive): 화면은 그대로 두고 조종 시작만 꺼 둔다(누른 것 버림 · 0 · 조종권 반납은 useServerDrive)
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
@@ -1233,7 +1245,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const tagTop = 24;   // 위 한 줄(u11)은 섬 안 줄(W118 round 2b) · 그 자리 비움
   // 정지 줄 아래 칸(왼쪽 위 줄 칸 흐름): 잠금 · 풀 길 · 이어 가기 까닭 · 정지 빈칸
   // 옛 내 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘(oldGate)이면 옛 정지 줄은 내리고 지금 잠금 줄만(Codex P2 · 위 gapTag)
-  const stopRow = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
+  const stopRaw = d.stopLine && !(gapTag && oldGate) ? d.stopLine : null;
   const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line"><IsleText t={stopTag} one={stopTag === LATCH_LINE} more={pausedRun && !paused && <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span>} /></div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how><IsleText t={lockTag} /></div>   // 옛 로봇 탭 머리 줄 칩(lockCell) · 큰 보기 알림 칸 → 섬(W111)
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
@@ -1241,6 +1253,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
       : <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={`정지 잠금 · ${gap}`} /></div>
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div> : null;
+  // STOP 직후 섬 한 줄(W128 · mai 02:43): 보내는 중 · 접수 뒤 확인 대기 = 「정지 확인 중」 → 확인되면 같은 자리에 아래 잠금 줄(정지 확인 줄은 뺌 · 두 줄 동시 없음).
+  //  실패 · 접수 모름 · 관문 · 닿지 않음 · 미확인(서버 보고 없음)은 그 줄 그대로. 접수 뒤 1 초 넘게 로봇이 잠금을 알리지 않으면 짧은 한 줄(STOP_NOT_LATCHED)
+  const stopRow = stopIsle(stopRaw, l, !!(stopTag || lockTag), rt.now());
   // 섬 단계(W111): 정지 잠금 · 잠금 풀 길 · 정지 빈칸 = 정지, 엎드린 뒤 잠금 · 그 밖의 빈칸 = 주의, 재개 거절 = 경고
   const belowTone: IslandTone = stopTag ? (lying && !d.unlockState ? 'caution' : 'stop') : lockTag ? 'stop' : gapTag ? (gap === GATE_STOP_TEXT ? 'stop' : 'caution') : 'warn';
   const qrInfo = online && qrWaitLeft(s) != null ? <span className="g dk tag" style={{ position: 'static', color: '#00c389' }} role="status" data-u4-qr-wait>{qrWaitText(qrWaitLeft(s)!)}</span> : null;   // 정보 = 로봇 뷰 아래 한 줄(W111)
@@ -1361,7 +1376,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
   const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline><IsleText t={offTag} one /></div>
           : <>{stopRow && stopRow.text === GATE_STOP_TEXT && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-a23="stop-line" data-sd-stop-phase />
-            : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}><IsleText t={stopRow.text} more={gapTail && <span data-u4-gap-tail>{gapTail}</span>} /></div>}
+            : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}><IsleText t={stopRow.text} one={stopRow.text === STOP_CONFIRMING || stopRow.text === STOP_NOT_LATCHED} more={gapTail && <span data-u4-gap-tail>{gapTail}</span>} /></div>}
             {below}</>;
   // 조종 중 임무 흐름(팀장 11/30 18:59 · W100 · 서버 계약 BUTTONS-SERVER-1130): 이전 · 다음 = 조종권을 쥔 채 run.control resume + resume_from(지금 지점 run.step ∓ 1 · 0 부터).
   //  로봇이 그 지점으로 가서 그 지점 일. 다음은 마지막 지점에서도 됨(resume_from = total · 끝 자리로 가거나 임무를 끝냄). 가운데 재생 = 멈춘 임무 이어 하기(resume_from 없음)
@@ -1497,7 +1512,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useLayoutEffect(() => {
     const box = notesBox.current, said = new Set<string>();
     box?.parentElement?.querySelectorAll('.irow .itx').forEach((x) => { for (const y of [x, ...Array.from(x.children), ...Array.from(x.querySelectorAll('b'))]) said.add(noteKey(y.textContent ?? '')); });
-    if (hiddenSaid.current || said.has(noteKey(HIDDEN_STOP(r.name)))) { said.add(noteKey(SD_NOTE.hidden)); said.add(noteKey(HIDDEN_BACK)); }   // 「그 자리에 세웠습니다」 경고가 있으면 「창이 가려져 조종권을 반납했습니다」 · 「화면을 떠나 있어서 … 돌려놓았습니다」 는 같은 일
+    if (hiddenSaid.current || said.has(noteKey(HIDDEN_STOP(r.name))) || said.has(noteKey(HIDDEN_STOP(r.name, true)))) { said.add(noteKey(SD_NOTE.hidden)); said.add(noteKey(HIDDEN_BACK)); }   // 「그 자리에 세웠습니다」 경고가 있으면 「창이 가려져 조종권을 반납했습니다」 · 「화면을 떠나 있어서 … 돌려놓았습니다」 는 같은 일
     let on = false;
     for (const el of Array.from(box?.children ?? [])) {
       const t = noteKey(el.textContent ?? ''), h = noteKey(el.querySelector('[data-note-title]')?.textContent ?? '');
@@ -1518,7 +1533,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 서버 끊김 줄 오른쪽 끝 「핫스팟으로 바꾸기」(W118 이 위 띠를 섬으로 옮길 때 빠짐 · W123 되살림): u11 HotBtn 과 같은 조건(줄 link) · 같은 동작(안내 펼침 · 닫음)
   const hotOn = line?.at === 'link', [hotOpen, setHotOpen] = useState(false);
   useEffect(() => { if (!hotOn) setHotOpen(false); }, [hotOn]);
-  const lineTxt = lineShort(line), lineTone: IslandTone = line?.at === 'link' ? 'warn' : line?.at === 'handed' ? 'done' : 'lease';
+  const lineTxt = lineShort(line, rt.link().short), lineTone: IslandTone = line?.at === 'link' ? 'warn' : line?.at === 'handed' ? 'done' : 'lease';
   const ansFail = l.answerFail, ansLine = ansFail ? (ansFail.code === 'TIMEOUT' || ansFail.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[ansFail.accept ? 'accept' : 'reject'] : '';
   const warnRows = !!(lostLine || ansLine);
   // 주의 줄이 위 줄(끊김 · 정지 · 지나가는 알림)과 같은 제목이면 뺌(W118: 「로봇 연결이 끊겼습니다 · 다시 연결되면 조종 시작을 누르세요」 아래 「로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요」)
