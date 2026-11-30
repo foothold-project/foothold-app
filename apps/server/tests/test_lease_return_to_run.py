@@ -396,7 +396,7 @@ def test_auto_heartbeat_loss_records_auto_handback_and_renders(client, seeded):
     assert (seeded['users']['one'], 'heartbeat') in _release_logs(seeded)
 
 
-def test_auto_period_end_records_period_handback():
+def test_auto_period_end_records_period_handback(client, seeded):
     """기간 (H1 · TODAY) 끝으로 RUN 에 넘어가면 까닭 period_end, 문장은 기간 끝 (연결은 끊기지 않았으므로)."""
     clock, a = _arbiter(True)
     a.robot('r').holder.until = clock.at + 1
@@ -404,6 +404,13 @@ def test_auto_period_end_records_period_handback():
     effects = a.tick()
     (body,) = _audits(effects)
     assert (body['code'], body['reason'], body['data']) == (HANDBACK, 'period_end', {'reason': 'period_end'})
+    from apps.server.fh_server.realtime import Effect
+    rid = str(seeded['robots']['mine'])
+    out = client.app.state.realtime.record(Effect('audit', rid, {**body, 'user_id': str(seeded['users']['one']),
+                                                                 'session_id': None, 'at': now()}))
+    assert out['message_code'] == 'RUN_HANDBACK_PERIOD_END' and out['data'].get('reason') == 'period_end'
+    assert out['message'].endswith(f'요청한 기간이 끝나 {_robot_name(seeded)} 조종권이 실행으로 돌아갔습니다.')
+    assert '연결이 끊겨' not in out['message']
 
 
 @pytest.mark.parametrize('period', [False, True])
