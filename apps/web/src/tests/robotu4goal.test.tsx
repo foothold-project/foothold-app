@@ -1,0 +1,132 @@
+// W119 로봇 탭 목표점(지도 칸): 우클릭 = 목표 보냄 · 표지 · 경로 · 섬 한 줄, 조종권 없음 = 찍지 않고 조종권 글, Esc = 취소, 끌기 = 아님, STOP(Space) = 지움.
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenState } from '../../../contracts/ts';
+import { App } from '../App';
+import { ROBOTS, USERS, type Robot } from './fixtures';
+import { FakeWS, lease, state as rawState } from './fakeWs';
+import { simTune } from '../phone';
+import { api } from '../api';
+import { resetGoals } from '../goal';
+import { PICK_NOTE } from '../goalpick';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
+const state = (robot: string, p: Partial<ScreenState> = {}) => rawState(robot, { stop_applied: true, ...p } as Partial<ScreenState>);
+
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
+const PARK = { id: 'u-park', name: '박OO' };
+const V = { id: 'v1', floor_id: 'f1', number: 3, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
+  width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, -1980 / 3.5, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
+  reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-25T09:00:00Z' };
+const RUN = { id: 'run1', status: 'MOVING' as const, scenario_name: '공정 순찰 A', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null };
+const LOC = { floor_id: 'f1', map_version_id: 'v1', x: 30, y: -60, yaw: 0, confidence: 1, updated_at: '2026-11-28T00:00:00Z' };
+const ROBOTS_ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, run: RUN } : r)) as Robot[];
+const spies: { mockRestore(): void }[] = [];
+function mount() {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = '#/fleet';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={ROBOTS_ON} />); });
+}
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  spies.push(vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never),
+    vi.spyOn(api, 'version').mockResolvedValue(V as never), vi.spyOn(api, 'assignments').mockResolvedValue([] as never), vi.spyOn(api, 'plan').mockResolvedValue({ waypoints: [] } as never));
+});
+afterEach(() => { act(() => root?.unmount()); spies.splice(0).forEach((x) => x.mockRestore()); simTune(null); resetGoals(); root = null; box?.remove(); vi.useRealTimers(); });
+
+const $ = (s: string) => box.querySelector<HTMLElement>(s);
+const text = (el: Element | null) => (el?.textContent ?? '').replace(/\s+/g, ' ').trim();
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const flush = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); };
+function serve() {
+  w = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!; st = {};
+  w.auto = (m) => {
+    if (m.t !== 'goal' && m.t !== 'goal.cancel') w.recv({ t: 'reply', id: m.id, ok: true });
+    const r = m.robot as string;
+    if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'stop' && st[r]) push(r, { latched: true, stop_gen: st[r].stop_gen! + 1 });
+    if (m.t === 'lease.release') w.recv(lease(r, null));
+  };
+  act(() => { w.open(); push('r7', { location: LOC }); });
+}
+/** jsdom: PointerEvent 대신 pointerId · pointerType 을 단 MouseEvent */
+const ptr = (el: Element, type: string, x: number, y: number, button = 2, pointerType = 'mouse') => act(() => {
+  const e = new MouseEvent(type, { clientX: x, clientY: y, button, bubbles: true, cancelable: true });
+  Object.defineProperty(e, 'pointerId', { value: 1 }); Object.defineProperty(e, 'pointerType', { value: pointerType });
+  el.dispatchEvent(e);
+});
+const rightClick = (el: Element, x: number, y: number) => { ptr(el, 'pointerdown', x, y); ptr(el, 'pointerup', x, y); };
+async function openMap(drive: boolean) {
+  mount(); serve(); await flush();
+  if (drive) {
+    click($('[data-u4-drive="take"]')!); act(() => { push('r7', { latched: false }); }); tick(100);
+    if ($('.right')?.hasAttribute('data-u4-zoom')) { act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50); }
+  }
+  click($('[data-view="map"]')!); await flush();
+  return $('[data-u4-goal-pick]')!;
+}
+
+describe('W119 목표점 · 지도 칸', () => {
+  it('우클릭 = 목표 보냄(판 · 층 · 지도 좌표) · 받은 경로 · 표지 · 섬 한 줄 「목표점으로 가는 중 · 남은 m」 · 도착', async () => {
+    const map = await openMap(true);
+    expect(map).not.toBeNull();
+    rightClick(map, 500, 600);
+    const [g] = w.of('goal');
+    expect(g).toMatchObject({ robot_id: 'r7', robot: 'r7', frame: 'map', map_version_id: 'v1', floor_id: 'f1', yaw: null });
+    expect(g.x as number).toBeCloseTo(-25 / 3.5 + 500 / 3.5, 4); expect(g.y as number).toBeCloseTo(-1980 / 3.5 + (2000 - 600) / 3.5, 4);
+    expect(g.lease_id).toMatch(/^L/);
+    expect($('[data-u4-goal-mark]')).not.toBeNull();
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점 길 찾는 중');
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'planning', path: [[30, -60], [60, -100], [g.x, g.y]] }); });
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'moving', remaining_m: 12 }); });
+    expect($('[data-u4-goal-path]')!.getAttribute('points')!.split(' ')).toHaveLength(3);
+    expect($('[data-u4-goal-mark] circle')!.getAttribute('stroke')).toBe('#4c9bff');
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점으로 가는 중 · 남은 12.0 m');
+    act(() => { w.recv({ t: 'goal.state', robot_id: 'r7', goal_id: g.goal_id, state: 'arrived', remaining_m: 0 }); });
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점 도착');
+    expect($('[data-u4-goal="arrived"]')).not.toBeNull();
+    tick(4100);
+    expect($('[data-u4-goal-line]')).toBeNull(); expect($('[data-u4-goal-mark]')).toBeNull();
+  });
+  it('조종권 없음 = 보내지 않고 섬에 조종권 글(peek) · 표지 없음', async () => {
+    const map = await openMap(false);
+    rightClick(map, 500, 600);
+    expect(w.of('goal')).toEqual([]);
+    expect(text($('[data-u4-alert] [data-u4-peek]'))).toBe('조종 시작을 먼저 누르세요');
+    expect($('[data-u4-goal-mark]')).toBeNull();
+  });
+  it('끌기(8 px 넘게)는 찍기 아님 · 왼쪽 누름도 아님', async () => {
+    const map = await openMap(true);
+    ptr(map, 'pointerdown', 500, 600); ptr(map, 'pointermove', 520, 600); ptr(map, 'pointerup', 520, 600);
+    ptr(map, 'pointerdown', 500, 600, 0); ptr(map, 'pointerup', 500, 600, 0);
+    expect(w.of('goal')).toEqual([]);
+  });
+  it('Esc = goal.cancel · 표지 지움 · 같은 Esc 가 다른 것을 하지 않음', async () => {
+    const map = await openMap(true);
+    rightClick(map, 500, 600);
+    const [g] = w.of('goal');
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); });
+    expect(w.of('goal.cancel')).toEqual([expect.objectContaining({ robot_id: 'r7', goal_id: g.goal_id })]);
+    expect($('[data-u4-goal-mark]')).toBeNull();
+    expect(text($('[data-u4-goal-line]'))).toBe('목표점을 지웠습니다');
+  });
+  it('STOP(Space) = 화면에서 목표 바로 지움 · 정지 잠금 중 우클릭 = 정지 글 · 보내지 않음', async () => {
+    const map = await openMap(true);
+    rightClick(map, 500, 600);
+    expect($('[data-u4-goal-mark]')).not.toBeNull();
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })); });
+    await flush();
+    expect(w.of('stop').length).toBeGreaterThan(0);
+    expect($('[data-u4-goal-mark]')).toBeNull();
+    expect(text($('[data-u4-goal-line]'))).toBe('정지(잠금)로 목표점을 취소했습니다');
+    tick(4100);
+    rightClick($('[data-u4-goal-pick]')!, 500, 600);
+    expect(w.of('goal')).toHaveLength(1);
+    expect(text($('[data-u4-alert] [data-u4-why]'))).toBe(PICK_NOTE.stopped);
+  });
+});

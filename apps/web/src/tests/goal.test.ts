@@ -1,0 +1,100 @@
+// W119 목표점 보내기 · 취소 · 상태(goal.ts) = app-lx GOAL-API-1201 판 1.1 모양. rt 는 가짜(보낸 몸 · 받은 프레임만 봄).
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const sent: Record<string, unknown>[] = [];
+let reply: (why: string | null, code?: string) => void = () => {};
+const f = vi.hoisted(() => ({ live: new Map<string, { lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>(), subs: new Set<() => void>(), goal: new Set<(m: unknown) => void>() }));
+vi.mock('../rt', () => ({
+  rt: {
+    get: (id: string) => f.live.get(id) ?? { lease: null, stop: null, state: null },
+    goalSend: (b: Record<string, unknown>, done: (why: string | null, code?: string) => void) => { sent.push(b); reply = done; },
+    onGoal: (g: (m: unknown) => void) => { f.goal.add(g); return () => f.goal.delete(g); },
+    subscribe: (s: () => void) => { f.subs.add(s); return () => f.subs.delete(s); },
+  },
+}));
+import { GOAL_END_MS, GOAL_REASON, GOAL_TEXT, activeGoal, cancelGoal, goalBusy, goalLine, goalOf, resetGoals, sendGoal } from '../goal';
+
+const frame = (m: Record<string, unknown>) => { for (const g of f.goal) g(m); };
+const rtSet = (id: string, p: Partial<{ lease: string | null; stop: { n: number } | null; state: { latched?: boolean; remote_held?: boolean } | null }>) => {
+  f.live.set(id, { lease: null, stop: null, state: null, ...f.live.get(id), ...p }); for (const s of f.subs) s();
+};
+const ASK = { frame: 'map' as const, map_version_id: 'v1', floor_id: 'f1', x: 3.2, y: -1.05, yaw: null };
+beforeEach(() => { sent.length = 0; f.live.clear(); resetGoals(); rtSet('r7', { lease: 'L1', stop: { n: 2 }, state: { latched: false } }); });
+
+describe('W119 goal.ts = GOAL-API 판 1.1', () => {
+  it('보내는 몸: t goal · robot_id(+ 옛 이름 robot) · lease_id · 화면 uuid · frame map · 판 · 층 · x · y · yaw null', () => {
+    const id = sendGoal('r7', ASK);
+    expect(sent).toEqual([{ t: 'goal', robot_id: 'r7', robot: 'r7', lease_id: 'L1', goal_id: id, frame: 'map', map_version_id: 'v1', floor_id: 'f1', x: 3.2, y: -1.05, yaw: null }]);
+    expect(id).toMatch(/[0-9a-f-]{36}/);
+    expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_TEXT.planning, tone: 'lease' });
+    expect(goalBusy('r7')).toBe(true);
+  });
+  it('조종권이 없으면 보내지 않음 · map 인데 판 · 층이 없으면 보내지 않음', () => {
+    rtSet('r7', { lease: null });
+    expect(sendGoal('r7', ASK)).toBeNull();
+    rtSet('r7', { lease: 'L1' });
+    expect(sendGoal('r7', { ...ASK, floor_id: null })).toBeNull();
+    expect(sent).toEqual([]);
+  });
+  it('goal.state: planning 경로 한 번 → moving 남은 m 섬 한 줄 → 도착 4 초 뒤 글 없음', () => {
+    const id = sendGoal('r7', ASK)!;
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'planning', reason: null, path: [[0, 0], [1, 0], [3.2, -1.05]], remaining_m: null, policy: 'start' });
+    expect(goalOf('r7')!.path).toEqual([[0, 0], [1, 0], [3.2, -1.05]]);
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', reason: null, path: null, remaining_m: 12, policy: 'start' });
+    expect(goalOf('r7')!.path).toHaveLength(3);   // path null = 마지막 것을 둔다
+    expect(goalLine(goalOf('r7'))!.text).toBe('목표점으로 가는 중 · 남은 12.0 m');
+    expect(goalBusy('r7')).toBe(false);
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'arrived', reason: null, path: null, remaining_m: 0, policy: 'start' });
+    const g = goalOf('r7')!;
+    expect(goalLine(g, g.at + 10)).toEqual({ text: GOAL_TEXT.arrived, tone: 'done' });
+    expect(goalLine(g, g.at + GOAL_END_MS + 1)).toBeNull();
+    expect(activeGoal('r7')).toBeNull();
+  });
+  it('POSTURE = 거절 아님(먼저 일어섬 글) · 멈춘 까닭마다 한 줄', () => {
+    const id = sendGoal('r7', ASK)!;
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'planning', reason: 'POSTURE', path: null, remaining_m: null, policy: 'ame2' });
+    expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_TEXT.posture);
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'failed', reason: 'NO_PATH', path: null, remaining_m: null, policy: 'ame2' });
+    expect(goalLine(goalOf('r7'))).toEqual({ text: GOAL_REASON.NO_PATH, tone: 'caution' });
+    for (const k of ['HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED', 'BLOCKED', 'STALL', 'ZONE', 'NO_PATH', 'NO_POSE', 'MAP_MISMATCH', 'LATCHED']) expect(GOAL_REASON[k], k).toBeTruthy();
+  });
+  it('앞 목표(REPLACED)의 늦은 프레임은 새 목표를 바꾸지 않음', () => {
+    const a = sendGoal('r7', ASK)!, b = sendGoal('r7', { ...ASK, x: 5 })!;
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: a, state: 'cancelled', reason: 'REPLACED' });
+    expect(goalOf('r7')!.id).toBe(b); expect(goalOf('r7')!.state).toBe('sent');
+  });
+  it('판 1.1 (1): 거절 = reply ok:false error.code(같은 보내기 답) → 그 code 의 글', () => {
+    sendGoal('r7', ASK);
+    reply('조종권이 없습니다', 'LATCHED');
+    expect(goalOf('r7')!.state).toBe('failed');
+    expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_REASON.LATCHED);
+  });
+  it('판 1.1 (2): id 없는 거절 reply 는 goal_id 로 짝 · robot 옛 이름으로 온 상태도 받음', () => {
+    const id = sendGoal('r7', ASK)!;
+    frame({ t: 'goal.state', robot: 'r7', goal_id: id, state: 'moving', remaining_m: 2.4 });
+    expect(goalOf('r7')!.state).toBe('moving');
+    frame({ t: 'reply', ok: false, goal_id: id, error: { code: 'NO_POSE', message: 'x' } });
+    expect(goalOf('r7')!.state).toBe('failed'); expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_REASON.NO_POSE);
+  });
+  it('Esc · 지우기 = goal.cancel 보내고 화면에서 바로 지움', () => {
+    const id = sendGoal('r7', ASK)!;
+    expect(cancelGoal('r7')).toBe(true);
+    expect(sent[1]).toEqual({ t: 'goal.cancel', robot_id: 'r7', robot: 'r7', goal_id: id });
+    expect(activeGoal('r7')).toBeNull(); expect(goalLine(goalOf('r7'))!.text).toBe(GOAL_REASON.CANCELLED);
+    frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, state: 'moving', remaining_m: 1 });
+    expect(activeGoal('r7')).toBeNull();   // 늦은 moving 이 다시 살리지 않음
+    expect(cancelGoal('r7')).toBe(false);
+  });
+  it('STOP(새 STOP 차례 · Space 도 같은 길) · 정지 잠금 · 리모컨 · 조종권 잃음 = 서버 답 전에 화면에서 지움', () => {
+    sendGoal('r7', ASK); rtSet('r7', { stop: { n: 3 } });
+    expect(goalOf('r7')!.reason).toBe('STOP'); expect(activeGoal('r7')).toBeNull();
+    sendGoal('r7', ASK); rtSet('r7', { state: { latched: true } });
+    expect(goalOf('r7')!.reason).toBe('STOP');
+    rtSet('r7', { state: { latched: false } });
+    sendGoal('r7', ASK); rtSet('r7', { state: { remote_held: true } });
+    expect(goalOf('r7')!.reason).toBe('REMOTE');
+    rtSet('r7', { state: {} });
+    sendGoal('r7', ASK); rtSet('r7', { lease: null });
+    expect(goalOf('r7')!.reason).toBe('LEASE_LOST');
+  });
+});

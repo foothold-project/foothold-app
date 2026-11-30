@@ -12,7 +12,7 @@ import { api, fallbackText, voiceFeature } from '../../api';
 import { VOICE_NO_SERVER, useVoice, useVoicePref } from '../../voice';
 import { keptMission } from '../keep';
 import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
-import { ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
+import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO_TAKE, DRIVE_CUT, GATE_STOP_TEXT, HIDDEN_BACK, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, LEASE_NEXT, REMOTE_TEXT, USE_RECALL, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, lostText, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
@@ -34,6 +34,10 @@ import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
 import { MapSplat, splatKey } from './mapsplat';
+import { GoalMarks, bindGoalPress, shownGoal, useGoalClock } from './goalview';
+import { judgePick, worldOf, type Grid } from '../../goalpick';
+import { activeGoal, cancelGoal, goalBusy, goalLine, sendGoal, useGoal } from '../../goal';
+import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { jointName } from '../../proto/u5';
@@ -56,7 +60,7 @@ import { DRIVE_BLOCKED, Guide, RealView, prepSteps } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
 import { WALK_MIN_SPEED, jointLerp, jointsNow, tiltNow } from '../../proto/u5';
-import { REAR_DIST, tiles as tileGl, type TileLook } from '../../proto/tileview';
+import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
@@ -248,9 +252,25 @@ export const boardPx = (v: Pick<MapVersion, 'width' | 'height' | 'resolution' | 
 /** 작은 칸 왼쪽 위 칸 이름 자리(u4.css .small .cl · .simtag: left 8 top 7 · 「시뮬 시점」 표 폭까지) */
 const INSET_CAP = [104, 30] as const;
 /** inset = 오른쪽 위 작은 칸에 들어감: 왼쪽 위 칸 이름(「지도」 · 시뮬 시점 표) 자리를 이름표가 피함(W37 · 팀장 그림 29 · OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
-function MapView({ c, r, b, run, route, avs, mid = false, inset = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean }) {
+/** 목표점 찍기 자리(W119): 3D 큰 보기 = 그 칸 광선(없으면 null · 위치 · 시점 없음) · 지도 칸 = 누른 지도 좌표 */
+export type GoalSrc = { ray: TileRay | null } | { at: { x: number; y: number } | null };
+function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean; /** 우클릭 · 길게 누름 목표점(지도 큰 칸만) */ pick?: (s: GoalSrc) => void }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
+  // 목표점(W119): 이 판 위 목표 · 경로 그림, 우클릭 · 길게 누름 = 누른 판 그림 px → 지도 좌표
+  const goal = shownGoal(useGoal(r.id)), inner = useRef<HTMLDivElement>(null), pickR = useRef(pick), vR = useRef(v);
+  pickR.current = pick; vR.current = v;
+  useGoalClock(goal);
+  useEffect(() => {
+    const el = view.current; if (!el || !pick) return undefined;
+    return bindGoalPress(el, (x, y) => {
+      const vv = vR.current, m = inner.current;
+      if (!vv || !m) return pickR.current?.({ at: null });
+      const a = m.getBoundingClientRect(), e = el.getBoundingClientRect(), k = 3200 / vv.width;
+      const [wx, wy] = worldOf({ h: vv.height, res: vv.resolution, origin: vv.origin }, (x + e.left - a.left) / k, (y + e.top - a.top) / k);
+      pickR.current?.({ at: { x: wx, y: wy } });
+    });
+  }, [!!pick]);
   const [miss, setMiss] = useState<string | null>(null);
   useEffect(() => { setMiss(null); }, [v?.id]);
   useEffect(() => {   // 확대 · 되돌림으로 칸 크기가 바뀌면 다시 잼(팀장 05:24 D12 · 처음 한 번만 재면 확대에서 로봇이 왼쪽으로 쏠림)
@@ -281,7 +301,7 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false }: { c: 
   const src = !v ? null : miss === 'server' ? (factoryFrame(v) ? fac : null) : api.imageUrl(v.id);   // 서버 그림이 없을 때만: 시안 공장 좌표계와 같은 판(factoryFrame · 실기 · 데모 같은 규칙)이면 같은 자리 공장 그림
   // 어두운 판에서 서버 판 그림(흰 바탕 · 검은 벽)을 그대로 깔면 흰 판이 된다 → 밝기를 어두운 바탕 --paper(#12161d) ~ 벽(관제 공장 그림 어두운 판의 건물 회색 #464e56)으로 옮겨 칠함. 공장 그림은 그대로
   const dark = !light() && !!src && src !== fac;
-  return <div className="mapv" ref={view} data-u4-map={v?.id ?? ''}><div className="mapin" style={{ transform: shift }}>
+  return <div className="mapv" ref={view} data-u4-map={v?.id ?? ''} data-u4-goal-pick={pick ? '' : undefined}><div className="mapin" ref={inner} style={{ transform: shift }}>
     {dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u4-plan-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
     {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={miss ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
       onError={() => setMiss((m) => (m ? 'none' : 'server'))} />}
@@ -294,6 +314,7 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false }: { c: 
       {others.map(({ x, p }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
         <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
+      {goal && v && goal.frame === 'map' && goal.map_version_id === v.id && <GoalMarks g={goal} at={at} />}
       {me && <g id="me" transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />
         {yaw != null && <path id="cone" d="M0 0 L60 -26 A66 66 0 0 1 60 26 Z" fill="rgba(0,195,137,.30)" />}
@@ -409,14 +430,17 @@ function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number;
 }
 /** 조종 큰 보기의 뒤 2.0 m(팀장 11/30 00:53): 관제 타일과 같은 그리개 · 같은 시점 값(REAR_DIST · 높이 0.55 · 가림 당김). 현장은 그 판이 시안 공장 터 좌표일 때만(관제 타일과 같은 현장 glb),
  *  아니면 점 바닥 위 로봇. 열릴 때 앞 카메라 자리에서 뒤 2.0 m 로 날아온다(FLY_MS · 컷 없음) */
-function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: boolean; cyber: boolean; down: boolean; walk: boolean }) {
+function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; site: boolean; cyber: boolean; down: boolean; walk: boolean; /** 우클릭 · 길게 누름 목표점(W119) */ pick?: (s: GoalSrc) => void }) {
   const ref = useRef<HTMLCanvasElement>(null), at = useRef(performance.now());
+  const goal = shownGoal(useGoal(r.id)), pickR = useRef(pick); pickR.current = pick;
+  useGoalClock(goal);
+  const goalLook = goal && goal.frame === 'map' && goal.map_version_id === b.v?.id ? { x: goal.x, y: goal.y, z: goal.z, path: goal.path } : null;
   // 현장 배경: 관제 타일(tilePose)처럼 데모 현장 승인 판이면 그 자리에 · 시안 공장 좌표 판도. 큰 공장 판은 모형 판이라 factoryFrame 만 보면 빠져 점 바닥만 나왔음(mai 01:38)
   const pose = b.v && (site || factoryFrame(b.v)) ? sitePose(b.loc) : null;
   // 앞 · 뒤 한 단추(팀장 11/30 18:59 · W100): 조종 큰 보기는 기본 뒤(Back · 뒤 2 m · 팀장 00:53 R-31 · mai 20:04) · 누르면 앞(Front)으로 날아감. 끌어 돌린 시점은 손을 떼도 그대로(mai 18:18)
   const [front, setFront] = useState(false);
-  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current });
-  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current };
+  const look = useRef<TileLook>({ pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, goal: goalLook });
+  look.current = { pose, front, frontDist: BIG_FRONT_DIST, cyber, walk, down, hot: {}, fly: at.current, goal: goalLook };
   const id = r.id;
   // 마우스로 시점 돌리기(팀장 11/30 17:24 10 · GUARD 208d5a68 4 · W95): 끌면 로봇 둘레로 돎(orbit3 · 가운데 3D 와 같은 손).
   //  mai 18:18 (3) · W98: 손을 떼도 그 시점에 머묾(옛: 떼면 저절로 뒤 2 m) · 돌린 뒤에는 로봇이 돌아도 시점 각도를 덮어쓰지 않고 자리만 따라감(hold).
@@ -433,7 +457,8 @@ function RearCam({ r, b, site, cyber, down, walk }: { r: Robot; b: Board; site: 
     });
     const hand = dragOrbit(el, () => user.current, (u) => { back.current = false; held.current = true; user.current = { ...user.current, ...u }; setMoved(true); });
     home.current = () => { held.current = false; back.current = true; hand.clear(); setMoved(false); };
-    return () => { off(); hand.dispose(); };
+    const unpick = bindGoalPress(el, (x, y, w, h) => pickR.current?.({ ray: w && h ? tileGl().pick(el, x / w, y / h) : null }));
+    return () => { off(); hand.dispose(); unpick(); };
   }, []);
   return <><canvas ref={ref} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', cursor: 'grab' }} data-u4-rear={pose ? 'site' : 'dots'} data-u4-rear-moved={moved || undefined} aria-label={sideLabel(front)} />
     <button type="button" className="g dk tag simtag vbtn" style={{ pointerEvents: 'auto', cursor: 'pointer', fontFamily: 'inherit' }} data-u4-simtag data-u4-rear-back data-u4-side={front ? 'front' : 'back'} aria-pressed={front} aria-label={sideAria(front)}
@@ -552,7 +577,8 @@ export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
 export const KEYS_MORPH_MS = 420, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
 /** 섬 잠깐 펼쳐 보이기(W109 · 팀장 21:32): 조종권 없이 이동 · 동작 입력을 쓰면 섬이 커지며 이 글, ISLAND_PEEK_MS 뒤 원래 꼴로(크기 보간 · 컷 없음) */
-export const PEEK_TAKE = '조종하려면 조종권 회수', PEEK_START = '조종 시작을 먼저 누르세요', ISLAND_PEEK_MS = 2200;   // GUARD d7ad3456: 아무도 안 쥔 로봇은 「회수」 가 아니라 지금 할 일
+export const ISLAND_PEEK_MS = 2200;
+export { PEEK_START, PEEK_TAKE };   // 글은 rt.ts 한 곳(폰 목표점 길게 누름도 같은 글 · W119)   // GUARD d7ad3456: 아무도 안 쥔 로봇은 「회수」 가 아니라 지금 할 일
 /** 지나가는 알림이 섬에 머무는 시간(옛 조이스틱 칸 위 글 2.6 초 그대로) */
 export const SAY_MS = 2600;
 /** 로봇 탭 알림 섬 위 끝: 3D 칸 왼쪽 위 줄 칸(실시간 정보 표) 아래(승인 그림 s7_alert_plan_tab) */
@@ -1277,7 +1303,31 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const weak = placed && realBot && typeof conf === 'number' && conf < WEAK_BELOW;   // 맞춤 약함: 점군이 지도 벽과 맞지 않음(0.5 미만 · 다듬기 상한이면 0 · null = 아직 대 보지 않음)
   const alignOpen = () => (mayAlign ? (setTab('drive'), setAligning(true)) : say(ALIGN_NO_RIGHT));
   const alignBtn = realBot && located && mayAlign && hasMaps && !aligning, alignText = weak ? ALIGN_WEAK : placed || stale ? ALIGN_AGAIN : ALIGN_FIRST;
-  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} /> : <NoMap />;
+  // 목표점 찍기(W119 · 팀장 00:37): 큰 보기 3D · 지도 칸에서 우클릭(PC) · 길게 누름(폰). 규칙 = goalpick(옛 앱 goTo) · 보내기 = goal.ts.
+  //  조종권이 없으면 찍지 않고 섬에 조종권 글(peek) · 못 고르는 자리는 섬 주의 한 줄(옛 안내 글)
+  const gv = b.v && b.loc?.map_version_id === b.v.id ? b.v : null, [walls, setWalls] = useState<{ id: string; w: Uint8Array | null } | null>(null);
+  useEffect(() => {
+    if (!gv) return undefined;
+    let live = true; loadWalls(api.imageUrl(gv.id), gv.width, gv.height).then((w) => { if (live) setWalls({ id: gv.id, w }); });
+    return () => { live = false; };
+  }, [gv?.id]);
+  const goalPick = (src: GoalSrc) => {
+    const st = rt.get(r.id).state, wall = walls?.id === gv?.id ? walls?.w ?? null : null;
+    const grid: Grid | null = gv ? { w: gv.width, h: gv.height, res: gv.resolution, origin: gv.origin, free: wall ? (cx, ry) => !wall[ry * gv.width + cx] : null } : null;
+    const out = judgePick({ inView: true, mine, latched: st?.latched === true, remote: st?.remote_held === true, busy: goalBusy(r.id), grid,
+      ray: 'ray' in src ? src.ray ?? { hits: [], floorAt: () => NaN, front: null, dirZ: -1, top: false } : null, at: 'at' in src ? src.at : null });
+    if (out.kind === 'lease') return peekNeed.current();
+    if (out.kind === 'why') return say(out.why);
+    if (out.kind === 'goal' && gv && !sendGoal(r.id, { frame: 'map', map_version_id: gv.id, floor_id: gv.floor_id, x: out.x, y: out.y, z: Number.isFinite(out.z) ? out.z : undefined, yaw: null })) peekNeed.current();
+  };
+  const goalNow = useGoal(r.id), goalRow = goalLine(goalNow);
+  useGoalClock(goalNow);
+  // Esc = 목표 취소(옛 앱 Esc 취소). 목표가 있는 동안은 Esc 한 번이 목표만 지우고 큰 보기는 그대로(다음 Esc 가 돌아가기)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target) && activeGoal(r.id) && cancelGoal(r.id)) { e.stopImmediatePropagation(); e.preventDefault(); } };
+    addEventListener('keydown', k, true); return () => removeEventListener('keydown', k, true);
+  }, [r.id]);
+  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} pick={vw === 'map' && !aligning ? goalPick : undefined} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
@@ -1453,11 +1503,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const cautionRow = !!((heatEl && !heatHold) || keyWhyRow || actWhyRow);
   const isleLead = holdEl || heatHold || inote || warnRows;
   const leaseRow = !!leaseEl && (remote || (!isleLead && !cautionRow));
-  const isleForm: 'full' | 'pill' | 'none' = isleLead ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
-  const isleTone: IslandTone = holdEl || warnRows ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null]) : heatHold ? 'warn' : inote ? inote.tone : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
+  const isleForm: 'full' | 'pill' | 'none' = isleLead || goalRow ? 'full' : cautionKey && cOpen ? 'full' : cautionRow || leaseRow ? 'pill' : 'none';
+  const isleTone: IslandTone = holdEl || warnRows ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null), isleBox = useRef<{ w: number; h: number; k: string } | null>(null);
-  const isleKey = `${isleForm}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}`;
+  const isleKey = `${isleForm}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
   useLayoutEffect(() => {
     const el = isleEl.current; if (!el) return;
     const b = { w: el.offsetWidth, h: el.offsetHeight, k: isleKey }, a = isleBox.current; isleBox.current = b;
@@ -1477,6 +1527,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {inote && <div className="irow" data-tone={inote.tone}>{ISLE_IC[inote.tone]}<div className="itx" role="status" {...(inote.mark === 'why' ? { 'data-u4-why': '' } : inote.mark === 'peek' ? { 'data-u4-peek': '' } : inote.mark === 'voice' ? {} : { 'data-u4-isle-note': '' })}>
           {inote.sub && !sameNote(inote.sub, inote.title) ? <><b {...(inote.mark === 'voice' ? { 'data-u4-voice-tag': '' } : {})}>{inote.title}</b><small {...(inote.mark === 'voice' ? { 'data-u4-voice-bub': '' } : {})}>{inote.sub}</small></> : <IsleText t={inote.title} />}</div></div>}
       </> : null}
+      {/* 목표점 한 줄(W119): 길 찾는 중 · 가는 중 · 남은 m · 도착 · 멈춘 까닭 */}
+      {goalRow && <div className="irow" data-tone={goalRow.tone} data-u4-goal-line>{ISLE_IC[goalRow.tone]}<div className="itx" role="status"><IsleText t={goalRow.text} /></div></div>}
       {/* 주의(못 하는 까닭 · 관절 주의 · 입력 장치 · 느린 응답): 혼자면 ISLAND_CAUTION_MS 펼친 뒤 알약 · 정지 · 경고와 같이 있으면 그 아래 줄로 펼친 채 */}
       {cautionKey && cautionRow ? <div className="irow" data-tone="caution">{ISLE_IC.caution}<div className="itx">
         {!heatHold && heatEl}{keyWhyRow && <div role="status" data-u4-drive-why title={keyWhyRow}><IsleText t={keyWhyRow} /></div>}{actWhyRow && <div data-u4-act-why><IsleText t={actWhyRow} /></div>}</div></div> : null}
@@ -1556,7 +1608,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
+        : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={vw === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)

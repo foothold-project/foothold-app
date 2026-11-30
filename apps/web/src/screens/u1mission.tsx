@@ -8,10 +8,12 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import type { Location, MapVersion, Mission as Job, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
 import { routeOf } from './u4/route';
-import { MissionSite3D, siteBoard } from './u1site3d';
+import { MissionSite3D, siteBoard, type PhoneGoalRay } from './u1site3d';
+import { judgePick } from '../goalpick';
+import { goalBusy, sendGoal } from '../goal';
 import type { Tone } from '../fake';
 import { MapImage } from '../mapframe';
-import { useLive } from '../rt';
+import { rt, useLive } from '../rt';
 import { useLang } from '../lang';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
@@ -143,9 +145,10 @@ export type MapSight = 'follow' | 'top' | '3d';
 /** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
 /** run = null(W80 · 내 로봇 첫 화면 · 임무 없음): 다음 일 판이면 그 경로 · 첫 지점 핀(시안 u1_1 「다음」 핀), 로봇이 선 판이면 지도 · 로봇만.
  *  trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 빨간 빗금 칸) */
-export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
+export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, trail, goal }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
   /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void;
-  /** 로봇 이름(받기만 · W89: 시안 u1_1 은 로봇 점 위 이름 글이 없어 그리지 않음 · 이름은 왼쪽 위 칩) */ name?: string; trail?: readonly { x: number; y: number }[] }) {
+  /** 로봇 이름(받기만 · W89: 시안 u1_1 은 로봇 점 위 이름 글이 없어 그리지 않음 · 이름은 왼쪽 위 칩) */ name?: string; trail?: readonly { x: number; y: number }[];
+  /** 목표점 길게 누름(W119 · 현장 3D 겹만): robot · 내 조종권 · 못 고르는 까닭 글 · 조종권 글 */ goal?: { robot: string; mine: boolean; say: (m: string) => void; lease: () => void } }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false), [lost, setLost] = useState(false);
   useEffect(() => {
     setV(null); setBad3(false); setLost(false);
@@ -201,11 +204,21 @@ export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null
     {me && yaw != null && <path className="cone" d={`M${me[0]} ${me[1]}L${me[0] + 30 / k * Math.cos(yaw - 0.44)} ${me[1] + 30 / k * Math.sin(yaw - 0.44)}L${me[0] + 30 / k * Math.cos(yaw + 0.44)} ${me[1] + 30 / k * Math.sin(yaw + 0.44)}Z`} />}
     {me && <circle className="halo" cx={me[0]} cy={me[1]} r={23 / k} />}
     {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
-  </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
+  </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} goalRobot={goal?.robot}
+    pick={goal ? (ray) => phoneGoal(goal, v, ray) : undefined} />}</>;
 }
 
 /** 맞춤 상자(W80 · 조정 15:32 · 시안 u1_1 처럼 길이 한눈에): 로봇 · 걸은 길 · 지점 · 출입 금지를 모두 담고 둘레에 여백(폭의 15 % 와 2 m 중 큰 쪽 · 왼쪽 고르개 · 오른쪽 단추가 가리는 몫),
  *  화면 비율(asp)로 넓혀 slice 가 자르지 않게. 점이 없으면 판 전체 */
+/** 폰 현장 3D 길게 누름 → 같은 규칙(goalpick judgePick) · 같은 보내기(goal.ts sendGoal). 지도 칸 막힌 칸 검사는 하지 않음(서버 NO_PATH) */
+function phoneGoal(g: { robot: string; mine: boolean; say: (m: string) => void; lease: () => void }, v: MapVersion, ray: PhoneGoalRay | null) {
+  const st = rt.get(g.robot).state;
+  const out = judgePick({ inView: true, mine: g.mine, latched: st?.latched === true, remote: st?.remote_held === true, busy: goalBusy(g.robot),
+    grid: { w: v.width, h: v.height, res: v.resolution, origin: v.origin, free: null }, ray: ray ?? { hits: [], floorAt: () => NaN, top: false, front: null, dirZ: -1 } });
+  if (out.kind === 'lease') return g.lease();
+  if (out.kind === 'why') return g.say(out.why);
+  if (out.kind === 'goal' && !sendGoal(g.robot, { frame: 'map', map_version_id: v.id, floor_id: v.floor_id, x: out.x, y: out.y, z: Number.isFinite(out.z) ? out.z : undefined, yaw: null })) g.lease();
+}
 export function fitBox(v: Pick<MapVersion, 'width' | 'height' | 'resolution'>, pts: readonly (readonly number[])[], asp: number | null): [number, number, number, number] {
   if (!pts.length) return [0, 0, v.width, v.height];
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
