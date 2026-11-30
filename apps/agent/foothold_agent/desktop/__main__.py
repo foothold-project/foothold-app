@@ -103,7 +103,7 @@ class Controls:
                 except Exception:
                     message = ('유선 설정을 마치지 못했습니다. '+
                                ('관리자 확인 창' if os.name == 'nt' else '비밀번호 창')+
-                               '을 확인하고 다시 누르세요. 계속 안 되면 아래의 «직접 설정하는 법»을 펼쳐 보세요.')
+                               '을 확인하고 다시 누르세요. 계속 안 되면 아래 직접 설정하는 법을 펼쳐 보세요.')
                 with self.lock:
                     self.message, self.busy = message, False
             threading.Thread(target=worker, daemon=True).start()
@@ -153,11 +153,11 @@ async def connect_when_ready(args, status, controls):
                 else:
                     message = ('로봇을 찾지 못했습니다. 기체 전원과 노트북 랜선을 확인하세요. '
                                '인터넷용 유선 대신 기체 전용 USB 랜 어댑터를 사용하세요. '
-                               '연결한 뒤 «유선 연결 설정»을 누르세요. Wi-Fi는 켜 두세요. '
-                               '계속 안 되면 아래의 «직접 설정하는 법»을 펼쳐 보세요.')
+                               '연결한 뒤 유선 연결 설정을 누르세요. Wi-Fi는 켜 두세요. '
+                               '계속 안 되면 아래 직접 설정하는 법을 펼쳐 보세요.')
                 status.update(mode=message)
             except Exception:
-                status.update(mode='유선 연결 정보를 읽지 못했습니다. 랜선을 확인하고 «유선 연결 설정»을 누르세요. 계속 안 되면 «직접 설정하는 법»을 펼쳐 보세요.')
+                status.update(mode='유선 연결 정보를 읽지 못했습니다. 랜선을 확인하고 유선 연결 설정을 누르세요. 계속 안 되면 직접 설정하는 법을 펼쳐 보세요.')
             try:
                 await asyncio.wait_for(stop.wait(), 2)
             except asyncio.TimeoutError:

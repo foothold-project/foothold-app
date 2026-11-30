@@ -157,7 +157,7 @@ async def serve(args, status, *, stop=None):
             await connect(args, status, stop)
             return True
         except ReconnectForbidden:
-            status.update(mode='이 노트북의 연결이 해제되었습니다. «다시 연결하기»를 누른 뒤 웹의 «새 로봇 추가»에서 노트북 화면의 새 코드를 넣으세요',
+            status.update(mode='이 노트북의 연결이 해제되었습니다. 다시 연결하기를 누른 뒤 웹의 새 로봇 추가에서 노트북 화면의 새 코드를 넣으세요',
                           connected=False, code=None, qr=None, expires_at=None)
             if getattr(args, 'onboard', False):
                 status.update(mode='로봇 컴퓨터의 연결이 해제되었습니다. 담당자에게 새 등록을 요청하세요.')
