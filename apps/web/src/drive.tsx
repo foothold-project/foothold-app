@@ -178,6 +178,10 @@ export { REAL_WAIT };
 export const REAL_WAIT_PILL = '설정 확인 중 · 입력 0';
 const RELEASING = '조종권 반납을 확인하는 중입니다. 확인되면 다시 누르세요.';
 
+/** 폰 범위 = «내 로봇»(mai 11/30 17:58): 폰 로봇 연결 목록에는 시뮬 시작 카드가 없다(PC 는 그대로).
+ *  시뮬 카드를 거쳐 들어가는 옛 시험만 setup.ts 의 전역 __fhPhoneSim 으로 이 길을 연다. 앱 빌드는 MODE 가 'test' 가 아니라 이 조건이 통째로 빠진다 */
+const phoneSimForTest = () => import.meta.env.MODE === 'test' && (globalThis as { __fhPhoneSim?: boolean }).__fhPhoneSim === true;
+
 export function Drive(c: Ctx) {
   return c.open ? <Screen {...c} /> : <Connect {...c} />;
 }
@@ -225,7 +229,7 @@ export function Connect(c: Pick<Ctx, 'user' | 'robots' | 'go'> & Partial<Pick<Ct
         <span className="lbl">{ownerName(r)}</span>
       </li>)}</ul>
     </section>}
-    <SimLaunch me={c.user.id} />
+    {(!c.phone || phoneSimForTest()) && <SimLaunch me={c.user.id} />}
   </>;
 }
 
@@ -658,7 +662,8 @@ function Screen(c: Ctx) {
           <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>서버 연결 안 됨<button type="button" className="banbt" onClick={() => { setCheck(true); rt.reconnect(); }}>점검</button></p>
         : <>
         {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
-        {damped && mine && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
+        {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
+        {damped && mine && !restart.live && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
         {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
         {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
         {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>

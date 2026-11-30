@@ -12,7 +12,7 @@ import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
 import { GAITS, GAIT_RELEASE_NOTE, GAIT_WAIT_MS, gaitWhy, notReady } from '../gait';
-import { setLang } from '../lang';
+import { applyLang, setLang } from '../lang';
 import { api } from '../api';
 import { rt } from '../rt';
 
@@ -362,6 +362,18 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     expect(sent().map((m) => m.gait)).toEqual(['start']);
     pol();
     expect(msg()).toContain('바꾸는 중');
+  });
+  it('R-41 영어 화면: 조종권 없을 때 u1_14 확인 창 끝 줄도 영어(한글 0)', () => {
+    gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
+    push('r7', { gait: AVAIL });
+    try {
+      act(() => setLang('en'));
+      shift(3);
+      applyLang(document.body, 'en');
+      const t = $('[data-u1-mode-ask] [data-u1-mode-lease]')!.textContent!;
+      expect(t.trim()).toBe('Take control first, then change it.');
+      expect(sent()).toHaveLength(0);
+    } finally { act(() => setLang('ko')); applyLang(document.body, 'ko'); }
   });
   it('Shift+N: 조종권이 없으면 시안 u1_14 확인 창(mai 17:22 결정 3 · 보냄 0) · 그 모드를 못 쓰면 창 없이 원래 길이 까닭(보냄 0)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
