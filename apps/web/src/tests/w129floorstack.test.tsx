@@ -4,6 +4,7 @@
 // 실제 겹침(층 1 · 3 · 5 · 8, 1920 · 1440, 어둠 · 밝음)은 브라우저 사진 틀이 상자 좌표로 잰다(jsdom 은 배치를 하지 않음).
 import { describe, expect, it } from 'vitest';
 import pick from '../screens/u7/pick.tsx?raw';
+import u7css from '../screens/u7/u7.css?raw';
 
 const stack = pick.slice(pick.indexOf('function Stack('), pick.indexOf('function TrashPane('));
 const list = pick.slice(pick.indexOf('aria-label="층 목록"') - 300, pick.indexOf('data-legend'));
@@ -26,4 +27,15 @@ describe('W129 층 목록 칸: 층 겹친 그림이 층 줄과 겹치지 않음'
     expect(list).toMatch(/aria-label="층 목록"/);
     expect(pick).toMatch(/padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' \}\} aria-label="층 목록"/);
   });
+  // mai 03:18 (가): 층이 많으면 먼저 층 줄 높이를 줄여 칸 안에 다 넣고(읽을 수 있는 최소 84 · 글 크기 그대로) 그래도 넘칠 때만 칸 안 스크롤
+  it('층 줄은 보통 118 · 칸이 모자라면 84 까지 줄어듦(flex-shrink) · 썸네일은 줄 높이를 따라 비율 유지', () => {
+    expect(u7css).toContain('.u7 [data-floor-list]>.frow{flex:0 1 auto;height:118px;min-height:84px}');
+    expect(u7css).toContain('.u7 [data-floor-list]>.frow .th{height:100%;max-height:92px;width:auto;aspect-ratio:150/92}');
+  });
+  it('줄여도 글 크기는 그대로(제목 16 · 줄 12.5 토큰)', () => {
+    expect(u7css).toContain('.u7 .frow b{font-size:16px}');
+    expect(u7css).toContain('.u7 .frow .meta{font-size:12.5px;');
+    expect(u7css).not.toMatch(/\[data-floor-list\][^{]*\{[^}]*font-size/);
+  });
 });
+
