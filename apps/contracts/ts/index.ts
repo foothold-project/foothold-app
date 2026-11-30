@@ -3063,6 +3063,22 @@ export interface MissionHandoverRequest {
   lease_id: string;
 }
 
+export interface MissionHandoverStatus {
+  handover_id: string;
+  from_robot_id: string;
+  to_robot_id: string;
+  from_run_id: string;
+  to_run_id: string;
+  scenario_id: string;
+  scenario_version: number;
+  scenario_name: string;
+  start_idx: number;
+  points: number;
+  state: "PENDING" | "DONE" | "FAILED";
+  return_code: string | null;
+  reason: string | null;
+}
+
 export interface MissionList {
   items: Mission[];
   next_cursor: string | null;

@@ -12,6 +12,9 @@ POST /robots/{A}/mission/handover {to_robot_id: B, lease_id}
 - 시작된 B 의 RUN 조종권은 A3 넘김 (Realtime.handoffs) 과 같이 그 실행이 멈추거나 끝나면 돌아간다.
 - 서버는 한 프로세스 (scheduler.py 와 같은 전제). 넘기기 상태는 메모리에만 있다: 서버가 다시 켜지면 시작 중이던 넘기기는
   사라지고 A 는 PAUSED 로 남는다.
+- GET .../mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는 길. PENDING · DONE · FAILED.
+  끝난 넘기기는 KEEP_S (10 분) 동안만 둔다. 모르거나 (서버 재시작 · 10 분 지남 · 다른 로봇 길) 404 HANDOVER_UNKNOWN:
+  웹은 「결과 모름」 으로 읽고 조종권을 놓지 않는다.
 """
 from functools import partial
 from uuid import UUID, uuid4, uuid5
@@ -25,21 +28,44 @@ from .runs import TERMINAL
 
 NAMESPACE = UUID('0b7b0f3e-5a39-4c0e-8d3a-2f6c1e9a7d41')
 BUSY = {'LEASE_HELD', 'RUN_ACTIVE', 'STOP_LATCHED', 'SAFETY_STOP'}
+KEEP_S = 600  # a finished handover answers GET this long (s, realtime clock)
+
+
+def records(rt, sched):
+    """handover_id -> {info, state, return_code, reason, ended_at}; finished ones older than KEEP_S are dropped."""
+    kept = sched.__dict__.setdefault('handover_records', {})
+    for key, row in list(kept.items()):
+        if row['ended_at'] is not None and rt.clock() - row['ended_at'] > KEEP_S:
+            del kept[key]
+    return kept
 
 
 def install(app, DB, Identity, fail):
+    def both(db, user, robot_id, other_id):
+        robots = {r.id: r for r in db.scalars(select(Robot).where(Robot.org_id == user.org_id,
+            Robot.id.in_([robot_id, other_id]), Robot.archived_at.is_(None)))}
+        if len(robots) != 2:
+            fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
+        if user.role != 'ORG_ADMIN' and any(r.owner_user_id != user.id for r in robots.values()):
+            fail(403, 'HANDOVER_FORBIDDEN', '두 로봇 모두의 담당만 임무를 넘길 수 있습니다.')
+        return robots
+
+    @app.get('/api/v1/robots/{robot_id}/mission/handover/{handover_id}', response_model=C.MissionHandoverStatus)
+    async def handover_status(robot_id: UUID, handover_id: UUID, auth: Identity, db: DB):
+        row = records(app.state.realtime, app.state.scheduler).get(handover_id)
+        if row is None or row['info'].from_robot_id != robot_id:
+            fail(404, 'HANDOVER_UNKNOWN', '이 넘기기의 결과를 알 수 없습니다.')
+        both(db, auth[0], robot_id, row['info'].to_robot_id)
+        return C.MissionHandoverStatus(**row['info'].model_dump(), state=row['state'],
+                                       return_code=row['return_code'], reason=row['reason'])
+
     @app.post('/api/v1/robots/{robot_id}/mission/handover', status_code=202, response_model=C.MissionHandover)
     async def handover(robot_id: UUID, body: C.MissionHandoverRequest, auth: Identity, db: DB):
         user = auth[0]
         rt, sched = app.state.realtime, app.state.scheduler
         if body.to_robot_id == robot_id:
             fail(422, 'HANDOVER_SELF', '자기 자신에게는 넘길 수 없습니다.')
-        robots = {r.id: r for r in db.scalars(select(Robot).where(Robot.org_id == user.org_id,
-            Robot.id.in_([robot_id, body.to_robot_id]), Robot.archived_at.is_(None)))}
-        if len(robots) != 2:
-            fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
-        if user.role != 'ORG_ADMIN' and any(r.owner_user_id != user.id for r in robots.values()):
-            fail(403, 'HANDOVER_FORBIDDEN', '두 로봇 모두의 담당만 임무를 넘길 수 있습니다.')
+        robots = both(db, user, robot_id, body.to_robot_id)
         a, b = str(robot_id), str(body.to_robot_id)
         holder = rt.arbiter.robot(a).holder
         if (holder is None or holder.holder_type != 'USER' or holder.actor is None
@@ -58,7 +84,8 @@ def install(app, DB, Identity, fail):
         if (not version or type(done) is not int or type(total) is not int or not 0 <= done < total
                 or len(version.floor_ids) != 1 or len(version.map_version_ids) != 1):
             fail(409, 'HANDOVER_NO_MISSION', '넘길 임무 · 남은 지점이 없습니다.')
-        if any(isinstance(p, partial) and p.args[1].from_robot_id == robot_id for p in sched.handovers.values()):
+        known = records(rt, sched)
+        if any(row['state'] == 'PENDING' and row['info'].from_robot_id == robot_id for row in known.values()):
             fail(409, 'HANDOVER_NO_MISSION', '이 임무는 이미 넘기는 중입니다.', {'reason': 'HANDOVER_PENDING'})
         blocked = sched.unready(b)
         if blocked is not None:
@@ -102,7 +129,8 @@ def install(app, DB, Identity, fail):
         [(_, state, code)] = sched.begin(item, sched.clock())
         if state != 'STARTING':  # the robot changed since the gate above (same loop turn: not expected)
             fail(409, 'HANDOVER_TARGET_BUSY', '받을 로봇이 대기 중이 아닙니다.', {'reason': code})
-        sched.handovers[handover_id] = partial(finish, rt, info, home, holder.actor, user.id)
+        row = known[handover_id] = dict(info=info, state='PENDING', return_code=None, reason=None, ended_at=None)
+        sched.handovers[handover_id] = partial(finish, rt, info, home, holder.actor, user.id, row)
         return info
 
 
@@ -110,11 +138,13 @@ def event(rt, rid, code, user_id, data):
     rt.apply([rt.arbiter.effect('audit', rid, op=code, user_id=str(user_id) if user_id else None, data=data)])
 
 
-def finish(rt, info, home, actor, user_id, state, code):
+def finish(rt, info, home, actor, user_id, row, state, code):
     """B's start machine ended. STARTED: B's RUN lease follows its run (A3 handoffs), then A goes home."""
     a, b = str(info.from_robot_id), str(info.to_robot_id)
     data = info.model_dump(mode='json')
+    row['ended_at'] = rt.clock()
     if state != 'STARTED':
+        row.update(state='FAILED', reason=code)
         event(rt, a, 'RUN_HANDOVER_FAILED', user_id, {**data, 'reason': code})
         return
     holder = rt.arbiter.robot(b).holder
@@ -127,5 +157,6 @@ def finish(rt, info, home, actor, user_id, state, code):
     except LeaseError as exc:
         returned = exc.code  # the person let go or moved meanwhile: A stays as it is (paused or theirs)
     data['return_code'] = returned
+    row.update(state='DONE', return_code=returned)
     event(rt, a, 'RUN_HANDOVER', user_id, data)
     event(rt, b, 'RUN_HANDOVER_RECEIVED', user_id, data)

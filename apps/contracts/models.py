@@ -4794,6 +4794,17 @@ class MissionHandover(Contract):
     points: int = Field(ge=1, le=200)
 
 
+class MissionHandoverStatus(MissionHandover):
+    """GET /robots/{robot_id}/mission/handover/{handover_id} (app-design 21:59): 사건이 오지 않았을 때 다시 묻는다. 권한은 POST
+    와 같다 (403 HANDOVER_FORBIDDEN). PENDING: 받는 로봇이 아직 시작 중. DONE: 받는 로봇이 시작했고 return_code 는 사건과 같다
+    (null = 넘긴 로봇에 return 을 보냄). FAILED: reason 은 받는 로봇의 시작 거절 코드. 서버는 끝난 넘기기를 10 분 동안만
+    둔다. 모르는 id · 서버 재시작 · 10 분 지남 · 다른 로봇 길이면 404 HANDOVER_UNKNOWN: 웹은 「결과 모름」 으로 읽고
+    조종권을 놓지 않는다."""
+    state: Literal['PENDING', 'DONE', 'FAILED']
+    return_code: str | None
+    reason: str | None
+
+
 class PairingOfferSend(Contract):
     """POST /pairing/offer/{offer_id}/send-to-phone (팀장 18:59 · OWNER-1859 「PC 에서 시작」): PC 가 만든 QR 의
     코드를 같은 사람의 다른 연결 (폰 앱) 로 보낸다. 코드는 본문으로만 (주소 기록에 남지 않게). WAITING · 만든 사람 ·
