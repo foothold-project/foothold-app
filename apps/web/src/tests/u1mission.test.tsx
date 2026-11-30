@@ -1,5 +1,5 @@
 // 폰 임무 공용 부품(시안 u1_1 · u1_11 · app-lead 11-28 22:40): state.run 하나로 판정 · 칩 글 · 막대 · 카드 이름. 단추 없음.
-// 카드 이름 · 「오늘 n / m」 · 「예정 끝」 은 오늘 일정(GET /schedule)의 run_id 같은 칸과 그 시나리오 판(GET /scenarios/{id}?version=). 남은 거리는 받은 위치 → 남은 지점 곧은 거리(W89 · 위치 없으면 비움)
+// 카드 이름 · 「오늘 n / m」 · 「예상 끝」(시안 u1_1 · GUARD 208d5a68 8 번 · 옛 「예정 끝」) 은 오늘 일정(GET /schedule)의 run_id 같은 칸과 그 시나리오 판(GET /scenarios/{id}?version=). 남은 거리는 받은 위치 → 남은 지점 곧은 거리(W89 · 위치 없으면 비움)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -76,15 +76,16 @@ describe('임무 카드', () => {
     expect(bars.map((b) => b.classList.contains('on'))).toEqual([true, false, false, false]);
   });
 
-  it('이름 · 오늘 몇째 · 예정 끝(일정 칸 end) · 지금 지점 이름 — 남은 거리는 없음', async () => {
+  it('이름 · 오늘 몇째 · 예상 끝(일정 칸 end) · 지금 지점 이름 — 남은 거리는 없음', async () => {
     const { sch, plan } = await mount(run('MOVING', 1, 1, 4));
     expect(sch).toHaveBeenCalledTimes(1);
     expect(plan).toHaveBeenCalledWith('scenarios', 'sc-a', 3, expect.anything());
     expect($('.u1-mission .mn')!.textContent).toBe('오늘 2 / 4');
     expect($('.u1-mission b')!.textContent).toBe('공정 순찰 A');
-    expect($('.u1-mission .me')!.textContent).toBe('예정 끝 14:27');
+    expect($('.u1-mission .me')!.textContent).toBe('예상 끝 14:27');
     expect($('.u1-mission .ml')!.textContent).toBe('2 / 4 \u00a0게이지 읽기');   // 시안 「2 / 4 &nbsp;게이지 읽기」 · 임무를 못 받으면 할 일 말 없음
-    expect(box.textContent).not.toMatch(/m 남음|예상 끝/);
+    expect(box.textContent).not.toMatch(/m 남음/);
+    expect(box.textContent!.match(/예상 끝/g)).toHaveLength(1);   // 카드 오른쪽 한 곳(시안 u1_1 · GUARD 208d5a68 8 번)
     expect(box.querySelector('button')).toBeNull();   // 단추 없음(서버 로봇 일시정지는 app-lx 계약 뒤)
   });
 
@@ -96,11 +97,11 @@ describe('임무 카드', () => {
     expect(ml.classList.contains('pz')).toBe(true);
   });
 
-  it('일정을 못 받거나 run_id 칸이 없으면 이름 칸은 「임무」 · 오늘 비움 · 예정 끝 「없음」(지어내지 않음 · W22 1130), 지점은 번호만', async () => {
+  it('일정을 못 받거나 run_id 칸이 없으면 이름 칸은 「임무」 · 오늘 비움 · 예상 끝 「없음」(지어내지 않음 · W22 1130), 지점은 번호만', async () => {
     await mount(run('MOVING', 2, 2, 3), null);
     expect($('.u1-mission b')!.textContent).toBe('임무');
     expect($('.u1-mission .mn')).toBeNull();
-    expect($('.u1-mission .me')!.textContent).toBe('예정 끝 없음');
+    expect($('.u1-mission .me')!.textContent).toBe('예상 끝 없음');
     expect($('.u1-mission .ml')!.textContent).toBe('3 / 3');
   });
 

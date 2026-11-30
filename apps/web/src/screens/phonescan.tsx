@@ -124,7 +124,7 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
   const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
   const live = !!over && !!p && LIVE.has(p.status);
   useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
-  // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 취소는 아래 진행 줄의 시안 멈춤 자리(.p1 · 서버에 멈춤이 없어 그 자리), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
+  // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 진행 줄은 시안대로 「스캔 끝내기」 만(멈춤 .p1 은 서버 길이 없어 숨김 · mai 17:22), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
   // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
   const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}
     {mine && robot.online && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
@@ -144,7 +144,9 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
     </div>
     {p && <div className="sp" aria-label="스캔 진행">
       {walk.map(([k, key, name, f]) => <div className="k" key={k} data-walk={key}>{f(p[k] as number)}<small>{name}</small></div>)}
-      <div className="bb">{over && !ask && <button type="button" className="p1" disabled={busy} onClick={() => setAsk(true)} aria-label="스캔 취소" data-scan-cancel><Ic s={15}>{X}</Ic></button>}
+      {/* 시안 .p1 = 스캔 일시정지. 서버에 멈춤 길이 없어 숨김(mai 17:22 결정 4 · 그 자리에 두던 ✕ 취소는 멈춤처럼 보여 뺌 · 시안에 겹 취소 단추 없음).
+          서버가 멈춤(pause) 길을 더하면 이 자리에 .p1 멈춤 단추를 되살린다. 취소는 연결 화면 스캔 칸(over 아님)의 「취소」 그대로 */}
+      <div className="bb">
         {end && <button type="button" className="p2" id="go-end" disabled={busy} onClick={() => act('save')}><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic>스캔 끝내기</button>}</div>
     </div>}
     {p && ask && <><div className="scrim" />

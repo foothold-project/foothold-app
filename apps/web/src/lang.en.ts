@@ -1783,7 +1783,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
-  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`], [/^예정 끝 없음$/, () => 'Ends unknown'],
+  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`], [/^예상 끝 없음$/, () => 'Expected end unknown'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
   [/^(.+) \(마지막 위치\)$/, (m) => `${part(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)
@@ -2198,7 +2198,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^지도를 받지 못했습니다\. ([\s\S]+)$/, (m) => `Could not load the map. ${part(m[1])}`],
   [/^(\d+) \/ (\d+) 지점$/, (m) => `Point ${m[1]} / ${m[2]}`],
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`],
-  [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`],
+  [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`],   // 폰 임무 카드(시안 u1_1 「예상 끝」 · GUARD 208d5a68 8 번)
   [/^다음 (\d+) \/ (\d+)$/, (m) => `Next ${m[1]} / ${m[2]}`],
   [/^(\d\d:\d\d) 시작$/, (m) => `Starts ${m[1]}`],
   [/^지점 (\d+) 곳 · 약 (\d+) 분$/, (m) => `${m[1]} points · about ${m[2]} min`],
