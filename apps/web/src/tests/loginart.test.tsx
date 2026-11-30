@@ -27,12 +27,18 @@ describe('그림 파일 고르기', () => {
       expect(fs.statSync(f).size).toBeLessThan(80_000);
     }
   });
-  it('로그인 = PC pc_terrain_<테마> · 폰 가로 phone_terrain_<테마>_land, 파일이 실제로 있음', () => {
-    expect(loginArtSrc('pc', 'dark')).toBe('/art/login/pc_terrain_dark.webp');
+  it('로그인(W110 · 팀장 21:32) = 어둠 점토 공장 · 밝음 점토 지형, PC 와 폰 같음 · 파일이 실제로 있고 웹 크기(500 KB 안팎 아래)', () => {
+    expect(loginArtSrc('pc', 'dark')).toBe('/art/login/pc_plant_dark.webp');
     expect(loginArtSrc('pc', 'light')).toBe('/art/login/pc_terrain_light.webp');
-    expect(loginArtSrc('phone', 'dark')).toBe('/art/login/phone_terrain_dark_land.webp');
+    expect(loginArtSrc('phone', 'dark')).toBe('/art/login/phone_plant_dark_land.webp');
     expect(loginArtSrc('phone', 'light')).toBe('/art/login/phone_terrain_light_land.webp');
-    for (const p of ['pc', 'phone'] as const) for (const t of ['light', 'dark'] as const) expect(fs.existsSync(path.join(PUB, loginArtSrc(p, t)))).toBe(true);
+    for (const p of ['pc', 'phone'] as const) for (const t of ['light', 'dark'] as const) {
+      const f = path.join(PUB, loginArtSrc(p, t));
+      expect(fs.existsSync(f), f).toBe(true);
+      expect(fs.statSync(f).size).toBeLessThan(500_000);
+    }
+    // 더 안 쓰는 어두운 지형 그림은 지웠다(공장으로 바뀜)
+    for (const f of ['pc_terrain_dark.webp', 'phone_terrain_dark_land.webp']) expect(fs.existsSync(path.join(PUB, 'art/login', f))).toBe(false);
   });
   it('CSS 변수에 넣는 로그인 그림은 문서 주소 기준 절대 주소(빌드 base ./ 에서 /assets/art 로 풀려 404 나던 것 · 12:44)', () => {
     for (const p of ['pc', 'phone'] as const) for (const t of ['light', 'dark'] as const) {
@@ -68,9 +74,9 @@ describe('로그인 바탕(PC)', () => {
     await flush();
     return box.querySelector<HTMLElement>('.fh.lg[data-scale]')!;
   };
-  it('어둠 = pc_terrain_dark 그림', async () => {
+  it('어둠 = pc_plant_dark 그림(점토 공장)', async () => {
     const lg = await open('dark');
-    expect(lg.style.getPropertyValue('--lg-image')).toBe(`url(${new URL('/art/login/pc_terrain_dark.webp', document.baseURI).href})`);
+    expect(lg.style.getPropertyValue('--lg-image')).toBe(`url(${new URL('/art/login/pc_plant_dark.webp', document.baseURI).href})`);
     expect(lg.classList.contains('light')).toBe(false);
   });
   it('밝음 = pc_terrain_light 그림 · 단추 글에 「…」 없음', async () => {

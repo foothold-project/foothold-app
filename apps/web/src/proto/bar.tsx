@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Role } from '../fake';
 import { en, type Lang } from '../lang';
+import { useLitDefs } from '../BrandLogo';
 import './ui.pv.css';
 import './pc.pv.css';
 import './light.pv.css';
@@ -25,6 +26,7 @@ export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net,
   /** 칩 자리를 대신 그림(로봇 탭 u11_2 ~ u11_4 「요청 · 보기 전용 · 리모컨 우선」 · screens/u4 BarChip). 주면 driving 칩 대신 */ chip?: ReactNode;
 }) {
   const [i, label] = whoFace(role, name), [open, setOpen] = useState(false), who = useRef<HTMLSpanElement>(null);
+  useLitDefs();   // FOOTHOLD 글씨 「빛 받은 면」(W110 · brand.css .proto .bar > .logo)
   useEffect(() => {
     if (!open) return;
     const out = (e: Event) => { if (!who.current?.parentElement?.contains(e.target as Node)) setOpen(false); };

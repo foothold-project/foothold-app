@@ -716,7 +716,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {phone
         ? <>{open ? <button type="button" className="btn" disabled={!!rel} onClick={() => robot && endDrive(robot.id, go)}>끝내기</button>
           : (tab !== 'drive' || (list && pool.some((r) => serverDrive(r, user.id)))) && <button type="button" className="btn" data-home onClick={() => { setList(false); go('drive'); }}>내 로봇</button>}<h1>{title}</h1></>
-        : <><BrandLogo h={24} /><div className="fh-sep" /><h1>{title}</h1></>}
+        : <><BrandLogo h={24} lit /><div className="fh-sep" /><h1>{title}</h1></>}
       <span className="fh-grow" />
       {dotEl}
       {!phone && <Guard quiet><Bell cancel={cancel} /></Guard>}
