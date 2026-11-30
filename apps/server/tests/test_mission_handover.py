@@ -313,3 +313,37 @@ def test_contract_start_from_is_optional_and_bounded():
         with pytest.raises(ValidationError):
             C.AgentRunStart(**base, start_from=bad)
     assert 'HANDOVER' in C.RunWaypointSkipped.model_fields['reason'].annotation.__args__
+
+
+def test_a_mission_being_handed_over_is_not_handed_to_another_robot_too(pair, seeded):
+    """Two robots never take the same remaining points: while B starts, a second handover from A is refused."""
+    from apps.server.fh_server.security import digest
+    client, sched, good, slot_id, floor, _ = scene(pair, seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        third = Robot(org_id=seeded['org'], name='third', model='unitree_go2', owner_user_id=seeded['users']['one'],
+                      agent_token_hash=b'', simulation=True)
+        db.add(third)
+        db.flush()
+        third.agent_token_hash = digest('fake-test-' + str(third.id))
+        db.commit()
+        third_id = str(third.id)
+    engine.dispose()
+    headers = app_token(client)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, robot='theirs') as wb, \
+            client.websocket_connect('wss://testserver/api/v1/agent/ws',
+                                     headers={'authorization': 'Bearer fake-test-' + third_id}) as wc:
+        for ws in (wa, wb, wc):
+            ws.send_json(hello())
+        a, b, c = Agent(wa, floor=floor), Agent(wb, floor=floor), Agent(wc, floor=floor)
+        with screen(client, headers) as sc:
+            s = Scene(client, sched, seeded, good, slot_id, a, b, sc)
+            c.pump()
+            before = len(c.seen)
+            assert s.post(headers).status_code == 202
+            c.pump()
+            got = s.post(headers, to_robot_id=third_id)
+            assert (got.status_code, got.json()['error']['code']) == (409, 'HANDOVER_NO_MISSION')
+            assert got.json()['error']['detail']['reason'] == 'HANDOVER_PENDING'
+            tick(client, sched, a, b, c, n=3)
+            assert not [f for f in c.seen[before:] if f.get('t') in ('run.start', 'stop', 'lease')]
