@@ -186,7 +186,7 @@ describe('로그인·세션', () => {
     serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
     keptMission.robot = 'r-k';
     await open('#/settings');
-    await settingsPage('robot');
+    if ($('#nav-robot')) await settingsPage('robot');   // 앱이 처음 읽는 조직 설정(배터리 문턱 ae8b5b37) 401 로 이미 로그인 화면일 수 있음
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect(keptMission.robot).toBe('');
   });
