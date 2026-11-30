@@ -122,3 +122,73 @@ def test_real_stt_wake_on_recordings(name, woke, command):
     assert (hit is not None) == woke, text
     if woke:
         assert V.parse(hit[1]) == command if len(hit[1]) >= 2 else command is None, text
+
+
+# ---------------------------------------------------------------- 실기 설치 길 몸 명령 → 조종권 쥔 화면 하나 (11/30 app-lx 12:13)
+
+def command(client, headers, body):
+    return client.post('/api/v1/agent/voice/command', headers=headers, json=body)
+
+
+FORWARD = {'command': 'forward', 'transcript': '앞으로 가'}
+
+
+def spy_notices(rt, monkeypatch):
+    sent = []
+    original = rt.put
+
+    def put(peer, body):
+        if isinstance(body, dict) and isinstance(body.get('_notice'), dict) and body['_notice'].get('t') == 'voice_command':
+            sent.append((peer, body))
+        return original(peer, body)
+    monkeypatch.setattr(rt, 'put', put)
+    return sent
+
+
+def test_body_command_without_a_lease_holder_is_refused_no_lease(client, seeded, rt, monkeypatch):
+    from .test_realtime import screen
+    sent = spy_notices(rt, monkeypatch)
+    with agent(client, seeded), screen(client, app_token(client)):
+        response = command(client, bearer(seeded), FORWARD)
+        assert response.status_code == 200, response.text
+        assert C.AgentVoiceCommandResult.model_validate(response.json()) == C.AgentVoiceCommandResult(
+            delivered=False, reason='no_lease')
+    assert sent == []  # 조종권 없는 화면에는 아무것도 가지 않음
+
+
+def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, monkeypatch):
+    from .test_realtime import receive, screen, take
+    sent = spy_notices(rt, monkeypatch)
+    rid = seeded['robots']['mine']
+    headers = app_token(client)
+    with agent(client, seeded) as ag, screen(client, headers) as holder, screen(client, headers) as other:
+        lease = take(holder, ag, rid)
+        before = rt.arbiter.robot(str(rid)).stop_ref
+        response = command(client, bearer(seeded), FORWARD)
+        assert response.json() == {'delivered': True, 'reason': None}
+        frame = C.ScreenVoiceCommand.model_validate(receive(holder, 'voice_command'))
+        assert str(frame.robot) == str(rid) and frame.lease_id == lease
+        assert frame.result.command == 'forward' and frame.result.drive.axes == [0.5, 0.0, 0.0]
+        assert frame.result.transcript == '앞으로 가'
+        for said, cmd, posture in (('엎드려', 'lie_down', 'stand_down'), ('일어나', 'stand', 'stand_up')):
+            assert command(client, bearer(seeded), {'command': cmd, 'transcript': said}).json()['delivered']
+            assert receive(holder, 'voice_command')['result']['posture'] == posture
+        # 화면 하나에만 (같은 사람의 다른 화면 연결에도 안 감) · 서버는 로봇에 보내지 않음 (STOP 도 없음)
+        holder_peer = rt.screens[rt.arbiter.robots[str(rid)].holder.actor.connection]
+        assert len(sent) == 3 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
+        assert len(rt.screens) == 2  # 다른 화면 연결은 열려 있으나 받지 않음
+        assert rt.arbiter.robot(str(rid)).stop_ref == before
+
+
+def test_voice_command_gates_and_stop_status_are_not_forwarded(client, seeded, rt):
+    assert command(client, {}, FORWARD).status_code == 401
+    assert command(client, {'authorization': 'Bearer wrong'}, FORWARD).status_code == 403
+    assert command(client, app_token(client), FORWARD).status_code == 403  # 사람 토큰은 이 길을 못 씀
+    for bad in ({'command': 'stop', 'transcript': '멈춰'}, {'command': 'status', 'transcript': '상태'},
+                {'command': 'forward'}, {'command': 'forward', 'transcript': 'x', 'axes': [9, 0, 0]},
+                {'command': 'fly', 'transcript': 'x'}):
+        response = command(client, bearer(seeded), bad)
+        assert response.status_code == 400 and response.json()['error']['code'] == 'VOICE_COMMAND_INVALID', bad
+    big = client.post('/api/v1/agent/voice/command', headers={**bearer(seeded), 'content-type': 'application/json'},
+                      content=b'{"command":"forward","transcript":"' + b'x' * 5000 + b'"}')
+    assert big.status_code in (400, 413)
