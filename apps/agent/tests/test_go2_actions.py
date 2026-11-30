@@ -2,7 +2,7 @@
 import threading
 import time
 import pytest
-from foothold_agent.go2_direct.actions import ACTIONS, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
+from foothold_agent.go2_direct.actions import ACTIONS, FACTORY_SDK, FLAGS, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, NO_FACTORY, arguments
 from foothold_agent.go2_direct.sdk import SportBoundary
 from foothold_agent.go2_direct.approval import Approval
 from test_go2_posture import rig
@@ -17,7 +17,7 @@ def send(frame, action='Hello', **kw):
           params=kw.pop('params', params(action)), lease_id=kw.pop('lease_id', 'fake-lease'), confirmed=kw.pop('confirmed', action in DANGEROUS), **kw)
 
 
-@pytest.mark.parametrize('action', sorted(ACTIONS - NO_FACTORY))
+@pytest.mark.parametrize('action', sorted(ACTIONS - NO_FACTORY - set(FACTORY_SDK)))  # Greet → Scrape: test_factory_greet_sends_scrape
 def test_each_mapping_is_exactly_one_call_and_never_repeated(action):
     _, sink, normal, _, session, _, measured, frame = rig(0)
     calls = []
@@ -121,7 +121,7 @@ def test_failures_keep_numeric_sdk_code_and_do_not_expose_exception(result, code
     assert session.connected
 
 
-@pytest.mark.parametrize('action', sorted(ACTIONS - NO_FACTORY - {'SelectMode', 'StopMove', 'CheckMode'}))
+@pytest.mark.parametrize('action', sorted(ACTIONS - NO_FACTORY - set(FACTORY_SDK) - {'SelectMode', 'StopMove', 'CheckMode'}))
 def test_boundary_approval_covers_every_highlevel_action(action):
     clock, _, normal, _, _, _, _, _ = rig(0)
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
@@ -355,14 +355,22 @@ def test_start_posture_lie_down_and_stand_up_go_to_runner(tmp_path, monkeypatch)
 
 
 
-def test_greet_has_no_factory_sdk_call(tmp_path, monkeypatch):
-    # 팀장 11/26 10:17: 인사 (Greet) 는 순정 SDK 번호가 없다. 순정에서는 번호를 지어내지 않고 거부한다.
+def test_factory_greet_sends_scrape(tmp_path, monkeypatch):
+    # mai 12/01 01:49 (팀장 규칙 「모든 모드에서 일곱 동작 · 거절 글 없음」): 순정 「인사」 (Greet) 는
+    # SDK 번호가 없어 Scrape (SPORT_API_ID_SCRAPE 1029) 로 보낸다. 악수 (Hello 1016) 와 다른 동작이다.
+    # 결과의 action 이름은 앱이 보낸 Greet 그대로.
     from foothold_agent.policy import trace
     monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'foothold-start-active')
     clock, sink, normal, _, _, _, _, frame = rig(0)
+    calls = []
     normal.Greet = lambda: pytest.fail('no factory Greet')
+    normal.Hello = lambda: pytest.fail('Greet must not become Hello')
+    normal.Scrape = lambda: calls.append('Scrape') or 0
     send(frame, 'Greet'); sink.drain(); sink.drain()
-    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'FACTORY_UNSUPPORTED')
-    assert sink.actions.job is None
+    assert calls == ['Scrape']
+    assert sink.actions.result['action'] == 'Greet'
+    assert sink.actions.result['code'] != 'FACTORY_UNSUPPORTED'
+    assert sink.actions.result['status'] in ('RUNNING', 'SUCCEEDED')
     boundary = SportBoundary(normal, Approval('fake', 'fake-serial', 1100), now=clock, wall=clock)
-    with pytest.raises(AttributeError): boundary.Greet
+    with pytest.raises(AttributeError): boundary.Greet   # 번호를 지어내지 않는다: SDK 이름 Greet 는 여전히 없음
+
