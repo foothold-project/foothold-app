@@ -458,7 +458,7 @@ function Screen(c: Ctx) {
   };
   const wait = link !== 'open' ? '서버 연결이 끊겨 조종할 수 없습니다. 다시 연결되면 누르세요.'
     : c.user.role === 'ORG_ADMIN' && !mine && l.holder?.type === 'USER' && l.holder.id !== c.user.id && l.busy !== 'take' ? USE_RECALL
-    : l.releasing ? (l.releasing.why ? '반납 확인 못함 · [다시 시도]' : '반납 확인 중')   // 자세한 이유는 머리줄 아래 한 곳(320 에서 보기 단추를 밀지 않게 짧게)
+    : l.releasing ? (l.releasing.why ? '반납 확인 못함 · 다시 시도' : '반납 확인 중')   // 자세한 이유는 머리줄 아래 한 곳(320 에서 보기 단추를 밀지 않게 짧게)
     : requestLine(l, now);   // 요청자 줄 = PC 로봇 탭과 같은 글(robotact)
   const q = (l.incoming?.route === 'ADMIN' ? c.user.role === 'ORG_ADMIN' : mine || !!l.incoming?.route) && l.incoming && l.incoming.until > now ? l.incoming : null;   // 담당자 · 총괄 경로(D11)는 조종 중이 아니어도 · 총괄 경로는 총괄 화면만(A4)
   // ready 에는 «중립 확인 중»도 넣는다 — 중립은 이번 세대 입력으로 정해지므로 세대 키(sync)에 넣으면 그 입력이 앞 세대가 된다(RV-426 ⑧)

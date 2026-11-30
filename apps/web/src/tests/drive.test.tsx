@@ -2007,7 +2007,7 @@ describe('폰 조종 앱 틀', () => {
     expect($('main').getAttribute('aria-label')).toBe('조종');
     expect($('[data-end-fail]')).not.toBeNull();            // 조종 화면에서도 경고가 이어짐
     expect(btn('조종').disabled).toBe(true);
-    expect($('[data-why]').textContent).toBe('반납 확인 못함 · [다시 시도]');   // [r3 R11] 머리줄과 같은 말, 짧게
+    expect($('[data-why]').textContent).toBe('반납 확인 못함 · 다시 시도');   // [r3 R11] 머리줄과 같은 말, 짧게
     const took = w.of('lease.take').length;
     click(btn('조종'));
     expect(w.of('lease.request')).toHaveLength(0);

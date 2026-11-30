@@ -252,7 +252,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect($('[data-scan-view] .tl')!.textContent).toBe('상태 확인 필요');   // 시작 확인(start_ack_at) 뒤의 UNKNOWN
     expect($('[data-scan-view]')!.textContent).not.toContain('출발점으로 돌아와');
     // W145 · GATE 34194de4: 섬에 개발자 말(services_not_owned · 0 bytes) 없음 · 꼬리 cause 는 사람이 할 일로
-    expect(isle()).toBe('GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 · 현장에서 로봇 지도 기능 확인');
+    expect(isle()).toBe('지도 일부만 저장됨 · 현장에서 로봇 지도 기능 확인');   // W147: GLIM 은 개발자 말 · 세 마디 → 한 줄
     expect(box.textContent).not.toMatch(/services_not_owned|bytes/);
     now = prog('FAILED', { reason: '디스크가 가득 찼습니다' });
     await wait(1100); await flush();
@@ -464,5 +464,7 @@ describe('W145 · 저장 결과 까닭 = 사람 말(GATE 34194de4 · C2)', () =>
     expect(plainReason('원본 녹화 건너뜀 (free_space_below_10GB, 0 bytes)')).toBe('원본 녹화 건너뜀 · 로봇 저장 공간을 비운 뒤 다시');
     expect(plainReason('원본 녹화 종료 (session_ended, 1234 bytes)')).toBe('원본 녹화 종료');
     expect(plainReason('디스크가 가득 찼습니다')).toBe('디스크가 가득 찼습니다');
+    // W147: 에이전트 GLIM_FINAL_UNCONFIRMED 두 꼴 = 한 줄 「지도 일부만 저장됨 · 현장에서 로봇 지도 기능 확인」(GLIM · 원본 녹화 꼬리 없음)
+    for (const r of ['GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다.', '지도 서비스 정지를 확인하지 못했습니다. GLIM 최종 저장은 미확인으로 두고 받은 범위만 저장합니다.', 'GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 (services_not_owned, 0 bytes)']) expect(plainReason(r)).toBe('지도 일부만 저장됨 · 현장에서 로봇 지도 기능 확인');
   });
 });

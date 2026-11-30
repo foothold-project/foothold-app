@@ -180,7 +180,7 @@ describe('D11 요청자 = 담당 아닌 운영자 · PC 로봇 탭(drive.test �
     recv(lease('r7', LEE, 'L-lee'));
     recv({ t: 'lease.result', robot: 'r7', request_id: 'q1', result: 'ACCEPTED' });
     recv({ t: 'reply', id: w.of('lease.cancel')[0].id, ok: false, error: { code: 'LEASE_REQUEST_STALE', message: '현재 연결의 요청이 끝났습니다.', detail: { status: 409 } } });
-    expect(text()).toContain('취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.');
+    expect(text()).toContain('취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 조종 끝내기를 누르세요.');
     expect(lb('요청 취소')).toBeUndefined();
     expect($('[data-u4-drive="mine"]')).not.toBeNull();     // PC 의 「조종 끝내기」 = 내 조종 단추(누르면 반납)
     stopOn();

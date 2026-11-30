@@ -169,7 +169,7 @@ describe('A9 담당 바뀐 뒤 옛 담당', () => {
     click($('[data-u4-drive]')!);
     expect(w.of('lease.take').map((m) => m.robot)).toEqual(['r7']);
     expect(btn()?.getAttribute('data-u4-lease')).toBe('request');
-    expect(box.textContent).toContain('[조종권 요청]을 누르세요');
+    expect(box.textContent).toContain('조종권 요청을 누르세요');
     click(btn()!);
     expect(w.of('lease.request').map((m) => m.robot)).toEqual(['r7']);
   });

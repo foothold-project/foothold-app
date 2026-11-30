@@ -1299,7 +1299,7 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     act(() => { w.drop(1006); }); tick(50);
     expect($('[data-drive-line="link"] .ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중'); expect(note()).toBe('');   // mai 03:56: 끊김은 서 있기만 · 다시 붙으면 계속
     expect($('[data-u4-alert]')!.textContent).not.toContain(SD_NOTE.link);
-    expect(box.textContent).not.toContain('[조종 시작]부터');
+    expect(box.textContent).not.toContain('조종 시작부터');
     expect(($('[data-u4-alert]')!.textContent ?? '').split('조종 끝').length - 1).toBe(0);   // 섬에는 「조종 끝」 없음(종에만)
     expect(bell().map((x) => x.title)).toEqual([DRIVE_CUT]);
     tick(1100); serve('r7'); act(() => { w.recv(lease('r7', null)); }); tick(100);

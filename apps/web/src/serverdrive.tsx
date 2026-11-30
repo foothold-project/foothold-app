@@ -158,8 +158,8 @@ const POSE_WHY: Record<string, string> = {
   ROBOT_SLOW: '로봇 응답 느림. 잠시 뒤 다시 누르세요.',
   MOVING: '로봇이 움직이고 있습니다. 멈춘 뒤 다시 누르세요.',
   BUSY: '다른 자세 동작을 하는 중입니다. 끝난 뒤 다시 누르세요.',
-  NOT_AUTHORIZED: '조종권이 없습니다. [조종 시작]부터 다시 하세요.', AUTHORITY_LOST: '동작 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.',
-  LEASE_CHANGED: '동작 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.',
+  NOT_AUTHORIZED: '조종권이 없습니다. 조종 시작부터 다시 하세요.', AUTHORITY_LOST: '동작 중에 조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
+  LEASE_CHANGED: '동작 중에 조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
   STOPPED: '정지 요청으로 동작을 멈췄습니다. 현장에서 로봇을 확인하세요.', DISCONNECTED: '로봇 연결이 끊겼습니다. 현장에서 로봇을 확인하세요.',
   FEEDBACK_UNAVAILABLE: '로봇이 자세를 알려 주지 않습니다. 현장에서 로봇을 확인하세요.',
   TIMEOUT: '시간 안에 끝나지 않았습니다. 현장에서 로봇을 확인하세요.', SDK_REJECTED: '로봇이 동작을 받지 않았습니다. 잠시 뒤 다시 누르세요.',
@@ -177,11 +177,20 @@ export const POSE_WAIT_MS = 20000;
 export const POWER_HINT = '전원을 끄기 전에 엎드리게 하세요.';
 /** 잠금 해제 요청 뒤 이 시간 안에 잠금이 안 풀리면 «미확인» */
 export const UNLOCK_WAIT_MS = 3000;
-/** 에이전트 잠금 해제 거절(contracts UnlockRefused, #213): 사유 코드 그대로 + 넘은 축 값/기준 */
+/** 에이전트 잠금 해제 거절 사유(contracts UnlockRefused, #213 · agent session/safety core 코드) → 사람 말. 코드 글자는 화면에 내지 않는다(C2 · W147) */
+const MOVING_WHY = '로봇이 아직 움직임';
+const UNLOCK_WHY: Record<string, string> = {
+  GENERATION_MISMATCH: LATCH_LINE, INVALID_GENERATION: LATCH_LINE,   // 그 사이 새 정지 · 잠금은 조종 시작으로 푼다(C6)
+  STILL_MOVING: MOVING_WHY, STOP_UNCONFIRMED: MOVING_WHY,
+  LEASE_UNCONFIRMED: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', LEASE_MISMATCH: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', NO_CONTROLLER: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
+};
+export const UNLOCK_WHY_ELSE = '로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인';
+/** 거절 사유 한 줄 + 움직임이면 넘은 축 값/기준 */
 export function refusedText(r: UnlockRefused | null | undefined) {
   if (!r?.reason) return '';
-  const ax = (r.axes ?? []).map((a) => `${a.axis} ${a.value} ${a.unit} > 기준 ${a.limit} ${a.unit}`).join(', ');
-  return `거절 사유: ${r.reason}${ax ? ` · ${ax}` : ''}`;
+  const why = UNLOCK_WHY[r.reason] ?? UNLOCK_WHY_ELSE;
+  const ax = why === MOVING_WHY ? (r.axes ?? []).map((a) => `${a.axis} ${a.value} ${a.unit} > 기준 ${a.limit} ${a.unit}`).join(', ') : '';
+  return `${why}${ax ? ` · ${ax}` : ''}`;
 }
 /** 서로 다른 컴퓨터의 시각을 빼지 않고, 각 연결에서 측정한 왕복만 표시한다. */
 export function ResponseLine({ state: s, screenMs }: { state: Live['state']; screenMs: number | null }) {

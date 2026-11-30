@@ -17,7 +17,7 @@ import { NEED_NEUTRAL, isSettings, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, po
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
 import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
-import { DriveView } from '../serverdrive';
+import { DriveView, refusedText, UNLOCK_WHY_ELSE } from '../serverdrive';
 import { FeedDot } from '../lidarmap';
 import { ROBOTS as LIST, toRobot } from '../fake';
 import { SITTING_TEXT, rt } from '../rt';
@@ -1048,7 +1048,9 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     tick(UNLOCK_WAIT_MS);
     expect($('[data-sd-unlock]')!.textContent).toContain('미확인 · 로봇이 정지 확인을 못 해');
     act(() => push('r7', { unlock_refused: { reason: 'STILL_MOVING', at: '2026-11-01T00:00:00Z', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } })); tick(300);
-    expect($('[data-sd-unlock]')!.textContent).toContain('거절 사유: STILL_MOVING · vz 0.12 m/s > 기준 0.05 m/s');
+    expect($('[data-sd-unlock]')!.textContent).toContain('로봇이 아직 움직임 · vz 0.12 m/s > 기준 0.05 m/s'); expect($('[data-sd-unlock]')!.textContent).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+    act(() => push('r7', { unlock_refused: { reason: 'GENERATION_MISMATCH', at: '2026-11-01T00:00:01Z', axes: [] } })); tick(300);
+    expect($('[data-sd-unlock]')!.textContent).toContain('정지 잠금 · 조종 시작으로 풀기'); expect($('[data-sd-unlock]')!.textContent).not.toContain('GENERATION_MISMATCH');
     act(() => push('r7', { latched: false })); tick(10);
     expect($('[data-sd-unlock]')).toBeNull();
   });
@@ -1515,5 +1517,17 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     expect($('[data-u4-can]')).toBeNull();   // 조종 → 보기
     expect($('[data-u4-big="depth"]')).not.toBeNull();   // 고른 칸 그대로(rgb 로 돌아가지 않음)
     expect(depth()).toHaveLength(d0); expect(depth()[0].readyState).not.toBe(3);   // 다시 붙지 않음
+  });
+});
+
+// W147 · C2: 잠금 해제 거절 코드는 화면에 그대로 나가지 않는다(GENERATION_MISMATCH = 정지 잠금 줄 · 모르는 코드 = 일반 한 줄)
+describe('refusedText 사람 말', () => {
+  it('알려진 코드 · 모르는 코드 · 코드 글자 없음', () => {
+    expect(refusedText({ reason: 'GENERATION_MISMATCH', at: 'x', axes: [] } as never)).toBe('정지 잠금 · 조종 시작으로 풀기');
+    expect(refusedText({ reason: 'LEASE_MISMATCH', at: 'x', axes: [] } as never)).toBe('조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.');
+    expect(refusedText({ reason: 'SIM_BUSY', at: 'x', axes: [] } as never)).toBe(UNLOCK_WHY_ELSE);
+    expect(refusedText({ reason: 'STILL_MOVING', at: 'x', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } as never)).toBe('로봇이 아직 움직임 · vz 0.12 m/s > 기준 0.05 m/s');
+    for (const reason of ['GENERATION_MISMATCH', 'INVALID_GENERATION', 'STOP_UNCONFIRMED', 'OUTPUT_HELD', 'POLICY_NOT_RUNNING', 'WHATEVER_NEW']) expect(refusedText({ reason, at: 'x', axes: [] } as never)).not.toMatch(/[A-Z]{2,}/);
+    expect(refusedText(null)).toBe('');
   });
 });

@@ -59,8 +59,11 @@ const RAW_CAUSE: Record<string, string> = {
   services_not_owned: '현장에서 로봇 지도 기능 확인', services_unavailable: '현장에서 로봇 지도 기능 확인',
   free_space_below_10GB: '로봇 저장 공간을 비운 뒤 다시', invalid_topics: '현장에서 로봇 센서 확인', observation_unavailable: '현장에서 로봇 센서 확인',
 };
+/** 에이전트 GLIM_FINAL_UNCONFIRMED 까닭(agent mapping/onboard.py 「… GLIM 최종 저장 … 받은 범위만 저장합니다」 두 꼴 + 원본 녹화 꼬리) → 한 줄(원본 녹화 꼬리는 뺌) 「일어난 일 · 할 일」(W147 · C2: GLIM 은 개발자 말) */
+export const PARTIAL_SAVE = '지도 일부만 저장됨';
+export const PARTIAL_SAVE_LINE = `${PARTIAL_SAVE} · ${RAW_CAUSE.services_not_owned}`;
 /** 서버 · 에이전트 까닭 글에서 개발자 말(밑줄 코드 · bytes 괄호)을 빼고 사람 말만. 한국어 글은 그대로 */
-export const plainReason = (r: string) => r
+export const plainReason = (r: string) => /GLIM 최종 저장/.test(r) ? PARTIAL_SAVE_LINE : r
   .replace(/\s*\(\s*([A-Za-z0-9_]+)\s*,\s*\d+\s*bytes\s*\)/gi, (_, c: string) => (RAW_CAUSE[c] ? ` · ${RAW_CAUSE[c]}` : ''))
   .replace(/\s*\([^()]*(?:_|\bbytes\b)[^()]*\)/gi, '')
   .replace(/\s{2,}/g, ' ').trim();

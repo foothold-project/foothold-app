@@ -24,10 +24,10 @@ export const RELEASE_MS = 3000;
 export const ANSWER_MS = 10_000;
 /** 조종권을 받은 안내(조종권과 함께 끝남 · 실패 글은 남김 · 명세 02 지금 상태 대 마지막 상태) */
 export const GRANT_TEXT = '조종권을 받았습니다. 잠금 해제 후 조종하세요.';
-const LATE_GRANT = '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 [조종 끝내기]를 누르세요.';
+const LATE_GRANT = '취소하기 전에 조종권을 받았습니다. 조종하지 않으려면 조종 끝내기를 누르세요.';
 const granted = (n?: string) => n === GRANT_TEXT || n === LATE_GRANT;
 export const FAIL_TEXT = '로봇 정지 확인 실패. 조종권은 비어 있고 로봇은 정지 요청 상태입니다. 현장을 확인한 뒤 다시 조종 시작하세요.';
-export const FREE_TEXT = '조종권이 비었습니다. [조종 시작]으로 받을 수 있습니다.';
+export const FREE_TEXT = '조종권이 비었습니다. 조종 시작으로 받을 수 있습니다.';
 const LINK_LOST = '서버 연결이 끊겼습니다.';
 
 /** idle = 연결 안 함, connecting = 첫 연결 중, lost = 끊김(다시 연결 중), denied = 서버가 거부(다시 연결 안 함) */
@@ -164,15 +164,15 @@ const TEXT: Record<string, string> = {
   LEASE_REQUEST_STALE: '요청이 이미 끝났습니다(넘겨받는 중이거나 거절·시간 초과). 지금 조종권 상태를 확인하세요.',
   SUBSCRIPTION_REQUIRED: '이 로봇을 볼 수 있는지 다시 확인해야 합니다. 목록을 새로 받은 뒤 로봇 화면을 다시 열어 주세요.',
   LEASE_FREE: FREE_TEXT,
-  LEASE_MISMATCH: '조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.',
-  STOP_GEN_MISMATCH: '정지 상태가 바뀌었습니다. [잠금 해제]를 다시 누르세요.',
+  LEASE_MISMATCH: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
+  STOP_GEN_MISMATCH: LATCH_LINE,   // 잠금 해제 단추는 없음 · 잠금은 조종 시작으로 푼다(C6 · W147)
   ROBOT_OFFLINE: '로봇 연결이 끊겨 조종할 수 없습니다. 현장에서 로봇 전원과 통신을 확인하세요.',
   ROBOT_AUTH_PENDING: '서버가 로봇 연결을 확인하는 중입니다. 잠시 뒤 다시 누르세요.',
   POLICY_STALE: '서버가 권한을 확인하는 중입니다. 잠시 뒤 다시 누르세요.',
   SERVER_BUSY: '서버가 바쁩니다. 잠시 뒤 다시 누르세요.',
   FORBIDDEN: '이 로봇을 조종할 권한이 없습니다. 총괄 운영 관리자에게 문의하세요.',
   // D11 조종권 새 규칙(서버 77a4adbe · 이름이 바뀌면 같이)
-  LEASE_REQUEST_REQUIRED: '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.',
+  LEASE_REQUEST_REQUIRED: '담당 로봇이 아니라 조종권을 요청해야 합니다. 조종권 요청을 누르세요.',
   LEASE_REQUEST_NOT_NEEDED: '내 담당 로봇이라 요청 없이 조종할 수 있습니다.',
   LEASE_NOT_APPROVER: '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.',
   LEASE_NO_APPROVER: '허가할 현장 책임자나 총괄이 접속해 있지 않습니다. 잠시 뒤 다시 누르세요.',
@@ -188,7 +188,7 @@ export const SITTING_TEXT = '앉아 있어 앉은 자세에서 일어서기만 �
 const sitSay = (id: string, e?: ErrorBody | null) => (e?.code === 'WRONG_POSTURE' && (e.message === SITTING_TEXT || get(id).state?.posture?.state === 'SITTING') ? SITTING_TEXT : null);
 /** 동작 단추 거절 code → 사람 말(app-lx 11/30 01:15 서버 code 목록 · 단추 아래 까닭 한 줄). 없으면 위 TEXT · 서버 message */
 const ACT_TEXT: Record<string, string> = {
-  NOT_AUTHORIZED: '조종권 또는 현장 승인이 유효하지 않습니다. [조종 시작]부터 다시 하세요.',
+  NOT_AUTHORIZED: '조종권 또는 현장 승인이 유효하지 않습니다. 조종 시작부터 다시 하세요.',
   BUSY: '다른 동작이나 자세 바꾸기가 끝난 뒤 다시 누르세요.',
   DUPLICATE: '이미 접수한 요청입니다.',
   STOPPED: '정지가 걸려 있어 동작을 보낼 수 없습니다.',

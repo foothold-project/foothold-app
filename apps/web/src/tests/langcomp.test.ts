@@ -58,8 +58,10 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
     expect(en('지금 로봇으로 보낼 길이 없습니다. 리모컨이나 현장에서 멈추세요.')).toBe('No way to reach the robot right now. Stop it with the remote or on site.');
     expect(en('연결이 끊겨 정지를 보내지 못했습니다. 다시 연결되면 로봇은 잠긴 상태로 시작합니다. 지금 멈춰야 하면 리모컨이나 현장에서 멈추세요.')).toBe('Disconnected, so the stop was not sent. When it reconnects the robot starts latched. If it must stop now, stop it with the remote or on site.');
     expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Check on site that the robot has fully stopped (including vertical sway), then press again.');
-    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 거절 사유: moving · vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Rejection reason: moving · vx 0.2 m/s > limit 0.05 m/s');
-    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 거절 사유: moving')).toBe('Waiting to release · unlocks once the robot confirms stop. Rejection reason: moving');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 아직 움직임 · vx 0.2 m/s > 기준 0.05 m/s')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Robot still moving · vx 0.2 m/s > limit 0.05 m/s');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 로봇이 아직 움직임')).toBe('Waiting to release · unlocks once the robot confirms stop. Robot still moving');
+    expect(en('해제 대기 · 로봇이 정지를 확인하면 풀립니다. 정지 잠금 · 조종 시작으로 풀기')).toBe('Waiting to release · unlocks once the robot confirms stop. Stop lock · start driving to release');
+    expect(en('미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다. 로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인')).toBe('Unconfirmed · the robot could not confirm the stop, so the latch stays. Robot did not release the latch · check the robot on site');
   });
   it('정지 띠의 알려진 사유를 옮기고 이름 · 모르는 서버 글은 그대로 · 요청 뒤 끊김은 「stop request」(Codex 2 차)', () => {
     expect(en('▲ K-01 정지 요청을 보내지 못했습니다. 서버가 제시간에 답하지 않았습니다. 현장에서 직접 멈추세요.')).toBe('▲ Could not send stop to K-01. The server did not respond in time. Stop it on site directly.');
@@ -108,7 +110,7 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   });
   it('지도 탭 D13 · D15 틀 글(지도 가지 합치기 전 · 규칙만)', () => {
     expect(en('본동 에 층')).toBe('Floor in 본동');
-    expect(en('새 공장 1층 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added 새 공장 1층. Press [Map scan] to make its map.');
+    expect(en('새 공장 1층 를 추가했습니다. 「지도 스캔」 으로 지도를 만듭니다.')).toBe('Added 새 공장 1층. Press Map scan to make its map.');
     expect(en('격자 맞춤 (0.25 m)')).toBe('Snap to grid (0.25 m)'); expect(en('격자 0.1 m')).toBe('Grid 0.1 m');
     expect(en('넓이 1,234 m² · 둘레 3.4 m')).toBe('Area 1,234 m² · Perimeter 3.4 m'); expect(en('길이 2.0 m')).toBe('Length 2.0 m');
     expect(en('편집한 내용을 모두 버리고 원본(v2)으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.')).toBe('Discard all edits and revert to the original (v2)? You can still undo it with Ctrl+Z.');
