@@ -715,7 +715,7 @@ export const EN: Record<string, string> = {
   '로봇 위치를 받지 못함': 'Robot position not received', '로봇과 임무를 고르세요.': 'Choose a robot and a mission.', '이 로봇에 이 임무의 배정이 없습니다.': 'This mission is not assigned to this robot.',
   '이 로봇에 이 임무의 배정이 없습니다. 배정은 담당 로봇에만 할 수 있습니다.': 'This mission is not assigned to this robot. You can assign only to robots you own.', '배정하는 중…': 'Assigning…', '이 로봇에 배정': 'Assign to this robot',
   '배정이 결재를 기다립니다.': 'The assignment awaits approval.', '배정을 확인하는 중…': 'Checking assignment…', '이 로봇은 이미 임무를 실행 중입니다.': 'This robot is already running a mission.', '실제 로봇': 'Real robot', '으로 시작': ': start', '어긋남': 'Off',
-  '로봇이 지도에서 생각하는 자리와 첫 지점이 다릅니다. 로봇을 첫 지점으로 옮긴 뒤 시작하세요.': 'Where the robot thinks it is on the map differs from the first point. Move the robot to the first point, then start.', '시작함': 'Started',
+  '시작함': 'Started',
   '모의 실행 · 시뮬 ·': 'Simulation · sim ·', '실제 로봇은 움직이지 않습니다': 'The real robot does not move', '배': '×', '모의 실행 지도': 'Simulation map', '모의 실행 ·': 'Simulation ·', '· 시뮬 로봇': '· sim robots', '배속': 'Speed',
   '배속은 서버에 값이 없어 바꿀 수 없습니다': 'Speed has no value from the server, so it cannot be changed', '지금까지 점검': 'Checks so far', '생기면 지도에 표시': 'Shown on the map when found', '충돌': 'Collision', '중복': 'Duplicate', '혼잡': 'Busy',
   '이 모의 실행의 기준': 'Criteria for this simulation', '물리': 'Physics', '이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.': 'This organization has no sim robots, so a simulation cannot run.',

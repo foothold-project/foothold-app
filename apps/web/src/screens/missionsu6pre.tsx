@@ -124,8 +124,6 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
         {g.rows.map((r, i) => <div key={r.key} className="ck" data-ck={r.key} data-ok={r.ok} style={i === g.rows.length - 1 ? { border: '0' } : undefined}>
           <span className={`o${r.ok ? '' : ' w'}`}><Ic d={r.ok ? IC.check : IC.warn} /></span>{r.label}<em className={r.ok ? undefined : 'up'} style={r.ok ? undefined : { color: '#f2b705' }}>{r.text}</em></div>)}
       </div>
-      {!g.rows[3].ok && g.rows[3].text.includes('어긋남') && <div style={{ display: 'flex', gap: '16px', alignItems: 'center', marginTop: '4px' }}>
-        <div style={{ flex: '1', fontSize: '13.5px', fontWeight: '600', lineHeight: '1.6', color: 'rgba(255,255,255,.8)' }}>로봇이 지도에서 생각하는 자리와 첫 지점이 다릅니다. 로봇을 첫 지점으로 옮긴 뒤 시작하세요.</div></div>}
       <div style={{ display: 'flex', gap: '10px', marginTop: '20px', alignItems: 'center' }}>
         <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }} onClick={close} data-preflight-cancel>취소</button>
         {g.act && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-preflight-act><Ic d={IC.warn} />{g.act.label}</button>}

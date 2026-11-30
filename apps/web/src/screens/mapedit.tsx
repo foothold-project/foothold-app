@@ -593,7 +593,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     </div>
     </fieldset>
     {/* 금지 구역 = 지금의 접근 금지 그리기 · 물체 · 점 정리 = 서버 기능 없음(꺼 둠) */}
-    <div className="tl" style={{ left: '20px', bottom: '72px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
+    <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
       <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
       {([['object', '물체 추가', '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'], ['points', '점 정리', '<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>']] as const).map(([k, name, d]) =>
         <div key={k} className="g dk tool" role="button" tabIndex={-1} aria-disabled="true" title={`${name} · 서버에 아직 없음`} style={{ opacity: 0.5 }} data-u7-tool={k}>{ic(d, 20)}{name}</div>)}

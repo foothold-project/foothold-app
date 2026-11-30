@@ -7,7 +7,8 @@ import type { MappingGridTile, MappingOdom, MappingProgress, MappingVoxelPage } 
 import { ApiFail, api } from '../api';
 import type { DriveFeed, Pose } from '../drivemedia';
 import { Lidar3D } from '../lidar3d';
-import { COL, OccLegend, RGB } from '../occmap';
+import { COL, COL_DARK, DARK_BASE, HATCH, OccLegend, RGB } from '../occmap';
+import { useTheme } from '../theme';
 import { QEmpty } from '../quad';
 
 /** 칸(m) · 조각 한 변 칸 수 */
@@ -216,7 +217,8 @@ export function addTrail(tr: readonly Pose[], p: Pose | null): readonly Pose[] {
 /** legend = 칸 뜻 표(작은 지도 칸에서는 끔 · 폰 스캔 u14_2).
  *  mini = 폰 스캔 작은 칸(시안 u14_2 .sm · u7_6 결 · W74): 바탕 없이(어두운 칸이 비침) 본 바닥은 옅게 · 벽은 밝게, 3D 칸(라이다 점)은 위에서 본 점, 걸은 길(trail) 선, 로봇은 점 + 앞 방향 */
 export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = false, trail }: { pic: SlamPic; over?: Over | null; hideBase?: boolean; legend?: boolean; mini?: boolean; trail?: readonly Pose[] }) {
-  const ref = useRef<HTMLCanvasElement>(null), cache = useRef(new Map<string, { seq: number; img: HTMLCanvasElement }>()), draw = useRef(() => {});
+  const ref = useRef<HTMLCanvasElement>(null), cache = useRef(new Map<string, { seq: number; img: HTMLCanvasElement; dark: boolean }>()), draw = useRef(() => {});
+  const dark = !useTheme()[1] && !mini;   // 어둠 판: 검은 바탕 · 밝은 벽 · 안 본 곳 빗금(w93 u7_6 · u7_8) · 폰 작은 칸(mini)은 제 색
   draw.current = () => {
     const cv = ref.current, g = cv?.getContext?.('2d');
     if (!cv || !g) return;
@@ -225,10 +227,16 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
     const keep = new Set(pic.patches.map((q) => q.key));   // 그릴 게 없어 아래에서 돌아가도(판 바뀐 직후 조각 0개) 지난 그림은 먼저 버림
     for (const key of cache.current.keys()) if (!keep.has(key)) cache.current.delete(key);
     g.setTransform(1, 0, 0, 1, 0, 0);
-    if (mini) g.clearRect(0, 0, W, H); else { g.fillStyle = `rgb(${RGB[0].join(',')})`; g.fillRect(0, 0, W, H); }
+    if (mini) g.clearRect(0, 0, W, H);
+    else if (dark) {   // 짙은 바탕 + 45° 빗금(모름 칸은 비워 이 빗금이 비침)
+      g.fillStyle = DARK_BASE; g.fillRect(0, 0, W, H);
+      g.save(); g.strokeStyle = HATCH; g.lineWidth = dpr; g.beginPath();
+      for (let d = -H, gap = 10 * dpr; d < W; d += gap) { g.moveTo(d, H); g.lineTo(d + H, 0); }
+      g.stroke(); g.restore();
+    } else { g.fillStyle = `rgb(${RGB[0].join(',')})`; g.fillRect(0, 0, W, H); }
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const base = hideBase ? [] : pic.patches, oc = over?.cells ?? [], or = over?.res ?? 0, tr = mini ? trail ?? [] : [];
-    const pal = mini ? MINI_COL : COL, dots = mini ? Math.min(pic.n, pic.xyz.length / 3) : 0, step = Math.max(1, Math.ceil(dots / MINI_DOTS));
+    const pal = mini ? MINI_COL : dark ? COL_DARK : COL, dots = mini ? Math.min(pic.n, pic.xyz.length / 3) : 0, step = Math.max(1, Math.ceil(dots / MINI_DOTS));
     for (let i = 0; i < dots; i += step) { const x = pic.xyz[i * 3], y = pic.xyz[i * 3 + 1]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
     for (const q of tr) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
     for (const [i, j] of oc) { x0 = Math.min(x0, i * or); y0 = Math.min(y0, j * or); x1 = Math.max(x1, (i + 1) * or); y1 = Math.max(y1, (j + 1) * or); }
@@ -240,13 +248,13 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
     g.imageSmoothingEnabled = false;
     for (const q of base) {
       let c = cache.current.get(q.key);
-      if (!c || c.seq !== q.seq) {
+      if (!c || c.seq !== q.seq || c.dark !== dark) {
         const img = document.createElement('canvas'), ig = (img.width = q.w, img.height = q.h, img.getContext('2d'));
         if (!ig) continue;
         const d = ig.createImageData(q.w, q.h), px = new Uint32Array(d.data.buffer);
         for (let y = 0; y < q.h; y++) for (let x = 0, o = (q.h - 1 - y) * q.w, b = y * q.w; x < q.w; x++) px[o + x] = pal[q.cells[b + x]] ?? pal[0];   // 아래 줄부터 → 그림은 위 줄부터
         ig.putImageData(d, 0, 0);
-        cache.current.set(q.key, c = { seq: q.seq, img });
+        cache.current.set(q.key, c = { seq: q.seq, img, dark });
       }
       g.drawImage(c.img, X(q.x0), Y(q.y0 + q.h * RES), q.w * RES * k, q.h * RES * k);
     }
@@ -279,7 +287,7 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
       g.beginPath(); g.moveTo(s * 1.6, 0); g.lineTo(-s, s * 0.9); g.lineTo(-s * 0.4, 0); g.lineTo(-s, -s * 0.9); g.closePath(); g.fill(); g.stroke(); g.restore();
     }
   };
-  useEffect(() => draw.current(), [pic.tver, pic.ver, pic.pose, over, hideBase, mini, trail]);
+  useEffect(() => draw.current(), [pic.tver, pic.ver, pic.pose, over, hideBase, mini, trail, dark]);
   useEffect(() => {
     const ro = typeof ResizeObserver === 'undefined' || !ref.current ? null : new ResizeObserver(() => draw.current());
     if (ro && ref.current) ro.observe(ref.current);
@@ -288,7 +296,7 @@ export function SlamGrid({ pic, over, hideBase = false, legend = true, mini = fa
   return <div style={{ position: 'absolute', inset: 0 }}>
     <canvas ref={ref} width={640} height={400} role="img" aria-label="위에서 본 지도" data-slam-tiles={hideBase ? 0 : pic.patches.length} data-over-cells={over ? over.cells.length : undefined} data-slam-robot={pic.pose ? '' : undefined} data-slam-trail={mini ? trail?.length ?? 0 : undefined} data-slam-dots={mini ? pic.n : undefined}
       style={{ display: 'block', width: '100%', height: '100%' }} />
-    {legend && <OccLegend />}
+    {legend && <OccLegend dark={dark} />}
   </div>;
 }
 

@@ -25,7 +25,11 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
   back: () => void; restore: (v: MapVersion) => void; gone: () => void; form?: ReactNode;
 }) {
   // 고른 두 판: b = 뒤(번호 큰 쪽), a = 앞(없으면 빈 지도). 처음 = 지금 판과 그 기준 판
-  const [pair, setPair] = useState<[string | null, string]>(() => [now.base_version_id && list.some((x) => x.id === now.base_version_id) ? now.base_version_id : null, now.id]);
+  // 기준 판이 목록에 없으면 바로 앞 번호 판(시안 「v2 와 v3 비교」) · 앞 판도 없을 때만 빈 지도(w93 u7_9: v0 이 있는데 빈 지도와 비교하던 것)
+  const [pair, setPair] = useState<[string | null, string]>(() => {
+    const prev = list.filter((x) => x.number < now.number).sort((m, n) => n.number - m.number)[0];
+    return [now.base_version_id && list.some((x) => x.id === now.base_version_id) ? now.base_version_id : prev?.id ?? null, now.id];
+  });
   const byId = (id: string | null) => (id ? list.find((x) => x.id === id) ?? null : null);
   const a = byId(pair[0]), b = byId(pair[1]) ?? now;
   const pick = (x: MapVersion) => {

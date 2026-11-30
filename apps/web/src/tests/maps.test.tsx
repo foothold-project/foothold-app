@@ -2306,6 +2306,15 @@ describe('지도 탭 · 시안 u7', () => {
     expect($('[aria-label="미리 보기"]')).toBeNull();
   });
 
+  it('u7_9 (w93): 지금 판의 기준 판이 없어도 앞 판이 있으면 처음 비교 = 바로 앞 판(빈 지도 아님)', async () => {
+    const N2 = { ...V2, base_version_id: null }, diff = (b: MapVersion, a: MapVersion | null) => ({ status: 200, body: { version: b, against: a, image_changed: false, changes: [] } });
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200, body: { items: [N2, V1], next_cursor: null } },
+      'GET /map-versions/v2/diff': (q: URLSearchParams) => diff(N2, q.get('against') === 'v1' ? V1 : null) }));
+    await open('#/map');
+    await click($('[data-open-u79]'));
+    expect(sent('GET', '/map-versions/v2/diff').map((x) => x.q.get('against'))).toEqual(['v1']);
+    expect($('[data-u7-pair]')!.textContent).toBe('v1 와 v2 비교');
+  });
   it('u7_9 버전 기록: 층 화면 단추 → 버전 줄(vN · 이유 · 현재 버전) · 처음 비교 = 지금 판과 그 기준 판 · 다른 줄을 고르면 그 둘로 다시 비교 · 되돌리기 = 확인 칸 · 뒤로 = 층 화면', async () => {
     const V0 = ver('v0', 0, { status: 'SUPERSEDED', reason: '맨 처음', created_at: '2026-10-18T05:00:00Z' });
     const diff = (b: MapVersion, a: MapVersion | null) => ({ status: 200, body: { version: b, against: a, image_changed: false, changes: [] } });

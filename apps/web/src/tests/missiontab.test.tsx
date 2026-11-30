@@ -17,7 +17,8 @@ import { ticks } from '../screens/missionsu6run';
 import { KINDS, kindLabel, kindOf } from '../screens/missionsu6edit';
 import { resetModels } from '../screens/map3d';
 import { USERS, type Robot } from './fixtures';
-import { FakeWS, state } from './fakeWs';
+import { FakeWS, lease, state } from './fakeWs';
+import { rt } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -504,6 +505,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-slot="new1"]')).toBeTruthy();
     expect($('[data-slot="sl1"]')!.dataset.conflict).toBeUndefined();
     expect($('[data-add-msg]')!.textContent).toContain('일정에 넣었습니다');
+    expect($('[data-add-msg]')!.closest('[data-toast]')?.getAttribute('data-toast')).toBe('ok');   // mai 18:00 결정 2: 성공 알림 = 성공 색(빨간 판 · 빨간 테 아님)
     // 넣은 뒤 예상을 다시 받는다 · 방금 넣은 칸은 빼고(자기 칸과 겹침으로 나오지 않게)
     expect(last(calls.filter((c) => c.path === '/estimates'))!.body).toMatchObject({ robot_id: 'r1', gait: 'start', exclude_slot_id: 'new1' });
     // 시안 u6_8: 방금 넣은 칸에 고리 · 단추는 «실제 로봇 시작 전 점검»(배정 · 실행 칸으로)
@@ -534,6 +536,18 @@ describe('임무 탭(W2)', () => {
     }
   });
 
+  it('u6_7 (mai 11/30 18:00 결정 1): 모의 실행을 끝내고 나가도 시뮬 로봇을 세우지 않음 · 「그 자리에 세웠습니다」 띠 없음 · 조종권만 반납(hidden 안 보냄)', async () => {
+    await mount('#/missions');
+    await click($('[data-rehearse]')); await flush();
+    const w = FakeWS.last;
+    act(() => { w.open(); w.recv(lease('r2', { id: 'u-kim', name: '김OO' }, 'L9')); w.recv(state('r2', { latched: false, run: { run_id: 'run-x', status: 'COMPLETED', progress: { done: 2, total: 2 } } as never })); });
+    await flush();
+    await click($('[data-rehearse-close]')); await flush();
+    expect(w.of('hidden')).toEqual([]);
+    expect(w.of('lease.release').map((m) => m.robot)).toEqual(['r2']);
+    expect(rt.left()).toEqual([]);
+    expect(document.querySelector('[data-hidden-stop]')).toBeNull();
+  });
   it('시안 u6_6 모의 실행: 위 띠에 배속 · 배속 칸 고른 값과 같음 · 아래 진행 칸에 일정 시작 ~ 끝 시간 눈금 넷', async () => {
     await mount('#/missions');
     await setTime('end', '11:00'); await setTime('start', '10:30');

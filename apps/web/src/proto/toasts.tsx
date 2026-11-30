@@ -12,7 +12,7 @@ export const TOAST_MS = 6000;
 /** 올라가 사라지는 움직임 시간(움직임 줄이기면 0) */
 export const TOAST_LEAVE_MS = 280;
 
-type Card = { key: string; sig: string; tone: 'info' | 'warn' | 'safe'; el: ReactElement };
+type Card = { key: string; sig: string; tone: 'info' | 'warn' | 'safe' | 'ok'; el: ReactElement };
 
 /** 카드 글(같은 열쇠여도 글이 바뀌면 새 알림: 「▲ 출력이 아직…」 → 「■ 잠금과 멈춤 출력을 알렸습니다」) */
 function textOf(n: ReactNode): string {
@@ -29,7 +29,7 @@ function toCards(items: ReactNode): Card[] {
     if (!isValidElement(el)) return;
     const key = String(el.key ?? out.length);
     const t = (el.props as Record<string, unknown>)['data-tone'];
-    out.push({ key, sig: `${key}\u0000${textOf(el)}`, tone: t === 'info' || t === 'warn' ? t : 'safe', el });
+    out.push({ key, sig: `${key}\u0000${textOf(el)}`, tone: t === 'info' || t === 'warn' || t === 'ok' ? t : 'safe', el });
   });
   return out;
 }

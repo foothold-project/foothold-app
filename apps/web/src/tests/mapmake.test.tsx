@@ -14,7 +14,7 @@ import { kept } from '../screens/mapedit';
 import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
-import { COL } from '../occmap';
+import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
 import { api } from '../api';
 import { en } from '../lang';
 import { FakeWS, lease, state } from './fakeWs';
@@ -866,7 +866,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
   it('긴 이유 글은 200자까지, GLIM 칸은 1024칸까지만 그린다', async () => {
     expect(html({ point_lio: { ...PL, fresh: false, reason_code: 'NEW_REASON', reason: 'x'.repeat(100000) }, glim: GL }).length).toBeLessThan(2000);
     let rects = 0;
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, fillRect() { rects++; }, save() {}, restore() {}, imageSmoothingEnabled: false, globalAlpha: 1, fillStyle: '' } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() { rects++; }, save() {}, restore() {}, imageSmoothingEnabled: false, globalAlpha: 1, fillStyle: '' } as never);
     mount();
     const pic = { xyz: new Float32Array(), n: 0, ver: 1, patches: [], tver: 1, pose: null, gap: false };
     const cells = Array.from({ length: 50000 }, (_, i) => [i % 1000, Math.floor(i / 1000), 0] as [number, number, number]);
@@ -877,7 +877,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
 
   it('잘못된 GLIM 칸(NaN·글자)·해상도는 그 칸만 빼고, Point-LIO 그림은 지우지 않는다', async () => {
     let drawn = 0, rects = 0;
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, fillRect() { rects++; }, drawImage() { drawn++; }, save() {}, restore() {},
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() { rects++; }, drawImage() { drawn++; }, save() {}, restore() {},
       createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} } as never);
     mount();
     const pic = { xyz: new Float32Array(), n: 0, ver: 1, patches: [{ key: 'tile', seq: 1, x0: 0, y0: 0, w: 1, h: 1, cells: [1] }], tver: 1, pose: null, gap: false };
@@ -893,7 +893,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
     const images = new Map<HTMLCanvasElement, number>(), frames: { base: number[]; overlays: number }[] = [];
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
       const cv = this;
-      return { globalAlpha: 1, setTransform() {}, fillRect(this: { globalAlpha: number }) { if (this.globalAlpha === 0.55) frames[frames.length - 1].overlays++; else frames.push({ base: [], overlays: 0 }); },
+      return { globalAlpha: 1, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect(this: { globalAlpha: number }) { if (this.globalAlpha === 0.55) frames[frames.length - 1].overlays++; else frames.push({ base: [], overlays: 0 }); },
         createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData(d: ImageData) { images.set(cv, new Uint32Array(d.data.buffer)[0]); },
         drawImage(img: HTMLCanvasElement) { frames[frames.length - 1].base.push(images.get(img)!); }, save() {}, restore(this: { globalAlpha: number }) { this.globalAlpha = 1; } } as never;
     });
