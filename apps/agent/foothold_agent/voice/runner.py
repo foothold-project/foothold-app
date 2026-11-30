@@ -32,6 +32,9 @@ CUES = {
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
     'stop': ('정지했습니다', ('cue-stop', 'stopped')),  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
+    # 등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침 (setup connect → runtime(registered=True) → Runner.registered()).
+    # 6030ac51 의 등록 알림만 옮김 (주기 알림은 서버 voice.settings 가 없어 넣지 않음 · 12/01)
+    'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),
 }
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 
@@ -98,6 +101,12 @@ class Runner:
         self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
         self.cue_at = {}
         self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
+        self.registered_pending = False  # 「로봇이 풋홀드에 등록되었습니다」 를 낼 차례 (registered())
+        self.registered_next = 0.0
+
+    def registered(self):
+        """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번, 인사보다 먼저 알린다."""
+        self.registered_pending = True
 
     def say(self, *names, worker=False, chime=True):
         pcm = self.replies.pcm(*names, chime=chime)
@@ -124,6 +133,7 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         if not self.say(*files, chime=False):
+            self.play_failed = False  # 파일이 없음: 스피커 실패가 아니다 (다시 해 보지 않음)
             log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])
 
     def _watch(self, speak=True):
@@ -134,6 +144,14 @@ class Runner:
             return
         prev, self.cue_prev = self.cue_prev, now
         if not speak or self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
+            return
+        if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 인사 · 다른 알림 말은 기다림)
+            if now['ready'] and self.now() >= self.registered_next:
+                self._cue('registered')
+                if self.play_failed:
+                    self.registered_next = self.now() + READY_RETRY_S
+                else:
+                    self.registered_pending = False
             return
         if not self.ready_said:
             if now['ready'] and self.now() >= self.ready_next:
@@ -289,6 +307,54 @@ class Runner:
         self.closed = True
 
 
+PAIR_GAP_S, DIGIT_GAP_S = 0.4, 0.25  # 「등록 코드」 뒤 · 숫자 사이 쉼
+
+
+def pair_code_pcm(replies, code):
+    """「등록 코드」 + 숫자 한 자씩 (digit-N.wav) 을 이은 PCM. 코드가 숫자만이 아니거나 파일이 하나라도 없으면 None."""
+    if not isinstance(code, str) or not re.fullmatch(r'[0-9]{1,12}', code):
+        return None
+    parts = [replies.pcm('pair-code', chime=False)] + [replies.pcm(f'digit-{d}', chime=False) for d in code]
+    if any(p is None for p in parts):
+        return None
+    gap, digit_gap = sound.tones((0, PAIR_GAP_S)), sound.tones((0, DIGIT_GAP_S))
+    return parts[0] + gap + digit_gap.join(parts[1:])
+
+
+def speaker(env):
+    """페어링 중 (음성 Runner 가 아직 없음) 소리만 낼 길. 본체는 audiohub 손님만 (마이크 구독 · 몸 요청 없음)."""
+    kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
+    if kind == 'go2':
+        from .go2_dds import Hub, sdk_open
+        return Hub(sdk_open(env.get('FOOTHOLD_VOICE_NIC', 'enP8p1s0'))[0])
+    if kind == 'alsa':
+        return sound.Alsa(env.get('FOOTHOLD_VOICE_CAPTURE', 'default'), env.get('FOOTHOLD_VOICE_PLAYBACK', 'default'))
+    if kind == 'spool':
+        return sound.Spool(env['FOOTHOLD_VOICE_SPOOL'])
+    raise ValueError('pair-code speaker: unsupported FOOTHOLD_VOICE_IO')
+
+
+def announce_pair_code(env, code, *, speaker_factory=speaker):
+    """setup connect 가 페어링 코드를 받으면 본체 스피커로 「등록 코드, 3, 0, 5 …」 한 번 (화면 없는 Jetson).
+    음성이 꺼짐 (FOOTHOLD_VOICE_NAME 없음) 이면 아무것도 하지 않는다. 파일이 없거나 스피커가 안 되면 한 줄만 남기고
+    페어링은 그대로. 코드 값은 기록에 남기지 않는다. 소리를 내는 스레드 (또는 None) 를 돌려준다."""
+    if not [n for n in env.get('FOOTHOLD_VOICE_NAME', '').split(',') if n.strip()]:
+        return None
+    pcm = pair_code_pcm(sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')), code)
+    if pcm is None:
+        log.info('voice pair-code: no sound file (pair-code.wav · digit-N.wav) or bad code; not spoken')
+        return None
+
+    def run():
+        try:
+            speaker_factory(env).play(pcm)
+        except Exception as error:
+            log.warning('voice pair-code failed: %s', type(error).__name__)
+    thread = threading.Thread(target=run, name='fh-voice-pair', daemon=True)
+    thread.start()
+    return thread
+
+
 def make_io(env, report=lambda source, code: None):
     kind = env.get('FOOTHOLD_VOICE_IO', 'go2')
     if kind == 'go2':  # 본체 DDS (키 없음 · 11/29 실기 스피커 확인). WebRTC 길은 go2webrtc
@@ -367,9 +433,12 @@ def attach(hub, env, *, token, ws_url, loop=None, actor=None):
 
     def report(source, code):  # 소리 스레드 → Hub 루프 (본체 소리를 못 쓰면 앱에 까닭)
         loop.call_soon_threadsafe(actor.source, source, code)
+    folder = env.get('FOOTHOLD_VOICE_REPLIES')
+    if not folder or not os.path.isdir(folder):  # 말소리 묶음 폴더가 없음: 대답은 묶음 소리 · 알림 말은 기록만 (경로는 남기지 않음)
+        log.warning('voice replies folder missing: chimes only (FOOTHOLD_VOICE_REPLIES)')
     runner = Runner(make_io(env, report), Flow(local, names, now=time.monotonic,
                                                threshold=float(env.get('FOOTHOLD_VOICE_THRESHOLD', '0.75'))),
-                    relay, actor, loop, replies=sound.Replies(env.get('FOOTHOLD_VOICE_REPLIES')))
+                    relay, actor, loop, replies=sound.Replies(folder))
     cpus, nice = env.get('FOOTHOLD_VOICE_CPUS'), env.get('FOOTHOLD_VOICE_NICE')
 
     def run():

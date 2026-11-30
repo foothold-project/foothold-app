@@ -280,7 +280,7 @@ def test_runner_wake_then_forward_is_refused_and_answered():
 
 # ---------------------------------------------------------------- setup.runtime.run 이 붙이는지 · 꺼지면 아무것도
 
-def run_setup(monkeypatch, attach):
+def run_setup(monkeypatch, attach, **extra):
     monkeypatch.setattr(voice_runner, 'attach', attach)
     inputs = Inputs()
 
@@ -311,7 +311,7 @@ def run_setup(monkeypatch, attach):
         task = asyncio.create_task(run(credentials(), NIC_VALUE, inputs, object(), ready=True,
             check_nic=lambda: True, status=Status(), stop=stop, client_factory=FakeClient,
             connect=lambda *a: (FakeSport(), FakeSport()), sink_factory=OfflineSink,
-            media_factory=lambda *a, **k: Publisher(), recorder_factory=lambda *a, **k: recorder))
+            media_factory=lambda *a, **k: Publisher(), recorder_factory=lambda *a, **k: recorder, **extra))
         try:
             deadline = time.monotonic() + 3
             while 'client' not in seen or not seen['client'].session.connected:
@@ -344,6 +344,16 @@ def test_setup_runtime_attaches_voice_with_session_actor(monkeypatch):
     assert actor.forward.__self__.origin == 'http://127.0.0.1'  # 같은 서버 (링크 주소에서) · 같은 토큰
     assert actor.forward.__self__.token == credentials().link.token
     assert closed == [True]
+
+
+@pytest.mark.parametrize('registered', [True, False])
+def test_setup_runtime_tells_voice_it_was_just_registered(monkeypatch, registered):
+    # 12/01: setup connect 가 이 실행에서 페어링을 마쳤을 때만 「로봇이 풋홀드에 등록되었습니다」
+    monkeypatch.setenv('FOOTHOLD_VOICE_NAME', '풋홀드')
+    told = []
+    run_setup(monkeypatch, lambda *a, **k: NS(close=lambda: None, registered=lambda: told.append(True)),
+              registered=registered)
+    assert told == ([True] if registered else [])
 
 
 def test_setup_runtime_without_voice_name_loads_nothing(monkeypatch):
