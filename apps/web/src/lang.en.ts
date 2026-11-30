@@ -5,25 +5,18 @@ export const EN: Record<string, string> = {
  
  
  
- 
- 
   '지하 1층은 -1을 입력하세요.': 'Enter -1 for the first basement level.',
   '등록하고 올리기': 'Register and upload',
- 
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
   '아직 층이 있는 건물이 없습니다.': 'No buildings with registered floors yet.',
   '등록한 층에서 지도를 추가하세요': 'Add a map to the registered floor',
   '로봇으로 현장을 스캔하거나 가지고 있는 지도 파일을 올릴 수 있습니다.': 'Scan the site with a robot or upload a map file.',
   '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.': 'Site and floor saved. Scan the floor or upload a map file.',
   '3D 지도를 저장했습니다.': '3D map saved.',
-  '지도 스캔은 담당 실기 로봇이 있어야 합니다.': 'Map scanning requires an assigned physical robot.',
-  '파일 고르기': 'Choose file',
-  '파일 바꾸기': 'Change file',
-  '파일을 읽는 중…': 'Reading file…',
-  '3D 지도는 총괄 계정으로 올릴 수 있습니다.': '3D map upload requires an administrator.',
+
+
+
   '기존 층에 지도 올리기': 'Upload a map to an existing floor',
-  '파일 크기는 0보다 크고 50 MB 이하여야 합니다.': 'Choose a nonempty file up to 50 MB.',
-  '점 지도를 읽을 수 없습니다. 압축되지 않은 PCD 또는 XYZ 점만 있는 PLY 파일을 선택하세요.': 'Could not read the point cloud. Choose an uncompressed PCD or an XYZ-only PLY file.',
   '지도 파일 미리 보기': 'Map file preview',
   '점 지도 평면도': 'Point cloud plan view',
   '점 지도 입체도': '3D point cloud view',
@@ -35,9 +28,7 @@ export const EN: Record<string, string> = {
   '시험 지형 설정': 'Test terrain settings',
   '지형 크기': 'Terrain dimensions',
   '지나온 경로': 'Travelled path',
- 
   '시작 지형': 'Starting terrain',
- 
   '경유': 'Via', '도로 경유': 'Road via',   // 실패 53 · 가져온 공장 지도 경유점 이름(데이터 글)
   '조종권을 요청할 수 있는 로봇': 'Robots available by request',
   // 머리줄 · 메뉴
@@ -49,7 +40,6 @@ export const EN: Record<string, string> = {
   '알림을 받지 못했습니다. 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not load alerts. Could not reach the server. Check the network and try again.',
   '요약을 받지 못했습니다. 서버에 연결하지 못했습니다. 네트워크를 확인한 뒤 다시 시도하세요.': 'Could not load the summary. Could not reach the server. Check the network and try again.',
   '정지됨': 'Stopped', '로봇이 멈췄습니다': 'The robot has stopped',
-
   // 로봇 등록 · 현장 설정
   '출발점': 'Start point', '이전': 'Back', '연결 코드': 'Connection code',
   '로봇 몸통 아래 기체번호와 같은지 확인하세요.': 'Check that it matches the serial under the robot’s body.',
@@ -109,7 +99,6 @@ export const EN: Record<string, string> = {
   "아래에서 받을 알림을 선택하세요.": "Choose which alerts to receive below.",
 
   "시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다.": "Sim robot created. Could not save its name.",
-
   // 설정 왼쪽 메뉴
   '재생할 수 있는 클립이 없습니다. 영상을 남긴 사건이 생기면 여기에 보입니다.': 'No playable clips. Events that saved video will show up here.',
   '불러온 기록 중에는 재생할 수 있는 클립이 없습니다. 「더 보기」 로 이전 기록을 더 불러오세요.': 'No playable clips in the loaded records. Use More to load older records.',
@@ -140,7 +129,6 @@ export const EN: Record<string, string> = {
   '브라우저 다운로드 폴더에 저장됨 · Ctrl+J': 'Saved to the browser downloads folder · Ctrl+J',
   '웹 화면은 폴더를 직접 열 수 없습니다. 브라우저 다운로드 목록(Chrome · Edge 는 Ctrl+J, Mac 은 ⌘+Shift+J)에서 파일을 여세요.': 'A web page cannot open folders. Open the file from the browser downloads list (Chrome · Edge: Ctrl+J, Mac: ⌘+Shift+J).',
   '데모 로봇 표시': 'Demo robot label', '기기': 'Device', '시스템': 'System',
-
   // 계정(u9_1) · 비밀번호(u9_2)
   '내 계정과 비밀번호. 로그인한 기기 목록은 총괄만 볼 수 있습니다.': 'Your account and password. Only admins can see signed-in devices.',
   '내 계정': 'My account', '아이디': 'ID', '서버에 값 없음': 'No value from server', '· 마지막 로그인': '· Last login', '비밀번호': 'Password', '비밀번호 바꾸기': 'Change password',
@@ -153,7 +141,6 @@ export const EN: Record<string, string> = {
   '새 비밀번호는 8 자 이상이어야 합니다.': 'The new password must be at least 8 characters.', '새 비밀번호 두 칸이 서로 다릅니다.': 'The two new passwords do not match.',
   '8 자 이상 입력하세요. 스페이스는 정지 키라서 쓸 수 없습니다.': 'Use at least 8 characters. Space is the stop key and cannot be used.',
   '바꾸면 모든 기기에서 로그아웃됩니다. 새 비밀번호로 다시 들어오세요.': 'Changing it logs you out on all devices. Sign in again with the new password.',
-
   // 사용자와 권한(u9_3)
   '계정은 총괄과 운영자 두 가지입니다. 권한은 총괄이 가장 넓습니다.': 'There are two account types, admin and operator. Admins can do the most.',
   '사용자': 'Users', '사용자 추가': 'Add user', '이름': 'Name', '역할': 'Role', '담당 로봇': 'Robots', '마지막 접속': 'Last seen', '없음': 'None', '잠김': 'Locked', '임시 비밀번호': 'Temporary password',
@@ -170,18 +157,13 @@ export const EN: Record<string, string> = {
   '정지 (어느 로봇이든)': 'Stop (any robot)', '임무 만들기 · 모의 실행': 'Create missions · simulate', '지도 만들기': 'Create maps', '로그인 기기 보기 · 끊기': 'View · disconnect devices', '데모 로봇 표시 끄기': 'Hide demo label',
   '총괄은 운영자가 하는 일을 모두 합니다. 남이 담당한 로봇의 조종권은 뺏지 않고 요청합니다.': 'Admins can do everything operators do. Control of a robot someone else owns is requested, not taken.',
   '바꾼 기록': 'Change log', '바꾼 기록이 없습니다.': 'No changes yet.', '바뀐 값이 없습니다.': 'Nothing changed.',
-
   // 현장 연결(u9_4)
   '저장된 현장 네트워크와 서버. 연결 상태는 모든 탭 위쪽 줄에도 늘 보입니다.': 'Saved site networks and server. Connection status is always shown in the top bar.',
   '현장 네트워크 목록': 'Site networks', '네트워크 추가': 'Add network', '저장된 현장 네트워크: 서버에 값 없음. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.': 'Saved site networks: no value from server. The server cannot store site networks yet.',
   '현장 네트워크를 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.': 'The server cannot store site networks yet, so none can be added.',
   '로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.': 'Each robot’s connection is shown and changed in the Robots tab.', '서버': 'Server', '정상': 'OK', '연결 안 됨': 'Not connected',
   '현장 확인': 'Site check',
-
-
   '끊겼을 때': 'When disconnected',
-
-
   // 혼잡 시간(u9_8)
   '사람이 많은 시간입니다. 총괄이 정하며 바꾼 기록이 남습니다.': 'Hours when many people are on site. Set by admins, with a change log.',
   '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.': 'When you plan a mission in these hours, you are told to avoid the area.',
@@ -193,7 +175,6 @@ export const EN: Record<string, string> = {
   '혼잡 시간을 저장하는 서버 기능이 아직 없어 추가할 수 없습니다.': 'The server cannot store busy hours yet, so none can be added.',
   '중복 점검 기준': 'Duplicate inspection window',
   '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).': 'The server cannot store this window yet (design default 4 h).',
-
   // 알림(u9_5)
   '언제 알릴지 정합니다. 단계마다 숫자와 글을 함께 보여 줍니다.': 'Choose when to alert. Each level shows a number and a label.',
   '관절 온도': 'Joint temperature', '최고 관절 온도 기준': 'Based on the hottest joint', '보통': 'Normal', '주의': 'Caution', '경고': 'Warning', '위험': 'Danger',
@@ -233,8 +214,6 @@ export const EN: Record<string, string> = {
   '이미 띄운 내 시뮬 로봇의 이름이나 시작 자리가 다릅니다. 그 로봇을 먼저 끝낸 뒤 다시 하세요.': 'Your running sim robot already has a different name or start. Stop it first, then try again.',
   '서버가 시작 자리를 받지 않았습니다. 지도 지점이나 좌표 중 하나만 보내야 하고, 서버가 아직 시작 자리를 받지 않는 판일 수 있습니다. 기본 출발점으로 다시 하세요.': 'The server did not accept the start spot. Send either a map point or coordinates, not both. The server may not take start spots yet. Try again with the default start.',
   '고른 층을 찾을 수 없습니다. 층 목록을 새로 받은 뒤 다시 고르세요.': 'That floor was not found. Reload the floor list and pick again.',
-
-
   // 조작(u9_7)
   '키보드 · 조이스틱 · 음성 · 폰 터치. 규칙은 PC 와 폰이 같습니다.': 'Keyboard · joystick · voice · phone touch. PC and phone follow the same rules.',
   '누르는 동안 · 조직 속도 상한까지': 'While held · up to the org speed limit', '왼쪽 · 오른쪽': 'Left · right',
@@ -246,14 +225,12 @@ export const EN: Record<string, string> = {
   '조이스틱': 'Joystick', '연결됨 · 1 순위': 'Connected · first', '조이스틱을 꽂고 단추를 한 번 누르면 연결됩니다. 조종 화면에서 키보드와 같은 규칙으로 움직입니다.': 'Plug in a joystick and press any button to connect. It drives with the same rules as the keyboard.', '앱에 아직 없음': 'Not in the app yet', '왼쪽 스틱 이동 · 오른쪽 스틱 돌기': 'Left stick moves · right stick turns', '조이스틱 입력을 받는 기능이 앱에 아직 없습니다.': 'The app cannot read a joystick yet.',
   '음성': 'Voice', '누르는 동안 듣기': 'Listens while held', '모바일 (폰 터치)': 'Mobile (phone touch)',
   '왼쪽 스틱 이동 · 동작 단추': 'Left stick moves · action buttons', '정지 버튼은 늘 오른쪽 아래에 있습니다.': 'The stop button is always at the bottom right.',
-
   // 표시(u9_6)
   '화면 밝기 · 언어 · 데모 표시. 여기서만 바꿉니다.': 'Brightness · language · demo label. Changed only here.', '화면 밝기': 'Brightness', '밝게': 'Light', '현장 폰 기본': 'Site phone default',
   '어둡게': 'Dark', '관제 PC 기본': 'Control PC default', '기기 설정 따르기': 'Follow device', '기기 설정대로': 'As the device', '바꾸면 모든 화면에 바로 적용됩니다.': 'Applies to every screen at once.',
   '언어': 'Language', '영어로 바뀌는 곳: 앱 글 전부. 서버가 보낸 글(이름 · 사건 · 알림)은 그대로입니다.': 'In English: all app text. Text sent by the server (names · events · alerts) stays as sent.', '위 두 카드는 언어별 알림 예시입니다.': 'These cards preview alerts in each language.',
   '데모 로봇에 「데모」 표시': 'Show “Demo” on demo robots', '발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.': 'Turn it off for presentations. Only the label goes away; demo robots look like real ones.',
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
-
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History',
   '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
@@ -290,6 +267,12 @@ export const EN: Record<string, string> = {
   '지형 만들기로': 'Open terrain editor',
   '이 지형으로 모의 실행': 'Rehearse on this terrain',
   '이 임무는 다른 지도 판에 저장돼 있습니다. 선택한 지도로 저장된 임무에서 모의 실행을 시작하세요.': 'This mission uses a different map version. Choose a mission saved on the selected map to start a rehearsal.',
+  // W60 지도 탭 오른쪽 칸 흐름(u7/floorflow) · 관리 줄 안 고치기
+  '.pcd · .ply 3D 지도나 .png · .pgm 그림과 .yaml 설정을 고르세요.': 'Choose a .pcd or .ply 3D map, or a .png or .pgm image with its .yaml settings.', '3D 지도 파일은 50 MB 까지 올립니다.': '3D map files can be up to 50 MB.', '3D 지도는 총괄 계정으로 올립니다.': '3D maps are uploaded by an admin account.', '건물 이름': 'Building name', '건물을 만들지 못했습니다.': 'Could not create the building.', '그림 고르기': 'Choose image', '그림 올리는 중': 'Uploading image', '그림은 .png 나 .pgm 이어야 합니다.': 'The image must be .png or .pgm.', '내 담당': 'Mine', '넘겨받는 중': 'Taking over', '넘겨줄 운영 계정이 없습니다.': 'No operator account to hand it to.', '담당 넘겨받기': 'Take over', '담당 정하기': 'Set owner', '담당은 총괄이나 지금 담당이 넘겨 줄 수 있습니다. 담당에게 요청하세요.': 'Only an admin or the current owner can hand it over. Ask the owner.', '로봇 탭': 'Robots tab', '에서 먼저 연결하세요.': 'to connect one first.', '연결된 실기 로봇이 없습니다.': 'No real robot is connected.', '새 건물 이름을 넣으세요.': 'Enter a name for the new building.', '새 지도 파일을 여기에 놓으세요': 'Drop a new map file here', '새 판으로 올리기': 'Upload as new version', '설정 고르기': 'Choose settings', '설정 없음': 'No settings', '설정 올리는 중': 'Uploading settings', '스캔은 담당 운영 계정이 시작합니다. 총괄은 담당을 정합니다.': 'The owning operator starts the scan. Admins set the owner.', '스캔할 실기 로봇': 'Real robot to scan with', '올리는 중': 'Uploading', '올린 결과를 확인하지 못했습니다. 버전 기록을 확인하세요.': 'Could not confirm the upload. Check the version history.', '이 건물에 같은 층 번호가 있습니다.': 'This building already has that floor number.', '이 로봇은 다른 층을 스캔하고 있습니다.': 'This robot is scanning another floor.', '이 층 지도가 그사이 바뀌었습니다. 다시 고르세요.': 'This floor map changed meanwhile. Choose again.', '이름에 줄바꿈이나 탭은 쓸 수 없습니다.': 'Names cannot contain line breaks or tabs.', '이어 하기': 'Resume', '저장 답을 받지 못했습니다. 저장됐을 수 있으니 버전 기록을 먼저 확인하세요.': 'No reply to the save. It may have been saved, so check the version history first.', '저장하는 중': 'Saving', '점 지도를 읽을 수 없습니다.': 'Cannot read the point map.', '점 지도를 읽을 수 없습니다. 압축하지 않은 PCD 나 XYZ 점만 있는 PLY 를 고르세요.': 'Cannot read the point map. Choose an uncompressed PCD or a PLY with XYZ points only.', '지도 파일 올림': 'Map file uploaded', '층 번호는 -1000부터 1000 사이 정수입니다. 지하 1층은 -1.': 'Floor numbers are whole numbers from -1000 to 1000. Basement 1 is -1.', '층 추가': 'Add floor', '층을 만들지 못했습니다.': 'Could not create the floor.', '파일을 읽는 중': 'Reading file', '안에서 먼저 옮긴 것은 휴지통에 있습니다.': 'Items already moved are in Trash.', '옮기는 중': 'Moving', '등록된 현장이 없습니다. 왼쪽 「추가」 로 등록하세요.': 'No sites yet. Register one with Add on the left.', '연필로 이름을 바꾸고 휴지통으로 지웁니다. 지운 것은 오른쪽에서 되돌립니다.': 'Rename with the pencil and delete with the trash can. Restore deleted items on the right.', '층을 추가했습니다. 오른쪽에서 지도를 만드세요.': 'Floor added. Make its map on the right.','· 점': '· points',
+  '장소 목록을 불러오는 중': 'Loading places', '지도 그림을 불러오는 중': 'Loading map image', '복원 중': 'Restoring', '층 목록을 불러오는 중': 'Loading floors', '시나리오 동선과 겹치는지 확인하는 중': 'Checking for overlaps with scenario routes',
+  '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop a 3D map (.pcd .ply) or an image with settings (.png .pgm and .yaml) to upload it right away.', '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.': 'Drop an image with settings (.png .pgm and .yaml) to upload it right away.', '지도 파일': 'Map file',
+  '이름 · 메모': 'Name and memo',
+  '이름 · 메모 고치기': 'Edit name and memo', '지도 이름을 저장했습니다.': 'Map name saved.', '이름은 32 자까지 쓸 수 있습니다.': 'Names can be up to 32 characters.', '서버가 이 이름을 받지 않았습니다. 32 자 이하 보이는 글자로 넣으세요.': 'The server did not accept this name. Use up to 32 visible characters.', '이 지도를 찾을 수 없습니다. 지워졌을 수 있어 목록을 다시 받습니다.': 'This map was not found. It may have been deleted, so the list is reloading.', '메모는 서버 칸이 정해지면 저장합니다. 지금은 이름만 저장합니다.': 'Memos will be saved once the server supports them. Only the name is saved for now.', '지도 그림 · 구역은 바뀌지 않습니다. 실측 현장과 데모 현장 모두 같은 방법으로 고칩니다.': 'The map image and zones stay the same. Measured and demo sites are edited the same way.',
   '3D 보기 · 미리 보기': '3D view · preview', '시뮬 지형': 'Sim terrain', '금지 구역': 'No-go zones', '지도 열기': 'Open map', '버전 기록': 'Version history', '장소': 'Places', '지도 고르기': 'Pick map', '고르기 · 관리': 'Pick · manage',
   '층 목록': 'Floors', '미리 보기': 'Preview', '3D 미리 보기': '3D preview', '장소 닫기': 'Close place',
   '새 임무': 'New mission', '시작 지점으로 복귀': 'Return to start', '조종 받고 복귀': 'Take control & return', '조종 받고 취소': 'Take control & cancel', '편집': 'Edit', '지점': 'Points', '맞춤': 'Fit', '실제 모습': 'Real view', '장애물 지도': 'Obstacle map', '경로': 'Route', '구역': 'Zones', '길이': 'Length',
@@ -308,7 +291,6 @@ export const EN: Record<string, string> = {
   '실기 서버 경유: 앞뒤 · 옆 · 회전 모두 누르고 있으면 2 초에 걸쳐 최고 속도까지, 떼면 0.3 초 안에 멈춥니다.': 'Real robot via server: hold forward/back, sideways or turn and it speeds up to top speed over 2 s; release and it stops within 0.3 s.',
   '임무 중 서버 연결이 끊기고 이 시간이 지나면 로봇을 정지 잠금하고 임무를 멈춥니다. 3 초보다 짧게 둬도 3 초 뒤에 판단합니다.': 'If the server link drops during a mission and this time passes, the robot is stop-latched and the mission stops. Values under 3 s are still judged after 3 s.', '전체': 'All', '모드 전환': 'Mode switches', '서버에 없음': 'Not on server', '연결 · 시스템': 'Link · system', '사용자 작업': 'User actions',
   '기록 거르기': 'History filters', '묶음': 'Group', '서버에 모드 전환 기록이 없습니다': 'The server has no mode-switch records', '찾기': 'Search', '기간': 'Period',
-
   // 3 차(11/29): 관제(u5) 화면에서 영어로 안 바뀌던 글 · 타일 배지(tileBadge) · 타일 덮개 · 작은 지도 · 오른쪽 칸 · 가짜 자료 띠 · 알림 카드 · 정지 고르기 창
   '대기 · 임무 전': 'Idle · no mission', '다시 연결 중': 'Reconnecting', '점검 중': 'Inspecting', '충전 중': 'Charging', '넘어짐': 'Fallen', '임무 멈춤': 'Mission paused',
   '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
@@ -340,7 +322,7 @@ export const EN: Record<string, string> = {
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '걷기 보고 없음': 'No walking report', '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use',
   '경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」': 'Warning above 60 °C · keeps walking · to rest, «Sit»', '주의 50 °C': 'Caution 50 °C', '경고 60 °C': 'Warning 60 °C',
-  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '지도 위치 맞추기 전': 'Not aligned to the map yet', '현장 모름': 'Site unknown',
+  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀜': 'Map changed', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '현장 모름': 'Site unknown',
   '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
@@ -433,14 +415,12 @@ export const EN: Record<string, string> = {
   '반납 확인 못함 · [다시 시도]': 'Release not confirmed · [Try again]', '반납 확인 중': 'Confirming release', '요청을 취소하는 중입니다.': 'Cancelling the request.', '요청 취소': 'Cancel request',
   // 지도 탭 D13 · D15(W1 지도 가지) · 조종 칸 D7
   '현장 · 층 추가': 'Add site · floor',
- 
   '새 현장': 'New site',
   '현장 이름': 'Site name',
   '층 이름': 'Floor name',
   '층 번호': 'Floor number',
   '예: 큰 공장': 'e.g. Large Factory',
   '현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.': 'Register the site and floor first, then walk the robot to scan.',
-  '이 층은 아직 스캔하지 않았습니다. 로봇으로 걸으며 지도를 만듭니다.': 'This floor is not scanned yet. Walk the robot to make its map.',
   '겹': 'Layers',
   '지형': 'Terrain',
   '다시 실행': 'Redo',
@@ -465,7 +445,6 @@ export const EN: Record<string, string> = {
   '담당 로봇이 아니라 조종권을 요청해야 합니다. [조종권 요청]을 누르세요.': 'This is not your robot, so you need to request control. Press [Request control].',
   '내 담당 로봇이라 요청 없이 조종할 수 있습니다.': 'This is your robot, so you can drive it without a request.',
   '이 요청을 허가할 사람이 아닙니다. 로봇 담당자나 총괄이 답합니다.': 'You cannot approve this request. The robot owner or the admin answers it.',
-  '허가할 담당자 · 총괄이 접속해 있지 않아 요청을 보낼 수 없습니다. 잠시 뒤 다시 누르세요.': 'No owner or admin is online to approve, so the request cannot be sent. Try again shortly.',
   '허가할 현장 책임자나 총괄이 접속해 있지 않습니다. 잠시 뒤 다시 누르세요.': 'No site supervisor or director is online to approve. Try again shortly.',
   '조종권을 요청했습니다': 'Requested control', '조종권을 요청했습니다.': 'Requested control.',
   '현장 책임자가 조종권 요청을 거절했습니다.': 'The site supervisor declined the control request.',
@@ -550,7 +529,6 @@ export const EN: Record<string, string> = {
   '다른 사람이 이 시뮬 로봇의 조종권을 요청했습니다.': 'Someone else requested control of this sim robot.', '다른 사람이 이 시뮬 로봇의 조종권을 요청했습니다': 'Someone else requested control of this sim robot',
   '실행 중 · 키 조종 막힘': 'Run in progress · key driving blocked', '키를 누르는 동안만 움직입니다': 'Moves only while a key is held',
   '같은 로봇에 다시 연결했습니다. 옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지 · 잠금됐습니다.': 'Reconnected to the same robot. The old connection key was revoked, and any driving in progress was stopped · latched.',
-
   '실행 일시정지': 'Run paused',
   '■ 로봇에 연결되지 않아 정지 명령을 보낼 길이 없습니다. 로봇은 폰 입력이 끊기면 스스로 멈춥니다(실기 미검증). 현장 비상 정지 수단을 쓰세요.': '■ Not connected to the robot, so there is no way to send a stop command. The robot stops on its own when phone input is cut (unverified on a real robot). Use the on-site emergency stop.',
   '■ 로봇에 연결 전 · 명령 없음. 내 시뮬 로봇으로 확인되면 정리합니다.': '■ Not connected to the robot yet · no commands. It is cleaned up once confirmed as my sim robot.',
@@ -818,14 +796,14 @@ export const EN: Record<string, string> = {
   '끌어서 사각형 구역 그리기': 'Drag to draw a rectangular zone', '지도를 누르면 연결점을 놓습니다': 'Click the map to place a connector', '다른 층이 없어 연결점을 놓을 수 없습니다': 'No other floor, so connectors cannot be placed',
   '끌어서 옮기기 · 빨간 X 로 지우기': 'Drag to move · red X to delete', '편집한 내용을 버리고 보기로 나갈까요?': 'Discard your edits and go back to view?', '버리고 나가기': 'Discard and leave',
   '지도 편집 화면': 'Map edit screen', '지형 추가': 'Add terrain',
-  '학습 지형': 'Training terrain', '이번 편집': 'This edit', '바뀐 요소': 'Changed elements', '금지 구역 그리는 중': 'Drawing no-go zone', '벽 · 지우개 선': 'Wall · eraser lines',
+'이번 편집': 'This edit', '바뀐 요소': 'Changed elements', '금지 구역 그리는 중': 'Drawing no-go zone', '벽 · 지우개 선': 'Wall · eraser lines',
   '저장하면 새 버전이 생깁니다. 임무 탭 모의 실행에서 이 버전을 고르면, 실제 로봇에 보내기 전에 시뮬로 먼저 걸어 봅니다.': 'Saving creates a new version. Pick this version in a Missions tab rehearsal to walk it in sim before sending it to a real robot.',
   '보기로': 'Back to view', '편집 중 · 저장 안 됨': 'Editing · not saved', '편집 중': 'Editing', '3D 편집은 서버에 아직 없습니다': 'The server does not support 3D editing yet', '2D 보기': '2D view', '3D 보기': '3D view', '지도 저장': 'Save map',
   '이 지도는 아직 편집 저장을 지원하지 않습니다': 'This map does not support saving edits yet', '새 버전으로 저장': 'Save as new version', '겹침 확인': 'Overlap check',
   '시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?': 'This overlaps scenario routes. Edit the scenario?', '겹치는 시나리오': 'Overlapping scenarios', '. 나머지는 시나리오 목록에 «수정 필요»로 보입니다': '. The others show as «Needs edit» in the scenario list',
   '예 = 지도를 저장하고 «': 'Yes = save the map and edit «', '» 편집으로 갑니다': '»', '. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.': '. No = keep editing the map without saving.', '예': 'Yes', '아니요': 'No',
   '겹침을 확인하지 못했습니다. 시나리오 동선과 겹치는지 모르는 채로 저장할까요?': 'Could not check for overlaps. Save without knowing whether it overlaps scenario routes?', '그래도 저장': 'Save anyway', '계속 편집': 'Keep editing',
-  '시나리오 동선과 겹치는지 확인하는 중…': 'Checking for overlaps with scenario routes…', '새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?': 'Reloading discards your current edits. Reload?', '지도 편집': 'Map editing', '편집 도구': 'Edit tools',
+'새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?': 'Reloading discards your current edits. Reload?', '지도 편집': 'Map editing', '편집 도구': 'Edit tools',
   '편집 중인 지도': 'Map being edited', '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.': 'Could not load the map image. Go back to view and reload.',
   '이 지도는 아직 편집 저장을 지원하지 않습니다. 도구는 써 볼 수 있지만 저장할 수는 없습니다.': 'This map does not support saving edits yet. You can try the tools but cannot save.', '그리기': 'Drawing', '점으로 그리기': 'Draw with points', '굵기(m)': 'Width (m)',
   '요소 창': 'Elements panel', '요소 목록으로': 'Back to element list', '요소': 'Elements', '고른 요소': 'Selected element', '종류': 'Type', '최고 속도(m/s)': 'Max speed (m/s)', '값 없음': 'No value',
@@ -847,7 +825,7 @@ export const EN: Record<string, string> = {
   '로봇 진행': 'Robot progress', '이 세션의 3D 칸은 서버에서 처음부터 받을 수 없습니다. 저장한 뒤 다시 열면 전부 보입니다.': 'This session\'s 3D cells cannot be fetched from the start. Save and reopen to see them all.',
   '이 창의 조종 단추나 키보드로': 'with this window\'s drive buttons or keyboard', '폰 조종 화면으로': 'from the phone drive screen', '지도 만들기를 취소했습니다.': 'Map creation canceled.', '1층': 'Floor 1', '2층': 'Floor 2',
   '지형이 없는 층입니다 · 삭제하거나 지도 탭의': 'This floor has no terrain. Delete it, or rebuild it with', '«지형 만들기»': '«Create terrain»', '로 다시 만드세요.': 'in the Maps tab.', '실기·시뮬': 'Real · sim', '실기만': 'Real only', '시뮬만': 'Sim only',
-  '받은 지도 형식이 맞지 않습니다. 잠시 뒤 다시 시도하세요.': 'The received map format is wrong. Try again in a moment.', '지우개': 'Eraser', '지도 그림을 불러오는 중…': 'Loading map image…', '지금 지도': 'Current map', '적용 안 됨': 'Not applied',
+  '받은 지도 형식이 맞지 않습니다. 잠시 뒤 다시 시도하세요.': 'The received map format is wrong. Try again in a moment.', '지우개': 'Eraser','지금 지도': 'Current map', '적용 안 됨': 'Not applied',
   '적용 불가(지도가 바뀜)': 'Cannot apply (map changed)', '반려됨': 'Rejected', '지난 저장': 'Past save',
   '저장했지만 서버가 아직 적용하지 않았습니다. 적용되기 전에는 지금 지도를 그대로 씁니다.': 'Saved, but the server has not applied it yet. Until then, the current map stays in use.', '저장했습니다. 다음 실행부터 이 지도를 씁니다.': 'Saved. The next run uses this map.',
   '건물': 'Building', '장소를': 'place', '건물을': 'building', '층을': 'floor', '안에 건물이 남은 장소는 삭제할 수 없습니다. 안의 건물을 먼저 삭제하세요.': 'A place that still has buildings cannot be deleted. Delete its buildings first.',
@@ -855,7 +833,7 @@ export const EN: Record<string, string> = {
   '지나온 경로는 서버가 아직 기록을 주지 않아 켤 수 없습니다.': 'The travelled path cannot be shown because the server does not provide it yet.',
   '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).': 'Enter a floor number as a whole number from -1000 to 1000 (basement 1 = -1).', '층 번호(지하 1층 = -1)': 'Floor number (basement 1 = -1)',
   '휴지통에서 복원하거나 완전 삭제할 수 있습니다.': 'You can restore it from the trash or delete it permanently.', '휴지통으로 옮길까요?': '· move to the trash?', '장소 목록을 받지 못했습니다.': 'Could not load the place list.',
-  '장소 목록을 불러오는 중…': 'Loading places…', '장소 거르기': 'Filter places', '장소·건물·층 이름으로 거르기': 'Filter by place, building, or floor name', '+ 건물': '+ Building', '+ 층': '+ Floor', '지도 있음': 'Has map',
+'장소 거르기': 'Filter places', '장소·건물·층 이름으로 거르기': 'Filter by place, building, or floor name', '+ 건물': '+ Building', '+ 층': '+ Floor', '지도 있음': 'Has map',
   '아직 층이 없습니다.': 'No floors yet.', '아직 건물이 없습니다.': 'No buildings yet.', '등록된 시뮬 장소가 없습니다. 시뮬 지도는 지도 탭의 «+ 지형 만들기»로 만듭니다.': 'No sim places registered. Create sim maps with «+ Create terrain» in the Maps tab.',
   '등록된 장소가 없습니다. «+ 장소»로 만드세요.': 'No places registered. Create one with «+ Place».', '새 장소': 'New place', '+ 장소': '+ Place', '지운 장소·건물·층은 휴지통에서 되돌립니다.': 'Restore deleted places, buildings, and floors from the trash.',
   '고치기': 'Edit', '이 지도의 장소': 'This map\'s place', '‹ 모든 지도 보기': '‹ All maps', '전체 층 겹쳐 보기': 'Overlay all floors', '파일 올리기 · 어느 층에?': 'Upload file · to which floor?', '이름 바꾸기·삭제': 'Rename · delete',
@@ -875,15 +853,15 @@ export const EN: Record<string, string> = {
   '시나리오를 닫으면 지도를 바꿀 수 있습니다': 'Close the scenario to change the map', '이 층을 찾을 수 없습니다. 지워졌을 수 있어 장소 목록을 다시 받습니다.': 'This floor cannot be found. It may have been deleted, so the place list is reloading.',
   '이전 저장': 'Earlier save', '보기·편집': 'View · edit',
   '다른 층에 저장하지 않은 지도 편집이 남아 있습니다. 이 지도를 편집하면 그 편집을 잃습니다(그 층을 열면 이어 씁니다).': 'Another floor has unsaved map edits. Editing this map discards them (open that floor to continue them).', '버리고 편집': 'Discard and edit',
-  '3D 로 보기': 'View in 3D', '▲ 편집 중': '▲ Editing', '이 지도로 모의 실행': 'Rehearse on this map', '새 지도 올리기…': 'Upload new map…', '이름 바꾸기·삭제…': 'Rename · delete…',
+  '3D 로 보기': 'View in 3D','이 지도로 모의 실행': 'Rehearse on this map',
   '비교할 기록을 찾을 수 없습니다. 지워졌을 수 있어 저장 기록을 다시 받았습니다.': 'The record to compare cannot be found. It may have been deleted, so the save history was reloaded.', '비교 닫기': 'Close comparison',
   '이 층은 3D 모형이 없습니다.': 'This floor has no 3D model.', '아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.': 'No map yet. Upload real-robot maps in the «Maps» tab.', '이 층에 아직 지도가 없습니다': 'This floor has no map yet',
   '지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다.': 'Upload a map file (image · yaml) to make it this floor\'s map.', '적용되지 않은 저장 기록을 보는 중입니다. 실행에는 이 기록을 쓰지 않습니다.': 'Viewing a save that was not applied. Runs do not use it.',
   '지난 저장 기록을 보는 중입니다.': 'Viewing a past save.', '지금 지도 보기': 'View current map', '보기만. «편집»을 누르면 도구가 나옵니다': 'View only. Press «Edit» for tools', '구역·벽은 «지도» 탭에서 고칩니다.': 'Edit zones and walls in the «Maps» tab.',
   '구역·벽은 «편집»에서 고칩니다.': 'Edit zones and walls in «Edit».', '시나리오 창': 'Scenarios panel', '이 층에는 아직 지도가 없습니다.': 'This floor has no map yet.', '지도 요약': 'Map summary', '고친 선': 'Edited lines', '요소 목록': 'Element list',
   '이 지도에는 구역·벽이 없습니다.': 'This map has no zones or walls.', '편집 시작': 'Start editing', '3D 지도': '3D map',
-  '3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.': 'This map was made from a 3D map file. A linked sim terrain was made with it.', '새 지도 올리기': 'Upload new map', '올릴 파일': 'File to upload', '그림·yaml': 'Image · yaml',
-  '3D 지도 파일(.pcd·.ply)': '3D map file (.pcd · .ply)', '3D 지도로 지도와 시뮬 지형을 만들었습니다.': 'Made the map and sim terrain from the 3D map.', '저장 기록 목록': 'Save history list', '로봇으로 만든 지도': 'Robot-made map',
+  '3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.': 'This map was made from a 3D map file. A linked sim terrain was made with it.', '새 지도 올리기': 'Upload new map',
+  '3D 지도 파일(.pcd·.ply)': '3D map file (.pcd · .ply)','저장 기록 목록': 'Save history list', '로봇으로 만든 지도': 'Robot-made map',
   '저장 기록 관리': 'Manage save history', '비교': 'Compare', '구역 (접근 금지 · 감속)': 'Zones (no-go · slow)', '연결점 (계단 · 엘리베이터)': 'Connectors (stairs · elevator)', '벽 · 지운 선': 'Walls · erased lines', '찍은 날': 'Captured',
   '만든 방법': 'Made by', '넓이': 'Area', '해상도': 'Resolution', '점': 'Points', '보정': 'Calibration', '3D 모형': '3D model', '있음': 'Yes', '만든 사람': 'Created by', '지도 정보': 'Map info', '보이기': 'Show', '이 지도': 'This map',
   '모의 실행도 이 지도 위에서 합니다.': 'Rehearsals also run on this map.', '지도입니다.': 'map.', '버전 기록 · 비교 · 되돌리기': 'Version history · compare · revert', '모든 지도 보기': 'All maps', '3D 보기 · 현장 모형': '3D view · site model',
@@ -896,12 +874,9 @@ export const EN: Record<string, string> = {
   '이 층을 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.': 'This floor cannot be found. It may have been deleted, so reload.',
   '파일을 보내는 데 시간이 너무 오래 걸렸습니다. 네트워크를 확인한 뒤 다시 올리세요.': 'Sending the file took too long. Check the network and upload again.',
   '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 올리세요.': 'The server is busy with another map. Upload again in a moment.',
-  '지도 그림(pgm·png)과 지도 설정(yaml) 파일을 모두 고르세요.': 'Pick both the map image (pgm · png) and map settings (yaml) files.', '지도 그림은 pgm 또는 png 파일이어야 합니다.': 'The map image must be a pgm or png file.',
-  '지도 설정은 yaml 파일이어야 합니다.': 'Map settings must be a yaml file.', '지도 그림을 올리는 중…': 'Uploading map image…', '지도 설정을 올리는 중…': 'Uploading map settings…',
-  '저장 응답을 받지 못했습니다. 저장됐을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response to the save. It may have been saved, so the save history is reloading. If a new record appears, do not upload again.',
-  '지도 그림(pgm·png)': 'Map image (pgm · png)', '지도 설정(yaml)': 'Map settings (yaml)', '지금 지도의 구역·지점·연결점 그대로 두기': 'Keep current zones, waypoints and connectors',
-  '끄면 접근 금지·감속 구역, 지점, 연결점이 모두 빠진 새 지도가 됩니다.': 'If off, the new map has no no-go or slow zones, waypoints, or connectors.',
-  '지금 지도의 구역·지점·연결점을 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map\'s zones, waypoints and connectors have loaded.', '올리기': 'Upload',
+
+'지도 설정(yaml)': 'Map settings (yaml)', '지금 지도의 구역·지점·연결점 그대로 두기': 'Keep current zones, waypoints and connectors',
+'올리기': 'Upload',
   '범례': 'Legend', '받지 못함': 'Not loaded',
   '아직 지도가 없습니다.': 'No map yet.',
   '등록된 층이 없습니다. 지도 탭에서 장소·층을 만들면 여기에 보입니다.': 'No floors registered. Create places and floors in the Maps tab to see them here.', '층 목록을 받지 못했습니다.': 'Could not load the floor list.', '층 목록을 불러오는 중…': 'Loading floors…',
@@ -941,18 +916,15 @@ export const EN: Record<string, string> = {
   '지형 전체 오류·경고': 'Terrain-wide errors · warnings', '시작 위치': 'Start position', '고른 것 없음': 'Nothing selected',
   '왼쪽 도구로 판에 물체를 놓거나, 판·목록에서 물체를 고르면 여기서 고칩니다. 고친 내용은 이 브라우저에 바로 저장됩니다.': 'Place objects on the board with the tools on the left, or pick one on the board or in the list to edit it here. Edits are saved in this browser right away.',
   '방향 °': 'Heading °', '높이 m': 'Height m', '폭 m': 'Width m', '단 수': 'Steps', '단 높이 m': 'Step height m', '단 깊이 m': 'Step depth m', '길이 m': 'Length m', '물체': 'Objects', '물체 목록': 'Object list',
-  '시뮬 지형 수정하기': 'Edit sim terrain', '지도 이름을 입력하세요.': 'Enter a map name.', '지도 이름은 40자까지 씁니다.': 'Map names can be up to 40 characters.',
-  '지도 이름에 탭 같은 보이지 않는 글자는 쓸 수 없습니다.': 'Map names cannot contain invisible characters such as tabs.',
-  '파일을 올리고 만드는 데 시간이 너무 오래 걸렸습니다. 만들어졌을 수 있어 저장 기록을 다시 받습니다.': 'Uploading and building took too long. It may have been made, so the save history is reloading.',
-  '응답을 받지 못했습니다. 만들어졌을 수 있어 저장 기록을 다시 받습니다. 새 기록이 보이면 다시 올리지 마세요.': 'No response. It may have been made, so the save history is reloading. If a new record appears, do not upload again.',
-  '3D 지도 파일(.pcd·.ply)을 고르세요.': 'Pick a 3D map file (.pcd · .ply).', '3D 지도 파일은 .pcd 또는 .ply 파일이어야 합니다.': 'The 3D map file must be a .pcd or .ply file.',
-  '파일이 너무 큽니다. 3D 지도 파일은 50 MB 까지 올릴 수 있습니다.': 'The file is too large. 3D map files can be up to 50 MB.', '3D 지도 결과': '3D map result',
-  '3D 지도로 이 층의 지도와 시뮬 지형을 만들었습니다.': 'Made this floor\'s map and sim terrain from the 3D map.', '칸': 'Voxels', '개 · 시뮬 지형 «': ' · sim terrain «', '알아 둘 점': 'Notes', '3D 지도 올리기': 'Upload 3D map',
-  '로봇으로 만든 3D 지도 파일 하나로 이 층의 지도와 시뮬 지형이 함께 만들어집니다.': 'One robot-made 3D map file builds both this floor\'s map and its sim terrain.', '지도 이름': 'Map name',
-  '지금 지도를 바꿉니다. 지금 지도의 접근 금지·감속 구역, 지점, 연결점은 새 지도로 옮겨지지 않습니다.': 'This replaces the current map. Its no-go and slow zones, waypoints, and connectors are not carried over to the new map.',
-  '지금 지도를 받은 뒤에 올릴 수 있습니다.': 'You can upload once the current map has loaded.', '지금 지도 바꾸기 확인': 'Confirm replacing current map',
-  '기존 구역·지점·연결점이 비워집니다. 3D 지도로 지금 지도를 바꿀까요?': 'Existing zones, waypoints, and connectors will be cleared. Replace the current map with the 3D map?',
-  '3D 지도를 올리고 지도·시뮬 지형을 만드는 중…': 'Uploading the 3D map and building the map and sim terrain…', '파일이 크면 몇 분 걸립니다.': 'Large files take a few minutes.', '끝날 때까지 이 창은 닫히지 않습니다.': 'This window stays open until it finishes.',
+  '시뮬 지형 수정하기': 'Edit sim terrain',
+
+
+  '3D 지도 파일(.pcd·.ply)을 고르세요.': 'Pick a 3D map file (.pcd · .ply).',
+'칸': 'Voxels','3D 지도 올리기': 'Upload 3D map',
+'지도 이름': 'Map name',
+
+
+
   '받은 3D 지도 형식이 맞지 않습니다.': 'The received 3D map format is wrong.', '이 지도에는 3D 자료가 없습니다.': 'This map has no 3D data.', '3D 화면을 여는 중…': 'Opening 3D view…', '3D 지도를 받는 중…': 'Loading 3D map…', '3D 지도 받기': 'Load 3D map',
   '3D 지도를 다 받지 못했습니다(': 'Could not load the whole 3D map (', '이어 받기': 'Resume loading', '칸까지).': ' voxels loaded).', '높이 범례': 'Height legend', '높이': 'Height', '바닥 0 m': 'Floor 0 m', 'm 이상': 'm and up',
   '순서도 바뀜': 'order changed too', '지도 수정': 'Map edit', '지도 되돌리기': 'Map rollback', '시나리오 배정': 'Scenario assignment', '승인': 'Approve', '반려': 'Reject', '적용 불가(배정 대상이 바뀜)': 'Cannot apply (assignment target changed)',
@@ -1046,7 +1018,7 @@ export const EN: Record<string, string> = {
   '휴지통을 받지 못했습니다.': 'Could not load the trash.', '휴지통을 불러오는 중…': 'Loading the trash…', '지도 그림을 받지 못했습니다.': 'Could not load the map image.', '두 버전을 골라 비교합니다.': 'Pick two versions to compare.', '현재 버전': 'Current version',
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
-  '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted', '복원 중…': 'Restoring…',
+  '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted',
   '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.': 'Drive the robot around once and a map is made.',
   // W51 지도 탭 새 흐름(새 현장 등록 · 층 고르기 · 관리 칸 · 지형 u7 틀)
   '현장 이름과 첫 층을 정하면 그 층에 지도를 스캔하거나 올릴 수 있습니다.': 'Name the site and its first floor, then scan or upload a map for that floor.',
@@ -1058,14 +1030,12 @@ export const EN: Record<string, string> = {
   '지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.': 'Pick the floor to upload the map to. Register a new site with «Add» on the map tab.',
   '올리면 새 버전이 됩니다': 'Uploading makes a new version',
   '지도를 올릴 실제 현장 층이 없습니다. 지도 탭 「추가」 로 새 현장을 먼저 등록하세요.': 'No site floor to upload to. Register a new site with «Add» on the map tab first.',
-  '등록된 장소가 없습니다. 「＋ 장소」 로 새 현장을 등록하세요.': 'No sites yet. Register a new site with «＋ Site».',
   '새 건물': 'New building',
   '데모 현장 지도 판은 서버에서 아직 바꿀 수 없습니다. 판 편집 · 올리기 · 되돌리기는 실제 현장만 됩니다.': 'The server cannot change demo site map versions yet. Editing · uploading · rolling back work on real sites only.',
   '이 브라우저': 'This browser', '도구': 'Tools', '＋ 새 지형': '＋ New terrain', '서버에 저장된 지형이 없습니다.': 'No terrain saved on the server.',
-  '이 층은 아직 스캔하지 않았습니다.': 'This floor has not been scanned yet.', '장소 · 건물 · 층 편집': 'Edit sites · buildings · floors', '＋ 장소': '＋ Site', '＋ 건물': '＋ Building', '＋ 층': '＋ Floor',
-  '이름 바꾸기 · 삭제는 바로 서버에 저장됩니다. 지운 것은 휴지통에서 되돌립니다.': 'Renames · deletions are saved to the server right away. Restore deleted items from the trash.',
+'장소 · 건물 · 층 편집': 'Edit sites · buildings · floors',
   '지형 만들기': 'Create terrain',
-  '실측 지도 없이 시험할 지형을 새 지도로 만듭니다. 학습 지형에서 골라 놓습니다.': 'Create a test terrain as a new map without a scanned map. Pick it from the training terrains.', '새 시험 지형': 'New test terrain',
+'새 시험 지형': 'New test terrain',
   '머리줄에서 지도 만들 층을 고르세요.': 'Pick the floor to map in the header.',
   '진행 상황을 확인하는 중…': 'Checking progress…', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.': 'Starting… The robot is turning on mapping.', '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.': 'Could not check the robot status. Save or cancel.',
   '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.': 'Saving the map… Finishing may take a while.', '요청을 보내는 중… 답이 오면 단추가 다시 켜집니다.': 'Sending the request… The buttons come back when a reply arrives.', '받은 지도 보기': 'View received map',
@@ -1077,8 +1047,8 @@ export const EN: Record<string, string> = {
   '스캔 시작': 'Start scan', '로봇이 지도 기능을 켜는 중': 'Robot is turning on mapping', '로봇이 지도 기능을 켬': 'Robot turned on mapping', 'Point-LIO 실시간': 'Point-LIO live', 'GPU 로 다듬기': 'Refine on GPU', '지도 목록에 추가': 'Add to map list',
   // W70 지도 스캔(u7_6 · 폰 u14_2): 로봇 고르기 · 조종 · 다음 일
   '방향키와 A D, 조이스틱으로 천천히 걸으세요.': 'Walk slowly with the arrow keys, A D or the sticks.', '리모컨이나 폰으로 천천히 걸으세요.': 'Walk slowly with the remote or the phone.',
-  '스캔 로봇': 'Scan robot', '위치 대기': 'Waiting for position', '출발점으로 돌아와 끝내면 더 정확합니다': 'Finish back at the start for a better map', '내 담당': 'Mine',
-  '담당 넘겨받기': 'Take over ownership', '담당 정하기': 'Set owner', '스캔은 담당만 합니다': 'Only the owner can scan', '스캔은 담당 운영자가 합니다': 'The owning operator scans',
+  '스캔 로봇': 'Scan robot', '위치 대기': 'Waiting for position', '출발점으로 돌아와 끝내면 더 정확합니다': 'Finish back at the start for a better map',
+  '스캔은 담당만 합니다': 'Only the owner can scan', '스캔은 담당 운영자가 합니다': 'The owning operator scans',
   '스캔할 실기 로봇이 없습니다': 'No real robot to scan with', '요청을 보냈습니다 · 답을 기다립니다': 'Request sent · waiting for an answer', '로봇을 고르면 영상이 보입니다': 'Pick a robot to see its video',
   '몰며 스캔': 'Drive and scan', '다음 할 일': 'Next step', '영상': 'Video', '로봇 바꾸기': 'Change robot',
   '분 : 초': 'min : s', '모은 점': 'Points collected', '점 · 멈춤': 'points · paused', '위치 맞춤': 'Localization', '좋음': 'Good', '나쁨': 'Poor',
@@ -1274,11 +1244,9 @@ export const EN: Record<string, string> = {
   '«실행»을 누르면 고른 시나리오를 시작합니다.': 'Press «Run» to start the selected scenario.', '설치 파일을 확인하는 중': 'Checking installers',
   '처음 실행 때 「Windows의 PC 보호」 가 뜨면 「추가 정보 → 실행」': 'If «Windows protected your PC» appears on first run, choose «More info → Run anyway»', '만드는 중 · 잠시 뒤 다시': 'Building · try again shortly',
   '노트북 화면의 6 자리 코드를 오른쪽 칸에 넣기': 'Enter the 6-digit code from the laptop screen in the field on the right',
-
   '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '약 30 cm': 'About 30 cm', '확인 중': 'Checking',
   '노트북 화면의 6 자리 코드': '6-digit code on the laptop screen', '6 자리 코드': '6-digit code',
   '로봇 몸통 아래 기체번호와 같은지 보세요.': 'Check that it matches the serial under the robot\'s body.', '기종': 'Model',
-
   '로봇 프로그램 연결 기다리는 중': 'Waiting for the robot program to connect', '로봇 연결 순서 점검': 'Robot connection step check', '서버가 응답하지 않습니다': 'The server is not responding',
   '응답 없음': 'No response', '로봇 한계 옆 0 m/s': 'Robot side limit 0 m/s', '화면 연결이 끊겼습니다': 'Screen connection lost', '로봇에서 영상을 받지 못하고 있습니다': 'Not receiving video from the robot', '알림 접기': 'Collapse alerts',
   '시간이 다 되었습니다 · 정리를 확인하고 있습니다.': 'Time is up · confirming cleanup.', '1분 안에 시뮬을 끝냅니다.': 'The sim ends within 1 minute.', '5분 안에 시뮬을 끝냅니다.': 'The sim ends within 5 minutes.', '월드': 'World',
@@ -1565,7 +1533,6 @@ export const EN: Record<string, string> = {
   '폰에 뜬 QR 을 로봇 카메라에 보여 주세요': 'Show the QR on your phone to the robot camera', '임무나 알림이 생기면 여기에 쌓입니다': 'Missions and alerts will show up here',
   '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '오늘 일정이 없습니다': 'Nothing scheduled today', '로그인 중': 'Logging in', '바꾸는 중': 'Changing',
 };
-
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
 const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution' };
@@ -1575,7 +1542,6 @@ const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사�
 const PART: Record<string, string> = { 고관절: 'hip', 엉덩이: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
 /** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
 export const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
-
 /** 「 · 」 로 이은 글(맨 끝 규칙) */
 const JOIN = /^[^·]+(?: · [^·]+)+$/;
 /** 규칙 조각: 사전 → 규칙(이은 글 규칙 빼고) · 없으면 그대로 */
@@ -1595,6 +1561,18 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // W60 지도 탭 흐름 · 관리(u7/floorflow · pick Manage)
+  [/^(.+) 만 받았습니다\. 설정 파일\(\.yaml\)을 함께 놓으세요\.$/, (m) => `Only ${m[1]} arrived. Drop the settings file (.yaml) with it.`],
+  [/^(.+) 만 받았습니다\. 지도 그림\(\.png 나 \.pgm\)을 함께 놓으세요\.$/, (m) => `Only ${m[1]} arrived. Drop the map image (.png or .pgm) with it.`],
+  [/^v(\d+) 승인됨$/, (m) => `v${m[1]} approved`],
+  [/^v(\d+) 승인 기다림$/, (m) => `v${m[1]} awaiting approval`],
+  [/^(.+) v(\d+) 승인됨$/, (m) => `${m[1]} v${m[2]} approved`],
+  [/^(.+) v(\d+) 승인 기다림$/, (m) => `${m[1]} v${m[2]} awaiting approval`],
+  [/^스캔 중 · (.+) 천천히 걸리세요$/, (m) => `Scanning · walk the robot slowly ${m[1]}`],
+  [/^(.+) 휴지통으로 옮김$/, (m) => `${m[1]} moved to Trash`],
+  [/^(.+) 되돌림$/, (m) => `${m[1]} restored`],
+  [/^(.+) 이름 바꾸기$/, (m) => `Rename ${m[1]}`],
+  [/^안의 (?:건물 (\d+))?(?:, )?(?:층 (\d+))?도 함께 휴지통으로 옮길까요\?$/, (m) => `Also move ${[m[1] && `${m[1]} building${m[1] === '1' ? '' : 's'}`, m[2] && `${m[2]} floor${m[2] === '1' ? '' : 's'}`].filter(Boolean).join(' and ')} inside to Trash?`],
   // 로봇 탭 실시간 정보 표(W49 · metrics.tsx Val): 받은 주기 뒤 로봇이 보낸 값
   [/^로봇 쪽 (\d+(?:\.\d+)?(?: (?:Hz|fps))?)$/, (m) => `robot side ${m[1]}`],
   // 사용자와 권한 표 위(W54 · settingsu9 Users)
@@ -2196,7 +2174,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 지도로 바꿨습니다$/, (m) => `Switched to the ${part(m[1])} map`],
   [/^(.+) 지도$/, (m) => `${part(m[1])} map`],
   // 5 차(11/29 W1) 안전 값 글 전체 훑기
-
   // 5 차(11/29 W1) 값 글 전체 훑기
   [/^(.+) · 이 지점 대기 (\d+)초$/, (m) => `${part(m[1])} · wait ${m[2]} s here`],
   [/^(?:(국내|해외|시험) · )?(.+?) · (\d+) (층|구간)( · 지도 없음)?$/, (m) => `${m[1] ? part(m[1]) + ' · ' : ''}${part(m[2])} · ${part(m[3] + ' ' + m[4])}${m[5] ? ' · ' + part('지도 없음') : ''}`],

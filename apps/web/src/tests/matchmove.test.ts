@@ -62,7 +62,7 @@ describe('매치무브(D5)', () => {
     expect(viewSrc).toMatch(/const P = api\.pose;\n\s+if \(P\) \{/);
     expect(viewSrc).toMatch(/\} else \{[\s\S]{0,1400}if \(d\) \{ gpos = flow\(gpos, d, dt\)/);   // W61: 그 사이에 오돔 바닥(odomStep)이 먼저
     expect(viewSrc).toMatch(/if \(!seen\) ctl\?\.update\(\);/);
-    expect(u4src).toMatch(/at=\{mapPose\(online \? onMap\(s\?\.location\) : null\)\}/);   // W61: floor_id 없는 위치는 지도 자세 아님
+    expect(u4src).toMatch(/at=\{mapPose\(online && !stale \? onMap\(s\?\.location\) : null\)\}/);   // W61: floor_id 없는 위치는 지도 자세 아님 · W68: 지금 승인 판이 아닌 판 위치도
   });
   // reviewer 낮음(11-29): 자세가 묵으면(updated_at 이 2 s 동안 안 바뀜 · 가정 값) 마지막 자리에 두고 걸음을 멈춤
   it('poseClock: updated_at 이 바뀐 화면 시각부터 잼 · 같은 값이면 나이가 늚 · 없으면 0', () => {

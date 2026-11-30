@@ -52,8 +52,12 @@ const ART: Record<string, string> = { robots: 'robot', records: 'records' };
 function empty(kind: string, art = !!ART[kind]) {   // art = false: 폰 기록(phonehistory · W64 범위 밖)은 선 아이콘 그대로
   const e = $(`[data-empty="${kind}"]`);
   expect(e, kind).toBeTruthy();
+  // 합침(integ): W64 = 로봇 · 기록 빈 칸 생성 그림(src 고정) · W60 = 지도 탭 빈 칸(map · pick-floor) 그림 하나 · 그 밖 선 아이콘
   if (art) {
     expect([...e!.querySelectorAll('img[data-empty-art]')].map((x) => x.getAttribute('src'))).toEqual([`/art/empty/${ART[kind]}_dark.webp`]);
+    expect(e!.querySelector('svg[data-empty-icon], canvas')).toBeNull();
+  } else if (/^(map|pick-floor)$/.test(kind)) {
+    expect(e!.querySelectorAll('img[data-empty-art]')).toHaveLength(1);
     expect(e!.querySelector('svg[data-empty-icon], canvas')).toBeNull();
   } else {
     expect(e!.querySelectorAll('svg[data-empty-icon]')).toHaveLength(1);
@@ -96,7 +100,7 @@ describe('지도 없음', () => {
     expect(r.why).toBe('현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.');
     expect(r.acts).toEqual(['새 현장 등록']);
     expect(r.e.querySelector('[data-empty-add]')!.className).toBe('btnp');
-    expect(r.e.querySelector('svg.art[data-scan-art]')!.children.length).toBeGreaterThan(0);
+    expect(r.e.querySelector('img.art[data-empty-art]')!.getAttribute('src')).toMatch(/art\/empty\/map_(dark|light)\.webp$/);
   });
   // 칠한 단추는 STOP 말고 하나(검수 07:47) · D13 뒤 머리 「새 지도 만들기」 없음
   const filled = () => [...box.querySelectorAll<HTMLElement>('main .btn.pri, [data-u7] .btnp')].map((b) => b.textContent);
@@ -120,8 +124,10 @@ describe('지도 없음', () => {
     if (b) { act(() => b.click()); await flush(); }
     const r = empty('pick-floor');
     expect(r.title).toBe('지도 없음');
-    expect(r.acts).toEqual(['지도 스캔', '3D 지도 올리기', '파일 올리기']);
-    expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-empty-act]')!.className).toBe('btns');
+    // 옛 기대(W60 전): acts = ['지도 스캔', '3D 지도 올리기', '파일 올리기'] · 보조 [data-empty-act]
+    // W60(팀장 12:28 · 13:04): 같은 칸이 끌어 놓는 곳 · 올리기 단추는 「지도 올리기」 하나(형식은 스스로 알아봄)
+    expect(r.acts).toEqual(['지도 스캔', '지도 올리기']);
+    expect(r.e.querySelector('.btnp')!.textContent).toBe('지도 스캔'); expect(r.e.querySelector('[data-flow-pick]')!.className).toBe('btns');
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull();
     expect($('[data-empty="map"]')).toBeNull();
   });

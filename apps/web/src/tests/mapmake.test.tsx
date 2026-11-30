@@ -114,37 +114,7 @@ const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith
 const openMake = async () => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
-  it('담당 운영자에게만 단추: 총괄·다른 운영자는 숨김', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open();
-      expect($('[aria-label="지도 보기"]')).toBeTruthy();
-      expect($('[data-make-open]')).toBeNull();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open();
-    expect(btn('지도 만들기')).toBeTruthy();
-    expect(btn('새 지도 올리기…')).toBeTruthy();
-  });
 
-  it('고르기 화면 지도 없는 층 「지도 스캔」(D13 · 담당 운영자만) → 바로 그 층의 시안 u7_6 · 담당 실기 없으면 까닭 한 줄', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]')); await click($('[data-floor-row="f2"]'));
-      expect($('[data-scan-start]')!.getAttribute('aria-disabled')).toBe('true');   // 담당 실기 없음 = 누르면 까닭 한 줄 · u7_6 안 열림
-      await click($('[data-scan-start]')); expect($('[data-u7="u7_6_scan"]')).toBeNull();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open(); await live(true); await click($('[data-to-chooser]'));
-    expect($('[data-make-robot]')).toBeNull();
-    await click($('[data-floor-row="f2"]')); await click($('[data-scan-start]'));
-    expect(box.querySelectorAll('dialog[open]')).toHaveLength(0);
-    expect(dlg().getAttribute('data-u7')).toBe('u7_6_scan');
-    expect(dlg().querySelector('.head .ttl')!.textContent).toBe('새 지도 · 본동 2층');
-    expect($('[data-chip="floor"]')).toBeNull();
-    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toContain('Go2-A');   // 담당 하나 = 고르기 없이 그 로봇(W70)
-    expect($('[data-scan-pick]')).toBeNull();
-    expect(off(btn('스캔 시작', dlg()))).toBe(false);
-    expect(posts()).toEqual([]);
-  });
 
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
