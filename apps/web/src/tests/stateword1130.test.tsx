@@ -73,7 +73,7 @@ describe('[W15] 같은 로봇 = 세 화면 같은 상태 낱말', () => {
     act(() => { [...box.querySelectorAll<HTMLElement>('[aria-label="보기"] [role="button"]')][1].click(); });
     const list = Object.fromEntries(ROB.map((r) => [r.id, txt($(`.u5 .side .rrow[data-r="${r.name}"]`)?.querySelectorAll('small')[1])]));
     const mark = Object.fromEntries(ROB.map((r) => [r.id, first(txt($(`.u5 .mks .mk3[data-r3="${r.id}"] .lb small`)))]));
-    expect(list).toEqual({ ...WANT, k3: '야간 점검 B7' });   // 지도 보기 목록 오른쪽: 임무 중이면 임무 이름(시안 u5_3 · W97), 그 밖은 같은 상태 낱말
+    expect(list).toEqual(WANT);
     expect(mark).toEqual(WANT);
     act(() => root?.unmount()); root = null; box.remove();
     pcBoard.on = false;   // 로봇 탭 = 시안 u4(옛 PC 판 아님 · robotu4 시험과 같음)
@@ -121,7 +121,7 @@ describe('[W15 C] 경고 · 주의 수 = 지도 보기 경고 표시', () => {
     expect(mapBad.length).toBeGreaterThan(0);
     expect(f.filter(GROUP['경고']).length).toBe(mapBad.length);
     expect(f.filter(GROUP['주의']).length).toBeGreaterThan(0);
-    expect($('[data-sum="주의"]')).toBeNull();   // 주의 칸은 시안 u5_1 대로 없음(W97) · 주의 로봇은 노란 테두리 · 최근 경고로
+    expect(count('주의')).toBe(String(f.filter(GROUP['주의']).length));
   });
 });
 

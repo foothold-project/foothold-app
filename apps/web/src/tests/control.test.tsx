@@ -55,8 +55,6 @@ const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const tiles = () => $$('[aria-label="로봇 타일"] .tile');
 const tile = (id: string) => $(`.tile[data-robot="${id}"]`);
-/** 머리 줄 칸 수(0 건 칸은 접혀 없음 = 0 · 시안 u5_1 W97) */
-const chipN = (k: string) => Number(document.querySelector(`[data-sum="${k}"] b`)?.textContent || 0);
 /** 시안 .sts 칸의 큰 글(작은 글 빼고) */
 const fact = (id: string, k: string) => { const e = tile(id).querySelector(`[data-fact="${k}"]`); return e ? [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : null; };
 const small = (id: string, k: string) => tile(id).querySelector(`[data-fact="${k}"] small`)?.textContent ?? null;
@@ -93,11 +91,7 @@ describe('관제 탭', () => {
     expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall', 'side']);
     expect($$('.u5 .tb .seg2 [data-v]').map((e) => e.textContent)).toEqual(['타일 보기', '지도 보기']);
     expect($('.u5 .tb [data-home]')).toBeNull();   // 「첫 화면으로」 는 머리 줄에서 뺌 · 지도 보기 안 「전체 보기」(팀장 02:21)
-    // 시안 u5_1 칸 줄(W97): 주의 칸 없음 · 0 건 칸은 접음 · 차례는 그대로. 수를 모르는 칸(가용 못 받음)은 남김
-    const shown = $$('.u5 .tb .cnt').map((e) => e.dataset.sum!);
-    expect(shown).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고'].filter((k) => shown.includes(k)));
-    expect(shown).not.toContain('주의');
-    expect(shown.every((k) => $(`[data-sum="${k}"] b`).textContent !== '0')).toBe(true);
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);
     expect($('[data-sum="임무 중"] b').textContent).toBe('6');   // 임무 중 배지 = 진행 중인 임무가 있는 실기 · 데모(K-07 끊김 · K-08 시뮬 빼고)
     expect($('[data-sum="충전"] b').textContent).toBe('');   // 가용(GET /robots/availability)을 받지 못함 = 수를 비움(em dash 없음)
     expect($('[data-sum="충전"]').dataset.none).toBe('true');
@@ -150,7 +144,7 @@ describe('관제 탭', () => {
     expect(u5Css).toContain('.u5 .cnt.on{border-color:currentColor;background:color-mix(in srgb,currentColor 12%,transparent)}');
     expect(u5Css).toContain('.u5 .cnt{cursor:pointer;border:1px solid transparent;border-radius:8px;padding:4px 8px;margin:-5px -4px}');   // 고르지 않은 칩 = 테두리 없음 · 이웃 칩 선 사이 14 - 8 = 6px(팀장 03:25)
     // 칸마다 수 = 그 칸으로 걸렀을 때 남는 타일 수(경고 · 주의 = 테두리 축도 같음)
-    for (const k of ['임무 중', '연결 중', '시뮬', '경고'].filter((k) => document.querySelector(`[data-sum="${k}"]`))) { press(k); expect([k, tiles().length]).toEqual([k, Number(sum(k).querySelector('b')!.textContent)]); press(k); }
+    for (const k of ['임무 중', '연결 중', '시뮬', '경고', '주의']) { press(k); expect([k, tiles().length]).toEqual([k, Number(sum(k).querySelector('b')!.textContent)]); press(k); }
     for (const w of ['<Mini all={shown}', '<SiteView key={home} all={shown}', '<MapSide all={shown}']) expect(u5Src).toContain(w);   // 작은 지도 · 지도 보기도 같은 목록
   });
   it('타일 한 장 = 시안 칸 그대로: 칸(뒤 1 m) · 이름 · 모드 · 임무 + 할 일 · 진행 막대 · 위치 · 배터리 · 온도 · 연결 · 조종', () => {
@@ -182,7 +176,7 @@ describe('관제 탭', () => {
     expect(tile('g9').dataset.tone).toBe('warn'); expect(tile('g9').classList.contains('lv-warn')).toBe(true); expect(tile('g9').classList.contains('warncell')).toBe(true);
     expect(tile('g9').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 배터리 낮음');
     expect(tile('g3').dataset.tone).toBeUndefined();
-    expect(['경고', '주의'].map((k) => document.querySelector(`[data-sum="${k}"]`))).toEqual([null, null]);   // 경고 0 = 칸 접음 · 주의 칸은 시안 u5_1 대로 없음(W97) · g9 주의는 노란 테두리로
+    expect(['경고', '주의'].map((k) => $(`[data-sum="${k}"] b`).textContent)).toEqual(['0', '1']);   // g9 = 주의(테두리 warn) · 경고 칸과 나눔(조정 02:30)
     expect(wallGrid(8).zoom).toBe(1);   // 8 칸 = 시안 4×2 그대로(줄이지 않음)
   });
 
@@ -200,7 +194,7 @@ describe('관제 탭', () => {
     const w = $('[aria-label="로봇 타일"]'), g = wallGrid(n), cols = g.units ?? g.cols;
     const spans = [...w.children].map((c) => Number((c as HTMLElement).style.gridColumn.replace('span ', '')) || 1);
     return { tiles: tiles().length, count: w.dataset.count, cells: spans.reduce((a, b) => a + b, 0), grid: cols * g.rows,
-      states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + chipN(k), 0) };   // 0 건 칸은 접혀 없음 = 0
+      states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + Number($(`[data-sum="${k}"] b`).textContent || 0), 0) };
   };
   for (const n of [9, 10, 20]) it(`[GAP 81] 실제 ${n} 대: 타일 ${n} · 상태 칩 합 ${n} · 격자 칸 = 타일 칸(빈 칸 없음) · 누르면 고른 테두리 하나`, () => {
     const R = TWENTY.slice(0, n);
@@ -216,7 +210,8 @@ describe('관제 탭', () => {
     const c = wallCheck(n);
     expect(c).toEqual({ tiles: n, count: String(n), cells: c.grid, grid: c.grid, states: n });
     // 필터 겹침: 상태 칩 둘 = 두 수의 합만 타일 · 그 대수로 격자 · 빈 칸 없음 · 칩 수는 그대로
-    const want = chipN('임무 중') + chipN('대기');
+    const num = (k: string) => Number($(`[data-sum="${k}"] b`).textContent);
+    const want = num('임무 중') + num('대기');
     act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
     const f = wallCheck(want);
     expect(f).toEqual({ tiles: want, count: String(want), cells: f.grid, grid: f.grid, states: n });
@@ -629,14 +624,11 @@ describe('관제 탭', () => {
     expect(tile('g4').dataset.tone).toBe('crit');
     const a = $('[data-alarm="g4"]');
     expect(a.querySelector('.ttl')!.textContent).toBe('경보 · K-05 관절 위험');
-    expect(a.querySelector('[data-alarm-say]')!.textContent).toBe('뒤 왼 종아리 72 °C 입니다. 곧 보호 동작으로 주저앉습니다. 앉혀서 식히세요.');   // 시안 u5_5 문장 꼴 · 할 일은 HEAT_SAY(팀장 12:54)
-    expect($('[data-alarm-edge]')).toBeTruthy();   // 시안 u5_5 화면 둘레 빨간 테
-    expect(a.querySelector<HTMLElement>('[data-alarm-say]')!.style.color).toBe('var(--u5-on)');   // 어둠 흰 글 · 밝음 그라파이트(밝은 판 옅은 빨강 위 흰 글이 안 읽혔음)
-    expect($('[data-alert="g4"]')).toBeTruthy();   // 경보 칸 로봇도 최근 경고 줄에(시안 u5_5 K-05 위험 줄)   // 옛 「왼쪽 뒷다리 무릎이 72 °C 입니다. 로봇은 스스로 멈추지 않습니다.」
+    expect(a.textContent).toContain('뒤 왼 종아리 72 °C · 곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');   // 옛 「왼쪽 뒷다리 무릎이 72 °C 입니다. 로봇은 스스로 멈추지 않습니다.」
     expect(a.textContent).not.toContain('스스로 멈추지');
     act(() => { a.querySelector<HTMLElement>('.rstop')!.click(); });
     expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['g4']);
-    expect($$('[aria-label="최근 경고"] [data-alert]')[0].dataset.alert).toBe('g4');   // 경보 칸 로봇도 최근 경고 맨 위 줄(시안 u5_5 · W97 · 옛: 뺌)
+    expect($$('[aria-label="최근 경고"] [data-alert]').some((e) => e.dataset.alert === 'g4')).toBe(false);   // 경보 칸에 나온 로봇은 최근 경고에서 뺌
   });
 
   it('경고 칸을 골라도 고른 표시가 남음: 경고 테두리 위에 바깥 초록 고리(어둠 · 밝음 · 경고 규칙보다 뒤)', () => {
@@ -1208,8 +1200,9 @@ describe('관제 탭', () => {
     mount('u-park', pre); feed(pre);   // 운영 관리자 = 받은 로봇 상태로 센 경고 수(총괄은 서버 요약 값 · 아래 시험)
     expect(tiles()).toHaveLength(2);
     expect(tiles().every((t) => t.dataset.tone === undefined && !t.querySelector('[data-warn-flag]'))).toBe(true);
-    expect(document.querySelector('[data-sum="경고"]')).toBeNull();   // 경고 0 = 칸 접음(시안 u5_6 · W97)
-    expect(['연결 중', '시뮬'].map(chipN)).toEqual([0, 0]);
+    expect($('[data-sum="경고"] b').textContent).toBe('0');
+    expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);   // 시안 칸 줄 그대로 · 0 이면 0
+    expect(['연결 중', '시뮬'].map((k) => $(`[data-sum="${k}"] b`).textContent)).toEqual(['0', '0']);
     expect($('[data-alarm]')).toBeNull();
     expect($$('[aria-label="최근 경고"] [data-alert]')).toHaveLength(0);
     expect($('main').textContent).not.toContain('연결 끊김');
@@ -1287,9 +1280,9 @@ describe('관제 탭', () => {
     mount('u-kim', TWENTY); feed(TWENTY, runs(going));
     await act(async () => {});
     expect([$('[data-sum="임무 중"]').dataset.src, $('[data-sum="임무 중"] b').textContent]).toEqual([undefined, String(going.length)]);
-    expect(document.querySelector<HTMLElement>('[data-sum="경고"]')?.dataset.src).toBeUndefined();
-    expect(chipN('경고')).toBe(document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length);
-    expect(document.querySelector('[data-sum="주의"]')).toBeNull();   // 주의 칸 없음(시안 u5_1 · W97)
+    expect($('[data-sum="경고"]').dataset.src).toBeUndefined();
+    expect($('[data-sum="경고"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length));
+    expect($('[data-sum="주의"] b').textContent).toBe(String(document.querySelectorAll('.u5 .tile.lv-warn').length));
     const ap = $('.bar .tabs [data-approvals]');
     expect([ap.dataset.approvals, ap.hidden, ap.textContent]).toEqual(['4', false, '결재 4']);
     act(() => { ap.click(); window.dispatchEvent(new HashChangeEvent('hashchange')); });
@@ -1315,7 +1308,7 @@ describe('관제 탭', () => {
       if ('code' in rep) d.mockRejectedValue(rep); else d.mockResolvedValue(rep as never);
       mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']));
       await act(async () => {});
-      expect(['임무 중', '경고'].map(chipN)).toEqual([6, document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length]);   // 수 칸은 타일로 셈 · 요약 실패와 무관
+      expect(['임무 중', '경고'].map((k) => $(`[data-sum="${k}"] b`).textContent)).toEqual(['6', String(document.querySelectorAll('.u5 .tile.lv-bad, .u5 .tile.lv-crit').length)]);   // 수 칸은 타일로 셈 · 요약 실패와 무관
       expect($('[data-dash-err]').textContent).toContain(says);
       expect($('.bar [data-approvals]').dataset.approvals).toBe('');
       expect($('.bar [data-approvals]').hidden).toBe(true);
@@ -1324,8 +1317,8 @@ describe('관제 탭', () => {
   });
   it('운영 관리자: 수 칸은 받은 로봇 상태로 셈 · 서버 요약 칸 표시 없음 · 결재 표 없음', () => {
     mount('u-lee', TWENTY); feed(TWENTY);
-    expect(document.querySelector<HTMLElement>('[data-sum="임무 중"]')?.dataset.src).toBeUndefined();
-    expect(chipN('경고')).toBe(0);   // 내 로봇 10 대 중 테두리 경고 없음(0 = 칸 접음)
+    expect($('[data-sum="임무 중"]').dataset.src).toBeUndefined();
+    expect($('[data-sum="경고"] b').textContent).toBe('0');   // 내 로봇 10 대 중 테두리 경고 없음
     expect($('.bar [data-approvals]')).toBeNull();
   });
 
@@ -1339,7 +1332,7 @@ describe('관제 탭', () => {
     mount('u-kim', TWENTY);   // 실시간 state 전: 상세 값
     await act(async () => { tile('g6').click(); });
     expect(got.mock.calls.map((c) => c[0])).toEqual(['g6']);
-    expect(kv('임무')).toBe('공정 순찰 A · 할 일 2 / 4');
+    expect(kv('임무')).toBe('공정 순찰 A · 이동 중 · 할 일 2 / 4');
     expect(kv('위치')).toMatch(/^x 1\.3 m · y -3\.0 m \(\d\d:\d\d:\d\d\)$/);
     expect(kv('조종')).toBe('박OO');
     expect(kv('모드')).toBe('');
@@ -1396,9 +1389,9 @@ describe('관제 탭', () => {
     root!.render(<App user={USERS.find((u) => u.id === 'u-kim')} robots={TWENTY.map((r) => (r.id === 'g6' ? { ...r, owner: 'u-park', ownerName: '박OO' } : r))} />);
     await act(async () => {});
     expect(got).toHaveBeenCalledTimes(2);
-    expect(kv('임무')).toBe('새 임무 · 할 일 0 / 1');
+    expect(kv('임무')).toBe('새 임무 · 이동 중 · 할 일 0 / 1');
     await act(async () => { late(ROBOT()); });
-    expect(kv('임무')).toBe('새 임무 · 할 일 0 / 1');   // 늦게 온 옛 답은 버림
+    expect(kv('임무')).toBe('새 임무 · 이동 중 · 할 일 0 / 1');   // 늦게 온 옛 답은 버림
   });
 
   // C2 · D1(app-design-lx 05:12 결정): 관제 탭 STOP 은 고른 타일 로봇을 한 번에 · 고른 것이 없으면 첫 누름 = 고르기, 맨 위 «모두 정지 (N 대)»
@@ -2071,17 +2064,15 @@ describe('관제 탭', () => {
       expect(t.textContent).not.toContain('시뮬 등록');
     } finally { av.mockRestore(); sc.mockRestore(); }
   });
-  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 「뒤 2 m」 하나(까닭은 title · 시안 u5_1 W97) · 시뮬 · 데모는 열지 않음', () => {
+  it('실기 타일 카메라: 받은 영상(drive-media rgb)이 있으면 그 그림, 없으면 «카메라 신호 없음 · 까닭» · 시뮬 · 데모는 열지 않음', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k8']));
     const sock = (id: string) => FakeWS.all.filter((w) => w.url.endsWith(`/api/v1/robots/${id}/drive-media/rgb`)).pop();
     expect(sock('k8')).toBeUndefined();   // 시뮬은 모형 그대로
     const k1 = sock('k1')!;
     expect(k1).toBeTruthy();
-    const none = () => tile('k1').querySelector<HTMLElement>('[data-cam="none"]')!;
-    expect([none().textContent, tile('k1').querySelectorAll('.ov').length]).toEqual(['뒤 2 m', 1]);   // 칸 위 글은 하나(카메라 신호 칩 없음)
-    expect(none().title).toContain('카메라 신호 없음');
+    expect(tile('k1').querySelector('[data-cam="none"]')!.textContent).toContain('카메라 신호 없음');
     act(() => { k1.open(); k1.recv({ t: 'media.status', version: 'media/1', channel: 'rgb', robot: 'k1', epoch: 0, reason: 'No fresh source sample within 1 second' }); });
-    expect(none().title).toMatch(/^카메라 신호 없음 · ./);   // 까닭이 붙음(title)
+    expect(tile('k1').querySelector('[data-cam="none"]')!.textContent).toMatch(/^카메라 신호 없음 · ./);   // 까닭이 붙음
     act(() => { k1.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'k1', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect(tile('k1').querySelector<HTMLImageElement>('img[data-cam="live"]')!.getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     expect(tile('k1').querySelector('[data-cam="none"]')).toBeNull();

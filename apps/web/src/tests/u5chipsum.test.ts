@@ -1,6 +1,6 @@
 // 관제 머리 칩(lead 14:08 · 팀장 지적 7/9): 상태 칩 합 = 전체. 「대기 · 임무 전」 처럼 칩이 없던 상태는 대기 칩(로봇 탭 railgroup 넷째 묶음과 같은 「남는 것은 대기」)
 import { describe, expect, it } from 'vitest';
-import { GROUP, STATE_GROUPS, chipWord, tileBadge, type TileFacts } from '../proto/u5';
+import { GROUP, STATE_GROUPS, tileBadge, type TileFacts } from '../proto/u5';
 import type { Robot } from '../fake';
 import u5src from '../proto/u5.tsx?raw';
 
@@ -45,17 +45,9 @@ describe('관제 상태 칩 합 = 전체', () => {
     for (const f of odd) expect(STATE_GROUPS.filter((g) => GROUP[g](f)), f.x.id).toHaveLength(1);
     expect([odd[6], odd[7], odd[8]].map((f) => STATE_GROUPS.find((g) => GROUP[g](f)))).toEqual(['충전', '점검', '시뮬']);
   });
-  it('머리 줄(시안 u5_1 · W97): 대기 칩은 남기고(0 이면 접힘) · 주의 칩 · 겹침 세로 선은 없음 · 0 건 칩은 접힘', () => {
+  it('머리 줄: 대기 칩을 그리고 · 경고 · 주의 앞에 세로 선(겹쳐 셈)', () => {
     expect(u5src).toContain("{cnt('대기', IC.home, n(GROUP['대기']))}");
-    expect(u5src).not.toContain("{cnt('주의'");
-    expect(u5src).not.toContain('data-sep="overlap"');
-    expect(u5src).toContain('if (v === 0 && !on) return null;');
-  });
-  it('칩 글(시안 u5_1 · W97): 연결 중 = 「연결중」 · 시뮬은 임무 중인 시뮬이 없을 때만 「시뮬 대기」 · 나머지는 갈래 이름 그대로', () => {
-    const idleSim = tf(robot('s1', { sim: true }), { sim: true }), runSim = tf(robot('s2', { sim: true }), { sim: true, onRun: true });
-    expect(chipWord('연결 중', [])).toBe('연결중');
-    expect(chipWord('시뮬', [idleSim])).toBe('시뮬 대기');
-    expect(chipWord('시뮬', [idleSim, runSim])).toBe('시뮬');
-    expect(chipWord('임무 중', [runSim])).toBe('임무 중');
+    const sep = u5src.indexOf('data-sep="overlap"');
+    expect(sep).toBeGreaterThan(u5src.indexOf("{cnt('시뮬'")); expect(sep).toBeLessThan(u5src.indexOf("{cnt('경고'"));
   });
 });

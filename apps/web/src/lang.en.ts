@@ -230,7 +230,7 @@ export const EN: Record<string, string> = {
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History',
-  '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '연결중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
+  '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
   '정면 상태로 뒤집기': 'Flip to front view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
   '정지 잠금': 'Stop latched', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
   '카메라 신호 없음 · 로봇 상태를 확인하는 중입니다': 'No camera signal · checking robot status', '연결 전': 'Not connected', '작은 지도': 'Mini map', '점 = 로봇 · 점선 = 시뮬': 'Dot = robot · dashed = sim',
@@ -290,7 +290,7 @@ export const EN: Record<string, string> = {
   '기록 거르기': 'History filters', '묶음': 'Group', '서버에 모드 전환 기록이 없습니다': 'The server has no mode-switch records', '찾기': 'Search', '기간': 'Period',
   // 3 차(11/29): 관제(u5) 화면에서 영어로 안 바뀌던 글 · 타일 배지(tileBadge) · 타일 덮개 · 작은 지도 · 오른쪽 칸 · 가짜 자료 띠 · 알림 카드 · 정지 고르기 창
   '대기 · 임무 전': 'Idle · no mission', '다시 연결 중': 'Reconnecting', '점검 중': 'Inspecting', '충전 중': 'Charging', '넘어짐': 'Fallen', '임무 멈춤': 'Mission paused',
-  '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
+  '시뮬 중': 'Sim', '조종 중': 'Driving', '임무 전 · 대기': 'No mission · idle', '경고 · 주의는 위 상태와 겹쳐 셉니다': 'Warnings and cautions overlap the status counts', '대기 중': 'Idle', '대기': 'Idle', '일시정지': 'Paused', '일시정지 · 연결 끊김': 'Paused · disconnected',
   '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery',
   '담당 없음': 'No owner', '알 수 없음': 'Unknown', '운영 관리자': 'Operator', '최고 관절 온도': 'Hottest joint', '마지막 화면': 'Last frame',
   '현장 승인 뒤 보임': 'Shown after field approval', '시간 지남(답 없음)': 'Timed out (no answer)', '조종권 기간 끝': 'Control period ended', '담당 바뀜': 'Owner changed',
@@ -1386,7 +1386,7 @@ export const EN: Record<string, string> = {
   '로봇 상태 받기 확인': 'Confirm robot status is received',
   '연결 프로그램에 «연결됨»이 뜨고 이 화면의 «로봇»이 «연결», «마지막 보고»가 초 단위로 바뀌면 됩니다.': 'Done when the program shows «Connected», «Robot» on this screen shows «Link», and «Last report» updates every second.',
   '노트북을 다시 설치했으면': 'If the laptop was reinstalled',
-  '«+ 새 로봇 추가»에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.': 'Reconnect with the QR or 6-digit code under «+ Add new robot». It links to the same robot and the old connection key is revoked.', '(마지막)': '(last)', '마지막': 'last',
+  '«+ 새 로봇 추가»에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.': 'Reconnect with the QR or 6-digit code under «+ Add new robot». It links to the same robot and the old connection key is revoked.', '(마지막)': '(last)',
   '이 판 위 현재 위치 없음 · 위치를 아직 받지 못했거나 다른 층·판에 있습니다.': 'No current location on this version. The location has not arrived yet or it is on another floor or version.', '· 보는 중': '· watching',
   '지도 목록을 받지 못해 지도 없이 엽니다.': 'Could not load the map list, opening without a map.', '실기 보기': 'Real robot view', '실기 보기 지도': 'Real robot view map', '지도 없이(기본 지형)': 'No map (default terrain)',
   '실기 보기 열기': 'Open real robot view',
@@ -1716,8 +1716,6 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^관절 (위험|주의|과열로 멈춤) · (.+ 곳)(?: ·)? ((?:가장 높음 )?[\d · ]+ °C)$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${heatVals(m[3])}`],
   [/^관절 (위험|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `Joint ${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
   [/^(위험|경고|주의|과열로 멈춤) · (.+) (\d+) °C$/, (m) => `${LV[m[1]]} · ${joint(m[2])} ${m[3]} °C`],
-  // 관제 경보 칸 문장(proto/u5 alarmSay · W97 시안 u5_5 꼴): 「<관절 글> 입니다. <HEAT_SAY 를 마침표로>.」
-  [/^(?:(.+) 입니다\. )?(70 °C 넘으면 주저앉습니다|곧 보호 동작으로 주저앉습니다\. 앉혀서 식히세요|과열로 멈춤\. 50 도 아래까지 세우지 마세요)\.$/, (m) => `${m[1] ? `${part(m[1])}. ` : ''}${(EN[m[2].split('. ').join(' · ')] ?? m[2]).split(' · ').map((x) => x.charAt(0).toUpperCase() + x.slice(1)).join('. ')}.`],
   [/^(.+) (\d+) °C · (위험|경고|주의|과열로 멈춤)$/, (m) => `${joint(m[1])} ${m[2]} °C · ${LV[m[3]]}`],
   [/^(.+?)이? (\d+) °C 입니다\.$/, (m) => `${joint(m[1])} is ${m[2]} °C.`],
   [/^((?:왼쪽|오른쪽) (?:앞|뒷)다리 \S+|(?:앞|뒤) (?:오른|왼) \S+) (\d+) °C$/, (m) => `${joint(m[1])} ${m[2]} °C`],

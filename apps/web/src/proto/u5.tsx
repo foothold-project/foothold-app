@@ -4,6 +4,7 @@ import { NO_SIGNAL, driveFeedText, useDriveFeed } from '../drivemedia';
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
+import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
 import { stopLine } from '../serverdrive';
 import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
@@ -309,19 +310,8 @@ const locOf = (f: TileFacts) => stateOf(f.x)?.location ?? (f.x.unknown === 'summ
 /** 정면 온도 칩: 관절 온도가 문턱(heatStage · 60 / 70 °C · 보호 동작)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
 function TempOv({ f }: { f: TileFacts }) {
   const lv = f.hot ? heatStage(f.hot.t, lyingNow(f.x)) : null, col = lv === 'warn' ? 'var(--u5-amb)' : lv ? 'var(--u5-red)' : undefined;
-  // 끊긴 로봇(시안 u5_4 K-07): 마지막으로 받은 관절 온도를 「(마지막)」 을 붙여 보임. 받은 적 없으면 글만
-  const last = !f.hot && f.lostNow ? lastHot(f.x) : null;
-  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }} data-temp-last={last != null || undefined}>{I(14, IC.temp)}{f.hot ? (lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`) : last != null ? `최고 관절 온도 ${Math.round(last)} °C (마지막)` : '최고 관절 온도'}</span>;
+  return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{f.hot ? (lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`) : '최고 관절 온도'}</span>;
 }
-/** 끊긴 로봇이 마지막으로 보낸 관절 온도 최고값(robot_info.temperature.joints · 연결 여부를 보지 않음). 없으면 null */
-export const lastHot = (x: Robot): number | null => {
-  const q = x.robotInfo?.temperature?.joints;
-  if (!q || q.length !== 12) return null;
-  const v = q.filter((c): c is number => c != null && Number.isFinite(c));
-  return v.length ? Math.max(...v) : null;
-};
-/** 정면 칸 아래 온도 칩을 둘지(시안 u5_1 · W97): 충전 · 점검 타일은 뒤집기 전에는 두지 않음(문턱을 넘은 관절이 있으면 둠). 뒤집기(u5_4)면 모두 둠 */
-export const tempChipOn = (f: Pick<TileFacts, 'charging' | 'job' | 'sim' | 'hot'>, flipped: boolean) => flipped || !tilePad(f) || !!(f.hot && tempLevel(f.hot.t));
 function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string> }) {
   const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
@@ -336,9 +326,9 @@ function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap
   const showFront = v.front;
   return <div style={{ height: '222px' }} className={showFront ? 'cv st' : 'cv'} data-face={showFront ? 'front' : 'live'}>
     <canvas ref={ref} className={showFront ? 'front' : 'rear'} data-go2={go2}></canvas>
-    {f.lostNow && !front ? <div className="lk">{I(24, IC.wifi, 'var(--u5-amb)')}다시 연결 중<small>마지막 화면 {f.lostAt}</small></div>   /* 끊김은 임무 전 정면이어도 먼저 · 뒤집기(u5_4)면 모형 + 마지막 온도(시안 K-07) */
+    {f.lostNow ? <div className="lk">{I(24, IC.wifi, 'var(--u5-amb)')}다시 연결 중<small>마지막 화면 {f.lostAt}</small></div>   /* 끊김은 시점과 상관없이 먼저(임무 전 정면이어도) */
       : (f.sim || (idleNow(f.x) && !f.onRun && !f.charging && !f.job && !(f.hot && tempLevel(f.hot.t)))) && showFront ? <span className="g dk ov" style={{ left: '8px', bottom: '8px' }}>{I(14, IC.temp)}{stText(f.x)} · 정면 보기</span>
-      : showFront ? (tempChipOn(f, front) ? <TempOv f={f} /> : null)
+      : showFront ? <TempOv f={f} />
       : f.x.sim ? <span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}{REAR_LABEL}</span>
       : <RealCam id={f.x.id} />}
     {f.stop ? <span className="stb" style={{ color: TONE_COL[f.stop.tone] ?? 'var(--mu2)' }} data-stop-line={f.stop.tone} title={f.stop.text}>{I(14, IC.stop)}{f.stop.text}</span>
@@ -346,14 +336,14 @@ function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap
   </div>;
 }
 
-/** 실기 카메라: 받은 영상(drive-media rgb)이 있으면 칸을 덮어 보여 주고, 없으면 2.0 m 뒤 모형(REAR_DIST · 0db6092c) · 까닭은 「뒤 2 m」 글의 title */
+/** 실기 카메라: 받은 영상(drive-media rgb)이 있으면 칸을 덮어 보여 주고, 없으면 2.0 m 뒤 모형(REAR_DIST · 0db6092c) 위에 «카메라 신호 없음 · 까닭» */
 function RealCam({ id }: { id: string }) {
   const feed = useDriveFeed(id, 'rgb'), [, tick] = useState(0), text = driveFeedText(feed, 'rgb');
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);   // 2 초 넘게 새 판이 없으면 «신호 없음» 으로 바뀌게
   if (feed.img && !text) return <><img className="cam" src={feed.img} alt={`${id} 카메라`} data-cam="live" style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover' }} />
     <span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}카메라</span></>;
-  // 시안 u5_1(W97): 칸 위 글은 「뒤 2 m」 하나. 신호 없음 까닭은 칩 대신 그 글의 title(마우스를 올리면 보임) · 모형은 그대로 그림
-  return <span className="g dk ov" style={{ left: '8px', top: '8px' }} data-cam="none" title={text || NO_SIGNAL.rgb}>{I(14, IC.cam)}{REAR_LABEL}</span>;
+  return <><span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}{REAR_LABEL}</span>
+    <span className="g dk ov" style={{ left: '8px', top: '40px', maxWidth: 'calc(100% - 16px)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-cam="none" title={text}>{I(14, IC.cam)}{text || NO_SIGNAL.rgb}</span></>;
 }
 
 /** 타일 오른쪽 위 상태 배지(팀장 01:17 · 01:19 · 시안 K-06 «점검 중» 꼴). 시뮬 · 데모 · 실기 · 새 로봇 모두 이 함수 하나, 위에서 먼저 맞는 하나:
@@ -443,8 +433,6 @@ export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
 };
 /** 고른 갈래 중 하나라도 맞으면 보임(여러 개 고름 = 합). 고른 것이 없으면 모두 */
 export const inGroups = (f: TileFacts, pick: readonly Group[]) => !pick.length || pick.some((g) => GROUP[g](f));
-/** 칸 글(시안 u5_1 · W97): 「연결중」 · 시뮬은 임무 중인 시뮬이 없으면 「시뮬 대기」(있으면 「시뮬」 · 수는 시뮬 전체라 글이 거짓이 되지 않게). 갈래 이름(data-sum · 필터)은 그대로 */
-export const chipWord = (k: Group, all: readonly TileFacts[]) => (k === '연결 중' ? '연결중' : k === '시뮬' && !all.some((f) => f.sim && keyIn(f, 'simrun')) ? '시뮬 대기' : k);
 function BadgeTag({ b }: { b: Badge }) {
   return <span className={`stb${b.pulse ? ' chk' : ''}`} style={{ color: b.col }} title={b.why} data-badge={b.key} data-pulse={b.pulse ? '1' : '0'} {...{ [`data-${b.key}`]: '' }}>{I(14, IC[b.icon])}{b.text}
     <i className={b.dim ? 'dim' : undefined} style={{ background: badgeDot(b) }}></i></span>;
@@ -614,7 +602,7 @@ function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; rout
     {toMap && armed && <span className="chip minihint" data-mini-hint>한 번 더 누르면 지도 보기</span>}</div></div>;
 }
 
-/** 최근 경고 = 주의가 필요한 로봇(기존 관제 needs · 관절 온도 · 끊김) · 경보 칸에 나온 위험 로봇도 맨 위 줄로(시안 u5_5). 시각 = 받은 시각(발생 시각 필드 없음) · 모르면 칸을 접음 */
+/** 최근 경고 = 주의가 필요한 로봇(기존 관제 needs · 관절 온도 · 끊김)에서 경보 칸에 나온 로봇을 뺀 것. 시각 = 받은 시각(발생 시각 필드 없음) · 모르면 칸을 접음 */
 const TONE_COL: Record<string, string> = { ok: 'var(--u5-ok)', warn: 'var(--u5-amb)', bad: 'var(--u5-red)' };
 /** 최근 경고 시각(팀장 21:24): 끊김 = 마지막 받은 시각, 정지 잠금 = 서버 status_since(그 잠금에 붙은 값일 때), 아니면 화면을 열 때 이미 경고면 «이어진 상태», 받는 동안 새로 생긴 경고는 그때 시각 */
 type Since = Map<string, { alert: boolean; at: string | null }>;
@@ -668,7 +656,7 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
   useRt();
   const { got, err } = useDetail(f.x.id, f.x.owner, cancel, refresh), hidden = f.x.unknown === 'summary';
   const s = hidden ? null : rt.get(f.x.id).state, loc = s ? s.location : got?.location ?? null;
-  const run = got?.current_run, runText = run ? `${run.scenario_name} · 할 일 ${run.progress.done} / ${run.progress.total}`   /* 시안 u5_2: 이름 · 할 일(진행 상태 낱말은 타일 배지) */ : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
+  const run = got?.current_run, runText = run ? `${run.scenario_name} · ${RUN[run.status] ?? run.status} · 할 일 ${run.progress.done} / ${run.progress.total}` : f.mission ? `${f.mission.name}${f.mission.total ? ` · 할 일 ${f.mission.done} / ${f.mission.total}` : ''}` : '진행 중인 임무가 없습니다';
   const lease = got?.lease, held = rt.get(f.x.id).holder;
   const who = held ? (held.id === me ? '나' : held.name) : lease ? (lease.holder_type === 'RUN' ? '임무' : lease.user ? (lease.user.id === me ? '나' : lease.user.display_name) : '') : '없음';
   return <div className="pane" style={{ padding: '18px 18px 18px' }} data-picked><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" translate="no" style={{ minWidth: 0, overflowWrap: 'anywhere' }} data-picked-name>{f.x.name}</span></div>
@@ -680,14 +668,12 @@ function Picked({ f, open, me, cancel, refresh, cells = false }: { f: TileFacts;
     {isFake(f.x.id) ? <div className="btns openb" style={{ height: '46px', marginTop: '12px', fontSize: '14px', opacity: 0.45, cursor: 'not-allowed' }} role="button" aria-disabled="true" tabIndex={-1} data-fake-block>{I(17, IC.dog)}가짜 로봇은 열 수 없습니다</div>
       : <div className="btns openb" style={{ height: '46px', marginTop: '12px', fontSize: '14px' }} role="button" tabIndex={0} onClick={open} onKeyDown={(e) => { if (e.key === 'Enter') open(); }}>{I(17, IC.dog)}로봇 탭에서 열기</div>}</div>;
 }
-/** 경보 칸 글(시안 u5_5 꼴 · 문장으로): 「앞 왼 종아리 72 °C 입니다. 곧 보호 동작으로 주저앉습니다. 앉혀서 식히세요.」 할 일은 HEAT_SAY(팀장 12:54) 그대로 · 시안의 「스스로 멈추지 않습니다」 는 쓰지 않음 */
-export const alarmSay = (line: string | null, st: HeatStage) => `${line ? `${line} 입니다. ` : ''}${HEAT_SAY[st].split(' · ').join('. ')}.`;
 function Alarm({ f, stop, open }: { f: TileFacts; stop?: (id: string) => void; open: () => void }) {
   const press = stop ? { 'data-stop-press': '', onPointerDown: (e: { button: number }) => { if (e.button === 0) stop(f.x.id); }, onClick: (e: { detail: number }) => { if (!e.detail) stop(f.x.id); } } : {};
   const st = (f.hot && heatStage(f.hot.t, lyingNow(f.x))) || 'crit';   // 경보 칸은 위험 · 보호 동작에만 뜸
   return <div className="pane abox" style={{ padding: '18px' }} data-alarm={f.x.id}><div className="row" style={{ gap: '10px', color: 'var(--u5-red)' }}>{I(22, IC.warn)}<span className="ttl" style={{ fontSize: '18px', color: 'var(--u5-red)' }}>경보 · <span translate="no">{f.x.name}</span> {`관절 ${HEAT_WORD[st]}`}</span></div>
     {/* 옛 글(로봇이 스스로 서지 않는다는 뜻)은 틀림(실기 Go2 X 79 °C 과열 보호로 엎드림 · 팀장 11/30 12:54) → 단계 글(heatStage) */}
-    <p style={{ fontSize: '14px', lineHeight: '1.55', marginTop: '10px', color: 'var(--u5-on)' }} data-alarm-say>{alarmSay(f.hot ? heatGroup(f.hots)?.line ?? null : null, st)}</p>
+    <p style={{ fontSize: '14px', lineHeight: '1.55', marginTop: '10px', color: '#ffffff' }}>{f.hot ? `${heatGroup(f.hots)?.line ?? ''} · ` : ''}{HEAT_SAY[st]}</p>
     <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>{stop && <div className="rstop" style={{ flex: '1' }} role="button" tabIndex={0} aria-label={`${f.x.name} 정지`} {...press}>{I(18, IC.stop)}{f.x.name} 정지</div>}<div className="btns k5open" style={{ flex: '1', height: '52px', fontSize: '14px' }} role="button" tabIndex={0} onClick={open}>{I(17, IC.dog)}로봇 탭에서 보기</div></div></div>;
 }
 
@@ -734,16 +720,13 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   // 모든 로봇을 한 화면에(팀장 02:41 · 스크롤 0): 대수에 따라 wallGrid 가 열 · 줄을 늘리고 줄임. 문턱을 넘으면 아래 네 칸은 고른 로봇 정보 칸으로
   const wall = wallOrder(shown), cells = cellsOn(wall.length), g = wallGridFor(wall.length, pick.length > 0, wallH()), split = pick.length > 0 && wall.length <= 2, drop = dropLines(g.zoom), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
-  const wallRef = useRef<HTMLDivElement>(null), wallAt = useRef(new Map<string, { x: number; y: number }>());
-  useLayoutEffect(() => { wallAt.current = slideTiles(wallRef.current, wallAt.current); }, [wall.map((f) => f.x.id).join(','), view]);   // eslint-disable-line react-hooks/exhaustive-deps
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
   // 총괄: 수 칸 = 서버 요약(GET /dashboard · 시뮬 몫은 뺌 · realDash)의 임무 중 · 주의 필요(=경고). 받지 못하면 수를 비우고 까닭(title · 화면 읽기 한 줄). 운영 관리자 = 받은 로봇 상태로 셈
   const d = admin ? realDash(c.dash?.d ?? null, c.robots) : null, dErr = admin ? c.dash?.err ?? '' : '';
   const why = dErr ? `요약을 받지 못했습니다. ${dErr}` : undefined;
-  const cnt = (k: Group, icon: ReactNode, v: number | null, col?: string, src?: 'dashboard', none?: string) => { const on = pick.includes(k); if (v === 0 && !on) return null; return <span className={on ? 'cnt on' : 'cnt'} style={col ? { color: col } : undefined} data-sum={k} data-src={src} title={src ? why : none} data-none={v == null || undefined}
-    role="button" tabIndex={0} aria-pressed={on} onClick={() => flip(k)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(k); } }}>{I(16, icon, col)}{`${chipWord(k, all)} `}<b style={col ? { color: col } : undefined}>{v ?? ''}</b></span>; };
+  const cnt = (k: Group, icon: ReactNode, v: number | null, col?: string, src?: 'dashboard', none?: string) => { const on = pick.includes(k); return <span className={on ? 'cnt on' : 'cnt'} style={col ? { color: col } : undefined} data-sum={k} data-src={src} title={src ? why : none} data-none={v == null || undefined}
+    role="button" tabIndex={0} aria-pressed={on} onClick={() => flip(k)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(k); } }}>{I(16, icon, col)}{`${k} `}<b style={col ? { color: col } : undefined}>{v ?? ''}</b></span>; };
   return <main className="u5" data-view={view} aria-label="관제" data-cells={cells ? 'on' : 'off'} data-drop={drop} data-rundot={runDot()} data-lb={lightBadge()}>
-    {crit && view === 'tiles' && <div className="alarm" data-alarm-edge aria-hidden="true"></div>}   {/* 시안 u5_5: 위험이 있으면 화면 둘레 빨간 테 */}
     {fake > 0 && <div className="fakeband" role="status" data-fake={fake}>화면 검토용 가짜 자료 · 로봇 {fake} 대</div>}
     <div className="tb"><div className="seg2" role="group" aria-label="보기">{seg(view === 'tiles', '타일 보기', IC.tiles, () => setView('tiles'))}{seg(view === 'map', '지도 보기', IC.map, () => { setFrom(null); setFocus(''); setView('map'); })}</div>
       <span className="sep"></span>
@@ -755,10 +738,10 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       {cnt('연결 중', IC.wifi, n(GROUP['연결 중']))}
       {cnt('대기', IC.home, n(GROUP['대기']))}
       {cnt('시뮬', IC.box, n(GROUP['시뮬']))}
-      {/* 경고 = 타일 테두리가 경고인 로봇(시뮬 포함). 서버 요약 robots_attention 은 실기만이라 타일과 어긋나서 쓰지 않음.
-          시안 u5_1 칸 줄(W97): 주의 칸은 두지 않음(주의 로봇은 노란 테두리 · 최근 경고에 그대로) · 0 건 칸은 접음(고른 칸은 풀 수 있게 남김).
-          대기 칸은 상태 칩 합 = 전체(f005716d · 팀장 지적 7/9)라 남기되 0 이면 접힘(시안처럼 대기 로봇이 없으면 보이지 않음) */}
+      <span className="sep" data-sep="overlap" title="경고 · 주의는 위 상태와 겹쳐 셉니다" aria-hidden="true"></span>
+      {/* 경고 = 타일 테두리가 경고인 로봇(시뮬 포함). 서버 요약 robots_attention 은 실기만이라 타일과 어긋나서 쓰지 않음 */}
       {cnt('경고', IC.warn, n(GROUP['경고']), 'var(--u5-red)')}
+      {cnt('주의', IC.warn, n(GROUP['주의']), 'var(--u5-amb)')}
       {why && <span className="ap-sr" role="alert" data-dash-err>{why}</span>}
       {/* 시안 밖 · 새로 그림: 타일은 8 칸까지(wallPick), 남은 로봇이 어디 있는지 한 줄 */}
       <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: '14px' }}>
@@ -772,7 +755,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>
       : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
         why={<>{'폰에 뜬 QR 을 로봇 카메라에 보여 주세요'}{scope === 'mine' && robots.length > list.length ? <>{'. '}{'«모두»를 누르면 다른 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
-      : view === 'tiles' ? <div ref={wallRef} className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
+      : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
       {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}</div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
     <div className="side">
@@ -780,33 +763,15 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         <Mini all={shown} sel={sel} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
         {picked && <Picked key={picked.x.id} f={picked} open={() => open(picked.x.id)} me={me} cancel={c.cancel} refresh={c.refresh} cells={!cells} />}
         {crit && !picked && <Alarm f={crit} stop={!isFake(crit.x.id) && c.mayStop?.(crit.x.id) ? c.stop : undefined} open={() => open(crit.x.id)} />}
-        <Recent list={all.filter((f) => f.alert || f.lostNow)} pick={(id) => controlPick.set(id)} open={open} seen={seen} /></>
+        <Recent list={all.filter((f) => (f.alert || f.lostNow) && f.x.id !== crit?.x.id)} pick={(id) => controlPick.set(id)} open={open} seen={seen} /></>
         : <MapSide all={shown} sel={sel} open={open} lines={lines} on={lineOn} flip={() => setLineOn(!lineOn)} />}
     </div>
   </main>;
-}
-/** 타일 자리 바뀜 움직임(시안 u12_1 · 경고 타일이 앞으로): 차례가 바뀌면 옛 자리에서 새 자리로 0.6 초 미끄러짐(컷 없음 · 곡선 하나 cubic-bezier(.2,.8,.2,1)).
- *  움직임 줄이기 설정이면 바로 옮김. 반환 = 지금 자리(다음 비교용) */
-export const SLIDE_MS = 600, SLIDE_EASE = 'cubic-bezier(.2,.8,.2,1)';
-export function slideTiles(el: HTMLElement | null, was: Map<string, { x: number; y: number }>) {
-  const now = new Map<string, { x: number; y: number }>();
-  if (!el) return now;
-  const calm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  el.querySelectorAll<HTMLElement>('.tile[data-robot]').forEach((t) => {
-    const r = t.getBoundingClientRect(), id = t.dataset.robot!, p = was.get(id);
-    now.set(id, { x: r.left, y: r.top });
-    if (!p || calm || typeof t.animate !== 'function') return;
-    const dx = p.x - r.left, dy = p.y - r.top;
-    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) t.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: SLIDE_MS, easing: SLIDE_EASE });
-  });
-  return now;
 }
 /** 대수가 많을 때만 타일을 줄인다(8 대 이하는 시안 그대로 zoom 1 · 감싸지 않음) */
 /** zoom 으로 줄인 칸. --minpx = 글 바닥을 zoom 앞 크기로(실제 MIN_TEXT_PX 아래로 줄지 않게 · u5.css 가 글 칸마다 max 로 씀) */
 const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; children: ReactNode }) => (zoom >= 1 && !span ? children : <div data-tz={zoom < 1 ? zoom.toFixed(3) : undefined} style={{ ...(zoom < 1 ? { zoom, ...(minTextPx() ? { ['--minpx' as string]: `${(minTextPx() / zoom).toFixed(2)}px` } : {}) } : {}), ...(span ? { gridColumn: `span ${span}` } : {}), display: 'grid', minWidth: 0, minHeight: 0 }}>{children}</div>);
 
-/** 지도 보기 목록 오른쪽 글(시안 u5_3): 배지가 임무 중(멈춤 포함)이고 임무 이름이 있으면 그 이름, 아니면 상태 낱말 */
-export const rowWord = (f: TileFacts) => { const k = tileBadge(f)?.key; return (k === 'run' || k === 'simrun' || k === 'paused') && f.mission?.name ? f.mission.name : stateWord(f) ?? stText(f.x); };
 function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: string; open: (id: string) => void; lines: RouteLine[]; on: boolean; flip: () => void }) {
   // 「임무 중 N 대」 = 3D 에 기존 동선을 그린 로봇 수(같은 lines). 걷는 로봇 수(f.walk)를 세던 것은 그린 선과 어긋났음
   const moving = new Set(lines.map((l) => l.id)).size;
@@ -816,7 +781,7 @@ function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: s
     <div className="lg"><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" style={{ stroke: 'var(--u5-on)' }} strokeWidth="2" strokeDasharray="6 4" strokeLinecap="round" /></svg>새 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div>
     <div className="lg" style={{ color: 'var(--u5-amb)' }}><svg width="40" height="18"><circle cx="20" cy="9" r="7" fill="none" stroke="#f2b705" strokeWidth="1.5" /></svg>겹치는 곳<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div></div>
     <div className="pane" style={{ padding: '8px 14px', flex: '1' }}>{all.map((f) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
-      <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }} data-row-icon={f.sim ? 'box' : 'dog'}>{I(18, f.sim ? IC.box : IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-row-place>{f.place}</small></div>
-      {/* 시안 u5_3 목록 줄(W97): 둘째 줄 = 자리만, 오른쪽 = 임무 중이면 임무 이름, 아니면 상태 낱말(stateWord · W15 · 타일 배지와 같은 함수). 시뮬은 상자 아이콘 */}
-      <small style={{ marginLeft: 'auto', width: '92px', flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-state-word>{rowWord(f)}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>)}</div></>;
+      <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-row-place>{f.mission?.name && f.place ? <><span>{f.mission.name}</span> · <span>{f.place}</span></> : f.mission?.name || f.place}</small></div>
+      {/* 상태 낱말 = 관제 타일 배지와 같은 함수(stateWord · W15). 임무 이름은 위치 줄 앞으로 */}
+      <small style={{ marginLeft: 'auto', width: '92px', flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-state-word>{stateWord(f) ?? stText(f.x)}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>)}</div></>;
 }

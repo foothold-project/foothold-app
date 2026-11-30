@@ -81,16 +81,6 @@ export function greyPadBody(on: boolean, hemi: THREE.HemisphereLight, rims: [THR
   for (const [l] of rims) l.intensity = 0;
   if (body === 'hemi') hemi.intensity *= PAD_GREY.hemi;
 }
-/** 점검 몸 어둡게(시안 u5_1 K-06 · W97 대조: 어둠 판에서 회색 몸이 주광 · 핀 조명에 은색으로 떴음). 어둠 판 점 바닥에서만 주광 · 하늘 빛을 이 몫으로 줄임 · 밝은 판은 그대로 */
-export const PAD_DIM = { key: 0.4, hemi: 0.55, pin: 0.3 } as const;
-/** pin = 핀 조명(판마다 다시 맞추지 않는 빛이라 늘 PIN_BASE 에서 다시 셈) */
-export const PIN_BASE = 6.0;
-export function dimPadBody(on: boolean, light: boolean, hemi: THREE.HemisphereLight, key: THREE.DirectionalLight, pin?: THREE.SpotLight) {
-  const dim = on && !light;
-  if (pin) pin.intensity = PIN_BASE * (dim ? PAD_DIM.pin : 1);
-  if (!dim) return;
-  key.intensity *= PAD_DIM.key; hemi.intensity *= PAD_DIM.hemi;
-}
 /** 몸 재질 바탕색: mat 이고 점검이면 PAD_GREY, 아니면(충전 포함) 모형 원래 색 */
 export const padBodyCol = (pad: 'charge' | 'check' | 'maint' | null | undefined, c0: THREE.Color, body: PadBody = PAD_BODY) =>
   (greyPad(pad) && body === 'mat' ? new THREE.Color(PAD_GREY.col) : c0);
@@ -173,7 +163,7 @@ class Tiles {
   world = new THREE.Group(); body: Body | null = null; walk: Walk | null = null; cyber: THREE.ShaderMaterial | null = null;
   /** 바닥 표시 [어두운 판, 밝은 판](밝은 판 = 밝음 1 색 · padanim PAD_LIGHT) */ pads: Record<'charge' | 'check', THREE.Group>[] | null = null;
   grid!: THREE.Points; gm!: THREE.ShaderMaterial; site: THREE.Group | null = null;
-  t = 0.35; last = 0; raf = 0; failed = false; hemi!: THREE.HemisphereLight; key!: THREE.DirectionalLight; pin!: THREE.SpotLight; floor!: THREE.Mesh; rims: [THREE.DirectionalLight, number, number][] = [];
+  t = 0.35; last = 0; raf = 0; failed = false; hemi!: THREE.HemisphereLight; key!: THREE.DirectionalLight; floor!: THREE.Mesh; rims: [THREE.DirectionalLight, number, number][] = [];
 
   add(c: HTMLCanvasElement, look: () => TileLook) {
     const v: View = { c, look, at: null }; this.views.add(v); this.start();
@@ -211,7 +201,7 @@ class Tiles {
       vertexShader: vs('10.0'), fragmentShader: 'uniform vec3 col; varying float a; void main(){ float d=length(gl_PointCoord-0.5)*2.0; if(d>1.0) discard; gl_FragColor=vec4(col,a*0.5*0.50*(1.0-d)*(1.0-d));} ' });
     this.grid.add(new THREE.Points(gg, hm));
     // 핀 조명 + 빛 웅덩이(시안 pin)
-    const pin = new THREE.SpotLight(0xf4f7ff, PIN_BASE, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.target.position.set(0, 0.2, 0); s.add(pin, pin.target); this.pin = pin;
+    const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.target.position.set(0, 0.2, 0); s.add(pin, pin.target);
     const pool = new THREE.Mesh(new THREE.CircleGeometry(0.6, 64), new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
       vertexShader: 'varying vec2 u; void main(){ u=position.xy/0.6; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);} ',
       fragmentShader: 'varying vec2 u; void main(){ float d=clamp(length(u),0.0,1.0); float a=(1.0-d)*(1.0-d); gl_FragColor=vec4(0.85,0.9,1.0,0.13*a);} ' }));
@@ -296,7 +286,7 @@ class Tiles {
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);
-      if (!ly.world) { greyPadBody(greyPad(look.pad) && !look.cyber, this.hemi, this.rims); dimPadBody(greyPad(look.pad) && !look.cyber, light, this.hemi, this.key, this.pin); } else this.pin.intensity = PIN_BASE;   // 점검 몸만 회색(테두리 빛 뺌) · 어둠 판은 어둡게 · 충전은 보통 라이팅
+      if (!ly.world) greyPadBody(greyPad(look.pad) && !look.cyber, this.hemi, this.rims);   // 점검 몸만 회색(테두리 빛 뺌) · 충전은 보통 라이팅
       (this.floor.material as THREE.ShaderMaterial).uniforms.op.value = light && ly.dots ? LIGHT_FLOOR.op : 0;
       r.toneMappingExposure = ly.world ? TEX_LOOK[light ? 'light' : 'dark'].exp + 0.15 : rl.exp;   // 현장 위: 지도 보기 질감판 노출(어둠 0.72 · 밝음 0.9)보다 조금 밝게(로봇이 묻히지 않게) · 점 바닥은 그대로
       r.setClearColor(0x000000, 0); r.clear();
