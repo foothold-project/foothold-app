@@ -1485,7 +1485,8 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     mount('u-park', ROBOTS, false); serve('r7'); click(row('Go2-7'));
     const big = () => $('[data-u4-big="rgb"]')!;
     expect($('[data-u4-can]')).toBeNull();
-    expect(big().textContent).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(big().textContent).toBe('카메라 신호 없음');
+    expect($('[data-u4-isle-media]')!.textContent).toContain('현장 승인 뒤 보임');   // W133 결정 (가)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     const s = mediaSock('rgb');
     act(() => { s.open(); s.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect(big().querySelector('img')).not.toBeNull();

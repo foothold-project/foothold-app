@@ -458,7 +458,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(drv.closest('.ctl')!.classList.contains('dim')).toBe(true);
       expect(getComputedStyle(drv).pointerEvents).not.toBe('none');
       expect(getComputedStyle(drv).opacity).toBe('1');
-      expect(drv.textContent).toBe('조종 놓기'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(false);
+      expect(drv.textContent).toBe('조종 끝내기'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(false);
       const go = $('[data-u4-isle-go]')!;
       expect(go.textContent).toBe('조종 시작'); expect(go.hasAttribute('data-u4-drive-unlock')).toBe(true);
       click(go); tick(50);

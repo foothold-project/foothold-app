@@ -231,7 +231,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     expect(chipText()).toBe('안 멈춤');
     expect($('.u1-chip .u1-st').classList.contains('bad')).toBe(true);
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 }));
-    expect(chipText()).toBe('정지 잠금');   // W128 이름 하나
+    expect($('.u1-chip .u1-st')).toBeNull(); expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133(mai 03:56): 잠금 확인 = 섬 한 줄 · 왼쪽 위 「정지 잠금」 뺌
   });
   it('u1_9: 에이전트가 리모컨 쪽 까닭을 보내면 칩 「리모컨 조종」 · 까닭이 사라지면 돌아감', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -583,7 +583,9 @@ describe('조종 화면', () => {
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0.4, 0, 0] }));
     expect(band()).toContain('정지 잠금 · 출력이 아직 멈추지 않았습니다');
     act(() => push('r7', { applied: [0, 0, 0] }));
-    expect(band()).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133(mai 03:56): 폰 섬 = PC LATCH_LINE 한 줄
+    expect(band()).not.toContain('알렸습니다');
+    expect(document.querySelector('.u1-st')?.textContent ?? '').not.toBe('정지 잠금');   // 왼쪽 위 빨간 「정지 잠금」 뺌
     const n = cmds().length;
     key('keydown', 'KeyW'); tick(200);
     expect(cmds().slice(n).every((m) => String(m.axes) === '0,0,0')).toBe(true);   // 잠긴 뒤 입력은 0
@@ -600,7 +602,7 @@ describe('조종 화면', () => {
     expect(document.querySelector('[data-stop-band] [data-stop-card-text]')?.textContent).toBe('정지는 잠겼지만 로봇이 멈춤 출력을 알리지 않았습니다.현장 승인이 꺼져 있을 수 있으니 리모컨이나 현장에서 멈추세요.');
     expect(band()).not.toContain('알렸습니다');
     act(() => push('r7', { applied: [0, 0, 0] }));
-    expect(band()).toContain('■ Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
     act(() => push('r7', { applied: [0, 1, 0] }));
     expect(band()).toContain('▲ Go2-7 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
   });
@@ -614,7 +616,7 @@ describe('조종 화면', () => {
     expect(band()).toContain('폰 경유 자료는 받았지만 직접 로봇 보고로 정지를 확인하지 못했습니다');
     expect(band()).not.toContain('로봇이 잠금과 멈춤 출력을 알렸습니다');
     act(() => push('r7', { connection: 'ONLINE', latched: true, stop_gen: 2, applied: [0, 0, 0] }));
-    expect(band()).toContain('로봇이 잠금과 멈춤 출력을 알렸습니다');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
   });
 
   it('STOP 뒤 잠금 보고 전에는 «아직 잠금 안 됨» 유지, 잠금 → 해제되면 STOP 띠를 지움', () => {
@@ -627,7 +629,7 @@ describe('조종 화면', () => {
     act(() => push('r7', { speed: 0.6 }));   // STOP 뒤 첫 state 가 아직 안 잠김
     expect(band()).toContain('명령이 닿지 않았습니다0 초 지남');   // W88 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「N 초 지남」(small)   // 폰 실기 조종 = 시안 u1_7 글(PC 는 «정지 요청됨 — 로봇이 아직 잠금을…» 그대로)
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 }));
-    expect(band()).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
     unlock();
     act(() => push('r7', { latched: false, applied: [0.6, 0, 0], speed: 0.6 }));
     expect(rt.get('r7').stop).toBeNull();
@@ -1265,7 +1267,7 @@ describe('PR #12 검토 1차', () => {
     recv(state('r7', { latched: true, stop_gen: 9, applied: [0, 0, 0] }));
     await settle();
     expect(band()).not.toContain(NO_WAY);
-    expect(band()).toContain('Go2-7 정지 잠금');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
   });
   it('[M1] HTTP 대체 경로 delivered=true 는 지금 문구 그대로', async () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -1399,7 +1401,7 @@ describe('PR #12 검토 1차', () => {
     serve(PARK);                                           // 열렸지만 아직 state 없음
     expect(band()).toContain('정지 요청됨(대체 경로)');
     act(() => push('r7', { latched: true, applied: [0, 0, 0] }));
-    expect(band()).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(band()).toContain('정지 잠금 · 조종 시작으로 풀기');   // W133
     expect(band()).not.toContain('실시간 연결이 끊겨');
   });
 

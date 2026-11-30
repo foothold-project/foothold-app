@@ -98,7 +98,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(rows.map((r) => r.getAttribute('data-r'))).toEqual(['Go2-1', 'Go2-3', 'Go2-7']);   // 팀장 01:15 상태 순 · 같은 단계는 이름 순
     expect(rows.map((r) => r.className)).toEqual(['rcard ', 'rcard ', 'rcard on']);
     expect(rows.map((r) => text(r.querySelector('small')))).toEqual(['실제 · 정지 잠금', '실제 · 2층 순찰 3/5 중', '실제 · 대기']);
-    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['없음', '82', '80']);   // D2: 아이폰식 그림 안 숫자(정수 %)
+    expect(rows.map((r) => text(r.querySelector('.mu2')))).toEqual(['–', '82', '80']);   // W133: 값 없음 = 「–」   // D2: 아이폰식 그림 안 숫자(정수 %)
     expect(rows.map((r) => r.querySelector('.bat')?.getAttribute('aria-label') ?? null)).toEqual([null, '배터리 82 %', '배터리 80 %']);
     click(rows[1]); expect($('.rail .rcard.on')!.getAttribute('data-r')).toBe('Go2-3');
     // 옛 집계 칸 · 담당/상태 고르기 · 경보 묶음은 없다
@@ -189,7 +189,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('[data-u4-home3d]')).toBeNull();
     // 3D 칸 아래 안내는 받은 값 그대로(팀장 11-28 19:17): 관절값 없음 → 서기 · posture LYING → 자세 값 · 관절값 → 실제 관절값
     const note = () => $('[data-u4-jointnote]')!;
-    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['none', '관절값 없음']);
+    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['none', '']);   // W133(mai 03:56): 빈 상태 글 대신 「–」
     act(() => { push('r7', { posture: { state: 'LYING' } } as unknown as Partial<ScreenState>); });
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['posture', '관절값이 없어 자세 값(엎드림)으로 그림']);
     const N = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}_joint`));
@@ -301,7 +301,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     // 시안 u4_9 정지됨: 정지 칸 자리에 「다시 시작」 · 「Damping」, 조종 줄 · 손잡이 흐림, 위에 「정지됨」. Space 정지는 그대로 나간다
     expect($('.views .vstop')).toBeNull();
     expect(text($('[data-u4-restart]'))).toBe('힘 빼기');   // W133(mai 03:14): 한국어 = 「힘 빼기」 하나(폰과 같게)   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
-    expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 놓기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
+    expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
     expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127(mai 02:16): 잠금 섬 = LATCH_LINE 한 줄 · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
@@ -329,7 +329,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   // 키 배치(팀장 11-28 17:25): ↑ · W 앞 · ↓ · S 뒤 · ← → 옆걸음 · A D 돌기 · Q E 는 아무 동작 없음. 떼면 0 · 창 흐림에 0
   it('키 뜻: ↑ · W 앞으로 · ↓ · S 뒤로 · ← → 옆걸음 · A D 돌기 · Q E 없음 · 창 흐림이면 0', () => {
     mount('u-park'); serve('r7'); drive();
-    expect(text($('[data-u4-drive]'))).toBe('조종 놓기');   // W133
+    expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133
     key('keydown', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('1.5,0,0');
     key('keyup', 'ArrowUp'); tick(60); expect(lastAxes()).toBe('0,0,0');
     key('keydown', 'KeyW'); tick(60); expect(lastAxes()).toBe('1.5,0,0'); key('keyup', 'KeyW'); tick(60);
@@ -856,7 +856,7 @@ describe('머리 연결 칸 = 시안 u11_5', () => {
     expect(text($('[data-cell="link"]'))).toMatch(/^연결/);
     act(() => { w.drop(code); });
     expect(rt.link().at).toBe(at);
-    expect(text($('[data-cell="link"]'))).toBe('서버 연결 안 됨');
+    expect(text($('[data-cell="link"]'))).toBe(''); expect($('[data-cell="link"]')!.getAttribute('aria-label')).toBe('서버 연결 안 됨');   // W133(mai 03:56): 섬과 같은 말이라 아이콘만
     expect($('[data-cell="link"] small')!.textContent).toBe('');
   });
 });
@@ -1513,7 +1513,7 @@ describe('확대 조종 배치(폰과 같은 자리)', () => {
 
 describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
   it('단추: 내 조종 = 조종 중 · 그 밖 = 조종 시작(D11 한 규칙 · 요청 · 회수는 조종권 단추에만)', () => {
-    expect(driveLabel({ mine: true })).toBe('조종 놓기');   // W133(mai 03:14): 같은 자리 「조종 놓기」
+    expect(driveLabel({ mine: true })).toBe('조종 끝내기');   // W133(mai 03:14): 같은 자리 「조종 놓기」
     expect(driveLabel({ mine: false })).toBe('조종 시작');
   });
   it('칩: 리모컨 우선 · 보기 전용 · 요청 중이면 지금 조종자 · 그 밖은 내 조종 로봇', () => {
@@ -1794,7 +1794,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     expect(cells().cam).toBe('ok');
     act(() => { livePush({ connection: 'OFFLINE' }); });   // 서버는 끊긴 로봇의 마지막 state(배터리 29)를 그대로 줌
-    expect(cells()).toEqual({ bat: '없음', mode: '모름', temp: '없음', link: '끊김', rail: '없음', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
+    expect(cells()).toEqual({ bat: '–', mode: '모름', temp: '–', link: '끊김', rail: '–', cam: 'none', remote: false, chip: null });   // 리모컨 우선 줄 · 머리 칩도 마지막 장치 줄로 남지 않음
     act(() => { livePush({ battery: { soc: 16, updated_at: '2026-12-01T00:01:00Z' } } as Partial<ScreenState>); });
     expect(cells()).toMatchObject({ ...LIVE, bat: '16 %', rail: '16' });
   });
@@ -1805,7 +1805,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
     act(() => { w.drop(1006); });
     expect(rt.link().at).toBe('lost');
-    expect(cells()).toMatchObject({ bat: '없음', mode: '모름', temp: '없음', link: '서버 연결 안 됨', rail: '없음' });
+    expect(cells()).toMatchObject({ bat: '–', mode: '모름', temp: '–', link: '', rail: '–' });
     tick(1500);
     serve('r7');
     act(() => { livePush(); });

@@ -474,7 +474,6 @@
 .u4 .stagetr .hint{right:auto;top:auto}
 .u4 .u4-al-loc{font-family:inherit;cursor:pointer}
 .u4 .u4-al-loc[aria-disabled="true"]{cursor:default}
-/* mai 18:18 (1): 정지 잠김 중 「조종 놓기」 = 주 단추 바로 아래 작은 단추(보통 보기는 조종 줄 밑 · 큰 보기는 오른쪽 아래 묶음 안 주 단추 다음) · 잠김 흐림에서도 누름 */
 /* GUARD 5d890ced 2: 큰 보기 오른쪽 아래 단추 묶음은 한 폭 · 한 오른쪽 선(임무 묶음이 150 으로 9 px 안쪽이었음) */
 .u4 .right[data-u4-zoom] .zdock>.vgos{width:auto}
 /* W98 시안 u4_6: 로봇 추가 고르기 카드 글은 왼쪽 정렬(단추 기본 가운데 정렬을 끔) */

@@ -60,7 +60,7 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     expect([...lid.querySelectorAll('small.side')].map((x) => x.textContent)).toEqual([' / ', '15.4']);
     expect(lid.firstElementChild!.tagName).toBe('B');   // 받은 값이 앞
     expect(td('cam_fps').textContent).toBe('안 받음 / 4 fps');   // 카메라 판을 받지 않음 · mai 13:01 로봇 값 앞 (옛: '없음로봇 쪽 4 fps')
-    expect(td('depth_fps').textContent).toBe('3.5 fps / 없음');   // 로봇 값 없음 = 그 자리에 없음 · 단위는 받는 값 뒤
+    expect(td('depth_fps').textContent).toBe('3.5 fps / –');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // 로봇 값 없음 = 그 자리에 없음 · 단위는 받는 값 뒤
     expect(box.querySelectorAll('[data-metric]').length).toBe(0);   // W95 GUARD 7 · mai 20:04: 칩 줄 없음(표 하나)
     act(() => r.unmount());
   });
