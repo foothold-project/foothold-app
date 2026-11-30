@@ -1,14 +1,14 @@
-// 깊이 그림 색 한 벌(W58 · 팀장 11/30 12:01 「구리게 보여주지 말고 사용자 친화적으로」).
-// 서버(agent depth/convert.py)는 거리를 OpenCV TURBO 역방향(가까움 = 255 · 짙은 빨강, 멂 = 0 · 짙은 보라)으로 칠하고 거리 모름은 검정으로 JPEG 에 담아 보낸다.
-// 웹은 그 색을 TURBO 표로 거리 비율로 되돌린 뒤(32 × 32 × 32 칸 미리 계산), 3 × 3 이웃 평균으로 JPEG 얼룩 · 계단을 고르게 하고,
-// 한 벌의 부드러운 색(ColorBrewer RdYlBu · 가까움 따뜻 → 멂 차가움)으로 다시 칠한다. 범례 띠도 같은 색 목록(DEPTH_GRADIENT)을 쓴다.
-// 거리 모름은 옅은 회색 반투명(판 색이 비침). 판 0.5 ~ 5 Hz · 최대 640 × 360 이라 한 판 몇 ms.
+// 깊이 그림 색 한 벌(W69 · 팀장 11/30 12:59 · 사진 49 「계단진 네모 · 원색 무지개 · 거의 전체 빨강」).
+// 서버(agent depth/convert.py)는 거리를 OpenCV TURBO 역방향(가까움 = 255 · 짙은 빨강, 멂 = 0 · 짙은 보라)으로 칠하고 거리 모름은 검정으로 JPEG(64 KB 안 · 품질이 낮으면 8 × 8 네모)에 담아 보낸다.
+// 웹은 그 색을 TURBO 표로 거리 비율로 되돌린 뒤(32 × 32 × 32 칸 미리 계산 · 표에서 먼 색 = JPEG 번짐 = 모름),
+// 거리 아는 칸만 두 번 5 × 5 평균(JPEG 네모 · 계단을 지움)하고, 한 계열 색(가까움 밝은 주황 → 멂 어두운 남색)으로 다시 칠한다.
+// 거리 모름은 투명(뒤 검은 판 · 겹쳐 보기면 카메라가 비침). 범례 띠도 같은 색 목록(DEPTH_GRADIENT). 옛 판(W58): RdYlBu 8 색 · 3 × 3 평균 · 모름 = 옅은 회색
 
 /** 가까움 → 멂 */
-export const DEPTH_STOPS = ['#d73027', '#f46d43', '#fdae61', '#fee090', '#e0f3f8', '#abd9e9', '#74add1', '#4575b4'] as const;
+export const DEPTH_STOPS = ['#ffc778', '#f7a259', '#e57f4f', '#c4644f', '#94505a', '#653f5e', '#3d3157', '#1e2447', '#0f1733'] as const;
 export const DEPTH_GRADIENT = `linear-gradient(90deg,${DEPTH_STOPS.join(',')})`;
-/** 거리 모름 칸(RGBA) */
-export const UNKNOWN_RGBA = [128, 128, 128, 46] as const;
+/** 거리 모름 칸(RGBA) · 투명 */
+export const UNKNOWN_RGBA = [0, 0, 0, 0] as const;
 
 const rgbOf = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 /** t = 0(가까움) ~ 1(멂) 을 256 칸 RGB 로 */
@@ -30,6 +30,8 @@ export function turbo(x: number): [number, number, number] {
 }
 /** 아주 어두운 칸(TURBO 가장 어두운 끝도 가장 밝은 채널이 59) = 서버가 검정으로 칠한 거리 모름 */
 const DARK = 28;
+/** TURBO 표에서 이만큼(RGB 거리 제곱) 넘게 먼 색 = 모름 칸과 섞인 JPEG 번짐(어두운 빨강이 「아주 가까움」 으로 읽히지 않게) */
+const FAR2 = 52 * 52;
 let cube: Int16Array | null = null;
 /** 5 비트 RGB 칸마다 가장 가까운 TURBO 번호(0 ~ 255) · 거리 모름 -1. 처음 쓸 때 한 번 */
 function cubeOf() {
@@ -39,7 +41,7 @@ function cubeOf() {
     const R = r * 8 + 4, G = g * 8 + 4, B = b * 8 + 4;
     let best = -1, bd = Infinity;
     if (Math.max(R, G, B) >= DARK) for (let i = 0; i < 256; i++) { const q = tb[i], d = (q[0] - R) ** 2 + (q[1] - G) ** 2 + (q[2] - B) ** 2; if (d < bd) { bd = d; best = i; } }
-    out[(r << 10) | (g << 5) | b] = best;
+    out[(r << 10) | (g << 5) | b] = bd > FAR2 ? -1 : best;
   }
   return (cube = out);
 }
@@ -50,20 +52,74 @@ export function depthT(r: number, g: number, b: number) {
   return i < 0 ? NaN : 1 - i / 255;
 }
 
-/** 받은 깊이 그림(ImageData · TURBO)을 그 자리에서 새 색으로 바꾼다 */
-export function recolor(img: { data: Uint8ClampedArray; width: number; height: number }) {
+type Img = { data: Uint8ClampedArray; width: number; height: number };
+/** 거리 비율 한 판(t = 고르게 한 것 · raw = 되돌린 그대로 · 모름 = NaN) */
+export type DepthField = { t: Float32Array; raw: Float32Array; w: number; h: number };
+
+/** 모름 칸을 빼고 가로 · 세로 반지름 r 평균. 모름 칸은 둘레(2r+1)² 의 60 % 이상이 거리를 알면 메움(바닥 위 흩어진 작은 구멍 · 반사 점),
+ *  아니면 그대로 모름(큰 빈 곳 · 가장자리) */
+function blur(src: Float32Array, w: number, h: number, r: number) {
+  const tmp = new Float32Array(w * h), cnt = new Uint8Array(w * h), out = new Float32Array(w * h), fill = Math.ceil((2 * r + 1) ** 2 * 0.6);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { const v = src[y * w + k]; if (v === v) { s += v; n++; } }
+    tmp[y * w + x] = n ? s / n : NaN; cnt[y * w + x] = n;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let s = 0, n = 0, c = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const i = k * w + x, v = tmp[i]; if (v === v) { s += v * cnt[i]; n += cnt[i]; c += cnt[i]; } }
+    out[y * w + x] = n && (src[y * w + x] === src[y * w + x] || c >= fill) ? s / n : NaN;
+  }
+  return out;
+}
+
+/** 받은 깊이 그림(TURBO) → 고르게 한 거리 비율 판 */
+export function depthField(img: Img): DepthField {
   const { data: d, width: w, height: h } = img, t = new Float32Array(w * h);
   for (let i = 0; i < w * h; i++) t[i] = depthT(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, o = i * 4;
-    if (Number.isNaN(t[i])) { d[o] = UNKNOWN_RGBA[0]; d[o + 1] = UNKNOWN_RGBA[1]; d[o + 2] = UNKNOWN_RGBA[2]; d[o + 3] = UNKNOWN_RGBA[3]; continue; }
-    let s = 0, n = 0;   // 3 × 3 이웃 중 거리 아는 칸만 평균(모름 칸이 가장자리를 끌어내리지 않게)
-    for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
-      for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const v = t[yy * w + xx]; if (!Number.isNaN(v)) { s += v; n++; } } }
-    const k = Math.round((s / n) * 255) * 3;
-    d[o] = LUT[k]; d[o + 1] = LUT[k + 1]; d[o + 2] = LUT[k + 2]; d[o + 3] = 255;
-  }
-  return img;
+  return { t: blur(blur(t, w, h, 2), w, h, 2), raw: t, w, h };
 }
+
+/** 겹쳐 보기 투명도(0 ~ 255): 면은 옅게, 깊이 경계선은 진하게 */
+export const OVER_FILL = 105, OVER_EDGE = 235;
+/** 깊이 경계: 이웃 칸 거리 비율 차이(가로 + 세로)가 이것보다 크면 선 */
+const EDGE_T = 0.05;
+
+/** 색 자리: 거리를 로그로 펴서(가까운 0.2 ~ 1 m 에 색 폭을 더 줌 · 엎드린 로봇이 보는 바닥도 한 색으로 뭉치지 않게) 0 ~ 1. ratio = 멂 / 가까움(5 / 0.2 = 25) */
+export const shade = (t: number, ratio: number) => (ratio > 1 ? Math.log(1 + Math.min(1, Math.max(0, t)) * (ratio - 1)) / Math.log(ratio) : Math.min(1, Math.max(0, t)));
+/** 거리 비율 판 → RGBA(그 자리에 씀). over = 카메라 위 겹쳐 보기(옅은 면 + 밝은 경계선) · ratio = 멂 / 가까움(색 자리 로그) */
+export function paint(f: DepthField, out: Uint8ClampedArray, over = false, ratio = 1) {
+  const { t, w, h } = f;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4, v = t[i];
+    if (v !== v) { out[o] = UNKNOWN_RGBA[0]; out[o + 1] = UNKNOWN_RGBA[1]; out[o + 2] = UNKNOWN_RGBA[2]; out[o + 3] = UNKNOWN_RGBA[3]; continue; }
+    const k = Math.round(shade(v, ratio) * 255) * 3;
+    out[o] = LUT[k]; out[o + 1] = LUT[k + 1]; out[o + 2] = LUT[k + 2]; out[o + 3] = 255;
+    if (!over) continue;
+    const l = x > 0 ? t[i - 1] : v, r = x < w - 1 ? t[i + 1] : v, u = y > 0 ? t[i - w] : v, dn = y < h - 1 ? t[i + w] : v;
+    const g = (r === r && l === l ? Math.abs(r - l) : 0) + (u === u && dn === dn ? Math.abs(dn - u) : 0);
+    if (g > EDGE_T) { out[o] = Math.min(255, out[o] + 70); out[o + 1] = Math.min(255, out[o + 1] + 70); out[o + 2] = Math.min(255, out[o + 2] + 70); out[o + 3] = OVER_EDGE; }
+    else out[o + 3] = OVER_FILL;
+  }
+  return out;
+}
+
+/** 받은 깊이 그림(ImageData · TURBO)을 그 자리에서 새 색으로 바꾼다(깊이만 보기) */
+export function recolor(img: Img, ratio = 1) { paint(depthField(img), img.data, false, ratio); return img; }
+
+/** 가장 가까운 곳 셈 칸(px) · 칸 안 거리 아는 칸 비율이 이것 이상일 때만(흩어진 잡음 · 번짐 한 점은 안 셈) */
+export const NEAR_CELL = 8, NEAR_FILL = 0.75;
+/** 가장 가까운 장애물: 되돌린 그대로(raw · 고르게 하면 앞 물체가 뒤와 섞여 멀게 읽힘)의 8 × 8 칸 평균 거리 중 가장 작은 칸(반 칸씩 밀며) · m 와 그 칸 가운데 자리(그림 폭 · 높이 비율 0 ~ 1). 셀 칸이 없으면 null.
+ *  그림 크기(160 × 120 · 320 × 240 …)는 받은 그대로 · 바닥도 장애물과 같이 셈(자세 · 바닥 구분 없음) */
+export function nearest(f: DepthField, [lo, hi]: [number, number]) {
+  const { raw: t, w, h } = f, c = NEAR_CELL;
+  let best = Infinity, bx = 0, by = 0;
+  for (let y0 = 0; y0 + c <= h; y0 += c / 2) for (let x0 = 0; x0 + c <= w; x0 += c / 2) {
+    let s = 0, n = 0;
+    for (let y = y0; y < y0 + c; y++) for (let x = x0; x < x0 + c; x++) { const v = t[y * w + x]; if (v === v) { s += v; n++; } }
+    if (n < c * c * NEAR_FILL) continue;
+    if (s / n < best) { best = s / n; bx = x0 + c / 2; by = y0 + c / 2; }
+  }
+  return best === Infinity ? null : { m: lo + best * (hi - lo), x: bx / w, y: by / h };
+}
+
 /** 범례 숫자: 소수 한 자리까지, 끝 .0 은 뺌(0.2 · 5) */
 export const depthM = (v: number) => String(Number(v.toFixed(1)));

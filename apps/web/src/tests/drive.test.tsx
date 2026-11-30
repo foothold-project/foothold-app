@@ -192,7 +192,11 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
     tick(2600);   // 소켓은 열린 채 · 다른 메시지 0 (상태 연결 끊김 판정 3 초 전)
     expect($('.dv-stage img[data-sd-cam]').getAttribute('alt')).toBe('카메라(마지막 그림)');
-    expect($('.dv-stage [data-feed-held]').textContent).toContain('2초 넘게 새 자료가 없습니다');
+    // 팀장 11/30 13:02: 그림 위 글 없이 보기 단추 옆 노란 점 + 마우스 올림 한 줄(옛 기대: 그림 위 «2초 넘게 새 자료가 없습니다»)
+    expect(box.querySelector('.dv-stage [data-feed-held]')).toBeNull();
+    const dot = () => box.querySelector('.u1-views [aria-pressed="true"] [data-feed-dot]')!;
+    expect(dot().getAttribute('data-feed-dot')).toBe('live');   // 느린 판(0.5 장/초)도 3 초까지는 받는 중(LATE_MS · app-lx 13:31)
+    expect($('.dv-stage img[data-sd-cam]').style.opacity).toBe('');   // 흐림도 점이 노랑 · 회색일 때만(노랑 3 초 · 회색은 아래 상태 연결 끊김 판정 뒤라 여기서는 보지 않음)
   });
   it('서버 경유 조종이 아닌 실기도 보기 영상 연결은 연다(조종만 막음 · s20 · Codex P2 17:50)', () => {
     mount(true, 'u-kim', '#/drive', ROBOTS);
@@ -3960,16 +3964,16 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     expect(u1AppCss).toMatch(/\.fh\.phone:has\(\.fh-head\[data-u1\]\) \.fh-band\{left:50%;right:auto;transform:translateX\(-50%\);width:max-content;max-width:calc\(100% - 560px\)/);
   });
 
-  it('css W66(GATE 1eec4b1c): 가로 폰 정지 잠금 · 깊이 = 범례 · 멈춤 글은 그림 아래 가운데, 정지 카드는 위 칩 ~ 종 사이 칸 가운데(설명 12px · 4 줄 꺾임 없앰)', () => {
+  it('css W66(GATE 1eec4b1c) · W69: 가로 폰 정지 잠금 · 깊이 작은 칸은 왼쪽(멈춤 글 없음), 정지 카드는 위 칩 ~ 종 사이 칸 가운데(설명 12px · 4 줄 꺾임 없앰)', () => {
     const land = u1AppCss.split('/* W66 ')[1]?.split('@media (orientation:landscape){')[1]?.split('\n}')[0] ?? '';
-    // 범례 · 멈춤 글: 정지 잠금(조이스틱 · 동작 줄 숨김) 동안만 그림 아래끝 안 12 · 그 위 46 (W58 위 14 · 위 108 은 카드 아래로 깔렸다)
-    expect(land).toContain('.fh.phone:has(.u1d[data-stop-held]) .dv-depth-legend{top:auto;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 12px)}');
-    expect(land).toContain('.fh.phone:has(.u1d[data-stop-held]) .dv-depth [data-feed-held]{top:auto!important;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 46px)!important}');
+    // W69 병합 뒤: 범례 · 앞 거리는 왼쪽 작은 칸(.dv-depth-hud 왼 12 · 위 172 · 정지 카드 칸 왼 280 밖) · 멈춤 글은 없앰(보기 단추 옆 점).
+    // 옛 기대(W66): 정지 잠금 중 .dv-depth-legend 그림 아래끝 안 12 · [data-feed-held] 그 위 46
+    expect(land).not.toContain('.dv-depth-legend'); expect(land).not.toContain('[data-feed-held]');
+    expect(u1AppCss).toContain('.fh.phone .dv-depth-hud{left:12px;right:auto;top:172px;bottom:auto;align-items:flex-start}');
     // 카드 띠: 왼 280(칩 오른끝 ~272 + 8) · 오른 168(종 왼끝 160 + 8) 사이 가운데, 상자 폭 전체가 그 칸 안(border-box)
     expect(land).toMatch(/\.fh-band:has\(\[data-stop-card\]\)\{left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc\(100% - 448px\);min-width:0\}/);
     expect(land).toContain('.fh-band [data-stop-card] .stopcard-d{font-size:12px}');
-    // 옛 W58 세로 · 기본 자리는 그대로(세로 폰은 이 블록 밖)
-    expect(u1AppCss).toContain('.fh.phone .dv-depth-legend{top:14px;bottom:auto}');
+    expect(u1AppCss).not.toContain('.fh.phone .dv-depth-legend{top:14px;bottom:auto}');   // 옛 기대(W58): 세로 · 기본 범례 위 14
   });
 
   it('서버 끊김 · 조종권 반납 중에도 그 자리(누름은 기존 길 그대로)', () => {

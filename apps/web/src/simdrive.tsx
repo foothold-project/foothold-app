@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type HTMLAttributes, type PointerEvent } f
 import { sx, sy, stageRect, vh, vw } from './stage';
 import type { PhoneWelcome, SimProvision, SimRobot } from '../../contracts/ts';
 type SpawnFloor = NonNullable<SimProvision['spawn_floor_id']>;
-import { feedText, media, needsRelink, reasonText, useFeed, type Feed, type MediaChannel } from './media';
+import { feedText, media, needsRelink, knownReason, reasonText, useFeed, type Feed, type MediaChannel } from './media';
 import { useOrbit, viewBlock } from './extview';
 import { DEAD, HELD_RUN, RESULT, RUN_END, SAFE_NOTICE, allowed, limitCaps, runHolds, runMoving, sim, simStopText, stopping, tuned, useSim, velocity, type Sim } from './phone';
 import { StopNote } from './stopcard';
@@ -78,7 +78,8 @@ export const plain = (t: string) => t.replace(/\s*\([A-Za-z][^)]*\)/g, '').repla
 export const say = (t: string) => {
   t = t.normalize('NFKC');   // 전각 숫자·괄호·영문(«（５０４）»)도 같은 검사로(RV-457 4)
   const k = /^(.+?) \((.+)\)$/.exec(t);
-  if (k && reasonText(k[2]) === t) return k[1];
+  if (k && reasonText(k[2]) === k[1]) return k[1];   // 옛 꼴 «한국어 (원문)»
+  if (knownReason(t)) return t;   // 팀장 11/30 13:02 뒤 reasonText 는 한국어만
   const p = plain(t);
   return !t ? '' : /[가-힣]/.test(p) && !/[A-Za-z0-9()[\]]/.test(p) ? p : '로봇에서 영상을 받지 못하고 있습니다';
 };

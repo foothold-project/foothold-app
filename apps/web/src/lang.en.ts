@@ -2164,6 +2164,12 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^멂 ([\d.]+) m$/, (m) => `Far ${m[1]} m`],
   [/^깊이 영상이 잠시 멈췄습니다 · (\d+)초 전 그림$/, (m) => `Depth video paused · frame from ${m[1]} s ago`],
   [/^깊이 카메라 · 가까울수록 붉게, 멀수록 푸르게( \(마지막 그림\))?$/, (m) => `Depth camera · nearer is redder, farther is bluer${m[1] ? ' (last frame)' : ''}`],
+  // W69 깊이 보기(팀장 11/30 12:59) · 영상 칸 점(13:02)
+  [/^앞 ([\d.]+) m$/, (m) => `Ahead ${m[1]} m`],
+  [/^(\d+)초 전 그림$/, (m) => `Frame from ${m[1]} s ago`],
+  [/^깊이 카메라 · 가까울수록 밝은 주황, 멀수록 어두운 남색( \(마지막 그림\))?$/, (m) => `Depth camera · nearer is bright orange, farther is dark navy${m[1] ? ' (last frame)' : ''}`],
+  [/^깊이만$/, () => 'Depth only'],
+  [/^카메라와 깊이는 화각 비율로 대략 맞춘 자리입니다$/, () => 'Camera and depth are aligned approximately by field of view'],
   [/^뎁스 카메라(\(마지막 그림\))? · 가까움 빨강, 멀리 파랑, 검정은 거리 모름$/, (m) => `Depth camera${m[1] ? ' (last frame)' : ''} · near is red, far is blue, black means unknown distance`],
   [/^로그아웃하지 못했습니다\. ([\s\S]+)$/, (m) => `Could not log out. ${part(m[1])}`],
   [/^(.+) 지도로 바꿨습니다$/, (m) => `Switched to the ${part(m[1])} map`],

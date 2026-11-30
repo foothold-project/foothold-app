@@ -311,16 +311,14 @@
 @media (orientation:portrait){
 .u1d .u1-m3 .toast{left:auto;right:12px;bottom:auto;top:222px}
 }
-/* W58 폰 깊이: 범례는 위 가운데(아래 동작 단추 줄과 겹치지 않게) · 멈춤 글은 그 아래 */
-.fh.phone .dv-depth-legend{top:14px;bottom:auto}
-.fh.phone .dv-depth [data-feed-held]{top:108px!important;left:50%;right:auto;transform:translateX(-50%)}
+/* W69 폰 깊이: 작은 칸(앞 거리 · 보기 고르기 · 범례)은 왼쪽 라이다 작은 지도 아래(오른쪽 단추 줄 · 아래 동작 줄 · 위 가운데 정지 카드와 겹치지 않게 · 844 · 740 · 915 사진으로 잼).
+   멈춤 글은 없앰(보기 단추 옆 점 · 팀장 13:02). 옛 판(W58): 범례 위 가운데 · 멈춤 글 그 아래 */
+.fh.phone .dv-depth-hud{left:12px;right:auto;top:172px;bottom:auto;align-items:flex-start}
 /* W66 가로 폰 정지 카드 · 깊이(GATE 1eec4b1c · mai 12:46): 「멈춤 확인 안 됨」 카드(위 가운데 · 아래끝 116)가 위 W58 의 범례(위 14)를 가리고 멈춤 글(위 108)과 겹쳤다.
-   정지 잠금 중(.u1d[data-stop-held])에는 조이스틱 · 동작 줄이 숨어 그림 아래 가운데가 빈다 → 범례는 그림 아래끝 안 12, 멈춤 글은 범례 위(아래 46). 카드는 위 그대로.
+   (W69 뒤: 범례 · 앞 거리는 왼쪽 작은 칸(위 W69 규칙) · 멈춤 글은 없앰 → 옛 정지 잠금 중 범례 · 멈춤 글 자리 규칙 둘은 뺌.) 카드는 위 그대로.
    카드 칸: 화면 가운데 폭 284(100% - 560)에서 설명이 마디마다 꺾여 4 줄이던 것 → 칩 오른끝(~272) + 8 과 종 왼끝(오른 160) - 8 사이 칸의 가운데 · 글 폭만큼, 설명 12px.
    844 · 915 에서 문장마다 한 줄(ko · en), 740 은 칸이 좁아 마디에서만 꺾임. 세로 폰 · PC 는 그대로 */
 @media (orientation:landscape){
-.fh.phone:has(.u1d[data-stop-held]) .dv-depth-legend{top:auto;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 12px)}
-.fh.phone:has(.u1d[data-stop-held]) .dv-depth [data-feed-held]{top:auto!important;bottom:calc((100cqh - min(100cqh, 100cqw / var(--ar, 1.7778))) / 2 + 46px)!important}
 .fh.phone:has(.fh-head[data-u1]) .fh-band:has([data-stop-card]){left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc(100% - 448px);min-width:0}
 .fh.phone:has(.fh-head[data-u1]) .fh-band [data-stop-card] .stopcard-d{font-size:12px}
 }

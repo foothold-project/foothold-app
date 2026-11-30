@@ -402,7 +402,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/drive-media/${ch}`) && x.readyState !== 3).pop()!;
     const vid = (ch: string, epoch: number, seq: number, jpeg: string) => ({ t: 'media.video', version: 'media/1', channel: ch, robot: 'r7', epoch, episode_id: null, seq, mime: 'image/jpeg', jpeg,
       ...(ch === 'depth' ? { source: 'go2_depth', depth_min_m: 0.2, depth_max_m: 5 } : {}) });
-    const img = (ch: string) => (ch === 'rgb' ? $('.views .small img') : $('[data-u4-big="depth"] img'))?.getAttribute('src')?.split(',')[1];
+    const img = (ch: string) => (ch === 'rgb' ? $('.views .small img') : $('[data-u4-big="depth"] img[data-sd-depth]'))?.getAttribute('src')?.split(',')[1];   // W69: 깊이 칸에 겹쳐 보기 밑 카메라 그림도 있어 깊이 그림만(옛: 첫 img)
     // 카메라 = 지도 보기의 작은 칸, 깊이 = 큰 칸
     { const s = sock('rgb'); act(() => { s.open(); s.recv(vid('rgb', 71, 5, 'A71')); s.recv(vid('rgb', 14, 1, 'A14')); }); }
     view('depth'); { const s = sock('depth'); act(() => { s.open(); s.recv(vid('depth', 71, 5, 'A71')); s.recv(vid('depth', 14, 1, 'A14')); }); }
@@ -436,28 +436,35 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     view('rgb'); expect(open()).toBe(1);
   });
 
-  it('카메라가 멈춰 마지막 그림이면 배지가 「앞 카메라 · 멈춤」 · 경고는 지도 작은 창에 가리지 않는 큰 칸 위 가운데(Codex b5b87a70 P2)', () => {
+  it('카메라가 멈춰 마지막 그림이면 그림 위 글 없이 흐리게 · 카메라 단추 옆 노란 점 + 마우스 올림 한 줄(팀장 11/30 13:02 · 옛: 배지 「앞 카메라 · 멈춤」 + 큰 칸 위 가운데 경고 · Codex b5b87a70 P2)', () => {
     mount('u-park'); serve('r7');
     const rgb = FakeWS.all.filter((x) => x.url.endsWith('/drive-media/rgb') && x.readyState !== 3).pop()!;
     act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
     expect($('[data-u4-big="rgb"] [data-feed-held]')).toBeNull();
+    const dot = () => $('.vsel [data-view="rgb"] [data-feed-dot]')!;
+    expect(dot().getAttribute('data-feed-dot')).toBe('live');
     tick(3100);
-    expect($('[data-u4-big="rgb"] [data-feed-held]')?.textContent).toContain('마지막 그림');
-    expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라 · 멈춤');
+    // 옛 기대: 그림 위 «마지막 그림» · 배지 「앞 카메라 · 멈춤」 · u4.css [data-feed-held] 큰 칸 위 가운데 규칙(GATE 6d13871c)
+    expect($('[data-u4-big="rgb"] [data-feed-held]')).toBeNull(); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain('마지막 그림');
+    expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.getAttribute('data-u4-held')).toBe('');
-    expect(u4css.replace(/\/\*[\s\S]*?\*\//g, '')).toContain('.u4 .mapv[data-u4-big] [data-feed-held]{left:50%;right:auto;top:48px!important;bottom:auto!important;transform:translateX(-50%);max-width:420px;text-align:center;z-index:3}');   // GATE 6d13871c: 인라인 top 8px 를 이기려고 !important (4bde4650)
+    expect($('[data-u4-big="rgb"] img[data-sd-cam]')!.style.opacity).toBe('0.55');   // 흐리게만
+    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
+    expect(u4css).not.toContain('[data-feed-held]');
   });
 
-  it('라이다 칸의 «마지막 그림 · N초 전»은 칸 안에, 로봇 지도 고르기 · 자료 연결은 없다', () => {
+  it('라이다 칸이 멈추면 그림 위 글 없이 흐리게 · 라이다 단추 옆 노란 점(팀장 11/30 13:02 · 옛: 칸 안 «마지막 그림 · N초 전»), 로봇 지도 고르기 · 자료 연결은 없다', () => {
     mount('u-park'); serve('r7'); view('lidar');
     const lid = lidSock();
     act(() => lid.open());
     act(() => { lid.recv({ t: 'media.points', version: 'media/1', channel: 'lidar', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'l1', encoding: 'xyz_f32le', frame: 'odom', map_version_id: null,
       pose: { x: 0, y: 0, z: 0, yaw: 0 }, count: 2, byte_length: 24, truncated: false }); lid.onmessage?.({ data: new Float32Array([1, 2, 0.5, -1, 0, 0]).buffer } as never); });
-    tick(2100);
-    expect($('[data-u4-big="lidar"] [data-feed-held]')!.textContent).toContain('마지막 그림 · 2초 전');
-    expect($('.views .mapv [data-feed-held]')?.closest('[data-u4-map]')).toBeFalsy();
+    tick(3100);   // 3 초(LATE_MS) 넘게 새 판 없음(옛: 2.1 초)
+    expect($('.views [data-feed-held]')).toBeNull();   // 옛 기대: 큰 칸 안 «마지막 그림 · 2초 전»
+    const dot = $('.vsel [data-view="lidar"] [data-feed-dot]')!;
+    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('data-tip')).toBe('3초 전 그림');
+    expect(($('[data-u4-big="lidar"] [data-lidar-map]') as HTMLElement).style.opacity).toBe('0.55');
     expect(FakeWS.all.some((s) => /drive-media\/slam/.test(s.url))).toBe(false);
   });
 
