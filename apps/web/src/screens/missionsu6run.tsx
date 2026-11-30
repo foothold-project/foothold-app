@@ -46,7 +46,7 @@ function Dot({ robot, route }: { robot: Robot; route: Route }) {
 
 /** u6_6 모의 실행 중 */
 export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, cancel, p, close, result: toResult }: { x: Scenario; route: Route; robots: Robot[]; chosenMap: AtMap | null; savedMapMismatch: boolean; user: Ctx['user']; cancel?: AbortSignal; p: Plan; close: () => void; result: (run: string, robot: string) => void }) {
-  const sims = useSimRobot(robots), sim = sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);
+  const sims = useSimRobot(robots), sim = sims.find((r) => r.id === p.rid) ?? sims[0], g = useRunGate(sim, x, user, cancel, chosenMap);   // 고른 로봇이 시뮬이면 그 로봇(로봇 탭 「시뮬 돌리기」 · mai 20:19)
   const mapMismatch = g.mapReady ? g.mapMismatch : savedMapMismatch;
   // 모의 실행은 시뮬 로봇의 실행일 뿐이라 화면을 떠날 때 그 로봇을 세우지 않는다(mai 18:00 결정 1 · u6_7). 실행이 끝났거나 아직 안 돌면 조종권만 조용히 반납, 도는 실행은 서버가 RUN 으로 이어 간다
   const bye = <A extends unknown[]>(f: (...a: A) => void) => (...a: A) => { if (sim) { const l = rt.get(sim.id), run = l.state?.run; if (l.lease && !(run && !DONE.includes(run.status) && run.status !== 'PAUSED')) rt.release(sim.id); } f(...a); };
@@ -60,7 +60,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
       <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.robot} />시뮬 로봇 {sims.length} 대</span>
         <span className="g dk" style={{ gap: '10px' }}><i style={{ width: '22px', borderTop: '3px solid #00c389' }} />실제<i style={{ width: '22px', borderTop: '3px dashed #4c9bff' }} />모의 실행</span></div>
     </div>
-    <Progress sims={sims} x={x} own={g.own?.run_id ?? g.mine} at={ticks(p.start, p.end)} />
+    <Progress sims={sim ? [sim, ...sims.filter((r) => r !== sim)] : sims} x={x} own={g.own?.run_id ?? g.mine} at={ticks(p.start, p.end)} />
     <div className="pane" style={{ left: '1524px', top: '128px', right: '24px', bottom: '24px', padding: '22px' }} aria-label="모의 실행">
       <div className="lab">모의 실행 · {x.name}</div>
       <div className="ttl" style={{ marginTop: '4px' }}>{p.start} ~ {p.end} · 시뮬 로봇 {sims.length} 대</div>

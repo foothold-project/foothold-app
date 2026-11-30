@@ -284,7 +284,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
   const nowM = hm(now.toISOString());
   const [[start, end], setTimes] = useState(firstTimes), past = start < nowM, ok = start < end && !past;
-  const [rid, setRid] = useState(''), [gait, setGait] = useState<Gait | ''>('');
+  const [rid, setRid] = useState(() => { const k = keptMission.robot; keptMission.robot = ''; return k; }), [gait, setGait] = useState<Gait | ''>('');   // 로봇 탭에서 넘긴 로봇이 골라진 채로(한 번 쓰고 비움)
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
   const [estAt, setEstAt] = useState<{ key: string; e: Estimate | null; err: string } | null>(null);
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [dayErr, setDayErr] = useState(''), [dn, setDn] = useState(0);

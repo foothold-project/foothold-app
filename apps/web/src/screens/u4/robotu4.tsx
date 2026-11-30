@@ -1238,8 +1238,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button>
     {gotoOff && <span className="jwhy" data-u4-goto-off>{GOTO_OFF}</span>}</div> : null;
   // 대기 · 임무 전 로봇(팀장 18:59 로봇 탭 사용자 흐름): 「임무 없음」 빈 칸 대신 바로 임무 등록 · 시뮬 돌리기. 임무 탭 · 시뮬 길은 이미 있는 것만 부름(임무 탭 안은 고치지 않음)
-  const goMission = () => c.go('missions');
-  const goSim = () => { const fl = b.loc?.floor_id; if (fl) { keptMission.rehearse = { floor: fl, version: b.loc?.map_version_id ?? null }; c.go('missions'); } else c.go('sim'); };
+  const goMission = () => { keptMission.robot = r.id; c.go('missions'); };   // 그 로봇이 골라진 채로(mai 20:19)
+  const goSim = () => { const fl = b.loc?.floor_id; if (fl) { keptMission.robot = r.id; keptMission.rehearse = { floor: fl, version: b.loc?.map_version_id ?? null }; c.go('missions'); } else c.go('sim'); };
   const idleBar = !run && !mine ? <div className="g dk job idle" data-u4-idle>
     <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button>
     <button type="button" className="btns" onClick={goSim} data-u4-go-sim>{IDLE_SIM}</button></div> : null;
