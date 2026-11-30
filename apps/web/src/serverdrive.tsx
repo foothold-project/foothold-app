@@ -228,17 +228,18 @@ const BIG_NAME: Record<Big, string> = { ...CH_NAME, box: '상자' };
 export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="dv-depth-legend" aria-label="뎁스 색 범례" data-sd-depth-legend>
   <span>{`가까움 ${depthM(a)} m`}</span><span aria-hidden="true" className="dv-depth-bar" style={{ background: DEPTH_GRADIENT }} /><span>{`멂 ${depthM(b)} m`}</span>
 </div>;
-/** 뎁스 그림: 받은 JPEG(서버 TURBO 색)을 canvas 에 다시 칠해(depthcolor recolor) 원래 비율 그대로 칸 안에 다 보이게(contain · 남는 자리는 판 색).
+/** 뎁스 그림: 받은 JPEG(서버 TURBO 색)을 canvas 에 다시 칠해(depthcolor recolor) 원래 비율 그대로 칸을 꽉 채워 다 보이게(contain · 남는 자리는 판 색 · 카메라 큰 칸과 같은 크기).
  *  canvas 를 못 쓰면(그리기 실패 · 시험 환경) 받은 그림을 그대로 */
 const DEPTH_ALT = '깊이 카메라 · 가까울수록 붉게, 멀수록 푸르게';
-function DepthPic({ src, held, dim }: { src: string; held: boolean; dim?: number }) {
-  const cv = useRef<HTMLCanvasElement>(null), [ok, setOk] = useState(false);
+function DepthPic({ src, held, dim, children }: { src: string; held: boolean; dim?: number; children?: ReactNode }) {
+  const cv = useRef<HTMLCanvasElement>(null), [ok, setOk] = useState(false), [ar, setAr] = useState(16 / 9);
   useEffect(() => {
     let live = true;
     const im = new Image();
     im.onload = () => {
       const c = cv.current, w = im.naturalWidth, h = im.naturalHeight;
       if (!live || !c || !w || !h) return;
+      setAr(w / h);
       try {
         const off = document.createElement('canvas'); off.width = w; off.height = h;
         const g = off.getContext('2d', { willReadFrequently: true }), o = c.getContext('2d');
@@ -255,10 +256,11 @@ function DepthPic({ src, held, dim }: { src: string; held: boolean; dim?: number
     return () => { live = false; im.onload = null; };
   }, [src]);
   const alt = `${DEPTH_ALT}${held ? ' (마지막 그림)' : ''}`;
-  return <div className="dv-depth-area">
+  // --ar = 받은 그림 비율: 범례를 그림 아래쪽 안에 두는 CSS(drive.css · 칸 크기 단위 cqh · cqw)가 씀
+  return <div className="dv-depth" style={{ ['--ar' as string]: ar }} data-sd-depth-wrap><div className="dv-depth-area">
     <img src={src} alt={alt} draggable={false} hidden={ok} style={{ opacity: dim }} data-sd-depth />
     <canvas ref={cv} role="img" aria-label={alt} hidden={!ok} style={{ opacity: dim }} data-sd-depth-canvas />
-  </div>;
+  </div>{children}</div>;
 }
 
 /** 서버 경유 조종 패널을 붙일 수 있음: 서버 목록 server_drive_allowed(담당·기체번호·서버 전체 스위치·로봇 연결을 서버가 자동 확인, #323) + PC 웹 + 내 실기(총괄은 모든 실기 · 11/28).
@@ -656,7 +658,7 @@ export function DriveView({ f, ch, big, look, go2 }: { f: DriveFeed; ch: DriveCh
   const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held ? 0.55 : undefined;
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
   if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="뎁스 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
-    : <div className="dv-depth" data-sd-depth-wrap><DepthPic src={f.img} held={!!held} dim={dim} /><DepthLegend range={f.range} /><HeldTag text={depthFeedHeld(f)} /></div>;
+    : <DepthPic src={f.img} held={!!held} dim={dim}><DepthLegend range={f.range} /><HeldTag text={depthFeedHeld(f)} /></DepthPic>;
   return !pic ? <div className="dv-video" role="img" aria-label="카메라" data-sd-cam><span>{text}</span></div>
     : <><img className="dv-video" src={f.img} alt={held ? '카메라(마지막 그림)' : '카메라'} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: dim }} data-sd-cam /><HeldTag text={held} /></>;
 }
