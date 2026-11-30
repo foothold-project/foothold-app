@@ -232,11 +232,11 @@ export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <
 </div>;
 
 /** 서버 경유 조종 패널을 붙일 수 있음: 서버 목록 server_drive_allowed(담당·기체번호·서버 전체 스위치·로봇 연결을 서버가 자동 확인, #323) + PC 웹 + 내 실기(총괄은 모든 실기 · 11/28).
- *  시뮬 · 데모 로봇(r.sim === true)은 서버가 server_drive_allowed 를 늘 거짓으로 준다(실기 전용 값) — 「내 것 && 연결됨」 으로 연다(총괄도 남의 시뮬은 막힘). 조종권 · 인증 · 주인은 서버 WS 가 다시 본다 */
+ *  시뮬 · 데모 로봇(r.sim === true)은 서버가 server_drive_allowed 를 늘 거짓으로 준다(실기 전용 값) · 연결은 r.online. 사용자 시뮬은 simDriveOk(총괄도 남의 시뮬은 막힘), 데모 로봇은 실기와 같은 담당 · 총괄 take 흐름(W57 · mai 11:24). 조종권 · 인증 · 주인은 서버 WS 가 다시 본다 */
 const linked = (r: Robot) => (r.sim === true ? r.online : !!r.serverDrive);
 export const canDrive = (c: Pick<Ctx, 'user' | 'phone'>, r: Robot) => linked(r) && !c.phone && !inApp()
-  && (r.sim === true ? simDriveOk(r, c.user.id) : r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && (leaseNow(r) === 'take' || !!rt.get(r.id).lease || !serverTakes())));
-   // 시뮬 · 데모: 담당 또는 서버 take(결정 81). 실기: 담당, 또는 총괄 + 서버 take(아무도 안 쥠) · 이미 쥔 조종권. none = 누를 것 없음(쥔 사람 있음 · 넘기는 중 · s20)이라 총괄도 바로 조종 아님
+  && (r.sim === true && r.demo !== true ? simDriveOk(r, c.user.id) : r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && (leaseNow(r) === 'take' || !!rt.get(r.id).lease || !serverTakes())));
+   // 사용자 시뮬: 담당 또는 서버 take(결정 81) · 데모 로봇은 실기 갈래(W57 · mai 11:24). 실기: 담당, 또는 총괄 + 서버 take(아무도 안 쥠) · 이미 쥔 조종권. none = 누를 것 없음(쥔 사람 있음 · 넘기는 중 · s20)이라 총괄도 바로 조종 아님
    // 옛 서버(take 를 한 번도 안 보냄 · serverTakes 거짓)는 옛 규칙: 총괄은 서버가 허용한 실기면 바로(Codex D11 P1 · 18:02)
    // 실기는 take 여도 server_drive_allowed 거짓이면 linked 에서 막힘(서버 PHONE_DIRECT_REQUIRED · FIELD_APPROVAL_REQUIRED · 쉬운 글은 rt TEXT)
 /** 이 로그인 세션(사용자·세션 취소 신호)에서 한 번이라도 canDrive 였던 로봇 id — RB-PC-DRIVE-OFFLINE. 사용자가 바뀌거나 로그아웃(세션 신호 끝남)하면 비운다(RB-PC-DRIVE-OFFLINE-FIX) */
@@ -274,7 +274,7 @@ export const measLog = (): MeasRec[] => measRecs.map((x) => ({ ...x }));
 export const MEAS_WAIT = '조종 중이고 잠금이 풀렸으며 누른 입력이 없을 때만 측정합니다.';
 export const MEAS_SERVER = '서버가 측정 값을 아직 받지 않습니다', MEAS_ROBOT = '이 로봇은 측정 값을 아직 받지 않습니다', MEAS_REAL = '실기는 서버가 측정 값을 아직 받지 않습니다';
 /** 측정 단추 관문 한 곳('' = 누를 수 있음).
- *  시뮬 · 데모: 서버가 조직 시뮬 상한 안 값을 그대로 받는다(screen_cmd_axes_ok · app-lx 19:29) → 보통 조종과 같은 allowedAxes([0, vy, 0]) 만 · 넘으면 그 단추만 잠금.
+ *  사용자 시뮬(데모 로봇은 실기 갈래 · W57): 서버가 조직 시뮬 상한 안 값을 그대로 받는다(screen_cmd_axes_ok · app-lx 19:29) → 보통 조종과 같은 allowedAxes([0, vy, 0]) 만 · 넘으면 그 단추만 잠금.
  *  실기: 서버 server_drive 는 측정판 전 vy 0 · ±1.0 밖을 400 + STOP → 세션 features.measure_vy(on) · 로봇별 칸(robotOk) · 실기 잠금(MEAS_REAL) 셋을 모두 지나야 함. 지금은 MEAS_REAL 이 늘 잠금 */
 /** 로봇별 측정 신호: 서버 RobotSummary.measure_vy(→ Robot.measureVy · 없으면 false · app-lx 19:33 · 9d65e3ca) */
 export const measRobotOk = (r: Pick<Robot, 'measureVy'>) => r.measureVy === true;
@@ -297,7 +297,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
   const l = useLive(r.id), link = rt.link().at, mine = !!l.lease, s = l.state;
   const [on, setOn] = useState(''), [why, setWhy] = useState('');
-  const sim = !!r.sim;   // 시뮬 · 데모 = 공용 식(teleop) · 실기 = 고정 명령표
+  const sim = !!r.sim && r.demo !== true;   // 사용자 시뮬 = 공용 식(teleop) · 실기 · 데모 로봇 = 고정 명령표 · 실기 천장(W57 · 팀장 11:21 · mai 11:24 「데모 손 조종 = 실기와 같은 축 식 · 같은 조종권 흐름」 · 폰 drive.tsx simIn 과 같음)
   const [asked, setAsked] = useState<number | null>(null);   // asked = 잠금 해제 요청을 보낸 때(rt.now)
   // 누른 것(입력 세대 — rt inputGen): 물리 키(e.code)·화면 단추 포인터(pointerId)마다 누른 순간의 세대. 지금 세대가 아닌 것이 남아 있으면 명령 0
   const [g] = useState(inputGen), keys = useRef(new Map<string, number>()), pads = useRef(new Map<number, { n: number; t: Tok[]; el: HTMLElement; an?: TeleStick }>());
@@ -322,7 +322,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // 끊김을 본 뒤 «조종 시작»을 새로 누르기 전 = 그 전에 보낸 조종권 요청은 무효. 늦게 승인이 와도 바로 반납·이동 잠금(RB-PC-DRIVE-OFFLINE-FIX2)
   const stale = useRef(false); if (off) stale.current = true;
   // 총괄이 회수로 쥔 남의 실기(lent) · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작 입력은 막음(Codex P2 400be3ff · 담당자 길과 같게 까닭은 server_drive_blocked)
-  const gated = lent && !sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';
+  const gated = lent && !r.sim && !r.serverDrive && c.user.role === 'ORG_ADMIN';   // 데모 로봇도 빼 둠: 서버가 시뮬 · 데모에 server_drive_allowed 를 늘 거짓으로 줘(실기 전용 값) 데모 회수가 막히지 않게(W57)
   const ready = !gated && !off && !stale.current && mine && link === 'open' && s?.connection === 'ONLINE' && s.latched === false && !l.busy && !shifting && (posture == null || posture === 'STANDING');
   const readyRef = useRef(ready); readyRef.current = ready;
   const sync = () => g.sync(r.id, [settingsRef.current, readyRef.current]);
