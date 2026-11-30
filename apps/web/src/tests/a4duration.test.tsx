@@ -227,6 +227,8 @@ describe('A4 요청 기간', () => {
       expect(band()!.getAttribute('role')).toBe('alert');
       expect(band()!.textContent).toContain(ANSWER_FAIL.accept);
       expect(band()!.getAttribute('data-answer-code')).toBe(code);
+      expect(band()!.closest('[data-u4-alert]')).not.toBeNull();   // W118: 로봇 탭 = 위 가운데 알림 섬 줄(머리줄 상자 아님)
+      expect($('[data-band] [data-answer-fail]')).toBeNull();
       tick(20_000);
       expect(band()).not.toBeNull();   // 몇 초 뒤 사라지는 띠 아님(data-persist)
       click([...band()!.querySelectorAll('button')].find((x) => x.textContent === '닫기')!);

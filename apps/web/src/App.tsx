@@ -36,7 +36,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
 import { DurationWin, EmptyRobots, HandoverWin, PcAsk } from './proto/u11';
-import { Toasts } from './proto/toasts';
+import { Toasts, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
@@ -518,7 +518,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [scan, setScan] = useState(false), more = useRef<HTMLDetailsElement>(null);   // ⋯ 지도 스캔: 로봇 연결 화면이면 스캔 칸, 실기 조종 화면이면 영상 칸 위 겹(u14_2)
   useEffect(() => setScan(!!open && takeScanAfter(robot?.id)), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
-  const problems = pool.filter(lost);
+  // 알림 한 자리(W118 · 팀장 21:52): 로봇 조종 화면(PC 로봇 탭 · 큰 보기)이 그 로봇 섬을 그리는 동안 그 로봇의 알림(화면을 떠나 세움 · 요청 답 처리 안 됨 · 연결 끊김)은 머리줄 상자 대신 섬에.
+  //  섬이 없는 화면(관제 · 설정 · 폰 등)은 그대로 머리줄 · 띠
+  const isleRobots = useIslandRobots(), inIsle = (id: string) => !phone && isleRobots.includes(id);
+  const problems = pool.filter((r) => lost(r) && !inIsle(r.id));
   const ctx: Ctx | null = robot ? { user, robot, robots: tab === 'history' || tab === 'map' || tab === 'fleet' ? withSlots : pool, pick: setRid, go, open, phone, setMe, refresh, cancel, focus, dash,
     scan: phone && open && scan ? <ScanOver key={robot.id} user={user} robot={robot} close={() => setScan(false)} cancel={cancel} /> : undefined } : null;
   const Body = BODY[tab];
@@ -609,10 +612,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
+      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot}>▲ {HIDDEN_STOP((listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇')}{' '}
         <span className="mu2">{run ? HIDDEN_RUN_WHY : HIDDEN_WHY}</span>{' '}<button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),
       // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
-      ...pool.filter((r) => rt.get(r.id).answerFail).map((r) => { const a = rt.get(r.id).answerFail!;
+      ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;
         return <span key={`answer-${r.id}`} role="alert" data-tone="warn" data-persist data-answer-fail={r.id} data-answer-code={a.code}>▲ <span translate="no">{r.name}</span> <span>{(a.code === 'TIMEOUT' || a.code === 'NO_GRANT' ? ANSWER_LOST : ANSWER_FAIL)[a.accept ? 'accept' : 'reject']}</span>{' '}
           <button type="button" className="btn" onClick={() => rt.dismissAnswer(r.id)}>닫기</button></span>; }),
       ...problems.map((r) => <span key={r.id} data-tone="warn" data-persist>▲ {lostText(r)} 현장에서 로봇 전원과 통신을 확인하세요.</span>),
