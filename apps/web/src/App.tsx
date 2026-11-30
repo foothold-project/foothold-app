@@ -10,7 +10,8 @@ import { createPortal } from 'react-dom';
 import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
-import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, type Robot, type User } from './fake';
+import { api } from './api';
+import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenario, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
@@ -243,7 +244,9 @@ function GuardExit({ exit }: { exit: () => Promise<boolean> }) {
 export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refresh = () => {}, stale = false, logout, setMe = () => {}, cancel, note }: { user?: User; robots?: Robot[]; fresh?: number; refresh?: () => void; stale?: boolean; logout?: () => void; setMe?: (u: ApiUser) => void; cancel?: AbortSignal; note?: string }) {
   const stage = useStage(), lang = useLang();
   const incidents = useDemoIncidents(listed.some((r) => r.demo === true), user.id, cancel);
-  useEffect(() => { setRobotNames(listed.map((r) => r.name)); }, [listed]);   // 영어판 정지 띠 사유에서 이름을 가르는 목록
+  useEffect(() => { setRobotNames(listed.map((r) => r.name)); }, [listed]);
+  // 배터리 주의 · 경고 문턱 = 서버 조직 설정(mai 11/30). 못 받으면 서버 기본(20 · 10) 그대로
+  useEffect(() => { let live = true; api.settings(cancel).then((s) => { if (live) setBatteryLevels(s); }, () => {}); return () => { live = false; }; }, [user.id]);   // eslint-disable-line react-hooks/exhaustive-deps   // 영어판 정지 띠 사유에서 이름을 가르는 목록
   // 마우스 쓰는 총괄은 좁은 창(PC 200% 확대·반쪽 창)에서도 PC 틀 — 지도·시뮬·설정은 폰 틀에 없다(11-11 현민님, WCAG 1.4.4)
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
