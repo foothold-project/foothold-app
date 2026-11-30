@@ -1,0 +1,176 @@
+// W133(mai 03:14): PC 로봇 탭 · 정지 뒤 「힘 빼기」 한국어 하나 · 조종 단추 한 자리(조종 놓기) · 서버 거부면 거부 줄 하나. 틀은 u4unlockresume.test.tsx 와 같음
+// 시험 셋(누름 → 보여야 할 것):
+//  1 정지 잠금 · 내 조종 · 서 있음 → 정지 자리 단추 글 = 「힘 빼기」(영어 낱말 없음) · 영어판 = 「Damping」 그대로
+//  2 조종권 없음 → 조종 단추 「조종 시작」 하나
+//  3 조종 시작 누름(잠금 · 내 조종) → 같은 단추가 「조종 놓기」 · 따로 뜬 「조종 놓기」(letgo) 없음 · 섬 「조종 시작」 은 그대로
+//  4 그 「조종 놓기」 누름 → lease.release 한 번 · 단추는 「조종 시작」 으로
+//  5 섬 「조종 시작」 누름(잠금 · 내 조종) → 확인 창 → unlock 한 번(LATCH_LINE 「조종 시작으로 풀기」 그대로)
+//  6 풀린 뒤 조종 중 → 같은 단추 「조종 놓기」 · 하나뿐
+//  7 서버 거부(4403) → 섬에 거부 줄 · 「서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인」 없음
+//  8 진짜 끊김(1006) → 「서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인」 그대로
+//  9 로봇 탭 · 큰 보기 라이다 · 카메라 칸(받지 못함 · 까닭 무엇이든) → 「라이다 신호 없음」 · 「카메라 신호 없음」 한 줄 · 까닭 덧줄 없음
+// 11 서버 끊김(1006) · 조종권 없음 → 섬 서버 줄 한 줄 「서버 연결 끊김 · 다시 연결 중」(작은 둘째 줄 없음)
+// 12 조종 중 서버 끊김 → 서버 줄 한 줄 「서버 연결 끊김 · 조종 끝」 · 「연결 끊김 · 조종 끝」 따로 줄 없음
+// 10 내 조종 중 로봇 연결 끊김 → 머리줄 「… 조종 중」 칩 글 그대로 · 회색(.cut) · 다시 붙으면 흐림 풀림
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ScreenState } from '../../../contracts/ts';
+import { App } from '../App';
+import { setLang } from '../lang';
+import { ROBOTS, USERS, type Robot } from './fixtures';
+import { FakeWS, lease, state } from './fakeWs';
+import { simTune } from '../phone';
+import { api } from '../api';
+import { SD_NOTE } from '../serverdrive';
+import { LATCH_LINE } from '../stopcopy';
+import u4src from '../screens/u4/robotu4.tsx?raw';
+import { chipCut } from '../screens/u4/barchip';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
+const PARK = { id: 'u-park', name: '박OO' };
+const ON = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true } : r));
+function mount(user: string, robots: Robot[] = ON) {
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = '#/fleet';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === user)} robots={robots} />); });
+}
+const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
+let settingsMock: { mockRestore(): void };
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+  settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
+});
+afterEach(() => { act(() => { setLang('ko'); root?.unmount(); }); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
+
+const $ = (s: string) => box.querySelector<HTMLElement>(s);
+const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const tick = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+const push = (r: string, p: Partial<ScreenState> = {}) => { st[r] = { ...(st[r] ?? state(r, { stop_applied: true, field_gate: 'OPEN' } as Partial<ScreenState>)), ...p }; w.recv(st[r]); };
+const rtSock = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+function serve(...ids: string[]) {
+  w = rtSock(); st = {};
+  w.auto = (m) => {
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    const r = m.robot as string;
+    if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'unlock') push(r, { latched: false });
+    if (m.t === 'lease.release' || m.t === 'hidden') w.recv(lease(r, null));
+  };
+  act(() => { w.open(); ids.forEach((id) => push(id)); });
+}
+const drive = () => $('[data-u4-drive]')!;
+const take = () => { click(drive()); tick(100); };
+
+describe('W133 (1) 정지 뒤 「힘 빼기」 한국어 하나', () => {
+  it('잠금 · 내 조종 · 서 있음 → 「힘 빼기」 · 영어판은 Damping 그대로', () => {
+    mount('u-park'); serve('r7'); take();
+    expect($('[data-u4-damp]')!.textContent).toBe('힘 빼기');
+    act(() => { setLang('en'); });
+    expect($('[data-u4-damp]')!.textContent).toContain('Damping');
+  });
+  it('한국어 단추 글 앞에 영어 낱말(Damping<small>…) 없음 · 로봇 탭 소스', () => {
+    expect(u4src).not.toMatch(/<\/svg>Damping<small>/);
+  });
+});
+
+describe('W133 (2) 조종 단추 한 자리', () => {
+  it('조종권 없음 = 「조종 시작」 · 받으면 같은 단추가 「조종 놓기」 · 따로 뜬 조종 놓기 없음 · 섬 「조종 시작」 그대로', () => {
+    mount('u-park'); serve('r7');
+    expect(drive().textContent).toBe('조종 시작');
+    take();
+    expect(drive().getAttribute('data-u4-drive')).toBe('mine');
+    expect(drive().textContent).toBe('조종 놓기');
+    expect($('[data-u4-letgo]')).toBeNull();
+    expect($$('[data-u4-drive]').length).toBe(1);
+    expect($('[data-u4-isle-go]')!.textContent).toBe('조종 시작');
+    expect(box.textContent).toContain(LATCH_LINE);
+  });
+  it('「조종 놓기」 누름 → lease.release 한 번 · 단추는 「조종 시작」', () => {
+    mount('u-park'); serve('r7'); take();
+    click(drive()); tick(100);
+    expect(w.of('lease.release').length).toBe(1);
+    expect(drive().textContent).toBe('조종 시작');
+  });
+  it('섬 「조종 시작」 누름 → 확인 창 → unlock 한 번 · 풀린 뒤 조종 중 = 같은 단추 「조종 놓기」', () => {
+    mount('u-park'); serve('r7'); take();
+    click($('[data-u4-isle-go]')!); click($('[data-u4-restart-go]')!); tick(100);
+    expect(w.of('unlock').length).toBe(1);
+    expect(w.of('lease.release').length).toBe(0);
+    expect(drive().getAttribute('data-u4-drive')).toBe('mine');
+    expect(drive().textContent).toBe('조종 놓기');
+    expect($$('[data-u4-drive]').length).toBe(1);
+  });
+});
+
+describe('W133 (4) 서버 거부 = 거부 줄 하나', () => {
+  it('거부(4403) → 끊김 줄(SD_NOTE.link) 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(4403); }); tick(100);
+    expect(box.textContent).toContain('서버가 연결을 받지 않음');
+    expect(box.textContent).not.toContain(SD_NOTE.link);
+  });
+  it('진짜 끊김(1006) → 끊김 줄 그대로', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(1006); }); tick(100);
+    expect(box.textContent).toContain(SD_NOTE.link);
+  });
+});
+
+describe('W133 (5) 라이다 · 카메라 칸 = 「… 신호 없음」 한 줄', () => {
+  it('보기만 하는 로봇 · 내 조종 로봇 모두 까닭 덧줄 없음(로봇 탭 · 큰 보기)', () => {
+    mount('u-park'); serve('r7', 'r3');
+    click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
+    expect($('[data-u4-big="rgb"] [data-sd-cam]')!.textContent).toBe('카메라 신호 없음');
+    click($('[data-view="lidar"]')!);
+    expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(' · ');
+    click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-7')!);
+    take();
+    for (const e of $$('[data-lidar-map], [data-sd-cam]')) expect(e.textContent ?? '', e.outerHTML.slice(0, 80)).not.toMatch(/신호 없음 · /);
+    expect(box.textContent).not.toContain('로봇에서 영상을 받지 못하고 있습니다');
+  });
+});
+
+describe('W133 (6) 끊긴 동안 머리줄 조종 칩 = 글 그대로 · 회색', () => {
+  it('chipCut: 서버 끊김 · 거부 · 내 로봇 모두 ONLINE 아님일 때만', () => {
+    expect(chipCut(['ONLINE'], 'open')).toBe(false);
+    expect(chipCut(['OFFLINE'], 'open')).toBe(true);
+    expect(chipCut(['ONLINE', 'OFFLINE'], 'open')).toBe(false);
+    expect(chipCut(['ONLINE'], 'lost')).toBe(true);
+    expect(chipCut([], 'open')).toBe(false);
+  });
+  it('내 조종 중 로봇이 끊김 → 칩 글 그대로 · .cut · 다시 붙으면 풀림', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); }); take();
+    const chip = () => $('.livechip')!;
+    const t0 = chip().textContent;
+    expect(t0).toContain('조종 중'); expect(chip().classList.contains('cut')).toBe(false);
+    act(() => { push('r7', { connection: 'OFFLINE' }); }); tick(100);
+    expect(chip().textContent).toBe(t0); expect(chip().classList.contains('cut')).toBe(true);
+    act(() => { push('r7', { connection: 'ONLINE' }); }); tick(100);
+    expect(chip().classList.contains('cut')).toBe(false);
+  });
+});
+
+describe('W133 (7) 서버 끊김 섬 = 한 줄(GATE R-11)', () => {
+  const row = () => $('[data-drive-line="link"]')!;
+  it('조종권 없음 · 1006 → 「서버 연결 끊김 · 다시 연결 중」 한 줄', () => {
+    mount('u-park'); serve('r7');
+    act(() => { w.drop(1006); }); tick(100);
+    expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 다시 연결 중');
+    expect(row().querySelector('.isub')).toBeNull();
+  });
+  it('조종 중 · 1006 → 「서버 연결 끊김 · 조종 끝」 한 줄 · 따로 끊김 줄 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', { latched: false }); }); take();
+    expect(drive().getAttribute('data-u4-drive')).toBe('mine');
+    act(() => { w.drop(1006); }); tick(100);
+    expect(row().querySelector('.ihead')!.textContent).toBe('서버 연결 끊김 · 조종 끝');
+    const rows = $$('.isle .irow').map((x) => x.textContent ?? '');
+    expect(rows.filter((t) => t.includes('조종 끝'))).toHaveLength(1);
+  });
+});

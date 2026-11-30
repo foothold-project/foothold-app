@@ -3062,6 +3062,16 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('[data-u1-runctl]')?.textContent).toContain('「다시 시작」 뒤 이어 갈 수 있습니다.');
     expect(w.of('unlock')).toHaveLength(0);
   });
+  it('[W133 · GATE c1fa8b59] 가로 폰 임무 중: 진행(1/4 · STOP) 줄은 한 곳 · 「시나리오: … 1/4 · 멈추려면 STOP」 줄이 겹쳐 나오지 않음', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, mission: '공정 순찰 A 1/4' } : r))); serve(PARK, 'r7');
+    recv(lease('r7', PARK, 'L-mine'));
+    act(() => push('r7', { run: { ...RUN, status: 'MOVING' }, latched: false } as never));
+    await act(async () => {});
+    expect($('[data-u1-runctl]')).not.toBeNull();
+    expect(document.querySelectorAll('.dv-run').length).toBe(1);
+    expect($('[data-run-stop]')).toBeNull();
+  });
   it('A3 폰 한 번 재개: 이미 내 조종권(다른 화면의 모두 정지) · 선 채 잠김이면 띠 「이어 가기」 한 번 = 풀기 → 0 → resume', async () => {
     await stoppedSim('STANDING');
     recv(lease('r7', PARK, 'L-mine'));
