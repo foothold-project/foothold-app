@@ -2931,7 +2931,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     for (const b of dbs) expect(stack.contains(b)).toBe(false);   // 창 단추는 띠 줄 밖(띠 줄에서 올라가는 것은 누를 것 없는 띠 칸뿐)
     expect(slot.querySelectorAll('button')).toHaveLength(0);
     act(() => w.drop(1006)); tick(100);
-    const re = $('[data-u1-down] .banbt')!;   // W88: 시안 u1_8 「점검」 · 위 줄
+    const re = $('[data-u1-down] .banbt')!;   // W88: 시안 u1_8 자리 「다시 연결」(W150) · 위 줄
     expect(slot.querySelector('[data-stop-failed-phone]')).toBeTruthy();
     expect(slot.contains(re)).toBe(false);   // 올라가는 것은 띠 칸뿐
     expect(re.closest('.ban')).toBeTruthy();   // .ban 층(2) < 창(4)
@@ -4932,12 +4932,12 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
 
 describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
   const down = () => { mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready(); act(() => w.drop(1006)); tick(100); };
-  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 끊김 · 다시 연결 중 · 점검」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
+  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 끊김 · 다시 연결 중 · 다시 연결」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
     down();
     expect($('.u1-chip .u1-st')!.textContent).toBe('리모컨만');
     expect($('.u1-chip .u1-st')!.classList.contains('off')).toBe(true);
     const bans = [...box.querySelectorAll('.u1d .ban')];
-    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 끊김 · 다시 연결 중점검']);   // 시안 u1_8 자리 「[점검]」 · 글은 PC 섬과 같은 SERVER_OFF(W148 · mai 결정)
+    expect(bans.map((b) => b.textContent)).toEqual(['서버 연결 끊김 · 다시 연결 중다시 연결']);   // 시안 u1_8 자리 · 글은 PC 섬과 같은 SERVER_OFF(W148 · mai 결정) · 단추도 PC 와 같은 「다시 연결」(W150)
     expect(bans[0].closest('[data-u1-top]')).toBeTruthy();
     expect($('.u1-says')!.textContent).not.toMatch(/조종권자 확인 안 됨|로봇 상태를 확인하는 중/);
     expect($('[data-u1-talk]')).toBeNull();   // 시안 u1_8: 말하기 없음
@@ -4949,18 +4949,15 @@ describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
     expect(s.dataset.place).toBe('screen');
   });
 
-  it('「점검」(시안 u1_8) = 시안 u2_4 순서 점검 화면(W90 PhoneCheck) + 실시간 다시 열기 · ‹ 로 닫힘 · 정지는 그 위 그대로', () => {
+  it('「다시 연결」(W150 · PC 섬과 같은 단추 · 옛 「점검」) = 실시간 다시 열기 · 순서 점검 화면은 열지 않음 · 정지는 그대로', () => {
     down();
     const b = $<HTMLButtonElement>('[data-u1-down] .banbt')!;
-    expect(b.textContent).toBe('점검');
+    expect(b.textContent).toBe('다시 연결');
     const n = FakeWS.all.length;
     click(b);
     expect(FakeWS.all.length).toBe(n + 1);
-    const chk = $('[data-u1-check] [data-pair="check"]')!;
-    expect(chk.getAttribute('aria-label')).toBe('Go2-7 순서 점검');
+    expect($('[data-pair="check"]')).toBeNull();
     expect($<HTMLButtonElement>('[data-stop]')!.disabled).toBe(false);
-    click(chk.querySelector('button.bk')!);
-    expect($('[data-u1-check]')).toBeNull();
   });
 
   it('연결이 열려 있으면 그대로(리모컨만 · 구름 빗금 없음)', () => {

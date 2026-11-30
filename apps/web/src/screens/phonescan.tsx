@@ -8,7 +8,7 @@
 // 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
 // 취소 = PC 스캔 화면과 같은 확인(한 번 더 누름 「버리고 취소」 · CANCEL_LABEL · CANCEL_YES) · 같은 slam/cancel · 끝나면 같은 글 「취소함」(W148)
 import { useEffect, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
-import { batPct } from '../fake';
+import { batPct, lost } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
@@ -17,6 +17,7 @@ import './u142.app.css';
 import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
+import { TOAST_MS, useToast } from '../proto/toasts';
 import type { Place } from './maps';
 import { CANCELED_TEXT, CANCEL_LABEL, CANCEL_YES, CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
 import { rt, useRt } from '../rt';
@@ -35,8 +36,10 @@ export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
   STARTING: '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
-  SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.', CANCELLED: CANCELED_TEXT,
-};
+  SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.',
+};   // CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)
+/** 고르기 칸이 떠 있는 동안 조회 간격(다른 기기가 그 로봇 스캔을 시작하면 고르기 대신 그 세션 · mai 04:44 · W150) */
+const PICK_POLL_MS = 2000;
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
 
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
@@ -89,14 +92,16 @@ export function MiniMap({ robot, p, conf }: { robot: string; p: MappingProgress;
   </div>;
 }
 
-/** choose = 로봇 고르기 칸(연결 화면 ScanPanel · mai 04:08): 열린 세션이 없을 때 시작 칸 자리에 · 열린 세션이 있으면 건너뜀(mai 04:44) */
-export function PhoneScan({ user, robot, places, cancel, close, choose, over }: { user: User; robot: Robot; places: Place[]; cancel?: AbortSignal; close?: () => void; choose?: ReactNode; over?: boolean }) {
+/** choose = 로봇 고르기 칸(연결 화면 ScanPanel · mai 04:08): 열린 세션이 없을 때 시작 칸 자리에 · 열린 세션이 있으면 건너뜀(mai 04:44).
+ *  hold = 이 화면이 섬 「취소함」 을 보이는 동안(고르기 칸 섬 글은 쉼 · 알림 한 자리 W150) */
+export function PhoneScan({ user, robot, places, cancel, close, choose, over }: { user: User; robot: Robot; places: Place[]; cancel?: AbortSignal; close?: () => void; choose?: (hold: boolean) => ReactNode; over?: boolean }) {
   const mine = makers(user, [robot]).length > 0, lang = useLang();
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(''), [ask, setAsk] = useState(false), [poll, setPoll] = useState('');   // poll = 조회 실패 한 줄(다음 조회가 되면 지움 · 동작 답 msg 와 따로)
   useRt();   // 서버 끊김 = 동작 단추 회색 · 보낸 것 0 · 알림은 앱 「서버 연결 끊김 · 다시 연결 중」 한 줄만(PC scan.tsx serverDown 과 같은 규칙 · GATE 34194de4)
   const linkAt = rt.link().at, down = linkAt === 'lost' || linkAt === 'denied';
   const dropped = useRef('');   // 취소한 «시작 안 됨» 세션(같은 CANCELLED 가 다시 와도 시작 칸으로)
+  const picks = useRef(false); picks.current = !!choose;   // 고르기 칸이 있는 동안은 세션이 없어도 조회를 잇는다(W150)
   const [floor, setFloor] = useState(() => (places.find((x) => x.floor.id === robot.location?.floor_id) ?? places[0])?.floor.id ?? '');
   // 1초마다 조회(진행 중인 동안만). 언마운트는 AbortSignal 로 진행 중 요청까지 거둔다
   useEffect(() => {
@@ -110,16 +115,22 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
         if (ac.signal.aborted) return;
         setProg(x); setPoll('');
         if (x && LIVE.has(x.status)) t = setTimeout(go, 1000);
+        else if (picks.current) t = setTimeout(go, PICK_POLL_MS);   // 고르기 칸이 떠 있는 동안 다른 기기가 연 세션을 받으면 고르기 대신 그 세션(W150 · run7 「저절로 안 바뀜」)
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;
         setPoll(`진행 상황을 받지 못했습니다. ${f.message}`);
         if (f.status === 0 || f.status >= 500) t = setTimeout(go, 1000);
+        else if (picks.current) t = setTimeout(go, PICK_POLL_MS);
       }
     };
     go();
     return () => { ac.abort(); clearTimeout(t); cancel?.removeEventListener('abort', off); };
   }, [robot.id, n, mine, cancel]);   // 세션 신호가 바뀌면 새 신호에 묶는다
+  // 취소 성공 = 섬 「취소함」 을 PC 와 같은 시간(TOAST_MS)만큼(폰 띠는 저절로 사라지지 않아 여기서 거둠 · W150 run7 「폰은 취소 뒤 취소함 없음」)
+  const [done, setDone] = useState(0);
+  useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(0), TOAST_MS); return () => clearTimeout(t); }, [done]);
+  useToast('scan-done', done && !down ? <span data-tone="ok" data-scan-isle data-scan-done>{CANCELED_TEXT}</span> : null);
   const inflight = useRef(0);   // 답을 기다리는 동작 수(취소는 끝내기와 겹칠 수 있음)
   const act = async (op: 'start' | 'save' | 'cancel', at = floor) => {
     if (down || (busy && op !== 'cancel')) return;   // 서버 끊김 = 보내지 않음 · 취소는 끝내기 답을 기다리는 중에도 보낸다(W134)
@@ -127,6 +138,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
     try {
       const x = await api.slamDo(robot.id, op, op === 'start' ? { floor_id: at, source: 'point_lio' } : { session_id: prog!.session_id }, liveSig(cancel));
       if (op === 'cancel' && notStarted(prog)) dropped.current = prog!.session_id;
+      if (op === 'cancel') setDone(Date.now());
       setProg(x);
     }
     catch (e) { const f = e as ApiFail; setMsg(f.code === 'CANCELED' ? CUT : actFail(f)); }   // 거둠도 글 한 줄
@@ -158,13 +170,17 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
   const bad = nost || (!lioRe && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
+  // 알림 한 자리 · 한 줄(W150 · C1 · 차례 = 서버 끊김 > 로봇 연결 끊김 > 나머지): 서버 끊김 = 앱 띠 한 줄 · 상태를 받은 뒤 끊긴 로봇 = 앱 「K-01 연결이 끊겼습니다 …」 한 줄 →
+  // 이 화면 글은 쉼. 그 밖에는 동작 답 · 조회 실패 > 상태 글 > 확인 중 가운데 하나만
+  const quiet = down || lost(robot);
+  const line: [string, boolean, Record<string, string>] | null = quiet ? null : shown ? [shown, true, {}]
+    : said && (lioRe || !(over && prog!.status === 'RUNNING')) ? [said, bad, { 'data-scan-state': '', ...(lioRe ? { 'data-lio-restart': '' } : {}), ...(nost ? { 'data-scan-notstarted': '' } : {}) }]
+    : prog === undefined ? ['진행 상황을 확인하는 중…', false, {}] : null;
   return <ScanFrame robot={robot} live={!!p && !nost} side={side} over={over}>
     {p && !nost && <MiniMap robot={robot.id} p={p} conf={conf} />}
     <div className="u142-says">
       {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id), lang)}</span>}
-      {prog === undefined && !shown && !down && <p className="u142-say" role="status">진행 상황을 확인하는 중…</p>}
-      {said && (lioRe || !(over && prog!.status === 'RUNNING')) && <p className={`u142-say${bad ? ' bad' : ''}`} role="status" data-scan-state {...(lioRe ? { 'data-lio-restart': '' } : {})} {...(nost ? { 'data-scan-notstarted': '' } : {})}>{said}</p>}
-      {shown && <p className="u142-say bad" role="alert">{shown}</p>}
+      {line && <p className={`u142-say${line[1] ? ' bad' : ''}`} role={line[0] === shown ? 'alert' : 'status'} {...line[2]}>{line[0]}</p>}
     </div>
     {p && <div className="sp" aria-label="스캔 진행">
       {walk.map(([k, key, name, f]) => <div className="k" key={k} data-walk={key}>{f(p[k] as number)}<small>{name}</small></div>)}
@@ -176,7 +192,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
         {end && <button type="button" className="p2" id="go-end" disabled={busy} aria-disabled={down || undefined} onClick={() => act('save')}><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic>스캔 끝내기</button>}
         {nost && <button type="button" className="p2" disabled={busy || scanOff(robot)} aria-disabled={down || undefined} onClick={() => act('start', p.floor_id)} data-scan-restart><Ic s={15}><path d="M8 5v14l11-7z" /></Ic>다시 시작</button>}</div>
     </div>}
-    {prog !== undefined && !p && picking && choose}
+    {prog !== undefined && !p && picking && choose?.(!!done && !down)}
     {prog !== undefined && !p && !picking && <div className="g dlg" aria-label="스캔 시작">
       <div className="h">지도 스캔 · {robot.name}</div>
       {!over && <div className="s">{SCAN_HINT}</div>}

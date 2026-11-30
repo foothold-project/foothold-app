@@ -152,7 +152,7 @@ describe('W148 (2) 조종 화면 「지도 스캔」 도 로봇 고르기 먼저
 
   it('겹만: 연결 안 된 로봇 하나 = 회색 줄 · 섬 한 줄 · 「로봇 연결」 · 닫기 · 보낸 것 0', async () => {
     let shut = 0, list = 0;
-    await draw(<ScanOver user={LEE} robot={K01({ online: false })} robots={[K01({ online: false })]} close={() => { shut++; }} toList={() => { list++; }} />);
+    await draw(<ScanOver user={LEE} robot={K01({ online: false, status: undefined })} robots={[K01({ online: false, status: undefined })]} close={() => { shut++; }} toList={() => { list++; }} />);   // 한 번도 상태를 받지 못한 실기(W150)
     expect($('[data-scan-robot="r-a"]')!.getAttribute('aria-disabled')).toBe('true');
     expect(isle()).toEqual([PICK_OFF]);
     const add = $('[data-scan-pick] [data-scan-act="add"]')!;
@@ -217,7 +217,8 @@ describe('W148 (4) 겹 취소 = PC 와 같은 확인 · 같은 요청 · 같은 
     slam = () => prog('CANCELLED');
     await click($('.sp [data-scan-cancel]'));
     expect(posts()).toEqual([{ method: 'POST', path: '/robots/r-a/slam/cancel', body: { session_id: SID } }]);
-    expect($('[data-scan-state]')!.textContent).toBe(CANCELED_TEXT);
+    expect(isle()).toEqual([CANCELED_TEXT]);   // W150: 상태 줄이 아니라 섬(PC 와 같은 자리 · TOAST_MS)
+    expect($('[data-scan-state]')).toBeNull();
     expect($('[data-scan-pick]')).toBeNull();
   });
 
