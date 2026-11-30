@@ -46,7 +46,9 @@
             "resume",
             "return",
             "sit",
-            "stand"
+            "stand",
+            "lie_down",
+            "status"
           ],
           "type": "string"
         },
