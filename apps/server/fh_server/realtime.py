@@ -2919,7 +2919,7 @@ class Realtime:
         await ws.accept()
         peer = Peer(ws, last_rx=self.clock(), last_ping=self.clock(), auth_checked=auth_started,
                     budget_at=self.clock(), archive_budget_at=self.clock())
-        sender = watcher = revoker = ack_writer = run_writer = None
+        sender = watcher = revoker = ack_writer = run_writer = route_loader = None
         hello_done = False
         close_code = None  # the robot's own WS close code, when it sent one
         try:
@@ -3026,8 +3026,6 @@ class Realtime:
                     r.transfer = Transfer(None, self.clock() + 2, r.stop_ref, hold=True)
             else:
                 self.runs.pop(rid, None)
-            if run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
-                await self.load_route(rid, peer, run['run_id'])
             self.apply([Effect('audit', rid, {'op': 'AGENT_CONNECTED'})])
             sender = asyncio.create_task(self.writer(peer))
             watcher = asyncio.create_task(self.agent_watch(rid, peer))
@@ -3036,6 +3034,9 @@ class Realtime:
             peer.run_reports = asyncio.Queue(maxsize=128)
             peer.path_sample_at = float('-inf')
             run_writer = asyncio.create_task(self.run_report_writer(rid, peer))
+            if run and run['status'] not in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'):
+                # Its own task: a slow route read never holds STOP · lease frames behind it.
+                route_loader = asyncio.create_task(self.load_route(rid, peer, run['run_id']))
             # Compatibility alias for join/diagnostics, never a peer-owned queue.
             peer.archive = self.audit
             self.streams()
@@ -3177,10 +3178,10 @@ class Realtime:
             while peer.run_replies:  # queued run.* that never left: answer the screens
                 request_id, screen = peer.run_replies.popitem()
                 self.run_not_delivered(screen, request_id, 'ROBOT_OFFLINE')
-            for task in (sender, watcher, revoker, ack_writer, run_writer):
+            for task in (sender, watcher, revoker, ack_writer, run_writer, route_loader):
                 if task:
                     task.cancel()
-            await settle([sender, watcher, revoker, ack_writer, run_writer])
+            await settle([sender, watcher, revoker, ack_writer, run_writer, route_loader])
 
     def disconnect_data(self, peer, close_code):
         """Planned restarts stay in history without paging people (11/29: 28 alerts per restart).

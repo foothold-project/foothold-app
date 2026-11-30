@@ -10,9 +10,10 @@ from apps.contracts import models as C
 from apps.server.fh_server.realtime import Peer, Realtime
 from apps.server.fh_server.runs import remaining_m, run_route
 from .test_leases import Clock
-from .test_realtime import agent, receive
+from apps.server.fh_server import runs as R
+from .test_realtime import agent, hello, receive, rt  # noqa: F401  (fixture)
 from .test_maps import maps  # noqa: F401  (fixture)
-from .test_runs import event, scenario  # noqa: F401  (fixture)
+from .test_runs import event, scenario, update  # noqa: F401  (fixture)
 
 RUN, FLOOR, MAP = str(uuid4()), str(uuid4()), str(uuid4())
 # 경유점 (3,4) → (3,0) → (6,4)
@@ -114,5 +115,111 @@ def test_route_from_stored_plan_and_loaded_on_run_report(scenario):  # noqa: F81
     # 다시 붙은 에이전트가 hello 로 같은 run 을 알리면 새 연결에도 경로를 싣는다 (보고를 기다리지 않음)
     with agent(s['client'], s['seeded'], run=dict(run_id=s['started']['run_id'], status='MOVING', step=0,
             progress=dict(done=0, total=2), wait_reason=None, fail_code=None)):
-        assert s['client'].app.state.realtime.agents[rid].route == route
+        again = s['client'].app.state.realtime.agents[rid]
+        assert again is not peer
+        deadline = time.monotonic() + 2   # hello 의 경로 읽기는 따로 작업으로 돈다
+        while again.route is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert again.route == route
     assert run_route(s['factory'], s['seeded']['org'], rid, str(uuid4())) is None
+
+
+def started_run(s):
+    return dict(run_id=s['started']['run_id'], status='MOVING', step=0,
+                progress=dict(done=0, total=2), wait_reason=None, fail_code=None)
+
+
+def test_slow_route_read_does_not_hold_stop_and_lease_frames(client, seeded, rt, monkeypatch):
+    """hello 길의 경로 읽기는 writer 를 막지 않는다: 2 초 걸리는 읽기 동안에도 lease · stop 이 바로 나간다."""
+    calls = []
+
+    def slow(*args):
+        calls.append(args)
+        time.sleep(2)
+        return None
+    monkeypatch.setattr(R, 'run_route', slow)
+    rid = seeded['robots']['mine']
+    with client.websocket_connect('wss://testserver/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ws:
+        began = time.monotonic()
+        frame = hello()
+        frame['run'] = dict(run_id=str(uuid4()), status='MOVING', step=0,
+                            progress=dict(done=0, total=1), wait_reason=None, fail_code=None)
+        ws.send_json(frame)
+        assert receive(ws, 'lease', timeout=1)['lease_id'] is None
+        receive(ws, 'stop', timeout=1)
+        assert time.monotonic() - began < 1.5
+    assert calls  # 경로 읽기 자체는 일어났다
+
+
+def test_route_read_failure_keeps_run_reports_and_connection(scenario, monkeypatch):  # noqa: F811
+    s = scenario
+    rid = str(s['seeded']['robots']['mine'])
+
+    def broken(*args):
+        raise RuntimeError('route storage down')
+    monkeypatch.setattr(R, 'run_route', broken)
+    realtime = s['client'].app.state.realtime
+    with agent(s['client'], s['seeded']) as ws:
+        peer = realtime.agents[rid]
+        ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+        assert receive(ws, 'run.recorded')['report_seq'] == 1
+        ws.send_json(update(s).model_dump(mode='json', exclude_unset=True))
+        # 다음 보고도 받고, 거부 (RETRY) 없이 같은 연결이 산다
+        got = receive(ws, predicate=lambda m: m.get('t') in ('run.recorded', 'run.report_rejected'))
+        assert got == dict(t='run.recorded', agent_instance_id=s['instance'], report_seq=2)
+        assert realtime.agents[rid] is peer and not peer.closing
+        assert peer.route is None
+    assert [r.status for r in stored_runs(s)] == ['MOVING']
+
+
+def stored_runs(s):
+    from sqlalchemy import select
+    from apps.server.fh_server.models import Run
+    with s['factory']() as db:
+        return list(db.scalars(select(Run)))
+
+
+def test_route_read_once_per_run_not_per_report(scenario, monkeypatch):  # noqa: F811
+    s = scenario
+    rid = str(s['seeded']['robots']['mine'])
+    calls = []
+    real = R.run_route
+
+    def counted(*args):
+        calls.append(args)
+        return real(*args)
+    monkeypatch.setattr(R, 'run_route', counted)
+    with agent(s['client'], s['seeded']) as ws:
+        ws.send_json(event(s).model_dump(mode='json', exclude_unset=True))
+        assert receive(ws, 'run.recorded')['report_seq'] == 1
+        for seq, status in ((2, 'MOVING'), (3, 'AT_WAYPOINT'), (4, 'MOVING')):
+            ws.send_json(update(s, seq=seq, status=status).model_dump(mode='json', exclude_unset=True))
+            assert receive(ws, 'run.recorded')['report_seq'] == seq
+        deadline = time.monotonic() + 2
+        while s['client'].app.state.realtime.agents[rid].route is None and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert s['client'].app.state.realtime.agents[rid].route is not None
+    assert len(calls) == 1
+
+
+def test_route_never_written_to_closed_or_replaced_peer():
+    import asyncio
+    rid = str(UUID(int=1))
+
+    async def read(function, *args):
+        return ROUTE
+    for case in ('closing', 'replaced'):
+        peer = Peer(None, auth_checked=0, simulation=True)
+        realtime = SimpleNamespace(agents={rid: peer}, read=read, run_factory=None,
+                                   settings=SimpleNamespace(org_id=None))
+        if case == 'closing':
+            peer.closing = True
+        else:
+            realtime.agents[rid] = Peer(None, auth_checked=0, simulation=True)
+        asyncio.run(Realtime.load_route(realtime, rid, peer, RUN))
+        assert peer.route is None and realtime.agents[rid].route is None
+    peer = Peer(None, auth_checked=0, simulation=True)
+    realtime = SimpleNamespace(agents={rid: peer}, read=read, run_factory=None, settings=SimpleNamespace(org_id=None))
+    asyncio.run(Realtime.load_route(realtime, rid, peer, RUN))
+    assert peer.route == ROUTE   # 같은 시험 틀에서 열린 peer 에는 쓴다
