@@ -750,7 +750,8 @@ class Go2Sink:
     @staticmethod
     def _lying_or_sitting(sample):
         # Unitree Go2 SportModeState mode 10 is sit; mode 0 can be lying on Go2 X.
-        return sample['state'] == 'LYING' or sample['mode'] == 10
+        # Go2 X stock remote sit reports mode 0: feedback measures it as SITTING.
+        return sample['state'] in ('LYING', 'SITTING') or sample['mode'] == 10
 
     def _resting_for_stop(self, sample):
         return (sample['still'] and (sample['state'] == 'LYING' or sample.get('sitting_settled', False))

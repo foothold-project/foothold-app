@@ -19,6 +19,27 @@ from .sink import FEEDBACK_MAX_AGE_S
 
 STILL_VZ_MAX_M_S = .06  # ponytail: 실측 정지 분포 보고 조정 (현장 승인).
 LYING_HEIGHT_MAX_M = .15  # Go2 X idle (mode 0) can also mean lying down.
+# Seated Go2 X (stock remote sit, real robot 2026-11-30): sport mode 0, height
+# .33 m, pitch -.88 rad, rear calf -2.81 rad. Stand calf is about -1.3 rad and
+# the stand-down (lying) target -2.65 rad, so -2.3 rad separates folded rear
+# legs from any stance. Level standing/walking pitch stays near 0; 20 degrees
+# (.35 rad) is far from both that and the measured 50 degree sit.
+SIT_PITCH_MIN_RAD = .35
+REAR_CALF_FOLDED_MAX_RAD = -2.3
+REAR_CALVES = (8, 11)  # SDK motor order FR, FL, RR, RL x (hip, thigh, calf)
+
+
+def legs_upright(low):
+    """Measured joints exist and neither rear calf is folded; else never walkable."""
+    q = low.get('q')
+    return q is not None and all(q[i] > REAR_CALF_FOLDED_MAX_RAD for i in REAR_CALVES)
+
+
+def seated(low):
+    """Both rear legs folded and the body pitched like a sit (either sign)."""
+    q, pitch = low.get('q'), low['attitude']['pitch']
+    return (q is not None and pitch is not None and abs(pitch) >= SIT_PITCH_MIN_RAD
+            and all(q[i] <= REAR_CALF_FOLDED_MAX_RAD for i in REAR_CALVES))
 
 
 def vector(value, length):
@@ -133,8 +154,10 @@ class Feedback:
             motors = getattr(message, 'motor_state', None)
             dq = (vector([getattr(m, 'dq', None) for m in motors[:12]], 12)
                   if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
+            q = (vector([getattr(m, 'q', None) for m in motors[:12]], 12)
+                 if isinstance(motors, (tuple, list)) and len(motors) >= 12 else None)
             self._low = dict(tick=tick, received=received, generation=generation, attitude=attitude(message),
-                             gyro=gyro, dq=dq,
+                             gyro=gyro, dq=dq, q=q,
                              still=gyro is not None and dq is not None and
                              all(abs(x) <= .05 for x in gyro) and all(abs(x) <= .10 for x in dq))
             self.lock_evidence['low'] = self._low
@@ -206,12 +229,13 @@ class Feedback:
         return fields
 
     @staticmethod
-    def _posture_failures(sport, tilt, error_ok):
+    def _posture_failures(sport, tilt, error_ok, low):
         return [name for name, valid in (
             ('mode', sport['mode'] in (0, 1, 3)), ('error', error_ok),
             ('progress', number(sport['progress']) and sport['progress'] == 0),
             ('height', number(sport['height'], .20, .50)),
-            ('tilt', tilt is not None and tilt < math.pi/3)) if not valid]
+            ('tilt', tilt is not None and tilt < math.pi/3),
+            ('legs', legs_upright(low))) if not valid]
 
     @classmethod
     def journal_readiness(cls, stamp, evidence):
@@ -222,7 +246,7 @@ class Feedback:
             tilt = None if None in angles else max(abs(x) for x in angles)
             error_ok = (sport['error'] == 0 or (evidence.get('server_source') and
                         sport['error'] in evidence['accepted_errors']))
-            fields = cls._posture_failures(sport, tilt, error_ok)
+            fields = cls._posture_failures(sport, tilt, error_ok, low)
             if sport['error'] in REMOTE_MOTION_STATES:
                 fields = [field for field in fields if field == 'tilt']
         return ','.join(fields) or 'none'
@@ -298,7 +322,7 @@ class Feedback:
         tilt = None if None in angles else max(abs(x) for x in angles)
         # DDS can advance between consume() and this check. Inspect that fresh
         # sample instead of treating an unconsumed sequence as a receipt loss.
-        failures = self._posture_failures(sport, tilt, self.error_allowed(sport['error']))
+        failures = self._posture_failures(sport, tilt, self.error_allowed(sport['error']), low)
         if sport['error'] in REMOTE_MOTION_STATES:
             failures = [field for field in failures if field == 'tilt']
         return not failures
@@ -400,7 +424,10 @@ class Feedback:
         tilt = None if any(x is None for x in angles.values()) else max(abs(x) for x in angles.values())
         safe = (tilt is not None and tilt < math.pi/3
                 and number(sport['progress']) and sport['progress'] == 0)
-        result['sitting_settled'] = sport['mode'] == 10 and safe
+        # A measured sit (rear legs folded, body pitched) is SITTING in any
+        # ordinary mode: Go2 X reports a stock remote sit as mode 0, not 10.
+        sitting = safe and sport['mode'] in (0, 1, 3, 10) and seated(low)
+        result['sitting_settled'] = (sport['mode'] == 10 or sitting) and safe
         result['still'] = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
             and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)
         # Preserve the existing mode-5 range; Go2 X also lies down in mode 0.
@@ -408,7 +435,10 @@ class Feedback:
                 (sport['mode'] in (0, 5) and number(sport['height'], 0.)
                  and sport['height'] < LYING_HEIGHT_MAX_M)):
             result['state'] = 'LYING'
-        elif safe and sport['mode'] in (0, 1, 3) and number(sport['height'], .20, .50):
+        elif sitting:
+            result['state'] = 'SITTING'
+        elif (safe and sport['mode'] in (0, 1, 3) and number(sport['height'], .20, .50)
+                and legs_upright(low)):
             result['state'] = 'STANDING'
             result['walkable'] = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
         elif (sport['mode'] == 8 or
@@ -438,9 +468,10 @@ class Feedback:
         motion_error_ok = self.error_allowed(sport['error']) and sport['error'] not in REMOTE_MOTION_STATES
         ready = (sport['mode'] in (0, 1, 3) and motion_error_ok and
                  number(sport['progress']) and sport['progress'] == 0 and
-                 number(sport['height'], .20, .50) and tilt is not None and tilt < math.pi/3)
+                 number(sport['height'], .20, .50) and tilt is not None and tilt < math.pi/3
+                 and legs_upright(low))
         self._consumed_failure = ('none' if ready else ','.join(
-            self._posture_failures(sport, tilt, motion_error_ok)))
+            self._posture_failures(sport, tilt, motion_error_ok, low)))
         self.lock_evidence['feedback_failed'] = self._consumed_failure
         still = (low['still'] and all(abs(x) <= .02 for x in sport['velocity'][:2])
                  and abs(sport['velocity'][2]) <= STILL_VZ_MAX_M_S and abs(sport['yaw']) <= .03)

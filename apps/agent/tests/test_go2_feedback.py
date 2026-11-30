@@ -10,9 +10,15 @@ from test_go2_direct import Clock, FakeSport, command
 from foothold_agent.go2_direct.sink import Go2Sink
 
 
-def low(tick=1, sn=(1234, 5678), gyro=(0., 0., 0.), dq=0.):
-    return NS(sn=sn, tick=tick, imu_state=NS(rpy=[0., 0., 0.], gyroscope=gyro),
-              motor_state=[NS(dq=dq) for _ in range(20)], bms_state=NS(soc=75), power_v=28.)
+# SDK motor order FR, FL, RR, RL x (hip, thigh, calf). Unitree go2_stand_example
+# stand target (0, .67, -1.3) per leg; see test_go2x_sitting.py for seated/lying.
+STAND_Q = (0., .67, -1.3) * 4
+
+
+def low(tick=1, sn=(1234, 5678), gyro=(0., 0., 0.), dq=0., q=STAND_Q, rpy=(0., 0., 0.)):
+    q = list(q) + [0.] * (20 - len(q))
+    return NS(sn=sn, tick=tick, imu_state=NS(rpy=list(rpy), gyroscope=gyro),
+              motor_state=[NS(dq=dq, q=x) for x in q], bms_state=NS(soc=75), power_v=28.)
 
 
 def sport(tick=1, velocity=(0., 0., 0.), **values):

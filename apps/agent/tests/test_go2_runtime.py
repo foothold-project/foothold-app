@@ -17,7 +17,7 @@ from foothold_agent.go2_direct.config import Config
 from foothold_agent.go2_direct.runtime import run
 from foothold_agent.phone.server import Server
 from test_go2_runtime_config import env
-from test_go2_feedback import low, sport
+from test_go2_feedback import STAND_Q, low, sport
 from test_phone import signed
 
 
@@ -145,7 +145,10 @@ def test_authenticated_ws_move_stop_feedback_resume_and_outages(env, monkeypatch
                 PhoneState.model_validate(display)
                 assert display['battery']['soc'] == 75 and display['robot_serial'] == '1234-5678'
                 assert display['sensor_age_ms'] <= 200
-                assert display['robot_info'] == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
+                info = dict(display['robot_info'])
+                # The fake LowState carries realistic stand joint angles (posture needs them).
+                assert info.pop('joints')['positions'] == list(STAND_Q)
+                assert info == dict(source='GO2_DDS', attitude=dict(roll=0., pitch=0.),
                     error_code=0, fallen=False, fallen_source='imu_tilt_estimate')
                 lease = hub.session.lease_id
                 async def unlock():

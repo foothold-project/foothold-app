@@ -1354,7 +1354,9 @@ class AgentBattery(AgentInput):
 
 
 class PostureState(Contract):
-    state: Literal['UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING']
+    # SITTING: 앉아 유지. 시뮬 Sit 뒤, 그리고 실기 go2_direct 가 뒷다리 접힘 (뒤 종아리 둘 다 -2.3 rad 이하)
+    # 과 몸 기울기 |pitch| 0.35 rad 이상을 함께 잴 때 (sport mode 0 · 1 · 3 · 10). 그 밖의 순정 mode 10 은 UNKNOWN.
+    state: Literal['UNKNOWN', 'LYING', 'STANDING', 'TRANSITIONING', 'SITTING']
     mode: Annotated[int, Field(ge=0, le=255, strict=True)] | None
 
 
