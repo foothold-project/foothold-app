@@ -225,3 +225,9 @@
 .proto.light .u5 .mk3.sim .lb{border-color:#2F6FE0}
 .u5 .alist{flex:1;min-height:0;display:flex;flex-flow:column wrap;overflow:hidden;column-gap:40px}
 .u5 .alist .al{width:100%}
+/* W97 시안 u5_5: 위험이 있으면 화면 둘레 빨간 테(머리 막대 아래 · 누름을 막지 않음) */
+.u5 .alarm{position:absolute;inset:64px 0 0 0;pointer-events:none;box-shadow:inset 0 0 0 3px rgba(255,77,79,.65),inset 0 0 80px rgba(255,77,79,.18);z-index:4}
+.proto.light .u5 .alarm{box-shadow:inset 0 0 0 3px rgba(184,54,31,.7),inset 0 0 80px rgba(184,54,31,.14)}
+/* W97 밝은 판: 끊긴 타일 「다시 연결 중」 판이 어두운 막 위 흰 글이라 안 읽힘 → 밝은 막 · 진한 글 */
+.proto.light .u5 .lk{background:rgba(246,247,246,.82);color:#1F2421}
+.proto.light .u5 .lk small{color:#5E6662}
