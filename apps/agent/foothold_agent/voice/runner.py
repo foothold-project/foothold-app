@@ -25,6 +25,8 @@ REPLY = {'stopped': 'stopped', 'done': 'done', 'unknown': 'unknown', 'unsupporte
          **{'status_' + k: 'status' for k in ('ready', 'latched', 'gate_closed', 'run_active', 'held', 'waiting')}}
 # 알림 말 (팀장 11/30 00:26): 이름 → (글, 소리 파일 이름 차례). 파일은 FOOTHOLD_VOICE_REPLIES 폴더의 <이름>.wav (16 kHz mono).
 # 앞에서부터 처음 있는 파일을 낸다. 하나도 없으면 소리 없이 기록만 (삑 소리로 대신하지 않음).
+READY_RETRY_S = 3.0  # 「준비됐습니다」 를 스피커가 거절했을 때 다시 해 보는 간격
+
 CUES = {
     'ready': ('풋홀드, 준비됐습니다', ('ready',)),     # 에이전트가 뜨고 로봇 상태가 처음 신선할 때 한 번 (프로세스마다)
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
@@ -91,6 +93,8 @@ class Runner:
         self.echo_until = 0.0  # 마이크 스레드 대답 직후: 그 메아리는 정지만 보고 깨운 창은 쓰지 않음 (Codex 8 차 P2)
         self.log = []  # (할 일, 결과) 시험 · 기록용. 글은 깨운 뒤 것만.
         self.cue_prev = None  # 알림 말: 앞 조각에서 본 로봇 상태 (Actor.cues)
+        self.ready_next = 0.0  # 인사를 스피커가 안 받았으면 이 시각 뒤 다시 (READY_RETRY_S · 22:35 실기)
+        self.play_failed = False  # 마지막 say 가 스피커 오류였나
         self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
         self.cue_at = {}
         self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
@@ -99,10 +103,12 @@ class Runner:
         pcm = self.replies.pcm(*names, chime=chime)
         if pcm is None:
             return False
+        self.play_failed = False
         try:
             self.io.play(pcm)
         except Exception as error:  # 스피커가 안 돼도 명령 흐름은 이어 간다
-            log.warning('voice reply failed: %s', type(error).__name__)
+            self.play_failed = True
+            log.warning('voice reply failed: %s %s', type(error).__name__, str(error)[:80])
         if worker:
             # 명령 스레드의 대답: 마이크 스레드가 듣던 말 (정지일 수 있음) 은 버리지 않는다 (Codex 5 차 P1).
             # 대신 대답 소리와 그 직후 말은 정지만 본다 (busy).
@@ -130,9 +136,12 @@ class Runner:
         if not speak or self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
             return
         if not self.ready_said:
-            if now['ready']:
-                self.ready_said = True
+            if now['ready'] and self.now() >= self.ready_next:
                 self._cue('ready')
+                if self.play_failed:  # 켜질 때 audiohub 가 아직 안 받음: 몇 초 뒤 다시 (내지 못한 인사를 했다고 치지 않음)
+                    self.ready_next = self.now() + READY_RETRY_S
+                else:
+                    self.ready_said = True
             return  # 준비 전의 바뀜은 알리지 않음
         if prev is None:
             return
@@ -244,6 +253,7 @@ class Runner:
             kind, audio = self.flow.step(utterance)
             self.wake_ms = round((self.now() - t0) * 1000)  # 로봇 안 받아쓰기 시간 (기록용)
             if kind == 'wake':
+                log.warning('voice wake heard (%d ms)', self.wake_ms)  # 실기 확인용 한 줄 (말 글은 남기지 않음 · mai 22:36)
                 self.log.append(('wake', self.flow.last))
                 self.say('wake')
                 return  # 대답 동안 들어온 나머지는 버림

@@ -429,3 +429,42 @@ def test_slow_posture_keeps_the_voice_lease(h):
     assert asyncio.run(a.execute(sit('앉아'))) == 'done'
     assert sent == ['stand_down'] and h.clock.t >= 5.0
     assert [e['data'].get('reason') for e in h.events if e.get('code') == 'PHONE_LEASE_RELEASED'] == ['RELEASED']
+
+
+# ---------------------------------------------------------------- 22:35 실기: 켜질 때 스피커가 아직 안 받으면 인사를 다시 (mai 22:36)
+
+def test_ready_retries_until_the_speaker_takes_it(h, tmp_path):
+    """켜질 때 audiohub 가 ConnectionError 면 인사가 사라졌다 (ready_said 를 먼저 True). 실제로 냈을 때만 한 번,
+    실패하면 READY_RETRY_S 뒤 다시 (매 조각이 아니라)."""
+    from foothold_agent.voice.runner import READY_RETRY_S
+    folder, sizes = cue_folder(tmp_path)
+    tries = []
+    io, clock, box = runner_io(h, quiet(10))
+
+    def play(p):
+        tries.append(clock.t)
+        if clock.t < 2.5:
+            raise ConnectionError('audiohub enter 3104')
+        io.played.append(len(p))
+    io.play = play
+    flow = Flow(scripted_local([]), NAMES, now=clock)
+    with LoopThread() as loop:
+        r = box['r'] = Runner(io, flow, fake_relay([]), actor(h), loop, now=clock, replies=sound.Replies(folder))
+        r.run()
+    assert said_cues(io, sizes) == ['ready'] and r.cue_log.count('ready') == len(tries)
+    assert 2 <= len(tries) <= 2.5 / READY_RETRY_S + 2
+    assert all(b - a >= READY_RETRY_S - 1e-9 for a, b in zip(tries, tries[1:]))
+
+
+def test_ready_without_a_sound_file_is_not_retried(h):
+    r, io, _ = run_voice(h, [], [], pcm=quiet(6))
+    assert io.played == [] and r.ready_said
+
+
+def test_wake_heard_leaves_one_log_line(h, caplog):
+    import logging
+    with caplog.at_level(logging.WARNING, logger='foothold_agent.voice.runner'):
+        r, _, _ = run_voice(h, ['헤이 풋홀드'], [])
+    assert [k for k, _ in r.log] == ['wake']
+    lines = [m for m in caplog.messages if m.startswith('voice wake heard')]
+    assert len(lines) == 1 and 'ms' in lines[0]
