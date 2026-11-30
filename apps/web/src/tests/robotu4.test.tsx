@@ -21,6 +21,7 @@ import { api } from '../api';
 import { beforeRun } from '../screens/u4/route';
 import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
+import u5src from '../proto/u5.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import { WALK_MIN_SPEED } from '../proto/u5';
 
@@ -959,7 +960,8 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
     } finally { act(() => { setLang('ko'); }); s.forEach((x) => x.mockRestore()); }
   });
 
-  it('지도 칸: 데모 현장(sites demo) 층의 승인 판이면 시안 공장 그림 위에 시안 변환(25 + 3.5 x, 20 − 3.5 y) · 아니면 서버 판 그림', async () => {
+  // W52(팀장 11:21 「등록한 지도는 실제 지도 · 데모도 실제 로봇」): 예전 기대(데모 현장 판 = 시안 공장 그림 · 시안 변환 translate(375,720))를 뺌 · 데모 · 실기 같은 서버 판 그림 · 판 좌표
+  it('지도 칸: 데모 현장(sites demo) 층의 승인 판도 실기와 같이 서버 판 그림 · 판 좌표(toPixel × 3200 / 판 폭) · 같은 자리 (W52)', async () => {
     const V = { id: 'v1', floor_id: 'f1', number: 1, upload_id: 'u', base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'x',
       width: 1800, height: 1120, resolution: 0.5, origin: [0, -560, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] },
       reason: '', source: 'IMPORT', created_by: 'u', created_at: '2026-11-28T09:00:00Z' };
@@ -973,12 +975,10 @@ describe('데모 = 실기 꼴 · 서버 값(11-28)', () => {
       click($('[data-view="map"]')!);   // 큰 칸 지도
       await flush(); await flush();
       const im = $('[data-u4-mapimg]')!;
-      if (demo) {
-        expect(im.getAttribute('data-u4-mapimg')).toBe('factory'); expect(im.getAttribute('src')).toBe('/proto-assets/assets/maps_v2/factory_kr/top_dark.png');   // 공장 질감판 위에서 본 그림(어둠 판)
-        expect($('#me')!.getAttribute('transform')).toMatch(/^translate\(375\.0,720\.0\)/);
-      } else {
-        expect(im.getAttribute('data-u4-mapimg')).toBe('server'); expect(im.getAttribute('src')).toBe('/api/v1/map-versions/v1/image');
-      }
+      expect(im.getAttribute('data-u4-mapimg')).toBe('server'); expect(im.getAttribute('src')).toBe('/api/v1/map-versions/v1/image');
+      // 판 px (100 / 0.5, 1120 − (−200 + 560) / 0.5) = (200, 400) × 3200 / 1800 = (355.6, 711.1) · 데모 · 실기 같음
+      expect($('#me')!.getAttribute('transform')).toMatch(/^translate\(355\.6,711\.1\)/);
+      expect(im.getAttribute('style')).toContain('width: 3200px'); expect(im.getAttribute('style')).toContain('height: 1991px');
       s.forEach((x) => x.mockRestore()); again();
     }
   });
@@ -1453,7 +1453,8 @@ describe('관절 경고 말풍선 · 마우스 온도 (시안 u4_2 · u4_4)', ()
 describe('어두운 판 지도 (리드 사진 00:30)', () => {
   it('서버 판 그림은 어두운 판에서 밝기를 --paper ~ 벽 회색으로 옮김 · 공장 그림은 그대로 · 칸 바탕 --paper', () => {
     expect(u4src).toContain("const dark = !light() && !!src && src !== fac;");
-    expect(u4src).toContain('tableValues="0.2745 0.0706"');   // R: 벽 0x46 → 바탕 0x12
+    expect(u5src).toContain('tableValues="0.2745 0.0706"');   // R: 벽 0x46 → 바탕 0x12 · 값은 proto/u5.tsx 한 곳으로 옮김(W52 · 관제 작은 지도가 같은 색을 씀)
+    expect(u4src).toContain('export { PLAN_DARK };');
     expect(u4src).toContain("filter: dark ? 'url(#u4-plan-d)' : undefined");
     expect(u4css).toContain('.u4.proto:not(.light) .mapv{background:#12161d}');
   });

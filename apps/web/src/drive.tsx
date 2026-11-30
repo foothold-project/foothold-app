@@ -134,14 +134,15 @@ export function endDrive(id: string, go: Ctx['go']) {
   if (l.lease) rt.release(id); else go('drive');
 }
 /** 실기 조종 안내: 비례가 아니라 켜짐/꺼짐 */
-/** 데모(목록 sim · demo true) 손 조종 = 로봇 탭과 같은 serverdrive axesOf(시뮬) 하나: 공용 식 apps/contracts/teleop.ts ·
- *  표에 없는 조합도 막지 않음(fe299a01 · 조합은 정책 몫) · 상한 검사 allowedAxes. 실기 고정 명령표(command · permitted)는 그대로 */
+/** 내가 띄운 사용자 시뮬(목록 sim · demo 아님) 손 조종 = serverdrive axesOf(시뮬) 하나: 공용 식 apps/contracts/teleop.ts ·
+ *  표에 없는 조합도 막지 않음(fe299a01 · 조합은 정책 몫) · 상한 검사 allowedAxes. 실기 · 데모 로봇은 고정 명령표(command · permitted · 실기 천장)
+ *  (W52 · 팀장 11:21 「데모도 실제 로봇」 · 서버 realtime.py:186 은 화면 축을 그대로 받음 app-lx 11:27) */
 export const DEMO_RULE: { mark: boolean } = { mark: true };   // 후진 · 옆걸음 「시험 기능」 표시 — 팀장 확인 대기(app-lead 11-28 23:12)
 /** 키 → 손잡이와 같은 입력 부호: 앞 +1 · 뒤 -1 · 왼 옆 +1 · 오른 옆 -1 · 왼 돌기 +1(실기 화면 손잡이 표시용) */
 export const keyInput = (keys: Tok[]) => { const [vx, vy, wz] = command(keys); return { f: Math.sign(vx), s: Math.sign(vy), t: Math.sign(wz) }; };
-/** 데모 키 → 화면 손잡이 자리(axesOf 가 보내는 것과 같은 tokStick) */
+/** 사용자 시뮬 키 → 화면 손잡이 자리(axesOf 가 보내는 것과 같은 tokStick) */
 const demoKin = (keys: Tok[], o: Partial<OrgSettings> | null) => { const [f, s, t] = tokStick(keys, o, true); return { f, s, t }; };
-/** 데모 후진 · 옆걸음 표시(app-lx 11-28 22:59 · DEMO_RULE.mark) */
+/** 사용자 시뮬 후진 · 옆걸음 표시(app-lx 11-28 22:59 · DEMO_RULE.mark · 데모 로봇은 실기 식이라 이 표시 없음 W52) */
 export const DEMO_EXP = '시험 기능 · 후진과 옆걸음은 시뮬에서 시험 중입니다.';
 export const REAL_STICK = '실기는 손잡이를 30 % 넘게 밀면 정해진 속도로 움직입니다. 한 손잡이는 큰 쪽 한 방향만 보냅니다.';
 export { REAL_WAIT };
@@ -262,6 +263,9 @@ function Screen(c: Ctx) {
   // 시뮬 입력(teleopCaps 시뮬 천장 · 공용 식) · 조작 설정 받기 · 영상 구독. 이 뜻에서 demo = 「서버 경유 시뮬 입력」 (Codex c5c42222 P1)
   const r = c.robot, me = c.user.id, l = useLive(r.id), mine = !!l.lease, link = rt.link().at;
   const demo = !!r.sim && (r.demo === true || r.owner === me || mine), real = (!!r.serverDrive && !r.sim) || demo;
+  // simIn = 시뮬 축 식(teleop · 시뮬 천장)을 쓰는 사용자 시뮬만. 데모 로봇은 실기와 같은 식(command · permitted · 조합 막음 글 · 실기 천장 · W52)
+  const simIn = demo && r.demo !== true;
+  const simGate = r.sim === true && r.demo !== true;   // 시뮬 조종 관문(simDriveOk · 결정 81)은 사용자 시뮬만 · 데모는 실기처럼 조종권 흐름(W52)
   const settings = useTuneSettings(), settingsRef = useRef(settings); settingsRef.current = settings;
   // got = 이 화면이 조직 설정을 받음. 받기 전(앞 화면이 남긴 값 포함)·못 받으면 실기 입력은 0 — 서버가 상한 밖이라 거절·STOP 하지 않게
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
@@ -315,12 +319,12 @@ function Screen(c: Ctx) {
   /** 손잡이 까닭 한 줄(PC 로봇 탭 useServerDrive stick 과 같은 순서): 표 밖 조합 · 옆 상한 · 그 밖 상한 */
   const [padWhy, setPadWhy] = useState('');
   const [exp, setExp] = useState(false), [kin, setKin] = useState({ f: 0, s: 0, t: 0 });   // kin = 누른 키의 손잡이 입력(화면 손잡이에 보이기만)   // 데모 후진 · 옆걸음을 보내는 중(시험 기능 표시)
-  const cmdOf = (t: Tok[]) => (demo ? axesOf(t, settingsRef.current, true) : command(t)), allow = (a: [number, number, number]) => (demo ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current));
+  const cmdOf = (t: Tok[]) => (simIn ? axesOf(t, settingsRef.current, true) : command(t)), allow = (a: [number, number, number]) => (simIn ? allowedAxes(a, settingsRef.current, true) : permitted(a, settingsRef.current));
   const [zero, setZero] = useState(false), [long, setLong] = useState(false);   // zero = 누르는데 설정을 몰라 0 을 보냄 · long = 10 초 넘게 모름
   const stickSay = () => {
     const t = toks();
     setPadWhy(!readyRef.current || !t || !(input.current.st[0].length || input.current.st[1].length) ? ''
-      : demo ? '' : unknownCombo(t) ? COMBO_BLOCK : !allow(cmdOf(t)) ? (cmdOf(t)[1] ? SIDE_BLOCK : CAP_BLOCK) : '');
+      : simIn ? '' : unknownCombo(t) ? COMBO_BLOCK : !allow(cmdOf(t)) ? (cmdOf(t)[1] ? SIDE_BLOCK : CAP_BLOCK) : '');
   };
 
   /** 틱과 즉시 전송(놓음·blur·시트)이 같이 쓰는 한 길: 명령 공백(GAP_MS) 검사로 세대를 맞춘 뒤 보낸다(RV-426 ③⑨).
@@ -328,12 +332,12 @@ function Screen(c: Ctx) {
   const send = () => {
     if (!rt.get(r.id).lease) return;
     gen.tick(r.id);
-    const t = toks(), known = real && gotRef.current && isSettings(settingsRef.current), cmd = t && known ? (demo ? axesOf(keyToks(input.current.keys), settingsRef.current, true, [input.current.an.f, input.current.an.s, input.current.an.t]) : command(t)) : TABLE[''];
+    const t = toks(), known = real && gotRef.current && isSettings(settingsRef.current), cmd = t && known ? (simIn ? axesOf(keyToks(input.current.keys), settingsRef.current, true, [input.current.an.f, input.current.an.s, input.current.an.t]) : command(t)) : TABLE[''];
     setZero(!known && !!t && t.length > 0);
     if (t?.length) dropVoiceDrive(r.id);   // 말 이동(A6)은 손 입력이 오면 버림 · 손 입력이 없을 때만 그 축(같은 allow 검사)
     const v = t && !t.length && known ? voiceAxes(r.id, gen.current) : null, pick = (v ?? cmd) as typeof cmd;
     const [vx, vy, wz] = allow(pick) ? pick : TABLE[''];   // 표 밖 · 조직 상한 밖이면 0
-    setExp(demo && DEMO_RULE.mark && (vx < 0 || vy !== 0));
+    setExp(simIn && DEMO_RULE.mark && (vx < 0 || vy !== 0));
     rt.cmd(r.id, [vx, wz], vy, !t);
   };
   const sendRef = useRef(send); sendRef.current = send;
@@ -363,11 +367,11 @@ function Screen(c: Ctx) {
       else if (!keys.has(e.code)) keys.set(e.code, -1);   // 반복은 새 누름이 아니다 — 모르는 키면 앞 세대로 적어 뗄 때까지 0
       if (k === 'b') setBack(true);
       if (k === 'sl' || k === 'sr') setSide(true);
-      setCombo(!demo && unknownCombo(keyToks(keys))); setKin(demo ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys)));
+      setCombo(!simIn && unknownCombo(keyToks(keys))); setKin(simIn ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys)));
     };
     const up = (e: KeyboardEvent) => {
       if (metaCut(e)) { if (keys.size) blur(); return; }
-      const k = KEY[keyCode(e.code)]; if (k && keys.delete(e.code)) { if (k === 'b') setBack(held(keys, 'b')); setSide(held(keys, 'sl') || held(keys, 'sr')); setCombo(!demo && unknownCombo(keyToks(keys))); setKin(demo ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys))); sendRef.current(); }   // 뗀 그 자리에서 한 번 보냄(RV-426 ⑨)
+      const k = KEY[keyCode(e.code)]; if (k && keys.delete(e.code)) { if (k === 'b') setBack(held(keys, 'b')); setSide(held(keys, 'sl') || held(keys, 'sr')); setCombo(!simIn && unknownCombo(keyToks(keys))); setKin(simIn ? demoKin(keyToks(keys), settingsRef.current) : keyInput(keyToks(keys))); sendRef.current(); }   // 뗀 그 자리에서 한 번 보냄(RV-426 ⑨)
     };
     // 창 밖에서 뗀 키는 keyup 이 안 온다 — 적은 키를 모두 지우고 세대 +1, 바로 0(앞 세대는 이미 무시되므로 지워도 안전, RV-426 ⑦⑨)
     const blur = () => { dropVoiceDrive(r.id); keys.clear(); setBack(false); setSide(false); setCombo(false); setKin({ f: 0, s: 0, t: 0 }); gen.bump(); sendRef.current(); };
@@ -403,7 +407,7 @@ function Screen(c: Ctx) {
     const runNow = rt.get(r.id).state?.run?.run_id ?? '';
     if (pauseRun != null && (pauseRun !== runNow || !!rt.get(r.id).busy)) return;
     if (l.holder?.type === 'RUN' && pauseRun == null) return setAsk(runNow);
-    if (pauseRun == null && (holdWhy(r, c.user.id) || !simDriveOk(r, c.user.id))) return;   // D11: 남이 쥠 · 걸린 요청이면 「조종」 은 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만) · 임무 일시정지(창 확인 뒤)는 조종권 일이 아님
+    if (pauseRun == null && (holdWhy(r, c.user.id) || (simGate && !simDriveOk(r, c.user.id)))) return;   // D11: 남이 쥠 · 걸린 요청이면 「조종」 은 아무것도 보내지 않음(조종권 일은 u1-lease 단추에만) · 임무 일시정지(창 확인 뒤)는 조종권 일이 아님
     // 담당자는 남이 쥐어도 lease.take(서버가 정지 확인 넘김으로 되찾음 · D11 Codex P1). 담당 아닌 사람만 요청
     const admin = c.user.role === 'ORG_ADMIN', assignee = r.owner === c.user.id && !admin;
     if (admin && l.holder?.type === 'USER' && l.holder.id !== c.user.id) return;   // 총괄은 요청하지 않음 · 회수 단추(lease_actions)로(lead 07:28)
@@ -461,7 +465,8 @@ function Screen(c: Ctx) {
   // D11 폰도 PC 와 같은 막음 · 까닭(rt.holdWhy · lead 16:34): 연결 끊김 · 반납 확인 · 내 요청 줄(남은 초)이 먼저, 그다음 조종권 상태, 그다음 담당 · 기체 관문
   const hold = mine ? '' : holdWhy(r, c.user.id);
   // 로봇 끊김 · 상태 모름(driveBlock)이 조종권 상태보다 먼저(Codex P2 17:08). 시뮬 · 데모는 담당 · 서버 take · 내 lease 만(결정 81 · PC canDrive 와 같은 rt.simDriveOk)
-  const simNo = mine || simDriveOk(r, c.user.id) ? '' : c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : r.demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
+  // 데모 로봇은 실기와 같은 조종권 흐름(W52 · 「내 담당 데모 로봇만」 막음 없음 · 서버도 같은 realtime 조종권 길 app-lx 11:27): 막음 · 까닭은 driveBlock · holdWhy · wait 와 lease_actions 단추
+  const simNo = mine || !simGate || simDriveOk(r, c.user.id) ? '' : c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : '내 담당 시뮬 로봇만 조종할 수 있습니다.';
   const why = mine ? null : ((link !== 'open' || !!l.releasing) && wait) || driveBlock(c.user, r) || (l.outgoing && requestLine(l, now)) || hold || simNo || wait || null, whyId = `why-${r.id}`;
   const pauseWhy = mine ? null : driveBlock(c.user, r) ?? (wait || null);   // 「일시정지」 는 79ae27fd 전 조건 그대로(holdWhy 로 닫지 않음 · reviewer 16:55)
   const gaitNow = GAITS.find((x) => x.g === l.state?.gait?.gait)?.name ?? '모름';
@@ -571,7 +576,7 @@ function Screen(c: Ctx) {
       <DriveInputNote devices={rt.now() - l.stateAt < 3000 ? l.state?.devices : null} cls="ban amb" />
       {l.notice && ban('u1-info', l.notice)}
       {mine && l.state?.posture?.state === 'SITTING' && ban('amb', SITTING_TEXT, { 'data-sitting': true })}
-      {ready && (real && ok ? !demo && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
+      {ready && (real && ok ? !simIn && ban('u1-info', REAL_STICK, { 'data-real-stick': true }) : long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true }))}
       {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
       {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
       {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}

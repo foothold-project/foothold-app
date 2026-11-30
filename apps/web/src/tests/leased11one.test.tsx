@@ -162,14 +162,21 @@ describe('D11 조종 단추 · 조종권 단추 한 규칙', () => {
     expect(drive().getAttribute('aria-disabled')).toBeNull();
     expect(why()).toBe('');
   });
-  it('데모 로봇(남의 담당): 까닭이 「내 담당 데모 로봇만 조종할 수 있습니다.」(시뮬이라 하지 않음)', async () => {
+  // W52(팀장 11:21 「데모도 실제 로봇」): 예전 기대 「내 담당 데모 로봇만 …」 대신 실기와 같은 까닭 글 · 같은 막음
+  it('데모 로봇(남의 담당): 까닭이 실기와 같은 「내 담당 로봇만 조종할 수 있습니다.」(시뮬 · 데모라 하지 않음 · W52)', async () => {
     const av = vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', state: 'IDLE', demo: true, location_label: null, busy_label: null, busy_slot_id: null }] } as never);
     try {
       mount('u-lee', ON({ sim: true, serverDrive: false }));
       serve('r3', 'r7');
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       pick('Go2-7');
-      expect(why()).toBe('내 담당 데모 로봇만 조종할 수 있습니다.');
+      expect(why()).toBe('내 담당 로봇만 조종할 수 있습니다.');
+      act(() => root?.unmount());
+      mount('u-lee', ON({ serverDrive: true }));   // 같은 자리 실기(남의 담당)
+      serve('r3', 'r7');
+      await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+      pick('Go2-7');
+      expect(why()).toBe('내 담당 로봇만 조종할 수 있습니다.');
     } finally { av.mockRestore(); }
   });
 });

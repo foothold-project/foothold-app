@@ -13,7 +13,7 @@ import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leas
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
-import { facts, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail } from '../../proto/u5';
+import { PLAN_DARK, facts, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
 import { LINK, LiveMetrics, rttOf } from './metrics';
@@ -51,8 +51,8 @@ import { Detail } from './detail';
 import { DriveLine, useRobotLine } from '../../proto/u11';
 import { NoteText } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
-import { K as SITE_K, SITE_TOP } from '../../proto/site';
-import { FACTORY_H, FACTORY_W, attach, factoryFrame, factoryPx, site, siteKey } from './simcam';
+import { SITE_TOP } from '../../proto/site';
+import { attach, factoryFrame, site, siteKey } from './simcam';
 import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
 import '../../proto/ui.pv.css';
@@ -169,7 +169,7 @@ const xy = (l: Board['loc']) => (l && l.x != null && l.y != null ? { x: l.x, y: 
 /** 지도 칸: 로봇이 있는 승인 지도 + 내 위치(가운데) + 임무 경로(끝낸 길 초록 · 남은 길 점선 · 지점 번호) + 같은 판의 다른 로봇. 시안처럼 3200 px 폭 그림 위에 그린다.
  *  그림 = 서버 판 그림(…/image). 그 그림을 못 받으면 판이 시안 공장 터와 같은 좌표계일 때만 시안 공장 지도, 아니면 그림 없이 점 · 경로만 */
 /** 서버 판 그림 어두운 판 색: 회색으로 뺀 밝기 0 (벽) → #464e56 · 1 (빈 곳) → --paper #12161d · 미확인 회색은 그 사이 */
-export const PLAN_DARK = <><feColorMatrix type="saturate" values="0" /><feComponentTransfer><feFuncR type="table" tableValues="0.2745 0.0706" /><feFuncG type="table" tableValues="0.3059 0.0863" /><feFuncB type="table" tableValues="0.3373 0.1137" /></feComponentTransfer></>;
+export { PLAN_DARK };   // 값은 proto/u5.tsx 한 곳(관제 작은 지도와 같은 색 · W52)
 /** 지도 칸 옮김(팀장 05:24 D12): 로봇을 칸 가운데(세로 0.55)로, 지도 끝이면 지도 경계 안에서 멈춤(빈 칸 없음) · 지도가 칸보다 작으면 가운데 */
 export function fitShift(box: { w: number; h: number }, me: readonly [number, number], W: number, H: number): [number, number] {
   const one = (want: number, view: number, size: number) => (size <= view ? Math.round((view - size) / 2) : Math.min(0, Math.max(view - size, want)));
@@ -217,11 +217,15 @@ export function otherLabels(items: { id: string; x: number; y: number; name: str
   }
   return out;
 }
+/** 지도 칸 판 그림 크기: 서버 판을 3200 px 폭으로 늘림(실기 · 데모 · 시뮬 같은 규칙 · W52) */
+export const boardBox = (v: Pick<MapVersion, 'width' | 'height'> | null | undefined) => { const k = v ? 3200 / v.width : 1; return { W: 3200, H: v ? Math.round(v.height * k) : 2000 }; };
+/** 서버 판 m → 지도 칸 px(toPixel × 3200 / 판 폭). 데모 현장 판도 시안 변환 없이 이 식 하나(W52) */
+export const boardPx = (v: Pick<MapVersion, 'width' | 'height' | 'resolution' | 'origin'>, x: number, y: number) => { const k = 3200 / v.width, [px, py] = toPixel(v, x, y); return [px * k, py * k] as const; };
 /** mid = 로봇 점을 칸 한가운데에(지도 끝에서도 멈추지 않음 · 폰 작은 지도가 위에 라이다를 같은 가운데로 겹침 · SiteMini) */
 /** 작은 칸 왼쪽 위 칸 이름 자리(u4.css .small .cl · .simtag: left 8 top 7 · 「시뮬 시점」 표 폭까지) */
 const INSET_CAP = [104, 30] as const;
 /** inset = 오른쪽 위 작은 칸에 들어감: 왼쪽 위 칸 이름(「지도」 · 시뮬 시점 표) 자리를 이름표가 피함(W37 · 팀장 그림 29 · OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
-function MapView({ c, r, b, run, route, onFactory, avs, mid = false, inset = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; onFactory: boolean; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean }) {
+function MapView({ c, r, b, run, route, avs, mid = false, inset = false }: { c: Ctx; r: Robot; b: Board; run: Run | null; route: Route | null; avs?: Map<string, Avail> | null; mid?: boolean; inset?: boolean }) {
   useRt();
   const { loc, v } = b, view = useRef<HTMLDivElement>(null), [box, setBox] = useState({ w: 816, h: 600 });
   const [miss, setMiss] = useState<string | null>(null);
@@ -233,9 +237,8 @@ function MapView({ c, r, b, run, route, onFactory, avs, mid = false, inset = fal
     if (typeof ResizeObserver === 'undefined') return;
     const o = new ResizeObserver(put); o.observe(el); return () => o.disconnect();
   }, []);
-  // 데모 현장(/sites demo) 판 = 시안처럼 공장 그림(어두운 판) 위에 시안 변환으로. 그 밖은 서버 판 그림 · 판 좌표 그대로
-  const k = v ? 3200 / v.width : 1, W = onFactory ? FACTORY_W : 3200, H = onFactory ? FACTORY_H : v ? Math.round(v.height * k) : 2000;
-  const at = (x: number, y: number) => { if (onFactory) return factoryPx(x, y); const [px, py] = toPixel(v!, x, y); return [px * k, py * k] as const; };
+  // 판 그림 · 좌표 = 데모 현장도 실기와 같이 서버 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 팀장 11:21 「등록한 지도는 실제 지도 · 데모도 실제 로봇」)
+  const { W, H } = boardBox(v), at = (x: number, y: number) => boardPx(v!, x, y);
   const here = xy(loc), me = v && here ? at(here.x, here.y) : null;
   const others = v ? c.robots.filter((x) => x.id !== r.id).flatMap((x) => {
     const l = rt.get(x.id).state?.location ?? x.location;
@@ -252,12 +255,12 @@ function MapView({ c, r, b, run, route, onFactory, avs, mid = false, inset = fal
   const done = nx != null && me ? [...wps.filter(({ i }) => i < nx).map(({ w }) => at(w.x, w.y)), me] : [];
   const left = nx != null && me ? [me, ...wps.filter(({ i }) => i >= nx).map(({ w }) => at(w.x, w.y))] : wps.map(({ w }) => at(w.x, w.y));
   const fac = SITE_TOP[light() ? 'light' : 'dark'];   // 공장 질감판 위에서 본 그림(관제 작은 지도와 같은 파일 · 같은 자리)
-  const src = !v ? null : onFactory ? (miss ? null : fac) : miss === 'server' ? (factoryFrame(v) ? fac : null) : api.imageUrl(v.id);
+  const src = !v ? null : miss === 'server' ? (factoryFrame(v) ? fac : null) : api.imageUrl(v.id);   // 서버 그림이 없을 때만: 시안 공장 좌표계와 같은 판(factoryFrame · 실기 · 데모 같은 규칙)이면 같은 자리 공장 그림
   // 어두운 판에서 서버 판 그림(흰 바탕 · 검은 벽)을 그대로 깔면 흰 판이 된다 → 밝기를 어두운 바탕 --paper(#12161d) ~ 벽(관제 공장 그림 어두운 판의 건물 회색 #464e56)으로 옮겨 칠함. 공장 그림은 그대로
   const dark = !light() && !!src && src !== fac;
   return <div className="mapv" ref={view} data-u4-map={v?.id ?? ''}><div className="mapin" style={{ transform: shift }}>
     {dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u4-plan-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
-    {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={onFactory || miss ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
+    {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={miss ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
       onError={() => setMiss((m) => (m ? 'none' : 'server'))} />}
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: '0', top: '0' }}>
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
@@ -283,16 +286,16 @@ export function SiteMini(p: MiniP) {
   return b.v && b.loc && b.loc.x != null && b.loc.y != null ? <SiteMiniOn {...p} b={b} /> : <>{p.none}</>;
 }
 function SiteMiniOn({ c, r, lidar, b }: MiniP & { b: Board }) {
-  const [, onFactory] = usePlace(c, b), loc = b.loc!, v = b.v!;
-  // 판 그림 1 m = 화면 몇 px(공장 그림은 K px/m · 서버 판은 3200 px 폭으로 늘림) · 라이다 돌림 = 판 위 로봇 방향 - 판 원점 회전(공장 그림은 회전 없음)
-  const ppm = (onFactory ? SITE_K : 3200 / v.width / v.resolution) * MINI, rot = (loc.yaw ?? 0) - (onFactory ? 0 : v.origin[2]);
+  const loc = b.loc!, v = b.v!;
+  // 판 그림 1 m = 화면 몇 px(서버 판은 3200 px 폭으로 늘림 · 데모 현장도 같음 W52) · 라이다 돌림 = 판 위 로봇 방향 - 판 원점 회전
+  const ppm = 3200 / v.width / v.resolution * MINI, rot = (loc.yaw ?? 0) - v.origin[2];
   return <div className="u4" style={{ position: 'absolute', inset: 0 }} data-site-mini={v.id}>
     <div style={{ position: 'absolute', left: 0, top: 0, width: `${100 / MINI}%`, height: `${100 / MINI}%`, transform: `scale(${MINI})`, transformOrigin: '0 0' }}>
-      <MapView c={c} r={r} b={b} run={null} route={null} onFactory={onFactory} mid /></div>
+      <MapView c={c} r={r} b={b} run={null} route={null} mid /></div>
     {loc.yaw != null && lidar(ppm, rot)}</div>;
 }
 /** 지도 이름(시안 「큰 공장 1 층 · 지도 2026-11-25」): 건물 층 · 지도 판 만든 날 */
-/** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가(관제 작은 지도와 같은 기준 · 크기로 판별하지 않음) */
+/** 그리고 이 판이 데모 현장(/sites 의 demo === true) 층의 승인 판인가. 2D 지도 칸은 이 값을 보지 않음(W52 · 실기와 같은 서버 판 그림) · 큰 보기 뒤 2.0 m 3D 현장(RearCam site)만 */
 function usePlace(c: Ctx, b: Board) {
   const t = useTree(c.cancel), p = floorsOf(t.tree).find((x) => x.floor.id === b.loc?.floor_id);
   const lang = useLang();
@@ -614,9 +617,10 @@ export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) 
   if (!can) return `정지 잠금 · ${noDrive(c, r)}`;
   return '정지 잠금 · «조종 시작» 을 누르면 풀 수 있습니다';
 }
-/** 조종 못 하는 까닭(서버 허용 · 담당 · 총괄 실기) */
-const noDrive = (c: Ctx, r: Robot, demo = false) => r.sim === true ? (r.owner !== c.user.id ? c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : (demo ? '내 담당 데모 로봇만 조종할 수 있습니다.' : '내 담당 시뮬 로봇만 조종할 수 있습니다.') : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
+/** 조종 못 하는 까닭(서버 허용 · 담당 · 총괄 실기). 데모 로봇은 실기 문구(W52 · 「데모도 실제 로봇」 · 조종권 요청 · 회수 · 돌려주기는 서버 lease_actions 단추 그대로 · 서버도 같은 realtime 조종권 길 app-lx 11:27) */
+export const noDrive = (c: Pick<Ctx, 'user'>, r: Robot, demo = false) => r.sim === true && !demo && r.demo !== true ? (r.owner !== c.user.id ? c.user.role === 'ORG_ADMIN' ? CHIEF_NO_TAKE : '내 담당 시뮬 로봇만 조종할 수 있습니다.' : '시뮬 로봇이 서버에 연결되어 있지 않습니다.')
   : r.owner !== c.user.id && c.user.role !== 'ORG_ADMIN' ? '내 담당 로봇만 조종할 수 있습니다.'
+  : r.sim === true ? (r.owner !== c.user.id ? CHIEF_NO_TAKE : '로봇이 서버에 연결되어 있지 않습니다.')   // 데모: 총괄 = 서버가 take 를 주지 않음 · 담당 = 연결 끊김(server_drive 는 데모에 늘 거짓이라 「웹 조종 허용」 은 틀린 까닭)
   : '서버가 이 로봇의 웹 조종을 허용하지 않았습니다.';
 /** 풀린 뒤 키를 누른 채면 재개 못 함 */
 /** 「재개」 한 번 누름이 풀림 보고 뒤 resume 까지 이어 가는 상한 */
@@ -1025,7 +1029,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // D11: 남이 쥐거나 요청이 걸렸으면 조종 단추는 흐리고 까닭에 다음 할 일(rt.holdWhy · 폰 u1 과 같은 규칙) — 조종 단추는 요청 · 회수를 부르지 않음
   const next = mine ? '' : holdWhy(r, c.user.id);
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? '로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요' : d.takeWhy || ''));
-  const b = useBoard(c, r), [place, onFactory] = usePlace(c, b),
+  const b = useBoard(c, r), [place, demoSite] = usePlace(c, b),
     run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run), job = jobLine(run, route, b);
   // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 카메라로(W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
   const noMap = !run, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // vw = 그리는 보기(돌리기 전 한 판도 지도를 그리지 않게)
@@ -1047,7 +1051,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <button type="button" className="btns" onClick={() => { setAskAbort(false); if (mine) rt.run(r.id, 'abort', { run_id: live0.run_id }); }}>취소 확정</button>{' '}
       <button type="button" className="btns" onClick={() => setAskAbort(false)}>아니오</button></p>}
     {ctlWhy && <span role="alert" data-u4-run-why>{ctlWhy}</span>}</> : null;
-  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} onFactory={onFactory} avs={avs} inset={view !== 'map'} /> : <NoMap />;
+  const map = b.loc?.map_version_id ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   const sense = noMap ? sensorCh(fs) : null, subV: View = vw === 'map' ? 'rgb' : sense ? (vw !== sense ? sense : 'rgb') : 'map';
   const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} /> : subV === 'depth' ? <Feed fs={fs} ch="depth" big={false} can={can} sim={!!r.sim} see={see} /> : map;
@@ -1135,7 +1139,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
-      {vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={onFactory} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
+      {vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} /> : <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && <MapSplat key={splat} version={b.v.id} />}
       <div className="g dk vsel">{VIEWS.filter(([k]) => !(noMap && k === 'map')).map(([k, t]) => <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={vw === k} onClick={() => setView(k)}><One t={t} /></span>)}</div>
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : subV === 'depth' ? '깊이' : '지도'} />}</span></div>
