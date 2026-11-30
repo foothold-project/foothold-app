@@ -18,7 +18,7 @@ from faster_whisper import WhisperModel
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'make.py'), encoding='utf-8').read()
-SAY = eval(src[src.index('SAY = {') + 6: src.index('}\nSEEDS') + 1])
+SAY = eval(src[src.index('SAY = {') + 6: src.index('\n}\n', src.index('SAY = {')) + 2])
 DIGIT = {'0': '영', '1': '일', '2': '이', '3': '삼', '4': '사', '5': '오', '6': '육', '7': '칠', '8': '팔', '9': '구'}
 ZERO = ('공', '영', '0')
 
@@ -27,8 +27,12 @@ def norm(s):
     return re.sub(r'[\s.,!?~·]', '', s)
 
 
+# 「풋홀드」 의 표준 발음은 [푸톨드] (ㅅ 받침 → ㄷ, 뒤 ㅎ 과 만나 ㅌ). 받아쓰기가 소리대로 「푸톨드」 로 적으면 맞음.
+BRAND = ('풋홀드', '푸톨드')
+
+
 def score(name, want, got):
-    g = norm(got)
+    g = norm(got).replace(*reversed(BRAND))
     if name.startswith('digit-'):
         d = name[-1]
         ok = g in (DIGIT[d], d) or (d == '0' and g in ZERO)
@@ -61,7 +65,7 @@ def main(cand, out, only=()):
         rows.append((name, want, got, sc, os.path.basename(path).split('~')[1][:-4], dur))
         print(name, want, '→', got, round(sc, 2), flush=True)
     with open(f'{out}/STT.md', 'w', encoding='utf-8') as f:
-        f.write('| 이름 | 말 | 받아쓰기 (faster-whisper small) | 닮음 | 씨앗 | 길이 s |\n|---|---|---|---|---|---|\n')
+        f.write('| 이름 | 말 | 받아쓰기 (faster-whisper small) | 닮음 | 후보 | 길이 s |\n|---|---|---|---|---|---|\n')
         for name, want, got, sc, seed, dur in rows:
             f.write(f'| {name} | {want} | {got} | {sc:.2f} | {seed} | {dur:.2f} |\n')
     print('match', sum(r[3] >= 1.0 for r in rows), '/', len(rows))
