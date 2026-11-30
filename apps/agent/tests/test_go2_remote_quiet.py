@@ -6,7 +6,7 @@ import pytest
 from foothold_agent.go2_direct.feedback import Feedback
 from foothold_agent.go2_direct.remote import REMOTE_MOTION_STATES
 from foothold_agent.go2_direct.server import DriveSession, ServerSink
-from foothold_agent.go2_direct.sink import Go2Sink, QUIET_STOP_MAX_S, ZERO
+from foothold_agent.go2_direct.sink import Go2Sink, QUIET_STOP_MAX_S, STOP_RETRY_S, ZERO
 from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import MotionCommand
 from test_go2_actions import send
@@ -120,7 +120,12 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
         sink.apply(MotionCommand('stop', stop_generation=seq), source='server', operator_stop=False)
         sink.drain()
         sink.check_watchdog()
-    assert normal.calls == emergency.calls == expected
+    if release == 'disconnect':
+        # 안 잠근 서기 (mai 12/01 03:51 C): 정지 실측 확인은 잠금 길만이라, 비상 길 Move(0) 는 조용히 창 (1 s) 안에서만 되풀이
+        assert normal.calls == expected and set(emergency.calls) == set(expected)
+        assert len(emergency.calls) <= QUIET_STOP_MAX_S / STOP_RETRY_S + 1
+    else:
+        assert normal.calls == emergency.calls == expected
 
 
 @pytest.mark.parametrize('failure', [3104, 3102, 'exception'])

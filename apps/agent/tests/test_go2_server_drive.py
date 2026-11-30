@@ -141,7 +141,8 @@ def test_socket_stop_and_lease_loss_lock_before_next_input(reason):
         assert session._state()['stop_ref'] == 0  # no recycled STOP measurement
     else:
         frame('lease', lease_id=None, holder_type=None)
-    assert sink.latched and sink.pending == (0,0,0)
+    # 소켓 끊김의 sink 하강은 잠그지 않고 0 으로 선다 (mai 12/01 03:51 C). 다음 움직임은 손 뗌 뒤
+    assert (sink.latched or reason == 'disconnect') and sink.pending == (0,0,0)
     assert sink.check_watchdog()
     # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 서버 STOP · lease 하강은 지금처럼 StopMove
     link = reason in ('disconnect', 'transport_closed')
@@ -505,7 +506,7 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     assert emergency.calls[-len(expected):] == expected
     sink.drain()
     assert normal.calls[-len(expected):] == expected
-    assert sink._ramp_velocity == (0,0,0) and sink.latched
+    assert sink._ramp_velocity == (0,0,0) and (sink.latched or reason == 'disconnect')   # 끊김은 안 잠금 (03:51 C)
 
 
 

@@ -161,3 +161,63 @@ def test_link_lost_during_special_action_sends_stop_move(monkeypatch):
     rig.emergency.calls.clear()
     rig.link_lost()
     assert stop_moves(rig)
+
+
+
+# mai 03:51 (C): 같은 조종권자 재연결의 사람 쪽 뜻. 안쪽 (Core · 승인) 은 지금처럼 잠갔다가 스스로 풀지만,
+# 서버 · 화면으로 가는 잠금 보고는 한 번도 없고, 다시 붙은 뒤 손 뗌 (0) 한 번 뒤 막대로 움직인다.
+
+def watch_reported_latch(rig):
+    seen = []
+    report = rig.session._reported_latch
+    def spy():
+        value = report()
+        seen.append(value)
+        return value
+    rig.session._reported_latch = spy
+    return seen
+
+
+def drive_bar(rig):
+    rig.cmd(1.5)
+    rig.clock.value += .05
+    rig.feed()
+    rig.client._emit(rig.session.tick())
+    rig.gate.active.sink.drain()
+    return rig.gate.active.sink.client.calls[-1]
+
+
+def test_same_holder_walk_link_lost_reconnect_neutral_then_moves_without_latch_report(monkeypatch):
+    rig, sink = walking(monkeypatch)
+    seen = watch_reported_latch(rig)
+    rig.link_lost()
+    rig.clock.value += .5
+    rig.up()
+    rig.run(10)
+    assert drive_bar(rig) == ('Move', ZERO)   # 손 뗌 전 막대는 움직이지 않는다
+    rig.cmd(0.)
+    assert drive_bar(rig)[0] == 'Move' and rig.gate.active.sink.client.calls[-1][1][0] > 0
+    assert seen and True not in seen   # 서버로 가는 잠금 보고 0 회
+    assert not rig.session.operator_stop and stop_moves(rig) == []
+
+
+def test_other_holder_reconnect_still_reports_latch(monkeypatch):
+    rig, sink = walking(monkeypatch)
+    seen = watch_reported_latch(rig)
+    rig.link_lost()
+    rig.clock.value += .5
+    rig.up(lease='other-lease')
+    rig.run(10)
+    assert rig.gate.active.sink.latched and rig.session.core.latch
+    assert True in seen
+
+
+def test_link_lock_lines_carry_internal_auto_resume_marker(monkeypatch, caplog):
+    rig, sink = walking(monkeypatch)
+    caplog.clear()
+    rig.link_lost()
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith('GO2_LOCK')]
+    link = [x for x in lines if ' cause=link_lost ' in x or ' cause=connection_changed ' in x]
+    assert link and all(' internal=1 auto_resume=same_holder' in x for x in link), lines
+    other = [x for x in lines if x not in link and ' cause=transport_closed ' not in x]
+    assert all('internal=1' not in x for x in other), other

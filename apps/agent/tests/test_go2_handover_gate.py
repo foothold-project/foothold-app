@@ -70,7 +70,7 @@ def test_lease_drop_while_latched_or_stopped_is_not_handover(case):
 
 @pytest.mark.parametrize('case', ['link_lost', 'reconnect_required', 'disconnected'])
 def test_lease_loss_by_link_is_not_handover(case):
-    # 링크 끊김 · 재연결 기다림 · 소켓 닫힘으로 조종권이 사라지는 것은 넘김이 아니다.
+    # 링크 끊김 · 재연결 기다림 · 소켓 닫힘으로 조종권이 사라지는 것은 넘김이 아니고, sink 잠금도 아니다.
     # lease_id 는 그대로 두고 링크 쪽 값만 바꿔 하강시켜, 넘김 판정이 세션 링크 값을 따로 보는지 잰다.
     sink, s = driving_sink()
     if case == 'disconnected':
@@ -78,8 +78,9 @@ def test_lease_loss_by_link_is_not_handover(case):
     else:
         setattr(s, case, True)
     sink.automatic_stop_allowed(s)
-    assert sink.latched and sink._handover_hold is False, case
-    assert sink.feedback_context()[1] is True, case
+    # mai 03:51 (C): sink 하강으로는 잠그지 않는다. 0 으로 서고, 다시 움직이려면 손 뗌 한 번
+    assert not sink.latched and sink._handover_hold is False, case
+    assert sink.pending == (0., 0., 0.) and sink._neutral_required, case
 
 
 def test_new_fault_during_handover_hold_is_not_released_by_new_lease():
