@@ -5052,20 +5052,18 @@ describe('W74 몰며 스캔: 스캔 겹이 열리면 조이스틱이 바로(「�
   });
 });
 
-// W81 (조정 11/30): 하트 · 인사는 시뮬 · 데모에서 앉은 자세로 보임 → 서버 접수 뒤 그 로봇에만 몇 초 한 줄. 실기에는 없음(PC 로봇 탭과 같은 useSimPoseNote)
-describe('W81 폰 하트 「앉은 자세」 한 줄 · 시뮬 · 데모만', () => {
+// W81 「앉은 자세」 한 줄은 없앰(운영 서버가 하트 · 인사 실기 기록 재생 · app-lx 22:10): 어느 로봇이든 안 보임
+describe('W81 폰 하트 「앉은 자세」 한 줄 없음', () => {
   const R7 = ROBOTS.find((r) => r.id === 'r7')!;
   const heart = () => [...box.querySelectorAll<HTMLButtonElement>('.u1d .act button')].find((b) => b.dataset.act === 'Heart')!;
   for (const [name, p, shown] of [['실기', { serverDrive: true }, false], ['시뮬', { sim: true, demo: false, serverDrive: false }, true], ['데모', { sim: true, demo: true, serverDrive: false }, true]] as const) {
-    it(`${name}: ${shown ? '보임 · 4 초 뒤 사라짐' : '없음'}`, () => {
+    it(`${name}: 없음${shown ? '(옛 시뮬 · 데모 한 줄)' : ''}`, () => {
       mount(true, 'u-park', '#/drive/r7', ROBOTS.map((r) => (r.id === 'r7' ? { ...R7, ...p } : r))); serve(PARK, 'r7');
       click(btn('조종'));
       act(() => push('r7', { latched: false })); tick(100);
       click(heart());
       expect(w.of('action').map((m) => m.action)).toEqual(['Heart']);
-      expect($('[data-sim-pose]')?.textContent ?? null).toBe(shown ? '시뮬에서는 앉은 자세로 보여 줍니다' : null);
-      tick(4100);
-      expect($('[data-sim-pose]')).toBeNull();
+      expect($('[data-sim-pose]')).toBeNull(); expect(box.textContent).not.toContain('앉은 자세로 보여');
     });
   }
 });

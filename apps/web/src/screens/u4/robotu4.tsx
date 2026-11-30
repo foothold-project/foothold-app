@@ -38,7 +38,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { jointName } from '../../proto/u5';
 import { actionResultText } from '../actiontrial';
-import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, useSimPoseNote, RESTART_ASK } from '../../robotact';
+import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, STANDUP_WHY, requestLine, actOff, actWhy, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
@@ -1188,7 +1188,6 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
   const posture = s?.posture?.state;
   const realLow = lowlevel && !r.sim, acts = usePoseActs(realLow, posture, r.id), up = acts.up;
-  const poseNote = useSimPoseNote();   // 하트 · 인사: 시뮬 · 데모만 「앉은 자세로 보여 줍니다」 몇 초(실기 없음)
   const act = (name: ScreenAction['action']) => {
     if (!can) return say(noDrive(c, r, demo));
     if (!mine) return say('조종 시작 후 사용할 수 있습니다.');
@@ -1196,7 +1195,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
     const cmd = acts.sendOf(name); if (!cmd) return say(acts.why);
     d.zero(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); poseNote.show(name, robotKind(r, demo)); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(`거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
   };
   const offAct = (name: ScreenAction['action']) => actOff(name, realLow, !!up);
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 자세 → 동작별(순정 번호 · 저수준). 서버 거절과 따로 누르기 전에 까닭을 보인다
@@ -1441,8 +1440,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     <div className="inotes" ref={notesBox} hidden={isleLead || !cautionKey ? true : undefined} data-u4-notes>{d.notes}</div>
   </div>;
   // 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 · 큰 보기 = 아래 동작 단추 줄 위 가운데
-  const infoEls = <>{qrInfo}{remoteWalk}{poseNote.note && <span className="g dk tag" style={{ position: 'static' }} role="status" data-u4-sim-pose>{poseNote.note}</span>}</>;
-  const hasInfo = !!(qrInfo || remoteWalk || poseNote.note);
+  const infoEls = <>{qrInfo}{remoteWalk}</>;
+  const hasInfo = !!(qrInfo || remoteWalk);
   const ctlBtns = <>
         <div className={`g dk btn${mine && !relatch ? ' drv' : ''}`} role="button" tabIndex={0} data-u4-drive={mine ? 'mine' : 'take'} data-u4-drive-unlock={relatch || undefined} data-a23={relatch ? 'resume' : undefined} aria-disabled={!can || (!mine && (d.off || !!d.takeWhy || !!next)) || (relatch && !!lentWhy) || undefined} aria-busy={unlockGo != null || unlockBusy || undefined} title={(relatch && lentWhy) || driveWhy || undefined}
           onClick={driveClick}>

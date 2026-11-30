@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { rt, useLive } from '../rt';
 import type { Robot } from '../fake';
-import { robotKind, type FleetKind } from '../fleetorder';
 import type { ActionResult, FactoryUnsupportedAction, LowlevelAction, LowlevelQuery, ScreenAction } from '../../../contracts/ts';
 import lowlevelQuerySchema from '../../../contracts/schema/LowlevelQuery.json';
 import lowlevelSchema from '../../../contracts/schema/LowlevelAction.json';
@@ -50,21 +49,6 @@ export function actionResultText(result: ActionResult) {
   return `${ACTION_NAMES[result.action]}: ${status} · ${REASONS[result.code] ?? result.code}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
 }
 
-/** 하트 · 인사(뒷발 서기)는 시뮬 · 데모에서 앉은 자세로 보인다(MuJoCo 에서 실기대로 하면 넘어짐 · app-lx 조정 11/30).
- *  그 동작을 서버가 받은 시뮬 · 데모 로봇에만 몇 초 한 줄. 실기(kind real)에는 띄우지 않는다 */
-export const SIM_POSE_NOTE = '시뮬에서는 앉은 자세로 보여 줍니다';
-export const SIM_POSE_MS = 4000;
-const SIM_POSE = new Set<ScreenAction['action']>(['Heart', 'Greet']);
-export const simPoseNote = (name: ScreenAction['action'], kind: FleetKind) => (kind !== 'real' && SIM_POSE.has(name) ? SIM_POSE_NOTE : '');
-/** 위 한 줄을 SIM_POSE_MS 동안 보이는 값(note = '' 이면 없음) · show = 서버 접수 뒤 부름 */
-export function useSimPoseNote() {
-  const [note, setNote] = useState(''), tm = useRef(0);
-  useEffect(() => () => clearTimeout(tm.current), []);
-  return { note, show: (name: ScreenAction['action'], kind: FleetKind) => {
-    const t = simPoseNote(name, kind); if (!t) return;
-    setNote(t); clearTimeout(tm.current); tm.current = window.setTimeout(() => setNote(''), SIM_POSE_MS);
-  } };
-}
 
 /** 시뮬 서버가 받는 동작 아홉(서버 apps/server/fh_server/realtime.py send_action 의 peer.simulation 허용 목록 · app-lx c51628c2 realtime.py:2307).
  *  지금 운영 판은 Damp 없는 여덟 · 그때는 서버가 SIM_ACTION_UNSUPPORTED 로 거절하고 rt TEXT 의 글(SIM_OFF_WHY 와 같은 글)을 보인다 */
@@ -80,7 +64,6 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
   const [angles, setAngles] = useState(['0', '0', '0']), [level, setLevel] = useState('0'), [mode, setMode] = useState('');
   const [pending, setPending] = useState<{ id?: string; at: number } | null>(null), [message, setMessage] = useState('');
   const [clock, setClock] = useState(rt.now());
-  const poseNote = useSimPoseNote();   // 하트 · 인사: 시뮬 · 데모만 몇 초(robotact · 로봇 탭 · 폰과 같은 글)
   useEffect(() => { const timer = setInterval(() => setClock(rt.now()), 250); return () => clearInterval(timer); }, []);
   const result = l.state?.action_result, recent = clock - l.stateAt <= 1000;
   const running = useRef({ id: '', at: 0 });
@@ -114,7 +97,7 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     beforeSend(); setConfirm(null); setMessage('서버 접수를 기다리고 있습니다.'); setPending({ at: rt.now() });
     rt.action(r.id, action, params, confirmed, (why, id) => {
       if (why) { setMessage(`거부 · ${why}`); setPending(null); }
-      else { setMessage('서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.'); setPending({ id, at: rt.now() }); poseNote.show(action, robotKind(r)); }
+      else { setMessage('서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.'); setPending({ id, at: rt.now() }); }
     });
   };
   const buttons = (danger: boolean) => (Object.keys(ACTION_NAMES) as Name[]).filter((name) => DANGEROUS.has(name) === danger).map((name) =>
@@ -142,7 +125,6 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     {confirm && <div role="group" aria-label="위험 동작 확인"><p>{ACTION_NAMES[confirm]} ({confirm}){FLAGS.has(confirm) ? ` · ${enabled ? '켜기' : '끄기'}` : ''}를 한 번 실행할까요?</p>
       <button className="btn" type="button" disabled={!!reason || off(confirm) || !standing && !lowlevel} onClick={() => send(confirm, true)}>위험을 확인했고 실행</button>{' '}
       <button className="btn" type="button" onClick={() => setConfirm(null)}>취소</button></div>}
-    {poseNote.note && <p className="lbl" role="status" data-sim-pose>{poseNote.note}</p>}
     <p className="lbl" role="status" data-action-result>{message || (result ? actionResultText(result) : '아직 실행한 동작이 없습니다.')}</p>
   </details>;
 }
