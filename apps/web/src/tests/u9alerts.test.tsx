@@ -266,7 +266,7 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
       const pick = $<HTMLButtonElement>('button[aria-label="지도"]', document)!;
       if (pick.closest('[data-pick-value]')!.getAttribute('data-pick-value') !== 'w1') { act(() => pick.click()); await flush(); act(() => $<HTMLElement>('[data-pick="w1"]', document)!.click()); await flush(); }
       setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
-      act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush();
+      act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush();
       expect($('[role="alert"]', document)!.textContent, code).toBe(ADD_FAIL[code]);
     }
   });
@@ -289,7 +289,7 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
     return start;
   }
   const choose = async (label: string, v: string) => { act(() => $<HTMLButtonElement>(`button[aria-label="${label}"]`, document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
-  const go = async () => { act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush(); };
+  const go = async () => { act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush(); };
   const body = (s: { mock: { calls: unknown[][] } }) => s.mock.calls[0][0] as Record<string, unknown>;
 
   it('startOf: 기본 = 빈 칸 · 지점 = waypoint_id 만 · 좌표 = x · y 만 · 빈 좌표 = 까닭', () => {
@@ -475,7 +475,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물)', () => {
     setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
   }
   const pickEnv = async (v: string) => { act(() => $<HTMLButtonElement>('button[aria-label="환경"]', document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
-  const go = async () => { act(() => { $<HTMLFormElement>('form.robot-add-pane', document)!.requestSubmit(); }); await flush(); };
+  const go = async () => { act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush(); };
   it('기본 빈 공간은 env 를 보내지 않고, 장애물은 env: obstacles', async () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
     await openSim();

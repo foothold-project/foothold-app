@@ -1,37 +1,4 @@
-.fh.robot-add-overlay{position:fixed;inset:68px 0 0;min-height:0;box-sizing:border-box;z-index:69;display:grid;place-items:center;padding:20px;background:rgba(8,12,16,.58);overflow:auto}
-.robot-add{box-sizing:border-box;width:min(100%,900px);max-height:100%;min-height:0;overflow:auto;margin:0;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--panel);color:var(--text);box-shadow:var(--shadow);font:inherit}
-.robot-add-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
-.robot-add-header h2{margin:0;font-size:25px}
-.robot-add-header h2:focus{outline:none}
-.robot-add-steps{list-style:none;display:flex;flex-wrap:wrap;gap:8px 14px;margin:0 0 18px;padding:0;color:var(--muted)}
-.robot-add-steps li{display:flex;align-items:center;gap:7px;font-size:14px;font-weight:700}
-.robot-add-steps li span{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;border:1px solid var(--line2);font-variant-numeric:tabular-nums}
-.robot-add-steps [aria-current]{color:var(--text)}
-.robot-add-steps [aria-current] span{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
-.robot-add-steps [data-complete] span{background:var(--acc-bg);border-color:var(--accent)}
-.robot-add-columns,.robot-add-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
-.robot-add-pane{display:flex;flex-direction:column;align-items:stretch;gap:12px;min-width:0;padding:18px;border:1px solid var(--line2);border-radius:14px;background:var(--panel2)}
-.robot-add-pane h3,.robot-add-pane p,.robot-add-pane dl{margin:0}
-.robot-add-pane h3{font-size:18px}
-.robot-add-pane p,.robot-add-pane ol,.robot-add-pane small{color:var(--muted);line-height:1.5}
-.robot-add-pane ol{padding-left:20px;margin:0}
-.robot-add-pane .ic{stroke:currentColor;fill:none;stroke-width:1.8}
-.robot-add-download,.robot-add-summary>div{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid var(--line2)}
-.robot-add-download small{display:block}
-.robot-add-summary dd{margin:0;text-align:right;font-weight:700}
-.robot-add-summary dt{color:var(--muted)}
-.robot-add-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:auto}
-.robot-add .btn{min-height:44px}
-.robot-add .inp{width:100%;min-height:44px}
-.robot-add [data-pair-code]{letter-spacing:.36em;font-size:20px;font-variant-numeric:tabular-nums}
-.robot-add .fh-msg{color:var(--danger,var(--text))}
-@media (max-width: 680px) {
-  .robot-add-overlay{padding:10px}
-  .robot-add{padding:14px}
-  .robot-add-columns{grid-template-columns:minmax(0,1fr)}
-}
-
-/* W101 실기 추가: 로봇 추가 고르기 창(.u4 .g.modal 밝은 유리 · .opt 카드 · .btnp 52)과 같은 결. 두 판 모두 밝은 유리라 글자색은 #1f2421 하나.
+/* W101 로봇 추가(실기 · 시뮬 같은 판 · mai 20:04): 로봇 추가 고르기 창(.u4 .g.modal 밝은 유리 · .opt 카드 · .btnp 52)과 같은 결. 두 판 모두 밝은 유리라 글자색은 #1f2421 하나.
    줄 맞춤: 머리줄 · 두 칸 · 아래 단추 줄이 같은 두 칸 격자(1fr 1fr · 사이 14)를 쓰고, 단계가 바뀌어도 칸 높이(340)가 같다 */
 .u4 .addf-form{display:contents}
 .u4 .modal.addf{width:880px;padding:28px 30px;color:#1f2421}
@@ -46,6 +13,7 @@
 .u4 .addf-steps [data-complete] i{background:rgba(0,195,137,.14);border-color:var(--pr);color:#0e7f63}
 .u4 .addf-cols,.u4 .addf-foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .u4 .addf-cols{margin-top:22px;grid-auto-rows:340px}
+.u4 .addf-cols.addf-tall{grid-auto-rows:minmax(340px,auto)}
 .u4 .addf-foot{margin-top:18px}
 .u4 .addf-foot button{height:52px;font-size:15px;font-family:inherit;cursor:pointer}
 .u4 .addf-foot button:disabled,.u4 .addf-link:disabled{opacity:.5;cursor:default}
@@ -98,3 +66,9 @@
 .u4 .addf-ok .ic{width:24px;height:24px;stroke-width:2.4}
 .u4 .addf-msg{grid-column:1/-1;margin:0;font-size:13px;font-weight:700;color:#c43c22}
 .u4 .addf-card .addf-msg{grid-column:auto}
+.u4 .addf-field small{font-size:12px;font-weight:600;line-height:1.45;color:rgba(31,36,33,.55)}
+.u4 .addf-field>div{min-width:0}
+.u4 .addf-card p+p{margin-top:-2px}
+.u4 .addf-card .addf-link{align-self:flex-start}
+.u4 .addf-card>.addf-field:first-child{margin-top:0}
+.u4 .addf-card .addf-how{display:block;margin:4px 0 0;font-size:14px;line-height:1.5;color:#1f2421}
