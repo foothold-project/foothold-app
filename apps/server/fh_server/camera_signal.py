@@ -18,7 +18,7 @@ MAX_SIGNAL = 48_000
 PART = 4001  # Production WS limit is 4096 bytes.
 MAX_PUBLISHERS = 16
 MAX_PER_ROBOT = 4
-TURN_SECONDS = 12 * 3600
+TURN_SECONDS = 3600  # mai 11/30 14:47: TURN 자격 1 시간 (다시 붙으면 새로 발급 · 연결 중 갱신은 웹)
 LOG = logging.getLogger(__name__)
 
 

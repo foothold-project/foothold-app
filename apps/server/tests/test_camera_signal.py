@@ -101,3 +101,35 @@ def test_turn_configuration_uses_expiring_authenticated_credentials():
     assert 0 < int(first['username'].split(':')[0]) - time.time() <= 12 * 3600
     assert first['credential'] == base64.b64encode(hmac.digest(
         b'test-only', first['username'].encode(), hashlib.sha1)).decode()
+
+
+def test_turn_credentials_expire_within_one_hour():
+    # mai 11/30 14:47: TURN 자격은 1 시간. 연결 중 갱신은 웹 몫 · 서버는 같은 경로로 다시 붙으면 새로 발급.
+    from apps.server.fh_server.camera_signal import TURN_SECONDS, Turn
+
+    assert TURN_SECONDS == 3600
+    before = time.time()
+    first, = Turn('turns:relay.invalid:5349?transport=tcp', b'test-only').issue()
+    left = int(first['username'].split(':')[0]) - before
+    assert 3600 - 2 <= left <= 3600 + 1
+
+
+def test_reconnecting_viewer_gets_fresh_turn_credentials(trial, seeded, monkeypatch):
+    # 1 시간 자격이 끝나기 전 웹이 같은 경로로 다시 붙으면 서버는 ready 에 새 자격을 준다.
+    from apps.server.fh_server.camera_signal import Turn
+
+    route = next(r for r in trial.app.routes if getattr(r, 'path', '') == '/api/v1/robots/{robot_id}/camera-signal')
+    monkeypatch.setattr(route.endpoint.__self__, 'turn', Turn('turns:relay.invalid:5349?transport=tcp', b'test-only'))
+    rid = seeded['robots']['mine']
+    headers = {'origin': 'https://testserver'}
+    assert login(trial).status_code == 200
+    names = []
+    with trial.websocket_connect(AGENT, headers={'authorization': 'Bearer fake-test-' + str(rid)}):
+        for _ in range(2):
+            with trial.websocket_connect(viewer_path(rid), headers=headers) as viewer:
+                ready = viewer.receive_json()
+                assert ready['type'] == 'ready'
+                ice, = ready['iceServers']
+                assert 0 < int(ice['username'].split(':')[0]) - time.time() <= 3600 + 1
+                names.append(ice['username'])
+    assert names[0] != names[1]
