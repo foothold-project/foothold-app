@@ -8,7 +8,10 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEve
 import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, notBuilt, type ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
-import { ADD_FAIL, pairFail } from '../../pairing';
+import { ADD_FAIL, NOT_FOUND as CLAIM_NOT_FOUND, pairFail } from '../../pairing';
+/** 6 자리 칸 실패(이 화면은 로봇이 코드를 말함 · 옛 카드의 「노트북 화면」 글을 쓰지 않음 · mai 22:40) */
+export const CODE_NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 로봇이 말해 주는 새 코드로 다시 하세요.';
+const codeFail = (e: unknown) => { const t = pairFail(e); return t === CLAIM_NOT_FOUND ? CODE_NOT_FOUND : t; };
 import { CODE_LAB, qr } from '../phone-offer';
 import { KindIcon } from '../u4/kindicon';
 import { Pick } from '../u4/pick';
@@ -249,7 +252,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       setName(robot.name); setState({ at: 'u2_check', robot: { ...robot, robot_serial: robot.robot_serial ?? p.robot_serial } });
     } catch (e) {
       if ((e as ApiFail).code === 'CANCELED') return;
-      setCodeWhy(pairFail(e)); setClear((n) => n + 1);
+      setCodeWhy(codeFail(e)); setClear((n) => n + 1);
     } finally { settled(); }
   };
 

@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { HOW, PHONE_NONE, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';
+import { CODE_NOT_FOUND, HOW, PHONE_NONE, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';
 import { CODE_LAB } from '../screens/phone-offer';
-import { pairFail } from '../pairing';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -317,7 +317,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     for (const [i, v] of ['9', '9', '9', '9', '9', '9'].entries()) { typeIn(boxes()[i], v); await flush(); }
     expect(claims()).toEqual([{ code: '999999' }]);
     expect(scr()).toBe('u2_connect');
-    expect($('[data-u2-code-why]')!.textContent).toBe(pairFail({ code: 'PAIRING_NOT_FOUND', status: 404, message: 'x' }));
+    expect($('[data-u2-code-why]')!.textContent).toBe(CODE_NOT_FOUND); expect(CODE_NOT_FOUND).not.toContain('노트북');
     expect(boxes().map((b) => b.value)).toEqual(['', '', '', '', '', '']);
     expect(document.activeElement).toBe(boxes()[0]);
     expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();

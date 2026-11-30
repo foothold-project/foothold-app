@@ -18,7 +18,7 @@ import { rt } from './rt';
 type Cancel = { cancel?: AbortSignal };
 const QR = /^foothold-pair:(\d{6})$/;
 
-const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
+export const NOT_FOUND = '코드가 맞지 않거나, 10분이 지났거나, 이미 쓴 코드입니다. 노트북 화면의 새 코드로 다시 하세요.';
 /** 로봇 추가 거절 code → 읽을 글(app-lx 서버 단위 1 · 2: 시뮬 추가 이름 · 시작 자리 3a320b07, 연결 확인 층 e85702b1). 시뮬 추가 · 연결 확인 · 폰 연결이 같이 쓴다 */
 export const ADD_FAIL: Record<string, string> = {
   SIM_START_POINT_UNKNOWN: '고른 시작 지점이 이 층 지도에 없습니다. 지도에서 지점을 다시 고르세요.',
