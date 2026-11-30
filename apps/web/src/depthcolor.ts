@@ -56,17 +56,17 @@ type Img = { data: Uint8ClampedArray; width: number; height: number };
 /** 거리 비율 한 판(t = 고르게 한 것 · raw = 되돌린 그대로 · 모름 = NaN) */
 export type DepthField = { t: Float32Array; raw: Float32Array; w: number; h: number };
 
-/** 모름 칸을 빼고 가로 · 세로 반지름 r 평균(모름 칸은 그대로 모름) */
+/** 모름 칸을 빼고 가로 · 세로 반지름 r 평균. 모름 칸은 둘레(2r+1)² 의 60 % 이상이 거리를 알면 메움(바닥 위 흩어진 작은 구멍 · 반사 점),
+ *  아니면 그대로 모름(큰 빈 곳 · 가장자리) */
 function blur(src: Float32Array, w: number, h: number, r: number) {
-  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  const tmp = new Float32Array(w * h), cnt = new Uint8Array(w * h), out = new Float32Array(w * h), fill = Math.ceil((2 * r + 1) ** 2 * 0.6);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0, n = 0; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { const v = src[y * w + k]; if (v === v) { s += v; n++; } }
-    tmp[y * w + x] = n ? s / n : NaN;
+    tmp[y * w + x] = n ? s / n : NaN; cnt[y * w + x] = n;
   }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    if (src[y * w + x] !== src[y * w + x]) { out[y * w + x] = NaN; continue; }
-    let s = 0, n = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const v = tmp[k * w + x]; if (v === v) { s += v; n++; } }
-    out[y * w + x] = n ? s / n : NaN;
+    let s = 0, n = 0, c = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const i = k * w + x, v = tmp[i]; if (v === v) { s += v * cnt[i]; n += cnt[i]; c += cnt[i]; } }
+    out[y * w + x] = n && (src[y * w + x] === src[y * w + x] || c >= fill) ? s / n : NaN;
   }
   return out;
 }

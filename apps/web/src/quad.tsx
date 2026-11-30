@@ -39,7 +39,7 @@ export function Quad({ tiles, label, fs, top, first, onLeave, onShown }: { tiles
       const s: QSize = !f ? 'grid' : f === t.id ? 'big' : 'thumb', pi = others.indexOf(t.id);
       return <div key={t.id} className={`qt${s === 'big' ? ' on' : ''}${s === 'thumb' ? ` pip p${pi}` : ''}`} data-tile={t.id}>
         <button type="button" className="qh" aria-pressed={s === 'big'} title={s === 'big' ? '4칸으로 돌아가기' : '이 칸 크게 보기'} onClick={() => setF((x) => (x === t.id ? null : t.id))}>
-          <span>{t.label}</span>{t.held && <i className="fd-dot" data-feed-dot="late" title={t.held.replace(/\n.*/s, '')} aria-label={t.held.replace(/\n.*/s, '')} />}<span aria-hidden="true">{s === 'big' ? '⤡' : '⤢'}</span></button>
+          <span>{t.label}</span>{t.held && <i className="fd-dot" data-feed-dot="late" data-tip={t.held.replace(/\n.*/s, '')} aria-label={t.held.replace(/\n.*/s, '')} />}<span aria-hidden="true">{s === 'big' ? '⤡' : '⤢'}</span></button>
         <div className="qb">{s === 'thumb' && !pip ? null : t.body(s)}</div>
       </div>;
     })}

@@ -40,12 +40,13 @@ describe('깊이 색(W69)', () => {
   });
 
   it('다시 칠하기: 가까운 쪽 주황 · 먼 쪽 남색 · 모름 투명 · JPEG 8 칸 계단이 고르게 펴짐', () => {
-    const img = turboImg(48, 32, (x, y) => (x > 40 && y < 6 ? 0 : x < 24 ? 0.5 + Math.floor(y / 8) * 0.1 : 4.5));
+    const img = turboImg(48, 32, (x, y) => (x > 40 && y < 6 ? 0 : x === 10 && y === 20 ? 0 : x < 24 ? 0.5 + Math.floor(y / 8) * 0.1 : 4.5));
     recolor(img, 25);
     const px = (x: number, y: number) => [...img.data.slice((y * 48 + x) * 4, (y * 48 + x) * 4 + 4)];
     const n = px(4, 16), f = px(32, 16);
     expect(n[0]).toBeGreaterThan(n[2] + 60); expect(f[2]).toBeGreaterThan(f[0]); expect(n[3]).toBe(255);
     expect(px(44, 2)).toEqual([0, 0, 0, 0]);
+    expect(px(10, 20)[3]).toBe(255);   // 바닥 위 홀로 빈 한 점은 둘레로 메움(검은 핀 구멍 없음) · 큰 빈 곳은 그대로 투명
     // 8 칸 띠(0.5 · 0.6 m) 경계: 바로 옆 줄끼리 색 차이가 띠 사이 전체 차이보다 작음(계단 대신 기울기)
     const a = px(4, 7), b = px(4, 8), whole = Math.abs(px(4, 3)[1] - px(4, 12)[1]);
     expect(Math.abs(a[1] - b[1])).toBeLessThan(whole);

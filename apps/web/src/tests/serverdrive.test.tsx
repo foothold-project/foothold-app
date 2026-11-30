@@ -523,7 +523,7 @@ describe('서버 경유 카메라·라이다', () => {
   const video = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA', ...p });
   const cam = () => $('[data-sd-full] [data-sd-cam]')!;
   /** 남겨 둔 마지막 그림의 보기 단추 옆 점(팀장 11/30 13:02 · 그림 위 글 없음): 「점 색 + 마우스 올림 한 줄」 · 받는 중이거나 그림이 없으면 null(옛 판: 그림 위 [data-feed-held] 글) */
-  const held = () => { const d = $('[data-sd-full] [data-sd-ch][aria-pressed="true"] [data-feed-dot]'); const t = d?.getAttribute('title') ?? ''; return d && d.getAttribute('data-feed-dot') !== 'live' && t.endsWith('초 전 그림') ? `${d.getAttribute('data-feed-dot')} ${t}` : null; };
+  const held = () => { const d = $('[data-sd-full] [data-sd-ch][aria-pressed="true"] [data-feed-dot]'); const t = d?.getAttribute('data-tip') ?? ''; return d && d.getAttribute('data-feed-dot') !== 'live' && t.endsWith('초 전 그림') ? `${d.getAttribute('data-feed-dot')} ${t}` : null; };
 
   it('같은 서버의 drive-media 경로로 받기만(보내는 것 0), 자료 없으면 «신호 없음»', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
@@ -1156,15 +1156,15 @@ describe('서버 경유 뎁스', () => {
     expect($('[data-sd-depth-hud] [data-sd-depth-legend]')).not.toBeNull();
     expect($('[data-sd-depth-legend] .dv-depth-bar')!.getAttribute('style')).toContain('linear-gradient');
     const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!;
-    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(dot().title).toBe('받는 중');
+    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(dot().getAttribute('data-tip')).toBe('받는 중');
     tick(2100);   // 새 프레임 없음 → 마지막 그림 · 범례를 흐리게 남기고, 그림 위 글 없이 깊이 단추 옆 노란 점 + 마우스 올림 한 줄
     expect(pic().tagName).toBe('IMG'); expect($('[data-sd-depth-legend]')).not.toBeNull();
     // 팀장 11/30 13:02: 영상 위 멈춤 글 없음(옛 기대 W58: 그림 위 «깊이 영상이 잠시 멈췄습니다 · 2초 전 그림» · 그 전: «마지막 그림 · 2초 전» + 까닭 줄)
     expect($('[data-sd-full] [data-feed-held]')).toBeNull(); expect($('[data-sd-full]')!.textContent).not.toContain('멈췄습니다');
-    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().title).toBe('2초 전 그림');
+    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('2초 전 그림');
     expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('0.55');   // 흐리게만
     act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» = 회색 점 · 글은 같은 한 줄
-    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().title).toBe('2초 전 그림');
+    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('2초 전 그림');
     expect(document.body.textContent).not.toContain('No fresh source sample');
   });
 

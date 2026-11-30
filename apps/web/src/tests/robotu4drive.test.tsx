@@ -450,7 +450,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
     expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.getAttribute('data-u4-held')).toBe('');
     expect($('[data-u4-big="rgb"] img[data-sd-cam]')!.style.opacity).toBe('0.55');   // 흐리게만
-    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('title')).toBe('3초 전 그림');
+    expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
     expect(u4css).not.toContain('[data-feed-held]');
   });
 
@@ -463,7 +463,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     tick(2100);
     expect($('.views [data-feed-held]')).toBeNull();   // 옛 기대: 큰 칸 안 «마지막 그림 · 2초 전»
     const dot = $('.vsel [data-view="lidar"] [data-feed-dot]')!;
-    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('title')).toBe('2초 전 그림');
+    expect(dot.getAttribute('data-feed-dot')).toBe('late'); expect(dot.getAttribute('data-tip')).toBe('2초 전 그림');
     expect(($('[data-u4-big="lidar"] [data-lidar-map]') as HTMLElement).style.opacity).toBe('0.55');
     expect(FakeWS.all.some((s) => /drive-media\/slam/.test(s.url))).toBe(false);
   });
