@@ -253,3 +253,28 @@ def test_sim_ame2_place_comes_from_the_environment(tmp_path, monkeypatch):
     from test_policy_ame2 import fake_onnx
     monkeypatch.setenv('FH_AME2_MODEL', str(fake_onnx(tmp_path / 'm.onnx')))
     assert 'ame2' in SimGait().state()['available']
+
+
+TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
+
+def test_sim_not_ready_result_carries_the_message_only_for_that_code(tmp_path):
+    clock = Clock()
+    s = Session(now=clock)
+    s.gait_handler = _ame2_gait(clock, tmp_path / 'absent.onnx')
+    s.connect()
+    lease = str(uuid4())
+    s.receive({'t': 'lease', 'lease_id': lease, 'holder_type': 'USER'})
+    s.update_telemetry(telemetry('STANDING', clock.t))
+    s.core.latch = False
+    s.receive(frame('ame2', lease=lease, rid='m1'))
+    assert s._state()['gait_result']['message'] == TEXT
+    assert 'message' not in s._report()['gait_result']   # 서버가 gait_message 를 알리기 전
+    s.receive({'t': 'ping', 't_server': '2026-11-30T00:00:00Z', 'features': ['gait_message']})
+    sent = s._report()
+    assert sent['gait_result'] == dict(request_id='m1', gait='ame2', status='REJECTED', code='GAIT_NOT_READY',
+                                       sdk_code=None, message=TEXT)
+    AgentState.model_validate({**sent, 'stop_ref': 0, 'mode': sent.get('mode') or 'IDLE'})
+    s.receive(frame('sport', lease=str(uuid4()), rid='m2'))
+    assert s._report()['gait_result']['code'] == 'GAIT_LEASE_LOST'
+    assert s._report()['gait_result'].get('message') is None

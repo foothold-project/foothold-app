@@ -874,6 +874,19 @@
           "title": "Gait",
           "type": "string"
         },
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
         "request_id": {
           "maxLength": 128,
           "minLength": 1,

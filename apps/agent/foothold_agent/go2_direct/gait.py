@@ -55,6 +55,9 @@ class Gait:
 
     def _report(self, request_id, gait, status, code, sdk_code=None):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=sdk_code)
+        if code == 'GAIT_NOT_READY':   # 계약 GaitResult.message: 이 코드에만 정본 문구, 다른 코드는 칸 없음 (= null)
+            from ..policy.ame2 import NOT_READY_TEXT
+            self.result['message'] = NOT_READY_TEXT
 
     def request(self, request_id, gait, lease, *, moving, latched):
         """한 요청. 참이면 순정 동작 일감이 잡혔다 (부르는 쪽이 Core 를 정지로 묶는다, 동작 요청과 같음).

@@ -274,7 +274,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
-  features?: "metrics"[] | null;
+  features?: ("metrics" | "gait_message")[] | null;
 }
 
 export interface AgentSimCharge {
@@ -832,6 +832,7 @@ export interface GaitResult {
   status: "RUNNING" | "SUCCEEDED" | "REJECTED" | "FAILED";
   code: string;
   sdk_code: number | null;
+  message?: string | null;
 }
 
 export interface GaitState {

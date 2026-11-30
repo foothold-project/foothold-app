@@ -33,7 +33,7 @@ sdk_code stays None: no Unitree SDK call is made here.
 import time
 from pathlib import Path
 
-from ..policy.ame2 import Ame2Model
+from ..policy.ame2 import NOT_READY_TEXT, Ame2Model
 from ..safety.core import STATE_STALE
 from .posture import sample_of
 
@@ -72,6 +72,8 @@ class SimGait:
 
     def _report(self, request_id, gait, status, code):
         self.result = dict(request_id=request_id, gait=gait, status=status, code=code, sdk_code=None)
+        if code == 'GAIT_NOT_READY':   # contract GaitResult.message: the canonical text for this code only
+            self.result['message'] = NOT_READY_TEXT
 
     def request(self, frame, *, authorized, moving, latched, telemetry, busy=False):
         """True when accepted (the caller then holds zero). Call only with valid(frame)."""

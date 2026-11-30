@@ -626,3 +626,23 @@ def test_start_policy_running_rejects_ame2_switch_without_a_key(tmp_path, monkey
     assert session._state()['gait'] == dict(gait='start', available=['classic', 'start'])
     gait(frame, 'ame2', request_id='a5')
     assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED') and not runner.keys
+
+
+TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
+
+def test_not_ready_result_carries_the_message_only_for_that_code_and_only_to_a_server_that_knows_it():
+    # app-lx 11/30 16:32: GaitResult.message 는 GAIT_NOT_READY 에만. 서버 ping features 'gait_message' 가 온
+    # 연결에서만 싣는다 (옛 서버는 모르는 칸이 든 상태 프레임을 통째로 거절).
+    from apps.contracts.models import AgentState
+    _, sink, _, _, session, _, _, frame = rig(0)
+    gait(frame, 'ame2', request_id='m1')
+    assert session._state()['gait_result']['message'] == TEXT
+    assert 'message' not in session._report()['gait_result']   # 아직 알리지 않은 서버
+    session.receive({'t': 'ping', 't_server': '2026-11-30T00:00:00Z', 'features': ['metrics', 'gait_message']})
+    sent = session._report()
+    assert sent['gait_result'] == dict(request_id='m1', gait='ame2', status='REJECTED', code='GAIT_NOT_READY',
+                                       sdk_code=None, message=TEXT)
+    assert AgentState.model_validate({**sent, 'stop_ref': 0, 'mode': sent.get('mode') or 'IDLE'}).gait_result.message == TEXT
+    gait(frame, 'classic', request_id='m2', lease_id='other-lease')
+    assert session._report()['gait_result'].get('message') is None and sink.gait_result['code'] == 'GAIT_LEASE_LOST'

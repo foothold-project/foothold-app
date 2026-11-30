@@ -20,6 +20,7 @@ KEYS = ('rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz'
 RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'imu': 'imu_hz'}
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
 FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
+GAIT_MESSAGE = 'gait_message'   # 같은 방식: 알린 연결에서만 gait_result.message 를 싣는다
 
 
 def finite(value):
@@ -74,10 +75,18 @@ def live_metrics(state, rates=RATES):
     return out
 
 
-def advertised(frame):
-    """서버 ping 이 metrics 를 받는다고 알렸는지 (목록 안의 이름만 믿는다)."""
+def advertised(frame, feature=FEATURE):
+    """서버 ping 이 그 칸 (기본 metrics) 을 받는다고 알렸는지 (목록 안의 이름만 믿는다)."""
     features = frame.get('features') if isinstance(frame, dict) else None
-    return isinstance(features, list) and FEATURE in features
+    return isinstance(features, list) and feature in features
+
+
+def gait_message(state, supported):
+    """알리지 않은 서버 (옛 판) 로는 gait_result.message 를 빼고 보낸다: 모르는 칸 하나로 상태 전체가 거절되지 않게."""
+    result = state.get('gait_result')
+    if not supported and isinstance(result, dict) and 'message' in result:
+        state['gait_result'] = {k: v for k, v in result.items() if k != 'message'}
+    return state
 
 
 def attach(state, produced, supported, rates=RATES):

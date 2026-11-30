@@ -39,6 +39,41 @@ def test_owner_gait_relays_to_agent_and_state_carries_mode(trial, seeded):
             assert result['gait_result']['request_id'] == ident
 
 
+AME2_TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
+
+
+def test_not_ready_message_reaches_the_screen_unchanged(trial, seeded):
+    # app-lx 11/30 16:32: 에이전트 gait_result.message (GAIT_NOT_READY 만) 가 화면 상태에 그대로 간다. 다른 코드는 null.
+    rid = seeded['robots']['mine']
+    owner = app_token(trial)
+    with trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop'); receive(ag, 'field_approval')
+        with screen(trial, owner) as ws:
+            lease = take(ws, ag, rid)
+            ag.send_json(unlatched(3))
+            ident = send(ws, 'gait', rid, lease_id=lease, gait='ame2')
+            assert reply(ws, ident)['ok']
+            assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+            ag.send_json(unlatched(3, gait=dict(gait='classic', available=['classic', 'sport', 'start']),
+                gait_result=dict(request_id=ident, gait='ame2', status='REJECTED', code='GAIT_NOT_READY',
+                                 sdk_code=None, message=AME2_TEXT)))
+            result = receive(ws, 'state', predicate=lambda m: (m.get('gait_result') or {}).get('code') == 'GAIT_NOT_READY')
+            assert result['gait_result']['message'] == AME2_TEXT
+            ag.send_json(unlatched(3, gait=dict(gait='classic', available=['classic']),
+                gait_result=dict(request_id=ident, gait='ame2', status='REJECTED', code='GAIT_BUSY', sdk_code=None)))
+            other = receive(ws, 'state', predicate=lambda m: (m.get('gait_result') or {}).get('code') == 'GAIT_BUSY')
+            assert other['gait_result'].get('message') is None
+
+
+def test_ping_advertises_gait_message():
+    frame = C.AgentServerPing(t_server='2026-11-30T00:00:00Z', features=['metrics', 'gait_message']).model_dump(mode='json')
+    assert C.AgentServerPing.model_validate(frame).features == ['metrics', 'gait_message']
+    assert C.GaitResult.model_validate(dict(request_id='r', gait='ame2', status='REJECTED', code='GAIT_BUSY',
+                                            sdk_code=None)).message is None
+
+
 def test_latched_robot_refuses_gait_with_latched_code(trial, seeded):
     rid = seeded['robots']['mine']
     owner = app_token(trial)

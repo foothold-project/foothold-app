@@ -1504,12 +1504,17 @@ class GaitState(Contract):
 
 
 class GaitResult(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('message'))
     request_id: str = Field(min_length=1, max_length=128)
     gait: GaitName
     status: Literal['RUNNING', 'SUCCEEDED', 'REJECTED', 'FAILED']
     # GaitRejectCode · 'OK' 가 정해진 값이지만, 새 코드 하나로 상태 프레임이 버려지지 않게 열어 둔다.
     code: str = Field(max_length=64)
     sdk_code: StrictInt | None
+    # 사람에게 보이는 문구 (app-lx 11/30 16:32). GAIT_NOT_READY 에만 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면
+    # 고를 수 있습니다.」, 다른 코드는 null. 웹은 있으면 그대로 보여 준다. 에이전트는 서버 ping features 에
+    # 'gait_message' 가 있는 연결에서만 싣는다 (옛 서버는 모르는 칸이 든 상태 프레임 전체를 거절한다).
+    message: str | None = Field(default=None, max_length=200)
 
 
 class RunCommandResult(Contract):
@@ -2257,8 +2262,9 @@ class AgentServerPing(Contract):
     t: Literal['ping'] = 'ping'
     t_server: UTCDateTime
     ping_id: str | None = Field(default=None, max_length=64)
-    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics. 옛 에이전트는 모르는 칸을 읽지 않는다.
-    features: list[Literal['metrics']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
+    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics, 'gait_message' = gait_result.message.
+    # 옛 에이전트는 모르는 칸을 읽지 않는다.
+    features: list[Literal['metrics', 'gait_message']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
 
 
 class AgentStreams(Contract):
