@@ -12,7 +12,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
-import { RUN_NAME_WAIT } from '../screens/u4/robotu4';
+import { END_HOME, END_KEEP, END_RESUME, GOTO, GOTO_OFF, RUN_NAME_WAIT, gotoGone } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -140,7 +140,7 @@ function placed(label: string) {
   expect(left, label).not.toBeNull();
   expect([...left.children].map((x) => (x as HTMLElement).matches('[data-u4-zname]') ? 'name' : x.matches('[data-u4-mapname]') ? 'map' : x.matches('[data-u4-job]') ? 'job' : x.matches('[data-u4-metrics]') ? 'metrics' : x.className), label).toEqual($('[data-metric-row]') ? ['job', 'metrics'] : ['job']);   // W95 GUARD 7: 값 있는 줄이 없으면 표도 없음   // 옛: ['name', 'map', 'job', 'metrics'] · 이름은 카드 안 · 지도 이름표는 zbar
   expect(left.querySelector('[data-u4-zcard] [data-u4-zname]'), label).not.toBeNull();
-  expect($('[data-u4-zbar] [data-u4-mapname]'), label).not.toBeNull();
+  for (const m of $$('[data-u4-mapname]')) expect(m.closest('[data-u4-zbar]'), label).not.toBeNull();   // W100: 지도가 없으면 지도 이름표 자체가 없음 · 있으면 zbar 안
   // 알림 줄(정지 확인 · 잠금 · 풀 길 · 재개 거절 · 끊김)은 위 가운데 알림 칸 안에만 · 그 칸은 키 줄 바로 다음
   for (const n of $$('[data-sd-stop-phase],[data-u4-stopped],[data-u4-lock-how],[data-u4-resume-why],[data-u4-held-gap],[data-u4-offline]')) expect(n.closest('[data-u4-toast]'), `${label}: ${n.textContent}`).not.toBeNull();
   const toast = $('[data-u4-toast]');
@@ -148,7 +148,8 @@ function placed(label: string) {
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
   for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
-  for (const b of $$('[data-u4-resume],[data-u4-run-pause]')) expect(!!b.closest('[data-u4-zdock] [data-u4-vgos]'), `${label}: ${b.textContent}`).toBe(true);   // W95 GUARD 3: 이어 가기 · 일시정지도 오른쪽 아래 임무 묶음(옛 lead 13:40 카드 안)
+  expect($('[data-u4-run-pause]'), label).toBeNull();   // W100 팀장 18:59: 일시정지 단추 없음
+  for (const b of $$('[data-u4-resume]')) expect(!!b.closest('[data-u4-zcard] [data-u4-flow]'), `${label}: ${b.textContent}`).toBe(true);   // W100: 이어 하기 = 임무 카드 흐름 줄 재생(이전 · 재생 · 다음)
   const order = [...dock.children].map((x) => (x as HTMLElement).matches('[data-u4-vgos]') ? 'mission' : x.matches('[data-u4-drive],[data-u4-letgo]') ? 'drive' : x.matches('[data-u4-lease]') ? 'lease' : x.matches('.talk') ? 'talk' : x.matches('.vslot,.vstop') ? 'stop' : x.className);
   const rank = ['mission', 'drive', 'lease', 'talk', 'stop'];
   expect(order.map((x) => rank.indexOf(x)), `${label} ${order}`).toEqual([...order.map((x) => rank.indexOf(x))].sort((a, b) => a - b));
@@ -198,7 +199,8 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     mount('u-park', R7({ run: LIST_RUN('PAUSED') })); serve('r7');
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 이어 가기', '임무 취소', '충전 자리로 복귀']);   // W95 GUARD 3 · 팀장 17:24 7: 이어 가기가 맨 위 · 취소 바로 위
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 취소']);   // W100: 이어 하기는 카드 재생 · 충전 자리로는 조종 끝내기 고르기 창
+    expect($('[data-u4-zcard] [data-u4-flow] [data-u4-resume]')!.getAttribute('aria-disabled')).toBeNull();
     check('멈춘 임무');
     expect($('[data-u4-run-abort]')).toBeNull();   // 임무 카드에 「취소」 를 또 두지 않음(W37 · 같은 일 한 자리 · SCREEN-SPEC R08)
     click($('[data-u4-abort]')!); check('멈춘 임무 · 취소 확인 줄');
@@ -207,10 +209,11 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7');
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...MOVING, latched: false }); }); tick(100);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['일시정지', '임무 취소', '충전 자리로 복귀']);
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 취소']);   // W100: 일시정지 없음 · 충전 자리로는 조종 끝내기 고르기 창
     check('도는 임무 · 내 조종권');
     const n0 = w.sent.length;
-    click($('[data-u4-return]')!);
+    click($('[data-u4-drive="mine"]')!); expect($('[data-u4-end-ask]')).not.toBeNull();
+    click($('[data-u4-end="return"]')!);
     const m = w.sent.slice(n0).map((x) => (typeof x === 'string' ? JSON.parse(x) : x) as { t: string; op?: string; run_id?: string }).find((x) => x.t === 'run.control');
     expect(m?.op).toBe('return'); expect(m?.run_id).toBe('run1');
   });
@@ -240,7 +243,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     mount('u-park', R7({ sim: true, run: null })); serve('r7');
     begin(); unlock(); zoomIn();
     key('keydown', 'ArrowUp'); tick(60);
-    expect($('[data-u4-job]')!.textContent).toContain('임무 없음');
+    expect($('[data-u4-job]')!.textContent).not.toContain('임무 없음');   // W100: 임무가 없으면 「임무 없음」 글 없음
     expect($('[data-u4-vgos]')).toBeNull(); expect($('[data-u4-runctl]')).toBeNull(); expect($('[data-u4-resume]')).toBeNull();
     check('30.png 조종 중'); key('keyup', 'ArrowUp'); tick(100);
     click($('.vstop')!); tick(100);
@@ -252,7 +255,68 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     expect($('[data-u4-job]')!.textContent).toContain(RUN_NAME_WAIT);
-    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 이어 가기', '임무 취소', '충전 자리로 복귀']);   // W95 GUARD 3 · 팀장 17:24 7: 이어 가기가 맨 위 · 취소 바로 위
+    expect($$('[data-u4-vgos] button').map((b) => b.textContent)).toEqual(['임무 취소']);   // W100
+    expect($('[data-u4-flow] [data-u4-resume]')).not.toBeNull();
     check('목록 늦음 · 멈춘 임무');
+  });
+});
+
+// W100(팀장 11/30 18:59 조종 중 임무 흐름): 이전 · 다음 = 그 지점으로 보냄(mission/goto) · 길 없는 서버(404 · 501)면 꺼 두고 까닭 한 줄 ·
+// 조종 끝내기 = 임무가 있으면 고르기 창(이어 하기 · 충전 자리로 · 계속 조종), 없으면 바로 놓음 · 재생 · 좌우는 같은 크기
+describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
+  afterEach(() => { GOTO.off = false; });
+  const flushP = async () => { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); };
+  const sentOf = (n0: number) => w.sent.slice(n0).map((x) => (typeof x === 'string' ? JSON.parse(x) : x) as { t: string; op?: string });
+  const ready = () => { mount('u-park', R7({ run: LIST_RUN('PAUSED') })); serve('r7'); begin(); unlock(); zoomIn(); act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300); };
+  it('이전 · 다음 = POST mission/goto {step_index} (지금 지점 ∓ 1) · 처음에서는 이전 꺼짐', async () => {
+    const go = vi.spyOn(api, 'missionGoto').mockResolvedValue({} as never);
+    try {
+      ready();
+      click($('[data-u4-flow] [data-u4-goto="next"]')!); await flushP();
+      expect(go.mock.calls.map((c) => [c[0], c[1]])).toEqual([['r7', 2]]);   // done 1 = 지금 1번 칸 · 다음 = 2
+      click($('[data-u4-flow] [data-u4-goto="prev"]')!); await flushP();
+      expect(go.mock.calls.map((c) => c[1])).toEqual([2, 0]);
+      act(() => { push('r7', { run: { ...(PAUSED.run as object), progress: { done: 0, total: 4 } } } as unknown as Partial<ScreenState>); });
+      expect($('[data-u4-goto="prev"]')!.getAttribute('aria-disabled')).toBe('true');
+      click($('[data-u4-goto="prev"]')!); await flushP(); expect(go).toHaveBeenCalledTimes(2);
+    } finally { go.mockRestore(); }
+  });
+  it('서버에 길이 없으면(404) 이전 · 다음 꺼짐 + 개발 말 없는 까닭 한 줄 · 다시 보내지 않음', async () => {
+    const go = vi.spyOn(api, 'missionGoto').mockRejectedValue(Object.assign(new Error('찾을 수 없습니다.'), { status: 404, code: 'NOT_FOUND' }));
+    try {
+      ready();
+      click($('[data-u4-goto="next"]')!); await flushP();
+      expect($('[data-u4-goto-off]')!.textContent).toBe(GOTO_OFF); expect(GOTO_OFF).not.toMatch(/[A-Za-z]/);
+      for (const b of $$('[data-u4-goto]')) expect(b.getAttribute('aria-disabled')).toBe('true');
+      click($('[data-u4-goto="next"]')!); await flushP();
+      expect(go).toHaveBeenCalledTimes(1);
+      expect(gotoGone({ status: 501 })).toBe(true); expect(gotoGone({ status: 409 })).toBe(false);
+    } finally { go.mockRestore(); }
+  });
+  it('흐름 줄: 일시정지 없음 · 이전 · 재생 · 다음 세 단추 같은 크기(css 한 규칙)', () => {
+    ready();
+    expect($$('[data-u4-flow] button').map((b) => b.className)).toEqual(['jfb', 'jfb play', 'jfb']);
+    expect($('[data-u4-run-pause]')).toBeNull(); expect($$('.right button, .right [role="button"]').filter((b) => b.textContent!.includes('일시정지'))).toEqual([]);   // 상태 글 「일시정지」 는 남음 · 단추만 없음
+    expect(val('.u4 .jfb', 'width')).toBe('36px'); expect(val('.u4 .jfb', 'height')).toBe('36px');
+    expect(val('.u4 .jfb.play', 'width')).toBeNull();
+  });
+  it('조종 끝내기: 임무가 있으면 고르기 창(그냥 세워 두기 없음) · 「계속 조종」 = 닫기만 · 「임무 이어 하기」 = resume · 큰 보기 닫힘', () => {
+    ready();
+    const n0 = w.sent.length;
+    click($('[data-u4-drive="mine"]')!);
+    expect($$('[data-u4-end-ask] [data-u4-end]').map((b) => b.textContent)).toEqual([END_RESUME, END_HOME, END_KEEP]);
+    click($('[data-u4-end="keep"]')!);
+    expect($('[data-u4-end-ask]')).toBeNull(); expect(sentOf(n0).filter((m) => m.t === 'lease.release' || m.t === 'run.control')).toEqual([]);
+    click($('[data-u4-drive="mine"]')!); click($('[data-u4-end="resume"]')!); tick(400);
+    expect(sentOf(n0).filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['resume']);
+    expect($('.right[data-u4-zoom]')).toBeNull();
+  });
+  it('조종 끝내기: 임무가 없으면 창 없이 바로 놓음', () => {
+    mount('u-park', R7()); serve('r7');
+    begin(); unlock(); zoomIn();
+    const n0 = w.sent.length;
+    click($('[data-u4-drive="mine"]')!);
+    expect($('[data-u4-end-ask]')).toBeNull();
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(true);
   });
 });

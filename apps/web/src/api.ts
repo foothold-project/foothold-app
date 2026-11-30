@@ -344,6 +344,8 @@ export const api = {
   stop: (robot: string, opt?: Opt) => call<unknown>('POST', `/robots/${encodeURIComponent(robot)}/stop`, undefined, opt),
   /** 말하기(A6): 녹음 조각 그대로(webm · ogg · wav · mp4 · 512 KB · 10 초) → 들린 글 · 명령. CSRF · 권한은 HTTP STOP 과 같음 */
   voice: (robot: string, audio: Blob, cancel?: AbortSignal) => call<VoiceResult>('POST', `/robots/${encodeURIComponent(robot)}/voice`, audio, { raw: audio.type || 'audio/webm', ms: 30_000, cancel }),
+  /** 조종 중 임무 이전 · 다음 지점(W100 · 팀장 11/30 18:59): 로봇이 그 지점으로 가서 그 지점 일을 한다. 계약은 app-design 과 app-lx 가 맞추는 중(임시 이름) · 길이 없는 서버는 404 · 501 */
+  missionGoto: (robot: string, stepIndex: number, cancel?: AbortSignal) => call<unknown>('POST', `/robots/${encodeURIComponent(robot)}/mission/goto`, { step_index: stepIndex }, { cancel }),
   /** A24 「헤이 <로봇 이름>」: 앱이 끊은 말 한 토막 (wav) → 서버가 이름 판정 (계약 VoiceWake · handfish 8c3438dc) */
   voiceWake: (robot: string, audio: Blob, cancel?: AbortSignal) => call<{ woke: boolean; result: VoiceResult | null }>('POST', `/robots/${encodeURIComponent(robot)}/voice/wake`, audio, { raw: 'audio/wav', ms: 30_000, cancel }),
   // 시뮬 로봇(05 §13.9) — 서버가 시뮬 관리자에 중계한다. 조종·STOP·영상은 이 경로가 아니라 폰 ↔ 에이전트 직결(phone.ts)

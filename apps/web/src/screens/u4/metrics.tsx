@@ -1,4 +1,5 @@
-// 3D 칸 왼쪽 위 실시간 정보(팀장 11-29 05:24 · 05:31 D6 · W95 GUARD 208d5a68 7): 표 하나 · 늘 펼침 · 다른 칸에 있는 값(왕복 · 걷기 모드)과 값 없는 줄은 뺌, 기준을 넘은 값만 색. 글 크기 · 투명 바탕은 관제 타일 칩(.u5 .chip) 값. 받지 못한 값은 「없음」(지어내지 않음).
+// 3D 칸 왼쪽 위 실시간 정보(팀장 11-29 05:24 · 05:31 D6): 평소 칩 한 줄(왕복 지연 ms · 카메라 fps · LiDAR Hz), 기준을 넘은 값만 색,
+// 표는 처음부터 펼침(팀장 01:14) · 줄을 누르면 접고 그 선택을 기억. 글 크기 · 투명 바탕은 관제 타일 칩(.u5 .chip) 값. 받지 못한 값은 「없음」(지어내지 않음).
 // 값 출처: state.metrics(S5 계약 LiveMetrics · app-lx 11-29). 왕복 = metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · 본체 온도 = metrics.body_temp_c,
 // 없으면 robot_info.temperature.body 최댓값. metrics 가 null 이면(서버: 3 s 넘게 낡은 상태 · 끊긴 로봇) 모든 칸 「없음」 · 칸이 없는 옛 서버(undefined)는 옛 값 그대로.
 // 시뮬 · 데모(robotKind ≠ real)는 policy_hz · gait_mode · rtt_ms · imu_hz(약 20 Hz) · lidar_hz(약 2 Hz)를 채움(app-lx 34d79eb1 · 01:42) · 문턱은 SIM_RULES.
@@ -79,24 +80,29 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
 showMetrics((s) => JSON.stringify(metricRows(s as St)));
-/** 표에 두지 않는 줄(GUARD 208d5a68 7 · 팀장 1724-9 · W95): 왕복 지연은 머리 · 큰 보기 카드 「연결 … ms」, 걷기 모드는 「모드」 칸에 이미 있음 */
-export const SHOWN_ELSEWHERE = new Set(['rtt', 'gait']);
-/** 표에 보일 줄: 다른 칸에 있는 값은 빼고, 값이 없는 줄(없음 · 시뮬 없음 · 정책 쉼 등)은 줄째 숨김(GUARD 7) */
-export const shownRows = (rows: Row[]) => rows.filter((r) => !SHOWN_ELSEWHERE.has(r.k) && r.v != null);
-const Val = ({ r }: { r: Row }) => <>
-  <b>{r.v}</b>{r.unit && <small>{` ${r.unit}`}</small>}
-  {r.idle && <small className="side">{RX_IDLE}</small>}
-  {r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
-/** 3D 칸 왼쪽 위(큰 보기는 카드 아래) 실시간 표 하나(GUARD 7: 칩 줄 · 표 되풀이를 없애고 표만 · 늘 펼침). top 이 없으면 감싼 칸의 흐름을 따름
- *  sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱. 보일 줄이 없으면 아무것도 그리지 않음 */
+/** 펼침 기억(팀장 01:14 「계속 띄워 놓으랬지」): 기본 펼침 · 사용자가 접었을 때만 '0'. 로봇 · 화면 공통 한 값. 저장소가 막혀도 펼침 */
+export const METRICS_OPEN_KEY = 'fh.u4.metrics.open';
+const readOpen = () => { try { return localStorage.getItem(METRICS_OPEN_KEY) !== '0'; } catch { return true; } };
+const saveOpen = (on: boolean) => { try { localStorage.setItem(METRICS_OPEN_KEY, on ? '1' : '0'); } catch { /* 기억만 못 함 */ } };
+/** side(표만): 받은 값 뒤 작게 「로봇 쪽 15.4 Hz」 · 칩은 받은 값이 없을 때 로봇 값을 그대로(칩 줄 길이 · 옛 칩 꼴) */
+const Val = ({ r, table = false }: { r: Row; table?: boolean }) => {
+  const v = r.v ?? (table ? null : r.side ?? null);
+  return <>{v == null ? <b className="none">{r.note ?? (r.simNone ? SIM_NONE : '없음')}</b> : <><b>{v}</b>{r.unit && <small>{` ${r.unit}`}</small>}</>}
+    {table && r.idle && <small className="side">{RX_IDLE}</small>}
+    {table && r.side != null && <small className="side">{`로봇 쪽 ${r.side}${r.unit ? ` ${r.unit}` : ''}`}</small>}</>;
+};
+/** 3D 칸 왼쪽 위 칩 줄 · 누르면 표 */
+/** top 이 없으면 감싼 칸의 흐름을 따름(로봇 탭 왼쪽 위 줄 칸 · STOP 줄이 몇 줄이든 그 아래) */
+/** sim = 시뮬 · 데모 로봇(robotKind ≠ real): 시뮬 문턱 · 「시뮬 없음」 */
 export function LiveMetrics({ s, top, robot, sim = false }: { s: St; top?: number; robot?: string; sim?: boolean }) {
-  const [, tick] = useState(0);
+  const [open, setOpen] = useState(readOpen), [, tick] = useState(0);
   const { chips, rest } = metricRows(s, sim, robot ? { cam_fps: rxRate(robot, 'rgb'), lidar_hz: rxRate(robot, 'lidar'), depth_fps: rxRate(robot, 'depth') } : undefined);
   useEffect(() => (robot ? mountMetrics(robot) : undefined), [robot]);
   useEffect(() => { if (!robot) return; const i = setInterval(() => tick((x) => x + 1), 1000); return () => clearInterval(i); }, [robot]);   // 받은 주기는 rt 밖 값이라 1 s 마다 다시 셈   // 이 칸이 붙은 동안만 rt 가 이 로봇의 칸 글을 비교
-  const rows = shownRows([...chips, ...rest]);
-  if (!rows.length) return null;
-  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics aria-label="실시간 정보">
-    <table className="lmx-tab"><tbody>{rows.map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} /></td></tr>)}</tbody></table>
+  return <div className="lmx" style={top == null ? { position: 'static' } : { top: `${top}px` }} data-u4-metrics data-open={open || undefined}>
+    <button type="button" className="lmx-row" aria-expanded={open} aria-label="실시간 정보" title={open ? '실시간 정보 · 누르면 접힘' : '실시간 정보 · 누르면 펼침'} onClick={() => { saveOpen(!open); setOpen(!open); }}>
+      {chips.map((r) => <span key={r.k} className={`lchip${r.tone ? ` ${r.tone}` : ''}`} data-metric={r.k}><span>{r.name}</span>{' '}<Val r={r} /></span>)}
+    </button>
+    {open && <table className="lmx-tab"><tbody>{[...chips, ...rest].map((r) => <tr key={r.k} data-metric-row={r.k} className={r.tone ?? undefined}><th>{r.k === 'rtt' ? '로봇 왕복 지연' : r.k === 'cam_fps' ? '앞 카메라 fps' : r.k === 'lidar_hz' ? 'LiDAR 주기' : r.name}</th><td><Val r={r} table /></td></tr>)}</tbody></table>}
   </div>;
 }

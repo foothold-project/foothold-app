@@ -284,14 +284,17 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     expect(talkBtn().getAttribute('data-voice')).toBe('idle');
   });
 
-  it('서버가 features.voice 를 주지 않으면 단추 없음(PC · 폰) · 주면 보임 (lead 17:51 (가))', async () => {
+  // W100(팀장 11/30 18:59 「조종 전체 화면에서 말하기가 왜 빠졌나」): PC 로봇 탭은 서버 features.voice 가 없어도 단추를 두고(꺼진 꼴) 누르면 까닭 한 줄 · 녹음 · 전송 0
+  it('PC: 서버가 features.voice 를 주지 않아도 말하기 단추는 남음(꺼진 꼴) · 누르면 「이 서버에는 음성 기능이 없습니다」 · 녹음 0 · 주면 켜짐', async () => {
     voiceOn = false; await act(async () => { await api.session(); });
-    readyPc(); expect(talkBtn()).toBeNull(); expect($('[data-a24="wake"]')).toBeNull();
+    readyPc(); expect(talkBtn()).not.toBeNull(); expect(talkBtn().getAttribute('aria-disabled')).toBe('true'); expect($('[data-a24="wake"]')).toBeNull();
+    await pd(); tick(VOICE_MIN_MS + 100); await pu();
+    expect(FakeRec.made).toBe(0); expect(posts).toHaveLength(0); expect(line()).toBe(VOICE_NO_SERVER);
     voiceOn = true; await act(async () => { await api.session(); });
-    expect(talkBtn()).not.toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBeNull();
     expect($('[data-a24="wake"]')).toBeNull();   // 알약은 화면에서 뺌(팀장 00:50)
     feat = false; await act(async () => { await api.session(); });   // 칸이 아예 없는 서버 = false
-    expect(talkBtn()).toBeNull(); expect($('[data-a24="wake"]')).toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBe('true');
   });
 
   it('로그인 답에는 기능 칸이 없어 로그인 뒤 GET /auth/session 의 features.voice 를 읽음 (계약 SessionFeatures · 25846c07)', async () => {
@@ -336,7 +339,7 @@ describe('말하기 (A6 · 로봇 탭)', () => {
     readyPc();
     await speak({ status: 404, body: { error: { code: 'NOT_FOUND', message: VOICE_ROUTE_GONE, detail: {} } } });
     expect(line()).toBe(VOICE_NO_SERVER);
-    expect(talkBtn()).toBeNull();
+    expect(talkBtn().getAttribute('aria-disabled')).toBe('true');   // W100: 단추는 남고 꺼진 꼴
   });
 
   it('로봇을 못 찾은 404 는 그 로봇 일: 서버 글만 보이고 단추는 남음 (Codex A6 2차 P2)', async () => {

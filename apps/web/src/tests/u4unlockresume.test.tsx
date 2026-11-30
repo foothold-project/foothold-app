@@ -465,19 +465,18 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     } finally { css.remove(); }
   });
   const RUNNING = { run: { run_id: 'run1', status: 'MOVING', step: 1, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }, latched: false } as unknown as Partial<ScreenState>;
-  it('[F7-2] PC 로봇 탭 · 내 조종권으로 도는 임무: 「일시정지」 = run.control pause · 「취소」 는 확인 창 뒤 abort · 아니오 = 안 보냄', () => {
+  it('[F7-2 → W100] PC 로봇 탭 · 내 조종권으로 도는 임무: 일시정지 단추 없음 · 「취소」 는 확인 창 뒤 abort · 아니오 = 안 보냄', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
-    click($('[data-u4-run-pause]')!); tick(50);
-    expect(w.of('run.control').map((m) => [m.op, m.run_id])).toEqual([['pause', 'run1']]);
+    expect($('[data-u4-run-pause]')).toBeNull();   // 팀장 11/30 18:59: 조종을 잡으면 임무는 이미 멈춤
     click($('[data-u4-run-abort]')!);
     expect($('[data-u4-run-confirm]')!.textContent).toContain('임무를 취소할까요?');
-    expect(w.of('run.control').length).toBe(1);
+    expect(w.of('run.control').length).toBe(0);
     click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '아니오')!);
-    expect($('[data-u4-run-confirm]')).toBeNull(); expect(w.of('run.control').length).toBe(1);
+    expect($('[data-u4-run-confirm]')).toBeNull(); expect(w.of('run.control').length).toBe(0);
     click($('[data-u4-run-abort]')!);
     click([...$('[data-u4-run-confirm]')!.querySelectorAll('button')].find((b) => b.textContent === '취소 확정')!); tick(50);
-    expect(w.of('run.control').map((m) => m.op)).toEqual(['pause', 'abort']);
+    expect(w.of('run.control').map((m) => m.op)).toEqual(['abort']);
   });
   // GATE 9ed385b9 X01: 영어에서 취소 확인 묶음의 aria-label 이 「임무 취소 확인」 으로 남던 것
   it('영어: 임무 취소 확인 묶음 = 글 · 단추 · aria-label 모두 한글 없음', async () => {
@@ -493,15 +492,12 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(g.textContent).not.toMatch(/[가-힣]/);
     } finally { act(() => setLang('ko')); off(); }
   });
-  it('[58] 취소 확인 줄이 떠도 「일시정지」 가 보이고 눌림 · 확인 중인 임무 카드는 위로 · 「헤이」 알약 없음', () => {
+  it('[58 → W100] 취소 확인 줄은 임무 카드 안 · 일시정지 없음 · 확인 중인 임무 카드는 위로 · 「헤이」 알약 없음', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', RUNNING); });
     click($('[data-u4-run-abort]')!);
     const card = $('[data-u4-run-confirm]')!.closest('[data-u4-job]')!;
-    const pause = card.querySelector<HTMLButtonElement>('[data-u4-run-pause]')!;
-    expect(pause).not.toBeNull(); expect(pause.disabled).toBe(false);
-    click(pause); tick(50);
-    expect(w.of('run.control').map((m) => m.op)).toEqual(['pause']);
+    expect(card).not.toBeNull(); expect(card.querySelector('[data-u4-run-pause]')).toBeNull();
     // 1440 실측(W1 00:34:09): 일시정지를 가리던 「헤이 K-01」 알약은 팀장 00:50 결정으로 뺌 → 화면에 알약 없음 · css 에 알약 자리 규칙 없음 · 확인 중 카드는 위로(z 5)
     expect($('[data-a24="wake"]')).toBeNull();
     const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -518,9 +514,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { root?.unmount(); }); root = null; box.remove();
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); push('r7', RUNNING); });
-    expect($('[data-u4-run-abort]')).toBeNull();
-    click($('[data-u4-run-pause]')!); tick(50);
-    const q = w.of('run.control'); expect(q.map((m) => m.op)).toEqual(['pause']); expect(q[0].lease_id).toBeUndefined();
+    expect($('[data-u4-run-abort]')).toBeNull(); expect($('[data-u4-run-pause]')).toBeNull();   // W100: 예약 임무도 일시정지 단추 없음(조종 시작이 멈춤)
   });
   // 재검토 A (15eb125d 「재개」 조건 · R3 · R5 · R6b) · B (15 초 시한 · R6)
   const empty = () => act(() => { w.recv(lease('r7', { id: null, name: '', type: 'RUN' })); w.recv(lease('r7', null)); push('r7', PAUSED); });
@@ -536,7 +530,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     act(() => { push('r7', PAUSED); });
     act(() => { w.recv(lease('r7', { id: 'u-kim', name: '김OO' })); });
     expect($('[data-u4-take-resume]')).toBeNull(); expect(resume()).toBeNull();
-    expect(how()).toBe('정지 잠금 · 내 담당 로봇 · «조종 시작» 으로 조종권을 되찾으면 풀 수 있습니다');   // 담당자는 되찾는 길 먼저(Codex P3)
+    expect(how()).toBe('정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다');   // 담당자는 되찾는 길 먼저(Codex P3) · W100 꺾쇠 없앰
   });
   it('조종권 없음 · 정지 확인 전 → 한 줄도 없음', () => {
     mount('u-park'); serve('r7');
@@ -547,7 +541,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     const u = USERS.find((x) => x.id === 'u-park')!, c = { user: u } as never, r = ON.find((x) => x.id === 'r7')!;
     const lines = [...(['request', 'cancel', 'recall'] as const).map((a) => lockHow(c, { ...r, id: `x-${a}`, leaseActions: a } as never, null, true)),
       lockHow(c, r, { type: 'USER', id: 'u-kim', name: 'Kim' }, true), lockHow(c, { ...r, owner: 'u-lee' }, { type: 'USER', id: 'u-kim', name: 'Kim' }, true), lockHow(c, { ...r, owner: 'u-lee' }, { type: 'USER', id: 'u-kim', name: '' }, true), lockHow(c, r, { type: 'RUN', id: null, name: '' }, true), lockHow(c, r, null, true),
-      lockHow(c, { ...r, owner: 'u-lee' }, null, false), '임무 이어 가기', '이어 가기 보내는 중…',   // 옛: '임무 재개' · '재개 보내는 중…'(lead 13:40)
+      lockHow(c, { ...r, owner: 'u-lee' }, null, false), '임무 이어 가기',   // 옛: '임무 재개' · '재개 보내는 중…'(lead 13:40) · W100: 재생 그림 단추라 보내는 중 글 없음
       '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다', '정지 잠금 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기', '정지 잠금 · 출력 확인 못 함', '정지 잠금 · 속도 확인 못 함', '정지 잠금 · 정지 적용 확인 못 함', '정지 잠금 · 정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기', '정지 적용 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기', '정지 요청 접수 · 로봇 정지 확인 대기', '속도 확인 못 함', '정지됨 · 한 번 더 누르면 엎드려 힘을 뺍니다 · 잠금을 풀면 임무를 이어 갈 수 있습니다'];
     expect(new Set(lines).size).toBe(lines.length);
     for (const t of lines) expect([t, en(t)]).toEqual([t, expect.stringMatching(/^[^가-힣]+$/)]);
@@ -561,11 +555,11 @@ describe('[52] 멈춘 임무 단추 · 겹침 없음 · 조종권 없이도 할 
   it('[52-1] 내 조종권 · 멈춘 임무(풀림): 재개 · 복귀는 한 칸(.vgos) 안 각자 자리 · css 에 두 단추가 같은 절대 자리를 갖지 않음', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(lease('r7', PARK, 'L-mine')); push('r7', { ...PAUSED, latched: false } as Partial<ScreenState>); }); tick(300);   // 0 명령이 나간 뒤(조종 중 접힘이 풀림)
-    const r = $('[data-u4-resume]')!, b = $('[data-u4-return]')!;
-    // W95(팀장 11/30 17:24 7): 「임무 이어 가기」 도 같은 .vgos 칸 맨 위(임무 취소 바로 위) · 각자 자리
-    expect(r.parentElement!.hasAttribute('data-u4-vgos')).toBe(true);
+    const r = $('[data-u4-resume]')!, b = $('[data-u4-abort]')!;
+    // W100(팀장 18:59): 이어 하기 = 임무 카드 흐름 줄(이전 · 재생 · 다음) 가운데 · 임무 단추 자리는 「임무 취소」 하나 · 충전 자리로는 조종 끝내기 창
+    expect(r.parentElement!.hasAttribute('data-u4-flow')).toBe(true);
     expect(b.parentElement!.hasAttribute('data-u4-vgos')).toBe(true);
-    expect(r.parentElement!.firstElementChild).toBe(r);
+    expect($('[data-u4-return]')).toBeNull();
     expect([ABS(r), ABS(b)]).toEqual(['', '']);
     const rule = /\.u4 \.vgo\.resume\{([^}]*)\}/.exec(u4css)![1];
     expect(rule).not.toMatch(/position:absolute/);
@@ -605,8 +599,8 @@ describe('[52] 멈춘 임무 단추 · 겹침 없음 · 조종권 없이도 할 
     mount('u-park'); serve('r7');
     free();
     click(begin()); tick(50); tick(300);
-    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((b) => b.textContent)).toEqual([RUN_RESUME, RUN_ABORT, returnText({ chargePose: null })]);   // W95 팀장 17:24 7: 이어 가기 맨 위 · 취소 바로 위
-    expect(resume()!.textContent).toBe(RUN_RESUME);
+    expect([...box.querySelectorAll('[data-u4-vgos] button')].map((b) => b.textContent)).toEqual([RUN_ABORT]);   // W100: 이어 하기는 카드 재생 · 복귀는 조종 끝내기 창
+    expect(resume()!.getAttribute('aria-label')).toBe(RUN_RESUME); expect(returnText({ chargePose: null })).toBe('충전 자리로 복귀');
     expect(w.of('run.control').length).toBe(0);
     click(resume()!); tick(50);
     expect(w.of('run.control').map((m) => m.op)).toEqual(['resume']);

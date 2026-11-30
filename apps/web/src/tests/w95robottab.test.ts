@@ -46,7 +46,7 @@ describe('9 · GUARD 4 큰 보기 3D 시점 돌리기', () => {
     expect(rear).toContain('orbitBack(user.current, dt)');
     expect(rear).not.toContain("addEventListener('pointerup'");   // 놓을 때 저절로 돌아가지 않음
     expect(rear).toContain('hold: held.current, bake');
-    expect(rear).toContain('data-u4-rear-back onClick');
+    expect(rear).toContain('data-u4-rear-back data-u4-side');   // W100: 「뒤 2 m」 대신 앞 · 뒤 한 단추(누르면 그 쪽으로 날아감 · orbitBack)
     expect(tilesrc).toContain('orbitCam({ cam: this.cam.position.clone(), look: new THREE.Vector3(0, ty, 0) }, orb)');
   });
   it('돌린 뒤 로봇이 돌아도 땅에서 본 시점 각도는 그대로(heldAz) · 로봇 자리만 따라감', () => {

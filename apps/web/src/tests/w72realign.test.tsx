@@ -12,6 +12,7 @@ import { simTune } from '../phone';
 import { api, tellMapApproved } from '../api';
 import { ALIGN_REPICK, ALIGN_STALE } from '../screens/u4/align';
 import { EN } from '../lang.en';
+import { ALIGN_FIRST } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
@@ -70,35 +71,35 @@ describe('W72 새 판 승인 → 맞춤 다시 읽기 → 「지도 판이 바�
     apis(); mount(); serve('r7');
     act(() => { push('r7', { location: ON_V1({ confidence: 0.9 }) } as never); }); await flush();
     expect(get).toHaveBeenCalled();   // 맞춤이 붙으면 맞춤을 기억해 둠
-    expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
+    expect(text($('[data-u4-loc]'))).toBe('다시 맞추기');   // W100: 맞춘 뒤 = 단추 하나 「다시 맞추기」
     get.mockResolvedValue(null); sites.mockResolvedValue(TREE('v3'));   // 서버: 새 판 v3 승인 · 맞춤 지움
     const n = get.mock.calls.length;
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush(); await flush();
     expect(get.mock.calls.length).toBeGreaterThan(n);   // floor 가 사라지면 다시 읽음
-    expect(text($('[data-u4-loc]'))).toBe(ALIGN_STALE); expect(ALIGN_STALE).toBe('지도 판이 바뀌었습니다. 위치를 다시 맞추세요');
+    expect(openBtn()!.title).toBe(ALIGN_STALE); expect(ALIGN_STALE).toBe('지도 판이 바뀌었습니다. 위치를 다시 맞추세요');   // W100: 판 바뀜 까닭은 단추 뜻(title)
     expect(openBtn()!.dataset.u4AlignOpen).toBe('again'); expect(text(openBtn())).toBe('다시 맞추기');
     click(openBtn()!); await flush(); await flush();
     expect($('[data-u4-align]')).not.toBeNull();   // 「다시 맞추기」 = 맞추기 칸
     act(() => { push('r7', { location: ON_V1({ map_version_id: 'v1' }) } as never); }); await flush();
-    expect(text($('[data-u4-loc]'))).not.toBe(ALIGN_STALE);
+    expect(openBtn()?.title ?? '').not.toBe(ALIGN_STALE);   // 맞추기 칸이 열린 동안은 단추가 숨음
   });
   it('이 앱에서 승인(tellMapApproved) = 맞춤 다시 읽음 · GET 이 맞춤을 주면(Point-LIO 끊김처럼 에이전트가 스스로 풂) 판 바뀜 아님 = 「지도 위치 맞추기 전」', async () => {
     apis(); mount(); serve('r7');
     act(() => { push('r7', { location: ON_V1() } as never); }); await flush();
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush(); await flush();
-    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');   // GET 은 아직 HAVE
+    expect(text($('[data-u4-loc]'))).toBe(ALIGN_FIRST);   // GET 은 아직 HAVE · W100: 「지도 위치 맞추기 전」 글 대신 단추 하나
     get.mockResolvedValue(null); sites.mockResolvedValue(TREE('v3'));
     const n = get.mock.calls.length;
     act(() => { tellMapApproved(); }); await flush(); await flush();
     expect(get.mock.calls.length).toBe(n + 1);
-    expect(text($('[data-u4-loc]'))).toBe(ALIGN_STALE);
+    expect(text($('[data-u4-loc]'))).toBe('다시 맞추기'); expect(openBtn()!.title).toBe(ALIGN_STALE);
   });
   it('GET null 이어도 그 층 승인 판이 기억한 판 그대로면(남이 맞춤 풀기) 판 바뀜 아님', async () => {
     apis(); mount(); serve('r7');
     act(() => { push('r7', { location: ON_V1() } as never); }); await flush();
     get.mockResolvedValue(null);
     act(() => { push('r7', { location: NOFLOOR } as never); }); await flush(); await flush();
-    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');
+    expect(text($('[data-u4-loc]'))).toBe(ALIGN_FIRST); expect(openBtn()!.title).toBe('');
   });
   it('api: 승인 · 승인 판 저장 · 되돌리기 · 3D 지도 올리기 성공 = 알림', async () => {
     const seen = vi.fn(), { onMapApproved } = await import('../api');
@@ -117,9 +118,9 @@ describe('W72 맞춤 약함: confidence 0 = 0.5 미만과 같게', () => {
     apis(); mount(); serve('r7');
     act(() => { push('r7', { location: ON_V1({ confidence: 0 }) } as never); }); await flush();
     expect(text($('[data-u4-align-weak]'))).toBe('맞춤 약함');
-    expect(text(openBtn())).toBe(ALIGN_REPICK); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');
+    expect($('[data-u4-align-weak]')).toBe(openBtn()); expect(openBtn()!.dataset.u4AlignOpen).toBe('again');   // W100: 약함 = 단추 하나의 글(「다시 찍기」 따로 없음)
     act(() => { push('r7', { location: ON_V1({ confidence: null }) } as never); }); await flush();
-    expect($('[data-u4-align-weak]')).toBeNull(); expect(text(openBtn())).toBe('위치 추정 켜짐');   // W98: 맞춤이 좋으면 위치 표지가 단추
+    expect($('[data-u4-align-weak]')).toBeNull(); expect(text(openBtn())).toBe('다시 맞추기');
     act(() => { push('r7', { location: ON_V1({ confidence: 0 }) } as never); }); await flush();
     click(openBtn()!); await flush(); await flush();
     expect($('[data-u4-align]')).not.toBeNull();
