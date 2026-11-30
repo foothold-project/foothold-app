@@ -696,3 +696,35 @@ def test_factory_app_sport_requested_from_classic_is_not_blocked():
     assert chip(session) == 'classic'
     measured(0, error_code=0)
     assert chip(session) == 'sport'
+
+
+# ---- 칩 넷 (classic · sport · start · ame2, lead 23:29 · mai 00:01): 저수준 정책이 AME2 면 start 가 아니라 ame2 ----
+# 어느 정책인지는 실행기 상태 응답 (runner_link status) 의 policy 칸. 칸이 없는 옛 실행기는 START 하나뿐이라 start.
+
+def test_start_chip_tells_ame2_apart_from_start(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy'); sink.drain()
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start'])
+    sink.drain(); runner.serve(phase='policy', policy='start'); sink.drain()
+    assert session._state()['gait'] == dict(gait='start', available=['classic', 'sport', 'start'])
+    sink.drain(); runner.serve(phase='policy', policy='ame2'); sink.drain()
+    assert session._state()['gait'] == dict(gait='ame2', available=['classic', 'sport', 'ame2'])
+    from foothold_agent.link.metrics import live_metrics, Rates
+    assert live_metrics(session._state(), Rates())['gait_mode'] == 'ame2'
+    # AME2 중 'start' 를 이미 그 모드라고 하지 않는다 (AME2 -> START 넘김 키는 없다), 'ame2' 는 이미 그 모드
+    gait(frame, 'start', request_id='s')
+    assert result(sink) == ('REJECTED', 'GAIT_UNSUPPORTED')
+    gait(frame, 'ame2', request_id='a')
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    assert not runner.keys
+    sink.drain(); runner.serve(phase='damping', policy='ame2'); sink.drain()
+    assert session._state()['gait']['gait'] is None   # 정책 밖 (엎드림): 어느 칩도 아니다
+
+
+def test_runner_status_rejects_unknown_policy_name(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, session, _, _, _) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='policy', policy='ame2'); sink.drain()
+    assert session._state()['gait']['gait'] == 'ame2'
+    sink.drain(); runner.serve(phase='policy', policy='walk_fast'); sink.drain()
+    # 모르는 정책 이름이 든 응답은 통째로 버린다: start 로 짓지도, 지난 ame2 를 덮지도 않는다
+    assert session._state()['gait']['gait'] == 'ame2'

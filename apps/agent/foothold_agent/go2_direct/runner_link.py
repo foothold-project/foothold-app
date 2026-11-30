@@ -22,6 +22,8 @@ RESULTS = frozenset({'STARTED', 'IGNORED', 'ACCEPTED'})
 PHASES = frozenset({'high', 'acquiring', 'standing_up', 'policy', 'sitting', 'dog_sitting', 'moving',
                     'damping', 'returning', 'recovering', 'unknown'})
 REASONS = frozenset({'phase', 'remote', 'busy', 'not_stopped', 'stopped', 'stale'})
+# 정책 중 어느 저수준 정책인지 (칩 start · ame2, lead 11/30 23:29). 칸이 없으면 옛 실행기 = START 하나뿐 (None).
+POLICIES = frozenset({'start', 'ame2'})
 TOKEN_FILE = '/tmp/foothold-start-app.token'   # runner_cpp app_input.hpp app_token_path
 
 
@@ -122,9 +124,10 @@ class RunnerLink:
             msg = json.loads(raw)
             seq, result, phase, remote = msg['seq'], msg['result'], msg['phase'], msg['remote']
             stopped = msg['stopped']
-            reason, request_id = msg.get('reason'), msg.get('request_id')
+            reason, request_id, policy = msg.get('reason'), msg.get('request_id'), msg.get('policy')
             if (type(seq) is not int or result not in RESULTS or phase not in PHASES or type(remote) is not bool
-                    or type(stopped) is not bool or (reason is not None and reason not in REASONS)):
+                    or type(stopped) is not bool or (reason is not None and reason not in REASONS)
+                    or (policy is not None and policy not in POLICIES)):
                 return
         except (ValueError, TypeError, KeyError):
             return
@@ -132,7 +135,8 @@ class RunnerLink:
             if seq > self._seq:
                 return   # 보낸 적 없는 번호
             if self._status is None or seq > self._status['seq']:   # 늦게 온 옛 응답이 새 잠금 상태를 덮지 않게
-                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now())
+                self._status = dict(phase=phase, remote=remote, stopped=stopped, seq=seq, received=self.now(),
+                                    policy=policy)
             if request_id is not None and self._sent.get(seq) == request_id:
                 del self._sent[seq]
                 self._acks.append(dict(request_id=request_id, result=result, reason=reason, phase=phase, stopped=stopped))

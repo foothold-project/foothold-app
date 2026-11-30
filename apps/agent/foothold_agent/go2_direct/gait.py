@@ -17,13 +17,15 @@
       표시 파일이 사라지고 순정 SportModeState 로 확인되면 SUCCEEDED · OK (mai 11/30 23:45, 표시 파일만으로는 아님:
       실행기는 앉힌 채 순정으로 돌려줄 때 지운다). classic 은 error_code 2010 이고 서 있음, sport 는 2010 이 아니고
       걸을 수 있음 (feedback walkable). 20 초 안에 확인이 안 되면 GAIT_TIMEOUT.
-    start -> 정책 중이면 그대로 SUCCEEDED · OK.
+    start -> START 정책 중이면 그대로 SUCCEEDED · OK. AME2 정책 중이면 GAIT_UNSUPPORTED (AME2 -> START 키 없음).
+    ame2 -> AME2 정책 중이면 그대로 SUCCEEDED · OK (그 밖은 아래 GAIT_NOT_READY).
   ame2 -> GAIT_NOT_READY (student ONNX 받기 전).
 
 걸음 칩 (state().gait, 서버로는 metrics.gait_mode): Go2 X 1.1.15 SportModeState 의 mode · gait_type 은 늘 0 이고
 하위 모드를 가르는 값은 error_code 하나 (11/30 trace 조사). 2010 = 순정 Classic (리모컨 START+RIGHT · 실행기 넘김 직후
 100 -> 2010, LEFT · RIGHT 로 100 복귀). 재부팅 · 실행기 재가동 뒤 순정 기본은 늘 Sports (팀장 실측 11/30 23:50).
-  START 정책 중 'start' · 순정 2010 'classic' · 순정 그 밖의 값 'sport' · 신선한 SportModeState 가 없으면 None.
+  저수준 정책 중 'start' 또는 'ame2' (실행기 상태 응답의 policy 칸, 칸이 없는 옛 실행기는 'start') ·
+  순정 2010 'classic' · 순정 그 밖의 값 'sport' · 신선한 SportModeState 가 없으면 None.
 """
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
@@ -63,8 +65,9 @@ class Gait:
         with s._lock:
             if self.pending is not None:
                 self.refresh()
+            running = self._running_policy() if start_active() else None
             code = ('GAIT_LATCHED' if latched or s.latched else
-                    'GAIT_NOT_READY' if gait == 'ame2' else
+                    'GAIT_NOT_READY' if gait == 'ame2' and running != 'ame2' else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
                     'GAIT_BUSY' if self.pending is not None else
                     'GAIT_MOVING' if moving else None)
@@ -89,12 +92,11 @@ class Gait:
                     self.refresh()
                     return queued
             elif code is None:
-                status = s.runner.status() if s.runner is not None else None
-                if gait == 'start':
-                    if status is not None and status['phase'] == 'policy':
-                        self._report(request_id, gait, 'SUCCEEDED', 'OK')
-                        return False
-                    code = 'GAIT_UNSUPPORTED' if s.runner is None else 'GAIT_BUSY'
+                if gait == running:
+                    self._report(request_id, gait, 'SUCCEEDED', 'OK')
+                    return False
+                if gait in ('start', 'ame2'):
+                    code = ('GAIT_UNSUPPORTED' if s.runner is None or running is not None else 'GAIT_BUSY')
                 elif s.runner is None:
                     code = 'GAIT_UNSUPPORTED'
                 elif s.actions.busy or s._posture is not None:
@@ -207,6 +209,14 @@ class Gait:
             return state == CLASSIC_STATE and sample.get('state') == 'STANDING'
         return type(state) is int and state != CLASSIC_STATE and sample.get('walkable', False)
 
+    def _running_policy(self):
+        """실행기가 정책을 돌리는 중이면 'start' · 'ame2', 아니면 None (실행기 상태 0.2 초 안)."""
+        s = self.sink
+        status = s.runner.status() if s.runner is not None else None
+        if status is None or status['phase'] != 'policy':
+            return None
+        return status.get('policy') or 'start'
+
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
         from .sink import start_active
@@ -215,6 +225,6 @@ class Gait:
             state = s._posture_sample().get('motion_state')   # 신선한 SportModeState 의 error_code, 없으면 None
             gait = None if type(state) is not int else 'classic' if state == CLASSIC_STATE else 'sport'
             return dict(gait=gait, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
-        status = s.runner.status() if s.runner is not None else None
-        return dict(gait='start' if status is not None and status['phase'] == 'policy' else None,
-                    available=['classic', 'sport', 'start'] if s.runner is not None else [])
+        running = self._running_policy()
+        return dict(gait=running,
+                    available=['classic', 'sport', running or 'start'] if s.runner is not None else [])
