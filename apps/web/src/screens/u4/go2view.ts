@@ -146,7 +146,7 @@ type Orbit = { target: THREE.Vector3; enablePan: boolean; enableDamping: boolean
   minPolarAngle: number; maxPolarAngle: number; enabled: boolean; update(): unknown };
 export function startOrbit<O extends Orbit>(Ctor: new (c: THREE.PerspectiveCamera, el: HTMLElement) => O, cam: THREE.PerspectiveCamera, el: HTMLElement, posed: boolean): O {
   const p0 = cam.position.clone(), q0 = cam.quaternion.clone();   // 만들기만 해도 update() 하는 판(three r16x)이 있어 먼저 잡아 둠
-  const o = new Ctor(cam, el); o.target.set(0, 0.17, 0);
+  const o = new Ctor(cam, el); o.target.set(0, CHASE.look, 0);   // 자세 있을 때 보는 곳과 같은 높이(W61 · 로봇마다 같은 자리 · 크기)
   o.enablePan = false; o.enableDamping = true; o.dampingFactor = 0.08;
   o.minDistance = 0.7; o.maxDistance = 2.6; o.minPolarAngle = 0.15; o.maxPolarAngle = 1.45;
   if (posed) { o.enabled = false; cam.position.copy(p0); cam.quaternion.copy(q0); } else o.update();
@@ -164,8 +164,10 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   r.outputColorSpace = THREE.SRGBColorSpace; r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(30, w / h, 0.05, 50);
-  const yaw = opt.yaw ?? 0.0, dist = opt.dist ?? 1.3;
-  cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); cam.lookAt(0, 0.17, 0);
+  // 처음 무대(지도 자세 없음) 카메라 = 자세를 따라갈 때(stageCam front)와 같은 거리 · 높이 · 보는 곳(팀장 11/30 12:1x: 지도 자세가 없던 Go2 X 만 1.3 m 에서 크게 보였음 · W61)
+  const yaw = opt.yaw ?? 0.0, dist = opt.dist ?? CHASE.back;
+  const home = () => { cam.position.set(Math.sin(yaw) * dist, CHASE.height, Math.cos(yaw) * dist); cam.lookAt(0, CHASE.look, 0); };
+  home();
 
   const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x0c0f14, 0.9); scene.add(hemi);
   const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.2, 2, 1.6); scene.add(key);
@@ -312,7 +314,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     } else {
       if (seen) {   // 위치를 잃으면 처음 무대로(로봇 가운데 · 끌어 돌리기)
         seen = false; body.position.set(0, 0, 0); body.rotation.y = 0; grid.position.set(0, 0, 0); gpos = { x: 0, z: 0, th: 0 };
-        cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); cam.lookAt(0, 0.17, 0); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
+        home(); if (ctl) (ctl as { enabled?: boolean }).enabled = true;
       }
       if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
     }
