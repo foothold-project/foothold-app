@@ -38,9 +38,11 @@ LATCH_REASONS = {
                           'scheduled_run run_paused admin_takeover '
                           # 조종기(핸드셋) 우선: 리모컨이 잡으면 앱 조종권이 끝난다 (1bcba0b6 · 28c5a241)
                           'remote_takeover'),
+    # 로봇 (시뮬) 이 스스로 STOP · 시뮬 새 판: 사람 정지도 「기타」 도 아니다 (12/01 · 8830 23:29 K-03 · K-06 · K-08)
+    **_names('ROBOT_STOP', 'robot_stop episode_changed'),
     **_names('OTHER', 'unknown other_stop lock_transition shutdown generation_exhausted '
-                      'action_requested posture_requested command_outside_table robot_stop '
-                      'episode_changed reset_requested reset_finished sim_busy input_invalid '
+                      'action_requested posture_requested command_outside_table '
+                      'reset_requested reset_finished sim_busy input_invalid '
                       'input_deadman audit_unavailable archive_blocked drive_command_rejected '
                       'drive_frame_invalid drive_settings_changed'),
 }

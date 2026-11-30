@@ -142,7 +142,7 @@ export const EN: Record<string, string> = {
   '오류': 'Error', '사람 조종': 'Manual', '확인 안 됨': 'Unconfirmed', '상태 확인 중': 'Checking status', '상태 모름': 'Status unknown', '끊김': 'Lost', '배터리 낮음': 'Low battery',
   '담당 없음': 'No owner', '알 수 없음': 'Unknown', '운영 관리자': 'Operator', '최고 관절 온도': 'Hottest joint', '마지막 화면': 'Last frame',
   '카메라 신호 없음': 'No camera signal', '라이다 신호 없음': 'No LiDAR signal', '뎁스 카메라 신호 없음': 'No depth signal', '로봇 상태를 확인하는 중입니다': 'Checking robot status',
-  '기동 잠금': 'Boot latch', '사람 정지': 'Stopped by a person', '장치 고장': 'Device fault', '권한 확인 늦음': 'Permission check late', '조종권 끝남': 'Control ended', '기타': 'Other', '까닭 미상': 'Reason unknown',
+  '기동 잠금': 'Boot latch', '사람 정지': 'Stopped by a person', '장치 고장': 'Device fault', '권한 확인 늦음': 'Permission check late', '조종권 끝남': 'Control ended', '로봇 스스로 정지': 'Robot stopped itself', '기타': 'Other', '까닭 미상': 'Reason unknown',
   '선택한 로봇 강조': 'Selected robot highlighted', '작은 지도 · 두 번 누르면 지도 보기': 'Mini map · double-click for map',
   '진행 중인 임무가 없습니다': 'No mission running', '위치': 'Location', '위치 없음': 'No location', '로봇 탭에서 열기': 'Open in Robots', '가짜 로봇은 열 수 없습니다': 'Test robots cannot be opened',
   '두 번 누르면 로봇 탭에서 열립니다. 한 번 더 누르면 고르기를 풉니다.': 'Double-click to open in Robots. Click again to deselect.',
@@ -1269,7 +1269,7 @@ const en0 = (t: string) => EN[t.trim()] ?? t;
 const LV: Record<string, string> = { 위험: 'Danger', 경고: 'Warning', 주의: 'Caution' };
 const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른쪽 앞다리': 'Front-right', '왼쪽 뒷다리': 'Rear-left', '오른쪽 뒷다리': 'Rear-right', '앞 왼': 'Front-left', '앞 오른': 'Front-right', '뒤 왼': 'Rear-left', '뒤 오른': 'Rear-right' };
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
-const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
+const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', '로봇 스스로 정지': 'robot stopped itself', 기타: 'other', '까닭 미상': 'reason unknown' };
 const PART: Record<string, string> = { 고관절: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
 /** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
 const joint = (s: string) => { const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };

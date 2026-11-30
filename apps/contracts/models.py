@@ -38,7 +38,8 @@ SafetyReason = Literal['OUTPUT_STALLED', 'NEED_NEUTRAL']
 # Why the current STOP latch was first set, folded by the server from the agent's
 # lock cause name (AgentState.latch_cause). Display only: no lock or unlock
 # decision reads it. null: not latched, not reported (old agent) or stale state.
-LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY', 'LEASE_END', 'OTHER']
+# ROBOT_STOP (12/01): the robot (or sim) reported its own STOP or a new sim episode, not a person.
+LatchReason = Literal['BOOT', 'USER_STOP', 'FALL', 'LINK_LOST', 'DEVICE_FAULT', 'POLICY', 'LEASE_END', 'ROBOT_STOP', 'OTHER']
 # Agent-local field approval gate. CLOSED: a STOP is not forwarded to the robot,
 # so latched with zero applied does not mean a stop was output. null: no gate or unknown.
 FieldGate = Literal['OPEN', 'CLOSED']
