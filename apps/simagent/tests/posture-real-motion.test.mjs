@@ -7,11 +7,13 @@
 //     악수 pitch 최소 -0.34
 // 허용 폭은 이 시험이 정한 값이다 (실측 아님): 관절 0.15 rad, pitch 0.08 rad, 높이 0.03 m.
 // 뒤 종아리만 MuJoCo 모델 한계 (go2.xml knee range -2.7227) 때문에 0.12 rad.
-// 하트 · 인사는 실기에서 뒷발로 서는 몸짓 (pitch -1.35) 이라 이 모델이 열린 고리로 따라 하지 못해 앉은 자세로 바꾼 것 (stock-keyframes.mjs 주석). 여기서 재지 않는다.
+// 하트 · 인사는 실기에서 뒷발로 서는 몸짓 (pitch -1.34 · -1.36) 이다. 11/30 기록 키프레임 + 실측 토크로 재생해 보니 이 모델은
+// 뒷발로 서지 못하고 넘어졌다 (K08-MOTION-1130.md 8 절). 앉은 자세 대역 그대로라 여기서 재지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createPosture } from '../posture.mjs';
-import { STOCK_KEYFRAMES } from '../stock-keyframes.mjs';
+import { STOCK_KEYFRAMES, STOCK_TAU } from '../stock-keyframes.mjs';
 
 const skip = process.env.FH_SIM_SRC ? false : 'FH_SIM_SRC 없음';
 const JOINT_TOL = 0.15, PITCH_TOL = 0.08, HEIGHT_TOL = 0.03;
@@ -68,4 +70,31 @@ test('악수: 관절은 기록 ±0.15 rad · pitch 최소 -0.34 ±0.08', { skip,
   assert.ok(joint.err <= JOINT_TOL, `관절 ${JSON.stringify(joint)}`);
   const low = Math.min(...trace.map((s) => s.pitch));
   assert.ok(Math.abs(low - -0.34) <= PITCH_TOL, `pitch ${low}`);
+});
+
+// 실기 기록 (moves_dog_sit.hpp) 의 행: { q, tau } (policy 순서). 시뮬 키프레임 · 토크가 그 행에서 왔는지 물리 없이 본다.
+function recorded(names) {
+  const hpp = readFileSync(new URL('../../agent/runner_cpp/include/foothold/moves_dog_sit.hpp', import.meta.url), 'utf8');
+  const rows = [];
+  for (const name of names) {
+    const body = hpp.split(`> ${name}{{`)[1].split('\n}};')[0];
+    for (const m of body.matchAll(/\{([-\d.]+)f, \{\{(.*?)\}\}, \{\{(.*?)\}\}, \{\{(.*?)\}\}\}/g)) {
+      const nums = (x) => x.split(',').map((v) => parseFloat(v));
+      rows.push({ q: nums(m[2]), tau: nums(m[4]) });
+    }
+  }
+  return rows;
+}
+const SOURCES = { Sit: ['dog_sit_down', 'dog_rise'], Stretch: ['stretch_body'], Hello: ['shake_body'] };
+
+test('키프레임 · 토크는 실기 기록 행 그대로 (앉기 · 기지개 · 악수)', () => {
+  for (const [name, sources] of Object.entries(SOURCES)) {
+    const rec = recorded(sources), rows = STOCK_KEYFRAMES[name], tau = STOCK_TAU[name];
+    assert.ok(Array.isArray(tau) && tau.length === rows.length, `${name}: 토크 행 ${tau?.length} · 키프레임 행 ${rows.length}`);
+    rows.forEach(([t, ...q], r) => {
+      const hit = rec.find((x) => x.q.every((v, k) => Math.abs(v - q[k]) < 6e-5));
+      assert.ok(hit, `${name} ${t} s: 기록에 없는 관절 행`);
+      hit.tau.forEach((v, k) => assert.ok(Math.abs(v - tau[r][k]) <= 0.051, `${name} ${t} s 관절 ${k}: 토크 ${tau[r][k]} · 기록 ${v}`));
+    });
+  }
 });
