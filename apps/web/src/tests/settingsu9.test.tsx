@@ -166,7 +166,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(13);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)
     } finally { setStage(null); }
   });
 });
@@ -235,7 +235,8 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(pane('현장 네트워크 목록').querySelectorAll('.rw')).toHaveLength(0);
     expect(pane('서버').textContent).toContain(location.host);
     expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
-    expect(pane('현장 확인').textContent).toContain('현재 설정에서 지원하지 않습니다');
+    expect(box.querySelector('[aria-label="현장 확인"]')).toBeNull();   // 기능 없는 칸은 보이지 않음(R-06)
+    expect(box.textContent).not.toContain('현재 설정에서 지원하지 않습니다');
     await click(pane('서버').querySelector('button')!);
     expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
     expect(pane('끊겼을 때').textContent).not.toContain('핫스팟으로 바꾸기');
@@ -301,8 +302,20 @@ describe('시안 그림이 없는 묶음', () => {
     expect(pane('시뮬 값').querySelector('[aria-label="시뮬 속도 상한"]')).not.toBeNull();
     expect(box.querySelector('[role="tablist"]:not(.nav)')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
-    serve({}); await open(ADMIN, 'system');
-    expect(box.querySelector('.u9-legacy')).not.toBeNull();
+    serve({ 'GET /robot-installer/info': { status: 200, body: { items: [
+      { platform: 'linux', available: true, version: '0.4.2', size: 12 * 1048576, sha256: 'a'.repeat(64), built_at: '2026-11-29T10:00:00Z', commit: 'abc', filename: 'fh-robot.deb' },
+      { platform: 'windows', available: false, reason: 'not_supported_yet' }] } } });
+    await open(ADMIN, 'system');
+    expect(box.querySelector('.u9-legacy')).toBeNull();   // 「서버 값이 아직 없습니다」 빈 칸 대신 실제 값(팀장 11/29 05:24)
+    const sys = $('[data-u9-system]');
+    expect(sys.querySelector('[data-os="linux"]')!.textContent).toContain('판 0.4.2');
+    expect(sys.querySelector('[data-os="linux"]')!.textContent).toContain('12.0 MB');
+    expect(sys.querySelector<HTMLAnchorElement>('[data-os="linux"] a[download]')!.getAttribute('href')).toBe('/api/v1/robot-installer/linux');
+    expect(sys.querySelector('[data-os="windows"] [data-why]')!.textContent).toBe('준비 중입니다. 곧 받을 수 있습니다.');
+    expect(sys.querySelector('[data-os="windows"] a')).toBeNull();
+    expect(box.textContent).not.toContain('서버 값이 아직 없습니다');
+    await click($('[data-u9-to-network]'));
+    expect($('#nav-network').getAttribute('aria-selected')).toBe('true');
   });
 });
 

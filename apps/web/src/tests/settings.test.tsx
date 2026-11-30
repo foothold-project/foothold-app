@@ -913,7 +913,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     expect(sws.length).toBeGreaterThan(0);
     for (const sw of sws) { expect(sw.getAttribute('aria-disabled')).toBe('true'); expect(sw.getAttribute('title')!.length).toBeGreaterThan(8); }
     // 시안 그림이 없는 묶음(지금 판): 항목 + 까닭 한 줄
-    const LATER: [string, string[]][] = [['clip', ['클립 보관 기간']], ['system', ['서버 · 앱 정보']]];
+    const LATER: [string, string[]][] = [['clip', ['클립 보관 기간']]];   // 시스템은 실제 값(노트북 연결 프로그램 · settingsu9.test)
     for (const [id, items] of LATER) {
       await go(id);
       const later = [...legacy().querySelectorAll('[data-later]')];

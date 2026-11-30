@@ -4,6 +4,7 @@ import { api, type ApiFail, type OrgNet, type SiteNetwork } from '../api';
 import { durText } from '../orgbusy';
 import { stageGrow } from '../stage';
 import { Pick } from './u4/pick';
+import { MAKING, OS_NAME, WHY, myOs, useInstallers } from '../pairing';
 
 /** 무대가 세로로 늘면(stage.ts stageGrow · 16:10 · 4:3) 아래 끝(1056)에 붙은 칸은 그만큼 길게, 그 안 목록은 늘어난 높이에 드는 줄만큼 한 쪽 줄 수를 늘림. 16:9 는 시안 값 그대로 */
 export const grow = (px: number) => `${px + stageGrow()}px`;
@@ -137,12 +138,8 @@ export function Network({ admin, cancel, mobile = false }: { admin: boolean; can
     <div className="rw" style={{minHeight:"58px"}}><span className={ping.v ? 'yes' : 'mu2'}><svg className="ic" viewBox="0 0 24 24" style={{width:"20px",height:"20px"}}><path d="M20 6 9 17l-5-5" /></svg></span>
       <div>서버 응답 시간<small data-u9-ping role="status">{ping.v ? `${ping.v.ms} ms` : ping.err || '점검 중…'}</small></div>
       <button type="button" className="btns sb" onClick={() => setCheck((n) => n + 1)}>다시 점검</button></div></div>
-  <div className="pane" style={{left:"368px",top:"784px",width:"900px",height:grow(272)}} aria-label="현장 확인">
-    <div className="ph"><span className="ttl">현장 확인</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
-    <div className="row" style={{gap:"16px",alignItems:"flex-start"}}>
-      <div style={{flex:1,fontSize:"15px",fontWeight:700}}>첫 연결 현장 승인
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"8px",lineHeight:1.6}}>현장 담당자의 첫 연결 승인은 현재 설정에서 지원하지 않습니다.</div></div></div></div>
-  <div className="pane" style={{left:"1292px",top:"784px",width:"604px",height:grow(272)}} aria-label="끊겼을 때">
+  {/* 현장 확인(첫 연결 승인) 칸은 서버 기능이 없어 「지원하지 않습니다」 한 줄뿐이라 뺌(R-06 쓸 수 없는 칸 · TABS 11/30). 아래 한 칸을 꽉 채움 */}
+  <div className="pane" style={{left:"368px",top:"784px",width:"1528px",height:grow(272)}} aria-label="끊겼을 때">
     <div className="ph"><span className="ttl">끊겼을 때</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <p className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginBottom:"14px"}}>서버 점검에 실패하면 이 기기의 네트워크를 확인하세요. 로봇별 연결 상태는 로봇 탭에서 확인할 수 있습니다.</p>
     <a className="btns sb" href="#/fleet">로봇 탭 열기</a></div>
@@ -244,4 +241,26 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
         <span>{'busy_hours' in entry.data ? '혼잡 시간' : '중복 점검 기준'}</span><time dateTime={entry.at}>{when(entry.at, true)}</time>
       </div>) : audit.v ? <Why>최근 변경 기록이 없습니다.</Why> : null}</div>
   </div>;
+}
+
+/** 설정 > 시스템: 서버가 실제로 주는 값만. 서버 주소 · 응답은 「현장 연결」 의 서버 칸에 있어 여기 다시 적지 않는다(R-01).
+ *  노트북 연결 프로그램 = GET /robot-installer/info (판 · 만든 날 · 크기 · 받기). 「서버 값이 아직 없습니다」 빈 칸 대신(팀장 11/29 05:24 「설정에서 기능 안 되는 곳 모두」) */
+export function System({ cancel, toNetwork }: { cancel?: AbortSignal; toNetwork: () => void }) {
+  const { items, fail } = useInstallers(cancel), os = myOs();
+  const rows = [...(items ?? [])].sort((a, b) => Number(b.platform === os) - Number(a.platform === os));
+  return <>
+  <div className="hd"><span className="ttl">시스템</span>
+    <p>로봇에 붙이는 노트북 연결 프로그램의 판입니다.</p></div>
+  <div className="pane" style={{left:"368px",top:"160px",width:"1528px",height:"330px"}} aria-label="노트북 연결 프로그램" data-u9-system>
+    <div className="ph"><span className="ttl">노트북 연결 프로그램</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>
+      <button type="button" className="btns sb" onClick={toNetwork} data-u9-to-network>서버 주소 · 응답 보기</button></span></div>
+    {fail ? <Why alert>{fail}</Why> : !items ? <Why>설치 파일을 확인하는 중</Why>
+      : rows.map((item) => <div key={item.platform} className="rw" style={{minHeight:"72px"}} data-os={item.platform}>
+        <div style={{flex:1,fontSize:"15px",fontWeight:800}}>{OS_NAME[item.platform]}{item.platform === os ? ' (이 기기)' : ''}
+          <small className="mu2" style={{display:"block",fontSize:"13px",fontWeight:600,marginTop:"4px"}} data-why={!item.available || undefined}>{item.available
+            ? `판 ${item.version} · ${md(item.built_at)} 만듦 · ${(item.size / 1048576).toFixed(1)} MB`
+            : MAKING.has(item.reason) ? '만드는 중 · 잠시 뒤 다시' : WHY[item.reason] ?? '아직 받을 수 없습니다.'}</small></div>
+        {item.available && <a className="btns sb" href={`/api/v1/robot-installer/${item.platform}`} download={item.filename}>받기</a>}
+      </div>)}
+  </div></>;
 }

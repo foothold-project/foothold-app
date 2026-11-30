@@ -12,7 +12,7 @@ import { api, expireAuth, voiceFeature, type ApiFail } from '../api';
 import type { User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
-import { Account as AccountDetail, failText, OrgPage, PW_DONE, Settings, TAKEN, tempPassword } from './settings';
+import { Account as AccountDetail, failText, OrgPage, PW_DONE, TAKEN, tempPassword } from './settings';
 import { PushSettings } from './pushSettings';
 import { NotificationPreferences } from './notification-preferences';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
@@ -20,7 +20,7 @@ import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
 import { VoiceGuide } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
-import { Crowd, Network, NO, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
+import { Crowd, Network, NO, System, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
 export { NO, netCheck, when } from './field-settings';
 
@@ -63,16 +63,11 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     </>}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {(at === 'robot' || at === 'safety' || at === 'clip') && <OrgPage key={at} page={at} user={c.user} refresh={c.refresh} cancel={c.cancel} />}
-    {LEGACY[at] && <>
-      <div className="hd"><span className="ttl">{LEGACY[at][0]}</span></div>{/* D23: 「시안 그림이 아직 없어…」 남은 글 뺌 · 칸은 실제 설정 그대로 */}
-      <div className="pane u9-legacy" style={{ left: '368px', top: '160px', width: '1528px', height: '896px' }} aria-label={LEGACY[at][0]}>
-        <Settings user={c.user} setMe={c.setMe} refresh={c.refresh} cancel={c.cancel} only={LEGACY[at][1]} /></div></>}
+    {at === 'system' && <System cancel={c.cancel} toNetwork={() => setPage('network')} />}
     {pw && <PwModal close={() => setPw(false)} cancel={c.cancel} />}
   </div>;
 }
 
-/** 시안 그림이 없는 묶음 중 아직 지금 앱 판(settings.tsx)을 시안 칸 안에 그리는 것: 시스템. 로봇 · 안전 · 기록과 클립은 u9 판(settings.tsx OrgPage · W54) */
-const LEGACY: Record<string, [string, string[]]> = { system: ['시스템', ['sys']] };
 const ACT_PER = () => more(6, 52), DEV_PER = () => more(8, 76), LOG_PER = () => more(3, 48);   // 줄 높이 = 각 줄 minHeight(최근 활동 52 · 로그인 기기 76 · 바꾼 기록 48)
 const ROLE: Record<string, string> = { ORG_ADMIN: '총괄', OPERATOR: '운영자' };
 /** 내 최근 활동에 보이는 계정 사건(서버 event code) */
@@ -561,7 +556,7 @@ const inputFixed = (kind: keyof typeof INPUT_ON_KEY, org: ReturnType<typeof useO
 /** 조작 화면에 한 줄(「입력이 겹치면」 칸 안): 정지는 늘 · 운영자면 총괄만 · 저장 실패 까닭. 칸마다 같은 글을 되풀이하지 않는다(R-01 · 팀장 11/30 17:24).
  *  서버 칸이 없는 입력은 그 칸 머리에 「설정에서 변경할 수 없음」 이 이미 있어 여기 다시 적지 않는다 */
 const inputLine = (org: ReturnType<typeof useOrgSettings>, admin: boolean) => {
-  const live = Object.values(INPUT_ON_KEY).some((key) => typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean');
+  const live = Object.values(INPUT_ON_KEY).some((key) => !!key && typeof (org.v as Record<string, unknown> | null)?.[key] === 'boolean');
   const why = !live ? '' : !admin ? ONLY_ADMIN : org.err;
   return <div className="why" style={{marginTop:"8px",fontSize:"12.5px"}} data-u9-input-line>{INPUT_STOP_LINE}{why && <> · <span role={admin ? 'alert' : undefined}>{why}</span></>}</div>;
 };
