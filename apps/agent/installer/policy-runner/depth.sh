@@ -36,7 +36,9 @@ alive() { kill -0 $HEALTH 2>/dev/null || kill -0 $CAM 2>/dev/null || pgrep -P $C
 wait_gone() { local end=$(( $(date +%s%N) + ${1%.*}000000000 )); while alive; do [ $(date +%s%N) -ge $end ] && return 1; sleep 0.2; done; return 0; }
 stop_children() {
   trap - EXIT INT TERM
-  kill -INT $HEALTH $CAM 2>/dev/null; pkill -INT -P $CAM 2>/dev/null
+  # 건강 기록은 & 뒤라 INT 가 무시된 채 시작해 INT 로는 안 끝남 (그래서 매번 STOP_GRACE_S 를 다 기다렸음) → 바로 TERM.
+  # 카메라: 실기 launch 부모도 INT 를 무시하므로 INT 는 자식 (카메라 노드) 에게 직접 보냄.
+  kill -TERM $HEALTH 2>/dev/null; kill -INT $CAM 2>/dev/null; pkill -INT -P $CAM 2>/dev/null
   wait_gone "$STOP_GRACE_S" && return 0
   echo "depth: 카메라가 INT 뒤 ${STOP_GRACE_S} 초에도 안 끝남 → TERM"
   pkill -TERM -P $CAM 2>/dev/null; kill -TERM $HEALTH $CAM 2>/dev/null
