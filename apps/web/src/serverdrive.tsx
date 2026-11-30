@@ -23,7 +23,7 @@ import { realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
 import type { GaitName, OrgSettings, UnlockRefused } from '../../contracts/ts';
 import orgSettingsSchema from '../../contracts/schema/OrgSettings.json';
-import { inputSource, keyCode } from './padkeys';
+import { SCREEN_CMD_SOURCE, VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 
 /** 누름 하나: up·down = 전후(W·↑ / S·↓), left·right = 옆걸음(← / →), rotl·rotr = 제자리 회전(A / D). 모든 조종 화면 한 배치(팀장 11-28 17:25 · Q · E 없음) */
 export type Tok = 'up' | 'down' | 'left' | 'right' | 'rotl' | 'rotr';
@@ -358,15 +358,15 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
       else if (rt.now() - m.at >= MEAS_MS) endMeas('done');
       else if (!readyRef.current || !rt.get(r.id).lease) endMeas('stop');
       else if (needNeutral(rt.get(r.id).state)) { endMeas('neutral'); setWhy(NEED_NEUTRAL); }
-      else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false); m.rec.n++; setMeasNow({ ...m.rec }); return; }
+      else { g.tick(r.id); rt.cmd(r.id, [0, 0], m.vy, false, SCREEN_CMD_SOURCE); m.rec.n++; setMeasNow({ ...m.rec }); return; }   // 측정 단추 = 화면 입력(W57)
     }
     g.tick(r.id);
     const t = pressed(), cmd = t && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? axesOf(t, settingsRef.current, sim, sim ? analog() : null) : TABLE[''];
     // 말 이동(A6): 손 입력이 없을 때만 그 축 · 손 입력이 오면 버림. 상한 검사는 같은 allowedAxes
     if (t?.size) dropVoiceDrive(r.id);
     const v = t && !t.size && readyRef.current && gotRef.current && isSettings(settingsRef.current) ? voiceAxes(r.id, g.current) : null, pick = v ?? cmd;
-    // 입력 장치(서버 입력 장치별 끄기 · W57): 키보드 키만 = keyboard · 조이스틱 키만 = joystick · 화면 손잡이 · 섞임 · 말 이동 = 싣지 않음(서버가 둘 다 봄)
-    const n = sync(), src = t?.size && !v ? inputSource([...keys.current].filter(([, x]) => x === n).map(([c]) => c), [...pads.current.values()].some((p) => p.n === n && p.t.length > 0)) : undefined;
+    // 입력 장치(서버 입력 장치별 끄기 · W57 · padkeys inputSource): 조이스틱 키 = joystick · 화면 손잡이 · 단추 = SCREEN_CMD_SOURCE · 자판 키 = keyboard · 말 이동 = VOICE_CMD_SOURCE
+    const n = sync(), src = v ? VOICE_CMD_SOURCE : t?.size ? inputSource([...keys.current].filter(([, x]) => x === n).map(([c]) => c), [...pads.current.values()].some((p) => p.n === n && p.t.length > 0)) : undefined;
     const [vx, vy, wz] = allowedAxes(pick, settingsRef.current, sim) ? pick : TABLE['']; rt.cmd(r.id, [vx, wz], vy, !t, src);
   };
   /** 누름이 바뀜: 그리고 바로 한 번 보낸다(뗀 그 자리에서 0) */

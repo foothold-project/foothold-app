@@ -35,7 +35,7 @@ import './screens/u1d.css';
 import './screens/u1.app.css';
 import { askShown, remoteWhy } from './proto/u11';
 import { hotJoint, jointName, tempLevel, type Level } from './proto/u5';
-import { inputSource, keyCode } from './padkeys';
+import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
 
 /** 남은 시간을 그리려고 on 인 동안 0.2 s 마다 다시 그림. 시각은 단조 시계 */
@@ -338,8 +338,8 @@ function Screen(c: Ctx) {
     const v = t && !t.length && known ? voiceAxes(r.id, gen.current) : null, pick = (v ?? cmd) as typeof cmd;
     const [vx, vy, wz] = allow(pick) ? pick : TABLE[''];   // 표 밖 · 조직 상한 밖이면 0
     setExp(simIn && DEMO_RULE.mark && (vx < 0 || vy !== 0));
-    // 입력 장치(W57): 폰 화면 손잡이 = mobile(설정 「모바일 (폰 터치)」) · 키보드 · 조이스틱 키 · 섞임 · 말 이동은 inputSource 규칙(섞이면 싣지 않음)
-    const { keys: k0, st: st0 } = input.current, src = t?.length && !v ? inputSource([...k0.keys()], st0[0].length + st0[1].length > 0, 'mobile') : undefined;
+    // 입력 장치(W57 · padkeys inputSource): 폰 화면 손잡이 = mobile(설정 「모바일 (폰 터치)」) · 조이스틱 키 = joystick · 자판 키 = keyboard · 말 이동 = VOICE_CMD_SOURCE
+    const { keys: k0, st: st0 } = input.current, src = v ? VOICE_CMD_SOURCE : t?.length ? inputSource([...k0.keys()], st0[0].length + st0[1].length > 0, 'mobile') : undefined;
     rt.cmd(r.id, [vx, wz], vy, !t, src);
   };
   const sendRef = useRef(send); sendRef.current = send;

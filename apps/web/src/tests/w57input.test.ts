@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { CMD_MS, GAP_MS, INPUT_OFF_NOTICE, rt } from '../rt';
 import { CmdPump, DEADMAN_MS, PUMP_MS, type CmdFrame } from '../cmdpump';
-import { inputSource } from '../padkeys';
+import { SCREEN_CMD_SOURCE, VOICE_CMD_SOURCE, inputSource } from '../padkeys';
 import { en } from '../lang';
 import { FakeWS, lease, state, type Msg } from './fakeWs';
 
@@ -19,15 +19,18 @@ function drive() {
 }
 const refuse = (w: FakeWS, id: string, source: string) => w.recv({ t: 'reply', id, ok: false, error: { code: 'INPUT_SOURCE_DISABLED', message: '조직 설정에서 꺼 둔 입력 장치입니다.', detail: { status: 403, source } } });
 
-describe('inputSource: 그 cmd 를 낸 장치 하나', () => {
-  it('키보드 키만 = keyboard · 조이스틱 키(Pad*)만 = joystick · 폰 손잡이 = mobile · 섞임 · PC 화면 손잡이 = 없음', () => {
+describe('inputSource: 그 cmd 를 낸 장치 하나 · 움직임 cmd 에 source 없는 길 없음(app-lx 12:14)', () => {
+  it('조이스틱 키(Pad*) 있으면 joystick · 화면 손잡이 · 단추 = pointerSrc(폰 mobile · PC SCREEN_CMD_SOURCE) · 자판 키 = keyboard · 입력 없음 = 없음', () => {
     expect(inputSource(['ArrowUp', 'KeyA'], false)).toBe('keyboard');
     expect(inputSource(['PadUp', 'PadRotL'], false)).toBe('joystick');
+    expect(inputSource(['ArrowUp', 'PadUp'], true)).toBe('joystick');
     expect(inputSource([], true, 'mobile')).toBe('mobile');
-    expect(inputSource(['ArrowUp', 'PadUp'], false)).toBeUndefined();
-    expect(inputSource([], true)).toBeUndefined();
-    expect(inputSource(['ArrowUp'], true, 'mobile')).toBeUndefined();
+    expect(inputSource(['ArrowUp'], true, 'mobile')).toBe('mobile');
+    expect(inputSource([], true)).toBe(SCREEN_CMD_SOURCE);
     expect(inputSource([], false)).toBeUndefined();
+  });
+  it('말 이동 · PC 화면 입력은 상수 한 곳(팀장 결정 대기 · 지금 keyboard)', () => {
+    expect([VOICE_CMD_SOURCE, SCREEN_CMD_SOURCE]).toEqual(['keyboard', 'keyboard']);
   });
 });
 
@@ -90,6 +93,9 @@ describe('화면이 장치를 싣는 자리', () => {
   it('PC 로봇 탭(serverdrive) · 폰 조종(drive) 둘 다 rt.cmd 에 inputSource 결과를 넘김 · 폰 손잡이는 mobile', () => {
     const sd = readFileSync(`${process.cwd()}/src/serverdrive.tsx`, 'utf8'), dv = readFileSync(`${process.cwd()}/src/drive.tsx`, 'utf8');
     expect(sd).toContain('rt.cmd(r.id, [vx, wz], vy, !t, src);');
+    expect(sd).toContain('src = v ? VOICE_CMD_SOURCE');
+    expect(sd).toContain('rt.cmd(r.id, [0, 0], m.vy, false, SCREEN_CMD_SOURCE)');
+    expect(dv).toContain('src = v ? VOICE_CMD_SOURCE');
     expect(dv).toContain("inputSource([...k0.keys()], st0[0].length + st0[1].length > 0, 'mobile')");
     expect(dv).toContain('rt.cmd(r.id, [vx, wz], vy, !t, src);');
   });
