@@ -34,7 +34,7 @@ export function useAskLine(id: string) {
   const l = useLive(id);
   return l.outgoing ? '요청을 보냈습니다 · 답을 기다립니다' : l.notice ?? '';
 }
-/** 폰: 연결 화면 스캔 칸 「조종하며 스캔」 = 그 로봇 조종 화면을 열고 그 위에 스캔 겹(ScanOver)을 다시 띄움. App 이 조종 화면을 열 때 한 번 읽음 */
+/** 폰: 연결 화면 스캔 칸 「몰며 스캔」 = 그 로봇 조종 화면을 열고 그 위에 스캔 겹(ScanOver)을 다시 띄움. App 이 조종 화면을 열 때 한 번 읽음 */
 let scanNextOpen = { id: '', at: 0 };
 export const scanAfterOpen = (id: string) => { scanNextOpen = { id, at: Date.now() }; location.hash = `#/drive/${encodeURIComponent(id)}`; };
 /** 그 로봇 조종 화면이 열렸고 누른 지 10 초 안이면 한 번 참(로봇이 아직 안 바뀐 앞 렌더에서는 남겨 둠) */

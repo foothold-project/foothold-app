@@ -107,9 +107,9 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
 
   const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
   // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 취소는 아래 진행 줄의 시안 멈춤 자리(.p1 · 서버에 멈춤이 없어 그 자리), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
-  // 연결 화면 칸(over 아님): 「조종하며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
+  // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
   const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}
-    {mine && robot.online && <SideBtn ic={DRIVE_IC} text="조종하며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
+    {mine && robot.online && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
     {close && <SideBtn ic={BACK} text="닫기" onClick={close} data-scan-close />}</>;
   // 권한 없음 = 막는 글 대신 다음 일 단추(담당 넘겨받기 · 조종권 요청 · 담당 정하기)
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg user={user} robot={robot} close={over ? close : undefined} /></ScanFrame>;

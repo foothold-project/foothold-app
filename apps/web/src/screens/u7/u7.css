@@ -253,7 +253,11 @@
 .u7 .u7-scanpick .btnp,.u7 .u7-scanpick .btns{height:44px;padding:0 18px;font-size:14px;text-decoration:none}
 .u7 .u7-seg{height:28px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
 .u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}
-.u7 .u7-scancam .stick{z-index:3;touch-action:none;cursor:grab}
+/* .stick 바탕은 u4.css 에서 .u4 아래만이라 같은 값을 .u7 영상 칸에 둔다(값 그대로) */
+.u7 .u7-scancam .stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;z-index:3;touch-action:none;cursor:grab;
+ background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.22),rgba(255,255,255,.06) 70%);
+ border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(16px) saturate(1.6);-webkit-backdrop-filter:blur(16px) saturate(1.6);
+ box-shadow:0 12px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.4)}
 .u7 .u7-scancam .stick::before{content:"";position:absolute;inset:14px;border-radius:50%;border:1px solid rgba(255,255,255,.18)}
 .u7 .u7-scancam .stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
  background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1);box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 -2px 4px rgba(0,0,0,.15)}

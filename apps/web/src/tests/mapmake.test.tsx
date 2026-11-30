@@ -693,6 +693,7 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     const css = u7css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toContain('.u7 .u7-scanpick{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:520px');
     expect(css).toContain('.u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}');
+    expect(css).toContain('.u7 .u7-scancam .stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;z-index:3');
     expect(css).toContain('.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}');
     expect(css).toContain('.u7 .rcol .stop{cursor:pointer;border-radius:18px}');
   });

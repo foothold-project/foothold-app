@@ -1080,7 +1080,7 @@ export const EN: Record<string, string> = {
   '스캔 로봇': 'Scan robot', '위치 대기': 'Waiting for position', '출발점으로 돌아와 끝내면 더 정확합니다': 'Finish back at the start for a better map', '내 담당': 'Mine',
   '담당 넘겨받기': 'Take over ownership', '담당 정하기': 'Set owner', '스캔은 담당만 합니다': 'Only the owner can scan', '스캔은 담당 운영자가 합니다': 'The owning operator scans',
   '스캔할 실기 로봇이 없습니다': 'No real robot to scan with', '요청을 보냈습니다 · 답을 기다립니다': 'Request sent · waiting for an answer', '로봇을 고르면 영상이 보입니다': 'Pick a robot to see its video',
-  '조종하며 스캔': 'Drive and scan', '다음 할 일': 'Next step', '영상': 'Video', '로봇 바꾸기': 'Change robot',
+  '몰며 스캔': 'Drive and scan', '다음 할 일': 'Next step', '영상': 'Video', '로봇 바꾸기': 'Change robot',
   '분 : 초': 'min : s', '모은 점': 'Points collected', '점 · 멈춤': 'points · paused', '위치 맞춤': 'Localization', '좋음': 'Good', '나쁨': 'Poor',
   '새 지도': 'New map', '지도 만들 층': 'Floor to map', '층 고르기': 'Pick floor', '위치 잡힘': 'Localized',
   '위치 잃음': 'Localization lost', '실시간 스캔 중': 'Live scanning', '시작하는 중': 'Starting', '스캔 전': 'Before scan', '마지막으로 위치를 알던 곳으로 천천히 돌아가세요': 'Walk slowly back to the last known position', '위치를 놓쳤습니다': 'Position lost',
