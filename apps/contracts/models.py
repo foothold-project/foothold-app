@@ -602,6 +602,17 @@ EquipmentTier = Literal['STANDARD', 'UPPER']
 
 # 로봇별 속도 상한 (11/29 D22): 0 초과 · 시뮬 전진 상한 (teleop.SIM_CEILING max_vx) 이하.
 RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx'], allow_inf_nan=False)]
+# 로봇 스피커 주기 알림 (팀장 11/30 22:40): 쉬는 중 「풋홀드 준비됐습니다」 · 임무 중 「풋홀드 임무 중입니다」 를 이 분마다.
+VoicePeriodicMin = Annotated[int, Field(strict=True, ge=5, le=720)]
+# 조용한 시간 'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음 · 예 22:00-06:00). 시작 = 끝은 거절 (뜻이 둘).
+VoiceQuietHours = Annotated[str, Field(strict=True, pattern=r'^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$'),
+                            AfterValidator(lambda v: _quiet_not_empty(v))]
+
+
+def _quiet_not_empty(value):
+    if value[:5] == value[6:]:
+        raise ValueError('quiet hours start and end must differ')
+    return value
 SPEED_CAP_REQUIRES_SIMULATION = 'SPEED_CAP_REQUIRES_SIMULATION'
 
 
@@ -620,7 +631,8 @@ class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
+        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy',
+        'voice_periodic_enabled', 'voice_periodic_min', 'voice_quiet_hours'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -646,6 +658,14 @@ class RobotSummary(Contract):
     max_speed_mps: float | None = Field(default=None, description=(
         '로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 '
         '|(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로.'))
+    voice_periodic_enabled: bool = Field(default=True, description=(
+        '로봇 스피커 주기 알림 켜기 (로봇 설정, 11/30). 쉬는 중 「풋홀드 준비됐습니다」 · 임무 중 「풋홀드 임무 중입니다」. '
+        '누가 조종 중 · 정지 잠김 · 경고 · 음성이 듣는 중이면 그 차례는 건너뛴다. 에이전트에는 t=\'voice.settings\' 로 간다.'))
+    voice_periodic_min: VoicePeriodicMin = Field(default=60, description=(
+        '주기 알림 간격 분 (5 ~ 720). 마지막으로 실제로 낸 주기 알림부터 센다 (시계 칸이 아님).'))
+    voice_quiet_hours: VoiceQuietHours | None = Field(default=None, description=(
+        '주기 알림을 쉬는 시간 \'HH:MM-HH:MM\' (로봇 쪽 지역 시각, 자정을 넘을 수 있음). null = 없음. '
+        '등록 알림 「로봇이 풋홀드에 등록되었습니다」 는 이 시간에도 낸다.'))
     disconnected_at: UTCDateTime | None = Field(default=None, description=(
         '시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. '
         'POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null.'))
@@ -2327,6 +2347,15 @@ class AgentLimits(Contract):
     max_speed_mps: RobotSpeedCap | None
 
 
+class AgentVoiceSettings(Contract):
+    """로봇 스피커 주기 알림 설정 (11/30, RobotSummary.voice_* 와 같은 값). 에이전트가 붙을 때 한 번 (시뮬 · 실기 모두),
+    로봇 설정에서 바꿀 때마다 간다. 에이전트는 틀린 프레임을 버리고 지금 값을 둔다. 옛 에이전트는 모르는 t 를 버린다."""
+    t: Literal['voice.settings'] = 'voice.settings'
+    periodic_enabled: StrictBool
+    periodic_min: VoicePeriodicMin
+    quiet_hours: VoiceQuietHours | None
+
+
 class AgentSimCharge(Contract):
     """Demo simulation robot on the charger (S16, 11/29): scheduler.py sends it while a BATTERY_SWAP slot covers
     now (same rule as RobotAvailability CHARGING), once per connection and on every change. on=true carries the
@@ -2417,7 +2446,7 @@ class ScreenVoiceReply(Contract):
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentVoiceSettings, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
@@ -2547,6 +2576,10 @@ class RobotPatch(Contract):
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
         '실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로).'))
     charge_pose: ChargePose | None = omitted(description='충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움.')
+    voice_periodic_enabled: StrictBool = omitted(description='로봇 스피커 주기 알림 켜기. 권한은 다른 로봇 설정과 같다 (시뮬 · 실기 모두).')
+    voice_periodic_min: VoicePeriodicMin = omitted(description='주기 알림 간격 분, 5 ~ 720.')
+    voice_quiet_hours: VoiceQuietHours | None = omitted(description=(
+        "주기 알림을 쉬는 시간 'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음, 시작 ≠ 끝). null = 지움."))
 
 
 class ArchivedRobot(Contract):

@@ -73,6 +73,10 @@ class Session(Tenant, Base):
     csrf_hash: Mapped[bytes | None] = mapped_column(LargeBinary)
 
 
+VOICE_QUIET_CHECK = ("voice_quiet_hours IS NULL OR (voice_quiet_hours ~ '^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$' "
+                     "AND substr(voice_quiet_hours, 1, 5) <> substr(voice_quiet_hours, 7, 5))")
+
+
 class Robot(Tenant, Base):
     simulation: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     history_only: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
@@ -83,6 +87,10 @@ class Robot(Tenant, Base):
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
     max_speed_mps: Mapped[float | None] = mapped_column(Float)  # per-robot planar speed cap, simulation only (0047)
     charge_pose: Mapped[dict | None] = mapped_column(JSONB)  # ChargePose {floor_id, x, y, yaw} | null, 복귀 끝 자리 (0048)
+    # 로봇 스피커 주기 알림 (0053): 켜기 · 간격 분 · 조용한 시간 'HH:MM-HH:MM' | null
+    voice_periodic_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text('true'))
+    voice_periodic_min: Mapped[int] = mapped_column(Integer, default=60, server_default=text('60'))
+    voice_quiet_hours: Mapped[str | None] = mapped_column(Text)
     sim_generation: Mapped[int] = mapped_column(BigInteger, default=0, server_default=text('0'))
     sim_state: Mapped[str] = mapped_column(Text, default='IDLE', server_default=text("'IDLE'"))
     # Keep simulation bookkeeping out of existing full Robot reads.
@@ -109,6 +117,8 @@ class Robot(Tenant, Base):
         CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
         CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
         CheckConstraint('max_speed_mps IS NULL OR (simulation AND max_speed_mps > 0 AND max_speed_mps <= 1.5)', name='robot_max_speed'),
+        CheckConstraint('voice_periodic_min BETWEEN 5 AND 720', name='robot_voice_periodic_min'),
+        CheckConstraint(VOICE_QUIET_CHECK, name='robot_voice_quiet_hours'),
     )
     id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True, default=uuid4, server_default=text("gen_random_uuid()"))
     name: Mapped[str] = mapped_column(Text)

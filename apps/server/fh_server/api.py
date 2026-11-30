@@ -23,7 +23,8 @@ from starlette.exceptions import HTTPException
 from apps.contracts import models as C
 from .models import Event, Organization, Robot, RobotDevice, Run, Session, User, now
 from .security import digest, hash_password, token, verify_password, web_csrf
-from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
+from .robots import (VOICE_FIELDS, attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object,
+                     robot_objects, voice_settings_frame)
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
 from . import approvals, assignments, clip_retention, phone_pass, trash, web_push
@@ -207,6 +208,7 @@ def revoke_user_sessions(db, user, *, session=None, recall_passes=True, clock=ph
 # 줄 세우므로 이 번호 순서 = commit 순서. 이벤트 루프 쪽은 더 작은 번호를 버린다.
 SPEED_CAP_SEQ = itertools.count(1)
 VOICE_OUTPUT_SEQ = itertools.count(1)
+VOICE_SETTINGS_SEQ = itertools.count(1)  # 로봇 스피커 주기 알림 발행 순서 (같은 규칙)
 
 
 def lock_organization(db, org_id):
@@ -962,6 +964,8 @@ def create_app(settings: Settings | None = None):
                     moved = True
 
                 cap_seq = [0]
+                voice_seq, voice_frame = [0], [None]
+                voice_changed = any(f in values for f in VOICE_FIELDS)
 
                 def write():
                     nonlocal row
@@ -1000,9 +1004,13 @@ def create_app(settings: Settings | None = None):
                          'owner_user_id': str(row.owner_user_id) if row.owner_user_id else None,
                          **({'default_gait': row.default_gait} if 'default_gait' in values else {}),
                          **({'max_speed_mps': row.max_speed_mps} if 'max_speed_mps' in values else {}),
-                         **({'charge_pose': row.charge_pose} if 'charge_pose' in values else {})})
+                         **({'charge_pose': row.charge_pose} if 'charge_pose' in values else {}),
+                         **{f: getattr(row, f) for f in VOICE_FIELDS if f in values}})
                     if 'max_speed_mps' in values:
                         cap_seq[0] = next(SPEED_CAP_SEQ)
+                    if voice_changed:
+                        voice_seq[0] = next(VOICE_SETTINGS_SEQ)
+                        voice_frame[0] = voice_settings_frame({f: getattr(row, f) for f in VOICE_FIELDS})
                     db.commit()
                     return row
                 try:
@@ -1028,6 +1036,8 @@ def create_app(settings: Settings | None = None):
                     rt.robot_changed(rid, old_owner=str(old_owner) if old_owner else None)
                 if 'max_speed_mps' in values:
                     rt.speed_cap_changed(rid, values['max_speed_mps'], cap_seq[0])  # 붙어 있는 시뮬 에이전트에 t='limits'
+                if voice_changed:
+                    rt.voice_settings_changed(rid, voice_frame[0], voice_seq[0])  # 붙어 있는 에이전트에 t='voice.settings'
                 return row
 
             # 관리자 RPC · DB 쓰기 · 되돌림은 요청이 취소돼도 끝까지 간다. 되돌림은 취소가 아니라 실제 결과

@@ -367,6 +367,13 @@ export interface AgentVoiceRouting {
   output: "body" | "app";
 }
 
+export interface AgentVoiceSettings {
+  t: "voice.settings";
+  periodic_enabled: boolean;
+  periodic_min: number;
+  quiet_hours: string | null;
+}
+
 export interface ApiError {
   error: ErrorBody;
 }
@@ -3936,6 +3943,12 @@ export interface RobotPatch {
   max_speed_mps?: number | null;
   /** 충전 자리 (복귀가 가는 곳). 권한은 다른 로봇 설정과 같다. null = 지움. */
   charge_pose?: ChargePose | null;
+  /** 로봇 스피커 주기 알림 켜기. 권한은 다른 로봇 설정과 같다 (시뮬 · 실기 모두). */
+  voice_periodic_enabled?: boolean;
+  /** 주기 알림 간격 분, 5 ~ 720. */
+  voice_periodic_min?: number;
+  /** 주기 알림을 쉬는 시간 'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음, 시작 ≠ 끝). null = 지움. */
+  voice_quiet_hours?: string | null;
 }
 
 export interface RobotResponseHealth {
@@ -3972,6 +3985,12 @@ export interface RobotSummary {
   charge_pose?: ChargePose | null;
   /** 로봇별 속도 상한 m/s (로봇 설정 「속도 상한」, 11/29 D22). 에이전트가 적용 출력의 몸통 평면 속도 |(vx, vy)| 를 이 값으로 줄인다 (방향 그대로, 돌기 wz 는 그대로). 시뮬 로봇만. null = 정책 · 조직 상한 그대로. */
   max_speed_mps?: number | null;
+  /** 로봇 스피커 주기 알림 켜기 (로봇 설정, 11/30). 쉬는 중 「풋홀드 준비됐습니다」 · 임무 중 「풋홀드 임무 중입니다」. 누가 조종 중 · 정지 잠김 · 경고 · 음성이 듣는 중이면 그 차례는 건너뛴다. 에이전트에는 t='voice.settings' 로 간다. */
+  voice_periodic_enabled?: boolean;
+  /** 주기 알림 간격 분 (5 ~ 720). 마지막으로 실제로 낸 주기 알림부터 센다 (시계 칸이 아님). */
+  voice_periodic_min?: number;
+  /** 주기 알림을 쉬는 시간 'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음). null = 없음. 등록 알림 「로봇이 풋홀드에 등록되었습니다」 는 이 시간에도 낸다. */
+  voice_quiet_hours?: string | null;
   /** 시뮬 · 데모 로봇을 「연결 끊기」 한 시각 (11/29). 이 동안 서버가 그 몸의 에이전트 연결을 받지 않는다. POST /robots/{id}/connection 으로 다시 연결하면 null. 실기는 연결 키 폐기라 늘 null. */
   disconnected_at?: string | null;
   server_drive_allowed: boolean;
@@ -5125,7 +5144,7 @@ export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RU
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl;
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentVoiceSettings;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";

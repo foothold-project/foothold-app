@@ -33,7 +33,7 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, LINK_LOST, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, screen_metrics
+from .robots import VOICE_FIELDS, battery_blocks_run, latch_reason, live_state, phone_relay, screen_metrics, voice_settings_frame
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
@@ -229,6 +229,14 @@ def stored_voice_output(factory, org_id):
     with factory() as db:
         settings = db.scalar(select(Organization.settings).where(Organization.id == org_id))
         return C.OrgSettings.from_stored(settings or {}).voice_reply_output
+
+
+def robot_voice_settings(factory, org_id, rid):
+    """로봇 스피커 주기 알림 (robots.voice_*, 0053). 에이전트 (시뮬 · 실기) 가 붙을 때 t='voice.settings' 로 보낸다."""
+    with factory() as db:
+        row = db.execute(select(*(getattr(Robot, f) for f in VOICE_FIELDS))
+                         .where(Robot.org_id == org_id, Robot.id == UUID(rid))).one_or_none()
+    return voice_settings_frame(dict(zip(VOICE_FIELDS, row))) if row is not None else None
 
 
 def run_assignment_valid(factory, org_id, rid, msg):
@@ -451,6 +459,9 @@ class Realtime:
         # rid -> (clock, max_speed_mps) of the last committed robot-settings speed cap (speed_cap_changed).
         # A connecting agent's DB read started before that change uses this value instead.
         self.speed_caps = {}
+        # rid -> (clock, voice.settings frame) of the last committed robot voice settings (voice_settings_changed).
+        self.voice_settings = {}
+        self.voice_settings_seq = {}
         self.speed_cap_seq = {}  # rid -> commit-order number of the last published cap
         self.voice_output_update = (0, float('-inf'), 'body')
         # Joint temperature alert policy (OrgSettings): read at agent hello, replaced after a settings commit.
@@ -1659,6 +1670,18 @@ class Realtime:
         for screen in self.screens.values():
             if rid in screen.subscriptions and screen.queue.qsize() < screen.queue.maxsize // 2:
                 self.put(screen, body)
+
+    def voice_settings_changed(self, rid, frame, seq=None):
+        # After the robot PATCH commit, on the owning loop. Every agent (simulation and real) speaks the cues.
+        # seq follows commit order as for speed_cap_changed: a late callback of an earlier commit is dropped.
+        if seq is not None:
+            if seq <= self.voice_settings_seq.get(rid, 0):
+                return
+            self.voice_settings_seq[rid] = seq
+        self.voice_settings[rid] = (self.clock(), frame)
+        peer = self.agents.get(rid)
+        if peer is not None:
+            self.put(peer, frame)
 
     def simulation_settings_changed(self, org_id):
         # After the settings commit, on the owning loop (as real_settings_changed_at).
@@ -3015,6 +3038,7 @@ class Realtime:
                     # Alerts wait for the next hello or settings change; the link does not.
                     log.warning('joint temperature alert policy unavailable')
             self.adopt_temp_policy(policy, policy_read_at)
+            voice_settings = await self.read(robot_voice_settings, self.factory, self.settings.org_id, rid)
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
@@ -3058,6 +3082,11 @@ class Realtime:
             if voice_output is not None:
                 _, changed_at, latest = self.voice_output_update
                 self.set_voice_output(peer, latest if changed_at >= voice_read_at else voice_output)
+            # Same rule for the voice cue settings, for every agent: a PATCH committed after the read wins.
+            changed_at, latest = self.voice_settings.get(rid, (float('-inf'), None))
+            voice_frame = latest if changed_at >= cap_read_at else voice_settings
+            if voice_frame is not None:
+                self.put(peer, voice_frame)
             peer.state = {'devices': [d.model_dump(mode='json') for d in hello.devices],
                           'latched': hello.latched, 'stop_gen': hello.stop_gen,
                           'remote_held': hello.remote_held}

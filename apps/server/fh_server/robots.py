@@ -9,6 +9,16 @@ from .models import Organization, Robot, RobotDevice, Run, ScenarioVersion, User
 from .org_roster_0052 import manages_lease
 
 
+VOICE_FIELDS = ('voice_periodic_enabled', 'voice_periodic_min', 'voice_quiet_hours')
+
+
+def voice_settings_frame(values):
+    """로봇 설정 voice_* (robots 행 또는 PATCH 뒤 값) → 에이전트 t='voice.settings'."""
+    return C.AgentVoiceSettings(periodic_enabled=values['voice_periodic_enabled'],
+                                periodic_min=values['voice_periodic_min'],
+                                quiet_hours=values['voice_quiet_hours']).model_dump(mode='json')
+
+
 def _names(reason, names):
     return {name: reason for name in names.split()}
 
@@ -283,6 +293,7 @@ def robot_objects(db, robots, user, realtime, session=None):
         result.append(C.RobotSummary(id=robot.id, name=robot.name, model=robot.model, simulation=robot.simulation,
             demo=robot.demo, equipment_tier=robot.equipment_tier, default_gait=robot.default_gait,
             max_speed_mps=robot.max_speed_mps,
+            **{f: getattr(robot, f) for f in VOICE_FIELDS},
             # A pose saved before map_version_id (frame unknown) reads as none (Codex daee1e88 P1).
             charge_pose=robot.charge_pose if (robot.charge_pose or {}).get('map_version_id') else None,
             disconnected_at=robot.disconnected_at,
