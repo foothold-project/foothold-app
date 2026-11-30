@@ -114,6 +114,22 @@ def attitude(raw):
     return angles, fallen
 
 
+def body_quaternion(raw):
+    """Child roll · pitch · yaw (ZYX of the MuJoCo body quaternion, child.mjs) -> unit [w, x, y, z], or None.
+
+    The real agent sends the IMU quaternion as robot_info.quaternion (go2_direct/reporting.py); the web
+    Go2 figure tilts the body only from it (go2model.tsx go2Pose), so a sim without it drew every
+    sit and stretch with a level body (11/30 13:39)."""
+    if not isinstance(raw, dict) or not all(finite(raw.get(k)) and -math.pi <= raw[k] <= math.pi
+                                            for k in ('roll', 'pitch', 'yaw')):
+        return None
+    cr, sr = math.cos(raw['roll'] / 2), math.sin(raw['roll'] / 2)
+    cp, sp = math.cos(raw['pitch'] / 2), math.sin(raw['pitch'] / 2)
+    cy, sy = math.cos(raw['yaw'] / 2), math.sin(raw['yaw'] / 2)
+    return [cr * cp * cy + sr * sp * sy, sr * cp * cy - cr * sp * sy,
+            cr * sp * cy + sr * cp * sy, cr * cp * sy - sr * sp * cy]
+
+
 class SimTelemetry(Telemetry):
     """Adds the child's own measurements; each expires with STATE_STALE like the state itself."""
 
@@ -121,6 +137,7 @@ class SimTelemetry(Telemetry):
     temperature = None  # (12 int degC SDK order, received_monotonic_s)
     joints = None  # (12 rad SDK order, received_monotonic_s, received wall ISO UTC)
     attitude = None  # ((roll, pitch), fallen, received_monotonic_s)
+    quaternion = None  # ([w, x, y, z], received_monotonic_s, received wall ISO UTC)
     policy = None  # (policy_running bool, received_monotonic_s, policy_hz float | None)
     posture = None  # (state, body_still bool | None, received_monotonic_s)
     action_sample = None  # (child serial, action, status, code)
@@ -161,6 +178,9 @@ class SimTelemetry(Telemetry):
                 # Same Go2Joints shape as go2_readonly.State (real LowState motor_state[i].q).
                 info['joints'] = dict(received_at=self.joints[2], age_s=self.now() - self.joints[1],
                                       names=list(SDK_JOINTS), positions=list(self.joints[0]))
+            if self._fresh(self.quaternion, 1):
+                info['quaternion'] = dict(received_at=self.quaternion[2], age_s=self.now() - self.quaternion[1],
+                                          wxyz=list(self.quaternion[0]))
             snapshot['robot_info'] = info
         return snapshot
 
@@ -181,6 +201,9 @@ class SimInputs(Inputs):
         pose = bundle.pop('attitude', None)
         if pose is not None:
             self.telemetry.attitude = pose
+        quaternion = bundle.pop('quaternion', None)
+        if quaternion is not None:
+            self.telemetry.quaternion = quaternion
         policy = bundle.pop('policy', None)
         if policy is not None:
             self.telemetry.policy = policy
@@ -352,6 +375,9 @@ class MujocoNode:
                 pose = attitude(raw)
                 if pose is not None:
                     self.inputs.mailbox.put(attitude=(*pose, received))
+                wxyz = body_quaternion(raw)
+                if wxyz is not None:
+                    self.inputs.mailbox.put(quaternion=(wxyz, received, datetime.now(timezone.utc).isoformat()))
                     if None not in pose[0]:
                         # D6 imu_hz 보기 전용: 몸 자세 (MuJoCo 몸 사원수의 roll · pitch, 실기 IMU rpy 와 같은 뜻) 가
                         # 실린 자식 줄의 도착. 실기 Feedback.lowstate 의 RATES.tick('imu') 와 같은 셈 (20 Hz 상태 줄)

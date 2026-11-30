@@ -16,7 +16,7 @@
 //   [정책] 걷기 시작 자세 = 정책 기본 자세 (start-demo-adapter.js defaults, sim.reset 과 같음).
 import { POLICY_MODES } from '../../mobile/sim/policy-modes.js';
 import { SDK_FROM_MJ } from './vitals.mjs';
-import { STOCK_KEYFRAMES } from './stock-keyframes.mjs';
+import { STOCK_KEYFRAMES, STOCK_TAU } from './stock-keyframes.mjs';
 
 export const LIE_SDK = [0, 1.36, -2.65, 0, 1.36, -2.65, -0.2, 1.36, -2.65, 0.2, 1.36, -2.65]; // [SDK] _targetPos_1
 export const STAND_SDK = [0, 0.67, -1.3, 0, 0.67, -1.3, 0, 0.67, -1.3, 0, 0.67, -1.3];      // [SDK] _targetPos_2
@@ -56,9 +56,15 @@ export function reportedCmd({ blocked, policy, replayed, cmd, lastApplied }) {
 
 const fromSdk = (sdk) => { const out = new Array(12); SDK_FROM_MJ.forEach((mj, i) => { out[mj] = sdk[i]; }); return out; };
 const LIE_MJ = fromSdk(LIE_SDK), STAND_MJ = fromSdk(STAND_SDK);
-const ACTION_PD = { kp: 100, kd: 3 };
+// 기록 동작 PD (우리 제어 선택, SDK 값 아님). 11/30: Kp 100 은 기록 토크를 더해도 기지개 숙임에서 뒤 다리가 0.09 rad 처져
+// 숙임 pitch 0.20 (기록 0.29) 이었고, Kp 150 이면 0.23 · 관절 기록 대비 0.15 rad 안 (tests/posture-real-motion.test.mjs).
+const ACTION_PD = { kp: 150, kd: 3 };
 const ACTION_BLEND_S = 0.35;
 const ACTION_RETURN_S = 0.45;
+// 기록 동작은 실기 순정 동작이 그 자리에서 낸 토크 (STOCK_TAU) 의 이만큼을 PD 위에 더한다. START 실행기 (runner.cpp
+// move_tau_scale 0.5 · Kp 60) 와 같은 뜻. 11/30 잰 값: PD 만이면 기지개 숙임에서 뒤 허벅지가 0.2 rad 처져 몸이 기록보다 7 cm 낮고
+// 숙임 pitch 가 0.17 (기록 0.29) 이었다 (tests/posture-real-motion.test.mjs).
+export const ACTION_TAU_SCALE = 0.5;
 const POSE_ACTION = { StandDown: 'stand_down', StandUp: 'stand_up' };
 // 앉기 · 앉은 자세에서 일어서기 (실기 Go2 X 순정 기록 moves_dog_sit.hpp dog_sit_down · dog_rise, 실행기 runner.cpp 와 같은 뜻):
 // Sit 은 앉는 기록 끝 자세를 붙잡고 앉아 있다 (SITTING). RiseSit 은 앉아 있을 때만 일어서는 기록을 돌고 선다.
@@ -71,6 +77,8 @@ const GESTURE_ROWS = {
   Sit: SIT_ROWS.slice(0, SIT_CUT),
   RiseSit: SIT_ROWS.slice(SIT_CUT).map(([t, ...q]) => [t - SIT_ROWS[SIT_CUT][0], ...q]),
 };
+const GESTURE_TAU = { ...STOCK_TAU, Sit: STOCK_TAU.Sit.slice(0, SIT_CUT), RiseSit: STOCK_TAU.Sit.slice(SIT_CUT) };
+const ZERO = new Array(12).fill(0);
 
 export function isStockAction(name) {
   return typeof name === 'string' && (Object.hasOwn(POSE_ACTION, name) || Object.hasOwn(GESTURE_ROWS, name));
@@ -94,7 +102,7 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
   // tap: 반듯한 서기에서 걷기로 옮기는 동안 눌린 이동 명령 { v: 마지막 값, s: 눌린 초 }. 넘겨받은 뒤 손이 떨어졌으면 그만큼 정책에 준다
   let state = 'STANDING', walking = true, job = null, still = false, held = null, quiet = 0, tap = null, replayed = false;
   let action = null, actionResult = null;
-  // sitting: 앉은 자세 관절 목표 (SITTING 동안 ACTION_PD 로 붙잡음) · sitWasWalking: 앉기 전 걷기 정책이 돌았음 (일어선 뒤 같은 데로)
+  // sitting: 앉기 마지막 틀 { target, tau } (SITTING 동안 ACTION_PD + 기록 토크로 붙잡음) · sitWasWalking: 앉기 전 걷기 정책이 돌았음 (일어선 뒤 같은 데로)
   let sitting = null, sitWasWalking = false;
   const integral = new Float64Array(12);
   const q = () => Array.from(sim.d.qpos.subarray(7, 19));
@@ -119,9 +127,10 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
 
   function startGesture(id, name) {
     const wasWalking = name === 'RiseSit' ? sitWasWalking : walking;
-    const frames = [{ at: 0, target: q() }, ...GESTURE_ROWS[name].map(([t, ...target]) =>
-      ({ at: t + ACTION_BLEND_S, target: sim.I2M.map((i) => target[i]) }))];
-    if (name !== 'Sit') frames.push({ at: frames.at(-1).at + ACTION_RETURN_S, target: STAND_MJ });
+    const tau = GESTURE_TAU[name];
+    const frames = [{ at: 0, target: q(), tau: ZERO }, ...GESTURE_ROWS[name].map(([t, ...target], r) =>
+      ({ at: t + ACTION_BLEND_S, target: sim.I2M.map((i) => target[i]), tau: tau ? sim.I2M.map((i) => tau[r][i] * ACTION_TAU_SCALE) : ZERO }))];
+    if (name !== 'Sit') frames.push({ at: frames.at(-1).at + ACTION_RETURN_S, target: STAND_MJ, tau: ZERO });
     pausePolicy();
     sitting = null;
     job = null;
@@ -134,15 +143,19 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
     action.t += physicsDt;
     while (action.index + 2 < frames.length && action.t >= frames[action.index + 1].at) action.index++;
     const from = frames[action.index], goal = frames[action.index + 1];
-    physics(goal.target, from.target, Math.min(1, (action.t - from.at) / (goal.at - from.at)), ACTION_PD);
+    const frac = Math.min(1, (action.t - from.at) / (goal.at - from.at));
+    // 기록 행 사이 속도 (rad/s) 를 감쇠의 목표로: 감쇠가 기록 속도를 거스르지 않게 (실행기 send_ff 가 기록 dq 를 함께 보내는 것과 같은 뜻)
+    const span = goal.at - from.at, pd = ACTION_PD;
+    physics(goal.target, from.target, frac, pd, 0, goal.tau.map((g, i) =>
+      from.tau[i] + (g - from.tau[i]) * frac + pd.kd * (goal.target[i] - from.target[i]) / span));
   }
 
-  function physics(goal, from, frac, pd, ki = 0) {
+  function physics(goal, from, frac, pd, ki = 0, ff = ZERO) {
     const qp = sim.d.qpos, v = sim.d.qvel, u = sim.d.ctrl;
     for (let i = 0; i < 12; i++) {
       const target = from ? from[i] + (goal[i] - from[i]) * frac : goal[i];
       if (ki) integral[i] = Math.max(-STILL_I_MAX, Math.min(STILL_I_MAX, integral[i] + ki * (target - qp[7 + i]) * physicsDt));
-      u[i] = mode.torque(pd.kp * (target - qp[7 + i]) - pd.kd * v[6 + i] + (ki ? integral[i] : 0), v[6 + i], sim.I2M[i]);
+      u[i] = mode.torque(pd.kp * (target - qp[7 + i]) - pd.kd * v[6 + i] + (ki ? integral[i] : 0) + ff[i], v[6 + i], sim.I2M[i]);
     }
     mj.mj_step(sim.m, sim.d);
     onPhys();
@@ -248,14 +261,14 @@ export function createPosture(mj, sim, { onPhys = () => {} } = {}) {
           physics(job.goal, job.dur > 0 ? job.from : null, job.dur > 0 ? Math.min(1, job.t / job.dur) : 1, MOVE_PD, job.ki ?? 0);
         } else if (held) physics(held, null, 1, MOVE_PD);
         else if (still) physics(STAND_MJ, null, 1, MOVE_PD, STILL_KI);
-        else if (sitting) physics(sitting, null, 1, ACTION_PD);
+        else if (sitting) physics(sitting.target, null, 1, ACTION_PD, 0, sitting.tau);
         else physics(LIE_MJ, null, 1, HOLD_PD);
       }
       sim.t += policyDt;
       sim.hold(0); // 물리 걸음 없이 몸 속도 · 중력 방향만 다시 읽는다
       if (action && -sim.grav[2] < 0.5) this.cancelAction('FALLEN');
       if (action?.frames && action.t >= action.frames.at(-1).at - 1e-9) {
-        if (action.name === 'Sit') { state = 'SITTING'; sitting = action.frames.at(-1).target; sitWasWalking = action.wasWalking; }
+        if (action.name === 'Sit') { state = 'SITTING'; sitting = action.frames.at(-1); sitWasWalking = action.wasWalking; }
         else if (action.wasWalking) handOver();
         else { state = 'STANDING'; still = true; }
         finishAction('SUCCEEDED', 'CONFIRMED');

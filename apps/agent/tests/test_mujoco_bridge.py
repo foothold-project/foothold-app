@@ -285,6 +285,32 @@ def test_sim_joint_angles_reach_agent_state_robot_info_joints(tmp_path):
     asyncio.run(run())
 
 
+def test_sim_body_quaternion_reaches_robot_info(tmp_path):
+    """11/30 13:39: 웹 Go2 그림은 몸 기울기를 robot_info.quaternion 에서만 읽는다 (go2model.tsx go2Pose).
+    시뮬이 그 칸을 안 보내 앉기 · 기지개의 몸 pitch 가 그림에서 0 이었다. 실기 (reporting.py) 와 같은 칸으로 보낸다."""
+    import math
+    from apps.contracts.models import AgentState
+    async def run():
+        bridge, _ = make(tmp_path, 'normal')
+        try:
+            await started(bridge, [])
+            await asyncio.sleep(.3)
+            session = Session(identity=identity(time.monotonic))
+            session.update_telemetry(bridge.inputs.telemetry.snapshot())
+            quaternion = session._state()['robot_info']['quaternion']
+            w, x, y, z = quaternion['wxyz']
+            # 자식 줄 roll 0.01 · pitch -0.02 · yaw 0 (ZYX) 를 다시 낸다
+            assert abs(math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) - .01) < 1e-9
+            assert abs(math.asin(2 * (w * y - z * x)) - -.02) < 1e-9
+            assert abs(math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))) < 1e-9
+            assert 0 <= quaternion['age_s'] <= 1.0
+            parsed = AgentState.model_validate({**session._state(), 'stop_ref': 0, 'mode': 'IDLE'})
+            assert parsed.robot_info.quaternion.wxyz == quaternion['wxyz']
+        finally:
+            bridge.close()
+    asyncio.run(run())
+
+
 def test_bad_sim_joint_angles_are_dropped():
     from foothold_agent.mujoco_bridge.node import joint_positions
     good = [0.0] * 12
