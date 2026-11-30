@@ -364,7 +364,7 @@ export const EN: Record<string, string> = {
   '멈춘 임무가 없습니다': 'No paused mission',
   // W108 임무 넘기기
   '임무 넘기기': 'Hand over', '누구에게 넘길까요?': 'Who takes over the mission?', '대기 중이고 배터리가 넉넉한 로봇만 보입니다': 'Only idle robots with enough battery are shown',
-  '넘겨받을 수 있는 로봇이 없습니다': 'No robot can take over', '다른 지도': 'Other map', '거리': 'Distance', '넘기는 중': 'Handing over', '이 서버는 아직 임무 넘기기를 받지 않습니다': 'This server cannot hand over missions yet',
+  '넘겨받을 수 있는 로봇이 없습니다': 'No robot can take over', '이미 넘기는 중입니다': 'Already handing over', '서버가 바쁩니다. 잠시 뒤 다시 누르세요': 'The server is busy. Try again shortly', '넘기기 결과를 알 수 없습니다. 임무 탭에서 확인하세요': 'Handover result unknown. Check the Missions tab', '다른 지도': 'Other map', '거리': 'Distance', '넘기는 중': 'Handing over', '이 서버는 아직 임무 넘기기를 받지 않습니다': 'This server cannot hand over missions yet',
   '같은 로봇에는 넘길 수 없습니다': 'Cannot hand over to the same robot', '받을 로봇을 찾을 수 없습니다': 'Receiving robot not found', '이 임무를 넘길 권한이 없습니다': 'You are not allowed to hand over this mission',
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
@@ -1645,6 +1645,11 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(.+) 배터리가 모자라 넘길 수 없습니다$/, (m) => `${m[1]} battery is too low, cannot hand over`],
   [/^(.+) [은는] 다른 지도에 있어 넘길 수 없습니다$/, (m) => `${m[1]} is on another map, cannot hand over`],
   [/^(.+) 임무를 시작하지 못했습니다$/, (m) => `${m[1]} could not start the mission`],
+  [/^다른 사람이 (.+?)[을를] 조종하고 있어 넘길 수 없습니다$/, (m) => `Someone else is driving ${m[1]}, cannot hand over`],
+  [/^(.+) [은는] 임무 중이라 넘길 수 없습니다$/, (m) => `${m[1]} is on a mission, cannot hand over`],
+  [/^(.+) [은는] 정지 잠금 상태라 넘길 수 없습니다$/, (m) => `${m[1]} is stop locked, cannot hand over`],
+  [/^(.+) [은는] 안전 정지 중이라 넘길 수 없습니다$/, (m) => `${m[1]} is in a safety stop, cannot hand over`],
+  [/^(.+?)[을를] 충전 자리로 보내지 못했습니다$/, (m) => `Could not send ${m[1]} to the charger`],
   // W101 로봇 추가 남은 시간 · 지금 담당
   [/^(\d+:\d\d) 뒤 만료 · 한 번만 씁니다$/, (m) => `Expires in ${m[1]} · one-time use`],
   [/^(.+) \(지금 담당\)$/, (m) => `${m[1]} (current owner)`],

@@ -44,7 +44,7 @@ import { AssignOwner, TransferOwner } from '../../pairing';
 import { PairFlow } from '../u2/pairflow';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
-import { HAND_GO, HAND_MS, HAND_OFF, HandoverPick, handSay, handoverGone, handoverOff, handoverRows, isHandoverDone, showHandover, type HandRow } from './handover';
+import { HAND_GO, HAND_OFF, HandoverPick, handNoReturn, handoverOff, handoverRows, useHandover, type HandRow } from './handover';
 import { IslandPeek } from './island';
 import { ALIGN_AGAIN, ALIGN_NO_RIGHT, ALIGN_STALE, ALIGN_WEAK, ALIGN_WEAK_WHY, AlignPane, WEAK_BELOW, useAlignLost } from './align';
 /** 첫 맞춤 단추 글(W100 · 팀장 18:59: 「지도 위치 맞추기 전」 글과 「지도 위치 맞추기」 단추를 단추 하나로) */
@@ -1318,38 +1318,24 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     else if (paused) runGo('return', let1); else if (live1) returnLive(let1); else say(UNLOCK_WAIT);
     if (zoom) flip(false);
   };
-  // 임무 넘기기(W108 · 팀장 21:32 · 서버 계약 app-lx 21:37): 조종 끝내기 창의 셋째 고름 → 받을 로봇 고르기(같은 창 안). 보내는 동안(최대 약 20 초) 창 잠금.
-  //  200 = 「충전 자리로」 와 같게 바로 lease.release · 섬에 끝 알림. 거절 = 창은 열린 채 까닭 한 줄(release 없음 · 조종권 그대로). 길 없음(옛 서버) = 단추 끔
-  const [hand, setHand] = useState(false), [handBusy, setHandBusy] = useState(false), [handWhy, setHandWhy] = useState('');
-  useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
+  // 임무 넘기기(W108 · 팀장 21:32 · 서버 계약 app-lx 21:59): 조종 끝내기 창의 셋째 고름 → 받을 로봇 고르기(같은 창 안).
+  //  POST 202 = 받음일 뿐(놓지 않음) → 사건 RUN_HANDOVER(또는 10 초 뒤 상태 묻기 DONE)에서 lease.release · 섬 알림. 실패 · 결과 모름 = 쥔 채 까닭.
+  //  기다리는 동안 「넘기는 중」 잠금. 거절 = 창은 열린 채 까닭 한 줄. 길 없음(옛 서버) = 단추 끔
+  const [hand, setHand] = useState(false), [handWhy, setHandWhy] = useState('');
   const names = useRef(c.robots); names.current = c.robots;
-  const nameOf = (id: string) => names.current.find((x) => x.id === id)?.name ?? id;
-  const handGo = (to: HandRow) => {
-    if (handBusy) return;
-    setHandBusy(true); setHandWhy('');
-    const mission = runNow && runNow.name !== RUN_NAME_WAIT ? runNow.name : null;
-    api.handover(r.id, { to_robot_id: to.id, lease_id: rt.get(r.id).lease }, HAND_MS, c.cancel).then((body) => {
-      setHandBusy(false); setHand(false); setEndAsk(false);
-      rt.release(r.id); if (zoom) flip(false);
-      showHandover(isHandoverDone(body) ? body : { from_robot_id: r.id, to_robot_id: to.id, scenario_name: mission }, (id) => (id === to.id ? to.name : nameOf(id)));
-    }, (e: ApiFail) => {
-      setHandBusy(false);
-      if (e.code === 'CANCELED') return;
-      if (handoverGone(e)) { setHand(false); return; }   // 고르는 창으로 돌아가 단추가 꺼지고 까닭 한 줄
-      setHandWhy(e.said ? handSay(e.code, e.detail, r.name, to.name, e.message) : e.message);
-    });
-  };
-  // 실시간 넘김 사건(다른 화면에서 넘긴 경우 포함): 이 로봇이 넘긴 쪽 · 받은 쪽이면 같은 섬 알림. 실패는 거절과 같은 문구
   const handOpen = useRef(false); handOpen.current = hand;
-  useEffect(() => rt.onEvent((e) => {
-    if (e.code === 'RUN_HANDOVER' && isHandoverDone(e.data) && (e.data.from_robot_id === r.id || e.data.to_robot_id === r.id)) showHandover(e.data, nameOf);
-    else if (e.code === 'RUN_HANDOVER_FAILED') {
-      const x = (e.data ?? {}) as { from_robot_id?: unknown; to_robot_id?: unknown; code?: unknown; detail?: unknown };
-      if ((e.robot ?? x.from_robot_id) !== r.id || typeof x.code !== 'string') return;
-      const t = handSay(x.code, x.detail && typeof x.detail === 'object' ? x.detail as Record<string, unknown> : undefined, r.name, typeof x.to_robot_id === 'string' ? nameOf(x.to_robot_id) : '받을 로봇');
-      if (handOpen.current) setHandWhy(t); else say(t);
-    }
-  }), [r.id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const handFlow = useHandover({ robot: r.id, name: (id) => names.current.find((x) => x.id === id)?.name ?? id, cancel: c.cancel,
+    done: (m) => {   // 서버가 넘김을 마침: 쥔 조종권이 있으면 놓음(「충전 자리로」 와 같은 반납)
+      setHand(false); setEndAsk(false);
+      if (rt.get(r.id).lease) rt.release(r.id);
+      if (zoom) flip(false);
+      if (m.return_code) say(handNoReturn(r.name));
+    },
+    warn: (t) => { if (handOpen.current) setHandWhy(t); },   // 창 밖이면 섬 경고만(handover.tsx)
+    gone: () => setHand(false) });
+  const handBusy = handFlow.busy;
+  useEffect(() => { if (!endAsk && !handBusy) setHand(false); }, [endAsk, handBusy]);
+  const handGo = (to: HandRow) => { setHandWhy(''); handFlow.go(to, rt.get(r.id).lease); };
   const driveClick = () => { if (next) say(next); else if (!can) say(noDrive(c, r, demo)); else if (mine && !relatch) { if (endRun) setEndAsk(true); else endDrive(); } else if (!mine && d.off) say('로봇 연결이 끊겼습니다 · 다시 연결되면 누르세요'); else if (!mine && d.takeWhy) say(d.takeWhy); else if (relatch) { if (unlockGo == null && !unlockBusy) startGo(); } else d.take(); };
   // 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04 6 · 20:29): 「정지 잠금」 + 짧은 까닭 한 줄. Space 처리 · 안전 값은 그대로
   const lockWhy = lockTag ? lockShort(c, r, holderOf(r), can) : '';

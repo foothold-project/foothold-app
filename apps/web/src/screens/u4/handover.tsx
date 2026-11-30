@@ -1,13 +1,14 @@
 // 임무 넘기기(W108 · 팀장 21:32 · 시안 s6_hand_choose · s6_hand_pick · s6_hand_done): 조종 끝내기 창의 셋째 고름.
-// 서버 계약(app-lx 21:37 · 서버 구현 전 · 모의로만 잼): POST /robots/{A}/mission/handover {to_robot_id, lease_id} → 200 HandoverDone · 거절은 code(아래 handSay).
+// 서버 계약(app-lx 21:59 · 서버 구현 전 · 모의로만 잼): POST /robots/{A}/mission/handover {to_robot_id, lease_id} → 202 MissionHandover(받음일 뿐) · 거절은 code(아래 handSay).
+// 끝은 사건 RUN_HANDOVER(A) · RUN_HANDOVER_RECEIVED(B) · RUN_HANDOVER_FAILED, 10 초 안에 안 오면 GET …/handover/{handover_id} 로 물음(useHandover).
 // 받을 로봇 = 대기(IDLE) · 연결 · 도는 임무 없음 · 배터리가 조직 설정 run_min_battery_pct 초과(fake handoverMinBat · 옛 서버 30).
 // 거리 = 같은 지도 판 위에 두 로봇 위치가 다 있을 때만(직선) · 위치 없으면 「거리 모름」 · 다른 지도면 「다른 지도」 로 보이고 못 고름(서버도 거절).
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { Location, ScreenState } from '../../../../contracts/ts';
-import type { ApiFail } from '../../api';
+import { api, type ApiFail } from '../../api';
 import { batPct, eulReul, eunNeun, handoverMinBat, iGa, idleSim, runOn, type Robot } from '../../fake';
 import { onMap } from '../../proto/u5';
-import { runSay } from '../../rt';
+import { rt, runSay } from '../../rt';
 import { peekIsland } from './island';
 
 export const HAND_GO = '임무 넘기기', HAND_ASK = '누구에게 넘길까요?', HAND_SUB = '대기 중이고 배터리가 넉넉한 로봇만 보입니다';
@@ -20,10 +21,17 @@ export const handHome = (name: string) => `넘기면 ${name} ${eunNeun(name)} �
 export const handDone = (to: string, mission: string) => `${to} ${iGa(to)} ${mission}${eulReul(mission)} 이어 받았습니다`;
 /** 넘기기 기다림 한도: 서버가 받을 로봇의 임무 시작까지 최대 약 20 초(app-lx 21:37) + 여유 */
 export const HAND_MS = 35_000;
+/** 202 뒤 사건이 이만큼 안 오면 상태를 물음 · PENDING 이면 이 틈으로 다시(전체 HAND_MS 안) */
+export const HAND_POLL_MS = 10_000, HAND_REPOLL_MS = 3_000;
+/** 상태 묻기 404 HANDOVER_UNKNOWN(서버가 다시 켜짐) · 한도 넘김: 조종권은 쥔 채 */
+export const HAND_UNKNOWN = '넘기기 결과를 알 수 없습니다. 임무 탭에서 확인하세요';
+/** 넘김은 됐으나 A 를 충전 자리로 못 보냄(return_code 있음) */
+export const handNoReturn = (a: string) => `${a}${eulReul(a)} 충전 자리로 보내지 못했습니다`;
 
-/** 200 본문 · 실시간 RUN_HANDOVER data(같은 꼴) */
-export type HandoverDone = { from_robot_id: string; to_robot_id: string; from_run_id?: string; to_run_id?: string; scenario_id?: string; scenario_name?: string | null; start_idx?: number; waypoints?: unknown };
-export const isHandoverDone = (x: unknown): x is HandoverDone => !!x && typeof (x as HandoverDone).from_robot_id === 'string' && typeof (x as HandoverDone).to_robot_id === 'string';
+/** 202 본문 · 사건 data · 상태 묻기 답(MissionHandover · app-lx 21:59) */
+export type MissionHandover = { handover_id?: string; from_robot_id: string; to_robot_id: string; from_run_id?: string; to_run_id?: string; scenario_id?: string; scenario_version?: number;
+  scenario_name?: string | null; start_idx?: number; points?: unknown; return_code?: string | null; reason?: string | null; state?: 'PENDING' | 'DONE' | 'FAILED' };
+export const isHandover = (x: unknown): x is MissionHandover => !!x && typeof (x as MissionHandover).from_robot_id === 'string' && typeof (x as MissionHandover).to_robot_id === 'string';
 
 /** 서버 넘기기 길이 없다고 답한 적이 있으면 그 까닭(이 탭이 열린 동안 · 새로고침하면 다시 시도) */
 let off = '';
@@ -35,7 +43,7 @@ export function handoverGone(e: Pick<ApiFail, 'status' | 'code' | 'message' | 's
   return false;
 }
 /** 시험용 */
-export const resetHandover = () => { off = ''; shown = ''; };
+export const resetHandover = () => { off = ''; shown = ''; settled.clear(); };
 
 /** 거절 사람 말 한 줄(app-lx 21:37 코드표). a = 넘기는 로봇 이름, b = 받을 로봇 이름 */
 export function handSay(code: string, detail: Record<string, unknown> | undefined, a: string, b: string, message?: string): string {
@@ -44,9 +52,17 @@ export function handSay(code: string, detail: Record<string, unknown> | undefine
     case 'NOT_FOUND': return message && message !== '찾을 수 없습니다.' ? message : '받을 로봇을 찾을 수 없습니다';
     case 'HANDOVER_FORBIDDEN': return '이 임무를 넘길 권한이 없습니다';
     case 'HANDOVER_NOT_CONTROLLER': return `${a} 조종권을 쥔 사람만 넘길 수 있습니다`;
-    case 'HANDOVER_NO_MISSION': return `${a}에 넘길 임무가 없습니다`;
+    case 'HANDOVER_NO_MISSION': return detail?.reason === 'HANDOVER_PENDING' ? '이미 넘기는 중입니다' : `${a}에 넘길 임무가 없습니다`;
+    case 'SERVER_BUSY': return '서버가 바쁩니다. 잠시 뒤 다시 누르세요';
     case 'HANDOVER_TARGET_OFFLINE': return `${b} 연결이 끊겨 넘길 수 없습니다`;
-    case 'HANDOVER_TARGET_BUSY': return detail?.reason === 'REAL_ROBOT_DISABLED' ? `${b} 실기 예약 실행이 꺼져 있어 넘길 수 없습니다` : `${b} ${eunNeun(b)} 다른 일을 하고 있어 넘길 수 없습니다`;
+    case 'HANDOVER_TARGET_BUSY': switch (detail?.reason) {
+      case 'REAL_ROBOT_DISABLED': return `${b} 실기 예약 실행이 꺼져 있어 넘길 수 없습니다`;
+      case 'LEASE_HELD': return `다른 사람이 ${b}${eulReul(b)} 조종하고 있어 넘길 수 없습니다`;
+      case 'RUN_ACTIVE': return `${b} ${eunNeun(b)} 임무 중이라 넘길 수 없습니다`;
+      case 'STOP_LATCHED': return `${b} ${eunNeun(b)} 정지 잠금 상태라 넘길 수 없습니다`;
+      case 'SAFETY_STOP': return `${b} ${eunNeun(b)} 안전 정지 중이라 넘길 수 없습니다`;
+      default: return `${b} ${eunNeun(b)} 다른 일을 하고 있어 넘길 수 없습니다`;
+    }
     case 'HANDOVER_TARGET_BATTERY': return typeof detail?.battery_pct === 'number' ? `${b} 배터리 ${batPct(detail.battery_pct)} % 라 넘길 수 없습니다` : `${b} 배터리가 모자라 넘길 수 없습니다`;
     case 'HANDOVER_TARGET_MAP': return `${b} ${eunNeun(b)} 다른 지도에 있어 넘길 수 없습니다`;
     case 'HANDOVER_START_FAILED': return typeof detail?.code === 'string' ? runSay(detail.code, b) : `${b} 임무를 시작하지 못했습니다`;
@@ -56,11 +72,71 @@ export function handSay(code: string, detail: Record<string, unknown> | undefine
 
 /** 넘긴 끝 알림을 섬에 한 번(내 200 답과 실시간 RUN_HANDOVER 가 같은 넘김이면 한 번만). name = 로봇 id → 이름 */
 let shown = '';
-export function showHandover(d: HandoverDone, name: (id: string) => string) {
-  const key = `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
+/** 끝을 낸 넘김(handover_id) · 사건과 상태 묻기 답이 겹쳐도 한 번만 */
+const settled = new Set<string>();
+export function showHandover(d: MissionHandover, name: (id: string) => string) {
+  const key = d.handover_id ?? `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
   if (key === shown) return;
   shown = key;
   peekIsland(handDone(name(d.to_robot_id), d.scenario_name || '임무'));
+}
+
+/** 넘기기 흐름(이 화면 로봇 robot = A). go = POST(202 받음) → 사건 또는 상태 묻기로 끝. 기다리는 동안 busy.
+ *  done = 넘김 끝(쥔 조종권 반납 · 창 닫기는 부르는 쪽) · warn = 창 안 까닭 한 줄 · gone = 길 없음(단추 끔) */
+export function useHandover(o: { robot: string; name: (id: string) => string; cancel?: AbortSignal; done: (m: MissionHandover) => void; warn: (t: string) => void; gone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const cb = useRef(o); cb.current = o;
+  const pend = useRef<{ id: string | null; to: HandRow; at: number } | null>(null), timer = useRef<number | undefined>(undefined);
+  const stop = () => { window.clearTimeout(timer.current); pend.current = null; setBusy(false); };
+  const key = (m: MissionHandover) => m.handover_id ?? `${m.from_robot_id}:${m.to_run_id ?? ''}`;
+  const finish = (m: MissionHandover) => {
+    if (settled.has(key(m))) return;
+    settled.add(key(m));
+    const mine = !!pend.current || !!rt.get(o.robot).lease;
+    stop(); showHandover(m, cb.current.name);
+    if (mine) cb.current.done(m);
+  };
+  const failed = (m: Partial<MissionHandover>, reason: string | null | undefined) => {
+    if (m.handover_id) { if (settled.has(m.handover_id)) return; settled.add(m.handover_id); }
+    stop();
+    const t = handSay(reason ?? '', undefined, cb.current.name(o.robot), m.to_robot_id ? cb.current.name(m.to_robot_id) : '');
+    peekIsland(t); cb.current.warn(t);
+  };
+  const unknown = () => { stop(); peekIsland(HAND_UNKNOWN); cb.current.warn(HAND_UNKNOWN); };
+  const later = () => { const p = pend.current; if (!p) return; if (Date.now() - p.at >= HAND_MS) unknown(); else timer.current = window.setTimeout(poll, HAND_REPOLL_MS); };
+  function poll() {
+    const p = pend.current; if (!p) return;
+    if (!p.id) { later(); return; }
+    api.handoverState(o.robot, p.id, cb.current.cancel).then((x) => {
+      if (pend.current !== p) return;
+      if (!isHandover(x)) { later(); return; }
+      if (x.state === 'DONE') finish(x); else if (x.state === 'FAILED') failed(x, x.reason); else later();
+    }, (e: ApiFail) => { if (pend.current !== p || e.code === 'CANCELED') return; if (e.code === 'HANDOVER_UNKNOWN') unknown(); else later(); });
+  }
+  const go = (to: HandRow, lease: string | null) => {
+    if (busy || pend.current) return;
+    const p = { id: null as string | null, to, at: Date.now() }; pend.current = p; setBusy(true);
+    api.handover(o.robot, { to_robot_id: to.id, lease_id: lease }, HAND_MS, cb.current.cancel).then((x) => {
+      if (pend.current !== p) return;
+      if (isHandover(x) && x.handover_id) { if (settled.has(x.handover_id)) { stop(); return; } p.id = x.handover_id; }
+      timer.current = window.setTimeout(poll, HAND_POLL_MS);
+    }, (e: ApiFail) => {
+      if (pend.current !== p) return;
+      stop();
+      if (e.code === 'CANCELED') return;
+      if (handoverGone(e)) { cb.current.gone(); return; }
+      cb.current.warn(e.said ? handSay(e.code, e.detail, cb.current.name(o.robot), to.name, e.message) : e.message);
+    });
+  };
+  useEffect(() => rt.onEvent((e) => {
+    const m = e.data;
+    if (!isHandover(m)) return;
+    if (e.code === 'RUN_HANDOVER' && m.from_robot_id === o.robot) finish(m);
+    else if (e.code === 'RUN_HANDOVER_RECEIVED' && m.to_robot_id === o.robot) showHandover(m, cb.current.name);
+    else if (e.code === 'RUN_HANDOVER_FAILED' && m.from_robot_id === o.robot) failed(m, m.reason);
+  }), [o.robot]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return { busy, go };
 }
 
 export type HandRow = { id: string; name: string; battery: number; dist: number | null; other?: true };

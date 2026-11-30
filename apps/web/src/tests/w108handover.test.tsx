@@ -11,7 +11,7 @@ import { simTune } from '../phone';
 import { api, ApiFail } from '../api';
 import { setBatteryLevels } from '../fake';
 import { END_HOME, END_RESUME } from '../screens/u4/robotu4';
-import { HAND_GO, HAND_MAP, HAND_OFF, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
+import { HAND_GO, HAND_MAP, HAND_OFF, HAND_UNKNOWN, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
 import { PEEK_MS, islandPeek, peekIsland } from '../screens/u4/island';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -61,6 +61,11 @@ describe('서버 답 읽기', () => {
     expect(handSay('HANDOVER_TARGET_BUSY', {}, 'K-03', 'K-05')).toBe('K-05 는 다른 일을 하고 있어 넘길 수 없습니다');
     expect(handSay('HANDOVER_TARGET_MAP', {}, 'K-03', 'K-05')).toBe('K-05 는 다른 지도에 있어 넘길 수 없습니다');
     expect(handSay('HANDOVER_SELF', {}, 'K-03', 'K-03')).toBe('같은 로봇에는 넘길 수 없습니다');
+    expect(handSay('HANDOVER_TARGET_BUSY', { reason: 'LEASE_HELD' }, 'K-03', 'K-05')).toBe('다른 사람이 K-05를 조종하고 있어 넘길 수 없습니다');
+    expect(handSay('HANDOVER_TARGET_BUSY', { reason: 'STOP_LATCHED' }, 'K-03', 'K-05')).toBe('K-05 는 정지 잠금 상태라 넘길 수 없습니다');
+    expect(handSay('HANDOVER_NO_MISSION', { reason: 'HANDOVER_PENDING' }, 'K-03', 'K-05')).toBe('이미 넘기는 중입니다');
+    expect(handSay('HANDOVER_TARGET_BATTERY', { battery_pct: null }, 'K-03', 'K-05')).toBe('K-05 배터리가 모자라 넘길 수 없습니다');
+    expect(handSay('SERVER_BUSY', undefined, 'K-03', 'K-05')).toBe('서버가 바쁩니다. 잠시 뒤 다시 누르세요');
     expect(handSay('HANDOVER_START_FAILED', { code: 'RUN_MOVING' }, 'K-03', 'K-05')).not.toMatch(/HANDOVER/);
   });
 });
@@ -145,7 +150,9 @@ describe('로봇 탭 임무 넘기기', () => {
     expect($('.hfoot')!.textContent).toBe('넘기면 Go2-7 은 충전 자리로 갑니다');
     click($('[data-hand-back]')!); expect($('[data-u4-end-ask]')).not.toBeNull();
   });
-  it('200 = lease.release 바로 · 섬에 「Go2-8 이 순찰 A를 이어 받았습니다」 · 보내는 동안(20 초) 잠금 · 두 번 눌러도 한 번', async () => {
+  const MH = { handover_id: 'h1', from_robot_id: 'r7', to_robot_id: 'r8', from_run_id: 'run1', to_run_id: 'run9', scenario_id: 's1', scenario_version: 1, scenario_name: '순찰 A', start_idx: 1, points: [] };
+  const ev = (code: string, data: object) => act(() => { w.recv({ t: 'event', code, robot: 'r7', data }); });
+  it('202 = 아직 놓지 않음 · 「넘기는 중」 잠금 · 두 번 눌러도 한 번 · 사건 RUN_HANDOVER 에서 lease.release + 섬 「Go2-8 이 순찰 A를 이어 받았습니다」', async () => {
     ready();
     const s = serverHand();
     openPick();
@@ -154,18 +161,55 @@ describe('로봇 탭 임무 넘기기', () => {
     expect(hand).toHaveBeenCalledTimes(1);
     expect(hand!.mock.calls[0][0]).toBe('r7');
     expect(hand!.mock.calls[0][1]).toEqual({ to_robot_id: 'r8', lease_id: expect.any(String) });
-    tick(20_000);
+    await s.ok(MH);
+    tick(5_000);
     expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(true); expect($('[data-hand-back]')!.hasAttribute('disabled')).toBe(true);
     expect($('[data-hand-go]')!.textContent).toBe('넘기는 중');
     act(() => { (box.querySelector('.veil') as HTMLElement).click(); }); expect($('[data-u4-hand]')).not.toBeNull();   // 기다리는 동안 바깥 눌러도 닫히지 않음
-    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
-    await s.ok({ from_robot_id: 'r7', to_robot_id: 'r8', from_run_id: 'run1', to_run_id: 'run9', scenario_id: 's1', scenario_name: '순찰 A', start_idx: 1, waypoints: [] });
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);   // 202 는 받음일 뿐
+    ev('RUN_HANDOVER', { ...MH, return_code: null });
     expect(sentOf(n0).filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r7']);
     expect($('[data-u4-hand]')).toBeNull(); expect($('.right[data-u4-zoom]')).toBeNull();
     expect($('[data-island-peek]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
-    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER', robot: 'r7', data: { from_robot_id: 'r7', to_robot_id: 'r8', from_run_id: 'run1', to_run_id: 'run9', scenario_name: '순찰 A' } }); });
-    tick(PEEK_MS - 50); expect($('[data-island-peek]')).not.toBeNull();   // 같은 넘김의 실시간 사건은 다시 펼치지 않음(처음 시각 그대로 끝남)
+    ev('RUN_HANDOVER', { ...MH, return_code: null });
+    tick(PEEK_MS - 50); expect($('[data-island-peek]')).not.toBeNull();   // 같은 넘김(handover_id)은 다시 펼치지 않음
     tick(100); expect($('[data-island-peek]')).toBeNull();
+    expect(sentOf(n0).filter((m) => m.t === 'lease.release')).toHaveLength(1);
+  });
+  it('사건이 10 초 안에 안 오면 상태 묻기: PENDING = 다시 · DONE = release · return_code 있으면 충전 자리로 못 보냄 한 줄', async () => {
+    ready();
+    const s = serverHand();
+    const answers: unknown[] = [{ ...MH, state: 'PENDING' }, { ...MH, state: 'DONE', return_code: 'LEASE_MISMATCH' }];
+    const st = vi.spyOn(api, 'handoverState').mockImplementation(() => Promise.resolve(answers.shift()));
+    openPick(); const n0 = w.sent.length;
+    click($('[data-hand-go]')!); await s.ok(MH);
+    tick(9_900); expect(st).not.toHaveBeenCalled();
+    await act(async () => { vi.advanceTimersByTime(200); await Promise.resolve(); await Promise.resolve(); });
+    expect(st).toHaveBeenCalledTimes(1); expect(st.mock.calls[0].slice(0, 2)).toEqual(['r7', 'h1']);
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
+    await act(async () => { vi.advanceTimersByTime(3_100); await Promise.resolve(); await Promise.resolve(); });
+    expect(st).toHaveBeenCalledTimes(2);
+    expect(sentOf(n0).filter((m) => m.t === 'lease.release')).toHaveLength(1);
+    expect($('[data-island-peek]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
+    expect($('[data-u4-why]')!.textContent).toBe('Go2-7을 충전 자리로 보내지 못했습니다');
+    st.mockRestore();
+  });
+  it('상태 묻기 404 HANDOVER_UNKNOWN = 결과 모름 경고 · 쥔 채 · FAILED = 까닭 · 쥔 채', async () => {
+    ready();
+    let s = serverHand();
+    const st = vi.spyOn(api, 'handoverState').mockImplementation(() => Promise.reject(new ApiFail(404, 'HANDOVER_UNKNOWN', 'x', true)));
+    openPick(); const n0 = w.sent.length;
+    click($('[data-hand-go]')!); await s.ok(MH);
+    await act(async () => { vi.advanceTimersByTime(10_100); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect($('[data-hand-why]')!.textContent).toBe(HAND_UNKNOWN); expect($('[data-island-peek]')!.textContent).toBe(HAND_UNKNOWN);
+    expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(false);
+    hand!.mockRestore(); s = serverHand();
+    st.mockImplementation(() => Promise.resolve({ ...MH, handover_id: 'h2', state: 'FAILED', reason: 'HANDOVER_TARGET_OFFLINE' }));
+    click($('[data-hand-go]')!); await s.ok({ ...MH, handover_id: 'h2' });
+    await act(async () => { vi.advanceTimersByTime(10_100); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    expect($('[data-hand-why]')!.textContent).toBe('Go2-8 연결이 끊겨 넘길 수 없습니다');
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
+    st.mockRestore();
   });
   it('거절 = 창 열린 채 까닭 한 줄 · release 없음(조종권 그대로)', async () => {
     ready();
@@ -192,17 +236,21 @@ describe('로봇 탭 임무 넘기기', () => {
     expect($('[data-u4-end="handover"]')!.hasAttribute('disabled')).toBe(true);
     expect($('[data-hand-off]')!.textContent).toBe(HAND_OFF);
   });
-  it('실시간 RUN_HANDOVER(다른 화면에서 넘김) = 받은 로봇 화면에도 섬 알림 · RUN_HANDOVER_FAILED = 거절 문구', () => {
+  it('B 화면 RUN_HANDOVER_RECEIVED = 섬 알림 · 상관없는 넘김은 없음 · RUN_HANDOVER_FAILED = 까닭(쥔 채)', async () => {
     ready();
-    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER', data: { from_robot_id: 'r8', to_robot_id: 'r7', to_run_id: 'run5', scenario_name: '가스 점검' } }); });
+    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h5', from_robot_id: 'r8', to_robot_id: 'r7', to_run_id: 'run5', scenario_name: '가스 점검' } }); });
     expect($('[data-island-peek]')!.textContent).toBe('Go2-7 이 가스 점검을 이어 받았습니다');
     tick(PEEK_MS + 10);
-    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER', data: { from_robot_id: 'r3', to_robot_id: 'r1', to_run_id: 'run6', scenario_name: '가스 점검' } }); });
+    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h6', from_robot_id: 'r3', to_robot_id: 'r1', scenario_name: '가스 점검' } }); });
     expect($('[data-island-peek]')).toBeNull();   // 이 화면 로봇과 상관없는 넘김
-    hand = vi.spyOn(api, 'handover').mockImplementation(() => new Promise(() => {}));
-    openPick();
-    act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_FAILED', robot: 'r7', data: { to_robot_id: 'r8', code: 'HANDOVER_TARGET_MAP' } }); });
+    const s = serverHand();
+    openPick(); const n0 = w.sent.length;
+    click($('[data-hand-go]')!); await s.ok(MH);
+    ev('RUN_HANDOVER_FAILED', { ...MH, reason: 'HANDOVER_TARGET_MAP' });
     expect($('[data-hand-why]')!.textContent).toBe('Go2-8 은 다른 지도에 있어 넘길 수 없습니다');
+    expect($('[data-island-peek]')!.textContent).toBe('Go2-8 은 다른 지도에 있어 넘길 수 없습니다');
+    expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(false);
+    expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
   });
   it('다른 지도 로봇은 「다른 지도」 · 못 고름', () => {
     ready();
