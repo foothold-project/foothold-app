@@ -20,8 +20,9 @@ reviewer 11/30 18:43: the screen shows what the body walks):
   policy_wait loading · posture -> RUNNING GAIT_LOADING · GAIT_WAITING_POSTURE (the child loads the world, or waits
                                until the body stands or lies still)
   no answer for CHILD_WAIT_S -> FAILED GAIT_TIMEOUT, the child is told back
-A cancel after the child was told tells it back. GaitState.gait and control follow the ONNX the child reports
-while no switch runs, so a body still walking the other ONNX is never shown as the mode it left.
+A cancel after the child was told tells it back. GaitState.gait and control follow the ONNX the child reports,
+so a body still walking the other ONNX is never shown as the mode it left, and choosing a mode whose ONNX the child
+does not walk yet waits for the child even when it is self.mode (a told-back line still on its way).
 It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic), except when
 FH_SIM_POLICY_DIR names a START policy folder (start-*): then it starts in start (LOWLEVEL) (mai 11/29 20:08).
 
@@ -84,9 +85,10 @@ class SimGait:
 
     @property
     def current(self):
-        """The mode shown: self.mode, unless the child reports it walks the other ONNX (no switch running)."""
+        """The mode shown: self.mode, unless the child reports it walks the other ONNX (a switch running or not:
+        the screen shows what the body walks)."""
         report = self.child.policy_report if self.child is not None else None
-        if self.job is None and report is not None and report[0] != child_policy(self.mode):
+        if report is not None and report[0] != child_policy(self.mode):
             return 'ame2' if report[0] == 'ame2' else 'start'
         return self.mode
 
@@ -121,7 +123,8 @@ class SimGait:
         if code is not None:
             self._report(request_id, gait, 'REJECTED', code)
             return False
-        if gait == self.mode:
+        if gait == self.current:   # what the body already walks (reviewer 19:53: not self.mode while the child differs)
+            self.mode = gait
             self._report(request_id, gait, 'SUCCEEDED', 'OK')
             return False
         self.job = (request_id, gait, self.now() + SWITCH_S, None)
@@ -141,7 +144,8 @@ class SimGait:
             return self.result
         request_id, gait, deadline, seq = self.job
         target = child_policy(gait)
-        if self.child is None or target == child_policy(self.mode):
+        report = self.child.policy_report if self.child is not None else None
+        if self.child is None or (target == child_policy(self.mode) and (report is None or report[0] == target)):
             self.job = None
             self.mode = gait
             self._report(request_id, gait, 'SUCCEEDED', 'OK')

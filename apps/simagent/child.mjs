@@ -143,7 +143,7 @@ function emit() {
     pitch: Math.asin(Math.max(-1, Math.min(1, 2 * (q[3] * q[5] - q[6] * q[4])))),
     policy_hz: policyRate.hz(now()), // 걸음이 1 s 넘게 없으면 (엎드림 · 반듯이 서기) null
     policy: walkingPolicy, policy_ack: policyAck, policy_failed: policyFailed,
-    policy_wait: wantPolicy === walkingPolicy ? null : worlds[wantPolicy] ? 'posture' : 'loading',
+    policy_wait: wantPolicy === walkingPolicy ? null : worlds[wantPolicy] && swapBlocked() ? 'posture' : 'loading',
     source: 'mujoco', plugin_mode: 'REALTIME',
   };
   process.stdout.write(JSON.stringify(s) + '\n');
@@ -169,6 +169,7 @@ const stats = process.env.FH_SIM_STEP_STATS ? (() => {
 })() : null;
 // 걷기 정책 바꾸기: 가져올 월드가 없으면 뒤에서 불러오고, 있으면 서 있고 (자세 · 몸짓 · 리셋 중 아님) 몸이 그대로일 때 넘긴다.
 // 불러오기 실패 (파일 없음 · sha 다름) 면 지금 정책 그대로 걷고 stderr 에 한 줄 · 상태 줄 policy_failed.
+const swapBlocked = () => resetting || !(posture.state === 'STANDING' || posture.state === 'LYING') || posture.actionBusy;
 function switchPolicy() {
   const next = worlds[wantPolicy];
   if (!next) {
@@ -185,13 +186,13 @@ function switchPolicy() {
   }
   // 서 있거나 엎드려 멈춘 몸만 (옮기는 중 · 몸짓 · 앉음 · 리셋 중이면 기다림). 엎드린 몸은 넘긴 뒤 새 자세도 엎드림으로
   const lying = posture.state === 'LYING';
-  if (resetting || !(posture.state === 'STANDING' || lying) || posture.actionBusy) return;
+  if (swapBlocked()) return;
   sim.cancelPolicyStep();
   carryBody(next.mj, sim, next.sim);
   simBase += sim.t - next.sim.t; // sim_t 는 이어진다
   world = next; sim = next.sim; walkingPolicy = wantPolicy;
   posture = createPosture(world.mj, sim, { onPhys: addVitals });
-  if (lying) posture.request('stand_down'); // 이미 엎드린 자세에서 엎드림 자세로 (움직임 거의 없음) · 1 s 뒤 LYING
+  if (lying) posture.lie(); // 옮기는 중 (TRANSITIONING) 없이 곧바로 엎드림 붙잡기: stand_up 을 바로 받는다
   sim.cmd = world.command(Z); lastApplied = Z;
   process.stderr.write(JSON.stringify({ event: 'policy', policy: walkingPolicy, model: world.policy.model }) + '\n');
 }

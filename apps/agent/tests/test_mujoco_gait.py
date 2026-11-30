@@ -320,6 +320,40 @@ def test_cancel_after_telling_the_child_tells_it_back_and_shows_what_it_walks(tm
     assert (g.state()['gait'], g.control) == ('classic', 'FACTORY')
 
 
+def test_choosing_the_mode_back_waits_until_the_child_walks_it(tmp_path):
+    """reviewer 19:53: 되돌림 줄을 보낸 뒤 자식이 아직 AME-2 로 걷는 동안 classic 을 다시 고르면, 바로 SUCCEEDED 가 아니라
+    자식이 START 로 걸을 때까지 RUNNING (그동안 GaitState 는 지금 걷는 ame2)."""
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    child.report('ame2')
+    g.cancel()   # 되돌림 'start' 줄이 나갔지만 자식은 아직 ame2
+    body = telemetry('STANDING', clock.t)
+    assert g.request(frame('classic', rid='g-2'), authorized=True, moving=False, latched=False, telemetry=body)
+    assert (g.result['status'], g.state()['gait']) == ('RUNNING', 'ame2')
+    clock.t += SWITCH_S
+    assert g.refresh()['status'] == 'RUNNING' and child.sent == ['ame2', 'start', 'start']
+    assert g.state()['gait'] == 'ame2' and g.control == 'LOWLEVEL'
+    child.report('start')
+    assert g.refresh() == dict(request_id='g-2', gait='classic', status='SUCCEEDED', code='OK', sdk_code=None)
+    assert (g.state()['gait'], g.control) == ('classic', 'FACTORY')
+
+
+def test_choosing_what_the_child_already_walks_takes_that_mode(tmp_path):
+    clock, child = Clock(), FakeChild()
+    child.report('start')
+    g = _ready(tmp_path, clock, child)
+    clock.t += SWITCH_S
+    g.refresh()
+    child.report('ame2')
+    g.cancel()   # 자식은 ame2 로 걷는 중: 화면도 ame2
+    assert not g.request(frame('ame2', rid='g-3'), authorized=True, moving=False, latched=False,
+                         telemetry=telemetry('STANDING', clock.t))
+    assert (g.result['status'], g.state()['gait'], g.mode) == ('SUCCEEDED', 'ame2', 'ame2')
+
+
 def test_switch_that_keeps_the_child_policy_needs_no_child_answer(tmp_path):
     clock, child = Clock(), FakeChild()
     child.report('start')
@@ -415,6 +449,8 @@ _real = _pytest.mark.skipif(not (_os.environ.get('FH_SIM_SRC') and _os.environ.g
 def test_real_child_switch_succeeds_only_after_it_walks_ame2(tmp_path):
     g, report, seen = _real_switch(tmp_path, _M30001)
     assert seen[-1] == ('SUCCEEDED', 'OK', 'ame2'), seen
+    # C7 (reviewer 19:53): 자식이 불러오는 동안은 이전 모드 그대로 보이고 그 뒤에야 SUCCEEDED
+    assert seen.index(('RUNNING', 'GAIT_LOADING', 'classic')) < len(seen) - 1, seen
     assert ('RUNNING', 'STARTED', 'classic') in seen and report[0] == 'ame2'
     assert g.control == 'LOWLEVEL'
 
