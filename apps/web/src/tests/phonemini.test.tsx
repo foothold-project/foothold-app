@@ -45,7 +45,7 @@ describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가�
     return lidar;
   };
   it('판이 있으면 서버 판 그림 · 로봇 점이 칸 가운데(mid · 끝에서 멈춤 없음) · 라이다 축척 = 판 px/m × 0.5 · 돌림 = yaw - 원점 회전', async () => {
-    const lidar = await mount({ map_version_id: 'v1', x: 1, y: 1, yaw: 1.5 } as never);
+    const lidar = await mount({ floor_id: 'f1', map_version_id: 'v1', x: 1, y: 1, yaw: 1.5 } as never);
     expect(box!.querySelector('[data-test-none]')).toBeNull();
     expect(box!.querySelector('.u4 [data-site-mini="v1"] [data-u4-map="v1"], .u4[data-site-mini="v1"] [data-u4-map="v1"]')).not.toBeNull();
     expect(box!.querySelector('[data-u4-mapimg]')!.getAttribute('src')).toBe(api.imageUrl('v1'));
@@ -55,6 +55,10 @@ describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가�
     expect(box!.querySelector('[data-test-lidar]')).not.toBeNull();
     const [ppm, rot] = lidar.mock.lastCall as unknown as [number, number];
     expect(ppm).toBeCloseTo(3200 / 400 / 0.05 * 0.5); expect(rot).toBeCloseTo(1.0);
+  });
+  it('W61 floor_id 없는 위치(Point-LIO · 판 id 가 있어도)는 none · 판도 받지 않음', async () => {
+    const lidar = await mount({ floor_id: null, map_version_id: 'v1', x: 1, y: 1, yaw: 1.5 } as never);
+    expect(box!.querySelector('[data-test-none]')).not.toBeNull(); expect(lidar).not.toHaveBeenCalled(); expect(api.version).not.toHaveBeenCalled();
   });
   it('로봇 위치에 판이 없으면 none(오늘 라이다만)', async () => {
     const lidar = await mount({ map_version_id: null, x: null, y: null } as never);

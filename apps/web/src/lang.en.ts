@@ -332,7 +332,7 @@ export const EN: Record<string, string> = {
   '내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.': 'You can only check robots you own · this robot shows a summary only.', '조종 준비': 'Drive readiness', '연결 방법': 'How to connect', '다시 점검': 'Check again', '엎드림': 'Lying down',
   '걷기 보고 없음': 'No walking report', '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use',
   '경고 60 °C 넘음 · 걷기는 계속합니다 · 쉬게 하려면 「앉아」': 'Warning above 60 °C · keeps walking · to rest, «Sit»', '주의 50 °C': 'Caution 50 °C', '경고 60 °C': 'Warning 60 °C',
-  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '현장 모름': 'Site unknown',
+  '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '위치 추정 없음': 'No localization', '지도 위치 맞추기 전': 'Not aligned to the map yet', '현장 모름': 'Site unknown',
   '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)

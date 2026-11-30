@@ -482,6 +482,23 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-map]')!.getAttribute('data-u4-map')).toBe('v1');
   });
 
+  it('W61 floor_id 없는 위치(Go2 X Point-LIO · 11/30): 지도 칸 · 작은 지도에 찍지 않고 지도판도 받지 않음 · 글 「지도 위치 맞추기 전」', async () => {
+    board([], []);
+    const ver = vi.spyOn(api, 'version').mockResolvedValue(V as never);
+    spies.push(ver);
+    mount('u-park', withRun()); serve('r7');
+    act(() => { push('r7', { location: { ...LOC, floor_id: null, map_version_id: null, x: 0.98, y: -0.12, yaw: -2.94 } } as never); });
+    await flush();
+    expect(text($('[data-u4-loc]'))).toBe('지도 위치 맞추기 전');
+    click($('[data-view="map"]')!);
+    expect($('[data-u4-nomap]')).not.toBeNull(); expect($('[data-u4-map="v1"]')).toBeNull();
+    expect(ver).not.toHaveBeenCalled();
+    expect($('[data-u4-stageview]')).toBeNull();   // 3D 도 지도 자세로 따라가지 않음(오돔 바닥 흐름)
+    act(() => { push('r7', { location: LOC }); });
+    await flush();
+    expect(text($('[data-u4-loc]'))).toBe('위치 추정 켜짐');
+  });
+
   it('A18 · 3DGS가 게시된 판에서 지도 크게 열고 3DGS 켜기', async () => {
     const version = { ...V, splat_sha256: 'a'.repeat(64) };
     const bytes = new ArrayBuffer(32), get = vi.spyOn(api, 'splat').mockResolvedValue(bytes);

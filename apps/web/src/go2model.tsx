@@ -64,7 +64,7 @@ export function rate(a: Sample | undefined, b: Sample | undefined): number[] | n
   const dt = a && b ? (b.t - a.t) / 1000 : 0;
   return a && b && dt > 0 && dt <= 1 ? b.v.map((x, i) => (x - a.v[i]) / dt) : null;
 }
-const yawOf = ([w, x, y, z]: number[]) => Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+export const yawOf = ([w, x, y, z]: readonly number[]) => Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 이보다 오래된 센서 보고(age_s, 초)는 만료 — 그 센서 이력을 비운다(REPORT_STALE_MS 와 같은 1초) */
 const STALE_S = 1;
@@ -191,10 +191,14 @@ function dress(r: Rig, m: Map<string, Part> | null) {
 }
 
 /** 관절각 12개(JOINTS 순서)·몸 기울기를 다리·몸에 — 자세가 없으면(null) 선 자세·기울기 0. 방향(yaw)은 빼서 기울기(앞뒤·옆)만 */
+/** 몸 기울기(앞뒤 · 옆)만 = 방향(yaw)을 뺀 자세 회전(로봇 좌표 x 앞 · y 왼 · z 위). wxyz = robot_info.quaternion */
+export function tiltOf([qw, qx, qy, qz]: readonly number[]): THREE.Quaternion {
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
+}
 function lean(legs: Leg[], body: THREE.Object3D, pose: Pose) {
-  const q = pose?.q ?? STAND, [qw, qx, qy, qz] = pose?.wxyz ?? [1, 0, 0, 0];
+  const q = pose?.q ?? STAND;
   legs.forEach((l, i) => { l.hip.rotation.x = q[i * 3]; l.thigh.rotation.y = q[i * 3 + 1]; l.calf.rotation.y = q[i * 3 + 2]; });
-  body.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
+  body.quaternion.copy(tiltOf(pose?.wxyz ?? [1, 0, 0, 0]));
 }
 
 /** 라이다 3D 안에 둘 Go2(RB-UNITREE-LOOK-WEB · 11-20 RB-UNITREE-LOOK-FIX E): 로봇 좌표(z 위·x 앞), 몸통 가운데가 원점. 모든 면을 재질 하나(mat)로. 메시(m)가 없으면 상자·막대 그림.

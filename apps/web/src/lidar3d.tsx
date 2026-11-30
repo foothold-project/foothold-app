@@ -10,7 +10,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { CELL_M, type DriveFeed, type Pose } from './drivemedia';
-import { go2Body, loadGo2, type Pose as Go2Pose } from './go2model';
+import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
 import { HEX, LEGEND_BG, N, TOP_M, levelOf } from './heightcolor';
 import { inBase } from './lidarmount';
 
@@ -107,6 +107,11 @@ const EXTS = ['EXT_color_buffer_float', 'WEBGL_clip_cull_distance', 'OES_texture
 /** 상자 묶음 하나 분량의 단위 행렬(한 번만 만들고 묶음마다 복사) */
 let unitM: Float32Array | null = null;
 const unit = () => { if (!unitM) { unitM = new Float32Array(BLOCK * 16); for (let i = 0; i < unitM.length; i += 16) unitM[i] = unitM[i + 5] = unitM[i + 10] = unitM[i + 15] = 1; } return unitM; };
+/** 몸 좌표 판(lidar_link → inBase · 시뮬 body)은 점이 몸과 함께 기울어 있다: 모형을 받은 기울기로 세우면(lean) 점도 같은 기울기로 돌려 바닥 · 벽이 바로 서게(W61).
+ *  방향(yaw)은 몸 좌표라 이미 점에 들어 있음(로봇이 돌면 둘레가 돎) · odom · map 판(pose 있음)은 점이 이미 세계 기준이라 돌리지 않음. 자세가 없으면 그대로 */
+export function cloudTilt(f: Pick<DriveFeed, 'frame' | 'pose' | 'body'>, go2: Go2Pose): THREE.Quaternion {
+  return go2 && !f.pose && (f.frame === 'lidar_link' || f.body) ? tiltOf(go2.wxyz) : new THREE.Quaternion();
+}
 /** 받은 자세가 값까지 같은가(go2Pose 는 그릴 때마다 새 객체) */
 const samePose = (a: Go2Pose, b: Go2Pose) => a === b || (!!a && !!b && a.q.every((x, i) => x === b.q[i]) && a.wxyz.every((x, i) => x === b.wxyz[i]));
 /** 묶음 하나(상자 InstancedMesh 또는 점 Points): pos·col = 채울 버퍼, k = 그리는 수, set = 수 바꾸고 GPU 로 다시 올림 표시 */
@@ -150,7 +155,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     const trail = new THREE.Group();
     const layers: { o: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; at: number }[] = [];
     let lastScan: DriveFeed | null = null;
-    scene.add(trail);
+    const cloud = new THREE.Group(); cloud.add(trail); scene.add(cloud);   // 점 묶음 틀 · 몸 좌표 판이면 몸 기울기만큼 돌림(cloudTilt)
     const updateTrail = (c: DriveFeed, useTrail: boolean) => {
       const now = performance.now();
       const worldFrame = c.frame === 'odom' && c.pose;
@@ -243,10 +248,10 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       if (e && !rim) { rim = make(true); rim.o.renderOrder = -1; }
       if (!rim) return;
       rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + FLOOR_DZ, kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
-      if (rim.k) scene.add(rim.o); else scene.remove(rim.o);
+      if (rim.k) cloud.add(rim.o); else cloud.remove(rim.o);
       el.dataset.l3Edges = String(rim.k);
     };
-    const unrim = () => { if (rim) { scene.remove(rim.o); rim.free(); rim = null; } delete el.dataset.l3Edges; };
+    const unrim = () => { if (rim) { cloud.remove(rim.o); rim.free(); rim = null; } delete el.dataset.l3Edges; };
     const grid = new THREE.GridHelper(40, 40, 0x8a94a6, 0x8a94a6);   // 1 m 칸
     grid.rotation.x = Math.PI / 2;
     for (const m of [grid.material].flat()) { m.transparent = true; m.opacity = 0.18; m.depthWrite = false; }
@@ -260,7 +265,8 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     };
     let live = true;
     loadGo2().then((m) => { if (m) setTimeout(() => { if (live) { dress(m); draw(); } }, 0); });   // 받아 둔 메시면 then 이 지금 작업 끝에 돌아 붙는다 — 따로 한 작업으로
-    scene.add(boxes, grid, bot);
+    cloud.add(boxes); scene.add(grid, bot);
+    const level = () => { cloud.quaternion.copy(cloudTilt(cur.current, v.go2)); el.dataset.l3Tilt = cloud.quaternion.angleTo(new THREE.Quaternion()).toFixed(2); };
     const orbit = new OrbitControls(cam, canvas);
     orbit.enabled = !small; orbit.maxDistance = 150; orbit.screenSpacePanning = true;
     const v = { go2: joints.current, ver: -1, w: 0, h: 0, mode: 'chase' as Mode, drag: false, dirty: true, at: new THREE.Vector3(), last: null as THREE.Vector3 | null, t0: new THREE.Vector3() };
@@ -312,6 +318,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       updateTrail(c, kind === 'points');
       edges(); refill();
       bot.visible = !!r;
+      level();
       if (r) {
         bot.position.set(r.x, r.y, r.z); bot.rotation.z = r.yaw;
         if (!v.drag && v.mode === 'chase') chase(r);
@@ -339,7 +346,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       const size = el.clientWidth !== v.w || el.clientHeight !== v.h;
       if (size) fit();
       if (document.hidden || !onScreen || !el.clientWidth || !el.clientHeight) { v.dirty = true; return; }   // 안 보이면 버퍼도 그대로
-      if (!samePose(joints.current, v.go2)) { v.go2 = joints.current; lean(v.go2); v.dirty = true; }   // 안 보이던 동안 온 자세
+      if (!samePose(joints.current, v.go2)) { v.go2 = joints.current; lean(v.go2); level(); v.dirty = true; }   // 안 보이던 동안 온 자세
       if (cur.current.ver !== v.ver) return load();
       if (updateTrail(cur.current, kind === 'points')) v.dirty = true;
       if (p.b >= 0 && !p.raf) return pump();
@@ -360,7 +367,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     };
     stance.current = () => {   // 새 관절·기울기 표본(약 10 Hz)마다 다리만 옮겨 한 번 그림 — 점·상자 버퍼는 그대로(나눠 채우는 중이면 그 프레임이 그림)
       if (samePose(joints.current, v.go2)) return;
-      v.go2 = joints.current; lean(v.go2);
+      v.go2 = joints.current; lean(v.go2); level();
       if (p.b >= 0) v.dirty = true; else draw();
     };
     relook.current = (k) => {   // 점↔상자: 묶음만 새 모양으로 바꿔 처음부터 나눠 채운다(WebGL 그대로)

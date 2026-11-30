@@ -264,6 +264,11 @@ export const tileView = (f: TileFacts, front: boolean, l: Location | null | unde
 export const tilePad = (f: Pick<TileFacts, 'charging' | 'job' | 'sim'>): TilePad => (f.sim ? null : f.charging ? 'charge' : f.job?.kind === 'maint' ? 'check' : null);
 /** 숨: 임무 전 시뮬 로봇이 서 있을 때만(걷기 · 엎드림 아님). 실기 · 데모는 실제 자세만 */
 export const tileBreathe = (f: Pick<TileFacts, 'sim' | 'onRun' | 'walk'>, down: boolean) => f.sim && !f.onRun && !f.walk && !down;
+/** 지도에 찍을 위치: floor_id 가 있는 것만(11/30 Go2 X Point-LIO 위치는 floor_id · map_version_id 가 null · 원점 = 켠 자리라 승인 지도와 안 맞음).
+ *  없으면 null → 관제 작은 지도 · 로봇 탭 지도 칸 · 작은 지도에 점을 찍지 않는다(엉뚱한 자리보다 뺌) */
+export const onMap = <L extends { floor_id?: string | null }>(l: L | null | undefined): L | null => (l && l.floor_id ? l : null);
+/** 위치는 오는데 floor_id 가 없을 때 로봇 탭 글(영어 사전 'Not aligned to the map yet') */
+export const NOT_ALIGNED = '지도 위치 맞추기 전';
 const locOf = (f: TileFacts) => stateOf(f.x)?.location ?? (f.x.unknown === 'summary' ? null : f.x.location);
 /** 정면 온도 칩: 관절 온도가 문턱(tempLevel · 50 / 60 / 70 °C)을 넘을 때만 경고색 · 관절 이름, 아니면 회색 «최고 관절 온도 N °C»(잠금 등 다른 경고 색을 빌리지 않음) */
 function TempOv({ f }: { f: TileFacts }) {
@@ -526,9 +531,9 @@ function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; rout
   }, []);
   const W = bw || 400;
   // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
-  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: locOf(f)?.map_version_id })), sel), v = useMiniVersion(vid), [miss, setMiss] = useState('');
+  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: onMap(locOf(f))?.map_version_id })), sel), v = useMiniVersion(vid), [miss, setMiss] = useState('');
   const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
-  const at = (f: TileFacts) => { const l = locOf(f); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
+  const at = (f: TileFacts) => { const l = onMap(locOf(f)); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
