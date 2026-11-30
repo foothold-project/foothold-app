@@ -80,3 +80,9 @@ Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·�
 ```
 
 시작 로그의 각 `role` 행은 커널에서 읽은 CPU 목록·스케줄링 정책·우선순위, 그리고 요청값을 출력한다. 실행 중에는 스레드 TID를 찾아 `chrt -p TID`와 `taskset -pc TID`로 대조할 수 있다. FIFO 권한 부족 시 dry-run은 실제 적용된 정책을 기록한다. live 실행은 정책 또는 제어 실시간 설정이 실패하면 시작을 중단한다.
+
+## AME-2 (START+DOWN, 12/01)
+
+`--ame2 DIR` 는 `ame2-m20000.onnx` · `ame2-m20000_mapper.onnx` (PR #955, sha256 계약 확인) 를 올린다. 리모컨 아래+Start 로 순정 · 감쇠에서 서서 AME-2 로 걷고, START 로 걷는 중이면 멈춰 있을 때 (넘김과 같은 1 초 규칙) AME-2 로 바꾼다. 위+Start 는 거꾸로. 정책 한 걸음마다 이력 20 줄 · 막대 → 목표 (ame2Joystick) 또는 앱 목표점 (ame2WorldGoal) · 융합 지도 읽기 · 정책을 감각 스레드에서 돌리고, 새 지도 장이 오면 매퍼와 융합을 먼저 한다. 계약은 `/home/jay/data/foothold/ame2-orin-vectors-1130/src/CONTRACT.md`. 목표각은 기본각 + 0.25 a 를 START 와 같은 ±1.6 rad 테두리 안에서 쓴다 (계약의 «자르기 없음» 과 다른 점).
+
+몸 자세 (odom x · y · z · yaw) 와 L2 + D435i 점으로 만든 66 × 48 지도 장이 있어야 걷는다. 실행기는 아직 둘을 받는 길이 없어서 live 에서는 `AME2_UNAVAILABLE no_map_source` 로 거부한다. `--benchmark --ame2 DIR --ame2-benchmark` 는 평지 합성 장 (10 Hz) 으로 아래+Start 를 눌러 송신 없이 돈다 (ctest `runner_ame2_dry_run`). 정책 중 지도나 자세가 끊기면 (자세 100 ms · 장 300 ms) START 의 깊이 끊김과 같이 앉아 순정으로 돌아간다.

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "foothold/ame2.hpp"
 #include "foothold/core.hpp"
 
 #include <chrono>
@@ -31,6 +32,13 @@ struct Battery {
     std::array<int, 2> bq_ntc, mcu_ntc;
 };
 
+// A goal point the app picked on the map (app_input.hpp goal packet): odometry frame, m and rad.
+// No yaw: the heading is the bearing from the body to the goal when it arrives (scenario.js pathYaw).
+struct AppGoal {
+    double x = 0, y = 0;
+    std::optional<double> yaw;
+};
+
 struct LowState {
     Tick stamp{};
     Quat orientation{1, 0, 0, 0};
@@ -52,6 +60,8 @@ struct LowState {
     bool app_start = false;
     // This tick's keys include one the app sent (app_input.hpp), not only the physical remote.
     bool app_key = false;
+    // A goal accepted this tick (one tick only). Used during the AME-2 policy only.
+    std::optional<AppGoal> app_goal;
 };
 struct Estimate {
     float raw_vx;
@@ -126,6 +136,29 @@ public:
 };
 
 enum class Inference { pending, ready, failed };
+
+// Which policy a START session walks with: START+UP = start, START+DOWN = ame2.
+enum class PolicyKind { start, ame2 };
+
+// AME-2 policy steps on the sensing thread (ame2::Pipeline: mapper, fusion, policy).
+class Ame2Executor {
+public:
+    virtual ~Ame2Executor() = default;
+    virtual void submit(const ame2::Job&) = 0;
+    virtual Inference poll(Joints& actions) = 0;
+};
+
+// AME-2 perception read before each tick: the base pose in the odometry frame and the newest
+// 66 x 48 map frame (built from L2 + D435i points at frame->pose). Owned by the caller.
+struct Ame2Input {
+    Tick pose_stamp{};
+    ame2::Pose pose;
+    const ame2::Frame* frame = nullptr;
+    Tick frame_stamp{};
+};
+// Freshness the AME-2 policy needs. The map comes at 10 Hz; the pose with the state.
+inline constexpr auto ame2_pose_freshness = std::chrono::milliseconds(100);
+inline constexpr auto ame2_frame_freshness = std::chrono::milliseconds(300);
 
 class PolicyExecutor {
 public:
@@ -215,7 +248,7 @@ struct Options {
 // One caller owns the state machine and every command. No holder can race a mode change.
 class Runner {
 public:
-    Runner(Robot&, PolicyExecutor&, Observer&, Options = {}, ModeExecutor* = nullptr);
+    Runner(Robot&, PolicyExecutor&, Observer&, Options = {}, ModeExecutor* = nullptr, Ame2Executor* = nullptr);
     void tick(Tick, const LowState&, const Depth* = nullptr, bool shutdown = false,
               std::optional<Tick> scheduled = std::nullopt);
     Phase phase() const { return phase_; }
@@ -228,8 +261,19 @@ public:
     // --mode auto inputs, read before each tick (newest depth stamp, USB link, narrow-terrain hold).
     void depth_status(std::optional<Tick> newest, DepthLink link, bool hold);
     MapStatus map_status(Tick now) const;
+    // AME-2 perception for the next tick (nullptr: none, START+DOWN is refused with no_map_source).
+    void ame2_input(const Ame2Input* input) { ame2_input_ = input; }
+    // The policy walking now ("start" or "ame2"), or nullptr outside the policy phase (app ack "policy").
+    const char* policy_name() const;
+    PolicyKind policy_kind() const { return kind_; }
+    // The AME-2 command [x, y, sin e, cos e] of the last step and whether it came from an app goal.
+    const ame2::Cmds& ame2_command() const { return ame2_cmds_; }
+    bool ame2_goal_active() const { return goal_.has_value(); }
 
 private:
+    const char* ame2_unready(Tick now) const;
+    void infer_ame2(Tick, Tick, const LowState&, const Vec3&, const Joints&);
+    bool switch_policy(Tick, Tick scheduled, PolicyKind);
     void send(const Joints&, float position_gain, float velocity_gain);
     void damp(Tick, const char* reason);
     void start(Tick, const Joints&, const Vec3& gravity);
@@ -252,6 +296,21 @@ private:
 
     Robot& robot_;
     PolicyExecutor& policy_;
+    Ame2Executor* ame2_;
+    const Ame2Input* ame2_input_ = nullptr;
+    PolicyKind kind_ = PolicyKind::start;
+    // AME-2 session state (CONTRACT §3.7: the caller holds history, last action and the map reset).
+    ame2::History ame2_hist_;
+    Joints ame2_last_{};
+    std::optional<double> ame2_heading_;
+    struct Goal {
+        double x, y, heading;
+    };
+    std::optional<Goal> goal_;
+    ame2::Cmds ame2_cmds_{0, 0, 0, 1};
+    bool ame2_pending_ = false, ame2_reset_ = false, ame2_neutral_ = true, up_latched_ = false;
+    std::uint64_t ame2_frame_seq_ = 0;
+    std::mt19937 ame2_rng_{0xa3e2};
     Observer& observer_;
     Options options_;
     ModeExecutor* modes_;

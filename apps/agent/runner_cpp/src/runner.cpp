@@ -295,8 +295,10 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
     return result;
 }
 
-Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes)
-    : robot_(robot), policy_(policy), observer_(observer), options_(options), modes_(modes), memory_(options.map, options.auto_map) {
+Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options options, ModeExecutor* modes,
+               Ame2Executor* ame2)
+    : robot_(robot), policy_(policy), ame2_(ame2), observer_(observer), options_(options), modes_(modes),
+      memory_(options.map, options.auto_map) {
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
@@ -555,12 +557,57 @@ void Runner::enter_policy(Tick now, Tick scheduled) {
     fall_since_.reset();
     phase_ = Phase::policy;
     app_started_ = false;  // in policy app STOP zeroes the walk like any START (infer)
+    if (kind_ == PolicyKind::ame2) {
+        // New AME-2 session (CONTRACT §3.7): history refilled by the first row, last action 0, the fused
+        // map rebuilt at the current pose by the first job, no heading or goal carried over.
+        ame2_hist_.reset();
+        ame2_last_.fill(0);
+        ame2_heading_.reset();
+        goal_.reset();
+        ame2_cmds_ = {0, 0, 0, 1};
+        ame2_neutral_ = true;
+        ame2_reset_ = true;
+        observer_.event(now, Event::policy_start, {"ame2"});
+        return;
+    }
     if (options_.auto_map) {
         memory_.set_mode(MapMode::off);
         map_switch_.restart(now);
     }
     observer_.event(now, Event::policy_start,
                     {options_.auto_map ? "auto" : options_.map == MapMode::off ? "off" : "reconstruction"});
+}
+
+const char* Runner::policy_name() const {
+    if (phase_ != Phase::policy) return nullptr;
+    return kind_ == PolicyKind::ame2 ? "ame2" : "start";
+}
+
+// Why AME-2 cannot walk now (static string), or nullptr. The policy never runs without a fresh map
+// (CONTRACT §5a 5): no mapper frame means no START+DOWN, and losing it in policy sits down.
+const char* Runner::ame2_unready(Tick now) const {
+    if (!ame2_) return "not_loaded";
+    if (!ame2_input_) return "no_map_source";
+    const auto& in = *ame2_input_;
+    const auto& p = in.pose;
+    if (in.pose_stamp == Tick{} || now - in.pose_stamp > ame2_pose_freshness ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z) || !std::isfinite(p.yaw))
+        return "pose_stale";
+    if (!in.frame || in.frame_stamp == Tick{} || now - in.frame_stamp > ame2_frame_freshness) return "map_stale";
+    return nullptr;
+}
+
+// START <-> AME-2 inside the policy phase, only when stopped (the handover rule). Returns true when switched.
+bool Runner::switch_policy(Tick now, Tick scheduled, PolicyKind kind) {
+    if (!still_since_ || now - *still_since_ < handover_still_hold) {
+        observer_.event(now, Event::handover_refused, {"not_stopped"});
+        refusal_ = "not_stopped";
+        return false;
+    }
+    pending_sample_.reset();   // a result in flight belongs to the other policy and is drained unused
+    kind_ = kind;
+    enter_policy(now, scheduled);
+    return true;
 }
 
 // Factory move replay (same keys as the factory remote). From policy: two diagonal taps to the
@@ -737,6 +784,29 @@ void Runner::recover_gait(Tick now) {
 }
 
 void Runner::collect(Tick now) {
+    if (ame2_pending_) {
+        Joints actions{};
+        const auto result = ame2_->poll(actions);
+        if (result != Inference::pending) {
+            ame2_pending_ = false;
+            if (pending_sample_) {
+                const auto sample = *pending_sample_;
+                pending_sample_.reset();
+                if (result == Inference::failed || !finite(actions)) {
+                    observer_.event(now, Event::inference_failed);
+                    damp(now, "inference failed");
+                    return;
+                }
+                // Adopted: this raw action is the next row's last action (CONTRACT §3.4). Targets use the
+                // runner's ±1.6 rad envelope around the default pose (joint_targets), as START does.
+                ame2_last_ = actions;
+                target_ = joint_targets(actions);
+                const Vec3 goal{ame2_cmds_[0], ame2_cmds_[1], std::atan2(ame2_cmds_[2], ame2_cmds_[3])};
+                observer_.sample({sample.time, sample.state, sample.gravity, sample.want, goal, goal,
+                                  Mark::none, target_, Phase::policy});
+            }
+        }
+    }
     if (!inference_pending_) return;
     const auto result = policy_.poll(outputs_);
     if (result == Inference::pending) return;
@@ -789,6 +859,62 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     collect(now);
 }
 
+void Runner::infer_ame2(Tick now, Tick scheduled, const LowState& state, const Vec3& grav, const Joints& q) {
+    // Same priority as START (infer): the held physical remote, then the app STOP lock, then app velocity.
+    const auto want = remote_active(state.remote) ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop             ? Wanted{}
+                      : state.app_want             ? *state.app_want
+                                                   : remote_want(state.remote, options_.fwd_max);
+    const auto& in = *ame2_input_;   // fresh: checked this tick before the policy phase runs
+    const auto axes = ame2::axes_from_want(want);
+    const bool stick = axes[0] != 0 || axes[1] != 0 || axes[2] != 0;
+    // A picked goal (app) drives until any stick (physical or app velocity) moves or the app STOP locks.
+    if (state.app_goal && !stick && !state.app_stop && !remote_active(state.remote)) {
+        const auto& g = *state.app_goal;
+        const double heading = g.yaw ? *g.yaw : std::atan2(g.y - in.pose.y, g.x - in.pose.x);
+        goal_ = Goal{g.x, g.y, heading};
+    }
+    if (stick || state.app_stop) goal_.reset();
+    // The goal is taken on every tick above (a goal packet lasts one tick); the policy steps at 50 Hz.
+    if (scheduled < next_policy_ || options_.stand_only) return;
+    next_policy_ += 20ms;
+    if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
+    if (ame2_pending_) return;
+    std::array<double, 4> command;
+    if (goal_) {
+        ame2_heading_.reset();
+        command = ame2::world_goal(in.pose.x, in.pose.y, in.pose.yaw, goal_->x, goal_->y, goal_->heading);
+    } else {
+        const auto joy = ame2::joystick(ame2_heading_, ame2::yaw_of(state.orientation), axes);
+        ame2_heading_ = joy.heading;
+        command = joy.command;
+    }
+    ame2_neutral_ = !goal_ && !stick;
+    std::uniform_real_distribution<double> draw(0., 1.);
+    const auto observed = ame2::goal_observation(command, draw(ame2_rng_));
+    for (int i = 0; i < 4; ++i) ame2_cmds_[i] = float(observed[i]);
+    ame2::Job job;
+    job.hist = ame2_hist_.push(state.gyro, grav, q, to_policy(state.dq), ame2_last_);
+    job.cmds = ame2_cmds_;
+    job.pose = in.pose;
+    job.reset = ame2_reset_;
+    if (in.frame && (ame2_reset_ || in.frame->seq != ame2_frame_seq_)) job.frame = *in.frame;
+    try {
+        if (!finite(job.hist) || !finite(job.cmds)) throw std::runtime_error("nonfinite policy input");
+        ame2_->submit(job);
+    } catch (const std::exception&) {
+        observer_.event(now, Event::inference_failed);
+        damp(now, "inference failed");
+        return;
+    }
+    if (job.frame) ame2_frame_seq_ = job.frame->seq;
+    ame2_reset_ = false;
+    ++policy_steps_;
+    pending_sample_ = PendingSample{now, state, grav, want, {}};
+    ame2_pending_ = true;
+    collect(now);
+}
+
 void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shutdown,
                   std::optional<Tick> scheduled_slot) {
     const auto scheduled = scheduled_slot.value_or(now);
@@ -830,6 +956,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         return true;
     };
     const bool still_now = phase_ == Phase::policy && small(command_, 3, handover_command_max) &&
+                           (kind_ != PolicyKind::ame2 || ame2_neutral_) &&
                            small(state.gyro, 3, handover_gyro_max) &&
                            (!outputs_.estimate || small(outputs_.estimate->velocity, 2, handover_speed_max));
     if (!still_now) still_since_.reset();
@@ -878,7 +1005,8 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if (phase_ == Phase::acquiring) {
         acquire(now, q, shutdown_ || emergency || stale || invalid ||
-                        (options_.map == MapMode::reconstruction && !frame));
+                        (kind_ == PolicyKind::start && options_.map == MapMode::reconstruction && !frame) ||
+                        (kind_ == PolicyKind::ame2 && ame2_unready(now)));
         return;
     }
     if (shutdown_ && phase_ == Phase::high) { stopped_ = true; return; }
@@ -915,13 +1043,23 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // Fresh depth is required to arm reconstruction. Loss during policy uses
     // the same controlled sit and mode return as a lost LowState stream.
     if (options_.map == MapMode::reconstruction && !frame) {
-        if (active) {
+        if (active && kind_ == PolicyKind::start) {
             observer_.event(now, Event::depth_lost);
             return_after_sit_ = true;
             sit(now, q, stale);
             return;
         }
-        if (phase_ == Phase::high || phase_ == Phase::damping) return;
+        // START+DOWN (AME-2) does not need the START depth.
+        if ((phase_ == Phase::high || phase_ == Phase::damping) && !pressed(keys, start_button | down_button)) return;
+    }
+    // AME-2 map or pose lost while START drives with it: the same controlled sit and return as a lost depth.
+    if (active && kind_ == PolicyKind::ame2) {
+        if (const auto* why = ame2_unready(now)) {
+            observer_.event(now, Event::depth_lost, {why});
+            return_after_sit_ = true;
+            sit(now, q, stale);
+            return;
+        }
     }
 
     if (moving && stale) {
@@ -986,17 +1124,48 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         run_move(now, scheduled, state, grav);
         return;
     }
-    if ((phase_ == Phase::high || phase_ == Phase::damping) &&
-        pressed(keys, start_button | up_button)) {
+    const bool up_key = pressed(keys, start_button | up_button);
+    if ((phase_ == Phase::high || phase_ == Phase::damping) && up_key) {
         const auto from = phase_;
+        kind_ = PolicyKind::start;
         app_started_ = state.app_start;
         start(now, q, grav);
         if (phase_ == from) app_started_ = false;  // refused (tilted): nothing started
         return;
     }
+    // START+UP while AME-2 walks: back to START, only when stopped.
+    if (phase_ == Phase::policy && kind_ == PolicyKind::ame2 && up_key && !up_latched_) {
+        up_latched_ = true;
+        if (switch_policy(now, scheduled, PolicyKind::start)) return;
+    }
+    if (!up_key) up_latched_ = false;
+    // START+DOWN: AME-2. From high or damping it stands up like START+UP; while START walks it switches
+    // when stopped. Refused (AME2_UNAVAILABLE with the reason) without the model or a fresh map and pose.
     if (pressed(keys, start_button | down_button)) {
-        if (!ame2_latched_) observer_.event(now, Event::ame2_unavailable);
-        ame2_latched_ = true;
+        if (!ame2_latched_) {
+            ame2_latched_ = true;
+            const bool idle = phase_ == Phase::high || phase_ == Phase::damping;
+            const bool walking_start = phase_ == Phase::policy && kind_ == PolicyKind::start;
+            if (idle || walking_start) {
+                if (const auto* why = ame2_unready(now)) {
+                    observer_.event(now, Event::ame2_unavailable, {why});
+                    refusal_ = why;
+                } else if (idle) {
+                    const auto from = phase_;
+                    const auto before = kind_;
+                    kind_ = PolicyKind::ame2;
+                    app_started_ = state.app_start;
+                    start(now, q, grav);
+                    if (phase_ == from) {   // refused (tilted)
+                        app_started_ = false;
+                        kind_ = before;
+                    }
+                    return;
+                } else if (switch_policy(now, scheduled, PolicyKind::ame2)) {
+                    return;
+                }
+            }
+        }
         if (phase_ == Phase::policy) send(target_, kp, kd);
         return;
     }
@@ -1031,6 +1200,12 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     }
     if (phase_ == Phase::standing) {
         interpolate(now, scheduled, state, grav, true);
+        return;
+    }
+    if (phase_ == Phase::policy && kind_ == PolicyKind::ame2) {
+        collect(now);
+        if (phase_ == Phase::policy) infer_ame2(now, scheduled, state, grav, q);
+        if (phase_ == Phase::policy) send(target_, kp, kd);
         return;
     }
     if (phase_ == Phase::policy) {
