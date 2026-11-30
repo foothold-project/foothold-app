@@ -205,7 +205,7 @@ export const now = () => performance.now();
 let screen = '';
 const screenId = () => (screen ||= crypto.randomUUID());   // 이 창의 화면 id(실행 명령 screen_id)
 /** 관문 닫힘 동안 STOP 한 줄(#602 G1). 이때는 «정지 확인»을 쓰지 않는다 */
-export const GATE_STOP_TEXT = '현장 승인이 닫혀 정지가 로봇에 가지 않음 · 리모컨으로 멈추세요';
+export const GATE_STOP_TEXT = '현장 승인이 꺼져 있어 앱 정지가 로봇에 닿지 않습니다. 멈출 때는 리모컨을 쓰세요.';   // stopcard GATE_STOP_PARTS 를 이은 글(W59 · 팀장 12:01)
 /** 서버가 stop_applied 를 알리지 않아 잠금이 이 STOP 때문인지 모를 때 한 줄. «로봇 정지 확인» 을 쓰지 않는다(app-lx 08:23) */
 export const STOP_UNKNOWN_TEXT = '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)';   // «로봇 정지 확인» 글귀를 넣지 않는다(훑어 읽다 확인으로 오해 · Codex 97309640)
 /** 이 상태에서 사람 STOP 을 어떻게 읽나(#602): gate = field_gate CLOSED 라 STOP 이 로봇에 가지 않음, other = 잠금이 사람 STOP 이 아닌 다른 까닭(stop_applied false),

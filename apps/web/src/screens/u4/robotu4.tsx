@@ -9,6 +9,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { GaitName, MapVersion, RunSnapshot, ScreenAction } from '../../../../contracts/ts';
 import { api, fallbackText } from '../../api';
 import { useVoice, useVoiceOn } from '../../voice';
+import { GATE_STOP_PARTS, GATE_STOP_TITLE, StopCard } from '../../stopcard';
 import { CHIEF_NO_TAKE, GATE_STOP_TEXT, holdWhy, holderOf, inUse, leaseNow, leaseParty, rt, runSay, shownDriveBlocked, stopReach, useLive, useRt, type LeaseAction, type Live } from '../../rt';
 import { useStopPress } from '../../App';
 import { RUN_END, idleSim, ownerName, robotStatus, type Robot, batPct } from '../../fake';
@@ -997,7 +998,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const below = stopTag ? <div className="g dk tag" style={{ ...COL_TAG, color: lying && !d.unlockState ? '#f2b705' : '#ff4d4f' }} role="status" data-u4-stopped data-a23="stop-line">{stopTag}{pausedRun && !paused && <> · <span data-u4-stop-more>잠금을 풀면 임무를 이어 갈 수 있습니다</span></>}</div>
     : lockTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-lock-how>{lockTag}</div>
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div>
-    : gapTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{/* 앞말 · 관문 글을 따로 번역(한 덩어리면 영어 사전에 없음 · Codex 00a68908 P2) */}{'정지 잠금'}{' · '}{gap}</div>
+    // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
+    : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
+      : <div className="g dk tag" style={{ ...COL_TAG, color: '#f2b705' }} role="status" data-u4-held-gap data-a23="stop-line">{'정지 잠금'}{' · '}{gap}</div>
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why>{resumeWhy}</div> : null;
   const hotTag = hotJ != null && hotJ >= 60 ? `${jointName(JOINTS[temps!.hot])} ${Math.round(hotJ)} °C · 경고` : null;
   // 앉기 · 엎드리기 뒤 일어서기(팀장 11/30 01:12): 접수받은 쉬는 자세를 기억해 「일어서기」 · 다시 누른 「엎드리기」 가 standCmd 로 보냄
@@ -1058,7 +1061,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
   const hasNotes = !!(offTag || stopRow || below);
   const notes = offTag ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-offline>{offTag}</div>
-          : <>{stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}>{stopRow.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>}
+          : <>{stopRow && stopRow.text === GATE_STOP_TEXT && !gapTail ? <StopCard className="g dk" tone={stopRow.tone === 'bad' ? 'bad' : 'warn'} title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-a23="stop-line" data-sd-stop-phase />
+            : stopRow && <div className="g dk tag" style={{ ...COL_TAG, color: stopRow.tone === 'bad' ? '#ff4d4f' : stopRow.tone === 'ok' ? '#00c389' : '#f2b705' }} role="status" data-a23="stop-line" data-sd-stop-phase data-tone={stopRow.tone}>{stopRow.text}{gapTail && <span data-u4-gap-tail> · {gapTail}</span>}</div>}
             {below}</>;
   const jobCard = <div className="g dk job" data-u4-job><b>{job.name}</b><span>{job.line}</span><i><em style={{ width: `${job.pct}%` }} /></i>{runCtl}</div>;
   const zname = <span className="g dk zname" data-u4-zname><b translate="no">{r.name}</b><span>{KIND_NAME[robotKind(r, demo)]}</span></span>;

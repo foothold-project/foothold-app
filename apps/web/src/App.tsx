@@ -21,6 +21,7 @@ import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWai
 import { sim, simStopHold, useSim } from './phone';
 import { appDown } from './chunkreload';
 import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
+import { StopNote } from './stopcard';   // 「멈춤 확인 안 됨」 정지 줄은 카드로(W59 · 팀장 12:01)
 import { SimWindow } from './simwin';
 import { media } from './media';
 import { Bell, History } from './screens/history';
@@ -103,7 +104,7 @@ function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now:
     lostOnes.length && <span key="stop-g-lost" data-stop-band data-persist data-stop-group="lost" data-stop-lost={lostOnes.map((r) => r.id).join(' ')}>▲ {lostSent({ ...lostOnes[0], name: names(lostOnes) })}</span>,
     unknown.length && <span key="stop-g-unknown" data-stop-band data-persist data-stop-group="unknown" data-stop-unsure={unknown.map((r) => r.id).join(' ')}>▲ {names(unknown)} 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.</span>,
     fbOk.length && line('fallback', `■ ${names(fbOk)} 정지 요청됨(대체 경로) · 다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.`),
-    ...rs.filter((r) => !done.has(r.id)).map((r) => <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, live(r.id)) || undefined}>{stopText(r, live(r.id))}</span>),
+    ...rs.filter((r) => !done.has(r.id)).map((r) => <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, live(r.id)) || undefined}><StopNote>{stopText(r, live(r.id))}</StopNote></span>),
   ].filter(Boolean);
 }
 
@@ -588,9 +589,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
             {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
           : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait>▲ 명령이 닿지 않았습니다 · <Ago at={s!.at} /> 초 지남</span>   // 시안 u1_7
-          : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}>{stopText(r, rt.get(r.id))}</span>; }),
+          : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
-      simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}>{simStopText(sim.get())}</span>,
+      simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>,
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지

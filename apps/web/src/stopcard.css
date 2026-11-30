@@ -1,0 +1,22 @@
+/* 정지 알림 카드(stopcard.tsx · W59 · 팀장 12:01). 색은 이미 쓰는 값: 어둠 #f2b705 · #ff4d4f(u4 정지 줄), 밝음 #D9A21F(u5 멈춤 배지) · --danger-text */
+.stopcard{display:flex;align-items:flex-start;gap:10px;text-align:left;white-space:normal;color:#f2b705}
+.stopcard[data-tone="bad"]{color:#ff4d4f}
+.stopcard-ic{flex:none;width:18px;height:18px;margin-top:1px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.stopcard-b{display:flex;flex-direction:column;gap:3px;min-width:0}
+.stopcard-t{display:block;font-size:14px;font-weight:800;line-height:1.3;white-space:nowrap}
+.stopcard-d{display:block;font-size:12.5px;font-weight:600;line-height:1.45;color:var(--ink,inherit)}
+.stopcard-s{display:block}
+.stopcard-seg{display:inline-block;white-space:nowrap}
+/* 로봇 탭 3D 칸 왼쪽 위(유리 판 .g.dk 위) */
+.u4 .stopcard.g{position:relative;padding:11px 16px 12px 13px;border-radius:16px;max-width:100%;box-sizing:border-box}
+.proto:not(.light) .u4 .stopcard-d{color:#e8ecea}
+.u4 .stopcard.g.dk{color:#f2b705}.u4 .stopcard.g.dk[data-tone="bad"]{color:#ff4d4f}
+.proto.light .u4 .stopcard.g.dk{color:#D9A21F}
+.proto.light .u4 .stopcard.g.dk[data-tone="bad"]{color:var(--danger-text)}
+.proto.light .u4 .stopcard-d{color:#1F2421}
+/* 큰 보기 알림 한 칸(ztoast)은 한 줄 칸: 카드는 가운데에 그대로 놓고 칸이 높이를 따름 */
+.u4 .right[data-u4-zoom] .ztoast:has(.stopcard){white-space:normal;overflow:visible;text-align:left}
+.u4 .right[data-u4-zoom] .ztoast>.stopcard{display:inline-flex}
+/* 머리 띠(폰 · PC 알림) · 조종 안내 칸: 그 칸 글 색 그대로 */
+.fh-band .stopcard,.dv-note .stopcard,.fh-why .stopcard{display:inline-flex;color:inherit;vertical-align:top}
+.fh-band .stopcard-d,.dv-note .stopcard-d,.fh-why .stopcard-d{color:inherit}

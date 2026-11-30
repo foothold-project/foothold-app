@@ -1,0 +1,14 @@
+// 정지 알림 카드 글(W59 · 팀장 12:01): 제목 · 뜻 마디. 그림은 stopcard.tsx, 글만 여기(phone.ts · drive.tsx 도 씀)
+/** 문장들 · 문장마다 마디들(마디 안에서는 줄을 바꾸지 않음) */
+export type Parts = readonly (readonly string[])[];
+export const joinParts = (p: Parts) => p.map((s) => s.join(' ')).join(' ');
+
+/** 관문 닫힘: 앱 정지가 로봇에 닿지 않음(rt GATE_STOP_TEXT · fleet FIELD_GATE_CLOSED 와 같은 글) */
+export const GATE_STOP_TITLE = '정지 잠김';
+export const GATE_STOP_PARTS: Parts = [['현장 승인이 꺼져 있어', '앱 정지가 로봇에 닿지 않습니다.'], ['멈출 때는 리모컨을 쓰세요.']];
+/** 잠겼지만 멈춤 출력 보고 없음: 현장 승인이 꺼졌을 «수도» 있음(drive · phone 정지 줄 · 뜻이 달라 제목도 다름) */
+export const UNSURE_STOP_TITLE = '멈춤 확인 안 됨';
+export const UNSURE_STOP_PARTS: Parts = [['정지는 잠겼지만', '로봇이 멈춤 출력을 알리지 않았습니다.'], ['현장 승인이 꺼져 있을 수 있으니', '리모컨이나 현장에서 멈추세요.']];
+export const UNSURE_STOP_TEXT = joinParts(UNSURE_STOP_PARTS);
+/** 정지 띠 한 줄 꼴(▲ 이름 제목 · 설명) · 띠 쪽은 이 글을 카드로 다시 그린다 */
+export const unsureStopLine = (name?: string) => `▲ ${name ? `${name} ` : ''}${UNSURE_STOP_TITLE} · ${UNSURE_STOP_TEXT}`;

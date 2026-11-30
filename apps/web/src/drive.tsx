@@ -16,6 +16,7 @@ import { NoRobot } from './screens/norobot';
 import { TakeoverAsk } from './screens/takeover';
 import { useTheme } from './theme';
 import { simTune, useSim, useTuneSettings } from './phone';
+import { unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, NeedNeutralNote, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { driveFeedText, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
@@ -108,7 +109,7 @@ function stopLine(r: Robot, l: Live): StopLine {
   if (st.connection !== 'ONLINE') return keep(`▲ ${r.name} 정지 요청 뒤 로봇 연결이 끊겼습니다. 지금 상태는 알 수 없습니다. 현장을 확인하세요.`);
   if (!st.latched) return { text: `■ ${r.name} ${NOT_LATCHED}`, hold: true, wait: true };
   // applied 가 비었거나 없으면 출력 보고가 없는 것(현장 승인 관문이 닫힌 에이전트는 latched · applied [] 만 보냄). [].every 는 참이라 따로 거른다
-  if (!st.applied?.length) return keep(`▲ ${r.name} 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.`);
+  if (!st.applied?.length) return keep(unsureStopLine(r.name));   // 「멈춤 확인 안 됨」 카드 글(W59 · 팀장 12:01 · 띠가 카드로 그림)
   return st.applied.every((v) => v === 0) ? go(`■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.`) : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
 }
 export const stopText = (r: Robot, l: Live) => stopLine(r, l).text;

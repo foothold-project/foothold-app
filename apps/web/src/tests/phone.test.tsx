@@ -1518,7 +1518,9 @@ describe('시뮬 조종 화면 구도·시나리오 띠(10-23 — 아래 단추 
     const held = { lease_id: LEASE, controller: 'u-lee', controller_connected: true };
     await click($('[data-stop]'));
     await recv(a, phoneState({ ...held, latched: true, stop_gen: 2, applied: [] }));
-    expect(box.textContent).toContain('▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.');
+    // W59 · 팀장 12:01: 띠 · 시뮬 정지 칸은 「멈춤 확인 안 됨」 카드(제목 · 설명)
+    expect(box.querySelector('[data-stop-card-title]')?.textContent).toBe('멈춤 확인 안 됨');
+    expect(box.querySelector('[data-stop-card-text]')?.textContent).toContain('현장 승인이 꺼져 있을 수 있으니 리모컨이나 현장에서 멈추세요.');
     expect(box.textContent).not.toContain('알렸습니다');
     await recv(a, phoneState({ ...held, latched: true, stop_gen: 2, applied: [0, 1, 0] }));
     expect(box.textContent).toContain('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
@@ -2037,7 +2039,7 @@ describe('앱 전체 오류 안내 화면의 STOP', () => {
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0.3, 0, 0] }));
     expect(said()).toBe('▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [] }));
-    expect(said()).toBe('▲ 정지 잠금 · 멈춤 출력은 확인되지 않았습니다 (현장 승인이 닫혀 있을 수 있음). 리모컨이나 현장에서 멈추세요.');
+    expect(said()).toBe('▲ 멈춤 확인 안 됨 · 정지는 잠겼지만 로봇이 멈춤 출력을 알리지 않았습니다. 현장 승인이 꺼져 있을 수 있으니 리모컨이나 현장에서 멈추세요.');   // W59 · 팀장 12:01 쉬운 말
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2, applied: [0, 0, 0] }));
     expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
     act(() => { a.close(1006); }); await flush();   // 에이전트 쪽이 닫음(gen 은 그대로) → 확인은 마지막 보고로 · 지금은 모름
