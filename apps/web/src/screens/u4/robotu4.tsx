@@ -684,7 +684,7 @@ export const GOTO_PREV = '이전 지점', GOTO_NEXT = '다음 지점';
 export const gotoSent = (n: number) => `${n} 번 지점으로 보냈습니다`;
 export const PLAY_NONE = '멈춘 임무가 없습니다';
 /** 음성 「QR 등록」(pair_qr) 뒤 로봇이 QR 읽기를 기다리는 중(ScreenState.qr_wait {state: WAITING, left_s} · OWNER-1859 · 끝나면 null) */
-export const qrWaitText = (left: number) => `QR 기다리는 중 (${left} 초)`;
+export const qrWaitText = (left: number) => `QR 등록 대기 ${left}초. 앱의 로봇 추가 화면을 써 주세요.`;
 type QrWait = { state?: unknown; left_s?: unknown };
 export const qrWaitLeft = (st: unknown): number | null => {
   const q = (st as { qr_wait?: QrWait | null } | null | undefined)?.qr_wait;

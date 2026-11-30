@@ -341,7 +341,7 @@ describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
     expect(sentOf(n0).filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
     expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
   });
-  it('음성 「QR 등록」 뒤 state.qr_wait = 「QR 기다리는 중 (남은 초)」 · null 이면 없음', () => {
+  it('음성 「QR 등록」 뒤 state.qr_wait = 「QR 등록 대기 남은 초 · 앱의 로봇 추가 화면」 (app-lx 21:16 · 로봇이 QR 을 읽지 않음) · null 이면 없음', () => {
     mount('u-park', R7()); serve('r7');
     act(() => { push('r7', { latched: false, qr_wait: { state: 'WAITING', left_s: 87.2 } } as unknown as Partial<ScreenState>); });
     expect($('[data-u4-qr-wait]')!.textContent).toBe(qrWaitText(88));

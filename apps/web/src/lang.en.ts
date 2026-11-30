@@ -1826,7 +1826,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
   [/^시점 (Front|Back) · 누르면 (Front|Back)$/, (m) => `View ${m[1]} · press for ${m[2]}`],   // W100 시점 단추 화면 밖 글
   [/^(\d+) 번 지점으로 보냈습니다$/, (m) => `Sent to point ${m[1]}`],
-  [/^QR 기다리는 중 \((\d+) 초\)$/, (m) => `Waiting for the QR (${m[1]} s)`],   // 음성 「QR 등록」 뒤 ScreenState.qr_wait   // W100 조종 중 이전 · 다음 지점
+  [/^QR 등록 대기 (\d+)초\. 앱의 로봇 추가 화면을 써 주세요\.$/, (m) => `QR sign-up waiting ${m[1]} s. Use Add robot in the app.`],   // 음성 「QR 등록」 뒤 ScreenState.qr_wait   // W100 조종 중 이전 · 다음 지점
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`], [/^예상 끝 없음$/, () => 'Expected end unknown'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
