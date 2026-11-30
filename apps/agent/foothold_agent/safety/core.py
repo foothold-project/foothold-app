@@ -17,6 +17,7 @@ SCHEMA = 'v2_live/state/1'
 DEAD = 0.3            # 입력 끊김 → 0 (s)
 STATE_STALE = 1.0     # 시뮬 상태가 이만큼 안 오면 «끊김»
 RESUME_TIMEOUT = 3.0  # STOP 해제 요청 뒤 시뮬 확인을 기다리는 시간
+STILL_QUIET_S = 1.0   # 실기 잠금 중 측정 정지가 이만큼 이어지면 정지 재발행을 멈춤 (LINK-CHAIN L5 · mai 03:57)
 RESET_TIMEOUT = 35.0  # 리셋 응답 대기(계약: 첫 새 state 뒤 응답, 30 s 이내)
 Z = (0.0, 0.0, 0.0)
 # Full-stick remote turns measured ±2.47 rad/s (peak one-second mean).
@@ -191,6 +192,10 @@ class Core:
         self.events = deque(maxlen=30)
         self.sink = None            # 사건 영구 기록(파일) — 실패해도 조종은 계속
         self.st = None; self.state_t = None; self.state_seq = 0; self.episode = None
+        # 실기 (Go2 DriveSession 이 켬): 순정 걸음 (Classic 2010 등) 에서는 stop_requested 가 서지 않아 잠긴 동안
+        # want_stop_pub 이 늘 참이었다 (12/01 03:51 StopMove 3104 고리). 측정 정지 (body_still) 1 s 로 재발행을 멈춘다.
+        self.physical = False
+        self._still_since = None; self._still_gen = None; self._quiet_logged = False
         self.resume_pending = None  # (요청 시각, 그때 state_seq) — 시뮬이 stop_requested=false 를 보낼 때까지 0
         self.resume_refused = None  # Diagnostic code only; never used by motion gates.
         self.reset_pending = None   # 요청 시각
@@ -246,6 +251,12 @@ class Core:
             self.bad_state = True; return False
         self.bad_state = False
         prev = self.st; self.st = d; self.state_t = self.now(); self.state_seq += 1
+        if self.physical:
+            still = self.latch and d['body_still'] is True
+            if not still or self._still_gen != self.stop_gen:   # 움직임 · 새 잠금 세대는 처음부터
+                self._still_since = self.state_t if still else None
+                self._still_gen = self.stop_gen
+                self._quiet_logged = False
         if d['fallen'] and not (prev or {}).get('fallen'):
             self.ev('bad', '넘어짐 (시뮬 판정)')
         if self.episode is not None and d['episode'] != self.episode:
@@ -379,7 +390,16 @@ class Core:
 
     def want_stop_pub(self):
         """앱이 잠겼는데 시뮬이 아직 STOP 이 아니면 STOP 을 다시 보낸다(재개 대기 중은 제외)."""
-        return self.latch and not self.resume_pending and not (self.st and self.st['stop_requested'])
+        if not self.latch or self.resume_pending or (self.st and self.st['stop_requested']):
+            return False
+        if (self.physical and self._still_since is not None and self._still_gen == self.stop_gen
+                and self.now() - self._still_since >= STILL_QUIET_S):
+            if not self._quiet_logged:
+                self._quiet_logged = True
+                logging.getLogger('foothold_agent.safety').warning(
+                    'GO2_STOP_QUIET 실기 측정 정지 %.1f s · 정지 재발행 멈춤 stop_gen=%d', STILL_QUIET_S, self.stop_gen)
+            return False   # 잠금은 그대로. 다시 움직이면 (body_still 거짓) 재발행
+        return True
 
     def applied(self):
         """지금 보낼 명령. 20 Hz 로 부른다."""
