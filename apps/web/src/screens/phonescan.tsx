@@ -17,7 +17,7 @@ import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
 import type { Place } from './maps';
-import { CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, points, useLioRestart } from './mapmake';
+import { CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
 import { rt, useRt } from '../rt';
 import { SlamGrid, addTrail, useSlamLive } from './slammap';
 import type { Pose } from '../drivemedia';
@@ -147,7 +147,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p && !nost ? WALK.filter(([k]) => ok(p[k])) : [];
   const lioRe = lioSeen && (p!.status === 'RUNNING' || p!.status === 'UNKNOWN' || p!.status === 'STARTING');   // Point-LIO 재시작: 그 스캔이 끝날 때까지 이 한 줄(W123)
-  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
+  const said = lioRe ? LIO_RESTART : nost ? notStartedLine(prog!) : prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? plainReason(prog.reason ?? '') || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
   const end = p && !nost && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
   const bad = nost || (!lioRe && !!prog && (prog.status === 'FAILED' || prog.status === 'UNKNOWN'));
   const shown = msg || (down ? '' : poll);   // 서버 끊김 중 조회 실패 글은 앱 한 줄이 말함
