@@ -89,6 +89,8 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 
 아니면 무시하고 `HANDOVER_REFUSED {not_stopped}` 를 남기며 정책은 계속 돈다. 누른 채 기다려도 넘기지 않는다 (떼고 다시 눌러야). 감쇠 중 넘김 · L2+B · 넘어짐 처리는 그대로.
 
+넘김 끝의 걸음 선택은 펌웨어 상태로 확인한다 (mai 11/30 23:45). FreeWalk · ClassicWalk 답이 0 이어도 2 초 안에 Classic 은 SportModeState `error_code` 2010, free walk 는 2010 이 아니면서 CheckMode 이름 `mcf` 가 보여야 `FACTORY_GAIT` 이다. 세 번 다 안 되면 `FACTORY_GAIT_FAILED {classic|free_walk, 시도 수}` 를 내고 phase 는 `high` 로 돌아간다. 키 응답 (`STARTED`) 은 엎드리기가 시작된 것만 뜻하므로, 연결 프로그램과 화면은 넘김 결과를 이 두 사건 중 무엇이 왔는지로 판단한다 (실행기 표준 출력 `{"code":...}` 과 trace).
+
 ## 시험 (실기 전, 실행한 것)
 
 - `ctest` (호스트) 5 묶음: `runner_transitions` 에 앱 키 · 앱 속도와 만료 · 리모컨 우선 · L2+B · 나쁜 묶음 · 넘김 거부 (리모컨 · 앱), `app_input` 에 해석 · loopback 왕복 · 만료

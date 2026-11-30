@@ -3,7 +3,9 @@
 #include "foothold/core.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
+#include <string>
 
 namespace foothold {
 
@@ -18,7 +20,7 @@ enum class Event {
     robot_fall_recovery_stand, factory_handover, mode_high, mode_high_retry,
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
-    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch
+    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch, factory_gait_failed
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -67,7 +69,14 @@ public:
     virtual void release_mode() = 0;
     virtual bool select_mode() = 0;
     virtual void recovery_stand() = 0;
+    // Sends the gait RPC only. A 0 reply does not mean the firmware walks that gait (gait_confirmed).
     virtual bool select_gait(Gait) = 0;
+    // Newest SportModeState error_code (firmware 1.1.15: 2010 = Classic, 100 = free walk; mode and
+    // gait_type stay 0). nullopt: none received recently, or not live.
+    virtual std::optional<std::uint32_t> sport_error_code() { return std::nullopt; }
+    // CheckMode name: empty while START holds low level, 'mcf' in the factory sport mode.
+    // nullopt when the call fails or times out.
+    virtual std::optional<std::string> mode_name() { return std::nullopt; }
     virtual void send(const Joints& q_sdk, float kp, float kd) = 0;
     // Position + velocity targets with a torque feed-forward (factory move replay).
     // hip_kp applies to the four hip joints (SDK indices 0, 3, 6, 9).
@@ -79,7 +88,12 @@ public:
         send(q_sdk, kp, kd);
     }
 };
-enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait };
+enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait,
+                      confirm_gait };
+
+// The firmware walks this gait: Classic reports error_code 2010; free walk reports another code
+// while CheckMode names 'mcf' (mai 11/30 23:45). mode_name is only read for free walk.
+bool gait_confirmed(Gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name);
 
 struct ModeRequest {
     ModeCall call;
@@ -256,6 +270,9 @@ private:
     Move move_ = Move::dog_sit;
     bool shutdown_ = false, stopped_ = false, confirm_return_ = false;
     bool abort_acquire_ = false, recovery_stand_pending_ = false;
+    // The gait RPC answered 0: poll the firmware state until gait_deadline_ (gait_confirmed).
+    bool gait_confirming_ = false;
+    Tick gait_deadline_{};
     int attempts_ = 0;
     Tick started_{}, deadline_{}, next_attempt_{}, next_policy_{};
     std::optional<Tick> stale_since_, fall_since_;

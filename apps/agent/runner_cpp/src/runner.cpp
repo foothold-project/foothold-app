@@ -68,6 +68,12 @@ constexpr auto handover_still_hold = std::chrono::seconds(1);
 constexpr float handover_command_max = .02f;  // |slewed policy command| per axis (m/s, rad/s)
 constexpr float handover_speed_max = .10f;    // |estimated body velocity| x, y (m/s) when --debug-est is loaded
 constexpr float handover_gyro_max = .30f;     // |gyro| per axis (rad/s)
+// Factory gait check after a 0 RPC reply (mai 11/30 23:45). Firmware 1.1.15 reports Classic as
+// SportModeState error_code 2010 (measured 11/30). The window and poll step are not yet measured on the robot.
+constexpr std::uint32_t classic_error_code = 2010;
+constexpr auto gait_confirm_window = std::chrono::seconds(2);
+constexpr auto gait_confirm_step = std::chrono::milliseconds(200);
+constexpr int gait_attempts = 3;
 constexpr double dog_settle = .5;     // last rise row -> default_pose
 constexpr double dog_gain_ramp = 1.;  // transition gains -> policy gains, as at the end of stand-up
 
@@ -170,6 +176,7 @@ const char* mode_name(ModeCall call) {
     case ModeCall::confirm_factory: return "confirm_factory";
     case ModeCall::recovery_stand: return "recovery_stand";
     case ModeCall::select_gait: return "select_gait";
+    case ModeCall::confirm_gait: return "confirm_gait";
     }
     return "unknown";
 }
@@ -213,6 +220,7 @@ const char* event_name(Event event) {
     case Event::gait_cancelled: return "GAIT_CANCELLED";
     case Event::app_start_cancelled: return "APP_START_CANCELLED";
     case Event::map_switch: return "MAP_SWITCH";
+    case Event::factory_gait_failed: return "FACTORY_GAIT_FAILED";
     }
     return "UNKNOWN";
 }
@@ -232,6 +240,12 @@ const char* phase_name(Phase phase) {
     case Phase::recovering: return "recovering";
     }
     return "unknown";
+}
+
+bool gait_confirmed(Gait gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name) {
+    if (!error_code) return false;
+    if (gait == Gait::classic) return *error_code == classic_error_code;
+    return gait == Gait::free_walk && *error_code != classic_error_code && mode_name == std::string("mcf");
 }
 
 ModeResult execute_mode(Robot& robot, ModeRequest request) {
@@ -256,6 +270,10 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
         break;
     case ModeCall::select_gait:
         result.succeeded = robot.select_gait(request.gait);
+        break;
+    case ModeCall::confirm_gait:
+        result.succeeded = gait_confirmed(request.gait, robot.sport_error_code(),
+                                          request.gait == Gait::free_walk ? robot.mode_name() : std::nullopt);
         break;
     }
     result.duration_ms = std::chrono::duration<double, std::milli>(
@@ -584,6 +602,7 @@ void Runner::complete_return(Tick now) {
     if (options_.live && (fall_recovery_ || gait_ != Gait::none)) {
         phase_ = Phase::recovering;
         recovery_stand_pending_ = true;
+        gait_confirming_ = false;
         attempts_ = 0;
         next_attempt_ = now;
         recover_gait(now);
@@ -607,6 +626,7 @@ void Runner::recover_gait(Tick now) {
         // Handover cancelled (app STOP): let an in-flight call return, then stay in factory.
         if (mode_pending_ && !mode_step(now, *mode_pending_, gait_)) return;
         recovery_stand_pending_ = false;
+        gait_confirming_ = false;
         phase_ = Phase::high;
         return;
     }
@@ -621,16 +641,41 @@ void Runner::recover_gait(Tick now) {
         else next_attempt_ = now + 3s;
         return;
     }
-    const auto result = mode_step(now, ModeCall::select_gait, gait_);
-    if (!result) return;
-    ++attempts_;
-    if (result->succeeded || attempts_ == 3) {
-        phase_ = Phase::high;
-        gait_ = Gait::none;
-        observer_.event(now, Event::factory_gait);
+    // A 0 RPC reply is not proof (mai 11/30 23:45): FACTORY_GAIT only once the firmware state shows the
+    // gait; three attempts without it end in FACTORY_GAIT_FAILED (the robot stays in factory, gait unknown).
+    if (gait_confirming_) {
+        const auto result = mode_step(now, ModeCall::confirm_gait, gait_);
+        if (!result) return;
+        if (result->succeeded) {
+            gait_confirming_ = false;
+            phase_ = Phase::high;
+            gait_ = Gait::none;
+            observer_.event(now, Event::factory_gait);
+            return;
+        }
+        if (now < gait_deadline_) {
+            next_attempt_ = now + gait_confirm_step;
+            return;
+        }
+        gait_confirming_ = false;
     } else {
-        next_attempt_ = now + 1s;
+        const auto result = mode_step(now, ModeCall::select_gait, gait_);
+        if (!result) return;
+        ++attempts_;
+        if (result->succeeded) {
+            gait_confirming_ = true;
+            gait_deadline_ = now + gait_confirm_window;
+            next_attempt_ = now;
+            return;
+        }
     }
+    if (attempts_ < gait_attempts) {
+        next_attempt_ = now + 1s;
+        return;
+    }
+    phase_ = Phase::high;
+    observer_.event(now, Event::factory_gait_failed, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
+    gait_ = Gait::none;
 }
 
 void Runner::collect(Tick now) {

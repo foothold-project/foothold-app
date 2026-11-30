@@ -17,6 +17,7 @@ constexpr auto start = (1 << 12) | (1 << 2);
 constexpr auto lie = (1 << 5) | (1 << 8);
 constexpr auto emergency = (1 << 5) | (1 << 9);
 constexpr auto classic = (1 << 13) | (1 << 2);
+constexpr auto free_walk = (1 << 15) | (1 << 2);  // START+LEFT
 const std::string token = "0123456789abcdef0123456789abcdef";
 constexpr auto dog = (1 << 0) | (1 << 9);  // R1+B, as the factory Sit Down
 constexpr auto stretch = (1 << 4) | (1 << 8);  // R2+A
@@ -52,7 +53,19 @@ struct FakeRobot final : Robot {
         return acknowledge_select;
     }
     void recovery_stand() override { ++calls; ++recovery; }
-    bool select_gait(Gait) override { ++calls; ++gaits; return true; }
+    // Firmware gait state (SportModeState error_code). gait_takes: the firmware applies the gait the RPC
+    // acknowledged (1.1.15: Classic 2010, free walk 100).
+    bool gait_takes = true;
+    std::optional<std::uint32_t> sport_code;
+    bool select_gait(Gait gait) override {
+        ++calls;
+        ++gaits;
+        if (gait_takes) sport_code = gait == Gait::classic ? 2010u : 100u;
+        return true;
+    }
+    std::optional<std::uint32_t> sport_error_code() override { return sport_code; }
+    // CheckMode name: 'mcf' in factory, empty in low level.
+    std::optional<std::string> mode_name() override { return factory ? std::optional<std::string>("mcf") : std::string(); }
     void send(const Joints& q, float p, float d) override {
         require(!factory, "LowCmd and factory control overlapped");
         ++writes;
@@ -1228,5 +1241,69 @@ int main() {
         const auto acks = live.app_tick(app, {fresh, fresh});
         require(acks.size() == 1 && acked(acks, "STARTED") && app.dropped() == bad.size() + 1,
                 "fresh packet must start once and its replay must be dropped");
+    }
+    {
+        // mai 11/30 23:45 A: a 0 gait RPC is not proof. Check the firmware state.
+        require(gait_confirmed(Gait::classic, 2010u, std::nullopt) && !gait_confirmed(Gait::classic, 100u, std::nullopt) &&
+                    !gait_confirmed(Gait::classic, std::nullopt, std::nullopt),
+                "classic is error_code 2010");
+        require(gait_confirmed(Gait::free_walk, 100u, std::string("mcf")) &&
+                    !gait_confirmed(Gait::free_walk, 2010u, std::string("mcf")) &&
+                    !gait_confirmed(Gait::free_walk, 100u, std::string()) &&
+                    !gait_confirmed(Gait::free_walk, 100u, std::nullopt) &&
+                    !gait_confirmed(Gait::free_walk, std::nullopt, std::string("mcf")),
+                "free walk is not 2010 with mcf on");
+        const auto count = [](const Events& events, Event event) {
+            return std::count(events.seen.begin(), events.seen.end(), event);
+        };
+        // (a) Classic: the RPC answers 0 but 2010 never comes. Three attempts, then a failure event, no FACTORY_GAIT.
+        Rig missed(true);
+        missed.robot.gait_takes = false;
+        missed.enter();
+        missed.tick(emergency);
+        missed.tick(classic);
+        missed.wait(20s);
+        require(missed.robot.gaits == 3 && count(missed.events, Event::factory_gait_failed) == 1 &&
+                    count(missed.events, Event::factory_gait) == 0 && missed.runner.phase() == Phase::high,
+                "classic without 2010 must fail after three attempts without FACTORY_GAIT");
+        // (b) Classic: 2010 arrives. FACTORY_GAIT, no failure.
+        Rig took(true);
+        took.enter();
+        took.tick(emergency);
+        took.tick(classic);
+        took.wait(6s);
+        require(took.robot.gaits == 1 && took.robot.sport_code == 2010u && count(took.events, Event::factory_gait) == 1 &&
+                    count(took.events, Event::factory_gait_failed) == 0 && took.runner.phase() == Phase::high,
+                "classic with 2010 must succeed once");
+        // 2010 arrives late, inside the 2 s window.
+        Rig late(true);
+        late.robot.gait_takes = false;
+        late.enter();
+        late.tick(emergency);
+        late.tick(classic);
+        for (int i = 0; i < 4000 && late.robot.gaits == 0; ++i) late.tick();
+        late.wait(1s);
+        late.robot.sport_code = 2010u;
+        late.wait(1s);
+        require(late.robot.gaits == 1 && count(late.events, Event::factory_gait) == 1, "late 2010 inside the window");
+        // (c) Free walk: 100 with mcf on succeeds; the Classic code left over (2010) fails.
+        Rig walk(true);
+        walk.enter();
+        walk.tick(emergency);
+        walk.tick(free_walk);
+        walk.wait(6s);
+        require(walk.robot.gaits == 1 && count(walk.events, Event::factory_gait) == 1 &&
+                    count(walk.events, Event::factory_gait_failed) == 0,
+                "free walk with 100 and mcf must succeed");
+        Rig stuck(true);
+        stuck.robot.gait_takes = false;
+        stuck.robot.sport_code = 2010u;
+        stuck.enter();
+        stuck.tick(emergency);
+        stuck.tick(free_walk);
+        stuck.wait(20s);
+        require(stuck.robot.gaits == 3 && count(stuck.events, Event::factory_gait_failed) == 1 &&
+                    count(stuck.events, Event::factory_gait) == 0,
+                "free walk still in Classic (2010) must fail");
     }
 }
