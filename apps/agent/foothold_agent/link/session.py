@@ -8,7 +8,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 
 from .history import History
 from .metrics import advertised, attach
-from foothold_agent.safety.lock_log import AGENT_CAUSES, HOLD_CAUSES, SERVER_CAUSES, server_cause
+from foothold_agent.safety.lock_log import AGENT_CAUSES, HOLD_CAUSES, SERVER_CAUSES, STALE_CAUSES, server_cause
 import asyncio
 from copy import deepcopy
 from dataclasses import dataclass
@@ -625,7 +625,7 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES:
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -691,7 +691,8 @@ class Session:
         urgent_stop = (self.connected and not self.reconnect_required
                        and isinstance(frame, dict) and frame.get('t') == 'stop')
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
-        hold = urgent_stop and server_cause(frame) in HOLD_CAUSES
+        # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
+        hold = urgent_stop and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES
         if hold:
             self.core._void()
         elif urgent_stop:

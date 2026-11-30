@@ -1,0 +1,153 @@
+"""서버 스스로의 권한 확인 늦음 (agent_policy_stale · screen_policy_stale) 은 사람 STOP 이 아니다 (mai 12/01 01:10).
+
+12/01 01:07:27 실기 Go2 X: 서버 과부하로 GO2_LOCK cause=agent_policy_stale source=server. 같은 때 8830 시뮬도
+POLICY_STALE 로 거절. 규칙: 그런 STOP 은 0 으로 서기만 하고 잠그지 않는다. 서버는 조종권을 두므로 권한 확인이
+돌아오면 「조종 시작」 (unlock) 없이 새 손 뗌 (0) 한 번 뒤 바로 이어 간다. 시뮬 · 실기 같다.
+사람 STOP 과 조종권 빼앗김은 지금처럼 잠근다. 가짜 SDK · 시계만.
+"""
+import pytest
+
+from foothold_agent.safety.lock_log import HOLD_CAUSES, SERVER_CAUSES, STALE_CAUSES
+from test_link_session import Harness, F, N, zero
+import test_server_teleop_relay as relay
+from test_go2_server_drive import rig as drive_rig
+
+STALE = sorted(STALE_CAUSES)
+
+
+def test_stale_causes_are_server_causes_and_not_handovers():
+    assert STALE_CAUSES == {'agent_policy_stale', 'screen_policy_stale'}
+    assert STALE_CAUSES <= SERVER_CAUSES and not STALE_CAUSES & HOLD_CAUSES
+
+
+# link.session (실기 go2_direct 와 서버 길 공통)
+
+@pytest.mark.parametrize('cause', STALE)
+def test_session_stale_stop_stands_without_latch_and_resumes_without_unlock(cause):
+    h = Harness()
+    effects = h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': cause})
+    assert not h.s.core.latch and not h.s.operator_stop and zero(effects)
+    assert not any(m.kind == 'stop' for m in effects.motion)
+    assert h.s.lease_id == 'lease-a' and h.s.core.controller is not None   # 조종권 그대로
+    h.cmd(F)
+    assert zero(h.s.tick())   # 새 손 뗌 전에는 0
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)   # unlock 없이 같은 lease 로
+
+
+@pytest.mark.parametrize('cause', STALE)
+def test_session_old_server_lease_null_with_stale_cause_does_not_latch(cause):
+    # 옛 서버는 lease null 뒤 stop 을 보냈다 (leases.revoke). 그래도 잠그지 않고, 새 lease 면 unlock 없이 움직인다.
+    h = Harness()
+    h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': cause})
+    h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': cause})
+    assert not h.s.core.latch
+    h.lease('lease-a')
+    h.cmd(N)
+    h.cmd(F)
+    assert h.s.tick().motion[-1].velocity == (0.6, 0, 0)
+
+
+def test_session_persons_stop_still_latches():
+    h = Harness()
+    h.s.receive({'t': 'stop', 'by_user_id': 'u', 'stop_ref': 1, 'cause': 'user_stop'})
+    assert h.s.core.latch and h.s.operator_stop
+    h.cmd(N)
+    h.cmd(F)
+    assert zero(h.s.tick())
+
+
+@pytest.mark.parametrize('cause', ['access_revoked', 'robot_changed', 'screen_auth_revoked'])
+def test_session_lease_taken_away_still_latches(cause):
+    h = Harness()
+    h.s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': cause})
+    h.s.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': cause})
+    assert h.s.core.latch
+    h.lease('lease-a')
+    h.cmd(N)
+    h.cmd(F)
+    assert zero(h.s.tick())
+
+
+# 실기 Go2 서버 조종 (DriveSession · Go2Sink, 가짜 SDK)
+
+def go2_moving():
+    now, sink, normal, emergency, session, client, measured, frame = drive_rig()
+    frame('cmd', lease_id='fake-lease', seq=1, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0
+    return now, sink, normal, emergency, session, client, measured, frame
+
+
+@pytest.mark.parametrize('cause', STALE)
+def test_go2_stale_stop_stands_without_latch_and_resumes_without_unlock(cause):
+    now, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    frame('stop', by_user_id=None, stop_ref=1, cause=cause)
+    now.value += .05
+    measured()
+    sink.drain()
+    assert normal.calls[-1] == ('Move', (0., 0., 0.))   # 출력 0 · 서 있음
+    assert not sink.latched and not session.core.latch and not session.operator_stop
+    assert session.lease_id == 'fake-lease'
+    # 권한 확인이 돌아와 cmd 가 다시 온다: 손 뗌 한 번 뒤 「조종 시작」 없이 움직인다
+    frame('cmd', lease_id='fake-lease', seq=2, axes=[0., 0., 0.])
+    frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0 and not sink.latched
+
+
+def test_go2_persons_stop_still_latches():
+    now, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    frame('stop', by_user_id='u', stop_ref=1, cause='user_stop')
+    sink.drain()
+    assert sink.latched and session.core.latch and session.operator_stop
+    frame('cmd', lease_id='fake-lease', seq=2, axes=[0., 0., 0.])
+    frame('cmd', lease_id='fake-lease', seq=3, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    assert all(args in ((), (0., 0., 0.)) for method, args in normal.calls[-3:])
+
+
+def test_go2_lease_taken_away_still_latches():
+    now, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    frame('lease', lease_id=None, holder_type=None, cause='access_revoked')
+    frame('stop', by_user_id=None, stop_ref=1, cause='access_revoked')
+    sink.drain()
+    assert sink.latched and session.core.latch
+
+
+# 시뮬 (Observer · Hub, 서버 길 조종)
+
+@pytest.fixture
+def sim():
+    h = relay.rig()
+    yield h
+    relay.close(h)
+
+
+@pytest.mark.parametrize('cause', STALE)
+def test_sim_stale_stop_stands_without_latch_and_resumes_without_unlock(sim, cause):
+    relay.server_lease(sim)
+    relay.server_cmd(sim, relay.Z)
+    assert relay.server_cmd(sim, [.5, 0, 0]) == [.5, 0, 0]
+    sim.observer.receive({'t': 'stop', 'by_user_id': None, 'stop_ref': 1, 'cause': cause})
+    sim.state(False)
+    assert not sim.hub.session.core.latch and list(sim.hub.session.core.out) == list(relay.Z)
+    assert sim.hub.owner is not None   # 서버 조종권 (relay) 그대로
+    assert relay.server_cmd(sim, [.5, 0, 0]) == list(relay.Z)   # 새 손 뗌 전에는 0
+    assert relay.server_cmd(sim, relay.Z) == list(relay.Z)
+    assert relay.server_cmd(sim, [.5, 0, 0]) == [.5, 0, 0]
+    assert not sim.hub.session.core.latch
+
+
+def test_sim_persons_stop_still_latches(sim):
+    relay.server_lease(sim)
+    relay.server_cmd(sim, relay.Z)
+    sim.observer.receive({'t': 'stop', 'by_user_id': sim.user, 'stop_ref': 1, 'cause': 'user_stop'})
+    sim.state(True)
+    assert sim.hub.session.core.latch
+    relay.server_cmd(sim, relay.Z)
+    assert relay.server_cmd(sim, [.5, 0, 0]) == list(relay.Z)

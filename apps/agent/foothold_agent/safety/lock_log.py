@@ -21,6 +21,9 @@ HOLD_CAUSES = frozenset({
     'run_finished', 'scheduled_run', 'run_paused',
     'admin_takeover',  # ORG_ADMIN force take (owner 11/28): the admin drives at once, still never unlocks
 })
+# 서버 스스로의 권한 확인 늦음 (과부하 · DB 읽기 늦음, mai 12/01 01:10): 사람 STOP 도 조종권 빼앗김도 아니다.
+# 시뮬 · 실기 모두 0 으로 서기만 하고 잠그지 않는다. 서버는 조종권을 두므로 확인이 돌아오면 「조종 시작」 없이 이어 간다.
+STALE_CAUSES = frozenset({'agent_policy_stale', 'screen_policy_stale'})
 AGENT_CAUSES = frozenset({
     'startup', 'connection_changed', 'link_grace_expired', 'output_stalled',
     'generation_exhausted', 'protocol_mismatch', 'history_blocked', 'history_unavailable',

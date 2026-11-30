@@ -24,7 +24,7 @@ def test_boot_lock_reports_startup_and_unlock_reports_null():
 
 @pytest.mark.parametrize('frame, expected', [
     ({'t': 'stop', 'stop_ref': 3, 'cause': 'user_stop'}, 'user_stop'),
-    ({'t': 'stop', 'stop_ref': 3, 'cause': 'agent_policy_stale'}, 'agent_policy_stale'),
+    ({'t': 'stop', 'stop_ref': 3, 'cause': 'agent_auth_revoked'}, 'agent_auth_revoked'),  # agent_policy_stale 는 잠그지 않음 (mai 12/01)
     ({'t': 'stop', 'stop_ref': 3}, 'unknown'),
     ({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'lease_expired'}, 'lease_expired'),
     ({'t': 'lease', 'lease_id': None, 'holder_type': None, 'cause': 'screen_hidden'}, 'screen_hidden'),
