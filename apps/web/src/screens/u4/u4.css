@@ -520,3 +520,4 @@
 .u4 .hdr .lockcell{flex:none;height:42px;padding:0 6px 0 13px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#ff4d4f;border-color:rgba(255,77,79,.55)!important}
 .u4 .hdr .lockcell small{max-width:116px;white-space:normal;line-height:1.2;color:inherit;opacity:.85}
 .proto.light .u4 .hdr .lockcell{color:#B8361F;border-color:#B8361F!important}
+.u4 .ctl:not(.dim) .btn.talk[aria-disabled="true"],.u4 .zdock:not(.dim)>.btn.talk[aria-disabled="true"]{opacity:1}   /* W107(팀장 20:50 말하기 색): 서버에 음성이 없어도 단추 색은 W100(c6ce856e) 전 그대로 · 누르면 까닭 한 줄(frame.css 흐림 .55 를 덮음) · 조종권 없는 흐림(.dim)은 그대로 */
