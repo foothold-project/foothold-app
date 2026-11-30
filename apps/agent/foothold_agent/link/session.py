@@ -220,7 +220,11 @@ class Session:
             if (self.holder_type == "RUN" and self.run is not None
                     and self.run["status"] == "RUNNING"
                     and self.now() - self.last_server >= self.link_loss_wait_s):
-                self.core.stop("link grace expired")
+                # mai 12/01 02:21 (팀장 규칙: 잠금은 사람 STOP · 빼앗김뿐): 임무를 멈추고 0 으로 서기만, 잠금 없음.
+                # PAUSED 임무는 스스로 이어 가지 않는다 (사람의 resume · 새 조종권만). 입력은 버려 새 손 뗌이 필요
+                self.core._void()
+                self.core.out = Z
+                self.core.lock_log.emit("stop", "link_grace_expired")
                 self._pause("LINK_LOSS_TIMEOUT")
                 self._event("LINK_LOSS_TIMEOUT")
         if (self.holder_type == "RUN" and self.run is not None

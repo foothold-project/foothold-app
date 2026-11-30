@@ -152,14 +152,15 @@ def test_loss_detection_3s_and_grace_from_last_frame_boundary(wait):
     assert not h.s.link_lost and not h.s.core.latch
     h.advance_run(3)
     assert h.s.link_lost
+    # mai 12/01 02:21: 기다림이 끝나면 임무를 멈추고 0 · 잠금 없음
     if wait <= 3:
-        assert h.s.core.latch and h.s.run["status"] == "PAUSED"
+        assert not h.s.core.latch and h.s.run["status"] == "PAUSED"
         assert h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT"
     else:
         assert not h.s.core.latch and h.s.run["status"] == "RUNNING"
         assert not zero(h.advance_run(29.95))
         assert zero(h.advance_run(30))
-        assert h.s.core.latch and h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT"
+        assert not h.s.core.latch and h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT"
 
 
 def test_last_any_frame_not_remote_timestamp_drives_loss_and_grace():
@@ -169,7 +170,7 @@ def test_last_any_frame_not_remote_timestamp_drives_loss_and_grace():
     h.advance_run(4.95)
     assert not h.s.link_lost
     h.advance_run(5)
-    assert h.s.link_lost and h.s.core.latch
+    assert h.s.link_lost and h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT" and not h.s.core.latch
 
 
 def test_next_waypoint_wait_wins_before_grace_and_cannot_auto_resume():
@@ -563,7 +564,7 @@ def test_unparseable_or_missing_envelope_does_not_refresh_link_clock(frame):
         h.s.executor_command("run-a", F)
         h.s.receive(frame)
     assert h.s.last_server == 0
-    assert h.s.link_lost and h.s.core.latch
+    assert h.s.link_lost and not h.s.core.latch   # mai 12/01 02:21: 멈추고 서기만
     assert h.s.run["status"] == "PAUSED" and h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT"
 
 
@@ -697,3 +698,17 @@ def test_paused_old_executor_is_not_failed_after_owner_changes_to_another_run():
     h.t = 0.31
     assert zero(h.state())
     assert h.s.run["status"] == "PAUSED" and h.s.run["wait_reason"] == "LEASE_CHANGED"
+
+
+@pytest.mark.parametrize("wait", [0, 5, 30])
+def test_run_link_grace_expiry_pauses_and_stands_without_latch(wait):
+    """mai 12/01 02:21 (팀장 규칙: 잠금은 사람 STOP · 빼앗김뿐): 임무 RUNNING 중 서버 침묵이 link_loss_wait_s 를
+    넘기면 임무를 멈추고 (PAUSED LINK_LOSS_TIMEOUT) 0 으로 선다. 잠금 없음 · 스스로 이어 가지 않음.
+    (다시 붙을 때의 connect() 잠금 connection_changed 는 이 갈래 밖이다: 보고에 적음)"""
+    h = Harness("RUN", wait)
+    assert zero(h.advance_run(3 + wait + .5))
+    assert h.s.link_lost and h.s.run["status"] == "PAUSED" and h.s.run["wait_reason"] == "LINK_LOSS_TIMEOUT"
+    assert not h.s.core.latch and not h.s.operator_stop
+    assert h.s._state()["latched"] is False
+    assert zero(h.advance_run(3 + wait + 40))   # 실행기가 계속 보내도 스스로 이어 가지 않음
+    assert h.s.run["status"] == "PAUSED" and not h.s.core.latch

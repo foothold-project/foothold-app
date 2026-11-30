@@ -589,6 +589,39 @@ def test_server_link_loss_ends_the_goal_stands_and_waits_for_a_person(g):
     assert tuple(g.session.core.out) == (1.5, 0., 0.) and not g.session.goal.active
 
 
+
+def test_server_silence_during_goal_ends_goal_and_stands_without_any_latch(g):
+    """J1 묶음 관문 (mai 02:06 · 02:07): 3 초 잠금을 서기로 바꾼 뒤 서버 끊김의 방어는 목표 끝 하나다.
+    걷는 중 서버 3 초 침묵 -> failed LINK_LOST · 0 · 그 뒤 몸 정지 보고가 와도 잠금 없음 -> 다시 이어지면
+    풀기 없이 막대가 바로 먹는다."""
+    from foothold_agent.link.session import LINK_TIMEOUT
+    goal(g, 1., 0.)
+    step(g, 20)
+    assert g.session.core.out[0] > 0
+    lost_at = g.now.value
+    while g.now.value - lost_at < LINK_TIMEOUT + 1.:  # 3 초를 넘겨 1 초 더 (조용한 정지 · 몸 정지 보고까지)
+        g.now.value += .02
+        g.measured()
+        g.client._emit(g.session.goal_tick())
+        g.sink.drain()
+    assert not g.session.goal.active and g.session.goal.goal is None
+    assert [(m['state'], m['reason']) for m in g.sent if m['t'] == 'goal.state'][-1] == ('failed', 'LINK_LOST')
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    # 화면 · 서버에 알리는 잠금은 없다. 안쪽 잠금은 같은 조종권 재연결의 풀기 관문 (정지 실측 · sink 풀기) 을
+    # 다시 지나기 위한 것으로, 같은 lease 가 오면 사람 없이 풀린다 (link.session._reported_latch).
+    assert not g.session._reported_latch() and g.session._state()['latched'] is False
+    g.frame('ping')
+    g.frame('lease', lease_id='fake-lease', holder_type='USER')
+    outs = step(g, 50)
+    assert all(o == (0., 0., 0.) for o in outs) and not g.session.goal.active
+    assert not g.session.core.latch
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
+    g.measured()
+    assert tuple(g.session.core.out) == (1.5, 0., 0.)
+    # 서버로 간 hello · state 에 latched=true 가 한 번도 없음 (app-design 12/01 01:35)
+    assert not [m for m in g.sent if m.get('t') in ('hello', 'state') and m.get('latched') is True]
+
 @pytest.mark.parametrize('where', ['point_nan', 'point_inf', 'pose_nan', 'pose_inf_yaw'])
 def test_non_finite_goal_input_ends_bad_goal_output_without_latch(g, where):
     """리뷰 C1: NaN · inf 가 min · max 자르기로 상자 안 값이 되지 않게. 실제 길 (경유점 · 위치 -> runner -> clip ->
