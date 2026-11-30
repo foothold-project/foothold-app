@@ -556,7 +556,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             return False
     try:
         if os.environ.get('FH_GO2_CAMERA_WEBRTC') == '1':
-            from foothold_agent.media.camera_webrtc import CameraWorker
+            from foothold_agent.media.camera_process import CameraWorker
             camera = CameraWorker(os.environ, credentials.link)
         while not stop.is_set() and not network.done():
             stamp = time.monotonic()

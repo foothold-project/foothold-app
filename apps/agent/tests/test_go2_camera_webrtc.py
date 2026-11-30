@@ -11,9 +11,13 @@ from foothold_agent.voice import go2_webrtc
 
 @pytest.mark.parametrize('relay_fails', [False, True])
 def test_unitree_camera_track_is_relayed_and_closed(monkeypatch, relay_fails):
+    aiortc = pytest.importorskip('aiortc')
+    from foothold_agent.media.camera_h264 import H264Input
+
     activity = []
-    track = object()
-    viewer_ice, unitree_ice = object(), object()
+    ice = aiortc.rtcicetransport
+    viewer_ice = ice.Connection
+    unitree_ice = object()
     link = types.SimpleNamespace(url='ws://127.0.0.1:1/api/v1/agent/ws')
 
     class Connection:
@@ -25,44 +29,53 @@ def test_unitree_camera_track_is_relayed_and_closed(monkeypatch, relay_fails):
 
         async def connect(self):
             assert ice.Connection is unitree_ice
+            assert issubclass(sdk.RTCPeerConnection, aiortc.RTCPeerConnection)
+            assert sdk.RTCPeerConnection is not aiortc.RTCPeerConnection
+            # The network ingress/egress is exercised by a separate real peer
+            # test. This SDK stand-in only provides the first encoded unit.
             self.isConnected = True
             activity.append('connect')
 
         async def disconnect(self):
             activity.append('disconnect')
 
-        def add_track_callback(self, callback):
-            activity.append('subscribe')
-            self.callback = callback
-
         def switchVideoChannel(self, flag):
             activity.append('video-on' if flag else 'video-off')
             if flag:
-                asyncio.create_task(self.callback(track))
+                ready[-1].ready.set()
 
     async def relay(self, source):
         assert ice.Connection is viewer_ice
         activity.append('relay')
-        assert source is track and self.link is link
+        assert source is ready[-1] and self.link is link
+        assert sdk.RTCPeerConnection is aiortc.RTCPeerConnection
         if relay_fails:
             raise TimeoutError
 
     monkeypatch.setattr(go2_webrtc, '_no_portaudio', lambda: None)
     monkeypatch.setattr(go2_webrtc, 'read_key', lambda _: object())
-    ice = types.SimpleNamespace(Connection=viewer_ice)
-    monkeypatch.setitem(sys.modules, 'aiortc', types.SimpleNamespace(rtcicetransport=ice))
-    monkeypatch.setitem(sys.modules, 'unitree_webrtc_connect', types.SimpleNamespace(Connection=unitree_ice))
     sdk = types.ModuleType('unitree_webrtc_connect.webrtc_driver')
     sdk.UnitreeWebRTCConnection = Connection
     sdk.WebRTCConnectionMethod = types.SimpleNamespace(LocalSTA='LocalSTA')
+    sdk.RTCPeerConnection = aiortc.RTCPeerConnection
+    monkeypatch.setitem(sys.modules, 'unitree_webrtc_connect',
+                        types.SimpleNamespace(Connection=unitree_ice, webrtc_driver=sdk))
     monkeypatch.setitem(sys.modules, sdk.__name__, sdk)
+    ready = []
+
+    def make_source():
+        source = H264Input()
+        ready.append(source)
+        return source
+
+    monkeypatch.setattr('foothold_agent.media.camera_h264.H264Input', make_source)
     monkeypatch.setattr(CameraRelay, 'relay', relay)
     if relay_fails:
         with pytest.raises(TimeoutError):
             asyncio.run(go2_camera({}, link))
     else:
         asyncio.run(go2_camera({}, link))
-    assert activity == ['connect', 'subscribe', 'video-on', 'relay', 'video-off', 'disconnect']
+    assert activity == ['connect', 'video-on', 'relay', 'video-off', 'disconnect']
 
 
 def test_large_answer_within_deployed_message_limit():
@@ -83,14 +96,11 @@ def test_large_answer_within_deployed_message_limit():
 
 
 def test_source_stall_ends_signaling(monkeypatch):
-    aiortc = pytest.importorskip('aiortc')
-
-    class StalledTrack(aiortc.VideoStreamTrack):
-        async def recv(self):
-            raise asyncio.TimeoutError
+    pytest.importorskip('aiortc')
+    from foothold_agent.media.camera_h264 import H264Input
 
     activity = []
-    async def signaling(self, relay, track):
+    async def signaling(self, source):
         try:
             await asyncio.Future()
         finally:
@@ -98,7 +108,12 @@ def test_source_stall_ends_signaling(monkeypatch):
 
     monkeypatch.setattr(CameraRelay, 'signaling', signaling)
     link = types.SimpleNamespace(url='ws://127.0.0.1:1/api/v1/agent/ws')
-    source = StalledTrack()
-    asyncio.run(asyncio.wait_for(CameraRelay(link).relay(source), 1))
-    assert source.readyState == 'ended'
+
+    async def trial():
+        source = H264Input()
+        source.last_frame = source.loop.time() - 5
+        await asyncio.wait_for(CameraRelay(link).relay(source), 1)
+        assert source.ended.is_set()
+
+    asyncio.run(trial())
     assert activity == ['closed']
