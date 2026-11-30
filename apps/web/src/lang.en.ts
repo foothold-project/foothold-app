@@ -1257,7 +1257,7 @@ export const EN: Record<string, string> = {
   '띄우기를 다시 누르면 다른 슬롯을 시도합니다.': 'Press Launch again to try another slot.', '사용이 끝난 뒤 다시 누르세요.': 'Press again once it is free.', '로봇 연결 주소가 올바르지 않습니다.': 'The robot connection address is invalid.',
   '정리 요청은 끝났지만 목록에 아직 보입니다. 잠시 뒤 다시 확인하세요.': 'The cleanup request finished, but it still shows in the list. Check again in a moment.', '시뮬 로봇을 정리했습니다.': 'Sim robot cleaned up.', '폰 경유 상태': 'Status via phone',
   '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 로봇이 말해 주는 6자리 코드로도 됩니다. 처음 한 번만 합니다.': 'Show the QR on your phone to the robot\'s front camera to connect. The 6-digit code the robot says also works. Only needed the first time.', '시뮬 로봇 띄우기': 'Launch sim robot',
-  '바꿨습니다. 새 비밀번호로 로그인하세요': 'Changed. Log in with the new password', '코드를 확인했습니다': 'Code confirmed', '이 로봇이 맞나요?': 'Is this the right robot?',
+  '바꿨습니다. 새 비밀번호로 로그인하세요': 'Changed. Log in with the new password', '새 비밀번호 확인': 'Confirm new password', '코드를 확인했습니다': 'Code confirmed', '이 로봇이 맞나요?': 'Is this the right robot?',
   '서버가 코드를 확인함': 'Server confirmed the code', '관제 화면과 알림에 이 이름으로 보입니다. 연결한 사람이 담당자가 됩니다.': 'This name shows on the control screen and in alerts. The person who connects becomes the owner.', '연결하는 중…': 'Connecting…',
   '연결하기': 'Connect', '내 로봇 보기': 'View my robots', '연결한 사람': 'Connected it', '아직 연결 전': 'Not connected yet', '로봇 연결 뒤': 'After the robot connects', '스캔 시간': 'Scan time', '다른 층': 'Other floor',
   '스캔 중 · 로봇을 천천히 움직이세요.': 'Scanning · move the robot slowly.', '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.': 'Scanned map saved. Check it in the Maps tab on a PC.', '스캔을 취소했습니다.': 'Scan canceled.',
