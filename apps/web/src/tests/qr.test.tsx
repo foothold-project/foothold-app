@@ -7,7 +7,8 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
-import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import '../App';
+import { PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -78,23 +79,6 @@ describe('단계 막대(U2-01)', () => {
     act(() => { $<HTMLFormElement>('[aria-label="새 로봇 추가"] form')!.requestSubmit(); }); await flush();
     expect(card().dataset.pair).toBe('done');
     expect(at()).toEqual({ text: '3 / 3', label: '3 단계 중 3 단계', on: 3 });
-  });
-  it('PC: 코드, 이름, 연결 점검, 완료의 네 단계를 순서대로 표시', async () => {
-    serve();
-    await open(false);
-    location.hash = '#/fleet'; await flush();
-    await click($('[data-u4-add]')); await click($('[data-u4-next]'));
-    const at = () => {
-      const list = $('.robot-add-steps')!;
-      return { active: Array.from(list.children).indexOf(list.querySelector('[aria-current="step"]')!), complete: list.querySelectorAll('[data-complete]').length };
-    };
-    expect(at()).toEqual({ active: 0, complete: 0 });
-    await putCode();
-    expect(at()).toEqual({ active: 1, complete: 1 });
-    act(() => { $<HTMLFormElement>('[data-u2] form')!.requestSubmit(); }); await flush();
-    expect(at()).toEqual({ active: 2, complete: 2 });
-    await click($('[data-pair-finish]'));
-    expect(at()).toEqual({ active: 3, complete: 3 });
   });
   it('2/3 확인 화면은 시안 u2_2 처럼 「처음으로」 없이 ‹(닫기) 하나', async () => {
     serve();
@@ -192,54 +176,101 @@ describe('계약 기다림: 읽음 신호 · 설정 모드 자동 풀림(U2-08)'
   });
 });
 
-// 로봇 탭 「로봇 추가」 = 시안 u4_6 → u2_1 → u2_2 → u2_3 (막힘 u2_4). 짝 맺기 API 는 기존 claim · confirm
-describe('PC 로봇 추가 흐름 = 시안 u2', () => {
+// 로봇 탭 「로봇 추가」 > 실기 (W101 · 팀장 11/30 18:59): 연결(PC QR · 폰으로 보내기) → 연결 점검 → 등록 정보 → 완료. 짝 맺기 API 는 기존 offer · confirm
+describe('PC 로봇 추가 흐름 (W101)', () => {
+  const OFFER = { offer_id: 'of1', code: 'ABCDEFGHIJKLMNOPQRSTUVWX', expires_at: inMin(5) };
+  let st = 'WAITING';
+  const status: Reply = { status: 200, get body() { return { offer_id: 'of1', state: st, expires_at: inMin(5), robot_serial: st === 'READ' ? SERIAL : null, pairing_id: st === 'READ' ? 'p1' : null, robot_id: null }; } };
+  const base = (more: Record<string, Reply> = {}) => serve({
+    'POST /pairing/offer': { status: 200, body: OFFER }, 'GET /pairing/offer/of1': status,
+    'POST /pairing/p1/confirm': { status: 200, body: { id: 'r-new', name: 'Go2-5678', robot_serial: SERIAL, connection: 'ONLINE', battery: { soc: 0.8, updated_at: inMin(0) }, owner: { id: LEE.id, display_name: LEE.display_name } } },
+    'GET /scenarios': { status: 200, body: { items: [{ id: 'sc1', name: '공정 순찰 A', version: 3 }], next_cursor: null } },
+    'GET /scenarios/sc1': { status: 200, body: { id: 'sc1', name: '공정 순찰 A', version: 3 } },
+    'POST /assignments': { status: 200, body: { id: 'as1', status: 'ACTIVE' } },
+    'PATCH /robots/r-new': { status: 200, body: { id: 'r-new', name: 'K-09', robot_serial: SERIAL, connection: 'ONLINE', owner: { id: LEE.id, display_name: LEE.display_name } } },
+    ...more,
+  });
   const start = async () => { await open(false); location.hash = '#/fleet'; await flush(); await click($('[data-u4-add]')); await click($('[data-u4-next]')); };
   const scr = () => $('[data-u2]')?.dataset.u2;
-  it('여섯째 숫자에서 claim → u2_2(기체번호 · 담당 · 이름 기본값) → 「연결하기」 = confirm → u2_3 → 「내 로봇 보기」 로 닫힘 · 옛 추가 창 0', async () => {
-    serve({ 'POST /pairing/p1/confirm': { status: 200, body: { id: 'r-new', name: 'K-09', connection: 'OFFLINE', battery: null } } });
+  const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+  const step = () => { const l = $('.addf-steps')!; return { active: [...l.children].indexOf(l.querySelector('[aria-current="step"]')!), complete: l.querySelectorAll('[data-complete]').length }; };
+  afterEach(() => { vi.useRealTimers(); st = 'WAITING'; });
+
+  it('PC QR → 폰으로 보내기 → 로봇이 읽음 → 기본 이름으로 등록 → 연결 점검 → 바로 쓰기 → 이름 · 임무 저장 → 완료 → 로봇 보기', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    base({ 'POST /pairing/ABCDEFGHIJKLMNOPQRSTUVWX/send-to-phone': { status: 204 } });
     await start();
-    expect(scr()).toBe('u2_1_scan');
-    await putCode('123456');
-    expect(calls.filter((c) => c.path === '/pairing/claim').map((c) => c.body)).toEqual([{ code: '123456' }]);
-    expect(scr()).toBe('u2_2_confirm');
-    expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect($('[data-u2] form')!.textContent).toContain(LEE.display_name);
-    expect($('[data-u2] [aria-label="현장"]')!.hasAttribute('disabled')).toBe(true);
-    expect($('[data-u2] [aria-label="층"]')!.hasAttribute('disabled')).toBe(true);
-    expect($<HTMLInputElement>('[data-u2] input[name="name"]')!.value).toBe('Go2-5678');
-    act(() => { $<HTMLFormElement>('[data-u2] form')!.requestSubmit(); }); await flush();
+    expect(scr()).toBe('u2_connect');
+    expect(step()).toEqual({ active: 0, complete: 0 });
+    expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
+    expect($('[data-u2-voice]')!.textContent).toContain('Hey Foothold, QR 등록');
+    expect($('[data-installer]')).toBeNull();
+    await click($('[data-u2-phone]'));
+    expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => c.method)).toEqual(['POST']);
+    expect($('[data-u2-wait]')!.textContent).toContain('폰에 QR 을 띄웠습니다');
+    expect($('[data-u2-phone]')!.textContent).toBe('폰으로 다시 보내기');
+    st = 'READ';
+    await tick();
     expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);
     expect(scr()).toBe('u2_check');
+    expect(step()).toEqual({ active: 1, complete: 1 });
+    expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
+    expect($('[data-row="agent"]')!.textContent).toContain('연결됨');
     await click($('[data-pair-finish]'));
+    expect(scr()).toBe('u2_info');
+    expect(step()).toEqual({ active: 2, complete: 2 });
+    expect($('[data-u2] [aria-label="지역"]')!.hasAttribute('disabled')).toBe(true);
+    expect($('[data-u2]')!.textContent).toContain(LEE.display_name);
+    const name = $<HTMLInputElement>('[data-u2] input[name="name"]')!;
+    expect(name.value).toBe('Go2-5678');
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'K-09'); name.dispatchEvent(new Event('input', { bubbles: true })); });
+    await click($('[data-u2] [aria-label="임무"]'));
+    await click([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === '공정 순찰 A'));
+    act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
+    expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'K-09' }]);
+    expect(calls.filter((c) => c.path === '/assignments').map((c) => c.body)).toEqual([{ scenario_id: 'sc1', scenario_version: 3, robot_id: 'r-new' }]);
     expect(scr()).toBe('u2_3_done');
-    expect($('[data-pair-done]')!.textContent).toBe('실기 등록 완료');
-    expect($('[data-u2]')!.textContent).toContain('K-09');
-    expect($('[data-u2-kv]')!.textContent).toContain('로봇 프로그램 연결 기다리는 중');   // 받은 값 그대로(꾸미지 않음)
-    expect($('[aria-label="새 로봇 추가"]')).toBeNull();
+    expect($('[data-pair-done]')!.textContent).toContain('K-09 등록 완료');
+    expect($('[data-row="mission"]')!.textContent).toContain('공정 순찰 A');
     const before = calls.filter((c) => c.path === '/robots').length;
     await click($('[data-u2-mine]'));
     expect(scr()).toBeUndefined();
-    expect(calls.filter((c) => c.path === '/robots').length).toBeGreaterThan(before);   // 목록 다시 받음
+    expect(calls.filter((c) => c.path === '/robots').length).toBeGreaterThan(before);
   });
-  it('서버에 닿지 못하면 u2_4 「서버가 응답하지 않습니다」 · 「다시 점검」 = 같은 코드로 다시 claim', async () => {
-    serve();
+  it('폰으로 보내기가 서버에 없으면(404 · 501) 그 단추만 꺼지고 짧은 까닭 · QR 은 그대로 기다림', async () => {
+    for (const rep of [{ status: 404, body: { error: { code: 'NOT_FOUND', message: 'x', detail: {} } } }, { status: 501, body: {} }]) {
+      resetPhoneOff();
+      base({ 'POST /pairing/ABCDEFGHIJKLMNOPQRSTUVWX/send-to-phone': rep });
+      await start();
+      await click($('[data-u2-phone]'));
+      expect($<HTMLButtonElement>('[data-u2-phone]')!.disabled).toBe(true);
+      expect($('[data-u2-phone-why]')!.textContent).toBe(PHONE_OFF);
+      expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  it('나중에 쓰기 = 등록 정보 없이 완료 (이름 · 담당 · 임무 요청 없음)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    base();
     await start();
+    st = 'READ';
+    await tick();
+    await click($('[data-pair-later]'));
+    expect(scr()).toBe('u2_3_done');
+    expect(calls.some((c) => c.method === 'PATCH' || c.path === '/assignments')).toBe(false);
+    expect($('[data-row="mission"]')!.textContent).toContain('정하지 않음');
+  });
+  it('QR 을 받지 못하면(네트워크) 「서버가 응답하지 않습니다」 · 「다시 점검」 = 새 QR', async () => {
+    base();
     const real = globalThis.fetch;
     let down = true;
-    vi.stubGlobal('fetch', (u: string, i?: RequestInit) => (down && u.includes('/pairing/claim') ? Promise.reject(new TypeError('x')) : real(u, i)));
-    await putCode('654321');
+    vi.stubGlobal('fetch', (u: string, i?: RequestInit) => (down && u.endsWith('/pairing/offer') ? Promise.reject(new TypeError('x')) : real(u, i)));
+    await start();
     expect(scr()).toBe('u2_4_check_blocked');
     expect($('[data-u2]')!.textContent).toContain('서버가 응답하지 않습니다');
     down = false;
     await click($('[data-u2-retry]'));
-    expect(scr()).toBe('u2_2_confirm');
-  });
-  it('틀린 · 지난 코드(404)는 u2_1 안 한 줄, 화면은 그대로', async () => {
-    serve({ 'POST /pairing/claim': { status: 404, body: { error: { code: 'PAIRING_NOT_FOUND', message: 'x', detail: {} } } } });
-    await start();
-    await putCode('111111');
-    expect(scr()).toBe('u2_1_scan');
-    expect($('[data-u2] [role="alert"]')!.textContent).toContain('코드가 맞지 않거나');
+    expect(scr()).toBe('u2_connect');
+    expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
   });
 });

@@ -25,4 +25,76 @@
 .robot-add .inp{width:100%;min-height:44px}
 .robot-add [data-pair-code]{letter-spacing:.36em;font-size:20px;font-variant-numeric:tabular-nums}
 .robot-add .fh-msg{color:var(--danger,var(--text))}
-@media(max-width:680px){.robot-add-overlay{padding:10px}.robot-add{padding:14px}.robot-add-columns{grid-template-columns:minmax(0,1fr)}}
+@media (max-width: 680px) {
+  .robot-add-overlay{padding:10px}
+  .robot-add{padding:14px}
+  .robot-add-columns{grid-template-columns:minmax(0,1fr)}
+}
+
+/* W101 실기 추가: 로봇 추가 고르기 창(.u4 .g.modal 밝은 유리 · .opt 카드 · .btnp 52)과 같은 결. 두 판 모두 밝은 유리라 글자색은 #1f2421 하나.
+   줄 맞춤: 머리줄 · 두 칸 · 아래 단추 줄이 같은 두 칸 격자(1fr 1fr · 사이 14)를 쓰고, 단계가 바뀌어도 칸 높이(340)가 같다 */
+.u4 .addf-form{display:contents}
+.u4 .modal.addf{width:880px;padding:28px 30px;color:#1f2421}
+.u4 .addf-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+.u4 .addf-head .ttl:focus{outline:none}
+.u4 .addf-head .xclose{justify-self:end;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:#1f2421;cursor:pointer}
+.u4 .addf-steps{display:flex;gap:18px;margin:0;padding:0;list-style:none;font-size:13px;font-weight:700;color:rgba(31,36,33,.5)}
+.u4 .addf-steps li{display:flex;align-items:center;gap:7px}
+.u4 .addf-steps i{display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;border:1px solid rgba(0,0,0,.14);font-style:normal;font-size:12px;font-variant-numeric:tabular-nums}
+.u4 .addf-steps [aria-current]{color:#1f2421}
+.u4 .addf-steps [aria-current] i{background:var(--pr);border-color:var(--pr);color:#fff}
+.u4 .addf-steps [data-complete] i{background:rgba(0,195,137,.14);border-color:var(--pr);color:#0e7f63}
+.u4 .addf-cols,.u4 .addf-foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.u4 .addf-cols{margin-top:22px;grid-auto-rows:340px}
+.u4 .addf-foot{margin-top:18px}
+.u4 .addf-foot button{height:52px;font-size:15px;font-family:inherit;cursor:pointer}
+.u4 .addf-foot button:disabled,.u4 .addf-link:disabled{opacity:.5;cursor:default}
+.u4 .addf .btns{background:#fff;border:1px solid rgba(0,0,0,.1);color:#1f2421}
+.u4 .addf .btnp{border:0}
+.u4 .addf-card{display:flex;flex-direction:column;gap:10px;word-break:keep-all;min-width:0;box-sizing:border-box;padding:20px;border-radius:18px;background:rgba(255,255,255,.7);border:1.5px solid rgba(0,0,0,.06);overflow:hidden}
+.u4 .addf-card h3{margin:2px 0 0;font-size:17px}
+.u4 .addf-card p{margin:0;font-size:13px;line-height:1.5;color:rgba(31,36,33,.62)}
+.u4 .addf-card p b{color:#1f2421}
+.u4 .addf-card-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.u4 .addf-link{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:800;color:#0e7f63;cursor:pointer}
+.u4 .addf-qr{align-items:center;justify-content:center}
+.u4 .addf-qr-code{display:block;width:236px;height:236px;padding:10px;box-sizing:border-box;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
+.u4 .addf-qr-none{display:flex;align-items:center;justify-content:center;font-size:13px;color:rgba(31,36,33,.55)}
+.u4 .addf-small{margin:0;min-height:18px;font-size:12px;font-weight:700;color:rgba(31,36,33,.6)}
+.u4 .addf-how{display:flex;flex-direction:column;gap:12px;margin:4px 0 0;padding:0;list-style:none;font-size:14px;line-height:1.45}
+.u4 .addf-how li{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start}
+.u4 .addf-how i{display:flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:rgba(0,195,137,.14);color:#0e7f63;font-style:normal;font-size:12px;font-weight:800}
+.u4 .addf-card .addf-voice{display:grid;grid-template-columns:24px 1fr;gap:10px;align-items:start;margin-top:4px;padding-top:12px;border-top:1px solid rgba(0,0,0,.07)}
+.u4 .addf-voice .ic{width:20px;height:20px;margin:1px 2px;color:#0e7f63}
+.u4 .addf-state{display:flex;align-items:center;gap:10px;margin-top:auto;min-height:44px;padding:8px 12px;box-sizing:border-box;border-radius:12px;background:rgba(0,195,137,.08);font-size:13px;font-weight:700;color:#0e7f63}
+.u4 .addf-state:empty{visibility:hidden}
+.u4 .addf-state [data-u2-phone-why]{color:rgba(31,36,33,.7)}
+.u4 .addf-spin{flex:none;width:16px;height:16px;border-radius:50%;border:2.2px solid rgba(24,160,126,.25);border-top-color:var(--pr);animation:addf-spin 1s linear infinite}
+@keyframes addf-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion: reduce) {
+  .u4 .addf-spin{animation:none}
+}
+.u4 .addf-rows{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
+.u4 .addf-rows li{display:grid;grid-template-columns:18px auto 1fr;gap:10px;align-items:center;min-height:46px;border-bottom:1px solid rgba(0,0,0,.07);font-size:14px}
+.u4 .addf-rows li:last-child{border-bottom:0}
+.u4 .addf-rows .ic{width:18px;height:18px}
+.u4 .addf-rows [data-state=ok] .ic{color:var(--pr)}
+.u4 .addf-rows [data-state=bad] .ic{color:#e04a2f}
+.u4 .addf-rows [data-state=wait] .ic{color:rgba(31,36,33,.35)}
+.u4 .addf-rows span{color:rgba(31,36,33,.62)}
+.u4 .addf-rows b{justify-self:end;text-align:right;font-weight:800;min-width:0;overflow-wrap:anywhere}
+.u4 .addf-kv{margin:0}
+.u4 .addf-kv div{display:flex;justify-content:space-between;gap:10px;padding:6px 0;font-size:14px}
+.u4 .addf-kv dt{color:rgba(31,36,33,.62)}
+.u4 .addf-kv dd{margin:0;font-weight:800}
+.u4 .addf-field{display:flex;flex-direction:column;gap:6px;font-size:13px;font-weight:700;color:rgba(31,36,33,.62)}
+.u4 .addf-card>.addf-field{margin-top:4px}
+.u4 .addf-inp{box-sizing:border-box;width:100%;height:44px;padding:0 12px;border-radius:11px;border:1px solid rgba(0,0,0,.1);background:#fff;color:#1f2421;font:inherit;font-size:14px;font-weight:700}
+.u4 .addf-inp:focus{outline:none;border-color:var(--pr)}
+.u4 .addf .pick>.fld{background:#fff;border-color:rgba(0,0,0,.1);color:#1f2421}
+.u4 .addf .pick-list{background:#fff;color:#1f2421}
+.u4 .addf-plain{display:flex;align-items:center;box-sizing:border-box;height:44px;padding:0 12px;border-radius:11px;background:rgba(0,0,0,.04);color:#1f2421;font-size:14px}
+.u4 .addf-ok{display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:linear-gradient(180deg,#18a07e,#0e7f63);color:#fff;box-shadow:0 8px 18px rgba(14,127,99,.35)}
+.u4 .addf-ok .ic{width:24px;height:24px;stroke-width:2.4}
+.u4 .addf-msg{grid-column:1/-1;margin:0;font-size:13px;font-weight:700;color:#c43c22}
+.u4 .addf-card .addf-msg{grid-column:auto}
