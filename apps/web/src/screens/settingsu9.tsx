@@ -582,7 +582,7 @@ function Controls({ openVoiceGuide, admin, cancel }: { openVoiceGuide: () => voi
       <div className="rw"><span className="keys"><kbd>Shift</kbd><kbd>1</kbd></span>
         <div>Classic Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
       <div className="rw"><span className="keys"><kbd>Shift</kbd><kbd>2</kbd></span>
-        <div>Sport Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
+        <div>Sports Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
       <div className="rw"><span className="keys"><kbd>Shift</kbd><kbd>3</kbd></span>
         <div>START Mode<small>멈춰 있을 때만 · 한 번 확인</small></div></div>
       <div className="rw"><span className="keys"><kbd>Shift</kbd><kbd>4</kbd></span>

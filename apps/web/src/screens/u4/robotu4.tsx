@@ -29,7 +29,7 @@ import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
-import { GAITS, GAIT_UNKNOWN, NO_GAIT, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
+import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
 import { field } from '../../simdrive';
 import { FeedDot, LidarMap } from '../../lidarmap';
@@ -1053,7 +1053,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 「없음」
   const link = rt.link(), cut = link.at === 'lost' || link.at === 'denied', rtt = rttOf(s), ms = rtt != null ? `${Math.round(rtt)} ms` : '없음';
   const online = s?.connection === 'ONLINE';
-  const lowlevel = s?.control === 'LOWLEVEL', mode = (online ? GAITS.find((x) => x.g === d.gait.cur)?.name : null) ?? GAIT_UNKNOWN;   // 걷기 모드(로봇 보고 state.gait · 연결 중일 때만) · 모르면 「모름」(짐작 안 함 · 순정 Classic · Sport 는 아직 못 읽음 · W115) · Shift+1~4 는 useServerDrive
+  const lowlevel = s?.control === 'LOWLEVEL', gaitNow = gaitShown(s), mode = (gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null) ?? GAIT_UNKNOWN;   // 걷기 모드(gaitShown: 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」 · 지어내지 않음 · W115 · app-lx 23:57) · Shift+1~4 는 useServerDrive
   const tune = useTuneSettings(), keyPos = tokStick(d.on ? (d.on.split('+') as Tok[]) : [], tune, !!d.sim);   // 누른 키 → 화면 손잡이 자리(보내는 식과 같은 teleop keyStick)
   // 총괄이 회수로 쥔 남의 실기 · 서버 조종 허용 꺼짐: 조종권 · 돌려주기는 그대로, 이동 · 동작은 막고 까닭(server_drive_blocked · Codex P2 400be3ff)
   const adminGate = c.user.role === 'ORG_ADMIN' && r.owner !== c.user.id && mine && !r.sim && !r.serverDrive ? lentBlocked(r) : '';

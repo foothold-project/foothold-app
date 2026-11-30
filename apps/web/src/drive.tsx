@@ -31,7 +31,7 @@ import { actionResultText } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_UNKNOWN, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { CONTROL_NONE, GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -531,8 +531,8 @@ function Screen(c: Ctx) {
     if (scanTook.current || mine || why || missionOn(l.state?.run) || r.unknown || l.holder || l.busy || link !== 'open') return;
     scanTook.current = true; start();
   });   // eslint-disable-line react-hooks/exhaustive-deps
-  // 지금 걷기 모드 = 연결 중 로봇이 보고한 값만(끊김 · 보고 없음 = 「모름」 · 짐작 안 함 · 순정 Classic · Sport 는 아직 못 읽음 · W115)
-  const gaitCur = l.state?.connection === 'ONLINE' ? l.state.gait?.gait ?? null : null;
+  // 지금 걷기 모드(gaitShown): 연결 중 로봇이 보고한 값만 · 보고 없음 · 끊김 = 「모름」(지어내지 않음 · W115 · app-lx 23:57)
+  const gaitCur = gaitShown(l.state);
   const gaitNow = (gaitCur ? GAITS.find((x) => x.g === gaitCur)?.name : null) ?? GAIT_UNKNOWN;
   /** 모드 단추 아래 글(시안 u1_2 「험지 기본」 · u14_2 「지도 스캔용」): 알면 그 모드 설명, 모르면 짧게 「모드 확인 못 함」 */
   const gaitSub = scanLive ? '지도 스캔용' : gaitCur ? GAIT_NOTE[gaitCur] ?? '' : CONTROL_NONE;

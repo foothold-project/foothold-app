@@ -48,7 +48,7 @@ describe('3D 칸 실시간 정보(D6)', () => {
     expect(vals({ metrics: { rtt_ms: 12, cam_latency_ms: null, cam_fps: null, lidar_hz: null, depth_fps: null, imu_hz: null, policy_hz: 50, gait_mode: 'sport', link: null, body_temp_c: null } }))
       .toEqual([['rtt', '12', null], ['cam_fps', null, null], ['lidar_hz', null, null],
         ['cam_lat', null, null], ['depth_fps', null, null], ['imu_hz', null, null], ['policy_hz', '50', null],
-        ['gait', 'Sport', null], ['body', null, null], ['link', null, null]]);
+        ['gait', 'Sports', null], ['body', null, null], ['link', null, null]]);
     expect(metricRows({ metrics: { policy_hz: 10, gait_mode: 'ame2' } }).rest.filter((r) => r.v).map((r) => [r.k, r.v, r.tone]))
       .toEqual([['policy_hz', '10', 'bad'], ['gait', 'AME-2', null]]);   // 부하로 10 Hz 는 실제 이상 · 색이 맞음
   });

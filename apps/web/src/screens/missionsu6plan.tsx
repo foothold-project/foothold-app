@@ -133,7 +133,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
   const a = hourOf(new Date(new Date().toDateString() + ' ' + p.start).toISOString()), b = hourOf(new Date(new Date().toDateString() + ' ' + p.end).toISOString());
   const lo = a - 0.5, hi = b + 0.5, f = (h: number) => `${Math.max(0, Math.min(1, (h - lo) / (hi - lo))) * 100}%`;
   const mine = robots.find((r) => r.id === p.rid);   // 시안 첫 줄: 고른 로봇 · 이 임무(예상 끝까지)
-  // 서버 예상이 없을 때(로봇 안 고름): 같은 표로 셈한 «약» 값. 걷기 모드를 안 골랐으면 고를 수 있는 셋(Classic · Sport · START)의 범위
+  // 서버 예상이 없을 때(로봇 안 고름): 같은 표로 셈한 «약» 값. 걷기 모드를 안 골랐으면 고를 수 있는 셋(Classic · Sports · START)의 범위
   // 로봇을 골랐으면 서버 예상(POST /estimates)을 기다린다(받는 중 · 오류는 까닭 줄)
   const rough = GAIT_MEASURED && !e && !mine && L != null && task != null ? (p.gait ? [p.gait] : (['classic', 'sport', 'start'] as const)).map((g) => roughEst(L, task, g, p.start)) : null;
   const span = (l: number[], show: (n: number) => string) => { const x = Math.min(...l), y = Math.max(...l); return show(x) === show(y) ? show(x) : `${show(x)}~${show(y)}`; };

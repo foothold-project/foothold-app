@@ -1,4 +1,4 @@
-// 걷기 모드 넷(Classic · Sport · START · AME-2) 칸 + Shift+1~4 (u03 · #525 계약 ScreenGait · GaitState · GaitResult).
+// 걷기 모드 넷(Classic · Sports · START · AME-2) 칸 + Shift+1~4 (u03 · #525 계약 ScreenGait · GaitState · GaitResult).
 // 지금 서버는 gait 를 GAIT_UNSUPPORTED(501)로 거절 · 화면은 받은 척하지 않고 까닭 한 줄. 결과 SUCCEEDED 에서만 «바꿨습니다».
 // 움직이는 중 · 입력칸 초점 · 조종권 없음이면 보내지 않음. STOP 은 언제나 먼저. 가짜 WebSocket 은 serverdrive.test · drive.test 와 같은 흉내
 import { act } from 'react';
@@ -93,16 +93,16 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     mountPc(); serve(rtSock()); click(fleetRow(box, 'Go2-7'));
     expect($('[data-gait-row]')).toBeNull();   // 조종 시작 전
     click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100); push('r7', { gait: AVAIL });
-    expect(GAITS.map((x) => gb(x.g).textContent)).toEqual(['ClassicShift+1', 'SportShift+2', 'STARTShift+3', 'AME-2Shift+4']);
+    expect(GAITS.map((x) => gb(x.g).textContent)).toEqual(['ClassicShift+1', 'SportsShift+2', 'STARTShift+3', 'AME-2Shift+4']);
     expect(gb('classic').getAttribute('aria-pressed')).toBe('true');
     expect(gb('start').getAttribute('aria-pressed')).toBe('false');
     expect([gb('sport'), gb('ame2')].map((b) => b.getAttribute('aria-disabled'))).toEqual(['true', 'true']);
-    expect($('[data-gait-off]')!.textContent).toContain('Sport · AME-2');
+    expect($('[data-gait-off]')!.textContent).toContain('Sports · AME-2');
     expect($('[data-gait-off]')!.textContent).toContain('쓸 수 없');
     expect($('[data-gait-row]')!.textContent).toContain('지금 Classic');
     click(gb('sport'));   // 못 쓰는 모드를 눌러도 보내지 않고 까닭
     expect(sent()).toHaveLength(0);
-    expect(msg()).toContain('Sport');
+    expect(msg()).toContain('Sports');
     expect(box.textContent).toContain('Shift+1~4');
   });
 

@@ -23,7 +23,7 @@ import { oldScenario } from '../menu';   // 11-29 keep.ts 로(App 이 이 화면
 import { KIND_NAME, robotKind } from '../fleetorder';
 export { keptMission };
 /** 걷기 모드 넷(화면 이름 → 계약 값). 예상 · 일정 본문에만 쓰고 로봇에는 보내지 않는다(#525 전) */
-export const MODES = [['Classic', 'classic'], ['Sport', 'sport'], ['START', 'start'], ['AME-2', 'ame2']] as const;
+export const MODES = [['Classic', 'classic'], ['Sports', 'sport'], ['START', 'start'], ['AME-2', 'ame2']] as const;
 export type Gait = (typeof MODES)[number][1];
 export const KIND: Record<ScheduleSlot['kind'] | 'MAINTENANCE', string> = { CONFIRMED: '확정', DRAFT: '작성 중', BATTERY_SWAP: '배터리 교체', MAINTENANCE: '점검' };
 /** 일정 칸 글: 배터리 교체 · 점검은 그 이름, 임무 칸은 임무 이름(없으면 「임무」) */
