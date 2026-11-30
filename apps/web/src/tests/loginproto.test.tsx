@@ -26,7 +26,7 @@ describe('시안 로그인 카드 (u10_1)', () => {
     // W110: FOOTHOLD 글자 → 공식 primary 로고(원본 SVG · 재색칠 없음) + 「빛 받은 면」 필터
     const logo = card.querySelector('.lg-logo [data-brand-box][data-brand-lit]')!;
     expect([...logo.querySelectorAll('img')].map((i) => [i.getAttribute('alt'), i.getAttribute('src'), i.style.height])).toEqual([
-      ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', '44px'], ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', '44px']]);
+      ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', '33px'], ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', '33px']]);   // W120: 시안 s6 로고 폭 153(1440)
     expect(document.querySelectorAll('#fh-lit-defs filter#fh-lit-d, #fh-lit-defs filter#fh-lit-l')).toHaveLength(2);
     expect(card.querySelector('h2')!.textContent).toBe('로그인');
     expect(card.querySelector('.lg-sub')!.textContent).toBe('총괄 · 운영자 계정');
@@ -35,7 +35,9 @@ describe('시안 로그인 카드 (u10_1)', () => {
     expect(fields.querySelector('input[name="password"]')).not.toBeNull();
     expect(fields.querySelector('button[type="submit"]')!.textContent).toBe('로그인');
     expect(card.querySelector('[data-pw-link]')!.textContent).toBe('비밀번호 바꾸기');
+    expect(card.querySelector('[data-pw-link] svg')).toBeNull();   // W120 · GUARD bf53a6ee: 시안 s6 처럼 앞 열쇠 아이콘 없음
     expect(card.querySelector('[data-account-ask]')!.textContent).toBe(ACCOUNT_ASK);
+    expect(card.querySelector('[data-pw-eye]')).not.toBeNull();   // 비밀번호 보기 단추는 그대로(팀장 결정 전)
     // 순서: 제목 → 칸 → 비밀번호 바꾸기 줄 (시안 배치)
     const order = [card.querySelector('h2')!, fields, card.querySelector('[data-pw-link]')!];
     for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -126,9 +128,22 @@ describe('FOOTHOLD 글씨 · 로고 빛 받은 면 (W110)', () => {
   it('폰 가로 로그인 카드: 시안처럼 오른쪽(28) · 위아래 가운데 · 유리 값', () => {
     expect(u13AppCss).toMatch(/\.u13\[data-u13="login"\] form\.g \{\n    left: auto !important;\n    right: 28px;\n    transform: translateY\(-50%\) !important;/);
   });
-  it('PC 카드 유리 = 시안 fig2.css .glass 값 (어둠 · 밝음)', () => {
-    expect(loginCss).toContain('background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 45%, rgba(255,255,255,.08)); border: 1px solid rgba(255,255,255,.28);');
-    expect(loginCss).toContain('.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.28) 45%, rgba(255,255,255,.45));');
+  it('PC 카드 유리 = 시안 s6 의 고른 유리(W120 · GUARD bf53a6ee: 흐림 48 · 바탕 색 층 = 시안 카드 안 색 · 큰 얼룩 없음) · 테 · 빛은 fig2.css .glass', () => {
+    expect(loginCss).toContain('background: linear-gradient(160deg, rgba(52,64,76,.66), rgba(24,32,41,.72) 50%, rgba(30,39,47,.7)); border: 1px solid rgba(255,255,255,.28);');
+    expect(loginCss).toContain('backdrop-filter: blur(48px); -webkit-backdrop-filter: blur(48px); }');
+    expect(loginCss).not.toContain('blur(18px) saturate(1.8) brightness(1.05)');
+    expect(loginCss).toContain('.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.84), rgba(246,247,246,.8) 50%, rgba(255,255,255,.82));');
+  });
+  it('로그인 단추 = 시안 s6 위아래 그라데이션 + 초록 빛 번짐(두 판 같은 색 · 납작한 한 색 아님 · W120)', () => {
+    expect(loginCss).toContain('background: linear-gradient(180deg, #26CE9A, #0E9E73); color: #1f2421; box-shadow: 0 8px 26px rgba(24,192,142,.42)');
+    expect(loginCss).not.toMatch(/\.fh\.lg\.light \.lg-fields \.btn\.pri \{[^}]*background:/);   // 밝은 판도 같은 그라데이션(덮지 않음)
+    expect(u13AppCss).toMatch(/\.u13\[data-u13="login"\] form\.g \.prim \{\n    height: 46px;\n    background: linear-gradient\(180deg, #26CE9A, #0E9E73\);/);
+  });
+  it('카드 안 배치 = 시안 s6 을 1440 에서 잰 값(부제 → 아이디 사이 등 · W120 · mai 00:55)', () => {
+    expect(loginCss).toContain('.fh.lg[data-scale] form.lg-card { width: 440px; zoom: 1.3333; padding: 42px 40px 36px; }');
+    expect(loginCss).toContain('.fh.lg[data-scale] form.lg-card .lg-fields:not(:has(> [data-login-err], > [data-login-note], > [data-pw-changed])) { margin-top: 27px; }');
+    expect(loginCss).toContain('.fh.lg[data-scale] form.lg-card .lg-fields { gap: 26px; }');
+    expect(loginCss).toContain('.fh.lg[data-scale] .lg-card { width: 480px; zoom: 1.2222; }');   // 불러오는 중 · 화면 오류 카드는 그대로
   });
   it('밝은 판 초점 규칙을 더해도 틀린 칸 빨간 테 규칙이 그 뒤', () => {
     expect(loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"]')).toBeGreaterThan(loginCss.indexOf('.fh.lg.light .lg-fields .inp:focus'));

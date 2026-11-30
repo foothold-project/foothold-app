@@ -4464,12 +4464,12 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
 });
 
 describe('시안 u1_2 조종 중 글 · 꼴 (21:48 결정 2)', () => {
-  it('상태 칩은 「조종 중」, 걷기 칸 = 모드 이름 + 그 모드 설명(시안 u1_2 「START · 험지 기본」 · W88). 모르면 「모름 · 모드 확인 못 함」 · 순정 · 저수준은 단추 title(A7 lead 16:55 값 그대로)', () => {
+  it('상태 칩은 「조종 중」, 걷기 칸 = 모드 이름 + 그 모드 설명(시안 u1_2 「START · 험지 기본」 · W88). 모르면 「모름」 한 낱말(같은 말 두 번 없음 · W120) · 순정 · 저수준은 단추 title(A7 lead 16:55 값 그대로)', () => {
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r3', 'r7', 'r1');
     ready();
     expect($('.u1-chip .u1-st')!.textContent).toBe('조종 중');
-    expect($('.u1-mode')!.textContent).toBe('모름모드 확인 못 함');
+    expect($('.u1-mode')!.textContent).toBe('모름');
     expect($('.u1-mode')!.title).toBe('모드 확인 못 함');
     expect(document.querySelectorAll('[data-a23="mode"]')).toHaveLength(1); expect($('[data-a23="mode"]')).toBe($('.u1-mode'));   // A23 시험표 이름
     act(() => push('r7', { gait: { gait: 'start', available: ['classic', 'start'] }, control: 'LOWLEVEL' }));
@@ -5034,7 +5034,7 @@ describe('W48 → W88 폰 조종: 오른쪽 「지도로」 · 작은 칸 규칙
   it('조종 중 · 임무 전: 오른쪽 줄 = 모드 · 「지도로」(시안 u1_2) → 큰 지도 · 「카메라로」 → 카메라. 「조종 끝내기」 는 ⋯ 「끝내기」 하나', () => {
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
     ready();
-    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).toEqual(['모름모드 확인 못 함', '지도로']);
+    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).toEqual(['모름', '지도로']);
     expect(btn('조종 끝내기')).toBeUndefined();
     expect(box.querySelector('header .fh-more .btn')!.textContent).toBe('끝내기');
     click(btn('지도로'));

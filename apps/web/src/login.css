@@ -11,10 +11,11 @@
   radial-gradient(900px 600px at 72% 46%, #2a3a36, #121820 70%); }
 .fh.lg .fh-login { position: relative; z-index: 2; justify-content: flex-start; padding: 48px 16px 48px clamp(16px, 9.4vw, 180px); }
 .fh.lg .lg-card { width: 100%; max-width: 480px; box-sizing: border-box; padding: 40px 40px 34px; border-radius: 28px; display: flex; flex-direction: column; gap: 0; color: #fff;
-  /* W110 · 팀장 21:32: 시안 proposal-1130 「빛 받은 면」 유리 칸(fig2.css .dark .glass 값) */
-  background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 45%, rgba(255,255,255,.08)); border: 1px solid rgba(255,255,255,.28);
+  /* W110 · 팀장 21:32: 시안 proposal-1130 「빛 받은 면」 유리 칸(테 · 빛 = fig2.css .dark .glass 값).
+     W120 · GUARD bf53a6ee: 흐림 18 은 뒤 그림이 큰 얼룩(어둠 회색)으로 비쳐 시안 s6 의 고른 유리와 달랐음 → 흐림 48 · 채도 그대로 · 바탕 색 층을 시안 s6 카드 안 색(1440 에서 잰 왼쪽 위 #2B353F → 오른쪽 아래 #1E272E)으로 */
+  background: linear-gradient(160deg, rgba(52,64,76,.66), rgba(24,32,41,.72) 50%, rgba(30,39,47,.7)); border: 1px solid rgba(255,255,255,.28);
   box-shadow: inset 0 1px 0 rgba(255,255,255,.45), inset 0 -1px 0 rgba(255,255,255,.08), inset 1px 0 0 rgba(255,255,255,.12), 0 30px 70px rgba(0,0,0,.45);
-  backdrop-filter: blur(18px) saturate(1.8) brightness(1.05); -webkit-backdrop-filter: blur(18px) saturate(1.8) brightness(1.05); }
+  backdrop-filter: blur(48px); -webkit-backdrop-filter: blur(48px); }
 /* 로고 = 공식 primary 로고 + 「빛 받은 면」(BrandLogo lit · brand.css). 시안 카드 440 에서 높이 40 → 이 카드 480 에서 44 */
 .fh.lg .lg-logo { display: flex; line-height: 0; }
 .fh.lg .lg-card h2 { margin: 26px 0 0; font-size: 28px; font-weight: 800; letter-spacing: -.02em; }
@@ -34,7 +35,7 @@
 .fh.lg .lg-fields [data-login-err] { background: linear-gradient(180deg, rgba(255,77,79,.22), rgba(255,77,79,.14)) !important; border: 1px solid rgba(255,77,79,.5) !important; box-shadow: 0 10px 26px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.12); }
 .fh.lg .lg-fields [data-login-note] { background: rgba(255,255,255,.07) !important; border: 1px solid rgba(255,255,255,.14) !important; }
 .fh.lg .lg-fields .btn.pri { height: 56px; margin-top: 10px; border: 0; border-radius: 14px; font: inherit; font-weight: 800; font-size: 16px; cursor: pointer;
-  background: linear-gradient(180deg, #00c389, #00c389); color: #1f2421; box-shadow: 0 10px 24px rgba(0,195,137,.35), inset 0 1px 0 rgba(255,255,255,.4); }
+  background: linear-gradient(180deg, #26CE9A, #0E9E73); color: #1f2421; box-shadow: 0 8px 26px rgba(24,192,142,.42), inset 0 1px 0 rgba(255,255,255,.4); }   /* W120: 시안 s6 단추 = 위 #25CC98 → 아래 #0D9E73 그라데이션 + 아래 초록 빛 번짐(1440 에서 잰 값 · 두 판 같음) */
 .fh.lg .lg-fields .btn.pri:disabled { opacity: .6; cursor: default; }
 .fh.lg .lg-card > div:has(> [data-pw-link]) { margin-top: 22px; }
 .fh.lg [data-pw-link] { color: #00c389 !important; font-weight: 700 !important; font-size: 14px; min-height: 44px !important; }
@@ -48,14 +49,14 @@
   linear-gradient(90deg, rgba(246,247,246,.96) 0%, rgba(246,247,246,.80) 40%, transparent 75%),
   var(--lg-image, none) 58% 46% / cover,
   #F6F7F6; }
-.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.28) 45%, rgba(255,255,255,.45)); border-color: rgba(255,255,255,.85);
-  box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(255,255,255,.5), 0 30px 70px rgba(31,36,33,.2); }   /* 시안 .light .glass (그림자 색만 밝음 1 글자색) */
+.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.84), rgba(246,247,246,.8) 50%, rgba(255,255,255,.82)); border-color: rgba(255,255,255,.85);
+  box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(255,255,255,.5), 0 30px 70px rgba(31,36,33,.2); }   /* 시안 .light .glass 테 · 빛(그림자 색만 밝음 1 글자색). 바탕 층 = 시안 s6 밝은 카드 안 색(W120 · 갈색 얼룩 없게) */
 .fh.lg.light .lg-sub, .fh.lg.light .lg-fields .fh-field .lbl, .fh.lg.light [data-account-ask], .fh.lg.light .lg-fields [data-pw-eye] { color: #5E6662 !important; }
 .fh.lg.light .lg-fields .inp { background: rgba(255,255,255,.55); border-color: #DCE0DE; color: #1F2421; box-shadow: none; }   /* 시안 .light .glass .fi (테두리는 밝음 1 선) */
 .fh.lg.light .lg-fields .inp:focus { border-color: #18A07E; box-shadow: 0 0 0 3px rgba(24,160,126,.2); }
 /* 틀린 칸 빨간 테 (u10_3) 는 밝은 판 입력 규칙보다 뒤에 둬야 덮이지 않는다 (GATE cc2e06e9) · 밝음 1 경고 #E04A2F */
 .fh.lg.light .lg-fields .inp[aria-invalid="true"] { border-color: #E04A2F; box-shadow: 0 0 0 3px rgba(224,74,47,.14); }
-.fh.lg.light .lg-fields .btn.pri { background: #18A07E; color: #1F2421; box-shadow: 0 6px 16px rgba(24,160,126,.25); }   /* 민트 단추 글자는 그라파이트(흰 글자 3.3 모자람 · DESIGN.md) */
+.fh.lg.light .lg-fields .btn.pri { color: #1F2421; box-shadow: 0 8px 22px rgba(24,160,126,.34), inset 0 1px 0 rgba(255,255,255,.4); }   /* 단추 색은 어둠 판과 같은 시안 s6 그라데이션(W120) · 민트 단추 글자는 그라파이트(흰 글자 3.3 모자람 · DESIGN.md) */
 .fh.lg.light [data-pw-link] { color: #0E7F63 !important; }
 .fh.lg.light .lg-fields [data-login-err], .fh.lg.light .lg-fields [data-login-note], .fh.lg.light [data-pw-hint] { color: #1F2421 !important; }
 .fh.lg.light .lg-fields [data-login-err] { background: rgba(224,74,47,.12) !important; border-color: #E04A2F !important; }
@@ -102,6 +103,18 @@
    무대 1920 에서는 폭 587(= 440 ÷ 0.75) · 가운데 1451: 입력 칸 = 왼쪽 51.1 % ~ 오른쪽 끝(가운데 75.55 %), 카드는 u10_1 안 배치(폭 480)를 통째로 1.2222 배(zoom) */
 .fh.lg[data-scale] .fh-login { position: absolute; top: 0; bottom: 0; left: 51.1%; right: 0; display: flex; align-items: center; justify-content: center; padding: 0; }
 .fh.lg[data-scale] .lg-card { width: 480px; zoom: 1.2222; }
+/* W120 · mai 00:55: 로그인 카드 안 배치 = 시안 s6_login_pc_*_bevel 을 1440 × 900 에서 픽셀로 잰 값. 카드 폭 440 · 높이 522 · 가운데 (1087.5, 449.5).
+   이 블록의 px = 1440 화면의 시안 px(무대 1920 에서 zoom 1.3333 · 1440 에서 무대 0.75 배라 1 : 1). 글자 윗끝: 로고 +46 · 제목 +117 · 부제 +156 · 아이디 +196 · 칸 +215(52) · 비밀번호 +294 · 칸 +313 · 단추 +391(56) · 아래 줄 +468 */
+.fh.lg[data-scale] form.lg-card { width: 440px; zoom: 1.3333; padding: 42px 40px 36px; }
+.fh.lg[data-scale] form.lg-card h2 { margin-top: 42px; font-size: 29px; line-height: 1; }
+.fh.lg[data-scale] form.lg-card .lg-sub { margin-top: 9px; font-size: 13.5px; line-height: 1; }
+.fh.lg[data-scale] form.lg-card .lg-fields { gap: 26px; }
+.fh.lg[data-scale] form.lg-card .lg-fields:not(:has(> [data-login-err], > [data-login-note], > [data-pw-changed])) { margin-top: 27px; }
+.fh.lg[data-scale] form.lg-card .lg-fields > :is([data-login-err], [data-login-note], [data-pw-changed]) + * { margin-top: -2px; }   /* 줄 아래 칸까지 24 그대로 */
+.fh.lg[data-scale] form.lg-card .lg-fields .fh-field .lbl { font-size: 12.5px; line-height: 1; margin-bottom: 7px; }
+.fh.lg[data-scale] form.lg-card .lg-fields .btn.pri { margin-top: 0; }
+.fh.lg[data-scale] form.lg-card > div:has(> [data-pw-link]) { margin-top: 18px; }
+.fh.lg[data-scale] form.lg-card [data-pw-link], .fh.lg[data-scale] form.lg-card [data-account-ask] { font-size: 12.5px; line-height: 1; }
 /* 비밀번호 바꾸기 창(u10_2) 밝은 판: 초점 · 주 단추 · 오류를 밝음 1 값으로(창 바탕은 두 판 모두 밝은 유리) */
 .fh.lg.light .lg-modal .inp:focus { border-color: #18A07E; box-shadow: 0 0 0 3px rgba(24,160,126,.2); }
 .fh.lg.light .lg-modal .inp[aria-invalid="true"] { border-color: #E04A2F; box-shadow: 0 0 0 3px rgba(224,74,47,.14); }

@@ -7,7 +7,7 @@ import { api, type ApiFail } from './api';
 
 /** both = 서버 401(계정 · 비밀번호를 가르지 않음): 두 칸 모두 표시, 초점은 계정 칸부터 */
 export type LoginBad = 'username' | 'password' | 'both' | null;
-export const ACCOUNT_ASK = '계정은 총괄에게 요청하세요';   // 시안 u10_1 그대로(끝 마침표 없음)
+export const ACCOUNT_ASK = '계정은 총괄에게';   // 시안 s6_login_pc 그대로(W120 · GUARD bf53a6ee · 옛 u10_1 「… 요청하세요」)
 // 로그인 전 비밀번호 바꾸기 창(u10_2 시안 그대로): 서버 /me/password 는 로그인한 세션이 있어야 하므로
 // 이 창은 아이디 · 지금 비밀번호로 로그인 → POST /me/password → 로그아웃 을 차례로 한다(새 API 없음).
 // 8 자 이상 · 스페이스 금지는 이 창이 보내기 전에 막는다(서버 최소 길이는 1 · 빈칸 목록 u9_2). 임시 비밀번호도 로그인이 되므로 「지금 비밀번호」 칸에 넣으면 된다.
@@ -15,17 +15,15 @@ export const ACCOUNT_ASK = '계정은 총괄에게 요청하세요';   // 시안
 export const PW_RULE = '8 자 이상 입력하세요. 스페이스는 정지 키라서 쓸 수 없습니다.';
 export const PW_TEMP = '임시 비밀번호를 받았다면 「현재 비밀번호」 칸에 입력하세요.';
 export const PW_DONE = '비밀번호를 바꿨습니다. 새 비밀번호로 로그인하세요';
-const KEY = <svg className="ic" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-  <circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M15 8l2 2" /></svg>;
 
-/** 로그인 아래 줄(u10_1 배치): 왼쪽 「비밀번호 바꾸기」 링크(누르면 u10_2 창) · 오른쪽 계정 요청 한 줄 */
+/** 로그인 아래 줄(u10_1 배치): 왼쪽 「비밀번호 바꾸기」 링크(누르면 u10_2 창 · 시안 s6 처럼 앞 아이콘 없음 · W120) · 오른쪽 계정 요청 한 줄 */
 export function LoginFoot({ done }: { done?: () => void }) {
   const [open, setOpen] = useState(false), link = useRef<HTMLButtonElement>(null);
   return <>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
       <button ref={link} type="button" className="btn" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, padding: '0 4px', border: 0, background: 'transparent', color: 'var(--accent)', fontWeight: 600 }}>
-        {KEY}비밀번호 바꾸기</button>
+        비밀번호 바꾸기</button>
       <span className="lbl" data-account-ask>{ACCOUNT_ASK}</span>
     </div>
     {open && createPortal(<PwChange close={() => setOpen(false)} done={() => { setOpen(false); done?.(); }} />, link.current?.closest('.fh.lg') ?? document.body)}
