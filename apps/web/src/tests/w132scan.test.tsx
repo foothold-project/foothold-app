@@ -94,6 +94,7 @@ async function open(take = true) {
   { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
   const w = FakeWS.last; act(() => w.open()); push(); await flush();
   await click($('[data-make-open]')); expect(dlg()).toBeTruthy();
+  { const r = $('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => (r as HTMLElement).click()); await flush(); } }   // 고르기 = 첫 단계(mai 04:08)
   w.auto = (m) => {
     if (m.t === 'gait') return null as never;   // 시험이 답을 정함
     w.recv({ t: 'reply', id: m.id, ok: true });

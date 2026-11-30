@@ -2685,7 +2685,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     await toPick(); await click($('[data-floor-row="f2"]'));
     await click($('[data-scan-start]'));
     expect($('[data-u7^="u7_6"]')).toBeTruthy();
-    expect([...box.querySelectorAll<HTMLElement>('[data-scan-next] [data-scan-act]')].map((x) => x.dataset.scanAct)).toEqual(['add']);
+    expect($('[data-scan-pick] [data-scan-robot]')).toBeNull();   // 실기 0 대 = 빈 고르기 칸 · 섬 「스캔할 로봇 없음」(mai 04:11)
     act(() => root?.unmount()); box.remove();
     const B = { ...RB, connection: 'ONLINE' as const };
     serve(signedIn(PARK, { 'GET /robots': { status: 200, body: { items: [B], next_cursor: null } }, 'GET /robots/r-b/slam': { status: 200, body: null },
@@ -2693,7 +2693,8 @@ describe('W60 오른쪽 칸 흐름', () => {
     await toPick(); await click($('[data-floor-row="f2"]'));
     await click($('[data-scan-start]'));
     expect($('[data-u7^="u7_6"]')).toBeTruthy();
-    expect($('[data-scan-next]')).toBeNull(); expect($('[data-scan-pick]')).toBeNull();   // 실기 하나 = 고르기 없이 그 로봇
+    expect($('[data-scan-next]')).toBeNull(); expect($('[data-scan-pick]')).toBeTruthy();   // 실기 하나여도 고르기가 첫 단계(mai 04:08)
+    await click($('[data-scan-pick] [data-scan-robot="r-b"]'));
     const go = [...box.querySelectorAll<HTMLElement>('[data-u7^="u7_6"] [role=button], [data-u7^="u7_6"] button')].find((b) => b.textContent === '스캔 시작')!;
     expect(go.getAttribute('aria-disabled')).not.toBe('true');
     await click(go);
