@@ -16,8 +16,10 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 from sqlalchemy import create_engine, func, or_, select, text, tuple_, update
-from sqlalchemy.exc import DataError, DBAPIError, IntegrityError
+from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DataError, DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session as DBSession, sessionmaker
+from sqlalchemy.orm.attributes import set_committed_value
 from starlette.exceptions import HTTPException
 
 from apps.contracts import models as C
@@ -29,6 +31,9 @@ from .event_messages import render
 from . import approvals, assignments, clip_retention, phone_pass, trash, web_push
 from .tunnel import tunnel_origin
 
+
+# Session activity is advisory (idle display/expiry); write it at most once a minute.
+SESSION_TOUCH_EVERY = timedelta(seconds=60)
 
 def parse_origins(value):
     """'a, b' · ['a'] · None → ('a', 'b') · ('a',) · (). A string is never matched as a substring."""
@@ -245,7 +250,18 @@ def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
     issuer = phone_pass.Issuer(phone_pass.load_keys(settings.phone_pass_keys), fail)
     push_sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject)
-    engine = create_engine(settings.database_url, pool_pre_ping=True)
+    # 12/01 8840 hang: a waiter on a row lock or on this pool holds one of anyio's
+    # 40 request threads while the lock/connection holder waits for a thread to
+    # serialize its response. Bound every wait so threads always come back:
+    # lock waits 5 s, abandoned transactions 30 s, pool checkout 5 s, and any
+    # single statement 60 s (CSV export is <=10,000 rows in batches of 100, uploads
+    # read bodies outside a transaction, SLAM post-processing runs in its own
+    # worker and only publishes small rows here; mapping.py sets tighter LOCAL limits).
+    # Keep options already given in the URL (e.g. timezone); these follow them.
+    url_options = make_url(settings.database_url).query.get('options') or ''
+    engine = create_engine(settings.database_url, pool_pre_ping=True, pool_timeout=5,
+        connect_args={'options': (url_options + ' -c lock_timeout=5000 -c idle_in_transaction_session_timeout=30000'
+                                  ' -c statement_timeout=60000').strip()})
     if engine.dialect.name != 'postgresql':
         raise ValueError('PostgreSQL is required')
     factory = sessionmaker(engine, expire_on_commit=False)
@@ -455,8 +471,19 @@ def create_app(settings: Settings | None = None):
             csrf = request.headers.get('x-fh-csrf')
             if not csrf or not session.csrf_hash or digest(csrf) != session.csrf_hash:
                 fail(403, 'FORBIDDEN', '요청 확인 값이 올바르지 않습니다.')
-        if touch:
-            session.last_seen_at = now()
+        if touch and (session.last_seen_at is None or now() - session.last_seen_at > SESSION_TOUCH_EVERY):
+            # Own short transaction: the request transaction never holds the
+            # session row lock, so same-login bursts cannot queue behind it.
+            # Advisory value: a busy pool or a 5 s lock timeout skips this touch.
+            touched = now()
+            try:
+                with factory.begin() as short:
+                    short.execute(update(Session).where(Session.id == session.id,
+                        or_(Session.last_seen_at.is_(None), Session.last_seen_at < touched - SESSION_TOUCH_EVERY))
+                        .values(last_seen_at=touched))
+                set_committed_value(session, 'last_seen_at', touched)
+            except SQLAlchemyError:
+                logging.getLogger(__name__).warning('Session activity touch skipped')
         return user, session
 
     def identity(request: Request, db: DB):
