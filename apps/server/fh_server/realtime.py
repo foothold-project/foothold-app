@@ -2935,8 +2935,7 @@ class Realtime:
                 except Exception:
                     # Alerts wait for the next hello or settings change; the link does not.
                     log.warning('joint temperature alert policy unavailable')
-            if policy is not None and self.temp_policy_update[1] < policy_read_at:
-                self.temp_policy = policy
+            self.adopt_temp_policy(policy, policy_read_at)
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
@@ -3326,6 +3325,11 @@ class Realtime:
                 return  # this robot's history is full: no alert may block its source
             self.queue_audit(Effect('audit', rid, {'op': code, 'code': code, 'severity': 'WARN',
                                                    'data': data, 'at': now()}))
+
+    def adopt_temp_policy(self, policy, read_at):
+        # A hello read that started before a published PATCH is older than that PATCH: drop it.
+        if policy is not None and self.temp_policy_update[1] < read_at:
+            self.temp_policy = policy
 
     def temp_policy_changed(self, org_id, settings, seq):
         # After the settings commit, on the owning loop. seq orders commits (as voice_output_changed).

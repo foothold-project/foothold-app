@@ -90,7 +90,9 @@ def test_spike_alerts_once_and_rearms_after_it_clears():
     assert w.observe(110, temps(FL_thigh=54), SPIKE) == []
     # 40 °C leaves the window; 52..54 within 120 s is no longer a rise of 10: cleared.
     assert w.observe(230, temps(FL_thigh=54), SPIKE) == []
-    assert codes(w.observe(300, temps(FL_thigh=64), SPIKE)) == [('JOINT_TEMP_SPIKE', 'FL_thigh_joint')]
+    assert w.observe(300, temps(FL_thigh=54), SPIKE) == []
+    # 300 s after the first alert (the minimum interval) a new rise of 10 alerts again.
+    assert codes(w.observe(400, temps(FL_thigh=64), SPIKE)) == [('JOINT_TEMP_SPIKE', 'FL_thigh_joint')]
 
 
 def test_spike_skips_unreported_readings():
@@ -129,12 +131,44 @@ def test_outlier_once_rearm_disabled_and_null():
     hot, only = temps(RL_thigh=60), policy(joint_temp_spike_alert=False)  # 50 -> 60 is also a spike
     assert len(w.observe(0, hot, only)) == 1
     assert w.observe(1, hot, only) == []
-    assert w.observe(2, temps(RL_thigh=50), only) == []      # cleared
-    assert codes(w.observe(3, hot, only)) == [('JOINT_TEMP_OUTLIER', 'RL_thigh_joint')]
+    assert w.observe(2, temps(RL_thigh=50), only) == []      # 10 °C: cleared (below 15 - 2)
+    assert w.observe(3, hot, only) == []                     # held again, but within 300 s of the alert
+    assert w.observe(299, hot, only) == []
+    assert codes(w.observe(300, hot, only)) == [('JOINT_TEMP_OUTLIER', 'RL_thigh_joint')]
     assert JointTempWatch().observe(0, hot, policy(joint_temp_outlier_alert=False)) == []
     assert JointTempWatch().observe(0, temps(RL_thigh=60, RL_hip=None), POLICY) == []     # other joint unreported
     assert JointTempWatch().observe(0, temps(RL_thigh=None), POLICY) == []
     assert JointTempWatch().observe(0, temps(RL_thigh=70), policy(joint_temp_outlier_c=31)) == []
+
+
+# 경계 흔들림: 정수 °C 는 문턱에서 1 씩 오르내린다 (reviewer 09:46 의 두 꼴)
+
+def test_outlier_wobbling_at_the_threshold_alerts_once():
+    w = JointTempWatch()
+    alerts = []
+    for step in range(600):  # 10 Hz, 60 s: 54 · 55 by turns against 40 · 40
+        alerts += w.observe(step / 10, temps(RL_calf=55 if step % 2 else 54), POLICY)
+    assert codes(alerts) == [('JOINT_TEMP_OUTLIER', 'RL_calf_joint')]
+
+
+def test_slow_rise_with_jitter_alerts_once_per_joint():
+    w = JointTempWatch()
+    alerts = []
+    for step in range(1200):  # 10 Hz, 120 s: every joint rises 0.1 °C/s with ±1 °C jitter
+        at = step / 10
+        alerts += w.observe(at, [40 + int(at * .1) + (-1, 0, 1)[(step + i) % 3] for i in range(12)], POLICY)
+    assert sorted(codes(alerts)) == sorted(('JOINT_TEMP_SPIKE', name) for name in NAMES)
+
+
+def test_clear_needs_two_degrees_below_the_condition():
+    only = policy(joint_temp_spike_alert=False)
+    w = JointTempWatch()
+    assert len(w.observe(0, temps(FR_hip=55), only)) == 1   # 15 over 40
+    assert w.observe(1, temps(FR_hip=53), only) == []       # 13: not cleared
+    w.observe(301, temps(FR_hip=53), only)
+    assert w.observe(302, temps(FR_hip=55), only) == []     # still the first alert, interval passed or not
+    w.observe(303, temps(FR_hip=52), only)                  # 12: cleared
+    assert len(w.observe(304, temps(FR_hip=55), only)) == 1
 
 
 def test_history_is_bounded():
@@ -175,6 +209,39 @@ def test_state_reports_reach_the_watch_and_queue_one_event():
     assert Realtime.accept_state(runtime, rid, peer, report(temps(FR_calf=52)))
     assert [(e.target, e.robot, e.body['op'], e.body['code'], e.body['severity'], e.body['data']['joint'])
             for e in queued] == [('audit', rid, 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_SPIKE', 'WARN', 'FR_calf_joint')]
+
+
+def test_full_history_drops_the_alert_and_keeps_the_link():
+    from apps.server.fh_server.audit import FairAuditQueue
+
+    class Full(FairAuditQueue):
+        def __init__(self):
+            pass
+
+        def admission_open(self, rid):
+            return False
+    runtime, peer, rid, clock, queued = rig(POLICY)
+    runtime.audit = Full()
+    assert Realtime.accept_state(runtime, rid, peer, report(temps(FR_calf=60)))
+    assert queued == []
+
+
+def test_late_patch_or_hello_read_never_replaces_a_newer_policy():
+    a, b, c = policy(joint_temp_spike_c=20), policy(joint_temp_spike_c=30), policy(joint_temp_spike_c=40)
+    clock = NS(t=10.)
+    org = UUID(int=9)
+    runtime = NS(settings=NS(org_id=org), clock=lambda: clock.t, temp_policy=None, temp_policy_update=(0, float('-inf')))
+    Realtime.temp_policy_changed(runtime, org, b, 5)
+    Realtime.temp_policy_changed(runtime, org, a, 4)        # an older commit published late
+    assert runtime.temp_policy is b
+    Realtime.temp_policy_changed(runtime, UUID(int=8), c, 6)  # another organization
+    assert runtime.temp_policy is b
+    Realtime.adopt_temp_policy(runtime, a, 9.)              # hello read started before the PATCH at 10
+    assert runtime.temp_policy is b
+    Realtime.adopt_temp_policy(runtime, None, 11.)          # read failed
+    assert runtime.temp_policy is b
+    Realtime.adopt_temp_policy(runtime, c, 11.)             # started after it
+    assert runtime.temp_policy is c
 
 
 def test_state_without_a_policy_or_temperature_queues_nothing():
