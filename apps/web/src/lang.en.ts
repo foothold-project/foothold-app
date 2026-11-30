@@ -36,6 +36,8 @@ export const EN: Record<string, string> = {
   '등록 완료': 'registered',
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
   '환경': 'Environment',
+  '빈 공간': 'Empty space',
+  '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.': 'A sim robot in another world is running, so this one cannot start now.',
   '장애물': 'Obstacles',
   'PC 에서 보낸 등록 QR': 'Registration QR sent from the PC',
   '로봇이 읽으면 PC 와 폰에 같이 등록': 'When the robot reads it, the PC and phone both register it',

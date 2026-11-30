@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { NAME_WHY, SimAdd, XY_WHY, nextK, startOf } from '../screens/u2/sim-add';
+import { ENV_NONE, NAME_WHY, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { CLIP_NOTE, clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -463,7 +463,7 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
   });
 });
 
-describe('시뮬 추가 환경(W101 → OWNER-1859: 환경 = 서버 세계 목록 world_id · 임시 env 칸 없음)', () => {
+describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 env 칸 · app-lx 21:03)', () => {
   async function openSim(worlds: unknown = { worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }], slots: ['s1'] }) {
     const w = vi.spyOn(api, 'simWorlds');
     if (worlds instanceof Error) w.mockRejectedValue(worlds); else w.mockResolvedValue(worlds as never);
@@ -474,15 +474,41 @@ describe('시뮬 추가 환경(W101 → OWNER-1859: 환경 = 서버 세계 목�
     await flush();
   }
   const go = async () => { act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush(); };
-  it('고른 세계 = world_id 그대로 · env 칸 · 「환경」 고르기 없음', async () => {
+  const pickIn = async (label: string, v: string) => { act(() => $<HTMLButtonElement>(`button[aria-label="${label}"]`, document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
+  it('환경 칸: 서버 목록에 env 세계가 없으면 꺼짐 + 「서버에 아직 없음」 · env 없는 세계 = site(지도 고르기) · 임시 env 칸은 보내지 않음', async () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
-    await openSim();
-    expect($('[data-sim-env]', document)).toBeNull(); expect($('button[aria-label="환경"]', document)).toBeNull();
+    await openSim();   // w1 = env 칸 없음 → site
+    expect($<HTMLButtonElement>('button[aria-label="환경"]', document)!.disabled).toBe(true);
+    expect($('[data-sim-env-why]', document)!.textContent).toBe(ENV_NONE);
     expect($('[data-sim-how]', document)!.textContent).toBe('출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.');   // 설명 한 줄(mai 20:29)
-    act(() => $<HTMLButtonElement>('button[aria-label="지도"]', document)!.click()); await flush(); act(() => $<HTMLElement>('[data-pick="w1"]', document)!.click()); await flush();
+    await pickIn('지도', 'w1');
     setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
     expect(start.mock.calls[0][0]).toEqual({ world_id: 'w1', robot_id: 's1' });
+  });
+  it('환경 칸: env empty · obstacles 세계가 있으면 켜짐 · 고르면 그 world_id · 지도 고르기에는 site 세계만', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'sim-obstacles' } as never);
+    await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'w2', name: '공장', spawn_floor_ids: [], env: 'site' },
+      { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }, { id: 'sim-obstacles', name: '장애물', spawn_floor_ids: [], env: 'obstacles' }], slots: ['s1'] });
+    expect(worldEnv({ id: 'x', name: 'x', description: '' })).toBe('site');
+    expect($<HTMLButtonElement>('button[aria-label="환경"]', document)!.disabled).toBe(false);
+    expect($('[data-sim-env-why]', document)).toBeNull();
+    act(() => $<HTMLButtonElement>('button[aria-label="지도"]', document)!.click()); await flush();
+    expect([...document.querySelectorAll('[role="option"]')].map((o) => (o as HTMLElement).dataset.pick)).toEqual(['', 'w1', 'w2']);
+    act(() => $<HTMLButtonElement>('button[aria-label="지도"]', document)!.click()); await flush();
+    await pickIn('환경', 'obstacles');
+    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+    await go();
+    expect(start.mock.calls[0][0]).toEqual({ world_id: 'sim-obstacles', robot_id: 's1' });
+  });
+  it('다른 세계 로봇이 돌면(SIM_WORLD_BUSY) 까닭 한 줄 · 영어', async () => {
+    vi.spyOn(api, 'simStart').mockRejectedValue(new ApiFail(409, 'SIM_WORLD_BUSY', 'busy', true));
+    await openSim();
+    await pickIn('지도', 'w1');
+    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
+    await go();
+    expect($('[role="alert"]', document)!.textContent).toBe(WORLD_BUSY);
+    expect(en(WORLD_BUSY)).toMatch(/^[^가-힣]+$/); expect(en(ENV_NONE)).toMatch(/^[^가-힣]+$/);
   });
   it('이름을 비우면 K-## 다음 번호로 저장 · 자리표시도 그 번호(OWNER-2050)', async () => {
     expect(nextK([])).toBe('K-01'); expect(nextK(['K-07', 'K-03', '시뮬 1', 'K-1x', ' K-09 '])).toBe('K-10'); expect(nextK(['K-99'])).toBe('K-100');

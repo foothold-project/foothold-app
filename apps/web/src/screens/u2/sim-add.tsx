@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest } from '../../../../contracts/ts';
+import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest, SimWorld } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
@@ -17,6 +17,16 @@ type Spawn = NonNullable<SimStartRequest['spawn_floor_id']>;
 export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string } | { kind: 'xy'; x: string; y: string };
 export const NAME_MAX = 128;
 export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
+/** 환경(W101 · 팀장 11/30 18:59 · 20:50 승인): 빈 공간 · 장애물. 서버로 따로 보내는 칸은 없고, 고르면 그 환경 세계의 world_id(+ spawn_floor_id)를 보낸다.
+ *  잇는 규칙(app-lx 21:03): GET /simulation/worlds 각 세계의 env = site · empty · obstacles, 없으면 site. 그 env 세계가 목록에 없는 환경은 고르기 목록에 없고, 둘 다 없으면 칸이 꺼짐 + 까닭 한 줄 */
+export type SimEnv = 'empty' | 'obstacles';
+export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
+export const ENV_NONE = '서버에 아직 없음';
+/** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
+export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.';
+/** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
+export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { env?: unknown }).env; return e === 'empty' || e === 'obstacles' ? e : 'site'; };
+export const envWorld = (env: SimEnv, worlds: SimWorld[]) => worlds.find((w) => worldEnv(w) === env);
 /** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · OWNER-2050): 지금 로봇 이름 K-숫자 가운데 가장 큰 수 + 1, 두 자리(K-07 다음 K-08 · 없으면 K-01).
  *  서버 계약에는 이름을 정해 주는 길이 없음(SimStartRequest.name 없으면 서버는 「시뮬 xxxx」) · 화면이 정해 저장 */
 export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
@@ -39,6 +49,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const [created, setCreated] = useState<SimRobot | null>(null), [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
+  const [env, setEnv] = useState<SimEnv | ''>('');
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
   const english = useLang() === 'en';
@@ -56,6 +67,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   }, [read, cancel]);
 
   const worlds = data?.catalog.worlds ?? [], world = worlds.find((w) => w.id === worldId);
+  const sites = worlds.filter((w) => worldEnv(w) === 'site'), envOk = ENVS.filter((e) => envWorld(e.value, worlds));   // 지도 고르기 = site 세계 · 환경 칸 = 그 env 세계가 있을 때만
   const spawns = world?.spawn_floor_ids ?? [];
   const from = spawns.includes(spawn as Spawn) ? spawn as Spawn : spawns[0];
   // 띄울 층(서버 start_pose 와 같은 고르기: 시작 층 ros_floor_id, 없으면 층이 하나일 때 그 층) · 그 층 판(승인 판만 지점 · 찍기)
@@ -103,6 +115,8 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
       if (f.code === 'CANCELED') return;
       if (robot) {
         setMessage(`시뮬 로봇을 만들었습니다. 이름을 저장하지 못했습니다. ${ADD_FAIL[f.code] ?? f.message}`);
+      } else if (f.code === 'SIM_WORLD_BUSY') {
+        setMessage(WORLD_BUSY);
       } else if (f.code === 'SIM_SLOT_BUSY' && available) {
         setExcluded((ids) => [...ids, available]);
         setMessage('다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.');
@@ -133,6 +147,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
     <section className="addf-card">
       <dl className="addf-kv">
         <div><dt>지도</dt><dd>{world ? shown(world.name) : ''}</dd></div>
+        {env && <div><dt>환경</dt><dd>{ENVS.find((x) => x.value === env)?.label}</dd></div>}
       </dl>
     </section>
   </AddModal>;
@@ -160,9 +175,14 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
       </section>
       <section className="addf-card">
         <div className="addf-field"><span>지도</span>
-          <Pick label="지도" value={worldId} disabled={busy || !!created || uncertain || !worlds.length}
-            items={[{ value: '', label: '시뮬 지도 고르기' }, ...worlds.map((w) => ({ value: w.id, label: shown(w.name) }))]}
-            onChange={(id) => { setWorldId(id); setSpawn(''); setMessage(''); }} />
+          <Pick label="지도" value={env ? '' : worldId} disabled={busy || !!created || uncertain || !sites.length}
+            items={[{ value: '', label: '시뮬 지도 고르기' }, ...sites.map((w) => ({ value: w.id, label: shown(w.name) }))]}
+            onChange={(id) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); }} />
+        </div>
+        <div className="addf-field" data-sim-env><span>환경</span>
+          <Pick label="환경" value={env} disabled={busy || !!created || uncertain || !envOk.length}
+            items={envOk} onChange={(v) => { const w = envWorld(v as SimEnv, worlds); if (w) { setEnv(v as SimEnv); setWorldId(w.id); setSpawn(''); setMessage(''); } }} />
+          {data && !envOk.length && <small data-sim-env-why>{ENV_NONE}</small>}
         </div>
         <div className="addf-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
