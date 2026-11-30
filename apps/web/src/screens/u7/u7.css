@@ -354,3 +354,11 @@
 .u7 .u7-spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:currentColor;animation:u7spin .8s linear infinite}
 .proto.light .u7 .u7-spin{border-color:#DCE0DE;border-top-color:currentColor}
 @keyframes u7spin{to{transform:rotate(360deg)}}
+/* W135 둘째 판: 칩 점 = 상태 색(스캔 중 초록 · 끊김 · 상태 모름 노랑 · 스캔 전 회색) · 위치 맞춤 막대 · 밝은 판 단계 동그라미 */
+.u7 .dot.warn{background:#f2b705;box-shadow:0 0 0 3px rgba(242,183,5,.18)}
+.u7 .dot.off{background:rgba(255,255,255,.35);box-shadow:none}
+.u7 .u7-track{background:rgba(255,255,255,.08)}
+.proto.light .u7 .dot.warn{background:#D9A21F;box-shadow:0 0 0 3px rgba(217,162,31,.18)}
+.proto.light .u7 .dot.off{background:#DCE0DE;box-shadow:none}
+.proto.light .u7 .u7-track{background:rgba(31,36,33,.10)}
+.proto.light .u7 .step:not(.done):not(.now) i{border-color:rgba(31,36,33,.28)}

@@ -122,6 +122,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const cur = robot ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
   const pickShown = picking && !m.open && !p;   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length ? scanNext(null) : null;
+  const noLive = pool.every((r) => scanOff(r));   // 실기 0 대 · 다 연결 안 됨 = 할 일 단추 「로봇 연결」(mai 04:44 (나))
   const choose = (r: Robot) => {
     if (scanOff(r)) return setPickWhy(OFF_PICK);   // 회색 줄 = 고르지 않음
     setPicking(false); setSay(''); setPickWhy('');
@@ -132,6 +133,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const mode = GAITS.find((x) => x.g === gait)?.name ?? NOPE;
   const nost = notStarted(p);
   const st = p?.status ?? null, saving = st === 'SAVING' || st === 'FINALIZING', lio = lioOf(p), lost = st === 'RUNNING' && lio === 'bad';
+  // 걷기 안내 = 스캔 중 · 저장 전 · 연결됨만 · 칩 점 = 상태 색(W135 둘째 판)
+  const walking = st === 'RUNNING' && !p?.times?.save_requested_at && !!robot && !scanOff(robot);
+  const dotTone = st === 'RUNNING' && !lost && !p?.paused ? 'ok' : !st || nost ? 'off' : 'warn';
   const lioRe = useLioRestart(p) && (st === 'RUNNING' || st === 'UNKNOWN' || st === 'STARTING');   // Point-LIO 재시작 한 줄: 그 스캔이 끝날 때까지 지도 칸 위 상태 한 자리(W123)
   const lang = useLang();
   const title = place ? `${mapName(place.building.name, lang)} ${mapName(place.floor.name, lang)}` : '';
@@ -154,7 +158,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const chip = (k: string, d: string, text: string, small: string, warn?: boolean) => <span key={k} className="g dk st" style={{ position: 'relative', ...(warn ? { borderColor: 'rgba(242,183,5,.7)' } : {}) }} data-chip={k}><Ic d={d} />{text}<small>{small}</small></span>;
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
   const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean; free?: boolean } = {}) => { const no = opt.off || (busy && !opt.free); return <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={no || undefined} data-scan-act={k}
-    style={opt.pri ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!no) on(); }}>{m.doing && m.doing === ACT_OF[k] ? <span className="u7-spin" aria-hidden="true" data-spin /> : <Ic d={d} s={18} />}{text}</div>; };
+    style={opt.pri && !no ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!no) on(); }}>{m.doing && m.doing === ACT_OF[k] ? <span className="u7-spin" aria-hidden="true" data-spin /> : <Ic d={d} s={18} />}{text}</div>; };
   // 옛 창의 안내 글은 그대로 옆 칸 아래 한 줄씩(시안 그 자리는 도움말 한 줄)
   const notes: [string, string, boolean][] = ([
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `«${m.elsewhere.building.name} ${m.elsewhere.floor.name}»` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
@@ -165,7 +169,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [st === 'STARTING', 'starting', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
-    [st === 'RUNNING' && !lost && !p?.paused, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
+    [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
     [!nost && !failIsle && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.rej, 'rejected', `로봇이 보낸 자료 일부를 서버가 받지 않았습니다: ${m.rej?.reason ?? ''}`, false],
@@ -182,7 +186,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 섬 = 가장 중요한 것 하나(W135): 동작 답(취소함 · 실패) → 고르기 까닭 → 시작 안 됨 → 실패 · 끊김 까닭 → 조회 실패 → 스캔 전 로봇 연결 안 됨
   const off0 = !st && !pickShown && !!robot && scanOff(robot);
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';   // 서버 끊김 = 앱 섬 하나만(이 화면 섬은 비움 · W135 mai 04:30)
-  const isle = serverDown ? '' : (m.msg ? m.msg.text : '') || (pickShown ? pickWhy || (pool.length ? '' : NO_PICK) : '') || (nost && p ? notStartedLine(p) : '') || (failIsle ? failText(p!) : '') || m.poll || (off0 ? OFF_PICK : '');
+  const isle = serverDown ? '' : (m.msg ? m.msg.text : '') || (pickShown ? pickWhy || (!pool.length ? NO_PICK : noLive ? OFF_PICK : '') : '') || (nost && p ? notStartedLine(p) : '') || (failIsle ? failText(p!) : '') || m.poll || (off0 ? OFF_PICK : '');
   useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-scan-isle>{isle}</span> : null);
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), 3000); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 잠깐
@@ -245,11 +249,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         {big('time', '걸은 시간', clockS, clock, '분 : 초')}{big('dist', '걸은 거리', p?.distance_m, (n) => meters(n).replace(/ m$/, ''), 'm')}
         {big('points', '모은 점', p?.point_count, points, lost ? '점 · 멈춤' : '점')}</div>
       <div style={{ padding: '0 6px', marginTop: '18px' }}><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>위치 맞춤</div>
-        <div className="row" style={{ gap: '10px', marginTop: '8px' }} data-lio={lio ?? 'none'}><div style={{ flex: '1', height: '8px', borderRadius: '4px', background: 'rgba(255,255,255,.08)', overflow: 'hidden' }}>
+        <div className="row" style={{ gap: '10px', marginTop: '8px' }} data-lio={lio ?? 'none'}><div className="u7-track" style={{ flex: '1', height: '8px', borderRadius: '4px', overflow: 'hidden' }}>
           {lio && <div style={{ width: '100%', height: '100%', background: lio === 'ok' ? '#00c389' : '#f2b705' }} />}</div><b style={{ fontSize: '13.5px' }}>{lio === 'ok' ? '좋음' : lio === 'bad' ? '나쁨' : '대기'}</b></div>
         <div style={{ marginTop: '10px', fontSize: '12px' }} data-scan-sources><Sources st={st} s={p?.sources} /></div></div>
       <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>
-        {notes.length || m.got?.map_version_id ? noteList : d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.'}
+        {notes.length || m.got?.map_version_id ? noteList : walking ? (d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.') : null}
         {(say || d.why) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || d.why}</span>}</div>
     </div>
     <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}>
@@ -268,7 +272,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <div className="view nr" style={{ right: '584px' }} data-scan-view>
       {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
       {!nost && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
-        <i className="dot" />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>}
+        <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? '연결 끊김' : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전'}</div>}
       {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
           <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
         : st === 'RUNNING' && !m.asked && <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
@@ -279,6 +283,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
           return <div key={r.id} className="frow" role="button" tabIndex={0} aria-pressed={!picking && cur?.id === r.id} aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}
             onClick={() => choose(r)} onKeyDown={(e) => { if (e.key === 'Enter') choose(r); }}>
             <Ic d={I.robot} s={18} /><b>{r.name}</b>{link && !gone && <span className={`tag${link === '비어 있음' ? ' m' : link === '임무 중' ? ' w' : ''}`}>{link}</span>}<span className="tag">{own}</span></div>; })}
+        {noLive && scanNext(null).acts.map((x) => <a key={x.k} className="btnp" href={x.href} data-scan-act={x.k}>{x.label}</a>)}
       </div>}
       {nextFor && <div className="g dk u7-scanpick" role="group" aria-label="다음 할 일" data-scan-next>
         <span className="ttl" style={{ fontSize: '18px' }}>지도 스캔</span>

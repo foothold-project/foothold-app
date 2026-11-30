@@ -9,6 +9,8 @@
 //  9. 진행 상황을 한 번도 못 받음(첫 GET 500) → 「취소」 살아 있음 → 누름 → GET slam 한 번 → 열린 세션 id 로 POST cancel / GET 도 실패 → 섬 「요청이 끊김 · 다시 누르기」 (app-lx 04:41)
 //  5. data-scan-act 단추 → aria-label 이 있으면 글과 같음
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, useState } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -262,5 +264,70 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
     await click(btn('취소')); await click(btn('버리고 취소'));
     expect(starts()).toEqual([]);
     expect(isle()).toBe('요청이 끊김 · 다시 누르기');
+  });
+});
+
+// W135 둘째 판(mai 04:45 · 사진 40~47 dark · light) + mai 04:44 결정 (가) (나):
+//  1. 「천천히 걸으세요」 = 스캔 중(RUNNING · 저장 전 · 연결됨)만 / 스캔 전 · 저장 요청 뒤에는 없음
+//  2. 꺼진 「스캔 시작」 = 초록 바탕 없음(다른 꺼진 단추와 같은 회색) / 켜지면 초록
+//  3. 왼쪽 위 칩 점 = 상태 색: 스캔 전 회색(off) · 스캔 중 초록(ok) · 연결 끊김 노랑(warn)
+//  4. 밝은 판: 단계 동그라미 · 위치 맞춤 막대가 밝은 판 값으로 보임
+//  (가) 진행 중 세션 = 고르기 건너뜀 · 머리 칩에 그 로봇 이름
+//  (나) 실기 0 대 · 다 연결 안 됨 = 섬 한 줄 + 할 일 단추 하나 「로봇 연결」(로봇 탭 연결 화면)
+describe('W135 둘째 판 (mai 04:44 · 04:45)', () => {
+  const RUN2 = () => say({ status: 'RUNNING', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
+  const WALK = /천천히/;   // 「천천히 걸으세요」 · 스캔 중 줄 「로봇을 천천히 움직이세요」
+  const dot = () => $('[data-scan-dot]')?.getAttribute('data-scan-dot');
+  it('1. 걷기 안내는 스캔 중(저장 전)만', async () => {
+    await openWith(null); await click(rows()[0]);
+    expect(box.textContent).not.toMatch(WALK);
+    act(() => root?.unmount()); root = null; box.remove();
+    await openWith(RUN2());
+    expect(box.textContent).toMatch(WALK);
+    act(() => root?.unmount()); root = null; box.remove();
+    await openWith(say({ status: 'RUNNING' }));   // save_requested_at 있음
+    expect(box.textContent).not.toMatch(WALK);
+  });
+  it('2. 꺼진 스캔 시작 = 초록 바탕 없음 · 켜지면 초록', async () => {
+    await openWith(null);
+    expect(off(start())).toBe(true);
+    expect(start().getAttribute('style') ?? '').not.toContain('0,195,137');
+    await click(rows()[0]);
+    expect(off(start())).toBe(false);
+    expect(start().getAttribute('style') ?? '').toContain('0,195,137');
+  });
+  it('3. 칩 점 색: 스캔 전 off · 스캔 중 ok · 연결 끊김 warn', async () => {
+    await openWith(null); await click(rows()[0]);
+    expect(dot()).toBe('off');
+    act(() => root?.unmount()); root = null; box.remove();
+    await openWith(RUN2());
+    expect(dot()).toBe('ok');
+    act(() => root?.unmount()); root = null; box.remove();
+    await openWith(say({ status: 'FAILED', error_code: 'LINK_LOST', reason: '연결 끊김' }));
+    expect(dot()).toBe('warn');
+  });
+  it('4. 밝은 판: 단계 동그라미 · 위치 맞춤 막대 값', async () => {
+    const css = readFileSync(join(__dirname, '..', 'screens', 'u7', 'u7.css'), 'utf8');
+    expect(css).toMatch(/\.proto\.light \.u7 \.step:not\(\.done\):not\(\.now\) i\{border-color:rgba\(31,36,33,/);   // 끝남 · 지금 단계 초록은 그대로
+    expect(css).toMatch(/\.proto\.light \.u7 \.u7-track\{background:rgba\(31,36,33,/);
+    await openWith(null); await click(rows()[0]);
+    expect($('[data-lio] .u7-track')).toBeTruthy();
+  });
+  it('(가) 진행 중 세션 = 고르기 없음 · 머리 칩에 로봇 이름', async () => {
+    await openWith(STUCK(), [R('r-a', 'Go2-A'), R('r-b', 'Go2-B')]);
+    expect($('[data-scan-pick]')).toBeNull();
+    expect($('[data-chip="robot"]')!.textContent).toContain('Go2-A');
+  });
+  it('(나) 실기 0 대 → 섬 「스캔할 로봇 없음」 + 「로봇 연결」 하나 · 다 연결 안 됨 → 섬 「로봇 연결 안 됨」 + 같은 단추', async () => {
+    await openWith(null, [R('r-s', 'Sim-1', { simulation: true })]);
+    let go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
+    expect(go.map((x) => [x.textContent, x.getAttribute('href')])).toEqual([['로봇 연결', '#/drive']]);
+    expect(isle()).toBe('스캔할 로봇 없음');
+    act(() => root?.unmount()); root = null; box.remove();
+    await openWith(null, [R('r-a', 'Go2-A', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
+    go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
+    expect(go.map((x) => x.textContent)).toEqual(['로봇 연결']);
+    expect(isle()).toBe('로봇 연결 안 됨');
   });
 });
