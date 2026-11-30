@@ -337,7 +337,10 @@ class Go2Sink:
         reason = ('BUSY' if a.busy or self._posture is not None or self.chain.active or self.gait.pending is not None else
                   'DUPLICATE' if (lease, request_id) in a.seen else
                   'NOT_AUTHORIZED' if not self.posture_authorized(lease) else
-                  ('RUNNER_IGNORED_STOPPED' if start else 'LATCHED') if self._operator_stop else None)
+                  ('RUNNER_IGNORED_STOPPED' if start else 'LATCHED') if self._operator_stop else
+                  # START 는 잠금 중이면 이어 하기를 시작하지 않는다 (actions.runner 와 같은 규칙). 순정은 요청이 스스로 _hold 로
+                  # 잠그는 길이라 여기서 보지 않는다.
+                  'LATCHED' if start and self.latched else None)
         if reason is None and steps != 'noop':
             self.chain.start(kind, request_id, name, lease, steps, params=params, confirmed=confirmed)
             if start:

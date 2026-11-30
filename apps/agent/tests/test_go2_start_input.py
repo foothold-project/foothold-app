@@ -95,7 +95,7 @@ def guard(sport):
     ('IGNORED', 'not_stopped', 'RUNNER_IGNORED_NOT_STOPPED', 'REJECTED'),
 ])
 def test_runner_ack_turns_sent_into_started_or_ignored(tmp_path, monkeypatch, runner, key_result, reason, code, status):
-    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, session, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     send(frame, 'Sit', request_id='sit-1')
     assert sink.actions.result['code'] == 'RUNNER_SENT'
     runner.serve(key_result=key_result, reason=reason)
@@ -105,7 +105,7 @@ def test_runner_ack_turns_sent_into_started_or_ignored(tmp_path, monkeypatch, ru
 
 
 def test_no_ack_keeps_runner_sent_and_foreign_ack_is_ignored(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     send(frame, 'Heart', request_id='h')
     runner.serve(reply=False)
     sink.drain(); sink.drain()
@@ -122,7 +122,7 @@ def test_no_ack_keeps_runner_sent_and_foreign_ack_is_ignored(tmp_path, monkeypat
 
 
 def test_posture_lie_down_ack(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     frame('posture', request_id='down', lease_id='fake-lease', action='stand_down')
     assert sink.posture_result['code'] == 'RUNNER_SENT'
     runner.serve(key_result='STARTED')

@@ -4,7 +4,8 @@ import pytest
 from test_go2_actions import send, start_rig
 from test_go2_feedback import STAND_Q
 from test_go2_posture import request, rig
-from test_go2_start_input import FakeRunner, runner  # noqa: F401  (fixture)
+from test_go2_start_input import FakeRunner, runner, unlocked_start_rig  # noqa: F401  (fixture)
+# START 동작 시험은 「조종 시작」 (unlock) 뒤 rig: 잠금 중에는 실행기 키 · 이어 하기를 내지 않는다 (맨 끝 잠금 시험)
 from test_go2x_sitting import seat, seated_rig
 
 MOVES = ['Hello', 'Heart', 'Stretch', 'Sit']
@@ -135,7 +136,7 @@ def start_phase(sink, runner, phase):
 @pytest.mark.parametrize('action', MOVES)
 def test_start_lying_action_sends_start_up_then_move(tmp_path, monkeypatch, runner, action):
     from foothold_agent.go2_direct.actions import LOWLEVEL
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     start_phase(sink, runner, 'damping')
     send(frame, action)
     assert sink.actions.result['code'] == 'PREPARING'
@@ -150,7 +151,7 @@ def test_start_lying_action_sends_start_up_then_move(tmp_path, monkeypatch, runn
 
 
 def test_start_dog_sitting_lie_down_rises_first(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     start_phase(sink, runner, 'dog_sitting')
     request(frame, 'stand_down')
     sink.drain(); runner.serve(phase='moving'); sink.drain()
@@ -162,7 +163,7 @@ def test_start_dog_sitting_lie_down_rises_first(tmp_path, monkeypatch, runner):
 
 def test_start_lie_down_while_lying_sends_nothing(tmp_path, monkeypatch, runner):
     # 실행기 L2+A 는 감쇠에서 일어선다 (runner.cpp lie): 엎드린 로봇의 엎드리기 단추가 세우면 안 된다.
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     start_phase(sink, runner, 'damping')
     request(frame, 'stand_down')
     sink.drain(); runner.serve(wait=False)
@@ -181,7 +182,7 @@ def test_start_app_stop_latch_blocks_chain(tmp_path, monkeypatch, runner):
 
 
 def test_start_app_stop_during_prep_stops_before_the_move(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     start_phase(sink, runner, 'damping')
     send(frame, 'Hello')
     sink.drain(); runner.serve(phase='standing_up'); sink.drain()
@@ -202,7 +203,6 @@ SEVEN = [('action', 'Sit', 'R1+B'), ('posture', 'stand_up', 'START+UP'), ('postu
 @pytest.mark.parametrize('policy', ['start', 'ame2'])
 @pytest.mark.parametrize('kind,name,key', SEVEN)
 def test_seven_buttons_go_to_runner_keys_in_start_and_ame2(tmp_path, monkeypatch, runner, policy, kind, name, key):
-    from test_go2_start_input import unlocked_start_rig   # 일어서기는 「조종 시작」 뒤에만 (검토 C1)
     _, (_, sink, normal, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     runner.keys.clear()
     sink.drain(); runner.serve(phase='policy', extra=dict(policy=policy)); sink.drain()
@@ -220,7 +220,7 @@ def test_seven_buttons_go_to_runner_keys_in_start_and_ame2(tmp_path, monkeypatch
 
 @pytest.mark.parametrize('policy', ['start', 'ame2'])
 def test_heart_while_lying_stands_then_hearts(tmp_path, monkeypatch, runner, policy):
-    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, _, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     sink.drain(); runner.serve(phase='damping', extra=dict(policy=policy)); sink.drain()
     send(frame, 'Heart')
     sink.drain(); runner.serve(phase='standing_up', extra=dict(policy=policy)); sink.drain()
@@ -230,7 +230,7 @@ def test_heart_while_lying_stands_then_hearts(tmp_path, monkeypatch, runner, pol
 
 
 def test_app_stop_during_stand_first_drops_the_heart_and_keeps_the_latch(tmp_path, monkeypatch, runner):
-    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    _, (_, sink, _, _, session, _, _, frame) = unlocked_start_rig(tmp_path, monkeypatch, runner)
     start_phase(sink, runner, 'damping')
     send(frame, 'Heart')
     sink.drain(); runner.serve(phase='standing_up'); sink.drain()
@@ -258,7 +258,7 @@ def test_factory_buttons_still_go_to_firmware(kind, name, sdk):
 # ---- 단계 도중 멈춤 · 시간 초과 · 순정 정지 (reviewer 12/01 01:04 지적: 지키는 시험이 없던 것) ----
 
 def start_lying_heart(tmp_path, monkeypatch, runner):
-    flag, r = start_rig(tmp_path, monkeypatch, runner.port)
+    flag, r = unlocked_start_rig(tmp_path, monkeypatch, runner)
     sink, frame = r[1], r[7]
     start_phase(sink, runner, 'damping')
     send(frame, 'Heart')
@@ -330,7 +330,6 @@ def test_held_stop_repeat_keeps_the_chain_but_a_new_stop_ends_it():
 # ---- 검토 C2 · P1 (12/01 01:25) ----
 
 def unlocked_lying_heart(tmp_path, monkeypatch, runner):
-    from test_go2_start_input import unlocked_start_rig
     _, r = unlocked_start_rig(tmp_path, monkeypatch, runner)
     sink, frame = r[1], r[7]
     runner.keys.clear()
@@ -359,3 +358,29 @@ def test_first_key_ignored_ends_with_its_own_reason_not_prep_timeout(tmp_path, m
     assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'RUNNER_IGNORED_REMOTE')
     runner.serve(phase='policy'); sink.drain(); runner.serve(phase='policy', wait=False)
     assert [k['key'] for k in runner.keys] == ['START+UP']
+
+
+# ---- 잠금 중에는 앱이 로봇을 움직이지 않는다 (app-lx 12/01 01:29 · 검토 C1 과 같은 규칙) ----
+
+def test_start_latched_lying_heart_sends_no_key(tmp_path, monkeypatch, runner):
+    # 「조종 시작」 전 (연결 프로그램 잠금 · 앱 STOP 아님): 엎드림 -> 하트는 이어 하기를 시작하지 않고 START+UP 도 내지 않는다.
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    start_phase(sink, runner, 'damping')
+    assert sink.latched and not sink._operator_stop
+    send(frame, 'Heart')
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'LATCHED')
+    assert not sink.chain.active
+    for _ in range(2):
+        sink.drain(); runner.serve(phase='damping', wait=False)
+    assert not runner.keys
+
+
+def test_start_latched_runner_action_key_sends_nothing(tmp_path, monkeypatch, runner):
+    # 정책 중 (서 있음) 실행기 동작 키도 잠금 중이면 보내지 않는다 (actions.runner).
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port)
+    start_phase(sink, runner, 'policy')
+    assert sink.latched and not sink._operator_stop
+    send(frame, 'Hello')
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('REJECTED', 'LATCHED')
+    sink.drain(); runner.serve(wait=False)
+    assert not runner.keys
