@@ -17,15 +17,16 @@ export const gaitKey = (e: KeyboardEvent): GaitName | undefined => (e.shiftKey &
 /** 모드 설명 한 줄(시안 u1 걷기 칸 둘째 줄 · u6 임무 칩) */
 export const GAIT_NOTE: Record<string, string> = { classic: '평지 기본', sport: '빠른 걷기', start: '험지 기본', ame2: '준비 중' };
 export const GAIT_KEYS = 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)';
-/** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 20 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
- *  그 경계에서 결과를 놓치지 않게 25 초 (A7 3 판 fff42c96 · lead 18:00) */
-export const GAIT_WAIT_MS = 25000;
+/** 보낸 뒤 이 시간 안에 로봇 결과가 없으면 «결과를 받지 못함». 모든 로봇 · 모드 같음: 에이전트가 30 초 뒤 FAILED GAIT_TIMEOUT 을 보내므로
+ *  그 경계에서 결과를 놓치지 않게 35 초 (A7 3 판 fff42c96 25 초 → app-lx 11/30 19:15 ame2sim c4ce1c1f 30 초) */
+export const GAIT_WAIT_MS = 35000;
 /** 시뮬 · 데모: 바꾼 뒤 손 뗌 한 번이 있어야 움직임(에이전트가 바꾸는 1 초 동안 입력을 버림 · 정지 잠금은 걸지 않음) */
 export const GAIT_RELEASE_NOTE = '막대를 한 번 뗀 뒤 움직입니다';
 /** 시뮬 · 데모 모드 칸 설명(A7 · 시뮬에는 Unitree 순정 걸음이 없음) */
 export const SIM_GAIT_NOTE = '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다';
 /** 바꾸는 중(RUNNING) 단계 글: 실기 순정 → START */
-const STEP: Record<string, string> = { RUNNER_SENT: '실행기에 START 를 보냄', RUNNER_STARTED: '실행기 시작 · 정책 확인 중' };   // A7 3 판: SENT → STARTED → SUCCEEDED (3~5 초)
+const STEP: Record<string, string> = { RUNNER_SENT: '실행기에 START 를 보냄', RUNNER_STARTED: '실행기 시작 · 정책 확인 중',   // A7 3 판: SENT → STARTED → SUCCEEDED (3~5 초)
+  GAIT_LOADING: '정책 불러오는 중', GAIT_WAITING_POSTURE: '자세 잡기를 기다리는 중' };   // 시뮬 AME-2 (app-lx 19:15 · c4ce1c1f)
 /** 로봇이 보낸 쓸 수 있는 모드가 빈 목록(시뮬 등) = 바꾸기 단추 꺼짐 · 까닭 */
 /** 다리를 쥔 쪽(로봇 보고 state.control · 계약 ControlMode). 보고가 없으면 짐작하지 않고 「모드 확인 못 함」(A7 · lead 16:55) */
 export const CONTROL_NONE = '모드 확인 못 함';
@@ -41,7 +42,7 @@ const WHY: Record<string, string> = {
   GAIT_UNSUPPORTED: '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.',
   GAIT_CANCELLED: '정지 요청으로 모드 바꾸기를 멈췄습니다. 현장에서 로봇을 확인하세요.',   // 안전 글(langsafe) 그대로 · 에이전트는 STOP · 에피소드 바뀜 · 넘어짐을 모두 이 코드로
   GAIT_LEASE_LOST: '바꾸는 중에 조종권이 바뀌었습니다. [조종 시작]부터 다시 하세요.',
-  GAIT_TIMEOUT: '시간 안에 끝나지 않았습니다. 현장에서 로봇을 확인하세요.',
+  GAIT_TIMEOUT: '30 초 안에 바뀌지 않아 이전 모드로 걷습니다.',   // 서버: 실패면 이전 모드 그대로 (app-lx 19:15)
   GAIT_SDK_ERROR: '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.',
 };
 /** GAIT_NOT_READY(AME-2 모델 준비 전 등)는 서버 · 에이전트가 보낸 글을 그대로 보인다(lead 16:10 · W87). 글이 없으면 위 한 줄.

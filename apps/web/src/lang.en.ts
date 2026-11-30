@@ -1485,7 +1485,7 @@ export const EN: Record<string, string> = {
   '깊이 · 서버가 아직 보내지 않음': 'Depth · not sent by the server yet',
   // 걷기 모드 A7 3 판
   '모드를 바꾸는 중입니다. 끝난 뒤 다시 고르세요.': 'Switching modes. Pick again when it finishes.',
-  '실행기에 START 를 보냄': 'Sent START to the runner', '실행기 시작 · 정책 확인 중': 'Runner started · checking the policy', '막대를 한 번 뗀 뒤 움직입니다': 'Release the stick once before it moves',
+  '실행기에 START 를 보냄': 'Sent START to the runner', '실행기 시작 · 정책 확인 중': 'Runner started · checking the policy', '정책 불러오는 중': 'Loading the policy', '자세 잡기를 기다리는 중': 'Waiting for the posture', '30 초 안에 바뀌지 않아 이전 모드로 걷습니다.': 'Did not switch within 30 s. Walking in the previous mode.', '막대를 한 번 뗀 뒤 움직입니다': 'Release the stick once before it moves',
   '리모컨을 쓰는 중이거나 다른 전환 · 임무 시작이 진행 중입니다. 끝난 뒤 다시 고르세요.': 'The remote is in use, or another switch or mission start is in progress. Pick again when it is done.',
   '정지 요청으로 모드 바꾸기를 멈췄습니다. 현장에서 로봇을 확인하세요.': 'The mode switch was halted by a stop request. Check the robot on site.',
   // 말하기 A6 (voice.tsx)
