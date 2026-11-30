@@ -54,7 +54,7 @@ export function PairName({ serial, expires, name, setName, busy, msg, submit, cl
             <img src={ROBOT_ART} alt="" onError={hideBroken} style={{ width: '96px', height: '96px', objectFit: 'contain', filter: 'drop-shadow(0 6px 8px rgba(20,30,50,.18))' }} /></div>
           <div style={{ flex: 1 }}>
             <div className="h">이 로봇이 맞나요?</div>
-            <div className="sub">{fromOffer ? '로봇 몸통 아래 기체번호와 같은지 보세요.' : '노트북 화면의 기체번호와 같은지 보세요.'}</div>
+            <div className="sub">로봇 몸통 아래 기체번호와 같은지 보세요.</div>
             <dl className="kv" data-pair-check><div><dt>기종</dt><dd data-pair-model>{NO_VALUE}</dd></div><div><dt>기체번호</dt><dd data-pair-serial>{serial}</dd></div><div><dt>담당</dt><dd>나 (등록하는 사람)</dd></div></dl>
           </div></div>
         <Chk rows={rows} style={{ position: 'absolute', left: '14px', right: '14px', bottom: '14px', paddingTop: '8px', borderTop: '1px solid rgba(20,30,50,.08)' }} />
@@ -93,7 +93,7 @@ export function PairDone({ name, again, robot, user, scan, toMine, close, fromOf
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '24px', height: '24px', strokeWidth: 2.4 }} aria-hidden="true"><path d="M6 12.5l4 4L18 8" /></svg></div>
       <div role="status" data-pair-done>
         <div className="h" style={{ marginTop: '14px' }}>{again ? `${name} · 기존 로봇에 다시 연결했습니다.` : `${name}${eulReul(name)} 연결했습니다`}</div>
-        <div className="sub">{again ? '옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다. ' : ''}{fromOffer ? '관제 화면 로봇 목록에도 추가되었습니다.' : '노트북 화면에 «연결됨»이 뜨면 내 로봇에서 조종권을 잡으세요.'}</div>
+        <div className="sub">{again ? '옛 연결 키는 폐기됐고, 진행 중이던 조종은 정지·잠금됐습니다. ' : ''}{fromOffer ? '관제 화면 로봇 목록에도 추가되었습니다.' : '로봇이 연결되면 내 로봇에서 조종권을 잡으세요.'}</div>
       </div>
       {user && <ScanStart user={user} robots={[robot]} label="이 현장 지도 스캔하기" start={scan} look={{ cls: 'scanb', noCls: 'sub u2-no',
         style: { position: 'absolute', left: '22px', right: '22px', bottom: '84px', height: '44px', borderRadius: '14px', border: '1px solid rgba(14,127,99,.35)', background: 'rgba(14,127,99,.07)', color: '#0e7f63', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '7px', fontSize: '14px', fontWeight: 800 },
@@ -102,7 +102,7 @@ export function PairDone({ name, again, robot, user, scan, toMine, close, fromOf
     </div>
     <div className="g kv2" data-pair-card="robot" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '12px 18px', borderRadius: '22px' }} aria-label="연결한 로봇">
       <Row id="site" ic={IC.site} k="현장" v={NO_VALUE} />
-      <Row id="server" ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online || fromOffer ? '' : '노트북 연결 뒤'} />
+      <Row id="server" ic={IC.server} k="서버" v={robot.online ? '연결됨' : '아직 연결 전'} em={robot.online || fromOffer ? '' : '로봇 연결 뒤'} />
       <Row id="robot" ic={IC.robot} k="로봇" v={robot.status ? STATUS_NAME[robot.status] : NO_VALUE} />
       <Row id="mode" ic={IC.mode} k="모드" v={gait ? `${gait} Mode` : NO_VALUE} em={gait ? GAIT_NOTE[robot.defaultGait!] : ''} />
       <Row id="battery" ic={IC.battery} k="배터리" v={robot.battery != null ? `${batPct(robot.battery)} %` : NO_VALUE} />

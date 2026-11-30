@@ -249,7 +249,7 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
   it('그냥 404(코드 없음 · NOT_FOUND · PAIRING_NOT_FOUND)는 「코드 만료」, 404 FLOOR_NOT_FOUND 는 층 글', () => {
     for (const code of ['NOT_FOUND', 'PAIRING_NOT_FOUND', '']) {
       expect(failText(new ApiFail(404, code, 'x')), code).toContain('시간이 지났습니다');   // W101: PC 는 등록 QR
-      expect(pairFail(new ApiFail(404, code, 'x')), code).toContain('10분이 지났거나');
+      expect(pairFail(new ApiFail(404, code, 'x')), code).toContain('로봇이 말해 주는 새 코드로');
     }
     expect(failText(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);
     expect(pairFail(new ApiFail(404, 'FLOOR_NOT_FOUND', 'x'))).toBe(ADD_FAIL.FLOOR_NOT_FOUND);

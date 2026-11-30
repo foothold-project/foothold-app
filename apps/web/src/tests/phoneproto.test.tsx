@@ -348,7 +348,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['prim:연결하기']);   // 시안 u2_2: 「처음으로」 없음(‹ 가 닫기)
     expect(s.querySelector('.lv-card, .btn, .fh-field, .fh-msg, .pair-check')).toBeNull();
     expect(s.querySelector('[data-pair-model]')!.textContent).toBe('서버에 값 없음');   // 시안 기종 줄 · claim 답에 없음
-    expect(s.querySelector('.sub')!.textContent).toBe('노트북 화면의 기체번호와 같은지 보세요.');
+    expect(s.querySelector('.sub')!.textContent).toBe('로봇 몸통 아래 기체번호와 같은지 보세요.');
     expect([...s.querySelectorAll('[data-chk-row]')].map((r) => `${r.getAttribute('data-state')}:${r.textContent}`)).toEqual([`ok:서버가 코드를 확인함${s.querySelector('[data-chk-row] small')!.textContent}`]);   // 노트북 코드 = 한 줄(폰 QR 은 셋)
     expect(s.querySelector('img')!.getAttribute('src')).toBe('/proto-assets/assets/real/go2_34_tight.png');
     // 세로 폰 쌓기(u2.app.css)가 잡는 표지: 알약 · 확인 칸(기체번호가 든 칸) · 이름 칸(form 안 두 칸 순서 그대로)
@@ -371,7 +371,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect(s.querySelector('button.scanb[data-scan-start]')!.textContent).toBe('이 현장 지도 스캔하기');
     expect(s.querySelector('button.prim')!.textContent).toBe('내 로봇 보기');
     const rows = [...s.querySelectorAll('.g.kv2 > div')].map((d) => `${d.querySelector('span')!.textContent}=${d.textContent!.slice(d.querySelector('span')!.textContent!.length)}`);
-    expect(rows).toEqual(['현장=서버에 값 없음', '서버=아직 연결 전노트북 연결 뒤', '로봇=서버에 값 없음', '모드=서버에 값 없음', '배터리=71 %', '담당=이운영연결한 사람']);   // 시안 여섯 줄 · 담당 = confirm 답(나)
+    expect(rows).toEqual(['현장=서버에 값 없음', '서버=아직 연결 전로봇 연결 뒤', '로봇=서버에 값 없음', '모드=서버에 값 없음', '배터리=71 %', '담당=이운영연결한 사람']);   // 시안 여섯 줄 · 담당 = confirm 답(나)
     expect(s.querySelector('.lv-card, .btn, .fh-msg')).toBeNull();
     expect([...s.querySelectorAll(':scope > .g:not(.top)')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['done', 'robot']);
     expect(s.querySelector('[data-pair-card="done"] [data-pair-done]')).not.toBeNull();

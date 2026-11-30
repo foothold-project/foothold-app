@@ -84,17 +84,10 @@ const unfold = async (label: string) => {
 };
 /** 브라우저(앱 밖)는 고를 것이 «새 로봇 추가»뿐이라 «+ 로봇 연결하기» 한 번에 바로 새 로봇 추가 화면(RB-EASY-PAIR) */
 // 로봇 0대 폰은 시안 u13_4 화면의 «로봇 연결»(같은 data-robot-connect · 같은 길)
-// 폰 첫 단계 = 시안 u2_1 폰 QR(로봇 연결). 노트북 6자리 코드는 그 화면의 6 자리 칸(시안 .digits) · 다 채우면 옛 코드 단계로 넘어가 바로 확인(claim)
+// 폰 첫 단계 = 시안 u2_1 폰 QR(로봇 연결). 로봇이 말해 주는 6 자리는 그 화면의 6 자리 칸(시안 .digits) · 다 채우면 그 화면에서 바로 확인(claim)
 const pairCode = async (code: string) => { await click($('[data-robot-connect]')); setVal($<HTMLInputElement>('[data-pair-digits]')!, code); await flush(); };
-/** 옛 코드 단계(설치 파일 · QR 스캔 · 6자리 입력) 열기: 첫 화면 6 자리를 거절(404)시켜 그 단계로. 그 요청은 기록에서 뺀다 */
-const startPair = async () => {
-  const keep = routes['POST /pairing/claim'];
-  routes['POST /pairing/claim'] = err(404, 'PAIRING_NOT_FOUND', 'x');
-  await pairCode('000000');
-  if (keep) routes['POST /pairing/claim'] = keep; else delete routes['POST /pairing/claim'];
-  calls = calls.filter((c) => c.path !== '/pairing/claim');
-  expect(card('새 로봇 추가').dataset.pair).toBe('code');
-};
+// W113 후속(mai 23:07): 폰 QR 화면의 여섯 칸은 그 화면에서 claim 하고 옛 코드 단계(설치 파일 · QR 스캔 · 6자리 입력)로 넘기지 않는다.
+//  그래서 폰에서 옛 코드 단계를 열던 startPair 와 그 단계만 보던 시험(QR 스캔 · 지연 응답 둘 · QR 못 읽는 브라우저 · 폰 설치 안내)은 뺐다.
 
 describe('폰 운영 관리자 — 새 로봇 추가', () => {
   it('6자리 → claim → 바로 이름 단계(기체번호 작게, 확인 단계 없음) → 기본 이름 Go2-끝4자리 → confirm → 목록 다시 받기, 연결 키는 어디에도 없음', async () => {
@@ -132,27 +125,28 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect(box.innerHTML).not.toMatch(/agent_token|poll_secret/);
   });
 
-  it('오류 문구: 코드 404(만료·틀림·사용됨) · 429 서버 문장 · 다른 담당 409 · confirm 404 는 처음으로', async () => {
+  it('오류 문구(폰 여섯 칸): 404 = 칸 아래 「로봇이 말해 주는 새 코드로 다시 하세요.」 · 칸 비움 · 429 서버 문장 · 다른 담당 409 · confirm 404 는 QR 화면으로', async () => {
     let claim: Reply = err(404, 'PAIRING_NOT_FOUND', '연결 코드를 확인하거나 새로 발급하세요.'), confirm: Reply = err(409, 'ROBOT_ALREADY_PAIRED', '담당 운영에게 넘겨받기 또는 삭제를 요청하세요.');
     serve(signedIn(LEE, [], { 'POST /pairing/claim': () => claim, 'POST /pairing/p1/confirm': () => confirm }));
     await open('#/drive', true);
-    await startPair();
-    const go = async () => { setVal($<HTMLInputElement>('[data-pair-code]')!, '654321'); await submit($<HTMLInputElement>('[data-pair-code]')!.form!); };
-    const alert = () => $('[aria-label="새 로봇 추가"] [role="alert"]')!.textContent;
-    await go();
-    expect(alert()).toContain('10분이 지났거나, 이미 쓴 코드');
+    await pairCode('654321');
+    const why = () => $('[data-pair-digits-why]')!.textContent;
+    expect(why()).toBe('로봇이 말해 주는 새 코드로 다시 하세요.');
+    expect($<HTMLInputElement>('[data-pair-digits]')!.value).toBe('');
+    expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();   // 옛 카드로 넘기지 않음
+    expect($('[data-installer]')).toBeNull();
     claim = err(429, 'PAIRING_RATE_LIMIT', '연결 시도가 많습니다. 잠시 뒤 다시 시도하세요.');
-    await go();
-    expect(alert()).toBe('연결 시도가 많습니다. 잠시 뒤 다시 시도하세요.');
+    setVal($<HTMLInputElement>('[data-pair-digits]')!, '654321'); await flush();
+    expect(why()).toBe('연결 시도가 많습니다. 잠시 뒤 다시 시도하세요.');
     claim = { status: 200, body: { pairing_id: 'p1', robot_serial: SERIAL, expires_at: inMin(9) } };
-    await go();
+    setVal($<HTMLInputElement>('[data-pair-digits]')!, '654321'); await flush();
     await submit($('[aria-label="새 로봇 추가"] form')!);
+    const alert = () => $('[aria-label="새 로봇 추가"] [role="alert"]')!.textContent;
     expect(alert()).toContain('다른 운영 관리자가 담당');
     expect(alert()).toContain('넘겨받기 또는 삭제');
     confirm = err(404, 'PAIRING_NOT_FOUND', 'x');
     await submit($('[aria-label="새 로봇 추가"] form')!);
-    expect(card('새 로봇 추가').dataset.pair).toBe('code');
-    expect(alert()).toContain('새 코드로 다시');
+    expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();
   });
 
   it('재연결: confirm 이 내 기존 로봇 id 를 주면 «기존 로봇에 다시 연결 · 옛 연결 키 폐기» 안내', async () => {
@@ -167,74 +161,6 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect($('[data-pair-done] .sub')!.textContent).toContain('옛 연결 키는 폐기');
   });
 
-  it('QR 스캔: 내장 BarcodeDetector 가 foothold-pair:<6자리> 를 읽으면 그 코드로 claim 하고 카메라를 끈다. 다른 QR 은 무시', async () => {
-    const stop = vi.fn(), reads = [[{ rawValue: 'https://evil.example/' }], [{ rawValue: 'foothold-pair:987654' }]];
-    vi.stubGlobal('BarcodeDetector', class { detect = async () => reads.shift() ?? []; });
-    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } });
-    HTMLMediaElement.prototype.play = async () => {};
-    serve(signedIn(LEE, [], { 'POST /pairing/claim': { status: 200, body: { pairing_id: 'p3', robot_serial: SERIAL, expires_at: inMin(9) } } }));
-    await open('#/drive', true);
-    await startPair();
-    await click(btn('QR 스캔'));
-    expect($('video[aria-label="QR 카메라"]')).not.toBeNull();
-    await act(async () => { await new Promise((r) => setTimeout(r, 700)); });
-    await flush();
-    expect(sent('POST', '/pairing/claim').map((c) => c.body)).toEqual([{ code: '987654' }]);
-    expect(stop).toHaveBeenCalled();
-    expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    Reflect.deleteProperty(navigator, 'mediaDevices');
-  });
-
-  it('지연 응답(Codex 검토 91c168d): 코드 A 확인 중엔 입력·QR 잠금, 그래도 입력이 B 로 바뀌면 A 의 늦은 답은 버리고 B 로만 등록', async () => {
-    const replies: Record<string, (r: Reply) => void> = {};
-    serve(signedIn(LEE, [], {
-      'POST /pairing/claim': () => new Promise<Reply>((res) => { replies[(calls[calls.length - 1].body as { code: string }).code] = res; }),
-      'POST /pairing/pair-b/confirm': { status: 200, body: RA },
-    }));
-    await open('#/drive', true);
-    await startPair();
-    const input = () => $<HTMLInputElement>('[data-pair-code]')!;
-    setVal(input(), '111111');
-    await submit(input().form!);
-    expect(input().disabled).toBe(true);   // 확인 중 잠금
-    expect(btn('QR 스캔')!.disabled).toBe(true);
-    setVal(input(), '222222');   // 잠금을 넘어 바뀐 경우(방어)
-    replies['111111']({ status: 200, body: { pairing_id: 'pair-a', robot_serial: '9999-00001111', expires_at: inMin(9) } });
-    await flush();
-    expect(card('새 로봇 추가').dataset.pair).toBe('code');   // 옛 답으로 이름 단계에 가지 않음
-    expect(input().disabled).toBe(false);
-    await submit(input().form!);
-    replies['222222']({ status: 200, body: { pairing_id: 'pair-b', robot_serial: SERIAL, expires_at: inMin(9) } });
-    await flush();
-    expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    await submit($('[aria-label="새 로봇 추가"] form')!);
-    expect(calls.filter((c) => c.path.endsWith('/confirm')).map((c) => c.path)).toEqual(['/pairing/pair-b/confirm']);
-  });
-
-  it('지연 응답: 확인 중 화면을 닫았다 다시 열면 옛 답은 버림(새 화면은 코드 단계 그대로)', async () => {
-    let late: (r: Reply) => void = () => {};
-    serve(signedIn(LEE, [], { 'POST /pairing/claim': () => new Promise<Reply>((res) => { late = res; }) }));
-    await open('#/drive', true);
-    await startPair();
-    setVal($<HTMLInputElement>('[data-pair-code]')!, '111111');
-    await submit($<HTMLInputElement>('[data-pair-code]')!.form!);
-    await click(btn('닫기', card('새 로봇 추가')));
-    await startPair();
-    late({ status: 200, body: { pairing_id: 'pair-a', robot_serial: SERIAL, expires_at: inMin(9) } });
-    await flush();
-    expect(card('새 로봇 추가').dataset.pair).toBe('code');
-    expect($<HTMLInputElement>('[data-pair-code]')!.value).toBe('000000');   // 새 화면에서 넣은 코드 그대로(옛 답 111111 로 바뀌지 않음)
-  });
-
-  it('QR 읽기를 못 하는 브라우저 → 이유 + 6자리 입력은 그대로', async () => {
-    serve(signedIn(LEE, []));
-    await open('#/drive', true);
-    await startPair();
-    await click(btn('QR 스캔'));
-    expect($('[data-scan-why]')!.textContent).toContain('6자리 코드를 아래에');
-    expect($('[data-pair-code]')).not.toBeNull();
-  });
-
   it('총괄 폰: «새 로봇 추가» 있음(11/28 · 서버 #544 총괄도 붙임)', async () => {
     serve(signedIn(KIM, [RA]));
     await open('#/drive', true);
@@ -242,7 +168,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect($('[aria-label="로봇 연결"][data-pair]')).not.toBeNull();
   });
 
-  it('폰 브라우저(앱 밖)도 첫 단계 = 시안 u2_1: 폰이 연결 QR(foothold-offer)을 띄움 · 노트북 6 자리는 그 화면 6 자리 칸(시안 .digits) → 옛 코드 단계(설치 파일 · 6자리 입력)', async () => {
+  it('폰 브라우저(앱 밖)도 첫 단계 = 시안 u2_1: 폰이 연결 QR(foothold-offer)을 띄움 · 6 자리는 그 화면 6 자리 칸(시안 .digits) · 404 여도 그 화면 그대로(옛 코드 단계로 안 넘김)', async () => {
     serve(signedIn(LEE, [], {
       'POST /pairing/offer': { status: 200, body: { offer_id: 'o1', code: 'abcdefghijklmnopqrstuvwx', expires_at: inMin(5) } },
       'GET /pairing/offer/o1': { status: 200, body: { offer_id: 'o1', state: 'WAITING', expires_at: inMin(5), robot_serial: null, pairing_id: null, robot_id: null } },
@@ -255,12 +181,13 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     expect(s.textContent).toMatch(/\d:\d\d 후 만료 · 1 회용/);
     expect(sent('POST', '/pairing/offer')).toHaveLength(1);
     expect($('[data-installer]')).toBeNull();   // 첫 화면에 설치 파일 안내 없음
-    setVal($<HTMLInputElement>('[data-pair-digits]')!, '424242');   // 노트북 6 자리(시안 .digits) → 옛 코드 단계로 넘어가 확인(이 서버는 404)
+    setVal($<HTMLInputElement>('[data-pair-digits]')!, '424242');   // 로봇이 말해 준 6 자리(시안 .digits) → 그 화면에서 확인(이 서버는 404)
     await flush();
     expect(sent('POST', '/pairing/claim')[0].body).toEqual({ code: '424242' });
-    expect(card('새 로봇 추가').dataset.pair).toBe('code');
-    expect($('[data-installer]')).not.toBeNull();
-    expect($('[data-pair-code]')).not.toBeNull();
+    expect($('[aria-label="로봇 연결"][data-pair]')!.dataset.pair).toBe('waiting');
+    expect($('[data-pair-digits-why]')!.textContent).toBe('로봇이 말해 주는 새 코드로 다시 하세요.');
+    expect($('[data-installer]')).toBeNull();
+    expect($('[data-pair-code]')).toBeNull();
   });
 });
 
@@ -699,12 +626,4 @@ describe('새 로봇 추가 — 설치 파일 받기(RB-INSTALL-DL-WEB)', () => 
     expect(sent('GET', '/robot-installer/info')).toHaveLength(0);
   });
 
-  it('폰: 노트북 브라우저에서 받으라는 안내, 받기 링크는 작게', async () => {
-    ua(UBUNTU);
-    serve(signedIn(LEE, [], { 'GET /robot-installer/info': info(LINUX, WIN) }));
-    await open('#/drive', true);
-    await startPair();
-    expect($('[data-installer-phone]')!.textContent).toBe('노트북 브라우저에서 이 사이트에 로그인해 «+ 로봇 연결하기 → 새 로봇 추가» 에서 받으세요.');
-    expect($<HTMLAnchorElement>('[data-os="linux"] a')!.className).toBe('lbl');
-  });
 });

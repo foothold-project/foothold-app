@@ -57,3 +57,4 @@ to{transform:rotate(360deg)}
 .u2 .u2-sent-h{font-size:16px;font-weight:800}
 .u2 .u2-sent .u2-voice{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.14)}
 .u2 .u2-sent-wait{position:absolute;left:18px;right:18px;bottom:16px;display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:700}
+.u2 .u2-code-why{margin:6px 0 0;font-size:12px;font-weight:700;line-height:1.35;color:#ff9a8a}

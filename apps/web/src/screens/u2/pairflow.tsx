@@ -8,10 +8,8 @@ import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEve
 import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, notBuilt, type ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
-import { ADD_FAIL, NOT_FOUND as CLAIM_NOT_FOUND, pairFail } from '../../pairing';
-/** 6 자리 칸 실패(이 화면은 로봇이 코드를 말함 · 옛 카드의 「노트북 화면」 글을 쓰지 않음 · mai 22:40) */
-export const CODE_NOT_FOUND = '로봇이 말해 주는 새 코드로 다시 하세요.';   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌)
-const codeFail = (e: unknown) => { const t = pairFail(e); return t === CLAIM_NOT_FOUND ? CODE_NOT_FOUND : t; };
+import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
+export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB, qr } from '../phone-offer';
 import { KindIcon } from '../u4/kindicon';
 import { Pick } from '../u4/pick';

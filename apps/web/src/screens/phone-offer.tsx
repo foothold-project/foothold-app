@@ -1,7 +1,7 @@
 /** 폰 로봇 연결 첫 단계 = 시안 u2_1 · u14_1 · u2_4 · u2_5 (proto/screens/u2_1_scan.html · u14_1_qr_fail.html · u2_4_check_blocked.html · u2_5_net_blocked.html).
  *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div 는 button. 앱 머리줄은 이 화면에서 숨긴다(u2.app.css).
  *  받은 값만: QR = 서버 발급 코드(POST /pairing/offer · 비밀 없음), 남은 시간 = expires_at, 현장 Wi-Fi = 설정의 현장 네트워크(GET /org/settings networks · 비밀번호 없음).
- *  Wi-Fi 이름이 없으면 빈 칸 글, 신호 세기는 앱이 모르므로 쓰지 않는다. 6 자리 칸 = 로봇이 말해 주는 6 자리 넣기(옛 코드 단계로 넘김).
+ *  Wi-Fi 이름이 없으면 빈 칸 글, 신호 세기는 앱이 모르므로 쓰지 않는다. 6 자리 칸 = 로봇이 말해 주는 6 자리 넣기(여섯째에서 claim · 실패 글은 칸 아래).
  *  30 초 안내(u14_1) = 오른쪽 칸 자리를 바꾼다. 서버 무응답 10 초 = u2_4 꼴(폰은 연결 표시 · 서버 응답 없음), 폰 오프라인 = u2_5 꼴 */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { create } from 'qrcode';
@@ -49,18 +49,28 @@ function WifiField({ wifi }: { wifi: Wifi }) {
 }
 
 /** 시안 .digits · 로봇이 말해 주는 6 자리. 칸 위 투명 input 하나로 받는다(키보드 · 붙여넣기 · 자동 채움) */
-function Digits({ done }: { done: (code: string) => void }) {
-  const [v, setV] = useState('');
+/** 여섯째 자리가 차면 claim 한 번(W113 후속 · mai 23:07): 채운 여섯 칸을 그대로 둔 채 기다리고, 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸 초점. 옛 카드로 넘기지 않는다 */
+function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
+  const [v, setV] = useState(''), [busy, setBusy] = useState(false), [why, setWhy] = useState('');
+  const box = useRef<HTMLInputElement>(null);
+  const send = async (c: string) => {
+    setBusy(true); setWhy('');
+    const fail = await claim(c);
+    if (!fail) return;   // 성공 = 다음 단계로 바뀌어 이 칸은 사라짐
+    setBusy(false); setWhy(fail); setV('');
+    setTimeout(() => box.current?.focus(), 0);
+  };
   return <div style={{ position: 'relative' }}>
     <div className="lab" style={{ marginTop: 0 }} id="u2-digits-lab">{CODE_LAB}</div>
     <div className="digits" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ display: 'contents' }}>{i === 3 && <i />}<b className={i === v.length ? 'cur' : undefined}>{v[i] ?? ''}</b></span>)}</div>
-    <input className="u2-digits-in" aria-labelledby="u2-digits-lab" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} data-pair-digits
-      onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); if (c.length === 6) done(c); }} />
+    <input ref={box} className="u2-digits-in" aria-labelledby="u2-digits-lab" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} readOnly={busy} data-pair-digits
+      onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); if (c.length === 6) void send(c); }} />
+    {why && <p className="u2-code-why" role="alert" data-pair-digits-why>{why}</p>}
   </div>;
 }
 
 /** 시안 u2_1 오른쪽 칸(두 단계 · 폰 → 로봇 그림 · 6 자리) */
-function Howto({ wifi, waiting, legacy }: { wifi: Wifi; waiting: boolean; legacy: (code: string) => void }) {
+function Howto({ wifi, waiting, claim }: { wifi: Wifi; waiting: boolean; claim: (code: string) => Promise<string> }) {
   return <div className="g dk u2-howto" data-pair-steps-card style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
     <div className="stp"><i>1</i>현장 Wi-Fi 에 연결하기</div>
     <WifiField wifi={wifi} />
@@ -74,7 +84,7 @@ function Howto({ wifi, waiting, legacy }: { wifi: Wifi; waiting: boolean; legacy
       {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
     </div>
     <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
-    <div className="row" style={{ gap: '12px', marginTop: '4px', alignItems: 'flex-end' }}><Digits done={legacy} /></div>
+    <div className="row" style={{ gap: '12px', marginTop: '4px', alignItems: 'flex-end' }}><Digits claim={claim} /></div>
   </div>;
 }
 
@@ -110,8 +120,8 @@ function NetBlocked({ again, back }: { again: () => void; back: () => void }) {
   </section>;
 }
 
-export function PhonePairOffer({ close, legacy, ready, cancel }: {
-  close: () => void; legacy: (code?: string) => void; ready: (claim: PairingClaimed) => void; cancel?: AbortSignal;
+export function PhonePairOffer({ close, claim, ready, cancel }: {
+  close: () => void; claim: (code: string) => Promise<string>; ready: (claim: PairingClaimed) => void; cancel?: AbortSignal;
 }) {
   const light = useTheme()[1];
   const [generation, setGeneration] = useState(0);
@@ -224,7 +234,7 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
       {stage === 'failed' && <p className="u2-say" role="alert">{message || '이 QR의 연결이 끝났습니다.'}</p>}
       {(stage === 'expired' || stage === 'failed') && <button type="button" className="u2-again" onClick={retry}>새 QR 받기</button>}
     </div>
-    {waiting && elapsed ? <QrFail again={retry} wait={() => setElapsed(false)} /> : <Howto wifi={wifi} waiting={!!waiting} legacy={legacy} />}
+    {waiting && elapsed ? <QrFail again={retry} wait={() => setElapsed(false)} /> : <Howto wifi={wifi} waiting={!!waiting} claim={claim} />}
   </section>;
 }
 

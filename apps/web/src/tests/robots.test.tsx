@@ -857,7 +857,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).not.toContain('server SIM_SLOT_BUSY');
     why = 'PAIRING_REQUIRED';
     await click(s.querySelector('[data-u4-reconnect]'));
-    expect(s.textContent).toContain('노트북 화면의 연결 코드가 필요합니다');
+    expect(s.textContent).toContain('로봇이 말해 주는 연결 코드가 필요합니다');
     code = 204;
     expect(s.querySelector('[data-u4-cut]')!.getAttribute('aria-disabled')).toBeNull();
     await click(s.querySelector('[data-u4-cut]'));

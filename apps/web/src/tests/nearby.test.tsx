@@ -81,7 +81,7 @@ describe('폰 홈 «내 로봇» 카드', () => {
     await render([robot('r1', false)], true);
     act(() => btn('+ 로봇 연결하기')!.click());
     const t = $('[aria-label="로봇 연결하기"] .lbl')!.textContent!;
-    expect(t).toMatch(/^폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다\. 노트북의 6자리 코드로도 됩니다\./);
+    expect(t).toMatch(/^폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다\. 로봇이 말해 주는 6자리 코드로도 됩니다\./);
     expect(t).not.toContain('노트북 화면의 QR');
     expect(en(t)).toMatch(/^Show the QR on your phone to the robot's front camera/);
   });

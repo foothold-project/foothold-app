@@ -14,7 +14,7 @@ async function inPanel(check: (box: HTMLDivElement, ready: ReturnType<typeof vi.
   document.body.append(box);
   const root = createRoot(box);
   try {
-    await act(async () => root.render(<PhonePairOffer close={() => {}} legacy={() => {}} ready={ready} />));
+    await act(async () => root.render(<PhonePairOffer close={() => {}} claim={async () => ''} ready={ready} />));
     await check(box, ready);
   } finally {
     await act(async () => root.unmount());
