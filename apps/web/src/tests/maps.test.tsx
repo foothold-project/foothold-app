@@ -230,7 +230,7 @@ describe('지도 탭 — 장소 나무', () => {
     await click($('[data-to-chooser]')); await click($('[data-building="b1"]'));
     expect(card('미리 보기').querySelector('[data-prev-title]')!.textContent).toBe('본동 · 지하');   // 판 없는 층 = 빈 칸 부품 · 지도 열기 없음
     expect(card('미리 보기').querySelector('[data-empty="pick-floor"]')).not.toBeNull(); expect($('[data-open-map]')).toBeNull();
-    expect($('[data-floor-row="f4"] [data-th-art]')!.childElementCount).toBe(0); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = 빈 칸(W139 S1-2 · 지도처럼 보이는 그림 없음)
+    expect($('[data-floor-row="f4"] [data-th-art] img[data-empty-art]')).not.toBeNull(); expect($('[data-floor-row="f4"] .mx-thumb')).toBeNull();   // 썸네일 = 빈 상태 그림
     expect($('[data-building="b2"]')).toBeNull();                                         // 층 없는 건물은 열 지도가 없어 카드 없음(«장소 고치기»에서 층을 만듦)
     await click($('[data-building="b3"]')); await click($('[data-open-map]'));
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 작은 동 1층');
@@ -2296,7 +2296,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(ed.querySelector('[data-manage-floor="f1"] .th [data-thumb="v2"]')).toBeTruthy();
     expect(u7Css).toContain('.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}');
     const none = ed.querySelector('[data-manage-floor="f2"] .th')!;
-    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.childElementCount).toBe(0); expect(none.getAttribute('title')).toBe('지도 없음');   // 빈 칸(W139 S1-2)
+    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('img[data-empty-art]')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
     await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 그 줄 자리 입력(이름 · 층 번호)
     expect(ed.querySelector('[data-manage-floor="f2"] [data-inline-edit="f2"]')!.querySelectorAll('input')).toHaveLength(2);
     await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 그 줄 확인 뒤에만 지움
@@ -2550,12 +2550,11 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     await click($('[data-building="b9"]'));
     expect($('[data-floor-row="f9"]')).not.toBeNull();
   });
-  it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일은 빈 칸(W139 S1-2)', async () => {
+  it('지도 없음 그림 = u7_6 스캔 결(빗금 스캔 안 한 곳 · 출발점 · 걸은 길) · 층 칸 썸네일도 같은 그림', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-floor-row="f2"]'));
     expect(card('미리 보기').querySelector('[data-empty="pick-floor"] img.art[data-empty-art]')).not.toBeNull();   // W60: 빈 상태 그림(map_dark · map_light) 하나로 통일
-    expect($('[data-floor-row="f2"] [data-th-art]')).not.toBeNull();
-    expect($('[data-floor-row="f2"] [data-th-art] img, [data-floor-row="f2"] [data-th-art] svg')).toBeNull();   // 층 줄 썸네일은 빈 칸(W139 S1-2 · 큰 칸 그림은 그대로)
+    expect($('[data-floor-row="f2"] [data-th-art] img[data-empty-art]')).not.toBeNull();
   });
 });
 
