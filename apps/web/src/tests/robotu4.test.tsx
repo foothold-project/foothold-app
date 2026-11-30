@@ -188,16 +188,17 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['q', '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중']);
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
-    expect($$('.views .vsel span').map(text)).toEqual(['카메라', '라이다', '깊이']);   // 숫자 키 차례(팀장 05:24 D10) · 임무 전이라 「지도」 없음(W48 팀장 11:02 · 임무 중 넷은 아래 W48 시험)
+    expect($$('.views .vsel span').map(text)).toEqual(['카메라', '라이다', '깊이', '지도']);   // 숫자 키 차례 1~4 · 지도 맨 끝 · 임무 전 4 지도는 회색 잠금(W114 팀장 23:03 · 23:05 · 옛 D10 차례 · W48 숨김 · DESIGN-RULES 기준선보다 이 결정이 이김)
+    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBe('true');
     // 팀장 05:24 D7: 처음 열면 앞 카메라가 큰 칸, 지도는 작은 칸(폰 u1_2 와 같은 차례)
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
     expect($('.vsel [data-view].on')!.getAttribute('data-view')).toBe('rgb');
     expect(text($('.views .small .cl'))).toBe('라이다');   // 실기 · 임무 없음 = 작은 칸 라이다(팀장 23:07 · 임무 중 · 시뮬은 지도)
     expect($('.views .small [data-lidar-map]')).not.toBeNull();
     expect(text($('.views .vstop'))).toBe('정지Space');
-    expect($('.ctl .keys')!.textContent).toBe('방향키이동AD돌기Space정지134화면Shift1~4모드');   // W95 GUARD 5 「방향키」   // 팀장 05:24 D10 글 · 임무 전은 2 키(지도) 빠짐(W48 팀장 11:02)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
-    expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 3 라이다 · 4 깊이', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
-    expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '3', '4', 'Shift', '1', '4']);   // 임무 전(W48)
+    expect($('.ctl .keys')!.textContent).toBe('방향키이동AD돌기Space정지1~4화면Shift1~4모드');   // W95 GUARD 5 「방향키」   // 임무 전도 1~4(4 지도 잠금 · W114 팀장 23:05)   // 한 줄에 맞게 짧은 말 · 긴 뜻은 title(조정 20:07)
+    expect($$('.ctl .keys .khint > span').map((x) => x.title)).toEqual(['↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', '제자리 돌기', '정지', '보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도', 'Shift + 1 ~ 4 걷기 모드']);   // 짧은 글(팀장 05:24 D10) · 긴 뜻은 title
+    expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
     expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', '순정 확인 전']);
@@ -1126,15 +1127,15 @@ describe('화면 맞춤 scale 아래 조이스틱', () => {
   });
 });
 
-describe('1 · 2 · 3 · 4 키 = 메인 칸 지도 · 카메라 · 라이다 · 깊이', () => {
+describe('1 · 2 · 3 · 4 키 = 메인 칸 카메라 · 라이다 · 깊이 · 지도(W114 팀장 23:03 지도 맨 끝)', () => {
   it('수정 키 없을 때만 · Shift+1~4 는 모드 · 입력 칸에서는 무시 · 키 줄에 「1~4 화면」', () => {
     mount('u-park', RUN_ON); serve('r7');   // 임무 중(2 키 = 지도 · W48 팀장 11:02 · 임무 전은 W48 시험)
     const big = () => $('.vsel [data-view].on')!.getAttribute('data-view');
     expect(big()).toBe('rgb');   // 처음 = 앞 카메라 큰 칸(팀장 05:24 D7)
-    key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 지도(팀장 05:24 D10)
-    key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('lidar');
-    key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('depth');
-    key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('map');
+    key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');   // 1 카메라 · 2 라이다 · 3 깊이 · 4 지도(W114 · 옛 D10 「2 지도」 대신)
+    key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('lidar');
+    key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('depth');
+    key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('map');
     for (const m of ['shiftKey', 'ctrlKey', 'altKey', 'metaKey']) {
       act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', [m]: true, bubbles: true, cancelable: true })); });
       expect(big()).toBe('map');
@@ -1678,29 +1679,42 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
   const sub = () => $('[data-cam-inset]')!.getAttribute('data-u4-sub-view');
   const kinds: [string, Partial<Robot>][] = [['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]];
   for (const [name, p] of kinds) {
-    it(`${name} · 임무 전: 지도 단추 0 · 작은 칸 지도 0 · 2 키 아무것도 안 함 · 키 줄 「1 3 4」`, () => {
+    // W114(팀장 23:03 「지도를 맨 끝으로」 · 23:05 「그냥 단추도 다 똑같이 해 놔. gray 로 잠그면 되잖아」): 단추 넷 늘 같은 자리 · 임무 전 4 지도는 회색 잠금. 옛 차례 · W48 숨김 · DESIGN-RULES 기준선보다 이 결정이 이김
+    it(`${name} · 임무 전: 단추 넷 · 4 지도 회색 잠금 · 작은 칸 지도 0 · 1 카메라 · 2 라이다 · 3 깊이 · 4 아무것도 · 키 줄 「1~4」(W114)`, () => {
       mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...p } : r))); serve('r7');
-      expect(views()).toEqual(['rgb', 'lidar', 'depth']);
+      expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
+      const mapB = $('.views .vsel [data-view="map"]')!;
+      expect(mapB.getAttribute('aria-disabled')).toBe('true'); expect(mapB.textContent).toBe('지도');
+      act(() => { (mapB as HTMLElement).click(); }); expect(big()).toBe('rgb');
       expect(sub()).not.toBe('map'); expect($('[data-cam-inset] [data-u4-map], [data-cam-inset] [data-u4-nomap]')).toBeNull();
-      key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('rgb');
-      key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('lidar');
+      key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('lidar');
+      key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('depth');
+      key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('depth');   // 4 = 아무것도 안 함
+      key('keydown', 'Digit1'); key('keyup', 'Digit1'); expect(big()).toBe('rgb');
       expect(sub()).not.toBe('map');
-      expect(text($('.ctl .keys'))).toContain('134화면');
-      expect($('.ctl .keys')!.getAttribute('title')).not.toContain('지도');
+      expect(text($('.ctl .keys'))).toContain('1~4화면');
+      expect($('.ctl .keys')!.getAttribute('title')).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+      expect($('.ctl .keys [title="보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도"]')).not.toBeNull();
     });
     it(`${name} · 임무 중: 지금 그대로(지도 단추 · 작은 칸 지도 · 2 키)`, () => {
       mount('u-park', ON.map((r) => (r.id === 'r7' ? { ...r, ...p, run: RUN1 } : r))); serve('r7');
-      expect(views()).toEqual(['rgb', 'map', 'lidar', 'depth']);
+      expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);   // W114: 지도 맨 끝
       expect(sub()).toBe('map');
-      key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('map');
+      // W114 팀장 23:03 「지도를 맨 끝으로」: 단추 차례 · 숫자 고정 1 카메라 · 2 라이다 · 3 깊이 · 4 지도(옛 차례 · DESIGN-RULES 기준선보다 이 결정이 이김)
+      key('keydown', 'Digit2'); key('keyup', 'Digit2'); expect(big()).toBe('lidar');
+      key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(big()).toBe('depth');
+      key('keydown', 'Digit4'); key('keyup', 'Digit4'); expect(big()).toBe('map');
       expect(text($('.ctl .keys'))).toContain('1~4화면');
+      expect($('.ctl .keys [title="보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도"]')).not.toBeNull();
+      expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
     });
   }
-  it('지도 보기 중 임무가 끝나면(COMPLETED) 카메라로 · 지도 단추 사라짐', () => {
+  it('지도 보기 중 임무가 끝나면(COMPLETED) 카메라로 · 지도 단추는 자리 그대로 회색 잠금(W114)', () => {
     mount('u-park', RUN_ON); serve('r7');
     click($('[data-view="map"]')!); expect(big()).toBe('map');
     act(() => { push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as unknown as Partial<ScreenState>); });
-    expect(big()).toBe('rgb'); expect(views()).toEqual(['rgb', 'lidar', 'depth']);
+    expect(big()).toBe('rgb'); expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
+    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBe('true');
     expect($('[data-u4-big="rgb"]')).not.toBeNull();
   });
   it('beforeRun: 실시간 run 만 있어도(목록이 아직 안 따라옴) 임무 중 · 끝난 상태(COMPLETED · FAILED · CANCELED · ABORTED)는 임무 전', () => {

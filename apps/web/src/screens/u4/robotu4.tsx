@@ -533,18 +533,19 @@ export function Stick({ side, put, show, sim }: { side: 'L' | 'R'; put: (p: numb
 
 type Tab = 'drive' | 'check' | 'settings';
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
-/** 보기 고르개 차례 = 숫자 키(팀장 05:24 D10 확대 조종 글 「1 카메라 · 2 지도 · 3 라이다 · 4 깊이」) */
+/** 보기 고르개 차례 = 숫자 키(W114 팀장 23:03 「1 카메라 · 2 라이다 · 3 깊이 · 4 지도」 · 옛 D10 「2 지도」 를 대신함) */
 /** D11 조종권 단추 글(서버 lease_actions → 글). none 은 단추 없음 */
 const LEASE_LABEL: Partial<Record<LeaseAction, string>> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
-export const VIEWS: [View, string][] = [['rgb', '카메라'], ['map', '지도'], ['lidar', '라이다'], ['depth', '깊이']];
-/** 숫자 줄 물리 키(e.code) → 메인 칸 */
-export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' };
+/** 지도는 맨 끝(팀장 23:03 「지도를 맨 끝으로 해. 그럼 어디서나 1,2,3 으로 할 수 있잖아」 · W114). 이 결정이 옛 차례(카메라 · 지도 · 라이다 · 깊이 · DESIGN-RULES 기준선 그림 포함)보다 이김 */
+export const VIEWS: [View, string][] = [['rgb', '카메라'], ['lidar', '라이다'], ['depth', '깊이'], ['map', '지도']];
+/** 숫자 줄 물리 키(e.code) → 메인 칸 · 번호 고정(임무 전에는 4 지도 단추가 회색 잠금이라 4 = 아무것도 안 함) */
+export const VIEW_KEY: Record<string, View> = { Digit1: 'rgb', Digit2: 'lidar', Digit3: 'depth', Digit4: 'map' };
 /** 단축키 글(팀장 05:24 D10): [키, 뜻]. 키 글자는 빈칸으로 나눠 한 칸씩 kbd, 「1~4」 는 1 ~ 4, 화살표 넷은 한 글자씩. 확대 조종도 같은 틀 */
 /** 로봇 탭 · 조종 전체 화면 같은 글(팀장 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」 · GUARD 208d5a68 5 · W95). 방향키는 낱말 한 칸이라 한 줄에 듦 */
 export const KEY_HINT: [string, string][] = [['방향키', '이동'], ['A D', '돌기'], ['Space', '정지'], ['1~4', '화면'], ['Shift 1~4', '모드']];
 export const KEY_HINT_ZOOM: [string, string][] = KEY_HINT;
-/** 임무 전(지도 보기 없음 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」 · W48): 2 키는 아무것도 안 함 · 번호는 그대로(1 카메라 · 3 라이다 · 4 깊이) */
-export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT.map(([k, t]) => (t === '화면' ? ['1 3 4', t] : [k, t]));
+/** 임무 전(지도 보기 없음 · W48): 단추 넷은 늘 그 자리 · 4 지도는 회색 잠금이라 키 줄도 같은 「1~4」(W114 · 팀장 23:05 「그냥 단추도 다 똑같이 해 놔. gray 로 잠그면 되잖아」) */
+export const KEY_HINT_NOMAP: [string, string][] = KEY_HINT;
 export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_NOMAP;
 /** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
 export const KEY_SHOW_MS = 3000;
@@ -624,7 +625,7 @@ const kbds = (k: string) => k.split(' ').flatMap((w, i) => {
 });
 /** 짧은 글 뒤 긴 뜻(마우스를 올리면) · 「돌며 앞」 조합은 글에서 빠져 여기로 */
 const HINT_TITLE: Record<string, string> = { 이동: '↑ 앞 · ↓ 뒤 · ← → 옆걸음 · 앞과 A 또는 D 를 같이 누르면 앞으로 가며 돕니다', 돌기: '제자리 돌기', 회전: '제자리 돌기', 정지: '정지',
-  화면: '보기 칸 바꾸기 · 1 카메라 · 2 지도 · 3 라이다 · 4 깊이', '1 3 4 화면': '보기 칸 바꾸기 · 1 카메라 · 3 라이다 · 4 깊이', 모드: 'Shift + 1 ~ 4 걷기 모드', 카메라: '카메라 보기', 라이다: '라이다 보기', 깊이: '깊이 보기' };   // 확대 키 줄(KEY_HINT_ZOOM) 칸 제목 · 영어는 사전
+  화면: '보기 칸 바꾸기 · 1 카메라 · 2 라이다 · 3 깊이 · 4 지도', 모드: 'Shift + 1 ~ 4 걷기 모드', 카메라: '카메라 보기', 라이다: '라이다 보기', 깊이: '깊이 보기' };   // 확대 키 줄(KEY_HINT_ZOOM) 칸 제목 · 영어는 사전
 /** 영어판 한 칸 표지: 「지도」 는 사전에서 탭 이름(Maps)이라, 단축키 칸에서는 한 칸 뜻 Map 으로(lead 06:12) */
 const ONE_EN: Record<string, string> = { 지도: 'Map' };
 /** 한 칸 표지 · 보기 단추 글(단축키 칸 · 보기 고르개 · 작은 칸 이름): 영어판에서 「지도」 = Map */
@@ -1015,11 +1016,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     addEventListener('keydown', esc); return () => removeEventListener('keydown', esc);
   }, [zoom]);
   const zoomDbl = (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest?.('[role="button"], button, a, input, select')) return; flip(!zoom); };
-  // 1 · 2 · 3 · 4 = 메인 칸 지도 · 카메라 · 라이다 · 깊이(팀장 11-28 17:33). Shift+1~4 는 걷기 모드라 수정 키 없을 때만 · 글 입력칸이면 무시
+  // 숫자 = 보기 단추 차례(1 카메라 · 2 라이다 · 3 깊이 · 4 지도 · 고정 · W114). Shift+1~4 는 걷기 모드라 수정 키 없을 때만 · 글 입력칸이면 무시
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || field(e.target)) return;
-      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 임무 전 2 키 = 아무것도 안 함(W48 · 팀장 11:02)
+      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 임무 전 4 키(지도) = 아무것도 안 함(W48 · W114)
       e.preventDefault(); setView(v);
     };
     addEventListener('keydown', down); return () => removeEventListener('keydown', down);
@@ -1517,7 +1518,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
         : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
-      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.filter(([k]) => !(noMap && k === 'map')).map(([k, t]) => <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={0} aria-pressed={vw === k} onClick={() => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>)}</div>;
+      {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={vw === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
       <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : '지도'} />}{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} />}</span></div>

@@ -49,9 +49,10 @@ describe('D10 말하기 · 단축키', () => {
     expect(STICK_TITLE.L).toBe('왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)');
     expect(STICK_TITLE.R).toBe('오른쪽 손잡이 · 좌우 = 돌기(A D)');
   });
-  it('숫자 키는 글과 같게: 1 카메라 · 2 지도 · 3 라이다 · 4 깊이, 보기 고르개도 같은 차례', () => {
-    expect(VIEW_KEY).toEqual({ Digit1: 'rgb', Digit2: 'map', Digit3: 'lidar', Digit4: 'depth' });
-    expect(VIEWS.map(([k]) => k)).toEqual(['rgb', 'map', 'lidar', 'depth']);
+  // W114 팀장 23:03 「지도를 맨 끝으로 해. 그럼 어디서나 1,2,3 으로 할 수 있잖아」: 옛 D10 차례(2 지도) · DESIGN-RULES 기준선보다 이 결정이 이김
+  it('숫자 키는 글과 같게: 1 카메라 · 2 라이다 · 3 깊이 · 4 지도, 보기 고르개도 같은 차례', () => {
+    expect(VIEW_KEY).toEqual({ Digit1: 'rgb', Digit2: 'lidar', Digit3: 'depth', Digit4: 'map' });
+    expect(VIEWS.map(([k]) => k)).toEqual(['rgb', 'lidar', 'depth', 'map']);
   });
 });
 
