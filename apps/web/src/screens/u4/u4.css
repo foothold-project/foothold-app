@@ -22,6 +22,8 @@
 .u4 .hdr .ttl{display:inline-block;min-width:74px}
 .u4 .hdr .st:nth-of-type(2){min-width:200px}.u4 .hdr .st:nth-of-type(3){min-width:196px}.u4 .hdr .st:nth-of-type(3) small{margin-left:auto}.u4 .hdr .st:nth-of-type(4){min-width:130px}.u4 .hdr .st:nth-of-type(5){min-width:236px}.u4 .hdr .st:nth-of-type(6){min-width:200px}.u4 .hdr .st:nth-of-type(6) small{margin-left:auto}
 .u4 .st small{font-size:11.5px;font-weight:600;color:var(--mu2)}
+/* W124(mai 01:39): 값이 없는 칸 = 회색 「없음」 · 「모름」 하나(덧말 없음) · 머리 칸과 큰 보기 로봇 카드 같은 색 */
+.u4 .hdr .st[data-empty],.u4 .zcard .zc-rows .r[data-empty] b{color:var(--mu2)}
 .u4 .st.bad{border-color:rgba(255,77,79,.55)!important;color:#ff4d4f}
 .u4 .st.warn{border-color:rgba(242,183,5,.55)!important;color:#f2b705}   /* 관절 주의 60 °C(노랑 · 팀장 11/30 12:54) */
 .proto.light .u4 .st.warn{border-color:#D9A21F!important;color:#D9A21F}
@@ -152,6 +154,7 @@
    아래 판(조이스틱 · 동작 단추)은 흰 칸이라 동작 글자를 글자색으로 */
 /* 밝은 판 무대가 밝은 결이라 그 위 띠는 밝은 유리(light.pv.css 기본) 위 밝음 1 글자색. 시안 인라인 색(어두운 판 민트 · 흰 · 빨강)을 밝음 1 값으로 */
 .proto.light .u4 .stage3d [data-u4-walk],.proto.light .u4 .stage3d [data-u4-legend] .g.dk:first-child{color:#0E7F63!important}
+.u4 .stage3d [data-u4-walk="none"],.proto.light .u4 .stage3d [data-u4-walk="none"]{color:var(--mu2)!important}
 .proto.light .u4 .stage3d [data-u4-loc]{color:#1F2421!important}
 .proto.light .u4 .stage3d [data-u4-hot],.proto.light .u4 .stage3d [data-u4-legend] .g.dk:last-child{color:#B8361F!important}
 .proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}
