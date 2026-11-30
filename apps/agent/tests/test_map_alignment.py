@@ -161,3 +161,20 @@ def test_gated_session_routes_map_align_and_reports_ids():
     assert got == [f]
     pose = s._state()['pose']
     assert (pose['x'], pose['floor_id'], pose['map_version_id']) == (1., 'f', 'v')
+
+
+def test_odom_gap_then_restart_near_new_origin_drops_old_transform():
+    # Point-LIO stops for 3 s and restarts; its new origin is near the old one (0.3 m, 0.3 rad: under the
+    # jump limits). Samples are fresh again when pose() runs, so only observe's gap rule can end the anchor.
+    clock = NS(t=0.)
+    r = Relocalizer(lambda: clock.t)
+    assert r.align(frame(), (0., 0., 0., 0.)) is None
+    r.observe(0., 0., 0., 0.)
+    r.observe(.1, .05, 0., 0.)
+    for t, x, y, yaw in ((3.1, .3, 0., .3), (3.2, .35, 0., .3), (3.3, .4, 0., .3)):
+        clock.t = t
+        r.observe(t, x, y, yaw)
+        got = r.pose((t, x, y, yaw))
+        assert (got['floor_id'], got['map_version_id']) == (None, None), got
+        assert (got['x'], got['y'], got['yaw']) == (x, y, yaw)  # odom frame, not the old map transform
+    assert r.active is None and r.cleared == 'ODOM_STALE'

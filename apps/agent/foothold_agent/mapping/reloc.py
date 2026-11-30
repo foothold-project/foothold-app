@@ -22,6 +22,14 @@ STALE_CLEAR_SECONDS = 2.  # odom gap that ends the frame continuity
 JUMP_BASE_M, JUMP_SPEED_MPS = .5, 2.
 JUMP_BASE_RAD, JUMP_RATE_RADPS = .5, 3.
 LIMIT_M = 10000.
+# Scan refinement may move the operator-picked transform by at most this much in total (measured at the
+# robot's current odom position). Each 3 s step is bounded by the search window (0.3 m, 3 deg); without a
+# total cap a run of slightly wrong matches in a repetitive corridor could walk the pose away. Past the cap
+# the transform stays where it is for this alignment and confidence reports DRIFT_CONFIDENCE (below
+# MIN_CONFIDENCE) until the operator places the robot again.
+DRIFT_MAX_M = 1.
+DRIFT_MAX_RAD = math.radians(10)
+DRIFT_CONFIDENCE = 0.
 
 
 def wrap(angle):
@@ -57,14 +65,25 @@ def _number(value, limit):
 class Alignment:
     """Immutable once published: a refinement replaces the object, so a result computed for an
     older snapshot is detected by identity (Relocalizer.correct)."""
-    __slots__ = ('alignment_id', 'floor_id', 'map_version_id', 'transform', 'confidence', 'raster')
+    __slots__ = ('alignment_id', 'floor_id', 'map_version_id', 'transform', 'confidence', 'raster', 'picked', 'capped')
 
-    def __init__(self, alignment_id, floor_id, map_version_id, transform, confidence=None, raster=None):
+    def __init__(self, alignment_id, floor_id, map_version_id, transform, confidence=None, raster=None,
+                 picked=None, capped=False):
         self.alignment_id, self.floor_id, self.map_version_id = alignment_id, floor_id, map_version_id
         self.transform, self.confidence, self.raster = transform, confidence, raster
+        self.picked = transform if picked is None else picked  # operator-picked transform (drift cap)
+        self.capped = capped
 
-    def replaced(self, transform, confidence):
-        return Alignment(self.alignment_id, self.floor_id, self.map_version_id, transform, confidence, self.raster)
+    def replaced(self, transform, confidence, capped=False):
+        return Alignment(self.alignment_id, self.floor_id, self.map_version_id, transform, confidence, self.raster,
+                         self.picked, self.capped or capped)
+
+
+def drift(picked, transform, x, y):
+    """(metres, radians) between two odom->map transforms at odom point (x, y)."""
+    ax, ay, _ = apply(picked, x, y, 0.)
+    bx, by, _ = apply(transform, x, y, 0.)
+    return math.hypot(bx - ax, by - ay), abs(wrap(transform[0] - picked[0]))
 
 
 def parse(body):
@@ -140,12 +159,19 @@ class Relocalizer:
     def correct(self, snapshot, transform, confidence):
         """Scan refinement result for `snapshot` (the Alignment it was computed from). Applied only when
         that alignment is still the active one and confidence >= MIN_CONFIDENCE; otherwise the transform
-        stays and, for the same alignment, the measured confidence is reported. True when applied."""
+        stays and, for the same alignment, the measured confidence is reported. True when applied.
+        A confident result farther than DRIFT_MAX_M / DRIFT_MAX_RAD from the picked transform, and any result
+        after one, is not applied and reports DRIFT_CONFIDENCE."""
         from .reloc_scan import MIN_CONFIDENCE
         with self.lock:
             if self.active is not snapshot:
                 return False
             ok = confidence >= MIN_CONFIDENCE
+            at = self.last[1:3] if self.last is not None else (0., 0.)
+            metres, radians = drift(snapshot.picked, transform, *at)
+            if snapshot.capped or (ok and (metres > DRIFT_MAX_M or radians > DRIFT_MAX_RAD)):
+                self.active = snapshot.replaced(snapshot.transform, DRIFT_CONFIDENCE, capped=True)
+                return False
             self.active = snapshot.replaced(transform if ok else snapshot.transform, confidence)
             return ok
 

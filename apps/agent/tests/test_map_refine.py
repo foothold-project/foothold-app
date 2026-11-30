@@ -1,5 +1,6 @@
 """재위치 추정 2 단계: Point-LIO 점군을 승인 지도 판 점유 격자에 대 보아 손으로 찍은 변환을 다듬는다 (합성 격자 · 알려진 어긋남)."""
 import hashlib
+from concurrent.futures import wait
 import math
 import struct
 import zlib
@@ -155,3 +156,114 @@ def test_onboard_fetches_raster_and_refines_live_pose(tmp_path):
         assert math.hypot(got['x'] - 3., got['y'] - 3.) <= 2 * RES and abs(got['yaw']) <= math.radians(.5) + 1e-9
     finally:
         close_runtime(rt)
+
+
+def aligned_runtime(tmp_path, raster, data, version=None):
+    """Onboard runtime aligned (odom (0, 0) = map (3, 3)) with a raster meta naming sha256(data)."""
+    rt, clock, _, _ = always_on_runtime(tmp_path)
+    f = frame(x=3., y=3., yaw=0., version=version)
+    f['alignment']['raster'] = dict(image_sha256=hashlib.sha256(data).hexdigest(), resolution=RES,
+                                    origin_x=raster.origin_x, origin_y=raster.origin_y, origin_yaw=0.,
+                                    width=raster.width, height=raster.height)
+    rt.receive(FRONTEND, turned(1, 0., 0., 0.))
+    rt.step()
+    assert rt.align(f) is None
+    return rt, clock, f
+
+
+def walk(rt, clock, points, times, seq=2):
+    for i, t in enumerate(times):
+        clock.t = t
+        rt.receive(FRONTEND, turned(seq + i, 0., 0., 0.))
+        rt.receive(CLOUD, cloud(points, stamp=seq + i))
+        rt.step()
+        if rt.reloc_future is not None:
+            wait([rt.reloc_future], 5)  # a refused PNG raises in the future; the runtime logs and retries later
+
+
+def wall_points(raster, pivot=(3., 3.)):
+    pivot = np.array(pivot)
+    return [(float(x), float(y), .5) for x, y in occupied_points(raster, pivot) - pivot]
+
+
+def test_png_with_other_sha_is_rejected(tmp_path):
+    raster = room()
+    good = png(raster.pixels)
+    other = png(room(origin=(0., 0.)).pixels[::-1].copy())  # a valid map PNG, but not the announced one
+    assert hashlib.sha256(other).hexdigest() != hashlib.sha256(good).hexdigest()
+    rt, clock, f = aligned_runtime(tmp_path, raster, good)
+    rt.reloc_fetch = lambda url: other
+    try:
+        meta = rt.reloc.active.raster
+        try:
+            rt.load_raster(f['alignment']['map_version_id'], meta)
+            raise AssertionError('mismatched PNG accepted')
+        except ValueError as error:
+            assert str(error) == 'MAP_VERSION_MISMATCH'
+        walk(rt, clock, wall_points(raster), [i / 2 for i in range(1, 9)])  # 4 s: past one refine period
+        assert rt.reloc_raster is None
+        got = rt.live_pose()
+        assert got['confidence'] is None and (got['x'], got['y']) == (3., 3.)
+    finally:
+        close_runtime(rt)
+
+
+def test_raster_of_a_previous_alignment_version_is_not_used(tmp_path):
+    raster = room()
+    data = png(raster.pixels)
+    rt, clock, _ = aligned_runtime(tmp_path, raster, data)
+    fetched = []
+    rt.reloc_fetch = lambda url: fetched.append(url) or data
+    try:
+        walk(rt, clock, wall_points(raster), (.1, .2, .3))
+        assert rt.reloc_raster is not None and rt.live_pose()['confidence'] is not None  # version 1 refined
+        # The operator places the robot again on a newer version whose PNG cannot be fetched yet.
+        newer = frame(x=3., y=3., yaw=0.)
+        newer['alignment']['raster'] = dict(rt.reloc.active.raster, image_sha256='ab' * 32)
+        clock.t = .4
+        rt.receive(FRONTEND, turned(10, 0., 0., 0.))
+        rt.step()
+        assert rt.align(newer) is None
+        rt.reloc_fetch = lambda url: fetched.append(url) or data  # sha is not 'ab'*32: never loads
+        walk(rt, clock, wall_points(raster), [.4 + i / 2 for i in range(1, 9)], seq=11)  # past REFINE_SECONDS
+        assert any(url.endswith(newer['alignment']['map_version_id']) for url in fetched)
+        got = rt.live_pose()
+        assert got['map_version_id'] == newer['alignment']['map_version_id']
+        assert got['confidence'] is None, got  # the version 1 grid never refines the version 2 alignment
+    finally:
+        close_runtime(rt)
+
+
+def test_refinement_stops_at_cumulative_drift_cap():
+    from foothold_agent.mapping.reloc import DRIFT_MAX_M, DRIFT_MAX_RAD, DRIFT_CONFIDENCE
+    assert DRIFT_CONFIDENCE < MIN_CONFIDENCE
+    clock = NS(t=0.)
+    r = Relocalizer(lambda: clock.t)
+    r.align(frame(x=0., y=0., yaw=0.), (0., 0., 0., 0.))
+    r.observe(0., 0., 0., 0.)
+    picked = r.active.transform
+    # Each step is inside the 0.3 m search window, but the steps add up past the cap.
+    step = .25
+    moved = 0.
+    while moved + step <= DRIFT_MAX_M + 1e-9:
+        moved += step
+        assert r.correct(r.active, (0., moved, 0.), .9) is True
+    assert abs(r.pose((0., 0., 0., 0.))['x'] - moved) < 1e-9
+    held = r.active.transform
+    # A low-confidence result past the cap is simply not applied (it does not end refinement).
+    assert r.correct(r.active, (0., moved + step, 0.), .3) is False
+    assert r.active.transform == held and not r.active.capped and r.pose((0., 0., 0., 0.))['confidence'] == .3
+    assert r.correct(r.active, (0., moved + step, 0.), .9) is False
+    got = r.pose((0., 0., 0., 0.))
+    assert r.active.transform == held and got['confidence'] == DRIFT_CONFIDENCE
+    # Once past the cap it stays put, even when a later result is back inside (no creeping at the edge).
+    assert r.correct(r.active, (0., moved - step, 0.), .95) is False
+    assert r.active.transform == held and r.pose((0., 0., 0., 0.))['confidence'] == DRIFT_CONFIDENCE
+    # Yaw counts too, measured at the robot's current odom position.
+    r.align(frame(x=0., y=0., yaw=0.), (0., 0., 0., 0.))
+    assert r.correct(r.active, (DRIFT_MAX_RAD * .9, 0., 0.), .9) is True
+    assert r.correct(r.active, (DRIFT_MAX_RAD * 1.1, 0., 0.), .9) is False
+    assert r.pose((0., 0., 0., 0.))['confidence'] == DRIFT_CONFIDENCE
+    # A new placement resets the cap.
+    r.align(frame(x=0., y=0., yaw=0.), (0., 0., 0., 0.))
+    assert r.active.transform == picked and r.correct(r.active, (0., .2, 0.), .9) is True
