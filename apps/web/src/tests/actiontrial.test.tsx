@@ -178,8 +178,8 @@ it('W116 PREPARING · ALREADY_LYING · LATCHED · RUNNER_IGNORED_STOPPED 글 · 
 
 it('W123 새 섬 글 영어(정지 잠금 하나 · 목표점 판 1.3 · 로봇 끊김 · Point-LIO 재시작)', () => {
   expect(ACT_LATCHED).toBe('정지 잠금 · 조종 시작으로 풀기');
-  expect(Object.fromEntries(['정지 잠금 · 조종 시작으로 풀기', '길 없음', '다른 지도', '위치 모름', '조종권 바뀜', '목표 값 이상 · 멈춤', '로봇 연결 끊김 · 다시 연결 중', '위치 추정 재시작 중 · 녹화는 계속'].map((k) => [k, en(k)]))).toEqual({
+  expect(Object.fromEntries(['정지 잠금 · 조종 시작으로 풀기', '길 없음', '다른 지도', '위치 모름', '조종권 바뀜', '목표 값 이상 · 멈춤', '로봇 연결 끊김 · 다시 연결 중', '실시간 보기 멈춤 · 원본 녹화는 계속'].map((k) => [k, en(k)]))).toEqual({
     '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '길 없음': 'No path', '다른 지도': 'Other map', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed',
-    '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '위치 추정 재시작 중 · 녹화는 계속': 'Localization restarting · recording continues',
+    '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '실시간 보기 멈춤 · 원본 녹화는 계속': 'Live view paused · raw recording continues',
   });
 });

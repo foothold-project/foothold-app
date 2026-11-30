@@ -1602,9 +1602,9 @@ export const EN: Record<string, string> = {
   '새 목표점으로 바꿨습니다': 'Switched to the new goal', '목표점을 지웠습니다': 'Goal cleared', '막혀서 멈췄습니다': 'Stopped: blocked',
   '나아가지 못해 멈췄습니다': 'Stopped: not making progress', '접근 금지 구역 앞에서 멈췄습니다': 'Stopped in front of a no-go zone',
   // W123 목표점 판 1.3 섬 한 줄 · 로봇 끊김 한 줄 · Point-LIO 재시작(app-lx 01:27 · 01:34 · 01:41 · mai 01:30 · 01:35)
-  '조종 시작으로 풀기': 'Start driving to release', '목표 값 이상': 'Bad goal output', '위치 추정 재시작 중': 'Localization restarting', '녹화는 계속': 'Recording continues',
+  '조종 시작으로 풀기': 'Start driving to release', '목표 값 이상': 'Bad goal output', '실시간 보기 멈춤': 'Live view paused', '원본 녹화는 계속': 'Raw recording continues',
   '길 없음': 'No path', '위치 모름': 'Position unknown', '조종권 바뀜': 'Control changed', '목표 값 이상 · 멈춤': 'Bad goal output · stopped', '연결 끊김 · 목표 멈춤': 'Link lost · goal stopped', '목표 멈춤': 'Goal stopped',
-  '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '위치 추정 재시작 중 · 녹화는 계속': 'Localization restarting · recording continues',
+  '로봇 연결 끊김 · 다시 연결 중': 'Robot disconnected · reconnecting', '실시간 보기 멈춤 · 원본 녹화는 계속': 'Live view paused · raw recording continues',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;

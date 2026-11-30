@@ -31,7 +31,7 @@ export const makers = (u: User, robots: Robot[]) => (u.role === 'OPERATOR' || u.
 
 /** 스캔 중 Point-LIO 재시작(app-lx 01:34 · 글 mai 01:30): 에이전트 slam.update error_code POINTLIO_RESTARTING(status · phase UNKNOWN · MAPPING_INPUT_WAITING 과 같은 꼴).
  *  reason 글이 아니라 code 로 고르고, 한 번 받으면 그 스캔이 끝날 때까지(useLioRestart) 이 한 줄 */
-export const LIO_RESTART = '위치 추정 재시작 중 · 녹화는 계속';
+export const LIO_RESTART = '실시간 보기 멈춤 · 원본 녹화는 계속';
 export const SCAN_CODE_LINE: Record<string, string> = { POINTLIO_RESTARTING: LIO_RESTART };
 const SCAN_ENDED = new Set(['SAVED', 'RECEIVED_ONLY', 'FAILED', 'CANCELLED']);
 /** 이 스캔(session_id)에서 POINTLIO_RESTARTING 을 받았으면 그 스캔이 끝날 때까지(저장 · 취소 · 실패 · 다른 세션) 참 */

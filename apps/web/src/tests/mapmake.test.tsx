@@ -694,11 +694,11 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
 
   // W123(app-lx 01:34 · 글 mai 01:30): 에이전트 slam.update error_code POINTLIO_RESTARTING(status · phase UNKNOWN) = reason 글이 아니라 code 로 한 줄 · 그 스캔이 끝날 때까지
-  it('[W123] Point-LIO 재시작: 「위치 추정 재시작 중 · 녹화는 계속」 한 줄(reason 글 안 씀 · 빨간 「unknown」 줄 없음) · code 가 빠져도 그 스캔 동안 남음 · 새 스캔이면 없음', async () => {
+  it('[W123] Point-LIO 재시작: 「실시간 보기 멈춤 · 원본 녹화는 계속」 한 줄(reason 글 안 씀 · 빨간 「unknown」 줄 없음) · code 가 빠져도 그 스캔 동안 남음 · 새 스캔이면 없음', async () => {
     let now: MappingProgress = prog('UNKNOWN', { error_code: 'POINTLIO_RESTARTING', reason: '에이전트가 보낸 다른 글', phase: 'UNKNOWN', ...src() });
     serve(signedIn(LEE, true, () => now)); await open(); await live(true); await openMake();
     expect(failText(now)).toBe(LIO_RESTART);
-    expect($('[data-lio-restart]')!.textContent).toBe('위치 추정 재시작 중 · 녹화는 계속');
+    expect($('[data-lio-restart]')!.textContent).toBe('실시간 보기 멈춤 · 원본 녹화는 계속');
     expect(dlg().textContent).not.toContain('에이전트가 보낸 다른 글');
     expect($('[data-note="unknown"]')).toBeNull();
     expect(dlg().textContent!.split(LIO_RESTART).length - 1).toBe(1);   // 한 곳
