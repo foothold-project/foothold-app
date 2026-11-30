@@ -204,6 +204,9 @@ class Go2Sink:
         self._runner_release_until = None
         self._runner_relatched = False   # 실행기 쪽 잠김을 보고 다시 잠갔다 (화면 사유 · F1 ①)
         self._session_latch_due = False   # 이쪽만 잠금: 세션 (core.latch) 에도 올려야 함 (Codex r6 P2)
+        # 넘김 정지 (조종권만 놓음: 넘김 · 권한 확인 늦음 · 화면 닫힘) 로 잠근 출력 (app-lx 12/01 02:25). 조용히 창의
+        # 정지 출력은 지금처럼 내되, 피드백의 stop_requested 로 세션을 잠그지 않고 새 lease 가 오면 「조종 시작」 없이 푼다.
+        self._handover_hold = False
         self.actions = Actions(self)
         from .gait import Gait
         self.gait = Gait(self)   # 걷기 모드 (gait.py) · 결과는 gait_result
@@ -219,9 +222,20 @@ class Go2Sink:
             self._app_control = active
             if active != previous:
                 self._release_until = None
+                if active and previous is False and self._handover_hold and not self._operator_stop:
+                    # 넘김 정지 뒤 새 조종권자: 잠금 풀기 없이 연다. 다음 움직임은 새 손 뗌 (0) 뒤에만.
+                    self.latched = False
+                    self._neutral_required = True
+                self._handover_hold = False
                 if not active and previous is True:
                     self._cancel_runner_gait()
+                    # 세션이 연결된 채 잠기지 않고 조종권만 놓았으면 넘김이다 (팀장 규칙: 잠금은 사람 STOP 과 빼앗김만).
+                    # 사람 STOP · 빼앗김 (세션 잠금) · 실행기 걸음 끊기 (_operator_stop) · 링크 끊김은 지금처럼 잠금.
+                    handover = (not self.latched and session.connected and not session.link_lost
+                                and not session.reconnect_required and not session.core.latch
+                                and not session.operator_stop and not self._operator_stop)
                     self._hold()
+                    self._handover_hold = handover
                     self._release_until = self.now()+QUIET_STOP_MAX_S
                     self._release_sent.clear()
                     self._release_last.clear()
@@ -563,7 +577,8 @@ class Go2Sink:
 
     def feedback_context(self):
         with self._lock:
-            return self.generation, self.latched
+            # 넘김 정지는 세션 잠금 (stop_requested) 으로 올리지 않는다
+            return self.generation, self.latched and not self._handover_hold
 
     def _stall(self, emit):
         if not self.latched:
@@ -622,6 +637,7 @@ class Go2Sink:
         self.latched = True
         if repeated:
             return
+        self._handover_hold = False   # 새 잠금 사유 (고장 · STOP) 는 넘김 정지가 아니다
         self._hold_reason = reason
         self.generation += 1
         self._confirmed_generation = None
@@ -706,6 +722,7 @@ class Go2Sink:
                         # (Codex r3 P1 #1). START 중이면 _runner_output 의 _runner_stopping 길이 같은 창을 연다.
                         self._runner_release_until = self.now() + RUNNER_RELEASE_S
                     self.latched = False
+                    self._handover_hold = False
                     self._posture_stop_only = False
                     self._neutral_required = True
                 return

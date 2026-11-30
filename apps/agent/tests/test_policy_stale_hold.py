@@ -137,6 +137,60 @@ def test_go2_lease_taken_away_still_latches():
     assert sink.latched and session.core.latch
 
 
+# 장면 (팀장 규칙 · app-lx 12/01 02:25): 실기 Go2 직접 조종 길도 lease null · stop 의 이름으로 가른다.
+# 넘김 · 늦음 · 화면 닫힘은 0 · 서기 (sink · core 모두 잠금 없음), 새 lease 면 unlock 없이 손 뗌 뒤 움직인다.
+# 빼앗김 · 사람 STOP 은 잠근다.
+
+GO2_STANDS = ['lease_release', 'lease_transfer', 'screen_policy_stale', 'agent_policy_stale', 'screen_auth_revoked']
+
+
+@pytest.mark.parametrize('cause', GO2_STANDS)
+def test_go2_lease_null_handover_stands_and_new_lease_drives_without_unlock(cause):
+    now, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    frame('lease', lease_id=None, holder_type=None, cause=cause)
+    frame('stop', by_user_id=None, stop_ref=1, cause=cause)
+    for _ in range(3):   # 시간이 흘러도 (피드백 · 감시 틱) 잠그지 않는다. 감시 틱은 넘김 정지 (StopMove) 를 낼 수 있다
+        now.value += .05
+        measured()
+        sink.drain()
+        sink.check_watchdog()
+    assert normal.calls[-1] in (('Move', (0., 0., 0.)), ('StopMove', ()))   # 0 · 서 있음
+    # 조용히 창 동안 sink 는 정지 출력을 쥐고 있지만 (내부 latched) 잠금으로 올리지 않는다: 세션 잠금 없음 ·
+    # 피드백 stop_requested 없음. 새 lease 에서 풀린다 (아래).
+    assert sink.feedback_context()[1] is False and not sink._operator_stop, cause
+    assert not session.core.latch and not session.operator_stop, cause
+    frame('lease', lease_id='lease-b', holder_type='USER')
+    now.value += .05
+    measured()
+    frame('cmd', lease_id='lease-b', seq=0, axes=[0., 0., 0.])
+    frame('cmd', lease_id='lease-b', seq=1, axes=[1.5, 0., 0.])
+    now.value += .05
+    measured()
+    sink.drain()
+    assert normal.calls[-1][0] == 'Move' and normal.calls[-1][1][0] > 0, normal.calls[-3:]
+    assert not sink.latched and not session.core.latch
+
+
+@pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked', 'user_stop'])
+def test_go2_lease_null_taken_or_persons_stop_latches(cause):
+    now, sink, normal, emergency, session, client, measured, frame = go2_moving()
+    frame('lease', lease_id=None, holder_type=None, cause=cause)
+    frame('stop', by_user_id='u' if cause == 'user_stop' else None, stop_ref=1, cause=cause)
+    now.value += .05
+    measured()
+    sink.drain()
+    assert sink.latched and session.core.latch
+    before = len(normal.calls)
+    frame('lease', lease_id='lease-b', holder_type='USER')
+    frame('cmd', lease_id='lease-b', seq=0, axes=[0., 0., 0.])
+    frame('cmd', lease_id='lease-b', seq=1, axes=[1.5, 0., 0.])
+    now.value += .05
+    measured()
+    sink.drain()
+    assert all(args in ((), (0., 0., 0.)) for method, args in normal.calls[before:])   # unlock 전에는 0
+    assert sink.latched and session.core.latch
+
+
 # 시뮬 (Observer · Hub, 서버 길 조종)
 
 @pytest.fixture
