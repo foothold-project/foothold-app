@@ -125,12 +125,23 @@ export interface AgentMapAlignment {
 }
 
 export interface AgentMapAlignmentPose {
+  raster?: AgentMapRaster | null;
   alignment_id: string;
   floor_id: string;
   map_version_id: string;
   x: number;
   y: number;
   yaw: number;
+}
+
+export interface AgentMapRaster {
+  image_sha256: string;
+  resolution: number;
+  origin_x: number;
+  origin_y: number;
+  origin_yaw: number;
+  width: number;
+  height: number;
 }
 
 export interface AgentMappingCommand {

@@ -143,3 +143,28 @@ def test_agent_gets_anchor_replay_clear_and_location_keeps_matching_ids(world, s
     with agent_ws(http, mine) as ag:
         ag.send_json(hello())
         assert receive(ag, 'map.align') == {'t': 'map.align', 'anchor': False, 'alignment': None}
+
+
+def test_anchor_carries_raster_identity_and_agent_reads_only_the_aligned_image(world, seeded):
+    import hashlib
+    http, floor, version, _ = world
+    mine, theirs = seeded['robots']['mine'], seeded['robots']['theirs']
+    one = auth(http, 'one')
+    agent = {'authorization': 'Bearer fake-test-' + str(mine)}
+    url = f'{P}/agent/map-alignment/image?map_version_id={version}'
+    assert http.get(url, headers=agent).status_code == 403  # nothing aligned yet
+    meta = http.get(f'{P}/map-versions/{version}', headers=one).json()
+    with agent_ws(http, mine) as ag:
+        ag.send_json(hello())
+        receive(ag, 'ping')
+        http.put(f'{P}/robots/{mine}/map-alignment', headers=one, json=body(floor, version))
+        raster = receive(ag, 'map.align')['alignment']['raster']
+    assert raster == {'image_sha256': meta['image_sha256'], 'resolution': meta['resolution'],
+                      'origin_x': meta['origin'][0], 'origin_y': meta['origin'][1], 'origin_yaw': meta['origin'][2],
+                      'width': meta['width'], 'height': meta['height']}
+    image = http.get(url, headers=agent)
+    assert image.status_code == 200 and hashlib.sha256(image.content).hexdigest() == meta['image_sha256']
+    assert http.get(f'{P}/agent/map-alignment/image?map_version_id={uuid4()}', headers=agent).status_code == 403
+    other = {'authorization': 'Bearer fake-test-' + str(theirs)}
+    assert http.get(url, headers=other).status_code == 403  # another robot's alignment is not its grant
+    assert http.get(url).status_code in (401, 403)

@@ -2,7 +2,7 @@
 작성: Claude 세션 (오흥재 지시, app-lx 하위 작업자) · 2026-11-30
 근거: lead 12:32 결정 「로봇 위치를 등록 지도에 맞추는 재위치 추정을 오늘 만든다」 · 정본 apps/contracts/models.py (MapAlignmentSet · MapAlignment · AgentMapAlignment)
 요지: 「지도 위치 맞추기」 화면이 부를 HTTP 경로 셋, 결과 확인 방법, 오류 코드. 웹은 이 메모만 보고 만들 수 있게 적는다
-상태: 서버 · 에이전트 구현과 시험 통과 (가지 local/reloc-1130). 실기 Jetson · 8830 미반영 · 미검증
+상태: 1 단계 (손으로 찍기) · 2 단계 (점군 다듬기 · confidence) 서버 · 에이전트 구현과 합성 시험 통과 (가지 local/reloc-1130). 실기 Jetson · 8830 미반영 · 미검증
 
 # 지도 위치 맞추기 (재위치 추정) 웹 계약
 
@@ -65,7 +65,13 @@
   (0.5 m + 2 m/s × 간격, 또는 0.5 rad + 3 rad/s × 간격 넘게), 관측 멈춤, 에이전트 재시작, 새로 찍음, DELETE.
   그때 `location.floor_id` 가 다시 `null` 이 된다. 화면은 「지도 위치를 다시 맞추세요」 를 보인다.
 - 다시 붙음 (링크 끊김 뒤): 에이전트가 같은 `alignment_id` 를 쥐고 있으면 그대로 이어진다. 에이전트가 재시작했으면 풀린다.
-- `location.confidence`: 1 단계 (손으로 찍기) 는 `null`. 2 단계 (점군 · 지도 대조) 가 들어오면 0 ~ 1 로 채운다 (아래).
+- `location.confidence` (2 단계, 점군 · 지도 대조):
+  - `null`: 아직 대 보지 않음 (찍은 직후 첫 몇 초, 또는 점군 · 지도 격자를 못 받음). 찍은 자리 그대로.
+  - `0.5` 이상: 최근 Point-LIO 점군이 지도 벽과 맞는 비율. 에이전트가 3 초마다 찍은 자리 둘레 ±0.3 m · ±3° 안에서
+    가장 잘 맞는 자리로 위치를 고친다. 「지도와 맞춤 85 %」 처럼 보이면 된다.
+  - `0.5` 미만: 점군이 지도와 맞지 않는다. 에이전트는 위치를 고치지 않고 찍은 변환을 그대로 쓰며 낮은 값을 알린다.
+    화면은 경고 「로봇 주변이 지도와 맞지 않습니다. 위치를 다시 맞추거나 지도를 확인하세요」. 로봇 아이콘은 흐리게.
+  - 찍은 자리가 0.3 m · 3° 보다 크게 틀리면 다듬기가 잡지 못한다 (낮은 값). 다시 찍게 안내한다.
 
 ## 에이전트 쪽 (참고, 웹은 쓰지 않음)
 
@@ -73,8 +79,13 @@
 
 ```json
 {"t": "map.align", "anchor": true,
- "alignment": {"alignment_id": "uuid", "floor_id": "uuid", "map_version_id": "uuid", "x": 1.5, "y": -2.0, "yaw": 0.5}}
+ "alignment": {"alignment_id": "uuid", "floor_id": "uuid", "map_version_id": "uuid", "x": 1.5, "y": -2.0, "yaw": 0.5,
+               "raster": {"image_sha256": "hex64", "resolution": 0.05, "origin_x": 0.0, "origin_y": 0.0,
+                          "origin_yaw": 0.0, "width": 400, "height": 300}}}
 ```
+
+`raster` 는 그 판 격자의 정체다. 에이전트는 `GET /api/v1/agent/map-alignment/image?map_version_id=` (에이전트 키,
+자기 로봇의 지금 맞추기 판만 · 아니면 403) 로 PNG 를 받아 sha256 을 맞춰 본 뒤 점군과 대 본다.
 
 `anchor=true` 는 PUT 직후, `anchor=false` 는 다시 붙을 때, `alignment=null` 은 DELETE · 판이 바뀐 뒤 다시 붙을 때.
 서버는 floor_context 없는 실기 pose 의 `floor_id` · `map_version_id` 가 저장된 맞추기와 다르면 위치 칸을 비운다.

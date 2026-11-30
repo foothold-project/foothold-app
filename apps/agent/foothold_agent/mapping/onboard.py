@@ -95,6 +95,12 @@ class OnboardRuntime(MappingRuntime):
         self.last_odom=None
         self.live_sample=None  # (received, x, y, yaw): Point-LIO pose for state.pose, no session needed
         self.reloc=Relocalizer(self.now)  # odom -> approved map version (server t='map.align')
+        self.reloc_fetch=None  # url -> PNG bytes; None: agent HTTP (tests inject)
+        self.reloc_future=None
+        self.reloc_raster=None  # (image_sha256, MapRaster) of the aligned map version
+        self.reloc_retry_at=self.reloc_next=float('-inf')
+        self.live_z=None
+        self.live_cloud=None  # (received, message): latest Point-LIO cloud, decoded only when refining
         self.final_received=False
         self.save_requested=None
         self.frozen=self.rebuild=None
@@ -352,7 +358,67 @@ class OnboardRuntime(MappingRuntime):
             self.reloc.clear('ODOM_REJECTED')
             return
         self.live_sample=received,body['x'],body['y'],body['yaw']
+        self.live_z=body['z']
         self.reloc.observe(*self.live_sample)
+
+    def refine_alignment(self,samples):
+        """Scan refinement (reloc_scan): at most every REFINE_SECONDS while aligned with a raster.
+        PNG fetch and decode run on the mapping-http pool; the bounded search runs here."""
+        from .reloc_scan import REFINE_SECONDS,compose,refine,scan_points
+        from foothold_agent.mapping.pointcloud import decode
+        if self.live.cloud_topic in samples:
+            self.live_cloud=samples[self.live.cloud_topic]
+        active=self.reloc.active
+        meta=active.raster if active is not None else None
+        if meta is None:
+            return
+        if self.reloc_future is not None:
+            if not self.reloc_future.done():
+                return
+            future,self.reloc_future=self.reloc_future,None
+            try:
+                self.reloc_raster=future.result()
+            except Exception as error:
+                LOG.warning('지도 위치 다듬기: 지도 격자를 받지 못함 (%s)',type(error).__name__)
+                self.reloc_retry_at=self.now()+30
+        if self.reloc_raster is None or self.reloc_raster[0]!=(active.map_version_id,meta['image_sha256']):
+            if self.now()>=self.reloc_retry_at:
+                self.reloc_future=self.io.submit(self.load_raster,active.map_version_id,meta)
+            return
+        sample,cloud=self.live_sample,self.live_cloud
+        if (self.now()<self.reloc_next or sample is None or cloud is None or self.live_z is None
+                or not 0<=self.now()-cloud[0]<=self.pointlio.cloud_fresh_seconds):
+            return
+        self.reloc_next=self.now()+REFINE_SECONDS
+        try:
+            _,payload=decode(cloud[1],max_points=3000)
+        except (ValueError,AttributeError,TypeError,OverflowError):
+            return
+        import numpy as np
+        xyz=np.frombuffer(payload,'<f4').astype(np.float64).reshape(-1,3)
+        points,pivot=scan_points(xyz,active.transform,(sample[1],sample[2],self.live_z))
+        result=refine(self.reloc_raster[1],points,pivot)
+        self.reloc.correct(active,compose(active.transform,pivot,result.dx,result.dy,result.dyaw),result.confidence)
+
+    def load_raster(self,map_version_id,meta):
+        import hashlib
+        from .reloc_scan import MAX_IMAGE_BYTES,MapRaster,decode_gray_png
+        from urllib.parse import urlsplit,urlunsplit
+        base=urlsplit(self.settings.url)
+        url=urlunsplit(('https' if base.scheme=='wss' else 'http',base.netloc,
+            base.path.rsplit('/agent/ws',1)[0]+'/agent/map-alignment/image','map_version_id='+map_version_id,''))
+        data=(self.reloc_fetch or self.fetch_raster)(url)
+        if len(data)>MAX_IMAGE_BYTES or hashlib.sha256(data).hexdigest()!=meta['image_sha256']:
+            raise ValueError('MAP_VERSION_MISMATCH')
+        return ((map_version_id,meta['image_sha256']),
+                MapRaster(decode_gray_png(data),meta['resolution'],meta['origin_x'],meta['origin_y'],meta['origin_yaw']))
+
+    def fetch_raster(self,url):
+        from urllib.request import ProxyHandler,Request,build_opener
+        from .reloc_scan import MAX_IMAGE_BYTES
+        request=Request(url,headers={'Authorization':'Bearer '+self.settings.token})
+        with build_opener(ProxyHandler({})).open(request,timeout=5) as response:
+            return response.read(MAX_IMAGE_BYTES+1)
 
     def align(self,frame):
         """Server t='map.align' (WS loop): anchor odom to the placed map pose. None or a refusal code."""
@@ -715,6 +781,7 @@ class OnboardRuntime(MappingRuntime):
             self.check_services_health()
         self.pointlio.update(samples)
         self.note_live_pose(samples)
+        self.refine_alignment(samples)
         for frame in commands:
             self.handle_command(frame)
         self.check_services_health()

@@ -2260,7 +2260,22 @@ class MapAlignment(MapAlignmentSet):
     set_at: UTCDateTime
 
 
+class AgentMapRaster(Contract):
+    """재위치 추정 2 단계: 그 지도 판 격자의 정체 (MapVersion 의 image_sha256 · resolution · origin · 크기).
+    에이전트는 GET /api/v1/agent/map-alignment/image?map_version_id= 로 받아 sha256 을 맞춰 본 뒤 점군과 대 본다."""
+    image_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    resolution: float = Field(gt=0, le=10)
+    origin_x: float
+    origin_y: float
+    origin_yaw: float
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
 class AgentMapAlignmentPose(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('raster'))
+    # null 이거나 없으면 손으로 찍은 변환 그대로 (점군 다듬기 없음, confidence null).
+    raster: AgentMapRaster | None = None
     alignment_id: UUID
     floor_id: UUID
     map_version_id: UUID

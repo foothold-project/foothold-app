@@ -34,3 +34,15 @@ def test_agent_frame_anchor_needs_alignment_and_null_clears():
                 {'t': 'map.align', 'anchor': False}):
         with pytest.raises(ValidationError):
             SERVER_AGENT.validate_python(bad)
+
+
+def test_raster_identity_is_optional_and_checked():
+    pose = {'alignment_id': str(uuid4()), **body()}
+    raster = {'image_sha256': 'a' * 64, 'resolution': 0.05, 'origin_x': -2.0, 'origin_y': -1.0, 'origin_yaw': 0.0,
+              'width': 200, 'height': 160}
+    got = SERVER_AGENT.validate_python({'t': 'map.align', 'anchor': True, 'alignment': {**pose, 'raster': raster}})
+    assert got.alignment.raster.width == 200
+    assert SERVER_AGENT.validate_python({'t': 'map.align', 'anchor': True, 'alignment': pose}).alignment.raster is None
+    for bad in ({**raster, 'image_sha256': 'A' * 64}, {**raster, 'resolution': 0}, {**raster, 'width': 0}):
+        with pytest.raises(ValidationError):
+            SERVER_AGENT.validate_python({'t': 'map.align', 'anchor': True, 'alignment': {**pose, 'raster': bad}})

@@ -55,11 +55,16 @@ def _number(value, limit):
 
 
 class Alignment:
-    __slots__ = ('alignment_id', 'floor_id', 'map_version_id', 'transform', 'confidence')
+    """Immutable once published: a refinement replaces the object, so a result computed for an
+    older snapshot is detected by identity (Relocalizer.correct)."""
+    __slots__ = ('alignment_id', 'floor_id', 'map_version_id', 'transform', 'confidence', 'raster')
 
-    def __init__(self, alignment_id, floor_id, map_version_id, transform, confidence=None):
+    def __init__(self, alignment_id, floor_id, map_version_id, transform, confidence=None, raster=None):
         self.alignment_id, self.floor_id, self.map_version_id = alignment_id, floor_id, map_version_id
-        self.transform, self.confidence = transform, confidence
+        self.transform, self.confidence, self.raster = transform, confidence, raster
+
+    def replaced(self, transform, confidence):
+        return Alignment(self.alignment_id, self.floor_id, self.map_version_id, transform, confidence, self.raster)
 
 
 def parse(body):
@@ -70,7 +75,23 @@ def parse(body):
     if None in ids:
         raise ValueError('ids')
     placed = (_number(body.get('x'), LIMIT_M), _number(body.get('y'), LIMIT_M), _number(body.get('yaw'), 2*math.pi))
-    return ids, placed
+    return ids, placed, raster(body.get('raster'))
+
+
+def raster(body):
+    """Optional map raster identity for scan refinement (step 2). Bad or absent: no refinement."""
+    if not isinstance(body, dict):
+        return None
+    try:
+        sha = body.get('image_sha256')
+        if not (isinstance(sha, str) and len(sha) == 64 and int(sha, 16) >= 0):
+            return None
+        meta = dict(image_sha256=sha.lower(), resolution=_number(body.get('resolution'), 10.),
+                    origin_x=_number(body.get('origin_x'), 1e6), origin_y=_number(body.get('origin_y'), 1e6),
+                    origin_yaw=_number(body.get('origin_yaw'), 2*math.pi))
+        return meta if meta['resolution'] > 0 else None
+    except (ValueError, TypeError):
+        return None
 
 
 class Relocalizer:
@@ -100,7 +121,7 @@ class Relocalizer:
                 self._clear('SERVER_CLEARED')
                 return None
             try:
-                ids, placed = parse(body)
+                ids, placed, meta = parse(body)
             except (ValueError, TypeError, AttributeError):
                 return 'INVALID'
             if anchor is not True:
@@ -111,10 +132,22 @@ class Relocalizer:
             if sample is None or not 0 <= self.now() - sample[0] <= FRESH_SECONDS:
                 self._clear('NO_ODOM')
                 return 'NO_ODOM'
-            self.active = Alignment(*ids, rigid(sample[1:], placed))
+            self.active = Alignment(*ids, rigid(sample[1:], placed), raster=meta)
             self.cleared = None
             self.last = sample
             return None
+
+    def correct(self, snapshot, transform, confidence):
+        """Scan refinement result for `snapshot` (the Alignment it was computed from). Applied only when
+        that alignment is still the active one and confidence >= MIN_CONFIDENCE; otherwise the transform
+        stays and, for the same alignment, the measured confidence is reported. True when applied."""
+        from .reloc_scan import MIN_CONFIDENCE
+        with self.lock:
+            if self.active is not snapshot:
+                return False
+            ok = confidence >= MIN_CONFIDENCE
+            self.active = snapshot.replaced(transform if ok else snapshot.transform, confidence)
+            return ok
 
     def observe(self, received, x, y, yaw):
         """Every accepted odom sample (mapping thread). Gap or jump ends the anchor."""

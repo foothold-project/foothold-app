@@ -18,6 +18,17 @@
           "title": "Map Version Id",
           "type": "string"
         },
+        "raster": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AgentMapRaster"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "x": {
           "maximum": 10000,
           "minimum": -10000,
@@ -46,6 +57,56 @@
         "yaw"
       ],
       "title": "AgentMapAlignmentPose",
+      "type": "object"
+    },
+    "AgentMapRaster": {
+      "additionalProperties": false,
+      "description": "재위치 추정 2 단계: 그 지도 판 격자의 정체 (MapVersion 의 image_sha256 · resolution · origin · 크기).\n에이전트는 GET /api/v1/agent/map-alignment/image?map_version_id= 로 받아 sha256 을 맞춰 본 뒤 점군과 대 본다.",
+      "properties": {
+        "height": {
+          "minimum": 1,
+          "title": "Height",
+          "type": "integer"
+        },
+        "image_sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "title": "Image Sha256",
+          "type": "string"
+        },
+        "origin_x": {
+          "title": "Origin X",
+          "type": "number"
+        },
+        "origin_y": {
+          "title": "Origin Y",
+          "type": "number"
+        },
+        "origin_yaw": {
+          "title": "Origin Yaw",
+          "type": "number"
+        },
+        "resolution": {
+          "exclusiveMinimum": 0,
+          "maximum": 10,
+          "title": "Resolution",
+          "type": "number"
+        },
+        "width": {
+          "minimum": 1,
+          "title": "Width",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "image_sha256",
+        "resolution",
+        "origin_x",
+        "origin_y",
+        "origin_yaw",
+        "width",
+        "height"
+      ],
+      "title": "AgentMapRaster",
       "type": "object"
     }
   },

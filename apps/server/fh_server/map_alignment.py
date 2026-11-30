@@ -9,7 +9,11 @@ location 에 남긴다 (floor_context 가 없는 실기 경로).
 accept_state 의 check_pose 두 줄만 부른다.
 """
 import asyncio
+from pathlib import Path
 from uuid import UUID, uuid4
+
+from fastapi import Request
+from fastapi.responses import FileResponse
 
 from sqlalchemy import select
 
@@ -41,18 +45,30 @@ def valid(db, org_id, stored):
     return value if approved(db, org_id, value.floor_id, value.map_version_id) else None
 
 
+def raster(db, org_id, version_id):
+    """2 단계 점군 다듬기용 격자 정체 (AgentMapRaster 칸)."""
+    row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == version_id))
+    return None if row is None else dict(image_sha256=row.image_sha256.hex(), resolution=row.resolution,
+        origin_x=row.origin_x, origin_y=row.origin_y, origin_yaw=row.origin_yaw, width=row.width, height=row.height)
+
+
+def wire(db, org_id, value):
+    """MapAlignment -> 보낼 값 (저장 칸 + raster). 캐시 · frame 이 쓴다."""
+    return {**value.model_dump(mode='json'), 'raster': raster(db, org_id, value.map_version_id)}
+
+
 def current(factory, org_id, rid):
     """붙을 때 읽기 (realtime.read 로 스레드에서)."""
     from .models import Robot
     with factory() as db:
         stored = db.scalar(select(Robot.map_alignment).where(Robot.org_id == org_id, Robot.id == UUID(str(rid))))
         value = valid(db, org_id, stored)
-        return value.model_dump(mode='json') if value is not None else None
+        return wire(db, org_id, value) if value is not None else None
 
 
 def frame(value, anchor):
-    pose = None if value is None else C.AgentMapAlignmentPose(**{k: value[k] for k in (
-        'alignment_id', 'floor_id', 'map_version_id', 'x', 'y', 'yaw')})
+    pose = None if value is None else C.AgentMapAlignmentPose(**{k: value.get(k) for k in (
+        'alignment_id', 'floor_id', 'map_version_id', 'x', 'y', 'yaw', 'raster')})
     return C.AgentMapAlignment(anchor=anchor and pose is not None, alignment=pose).model_dump(mode='json')
 
 
@@ -114,12 +130,32 @@ def install(app, DB, Identity, fail, authorize, find_robot, robot_event):
             value = C.MapAlignment(**body.model_dump(), alignment_id=uuid4(), set_by=user.id, set_at=now())
             row.map_alignment = value.model_dump(mode='json')
             robot_event(db, user, row, 'ROBOT_UPDATED', {'name': row.name, 'map_alignment': row.map_alignment})
+            sent = wire(db, user.org_id, value)
             db.commit()
-            return value
+            return value, sent
 
-        value = await asyncio.to_thread(write)
-        changed(rt, str(robot_id), value.model_dump(mode='json'))
+        value, sent = await asyncio.to_thread(write)
+        changed(rt, str(robot_id), sent)
         return value
+
+    @app.get('/api/v1/agent/map-alignment/image')
+    def image(map_version_id: UUID, request: Request, db: DB):
+        """실기 에이전트 전용: 자기 로봇의 지금 맞추기 판 격자 PNG만 (runs.py 의 고정 계획 지도와 같은 꼴)."""
+        rid = UUID(rt.agent_identity(request.headers))
+        org_id = rt.settings.org_id
+        from .models import Robot
+        stored = db.scalar(select(Robot.map_alignment).where(Robot.org_id == org_id, Robot.id == rid,
+                                                             Robot.archived_at.is_(None)))
+        value = valid(db, org_id, stored)
+        if value is None or value.map_version_id != map_version_id:
+            fail(403, 'FORBIDDEN', '이 로봇의 지금 지도 위치 맞추기 판이 아닙니다.')
+        row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == map_version_id))
+        root = Path(rt.settings.files_root).resolve()
+        file = (root / row.image_path).resolve()
+        if not file.is_relative_to(root) or not file.is_file():
+            fail(503, 'FILE_STORAGE_ERROR', '지도 파일을 찾을 수 없습니다.')
+        return FileResponse(file, media_type='image/png', headers={
+            'Cache-Control': 'private, no-store', 'ETag': '"' + row.image_sha256.hex() + '"'})
 
     @app.delete(path, status_code=204)
     async def delete(robot_id: UUID, auth: Identity, db: DB):
