@@ -79,8 +79,8 @@ function boxMask(src: Float32Array, w: number, h: number, r: number) {
 }
 /** 작은 구멍 문턱: 이어진 모름 칸 수가 그림 넓이의 이 비율(최소 24 칸) 이하면 작은 구멍 = 이웃 값으로 메움. 큰 빈 곳(가장자리 · 먼 바깥)은 모름 그대로 */
 export const HOLE_FRAC = 0.006;
-/** 모름 옆 이 거리 비율 이상(받은 범위 끝 5 % · 0.2 ~ 5 m 면 4.76 m 넘음)은 번짐으로 봄 */
-const HALO_T = 0.95;
+/** 모름 옆 이 거리 비율 이상(먼 끝 5 % · 0.2 ~ 5 m 면 4.76 m 넘음) · HALO_NEAR 이하(가까운 끝 그 자체 · 0.22 m 아래)는 번짐으로 봄 */
+const HALO_T = 0.95, HALO_NEAR = 0.005;
 /** 모름 칸 메우기 반복 수(한 번에 한 칸씩 안으로) · 테두리 깃털 반지름 */
 const FILL_PASS = 10;
 /** 모름 테두리 깃털 반지름(받은 그림 px · 두 번 상자 평균): 폭 56 px 마다 1(160 → 3 · 320 → 6) · 화면에서 대략 12 ~ 24 px 에 걸쳐 녹음 */
@@ -92,10 +92,10 @@ export const featherOf = (w: number) => Math.max(2, Math.round(w / 56));
 export function depthField(img: Img): DepthField {
   const { data: d, width: w, height: h } = img, n = w * h, raw = new Float32Array(n);
   for (let i = 0; i < n; i++) raw[i] = depthT(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
-  // 모름(검정) 바로 옆 「가장 멂」 칸 = JPEG 번짐(TURBO 끝 남색 ≈ 검정) → 모름. 두면 메우기가 5 m 를 모름 쪽으로 퍼뜨려 가까운 물체 테두리에 가짜 0.5 m 윤곽 · 굳은 끝(실기 표본 frame-01 왼쪽)
+  // 모름(검정) 바로 옆 양 끝 칸 = JPEG 번짐(TURBO 두 끝 남색 · 검붉은색 ≈ 검정) → 모름. 두면 메우기가 5 m 를 모름 쪽으로 퍼뜨려 가까운 물체 테두리에 가짜 0.5 m 윤곽 · 굳은 끝(실기 표본 frame-01 왼쪽)
   const halo: number[] = [];
   for (let i = 0; i < n; i++) {
-    if (!(raw[i] >= HALO_T)) continue;
+    if (!(raw[i] >= HALO_T || raw[i] <= HALO_NEAR)) continue;
     const x = i % w, y = (i / w) | 0;
     if ((x > 0 && raw[i - 1] !== raw[i - 1]) || (x < w - 1 && raw[i + 1] !== raw[i + 1]) || (y > 0 && raw[i - w] !== raw[i - w]) || (y < h - 1 && raw[i + w] !== raw[i + w])) halo.push(i);
   }

@@ -104,6 +104,14 @@ describe('깊이 색(W69)', () => {
     for (let x = 1; x < u.w; x++) expect(row[x], `x${x}`).toBeGreaterThanOrEqual(row[x - 1] - 1);   // 왼쪽 → 오른쪽 투명도가 줄었다 늘지 않음
   });
 
+  it('모름 옆 가까운 끝(0.2 m 그대로 · 검붉은 번짐) 한 줄도 모름으로: 「앞 x m」 는 번짐 0.2 m 가 아니라 물체', () => {
+    const img = turboImg(64, 48, (x) => (x < 20 ? 0 : x < 40 ? 0.3 : 2));
+    for (let y = 0; y < 48; y++) img.data.set([96, 16, 8], (y * 64 + 20) * 4);   // 실기 JPEG 번짐 색(되돌리면 0 = 0.2 m)
+    const g = depthField(img);
+    expect(Number.isNaN(g.raw[24 * 64 + 20])).toBe(true); expect(g.raw[24 * 64 + 21]).toBeGreaterThan(0.01);
+    expect(nearest(g, [0.2, 5])!.m).toBeGreaterThan(0.28);   // 번짐 0.2 m 가 아니라 물체(0.3 m · 표 양자화로 0.35)
+  });
+
   it('「앞 x m」 고리 자리 = 진한 색 덩어리 위(조정 14:55): 같은 해상도 · 같은 칸 가운데 좌표로 키운 판에서도 그 자리가 0.5 m 안 진한 칸', () => {
     // 0.55 m 바닥 앞 가는 기둥(0.3 m · 폭 3 칸 x 17 ~ 19): 가장 가까운 셈 칸(x 16 ~ 23)의 가운데(x 20)는 기둥 밖 → 고리는 그 칸 안 칠하는 판이 가장 가까운 칸
     const g = depthField(turboImg(64, 48, (x, y) => (x >= 17 && x <= 19 && y >= 4 && y <= 44 ? 0.3 : 0.55)));
