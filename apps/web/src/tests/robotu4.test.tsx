@@ -179,7 +179,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('[data-u4-home3d]')).toBeNull();
     // 3D 칸 아래 안내는 받은 값 그대로(팀장 11-28 19:17): 관절값 없음 → 서기 · posture LYING → 자세 값 · 관절값 → 실제 관절값
     const note = () => $('[data-u4-jointnote]')!;
-    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['none', '관절값을 받지 않아 서 있는 모양 그대로']);
+    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['none', '관절값 없음']);
     act(() => { push('r7', { posture: { state: 'LYING' } } as unknown as Partial<ScreenState>); });
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['posture', '관절값이 없어 자세 값(엎드림)으로 그림']);
     const N = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}_joint`));
@@ -590,7 +590,6 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(sideLabel(true)).toBe('Front'); expect(sideLabel(false)).toBe('Back');
     expect(b().hasAttribute('title')).toBe(false); expect(b().getAttribute('aria-label')).toBe('시점 Front · 누르면 Back');   // GUARD w100-pre 2-1: 반대쪽 툴팁 없음
     expect(en('시점 Back · 누르면 Front')).toBe('View Back · press for Front');
-    expect($('.lmx-row')!.hasAttribute('title')).toBe(false); expect($('.lmx-tab')).not.toBeNull();   // 2-2: 설명 툴팁 없음 · 늘 펼침(mai 19:51)
   });
 
   it('팀장 20:03 · 14: 「뒤따라 보기」 는 「끌어서 돌려 보기」 바로 왼쪽 같은 줄 · 목록 칩 다섯 한 줄 · 목록 배터리는 이름 줄 오른쪽 위 · 머리 칸 배터리는 글', async () => {
@@ -850,14 +849,14 @@ describe('머리 연결 칸 = 시안 u11_5', () => {
 describe('D6 왕복 값은 한 원천(reviewer D6 · lead 14:31)', () => {
   it('머리 연결 칸 · 3D 칸 왕복 칩 · 펼친 표가 같은 값(state.metrics.rtt_ms · 없으면 state.latency_ms) · metrics null 이면 셋 다 「없음」', () => {
     mount('u-park'); serve('r7');
-    // W100(팀장 11/30 18:59): 실시간 정보 칸을 1e8654b8 꼴(칩 줄 + 늘 펼친 표)로 되돌림 · 왕복 칩 · 표 줄 다시
-    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => text($('[data-metric="rtt"] b')), row = () => text($('[data-metric-row="rtt"] td'));
+    // W95 GUARD 208d5a68 7 · mai 20:04 다시: 왕복은 머리 연결 칸 한 곳(3D 칸 칩 · 표 줄 없음 · 같은 값 되풀이 없앰)
+    const head = () => $('[data-cell="link"] small')!.textContent, chip = () => $('[data-metric="rtt"]'), row = () => $('[data-metric-row="rtt"]');
     act(() => { push('r7', { metrics: { rtt_ms: 42 }, latency_ms: 9 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['42 ms', '42', '42 ms']);
+    expect([head(), chip(), row()]).toEqual(['42 ms', null, null]);
     act(() => { push('r7', { metrics: { rtt_ms: null }, latency_ms: 17 } as unknown as Partial<ScreenState>); });
-    expect([head(), chip(), row()]).toEqual(['17 ms', '17', '17 ms']);
+    expect([head(), chip(), row()]).toEqual(['17 ms', null, null]);
     act(() => { push('r7', { metrics: null, latency_ms: 17 } as unknown as Partial<ScreenState>); });   // 서버: 낡은 상태 = 모든 칸 없음
-    expect([head(), chip(), row()]).toEqual(['없음', '없음', '없음']);
+    expect([head(), chip(), row()]).toEqual(['없음', null, null]);
   });
 });
 

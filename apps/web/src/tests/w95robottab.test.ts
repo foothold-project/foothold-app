@@ -83,3 +83,11 @@ describe('10 · GUARD 7 큰 보기 카드 · 표', () => {
     expect(flat).toContain('.u4 .zcard .zc-run{margin-left:auto;text-align:right}');
   });
 });
+
+describe('GUARD cc2e06e9 · mai 20:04 6 정지 잠금 칩', () => {
+  it('풀기 단추는 조종 시작과 같은 처리기(받기 · 풀기 확인 창 · 막혔으면 까닭) · Space 처리기 더하지 않음', () => {
+    expect(u4src).toContain('onClick={driveClick} data-u4-lock-free');
+    expect(u4src).toContain('onClick={driveClick}>');
+    expect(u4src.match(/onClick=\{driveClick\}/g)!.length).toBe(2);
+  });
+});
