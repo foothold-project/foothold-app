@@ -90,7 +90,7 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
   });
   it('W37 · W36 낮은 가로 폰 정지 잠금: 모드 칸 접고 Damping 은 정지 왼쪽(조종 끝내기 · 돌려주기를 덮지 않게) · 여러 줄 꼴', () => {
     expect(u1AppCss).toMatch(/@media \(max-height:409px\)\{\n\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}\n\}/);
-    expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:500px\)\{\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px \+ env\(safe-area-inset-right,0px\)\)!important;bottom:calc\(12px \+ env\(safe-area-inset-bottom,0px\)\)!important\}\n\}/);
+    expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:500px\)\{\n\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px\)!important;bottom:12px!important\}\n\}/);   // 겹이 safe-area 안쪽 상자(W74)
   });
   it('W44 낮은 가로 폰: 오른쪽 열 단추 넷이면 높이 420 미만에서 모드 칸 접음(말하기가 「조종권 회수」 를 덮던 것 · 844×390) · 여러 줄 꼴', () => {
     expect(u1AppCss).toMatch(/@media \(orientation:landscape\) and \(max-height:419px\)\{\n\.u1d \.u1-col:has\(>:nth-child\(4\)\) \.u1-mode\{display:none\}\n\}/);

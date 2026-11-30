@@ -22,6 +22,7 @@ import { COMBO_BLOCK, MAX_TURN_RATE, SIDE_BLOCK, axesOf, stopLine } from '../ser
 import { simTune } from '../phone';
 import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
 import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
+import { scanAfterOpen } from '../screens/scanentry';
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
@@ -321,7 +322,7 @@ describe('폰 「말하기」 (시안 u1_2 · 정지 위 · PC 로봇 탭 말하
     expect(short.length).toBe(1);
     const lim = +short[0][1];
     const px = (re: RegExp) => +(re.exec(css)?.[1] ?? NaN);
-    const top = px(/\.u1d \.u1-col\{top:calc\((\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = px(/\.u1d \.u1-views\{position:relative;height:(\d+)px/), go = 44;
+    const top = px(/\.u1d \.u1-col\{top:(\d+)px/), gap = 8, mode = px(/\.u1d \.u1-mode\{min-height:(\d+)px/), views = px(/\.u1d \.u1-views\{position:relative;height:(\d+)px/), go = 44;
     // 접는 높이(lim) 아래: 보기 줄 + 조종(또는 임무 단추 둘) · 위: 걷기 모드까지 셋 — 어느 쪽이든 말하기 위 8 px 넘게 비움
     expect(top + views + gap + go).toBeLessThan(talkTop - 8);
     expect(top + go + gap + go).toBeLessThan(talkTop - 8);
@@ -4273,7 +4274,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     const bl = sum(/(?:^|;)left:([^;]*)/.exec(b)![1]), bw = Number(/(?:^|;)width:(\d+)px/.exec(b)![1]), sl = sum(/(?:^|;)left:([^;]*)/.exec(says)![1]);
     expect([bl, bw]).toEqual([12, 56]);
     expect(sl).toBeGreaterThanOrEqual(bl + bw);
-    expect(/(?:^|;)left:([^;]*)/.exec(says)![1]).toContain('env(safe-area-inset-left,0px)');   // 단추와 같은 왼 여백을 따라감
+    expect(/(?:^|;)left:([^;]*)/.exec(says)![1]).not.toContain('env(');   // 단추와 같은 안쪽 상자(.u1d = safe-area 안 · W74) 기준 · 여백을 또 더하지 않음
     expect(says).not.toMatch(/(?:^|;)(?:top|right):/);                     // 위 · 오른쪽은 그대로
     const tall = [...rest.matchAll(/@media \(orientation:portrait\)\{([\s\S]*?)\n\}/g)].map((x) => x[1]).join('\n');
     expect(r(tall, '.u1d .u1-says')).toBe('left:12px;right:12px;top:222px');   // 접히지 않은 세로(넓은 · 높은)는 지금과 같음
@@ -4859,7 +4860,7 @@ describe('폰 조종 왼쪽 위 칩이 종을 덮지 않음 (W2 사진 long_go2x
   it('칩 최대 폭 = 무대 폭 - 왼 12 - (종 오른 118 + 종 폭 44 + 틈 8) · 넘치면 이름만 줄임표', () => {
     const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
     const chip = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === '.u1d .u1-chip').map((m) => m[2]).join(';');
-    expect(chip).toMatch(/max-width:calc\(100vw - 182px - env\(safe-area-inset-right,0px\)\)/);   // 부모 .tl 은 내용 폭(%는 순환) · 종은 머리줄 기준 오른 118 + 여백
+    expect(chip).toMatch(/max-width:calc\(100vw - 182px - env\(safe-area-inset-left,0px\) - env\(safe-area-inset-right,0px\)\)/);   // 부모 .tl 은 내용 폭(%는 순환) · 종은 머리줄 기준 오른 118 + 여백 · 칩은 안쪽 상자 왼 12(W74)
     expect(12 + 118 + 44 + 8).toBe(182);
     const name = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter((m) => m[1].trim() === '.u1d .u1-chip .chipnum').map((m) => m[2]).join(';');
     expect(name).toMatch(/min-width:0/); expect(name).toMatch(/text-overflow:ellipsis/); expect(name).toMatch(/overflow:hidden/);
@@ -4914,5 +4915,31 @@ describe('W48 폰 조종: 임무 전 = 지도 보기 없음', () => {
     expect(views()).toEqual(['RGB', '뎁스']);
     expect(btn('RGB').getAttribute('aria-pressed')).toBe('true');
     expect(box.querySelector('.dv-stage.rgb')).not.toBeNull();
+  });
+});
+
+describe('W74 몰며 스캔: 스캔 겹이 열리면 조이스틱이 바로(「조종」 과 같은 길 한 번)', () => {
+  it('연결 화면 「몰며 스캔」 으로 연 조종 화면: 아무도 안 쥐었으면 lease.take 한 번 → 손잡이 둘 · 다시 그려도 더 보내지 않음', () => {
+    scanAfterOpen('r7');
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    expect(box.querySelector('.u142-over')).not.toBeNull();
+    expect(w.of('lease.take')).toMatchObject([{ robot: 'r7' }]);
+    expect(box.querySelectorAll('.u1d .dv-stick')).toHaveLength(2);
+    tick(1000); push('r7', { latched: false });
+    expect(w.of('lease.take')).toHaveLength(1);
+  });
+  it('남이 쥐고 있으면 보내지 않음(지금 규칙 그대로 · 조이스틱 없음) · 스캔 겹 없이 연 조종 화면도 보내지 않음', () => {
+    scanAfterOpen('r7');
+    mount(true, 'u-park', '#/drive/r7');
+    w = FakeWS.last; st = {};
+    w.auto = (m) => { w.recv({ t: 'reply', id: m.id, ok: true }); };
+    act(() => { w.open(); w.recv(lease('r7', KIM)); push('r7'); });
+    tick(500);
+    expect(w.of('lease.take')).toHaveLength(0);
+    expect(box.querySelectorAll('.u1d .dv-stick')).toHaveLength(0);
+    act(() => root?.unmount()); root = null; box.remove();
+    mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7');
+    expect(box.querySelector('.u142-over')).toBeNull();
+    expect(w.of('lease.take')).toHaveLength(0);
   });
 });

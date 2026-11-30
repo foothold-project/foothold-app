@@ -18,14 +18,18 @@ import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
 import type { Place } from './maps';
 import { actFail, clock, failText, makers, meters, points } from './mapmake';
-import { SlamGrid, useSlamLive } from './slammap';
+import { SlamGrid, addTrail, useSlamLive } from './slammap';
+import type { Pose } from '../drivemedia';
+import { useLang, type Lang } from '../lang';
+import { placeLabel } from './u7/map-names';
 import { ScanNextDlg, scanAfterOpen, scanOff } from './scanentry';
 
 /** 조회를 이어가는 상태(그 밖 = 끝남) · 진행 화면을 여는 상태 */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
 const ok = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 const WALK = [['elapsed_s', 'time', '스캔 시간', clock], ['distance_m', 'dist', '걸은 거리', meters], ['point_count', 'points', '모은 점', points]] as const;
-const placeName = (p?: Place) => (p ? `${p.site.name} ${p.building.name} ${p.floor.name}` : '다른 층');
+/** 층 이름: 현장 · 건물 · 층을 PC 와 같은 placeLabel 로(앞 이름이 뒤 이름에 들어 있으면 한 번만 · 영어면 영어 이름) · 폰은 띄어쓰기로 잇는다 */
+export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p, lang, ' ') : '다른 층');
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
   STARTING: '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
@@ -61,17 +65,24 @@ export const SideBtn = ({ ic, text, ...p }: { ic: ReactNode; text: string } & Bu
   <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} {...p}><Ic s={18}>{ic}</Ic>{text}</button>;
 export const CLOSE_IC = BACK;
 
-/** 작은 지도: 받은 2D 조각을 시안 .sm 칸에(screens/slammap.tsx SlamGrid · 칸 뜻 표는 작은 칸이라 뺌) */
-function MiniMap({ robot, p, conf }: { robot: string; p: MappingProgress; conf?: number | null }) {
-  const pic = useSlamLive(robot, p), any = pic.patches.length > 0;
+/** 작은 지도(시안 u14_2 .sm · u7_6 결 · W74): 스캔하는 동안 쌓이는 지도를 그때그때. PC 지도 스캔 화면(W70)과 같은 받기(useSlamLive) · 같은 그리개(SlamGrid mini):
+ *  본 바닥 · 벽(2D 조각) · 라이다 점(3D 칸을 위에서) · 걸은 길(받은 로봇 위치를 이은 선) · 로봇 점. 아직 받은 것이 없으면 「지도 쌓는 중」 + 가운데 로봇 점 */
+export const MINI_WAIT = '지도 쌓는 중';
+export function MiniMap({ robot, p, conf }: { robot: string; p: MappingProgress; conf?: number | null }) {
+  const pic = useSlamLive(robot, p), [trail, setTrail] = useState<{ key: string; tr: readonly Pose[] }>({ key: '', tr: [] });
+  const key = `${pic.sid ?? ''}/${pic.rev ?? 0}`;   // 세션 · 판이 바뀌면 걸은 길도 처음부터(useSlamLive 가 그림을 비우는 것과 같은 때)
+  useEffect(() => setTrail((t) => { const base = t.key === key ? t.tr : []; const tr = addTrail(base, pic.pose); return tr === t.tr && t.key === key ? t : { key, tr }; }), [pic.pose, key]);
+  const map = pic.patches.length > 0 || pic.n > 0, draw = map || !!pic.pose;
   return <div className="sm" data-scan-map>
-    <div style={{ position: 'absolute', inset: 0 }} data-slam-view="2d">{any ? <SlamGrid pic={pic} legend={false} /> : <p className="u142-empty">아직 받은 지도가 없습니다.</p>}</div>
+    <div style={{ position: 'absolute', inset: 0 }} data-slam-view="2d">{draw && <SlamGrid pic={pic} legend={false} mini trail={trail.key === key ? trail.tr : []} />}
+      {!draw && <i className="u142-dot" aria-hidden="true" data-scan-dot />}
+      {!map && <p className="u142-empty" role="status" data-scan-wait>{MINI_WAIT}</p>}</div>
     {ok(conf) && <div className="h" data-scan-conf>위치 인식 <b style={{ color: '#2fd39a' }}>{conf.toFixed(2)}</b></div>}
   </div>;
 }
 
 export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { user: User; robot: Robot; places: Place[]; cancel?: AbortSignal; close?: () => void; pick?: ReactNode; over?: boolean }) {
-  const mine = makers(user, [robot]).length > 0;
+  const mine = makers(user, [robot]).length > 0, lang = useLang();
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(''), [ask, setAsk] = useState(false);
   const [floor, setFloor] = useState(() => (places.find((x) => x.floor.id === robot.location?.floor_id) ?? places[0])?.floor.id ?? '');
@@ -119,7 +130,7 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
   return <ScanFrame robot={robot} live={!!p} side={side} over={over}>
     {p && <MiniMap robot={robot.id} p={p} conf={conf} />}
     <div className="u142-says">
-      {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id))}</span>}
+      {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id), lang)}</span>}
       {prog === undefined && !msg && <p className="u142-say" role="status">진행 상황을 확인하는 중…</p>}
       {said && !(over && prog!.status === 'RUNNING') && <p className={`u142-say${prog!.status === 'FAILED' || prog!.status === 'UNKNOWN' ? ' bad' : ''}`} role="status" data-scan-state>{said}</p>}
       {msg && <p className="u142-say bad" role="alert">{msg}</p>}
@@ -139,7 +150,7 @@ export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { 
       {!over && <div className="s">{SCAN_HINT}</div>}
       <label className="u142-field"><span>층</span>
         <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
-          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x)}</option>)}</select></label>
+          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>
       {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
       <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
         <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} onClick={() => act('start')}>스캔 시작</button></div>

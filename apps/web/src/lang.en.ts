@@ -1749,6 +1749,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^조종권을 요청했습니다\. \((\d+)초\)$/, (m) => `Requested control. (${m[1]} s)`],
   [/^총괄님이 (.+)님의 조종권 요청을 반려했습니다\.?$/, (m) => `The admin rejected ${m[1]}'s control request.`],
   [/^(.+) · (.+) 담당$/, (m) => `${m[1]} · owned by ${m[2]}`],
+  // 스캔 로봇 고르기 담당 표(scanentry scanRobotTags 「이름 담당」 · GATE 2e49e3d5): 이름은 그대로, 「담당」 만. 폰 option 「로봇 · 이름 담당 · 비어 있음」 은 끝의 이은 글 규칙이 조각마다 이 규칙을 씀
+  [/^([^·.?!]+) 담당$/, (m) => `Owned by ${m[1]}`],
   [/^이 층 번호에 방금 다른 이름의 층 「(.+)」 이 만들어졌습니다\. 그 층을 쓰려면 목록에서 고르고, 아니면 다른 층 번호를 넣으세요\.$/, (m) => `A floor named "${m[1]}" was just created with this floor number. Pick it from the list to use it, or enter a different floor number.`],
   [/^지도 다듬기 진행 상황을 받지 못해 확인을 멈췄습니다 · (.+)$/, (m) => `Could not get map refinement progress, so checking stopped · ${m[1]}`],
   [/^(.+) 님이 (.+) 조종권을 요청했습니다$/, (m) => `${m[1]} requested control of ${m[2]}`],

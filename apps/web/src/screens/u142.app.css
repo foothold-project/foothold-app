@@ -14,8 +14,9 @@
 .u142 .dlg .bts button{flex:1;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:800}
 .u142 .sp .bb button{height:42px;padding:0 13px;border-radius:13px;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;white-space:nowrap}
 .u142 .col button.g{width:100%}
-/* 작은 지도 칸: 받은 지도가 없을 때 한 줄 */
+/* 작은 지도 칸: 아직 받은 지도가 없을 때 「지도 쌓는 중」 한 줄 + 가운데 로봇 점(시안 u7_6 로봇 표 · W74) */
 .u142 .sm .u142-empty{position:absolute;left:8px;right:8px;bottom:8px;font-size:10.5px;font-weight:600;color:rgba(255,255,255,.6)}
+.u142 .sm .u142-dot{position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px 0 0 -6px;border-radius:50%;background:var(--pr);border:2px solid #fff;box-sizing:border-box}
 /* 상태 · 오류 한 줄(시안 밖 · .sp 판 결): 작은 지도와 오른쪽 단추 줄 사이 */
 .u142 .u142-says{position:absolute;left:200px;right:116px;top:64px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:4;pointer-events:none}
 .u142 .u142-say{max-width:380px;padding:7px 14px;border-radius:14px;background:rgba(14,17,22,.78);border:1px solid rgba(255,255,255,.16);color:#fff;font-size:12px;font-weight:700;line-height:1.4;text-align:center;word-break:keep-all}

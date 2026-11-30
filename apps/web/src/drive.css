@@ -51,6 +51,13 @@ html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
 /* 밝음 · 영상 있음: 어두운 scrim 판 그대로. 조이스틱만 판 값 .66(하얀 프레임 위 .5 면 글자 3.1:1 → 5.4:1) */
 .fh.light .dv-stage:has(img,canvas,video) .dv-stick{background:rgba(8,11,14,.66)}
 .dv.ph .dv-stage{border-radius:0}
+/* W74(팀장 14:23 · APK bd265a1e 사진 위 · 왼쪽 검은 띠): 폰 실기 조종 화면(.u1d)은 영상 칸이 화면 끝까지(노치 · 홈 막대 자리 포함 · 틀 safe-area 여백 0),
+   큰 보기 앞 카메라는 비율이 달라도 넘치는 쪽을 잘라 꽉 채운다. 단추 겹(.u1d)과 스캔 겹(.u142-over)은 safe-area 안쪽 상자 = 안의 시안 값(왼 12 · 위 12 …)이 그 상자 기준.
+   임무 지도가 큰 보기면 그 아래 영상은 숨김(노치 자리에 영상 조각이 비치지 않게). 작은 칸 · 깊이 · 라이다는 그대로 */
+.fh.phone:has(.dv-stage>.u1d){padding:0}
+.dv-stage>.proto.pv.u1d,.dv-stage>.proto.pv.u142.u142-over{inset:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)}
+.dv.ph .dv-stage>img.dv-video[data-sd-cam]{object-fit:cover!important}
+.dv-stage:has(>.u1d .u1-mmap)>img.dv-video[data-sd-cam]{visibility:hidden}
 .dv.ph>:not(.dv-body){margin:0 8px 8px}
 /* 조종 화면: 조이스틱을 길게 눌러도 글자 선택·돋보기·길게 누르기 메뉴·끌기 그림자가 없게(iOS Safari 는 -webkit- 만 먹음). 입력란만 예외 */
 .fh:has(.dv.ph){-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
