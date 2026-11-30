@@ -152,8 +152,8 @@ describe('W135 스캔 화면 (mai 04:20)', () => {
   it('1. UNKNOWN + GLIM_FINAL_UNCONFIRMED + reason → 섬 한 곳 · 왼쪽 아래 빨간 글 없음', async () => {
     const why = 'GLIM 최종 결과를 확인하지 못했습니다';
     await openWith(say({ error_code: 'GLIM_FINAL_UNCONFIRMED', reason: why }));
-    expect(isle()).toBe(why);
-    expect(notesText()).not.toContain(why);
+    expect(isle()).toBe('지도 다듬기 문제 · 다시 시도');   // W151 · C2: GLIM 이 든 까닭은 사람 말 한 줄
+    expect(notesText()).not.toContain('지도 다듬기 문제');
     expect($('[data-note="unknown"]')).toBeNull();
   });
 

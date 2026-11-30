@@ -2281,7 +2281,7 @@ describe('지도 탭 · 시안 u7', () => {
     await click($('[data-open-map]'));
     expect($('[data-u4-splat-toggle]')?.getAttribute('aria-pressed')).toBe('false');
     expect($('[data-map]')).toBeTruthy();
-    expect($('[data-map-side]')?.textContent).toContain('실사 표면 (3DGS)');
+    expect($('[data-map-side]')?.textContent).toContain('실사 표면');
   });
 
   it('u7_2 관리: 장소 · 건물 · 층 편집(이름 바꾸기 · 삭제 · 더하기) + 지형 만들기 · 지도 올리기 · 휴지통', async () => {

@@ -418,7 +418,7 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
   it('후처리 실패 · 받은 > 0: 까닭 + 「받은 범위는 남아 있습니다」', async () => {
     noMap(() => prog('SAVED'), { [`GET /robots/r-a/slam/${SID}/post`]: { status: 200, body: job({ state: 'FAILED', stages: { GLIM: 'FAILED', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' }, reason: 'GLIM 이 멈춤', received_bytes: 52_000_000 }) } });
     await openFloor();
-    expect($('[data-floor-scan-why]')!.textContent).toBe('지도를 다듬지 못했습니다 · GLIM 이 멈춤. 받은 범위는 남아 있습니다.');
+    expect($('[data-floor-scan-why]')!.textContent).toBe('지도를 다듬지 못했습니다. 받은 범위는 남아 있습니다.');
     clean();
   });
   it('시작 안 됨: 층 화면도 「스캔이 시작되지 않음」 + reason 그대로 + 다시 스캔 (CANCELLED · SCAN_POSE_LOST)', async () => {

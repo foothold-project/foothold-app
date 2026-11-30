@@ -426,7 +426,7 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
       [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(409, 'MAPPING_ACTIVE', 'mapping active') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
     }));
     await open(); await openMake(); await flush();
-    expect($('[data-post-fail]')!.textContent).toBe('지도를 다듬지 못했습니다 · GLIM 이 멈춤.');   // mai 03:45: 받은 바이트가 0 보다 클 때만 「받은 범위는 남아 있습니다」
+    expect($('[data-post-fail]')!.textContent).toBe('지도를 다듬지 못했습니다.');   // mai 03:45: 받은 바이트가 0 보다 클 때만 「받은 범위는 남아 있습니다」
     await click($('[data-post-retry]'));
     expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_ACTIVE);
     await click($('[data-post-retry]'));
@@ -719,7 +719,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   it('시안 u7_6 · u7_7 · u7_8: 위치 맞춤 정상 = 스캔 화면, 이유 코드 = 위치 잃음 화면, 저장 중 = 처리 화면 · 서버에 없는 값은 확인 안 됨', async () => {
     await shown(prog('RUNNING', { elapsed_s: 402, distance_m: 182, ...src() }));
     expect(dlg().dataset.u7).toBe('u7_6_scan');
-    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잡힘Point-LIO');
+    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잡힘실시간 지도');
     expect($('[data-scan-walk="time"]')!.textContent).toBe('걸은 시간06:42분 : 초');
     expect($('[data-scan-walk="points"]')).toBeNull();   // point_count 없음 = 칸째 뺌(W70)
     expect($('[data-chip="mode"]')).toBeNull();   // 모드 보고 없음 = 칩 뺌
@@ -727,7 +727,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     await shown(prog('RUNNING', src({ fresh: false, position_valid: false, reason_code: 'POSITION_JUMP' })));
     expect(dlg().dataset.u7).toBe('u7_7_lost');
     expect($('[data-lost]')!.textContent).toContain(LIO_WHY.POSITION_JUMP);
-    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잃음Point-LIO');
+    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잃음실시간 지도');
     again();
     await shown(prog('SAVING', src({}, { stage: 'SAVING', processed_chunks: 1200 })));
     expect(dlg().dataset.u7).toBe('u7_8_process');
@@ -758,7 +758,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   it('정상: 실시간 위치 정상 · 0.1초 전 · 10Hz + 위치 x,y m(초록) · GLIM 받는 중 + 마지막 자료 나이', async () => {
     await shown(prog('RUNNING', src()));
     expect(line('point_lio').dataset.lamp).toBe('ok');
-    expect(line('point_lio').textContent).toBe('● Point-LIO 실시간 위치 정상 · 0.1초 전 · 10Hz · x 1.23 · y -2.35 m');
+    expect(line('point_lio').textContent).toBe('● 실시간 지도 실시간 위치 정상 · 0.1초 전 · 10Hz · x 1.23 · y -2.35 m');
     expect(line('glim').dataset.lamp).toBe('ok');
     expect(line('glim').textContent).toContain('받는 중 · 마지막 자료 0.4초 전');
     expect(box.textContent).not.toMatch(/SLAM/);
@@ -778,7 +778,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     }
     await shown(prog('STARTING', src({ fresh: false, active: null, reason_code: 'MISSING_DATA', pose_age_s: null, position_m: null }, { stage: 'STARTING', data_age_s: null })));
     expect(line('point_lio').dataset.lamp).toBe('warn');
-    expect(line('point_lio').textContent).toBe('● Point-LIO 기다리는 중');
+    expect(line('point_lio').textContent).toBe('● 실시간 지도 기다리는 중');
     expect(line('glim').textContent).toBe('● 지도 다듬기 켜는 중');
   });
 
@@ -786,7 +786,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect(GLIM_STAGE).toEqual({ OFF: '꺼짐', STARTING: '켜는 중', RECEIVING: '받는 중', SAVING: '저장 중', UNKNOWN: '상태를 알 수 없습니다' });
     await shown(prog('RUNNING', src({}, { stage: 'OFF', data_age_s: 75, reason: 'GLIM 이 응답하지 않습니다' })));
     expect(line('glim').dataset.lamp).toBe('bad');
-    expect(line('glim').textContent).toBe('● 지도 다듬기 꺼짐 · 마지막 자료 1분 전 · GLIM 이 응답하지 않습니다');
+    expect(line('glim').textContent).toBe('● 지도 다듬기 꺼짐 · 마지막 자료 1분 전 · 지도 다듬기 응답 없음 · 다시 시도');
     again();
     await shown(prog('SAVING', src({}, { stage: 'SAVING', data_age_s: 1.5, processed_chunks: 1200 })));
     expect(line('glim').dataset.lamp).toBe('warn');
