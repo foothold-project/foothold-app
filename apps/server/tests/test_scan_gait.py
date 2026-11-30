@@ -33,16 +33,20 @@ def test_cancel_ends_scan(setup):
     assert not rt.mapping.scanning(rid)
 
 
-def test_latched_refusal_closes_session_so_a_new_press_starts(setup):
+import pytest
+
+
+@pytest.mark.parametrize('code,reason', [('SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기'),
+                                         ('SCAN_GAIT_FAILED', '일어선 뒤 다시 누르기')])
+def test_latched_refusal_closes_session_so_a_new_press_starts(setup, code, reason):
     # mai 12/01 03:19: 에이전트가 잠금으로 Classic 을 못 바꾸면 녹화 없이 FAILED · SCAN_LATCHED 로 보고한다.
     # 서버는 그 세션을 CANCELLED 로 닫는다 (시작 안 된 채). 화면은 error_code · reason 한 줄, 다시 누르면 새 세션.
     http, headers, floor, rid, rt, peer, _ = setup
     initial = start(setup)
-    response = report(setup, initial, status='FAILED', phase='FAILED',
-                      error_code='SCAN_LATCHED', reason='정지 잠금 · 조종 시작으로 풀기')
+    response = report(setup, initial, status='FAILED', phase='FAILED', error_code=code, reason=reason)
     assert response.status_code == 202 and response.json().get('status') == 'CANCELLED'
     now = current(setup)
-    assert (now['status'], now['error_code'], now['reason']) == ('CANCELLED', 'SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기')
+    assert (now['status'], now['error_code'], now['reason']) == ('CANCELLED', code, reason)
     assert not rt.mapping.scanning(rid)
     again = start(setup)
     assert again['session_id'] != initial['session_id'] and rt.mapping.scanning(rid)
