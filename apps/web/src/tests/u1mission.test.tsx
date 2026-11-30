@@ -252,6 +252,16 @@ describe('W89 카드 아래 줄 · 넘기기 점(시안 순서)', () => {
     expect($('.u1-mission .ml .mu')!.textContent).toBe(' · 6 m 남음');
   });
 
+  it('서버 남은 거리 run.remaining_m(app-lx 16:59): 수 = 그 값 · null = 비움 · 칸 없음 = 앱 꺾은선', async () => {
+    withJobs();
+    await show(<Card1 r={{ ...run('MOVING', 1, 1, 4), remaining_m: 48.2 } as RunSnapshot} pose={at0(2, 4)} />);
+    expect($('.u1-mission .ml .mu')!.textContent).toBe(' · 48 m 남음');
+    await show(<Card1 r={{ ...run('MOVING', 1, 1, 4), remaining_m: null } as unknown as RunSnapshot} pose={at0(2, 4)} />);
+    expect($('.u1-mission .ml .mu')).toBeNull();
+    await show(<Card1 r={run('MOVING', 1, 1, 4)} pose={at0(2, 4)} />);
+    expect($('.u1-mission .ml .mu')!.textContent).toBe(' · 6 m 남음');
+  });
+
   it('일시정지: ⏸ + 「n m 전에 서 있음」 · 임무를 못 받으면 할 일 말 없음', async () => {
     withJobs(DAY, null);
     await show(<Card1 r={run('PAUSED', 1, 1, 4, 'STOPPED_BY_USER')} pose={at0(2, 4)} />);

@@ -123,12 +123,16 @@ const PAUSE_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" styl
  *  할 일 말 · 거리는 자료가 있을 때만(지점 임무 · 같은 판 로봇 위치) */
 export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string; pose?: Location | null }) {
   const { done, total } = run.progress, at = Math.min(run.step + 1, total), w = m?.wps[run.step], wp = w?.name || '', paused = run.status === 'PAUSED';
-  const k = jobKind(w, m?.jobs), far = m ? leftOf(pose, m.wps, run.step) : null, en = useLang() === 'en';
+  const k = jobKind(w, m?.jobs), en = useLang() === 'en';
+  // 서버 남은 거리(app-lx 16:59 · 25c96be4 · state.run.remaining_m · 웨이포인트 꺾은선): 수 = 그 값, null = 서버가 못 잼 → 비움(지어내지 않음),
+  // 칸 없음(옛 서버) = 앱이 받은 위치로 같은 꺾은선(leftOf)
+  const srvLeft = (run as RunSnapshot & { remaining_m?: number | null }).remaining_m, far = m ? leftOf(pose, m.wps, run.step) : null;
+  const left = srvLeft === undefined ? far?.left ?? null : srvLeft;
   const line: ReactNode = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
     : !total ? missionChip(run).text
     : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
     // 글 마디를 나눠 둔다(영어 사전이 마디마다 바꿈): 번호 · 지점 이름(서버 값) · 할 일 말(translate="no" · 위 JOB_WORD_EN · 앞 빈칸은 \u00a0: 줄이 inline-flex 라 마디 앞 보통 빈칸이 사라짐) · 꼬리
-    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? JOB_WORD_EN[k] : kindLabel(k)}`}</span>}{far?.left != null && <span className="mu">{` · ${meters(far.left)} 남음`}</span>}</>;
+    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? JOB_WORD_EN[k] : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
   return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={`예정 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 
