@@ -1218,7 +1218,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const b = useBoard(c, r), [place, demoSite, nowVer, hasMaps] = usePlace(c, b),
     run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run), job = jobLine(run, route, b);
   // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 카메라로(W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
-  const noMap = !run, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // vw = 그리는 보기(돌리기 전 한 판도 지도를 그리지 않게)
+  // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
+  // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
+  const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
+  const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
+  const mapOk = !!b.loc?.map_version_id && !stale, noMap = !run || !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
   useEffect(() => { if (noMap && view === 'map') setView('rgb'); }, [noMap, view]);
   const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
   // 큰 보기 키 안내 줄임(팀장 12:50): 3 초 뒤 한 줄 = 못 하는 까닭(driveWhy) · 아니면 지금 상태 짧게. 줄 때는 폭 · 높이 보간(컷 없음) · 움직임 줄이기면 바로 좁은 꼴(useKeyShow)
@@ -1263,15 +1267,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 카드 「임무 취소」(GUARD cc2e06e9 3 · mai 20:04): 큰 보기와 같은 글 · 같은 초록 단추 꼴 · 이전 · 재생 · 다음과 한 줄(위아래 선 맞춤)
   const cardAbort = !zoom && live0 && mine && !askAbort && !vgosOn
     ? <button type="button" className="jfb jtxt" disabled={ctlBusy} onClick={() => setAskAbort(true)} data-u4-runctl data-u4-run-abort>{RUN_ABORT}</button> : null;
-  // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
-  // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
-  const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
-  const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
   const mayAlign = c.user.role === 'ORG_ADMIN' || r.owner === c.user.id, conf = s?.location?.confidence;
   const weak = placed && realBot && typeof conf === 'number' && conf < WEAK_BELOW;   // 맞춤 약함: 점군이 지도 벽과 맞지 않음(0.5 미만 · 다듬기 상한이면 0 · null = 아직 대 보지 않음)
   const alignOpen = () => (mayAlign ? (setTab('drive'), setAligning(true)) : say(ALIGN_NO_RIGHT));
   const alignBtn = realBot && located && mayAlign && hasMaps && !aligning, alignText = weak ? ALIGN_WEAK : placed || stale ? ALIGN_AGAIN : ALIGN_FIRST;
-  const map = b.loc?.map_version_id && !stale ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} /> : <NoMap />;
+  const map = mapOk ? <MapView c={c} r={r} b={b} run={run} route={route} avs={avs} inset={view !== 'map'} /> : <NoMap />;
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
