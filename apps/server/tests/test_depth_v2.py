@@ -299,3 +299,21 @@ def test_open_channel_without_viewers_does_not_infer():
         await v2.close()
         return engine.calls, relay.published
     assert asyncio.run(scenario()) == ([], [])
+
+
+def test_good_picture_resets_worker_failure_count():
+    """R2: fail, fail, good, fail, fail stays on with RESTARTS=3; the good picture starts the count again."""
+    class Pattern(FakeEngine):
+        def infer(self, *args, **kwargs):
+            self.fail = len(self.calls) in (0, 1, 3, 4)
+            return super().infer(*args, **kwargs)
+
+    async def scenario():
+        relay = StubRelay(); engine = Pattern(); v2 = D.DepthV2(relay, engine)
+        await run_until(relay, v2, lambda: len(engine.calls) >= 6 or v2.off)
+        off = v2.off
+        await v2.close()
+        return engine, relay.published, off
+    engine, published, off = asyncio.run(scenario())
+    assert D.RESTARTS == 3 and not off, (len(engine.calls), engine.starts)
+    assert len(engine.calls) >= 6 and len(published) >= 2 and engine.starts == 5
