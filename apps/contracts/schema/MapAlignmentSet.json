@@ -1,0 +1,45 @@
+{
+  "$id": "fh-app/1/MapAlignmentSet",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "지도 위치 맞추기 (재위치 추정 1 단계, 11/30). 운영자가 로봇이 지금 서 있는 자리와 방향을 승인 지도 판 위에 찍는다.\n좌표는 map_version_id 의 틀 (m · rad, ChargePose 와 같음). 그 층의 지금 승인 판만 받는다. 실기 로봇만.",
+  "properties": {
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "format": "uuid",
+      "title": "Map Version Id",
+      "type": "string"
+    },
+    "x": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "maximum": 3.141592653589793,
+      "minimum": -3.141592653589793,
+      "title": "Yaw",
+      "type": "number"
+    }
+  },
+  "required": [
+    "floor_id",
+    "map_version_id",
+    "x",
+    "y",
+    "yaw"
+  ],
+  "title": "MapAlignmentSet",
+  "type": "object"
+}

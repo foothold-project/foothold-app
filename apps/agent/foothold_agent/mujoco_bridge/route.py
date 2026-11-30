@@ -322,3 +322,418 @@ class GridSource:
             self.grids[proof['image_sha256']] = Grid.from_image(gray_png_rows(png), proof['resolution'],
                                                                 proof['origin'], inflate_m=self.inflate_m)
         return data
+
+
+# ---- 찍은 목표점으로 이동 (약속 판 1.1): 예전 앱 mobile/sim 의 식을 그대로 옮긴 것 ----
+# 위 Grid · Follower 는 임무 run (LocalNav) 이 쓰므로 그대로 둔다. 아래는 찍은 목표 한 갈래만 쓴다.
+# 정본: mobile/sim/astar.js (평평한 층 지도, 높이 · 구역 없음), scenario.js createScenarioRunner,
+# ame2-adapter.js ame2WorldGoal, keyboard-ramp.js slewCommand. 같은 입력 · 같은 결과는
+# apps/agent/tests/test_goal_route_parity.py 가 node 로 예전 함수와 대조한다.
+
+CLEARANCE = 0.45   # walk-surface.js CLEARANCE (A* 벽 여유)
+SNAP = 0.6         # astar.js SNAP
+FREE_PX = 254
+
+
+class OccupancyMap:
+    """map.json 꼴 층 지도 (row 0 = 위, 254 = 빈칸): mobile/sim/lidar.js · astar.js 와 같은 칸."""
+
+    def __init__(self, w, h, res, origin, px):
+        self.w, self.h, self.res = int(w), int(h), float(res)
+        self.origin = (float(origin[0]), float(origin[1]))
+        self.px = bytes(px)
+        if self.w < 1 or self.h < 1 or not self.res > 0 or len(self.px) != self.w * self.h:
+            raise ValueError('map grid')
+        self._inflated = None
+
+    @classmethod
+    def from_json(cls, raw):
+        import base64
+        return cls(raw['w'], raw['h'], raw['res'], raw['origin'], base64.b64decode(raw['px'], validate=True))
+
+    def idx(self, x, y):
+        c = math.floor((x - self.origin[0]) / self.res)
+        r = self.h - 1 - math.floor((y - self.origin[1]) / self.res)
+        return -1 if c < 0 or r < 0 or c >= self.w or r >= self.h else r * self.w + c
+
+    def center(self, i):
+        return (self.origin[0] + (i % self.w + 0.5) * self.res,
+                self.origin[1] + (self.h - 1 - i // self.w + 0.5) * self.res)
+
+    def disk(self):
+        k = math.ceil(CLEARANCE / self.res)
+        return [(dr, dc) for dr in range(-k, k + 1) for dc in range(-k, k + 1)
+                if math.hypot(dr, dc) * self.res <= CLEARANCE + 1e-9]
+
+    def _stamp(self, grid, disk, r, c):
+        for dr, dc in disk:
+            rr, cc = r + dr, c + dc
+            if 0 <= rr < self.h and 0 <= cc < self.w:
+                grid[rr * self.w + cc] = 1
+
+    def inflate(self, extra=()):
+        """astar.js inflate: 254 아닌 칸 + 빈칸과 맞닿은 장애물 칸에서 CLEARANCE 안. extra = 라이다로 본 점 (사본에 더함)."""
+        if self._inflated is None:
+            w, h, px, disk = self.w, self.h, self.px, self.disk()
+            grid = bytearray(w * h)
+            for r in range(h):
+                for c in range(w):
+                    i = r * w + c
+                    if px[i] == FREE_PX:
+                        continue
+                    grid[i] = 1
+                    if ((c > 0 and px[i - 1] == FREE_PX) or (c < w - 1 and px[i + 1] == FREE_PX)
+                            or (r > 0 and px[i - w] == FREE_PX) or (r < h - 1 and px[i + w] == FREE_PX)):
+                        self._stamp(grid, disk, r, c)
+            self._inflated = bytes(grid)
+        if not extra:
+            return self._inflated
+        out, disk = bytearray(self._inflated), self.disk()
+        for x, y in extra:
+            i = self.idx(x, y)
+            if i >= 0:
+                self._stamp(out, disk, i // self.w, i % self.w)
+        return bytes(out)
+
+    def raw(self):
+        return bytes(0 if v == FREE_PX else 1 for v in self.px)
+
+    def visible(self, grid, a, b):
+        """astar.js visible: 선분이 지나는 칸이 모두 열렸나 (칸 꼭짓점을 곧게 지나면 양옆 칸도)."""
+        w, h, res = self.w, self.h, self.res
+        x0, y0 = (a[0] - self.origin[0]) / res, (a[1] - self.origin[1]) / res
+        dx, dy = (b[0] - a[0]) / res, (b[1] - a[1]) / res
+
+        def blocked(c, r):
+            return c < 0 or r < 0 or c >= w or r >= h or grid[(h - 1 - r) * w + c]
+        c, r = math.floor(x0), math.floor(y0)
+        end_c = math.floor((b[0] - self.origin[0]) / res)
+        end_r = math.floor((b[1] - self.origin[1]) / res)
+        if blocked(c, r):
+            return False
+        sx = (dx > 0) - (dx < 0)
+        sy = (dy > 0) - (dy < 0)
+        inf = float('inf')
+        tdx = 1 / abs(dx) if sx else inf
+        tdy = 1 / abs(dy) if sy else inf
+        tx = (c + 1 - x0) * tdx if sx > 0 else (x0 - c) * tdx if sx < 0 else inf
+        ty = (r + 1 - y0) * tdy if sy > 0 else (y0 - r) * tdy if sy < 0 else inf
+        while min(tx, ty) <= 1:
+            if c == end_c and r == end_r:
+                break
+            if abs(tx - ty) < 1e-9:
+                if blocked(c + sx, r) or blocked(c, r + sy):
+                    return False
+                c += sx; r += sy; tx += tdx; ty += tdy
+            elif tx < ty:
+                c += sx; tx += tdx
+            else:
+                r += sy; ty += tdy
+            if blocked(c, r):
+                return False
+        return True
+
+    def snap(self, grid, i0):
+        """astar.js snap: 띠 안 칸 -> 원래 지도 빈 칸으로만 걸어 SNAP 안 가장 가까운 띠 밖 칸, 없으면 -1."""
+        if not grid[i0]:
+            return i0
+        w, h, px, limit = self.w, self.h, self.px, SNAP / self.res
+        r0, c0 = i0 // w, i0 % w
+        seen, q, k = {i0}, [i0], 0
+        while k < len(q):
+            i = q[k]; k += 1
+            r, c = i // w, i % w
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                rr, cc = r + dr, c + dc
+                j = rr * w + cc
+                if (rr < 0 or cc < 0 or rr >= h or cc >= w or j in seen or px[j] != FREE_PX
+                        or math.hypot(rr - r0, cc - c0) > limit):
+                    continue
+                if not grid[j]:
+                    return j
+                seen.add(j); q.append(j)
+        return -1
+
+    def search(self, grid, s, g):
+        """astar.js search: 8 방향 A*, octile, 모서리 자르기 금지. 같은 이진 힙 (같은 갈림 순서)."""
+        w, h = self.w, self.h
+        n_cells = w * h
+        cost, parent, done = [math.inf] * n_cells, [-1] * n_cells, bytearray(n_cells)
+        gr, gc = g // w, g % w
+        root2 = math.sqrt(2)
+
+        def estimate(i):
+            dr, dc = abs(i // w - gr), abs(i % w - gc)
+            return max(dr, dc) + (root2 - 1) * min(dr, dc)
+        hf, hi = [], []
+
+        def push(f, i):
+            hf.append(f); hi.append(i)
+            k = len(hf) - 1
+            while k:
+                p = (k - 1) >> 1
+                if hf[p] <= f:
+                    break
+                hf[k], hi[k] = hf[p], hi[p]
+                k = p
+            hf[k], hi[k] = f, i
+
+        def pop():
+            top = hi[0]
+            f, i = hf.pop(), hi.pop()
+            n = len(hf)
+            if n:
+                k = 0
+                while True:
+                    m = 2 * k + 1
+                    if m >= n:
+                        break
+                    if m + 1 < n and hf[m + 1] < hf[m]:
+                        m += 1
+                    if hf[m] >= f:
+                        break
+                    hf[k], hi[k] = hf[m], hi[m]
+                    k = m
+                hf[k], hi[k] = f, i
+            return top
+        cost[s] = 0
+        push(estimate(s), s)
+        while hf:
+            i = pop()
+            if done[i]:
+                continue
+            if i == g:
+                break
+            done[i] = 1
+            r, c = i // w, i % w
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    rr, cc = r + dr, c + dc
+                    j = rr * w + cc
+                    if (not dr and not dc) or rr < 0 or cc < 0 or rr >= h or cc >= w or grid[j] or done[j]:
+                        continue
+                    if dr and dc and (grid[r * w + cc] or grid[rr * w + c]):
+                        continue
+                    nc = cost[i] + (root2 if dr and dc else 1)
+                    if nc < cost[j]:
+                        cost[j], parent[j] = nc, i
+                        push(nc + estimate(j), j)
+        if not math.isfinite(cost[g]):
+            return None
+        cells, i = [], g
+        while i >= 0:
+            cells.append(self.center(i))
+            i = parent[i]
+        cells.reverse()
+        return cells
+
+    def find_path(self, start, goal, extra=()):
+        """astar.js findPath (평평한 지도): start 를 뺀 경유점 [(x, y), ...] (끝 = goal), 목표가 띠 안 · 지도 밖이거나 길이 없으면 None."""
+        grid = self.inflate(extra)
+        si, g = self.idx(*start), self.idx(*goal)
+        if si < 0 or g < 0 or self.px[g] != FREE_PX or grid[g]:
+            return None
+        start, goal = (float(start[0]), float(start[1])), (float(goal[0]), float(goal[1]))
+        if self.visible(grid, start, goal):
+            return [goal]
+        s = self.snap(grid, si)
+        if s < 0 or (s != si and not self.visible(self.raw(), start, self.center(s))):
+            return None
+        cells = self.search(grid, s, g)
+        if not cells:
+            return None
+        if s == si:
+            cells.insert(0, start)
+        cells.append(goal)
+        out = [] if s == si else [cells[0]]
+        a = cells[0]
+        for k in range(1, len(cells)):
+            if not self.visible(grid, a, cells[k]):
+                a = cells[k - 1]
+                out.append(a)
+        out.append(cells[-1])
+        return out
+
+    def ray(self, x, y, angle, max_range):
+        """lidar.js mapRay: res/4 걸음으로 첫 막힌 칸 (0) 까지 거리, 없으면 inf."""
+        s = self.res / 4
+        dx, dy = math.cos(angle) * s, math.sin(angle) * s
+        t = 0.
+        while t <= max_range:
+            i = self.idx(x, y)
+            if i >= 0 and self.px[i] == 0:
+                return t
+            t += s; x += dx; y += dy
+        return math.inf
+
+    def front(self, x, y, yaw, rays=360, max_range=12.):
+        """scenario.js frontDistance 를 이 지도 광선 (360 줄 고리의 앞 ±30°) 으로. 라이다로 본 앞 1 m 안 점도 함께 (다시 찾기용)."""
+        best, seen = math.inf, []
+        for i in range(rays):
+            if min(i, rays - i) * 2 * math.pi / rays > math.pi / 6:
+                continue
+            a = yaw + i * 2 * math.pi / rays
+            d = self.ray(x, y, a, max_range)
+            best = min(best, d)
+            if d <= 1:
+                seen.append((x + math.cos(a) * d, y + math.sin(a) * d))
+        return best, seen
+
+
+def front_distance(rays):
+    """scenario.js frontDistance: 0 번 줄이 앞, ±30° 안 가장 가까운 값."""
+    n, best = len(rays), math.inf
+    for i in range(n):
+        if min(i, n - i) * 2 * math.pi / n <= math.pi / 6:
+            best = min(best, rays[i])
+    return best
+
+
+START_COMMAND_SLEW = dict(up=(1.5, .5, 2.4), down=(3.75, 1.25, 3.0))  # keyboard-ramp.js (m/s², rad/s²)
+
+
+def slew_command(previous, target, dt, slew=START_COMMAND_SLEW):
+    """keyboard-ramp.js slewCommand: 찍은 목표 · 손 조종이 같이 쓰는 START 가감속 (STOP 은 이 밖)."""
+    out = []
+    for i, goal in enumerate(target):
+        start = previous[i] if i < len(previous) else 0
+        slowing = abs(goal) < abs(start) or start * goal < 0
+        limit = (slew['down'] if slowing else slew['up'])[i] * dt
+        out.append(start + max(-limit, min(limit, goal - start)))
+    return out
+
+
+def ame2_world_goal(pose, point, heading):
+    """ame2-adapter.js ame2WorldGoal: 세계 경유점 -> 몸 기준 [x, y, sin, cos], 2 m 안으로 자름 (정책 걸음마다 다시)."""
+    x0, y0, yaw = pose
+    dx, dy = point[0] - x0, point[1] - y0
+    x = math.cos(yaw) * dx + math.sin(yaw) * dy
+    y = -math.sin(yaw) * dx + math.cos(yaw) * dy
+    distance = math.hypot(x, y)
+    if distance > 2:
+        scale = (2 - 2.220446049250313e-16 * 2) / distance
+        x *= scale
+        y *= scale
+    error = heading - yaw
+    return [x, y, math.sin(error), math.cos(error)]
+
+
+# scenario.js 상수
+POLICY_DT = .02  # main.js: 찍은 목표의 START 가감속은 정책 걸음 .02 s 마다
+REACH_RADIUS, BLOCK_RANGE, STALL_S, STALL_GAIN, STALL_TURN, BEHIND = .3, .6, 5, .1, .1, 2.6
+DEFAULT_VX, DEFAULT_WZ = .4, .6   # settings.js
+# 모드별 (policy-modes.js · manual-settings.js MODE_COMMAND_CAPS · start-demo-adapter.js runnerVx 1.2)
+GOAL_MODES = {
+    'start': dict(direct=False, start_demo=True, goal_vx=1.2, turn_in_place=1.2, turn_walking=1., slew=True),
+    # 순정 (classic · sport): 예전 앱에 없던 모드라 START 밖 속도 모드 (nvidia) 의 식 · 값을 쓴다 (가정, 보고에 적음)
+    'factory': dict(direct=False, start_demo=False, goal_vx=DEFAULT_VX, turn_in_place=1., turn_walking=1., slew=False),
+    'ame2': dict(direct=True, start_demo=False, goal_vx=DEFAULT_VX, turn_in_place=1., turn_walking=1., slew=False),
+}
+
+
+def _bounded(value, low, high, fallback):
+    return value if type(value) in (int, float) and math.isfinite(value) and low <= value <= high else fallback
+
+
+class GoalFollower:
+    """scenario.js createScenarioRunner 의 찍은 곳 가기 (goal=true) 한 갈래.
+
+    tick(pose, front, dt) -> ('velocity', [vx, 0, wz]) | ('ame2', (x, y), heading) | ('done', 이유)
+    이유: ARRIVED · BLOCKED (앞 막힘 · STALL 은 STALL) · ZONE. pose = (x, y, yaw)."""
+
+    def __init__(self, mode, *, limits=None, enters_zone=None):
+        self.mode, self.config = mode, GOAL_MODES[mode]
+        limits = limits or {}
+        # runner.start: 찍은 목표는 goalVx (조직 sim_runner_vx 가 있으면 그것), 조직 · 어댑터 상한이 낮추기만 한다
+        self.max_vx = min(_bounded(limits.get('vx'), .1, 1.5, self.config['goal_vx']),
+                          _bounded(limits.get('caps_vx'), 0, 1.5, math.inf))
+        turn = self.config['turn_in_place']
+        self.max_wz = min(_bounded(limits.get('wz'), .1, turn, DEFAULT_WZ), _bounded(limits.get('caps_wz'), 0, turn, math.inf))
+        self.enters_zone = enters_zone
+        self.points = []
+        self.index = 0
+        self.active = False
+        self.origin = None
+
+    def start(self, points, origin):
+        self.points = [tuple(p) for p in points]
+        self.index, self.origin = 0, (float(origin[0]), float(origin[1]))
+        self.best = self.turn = math.inf
+        self.stall = self.spin = 0
+        self.active = bool(self.points)
+        self.last = [0., 0., 0.]
+        return self.active
+
+    def remaining(self, pose):
+        if not self.active or self.index >= len(self.points):
+            return 0.
+        x, y = pose[0], pose[1]
+        total, a = 0., (x, y)
+        for p in self.points[self.index:]:
+            total += math.hypot(p[0] - a[0], p[1] - a[1])
+            a = p[:2]
+        return total
+
+    def tick(self, pose, front=math.inf, dt=0.):
+        result = self._tick(pose, front, dt)
+        if result[0] == 'velocity' and self.config['slew']:
+            result = ('velocity', slew_command(self.last, result[1], POLICY_DT))
+        if result[0] == 'velocity':
+            self.last = list(result[1])
+        elif result[0] == 'ame2':
+            self.last = [0., 0., 0.]
+        return result  # 'done' 은 마지막 속도를 남긴다 (끝난 뒤 START 가감속의 출발값)
+
+    def _tick(self, pose, front, dt):
+        x, y, yaw = pose
+        config = self.config
+        while self.index < len(self.points):
+            p = self.points[self.index]
+            dx, dy = p[0] - x, p[1] - y
+            dist = math.hypot(dx, dy)
+            if dist <= REACH_RADIUS:
+                self.index += 1
+                self.best = self.turn = math.inf
+                self.stall = self.spin = 0
+                continue
+            a = math.atan2(dy, dx) - yaw
+            error = math.atan2(math.sin(a), math.cos(a))
+            if self.spin and abs(error) > BEHIND and math.copysign(1, error) != self.spin:
+                error = self.spin * (2 * math.pi - abs(error))
+            self.spin = math.copysign(1, error) if abs(error) > BEHIND else 0
+            forward = abs(error) < .4
+            vx = self.max_vx if forward else 0
+            if (forward if config['direct'] else vx) and not front > BLOCK_RANGE:
+                return self._done('BLOCKED')
+            gained = False
+            if dist < self.best - STALL_GAIN:
+                self.best, gained = dist, True
+            if abs(error) < self.turn - STALL_TURN:
+                self.turn, gained = abs(error), True
+            if gained:
+                self.stall = 0
+            else:
+                self.stall += dt
+                if self.stall >= STALL_S:
+                    return self._done('STALL')
+            if ((config['direct'] or vx) and self.enters_zone is not None
+                    and self.enters_zone(x, y, math.atan2(dy, dx) if config['direct'] else yaw,
+                                         1.2 if config['direct'] else vx)):
+                return self._done('ZONE')
+            if config['direct']:
+                nxt = self.points[self.index + 1] if self.index + 1 < len(self.points) else None
+                prev = self.points[self.index - 1] if self.index > 0 else self.origin
+                path_yaw = (math.atan2(nxt[1] - p[1], nxt[0] - p[0]) if nxt else
+                            math.atan2(p[1] - prev[1], p[0] - prev[0]))
+                heading = p[2] if len(p) > 2 and p[2] is not None and math.isfinite(p[2]) else path_yaw
+                return ('ame2', (p[0], p[1]), heading)
+            wz, speed = max(-self.max_wz, min(self.max_wz, 1.5 * error)), vx
+            if config['start_demo'] and speed:
+                wz = max(-config['turn_walking'], min(config['turn_walking'], wz))
+                speed = speed if abs(wz) < .2 else min(self.max_vx, max(.3, min(.8, speed)))
+            return ('velocity', [speed, 0, wz])
+        return self._done('ARRIVED')
+
+    def _done(self, reason):
+        self.active = False
+        return ('done', reason)

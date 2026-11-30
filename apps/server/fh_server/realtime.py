@@ -2570,6 +2570,8 @@ class Realtime:
             _, peer.simulation = await self.read(self.agent_auth, ws.headers)
             cap_read_at = self.clock()
             speed_cap = await self.read(robot_speed_cap, self.factory, self.settings.org_id, rid) if peer.simulation else None
+            from . import map_alignment
+            alignment = await self.read(map_alignment.current, self.factory, self.settings.org_id, rid) if not peer.simulation else None
             peer.server_drive = self.settings.drive_enabled(rid)
             peer.measure_vy = 'measure_vy' in (hello.drive_features or ())
             peer.auth_checked = auth_started
@@ -2597,6 +2599,7 @@ class Realtime:
             self.field_approvals.pop(rid, None)
             if not peer.simulation:
                 self.put(peer, C.AgentFieldApproval(expires_at=None).model_dump(mode='json'))
+                map_alignment.replay(self, peer, rid, alignment, cap_read_at)  # t='map.align' anchor=false
             self.inventory.submit(rid, [d.model_dump(mode='json') for d in hello.devices],
                 hello.robot_model, digest(ws.headers.get('authorization', '')[7:]))
             r = self.arbiter.robot(rid)
@@ -2882,6 +2885,9 @@ class Realtime:
                         pose[key] = None
                 elif (pose['floor_id'], pose['map_version_id']) != (context['floor_id'], context['map_version_id']):
                     pose.update(floor_id=None, map_version_id=None, x=None, y=None, yaw=None, confidence=None)
+        if context is None and not peer.simulation:
+            from .map_alignment import check_pose
+            check_pose(self, rid, pose)  # Point-LIO floor/map ids only as the stored alignment
         peer.record_pose = None
         if not stale_floor:
             peer.record_pose = dict(pose)

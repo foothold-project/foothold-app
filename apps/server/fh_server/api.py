@@ -1135,4 +1135,6 @@ def create_app(settings: Settings | None = None):
     phone_telemetry.install(app, DB, Identity, fail, authorize, issuer, find_robot)
     from . import pairing
     pairing.install(app, DB, Identity, fail, authorize, settings, find_robot, robot_event, issuer)
+    from . import map_alignment
+    map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)
     return app

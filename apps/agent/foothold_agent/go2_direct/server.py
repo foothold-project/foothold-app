@@ -9,7 +9,7 @@ from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
 from .reporting import devices, project
-from .sink import Go2Sink, server_velocity
+from .sink import Go2Sink, goal_velocity, server_velocity
 from .identity import expected_serial, verify, ResumeGate
 
 
@@ -31,8 +31,24 @@ class DriveSession(Session):
         self.posture_sink = None
         self.posture_gate = lambda: True
         self.run_result = None
+        self.goal = None  # 찍은 목표점 (go2_direct.goal.RealGoal), run() 이 꽂는다
+        self.goal_intent = False  # Core 의 지금 입력이 목표점 칸 것이면 참 (투영 · sink 검사가 상자 한도)
         super().__init__(identity={'robot_model': 'unitree_go2', 'drive_features': ['measure_vy']},
-                         axes_validator=axes, velocity_projection=project_velocity, **kwargs)
+                         axes_validator=axes, velocity_projection=self._project, **kwargs)
+
+    def _project(self, vx, vy, wz):
+        if self.goal_intent:
+            return goal_velocity((vx, vy, wz)), ''
+        return project_velocity(vx, vy, wz)
+
+    def _goal_input(self, axes):
+        """목표점 칸 입력 (상자 안인 값만, goal_tick 이 먼저 거른다)."""
+        self._command_input(goal_velocity(axes), goal=True)
+
+    def _goal_release(self):
+        """목표가 바깥에서 끝났을 때 (화면 취소 · 조종권 바뀜): 남은 목표 입력을 바로 0 으로 (잠그지 않음)."""
+        if self.goal_intent and self.lease_confirmed and self.holder_type == 'USER':
+            self._goal_input((0., 0., 0.))
 
     def disconnect(self):
         # Socket close is an immediate local STOP, independent of link grace.
@@ -43,7 +59,34 @@ class DriveSession(Session):
         self.core.st = None  # no old measurement can acknowledge this STOP epoch
         return super().connect()
 
+    def _finish(self, actions=(), *, state=False):
+        effects = super()._finish(actions, state=state)
+        if self.goal is not None and self.goal.outgoing and self.connected:
+            effects, self.goal.outgoing = Effects(effects.motion, effects.messages + tuple(self.goal.outgoing)), []
+        return effects
+
+    def goal_tick(self):
+        """서버 루프 (.02 s) 마다: 찍은 목표의 축을 서버 손 조종과 같은 관문 (movement_gate · Core) 으로 넣는다."""
+        axes = self.goal.spin() if self.goal is not None else None
+        if axes is not None:
+            try:
+                goal_velocity(axes)
+            except ValueError:
+                # mai 01:36: 상자 밖 · NaN 은 잠금이 아니다. 그 목표만 버리고 0 으로 선다 (Core · sink 에 닿지 않음, 조종권 그대로)
+                self.goal.fail('BAD_GOAL_OUTPUT')
+                axes = (0., 0., 0.)
+        if axes is not None and self.lease_confirmed and self.holder_type == 'USER':
+            neutral = axes == (0., 0., 0.) and not self.core.latch and not self.core.sim_block()
+            if self.movement_gate is None or not self.movement_gate(neutral=neutral):
+                if any(axes) and self.core.need_neutral and self.core.controller == self.lease_id:
+                    axes = (0., 0., 0.)  # 끊김 (deadman) 뒤: 목표 시작 때처럼 0 한 번 다음 걸음부터 (손 뗌 관문 그대로)
+                self._goal_input(axes)
+        return self._finish()
+
     def shutdown(self):
+        if self.goal is not None:
+            self.goal.cancel('LEASE_LOST')
+            self.goal.outgoing = []
         if self.posture_sink is not None:
             self.posture_sink.cancel_posture('DISCONNECTED')
         self.lease_confirmed = False
@@ -127,14 +170,32 @@ class DriveSession(Session):
             if frame.get('t') == 'unlock' and self.identity_gate is not None:
                 self.identity_gate.request(frame, self)
                 return self.tick()
+            if frame.get('t') == 'goal' and self.goal is not None:
+                super().receive({'t': 'ping'})
+                self.goal.request(frame)
+                return self._finish(state=True)
+            if frame.get('t') == 'goal.cancel' and self.goal is not None:
+                if frame.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
+                    self.goal.cancel(frame['reason'], frame.get('goal_id'))
+                    if not self.goal.active:
+                        self._goal_release()
+                return self.tick()
+            if frame.get('t') == 'cmd' and self.goal is not None and self.goal.active:
+                if axes(frame.get('axes')) == (0., 0., 0.):
+                    return self.tick()  # 목표가 움직이는 동안 화면의 0 (손 뗌 · 심장 박동) 은 목표 입력을 덮지 않는다
+                self.goal.cancel('HAND')  # 막대 · 키: 목표만 끊고 잠그지 않는다, 이 입력이 바로 이어진다
             if frame.get('t') == 'cmd' and axes(frame.get('axes')) is None:
                 self.core.st = None
                 self.core.stop('outside server-drive command table')
                 return self._finish((MotionCommand('stop'),), state=True)
             if frame.get('t') == 'stop':
+                if self.goal is not None:
+                    self.goal.cancel('STOP')
                 if self.posture_sink is not None:
                     self.posture_sink.cancel_posture()
                 self.core.st = None
+            if frame.get('t') == 'lease' and frame.get('lease_id') != self.lease_id and self.goal is not None:
+                self.goal.cancel('LEASE_LOST')
             if frame.get('t') == 'lease' and frame.get('lease_id') != self.lease_id and self.posture_sink is not None:
                 self.posture_sink.cancel_posture('LEASE_CHANGED')
             if frame.get('t') == 'lease' and frame.get('holder_type') not in (None, 'USER'):
@@ -143,7 +204,8 @@ class DriveSession(Session):
                 return self.tick()
         return super().receive(frame)
 
-    def _command_input(self, axes):
+    def _command_input(self, axes, goal=False):
+        self.goal_intent = goal  # 손 조종 · 다른 입력은 손 조종 표, 목표점 칸만 상자 한도
         # Posture can project a deflection to zero only after the input gate
         # has checked the original, authorized joystick sample for neutral.
         if self.posture_sink is not None and (
@@ -222,7 +284,7 @@ class ServerSink:
     def apply(self, command):
         # Tick/telemetry output cannot refresh the original operator input clock.
         self.sink.apply(command, source='server', input_received_at=self.session.core.intent_t,
-                        operator_stop=self.session.operator_stop)
+                        operator_stop=self.session.operator_stop, goal=self.session.goal_intent)
 
     def output_safety(self):
         return self.sink.output_safety()
@@ -264,6 +326,10 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         if getattr(config.approval, 'serial_unavailable', False):
             gate = ResumeGate(config.approval, feedback, check=identity_check)
         session = DriveSession(feedback, identity_gate=gate)
+        from .goal import OnboardLocator, RealGoal
+        from .sink import start_active
+        session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now, locator=OnboardLocator(session),
+                                policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory')
         client = client_factory(session, ServerSink(sink, session), config.link)
         from foothold_agent.mapping.runtime import attach
         mapping_task = attach(session, channel, config.link, getattr(config, 'robot', None), env)
@@ -293,6 +359,8 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
                 client._emit(session.feedback_lost())
             healthy = feedback.healthy()
             session.update_devices(devices(feedback.telemetry(), session.now()))
+            if session.goal is not None and session.goal.active:
+                client._emit(session.goal_tick())
             await asyncio.sleep(.02)
         for task in tasks:
             if task.done():

@@ -1,0 +1,589 @@
+"""찍은 목표점 (약속 판 1.2) 실기 Go2 에이전트: DriveSession + RealGoal, 가짜 SDK · 가짜 odom 만 (로봇 · DDS 없음).
+
+odom 목표를 지금 자리에서 직선으로 예전 runner 식으로 따라가되, 출력은 실기 서버 조종 명령표 안 값만 나간다."""
+import json
+import math
+import socket
+
+import pytest
+
+from foothold_agent.go2_direct.goal import RealGoal, odom_pose
+from test_go2_server_drive import rig
+from test_go2_start_input import FakeRunner, runner  # noqa: F401 (fixture)
+
+GID = '22222222-2222-4222-8222-222222222222'
+
+
+class Odom:
+    def __init__(self, x=0., y=0., yaw=0.):
+        self.x, self.y, self.yaw, self.fresh = x, y, yaw, True
+
+    def __call__(self):
+        topic = {'fresh': self.fresh, 'age_s': 0.}
+        return {'sources': {'sportmodestate': topic, 'lowstate': topic}, 'position': [self.x, self.y, .3],
+                'quaternion': [math.cos(self.yaw / 2), 0., 0., math.sin(self.yaw / 2)]}
+
+
+@pytest.fixture
+def g():
+    now, sink, normal, emergency, session, client, measured, frame = rig()
+    odom = Odom()
+    policy = ['factory']
+    session.goal = RealGoal(session, telemetry=odom, policy=lambda: policy[0], now=now)
+    sent = []
+    emit = client._emit
+
+    def capture(effects):
+        sent.extend(m for m in effects.messages if m.get('t') == 'goal.state')
+        return emit(effects)
+    client._emit = capture
+
+    class G:
+        pass
+    g = G()
+    g.now, g.sink, g.session, g.client, g.measured, g.frame, g.odom, g.sent, g.policy = (
+        now, sink, session, client, measured, frame, odom, sent, policy)
+    return g
+
+
+def goal(g, x, y, **over):
+    body = dict(request_id=GID, lease_id='fake-lease', goal_id=GID, frame='odom', map_version_id=None,
+                floor_id=None, x=x, y=y, yaw=None)
+    g.frame('goal', **{**body, **over})
+
+
+def step(g, n, until=None):
+    outs = []
+    for k in range(n):
+        g.now.value += .02
+        if k % 10 == 0:
+            g.frame('ping')  # 서버 연결이 살아 있음
+        g.measured()
+        g.client._emit(g.session.goal_tick())
+        g.sink.drain()
+        v = tuple(g.session.core.out)  # Core 가 낸 명령 (SDK 쪽 램프 전)
+        outs.append(v)
+        g.odom.x += math.cos(g.odom.yaw) * v[0] * .02
+        g.odom.y += math.sin(g.odom.yaw) * v[0] * .02
+        g.odom.yaw += v[2] * .02
+        if until and until():
+            break
+    return outs
+
+
+def test_odom_pose_needs_both_fresh_topics():
+    odom = Odom(1, 2, .5)
+    assert odom_pose(odom()) == pytest.approx((1, 2, .5))
+    odom.fresh = False
+    assert odom_pose(odom()) is None
+
+
+def test_straight_goal_turns_then_drives_and_arrives(g):
+    goal(g, -2., 0.)  # 바로 뒤
+    outs = step(g, 2000, until=lambda: not g.session.goal.active)
+    states = [(m['state'], m['reason']) for m in g.sent]
+    assert states[0] == ('planning', None) and states[1][0] == 'moving' and states[-1] == ('arrived', None)
+    assert g.sent[0]['path'] == [[0., 0.], [-2., 0.]] and g.sent[0]['policy'] == 'factory'
+    moving = [o for o in outs if any(o)]
+    assert moving[0][0] == 0 and abs(moving[0][2]) == pytest.approx(.5)  # 큰 방향 오차: 제자리 회전 먼저 (.6 을 .5 로 자름)
+    assert all(0 <= o[0] <= 1.5 and o[1] == 0 and -.5 <= o[2] <= .5 for o in outs)  # 목표점 칸 상자 (mai 01:31)
+    assert math.hypot(g.odom.x + 2, g.odom.y) <= .3 + 1.5 * .02
+    assert not g.session.core.latch
+
+
+def test_hand_cancels_without_latch_and_zero_heartbeat_is_ignored(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    assert g.session.goal.active and g.session.core.out[0] == pytest.approx(.4)  # 순정 찍은 목표 vx (GOAL_MODES factory)
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
+    assert g.session.goal.active
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, .5])
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('cancelled', 'HAND')
+    assert not g.session.goal.active and not g.session.core.latch
+
+
+def test_stop_cancels_and_latches(g):
+    goal(g, 3., 0.)
+    step(g, 20)
+    g.frame('stop', stop_ref=1, cause='user_stop')
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('cancelled', 'STOP')
+    assert g.session.core.latch
+
+
+def test_server_cancel_and_lease_change(g):
+    goal(g, 3., 0.)
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED')
+    assert g.sent[-1]['reason'] == 'CANCELLED'
+    goal(g, 3., 0.)
+    g.frame('lease', lease_id='other-lease', holder_type='USER')
+    assert g.sent[-1]['reason'] == 'LEASE_LOST' and not g.session.goal.active
+
+
+@pytest.mark.parametrize('case, reason', [('map', 'NO_POSE'), ('ame2', 'UNSUPPORTED'), ('pose', 'NO_POSE'),
+                                          ('lease', 'LEASE_LOST'), ('latched', 'LATCHED')])
+def test_refusals(g, case, reason):
+    over = {}
+    if case == 'map':  # 위치 맞추기가 없는 에이전트: 지도 위 자리를 모른다
+        over = dict(frame='map', map_version_id=GID, floor_id=GID)
+    if case == 'ame2':
+        g.policy[0] = 'ame2'
+    if case == 'pose':
+        g.odom.fresh = False
+    if case == 'lease':
+        over = dict(lease_id='wrong')
+    if case == 'latched':
+        g.frame('stop', stop_ref=1, cause='user_stop')
+    goal(g, 3., 0., **over)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', reason)
+    assert not g.session.goal.active
+
+
+def test_lost_odom_fails_no_pose_after_a_second(g):
+    goal(g, 3., 0.)
+    step(g, 10)
+    g.odom.fresh = False
+    step(g, 60)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+
+
+def test_ame2_runner_goal_request_shape(runner):  # noqa: F811
+    from foothold_agent.go2_direct.runner_link import RunnerLink
+    link = RunnerLink(runner.port)
+    try:
+        link.goal(1.5, -2, .25)
+        raw, _ = runner.sock.recvfrom(1024)
+        msg = json.loads(raw)
+        assert msg.pop('token') == FakeRunner.TOKEN and type(msg.pop('seq')) is int
+        assert msg == {'t': 'goal', 'x': 1.5, 'y': -2.0, 'yaw': .25}
+        for bad in ((math.nan, 0, 0), (0, 0, 7.), (20000, 0, 0)):
+            with pytest.raises(ValueError):
+                link.goal(*bad)
+        runner.sock.settimeout(.05)
+        with pytest.raises(socket.timeout):
+            runner.sock.recvfrom(1024)  # 거절된 값은 보내지 않는다
+    finally:
+        link.sock.close()
+
+
+# ---- 판 1.2: 도착은 잠금 아님 · 여러 점 · 지도 위 목표 (위치 맞추기) ----
+
+def screen_zero(g):
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 0])
+
+
+@pytest.mark.parametrize('when', ['at_arrival', 'later'])
+def test_arrival_is_not_a_latch_and_the_stick_moves_at_once(g, when):
+    """팀장 01:06: 도착 = 서기만, 조종권 그대로. 도착 뒤 막대 cmd 가 바로 Core 출력이 된다."""
+    goal(g, 1., 0.)
+    step(g, 1000, until=lambda: not g.session.goal.active)
+    assert g.sent[-1]['state'] == 'arrived'
+    if when == 'later':
+        for _ in range(20):  # 화면은 조종권을 쥔 동안 0 을 끊김 없이 (apps/web robotu4 시험)
+            screen_zero(g)
+            step(g, 2)
+    assert not g.session.core.latch and g.session.lease_id == 'fake-lease'
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
+    g.measured()
+    assert tuple(g.session.core.out) == (1.5, 0., 0.)
+
+
+def test_appended_points_pass_in_order_and_the_last_stops(g):
+    goal(g, 1., 0.)
+    step(g, 3)
+    goal(g, 1., 1., goal_id='33333333-3333-4333-8333-333333333333', append=True)
+    goal(g, 0., 1., goal_id='44444444-4444-4444-8444-444444444444', append=True)
+    step(g, 3000, until=lambda: not g.session.goal.active)
+    assert {m['goal_id'] for m in g.sent} == {GID}
+    moving = [m for m in g.sent if m['state'] == 'moving']
+    assert [b['index'] for a, b in zip(moving, moving[1:]) if b['index'] != a['index']] == [1, 2]
+    assert [m['state'] for m in g.sent].count('arrived') == 1 and g.sent[-1]['state'] == 'arrived'
+    assert [k['state'] for k in g.sent[-1]['marks']] == ['passed'] * 3
+    assert math.hypot(g.odom.x, g.odom.y - 1) <= .3 + 1.5 * .02
+    assert not g.session.core.latch
+
+
+T = (math.pi / 2, 10., -5.)   # 위치 맞추기 변환 (dyaw, tx, ty): odom -> 지도 (mapping/reloc.apply)
+MAP = '55555555-5555-4555-8555-555555555555'
+
+
+def to_map(x, y, yaw):  # reloc.apply 와 같은 식 (시험 쪽 사본)
+    c, s = math.cos(T[0]), math.sin(T[0])
+    return c * x - s * y + T[1], s * x + c * y + T[2], math.atan2(math.sin(yaw + T[0]), math.cos(yaw + T[0]))
+
+
+class Locator:
+    """OnboardLocator 자리: Point-LIO odom (여기서는 가짜 odom) 을 지금 변환으로 지도에."""
+    def __init__(self, odom):
+        self.odom, self.confidence, self.version, self.aligned, self.raster = odom, None, MAP, True, None
+
+    def map_pose(self):
+        if not self.aligned:
+            return None
+        x, y, yaw = to_map(self.odom.x, self.odom.y, self.odom.yaw)
+        return dict(x=x, y=y, yaw=yaw, floor_id=GID, map_version_id=self.version, confidence=self.confidence)
+
+    def transform(self):
+        return T if self.aligned else None
+
+    def grid(self, version):
+        return self.raster if version == self.version else None
+
+
+def map_goal(g, x, y, **over):
+    goal(g, x, y, frame='map', map_version_id=MAP, floor_id=GID, **over)
+
+
+def test_map_goal_follows_through_the_alignment(g):
+    """스캔 → 승인 → 위치 맞추기 뒤 지도 위 목표: odom 앞으로 2 m 인 지도 점 (to_map(2, 0)) 으로 가서 선다."""
+    from foothold_agent.go2_direct.goal import to_odom
+    g.session.goal.locator = Locator(g.odom)
+    tx, ty, _ = to_map(2., 0., 0.)
+    assert to_odom(T, tx, ty, None)[:2] == pytest.approx((2., 0.))
+    assert to_odom(T, *to_map(.3, -.7, .2)) == pytest.approx((.3, -.7, .2))
+    map_goal(g, tx, ty)
+    step(g, 1000, until=lambda: not g.session.goal.active)
+    assert g.sent[-1]['state'] == 'arrived' and g.sent[0]['path'][0] == pytest.approx(list(to_map(0, 0, 0)[:2]))
+    assert math.hypot(g.odom.x - 2, g.odom.y) <= .3 + 1.5 * .02
+
+
+@pytest.mark.parametrize('case, reason', [('low', 'NO_POSE'), ('none', 'NO_POSE'), ('other', 'MAP_MISMATCH')])
+def test_map_goal_needs_a_confident_alignment_of_that_version(g, case, reason):
+    loc = g.session.goal.locator = Locator(g.odom)
+    if case == 'low':
+        loc.confidence = .3  # 다듬기 MIN_CONFIDENCE .5 아래
+    if case == 'none':
+        loc.aligned = False
+    if case == 'other':
+        loc.version = GID
+    map_goal(g, *to_map(2., 0., 0.)[:2])
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', reason)
+
+
+def test_confidence_drop_while_moving_ends_no_pose(g):
+    loc = g.session.goal.locator = Locator(g.odom)
+    loc.confidence = .9
+    map_goal(g, *to_map(3., 0., 0.)[:2])
+    step(g, 10)
+    loc.confidence = .2
+    step(g, 60)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+    assert not g.session.core.latch
+
+
+def test_map_goal_uses_the_approved_grid_astar(g):
+    """승인 지도 격자 (reloc_raster) 가 있으면 예전 식 A*: 벽을 돌아가는 경유점."""
+    from foothold_agent.go2_direct.goal import occupancy_from_raster
+
+    class Raster:  # reloc_scan.MapRaster 꼴: row 0 위, gray 254 빈칸 · 0 벽
+        width = height = 60
+        resolution, origin_x, origin_y, origin_yaw = .1, 7., -8., 0.
+        pixels = [[0 if (c in (0, 59) or r in (0, 59) or (c == 40 and not 35 <= r <= 52)) else 254
+                   for c in range(60)] for r in range(60)]
+    loc = g.session.goal.locator = Locator(g.odom)
+    loc.raster = occupancy_from_raster(Raster)
+    g.session.goal.planner = None
+    start = to_map(0, 0, 0)[:2]   # (10, -5): 지도 x 7..13 · y -8..-2, 벽 x 11.0..11.1, 문 y 약 -7.3..-5.6
+    assert loc.raster.idx(*start) >= 0
+    target = (12., -5.5)
+    map_goal(g, *target)
+    step(g, 3000, until=lambda: not g.session.goal.active)
+    path = next(m['path'] for m in g.sent if m['path'])
+    assert len(path) > 2  # 직선이 아니라 문으로 돌아감
+    for a, b in zip(path, path[1:]):  # 벽 (x 11.05) 을 넘는 구간은 문 높이에서만
+        if (a[0] - 11.05) * (b[0] - 11.05) < 0:
+            y = a[1] + (b[1] - a[1]) * (11.05 - a[0]) / (b[0] - a[0])
+            assert -7.3 <= y <= -5.6, path
+    assert g.sent[-1]['state'] == 'arrived' and math.hypot(*(a - b for a, b in zip(to_map(g.odom.x, g.odom.y, 0)[:2], target))) <= .35
+
+    class Yawed(Raster):
+        origin_yaw = .1
+    assert occupancy_from_raster(Yawed) is None  # 돌아 있는 지도 원점은 직선으로 (A* 칸이 맞지 않음)
+
+
+def test_ame2_runner_request_is_in_odom(g, runner):  # noqa: F811
+    """AME-2 실행기로 가는 goal 은 odom 좌표: 지도 점을 지금 변환의 역으로."""
+    from foothold_agent.go2_direct.runner_link import RunnerLink
+    g.session.goal.locator = Locator(g.odom)
+    mx, my, myaw = to_map(1.5, -2., .25)
+    target = g.session.goal.runner_target('map', mx, my, myaw)
+    assert target == pytest.approx((1.5, -2., .25))
+    assert g.session.goal.runner_target('odom', 1., 2., None) == (1., 2., None)
+    link = RunnerLink(runner.port)
+    try:
+        link.goal(*target)
+        msg = json.loads(runner.sock.recvfrom(1024)[0])
+        assert (msg['x'], msg['y'], msg['yaw']) == pytest.approx(target)
+    finally:
+        link.sock.close()
+    g.session.goal.locator.aligned = False
+    assert g.session.goal.runner_target('map', mx, my, myaw) is None
+
+
+# ---- 실제 위치 맞추기 (mapping/reloc.py Relocalizer · onboard.live_pose) 위의 지도 목표 ----
+
+class Onboard:
+    """OnboardRuntime 의 위치 맞추기 부분만: 진짜 Relocalizer 와 진짜 live_pose (가짜 odom 이 Point-LIO 자리)."""
+    from foothold_agent.mapping.onboard import OnboardRuntime
+    live_pose = OnboardRuntime.live_pose
+
+    def __init__(self, now, odom):
+        from foothold_agent.mapping.reloc import Relocalizer
+        self.now, self.odom = now, odom
+        self.reloc = Relocalizer(now)
+        self.live_sample = None
+        self.reloc_raster = None
+
+    def observe(self):
+        self.live_sample = (self.now(), self.odom.x, self.odom.y, self.odom.yaw)
+        self.reloc.observe(*self.live_sample)
+
+
+def anchored(g, placed=(4., 6., math.pi / 2)):
+    """운영자가 지금 몸 자리를 승인 판 지도의 placed 로 찍음 (server t='map.align', anchor=true)."""
+    from foothold_agent.go2_direct.goal import OnboardLocator
+    onboard = Onboard(g.now, g.odom)
+    g.session.mapping = type('Mapping', (), {'onboard': onboard})()
+    g.session.goal.locator = OnboardLocator(g.session)
+    onboard.observe()
+    assert onboard.reloc.align({'anchor': True, 'alignment': {
+        'alignment_id': GID, 'floor_id': GID, 'map_version_id': MAP,
+        'x': placed[0], 'y': placed[1], 'yaw': placed[2]}}, onboard.live_sample) is None
+    measured = g.measured
+
+    def both():
+        measured()
+        onboard.observe()  # Point-LIO 표본도 같은 걸음으로
+    g.measured = both
+    return onboard
+
+
+def test_real_relocalizer_map_goal_goes_to_the_map_point(g):
+    """odom (0, 0, 0) 을 지도 (4, 6, 90°) 에 맞춘 뒤 지도 (4, 8) 를 찍으면 odom 앞 2 m 로 가서 선다."""
+    from foothold_agent.go2_direct.goal import to_odom
+    from foothold_agent.mapping.reloc import apply
+    onboard = anchored(g)
+    transform = onboard.reloc.active.transform
+    assert to_odom(transform, 4., 8.)[:2] == pytest.approx((2., 0.), abs=1e-9)
+    assert apply(transform, *to_odom(transform, 1.2, -3.4, .7)) == pytest.approx((1.2, -3.4, .7))
+    map_goal(g, 4., 8.)
+    step(g, 1000, until=lambda: not g.session.goal.active)
+    assert g.sent[-1]['state'] == 'arrived', g.sent[-1]
+    assert g.sent[0]['path'][0] == pytest.approx([4., 6.])
+    assert math.hypot(g.odom.x - 2, g.odom.y) <= .3 + 1.5 * .02
+    assert g.session.goal.runner_target('map', 4., 8., math.pi / 2) == pytest.approx((2., 0., 0.), abs=1e-9)
+
+
+def test_real_relocalizer_low_confidence_and_clear_end_no_pose(g):
+    from foothold_agent.mapping.reloc_scan import MIN_CONFIDENCE
+    from foothold_agent.go2_direct.goal import MIN_CONFIDENCE as GOAL_MIN
+    assert GOAL_MIN == MIN_CONFIDENCE  # 다듬기가 받아들이는 아래 끝과 같은 값
+    onboard = anchored(g)
+    active = onboard.reloc.active
+    onboard.reloc.correct(active, active.transform, .2)  # 다듬기가 잰 confidence .2 (변환은 그대로)
+    map_goal(g, 4., 8.)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+    onboard.reloc.correct(onboard.reloc.active, active.transform, .9)
+    map_goal(g, 4., 9.)
+    step(g, 10)
+    assert g.session.goal.active
+    onboard.reloc.clear('SERVER_CLEARED')  # 맞춤이 풀림
+    step(g, 80)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'NO_POSE')
+    assert not g.session.core.latch
+
+
+def test_real_relocalizer_other_version_is_map_mismatch(g):
+    anchored(g)
+    goal(g, 4., 8., frame='map', map_version_id=GID, floor_id=GID)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'MAP_MISMATCH')
+
+
+# ---- mai 01:27 (1) 후보: 예전 비례 식 그대로 · 한도로 자르기만 (출력에는 아직 잇지 않음) ----
+
+def old_runner_velocity(mode, error, dist_vx):
+    """scenario.js runner 의 찍은 목표 한 걸음 (시험 쪽 사본, mobile/sim/scenario.js 77~130 줄 식):
+    |err| < .4 면 앞으로 max_vx, wz = clamp(1.5 * err, max_wz). START 는 걸으며 돌기 ±1 · 속도 .3..8."""
+    forward = abs(error) < .4
+    vx = dist_vx if forward else 0
+    wz = max(-.6, min(.6, 1.5 * error))
+    if mode == 'start' and vx:
+        wz = max(-1, min(1, wz))
+        vx = vx if abs(wz) < .2 else min(dist_vx, max(.3, min(.8, vx)))
+    return [vx, 0, wz]
+
+
+@pytest.mark.parametrize('mode', ['factory', 'start'])
+def test_clip_keeps_the_old_proportional_formula_inside_the_limits(mode):
+    from foothold_agent.go2_direct.goal import clip
+    from foothold_agent.mujoco_bridge.route import GoalFollower
+    rows = inside = 0
+    for k in range(-60, 61):
+        error = k * math.pi / 60  # 목표 방향 오차 -pi..pi
+        f = GoalFollower(mode)
+        f.start([(math.cos(error) * 5, math.sin(error) * 5)], (0., 0.))
+        out = f._tick((0., 0., 0.), math.inf, POLICY_DT_)  # 예전 runner 한 걸음 (slew 앞 값)
+        assert out[0] == 'velocity'
+        old = old_runner_velocity(mode, error, f.max_vx)
+        assert out[1] == pytest.approx(old)  # GoalFollower 가 예전 식 그대로
+        got = clip(out[1])
+        assert got == pytest.approx((min(1.5, old[0]), 0, max(-.5, min(.5, old[2]))))
+        rows += 1
+        if abs(old[2]) <= .5 and old[0] <= 1.5:
+            inside += 1
+            assert got == pytest.approx(tuple(old))  # 한도 안이면 예전 값 그대로 (반올림 없음)
+    assert rows == 121 and inside > 0
+
+
+POLICY_DT_ = .02
+
+
+# ---- mai 01:31 결정 (가): 목표점 출력만 받는 칸 (상자 한도 vx 0..1.5 · wz ±.5), 손 조종 표는 그대로 ----
+
+HAND_TABLE = frozenset({(0., 0., 0.), (1.5, 0., 0.), (-1.5, 0., 0.), (0., 1., 0.), (0., -1., 0.)}
+                       | {(vx, 0., wz) for vx in (0., 1.5) for wz in (-2.5, -.5, .5, 2.5)})
+
+
+def test_hand_table_is_unchanged_and_still_refuses_proportional_values(g):
+    from foothold_agent.go2_direct.sink import SERVER_ALLOWED, server_velocity
+    assert SERVER_ALLOWED == HAND_TABLE
+    with pytest.raises(ValueError):
+        server_velocity((1.2, 0., .3))
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.2, 0, .3])  # 손 조종 칸으로 오면
+    assert g.session.core.latch  # 예전처럼 표 밖 = 정지 잠금
+
+
+@pytest.mark.parametrize('value, ok', [((1.2, 0., .3), True), ((1.5, 0., -.5), True), ((0., 0., 0.), True),
+                                       ((1.51, 0., 0.), False), ((0., 0., .51), False), ((-.1, 0., 0.), False),
+                                       ((0., .1, 0.), False), ((math.nan, 0., 0.), False),
+                                       ((0., 0., math.inf), False)])
+def test_goal_box(value, ok):
+    from foothold_agent.go2_direct.sink import goal_velocity
+    if ok:
+        assert goal_velocity(value) == value
+    else:
+        with pytest.raises(ValueError):
+            goal_velocity(value)
+
+
+def test_goal_output_is_the_old_proportional_formula_clipped(g):
+    """출력 = 예전 runner 비례 식을 한도로 자른 값 (반올림 없음), Core 와 sink 를 그대로 지난다."""
+    from foothold_agent.go2_direct.goal import clip
+    goal(g, 2., 1.)
+    outs = step(g, 400, until=lambda: not g.session.goal.active)
+    moving = [o for o in outs if any(o)]
+    assert moving and any(o not in HAND_TABLE for o in moving)  # 표 값이 아닌 비례 값
+    assert all(0 <= o[0] <= 1.5 and o[1] == 0 and -.5 <= o[2] <= .5 for o in outs)
+    assert all(clip(o) == o for o in outs)
+    assert g.sent[-1]['state'] == 'arrived' and not g.session.core.latch and not g.sink.latched
+    assert math.hypot(g.odom.x - 2, g.odom.y - 1) <= .3 + 1.5 * .02
+
+
+@pytest.mark.parametrize('bad', [(math.nan, 0., 0.), (1.6, 0., 0.), (0., 0., .6)])
+def test_bad_goal_output_drops_only_that_goal_and_stands(g, bad):
+    """mai 01:36: 상자 밖 · NaN 목표 출력은 잠금이 아니다. 그 목표만 failed BAD_GOAL_OUTPUT 로 버리고 선다.
+    값은 Core · sink 에 닿지 않고 0, 조종권은 그대로, 다음 막대 입력을 바로 먹는다."""
+    goal(g, 3., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    g.session.goal.spin = lambda: bad
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'BAD_GOAL_OUTPUT')
+    assert not g.session.goal.active and g.session.goal.goal is None
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert not g.session.core.latch and not g.sink.latched
+    assert g.session.lease_confirmed and g.session.lease_id == 'fake-lease'
+    del g.session.goal.spin
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[1.5, 0, 0])
+    g.measured()
+    assert tuple(g.session.core.out) == (1.5, 0., 0.)
+
+
+def test_stop_during_goal_outputs_zero(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    assert any(g.session.core.out)
+    g.frame('stop', stop_ref=1, cause='user_stop')
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+
+
+def test_remote_takes_precedence_over_goal_output(g):
+    goal(g, 3., 0.)
+    step(g, 30)
+    g.sink.drain()
+    assert g.sink.pending != (0., 0., 0.)
+    g.sink._remote_active = lambda: True  # 리모컨이 잡음 (sink 가 보는 그대로)
+    g.sink.pending = (0., 0., 0.)
+    step(g, 10)
+    assert g.sink.pending == (0., 0., 0.)  # 목표 출력은 버려진다 (손 조종과 같은 길)
+
+
+def test_goal_input_gap_stands_without_latch(g):
+    """목표 입력이 0.3 초 끊기면 서기만 (Core deadman · sink 입력 끊김), 잠그지 않고 다음 입력이 움직인다."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    active = g.session.goal
+    g.session.goal = None  # 루프가 목표 입력을 못 넣음
+    for _ in range(20):
+        g.now.value += .02
+        g.measured()
+        g.client._emit(g.session.tick())
+        g.sink.drain()
+    assert g.session.core.out == (0., 0., 0.) and not g.session.core.latch and not g.sink.latched
+    g.session.goal = active
+    outs = step(g, 30)
+    assert any(o[0] > 0 for o in outs)
+
+
+def test_cancel_by_screen_stops_the_goal_output_at_once(g):
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    g.frame('goal.cancel', goal_id=GID, reason='CANCELLED')
+    assert g.session.core.out == (0., 0., 0.)  # 0.3 초 기다리지 않고 바로 0
+    assert not g.session.core.latch
+
+
+def test_sink_discards_goal_output_while_the_remote_holds(g):
+    """sink 층만: 리모컨이 잡은 동안 목표점 칸 출력도 버린다 (손 조종과 같은 줄)."""
+    from foothold_agent.link.session import MotionCommand
+    g.sink._remote_active = lambda: True
+    g.sink.pending = (0., 0., 0.)
+    g.sink.apply(MotionCommand(velocity=(1.2, 0., .3)), source='server', goal=True,
+                 input_received_at=g.now(), operator_stop=False)
+    assert g.sink.pending == (0., 0., 0.)
+
+
+def test_hand_input_after_a_goal_uses_the_hand_table_again(g):
+    """목표가 HAND 로 끊긴 뒤 손 조종 표 값 (회전 2.5 처럼 목표 상자 밖) 이 그대로 움직인다."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.goal_intent
+    g.frame('cmd', lease_id='fake-lease', seq=g.session.last_seq + 1, axes=[0, 0, 2.5])
+    assert not g.session.goal.active and not g.session.goal_intent
+    assert g.session.core.out[2] > .5 and not g.session.core.latch
+
+
+def test_goal_output_goes_through_the_posture_gate(g):
+    """목표점 칸도 손 조종과 같은 자세 관문: 걷지 못하는 자세면 0 (DriveSession._command_input)."""
+    goal(g, 5., 0.)
+    step(g, 30)
+    assert g.session.core.out[0] > 0
+    snap = g.session.feedback.posture_snapshot
+    g.session.feedback.posture_snapshot = lambda: {**snap(), 'walkable': False}
+    g.client._emit(g.session.goal_tick())
+    assert g.session.core.out == (0., 0., 0.)
+
+
+def test_latch_from_elsewhere_holds_and_ends_the_goal(g):
+    """화면 STOP 이 아닌 다른 길 (sink 감시 · 내부 정지) 로 잠겨도 목표 칸은 잠금을 풀지 못하고 목표는 LATCHED 로 끝."""
+    goal(g, 3., 0.)
+    step(g, 30)
+    g.session.core.stop('watchdog')
+    g.client._emit(g.session.goal_tick())
+    g.sink.drain()
+    assert g.session.core.latch and g.session.core.out == (0., 0., 0.) and g.sink.pending == (0., 0., 0.)
+    assert (g.sent[-1]['state'], g.sent[-1]['reason']) == ('failed', 'LATCHED')

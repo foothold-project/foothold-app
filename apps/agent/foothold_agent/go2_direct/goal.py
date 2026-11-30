@@ -1,0 +1,324 @@
+"""찍은 목표점 (약속 판 1.2), 실기 Go2 에이전트 쪽 (server-drive DriveSession).
+
+두 갈래의 목표를 받는다.
+- frame=odom: 로봇이 켜진 곳 기준. 위치는 sportmodestate position (odom x, y), 방향은 lowstate IMU quaternion yaw.
+- frame=map (스캔 → 승인 → 위치 맞추기 뒤): 승인 지도 판 좌표. 위치는 위치 맞추기 (mapping/reloc.py Relocalizer) 의
+  지금 변환으로 Point-LIO odom 을 지도로 옮긴 live_pose. 맞춤이 없거나, 지도 판이 다르거나, confidence 가 MIN_CONFIDENCE
+  아래면 NO_POSE. 따라가는 동안 다듬기로 변환이 바뀌면 그 변환을 그대로 쓴다 (지도 점을 매 걸음 지금 변환으로 odom 에
+  두는 것과 같다). 승인 지도 격자 (reloc_raster) 가 있으면 예전 식 A* (route.OccupancyMap.find_path), 없으면 직선.
+
+예전 앱 runner (mujoco_bridge.route.GoalFollower) 를 돈다. 앞 막힘 (깊이 · 라이다) 은 이 길에 아직 없다 (front = inf, 미확인).
+판 1.2: append 면 마지막 점에서 이어 같은 실행기 끝에 붙이고, 중간 점은 지나가기만, 점을 지날 때마다 moving 한 번,
+마지막 점에서 선다. 도착은 잠금이 아니다 (서고 조종권 그대로, 다음 막대 cmd 가 바로 움직인다).
+
+출력은 서버 손 조종과 같은 Core 입력 (lease · 잠금 · 손 뗌 · movement_gate · deadman · 리모컨 우선) 을 지나되,
+목표점 칸 (DriveSession._goal_input · sink.goal_velocity) 으로 들어간다: 예전 runner 의 비례 속도를 앞 0..1.5 ·
+회전 ±.5 상자로 자르기만 한다 (mai 01:31 결정 (가)). 손 조종 명령표 (SERVER_ALLOWED) 는 그대로다.
+
+AME-2 는 실행기에 목표 칸이 아직 없어 UNSUPPORTED 로 끝낸다. 실행기에 보낼 요청은 odom 좌표 (runner_target: 지도 점이면
+지금 변환의 역으로 odom 에) 로 runner_link.RunnerLink.goal ({"t": "goal", "x", "y", "yaw"}) 모양만 정해 두었다.
+"""
+import math
+from concurrent.futures import ThreadPoolExecutor
+
+from foothold_agent.mujoco_bridge.route import GoalFollower, OccupancyMap, POLICY_DT
+from .reporting import fresh
+
+Z = (0., 0., 0.)
+POSE_LOST_S = 1.
+REMAINING_EVERY_S = 1.
+FORWARD, TURN = 1.5, .5     # server_drive.ALLOWED 안의 값
+MIN_CONFIDENCE = .5         # mapping/reloc_scan.MIN_CONFIDENCE 와 같은 값 (다듬기가 변환을 받아들이는 아래 끝)
+FREE_GRAY = 250             # 승인 지도 PNG: 이 값 이상만 빈칸 (map_files: ROS 지도 254 빈칸 · 205 모름 · 0 벽)
+
+
+def clip(velocity):
+    """mai 01:31 결정 (가): 예전 runner 의 비례 속도를 그대로 두고 목표점 칸 상자 (sink.goal_velocity: 앞 0..1.5 ·
+    회전 ±.5) 로 자르기만. 손 조종 표 (SERVER_ALLOWED) 는 쓰지 않고 바꾸지도 않는다."""
+    vx, _, wz = velocity
+    return (min(FORWARD, max(0., float(vx))), 0., max(-TURN, min(TURN, float(wz))))
+
+
+def odom_pose(snapshot):
+    """(x, y, yaw) 또는 None: 신선한 sportmodestate position 과 lowstate quaternion (w, x, y, z)."""
+    position, q = snapshot.get('position'), snapshot.get('quaternion')
+    if not (fresh(snapshot, 'sportmodestate') and fresh(snapshot, 'lowstate')
+            and isinstance(position, (list, tuple)) and len(position) >= 2
+            and isinstance(q, (list, tuple)) and len(q) == 4):
+        return None
+    w, x, y, z = q
+    yaw = math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z))
+    values = (float(position[0]), float(position[1]), yaw)
+    return values if all(math.isfinite(v) for v in values) else None
+
+
+def to_odom(transform, x, y, yaw=None):
+    """지도 점 -> Point-LIO odom 점: mapping/reloc.apply (odom -> 지도, transform = (dyaw, tx, ty)) 의 역."""
+    dyaw, tx, ty = transform
+    c, s = math.cos(dyaw), math.sin(dyaw)
+    dx, dy = x - tx, y - ty
+    out_yaw = None if yaw is None else math.atan2(math.sin(yaw - dyaw), math.cos(yaw - dyaw))
+    return c * dx + s * dy, -s * dx + c * dy, out_yaw
+
+
+def occupancy_from_raster(raster):
+    """reloc_scan.MapRaster (row 0 위) -> route.OccupancyMap (254 빈칸). 지도 원점이 돌아 있으면 None (직선으로)."""
+    if raster is None or abs(getattr(raster, 'origin_yaw', 0.)) > 1e-9:
+        return None
+    pixels = raster.pixels
+    px = bytes(254 if v >= FREE_GRAY else 0 if v < 100 else 205 for row in pixels for v in row)
+    return OccupancyMap(raster.width, raster.height, raster.resolution, (raster.origin_x, raster.origin_y), px)
+
+
+class OnboardLocator:
+    """DriveSession.mapping.onboard (mapping/onboard.py OnboardRuntime) 의 위치 맞추기를 RealGoal 에 보인다.
+    없는 판 (위치 맞추기 전 에이전트) 에서는 모두 None: frame=map 목표는 NO_POSE."""
+
+    def __init__(self, session):
+        self.session = session
+
+    def _onboard(self):
+        return getattr(getattr(self.session, 'mapping', None), 'onboard', None)
+
+    def map_pose(self):
+        live = getattr(self._onboard(), 'live_pose', None)
+        return live() if live is not None else None
+
+    def transform(self):
+        active = getattr(getattr(self._onboard(), 'reloc', None), 'active', None)
+        return getattr(active, 'transform', None)
+
+    def grid(self, map_version_id):
+        loaded = getattr(self._onboard(), 'reloc_raster', None)
+        if not loaded or loaded[0][0] != map_version_id:
+            return None
+        cache = getattr(self, '_grid', None)
+        if cache is None or cache[0] != loaded[0]:
+            self._grid = cache = (loaded[0], occupancy_from_raster(loaded[1]))
+        return cache[1]
+
+
+class RealGoal:
+    """DriveSession 이 서버 goal · goal.cancel 을 넘기고, 서버 루프 (.02 s) 마다 spin() 의 축을 Core 입력으로 넣는다."""
+
+    def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None):
+        self.session, self.telemetry, self.policy, self.now = session, telemetry, policy, now
+        self.locator = locator
+        self.planner = planner
+        self.goal = None
+        self.outgoing = []
+
+    @property
+    def active(self):
+        return self.goal is not None
+
+    # ---- 위치 ----
+    def map_pose(self, map_version_id):
+        """(x, y, yaw) 지도 판 좌표, 또는 None (맞춤 없음 · 다른 판 · 낮은 confidence · 끊김)."""
+        pose = self.locator.map_pose() if self.locator is not None else None
+        if not isinstance(pose, dict) or pose.get('map_version_id') != map_version_id:
+            return None
+        confidence = pose.get('confidence')
+        if confidence is not None and not confidence >= MIN_CONFIDENCE:
+            return None  # None = 운영자가 찍은 맞춤 (다듬기 전), 숫자면 다듬기가 잰 값
+        values = (pose.get('x'), pose.get('y'), pose.get('yaw'))
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in values):
+            return None
+        return tuple(float(v) for v in values)
+
+    def pose(self, g):
+        return odom_pose(self.telemetry()) if g['frame'] == 'odom' else self.map_pose(g['map_version'])
+
+    def runner_target(self, frame, x, y, yaw):
+        """AME-2 실행기 goal 요청 좌표 (odom). 지도 점이면 지금 위치 맞추기 변환의 역. 변환이 없으면 None."""
+        if frame == 'odom':
+            return (x, y, yaw)
+        transform = self.locator.transform() if self.locator is not None else None
+        return None if transform is None else to_odom(transform, x, y, yaw)
+
+    # ---- 바깥 입력 ----
+    def request(self, frame):
+        from foothold_agent.phone.tickets import uuid
+        s = self.session
+        try:
+            goal_id = uuid(frame.get('goal_id'))
+        except (ValueError, TypeError, AttributeError):
+            return
+        x, y, yaw = frame.get('x'), frame.get('y'), frame.get('yaw')
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y)) or not (
+                yaw is None or (type(yaw) in (int, float) and math.isfinite(yaw))):
+            return
+        kind = frame.get('frame')
+        if kind not in ('odom', 'map'):
+            return
+        point = (float(x), float(y), None if yaw is None else float(yaw))
+        g = self.goal
+        if frame.get('append') is True and g is not None:
+            if frame.get('lease_id') != g['lease']:
+                return self._state(goal_id, 'failed', 'LEASE_LOST', g['policy'])
+            if kind != g['frame'] or (kind == 'map' and frame.get('map_version_id') != g['map_version']):
+                return self._state(g['id'], 'moving', 'MAP_MISMATCH', g['policy'])  # 목록은 그대로
+            g['adding'].append((point, self._submit(g, g['tail'], point)))
+            g['tail'] = point
+            return
+        if g is not None:
+            self.cancel('REPLACED')
+        policy = self.policy()
+        if not (s.lease_confirmed and s.holder_type == 'USER' and frame.get('lease_id') == s.lease_id):
+            return self._state(goal_id, 'failed', 'LEASE_LOST', policy)
+        if s.core.latch:
+            return self._state(goal_id, 'failed', 'LATCHED', policy)
+        if getattr(s, 'remote_held', None):
+            return self._state(goal_id, 'failed', 'REMOTE', policy)
+        if policy == 'ame2':
+            return self._state(goal_id, 'failed', 'UNSUPPORTED', policy)  # 실행기 목표 칸 전 (runner_target 모양만)
+        walkable = s.feedback.posture_snapshot().get('walkable') if hasattr(s.feedback, 'posture_snapshot') else True
+        if walkable is False:
+            return self._state(goal_id, 'failed', 'POSTURE', policy)
+        g = dict(id=goal_id, lease=s.lease_id, policy=policy, frame=kind,
+                 map_version=frame.get('map_version_id') if kind == 'map' else None,
+                 marks=[point], owner=[], mark=0, adding=[], tail=point, follower=None, first=True,
+                 lost_at=None, remaining_at=self.now(), future=None)
+        if kind == 'map' and self.locator is not None:
+            seen = self.locator.map_pose()
+            if isinstance(seen, dict) and seen.get('map_version_id') not in (None, g['map_version']):
+                return self._state(goal_id, 'failed', 'MAP_MISMATCH', policy)  # 다른 승인 판에 맞춰져 있다
+        pose = self.pose(g)
+        if pose is None:
+            return self._state(goal_id, 'failed', 'NO_POSE', policy)
+        g['from'] = pose[:2]
+        g['future'] = self._submit(g, pose, point)
+        self.goal = g
+
+    def fail(self, reason):
+        """출력 관문이 버린 목표 (BAD_GOAL_OUTPUT: 상자 밖 · NaN). 잠그지 않는다."""
+        if self.goal is not None:
+            self._end('failed', reason)
+
+    def cancel(self, reason, goal_id=None):
+        if self.goal is None or (goal_id is not None and goal_id != self.goal['id']):
+            return
+        self._end('cancelled', reason)
+
+    # ---- 서버 루프 ----
+    def spin(self):
+        """이번 걸음의 Core 입력 축, 목표가 없으면 None."""
+        g, s = self.goal, self.session
+        if g is None:
+            return None
+        if s.lease_id != g['lease'] or not s.lease_confirmed or s.holder_type != 'USER':
+            return self._end('cancelled', 'LEASE_LOST')
+        if getattr(s, 'remote_held', None):
+            return self._end('cancelled', 'REMOTE')
+        if s.core.latch:
+            return self._end('failed', 'LATCHED')
+        pose = self.pose(g)
+        if pose is None:
+            g['lost_at'] = g['lost_at'] or self.now()
+            if self.now() - g['lost_at'] > POSE_LOST_S:
+                return self._end('failed', 'NO_POSE')
+            return Z
+        g['lost_at'] = None
+        if g['future'] is not None:
+            if not g['future'].done():
+                return Z
+            leg = g['future'].result() if g['future'].exception() is None else None
+            g['future'] = None
+            if not leg:
+                return self._end('failed', 'NO_PATH')
+            g['follower'] = GoalFollower('start' if g['policy'] == 'start' else 'factory')
+            g['follower'].start(leg, g['from'])
+            g['owner'] = [0] * len(leg)
+            self._state(g['id'], 'planning', None, g['policy'], path=[list(g['from'])] + [list(p[:2]) for p in leg])
+            self._state(g['id'], 'moving', None, g['policy'], remaining=g['follower'].remaining(pose))
+        follower = g['follower']
+        waiting = not follower.active
+        self._take_added(pose)
+        if waiting:
+            if not follower.points:
+                return Z  # 마지막 점에 닿았고 이어 붙인 점의 길을 기다린다: 서 있음
+            follower.start(follower.points, pose[:2])
+        if g['first']:
+            g['first'] = False
+            return Z  # 손 뗌 한 번 (Core: 무효화 뒤 새 0) 다음 걸음부터 움직인다
+        out = follower.tick(pose, math.inf, POLICY_DT)
+        if out[0] == 'done':
+            if out[1] == 'ARRIVED':
+                g['mark'] = len(g['marks'])
+                if g['adding']:
+                    follower.points, g['owner'] = [], []
+                    return Z
+                return self._end('arrived', None)
+            g['mark'] = self._mark_at(follower)
+            return self._end('failed', out[1])
+        mark = self._mark_at(follower)
+        if mark != g['mark']:
+            g['mark'] = mark
+            g['remaining_at'] = self.now()
+            self._state(g['id'], 'moving', None, g['policy'], remaining=follower.remaining(pose))
+        elif self.now() - g['remaining_at'] >= REMAINING_EVERY_S:
+            g['remaining_at'] = self.now()
+            self._state(g['id'], 'moving', None, g['policy'], remaining=follower.remaining(pose))
+        return clip(out[1])  # mai 01:31 (가): 예전 비례 식 그대로, 목표점 칸 상자 한도로 자르기만
+
+    # ---- 안쪽 ----
+    def _leg(self, grid, a, b):
+        """한 구간 경유점 [(x, y[, yaw])]: 격자가 있으면 예전 식 A*, 없으면 직선. 찍은 방향은 끝 점 yaw."""
+        leg = grid.find_path(a[:2], b[:2]) if grid is not None else [b[:2]]
+        if not leg:
+            return None
+        leg = [tuple(p[:2]) for p in leg]
+        if b[2] is not None:
+            leg[-1] = leg[-1] + (b[2],)
+        return leg
+
+    def _submit(self, g, a, b):
+        grid = self.locator.grid(g['map_version']) if g['frame'] == 'map' and self.locator is not None else None
+        if grid is None:  # 직선: 바로 (루프를 붙잡지 않음)
+            from concurrent.futures import Future
+            future = Future()
+            future.set_result(self._leg(None, a, b))
+            return future
+        if self.planner is None:
+            self.planner = ThreadPoolExecutor(max_workers=1, thread_name_prefix='go2-goal')
+        return self.planner.submit(self._leg, grid, a, b)
+
+    def _take_added(self, pose):
+        g = self.goal
+        while g['adding'] and g['adding'][0][1].done():
+            point, future = g['adding'].pop(0)
+            leg = future.result() if future.exception() is None else None
+            if not leg:  # 예전: 갈 수 없는 점은 받지 않고 가는 목록은 그대로. 이 점에서 이은 뒤 점도 버린다
+                g['adding'] = []
+                g['tail'] = g['marks'][-1]
+                self._state(g['id'], 'moving', 'NO_PATH', g['policy'])
+                return
+            g['marks'].append(point)
+            g['follower'].points += leg
+            g['owner'] += [len(g['marks']) - 1] * len(leg)
+            self._state(g['id'], 'moving', None, g['policy'], remaining=g['follower'].remaining(pose))
+
+    def _mark_at(self, follower):
+        g = self.goal
+        return g['owner'][follower.index] if follower.index < len(g['owner']) else len(g['marks'])
+
+    def _end(self, state, reason):
+        g, self.goal = self.goal, None
+        if g['future'] is not None:
+            g['future'].cancel()
+        for _, future in g['adding']:
+            future.cancel()
+        self._state(g['id'], state, reason, g['policy'], g=g)
+        return Z
+
+    def _state(self, goal_id, state, reason, policy, *, path=None, remaining=None, g=None):
+        g = g or self.goal
+        body = {'t': 'goal.state', 'goal_id': goal_id, 'state': state, 'reason': reason,
+                'path': path, 'remaining_m': None if remaining is None else round(remaining, 3), 'policy': policy}
+        if g is not None and g['id'] == goal_id:
+            at, marks = g['mark'], g['marks']
+            body['marks'] = [{'x': p[0], 'y': p[1], 'yaw': p[2],
+                              'state': 'passed' if k < at else 'current' if k == at else 'pending'}
+                             for k, p in enumerate(marks)]
+            body['index'] = min(at, len(marks) - 1)
+        self.outgoing.append(body)

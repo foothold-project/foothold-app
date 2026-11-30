@@ -61,6 +61,19 @@ def server_velocity(value):
     return tuple(value)
 
 
+# 찍은 목표점 출력 칸 (mai 01:31 결정 (가)): 예전 runner 비례 식을 이 상자로 자른 값만. 손 조종 표 (SERVER_ALLOWED) 와 따로.
+GOAL_VX_MAX, GOAL_WZ_MAX = 1.5, .5   # 손 조종 표의 앞 최댓값 · 회전 낮은 값 안
+
+
+def goal_velocity(value):
+    """목표점 칸 검사: vx 0..1.5 · vy 0 · wz ±.5, 유한한 수만. 밖이면 ValueError."""
+    if (not isinstance(value, (list, tuple)) or len(value) != 3 or
+            not all(type(x) in (int, float) and math.isfinite(x) for x in value) or
+            not (0 <= value[0] <= GOAL_VX_MAX and value[1] == 0 and -GOAL_WZ_MAX <= value[2] <= GOAL_WZ_MAX)):
+        raise ValueError('outside goal output box')
+    return tuple(float(x) for x in value)
+
+
 def start_active():
     """START 실행기가 저수준으로 로봇을 쥐고 있으면 참 (실행기가 /tmp/foothold-start-active 를 만든다).
     그동안 이 프로그램은 순정 걷기 · 동작을 보내지 않는다: 조종 권한은 한 번에 하나 (팀장 11/25 20:50)."""
@@ -641,7 +654,7 @@ class Go2Sink:
             self._stop_requested.set()
             raise OutputError('both live workers must be ready before input/output')
 
-    def apply(self, command, *, source, input_received_at=None, operator_stop=None):
+    def apply(self, command, *, source, input_received_at=None, operator_stop=None, goal=False):
         with self.lock_log.after_unlock() as emit, self._lock:
             if self._closed.is_set() or self.error is not None:
                 raise OutputError('adapter closed or failed')
@@ -702,7 +715,9 @@ class Go2Sink:
                 self._hold()
                 raise ValueError('unsupported motion kind')
             try:
-                if source == 'server':
+                if source == 'server' and goal:
+                    velocity = goal_velocity(command.velocity)  # 목표점 칸: 상자 한도 (손 조종 표 아님)
+                elif source == 'server':
                     velocity = server_velocity(command.velocity)
                     if not self.limits.wz[0] <= velocity[2] <= self.limits.wz[1]:
                         raise ValueError('server turn exceeds local limit')
