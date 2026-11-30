@@ -142,7 +142,7 @@ export function Network({ admin, cancel, mobile = false }: { admin: boolean; can
   <div className="pane" style={{left:"368px",top:"784px",width:"1528px",height:grow(272)}} aria-label="끊겼을 때">
     <div className="ph"><span className="ttl">끊겼을 때</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <p className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginBottom:"14px"}}>서버 점검에 실패하면 이 기기의 네트워크를 확인하세요. 로봇별 연결 상태는 로봇 탭에서 확인할 수 있습니다.</p>
-    <a className="btns sb" href="#/fleet">로봇 탭 열기</a></div>
+    <a className="btns sb" style={{display:"inline-flex",width:"auto"}} href="#/fleet">로봇 탭 열기</a></div>
   </div>;
 }
 

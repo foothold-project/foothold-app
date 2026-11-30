@@ -1554,7 +1554,7 @@ export const EN: Record<string, string> = {
   '임무가 없습니다': 'No missions yet', '새 임무를 눌러 만드세요': 'Press New mission to make one', '오늘 일정이 없습니다': 'Nothing scheduled today', '로그인 중': 'Logging in', '바꾸는 중': 'Changing',
   // 설정 > 시스템(TABS 11/30): 노트북 연결 프로그램 판
   '로봇에 붙이는 노트북 연결 프로그램의 판입니다.': 'Versions of the laptop connector program used with robots.',
-  '노트북 연결 프로그램': 'Laptop connector program', '서버 주소 · 응답 보기': 'View server address and response', '(이 기기)': '(this device)',
+  '받기': 'Download', '노트북 연결 프로그램': 'Laptop connector program', '서버 주소 · 응답 보기': 'View server address and response', '(이 기기)': '(this device)',
 };
 /** 규칙 안에서 나머지 글을 사전으로(없으면 그대로) */
 const en0 = (t: string) => EN[t.trim()] ?? t;
