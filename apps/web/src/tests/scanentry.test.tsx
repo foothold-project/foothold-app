@@ -202,7 +202,8 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect($('.dv.ph')).toBeTruthy();
   });
 
-  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「스캔 끝내기」 · 멈춤 자리의 취소 → 확인 → 취소 요청', async () => {
+  // mai 17:22 결정 4: 서버에 멈춤 길이 없어 시안 .p1(멈춤) 자리는 숨김 · 그 자리에 두던 ✕ 취소(멈춤처럼 보임)도 뺌 · 시안에 겹 취소 단추 없음
+  it('스캔 중: 아래 진행 줄(시간 · 거리 · 점) · 「스캔 끝내기」 만 · 멈춤 · 취소 자리 없음(보낸 것 0)', async () => {
     serve(signedIn(LEE, [ON], { ...run, 'POST /robots/r-a/slam/cancel': { status: 200, body: { session_id: SID, floor_id: 'f1', status: 'CANCELLED', revision: 1, update_seq: 2 } } }));
     await open('#/drive/r-a');
     await click(btn('지도 스캔', more()));
@@ -212,9 +213,10 @@ describe('조종 화면 위 지도 스캔 (시안 u14_2)', () => {
     expect([...sp.querySelectorAll('[data-walk]')].map((x) => x.getAttribute('data-walk'))).toEqual(['time', 'dist', 'points']);
     expect(btn('스캔 끝내기', sp)).toBeTruthy();
     expect(btn('조종')).toBeTruthy();
-    await click($('[data-scan-cancel]', sp));
-    await click(btn('취소하기', $('[data-scan-ask]')!));
-    expect(calls.filter((c) => c.method === 'POST').map((c) => [c.path, c.body])).toEqual([['/robots/r-a/slam/cancel', { session_id: SID }]]);
+    expect($('[data-scan-cancel]', stage())).toBeNull();
+    expect(sp.querySelector('.p1')).toBeNull();
+    expect([...sp.querySelectorAll('.bb button')].map((b) => b.textContent)).toEqual(['스캔 끝내기']);
+    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
   });
 
   it('남의 로봇을 조종 중이어도 ⋯ 지도 스캔 → 조종 화면 위 그 로봇 스캔 겹(담당 무관 · 서버 2348eab9)', async () => {

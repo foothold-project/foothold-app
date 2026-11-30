@@ -123,7 +123,11 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
     expect(s.textContent).toContain(NO_ROBOT_WHY);
     expect(NO_ROBOT_WHY).toBe('폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 처음 한 번만 합니다.');   // 시안 u13_4 글 그대로(노트북 6자리 글 없음)
-    expect(s.querySelectorAll('button')).toHaveLength(1);   // 시안 단추 하나(「시뮬 로봇 띄우기」 없음)
+    expect(s.querySelectorAll('.g button')).toHaveLength(1);   // 시안 카드 단추 하나(「시뮬 로봇 띄우기」 없음)
+    // mai 17:22 결정 5: 머리줄이 없어 오른쪽 위 작은 ⋯ 하나 · 안에는 「로그아웃」 만
+    const more = s.querySelector('details[data-u134-more]')!;
+    expect([...more.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['로그아웃']);
+    expect(more.querySelector('summary')!.getAttribute('aria-label')).toBe('더 보기');
     expect(en(NO_ROBOT_WHY)).toMatch(/^Show the QR on your phone to the robot's front camera/);
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn')).toBeNull();
     act(() => { s.querySelector<HTMLButtonElement>('button.prim[data-robot-connect]')!.click(); }); await flush();
@@ -137,6 +141,16 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     expect($('[data-u13="no-robot"] h2')!.textContent).toBe('등록된 로봇이 없습니다');
     expect($('[data-sim-open]')).toBeNull();
     expect($('[data-u13="no-robot"]')!.textContent).not.toContain('시뮬');
+  });
+
+  it('mai 17:22 결정 5: ⋯ 「로그아웃」 = 서버 로그아웃 한 번 → 로그인 화면', async () => {
+    serve({ ...signedIn(LEE, []), 'POST /auth/logout': { status: 204 } });
+    await open(true);
+    const more = $('[data-u13="no-robot"] details[data-u134-more]') as HTMLDetailsElement;
+    act(() => { more.querySelector('summary')!.click(); });
+    act(() => { more.querySelector<HTMLButtonElement>('[data-u134-logout]')!.click(); }); await flush();
+    expect(calls.filter((c) => c.path === '/auth/logout').map((c) => c.method)).toEqual(['POST']);
+    expect($('[data-u13="no-robot"]')).toBeNull();
   });
 
   it('u13_4 재검(W25 1130): 담당 0 대 운영자에게 조종권을 요청할 로봇이 있어도 시안 카드가 먼저 · 요청 목록 · 시뮬은 카드 아래 한 줄로 연다', async () => {

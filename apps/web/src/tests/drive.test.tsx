@@ -270,16 +270,16 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(62) }));
     // 팀장 11/30 12:54 · 12:58: 단계 글 + 넘은 관절 묶음(heatGroup). 옛: b 「관절 온도 62 °C · 경고」 · p 「왼쪽 앞다리 무릎 · 걷기는 계속됩니다」
-    expect($('[data-temp-band] b').textContent).toBe('관절 주의 · 앞 왼 종아리 62 °C');
-    expect($('[data-temp-band] p').textContent).toBe('70 °C 넘으면 주저앉습니다');
+    expect($('[data-temp-band] b').textContent).toBe('관절 온도 62 °C · 주의');   // 시안 u3_2 배치(GATE 208d5a68 · W94)
+    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 70 °C 넘으면 주저앉습니다');
     expect(chipText()).not.toBe('과열');
     click(btn('닫기'));
     expect($('[data-temp-band]')).toBeNull();
     act(() => push('r7', { robot_info: info(64) }));
     expect($('[data-temp-band]')).toBeNull();   // 같은 단계는 다시 띄우지 않음
     act(() => push('r7', { robot_info: info(71) }));
-    expect($('[data-temp-band] b').textContent).toBe('관절 위험 · 앞 왼 종아리 71 °C');   // 옛: 「관절 온도 71 °C · 위험」
-    expect($('[data-temp-band] p').textContent).toBe('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
+    expect($('[data-temp-band] b').textContent).toBe('관절 온도 71 °C · 위험');   // 시안 u3_2 그대로(W94 · 그 사이 「관절 위험 · 앞 왼 종아리 71 °C」)
+    expect($('[data-temp-band] p').textContent).toBe('앞 왼 종아리 · 곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요');
     expect(chipText()).toBe('과열');
   });
   it('css: 온도 띠 꼴은 시안 u3_2 .al (340 폭 · 둥근 16)', () => {
@@ -1095,10 +1095,23 @@ describe('실시간 연결(05 §9)', () => {
 
 // ── PR #7 검토 B 재현·조정 결정 R2 중 화면 쪽 규칙(판정 규칙은 서버 중재기 시험이 맡는다)
 describe('화면 안전 규칙', () => {
-  it('[B6 → W88] 폰 뎁스 보기는 시안(u1_2)에 자리가 없어 뺌 · 깊이 소켓도 열지 않음', () => {
+  it('[B6 → W88 → mai 17:22 결정 7] 폰 깊이 보기는 오른쪽 줄이 아니라 ⋯ 메뉴 「깊이 보기」 · 고르기 전에는 깊이 소켓을 열지 않음', () => {
     mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
     expect([...box.querySelectorAll('button')].some((b) => b.textContent === '깊이')).toBe(false);
+    expect($('[data-menu-depth]')).toBeNull();   // 조종 전(큰 바탕 = 지도)에는 메뉴에도 없음
+    ready();
+    expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).not.toContain('깊이 보기');
     expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);
+    const d = () => $('header .fh-more [data-menu-depth]');
+    expect(d().textContent).toBe('깊이 보기');
+    click(d());
+    expect(box.querySelector('.dv-stage.depth')).not.toBeNull();
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(true);
+    expect(d().textContent).toBe('카메라 보기');
+    expect($('header .fh-more').hasAttribute('open')).toBe(false);   // 고르면 메뉴는 닫힘
+    click(d());
+    expect(box.querySelector('.dv-stage.rgb')).not.toBeNull();
   });
   it('[B4] 관제에서 Space 는 고른 로봇을 STOP, 수정키가 눌려 있어도', () => {
     mount(false, 'u-kim', '#/fleet');
@@ -4946,7 +4959,7 @@ describe('[lead 09:31 ①] 폰 u1: STOP 결과 띠가 잠금 안내(Damping 첫 
   });
 });
 
-// W48(팀장 11:02 「임무 전은 지도 탭을 뺀다」) → W88(lead 16:10 「시안 html 이 곧 앱」 · 시안 u1_2 오른쪽 「지도로」): 조종 중이면 임무 전에도 「지도로」 로 큰 지도
+// W48(팀장 11:02 「임무 전은 지도 탭을 뺀다」) → W88(lead 16:10 「시안 html 이 곧 앱」 · 시안 u1_2 오른쪽 「지도로」) → mai 17:22 결정 2(시안이 W48 규칙보다 먼저 · 임무 전에도 「지도로」 · 판이 없으면 정직한 빈 상태 「지도 없음」): 조종 중이면 임무 전에도 「지도로」 로 큰 지도
 // (다음 일 판 → 승인 판 → 라이다 → 지도 없음 · useHomeMap). 작은 칸은 그대로 임무 전 라이다만 · 임무 중 지도. 보기 단추(카메라 · 깊이 · 지도)는 시안에 없어 뺌
 describe('W48 → W88 폰 조종: 오른쪽 「지도로」 · 작은 칸 규칙', () => {
   const RUNNING = SD_RUN.find((r) => r.id === 'r7')!.run!;
@@ -5027,4 +5040,110 @@ describe('W81 폰 하트 「앉은 자세」 한 줄 · 시뮬 · 데모만', ()
       expect($('[data-sim-pose]')).toBeNull();
     });
   }
+});
+
+// mai 17:22 결정 1 · 3 · 7 (W94)
+describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모드 · ⋯ 끝내기', () => {
+  it('[결정 1] Damping 첫 누름 = 시안 u1_3 위 줄 빨간 띠(팔각 아이콘) · 아래 띠 줄에는 없음 · 두 번째 누름을 받는 3 초 뒤 사라짐', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    tick(1000);
+    click($('[data-u1-damp]'));
+    const hint = $('[data-damp-hint]');
+    expect(hint.className).toBe('ban red');
+    expect(hint.closest('[data-u1-top]')).not.toBeNull();
+    expect(hint.querySelector('svg path')!.getAttribute('d')).toBe('M8 3h8l5 5v8l-5 5H8l-5-5V8z');
+    expect($('[data-u1-stack]').textContent).not.toContain('한 번 더 누르면');
+    tick(3100);
+    expect($('[data-damp-hint]')).toBeNull();
+    expect(w.of('action')).toHaveLength(0);
+  });
+
+  const GAIT = { gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as never;
+  it('[결정 3] 조종권 없이 모드 단추 → 시안 u1_14 확인 창(조종권을 받은 뒤 바꿈) · 바꾸기 = 조종권 받기 → 받은 뒤 그 모드 한 번(잠금이면 gait 가 막고 까닭)', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    act(() => push('r7', GAIT));
+    click($('[data-a23="mode"]'));
+    const dlg = $('[data-u1-mode-ask]');
+    expect(dlg.querySelector('.h')!.textContent).toBe('Classic Mode 로 바꿀까요?');
+    expect(dlg.querySelector('[data-u1-mode-lease]')!.textContent).toBe(' 조종권을 받은 뒤 바꿉니다.');
+    expect(w.of('lease.take')).toHaveLength(0);   // 창만 · 보냄 0
+    click(dlg.querySelector('button.dpri')!);
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('gait')).toHaveLength(0);   // 받은 직후는 정지 잠금 → 보내지 않고 까닭(gait.tsx 막음 그대로 · 우회 없음)
+    expect($('[data-gait-out]').textContent).toBe('정지 잠금 중입니다. 잠금을 푼 뒤 바꿀 수 있습니다.');
+    expect($('[data-u1-mode-no]')).toBeNull();
+  });
+  it('[결정 3] 잠기지 않은 채 조종권을 받으면 고른 모드를 한 번 보냄 · Shift+1~4 도 조종권 없이 같은 확인 창', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    act(() => push('r7', { ...(GAIT as object), latched: false } as never));
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })); });
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sport Mode 로 바꿀까요?');
+    click($('[data-u1-mode-ask] button.dpri'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('gait').map((m) => m.gait)).toEqual(['sport']);
+  });
+  it('[결정 3] 조종권을 못 받으면(서버 거절) 모드를 보내지 않고 위 줄 띠 「조종권을 받지 못해 모드를 바꾸지 않았습니다」 · 4 초 뒤 닫힘', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    act(() => push('r7', GAIT));
+    w.auto = (m) => (m.t === 'lease.take' ? fail('ROBOT_OFFLINE') : { ok: true });
+    click($('[data-a23="mode"]'));
+    click($('[data-u1-mode-ask] button.dpri'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect(w.of('gait')).toHaveLength(0);
+    const no = $('[data-u1-mode-no]');
+    expect(no.textContent).toBe('조종권을 받지 못해 모드를 바꾸지 않았습니다');
+    expect(no.className).toBe('ban amb');
+    expect(no.closest('[data-u1-top]')).not.toBeNull();
+    tick(4100);
+    expect($('[data-u1-mode-no]')).toBeNull();
+  });
+  it('[결정 3] 「조종」 이 막힌 까닭(남이 조종 중)이 있으면 바꾸기는 아무것도 보내지 않고 위 줄 띠', () => {
+    mount(true, 'u-kim', '#/drive/r7');
+    serve(KIM, 'r7');
+    act(() => { w.recv(lease('r7', PARK)); push('r7', GAIT); });
+    click($('[data-a23="mode"]'));
+    click($('[data-u1-mode-ask] button.dpri'));
+    expect(w.of('lease.take')).toHaveLength(0);
+    expect(w.of('lease.request')).toHaveLength(0);
+    expect(w.of('gait')).toHaveLength(0);
+    expect($('[data-u1-mode-no]').textContent).toBe('조종권을 받지 못해 모드를 바꾸지 않았습니다');
+  });
+  it('[결정 7] 「조종 끝내기」 는 오른쪽 줄에 없고 ⋯ 「끝내기」 = 조종권 반납 한 번', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    ready();
+    expect(btn('조종 끝내기')).toBeUndefined();
+    click($('header .fh-more .card button.btn'));
+    expect(w.of('lease.release').map((m) => m.robot)).toEqual(['r7']);
+  });
+});
+
+// GATE 208d5a68(mai 17:44 · W94): 앱 쪽에서 맞출 수 있는 「조금 다름」 · 밝은 판 말하기
+describe('W94 GATE 208d5a68 맞춤', () => {
+  it('u1_6 폰 「다시 시작」 본문 = 시안 「스틱과 동작」 (PC u4_10 은 「조종과 동작」 그대로) · 영어 사전', () => {
+    mount(true, 'u-park', '#/drive/r7');
+    serve(PARK, 'r7');
+    click(btn('조종'));
+    click(btn('다시 시작'));
+    expect($('[data-restart-ask] .s').textContent).toBe('그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
+    expect(EN['그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.']).toBeTruthy();
+  });
+  it('u1_13 밝은 판 듣는 중 = 시안 초록 채움(밝은 유리 .g.dk 규칙보다 구체적)', () => {
+    const css = u1AppCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.proto.light.u1d .u1-talk.g.dk[data-voice="listen"]{background:linear-gradient(180deg,#18a07e,#0e7f63)');
+  });
+  it('u1_8 서버 끊김: 영상은 흐리지 않음(정지만 흐림 · 시안) · 소스 연결', () => {
+    expect(driveSrc).toContain("bright={down}");
+  });
+});
+it('W94 u3_2 띠 조각 영어(관절 온도 · 관절 이름 · 할 일)', async () => {
+  const { en } = await import('../lang');
+  expect(en('관절 온도')).toBe('Joint temperature');
+  expect(en('앞 왼 종아리')).toBe('Front-left calf');
+  expect(en('곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요')).toBeTruthy();
 });

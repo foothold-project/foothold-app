@@ -7,7 +7,6 @@ import type { RobotSummary, Scenario, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans, keptPlan } from '../screens/missions';
-import { FakeWS } from './fakeWs';
 import { fleetRow } from './fleetRow';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,90 +58,23 @@ async function open(hash: string, phone = false) {
 afterEach(() => { sites = SITES; TWINS = {}; act(() => root?.unmount()); root = null; box?.remove(); clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const $ = <T extends Element = HTMLElement>(s: string, from: ParentNode = box) => from.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
-const sheet = async () => {
-  await click([...$('[aria-label="조종 메뉴"]')!.querySelectorAll('button')].find((b) => b.textContent === '시나리오'));
-  return $('[data-sheet]')!;
-};
-const names = (s: Element) => [...s.querySelectorAll('[data-scen-pick] b')].map((b) => b.textContent);
-
-// W88(lead 16:10 「폰 범위 = 내 로봇 조종 · 지도 스캔 · 기록」 · 시안 u1_2 에 시트 입구 없음): 폰 조종 화면의 「시나리오」 시트 입구를 뺌.
-// 시트 부품(screens Scenario)은 그대로라 다시 붙일지 lead 결정 전까지 멈춰 둠(지우지 않음).
-describe.skip('폰 조종 시나리오 시트 — 조종할 때 고르기', () => {
-  it('로봇이 있는 층(1층)의 실기 시나리오만(다른 층·시뮬 장소·휴지통 제외), 고르면 눌림 표시 · 실행 칸(이 로봇의 배정만 GET), STOP 그대로', async () => {
-    RA = robotA(at('f1'));
-    serve();
-    await open('#/drive/r-a', true);
-    const s = await sheet();
-    expect(s.textContent).toContain('본관 › 본동 › 1층의 시나리오입니다.');
-    expect(names(s)).toEqual(['1층 순찰']);
-    expect($('[data-run-ctl]', s)).toBeNull();
-    expect(s.textContent).toContain('시나리오를 고르면 실행할 수 있습니다');
-    expect(calls.some((c) => c.includes('/assignments'))).toBe(false);
-    await click($('[data-scen-pick="s1"]', s));
-    expect($('[data-scen-pick="s1"]', s)!.getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-run-ctl="r-a"]', s)).not.toBeNull();
-    expect(s.textContent).not.toContain('준비 중');
-    expect(calls.filter((c) => c.includes('/assignments'))).toEqual(['GET /assignments']);   // 찾기만(robot_id 쿼리) · 만들지 않음
-    act(() => FakeWS.last.open());
-    await click($('[data-stop]'));
-    expect(FakeWS.last.of('stop').map((m) => m.robot)).toEqual(['r-a']);
-  });
-
-  it('내가 띄운 시뮬(서버 경유 u1)은 시뮬 장소 층의 시나리오 · 층을 모르면 시뮬 장소 전체 (시뮬 = 실기 · Codex c5c42222 P2)', async () => {
-    RA = { ...robotA(at('g1')), simulation: true };
-    serve();
-    await open('#/drive/r-a', true);
-    const s = await sheet();
-    expect(names(s)).toEqual(['시뮬 순찰']);
-    expect(s.textContent).toContain('시뮬 공장 › 공장 › 1층의 시나리오입니다.');
-    act(() => root?.unmount()); box.remove(); clearPlans();
-    RA = { ...robotA(null), simulation: true };
-    serve();
-    await open('#/drive/r-a', true);
-    const s2 = await sheet();
-    expect(names(s2)).toEqual(['시뮬 순찰']);
-    expect(s2.textContent).toContain('시뮬 장소의 시나리오를 모두 보여 줍니다');
-  });
-  it('시뮬 층이 실기 1층의 3D 쌍둥이(서버 simulation-twin 확인)면 1층 시나리오도 · 확인 안 된 2층은 없음 (Codex 788d28ed P2)', async () => {
-    const fv = (id: string, name: string, level: number) => ({ ...fl(id, 'b1', name, level), approved_version_id: `v-${id}` });
-    sites = [{ ...SITES[0], buildings: [{ ...SITES[0].buildings[0], floors: [fv('f1', '1층', 1), fv('f2', '2층', 2)] }] }, SITES[1]];
-    TWINS = { 'v-f1': 'g1', 'v-f2': 'g9' };   // f1 판의 쌍둥이 = g1(이 로봇 층) · f2 판의 쌍둥이 = 다른 층
-    RA = { ...robotA(at('g1')), simulation: true };
-    serve();
-    await open('#/drive/r-a', true);
-    const s = await sheet();
-    expect(names(s)).toEqual(['1층 순찰', '시뮬 순찰']);
-    expect(calls.filter((c) => c.includes('/simulation-twin')).sort()).toEqual(['GET /map-versions/v-f1/simulation-twin', 'GET /map-versions/v-f2/simulation-twin']);
-  });
-  it('쌍둥이 확인이 없거나(404) 실패하면 시뮬 층 시나리오만', async () => {
-    const fv = (id: string, name: string, level: number) => ({ ...fl(id, 'b1', name, level), approved_version_id: `v-${id}` });
-    sites = [{ ...SITES[0], buildings: [{ ...SITES[0].buildings[0], floors: [fv('f1', '1층', 1), fv('f2', '2층', 2)] }] }, SITES[1]];
-    RA = { ...robotA(at('g1')), simulation: true };
-    serve();
-    await open('#/drive/r-a', true);
-    expect(names(await sheet())).toEqual(['시뮬 순찰']);
-  });
-  it('층을 모름: 실기 장소 시나리오 전체(층 이름 함께) + 안내 한 줄, 시뮬 장소 시나리오는 없음', async () => {
-    RA = robotA(null);
-    serve();
-    await open('#/drive/r-a', true);
-    const s = await sheet();
-    expect(s.textContent).toContain('로봇이 있는 층을 아직 모릅니다');
-    expect(names(s)).toEqual(['1층 순찰', '2층 점검']);
-    expect($('[data-scen-pick="s2"]', s)!.textContent).toContain('본동 2층');
-  });
-
-  it('그 층에 시나리오가 없음 = 없다는 안내 + 시뮬 탭에서 만든다는 말', async () => {
-    RA = robotA(at('f2'));
-    SCENS.splice(1, 1);
-    try {
+// W88(lead 16:10 「폰 범위 = 내 로봇 조종 · 지도 스캔 · 기록」 · 시안 u1_2 에 시트 입구 없음)에 폰 조종 화면의 「시나리오」 시트 입구를 뺐다.
+// mai 17:22 결정 6(폰 = 내 로봇 · 시뮬 · 시나리오 입구를 더하지 않음): 멈춰 두었던(describe.skip) 폰 시나리오 시트 시험 6 건은 지운 폰 전용 길(시트 고르기 ·
+// 층별 목록 · 시뮬 쌍둥이 층 · 층 모름 · 빈 층 안내)을 시험하던 것이라 지우고, 폰에 그 입구가 없다는 것만 지킨다. 시나리오 고르기 · 실행은 PC 임무 탭 몫
+describe('폰 조종 화면에 시나리오 시트 입구 없음 (mai 17:22 결정 6)', () => {
+  for (const [name, sim] of [['실기', false], ['내가 띄운 시뮬', true]] as const) {
+    it(`${name}: 조종 판 · ⋯ 메뉴 어디에도 「시나리오」 단추 · 시트가 없고 시나리오를 받지 않는다`, async () => {
+      RA = { ...robotA(at('f1')), simulation: sim };
       serve();
       await open('#/drive/r-a', true);
-      const s = await sheet();
-      expect(names(s)).toEqual([]);
-      expect(s.textContent).toContain('이 층에는 시나리오가 없습니다. 시나리오는 PC «시뮬» 탭에서 만듭니다.');
-    } finally { SCENS.splice(1, 0, scen('s2', '2층 점검', ['f2'])); }
-  });
+      expect($('.u1d')).not.toBeNull();   // 폰 조종 화면(시안 u1 틀)이 열렸다
+      expect($('[aria-label="조종 메뉴"]')).toBeNull();
+      expect([...box.querySelectorAll('button, summary')].map((b) => b.textContent?.trim())).not.toContain('시나리오');
+      expect($('[data-sheet]')).toBeNull();
+      expect($('[data-scen-pick]')).toBeNull();
+      expect(calls.filter((c) => c.endsWith('/scenarios'))).toEqual([]);
+    });
+  }
 });
 
 describe('배정 화면 없음', () => {

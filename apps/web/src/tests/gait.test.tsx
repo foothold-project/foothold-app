@@ -363,11 +363,12 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     pol();
     expect(msg()).toContain('바꾸는 중');
   });
-  it('Shift+N: 조종권이 없거나 그 모드를 못 쓰면 창 없이 원래 길이 까닭(보냄 0)', () => {
+  it('Shift+N: 조종권이 없으면 시안 u1_14 확인 창(mai 17:22 결정 3 · 보냄 0) · 그 모드를 못 쓰면 창 없이 원래 길이 까닭(보냄 0)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
     push('r7', { gait: AVAIL });
     shift(3);
-    expect($('[data-u1-mode-ask]')).toBeNull(); expect(sent()).toHaveLength(0);
+    expect($('[data-u1-mode-ask] [data-u1-mode-lease]')).not.toBeNull(); expect(sent()).toHaveLength(0);
+    click(document.querySelector('[data-u1-mode-ask] button.dsec')!);
     click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     shift(2);   // sport 는 AVAIL 에 없음

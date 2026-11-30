@@ -211,7 +211,7 @@ export function PhonePairOffer({ close, legacy, ready, cancel }: {
           <svg className="u2-qr-code" role="img" aria-label="로봇 연결 QR" viewBox={`0 0 ${waiting.size} ${waiting.size}`} shapeRendering="crispEdges">
             <rect width={waiting.size} height={waiting.size} fill="white" /><path d={waiting.path} fill="#1f2421" /></svg></div>
         <div className="row" style={{ gap: '6px', justifyContent: 'center', fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)', marginTop: '14px' }}>
-          <Ic s={14}><><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></></Ic><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 후 만료 · 1회용`}</strong></div>
+          <Ic s={14}><><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></></Ic><strong>{`${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')} 후 만료 · 1 회용`}</strong></div>
         <div style={{ fontSize: '11px', fontWeight: 600, color: 'var(--mu)', marginTop: '4px' }} data-qr-keep>한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요</div></>}
       {stage === 'start' && <p className="u2-say" role="status">연결 QR을 받는 중…</p>}
       {stage === 'expired' && <p className="u2-say" role="status">연결 QR이 만료됐습니다.</p>}

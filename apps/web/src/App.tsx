@@ -17,7 +17,7 @@ import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleet
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
 import { BarChip } from './screens/u4/barchip';
 import { pcBoard } from './pcboard';
-import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot, useStopSwap } from './drive';
+import { BorrowRequest, Connect, NO_ROBOT, endDrive, stopHold, stopText, stopWaiting, useBandSlot, useDepthCtl, useStopSwap } from './drive';
 import { sim, simStopHold, useSim } from './phone';
 import { appDown } from './chunkreload';
 import { SimDrive, SimPip, short, stopText as simStopText, type Cam } from './simdrive';
@@ -248,7 +248,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const coarse = useCoarse(), phone = usePhone() && !(user.role === 'ORG_ADMIN' && !coarse), full = useFull();
   useRt();
   useOneMenu();
-  const bandSlot = useBandSlot(), tall = usePortrait(), stopSwap = useStopSwap();
+  const bandSlot = useBandSlot(), tall = usePortrait(), stopSwap = useStopSwap(), depth = useDepthCtl();
   // 관제가 뜬 뒤 쉴 때 다른 탭 화면을 미리 받아 둔다(탭을 처음 열 때 빈 칸 없이 · later.tsx). 탭에 마우스를 올리거나 누르면 그 탭 화면을 먼저,
   // 데이터 절약 · 느린 망이면 시간 맞춘 미리 받기 없이 그때만(11-29 빈 칸 측정 뒤)
   useEffect(() => {
@@ -548,7 +548,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const moreEl = <details className="fh-more" ref={more} onKeyDown={(e) => { const d = more.current; if (e.key === 'Escape' && d?.open) { d.open = false; d.querySelector('summary')?.focus(); } }}>{u1   // 시안 u1_2 셋째 칸(설정) = 이 ⋯ 메뉴
         ? <summary aria-label="설정 · 더 보기"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></svg></summary>
         : <summary aria-label="더 보기">메뉴</summary>}   {/* mai 12:28 · MOB 14:20 사진: 「⋯」 단추 대신 글 (옛: ⋯) */}
-        <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
+        <div className="card">{u1 && robot && (!!rt.get(robot.id).lease || !!rel) && <button type="button" className="btn" disabled={!!rel} onClick={(e) => shut(e, () => endDrive(robot.id, go))}>끝내기</button>}   {/* 조종권이 없으면 끝낼 것이 없다(내 로봇 화면이 곧 첫 화면 · W78) · 「조종 끝내기」 는 이 하나(mai 17:22 결정 7) */}
+          {u1 && depth && <button type="button" className="btn" aria-pressed={depth.on} data-menu-depth onClick={(e) => shut(e, depth.flip)}>{depth.on ? '카메라 보기' : '깊이 보기'}</button>}{/* 깊이 보기는 오른쪽 줄이 아니라 ⋯ 안(mai 17:22 결정 7 · 조종 중 큰 보기만 바꿈) */}{inApp() ? null : canFull() ? <button type="button" className="btn" aria-pressed={full} data-full onClick={(e) => shut(e, toggleFull)}>{full ? '전체화면 끄기' : '전체화면'}</button>
           : !installed() && <p className="lbl" data-full-tip>공유 → «홈 화면에 추가»로 열면 주소창 없이 넓게 보입니다.</p>}
           {tab === 'drive' && !simOpen && <ScanStart user={user} robots={open && robot ? [robot] : pool} label={PHONE_SCAN} start={() => { more.current?.removeAttribute('open'); setScan(true); }} />}
           {/* 시안 u1 에 입구가 없는 것(W78 · 시안에 없음 · 남김): 로봇 목록(다른 로봇 · 새 로봇 연결 · 조종권 요청) · 기록 · 설정 · 로그아웃 */}
@@ -625,12 +626,12 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
-        : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} />
+        : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} logout={logout} />
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />
           : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)
         : tab === 'terrain' ? <Terrain />   // 로봇과 무관 — 로봇 0대여도, 로봇을 바꿔도 다시 그리지 않음
         : ctx ? <Body key={`${tab}-${tab === 'control' || tab === 'fleet' || tab === 'approval' || tab === 'trash' ? '' : tab === 'map' || tab === 'missions' ? mapN : ctx.robot.id}-${user.id}`} {...ctx} />   // 관제·지도·결재는 로봇을 골라도 다시 그리지 않음(층·지도 그림·고른 결재 유지 — 상세 서랍은 자기 key)
-        : tab === 'drive' ? <Connect user={user} robots={pool} go={go} refresh={refresh} cancel={cancel} phone={phone} />   // 로봇 0대여도 시뮬 로봇 띄우기 자리
+        : tab === 'drive' ? <Connect user={user} robots={pool} go={go} refresh={refresh} cancel={cancel} phone={phone} logout={logout} />   // 로봇 0대여도 시뮬 로봇 띄우기 자리
         : tab === 'control' ? <EmptyControl />   // 로봇 0대 관제 = 한 줄 + 로봇 탭 링크
         : tab === 'fleet' ? phone || pcBoard.on ? <EmptyFleet user={user} cancel={cancel} dash={dash} robots={withSlots} refresh={refresh} /> : <RobotTab c={null} user={user} refresh={refresh} cancel={cancel} />   // 로봇 0대여도 관제 요약·운영 관리자 표
         : tab === 'history' ? <History key={`history-${user.id}`} user={user} robots={withSlots} go={go} phone={phone} cancel={cancel} focus={focus} />   // 로봇 0대여도 계정·내 행동 기록과 알림 링크

@@ -250,7 +250,7 @@ export const EN: Record<string, string> = {
   '탭을 떠나도 임무는 계속 갑니다 · 직접 조종하던 로봇만 멈춤': 'Missions keep going when you leave the tab · only a robot you were driving stops',
   '앱을 나가거나 다른 탭으로 옮기면 직접 조종하던 로봇은 멈춥니다. 돌아와서 다시 조종하세요. 임무 중인 로봇은 계속 갑니다.': 'If you leave the app or switch tabs, a robot you were driving stops. Come back to drive it again. Robots on a mission keep going.', '누르면 정지할 로봇 고르기': 'Press to pick robots to stop', '받은 조종권을 돌려줌': 'gave back the control it took',
   '재개함 · 조종권은 내가 쥔 채(임무 중) · 끝나면 돌려주기': 'Resumed · you still hold control (mission running) · give it back when done', '그 뒤 다른 STOP 이 걸림 · 모두 재개에서 빠짐': 'Another stop came after · left out of Resume all', '재개 접수 · 다시 돎 확인 못 함 · 조종권은 쥔 채 · 상태 확인 뒤 돌려주기': 'Resume accepted · running not confirmed · you still hold control · check status, then give it back', '멈춰 있지 않아 재개할 것이 없습니다': 'Not stopped, so there is nothing to resume', '이 모두 정지가 건 잠금이 아님 · 모두 재개에서 빠짐': 'Not latched by this Stop all · left out of Resume all', '재개 접수 · 임무 실행 확인 기다리는 중 · 조종권은 쥔 채': 'Resume accepted · waiting for the mission to run · you still hold control', '조종권이 바뀌어 재개는 보내지 않았습니다': 'Control changed, so resume was not sent', '조종권 받기 답 안 옴': 'No reply to taking control', '잠금 해제 확인 안 옴': 'Unlock not confirmed', '잠금 풀림 · 재개를 보내지 못했습니다(조종권 · 연결)': 'Unlocked · could not send resume (control · connection)', '잠금 풀림 · 중립 확인 못 해 재개는 보내지 않았습니다': 'Unlocked · neutral not confirmed, so resume was not sent', '재개 답 안 옴': 'No reply to resume', 'STOP 으로 멈춤': 'Stopped by STOP', '잠기지 않음': 'Not latched', '정지 확인 전': 'Stop not confirmed yet', '연결 끊김 · 상태 모름': 'Disconnected · status unknown',
-  '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '이어 가기 보내는 중…': 'Sending continue…', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '현장 폰에서 정지 · 잠금 풀기': 'Stop and unlock from the field phone', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.',
+  '다시 시작': 'Resume', '재개': 'Resume', '정지 풀기': 'Release stop', '임무 이어 가기': 'Continue mission', '이어 가기 보내는 중…': 'Sending continue…', '조종권 필요 · 로봇 탭에서 재개': 'Needs control · resume from the robot tab', '현장 폰에서 정지 · 잠금 풀기': 'Stop and unlock from the field phone', '재개함': 'Resumed', '잠금 풀림': 'Unlocked', '그 자리에서 일어선 뒤 조종과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then driving and actions turn back on. Make sure no one is nearby.', '그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.': 'The robot stands up where it is, then the sticks and actions turn back on. Make sure no one is nearby.',
   '먼저 «조종»을 누르세요.': 'Press «Drive» first.', '먼저 «다시 시작»을 누르세요.': 'Press «Resume» first.',
   '이어가려면 «조종»을 누르세요.': 'To resume, press «Drive».', '이어가려면 STOP 을 확인한 뒤 «다시 시작»을 누르세요.': 'To resume, check STOP, then press «Resume».',
   '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 «일시정지» → 로봇이 멈춘 뒤 «조종» → «다시 시작».': 'Manual driving is blocked while a run is going. To switch to manual, «Pause» → once the robot stops, «Drive» → «Resume».',
@@ -1518,7 +1518,7 @@ export const EN: Record<string, string> = {
   '이 칸의 임무를 임무 목록에서 찾지 못해 시작 전 점검을 열 수 없습니다.': 'This slot\'s mission is not in the mission list, so the pre-start check cannot open.',
   // 중복 점검 확인 창(u9_8 · robotact DupAskBox · missionsu6pre DupAsk) · 시각 · 분 글은 EN_RULES
   '그래도 시작': 'Start anyway',
-  // 폰이 띄우는 연결 QR(u2_1 · phone-offer.tsx · GATE 6dfb9a64) · 남은 시간 「m:ss 후 만료 · 1회용」 은 EN_RULES
+  // 폰이 띄우는 연결 QR(u2_1 · phone-offer.tsx · GATE 6dfb9a64) · 남은 시간 「m:ss 후 만료 · 1 회용」 은 EN_RULES
   '로봇 연결 QR': 'Robot connection QR', '연결 QR을 받는 중…': 'Getting a connection QR…', '연결 QR이 만료됐습니다.': 'The connection QR has expired.',
   '이 QR의 연결이 끝났습니다.': 'This QR\'s connection has ended.', 'QR 발급 응답을 확인하지 못했습니다.': 'Could not confirm the QR issue response.', '새 QR 받기': 'Get a new QR',
   '폰의 네트워크 연결을 확인하세요': 'Check the phone\'s network connection',
@@ -1613,7 +1613,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) (분|초) 안에 (\d+) °C 이상 오르면$/, (m) => `Rises ${m[3]} °C or more within ${m[1]} ${m[2] === '분' ? 'min' : 's'}`],
   [/^같은 다리 다른 관절보다 (\d+) °C 이상 높으면$/, (m) => `${m[1]} °C or more above the other joints on the same leg`],
   // 폰 연결 QR 남은 시간(u2_1 · phone-offer.tsx 한 글 마디)
-  [/^(\d+:\d{2}) 후 만료 · 1회용$/, (m) => `Expires in ${m[1]} · one-time use`],
+  [/^(\d+:\d{2}) 후 만료 · 1 회용$/, (m) => `Expires in ${m[1]} · one-time use`],
   // 중복 점검 확인 창(u9_8 · robotact dupText): 분 · 이 기기 시각 HH:MM
   [/^같은 시나리오를 (\d+)분 안에 다시 점검합니다$/, (m) => `Inspecting the same scenario again within ${m[1]} min`],
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
@@ -1783,7 +1783,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)
-  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`], [/^예정 끝 없음$/, () => 'Ends unknown'],
+  [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`], [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`], [/^예상 끝 없음$/, () => 'Expected end unknown'],
   [/^시뮬 로봇 (\d+)$/, (m) => `Sim robot ${m[1]}`],
   [/^시뮬 · (.+)$/, (m) => `Sim · ${part(m[1])}`],
   [/^(.+) \(마지막 위치\)$/, (m) => `${part(m[1])} (last known)`],   // 지도 보기 오른쪽 칸 · 관제 끊긴 타일(현장 이름은 사전에 있으면 영어 · GATE C14)
@@ -2198,7 +2198,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^지도를 받지 못했습니다\. ([\s\S]+)$/, (m) => `Could not load the map. ${part(m[1])}`],
   [/^(\d+) \/ (\d+) 지점$/, (m) => `Point ${m[1]} / ${m[2]}`],
   [/^오늘 (\d+) \/ (\d+)$/, (m) => `Today ${m[1]} / ${m[2]}`],
-  [/^예정 끝 (\d\d:\d\d)$/, (m) => `Ends ${m[1]}`],
+  [/^예상 끝 (\d\d:\d\d)$/, (m) => `Expected end ${m[1]}`],   // 폰 임무 카드(시안 u1_1 「예상 끝」 · GUARD 208d5a68 8 번)
   [/^다음 (\d+) \/ (\d+)$/, (m) => `Next ${m[1]} / ${m[2]}`],
   [/^(\d\d:\d\d) 시작$/, (m) => `Starts ${m[1]}`],
   [/^지점 (\d+) 곳 · 약 (\d+) 분$/, (m) => `${m[1]} points · about ${m[2]} min`],
