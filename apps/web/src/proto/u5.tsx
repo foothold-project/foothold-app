@@ -575,7 +575,9 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   }, []);
   const W = bw || 400, k = Math.min(1, W / 400);
   // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
-  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: onMap(locOf(f))?.map_version_id })), sel), v0 = useMiniVersion(vid), [miss, setMiss] = useState('');
+  // 등록 판 그림(현장 꼴 아닌 판)은 실기 로봇 위치일 때만(mai 20:45 · GATE 3d2468c3). 데모 · 시뮬은 현장 판(boards) 위치만 판 고르기에 넣음 = 그 밖 판이면 3D Top 바탕 · 그 점은 그리지 않음(Top 에 자리가 없음)
+  const real = (f: TileFacts) => !f.demo && !f.sim;
+  const vid = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b)) ? b : null }; }), sel), v0 = useMiniVersion(vid), [miss, setMiss] = useState('');
   // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만
   const onTop = (id: string | null | undefined) => !!id && (boards.has(id) || (!!v0 && id === v0.id && isSiteBoard(v0)));   // 3D Top 그림 위에 그릴 판
   const top = !vid || onTop(vid), v = top ? null : v0;
