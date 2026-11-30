@@ -912,3 +912,6 @@ def test_binary_uplink_periods_leave_room_for_targets():
     assert 1/UPLINK_PERIOD['rgb'] >= 15 and 1/UPLINK_PERIOD['lidar'] >= 10 and 1/UPLINK_PERIOD['depth'] >= 10
     # 에이전트는 카메라를 0.05 s 마다 보내고 흔들림이 10~20 ms (11/30 13:18 media-ws 429 74~77/30 s). 그 장을 버리지 않는다
     assert UPLINK_PERIOD['rgb'] <= .03
+    # 라이다 · 깊이: 에이전트는 0.085~0.1 s 마다 보낸다 (LIDAR_MIN_GAP .085). 11/30 16:2x 실기에서 .08 상한이
+    # 흔들림으로 붙어 온 라이다의 약 12 % 를 429 로 버려 6.0 Hz 가 됐다. 흔들림 50 ms 까지 받는다
+    assert UPLINK_PERIOD['lidar'] <= .05 and UPLINK_PERIOD['depth'] <= .05
