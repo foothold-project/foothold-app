@@ -26,7 +26,7 @@ import { TrashLink, trashFail, type TrashKind } from './trash';
 import { TerrainLink, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
 import { UploadScreen } from './u7/upload';
-import { ScanScreen } from './u7/scan';
+import { FloorScan, ScanScreen } from './u7/scan';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, ic, light, tagOf } from './u7/pick';
 import { MetaSheet } from './u7/vermeta';
 import type { FlowStep } from './u7/floorflow';
@@ -483,7 +483,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   const real = purposeOf(p.site) === 'REAL', bad = sim && !real && !!list && !err && lone(p.floor, now ?? undefined);
   // 로봇으로 지도 만들기(RB-SLAM-WEB): 실기 장소·사람 층, 내가 담당 운영자인 실기 로봇이 있을 때만(지도 탭만 — 시뮬 탭에 넣지 않음)
   // 지도 스캔: 담당 실기가 있으면 바로 시안 u7_6 스캔 화면(실시간 · 위치 잃음 u7_7 · 후처리 u7_8), 없으면 고르기 화면 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기(W60)
-  const own = !sim && real && p.floor.provenance !== 'SIMULATION', [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
+  const own = !sim && (demoOf(p.site) || (real && p.floor.provenance !== 'SIMULATION')),   // 데모 층 = 데모 로봇 스캔 재생(W132 · demoscan)
+    [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
   // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로는 값 없음)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
@@ -525,6 +526,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
             <MapView key={v.id} v={v} fill terrain={!!p.floor.terrain_id} show={left ? lay : undefined}>{hov && <Route v={v} x={hov} floor={p.floor.id} />}</MapView>
             {left && splat && <MapSplat key={splat} version={v.id} />}
           </>
+          : list && !err && left && !sim ? <FloorScan floor={p.floor.id} user={user} robots={robots} demo={demoOf(p.site)} scan={own ? () => mkBtn() : null}
+            upload={real && toFlow ? () => toFlow('home') : null} open={(id) => { setSel(id); reload(); }} />   /* 지도 없는 층 = 그 층 스캔 세션 상태(W132) · 빈 상태 글 없음 */
           : list && !err && (sim ? <div className="mx-center">{real ? <p className="lv-note">아직 지도가 없습니다. 실기 지도는 «지도» 탭에서 올립니다.</p> : LONE}</div> : <div className="mx-center">
             {/* 층에 지도 0 개(U11-04 빈 화면): 다음 할 일 하나 = 올리기. «지도 만들기»는 ··· 메뉴에 그대로 */}
             <Empty kind="floor" title="이 층에 아직 지도가 없습니다" why="지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다." card={false}>
@@ -540,7 +543,7 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
         {v && !cmp && !on3d && !show3 && !left && <Hint text={now && !sim && real ? '보기만. «편집»을 누르면 도구가 나옵니다' : '보기만'} more={`휠·두 손가락으로 확대, 끌어서 옮깁니다.${sim ? (real ? ' 구역·벽은 «지도» 탭에서 고칩니다.' : '') : real ? ' 구역·벽은 «편집»에서 고칩니다.' : ''}`} />}
       </div>
       {/* 오른쪽 창: 지도 탭 = 지도 요소 N, 시뮬 탭 = 시나리오 N(RB-SIM-NO-MAPEL 11-18 — 지도 요소는 지도 탭) */}
-      {!cmp && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
+      {!cmp && (v || !left || sim) && <Pane open={pane} setOpen={setPane} bar={sim ? `시나리오 ${scenN}` : `요소 ${keys.length}`} label={sim ? '시나리오 창' : '요소 창'} pick={sim ? head : <SideTitle n={keys.length} />} name={name}>
         {sim ? scenList : <>
           {!v ? <p className="lv-note mx-in">{list ? '이 층에는 아직 지도가 없습니다.' : '지도를 불러오는 중'}</p> : <>
             <div className="mx-in" aria-label="지도 요약" data-summary>{/* 창 머리 「지도 요소 N」 바로 아래라 「지도 요약」 제목 줄은 뺌(R-01 · TABS 11/30) */}
@@ -593,7 +596,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     {!!list?.length && now && <button type="button" className="btns" style={{ width: '100%', height: '46px', fontSize: '13.5px', marginTop: '12px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
   </div></div>;
   const tg = now && tagOf(now);
-  const uhead = left && <div className="head">
+  const sideOn = !!v || (flz.length >= 2 && !!pickFloor);   // 왼쪽 칸은 보일 것이 있을 때만(지도 없는 1 층 층 화면 = 칸 없음 · 머리줄 · 칸을 왼쪽 끝부터 · W132)
+  const uhead = left && <div className="head" style={sideOn ? undefined : { left: '24px' }}>
     <button type="button" className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-label="모든 지도 보기" data-to-chooser onClick={() => toPick?.()}>{ic(20, <path d="m15 18-6-6 6-6" />)}</button>
     <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
     {tg && now && <span className={tg[0]} style={{ height: '30px', fontSize: '13px' }}>{tg[1]} · v{now.number}</span>}
@@ -620,11 +624,11 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
     <h2 className="mx-sr">{title}{editing ? ' · 편집 중' : ''}</h2>
     {/* 지도 만들기 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음) */}
     {left && own && mk ? <ScanScreen place={p} back={() => setMk(false)} toList={() => { setMk(false); toPick?.(); }}
-      a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
+      a={{ floor: p.floor.id, approved, list, user, robots, places, cancel, demo: demoOf(p.site), made: (id, text) => { setMk(false); setSel(id); setCmp(false); setD3(false); setDone({ text, ok: true }); setN(n + 1); again(); } }} />
       : left && h9 && hlist && hnow ? <History p={p} list={hlist} now={hnow} names={names} real={real} cancel={cancel} back={() => { setH9(false); setUndo(null); }} gone={reload} form={rollForm}
         restore={(x) => { const go = () => { setUndo({ v: x, now: hnow! }); setDone(null); setH9(true); }; if (leaving.ask) leaving.ask(go); else go(); }} />
       : editing ? main   /* 편집 = 시안 u7_5 화면(머리줄 · 저장은 Editor 안) */
-      : left ? <div className={`proto${light() ? ' light' : ''} u7`} data-u7={show3 || on3d ? 'u7_4_open3d' : 'u7_3_open2d'}>{panel}{uhead}{lnote}<div className="view">{main}{vlabel}</div><span ref={setSlot} style={{ display: 'contents' }} />
+      : left ? <div className={`proto${light() ? ' light' : ''} u7`} data-u7={show3 || on3d ? 'u7_4_open3d' : 'u7_3_open2d'}>{sideOn && panel}{uhead}{lnote}<div className="view" style={sideOn ? undefined : { left: '24px' }}>{main}{vlabel}</div><span ref={setSlot} style={{ display: 'contents' }} />
         {meta && <MetaSheet key={meta.id} v={meta} where={`${mapName(p.building.name, lang)} · ${mapName(p.floor.name, lang)} · v${meta.number}`} cancel={cancel} close={() => setMeta(null)} gone={reload}
           saved={(x) => { setMeta(null); setGot((g) => g && { ...g, list: g.list.map((y) => (y.id === x.id ? x : y)) }); onMeta?.(x); setDone({ text: '지도 이름을 저장했습니다.', ok: true }); }} />}</div>
       : <>{bar}{main}{hist}</>}

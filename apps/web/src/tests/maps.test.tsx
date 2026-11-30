@@ -236,7 +236,7 @@ describe('지도 탭 — 장소 나무', () => {
     expect(card('지도 보기').querySelector('h2')!.textContent).toBe('본관 작은 동 1층');
     expect($('[aria-label="층"]')).toBeNull(); expect($('[data-floor]')).toBeNull(); expect($('[data-layers]')).toBeNull();
   });
-  it('카드 위 작은 지도(SIM-CARDS-WIDE): 승인 판 그림, 1층 그림 / 지도 없는 건물·그림 실패는 같은 칸 «지도 없음»', async () => {
+  it('카드 위 작은 지도(SIM-CARDS-WIDE): 승인 판 그림, 1층 그림 / 지도 없는 건물·그림 실패는 같은 칸 · 글 없는 아이콘', async () => {
     const t: SiteTree = { items: [{ ...TREE.items[0], buildings: [TREE.items[0].buildings[0],
       { id: 'b3', site_id: 's1', name: '빈 동', demo: false, floors: [floor('f3', '1층', 1, null, 'b3')] }] }], next_cursor: null };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /floors/f3/map-versions': { status: 200, body: { items: [], next_cursor: null } } }));
@@ -253,7 +253,8 @@ describe('지도 탭 — 장소 나무', () => {
     await click($('[data-building="b1"]'));
     act(() => { pic('[data-floor-row="f1"]').querySelector('image')!.dispatchEvent(new Event('error')); });
     await flush();
-    expect(pic('[data-floor-row="f1"]').textContent).toBe('지도 없음');                     // 실패해도 칸(높이 고정 CSS)은 그대로
+    expect(pic('[data-floor-row="f1"]').textContent).toBe('');                              // W129(mai 03:29): 실패해도 칸은 그대로 · 글 없이 지도 모양 아이콘
+    expect(pic('[data-floor-row="f1"]').querySelector('[data-thumb-none] svg')).not.toBeNull();
     expect(pic('[data-floor-row="f1"]').querySelector('image')).toBeNull();
     expect(mapscenCss).toMatch(/\.mx-thumb\{[^}]*height:200px/);
   });
@@ -374,11 +375,12 @@ describe('지도 탭 — 보기', () => {
     expect($('[data-u7="u7_9_history"]')).toBeNull();
     expect(img()!.getAttribute('href')).toBe('/api/v1/map-versions/v2/image');
   });
-  it('승인 판이 없는 층 → «아직 지도가 없습니다»(그림 요청 없음)', async () => {
+  it('승인 판이 없는 층 → 그 층 스캔 상태(스캔 없음 = 「스캔 시작」 하나 · 빈 상태 글 없음 · W132 팀장 03:2x)(그림 요청 없음)', async () => {
     serve(signedIn(LEE));
     await open('#/map');
-    await click(floorBtn('2층'));
-    expect(card('지도 보기').textContent).toContain('이 층에 아직 지도가 없습니다지도 파일(그림 · yaml)을 올리면 이 층 지도가 됩니다.');
+    await click(floorBtn('2층')); await flush();
+    expect(card('지도 보기').textContent).not.toContain('아직 지도가 없습니다');
+    expect(card('지도 보기').querySelector('[data-floor-scan]')).toBeTruthy();
     expect(img()).toBeNull();
   });
   it('그림을 못 받으면 칸 안 글 + 다시 불러오기(새 요청), STOP 은 그대로', async () => {

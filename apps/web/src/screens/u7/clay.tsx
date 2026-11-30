@@ -90,7 +90,7 @@ export function ClayMap({ v, light }: { v: MapVersion; light: boolean }) {
     };
   }, [v.id, light]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-clay={at}>
-    {at === 'bad' && <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>지도 그림을 받지 못했습니다.</p>}
+    {/* at === 'bad': 그림 자리는 비워 둠(W129 · mai 03:29 빈 상태 글 금지 · 「지도 열기」 단추는 칸 아래 그대로) */}
     {at === 'nogl' && <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>이 브라우저에서 3D 를 그릴 수 없습니다.</p>}
   </div>;
 }

@@ -12,6 +12,7 @@ import { blockOf, candPoint, candsOf, EditMap, insert, ListPane, MapSteps, NodeP
 import { RouteStage } from './missionsu6';
 import type { Rehearse as AtMap } from './keep';
 import { KIND_NAME, robotKind } from '../fleetorder';
+import { has3D } from './missionsu6map3d';
 
 
 type Props = { id: string; floor: string; robot: string; gait: string; user: User; robots: Robot[]; cancel?: AbortSignal; places: Place[]; p: Plan; jobs: Record<string, Mission>; at?: AtMap | null;
@@ -85,7 +86,8 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, scens, nam
       : <div className="map" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px' }} aria-label="편집 지도">{map(false)}
         <MapSteps e={ed!} route={route} pending={pending} />
         <div className="g dk" style={{ position: 'absolute', left: '50%', bottom: '20px', transform: 'translateX(-50%)', zIndex: 3, display: 'flex', gap: '18px', alignItems: 'center', padding: '10px 18px', borderRadius: '14px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }}>
-          <span className="row" style={{ gap: '4px' }}><kbd className="u6-kbd">누름</kbd>&nbsp;· <kbd className="u6-kbd">우클릭</kbd>&nbsp;이 자리에 할 일</span>
+          {has3D(route.v) ? <span className="row" style={{ gap: '4px' }} data-walk-hint><kbd className="u6-kbd">우클릭</kbd>&nbsp;이 자리에 할 일 · <kbd className="u6-kbd">WASD</kbd>&nbsp;걷기</span>
+            : <span className="row" style={{ gap: '4px' }}><kbd className="u6-kbd">누름</kbd>&nbsp;· <kbd className="u6-kbd">우클릭</kbd>&nbsp;이 자리에 할 일</span>}
           {pending && <button type="button" className="lab u6-link" onClick={() => setPending(null)}>고르기 그만</button>}</div>
         {r && <span className="g dk pill" style={{ right: '20px', top: '20px', zIndex: 3, opacity: .55 }} aria-disabled="true" title="키보드 조종은 이 칸에 아직 없습니다(실기 안전 관문 · 속도 설정을 옮기기 전)" data-kbd-drive><Ic d={IC.robot} />키보드로 {r.name} 조종</span>}
       </div>}

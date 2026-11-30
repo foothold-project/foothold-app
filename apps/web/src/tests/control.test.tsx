@@ -536,7 +536,7 @@ describe('관제 탭', () => {
     expect(small('g3', 'battery')).toBe('');   // 남은 시간은 서버 값이 없음
     expect(fact('g4', 'battery')).toBe('없음');
     expect(tiles().some((t) => t.textContent!.includes('—'))).toBe(false);
-    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('위치 없음');
+    expect(tile('g3').querySelectorAll('.ln')[1].textContent).toBe('');   // W133: 위치 없음 = 빈 줄(빈 상태 글 없음 · 자리는 그대로)
     expect(tiles().some((t) => t.textContent!.includes('미확인'))).toBe(false);
     expect(tile('g3').querySelector('.ln span')!.textContent).toBe('임무 전 · 대기');   // 임무 없음 = 서버 대기 상태 그대로(팀장 01:08)
     expect(tile('g5').querySelector('.ln em')!.textContent).toBe('할 일 1 / 4');
@@ -853,7 +853,7 @@ describe('관제 탭', () => {
     expect(tile('g2').classList.contains('rehearse')).toBe(false);   // 팀장 11/30 03:25: 시뮬 타일도 점선(.rehearse) 없이 다른 카드와 같은 실선
     act(() => { $('.u5 .flipb').click(); });
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
-    expect(tile('g3').querySelector('.cv .ov')!.textContent).toBe('최고 관절 온도');
+    expect(tile('g3').querySelector('.cv .ov')).toBeNull();   // W133: 값 없는 「최고 관절 온도」 빈 칩은 뺌
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('임무 중 · 정면 보기');
     expect($('.u5 .flipb').textContent).toBe('뒤 시점 보기');
     expect(tile('g3').dataset.sel).toBeUndefined();

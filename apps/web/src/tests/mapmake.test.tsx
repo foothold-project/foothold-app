@@ -229,7 +229,7 @@ describe('지도 만들기 — 진행', () => {
   it('FAILED: 쉬운 이유 + «다시 저장»(FAILED 에서 save), LINK_LOST 는 정해진 문구, 409 STALE 이면 취소하고 다시 시작 안내', async () => {
     let now: MappingProgress | null = prog('FAILED', { error_code: 'LINK_LOST', reason: '연결 끊김' }), stale = false;
     serve(signedIn(LEE, true, () => now, {
-      'POST /robots/r-a/slam/save': () => (stale ? err(409, 'STALE', 'stale') : (now = prog('FAILED', { error_code: 'CONVERT', reason: '점이 너무 적어 지도를 만들지 못했습니다.' }), { status: 202, body: now })),
+      'POST /robots/r-a/slam/save': () => (stale ? err(409, 'STALE', 'stale') : (now = prog('FAILED', { error_code: 'CONVERT', reason: '점이 너무 적어 지도를 만들지 못했습니다.', times: { start_ack_at: 't', save_requested_at: 't' } }), { status: 202, body: now })),
       'POST /robots/r-a/slam/cancel': () => (now = prog('CANCELLED'), { status: 200, body: now }),
     }));
     await open(); await openMake();
@@ -422,7 +422,7 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
       [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(409, 'MAPPING_ACTIVE', 'mapping active') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
     }));
     await open(); await openMake(); await flush();
-    expect($('[data-post-fail]')!.textContent).toBe('지도 다듬기에 실패했습니다 · GLIM 이 멈춤. 로봇으로 받은 지도는 남아 있습니다.');
+    expect($('[data-post-fail]')!.textContent).toBe('지도를 다듬지 못했습니다 · GLIM 이 멈춤.');   // mai 03:45: 받은 바이트가 0 보다 클 때만 「받은 범위는 남아 있습니다」
     await click($('[data-post-retry]'));
     expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_ACTIVE);
     await click($('[data-post-retry]'));
@@ -732,7 +732,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   it('계약에 있는 값 붙임: 모드 칩 = 로봇 state.gait(없으면 «확인 안 됨») · 처리 화면 GLIM 칸 = glim_preview 칸(없으면 한 줄 안내)', async () => {
     await shown(prog('RUNNING', src()));
     act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE', gait: { gait: 'classic', available: ['classic', 'sport'] } }))); await flush();
-    expect($('[data-chip="mode"]')!.textContent).toBe('Classic모드');
+    expect($('[data-chip="mode"]')!.textContent).toBe('Classic Mode지도 만들기 걸음');   // W132 시안 u7_6 「Classic Mode」 · 작은 글은 화면 표지(자동 전환은 서버 몫이라 쓰지 않음)
     again();
     await shown(prog('SAVING', { ...src({}, { stage: 'SAVING' }), ...GP('odom') }));
     expect(dlg().dataset.u7).toBe('u7_8_process');
@@ -787,9 +787,10 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect(line('glim').textContent).toBe('● GLIM 저장 중 · 마지막 자료 1.5초 전 · 1,200조각 처리');
   });
 
-  it('시작이 거절돼도(FAILED) 두 줄로 원인이 보인다', async () => {
+  it('시작이 거절돼도(FAILED · 시작 확인 없음) 원인이 보인다: 섬 「스캔이 시작되지 않음 · reason」(W132 mai 03:45 · 화면 안 빨간 글 대신) + 두 줄', async () => {
     await shown(prog('FAILED', { error_code: 'START_REJECTED', reason: '지도 기능을 켜지 못했습니다.', ...src({ fresh: false, position_valid: false, reason_code: 'POSITION_OUT_OF_RANGE' }, { stage: 'OFF', data_age_s: null }) }));
-    expect($('[data-failed]')!.textContent).toBe('지도 기능을 켜지 못했습니다.');
+    expect($('[data-failed]')).toBeNull();
+    expect(document.querySelector('[data-scan-isle]')!.textContent).toBe('스캔이 시작되지 않음 · 지도 기능을 켜지 못했습니다.');
     expect(line('point_lio').textContent).toContain('발산');
     expect(line('glim').dataset.lamp).toBe('bad');
   });

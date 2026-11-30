@@ -13,7 +13,7 @@ import { api } from '../api';
 import { CHIEF_DECLINED, DECLINE_TEXT, FAIL_TEXT, USE_RECALL, rt } from '../rt';
 import { en } from '../lang';
 import { leaseGate } from '../screens/missionrun';
-import { LENT_BLOCKED, U4_STOP_NOTE } from '../screens/u4/robotu4';
+import { LENT_BLOCKED } from '../screens/u4/robotu4';
 import { DRIVE_BLOCKED } from '../screens/fleet';
 import u4css from '../screens/u4/u4.css?raw';
 
@@ -517,17 +517,16 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     act(() => { $('[data-sd-stop="u4"]')!.dispatchEvent(Object.assign(new MouseEvent('pointerdown', { bubbles: true, cancelable: true }), { pointerId: 1 })); });
     expect(w.of('stop').length).toBe(1);
     act(() => { push('r7', { status: 'STOP_LATCHED', latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0, stop_applied: applied, latch_reason: 'USER_STOP', metrics: { imu_hz: 500 } } as never); });   // W95 GUARD 7: 값 있는 줄이 있어야 표가 보임
-    return { line: $('[data-sd-stop-phase]')!, latch: $('[data-u4-stopped]')!, col: $('[data-u4-leftcol]')!, metrics: $('[data-u4-metrics]')! };
+    return { line: $('[data-sd-stop-phase]'), latch: $('[data-u4-stopped]')!, col: $('[data-u4-leftcol]')!, metrics: $('[data-u4-metrics]')! };
   };
-  it('잠김 · stop_applied true → 「로봇 정지 확인」 이 잠금 안내 위 · 실시간 정보는 둘 아래 · 셋이 한 칸에서 흐름으로 쌓임', () => {
+  it('잠김 · stop_applied true → 정지 확인 줄은 같은 자리 잠금 줄 하나로 바뀜(W128 · 두 줄 동시 없음) · 실시간 정보는 왼쪽 위 줄 칸', () => {
     const { line, latch, col, metrics } = stopNow(true);
-    expect(line.textContent).toContain('로봇 정지 확인');
+    expect(line).toBeNull();   // 「로봇 정지 확인 · …」 줄 없음 · 잠금 줄이 같은 자리
     expect(latch.textContent).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127: 잠금 줄 = LATCH_LINE 한 줄
-    expect(line.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const hold = $('[data-u4-alert] [data-u4-isle-hold] .itx')!;   // W111: 정지 줄 · 잠금 안내는 알림 섬(위 가운데) 한 칸 · 실시간 정보는 왼쪽 위 줄 칸 그대로
-    for (const el of [line, latch]) expect(el.parentElement).toBe(hold);
+    const hold = $('[data-u4-alert] [data-u4-isle-hold] .itx')!;   // W111: 잠금 안내는 알림 섬(위 가운데) 한 칸 · 실시간 정보는 왼쪽 위 줄 칸 그대로
+    expect(latch.parentElement).toBe(hold); expect(hold.children).toHaveLength(1);
     expect(metrics.parentElement).toBe(col); expect($('[data-u4-alert]')!.getAttribute('data-u4-alert')).toBe('full');
-    for (const el of [line, latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
+    for (const el of [latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
     expect(metrics.style.position).toBe('static');
   });
   it('[W100 팀장 18:59 줄 맞춤] 왼쪽 줄 칸(.leftcol)과 오른쪽 줄 칸(.stager · 말풍선)은 같은 위 · 같은 안쪽 24 · 고정 폭(겹침 없음) · 긴 잠금 경고는 칸 안에서 줄바꿈', () => {
@@ -540,23 +539,21 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     expect(css).toMatch(/\.u4 \.leftcol\{position:absolute;left:24px;width:320px;/);
     expect(css).toMatch(/\.u4 \.stager\{position:absolute;right:24px;width:320px;/);
   });
-  it('STOP 안내는 말풍선 한 곳 · 글은 왼쪽 위 줄을 가리킴 · 「STOP 옆」 은 화면에 없음(Codex P2)', () => {
+  it('STOP 뒤 입력 0 설명 글(섬이 자기를 가리키는 「위 가운데 알림에서 …」) 없음 · 「STOP 옆」 도 없음(W128 · Codex P2)', () => {
     stopNow(true);
-    expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
-    expect($('[data-u4-why]')?.textContent ?? '').not.toBe(U4_STOP_NOTE);
+    expect($('[data-u4-notes] [data-sd-why]')).toBeNull();
+    expect(document.body.textContent).not.toContain('위 가운데 알림');
     expect(document.body.textContent).not.toContain('STOP 옆');
-    expect(U4_STOP_NOTE).toContain('위 가운데 알림');   // W111 알림 섬
   });
-  it('W44 조종권을 놓으면(조종 끝내기 · 실서버 K-06) STOP 입력 0 안내 「잠금을 푼 뒤 다시 누르세요」 는 사라짐', () => {
+  it('W44 조종권을 놓아도(조종 끝내기 · 실서버 K-06) STOP 입력 0 안내는 남지 않음', () => {
     stopNow(true);
-    expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
     act(() => { w.recv(leaseA('r7', null, null, 'request')); });
-    expect(document.body.textContent).not.toContain(U4_STOP_NOTE);
+    expect(document.body.textContent).not.toContain('잠금을 푼 뒤 다시 누르세요');
   });
   it('잠김인데 stop_applied 가 true 가 아님(false · 없음) → 둘째 줄은 「정지 잠금」 · 「정지됨」 없음(Codex P2)', () => {
     for (const v of [false, null]) {
       const { line } = stopNow(v);
-      expect(line.textContent).not.toContain('로봇 정지 확인 ·');
+      expect(line!.textContent).not.toContain('로봇 정지 확인 ·');
       expect($('[data-u4-stopped]')).toBeNull();   // 묶음: 정지 잠금 줄 · 「다시 시작」 은 stop_applied true 확인 뒤에만(조정 14:49 stopConfirmed) · 그 전에는 위 정지 줄 한 줄
       expect($('[data-u4-leftcol]')!.textContent).not.toContain('정지됨');
       act(() => root?.unmount()); root = null; box?.remove();
@@ -595,7 +592,7 @@ describe('[lead 13:19 · S10 cbf1a7ec] 거절 글은 lease.result.route(계약)�
     expect(rt.get('r7').notice).toBe(DECLINE_TEXT.none);
   });
   it('영어 사전: 거절 글 셋 · 로봇 탭 STOP 안내 · 「정지 잠금 · …」 번역됨', () => {
-    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, U4_STOP_NOTE, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
+    for (const k of [DECLINE_TEXT.OWNER, DECLINE_TEXT.ADMIN, DECLINE_TEXT.none, '정지 잠금 · 한 번 더 누르면 엎드려 힘을 뺍니다', '정지 잠금 · 엎드린 뒤 다리 힘을 뺐습니다']) expect(en(k)).toBeTruthy();
   });
 });
 

@@ -121,6 +121,9 @@
 /* u7_1 판 없는 층 썸네일: .empty 를 빌려 ART 밝은 판 색 규칙(u11.css)을 받되 자리 · 크기는 칸 그대로 */
 .u7 .frow .th.empty{position:static;display:flex;align-items:center;justify-content:center;text-align:initial}
 .u7 .frow .th.empty .art{width:100%;height:100%}
+/* W129 (mai 03:18): 지도 탭 층 목록은 층이 많으면 줄 높이를 먼저 줄임(118 → 최소 84 · 글 크기 그대로 · 썸네일은 비율 유지) · 그래도 넘칠 때만 칸 안 스크롤 */
+.u7 [data-floor-list]>.frow{flex:0 1 auto;height:118px;min-height:84px}
+.u7 [data-floor-list]>.frow .th{height:100%;max-height:92px;width:auto;aspect-ratio:150/92}
 /* D14(팀장 11/29): 지도 열기 왼쪽 칸 = 본문만 굴림 · 아래 한 줄과 버전 기록 단추는 칸 아래(겹침 · 잘림 없음) */
 .u7 [data-map-side]{display:flex;flex-direction:column}
 .u7 [data-side-body]{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 2px 8px}
@@ -287,6 +290,9 @@
 .u7 .u7-meta-note{font-size:12.5px;line-height:1.5;margin:-4px 0 0}
 .u7 .u7-meta footer{gap:10px}
 .u7 .u7-meta footer button{height:46px;padding:0 22px;font-size:14px}
+/* W129 (팀장 02:5x): 뜬 창은 유리 .pane(어둠 rgba(255,255,255,.06)) 그대로면 뒤 목록 글이 비침 → 불투명 판. 어둠 = frame.css .fh --panel #12171C · 밝음 = light.pv.css .pane #FFFFFF. 이름 · 메모 창과 지도 편집 저장 확인 칸 */
+.proto .pane.u7-meta,.proto .pane.u7-meta-solid{background-color:#12171C}
+.proto.light .pane.u7-meta,.proto.light .pane.u7-meta-solid{background-color:#FFFFFF}
 
 /* W60 관리 줄 안 고치기 · 휴지통 확인 · 거절 까닭 · 빈 상태 그림(map_dark · map_light webp) */
 .u7 .u7-inline{flex:1;min-width:0;gap:8px;padding:6px 0}

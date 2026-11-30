@@ -75,6 +75,20 @@ export type PickIn = {
 };
 export type PickOut = { kind: 'ignore' } | { kind: 'lease' } | { kind: 'why'; why: string } | { kind: 'goal'; x: number; y: number; z: number };
 
+export type PickRay = NonNullable<PickIn['ray']>;
+/** 표면 집기 한 곳(W130 · 로봇 탭 목표점 · 임무 탭 3D 우클릭이 같이 씀): 광선 위 면 고르기(pickSurface) → 가림 → 가파름 순서는 옛 goTo 그대로.
+ *  level = 고른 면이 그 자리 걸을 바닥 높이(5 cm 안 · 층 천장 아래)인가. 지도 칸 검사(지도 밖 · 장애물)는 부르는 쪽이 이 뒤에 */
+export function surfaceGoal(r: PickRay): { hit: Hit; level: boolean } | { why: string } {
+  const ceiling = r.ceiling ?? Infinity;
+  const hit = pickSurface(r.hits.filter((h) => h.z < ceiling || !r.top), r.floorAt, r.top ? 0 : NEAR_FOLLOW);
+  if (!hit) return { why: PICK_NOTE.floor };
+  // 따라가기 시점: 그린 면 중 처음 맞은 것보다 고른 바닥이 (높이 차로 재어) 5 cm 넘게 뒤 = 가려진 바닥(지붕 · 물건 너머) → 거절
+  if (!r.top && r.front && (hit.distance - r.front.distance) * Math.abs(r.dirZ) > SUPPORT_TOL) return { why: PICK_NOTE.floor };
+  if (hit.up < MIN_UP) return { why: PICK_NOTE.steep };
+  const support = r.floorAt(hit.x, hit.y);
+  return { hit, level: !(hit.z >= ceiling || !Number.isFinite(support) || Math.abs(hit.z - support) > SUPPORT_TOL) };
+}
+
 /** 옛 goTo 거르기 순서 그대로(칸 밖 → 정지 → 길 찾는 중 → 광선 · 가림 → 가파름 → 지도 밖 → 장애물 칸 → 지금 층 바닥). 새 앱 몫: 조종권 · 리모컨 먼저 */
 export function judgePick(o: PickIn): PickOut {
   if (!o.inView) return { kind: 'ignore' };
@@ -86,17 +100,12 @@ export function judgePick(o: PickIn): PickOut {
   if (!g) return { kind: 'why', why: PICK_NOTE.nomap };
   let x: number, y: number, z = NaN;
   if (o.ray) {
-    const r = o.ray, ceiling = r.ceiling ?? Infinity;
-    const hit = pickSurface(r.hits.filter((h) => h.z < ceiling || !r.top), r.floorAt, r.top ? 0 : NEAR_FOLLOW);
-    if (!hit) return { kind: 'why', why: PICK_NOTE.floor };
-    // 따라가기 시점: 그린 면 중 처음 맞은 것보다 고른 바닥이 (높이 차로 재어) 5 cm 넘게 뒤 = 가려진 바닥(지붕 · 물건 너머) → 거절
-    if (!r.top && r.front && (hit.distance - r.front.distance) * Math.abs(r.dirZ) > SUPPORT_TOL) return { kind: 'why', why: PICK_NOTE.floor };
-    if (hit.up < MIN_UP) return { kind: 'why', why: PICK_NOTE.steep };
-    x = hit.x; y = hit.y; z = hit.z;
-    const support = r.floorAt(x, y);
+    const s = surfaceGoal(o.ray);
+    if ('why' in s) return { kind: 'why', why: s.why };
+    ({ x, y, z } = s.hit);
     if (!inGrid(g, x, y)) return { kind: 'why', why: PICK_NOTE.outside };
     if (g.free && !g.free(...cellOf(g, x, y))) return { kind: 'why', why: PICK_NOTE.blocked };
-    if (z >= ceiling || !Number.isFinite(support) || Math.abs(z - support) > SUPPORT_TOL) return { kind: 'why', why: PICK_NOTE.level };
+    if (!s.level) return { kind: 'why', why: PICK_NOTE.level };
   } else {
     if (!o.at) return { kind: 'ignore' };
     ({ x, y } = o.at);

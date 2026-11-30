@@ -670,7 +670,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     click(btn()!); tick(100);
     expect($('[data-u4-restart-ask]')).toBeNull();
     const a = of('s1'); expect(a.indexOf('lease.take')).toBeGreaterThanOrEqual(0); expect(a.indexOf('unlock')).toBeGreaterThan(a.indexOf('lease.take'));
-    expect(btn()).toBeNull(); expect($('[data-u4-drive]')!.textContent).toBe('조종 끝내기');
+    expect(btn()).toBeNull(); expect($('[data-u4-drive]')!.textContent).toBe('조종 놓기');   // W133: 쥐면 같은 자리 「조종 놓기」
   });
   it('시뮬 · 내 조종권 · 잠김: 누르면 창 없이 unlock 한 번', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
@@ -738,19 +738,20 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     tick(300);
     expect($('[data-u4-resume]')?.getAttribute('aria-label')).toBe('임무 이어 가기');   // W100: 재생 그림 단추 · 글은 aria-label
   });
-  it('[mai 18:18 (1)] 잠김 중 내 조종권: 주 단추 「조종 시작」 아래 「조종 놓기」 · 누르면 lease.release 한 번(unlock 없음) · 남의 조종권 없을 때는 없음', () => {
+  it('[mai 18:18 (1) · W133] 잠김 중 내 조종권: 같은 자리 조종 단추가 「조종 놓기」(따로 뜬 단추 없음) · 누르면 lease.release 한 번(unlock 없음) · 풀기는 섬 「조종 시작」', () => {
     u4(R('s1', { sim: true, demo: false }));
-    expect($('[data-u4-letgo]')).toBeNull();   // 쥐지 않음: 놓을 것 없음
+    expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');   // 쥐지 않음: 놓을 것 없음
     act(() => root?.unmount()); root = null; box.remove();
     u4(R('s1', { sim: true, demo: false }), false, true);
-    const g = $('[data-u4-letgo]')!;
+    expect($('[data-u4-letgo]')).toBeNull();
+    const g = $('[data-u4-drive="mine"]')!;
     expect(g.textContent).toBe('조종 놓기');
-    expect(g.previousElementSibling).toBe($('[data-u4-drive-unlock]'));   // 주 단추 바로 다음(아래)
+    expect(btn()).toBe($('[data-u4-isle-go]'));   // 풀기(조종 시작)는 섬 오른쪽 끝 한 자리
     const u0 = of('s1').filter((x) => x === 'unlock').length;
     click(g); tick(50);
     expect(of('s1').filter((x) => x === 'lease.release').length).toBe(1);
     expect(of('s1').filter((x) => x === 'unlock').length).toBe(u0);
-    expect($('[data-u4-letgo]')).toBeNull();
+    expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');
   });
   it('[mai 18:18 (4)] 임무를 이어 간 뒤 큰 보기에서 「조종 끝내기」 = 조종 전 보통 보기(큰 보기 닫힘)', () => {
     u4(R('s1', { sim: true, demo: false }), false, true);
@@ -760,7 +761,7 @@ describe('로봇 탭 「조종 시작」 = 잠금 풀기(W95)', () => {
     act(() => { push('s1', { run: { ...(PAUSED('s1').run as object), status: 'MOVING' } } as Partial<ScreenState>); }); tick(50);
     if (!$('.right[data-u4-zoom]')) act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); }); tick(50);   // 받으면 이미 큰 보기(조종 큰 보기)
     expect($('[data-u4-zoom]')).not.toBeNull();
-    const end = $('[data-u4-drive="mine"]')!; expect(end.textContent).toBe('조종 끝내기');
+    const end = $('[data-u4-drive="mine"]')!; expect(end.textContent).toBe('조종 놓기');   // W133
     click(end); tick(50);
     expect($('[data-u4-end-ask]')).not.toBeNull(); expect(of('s1')).not.toContain('lease.release');   // W100: 임무가 있으면 고르기 창
     click($('[data-u4-end="resume"]')!); tick(50);

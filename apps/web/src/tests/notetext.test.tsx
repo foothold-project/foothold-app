@@ -4,7 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { NoteText, Toasts, splitNote } from '../proto/toasts';
-import { U4_STOP_NOTE } from '../screens/u4/robotu4';
+/** 나누기 보기 글(옛 로봇 탭 STOP 안내 · W128 에서 화면에서는 뺐고 글 꼴 시험에만 씀) */
+const U4_STOP_NOTE = '조종 입력을 0으로 보냈습니다. 섰는지는 위 가운데 알림에서 보고 잠금을 푼 뒤 다시 누르세요.';
 import { SD_NOTE } from '../serverdrive';
 import { en, setLang } from '../lang';
 import css from '../shell.css?raw';
@@ -27,7 +28,6 @@ describe('알림 글 나눔', () => {
     expect(s.body).toContain('위 가운데 알림'); expect(s.body).toContain('잠금을 푼 뒤');
     expect(s.body).not.toContain(' · ');   // 설명은 문장으로(「·」 로 잇지 않음)
     for (const t of Object.values(SD_NOTE)) { const n = splitNote(t); expect(n.body, t).not.toBe(''); expect(n.title.length, t).toBeLessThanOrEqual(40); expect(en(t), t).toBeTruthy(); }
-    expect(en(U4_STOP_NOTE)).toBeTruthy();
   });
   it('그림: 아이콘 · 제목 · 설명이 따로 · 글자는 원문 그대로', () => {
     act(() => root.render(<p data-x><NoteText t={U4_STOP_NOTE} /></p>));
@@ -51,10 +51,10 @@ describe('알림 글 나눔', () => {
   it('영어판: 마디마다 옮긴 뒤 나눔(제목 · 설명이 영어 · 다시 옮기지 않게 translate=no)', () => {
     setLang('en');
     try {
-      act(() => root.render(<p data-x><NoteText t={U4_STOP_NOTE} /></p>));
+      act(() => root.render(<p data-x><NoteText t={SD_NOTE.stop} /></p>));   // W128: 옛 보기 글(U4_STOP_NOTE)은 사전에서 뺌 · 사전에 있는 STOP 안내로
       const p = host.querySelector('[data-x]')!;
-      expect(p.querySelector('[data-note-title]')!.textContent).toBe('Drive input sent as 0.');
-      expect(p.querySelector('[data-note-body]')!.textContent).toMatch(/^Check the alert at the top center/);
+      expect(p.querySelector('[data-note-title]')!.textContent).toBe('Drive input 0');
+      expect(p.querySelector('[data-note-body]')!.textContent).toBe('release the latch and press again');
       expect(p.querySelector('[data-note]')!.getAttribute('translate')).toBe('no');
     } finally { setLang('ko'); }
   });

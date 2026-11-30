@@ -148,7 +148,7 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     act(() => { push('r7', { latched: false, speed: null }); });
     click($('.views .vstop')!); tick(100);
-    expect($('[data-sd-stop-phase]')!.textContent).toBe('정지 요청 접수 · 로봇 정지 확인 대기 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');
+    expect($('[data-sd-stop-phase]')!.textContent).toBe('정지 확인 중 · 속도 확인 못 함 · 현장 폰에서 정지 · 잠금 풀기');   // W128: 확인 전 한 줄 「정지 확인 중」 + 빈칸 꼬리
     expect(gap()).toBeNull(); expect($('[data-u4-drive-unlock]')).toBeNull();
   });
   it('applied null → 단추 없이 「출력 확인 못 함」 한 줄 · STOP 칸 그대로', () => {
@@ -233,9 +233,9 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     expect(w.of('stop')).toHaveLength(1);
     expect(w.of('cmd')).toHaveLength(0);
     const said = $('[data-sd-stop-phase]')?.textContent ?? '';
-    expect(said).toBe('정지 요청을 보내는 중입니다.');
+    expect(said).toBe('정지 확인 중');   // W128: STOP 직후 섬 한 줄
     expect(said).not.toContain('입력 0');
-    expect(en(said)).toBe('Sending stop request.');
+    expect(en(said)).toBe('Confirming stop');
   });
   // Codex 62a9b905..194bce1f P2: 옛 내 STOP 실패가 남은 채 다른 콘솔 STOP 으로 새 잠금 · 현장 승인 닫힘 → 지금 잠금 경고(리모컨으로)가 옛 실패를 이김
   it('옛 STOP 실패 뒤 다른 콘솔의 새 잠금 · 관문 닫힘 → 「리모컨으로 멈추세요」 줄 · 옛 실패 글은 안 보임', () => {
@@ -448,8 +448,8 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
     click(begin()); tick(100);
     expect($('[data-u4-drive-unlock]')).not.toBeNull(); expect(resume()).toBeNull();
   });
-  // W95(팀장 11/30 17:24 2): 내 조종권 · 정지 확인된 잠김이면 이 단추가 「조종 시작」(풀기) · 누르면 풀기 확인 창(조종권은 그대로 · 풀린 뒤 「조종 끝내기」)
-  it('[F13] 정지 잠금(.ctl.dim)에서도 조종 단추는 진짜 클릭을 받음(pointer-events) · 흐림 없음 · 누르면 풀기 창(release 아님)', () => {
+  // W95 → W133(mai 03:14): 내 조종권 · 정지 확인된 잠김이면 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
+  it('[F13 · W133] 정지 잠금(.ctl.dim)에서도 조종 단추는 진짜 클릭을 받음 · 흐림 없음 · 같은 자리 「조종 놓기」 = 반납 · 풀기는 섬 「조종 시작」 → 풀기 창', () => {
     const css = document.createElement('style'); css.textContent = u4css; document.head.append(css);
     try {
       mount('u-park'); serve('r7');
@@ -458,8 +458,10 @@ describe('팀장 14:33 · 사람 STOP 으로 잠긴 로봇의 잠금 풀기 · �
       expect(drv.closest('.ctl')!.classList.contains('dim')).toBe(true);
       expect(getComputedStyle(drv).pointerEvents).not.toBe('none');
       expect(getComputedStyle(drv).opacity).toBe('1');
-      expect(drv.textContent).toBe('조종 시작'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(true);
-      click(drv); tick(50);
+      expect(drv.textContent).toBe('조종 놓기'); expect(drv.hasAttribute('data-u4-drive-unlock')).toBe(false);
+      const go = $('[data-u4-isle-go]')!;
+      expect(go.textContent).toBe('조종 시작'); expect(go.hasAttribute('data-u4-drive-unlock')).toBe(true);
+      click(go); tick(50);
       expect(w.of('lease.release').length).toBe(0); expect($('[data-u4-restart-ask]')).not.toBeNull();
     } finally { css.remove(); }
   });

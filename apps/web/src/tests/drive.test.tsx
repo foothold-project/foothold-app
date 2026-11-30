@@ -1,6 +1,6 @@
 // 조종 탭(02 F-TO-01~05)·STOP(F-COM-01)·실시간 연결(05 §9) — 가짜 WebSocket(fakeWs.ts)이 서버 중재기 역할.
 // 판정(조종권·넘김·정지 확인)은 서버 몫이라, 여기서는 화면이 보내는 것(sent)과 서버 값을 그대로 보이는지를 본다. 시간은 가짜 시계.
-import { TOAST_LEAVE_MS, TOAST_MS } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, clearLocalBell } from '../proto/toasts';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -39,7 +39,7 @@ import u135AppCss from '../screens/u135.app.css?raw';
 import u142Css from '../screens/u142.css?raw';
 import u142AppCss from '../screens/u142.app.css?raw';
 // 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
-beforeEach(() => { pcBoard.on = true; });
+beforeEach(() => { pcBoard.on = true; clearLocalBell(); });   // 종에 남긴 섬 알림(W128 · 화면 벗어남 · 서버 거부)은 시험마다 비움
 afterEach(() => { pcBoard.on = false; });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -231,7 +231,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     expect(chipText()).toBe('안 멈춤');
     expect($('.u1-chip .u1-st').classList.contains('bad')).toBe(true);
     act(() => push('r7', { latched: true, stop_gen: 2, applied: [0, 0, 0], speed: 0 }));
-    expect(chipText()).toBe('정지됨');
+    expect(chipText()).toBe('정지 잠금');   // W128 이름 하나
   });
   it('u1_9: 에이전트가 리모컨 쪽 까닭을 보내면 칩 「리모컨 조종」 · 까닭이 사라지면 돌아감', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -372,7 +372,7 @@ describe('폰 정지됨 Damping 두 번 누르기 (시안 u1_3 · PC 로봇 탭 
     serve(PARK, 'r7');
     expect(damp()).toBeNull();   // 조종권 없음
     click(btn('조종'));
-    expect(damp().textContent).toBe('Damping힘 빼기');
+    expect(damp().textContent).toBe('힘 빼기');   // W128: 한국어는 「힘 빼기」 하나(다른 단추와 같은 결)
     expect(damp().style.bottom).toBe('12px');   // W88 시안 u1_3: 정지 자리를 대신함(92 × 68) · App 정지 단추는 숨김(Space 는 그대로)
     expect($('[data-stop]').hasAttribute('data-swap')).toBe(true);
     click(damp());   // 나타난 뒤 1 초는 잠김(DAMP_LOCK_MS · 정지를 두 번 누른 손가락)
@@ -465,7 +465,7 @@ describe('조종 화면', () => {
     expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
     click(btn('카메라로'));
     expect(holderNow()).toBe('조종나폰');
-    expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');   // 로봇이 잠금을 알림 = 시안 u1_3 「정지됨」
+    expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // 사람 STOP 뒤 상태 이름 하나(W128 · 옛 시안 u1_3 「정지됨」)
     grantNote(true);   // 내 take 의 ACCEPTED 를 «넘겼습니다»로 읽지 않음
     expect(text()).not.toContain('넘겼습니다');
     tick(200);
@@ -759,7 +759,7 @@ describe('조종 화면', () => {
     recv(lease('r7', KIM, 'L-kim'));
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
     grantNote(true);
-    expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
+    expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지 잠금');   // W128 이름 하나
     unlock();
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
   });
@@ -800,7 +800,7 @@ describe('조종 화면', () => {
     recv({ ...lease('r7', KIM, 'L-kim'), lease_actions: 'return' });
     recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
     grantNote(true);
-    expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지됨');
+    expect($('.u1d .u1-chip .u1-st').textContent).toBe('정지 잠금');   // W128 이름 하나
     unlock();
     expect(w.of('unlock')).toMatchObject([{ lease_id: 'L-kim', stop_gen: 2 }]);
   });
@@ -1005,8 +1005,9 @@ describe('실시간 연결(05 §9)', () => {
     serve(KIM, 'r3', 'r7', 'r1');
     act(() => w.drop(4403));
     expect($('header [data-link], .bar [data-link]').textContent).toContain('연결 거부');
-    expect(band()).toContain('서버가 연결을 받지 않음');   // 한 줄(W126) · 까닭은 마우스를 올리면
-    expect($('[data-link-band]').title).toContain('서버가 실시간 연결을 거부했습니다(권한 없음)');
+    expect(band()).toContain('서버가 연결을 받지 않음 · 권한 없음');   // 한 줄(W126) · 짧은 까닭은 줄에(W128 · title 없음)
+    expect($('[data-link-band]').title).toBe('');
+    expect(band()).not.toContain('서버가 실시간 연결을 거부했습니다(권한 없음)');   // 긴 글은 종에만
     tick(60_000);
     expect(FakeWS.all).toHaveLength(1);
     click(btn('다시 연결'));
@@ -2859,8 +2860,8 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1-chip .u1-st')!.className).toContain('bad');
     expect($('.u1d .u1-mission .ml')!.textContent).toBe('정지 잠금');
     act(() => push('r7', { latched: true, run: P } as never));
-    expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');
-    expect($('.u1d .u1-mission .ml')!.textContent).toBe('정지됨');
+    expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
+    expect($('.u1d .u1-mission .ml')!.textContent).toBe('정지 잠금');   // W128 이름 하나
     expect($('.u1d .u1-mission b')!.textContent).toBe('공정 순찰 A');   // 카드는 남는다 · 줄 글만 잠금
     act(() => push('r7', { latched: false, run: P } as never));
     expect($('.u1-chip .u1-st')!.textContent).toBe('일시정지됨');   // 잠금이 풀리면 임무 글로
@@ -3060,6 +3061,16 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('[data-u1-runctl] button')).toBeNull();
     expect($('[data-u1-runctl]')?.textContent).toContain('「다시 시작」 뒤 이어 갈 수 있습니다.');
     expect(w.of('unlock')).toHaveLength(0);
+  });
+  it('[W133 · GATE c1fa8b59] 가로 폰 임무 중: 진행(1/4 · STOP) 줄은 한 곳 · 「시나리오: … 1/4 · 멈추려면 STOP」 줄이 겹쳐 나오지 않음', async () => {
+    apis();
+    mount(true, 'u-park', '#/drive/r7', SD_ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, mission: '공정 순찰 A 1/4' } : r))); serve(PARK, 'r7');
+    recv(lease('r7', PARK, 'L-mine'));
+    act(() => push('r7', { run: { ...RUN, status: 'MOVING' }, latched: false } as never));
+    await act(async () => {});
+    expect($('[data-u1-runctl]')).not.toBeNull();
+    expect(document.querySelectorAll('.dv-run').length).toBe(1);
+    expect($('[data-run-stop]')).toBeNull();
   });
   it('A3 폰 한 번 재개: 이미 내 조종권(다른 화면의 모두 정지) · 선 채 잠김이면 띠 「이어 가기」 한 번 = 풀기 → 0 → resume', async () => {
     await stoppedSim('STANDING');
@@ -4511,7 +4522,7 @@ describe('시안 u1_3 정지됨 (21:48 결정 3 · Damping 은 따로)', () => {
     ready();
     expect($('[data-u1d]')!.hasAttribute('data-stop-held')).toBe(false);
     act(() => push('r7', { latched: true, stop_gen: 2 }));
-    expect($('.u1-chip .u1-st')!.textContent).toBe('정지됨');
+    expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
     // 숨김은 css(visibility) · 부품은 붙어 있음(누른 손가락 세대 판정 RV-425 그대로)
     expect($('[data-u1d]')!.hasAttribute('data-stop-held')).toBe(true);
     expect(u1AppCss).toMatch(/\.u1d\[data-stop-held\] :is\(\.stick,\.act\)\{visibility:hidden\}/);
