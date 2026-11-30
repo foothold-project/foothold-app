@@ -601,7 +601,7 @@ Upload/MapVersion 경로와 옛 판 관리 방식을 쓴다. 해상도 0.05 m·�
   `CHARGING` 은 서버에 충전 신호가 없어 지금은 내지 않는다. `demo` 는 서버에 그런 로봇 필드가 없어 항상 false, `sim` 은 `Robot.simulation`.
   연결 · 배터리 · 위치는 로봇 요약과 같은 가림 규칙이라 담당 아닌 운영자에게는 `battery_pct` · `location_label` 이 null 이고 연결을 몰라 `OFFLINE` 대신 `FREE` 로 보일 수 있다.
 - 예상 `length_m` 은 시나리오 저장 때 지점 순서로 잰 `est_distance_m` (직선 · 연결점 경유, Nav2 아님).
-  걷기 속도와 배터리 %/분은 `apps/server/fh_server/schedule.py` 의 미실측 추정 표 한 곳에 있고, 그래서 `estimate_source` 는 지금 항상 `TABLE_UNMEASURED` 다.
+  걷기 속도와 배터리 %/분은 `apps/server/fh_server/schedule.py` 의 시뮬 실측 표 (11/30 K-06) 한 곳에 있고, 그래서 `estimate_source` 는 지금 항상 `SIM_MEASURED` 다 (`REAL_MEASURED` 는 실기 실측용 자리). 시뮬 로봇은 임무 따라가기 상한 때문에 속도를 min(표, 0.57 m/s) 로 쓴다.
   `task_s` 는 임무의 WAIT (지점 `wait_s` 가 덮음) · SENSOR_LOG 초, PHOTO · OPERATOR_CONFIRM 은 고정 표. `margin_s` 는 그 로봇에서 `start` 에 진행 중이거나 뒤에 오는 첫 칸 (`end > start`) 의 시작 빼기 `eta`, 없으면 null. 진행 중인 칸이 있으면 음수다. 이미 넣은 칸을 다시 예상할 때는 `exclude_slot_id` 로 그 칸을 뺀다.
   `end_battery_pct` 는 지금 배터리를 볼 수 있을 때만 값이 있다.
 

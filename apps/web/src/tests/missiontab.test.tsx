@@ -73,7 +73,7 @@ const slot = (id: string, robot_id: string, kind: ScheduleSlot['kind'], h0: numb
   ({ id, robot_id, scenario_id, scenario_version: scenario_id ? 1 : null, gait: null, start: at(h0, m0), end: at(h1, m1), kind, assignment_id: null, memo: '', created_by: 'u-kim', created_at: at(0), run_state: null, run_id: null, run_code: null, confirmed_by: null });
 const AV = (robot_id: string, robot_name: string, state: RobotAvailability['state'], battery_pct: number | null, x: Partial<RobotAvailability> = {}): RobotAvailability =>
   ({ robot_id, robot_name, state, busy_until: null, busy_slot_id: null, busy_label: null, battery_pct, demo: false, sim: false, location_label: null, ...x });
-const EST: Estimate = { length_m: 1280, walk_s: 1260, task_s: 360, eta: at(14, 27), margin_s: 180, end_battery_pct: 54.4, estimate_source: 'SIM_MEASURED' as Estimate['estimate_source'] };   // W65 · 서버 계약 b62e6e17: SIM_MEASURED | REAL_MEASURED (이 가지 계약 ts 는 옛 이름)
+const EST: Estimate = { length_m: 1280, walk_s: 1260, task_s: 360, eta: at(14, 27), margin_s: 180, end_battery_pct: 54.4, estimate_source: 'SIM_MEASURED' };   // W65 · 서버 계약 b62e6e17: SIM_MEASURED | REAL_MEASURED
 let srv: { slots: ScheduleSlot[]; avail: RobotAvailability[]; est: Estimate | null; conflict: string[] | null; org?: object };   // org = GET /org/settings(없으면 404 · 옛 서버)   // est null = 예상 오류(503)
 const fresh = () => { srv = { slots: [slot('sl1', 'r1', 'CONFIRMED', 9, 0, 10, 0), slot('sl2', 'r2', 'DRAFT', 13, 0, 13, 30), slot('sl3', 'r1', 'BATTERY_SWAP', 15, 0, 15, 20, null)],
   avail: [AV('r1', 'K-01', 'FREE', 86), AV('r2', '시뮬 Go2', 'FREE', null, { sim: true })], est: EST, conflict: null }; };
@@ -417,14 +417,16 @@ describe('임무 탭(W2)', () => {
     expect($('[data-est="margin"]')!.textContent).toBe('3 분');
     expect($('[data-est="battery"]')!.textContent).toBe('54 %');
     expect($$('[data-sim-measured]').length).toBeGreaterThan(0);
-    expect($('[data-walk-task]')!.textContent).toBe('21 + 6 분시뮬에서 잰 값');
+    expect($$('[data-guess]').length).toBeGreaterThan(0);   // app-lx 13:04: REAL_MEASURED 가 아니면 «추정» 유지
+    expect($('[data-walk-task]')!.textContent).toBe('21 + 6 분추정시뮬에서 잰 값');   // app-lx 13:04: 실기 실측이 아니면 «추정» 유지 (옛 W65: '21 + 6 분시뮬에서 잰 값')
     expect($('[data-mission="s1"] [data-dur]')!.textContent).toBe('27 분');
     // 여유 = 같은 로봇의 다음 일정 시작 - 예상 끝(#531 margin_s). null = 다음 일정 없음 · 실기 실측(REAL_MEASURED)은 표시 없음
-    srv.est = { ...EST, margin_s: null, estimate_source: 'REAL_MEASURED' as Estimate['estimate_source'] };
+    srv.est = { ...EST, margin_s: null, estimate_source: 'REAL_MEASURED' };
     await click($('[data-mode="Sport"]'));
     expect($('[data-est="margin"]')!.textContent).toBe('다음 일정 없음');
     expect($('[data-est="margin"]')!.closest('div')!.querySelector('.lab')!.getAttribute('title')).toBe('다음 일정까지 여유');   // 무엇과 비교한 값인지(마감과 비교하는 «마감 넘음» 과 헷갈리지 않게)
     expect($$('[data-sim-measured]')).toEqual([]);
+    expect($$('[data-guess]')).toEqual([]);   // 실기 실측이면 «추정» 없음
     // 여유가 음수 = 다음 일정과 겹침 · 크기는 쓰지 않는다(겹친 길이가 아님)
     srv.est = { ...EST, margin_s: -300 };
     await click($('[data-mode="Classic"]'));

@@ -229,9 +229,11 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
 }
 
 /** 서버 계약 b62e6e17: EstimateSource = SIM_MEASURED | REAL_MEASURED (옛 TABLE_UNMEASURED · MEASURED 없어짐). 시뮬 실측이면 값 옆 「시뮬에서 잰 값」, 실기 실측이면 표시 없음.
- *  string 으로 비교: 이 가지의 계약 ts 는 아직 옛 이름(서버 가지와 합치면 맞춰짐) */
+ *  계약 ts 는 b62e6e17 의 apps/contracts 변경을 가져와 맞춤 */
 export const SimMeasured = () => <small className="mu2" data-sim-measured style={{ marginLeft: '6px', fontSize: '11px', fontWeight: 700 }}>시뮬에서 잰 값</small>;
-export const Guess = ({ e }: { e: Estimate }) => ((e.estimate_source as string) === 'SIM_MEASURED' ? <SimMeasured /> : null);
+/** app-lx 13:04 (reviewer 조건): 실기 실측(REAL_MEASURED)이 아니면 늘 «추정» (실기 Go2 X 는 아직 안 잼) · 시뮬 실측이면 옆에 「시뮬에서 잰 값」 */
+export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'REAL_MEASURED' ? null
+  : <><small className="mt-guess" data-guess title="실기에서 잰 값이 아닌 예상">추정</small>{e.estimate_source === 'SIM_MEASURED' && <SimMeasured />}</>);
 
 /** 로봇을 아직 고르지 않아 서버 예상(POST /estimates · robot_id 필수)이 없을 때 화면이 같은 표로 내는 «약» 예상(u6_2 ~ u6_5).
  *  로봇을 고른 뒤에는 서버 예상을 그대로 쓴다(시뮬 로봇 min(표, 0.57) 상한도 서버 몫 · 웹은 따로 셈하지 않음).

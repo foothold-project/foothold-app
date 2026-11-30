@@ -749,7 +749,7 @@ export const EN: Record<string, string> = {
   '까닭 기록 없음': 'No reason recorded', '통과 못 함': 'Not passed', '물리 점검': 'Physics check', '도착 기록 없음': 'No arrival record', '이 실행에는 지점 기록이 없습니다.': 'This run has no point records.',
   '지점 기록을 받지 못했습니다.': 'Could not load point records.', '보고서는 기록 탭에 남습니다 ·': 'The report stays in the History tab ·', '추천': 'Suggested', '통과 못 함 항목을 피하는 방법': 'How to avoid the items that did not pass',
   '모의 실행이 통과해야 재배정을 일정에 넣습니다.': 'The reassignment is scheduled only after the simulation passes.', '바꾸는 중…': 'Changing…', '이 배정으로 일정 바꾸기': 'Reschedule with this assignment', '다시 모의 실행': 'Simulate again',
-  '다른 일정': 'Other schedule', '이 임무에는 지점이 없습니다. «편집»에서 지도에 지점을 찍으세요.': 'This mission has no points. Place points on the map in «Edit».', '추정': 'Est.',
+  '다른 일정': 'Other schedule', '이 임무에는 지점이 없습니다. «편집»에서 지도에 지점을 찍으세요.': 'This mission has no points. Place points on the map in «Edit».', '추정': 'Est.', '실기에서 잰 값이 아닌 예상': 'Estimate not measured on the real robot',
   '같은 로봇의 다른 일정과 겹칩니다. 오늘 일정에 표시한 막대를 피해 시각이나 로봇을 바꾸세요.': 'It overlaps another schedule for the same robot. Change the time or robot to avoid the bars marked in today’s schedule.', '실기': 'Real robot',
   '예상과 일정에만 씁니다. 로봇에 보내지 않습니다.': 'Used only for estimates and schedules. Not sent to the robot.', '모의 실행은 다음 단계에서 붙습니다.': 'Simulation is added in the next step.', '지금 실행': 'Run now', '로봇에 배정': 'Assign to robot',
   '배정할 로봇': 'Robot to assign', '(시뮬)': '(sim)', '배정': 'Assign', '이 임무는 배정할 수 있는 로봇에 모두 배정되어 있습니다.': 'This mission is already assigned to every robot it can be.',

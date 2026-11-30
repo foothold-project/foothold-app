@@ -3523,7 +3523,8 @@ ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', '
 # MAINTENANCE: 정비 칸이 걸린 동안. CHARGING: 데모 로봇 (시뮬 · demo) 의 배터리 교체 칸이 걸린 동안만 (11/29).
 # 실기 · 사용자 시뮬에는 내지 않는다 (배터리가 실제로 오르는 신호가 없음, 11/28 15:03).
 AvailabilityState = Literal['FREE', 'BUSY', 'CHARGING', 'OFFLINE', 'MAINTENANCE']
-EstimateSource = Literal['MEASURED', 'TABLE_UNMEASURED']
+# SIM_MEASURED: 시뮬 실측 표 (11/30). REAL_MEASURED: 실기 실측 표가 생기면 쓸 자리 (지금은 내지 않음).
+EstimateSource = Literal['SIM_MEASURED', 'REAL_MEASURED']
 
 
 class ScheduleSlotCreate(Contract):
