@@ -99,7 +99,7 @@ export const EN: Record<string, string> = {
   "지도와 출발점": "Map and start point",
   "시뮬 로봇 추가": "Add a sim robot",
   "시뮬 로봇 등록 완료": "Sim robot created",
-  "지도와 시작 층을 선택하면 시뮬 로봇은 해당 층의 기본 출발점에서 시작합니다.": "The robot starts at the default point on the selected map and floor.",
+  "출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.": "Without a start point it starts at the default spot on that floor.",
   "시뮬 관리자에 연결하지 못했습니다.": "Could not reach the simulation manager.",
   "먼저 시뮬 탭에서 이전 로봇을 정리하세요.": "Remove the previous robot in the Sim tab first.",
   "이미 사용 중인 시뮬 로봇이 있습니다.": "You already have a sim robot.",
@@ -227,7 +227,6 @@ export const EN: Record<string, string> = {
   '급상승 알림': 'Sudden rise alert', '한 관절만 뜨거움 알림': 'One joint hot alert', '서버가 값을 받지 않아 저장하지 않았습니다.': 'Not saved: the server did not accept the value.',
   '관절 온도 급상승': 'Joint temperature rising fast',
   // 로봇 추가 거절(pairing.tsx ADD_FAIL · 서버 단위 1 · 2)
-  '출발점은 승인 지도의 지점이나 지도에서 찍은 자리로 바꿀 수 있습니다.': 'You can also start at a point on the approved map or a spot you click on the map.',
   '지도에서 찍기': 'Click on the map', '시작 자리 찍기': 'Click the start spot',
   '이 층 지도가 승인 판이 아니라 기본 출발점만 쓸 수 있습니다.': 'This floor map is not approved, so only the default start is available.',
   '이 층 지도를 받지 못해 기본 출발점만 쓸 수 있습니다.': 'Could not load this floor map, so only the default start is available.',

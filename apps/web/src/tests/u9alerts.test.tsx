@@ -480,6 +480,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물)', () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
     await openSim();
     expect($('[data-sim-env]', document)!.textContent).toContain('빈 공간');
+    expect($('[data-sim-how]', document)!.textContent).toBe('출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.');   // 설명 한 줄(mai 20:29)
     await pickEnv('obstacles');
     await go();
     expect((start.mock.calls[0][0] as unknown as Record<string, unknown>).env).toBe('obstacles');

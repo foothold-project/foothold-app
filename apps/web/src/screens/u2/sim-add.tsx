@@ -154,8 +154,7 @@ export function SimAdd({ user, close, done, cancel }: {
       <section className="addf-card">
         <KindIcon kind="sim" size={30} />
         <h3>지도와 출발점</h3>
-        <p>지도와 시작 층을 선택하면 시뮬 로봇은 해당 층의 기본 출발점에서 시작합니다.</p>
-        <p>출발점은 승인 지도의 지점이나 지도에서 찍은 자리로 바꿀 수 있습니다.</p>
+        <p data-sim-how>출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.</p>
         {world?.description && <p>{shown(world.description)}</p>}
         {note && <p role="status">{note}</p>}
         {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
