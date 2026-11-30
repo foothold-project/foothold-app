@@ -11,12 +11,16 @@
   관측 조립 · 행동 크기 · PD 값도 START 와 같다고 가정한다. 꼴이 다르면 받는 자리에서 바로 MISMATCH 로 드러난다
   (지어낸 꼴로 띄우지 않는다). 꼴이 START 와 다르게 정해지면 START_INPUTS · START_OUTPUTS 대신 student 표를 둔다.
 SHA-256 고정 (START 의 MODEL_SHA256) 은 student 파일이 아직 없어 두지 않았다. 파일이 오면 값을 정해 넣는다.
+시뮬 (mujoco_bridge.gait) 은 다른 계약을 쓴다 (11/30): 자식 apps/simagent 가 mobile/sim 의 AME-2 어댑터로 돌리는
+  ame2-m30001 (foothold-lab PR #955, teacher X7C, 같은 출력 확인 통과) 의 입력 2 · 출력 4 (SIM_IO) 와 그 파일의 sha256
+  (M30001_SHA256). 실기 학생 ame2-m20000 (3 단계 실패) 은 어느 쪽에도 받지 않는다. 실기 길의 기본 계약은 START 그대로.
 
 onnxruntime 없이 ONNX protobuf 의 그래프 입력 · 출력 칸만 읽는다: 연결 프로그램 환경에는 onnxruntime 이 없다.
 이 모듈은 모델을 실행하지 않고 로봇 명령도 보내지 않는다.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 from pathlib import Path
@@ -35,6 +39,13 @@ START_INPUTS = (('obs45', FLOAT, (1, 45)), ('hist', FLOAT, (1, 10, 45)), ('depth
                 ('first_after_reset', BOOL, (1,)), ('use_gt', BOOL, (1,)), ('gt_map', FLOAT, (1, 32, 16)))
 START_OUTPUTS = (('action', FLOAT, (1, 12)), ('h_prop_next', FLOAT, (1, 128)), ('h_terr_next', FLOAT, (1, 128)),
                  ('recon_map', FLOAT, (1, 32, 16)))
+START_IO = (START_INPUTS, START_OUTPUTS)
+# 시뮬 AME-2: ame2-m30001 contract.json app_onnx (입력 순서 = session.inputNames 실측) · mobile/sim/policy-adapters.js ame2 칸
+AME2_INPUTS = (('prop', FLOAT, (1, 49)), ('mapping', FLOAT, (1, 29, 13, 3)))
+AME2_OUTPUTS = (('action', FLOAT, (1, 12)), ('gaze_r', FLOAT, (1, 2)), ('gaze_logits', FLOAT, (1, 2)),
+                ('gaze_offset', FLOAT, (1, 2)))
+SIM_IO = (AME2_INPUTS, AME2_OUTPUTS)
+M30001_SHA256 = 'affdba3b071a1beb4d1cc02259693cb1626288d5f9dc457d756bed922242efb6'   # PR #955 SHA256SUMS (apps/simagent/world.mjs 와 같은 값)
 
 
 def _varint(buf, i):
@@ -118,24 +129,26 @@ def graph_io(data):
 
 def _differs(kind, got, want):
     if len(got) != len(want):
-        return f'{kind} {len(got)} 개 (START {len(want)} 개)'
+        return f'{kind} {len(got)} 개 (계약 {len(want)} 개)'
     for g, w in zip(got, want):
         if tuple(g) != w:
-            return f'{kind} {g[0]} {g[2]} 형 {g[1]} (START {w[0]} {w[2]} 형 {w[1]})'
+            return f'{kind} {g[0]} {g[2]} 형 {g[1]} (계약 {w[0]} {w[2]} 형 {w[1]})'
     return ''
 
 
 class Ame2Model:
-    """정해진 자리의 student ONNX 하나. status() 는 파일 상태가 바뀔 때만 다시 읽는다."""
+    """정해진 자리의 ONNX 하나. status() 는 파일 상태가 바뀔 때만 다시 읽는다.
+    io: (입력, 출력) 계약 (실기 START_IO 기본 · 시뮬 SIM_IO). sha256: 있으면 그 파일만 받는다."""
 
-    def __init__(self, path):
+    def __init__(self, path, io=START_IO, sha256=None):
         self.path = Path(path)
+        self.io, self.sha256 = io, sha256
         self._key = None
         self._status = None
 
     @classmethod
-    def from_env(cls, env=os.environ):
-        return cls(env.get(MODEL_ENV) or DEFAULT_PATH)
+    def from_env(cls, env=os.environ, **contract):
+        return cls(env.get(MODEL_ENV) or DEFAULT_PATH, **contract)
 
     def status(self):
         """('READY', '') · ('MISSING' | 'MISMATCH' | 'UNREADABLE', 까닭)."""
@@ -155,11 +168,16 @@ class Ame2Model:
         if size > MAX_BYTES:
             return 'UNREADABLE', f'모델 파일이 {MAX_BYTES >> 20} MB 보다 큼'
         try:
-            inputs, outputs = graph_io(self.path.read_bytes())
+            data = self.path.read_bytes()
+            inputs, outputs = graph_io(data)
         except (OSError, ValueError, UnicodeDecodeError) as error:
             return 'UNREADABLE', f'ONNX 로 읽을 수 없음 ({type(error).__name__})'
-        detail = _differs('입력', inputs, START_INPUTS) or _differs('출력', outputs, START_OUTPUTS)
-        return ('MISMATCH', '입력 · 출력 꼴이 START 와 다름: ' + detail) if detail else ('READY', '')
+        detail = _differs('입력', inputs, self.io[0]) or _differs('출력', outputs, self.io[1])
+        if detail:
+            return 'MISMATCH', '입력 · 출력 꼴이 계약과 다름: ' + detail
+        if self.sha256 is not None and hashlib.sha256(data).hexdigest() != self.sha256:
+            return 'MISMATCH', 'sha256 이 정해진 파일과 다름'
+        return 'READY', ''
 
     @property
     def ready(self):

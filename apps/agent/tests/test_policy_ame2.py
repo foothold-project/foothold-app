@@ -42,6 +42,11 @@ START_INPUTS = [('obs45', FLOAT, (1, 45)), ('hist', FLOAT, (1, 10, 45)), ('depth
 START_OUTPUTS = [('action', FLOAT, (1, 12)), ('h_prop_next', FLOAT, (1, 128)), ('h_terr_next', FLOAT, (1, 128)),
                  ('recon_map', FLOAT, (1, 32, 16))]
 
+# 시뮬 AME-2 (foothold-lab PR #955 ame2-m30001 app_onnx.json · mobile/sim/policy-adapters.js ame2 칸)
+AME2_INPUTS = [('prop', FLOAT, (1, 49)), ('mapping', FLOAT, (1, 29, 13, 3))]
+AME2_OUTPUTS = [('action', FLOAT, (1, 12)), ('gaze_r', FLOAT, (1, 2)), ('gaze_logits', FLOAT, (1, 2)), ('gaze_offset', FLOAT, (1, 2))]
+M30001 = os.path.expanduser('~/foothold-policy/ame2/ame2-student.onnx')   # 이 PC 에 둔 사본 (없으면 그 시험만 건너뜀)
+
 
 def fake_onnx(path, inputs=START_INPUTS, outputs=START_OUTPUTS):
     """작은 ONNX ModelProto (protobuf) 를 손으로 쓴다: 노드 · 가중치 칸도 넣어 건너뛰기를 시험한다."""
@@ -104,3 +109,28 @@ def test_garbage_or_empty_file_is_not_ready(tmp_path):
 def test_place_comes_from_one_setting(tmp_path):
     assert ame2.Ame2Model.from_env({'FH_AME2_MODEL': str(tmp_path / 'a.onnx')}).path == tmp_path / 'a.onnx'
     assert ame2.Ame2Model.from_env({}).path == ame2.DEFAULT_PATH
+
+
+def test_contract_is_a_choice_start_stays_the_default(tmp_path):
+    path = fake_onnx(tmp_path / 'a.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS)
+    assert ame2.Ame2Model(path).status()[0] == 'MISMATCH'            # 실기 (C++ 실행기) 는 START 꼴만
+    assert ame2.Ame2Model(path, io=ame2.SIM_IO).ready                 # 시뮬 자식은 AME-2 꼴
+    assert ame2.Ame2Model.from_env({'FH_AME2_MODEL': str(path)}, io=ame2.SIM_IO).ready
+    assert not ame2.Ame2Model(fake_onnx(tmp_path / 's.onnx'), io=ame2.SIM_IO).ready
+
+
+def test_sha256_pin(tmp_path):
+    import hashlib
+    path = fake_onnx(tmp_path / 'a.onnx', inputs=AME2_INPUTS, outputs=AME2_OUTPUTS)
+    wrong = ame2.Ame2Model(path, io=ame2.SIM_IO, sha256='0' * 64)
+    kind, detail = wrong.status()
+    assert kind == 'MISMATCH' and 'sha256' in detail and wrong.reason() == TEXT
+    assert ame2.Ame2Model(path, io=ame2.SIM_IO, sha256=hashlib.sha256(path.read_bytes()).hexdigest()).ready
+
+
+def test_real_m30001_file_is_sim_only():
+    import pytest
+    if not os.path.exists(M30001):
+        pytest.skip('이 기계에 ame2-m30001 사본 없음')
+    assert ame2.Ame2Model(M30001, io=ame2.SIM_IO, sha256=ame2.M30001_SHA256).status() == ('READY', '')
+    assert ame2.Ame2Model(M30001).status()[0] == 'MISMATCH'   # 실기 go2_direct 길은 이 파일을 받지 않는다

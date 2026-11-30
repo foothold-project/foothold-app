@@ -7,10 +7,12 @@ simulated or demo robot as from the real one.
 The sim has no Unitree factory walk: in every mode the child walks with the same policy ONNX. What changes
 is the reported mode and control, and through control the server's gates, exactly as on the real robot:
   classic · sport -> control FACTORY (순정)   start · ame2 -> control LOWLEVEL (저수준)
-ame2 is ready only when the student model file (policy/ame2.py, FH_AME2_MODEL) exists and its graph inputs · outputs
-match the START contract, the same rule as the real agent; otherwise GAIT_NOT_READY (「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」) and it
-is not in GaitState.available. Assumption: the sim child keeps walking the START ONNX in ame2 too (as in classic ·
-sport); loading the student ONNX in the child (apps/simagent) is not wired yet.
+ame2 is ready only when the model file (policy/ame2.py, FH_AME2_MODEL) exists, its graph inputs · outputs match the
+sim AME-2 contract (policy.ame2.SIM_IO: prop · mapping -> action · gaze) and it is the ame2-m30001 file (M30001_SHA256,
+foothold-lab PR #955); otherwise GAIT_NOT_READY (「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」) and it
+is not in GaitState.available. The real agent keeps its START contract (the C++ runner); the two never share a file.
+When a switch finishes, on_mode tells the child which ONNX to walk (child_policy): ame2 -> the AME-2 policy
+(apps/simagent world.mjs AME2_M30001), every other mode -> its START policy, as before.
 It starts in classic (FACTORY), like a real Go2 after boot (coordinator 11/29: 처음 classic), except when
 FH_SIM_POLICY_DIR names a START policy folder (start-*): then it starts in start (LOWLEVEL) (mai 11/29 20:08).
 
@@ -33,6 +35,7 @@ sdk_code stays None: no Unitree SDK call is made here.
 import time
 from pathlib import Path
 
+from ..policy import ame2 as ame2_model
 from ..policy.ame2 import NOT_READY_TEXT, Ame2Model
 from ..safety.core import STATE_STALE
 from .posture import sample_of
@@ -49,10 +52,17 @@ def initial_gait(env):
     return 'start' if Path(env.get('FH_SIM_POLICY_DIR') or '').name.startswith('start-') else INITIAL
 
 
+def child_policy(gait):
+    """The ONNX the child walks in that mode (child.mjs 'gait' line)."""
+    return 'ame2' if gait == 'ame2' else 'start'
+
+
 class SimGait:
-    def __init__(self, now=time.monotonic, *, initial=INITIAL, ame2=None):
+    def __init__(self, now=time.monotonic, *, initial=INITIAL, ame2=None, on_mode=None):
         self.now = now
-        self.ame2 = ame2 if ame2 is not None else Ame2Model.from_env()
+        self.ame2 = ame2 if ame2 is not None else Ame2Model.from_env(io=ame2_model.SIM_IO,
+                                                                     sha256=ame2_model.M30001_SHA256)
+        self.on_mode = on_mode
         self.mode = initial
         self.job = None  # (request_id, gait, deadline)
         self.result = None
@@ -109,8 +119,10 @@ class SimGait:
         if self.job is not None and self.now() >= self.job[2]:
             request_id, gait, _ = self.job
             self.job = None
-            self.mode = gait
+            before, self.mode = self.mode, gait
             self._report(request_id, gait, 'SUCCEEDED', 'OK')
+            if self.on_mode is not None and child_policy(before) != child_policy(gait):
+                self.on_mode(child_policy(gait))
         return self.result
 
     def state(self):

@@ -315,6 +315,10 @@ class MujocoNode:
     def action(self, frame):
         self._send(frame)
 
+    def policy(self, name):
+        """Walking ONNX line (child.mjs 'gait'): 'start' | 'ame2', from SimGait.on_mode after a finished switch."""
+        self._send({'t': 'gait', 'policy': name})
+
     def charge(self, on, for_s=None):
         """Charger on/off line (child.mjs): the sim battery rises at the charger rate and the body lies still.
         on needs for_s (seconds to the slot end); the child stops charging by itself after it."""
