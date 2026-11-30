@@ -8,7 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { HOW, PHONE_NONE, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import { HOW, PHONE_NONE, PHONE_OFF, resetPhoneOff } from '../screens/u2/pairflow';
+import { CODE_LAB } from '../screens/phone-offer';
+import { pairFail } from '../pairing';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -271,6 +273,54 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(scr()).toBe('u2_3_done');
     expect(calls.some((c) => c.method === 'PATCH' || c.path === '/assignments')).toBe(false);
     expect($('[data-row="mission"]')!.textContent).toContain('정하지 않음');
+  });
+  // W113 6 자리 넣는 칸(팀장 22:38): 로봇이 말해 주는 6 자리 → POST /pairing/claim → 기본 이름 confirm → 연결 점검
+  const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[data-u2-code]')];
+  const typeIn = (el: HTMLInputElement, v: string) => act(() => { el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); });
+  const claims = () => calls.filter((c) => c.path === '/pairing/claim').map((c) => c.body);
+  it('6 자리: 빈 칸으로 시작 · 숫자만 · 한 칸 넣으면 다음 칸 · 지우기는 앞 칸 · 6 칸 차면 claim 한 번 → 연결 점검', async () => {
+    base({ 'POST /pairing/claim': { status: 200, body: { pairing_id: 'p1', robot_serial: SERIAL, expires_at: inMin(9) } } });
+    await start();
+    expect($('.addf-code-lab')!.textContent).toBe(CODE_LAB);
+    expect(boxes().map((b) => b.value)).toEqual(['', '', '', '', '', '']);
+    typeIn(boxes()[0], 'a'); await flush();
+    expect(boxes()[0].value).toBe('');
+    typeIn(boxes()[0], '1'); await flush();
+    expect(document.activeElement).toBe(boxes()[1]);
+    typeIn(boxes()[1], '2'); await flush();
+    act(() => { boxes()[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', bubbles: true })); }); await flush();
+    expect(boxes().map((b) => b.value)).toEqual(['1', '', '', '', '', '']);
+    expect(document.activeElement).toBe(boxes()[1]);
+    for (const [i, v] of [[1, '2'], [2, '3'], [3, '4'], [4, '5']] as const) { typeIn(boxes()[i], v); await flush(); }
+    expect(claims()).toEqual([]);
+    typeIn(boxes()[5], '6'); await flush();
+    expect(claims()).toEqual([{ code: '123456' }]);
+    expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);
+    expect(scr()).toBe('u2_check');
+    expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
+  });
+  it('6 자리: 붙여넣기 6 자리는 한 번에 채우고 claim 한 번', async () => {
+    base();
+    await start();
+    act(() => {
+      const e = new Event('paste', { bubbles: true, cancelable: true }) as Event & { clipboardData: unknown };
+      e.clipboardData = { getData: () => '12 34 56' };
+      boxes()[2].dispatchEvent(e);
+    });
+    await flush();
+    expect(claims()).toEqual([{ code: '123456' }]);
+    expect(scr()).toBe('u2_check');
+  });
+  it('6 자리: 틀리면 칸 아래 까닭 한 줄(옛 카드 문구) · 칸 비우고 첫 칸에 초점 · QR 화면 그대로', async () => {
+    base({ 'POST /pairing/claim': { status: 404, body: { error: { code: 'PAIRING_NOT_FOUND', message: 'x', detail: {} } } } });
+    await start();
+    for (const [i, v] of ['9', '9', '9', '9', '9', '9'].entries()) { typeIn(boxes()[i], v); await flush(); }
+    expect(claims()).toEqual([{ code: '999999' }]);
+    expect(scr()).toBe('u2_connect');
+    expect($('[data-u2-code-why]')!.textContent).toBe(pairFail({ code: 'PAIRING_NOT_FOUND', status: 404, message: 'x' }));
+    expect(boxes().map((b) => b.value)).toEqual(['', '', '', '', '', '']);
+    expect(document.activeElement).toBe(boxes()[0]);
+    expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
   });
   it('QR 을 받지 못하면(네트워크) 「서버가 응답하지 않습니다」 · 「다시 점검」 = 새 QR', async () => {
     base();

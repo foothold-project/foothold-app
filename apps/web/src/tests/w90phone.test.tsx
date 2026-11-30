@@ -46,6 +46,8 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     expect(s.querySelector('.howto .beam span')!.textContent).toBe('약 30 cm');
     expect(s.querySelector('.howto .bot img')!.getAttribute('src')).toMatch(/^\/proto-assets\//);
     expect(s.querySelectorAll('.digits b')).toHaveLength(6);
+    expect(s.querySelector('#u2-digits-lab')!.textContent).toBe('로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에');   // W113 · 옛 노트북 글 뺌
+    expect(s.textContent).not.toContain('노트북');
     expect(s.querySelector('[data-qr-keep]')!.textContent).toBe('한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요');
     expect(s.textContent).not.toContain('Wi-Fi 비밀번호');   // 서버 offer QR 에는 비밀번호가 없음(pairing.py · 1회용 코드)
     expect(s.querySelector('.g.u2-qr svg[role="img"][aria-label="로봇 연결 QR"]')).not.toBeNull();

@@ -1,14 +1,15 @@
 // 로봇 추가 > 실기 (W101 · 팀장 11/30 18:59). 사용자는 PC · 폰에 앱을 이미 깔았다: 설치 안내 없이 우리 앱 창(로봇 추가 고르기와 같은 밝은 유리 창) 안에서 끝난다.
 // 흐름: 연결(PC 가 등록 QR 을 만듦 · 「폰으로 보내기」 · 로봇이 읽음) → 연결 점검 → (바로 쓸 로봇이면) 등록 정보(이름 · 임무 · 지역 · 담당자) → 완료.
 // 서버: QR = POST /pairing/offer · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
+// 6 자리(W113 · 팀장 22:38): 로봇이 QR 을 못 읽으면 로봇이 말해 주는 6 자리를 칸에 넣는다 → POST /pairing/claim(옛 새 로봇 추가 카드의 claim 길 · 문구 pairFail) → 기본 이름으로 confirm → 연결 점검.
 // 폰으로 보내기 = POST /pairing/offer/{offer_id}/send-to-phone 본문 {code} → {delivered}(OWNER-1859 · /home/jay/data/foothold/BUTTONS-SERVER-1130.md).
 //  delivered 0 = 폰 앱이 열려 있지 않음(안내 한 줄). 그 길이 없는 옛 서버(404 NOT_FOUND · 501)면 그 단추만 끄고 까닭 한 줄
-import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
 import { api, notBuilt, type ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
-import { ADD_FAIL } from '../../pairing';
-import { qr } from '../phone-offer';
+import { ADD_FAIL, pairFail } from '../../pairing';
+import { CODE_LAB, qr } from '../phone-offer';
 import { KindIcon } from '../u4/kindicon';
 import { Pick } from '../u4/pick';
 import './robot-add.css';
@@ -72,8 +73,44 @@ function Frame({ at, step, close, children, foot }: { at: string; step: number; 
     {children}</AddModal>;
 }
 
+const EMPTY = ['', '', '', '', '', ''];
+/** 6 자리 넣는 칸: 빈 칸으로 시작 · 숫자만 · 넣으면 다음 칸 · 지우기는 앞 칸 · 붙여넣기는 한 번에. 6 칸이 차면 send 한 번. clear 가 바뀌면 비우고 첫 칸에 초점.
+ *  틀린 까닭은 칸 바로 아래 상태 줄(.addf-state)에 한 줄로(칸 높이 340 그대로) */
+function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code: string) => void }) {
+  const [d, setD] = useState(EMPTY);
+  const box = useRef<(HTMLInputElement | null)[]>([]);
+  const go = (i: number) => box.current[Math.max(0, Math.min(5, i))]?.focus();
+  useEffect(() => { if (clear) { setD(EMPTY); go(0); } }, [clear]);
+  const put = (i: number, text: string) => {
+    const got = text.replace(/\D/g, '');
+    if (!got) return;
+    const from = got.length >= 6 ? 0 : i, next = [...d];
+    for (let k = 0; k < got.length && from + k < 6; k++) next[from + k] = got[k];
+    setD(next);
+    const code = next.join('');
+    if (code.length === 6) send(code); else go(from + got.length);
+  };
+  const key = (i: number, e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !d[i] && i > 0) { e.preventDefault(); setD(d.map((x, k) => (k === i - 1 ? '' : x))); go(i - 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); go(i - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); go(i + 1); }
+  };
+  const paste = (i: number, e: ClipboardEvent<HTMLInputElement>) => { e.preventDefault(); put(i, e.clipboardData.getData('text')); };
+  return <div className="addf-code" role="group" aria-labelledby="addf-code-lab">
+    <span className="addf-code-lab" id="addf-code-lab">{CODE_LAB}</span>
+    <div className="addf-code-row">{d.map((x, i) => <input key={i} ref={(el) => { box.current[i] = el; }} className="addf-code-box mono" value={x} readOnly={busy}
+      inputMode="numeric" autoComplete={i ? 'off' : 'one-time-code'} maxLength={i ? 1 : 6} aria-labelledby="addf-code-lab" data-u2-code={i}
+      onChange={(e) => {
+        let v = e.target.value.replace(/\D/g, '');
+        if (v.length === 2 && d[i]) v = v.startsWith(d[i]) ? v.slice(1) : v.slice(0, 1);   // 찬 칸에 덧쳐 넣음 = 새 숫자로 바꿈
+        if (v) put(i, v); else setD(d.map((y, k) => (k === i ? '' : y)));
+      }}
+      onKeyDown={(e) => key(i, e)} onPaste={(e) => paste(i, e)} onFocus={(e) => e.target.select()} />)}</div>
+  </div>;
+}
+
 /** 연결: PC 가 만든 등록 QR · 폰으로 보내기 · 음성 안내 · 읽기를 기다림 */
-function Connect({ offer, left, waiting, phoneWhy, busy }: { offer: PairingOffered | null; left: number; waiting: boolean; phoneWhy: string; busy: boolean }) {
+function Connect({ offer, left, waiting, phoneWhy, busy, code, codeWhy }: { offer: PairingOffered | null; left: number; waiting: boolean; phoneWhy: string; busy: boolean; code: ReactNode; codeWhy: string }) {
   const art = useMemo(() => offer && /^[\w-]{8,64}$/.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
   return <>
     <section className="addf-card addf-qr" data-u2-qr>
@@ -86,8 +123,10 @@ function Connect({ offer, left, waiting, phoneWhy, busy }: { offer: PairingOffer
       <h3>로봇에게 QR 보여 주기</h3>
       <p className="addf-how" data-u2-how>{HOW}</p>
       <p className="addf-voice" data-u2-voice><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" /><path d="M19 11a7 7 0 0 1-14 0M12 18v3" /></svg><span>{VOICE}</span></p>
-      <div className="addf-state" role="status" data-u2-wait={waiting || undefined}>
-        {phoneWhy ? <span data-u2-phone-why>{phoneWhy}</span>
+      {code}
+      <div className="addf-state" role="status" data-u2-wait={waiting || undefined} data-bad={codeWhy ? '' : undefined}>
+        {codeWhy ? <span role="alert" data-u2-code-why>{codeWhy}</span>
+          : phoneWhy ? <span data-u2-phone-why>{phoneWhy}</span>
           : waiting ? <><span className="addf-spin" aria-hidden="true" /><span>로봇이 읽기를 기다리는 중</span></>
           : busy ? <span>확인하는 중</span> : null}
       </div>
@@ -140,6 +179,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const working = useRef(false), key = useRef('');
+  const [codeWhy, setCodeWhy] = useState(''), [clear, setClear] = useState(0);
   const start = () => { working.current = true; setBusy(true); setMessage(''); };
   const settled = () => { working.current = false; setBusy(false); };
   const left = offer ? Math.max(0, Math.ceil((Date.parse(offer.expires_at) - clock) / 1000)) : 0;
@@ -199,6 +239,20 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
     } finally { settled(); }
   };
 
+  // 6 자리 → claim(옛 카드와 같은 요청 · 문구) → 기본 이름으로 등록 → 연결 점검. 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸
+  const claim = async (code: string) => {
+    if (working.current) return;
+    start(); setCodeWhy('');
+    try {
+      const p = await api.claimPairing(code, cancel);
+      const robot = await api.confirmPairing(p.pairing_id, `Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`, cancel);
+      setName(robot.name); setState({ at: 'u2_check', robot: { ...robot, robot_serial: robot.robot_serial ?? p.robot_serial } });
+    } catch (e) {
+      if ((e as ApiFail).code === 'CANCELED') return;
+      setCodeWhy(pairFail(e)); setClear((n) => n + 1);
+    } finally { settled(); }
+  };
+
   const check = async (robot: RobotSummary) => {
     if (working.current) return;
     start();
@@ -244,7 +298,9 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}
     foot={<><button type="button" className="btns" disabled={busy} data-u2-new onClick={() => setGen((n) => n + 1)}>새 QR</button>
       <button type="button" className="btnp" data-u2-phone disabled={busy || !offer || ended || left === 0 || !!phoneWhy} onClick={() => void sendToPhone()}>{sent ? '폰으로 다시 보내기' : '폰으로 보내기'}</button></>}>
-    <Connect offer={offer} left={left} waiting={!!offer && !ended && left > 0} phoneWhy={phoneWhy} busy={busy} />
+    <Connect offer={offer} left={left} waiting={!!offer && !ended && left > 0} phoneWhy={phoneWhy} busy={busy}
+      codeWhy={codeWhy}
+      code={<Code busy={busy} clear={clear} send={(c) => void claim(c)} />} />
     {msg}
   </Frame>;
 
