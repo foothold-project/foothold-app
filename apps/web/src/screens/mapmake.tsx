@@ -67,7 +67,7 @@ const DEV_WORD: [RegExp, string][] = [[/GLIM|GPU/i, '지도 다듬기'], [/Point
 export const DEV_RE = /GLIM|GPU|Point-?LIO|3DGS/i;
 /** 서버 · 에이전트 까닭 글에서 개발자 말(밑줄 코드 · bytes 괄호)을 빼고 사람 말만. 한국어 글은 그대로.
  *  GLIM · Point-LIO · 3DGS · GPU 가 든 까닭은 한 줄 「(화면 이름) 응답 없음 · 다시 시도」 또는 「… 문제 · 다시 시도」(W151) */
-export const plainReason = (r: string) => /GLIM 최종 저장/.test(r) ? PARTIAL_SAVE_LINE : DEV_RE.test(r) ? devLine(r) : r
+export const plainReason = (r: string) => /GLIM 최종/.test(r) ? PARTIAL_SAVE_LINE : DEV_RE.test(r) ? devLine(r) : r
   .replace(/\s*\(\s*([A-Za-z0-9_]+)\s*,\s*\d+\s*bytes\s*\)/gi, (_, c: string) => (RAW_CAUSE[c] ? ` · ${RAW_CAUSE[c]}` : ''))
   .replace(/\s*\([^()]*(?:_|\bbytes\b)[^()]*\)/gi, '')
   .replace(/\s{2,}/g, ' ').trim();
