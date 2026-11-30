@@ -53,57 +53,102 @@ export function depthT(r: number, g: number, b: number) {
 }
 
 type Img = { data: Uint8ClampedArray; width: number; height: number };
-/** 거리 비율 한 판(t = 고르게 한 것 · raw = 되돌린 그대로 · 모름 = NaN) */
-export type DepthField = { t: Float32Array; raw: Float32Array; w: number; h: number };
+/** 거리 비율 한 판(t = 메우고 고르게 한 것 · raw = 되돌린 그대로 · a = 보이기 0 ~ 1(모름 테두리를 부드럽게) · 모름 = NaN) */
+export type DepthField = { t: Float32Array; raw: Float32Array; a: Float32Array; w: number; h: number };
 
-/** 모름 칸을 빼고 가로 · 세로 반지름 r 평균. 모름 칸은 둘레(2r+1)² 의 60 % 이상이 거리를 알면 메움(바닥 위 흩어진 작은 구멍 · 반사 점),
- *  아니면 그대로 모름(큰 빈 곳 · 가장자리) */
+/** 모름 칸을 빼고 가로 · 세로 반지름 r 평균(모름 칸은 그대로 모름) */
 function blur(src: Float32Array, w: number, h: number, r: number) {
-  const tmp = new Float32Array(w * h), cnt = new Uint8Array(w * h), out = new Float32Array(w * h), fill = Math.ceil((2 * r + 1) ** 2 * 0.6);
+  const tmp = new Float32Array(w * h), cnt = new Uint8Array(w * h), out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     let s = 0, n = 0; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { const v = src[y * w + k]; if (v === v) { s += v; n++; } }
     tmp[y * w + x] = n ? s / n : NaN; cnt[y * w + x] = n;
   }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let s = 0, n = 0, c = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const i = k * w + x, v = tmp[i]; if (v === v) { s += v * cnt[i]; n += cnt[i]; c += cnt[i]; } }
-    out[y * w + x] = n && (src[y * w + x] === src[y * w + x] || c >= fill) ? s / n : NaN;
+    if (src[y * w + x] !== src[y * w + x]) { out[y * w + x] = NaN; continue; }
+    let s = 0, n = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { const i = k * w + x, v = tmp[i]; if (v === v) { s += v * cnt[i]; n += cnt[i]; } }
+    out[y * w + x] = n ? s / n : NaN;
   }
   return out;
 }
+/** 0/1 판 가로 · 세로 반지름 r 상자 평균(모름 테두리 깃털) */
+function boxMask(src: Float32Array, w: number, h: number, r: number) {
+  const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let k = Math.max(0, x - r); k <= Math.min(w - 1, x + r); k++) { s += src[y * w + k]; n++; } tmp[y * w + x] = s / n; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let s = 0, n = 0; for (let k = Math.max(0, y - r); k <= Math.min(h - 1, y + r); k++) { s += tmp[k * w + x]; n++; } out[y * w + x] = s / n; }
+  return out;
+}
+/** 작은 구멍 문턱: 이어진 모름 칸 수가 그림 넓이의 이 비율(최소 24 칸) 이하면 작은 구멍 = 이웃 값으로 메움. 큰 빈 곳(가장자리 · 먼 바깥)은 모름 그대로 */
+export const HOLE_FRAC = 0.006;
+/** 모름 칸 메우기 반복 수(한 번에 한 칸씩 안으로) · 테두리 깃털 반지름 */
+const FILL_PASS = 10;
+/** 모름 테두리 깃털 반지름(받은 그림 px · 두 번 상자 평균): 폭 56 px 마다 1(160 → 3 · 320 → 6) · 화면에서 대략 12 ~ 24 px 에 걸쳐 녹음 */
+export const featherOf = (w: number) => Math.max(2, Math.round(w / 56));
 
-/** 받은 깊이 그림(TURBO) → 고르게 한 거리 비율 판 */
+/** 받은 깊이 그림(TURBO) → 메우고 고르게 한 거리 비율 판.
+ *  ① 작은 모름 구멍(HOLE_FRAC)은 바깥에서 안으로 이웃 평균을 반복해 메움 ② 큰 빈 곳 테두리도 몇 칸 이웃 값으로 넓혀 색을 둠(깃털 자리)
+ *  ③ 거리 아는 칸만 5 × 5 두 번 평균 ④ 보이기(a) = 아는 칸 판을 부드럽게 한 값 → 모름 테두리가 계단 · 색 띠 없이 투명으로 녹음 */
 export function depthField(img: Img): DepthField {
-  const { data: d, width: w, height: h } = img, t = new Float32Array(w * h);
-  for (let i = 0; i < w * h; i++) t[i] = depthT(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
-  return { t: blur(blur(t, w, h, 2), w, h, 2), raw: t, w, h };
+  const { data: d, width: w, height: h } = img, n = w * h, raw = new Float32Array(n);
+  for (let i = 0; i < n; i++) raw[i] = depthT(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]);
+  // 이어진 모름 덩어리 크기 → 작은 구멍 표시
+  const known = new Float32Array(n), seen = new Uint8Array(n), stack = new Int32Array(n), small = Math.max(24, Math.round(n * HOLE_FRAC));
+  for (let i = 0; i < n; i++) if (raw[i] === raw[i]) known[i] = 1;
+  for (let i0 = 0; i0 < n; i0++) {
+    if (known[i0] || seen[i0]) continue;
+    let top = 0, len = 0, edge = false; stack[top++] = i0; seen[i0] = 1; const part: number[] = [];
+    while (top) {
+      const i = stack[--top], x = i % w, y = (i / w) | 0; part.push(i); len++;
+      if (x === 0 || y === 0 || x === w - 1 || y === h - 1) edge = true;
+      for (const j of [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, y > 0 ? i - w : -1, y < h - 1 ? i + w : -1]) if (j >= 0 && !known[j] && !seen[j]) { seen[j] = 1; stack[top++] = j; }
+    }
+    if (len <= small && !edge) for (const i of part) known[i] = 1;   // 작은 안쪽 구멍 = 메울 칸(보이기 1)
+  }
+  // 바깥에서 안으로 이웃 평균 메우기(작은 구멍은 다 차고 큰 빈 곳은 테두리 몇 칸만)
+  let cur = raw;
+  for (let p = 0; p < FILL_PASS; p++) {
+    const next = cur.slice(); let changed = false;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = y * w + x; if (cur[i] === cur[i]) continue;
+      let s = 0, c = 0;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; const v = cur[yy * w + xx]; if (v === v) { s += v; c++; } }
+      if (c) { next[i] = s / c; changed = true; }
+    }
+    cur = next; if (!changed) break;
+  }
+  return { t: blur(blur(cur, w, h, 2), w, h, 2), raw, a: boxMask(boxMask(known, w, h, featherOf(w)), w, h, featherOf(w)), w, h };
 }
 
-/** 겹쳐 보기 투명도(0 ~ 255): 면은 옅게, 깊이 경계선은 진하게 */
-export const OVER_FILL = 105, OVER_EDGE = 235;
-/** 깊이 경계: 이웃 칸 거리 비율 차이(가로 + 세로)가 이것보다 크면 선 */
-const EDGE_T = 0.05;
+/** 겹쳐 보기(리더 14:18 · 조정 14:30 「카메라 그림이 주인공 · 색은 가깝다는 힌트」): OVER_NEAR_M(1.5 m) 에서 0 → OVER_FULL_M(0.3 m) 에서 최대 OVER_MAX(0.22 × 255).
+ *  곡선은 smoothstep 의 제곱(1.5 m 쪽에서 더 빨리 0) · 색은 한 가지 따뜻한 주황(거리마다 색을 바꾸면 테두리에 분홍 띠) · 그 밖 · 모름은 투명도 0.
+ *  선 · 윤곽은 긋지 않음(저해상 깊이를 키우면 칸 모양 계단선) */
+export const OVER_NEAR_M = 1.5, OVER_FULL_M = 0.3, OVER_MAX = 56;
+const OVER_RGB = [255, 176, 96] as const;
+/** 보이기 a → 투명도 비율(모름 테두리 깃털: 0.1 아래 0 · 0.9 위 1 · smoothstep) */
+const vis = (a: number) => { const x = Math.min(1, Math.max(0, (a - 0.1) / 0.8)); return x * x * (3 - 2 * x); };
+const ease = (x: number) => { const k = Math.min(1, Math.max(0, x)), q = k * k * (3 - 2 * k); return q * q; };
 
 /** 색 자리: 거리를 로그로 펴서(가까운 0.2 ~ 1 m 에 색 폭을 더 줌 · 엎드린 로봇이 보는 바닥도 한 색으로 뭉치지 않게) 0 ~ 1. ratio = 멂 / 가까움(5 / 0.2 = 25) */
 export const shade = (t: number, ratio: number) => (ratio > 1 ? Math.log(1 + Math.min(1, Math.max(0, t)) * (ratio - 1)) / Math.log(ratio) : Math.min(1, Math.max(0, t)));
-/** 거리 비율 판 → RGBA(그 자리에 씀). over = 카메라 위 겹쳐 보기(옅은 면 + 밝은 경계선) · ratio = 멂 / 가까움(색 자리 로그) */
-export function paint(f: DepthField, out: Uint8ClampedArray, over = false, ratio = 1) {
-  const { t, w, h } = f;
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, o = i * 4, v = t[i];
-    if (v !== v) { out[o] = UNKNOWN_RGBA[0]; out[o + 1] = UNKNOWN_RGBA[1]; out[o + 2] = UNKNOWN_RGBA[2]; out[o + 3] = UNKNOWN_RGBA[3]; continue; }
-    const k = Math.round(shade(v, ratio) * 255) * 3;
-    out[o] = LUT[k]; out[o + 1] = LUT[k + 1]; out[o + 2] = LUT[k + 2]; out[o + 3] = 255;
-    if (!over) continue;
-    const l = x > 0 ? t[i - 1] : v, r = x < w - 1 ? t[i + 1] : v, u = y > 0 ? t[i - w] : v, dn = y < h - 1 ? t[i + w] : v;
-    const g = (r === r && l === l ? Math.abs(r - l) : 0) + (u === u && dn === dn ? Math.abs(dn - u) : 0);
-    if (g > EDGE_T) { out[o] = Math.min(255, out[o] + 70); out[o + 1] = Math.min(255, out[o + 1] + 70); out[o + 2] = Math.min(255, out[o + 2] + 70); out[o + 3] = OVER_EDGE; }
-    else out[o + 3] = OVER_FILL;
+/** 거리 비율 판 → RGBA(그 자리에 씀). range = 받은 [가까움, 멂] m.
+ *  깊이만: 색 · 투명도 = 보이기(a). 겹쳐 보기(over): 위 OVER_* 규칙 · 테두리는 보이기(a)로 투명 쪽으로만 녹음(색은 그대로) */
+export function paint(f: DepthField, out: Uint8ClampedArray, over = false, [lo, hi]: [number, number] = [0, 1]) {
+  const { t, a, w, h } = f, ratio = lo > 0 ? hi / lo : 1, mOf = (v: number) => lo + Math.min(1, Math.max(0, v)) * (hi - lo);
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4, v = t[i], al = vis(a[i]);
+    if (v !== v || al <= 0) { out[o] = UNKNOWN_RGBA[0]; out[o + 1] = UNKNOWN_RGBA[1]; out[o + 2] = UNKNOWN_RGBA[2]; out[o + 3] = UNKNOWN_RGBA[3]; continue; }
+    if (!over) {
+      const k = Math.round(shade(v, ratio) * 255) * 3;
+      out[o] = LUT[k]; out[o + 1] = LUT[k + 1]; out[o + 2] = LUT[k + 2]; out[o + 3] = Math.round(255 * al); continue;
+    }
+    const m = mOf(v);
+    out[o] = OVER_RGB[0]; out[o + 1] = OVER_RGB[1]; out[o + 2] = OVER_RGB[2];
+    out[o + 3] = Math.round(OVER_MAX * ease((OVER_NEAR_M - m) / (OVER_NEAR_M - OVER_FULL_M)) * al);
   }
   return out;
 }
 
 /** 받은 깊이 그림(ImageData · TURBO)을 그 자리에서 새 색으로 바꾼다(깊이만 보기) */
-export function recolor(img: Img, ratio = 1) { paint(depthField(img), img.data, false, ratio); return img; }
+export function recolor(img: Img, range: [number, number] = [0, 1]) { paint(depthField(img), img.data, false, range); return img; }
 
 /** 가장 가까운 곳 셈 칸(px) · 칸 안 거리 아는 칸 비율이 이것 이상일 때만(흩어진 잡음 · 번짐 한 점은 안 셈) */
 export const NEAR_CELL = 8, NEAR_FILL = 0.75;

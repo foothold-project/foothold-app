@@ -3973,7 +3973,7 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     // W69 병합 뒤: 범례 · 앞 거리는 왼쪽 작은 칸(.dv-depth-hud 왼 12 · 위 172 · 정지 카드 칸 왼 280 밖) · 멈춤 글은 없앰(보기 단추 옆 점).
     // 옛 기대(W66): 정지 잠금 중 .dv-depth-legend 그림 아래끝 안 12 · [data-feed-held] 그 위 46
     expect(land).not.toContain('.dv-depth-legend'); expect(land).not.toContain('[data-feed-held]');
-    expect(u1AppCss).toContain('.fh.phone .dv-depth-hud{left:12px;right:auto;top:172px;bottom:auto;align-items:flex-start}');
+    expect(u1AppCss).toContain('.fh.phone .dv-depth-hud{left:12px;right:auto;top:166px;bottom:auto;flex-direction:row;align-items:center;gap:10px;padding:6px 10px}');   // 한 줄(조종 중 왼쪽 손잡이 위)
     // 카드 띠: 왼 280(칩 오른끝 ~272 + 8) · 오른 168(종 왼끝 160 + 8) 사이 가운데, 상자 폭 전체가 그 칸 안(border-box)
     expect(land).toMatch(/\.fh-band:has\(\[data-stop-card\]\)\{left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc\(100% - 448px\);min-width:0\}/);
     expect(land).toContain('.fh-band [data-stop-card] .stopcard-d{font-size:12px}');

@@ -198,13 +198,14 @@ html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
 .dv-floors .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
 .dv-start-map{display:block;align-self:center;width:100%;max-height:min(55vh,640px);border-radius:8px;background:#14171C;cursor:crosshair;touch-action:manipulation}
 /* W69 깊이 보기(팀장 11/30 12:59): 검은 판 위 원래 비율 그대로 칸 안에 다(contain). 판(.dv-depth-frame) = min(칸 폭, 칸 높이 × 비율) · 가운데.
-   겹쳐 보기: 판 = 앞 카메라 비율 · 깊이는 카메라 가운데 화각 비율(--k) 폭(근사). 깊이만: 판 = 깊이 비율 · 깊이가 판을 꽉.
+   겹쳐 보기: 판 = 앞 카메라 비율 · 깊이는 판을 빈틈없이 덮음(cover · 가운데 · 넘치는 위아래는 잘림 · 자른 선이 보이지 않게 · mai 13:46). 깊이만: 판 = 깊이 비율 · 깊이가 판을 꽉.
+   옛 판(W69 첫 판): 깊이를 화각 비율(87/120) 폭으로 가운데 → 오른쪽에 세로로 잘린 선이 보였음
    옛 판(W58): 범례 한 줄 「가까움 ▬ 멂」 그림 아래 가운데 · 모름 칸 옅은 회색 */
 .dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}
 .dv-depth-frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100cqw, 100cqh * var(--ar, 1.3333));aspect-ratio:var(--ar, 1.3333);overflow:hidden}
 .dv-depth-cam{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;display:block}
 .dv-depth-area{position:absolute;inset:0}
-[data-depth-mode="over"] .dv-depth-area{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:calc(var(--k, 0.725) * 100%);height:calc(var(--k, 0.725) * var(--kr, 1.3333) * 100%)}
+[data-depth-mode="over"] .dv-depth-area{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100%, calc(100% / var(--kr, 1.3333)));height:max(100%, calc(var(--kr, 1.3333) * 100%))}
 .dv-depth-area>img,.dv-depth-area>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;image-rendering:auto}
 .dv-depth-area>[hidden]{display:none}
 /* 가장 가까운 곳 표식: 작은 고리 */

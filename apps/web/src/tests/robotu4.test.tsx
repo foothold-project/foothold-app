@@ -744,6 +744,10 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(flat).toMatch(/\.dv-depth-hud\{position:absolute;z-index:2;right:calc\(\(100cqw - min\(100cqw, 100cqh \* var\(--har, 1\.3333\)\)\) \/ 2 \+ 10px\);bottom:calc\(/);   // --har: 두 보기 같은 자리(리더 13:44)
     expect(w2().style.getPropertyValue('--har')).toBe(w2().style.getPropertyValue('--ar'));   // 겹쳐 보기: 카메라 비율
     expect(flat).not.toMatch(/\.dv-depth-legend\{[^}]*left:50%/);
+    // 겹쳐 보기 깊이는 카메라 판 폭 · 높이를 빈틈없이 덮음(cover · 오른쪽에 잘린 세로 선 없음 · mai 13:46). 옛: 화각 비율 폭 calc(var(--k, 0.725) * 100%)
+    expect(flat).toContain('[data-depth-mode="over"] .dv-depth-area{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100%, calc(100% / var(--kr, 1.3333)));height:max(100%, calc(var(--kr, 1.3333) * 100%))}');
+    expect(flat).toContain('.dv-depth-frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100cqw, 100cqh * var(--ar, 1.3333));aspect-ratio:var(--ar, 1.3333);overflow:hidden}');
+    expect(flat).not.toContain('--k,');
     expect(flat).toContain('.dv-depth-legend{display:flex;flex-direction:column;gap:3px;width:96px}');
     expect(flat).toContain('.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}');   // 모름 칸은 투명 → 검은 판
     expect(u4css).toContain('.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px,');

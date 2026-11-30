@@ -311,9 +311,10 @@
 @media (orientation:portrait){
 .u1d .u1-m3 .toast{left:auto;right:12px;bottom:auto;top:222px}
 }
-/* W69 폰 깊이: 작은 칸(앞 거리 · 보기 고르기 · 범례)은 왼쪽 라이다 작은 지도 아래(오른쪽 단추 줄 · 아래 동작 줄 · 위 가운데 정지 카드와 겹치지 않게 · 844 · 740 · 915 사진으로 잼).
+/* W69 폰 깊이: 작은 칸(앞 거리 · 보기 고르기 · 범례)은 왼쪽 라이다 작은 지도 바로 아래 한 줄(오른쪽 단추 줄 · 조종 중 왼쪽 손잡이 · 아래 동작 줄 · 위 가운데 정지 카드와 겹치지 않게 · 844 · 740 · 915 정지 · 조종 중 사진으로 잼).
    멈춤 글은 없앰(보기 단추 옆 점 · 팀장 13:02). 옛 판(W58): 범례 위 가운데 · 멈춤 글 그 아래 */
-.fh.phone .dv-depth-hud{left:12px;right:auto;top:172px;bottom:auto;align-items:flex-start}
+.fh.phone .dv-depth-hud{left:12px;right:auto;top:166px;bottom:auto;flex-direction:row;align-items:center;gap:10px;padding:6px 10px}
+.fh.phone .dv-depth-hud .dv-depth-legend{width:72px}
 /* W66 가로 폰 정지 카드 · 깊이(GATE 1eec4b1c · mai 12:46): 「멈춤 확인 안 됨」 카드(위 가운데 · 아래끝 116)가 위 W58 의 범례(위 14)를 가리고 멈춤 글(위 108)과 겹쳤다.
    (W69 뒤: 범례 · 앞 거리는 왼쪽 작은 칸(위 W69 규칙) · 멈춤 글은 없앰 → 옛 정지 잠금 중 범례 · 멈춤 글 자리 규칙 둘은 뺌.) 카드는 위 그대로.
    카드 칸: 화면 가운데 폭 284(100% - 560)에서 설명이 마디마다 꺾여 4 줄이던 것 → 칩 오른끝(~272) + 8 과 종 왼끝(오른 160) - 8 사이 칸의 가운데 · 글 폭만큼, 설명 12px.
