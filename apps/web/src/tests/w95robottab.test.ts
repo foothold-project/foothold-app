@@ -58,6 +58,14 @@ describe('9 · GUARD 4 큰 보기 3D 시점 돌리기', () => {
   });
 });
 
+describe('11 · GUARD 3 임무 단추 묶음 위 말하기', () => {
+  it('2 · 3 개 규칙은 .vgos.resume 규칙과 같은 무게(.vgos[..]) · 뒤에 와서 이김(촬영에서 -238 로 겹친 것 · W95)', () => {
+    const at = (sel: string) => flat.indexOf(sel);
+    const one = at('.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{'), three = at('.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .talk{');
+    expect(one).toBeGreaterThan(0); expect(three).toBeGreaterThan(one);
+  });
+});
+
 describe('10 · GUARD 7 큰 보기 카드 · 표', () => {
   it('카드와 표 같은 폭 · 카드 머리 임무 이름 오른쪽 끝', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .zleft{width:340px}');

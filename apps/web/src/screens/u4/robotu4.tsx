@@ -416,7 +416,7 @@ function Cam({ fs, big, can, b, demo = false, see = false, sim = false }: { fs: 
   // 실기 보기도 받은 그림 위 「앞 카메라」 표지(시뮬 · 데모 칸과 같게 · 팀장 11/30 17:24 2-2 · GUARD 208d5a68 6 · W95: 웹 조종 허용 전 · 정지 잠김에서 표지가 없었음)
   if (!can && see && !sim) { const held0 = !!driveFeedHeld(f); return !hasPicture(f) && driveFeedText(f, 'rgb') ? <NoFeed ch="rgb" why={FIELD_LATER} /> : <><DriveView f={f} ch="rgb" big={big} />
     <span className={`g dk tag simtag${held0 ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held0 ? '' : undefined}>앞 카메라</span></>; }   // 실기 보기 = 조종 관문 없이(s20). 받은 그림이 있으면 멈춰도 마지막 그림 · 경고(DriveView · Codex P2)
-  // 멈춰 마지막 그림이면 배지 자체로 실시간이 아님을(Codex b5b87a70 P2). 경고 글은 큰 칸 위 가운데(u4.css) — 지도 작은 창에 가리지 않게
+  // 멈춰 마지막 그림이면 배지 자체로 실시간이 아님을(Codex b5b87a70 P2). 경고 글은 큰 칸 위 가운데(u4.css) · 지도 작은 창에 가리지 않게
   const held = can && !!driveFeedHeld(f);
   if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} />
     <span className={`g dk tag simtag${held ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held ? '' : undefined}>앞 카메라</span></>;   // 멈춤은 그림 위 글 없이 흐림 + 보기 단추 옆 점(팀장 11/30 13:02 · 옛 판: 「앞 카메라 · 멈춤」)

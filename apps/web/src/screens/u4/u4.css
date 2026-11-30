@@ -267,7 +267,7 @@
 .u4 .lmx-tab tr.warn td{color:#f2b705}.u4 .lmx-tab tr.bad td{color:#ff4d4f}
 .proto.light .u4 .lchip,.proto.light .u4 .lmx-tab{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
 .proto.light .u4 .lchip.warn,.proto.light .u4 .lmx-tab tr.warn td{color:#D9A21F;border-color:#D9A21F}.proto.light .u4 .lchip.bad,.proto.light .u4 .lmx-tab tr.bad td{color:#B8361F;border-color:#B8361F}
-/* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 — 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
+/* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 · 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
 .u4 .simtag.held{border-color:#F2B705;color:#F2B705}
 .proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
 /* D11 조종권 단추: 정지 잠금(.ctl.dim)에도 회수 · 돌려주기 · 요청 취소는 누를 수 있게. 요청은 흐림 그대로(잠금은 내가 쥔 로봇이라 요청이 나올 일이 없음) */
@@ -282,8 +282,8 @@
 .u4 .vgo.resume{position:static;width:auto;min-width:96px;padding:0 14px;white-space:nowrap;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
 .u4 .vfold{height:36px;padding:0 12px;border-radius:12px;display:flex;align-items:center;font-size:12px;font-weight:700;white-space:nowrap}   /* 직접 조종 중 접힌 멈춘 임무 */
 .u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-238px}   /* 임무 단추(40 · 사이 6)가 정지 위에 쌓인 만큼 말하기를 그 위로(Codex 99003c5a P2 · W95 세로 묶음) */
-.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="2"]) .ctl .talk{top:-284px}
-.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="3"]) .ctl .talk{top:-330px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl .talk{top:-284px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .talk{top:-330px}
 /* 잠금 뒤 칸에 「복귀」 가 더 있으면(재개 52 + Damping 96 + 복귀 52) 말하기를 한 칸(60) 더 위로 · 다시 시작 하나(96) + 복귀면 평소 잠금 자리(W37 · 팀장 그림 29 「재개가 말하기를 덮음」 OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
 .u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk{top:-250px}   /* W95: 잠금 칸 = 복귀 52 + 정지/Damping 96(「정지 풀기」 없앰) */
 /* 로봇 설정 창 어둠 판(lead 15:30): 시안 창 유리(.g · 밝음)가 어둠 판에서도 밝은 유리라 흰 글 · 흐린 글이 묻힘 → 머리줄 펼침(frame.pv.css ap-menu)의 어둠 값 그대로.

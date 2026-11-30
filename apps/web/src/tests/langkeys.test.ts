@@ -20,6 +20,6 @@ const COMPOSED = ['방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 
   '방향키 이동 · A D 돌기 · Space 정지 · 1 3 4 화면 · Shift 1~4 모드'];
 
 describe('영어 사전 키', () => {
-  it('「—」 든 키가 없다(화면 글은 「·」)', () => { expect(Object.keys(EN).filter((k) => k.includes('—'))).toEqual([]); });
+  it('긴 줄표(U+2014) 든 키가 없다(화면 글은 「·」)', () => { expect(Object.keys(EN).filter((k) => k.includes('\u2014'))).toEqual([]); });
   it('키가 화면 코드에 있다(지금 목록 밖으로 새로 어긋난 키가 없음)', () => { expect(missing().filter((k) => !OUTSIDE.includes(k) && !COMPOSED.includes(k) && !PENDING.includes(k))).toEqual([]); });
 });

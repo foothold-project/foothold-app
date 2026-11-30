@@ -84,7 +84,7 @@ describe('W95 잠금 칸 · 임무 단추 묶음 위 말하기(팀장 11/30 17:2
   it('임무 단추 세로 묶음(40 · 사이 6 · 아래 120) 1 · 2 · 3 개면 그 위 8 px', () => {
     const vg = rule('.u4 .vgos'); expect(vg).toMatch(/flex-direction:column/); expect(px(vg, 'bottom')).toBe(120);
     expect(px(rule('.u4 .right:not([data-u4-zoom]) .vgo.resume'), 'height')).toBe(40);
-    const top = (n: number) => px(rule(n === 1 ? '.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk' : `.u4 .right:not([data-u4-zoom]):has([data-u4-vgos-n="${n}"]) .ctl .talk`), 'top');
+    const top = (n: number) => px(rule(n === 1 ? '.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk' : `.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="${n}"]) .ctl .talk`), 'top');
     for (const n of [1, 2, 3]) expect((600 - 120 - (n * 40 + (n - 1) * 6)) - (614 + top(n) + h()), String(n)).toBe(8);
   });
 });
