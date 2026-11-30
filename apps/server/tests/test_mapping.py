@@ -423,3 +423,37 @@ def test_link_lost_between_commit_and_dispatch_does_not_strand_row(setup, monkey
     queued = peer.queue.qsize()
     assert action(s, 'save', sid).status_code == 202
     assert peer.queue.qsize() == queued + 1
+
+
+def test_cancel_between_commit_and_failed_dispatch_is_not_undone(setup, monkeypatch):
+    """reviewer N1: a cancel committed before the undo must survive it (save and start)."""
+    s = setup
+    http, headers, floor, rid, rt, peer, engine = s
+    original = rt.mapping.dispatch
+
+    def cancel_then_drop(row, op, **kw):
+        peer.closing = True
+        with Session(engine) as other:
+            other.get(MappingSession, row.id).status = 'CANCELLED'
+            other.commit()
+        return original(row, op, **kw)
+
+    for op in ('start', 'save'):
+        peer.closing = False
+        if op == 'start':
+            with monkeypatch.context() as patch:
+                patch.setattr(rt.mapping, 'dispatch', cancel_then_drop)
+                lost = start(s)
+            with Session(engine) as db:
+                sid = str(db.scalars(select(MappingSession.id).order_by(MappingSession.created_at.desc())).first())
+        else:
+            begun = start(s)
+            assert begun.status_code == 202, begun.text
+            sid = begun.json()['session_id']
+            with monkeypatch.context() as patch:
+                patch.setattr(rt.mapping, 'dispatch', cancel_then_drop)
+                lost = action(s, 'save', sid)
+        assert lost.status_code == 409 and lost.json()['error']['code'] == 'ROBOT_OFFLINE', lost.text
+        with Session(engine) as db:
+            assert db.get(MappingSession, UUID(sid)).status == 'CANCELLED', op
+    peer.closing = False

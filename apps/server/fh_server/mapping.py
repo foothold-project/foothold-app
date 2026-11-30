@@ -409,7 +409,10 @@ def install(app, DB, Identity, factory, settings, fail, event, lock_organization
         return progress(row)
 
     def undo_dispatch(db, row, status, before):
-        row.status, row.progress = status, before
+        wrote = row.status
+        db.refresh(row, with_for_update=True)
+        if row.status == wrote:  # a cancel/save committed meanwhile wins over this undo
+            row.status, row.progress = status, before
         db.commit()
 
     def start_write(robot_id, body, db, auth):
