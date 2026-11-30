@@ -15,6 +15,8 @@ export const VOICE_NAME: Record<VoiceCommand, string> = {
   forward: '앞으로', back: '뒤로', left: '왼쪽 옆걸음', right: '오른쪽 옆걸음', turn_left: '왼쪽으로 돌기', turn_right: '오른쪽으로 돌기',
   turn_around: '뒤로 돌기', stop: '정지', resume: '재개', return: '복귀', sit: '앉기', stand: '일어서기',
 };
+/** 로봇 마이크 몸 명령(VoiceBodyCommand)에만 있는 말 · 자세는 posture stand_down 으로 온다 */
+const BODY_NAME: Record<string, string> = { lie_down: '엎드리기' };
 /** 오류 코드 · 상태 → 쉬운 말 한 줄 (lead 17:08) */
 export const VOICE_WHY = {
   415: '이 브라우저의 녹음 형식을 서버가 받지 않습니다. 다른 브라우저로 해 보세요.',
@@ -138,7 +140,7 @@ export function applyVoice(id: string, v: VoiceResult, late: (m: string) => void
   const h = heard(v.transcript);
   drives.delete(id);   // 새 말이 오면 앞 말 이동은 버림(cut 은 그대로: 이 답 자신을 무효로 만들지 않음)
   if (!v.command) return h;
-  const name = VOICE_NAME[v.command] ?? v.command;
+  const name = VOICE_NAME[v.command] ?? BODY_NAME[v.command] ?? v.command;
   if (v.command === 'stop') { rt.stop(id); return `${h} · 정지${v.stop_delivered === false ? ' · 서버가 로봇에 닿았는지 확인하지 못했습니다' : '를 걸었습니다'}`; }
   if (at && !sameAt(at, voiceAt(id))) return `${h} · ${name}: ${VOICE_STALE}`;
   const l = rt.get(id);
@@ -192,6 +194,7 @@ export const VOICE_MIN_MS = 300;
  *  누름마다 번호(press). 마이크 허락을 기다리는 사이 떼면(up) 그 누름은 끝: 허락이 와도 트랙을 바로 끄고 녹음 · 보냄 0 (reviewer 17:48 · 뗀 뒤 9.7 초 녹음 → 로봇 이동을 막음) */
 /** gate = 조종 화면의 지금 상태(답을 받는 순간 읽음) · 녹음을 뗀 뒤 브라우저가 끝을 알릴 때까지(onstop) 단추는 바쁨 (Codex A6 2차 P2) */
 export function useVoice(id: string, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  useVoiceCommand(id, say, real, gate);   // 로봇 마이크가 들은 몸 명령도 이 조종 화면이 같은 길로(확인 창 없음 · lead 13:39)
   const [phase, setPhaseState] = useState<VoicePhase>('idle');
   const phaseRef = useRef<VoicePhase>('idle'), setPhase = (x: VoicePhase) => { phaseRef.current = x; setPhaseState(x); };
   const rec = useRef<{ r: MediaRecorder; stream: MediaStream; t: number; at: number; end?: number } | null>(null), live = useRef(true), sayRef = useRef(say), gateRef = useRef(gate);
@@ -240,4 +243,23 @@ export function useVoice(id: string, say: (m: string) => void, real: boolean, ga
     if (x.r.state !== 'inactive') { fin.current = true; x.r.stop(); }
   };
   return { phase, down, up };
+}
+
+/** 로봇 마이크 몸 명령(실기 설치 길 · 서버 → 조종권 쥔 화면 연결 하나 · contracts ScreenVoiceCommand · apps/server VOICE-ONB-WEB-NOTE).
+ *  lead 13:39: 확인 창 없이 바로 실행 · 정지는 언제나 바로. 실행은 앱 마이크와 같은 applyVoice(같은 조종 틱 · 같은 관문 · 같은 거절 글),
+ *  보일 글만 「로봇이 들은 말」 로. lease 가 다르면 rt 가 버린다(onVoiceCommand). 입력원 스위치(source='voice') 는 그 단위가 합쳐진 뒤 */
+export const robotHeard = (t: string) => `로봇이 들은 말: 「${t.trim() || '없음'}」`;
+export function runVoiceCommand(id: string, v: VoiceResult, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  const h = heard(v.transcript), re = (m: string) => (m.startsWith(h) ? robotHeard(v.transcript) + m.slice(h.length) : m);
+  say(re(applyVoice(id, v, (m) => say(re(m)), real, undefined, gate)));
+}
+/** 조종 화면(useVoice 를 부르는 곳: PC 로봇 탭 · 폰 조종)이 붙는 동안 그 로봇의 로봇 마이크 명령을 받는다 */
+export function useVoiceCommand(id: string, say: (m: string) => void, real: boolean, gate?: VoiceGate) {
+  const cur = useRef({ say, real, gate });
+  cur.current = { say, real, gate };
+  useEffect(() => {
+    let live = true;
+    const off = rt.onVoiceCommand(id, (v) => { const c = cur.current; runVoiceCommand(id, v, (m) => { if (live) cur.current.say(m); }, c.real, c.gate); });
+    return () => { live = false; off(); };
+  }, [id]);
 }
