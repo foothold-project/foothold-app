@@ -18,7 +18,7 @@ export type StartChoice = { kind: 'default' } | { kind: 'waypoint'; id: string }
 export const NAME_MAX = 128;
 export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
 /** 환경(W101 · 팀장 11/30 18:59 · 20:50 승인): 빈 공간 · 장애물. 서버로 따로 보내는 칸은 없고, 고르면 그 환경 세계의 world_id(+ spawn_floor_id)를 보낸다.
- *  잇는 규칙(app-lx 21:03): GET /simulation/worlds 각 세계의 env = site · empty · obstacles, 없으면 site. 그 env 세계가 목록에 없는 환경은 고르기 목록에 없고, 둘 다 없으면 칸이 꺼짐 + 까닭 한 줄 */
+ *  잇는 규칙(app-lx 21:03): GET /simulation/worlds 각 세계의 env = site · empty · obstacles, 없으면 site. 칩 두 개는 늘 보이고, 그 env 세계가 목록에 없는 칩은 꺼짐 + 칩 아래 까닭 한 줄(하나든 둘이든 한 줄) */
 export type SimEnv = 'empty' | 'obstacles';
 export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
 export const ENV_NONE = '서버에 아직 없음';
@@ -180,9 +180,13 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
             onChange={(id) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); }} />
         </div>
         <div className="addf-field" data-sim-env><span>환경</span>
-          <Pick label="환경" value={env} disabled={busy || !!created || uncertain || !envOk.length}
-            items={envOk} onChange={(v) => { const w = envWorld(v as SimEnv, worlds); if (w) { setEnv(v as SimEnv); setWorldId(w.id); setSpawn(''); setMessage(''); } }} />
-          {data && !envOk.length && <small data-sim-env-why>{ENV_NONE}</small>}
+          {/* 칩 두 개 늘 보임(mai 21:17) · 모양은 이 창의 고르기 칸(.pick>.fld · 꺼짐 흐림) 그대로 · 고른 칩은 이 창의 확인 표시(addf-ok 와 같은 체크) · 그 env 세계가 없는 칩은 꺼짐 */}
+          <div role="group" aria-label="환경" style={{ display: 'flex', gap: 8 }}>{ENVS.map((e) => {
+            const w = envWorld(e.value, worlds), on = env === e.value;
+            return <span key={e.value} className="pick" style={{ flex: 1 }}><button type="button" className="fld" aria-pressed={on} disabled={busy || !!created || uncertain || !w} data-sim-env-chip={e.value}
+              onClick={() => { if (w) { setEnv(e.value); setWorldId(w.id); setSpawn(''); setMessage(''); } }}>{e.label}{on && <svg className="ic" viewBox="0 0 24 24" style={{ width: 18, height: 18 }} aria-hidden="true"><path d="M6 12.5l4 4L18 8" /></svg>}</button></span>;
+          })}</div>
+          {data && envOk.length < ENVS.length && <small data-sim-env-why>{ENV_NONE}</small>}
         </div>
         <div className="addf-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
