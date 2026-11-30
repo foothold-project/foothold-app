@@ -7,8 +7,10 @@
 // 더 빨리 바뀐 값은 가장 새 값만 두었다가 다음 허용 때 보냄. 0(뗌 · deadman) 은 한도 없이 바로(STOP 은 이 펌프를 거치지 않음)
 // 조정 20:55(app-lx r2: 웹 간격 44.86 ms 이상인데 429 10 번 · 받는 쪽 몰림): 펌프 66 ms · 움직임 60 ms 넘게 · 1 초 16 개. 300 ms 안 4 개 넘게 = deadman 여유
 export const PUMP_MS = 66, DEADMAN_MS = 300, IDLE_MS = 1000, MIN_GAP_MS = 60, MAX_PER_S = 16;
-export type CmdFrame = { t: 'cmd'; robot: string; lease_id: string; seq: number; axes: number[]; id: string; proto: 'fh-rt/1' };
-type Want = { lease: string; axes: number[]; at: number };
+import type { CmdSource } from './padkeys';
+// source = 그 움직임을 낸 입력 장치(서버 입력 장치별 끄기 · W57). 0 cmd(뗌 · deadman)에는 싣지 않는다 — 0 은 장치와 상관없이 늘 지난다
+export type CmdFrame = { t: 'cmd'; robot: string; lease_id: string; seq: number; axes: number[]; id: string; proto: 'fh-rt/1'; source?: CmdSource };
+type Want = { lease: string; axes: number[]; at: number; source?: CmdSource };
 
 export class CmdPump {
   private seq = 0;
@@ -22,9 +24,9 @@ export class CmdPump {
   constructor(private out: (f: CmdFrame) => boolean, private now: () => number, private later: (f: () => void, ms: number) => void = () => {}) { this.lastTick = now(); }
   /** 주 스레드가 준 지금 값. 바뀌었으면 바로 한 번(뗀 그 자리에서 0 · 새 누름 바로) */
   /** again = 같은 값이어도 지금 한 번 보내려 함(워커 없는 주 스레드 길: 화면 틱이 곧 보내기 · 한도는 같은 push 가 지킴 · 조정 21:27) */
-  set(robot: string, lease: string, axes: number[], again = false) {
-    const p = this.want.get(robot), changed = !p || p.lease !== lease || p.axes.join() !== axes.join();
-    this.want.set(robot, { lease, axes: [...axes], at: this.now() });
+  set(robot: string, lease: string, axes: number[], again = false, source?: CmdSource) {
+    const p = this.want.get(robot), changed = !p || p.lease !== lease || p.axes.join() !== axes.join() || p.source !== source;
+    this.want.set(robot, { lease, axes: [...axes], at: this.now(), ...(source ? { source } : {}) });
     return changed || again ? this.push(robot) : true;
   }
   /** 이 로봇 보내기를 그침(조종권 반납 · 끝) */
@@ -38,7 +40,7 @@ export class CmdPump {
     if (age > DEADMAN_MS && this.now() - this.lastTick > DEADMAN_MS) return true;   // 워커가 멈췄다 풀린 늦은 타이머: 0 을 끼우지 않고 다음 틱에 맡김
     if (axes.every((v) => v === 0)) return this.emit(robot, w.lease, axes);
     const d = this.wait(robot);
-    if (d <= 0) return this.emit(robot, w.lease, axes);
+    if (d <= 0) return this.emit(robot, w.lease, axes, w.source);
     if (!this.waiting.has(robot)) { this.waiting.add(robot); this.later(() => { this.waiting.delete(robot); this.push(robot); }, d); }
     return true;
   }
@@ -59,9 +61,9 @@ export class CmdPump {
       this.push(robot);
     }
   }
-  private emit(robot: string, lease: string, axes: number[]) {
+  private emit(robot: string, lease: string, axes: number[], source?: CmdSource) {
     const seq = ++this.seq, t = this.now();
     this.last.set(robot, t); if (axes.some((v) => v !== 0)) this.moves.set(robot, [...(this.moves.get(robot) ?? []), t]);
-    return this.out({ t: 'cmd', robot, lease_id: lease, seq, axes: [...axes], id: `w${seq}`, proto: 'fh-rt/1' });
+    return this.out({ t: 'cmd', robot, lease_id: lease, seq, axes: [...axes], id: `w${seq}`, proto: 'fh-rt/1', ...(source ? { source } : {}) });
   }
 }

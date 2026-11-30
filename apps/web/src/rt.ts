@@ -10,6 +10,7 @@ import { holdReload } from './chunkreload';
 import { openSock, type RtSock } from './rtsock';
 import { handleVoiceReply } from './voice-reply';
 import { CmdPump } from './cmdpump';
+import type { CmdSource } from './padkeys';
 
 
 /** 요청 응답(조직 기본값)·재요청 제한·무수신 끊김·연결 확인·입력 주기 */
@@ -343,13 +344,32 @@ const hiddenPage = () => document.visibilityState === 'hidden';
 
 /** 조종 cmd 한 길: 워커 소켓이면 펌프에 지금 값(펌프가 50 ms 마다 보내고 seq 를 올림 · 주 스레드가 막혀도), 아니면 바로 보냄. 닫혀 있으면 false */
 /** 워커 없는 길(워커 실패 · 시험 jsdom)도 워커 펌프와 같은 한도(CmdPump 한 곳 · 움직임 60 ms 넘게 · 1 초 16 개 · 0 은 바로 · STOP 은 거치지 않음 · 조정 21:27) */
-const newPump = () => new CmdPump((f) => send({ t: 'cmd', robot: f.robot, lease_id: f.lease_id, seq: ++seq, axes: f.axes }), () => performance.now(), (f, ms) => { setTimeout(f, ms); });
+const newPump = () => new CmdPump((f) => send({ t: 'cmd', robot: f.robot, lease_id: f.lease_id, seq: ++seq, axes: f.axes, ...(f.source ? { source: f.source } : {}) }), () => performance.now(), (f, ms) => { setTimeout(f, ms); });
 let mainPump = newPump();
-function sendCmd(id: string, lease: string, axes: number[]) {
-  if (!sock?.cmd) return sock?.readyState === 1 ? mainPump.set(id, lease, axes, true) : send({ t: 'cmd', robot: id, lease_id: lease, seq: ++seq, axes });
+/** source = 이 움직임을 낸 입력 장치(서버 입력 장치별 끄기 · W57) · 0 cmd 에는 싣지 않음(0 은 늘 지남) */
+function sendCmd(id: string, lease: string, axes: number[], source?: CmdSource) {
+  const src = axes.some((v) => v !== 0) ? source : undefined;
+  if (!sock?.cmd) return sock?.readyState === 1 ? mainPump.set(id, lease, axes, true, src) : send({ t: 'cmd', robot: id, lease_id: lease, seq: ++seq, axes, ...(src ? { source: src } : {}) });
   if (sock.readyState !== 1) return false;
-  sock.cmd(id, lease, axes); return true;
+  sock.cmd(id, lease, axes, src); return true;
 }
+
+/** 입력 장치별 끄기(서버 org settings input_*_enabled · 팀장 11/30 11:42): 꺼진 장치의 움직이는 cmd 를 서버가 INPUT_SOURCE_DISABLED(403 · detail.source)로 거절.
+ *  화면은 그 장치 입력을 0 으로 바꿔 보낸다(뗄 때까지 · 0 과 STOP 은 막지 않음). 떼면(그 장치의 0) 풀려 다음 누름은 다시 서버가 판정(총괄이 다시 켰으면 지남) */
+export const INPUT_OFF_NOTICE: Record<CmdSource, string> = {
+  keyboard: '키보드 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.',
+  joystick: '조이스틱 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.',
+  mobile: '모바일 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.',
+};
+const inputOff = new Set<CmdSource>();
+/** 로봇마다 마지막 움직임 cmd 의 장치('both' = 장치를 싣지 않음 → 서버가 키보드 · 조이스틱 둘 다 봄) */
+const lastSrc = new Map<string, CmdSource | 'both'>();
+function onInputOff(src: CmdSource) {
+  inputOff.add(src);
+  const held = [...live].filter(([, l]) => l.lease).map(([id]) => id), hit = held.filter((id) => { const x = lastSrc.get(id); return x === src || (x === 'both' && src !== 'mobile'); });
+  for (const id of hit.length ? hit : held) if (get(id).notice !== INPUT_OFF_NOTICE[src]) set(id, { notice: INPUT_OFF_NOTICE[src] });
+}
+const SOURCES: readonly string[] = ['keyboard', 'joystick', 'mobile'];
 
 /** 보내기. 닫혀 있으면 false(답 함수에는 NETWORK) */
 function send(body: Record<string, unknown>, done?: (r: ScreenReply) => void, requestId?: string) {
@@ -483,7 +503,9 @@ const stopBeat = () => { clearInterval(beat); clearInterval(keepBeat); };
 
 function receive(m: { t?: unknown }) {
   switch (m.t) {
-    case 'reply': { const r = m as ScreenReply, f = waiting.get(r.id); if (f) { waiting.delete(r.id); f(r); } return; }
+    case 'reply': { const r = m as ScreenReply, f = waiting.get(r.id); if (f) { waiting.delete(r.id); f(r); }
+      if (!r.ok && r.error?.code === 'INPUT_SOURCE_DISABLED') { const src = (r.error.detail as { source?: unknown } | undefined)?.source; if (typeof src === 'string' && SOURCES.includes(src)) onInputOff(src as CmdSource); }   // cmd 답은 기다리는 함수가 없음(펌프 · 워커) · 여기서 봄
+      return; }
     case 'state': return onState(m as ScreenState);
     case 'lease': return onLease(m as ScreenLeaseUpdate);
     case 'lease.requested': return onRequested(m as ScreenLeaseRequested);
@@ -682,7 +704,7 @@ export const rt = {
     for (const [id] of live) leave(id);
     want = false; robots = []; held = []; sending = null; missedKey = ''; lastMissed = null; stopBeat(); clearTimeout(retry); clearTimeout(subRetry);
     document.removeEventListener('visibilitychange', onVisible); removeEventListener('pagehide', onPageHide);
-    era.abort(); era = new AbortController(); drop(1000);
+    era.abort(); era = new AbortController(); drop(1000); inputOff.clear(); lastSrc.clear();   // 다음 사람에게 앞 사람의 장치 끔 기록을 넘기지 않음
     live.clear(); last.clear(); gens.clear(); active.clear(); keepers.clear(); lastZero.clear(); cmdAt.clear(); cmdKeep.clear(); drivers.clear(); gone.clear(); lent.clear(); waiting.clear(); revoked.clear(); lastRevoked = null; leaseSeen.clear(); lost.clear(); takeOn = false; leftStops = []; leftGoing.clear();   // 로그아웃 · 다시 로그인: 옛 실시간 lease 기록을 남기지 않음(Codex ae6b4573 P2)
     link = { at: 'idle' }; emit();
   },
@@ -879,7 +901,7 @@ export const rt = {
   },
   /** 50 ms 마다(0 포함, 조종권 심장 박동 겸). 넘기는 중·잠금 중(또는 상태 모름)은 0, 새 lease·잠금 해제 뒤에는 중립을 본 다음부터 보낸다.
    *  [전후, 회전] + 옆걸음 fy(서버 경유 실기 시험만 — serverdrive.tsx, 그 밖 0) → 계약 axes [fx, fy, fw] */
-  cmd(id: string, [fx, fw]: [number, number], fy = 0, stale = false) {   // 화면은 이번 입력 세대에 새로 누른 입력만 보낸다(inputGen). stale = 앞 세대 입력이 아직 눌림 → 0·«중립 확인 중»
+  cmd(id: string, [fx, fw]: [number, number], fy = 0, stale = false, source?: CmdSource) {   // 화면은 이번 입력 세대에 새로 누른 입력만 보낸다(inputGen). stale = 앞 세대 입력이 아직 눌림 → 0·«중립 확인 중»
     const l = get(id), s = l.stop;
     if (!l.lease) return;
     if (hiddenPage()) return leave(id);
@@ -889,7 +911,10 @@ export const rt = {
     if (l.busy === 'give' || l.state?.latched !== false || stopping) axes = [0, 0, 0];
     // 앞 세대 입력이 없으면 중립으로 본다 — 해제 직후 첫 틱 전에 새로 누른 입력도 바로 인정(RV-426 ⑧)
     else if (!l.neutral) { if (stale) axes = [0, 0, 0]; else set(id, { neutral: true }); }
-    if (sendCmd(id, l.lease, axes)) { cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
+    // 서버가 끈 장치(INPUT_SOURCE_DISABLED): 그 장치 입력은 누르는 동안 0 · 손을 모두 떼면(화면 입력 0) 풂 → 다음 누름은 서버가 다시 판정. 0 · STOP 은 여기서 막지 않음
+    if (fx === 0 && fy === 0 && fw === 0) inputOff.clear();
+    else if (source && inputOff.has(source)) axes = [0, 0, 0];
+    if (sendCmd(id, l.lease, axes, source)) { if (axes.some((v) => v !== 0)) lastSrc.set(id, source ?? 'both'); cmdAt.set(id, now()); cmdKeep.set(id, keeping); lastZero.set(id, axes.every((v) => v === 0)); if (get(id).neutral && !get(id).zeroed && axes.every((v) => v === 0)) set(id, { zeroed: true }); }   // 공백 기준 = 실제로 보낸 때만(RV-430 ①)
   },
   /** STOP — 어떤 상태에서도 바로. 실시간이 끊겼거나 STOP_WS_MS 안에 답이 없으면 HTTP 대체 경로(같은 STOP 을 한 번 더 — 정지는 겹쳐도 안전),
    *  그것도 안 되면: WS 로 보낸 적이 있거나 시한 초과면 «접수 확인 못함», 아니면 «보내지 못함».

@@ -121,7 +121,15 @@ export const EN: Record<string, string> = {
   '사건 영상을 서버에 두는 기간. 값은 총괄만 바꿉니다.': 'How long event videos stay on the server. Only the lead admin changes values.',
   '시뮬 로봇 · 대답 소리': 'Sim robots · voice replies', '조종권과 기준값': 'Control and thresholds', '시뮬 값': 'Sim values',
   '이 입력 끄기': 'Turn this input off', '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다': 'Stop (STOP · Space) always works, even for an input that is off',
-  '서버에 저장 칸이 아직 없습니다': 'The server has no field to save this yet', '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다': 'This input is turned off in Settings · Stop always works',
+  '서버에 저장 칸이 아직 없습니다': 'The server has no field to save this yet',
+  // W57 입력 장치별 끄기 거절(rt INPUT_OFF_NOTICE) · 잠긴 계정 줄
+  '키보드 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Keyboard input is turned off in Settings. Stop always works.',
+  '조이스틱 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Joystick input is turned off in Settings. Stop always works.',
+  '모바일 입력은 설정에서 꺼져 있습니다. 정지는 늘 됩니다.': 'Mobile input is turned off in Settings. Stop always works.',
+  '잠긴 계정': 'Locked accounts', '펼치기': 'Expand',
+  '잠긴 계정은 로그인할 수 없습니다. 잠금을 풀면 다시 사용자 표에 보입니다.': 'Locked accounts cannot sign in. Unlocked accounts return to the user table.',
+  '잠금을 풀지 못했습니다. 잠시 뒤 다시 하세요.': 'Could not unlock the account. Try again shortly.',
+  '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다': 'This input is turned off in Settings · Stop always works',
   '받을 알림': 'Notification preferences', '음성 명령': 'Voice commands', '듣는 중 · 떼면 멈춤': 'Listening · release to stop', '이 기기에서 음성 쓰기': 'Use voice on this device',
   '움직이는 명령은 위 알림창에 한 번 보인 뒤 실행합니다. 비상 정지는 단추로 합니다.': 'Movement commands appear once in the notice above before they run. Use the button for an emergency stop.',
   '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.': 'When off, the talk button is hidden in the Robot tab and phone drive.',
@@ -1579,6 +1587,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^로봇 쪽 (\d+(?:\.\d+)?(?: (?:Hz|fps))?)$/, (m) => `robot side ${m[1]}`],
   // 사용자와 권한 표 위(W54 · settingsu9 Users)
   [/^잠긴 계정 (\d+) 개 숨김$/, (m) => `${m[1]} locked account${m[1] === '1' ? '' : 's'} hidden`],
+  [/^잠긴 계정 (\d+)$/, (m) => `Locked accounts ${m[1]}`],
+  [/^(.+) 계정의 잠금을 풀었습니다\.$/, (m) => `Unlocked ${m[1]}.`],
   // 알림(u9_5) 이상 감지 문턱(settingsu9 spikeText · outlierText)
   [/^(\d+) (분|초) 안에 (\d+) °C 이상 오르면$/, (m) => `Rises ${m[3]} °C or more within ${m[1]} ${m[2] === '분' ? 'min' : 's'}`],
   [/^같은 다리 다른 관절보다 (\d+) °C 이상 높으면$/, (m) => `${m[1]} °C or more above the other joints on the same leg`],

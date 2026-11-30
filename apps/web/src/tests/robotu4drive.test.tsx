@@ -634,7 +634,9 @@ describe('고정 속도 측정 단추', () => {
   beforeEach(() => { featuresOf({ features: { voice: false, measure_vy: true } as never }); });
   afterEach(() => { featuresOf(null); });
   const KIM = { id: 'u-kim', name: '김OO' };
-  const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
+  // 측정 시험 로봇 = 사용자 시뮬(sim · demo 아님): 데모 로봇은 실기와 같은 식 · 같은 측정 관문(MEAS_SERVER · MEAS_ROBOT · MEAS_REAL)이라
+  // 시뮬 상한 갈래(allowedAxes 만)를 재려면 사용자 시뮬이어야 한다(W57 · 팀장 11:21 · mai 11:24). 데모 측정 단추가 실기처럼 잠기는 것은 맨 아래 시험이 잰다
+  const DEMO = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: false, online: true } as Robot : r));
   const serveAs = (me: { id: string; name: string }, ...ids: string[]) => {
     w = rtSock(); st = {};
     w.auto = (m) => {
@@ -790,7 +792,21 @@ describe('고정 속도 측정 단추', () => {
       expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
     });
   }
-  it('시뮬 · 데모는 상한 검사만: 세션 measure_vy:false · 로봇 칸 없음이어도 단추가 열리고 [0, 0.1, 0] 을 보냄 (app-lx 19:29)', () => {
+  it('데모 로봇 측정 단추 = 실기와 같은 관문: 세션 참 · 로봇 칸 없음이면 꺼짐 「이 로봇은 측정 값을 아직 받지 않습니다」 · 억지로 눌러도 0 (W57 · mai 11:24)', () => {
+    featuresOf({ features: { voice: false, measure_vy: true } as never });
+    const DEMO_R = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, demo: true, online: true } as Robot : r));
+    mount('u-kim', DEMO_R); serveAs(KIM, 'r3', 'r7');
+    click($('.rail .rcard[data-r="Go2-7"]')!);
+    act(() => { w.recv({ ...lease('r7', null), lease_actions: 'take' }); });
+    click(begin()); unlock(); tick(200);
+    toCheck();
+    const b = $('[data-u4-meas="0.1"]') as HTMLButtonElement;
+    expect(b.disabled).toBe(true); expect(b.title).toBe('이 로봇은 측정 값을 아직 받지 않습니다');
+    const n = w.of('cmd').length;
+    force(b); tick(500);
+    expect(w.of('cmd').slice(n).every((m) => (m.axes as number[]).every((v) => v === 0))).toBe(true);
+  });
+  it('사용자 시뮬은 상한 검사만: 세션 measure_vy:false · 로봇 칸 없음이어도 단추가 열리고 [0, 0.1, 0] 을 보냄 (app-lx 19:29)', () => {
     featuresOf({ features: { voice: false, measure_vy: false } as never });
     const sent = go(0.1);
     tick(1000);

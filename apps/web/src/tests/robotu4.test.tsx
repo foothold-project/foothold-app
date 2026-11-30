@@ -1485,13 +1485,13 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
     expect(tokStick(['up', 'rotl'], ORG, true)).toEqual(keyStick(['forward', 'turn_left'], caps, 0.6));
     expect(tokStick(['up', 'rotl'], ORG, false)).toEqual([1, 0, 1]);
   });
-  it('표 밖 조합 옆 + 돌기(키 ← + A · 손잡이 왼 + 왼 돌기): 서버 경유 시뮬 · 데모는 COMBO_BLOCK 줄 없이 값을 보냄 · 실기는 0 + COMBO_BLOCK (fe299a01 M2 · M3)', () => {
+  it('표 밖 조합 옆 + 돌기(키 ← + A · 손잡이 왼 + 왼 돌기): 서버 경유 사용자 시뮬은 COMBO_BLOCK 줄 없이 값을 보냄 · 실기 · 데모는 0 + COMBO_BLOCK (fe299a01 M2 · M3 · 데모 = 실기 식 W57 · mai 11:24)', () => {
     const box1 = (el: HTMLElement) => { el.getBoundingClientRect = () => ({ left: 100, top: 100, width: 150, height: 150, right: 250, bottom: 250, x: 100, y: 100, toJSON() {} }) as DOMRect; };
     const pp = (el: Element, type: string, x: number, y: number, pointerId: number) => act(() => { el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }), { pointerId })); });
     for (const kind of ['real', 'sim', 'demo'] as const) {
       const r7 = ROBOTS.find((r) => r.id === 'r7')!;
       mount('u-park', ROBOTS.map((r) => (r.id === 'r7' ? { ...r7, serverDrive: true, ...(kind === 'real' ? {} : { sim: true, demo: kind === 'demo' }) } : r))); serve('r7'); drive();
-      const real = kind === 'real', why = () => text($('[data-u4-why]'));
+      const real = kind !== 'sim', why = () => text($('[data-u4-why]'));   // 데모 로봇 = 실기 식(W57 · 팀장 11:21 · mai 11:24)
       // 키: ← (왼 옆) + A (왼 돌기)
       key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(60);
       if (real) { expect(lastAxes(), kind).toBe('0,0,0'); expect(why(), kind).toBe(COMBO_BLOCK); }
