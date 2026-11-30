@@ -18,7 +18,7 @@ import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
 import { floorName, floorsOf, toPixel, useTree } from '../screens/mapbase';
 import { EmptyPane } from './u11';
-import { sitePose } from './site';
+import { sitePose, toMapPx } from './site';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
@@ -443,13 +443,14 @@ function Sts({ f }: { f: TileFacts }) {
   return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
 /** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
-function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
+function Tile({ f, sel, front, open, toMap, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; toMap?: (from: DOMRect) => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
   const q = f.x.online && !f.x.unknown ? f.x.robotInfo?.temperature?.joints : null, qk = q ? q.join(',') : '';
   const hotMap = useMemo(() => Object.fromEntries((q && q.length === 12 ? q : []).flatMap((c, i) => { const lv = tempLevel(c ?? null); return lv ? [[JOINTS[i].replace(/_joint$/, ''), heatName(lv)]] : []; })), [qk]);
   const cls = `tile${f.level ? ` lv-${f.level}` : ''}${f.sim ? ' sim' : ''}${sel ? ' sel' : ''}${f.level ? ' warncell' : ''}`;
   const red = f.level === 'bad' || f.level === 'crit';
+  const press = pickPress(f.x.id, sel, open);   // 더블 클릭 = 그 로봇이 골라진 지도 보기(W103 팀장 20:18) · 두 번째 click 이 풀기를 거둠 · Shift+Enter 는 로봇 탭 그대로
   return <div className={cls} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`}
-    {...pickPress(f.x.id, sel, open)}>
+    {...press} onDoubleClick={toMap ? (e) => { controlPick.set(f.x.id); toMap(e.currentTarget.getBoundingClientRect()); } : press.onDoubleClick}>
     {f.flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{f.flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} />
     <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
@@ -528,14 +529,20 @@ export function miniPx(v: Pick<MapVersion, 'width' | 'height' | 'resolution' | '
 /** 작은 지도 경로선(팀장 11:32 · 지도 보기 routeLines 와 같은 자료 · 같은 끝내기 규칙): 임무 경로 지점 가운데 이 판(map_version_id) 위 것만 이어 그음.
  *  판이 다른 지점에서 끊고 다시 시작 · 두 점이 못 되는 줄은 뺌. 반환 = 칸 가운데 기준 px 줄들 */
 export function miniRoute(r: Route | undefined, v: Pick<MapVersion, 'id' | 'width' | 'height' | 'resolution' | 'origin'>, w: number, h: number): { dx: number; dy: number }[][] {
+  return routePx(r, (id) => id === v.id, (x, y) => miniPx(v, w, h, x, y));
+}
+/** 작은 지도 3D Top 그림(top_dark · top_light 400 × 250 · W103 팀장 20:18 「경로만 더하라」) 위 자리: 점과 같은 식(sitePose · toMapPx × 0.125 · 칸 비율 k). 칸 가운데 기준 px */
+export const miniTopPx = (x: number, y: number, k: number) => { const [px, py] = toMapPx(x, -y); return { dx: (px * 0.125 - 200) * k, dy: (py * 0.125 - 125) * k }; };
+/** 경로 지점 → 칸 px 줄들(on = 그릴 판 id 인가 · px = 판 m → 칸 가운데 기준 px). 판이 다른 지점에서 끊고 다시 시작 · 두 점이 못 되는 줄은 뺌 */
+export function routePx(r: Route | undefined, on: (versionId: string) => boolean, px: (x: number, y: number) => { dx: number; dy: number }): { dx: number; dy: number }[][] {
   if (!r || !('wps' in r)) return [];
   const wps = [...r.wps];
   if (r.finish?.mode === 'RETURN_TO_START' && wps.length) wps.push(wps[0]); else if (r.finish?.mode === 'GO_TO' && r.finish.target) wps.push(r.finish.target as typeof wps[number]);
   const out: { dx: number; dy: number }[][] = []; let cur: { dx: number; dy: number }[] | null = null;
   for (const p of wps) {
-    if (p.map_version_id !== v.id || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { cur = null; continue; }
+    if (!on(p.map_version_id) || !Number.isFinite(p.x) || !Number.isFinite(p.y)) { cur = null; continue; }
     if (!cur) { cur = []; out.push(cur); }
-    const q = miniPx(v, w, h, p.x, p.y); cur.push({ dx: q.dx, dy: q.dy });
+    const q = px(p.x, p.y); cur.push({ dx: q.dx, dy: q.dy });
   }
   return out.filter((l) => l.length >= 2);
 }
@@ -551,7 +558,7 @@ function useMiniVersion(id: string | null) {
   return id ? miniSeen.get(id) ?? null : null;
 }
 export const resetMiniVersions = () => miniSeen.clear();
-function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; routes?: Map<string, Route | undefined>; toMap?: (from: DOMRect, focus: string) => void }) {
+function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: string; boards: Set<string>; routes?: Map<string, Route | undefined>; toMap?: (from: DOMRect, focus: string) => void }) {
   // 칸 너비(잰 값 · 못 재면 400). 칸이 400 px 보다 좁으면 바탕 그림(400×250)과 점을 같은 비율 k 로 줄임(조정 20:46 · 358 대 400). 칸만 바뀌어도 다시 잼(ResizeObserver)
   const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);
   // 작은 지도 고름(팀장 11/30 03:25 · 03:37): 한 번 = 로봇 카드처럼 초록 테두리 + 지도 안 오른쪽 아래 태그 · 잡힌 채 한 번 더(또는 더블 클릭) = 지도 보기. 칸 밖을 누르면 풂
@@ -566,17 +573,20 @@ function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; rout
     const o = typeof ResizeObserver === 'function' && box.current ? new ResizeObserver(m) : null; if (o && box.current) o.observe(box.current);
     return () => { removeEventListener('resize', m); o?.disconnect(); };
   }, []);
-  const W = bw || 400;
+  const W = bw || 400, k = Math.min(1, W / 400);
   // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
-  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: onMap(locOf(f))?.map_version_id })), sel), v = useMiniVersion(vid), [miss, setMiss] = useState('');
+  const vid = miniBoard(all.map((f) => ({ id: f.x.id, v: onMap(locOf(f))?.map_version_id })), sel), v0 = useMiniVersion(vid), [miss, setMiss] = useState('');
+  // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만
+  const onTop = (id: string | null | undefined) => !!id && (boards.has(id) || (!!v0 && id === v0.id && isSiteBoard(v0)));   // 3D Top 그림 위에 그릴 판
+  const top = !vid || onTop(vid), v = top ? null : v0;
   const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
-  const at = (f: TileFacts) => { const l = onMap(locOf(f)); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
+  const at = (f: TileFacts) => { if (top) { const l = onMap(locOf(f)), p = l && l.map_version_id === vid ? sitePose(l) : null; return p ? miniTopPx(p.x, -p.z, k) : null; } const l = onMap(locOf(f)); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
   // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
-  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return Math.abs(p.x) <= iw / 2 + 0.5 && Math.abs(p.y - 125) <= ih / 2 + 0.5 ? p : null; };   // 판 그림(가운데 iw × ih) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
+  const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return top ? (Math.abs(p.x) <= Math.min(W / 2, 200 * k) && Math.abs(p.y - 125) <= 125 * k ? p : null) : Math.abs(p.x) <= iw / 2 + 0.5 && Math.abs(p.y - 125) <= ih / 2 + 0.5 ? p : null; };   // 판 그림(가운데 iw × ih) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
   const spots = labelSpots(sorted.flatMap((f) => { const p = seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
   const dots = sorted.flatMap((f) => {
     // 작은 지도 판(miniBoard)의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 판 그림 px = toPixel × 줄인 비율(miniPx · 실기 · 데모 같음)
@@ -591,12 +601,12 @@ function Mini({ all, sel, toMap, routes }: { all: TileFacts[]; sel: string; rout
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={{ backgroundImage: 'none' }} data-mini-board={v?.id ?? ''} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={top ? (k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : undefined) : { backgroundImage: 'none' }} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onClick={toMap && ((e) => { if (e.detail >= 2) return; if (!armed) { setArmed(true); return; } toMap(e.currentTarget.getBoundingClientRect(), sel); })}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{v && miss !== v.id && <>{dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u5-mini-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
       <img src={api.imageUrl(v.id)} alt="" data-mini-img={v.id} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
-    {v && <svg width={W} height={BH} viewBox={`0 0 ${W} ${BH}`} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }} aria-hidden data-mini-routes>
-      {sorted.flatMap((f) => miniRoute(routes?.get(f.x.id), v, W, BH).map((l, i) => <polyline key={`${f.x.id}-${i}`} points={l.map((p) => `${(W / 2 + p.dx).toFixed(1)},${(BH / 2 + p.dy).toFixed(1)}`).join(' ')}
+    {(top || v) && <svg width={W} height={BH} viewBox={`0 0 ${W} ${BH}`} style={{ position: 'absolute', left: 0, top: 0, pointerEvents: 'none' }} aria-hidden data-mini-routes>
+      {sorted.flatMap((f) => (v ? miniRoute(routes?.get(f.x.id), v, W, BH) : routePx(routes?.get(f.x.id), (id) => id === vid, (x, y) => miniTopPx(x, y, k))).map((l, i) => <polyline key={`${f.x.id}-${i}`} points={l.map((p) => `${(W / 2 + p.dx).toFixed(1)},${(BH / 2 + p.dy).toFixed(1)}`).join(' ')}
         fill="none" stroke="#00c389" strokeOpacity={sel && f.x.id !== sel ? 0.35 : 0.85} strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" data-mini-route={f.x.id} />))}</svg>}
     {dots}
     {toMap && armed && <span className="chip minihint" data-mini-hint>한 번 더 누르면 지도 보기</span>}</div></div>;
@@ -756,11 +766,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
         why={<>{'폰에 뜬 QR 을 로봇 카메라에 보여 주세요'}{scope === 'mine' && robots.length > list.length ? <>{'. '}{'«모두»를 누르면 다른 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
       : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
-      {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}</div>
+      {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} toMap={(r) => { setFrom(r); setFocus(f.x.id); setView('map'); }} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}</div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
     <div className="side">
       {view === 'tiles' ? <>
-        <Mini all={shown} sel={sel} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
+        <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
         {picked && <Picked key={picked.x.id} f={picked} open={() => open(picked.x.id)} me={me} cancel={c.cancel} refresh={c.refresh} cells={!cells} />}
         {crit && !picked && <Alarm f={crit} stop={!isFake(crit.x.id) && c.mayStop?.(crit.x.id) ? c.stop : undefined} open={() => open(crit.x.id)} />}
         <Recent list={all.filter((f) => (f.alert || f.lostNow) && f.x.id !== crit?.x.id)} pick={(id) => controlPick.set(id)} open={open} seen={seen} /></>

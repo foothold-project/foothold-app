@@ -10,7 +10,7 @@ import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
-import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, resetMiniVersions, miniBoard, miniPx, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallH, wallPick, walking } from '../proto/u5';
+import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, resetMiniVersions, miniBoard, miniPx, miniTopPx, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallH, wallPick, walking } from '../proto/u5';
 import { JOINTS } from '../go2model';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -268,7 +268,8 @@ describe('관제 탭', () => {
     expect($('[data-picked] [data-fake-block]').getAttribute('aria-disabled')).toBe('true');
     const hash = location.hash;
     act(() => { f1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(location.hash).toBe(hash);   // 로봇 탭(쓰기 단추)으로 가지 않음
+    expect(location.hash).toBe(hash);   // 로봇 탭(쓰기 단추)으로 가지 않음(W103: 타일 더블 클릭 = 관제 지도 보기)
+    fleetView.v = 'tiles';
     expect(robot.mock.calls.some(([id]) => String(id).startsWith('fake-'))).toBe(false);   // 상세 GET 도 묻지 않음
     expect(fakeRobots(20, EIGHT)).toHaveLength(12); expect(fakeRobots(10, TWENTY)).toHaveLength(0);
     act(() => root!.unmount()); root = null; box.remove();
@@ -471,7 +472,7 @@ describe('관제 탭', () => {
     expect(sp.get('top')!.dn).toBe(true);
     expect(labelSpots(items).get('top')!.dy).toBe(-28);   // 칸을 안 주면 옛 자리 그대로(시험 · 다른 부르는 곳)
   });
-  it('[조정 20:46 · W52] 작은 지도 축척: 칸이 400 px 보다 좁으면 서버 판 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
+  it('[조정 20:46 · W103] 작은 지도 축척: 칸이 400 px 보다 좁으면 3D Top 바탕 그림 · 점이 같은 비율로 줄어듦 · 칸 너비만 바뀌어도(창 크기 그대로) 다시 잼 · 칸 밖 점은 점 · 이름표 둘 다 없음', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
       { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
@@ -489,13 +490,13 @@ describe('관제 탭', () => {
       const mini = () => $('.u5 .mini') as HTMLElement, dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
       const px = (id: string) => { const m = /calc\(50% ([+-]) (-?[\d.]+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
       const gap400 = px('k4') - px('k3');
-      const img = () => $('.u5 .mini [data-mini-img]') as HTMLImageElement;   // W52: 바탕 = 서버 판 그림(시안 공장 그림 · background-size 대신 img 크기)
-      expect(mini().style.backgroundImage).toBe('none'); expect(img().style.width).toBe('400px');
+      // W103(팀장 20:18 「경로만 더하라」): 현장 판이면 바탕 = 원래 3D Top 그림(u5.css .mini · background-size) · 서버 판 그림 img 없음
+      expect(mini().dataset.miniTop).toBe('true'); expect(mini().style.backgroundImage).toBe(''); expect(mini().style.backgroundSize).toBe(''); expect($('.u5 .mini [data-mini-img]')).toBeNull();
       expect(dot('k5')).toBeNull(); expect($('.u5 .mini [data-dot-label="k5"]')).toBeNull();   // 그림 밖(칸 밖) 점: 이름표도 없음
       expect(dot('k6')).toBeNull();   // 그림 위쪽 밖 자리: 400 칸에서도 · 줄인 칸(여백 안으로 들어와도)에서도 그리지 않음
       width = 200; act(() => { ro?.(); });   // 창 resize 없이 칸만 좁아짐
-      expect(img().style.width).toBe('200px'); expect(img().style.height).toBe('124.4px');   // 판 1800 × 1120 을 200 × 250 칸에 contain
-      expect(dot('k6')).toBeNull(); expect($('.u5 .mini [data-dot-label="k6"]')).toBeNull();   // 그림 위쪽 밖(칸 여백 y≈53): 그리지 않음(Codex P2 재현 x=100 · y=50)
+      expect(mini().style.backgroundSize).toBe('200px 125px');   // 400 × 250 그림을 0.5 배
+      expect(dot('k6')).toBeNull(); expect($('.u5 .mini [data-dot-label="k6"]')).toBeNull();   // 그림 위쪽 밖: 그리지 않음(Codex P2 재현 x=100 · y=50)
       expect(Math.abs((px('k4') - px('k3')) - gap400 / 2)).toBeLessThanOrEqual(1);   // 점 사이도 같은 0.5 배
       expect(Math.abs(px('k3') - Math.round(px('k3')))).toBe(0);
     } finally {
@@ -662,19 +663,19 @@ describe('관제 탭', () => {
     click(tile('g7')); click(tile('g6'));
     expect(tile('g6').dataset.sel).toBe('true'); expect(tile('g7').dataset.sel).toBeUndefined(); expect(controlPick.get()).toBe('g6');
   });
-  it('더블클릭 = 로봇 탭 · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
+  it('타일 더블클릭 = 관제 지도 보기(그 로봇 골라짐 · 그 로봇으로 다가감 · W103 팀장 20:18) · 넘어가기 전 고르기가 흔들리지 않음(안 고른 로봇 · 이미 고른 로봇 둘 다)', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     for (const already of [false, true]) {
-      mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
+      fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
       if (already) click(tile('g7'));
       const seen: string[] = []; const off = controlPick.sub(() => seen.push(controlPick.get()));
       click(tile('g7'), 1); click(tile('g7'), 2);
       expect(tile('g7').dataset.sel).toBe('true');   // dblclick 직전: 고른 채
       act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); });
       later(); off();
-      expect(location.hash).toBe('#/fleet');
-      expect(seen.slice(0, seen.indexOf('') < 0 ? seen.length : seen.indexOf(''))).toEqual(already ? [] : ['g7']);   // 넘어가기 전 «골랐다 → 풀렸다» 없음
-      expect(seen.filter((x) => x === '').length).toBeLessThanOrEqual(1);   // 비움은 탭을 떠날 때 한 번뿐
+      expect(location.hash).toBe('#/control'); expect($('main.u5').dataset.view).toBe('map');
+      expect($('.u5 .big')!.getAttribute('data-focus')).toBe('g7'); expect(controlPick.get()).toBe('g7');
+      expect(seen).not.toContain('');   // 넘어가기 전 «골랐다 → 풀렸다» 없음 · 지도 보기에서도 고른 채
       act(() => root?.unmount()); box.remove();
     }
     vi.useRealTimers();
@@ -832,12 +833,12 @@ describe('관제 탭', () => {
     });
   });
 
-  it('두 번 누름(dblclick)도 로봇 탭 · 선택 칸 «로봇 탭에서 열기» 도 같음', () => {
+  it('타일 dblclick = 지도 보기(W103) · 선택 칸 «로봇 탭에서 열기» 는 로봇 탭 그대로', () => {
     mount('u-kim', TWENTY.slice(0, 8)); feed(TWENTY.slice(0, 8));
     act(() => { tile('g7').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(location.hash).toBe('#/fleet');
+    expect(location.hash).not.toBe('#/fleet'); expect($('main.u5').dataset.view).toBe('map'); expect($('.u5 .big')!.getAttribute('data-focus')).toBe('g7');
     act(() => root?.unmount()); box.remove();
-    mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
+    fleetView.v = 'tiles'; mount('u-kim', TWENTY.slice(0, 8), '#/control'); feed(TWENTY.slice(0, 8));
     act(() => { tile('g6').click(); });
     act(() => { $('[data-picked] .openb').click(); });
     expect(location.hash).toBe('#/fleet');
@@ -1082,11 +1083,11 @@ describe('관제 탭', () => {
       const dot = (id: string) => $(`.u5 .mini .dotm[data-dot="${id}"]`);
       expect(dot('k3').classList.contains('sel')).toBe(true); expect(dot('k4').classList.contains('dim')).toBe(true);
       expect($('.u5 .mini .dotl.sel')!.textContent).toBe(EIGHT.find((r) => r.id === 'k3')!.name);
-      // 고를 때도 확대 · 이동 없음(팀장 02:03): k4(20 m 동쪽 = 판 40 px × 400 / 1800 = 작은 지도 8.9 px · W52 서버 판 축척) 는 k3 에서 1 배 그대로 9 px · 바탕 그림 크기 · 자리 그대로
+      // 고를 때도 확대 · 이동 없음(팀장 02:03): k4(20 m 동쪽 = 3D Top 그림 20 × 3.5 × 0.125 = 8.75 px · W103) 는 k3 에서 1 배 그대로 9 px · 바탕 그림 크기 · 자리 그대로
       expect($('.u5 .mini')!.dataset.zoom).toBeUndefined();
       const px = (id: string) => { const m = /calc\(50% ([+-]) (-?\d+)px\)/.exec(dot(id).style.left)!; return (m[1] === '-' ? -1 : 1) * Number(m[2]); };
-      expect(Math.abs(px('k4') - px('k3') - 8.89)).toBeLessThanOrEqual(1);
-      expect(($('.u5 .mini [data-mini-img]') as HTMLElement).style.width).toBe('400px');
+      expect(Math.abs(px('k4') - px('k3') - 8.75)).toBeLessThanOrEqual(1);
+      expect(($('.u5 .mini') as HTMLElement).style.backgroundSize).toBe(''); expect($('.u5 .mini [data-mini-img]')).toBeNull();
       act(() => { $('.u5 .mini[data-to-map]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 })); });
       expect($('.u5 .big')!.getAttribute('data-focus')).toBe('k3');
     } finally { sites.mockRestore(); }
@@ -1242,16 +1243,17 @@ describe('관제 탭', () => {
     mount('u-kim', R); feed(R, { k1: at('fac'), k2: at('fac'), k3: at('fac'), k4: at('other'), k5: at('gone') });
     await act(async () => {}); await act(async () => {});
     expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('fac');
-    expect($('.u5 .mini [data-mini-img]')!.getAttribute('src')).toBe(api.imageUrl('fac'));
+    expect($('.u5 .mini')!.dataset.miniTop).toBe('true'); expect($('.u5 .mini [data-mini-img]')).toBeNull();   // W103: 현장 판(공장 꼴) = 3D Top 그림
     expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot).sort()).toEqual(['k1', 'k2', 'k3']);
     expect(ver.mock.calls.map((c) => c[0])).toContain('fac');   // 타일 3D 현장 판정(useSiteBoards)도 판을 받으므로 수는 세지 않음
     act(() => { tile('k5').click(); }); await act(async () => {}); await act(async () => {});   // 고른 로봇 판을 못 받으면 그림 · 점 없음(엉뚱한 판 대신)
     expect($('.u5 .mini [data-mini-img]')).toBeNull(); expect($$('.u5 .mini .dotm')).toHaveLength(0);
     act(() => { tile('k4').click(); }); await act(async () => {}); await act(async () => {});   // 고른 로봇 판 = 그 판 그림 · 그 판 위 점만
     expect($('.u5 .mini')!.getAttribute('data-mini-board')).toBe('other');
+    expect($('.u5 .mini')!.dataset.miniTop).toBeUndefined(); expect($('.u5 .mini [data-mini-img]')!.getAttribute('src')).toBe(api.imageUrl('other'));   // 현장 꼴이 아닌 등록 판만 W52 판 그림
     expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k4']);
   });
-  it('작은 지도 점(W52): 데모 현장 승인 판 · 실기 현장 판이 같은 꼴이면 같은 자리(서버 m → toPixel × 줄인 비율) · 시안 변환 없음', async () => {
+  it('작은 지도 점(W52 · W103): 데모 현장 승인 판 · 실기 현장 판이 같은 꼴이면 같은 자리(3D Top 그림 위 · 시안 변환 25 + u·3.5 × 0.125)', async () => {
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
       { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'demo-v')] }] },
@@ -1262,9 +1264,10 @@ describe('관제 탭', () => {
       mount('u-kim', EIGHT); feed(EIGHT, { k3: at('demo-v'), k1: at('real-v') });
       await act(async () => {});
       const spot = async (id: string) => { act(() => { tile(id).click(); }); await act(async () => {}); await act(async () => {}); const d = $(`.u5 .mini .dotm[data-dot="${id}"]`); return [d.style.left, d.style.top]; };
-      // 판 px (100 / 0.5, 1120 - (-50 + 560) / 0.5) = (200, 100) · 400 / 1800 배 · 가운데 기준 (-155.6, -102.2) -> left 50% - 156 · top 125 - 102 = 23
+      // 그림 px (25 + 100 × 3.5, 20 + 50 × 3.5) × 0.125 = (46.9, 24.4) · 가운데 기준 (-153.1, -100.6) -> left 50% - 153 · top 125 - 101 = 24
       const demo = await spot('k3'), real = await spot('k1');
-      expect(demo).toEqual(['calc(50% - 156px)', '23px']); expect(real).toEqual(demo);
+      expect(demo).toEqual(['calc(50% - 153px)', '24px']); expect(real).toEqual(demo);
+      const t = miniTopPx(100, -50, 1); expect([t.dx, t.dy].map((n) => Math.round(n * 10) / 10)).toEqual([-153.1, -100.6]);
       const q = miniPx(BOARD('x'), 400, 250, 100, -50); expect([q.dx, q.dy].map((n) => Math.round(n * 10) / 10)).toEqual([-155.6, -102.2]);
       expect(miniBoard([{ id: 'a', v: 'p' }, { id: 'b', v: 'q' }, { id: 'c', v: 'q' }], '')).toBe('q');
       expect(miniBoard([{ id: 'a', v: 'p' }, { id: 'b', v: 'q' }, { id: 'c', v: 'q' }], 'a')).toBe('p');
