@@ -135,7 +135,9 @@ def test_held_stop_across_retry_deadlines_requires_fresh_resting_evidence():
     for tick in range(100, 108):
         clock.value += .21
         message = low(tick)
-        message.wireless_remote = packet(keys=tick % 2)
+        # 손에 쥔 리모컨은 앱 STOP 을 이긴다 (팀장 11/30 23:15): 마지막 키 활동이 hold (0.5 s) 를 넘긴 뒤에
+        # 엎드림 증거만 낡아 정지를 재개하는지 잰다.
+        message.wireless_remote = packet(keys=tick % 2 if tick < 105 else 0)
         session.feedback.lowstate(message)
         session.feedback.sportmodestate(sport(tick, mode=0, body_height=.07, error_code=1001))
         session.feedback.consume(client)

@@ -227,11 +227,22 @@ class Go2Sink:
             self._wait_operator_neutral = self._neutral_required = True
         return active is True
 
+    def _hand_overrides_stop(self):
+        # Caller owns the memory lock. 손에 쥔 리모컨 (막대 · 키 활동) 은 앱 STOP 잠금을 이긴다 (팀장 11/30 23:15).
+        # 리모컨 동작 상태 코드 (error_code 2010 등) 만으로는 양보하지 않는다: 손을 뗀 뒤에도 남을 수 있다.
+        # 연결 프로그램 종료 (close) 와 출력 고장 (_fail) 의 정지는 리모컨도 덮는다 (고장이면 서는 쪽).
+        if (not self._operator_stop or self.remote is None
+                or self._closed.is_set() or self.error is not None):
+            return False
+        return self.remote.snapshot(include_state=False)[0] is True
+
     def movement_reason(self, *, neutral=False):
         with self._lock:
             active = self._remote_active()
             if self._operator_stop and self._runner_relatched:
                 return RUNNER_RELATCHED
+            if self._hand_overrides_stop():
+                return '리모컨 조종 중이라 화면 조종은 멈춰 있습니다 (앱 정지 잠금은 그대로 · 조종 시작으로 풀기)'
             if self._operator_stop:
                 return '비상정지가 걸려 있습니다'
             if start_active():
@@ -808,6 +819,8 @@ class Go2Sink:
                 return
             if not emergency and active and not release:
                 return
+            if emergency and not release and self._hand_overrides_stop():
+                return
             if not emergency and not release and self._app_control is False:
                 return
             if movement_epoch is not None and (self.latched or self._closed.is_set()
@@ -900,7 +913,8 @@ class Go2Sink:
 
     def _runner_output(self, velocity, movement_epoch=None):
         # Move RPC 와 같은 관문: 리모컨 · 잠금 · 새 STOP 세대 · 손 떼기 대기면 0.
-        # 앱 STOP 은 리모컨에 양보하지 않는다 (팀장 11/28): 실행기가 막대보다 먼저 받는 정지 묶음.
+        # 앱 STOP 정지 묶음은 리모컨과 상관없이 보낸다. 손에 쥔 막대가 잠금을 이기는 것은 실행기 쪽 규칙이다
+        # (팀장 11/30 23:15 · runner_cpp APP-MOVES.md 5 번).
         # 풀리는 길은 잠금 풀기 (unlock 이 _operator_stop 을 내림) 하나뿐이다.
         # 결정과 보냄을 한 잠금 안에서 한다: 비상 작업자의 새 STOP 이 정상 작업자의 옛 해제 결정 뒤에
         # 끼어들 수 없다 (Codex pr550 H2). 실행기와 RunnerLink 도 옛 번호 해제를 버린다.
@@ -961,6 +975,11 @@ class Go2Sink:
         first = None
         with self._lock:
             if self._remote_active() and not self._operator_stop:
+                return
+            if self._hand_overrides_stop():
+                # 리모컨에 양보한 앱 STOP: 손을 떼면 두 길 모두 새로 한 번 보낸다 (서 있어도 생략 안 함).
+                self._stop_attempts.clear()
+                self._held_stop_generation = None
                 return
             self.actions.poll()
             if not force and not self._operator_stop and self.actions.executing is not None:
