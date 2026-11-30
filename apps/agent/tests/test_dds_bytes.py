@@ -241,3 +241,154 @@ def test_voice_decoder_accepts_bytes():
     voice._on_packet(b'\x01\x02')
     voice._on_packet([1, 2])
     assert seen == [b'\x01\x02', b'\x01\x02']
+
+
+# F5: fixed-layout structs (LowState_ 500 Hz, SportModeState_ ~300 Hz) decode with one
+# struct call instead of one Python call per field. Same objects, same buffer position.
+
+def fixed_types():
+    pytest.importorskip('cyclonedds.idl')
+    from cyclonedds.idl import IdlStruct
+    from cyclonedds.idl import types as t
+
+    @dataclass
+    class Imu_(IdlStruct, typename='fh_fixed::Imu_'):
+        quaternion: t.array[t.float32, 4]
+        gyroscope: t.array[t.float32, 2]  # temperature lands at 40: stamp pads to 44 (v2) or 48 (v1)
+        temperature: t.uint8  # leaves the next member misaligned
+        stamp: t.float64  # aligned to 8 in XCDR1, to 4 in XCDR2
+
+    @dataclass
+    class Motor_(IdlStruct, typename='fh_fixed::Motor_'):
+        mode: t.uint8
+        q: t.float32
+        dq: t.float32
+        temperature: t.int8
+        lost: t.uint32
+        reserve: t.array[t.uint32, 2]
+
+    @dataclass
+    class Low_(IdlStruct, typename='fh_fixed::Low_'):
+        head: t.array[t.uint8, 2]
+        level_flag: t.uint8
+        sn: t.array[t.uint32, 2]
+        bandwidth: t.uint16
+        imu_state: Imu_
+        motor_state: t.array[Motor_, 20]
+        foot_force: t.array[t.int16, 4]
+        tick: t.uint32
+        wireless_remote: t.array[t.uint8, 40]
+        bit_flag: t.uint8
+        adc_reel: t.float32
+        fan_frequency: t.array[t.uint16, 4]
+        ok: bool
+        crc: t.uint32
+
+    @dataclass
+    class Wrap_(IdlStruct, typename='fh_fixed::Wrap_'):
+        tag: t.uint8
+        low: Low_
+
+    @dataclass
+    class Named_(IdlStruct, typename='fh_fixed::Named_'):
+        tick: t.uint32
+        name: str
+
+    def low(seed):
+        import random
+        r = random.Random(seed)
+        f = lambda: r.uniform(-1e3, 1e3)
+        motors = [Motor_(r.randrange(256), f(), f(), r.randrange(-128, 128), r.randrange(2**32),
+                         [r.randrange(2**32), r.randrange(2**32)]) for _ in range(20)]
+        return Low_(bytes([0xFE, 0xEF]), r.randrange(256), [r.randrange(2**32) for _ in range(2)],
+                    r.randrange(2**16), Imu_([f() for _ in range(4)], [f() for _ in range(2)], r.randrange(256), f()),
+                    motors, [r.randrange(-2**15, 2**15) for _ in range(4)], r.randrange(2**32),
+                    bytes(r.randrange(256) for _ in range(40)), r.randrange(256), float('nan') if seed == 3 else f(),
+                    [r.randrange(2**16) for _ in range(4)], bool(seed % 2), r.randrange(2**32))
+    return Imu_, Motor_, Low_, Wrap_, Named_, low
+
+
+def encodings():
+    from cyclonedds.idl._support import Endianness
+    return [(e, v2) for e in (Endianness.Little, Endianness.Big) for v2 in (False, True)]
+
+
+def test_fixed_layout_decodes_exactly_like_the_library_in_every_encoding(caplog):
+    Imu_, Motor_, Low_, Wrap_, Named_, low = fixed_types()
+    caplog.set_level(logging.WARNING, logger=dds_bytes.__name__)
+    wires = [(m, m.serialize(endianness=e, use_version_2=v2), e, v2) for seed in range(6) for e, v2 in encodings()
+             for m in (low(seed), Wrap_(seed, low(seed)))]
+    before = [repr(type(m).deserialize(w)) for m, w, _, _ in wires]
+    assert dds_bytes.fixed(Low_, env={}, version=lambda: '0.10.2') == ('Low_',)
+    Low_.__idl__.populate()
+    assert getattr(Low_.__idl__.v0_machine.__dict__.get('deserialize'), dds_bytes._MARK, None) is not None
+    after = [repr(type(m).deserialize(w)) for m, w, _, _ in wires]
+    assert after == before  # NaN, bytes vs list, nesting at an odd offset: all identical
+    assert dds_bytes.fixed(Low_, env={}, version=lambda: '0.10.2') == ('Low_',)  # idempotent
+    assert [repr(type(m).deserialize(w)) for m, w, _, _ in wires] == before
+    assert all(type(m).deserialize(w).serialize(endianness=e, use_version_2=v2) == w for m, w, e, v2 in wires)
+    assert caplog.records == []  # every encoding passed its first-sample check
+
+
+def test_fixed_layout_keeps_library_errors():
+    Imu_, Motor_, Low_, Wrap_, Named_, low = fixed_types()
+    from cyclonedds.idl import IdlStruct
+    from cyclonedds.idl import types as t
+    from cyclonedds.idl._support import Endianness
+
+    @dataclass
+    class Pair_(IdlStruct, typename='fh_fixed::Pair_'):
+        tag: t.uint8
+        motors: t.array[Motor_, 2]
+    pair = Pair_(7, [Motor_(1, .5, -.5, -3, 9, [1, 2]), Motor_(2, 1.5, -1.5, 4, 10, [3, 4])])
+    good = pair.serialize(endianness=Endianness.Little, use_version_2=True)
+    # encapsulation 4 · tag 1 · pad 3 · DHEADER (2 x 28 bytes) · motors
+    assert good[8:12] == struct.pack('<I', 56) and len(good) == 12 + 56
+    bad = good[:8] + struct.pack('<I', 60) + good[12:]
+    with pytest.raises(AssertionError):  # the library asserts on a DHEADER that disagrees
+        Pair_.deserialize(bad)
+    expected = repr(Pair_.deserialize(good))
+    assert dds_bytes.fixed(Pair_, Low_, env={}, version=lambda: '0.10.2') == ('Pair_', 'Low_')
+    assert [repr(Pair_.deserialize(good)) for _ in range(2)] == [expected] * 2  # self-check, then fast path
+    with pytest.raises(AssertionError):
+        Pair_.deserialize(bad)
+    assert repr(Pair_.deserialize(good)) == expected
+    wire = low(1).serialize()
+    with pytest.raises(struct.error):  # short sample rejected like the library
+        Low_.deserialize(wire[:len(wire)//2])
+    assert Low_.deserialize(wire).serialize() == wire
+
+
+def test_types_with_variable_members_or_other_versions_are_left_alone(caplog):
+    Imu_, Motor_, Low_, Wrap_, Named_, low = fixed_types()
+    Named_.__idl__.populate()
+    with caplog.at_level(logging.WARNING, logger=dds_bytes.__name__):
+        assert dds_bytes.fixed(Named_, env={}, version=lambda: '0.10.2') == ()
+        assert dds_bytes.fixed(Low_, env={}, version=lambda: '0.11.0') == ()
+        assert dds_bytes.fixed(Low_, env={'FH_DDS_FIXED': '0'}, version=lambda: '0.10.2') == ()
+        assert dds_bytes.fixed(type('LowState_', (), {}), env={}, version=lambda: '0.10.2') == ()
+    assert 'deserialize' not in Named_.__idl__.v0_machine.__dict__
+    Low_.__idl__.populate()
+    assert 'deserialize' not in Low_.__idl__.v0_machine.__dict__
+    assert [r.getMessage() for r in caplog.records] == [
+        'DDS_FIXED skipped type=Named_ reason=shape',
+        'DDS_FIXED skipped reason=version found=0.11.0 verified=0.10.2',
+        'DDS_FIXED skipped reason=disabled',
+        'DDS_FIXED skipped type=LowState_ reason=not_idl']
+
+
+def test_first_sample_self_check_falls_back_to_the_library_for_good(monkeypatch, caplog):
+    Imu_, Motor_, Low_, Wrap_, Named_, low = fixed_types()
+    real = dds_bytes._plan
+
+    def wrong(machine, *args):
+        plan = real(machine, *args)
+        return plan and plan._replace(build=lambda values: 'wrong')
+    monkeypatch.setattr(dds_bytes, '_plan', wrong)
+    wire = low(2).serialize()
+    expected = repr(Low_.deserialize(wire))
+    dds_bytes.fixed(Low_, env={}, version=lambda: '0.10.2')
+    with caplog.at_level(logging.WARNING, logger=dds_bytes.__name__):
+        assert repr(Low_.deserialize(wire)) == expected
+        assert repr(Low_.deserialize(wire)) == expected
+    assert [r.getMessage() for r in caplog.records] == ['DDS_FIXED mismatch type=Low_ fallback=library']

@@ -114,6 +114,7 @@ class Subscriptions(ObservationInputs):
                 '/tmp/cdds.LOG', escape(str(directory/'cdds.LOG')))
         from .. import dds_bytes
         dds_bytes.install()  # octet sequences as bytes before any sample arrives
+        dds_bytes.fixed(LowState_, SportModeState_)  # 500 Hz + ~300 Hz: one struct call per sample
         ChannelFactoryInitialize(0, self.dds_name)
         try:
             for topic, data_type, callback in (
