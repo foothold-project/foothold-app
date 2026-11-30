@@ -774,7 +774,7 @@ describe('서버 경유 카메라·라이다', () => {
       expect(media()).toBe(0);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }] }));
       expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
-      view(); ch('depth'); expect(media()).toBe(4);
+      view(); ch('depth'); expect(media()).toBe(5);   // 깊이 + depth_v2(W122 · 실기는 둘 다 받아 v2 먼저)
     } finally { LIST.length = 0; }
   });
 

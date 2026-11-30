@@ -16,7 +16,36 @@ export type Pose = { x: number; y: number; z: number; yaw: number };
 /** pose = frame 'odom' 판의 로봇 위치(그 밖은 null) */
 /** body = 시뮬 라이다 판: 머리는 frame lidar_link 지만 점은 이미 몸 좌표(agent mujoco_bridge/media.py scan · x 앞 y 왼쪽 z 0 · 지도 격자 고리).
  *  실기 L1 장착 회전(lidarmount inBase)을 씌우지 않는다(팀장 01:06 「시뮬 라이다 제대로 들어오는 거 맞아?」) */
-export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string; body?: boolean };
+export type DriveFeed = Feed & { range: [number, number] | null; pose: Pose | null; lidarStream?: string; body?: boolean;
+  /** v2 = depth_v2 판(이미 색칠된 그림 · 다시 칠하지 않음) · pts = 그 판의 거리 점(D435i · m) */ v2?: boolean; pts?: DepthPt[] };
+/** 실기 새 깊이 그림(W122 · mai 01:13 · 팀장 승인 · 시안 #s2): Depth Anything V2 Small · 약 10 장/초 · Spectral_r 색(서버 app-lx).
+ *  채널 · 메타 이름은 잠정 — app-lx 최종 이름이 오면 여기 한 곳만 바꾼다. 거리 숫자는 D435i(m) · 보정 전에는 그림 가운데 한 점만 */
+export const DEPTH_V2_CH = 'depth_v2' as const;
+export type DepthV2Ch = typeof DEPTH_V2_CH;
+/** depth_points: [{u, v, m}] 의 이름들 */
+export const DEPTH_V2_META = { points: 'depth_points', u: 'u', v: 'v', m: 'm' } as const;
+/** u · v 단위: 'frac' = 그림 크기에 대한 0..1(왼쪽 위 0,0 · 오른쪽 아래 1,1 · app-lx 01:21 확정) · 'px' = 받은 그림 픽셀 */
+export const DEPTH_V2_UV: 'frac' | 'px' = 'frac';
+export type DepthPt = { u: number; v: number; m: number };
+const PT_MAX = 64;
+/** 메타의 거리 점 — 모양이 틀린 점은 버린다(잠정 이름이라 판 전체를 거절하지 않음) */
+export function depthPts(meta: Record<string, unknown>): DepthPt[] {
+  const a = meta[DEPTH_V2_META.points], K = DEPTH_V2_META;
+  if (!Array.isArray(a)) return [];
+  const out: DepthPt[] = [];
+  for (const x of a.slice(0, PT_MAX)) {
+    const o = x as Record<string, unknown> | null, u = o?.[K.u], v = o?.[K.v], m = o?.[K.m];
+    if (typeof u !== 'number' || typeof v !== 'number' || typeof m !== 'number' || ![u, v, m].every(Number.isFinite) || !(m > 0) || u < 0 || v < 0) continue;
+    if (DEPTH_V2_UV === 'frac' && (u > 1 || v > 1)) continue;
+    out.push({ u, v, m });
+  }
+  return out;
+}
+/** 점의 그림 안 자리(0..1). 'px' 면 받은 그림 크기(w · h)로 나눔 · 그림 밖이면 null */
+export function depthPtAt(p: DepthPt, w: number, h: number): [number, number] | null {
+  const x = DEPTH_V2_UV === 'px' ? (w > 0 ? p.u / w : NaN) : p.u, y = DEPTH_V2_UV === 'px' ? (h > 0 ? p.v / h : NaN) : p.v;
+  return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? [x, y] : null;
+}
 type Raw = DriveFeed;
 /** 5 cm 칸(3D «상자» 한 변 — lidar3d.tsx) · 로봇보다 이만큼 높은 점(천장)은 위에서 본 그림(lidarmap.tsx)에서만 숨긴다 */
 export const CELL_M = 0.05, CEIL_M = 1.2;
@@ -56,7 +85,7 @@ const gateOf = (s: { connection?: string; devices?: readonly Device[] } | null |
   !s || s.connection !== 'ONLINE' ? 'wait' : bodyFault(s.devices) ? 'fault'
     : mac && (!s.devices?.length || s.devices.some((d) => d.key === 'go2-identity' && d.state === 'MISSING')) ? 'wait' : 'ok';
 export const driveMediaGate = (robot: string, state: Parameters<typeof gateOf>[0]) => gateOf(state, macBody(robot));
-export const driveMediaUrl = (robot: string, ch: DriveCh) =>
+export const driveMediaUrl = (robot: string, ch: DriveCh | DepthV2Ch) =>
   `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/v1/robots/${encodeURIComponent(robot)}/drive-media/${ch}`;
 
 /** 로봇·채널별 지금·지난 epoch 기록 — 칸을 숨겼다 열어도(on, 카메라·뎁스 칸은 내려갔다 다시 붙음) 이어간다: 다시 구독할 때 늦은 지난 epoch 판을 새 시작으로 받지 않게(RV-450 ② · RV-452).
@@ -73,7 +102,7 @@ export function driveMediaTiming(header: Record<string, unknown>, received = Dat
   const sent = timestamp(header.relay_sent_at);
   return { captureMs: elapsed(sent - timestamp(header.captured_at) - queueMs), deliveryMs: elapsed(received - sent), queueMs };
 }
-const EPS = new Map<string, { users: number; ch: Partial<Record<DriveCh, Eps>> }>();
+const EPS = new Map<string, { users: number; ch: Partial<Record<DriveCh | DepthV2Ch, Eps>> }>();
 const epsRobot = (robot: string) => { let r = EPS.get(robot); if (!r) EPS.set(robot, (r = { users: 0, ch: {} })); return r; };
 
 /** 이 칸이 떠 있는 동안(on) 그 채널을 받는다 — on=false 면 열지 않고, 꺼지면 닫고 비운다.
@@ -98,7 +127,7 @@ export const closedText = (code: number | undefined): string | null =>
  *  로봇 · 채널마다 그린 새 판의 받은 시각을 최근 RX_WINDOW_MS 만 둔다. 같은 판(epoch · 순번)을 두 칸의 소켓이 함께 받아도 한 번만 센다 */
 export const RX_WINDOW_MS = 5000;
 const RX = new Map<string, { t: number; k: string }[]>();
-export function noteRx(robot: string, ch: DriveCh, k: string, t = performance.now()) {
+export function noteRx(robot: string, ch: DriveCh | DepthV2Ch, k: string, t = performance.now()) {
   const key = `${robot}\n${ch}`, a = RX.get(key) ?? [];
   if (a.some((x) => x.k === k)) return;
   a.push({ t, k });
@@ -115,8 +144,8 @@ export function rxRate(robot: string, ch: DriveCh, at = performance.now()): numb
   return ((a.length - 1) * 1000) / span;
 }
 /** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음) · demo = 데모 로봇(같은 채널 규칙 · 빈칸 글만 DEMO_*). 닫힘 코드 규칙은 실기와 같음(closedText) */
-export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false, demo = false): DriveFeed {
-  const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch));
+export function useDriveFeed(robot: string, ch: DriveCh | DepthV2Ch, on = true, sim = false, demo = false): DriveFeed {
+  const simOff = sim && (!simMedia.on || !SIM_CH.includes(ch as DriveCh));
   const [feed, setFeed] = useState<Raw>(blank), hold = useRef((_g: Gate) => {});
   useEffect(() => {
     const r = epsRobot(robot);
@@ -180,6 +209,10 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false,
         if (!seen) { reportTiming(m); noteRx(robot, ch, `${m.epoch}:${top}`); }
         return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}` });
       }
+      if (m.t === 'media.video' && ch === DEPTH_V2_CH && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {   // 새 깊이(W122): 범위 · source 를 따지지 않음(이미 색칠됨)
+        if (!seen) { reportTiming(m); noteRx(robot, ch, `${m.epoch}:${top}`); }
+        return seen ? undefined : put({ state: 'live', why: '', at: performance.now(), seq: top, img: `data:image/jpeg;base64,${m.jpeg}`, v2: true, pts: depthPts(m) });
+      }
       const range = m.t === 'media.video' && ch === 'depth' ? depthRange(m) : null;
       if (range && m.mime === 'image/jpeg' && typeof m.jpeg === 'string' && m.jpeg) {
         if (!seen) { reportTiming(m); noteRx(robot, ch, `${m.epoch}:${top}`); }
@@ -211,6 +244,20 @@ export function useDriveFeed(robot: string, ch: DriveCh, on = true, sim = false,
 export function useFeedClock(on = true) {
   const [, tick] = useState(0);
   useEffect(() => { if (!on) return; const i = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(i); }, [on]);
+}
+
+/** 실기 깊이 칸(W122): depth_v2 와 예전 깊이를 함께 받아 v2 가 새것이면 v2, 아니면 예전 깊이(새것) · 둘 다 멈췄으면 더 최근 그림 · 그림이 없으면 예전 깊이의 글.
+ *  멈춤 판정은 예전 그대로(whyNot · STALE_MS 2 초 · 시계는 useFeedClock). 시뮬 · 데모는 v2 를 열지 않음(예전 그대로) */
+export function useDepthFeed(robot: string, on: boolean, sim = false, demo = false): DriveFeed {
+  const real = !sim && !demo, old = useDriveFeed(robot, 'depth', on, sim, demo), v2 = useDriveFeed(robot, DEPTH_V2_CH, on && real, sim, demo);
+  useFeedClock(on && real);
+  return real ? pickDepth(v2, old) : old;
+}
+export function pickDepth(v2: DriveFeed, old: DriveFeed, at = performance.now()): DriveFeed {
+  if (!hasPicture(v2)) return old;
+  if (whyNot(v2, at) === null) return v2;
+  if (hasPicture(old) && (whyNot(old, at) === null || old.at > v2.at)) return old;
+  return v2;
 }
 
 /** 지금 그림이 아닌 까닭 — 받는 중이고 새것이면 null */
