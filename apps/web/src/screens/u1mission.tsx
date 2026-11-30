@@ -1,14 +1,17 @@
 // 폰 임무 공용 부품(시안 u1_1 · u1_11 · u1_15 · app-lead 11-28 22:40 · 22:45): state.run 하나로 판정 · 칩 글 · 진행 막대 · 카드 이름 · 바탕 2D 지도 · 경로 · 다음 일. 단추 없음
 // (서버 로봇의 일시정지 · 이어 가기는 app-lx 총괄 take 계약 뒤 · 내 시뮬은 simdrive 의 sim.runControl 그대로).
-// 카드 이름 · 「오늘 n / m」 · 「예정 끝」 = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판. 남은 거리는 서버 값이 없어 그리지 않는다.
+// 카드 이름 · 「오늘 n / m」 · 「예정 끝」 = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판.
+// 할 일 말(시안 「게이지 읽기」 의 「읽기」 · 「밸브 4 곳」) = 지점의 임무(GET /missions/{id}) 첫 단계 종류(missionsu6edit kindOf · KINDS 와 같은 말 · 이동 · 모름이면 말 없음).
+// 남은 거리(W89 · 시안 「48 m 남음」 · 「48 m 전에」) = 받은 로봇 위치 → 남은 지점을 이은 곧은 거리(같은 판일 때만 · 서버 경로 거리 값이 없어 직선 합 · 못 재면 그리지 않음).
 // 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import type { Location, MapVersion, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
+import type { Location, MapVersion, Mission as Job, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
 import { api } from '../api';
 import { routeOf } from './u4/route';
 import { MissionSite3D, siteBoard } from './u1site3d';
 import type { Tone } from '../fake';
 import { MapImage } from '../mapframe';
+import { useLive } from '../rt';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 /** 끝나지 않은 실행이 있으면 임무 화면 */
@@ -30,7 +33,40 @@ const px = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, x: number, 
 };
 
 /** slot = 오늘 일정 칸(없으면 null · 일정 밖 실행은 실행 기록의 판 · 이름만 · n/of 0) */
-export type Mission = { n: number; of: number; slot: ScheduleSlot | null; name: string; wps: ScenarioWaypoint[]; mv: string | null };
+export type Mission = { n: number; of: number; slot: ScheduleSlot | null; name: string; wps: ScenarioWaypoint[]; mv: string | null; /** 지점의 임무(mission_id → 임무 · 못 받은 것은 없음) */ jobs?: Record<string, Job> };
+
+/** 지점들의 임무를 받는다(같은 id 는 한 번 · 못 받거나 꼴이 아니면 뺌) */
+async function jobsOf(wps: readonly ScenarioWaypoint[], signal: AbortSignal): Promise<Record<string, Job>> {
+  const ids = [...new Map(wps.filter((w) => w.mission_id).map((w) => [w.mission_id, w.mission_version] as const)).entries()];
+  const got = await Promise.allSettled(ids.map(([id, ver]) => api.plan('missions', id, ver ?? null, signal)));
+  const out: Record<string, Job> = {};
+  got.forEach((g, i) => { if (g.status === 'fulfilled' && g.value && Array.isArray((g.value as Job).steps)) out[ids[i][0]] = g.value as Job; });
+  return out;
+}
+/** 할 일 종류 말 = 임무 탭 할 일 차림(missionsu6edit KINDS)과 같은 말. 그 파일은 임무 탭 전체를 끌어와(돌아 부르기) 폰 조종 화면에서 부르지 않는다 */
+const JOB_WORD: Record<Job['steps'][number]['action'], string> = { PHOTO: '사진', WAIT: '기다리기', OPERATOR_CONFIRM: '사람 확인', SENSOR_LOG: '기록' };
+type JobKind = Job['steps'][number]['action'];
+/** 지점 하나의 할 일 종류(missionsu6edit kindOf 와 같은 규칙: 임무 첫 단계, 단계가 없고 wait_s 가 있으면 기다리기). 이동 · 모름(임무를 못 받음 · 모르는 action)은 null = 말 없음 */
+export const jobKind = (w: ScenarioWaypoint | undefined, jobs: Record<string, Job> | undefined): JobKind | null => {
+  const m = w && jobs?.[w.mission_id];
+  if (!w || !m) return null;
+  const a = m.steps[0]?.action;
+  if (!a) return w.wait_s ? 'WAIT' : null;
+  return a in JOB_WORD ? a : null;
+};
+const kindLabel = (k: JobKind) => JOB_WORD[k];
+/** 남은 거리 m(W89): 로봇 위치 → 지금 지점(next) · 그 뒤 남은 지점까지 이은 곧은 거리(left). 로봇이 지금 지점과 다른 판이거나 위치가 없으면 null.
+ *  남은 지점 가운데 다른 판(층)이 있으면 left 는 그 앞까지가 아니라 null(층 사이 거리를 모름) */
+export function leftOf(pose: Location | null | undefined, wps: readonly ScenarioWaypoint[], step: number): { next: number; left: number | null } | null {
+  const w = wps[step];
+  if (!w || !pose || pose.x == null || pose.y == null || pose.map_version_id !== w.map_version_id || !Number.isFinite(pose.x) || !Number.isFinite(pose.y)) return null;
+  const next = Math.hypot(w.x - pose.x, w.y - pose.y), rest = wps.slice(step);
+  if (rest.some((x) => x.map_version_id !== w.map_version_id)) return { next, left: null };
+  let left = next;
+  for (let i = 1; i < rest.length; i++) left += Math.hypot(rest[i].x - rest[i - 1].x, rest[i].y - rest[i - 1].y);
+  return { next, left };
+}
+const meters = (m: number) => `${Math.round(m)} m`;
 type Choose = (mine: ScheduleSlot[]) => number;
 
 /** 오늘 이 로봇 칸(배터리 교체 칸 빼고, 시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
@@ -44,11 +80,13 @@ function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: Abo
     api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
       const mine = d.slots.filter((x) => x.robot_id === robot && x.kind !== 'BATTERY_SWAP').sort((a, b) => a.start.localeCompare(b.start));
       const i = pick(mine), x = mine[i];
-      if (!x && orphan) return orphan(ac.signal).then((m) => { if (m && !ac.signal.aborted) setS(m); });
+      if (!x && orphan) return orphan(ac.signal).then(async (m) => { if (!m || ac.signal.aborted) return; setS(m); const jobs = await jobsOf(m.wps, ac.signal); if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
       if (!x?.scenario_id) return;
       return api.plan('scenarios', x.scenario_id, x.scenario_version, ac.signal).then((p) => {
-        const sc = p as Scenario;
-        if (!ac.signal.aborted) setS({ n: i + 1, of: mine.length, slot: x, name: sc.name, wps: sc.waypoints ?? [], mv: sc.map_version_ids?.[0] ?? sc.waypoints?.[0]?.map_version_id ?? null });
+        const sc = p as Scenario, wps = sc.waypoints ?? [], m: Mission = { n: i + 1, of: mine.length, slot: x, name: sc.name, wps, mv: sc.map_version_ids?.[0] ?? sc.waypoints?.[0]?.map_version_id ?? null };
+        if (ac.signal.aborted) return;
+        setS(m);   // 판 · 이름 먼저, 할 일 말은 임무를 받은 뒤
+        return jobsOf(wps, ac.signal).then((jobs) => { if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
       });
     }).catch(() => {});
     return () => ac.abort();
@@ -64,7 +102,7 @@ export const useMission = (robot: string, runId: string) => useSlot(robot, runId
     return { n: 0, of: 0, slot: null, name, wps: 'wps' in rt ? rt.wps : [], mv: h.map_version_id };
   }));
 
-function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: string; pz?: boolean; dots?: ReactNode }) {
+function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: ReactNode; pz?: boolean; dots?: ReactNode }) {
   return <div className="g dk u1-mission">
     <div className="row mh">
       <span className="row">{head && <span className="mn">{head}</span>}<b>{title}</b></span>
@@ -75,13 +113,18 @@ function Card({ head, title, right, total, done, line, pz, dots }: { head?: stri
   </div>;
 }
 
-/** 왼쪽 아래 임무 카드(시안 u1_1 · u1_11) */
-export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string }) {
-  const { done, total } = run.progress, at = Math.min(run.step + 1, total), wp = m?.wps[run.step]?.name || '', paused = run.status === 'PAUSED';
-  const line = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
+/** 시안 u1_11 카드 줄 앞 ⏸(13 px) */
+const PAUSE_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" style={{ width: '13px', height: '13px' }}><rect x="14" y="3" width="5" height="18" rx="1" /><rect x="5" y="3" width="5" height="18" rx="1" /></svg>;
+
+/** 왼쪽 아래 임무 카드(시안 u1_1 · u1_11): 아래 줄 = 「2 / 4  게이지 읽기 · 48 m 남음」 · 일시정지 「⏸ 게이지 48 m 전에 서 있음」.
+ *  할 일 말 · 거리는 자료가 있을 때만(지점 임무 · 같은 판 로봇 위치) */
+export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string; pose?: Location | null }) {
+  const { done, total } = run.progress, at = Math.min(run.step + 1, total), w = m?.wps[run.step], wp = w?.name || '', paused = run.status === 'PAUSED';
+  const k = jobKind(w, m?.jobs), what = [wp, k ? kindLabel(k) : ''].filter(Boolean).join(' '), far = m ? leftOf(pose, m.wps, run.step) : null;
+  const line: ReactNode = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
     : !total ? missionChip(run).text
-    : paused ? `${wp || `${at} / ${total} 지점`} 가기 전에 서 있음`
-    : `${at} / ${total}${wp ? ` ${wp}` : ''}`;
+    : paused ? <>{PAUSE_IC}{'\u00a0'}{`${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
+    : <>{`${at} / ${total}`}{what ? ` \u00a0${what}` : ''}{far?.left != null && <span className="mu"> · {meters(far.left)} 남음</span>}</>;
   return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={`예정 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 
@@ -91,9 +134,10 @@ export function MissionCard({ m, run, dots, hold }: { m: Mission | null; run: Ru
 export type MapSight = 'follow' | 'top' | '3d';
 /** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
 /** run = null(W80 · 내 로봇 첫 화면 · 임무 없음): 다음 일 판이면 그 경로 · 첫 지점 핀(시안 u1_1 「다음」 핀), 로봇이 선 판이면 지도 · 로봇만.
- *  name = 로봇 이름표(시안 u1_1 로봇 위 이름) · trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 「출입 금지」) */
-export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, name, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
-  /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void; name?: string; trail?: readonly { x: number; y: number }[] }) {
+ *  trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 빨간 빗금 칸) */
+export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
+  /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void;
+  /** 로봇 이름(받기만 · W89: 시안 u1_1 은 로봇 점 위 이름 글이 없어 그리지 않음 · 이름은 왼쪽 위 칩) */ name?: string; trail?: readonly { x: number; y: number }[] }) {
   const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false), [lost, setLost] = useState(false);
   useEffect(() => {
     setV(null); setBad3(false); setLost(false);
@@ -136,9 +180,9 @@ export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null
   // 3D 겹은 2D 뒤(같은 z · 늦게 = 위): 모형이 준비되면 2D 를 덮고, 못 그리면 2D 가 그대로 보인다
   return <><svg ref={el} className="u1-mmap" viewBox={box.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map>
     <MapImage id={v.id} width={v.width} height={v.height} />
-    {nogo.map((z, i) => { const q = z.polygon.map(([x, y]) => px(v, x, y)); const [lx, ly] = [Math.min(...q.map((c) => c[0])), Math.min(...q.map((c) => c[1]))];
-      return <g key={z.id || i} data-nogo={z.name}><polygon className="nogo" points={q.map((c) => c.join(',')).join(' ')} />
-        <text className="lbl nogo-t" x={lx + 8 / k} y={ly + 18 / k} style={{ fontSize: `${12 / k}px`, strokeWidth: `${3 / k}px` }}>출입 금지</text></g>; })}
+    {/* 출입 금지 = 시안 u1_1 빨간 빗금 칸만(글 없음 · W89: 칸 글이 다음 지점 이름표에 가려졌음) */}
+    {nogo.map((z, i) => { const q = z.polygon.map(([x, y]) => px(v, x, y));
+      return <g key={z.id || i} data-nogo={z.name}><polygon className="nogo" points={q.map((c) => c.join(',')).join(' ')} /></g>; })}
     {walk && <polyline className="walk" points={walk} data-walk-trail />}
     <polyline className="rt" points={pts(on)} />
     <polyline className="rt done" points={pts(on.filter(([, i]) => i <= step))} />
@@ -149,7 +193,6 @@ export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null
     {me && yaw != null && <path className="cone" d={`M${me[0]} ${me[1]}L${me[0] + 30 / k * Math.cos(yaw - 0.44)} ${me[1] + 30 / k * Math.sin(yaw - 0.44)}L${me[0] + 30 / k * Math.cos(yaw + 0.44)} ${me[1] + 30 / k * Math.sin(yaw + 0.44)}Z`} />}
     {me && <circle className="halo" cx={me[0]} cy={me[1]} r={23 / k} />}
     {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
-    {me && name && <text className="lbl me-t" x={me[0]} y={me[1] - 20 / k} textAnchor="middle" style={{ fontSize: `${12 / k}px`, strokeWidth: `${3 / k}px` }} data-me-name>{name}</text>}
   </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
 }
 
@@ -182,17 +225,32 @@ export function useNext(robot: string, on = true) {
   return useSlot(robot, on ? key : '', (mine) => mine.findIndex((x) => !x.run_id && Date.parse(x.start) > Date.now()));
 }
 
-/** 다음 일 카드(시안 u1_15). 「밸브 4 곳」 의 할 일 이름은 서버 값이 없어 「지점 n 곳」 */
+/** 다음 일 카드(시안 u1_15 「밸브 4 곳 · 약 25 분」): 지점들의 할 일 종류가 모두 같으면 그 말(「사진 4 곳」), 섞이거나 모르면 「지점 n 곳」 */
 export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
   if (!m?.slot) return null;
-  const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000);
-  return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={m.wps.length} done={0} line={`지점 ${m.wps.length} 곳 · 약 ${mins} 분`} dots={dots} />;
+  const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000), n = m.wps.length;
+  const ks = new Set(m.wps.map((w) => jobKind(w, m.jobs))), k = ks.size === 1 ? [...ks][0] : null;
+  return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={n} done={0}
+    line={<>{`${k ? kindLabel(k) : '지점'} ${n} 곳`}<span className="mu"> · 약 {mins} 분</span></>} dots={dots} />;
 }
 
-/** 왼쪽 아래 카드 자리(시안 u1_1 · u1_15): 지금 임무 ↔ 다음 일. 다음 칸이 있을 때만 넘기기 점(시안 .row 점 · 시안은 세 장, 앞 일 카드는 자료가 없어 두 장) */
+/** 지난 일 칸의 끝 말(일정 run_state) */
+const ENDED: Partial<Record<NonNullable<ScheduleSlot['run_state']>, string>> = { DONE: '끝남', FAILED: '실패', SKIPPED: '건너뜀', MISSED: '못 함' };
+/** 지난 일 카드(시안 u1_1 넘기기 점의 왼쪽 칸 · 카드 꼴은 시안에 없어 같은 카드 틀): 오늘 n / m · 이름 · 끝 시각 · 일정의 끝 말 */
+export function PrevCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
+  if (!m?.slot) return null;
+  return <Card head={`오늘 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.end)} 끝`} total={0} done={0} line={(m.slot.run_state && ENDED[m.slot.run_state]) || '지난 일'} dots={dots} />;
+}
+/** 지금 실행 칸 바로 앞 칸(오늘 이 로봇 · 시작 순) */
+const usePrev = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId) - 1);
+
+type Page = 'prev' | 'now' | 'next';
+const PAGE_NAME: Record<Page, string> = { prev: '지난 일', now: '지금 임무', next: '다음 일' };
+/** 왼쪽 아래 카드 자리(시안 u1_1 · u1_15): 지난 일 · 지금 임무 · 다음 일, 넘기기 점은 시안 순서(지난 · 지금 · 다음 · 지금이 가운데). 자료가 있는 칸만 점 */
 export function MissionCards({ robot, m, run, hold }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string }) {
-  const next = useNext(robot), [page, setPage] = useState(0), at = next ? page : 0;
-  const dots = next ? <span className="row dots" role="group" aria-label="카드 넘기기">{['지금 임무', '다음 일'].map((t, i) =>
-    <button key={t} type="button" aria-label={t} aria-pressed={at === i} className={at === i ? 'on' : undefined} onClick={() => setPage(i)} />)}</span> : undefined;
-  return at === 1 ? <NextCard m={next} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} />;
+  const next = useNext(robot), prev = usePrev(robot, run.run_id), pose = useLive(robot).state?.location ?? null, [page, setPage] = useState<Page>('now');
+  const pages = ([prev?.slot && 'prev', 'now', next?.slot && 'next'] as const).filter((x): x is Page => !!x), at = pages.includes(page) ? page : 'now';
+  const dots = pages.length > 1 ? <span className="row dots" role="group" aria-label="카드 넘기기">{pages.map((p) =>
+    <button key={p} type="button" aria-label={PAGE_NAME[p]} aria-pressed={at === p} className={at === p ? 'on' : undefined} onClick={() => setPage(p)} />)}</span> : undefined;
+  return at === 'next' ? <NextCard m={next} dots={dots} /> : at === 'prev' ? <PrevCard m={prev} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} pose={pose} />;
 }

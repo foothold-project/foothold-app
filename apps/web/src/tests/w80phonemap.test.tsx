@@ -108,8 +108,10 @@ describe('W80 지도 위 표지(시안 u1_1): 승인 판 · 로봇 이름표 · 
     const svg = $('svg.u1-mmap')!;
     expect(svg.querySelector('image')!.getAttribute('href')).toContain('mv-x');
     expect(svg.querySelector('circle.me')).not.toBeNull();
-    expect(svg.querySelector('[data-me-name]')!.textContent).toBe('Go2-7');
-    expect(svg.querySelector('[data-nogo] text')!.textContent).toBe('출입 금지');
+    // W89: 시안 u1_1 에 없는 로봇 점 위 이름 글 · 출입 금지 칸 안 글은 그리지 않음(칸 · 이름은 왼쪽 위 칩)
+    expect(svg.querySelector('[data-me-name]')).toBeNull();
+    expect(svg.querySelector('[data-nogo] text')).toBeNull();
+    expect(svg.textContent).not.toContain('Go2-7');
     expect(svg.querySelector('[data-nogo] polygon')).not.toBeNull();
     expect($('[data-u1-map-none]')).toBeNull();
     push('r7', LOC(6, 5)); push('r7', LOC(7, 5)); await flush();
