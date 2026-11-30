@@ -46,6 +46,9 @@ int main() {
     require(parses(R"({"seq":5,"token":"t","key":"START+UP","action":"StartPolicy","request_id":"s"})"), "app START (A7)");
     require(parses(R"({"seq":5,"token":"t","key":"START+RIGHT","action":"StartPolicy","request_id":"s"})", "key"),
             "StartPolicy only with START+UP");
+    require(parses(R"({"seq":5,"token":"t","key":"START+DOWN","action":"Ame2Policy","request_id":"s"})"), "app AME-2 (gait ame2)");
+    require(parses(R"({"seq":5,"token":"t","key":"START+UP","action":"Ame2Policy","request_id":"s"})", "key"),
+            "Ame2Policy only with START+DOWN");
     require(parses(R"({"seq":99999999999999999999,"token":"t","vx":0,"vy":0,"wz":0})", "malformed"), "seq overflow");
     // App STOP (11/28): {"seq", "stop": 1} holds zero, {"stop": 0} releases. Nothing else.
     {

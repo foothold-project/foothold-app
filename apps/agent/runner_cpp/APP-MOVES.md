@@ -60,6 +60,7 @@
 | Damp | L2+B | 바로 감쇠 (비상) |
 | FreeWalk · ClassicWalk | START+LEFT · START+RIGHT | 멈춘 뒤 1 초 지났을 때만 엎드려 순정 free walk · Classic 으로 넘김. 실행기만 받음 (아래 「정할 것」) |
 | StartPolicy | START+UP | 순정 (high) · 감쇠에서 START 정책 시작. 리모컨 위+Start 와 같은 start() 길과 관문. 앱 STOP 중이면 `IGNORED stopped` (A7 11/29). 앱 키로 시작한 START 는 policy 전에 앱 STOP 이 오면 끊는다: 넘겨받기 중이면 순정에 남고, 서는 중이면 앉아 순정으로 돌아감 (`APP_START_CANCELLED`). 같은 묶음에 STOP 과 풀기가 함께 와도 끊는다. 새 STOP (풀린 상태에서 오거나 더 큰 번호) 을 받은 주기의 다른 앱 키 (Damp 밖) 는 `IGNORED stopped` (쥔 STOP 의 되풀이는 해당 없음, 엎드리기 그대로) (그 앞에 쌓인 START 도 서지 않음). 서는 중 LowState 가 오래됐으면 (50 ms) 앉지 않고 감쇠한 뒤 순정으로 돌아감 (리모컨 서기와 같은 신선도 관문). 리모컨으로 시작한 START 는 끊지 않음. 새로 뜬 실행기는 잠긴 채라, 에이전트는 순정 중에도 조종권자의 잠금 풀기 때 풀기 묶음을 보낸다 |
+| Ame2Policy | START+DOWN | 리모컨 아래+Start 와 같은 길: 순정 · 감쇠에서 서서 AME-2 로, START 로 걷는 중이면 멈춘 뒤 AME-2 로 바꿈. 모델 · 자세 · 지도 장이 없으면 `IGNORED` 에 까닭 (`not_loaded` · `no_map_source` · `pose_stale` · `map_stale`). 앱 STOP 과의 관계는 StartPolicy 와 같음 (`IGNORED stopped`, policy 전 STOP 이면 끊음). 응답 `policy` 는 서고 난 뒤 `"ame2"` (12/01, gait.py `ame2`) |
 
 Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지 정한다 (리모컨과 같음).
 
@@ -112,4 +113,4 @@ START 정책과 순정 동작 재생 중 실행기는 CheckMode 를 약 1 초마
 - START 중 화면의 비상 정지를 속도 0 (지금) 으로 둘지, 엎드리기 (L2+A) 로 할지
 - 리모컨 우선 규칙 (지금: 리모컨이 중립이 아니면 앱 버림, 앱 Damp 만 예외)
 - AME-2 실행기도 같은 표시 파일 · 같은 묶음을 쓸지
-- 걷기 모드 (계약 #525 `gait`, 연결 프로그램 `go2_direct/gait.py`): START 중 `classic` 은 위 `ClassicWalk` 키 (START+RIGHT), `sport` 는 `FreeWalk` 키 (START+LEFT) 로 보낸다 (mai 11/30 23:45). 끝은 표시 파일이 사라진 뒤 순정 SportModeState 로 확인한다: classic 은 error_code 2010 · 서 있음, sport 는 error_code 100 · 서 있음, 20 초 안에 없으면 `GAIT_TIMEOUT`. 걸음 칩은 정책 중 실행기 응답의 `policy` 칸 이름 그대로 (`start` · `ame2`) 이고, 칸이 없거나 모르는 이름이면 모름 (null, 팀장 12/01 00:30). 모르는 이름은 그 칸만 버리고 응답의 나머지는 받는다. C++ 실행기는 START 정책 중에만 `"policy":"start"` 를 싣는다 (local/runner-policy-0105). AME-2 를 붙일 때 정책 중 응답에 `"policy":"ame2"` 를 넣는다. 실행기에 아직 없는 것: AME-2 (START+DOWN 은 지금 `ame2_unavailable`). 그때까지 연결 프로그램은 `GAIT_NOT_READY` 로 답한다
+- 걷기 모드 (계약 #525 `gait`, `go2_direct/gait.py`): START와 AME-2에서 순정 `classic`은 `ClassicWalk` (START+RIGHT), `sport`는 `FreeWalk` (START+LEFT)로 넘긴다. 표시 파일이 사라지고 순정 SportModeState가 서 있음과 error_code 2010 또는 100을 확인하면 완료한다. AME-2 진입 키는 `Ame2Policy` (START+DOWN)이며 모델, 신선한 자세와 지도가 필요하다. 정책 칩은 실행기 응답의 `policy` 값 `start` 또는 `ame2`로 정한다. 값이 없거나 모르는 값이면 칩은 모름 (null)이며 다른 응답 필드는 처리한다.
