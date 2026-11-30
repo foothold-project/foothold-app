@@ -39,8 +39,10 @@ def test_same_holder_reconnect_resumes_without_latch(drop):
         client._emit(session.disconnect())
     else:
         client._emit(session.transport_closed(1006, retry=True))
-    # 다시 붙는 동안은 0 으로 서 있다
-    assert sink.latched and session.core.latch and sink.pending == ZERO
+    # 다시 붙는 동안은 0 으로 서 있다. 소켓 끊김의 sink 하강은 sink 를 잠그지 않는다 (mai 12/01 03:51 C ·
+    # 세션 Core 안쪽 잠금은 그대로, 화면에는 알리지 않음)
+    assert session.core.latch and sink.pending == ZERO   # 손 뗌은 세션 Core 가 다시 붙은 뒤 요구한다 (아래)
+    assert sink.latched is (drop == 'transport_closed')   # 닫힘은 세션 이벤트 기록이 하강 전에 STOP 을 먼저 넣는다
     now.value += 1.
     client._emit(session.connect())
     frame('lease', lease_id='fake-lease', holder_type='USER')

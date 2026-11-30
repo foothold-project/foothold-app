@@ -244,16 +244,30 @@ class Go2Sink:
                                            and not self._operator_stop and not self._special_busy())
                     self._cancel_runner_gait()
                     # 세션이 연결된 채 잠기지 않고 조종권만 놓았으면 넘김이다 (팀장 규칙: 잠금은 사람 STOP 과 빼앗김만).
-                    # 사람 STOP · 빼앗김 (세션 잠금) · 실행기 걸음 끊기 (_operator_stop) · 링크 끊김은 지금처럼 잠금.
+                    # 사람 STOP · 빼앗김 (세션 잠금) · 실행기 걸음 끊기 (_operator_stop) 는 지금처럼 잠금.
                     handover = (not self.latched and session.connected and not session.link_lost
                                 and not session.reconnect_required and not session.core.latch
                                 and not session.operator_stop and not self._operator_stop)
-                    self._hold()
-                    self._handover_hold = handover
+                    # 링크 끊김 (mai 12/01 03:51 C): sink 는 잠그지 않고 0 으로 선다 (Move(0) 만 · 다음 움직임은 손 뗌 뒤).
+                    # 이미 잠겼거나 특수 동작 중 · 직후면 지금처럼 잠금. 승인 · Core 쪽 잠금은 setup Gate · Session 몫 그대로.
+                    soft = not self.latched and self._zero_only()
+                    if soft:
+                        self.pending = self._ramp_velocity = ZERO
+                        self._ramp_at = (self.now(),) * 3
+                        self.generation += 1   # 진행 중 Move 의 세대를 끊는다
+                        self._confirmed_generation = None
+                        self._neutral_required = True
+                        self._urgent = True
+                        self._source_received = None
+                        self.lock_evidence['watchdog_input'] = None
+                    else:
+                        self._hold()
+                        self._handover_hold = handover
                     self._release_until = self.now()+QUIET_STOP_MAX_S
                     self._release_sent.clear()
                     self._release_last.clear()
-                    self._stop_requested.set()
+                    if not soft:
+                        self._stop_requested.set()   # 비상 길 재시도는 잠금 길만 (그 길의 _hold 가 잠그므로)
                 logging.getLogger(__name__).warning('GO2_QUIET %s', '조용히 끝' if active else '조용히 시작')
             return session.operator_stop or (active and not self._remote_active())
 
@@ -1366,7 +1380,7 @@ class Go2Sink:
             # next watchdog tick so newly observed motion stops immediately.
             retry = self.latched and (retry or "emergency" in self._resting_lanes or
                                      standing_ready)
-            retry = retry or (self._app_control is False and self._release_until is not None
+            retry = retry or (self.latched and self._app_control is False and self._release_until is not None
                              and self.now()-self._release_last.get('emergency', float('-inf')) >= STOP_RETRY_S)
             expired = self._expired(self.now())
             if expired and self.actions.executing is not None:
@@ -1376,18 +1390,31 @@ class Go2Sink:
                 expired = False
             requested = self._stop_requested.is_set()
             self._stop_requested.clear()
+            # 링크 끊김의 안 잠근 서기 (mai 12/01 03:51 C): 비상 길도 Move(0) 를 내되 잠그지 않는다 (emergency_stop 은 잠근다)
+            soft_release = (not self.latched and not requested and not expired and self._app_control is False
+                            and self._release_until is not None
+                            and self.now()-self._release_last.get('emergency', float('-inf')) >= STOP_RETRY_S)
             if not requested and not expired and not retry:
                 self._tripped = False
-                return False
-            if not requested and self._tripped and not retry:
-                return False
-            self._tripped = expired
-            if expired:
-                self.cancel_posture('WATCHDOG')
-            if expired and not requested:
-                self._stall(emit)
-            else:
-                self._hold(preserve=True)
+                if not soft_release:
+                    return False
+            if not soft_release:
+                if not requested and self._tripped and not retry:
+                    return False
+                self._tripped = expired
+                if expired:
+                    self.cancel_posture('WATCHDOG')
+                if expired and not requested:
+                    self._stall(emit)
+                else:
+                    self._hold(preserve=True)
+        if soft_release:
+            if self._emergency.acquire(blocking=False):
+                try:
+                    self._release_output(self.emergency_client)
+                finally:
+                    self._emergency.release()
+            return True
         self.emergency_stop(retry=True)
         return True
 

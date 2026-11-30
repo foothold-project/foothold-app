@@ -64,6 +64,10 @@ STOP_CAUSES = {
 }
 
 
+# 연결 쪽 잠금 원인 (mai 12/01 03:51): 읽는 사람이 사람 STOP · 빼앗김 잠금으로 오해하지 않게 GO2_LOCK 줄에 표지
+LINK_CAUSES = frozenset({'link_lost', 'transport_closed', 'connection_changed'})
+
+
 def server_cause(frame):
     value = frame.get('cause')
     return value if isinstance(value, str) and value in SERVER_CAUSES else 'unknown'
@@ -103,6 +107,9 @@ class LockLog:
                         suffix = snapshot.suffix(stamp, cause)
                     except Exception:
                         pass  # Always emit the original lock record on a diagnostic fault.
+            if cause in LINK_CAUSES:
+                # 연결 쪽 원인은 사람 잠금이 아니다: 화면에 잠금으로 알리지 않고 같은 조종권자 재연결이면 스스로 이어 간다
+                suffix = ' internal=1 auto_resume=same_holder' + suffix
             logging.getLogger('foothold_agent.lock').warning(
                 'GO2_LOCK kind=%s cause=%s source=%s held_ms=%d%s', kind, cause, source, held_ms, suffix)
         except Exception:
