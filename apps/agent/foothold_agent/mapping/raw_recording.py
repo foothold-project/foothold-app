@@ -230,7 +230,7 @@ class RawRecorder:
         if not self.wanted(job) or not self.allowed():
             self.publish(job, 'STOPPED', 'observation_unavailable')
             return
-        if not self.services.receiving_ready():
+        if not getattr(self.services, 'raw_start_ready', self.services.receiving_ready)():
             self.publish(job, 'SKIPPED', 'services_not_owned')
             return
         process, path, size = None, None, 0
