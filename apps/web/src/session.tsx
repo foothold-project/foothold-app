@@ -132,7 +132,7 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     if (!id || !pw) { setBad(!id ? 'username' : 'password'); return setMsg('계정과 비밀번호를 입력하세요.'); }
     setBusy(true); setMsg(undefined); setBad(null); setChanged(false);
     try { await api.login(id, pw); await enter(); }
-    catch (err) { setBad((err as ApiFail).status === 401 ? 'both' : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login)
+    catch (err) { setBad((err as ApiFail).status === 401 ? (phone ? 'both' : 'password') : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login). PC 는 시안 u10_3 처럼 다시 칠 칸(비밀번호)만 빨간 테, 폰(u13 · 이 일 범위 밖)은 두 칸 그대로 · 글은 서버 말 그대로
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
   if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;

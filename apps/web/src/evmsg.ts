@@ -30,6 +30,10 @@ export const EN_MSG: Record<string, string> = {
   RUN_MOVING: 'Rejected the {robot} mission start/resume request: the stop was not confirmed.',
   RUN_ASSIGNMENT_INVALID: 'Rejected the {robot} mission start request: not an approved assignment.',
   RUN_PAUSE_REQUESTED: '{person} paused the {robot} mission.',
+  // 조종권이 임무 실행으로 돌아감(서버 local/leaserun-1130 e31a7b53 · 계약 MessageCode 가 받기 전에도). 까닭은 사건 data.reason
+  RUN_HANDBACK: '{person} handed the {robot} lease back to the run.',
+  RUN_HANDBACK_AUTO: 'The connection dropped, so the {robot} lease went back to the run.',
+  RUN_HANDBACK_PERIOD_END: 'The requested period ended, so the {robot} lease went back to the run.',
   RUN_STOPPED: 'Rejected the {robot} mission start request: STOP was pressed while checking the assignment.',
   GO2_GAIT: '{person} requested the {robot} gait change to {action}. Not a confirmed change.',
   GAIT_NOT_ALLOWED: 'Rejected the {robot} gait request: real-robot drive approval and lease could not be confirmed.',

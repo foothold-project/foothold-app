@@ -152,6 +152,6 @@ export function EmptyPane({ kind, title, why, act, control }: { kind: 'robots' |
     <h2>{title}</h2><p>{why}</p>
     {act && <a className="btnp" href={act.href}>{I(18, kind === 'robots' ? PLUS : DOG)}{act.label}</a>}</div>;
 }
-export const EmptyRobots = ({ control }: { control?: boolean }) => <EmptyPane control={control} kind="robots" title="등록된 로봇이 없습니다" why="폰에 뜬 QR 을 로봇 카메라에 보여 주세요" act={{ label: '로봇 연결', href: '#/fleet' }} />;
+export const EmptyRobots = ({ control }: { control?: boolean }) => <EmptyPane control={control} kind="robots" title="등록된 로봇이 없습니다" why="폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 연결하면 여기에 보입니다." act={{ label: '로봇 연결', href: '#/fleet' }} />;
 export const EmptyMap = () => <EmptyPane kind="map" title="아직 지도가 없습니다" why="로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다." act={{ label: '로봇 탭으로', href: '#/fleet' }} />;
-export const EmptyLog = () => <EmptyPane kind="log" title="아직 기록이 없습니다" why="임무나 알림이 생기면 여기에 쌓입니다" />;
+export const EmptyLog = () => <EmptyPane kind="log" title="아직 기록이 없습니다" why="임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다." />;

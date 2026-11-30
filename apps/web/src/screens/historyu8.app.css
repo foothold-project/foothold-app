@@ -18,7 +18,7 @@
 .u8 .cat b:empty{display:none}
 .u8 .cat[aria-disabled="true"] b{font-size:11.5px}
 .u8 .flt{overflow-y:auto}
-.u8 .flt .u8-history-scope{display:grid;grid-template-columns:1fr 1fr;gap:3px}
+.u8 .flt .u8-history-scope{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
 .u8 .flt button.tg{width:100%;margin-top:6px}
 .u8 .u8-retention{display:flex;align-items:center;gap:8px;margin:16px 8px 0;padding-top:14px;border-top:1px solid var(--line);color:var(--mu2);font-size:13px}
 
@@ -38,6 +38,11 @@
 .u8 .ev{cursor:pointer}
 .u8 .ev .t2{overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 .u8 .ev .t2 small{-webkit-line-clamp:1}
+/* 조종권이 임무로 돌아간 사건: 사람이 돌려줌(민트) · 자동(회색) 작은 꼬리표 */
+.u8 .ev .t2 .u8-hb{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;margin-left:8px;border-radius:6px;font-size:11.5px;font-weight:700;vertical-align:2px;color:#c3cad5;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14)}
+.u8 .ev .t2 .u8-hb.manual{color:var(--pr3);background:rgba(0,195,137,.12);border-color:rgba(0,195,137,.35)}
+.proto.light.u8 .ev .t2 .u8-hb{color:#3A413D;background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u8 .ev .t2 .u8-hb.manual{color:#0E7F63;background:rgba(24,160,126,.10);border-color:#18A07E}
 .u8 .th{background-color:rgba(255,255,255,.06)}
 .u8 .u8-msg{font-size:13.5px;font-weight:600;line-height:1.5;padding:12px 14px;color:#ff8a8b}
 .u8 .u8-msg.mu2{color:var(--mu2)}
@@ -56,7 +61,7 @@
 .u8 .eh>.lv,.u8 .eh>.st,.u8 .eh>.btns,.u8 .eh>.row{flex:none}
 .u8 .u8-ehmsg{position:absolute;left:388px;right:24px;top:140px;padding:0;font-size:12.5px}
 .u8 .vid.c{background:radial-gradient(520px 360px at 50% 62%,#1d2833,#0d1116 75%);border:1px solid var(--line)}
-.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.u8 .vid video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#000}   /* 시안 u8_2 · u8_5: 영상이 칸을 꽉 채움 */
 .u8 .u8-clip-download{right:18px;bottom:18px;text-decoration:none}
 .u8 .u8-vwhy{position:absolute;left:48px;right:48px;top:50%;transform:translateY(-50%);z-index:2;text-align:center;font-size:15px;font-weight:700;line-height:1.6;color:rgba(255,255,255,.75)}
 .u8 .u8-vwhy .btns{display:inline-flex;height:38px;padding:0 14px;margin-left:8px;font-size:13.5px;vertical-align:middle}
@@ -116,6 +121,8 @@
 .proto.light.u8 .tl .tr{background:#DCE0DE}
 .proto.light.u8 .tl .done{background:rgba(31,36,33,.35)}
 .proto.light.u8 .u8-said{color:#1F2421!important;background:rgba(24,160,126,.10)!important;box-shadow:inset 0 0 0 1px #18A07E!important}
+.proto.light.u8 .u8-mode{color:#1F2421!important;background:#FFFFFF!important;box-shadow:inset 0 0 0 1px #DCE0DE!important}
+.proto.light.u8 .u8-mode[data-mode-card="to"]{background:rgba(24,160,126,.10)!important;box-shadow:inset 0 0 0 1px #18A07E!important}
 .proto.light.u8 [data-keep] .row{color:#3A413D!important}
 .proto.light.u8 .u8-msg{color:#B8361F}
 .proto.light.u8 .u8-msg.mu2{color:#5E6662}

@@ -1,6 +1,7 @@
 // W3 기록·알림 화면(01 LG-01·02·04·05, 02 F-LG·F-COM-03, 03 §5.5, 05 §8 — S2 /events·/notifications).
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 화면은 서버가 준 목록·문장만 그리고 필터는 요청 매개변수로만 넘긴다.
 // 401·403·404·400 EXPORT_LIMIT·네트워크 실패, cursor 더 보기, 늦은 답 버림, 알림 읽음·모두 읽음, 어긋난 응답·실패에도 STOP 이 그대로인지 본다.
+import { enMessage } from '../evmsg';
 import { act } from 'react';
 import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
@@ -465,7 +466,7 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     expect($('[role="dialog"]')).toBeNull();
     expect($('[data-got]')!.textContent).toMatch(/^내려받음 · foothold-기록-\d{4}-\d{4}\.csv · \d+ B$/);
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:csv');   // 만든 URL 정리(R1)
-    expect($('[data-got-where]')!.textContent).toBe('브라우저 다운로드 폴더에 저장됨 · Ctrl+J');   // 「폴더 열기」 자리: 브라우저는 폴더를 못 열어 어디 있는지만(W26)
+    expect($('[data-got-where]')!.textContent).toBe('다운로드 폴더에 저장됨');   // 「폴더 열기」 자리: 브라우저는 폴더를 못 열어 어디 있는지만(W26)
     expect([...$('[data-hs-main] .tool')!.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('폴더 열기');
     await click(btn('닫기', $('[data-hs-main] .tool')!));
     expect($('[data-got-where]')).toBeNull();
@@ -544,13 +545,13 @@ describe('CSV 내보내기(u8_6 창 → u8_7 줄)', () => {
     await settle('over');
     const go = btn('내보내기', dlg())!;
     expect(go.disabled).toBe(true); expect(go.title).toBe('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.');
-    expect($('[data-export-count]', dlg())!.getAttribute('role')).toBe('alert');
-    expect($('[data-export-count]', dlg())!.textContent).toContain('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다. 기간을 줄이세요.');
+    expect($('[data-export-warn]', dlg())!.getAttribute('role')).toBe('alert');
+    expect($('[data-export-warn]', dlg())!.textContent).toContain('내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다. 기간을 줄이세요.');
     await click(go); expect(sent('GET', '/events/export.csv')).toHaveLength(0);   // 서버 400 으로 가지 않음
     await click($(`[data-export-fit="${day(1)}"]`, dlg()));
     await settle('done');
     expect(from.value).toBe(day(1)); expect(btn('내보내기', dlg())!.disabled).toBe(false);
-    for (const k of ['내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.', '기간을 줄이세요.', '내보낼 기록', '이 기간으로 줄이기', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+    for (const k of ['내보낼 기록이 10,000 건을 넘어 내보낼 수 없습니다.', '기간을 줄이세요.', '사건을 세는 중', 'CSV 로 내보내며 10,000 건까지 담습니다.', '이 기간으로 줄이기', '기본 7 일은 10,000 건을 넘어 기간 시작을 줄였습니다.']) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
   });
   it('400 EXPORT_LIMIT → 기간을 줄이라는 쉬운 안내, 파일 없음', async () => {
     serve(signedIn(KIM, withRows({ 'GET /events/export.csv': err(400, 'EXPORT_LIMIT', '기록이 10,000개를 넘습니다. 기간이나 필터를 좁혀 주세요.') })));
@@ -600,7 +601,8 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     expect(said(b)).toBe('Go2-A: 기타 사건');
     expect(card('사건').textContent).not.toMatch(/PHONE_LEASE_RELEASED|SOMETHING_NEW/);
     await click(a);
-    expect($('[data-code]')!.textContent).toBe('기록 코드 PHONE_LEASE_RELEASED');
+    expect($('[data-code]')).toBeNull();   // 내부 코드는 화면에 내지 않음(W99 · 시안 u8_4)
+    expect(box.textContent).not.toContain('PHONE_LEASE_RELEASED');
     expect($('[data-said]')!.textContent).toBe('Go2-A: 폰 조종권을 반납했습니다.');
   });
   it('u8_1(W6 1130): 데모 · 시뮬 로봇이 내는 임무 실행 사건 넷 = 뜻 있는 한국어 · 영어 문장(「기타 사건」 아님) · 코드는 자세히에 그대로', async () => {
@@ -614,7 +616,7 @@ describe('사건 문구 다듬기(10-22 QA R3·R4·R9·R10)', () => {
     const [a] = evs();
     expect(said(a)).toBe('K-05: 임무 지점의 작업 결과를 기록했습니다.');
     await click(a);
-    expect($('[data-code]')!.textContent).toBe('기록 코드 RUN_WAYPOINT_RECORDED');
+    expect(box.textContent).not.toContain('RUN_WAYPOINT_RECORDED');
   });
   it('시뮬 로봇 16진 id 는 «시뮬 로봇 N»(목록·문장 같은 번호), 사람이 붙인 이름은 그대로, 빈 이유는 «이유 없음»', async () => {
     serve(withSims({ 'GET /events': list([
@@ -885,6 +887,25 @@ describe('사진 사건(VQ-F1)', () => {
   });
 });
 
+// 조종권이 임무로 돌아감(RUN_HANDBACK · 서버 local/leaserun-1130): 문장은 서버 그대로 · 사람이 돌려줌(reason manual) / 자동 꼬리표 · 영어는 message_code 틀
+describe('조종권 되돌림 사건(RUN_HANDBACK)', () => {
+  const HB: [string, string, string, string, 'manual' | 'auto', string][] = [
+    ['manual', 'RUN_HANDBACK', '14:02 김총괄님이 Go2-A 조종권을 실행에 돌려주었습니다.', '김총괄님이 Go2-A 조종권을 실행에 돌려주었습니다.', 'manual', 'Kim handed the Go2-A lease back to the run.'],
+    ['disconnect', 'RUN_HANDBACK_AUTO', '14:02 연결이 끊겨 Go2-A 조종권이 실행으로 돌아갔습니다.', '연결이 끊겨 Go2-A 조종권이 실행으로 돌아갔습니다.', 'auto', 'The connection dropped, so the Go2-A lease went back to the run.'],
+    ['period_end', 'RUN_HANDBACK_PERIOD_END', '14:02 요청한 기간이 끝나 Go2-A 조종권이 실행으로 돌아갔습니다.', '요청한 기간이 끝나 Go2-A 조종권이 실행으로 돌아갔습니다.', 'auto', 'The requested period ended, so the Go2-A lease went back to the run.'],
+  ];
+  it.each(HB)('reason %s: 서버 문장 그대로 · 꼬리표 · 영어 틀', async (reason, mc, message, said, tag, english) => {
+    serve(signedIn(KIM, { 'GET /events': list([ev('h', { category: 'LEASE', code: 'RUN_HANDBACK', severity: 'INFO', message, message_code: mc, message_params: { person: 'Kim', robot: 'Go2-A' }, user_id: 'a1', data: { reason } } as Partial<Ev>)]) }));
+    await open('#/history');
+    const row = evs()[0];
+    expect(row.querySelector('.t2')!.textContent).toContain(said);
+    expect(row.querySelector('[data-handback]')!.getAttribute('data-handback')).toBe(tag);
+    expect(row.querySelector('[data-handback]')!.textContent).toBe(tag === 'manual' ? '사람이 돌려줌' : '자동');
+    expect(row.textContent).not.toMatch(/RUN_HANDBACK|period_end|disconnect|manual/);
+    expect(enMessage(mc, { person: 'Kim', robot: 'Go2-A' })).toBe(english);
+  });
+});
+
 // u8_4 사건 자세히(기록만 남은 사건): 시안의 칸 중 서버 /events 응답에 있는 것만(시각 둘 · 등급 · 묶음 · 로봇 · 사람 · 코드). 진행 순서 · 당시 모드는 서버에 값 없음
 describe('사건 자세히(u8_4)', () => {
   const AT = '2026-11-26T04:58:12Z', RAT = '2026-11-26T04:58:10Z';
@@ -903,11 +924,21 @@ describe('사건 자세히(u8_4)', () => {
     expect([...card('사건').querySelectorAll('.st')].map((s) => s.textContent)).toEqual(['Go2-A실제', `${new Date(RAT).toTimeString().slice(0, 8)}11월 26일`, '모드서버에 값 없음', '조종권묶음']);
     expect(card('사건').querySelector('.lv')!.textContent).toBe('정보');
     expect($('[data-missing="steps"]')!.textContent).toContain('진행 순서는 서버에 값 없음');
-    expect($('[data-code]')!.textContent).toBe('기록 코드 MODE_CHANGED');
+    expect(box.textContent).not.toContain('MODE_CHANGED');
+    expect($('[data-mode-card]')).toBeNull();   // 이전 · 새 모드 값이 없으면 문장 카드 하나
     expect($('[data-sev="2"]')!.getAttribute('aria-current')).toBe('true');
     await click($('#n-back'));
     expect($('[data-u8]')!.getAttribute('data-u8')).toBe('list');
     expect(rows()).toHaveLength(2);
+  });
+  it('모드 전환(data.from · data.to)이면 시안 두 모드 카드(이전 → 새) · 「무엇이 바뀌었나」 · 머리 칩 바뀐 모드 · 코드 없음', async () => {
+    serve(signedIn(KIM, { 'GET /events': list([ev('3', { category: 'RUN', code: 'GAIT_CHANGED', severity: 'INFO', data: { from: 'start', to: 'classic' } })]) }));
+    await open('#/history');
+    await click(evs()[0]);
+    expect([...box.querySelectorAll('[data-mode-card]')].map((x) => [x.getAttribute('data-mode-card'), x.textContent])).toEqual([['from', 'START Mode험지 기본'], ['to', 'Classic Mode평지 기본']]);
+    expect($('[data-info-pane] .ttl')!.textContent).toBe('무엇이 바뀌었나');
+    expect($('[data-mode]')!.textContent).toBe('Classic바뀐 모드');
+    expect(box.textContent).not.toContain('GAIT_CHANGED');
   });
   it('로봇 시각 없음 · 로봇 없음 · 이름 모르는 사람 · 로봇 보기 없음', async () => {
     two(); await open('#/history');
