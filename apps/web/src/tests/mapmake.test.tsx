@@ -16,7 +16,8 @@ import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL } from '../occmap';
 import { api } from '../api';
-import { FakeWS, state } from './fakeWs';
+import { FakeWS, lease, state } from './fakeWs';
+import u7css from '../screens/u7/u7.css?raw';
 import { FakeVox } from './fakeVox';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -139,7 +140,8 @@ describe('지도 만들기 — 보이는 조건', () => {
     expect(dlg().getAttribute('data-u7')).toBe('u7_6_scan');
     expect(dlg().querySelector('.head .ttl')!.textContent).toBe('새 지도 · 본동 2층');
     expect($('[data-chip="floor"]')).toBeNull();
-    expect(dlg().querySelector('[data-chip="robot"] select')).toBeTruthy();
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toContain('Go2-A');   // 담당 하나 = 고르기 없이 그 로봇(W70)
+    expect($('[data-scan-pick]')).toBeNull();
     expect(off(btn('스캔 시작', dlg()))).toBe(false);
     expect(posts()).toEqual([]);
   });
@@ -147,7 +149,7 @@ describe('지도 만들기 — 보이는 조건', () => {
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
     serve(signedIn(LEE, false, () => null)); await open(); await live(false); await openMake();
-    expect(dlg().querySelector('select')!.textContent).toContain('Go2-A (연결 안 됨)');
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toBe('Go2-A연결 안 됨');
     expect($('[data-offline]')!.textContent).toBe('로봇이 연결되어 있지 않습니다.');
     expect(off(btn('스캔 시작', dlg()))).toBe(true);
     expect(posts()).toEqual([]);
@@ -482,9 +484,8 @@ describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 
       [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'MAPPING_OWNER_ONLY', 'owner only') }));
     await open(); await openMake(); await flush();
     expect(box.textContent).toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
-    const sel = dlg().querySelector<HTMLSelectElement>('select[aria-label="지도 만드는 로봇"]')!;
-    expect(sel).not.toBeNull();
-    act(() => { sel.value = 'r-b'; sel.dispatchEvent(new Event('change', { bubbles: true })); }); await flush(); await wait(50); await flush();
+    await click(dlg().querySelector('[data-chip="robot"][role="button"]'));   // 머리줄 로봇 칩 = 고르기 다시(W70)
+    await click($('[data-scan-robot="r-b"]')); await wait(50); await flush();
     expect(box.textContent).not.toContain(postStop(MAKE_FAIL.MAPPING_OWNER_ONLY));
   });
   it(`500 이 이어지면 ${POST_BACKOFF_MS.join(' · ')} ms 뒤 세 번만 더 묻고 멈춤 · 글`, async () => {
@@ -602,45 +603,98 @@ describe('로봇으로 만든 지도 다시 열기(bundle voxels·grid)', () => 
   });
 });
 
-describe('지도 만들기 — 창 안에서 조종(11-13 RB-MAP-VIEW-WEB)', () => {
-  it('그리는 중 + 서버가 이 PC 조종을 허용한 내 로봇: 실시간 지도 아래 같은 조종 패널(STOP·조종 시작), 저장 중이 되면 사라진다 · 개발 용어 없음', async () => {
+describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 일(W70 · 팀장 11/30 13:15)', () => {
+  const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
+  /** 실시간 소켓이 lease.take 에 조종권 · unlock 에 풀림으로 답하게(로봇 탭 시험과 같은 가짜) */
+  const grant = () => { const w = FakeWS.last; w.auto = (m) => {
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    if (m.t === 'lease.take') { w.recv(lease('r-a', { id: LEE.id, name: LEE.display_name }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r-a', request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'unlock') w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never));
+  }; return w; };
+  const cmds = (w: FakeWS) => w.of('cmd').map((m) => (m.axes as number[]).join());
+
+  it('조종 허용된 내 로봇: 시작 전부터 영상 칸에 조이스틱 둘 · 조종 시작 · 정지 늘 보임 · 키(↑)와 손잡이가 같은 cmd 길 · 저장 중이 되면 조종 내려감', async () => {
     allowed = true;
     let now: MappingProgress | null = null;
-    serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; },
+    serve(signedIn(LEE, true, () => now, { 'GET /org/settings': { status: 200, body: ORG },
+      'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; },
       'POST /robots/r-a/slam/save': () => { now = prog('SAVING'); return { status: 202, body: now }; } }));
     await open(); await live(true); await openMake();
-    expect(dlg().textContent).toContain('오른쪽 조종 칸이나 리모컨으로 로봇을 천천히 걷게 하세요.');
-    expect($('[data-make-drive]')).toBeNull();   // 시작 전에는 조종 없음
+    const w = grant();
+    expect($('[data-make-drive]')).toBeTruthy();   // 시작 전에도 몰 수 있음(출발 자리로)
+    expect(dlg().querySelectorAll('[data-make-drive] [data-u4-stick]')).toHaveLength(2);
+    expect($('[data-scan-stop]')!.textContent).toBe('정지');
+    expect($('[data-scan-cam]')!.dataset.scanCam).toBe('rgb');
+    await click($('[data-scan-ch="lidar"]')); expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');
+    await click($('[data-scan-drive="take"]'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect($('[data-scan-drive="mine"]')!.textContent).toBe('조종 끝내기');
+    act(() => { w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never)); }); await wait(120);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
+    expect(cmds(w).some((x) => x.startsWith('1.5,'))).toBe(true);   // 로봇 탭과 같은 키 · 같은 cmd(앞 1.5 m/s 상한)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
+    expect(cmds(w)[cmds(w).length - 1]).toBe('0,0,0');
+    const pe = (type: string, p: object) => Object.assign(new MouseEvent(type, { bubbles: true, button: 0, ...p }), { pointerId: 7 });
+    const L = $('[data-make-drive] [data-u4-stick="L"]')!, before = cmds(w).length;
+    act(() => { L.dispatchEvent(pe('pointerdown', { clientX: 0, clientY: -60 })); }); await wait(120);
+    expect(cmds(w).slice(before).some((x) => x.startsWith('1.5,'))).toBe(true);   // 화면 손잡이 위로 = 같은 cmd 앞
+    act(() => { L.dispatchEvent(pe('pointerup', {})); }); await wait(120);
+    expect(cmds(w)[cmds(w).length - 1]).toBe('0,0,0');
+    const n0 = w.of('stop').length;
+    act(() => { $('[data-scan-stop]')!.dispatchEvent(pe('pointerdown', {})); }); await flush();
+    expect(w.of('stop').length).toBe(n0 + 1);   // 정지 = rt.stop 같은 길
     await click(btn('스캔 시작', dlg()));
-    const d = $('[data-make-drive] [data-server-drive]')!;
-    expect($('[data-slam-boxes]')!.dataset.slamBoxes).toBe('5');
-    expect(d.querySelector('[data-sd-stop="panel"]')).toBeTruthy();
-    expect(btn('조종 시작', d)).toBeTruthy();
-    expect(dlg().textContent).toContain('만드는 중 · 이 창의 조종 단추나 키보드로 로봇을 천천히 움직이세요.');
-    expect(dlg().textContent).not.toMatch(/SLAM|odom|deskew/i);
+    expect($('[data-make-drive]')).toBeTruthy();
     await click(btn('스캔 끝내기', dlg()));
     expect($('[data-saving]')).toBeTruthy();
     expect($('[data-make-drive]')).toBeNull();
+    expect(dlg().textContent).not.toMatch(/SLAM|odom|deskew|lease/i);
   });
 
-  it('서버가 허용하지 않은 로봇은 지금처럼 폰 조종 안내만 — 조종·STOP 패널 없음', async () => {
+  it('조종 허용 안 된 로봇: 조이스틱 · 조종 시작 없음, 정지는 보임(보기 정지)', async () => {
     serve(signedIn(LEE, true, () => prog('RUNNING')));
     await open(); await live(true); await openMake();
-    expect($('[data-progress="RUNNING"]')).toBeTruthy();
     expect($('[data-make-drive]')).toBeNull();
-    expect(dlg().querySelector('[data-sd-stop]')).toBeNull();
-    expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
+    expect($('[data-scan-drive]')).toBeNull();
+    expect($('[data-scan-stop]')).toBeTruthy();
+    expect(dlg().textContent).toContain('폰 조종 화면으로');
   });
 
-  it('담당이 아닌 운영자·총괄은 허용된 로봇이어도 창을 열 단추가 없어 조종이 붙지 않는다', async () => {
-    allowed = true;
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => prog('RUNNING')));
-      await open();
-      expect($('[data-make-open]')).toBeNull();
-      expect($('[data-make-drive]')).toBeNull();
-      act(() => root?.unmount()); root = null; box.remove();
-    }
+  it('로봇 고르기: 실기 여럿이면 화면 안 고르기 칸(연결 · 임무 없음 위 · 담당 · 연결 글) · 남의 로봇 = 막는 글 대신 담당 넘겨받기 · 조종권 요청', async () => {
+    const B = { ...robot(true), id: 'r-b', name: 'Go2-B', current_run: { id: 'run1', status: 'MOVING', scenario_name: '순찰', progress: { done: 1, total: 3 }, assignment_id: null, scenario_version_id: null } };
+    const C = { ...robot(true), id: 'r-c', name: 'Go2-C', owner: { id: PARK.id, display_name: PARK.display_name } };
+    const D = { ...robot(false), id: 'r-d', name: 'Go2-D' };
+    serve(signedIn(LEE, true, () => null, { 'GET /robots': { status: 200, body: { items: [D, B, robot(true), C], next_cursor: null } },
+      'GET /robots/r-b/slam': { status: 200, body: null }, 'GET /robots/r-c/slam': { status: 200, body: null }, 'GET /robots/r-d/slam': { status: 200, body: null } }));
+    await open(); await live(true);
+    act(() => { FakeWS.last.recv(state('r-b', { connection: 'ONLINE' })); }); await flush();   // 연결은 실시간 상태로(내 로봇만 구독)
+    await openMake();
+    const rows = [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
+    // 연결 · 비어 있음 → 연결 · 임무 중 → 연결 안 됨(같은 칸이면 내 담당 먼저). 남의 로봇 r-c 는 이 화면 목록에서 연결 안 됨으로 옴
+    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-d', 'r-c']);
+    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '연결 안 됨', '연결 안 됨']);
+    expect(rows[0].textContent).toContain('내 담당'); expect(rows[3].textContent).toContain('박운영 담당');
+    expect(off(btn('스캔 시작', dlg()))).toBe(true);   // 고르기 전엔 시작 안 됨
+    const { rt } = await import('../rt');
+    const ask = vi.spyOn(rt, 'askDuration').mockImplementation(() => {}), req = vi.spyOn(rt, 'request').mockImplementation(() => {});
+    await click(rows[3]);
+    const n = $('[data-scan-next]')!;
+    expect(n.textContent).toContain('Go2-C');
+    await click(n.querySelector('[data-scan-act="own"]')); expect(req).toHaveBeenCalledWith('r-c', 'PERMANENT');
+    await click(n.querySelector('[data-scan-act="lease"]')); expect(ask).toHaveBeenCalledWith('r-c');
+    expect(off(btn('스캔 시작', dlg()))).toBe(true);
+    await click($('[data-scan-repick]')); await click($('[data-scan-pick] [data-scan-robot="r-a"]'));
+    expect($('[data-scan-next]')).toBeNull();
+    expect(off(btn('스캔 시작', dlg()))).toBe(false);
+    expect(posts()).toEqual([]);
+  });
+
+  it('CSS: 고르기 · 다음 일 칸은 지도 칸 가운데 · 조이스틱은 조종권 전 흐림 · 정지는 오른쪽 줄 맨 아래(margin-top auto)', () => {
+    const css = u7css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.u7 .u7-scanpick{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:520px');
+    expect(css).toContain('.u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}');
+    expect(css).toContain('.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}');
+    expect(css).toContain('.u7 .rcol .stop{cursor:pointer;border-radius:18px}');
   });
 });
 
@@ -658,8 +712,8 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect(dlg().dataset.u7).toBe('u7_6_scan');
     expect($('[data-chip="lio"]')!.textContent).toBe('위치 잡힘Point-LIO');
     expect($('[data-scan-walk="time"]')!.textContent).toBe('걸은 시간06:42분 : 초');
-    expect($('[data-scan-walk="points"]')!.textContent).toContain('확인 안 됨');   // point_count 없음
-    expect($('[data-chip="mode"]')!.textContent).toContain('확인 안 됨');
+    expect($('[data-scan-walk="points"]')).toBeNull();   // point_count 없음 = 칸째 뺌(W70)
+    expect($('[data-chip="mode"]')).toBeNull();   // 모드 보고 없음 = 칩 뺌
     again();
     await shown(prog('RUNNING', src({ fresh: false, position_valid: false, reason_code: 'POSITION_JUMP' })));
     expect(dlg().dataset.u7).toBe('u7_7_lost');

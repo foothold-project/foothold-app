@@ -24,8 +24,9 @@ export const scanRobotTags = (u: User, r: Robot) => [r.owner === u.id ? '내 담
  *  총괄 = 로봇 탭에서 담당 정하기, 로봇 없음 = 로봇 연결. 막는 글로 끝내지 않는다(팀장 11/30 13:15) */
 export type ScanAct = { k: 'own' | 'lease' | 'assign' | 'add'; label: string; go?: () => void; href?: string };
 export function scanNext(u: User, r: Robot | null): { why: string; acts: ScanAct[] } {
-  if (!r) return { why: '스캔할 실기 로봇이 없습니다', acts: [{ k: 'add', label: '로봇 연결', href: '#/fleet' }] };
-  if (u.role === 'ORG_ADMIN') return { why: '스캔은 담당 운영자가 합니다', acts: [{ k: 'assign', label: '담당 정하기', href: '#/fleet' }] };
+  // #/drive = 폰 로봇 연결 화면 · PC 는 로봇 탭(tabFromHash)
+  if (!r) return { why: '스캔할 실기 로봇이 없습니다', acts: [{ k: 'add', label: '로봇 연결', href: '#/drive' }] };
+  if (u.role === 'ORG_ADMIN') return { why: '스캔은 담당 운영자가 합니다', acts: [{ k: 'assign', label: '담당 정하기', href: '#/drive' }] };
   return { why: '스캔은 담당만 합니다', acts: [{ k: 'own', label: '담당 넘겨받기', go: () => rt.request(r.id, 'PERMANENT') }, { k: 'lease', label: '조종권 요청', go: () => rt.askDuration(r.id) }] };
 }
 /** 보낸 요청 한 줄(서버 lease 프레임 그대로) */
@@ -61,7 +62,7 @@ export function ScanNextDlg({ user, robot, pick, close }: { user: User; robot: R
 export function ScanStart({ user, robots, label, start, look }: { user: User; robots: Robot[]; label: string; start: () => void;
   look?: { cls: string; style?: CSSProperties; icon?: ReactNode; noCls: string } }) {
   // 권한이 없어도 단추(스캔 칸이 다음 일 단추를 보임 · 막는 글로 끝내지 않음). 실기가 하나도 없을 때만 까닭 한 줄
-  return robots.some((r) => !r.sim) || makers(user, robots).length ? <button type="button" className={look?.cls ?? 'btn'} style={look?.style} onClick={start} data-scan-start>{look?.icon}{label}</button>
+  return !robots.length || robots.some((r) => !r.sim) || makers(user, robots).length ? <button type="button" className={look?.cls ?? 'btn'} style={look?.style} onClick={start} data-scan-start>{look?.icon}{label}</button>
     : <p className={look?.noCls ?? 'lbl'} data-scan-no>{SCAN_NO}</p>;
 }
 
