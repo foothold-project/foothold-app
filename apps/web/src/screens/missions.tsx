@@ -28,7 +28,7 @@ type AnyPlan = Mission | Scenario;
 type AnyWrite = MissionWrite | ScenarioWrite;
 const WHAT: Record<Plan, string> = { missions: '임무', scenarios: '시나리오' };
 export const ACT: Record<MissionStep['action'], string> = { PHOTO: '사진 찍기', WAIT: '대기', OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록' };   // 카탈로그를 못 받았을 때 이름
-const VALUE: Record<string, string> = { rgb: '카메라', depth: '뎁스 카메라', lidar: '라이다', battery: '배터리' };
+const VALUE: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리' };
 export const FINISH = { STAY: '마지막 지점에서 대기', RETURN_TO_START: '시작 지점으로 복귀', GO_TO: '지정 지점으로 이동' } as const;
 /** 장치 종류 이름(서버 이유 문구의 CAMERA_RGB 같은 말도 바꿈 — U5) */
 const devName = (k: string) => DEVICE[k as keyof typeof DEVICE] ?? k;
@@ -607,12 +607,12 @@ const TAP = 8;   // 화면 px — MapFrame SLOP 과 같다. 찍힌 지점을 누
 const pane = { open: true, robot: '' };
 /** 지점 할 일(11-04): 이동·사진 찍기·대기 셋. 이동 = 단계 없는 임무(멈추지 않고 지나감). 깊이 사진은 저장 형식이 없어 내지 않는다 */
 const quickSteps = (k: string, seconds = 30): MissionStep[] => (k === 'MOVE' ? [] : k === 'PHOTO' ? [{ action: 'PHOTO', params: { camera: 'rgb' } }] : [{ action: 'WAIT', params: { seconds } }]);
-const quickName = (s?: MissionStep) => (!s ? '이동' : s.action === 'PHOTO' ? '사진 찍기(RGB)' : `대기 ${s.params?.seconds}초`);
+const quickName = (s?: MissionStep) => (!s ? '이동' : s.action === 'PHOTO' ? '사진 찍기' : `대기 ${s.params?.seconds}초`);
 const isMove = (m: Mission) => !m.steps.length;
 /** 임무가 셋 중 무엇인지. 그 밖(여러 단계·보관됨·내용 모르는 옛 판) = OTHER */
 const kindOf = (m?: Mission) => (!m || m.archived_at ? 'OTHER' : isMove(m) ? 'MOVE' : m.steps.length === 1 && m.steps[0].action === 'PHOTO' && m.steps[0].params?.camera === 'rgb' ? 'PHOTO' : waitOf(m) ? 'WAIT' : 'OTHER');
 /** 임무가 하는 일 짧게(지점 카드): «이동», «사진», «대기 30초» */
-const doText = (m: Mission) => (isMove(m) ? '이동 · 멈추지 않고 지나감' : '') + m.steps.map((s) => (s.action === 'PHOTO' ? (s.params?.camera === 'depth' ? '뎁스 사진' : '사진') : s.action === 'WAIT' ? `대기 ${s.params?.seconds}초` : ACT[s.action] ?? s.action)).join(' → ');
+const doText = (m: Mission) => (isMove(m) ? '이동 · 멈추지 않고 지나감' : '') + m.steps.map((s) => (s.action === 'PHOTO' ? (s.params?.camera === 'depth' ? '깊이 사진' : '사진') : s.action === 'WAIT' ? `대기 ${s.params?.seconds}초` : ACT[s.action] ?? s.action)).join(' → ');
 /** 한 단계 대기 임무면 그 초 */
 const waitOf = (m?: Mission) => (m && m.steps.length === 1 && m.steps[0].action === 'WAIT' && int(m.steps[0].params?.seconds) ? m.steps[0].params!.seconds as number : null);
 /** 대기 초 바꾸기 — «적용»을 눌러야 그 초의 임무를 찾거나 만든다(글자마다 임무를 만들지 않게) */

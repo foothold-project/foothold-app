@@ -1,11 +1,15 @@
 import { beforeAll, beforeEach, vi } from 'vitest';
 import { preloadLater } from '../later';
+import { PHONE_HOME } from '../menu';
 import { FakeWS } from './fakeWs';
 
 // 시험마다 새 가짜 WebSocket(unstubAllGlobals 뒤에도 다시 끼운다)
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
 // 시험마다 새 탭(탭 저장소 · 앉기 기억 REST_KEY 가 앞 시험에서 넘어오지 않게)
 beforeEach(() => { try { sessionStorage.clear(); } catch { /* */ } });
+
+// 폰 첫 화면(W78 · 내 로봇 화면으로 바로)은 끈 채로: 옛 시험은 로봇 연결 목록에서 시작한다. 첫 화면 시험이 켠다
+beforeEach(() => { PHONE_HOME.on = false; });
 
 // SCEN-NODE-PREVIEW: React Flow(시나리오 노드 보기)가 쓰는 브라우저 기능 — jsdom 에 없을 때만 최소 대역
 const g = globalThis as Record<string, unknown>;

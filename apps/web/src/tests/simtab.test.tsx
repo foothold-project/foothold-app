@@ -135,13 +135,13 @@ describe('PC «시뮬» 탭', () => {
     expect($('[data-sim-view]')).toBeTruthy();
     expect($('[data-sim-state]')!.textContent).toBe('실행 중');
     expect($('[data-sim-view] .lv-chip')!.textContent).toContain('시뮬');
-    expect($('[aria-label="RGB 영상"]')!.textContent).toBe('영상 기다리는 중');
+    expect($('[aria-label="카메라 영상"]')!.textContent).toBe('영상 기다리는 중');
     await recv(a, phoneState());
     expect($('[data-sim-pos]')!.textContent).toBe('x 2.50 m · y -1.25 m');
     act(() => cam().open()); await flush();
     expect(cam().sent[0]).toMatchObject({ t: 'camera.hello', robot: S1, token: 'cam-1' });
     await recv(cam(), { t: 'camera.frame', seq: 1, mime: 'image/jpeg', width: 2, height: 2, jpeg: 'AAAA' });
-    expect(box.querySelector<HTMLImageElement>('img[alt="RGB 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
+    expect(box.querySelector<HTMLImageElement>('img[alt="카메라 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
     // 조이스틱 없음(PC 는 키보드 — ④), 조종 시작을 누르기 전에는 에이전트로 조종권·명령을 보내지 않음
     expect(box.querySelector('[aria-label$="조이스틱"]')).toBeNull();
     expect(btn('조종')).toBeTruthy();
@@ -182,7 +182,7 @@ describe('PC «시뮬» 탭', () => {
     expect($('[aria-label="외부 카메라 영상"]')!.textContent).toBe('외부 카메라 연결 전 · 시뮬 외부 카메라 소스가 아직 연결되지 않았습니다');   // 팀장 11/30 13:02 영어 원문 안 내보냄(옛 기대: 끝에 « (External camera source is not connected)»)
     const bind = { version: 'media/1', robot: S1, epoch: 2, episode_id: S2 };
     await recv(socks[0], { t: 'media.video', ...bind, channel: 'rgb', source: 'gazebo_rgb', seq: 1, captured_at: '', frame: 'camera', mime: 'image/jpeg', width: 2, height: 2, jpeg: 'AAAA' });
-    expect(box.querySelector<HTMLImageElement>('img[alt="RGB 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
+    expect(box.querySelector<HTMLImageElement>('img[alt="카메라 영상"]')!.src).toBe('data:image/jpeg;base64,AAAA');
     await recv(socks[1], { t: 'media.points', ...bind, channel: 'lidar', source: 'l1', seq: 1, captured_at: '', frame: 'lidar_link', map_version_id: null, pose: null, count: 1, truncated: false, encoding: 'xyz_f32le', byte_length: 12 });
     act(() => (socks[1].onmessage as (e: { data: unknown }) => void)({ data: new Float32Array([1, 2, 0]).buffer })); await flush();
     expect($('[data-cloud]')!.getAttribute('data-cloud')).toBe('1');
