@@ -89,7 +89,7 @@ describe('W83 ① → W88 보기 줄 대신 오른쪽 「지도로」(가로 폰
     const off = syncLang(box);
     try {
       act(() => setLang('en')); await flush();
-      expect(HANGUL.test(tog()!)).toBe(false);
+      expect(tog()).toBe('Map');   // 92 px 칸 한 줄(사전 「Back to map」 은 두 줄로 넘침 · W89 16:48)
       act(() => setLang('ko')); await flush();
       expect(tog()).toBe('지도로');
     } finally { act(() => setLang('ko')); off(); }

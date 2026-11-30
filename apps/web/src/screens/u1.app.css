@@ -331,15 +331,15 @@
 .u1d .g.dk.u1-vcol .btn{color:#fff!important}.u1d .g.dk.u1-vcol .btn[aria-pressed="true"]{background:rgba(255,255,255,.9)!important;color:#1f2421!important}   /* 어둠 유리 고르개(조정 15:32): 고른 칸은 밝게 뒤집음 */
 /* ── W88(lead 16:10 · 시안 = 앱): 폰 조종 틀을 시안 u1_2 ~ u1_14 값으로 ── */
 /* 위 줄 띠(시안 .ban · .al top 12): 칩(오른끝 ~270)과 종(오른 118 + 44) 사이 가운데. 정지 결과 띠 칸(App)도 이 줄 맨 위 · 여러 개면 아래로 쌓음 */
-.u1d .u1-topban{position:absolute;left:280px;right:172px;top:12px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:2;pointer-events:none}
+.u1d .u1-topban{position:absolute;left:12px;right:12px;top:12px;display:flex;flex-direction:column;align-items:center;gap:6px;z-index:2;pointer-events:none}
 .u1d .u1-topban .ban{position:relative;left:auto;transform:none;top:auto;max-width:100%}
 .u1d .u1-topban .ban .ic{flex:none}
 .u1d .u1-topban .al{top:auto}
 /* 정지 결과 띠를 위 줄 안에(제 자리 absolute 를 풀어 줄에 쌓음) · 시안 u1_7 「명령이 닿지 않았습니다 · 2 초 지남」 은 빨간 알약 */
 .fh.phone:has(.fh-head[data-u1]) .u1-topban .fh-band{position:static;left:auto;right:auto;top:auto;transform:none;width:max-content;max-width:100%;min-width:0;box-sizing:border-box}
-.fh.phone:has(.fh-head[data-u1]) .u1-topban .fh-band:has(>[data-stop-wait]:only-child){height:40px;padding:0 16px 0 12px;justify-content:center;border-radius:999px;background:linear-gradient(180deg,rgba(214,47,51,.88),rgba(176,32,36,.80));border:1px solid rgba(255,255,255,.30);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.25)}
-.u1d .u1-topban [data-stop-wait]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
-.u1d .u1-topban [data-stop-wait] small{font-size:11.5px;font-weight:600;opacity:.8}
+.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-wait]:only-child){top:12px;box-sizing:border-box;max-width:380px;flex-direction:row;align-items:center;height:40px;padding:0 16px 0 12px;justify-content:center;border-radius:999px;background:linear-gradient(180deg,rgba(214,47,51,.88),rgba(176,32,36,.80));border:1px solid rgba(255,255,255,.30);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.25)}
+.fh.phone:has(.fh-head[data-u1]) [data-stop-wait]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
+.fh.phone:has(.fh-head[data-u1]) [data-stop-wait] small{font-size:11.5px;font-weight:600;opacity:.8}
 /* 시안 u1_3 · u1_5: 정지 자리를 Damping · 다시 시작이 대신하는 동안 화면 정지 단추 숨김(Space 정지는 그대로) · u1_8 서버 끊김 = 흐린 회색(시안 .off) */
 .fh-head[data-u1] .fh-stop[data-swap]{visibility:hidden}
 .fh-head[data-u1] .fh-stop[data-dim]{opacity:.32;filter:grayscale(1)}
@@ -358,3 +358,9 @@
 .u1d .u1-bars i{display:block;width:3px;border-radius:2px;background:#fff}
 /* 칩 펼침 줄 아이콘(시안 u1_10) */
 .u1d .pane .r>.ic{flex:none;color:var(--mu)}
+/* W88 상태 줄 세 칸(Wi-Fi · 구름 · ⋯) 간격 = 시안 u1_2 .row(92 폭 · 안쪽 6) 의 같은 간격 26: 칸 폭을 26 · 26 · 28 로 고정(⋯ 누름 칸이 36 이라 앞 둘이 붙던 것) */
+.fh-head[data-u1] .u1-top>:is(.u1-link,.fh-dot){flex:0 0 26px;justify-content:center}
+.fh-head[data-u1] .u1-top .fh-dot{display:flex}
+.fh-head[data-u1] .u1-top .fh-more summary{min-width:28px}
+/* W88 오른쪽 줄 92 px: 모드 설명 글이 길면(영어) 한 줄 줄임표 · 칸을 넘지 않음 */
+.u1d .u1-col .u1-mode [data-control]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
