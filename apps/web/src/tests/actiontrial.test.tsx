@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText, simPoseNote, SIM_ACTIONS } from '../screens/actiontrial';
+import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText, SIM_ACTIONS } from '../screens/actiontrial';
 import { ROBOTS } from './fixtures';
 import { state } from './fakeWs';
 
@@ -136,22 +136,16 @@ it.each([['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo
   click([...box.querySelectorAll('button')].find((b) => b.textContent === '위험을 확인했고 실행')!);
   expect(mock.action.mock.calls.map((c) => c.slice(0, 4))).toEqual([['r7', 'Damp', {}, true]]);
 });
-it.each([['실기', {}, false], ['시뮬', { sim: true }, true], ['데모', { sim: true, demo: true }, true]] as const)('W81 %s: 하트 접수 뒤 「앉은 자세」 한 줄 = %s', (_k, p, shown) => {
+it.each([['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]] as const)('W81 %s: 하트 접수 뒤 「앉은 자세」 한 줄 없음(app-lx 22:10 실기 기록 재생)', (_k, p) => {
   mock.action.mockImplementation((_id, _a, _p, _c, done: (why: string | null, id?: string) => void) => done(null, 'q1'));
   act(() => root.render(<ActionTrial robot={{ ...ROBOTS[1], ...p }} allowed />));
   click(button('Heart'));
-  expect(box.querySelector('[data-sim-pose]')?.textContent ?? null).toBe(shown ? '시뮬에서는 앉은 자세로 보여 줍니다' : null);
-  act(() => { vi.advanceTimersByTime(4100); });
-  expect(box.querySelector('[data-sim-pose]')).toBeNull();
+  expect(box.querySelector('[data-sim-pose]')).toBeNull(); expect(box.textContent).not.toContain('앉은 자세로 보여');
 });
 it('W81 시뮬 · 허용 없음 = 실기 글 대신 시뮬 글', () => {
   act(() => root.render(<ActionTrial robot={{ ...ROBOTS[1], sim: true }} allowed={false} />));
   expect(box.textContent).toContain('이 시뮬 로봇을 조종할 권한이 없습니다.');
   expect(box.textContent).not.toContain('실기 조종을 허용하지');
-});
-it('W81 simPoseNote: 하트 · 인사만 · 실기 없음', () => {
-  for (const k of ['sim', 'demo'] as const) { expect(simPoseNote('Heart', k)).toBe('시뮬에서는 앉은 자세로 보여 줍니다'); expect(simPoseNote('Greet', k)).toBe('시뮬에서는 앉은 자세로 보여 줍니다'); expect(simPoseNote('Sit', k)).toBe(''); }
-  expect(simPoseNote('Heart', 'real')).toBe(''); expect(simPoseNote('Greet', 'real')).toBe('');
 });
 it('W81 시뮬 · 데모: 서버 허용 아홉 밖은 회색 · 누르면 까닭만 · 실기는 그대로', () => {
   expect([...SIM_ACTIONS].sort()).toEqual(['Damp', 'Greet', 'Heart', 'Hello', 'RiseSit', 'Sit', 'StandDown', 'StandUp', 'Stretch']);

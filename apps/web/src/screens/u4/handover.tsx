@@ -9,7 +9,7 @@ import { api, type ApiFail } from '../../api';
 import { batPct, eulReul, eunNeun, handoverMinBat, iGa, idleSim, runOn, type Robot } from '../../fake';
 import { onMap } from '../../proto/u5';
 import { rt, runSay } from '../../rt';
-import { peekIsland } from './island';
+import { ISLAND_WARN_MS, pushIsland } from '../../proto/toasts';
 
 export const HAND_GO = '임무 넘기기', HAND_ASK = '누구에게 넘길까요?', HAND_SUB = '대기 중이고 배터리가 넉넉한 로봇만 보입니다';
 export const HAND_NONE = '넘겨받을 수 있는 로봇이 없습니다', HAND_FAR = '거리 모름', HAND_MAP = '다른 지도', HAND_BUSY = '넘기는 중';
@@ -78,7 +78,8 @@ export function showHandover(d: MissionHandover, name: (id: string) => string) {
   const key = d.handover_id ?? `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
   if (key === shown) return;
   shown = key;
-  peekIsland(handDone(name(d.to_robot_id), d.scenario_name || '임무'));
+  // 섬 알림 한 곳(W111 pushIsland): 넘기기 완료 = ISLAND_DONE_MS(4 초) 펼친 뒤 접힘 + 종에 남김. 충전 자리로 못 보냈으면 설명 한 줄
+  pushIsland([d.from_robot_id, d.to_robot_id], { tone: 'done', title: handDone(name(d.to_robot_id), d.scenario_name || '임무'), sub: d.return_code ? handNoReturn(name(d.from_robot_id)) : undefined });
 }
 
 /** 넘기기 흐름(이 화면 로봇 robot = A). go = POST(202 받음) → 사건 또는 상태 묻기로 끝. 기다리는 동안 busy.
@@ -100,9 +101,9 @@ export function useHandover(o: { robot: string; name: (id: string) => string; ca
     if (m.handover_id) { if (settled.has(m.handover_id)) return; settled.add(m.handover_id); }
     stop();
     const t = handSay(reason ?? '', undefined, cb.current.name(o.robot), m.to_robot_id ? cb.current.name(m.to_robot_id) : '');
-    peekIsland(t); cb.current.warn(t);
+    pushIsland(o.robot, { tone: 'warn', title: t, ms: ISLAND_WARN_MS, bell: true }); cb.current.warn(t);   // 넘기기 실패 = 경고 단계(W111)
   };
-  const unknown = () => { stop(); peekIsland(HAND_UNKNOWN); cb.current.warn(HAND_UNKNOWN); };
+  const unknown = () => { stop(); pushIsland(o.robot, { tone: 'warn', title: HAND_UNKNOWN, ms: ISLAND_WARN_MS, bell: true }); cb.current.warn(HAND_UNKNOWN); };   // 결과 모름 = 경고 단계(W111)
   const later = () => { const p = pend.current; if (!p) return; if (Date.now() - p.at >= HAND_MS) unknown(); else timer.current = window.setTimeout(poll, HAND_REPOLL_MS); };
   function poll() {
     const p = pend.current; if (!p) return;

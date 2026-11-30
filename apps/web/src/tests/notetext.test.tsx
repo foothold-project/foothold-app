@@ -24,7 +24,7 @@ describe('알림 글 나눔', () => {
   it('STOP 안내 · 창 가림 · 끊김 글: 제목은 무엇이 일어났는지 한 줄, 설명은 어디서 확인하고 무엇을 할지', () => {
     const s = splitNote(U4_STOP_NOTE);
     expect(s.title).toBe('조종 입력을 0으로 보냈습니다.');
-    expect(s.body).toContain('왼쪽 위'); expect(s.body).toContain('잠금을 푼 뒤');
+    expect(s.body).toContain('위 가운데 알림'); expect(s.body).toContain('잠금을 푼 뒤');
     expect(s.body).not.toContain(' · ');   // 설명은 문장으로(「·」 로 잇지 않음)
     for (const t of Object.values(SD_NOTE)) { const n = splitNote(t); expect(n.body, t).not.toBe(''); expect(n.title.length, t).toBeLessThanOrEqual(40); expect(en(t), t).toBeTruthy(); }
     expect(en(U4_STOP_NOTE)).toBeTruthy();
@@ -34,7 +34,7 @@ describe('알림 글 나눔', () => {
     const p = host.querySelector('[data-x]')!;
     expect(p.querySelector('[data-note-ic] svg')).toBeTruthy();
     expect(p.querySelector('[data-note-title]')!.textContent).toBe('조종 입력을 0으로 보냈습니다.');
-    expect(p.querySelector('[data-note-body]')!.textContent).toContain('왼쪽 위');
+    expect(p.querySelector('[data-note-body]')!.textContent).toContain('위 가운데 알림');
     expect(p.textContent).toBe(U4_STOP_NOTE);
     // 제목 · 설명은 줄을 달리하고 나눈 자리 글은 보이지 않음
     expect(css).toMatch(/\.ap-note-x\{display:none\}/); expect(css).toMatch(/\.ap-note-b\{[^}]*display:block/);
@@ -53,7 +53,7 @@ describe('알림 글 나눔', () => {
       act(() => root.render(<p data-x><NoteText t={U4_STOP_NOTE} /></p>));
       const p = host.querySelector('[data-x]')!;
       expect(p.querySelector('[data-note-title]')!.textContent).toBe('Drive input sent as 0.');
-      expect(p.querySelector('[data-note-body]')!.textContent).toMatch(/^Check the status line/);
+      expect(p.querySelector('[data-note-body]')!.textContent).toMatch(/^Check the alert at the top center/);
       expect(p.querySelector('[data-note]')!.getAttribute('translate')).toBe('no');
     } finally { setLang('ko'); }
   });

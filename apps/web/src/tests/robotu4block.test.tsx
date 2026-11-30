@@ -89,7 +89,7 @@ describe('「조종 시작」 을 못 누르는 까닭', () => {
     const why = $('[data-u4-drive-why]')!;
     expect(why.getAttribute('role')).toBe('status');
     expect(why.getAttribute('title')).toBe('내 담당 로봇만 조종할 수 있습니다.');
-    expect(keys.contains(why) && keys.querySelector('.kin')!.firstElementChild === why).toBe(true);   // 단축키 글보다 위(W95: 글 묶음 .kin 한 칸 안)
+    expect(keys.contains(why)).toBe(false); expect(why.closest('[data-u4-alert][data-u4-alert-tone="caution"]')).not.toBeNull();   // W111: 까닭은 알림 섬 주의(키 안내 줄 밖 · 단축키 칸은 그대로)
   });
   it('D10 CSS: 까닭 줄은 한 줄 … 로 자르고, 확대 화면에서는 두 줄까지', () => {
     const rule = (sel: string) => (new RegExp(sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\{([^}]*)\\}').exec(u4css) ?? [, ''])[1];

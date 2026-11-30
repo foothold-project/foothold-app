@@ -19,7 +19,6 @@ export const ACTS: [ScreenAction['action'], string, string, ReactNode][] = [
 ];
 
 /** 하트 · 인사 「앉은 자세」 한 줄(정의는 actiontrial · 동작 시험도 씀) */
-export { SIM_POSE_MS, SIM_POSE_NOTE, simPoseNote, useSimPoseNote } from './screens/actiontrial';
 
 /** 시안 일어서기 「START 중 안 됨」 까닭 글 그대로 */
 export const STANDUP_WHY = 'START 에서는 일어서기를 보낼 수 없습니다 · 앉은 뒤 「앉기」 를 다시 누르면 일어납니다';

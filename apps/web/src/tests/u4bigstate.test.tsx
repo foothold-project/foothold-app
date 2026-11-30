@@ -115,7 +115,9 @@ function boxes(H: number): Box[] {
   const keys: Box = { name: 'keys', x1: (W - lane) / 2, y1: ctlTop, x2: (W + lane) / 2, y2: ctlTop + keysH };
   const zb = px(`${Z} .zbar`, 'left'), zt = viewsTop + px(`${Z} .zbar`, 'top');
   const out: Box[] = [leftBox(viewsTop), keys, { name: 'zbar', x1: zb, y1: zt, x2: zb + 330, y2: zt + 38 }];   // 보기 단추 줄 + 지도 이름표(넉넉히 330)
-  if ($('[data-u4-toast]')) out.push({ name: 'toast', x1: (W - lane) / 2, y1: keys.y2 + px(`${Z} .ctl`, 'gap'), x2: (W + lane) / 2, y2: keys.y2 + px(`${Z} .ctl`, 'gap') + 8 + 8 + 13.5 * 1.5 });
+  // W111 알림 섬(옛 ztoast 자리): 펼침 = 위아래 12 + 테 2 + 줄마다 아이콘 36 · 줄 사이 10 (넉넉히 글 두 줄)
+  const isleRows = $$('[data-u4-alert] .irow').length;
+  if (isleRows) out.push({ name: 'toast', x1: (W - lane) / 2, y1: keys.y2 + px(`${Z} .ctl`, 'gap'), x2: (W + lane) / 2, y2: keys.y2 + px(`${Z} .ctl`, 'gap') + 26 + isleRows * 44 + (isleRows - 1) * 10 });
   const mx2 = W - px(`${Z} .small`, 'right'), my1 = viewsTop + px(`${Z} .small`, 'top');
   out.push({ name: 'minimap', x1: mx2 - px(`${Z} .small`, 'width'), y1: my1, x2: mx2, y2: my1 + px(`${Z} .small`, 'height') });
   // 아래 칸(deck): 판 위 끝 ~ 아래 끝 전체를 손잡이 · 동작 줄 높이로 봄(넉넉히)
@@ -146,9 +148,9 @@ function placed(label: string) {
   expect(left.querySelector('[data-u4-zcard] [data-u4-zname]'), label).not.toBeNull();
   for (const m of $$('[data-u4-mapname]')) expect(m.closest('[data-u4-zbar]'), label).not.toBeNull();   // W100: 지도가 없으면 지도 이름표 자체가 없음 · 있으면 zbar 안
   // 알림 줄(정지 확인 · 잠금 · 풀 길 · 재개 거절 · 끊김)은 위 가운데 알림 칸 안에만 · 그 칸은 키 줄 바로 다음
-  for (const n of $$('[data-sd-stop-phase],[data-u4-stopped],[data-u4-lock-how],[data-u4-resume-why],[data-u4-held-gap],[data-u4-offline]')) expect(n.closest('[data-u4-toast]'), `${label}: ${n.textContent}`).not.toBeNull();
-  const toast = $('[data-u4-toast]');
-  if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.previousElementSibling!.matches('[data-u4-keys]'), label).toBe(true); }
+  for (const n of $$('[data-sd-stop-phase],[data-u4-stopped],[data-u4-lock-how],[data-u4-resume-why],[data-u4-held-gap],[data-u4-offline]')) expect(n.closest('[data-u4-alert]'), `${label}: ${n.textContent}`).not.toBeNull();
+  const toast = $('[data-u4-alert]');
+  if (toast) { expect(toast.parentElement!.matches('.ctl'), label).toBe(true); expect(toast.previousElementSibling!.matches('[data-u4-keys],[data-drive-line]'), label).toBe(true); }
   // 오른쪽 아래 단추: 모두 zdock 안 · 차례 = 멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 정지 칸(재개 · 복귀 · Damping / 정지)
   const dock = $('[data-u4-zdock]')!;
   for (const b of $$('[data-u4-drive],[data-u4-lease],[data-a23="talk"],.vstop,[data-u4-drive-unlock],[data-u4-damp],[data-u4-return],[data-u4-abort],[data-u4-vgos-folded]')) expect(dock.contains(b), `${label}: ${b.textContent}`).toBe(true);
@@ -189,7 +191,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     click($('.vstop')!); tick(100);
-    expect($('[data-u4-toast]')!.textContent).toContain('정지됨');
+    expect($('[data-u4-alert]')!.textContent).toContain('정지됨');
     expect($('[data-u4-damp]')).not.toBeNull(); expect($('[data-u4-return]')).not.toBeNull();
     check('STOP 뒤');
   });

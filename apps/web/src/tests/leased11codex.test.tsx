@@ -524,8 +524,9 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     expect(line.textContent).toContain('로봇 정지 확인');
     expect(latch.textContent).toMatch(/^정지됨 · /);
     expect(line.compareDocumentPosition(latch) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(latch.compareDocumentPosition(metrics) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    for (const el of [line, latch, metrics]) expect(el.parentElement).toBe(col);   // K5: 고정 46 px 대신 흐름 · 두 줄로 꺾여도 아래가 밀림
+    const hold = $('[data-u4-alert] [data-u4-isle-hold] .itx')!;   // W111: 정지 줄 · 잠금 안내는 알림 섬(위 가운데) 한 칸 · 실시간 정보는 왼쪽 위 줄 칸 그대로
+    for (const el of [line, latch]) expect(el.parentElement).toBe(hold);
+    expect(metrics.parentElement).toBe(col); expect($('[data-u4-alert]')!.getAttribute('data-u4-alert')).toBe('full');
     for (const el of [line, latch]) { expect(el.style.position).toBe('static'); expect(el.style.whiteSpace).toBe('normal'); }
     expect(metrics.style.position).toBe('static');
   });
@@ -534,7 +535,7 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
     const right = $('[data-u4-stager]')!;
     expect(col.classList.contains('leftcol')).toBe(true);
     expect(col.style.top).toBe(right.style.top);
-    expect($('[data-u4-notes]')!.parentElement).toBe(right);
+    expect($('[data-u4-notes]')!.closest('[data-u4-alert]')).not.toBeNull();   // W111: 옛 말풍선 글은 알림 섬 안
     const css = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
     expect(css).toMatch(/\.u4 \.leftcol\{position:absolute;left:24px;width:320px;/);
     expect(css).toMatch(/\.u4 \.stager\{position:absolute;right:24px;width:320px;/);
@@ -542,9 +543,9 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
   it('STOP 안내는 말풍선 한 곳 · 글은 왼쪽 위 줄을 가리킴 · 「STOP 옆」 은 화면에 없음(Codex P2)', () => {
     stopNow(true);
     expect($('[data-u4-notes] [data-sd-why]')!.textContent).toBe(U4_STOP_NOTE);
-    expect($('[data-u4-why]')!.textContent).not.toBe(U4_STOP_NOTE);
+    expect($('[data-u4-why]')?.textContent ?? '').not.toBe(U4_STOP_NOTE);
     expect(document.body.textContent).not.toContain('STOP 옆');
-    expect(U4_STOP_NOTE).toContain('왼쪽 위');
+    expect(U4_STOP_NOTE).toContain('위 가운데 알림');   // W111 알림 섬
   });
   it('W44 조종권을 놓으면(조종 끝내기 · 실서버 K-06) STOP 입력 0 안내 「잠금을 푼 뒤 다시 누르세요」 는 사라짐', () => {
     stopNow(true);

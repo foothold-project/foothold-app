@@ -95,16 +95,13 @@ describe('W81 Damp · 시뮬 · 데모 = 실기', () => {
   });
 });
 
-describe('W81 하트 · 인사 「앉은 자세」 한 줄', () => {
+describe('W81 하트 · 인사 「앉은 자세」 한 줄 없앰(운영 서버 실기 기록 재생 · app-lx 22:10)', () => {
   for (const [name, p] of KINDS) {
-    const shown = name !== '실기';
-    it(`${name}: 하트 접수 뒤 한 줄 ${shown ? '몇 초 보임' : '없음'}`, () => {
+    it(`${name}: 하트 접수 뒤에도 한 줄 없음`, () => {
       mount('u-park', as(p)); serve('r7'); drive();
       click($('[data-u4-act="Heart"]')!);
       expect(w.of('action').map((m) => m.action)).toEqual(['Heart']);
-      expect(text($('[data-u4-sim-pose]')) || null).toBe(shown ? '시뮬에서는 앉은 자세로 보여 줍니다' : null);
-      tick(4100);
-      expect($('[data-u4-sim-pose]')).toBeNull();
+      expect($('[data-u4-sim-pose]')).toBeNull(); expect(box.textContent).not.toContain('앉은 자세로 보여');
     });
   }
   it('다른 동작(앉기)은 시뮬이어도 없음', () => {

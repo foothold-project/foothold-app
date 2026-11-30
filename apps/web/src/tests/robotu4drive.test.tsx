@@ -252,7 +252,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(stop()!); tick(100);
     expect(w.of('stop').length).toBe(1);
     // 조종 시작 → 큰 보기면 위 가운데 알림 한 칸(ztoast · 팀장 11/30 02:43), 보통 화면이면 3D 칸 왼쪽 위
-    const at = $('.right[data-u4-zoom]') ? '[data-u4-toast]' : '.stage3d';
+    const at = '[data-u4-alert]';   // W111: 보통 화면 · 큰 보기 모두 알림 섬 한 자리
     expect($(`${at} [data-sd-stop-phase]`)!.textContent).toContain('정지 요청 실패 · 현장 확인');
   });
 
@@ -276,7 +276,8 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('64');
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
-    expect($('[data-cell="holder"]')!.textContent).toMatch(/^나/);
+    expect($('[data-zc="holder"] b')!.textContent).toBe('나');   // W111: 머리 줄 조종자 칩 없앰 · 큰 보기 로봇 카드 · 키 안내 섬 「조종 중」
+    expect($('[data-u4-keys]')!.textContent).toContain('조종'); expect($('[data-u4-isle-lease]')).toBeNull();   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
   });
 
   it('키 조종은 이 화면이 보이는 동안 그대로, 창 초점 잃음 = 바로 0 + 안내, 자동 재개 없음 · 다른 로봇을 고르면 키는 더 보내지 않음', () => {
@@ -1051,7 +1052,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     expect($('[data-u4-zrun]')).toBeNull();
     expect($('[data-u4-zcard] .zc-bar')).toBeNull();   // 임무 없으면 막대 없음
     for (const k of ['link', 'battery', 'temp']) expect(row(k), k).toEqual(cell(k));
-    expect(row('holder')[0]).toBe($('[data-cell="holder"]')!.childNodes[1]!.textContent);
+    expect(row('holder')[0]).toBe('없음');   // W111: 머리 줄 조종자 칩은 없앰(카드 줄은 그대로)
   });
   it('2: 임무가 있으면 카드에 임무 이름 · 진행 막대', () => {
     mount('u-park', RUNNING.map((r) => (r.id === 'r7' ? { ...r, mission: '공정 순찰 A 1/4' } : r))); serve('r7');
@@ -1079,7 +1080,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
     mount('u-park', NODRIVE); serve('r7');
     act(() => push('r7', { latched: true, stop_applied: false }));
     const why = '서버가 이 로봇의 웹 조종을 허용하지 않았습니다';
-    const once = () => box.querySelector('.right')!.textContent!.split(why).length - 1;
+    const once = () => box.textContent!.split(why).length - 1;   // W111: 까닭은 알림 섬(로봇 탭은 3D 칸 위 · .right 밖)
     expect($('[data-u4-resume-wait]')).toBeNull(); expect($('.vwhy')).toBeNull(); expect($('[data-u4-unlock-off]')).toBeNull();
     expect($('.views .vstop')).not.toBeNull();
     expect($('[data-u4-drive]')!.getAttribute('aria-disabled')).toBe('true'); expect($('[data-u4-drive]')!.textContent).toBe('조종 시작');
@@ -1133,7 +1134,7 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
     key('keydown', 'Digit3'); key('keyup', 'Digit3'); expect(isle()).toBe('full');
     expect(w.of('cmd').length).toBe(0); expect(w.of('gait').length).toBe(0);   // 입력은 로봇에 가지 않음
     // 동작 단추 · 손잡이도 같은 펼침(아래 동작 줄 말풍선은 새로 띄우지 않음)
-    click($('[data-u4-act="Hello"]') ?? $('[data-u4-act]')!); expect(peek()).toBe(PEEK_TAKE); expect($('[data-u4-why]')!.textContent).toBe('');
+    click($('[data-u4-act="Hello"]') ?? $('[data-u4-act]')!); expect(peek()).toBe(PEEK_TAKE); expect($('[data-u4-why]')).toBeNull();
     tick(ISLAND_PEEK_MS + 50);
     const st = $('[data-u4-stick="L"]')!;
     act(() => { st.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0, clientX: 0, clientY: -10 })); });

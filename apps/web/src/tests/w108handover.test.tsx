@@ -12,7 +12,7 @@ import { api, ApiFail } from '../api';
 import { setBatteryLevels } from '../fake';
 import { END_HOME, END_RESUME } from '../screens/u4/robotu4';
 import { HAND_GO, HAND_MAP, HAND_OFF, HAND_UNKNOWN, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
-import { PEEK_MS, islandPeek, peekIsland } from '../screens/u4/island';
+import { ISLAND_DONE_MS as PEEK_MS, clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -70,25 +70,21 @@ describe('서버 답 읽기', () => {
   });
 });
 
-describe('섬 잠깐 펼쳐 보이기(peekIsland)', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
-  it('부르면 글이 보이고 PEEK_MS 뒤 사라짐 · 펼친 동안 다시 부르면 새 글', () => {
+describe('섬 알림 한 곳(pushIsland · W111)', () => {
+  it('넘기기 완료(done) = 종에 남김 · 넘긴 · 받은 로봇 둘에 한 장 · 경고는 bell 을 줄 때만', () => {
+    clearLocalBell();
     const box = document.createElement('div'); document.body.append(box);
     const root = createRoot(box);
-    act(() => { root.render(<div className="u4"><IslandHost /></div>); });
-    act(() => { peekIsland('하나'); });
-    expect(box.querySelector('[data-island-peek]')!.textContent).toBe('하나');
-    act(() => { vi.advanceTimersByTime(PEEK_MS - 100); peekIsland('둘'); });
-    act(() => { vi.advanceTimersByTime(PEEK_MS - 100); });
-    expect(box.querySelector('[data-island-peek]')!.textContent).toBe('둘');
-    act(() => { vi.advanceTimersByTime(200); });
-    expect(box.querySelector('[data-island-peek]')).toBeNull(); expect(islandPeek()).toBeNull();
-    act(() => root.unmount()); box.remove();
+    function Host() { const l = useLocalBell(); return <ul>{l.map((x) => <li key={x.id} data-robot={x.robot}>{x.title}</li>)}</ul>; }
+    act(() => { root.render(<Host />); });
+    act(() => { pushIsland(['r7', 'r8'], { tone: 'done', title: '하나' }); });
+    act(() => { pushIsland('r7', { tone: 'caution', title: '지나감' }); });
+    expect([...box.querySelectorAll('li')].map((x) => `${x.getAttribute('data-robot')} ${x.textContent}`)).toEqual(['r7 하나']);
+    act(() => { pushIsland('r7', { tone: 'warn', title: '둘', bell: true }); });
+    expect(box.querySelectorAll('li')).toHaveLength(2);
+    act(() => root.unmount()); box.remove(); clearLocalBell();
   });
 });
-import { IslandPeek } from '../screens/u4/island';
-function IslandHost() { return <IslandPeek />; }
 
 // ---- 로봇 탭 흐름(u4bigstate 와 같은 틀) ----
 let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
@@ -170,10 +166,11 @@ describe('로봇 탭 임무 넘기기', () => {
     ev('RUN_HANDOVER', { ...MH, return_code: null });
     expect(sentOf(n0).filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r7']);
     expect($('[data-u4-hand]')).toBeNull(); expect($('.right[data-u4-zoom]')).toBeNull();
-    expect($('[data-island-peek]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
     ev('RUN_HANDOVER', { ...MH, return_code: null });
-    tick(PEEK_MS - 50); expect($('[data-island-peek]')).not.toBeNull();   // 같은 넘김(handover_id)은 다시 펼치지 않음
-    tick(100); expect($('[data-island-peek]')).toBeNull();
+    tick(PEEK_MS - 50); expect($('[data-u4-alert] [data-u4-isle-note]')).not.toBeNull();   // 같은 넘김(handover_id)은 다시 펼치지 않음
+    tick(100); expect($('[data-u4-alert] [data-u4-isle-note]')).toBeNull();
+    expect(document.querySelector('[data-bell-local]')!.textContent).toContain('Go2-8 이 순찰 A를 이어 받았습니다');   // 4 초 뒤 접혀도 종에 남음(W111)
     expect(sentOf(n0).filter((m) => m.t === 'lease.release')).toHaveLength(1);
   });
   it('사건이 10 초 안에 안 오면 상태 묻기: PENDING = 다시 · DONE = release · return_code 있으면 충전 자리로 못 보냄 한 줄', async () => {
@@ -190,8 +187,8 @@ describe('로봇 탭 임무 넘기기', () => {
     await act(async () => { vi.advanceTimersByTime(3_100); await Promise.resolve(); await Promise.resolve(); });
     expect(st).toHaveBeenCalledTimes(2);
     expect(sentOf(n0).filter((m) => m.t === 'lease.release')).toHaveLength(1);
-    expect($('[data-island-peek]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
-    expect($('[data-u4-why]')!.textContent).toBe('Go2-7을 충전 자리로 보내지 못했습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다Go2-7을 충전 자리로 보내지 못했습니다');   // 제목 + 설명 줄(충전 자리로 못 보냄)
+    expect($('[data-u4-alert]')!.getAttribute('data-u4-alert-tone')).toBe('done');
     st.mockRestore();
   });
   it('상태 묻기 404 HANDOVER_UNKNOWN = 결과 모름 경고 · 쥔 채 · FAILED = 까닭 · 쥔 채', async () => {
@@ -201,7 +198,7 @@ describe('로봇 탭 임무 넘기기', () => {
     openPick(); const n0 = w.sent.length;
     click($('[data-hand-go]')!); await s.ok(MH);
     await act(async () => { vi.advanceTimersByTime(10_100); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-    expect($('[data-hand-why]')!.textContent).toBe(HAND_UNKNOWN); expect($('[data-island-peek]')!.textContent).toBe(HAND_UNKNOWN);
+    expect($('[data-hand-why]')!.textContent).toBe(HAND_UNKNOWN); expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe(HAND_UNKNOWN);
     expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(false);
     hand!.mockRestore(); s = serverHand();
     st.mockImplementation(() => Promise.resolve({ ...MH, handover_id: 'h2', state: 'FAILED', reason: 'HANDOVER_TARGET_OFFLINE' }));
@@ -239,16 +236,16 @@ describe('로봇 탭 임무 넘기기', () => {
   it('B 화면 RUN_HANDOVER_RECEIVED = 섬 알림 · 상관없는 넘김은 없음 · RUN_HANDOVER_FAILED = 까닭(쥔 채)', async () => {
     ready();
     act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h5', from_robot_id: 'r8', to_robot_id: 'r7', to_run_id: 'run5', scenario_name: '가스 점검' } }); });
-    expect($('[data-island-peek]')!.textContent).toBe('Go2-7 이 가스 점검을 이어 받았습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-7 이 가스 점검을 이어 받았습니다');
     tick(PEEK_MS + 10);
     act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h6', from_robot_id: 'r3', to_robot_id: 'r1', scenario_name: '가스 점검' } }); });
-    expect($('[data-island-peek]')).toBeNull();   // 이 화면 로봇과 상관없는 넘김
+    expect($('[data-u4-alert] [data-u4-isle-note]')).toBeNull();   // 이 화면 로봇과 상관없는 넘김
     const s = serverHand();
     openPick(); const n0 = w.sent.length;
     click($('[data-hand-go]')!); await s.ok(MH);
     ev('RUN_HANDOVER_FAILED', { ...MH, reason: 'HANDOVER_TARGET_MAP' });
     expect($('[data-hand-why]')!.textContent).toBe('Go2-8 은 다른 지도에 있어 넘길 수 없습니다');
-    expect($('[data-island-peek]')!.textContent).toBe('Go2-8 은 다른 지도에 있어 넘길 수 없습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 은 다른 지도에 있어 넘길 수 없습니다');
     expect($('[data-hand-go]')!.hasAttribute('disabled')).toBe(false);
     expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
   });

@@ -14,6 +14,7 @@ import { RunReport } from './runreport';
 import { later } from '../later';
 import { langPref, useLang, type Lang } from '../lang';
 import { enMessage } from '../evmsg';
+import { readLocalBell, useLocalBell } from '../proto/toasts';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
 const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
@@ -304,13 +305,17 @@ export function Bell({ cancel, face, pop, route }: { cancel?: AbortSignal; face?
     if (!to.why && box.current) box.current.open = false;   // 못 여는 까닭이 있으면 창을 연 채 그 한 줄
     if (to.go) location.hash = to.go;
   };
-  const unread = list?.unread_count ?? 0;
+  // 섬 알림이 종에 남긴 것(넘기기 완료 등 · W111): 서버 목록 위에 · 안 읽은 수에 더함 · 「모두 읽음」 이 함께 읽음
+  const local = useLocalBell(), localNew = local.filter((x) => !x.read).length;
+  const unread = (list?.unread_count ?? 0) + localNew;
   return <details ref={box} className={face ? 'ap-bell' : 'fh-more'} data-bell onKeyDown={(e) => { if (e.key === 'Escape' && box.current?.open) { box.current.open = false; box.current.querySelector('summary')?.focus(); } }}>
     <summary aria-label={list ? `알림 안 읽음 ${unread}건` : '알림'}>{face ? face(unread) : <><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>{unread > 0 && <span className="fh-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</>}</summary>
     <div className={pop ? `card ${pop}` : 'card'} style={{ whiteSpace: 'normal', width: 'min(360px, 80vw)', maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }} aria-label="알림 목록">
-      <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread} onClick={() => read({ all: true })}>모두 읽음</button></div>
+      <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread} onClick={() => { readLocalBell(); if (list?.unread_count) read({ all: true }); }}>모두 읽음</button></div>
       {err && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => get.current()}>다시 시도</button></div>}
-      {list && !list.items.length && <div data-bell-empty style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 0 10px' }}><EmptyArt kind="alerts" w={168} /><p className="lv-note" style={{ margin: 0 }}>알림이 없습니다.</p></div>}
+      {!!local.length && <ul className="fh-list" data-bell-local>{local.map((x) => <li key={x.id}><button type="button" data-unread={!x.read || undefined} onClick={readLocalBell}>
+        {!x.read && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {x.sub}</span><span className="lbl">{when(new Date(x.at).toISOString())}</span></button></li>)}</ul>}
+      {list && !list.items.length && !local.length && <div data-bell-empty style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 0 10px' }}><EmptyArt kind="alerts" w={168} /><p className="lv-note" style={{ margin: 0 }}>알림이 없습니다.</p></div>}
       {!list && !err && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
         {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {noteSaid(x, lang)}</span><span className="lbl">{when(x.created_at)}</span></button>

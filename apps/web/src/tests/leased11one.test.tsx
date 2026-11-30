@@ -48,7 +48,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 // 조종 단추는 조종만 — 남이 쥐었으면 누가 보든 「조종 시작」 흐림 + 까닭에 다음 할 일 · rt.request 를 부르지 않음
 const drive = () => $('[data-u4-drive]')!;
 const why = () => $('[data-u4-drive-why]')?.textContent ?? '';
-const ctlText = () => $('.ctl')!.textContent ?? '';
+const ctlText = () => `${$('.ctl')!.textContent ?? ''}${$('[data-u4-alert]')?.textContent ?? ''}`;   // W111: 까닭 글은 알림 섬(로봇 탭 = 3D 칸 위 가운데)
 const count = (t: string) => ctlText().split(t).length - 1;
 const leases = () => box.querySelectorAll('[data-u4-lease]').length;
 
