@@ -194,6 +194,11 @@ export const api = {
   disconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
   /** 다시 연결(시뮬 · 데모만 · 204, 서버 f3b7e8c4). 실기는 409 PAIRING_REQUIRED(연결 코드로) */
   reconnectRobot: (id: string, cancel?: AbortSignal) => call<void>('POST', `/robots/${encodeURIComponent(id)}/connection`, undefined, { cancel }),
+  /** 임무 넘기기(W108 · 팀장 21:32): 이 로봇(조종권 쥔 lease_id)의 지금 임무를 대기 로봇에 넘기고 이 로봇은 충전 자리로. 서버 계약 app-lx 21:37(서버 구현 전 · 경로는 웹 임시 이름을 그대로 씀).
+   *  202 = MissionHandover(받음 · screens/u4/handover.tsx) · 끝은 사건 또는 handoverState(app-lx 21:59) */
+  handover: (id: string, p: { to_robot_id: string; lease_id: string | null }, ms: number, cancel?: AbortSignal) => call<unknown>('POST', `/robots/${encodeURIComponent(id)}/mission/handover`, p, { ms, cancel }),
+  /** 넘기기 상태 묻기(PENDING · DONE · FAILED · 서버가 다시 켜졌으면 404 HANDOVER_UNKNOWN) */
+  handoverState: (id: string, hid: string, cancel?: AbortSignal) => call<unknown>('GET', `/robots/${encodeURIComponent(id)}/mission/handover/${encodeURIComponent(hid)}`, undefined, { cancel }),
   // 설정 탭 요청은 cancel(로그인 세션의 취소 신호)을 받는다 — 세션이 끝난 뒤 온 답은 CANCELED 로 버려 다음 세션의 인증을 건드리지 않음
   /** 내 이름(05 §2 PATCH /me) */
   saveMe: (p: MePatch, cancel?: AbortSignal) => call<AccountPreferences>('PATCH', '/me', p, { cancel }),

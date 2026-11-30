@@ -517,8 +517,18 @@ function receive(m: { t?: unknown }) {
     case 'voice.reply': return handleVoiceReply(m as { robot?: unknown; cue?: unknown });
     case 'voice_command': return onVoiceCommand(m as ScreenVoiceCommand);
     case 'pairing_qr': return onPairingQr(m as Partial<PairingQr>);
-    // ping·event·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
+    case 'event': return onEvent(m as { code?: unknown; robot?: unknown; data?: unknown });
+    // ping·notify·run·모르는 t 는 받은 것(생존)만 센다 — 사건·알림·실행 화면은 다음 작업
   }
+}
+
+/** 실시간 사건 프레임 {t:'event', code, robot?, data}(W108 임무 넘기기 RUN_HANDOVER · RUN_HANDOVER_FAILED). 받을 화면이 rt.onEvent 로 등록 */
+export type RtEvent = { code: string; robot?: string; data: unknown };
+const eventSubs = new Set<(e: RtEvent) => void>();
+function onEvent(m: { code?: unknown; robot?: unknown; data?: unknown }) {
+  if (typeof m.code !== 'string') return;
+  const e: RtEvent = { code: m.code, ...(typeof m.robot === 'string' ? { robot: m.robot } : {}), data: m.data };
+  for (const f of eventSubs) f(e);
 }
 
 /** PC 가 「폰으로 보내기」 한 로봇 추가 QR(서버 프레임 pairing_qr {offer_id, code, expires_at} · OWNER-1859). 같은 사람의 다른 로그인 연결만 받는다.
@@ -720,6 +730,8 @@ export const rt = {
     return () => { const x = (voiceCmds.get(id) ?? []).filter((g) => g !== f); if (x.length) voiceCmds.set(id, x); else voiceCmds.delete(id); };
   },
   link: () => link,
+  /** 실시간 사건 받기(돌려준 함수 = 풀기) */
+  onEvent(f: (e: RtEvent) => void) { eventSubs.add(f); return () => { eventSubs.delete(f); }; },
   /** 폰: PC 가 보낸 로봇 추가 QR 받기. 이미 받은 것(시간 안)은 바로 한 번. 돌려준 함수 = 풀기 */
   onPairingQr(f: (o: PairingQr) => void) {
     if (pairingQr && Date.parse(pairingQr.expires_at) > Date.now()) f(pairingQr);
