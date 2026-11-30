@@ -99,3 +99,18 @@ def test_start_map_state_reaches_screen_and_a_later_frame_clears_it(client, seed
                 frame['policy_map'] = value
             ag.send_text(json.dumps(frame))
             receive(ws, 'state', predicate=lambda row: row.get('policy_map') == value)
+
+
+def test_pairing_qr_wait_reaches_the_screen(client, seeded):
+    """음성 QR 등록 (OWNER-1859): 에이전트 상태 pairing_qr 가 화면 state 의 pairing_qr 로 그대로 간다."""
+    rid = seeded['robots']['mine']
+    headers = app_token(client)
+    waiting = {'state': 'WAITING', 'left_s': 120.0}
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        for value in (waiting, None):
+            frame = state()
+            if value is not None:
+                frame['pairing_qr'] = value
+            ag.send_text(json.dumps(frame))
+            receive(ws, 'state', predicate=lambda row: row.get('pairing_qr') == value)
