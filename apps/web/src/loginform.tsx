@@ -82,7 +82,7 @@ export function PwChange({ close, done }: { close: () => void; done: () => void 
       {err ? <p className="lg-merr" role="alert" data-pw-err>{err}</p> : null}
       <p className="lg-mnote">{PW_RULE}<br />{PW_TEMP}</p>
       <div className="lg-mbtns"><button type="button" className="mbtn sec" onClick={close} disabled={busy}>취소</button>
-        <button type="submit" className="mbtn pri" disabled={busy}>{busy ? '바꾸는 중…' : '바꾸기'}</button></div>
+        <button type="submit" className="mbtn pri" disabled={busy}>{busy ? '바꾸는 중' : '바꾸기'}</button></div>
     </form>
   </>;
 }
@@ -111,6 +111,6 @@ export function LoginFields({ msg, bad, tick, busy, note }: { msg?: string; bad:
             <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" />{see && <path d="M4 4l16 16" strokeLinecap="round" />}</svg>
         </button>
       </span></label>
-    <button type="submit" className="btn pri" disabled={busy}>{busy ? '로그인 중…' : '로그인'}</button>
+    <button type="submit" className="btn pri" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
   </>;
 }

@@ -17,6 +17,60 @@
 .u13 .msg.u13-note{background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.08);color:#1f2421}
 .u13 form.g{max-width:calc(100% - 24px);max-height:calc(100% - 24px);overflow-y:auto}
 
+/* W64 로그인 바탕(폰 가로만): 생성 지형 그림(모바일 작업자 기준 파일 1290 × 700 · phonelogin.tsx 가 테마별 --u13-art 로 줌). 세로는 시안 그림 그대로 */
+@media (orientation: landscape) {
+  .u13[data-u13="login"] .bg {
+    background: #0B0E11 var(--u13-art, none) 50% 50% / cover;
+  }
+  .u13.light[data-u13="login"] .bg {
+    background-color: #F6F7F6;
+  }
+  /* 아래 값 = 모바일 작업자 기준 /home/jay/data/foothold/mob-art-fix-1130/W64-PHONE-OVERRIDES.css 그대로(12:42).
+     그림 위 흐림을 걷고, 어두운 판 카드 · 칸은 PC 로그인 .lg-card · .lg-fields 어둠 값(회색 유리 카드로 보이지 않게) */
+  .u13[data-u13="login"] .bg::after {
+    background: none;
+  }
+  .u13:not(.light)[data-u13="login"] form.g {
+    color: #fff;
+    background: linear-gradient(180deg, rgba(28,32,40,.52), rgba(18,20,26,.38));
+    border-color: rgba(255,255,255,.22);
+    box-shadow: 0 10px 28px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.28);
+  }
+  .u13:not(.light)[data-u13="login"] .lab,
+  .u13:not(.light)[data-u13="login"] [data-account-ask] {
+    color: #9aa19d !important;
+  }
+  .u13:not(.light)[data-u13="login"] .inp {
+    color: #fff;
+    background: rgba(255,255,255,.05);
+    border-color: rgba(255,255,255,.12);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.25);
+  }
+  .u13:not(.light)[data-u13="login"] .inp:focus {
+    border-color: rgba(0,195,137,.7);
+    box-shadow: 0 0 0 3px rgba(0,195,137,.18);
+  }
+  .u13:not(.light)[data-u13="login"] .inp.bad {
+    border-color: rgba(255,77,79,.8);
+    box-shadow: 0 0 0 3px rgba(255,77,79,.16);
+  }
+  .u13:not(.light)[data-u13="login"] .prim {
+    color: #1f2421;
+    background: #00c389;
+  }
+  .u13:not(.light)[data-u13="login"] .link {
+    color: #00c389;
+  }
+  .u13:not(.light)[data-u13="login"] .msg.err {
+    color: #ffb2a9;
+  }
+  .u13:not(.light)[data-u13="login"] .msg.u13-note {
+    color: #fff;
+    background: rgba(255,255,255,.07);
+    border-color: rgba(255,255,255,.14);
+  }
+}
+
 /* 로봇 없음(u13_4): 폰 틀 .fh 머리줄 아래 본문을 꽉 채운다(조종 화면 .dv.ph 와 같은 길) */
 .fh:has(.u134){height:100dvh;min-height:0}
 .fh.phone:has(.u134) .fh-main{overflow:hidden;padding:0}

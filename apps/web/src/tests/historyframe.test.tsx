@@ -240,7 +240,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   });
   it('필터 없이 0 건이면 u11_8 빈 기록 하나만(거르기 판 · 표 없음)', async () => {
     serve(); ITEMS_OFF = true; await open(false);
-    expect($('[data-empty="log"]')!.textContent).toBe('아직 기록이 없습니다임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.');
+    expect($('[data-empty="log"]')!.textContent).toBe('아직 기록이 없습니다임무나 알림이 생기면 여기에 쌓입니다');
     expect($('[data-u8]')!.getAttribute('data-u8')).toBe('empty');
     expect($('[data-hs-side]')).toBeNull();
     expect($('[data-rows]')).toBeNull();

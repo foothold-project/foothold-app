@@ -10,6 +10,7 @@ import { now } from './rt';
 import { useTheme } from './theme';
 import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
+import { loginArtUrl } from './emptyart';
 import { RotateHint } from './screens/rotatehint';
 
 // 앱 틀(App · 관제 · 지도 · three.js)은 따로 받는다(11-29 가볍게): 로그인 화면은 그것 없이 먼저 그리고, 세션 확인과 함께 바로 받기 시작.
@@ -152,7 +153,8 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
 function LgStage({ fh, label, children }: { fh: string; label: string; children: ReactNode }) {
   const phone = usePhone(), stage = useStage();
   const page = <div className={`${fh} lg`} data-scale={phone ? undefined : stage.s.toFixed(4)}
-    style={phone ? undefined : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})` }}>
+    style={phone ? undefined : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
+      ['--lg-image' as string]: `url(${loginArtUrl('pc', fh.includes('light') ? 'light' : 'dark')})` }}>
     <div className="lg-bg" aria-hidden="true" /><main className="fh-login" aria-label={label}>{children}</main></div>;
   return phone ? page : <div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: fh.includes('light') ? '#F6F7F6' : '#000000' }}>{page}</div>;
 }

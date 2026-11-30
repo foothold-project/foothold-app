@@ -8,6 +8,7 @@ import '../proto/light.pv.css';
 import './u13.css';
 import './u13.app.css';
 import { PW_RULE, usePwChange, type LoginBad } from '../loginform';
+import { loginArtUrl } from '../emptyart';
 
 /** 시안 아래 줄 글(마침표 없이 시안 그대로) */
 export const ACCOUNT_ASK_PHONE = '계정은 총괄에게 요청하세요';
@@ -25,7 +26,7 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
   const cls = (k: 'username' | 'password') => `inp${foc === k ? ' foc' : ''}${bad === k || bad === 'both' ? ' bad' : ''}`;
   const on = (k: string) => ({ onFocus: () => setFoc(k), onBlur: () => setFoc('') });
   return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login">
-    <div className="bg" />
+    <div className="bg" style={{ ['--u13-art' as string]: `url(${loginArtUrl('phone', light ? 'light' : 'dark')})` }} />
     <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '330px', padding: '20px 20px 16px', borderRadius: '22px' }}>
       <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontWeight: 900, letterSpacing: '.08em', fontSize: '13px' }}>FOOTHOLD</span><h1 style={{ fontSize: '19px', fontWeight: 800 }}>로그인</h1></div>
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}
@@ -36,7 +37,7 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
         <div><label className="lab" htmlFor="u13-pass">비밀번호</label><input id="u13-pass" ref={pass} className={cls('password')} name="password" type="password" autoComplete="current-password"
           aria-invalid={bad === 'password' || bad === 'both' || undefined} {...on('password')} /></div>
       </div>
-      <button type="submit" className="prim" style={{ marginTop: '14px' }} id="go-login" disabled={busy}>{busy ? '로그인 중…' : '로그인'}</button>
+      <button type="submit" className="prim" style={{ marginTop: '14px' }} id="go-login" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
       <div className="row" style={{ justifyContent: 'space-between', marginTop: '12px' }}>
         <button ref={link} type="button" className="link" id="go-pw" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true">{KEY}</svg>비밀번호 바꾸기</button>
@@ -72,7 +73,7 @@ function PhonePw({ close, done }: { close: () => void; done: () => void }) {
       {err && <p className="msg err" role="alert" data-pw-err style={{ marginTop: '10px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{err}</p>}
       <p style={{ fontSize: '11.5px', fontWeight: 600, color: '#5e6662', marginTop: '10px' }} data-pw-rule>{PW_RULE} {PW_ALL}</p>
       <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}><button type="button" className="sec" style={{ flex: 1 }} id="go-cancel" onClick={close} disabled={busy}>취소</button>
-        <button type="submit" className="prim" style={{ flex: 1 }} id="go-change" disabled={busy}>{busy ? '바꾸는 중…' : '바꾸기'}</button></div>
+        <button type="submit" className="prim" style={{ flex: 1 }} id="go-change" disabled={busy}>{busy ? '바꾸는 중' : '바꾸기'}</button></div>
     </form>
   </>;
 }

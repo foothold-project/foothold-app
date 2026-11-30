@@ -2,6 +2,7 @@
 // 끝난 실행·배정·결재 기록은 지우지 않고 이름만 남는다. 총괄·운영 같은 기능(10-25). 입구는 지도·시나리오 화면의 «휴지통»(#/trash, 메뉴에는 숨김).
 // 완전 삭제 확인은 이 칸 안 확인 창(브라우저 confirm 금지) — 머리줄 STOP 을 가리지 않는다.
 import { useEffect, useState } from 'react';
+import { EmptyArt } from '../emptyart';
 import type { TrashItem, TrashList } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Ctx } from '../screens';
@@ -68,7 +69,7 @@ export function Trash(c: Pick<Ctx, 'cancel'> & { refresh?: () => void }) {
       <button type="button" className="btn" disabled={busy} onClick={() => run(x, false)}>복원</button>
       <button type="button" className="btn" disabled={busy} onClick={() => { setAsk(x); setMsg(null); }}>완전 삭제</button>
     </li>)}</ul>
-    {items && !items.length && !err && <p className="lv-note" data-empty>휴지통이 비었습니다.</p>}
+    {items && !items.length && !err && <div className="fh-row" style={{ justifyContent: 'center' }}><EmptyArt kind="archive" w={168} /><p className="lv-note" data-empty>휴지통이 비었습니다.</p></div>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">휴지통을 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={() => setN((k) => k + 1)}>다시 시도</button></div>}
     {!items && !err && <p className="lv-note" role="status">휴지통을 불러오는 중…</p>}
   </section>
