@@ -251,3 +251,75 @@ def test_factory_buttons_still_go_to_firmware(kind, name, sdk):
     sink.drain(); sink.drain()
     assert names(normal) == [sdk]
     assert sink.actions.result['status'] == 'SUCCEEDED'
+
+
+# ---- 단계 도중 멈춤 · 시간 초과 · 순정 정지 (reviewer 12/01 01:04 지적: 지키는 시험이 없던 것) ----
+
+def start_lying_heart(tmp_path, monkeypatch, runner):
+    flag, r = start_rig(tmp_path, monkeypatch, runner.port)
+    sink, frame = r[1], r[7]
+    start_phase(sink, runner, 'damping')
+    send(frame, 'Heart')
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    assert [k['key'] for k in runner.keys] == ['START+UP'] and sink.chain.active
+    return r
+
+
+def test_lease_lost_mid_step_drops_the_rest(tmp_path, monkeypatch, runner):
+    _, sink, _, _, session, _, _, _ = start_lying_heart(tmp_path, monkeypatch, runner)
+    session.lease_confirmed = False
+    runner.serve(phase='policy'); sink.drain(); sink.drain()
+    runner.serve(phase='policy')
+    assert [k['key'] for k in runner.keys] == ['START+UP']
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'AUTHORITY_LOST')
+    assert not sink.chain.active
+
+
+def test_remote_in_hand_wins_mid_step(tmp_path, monkeypatch, runner):
+    _, sink, _, _, _, _, _, _ = start_lying_heart(tmp_path, monkeypatch, runner)
+    monkeypatch.setattr(sink, '_remote_active', lambda: True)
+    runner.serve(phase='policy'); sink.drain(); sink.drain()
+    runner.serve(phase='policy')
+    assert [k['key'] for k in runner.keys] == ['START+UP']
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'REMOTE_ACTIVE')
+
+
+def test_prep_that_never_settles_times_out(tmp_path, monkeypatch, runner):
+    # 상한을 짧게 (실제 20 초) 해서 감시 · 링크 시계가 먼저 끊지 않게 한다
+    from foothold_agent.go2_direct import chain
+    monkeypatch.setattr(chain, 'STEP_S', .3)
+    clock, sink, _, _, _, _, measured, frame = start_lying_heart(tmp_path, monkeypatch, runner)
+    clock.value += .2; measured(); frame('ping')
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    assert sink.chain.active   # 상한 전에는 기다린다
+    clock.value += .2; measured(); frame('ping')
+    sink.drain(); runner.serve(phase='standing_up'); sink.drain()
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'PREP_TIMEOUT')
+    assert not sink.chain.active
+    runner.serve(phase='policy'); sink.drain(); runner.serve(phase='policy')
+    assert [k['key'] for k in runner.keys] == ['START+UP']   # 늦게 서도 하트는 보내지 않는다
+
+
+def test_factory_chain_holds_output_itself():
+    # 서버 Core 정지에 기대지 않는다: 요청을 받은 그 순간 연결 프로그램이 스스로 정지로 묶는다 (동작 일감과 같음)
+    from test_go2_gait import rig as unlocked_rig
+    _, sink, normal, _, _, _, measured, _ = unlocked_rig(0)
+    measured(5, body_height=.1)
+    assert not sink.latched
+    assert sink.actions.request('h', 'Hello', {}, 'fake-lease') is True
+    assert sink.chain.active and sink.latched and sink._posture_stop_only
+
+
+def test_held_stop_repeat_keeps_the_chain_but_a_new_stop_ends_it():
+    _, sink, normal, _, session, _, measured, frame = rig(0)
+    record(normal, 'Hello')
+    measured(5, body_height=.1)
+    send(frame, 'Hello')
+    generation = sink.chain.hold_generation
+    assert type(generation) is int
+    sink.actions.stop(generation, source='server')   # Core 가 같은 정지를 다시 낸다
+    assert sink.chain.active
+    sink.actions.stop(generation + 1, source='server')   # 새 정지
+    assert not sink.chain.active
+    assert (sink.actions.result['status'], sink.actions.result['code']) == ('FAILED', 'STOPPED')
+
