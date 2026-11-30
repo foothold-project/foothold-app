@@ -1,0 +1,212 @@
+// W80 폰 「내 로봇」 큰 바탕(시안 u1_1 · u1_2 · u1_12 · u14_2): 조종 전 · 임무 중 · 남이 조종 = 지도, 내가 조종 = 카메라.
+// 왼쪽 시점 칸(로봇 · 평면 · 3D) · 지도 없음 빈 상태 · 로봇 이름표 · 출입 금지 · 걸은 길 · 다음 일 핀 · 3D = 라이다 3D(GATE 5553bd8e) · 지도 스캔 겹(u14_2 자리)
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { App } from '../App';
+import { ROBOTS, USERS } from './fixtures';
+import { FakeWS, lease, state } from './fakeWs';
+import { api } from '../api';
+import { PHONE_HOME } from '../menu';
+import { simTune } from '../phone';
+import { LIDAR_NONE, MAP_NONE } from '../drive';
+import { REAR_LABEL } from '../proto/tileview';
+import u1AppCss from '../screens/u1.app.css?raw';
+import type { ScreenState } from '../../../contracts/ts';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// jsdom 엔 WebGL 이 없다: three 의 그리개만 가짜(lidar3d.test 와 같은 방식) · 그리기 횟수만 센다
+const gl = { renders: 0 };
+vi.mock('three', async (orig) => {
+  const T = await orig<typeof import('three')>();
+  class FakeRenderer {
+    domElement = document.createElement('canvas'); debug = { checkShaderErrors: true };
+    setPixelRatio() {} dispose() {} setSize() {} forceContextLoss() {}
+    render() { gl.renders++; }
+  }
+  return { ...T, WebGLRenderer: FakeRenderer };
+});
+
+const PARK = { id: 'u-park', name: '박OO' };
+const ROBOTS_SD = ROBOTS.map((r) => ({ ...r, serverDrive: true }));
+let root: Root | null = null, box: HTMLDivElement, w: FakeWS, st: Record<string, ScreenState> = {};
+const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
+const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t)!;
+const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
+const push = (r: string, p: Partial<ScreenState> = {}) => act(() => { st[r] = { ...(st[r] ?? state(r)), ...p }; w.recv(st[r]); });
+const flush = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
+
+const MV = { id: 'mv-x', width: 200, height: 100, resolution: 0.1, origin: [0, 0, 0], features: { zones: [{ id: 'z1', type: 'NO_GO', name: '탱크', polygon: [[12, 2], [16, 2], [16, 6], [12, 6]] }], waypoints: [], connectors: [], edits: [] } };
+const at = (min: number) => new Date(Date.now() + min * 60000).toISOString();
+const wp = (name: string, x: number, y: number) => ({ floor_id: 'f1', map_version_id: 'mv-x', x, y, mission_id: 'm', mission_version: 1, name });
+const SC = { id: 'sc-a', name: '공정 순찰 A', version: 3, map_version_ids: ['mv-x'], waypoints: [wp('입구', 1, 1), wp('게이지 읽기', 2, 1)] };
+const NEXT = { id: 's9', robot_id: 'r7', scenario_id: 'sc-a', scenario_version: 3, gait: null, start: at(30), end: at(60), kind: 'CONFIRMED', assignment_id: null, memo: '', created_by: 'u', created_at: at(-60), run_state: null, run_id: null };
+const LOC = (x: number, y: number) => ({ location: { floor_id: 'f1', map_version_id: 'mv-x', x, y, yaw: 0, confidence: 1, updated_at: new Date().toISOString() } });
+
+async function open(o: { slots?: object[] } = {}) {
+  vi.spyOn(api, 'schedule').mockImplementation(() => Promise.resolve({ slots: o.slots ?? [] }) as never);
+  vi.spyOn(api, 'plan').mockImplementation(() => Promise.resolve(SC) as never);
+  vi.spyOn(api, 'version').mockImplementation(() => Promise.resolve(MV) as never);
+  window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  location.hash = '#/drive/r7';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')!} robots={ROBOTS_SD} />); });
+  w = FakeWS.last; st = {};
+  w.auto = (m) => {
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    const r = m.robot as string;
+    if (m.t === 'lease.take') { w.recv(lease(r, PARK, `L${m.id}`)); w.recv({ t: 'lease.result', robot: r, request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'lease.release' || m.t === 'hidden') w.recv(lease(r, null));
+  };
+  act(() => { w.open(); });
+  push('r7', { latched: false });
+  await flush();
+}
+let settings: { mockRestore: () => void };
+beforeEach(() => {
+  PHONE_HOME.on = true; gl.renders = 0;
+  settings = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok({ battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 }); } }) as never);
+});
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); settings.mockRestore(); simTune(null); PHONE_HOME.on = false; });
+
+describe('W80 큰 바탕 규칙: 조종 전 = 지도(u1_1) · 내가 조종 = 카메라(u1_2)', () => {
+  it('지도가 없으면 「지도 없음」 빈 상태 · 왼쪽 시점 칸(로봇 · 평면 · 3D) · 카메라 표지 · 작은 칸 · 보기 단추 없음', async () => {
+    await open();
+    expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
+    expect($('[data-u1-map-none]')!.textContent).toBe(`지도 없음${MAP_NONE}`);
+    expect([...$('.u1d .u1-vcol')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇', '평면', '3D']);
+    expect($('[data-u1-vtag]')).toBeNull();
+    expect($('.u1d .dv-mini')).toBeNull();
+    expect($('.u1d .u1-views')).toBeNull();
+    expect($('.u1d svg.u1-mmap')).toBeNull();   // 지어낸 그림 없음
+  });
+  it('「조종」 → 조종권 = 카메라 큰 바탕(앞 카메라 표지 · 시점 칸 없음) → 「조종 끝내기」 = 다시 지도', async () => {
+    await open();
+    click(btn('조종')); await flush();
+    expect($('.u1d')!.hasAttribute('data-map-big')).toBe(false);
+    expect($('[data-u1-bigmap]')).toBeNull();
+    expect($('.u1d .u1-vcol')).toBeNull();
+    expect($('[data-u1-vtag]')!.textContent).toBe('앞 카메라');
+    expect($('.dv-stage img[data-sd-cam], .dv-stage [data-sd-cam]')).not.toBeNull();
+    click(btn('조종 끝내기')); await flush();
+    expect($('[data-u1-bigmap]')).not.toBeNull();
+  });
+  it('남이 조종하면 지도(시안 u1_1 · 「조종하는 사람」 띠는 그대로)', async () => {
+    await open();
+    act(() => { w.recv(lease('r7', { id: 'u-lee', name: '이OO' })); });
+    expect($('[data-u1-bigmap]')).not.toBeNull();
+  });
+});
+
+describe('W80 지도 위 표지(시안 u1_1): 승인 판 · 로봇 이름표 · 출입 금지 · 걸은 길 · 다음 일 핀', () => {
+  it('로봇이 선 승인 판: 판 그림 · 로봇 점 · 이름표 · 접근 금지 구역 「출입 금지」 · 걸은 길 · 로봇/평면 시점이 바뀜', async () => {
+    await open();
+    push('r7', LOC(5, 5)); await flush();
+    const svg = $('svg.u1-mmap')!;
+    expect(svg.querySelector('image')!.getAttribute('href')).toContain('mv-x');
+    expect(svg.querySelector('circle.me')).not.toBeNull();
+    expect(svg.querySelector('[data-me-name]')!.textContent).toBe('Go2-7');
+    expect(svg.querySelector('[data-nogo] text')!.textContent).toBe('출입 금지');
+    expect(svg.querySelector('[data-nogo] polygon')).not.toBeNull();
+    expect($('[data-u1-map-none]')).toBeNull();
+    push('r7', LOC(6, 5)); push('r7', LOC(7, 5)); await flush();
+    expect($('svg.u1-mmap [data-walk-trail]')!.getAttribute('points')!.split(' ')).toHaveLength(3);
+    expect(btn('로봇').getAttribute('aria-pressed')).toBe('true');
+    const follow = $('svg.u1-mmap')!.getAttribute('viewBox');
+    click(btn('평면'));
+    expect(btn('평면').getAttribute('aria-pressed')).toBe('true');
+    expect($('svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
+    expect(follow).not.toBe('0 0 200 100');
+  });
+  it('임무 없음 · 다음 일이 있으면 그 판과 첫 지점 핀(1 입구)', async () => {
+    await open({ slots: [NEXT] });
+    await flush();
+    expect($('svg.u1-mmap [data-wp-now]')!.textContent).toBe('1입구');
+    expect($('svg.u1-mmap polyline.rt')).not.toBeNull();
+  });
+  it('CSS: 큰 바탕은 영상 위 불투명 겹 · 시안 u1_1 에 동작 줄 없음 · 출입 금지 붉은 칸 · 걸은 길 시안 색', () => {
+    expect(u1AppCss).toContain('.u1d .u1-bigmap{position:absolute;inset:0;z-index:0;background:var(--bg);overflow:hidden}');
+    expect(u1AppCss).toContain('.u1d[data-map-big] .act{display:none}');
+    expect(u1AppCss).toMatch(/\.u1d \.u1-mmap \.nogo\{fill:rgba\(229,56,59,\.18\);stroke:#e5383b/);
+    expect(u1AppCss).toMatch(/\.u1d \.u1-mmap \.walk\{fill:none;stroke:#8fb9ab;stroke-width:3\.5/);
+  });
+});
+
+describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락 돌기 · 「뒤 2 m」 복귀)', () => {
+  const frames: FrameRequestCallback[] = [];
+  const run = (n: number) => { let t = 0; for (let i = 0; i < n && frames.length; i++) act(() => { frames.shift()!(t += 16); }); };
+  beforeEach(() => { frames.length = 0; vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => { frames.push(f); return frames.length; }); vi.stubGlobal('cancelAnimationFrame', () => {});
+    vi.stubGlobal('WebGL2RenderingContext', class {});   // jsdom 엔 없다 — 있으면 3D 를 만들어 본다(lidar3d.test 와 같음)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(844);
+    vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(390);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+  const lidarWs = () => FakeWS.all.filter((x) => x.url.endsWith('/api/v1/robots/r7/drive-media/lidar') && x.readyState !== 3).pop()!;
+  const points = (k: number) => {
+    const ws = lidarWs();
+    act(() => {
+      if (ws.readyState !== 1) ws.open();
+      ws.recv({ t: 'media.points', version: 'media/1', robot: 'r7', epoch: 1, episode_id: null, channel: 'lidar', seq: 1, source: 'l1', encoding: 'xyz_f32le',
+        frame: 'odom', map_version_id: null, pose: { x: 1, y: 2, z: 0, yaw: 0 }, count: k, byte_length: k * 12, truncated: false, captured_at: '' });
+      ws.onmessage?.({ data: new Float32Array(k * 3).map((_, i) => (i % 7) * 0.3).buffer as unknown as string });
+    });
+  };
+  it('라이다 점이 없으면 3D 칸 안 빈 상태 글', async () => {
+    await open();
+    click(btn('3D'));
+    expect(btn('3D').getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-u1-lidar3d] [data-u1-lidar-none]')!.textContent).toBe(`라이다 점 없음${LIDAR_NONE}`);
+  });
+  it('라이다 점을 받으면 3D 를 눌러 Lidar3D 가 그려지고, 한 손가락 끌기로 시점이 바뀌면 「뒤 2 m」 · 누르면 돌아감', async () => {
+    await open();
+    points(40); await flush();
+    expect($('[data-u1-bigmap] [data-lidar-map]')).not.toBeNull();   // 판이 없으면 라이다를 위에서 본 그림(지도 칸)
+    click(btn('3D')); await flush();
+    await act(async () => { await new Promise((r) => setTimeout(r, 30)); });
+    run(50);
+    const l3 = $('[data-u1-lidar3d] [data-lidar3d]')!;
+    expect(l3).not.toBeNull();
+    expect(gl.renders).toBeGreaterThan(0);
+    const cam0 = l3.dataset.l3Cam;
+    const cv = $('[data-u1-lidar3d] canvas')!;
+    const ptr = (type: string, x: number, y: number) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.assign(e, { pointerId: 1, pointerType: 'touch', clientX: x, clientY: y }); act(() => { cv.dispatchEvent(e); }); };
+    ptr('pointerdown', 100, 100); ptr('pointermove', 160, 80); ptr('pointermove', 220, 60); ptr('pointerup', 220, 60);
+    run(5);
+    expect($('[data-u1-lidar3d] [data-lidar3d]')!.dataset.l3Moved).toBe('true');
+    expect($('[data-u1-lidar3d] [data-lidar3d]')!.dataset.l3Cam).not.toBe(cam0);
+    const back = $('[data-u1-lidar3d] [data-u4-home3d]')!;
+    expect(back.textContent).toBe(REAR_LABEL);
+    click(back); run(200);
+    expect($('[data-u1-lidar3d] [data-u4-home3d]')).toBeNull();
+  });
+});
+
+describe('W80 지도 스캔 입구(시안 u14_2)', () => {
+  it('메뉴 「지도 스캔」 = 내 로봇 화면 위 스캔 겹 바로(목록을 거치지 않음) · 겹이 열린 동안 동작 줄 숨김', async () => {
+    vi.spyOn(api, 'sites').mockImplementation(() => new Promise(() => {}) as never);
+    await open();
+    const sum = box.querySelector<HTMLElement>('details.fh-more > summary')!;
+    click(sum);
+    click([...box.querySelectorAll('details.fh-more .card button')].find((b) => b.textContent === '지도 스캔')!);
+    await flush();
+    expect(location.hash).toBe('#/drive/r7');
+    expect($('.dv-stage > [data-scan-panel].u142-over')).not.toBeNull();
+    expect($('.u1d')!.hasAttribute('data-scan-on')).toBe(true);
+    expect(u1AppCss).toContain('.u1d[data-scan-on] .act{visibility:hidden}');
+  });
+  it('CSS: 스캔 작은 지도 · 진행 줄 자리는 시안 u14_2 값(.sm 왼 12 · 위 64 · 176 × 116 · .sp 아래 12)', () => {
+    expect(u1AppCss).toContain('.dv-stage:has(.u1d) .u142-over .sm{top:64px;bottom:auto;width:176px;height:116px}');
+    expect(u1AppCss).toContain('.dv-stage:has(.u1d) .u142-over .sp{bottom:12px}');
+  });
+  it('스캔 중이면 칩 「지도 스캔 중」(시안 u14_2)', async () => {
+    vi.spyOn(api, 'sites').mockResolvedValue({ items: [{ id: 's1', name: '큰 공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '큰 공장', floors: [{ id: 'f1', name: '1층', level: 1, approved_version_id: null, building_id: 'b1', pending_count: 0 }] }] }] } as never);
+    vi.spyOn(api, 'slam').mockResolvedValue({ session_id: 's1', floor_id: 'f1', status: 'RUNNING', revision: 1, elapsed_s: 30, distance_m: 4, point_count: 1000 } as never);
+    await open();
+    click(btn('조종')); await flush();
+    click(box.querySelector<HTMLElement>('details.fh-more > summary')!);
+    click([...box.querySelectorAll('details.fh-more .card button')].find((b) => b.textContent === '지도 스캔')!);
+    await flush(); await flush();
+    expect($('.u142-over .sp')).not.toBeNull();
+    expect($('.u1-chip .u1-st')!.textContent).toBe('지도 스캔 중');
+  });
+});
