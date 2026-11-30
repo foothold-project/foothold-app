@@ -80,3 +80,25 @@ def test_large_answer_within_deployed_message_limit():
     assert all(len(chunk.encode()) <= 4096 for chunk in chunks)
     assert all(chunk.startswith('+') for chunk in chunks[:-1]) and chunks[-1].startswith('.')
     assert json.loads(''.join(chunk[1:] for chunk in chunks)) == answer
+
+
+def test_source_stall_ends_signaling(monkeypatch):
+    aiortc = pytest.importorskip('aiortc')
+
+    class StalledTrack(aiortc.VideoStreamTrack):
+        async def recv(self):
+            raise asyncio.TimeoutError
+
+    activity = []
+    async def signaling(self, relay, track):
+        try:
+            await asyncio.Future()
+        finally:
+            activity.append('closed')
+
+    monkeypatch.setattr(CameraRelay, 'signaling', signaling)
+    link = types.SimpleNamespace(url='ws://127.0.0.1:1/api/v1/agent/ws')
+    source = StalledTrack()
+    asyncio.run(asyncio.wait_for(CameraRelay(link).relay(source), 1))
+    assert source.readyState == 'ended'
+    assert activity == ['closed']

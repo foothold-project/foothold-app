@@ -40,7 +40,7 @@ class CameraRelay:
                     raise MediaStreamError
                 try:
                     return await asyncio.wait_for(track.recv(), 4)
-                except TimeoutError:
+                except (asyncio.TimeoutError, TimeoutError):
                     raise MediaStreamError from None
 
         source = Source()
@@ -82,7 +82,7 @@ class CameraRelay:
                                       proxy=None, compression=None, max_size=52_000, max_queue=8,
                                       open_timeout=3, close_timeout=.3, ping_interval=15, ping_timeout=5) as ws:
                     await self.viewers(ws, relay, track)
-            except (OSError, TimeoutError, WebSocketException, ValueError) as error:
+            except (OSError, asyncio.TimeoutError, TimeoutError, WebSocketException, ValueError) as error:
                 LOG.info('GO2_CAMERA_SIGNAL reconnect reason=%s', type(error).__name__)
                 if asyncio.get_running_loop().time() - opened > 10:
                     delay = 1
