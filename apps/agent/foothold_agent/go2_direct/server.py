@@ -278,9 +278,9 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         if getattr(config.approval, 'serial_unavailable', False):
             gate = ResumeGate(config.approval, feedback, check=identity_check)
         session = DriveSession(feedback, identity_gate=gate)
-        from .goal import RealGoal
+        from .goal import OnboardLocator, RealGoal
         from .sink import start_active
-        session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now,
+        session.goal = RealGoal(session, telemetry=feedback.telemetry, now=session.now, locator=OnboardLocator(session),
                                 policy=lambda: (sink.gait.policy or 'start') if start_active() else 'factory')
         client = client_factory(session, ServerSink(sink, session), config.link)
         from foothold_agent.mapping.runtime import attach
