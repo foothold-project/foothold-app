@@ -850,7 +850,7 @@ export const EN: Record<string, string> = {
   '로봇은 지도를 만드는 중 · 화면에 아직 받은 칸이 없습니다.': 'The robot is making the map · no cells received on screen yet.', '아직 받은 지도가 없습니다.': 'No map received yet.', '겹쳐 보기 고르기': 'Choose overlay',
   '· 좌표 맞춤 전이라 겹치지 않고 따로 봅니다': '· coordinates not aligned yet, so shown separately', 'GLIM 미리보기, 저장 전': 'GLIM preview, before saving', '진행': 'Progress', '받은 3D 칸': '3D cells received', '받은 2D 조각': '2D patches received',
   '로봇 진행': 'Robot progress', '이 세션의 3D 칸은 서버에서 처음부터 받을 수 없습니다. 저장한 뒤 다시 열면 전부 보입니다.': 'This session\'s 3D cells cannot be fetched from the start. Save and reopen to see them all.',
-  '이 창의 조종 단추나 키보드로': 'with this window\'s drive buttons or keyboard', '폰 조종 화면으로': 'from the phone drive screen', '취소함': 'Canceled', '진행 상황 못 받음 · 다시 받는 중': 'Progress not received · retrying', '로봇 연결 안 됨': 'Robot not connected', '스캔할 로봇 없음': 'No robot to scan', '요청이 끊김 · 다시 누르기': 'Request cut off · press again', '1층': 'Floor 1', '2층': 'Floor 2',
+  '이 창의 조종 단추나 키보드로': 'with this window\'s drive buttons or keyboard', '폰 조종 화면으로': 'from the phone drive screen', '취소함': 'Canceled', '진행 상황 못 받음 · 다시 받는 중': 'Progress not received · retrying', '스캔할 로봇 없음': 'No robot to scan', '요청이 끊김 · 다시 누르기': 'Request cut off · press again', '1층': 'Floor 1', '2층': 'Floor 2',
   '지형이 없는 층입니다 · 삭제하거나 지도 탭의': 'This floor has no terrain. Delete it, or rebuild it with', '«지형 만들기»': '«Create terrain»', '로 다시 만드세요.': 'in the Maps tab.', '실기·시뮬': 'Real · sim', '실기만': 'Real only', '시뮬만': 'Sim only',
   '받은 지도 형식이 맞지 않습니다. 잠시 뒤 다시 시도하세요.': 'The received map format is wrong. Try again in a moment.', '지우개': 'Eraser','지금 지도': 'Current map', '적용 안 됨': 'Not applied',
   '적용 불가(지도가 바뀜)': 'Cannot apply (map changed)', '반려됨': 'Rejected', '지난 저장': 'Past save',
