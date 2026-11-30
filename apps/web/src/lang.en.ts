@@ -281,7 +281,7 @@ export const EN: Record<string, string> = {
   '모의 실행': 'Simulate', '오늘 일정': 'Today’s schedule', '대 ·': 'robots ·', '건': 'items', '끝남': 'Done', '진행 중': 'Running', '예정': 'Planned', '작성 중': 'Draft', '배터리 교체': 'Battery swap', '확정': 'Confirmed', '이미 서 있습니다.': 'Already standing.',
   '임무 목록': 'Missions', '임무 목록 앞 쪽': 'Missions previous page', '임무 목록 다음 쪽': 'Missions next page', '임무 지도': 'Mission map', '지도 확대': 'Zoom map', '축소': 'Zoom out', '확대': 'Zoom in',
   '혼잡 시간은 서버에 값이 없습니다': 'Busy hours: no value from server', '경로 요약': 'Route summary', '시작(시:분)': 'Start (h:m)', '마감(시:분)': 'End (h:m)', '로봇 앞 쪽': 'Robots previous page', '로봇 다음 쪽': 'Robots next page',
-  'AME-2 는 아직 일정에 넣을 수 없습니다': 'AME-2 cannot be scheduled yet', '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
+  '예상': 'Estimate', '다음 일정까지 여유': 'Slack before next slot', '로봇 줄 앞 쪽': 'Robot rows previous', '로봇 줄 다음 쪽': 'Robot rows next',
   '조종권': 'Control', '묶음별 건수는 서버가 주지 않습니다.': 'The server does not give counts per group.', '등급': 'Level', '정보': 'Info', '실제 · 모의 실행': 'Real · simulated',
   '모든 로봇': 'All robots', '클립 있는 것만': 'With clips only',
   '기록에서 클립 보기': 'Find clips in Records', '기록으로 가기': 'Open Records', '기록 탭에서 기간과 로봇을 골라 생성된 클립을 봅니다.': 'Choose a date range and a robot in Records to view available clips.',
@@ -1301,6 +1301,10 @@ export const EN: Record<string, string> = {
   '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sport · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sport · START · AME-2)',
   '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.': 'The robot is moving. You can switch after it stops.', '로봇이 서 있지 않습니다. «일어서기» 뒤 바꿀 수 있습니다.': 'The robot is not standing. You can switch after «Stand up».',
   '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.': 'The robot is not ready to switch modes yet. Pick again shortly.',   '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.': 'Walking mode switching is not ready yet, so the server did not accept it. The mode is unchanged.',
+  // AME-2 거절(GAIT_NOT_READY) 서버 · 에이전트 글(W87 · lead 16:10). 서버 schedule.py 글과 «모델 준비 중» 꼴. 사전에 없는 한국어 거절 글은 gait.tsx notReady 가 위 한 줄로 바꾼다
+  '이 걷기 모드는 아직 준비 중이라 확정 일정에 넣을 수 없습니다.': 'This walking mode is not ready yet, so it cannot be put in a confirmed schedule.',
+  '모델 준비 중': 'Model not ready', 'AME-2 모델 준비 중': 'AME-2 model not ready',
+  'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.': 'The AME-2 model is not ready yet. You can select it once the model file is installed.',   // app-lx 16:31 확정 문구
   '로봇이 모드 바꾸기를 받지 않았습니다. 잠시 뒤 다시 고르세요.': 'The robot did not accept the mode switch. Pick again shortly.', '까닭 모름': 'unknown reason',
   '로봇에서 결과를 받지 못했습니다. 모드가 바뀌었는지 현장에서 확인하세요.': 'No result from the robot. Check on site whether the mode changed.', '조종 시작 뒤 바꿀 수 있습니다.': 'You can switch after you start driving.',
   '서버 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the server is disconnected.', '로봇 연결이 끊겨 바꿀 수 없습니다.': 'Cannot switch: the robot is disconnected.', ': 이 로봇에서 지금 쓸 수 없음': ': not available on this robot right now',

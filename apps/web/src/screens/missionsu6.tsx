@@ -358,10 +358,8 @@ function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?:
       <label className="fld"><div className="lab">시작</div><b className="num">{time('start')}</b></label>
       <label className="fld"><div className="lab">마감</div><b className="num">{time('end')}</b></label></div>
     <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>{/* D17: 걷기 모드를 로봇 고르기 위로 */}
-    {/* AME-2 는 서버가 확정 일정을 거절한다(GAIT_NOT_READY) · 흐리게 «준비 중». 예상과 일정에만 쓰고 로봇에 보내지 않는다 */}
-    <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => g === 'ame2'
-      ? <button key={g} type="button" disabled data-mode={t} title="AME-2 는 아직 일정에 넣을 수 없습니다">{t}<small className="u6-soon">준비 중</small></button>
-      : <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
+    {/* AME-2 도 고른다(lead 16:10 · W87). 모델 준비 전이면 서버가 확정 일정을 GAIT_NOT_READY 로 거절하고 그 글이 「일정에 넣지 못했습니다. …」 로 보인다 */}
+    <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
     <div className="row" style={{ margin: '14px 0 8px', justifyContent: 'space-between' }}><div className="lab">{slot ? (english ? 'Scheduled robot' : '일정의 로봇') : '이 시간에 쓸 수 있는 로봇'}</div>
       {!slot && <Pager n={avail.length} per={ROBOTS_PER} at={availabilityPage} go={setPage} label="로봇" />}</div>
     {slot ? <div className="rob on" data-scheduled-robot={slot.robot_id}><Ic d={IC.robot} /><span translate={scheduledRobot ? 'no' : undefined}>{scheduledRobot?.name ?? (english ? 'Unavailable' : '확인 불가')}</span>
