@@ -181,7 +181,7 @@ describe('W153 (b3) 서버 끊김 · 폰 「스캔 끝내기」 · 「취소」 
 });
 
 describe('W153 (b4) 서버 끊김 띠 = 정지 길 한 줄', () => {
-  it('「서버 연결 끊김 · 정지는 리모컨으로」 + 「다시 연결」 하나 · 정지 단추는 회색(dim) 그대로', async () => {
+  it('「서버 연결 끊김 · 정지는 리모컨으로」 + 「다시 연결」 하나 · 정지 단추는 빨강 그대로(W168 · 옛 회색)', async () => {
     vi.spyOn(api, 'slam').mockResolvedValue(null as never);
     await phone();
     act(() => w.drop(1006)); await flush();
@@ -189,6 +189,6 @@ describe('W153 (b4) 서버 끊김 띠 = 정지 길 한 줄', () => {
     expect(ban.textContent).toBe('서버 연결 끊김 · 정지는 리모컨으로다시 연결');
     expect([...ban.querySelectorAll('button')].map((x) => x.textContent)).toEqual(['다시 연결']);
     expect(document.querySelectorAll('[data-u1-down]')).toHaveLength(1);
-    expect($('[data-stop][data-place="screen"]')!.hasAttribute('data-dim')).toBe(true);
+    expect($('[data-stop][data-place="screen"]')!.hasAttribute('data-dim')).toBe(false);   // W168: 끊겨도 정지는 빨강 그대로(옛 회색)
   });
 });

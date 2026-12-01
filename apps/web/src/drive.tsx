@@ -40,7 +40,7 @@ import './proto/ui.pv.css';
 import './proto/light.pv.css';
 import './screens/u1d.css';
 import './screens/u1.app.css';
-import { SERVER_DENIED_STOP, SERVER_OFF_STOP, askShown, remoteWhy } from './proto/u11';
+import { SERVER_DENIED_STOP, SERVER_OFF_STOP, STOP_TRIED_DOWN, askShown, remoteWhy } from './proto/u11';
 import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints, type HeatStage } from './proto/u5';
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
@@ -695,9 +695,9 @@ function Screen(c: Ctx) {
     {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
     <div className="u1-topban" data-u1-top><div data-u1-band-slot ref={setBandSlot} />
       {down ? <p className="ban amb" role="status" data-u1-down>
-          {/* 시안 u1_8 자리 · 글 = 「서버 연결 끊김 · 정지는 리모컨으로」(그동안 정지 단추가 회색이라 정지 길을 이 한 줄에 · W153 · 옛 W148 「… 다시 연결 중」) · 단추도 PC 와 같은 「다시 연결」 = rt.reconnect(W150 · 옛 「점검」 = u2_4 순서 점검 화면).
+          {/* 시안 u1_8 자리 · 글 = 「서버 연결 끊김 · 정지는 리모컨으로」(정지 길을 이 한 줄에 · 끊긴 동안 누른 정지의 결과도 이 줄 글 STOP_TRIED_DOWN · W168 · W153 · 옛 W148 「… 다시 연결 중」) · 단추도 PC 와 같은 「다시 연결」 = rt.reconnect(W150 · 옛 「점검」 = u2_4 순서 점검 화면).
               PC 의 「핫스팟으로 바꾸기」 는 넣지 않음: 칩과 종 사이 띠 폭에 글 + 두 단추가 넘치고, 누르면 펼치는 네 줄 안내가 가로 폰 430 px 높이에서 조종 판을 덮음(앱 폰 띠 data-link-band 도 같은 까닭으로 「다시 연결」 하나) */}
-          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{link === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
+          <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{l.stop?.phase === 'sending' || l.stop?.phase === 'unsure' ? STOP_TRIED_DOWN : link === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
         : <>
         {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
         {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}

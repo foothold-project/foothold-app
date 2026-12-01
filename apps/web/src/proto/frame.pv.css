@@ -4,8 +4,7 @@
 /* STOP 은 늘 눌려야 한다(F-COM-01 · Codex 46ae926e P1 · 62a9b905..194bce1f P2): 이름(128 자까지)이 길어도 단추가 가운데 알림 자리(머리줄 위 층 · 620 px) · 무대 밖까지 넓어지지 않게 폭 상한 · 이름은 말줄임 */
 /* 팀장 20:03: 「Go2 X」 처럼 짧은 이름도 「G… 정지」 로 잘리던 것 = 이름 칸 상한이 % (줄어드는 부모 폭 기준)였음. 이름 칸은 flex 로 남는 폭만큼 · 상한 340 px(한글 이름 18 자 안팎은 다 보임) · 넘는 이름만 말줄임 */
 .proto .bar button.allstop{max-width:340px;flex:none}
-/* 서버 끊김(HTTP · WS) 동안 「모두 정지」 = 폰 STOP(u1.app.css W159)과 같은 회색 꼴 · 누르면 고르기 창 · 정지는 그대로(W164 · GATE 8c0d0132) */
-.proto .bar button.allstop[data-dim]{opacity:.32;filter:grayscale(1)}
+/* 서버 끊김 동안에도 「모두 정지」 는 빨강 그대로(안전 정지는 늘 활성 · W168 · 옛 W164 회색 꼴 뺌) */
 .proto .bar button.allstop>.allstop-t{display:flex;align-items:center;gap:.3em;min-width:0;white-space:nowrap}
 .proto .bar button.allstop .allstop-n{display:block;flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .proto .bar .tabs span,.proto .bar .who{cursor:pointer;user-select:none}
