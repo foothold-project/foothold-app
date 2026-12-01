@@ -1,5 +1,6 @@
 """REST scope only: authentication, accounts, robot summaries, organization settings."""
 import asyncio
+import weakref
 import itertools
 import base64
 from contextlib import asynccontextmanager, suppress
@@ -529,10 +530,19 @@ def create_app(settings: Settings | None = None):
     # separate worker turns while the request holds its connection. Each admitted
     # request can borrow a second connection for activity updates. Leave three
     # connections in the 5 + 10 pool for background or independent work.
-    request_db_slots = asyncio.Semaphore(6)
+    # One limit per running event loop: an asyncio.Semaphore binds to the first
+    # loop that waits on it, and one app may be served by several loops.
+    loop_db_slots: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def request_db_slots() -> asyncio.Semaphore:
+        loop = asyncio.get_running_loop()
+        slots = loop_db_slots.get(loop)
+        if slots is None:
+            slots = loop_db_slots[loop] = asyncio.Semaphore(6)
+        return slots
 
     async def admit_database(request: Request):
-        async with request_db_slots:
+        async with request_db_slots():
             settled = request.state.foothold_db_settled = asyncio.Event()
             try:
                 yield
@@ -603,7 +613,7 @@ def create_app(settings: Settings | None = None):
             with factory.begin() as db:
                 check(db, authenticate(request, db)[0])
 
-        async with request_db_slots:
+        async with request_db_slots():
             await finish_in_thread(verify)
 
     def upload_identity(request: Request):
