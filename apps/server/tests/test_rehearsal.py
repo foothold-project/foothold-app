@@ -2,6 +2,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 from apps.contracts import models as C
+from apps.server.fh_server.realtime import run_rehearsal_start_blocker
 from .test_maps import P, auth, maps
 from .test_missions import setup_scenario
 from .test_runs import scenario
@@ -16,6 +17,23 @@ def test_preview_rehearsal_can_use_proven_simulation_map(scenario):
                            params={'simulation_robot_id': s['seeded']['robots']['mine']})
     assert response.status_code == 200, response.text
     assert response.json()['rehearsal_blockers'] == []
+
+
+def test_route_recovery_rehearsal_pins_the_failed_runs_map(scenario):
+    s = scenario
+    robot_id, org_id = s['seeded']['robots']['mine'], s['seeded']['org']
+    start = s['started']
+    assignment = s['client'].post(P + '/assignments', headers=auth(s['client']), json={
+        'scenario_id': start['scenario_id'], 'scenario_version': 1, 'robot_id': str(robot_id)})
+    assert assignment.status_code == 201, assignment.text
+    fields = {key: start[key] for key in ('screen_id', 'user_id', 'scenario_id', 'scenario_version',
+                                         'floor_id', 'map_version_id')}
+    request = C.AgentRunStart(request_id='recovery', lease_id=uuid4(), run_id=uuid4(),
+                              assignment_id=assignment.json()['id'],
+                              start_from=1, start_reason='ROUTE_RECOVERY', **fields)
+    assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), request) is None
+    wrong_map = request.model_copy(update={'map_version_id': uuid4()})
+    assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), wrong_map) == 'MAP_PROOF_UNAVAILABLE'
 
 
 def test_preview_and_agent_plan_reject_mapped_floor_transition_or_missing_twin(maps, seeded):

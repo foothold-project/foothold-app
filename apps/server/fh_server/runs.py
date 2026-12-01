@@ -66,14 +66,14 @@ class RealStartProof:
             max_vx=self.motion_caps[0], max_wz=self.motion_caps[1])
 
 
-def assigned_version(db, org_id, robot_id, msg):
+def assigned_version(db, org_id, robot_id, msg, *, match_map=True):
     row = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.id == msg.assignment_id))
     if row is None or row.status != 'ACTIVE' or str(row.robot_id) != str(robot_id) or row.scenario_version_id is None:
         return None
     version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == org_id,
                                                       ScenarioVersion.id == row.scenario_version_id))
     if (version is not None and version.scenario_id == msg.scenario_id and version.number == msg.scenario_version
-            and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids):
+            and (not match_map or (msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids))):
         return version
     return None
 

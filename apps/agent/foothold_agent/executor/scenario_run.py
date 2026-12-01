@@ -261,6 +261,8 @@ class ScenarioRun:
         if kind == 'run.confirm':
             return 'UNSUPPORTED_OPERATION', None
         if kind == 'run.start':
+            if 'start_reason' in f and not isinstance(peer, ServerRelay):
+                return 'FORBIDDEN', None
             request = {k: v for k, v in f.items() if k not in ('id', 'proto')}
             old = self.starts.get(f['run_id'], False)
             if old is not False:
@@ -630,8 +632,7 @@ class ScenarioRun:
                     return  # initial metadata commits before goal submission
                 self.preparing = None
                 if c['request'].get('start_from'):
-                    # 임무 넘기기 (팀장 21:32): the points before were done by the robot that handed over.
-                    self._skip_to(c['request']['start_from'], reason='HANDOVER')
+                    self._skip_to(c['request']['start_from'], reason=c['request'].get('start_reason', 'HANDOVER'))
                 else:
                     self._goal()
             return
@@ -688,7 +689,8 @@ class ScenarioRun:
         if self.nav.result not in (None, 'SUCCEEDED'):
             c['failure_detail'] = dict(kind='ACTION_RESULT', result=self.nav.result)
             logging.getLogger(__name__).warning('NAV_FAILURE run_id=%s kind=ACTION_RESULT result=%s', c['run_id'], self.nav.result)
-            self._halt('FAILED', 'NAV_GOAL_REJECTED')
+            reason = 'NAV_ROUTE_FAILED' if self.nav.result in ('NO_PATH', 'REJECTED') else 'NAV_GOAL_REJECTED'
+            self._halt('FAILED', reason)
             return
         if self.nav.result == 'SUCCEEDED':
             goal = c['end'] if c['ending'] else c['plan']['segments'][0]['goals'][c['step']]

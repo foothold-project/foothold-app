@@ -258,6 +258,7 @@ export interface AgentRunStart {
   map_version_id: string;
   assignment_id: string;
   start_from?: number | null;
+  start_reason?: "ROUTE_RECOVERY" | null;
 }
 
 export interface AgentRunUpdate {
@@ -4130,6 +4131,22 @@ export interface RobotSummary {
   attention: string[];
 }
 
+export interface RouteRecoveryRequest {
+  action: "retry" | "skip";
+  expected_step: number;
+  lease_id: string;
+  screen_id: string;
+}
+
+export interface RouteRecoveryResponse {
+  request_id: string;
+  source_run_id: string;
+  run_id: string;
+  action: "retry" | "skip";
+  start_step: number;
+  status: "DELIVERED";
+}
+
 export interface RunBatteryLog {
   log_id: string;
   run_id: string;
@@ -4382,7 +4399,7 @@ export interface RunWaypointSkipped {
   mission_name: string;
   floor_id: string;
   map_version_id: string;
-  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER";
+  reason: "MANUAL_CONTROL" | "OPERATOR_SELECTED" | "OPERATOR_RETURN" | "HANDOVER" | "ROUTE_RECOVERY";
   pose: AgentPose | null;
   agent_instance_id: string;
   report_seq: number;
@@ -5304,7 +5321,7 @@ export type RunHandbackReason = "manual" | "hidden" | "disconnect" | "heartbeat"
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
 export type RunRecordStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED" | "ABORTED";
 export type RunWaitReason = "LINK_LOST" | "STOPPED_BY_USER" | "RECORDING_UNAVAILABLE" | "SIM_SELF_STOP";
-export type RunFailCode = "NAV_GOAL_REJECTED" | "NAV_TIMEOUT" | "LOCALIZATION_LOST" | "BATTERY_LOW" | "DEVICE_MISSING" | "OPERATOR_ABORT" | "PAUSE_TIMEOUT" | "FLOOR_TRANSITION_FAILED" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE" | "RECORDING_REJECTED" | "OPERATOR_RETURN";
+export type RunFailCode = "NAV_GOAL_REJECTED" | "NAV_ROUTE_FAILED" | "NAV_TIMEOUT" | "LOCALIZATION_LOST" | "BATTERY_LOW" | "DEVICE_MISSING" | "OPERATOR_ABORT" | "PAUSE_TIMEOUT" | "FLOOR_TRANSITION_FAILED" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE" | "RECORDING_REJECTED" | "OPERATOR_RETURN";
 export type RunRejectCode = "NOT_CONTROLLER" | "FORBIDDEN" | "RUN_ACTIVE" | "RUN_CONFLICT" | "RUN_NOT_FOUND" | "RUN_STATE_CONFLICT" | "RUN_OWNER_MISMATCH" | "RESUME_REJECTED" | "UNSUPPORTED_OPERATION" | "RECORDING_UNAVAILABLE" | "NAV_UNAVAILABLE" | "MAP_VERSION_MISMATCH" | "FLOOR_TRANSITION_UNSUPPORTED" | "PLAN_UNAVAILABLE";
 export type RunReportTransientCode = "RUN_REPORT_SEQUENCE" | "RUN_REPORT_STORAGE";
 export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RUN_REPORT_PLAN" | "RUN_REPORT_STATE" | "RUN_REPORT_STEP" | "RUN_REPORT_PROVENANCE" | "RUN_REPORT_CONFLICT" | "RUN_REPORT_INSTANCE" | "RUN_REPORT_ROBOT" | "RUN_REPORT_NOT_FOUND" | "RUN_REPORT_INVALID";
@@ -5333,4 +5350,5 @@ export type PairingPollResult = PairingWaiting | PairingPaired;
 export type PairingOfferState = "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
 export type ClipStatus = "PENDING" | "READY" | "FAILED" | "NOT_BUILT";
 export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUILT";
+export type RouteRecoveryErrorCode = "AUTH_REQUIRED" | "FORBIDDEN" | "NOT_ROBOT_OWNER" | "LEASE_MISMATCH" | "RUN_NOT_ALLOWED" | "FIELD_APPROVAL_REQUIRED" | "PHONE_DIRECT_REQUIRED" | "NOT_FOUND" | "RUN_NOT_FOUND" | "RUN_STATE_CONFLICT" | "NO_NEXT_WAYPOINT" | "REAL_ROBOT_SCHEDULE_DISABLED" | "RUN_STOPPED" | "RUN_MOVING" | "RUN_BATTERY_LOW" | "RUN_ASSIGNMENT_INVALID" | "RUN_UNSUPPORTED" | "RUN_PRECHECK_FAILED" | "RUN_SPEED_POLICY" | "FLOOR_TRANSITION_UNSUPPORTED" | "MAP_PROOF_UNAVAILABLE" | "VALIDATION" | "ROBOT_OFFLINE" | "RUN_NOT_DELIVERED" | "SERVER_BUSY" | "POLICY_STALE";
 export type RunPrecheckKey = "BATTERY" | "LOCALIZATION" | "MAP_VERSION" | "DEVICES";

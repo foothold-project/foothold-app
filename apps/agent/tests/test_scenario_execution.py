@@ -442,6 +442,11 @@ def test_rehearsal_runs_on_proven_twin_and_keeps_original_request_scope(r):
         plan_from_data(r.data, r.start, r.runs.support)
 
     r.data['rehearsal_source'] = original
+    recovery = {**r.start, **local, 'start_reason': 'ROUTE_RECOVERY'}
+    plan, _ = plan_from_data(r.data, recovery, r.runs.support)
+    assert {key: plan.map_proof[key] for key in local} == local
+    with pytest.raises(ValueError, match='MAP_VERSION_MISMATCH'):
+        plan_from_data(r.data, {**recovery, 'map_version_id': uid()}, r.runs.support)
     start(r)
     reports = [m['data'] for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_STARTED']
     assert len(reports) == 1

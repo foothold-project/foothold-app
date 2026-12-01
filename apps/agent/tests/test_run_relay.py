@@ -8,6 +8,7 @@ import time
 import pytest
 
 from test_scenario_run import r, uid  # noqa: F401  (fixture reuse)
+from test_run_handover import skipped, three
 from test_go2_server_drive import rig
 from foothold_agent.executor.scenario_run import ServerRelay
 from foothold_agent.phone.observer import Observer
@@ -97,6 +98,25 @@ def test_server_lease_runs_demo_hub_start_pause_resume_abort(cloud):
     got = send_run(r, 'run.control', op='abort')
     assert (got['status'], got['code']) == ('SUCCEEDED', 'OK')
     assert r.runs.snapshot()['status'] == 'CANCELED' and not r.hub.session.core.latch
+
+
+def test_route_recovery_starts_at_the_new_step_and_records_skips(cloud):
+    r = cloud
+    three(r)
+    free_phone(r)
+    server_control(r)
+    r.run_id = uid()
+    assert send_run(r, 'run.start')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    binding = r.runs.binding
+    assert r.runs.nav.feedback(binding, 'REJECTED')
+    r.hub.tick()
+    assert r.runs.snapshot()['fail_code'] == 'NAV_ROUTE_FAILED'
+    r.run_id = uid()
+    assert send_run(r, 'run.start', start_from=1, start_reason='ROUTE_RECOVERY')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    assert r.runs.snapshot()['step'] == 1
+    assert [(row['idx'], row['reason']) for row in skipped(r)] == [(0, 'ROUTE_RECOVERY')]
 
 
 def test_current_lease_owner_other_user_may_resume(cloud):

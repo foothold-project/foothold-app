@@ -881,6 +881,19 @@
           "default": null,
           "title": "Start From"
         },
+        "start_reason": {
+          "anyOf": [
+            {
+              "const": "ROUTE_RECOVERY",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Reason"
+        },
         "t": {
           "const": "run.start",
           "default": "run.start",

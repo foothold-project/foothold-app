@@ -287,7 +287,7 @@ class LocalNav:
         self.nav.intent(self.active, velocity)
 
     def _finish(self, binding, result, detail):
-        self.nav.feedback(binding, result)
+        self.nav.feedback(binding, 'NO_PATH' if detail == 'NO_PATH' else result)
         self.actions.complete(binding)
         self.log.append(('result', binding.run_id, binding.goal_id, dict(result=result, detail=detail)))
         self.active = self.path = self.planning = None

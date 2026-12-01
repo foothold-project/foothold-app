@@ -161,6 +161,17 @@ def test_goal_taken_without_pose_is_aborted_not_driven(r):
     assert all(v == Z for *_, v in sim.trace)
 
 
+def test_blocked_goal_reports_recoverable_route_failure(r):
+    sim, local = rig(r, [(8., 1.)])
+    cells = [[int(col == 50) for col in range(100)] for _ in range(60)]
+    local.grids[SHA] = Grid(cells, .1, (0., 0.), inflate_m=.3)
+    start(r)
+    assert advance(r, sim, local, 1, until=lambda: r.runs.snapshot()['status'] == 'FAILED')
+    assert r.runs.snapshot()['fail_code'] == 'NAV_ROUTE_FAILED'
+    assert local.log[-1][3] == {'result': 'ABORTED', 'detail': 'NO_PATH'}
+    assert all(v == Z for *_, v in sim.trace)
+
+
 def test_arrival_aligns_to_wrapped_heading_in_place(r):
     sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., math.radians(170)))
     yaw = math.radians(-160)

@@ -52,7 +52,7 @@ RunStatus = Literal['QUEUED', 'PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING'
 # Read compatibility only: new direct reports must use RunStatus.
 RunRecordStatus = RunStatus | Literal['ABORTED']
 RunWaitReason = Literal['LINK_LOST', 'STOPPED_BY_USER', 'RECORDING_UNAVAILABLE', 'SIM_SELF_STOP']
-RunFailCode = Literal['NAV_GOAL_REJECTED', 'NAV_TIMEOUT', 'LOCALIZATION_LOST',
+RunFailCode = Literal['NAV_GOAL_REJECTED', 'NAV_ROUTE_FAILED', 'NAV_TIMEOUT', 'LOCALIZATION_LOST',
                       'BATTERY_LOW', 'DEVICE_MISSING', 'OPERATOR_ABORT', 'PAUSE_TIMEOUT',
                       'FLOOR_TRANSITION_FAILED', 'NAV_UNAVAILABLE', 'MAP_VERSION_MISMATCH',
                       'FLOOR_TRANSITION_UNSUPPORTED', 'PLAN_UNAVAILABLE', 'RECORDING_REJECTED',
@@ -2375,7 +2375,7 @@ class AgentGait(Contract):
 
 class AgentRunStart(Contract):
     """ScreenRunStart 를 서버가 확인한 뒤 넘긴 꼴. user_id 는 서버가 인증한 요청자."""
-    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from"))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields("start_from", "start_reason"))
     t: Literal['run.start'] = 'run.start'
     request_id: str = Field(min_length=1, max_length=128)
     user_id: UUID
@@ -2387,9 +2387,9 @@ class AgentRunStart(Contract):
     floor_id: UUID
     map_version_id: UUID
     assignment_id: UUID
-    # 임무 넘기기 (팀장 21:32): 서버가 넘겨받는 로봇에 보낼 때만. 이 지점 (0 부터) 부터 시작하고, 그 앞 지점은
-    # RUN_WAYPOINT_SKIPPED reason HANDOVER 로 남긴다. 지점 수 이상이면 에이전트가 PLAN_UNAVAILABLE 로 끝낸다.
+    # 임무 넘기기와 경로 복구는 이 지점 (0 부터) 부터 시작한다. 앞 지점은 RUN_WAYPOINT_SKIPPED 로 남긴다.
     start_from: int | None = Field(default=None, ge=0, le=200, strict=True, exclude_if=lambda v: v is None)
+    start_reason: Literal['ROUTE_RECOVERY'] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
 class AgentRunControl(Contract):
@@ -3589,7 +3589,7 @@ class RunWaypointSkipped(Contract):
     (같은 층 · 지도, 0.5 m 안, 신선한 위치) 이 맞았다. OPERATOR_SELECTED: 화면 · 폰이 resume_from 으로 골랐다.
     pose 는 도착 조건을 본 위치 (MANUAL_CONTROL) 이고 고른 건너뜀에는 없다. 그 지점의 임무 단계는 하지 않았다.
     OPERATOR_RETURN: 충전 자리로 (return) 가 남은 지점을 건너뜀. HANDOVER: 임무 넘기기로 받은 실행이 start_from 앞
-    지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함)."""
+    지점을 건너뜀 (그 지점은 넘긴 로봇이 이미 함). ROUTE_RECOVERY: 경로 복구로 새 실행의 시작 지점 앞을 건너뜀."""
     run_id: UUID
     idx: int = Field(ge=0, le=199, strict=True)
     waypoint_ref: str | None = Field(min_length=1, max_length=128)
@@ -3598,7 +3598,7 @@ class RunWaypointSkipped(Contract):
     mission_name: str
     floor_id: UUID
     map_version_id: UUID
-    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER']
+    reason: Literal['MANUAL_CONTROL', 'OPERATOR_SELECTED', 'OPERATOR_RETURN', 'HANDOVER', 'ROUTE_RECOVERY']
     pose: AgentPose | None
     agent_instance_id: UUID
     report_seq: Sequence
@@ -4979,6 +4979,34 @@ HandoverRejectCode = Literal['HANDOVER_SELF', 'HANDOVER_FORBIDDEN', 'HANDOVER_NO
                              'HANDOVER_TARGET_MAP']
 
 
+RouteRecoveryAction = Literal['retry', 'skip']
+RouteRecoveryErrorCode = Literal[
+    'AUTH_REQUIRED', 'FORBIDDEN', 'NOT_ROBOT_OWNER', 'LEASE_MISMATCH', 'RUN_NOT_ALLOWED',
+    'FIELD_APPROVAL_REQUIRED', 'PHONE_DIRECT_REQUIRED', 'NOT_FOUND', 'RUN_NOT_FOUND',
+    'RUN_STATE_CONFLICT', 'NO_NEXT_WAYPOINT', 'REAL_ROBOT_SCHEDULE_DISABLED',
+    'RUN_STOPPED', 'RUN_MOVING', 'RUN_BATTERY_LOW', 'RUN_ASSIGNMENT_INVALID',
+    'RUN_UNSUPPORTED', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY',
+    'FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE', 'VALIDATION',
+    'ROBOT_OFFLINE', 'RUN_NOT_DELIVERED', 'SERVER_BUSY', 'POLICY_STALE',
+]
+
+
+class RouteRecoveryRequest(Contract):
+    action: RouteRecoveryAction
+    expected_step: int = Field(ge=0, le=200, strict=True)
+    lease_id: UUID
+    screen_id: UUID
+
+
+class RouteRecoveryResponse(Contract):
+    request_id: UUID
+    source_run_id: UUID
+    run_id: UUID
+    action: RouteRecoveryAction
+    start_step: int = Field(ge=0, le=199)
+    status: Literal['DELIVERED'] = 'DELIVERED'
+
+
 class MissionHandoverRequest(Contract):
     """POST /robots/{robot_id}/mission/handover. lease_id: 그 로봇의 지금 USER 조종권 (쥔 화면에만 오는 값).
     거절 (HTTP · code): 422 HANDOVER_SELF · 404 NOT_FOUND · 403 HANDOVER_FORBIDDEN (두 로봇의 담당 또는 총괄이 아님) ·
@@ -5142,4 +5170,6 @@ TOP.update(ClipStatus=ClipStatus, RecordsNotBuiltCode=RecordsNotBuiltCode)
 REQUEST_MODELS.add(RecordMarkRequest)
 
 REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
+REQUEST_MODELS.add(RouteRecoveryRequest)
+TOP['RouteRecoveryErrorCode'] = RouteRecoveryErrorCode
 TOP.update(RunPrecheckKey=RunPrecheckKey)

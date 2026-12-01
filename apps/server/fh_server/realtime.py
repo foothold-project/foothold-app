@@ -253,13 +253,19 @@ def run_rehearsal_start_blocker(factory, org_id, rid, msg):
         raise Blocked(code)
 
     with factory() as db:
-        version = assigned_version(db, org_id, rid, msg)
+        recovering = msg.start_reason == 'ROUTE_RECOVERY'
+        # A recorded simulation run has the resolved twin map, while the
+        # assignment can refer to its source map. Prove that exact twin below.
+        version = assigned_version(db, org_id, rid, msg, match_map=not recovering)
         robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid),
                                               Robot.simulation.is_(True), Robot.archived_at.is_(None)))
         if version is None or robot is None:
             return 'RUN_ASSIGNMENT_INVALID'
         try:
-            rehearsal_maps(db, robot, scenario_map_keys(version), block)
+            proofs = rehearsal_maps(db, robot, scenario_map_keys(version), block,
+                                    target_id=msg.map_version_id if recovering else None)
+            if recovering and (not proofs or any(proof.floor_id != msg.floor_id for proof in proofs.values())):
+                return 'MAP_PROOF_UNAVAILABLE'
         except Blocked as exc:
             return str(exc)
 
@@ -1936,7 +1942,8 @@ class Realtime:
                 body.get('t') not in ('lease', 'cmd', 'unlock', 'stop') or
                 (body.get('t') == 'lease' and body.get('holder_type') not in (None, 'USER'))))
 
-    async def send_body(self, peer, body, delivery=None, notice=None, read=False, *, start_receipt=None):
+    async def send_body(self, peer, body, delivery=None, notice=None, read=False, *, start_receipt=None,
+                        start_guard=None):
         async with peer.send_lock:
             # A lease notice is checked here, under the lock: a recall or release while this send waited
             # must not let an old lease_id out (3447b19b 검토 P2). notice = (lease_id it depends on or None,).
@@ -1950,6 +1957,8 @@ class Realtime:
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
                 if not await self.read(self.mapping.authorized, rid, body):
                     return False
+            if start_guard is not None:
+                start_guard()
             if self.blocked_agent_control(peer, body):
                 return False
             start = None
@@ -2481,13 +2490,15 @@ class Realtime:
             raise LeaseError('ACTION_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         self.put(peer, body)
 
-    def send_run(self, rid, actor, msg, *, enqueue=True, reply_to=None, settings=None):
+    def send_run(self, rid, actor, msg, *, enqueue=True, reply_to=None, settings=None, start_from=None):
         if msg.lease_id is None:  # only a RUN holder's pause goes without a lease id (schedule_pause)
             raise LeaseError('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.', 403)
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
         fields = msg.model_dump(mode='json', exclude={'t', 'id', 'robot', 'proto', 'confirm_duplicate'})
         model = C.AgentRunStart if msg.t == 'run.start' else C.AgentRunControl
+        if start_from is not None:
+            fields.update(start_from=start_from, start_reason='ROUTE_RECOVERY')
         body = model(request_id=msg.id, user_id=actor.user, **fields).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
             raise LeaseError('RUN_NOT_ALLOWED', '조종권 · 현장 승인을 확인하세요.', 403)
@@ -2517,6 +2528,7 @@ class Realtime:
 
             if msg.t == 'run.control' and msg.op == 'pause':
                 self.apply([self.pause_audit(rid, actor, msg, 'USER')])
+        return body
 
     # -- run.* screen reply after the final send (Codex M3, 11/28) --
     # ok:true only once the agent socket took the frame; a frame the final gate drops, a STOP/lease purge or
@@ -2538,11 +2550,13 @@ class Realtime:
         else:
             self.run_not_delivered(screen, body['request_id'], code)
 
-    async def run_start_send(self, peer, body):
+    async def run_start_send(self, peer, body, *, guard=None):
         code = await self.run_start_recheck(peer, body)
         prepared = code is None
         try:
-            sent = code is None and await self.send_body(peer, body)  # every send gate again, after the read
+            sent = code is None and await self.send_body(peer, body, start_guard=guard)
+        except LeaseError as exc:
+            sent, code = False, exc.code
         except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
             peer.closing = True
             with suppress(Exception):
@@ -2553,6 +2567,7 @@ class Realtime:
             if proof is not None and proof.request.request_id == body['request_id']:
                 peer.real_start_proofs.pop(body['run_id'], None)
         self.run_delivered(peer, body, sent, code or 'RUN_NOT_DELIVERED')
+        return None if sent else (code or 'RUN_NOT_DELIVERED')
 
     async def run_start_recheck(self, peer, body):
         """The assignment again right before run.start leaves (Codex M4): removal between the start gate and

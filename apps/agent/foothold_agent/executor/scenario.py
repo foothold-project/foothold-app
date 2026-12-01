@@ -26,12 +26,15 @@ def plan_from_data(data, request, support=None):
             raise ValueError('MAP_VERSION_MISMATCH')
         if 'rehearsal_source' in data:
             keys = ('floor_id', 'map_version_id')
+            twin = {k: proofs[0][k] for k in keys}
+            expected = twin if request.get('start_reason') == 'ROUTE_RECOVERY' else data['rehearsal_source']
             if (data.get('run_contract') != 'scenario/2'
-                    or data['rehearsal_source'] != {k: request[k] for k in keys}
-                    or any(uuid(proofs[0][k]) != proofs[0][k] for k in keys)):
+                    or expected != {k: request[k] for k in keys}
+                    or any(uuid(value) != value for value in twin.values())):
                 raise ValueError('MAP_VERSION_MISMATCH')
-            # Motion and reports use the twin. The start still names the fixed, original assignment.
-            request = {**request, **{k: proofs[0][k] for k in keys}}
+            # Motion and reports use the twin. A recovery already names the
+            # twin pinned by the failed run.
+            request = {**request, **twin}
         all_points = points + ([finish['target']] if mode == 'GO_TO' else [])
         for p in all_points:
             if p['floor_id'] != request['floor_id']:
@@ -152,6 +155,8 @@ class ScenarioSource:
             url = self.origin + '/api/v1/agent/scenarios/' + uuid(request['scenario_id']) + '?version=' + str(request['scenario_version'])
             if caps is not None:
                 url += '&run_contract=scenario/2&execution_capability_revision=' + str(caps['revision'])
+            if request.get('start_reason') == 'ROUTE_RECOVERY':
+                url += '&simulation_map_version_id=' + uuid(request['map_version_id'])
             try:
                 with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
                     raw = reply.read(1048577)
