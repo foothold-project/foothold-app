@@ -14,6 +14,8 @@ import { ROBOTS, USERS } from './fixtures';
 import scanSrc from '../screens/u7/scan.tsx?raw';
 import phoneScanSrc from '../screens/phonescan.tsx?raw';
 import { en } from '../lang';
+import mapmakeSrc from '../screens/mapmake.tsx?raw';
+import { PARTIAL_SAVE_LINE, SLOW_TEXT, plainReason } from '../screens/mapmake';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -110,7 +112,7 @@ describe('W166 1 · 끊긴 동안 등급 칸 = 받아 둔 전체에서 거름', 
 });
 
 describe('W166 2 · 스캔 단계 글에 「기능」 없음', () => {
-  const NOW = '로봇이 지도 만들 준비를 하는 중', DONE = '로봇이 지도 만들기를 시작함', NOTE = '시작하는 중… 로봇이 곧 지도를 만들기 시작합니다.';
+  const NOW = '로봇이 지도 만들 준비를 하는 중', DONE = '로봇이 지도 만들기를 시작함', NOTE = '로봇이 곧 지도를 만들기 시작합니다.';
   it('PC 스캔 · 폰 스캔 글에 「지도 기능」 없음 · 새 글', () => {
     for (const s of [scanSrc, phoneScanSrc]) { expect(s).not.toContain('지도 기능을 켜'); expect(s).not.toContain('지도 기능을 켬'); }
     expect(scanSrc).toContain(`'${NOW}'`); expect(scanSrc).toContain(`'${DONE}'`); expect(scanSrc).toContain(`'${NOTE}'`);
@@ -119,5 +121,20 @@ describe('W166 2 · 스캔 단계 글에 「기능」 없음', () => {
   it('단계 글과 안내 글이 같은 말 두 번이 아님 · 영어 사전에 있음', () => {
     expect(NOTE).not.toContain(NOW); expect(NOTE).not.toContain(DONE);
     for (const k of [NOW, DONE, NOTE]) { const v = en(k); expect(v, k).toBeTruthy(); expect(v!, k).not.toMatch(/[가-힣]/); expect(v!, k).not.toMatch(/function/i); }
+  });
+});
+
+describe('W166 3 · 조정 12:04 · 지도 만들기 글에 「지도 기능」 없음 · 안내 글 머리 「시작하는 중…」 없음', () => {
+  const SLOW = '로봇 프로그램이 오래되어 지도를 만들지 못할 수 있습니다. 로봇 프로그램을 업데이트하세요.', CHECK = '현장에서 로봇이 지도를 만들 수 있는지 확인';
+  it('SLOW_TEXT · 원본 녹화 꼬리 · 일부 저장 줄 = 새 글(동작은 그대로)', () => {
+    expect(mapmakeSrc).not.toMatch(/'[^'\n]*지도 기능[^'\n]*'/);
+    expect(SLOW_TEXT).toBe(SLOW);
+    expect(plainReason('원본 녹화 건너뜀 (services_not_owned, 0 bytes)')).toBe(`원본 녹화 건너뜀 · ${CHECK}`);
+    expect(plainReason('원본 녹화 건너뜀 (services_unavailable, 0 bytes)')).toBe(`원본 녹화 건너뜀 · ${CHECK}`);
+    expect(PARTIAL_SAVE_LINE).toBe(`지도 일부만 저장됨 · ${CHECK}`);
+    for (const k of [SLOW, PARTIAL_SAVE_LINE]) { const v = en(k); expect(v, k).toBeTruthy(); expect(v!, k).not.toMatch(/[가-힣]/); expect(v!, k).not.toMatch(/function|feature/i); }
+  });
+  it('스캔 안내 글은 칩 「시작하는 중」 과 겹치지 않게 머리 없이(PC · 폰)', () => {
+    for (const s of [scanSrc, phoneScanSrc]) expect(s).not.toContain('시작하는 중… 로봇이');
   });
 });

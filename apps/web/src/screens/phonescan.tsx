@@ -34,7 +34,7 @@ const WALK = [['elapsed_s', 'time', '스캔 시간', clock], ['distance_m', 'dis
 /** 층 이름: 현장 · 건물 · 층을 PC 와 같은 placeLabel 로(앞 이름이 뒤 이름에 들어 있으면 한 번만 · 영어면 영어 이름) · 폰은 띄어쓰기로 잇는다 */
 export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p, lang, ' ') : '다른 층');
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
-  STARTING: '시작하는 중… 로봇이 곧 지도를 만들기 시작합니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
+  STARTING: '로봇이 곧 지도를 만들기 시작합니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
   SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.',
 };   // CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)

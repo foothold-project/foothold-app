@@ -19,14 +19,14 @@ import { SCAN_LIVE, setScanning } from '../gait';
 const told = new Set<string>();
 /** 조회를 이어가는 상태 · 창에 진행 화면을 여는 상태(그 밖 = 끝남 — 새로 시작) */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
-/** 이보다 오래 «시작하는 중»이면 로봇 프로그램이 새 지도 기능을 아직 모를 수 있다고 알린다(초). ponytail: 실기 시작 시간을 재고 맞춘다 */
+/** 이보다 오래 «시작하는 중»이면 로봇 프로그램이 새 지도 만들기를 아직 모를 수 있다고 알린다(초). ponytail: 실기 시작 시간을 재고 맞춘다 */
 export const SLOW_START_S = 20;
 const OFF = '로봇이 연결되어 있지 않습니다.';
 export const STALE_TEXT = '다른 사람이 이 층 지도를 바꿨습니다. 취소하고 다시 시작하세요.';
 /** 로봇 연결 끊김(LINK_LOST): 어느 연결인지 밝힘 · 세션이 열려 있을 때만 「지도 기록은 로봇에서 계속」 꼬리(W154 · run9 같은 뜻 알림 1) */
 export const ROBOT_CUT = '로봇 연결 끊김', LINK_LOST = '로봇 연결 끊김 · 지도 기록은 로봇에서 계속', KEEPS_REC = '지도 기록은 로봇에서 계속';
 export const MADE = '로봇으로 만든 지도와 시뮬 지형을 만들었습니다.';
-export const SLOW_TEXT = '로봇 프로그램이 새 지도 기능을 아직 지원하지 않을 수 있습니다(로봇 프로그램 업데이트 필요).';
+export const SLOW_TEXT = '로봇 프로그램이 오래되어 지도를 만들지 못할 수 있습니다. 로봇 프로그램을 업데이트하세요.';
 export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확인 안 됨. 시뮬 지형은 만들지 않았고, 이 지도는 승인을 기다립니다.';
 
 /** 지도를 스캔할 수 있는 로봇 = 실기 전부(총괄 · 운영자 모두, 담당과 무관 · 서버 2348eab9). 연결 · 임무 없음 · 다른 스캔 없음은 서버가 409 로 가른다 */
@@ -57,7 +57,7 @@ export const notStarted = (p: MappingProgress | null | undefined) => !!p && ((p.
 export const notStartedLine = (p: MappingProgress) => [NOT_STARTED, devPlain((p.reason ?? '').trim().slice(0, 200))].filter(Boolean).join(' · ');
 /** 에이전트 원본 녹화 꼬리 「(cause, N bytes)」(agent mapping/raw_recording.py reason) 의 cause → 사람이 할 일. 모르는 cause 는 꼬리째 뺌(C2 · GATE 34194de4) */
 const RAW_CAUSE: Record<string, string> = {
-  services_not_owned: '현장에서 로봇 지도 기능 확인', services_unavailable: '현장에서 로봇 지도 기능 확인',
+  services_not_owned: '현장에서 로봇이 지도를 만들 수 있는지 확인', services_unavailable: '현장에서 로봇이 지도를 만들 수 있는지 확인',
   free_space_below_10GB: '로봇 저장 공간을 비운 뒤 다시', invalid_topics: '현장에서 로봇 센서 확인', observation_unavailable: '현장에서 로봇 센서 확인',
 };
 /** 에이전트 GLIM_FINAL_UNCONFIRMED 까닭(agent mapping/onboard.py 「… GLIM 최종 저장 … 받은 범위만 저장합니다」 두 꼴 + 원본 녹화 꼬리) → 한 줄(원본 녹화 꼬리는 뺌) 「일어난 일 · 할 일」(W147 · C2: GLIM 은 개발자 말) */
