@@ -522,7 +522,7 @@ describe('[Q2 lead 09:14 · Codex a93b9c18] 로봇 탭 STOP 뒤: 정지 상태 �
   it('잠김 · stop_applied true → 정지 확인 줄은 같은 자리 잠금 줄 하나로 바뀜(W128 · 두 줄 동시 없음) · 실시간 정보는 왼쪽 위 줄 칸', () => {
     const { line, latch, col, metrics } = stopNow(true);
     expect(line).toBeNull();   // 「로봇 정지 확인 · …」 줄 없음 · 잠금 줄이 같은 자리
-    expect(latch.textContent).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127: 잠금 줄 = LATCH_LINE 한 줄
+    expect(latch.textContent).toBe('정지 잠금');   // W181: 섬에 「조종 시작」 단추가 옆에 있으면 「정지 잠금」 만(옛 W127 LATCH_LINE 은 단추 말을 되풀이)
     const hold = $('[data-u4-alert] [data-u4-isle-hold] .itx')!;   // W111: 잠금 안내는 알림 섬(위 가운데) 한 칸 · 실시간 정보는 왼쪽 위 줄 칸 그대로
     expect(latch.parentElement).toBe(hold); expect(hold.children).toHaveLength(1);
     expect(metrics.parentElement).toBe(col); expect($('[data-u4-alert]')!.getAttribute('data-u4-alert')).toBe('full');

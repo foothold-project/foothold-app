@@ -14,3 +14,19 @@ export const UNSURE_STOP_TEXT = joinParts(UNSURE_STOP_PARTS);
 export const unsureStopLine = (name?: string) => `▲ ${name ? `${name} ` : ''}${UNSURE_STOP_TITLE} · ${UNSURE_STOP_TEXT}`;
 /** 정지 잠금 한 줄(mai 12/01 01:39 · W123): 자세 · 동작 LATCHED 거절 · 목표점 LATCHED · 섬 잠금 줄이 같이 쓰는 글 하나. 풀 길은 「조종 시작」 하나 */
 export const LATCH_LINE = '정지 잠금 · 조종 시작으로 풀기';
+/** 정지 잠금 머리말(W181) · 섬에 「조종 시작」 단추가 바로 옆에 있으면 이 말만(단추와 같은 말을 되풀이하지 않음) */
+export const LATCH_HEAD = '정지 잠금';
+/** 「조종 시작」 으로 풀기를 보낸 뒤 서버 답(잠금 풀림)을 기다리는 동안 */
+export const UNLOCK_WAIT_LINE = '푸는 중 · 로봇 확인 기다림';
+/** 풀기를 보냈는데 정한 시간 안에 서버가 잠금을 풀지 않았고 거절 까닭도 없음 */
+export const UNLOCK_KEPT_LINE = '풀리지 않음 · 현장에서 로봇 확인';
+/** 엎드린 채 잠김 */
+export const LATCH_LYING = '엎드린 뒤 다리 힘을 뺐습니다';
+/** 정지 잠금 한 줄 하나(W181 · 로봇 탭 섬 · 관제 타일 · 폰 띠가 같은 함수 · 같은 서버 값).
+ *  why = 서버 거절 까닭(serverdrive refusedText(state.unlock_refused)) · phase = 이 화면에서 누른 풀기의 진행(기다림 · 시간 넘김)
+ *  · lying = 서버 자세 LYING · btn = 바로 옆에 「조종 시작」 단추가 있음 */
+export function latchLine(o: { why?: string; phase?: 'wait' | 'kept' | null; lying?: boolean; btn?: boolean } = {}) {
+  const why = o.why && o.why !== LATCH_LINE ? o.why : '';
+  const tail = why || (o.phase === 'wait' ? UNLOCK_WAIT_LINE : o.phase === 'kept' ? UNLOCK_KEPT_LINE : o.lying ? LATCH_LYING : '');
+  return tail ? `${LATCH_HEAD} · ${tail}` : o.btn ? LATCH_HEAD : LATCH_LINE;
+}

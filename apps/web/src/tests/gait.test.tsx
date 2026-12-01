@@ -324,7 +324,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     r7patch = patch; gaitMode = 'ok';
     try {
       mountPhone(); serve(FakeWS.last);
-      click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+      click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
       push('r7', { gait: AVAIL });
       shift(3); click($('[data-u1-mode-ask] button.dpri')!);
       expect(sent().map((m) => m.gait)).toEqual(['start']);
@@ -337,7 +337,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
       r7patch = patch; gaitMode = 'ok';
       try {
         mountPhone(); serve(FakeWS.last);
-        click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+        click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
         push('r7', { gait: AVAIL });
         shift(3); click($('[data-u1-mode-ask] button.dpri')!);
         result(String(sent().slice(-1)[0].id), 'start', 'SUCCEEDED', 'OK');
@@ -348,7 +348,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
   });
   it('정책 시트에 넷 · Shift+1~4 로 보냄 · 입력칸 초점이면 무시', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     pol();
     expect(GAITS.map((x) => !!gb(x.g))).toEqual([true, true, true, true]);
@@ -381,14 +381,14 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     shift(3);
     expect($('[data-u1-mode-ask] [data-u1-mode-lease]')).not.toBeNull(); expect(sent()).toHaveLength(0);
     click(document.querySelector('[data-u1-mode-ask] [data-u1-mode-cancel]')!);   // W115: 창 안 모드 넷도 dsec 단추
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     shift(2);   // sport 는 AVAIL 에 없음
     expect($('[data-u1-mode-ask]')).toBeNull(); expect(sent()).toHaveLength(0);
   });
   it('시안 u1_14: 시트에서 모드를 누르면 확인 창 「START Mode 로 바꿀까요?」 · 취소 = 보냄 0 · 바꾸기 = 한 번 (PC 로봇 탭 u4_7 과 같은 길)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     pol();
     click(gb('start'));
@@ -405,7 +405,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
   });
   it('시안 u1_14: 확인 창이 떠 있는 동안 정지(stop_gen 바뀜)되면 창을 닫고 보내지 않음', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     pol(); click(gb('start'));
     expect($('[data-u1-mode-ask]')).not.toBeNull();
@@ -415,7 +415,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
   });
   it('키 반복(e.repeat) Shift+3 은 보내지 않음 · 새로 누르면 보냄 (reviewer G2)', () => {
     gaitMode = 'ok'; mountPhone(); serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     push('r7', { gait: AVAIL });
     pol();
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit3', shiftKey: true, repeat: true, bubbles: true, cancelable: true })); });

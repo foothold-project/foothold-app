@@ -135,9 +135,9 @@ const end = <T,>(a: T[]) => a[a.length - 1];
 const lastAxes = () => end(cmds())?.axes;
 const ask = (from = KIM, role = 'ORG_ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', requester: { display_name: from.name, role }, expires_at: new Date(Date.now() + REQUEST_S * 1000).toISOString() });
 /** 조종권 받고 잠금 해제·중립까지(움직일 수 있음) */
-/** 「다시 시작」(시안 u1_3 자리 · 잠금 해제) → 확인 창(u4_10 과 같은 글) 「일어서기」 = unlock 한 번 */
+/** 「조종 시작」(W181 · 옛 「다시 시작」 · 시안 u1_3 자리 · 잠금 해제 · PC 와 같은 풀기 말) → 확인 창(u4_10 과 같은 글) 「일어서기」 = unlock 한 번 */
 function unlock() {
-  click(btn('다시 시작'));
+  click(btn('조종 시작'));
   const go = $('[data-restart-ask] button.dpri');
   expect(go.textContent).toBe('일어서기');
   click(go);
@@ -502,7 +502,7 @@ describe('조종 화면', () => {
     act(() => push('r7', { safety_reason: 'OUTPUT_STALLED' }));   // 잠금(latched)은 그대로, 사유만 옴
     expect(text()).toContain(STALLED);
     grantNote(true);   // 기존 안내도 그대로
-    expect(btn('다시 시작')).toBeTruthy();
+    expect(btn('조종 시작')).toBeTruthy();
     expect($('[data-stop]')).toBeTruthy();
     act(() => push('r7', { safety_reason: null }));
     expect(text()).not.toContain(STALLED);
@@ -4077,8 +4077,8 @@ describe('폰 실기 조종 화면 정지 자리 (시안 u1)', () => {
     tick(TOAST_MS * 2 + TOAST_LEAVE_MS);
     expect(line()!.closest('.irow')!.hasAttribute('data-hold')).toBe(true);
     act(() => push('r7', { speed: 0, latched: true, applied: [0, 0, 0] }));
-    expect(line()!.textContent).toContain('Go2-7 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
-    expect(line()!.hasAttribute('data-persist')).toBe(false);
+    // W181: PC 의 확인된 정지 잠금 줄은 알림 자리에 남기지 않음(그 로봇 화면 섬 · 관제 타일만 · 다른 로봇 화면 · 지도 탭으로 따라오지 않음) · 옛 「잠금과 멈춤 출력을 알렸습니다」 개발자 말 없음
+    expect(line()).toBeUndefined();
   });
 
   it('css: 정지 결과 띠는 상태 칩(왼쪽 위 ~272)과 오른쪽 위 줄을 덮지 않게 가운데 · 글 폭만큼 (시안 u1_7 · 사진에서 칩을 가림)', () => {
@@ -4218,7 +4218,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     expect(w.of('unlock')).toHaveLength(0);
     const ask = $('.u1d [data-restart-ask]');
     expect(ask.getAttribute('role')).toBe('dialog');
@@ -4228,11 +4228,11 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     click(btn('취소'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     click($('[data-restart-ask] button.dpri'));
     expect(w.of('unlock')).toHaveLength(1);
     expect($('.u1d [data-restart-ask]')).toBeNull();
-    expect(btn('다시 시작')).toBeUndefined();                            // 풀린 뒤 단추 없음
+    expect(btn('조종 시작')).toBeUndefined();                            // 풀린 뒤 단추 없음
   });
 
   // reviewer H1 (REVIEW-web-u4-simdrive-restart): 창 열림 상태는 연 때의 stop_gen 에 묶인다. 잠금 풀림 · stop_gen 바뀜 · 조종권 잃음이면 열림 자체를 닫음
@@ -4241,7 +4241,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     serve(KIM, 'r7');
     click(btn('조종'));
     act(() => push('r7', { latched: true, stop_gen: 2 }));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     expect($('.u1d [data-restart-ask]')).not.toBeNull();
     act(() => push('r7', { latched: false }));                          // 다른 곳(PC · 다른 창)에서 풀림
     expect($('.u1d [data-restart-ask]')).toBeNull();
@@ -4254,16 +4254,16 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     act(() => push('r7', { latched: true, stop_gen: 5 }));
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     recv(lease('r7', null));                                            // 조종권 잃음
     recv(lease('r7', KIM, 'L9'));                                       // 다시 받음
     expect($('.u1d [data-restart-ask]')).toBeNull();
     expect(w.of('unlock')).toHaveLength(0);
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     click($('[data-restart-ask] button.dpri'));
     expect(w.of('unlock')).toMatchObject([{ robot: 'r7', stop_gen: 5 }]);   // 연 때와 같은 세대일 때만 한 번
   });
@@ -4272,7 +4272,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     const ask = $('.u1d [data-restart-ask]');
     expect(ask.classList.contains('dlg')).toBe(true);
     expect(ask.parentElement!.classList.contains('u1d')).toBe(true);     // 100% = 무대(.u1d) 폭
@@ -4288,7 +4288,7 @@ describe('폰 실기 조종 동작 일곱 · 다시 시작 (시안 u1 · PC 로�
     mount(true, 'u-kim', '#/drive/r7');
     serve(KIM, 'r7');
     click(btn('조종'));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     expect($('.u1d [data-restart-ask]')).not.toBeNull();
     recv(lease('r7', KIM, 'L10'));
     expect($('.u1d [data-restart-ask]')).toBeNull();
@@ -5235,7 +5235,7 @@ describe('W94 GATE 208d5a68 맞춤', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click(btn('조종'));
-    click(btn('다시 시작'));
+    click(btn('조종 시작'));
     expect($('[data-restart-ask] .s').textContent).toBe('그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.');
     expect(EN['그 자리에서 일어선 뒤 스틱과 동작이 다시 켜집니다. 주변에 사람이 없는지 보세요.']).toBeTruthy();
   });

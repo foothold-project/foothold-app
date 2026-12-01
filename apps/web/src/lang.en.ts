@@ -343,7 +343,7 @@ export const EN: Record<string, string> = {
   '서버 계산': 'Server estimate', '서버 연결 안 됨': 'Server not connected', '걷는 중 · 멈춘 뒤 바꾸기': 'Walking · change after stopping', '리모컨 조종 중': 'Remote control in use', '연결 끊김 · 조종 끝': 'Connection lost · driving ended',
   '주의 60 °C': 'Caution 60 °C', '과열로 멈춤': 'Overheat stop', '70 °C 넘으면 주저앉습니다': 'Sits down by itself above 70 °C', '곧 보호 동작으로 주저앉습니다 · 앉혀서 식히세요': 'About to sit down to protect itself · sit it down to cool', '과열로 멈춤 · 50 도 아래까지 세우지 마세요': 'Overheat stop · do not stand it up until below 50 °C',
   '관절 온도는 색으로 표시 · 마우스를 올리면 값이 보입니다': 'Joint temperature shown by color · hover for values', '시뮬 로봇': 'Sim robot', '지도 위치 맞추기 전': 'Not aligned to the map yet', '지도 위치 맞추기': 'Align to map', '다시 맞추기': 'Align again', '담당자와 총괄만 맞출 수 있습니다': 'Only the owner or an admin can align', '승인된 지도가 없습니다. 지도 탭에서 먼저 승인하세요': 'No approved map. Approve one in the Maps tab first', '로봇이 선 자리를 누르고 머리 쪽으로 끄세요': 'Click where the robot stands and drag toward its head', '끌어서 방향을 바꿀 수 있습니다': 'Drag to change the heading', '지도 안을 누르세요': 'Click inside the map', '로봇이 멈춘 뒤 맞추세요': 'Stop the robot before aligning', '로봇이 맞추는 중': 'Robot is aligning', '로봇이 위치를 맞추지 못했습니다. 다시 찍으세요': 'The robot could not align. Pick the spot again', '지금 승인된 판이 아닙니다. 층을 다시 고르세요': 'Not the current approved map. Pick the floor again', '시뮬 로봇은 맞추지 않습니다': 'Sim robots are not aligned', '지도 위치를 맞췄습니다': 'Aligned to the map', '맞춤을 풀었습니다': 'Alignment cleared', '맞춤 약함': 'Weak match', '로봇 주변이 지도와 맞지 않습니다. 다시 맞추거나 지도를 확인하세요': 'The surroundings do not match the map. Align again or check the map', '지도 판이 바뀌었습니다. 위치를 다시 맞추세요': 'The map version changed. Align the robot again', '다시 찍기': 'Pick again', '맞출 층': 'Floor to align', '맞출 지도': 'Map to align', '맞추기': 'Align', '맞춤 풀기': 'Clear alignment', '이 서버에는 아직 지도 위치 맞추기가 없습니다': 'This server does not support map alignment yet', '현장 모름': 'Site unknown',
-  '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중': 'Moves in place with real joint values · floor dots flowing back = walking forward', '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
+  '관절값이 없어 충전 자세(엎드림)로 그림': 'No joint values · drawn in charging pose (lying)',
   '관절값이 없어 자세 값(엎드림)으로 그림': 'No joint values · drawn from pose (lying)', '관절값이 없어 걷는 속도로 걷기 꼴을 그림': 'No joint values · walking drawn from speed', '돌아가기': 'Back',
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
@@ -461,10 +461,12 @@ export const EN: Record<string, string> = {
   // D11 조종권 새 규칙(W2 가지 · 합쳐지면 langkeys 기다림 목록에서 뺌). 조종권 = control, 조종 = drive
   '조종권 회수': 'Take back control', '돌려주기': 'Give back', '담당자가 조종권을 되찾았습니다. 보는 중입니다.': 'The owner took back control. You are now watching.', '현장 리모컨이 조종하고 있습니다': 'The handheld remote has control.',
   // 넘겨받기(mai 20:09 · 같은 사람 다른 기기)
-  '휴대폰에서 조종 중입니다. 여기로 가져올까요? 휴대폰 조종은 끝납니다': 'Your phone has control. Take it here? Driving on the phone will end.',
-  'PC 에서 조종 중입니다. 여기로 가져올까요? PC 조종은 끝납니다': 'Your PC has control. Take it here? Driving on the PC will end.',
+  '다른 연결에서 조종 중입니다. 여기로 가져올까요? 그 연결 조종은 끝납니다': 'Another connection has control. Take it here? Driving on that connection will end.',
+  '다른 화면에서 조종 중입니다. 여기로 가져올까요? 그 화면 조종은 끝납니다': 'Another screen of yours has control. Take it here? Driving on that screen will end.',
   '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다': 'Another device has control. Take it here? Driving on that device will end.',
-  'PC 로 조종이 넘어갔습니다': 'Control moved to your PC.', '휴대폰으로 조종이 넘어갔습니다': 'Control moved to your phone.', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
+  '다른 화면으로 조종이 넘어갔습니다': 'Control moved to another screen.', '다른 연결로 조종이 넘어갔습니다': 'Control moved to another connection.', '휴대폰으로 조종이 넘어갔습니다': 'Control moved to your phone.',
+  '휴대폰에서 조종 중입니다. 여기로 가져올까요? 그 휴대폰 조종은 끝납니다': 'Your phone has control. Take it here? Driving on the phone will end.',
+  '엎드린 상태라 로봇이 정지 확인을 못 함': 'Lying down, so the robot cannot confirm the stop', '정지 잠금 · 엎드린 상태라 로봇이 정지 확인을 못 함': 'Stop lock · lying down, so the robot cannot confirm the stop', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
   '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',
@@ -597,7 +599,6 @@ export const EN: Record<string, string> = {
   '네트워크를 확인하세요. 다시 연결되어도 조종 입력을 자동으로 다시 보내지 않습니다.': 'Check the network. Drive input is not resent automatically after reconnecting.',
   '임무 이어 가기는 실행을 건 같은 화면에서만 할 수 있습니다.': 'A mission can be resumed only on the same screen that started the run.',
   '· 아래 값은 마지막으로 받은 정보입니다. 현재 위치와 정지 상태는 확인할 수 없습니다.': '· the values below are the last received. Current location and stop state cannot be confirmed.',
-  '현장에서 로봇이 완전히 멈췄는지 확인한 뒤 다시 누르세요.': 'Check on site that the robot has fully stopped, then press again.',
   '창 가려짐 · 조종권 반납 · 조종 시작부터 다시': 'Window hidden · control returned · start driving again',
   '서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인': 'Server disconnected · input 0 delivery unknown · check on site',
   '① 정지 확인 · 서버 보고 수평 속도': '① Stop check · server-reported horizontal speed', '로봇이 완전히 멈췄는지(수직 흔들림 포함) 현장에서 확인한 뒤 다시 누르세요.': 'Check on site that the robot has fully stopped (including vertical sway), then press again.',
@@ -1354,6 +1355,10 @@ export const EN: Record<string, string> = {
   '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.': 'The server refused the live connection (no permission). Log in again or check permissions with the Admin.',
   '서버가 답하지 않습니다.': 'The server is not answering.', '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.': 'Robot status not received yet. Press again shortly.', '앉은 자세에서 일어서기': 'Rise from sitting', '균형 서기': 'Balance stand',
   '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
+  // W181 정지 잠금 한 줄(stopcopy latchLine) · 풀기 결과 · 대기 묶음 머리
+  '정지 잠금 · 푸는 중 · 로봇 확인 기다림': 'Stop lock · releasing · waiting for the robot', '정지 잠금 · 풀리지 않음 · 현장에서 로봇 확인': 'Stop lock · not released · check the robot on site',
+  '푸는 중 · 로봇 확인 기다림': 'Releasing · waiting for the robot', '풀리지 않음 · 현장에서 로봇 확인': 'Not released · check the robot on site',
+  '정지 잠금 · 로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인': 'Stop lock · the robot did not release · check the robot on site',
   '쓰러짐에서 일어나기': 'Recover from a fall', '기쁨 표현': 'Show joy', '춤 1': 'Dance 1', '춤 2': 'Dance 2', '발 긁기': 'Scrape', '몸 기울이기': 'Tilt body', '조이스틱 입력': 'Joystick input', '자세 모드': 'Pose mode', '정적 걸음': 'Static walk',
   '뛰는 걸음': 'Trot run', '절약 걸음': 'Economy gait', '자유 걸음': 'Free walk', '자유 회피': 'Free avoid', '기본 걸음': 'Classic walk', '교차 걸음': 'Cross step', '회피 모드 바꾸기': 'Switch avoid mode', '자동 일어나기 설정': 'Set auto recovery',
   '자동 일어나기 조회': 'Get auto recovery', '현재 모드 조회': 'Check current mode', '힘 빼기 · 주저앉음': 'Damp · collapse', '앞 공중제비': 'Front flip', '왼쪽 공중제비': 'Left flip', '뒤 공중제비': 'Back flip', '앞으로 점프': 'Front jump',
@@ -1816,6 +1821,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^■ (.+) 정지 요청됨\(대체 경로\)(?: · | · )(.+)$/, (m) => `■ Stop requested for ${m[1]} (fallback path) · ${en0(m[2])}`],
   [/^▲ (.+) 정지 요청 뒤 로봇 연결이 끊겼습니다\. 지금 상태는 알 수 없습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} disconnected after the stop request. Current status unknown. Check on site.`],
   [/^■ (.+) 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/, (m) => `■ ${m[1]} stop latched · the robot reported latch and zero output.`],
+  [/^([^.·]+) 정지 잠금 · 조종 시작으로 풀기$/, (m) => `${m[1]} stop lock · start driving to release`],   // W181 drive stopLine 잠금 확인 줄(이름 + LATCH_LINE)
   // 폰 직결 STOP 이 끊긴 뒤(phone.ts simStopText · chunk df483bc2): 새 연결의 가장 새 보고 · 옛 STOP 확인은 이력
   [/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고: ([\s\S]+)$/, (m) => `Current status unknown (disconnected) · last report received: ${enR(m[1])}`],
   [/^지금 상태는 알 수 없습니다\(연결 끊김\)((?: · 마지막으로 받은 보고\(새 연결\): .+?)?) · 이력 (\S+) STOP 확인: ([\s\S]+)$/, (m) => `Current status unknown (disconnected)${newConn(m[1])} · history ${m[2]} STOP confirmed: ${enR(m[3])}`],

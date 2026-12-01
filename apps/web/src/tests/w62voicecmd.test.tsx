@@ -194,7 +194,7 @@ describe('W62 로봇 마이크 몸 명령 · 폰 조종 화면', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((x) => x.id === 'u-park')!} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true, ...(r.id === 'r7' ? r7 : {}) })) as never} />); });
     serve(FakeWS.last);
-    click(btn('조종')); click(btn('다시 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
     hear(FWD, 'L-other'); tick(200); expect(lastCmd()).toEqual([0, 0, 0]);
     hear(FWD);
     noDialog();

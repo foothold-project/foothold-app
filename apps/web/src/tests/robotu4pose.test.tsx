@@ -45,14 +45,17 @@ const btn = (n: string) => $(`[data-u4-act="${n}"]`)!;
 
 describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 11/30 01:12 · app-lx 01:15 · 01:17)', () => {
   // W44(실서버 live-0953): 엎드림에서 두 단추가 같은 글 「일어서기」 · 같은 명령(StandUp)이라 따로 둔 StandUp 칸은 숨김 · 일어서기는 L2+A 칸 하나(전: 두 단추 다 StandUp)
-  it('엎드림(LYING): 「엎드리기」 단추가 「일어서기」 로 바뀌고 누르면 StandUp · 따로 둔 일어서기 칸은 숨어 「일어서기」 는 하나', () => {
+  // W181(5195 단추 표 · 팀장 지시): 엎드림 중 「엎드리기」 는 숨기거나 「일어서기」 로 바꾸지 않고 회색(까닭 한 줄) · 「일어서기」 는 제 칸 하나 그대로
+  it('엎드림(LYING): 「엎드리기」 는 회색으로 남고 누르면 보내지 않음 · 「일어서기」 는 제 칸 하나 · 누르면 StandUp', () => {
     take({ posture: { state: 'LYING' } as never });
-    expect(btn('StandDown').textContent).toContain('일어서기');
-    expect(btn('StandDown').getAttribute('aria-disabled')).toBeNull();
-    expect($('[data-u4-act="StandUp"]')).toBeNull();
+    expect(btn('StandDown').textContent).toContain('엎드리기');
+    expect(btn('StandDown').getAttribute('aria-disabled')).toBe('true');
+    expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
     expect(acts().filter((a) => a.textContent!.includes('일어서기'))).toHaveLength(1);
-    expect(acts()).toHaveLength(6);
+    expect(acts()).toHaveLength(7);
     click(btn('StandDown'));
+    expect(sentActs()).toEqual([]);
+    click(btn('StandUp'));
     expect(sentActs()).toEqual(['StandUp']);
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(acts()).toHaveLength(7);   // 서면 일곱 칸 그대로
@@ -75,7 +78,7 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));
     expect(btn('StandUp').getAttribute('aria-disabled')).toBeNull();
-    expect(btn('StandUp').querySelector('em')!.textContent).toBe('L2+A');
+    expect(btn('StandUp').querySelector('em')!.textContent).toBe('');   // W181: 일어서기 키는 키 표 정본에 없어 글 없음(옛 L2+A = 엎드리기와 같은 키)
   });
   it('서버가 SITTING 을 보고하면 일어서기 = RiseSit', () => {
     take({ posture: { state: 'SITTING' } as never });
@@ -92,15 +95,14 @@ describe('자세 단추: 엎드리기 토글 · 앉은 뒤 일어서기 (팀장 
     click(btn('StandUp'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit']);
     act(() => push('r7', { posture: { state: 'LYING' } as never }));
-    expect($('[data-u4-act="StandUp"]')).toBeNull();   // W44: 엎드림이면 일어서기는 L2+A 칸 하나
-    expect(btn('StandDown').getAttribute('aria-disabled')).toBeNull();
-    click(btn('StandDown'));
+    expect(btn('StandDown').getAttribute('aria-disabled')).toBe('true');   // W181: 엎드림 중 엎드리기 회색 · 일어서기는 제 칸
+    click(btn('StandUp'));
     expect(sentActs()).toEqual(['Sit', 'RiseSit', 'StandUp']);
   });
   it('거절 code 는 사람 말로 단추 아래 한 줄(WRONG_POSTURE)', () => {
     take({ posture: { state: 'LYING' } as never });
     w.auto = (m) => w.recv(m.t === 'action' ? { t: 'reply', id: m.id, ok: false, error: { code: 'WRONG_POSTURE', message: 'x' } } : { t: 'reply', id: m.id, ok: true });
-    click(btn('StandDown'));   // W44: 엎드림의 일어서기 = L2+A 칸(StandUp 칸은 숨김)
+    click(btn('StandUp'));   // W181: 엎드림의 일어서기 = 제 칸(엎드리기는 회색)
     expect($('[data-u4-why]')!.textContent).toContain('지금 자세에서는 할 수 없습니다');
   });
 });
@@ -146,7 +148,7 @@ describe('W116 동작은 모드 · 제어 · 자세로 막지 않음 · 로봇 �
   const every = (p: Partial<ScreenState>, want: string[]) => {
     take(p);
     for (const n of ALL) { const b = btn(n); expect(b.getAttribute('aria-disabled'), n).toBeNull(); expect(b.title, n).toBe(''); expect(b.style.pointerEvents, n).toBe('');
-      expect(b.querySelector('em')!.textContent, n).toMatch(/^[LR][12]\+[ABXY]$/); click(b); }   // W120 · mai 00:55: 작은 글 = 리모컨 조합(L1+A 등)뿐 · 「순정 확인 전」 같은 조건 글 없음
+      expect(b.querySelector('em')!.textContent, n).toMatch(n === 'StandUp' ? /^([LR][12]\+[ABXY])?$/ : /^[LR][12]\+[ABXY]$/); click(b); }   // W181: 일어서기 키는 키 표 정본에 없으면 글 없음(앉은 뒤 RiseSit = R1+B)   // W120 · mai 00:55: 작은 글 = 리모컨 조합(L1+A 등)뿐 · 「순정 확인 전」 같은 조건 글 없음
     expect(sentActs()).toEqual(want);
     expect(box.textContent).not.toMatch(/순정 확인 전|저수준 제어 중에는 쓸 수 없음|START 중 안 됨/);
   };
@@ -173,7 +175,7 @@ describe('W116 동작 결과 새 code · 로봇 탭', () => {
   });
   it.each([['ALREADY_LYING', '이미 엎드려 있습니다'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기'], ['RUNNER_IGNORED_STOPPED', '정지 잠금 · 조종 시작으로 풀기']])('%s = %s', (code, text) => {
     take({ posture: { state: 'LYING' } as never });
-    click(btn('StandDown')); const id = w.of('action')[0].id as string;
+    click(btn('StandUp')); const id = w.of('action')[0].id as string;   // W181: 엎드림의 일어서기 = 제 칸
     res(id, code, 'REJECTED', 'StandUp'); expect(why()).toBe(text);
   });
   // W123(app-lx 01:31 · mai 01:39): 잠긴 START 로봇에서 앱 자세 · 동작 단추는 error.code LATCHED 로 거절 → 섬 한 줄 「정지 잠금 · 조종 시작으로 풀기」 누를 때마다 한 번

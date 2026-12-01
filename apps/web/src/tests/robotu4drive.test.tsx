@@ -300,9 +300,9 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect($('[data-cell="battery"] [data-bat]')!.getAttribute('data-bat')).toBe('64');
     click($('[data-u4-act="StandDown"]')!); expect(w.of('action').length).toBe(0);
     click(begin());
-    expect($('[data-zc="holder"] b')!.textContent).toBe('나');   // W111: 머리 줄 조종자 칩 없앰 · 큰 보기 로봇 카드 · 키 안내 섬 「조종 중」
+    expect($('[data-zc="holder"]')).toBeNull();   // W181(5195 같은 말 셋): 내 조종은 머리줄 「Go2-7 조종 중」 칩 한 곳 · 카드 「조종 나」 · 가운데 「조종 중」 없음
     expect($('[data-u4-keys]')!.textContent).toContain('조종권을 받았습니다');   // W118: 안내는 키 안내 알약 자리 한 섬
-    tick(ISLAND_CAUTION_MS + 100); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_MINE); expect($('[data-u4-isle-lease]')).toBeNull();   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
+    tick(ISLAND_CAUTION_MS + 100); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_MINE); expect($('[data-u4-keys]')!.style.display).toBe('none'); expect($('[data-u4-isle-lease]')).toBeNull();   // W181: 접힌 「조종 중」 알약은 숨김(머리줄 칩과 같은 말)   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
   });
 
   it('키 조종은 이 화면이 보이는 동안 그대로, 창 초점 잃음 = 바로 0 + 안내, 자동 재개 없음 · 다른 로봇을 고르면 키는 더 보내지 않음', () => {

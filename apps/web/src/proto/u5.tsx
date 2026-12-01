@@ -6,7 +6,14 @@ import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSumm
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
 import { realDash } from '../fleetorder';
-import { stopLine } from '../serverdrive';
+import { refusedText, stopLine } from '../serverdrive';
+import { latchLine } from '../stopcopy';
+/** 타일 정지 한 줄(W181): 로봇 정지 확인(잠금 · 멈춤)이면 로봇 탭 섬과 같은 함수 · 같은 서버 값(거절 까닭 · 자세)으로 사람 말 한 줄. 옛 「로봇 정지 확인 · 잠금·출력 0·수평 속도 0」 은 개발자 말이고,
+ *  같은 때 로봇 탭은 「풀리지 않음」 이라 반대 말로 읽혔음. 그 밖(보내는 중 · 접수 · 실패 · 관문)은 stopLine 그대로 */
+export const tileStop = (l: Parameters<typeof stopLine>[0]) => {
+  const x = stopLine(l), s = l.state;
+  return x && x.tone === 'ok' ? { ...x, text: latchLine({ why: refusedText(s?.unlock_refused), lying: s?.posture?.state === 'LYING' }) } : x;
+};
 import { ownerName, robotStatus, runOn, type Robot, batPct } from '../fake';
 import { GAITS } from '../gait';
 import { pickInfo } from '../go2status';
@@ -225,7 +232,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
-    stop: x.unknown === 'summary' ? null : stopLine(rt.get(x.id)),
+    stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
     x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: needs(x) || !!lvTemp || !!incident,
     flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
