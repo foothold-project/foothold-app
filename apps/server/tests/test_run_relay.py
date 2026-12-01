@@ -112,13 +112,35 @@ def test_assignment_must_be_active_for_this_robot_and_version(seeded):
     engine.dispose()
 
 
+def approve_synthetic_map(trial, seeded, rid, owner, scope):
+    engine = create_engine(seeded['urls']['migrate'])
+    try:
+        with DBSession(engine) as db:
+            db.get(Floor, UUID(scope['floor_id'])).approved_version_id = UUID(scope['map_version_id'])
+            db.commit()
+        placed = trial.put(f'/api/v1/robots/{rid}/map-alignment', headers=owner, json={
+            'floor_id': scope['floor_id'], 'map_version_id': scope['map_version_id'], 'x': 0., 'y': 0., 'yaw': 0.})
+        assert placed.status_code == 200, placed.text
+    finally:
+        engine.dispose()
+
+
+def real_run_state(scope, stop_ref):
+    sample = state(3, stop_ref=stop_ref, field_gate='OPEN', devices_changed=[], remote_held=False)
+    sample.update(latched=False, mode='USER', battery={'soc': 80}, pose={
+        'floor_id': scope['floor_id'], 'map_version_id': scope['map_version_id'],
+        'x': 0., 'y': 0., 'yaw': 0., 'confidence': .9})
+    return sample
+
+
 def test_owner_run_start_and_control_reach_agent_and_result_returns(trial, seeded):
     rid = seeded['robots']['mine']
     owner = app_token(trial)
     good = synthetic_assignment(seeded)
+    approve_synthetic_map(trial, seeded, rid, owner, good)
     with trial.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
-        ag.send_json(hello())
+        ag.send_json(hello(execution_capabilities={'contract': 'scenario/2', 'revision': 1, 'actions': []}))
         receive(ag, 'lease'); receive(ag, 'stop'); receive(ag, 'field_approval')
         with screen(trial, owner) as ws, screen(trial, owner) as second:
             lease = take(ws, ag, rid)
@@ -128,7 +150,7 @@ def test_owner_run_start_and_control_reach_agent_and_result_returns(trial, seede
             assert unlock['user_id'] == str(seeded['users']['one'])
             assert unlock['display_name'] == ONE_NAME  # the relay shows the person behind it (web sim tab)
             run_id, screen_id = str(uuid4()), str(uuid4())
-            ag.send_json(state(3, stop_ref=ag.stop_ref))  # fresh, still measurement
+            ag.send_json(real_run_state(good, ag.stop_ref))
             ident = send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id, **good)
             assert reply(ws, ident)['ok']
             body = receive(ag, 'run.start')

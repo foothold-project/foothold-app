@@ -2,7 +2,7 @@
 // 관문(담당 · 조종권 · 배정 · 멈춤 확인)은 서버가 본다. 여기는 지금 상태에 맞는 주 단추 하나, 조종권 · 잠금 해제로 잇기, 보내는 중 · 거절 문구,
 // 그리고 state.run 이 실제로 바뀐 뒤에만 성공 문구. STOP 은 머리줄 그대로(이 칸은 STOP 자리를 쓰지 않는다).
 import { useEffect, useState } from 'react';
-import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
+import type { Assignment, RunPrecheckResult, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { api } from '../api';
 import type { Robot, User } from '../fake';
 import { leaseAction, rt, runSay, useLive, type Live, type RunReq } from '../rt';
@@ -47,6 +47,49 @@ export function useRef0(scen: Scenario | null | undefined, a: Assignment | null 
     ? { assignment_id: a.id, scenario_id: s.id, scenario_version: v, floor_id: s.floor_ids[0], map_version_id: s.map_version_ids[0] } : null;
 }
 
+const PRECHECK_KEYS = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'] as const;
+
+/** Refresh the current assignment's server assessment while the start panel is open. */
+export function useRunPrecheck(assignment: string | undefined, connected: boolean, cancel?: AbortSignal) {
+  const [checked, setChecked] = useState<{ assignment: string; result: RunPrecheckResult | null }>();
+  useEffect(() => {
+    setChecked(undefined);
+    if (!assignment || !connected || cancel?.aborted) return;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    cancel?.addEventListener('abort', abort, { once: true });
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      let result: RunPrecheckResult | null;
+      try {
+        const value = await api.runPrecheck(assignment, controller.signal);
+        result = value?.simulation === false && Array.isArray(value.items) &&
+          value.items.length === PRECHECK_KEYS.length &&
+          PRECHECK_KEYS.every((key) => value.items.some((item) => item?.key === key && typeof item.ok === 'boolean' &&
+            typeof item.name === 'string' && typeof item.message === 'string')) ? value : null;
+      } catch {
+        result = null;
+      }
+      if (controller.signal.aborted) return;
+      setChecked({ assignment, result });
+      timer = setTimeout(refresh, 2000);
+    };
+    void refresh();
+    return () => {
+      abort();
+      cancel?.removeEventListener('abort', abort);
+      clearTimeout(timer);
+    };
+  }, [assignment, connected, cancel]);
+  const result = assignment && connected && checked?.assignment === assignment ? checked.result : undefined;
+  return {
+    items: result?.items ?? [],
+    ok: result?.ok === true && result.items.every((item) => item.ok === true),
+    why: result === undefined ? '실행 전 점검 중…' : result === null ? '실행 전 점검 결과를 받지 못했습니다.'
+      : result.ok && result.items.every((item) => item.ok) ? '' : '실행 전 점검 결과를 확인하세요.',
+  };
+}
+
 /** 임무 화면 조종권 단추 하나(lead 07:28 · D11): 담당자 = take(남이 쥐어도 되찾기) · 담당 아닌 운영자 = request · 총괄 = 서버 lease_actions(회수 · 돌려주기),
  *  총괄이 남이 쥔 로봇에서 회수가 아니면 단추 없음 · 비었으면 잡기. 시나리오(RUN)가 쥐면 null(부르는 쪽 글). user 를 모르면(옛 부르는 곳) 옛 규칙 */
 export type Gate = { op: 'take' | 'request' | 'recall' | 'return'; label: string; busy: boolean };
@@ -70,10 +113,13 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   useEffect(() => (watch ? rt.watch(robot.id) : undefined), [robot.id, watch]);
   const l = useLive(robot.id), r = l.state?.run, on = !!r && !DONE.includes(r.status), q = l.runReq;
   const ref = useRef0(scen, assign), [ask, setAsk] = useState(false);
+  const checking = !robot.sim && !on && !!ref;
+  const check = useRunPrecheck(checking ? ref.assignment_id : undefined,
+    rt.link().at === 'open' && l.state?.connection === 'ONLINE');
   // 「다시 시작」 확인 창(u4_10 · 연 때의 stop_gen · 조종권에 묶음 · 21:08 결정)
   const restart = useRestartAsk(() => { const x = rt.get(robot.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const busy = !!q && (q.phase === 'sending' || q.phase === 'sent' || (q.phase === 'done' && !shows(q, r)));
-  const send = (op: RunReq['op']) => { setAsk(false); if (op === 'start') { if (ref) rt.run(robot.id, 'start', { run_id: crypto.randomUUID(), ...ref }); } else if (r) rt.run(robot.id, op, { run_id: r.run_id }); };
+  const send = (op: RunReq['op']) => { setAsk(false); if (op === 'start') { if (ref && (robot.sim || check.ok)) rt.run(robot.id, 'start', { run_id: crypto.randomUUID(), ...ref }); } else if (r) rt.run(robot.id, op, { run_id: r.run_id }); };
 
   // 앞 단계: 조종권 · 다시 시작(잠금 해제) · 배정. 단추를 회색으로 두지 않고 그다음 할 일로 잇는다
   let gate: JSX.Element | null = null;
@@ -96,9 +142,15 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   return <div className="mr" data-run-ctl={robot.id}>
     <div className="mr-head"><b>{robot.name}</b>{r && <span className="lbl" data-run-status>{STATUS[r.status]}{on ? ` · ${r.progress.done}/${r.progress.total}` : ''}</span>}</div>
     {restart.live && <RestartAskBox name={robot.name} inline cancel={restart.close} go={() => restart.go(() => rt.unlock(robot.id))} />}
+    {checking && check.items.length > 0 && <ul className="mr-checks" aria-label="실행 전 점검">
+      {check.items.map((item) => <li key={item.key} data-run-check={item.key} data-ok={item.ok}>
+        <strong>{item.name} · {item.ok ? '통과' : '실패'}</strong> {item.message}
+      </li>)}
+    </ul>}
+    {checking && !gate && check.why && <p className="mr-gate" role="status">{check.why}</p>}
     {gate ? <p className="mr-gate" data-run-gate>{gate}</p>
       : <div className="mr-row">
-        <button type="button" className="btn pri" data-run-main={main[0]} disabled={busy} onClick={() => send(main[0] as RunReq['op'])}>{main[1]}</button>
+        <button type="button" className="btn pri" data-run-main={main[0]} disabled={busy || (checking && !check.ok)} onClick={() => send(main[0] as RunReq['op'])}>{main[1]}</button>
         {on && !ask && <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>}
       </div>}
     {ask && on && !gate && <p className="mr-gate" data-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>

@@ -15,6 +15,7 @@ def relay():
     realtime.clock = lambda: 0
     realtime.arbiter = Arbiter(realtime.clock)
     realtime.owner_uncertain = False
+    realtime.real_mission_policy_epoch = 0
     realtime.field_approved = lambda rid: True
     realtime.robot_changes = set()
     realtime.effect_depth = 0

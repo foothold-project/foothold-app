@@ -155,6 +155,24 @@ describe('임무 탭(W2)', () => {
 
   // 시안 u15_2: 배정 · 실행은 오늘 일정 칸을 눌러 «실제 로봇 시작 전 점검» 창에서. 로봇은 그 칸의 로봇(sl2 = 시뮬 r2 · s2 배정 없음, sl1 = 실기 r1 · s2 ACTIVE)
   const preflight = async (slotId: string) => { await click($(`[data-slot="${slotId}"]`)); await click($('[data-preflight]')); expect($('[data-preflight-box]')).toBeTruthy(); };
+  it.each((['PREPARING', 'MOVING'] as const).flatMap((status) =>
+    (['창 단추', '머리줄 단추', 'Space'] as const).map((input) => [status, input] as const)))(
+    'PC 점검 창 %s 중 %s 한 번으로 해당 로봇에 STOP을 보낸다', async (status, input) => {
+      await mount('#/missions');
+      const w = FakeWS.last;
+      act(() => w.open());
+      await preflight('sl1');
+      act(() => w.recv(state('r1', { real_run_ready: true, run: {
+        run_id: 'test-run', status, progress: { done: 0, total: 3 }, step: 0, wait_reason: null, fail_code: null,
+      } })));
+      if (input === 'Space') {
+        act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', bubbles: true, cancelable: true })));
+      } else {
+        await click($(input === '창 단추' ? '[data-preflight-stop]' : '.bar [data-stop]'));
+      }
+      expect(w.of('stop').map((m) => m.robot)).toEqual(['r1']);
+    });
+
   it('u6_8: 오늘 일정 칸을 누르면 오른쪽에 그 칸의 시각 · 로봇을 읽기로 보이고 「새로 넣기 ›」 로 돌아감', async () => {
     await mount('#/missions');
     await click($('[data-slot="sl1"]'));

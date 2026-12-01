@@ -1368,6 +1368,8 @@ def create_app(settings: Settings | None = None):
     trash.install(app, DB, Identity, fail, authorize, event)
     runs.install(app, DB, fail)
     precheck.install(app, DB, Identity, fail)
+    from . import map_alignment
+    map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)
     photos.install(app, DB, Identity, fail, authorize)
     external_camera.install(app, UploadIdentity, upload_write, fail, authorize)
     from . import robot_installer_api

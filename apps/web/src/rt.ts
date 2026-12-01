@@ -98,6 +98,7 @@ const RUN_TEXT: Record<string, string> = {
   RUN_MOVING: '{robot} 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.',
   RUN_ASSIGNMENT_INVALID: '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
   RUN_STOPPED: '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
+  RUN_SPEED_POLICY: '{robot} 조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',
   RUN_PRECHECK_FAILED: '{robot} 배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
   RUN_BATTERY_LOW: '{robot} 배터리가 실행 기준보다 낮습니다. 충전 뒤 다시 누르세요.',
   RUN_UNSUPPORTED: '{robot} 이 실행기에서 실기 임무를 지원하지 않습니다.',

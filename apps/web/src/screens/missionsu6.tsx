@@ -2,7 +2,7 @@
  *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 비우거나 잠그고 까닭 한 줄.
  *  일정 · 가용 · 예상은 폰 판(missiontab.tsx)과 같은 훅(usePlan · useRoute · useMissionList), 배정 · 실행은 시안 u15_2 창(missionsu6pre.tsx).
  *  탭 안의 모든 단추는 시안 화면 흐름(u6_1 ~ u6_9 · u15_1 · u15_2)으로만 간다 */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
 import '../proto/pc.pv.css';
 import '../proto/dark.pv.css';
@@ -32,7 +32,12 @@ import { DAY_KEYS, busyText, useOrgBusy } from '../orgbusy';
 /** 화면(시안 장): 목록 · 일정(u6_1 · u6_8 · u6_9) / 새 임무 고르기(u6_2) / 만들기(u6_3 · 4 · 5) / 모의 실행(u6_6) / 보고서(u6_7) */
 export type View = { at: 'main' } | { at: 'setup' } | { at: 'plan'; id: string; floor: string; robot: string; gait: string } | { at: 'rehearse' } | { at: 'result'; run: string; robot: string };
 
-export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
+type MissionProps = Pick<Ctx, 'user' | 'robots' | 'cancel'> & {
+  setStopTarget?: (id: string | null) => void;
+  stopRobot?: (id: string) => void;
+};
+
+export function MissionsU6(c: MissionProps & { initial?: View }) {
   const light = useTheme()[1];
   const tree = useTree(c.cancel), places = useMemo(() => floorsOf(tree.tree), [tree.tree]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
@@ -164,7 +169,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
 }
 
 /** u6_1 · u6_8 · u6_9: 왼쪽 임무 목록 · 가운데 지도 · 오른쪽 일정에 추가(또는 배정 · 실행, 고장 재배정) · 아래 오늘 일정 */
-function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }: { c: Pick<Ctx, 'user' | 'robots' | 'cancel'>; m: List; plan: Plan; route: Route; go: (v: View) => void;
+function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }: { c: MissionProps; m: List; plan: Plan; route: Route; go: (v: View) => void;
   fix: Fix; fixOff: boolean; setFixOff: (v: boolean) => void; rehearseFix: (scenario: string) => void }) {
   const x = m.cur, [pick, setPick] = useState<string | null>(null), [pre, setPre] = useState(false), [hide, setHide] = useState<{ route?: boolean; zone?: boolean }>({});
   const org = useOrgBusy(c.cancel);
@@ -172,6 +177,13 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
   // u6_8: 방금 넣은 칸, 또는 오늘 일정에서 누른 칸 → «실제 로봇 시작 전 점검»(u15_2)
   const made = pick ?? (p.msg?.ok ? p.made : null), slot = made ? p.slots?.find((y) => y.id === made) : undefined;
   const sx = slot?.scenario_id ? m.all?.find((y) => y.id === slot.scenario_id) : undefined, sr = slot ? c.robots.find((r) => r.id === slot.robot_id) : undefined;
+  const preflightTarget = pre && sx && sr ? sr.id : null;
+  const setStopTarget = c.setStopTarget;
+  useLayoutEffect(() => {
+    if (!preflightTarget) return;
+    setStopTarget?.(preflightTarget);
+    return () => setStopTarget?.(null);
+  }, [preflightTarget, setStopTarget]);
   return <>
     <List x={x} m={m} p={p} edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
     <div className="map" style={{ left: '388px', top: '88px', width: '1112px', height: '600px' }} aria-label="임무 지도">
@@ -188,6 +200,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
       : <Side x={slot && sx ? sx : x} robots={c.robots} p={p} slot={slot} rehearse={() => go({ at: 'rehearse' })} made={!!slot} preflight={() => setPre(true)} unpick={() => setPick(null)} />}
     <Day robots={c.robots} p={p} names={(id) => m.list.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => { setPick(id); setPre(false); }} />
     {pre && slot && sr && sx && <Preflight robot={sr} scen={sx} user={c.user} cancel={c.cancel} close={() => setPre(false)}
+      stop={c.stopRobot ? () => c.stopRobot!(sr.id) : undefined}
       sub={`${sx.name} · ${route.place && sx.floor_ids[0] === route.place.floor.id ? floorName(route.place.floor.name) : '층'} · ${hm(slot.start)} ~ ${hm(slot.end)}`} />}
     {p.msg?.ok && x && <div className="g toast" role="status" data-add-msg>
       <Ic d={IC.check} s={20} style={{ color: '#00c389' }} />{p.msg.text}</div>}

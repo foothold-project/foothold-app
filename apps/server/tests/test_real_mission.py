@@ -18,10 +18,12 @@ from .test_run_relay import prepare, relay  # noqa: F401
 
 def ready(relay):
     rt, rid, peer, actor, msg = prepare(relay)
+    peer.observed_stop_ref = rt.arbiter.robot(rid).stop_ref
     peer.state.update(latched=False, remote_held=False, field_gate='OPEN', battery={'soc': 70},
         location=dict(floor_id=str(msg.floor_id), map_version_id=str(msg.map_version_id), confidence=.9),
         devices=[], execution_capabilities=dict(contract='scenario/2', revision=1, actions=[]))
     rt.factory = object()
+    rt.real_mission_policy_epoch = 0
     request = C.AgentRunStart(request_id=msg.id, user_id=actor.user, **msg.model_dump(
         exclude={'t', 'id', 'proto', 'robot', 'confirm_duplicate'}))
     return rt, rid, peer, actor, request
@@ -30,7 +32,7 @@ def ready(relay):
 def check(peer):
     map_id = peer.state['location']['map_version_id']
     items = precheck.evaluate(C.OrgSettings(), precheck.agent_snapshot(peer.state), [map_id], [map_id], [])
-    return C.RunPrecheckResult(ok=all(item.ok for item in items), simulation=False, items=items)
+    return C.RunPrecheckResult(ok=all(item.ok for item in items), simulation=False, items=items), C.OrgSettings()
 
 
 def wire(rt, peer, request, change=None):
@@ -60,7 +62,7 @@ def test_real_wire_issues_one_run_bound_proof_and_keeps_user_holder(relay):
     proof = rt.real_plan_proof(rid, request.run_id)
     assert proof.authorization().model_dump(mode='json') == dict(
         run_id=str(request.run_id), user_id=actor.user, lease_id=str(request.lease_id),
-        screen_id=str(request.screen_id), assignment_id=str(request.assignment_id), battery_min_pct=30)
+        screen_id=str(request.screen_id), assignment_id=str(request.assignment_id), battery_min_pct=30, max_vx=1.5, max_wz=.5)
     assert rt.real_plan_proof(rid, uuid4()) is None
     assert rt.arbiter.robot(rid).holder.holder_type == 'USER'
     peer.state['reported_run'] = dict(run_id=str(request.run_id), status='MOVING')
@@ -114,7 +116,7 @@ def test_stop_while_start_waits_for_socket_send_lock_clears_proof(relay):
         async with peer.send_lock:
             task = asyncio.create_task(rt.run_start_send(peer, request.model_dump(mode='json')))
             await asyncio.wait_for(checked.wait(), 1.)
-            assert rt.real_plan_proof(rid, request.run_id) is not None
+            assert rt.real_plan_proof(rid, request.run_id) is None
             rt.arbiter.robot(rid).stop_ref += 1
         await task
 

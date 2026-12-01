@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from anyio import from_thread
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import ValidationError
@@ -39,7 +40,7 @@ class ReportRejected(Exception):
     """A business rejection, rolled back before a durable quarantine decision."""
 
 
-@dataclass(frozen=True)
+@dataclass
 class RealStartProof:
     robot_id: UUID
     request: C.AgentRunStart
@@ -47,6 +48,9 @@ class RealStartProof:
     checked: C.RunPrecheckResult
     stop_mark: tuple
     expires: float
+    motion_caps: tuple[float, float]
+    policy_epoch: int
+    phase: str = 'pending'
 
     def matches_report(self, robot, body):
         return (self.checked.ok and not self.checked.simulation and self.robot_id == robot.id
@@ -58,7 +62,8 @@ class RealStartProof:
     def authorization(self):
         threshold = next(item.threshold for item in self.checked.items if item.key == 'BATTERY')
         return C.RealRunAuthorization(**self.request.model_dump(include={
-            'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}), battery_min_pct=int(threshold))
+            'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}), battery_min_pct=int(threshold),
+            max_vx=self.motion_caps[0], max_wz=self.motion_caps[1])
 
 
 def assigned_version(db, org_id, robot_id, msg):
@@ -270,17 +275,17 @@ def install(app, DB, fail):
         caps = execution_capabilities(app.state.realtime, robot.id)
         real_start = None
         if not robot.simulation:
-            real_start = app.state.realtime.real_plan_proof(rid, run_id)
+            real_start = from_thread.run(app.state.realtime.issued_real_plan, rid, run_id)
             if real_start is None or run_contract != 'scenario/2':
                 fail(422, 'PRECHECK_FAILED', '실기 배정·시작 사용자·실행 전 점검 증명이 필요합니다.')
         row, plan = fixed_scenario(db, robot, identifier, version, fail,
             capabilities=caps, revision=execution_capability_revision, simulation_map_version_id=simulation_map_version_id,
             real_start=real_start)
-        if real_start is not None and app.state.realtime.real_plan_proof(rid, run_id) is not real_start:
-            fail(422, 'PRECHECK_FAILED', '계획을 받는 동안 실기 실행 승인이 바뀌었습니다.')
         for proof in plan.map_proofs:
             db.execute(insert(AgentPlanMap).values(org_id=robot.org_id, robot_id=robot.id,
                 scenario_version_id=row.id, map_version_id=proof.map_version_id).on_conflict_do_nothing())
+        if real_start is not None and not from_thread.run(app.state.realtime.claim_real_plan, rid, run_id, real_start):
+            fail(422, 'PRECHECK_FAILED', '계획을 받는 동안 실기 실행 승인이 바뀌었습니다.')
         return plan
 
     @app.get('/api/v1/agent/map-versions/{identifier}/image', response_class=FileResponse)
@@ -417,16 +422,27 @@ def rejection(raw, code, expected=None):
 HISTORY_KEYS = frozenset({'sim_history', 'joint_log'})
 
 
-def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None):
+def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None):
     """ACK/quarantine only after commit; robot lock serializes all replay decisions.
 
     history_at: only sim_history.write_run (never the agent link) passes a past receive time.
     It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell)."""
     with factory.begin() as db:
-        return record_in(db, org_id, rid, msg, capabilities, history_at=history_at, real_start=real_start)
+        result = record_in(db, org_id, rid, msg, capabilities, history_at=history_at,
+                           real_start=real_start, real_guard=real_guard)
+        if real_guard is not None and result and result['t'] == 'run.recorded':
+            db.flush()
+            if not real_guard():
+                db.rollback()
+        else:
+            return result
+        if db.in_transaction():
+            return result
+    # Persist the quarantine as its own transaction after rolling back the run.
+    return record(factory, org_id, rid, msg, capabilities)
 
 
-def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None):
+def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None, real_guard=None):
     """record() inside the caller's transaction: sim_history.write_run commits a whole past run
     as one unit (an interrupted import leaves nothing behind, never an open run)."""
     raw = msg if isinstance(msg, dict) else msg.model_dump(mode='json', exclude_unset=True)
@@ -447,10 +463,10 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_
     key = (robot.id, identity.agent_instance_id, identity.report_seq)
     accepted = db.get(RunReport, key)
     denied = db.get(RunReportRejection, (*key, fingerprint))
-    if accepted is not None and accepted.request_hash == fingerprint:
-        return identity.model_dump(mode='json')
     if denied is not None:
         return rejection(raw, denied.code)
+    if accepted is not None and accepted.request_hash == fingerprint:
+        return identity.model_dump(mode='json')
     prior_denial = db.scalar(select(RunReportRejection).where(
         RunReportRejection.robot_id == robot.id,
         RunReportRejection.agent_instance_id == identity.agent_instance_id,
@@ -492,8 +508,17 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_
                     parsed = C.DurableAgentEvent.model_validate(raw)
             else:
                 parsed = C.DurableAgentRunUpdate.model_validate(raw)
+            if not robot.simulation and raw.get('code') == 'RUN_STARTED' and real_start is None:
+                run_id = report_run_id(raw)
+                previous_run = db.get(Run, run_id) if run_id is not None else None
+                if previous_run is not None and previous_run.robot_id == robot.id:
+                    raise ReportRejected('RUN_REPORT_CONFLICT')
+            if real_guard is not None and not real_guard():
+                raise ReportRejected('RUN_REPORT_PROVENANCE')
             apply_report(db, robot, parsed, received, capabilities, history=history_at is not None, real_start=real_start)
             db.flush()
+            if real_guard is not None and not real_guard():
+                raise ReportRejected('RUN_REPORT_PROVENANCE')  # STOP during the record work rolls it back
     except ReportRejected as exc:
         code = str(exc)
     except ValidationError:
@@ -512,6 +537,28 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_
     else:
         db.add(RunReport(**fields))
     return rejection(raw, code) if code else identity.model_dump(mode='json')
+
+
+def refuse_start_ack(factory, org_id, rid, raw):
+    """A STOP won after commit but before the first ACK. Close the queued run and deny replay."""
+    identity = report_identity(raw)
+    run_id = report_run_id(raw)
+    code = 'RUN_REPORT_PROVENANCE'
+    with factory.begin() as db:
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid)).with_for_update(key_share=True))
+        if robot is None or identity is None or run_id is None:
+            return rejection(raw, code)
+        key = (robot.id, identity.agent_instance_id, identity.report_seq)
+        accepted = db.get(RunReport, key)
+        run = db.get(Run, run_id)
+        if accepted is not None and run is not None and run.robot_id == robot.id and run.status == 'QUEUED':
+            denied_key = (*key, accepted.request_hash)
+            if db.get(RunReportRejection, denied_key) is None:
+                db.add(RunReportRejection(org_id=org_id, robot_id=robot.id, agent_instance_id=identity.agent_instance_id,
+                    report_seq=identity.report_seq, request_hash=accepted.request_hash, monotonic_s=accepted.monotonic_s,
+                    run_id=run.id, code=code, at=now()))
+            run.status, run.ended_at, run.fail_code = 'CANCELED', now(), 'START_AUTHORIZATION_LOST'
+    return rejection(raw, code)
 
 
 def temperature_tier(db, org_id, celsius):

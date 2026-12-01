@@ -3,10 +3,11 @@
  *  점검 줄은 모두 실제 값: 연결(화면 소켓 · 로봇 latency_ms) · 조종권(holder) · 로봇 상태(걸음 · 자세 · 배터리 · 관절 온도 최고) · 시작 자리(로봇 위치와 첫 지점 거리) */
 import { useEffect, useState } from 'react';
 import type { Assignment, RunSnapshot, Scenario } from '../../../contracts/ts';
+import { useStopPress } from '../App';
 import { ApiFail, api } from '../api';
 import type { Robot, User } from '../fake';
 import { failStamp, rt, runSay, useLive, type RunReq } from '../rt';
-import { gateGo, leaseGate, useAssign, useRef0 } from './missionrun';
+import { gateGo, leaseGate, useAssign, useRef0, useRunPrecheck } from './missionrun';
 import { IC, Ic } from './missionsu6';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
@@ -47,6 +48,13 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   rows.push({ key: 'start', ok: off != null && off <= START_OFF_M, label: '시작 자리',
     text: !w0 ? '지점 없음' : off == null ? (at?.floor_id && at.floor_id !== w0.floor_id ? '로봇이 다른 층에 있음' : '로봇 위치를 받지 못함') : off <= START_OFF_M ? `첫 지점과 ${off.toFixed(1)} m` : `지도와 ${off.toFixed(1)} m 어긋남` });
 
+  const checking = !!robot && !robot.sim && !on && !!ref;
+  const check = useRunPrecheck(checking ? ref.assignment_id : undefined, net && s?.connection === 'ONLINE', cancel);
+  for (const item of check.items) {
+    rows.push({ key: item.key, ok: item.ok, label: item.name,
+      text: `${item.ok ? '통과' : '실패'} · ${item.message}` });
+  }
+
   // 실행을 막는 관문(옛 RunCtl 과 같은 순서). 시작 자리는 주의만(서버가 막지 않음)
   let why = '', act: Act = null;
   const may = !!robot && (user.role === 'ORG_ADMIN' || robot.owner === user.id);
@@ -71,10 +79,11 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   else if (!on && assign === undefined) why = '배정을 확인하는 중…';
   else if (!on && !ref) why = '배정 · 지도 판을 확인하는 중…';
   else if (on) why = '이 로봇은 이미 임무를 실행 중입니다.';
+  else if (checking && !check.ok) why = check.why;
 
   const sending = !!q && (q.phase === 'sending' || q.phase === 'sent');
   // 이 화면이 보낸 실행만 «내 실행»(멈춤 · 결과 보기). 로봇이 다른 임무를 돌리는 중이면 그 실행은 건드리지 않는다
-  const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
+  const go = () => { if (!why && !sending && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
   const accepted = !!own && (robot?.sim === true || (q?.run_id === mine && q.op === 'start' && q.phase === 'done')
                             || ['MOVING', 'AT_WAYPOINT', 'PERFORMING', 'WAIT_CONFIRM', 'COMPLETED'].includes(own.status));
@@ -93,9 +102,10 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
 export type Gate = ReturnType<typeof useRunGate>;
 
 /** 시안 u15_2: 일정 칸 위에 뜨는 «○○ 실제 로봇으로 시작» 창 */
-export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void }) {
+export function Preflight({ robot, scen, sub, user, cancel, close, stop }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void; stop?: () => void }) {
   const g = useRunGate(robot, scen, user, cancel);
   const started = g.accepted;
+  const stopPress = useStopPress(stop ?? (() => rt.stop(robot.id)));
   return <>
     <div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="실제 로봇 시작 전 점검" style={{ left: '560px', top: '120px', width: '800px', padding: '28px 32px 26px' }} data-preflight-box>
@@ -109,6 +119,8 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
         <div style={{ flex: '1', fontSize: '13.5px', fontWeight: '600', lineHeight: '1.6', color: 'rgba(255,255,255,.8)' }}>로봇이 지도에서 생각하는 자리와 첫 지점이 다릅니다. 로봇을 첫 지점으로 옮긴 뒤 시작하세요.</div></div>}
       <div style={{ display: 'flex', gap: '10px', marginTop: '20px', alignItems: 'center' }}>
         <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }} onClick={close} data-preflight-cancel>취소</button>
+        {stop && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', borderColor: 'var(--warn)', color: 'var(--warn)' }}
+          data-preflight-stop {...stopPress}>STOP</button>}
         {g.act && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-preflight-act><Ic d={IC.warn} />{g.act.label}</button>}
         <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} disabled={!g.can || !!started} onClick={g.go} data-preflight-go>{started ? '시작함' : g.sending ? '보내는 중…' : '실행'}</button></div>
       <div style={{ fontSize: '12.5px', fontWeight: '600', color: g.say ? '#ff4d4f' : 'var(--mu2)', marginTop: '10px', textAlign: 'right' }} role={g.say ? 'alert' : 'status'} data-preflight-why>

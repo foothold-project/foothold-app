@@ -101,4 +101,7 @@
 .mr{display:flex;flex-direction:column;gap:6px}
 .mr-head{display:flex;align-items:center;gap:8px}
 .mr-row,.mr-gate{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0}
+.mr-checks{display:grid;gap:6px;list-style:none;margin:0;padding:0;font-size:13px}
+.mr-checks li{line-height:1.4}
+.mr-checks li[data-ok=false] strong{color:var(--warn)}
 .mr-gate>span{flex:1 1 100%;color:var(--muted);font-size:13px}
