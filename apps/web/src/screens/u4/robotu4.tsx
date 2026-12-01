@@ -535,7 +535,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, tracks = [], at, atAt
   };
   const tv = tip && temps ? temps[JOINTS.indexOf(`${tip.j}_joint`)] : null;
   return <><canvas key={`${r.id}:${sim}:${gen}`} id="go2" ref={cv} data-robot-3d={r.id} onPointerMove={temps ? move : undefined} onPointerLeave={() => setTip(null)} />
-    {tracks.map((t) => <span key={t.j} className="jpin" ref={(el) => { if (el) pins.current.set(t.j, el); else pins.current.delete(t.j); }} style={{ left: '150px', top: '300px' }} data-u4-pin={t.j}><svg className="jline" viewBox="0 0 40 40" aria-hidden="true"><path d="M0 40 L26 14" /></svg>
+    {tracks.map((t) => <span key={t.j} className="jpin" ref={(el) => { if (el) pins.current.set(t.j, el); else pins.current.delete(t.j); }} style={{ left: '150px', top: '300px' }} data-u4-pin={t.j}><svg className="jline" aria-hidden="true"><path d="M0 0 L26 -26" /></svg>
       <span className="g dk tag warntag" style={{ color: t.color }} data-u4-hot data-heat={t.heat}>{t.text}</span></span>)}
     {/* 「뒤 2 m」 따로 단추는 두지 않음(팀장 11/30 18:59 · W100): 오른쪽 위 Front / Back 한 단추가 시점을 바꾸며 끈 시점도 풂 */}
     {tip && <span className="g dk tag" style={{ left: `${tip.x + 14}px`, top: `${tip.y - 16}px`, pointerEvents: 'none', color: tv == null ? undefined : tempLevel(tv) === 'crit' ? '#ff4d4f' : tempLevel(tv) ? '#f2b705' : '#00c389' }} data-u4-jtip={tip.j}>{jointTip(tip.j, tv)}</span>}</>;

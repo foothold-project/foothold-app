@@ -254,12 +254,9 @@
 /* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 라벨은 늘 몸 앞(3D 위 글 층 · 흐리게 하지 않음 · 재검 u4_2),
    관절이 몸 뒤에 가려지면 선만 점선으로 남겨 「뒤쪽」 임을 보임 */
 .u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:4}
-.u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
+.u4 .jpin .jline{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
 .u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}
-.u4 .jpin .warntag{left:26px;top:calc(-39px - var(--dy,0px))}   /* 넘은 관절마다 라벨(W67 · 팀장 12:58) · 같은 쪽은 go2view 가 --dy 만큼 위로 비킴 */
-.u4 .jpin .jline{transform-origin:50% 100%;transform:scale(1,var(--dyk,1))}   /* 비킨 만큼 선을 늘려 라벨에 닿게 */
-.u4 .jpin[data-side-l] .warntag{left:auto;right:26px}
-.u4 .jpin[data-side-l] .jline{left:-40px;transform:scale(-1,var(--dyk,1))}
+.u4 .jpin .warntag{left:26px;top:-39px}   /* 모형이 뜨면 go2view가 실제 관절과 무대 경계에 맞춘다 */
 /* 3D 칸 왼쪽 위 데이터 정보 칸(D6 · W106 팀장 11/30 20:50 센서 흐름만): 바탕은 위 정지 카드와 같은 유리(g dk) · 줄마다 점 · 이름 · 받는 값 / 로봇 값.
    점 색은 이미 쓰는 값: 초록 #00c389(받는 중 점) · 노랑 #f2b705(주의) · 밝은 판 #18A07E · #D9A21F. 값 글은 색 없음(점이 상태) */
 .u4 .lmx.g{position:absolute;left:24px;z-index:3;padding:8px 14px 9px;border-radius:12px;box-sizing:border-box}

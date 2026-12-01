@@ -373,21 +373,41 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   function track() {
     const W = canvas.clientWidth, H = canvas.clientHeight; if (!W || !H || !root) return;
     root.updateMatrixWorld();
-    // 라벨이 여럿이면(넘은 관절마다 하나 · 팀장 12:58) 몸 가운데보다 왼쪽 관절은 라벨을 왼쪽으로, 같은 쪽 라벨은 위아래로 비켜 겹치지 않게(data-side · --dy)
-    const mid = spot(root.getWorldPosition(wp), cam, W, H).x, put: { el: HTMLElement; y: number; l: boolean }[] = [];
+    const mid = spot(root.getWorldPosition(wp), cam, W, H).x;
+    const put: { el: HTMLElement; label: HTMLElement; line: SVGPathElement; x: number; y: number; left: boolean; behind: boolean; w: number; h: number }[] = [];
     api.tags.forEach((el, name) => {
       const n = joints[name]?.o ?? root!.getObjectByName(name); if (!n) return;
+      const label = el.querySelector<HTMLElement>('[data-u4-hot]');
+      const line = el.querySelector<SVGPathElement>('.jline path');
+      if (!label || !line) return;
       n.getWorldPosition(wp);
       const at = spot(wp, cam, W, H), d = wp.distanceTo(cam.position);
+      if (!Number.isFinite(at.x + at.y)) return;
       tray.set(cam.position, dir.copy(wp).sub(cam.position).normalize()); tray.far = d;
       const hit = tray.intersectObject(root!, true)[0], behind = !at.front || (!!hit && hit.distance < d - 0.01 && !under(hit.object, n));
-      el.style.left = `${at.x.toFixed(1)}px`; el.style.top = `${at.y.toFixed(1)}px`;
-      if (behind) el.setAttribute('data-behind', ''); else el.removeAttribute('data-behind');
-      const l = api.tags.size > 1 && at.x < mid; el.toggleAttribute('data-side-l', l); put.push({ el, y: at.y, l });
+      put.push({ el, label, line, x: at.x, y: at.y, left: api.tags.size > 1 && at.x < mid, behind,
+        w: label.offsetWidth, h: label.offsetHeight });
     });
-    for (const l of [true, false]) {
-      const side = put.filter((p) => p.l === l), dys = tagLift(side.map((p) => p.y), TAG_GAP);
-      side.forEach((p, i) => { p.el.style.setProperty('--dy', `${dys[i].toFixed(1)}px`); p.el.style.setProperty('--dyk', ((40 + dys[i]) / 40).toFixed(3)); });
+    const frame = canvas.getBoundingClientRect();
+    const sx = frame.width / W, sy = frame.height / H;
+    if (!sx || !sy) return;
+    const taken: TagBox[] = [];
+    canvas.parentElement?.querySelectorAll('button, a[href], summary, input, [role="button"]').forEach((control) => {
+      const r = control.getBoundingClientRect();
+      if (r.width && r.height) taken.push({ x: (r.left - frame.left) / sx, y: (r.top - frame.top) / sy, w: r.width / sx, h: r.height / sy });
+    });
+    for (const left of [true, false]) {
+      const side = put.filter((p) => p.left === left), lifts = tagLift(side.map((p) => p.y), TAG_GAP);
+      side.forEach((p, i) => {
+        const box = jointTagBox(p, lifts[i], W, H, taken);
+        taken.push(box);
+        const x = box.x - p.x, y = box.y - p.y;
+        // 관절 자체는 투영점에 둔다. 선은 이동한 꼬리표의 가까운 변까지 이어진다.
+        p.el.style.left = `${p.x}px`; p.el.style.top = `${p.y}px`;
+        p.el.toggleAttribute('data-behind', p.behind);
+        p.label.style.left = `${x}px`; p.label.style.top = `${y}px`;
+        p.line.setAttribute('d', `M0 0 L${clamp(0, x, x + box.w)} ${clamp(0, y, y + box.h)}`);
+      });
     }
   }
   let seen = false, camAng = NaN, viewNow = api.view; const look = new THREE.Vector3(0, CHASE.look, 0);
@@ -472,4 +492,25 @@ export function tagLift(ys: number[], gap: number): number[] {
   const out = ys.map(() => 0); let last = Infinity;
   ys.map((y, i) => [y, i] as const).sort((a, b) => b[0] - a[0]).forEach(([y, i]) => { out[i] = Math.max(0, y - (last - gap)); last = y - out[i]; });
   return out;
+}
+
+type TagBox = { x: number; y: number; w: number; h: number };
+const clamp = (n: number, min: number, max: number) => Math.max(min, Math.min(max, n));
+/** 기존 관절 옆 자리를 먼저 쓰고, 가장자리·단추·다른 꼬리표를 만나면 화면 안의 가까운 줄을 찾는다. */
+export function jointTagBox(anchor: TagBox & { left: boolean }, lift: number, W: number, H: number, taken: TagBox[]): TagBox {
+  const { x, y, w, h, left } = anchor, inset = 8, gap = 6;
+  const maxX = W - inset - w, maxY = H - inset - h, top = clamp(y - 39 - lift, inset, maxY);
+  const xs = left ? [x - 26 - w, x + 26] : [x + 26, x - 26 - w];
+  const columns = [...xs.filter(v => v >= inset && v <= maxX), ...xs.map(v => clamp(v, inset, maxX))];
+  const obstacles = [...taken, { x: x - 1, y: y - 1, w: 2, h: 2 }];
+  const rows = [top, ...obstacles.flatMap(b => [b.y - h - gap, b.y + b.h + gap])]
+    .map(v => clamp(v, inset, maxY)).sort((a, b) => Math.abs(a - top) - Math.abs(b - top));
+  for (const row of rows) {
+    for (const col of columns) {
+      if (obstacles.every(b => col + w + gap <= b.x || b.x + b.w + gap <= col || row + h + gap <= b.y || b.y + b.h + gap <= row)) {
+        return { x: col, y: row, w, h };
+      }
+    }
+  }
+  return { x: columns[0], y: top, w, h };
 }
