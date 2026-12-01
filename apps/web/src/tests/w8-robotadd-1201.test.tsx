@@ -159,8 +159,8 @@ it('시뮬 지도가 없는 환경은 흐린 단추와 까닭 한 줄로 표시�
   simCatalog([{ id: 'site', name: '시험 지도', description: '' }]);
   await act(async () => root.render(<SimAdd user={user} close={noop} done={noop} />));
   const reason = select('[data-sim-env-why]');
-  expect(reason.textContent).toBe('이 환경의 시뮬 지도가 없습니다.');
-  expect(en(reason.textContent!)).toBe('No simulation map is available for this environment.');
+  expect(reason.textContent).toBe('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.');
+  expect(en(reason.textContent!)).toBe('The open space and obstacle environments are not available yet.');
   const chips = [...box.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')];
   expect(chips.map((chip) => [chip.disabled, chip.getAttribute('aria-describedby')])).toEqual([[true, reason.id], [true, reason.id]]);
 });
