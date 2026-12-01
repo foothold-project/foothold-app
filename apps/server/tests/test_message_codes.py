@@ -131,6 +131,8 @@ def test_sim_map_events_written_without_render_keep_their_sentence_and_get_a_cod
         'SIM_MAP_REGISTERED': '시뮬 월드 지도를 결재 없이 승인 등록했습니다.',
         'SIM_MODEL_REJECTED': '시뮬 월드 3D 모형을 검사에서 거절해 붙이지 않았습니다.',
         'SIM_MODEL_REJECTED_DETACHED': '시뮬 월드 3D 모형을 검사에서 거절해 이전 모형을 떼고 2D 로 되돌렸습니다.',
+        'SIM_LOW_BATTERY_RETURN': '시뮬 로봇의 배터리가 낮아 충전소 복귀를 준비했습니다.',
+        'SIM_LOW_BATTERY_HANDOVER': '충전 복귀한 시뮬의 남은 임무를 예비 로봇이 이어받도록 예약했습니다.',
     }
     for code, sentence in messages.PLAIN.items():
         stored = messages.plain(code)

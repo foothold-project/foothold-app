@@ -17,7 +17,8 @@ code + params to its own ko / en string; older builds keep reading the sentence.
 - `approval_kind`: MAP_REVISION · MAP_ROLLBACK · SCENARIO_ASSIGNMENT · LEASE_REQUEST · null, the stable approval type.
   `kind` is null whenever the label is approval_kind's own Korean label; it carries text only for
   rows whose label does not come from approval_kind.
-- Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED)
+- Fixed sentences (SIM_PAIR_REPAIRED, SIM_MAP_REGISTERED, SIM_MODEL_REJECTED, SIM_MODEL_REJECTED_DETACHED,
+  SIM_LOW_BATTERY_RETURN, SIM_LOW_BATTERY_HANDOVER)
   have no params and no time prefix.
 - Notice title codes (NOTICE_*) have no params; their Korean titles live in fh_server/notifications.py.
 - Rows written before migration 0046 carry null codes and params.
@@ -247,6 +248,8 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_MAP_REGISTERED': (),
     'SIM_MODEL_REJECTED': (),
     'SIM_MODEL_REJECTED_DETACHED': (),
+    'SIM_LOW_BATTERY_RETURN': (),
+    'SIM_LOW_BATTERY_HANDOVER': (),
 }
 
 # notification title codes (no params).

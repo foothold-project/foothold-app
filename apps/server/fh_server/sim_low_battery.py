@@ -7,6 +7,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import select
 
 from apps.contracts import models as C
+from .event_messages import plain
 from .handover import keep_target_run
 from .models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion, ScheduleSlot, User
 from .runs import TERMINAL, remaining_m
@@ -100,7 +101,7 @@ def plan_return(factory, org_id, source, run_id, state):
             return None
         if not logged(db, org_id, source, run_id, RETURN):
             db.add(Event(org_id=org_id, robot_id=source, run_id=run_id, category='RUN', code=RETURN,
-                         message='시뮬 로봇의 배터리가 낮아 충전소 복귀를 준비했습니다.'))
+                         **plain(RETURN)))
         return (run.started_by, run.screen_id)
 
 
@@ -137,7 +138,7 @@ def claim_handover(factory, org_id, source, reserve, location, at):
         job = uuid5(NAMESPACE, 'handover:' + str(run.id))
         new_run = uuid5(NAMESPACE, 'continuation:' + str(run.id))
         db.add(Event(org_id=org_id, robot_id=source, run_id=run.id, category='RUN', code=HANDOVER,
-                     message='충전 복귀한 시뮬의 남은 임무를 예비 로봇이 이어받도록 예약했습니다.',
+                     **plain(HANDOVER),
                      data={'to_robot_id': str(reserve), 'to_run_id': str(new_run), 'start_from': cutoff}))
         return dict(slot_id=job, robot_id=str(reserve), run_id=new_run, user_id=owner.id, assignment_id=assignment,
                     scenario_id=version.scenario_id, scenario_version=version.number, floor_id=run.floor_id,
