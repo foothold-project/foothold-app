@@ -12,6 +12,7 @@ export type TileLook = {
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
   /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
   /** 부위 색(시안 hot: {FL_calf: 'hot'}) */ hot: Record<string, string>;
+  /** 조종 전체 뷰에서만 밝은 주변 빛을 몸에 반사한다. */ driveLight?: boolean;
   /** 서버 관절 12 개(go2model JOINTS 순서 · 새 값일 때만). 있으면 걷기 기록 대신 이것 */ q?: number[] | null;
   /** 몸 자세(robot_info.quaternion wxyz · go2model go2Pose). 관절(q)과 함께일 때만 몸을 앞뒤 · 옆으로 기울임(방향 yaw 는 뺌 · 로봇 탭 go2view setTilt 와 같은 규칙) */ tilt?: number[] | null;
   /** 발밑 바닥 윗면 높이(m · 현장 위면 siteFloorY · 없으면 0) */ floor?: number;
@@ -103,6 +104,25 @@ export function lightRobot(light: boolean, hemi: THREE.HemisphereLight, key: THR
   hemi.color.setHex(k.sky); hemi.groundColor.setHex(k.ground); hemi.intensity = k.hemi; key.intensity = k.key;
   for (const [l, base, c] of rims) { l.color.setHex(light ? 0xffffff : c); l.intensity = base * k.rim; }
   return k;
+}
+
+let driveRoomLight: THREE.DataTexture | undefined;
+/** 조종 전체 뷰 밝음의 하늘 빛과 바닥에서 돌아오는 반사광. */
+export function driveEnvironment(light: boolean, driveLight = false) {
+  if (!light || !driveLight) return null;
+  if (driveRoomLight) return driveRoomLight;
+  const width = 64, height = 32, pixels = new Uint8Array(width * height * 4);
+  const floor = [165, 176, 169] as const, sky = [243, 246, 244] as const;
+  for (let y = 0; y < height; y++) {
+    const up = (1 - Math.cos(Math.PI * (y + 0.5) / height)) / 2;
+    const rgb = floor.map((c, i) => Math.round(THREE.MathUtils.lerp(c, sky[i], up)));
+    for (let x = 0; x < width; x++) pixels.set([...rgb, 255], (y * width + x) * 4);
+  }
+  driveRoomLight = new THREE.DataTexture(pixels, width, height);
+  driveRoomLight.mapping = THREE.EquirectangularReflectionMapping;
+  driveRoomLight.colorSpace = THREE.SRGBColorSpace;
+  driveRoomLight.needsUpdate = true;
+  return driveRoomLight;
 }
 /** 충전 · 점검 로봇 몸 회색(팀장 03:14 «회색 로봇 · A 처럼 라이팅 뺀 꼴» · 04:16 후보 둘). 주소 ?padBody= 로 고름:
  *  mat(기본) = 테두리 빛을 끄고 몸 재질 색을 짙은 회색 #5E6662(밝음 1 점검 색 토큰)로 · 노랑 · 빨강 부품 표시는 그대로.
@@ -407,12 +427,21 @@ class Tiles {
     const hits = all.map((h) => { const n = h.face!.normal.clone().transformDirection(h.object.matrixWorld); return { ...local(h.point), up: n.y, distance: h.distance, key: h.object as unknown }; });
     return { hits, floorAt: (x, y) => this.floorAtLocal(x, y), front: hits[0] ? { distance: hits[0].distance, up: hits[0].up } : null, dirZ, top: false };
   }
-  private paint(b: Body, look: TileLook) {
+  private paint(b: Body, look: TileLook, environment: THREE.Texture | null) {
     b.root.traverse((o) => {
       const m = o as THREE.Mesh; if (!m.isMesh) return;
       if (look.cyber) { m.material = this.cyber!; return; }
-      if (m.material === this.cyber) m.material = (m.userData.own ??= (m.userData.c0 && new THREE.MeshStandardMaterial({ color: m.userData.c0 }))) as THREE.Material;
-      const mat = m.material as THREE.MeshStandardMaterial; if (!m.userData.own) m.userData.own = mat;
+      const original = (m.userData.own ??= m.material === this.cyber
+        ? new THREE.MeshStandardMaterial({ color: m.userData.c0 })
+        : m.material) as THREE.MeshStandardMaterial;
+      if (environment && !m.userData.driveLit) {
+        // 같은 렌더러가 바로 다음에 관제 타일을 그려도 원래 조명으로 돌아간다.
+        const lit = original.clone();
+        lit.envMap = environment;
+        lit.envMapIntensity = 1.8;
+        m.userData.driveLit = lit;
+      }
+      const mat = (m.material = environment ? m.userData.driveLit as THREE.MeshStandardMaterial : original);
       mat.color.copy(padBodyCol(look.pad, m.userData.c0)); mat.emissive?.setHex(0x000000);
     });
     if (look.cyber) return;
@@ -474,7 +503,7 @@ class Tiles {
       this.gm.uniforms.col.value.setHex(look.cyber ? SIM : 0x00c389).lerp(new THREE.Color(0xffffff), 0.4);
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {
-        this.paint(b, look);
+        this.paint(b, look, driveEnvironment(light, look.driveLight));
         // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
         v.ground = ly.world && p && this.site ? groundAt(v.ground, p, this.site, () => siteFloor(this.world)) : undefined;
         poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
