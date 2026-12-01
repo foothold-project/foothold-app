@@ -10,7 +10,7 @@ import '../proto/light.pv.css';
 import './u13.css';
 import './u13.app.css';
 import { usePwChange, type LoginBad } from '../loginform';
-import { loginArtUrl } from '../emptyart';
+import { loginArtUrl, useLoginArtReady } from '../emptyart';
 import { BrandLogo } from '../BrandLogo';
 
 const OK = <path d="M20 6 9 17l-5-5" />;
@@ -20,14 +20,16 @@ export const PW_DONE_PHONE = '바꿨습니다. 새 비밀번호로 로그인하�
 const WARN = <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></>;
 
 /** note = 제출 전 받은 안내(로그인이 끝났습니다 등)라 오류 빨강이 아닌 중립 줄 */
-export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: { done?: () => void; msg?: string; bad: LoginBad; tick: number; busy: boolean; note?: boolean; light: boolean; submit: (e: FormEvent<HTMLFormElement>) => void }) {
+export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done, ready }: { done?: () => void; msg?: string; bad: LoginBad; tick: number; busy: boolean; note?: boolean; light: boolean; submit: (e: FormEvent<HTMLFormElement>) => void; ready?: () => void }) {
   const user = useRef<HTMLInputElement>(null), pass = useRef<HTMLInputElement>(null), [foc, setFoc] = useState(''), [open, setOpen] = useState(false), [changed, setChanged] = useState(false), link = useRef<HTMLButtonElement>(null);
+  const art = loginArtUrl('phone', light ? 'light' : 'dark');
+  useLoginArtReady(art, ready);
   useEffect(() => { (bad === 'username' || bad === 'both' ? user : bad === 'password' ? pass : null)?.current?.focus(); }, [bad, tick]);
   const cls = (k: 'username' | 'password') => `inp${foc === k ? ' foc' : ''}${bad === k || bad === 'both' ? ' bad' : ''}`;
   const on = (k: string) => ({ onFocus: () => setFoc(k), onBlur: () => setFoc('') });
   // 칸 자리 · 크기 = 시안 s6_login_ph(844 × 390)에서 잰 값: 카드 338 폭 · 오른쪽 28 · 위아래 가운데 · 로고 높이 18 · 칸 46 · 사이 10 · 단추 46(u13.app.css) + 비밀번호 바꾸기 한 줄
   return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login">
-    <div className="bg" style={{ ['--u13-art' as string]: `url(${loginArtUrl('phone', light ? 'light' : 'dark')})` }} />
+    <div className="bg" style={{ ['--u13-art' as string]: `url(${art})` }} />
     <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '338px', padding: '25px 25px 24px', borderRadius: '22px' }}>
       <div className="row"><span className="u13-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span></div>
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}

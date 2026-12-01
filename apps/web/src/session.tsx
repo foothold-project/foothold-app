@@ -10,7 +10,7 @@ import { now } from './rt';
 import { useTheme } from './theme';
 import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
-import { loginArtUrl } from './emptyart';
+import { loginArtUrl, useLoginArtReady } from './emptyart';
 import { BrandLogo } from './BrandLogo';
 import { RotateHint } from './screens/rotatehint';
 import { keptMission } from './screens/keep';
@@ -44,13 +44,55 @@ function need(): Mod {
   if (failed) { if (retried) throw failed; retried = true; failed = null; }
   throw loadApp();
 }
-function App(p: Parameters<Mod['App']>[0]) { const { App: A } = need(); return <A {...p} />; }
+function App({ ready, ...p }: Parameters<Mod['App']>[0] & { ready?: () => void }) {
+  useEffect(() => { ready?.(); }, [ready]);
+  const { App: A } = need();
+  return <A {...p} />;
+}
 /** 폰 로그인(시안 u13_1)은 앱 틀 묶음에 함께 있다(그 css 가 앱 틀 화면들과 같은 파일이라 차례를 한 곳에) */
 function PhoneLogin(p: Parameters<Mod['PhoneLogin']>[0]) { const { PhoneLogin: P } = need(); return <P {...p} />; }
 /** 로그인 화면이 되면 비울 것(남겨 둔 지도 · 임무 편집 등) — 그 화면 모듈을 실은 App 이 넣는다. 아직 안 실렸으면 비울 것도 없다 */
 export const loginResets: (() => void)[] = [];
 
 const ENDED = '로그인이 끝났습니다. 다시 로그인하세요.';
+
+// HTML이 먼저 그린 스플래시를 첫 화면 위에서 한 번만 걷는다(W31).
+export function connectBoot() {
+  const splash = document.getElementById('fh-splash');
+  const progress = splash?.querySelector<HTMLElement>('.boot-progress');
+  if (!splash || !progress) return;
+  const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  let shownAt: number | undefined;
+  let ready = false;
+  return {
+    active: () => splash.isConnected,
+    startSession: () => {
+      const timer = window.setTimeout(() => {
+        shownAt = performance.now();
+        progress.hidden = false;
+      }, 180);
+      return () => clearTimeout(timer);
+    },
+    screenReady: () => {
+      if (ready) return;
+      ready = true;
+      const exit = () => {
+        if (motion.matches) return splash.remove();
+        const done = (event: Event) => { if (event.target === splash) splash.remove(); };
+        splash.addEventListener('animationend', done);
+        splash.addEventListener('animationcancel', done);
+        splash.dataset.exit = '';
+      };
+      if (motion.matches) return exit();
+      // 뒤의 화면을 한 프레임 그린 후 페이드를 시작한다.
+      const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(exit));
+      const hold = shownAt === undefined ? 0 : shownAt + 150 - performance.now();
+      if (hold > 0) setTimeout(afterPaint, hold);
+      else afterPaint();
+    },
+  };
+}
+
 /** 처음 세션 확인이 서버 글 없이 실패했을 때 다시 묻기 전 쉼(W22) */
 export const SESSION_RETRY_MS = 400;
 /** 운영 관리자의 로봇 목록(새로 배정된 로봇·목록 요약)을 다시 받는 간격 */
@@ -62,7 +104,7 @@ const toUser = (u: ApiUser): User => ({ id: u.id, name: u.display_name, role: u.
  *  fresh = 지금 robots 를 요청한 시각(now()) — 더 늦게 요청한 목록만 덮어쓴다. stale = 마지막 다시 받기가 실패(다시 성공하면 거둠 — 폰 홈 STOP 숨김을 막는다) */
 type State = { at: 'wait' } | { at: 'login'; note?: string } | { at: 'app'; user: User; robots: Robot[]; fresh: number; n: number; cancel: AbortSignal; note?: string; stale?: boolean };
 
-export function Root() {
+export function Root({ boot }: { boot?: ReturnType<typeof connectBoot> } = {}) {
   const [st, setSt] = useState<State>({ at: 'wait' });   // 로그인 전 화면(Wait · Login)도 고른 테마를 각자 읽는다
   const live = useRef<AbortController | null>(null);   // 지금 로그인 세션의 취소 신호
   const [failed, setFailed] = useState(false);   // 로그인 화면의 글이 안내(세션 끝남)가 아니라 실패(서버 연결 · 500)인가
@@ -118,23 +160,27 @@ export function Root() {
     addEventListener('pagehide', away); addEventListener('pageshow', back);
     const fail = (e: ApiFail) => { if (!leaving) toLogin(e.status === 401 ? undefined : e.message, e.status !== 401); };
     const brief = (e: ApiFail) => e.status !== 401 && !e.said && (e.status === 0 || e.status >= 500);
+    const stopProgressTimer = boot?.startSession();
     api.session().catch((e: ApiFail) => (leaving || !brief(e) ? Promise.reject(e) : new Promise((r) => { setTimeout(r, SESSION_RETRY_MS); }).then(() => (leaving ? Promise.reject(e) : api.session()))))
+      .finally(stopProgressTimer)
       .then(enter).catch(fail);
-    return () => { removeEventListener('pagehide', away); removeEventListener('pageshow', back); };
+    return () => { stopProgressTimer?.(); removeEventListener('pagehide', away); removeEventListener('pageshow', back); };
   }, []);
   const logout = () => api.logout().then(() => toLogin(),
     (e: ApiFail) => (e.status === 401 ? toLogin() : setSt((s) => (s.at === 'app' ? { ...s, note: `로그아웃하지 못했습니다. ${e.message}` } : s))));
 
-  if (st.at === 'wait') return <Wait />;
-  if (st.at === 'login') return <Login note={st.note} failed={failed} enter={enter} />;
+  const starting = boot?.active() ? boot : undefined, ready = starting?.screenReady;
+  const waiting = starting ? null : <Wait />;
+  if (st.at === 'wait') return waiting;
+  if (st.at === 'login') return <Login note={st.note} failed={failed} enter={enter} ready={ready} waiting={waiting} />;
   // 내 이름이 바뀌면(설정 탭) 머리줄·이름 찾기도 새 값으로 — 같은 사용자라 App 은 그대로
   const setMe = (u: ApiUser) => setSt((s) => { if (s.at !== 'app' || s.user.id !== u.id) return s; const user = toUser(u); setServerData(user, s.robots); return { ...s, user }; });
   // 로봇을 등록·바꿈·지움, 구독 회수 → 바로 목록 다시 받기(실패하면 이전 목록 그대로, 401 은 로그인 화면)
   const refresh = () => { reload(st.user, `${st.user.id}-${st.n}`, st.cancel).catch(() => {}); };
-  return <AppGuard robots={st.robots}><Suspense fallback={<Wait />}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} /></Suspense></AppGuard>;
+  return <AppGuard robots={st.robots} ready={ready}><Suspense fallback={waiting}><App key={`${st.user.id}-${st.n}`} user={st.user} robots={st.robots} fresh={st.fresh} refresh={refresh} stale={st.stale} logout={logout} setMe={setMe} cancel={st.cancel} note={st.note} ready={ready} /></Suspense></AppGuard>;
 }
 
-function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter: () => Promise<void> }) {
+function Login({ note, failed, enter, ready, waiting }: { note?: string; failed?: boolean; enter: () => Promise<void>; ready?: () => void; waiting: ReactNode }) {
   const [msg, setMsg] = useState(note), [busy, setBusy] = useState(false), [changed, setChanged] = useState(false), fh = useTheme()[1] ? 'fh light' : 'fh', [bad, setBad] = useState<LoginBad>(null), [tick, setTick] = useState(0);
   const phone = usePhone();
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -148,9 +194,9 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     catch (err) { setBad((err as ApiFail).status === 401 ? (phone ? 'both' : 'password') : null); setMsg((err as ApiFail).message); setBusy(false); }   // 서버 401 은 계정 · 비밀번호를 가르지 않는다(api.py login). PC 는 시안 u10_3 처럼 다시 칠 칸(비밀번호)만 빨간 테, 폰(u13 · 이 일 범위 밖)은 두 칸 그대로 · 글은 서버 말 그대로
   };
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
-  if (phone) return <AppGuard><Suspense fallback={<Wait />}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} /></Suspense></AppGuard>;
+  if (phone) return <AppGuard ready={ready}><Suspense fallback={waiting}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} ready={ready} /></Suspense></AppGuard>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 로고(W110 공식 primary 로고 · 빛 받은 면) · 제목 · 「총괄 · 운영자 계정」(시안 s6_login · W117). 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
-  return <LgStage fh={fh} label="로그인">
+  return <LgStage fh={fh} label="로그인" ready={ready}>
     <form className="lg-card" onSubmit={submit} noValidate>
       <div className="lg-logo"><BrandLogo kind="primary" h={33} lit /></div>{/* W120: 시안 s6 로고 폭 153 · 높이 23(1440) */}
       <h2>로그인</h2>
@@ -163,21 +209,22 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
 }
 
 /** 로그인 무대(시안 u10_1 바탕 · 카드 자리). PC = 1920 × 1080 을 창에 맞춤(팀장 «어떤 모니터도 fit» · 앱 틀과 같은 useStage). 폰은 기존 흐름 그대로 */
-function LgStage({ fh, label, children }: { fh: string; label: string; children: ReactNode }) {
+function LgStage({ fh, label, children, ready }: { fh: string; label: string; children: ReactNode; ready?: () => void }) {
   const phone = usePhone(), stage = useStage(), tone = fh.includes('light') ? 'light' : 'dark';
+  const art = loginArtUrl(phone ? 'phone' : 'pc', tone);
+  useLoginArtReady(art, ready);
   // 폰(불러오는 중 · 화면 오류)도 폰 로그인과 같은 그림(W64 폰 가로 그림) · 유리 카드 뒤가 빈 그러데이션이 아니게(W117)
   const page = <div className={`${fh} lg`} data-scale={phone ? undefined : stage.s.toFixed(4)}
-    style={phone ? { ['--lg-image' as string]: `url(${loginArtUrl('phone', tone)})` } : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
-      ['--lg-image' as string]: `url(${loginArtUrl('pc', tone)})` }}>
+    style={phone ? { ['--lg-image' as string]: `url(${art})` } : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
+      ['--lg-image' as string]: `url(${art})` }}>
     <div className="lg-bg" aria-hidden="true" /><main className="fh-login" aria-label={label}>{children}</main></div>;
   return phone ? page : <div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: fh.includes('light') ? '#F6F7F6' : '#000000' }}>{page}</div>;
 }
 
-/** 첫 확인(세션 · 로봇 목록 받는 중) = 시안 밖 · 새로 그림: 로그인과 같은 바탕 · 같은 카드 자리에 FOOTHOLD 글자 · 「불러오는 중…」 · 시안 u11 .tbar 결 진행 줄 */
 /** 앱 틀 조각을 끝내 못 받으면(자동 새로 고침 한 번 뒤 · 저장소 못 씀) 빈 화면 대신 안내 + 다시 시도(Codex P2-7 · 11-29).
  *  첫 묶음(이 파일)에 있어 App 을 못 받아도 그린다. App 통째를 감싸 조종 화면의 그림 오류도 여기로 온다:
  *  조종 중(reloadHeld)이면 단추 대신 멈추라는 안내 · 새로 고침은 조종이 끝난 뒤 한 번(chunkreload 미룸). STOP 은 여기서 새로 만들지 않는다 */
-export class AppGuard extends Component<{ children: ReactNode; robots?: Robot[] }, { broken: boolean }> {
+export class AppGuard extends Component<{ children: ReactNode; robots?: Robot[]; ready?: () => void }, { broken: boolean }> {
   static reload = () => location.reload();
   state = { broken: false };
   // 조종 중이면 App 이 내려가기 전에 표시: App 의 정리가 직결 연결을 닫지 않게(안내 화면의 STOP · 나가기가 그 연결을 씀 · Codex P1). 누른 입력은 조종 화면이 내려가며 0
@@ -186,13 +233,13 @@ export class AppGuard extends Component<{ children: ReactNode; robots?: Robot[] 
   componentDidCatch() { if (appDown.on) for (const w of heldActions()) w.crashed?.(); }
   // 안내 화면이 내려가면(로그인 끝 · 화면 내림) 남겨 둔 연결도 닫고 비운다 · 다음 로그인에 옛 사람의 연결이 남지 않게(Codex P1)
   componentWillUnmount() { if (this.state.broken && appDown.on) { appDown.on = false; for (const w of allActions()) w.end?.(); } }
-  render() { return this.state.broken ? <Broken robots={this.props.robots} /> : this.props.children; }
+  render() { return this.state.broken ? <Broken robots={this.props.robots} ready={this.props.ready} /> : this.props.children; }
 }
-function Broken({ robots }: { robots?: Robot[] }) {
+function Broken({ robots, ready }: { robots?: Robot[]; ready?: () => void }) {
   const fh = useTheme()[1] ? 'fh light' : 'fh', [held] = useState(reloadHeld);
   useEffect(() => { if (held) reloadSafely(AppGuard.reload); }, [held]);
-  return <LgStage fh={fh} label="화면 오류">
-    <div className="lg-card" data-wait role="alert"><div className="lg-logo"><BrandLogo kind="primary" h={44} lit /></div>
+  return <LgStage fh={fh} label="화면 오류" ready={ready}>
+    <div className="lg-card" data-screen-error role="alert"><div className="lg-logo"><BrandLogo kind="primary" h={44} lit /></div>
       <p className="lg-sub" style={{ marginTop: 26 }}>화면을 불러오지 못했습니다</p>
       <p className="lg-sub">망 연결을 확인한 뒤 다시 시도하세요.</p>
       {held ? <><p className="lg-sub" data-retry-held>조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다</p><HeldWays robots={robots} /></>
