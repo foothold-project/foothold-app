@@ -112,6 +112,8 @@ class Engine:
 def engine_from_settings(settings):
     paths = settings.depth_v2_python, settings.depth_v2_repo, settings.depth_v2_ckpt
     if not all(paths):
+        missing = [name for name, path in zip(('FH_DEPTH_V2_PYTHON', 'FH_DEPTH_V2_REPO', 'FH_DEPTH_V2_CKPT'), paths) if not path]
+        LOG.info('DEPTH_V2 off: setting missing: %s', ', '.join(missing))
         return None
     if not all(os.path.exists(path) for path in paths):
         LOG.warning('DEPTH_V2 off: configured python, code or weights path missing')

@@ -317,3 +317,19 @@ def test_good_picture_resets_worker_failure_count():
     engine, published, off = asyncio.run(scenario())
     assert D.RESTARTS == 3 and not off, (len(engine.calls), engine.starts)
     assert len(engine.calls) >= 6 and len(published) >= 2 and engine.starts == 5
+
+
+def test_missing_setting_logs_one_info_line_with_names_only(monkeypatch, tmp_path, caplog):
+    from uuid import uuid4
+    from apps.server.fh_server.api import Settings
+    monkeypatch.setenv('FH_DATABASE_URL', 'fake-unused'); monkeypatch.setenv('FH_ORG_ID', str(uuid4()))
+    monkeypatch.setenv('FH_DEPTH_V2_PYTHON', sys.executable)
+    for name in ('FH_DEPTH_V2_REPO', 'FH_DEPTH_V2_CKPT'):
+        monkeypatch.delenv(name, raising=False)
+    with caplog.at_level('INFO', logger=D.LOG.name):
+        assert D.engine_from_settings(Settings.from_env()) is None
+    lines = [r for r in caplog.records if r.name == D.LOG.name]
+    assert len(lines) == 1 and lines[0].levelname == 'INFO'
+    text = lines[0].getMessage()
+    assert 'FH_DEPTH_V2_REPO' in text and 'FH_DEPTH_V2_CKPT' in text
+    assert 'FH_DEPTH_V2_PYTHON' not in text and sys.executable not in text
