@@ -154,7 +154,7 @@ export const dist = (m: number) => (m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : 
 
 /** 경로 지도(시안 .map 의 .stage 자리): 서버 승인 판 위에 경로 · 지점 번호 · 접근 금지 구역 · 겹침. 사진 그림 자리에 실제 지도를 그린다 */
 export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, hide, top, viewControls }: { x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
-  /** 만들기 지도 보기의 2D/3D 전환과 조작 안내 */ viewControls?: boolean;
+  /** 만들기 지도 보기의 조작 안내(시안 u6_5 아래 안내 줄 · W191: 시안에 없는 2D/3D 전환 · 처음 시점 단추는 뺌) */ viewControls?: boolean;
   /** 위에서 본 2D(TOP) 로만(W131 · 만들기 목록 보기 오른쪽): 3D 모형이 있어도 판 그림 · 썸네일 위에 번호 · 순서 선 */ top?: boolean;
   /** 작은 지도(u6_4 노드 오른쪽 아래): 시안처럼 그림만 · 확대 · 보기 · 축척 단추 없음 */ still?: boolean;
   /** 지도 칩으로 끈 층(u6_1 경로 · 구역) · 경로를 끄면 잇는 선만 숨기고 지점 번호는 둠 */ hide?: { route?: boolean; zone?: boolean };
@@ -166,14 +166,12 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   // 판에 3D 모형이 있으면 점토 3D(missionsu6map3d) 위 겹에 같은 경로 · 지점 · 로봇. 못 그리면(404 · WebGL 없음) 그 판은 2D 로
   const [p3, setP3] = useState<Proj | null>(null);
   const [off3, setOff3] = useState<MapVersion | null>(null);
-  const [flat, setFlat] = useState(false);
   const can3 = !still && !top && has3D(v), failed3 = v != null && off3 === v;
-  const use3 = can3 && !flat && !failed3;
+  const use3 = can3 && !failed3;
   // 칸 안 css px(둥근 차림 자리): 무대가 scale 로 줄어 있으면 client px 를 그 칸의 css 크기로 되돌림(W130 · missionsu6map3d viewPx)
   const rel = (e: React.MouseEvent) => { const el = (e.currentTarget as Element).closest<HTMLElement>('.map, .stage, .pane'), b = el?.getBoundingClientRect();
     return (b && el ? viewPx(e.clientX, e.clientY, b, el.offsetWidth || b.width, el.offsetHeight || b.height) : [0, 0]) as [number, number]; };
   const [why3, setWhy3] = useState<{ t: string; n: number } | null>(null);
-  const tell3 = (t: string) => setWhy3((o) => ({ t, n: (o?.n ?? 0) + 1 }));
   useEffect(() => { if (!why3) return; const t = setTimeout(() => setWhy3(null), 3000); return () => clearTimeout(t); }, [why3]);
   useToast('mission-3d-pick', why3 ? <span data-pick-why data-tone="info">{why3.t}</span> : null);
   const hit = (e: React.MouseEvent, ctx: boolean) => {
@@ -210,11 +208,6 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   </>;
   const label = `${x.name || '임무'} 경로 · ${place ? floorName(place.floor.name) : '지도'}`;
   const controls = viewControls && <>
-    {can3 && <div className="g dk seg2 u6-map-view" role="group" aria-label="지도 보기 방식">
-      <button type="button" className={!use3 ? 'on' : ''} data-plan-map-view="2d" aria-pressed={!use3} onClick={() => { setFlat(true); setP3(null); }}>2D</button>
-      <button type="button" className={use3 ? 'on' : ''} data-plan-map-view="3d" aria-pressed={use3} aria-disabled={failed3 || undefined}
-        onClick={() => { if (failed3) tell3('3D 지도를 열 수 없어 2D 지도를 표시합니다.'); else setFlat(false); }}>3D</button>
-    </div>}
     {pick && (!use3 || p3) && <div className="g dk u6-map-guide">
       {use3 && <span data-walk-hint><kbd className="u6-kbd">WASD</kbd> 카메라 이동 <kbd className="u6-kbd">← →</kbd> 돌기</span>}
       <span>{!use3 && <><kbd className="u6-kbd">누름</kbd> · </>}<kbd className="u6-kbd">우클릭</kbd> 이 자리에 할 일</span>
@@ -223,7 +216,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <><div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} label={label} ready={setP3} off={() => { setOff3(v); setP3(null); }} resetView={viewControls}>
+      <MissionMap3D v={v} label={label} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
         {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>

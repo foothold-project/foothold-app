@@ -18,7 +18,7 @@ function render(content: React.ReactNode) {
 }
 
 describe('C3 PC 승인 시안', () => {
-  it('넘기기 완료는 두 로봇 화면에서 모두 6초 동안 펼쳐지고 충전 자리 안내가 함께 뜬다', () => {
+  it('넘기기 완료는 두 로봇 화면에서 모두 펼쳐지고(시간은 섬 기본 4 초 · W191) 충전 자리 안내가 함께 뜬다', () => {
     const seen: Record<string, IslandNote> = {};
     function Watch() {
       useIslandPush('K-03', (note) => { seen['K-03'] = note; });
@@ -30,8 +30,9 @@ describe('C3 PC 승인 시안', () => {
       act(() => showHandover({
         handover_id: 'c3-notice', from_robot_id: 'K-03', to_robot_id: 'K-05', scenario_name: '가스 점검',
       }, (id) => id));
-      const note = { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로', ms: 6000 };
+      const note = { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로' };
       expect(seen).toMatchObject({ 'K-03': note, 'K-05': note });
+      expect(seen['K-03'].ms).toBeUndefined();
     } finally {
       app.close();
       resetHandover();

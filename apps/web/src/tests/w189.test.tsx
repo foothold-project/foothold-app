@@ -89,10 +89,15 @@ describe('W189 4 · 관제 타일 배터리 경고', () => {
     const robots = ROBOTS.map((r) => (r.id === 'r7' ? { ...r, battery: 0, status: 'STOP_LATCHED' as const, attention: ['STOP_LATCHED', 'BATTERY_CRITICAL'] } : r.id === 'r3' ? { ...r, owner: 'u-park', ownerName: '박OO', battery: 15, attention: ['BATTERY_LOW'] } : r));
     const w = mount('#/control', robots);
     act(() => { w.open(); w.recv({ ...state('r7'), latched: true, battery: { soc: 0, updated_at: '' } } as ScreenState); w.recv({ ...state('r3'), battery: { soc: 15, updated_at: '' } } as ScreenState); });
-    expect(fact('r7').querySelector('small')!.textContent).toBe('배터리 매우 낮음');
-    expect(fact('r7').classList.contains('r')).toBe(true);
-    expect(fact('r3').querySelector('small')!.textContent).toBe('배터리 낮음');
-    expect(fact('r3').classList.contains('w')).toBe(true);
+    // W191 (GATE-98fc30db-INDEP 1): 같은 배터리 경고는 타일 안 한 곳(머리표가 말하면 칸은 덧말 · 색 없음, 잠금 · 온도가 머리표를 차지하면 칸)
+    expect(fact('r7').classList.contains('r') !== ($('.tile[data-robot="r7"]')!.textContent ?? '').startsWith('경고 · 배터리')).toBe(true);
+    // W191 (GATE-98fc30db-INDEP 1): 잠기지 않은 BATTERY_LOW 는 머리표가 「배터리 낮음」 을 말하므로 칸에는 덧말 · 색 없음 · 타일 안 한 번
+    expect(fact('r3').querySelector('small')!.textContent).not.toContain('배터리');
+    expect(fact('r3').classList.contains('w')).toBe(false);
+    const tile3 = $('.tile[data-robot="r3"]')!.textContent ?? '';
+    expect(tile3.split('배터리 낮음').length - 1).toBe(1);
+    const tile7 = $('.tile[data-robot="r7"]')!.textContent ?? '';
+    expect(tile7.split('배터리 매우 낮음').length - 1).toBe(1);
   });
 });
 
