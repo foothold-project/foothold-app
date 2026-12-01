@@ -2939,6 +2939,12 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     // (끊기면 이 창은 조종권 정보가 없어 닫힌다 · 창이 남아 있으면 취소로 닫힘을 본다)
     if ($('.dv-ask[role="dialog"]')) { click(btn('취소')); expect($('.dv-ask[role="dialog"]')).toBeNull(); }
   });
+  it('W157: 「일시정지하고 조종」 창(dv-ask)도 다른 폰 대화 칸처럼 어둠 판 g dk dlg(옛 밝은 유리 g dlg)', async () => {
+    await open(RUN);
+    click($('[data-u1-pause]'));
+    const dlg = $('.dv-ask[role="dialog"]')!;
+    expect(['g', 'dk', 'dlg', 'dv-ask'].every((c) => dlg.classList.contains(c))).toBe(true);
+  });
   it('시안 u1_1 「일시정지」 = 이미 있는 「일시정지하고 조종」 창(조종권 받기 · 서버가 임무를 멈춤). 창 전에는 보냄 0', async () => {
     await open(RUN);
     const pause = $<HTMLButtonElement>('[data-u1-pause]');

@@ -1812,3 +1812,37 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
     expect(cells()).toMatchObject(LIVE);
   });
 });
+
+describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 뜻」 1 · 화면 규칙 「섬 한 곳」)', () => {
+  const rows = () => $$('.rail .rcard').map((r) => [r.getAttribute('data-robot-row'), text(r.querySelector('small'))] as const);
+  const heads = () => $$('.rail .rhead').map(text);
+  const ON7 = { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' } } as unknown as Partial<ScreenState>;
+
+  it('서버 끊김(1006): 끊김 글은 섬 「서버 연결 끊김 · 다시 연결 중」 한 곳 · 목록 묶음 머리 · 로봇 줄에 서버 탓 글 없음', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', ON7); });
+    act(() => { w.drop(1006); });
+    expect(rt.link().at).toBe('lost');
+    expect(text($('[data-drive-line="link"]'))).toContain('서버 연결 끊김 · 다시 연결 중');
+    const r7 = rows().find(([id]) => id === 'r7')![1];
+    expect(r7).not.toMatch(/다시 연결 중|연결 끊김/);
+    expect(r7).toBe('실제');   // 마지막 상태를 모르니 종류만(상태 글 없음)
+    expect(heads().filter((h) => h.includes('연결 끊김'))).toEqual([]);
+    // 로봇 탭 전체에서 「다시 연결 중」 · 「연결 끊김」 이 보이는 글은 섬 한 줄뿐
+    const seen = box.cloneNode(true) as HTMLElement; seen.querySelectorAll('[hidden]').forEach((x) => x.remove());   // 숨긴 덧말(섬 줄과 같은 뜻 · hidden)은 보이지 않음
+    expect((seen.textContent ?? '').match(/다시 연결 중|연결 끊김/g) ?? []).toEqual(['연결 끊김', '다시 연결 중']);
+    // 다시 붙으면 줄 글 돌아옴
+    tick(1500); serve('r7');
+    act(() => { push('r7', ON7); });
+    expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 대기');
+  });
+
+  it('로봇 자체 끊김(서버 정상)은 그대로: 묶음 「대기 · 연결 끊김」 · 줄 「실제 · 다시 연결 중」', () => {
+    mount('u-park'); serve('r7');
+    act(() => { push('r7', ON7); });
+    act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });
+    expect(rt.link().at).toBe('open');
+    expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 다시 연결 중');
+    expect(heads().some((h) => h.startsWith('대기 · 연결 끊김'))).toBe(true);
+  });
+});
