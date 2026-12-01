@@ -117,6 +117,43 @@ describe('W156 PC 스캔 주소 복귀 · 끊김 표시', () => {
     expect(scanOpen()).toBe(true);
   });
 
+  // run11 (de36b1b4 · 09:44) 그 순서: 그 층 스캔 화면을 연 적이 있음(지도 탭이 그 층을 기억) → 세션 열린 채 서버 끊김 → 지도 탭 → 스캔 주소 → 복귀
+  it('1d. run11 순서: 기억한 층 = 스캔 주소 층 · 복귀 뒤 층 화면 카드가 아니라 스캔 화면 · 주소는 스캔 주소 그대로', async () => {
+    await open('#/map');
+    const b = $<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]'); if (b) { act(() => b.click()); await flush(); }
+    { const o = $<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
+    const mk = $('[data-make-open]'); expect(mk).toBeTruthy(); act(() => mk!.click()); await flush();
+    expect(scanOpen()).toBe(true);
+    await go('#/fleet');
+    await serverOff();
+    await go('#/map');
+    await go('#/map/scan/f1');
+    expect(scanOpen()).toBe(false);
+    const slam0 = n('/robots/r-a/slam');
+    await serverOn();
+    expect(scanOpen()).toBe(true);
+    expect(location.hash).toBe('#/map/scan/f1');
+    expect(n('/robots/r-a/slam')).toBe(slam0 + 1);
+    await wait(1500);
+    expect(scanOpen()).toBe(true);
+    expect(location.hash).toBe('#/map/scan/f1');
+  }, 15000);
+
+  it('1e. 서버 정상 · 같은 층 화면이 열린 채(스캔 닫힘) 같은 층 스캔 주소로 → 스캔 화면 · 닫고 다시 같은 주소 → 또 스캔 화면', async () => {
+    await open('#/map/scan/f1');
+    expect(scanOpen()).toBe(true);
+    act(() => $('[data-u7-back]')!.click()); await flush();
+    expect(scanOpen()).toBe(false);
+    expect(location.hash).toBe('#/map');
+    await go('#/map/scan/f1');
+    expect(scanOpen()).toBe(true);
+    expect(location.hash).toBe('#/map/scan/f1');
+    act(() => $('[data-u7-back]')!.click()); await flush();
+    expect(scanOpen()).toBe(false);
+    await go('#/map/scan/f1');   // 앱 단추로 닫은 뒤(주소는 replaceState) 같은 주소 다시
+    expect(scanOpen()).toBe(true);
+  });
+
   it('2. 스캔 화면 서버 끊김 동안 머리 로봇 칩 = 평소 글(「연결 안 됨」 없음)', async () => {
     await open('#/map/scan/f1');
     expect(scanOpen()).toBe(true);
