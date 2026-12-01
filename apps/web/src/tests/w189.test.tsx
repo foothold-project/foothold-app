@@ -3,7 +3,7 @@
 // 2) 다른 로봇의 늦은 정지 잠금 알림은 지금 로봇 섬 줄이 아니라 머리줄 가운데 섬으로
 // 3) 글이 빈 알림은 섬에 넣지 않음(아이콘 + 「닫기」 만 남은 빈 섬)
 // 4) 관제 타일 배터리 칸: BATTERY_CRITICAL · BATTERY_LOW 가 정지 잠금이어도 보임
-// 5) 큰 조종 화면 시점 단추: 한국어 판 「뒤 보기」 · 영어 판 「Back」
+// 5) 큰 조종 화면 시점 단추: 팀장 11/30 18:59 「Front / Back」 결정 그대로(주관 20:20 · 바꾸지 않음)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,6 @@ import { rt } from '../rt';
 import { BELL_MS, Bell } from '../screens/history';
 import { Toasts, useIslandFeedLines, useIslandPush } from '../proto/toasts';
 import { sideLabel } from '../screens/u4/robotu4';
-import { EN } from '../lang.en';
 import { ROBOTS, USERS, type Robot } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 
@@ -98,8 +97,7 @@ describe('W189 4 · 관제 타일 배터리 경고', () => {
 });
 
 describe('W189 5 · 시점 단추 한국어', () => {
-  it('한국어 「앞 보기 / 뒤 보기」 · 영어 판 「Front / Back」', () => {
-    expect([sideLabel(true), sideLabel(false)]).toEqual(['앞 보기', '뒤 보기']);
-    expect([EN['앞 보기'], EN['뒤 보기']]).toEqual(['Front', 'Back']);
+  it('시점 단추 글은 팀장 결정 「Front / Back」 그대로', () => {
+    expect([sideLabel(true), sideLabel(false)]).toEqual(['Front', 'Back']);
   });
 });

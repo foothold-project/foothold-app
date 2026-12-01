@@ -235,9 +235,9 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     expect($('[data-u4-rear]')).not.toBeNull(); expect($('[data-u4-rear-back]')).not.toBeNull();
     // W100(mai 20:04 · 팀장 00:53 R-31): 큰 보기 3D 는 기본 Back(뒤 2 m) · 누르면 Front · 글 = 지금 보는 쪽 · 로봇 탭 왼쪽 3D 는 기본 Front(robotu4 시험)
     const side = $('[data-u4-rear-back]')!;
-    expect(side.getAttribute('data-u4-side')).toBe('back'); expect(side.textContent).toBe('뒤 보기');
+    expect(side.getAttribute('data-u4-side')).toBe('back'); expect(side.textContent).toBe('Back');
     expect(BIG_FRONT_DIST).toBe(REAR_DIST); expect(FRONT_DIST).toBe(1.25);   // app-design 19:50: 큰 보기 Front 는 Back 과 같은 2 m · 관제 정면 거리는 그대로
-    click(side); expect($('[data-u4-rear-back]')!.getAttribute('data-u4-side')).toBe('front'); expect($('[data-u4-rear-back]')!.textContent).toBe('앞 보기');
+    click(side); expect($('[data-u4-rear-back]')!.getAttribute('data-u4-side')).toBe('front'); expect($('[data-u4-rear-back]')!.textContent).toBe('Front');
   });
   it('임무 중(예약 임무가 쥠 · 걷는 중)', () => {
     mount('u-park', R7({ run: LIST_RUN('RUNNING'), status: 'RUNNING' })); serve('r7', { latched: false, ...MOVING, speed: 0.5 });
