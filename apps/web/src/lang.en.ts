@@ -39,6 +39,7 @@ export const EN: Record<string, string> = {
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
   '환경': 'Environment',
   '빈 공간': 'Empty space',
+  '이 환경의 시뮬 지도가 없습니다.': 'No simulation map is available for this environment.',
   '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.': 'A sim robot in another world is running, so this one cannot start now.',
   '장애물': 'Obstacles',
   'PC 에서 보낸 등록 QR': 'Registration QR sent from the PC',

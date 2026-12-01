@@ -192,10 +192,15 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [ended, setEnded] = useState(false), [sent, setSent] = useState(false), [phoneWhy, setPhoneWhy] = useState(phoneOff ? PHONE_OFF : '');
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
-  const working = useRef(false), key = useRef('');
+  const working = useRef(false), linked = useRef(false), key = useRef('');
   const [codeWhy, setCodeWhy] = useState(''), [clear, setClear] = useState(0);
   const start = () => { working.current = true; setBusy(true); setMessage(''); };
   const settled = () => { working.current = false; setBusy(false); };
+  const finishLink = (robot: RobotSummary, serial?: string) => {
+    linked.current = true;
+    setName(robot.name);
+    setState({ at: 'u2_check', robot: !robot.robot_serial && serial ? { ...robot, robot_serial: serial } : robot });
+  };
   const left = offer ? Math.max(0, Math.ceil((Date.parse(offer.expires_at) - clock) / 1000)) : 0;
 
   // 연결: QR 받기 → 1 초마다 읽음 확인. 읽히면 기본 이름으로 등록(confirm)하고 연결 점검으로. 10 초 동안 답이 없으면 서버 무응답 화면
@@ -207,28 +212,38 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
     const tick = setInterval(() => setClock(Date.now()), POLL_MS);
     const lost = (e: unknown) => (e as ApiFail).status === 0 && Date.now() - heard >= LOST_MS;
     const read = async (o: PairingOffered) => {
-      if (op.signal.aborted) return;
+      if (op.signal.aborted || linked.current) return;
+      const retry = () => { timer = setTimeout(() => void read(o), POLL_MS); };
+      let confirming = false;
       try {
         const s = await api.pairingOffer(o.offer_id, op.signal);
+        if (op.signal.aborted || linked.current) return;
         heard = Date.now();
+        // QR 자동 확인과 6 자리 확인이 동시에 등록하지 않도록 같은 잠금을 쓴다.
+        if (working.current) { retry(); return; }
         if (s.state === 'READ' && s.pairing_id && s.robot_serial) {
+          confirming = true;
+          start();
           const robot = await api.confirmPairing(s.pairing_id, `Go2-${s.robot_serial.replace(/\D/g, '').slice(-4)}`, op.signal);
-          if (!op.signal.aborted) { setName(robot.name); setState({ at: 'u2_check', robot: { ...robot, robot_serial: robot.robot_serial ?? s.robot_serial } }); }
+          if (!op.signal.aborted) finishLink(robot, s.robot_serial);
           return;
         }
         if (s.state === 'PAIRED' && s.robot_id) {
+          confirming = true;
+          start();
           const robot = await api.robot(s.robot_id, op.signal);
-          if (!op.signal.aborted) { setName(robot.name); setState({ at: 'u2_check', robot }); }
+          if (!op.signal.aborted) finishLink(robot);
           return;
         }
         if (s.state !== 'WAITING') { setEnded(true); return; }
       } catch (e) {
         const f = e as ApiFail;
-        if (op.signal.aborted || f.code === 'CANCELED') return;
+        if (op.signal.aborted || linked.current || f.code === 'CANCELED') return;
+        if (working.current && !confirming) { retry(); return; }
         if (lost(e)) { setState({ at: 'u2_4_check_blocked' }); return; }
         if (f.status) { setMessage(failText(f)); setEnded(true); return; }
-      }
-      timer = setTimeout(() => void read(o), POLL_MS);
+      } finally { if (confirming) settled(); }
+      retry();
     };
     setOffer(null); setEnded(false); setSent(false); setMessage('');
     api.newPairingOffer(op.signal).then((o) => {
@@ -255,12 +270,12 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
 
   // 6 자리 → claim(옛 카드와 같은 요청 · 문구) → 기본 이름으로 등록 → 연결 점검. 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸
   const claim = async (code: string) => {
-    if (working.current) return;
+    if (working.current || linked.current) return;
     start(); setCodeWhy('');
     try {
       const p = await api.claimPairing(code, cancel);
       const robot = await api.confirmPairing(p.pairing_id, `Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`, cancel);
-      setName(robot.name); setState({ at: 'u2_check', robot: { ...robot, robot_serial: robot.robot_serial ?? p.robot_serial } });
+      finishLink(robot, p.robot_serial);
     } catch (e) {
       if ((e as ApiFail).code === 'CANCELED') return;
       setCodeWhy(codeFail(e)); setClear((n) => n + 1);

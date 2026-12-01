@@ -575,6 +575,7 @@ function onEvent(m: { code?: unknown; robot?: unknown; data?: unknown }) {
  *  마지막 것을 시간이 지날 때까지 들고 있다가 폰 로봇 추가 화면(pairing.tsx)이 열리면 그린다 */
 type PairingQr = { offer_id: string; code: string; expires_at: string };
 let pairingQr: PairingQr | null = null;
+const pendingPairingQr = () => pairingQr && Date.parse(pairingQr.expires_at) > Date.now() ? pairingQr : null;
 const pairingQrSubs = new Set<(o: PairingQr) => void>();
 function onPairingQr(m: Partial<PairingQr>) {
   if (typeof m.offer_id !== 'string' || typeof m.code !== 'string' || typeof m.expires_at !== 'string') return;
@@ -789,11 +790,14 @@ export const rt = {
   /** 실시간 사건 받기(돌려준 함수 = 풀기) */
   onEvent(f: (e: RtEvent) => void) { eventSubs.add(f); return () => { eventSubs.delete(f); }; },
   /** 폰: PC 가 보낸 로봇 추가 QR 받기. 이미 받은 것(시간 안)은 바로 한 번. 돌려준 함수 = 풀기 */
+  pendingPairingQr,
   onPairingQr(f: (o: PairingQr) => void) {
-    if (pairingQr && Date.parse(pairingQr.expires_at) > Date.now()) f(pairingQr);
+    const pending = pendingPairingQr();
+    if (pending) f(pending);
     pairingQrSubs.add(f);
     return () => { pairingQrSubs.delete(f); };
   },
+  clearPairingQr(offerId: string) { if (pairingQr?.offer_id === offerId) pairingQr = null; },
   /** 마지막 구독 회수(없으면 null) */
   revoked: () => lastRevoked,
   /** A3: 화면을 떠나 그 자리에 세운 로봇(App 띠) · 닫기 */

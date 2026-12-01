@@ -152,10 +152,10 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 지금 확인 중인 코드 — 입력이 바뀌거나 화면이 닫히면 비워서, 늦게 온 옛 코드 답으로 이름 단계(바로 등록)에 가지 않게 한다
   const want = useRef('');
   useEffect(() => () => { want.current = ''; }, []);
-  // PC 에서 시작(W101 · OWNER-1859): PC 가 「폰으로 보내기」 한 등록 QR(실시간 프레임 pairing_qr)이 오면 폰 QR 대신 그것(foothold-offer:<code>)을 띄운다. 없으면 폰 QR 그대로
-  const [sent, setSent] = useState<PairingOffered | null>(null);
+  // 서버는 새 QR 을 발급하면 같은 계정의 기존 QR 을 만료시킨다. 먼저 도착한 PC QR 은 첫 화면부터 표시한다.
   const phoneNow = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;
-  useEffect(() => (phoneNow ? rt.onPairingQr(setSent) : undefined), []);
+  const [sent, setSent] = useState<PairingOffered | null>(() => phoneNow ? rt.pendingPairingQr() : null);
+  useEffect(() => (phoneNow ? rt.onPairingQr(setSent) : undefined), [phoneNow]);
   const claim = async (c: string) => {
     setScan(false);
     if (busy) return;
@@ -199,7 +199,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 설치 파일 · 옛 코드 단계는 legacy
   // 폰 QR 화면의 6 자리 칸(로봇이 말해 주는 코드)을 다 채우면 그 화면에서 바로 확인한다(phoneClaim)
   if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
-    paired={(r) => setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) })} />;
+    paired={(r) => { rt.clearPairingQr(sent.offer_id); setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) }); }} />;
   if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p) => {
     setByCode(false);
     setName(`Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`);

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest, SimWorld } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import type { User } from '../../fake';
@@ -21,7 +21,7 @@ export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
  *  잇는 규칙(app-lx 21:03): GET /simulation/worlds 각 세계의 env = site · empty · obstacles, 없으면 site. 칩 두 개는 늘 보이고, 그 env 세계가 목록에 없는 칩은 꺼짐 + 칩 아래 까닭 한 줄(하나든 둘이든 한 줄) */
 export type SimEnv = 'empty' | 'obstacles';
 export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
-export const ENV_NONE = '서버에 아직 없음';
+export const ENV_NONE = '이 환경의 시뮬 지도가 없습니다.';
 /** 세계 목록이 빔 · 왼쪽 설명 칸이 아니라 지도 칸 바로 아래(환경 칩 까닭 줄과 같은 꼴 · GUARD 21:36) */
 export const NO_MAPS = '선택할 수 있는 시뮬 지도가 없습니다.';
 /** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
@@ -52,6 +52,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
+  const envWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
   const english = useLang() === 'en';
@@ -186,10 +187,10 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
           {/* 칩 두 개 늘 보임(mai 21:17) · 모양은 이 창의 고르기 칸(.pick>.fld · 꺼짐 흐림) 그대로 · 고른 칩은 이 창의 확인 표시(addf-ok 와 같은 체크) · 그 env 세계가 없는 칩은 꺼짐 */}
           <div role="group" aria-label="환경" style={{ display: 'flex', gap: 8 }}>{ENVS.map((e) => {
             const w = envWorld(e.value, worlds), on = env === e.value;
-            return <span key={e.value} className="pick" style={{ flex: 1 }}><button type="button" className="fld" aria-pressed={on} disabled={busy || !!created || uncertain || !w} data-sim-env-chip={e.value}
+            return <span key={e.value} className="pick" style={{ flex: 1 }}><button type="button" className="fld" aria-pressed={on} aria-describedby={data && !w ? envWhy : undefined} disabled={busy || !!created || uncertain || !w} data-sim-env-chip={e.value}
               onClick={() => { if (w) { setEnv(e.value); setWorldId(w.id); setSpawn(''); setMessage(''); } }}>{e.label}{on && <svg className="ic" viewBox="0 0 24 24" style={{ width: 18, height: 18 }} aria-hidden="true"><path d="M6 12.5l4 4L18 8" /></svg>}</button></span>;
           })}</div>
-          {data && envOk.length < ENVS.length && <small data-sim-env-why>{ENV_NONE}</small>}
+          {data && envOk.length < ENVS.length && <small id={envWhy} data-sim-env-why>{ENV_NONE}</small>}
         </div>
         <div className="addf-field"><span>시작 층</span>
           <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
