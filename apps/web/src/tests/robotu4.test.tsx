@@ -586,20 +586,20 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     board([ASG('a1')], [WP(10, -60, '밸브 확인')]);
     mount('u-park'); serve('r7');
     const b = () => $('[data-u4-stageview]')!;
-    expect(text(b())).toBe('Front');
+    expect(text(b())).toBe('앞 보기');
     act(() => { push('r7', { location: LOC } as Partial<ScreenState>); });
     await flush();
     expect(b().getAttribute('data-u4-stageview')).toBe('front');
-    expect(text(b())).toBe('Front');
+    expect(text(b())).toBe('앞 보기');
     click(b());
     expect(b().getAttribute('data-u4-stageview')).toBe('follow');
     expect(b().getAttribute('aria-pressed')).toBe('true');
-    expect(text(b())).toBe('Back');
+    expect(text(b())).toBe('뒤 보기');
     click(b());
-    expect(b().getAttribute('data-u4-stageview')).toBe('front'); expect(text(b())).toBe('Front');
+    expect(b().getAttribute('data-u4-stageview')).toBe('front'); expect(text(b())).toBe('앞 보기');
     expect($('[data-u4-rear-back]')).toBeNull(); expect(box.textContent).not.toContain('뒤 2 m');
-    expect(sideLabel(true)).toBe('Front'); expect(sideLabel(false)).toBe('Back');
-    expect(b().hasAttribute('title')).toBe(false); expect(b().getAttribute('aria-label')).toBe('시점 Front · 누르면 Back');   // GUARD w100-pre 2-1: 반대쪽 툴팁 없음
+    expect(sideLabel(true)).toBe('앞 보기'); expect(sideLabel(false)).toBe('뒤 보기');
+    expect(b().hasAttribute('title')).toBe(false); expect(b().getAttribute('aria-label')).toBe('시점 앞 보기 · 누르면 뒤 보기');   // GUARD w100-pre 2-1: 반대쪽 툴팁 없음
     expect(en('시점 Back · 누르면 Front')).toBe('View Back · press for Front');
   });
 
@@ -609,7 +609,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     act(() => { push('r7', { location: LOC, battery: { soc: 79, minutes_left: 292 } } as unknown as Partial<ScreenState>); });
     await flush();
     const tr = $('[data-u4-stagetr]')!;
-    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['Front', '끌어서 돌려 보기']);   // W100: 지금 보는 쪽   // W98: 시안 u4_1 안내 다시 · 시점 단추는 점 없는 단추(GUARD 5d890ced 1)   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
+    expect([...tr.children].map((x) => text(x as HTMLElement))).toEqual(['앞 보기', '끌어서 돌려 보기']);   // W100: 지금 보는 쪽   // W98: 시안 u4_1 안내 다시 · 시점 단추는 점 없는 단추(GUARD 5d890ced 1)   // W95: 기본 앞이라 단추는 「뒤따라 보기」   // W71: 「끌어서 돌려 보기」 꼬리표 뺌(끌기가 늘 됨)
     expect(($('[data-u4-stageview]') as HTMLElement).style.position).toBe('static');
     const flat = u4css.replace(/\s+/g, ' ');
     expect(flat).toContain('.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;');

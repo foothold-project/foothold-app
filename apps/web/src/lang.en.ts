@@ -359,7 +359,7 @@ export const EN: Record<string, string> = {
   '임무를 어떻게 할까요?': 'What should the mission do?', '임무 이어 하기': 'Continue mission', '충전 자리로': 'To the charger',
   '임무 추가': 'Add mission', '시뮬 돌리기': 'Run in sim',
   '위': 'Up', '아래': 'Down', '왼쪽': 'Left', '오른쪽': 'Right', '이동': 'Move', '제자리 돌기': 'Turn in place',
-  '보기 칸 바꾸기': 'Switch view', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
+  '보기 칸 바꾸기': 'Switch view', '앞 보기': 'Front', '뒤 보기': 'Back', 'Shift + 1 ~ 4 걷기 모드': 'Shift + 1 ~ 4 walking mode', '앞': 'Fwd', '뒤': 'Back', '옆': 'Side',
   '돌며 앞': 'Turn + fwd', '걷기 모드 바꾸기': 'Change walking mode', '이 로봇에서 지금 쓸 수 없는 모드입니다.': 'This mode is not available on this robot now.', '로봇 연결 방법': 'How to connect a robot', '로봇 없음': 'No robots',
   '등록된 로봇이 없습니다': 'No robots registered', '시뮬 탭 열기': 'Open Sim tab', '담당 로봇이 없습니다': 'You own no robots', '+ 새 로봇 추가': '+ Add new robot', '로봇 종류': 'Robot type', '다음': 'Next',
   '시뮬 · 현장 모름': 'Sim · site unknown', '모름': 'Unknown', '풀림': 'Released',
@@ -1639,6 +1639,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // W189 시점 단추 화면 밖 글(robotu4 sideAria): 「시점 앞 보기 · 누르면 뒤 보기」
+  [/^시점 (앞|뒤) 보기 · 누르면 (앞|뒤) 보기$/, (m) => `View ${m[1] === '앞' ? 'Front' : 'Back'} · press for ${m[2] === '앞' ? 'Front' : 'Back'}`],
   // W118 round 2b 섬 한 줄(robotu4 lineShort · lostLine)
   [/^로봇 연결 끊김 · 마지막 확인 (.+)$/, (m) => `Robot disconnected · last seen ${m[1]}`],
   [/^마지막 확인 (.+)$/, (m) => `Last seen ${m[1]}`],

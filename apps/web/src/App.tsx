@@ -631,6 +631,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>
   ] as unknown[]).filter((x): x is JSX.Element => !!x && typeof x === 'object');
   const leftName = (robot: string) => (listed.find((r) => r.id === robot) ?? pool.find((r) => r.id === robot))?.name ?? '로봇';
+  const isleNames = isleOn ? isleRobots.map(leftName) : [];
   useEffect(() => { if (net.at !== 'lost' && net.at !== 'denied') setHot(false); }, [net.at]);
   const bandItems = [   // PC = proto/toasts(머리줄 가운데 한 자리 · 위에서 내려와 몇 초 뒤 올라가 사라짐 · 차례로 한 장 · data-persist(정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 닿을 길 없음 · 로봇 연결 끊김 · 폰에서만 멈춤 · 조종권 회수)는 풀릴 때까지 남김 · 정지 결과는 한 장에 로봇마다 한 줄), 폰 = 예전 띠
       note && <span key="note">▲ {note}</span>,
@@ -709,7 +710,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     return <DemoIncidents.Provider value={incidents.items}><div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: light ? '#F6F7F6' : '#000000' }}>
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} data-stage-h={stage.h} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, ['--stage-h' as string]: `${stage.h}px`, ['--stage-s' as string]: stage.s.toFixed(4), transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
-        bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   /* 시안 머리줄 종도 끊긴 동안 모두 읽음 · 낱 알림 비활성 · 칸 안 오류 없음(섬 한 곳 · W173) */
+        bell={<Guard quiet><Bell cancel={cancel} isleNames={isleNames} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   /* 시안 머리줄 종도 끊긴 동안 모두 읽음 · 낱 알림 비활성 · 칸 안 오류 없음(섬 한 곳 · W173) */
         stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}
           {/* 재개 뒤 쥔 로봇 「돌려주기」: 알림(사라짐)과 따로 늘 · 그때 받은 lease 일 때만(Codex 88f4c870 P2) · 탭을 떠나면 hidden 으로 돌려줌 = 멈춤(app-lx 18:13) */}
           {(!!resGo || !!heldNow.length) && <span className="mu2" style={{ fontSize: 12, marginRight: 8 }} data-resume-tab-note>{TAB_NOTE}</span>}
@@ -770,7 +771,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : <><BrandLogo h={24} lit /><div className="fh-sep" /><h1>{title}</h1></>}
       <span className="fh-grow" />
       {dotEl}
-      {!phone && <Guard quiet><Bell cancel={cancel} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   {/* PC 종도 끊긴 동안 칸 안 오류 · 다시 시도 없음(섬 한 곳) · 모두 읽음 · 낱 알림 비활성(W169) */}
+      {!phone && <Guard quiet><Bell cancel={cancel} isleNames={isleNames} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   {/* PC 종도 끊긴 동안 칸 안 오류 · 다시 시도 없음(섬 한 곳) · 모두 읽음 · 낱 알림 비활성(W169) */}
       {!phone && <span className="fh-me">{user.name}({ROLE_NAME[user.role]})</span>}
       {!phone && logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}
       {phone && moreEl}

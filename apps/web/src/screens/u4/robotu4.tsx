@@ -120,7 +120,7 @@ const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', 
 /** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D · 조종 큰 보기 3D 둘 다 기본 Front */
 /** 조종 큰 보기 3D 의 Front 거리 = Back 과 같은 2 m(app-design 19:50: 관제 FRONT_DIST 1.25 m 면 발이 동작 단추 줄을 덮음 · 관제 값은 그대로) */
 export const BIG_FRONT_DIST = REAR_DIST;
-export const sideLabel = (front: boolean) => (front ? 'Front' : 'Back');
+export const sideLabel = (front: boolean) => (front ? '앞 보기' : '뒤 보기');   // W189: 한국어 판에 영어 「Back」 → 한국어(영어 판은 lang.en 「Front / Back」 · 팀장 11/30 18:59 이름 그대로)
 /** 시점 단추의 화면 밖 글(툴팁 없음 · GUARD w100-pre 2-1): 지금 쪽과 누르면 갈 쪽 */
 export const sideAria = (front: boolean) => `시점 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
 const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;

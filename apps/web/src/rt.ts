@@ -761,20 +761,21 @@ function cutLater(id: string) {
   cutDrop(id);
   cutWait.set(id, setTimeout(() => { cutWait.delete(id); const l = get(id); if (!l.lease && !l.holder) set(id, { cut: (l.cut ?? 0) + 1, cutWhy: 'idle' }); }, CUT_WAIT_MS));
 }
-/** 숨기거나 떠남: 조종권(또는 넘겨받는 중인 것)을 0·잠금·반납 */
-function leave(id: string) {
+/** 숨기거나 떠남: 조종권(또는 넘겨받는 중인 것)을 0·잠금·반납.
+ *  hidden = 탭 숨김 · 페이지 떠남(잠긴 로봇도 알림 · reviewer H2). 아니면 로봇을 바꿔 떠남 = 이미 정지 잠금인 로봇은 띠에 넣지 않음(W189) */
+function leave(id: string, hidden = hiddenPage()) {
   const l = get(id);
   if (!l.lease && l.busy !== 'take') return;
   send({ t: 'hidden', robot: id });
   // A3: 임무가 도는 로봇(멈춤 · 끝 · 잠김 아님)은 서버가 lease 를 임무(RUN)로 넘겨 계속 감 = 안내 없음. 그 밖(직접 조종 · 멈춘 임무 손 조종) = 섬 · 띠
   const run = l.state?.run, going = !!run && !RUN_DONE.has(run.status) && run.status !== 'PAUSED' && l.state?.latched === false;
-  if (l.lease && !going) addLeft(id);
+  if (l.lease && !going) { if (hidden || l.state?.latched !== true) addLeft(id); }
   else if (l.lease) leftGoing.add(id);
   if (l.lease) gone.add(l.lease);
   set(id, { lease: null, busy: null, neutral: false, incoming: kept(l), notice: undefined });   // «계속 조종합니다» 같은 앞 안내를 남기지 않음 · 담당자 · 총괄 경로 허가 창은 남김(A4 · 조정 19:31)
 }
 const onVisible = () => { if (hiddenPage()) for (const [id] of live) leave(id); };
-const onPageHide = () => { for (const [id] of live) leave(id); };
+const onPageHide = () => { for (const [id] of live) leave(id, true); };
 
 export const rt = {
   now,
