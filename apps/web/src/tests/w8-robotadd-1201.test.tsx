@@ -141,7 +141,7 @@ it('폰을 열기 전에 도착한 PC QR을 새로 발급하지 않고 표시하
 });
 
 it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 띄운 뒤 빈 이름을 K-08로 저장한다', async (env) => {
-  const worlds = ['empty', 'obstacles'].map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
+  const worlds = (['empty', 'obstacles'] as const).map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
   simCatalog(worlds);
   const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 'slot' } as never);
   const save = vi.spyOn(api, 'saveRobot').mockResolvedValue(robot);
