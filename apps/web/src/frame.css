@@ -83,6 +83,8 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
 .fh.phone .fh-head .fh-dot.bad .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 /* 폰 서버 끊김 띠: 글과 「다시 연결」 을 한 줄로(.btn 이 블록이라 두 줄로 내려가 아래 스캔 칸을 밀던 것 · W159) */
 .fh.phone .fh-band>[data-link-band]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+/* 폰 정지 접수 확인 못 함 줄(W173): 끊김 띠(「다시 연결」 .btn 44 px)와 같은 최소 높이 · 서버가 돌아와 이 줄로 바뀌어도 아래 스캔 칸 자리가 움직이지 않게 */
+.fh.phone .fh-band>[data-stop-group="unsure"]{display:flex;align-items:center;min-height:44px}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}

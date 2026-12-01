@@ -135,7 +135,7 @@ function stopLine(r: Robot, l: Live): StopLine {
   if (!s) return go('');
   if (s.phase === 'sending') return go(`■ ${r.name} 정지 요청을 보내는 중입니다.`);
   if (s.phase === 'failed') return keep(`▲ ${r.name} 정지 요청을 보내지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`);
-  if (s.phase === 'unsure') return keep(`▲ ${r.name} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. ${s.why ?? ''} 현장에서 로봇을 직접 멈추세요.`);
+  if (s.phase === 'unsure') return keep(`▲ ${r.name} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 로봇을 직접 멈추세요.`);   // 까닭(응답 없음 · 5xx 일반 글)은 같은 뜻이라 붙이지 않음(W173)
   const no = undelivered(s, st); if (no) return keep(`▲ ${r.name} ${no}`);
   // 대체 경로로 보낸 뒤에는 다시 연결되어 요청 뒤 state 가 와야 로봇 확인을 본다
   if (s.phase === 'fallback' && !(st && l.stateAt > s.at)) return go(`■ ${r.name} 정지 요청됨(대체 경로) · 실시간 연결이 끊겨 로봇 확인은 보이지 않습니다. 현장을 확인하세요.`);

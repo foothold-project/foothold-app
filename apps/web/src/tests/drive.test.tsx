@@ -1209,8 +1209,9 @@ describe('PR #12 검토 1차', () => {
     tick(STOP_HTTP_MS - 1); await settle();
     expect(band()).toContain('정지 요청을 보내는 중');
     tick(1); await settle();
-    expect(band()).toContain('Go2-7 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 서버가 제시간에 답하지 않았습니다.');
-    expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
+    // W173(run17): 폰 접수 확인 못 함 = 한 줄 한 뜻(STOP_UNSURE_UP) · 까닭(「서버가 제시간에 답하지 않았습니다」 등)은 같은 뜻이라 붙이지 않음 · 현장 정지 안내는 남김
+    expect(band()).toContain('Go2-7 정지 접수 확인 못 함 · 현장에서 직접 멈추세요');
+    expect(band()).not.toContain('서버가 제시간에 답하지 않았습니다');
     expect(band()).not.toContain('보내지 못했습니다');
   });
   it('[N2] HTTP 대체 경로 중에 같은 STOP 의 WS 접수가 오면 성공 — 뒤의 HTTP 시한 초과가 거짓 실패로 덮지 않음', async () => {
@@ -1377,7 +1378,8 @@ describe('PR #12 검토 1차', () => {
     serve(KIM, 'r3');
     f.mockClear();
     act(() => w.drop(1006)); await settle();
-    expect(f).not.toHaveBeenCalled();
+    // W173: PC 시안 머리줄 종도 down 을 받아 서버가 돌아오면(serve 의 open) 알림을 곧바로 한 번 다시 받음(W161 Bell 복귀 받기) · 그 GET 은 끊김 뒤 REST 확인이 아님
+    expect(f.mock.calls.filter((c) => !String((c as unknown[])[0]).startsWith('/api/v1/notifications'))).toEqual([]);
   });
 
   it('[B3] 연결 중에 [다시 연결]·자동 재시도가 겹쳐도 이전 소켓은 닫고, 내리면 모두 닫힘', () => {

@@ -128,6 +128,8 @@ export const STOP_BY_REMOTE = '정지는 리모컨으로';
 export const SERVER_OFF_STOP = `서버 연결 끊김 · ${STOP_BY_REMOTE}`, SERVER_DENIED_STOP = `${SERVER_DENIED} · ${STOP_BY_REMOTE}`;
 /** 끊긴 동안 누른 정지(보내는 중 · 접수 확인 못 함)의 결과 = 같은 끊김 띠 글을 바꿔 한 곳에서(따로 띠가 「다시 연결」 을 덮지 않게 · W168 · GATE bef5d815) */
 export const STOP_TRIED_DOWN = `정지 시도함 · 접수 확인 못 함 · ${STOP_BY_REMOTE}`;
+/** 폰 정지 접수 확인 못 함(서버 복귀 뒤에도 남는 줄): 같은 결의 한 줄 한 뜻 · 현장 정지 안내 · 서버 일반 오류 글은 덧붙이지 않음(W173 · run17) */
+export const STOP_UNSURE_UP = '정지 접수 확인 못 함 · 현장에서 직접 멈추세요';
 /** 핫스팟 안내 글(단추를 누르면 펼침 · 위 줄과 로봇 탭 섬이 같이 씀 · W123) */
 export const HotSteps = () => <><p>{HOT_TOP}</p><ol style={{ paddingLeft: '18px', marginTop: '6px' }}>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>서버 연결이 돌아오면 이 줄이 사라집니다.</li></ol></>;
 function HotBtn() {
