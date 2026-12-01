@@ -106,7 +106,7 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
                 assert plan.status_code == 200, plan.json()
                 authorization = plan.json()['real_authorization']
                 assert authorization['lease_id'] == lease
-                assert (authorization['max_vx'], authorization['max_wz']) == (1.5, .5)
+                assert (authorization['max_vx'], authorization['max_wz']) == (.2, .15)  # 실기 임무 저속 상한 (기본 조직 설정에서도)
                 if condition == 'normal':
                     replay_plan = trial.get(url, headers=headers['mine'])
                     assert replay_plan.status_code == 422
