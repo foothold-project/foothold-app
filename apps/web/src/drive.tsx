@@ -265,14 +265,18 @@ export const NO_ROBOT = '담당 로봇이 없습니다. + 로봇 연결하기로
 function Card({ c, r, refresh }: { c: Pick<Ctx, 'user' | 'go' | 'cancel'>; r: Robot; refresh: () => void }) {
   const why = driveBlock(c.user, r), id = `why-${r.id}`, l = rt.get(r.id), rel = l.releasing, own = !r.sim && (r.owner === c.user.id || (c.user.role === 'ORG_ADMIN' && !!r.owner));   // 관리 = 담당 또는 총괄(A9 · 서버 ROBOT_WRITE)
   const [manage, setManage] = useState(false);
-  return <li className="card dv-card">
-    <div className="fh-row"><b translate="no">{r.name}</b>{r.sim && !r.demo && <Chip tone="off" text="시뮬" />}<Chip {...robotStatus(r)} /><FallChip x={r} /><span className="mono">{pct(r.battery)}</span></div>
-    <span className="lbl">{holderText(l, c.user.id, r)}</span>
+  // 서버 실시간 끊김(unknown 'link' · W164 · GATE 8c0d0132): 위 띠 한 줄(「서버 연결 끊김 · 정지는 리모컨으로」)이 말함 → 카드는 끊김 글(까닭 · 「상태 모름」 · 「조종권자 확인 안 됨」)을 쓰지 않고
+  //  마지막으로 받은 이름 · 배터리 줄을 흐리게(data-dim). 상태 칩은 뺌: 목록의 옛 상태(「정지 잠금」 등)를 끊긴 동안 보이면 확인 안 된 정지를 말하게 됨(F-COM-01 · realconnect d2).
+  //  조종권자는 끊길 때 비워져 모르므로 줄을 뺌. 서버는 살아 있고 로봇만 모름(wait · summary)은 글 그대로
+  const down = r.unknown === 'link';
+  return <li className="card dv-card" data-dim={down ? '' : undefined}>
+    <div className="fh-row"><b translate="no">{r.name}</b>{r.sim && !r.demo && <Chip tone="off" text="시뮬" />}{!down && <Chip {...robotStatus(r)} />}<FallChip x={r} /><span className="mono">{pct(r.battery)}</span></div>
+    {!down && <span className="lbl">{holderText(l, c.user.id, r)}</span>}
     {rel && <div className="fh-row" role="status" data-releasing><span className="fh-why">{rel.why ? `조종권 반납을 확인하지 못했습니다. ${rel.why}` : RELEASING}</span>
       {rel.why && <button type="button" className="btn" onClick={() => rt.release(r.id)}>다시 시도</button>}</div>}
     {r.sim && r.demo !== true && r.owner !== c.user.id ? <span className="lbl" data-sim-card>띄운 사람만 조종할 수 있는 시뮬 로봇입니다.</span>   // 내가 띄운 시뮬은 실기처럼 「연결」(서버 경유 · 시뮬 = 실기)
-      : <><button type="button" className={`btn${why ? '' : ' pri'}`} aria-describedby={why ? id : undefined} onClick={() => c.go('drive', r.id)}>{why ? '보기만' : '연결'}</button>
-        {why && <span id={id} className="fh-why" data-why>{why}</span>}</>}
+      : <><button type="button" className={`btn${why ? '' : ' pri'}`} aria-describedby={why && !down ? id : undefined} onClick={() => c.go('drive', r.id)}>{why ? '보기만' : '연결'}</button>
+        {why && !down && <span id={id} className="fh-why" data-why>{why}</span>}</>}
     {/* 실기 관리 메뉴: 담당 또는 총괄(A9). 담당 바꾸기는 총괄만 */}
     {own && <>
       <details className="dv-fold" onToggle={(e) => setManage(e.currentTarget.open)}><summary className="btn">관리</summary>{manage && <ManageRobot r={r} admin={c.user.role === 'ORG_ADMIN'} refresh={refresh} cancel={c.cancel} />}</details></>}

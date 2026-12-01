@@ -344,7 +344,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
       {lease(d)}
-      {cur && d.stopPress && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop {...d.stopPress}
+      {cur && d.stopPress && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop data-dim={serverDown ? '' : undefined} {...d.stopPress}
         style={{ position: 'relative', marginTop: 'auto', height: '96px', flex: 'none', fontSize: '15px' }}><Ic d={I.stop} s={24} />정지</div>}
     </div>
   </div>;
