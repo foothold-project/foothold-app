@@ -1,7 +1,7 @@
 /** 시안 u6_6 모의 실행 · u6_7 보고서. 모의 실행 = 시뮬 로봇에서 시나리오를 실제로 돌리는 run.start(05 §6.5, 파란 점선 rehearse).
  *  진행은 그 로봇 state.run(상태 · 지점 n/N), 보고서는 끝난 실행 기록(GET /runs/{id}/history · /events?run_id=)만 쓴다.
  *  시작 · 멈춤 · 이어 가기는 u15_2 와 같은 관문(useRunGate: 배정 · 조종권 · 잠금)을 이 칸 단추로 푼다(옛 실행 칸 없음).
- *  겹침 · 충돌 · 중복 · 혼잡 · 배속 · 물리 점검 · 추천은 서버에 값이 없다(서버 요청 3 절). 값이 오기 전까지 비우고 까닭 한 줄 */
+ *  혼잡은 조직 설정과 시간대, 보고서의 겹침은 실행에 저장된 예행 사건을 쓴다. */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, RunHistory, RunSnapshot, Scenario } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
@@ -9,6 +9,7 @@ import type { Robot } from '../fake';
 import { RUN_FAIL, RUN_STATUS } from '../run';
 import { rt, useLive } from '../rt';
 import type { Ctx } from '../screens';
+import { useLang } from '../lang';
 import { DAY_KEYS, busyDuring, busyOverlap, busyText, durText, useOrgBusy } from '../orgbusy';
 import { floorName } from './maps';
 import { hm, MODES, type Plan, type Route } from './missiontab';
@@ -17,6 +18,7 @@ import { DupAsk, REHEARSE_MAP_MISMATCH, useRunGate } from './missionsu6pre';
 import type { Rehearse as AtMap } from './keep';
 import { useRouteView } from './missionsu6map3d';
 import { result, stops, took } from './runreport';
+import { evText } from './history';
 
 const DONE = ['COMPLETED', 'FAILED', 'CANCELED'];
 export const NO = '서버에 값 없음';
@@ -136,6 +138,7 @@ const fail = (e: unknown) => (e instanceof ApiFail ? e.message : '서버에 닿�
 /** u6_7 모의 실행 보고서: 끝난 실행 기록 · 지점 도착 · 단계 결과 · 실패 까닭. 추천은 서버에 없음 */
 export function Result({ x, route, run, robot, cancel, close, again, edit, fix, applyFix }: { x: Scenario; route: Route; run: string; robot?: Robot; cancel?: AbortSignal; close: () => void; again: () => void; edit: () => void;
   fix?: Fix | null; applyFix?: () => void }) {
+  const lang = useLang();
   const [h, setH] = useState<Got<RunHistory>>(null), [evs, setEvs] = useState<Got<Ev[]>>(null), [n, setN] = useState(0), [page, setPage] = useState(0);
   useEffect(() => {
     let live = true; setH(null); setEvs(null);
@@ -144,6 +147,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
     return () => { live = false; };
   }, [run, n]);   // eslint-disable-line react-hooks/exhaustive-deps
   const r = h && 'ok' in h ? h.ok : null, list = evs && 'ok' in evs ? stops(evs.ok) : [];
+  const crossing = evs && 'ok' in evs ? evs.ok.find((e) => e.code === 'SIM_ROUTE_CONFLICT') : undefined;
   const failEv = evs && 'ok' in evs ? evs.ok.find((e) => e.code === 'RUN_FAILED' || e.code === 'RUN_CANCELED') : undefined;
   const failCode = failEv && typeof (failEv.data as Record<string, unknown>)?.fail_code === 'string' ? String((failEv.data as Record<string, unknown>).fail_code) : '';
   const pass = r?.status === 'COMPLETED', badN = list.filter((s) => s.results?.steps?.some((t) => t.status === 'FAILED')).length;
@@ -172,9 +176,13 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
         {!pass && <div className="row" style={{ gap: '14px', padding: '14px 0', borderBottom: '1px solid var(--line)' }} data-fail><span className="bad"><Ic d={IC.warn} /></span>
           <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }}>{RUN_STATUS[r.status] ?? r.status}</div><div className="lab" style={{ marginTop: '3px' }}>{failCode ? RUN_FAIL[failCode] ?? failCode : '까닭 기록 없음'}</div></div>
           <span className="bad" style={{ fontSize: '14px', fontWeight: '800' }}>통과 못 함</span></div>}
-        {/* 시안 u6_7 점검 다섯 줄: 서버 판정이 없어 줄은 두고 값만 비움. 혼잡만 조직 설정 busy_hours 와 실행 시각으로 웹이 계산 */}
+        {/* 겹침은 저장된 예행 기록만 표시한다. 사건이 없으면 측정 여부를 알 수 없다. */}
         {['겹침', '충돌', '중복', '혼잡', '물리 점검'].map((t) => <div key={t} className="row" style={{ gap: '14px', padding: '12px 0', borderBottom: '1px solid var(--line)' }} data-chk={t}>
-          <span className="mu2"><Ic d={IC.clock} /></span><div style={{ flex: '1', fontSize: '15px', fontWeight: '800' }}>{t}</div><span className="lab" style={{ fontSize: '13px', fontWeight: '700' }}>{t === '혼잡' && busyRun ? (busyRun.length ? `겹침 · ${busyRun.map(busyText).join(' · ')}` : '없음') : NO}</span></div>)}
+          <span className="mu2"><Ic d={IC.clock} /></span><div style={{ flex: '1', fontSize: '15px', fontWeight: '800' }}>{t}</div>
+          <span className="lab" style={{ fontSize: '13px', fontWeight: '700', maxWidth: '75%', overflowWrap: 'anywhere' }}>
+            {t === '겹침' && crossing ? <a className="u6-link" translate="no" href={`#/history?event_id=${encodeURIComponent(crossing.id)}`}>{evText(crossing, lang)}</a>
+              : t === '혼잡' && busyRun ? (busyRun.length ? `겹침 · ${busyRun.map(busyText).join(' · ')}` : '없음') : NO}
+          </span></div>)}
         <div className="lab" style={{ margin: '18px 0 6px' }}>지점</div>
         {shown.map((s) => { const bad = s.results?.steps?.some((t) => t.status === 'FAILED');
           return <div key={s.idx} className="row" style={{ gap: '14px', padding: '14px 0', borderBottom: '1px solid var(--line)' }} data-stop-row={s.idx + 1}>

@@ -289,7 +289,12 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
   //  로봇 탭 go('missions') 뒤 hashchange 가 임무 탭을 한 번 더 그려(App mapN) 처음 그리기에서 비우면 두 번째 그리기는 빈 값이었음
   const [rid, setRid0] = useState(() => keptMission.robot), [gait, setGait] = useState<Gait | ''>('');
   const setRid = (id: string) => { keptMission.robot = id; setRid0(id); };
-  useEffect(() => () => { if (oldScenario(location.hash) == null) keptMission.robot = ''; }, []);   // 다른 탭으로 감 = 비움 · 임무 탭 안 다시 그리기 = 남김
+  useEffect(() => () => {
+    if (oldScenario(location.hash) == null) {
+      keptMission.robot = '';
+      keptMission.setupRobot = '';
+    }
+  }, []);   // 다른 탭으로 감 = 비움 · 임무 탭 안 다시 그리기 = 남김
   const [avail, setAvail] = useState<RobotAvailability[] | null>(null), [availErr, setAvailErr] = useState('');
   const [estAt, setEstAt] = useState<{ key: string; e: Estimate | null; err: string } | null>(null);
   const [slots, setSlots] = useState<ScheduleSlot[] | null>(null), [dayErr, setDayErr] = useState(''), [dn, setDn] = useState(0);

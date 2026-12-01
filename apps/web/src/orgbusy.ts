@@ -9,17 +9,27 @@ export const durText = (min: number) => { const h = Math.floor(min / 60), m = mi
 /** 그 날(요일) 혼잡 시간 가운데 start ~ end(HH:MM) 와 겹치는 것 */
 export const busyOverlap = (list: BusyHour[], day: BusyHour['day'], start: string, end: string) => list.filter((b) => b.day === day && b.start < end && start < b.end);
 export const busyText = (b: BusyHour) => `${b.label} ${b.start}~${b.end}`;
-const two = (n: number) => String(n).padStart(2, '0');
-export const hmOf = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 /** 조직 설정을 한 번 받음(GET /org/settings). 못 받거나 옛 서버면 그 칸이 undefined = 「서버에 값 없음」 */
 export function useOrgBusy(cancel?: AbortSignal) {
   const [o, setO] = useState<OrgSettings | null>(null);
   useEffect(() => { let live = true; api.settings(cancel).then((x) => live && setO(x), () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   return { busy: o?.busy_hours, dup: o?.dup_inspect_min };
 }
-/** 실행한 시각(ISO) 사이에 걸린 혼잡 시간. 같은 날 안만 본다(자정을 넘는 실행은 시작 날 끝까지) */
+/** 실행한 시각 사이에 한 번이라도 걸린 혼잡 시간. 자정을 넘으면 다음 요일도 본다. */
 export function busyDuring(list: BusyHour[], startIso: string, endIso: string | null) {
-  const a = new Date(startIso), b = endIso ? new Date(endIso) : a;
-  const end = b.toDateString() === a.toDateString() ? hmOf(b) : '24:00';
-  return busyOverlap(list, DAY_KEYS[a.getDay()], hmOf(a), end === hmOf(a) ? `${hmOf(a)}:59` : end);
+  const start = new Date(startIso), from = start.getTime(), to = endIso ? Date.parse(endIso) : from;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return [];
+  const since = (busy: BusyHour) => {
+    const date = new Date(start);
+    date.setDate(date.getDate() + (DAY_KEYS.indexOf(busy.day) - start.getDay() + 7) % 7);
+    const at = (time: string) => {
+      const [h, m] = time.split(':').map(Number), d = new Date(date);
+      return d.setHours(h, m, 0, 0);
+    };
+    if (at(busy.end) <= from) date.setDate(date.getDate() + 7);
+    return at(busy.start);
+  };
+  const end = Math.max(from + 1, to);
+  return list.map((busy) => ({ busy, at: since(busy) })).filter((b) => b.at < end)
+    .sort((a, b) => a.at - b.at).map((b) => b.busy);
 }
