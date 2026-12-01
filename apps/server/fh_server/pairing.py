@@ -239,8 +239,9 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
 
     @app.post(prefix + '/pairing/offer/wifi', status_code=204)
     def offer_wifi(body: C.PairingOfferWifi, request: Request, db: DB):
-        """Robot side (wifiqr-1202): field Wi-Fi progress for the app. Does not consume the code."""
-        rate(db, request, 'offer-claim')
+        """Robot side (wifiqr-1202): field Wi-Fi progress for the app. Does not consume the code.
+        Its own rate lane, so progress reports never eat the claim budget behind a shared NAT."""
+        rate(db, request, 'offer-wifi')
         row = db.scalar(select(PairingOffer).where(PairingOffer.org_id == settings.org_id,
             PairingOffer.code_hash == digest(body.code)).with_for_update())
         if row is None or row.state not in OPEN_OFFER:

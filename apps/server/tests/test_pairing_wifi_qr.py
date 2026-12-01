@@ -63,7 +63,7 @@ def test_password_sent_to_server_is_refused_and_never_stored_or_logged(client, c
 
 def test_bad_ssid_refused(client):
     own = app_token(client)
-    for ssid in ('', 'x' * 33, 'a\x00b', '가' * 11):  # 33 bytes UTF-8
+    for ssid in ('', 'x' * 33, 'a\x00b', '가' * 11, '-x'):  # 33 bytes UTF-8
         assert client.post(P + '/pairing/offer', headers=own, json={'network': {'ssid': ssid}}).status_code == 400
 
 
@@ -147,3 +147,32 @@ def test_claim_expired_and_reused_leave_reason_for_app(client):
         db.commit()
     assert client.post(P + '/pairing/offer/claim', json={'code': late['code'], 'robot_serial': '2234-5678'}).status_code == 404
     assert seen(client, own, late['offer_id']) == (None, 'QR_EXPIRED')
+
+
+def test_report_cannot_overwrite_paired_or_expired_offer(client, seeded):
+    own = app_token(client)
+    made = offer_with(client, own)
+    claimed = client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': '2234-5678'}).json()
+    assert wifi(client, made['code'], 'JOINED').status_code == 204
+    confirmed = client.post(P + f'/pairing/{claimed["pairing_id"]}/confirm', headers=own, json={'name': 'QR 기체'})
+    assert confirmed.status_code == 200, confirmed.text
+    assert wifi(client, made['code'], 'RETURNED', 'TIMEOUT').status_code == 404
+    got = client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()
+    assert got['state'] == 'PAIRED' and (got['wifi_stage'], got['wifi_reason']) == ('JOINED', None)
+    gone = offer_with(client, own)
+    with DBSession(client.app.state.engine) as db:
+        row = db.get(PairingOffer, UUID(gone['offer_id']))
+        row.state, row.wifi_stage = 'EXPIRED', 'SWITCHING'
+        db.commit()
+    assert wifi(client, gone['code'], 'JOINED').status_code == 404
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(PairingOffer, UUID(gone['offer_id'])).wifi_stage == 'SWITCHING'
+
+
+def test_report_rate_limited_on_its_own_lane(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    codes = [wifi(client, 'Q' * 24, 'SWITCHING').status_code for _ in range(21)]
+    assert codes[:20] == [404] * 20 and codes[20] == 429
+    # Progress reports do not use up the claim lane (coordinator N1).
+    assert client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': '2234-5678'}).status_code == 200

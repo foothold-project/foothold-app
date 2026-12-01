@@ -4863,13 +4863,13 @@ PairingOfferState = Literal['WAITING', 'READ', 'PAIRED', 'EXPIRED', 'FAILED']
 
 
 class PairingNetwork(Contract):
-    """폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트."""
+    """폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트, '-' 로 시작하지 않음 (nmcli 옵션으로 읽히지 않게)."""
     ssid: str = Field(min_length=1, max_length=32)
 
     @model_validator(mode='after')
     def ssid_bytes(self):
-        if len(self.ssid.encode()) > 32 or any(ord(c) < 32 for c in self.ssid):
-            raise ValueError('ssid must be 1..32 UTF-8 bytes without control characters')
+        if len(self.ssid.encode()) > 32 or any(ord(c) < 32 for c in self.ssid) or self.ssid.startswith('-'):
+            raise ValueError('ssid must be 1..32 UTF-8 bytes, no control characters, not starting with -')
         return self
 
 

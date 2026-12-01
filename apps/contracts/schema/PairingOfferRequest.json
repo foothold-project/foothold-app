@@ -2,7 +2,7 @@
   "$defs": {
     "PairingNetwork": {
       "additionalProperties": false,
-      "description": "폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트.",
+      "description": "폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트, '-' 로 시작하지 않음 (nmcli 옵션으로 읽히지 않게).",
       "properties": {
         "ssid": {
           "maxLength": 32,
