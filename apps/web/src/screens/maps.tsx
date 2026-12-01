@@ -149,6 +149,8 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     finally { setBusy(false); }
   };
   useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick) history.replaceState(null, '', '#/map'); }, [pick]);   // 다른 층 · 고르기 화면으로 가면 스캔 주소를 지움
+  // 서버가 끊긴 동안 스캔 주소로 들어오면(지도 탭이 이미 열려 층 목록을 못 받은 채) 목록에 머물던 것(W156 run10 남는 점 1): 층 목록을 받으면(W151 복귀 다시 받기 한 번) 그 층 스캔 화면을 연다 · 세션은 스캔 화면이 한 번 받음
+  useEffect(() => { const f = sim ? '' : scanFloorOf(location.hash); if (f && f !== pick && places.some((x) => x.floor.id === f)) choose(f, 'robot'); }, [t0.tree]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
   const choose = (id: string, then: Intent = null) => {
     const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };

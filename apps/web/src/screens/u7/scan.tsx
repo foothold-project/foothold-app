@@ -15,7 +15,7 @@ import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
@@ -199,9 +199,11 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 같은 까닭 한 줄(W145 · GATE 34194de4 · C1): 상태를 받은 뒤 끊긴 로봇은 앱이 「K-01 연결이 끊겼습니다 …」 경고를 풀릴 때까지 띄움 → 이 화면의 「로봇 연결 안 됨」(409 ROBOT_OFFLINE · 고르기 · 스캔 전)은 다시 쓰지 않음
   const isle = isle0 === OFF_PICK && !!robot && robotLost(robot) ? '' : isle0;
   // 고르기 칸의 「로봇 연결 안 됨」 · 「스캔할 로봇 없음」 은 풀릴 때까지 남는 상태(6 초 뒤 사라지면 회색 줄을 눌러도 같은 글이라 다시 안 뜸 · W135 S1-4 05:06)
-  const isleHold = pickShown && (isle === OFF_PICK || isle === NO_PICK);
+  // 스캔 세션 중 「로봇 연결 끊김 · 지도 기록은 로봇에서 계속」 도 로봇이 끊긴 동안 남김(걷히면 화면 어디에도 끊김 표시가 없던 것 · W156 run10 남는 점 3). 로봇이 돌아와 진행이 바뀌면 섬이 빠짐
+  const isleHold = (pickShown && (isle === OFF_PICK || isle === NO_PICK)) || isle === LINK_LOST;
   // 섬이 로봇 연결을 말하는 동안(이 화면 「로봇 연결 안 됨」 · 「로봇 연결 끊김 …」 · 앱 「… 연결이 끊겼습니다」) 머리 로봇 칩의 「연결 안 됨」 은 뺌(W154 · run9 같은 뜻 알림 1 · 2). 고르기 칸 회색 줄은 그대로(mai 04:08)
-  const linkSaid = isle === OFF_PICK || isle.startsWith(ROBOT_CUT) || (!serverDown && !!robot && robotLost(robot));
+  // 서버 끊김 동안은 앱 섬 「서버 연결 끊김」 이 연결을 말하므로 칩도 평소 글(W156 run10 남는 점 4)
+  const linkSaid = serverDown || isle === OFF_PICK || isle.startsWith(ROBOT_CUT) || (!!robot && robotLost(robot));
   useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-scan-isle>{isle}</span> : null);
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), TOAST_MS); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 섬 한 장 시간(TOAST_MS)만큼 · 그 뒤 다음 상태 줄(W139 S2-3)
