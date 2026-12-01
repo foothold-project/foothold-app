@@ -33,3 +33,18 @@ def test_stop_then_start_unlocks(policy):
     s.core.intent, s.core.intent_t, s.core.need_neutral = (0.5, 0., 0.), t[0], False
     if not policy:
         assert s.core.applied() == Z  # lying: still no motion until it stands
+
+
+def test_lying_sim_link_lost_still_refuses():
+    t = [0.]
+    s = Session(now=lambda: t[0])
+    s.connect()
+    s.receive(dict(t='lease', lease_id='L', holder_type='USER'))
+    s.on_robot_state(state(False, True))
+    s.receive(dict(t='stop'))
+    s.on_robot_state(state(False, True))
+    for _ in range(50):  # 시뮬 상태만 끊김 · 서버 링크는 살아 있음
+        t[0] += .1
+        s.receive(dict(t='ping'))
+    s.receive(dict(t='unlock', lease_id='L', stop_gen=s.core.stop_gen))
+    assert s._state()['unlock_refused']['reason'] == 'STATE_STALE' and s.core.latch
