@@ -115,7 +115,7 @@ describe('W166 2 · 스캔 단계 글에 「기능」 없음', () => {
   const NOW = '로봇이 지도 만들 준비를 하는 중', DONE = '로봇이 지도 만들기를 시작함', NOTE = '로봇이 곧 지도를 만들기 시작합니다.';
   it('PC 스캔 · 폰 스캔 글에 「지도 기능」 없음 · 새 글', () => {
     for (const s of [scanSrc, phoneScanSrc]) { expect(s).not.toContain('지도 기능을 켜'); expect(s).not.toContain('지도 기능을 켬'); }
-    expect(scanSrc).toContain(`'${NOW}'`); expect(scanSrc).toContain(`'${DONE}'`); expect(scanSrc).toContain(`'${NOTE}'`);
+    expect(scanSrc).toContain(`'${NOW}'`); expect(scanSrc).toContain(`'${DONE}'`); expect(scanSrc).not.toContain(`'${NOTE}'`);   // W170: PC 는 단계가 말함(시작 안내 줄 뺌)
     expect(phoneScanSrc).toContain(`'${NOTE}'`);
   });
   it('단계 글과 안내 글이 같은 말 두 번이 아님 · 영어 사전에 있음', () => {

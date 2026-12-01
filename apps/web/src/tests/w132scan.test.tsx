@@ -225,7 +225,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     serve(() => prog('SAVED', { map_version_id: 'v3' }), { [`GET /robots/r-a/slam/${SID}/post`]: () => ({ status: 200, body: post }) });
     await open(false); await flush();
     expect($('[data-u7="u7_8_process"]')).toBeTruthy();
-    expect($('[data-post-line]')!.textContent).toBe(`${POST_WAIT} · 창을 닫아도 계속됩니다`);
+    expect($('[data-post-line]')!.textContent).toBe('남은 시간 확인 안 됨 · 창을 닫아도 계속됩니다');   // W170: 「로봇 원본을 기다리는 중」 은 단계 부제 한 자리
     expect($('[data-step="glim"] small')!.textContent).toContain(POST_WAIT);
     const n = calls.filter((c) => c.path.endsWith('/post')).length;
     post = job({ state: 'WAITING_UPLOAD', stage: null, progress: 0, received_bytes: 12_400_000 });

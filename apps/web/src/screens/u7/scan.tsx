@@ -19,7 +19,7 @@ import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, not
 import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
-import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
+import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
 import '../../proto/ui.pv.css';
@@ -168,21 +168,20 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean; free?: boolean } = {}) => { const no = opt.off || (busy && !opt.free) || serverDown; return <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={no || undefined} data-scan-act={k}
     style={opt.pri && !no ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!no) on(); }}>{m.doing && m.doing === ACT_OF[k] ? <span className="u7-spin" aria-hidden="true" data-spin /> : <Ic d={d} s={18} />}{text}</div>; };
   // 옛 창의 안내 글은 그대로 옆 칸 아래 한 줄씩(시안 그 자리는 도움말 한 줄)
+  // 상태는 한 자리(W170 · GATE bef5d815 4 항): 정본 = 왼쪽 단계(지금 단계 · 부제), 지도 칸 칩 = 이름만, 이 안내 = 할 일만 → 시작하는 중 · 저장하는 중은 여기 쓰지 않음
   const notes: [string, string, boolean][] = ([
     [m.open && !m.here, 'elsewhere', `이 로봇은 ${m.elsewhere ? `${m.elsewhere.building.name} ${m.elsewhere.floor.name}` : '다른 층'}에서 지도를 만드는 중입니다. 그 층에서 저장하거나 취소하세요.`, true],
     [!!m.got, 'received', RECEIVED_TEXT, false],
     [!!gait && gait !== 'classic' && (!st || st === 'STARTING' || st === 'RUNNING'), 'notclassic', NOT_CLASSIC(mode), false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
-    [st === 'STARTING', 'starting', '로봇이 곧 지도를 만들기 시작합니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
-    [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
+    [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `${m.how} 로봇을 천천히 움직이세요.`, false],
     [appCut, 'keeps-rec', KEEPS_REC, false],
     [!nost && !failIsle && !appCut && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.rej, 'rejected', `로봇이 보낸 자료 일부를 서버가 받지 않았습니다: ${devPlain(m.rej?.reason ?? '')}`, false],
-    [saving, 'saving', '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', false],
     [!m.postOn && !!m.postMsg, 'post-stop', m.postMsg, true],
     [m.demo && m.post?.state === 'DONE', 'demo-done', DEMO_DONE, false],   // 후처리 조회를 멈춘 까닭(A1 낮음) · 처리 화면(u7_8)이면 그 칸의 data-post-msg 가 보임
   ] as [boolean, string, string, boolean][]).flatMap(([on, k, t, bad]) => (on && t ? [[k, t, bad] as [string, string, boolean]] : []));
@@ -210,9 +209,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), TOAST_MS); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 섬 한 장 시간(TOAST_MS)만큼 · 그 뒤 다음 상태 줄(W139 S2-3)
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
+  // 처리 화면 머리 줄 = 몇 % · 창을 닫아도 계속(W170): 지금 단계 말(다듬는 중 · 원본 기다림 · 차례 기다림)은 단계 부제가 말하고, 끝남 · 실패는 단계 · 실패 줄이 말함
   if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
     <div className="pane" style={{ left: '24px', top: '88px', right: '24px', height: '170px', padding: '26px 30px' }}>
-      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span><span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{j ? postLine(j) : m.postWait ? POST_WAIT : `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span></div>
+      <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span>{!(j && (j.state === 'DONE' || j.state === 'FAILED')) && <span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{(j && postPct(j)) || `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span>}</div>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         {([['scan', 'done', '지도 스캔', [ '실시간 지도', fin(pr.elapsed_s) && clock(pr.elapsed_s), fin(pr.distance_m) && meters(pr.distance_m), fin(pr.point_count) && `${points(pr.point_count)} 점`].filter(Boolean).join(' · ')],
           ...(j ? postSteps(j, at) : [['glim', 'now', '지도 다듬기', [m.postWait ? POST_WAIT : GLIM_STAGE[g?.stage ?? ''] ?? NOPE, fin(g?.processed_chunks) && `${g!.processed_chunks!.toLocaleString('ko-KR')} 조각 처리`].filter(Boolean).join(' · ')],
