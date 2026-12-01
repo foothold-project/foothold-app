@@ -15,7 +15,7 @@ import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC } from '../mapmake';
 import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
@@ -149,7 +149,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const gp = useMemo(() => (gpv && Array.isArray(gpv.cells) ? { cells: gpv.cells, res: gpv.resolution ?? 0.25 } : null), [gpv]);
   const glimPic = useMemo(() => ({ ...pic, pose: null }), [pic]);
   const g = (p?.sources?.glim ?? null) as { stage?: string; processed_chunks?: number; gpu?: boolean | null } | null;
-  const failIsle = !!p && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason)));   // 섬에 까닭이 나가면 옆 칸 글은 뺌(W135)
+  // 앱 끊김 경고(상태를 받은 뒤 끊긴 로봇 · 「K 연결이 끊겼습니다」)가 떠 있는 동안 LINK_LOST 섬은 쉼 · 옆 칸 안내 줄에 「지도 기록은 로봇에서 계속」 만(W154 둘째 · W145 와 같은 길)
+  const appCut = st === 'UNKNOWN' && !lioRe && p?.error_code === 'LINK_LOST' && !!robot && robotLost(robot);
+  const failIsle = !!p && !appCut && (st === 'FAILED' || (st === 'UNKNOWN' && !lioRe && (p.error_code === 'LINK_LOST' || !!p.reason)));   // 섬에 까닭이 나가면 옆 칸 글은 뺌(W135)
   const step = (k: string, state: 'done' | 'now' | 'fail' | '', name: string, small: string) => <div key={k} className={`step ${state}`} data-step={k} data-state={state || 'wait'}>
     <i style={state === 'fail' ? { borderColor: '#ff4d4f', background: 'rgba(255,77,79,.18)', color: '#ff4d4f' } : undefined}>{state === 'done' ? <Ic d={I.ok} s={15} /> : state === 'now' ? <Ic d={I.now} s={15} /> : state === 'fail' ? <Ic d={I.x} s={15} /> : null}</i><div>{name}{small && <small>{small}</small>}</div></div>;
   // 서버가 아직 안 준 값은 칸째 뺌(「확인 안 됨」 대신 · 팀장 13:15)
@@ -176,7 +178,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
     [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
-    [!nost && !failIsle && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
+    [appCut, 'keeps-rec', KEEPS_REC, false],
+    [!nost && !failIsle && !appCut && ((st === 'UNKNOWN' && !lioRe) || st === 'FAILED'), st === 'FAILED' ? 'failed' : 'unknown', p ? (st === 'UNKNOWN' && p.error_code !== 'LINK_LOST' && !p.reason ? '로봇 상태를 확인하지 못했습니다. 저장하거나 취소하세요.' : failText(p)) : '', true],
     [m.isStale && !m.msg && st !== 'FAILED', 'stale', STALE_TEXT, true],
     [!!m.rej, 'rejected', `로봇이 보낸 자료 일부를 서버가 받지 않았습니다: ${devPlain(m.rej?.reason ?? '')}`, false],
     [saving, 'saving', '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', false],
@@ -249,7 +252,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   };
   // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「로봇 연결 끊김 · …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
   const tlText = p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
-  const linkIsle = serverDown || failIsle || (!!robot && robotLost(robot));
+  const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
