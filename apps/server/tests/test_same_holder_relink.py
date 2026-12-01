@@ -99,18 +99,26 @@ def test_agent_drop_keeps_holder_and_same_lease_comes_back(client, seeded, rt, g
         link.close()
 
 
-def test_agent_drop_without_screen_input_releases_after_gap(client, seeded, rt, monkeypatch, link):
-    # 화면도 조용하면 (CONTROL_GAP_S) 지금처럼 조종권이 풀린다 (잠금 아님 · 넘김처럼)
-    from apps.server.fh_server import leases
+def test_agent_drop_without_screen_input_releases_after_gap(client, seeded, rt, link):
+    # 화면도 조용하면 이 바닥의 heartbeat 만료 (arbiter.tick, 15 초) 뒤 지금처럼 조종권이 풀린다 (잠금 아님 · 넘김처럼).
+    # 15 초를 실제로 기다리지 않고 마지막 heartbeat 를 15 초 앞으로 옮긴다 (기준값 그대로).
     rid = str(seeded['robots']['mine'])
     ag = link.open()
     receive(ag, 'lease'); receive(ag, 'stop')
     with screen(client, app_token(client)) as ws:
         take(ws, ag, rid)
         link.close()
-        monkeypatch.setattr(leases, 'CONTROL_GAP_S', .3)
-        async def gap():
+        async def offline():
             for _ in range(200):
+                await asyncio.sleep(.01)
+                if rid not in rt.agents:
+                    return
+        run(client, offline)
+        holder = rt.arbiter.robot(rid).holder
+        assert holder is not None   # 끊긴 직후에는 둔다
+        holder.heartbeat = rt.clock() - 15
+        async def gap():
+            for _ in range(300):
                 await asyncio.sleep(.01)
                 if rt.arbiter.robot(rid).holder is None:
                     return
