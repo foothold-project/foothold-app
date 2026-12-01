@@ -12,9 +12,13 @@ function deferred<T = void>() {
 }
 
 let root: ReactRoot | undefined;
-afterEach(() => {
+let finishChunk: (() => Promise<void>) | undefined;
+afterEach(async () => {
   if (root) act(() => root?.unmount());
   root = undefined;
+  // 이전 App 조각이 다음 시험의 mock을 등록한 뒤 같은 캐시 키에 쓰지 않게 한다.
+  await finishChunk?.();
+  finishChunk = undefined;
   document.body.replaceChildren();
   localStorage.clear();
   vi.restoreAllMocks();
@@ -56,12 +60,15 @@ async function open({ phone = false, reduce = false, theme, systemLight = false 
   vi.spyOn(api, 'session').mockReturnValue(request.promise);
   vi.spyOn(api, 'me').mockResolvedValue({ id: 'u1', username: 'account', display_name: '가', role: 'ORG_ADMIN', locked: false, robot_ids: [], created_at: '2026-12-02T00:00:00Z' });
   vi.spyOn(api, 'robots').mockResolvedValue([]);
-  const { Root, connectBoot } = await import('../session');
+  const { Root, connectBoot, loadApp } = await import('../session');
   await act(async () => {
     root = createRoot(document.getElementById('root')!);
     root.render(<Root boot={connectBoot?.()} />);
   });
-  return { request, chunk, art, decode };
+  const importing = loadApp();
+  const completeChunk = async () => { chunk.resolve(); await importing; };
+  finishChunk = completeChunk;
+  return { request, chunk, art, decode, completeChunk };
 }
 
 it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 한 번만 흐린다', async () => {
@@ -101,7 +108,7 @@ it('지연 401 · 180 ms부터 진행 줄 하나, 시안의 150 ms 표시 후 �
 });
 
 it('즉시 401 뒤 늦은 폰 조각 · 실제 폰 로그인 커밋까지 같은 로고', async () => {
-  const { request, chunk, art } = await open({ phone: true });
+  const { request, art, completeChunk } = await open({ phone: true });
   expect(splash().dataset.t).toBe('light');
   await act(async () => { request.reject(denied); art.resolve(); });
   await tick(1000);
@@ -109,21 +116,19 @@ it('즉시 401 뒤 늦은 폰 조각 · 실제 폰 로그인 커밋까지 같은
   noWaitCard();
   expect(screen()).toBeNull();
   expect(lines()).toHaveLength(0);
-  await act(async () => chunk.resolve());
-  await vi.dynamicImportSettled();
+  await act(completeChunk);
   await tick(40);
   expect(screen()?.getAttribute('data-u13')).toBe('login');
   expect(splash().hasAttribute('data-exit')).toBe(true);
 });
 
 it('복원된 세션 · 첫 앱 조각을 실제로 그릴 때까지 스플래시 유지', async () => {
-  const { request, chunk, art } = await open();
+  const { request, art, completeChunk } = await open();
   await act(async () => request.resolve({} as never));
   await tick(1000);
   booting();
   noWaitCard();
-  await act(async () => chunk.resolve());
-  await vi.dynamicImportSettled();
+  await act(completeChunk);
   await tick(40);
   expect(screen()?.hasAttribute('data-first-app')).toBe(true);
   expect(splash().hasAttribute('data-exit')).toBe(true);
