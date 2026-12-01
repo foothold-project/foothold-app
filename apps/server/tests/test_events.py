@@ -397,6 +397,20 @@ def test_a_persons_stop_latch_reaches_the_inbox(client, seeded):
         assert items[0]['link'].startswith('#/history?event_id=')
 
 
+def test_stop_latch_notice_cannot_be_turned_off(client, seeded):
+    """mai 12/01: 정지 잠금 알림은 끄는 설정이 없다. 저장된 값이 있어도 오고, 설정 저장은 거절."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        db.get(User, seeded['users']['one']).notify_prefs = {'STOP_LATCHED': False}
+        db.commit()
+    engine.dispose()
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    login(client, 'one')
+    assert [i['kind'] for i in client.get('/api/v1/notifications').json()['items']] == ['STOP_LATCHED']
+    from apps.server.fh_server.notifications import CONFIGURABLE_KINDS
+    assert 'STOP_LATCHED' not in CONFIGURABLE_KINDS
+
+
 def test_notification_tenant_fk_and_restricted_roles(seeded):
     engine = create_engine(seeded['urls']['app'])
     with DBSession(engine) as db:
