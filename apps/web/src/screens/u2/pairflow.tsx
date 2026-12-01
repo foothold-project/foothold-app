@@ -58,16 +58,16 @@ const Rows = ({ rows }: { rows: Row[] }) => <ul className="addf-rows" data-u2-kv
     <span>{r.name}</span><b>{r.value}</b></li>)}</ul>;
 
 /** 로봇 추가 창(실기 · 시뮬 같은 판): 로봇 탭 「로봇 추가」 고르기 창과 같은 자리 · 같은 밝은 유리(.g.modal) · 머리 줄 · 닫기 X · 아래 넓은 단추 둘.
- *  두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다. tall = 칸 높이를 내용에 맞춤(시뮬 출발점 지도 찍기) */
-export function AddModal({ at, title, steps, close, back, children, foot, tall }: { at: string; title: string; steps?: ReactNode; close: () => void; back?: () => void; children: ReactNode; foot?: ReactNode; tall?: boolean }) {
+ *  두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다. cls = 창에 더할 class(시뮬 = addf-sim · 왼쪽 칸 520) */
+export function AddModal({ at, title, steps, close, back, children, foot, cls }: { at: string; title: string; steps?: ReactNode; close: () => void; back?: () => void; children: ReactNode; foot?: ReactNode; cls?: string }) {
   const heading = useRef<HTMLSpanElement>(null);
   useEffect(() => { heading.current?.focus(); }, [at]);
-  return <><div className="veil" onClick={close} /><div className={`g modal addf${back ? ' addf-r' : ''}`} role="dialog" aria-labelledby="addf-title" data-u2={at}>
+  return <><div className="veil" onClick={close} /><div className={`g modal addf${back ? ' addf-r' : ''}${cls ? ` ${cls}` : ''}`} role="dialog" aria-labelledby="addf-title" data-u2={at}>
     <div className="addf-head">{back && <button type="button" className="addf-back" aria-label="뒤로" onClick={back} data-u2-back>{BACK}</button>}
       <span className="ttl" id="addf-title" tabIndex={-1} ref={heading}>{title}</span>
       {steps ?? <span />}
       <button type="button" className="xclose" aria-label="닫기" onClick={close} data-u2-close data-u2-back={back ? undefined : ''}>{X}</button></div>
-    <div className={`addf-cols${tall ? ' addf-tall' : ''}`}>{children}</div>
+    <div className="addf-cols">{children}</div>
     {foot && <div className="addf-foot">{foot}</div>}
   </div></>;
 }
@@ -194,10 +194,14 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const working = useRef(false), linked = useRef(false), key = useRef('');
   const [codeWhy, setCodeWhy] = useState(''), [clear, setClear] = useState(0);
+  // 연결 점검 「읽은 곳」(시안 s3 2 「폰 · 11:52」): 어떻게 읽혔나(QR · 6 자리) · 그 시각. 「서버와 연결」 = 점검 받기 한 번의 왕복 ms
+  const [read, setRead] = useState(''), [ms, setMs] = useState<number | null>(null);
   const start = () => { working.current = true; setBusy(true); setMessage(''); };
   const settled = () => { working.current = false; setBusy(false); };
-  const finishLink = (robot: RobotSummary, serial?: string) => {
+  const finishLink = (robot: RobotSummary, via: 'QR' | '6 자리', serial?: string) => {
     linked.current = true;
+    const t = new Date();
+    setRead(`${via} · ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`); setMs(null);
     setName(robot.name);
     setState({ at: 'u2_check', robot: !robot.robot_serial && serial ? { ...robot, robot_serial: serial } : robot });
   };
@@ -225,14 +229,14 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
           confirming = true;
           start();
           const robot = await api.confirmPairing(s.pairing_id, `Go2-${s.robot_serial.replace(/\D/g, '').slice(-4)}`, op.signal);
-          if (!op.signal.aborted) finishLink(robot, s.robot_serial);
+          if (!op.signal.aborted) finishLink(robot, 'QR', s.robot_serial);
           return;
         }
         if (s.state === 'PAIRED' && s.robot_id) {
           confirming = true;
           start();
           const robot = await api.robot(s.robot_id, op.signal);
-          if (!op.signal.aborted) finishLink(robot);
+          if (!op.signal.aborted) finishLink(robot, 'QR');
           return;
         }
         if (s.state !== 'WAITING') { setEnded(true); return; }
@@ -275,24 +279,29 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
     try {
       const p = await api.claimPairing(code, cancel);
       const robot = await api.confirmPairing(p.pairing_id, `Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`, cancel);
-      finishLink(robot, p.robot_serial);
+      finishLink(robot, '6 자리', p.robot_serial);
     } catch (e) {
       if ((e as ApiFail).code === 'CANCELED') return;
       setCodeWhy(codeFail(e)); setClear((n) => n + 1);
     } finally { settled(); }
   };
 
-  // 연결 점검 줄은 2 초마다 다시 받음(시안 s3 2 · 「다시 점검」 단추 없음). 못 받으면 앞 값 그대로(점검 줄이 지워지지 않게)
+  // 연결 점검 줄은 바로 한 번 · 그 뒤 2 초마다 다시 받음(시안 s3 2 · 「다시 점검」 단추 없음). 받은 왕복 시간 = 「서버와 연결」 ms. 못 받으면 앞 값 그대로(점검 줄이 지워지지 않게)
   const checking = state.at === 'u2_check' ? state.robot.id : '';
   useEffect(() => {
     if (!checking) return;
     const op = new AbortController(), abort = () => op.abort();
     cancel?.addEventListener('abort', abort, { once: true });
-    const id = setInterval(() => {
+    const once = () => {
+      const t0 = performance.now();
       api.robot(checking, op.signal).then((r) => {
-        if (!op.signal.aborted) setState((s) => (s.at === 'u2_check' && s.robot.id === r.id ? { at: 'u2_check', robot: { ...r, robot_serial: r.robot_serial ?? s.robot.robot_serial } } : s));
+        if (op.signal.aborted) return;
+        setMs(Math.max(1, Math.round(performance.now() - t0)));
+        setState((s) => (s.at === 'u2_check' && s.robot.id === r.id ? { at: 'u2_check', robot: { ...r, robot_serial: r.robot_serial ?? s.robot.robot_serial } } : s));
       }, () => {});
-    }, CHECK_MS);
+    };
+    once();
+    const id = setInterval(once, CHECK_MS);
     return () => { clearInterval(id); abort(); cancel?.removeEventListener('abort', abort); };
   }, [checking, cancel]);
 
@@ -343,20 +352,21 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const soc = robot.battery?.soc;
   const sensors = (robot.devices ?? []).filter((d) => d.kind === 'CAMERA_RGB' || d.kind === 'CAMERA_DEPTH' || d.kind === 'LIDAR');
   const down = sensors.filter((d) => d.state !== 'OK');
+  // 점검 줄 = 시안 s3 2 넷 그대로(서버와 연결 · 로봇 프로그램 · 카메라 · 라이다 · 배터리). 담당자는 등록 정보 · 완료 줄에만
   const rows: Row[] = [
-    { key: 'server', name: '서버 등록', state: 'ok', value: again ? '같은 로봇에 다시 연결' : '됨' },
-    { key: 'agent', name: '로봇 프로그램', state: online ? 'ok' : 'wait', value: online ? '연결됨' : '켜지기를 기다리는 중' },
+    { key: 'server', name: '서버와 연결', state: ms != null ? 'ok' : 'wait', value: ms != null ? `${ms} ms` : '확인 중' },
+    { key: 'agent', name: '로봇 프로그램', state: online ? 'ok' : 'wait', value: online ? '켜짐' : '켜지기를 기다리는 중' },
     { key: 'sensor', name: '카메라 · 라이다', state: !sensors.length ? 'wait' : down.length ? 'bad' : 'ok', value: !sensors.length ? '확인 중' : down.length ? '끊김' : '받는 중' },
     { key: 'battery', name: '배터리', state: soc != null ? 'ok' : 'wait', value: soc != null ? `${batPct(soc)} %` : '확인 안 됨' },
-    { key: 'owner', name: '담당자', state: robot.owner ? 'ok' : 'wait', value: robot.owner ? <span translate="no">{robot.owner.display_name}</span> : '확인 안 됨' },
   ];
+  const ownerRow: Row = { key: 'owner', name: '담당자', state: robot.owner ? 'ok' : 'wait', value: robot.owner ? <span translate="no">{robot.owner.display_name}</span> : '확인 안 됨' };
 
-  // 연결 점검(시안 s3 2): 왼쪽 = 로봇 그림 · 「로봇을 찾았습니다」 · 기체번호, 오른쪽 = 점검 줄(2 초마다 다시 받음) · 「다음」
+  // 연결 점검(시안 s3 2): 왼쪽 = 로봇 그림 · 「<기종> 를 찾았습니다」 · 기체번호 · 읽은 곳, 오른쪽 = 점검 줄(2 초마다 다시 받음) · 「다음」
   if (state.at === 'u2_check') return <Frame at={state.at} step={1} close={exit}>
     <section className="addf-card">
       <div className="addf-found"><span className="addf-art"><img src={ROBOT_ART} alt="" data-u2-robot-art /></span>
-        <div><h3>로봇을 찾았습니다</h3><p>몸통 아래 번호와 같은지 보세요.</p></div></div>
-      <dl className="addf-kv2"><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd><dt>이름</dt><dd translate="no">{robot.name}</dd></dl>
+        <div><h3>{robot.model?.trim() ? `${robot.model.trim()} 를 찾았습니다` : '로봇을 찾았습니다'}</h3><p>{again ? '이미 등록한 로봇에 다시 연결했습니다.' : '몸통 아래 번호와 같은지 보세요.'}</p></div></div>
+      <dl className="addf-kv2"><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd><dt>읽은 곳</dt><dd data-pair-read>{read || '확인 안 됨'}</dd></dl>
     </section>
     <section className="addf-card">
       <h3>연결 점검</h3>
@@ -378,7 +388,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       <h3><span translate="no">{robot.name}</span> 등록 완료</h3>
       <p>폰 앱과 관제 화면 로봇 목록에도 보입니다.</p>
     </section>
-    <section className="addf-card"><Rows rows={[...rows, { key: 'mission', name: '임무', state: state.mission ? 'ok' : 'wait', value: state.mission ? <span translate="no">{state.mission}</span> : '정하지 않음' }]} />
+    <section className="addf-card"><Rows rows={[...rows, ownerRow, { key: 'mission', name: '임무', state: state.mission ? 'ok' : 'wait', value: state.mission ? <span translate="no">{state.mission}</span> : '정하지 않음' }]} />
       {big('로봇 보기', { type: 'button', 'data-u2-mine': '', onClick: () => done(robot.id) })}</section>
   </Frame>;
 }

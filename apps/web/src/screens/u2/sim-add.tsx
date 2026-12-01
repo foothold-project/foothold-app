@@ -71,6 +71,9 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
 
   const worlds = data?.catalog.worlds ?? [], world = worlds.find((w) => w.id === worldId);
   const sites = worlds.filter((w) => worldEnv(w) === 'site'), envOk = ENVS.filter((e) => envWorld(e.value, worlds));   // 지도 고르기 = site 세계 · 환경 칸 = 그 env 세계가 있을 때만
+  // 시안 #9: 처음 열면 「지도」 칩 · 첫 지도 카드가 골라져 있음(받은 목록이 바뀌어도 이미 고른 것은 그대로)
+  const firstSite = sites[0]?.id ?? '';
+  useEffect(() => { if (firstSite) setWorldId((id) => id || firstSite); }, [firstSite]);
   const spawns = world?.spawn_floor_ids ?? [];
   const from = spawns.includes(spawn as Spawn) ? spawn as Spawn : spawns[0];
   // 띄울 층(서버 start_pose 와 같은 고르기: 시작 층 ros_floor_id, 없으면 층이 하나일 때 그 층) · 그 층 판(승인 판만 지점 · 찍기)
@@ -139,9 +142,9 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
     if (working.current) return;
     if (created || myPrevious) done((created ?? myPrevious)!.robot_id); else close();
   };
-  // 판 결(mai 20:04 · GUARD-cc2e06e9 4): 실기 추가 창과 같은 밝은 유리 창 · 머리 줄 · 닫기 X · 아래 넓은 단추. 칸 구성은 그대로
-  if (saved && created) return <AddModal at="sim_done" title="시뮬 로봇 추가" close={exit}
-    foot={<><span /><button type="button" className="btnp" onClick={exit}>로봇 보기</button></>}>
+  // 시안 #9 (proposal-1130 s3 「시뮬 로봇 만들기」 · W26): 실기 추가와 같은 큰 어두운 유리 창(.addf-r) · 머리 = 뒤로 · 제목 · 닫기.
+  // 왼쪽 520 = 고른 지도 큰 그림 + 출발점 핀(누르면 그 자리) · 아래 띠에 출발점 고르기 · 오른쪽 = 환경 칩 셋 · 지도 그림 카드 · 이름 · 「만들기」 큰 단추. 아래 단추 줄 없음
+  if (saved && created) return <AddModal at="sim_done" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
     <section className="addf-card" role="status">
       <span className="addf-ok" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8" /></svg></span>
       <h3>시뮬 로봇 등록 완료</h3>
@@ -152,6 +155,8 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
         <div><dt>지도</dt><dd>{world ? shown(world.name) : ''}</dd></div>
         {env && <div><dt>환경</dt><dd>{ENVS.find((x) => x.value === env)?.label}</dd></div>}
       </dl>
+      <span className="addf-fill" />
+      <button type="button" className="addf-big" onClick={exit}>로봇 보기</button>
     </section>
   </AddModal>;
 
@@ -160,68 +165,78 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
     : myPrevious ? '이미 사용 중인 시뮬 로봇이 있습니다.'
     : data && !worlds.length ? NO_MAPS
     : data && !available ? '사용할 수 있는 시뮬 자리가 없습니다.' : '';
-  return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 추가" close={exit} tall
-    foot={<>
-      <button type="button" className="btns" disabled={busy} onClick={exit}>{created ? '로봇 보기' : '취소'}</button>
-      <button type="submit" className="btnp" data-sim-make disabled={busy || uncertain || (!created && (!world || !!note))}>
-        {busy ? '저장하는 중' : created ? '이름 저장' : '만들기'}
-      </button></>}>
-      <section className="addf-card">
-        <KindIcon kind="sim" size={30} />
-        <h3>지도와 출발점</h3>
-        <p data-sim-how>출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.</p>
-        {world?.description && <p>{shown(world.description)}</p>}
-        {note && note !== NO_MAPS && <p role="status">{note}</p>}
-        {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
-        {!data && !message && <p role="status">시뮬 지도를 받는 중…</p>}
-        {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
-      </section>
-      <section className="addf-card">
-        <div className="addf-field"><span>지도</span>
-          <Pick label="지도" value={env ? '' : worldId} disabled={busy || !!created || uncertain || !sites.length}
-            items={[{ value: '', label: '시뮬 지도 고르기' }, ...sites.map((w) => ({ value: w.id, label: shown(w.name) }))]}
-            onChange={(id) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); }} />
-          {note === NO_MAPS && <small role="status" data-sim-map-why>{NO_MAPS}</small>}
-        </div>
-        <div className="addf-field" data-sim-env><span>환경</span>
-          {/* 칩 두 개 늘 보임(mai 21:17) · 모양은 이 창의 고르기 칸(.pick>.fld · 꺼짐 흐림) 그대로 · 고른 칩은 이 창의 확인 표시(addf-ok 와 같은 체크) · 그 env 세계가 없는 칩은 꺼짐 */}
-          <div role="group" aria-label="환경" style={{ display: 'flex', gap: 8 }}>{ENVS.map((e) => {
-            const w = envWorld(e.value, worlds), on = env === e.value;
-            return <span key={e.value} className="pick" style={{ flex: 1 }}><button type="button" className="fld" aria-pressed={on} aria-describedby={data && !w ? envWhy : undefined} disabled={busy || !!created || uncertain || !w} data-sim-env-chip={e.value}
-              onClick={() => { if (w) { setEnv(e.value); setWorldId(w.id); setSpawn(''); setMessage(''); } }}>{e.label}{on && <svg className="ic" viewBox="0 0 24 24" style={{ width: 18, height: 18 }} aria-hidden="true"><path d="M6 12.5l4 4L18 8" /></svg>}</button></span>;
-          })}</div>
-          {data && envOk.length < ENVS.length && <small id={envWhy} data-sim-env-why>{ENV_NONE}</small>}
-        </div>
-        <div className="addf-field"><span>시작 층</span>
-          <Pick label="시작 층" value={from ?? ''} disabled={busy || !!created || uncertain || spawns.length < 2}
-            items={from ? spawns.map((id) => ({ value: id, label: shown(world?.floors?.find((f) => f.ros_floor_id === id)?.name ?? `${id[1]}층`) }))
-              : [{ value: '', label: world ? '지도의 기본 층' : '지도를 먼저 고르세요' }]}
-            onChange={(id) => setSpawn(id as Spawn)} />
-        </div>
-        <div className="addf-field"><span>출발점</span>
-          <Pick label="출발점" value={startPick} disabled={busy || !!created || uncertain || !ver}
-            items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(ver ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
-            onChange={(v) => { setStartPick(v); setMessage(''); }} />
+  const locked = busy || !!created || uncertain;
+  const pickSite = (id: string) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); };
+  // 출발점 핀 자리(그 판 그림 픽셀): 지점이면 그 지점 · 찍은 자리면 그 자리 · 기본이면 없음(서버 기본 자리는 화면이 모름)
+  const wp = choice.kind === 'waypoint' ? waypoints.find((w) => w.id === choice.id) : undefined;
+  const pin = dot ?? (wp && ver ? toPixel(ver, wp.x, wp.y) : null), k = Math.max(fit.fit[2], fit.fit[3]) / 100;
+  const anyOff = data && worlds.length > 0 && (envOk.length < ENVS.length || !sites.length);
+  return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
+      <section className="addf-card addf-board" data-sim-board data-start-xy={choice.kind === 'xy' && ver ? '' : undefined}>
+        {ver ? <MapFrame ref={mapSvg} full={fit.full} fit={fit.fit} res={fit.res} edit role="application" aria-label="시작 자리 찍기" className="addf-board-map"
+            onClick={(e) => { if (!mapSvg.current || locked) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
+            <MapImage id={ver.id} width={ver.width} height={ver.height} />
+            {waypoints.map((w) => { const [x, y] = toPixel(ver, w.x, w.y); return <circle key={w.id} cx={x} cy={y} r={k * 1.1} className="addf-wp" data-sim-wp={w.id}
+              onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}><title>{w.name || w.id}</title></circle>; })}
+            {pin && <g data-sim-pin transform={`translate(${pin[0]} ${pin[1]})`} style={{ pointerEvents: 'none' }}>
+              <line y1={0} y2={-k * 3.6} style={{ stroke: '#fff', strokeWidth: k * 0.35 }} />
+              <rect x={-k * 5.2} y={-k * 7.8} width={k * 10.4} height={k * 4.2} rx={k * 2.1} style={{ fill: '#12161c', stroke: 'rgba(255,255,255,.25)', strokeWidth: k * 0.2 }} />
+              <text y={-k * 5.7} fontSize={k * 2.4} textAnchor="middle" dominantBaseline="central" style={{ fill: '#fff', fontWeight: 750 }}>출발점</text>
+              <circle r={k * 1.7} style={{ fill: '#fff', stroke: '#12b886', strokeWidth: k * 0.8 }} />
+            </g>}
+          </MapFrame>
+          : vid ? <svg className="addf-board-map" viewBox="0 0 100 100" aria-hidden="true"><MapImage id={vid} width={100} height={100} preserveAspectRatio="xMidYMid meet" /></svg>
+          : <div className="addf-board-none"><KindIcon kind="sim" size={30} /><h3>지도와 출발점</h3></div>}
+        <div className="addf-board-bar">
+          {world && <div className="addf-board-row">
+            {spawns.length > 1 && <Pick label="시작 층" value={from ?? ''} disabled={locked}
+              items={spawns.map((id) => ({ value: id, label: shown(world.floors?.find((f) => f.ros_floor_id === id)?.name ?? `${id[1]}층`) }))}
+              onChange={(id) => setSpawn(id as Spawn)} />}
+            <Pick label="출발점" value={startPick} disabled={locked || !ver}
+              items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(ver ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
+              onChange={(v) => { setStartPick(v); setMessage(''); }} />
+            {choice.kind === 'xy' && ver && <>
+              <label className="addf-xy"><span>x (m)</span><input className="addf-inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
+              <label className="addf-xy"><span>y (m)</span><input className="addf-inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
+            </>}
+          </div>}
           {board?.why && <small data-start-why>{board.why}</small>}
           {world && !vid && <small data-start-why>이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.</small>}
+          {note && note !== NO_MAPS && <small role="status">{note}</small>}
+          {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
+          {!data && !message && <small role="status">시뮬 지도를 받는 중…</small>}
+          {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
+          <small data-sim-how>{choice.kind === 'xy' && ver ? '그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.' : '출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.'}</small>
         </div>
-        {choice.kind === 'xy' && ver && <div className="addf-field" data-start-xy>
-          <div style={{ height: 220, borderRadius: 10, overflow: 'hidden', border: '1px solid var(--line2)' }}>
-            <MapFrame ref={mapSvg} full={fit.full} fit={fit.fit} res={fit.res} edit role="application" aria-label="시작 자리 찍기" style={{ width: '100%', height: '100%' }}
-              onClick={(e) => { if (!mapSvg.current || busy) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
-              <MapImage id={ver.id} width={ver.width} height={ver.height} />
-              {dot && <circle cx={dot[0]} cy={dot[1]} r={6} style={{ fill: 'var(--accent)', stroke: '#fff', strokeWidth: 2 }} vectorEffect="non-scaling-stroke" data-start-dot />}
-            </MapFrame></div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <label className="addf-field" style={{ flex: 1 }}><span>x (m)</span><input className="addf-inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
-            <label className="addf-field" style={{ flex: 1 }}><span>y (m)</span><input className="addf-inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
-          </div>
-          <small>그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.</small>
-        </div>}
-        <label className="addf-field"><span>로봇 이름</span>
-          <input className="addf-inp" name="name" maxLength={NAME_MAX} value={name} placeholder={auto} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
+      </section>
+      <section className="addf-card">
+        <div className="addf-field" data-sim-env><span className="addf-lab">환경</span>
+          {/* 칩 셋(시안 .fl): 빈 공간 · 장애물 = 그 env 세계 · 지도 = 현장 지도 세계(아래 카드). 그 세계가 서버에 없는 칩은 꺼짐 + 까닭 한 줄(칩 아래 하나) */}
+          <div className="addf-fl" role="group" aria-label="환경">{ENVS.map((e) => {
+            const w = envWorld(e.value, worlds);
+            return <button key={e.value} type="button" className="addf-chip" aria-pressed={env === e.value} aria-describedby={data && !w ? envWhy : undefined} disabled={locked || !w} data-sim-env-chip={e.value}
+              onClick={() => { if (w) { setEnv(e.value); setWorldId(w.id); setSpawn(''); setMessage(''); } }}>{e.label}</button>;
+          })}
+            <button type="button" className="addf-chip" aria-pressed={!env && !!sites.length} aria-describedby={data && !sites.length ? envWhy : undefined} disabled={locked || !sites.length} data-sim-site-chip
+              onClick={() => pickSite(sites.find((w) => w.id === worldId)?.id ?? sites[0]?.id ?? '')}>지도</button></div>
+          {note === NO_MAPS ? <small id={envWhy} role="status" data-sim-map-why>{NO_MAPS}</small> : anyOff && <small id={envWhy} data-sim-env-why>{ENV_NONE}</small>}
+        </div>
+        {!env && sites.length > 0 && <div className="addf-field"><span className="addf-lab">지도</span>
+          <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
+            const thumb = w.floors?.[0]?.map_version_id;
+            return <button key={w.id} type="button" className="addf-map" aria-pressed={worldId === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
+              <svg viewBox="0 0 100 62" aria-hidden="true">{thumb && <MapImage id={thumb} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}</svg>
+              <span>{shown(w.name)}</span></button>;
+          })}</div></div>}
+        <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
+          <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={auto} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
         </label>
+        <span className="addf-fill" />
         {message && <p className="addf-msg" role="alert">{message}</p>}
+        {created && <button type="button" className="addf-link" disabled={busy} onClick={exit}>로봇 보기</button>}
+        <button type="submit" className="addf-big" data-sim-make disabled={busy || uncertain || (!created && (!world || !!note))}>
+          {busy ? '저장하는 중' : created ? '이름 저장' : '만들기'}
+        </button>
       </section>
   </AddModal></form>;
 }
