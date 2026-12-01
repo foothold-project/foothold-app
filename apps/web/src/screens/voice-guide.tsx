@@ -4,6 +4,8 @@ import './voice-guide.css';
 
 type Phrase = { ko: string; en: string };
 
+export const VOICE_DIRECT = '움직이는 말은 바로 실행 · 비상 정지는 단추로';
+
 function PhrasePair({ ko, en }: Phrase) {
   return <span className="voice-phrases">
     <span lang="ko">{ko}</span>
@@ -28,6 +30,7 @@ export function VoiceGuide() {
     <div className="voice-body">
     <section className="voice-command-panel" aria-label={en ? 'Robot commands' : '로봇 명령'}>
       <h2>{en ? 'Robot commands' : '로봇 명령'}</h2>
+      <p className="voice-draft">{en ? 'Move commands run at once · emergency stop by button' : VOICE_DIRECT}</p>
       <div className="voice-grid voice-head" aria-hidden="true">
         {terms.map((term) => <b key={term}>{term}</b>)}
       </div>

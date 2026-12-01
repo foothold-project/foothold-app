@@ -145,10 +145,10 @@
       "en": "Return home",
       "action": "충전 자리 (없으면 출발점) 로",
       "wake": "필요",
-      "condition": "조종권",
+      "condition": "조종권 · 진행 중인 임무",
       "actionEn": "Returns to the charging spot, or the starting point",
       "wakeEn": "Required",
-      "conditionEn": "Control"
+      "conditionEn": "Control · current mission"
     },
     {
       "command": "status",
