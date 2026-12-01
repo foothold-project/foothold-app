@@ -59,13 +59,15 @@ export const SIM_MODELS = [['nvidia-demo', '기본 걷기'], ['ame2-demo', 'AME-
 /** only = 시안 u9 화면(settingsu9.tsx)에서 시안 그림이 없는 묶음만 이 판으로 그릴 때: 옆 묶음 목록 · 표시 뜻 없이 그 묶음들을 펼쳐 그린다 */
 export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { only?: string[] }) {
   const admin = c.user.role === 'ORG_ADMIN', [tab, setTab] = useState<Tab>('acct'), org = useOrg(c.cancel), list = useRef<HTMLDivElement>(null);
-  const TABS = GROUPS.flatMap(([, ts]) => ts.filter((t) => admin || !t[2]).map(([id, name]) => [id, name] as [Tab, string]));
+  // 폰 판(!only): 서버 값이 없어 보일 것이 없는 「시스템」 묶음은 뺌(빈 묶음 · 「서버 값이 아직 없습니다」 개발자 말 없음 · W187)
+  const shown = (id: string) => !!c.only || id !== 'sys';
+  const TABS = GROUPS.flatMap(([, ts]) => ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name]) => [id, name] as [Tab, string]));
   // 탭 목록 키(WAI-ARIA tabs): ←/→ 앞뒤(끝에서 돌아감), Home/End 처음·끝 — 고르면서 초점도 옮긴다
   // 고른 항목을 보이는 곳으로(좁은 화면 가로 한 줄에서 밖에 있던 항목). 처음 열 때는 밀지 않는다
   const first = useRef(true);
   useEffect(() => { if (first.current) { first.current = false; return; } document.getElementById(`st-t-${tab}`)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }, [tab]);
   // 운영자의 화살표 · Home · End 는 «총괄만» 항목을 건너뛴다 (누르면 열리기는 함)
-  const KEYS = GROUPS.flatMap(([, ts]) => ts.filter((t) => admin || !t[3]).map(([id]) => id as Tab));
+  const KEYS = GROUPS.flatMap(([, ts]) => ts.filter((t) => (admin || !t[3]) && shown(t[0])).map(([id]) => id as Tab));
   const key = (e: KeyboardEvent) => {
     // 눌러서 연 «총괄만» 항목에서도 화면 순서대로 앞뒤를 찾는다
     const at = (id: Tab) => TABS.findIndex(([t]) => t === id), p = at(tab);
@@ -88,8 +90,8 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
   </div>;
   return <div className="st">
     {!c.only && <div className="st-tabs st-side" role="tablist" aria-label="설정 묶음" aria-orientation="vertical" ref={list} onKeyDown={key}>
-      {GROUPS.map(([g, ts]) => <Fragment key={g}><span className="st-group" aria-hidden="true" data-st-group>{g}</span>
-        {ts.filter((t) => admin || !t[2]).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} data-only={only || undefined} title={only ? '총괄만' : undefined}>{name}</button>)}
+      {GROUPS.filter(([, ts]) => ts.some((t) => shown(t[0]))).map(([g, ts]) => <Fragment key={g}><span className="st-group" aria-hidden="true" data-st-group>{g}</span>
+        {ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} data-only={only || undefined} title={only ? '총괄만' : undefined}>{name}</button>)}
       </Fragment>)}
     </div>}
     <div className="st-body">
@@ -118,11 +120,10 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
         <NotificationPreferences cancel={c.cancel} />
       </section>}
       {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
-      {!c.only && <Later label="관절 온도" items={[['관절 온도 기준', '관절 온도 단계(주의 · 경고 · 위험) 기준은 서버 값이 아직 없습니다.']]} />}
     </>)}
     {panel('clip', <>
       {org.saved && org.saved.clip_retention_days == null
-        ? <Later label="클립 보관 기간" items={[[CLIP[0].label, NO_VALUE]]} />
+        ? c.only && <Later label="클립 보관 기간" items={[[CLIP[0].label, NO_VALUE]]} />   /* 폰 판은 값 없는 칸을 두지 않음(W187) */
         : card({ id: 'clip', label: '클립 보관 기간', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) })}
       <section className="lv-card st-records-link" aria-label="기록에서 클립 보기">
         <h2>기록에서 클립 보기</h2>
@@ -145,7 +146,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     </>)}
     {panel('voice', tab === 'voice' && <section className="lv-card"><VoiceGuide /></section>)}
     {panel('demo', card({ id: 'demo', label: '데모 로봇 표시', fields: DEMO }))}
-    {panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
+    {c.only && panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
     </div>
   </div>;
 }

@@ -423,3 +423,9 @@
   max-width:calc(100% - var(--u1-notice-left) - var(--u1-notice-right) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));min-width:0
 }
 }
+/* W187: 로그아웃 확인 창은 화면 가운데(위 줄 자리 top 12 에 떠 로봇 칩 · 「조종하는 사람」 줄을 덮던 것 · 사진 51-logout-confirm-932 · 76) */
+.fh.phone:has(.fh-head[data-u1]) .fh-pick[data-logout-ask],.fh.phone .fh-pick[data-logout-ask]{position:absolute;top:50%;left:50%;right:auto;transform:translate(-50%,-50%);width:max-content;max-width:calc(100% - 32px);box-sizing:border-box;box-shadow:0 16px 48px rgba(0,0,0,.28)}
+/* W187: 배터리 주의 · 경고(조직 문턱 · fake robotStatus 와 같은 규칙) */
+.u1d .bat[data-tone="warn"]{color:#a86a00}.u1d .bat[data-tone="bad"]{color:#d0302f}
+/* W187: 가로 폰 · 떠 있는 정지 결과 띠(App .fh-band · top 12) 높이만큼 위 줄 칸이 자리를 차지 → 아래 띠 줄(.u1-says)은 띠 밑에 쌓임(겹침 없음 · toasts PhoneBand --fh-band-h) */
+@media (orientation:landscape){.u1d .u1-topban{min-height:max(46px,var(--fh-band-h,0px))}}

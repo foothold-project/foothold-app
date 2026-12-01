@@ -1772,7 +1772,7 @@ describe('폰 조종 앱 틀', () => {
     expect(parseInt(stopBtn().style.minHeight)).toBeGreaterThanOrEqual(64);
   };
   /** 반납 확인 뒤 = 폰 첫 화면(W78 · 내 로봇 화면 = 목록 첫 내 로봇 Go2-3). 옛: 로봇 연결 목록(#/drive) */
-  const homeAfter = () => { expect(location.hash).toBe('#/drive/r3'); expect($('.u1-chip .chipnum').textContent).toBe('Go2-3'); };
+  const homeAfter = () => { expect(location.hash).toBe('#/drive/r7'); expect($('.u1-chip .chipnum').textContent).toBe('Go2-7'); };   // W187: 끝낸 뒤에도 고른 로봇 그대로(옛: 첫 내 로봇 Go2-3 으로 바뀜 · 사진 45-k09-end-932)
 
   it('연결 → 조종 → 끝내기: 조종권 반납 한 번(가림 아님) → 로봇 연결, 그 뒤 입력 0', () => {
     mount(true, 'u-kim', '#/drive');
@@ -3157,7 +3157,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     expect($('.u1d')!.hasAttribute('data-mission')).toBe(false);
     expect($('.u1d svg.u1-mmap')).toBeNull();
     expect($('.u1d .u1-mission')).toBeNull();
-    expect($('.u1d .dv-mini')).not.toBeNull();
+    expect($('.u1d .dv-mini')).toBeNull();   // W187: 그림 없는 작은 지도 칸은 빈 상자라 숨김(큰 지도는 「지도로」)
     expect(api.schedule).not.toHaveBeenCalled();
   });
 
@@ -4637,7 +4637,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     expect(w.of('lease.release')).toHaveLength(0);
     expect(box.querySelector('[data-bell-later]')).toBeNull();   // 조종 화면에서는 줄 없음
     click(btn('끝내기')); tick(500);   // 사람이 끝냄(⋯ 「끝내기」 · W88) → 반납 확인 → 내 로봇 화면(첫 화면 · W78) · 미룬 알림 줄은 거기에도(W91)
-    expect(location.hash).toBe('#/drive/r3');
+    expect(location.hash).toBe('#/drive/r7');
     expect(rt.get('r7').lease).toBeNull();
     const line = $('[data-bell-later]');
     expect(line.textContent).toContain('조종 중 고른 알림이 있습니다');
@@ -4653,7 +4653,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     await act(async () => {});
     click(box.querySelector<HTMLButtonElement>('.u1-bell [data-bell] li button')!); tick(50);
     click($('header .fh-more .btn')); tick(500);   // W88: 「조종 끝내기」 는 ⋯ 「끝내기」 하나
-    expect(location.hash).toBe('#/drive/r3');
+    expect(location.hash).toBe('#/drive/r7');
     expect($('[data-bell-later]')).not.toBeNull();
     click($<HTMLButtonElement>('[data-stop]'));
     expect(w.of('stop').length).toBeGreaterThan(0);
@@ -4699,7 +4699,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     click(btn('끝내기')); tick(500);
     const line = $('[data-bell-later]');
     click([...line.querySelectorAll('button')].find((b) => b.textContent === '알림에서 고른 곳으로 가기')!); tick(50);
-    expect(location.hash).toBe('#/drive/r3');   // 열 수 없으면 옮기지 않음(끝낸 뒤 내 로봇 화면 그대로)
+    expect(location.hash).toBe('#/drive/r7');   // 열 수 없으면 옮기지 않음(끝낸 뒤 내 로봇 화면 그대로)
     expect($('[data-bell-later]').textContent).toContain('열 수 없습니다');
   });
   it('미룬 알림을 조종 화면 종에서 직접 열면 미룬 것은 비운다(Codex 3 차 P3)', async () => {
@@ -5064,9 +5064,8 @@ describe('W48 → W88 폰 조종: 오른쪽 「지도로」 · 작은 칸 규칙
   it('실기 · 임무 전: 작은 칸 자리는 라이다만(지도 밑판 없음 · 누름 없음)', () => {
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
     ready();   // W80: 조종 전 큰 바탕은 지도 · 카메라 큰 보기와 보기 단추(카메라 · 깊이 · 지도)는 조종 중(폰 첫 화면 흐름)
-    const m = box.querySelector('[data-u1-mini-lidar]')!;
-    expect(m.getAttribute('aria-label')).toBe('라이다');
-    expect(m.querySelector('[data-lidar-map]')).not.toBeNull();
+    expect(box.querySelector('[data-u1-mini-lidar]')).toBeNull();   // W187: 라이다 그림이 아직 없으면 칸 없음(빈 흰 상자 · 사진 41-k09-control-932)
+    expect(box.querySelector('.u1d .mm.dv-mini')).toBeNull();   // 지도 밑판 칸도 없음
   });
   it('조종 중 · 임무 전: 오른쪽 줄 = 모드 · 「지도로」(시안 u1_2) → 큰 지도 · 「카메라로」 → 카메라. 「조종 끝내기」 는 ⋯ 「끝내기」 하나', () => {
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r7');
@@ -5149,7 +5148,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     act(() => push('r7', GAIT));
     click($('[data-a23="mode"]'));
     const dlg = $('[data-u1-mode-ask]');
-    expect(dlg.querySelector('.h')!.textContent).toBe('Classic Mode 로 바꿀까요?');
+    expect(dlg.querySelector('.h')!.textContent).toBe('Classic 걷기로 바꿀까요?');
     expect(dlg.querySelector('[data-u1-mode-lease]')!.textContent).toBe(' 조종권을 받은 뒤 바꿉니다.');
     expect(w.of('lease.take')).toHaveLength(0);   // 창만 · 보냄 0
     click(dlg.querySelector('button.dpri')!);
@@ -5167,10 +5166,10 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     expect(names()).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
     expect($('[data-u1-gait="classic"]').getAttribute('aria-pressed')).toBe('true');
     click($('[data-u1-gait="start"]'));
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START 걷기로 바꿀까요?');
     expect($('[data-u1-gait="sport"]').getAttribute('aria-disabled')).toBe('true');
     click($('[data-u1-gait="sport"]'));
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');   // 못 쓰는 모드는 골라지지 않음
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START 걷기로 바꿀까요?');   // 못 쓰는 모드는 골라지지 않음
     expect(w.of('gait')).toHaveLength(0); expect(w.of('lease.take')).toHaveLength(0);   // 고르기만 · 보냄 0
   });
   it('[W115] 모드 단추: 보고 없음 · 로봇 연결 끊김 = 「모름」(옛 보고 값 · 짐작 값을 쓰지 않음)', () => {
@@ -5187,7 +5186,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     serve(PARK, 'r7');
     act(() => push('r7', { ...(GAIT as object), latched: false } as never));
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })); });
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sports Mode 로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sports 걷기로 바꿀까요?');
     click($('[data-u1-mode-ask] button.dpri'));
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('gait').map((m) => m.gait)).toEqual(['sport']);
