@@ -12,8 +12,31 @@
 <meta name="apple-mobile-web-app-title" content="FOOTHOLD">
 <link rel="stylesheet" href="./brand/tokens/foothold.tokens.css">
 <link rel="icon" type="image/svg+xml" href="./brand/assets/logo/v1/foothold-favicon.svg">
+<!-- 스플래시(W175 · 팀장 11/30 20:50 승인 시안 13 줄): 공식 로고만 · 어둠 #0b0e11 / 밝음 #edefea(시안 proposal-1130 .pv .bgc · 로고 260 px).
+     첫 그림부터 보이고 0.9 초 뒤 0.35 초에 걸쳐 흐려지며 빠진다. 누름을 받지 않아 로그인 · 화면 진입을 막지 않는다. 움직임 줄이기면 흐려짐 없이 빠짐 -->
+<style>
+#fh-splash{position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;background:#0b0e11;pointer-events:none;animation:fh-splash-out .35s ease .9s forwards}
+#fh-splash[data-t="light"]{background:#edefea}
+#fh-splash img{width:260px;max-width:60vw;height:auto}
+#fh-splash .l,#fh-splash[data-t="light"] .d{display:none}
+#fh-splash[data-t="light"] .l{display:block}
+@keyframes fh-splash-out{to{opacity:0;visibility:hidden}}
+@media (prefers-reduced-motion:reduce){#fh-splash{animation-duration:.01s}}
+</style>
 </head>
 <body>
+<div id="fh-splash" aria-hidden="true"><img class="d" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" alt=""><img class="l" src="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" alt=""></div>
+<script>
+/* 바탕 = 이 기기에 고른 화면 밝기(theme.ts fh.theme · 기본 어둠 · 기기 설정 따름) · 흐려짐이 끝나면 스스로 빠짐 */
+(function () {
+  var s = document.getElementById('fh-splash'), p = 'dark';
+  if (!s) return;
+  try { p = localStorage.getItem('fh.theme') || 'dark'; } catch (e) { /* 못 읽으면 어둠 */ }
+  var light = p === 'light' || (p === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches);
+  s.setAttribute('data-t', light ? 'light' : 'dark');
+  s.addEventListener('animationend', function () { s.remove(); });
+})();
+</script>
 <div id="root"></div>
 <script type="module" src="./src/main.tsx"></script>
 </body>
