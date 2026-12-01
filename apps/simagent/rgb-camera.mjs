@@ -1,6 +1,21 @@
 // Front camera using the live MuJoCo geometry and body transform.
 const WIDTH = 64, HEIGHT = 48, RANGE = 12;
 const FOV = Math.tan(Math.PI / 6), PITCH = Math.PI / 12;
+const GROUPS = [1, 1, 0, 0, 1, 0];
+
+export function rgbCaptureAvailable({ mj, sim: { m } }) {
+  if (typeof mj.mj_multiRay !== 'function' || m.ngeom > 512) return false;
+  // Keep synchronous native rays bounded so a photograph cannot stall the state/STOP loop.
+  // Primitive terrain is cheap. Triangle meshes and heightfields have a separate budget.
+  let faces = 0, heightSamples = 0;
+  for (let i = 0; i < m.ngeom; i++) {
+    if (!GROUPS[m.geom_group[i]] || m.geom_rgba[4 * i + 3] === 0) continue;
+    const data = m.geom_dataid[i];
+    if (m.geom_type[i] === 7) faces += m.mesh_facenum[data];
+    if (m.geom_type[i] === 1) heightSamples += m.hfield_nrow[data] * m.hfield_ncol[data];
+  }
+  return faces <= 8000 && heightSamples <= 262144;
+}
 
 export function captureRgb({ mj, sim: { m, d } }) {
   const q = d.qpos, [w, x, y, z] = q.slice(3, 7);
@@ -25,19 +40,27 @@ export function captureRgb({ mj, sim: { m, d } }) {
       }
     }
   }
-  const n = WIDTH * HEIGHT, geom = new Int32Array(n), distance = new Float64Array(n);
-  // The same world geom groups as START depth. The robot body is excluded.
-  mj.mj_multiRay(m, d, origin, rays, [1, 1, 0, 0, 1, 0], true, -1, geom, distance, null, n, RANGE);
-  const pixels = Buffer.alloc(n * 3), materials = m.geom_matid, colors = m.geom_rgba, palette = m.mat_rgba;
-  for (let i = 0; i < n; i++) {
-    const g = geom[i], material = materials[g];
-    const rgba = material >= 0 ? palette : colors;
-    const offset = 4 * (material >= 0 ? material : g);
-    const shade = 1 - .42 * distance[i] / RANGE;
-    for (let channel = 0; channel < 3; channel++) {
-      pixels[3 * i + channel] = g < 0 ? [175, 195, 216][channel] :
-        Math.round(255 * Math.max(0, Math.min(1, rgba[offset + channel] * shade)));
+  const count = WIDTH * HEIGHT;
+  const geom = new mj.IntBuffer(count), distance = new mj.DoubleBuffer(count);
+  try {
+    // The same world geom groups as START depth. The robot body is excluded.
+    mj.mj_multiRay(m, d, origin, rays, GROUPS, true, -1, geom, distance, null, count, RANGE);
+    const hits = geom.GetView(), ranges = distance.GetView();
+    const pixels = Buffer.alloc(count * 3), materials = m.geom_matid, colors = m.geom_rgba, palette = m.mat_rgba;
+    const background = [175, 195, 216];
+    for (let i = 0; i < count; i++) {
+      const g = hits[i], material = materials[g];
+      const rgba = material >= 0 ? palette : colors;
+      const offset = 4 * (material >= 0 ? material : g);
+      const shade = 1 - .42 * ranges[i] / RANGE;
+      for (let channel = 0; channel < 3; channel++) {
+        pixels[3 * i + channel] = g < 0 ? background[channel] :
+          Math.round(255 * Math.max(0, Math.min(1, rgba[offset + channel] * shade)));
+      }
     }
+    return pixels.toString('base64');
+  } finally {
+    geom.delete();
+    distance.delete();
   }
-  return pixels.toString('base64');
 }

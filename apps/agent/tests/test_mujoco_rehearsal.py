@@ -82,6 +82,15 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
                 cfg, sink, SimpleNamespace(token='test-only'), pose, time.monotonic, bridge=bridge)
             hub.runs.support.uploader.close()
             hub.runs.support.uploader = uploads
+            hub.runs.confirmation_client.close()
+            def respond(run_id, request_id):
+                assert run_id == run
+                pending = Future()
+                paired = any(m.get('code') == 'RUN_CONFIRMATION_REQUESTED' and m['data']['request_id'] == request_id
+                             for m in reports.values())
+                pending.set_result(True if paired else None)
+                return pending
+            hub.runs.support.operator_poll = respond
             local.grids[digest] = Grid.from_image(cells, .1, proof['origin'])
             caps = observer.connect().messages[0]['execution_capabilities']
             assert any(a['key'] == 'photo.rgb' and a['state'] == 'SUPPORTED' for a in caps['actions'])
@@ -96,8 +105,11 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
             points = [
                 dict(common, x=x, y=y, yaw=yaw, waypoint_ref=f'p{i}',
                      mission_steps=[dict(action='WAIT', params={'seconds': 1}),
-                                    dict(action='PHOTO', params={'camera': 'rgb'})] if i == 0 else [],
-                     required_capabilities=['photo.rgb', 'wait'] if i == 0 else [])
+                                    dict(action='PHOTO', params={'camera': 'rgb'})] if i == 0 else [
+                                        dict(action='SENSOR_LOG', params={'device': 'battery', 'seconds': 2}),
+                                        dict(action='OPERATOR_CONFIRM', params={'prompt': '현장 확인?'})],
+                     required_capabilities=['photo.rgb', 'wait'] if i == 0 else [
+                         'operator_confirm', 'sensor_log.battery'])
                 for i, (x, y, yaw) in enumerate(objectives)
             ]
             plan = dict(id=scenario, number=1, map_proofs=[proof], waypoints=points, finish={'mode': 'STAY'},
@@ -138,10 +150,25 @@ def test_real_mujoco_rehearsal_moves_aligns_waits_and_stores_camera_photo(tmp_pa
             assert len(uploads.calls) == 1
             meta, payload = uploads.calls[0]
             assert jpeg_size(payload) == (64, 48)
+            from io import BytesIO
+            from PIL import Image
+            with Image.open(BytesIO(payload)) as camera:
+                assert len(set(camera.getdata())) > 10
             assert evidence[0]['steps'][1]['photo']['sha256'] == sha256(payload).hexdigest() == meta['sha256']
-            assert evidence[1]['steps'] == []
+            logs = [m['data'] for m in reports.values() if m.get('code') == 'RUN_SENSOR_LOG_RECORDED']
+            prompts = [m['data'] for m in reports.values() if m.get('code') == 'RUN_CONFIRMATION_REQUESTED']
+            assert [s['status'] for s in evidence[1]['steps']] == ['SUCCEEDED', 'SUCCEEDED']
+            assert len(logs) == len(prompts) == 1
+            assert len(logs[0]['samples']) == 2
+            assert all(0 < sample['soc'] <= 100 for sample in logs[0]['samples'])
+            assert evidence[1]['steps'][0]['sensor_log_id'] == logs[0]['log_id']
+            assert evidence[1]['steps'][1]['confirmation_id'] == prompts[0]['request_id']
+            assert prompts[0]['prompt'] == '현장 확인?'
+            output = os.environ.get('FH_REHEARSAL_PHOTO')
+            if output:
+                Path(output).write_bytes(payload)
             assert math.hypot(arrivals[-1]['pose']['x'] - x0, arrivals[-1]['pose']['y'] - y0) > 1.
-            print(json.dumps(dict(world=WORLD, spawn=[x0, y0, heading], elapsed_s=elapsed, waypoints=evidence)))
+            print(json.dumps(dict(world=WORLD, spawn=[x0, y0, heading], elapsed_s=elapsed, waypoints=evidence, battery_samples=logs[0]['samples'])))
         finally:
             if hub is not None:
                 hub.close()

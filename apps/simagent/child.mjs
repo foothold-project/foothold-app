@@ -10,7 +10,7 @@ import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
-import { captureRgb } from './rgb-camera.mjs';
+import { captureRgb, rgbCaptureAvailable } from './rgb-camera.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -65,7 +65,7 @@ posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
 let lastStateT = -Infinity, photoSeq = null, lastPhotoAt = -Infinity;
-const rgbCapture = typeof world.mj.mj_multiRay === 'function';
+const rgbCapture = rgbCaptureAvailable(world);
 
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
