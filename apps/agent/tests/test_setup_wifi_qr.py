@@ -199,19 +199,22 @@ ROBOT = '33333333-3333-3333-3333-333333333333'
 
 class FakeServer:
     def __init__(self, claim='ok'):
-        self.posts, self.claim = [], claim
+        self.posts, self.claim, self.tokens = [], claim, []
 
     def factory(self, server):
         self.server = server
         return Pairing(server, post=self.post)
 
-    def post(self, path, body):
+    def post(self, path, body, token=None):
         self.posts.append((path, dict(body)))
+        self.tokens.append(token)
         if path.endswith('/claim'):
             if self.claim == 'gone':
                 raise HTTPError(path, 404, 'not found', None, None)
             if self.claim == 'down':
                 raise OSError('unreachable')
+            if self.claim == 'busy':
+                raise HTTPError(path, 429, 'too many', None, None)
             import time
             from datetime import datetime, timezone
             return {'pairing_id': '44444444-4444-4444-4444-444444444444', 'poll_secret': 's' * 43,
@@ -257,8 +260,9 @@ def test_setup_wifi_failure_returns_and_reports_reason():
 
 
 @pytest.mark.parametrize('claim,reason,stages', [
-    # 404: the server already wrote QR_EXPIRED or QR_REUSED on the offer; do not overwrite it.
-    ('gone', 'QR_EXPIRED', [('SWITCHING', None), ('JOINED', None)]),
+    # Review W5: every refused claim reports RETURNED. On 404 the server keeps its own QR_EXPIRED / QR_REUSED.
+    ('gone', 'QR_EXPIRED', [('SWITCHING', None), ('JOINED', None), ('RETURNED', 'QR_EXPIRED')]),
+    ('busy', 'SERVER_UNREACHABLE', [('SWITCHING', None), ('JOINED', None), ('RETURNED', 'SERVER_UNREACHABLE')]),
     ('down', 'SERVER_UNREACHABLE', [('SWITCHING', None), ('JOINED', None), ('RETURNED', 'SERVER_UNREACHABLE')]),
 ])
 def test_setup_claim_failure_returns_to_hotspot(claim, reason, stages):
@@ -276,13 +280,34 @@ def saved(server='wss://app.example.invalid/api/v1/agent'):
 
 def test_registered_robot_only_moves_wifi():
     fake, server = Fake(), FakeServer()
-    assert run_setup(fake, server, credentials=saved()) is None
+    assert run_setup(fake, server, text=qr(wifi_only=True), credentials=saved()) is None
     assert server.stages() == [('SWITCHING', None), ('JOINED', None)]
+    assert server.tokens == ['fake-agent-token'] * 2  # review W4: the server checks it is this robot
     assert not any(p.endswith('/claim') or p.endswith('/start') for p, _ in server.posts)
 
 
 def test_registered_robot_refuses_qr_for_another_server():
     fake, server = Fake(), FakeServer()
     with pytest.raises(WifiSwitchFailed) as error:
-        run_setup(fake, server, credentials=saved('wss://other.example.invalid/api/v1/agent'))
+        run_setup(fake, server, text=qr(wifi_only=True), credentials=saved('wss://other.example.invalid/api/v1/agent'))
+    assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []
+
+
+# Review W4 (coordinator decision): the QR says which kind it is; the wrong kind never touches the network.
+def test_wifi_only_flag_round_trips():
+    text = build_setup_qr({**SETUP, 'wifi_only': True}, server='https://app.example.invalid', psk=PSK)
+    assert text == qr(wifi_only=True) and parse_setup_qr(text).wifi_only is True
+    assert parse_setup_qr(qr()).wifi_only is False
+    with pytest.raises(ValueError):
+        parse_setup_qr(qr(wifi_only=False))  # only `true` or absent
+
+
+@pytest.mark.parametrize('text,credentials', [
+    (qr(), saved()),                    # registered robot, registration QR: would leave the app waiting
+    (qr(wifi_only=True), None),         # new robot, Wi-Fi-only QR: nothing to claim
+])
+def test_wrong_kind_of_qr_refused_before_any_change(text, credentials):
+    fake, server = Fake(), FakeServer()
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server, text=text, credentials=credentials)
     assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []

@@ -89,6 +89,7 @@ class SetupQr:
     code: str
     ssid: str
     psk: str = field(repr=False)
+    wifi_only: bool = False  # an already registered robot only moves its Wi-Fi (no claim)
 
 
 def build_setup_qr(setup, *, server, psk):
@@ -96,7 +97,8 @@ def build_setup_qr(setup, *, server, psk):
     The password is added on the phone only, so it never passes through the server."""
     if setup.get('v') != 1 or setup.get('scheme') != SETUP_PREFIX:
         raise ValueError('unknown setup QR version')
-    body = {'v': 1, 'server': origin(server), 'code': setup['code'], 'ssid': _ssid(setup['ssid']), 'psk': _psk(psk)}
+    body = {'v': 1, 'server': origin(server), 'code': setup['code'], 'ssid': _ssid(setup['ssid']), 'psk': _psk(psk),
+            **({'wifi_only': True} if setup.get('wifi_only') is True else {})}
     if not OFFER_CODE.fullmatch(body['code']):
         raise ValueError('invalid offer code')
     raw = json.dumps(body).encode()
@@ -112,14 +114,15 @@ def parse_setup_qr(text):
         body = json.loads(base64.urlsafe_b64decode(data + '=' * (-len(data) % 4)))
     except (binascii.Error, ValueError, UnicodeDecodeError):
         raise ValueError('unreadable setup QR') from None
-    if not isinstance(body, dict) or set(body) != SETUP_KEYS or body['v'] != 1:
+    if (not isinstance(body, dict) or set(body) - {'wifi_only'} != SETUP_KEYS or body['v'] != 1
+            or body.get('wifi_only', True) is not True):
         raise ValueError('unknown setup QR version')
     code = body['code']
     if not isinstance(code, str) or not OFFER_CODE.fullmatch(code):
         raise ValueError('invalid offer code')
     if not isinstance(body['server'], str):
         raise ValueError('invalid server')
-    return SetupQr(origin(body['server']), code, _ssid(body['ssid']), _psk(body['psk']))
+    return SetupQr(origin(body['server']), code, _ssid(body['ssid']), _psk(body['psk']), 'wifi_only' in body)
 
 
 WIFI_STAGES = ('SWITCHING', 'JOINED', 'RETURNED')
@@ -234,24 +237,30 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
     expected = server or (ws_origin(credentials.agent_ws_url) if credentials is not None else None)
     if expected is not None and expected != qr.server:
         raise WifiSwitchFailed('setup QR is for another server', 'QR_INVALID')
+    if qr.wifi_only != (credentials is not None):
+        # Review W4: a registered robot takes only a Wi-Fi-only QR, a new robot only a registration QR.
+        raise WifiSwitchFailed('setup QR is for the other kind of robot', 'QR_INVALID')
+    token = credentials.agent_token if credentials is not None else None
     pairing = (pairing_factory or Pairing)(qr.server)
-    pairing.report_wifi(qr.code, 'SWITCHING')
+    pairing.report_wifi(qr.code, 'SWITCHING', token=token)
     try:
         undo = join_wifi(qr.ssid, qr.psk, runner=runner, online=online_for(qr.server), clock=clock)
     except WifiSwitchFailed as error:
-        pairing.report_wifi(qr.code, 'RETURNED', error.reason)
+        pairing.report_wifi(qr.code, 'RETURNED', error.reason, token=token)
         raise
-    pairing.report_wifi(qr.code, 'JOINED')
+    pairing.report_wifi(qr.code, 'JOINED', token=token)
     if credentials is not None:
         return None
     try:
         pairing.claim_offer(OFFER_PREFIX + qr.code, serial)
     except HTTPError as error:
+        # Review W5: report while still on the field Wi-Fi. On 404 the server keeps the QR_EXPIRED or
+        # QR_REUSED it already wrote (the robot cannot tell which). Any other refusal (429 capacity, 5xx)
+        # is SERVER_UNREACHABLE: the server did not take the robot, and the app's retry is the same.
+        reason = 'QR_EXPIRED' if error.code == 404 else 'SERVER_UNREACHABLE'
+        pairing.report_wifi(qr.code, 'RETURNED', reason)
         undo()
-        if error.code == 404:
-            # The server already wrote QR_EXPIRED or QR_REUSED on the offer; the robot cannot tell which.
-            raise WifiSwitchFailed('setup code expired or used; returned to the previous Wi-Fi', 'QR_EXPIRED') from None
-        raise WifiSwitchFailed('claim refused; returned to the previous Wi-Fi', 'SERVER_UNREACHABLE') from None
+        raise WifiSwitchFailed('claim refused; returned to the previous Wi-Fi', reason) from None
     except (OSError, ValueError, KeyError):
         pairing.report_wifi(qr.code, 'RETURNED', 'SERVER_UNREACHABLE')
         undo()
@@ -273,9 +282,11 @@ class Pairing:
         self.code = None
         self.expires_at = None
 
-    def _http(self, path, body):
-        request = Request(self.server+path, json.dumps(body).encode(),
-                          {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}, method='POST')
+    def _http(self, path, body, token=None):
+        headers = {'Content-Type': 'application/json', 'Cache-Control': 'no-store'}
+        if token is not None:
+            headers['Authorization'] = 'Bearer ' + token
+        request = Request(self.server+path, json.dumps(body).encode(), headers, method='POST')
         # No inherited proxy and no redirect can carry the one-time secret elsewhere.
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=5) as response:
             payload = response.read(8193)
@@ -313,13 +324,15 @@ class Pairing:
             raise ValueError('invalid offer claim response')
         self._id, self._secret, self.code, self.expires_at = pairing_id, secret, None, expires
 
-    def report_wifi(self, code, stage, reason=None):
+    def report_wifi(self, code, stage, reason=None, *, token=None):
         """Best effort: tell the app how the field Wi-Fi move went. False if the server is not reachable."""
         if (not OFFER_CODE.fullmatch(code) or stage not in WIFI_STAGES
                 or (stage == 'RETURNED') != (reason in WIFI_REASONS)):
             raise ValueError('invalid Wi-Fi report')
         try:
-            self._post('/api/v1/pairing/offer/wifi', {'code': code, 'stage': stage, **({'reason': reason} if reason else {})})
+            body = {'code': code, 'stage': stage, **({'reason': reason} if reason else {})}
+            # A Wi-Fi-only move is reported with the robot's own token (the server matches the offer's robot).
+            self._post('/api/v1/pairing/offer/wifi', body, *(() if token is None else (token,)))
         except (OSError, ValueError):
             return False
         return True
