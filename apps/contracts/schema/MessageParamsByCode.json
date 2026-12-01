@@ -372,6 +372,45 @@
       "title": "MessageParamsAgentProtocolMismatch",
       "type": "object"
     },
+    "MessageParamsAgentRelinkKept": {
+      "additionalProperties": false,
+      "properties": {
+        "person": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Person"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
+        "time": {
+          "pattern": "^[0-2][0-9]:[0-5][0-9]$",
+          "title": "Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "time",
+        "person",
+        "robot"
+      ],
+      "title": "MessageParamsAgentRelinkKept",
+      "type": "object"
+    },
     "MessageParamsAgentTokenRotated": {
       "additionalProperties": false,
       "properties": {
@@ -6543,6 +6582,28 @@
     "MessageParamsSimLowBatteryHandoverFailed": {
       "additionalProperties": false,
       "properties": {
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Reason"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        },
         "time": {
           "pattern": "^[0-2][0-9]:[0-5][0-9]$",
           "title": "Time",
@@ -6550,7 +6611,9 @@
         }
       },
       "required": [
-        "time"
+        "time",
+        "reason",
+        "robot"
       ],
       "title": "MessageParamsSimLowBatteryHandoverFailed",
       "type": "object"
@@ -7846,6 +7909,9 @@
     "AGENT_PROTOCOL_MISMATCH": {
       "$ref": "#/$defs/MessageParamsAgentProtocolMismatch"
     },
+    "AGENT_RELINK_KEPT": {
+      "$ref": "#/$defs/MessageParamsAgentRelinkKept"
+    },
     "AGENT_TOKEN_ROTATED": {
       "$ref": "#/$defs/MessageParamsAgentTokenRotated"
     },
@@ -8642,6 +8708,7 @@
     "AGENT_INVENTORY_FAILED",
     "AGENT_INVALID_HELLO",
     "AGENT_CONNECTED",
+    "AGENT_RELINK_KEPT",
     "AGENT_DISCONNECTED",
     "AGENT_PROTOCOL_MISMATCH",
     "AGENT_INVALID_FRAME",

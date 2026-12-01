@@ -184,6 +184,7 @@ EVENT_MESSAGE_PARAMS = {
     'AGENT_INVENTORY_FAILED': ('time', 'robot'),
     'AGENT_INVALID_HELLO': ('time', 'robot'),
     'AGENT_CONNECTED': ('time', 'robot'),
+    'AGENT_RELINK_KEPT': ('time', 'person', 'robot'),
     'AGENT_DISCONNECTED': ('time', 'robot', 'status'),
     'AGENT_PROTOCOL_MISMATCH': ('time', 'robot'),
     'AGENT_INVALID_FRAME': ('time', 'robot'),
@@ -251,7 +252,7 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_LOW_BATTERY_RETURN': (),
     'SIM_LOW_BATTERY_HANDOVER': (),
     'SIM_LOW_BATTERY_HANDOVER_STARTED': ('time',),
-    'SIM_LOW_BATTERY_HANDOVER_FAILED': ('time',),
+    'SIM_LOW_BATTERY_HANDOVER_FAILED': ('time', 'reason', 'robot'),
 }
 
 # notification title codes (no params).

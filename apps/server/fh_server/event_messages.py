@@ -21,7 +21,7 @@ UNKNOWN = '확인되지 않음'
 TEMPLATES = {
     # 저전력 인계 감사 사건 (sim_low_battery.finish · SIM-PAIR-SETUP-1201 KeyError).
     'SIM_LOW_BATTERY_HANDOVER_STARTED': '예비 로봇이 저전력 시뮬의 남은 임무를 이어받기 시작했습니다.',
-    'SIM_LOW_BATTERY_HANDOVER_FAILED': '예비 로봇이 저전력 시뮬의 남은 임무를 이어받지 못했습니다.',
+    'SIM_LOW_BATTERY_HANDOVER_FAILED': '예비 로봇 {robot}{subject} 저전력 시뮬의 남은 임무를 이어받지 못했습니다. 까닭 {reason}.',
     'DEMO_TEMP_CAUTION': '{robot} 관절 온도 주의 · {temperature} °C.',
     'DEMO_TEMP_WARNING': '{robot} 관절 온도 경고 · {temperature} °C.',
     'DEMO_PERSON_STOP': '{robot} 사람 감지 정지 (시연).',
@@ -163,6 +163,8 @@ TEMPLATES = {
     'AGENT_INVENTORY_FAILED': '{robot} 장치 정보를 저장하지 못했습니다.',
     'AGENT_INVALID_HELLO': '{robot} 장치 목록·초기 연결 정보가 올바르지 않습니다.',
     'AGENT_CONNECTED': '{robot}{subject} 연결되었습니다.',
+    # 같은 사람 재연결 (realtime hello keep 길 · 다시 붙음 서버 합침): 조종권을 그대로 둔 감사 사건.
+    'AGENT_RELINK_KEPT': '{robot}{subject} 다시 연결되어 {person}님의 조종권을 그대로 유지했습니다.',
     'AGENT_DISCONNECTED': '{robot}{with_particle} 연결이 끊겼습니다. 마지막 확인 상태: {status}. 이후 상태는 확인되지 않았습니다.',
     'AGENT_PROTOCOL_MISMATCH': '{robot} 연결 규약이 맞지 않습니다.',
     'AGENT_INVALID_FRAME': '{robot}에서 올바르지 않은 메시지를 보냈습니다.',
