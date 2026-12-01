@@ -1,21 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { rt, useLive } from '../rt';
 import type { Robot } from '../fake';
+import { ACTION_NAMES, actionName } from '../actioncopy';
 import { LATCH_LINE } from '../stopcopy';
 import type { ActionResult, ScreenAction } from '../../../contracts/ts';
 
+export { ACTION_NAMES } from '../actioncopy';
+
 type Name = ScreenAction['action'];
-export const ACTION_NAMES: Record<Name, string> = {
-  Sit: '앉기', RiseSit: '앉은 자세에서 일어서기', StandUp: '일어서기', StandDown: '엎드리기',
-  BalanceStand: '균형 서기', RecoveryStand: '쓰러짐에서 일어나기', StopMove: '동작 정지 요청',
-  Hello: '악수', Greet: '인사', Stretch: '기지개', Content: '기쁨 표현', Heart: '하트', Dance1: '춤 1', Dance2: '춤 2',
-  Scrape: '발 긁기', Euler: '몸 기울이기', SpeedLevel: '속도 단계', SwitchJoystick: '조이스틱 입력', Pose: '자세 모드',
-  StaticWalk: '정적 걸음', TrotRun: '뛰는 걸음', EconomicGait: '절약 걸음', FreeWalk: '자유 걸음',
-  FreeAvoid: '자유 회피', ClassicWalk: '기본 걸음', CrossStep: '교차 걸음', SwitchAvoidMode: '회피 모드 바꾸기',
-  AutoRecoverySet: '자동 일어나기 설정', AutoRecoveryGet: '자동 일어나기 조회', CheckMode: '현재 모드 조회', SelectMode: '모드 전환',
-  Damp: '힘 빼기 · 주저앉음', FrontFlip: '앞 공중제비', LeftFlip: '왼쪽 공중제비', BackFlip: '뒤 공중제비',
-  FrontJump: '앞으로 점프', FrontPounce: '앞으로 덮치기', HandStand: '물구나무', WalkUpright: '직립 걸음', FreeJump: '자유 점프', FreeBound: '자유 도약',
-};
 export const DANGEROUS = new Set<Name>(['FrontFlip', 'LeftFlip', 'BackFlip', 'FrontJump', 'FrontPounce', 'HandStand', 'WalkUpright', 'FreeJump', 'FreeBound', 'Damp']);
 const FLAGS = new Set<Name>(['SwitchJoystick', 'Pose', 'HandStand', 'FreeBound', 'FreeJump', 'FreeAvoid', 'ClassicWalk', 'WalkUpright', 'CrossStep', 'AutoRecoverySet']);
 const REASONS: Record<string, string> = {
@@ -60,7 +52,7 @@ export function actionResultText(result: ActionResult) {
   const note = actionNote(result); if (note) return note;
   const status = { RUNNING: '대기', SUCCEEDED: '성공', REJECTED: '거부', FAILED: '실패' }[result.status];
   const why = REASONS[result.code] ?? (result.status === 'SUCCEEDED' || result.status === 'RUNNING' ? '' : ACT_UNKNOWN_REASON);
-  return `${ACTION_NAMES[result.action] ?? '알 수 없는 동작'}: ${status}${why ? ` · ${why}` : ''}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
+  return `${actionName(result.action) ?? '알 수 없는 동작'}: ${status}${why ? ` · ${why}` : ''}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
 }
 
 

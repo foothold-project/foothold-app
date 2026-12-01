@@ -25,8 +25,8 @@ export function ControlsGuide() {
       <h2>모바일 (폰 터치)</h2>
       <Row k="왼쪽 스틱" what="앞 · 뒤 (시뮬은 옆으로 밀면 옆걸음)" />
       <Row k="오른쪽 스틱" what="돌기" />
-      <Row k="떼기" what="손을 떼면 그 스틱 입력 0" />
-      <Row k="STOP" what="화면의 붉은 STOP 단추" />
+      <Row k="떼기" what="스틱에서 손을 떼면 해당 움직임이 멈춥니다." />
+      <p className="st-note">정지 버튼은 늘 오른쪽 아래에 있습니다.</p>
       <p className="st-note" data-ctl-basis>{PHONE_BASIS}</p>
       <p className="st-note" data-ctl-why>{NO_SAVE}</p>
     </section>

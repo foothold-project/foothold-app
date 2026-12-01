@@ -27,7 +27,7 @@ import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_LOST, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
@@ -41,7 +41,8 @@ import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { jointName } from '../../proto/u5';
-import { ACTION_NAMES, ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
+import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
+import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_HEAD, LATCH_LINE, latchLine } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
@@ -698,8 +699,6 @@ export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <
 /** STOP 직후 섬 한 줄(W128): 정지 확인 중 → 확인되면 잠금 줄. 로봇이 아직 잠금을 알리지 않음은 짧은 한 줄(drive NOT_LATCHED 와 같은 글) */
 /** 배터리 칸 덧말(W186 · 관제 ATTN 과 같은 말) */
 const BAT_WORD = { bad: '배터리 매우 낮음', warn: '배터리 낮음' } as const;
-/** 동작 접수 뒤 결과 기다림 한 줄(W186 · 결과가 오거나 시간 넘김까지 남음) */
-export const ACT_WAIT = '서버 접수 · 로봇의 결과를 기다리고 있습니다.';
 export const STOP_CONFIRMING = '정지 확인 중', STOP_NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
 /** 접수 뒤 이만큼 지나도 새 상태가 잠기지 않으면 「아직 잠금을 알리지 않음」(바로 뒤 한 틀 늦은 상태로 깜빡이지 않게) */
 export const STOP_LATCH_WAIT_MS = 1000;
@@ -1103,7 +1102,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     };
     addEventListener('keydown', down); return () => removeEventListener('keydown', down);
   }, []);
-  const [pending, setPending] = useState<string | null>(null);
+  const [pending, setPending] = useState<{ id: string; action: ScreenAction['action'] } | null>(null);
   // 지나가는 알림 한 자리 = 알림 섬(W111 · 팀장 21:52): say(옛 조이스틱 칸 위 글) · 말하기 답(옛 3D 칸 왼쪽 위 꼬리표 · 말풍선) · pushIsland(넘기기 완료 등)
   const [inote, flashNote] = useIslandPeek<IsleFlash>();
   useIslandPush(r.id, (n) => flashNote(n, n.ms ?? (n.tone === 'done' ? ISLAND_DONE_MS : SAY_MS)));
@@ -1141,12 +1140,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (d.why && d.why !== DRIVE_CUT) say(d.why); }, [d.why]);   // 끊김은 pushIsland 경고 한 번(W115)   // STOP 안내는 말풍선(d.notes) 한 곳만 · 글은 U4_STOP_NOTE(로봇 그림 왼쪽 위 · Codex a93b9c18 P2)
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
-  useActionSay(res, pending, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
+  useActionSay(res, pending?.id ?? null, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
   // W186: 접수 뒤 결과가 POSE_WAIT_MS 안에 오지 않으면 그 동작 이름 + 시간 넘김 한 줄(옛: 「서버 접수」 가 SAY_MS 뒤 결과 글 없이 사라짐)
-  const pendName = useRef('');
-  useEffect(() => { if (!pending) return undefined; const t = window.setTimeout(() => { setPending(null); say(`${pendName.current} · ${POSE_LOST}`); }, POSE_WAIT_MS); return () => clearTimeout(t); }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!pending) return undefined; const t = window.setTimeout(() => { setPending(null); say(actionTimeoutText(pending.action)); }, POSE_WAIT_MS); return () => clearTimeout(t); }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** 접수됨 = 결과가 올 때까지(최대 POSE_WAIT_MS) 섬에 남는 한 줄 · 결과 · 시간 넘김 글이 같은 자리를 바꿈 */
-  const accepted = (id: string | undefined, cmd: ScreenAction['action']) => { pendName.current = ACTION_NAMES[cmd] ?? cmd; setPending(id ?? null); flashNote({ tone: 'caution', title: ACT_WAIT, mark: 'why' }, POSE_WAIT_MS); };
+  const accepted = (id: string | undefined, action: ScreenAction['action']) => { setPending(id ? { id, action } : null); flashNote({ tone: 'caution', title: ACT_WAIT, mark: 'why' }, POSE_WAIT_MS); };
   const rl = useRobotLine(r.id, c.user.id), line = tab === 'drive' ? rl : null;   // 시안 u11_2 ~ u11_5 한 줄. 뜨면 아래 옛 글은 비켜 섬
   // 시안 u11_5: 서버와 실시간이 끊기거나 거절되면 연결 칸 = 「서버 연결 안 됨」(노랑). 덧말 「현장 Wi-Fi」 는 줄 값이 없어 비움(지어내지 않음)
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 덧말 비움(「끊김 없음」 · 「연결 없음」 두 말 없음 · W124)

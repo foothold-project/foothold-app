@@ -79,12 +79,15 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
   };
   const panel = (id: Tab, kids: ReactNode) => (c.only ? c.only.includes(id) && <div className="st-grid" data-only-panel={id}>{kids}</div>
     : <div className="st-grid" role="tabpanel" id={`st-p-${id}`} aria-labelledby={`st-t-${id}`} hidden={tab !== id}>{kids}</div>);
-  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>) => <OrgCard org={org} admin={admin} cancel={c.cancel} {...p} />;
+  const editWhy = 'st-edit-why';
+  const showsOrgValues = (c.only ?? [tab]).some((id) => ['robot', 'safety', 'alert', 'ctl', 'demo'].includes(id)
+    || (id === 'clip' && org.saved?.clip_retention_days != null));
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>) => <OrgCard org={org} admin={admin} cancel={c.cancel} whyId={editWhy} {...p} />;
   // 고른 모델의 카드는 처음 고를 때 그려 두고 hidden 으로만 숨긴다 — 모델을 오가도 쓰던 칸이 사라지지 않게(탭과 같은 방식). '' = 공통
   const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
   const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
-    {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, fields: SIM_CAP })}
+    {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', fields: SIM_CAP })}
     {card({ id: 'siminput', model: m, label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
     {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
   </div>;
@@ -95,8 +98,9 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
       </Fragment>)}
     </div>}
     <div className="st-body">
-    {!c.only && <div className="st-legend" aria-label="표시 뜻"><span className="st-tag adm">총괄만 고침</span><span className="st-tag cap">시뮬 모드·연결 상한 안에서만</span><span className="st-tag lock">바꾸려면 별도 승인(보기만)</span></div>}
     {org.err && <p className="fh-msg" role="alert">{org.err}</p>}
+    {!admin && org.saved && showsOrgValues &&
+      <p id={editWhy} className="fh-why" data-st-edit-note>이 설정은 총괄 운영 관리자만 바꿀 수 있습니다.</p>}
     {panel('acct', <MyInfo user={c.user} setMe={c.setMe} cancel={c.cancel} />)}
     {admin && panel('users', <Accounts me={c.user} cancel={c.cancel} />)}
     {panel('net', tab === 'net' && <Network admin={admin} cancel={c.cancel} mobile />)}
@@ -136,6 +140,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
         <div className="st-tabs" role="group" aria-label="값을 고칠 모델">
           {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}
         </div>
+        <p className="st-note">조종 모드와 연결 방식에 따라 속도가 더 낮을 수 있습니다.</p>
       </div>
       {simCards('')}
       {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
@@ -271,7 +276,6 @@ const SIM_VIEW = [num('lidar_view_m', '라이다 표시 거리', 'm', 1, 30, 1)]
 /** 화면 요청은 모두 로그인 세션의 취소 신호(cancel)를 넘긴다 — 세션이 끝난 뒤 온 답(401 포함)은 api 가 버린다 */
 type Cancel = { cancel?: AbortSignal };
 const range = (f: Field) => `${f.min}~${f.max}${f.unit ? ` ${f.unit}` : ''}`;
-const NO_EDIT = '조직 기준값은 총괄 운영 관리자만 바꿀 수 있습니다.';
 /** 서버 교차 검사(models.py OrgSettings.simulation_speed_order) 문구 → 걸린 칸들. 칸 옆에 그 문구를 보인다 */
 const CROSS: [string, (keyof OrgSettings)[]][] = [['최소 전진', ['sim_min_vx', 'sim_max_vx']], ['키보드 전진', ['sim_key_vx', 'sim_max_vx']]];
 /** 서버 모델 오류 문구는 «모델 id: 문장» — 고치는 모델 자신이면 id 를 떼고, 다른 모델(공통 값을 바꿔 그 모델 실효값이 깨진 422)이면 화면 이름으로 안내한다 */
@@ -348,16 +352,16 @@ function useOrgForm({ org, admin, id, whyId, model, confirm, always, warn, field
 
 /** 폰 설정(옛 판 카드). PC 설정 u9 는 OrgCardU9 */
 function OrgCard(p: CardProps) {
-  const { admin, model, label, note, bad, cap, fields, top } = p;
+  const { admin, model, label, note, bad, fields, top } = p;
   const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
   const row = (f: Field) => {
     const v = shown(f), er = errs[f.key], d = desc(f);
-    const tags = <>{f.cap && <span className="st-tag cap">시뮬 모드·연결 상한 안에서만</span>}</>;
+    const hint = f.key === 'sim_max_vx' ? '기본 1.5 · AME-2에서는 이 값이 속도를 제한하지 않습니다' : f.hint;
     if (f.kind === 'switch') return <div key={f.key} className="st-sw-wrap">
-      <label className="st-sw"><span>{f.label} {tags}</span>
+      <label className="st-sw"><span>{f.label}</span>
         <input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin} aria-describedby={[`st-h-${f.key}`, d].filter(Boolean).join(' ')} onChange={(e) => edit(f, e.target.checked)} /></label>
       <span id={`st-h-${f.key}`} className="st-note">{f.hint}</span>{tail(f)}</div>;
-    const head = <span className="st-lab">{f.label} <span className="lbl">({range(f)}{f.hint && <>, {f.hint}</>})</span>{tags}</span>;
+    const head = <span className="st-lab">{f.label} <span className="lbl">({range(f)}{hint && <>, {hint}</>})</span></span>;
     if (f.kind === 'range') return <label key={f.key} className="fh-field">{head}
       <span className="st-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin || simOut(v, '') === NO_VALUE} aria-describedby={d} onChange={(e) => edit(f, e.target.value)} />
         <output>{simOut(v, f.unit)}</output></span>{tail(f)}</label>;
@@ -373,7 +377,7 @@ function OrgCard(p: CardProps) {
     </div></div>;
   return <section className="lv-card" aria-label={label}>
     <h2>{label}{bad && <> <span className="st-tag bad">{bad}</span></>}</h2>
-    <p className="st-note">{note}{cap && <> <span className="st-tag cap">시뮬 모드·연결 상한 안에서만</span></>} <span className="st-tag adm">총괄만 고침</span></p>
+    {note && <p className="st-note">{note}</p>}
     {top}
     {saved && <form className="fh-form" onSubmit={save} noValidate>
       {fields.map(model ? modelRow : row)}
@@ -382,7 +386,6 @@ function OrgCard(p: CardProps) {
         {check !== null && warned && <p className="fh-msg warn" role="alert" data-save-warn>{warned}</p>}
         <button type="submit" className="btn pri" disabled={!admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>
         {check !== null && <button type="button" className="btn" onClick={() => setCheck(null)}>취소</button>}
-        {!admin && <span id={why} className="fh-why" data-why>{NO_EDIT}</span>}
       </div>
     </form>}
     <Note msg={msg} />
