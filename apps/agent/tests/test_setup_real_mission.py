@@ -356,3 +356,30 @@ def test_goal_applies_organization_caps_and_stops_on_policy_tightening(make_go2,
         ('request_id', 'run_id', 'lease_id', 'user_id', 'screen_id')})
     assert go.session.run_result['status'] == 'REJECTED'
     assert go.session.core.out == Z
+
+
+@pytest.mark.parametrize('caps', [dict(max_vx=1.6), dict(max_vx=0), dict(max_vx=-.1), dict(max_wz=.6),
+                                  dict(max_wz=-.1), dict(max_vx='1'), dict(max_wz=None)])
+def test_refuses_organization_caps_out_of_range(make_go2, caps):
+    # 검토 F1: 서버가 준 max_vx · max_wz 는 신뢰 경계다. vx 0 초과 ~ 1.5 · wz 0 ~ 0.5 밖이면 계획을 받지 않는다
+    go = make_go2(hold_plan=True)
+    go.frame('run.start', **go.request)
+    go.source.data['real_authorization'].update(caps)
+    go.source.future.set_result(go.source.data)
+    go.until(lambda: go.session.run_result is not None, steps=100)
+    assert go.session.run_result['code'] == 'PLAN_UNAVAILABLE'
+    assert not any(m.get('code') == 'RUN_STARTED' for m in go.received)
+    assert all(m.velocity == Z for m in go.outputs)
+
+
+def test_organization_caps_clip_to_lower_drive_setting(make_go2):
+    # 검토 F1: 조직 한도 (1.5 · 0.5) 가 조종 설정 sink 한도보다 크면 임무 한도는 sink 쪽으로 잘린다
+    from foothold_agent.go2_direct.sink import Limits
+    go = make_go2(hold_plan=True)
+    go.frame('run.start', **go.request)
+    go.source.future.set_result(go.source.data)
+    go.until(lambda: go.mission.runs.current is not None and go.mission.runs.current.get('plan') is not None)
+    sink = go.session.posture_sink
+    sink.limits = Limits(vx=(0., .3), wz=(-.2, .25))
+    nav_limits = go.mission.nav.limits()   # RealGoal 이 매 걸음 읽는 한도
+    assert nav_limits.vx == (0., .3) and nav_limits.wz == (-.2, .25)
