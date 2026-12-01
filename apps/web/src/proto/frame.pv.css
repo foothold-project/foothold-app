@@ -101,6 +101,8 @@
 .proto .bar details.ap-bell>.card .fh-row{display:flex;align-items:center;justify-content:space-between;font-size:15px;font-weight:800}
 .proto .bar details.ap-bell>.card .fh-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .proto .bar details.ap-bell>.card li>button{display:grid;grid-template-columns:auto 1fr;grid-template-areas:"chip time" "text text";align-items:center;gap:6px 10px;width:100%;box-sizing:border-box;padding:12px 14px;border-radius:12px;text-align:left;font:inherit;background:rgba(255,255,255,.6);border:1px solid rgba(0,0,0,.06);cursor:pointer}
+/* 끊긴 동안 잠긴 「모두 읽음」 · 낱 알림(W169 · W173): 위 두 시안 값의 pointer 를 이겨 폰 종과 같은 not-allowed(W174 · GATE 38df2ff0) */
+.proto .bar details.ap-bell>.card .btn[disabled],.proto .bar details.ap-bell>.card li>button[disabled]{cursor:not-allowed}
 .proto .bar details.ap-bell>.card li>button>.lv-chip{grid-area:chip;justify-self:start}
 .proto .bar details.ap-bell>.card li>button>.fh-grow{grid-area:text;font-size:13.5px;font-weight:600;line-height:1.5}
 .proto .bar details.ap-bell>.card li>button>.fh-grow b{font-weight:800;margin-right:4px}

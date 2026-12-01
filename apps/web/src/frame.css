@@ -85,6 +85,9 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
 .fh.phone .fh-band>[data-link-band]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 /* 폰 정지 접수 확인 못 함 줄(W173): 끊김 띠(「다시 연결」 .btn 44 px)와 같은 최소 높이 · 서버가 돌아와 이 줄로 바뀌어도 아래 스캔 칸 자리가 움직이지 않게 */
 .fh.phone .fh-band>[data-stop-group="unsure"]{display:flex;align-items:center;min-height:44px}
+/* 그 줄은 한 줄 고정(W174 · GATE 38df2ff0 844 두 줄): 칸이 모자라면 로봇 이름만 말줄임 · 현장 정지 안내 글과 글자 크기는 그대로 */
+.fh.phone .fh-band>[data-stop-group="unsure"]>span{display:flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
+.fh.phone .fh-band>[data-stop-group="unsure"]>span>[translate="no"]{min-width:0;overflow:hidden;text-overflow:ellipsis}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}
