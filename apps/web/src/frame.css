@@ -79,6 +79,10 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
 .fh.phone .fh-head h1{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .fh.phone .fh-head>.btn{flex:0 1 auto;min-width:44px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:0 8px}   /* 좁은 폰: 제목·왼쪽 단추가 줄고 STOP(flex:none)은 그대로 */
 /* 400 px 이하 폰: 연결 상태는 점만(글은 화면 읽기용) — 연결 끊김·거부 글이 STOP 을 밀어내지 않게. 360 px 이하는 왼쪽 단추가 있으면 제목도 숨김(한 글자만 남지 않게) */
+/* 서버 끊김 · 거부(W159 · GATE 9e80e0c7): 폰 머리는 폭과 상관없이 빨간 점만 · 글은 아래 띠 한 줄(「서버 연결 끊김 · 정지는 리모컨으로」)이 말함(같은 말 두 곳 금지) */
+.fh.phone .fh-head .fh-dot.bad .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* 폰 서버 끊김 띠: 글과 「다시 연결」 을 한 줄로(.btn 이 블록이라 두 줄로 내려가 아래 스캔 칸을 밀던 것 · W159) */
+.fh.phone .fh-band>[data-link-band]{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}

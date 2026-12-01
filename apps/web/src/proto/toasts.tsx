@@ -59,7 +59,8 @@ export function NoteText({ t }: { t: string | (string | number)[] }) {
 const ISLE_RANK: IslandTone[] = ['stop', 'warn', 'caution', 'done', 'lease'];
 /** 여러 줄 중 가장 높은 단계 */
 export const isleTop = (t: (IslandTone | null)[]) => ISLE_RANK.find((x) => t.includes(x)) ?? 'caution';
-const isleIc = (p: ReactNode) => <i className="iic" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24">{p}</svg></i>;
+/** 크기 · 선 꼴은 svg 자체에도(17 · 1.9 = 폰 스캔 섬 값): 크기 규칙이 없는 자리(가로 폰 로봇 연결 화면 띠)에서 900 px 로 커지던 것(W159 · GATE 9e80e0c7). 자리마다 CSS(u4 섬 18 · PC 작은 섬 16 …)가 이 값을 덮는다 */
+const isleIc = (p: ReactNode) => <i className="iic" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">{p}</svg></i>;
 /** 단계별 섬 아이콘(승인 그림 s7_alert_kinds: 정지 = 네모 · 경고 = 세모 · 주의 = 느낌표 · 조종권 = 손잡이 · 끝남 = 체크) */
 export const ISLE_IC: Record<IslandTone, ReactNode> = {
   stop: isleIc(<rect x="7" y="7" width="10" height="10" rx="2" />),
