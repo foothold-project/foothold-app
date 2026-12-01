@@ -25,8 +25,18 @@ export function useLitDefs(on = true) {
   }, [on]);
 }
 
-export function BrandLogo({ kind = 'compact', h, tone, lit }: { kind?: 'compact' | 'primary'; h: number; tone?: Tone; lit?: boolean }) {
+// primary 원본의 큰 글자 영역. 심볼과 아래 작은 글자는 이 viewBox 밖에 있다.
+const WORDMARK = { x: 180, y: 20, width: 688.345, height: 88 };
+
+export function BrandLogo({ kind = 'compact', h, tone, lit }: { kind?: 'compact' | 'primary' | 'wordmark'; h: number; tone?: Tone; lit?: boolean }) {
   useLitDefs(!!lit);
-  const img = (t: Tone) => <img data-brand className={t === 'dark' ? 'fh-logo-d' : 'fh-logo-l'} src={`${SRC}${kind}-${t}.svg`} alt="FOOTHOLD" style={{ height: h }} />;
-  return <span data-brand-box data-tone={tone} data-brand-lit={lit || undefined}>{tone ? img(tone) : <>{img('dark')}{img('light')}</>}</span>;
+  const logo = (t: Tone) => {
+    const className = t === 'dark' ? 'fh-logo-d' : 'fh-logo-l';
+    if (kind === 'wordmark') return <svg className={className} role="img" aria-label="FOOTHOLD" focusable="false"
+      viewBox={`${WORDMARK.x} ${WORDMARK.y} ${WORDMARK.width} ${WORDMARK.height}`} width={h * WORDMARK.width / WORDMARK.height} height={h}>
+      <image href={`${SRC}primary-${t}.svg`} width="868.345" height="180" />
+    </svg>;
+    return <img data-brand className={className} src={`${SRC}${kind}-${t}.svg`} alt="FOOTHOLD" style={{ height: h }} />;
+  };
+  return <span data-brand-box data-tone={tone} data-brand-lit={lit || undefined}>{tone ? logo(tone) : <>{logo('dark')}{logo('light')}</>}</span>;
 }
