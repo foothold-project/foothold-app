@@ -30,3 +30,6 @@ export function latchLine(o: { why?: string; phase?: 'wait' | 'kept' | null; lyi
   const tail = why || (o.phase === 'wait' ? UNLOCK_WAIT_LINE : o.phase === 'kept' ? UNLOCK_KEPT_LINE : o.lying ? LATCH_LYING : '');
   return tail ? `${LATCH_HEAD} · ${tail}` : o.btn ? LATCH_HEAD : LATCH_LINE;
 }
+/** 정지 잠금 알림(W184 · 서버 알림 message_code STOP_LATCHED): 제목 「{로봇} 정지 잠금」 · 본문 「{누른 사람} 정지 · 조종 시작으로 풀기」(누른 사람 모르면 풀 길만). 영어는 evmsg STOP_LATCHED */
+export const latchNoteTitle = (robot: string) => `${robot} 정지 잠금`;
+export const latchNoteBody = (actor?: string | null) => (actor ? `${actor} 정지 · 조종 시작으로 풀기` : '조종 시작으로 풀기');

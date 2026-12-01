@@ -14,7 +14,8 @@ import { RunReport } from './runreport';
 import { later } from '../later';
 import { langPref, useLang, type Lang } from '../lang';
 import { enMessage } from '../evmsg';
-import { readLocalBell, useLocalBell } from '../proto/toasts';
+import { TOAST_LEAVE_MS, TOAST_MS, isleLine, readLocalBell, useIslandFeed, useIslandRobots, useLocalBell, useToast } from '../proto/toasts';
+import { latchNoteBody, latchNoteTitle } from '../stopcopy';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
 const HistoryU8 = later(() => import('./historyu8').then((m) => m?.HistoryU8), ['history']);
 import { PhoneHistory } from './phonehistory';
@@ -55,10 +56,22 @@ export function told(m: string) {
   return x ? { text: `${x[1]}: ${AGENT_EVENT[x[2]] ?? '기타 사건'}`, code: x[2] } : null;
 }
 /** 알림 본문: 영어면 S8 message_code + message_params 로 지은 글(translate="no"), 아니면 서버 글(sentence). 제목은 사전(lang.en) */
+/** 정지 잠금 알림(W184 · message_code STOP_LATCHED): 제목 · 본문을 message_params(robot · actor)로 짓는다 · 섬과 종 줄이 같은 꼴. 영어는 evmsg 문장을 첫 « · » 로 나눔. 로봇 이름이 없으면 null(서버 글 그대로) */
+export function latchNote(x: Pick<Notification, 'message_code' | 'message_params'>, l: Lang): { robot: string; title: string; body: string } | null {
+  const p = x.message_params, robot = p?.robot == null ? '' : String(p.robot);
+  if (x.message_code !== 'STOP_LATCHED' || !robot) return null;
+  const actor = p?.actor == null || p.actor === '' ? null : String(p.actor), t = l === 'en' ? enMessage(x.message_code, p) : null;
+  if (!t) return { robot, title: latchNoteTitle(sentence(robot)), body: latchNoteBody(actor) };
+  const i = t.indexOf(' · ');
+  return { robot, title: t.slice(0, i), body: t.slice(i + 3) };
+}
 const noteSaid = (x: Notification, l: Lang) => {
   const t = l === 'en' ? enMessage(x.message_code, x.message_params) : null;
   return t != null ? <span data-bell-said translate="no">{t}</span> : <span data-bell-said>{bodyBesides(x.title, sentence(x.body))}</span>;
 };
+/** 종 한 줄의 제목 · 본문(정지 잠금 알림은 섬과 같은 latchNote 꼴) */
+const latchRow = (x: Notification, l: Lang) => { const n = latchNote(x, l);
+  return <span className="fh-grow" style={WRAP}>{n ? <><b translate="no">{n.title}</b> <span data-bell-said translate="no">{n.body}</span></> : <><b>{x.title}</b> {noteSaid(x, l)}</>}</span>; };
 /** 알림 본문에서 제목과 같은 말을 뺀다(W182 · 「관절 온도 경고 K-03 관절 온도 경고 · 61 °C.」 → 제목 「관절 온도 경고」 + 본문 「K-03 · 61 °C.」).
  *  본문 안에 제목 글이 그대로 있을 때만 그 한 곳을 빼고, 남은 빈칸 · 앞뒤 가운뎃점을 고른다. 없으면 본문 그대로 · 서버 글은 바꾸지 않음(보이는 것만) */
 export function bodyBesides(title: string, body: string) {
@@ -274,6 +287,14 @@ export type BellRoute = (link: string) => { go?: string; why?: string };
 export function Bell({ cancel, face, pop, route, down = false }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute; down?: boolean }) {
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const whyEl = useRef<HTMLParagraphElement>(null), lang = useLang();
+  // 새 정지 잠금 알림(W184): 처음 받은 목록 뒤에 새로 들어온 것만 섬에 한 번(TOAST_MS 펼친 뒤 올라가 사라짐). 끄는 설정 없음.
+  //  섬 자리는 있던 길 그대로: 로봇 탭(로봇 섬이 열림 · PC) = 로봇 섬 줄(useIslandFeed), 그 밖 = 머리줄 가운데 섬 · 폰 띠(useToast)
+  const seen = useRef<Set<string> | null>(null), [fresh, setFresh] = useState<Notification | null>(null);
+  useEffect(() => { if (!fresh) return undefined; const t = setTimeout(() => setFresh(null), TOAST_MS + TOAST_LEAVE_MS); return () => clearTimeout(t); }, [fresh]);
+  const fn = fresh && latchNote(fresh, lang), isleOn = useIslandRobots().length > 0 && !route;
+  const latchEl = fn ? <span key={`latch-${fresh!.id}`} data-latch-note={fn.robot} translate="no">{`${fn.title} · ${fn.body}`}</span> : null;
+  useToast(`latch-${fresh?.id ?? ''}`, latchEl && !isleOn ? isleLine(latchEl) : null);
+  useIslandFeed('latch-note', latchEl && isleOn ? [latchEl] : null);
   useEffect(() => { whyEl.current?.scrollIntoView?.({ block: 'nearest' }); }, [why]);   // 고른 때(why 가 새로 정해질 때)만 한 번 — 갱신으로 다시 그려도 끌지 않음
   const ALL = '#all';   // 「기록에서 모두 보기」 까닭 줄 열쇠(알림 id 와 겹치지 않음)
   const box = useRef<HTMLDetailsElement>(null), get = useRef(() => {});
@@ -286,7 +307,10 @@ export function Bell({ cancel, face, pop, route, down = false }: { cancel?: Abor
       clearTimeout(timer);
       if (busy) { again = true; return; }
       busy = true;
-      api.notifications(stop.signal).then(shape(isNotes)).then((x) => { setList(x); setErr(''); },
+      api.notifications(stop.signal).then(shape(isNotes)).then((x) => {
+        const was = seen.current, n = was && x.items.find((i) => !was.has(i.id) && !i.read_at && latchNote(i, 'ko'));
+        seen.current = new Set(x.items.map((i) => i.id)); if (n) setFresh(n);
+        setList(x); setErr(''); },
         (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(`알림을 받지 못했습니다. ${e.message}`); })
         .finally(() => {
           busy = false;
@@ -338,7 +362,7 @@ export function Bell({ cancel, face, pop, route, down = false }: { cancel?: Abor
       {list && !list.items.length && !local.length && !down && <div data-bell-empty style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 0 10px' }}><EmptyArt kind="alerts" w={168} /></div>}
       {!list && !err && !down && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
       {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, top) : list.items).map((x) => <li key={x.id}><button type="button" disabled={down} onClick={() => open(x)} data-unread={!x.read_at || undefined}>
-        {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {noteSaid(x, lang)}</span><span className="lbl">{when(x.created_at)}</span></button>
+        {!x.read_at && <Chip tone="ok" text="새 알림" />}{latchRow(x, lang)}<span className="lbl">{when(x.created_at)}</span></button>
         {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={whyEl}>{why.text}</p>}</li>)}</ul>}
       {!ph && allEl}
       {!ph && allWhy}
