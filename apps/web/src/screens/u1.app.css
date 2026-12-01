@@ -31,7 +31,8 @@
 .proto.pv.u1d{--pr:#12b886;--pr2:#0ca678;--ink:#16191f;--mu:#5d6573;--red:#e5383b;font-family:Pretendard,"Noto Sans CJK KR",sans-serif}
 /* 겹: 영상 칸을 덮되 바탕 없이(시안 body 바탕 · 앱이 함께 읽는 pc.pv.css .proto 1920 판을 지움), 손가락은 제 칸만. z 1 = 조종권 요청 창(3) · 시트 밑 */
 .proto.pv.u1d{position:absolute;inset:0;width:auto;height:auto;background:transparent;z-index:1;pointer-events:none;overflow:hidden}
-.u1d>:not(.vig,.scrim,.u1-says,.u1-topban),.u1d .u1-says button,.u1d .u1-topban>*{pointer-events:auto}
+.u1d>:not(.vig,.scrim,.u1-notices),.u1d .u1-says button,.u1d .u1-topban>*{pointer-events:auto}
+.u1d .u1-notices{display:contents}
 .u1d button{font:inherit;color:inherit;letter-spacing:inherit;border:0;cursor:pointer;background:none;text-align:inherit}
 .u1d button:disabled{cursor:default;opacity:.5}
 .u1d button:focus-visible{outline:2px solid #2fd39a;outline-offset:2px}
@@ -398,9 +399,24 @@
 .fh-head[data-u1] .u1-top .fh-more summary{min-width:28px;width:28px;padding:0}
 /* W88 오른쪽 줄 92 px: 모드 설명 글이 길면(영어) 한 줄 줄임표 · 칸을 넘지 않음 */
 .u1d .u1-col .u1-mode [data-control]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* W174(GATE 38df2ff0 · 위 W88 .u1-topban 기본 값 뒤에 둬야 이김 · 844×390 조종 위 스캔): 화면 가운데 띠가 칩 오른끝(실측 255.7)을 덮던 것 → 위 띠 줄(끊김 띠 data-u1-down 등)과
-   복귀 뒤 정지 접수 확인 못 함 띠를 정지 카드(W66)와 같은 칸(칩 오른끝 ~272 + 8 · 종 왼끝 오른 162 - 6) 가운데에. 844 칸 폭 396 · 932 는 484 */
+/* 칩은 가운데 띠 왼쪽 8px 앞까지, 가운데 띠는 종 왼쪽 6px 앞까지.
+   두 안내 줄은 위의 실제 높이에 맞춰 쌓고, 위가 비면 아래 줄은 기존 top 64를 쓴다. */
 @media (orientation:landscape){
-.u1d .u1-topban{left:280px;right:168px}
-.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"]){left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc(100% - 448px);min-width:0}
+.fh.phone:has(.fh-head[data-u1]){
+  --u1-notice-left:clamp(150px,calc(100vw - 564px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px)),280px);
+  --u1-notice-right:168px;
+}
+.u1d .u1-chip{box-sizing:border-box;max-width:calc(var(--u1-notice-left) - 20px)}
+.u1d .u1-chip .u1-st{flex:none}
+.u1d .u1-notices{display:block;position:absolute;inset:12px 0 auto;pointer-events:none}
+.u1d .u1-topban{position:relative;inset:auto;margin-left:var(--u1-notice-left);margin-right:var(--u1-notice-right);min-height:46px}
+.u1d .u1-says{position:relative;inset:auto;margin:6px 116px 0 164px}
+.u1d .u1-topban [data-u1-down]{box-sizing:border-box;height:auto;min-height:40px;padding-block:5px;white-space:normal;word-break:keep-all}
+.u1d [data-u1-down] [data-reconnect]{flex:none;white-space:nowrap}
+.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"]){
+  left:calc(var(--u1-notice-left) + env(safe-area-inset-left,0px));
+  right:calc(var(--u1-notice-right) + env(safe-area-inset-right,0px));
+  margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;
+  max-width:calc(100% - var(--u1-notice-left) - var(--u1-notice-right) - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));min-width:0
+}
 }

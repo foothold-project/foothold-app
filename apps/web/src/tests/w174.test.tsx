@@ -3,7 +3,7 @@
 //   복귀 뒤 「▲ <로봇> 정지 접수 확인 못 함 · 현장에서 직접 멈추세요」 가 44 px 띠(가운데 · 최대 100% - 560 = 284)에서 두 줄.
 //   → 가로 폰 조종 화면의 위 띠 줄 · 정지 결과 띠를 칩 오른끝(~272) + 8 과 종 왼끝(오른 162) - 6 사이 칸(left 280 · right 168)에 둠(정지 카드 W66 과 같은 칸),
 //     정지 접수 확인 못 함 줄은 한 줄 고정 · 길면 로봇 이름만 말줄임(현장 정지 안내 · 글자 크기 그대로).
-//   jsdom 은 px 를 재지 못함: 칸 규칙 · 클래스 · 문구로 고정하고 실제 px(겹침 0 · 한 줄)는 브라우저 미확인.
+//   jsdom 은 배치 관계와 문구를 확인한다. 실제 좌표는 흐름 시험에서 잰다.
 // 2 PC 시안 머리줄 종(PcBar · .proto .bar details.ap-bell): 끊긴 동안 비활성 「모두 읽음」 · 낱 알림의 커서가 pointer(시안 값 .btn · li>button cursor:pointer 가 .fh button[disabled] 보다 셈)
 //   → 폰처럼 not-allowed.
 // 3 R-17: PC 로봇 화면 카메라 · 라이다 · 깊이 보기 단추에 마우스를 올리면 「… 신호 없음」(깊이는 까닭까지) 말풍선(data-tip) → 그림이 없으면 말풍선 없음(읽기 도구 aria-label 만).
@@ -63,23 +63,24 @@ afterEach(() => {
 });
 
 describe('W174 1 · 가로 폰 조종 화면: 위 띠 · 정지 결과가 왼쪽 로봇 칩을 덮지 않고 한 줄', () => {
-  /** 칸: 칩 오른끝(시안 ~272 · GATE 실측 255.7) + 8 = 280, 종 왼끝 = 오른 118 + 44 = 162 → 오른 168 */
-  const SLOT = ['left:280px', 'right:168px'];
-  it('끊김 띠(data-u1-down)가 사는 위 띠 줄(.u1-topban)은 가로 폰에서 칩과 종 사이 칸', () => {
-    const b = body(landscape(u1Css), '.u1d .u1-topban');
-    for (const x of SLOT) expect(b).toContain(x);
+  it('조종 칩 · 끊김 띠 · 복귀 띠가 같은 너비 기준을 쓰고 이름만 줄인다', () => {
+    const css = landscape(u1Css);
+    expect(body(css, '.u1d .u1-chip')).toContain('max-width:calc(var(--u1-notice-left) - 20px)');
+    expect(body(css, '.u1d .u1-chip .u1-st')).toContain('flex:none');
+    const lane = body(css, '.u1d .u1-topban');
+    expect(lane).toContain('margin-left:var(--u1-notice-left)');
+    expect(lane).toContain('margin-right:var(--u1-notice-right)');
+    const result = body(css, '.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"])');
+    expect(result).toContain('left:calc(var(--u1-notice-left)');
+    expect(result).toContain('right:calc(var(--u1-notice-right)');
+    expect(result).not.toContain('font-size');
   });
-  it('복귀 뒤 정지 접수 확인 못 함 띠(App .fh-band)도 같은 칸 · 글 폭만큼 · 칸 폭(100% - 448)을 넘지 않음', () => {
-    const b = body(landscape(u1Css), '.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"])');
-    for (const x of [...SLOT, 'margin-inline:auto', 'transform:none', 'width:max-content', 'max-width:calc(100% - 448px)', 'box-sizing:border-box']) expect(b).toContain(x);
-    expect(b).not.toContain('font-size');   // 글자 크기는 띠 값(14px) 그대로
-  });
-  it('칸 계산: 844 · 932 모두 칩 오른끝(272) < 280, 칸 오른끝 < 종 왼끝(W - 162) · 칸 폭 844 = 396 · 932 = 484', () => {
-    for (const W of [844, 932]) {
-      expect(272).toBeLessThan(280);
-      expect(W - 168).toBeLessThan(W - 162);
-      expect(W - 448).toBe(W === 844 ? 396 : 484);
-    }
+  it('위 띠와 아래 안내 순서는 같은 영역의 흐름으로 유지된다', async () => {
+    await phone('#/drive/r7');
+    const notices = $('.u1-notices')!;
+    expect(notices.firstElementChild?.hasAttribute('data-u1-top')).toBe(true);
+    expect(notices.lastElementChild?.hasAttribute('data-u1-stack')).toBe(true);
+    expect(body(landscape(u1Css), '.u1d .u1-says')).toContain('position:relative');
   });
   it('정지 접수 확인 못 함 줄: 한 줄 고정 · 로봇 이름만 말줄임(현장 정지 안내 글은 줄이지 않음) · 글자 크기 규칙 없음', () => {
     const line = body(frameCss, '.fh.phone .fh-band>[data-stop-group="unsure"]>span');
