@@ -174,7 +174,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [!!gait && gait !== 'classic' && (!st || st === 'STARTING' || st === 'RUNNING'), 'notclassic', NOT_CLASSIC(mode), false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
-    [st === 'STARTING', 'starting', '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', false],
+    [st === 'STARTING', 'starting', '시작하는 중… 로봇이 곧 지도를 만들기 시작합니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
     [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
@@ -262,7 +262,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
-        {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 기능을 켜는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 기능을 켬') : '')}
+        {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 만들 준비를 하는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 만들기를 시작함') : '')}
         {step('scan', st === 'RUNNING' ? 'now' : saving ? 'done' : '', '지도 스캔', '실시간 지도')}
         {step('glim', saving ? 'now' : '', '지도 다듬기', '저장할 때 서버가 다듬음')}
         {step('save', '', '실측 지도로 저장', '지도 목록에 추가')}
