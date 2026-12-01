@@ -300,7 +300,8 @@ function DepthPic({ src, range, under, held, dim }: { src: string; range: [numbe
 }
 
 /** 새 깊이 그림(W122 · depth_v2 · 시안 #s2): 서버가 이미 색칠한 그림(Spectral_r)을 그대로 · 원래 비율로 칸 안에 다(contain · DepthPic 과 같은 판).
- *  거리 점(D435i)마다 그 자리에 작은 「1.8 m」 · 범례 · 겹쳐 보기 · 「앞 N m」 없음(v2 는 색이 거리 눈금이 아님) */
+ *  거리 점(D435i)마다 그 자리에 작은 「1.8 m」 · 범례 · 겹쳐 보기 · 「앞 N m」 없음(v2 는 색이 거리 눈금이 아님)
+ *  0 m 로 보일 점(0.05 m 아래 · 반올림 0)은 그리지 않음(W178 · 가짜 「0 m」 금지) */
 const DEPTH_V2_ALT = '깊이 그림 · 숫자는 그 자리까지 거리';
 function DepthV2Pic({ src, pts, held, dim }: { src: string; pts: DepthPt[]; held: boolean; dim?: number }) {
   const [wh, setWh] = useState<[number, number]>([4, 3]);
@@ -309,7 +310,7 @@ function DepthV2Pic({ src, pts, held, dim }: { src: string; pts: DepthPt[]; held
     <div className="dv-depth-frame" style={{ opacity: dim }}>
       <div className="dv-depth-area">
         <img src={src} alt={alt} draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setWh([i.naturalWidth, i.naturalHeight]); }} data-sd-depth data-held={held ? '' : undefined} />
-        {pts.map((p, k) => { const at = depthPtAt(p, wh[0], wh[1]); return at && <b key={k} className="dv-depth-pt" style={{ left: `${(at[0] * 100).toFixed(1)}%`, top: `${(at[1] * 100).toFixed(1)}%` }} data-sd-depth-pt>{`${depthM(p.m)} m`}</b>; })}
+        {pts.map((p, k) => { const at = depthM(p.m) !== '0' && depthPtAt(p, wh[0], wh[1]); return at && <b key={k} className="dv-depth-pt" style={{ left: `${(at[0] * 100).toFixed(1)}%`, top: `${(at[1] * 100).toFixed(1)}%` }} data-sd-depth-pt>{`${depthM(p.m)} m`}</b>; })}
       </div>
     </div>
   </div>;
