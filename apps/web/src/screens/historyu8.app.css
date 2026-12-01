@@ -25,7 +25,10 @@
 /* 오른쪽 목록 판: 머리(찾기 · 필터 줄 · 표 머리)는 고정, 줄만 판 안에서 넘김 */
 .u8 .lst{display:flex;flex-direction:column}
 .u8 .lst>.tool,.u8 .lst>.chips,.u8 .lst>.thd{flex:none}
+.u8[data-u8="list"] .lst>.thd{background:var(--line);border-radius:10px 10px 0 0}
 .u8 .u8-rows{flex:1;min-height:0;overflow:hidden;padding-bottom:8px}
+.u8[data-u8="list"] [data-rows] .ev+.ev{position:relative;box-shadow:none}
+.u8[data-u8="list"] [data-rows] .ev+.ev::before{content:"";position:absolute;inset:0 0 auto;height:1px;background:var(--line);pointer-events:none}
 .u8 .srch input{flex:1;min-width:0;background:none;border:0;color:inherit;font:inherit;outline:none}
 .u8 .srch input::placeholder{color:var(--mu2)}
 .u8 .srch button{display:grid;place-items:center;width:34px;height:34px;border-radius:8px}
@@ -107,7 +110,7 @@
 .proto.light.u8 .lvt{background:#F6F7F6}
 .proto.light.u8 .lvt.on{color:#1F2421;background:#FFFFFF;border-color:#C9CFCC}
 .proto.light.u8 .sw{background:#DCE0DE}
-.proto.light.u8 .srch{background:#F6F7F6}
+.proto.light.u8 .srch,.proto.light.u8[data-u8="list"] .lst>.thd{background:#F6F7F6}
 .proto.light.u8 .seg2 button.on,.proto.light.u8 .spd button.on{background:#1F2421;color:#FFFFFF}
 .proto.light.u8 .ev.sel,.proto.light.u8 .sev.sel{background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
 .proto.light.u8 .lv.i,.proto.light.u8 .dt.i{color:#5E6662;background:#F6F7F6;box-shadow:inset 0 0 0 1px #DCE0DE}
