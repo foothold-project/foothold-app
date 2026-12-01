@@ -177,8 +177,9 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         return C.PairingOfferStatus(offer_id=row.id, state=row.state, expires_at=row.expires_at,
             robot_serial=row.robot_serial, pairing_id=row.pairing_id, robot_id=row.robot_id)
 
-    @app.post(prefix + '/pairing/offer', response_model=C.PairingOffered)
-    def offer(request: Request, response: Response, auth: Identity, db: DB):
+    @app.post(prefix + '/pairing/offer', response_model=C.PairingOffered, response_model_exclude_none=True)
+    def offer(request: Request, response: Response, auth: Identity, db: DB,
+              body: C.PairingOfferRequest | None = None):
         """Phone side: a short single-use code for the QR. No secret, no key."""
         user = operator(auth)
         rate(db, request, 'offer', user)
@@ -197,7 +198,10 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
             expires_at=now() + OFFER_TTL, state='WAITING')
         db.add(row)
         response.headers['Cache-Control'] = 'no-store'
-        return C.PairingOffered(offer_id=row.id, code=code, expires_at=row.expires_at)
+        # wifiqr-1202: the SSID is only echoed, never stored. The phone adds its own origin and the
+        # typed password to build the QR, so the Wi-Fi password never reaches this server.
+        setup = None if body is None or body.network is None else C.PairingSetupQr(code=code, ssid=body.network.ssid)
+        return C.PairingOffered(offer_id=row.id, code=code, expires_at=row.expires_at, setup=setup)
 
     @app.post(prefix + '/pairing/offer/claim', response_model=C.PairingOfferClaimed)
     def offer_claim(body: C.PairingOfferClaim, request: Request, response: Response, db: DB):

@@ -3346,6 +3346,10 @@ export interface PairingConfirm {
   owner_user_id?: string | null;
 }
 
+export interface PairingNetwork {
+  ssid: string;
+}
+
 export interface PairingOfferClaim {
   code: string;
   robot_serial: string;
@@ -3355,6 +3359,10 @@ export interface PairingOfferClaimed {
   pairing_id: string;
   expires_at: string;
   poll_secret: string;
+}
+
+export interface PairingOfferRequest {
+  network?: PairingNetwork | null;
 }
 
 export interface PairingOfferSend {
@@ -3378,6 +3386,7 @@ export interface PairingOffered {
   offer_id: string;
   code: string;
   expires_at: string;
+  setup: PairingSetupQr | null;
 }
 
 export interface PairingPaired {
@@ -3394,6 +3403,13 @@ export interface PairingPoll {
 export interface PairingQrWait {
   state: "WAITING";
   left_s: number;
+}
+
+export interface PairingSetupQr {
+  v: 1;
+  scheme: "foothold-setup:";
+  code: string;
+  ssid: string;
 }
 
 export interface PairingStart {

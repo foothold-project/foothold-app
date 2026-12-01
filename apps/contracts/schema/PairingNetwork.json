@@ -1,0 +1,19 @@
+{
+  "$id": "fh-app/1/PairingNetwork",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트.",
+  "properties": {
+    "ssid": {
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Ssid",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ssid"
+  ],
+  "title": "PairingNetwork",
+  "type": "object"
+}

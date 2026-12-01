@@ -4862,10 +4862,37 @@ PAIRING_OFFER_CODE = r'^[A-Za-z0-9_-]{24}$'
 PairingOfferState = Literal['WAITING', 'READ', 'PAIRED', 'EXPIRED', 'FAILED']
 
 
+class PairingNetwork(Contract):
+    """폰이 지금 붙은 현장 Wi-Fi 의 이름만. 비밀번호 칸은 없다 (보내면 400 VALIDATION). SSID 는 1~32 바이트."""
+    ssid: str = Field(min_length=1, max_length=32)
+
+    @model_validator(mode='after')
+    def ssid_bytes(self):
+        if len(self.ssid.encode()) > 32 or any(ord(c) < 32 for c in self.ssid):
+            raise ValueError('ssid must be 1..32 UTF-8 bytes without control characters')
+        return self
+
+
+class PairingOfferRequest(Contract):
+    """POST /pairing/offer 본문 (선택, wifiqr-1202). 본문이 없으면 예전처럼 foothold-offer:<code> QR 만."""
+    network: PairingNetwork | None = None
+
+
+class PairingSetupQr(Contract):
+    """QR 한 장 (Wi-Fi + 서버 등록) 에 실을 서버 몫. 폰이 여기에 자기 서버 origin 과 사용자가 친 비밀번호를 더해
+    scheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 비밀번호는 폰과 Jetson 만
+    지나고 서버를 지나지 않는다. code 는 5 분짜리 1 회용."""
+    v: Literal[1] = 1
+    scheme: Literal['foothold-setup:'] = 'foothold-setup:'
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+    ssid: str = Field(min_length=1, max_length=32)
+
+
 class PairingOffered(Contract):
     offer_id: UUID
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     expires_at: UTCDateTime
+    setup: PairingSetupQr | None = None
 
 
 class PairingOfferStatus(Contract):
@@ -5051,6 +5078,7 @@ REQUEST_MODELS.add(PhoneStateUpload)
 REQUEST_MODELS.update({PairingStart, PairingClaim, PairingConfirm, PairingPoll, FieldApprovalRequest})
 TOP['PairingPollResult'] = PairingWaiting | PairingPaired
 REQUEST_MODELS.add(PairingOfferClaim)
+REQUEST_MODELS.update({PairingOfferRequest, PairingNetwork})
 TOP['PairingOfferState'] = PairingOfferState
 
 REQUEST_MODELS.update({TerrainSpec, TerrainPose, TerrainBox, TerrainStairs, TerrainRamp, TerrainGap, TerrainWrite})

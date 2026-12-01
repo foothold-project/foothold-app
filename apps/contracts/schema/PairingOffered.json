@@ -1,4 +1,43 @@
 {
+  "$defs": {
+    "PairingSetupQr": {
+      "additionalProperties": false,
+      "description": "QR 한 장 (Wi-Fi + 서버 등록) 에 실을 서버 몫. 폰이 여기에 자기 서버 origin 과 사용자가 친 비밀번호를 더해\nscheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 비밀번호는 폰과 Jetson 만\n지나고 서버를 지나지 않는다. code 는 5 분짜리 1 회용.",
+      "properties": {
+        "code": {
+          "pattern": "^[A-Za-z0-9_-]{24}$",
+          "title": "Code",
+          "type": "string"
+        },
+        "scheme": {
+          "const": "foothold-setup:",
+          "default": "foothold-setup:",
+          "title": "Scheme",
+          "type": "string"
+        },
+        "ssid": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Ssid",
+          "type": "string"
+        },
+        "v": {
+          "const": 1,
+          "default": 1,
+          "title": "V",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "v",
+        "scheme",
+        "code",
+        "ssid"
+      ],
+      "title": "PairingSetupQr",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/PairingOffered",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -17,12 +56,24 @@
       "format": "uuid",
       "title": "Offer Id",
       "type": "string"
+    },
+    "setup": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingSetupQr"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [
     "offer_id",
     "code",
-    "expires_at"
+    "expires_at",
+    "setup"
   ],
   "title": "PairingOffered",
   "type": "object"
