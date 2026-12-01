@@ -408,9 +408,9 @@ describe('W141 스캔 고르기 칸 다듬기', () => {
 describe('W152 PC 스캔 화면 · 지도 탭 (mai 08:30)', () => {
   const LOST = () => say({ status: 'UNKNOWN', error_code: 'LINK_LOST', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
   const chipTl = () => [...box.querySelectorAll('[data-scan-view] .tl')].map((x) => x.textContent ?? '');
-  it('(a1) 로봇 연결 끊김 = 섬 「연결이 끊겨 …」 한 곳 · 칩 「연결 끊김」 없음', async () => {
+  it('(a1) 로봇 연결 끊김 = 섬 「로봇 연결 끊김 · …」 한 곳 · 칩 「연결 끊김」 없음', async () => {
     await openWith(LOST());
-    expect(isle()).toBe('연결이 끊겨 지도 기록은 로봇에서 계속합니다');
+    expect(isle()).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');   // W154: 어느 연결인지 밝힘
     expect(chipTl()).not.toContain('연결 끊김');
     expect($('[data-scan-dot]')).toBeNull();
   });
@@ -460,5 +460,66 @@ describe('W152 PC 스캔 화면 · 지도 탭 (mai 08:30)', () => {
     expect($('[data-link-band]')).toBeNull();
     expect(box.textContent).toContain('장소 목록을 받지 못했습니다');
     expect(box.querySelector('[data-retry]')).toBeTruthy();
+  });
+});
+
+// W154 (run9 「같은 뜻 알림」 1 · 2 · 「미확인」 밝음 사진): 섬이 로봇 연결을 말하는 동안 머리 로봇 칩에 같은 뜻 글 없음 · 섬 글은 어느 연결인지 밝힘 · 끊김 중에도 테마 바로 적용
+describe('W154 PC 스캔 화면 같은 뜻 알림 · 끊김 중 밝음', () => {
+  const LOST = () => say({ status: 'UNKNOWN', error_code: 'LINK_LOST', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
+  const OFF = [R('r-a', 'Go2-A', { connection: 'OFFLINE' } as Partial<RobotSummary>)];
+  const chipSmall = () => $('[data-chip="robot"] small')?.textContent ?? '';
+  const offline = async () => { act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE', status: null } as never))); await flush(); };
+  it('1. 세션 열림 + 로봇 연결 안 됨 = 섬 「로봇 연결 끊김 · 지도 기록은 로봇에서 계속」 · 머리 칩 「연결 안 됨」 없음', async () => {
+    await openWith(LOST(), [R('r-b', 'Go2-B', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);   // run9: 상태를 한 번도 못 받은 로봇(가짜 실기 G1)
+    expect(isle()).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');
+    expect(appLost('Go2-B')).toBe(0);
+    expect($('[data-chip="robot"]')!.textContent).toContain('Go2-B');
+    expect(chipSmall()).not.toContain('연결 안 됨');
+  });
+  it('1. 끝난 세션(FAILED · LINK_LOST) = 「로봇 연결 끊김」 (지도 기록 꼬리 없음)', async () => {
+    const { failText } = await import('../screens/mapmake');
+    expect(failText(say({ status: 'FAILED', error_code: 'LINK_LOST' }))).toBe('로봇 연결 끊김');
+    expect(failText(LOST())).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');
+  });
+  it('1. 서버 끊김 섬은 그대로(앱 섬 하나 · 스캔 섬 없음)', async () => {
+    await openWith(LOST(), OFF); await offline();
+    act(() => FakeWS.last.drop(1006)); await flush();
+    expect(isle()).toBeNull();
+    expect($('[data-link-band]')).toBeTruthy();
+  });
+  it('2. 취소 뒤(상태를 한 번도 못 받은 로봇) = 섬 「로봇 연결 안 됨」 · 고르기 칸 회색 줄 그대로 · 머리 칩 「연결 안 됨」 없음', async () => {
+    await openWith(STUCK(), [R('r-b', 'Go2-B', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
+    routes['POST /robots/r-b/slam/cancel'] = () => { now = CANCELLED(); return { status: 202, body: now }; };
+    await discard();
+    expect(isle()).toBe('취소함');
+    await act(() => new Promise((r) => setTimeout(r, 6100))); await flush();
+    expect(isle()).toBe('로봇 연결 안 됨');
+    expect(appLost('Go2-B')).toBe(0);
+    expect(rows().length).toBe(1);
+    expect($('[data-chip="robot"]')!.textContent).toContain('Go2-B');
+    expect(chipSmall()).not.toContain('연결 안 됨');
+  }, 15000);
+  it('2. 상태를 받은 뒤 끊긴 로봇 = 앱 끊김 경고 한 줄 · 머리 칩 「연결 안 됨」 없음', async () => {
+    await openWith(STUCK(), OFF); await offline();
+    await discard();
+    await act(() => new Promise((r) => setTimeout(r, 6100))); await flush();
+    expect(isle()).toBeNull();
+    expect(appLost('Go2-A')).toBe(1);
+    expect(chipSmall()).not.toContain('연결 안 됨');
+  }, 15000);
+  it('2. 섬이 없을 때(연결된 로봇) 머리 칩 글은 그대로', async () => {
+    await openWith(STUCK());
+    expect(chipSmall()).toBe('스캔 로봇');
+  });
+  it('3. 서버 끊김 중 밝음으로 바꿈 = 다른 다시 그리기 없이 바로 밝은 판', async () => {
+    const { setThemePref } = await import('../theme');
+    await openWith(LOST(), OFF); await offline();
+    act(() => FakeWS.last.drop(1006)); await flush();
+    expect($('[data-u7="u7_6_scan"]')!.classList.contains('light')).toBe(false);
+    act(() => setThemePref('light')); await act(async () => { await Promise.resolve(); });
+    try {
+      expect(document.documentElement.dataset.theme).toBe('light');
+      expect($('[data-u7="u7_6_scan"]')!.classList.contains('light')).toBe(true);
+    } finally { act(() => setThemePref('dark')); }
   });
 });

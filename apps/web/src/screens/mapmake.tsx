@@ -23,7 +23,8 @@ const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN'])
 export const SLOW_START_S = 20;
 const OFF = '로봇이 연결되어 있지 않습니다.';
 export const STALE_TEXT = '다른 사람이 이 층 지도를 바꿨습니다. 취소하고 다시 시작하세요.';
-const LINK_LOST = '연결이 끊겨 지도 기록은 로봇에서 계속합니다';
+/** 로봇 연결 끊김(LINK_LOST): 어느 연결인지 밝힘 · 세션이 열려 있을 때만 「지도 기록은 로봇에서 계속」 꼬리(W154 · run9 같은 뜻 알림 1) */
+export const ROBOT_CUT = '로봇 연결 끊김', LINK_LOST = '로봇 연결 끊김 · 지도 기록은 로봇에서 계속';
 export const MADE = '로봇으로 만든 지도와 시뮬 지형을 만들었습니다.';
 export const SLOW_TEXT = '로봇 프로그램이 새 지도 기능을 아직 지원하지 않을 수 있습니다(로봇 프로그램 업데이트 필요).';
 export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확인 안 됨. 시뮬 지형은 만들지 않았고, 이 지도는 승인을 기다립니다.';
@@ -77,7 +78,7 @@ function devLine(r: string) {
   const name = DEV_WORD.find(([re]) => re.test(r))![1];
   return `${name} ${/응답|time\s*-?out|시간\s*초과/i.test(r) ? '응답 없음' : '문제'} · 다시 시도`;
 }
-export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? LINK_LOST : plainReason(p.reason ?? '') || '지도를 저장하지 못했습니다.'));
+export const failText = (p: MappingProgress) => ((p.error_code && SCAN_CODE_LINE[p.error_code]) || (p.error_code === 'STALE' ? STALE_TEXT : p.error_code === 'LINK_LOST' ? (p.status === 'FAILED' ? ROBOT_CUT : LINK_LOST) : plainReason(p.reason ?? '') || '지도를 저장하지 못했습니다.'));
 /** 서버 거절 코드 → 쉬운 글(A1 · MAPPING.md 끝 절). 없는 코드는 서버 글 그대로 */
 export const MAKE_FAIL: Record<string, string> = {
   RUN_ACTIVE: '임무 중인 로봇은 스캔할 수 없습니다',
