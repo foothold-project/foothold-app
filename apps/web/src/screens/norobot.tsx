@@ -8,24 +8,25 @@ import '../proto/ui.pv.css';
 import '../proto/light.pv.css';
 import './u13.css';
 import './u13.app.css';
+import { loginArtUrl } from '../emptyart';
 import type { Role } from '../fake';
 
 export const NO_ROBOT_WHY = '폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 연결됩니다. 처음 한 번만 합니다.';
 export const noRobotTitle = (role: Role) => (role === 'ORG_ADMIN' ? '등록된 로봇이 없습니다' : '담당 로봇이 없습니다');
 
-export function NoRobot({ role, light, add, borrow, logout }: { role: Role; light: boolean; add: () => void; sim?: () => void; borrow?: { n: number; open: () => void }; logout?: () => void }) {
+export function NoRobot({ role, light, add, borrow, logout, demoMap }: { role: Role; light: boolean; add?: () => void; demoMap?: () => void; sim?: () => void; borrow?: { n: number; open: () => void }; logout?: () => void }) {
   return <div className={`proto pv u13 u134${light ? ' light' : ''}`} aria-label="로봇 없음" data-u13="no-robot">
-    <div className="bg" />
+    <div className="bg" style={demoMap ? { backgroundImage: 'url(' + loginArtUrl('phone', light ? 'light' : 'dark') + ')' } : undefined} />
     {logout && <details className="u134-more" data-u134-more>
       <summary aria-label="더 보기"><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }} aria-hidden="true"><circle cx="5" cy="12" r="1.2" fill="currentColor" /><circle cx="12" cy="12" r="1.2" fill="currentColor" /><circle cx="19" cy="12" r="1.2" fill="currentColor" /></svg></summary>
-      <div className="u134-menu"><button type="button" onClick={logout} data-u134-logout>로그아웃</button></div></details>}
+      <div className="u134-menu">{demoMap && <button type="button" onClick={demoMap}>지도</button>}<button type="button" onClick={logout} data-u134-logout>로그아웃</button></div></details>}
     <div className="g" style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '360px', padding: '22px', borderRadius: '22px', textAlign: 'center' }}>
       <div style={{ width: '56px', height: '56px', margin: '0 auto', borderRadius: '18px', background: 'var(--pr)', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 8px 18px rgba(14,127,99,.35)' }}>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '28px', height: '28px' }} aria-hidden="true"><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></svg></div>
       <h2 style={{ fontSize: '18px', fontWeight: 800, marginTop: '12px' }}>{noRobotTitle(role)}</h2>
-      <div className="u134-why" style={{ fontSize: '12.5px', fontWeight: 600, color: '#5e6662', marginTop: '6px', lineHeight: 1.5 }}>{NO_ROBOT_WHY}</div>
-      <button type="button" className="prim" style={{ marginTop: '14px' }} id="go-add" onClick={add} data-robot-connect>
-        <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 연결</button>
+      <div className="u134-why" style={{ fontSize: '12.5px', fontWeight: 600, color: '#5e6662', marginTop: '6px', lineHeight: 1.5 }}>{demoMap ? '공개 데모에서 로봇 연결과 조종은 제공하지 않습니다.' : NO_ROBOT_WHY}</div>
+      {add && <button type="button" className="prim" style={{ marginTop: '14px' }} id="go-add" onClick={add} data-robot-connect>
+        <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true"><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 연결</button>}
       {borrow && <button type="button" className="link u134-borrow" onClick={borrow.open} data-borrow-open>조종권을 요청할 수 있는 로봇 <b>{borrow.n}</b></button>}
     </div>
   </div>;

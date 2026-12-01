@@ -4,11 +4,11 @@
 export const EN_ACTION: Record<string, string> = {
  일시정지: 'Pause' };
 export const EN: Record<string, string> = {
-  '공개 데모 메뉴': 'Public demo navigation', '공개 데모': 'Public demo',
+  '공개 데모에서 로봇 연결과 조종은 제공하지 않습니다.': 'Robot connection and control are unavailable in the public demo.',
+  '지금 볼 수 있는 합성 지도가 없습니다.': 'There are no synthetic maps to view right now.',
+  '공개 시뮬 지형을 읽기 전용으로 볼 수 있습니다.': 'View the public simulation terrain in read-only mode.',
+  '이 층의 미리 보기가 없습니다': 'No preview is available for this floor', '공개 데모': 'Public demo',
   '데모 계정으로 로그인하세요': 'Sign in with your demo account',
-  '합성 지도와 관제 화면을 둘러보세요.': 'Explore the sample maps and dashboard.',
-  '공개 시뮬 지형으로 만든 데모 장소입니다.': 'These demo sites use public simulation terrain.',
-  '연결된 로봇이 없습니다': 'No robots connected',
   '「폰으로 보내기」 를 누르고, 폰에 뜬 QR 을 로봇 얼굴 카메라 앞 30 cm 에 대세요.': 'Press Send to phone, then hold the QR on your phone 30 cm in front of the robot face camera.',
   // W101 로봇 추가 > 실기 (PC 등록 QR · 폰으로 보내기 · 연결 점검 · 등록 정보) · 시뮬 환경 · 폰이 받은 QR. 남은 시간 · 「이름 (지금 담당)」 은 EN_RULES
   '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.': 'The registration QR does not match or has expired. Try again with a new QR.',

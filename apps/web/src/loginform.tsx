@@ -19,14 +19,14 @@ const KEY = <svg className="ic" width="16" height="16" viewBox="0 0 24 24" fill=
   <circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M17 6l3 3M15 8l2 2" /></svg>;
 
 /** 로그인 아래 줄(u10_1 배치): 왼쪽 「비밀번호 바꾸기」 링크(누르면 u10_2 창) · 오른쪽 계정 요청 한 줄 */
-export function LoginFoot({ done }: { done?: () => void }) {
+export function LoginFoot({ done, readOnlyDemo = false }: { done?: () => void; readOnlyDemo?: boolean }) {
   const [open, setOpen] = useState(false), link = useRef<HTMLButtonElement>(null);
   return <>
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-      <button ref={link} type="button" className="btn" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}
+      <button ref={link} type="button" className="btn" data-pw-link disabled={readOnlyDemo} aria-haspopup={readOnlyDemo ? undefined : "dialog"} aria-expanded={open} onClick={() => setOpen(true)}
         style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 40, padding: '0 4px', border: 0, background: 'transparent', color: 'var(--accent)', fontWeight: 600 }}>
         {KEY}비밀번호 바꾸기</button>
-      <span className="lbl" data-account-ask>{ACCOUNT_ASK}</span>
+      <span className="lbl" data-account-ask>{readOnlyDemo ? '데모 계정으로 로그인하세요' : ACCOUNT_ASK}</span>
     </div>
     {open && createPortal(<PwChange close={() => setOpen(false)} done={() => { setOpen(false); done?.(); }} />, link.current?.closest('.fh.lg') ?? document.body)}
   </>;

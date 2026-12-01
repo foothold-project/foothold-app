@@ -119,7 +119,7 @@ export function Root() {
 
   if (st.at === 'wait') return <Wait />;
   if (st.at === 'login') return <Login note={st.note} failed={failed} enter={enter} />;
-  if (publicDemo) return <AppGuard><Suspense fallback={<Wait />}><PublicDemo cancel={st.cancel} logout={logout} note={st.note} /></Suspense></AppGuard>;
+  if (publicDemo) return <AppGuard><Suspense fallback={<Wait />}><PublicDemo user={st.user} cancel={st.cancel} logout={logout} note={st.note} /></Suspense></AppGuard>;
   // 내 이름이 바뀌면(설정 탭) 머리줄·이름 찾기도 새 값으로 — 같은 사용자라 App 은 그대로
   const setMe = (u: ApiUser) => setSt((s) => { if (s.at !== 'app' || s.user.id !== u.id) return s; const user = toUser(u); setServerData(user, s.robots); return { ...s, user }; });
   // 로봇을 등록·바꿈·지움, 구독 회수 → 바로 목록 다시 받기(실패하면 이전 목록 그대로, 401 은 로그인 화면)
@@ -148,10 +148,10 @@ function Login({ note, failed, enter }: { note?: string; failed?: boolean; enter
     <form className="lg-card" onSubmit={submit} noValidate>
       <div className="lg-logo"><BrandLogo kind="primary" h={44} lit /></div>
       <h2>로그인</h2>
-      <p className="lg-sub">{publicDemo ? '데모 계정으로 로그인하세요' : '총괄 · 운영자 계정'}</p>
+      <p className="lg-sub">총괄 · 운영자 계정</p>
       <div className="lg-fields">{changed && !msg && <p className="lg-ok" role="status" data-pw-changed><svg className="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="m9 12 2 2 4-4" /></svg>{PW_DONE}</p>}
         <LoginFields msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} /></div>
-      {!publicDemo && <LoginFoot done={() => { setMsg(undefined); setBad(null); setChanged(true); }} />}
+      <LoginFoot readOnlyDemo={publicDemo} done={() => { setMsg(undefined); setBad(null); setChanged(true); }} />
     </form>
   </LgStage>;
 }

@@ -31,9 +31,9 @@ describe('appcss', () => {
     expect(selectors.every((selector) => selector.startsWith('.public-demo'))).toBe(true);
   });
   it('공개 데모 안내는 화면 번역 사전을 사용한다', () => {
-    expect(en('공개 데모')).toBe('Public demo');
+    expect(en('공개 데모에서 로봇 연결과 조종은 제공하지 않습니다.')).toBe('Robot connection and control are unavailable in the public demo.');
     expect(en('데모 계정으로 로그인하세요')).toBe('Sign in with your demo account');
-    expect(en('공개 시뮬 지형으로 만든 데모 장소입니다.')).toBe('These demo sites use public simulation terrain.');
+    expect(en('공개 시뮬 지형을 읽기 전용으로 볼 수 있습니다.')).toBe('View the public simulation terrain in read-only mode.');
   });
   it('App.tsx 가 appcss 를 맨 먼저 가져온다(css 차례가 그 줄 차례)', () => {
     expect(src['../App.tsx'].match(/^import .*$/m)?.[0]).toMatch(/^import '\.\/appcss';/);

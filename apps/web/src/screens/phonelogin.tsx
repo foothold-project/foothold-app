@@ -40,10 +40,10 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done, re
           aria-invalid={bad === 'password' || bad === 'both' || undefined} {...on('password')} /></div>
       </div>
       <button type="submit" className="prim" style={{ marginTop: '14px' }} id="go-login" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
-      {readOnlyDemo ? <p className="msg u13-note">데모 계정으로 로그인하세요</p> : <div className="row" style={{ justifyContent: 'space-between', marginTop: '12px' }}>
-        <button ref={link} type="button" className="link" id="go-pw" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>
+      <div className="row" style={{ justifyContent: 'space-between', marginTop: '12px' }}>
+        <button ref={link} type="button" className="link" id="go-pw" data-pw-link disabled={readOnlyDemo} aria-haspopup={readOnlyDemo ? undefined : "dialog"} aria-expanded={open} onClick={() => setOpen(true)}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true">{KEY}</svg>비밀번호 바꾸기</button>
-        <span style={{ fontSize: '11px', fontWeight: 600, color: '#5e6662' }} data-account-ask>{ACCOUNT_ASK_PHONE}</span></div>}
+        <span style={{ fontSize: '11px', fontWeight: 600, color: '#5e6662' }} data-account-ask>{readOnlyDemo ? '데모 계정으로 로그인하세요' : ACCOUNT_ASK_PHONE}</span></div>
     </form>
     {changed && !msg && <p className="msg ok" role="status" data-pw-changed style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: '10px', zIndex: 3, whiteSpace: 'nowrap' }}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }} aria-hidden="true">{OK}</svg>{PW_DONE_PHONE}</p>}
