@@ -41,7 +41,10 @@ def test_action_owner_relay_result_and_individual_audit(trial, seeded):
         assert len(events) == 2
         assert {e.data['action'] for e in events} == {'Hello', 'Sit'}
         assert all(e.user_id is not None for e in events)
-        assert all(e.data['action'] in e.message and '실제 동작 완료 확인 아님' in e.message for e in events)
+        # 한국어 글은 운영자 말 (ad558097): Hello → 인사 · Sit → 앉기. 값 (data.action) 은 코드 그대로.
+        korean = {'Hello': '동작 시험 인사를 요청했습니다', 'Sit': '동작 시험 앉기를 요청했습니다'}
+        assert all(korean[e.data['action']] in e.message and e.data['action'] not in e.message
+                   and '실제 동작 완료 확인 아님' in e.message for e in events)
     engine.dispose()
 
 
