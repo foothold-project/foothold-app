@@ -185,3 +185,25 @@ def test_arrival_yaw_timeout_fails_and_stops(r):
     assert r.runs.snapshot()['progress']['done'] == 0
     assert local.log[-1][3] == {'result': 'ABORTED', 'detail': 'YAW_TIMEOUT'}
     assert r.hub.session.core.out == Z
+
+
+def test_arrival_yaw_leaves_position_margin_for_turn_drift(r):
+    sim, local = rig(r, [(1., 1.)], start_pose=(.79, 1., 0.))
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    original_step = sim.step
+    drifted = False
+
+    def step():
+        nonlocal drifted
+        vx, _, wz = r.hub.session.core.out
+        if not drifted and abs(vx) < .01 and abs(wz) > .05:
+            sim.y -= .16
+            drifted = True
+        original_step()
+
+    sim.step = step
+    start(r)
+    assert advance(r, sim, local, 16, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    assert drifted and sim.x > .82
+    assert math.hypot(sim.x - 1., sim.y - 1.) <= .25
+    assert abs(math.remainder(math.pi / 2 - sim.yaw, math.tau)) <= .15

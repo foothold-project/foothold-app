@@ -156,7 +156,7 @@ class Follower:
             self.arrival_spin = 0
         return (0., 0., max(-self.wmax, min(self.wmax, self.k * error)))
 
-    def command(self, pose, path):
+    def command(self, pose, path, *, reach_m=None):
         x, y, yaw = pose
         if self.anchor is None:
             self.anchor = (x, y)
@@ -164,7 +164,8 @@ class Follower:
             self.anchor = path.pop(0)
         tx, ty = path[0]
         distance = math.hypot(tx - x, ty - y)
-        if len(path) == 1 and distance <= self.reach:
+        reach_m = self.reach if reach_m is None else reach_m
+        if len(path) == 1 and distance <= reach_m:
             return None
         # Aim along the active segment near the robot. A distant endpoint
         # produces too little heading correction when the gait drifts sideways.
@@ -198,6 +199,7 @@ class LocalNav:
         self.pose_max_age_s = pose_max_age_s
         self.yaw_tolerance_rad, self.yaw_timeout_s = yaw_tolerance_rad, yaw_timeout_s
         self.target_yaw = self.yaw_deadline = None
+        self.yaw_aligning = False
         self.active = self.path = self.planning = None
         self.log = []  # (event, run_id, goal_id, detail) for validation tools
         from concurrent.futures import ThreadPoolExecutor
@@ -225,6 +227,7 @@ class LocalNav:
             self.active, self.path, self.planning = binding, None, None
             self.follower.reset()
             self.target_yaw, self.yaw_deadline = point.get('yaw'), None
+            self.yaw_aligning = False
             if pose is None:
                 self._finish(binding, 'ABORTED', 'NO_POSE')
                 return
@@ -261,11 +264,21 @@ class LocalNav:
         if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
             self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
             return
-        velocity = self.follower.command(pose[1:4], self.path)
-        if velocity is None and self.target_yaw is not None:
-            velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
-            if velocity is not None and self.yaw_deadline is None:
-                self.yaw_deadline = self.now() + self.yaw_timeout_s
+        reach_m = self.follower.reach
+        if self.target_yaw is None:
+            velocity = self.follower.command(pose[1:4], self.path)
+        else:
+            gx, gy = self.path[-1]
+            if math.hypot(pose[1] - gx, pose[2] - gy) > reach_m:
+                self.yaw_aligning = False
+            # Leave room for the gait's small translation while it turns.
+            # If it steps outside the arrival radius, approach the center again.
+            velocity = None if self.yaw_aligning else self.follower.command(pose[1:4], self.path, reach_m=.6 * reach_m)
+            if velocity is None:
+                self.yaw_aligning = True
+                velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
+                if velocity is not None and self.yaw_deadline is None:
+                    self.yaw_deadline = self.now() + self.yaw_timeout_s
         if self.velocity_filter is not None:
             velocity = self.velocity_filter(self.active, velocity)
         if velocity is None:
