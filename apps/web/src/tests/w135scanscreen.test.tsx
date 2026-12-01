@@ -523,3 +523,21 @@ describe('W154 PC 스캔 화면 같은 뜻 알림 · 끊김 중 밝음', () => {
     } finally { act(() => setThemePref('dark')); }
   });
 });
+
+// W154 둘째 (조정 09:06): 상태를 받은 로봇이 스캔 중 끊김 = 앱 경고 「K 연결이 끊겼습니다」 한 곳 · 스캔 섬은 쉼 · 「지도 기록은 로봇에서 계속」 은 왼쪽 칸 안내 줄에만 · 경고가 풀리면 섬으로
+describe('W154 둘째 · 앱 끊김 경고와 스캔 섬 한 곳', () => {
+  const LOST = () => say({ status: 'UNKNOWN', error_code: 'LINK_LOST', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
+  it('앱 경고가 떠 있는 동안 스캔 섬 없음 · 안내 줄 「지도 기록은 로봇에서 계속」 · 경고가 풀리면 섬', async () => {
+    await openWith(LOST());
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
+    expect(appLost('Go2-A')).toBe(1);
+    expect(isle()).toBeNull();
+    expect(notesText()).toBe('지도 기록은 로봇에서 계속');
+    expect(box.textContent!.split('지도 기록은 로봇에서 계속').length - 1).toBe(1);
+    expect($('[data-chip="robot"] small')!.textContent).not.toContain('연결 안 됨');
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE' } as never))); await flush();
+    expect(appLost('Go2-A')).toBe(0);
+    expect(isle()).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');
+    expect(notesText()).not.toContain('지도 기록은 로봇에서 계속');
+  });
+});

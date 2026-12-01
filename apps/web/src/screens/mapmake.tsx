@@ -24,7 +24,7 @@ export const SLOW_START_S = 20;
 const OFF = '로봇이 연결되어 있지 않습니다.';
 export const STALE_TEXT = '다른 사람이 이 층 지도를 바꿨습니다. 취소하고 다시 시작하세요.';
 /** 로봇 연결 끊김(LINK_LOST): 어느 연결인지 밝힘 · 세션이 열려 있을 때만 「지도 기록은 로봇에서 계속」 꼬리(W154 · run9 같은 뜻 알림 1) */
-export const ROBOT_CUT = '로봇 연결 끊김', LINK_LOST = '로봇 연결 끊김 · 지도 기록은 로봇에서 계속';
+export const ROBOT_CUT = '로봇 연결 끊김', LINK_LOST = '로봇 연결 끊김 · 지도 기록은 로봇에서 계속', KEEPS_REC = '지도 기록은 로봇에서 계속';
 export const MADE = '로봇으로 만든 지도와 시뮬 지형을 만들었습니다.';
 export const SLOW_TEXT = '로봇 프로그램이 새 지도 기능을 아직 지원하지 않을 수 있습니다(로봇 프로그램 업데이트 필요).';
 export const RECEIVED_TEXT = '받은 범위만 보관했습니다 · 저장 확인 안 됨. 시뮬 지형은 만들지 않았고, 이 지도는 승인을 기다립니다.';
