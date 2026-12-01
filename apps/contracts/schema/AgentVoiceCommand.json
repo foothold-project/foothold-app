@@ -17,7 +17,11 @@
         "return",
         "sit",
         "stand",
-        "lie_down"
+        "lie_down",
+        "Stretch",
+        "Hello",
+        "Heart",
+        "Greet"
       ],
       "title": "Command",
       "type": "string"

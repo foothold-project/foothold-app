@@ -25,6 +25,7 @@
 - `lease_id` 가 지금 화면이 쥔 lease 와 다르면 버린다.
 - drive: 지금 키보드 · 막대와 같은 cmd 흐름에 axes 를 duration_s 동안 넣고 0 으로 돌린다. STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
 - posture: ScreenPosture (stand_down = 앉아 · 엎드려, stand_up = 일어나). run_op: ScreenRunControl (resume · return).
+- action: 생성된 TS 계약의 `VOICE_ACTIONS`와 `VoiceAction`을 쓴다. `result.action`이 있으면 같은 이름의 동작 단추 경로로 보낸다.
 - 실행 여부와 거절 까닭 (잠김 · 자세 중 · 관문) 은 지금 화면 단추가 보이는 그대로 보인다. 서버 구동 관문 · 현장 승인 · 잠김은 화면 길에서 그대로 걸린다.
 - 로봇 쪽 사건 VOICE_COMMAND (outcome `sent`) 는 「보냈다」 뜻이다. 화면이 실행한 결과는 화면 조종 기록에 남는다.
 

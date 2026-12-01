@@ -2,6 +2,7 @@
 // 타입일 뿐 런타임 검증이 아니다. 의미 정의: docs/spec/05-API-SPEC.md
 
 export const CONTRACT_VERSION = "fh-api/1";
+export const VOICE_ACTIONS = ["Stretch", "Hello", "Heart", "Greet"] as const;
 
 export interface Action {
   key: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG";
@@ -374,7 +375,7 @@ export interface AgentUnlock {
 }
 
 export interface AgentVoiceCommand {
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";
   transcript: string;
 }
 
@@ -5151,11 +5152,12 @@ export interface VoiceDrive {
 
 export interface VoiceResult {
   transcript: string;
-  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr" | null;
+  command: "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr" | null;
   stop_delivered: boolean | null;
   drive: VoiceDrive | null;
   run_op: "resume" | "return" | null;
   posture: "stand_up" | "stand_down" | null;
+  action?: "Stretch" | "Hello" | "Heart" | "Greet" | null;
 }
 
 export interface VoiceWake {
@@ -5249,9 +5251,10 @@ export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd 
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
 export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment;
-export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr";
+export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet" | "stop" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
-export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";
+export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down" | "Stretch" | "Hello" | "Heart" | "Greet";
+export type VoiceAction = "Stretch" | "Hello" | "Heart" | "Greet";
 export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;
 export type MediaChannel = "rgb" | "external" | "lidar" | "depth";
@@ -5262,7 +5265,7 @@ export type GaitRejectCode = "GAIT_MOVING" | "GAIT_NOT_STANDING" | "GAIT_NOT_REA
 export type ScheduleKind = "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";
 export type AvailabilityState = "FREE" | "BUSY" | "CHARGING" | "OFFLINE" | "MAINTENANCE";
 export type EstimateSource = "MEASURED" | "TABLE_UNMEASURED";
-export type LowlevelAction = "Sit" | "RiseSit" | "StandDown" | "Stretch" | "Hello" | "Heart" | "Damp" | "Greet";
+export type LowlevelAction = "Sit" | "RiseSit" | "StandDown" | "Stretch" | "Hello" | "Heart" | "Greet" | "Damp";
 export type ControlMode = "FACTORY" | "LOWLEVEL";
 export type FactoryUnsupportedAction = "Greet";
 export type LowlevelQuery = "CheckMode" | "AutoRecoveryGet";

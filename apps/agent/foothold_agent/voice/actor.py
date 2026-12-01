@@ -3,6 +3,7 @@
 - 정지: 언제나 (Hub.stop, cause user_stop · 폰 STOP 과 같음).
 - 움직임: 조종권이 비었을 때만 잠깐 쥐고 (lease.take → 0 → cmd 20 Hz → 0 → lease.release, 넘김이라 잠김 없음).
   누가 쥐고 있거나 · 예약 중이거나 · 임무가 돌거나 · 정지 잠김이면 움직이지 않고 까닭만 돌려준다.
+- 단추 동작: 서버가 조종권을 쥔 화면에 전달한다. 화면에서 기존 동작 단추 경로를 쓴다.
 - 앉아 · 일어나 · 재개 · 복귀는 이 길에서 하지 않는다 (앱에서). 결과는 사건 VOICE_COMMAND 로 남는다.
 Hub 는 한 이벤트 루프에서만 만진다: execute 는 그 루프에서 돈다 (runner 가 run_coroutine_threadsafe).
 """
@@ -10,8 +11,10 @@ import asyncio
 import json
 from uuid import NAMESPACE_URL, uuid5
 
+from foothold_agent.go2_direct.actions import LOWLEVEL
 from foothold_agent.phone.hub import Peer, PhoneError
 from foothold_agent.safety.core import Z
+from .relay import RelayError
 
 TICK_S = 0.05
 VOICE_USER = 'robot-voice'
@@ -21,7 +24,8 @@ COMMAND_KO = {'forward': '전진', 'back': '후진', 'left': '왼쪽 옆걸음',
 # 화면 규칙 「무엇 · 까닭」 (app-design): 한 일 · 들은 말 / 못 알아들음 · 들은 말 / 명령 거절 · 까닭. 화살표 · 「했습니다」 없음.
 REFUSED_KO = {'held': '다른 사람이 조종 중', 'run_active': '임무 중', 'latched': '정지 잠김, 앱에서 정지 풀기',
               'unsupported': '앱에서 해 주세요', 'stale': '받아쓰는 동안 정지 · 조종권이 바뀌어 버림, 다시 말해 주세요',
-              'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류'}
+              'server_error': '서버에 닿지 못함', 'refused': '받아들이지 않음', 'error': '오류',
+              'no_lease': '조종 중인 화면 없음'}
 QR_WAIT_KO = '음성으로 QR 등록 대기 켬 · QR 은 앱 로봇 추가 화면에서 읽기'  # app-design 12/01: 기능 설명 없이 갈 곳만
 
 
@@ -33,6 +37,8 @@ def voice_reason(outcome, command, transcript):
         return f'음성으로 {said}함{heard}'
     if outcome == 'unknown':
         return f'음성 못 알아들음{heard}'
+    if outcome == 'sent':
+        return f'음성 명령을 조종 중인 화면에 보냄{heard}'
     if outcome == 'qr_wait':
         return QR_WAIT_KO + heard
     if outcome == 'interrupted':
@@ -61,8 +67,9 @@ HELD = ('LEASE_HELD', 'RUN_ACTIVE', 'LEASE_ACQUIRE_LIMIT', 'STOP_CONFIRM_FAILED'
 
 
 class Actor:
-    def __init__(self, hub, *, sleep=asyncio.sleep):
+    def __init__(self, hub, *, sleep=asyncio.sleep, forward=None):
         self.hub, self.sleep = hub, sleep
+        self.forward = forward
         self.device = str(uuid5(NAMESPACE_URL, 'fh-robot-voice:' + str(hub.robot)))
         self.n = 0
         self.key = None
@@ -92,7 +99,7 @@ class Actor:
 
     async def execute(self, result, *, mark=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
-        command, outcome = result.get('command'), None
+        command, action, outcome = result.get('command'), result.get('action'), None
         try:
             if command != 'stop' and mark is not None and mark != self.mark():
                 outcome = 'stale'
@@ -105,6 +112,8 @@ class Actor:
                 # 몸은 움직이지 않는다: 조종권 · 잠김 · 임무와 상관없이 QR 읽기 대기만 켠다.
                 self.hub.pairing_qr_until = self.hub.now() + PAIR_QR_WAIT_S
                 outcome = 'qr_wait'
+            elif action is not None:
+                outcome = await self._forward_action(command, action, result.get('transcript', ''))
             elif not result.get('drive'):
                 outcome = 'unsupported'
             else:
@@ -112,6 +121,19 @@ class Actor:
             return outcome
         finally:
             self.audit(result, outcome or 'error', **extra)
+
+    async def _forward_action(self, command, action, transcript):
+        if self.forward is None or not isinstance(action, str) or action != command or action not in LOWLEVEL:
+            return 'unsupported'
+        if self.hub.session.core.latch:
+            return 'latched'
+        if self.hub.runs.active:
+            return 'run_active'
+        try:
+            reply = await asyncio.to_thread(self.forward, command, transcript)
+        except RelayError:
+            return 'server_error'
+        return 'sent' if reply['delivered'] else 'no_lease'
 
     def audit(self, result, outcome, **extra):
         transcript = str(result.get('transcript', ''))[:200]

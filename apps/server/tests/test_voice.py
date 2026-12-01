@@ -31,6 +31,8 @@ FIXTURES = Path(os.environ.get('FH_VOICE_FIXTURES', '/home/jay/data/foothold-app
     # 18:59 OWNER-1859: 「Hey Foothold, QR 등록」 → 로봇이 QR 읽기 대기 (몸 명령 없음)
     ('QR 등록', 'pair_qr'), ('qr 등록해 줘', 'pair_qr'), ('큐알 등록', 'pair_qr'), ('큐알 등록해 주세요', 'pair_qr'),
     ('QR 등록 하지 마', None),
+    ('기지개 켜', 'Stretch'), ('악수해 주세요', 'Hello'), ('하트', 'Heart'), ('인사해', 'Greet'),
+    ('악수하지 마', None), ('인사하고 악수해', None), ('댄스해', None), ('점프해', None),
 ])
 def test_words(text, command):
     assert V.parse(text) == command
@@ -45,13 +47,14 @@ def test_result_shapes():
     assert (lie.posture, lie.drive, lie.run_op) == ('stand_down', None, None)
     status = V.result('상태 알려줘', 'status')  # 말로만 알림: 몸에 닿는 칸이 하나도 없다
     assert (status.command, status.drive, status.run_op, status.posture, status.stop_delivered) == ('status', None, None, None, None)
-    assert {'lie_down', 'status', 'pair_qr'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 15
+    assert {'lie_down', 'status', 'pair_qr'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 19
     pair = V.result('QR 등록', 'pair_qr')  # 로봇 안에서 대기만: 몸에 닿는 칸 없음
     assert (pair.command, pair.drive, pair.run_op, pair.posture) == ('pair_qr', None, None, None)
     assert 'QR 등록' in V.PROMPT
     assert '엎드려' in V.PROMPT and '상태' in V.PROMPT
     unknown = V.result('안녕하세요', None)
     assert (unknown.command, unknown.drive, unknown.run_op, unknown.posture) == (None, None, None, None)
+    assert 'action' not in unknown.model_dump(mode='json')
     # Every drive is inside the simulation box the screen cmd path accepts.
     from apps.contracts.teleop import within_sim_ceiling
     assert all(within_sim_ceiling(axes) for axes, _ in V.DRIVES.values())
@@ -97,6 +100,15 @@ def test_other_words_return_the_command_and_send_nothing(client, seeded, rt):
         # The agent saw no stop and no command: a ping round trip on the screen is the next thing.
         assert reply(ws, send(ws, 'ping'))['ok']
         assert rt.arbiter.robot(str(rid)).stop_ref == before
+
+
+@pytest.mark.parametrize(('said', 'action'), [('기지개', 'Stretch'), ('악수', 'Hello'),
+                                            ('하트', 'Heart'), ('인사', 'Greet')])
+def test_app_mic_returns_button_action(client, seeded, rt, said, action):
+    rt.voice = Fake(said)
+    body = C.VoiceResult.model_validate(post(client, seeded['robots']['mine'], app_token(client)).json())
+    assert (body.command, body.action) == (action, action)
+    assert (body.drive, body.posture, body.run_op) == (None, None, None)
 
 
 def test_gates(client, seeded, rt):

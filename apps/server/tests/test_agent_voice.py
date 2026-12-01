@@ -81,6 +81,9 @@ def test_wake_word_gate_on_the_app_path(client, seeded, rt, monkeypatch):
         body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
         assert body.woke and body.result.command == 'forward' and body.result.drive.axes == [0.5, 0.0, 0.0]
         assert reply(ws, send(ws, 'ping'))['ok']  # 전진은 화면이 A6 길로 보낸다: 서버는 아무것도 안 보냄
+        rt.voice = Fake('헤이 풋홀드 악수해')
+        body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
+        assert body.woke and body.result.command == body.result.action == 'Hello'
         rt.voice = Fake('헤이 풋홀드, 멈춰!')
         body = C.VoiceWake.model_validate(wake(client, rid, headers).json())
         assert body.result.command == 'stop' and body.result.stop_delivered is True
@@ -173,9 +176,15 @@ def test_body_command_goes_only_to_the_lease_holder_screen(client, seeded, rt, m
         for said, cmd, posture in (('엎드려', 'lie_down', 'stand_down'), ('일어나', 'stand', 'stand_up')):
             assert command(client, bearer(seeded), {'command': cmd, 'transcript': said}).json()['delivered']
             assert receive(holder, 'voice_command')['result']['posture'] == posture
+        for said, action in (('기지개', 'Stretch'), ('악수', 'Hello'), ('하트', 'Heart'), ('인사', 'Greet')):
+            rt.voice = Fake(said)
+            spoken = C.VoiceResult.model_validate(post(client, bearer(seeded)).json())
+            assert (spoken.command, spoken.action) == (action, action)
+            assert command(client, bearer(seeded), {'command': action, 'transcript': said}).json()['delivered']
+            assert C.VoiceResult.model_validate(receive(holder, 'voice_command')['result']) == spoken
         # 화면 하나에만 (같은 사람의 다른 화면 연결에도 안 감) · 서버는 로봇에 보내지 않음 (STOP 도 없음)
         holder_peer = rt.screens[rt.arbiter.robots[str(rid)].holder.actor.connection]
-        assert len(sent) == 3 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
+        assert len(sent) == 7 and all(peer is holder_peer and body['_lease'] == lease for peer, body in sent)
         assert len(rt.screens) == 2  # 다른 화면 연결은 열려 있으나 받지 않음
         assert rt.arbiter.robot(str(rid)).stop_ref == before
 
@@ -186,7 +195,8 @@ def test_voice_command_gates_and_stop_status_are_not_forwarded(client, seeded, r
     assert command(client, app_token(client), FORWARD).status_code == 403  # 사람 토큰은 이 길을 못 씀
     for bad in ({'command': 'stop', 'transcript': '멈춰'}, {'command': 'status', 'transcript': '상태'},
                 {'command': 'forward'}, {'command': 'forward', 'transcript': 'x', 'axes': [9, 0, 0]},
-                {'command': 'fly', 'transcript': 'x'}):
+                {'command': 'fly', 'transcript': 'x'},
+                *({'command': name, 'transcript': name} for name in ('Dance1', 'Dance2', 'FrontJump', 'FreeJump'))):
         response = command(client, bearer(seeded), bad)
         assert response.status_code == 400 and response.json()['error']['code'] == 'VOICE_COMMAND_INVALID', bad
     big = client.post('/api/v1/agent/voice/command', headers={**bearer(seeded), 'content-type': 'application/json'},

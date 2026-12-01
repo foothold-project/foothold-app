@@ -4,6 +4,8 @@
 실제 받아쓰기 (faster-whisper) 시험은 모델 · 파일이 없으면 건너뛴다.
 """
 import asyncio
+import io
+import json
 import os
 from pathlib import Path
 import threading
@@ -14,7 +16,7 @@ from test_phone import Harness
 from foothold_agent.safety.core import Z
 from foothold_agent.voice import sound
 from foothold_agent.voice.actor import Actor
-from foothold_agent.voice.relay import RelayError, origin_from_ws
+from foothold_agent.voice.relay import Relay, RelayError, origin_from_ws
 from foothold_agent.voice.runner import Runner
 from foothold_agent.voice.wake import Flow, Segmenter, match
 
@@ -212,6 +214,34 @@ def test_unknown_and_app_only_commands_do_nothing(h):
     assert run(h, a.execute({'transcript': '복귀', 'command': 'return', 'run_op': 'return'})) == 'unsupported'
     assert run(h, a.execute({'transcript': '앉아', 'command': 'sit', 'posture': 'stand_down'})) == 'unsupported'
     assert not moved(h, before) and [e['outcome'] for e in voice_events(h)] == ['unknown', 'unsupported', 'unsupported']
+
+
+@pytest.mark.parametrize('action', ['Stretch', 'Hello', 'Heart', 'Greet'])
+def test_spoken_action_forwards_to_screen_only(h, action):
+    forwarded = []
+
+    class Opener:
+        def open(self, request, timeout):
+            assert request.full_url == 'https://example.test/api/v1/agent/voice/command'
+            assert request.get_method() == 'POST'
+            forwarded.append(json.loads(request.data))
+            return io.BytesIO(b'{"delivered":true,"reason":null}')
+
+    relay = Relay('https://example.test', 'fake-agent-token', opener=Opener())
+    a = Actor(h.hub, forward=relay.command)
+    voice = {'transcript': '해 줘', 'command': action, 'action': action}
+    expected = {'command': action, 'transcript': '해 줘'}
+    before = len(h.outputs)
+    assert run(h, a.execute(voice, mark=a.mark())) == 'sent'
+    assert forwarded == [expected]
+    assert all(output.kind == 'apply' and output.velocity == Z for output in h.outputs[before:])
+    assert h.hub.owner is None
+
+    mark = a.mark()
+    h.hub.stop(cause='user_stop')
+    assert run(h, a.execute(voice, mark=mark)) == 'stale'
+    assert run(h, a.execute(voice, mark=a.mark())) == 'latched'
+    assert forwarded == [expected]
 
 
 # ---------------------------------------------------------------- 녹음 파일 → 흐름 전체 (가짜 서버)

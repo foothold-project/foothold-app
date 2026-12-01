@@ -375,6 +375,11 @@ class StopRequest(Contract):
     request_id: UUID
 
 
+# START · AME-2 저수준 제어 중 누를 수 있는 동작 (팀장 11/26 08:01 · 동작표 action-table-1126).
+# Greet (인사 · L1+A) 는 순정 SDK 번호가 없어 START 실행기에서만 된다.
+LowlevelGestureAction = Literal['Stretch', 'Hello', 'Heart', 'Greet']
+LowlevelAction = Literal['Sit', 'RiseSit', 'StandDown', LowlevelGestureAction, 'Damp']
+
 # 음성 명령 (A6 · 11/29 mai 결정: 서버 안 STT, 소리는 밖으로 나가지 않는다).
 # POST /api/v1/robots/{id}/voice 에 녹음 조각을 그대로 올린다 (Content-Type audio/webm · audio/ogg · audio/wav ·
 #   audio/mp4, 512 KB · 10 초까지). 인증 · CSRF · 권한은 STOP 과 같다 (ROBOT_STOP).
@@ -384,13 +389,17 @@ class StopRequest(Contract):
 #   drive: 화면 cmd 흐름에 axes (시뮬 SI vx · vy · wz) 를 duration_s 동안 넣고 0 으로 돌린다. 막대 · 키를 쥔 것과 같다.
 #   run_op: 지금 run 에 ScreenRunControl (resume · return).
 #   posture: ScreenPosture (앉아 sit · 엎드려 lie_down = stand_down · 일어나 = stand_up).
+#   action: ScreenAction (기지개 · 악수 · 하트 · 인사). 단추와 같은 이름과 관문을 쓴다.
 #   status (상태 알려줘, 11/30 mai 11:58): 몸에 닿는 칸 없음 (drive · run_op · posture 모두 null). 말로 지금 상태만 알린다.
 # 화면은 STOP · 새 말 · 손 입력이 오면 남은 drive 를 버린다.
 # pair_qr (QR 등록, 팀장 18:59 · OWNER-1859): 몸에 닿는 칸 없음. 로봇 마이크로 들으면 에이전트가 QR 읽기 대기를 켠다
 #   (AgentState.qr_wait). 앱 마이크 /voice 로 들으면 결과만 돌려준다 (로봇에 보내는 길 없음).
 #   대기만 켠다: 로봇은 QR 을 읽지 않는다 (reviewer 20:58). QR 은 앱의 로봇 추가 화면에서 읽는다 (6e0fd39c). 답 소리는 refused, 문구는 로봇 추가 화면으로 보낸다.
-VoiceCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                       'stop', 'resume', 'return', 'sit', 'stand', 'lie_down', 'status', 'pair_qr']
+VoiceAction = LowlevelGestureAction
+VOICE_ACTIONS = get_args(VoiceAction)
+VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
+                           'resume', 'return', 'sit', 'stand', 'lie_down', VoiceAction]
+VoiceCommand = Literal[VoiceBodyCommand, 'stop', 'status', 'pair_qr']
 VoiceErrorCode = Literal['VOICE_AUDIO_INVALID', 'VOICE_UNAVAILABLE', 'VOICE_BUSY']
 
 
@@ -406,6 +415,7 @@ class VoiceResult(Contract):
     drive: VoiceDrive | None = None
     run_op: Literal['resume', 'return'] | None = None
     posture: Literal['stand_up', 'stand_down'] | None = None
+    action: VoiceAction | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class VoiceWake(Contract):
@@ -418,9 +428,7 @@ class VoiceWake(Contract):
 # 실기 설치 길 로봇 마이크 몸 명령 (11/30 app-lx 12:13 · 팀장 「음성 명령 다 해」). 시뮬과 같은 꼴: 몸은 화면이 움직인다.
 # 에이전트는 정지 (로봇 안에서 바로) · 상태 알려줘 (로봇 안 읽기) 밖의 몸 명령만 올린다. 서버는 그 로봇의 지금 조종권
 # (USER lease) 을 쥔 화면 연결 하나에만 ScreenVoiceCommand 를 보낸다. 없으면 delivered false · reason no_lease.
-# 화면이 받은 뒤의 조종은 화면의 기존 길 (cmd · posture · run.control) 이라 서버 구동 관문 · 현장 승인 · 잠김이 그대로 걸린다.
-VoiceBodyCommand = Literal['forward', 'back', 'left', 'right', 'turn_left', 'turn_right', 'turn_around',
-                           'resume', 'return', 'sit', 'stand', 'lie_down']
+# 화면이 받은 뒤의 조종은 화면의 기존 길 (cmd · posture · action · run.control) 이라 서버 구동 관문 · 현장 승인 · 잠김이 그대로 걸린다.
 
 
 class AgentVoiceCommand(Contract):
@@ -437,7 +445,7 @@ class AgentVoiceCommandResult(Contract):
 
 class ScreenVoiceCommand(Contract):
     """서버 → 그 로봇의 lease_id 를 지금 쥔 화면 연결 하나 (fh-rt/1). 그 lease 가 끝났으면 보내지 않는다.
-    화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · run_op)."""
+    화면은 result 를 앱 마이크 /voice 결과와 같이 실행한다 (drive · posture · action · run_op)."""
     t: Literal['voice_command'] = 'voice_command'
     robot: UUID
     lease_id: str = Field(min_length=1, max_length=128)
@@ -1240,10 +1248,6 @@ class ScreenPing(ScreenEnvelope):
 # Experimental Go2 high-level requests; SDK success is not physical completion.
 Go2ActionName = Literal['Damp', 'BalanceStand', 'StopMove', 'StandUp', 'StandDown', 'RecoveryStand', 'Euler', 'Sit', 'RiseSit', 'SpeedLevel', 'Hello', 'Stretch', 'Content', 'Dance1', 'Dance2', 'SwitchJoystick', 'Pose', 'Scrape', 'FrontFlip', 'FrontJump', 'FrontPounce', 'Heart', 'StaticWalk', 'TrotRun', 'EconomicGait', 'LeftFlip', 'BackFlip', 'HandStand', 'FreeWalk', 'FreeBound', 'FreeJump', 'FreeAvoid', 'ClassicWalk', 'WalkUpright', 'CrossStep', 'AutoRecoverySet', 'AutoRecoveryGet', 'SwitchAvoidMode', 'CheckMode', 'SelectMode', 'Greet']
 
-# 저수준 (START · AME-2) 제어 중에도 누를 수 있는 동작 (팀장 11/26 08:01 · 동작표 action-table-1126 「저수준」 열 「켬」).
-# 화면 · 서버 · 에이전트 · 음성이 이 목록 하나를 본다. 순정 (FACTORY) 에서는 Go2ActionName 전부.
-# Greet (인사 · 리모컨 L1+A · 팀장 11/26 10:17) 는 순정 SDK 번호가 없어 START 실행기에서만 된다 (순정에서는 FACTORY_UNSUPPORTED).
-LowlevelAction = Literal['Sit', 'RiseSit', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Damp', 'Greet']
 # 순정 (FACTORY) 에서 안 되는 동작: SDK 번호를 모름 → FACTORY_UNSUPPORTED (화면은 회색)
 FactoryUnsupportedAction = Literal['Greet']
 # 저수준 중에도 켜는 읽기 전용 순정 SDK 조회 (팀장 11/26 10:19 · #498 그대로). 실행기 키가 아니다
@@ -5033,7 +5037,8 @@ REQUEST_MODELS.update({ScreenSub, ScreenLease, ScreenRespond, ScreenCmd, ScreenU
 REQUEST_MODELS.update(T for T in TOP.values() if isinstance(T, type)
                       and issubclass(T, (AgentInput, ScreenEnvelope)))
 
-TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode, VoiceBodyCommand=VoiceBodyCommand)
+TOP.update(VoiceCommand=VoiceCommand, VoiceErrorCode=VoiceErrorCode, VoiceBodyCommand=VoiceBodyCommand,
+           VoiceAction=VoiceAction)
 TOP.update(SlamMessage=SlamMessage, MediaMessage=MediaMessage, MediaChannel=MediaChannel, MediaSource=MediaSource,
            ExecutionCapabilityKey=ExecutionCapabilityKey)
 REQUEST_MODELS.update({MediaHello, ExternalCameraViewRequest, PhotoUploadMetadata, PhoneRunStartV2})
