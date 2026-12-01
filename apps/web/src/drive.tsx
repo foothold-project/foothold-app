@@ -783,7 +783,6 @@ const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg classNa
 /** RGB·뎁스·지도 칸. fs = 서버 drive-media 로 받은 자료(PC serverdrive DriveView · LidarMap 그대로). 받은 값이 없으면 «… 신호 없음 · 까닭» 만(가짜 그림 0 · critique 11-10).
  *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 이유만. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
 export const REAL_RGB = '실기 영상 준비 중(미연결)';
-export const REAL_MAP = '지도·라이다 자료 없음 · 기능 준비 중';
 export const REAL_DEPTH = '깊이 영상 없음 · 기능 준비 중';
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
@@ -807,7 +806,8 @@ function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: 
     return Mini && site && !big && fs.lidar.frame !== 'map'
       ? <Mini c={site.c} r={site.r} none={only} lidar={(ppm, rot) => <LidarMap feed={onBoard(fs.lidar, rot)} empty="" small start="top" bare ppm={ppm} />} /> : only;
   }
-  return <div className="dv-video" role="img" aria-label="지도·라이다 없음" data-map-none>{big ? <span>{REAL_MAP}</span> : <span>지도 없음</span>}</div>;
+  // 자료 없는 칸(W165): 큰 지도 칸 「지도 없음」 카드와 같은 map 그림만 · 작은 칸이라 글 없음(같은 말 두 번 · 개발자 말 없음) · 읽기 도구에는 「지도 없음」
+  return <div className="dv-video" role="img" aria-label="지도 없음" data-map-none><EmptyArt kind="map" w={big ? 240 : 120} className="dv-map-none-art" /></div>;
 }
 
 /** 폰 엄지 조이스틱(03 §5.7): 왼쪽 전후(세로), 오른쪽 회전(가로). both = 세로·가로 두 축(시뮬 왼쪽 상하좌우, set 둘째 값 = 가로, 왼쪽 +).
