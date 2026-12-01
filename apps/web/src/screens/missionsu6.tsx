@@ -474,6 +474,7 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
       style={{ left: X(a), width: W(b - a), top: `${top}px`, ...(x.scenario_id ? { cursor: 'pointer' } : {}) }} title={`${label} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}
       {...(x.scenario_id ? { role: 'button', tabIndex: 0, onClick: () => pick(x.id), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(x.id); } } } : {})} aria-label={label}>{text}</div>; };
   const plans = fix?.items.flatMap((i) => (i.to ? [{ ...i.slot, id: `fix-${i.slot.id}`, robot_id: i.to }] : [])) ?? [];
+  const loading = !p.slots && !p.dayErr, empty = !!p.slots && !slots.length && !runs.length;
   return <div className="pane tl" aria-label="오늘 일정">
     <div className="row" style={{ justifyContent: 'space-between' }}>
       <span className="row" style={{ gap: '12px' }}><span className="ttl" style={{ fontSize: '18px' }}>오늘 일정</span>
@@ -495,11 +496,12 @@ function Day({ robots, p, names, fix, made, pick }: { robots: Robot[]; p: Plan; 
         <div style={{ position: 'absolute', left: X(at), top: '22px', bottom: '0', width: '2px', background: '#12b886' }} data-now />
         <div className="num" style={{ position: 'absolute', left: `calc(${X(at)} - 24px)`, top: '-2px', width: '50px', height: '22px', borderRadius: '7px', background: 'rgba(18,184,134,.18)', border: '1px solid #12b886', color: '#5ef0bf', fontSize: '12px', fontWeight: '700', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{hm(now.toISOString())}</div></>}
     </div>
-    {/* 오늘 일정 0 건(W64): 지금 선과 겹치지 않게 반대쪽에 작은 그림 · 한 줄. 로봇 0 대면 그 까닭도 같은 칸에(옛 「로봇이 없습니다.」 가 08 눈금 위에 겹치던 것) */}
-    {p.slots && !slots.length && !runs.length ? <div className="u6-dayempty" data-empty="schedule" style={{ left: at >= 0 && at < 0.5 ? '60%' : '22%' }}>
-      <EmptyArt kind="schedule" w={132} /><span>오늘 일정이 없습니다{!all.length && <small>로봇이 없습니다.</small>}</span></div>
+    {/* 지금 선 반대쪽의 빈 일정 안내 자리에서 불러오는 중도 표시한다. */}
+    {loading || empty ? <div className="u6-dayempty" role={loading ? 'status' : undefined} data-empty={empty ? 'schedule' : undefined} style={{ left: at >= 0 && at < 0.5 ? '60%' : '22%' }}>
+      <EmptyArt kind="schedule" w={132} />
+      {loading ? <span>오늘 일정을 불러오는 중…</span> : <span>오늘 일정이 없습니다{!all.length && <small>로봇이 없습니다.</small>}</span>}
+    </div>
       : !all.length && <Why>로봇이 없습니다.</Why>}
-    {!p.slots && !p.dayErr && <Why>오늘 일정을 불러오는 중…</Why>}
     {p.dayErr && <p className="lab u6-why" role="alert">오늘 일정을 받지 못했습니다. {p.dayErr} <button type="button" className="btns" onClick={p.again}>다시 시도</button></p>}
   </div>;
 }
