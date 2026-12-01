@@ -40,7 +40,6 @@ export const EN: Record<string, string> = {
   '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.': 'A sim robot in another world is running, so this one cannot start now.',
   '장애물': 'Obstacles',
   'PC 에서 보낸 등록 QR': 'Registration QR sent from the PC',
-  '로봇이 읽으면 PC 와 폰에 같이 등록': 'When the robot reads it, the PC and phone both register it',
   'QR 시간이 지났습니다. PC 에서 새 QR 을 보내 주세요.': 'The QR has expired. Send a new QR from the PC.',
   '로봇이 읽었습니다. PC 에서 등록을 마치는 중': 'The robot read it. Finishing registration on the PC',
   '새 현장 등록': 'Register a new site',
@@ -1558,6 +1557,7 @@ export const EN: Record<string, string> = {
   // W90 1130 폰 시안 u2_1 ~ u2_5 · u14_1 · u13_2 · u13_4 · u3_3(phone-offer · phonepair · norobot · phonelogin · phonehistory) · 이름이 든 글은 EN_RULES
   '현장 Wi-Fi 에 연결하기': 'Connect to the site Wi-Fi', '등록된 현장 Wi-Fi 없음': 'No site Wi-Fi registered', '현장 Wi-Fi 이름을 받지 못했습니다': 'Could not load the site Wi-Fi name',
   '현장 Wi-Fi 를 확인하는 중': 'Checking the site Wi-Fi', '읽히면 다음으로': 'Moves on once read', '로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에': 'If the robot cannot read it, enter the 6 digits the robot says here',
+  '인터넷 연결을 확인한 뒤 다시 점검하세요.': 'Check your internet connection and try again.',
   '한 번만 쓰는 연결 코드가 담겨 있으니 사진으로 남기지 마세요': 'It holds a one-time connection code, so do not take a photo of it',
   'QR 을 30 초 동안 읽지 못했습니다': 'The QR was not read for 30 seconds', '폰 화면 밝기를 최대로 올려 주세요': 'Turn the phone screen brightness all the way up',
   '폰을 로봇 머리 앞 30 cm 에 똑바로 대 주세요': 'Hold the phone straight, 30 cm in front of the robot\'s head',

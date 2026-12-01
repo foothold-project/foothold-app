@@ -94,13 +94,13 @@ describe('단계 막대(U2-01)', () => {
 });
 
 describe('확인 칸(U2-01 · u2_2): 받은 값만', () => {
-  it('기체번호 = claim 이 준 robot_serial, 담당 = 나(등록하는 사람). 기종은 claim 답에 없어 시안 줄에 「서버에 값 없음」', async () => {
+  it('기체번호 = claim 이 준 robot_serial, 담당 = 나(등록하는 사람). 기종은 claim 답에 없어 시안 줄에 「미확인」', async () => {
     serve();
     await open();
     await startPair();
     await phoneCode();
     const rows = [...card().querySelectorAll('[data-pair-check] > div')].map((d) => [d.querySelector('dt')!.textContent, d.querySelector('dd')!.textContent]);
-    expect(rows).toEqual([['기종', '서버에 값 없음'], ['기체번호', SERIAL], ['담당', '나 (등록하는 사람)']]);
+    expect(rows).toEqual([['기종', '미확인'], ['기체번호', SERIAL], ['담당', '나 (등록하는 사람)']]);
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
     expect(card().textContent).toContain('로봇 몸통 아래 기체번호와 같은지 보세요');
   });

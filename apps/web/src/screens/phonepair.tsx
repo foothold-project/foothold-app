@@ -1,7 +1,7 @@
 /** 폰 로봇 붙이기 확인 · 완료 · 순서 점검 = 시안 u2_2 · u2_3 · u2_4 (proto/screens/u2_2_confirm.html · u2_3_done.html · u2_4_check_blocked.html).
  *  마크업은 시안 body 를 옮긴 것(태그 · class · 순서 · 인라인 style 그대로), 단추 div · span 은 button. 앱 머리줄은 이 화면들에서 숨긴다(u2.app.css).
  *  pairing.tsx AddRobot이 확인·등록을 맡는다. 폰 발급 QR과 노트북용 코드는 기체번호를 대조하는 위치와 완료 안내를 각각 고른다.
- *  받은 값만: 확인 칸은 claim 답(기체번호 · 만료 시각), 완료 오른쪽 칸은 confirm 답(서버 연결 · 상태 · 기본 모드 · 배터리 · 담당). 답에 없는 값(기종 · 현장)은 «서버에 값 없음».
+ *  받은 값만: 확인 칸은 claim 답(기체번호 · 만료 시각), 완료 오른쪽 칸은 confirm 답(서버 연결 · 상태 · 기본 모드 · 배터리 · 담당). 답에 없는 값(기종 · 현장)은 «미확인».
  *  시안 밖(같은 결): 오류 한 줄(u2.app.css .u2-msg) */
 import type { FormEvent, ReactNode } from 'react';
 import '../proto/ui.pv.css';
@@ -15,7 +15,7 @@ import { useTheme } from '../theme';
 import { checks } from './readycheck';
 import { ScanStart } from './scanentry';
 
-export const NO_VALUE = '서버에 값 없음';
+export const NO_VALUE = '미확인';
 /** 시안 로봇 그림. 사진은 저장소에 넣지 않고 /proto-assets 로 받는다(proto/README). 못 받으면 깨진 그림 대신 빈 칸 */
 export const ROBOT_ART = '/proto-assets/assets/real/go2_34_tight.png';
 export const hideBroken = (e: { currentTarget: HTMLImageElement }) => { e.currentTarget.style.visibility = 'hidden'; };
@@ -82,7 +82,7 @@ const Row = ({ ic, k, v, em = '', id }: { ic: JSX.Element; k: string; v: string;
   <div data-done-row={id}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{ic}</svg><span>{k}</span>{v}<em>{em}</em></div>;
 const gaitName = (g?: string | null) => GAITS.find((x) => x.g === g)?.name;
 
-/** 완료(u2_3): 등록 안내(data-pair-done) · 지도 스캔(ScanStart 그대로) · 내 로봇 보기 · 오른쪽 여섯 줄 = confirm 답(없는 값은 «서버에 값 없음») */
+/** 완료(u2_3): 등록 안내(data-pair-done) · 지도 스캔(ScanStart 그대로) · 내 로봇 보기 · 오른쪽 여섯 줄 = confirm 답(없는 값은 «미확인») */
 export function PairDone({ name, again, robot, user, scan, toMine, close, fromOffer }: { fromOffer?: boolean; name: string; again: boolean; robot: Robot; user?: User; scan: () => void; toMine: () => void; close: () => void }) {
   const light = useTheme()[1], gait = gaitName(robot.defaultGait);
   return <section className={`proto pv u2 u23${light ? ' light' : ''}`} aria-label="새 로봇 추가" data-pair="done">
@@ -135,6 +135,11 @@ export function CheckScreen({ title, head, sub, rows, again, back, steps, childr
  *  확인됨 = ok, 막힘 = bad(첫 막힘의 까닭을 제목 아래 글로), 서버에 값 없음 = wait */
 export function PhoneCheck({ r, server, again, back }: { r: Robot; server: boolean; again: () => void; back: () => void }) {
   const list = checks(r, server), first = list.find((s) => s.state === 'blocked');
-  const rows: ChkRow[] = list.map((s) => ({ key: s.key, name: s.name, state: s.state === 'ok' ? 'ok' : s.state === 'blocked' ? 'bad' : 'wait', note: s.state === 'blocked' ? '막힘' : s.state === 'ok' ? '확인됨' : '' }));
-  return <CheckScreen title={`${r.name} 순서 점검`} head={first ? `${first.name} 막힘` : '막힌 단계가 없습니다'} sub={first ? first.why : '보기 전용입니다. 조종 가부는 조종 화면이 정합니다.'} rows={rows} again={again} back={back} />;
+  const rows: ChkRow[] = list.map(({ key, name, state }) => {
+    if (!server) return key === 'server' ? { key, name, state: 'bad', note: '응답 없음' } : { key, name, state: 'wait' };
+    return { key, name, state: state === 'ok' ? 'ok' : state === 'blocked' ? 'bad' : 'wait', note: state === 'blocked' ? '막힘' : state === 'ok' ? '확인됨' : '' };
+  });
+  const head = !server ? '서버가 응답하지 않습니다' : first ? `${first.name} 막힘` : '막힌 단계가 없습니다';
+  const sub = !server ? '인터넷 연결을 확인한 뒤 다시 점검하세요.' : first ? first.why : '보기 전용입니다. 조종 가부는 조종 화면이 정합니다.';
+  return <CheckScreen title={`${r.name} 순서 점검`} head={head} sub={sub} rows={rows} again={again} back={back} />;
 }

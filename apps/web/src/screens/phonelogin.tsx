@@ -41,10 +41,20 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
       <button type="submit" className="prim" style={{ marginTop: '15px' }} id="go-login" disabled={busy}>{busy ? '로그인 중' : '로그인'}</button>
       <button ref={link} type="button" className="link u13-pw" id="go-pw" data-pw-link aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(true)}>비밀번호 바꾸기</button>
     </form>
-    {changed && !msg && <p className="msg ok" role="status" data-pw-changed style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: '10px', zIndex: 3, whiteSpace: 'nowrap' }}>
+    {changed && !msg && <p className="msg ok" role="status" data-pw-changed style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)', top: '10px', zIndex: 3, whiteSpace: 'nowrap',
+      ...(light ? {} : { color: '#8af5cd', backgroundColor: '#172d29' }) }}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }} aria-hidden="true">{OK}</svg>{PW_DONE_PHONE}</p>}
     {/* 시안 u13_3: 바꾼 뒤 로그인 카드의 아이디 칸은 방금 바꾼 아이디로 채우고 비밀번호 칸으로(비밀번호는 채우지 않음) */}
-    {open && <PhonePw close={() => { setOpen(false); link.current?.focus(); }} done={(id) => { setOpen(false); setChanged(true); done?.(); if (user.current && id) { user.current.value = id; pass.current?.focus(); } }} />}
+    {open && <PhonePw light={light} close={() => { setOpen(false); link.current?.focus(); }} done={(id) => {
+      setOpen(false);
+      setChanged(true);
+      done?.();
+      if (user.current && id) user.current.value = id;
+      if (pass.current) {
+        pass.current.value = '';
+        pass.current.focus();
+      }
+    }} />}
   </main>;
 }
 
@@ -52,29 +62,32 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
 export const PW_NOTE_PHONE = '8 자 이상 입력하세요. 바꾸면 모든 기기에서 로그아웃됩니다.';
 /** 시안 u13_2 비밀번호 바꾸기 창(가림 .veil · 560 폭 .g · 두 줄 두 칸). 값 확인 · 요청은 PC 창과 같은 usePwChange.
  *  시안 밖: 오류 한 줄(.msg.err 결). 아래 안내 글 = 시안 그대로(서버 /me/password 가 그 사용자의 모든 세션을 끊음 · revoke_user_sessions) */
-function PhonePw({ close, done }: { close: () => void; done: (id: string) => void }) {
+function PhonePw({ close, done, light }: { close: () => void; done: (id: string) => void; light: boolean }) {
   const idOf = useRef<() => string>(() => '');
   const { err, bad, busy, refs, submit } = usePwChange(() => done(idOf.current())), title = useId();
   idOf.current = () => refs.id.current?.value.trim() ?? '';
-  const field = (k: 'id' | 'cur' | 'new' | 'again', label: string, name: string, type: string, auto: string) => <div><label className="lab" htmlFor={`u132-${k}`}>{label}</label>
-    <input id={`u132-${k}`} ref={refs[k]} className={`inp${bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) ? ' bad' : ''}`} name={name} type={type} autoComplete={auto}
+  const helpColor = light ? '#5e6662' : '#c9d2db';
+  const field = (k: 'id' | 'cur' | 'new' | 'again', label: string, name: string, type: string, auto: string) => <div><label className="lab" htmlFor={`u132-${k}`} style={{ color: helpColor }}>{label}</label>
+    <input id={`u132-${k}`} ref={refs[k]} className={`inp${bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) ? ' bad' : ''}`} name={name} type={type} autoComplete={auto} autoFocus={k === 'id'}
       aria-invalid={bad === k || (bad === 'both' && (k === 'id' || k === 'cur')) || undefined} /></div>;
   return <>
     <div className="veil" onClick={() => !busy && close()} />
-    <form className="g" role="dialog" aria-modal="true" aria-labelledby={title} onSubmit={submit} noValidate data-u13="password" onKeyDown={(e) => { if (e.key === 'Escape' && !busy) close(); }}
-      style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '560px', padding: '18px 20px', borderRadius: '22px', zIndex: 6 }}>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontSize: '17px', fontWeight: 800 }} id={title}>비밀번호 바꾸기</span>
-        <button type="button" className="link" id="go-x" aria-label="닫기" onClick={close} disabled={busy}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }} aria-hidden="true">{X}</svg></button></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 12px', marginTop: '12px' }}>
-        {field('id', '아이디', 'pw-id', 'text', 'username')}
-        {field('cur', '현재 비밀번호', 'pw-cur', 'password', 'current-password')}
-        {field('new', '새 비밀번호', 'pw-new', 'password', 'new-password')}
-        {field('again', '새 비밀번호 확인', 'pw-again', 'password', 'new-password')}
-      </div>
-      {err && <p className="msg err" role="alert" data-pw-err style={{ marginTop: '10px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{err}</p>}
-      <p style={{ fontSize: '11.5px', fontWeight: 600, color: '#5e6662', marginTop: '10px' }} data-pw-rule>{PW_NOTE_PHONE}</p>
-      <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}><button type="button" className="sec" style={{ flex: 1 }} id="go-cancel" onClick={close} disabled={busy}>취소</button>
-        <button type="submit" className="prim" style={{ flex: 1 }} id="go-change" disabled={busy}>{busy ? '바꾸는 중' : '바꾸기'}</button></div>
-    </form>
+    <div className={`g${light ? '' : ' dk'}`} role="dialog" aria-modal="true" aria-labelledby={title} data-u13="password" onKeyDown={(e) => { if (e.key === 'Escape' && !busy) close(); }}
+      style={{ left: '50%', top: '50%', transform: 'translate(-50%,-50%)', width: '560px', maxWidth: 'calc(100% - 24px)', maxHeight: 'calc(100% - 24px)', overflowY: 'auto', padding: '18px 20px', borderRadius: '22px', zIndex: 6 }}>
+      <form onSubmit={submit} noValidate>
+        <div className="row" style={{ justifyContent: 'space-between' }}><span style={{ fontSize: '17px', fontWeight: 800 }} id={title}>비밀번호 바꾸기</span>
+          <button type="button" className="link" id="go-x" aria-label="닫기" onClick={close} disabled={busy}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }} aria-hidden="true">{X}</svg></button></div>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '9px 12px', marginTop: '12px' }}>
+          {field('id', '아이디', 'pw-id', 'text', 'username')}
+          {field('cur', '현재 비밀번호', 'pw-cur', 'password', 'current-password')}
+          {field('new', '새 비밀번호', 'pw-new', 'password', 'new-password')}
+          {field('again', '새 비밀번호 확인', 'pw-again', 'password', 'new-password')}
+        </div>
+        {err && <p className="msg err" role="alert" data-pw-err style={{ marginTop: '10px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{err}</p>}
+        <p style={{ fontSize: '11.5px', fontWeight: 600, color: helpColor, marginTop: '10px' }} data-pw-rule>{PW_NOTE_PHONE}</p>
+        <div style={{ display: 'flex', gap: '10px', marginTop: '12px' }}><button type="button" className="sec" style={{ flex: 1, color: '#1f2421' }} id="go-cancel" onClick={close} disabled={busy}>취소</button>
+          <button type="submit" className="prim" style={{ flex: 1 }} id="go-change" disabled={busy}>{busy ? '바꾸는 중' : '바꾸기'}</button></div>
+      </form>
+    </div>
   </>;
 }
