@@ -15,12 +15,15 @@ class PhotoFrameTooLarge(ValueError):
 
 class ExecutionSupport:
     """Snapshot only on hello; advertised revision is fixed until next hello."""
-    def __init__(self, *, camera=None, media=None, now, uploader=None):
+    def __init__(self, *, camera=None, media=None, now, uploader=None, sim_camera=None):
         self.camera, self.media, self.now, self.uploader = camera, media, now, uploader
+        self.sim_camera = sim_camera
         self.revision = 0
         self.advertised = None
 
     def rgb_ready(self):
+        if self.sim_camera is not None:
+            return self.sim_camera.available
         if self.media is not None and self.media.available('rgb'):
             latest = self.media.latest.get('rgb')
             if latest is not None and 0 <= self.now() - latest[0] <= 1:
@@ -81,6 +84,7 @@ class StepRunner:
         self.state = 'READY'
         self.generation = 0
         self.future = None
+        self.capture = None
         self.packet = None
         self.remaining = None
         self.attempts = 0
@@ -115,6 +119,7 @@ class StepRunner:
         self.remaining = None
         self.packet = None
         self.future = None
+        self.capture = None
         self.attempts = 0
 
     def fail(self, code, reason):
@@ -144,6 +149,11 @@ class StepRunner:
                     self.requested = now
                     self.deadline = now + self.capture_timeout
                     self.state = 'CAPTURING'
+                    if self.support.sim_camera is not None:
+                        try:
+                            self.capture = self.support.sim_camera.request()
+                        except (OSError, ValueError):
+                            self.fail('DEVICE_UNAVAILABLE', 'MuJoCo RGB capture could not start')
             else:
                 self.fail('UNSUPPORTED', 'Action is not implemented')
         if self.state == 'WAITING' and now >= self.deadline:
@@ -153,7 +163,10 @@ class StepRunner:
                 self.fail('CAPTURE_TIMEOUT', 'No new RGB frame before capture deadline')
                 return
             try:
-                frame = self.support.frame_after(self.requested)
+                if self.capture is not None:
+                    frame = self.capture.result() if self.capture.done() else None
+                else:
+                    frame = self.support.frame_after(self.requested)
                 if frame is None:
                     return
                 payload, captured = frame

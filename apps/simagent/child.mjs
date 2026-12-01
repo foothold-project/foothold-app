@@ -10,6 +10,7 @@ import { carryBody, loadWorld } from './world.mjs';
 import { AMBIENT_C, createVitals, individualThermal, sdkOrder } from './vitals.mjs';
 import { createPosture, isStockAction, reportedCmd, wirePosture } from './posture.mjs';
 import { createRate } from './rate.mjs';
+import { captureRgb } from './rgb-camera.mjs';
 
 const { values: a } = parseArgs({ options: {
   map: { type: 'string', default: 'collapsed-house-v2' }, seed: { type: 'string', default: '0' },
@@ -63,7 +64,8 @@ wire(world);
 posture = createPosture(world.mj, sim, { onPhys: addVitals });
 const POSTURE_ACTIONS = ['stand_down', 'stand_up', 'halt'];
 let resetPending = false, episode = 0, stopRequested = true, resetting = false, cmd = Z, cmdAt = -Infinity, simBase = 0, lastApplied = Z;
-let lastStateT = -Infinity;
+let lastStateT = -Infinity, photoSeq = null, lastPhotoAt = -Infinity;
+const rgbCapture = typeof world.mj.mj_multiRay === 'function';
 
 const now = () => performance.now() / 1000;
 const policyRate = createRate(); // D6: 실제로 끝난 정책 걸음 (벽시계) 만 센다
@@ -110,7 +112,9 @@ function onLine(line) {
   } else if (kind === 'gait' && (m.policy === 'start' || m.policy === 'ame2') && (m.seq === undefined || Number.isInteger(m.seq))) {
     wantPolicy = m.policy; policyFailed = null; if (m.seq !== undefined) policyAck = m.seq;
   }
-  else if (kind === 'reset') {
+  else if (kind === 'photo.capture' && Number.isSafeInteger(m.seq) && m.seq > 0) {
+    photoSeq = m.seq;
+  } else if (kind === 'reset') {
     stop(); resetting = true; emit(); // reset_in_progress 를 한 번은 내보낸다
     resetPending = true; // 비동기 step 이 끝난 뒤 루프에서 되돌린다
   } else { stop(); warn('bad_line', String(line).slice(0, 80)); }
@@ -126,7 +130,7 @@ function emit() {
   // 물리에 넣는 명령 (posture.mjs reportedCmd): 받은 cmd · 이번 걸음이 짧은 누름을 되풀이했으면 그 값 · 아니면 0
   const applied = reportedCmd({ blocked: stopRequested || resetting || ttlExpired || powerless(), policy: posture.policy, replayed: posture.replayed, cmd, lastApplied });
   const s = {
-    schema: SCHEMA, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
+    schema: SCHEMA, rgb_capture: rgbCapture, episode, sim_t: +t.toFixed(4), stop_requested: stopRequested, reset_in_progress: resetting, policy_running: posture.ready,
     // 자세: 계약 PostureState.state 와 같은 낱말 (posture.mjs wirePosture). 넘어졌으면 모름 · 앉아 유지는 SITTING.
     // 부모 SimPosture 는 SITTING · UNKNOWN 에서 엎드리기 · 일어서기를 WRONG_POSTURE 로 거절한다 (TRANSITIONING 은 붙잡힘으로 받는다).
     posture: wirePosture(posture.state, up),
@@ -225,6 +229,18 @@ const loop = setInterval(async () => {
       const t0 = performance.now();
       if (await sim.step() !== false) policyRate.add(now()); // 취소된 걸음 (엎드리기 · 리셋) 은 세지 않는다
       if (stats) stats.add(performance.now() - t0);
+    }
+    if (photoSeq !== null && now() - lastPhotoAt >= .25) {
+      const seq = photoSeq;
+      photoSeq = null;
+      lastPhotoAt = now();
+      try {
+        if (!rgbCapture || stopRequested || resetting || cmd.some(Boolean)) throw new Error('capture unavailable');
+        const captured_at = new Date().toISOString();
+        process.stdout.write(JSON.stringify({ t: 'photo.frame', seq, captured_at, rgb: captureRgb(world) }) + '\n');
+      } catch {
+        process.stdout.write(JSON.stringify({ t: 'photo.frame', seq }) + '\n');
+      }
     }
     if (stats) stats.flush();
     if (now() - start >= nextState) { nextState += STATE_S; emit(); }

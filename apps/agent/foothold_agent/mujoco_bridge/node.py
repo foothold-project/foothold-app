@@ -28,9 +28,10 @@ from foothold_agent.ros_bridge.node import Inputs
 from foothold_agent.ros_bridge.sink import RosSink
 from foothold_agent.ros_bridge.telemetry import Telemetry
 from .actions import child_result
+from .camera import Image, SimCamera
 
 # key -> (kind, label); same descriptor shape as ros_bridge SENSOR_TOPICS.
-DEVICES = {'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도')}
+DEVICES = {'sim-camera': ('CAMERA_RGB', '시뮬 앞 카메라'), 'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도')}
 FIRST_STATE_TIMEOUT = 30.0  # wasm compile + world load on a cold start
 MAX_LINE = 65536
 
@@ -187,6 +188,9 @@ class SimTelemetry(Telemetry):
 
 class SimInputs(Inputs):
     def _consume(self, bundle):
+        camera = bundle.pop('camera', None)
+        if camera is not None:
+            self.devices['sim-camera'] = camera
         battery = bundle.pop('battery', None)
         if battery is not None:
             self.telemetry.battery = battery
@@ -246,6 +250,7 @@ class MujocoNode:
         self.diagnostics = StallDiagnostics(now=now)
         self.sink = self.inputs = self.child = None
         self.error = None
+        self.camera = SimCamera(self._send)
         self._write_lock = threading.Lock()
         self._closing = threading.Event()
         self._threads = []
@@ -376,6 +381,12 @@ class MujocoNode:
                     raw = json.loads(text)
                 except (ValueError, RecursionError):
                     raw = None
+                if isinstance(raw, dict) and raw.get('t') == 'photo.frame':
+                    self.camera.receive(raw)
+                    continue
+                self.camera.available = Image is not None and isinstance(raw, dict) and raw.get('rgb_capture') is True
+                if self.camera.available:
+                    self.inputs.mailbox.put(camera=received)
                 soc = raw.get('battery_soc') if isinstance(raw, dict) else None
                 if finite(soc) and 0 <= soc <= 100:
                     minutes = raw.get('battery_minutes_left')

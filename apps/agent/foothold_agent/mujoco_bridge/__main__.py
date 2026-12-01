@@ -135,7 +135,7 @@ class Pose:
         return self.value
 
 
-def build_hub(cfg, sink, settings, pose, now):
+def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     """Same Hub/ScenarioRun/Observer wiring as ros_bridge.__main__, with LocalNav for Nav2."""
     import os
     from foothold_agent.executor.nav2 import NavExecutor, PolicyAdapter
@@ -143,6 +143,8 @@ def build_hub(cfg, sink, settings, pose, now):
     from foothold_agent.executor.nav2.simulation import SimulationBinding
     from foothold_agent.executor.run_outbox import RunOutbox
     from foothold_agent.executor.scenario import ScenarioSource
+    from foothold_agent.executor.photos import PhotoClient
+    from foothold_agent.executor.steps import ExecutionSupport
     from foothold_agent.phone.hub import Hub
     from foothold_agent.phone.observer import Observer
     from foothold_agent.phone.tickets import Verifier
@@ -190,6 +192,10 @@ def build_hub(cfg, sink, settings, pose, now):
     hub = Hub(verifier, sink, nav=nav, run_context=context, arrival_evidence=arrival,
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
+    if bridge is not None:
+        hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
+            uploader=PhotoClient(source.origin, settings.token))
+    source.support = hub.runs.support
     session = Observer(hub)
     hub.record = session.retain
     return hub, session, local, journal, verifier
@@ -278,7 +284,7 @@ async def run(settings, command, cfg=None):
         sink = await bridge.start(on_state, on_telemetry=on_telemetry, on_devices=on_devices)
         if cfg is not None:
             from foothold_agent.phone.observer import DiscardSink
-            hub, session, local, journal, verifier = build_hub(cfg, sink, settings, pose, __import__('time').monotonic)
+            hub, session, local, journal, verifier = build_hub(cfg, sink, settings, pose, __import__('time').monotonic, bridge=bridge)
             weak_joint = bool(os.environ.get('FH_SIM_WEAK_JOINT'))
             person = os.environ.get('FH_SIM_DEMO_PERSON') == '1'
             if weak_joint or person:
@@ -341,6 +347,7 @@ async def run(settings, command, cfg=None):
             voice.close()
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
+            hub.runs.support.uploader.close()
         for task in tasks + ([media] if media else []):
             task.cancel()
         await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)
