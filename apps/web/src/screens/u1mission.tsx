@@ -26,6 +26,22 @@ export const missionChip = (r: RunSnapshot): { tone: Tone; text: string } =>
     : r.status === 'QUEUED' || r.status === 'PREPARING' ? { tone: 'ok', text: '준비 중' }
     : { tone: 'ok', text: '순찰 중' };
 
+/** 시안 u3_1(길 막힘 · W177): 에이전트가 길을 못 찾아 실행을 멈추면 서버 상태 run 이 FAILED · fail_code NAV_GOAL_REJECTED 로 온다(agent scenario_run _halt).
+ *  그 값이 올 때만 칩 「길 막힘」 · 위 줄 띠. 「다시 시도 · 건너뛰기」 는 끝난 실행을 잇는 서버 길이 없고 폰은 임무 단추를 두지 않아(폰 범위 11/30) 「닫기」 하나 */
+export const ROUTE_FAIL = 'NAV_GOAL_REJECTED';
+export const routeBlocked = (r: RunSnapshot | null | undefined): r is RunSnapshot => !!r && r.status === 'FAILED' && r.fail_code === ROUTE_FAIL;
+export const ROUTE_TITLE = '길을 못 찾았습니다';
+/** 띠 아래 줄: 가던 지점 번호(step 은 0 부터) */
+export const routeWhere = (r: RunSnapshot) => `${r.step + 1} 번 지점 가는 길에서 멈춤`;
+/** 시안 u1_4(계단에서 멈춤 · W177): 정지 잠금 중 몸이 이만큼 기울면(롤 · 피치 큰 쪽, 도) 엎드려 힘 빼기를 막는다. 값 = 서버 상태 robot_info.attitude(라디안) */
+export const TILT_NO_DAMP_DEG = 15;
+export const tiltDeg = (att: { roll: number | null; pitch: number | null } | null | undefined) => {
+  const v = [att?.roll, att?.pitch].filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  return v.length ? Math.round(Math.max(...v.map(Math.abs)) * 180 / Math.PI) : null;
+};
+/** 기울어 힘 빼기를 막을 때 위 줄 빨간 띠 글(시안 「계단 위 · 기울기 24° · 엎드리지 않습니다」: 계단인지는 서버 값이 없어 「경사 위」) */
+export const tiltText = (deg: number) => `경사 위 · 기울기 ${deg}° · 엎드리지 않습니다`;
+
 const two = (n: number) => String(n).padStart(2, '0');
 const day = () => { const d = new Date(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
 const hhmm = (iso: string) => { const d = new Date(iso); return `${two(d.getHours())}:${two(d.getMinutes())}`; };

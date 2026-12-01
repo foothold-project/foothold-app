@@ -3,7 +3,7 @@
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN: Record<string, string> = {
-  '「폰으로 보내기」 를 누르고, 폰에 뜬 QR 을 로봇 얼굴 카메라 앞 30 cm 에 대세요.': 'Press Send to phone, then hold the QR on your phone 30 cm in front of the robot face camera.',
+  '폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.': 'The QR opens in the phone app. You can also show this screen.',
   // W101 로봇 추가 > 실기 (PC 등록 QR · 폰으로 보내기 · 연결 점검 · 등록 정보) · 시뮬 환경 · 폰이 받은 QR. 남은 시간 · 「이름 (지금 담당)」 은 EN_RULES
   '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.': 'The registration QR does not match or has expired. Try again with a new QR.',
   '운영 관리자 계정으로 로그인해야 로봇을 등록할 수 있습니다.': 'Sign in with an operator account to register a robot.',
@@ -13,13 +13,13 @@ export const EN: Record<string, string> = {
   '로봇 등록 QR': 'Robot registration QR',
   'QR 을 만드는 중': 'Making the QR',
   'QR 시간이 지났습니다': 'The QR has expired',
-  '로봇에게 QR 보여 주기': 'Show the QR to the robot',
+  '폰으로 보내서 로봇 얼굴에 비추기': 'Send to phone and show it to the robot face',
   '로봇이 읽기를 기다리는 중': 'Waiting for the robot to read it',
   '확인하는 중': 'Checking',
   '이 로봇': 'This robot',
   '임무 · 지역 · 담당자': 'Mission · area · owner',
-  '만든 임무 없음': 'No missions yet',
-  '나중에 정하기': 'Decide later',
+  '로봇을 찾았습니다': 'Robot found',
+  '몸통 아래 번호와 같은지 보세요.': 'Check it matches the number under the body.',
   '지역': 'Area',
   '첫 지도 위치로 정해짐': 'Set from its first map position',
   '폰으로 다시 보내기': 'Send to phone again',
@@ -29,10 +29,10 @@ export const EN: Record<string, string> = {
   '서버 등록': 'Server registration',
   '같은 로봇에 다시 연결': 'Reconnected to the same robot',
   '켜지기를 기다리는 중': 'Waiting for it to start',
-  '나중에 쓰기': 'Use later',
-  '바로 쓰기': 'Use now',
+  '길 막힘': 'Path blocked',
+  '길을 못 찾았습니다': 'Could not find a path',
   '· 기체번호': '· Serial',
-  '로봇 몸통 아래 기체번호와 같은지 보세요. 바로 쓸 로봇이면 임무 · 지역 · 담당자를 정합니다.': 'Check it matches the serial under the robot body. If you will use it now, set the mission, area and owner.',
+  
   '등록 완료': 'registered',
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
   '환경': 'Environment',

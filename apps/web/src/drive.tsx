@@ -27,7 +27,7 @@ import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
 import { useGoalClock } from './screens/u4/goalview';
-import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
+import { MissionCards, MissionMap, ROUTE_TITLE, TILT_NO_DAMP_DEG, missionChip, missionOn, routeBlocked, routeWhere, tiltDeg, tiltText, useHomeMap, useMission, type MapSight } from './screens/u1mission';
 import { useScanLive, useScanRunning } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { useActionSay } from './screens/actiontrial';
@@ -350,6 +350,7 @@ function Screen(c: Ctx) {
   const [back, setBack] = useState(false), [side, setSide] = useState(false), [combo, setCombo] = useState(false);   // combo = 표에 없는 키 조합을 누르는 중   // side = 옆걸음 키를 누르는 중(막혔으면 까닭 한 줄)
   const [sheet, setSheet] = useState<SheetId | null>(null);   // 아래 줄 시트(조종권은 그대로, 입력은 0으로)
   const [chip, setChip] = useState(false), light = useTheme()[1], en = useLang() === 'en';   // chip = 로봇 칩 펼침(시안 u1_10)
+  const [routeShut, setRouteShut] = useState('');   // 길 막힘 띠(시안 u3_1 · W177)를 닫은 실행 id
   const [tempShut, setTempShut] = useState<HeatStage | null>(null);   // 관절 온도 띠(시안 u3_2)를 닫은 단계 · 그 단계 이하는 다시 띄우지 않음
   // 「다시 시작」 확인 창(u4_10 글): 연 때의 stop_gen · 조종권에 묶음(robotact useRestartAsk · reviewer H1)
   const restart = useRestartAsk(() => { const x = rt.get(r.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
@@ -533,6 +534,8 @@ function Screen(c: Ctx) {
   // 처음 값은 -Infinity: 0 이면 페이지를 연 뒤 3 초 안의 첫 누름이 바로 Damp 가 된다(performance.now 는 페이지 시작부터 셈)
   const [arm, setArm] = useState(-Infinity), dampOn = mine && online && l.state?.latched === true && l.state?.posture?.state !== 'LYING';
   useEffect(() => { if (!dampOn) setArm(-Infinity); }, [dampOn]);
+  // 시안 u1_4(W177): 정지 잠금 중 많이 기울었으면(계단 · 경사) Damping 회색 · 누름 무시 · 위 줄 빨간 띠 한 줄. 값 = robot_info.attitude
+  const tilt = dampOn ? tiltDeg(l.state?.robot_info?.attitude) : null, noDamp = tilt != null && tilt >= TILT_NO_DAMP_DEG ? tilt : null;
   // 첫 누름 안내(mai 17:22 결정 1): 시안 u1_3 위 줄 빨간 띠를 두 번째 누름을 받는 3 초 동안만. 아래 띠 줄(동작 결과 한 줄)에는 두지 않는다
   const [armed, setArmed] = useState(false);
   useEffect(() => { setArmed(arm !== -Infinity); if (arm === -Infinity) return; const t = window.setTimeout(() => setArmed(false), 3000); return () => clearTimeout(t); }, [arm]);
@@ -545,7 +548,7 @@ function Screen(c: Ctx) {
   useEffect(() => { setStopSwap(swapOn); }, [swapOn]);
   useEffect(() => () => setStopSwap(false), []);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
   const damp = () => {
-    if (!dampReady) return;   // 나타난 뒤 1 초(DAMP_LOCK_MS) 잠김
+    if (!dampReady || noDamp != null) return;   // 나타난 뒤 1 초(DAMP_LOCK_MS) 잠김 · 기울어 있으면 엎드리지 않음(시안 u1_4)
     if (rt.now() - arm > 3000) { setArm(rt.now()); return; }   // 첫 누름 = 위 줄 빨간 띠(armed) 만 · 보냄 0
     setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else setPending(id ?? null); });
   };
@@ -601,7 +604,7 @@ function Screen(c: Ctx) {
   const mrun = !mine && missionOn(l.state?.run) ? l.state!.run! : null, mis = useMission(r.id, mrun?.run_id ?? ''), lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
   const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING'), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
-  const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: scanRun ? '지도 스캔 중' : '지도 스캔' } : lock.text === '정지 잠금' && l.state?.latched === true && damped ? { tone: 'warn', text: '힘 뺌' } : chipBase;   // 시안 u14_2 칩
+  const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: scanRun ? '지도 스캔 중' : '지도 스캔' } : lock.text === '정지 잠금' && l.state?.latched === true && damped ? { tone: 'warn', text: '힘 뺌' } : calm && routeBlocked(l.state?.run) ? { tone: 'warn', text: '길 막힘' } : chipBase;   // 시안 u14_2 칩 · 길 막힘(시안 u3_1 · W177)
   const RANK = { warn: 1, crit: 2, guard: 3 } as const, hotBand = lv && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
   useEffect(() => { if (!lv) setTempShut(null); }, [lv]);   // 60 °C 아래로 내려가면 닫은 기록을 지움
   // 일시정지 · 이어 가기(시안 u1_1 · u1_11 · 제안 A · 새 명령 길 없음). 조종권 없는 임무 화면: 일시정지 = 「일시정지하고 조종」 창(조종권 받기), 일시정지된 임무 · 쥔 사람 없음 = 조종권 받기.
@@ -693,7 +696,7 @@ function Screen(c: Ctx) {
         : <Ic s={18}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></Ic>}{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</button>}
     {/* Damping(시안 u1_3): 정지 잠금 중 정지 자리(오른쪽 아래 92 × 68)를 대신한다. App 정지 단추는 그동안 숨김(useStopSwap) · Space 정지는 그대로.
         나타난 뒤 1 초는 잠김(DAMP_LOCK_MS · 정지를 두 번 누른 손가락이 이어지지 않게) · 한 번 = 위 줄 안내, 3 초 안에 한 번 더 = Damp */}
-    {dampOn && <button type="button" className="stop u1-damp" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={damp} aria-disabled={!dampReady || undefined} data-u1-damp data-lock={dampReady ? undefined : ''}>
+    {dampOn && <button type="button" className={`stop u1-damp${noDamp != null ? ' gray' : ''}`} style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={damp} aria-disabled={!dampReady || noDamp != null || undefined} data-u1-damp data-lock={dampReady ? undefined : ''} data-u1-tilt-no={noDamp != null ? '' : undefined}>
       <Ic s={20}><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="9" /></Ic>{en ? <>Damping<small>힘 빼기</small></> : '힘 빼기'}</button>}   {/* 한국어 = 「힘 빼기」 하나(W128 · 다른 단추와 같은 결) · 영어는 그대로 */}
     <div className="u1-notices">
       {/* 위 줄 띠(시안 .ban · top 12 · 칩과 종 사이): 정지 결과(App 띠 칸) · Damping 안내 · 힘 뺌 · 서버 끊김 · 리모컨 우선 · 관절 온도(시안 u3_2 .al) */}
@@ -703,11 +706,15 @@ function Screen(c: Ctx) {
                 PC 의 「핫스팟으로 바꾸기」 는 넣지 않음: 칩과 종 사이 띠 폭에 글 + 두 단추가 넘치고, 누르면 펼치는 네 줄 안내가 가로 폰 430 px 높이에서 조종 판을 덮음(앱 폰 띠 data-link-band 도 같은 까닭으로 「다시 연결」 하나) */}
             <Ic s={17}><path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" /><path d="M18.796 18.81A4.5 4.5 0 0 1 17.5 19H9A7 7 0 0 1 5.79 5.78" /><path d="m2 2 20 20" /></Ic>{l.stop?.phase === 'sending' || l.stop?.phase === 'unsure' ? STOP_TRIED_DOWN : link === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP}<button type="button" className="banbt" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button></p>
           : <>
-          {armed && dampOn && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
+          {noDamp != null && <p className="ban red" role="status" data-u1-tilt><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{tiltText(noDamp)}</p>}{/* 시안 u1_4 .ban.red */}
+          {armed && dampOn && noDamp == null && <p className="ban red" role="status" data-damp-hint><Ic s={16}><path d="M8 3h8l5 5v8l-5 5H8l-5-5V8z" /><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none" /></Ic>{DAMP_HINT}</p>}{/* 아이콘 = 시안 u1_3 .ban.red 팔각 */}
           {/* 다시 시작 창(u1_6)이 뜨면 힘 뺀 띠는 숨김(시안 · GATE 9645a37e R-11) */}
           {damped && mine && !restart.live && <p className="ban amb" role="status" data-damped><Ic s={17}><path d="M4 17h16" /><path d="M7 17c0-3 2-5 5-5s5 2 5 5" /><path d="M12 4v5M9.5 6.5L12 9l2.5-2.5" /></Ic>{DAMPED_TEXT}</p>}
           {modeNo && <p className="ban amb" role="status" data-u1-mode-no><Ic s={17}><circle cx="12" cy="12" r="9" /><path d="M5.6 5.6l12.8 12.8" /></Ic>{modeNo}</p>}{/* 조종권 없이 고른 모드 · 조종권 못 받음(mai 17:22 결정 3) */}
           {remote && <p className="ban amb" role="status" data-u1-remote><Ic s={17}>{PAD}</Ic>{REMOTE_BACK}</p>}
+          {routeBlocked(l.state?.run) && routeShut !== l.state!.run!.run_id && <div className="g al" role="status" data-u1-route><span className="ico" style={{ background: 'rgba(217,162,31,.16)', color: '#d9a21f' }}><Ic s={17}><circle cx="6" cy="19" r="3" /><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" /><circle cx="18" cy="5" r="3" /></Ic></span>
+            <div style={{ flex: 1, minWidth: 0 }}><b>{ROUTE_TITLE}</b><p>{routeWhere(l.state!.run!)}</p></div>
+            <button type="button" className="bt sbtn" onClick={() => setRouteShut(l.state!.run!.run_id)}>닫기</button></div>}{/* 시안 u3_1 · 「다시 시도 · 건너뛰기」 는 끝난 실행을 잇는 서버 길이 없어 뺌(W177) */}
           {hotBand && hot && <div className="g al" role="status" data-temp-band={hotBand}><span className="ico" style={heatRed(hotBand) ? { background: 'rgba(224,74,47,.12)', color: '#b8361f' } : { background: 'rgba(217,162,31,.14)', color: '#a86a00' }}><Ic s={17}>{THERMO}</Ic></span>
             {/* 시안 u3_2 배치: 굵은 줄 = 「관절 온도 71 °C · 위험」, 아래 줄 = 관절 이름 · 할 일. 할 일 글은 팀장 12:54 HEAT_SAY 그대로(시안의 「걷기 계속」 안내는 실기 과열 보호와 맞지 않음 · GATE 208d5a68) */}
             <div style={{ flex: 1, minWidth: 0 }}><b>{'관절 온도 '}{hotG?.vals ?? `${Math.round(hot.t)} °C`}{' · '}{HEAT_WORD[hotBand]}</b><p>{hotG ? <>{hotG.name}{' · '}</> : null}{HEAT_SAY[hotBand]}</p></div>

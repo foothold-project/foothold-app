@@ -384,6 +384,9 @@
 .u1d .stop.u1-damp{background:linear-gradient(180deg,#f2575a,#d62f33);box-shadow:0 10px 24px rgba(214,47,51,.42),inset 0 1px 0 rgba(255,255,255,.35)}
 .u1d .stop.u1-damp small,.u1d .go.u1-rise small{font-size:9.5px;font-weight:600;opacity:.85}
 .u1d .stop.u1-damp[data-lock]{cursor:default}
+/* 시안 u1_4(W177): 기울어 엎드리지 않을 때 Damping = 시안 .stop.gray 값 그대로 · 작은 글 없음 */
+.u1d .stop.u1-damp.gray{background:linear-gradient(180deg,#8f97a3,#6b7380);box-shadow:0 10px 24px rgba(20,30,50,.30),inset 0 1px 0 rgba(255,255,255,.30);cursor:not-allowed}
+.u1d .stop.u1-damp.gray small{display:none}
 /* 시안 u1_7 · u1_8 · u1_9: 조이스틱 · 동작 줄 접음(정지 잠금과 같은 visibility · 부품은 붙어 있음) */
 .u1d[data-fold] :is(.stick,.act){visibility:hidden}
 /* 시안 u1_13: 듣는 중 = 초록 채움 · 둘레 빛 · 소리 막대 */
