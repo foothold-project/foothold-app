@@ -238,7 +238,7 @@ export const Guess = ({ e }: { e: Estimate }) => (e.estimate_source === 'REAL_ME
 
 /** 로봇을 아직 고르지 않아 서버 예상(POST /estimates · robot_id 필수)이 없을 때 화면이 같은 표로 내는 «약» 예상(u6_2 ~ u6_5).
  *  로봇을 고른 뒤에는 서버 예상을 그대로 쓴다(시뮬 로봇 min(표, 0.57) 상한도 서버 몫 · 웹은 따로 셈하지 않음).
- *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_SIM_MEASURED(걷기 속도 · b62e6e17) · TASK_TABLE_UNMEASURED(사진 5 초 · 사람 확인 30 초),
+ *  값은 서버 apps/server/fh_server/schedule.py 의 GAIT_TABLE_SIM_MEASURED(걷기 속도 · b62e6e17) · TASK_TABLE_UNMEASURED(사진 5 초 · 운영자 확인 30 초),
  *  대기 · 기록 기본 초는 계약 WaitParams.seconds(30) · SensorLogParams.seconds(10). 서버 estimate 와 같은 셈(걷기 = 길이 ÷ 속도) */
 /** 팀장 11/30 11:43 「걷기 모드별 예상 시간은 app-lx 가 다시 잰 값이 오면 표시 · 그 전엔 숨김」 → W65 · mai 12:31 시뮬 실측 값이 와서 다시 표시.
  *  근거 /home/jay/data/foothold/gait-speed-1130/REPORT.md (K-06 직선 정속 · 3 회 평균). ame2 는 시뮬이 거절해 못 잼(옛 값 0.5).
