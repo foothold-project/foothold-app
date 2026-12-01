@@ -126,7 +126,7 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
@@ -431,6 +431,6 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     {views && !small && !narrow && <div className="fh-row" role="group" aria-label="시점" data-l3-views style={{ position: 'absolute', left: 8, bottom: 8 }}>
       {VIEWS.map(([name, on]) => <button key={name} type="button" className="btn" aria-pressed={on.includes(mode)}
         onClick={() => (name === '따라' ? again.current() : aim.current(name === '위' ? 'top' : 'free'))}>{name}</button>)}</div>}
-    {moved && mode === 'chase' && !small && !compact && <RearBack onBack={() => home.current()} />}
+    {rear && moved && mode === 'chase' && !small && !compact && <RearBack onBack={() => home.current()} />}
   </div>;
 }
