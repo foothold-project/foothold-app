@@ -13,8 +13,8 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
-import { ScanPickDlg } from '../screens/scanentry';
-import { ScanFrame } from '../screens/phonescan';
+import { ScanNextDlg, ScanOver, ScanPickDlg } from '../screens/scanentry';
+import { PhoneScan, ScanFrame } from '../screens/phonescan';
 import { Toasts } from '../proto/toasts';
 import { setThemePref } from '../theme';
 import type { Robot, User } from '../fake';
@@ -183,5 +183,73 @@ describe('W155 (4) 폰 스캔 섬 한 줄 = 서버 끊김 띠(.ban.amb) 꼴', ()
     expect(prop(done, 'background')).toBe(prop(info, 'background'));
     expect(prop(done, 'color')).toBe(prop(info, 'color'));
     expect(prop(rule(u1AppCss, '.fh.phone:has(.fh-head[data-u1]) [data-scan-isle]'), 'display')).toBe('flex');
+  });
+});
+
+// ── W155 이어서(조정 09:05): 어둠에서도 밝은 판이던 폰 대화 칸 넷 = 고르기 칸과 같은 방식(g dk dlg + 어둠 단추 꼴) · 밝음은 그대로 ──
+const isDk = (el: Element | null) => !!el && el.classList.contains('g') && el.classList.contains('dk') && el.classList.contains('dlg');
+const NO_TREE = () => vi.spyOn(api, 'sites').mockReturnValue(new Promise(() => {}) as never);
+
+describe('W155 (5) 폰 스캔 대화 칸(스캔 시작 · ScanNextDlg) = g dk dlg', () => {
+  it('ScanNextDlg(다음 일 칸) 어둠 = g dk dlg', async () => {
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<ScanFrame><ScanNextDlg robot={null} close={() => {}} /></ScanFrame>); });
+    await flush();
+    expect(isDk($('[data-scan-next]'))).toBe(true);
+  });
+
+  it('스캔 시작 칸(층 고르기) 어둠 = g dk dlg · 밝음도 같은 class(밝은 유리는 .proto.light .g.dk)', async () => {
+    vi.spyOn(api, 'slam').mockResolvedValue(null as never);
+    const site1 = { site, building: b, floor: { id: 'f1', building_id: 'b1', name: '1층' } } as never;
+    const K = { id: 'r-a', name: 'K-01', owner: 'o1', battery: 71, online: true, seenAt: '', status: 'IDLE' } as unknown as Robot;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<PhoneScan user={LEE} robot={K} places={[site1]} over close={() => {}} />); });
+    await flush(); await flush();
+    expect(isDk($('[aria-label="스캔 시작"]'))).toBe(true);
+  });
+
+  it('겹 층 목록 받는 중 칸 = g dk dlg', async () => {
+    NO_TREE();
+    const K = { id: 'r-a', name: 'K-01', owner: 'o1', battery: 71, online: true, seenAt: '', status: 'IDLE' } as unknown as Robot;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<ScanOver user={LEE} robot={K} close={() => {}} />); });
+    await flush();
+    expect($('[aria-label="스캔 시작"]')!.textContent).toContain('층 목록을 받는 중');
+    expect(isDk($('[aria-label="스캔 시작"]'))).toBe(true);
+  });
+
+  it('어둠 판 규칙: 안내 글 · 층 이름 · 까닭 줄을 어두운 유리 위 꼴로(:not(.light) 에만)', () => {
+    expect(prop(rule(u142AppCss, '.proto.pv.u142:not(.light) .dlg.dk .s'), 'color')).toBe('rgba(255,255,255,.6)');
+    expect(prop(rule(u142AppCss, '.proto.pv.u142:not(.light) .dlg.dk .u142-field'), 'color')).toBe('rgba(255,255,255,.6)');
+    expect(prop(rule(u142AppCss, '.proto.pv.u142:not(.light) .dlg.dk .u142-line'), 'color')).toBe('#f2575a');
+  });
+});
+
+describe('W155 (6) 조종 화면 확인 창(걷기 모드 · 다시 시작) = g dk dlg', () => {
+  it('걷기 모드 확인 창 어둠 = g dk dlg', async () => {
+    vi.spyOn(api, 'slam').mockResolvedValue(null as never);
+    await phone();
+    await click($('.u1-col .u1-mode'));
+    expect($('[data-u1-mode-ask]')).not.toBeNull();
+    expect(isDk($('[data-u1-mode-ask]'))).toBe(true);
+  });
+
+  it('다시 시작 확인 창 어둠 = g dk dlg', async () => {
+    vi.spyOn(api, 'slam').mockResolvedValue(null as never);
+    await phone();
+    await click([...box.querySelectorAll('button')].find((x) => x.textContent === '조종')!);   // 조종권 받기(drive.test R-11 과 같은 길)
+    push('r7', { latched: true, posture: { state: 'LYING' } } as Partial<ScreenState>); await flush();
+    await click($('[data-u1-rise]'));   // 엎드림(u1_5) 큰 초록 「다시 시작」
+    expect($('[data-restart-ask]')).not.toBeNull();
+    expect(isDk($('[data-restart-ask]'))).toBe(true);
+  });
+
+  it('어둠 판 규칙(u1.app.css): 「취소」 · 모드 단추(.dsec) = 진행 줄 회색 단추 값 · 흰 글 · 안내 글 흐린 흰색 · 밝음 규칙 없음', () => {
+    const p1 = rule(u142Css, '.u142 .sp .p1'), dsec = rule(u1AppCss, '.proto.u1d:not(.light) .dlg.dk .dsec');
+    expect(prop(dsec, 'background')).toBe(prop(p1, 'background'));
+    expect(prop(dsec, 'border')).toBe(prop(p1, 'border'));
+    expect(prop(dsec, 'color')).toBe('#fff');
+    expect(prop(rule(u1AppCss, '.proto.u1d:not(.light) .dlg.dk .s'), 'color')).toBe('rgba(255,255,255,.6)');
+    expect(u1AppCss).not.toMatch(/\.proto\.light\.u1d \.dlg\.dk/);
   });
 });

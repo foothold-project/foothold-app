@@ -58,3 +58,6 @@
 .proto.pv.u142:not(.light) .dlg.dk .dsec{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#fff}
 .proto.pv.u142:not(.light) .dlg.dk .u142-row{color:#fff}
 .proto.pv.u142:not(.light) .dlg.dk .u142-row span{color:rgba(255,255,255,.6)}
+.proto.pv.u142:not(.light) .dlg.dk .s{color:rgba(255,255,255,.6)}
+.proto.pv.u142:not(.light) .dlg.dk .u142-field{color:rgba(255,255,255,.6)}
+.proto.pv.u142:not(.light) .dlg.dk .u142-line{color:#f2575a}

@@ -47,10 +47,10 @@ export const takeScanAfter = (id: string | undefined) => {
   return on;
 };
 
-/** 폰 다음 일 칸(시안 u14_2 .dlg 결): 까닭 짧게 + 단추. 단추는 같은 rt · 주소 길 */
+/** 폰 다음 일 칸(시안 u14_2 .dlg 결): 까닭 짧게 + 단추. 단추는 같은 rt · 주소 길. 유리 = 고르기 칸과 같은 .g.dk(어둠 = 어두운 유리 · 밝음 = .proto.light .g.dk · W155) */
 export function ScanNextDlg({ robot, pick, close }: { robot: Robot | null; pick?: ReactNode; close?: () => void }) {
   const n = scanNext(robot), line = useAskLine(robot?.id ?? '');
-  return <div className="g dlg" aria-label="지도 스캔" data-scan-next>
+  return <div className="g dk dlg" aria-label="지도 스캔" data-scan-next>
     <div className="h">지도 스캔{robot ? ` · ${robot.name}` : ''}</div>
     <div className="s" data-scan-why>{n.why}</div>
     {pick}
@@ -114,7 +114,7 @@ export function ScanOver({ user, robot, robots = [robot], picked = false, close,
   const t = useTree(cancel), places = floorsOf(t.tree).filter((p) => purposeOf(p.site) === 'REAL'), [go, setGo] = useState(picked);
   const choose = go ? undefined : (hold: boolean) => <ScanPickDlg user={user} pool={scanRobots(user, robots)} pick={(id) => (id === robot.id ? setGo(true) : scanAfterOpen(id))} close={toList ?? close} shut={close} hold={hold} />;
   if (t.tree) return <PhoneScan user={user} robot={robot} places={places} cancel={cancel} close={close} choose={choose} over />;
-  return <ScanFrame over><div className="g dlg" aria-label="스캔 시작"><div className="h">지도 스캔 · {robot.name}</div>
+  return <ScanFrame over><div className="g dk dlg" aria-label="스캔 시작"><div className="h">지도 스캔 · {robot.name}</div>
     <p className={`s${t.err ? ' u142-line' : ''}`} role={t.err ? 'alert' : 'status'}>{t.err || '층 목록을 받는 중…'}</p>
     <div className="bts"><button type="button" className="dsec" onClick={close} data-scan-close>닫기</button></div></div></ScanFrame>;
 }

@@ -734,7 +734,7 @@ function Screen(c: Ctx) {
         <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(null)}>취소</button><button type="button" className="dpri" onClick={() => start(ask)}>일시정지하고 조종</button></div>
       </div></>}
     {modeAsk && modeBind.live && <><div className="scrim" />
-      <div className="g dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>
+      <div className="g dk dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>{/* 유리 = 스캔 고르기 칸과 같은 .g.dk(어둠 = 어두운 유리 · 밝음 = .proto.light .g.dk · W155) */}
         <div className="h">{GAITS.find((x) => x.g === modeAsk)!.name} Mode 로 바꿀까요?</div>
         <div className="s">{gaitCur ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
         {/* 모드 넷을 늘 보임(W115 · 팀장 23:15 · PC 로봇 탭 u4_7 창과 같게): 고르면 위 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름 */}
@@ -747,7 +747,7 @@ function Screen(c: Ctx) {
           <button type="button" className="dpri" onClick={() => { const g = modeAsk; setModeAsk(null); modeBind.go(() => (rt.get(r.id).lease ? gait.press(g) : modeLease(g))); }}>바꾸기</button></div>
       </div></>}
     {restart.live && <><div className="scrim" />
-      <div className="g dlg" role="dialog" aria-label="다시 시작 확인" data-restart-ask>
+      <div className="g dk dlg" role="dialog" aria-label="다시 시작 확인" data-restart-ask>
         <div className="h">{RESTART_ASK(r.name)}</div>
         <div className="s">{RESTART_TEXT_PHONE}</div>
         <div className="bts"><button type="button" className="dsec" onClick={() => { setStandGo(false); restart.close(); }}>취소</button>

@@ -193,7 +193,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
         {nost && <button type="button" className="p2" disabled={busy || scanOff(robot)} aria-disabled={down || undefined} onClick={() => act('start', p.floor_id)} data-scan-restart><Ic s={15}><path d="M8 5v14l11-7z" /></Ic>다시 시작</button>}</div>
     </div>}
     {prog !== undefined && !p && picking && choose?.(!!done && !down)}
-    {prog !== undefined && !p && !picking && <div className="g dlg" aria-label="스캔 시작">
+    {prog !== undefined && !p && !picking && <div className="g dk dlg" aria-label="스캔 시작">{/* 유리 = 고르기 칸과 같은 .g.dk(W155) */}
       <div className="h">지도 스캔 · {robot.name}</div>
       {!over && <div className="s">{SCAN_HINT}</div>}
       <label className="u142-field"><span>층</span>
