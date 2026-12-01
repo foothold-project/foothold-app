@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import Depends, FastAPI, Request, Response, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -34,6 +35,25 @@ from .tunnel import tunnel_origin
 
 # Session activity is advisory (idle display/expiry); write it at most once a minute.
 SESSION_TOUCH_EVERY = timedelta(seconds=60)
+
+
+async def finish_in_thread(work, *, limiter=None):
+    """Keep the worker's resource scope open until it exits, even on task cancellation."""
+    task = asyncio.create_task(to_thread.run_sync(work, limiter=limiter))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
+
 
 def parse_origins(value):
     """'a, b' · ['a'] · None → ('a', 'b') · ('a',) · (). A string is never matched as a substring."""
@@ -498,6 +518,14 @@ def create_app(settings: Settings | None = None):
 
     def identity(request: Request, db: DB):
         return authenticate(request, db)
+
+    async def check_read_access(request, check):
+        def verify():
+            with factory.begin() as db:
+                check(db, authenticate(request, db)[0])
+
+        async with request_db_slots:
+            await finish_in_thread(verify)
 
     def upload_identity(request: Request):
         # Read-only, short-lived authentication: no transaction/connection lives
@@ -1247,7 +1275,7 @@ def create_app(settings: Settings | None = None):
     from . import handover
     handover.install(app, DB, Identity, fail)
     from . import mapping
-    mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization)
+    mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access)
     trash.install(app, DB, Identity, fail, authorize, event)
     runs.install(app, DB, fail)
     photos.install(app, DB, Identity, fail, authorize)

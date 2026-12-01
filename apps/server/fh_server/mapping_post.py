@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID, uuid4
 
+from anyio import CapacityLimiter
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
@@ -233,10 +234,9 @@ def publish_job(db, row, job, outputs, root, event, fail, created):
         created_by=user.id, point_count=summary.get('raw_points'),
         area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
     if glb is not None:
-        shared = (root / 'maps/models' / str(floor.id) / (sha256(glb).hex() + '.glb')).exists()
+        # A complete blob can be adopted by another writer after this transaction
+        # ends. Keep it for reuse even if publication rolls back.
         attach_model(version, glb, root, prefix='maps/models')
-        if not shared:  # a GLB another version already uses is never removed on rollback
-            created.append(root / version.model_path)
     db.add(version)
     db.flush()
     floor.approved_version_id = version.id
@@ -246,11 +246,13 @@ def publish_job(db, row, job, outputs, root, event, fail, created):
     return version.id, None
 
 
-def install(app, DB, Identity, factory, settings, fail, lock_organization, event):
+def install(app, DB, Identity, factory, settings, fail, lock_organization, event, check_read_access):
+    from .api import finish_in_thread
     from .mapping import builtin, owner_scope
     from .maps import ensure_space
     root = Path(settings.files_root).resolve()
     locks = {}
+    status_workers = CapacityLimiter(6)
     app.state.slam_post_spawn = start_worker
     try:
         resume_queued(root, start_worker)
@@ -442,10 +444,12 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
         return f'/api/v1/robots/{robot_id}/slam/{session_id}/post/files'
 
     @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=C.MappingPostJob | None)
-    def post_status(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity):
-        user_session(db, robot_id, session_id, auth[0])
-        db.commit()  # finish the caller's authorization transaction before reading large outputs
+    async def post_status(robot_id: UUID, session_id: UUID, response: Response, request: Request):
+        await check_read_access(request, lambda db, user: user_session(db, robot_id, session_id, user))
         response.headers['Cache-Control'] = 'private, no-store'
+        return await finish_in_thread(lambda: public_status(robot_id, session_id), limiter=status_workers)
+
+    def public_status(robot_id, session_id):
         job = J.read(folder(session_id))
         if job and job['state'] == 'DONE' and job.get('published_key') != post_key(job):
             try:

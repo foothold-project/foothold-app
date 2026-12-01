@@ -399,6 +399,46 @@ def test_p2_failed_publication_keeps_a_shared_model_file(setup, tmp_path, monkey
     assert http.get(P + f'/map-versions/{first}/model', headers=admin).status_code == 200
 
 
+def test_late_publication_failure_keeps_new_shared_model_for_retry(setup, tmp_path, monkeypatch):
+    from apps.server.fh_server import maps
+
+    session = _done_job(setup, tmp_path)
+    source = _job_folder(tmp_path, session) / 'out' / 'points.glb'
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+
+    def boom(db, floor):
+        raise RuntimeError('late publication failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(maps, 'refresh_connectors', boom)
+        setup[0].app.state.slam_post_publish_all()
+    assert _versions(setup) == []
+    blobs = list(tmp_path.rglob(f'{digest}.glb'))
+    assert len(blobs) == 1
+    assert hashlib.sha256(blobs[0].read_bytes()).hexdigest() == digest
+    assert _post(setup, session)['map_version_id']
+    assert len(_versions(setup)) == 1
+
+
+def test_partial_shared_model_write_leaves_no_blob(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from apps.server.fh_server.sim_maps import attach_model
+
+    data = b'synthetic point model bytes'
+    version = SimpleNamespace(model_sha256=None, floor_id='fake-floor')
+    original = Path.write_bytes
+
+    def partial(path, payload):
+        original(path, payload[:6])
+        raise OSError('simulated file write failure')
+
+    monkeypatch.setattr(Path, 'write_bytes', partial)
+    with pytest.raises(OSError, match='simulated file write failure'):
+        attach_model(version, data, tmp_path, prefix='maps/models')
+    assert version.model_sha256 is None
+    assert not list((tmp_path / 'maps' / 'models' / 'fake-floor').iterdir())
+
+
 def test_p3_agent_report_cannot_clear_the_server_pause(setup):
     from .test_slam_mapping import report, current
     s = setup

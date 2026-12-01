@@ -7,6 +7,7 @@ import re
 import struct
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID, uuid5
 
 from sqlalchemy import create_engine, func, select
@@ -443,6 +444,23 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
     return changed
 
 
+def store_model(destination, data):
+    """Install a complete immutable blob without replacing a concurrent writer's file."""
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if not destination.exists():
+        with TemporaryDirectory(dir=destination.parent, prefix='.model-') as temp:
+            staged = Path(temp) / 'model.glb'
+            staged.write_bytes(data)
+            try:
+                os.link(staged, destination)
+            except FileExistsError:
+                pass
+            else:
+                return
+    if destination.read_bytes() != data:
+        raise ValueError('Static model storage collision')
+
+
 def attach_model(version, data, files_root, prefix='maps/simulation'):
     """Content-addressed GLB copy; the version keeps the last declared model."""
     if data is None:
@@ -451,11 +469,7 @@ def attach_model(version, data, files_root, prefix='maps/simulation'):
     if version.model_sha256 == digest:
         return
     path = Path(prefix) / str(version.floor_id) / (digest.hex() + '.glb')
-    destination = Path(files_root) / path
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    if destination.exists() and destination.read_bytes() != data:
-        raise ValueError('Static model storage collision')
-    destination.write_bytes(data)
+    store_model(Path(files_root) / path, data)
     version.model_path, version.model_sha256 = str(path), digest
 
 
