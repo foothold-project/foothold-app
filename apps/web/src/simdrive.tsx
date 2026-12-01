@@ -367,7 +367,7 @@ export function SimDrive({ shrink = () => sim.reset() }: { shrink?: (cam: Cam) =
     stop,
     stalled && STALLED,
     leaving === 'wait' && '조종권을 반납하고 나가는 중입니다…',
-    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.',
+    leaving === 'fail' && '조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 단추를 누르세요.',
     l.at === 'closed' && l.why,
     open && left < 60 && (moving ? `출입증 ${Math.max(0, left)}초 남음 · 만료되면 실행이 일시정지됩니다. 다시 연결한 뒤 이 화면에서 이어서를 누르세요.`
       : `출입증 ${Math.max(0, left)}초 남음 · 만료되면 로봇이 멈추고 조종권이 비워집니다. 새 출입증으로 다시 연결하세요.`),

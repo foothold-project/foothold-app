@@ -43,7 +43,7 @@ const GROUPS = [
   ['기기', [['sys', '시스템']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [string, string, boolean?, boolean?])[]])[];
 type Tab = (typeof GROUPS)[number][1][number][0];
-/** 서버 값이 아직 없는 항목: 이름 + 까닭 한 줄. 켜고 끄는 척하는 칸은 두지 않는다 */
+/** 서버 값이 없는 항목: 이름 + 까닭 한 줄. 켜고 끄는 척하는 칸은 두지 않는다 */
 const Later = ({ items, label }: { label: string; items: [string, string][] }) => <section className="lv-card" aria-label={label}>
   {(items.length > 1 || items[0][0] !== label) && <h2>{label}</h2>}
   {items.map(([name, why]) => <div key={name} className="st-later" data-later><b>{name}</b><span className="st-note" data-why>{why}</span></div>)}
@@ -118,7 +118,6 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
         <NotificationPreferences cancel={c.cancel} />
       </section>}
       {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
-      {!c.only && <Later label="관절 온도" items={[['관절 온도 기준', '관절 온도 단계(주의 · 경고 · 위험) 기준은 서버 값이 아직 없습니다.']]} />}
     </>)}
     {panel('clip', <>
       {org.saved && org.saved.clip_retention_days == null
@@ -145,7 +144,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     </>)}
     {panel('voice', tab === 'voice' && <section className="lv-card"><VoiceGuide /></section>)}
     {panel('demo', card({ id: 'demo', label: '데모 로봇 표시', fields: DEMO }))}
-    {panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
+    {panel('sys', <section className="lv-card" aria-label="시스템"><button type="button" className="btn" disabled aria-disabled="true" data-sys-pc>서버 · 앱 정보</button><span className="st-note" data-why>PC 화면 설정 › 시스템에서 봅니다.</span></section>)}
     </div>
   </div>;
 }

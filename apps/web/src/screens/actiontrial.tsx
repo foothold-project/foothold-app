@@ -54,10 +54,13 @@ export function useActionSay(res: ActionResult | null | undefined, pending: stri
     if (res.status !== 'RUNNING') done();
   }, [res?.request_id, res?.status, res?.code, pending]);   // eslint-disable-line react-hooks/exhaustive-deps
 }
+/** 이 화면이 모르는 원인 코드(영어 코드 이름을 그대로 보이지 않음 · W188) */
+export const ACT_UNKNOWN_REASON = '로봇이 동작을 하지 않았습니다';
 export function actionResultText(result: ActionResult) {
   const note = actionNote(result); if (note) return note;
   const status = { RUNNING: '대기', SUCCEEDED: '성공', REJECTED: '거부', FAILED: '실패' }[result.status];
-  return `${ACTION_NAMES[result.action]}: ${status} · ${REASONS[result.code] ?? result.code}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
+  const why = REASONS[result.code] ?? (result.status === 'SUCCEEDED' || result.status === 'RUNNING' ? '' : ACT_UNKNOWN_REASON);
+  return `${ACTION_NAMES[result.action] ?? '알 수 없는 동작'}: ${status}${why ? ` · ${why}` : ''}${result.sdk_code == null ? '' : ` (SDK ${result.sdk_code})`}${result.mode == null ? '' : ` · 현재 모드: ${result.mode}`}${result.enabled == null ? '' : ` · 자동 일어나기: ${result.enabled ? '켜짐' : '꺼짐'}`}`;
 }
 
 
@@ -94,7 +97,7 @@ export function ActionTrial({ robot: r, allowed, beforeSend = () => {} }: { robo
     if (pending?.id && result?.request_id === pending.id && result.status !== 'RUNNING') {
       setMessage(actionResultText(result)); setPending(null);
     } else if (pending && clock - pending.at > 5000) {
-      setMessage('동작 결과를 확인하지 못했습니다. 현장에서 로봇을 확인하고 STOP을 누르세요. 자동 재전송하지 않습니다.'); setPending(null);
+      setMessage('동작 결과를 확인하지 못했습니다. 현장에서 로봇을 확인하고 STOP 단추를 누르세요. 자동 재전송하지 않습니다.'); setPending(null);
     }
   }, [clock, result, pending]);
   const send = (action: Name, confirmed = false) => {

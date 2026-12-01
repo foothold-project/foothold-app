@@ -91,7 +91,7 @@ export function runView(s: Sim, pc = false): { notes: string[]; acts: JSX.Elemen
     open && paused && left !== null && `약 ${mmss(left)} 뒤 자동으로 취소됩니다.`,
     // 이어가는 단계는 지금 할 하나만(조종 → 다시 시작 → 이어서 — 다음 단추가 나타나며 안내도 바뀐다)
     open && paused && mine && !record && (!l.lease ? '이어가려면 조종을 누르세요.'
-      : l.st?.latched !== false ? '이어가려면 STOP 을 확인한 뒤 다시 시작을 누르세요.' : '손을 뗀 채 이어서를 누르면 남은 지점부터 다시 갑니다.'),
+      : l.st?.latched !== false ? '이어가려면 정지 잠금을 확인한 뒤 다시 시작을 누르세요.' : '손을 뗀 채 이어서를 누르면 남은 지점부터 다시 갑니다.'),
     open && paused && !mine && '다른 화면에서 건 실행입니다 · 이어서는 그 화면에서만 할 수 있습니다. 취소는 로봇 담당자·총괄만 됩니다.',
     open && runMoving(r) && (mine ? '실행 중에는 수동 조종이 막혀 있습니다. 수동으로 바꾸려면 일시정지 → 로봇이 멈춘 뒤 조종 → 다시 시작.'
       : `${l.st?.holder_type === 'RUN' ? '예약 임무가 실행 중입니다 · 이 화면에서는 일시정지할 수 없습니다'
