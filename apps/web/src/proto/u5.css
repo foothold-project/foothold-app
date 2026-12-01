@@ -1,5 +1,13 @@
 /* 시안 u5_1 ~ u5_6 화면 <style> 값 그대로 (여섯 장이 같음). 선택자 앞 .u5 한 겹 · 자산 주소만 /proto-assets/ 로 */
+/* W25(팀장 12/02 00:12 「라인 맞추는 게 진짜 중요」): 오른쪽 칸(.side) 폭 = 머리줄 오른쪽 묶음(.tbr) 폭 = 이 변수 하나. 둘 다 오른쪽 24 px 에서 끝나므로 「전면 보기」 왼쪽 끝 = 작은 지도 왼쪽 선 */
+.u5{--u5-side:380px}
 .u5 .tb{position:absolute;left:24px;right:24px;top:84px;height:56px;display:flex;align-items:center;gap:14px}
+.u5 .tb .tbr{flex:none;width:var(--u5-side);margin-left:auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.u5 .tb .tbr>*{flex:none;white-space:nowrap}   /* 칸이 줄어 「전면/보기」 두 줄로 꺾이지 않게 */
+/* 세 칸이 380 안에 들게 좌우 여백만 14 → 10(뒤집기 · 데모 표시) · 12(범위 칸): 「뒤 시점 보기」 일 때 제 폭 합 382 → 358 · 높이 · 글 크기는 그대로 */
+.u5 .tb .tbr .flipb,.u5 .tb .tbr .tgl{padding:0 10px}
+.u5 .tb .tbr .seg2 span{padding:0 12px}
+.u5[data-view="map"] .tb .tbr{width:auto}   /* 지도 보기 = 「전면 보기」 없음 · 「로봇 탭에서 열기」 가 들어오면 380 을 넘으므로 제 폭으로 */
 /* 화면 검토용 가짜 자료 띠(팀장 02:41): 위 메뉴 줄과 머리 줄 사이 가운데(타일 경고 띠와 겹치지 않게), 늘 보임 */
 .u5 .fakeband{position:absolute;z-index:6;left:50%;top:66px;transform:translateX(-50%);height:16px;padding:0 10px;border-radius:8px;border:1px solid currentColor;color:var(--u5-amb);font-size:11px;font-weight:800;line-height:14px;white-space:nowrap}
 .u5 .tb .seg2 span{gap:7px;height:34px;padding:0 14px}
@@ -108,7 +116,7 @@
 .u5 .s.w .ic{color:#f2b705}
 .u5 .s.r{color:#ff4d4f;border-color:rgba(255,77,79,.35)}
 .u5 .s.r .ic{color:#ff4d4f}
-.u5 .side{position:absolute;right:24px;top:156px;width:380px;bottom:24px;display:flex;flex-direction:column;gap:14px}
+.u5 .side{position:absolute;right:24px;top:156px;width:var(--u5-side);bottom:24px;display:flex;flex-direction:column;gap:14px}
 .u5 .side .pane{position:relative}
 .u5 .mini{position:relative;height:250px;border-radius:14px;overflow:hidden;background:#0e1116 url(/proto-assets/assets/maps_v2/factory_kr/top_dark.png) no-repeat;background-size:400px 250px;background-position:center}
 /* 작은 지도 고름(팀장 11/30 03:25): 로봇 카드 .sel 과 같은 초록 테두리 · 지도 안 오른쪽 아래 태그(.chip 꼴 · 툴팁 아님) */
