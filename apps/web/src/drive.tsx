@@ -728,7 +728,7 @@ function Screen(c: Ctx) {
     <button type="button" className="g dk btn u1-acts" aria-expanded={acts} onClick={pickActs} data-u1-acts>동작</button>
     {/* 시나리오가 쥔 로봇 «조종 시작» 확인(시안 .scrim + .dlg · 가림막은 손가락을 막지 않음) */}
     {ask != null && ask === (l.state?.run?.run_id ?? '') && l.holder?.type === 'RUN' && <><div className="scrim" />
-      <div className="g dlg dv-ask" role="dialog" aria-labelledby="dv-run-t">
+      <div className="g dk dlg dv-ask" role="dialog" aria-labelledby="dv-run-t">{/* 어둠 판 = 다른 폰 대화 칸과 같은 g dk dlg(W157) */}
         <div className="h" id="dv-run-t">조종 시작</div>
         <div className="s"><span translate="no">{r.name}</span>이 시나리오를 실행 중입니다. 조종을 시작하면 시나리오가 일시정지됩니다.</div>
         <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(null)}>취소</button><button type="button" className="dpri" onClick={() => start(ask)}>일시정지하고 조종</button></div>

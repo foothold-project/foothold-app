@@ -100,7 +100,10 @@
 /* 시나리오 확인 창(시안 .dlg): 옛 .dv-ask 꼴이 이기지 않게 · 시안 .bts span 값을 button 에 · 가림막은 손가락을 막지 않음(STOP · 정지 머리줄 그대로) */
 /* 확인 창 폭(시안 372)은 좁은 세로(320)에서 화면 밖(-26 ~ 346)으로 나갔다: 모든 .dlg(다시 시작 · 걷기 모드 · 조종 시작)를 무대 폭 - 좌우 12 안으로 */
 .proto.u1d .dlg{max-width:calc(100% - 24px);box-sizing:border-box}
-.proto.u1d .dlg.dv-ask{display:block;color:var(--ink)}
+.proto.u1d .dlg.dv-ask{display:block}   /* 글 색은 .g.dk(어둠 흰 글 · 밝음 .proto.light .g.dk 검은 글 · W157 dv-ask 도 g dk dlg) */
+/* 폰 대화 칸 여섯(고르기 · 스캔 시작 · ScanNextDlg · 걷기 모드 · 다시 시작 · 시나리오 일시정지 dv-ask)은 뒤가 비치지 않게: 반투명 유리(.g.dk · .proto.light .g.dk) 위로 호박색 끊김 띠가 비쳤음(W157 · run10 남는 점 4).
+   바탕 = PC 대화 칸 .dv-ask(drive.css) 의 불투명 var(--panel) 그대로(어둠 · 밝음 각 테마 card 값). 테 · 그림자 · 글 색은 유리 그대로 */
+.proto .g.dk.dlg,.proto.light .g.dk.dlg{background:var(--panel)}
 .u1d .dlg .bts button{flex:1;height:44px;border-radius:14px;display:flex;align-items:center;justify-content:center;font-size:13.5px;font-weight:800}
 .u1d .dlg .bts .dsec{border:1px solid rgba(0,0,0,.06)}
 /* 걷기 모드 · 다시 시작 확인 창(.g.dk · 스캔 고르기 칸과 같은 유리 · W155): 어둠 판 안 단추 = 스캔 진행 줄 회색 단추(.u142 .sp .p1) 값 · 흰 글 · 안내 글 흐린 흰색. 밝은 판은 .proto.light .g.dk + 시안 .dsec 그대로 */
