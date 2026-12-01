@@ -168,11 +168,12 @@ it('로봇 추가 본문과 하단 버튼을 같은 두 칸 격자에 둔다', (
   expect(addCss).toMatch(/\.u4 \.addf-cols,\.u4 \.addf-foot\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\);gap:14px\}/);
 });
 
-it.each([10, 20])('%i대 타일과 작은 지도의 3D Top 배치를 유지한다', async (count) => {
+it.each([10, 20])('%i대를 조로 나눈 타일과 작은 지도의 3D Top 배치를 유지한다', async (count) => {
   await control(count);
-  expect(box.querySelectorAll('.wall .tile')).toHaveLength(count);
+  expect(box.querySelectorAll('.wall .tile')).toHaveLength(8);
+  expect(find('.page-controls span').textContent).toBe(`1 / ${Math.ceil(count / 8)}`);
   expect(box.querySelectorAll('.wall [data-fact]')).toHaveLength(0);
-  mouse(find('.tile[data-robot="r1"]'), 'click', 1);
+  mouse(find('.wall .tile'), 'click', 1);
   expect(box.querySelectorAll('[data-picked-cells] [data-fact]')).toHaveLength(4);
   expect(find('.mini').hasAttribute('data-mini-top')).toBe(true);
   expect(find('.mini').querySelector('[data-mini-img]')).toBeNull();

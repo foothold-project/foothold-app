@@ -55,6 +55,11 @@ const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
 const tiles = () => $$('[aria-label="로봇 타일"] .tile');
 const tile = (id: string) => $(`.tile[data-robot="${id}"]`);
+const nextGroup = () => {
+  act(() => $('button[aria-label="다음 조"]').click());
+  act(() => $('.wall-layer.entering').dispatchEvent(new Event('animationend', { bubbles: true })));
+};
+const groupNumber = () => $('.page-controls span').textContent;
 /** 시안 .sts 칸의 큰 글(작은 글 빼고) */
 const fact = (id: string, k: string) => { const e = tile(id).querySelector(`[data-fact="${k}"]`); return e ? [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('') : null; };
 const small = (id: string, k: string) => tile(id).querySelector(`[data-fact="${k}"] small`)?.textContent ?? null;
@@ -88,7 +93,7 @@ describe('관제 탭', () => {
     mount('u-kim', EIGHT); feed(EIGHT, runs(['k1', 'k2', 'k3', 'k4', 'k5', 'k6']));
     await act(async () => {});
     const u5 = $('.proto > main.u5');
-    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall', 'side']);
+    expect([...u5.children].map((e) => e.className)).toEqual(['tb', 'wall-window', 'side']);
     expect($$('.u5 .tb .seg2 [data-v]').map((e) => e.textContent)).toEqual(['타일 보기', '지도 보기']);
     expect($('.u5 .tb [data-home]')).toBeNull();   // 「첫 화면으로」 는 머리 줄에서 뺌 · 지도 보기 안 「전체 보기」(팀장 02:21)
     expect($$('.u5 .tb .cnt').map((e) => e.dataset.sum)).toEqual(['임무 중', '충전', '점검', '연결 중', '대기', '시뮬', '경고', '주의']);
@@ -162,14 +167,15 @@ describe('관제 탭', () => {
     expect(tile('k2').querySelector('.nm .md')!.textContent).toBe('');   // 걷기 모드를 받기 전
   });
 
-  it('PC 첫 화면 = 관제(메뉴 첫 탭), 20대: 타일 20 칸 모두(팀장 02:41 · 스크롤 0) · 아래 네 칸 뺌 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
+  it('PC 첫 화면 = 관제, 20대: 첫 조 8대 · 아래 네 칸 뺌 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
     dashOk({ robots_attention: 1 });
     mount('u-kim', TWENTY); feed(TWENTY);
     await act(async () => {});
     expect($('h1').textContent).toBe('관제');
     expect($('[aria-label="주 메뉴"] [aria-current="page"]').getAttribute('data-href')).toBe('#/control');
-    expect(tiles()).toHaveLength(20);
-    expect($('[aria-label="로봇 타일"]').dataset.count).toBe('20'); expect($('[aria-label="로봇 타일"]').dataset.all).toBe('20');
+    expect(tiles()).toHaveLength(8);
+    expect($('[aria-label="로봇 타일"]').dataset.count).toBe('8'); expect($('[aria-label="로봇 타일"]').dataset.all).toBe('20');
+    expect(groupNumber()).toBe('1 / 3');
     expect($('[data-wall-rest]')).toBeNull();   // 안내문 없음
     expect($('main.u5').dataset.cells).toBe('off'); expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
     expect(tiles()[0].dataset.robot).toBe('g9');
@@ -180,43 +186,42 @@ describe('관제 탭', () => {
     expect(wallGrid(8).zoom).toBe(1);   // 8 칸 = 시안 4×2 그대로(줄이지 않음)
   });
 
-  it('대수별 격자(팀장 02:41): 8 대 이하는 시안 그대로 · 10 · 20 대는 열 · 줄이 늘고 모두 보임', () => {
-    expect([4, 8].map((n) => wallGrid(n).cols)).toEqual([2, 4]);
-    const g10 = wallGrid(10), g20 = wallGrid(20);
-    expect(g10.cols).toBeGreaterThan(4); expect(g20.cols).toBeGreaterThanOrEqual(g10.cols);
-    expect(g10.cols * g10.rows).toBeGreaterThanOrEqual(10); expect(g20.cols * g20.rows).toBeGreaterThanOrEqual(20);
-    expect(g20.zoom).toBeLessThan(1);
+  it('20 대는 4 × 2 격자를 유지하며 8 · 8 · 4 대를 모두 보여 준다', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
-    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe(`repeat(${g20.units ?? g20.cols},1fr)`);
+    const ids = tiles().map((t) => t.dataset.robot);
+    for (const count of [8, 4]) {
+      nextGroup();
+      expect(tiles()).toHaveLength(count);
+      expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe('repeat(4,1fr)');
+      ids.push(...tiles().map((t) => t.dataset.robot));
+    }
+    expect(new Set(ids)).toEqual(new Set(TWENTY.map((r) => r.id)));
   });
-  // GAP-owner 81 줄 · STATUS (23:52) 13: 10 · 20 대 한 화면 · 상태 칩 합 = 로봇 수 · 빈 칸(유령 타일) 없음 · 고른 테두리 하나
-  const wallCheck = (n: number) => {
-    const w = $('[aria-label="로봇 타일"]'), g = wallGrid(n), cols = g.units ?? g.cols;
-    const spans = [...w.children].map((c) => Number((c as HTMLElement).style.gridColumn.replace('span ', '')) || 1);
-    return { tiles: tiles().length, count: w.dataset.count, cells: spans.reduce((a, b) => a + b, 0), grid: cols * g.rows,
+  const wallCheck = () => {
+    const w = $('[aria-label="로봇 타일"]');
+    return { tiles: tiles().length, count: w.dataset.count, page: groupNumber(),
       states: ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'].reduce((a, k) => a + Number($(`[data-sum="${k}"] b`).textContent || 0), 0) };
   };
-  for (const n of [9, 10, 20]) it(`[GAP 81] 실제 ${n} 대: 타일 ${n} · 상태 칩 합 ${n} · 격자 칸 = 타일 칸(빈 칸 없음) · 누르면 고른 테두리 하나`, () => {
+  for (const n of [9, 10, 20]) it(`[GAP 81] 실제 ${n} 대: 첫 조 8대 · 상태 칩 합 ${n} · 누르면 고른 테두리 하나`, () => {
     const R = TWENTY.slice(0, n);
     mount('u-kim', R); feed(R);
-    const c = wallCheck(n);
-    expect(c).toEqual({ tiles: n, count: String(n), cells: c.grid, grid: c.grid, states: n });
+    expect(wallCheck()).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: n });
     act(() => { tile('g5').click(); });
     expect($$('.u5 .tile.sel').map((t) => t.dataset.robot)).toEqual(['g5']);
   });
-  for (const n of [10, 20] as const) it(`[GAP 81] 가짜 ?fake=${n} (서버 8 대 + 가짜): 타일 ${n} · 상태 칩 합 ${n} · 빈 칸 없음`, async () => {
+  for (const n of [10, 20] as const) it(`[GAP 81] 가짜 ?fake=${n}: 첫 조 8대 · 상태 칩 합 ${n} · 필터를 바꾸면 첫 조`, async () => {
     url(`?fake=${n}`); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    const c = wallCheck(n);
-    expect(c).toEqual({ tiles: n, count: String(n), cells: c.grid, grid: c.grid, states: n });
-    // 필터 겹침: 상태 칩 둘 = 두 수의 합만 타일 · 그 대수로 격자 · 빈 칸 없음 · 칩 수는 그대로
+    expect(wallCheck()).toEqual({ tiles: 8, count: '8', page: `1 / ${Math.ceil(n / 8)}`, states: n });
+    nextGroup();
+    // 상태 칩 둘 = 두 수의 합만큼 조를 나눔. 상태 칩에는 전체 범위의 대수가 남는다.
     const num = (k: string) => Number($(`[data-sum="${k}"] b`).textContent);
     const want = num('임무 중') + num('대기');
     act(() => { $('[data-sum="임무 중"]').click(); }); act(() => { $('[data-sum="대기"]').click(); });
-    const f = wallCheck(want);
-    expect(f).toEqual({ tiles: want, count: String(want), cells: f.grid, grid: f.grid, states: n });
+    const first = Math.min(want, 8);
+    expect(wallCheck()).toEqual({ tiles: first, count: String(first), page: `1 / ${Math.ceil(want / 8)}`, states: n });
   });
-  it('무대 높이(조정 00:15): 16:10 창(1440 × 1000 · 무대 1333)은 타일 벽이 세로로 늘어난 높이(1153)로 격자를 고름 · 16:9 는 900 그대로', () => {
+  it('무대 높이(조정 00:15): 16:10 창(1440 × 1000 · 무대 1333)에서 벽은 세로로 늘고 조는 4 × 2를 유지한다', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     expect($('.proto[data-layout=pc]').dataset.stageH).toBe('1080'); expect(wallH()).toBe(900);
     act(() => root!.unmount()); root = null; box.remove();
@@ -224,10 +229,9 @@ describe('관제 탭', () => {
     const p = $('.proto[data-layout=pc]');
     expect(p.dataset.stageH).toBe('1333'); expect(p.style.height).toBe('1333px'); expect(p.style.getPropertyValue('--stage-h')).toBe('1333px');
     expect(frameCss).toContain('.proto[data-layout=pc] .proto:where(.u4,.u7,.u9){height:var(--stage-h,1080px)}');   // 무대를 덮는 안쪽 화면도 같은 높이(시안 pc.pv.css 1080 은 그대로)
-    const tall = wallGrid(20, 1153);
-    expect(wallH()).toBe(1153); expect(tall.zoom).toBeGreaterThan(wallGrid(20).zoom);
-    expect($('[aria-label="로봇 타일"]').style.gridTemplateRows).toBe(`repeat(${tall.rows},1fr)`);
-    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe(`repeat(${tall.units ?? tall.cols},1fr)`);
+    expect(wallH()).toBe(1153);
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateRows).toBe('repeat(2,1fr)');
+    expect($('[aria-label="로봇 타일"]').style.gridTemplateColumns).toBe('repeat(4,1fr)');
   });
   it('네 칸 문턱(CELLS_MAX): 문턱 이하 = 타일에 있음 · 넘으면 뺌 · ?cells=on|off 로 두 판', () => {
     expect(CELLS_MAX).toBe(8);
@@ -238,7 +242,7 @@ describe('관제 탭', () => {
     expect(tiles()).toHaveLength(8); expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
     act(() => root!.unmount()); root = null; box.remove();
     url('?cells=on'); mount('u-kim', TWENTY); feed(TWENTY);
-    expect(tiles()).toHaveLength(20); expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
+    expect(tiles()).toHaveLength(8); expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
   });
   it('선택된 로봇 칸 이름: 띄어쓰기 없는 긴 이름도 칸 안에서 줄바꿈(min-width 0 · overflow-wrap anywhere · 이름은 그대로)', () => {
     const LONG = 'Go2X' + 'ABCDEFGHIJ'.repeat(5) + 'KLMNOP';
@@ -262,7 +266,9 @@ describe('관제 탭', () => {
     const robot = vi.spyOn(api, 'robot');
     url('?fake=10'); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    expect(tiles()).toHaveLength(10); expect($('[data-fake]').textContent).toBe('화면 검토용 가짜 자료 · 로봇 10 대');
+    expect($('[data-fake]').textContent).toBe('화면 검토용 가짜 자료 · 로봇 10 대');
+    nextGroup();
+    expect(tiles()).toHaveLength(2);
     const f1 = tiles().find((t) => t.dataset.t === '가짜 1')!;
     act(() => { f1.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
     expect($('[data-picked] [data-fake-block]').getAttribute('aria-disabled')).toBe('true');
@@ -278,25 +284,28 @@ describe('관제 탭', () => {
   it('글 바닥(MIN_TEXT_PX · 조정 03:00): zoom 에 따라 줄을 뺌(위치 → 진행 → 임무) · 이름 · 배지 · 경고 띠는 남김 · 글 칸은 --minpx 로 키움', () => {
     expect(MIN_TEXT_PX).toBe(10);
     expect([1, 0.95, 0.85, 0.75, 0.555].map((z) => dropLines(z))).toEqual([0, 0, 1, 2, 3]);   // 11 px × zoom 이 바닥의 1 · 0.9 · 0.8 배
-    expect(dropLines(wallGrid(8).zoom)).toBe(0); expect(dropLines(wallGrid(20).zoom)).toBe(3);
     mount('u-kim', TWENTY); feed(TWENTY);
+    expect($('main.u5').dataset.drop).toBe('0');
+    act(() => $('.size-toggle').click());
     expect($('main.u5').dataset.drop).toBe('3');
     const t = tile('g9');
     expect(t.querySelectorAll('.inf .ln, .inf .pg')).toHaveLength(0);   // 임무 · 진행 · 위치 줄 모두 뺌
     expect(t.querySelector('.nm b')!.textContent).toBe(t.dataset.t); expect(t.querySelector('[data-badge], [data-stop-line]')).not.toBeNull(); expect(t.querySelector('[data-warn-flag]')).not.toBeNull();
-    const z = t.closest<HTMLElement>('[data-tz]')!; expect(z.style.getPropertyValue('--minpx')).toBe(`${(10 / wallGrid(20).zoom).toFixed(2)}px`);
+    const z = t.closest<HTMLElement>('[data-tz]')!; expect(z.style.getPropertyValue('--minpx')).toBe(`${(10 / Number(z.dataset.tz)).toFixed(2)}px`);
     expect(u5Css).toContain('.u5 .tile .chip,.u5 .tile .s small{font-size:max(11px,var(--minpx,0px))}');
     act(() => root!.unmount()); root = null; box.remove();
     url('?minpx=0'); mount('u-kim', TWENTY); feed(TWENTY);   // 바닥 끈 판(빠지기 전): 줄을 빼지 않고 글도 키우지 않음
+    act(() => $('.size-toggle').click());
     expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.inf .ln').length).toBe(2);
     expect(tile('g9').closest<HTMLElement>('[data-tz]')!.style.getPropertyValue('--minpx')).toBe('');
   });
   it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 신호 없음 없음) · 줄은 진짜 로봇 뒤', async () => {
     url('?fake=20'); mount('u-kim', EIGHT); feed(EIGHT);
     await act(async () => {});
-    const ids = tiles().map((t) => t.dataset.robot!), firstFake = ids.findIndex((id) => id.startsWith('fake-'));
-    expect(firstFake).toBe(8); expect(ids.slice(firstFake).every((id) => id.startsWith('fake-'))).toBe(true);
+    expect(tiles().every((t) => !t.dataset.robot!.startsWith('fake-'))).toBe(true);
+    nextGroup();
     const fk = tiles().filter((t) => t.dataset.robot!.startsWith('fake-'));
+    expect(fk).toHaveLength(8);
     expect(fk.every((t) => t.querySelector('[data-demo]') && !t.querySelector('.chip.sim') && !t.classList.contains('sim'))).toBe(true);
     expect(fk.some((t) => t.textContent!.includes('신호 없음'))).toBe(false);
   });
@@ -1004,7 +1013,8 @@ describe('관제 탭', () => {
     expect($$('.u5 .mks .mk3')).toHaveLength(20);
     expect($$('.u5 .mks .mk3').every((e) => e.style.display === 'none')).toBe(true);   // 위치가 오기 전에는 표지를 그리지 않음
     act(() => { seg('보기', 0).click(); });
-    expect(tiles()).toHaveLength(20);   // 타일도 지도 보기도 20 대 전부(팀장 02:41)
+    expect(tiles()).toHaveLength(8);
+    expect(groupNumber()).toBe('1 / 3');
   });
 
   // GATE d279366c(W15): 경고는 시뮬 색보다 먼저(머리 줄 경고 수 = 3D 빨간 이름표 수). 경고 없는 시뮬은 그대로 K-08 꼴

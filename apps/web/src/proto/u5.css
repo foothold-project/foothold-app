@@ -7,6 +7,18 @@
 /* 세 칸이 380 안에 들게 좌우 여백만 14 → 10(뒤집기 · 데모 표시) · 12(범위 칸): 「뒤 시점 보기」 일 때 제 폭 합 382 → 358 · 높이 · 글 크기는 그대로 */
 .u5 .tb .tbr .flipb,.u5 .tb .tbr .tgl{padding:0 10px}
 .u5 .tb .tbr .seg2 span{padding:0 12px}
+.u5 .wall-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
+.u5 .wall-tools+.tbr{margin-left:0}
+.u5 .page-controls,.u5 .size-toggle{box-sizing:border-box;height:44px;display:flex;align-items:center;border:1px solid var(--line);border-radius:13px;background:rgba(255,255,255,.05);color:var(--u5-on);font:inherit;font-size:13.5px;font-weight:700}
+.proto.light .u5 .page-controls,.proto.light .u5 .size-toggle{background:#F6F7F6}
+.u5 .size-toggle{gap:7px;padding:0 11px;white-space:nowrap;cursor:pointer}
+.u5 .size-toggle>span{display:flex}
+.u5 .page-controls button{display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:12px;background:transparent;color:inherit;cursor:pointer}
+.u5 .page-controls button[aria-disabled="true"]{color:var(--mu2);opacity:.55;cursor:default}
+.u5 .page-controls button:hover:not([aria-disabled="true"]),.u5 .size-toggle:hover{background:color-mix(in srgb,var(--u5-on) 8%,transparent)}
+.u5 .page-controls span{min-width:38px;text-align:center;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
+.u5 .turn-notice{position:absolute;z-index:8;top:159px;left:50%;transform:translateX(-50%);margin:0;padding:8px 16px;background:#1B2028;color:var(--u5-on);border:1px solid var(--line);border-radius:12px;font-size:13px;white-space:nowrap}
+.proto.light .u5 .turn-notice{background:#FFFFFF}
 .u5[data-view="map"] .tb .tbr{width:auto}   /* 지도 보기 = 「전면 보기」 없음 · 「로봇 탭에서 열기」 가 들어오면 380 을 넘으므로 제 폭으로 */
 /* 화면 검토용 가짜 자료 띠(팀장 02:41): 위 메뉴 줄과 머리 줄 사이 가운데(타일 경고 띠와 겹치지 않게), 늘 보임 */
 .u5 .fakeband{position:absolute;z-index:6;left:50%;top:66px;transform:translateX(-50%);height:16px;padding:0 10px;border-radius:8px;border:1px solid currentColor;color:var(--u5-amb);font-size:11px;font-weight:800;line-height:14px;white-space:nowrap}
@@ -29,6 +41,29 @@
 .u5 .tgl.on i{background:#00c389}
 .u5 .tgl.on i::after{left:16px}
 .u5 .wall{position:absolute;left:24px;top:156px;width:1472px;bottom:24px;display:grid;gap:20px 14px}
+.u5 .wall-window{position:absolute;left:24px;right:calc(24px + var(--u5-side) + 20px);top:156px;bottom:24px;overflow:clip;overflow-clip-margin:8px;isolation:isolate}
+.u5 .wall-layer{position:absolute;inset:0}
+.u5 .wall-layer .identity{height:44px;display:flex;align-items:center;gap:11px;color:var(--u5-on)}
+.u5 .wall-layer .identity h2{margin:0;font-size:22px;line-height:32px;letter-spacing:-.03em;font-weight:800}
+.u5 .wall-layer .identity span{color:var(--mu2);font-size:13px;font-weight:700;white-space:nowrap}
+.u5 .wall-layer .wall{left:0;top:48px;width:100%;bottom:0}
+.u5 .wall-layer .wall.small{width:min(100%,1020px);height:min(calc(100% - 48px),400px);gap:10px 12px}
+.u5 .wall-layer .tile{min-width:0;min-height:0}
+.u5 .wall-layer .wall .cv{flex:1 1 0;min-height:0}
+.u5 .wall-layer .wall .inf{flex:none}
+.u5 .wall-window[data-direction="down"]{--u5-enter:103%;--u5-exit:-103%}
+.u5 .wall-window[data-direction="up"]{--u5-enter:-103%;--u5-exit:103%}
+.u5 .wall-layer.entering,.u5 .wall-layer.leaving{animation-duration:490ms;animation-timing-function:cubic-bezier(.26,.78,.22,1);animation-fill-mode:both;pointer-events:none}
+.u5 .wall-layer.entering{animation-name:u5-layer-enter}
+.u5 .wall-layer.leaving{animation-name:u5-layer-leave}
+@keyframes u5-layer-enter{from{transform:translateY(var(--u5-enter))}to{transform:translateY(0)}}
+@keyframes u5-layer-leave{from{transform:translateY(0)}to{transform:translateY(var(--u5-exit))}}
+@keyframes u5-layer-fade-in{from{opacity:0}to{opacity:1}}
+@keyframes u5-layer-fade-out{from{opacity:1}to{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+ .u5 .wall-layer.entering{animation:135ms ease both u5-layer-fade-in}
+ .u5 .wall-layer.leaving{animation:135ms ease both u5-layer-fade-out}
+}
 .u5 .tile{position:relative;border-radius:18px;background:linear-gradient(180deg,rgba(255,255,255,.065),rgba(255,255,255,.025));border:1px solid rgba(255,255,255,.10);
  box-shadow:0 12px 30px rgba(0,0,0,.30),inset 0 1px 0 rgba(255,255,255,.08);display:flex;flex-direction:column;overflow:visible}
 .u5 .tile.sel{border:1.5px solid #00c389;box-shadow:0 0 0 4px rgba(0,195,137,.18),0 12px 30px rgba(0,0,0,.30)}
@@ -181,9 +216,6 @@
 .u5 [data-go]{cursor:pointer}
 
 
-/* 9 대부터(.wall.many): 칸이 타일보다 크면 카메라 칸이 늘어 빈 가운데가 생기지 않게. 8 대까지는 시안 그대로 */
-.u5 .wall.many .tile .cv{flex:1 0 auto}
-.u5 .wall.many .tile .inf{flex:none}
 /* 걸러 1 · 2 대(.wall.split · 팀장 11/30 03:25): 타일이 벽 높이만큼 커지니 카메라 칸이 늘어 채움 */
 .u5 .wall.split .tile .cv{flex:1 0 auto}
 .u5 .wall.split .tile .inf{flex:none}
