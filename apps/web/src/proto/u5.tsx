@@ -271,6 +271,7 @@ export const order = (l: TileFacts[]) => { const o = fleetOrder(l, tileUrgent, (
  *  4) 남은 실기  5) 데모(임무 중 먼저)  6) 시뮬 하나  7) 그 밖은 받은 차례(order).
  *  고른 로봇은 원래 줄 차례(order)대로 둔다. 남은 로봇은 지도 보기 · 작은 지도 · 최근 경고 · 로봇 탭 목록에 그대로 나온다 */
 export const WALL_MAX = 8;
+const SMALL_WALL_MAX = 16;
 export function wallPick(all: TileFacts[], max = WALL_MAX): TileFacts[] {
   if (all.length <= max) return all;
   const red = (f: TileFacts) => f.level === 'crit' || f.level === 'bad', sims = all.filter((f) => f.sim);
@@ -295,7 +296,9 @@ export const wallH = () => (stageOn() ? vh() : 1080) - 180;
 export function wallGrid(n: number, h = WALL_H): { cols: number; rows: number; zoom: number; units?: number; span?: number[] } {
   if (n <= 4) return { cols: 2, rows: 2, zoom: 1 };
   if (n <= 8) return { cols: 4, rows: 2, zoom: 1 };
-  const b = fitGrid(n, h);
+  return fillWallRows(n, fitGrid(n, h));
+}
+function fillWallRows(n: number, b: { cols: number; rows: number; zoom: number }): ReturnType<typeof wallGrid> {
   if (b.cols * b.rows === n) return b;
   const base = Math.floor(n / b.rows), extra = n % b.rows, ks = Array.from({ length: b.rows }, (_, r) => base + (r < extra ? 1 : 0));
   const gcd = (x: number, y: number): number => (y ? gcd(y, x % y) : x), units = ks.reduce((l, k) => (l * k) / gcd(l, k), 1);
@@ -736,7 +739,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const [from, setFrom] = useState<DOMRect | null>(null), [focus, setFocus] = useState(''), [home, setHome] = useState(0);
   // 전체 보기: 지도 보기 안이면 지금 카메라에서 전체 시점으로 날아감(컷 없음 · 팀장 03:20), 밖이면 지도 보기를 새로 엶
   const [homeTick, setHomeTick] = useState(0);
-  const [turn, setTurn] = useState<{ page: number; from: number | null }>({ page: 0, from: null });
+  const [turn, setTurn] = useState<{ start: number; from: number | null }>({ start: 0, from: null });
   const [small, setSmall] = useState(false);
   const [notice, setNotice] = useState('');
   const noticeTimer = useRef<number>();
@@ -744,8 +747,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const lastWheel = useRef(-Infinity);
   const clearNotice = useCallback(() => { window.clearTimeout(noticeTimer.current); setNotice(''); }, []);
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
-  const resetTurn = () => { setTurn({ page: 0, from: null }); clearNotice(); };
-  const finishTurn = () => setTurn((t) => t.from === null ? t : { page: t.page, from: null });
+  const resetTurn = () => { setTurn({ start: 0, from: null }); clearNotice(); };
+  const finishTurn = () => setTurn((t) => t.from === null ? t : { ...t, from: null });
   const toHome = () => { if (view === 'map') { setHomeTick((k) => k + 1); return; } setFrom(null); setFocus(''); setHome((k) => k + 1); setView('map'); };   // 전체 보기 = 지도 보기 첫 시점(무리 가운데) · 지도 보기 안 단추(팀장 02:21)
   const [pick, setPick] = useState<Group[]>([]), flip = (g: Group) => { resetTurn(); setPick((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g])); };
   const [view, setViewNow] = useState<'tiles' | 'map'>(() => fleetView.who === me ? fleetView.v : 'tiles');
@@ -779,15 +782,17 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
-  const wall = wallOrder(shown), pageTotal = Math.max(1, Math.ceil(wall.length / WALL_MAX));
+  const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
+  const pageTotal = Math.max(1, Math.ceil(wall.length / pageSize));
   const hasTiles = view === 'tiles' && wall.length > 0;
-  const page = Math.min(turn.page, pageTotal - 1);
+  const start = turn.start < wall.length ? turn.start : Math.max(0, (pageTotal - 1) * pageSize);
+  const page = Math.floor(start / pageSize);
   const leaving = turn.from !== null && turn.from < pageTotal && turn.from !== page ? turn.from : null;
   const moving = leaving !== null;
   const direction = leaving !== null && leaving > page ? 'up' : 'down';
   useEffect(() => {
-    if (turn.page !== page || (turn.from !== null && !moving)) setTurn({ page, from: null });
-  }, [turn, page, moving]);
+    if (turn.start !== start || (turn.from !== null && !moving)) setTurn({ start, from: null });
+  }, [turn, start, moving]);
   const turnBy = useCallback((offset: number, showReason: boolean) => {
     if (moving) return;
     const to = page + offset;
@@ -799,8 +804,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       return;
     }
     clearNotice();
-    setTurn((t) => t.from === null ? { page: to, from: page } : t);
-  }, [moving, page, pageTotal, clearNotice]);
+    setTurn((t) => t.from === null ? { start: to * pageSize, from: page } : t);
+  }, [moving, page, pageSize, pageTotal, clearNotice]);
   useEffect(() => {
     const el = wallWindow.current;
     if (!el) return;
@@ -815,20 +820,23 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     return () => el.removeEventListener('wheel', wheel);
   }, [hasTiles, turnBy]);
   const cells = cellsOn(wall.length), split = pick.length > 0 && wall.length <= 2;
-  const g = wallGridFor(Math.min(wall.length, WALL_MAX), split);
-  const zoom = small ? 0.68 : 1, drop = dropLines(zoom);
+  const largeGrid = wallGridFor(Math.min(wall.length, WALL_MAX), split);
+  const zoom = small ? 0.68 : 1, drop = 0;
   const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
   const layer = (index: number) => {
     const out = index === leaving;
-    const group = wall.slice(index * WALL_MAX, (index + 1) * WALL_MAX);
+    const group = wall.slice(index * pageSize, (index + 1) * pageSize);
+    const rows = group.length > 5 ? 2 : 1;
+    const g = small ? fillWallRows(group.length, { cols: Math.ceil(group.length / rows), rows, zoom }) : largeGrid;
     return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}`}
       aria-hidden={out || undefined} ref={(el) => { el?.toggleAttribute('inert', moving); }}
       onAnimationEnd={(e) => { if (moving && !out && e.target === e.currentTarget) finishTurn(); }}>
       <div className="identity"><h2>{index === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
-      <div className={`wall${split ? ' split' : ''}${small ? ' small' : ''}`} data-split={split ? group.length : undefined}
-        style={{ gridTemplateColumns: `repeat(${g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }}
+      <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
+        style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`,
+          gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,196px)' : '1fr'})` }}
         aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
-        {group.map((f) => <ZoomBox key={f.x.id} zoom={zoom}><Tile f={f} sel={f.x.id === sel} front={front}
+        {group.map((f, i) => <ZoomBox key={f.x.id} zoom={zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front}
           open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}
       </div>
     </div>;
@@ -857,13 +865,14 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       {cnt('주의', IC.warn, n(GROUP['주의']), 'var(--u5-amb)')}
       {why && <span className="ap-sr" role="alert" data-dash-err>{why}</span>}
       {hasTiles && <div className="wall-tools">
-        <button type="button" className="size-toggle" onClick={() => setSmall((wasSmall) => !wasSmall)}>
+        <button type="button" className="size-toggle" onClick={() => { finishTurn(); clearNotice(); setSmall((wasSmall) => !wasSmall); }}>
           <span aria-hidden="true">{I(19, small ? IC.tiles : IC.dense)}</span>{small ? '크게' : '작게'}
         </button>
         <div className="page-controls" role="group" aria-label="조 넘기기">
           <button type="button" aria-label="이전 조" aria-controls="control-wall" aria-disabled={page === 0} onClick={() => turnBy(-1, true)}>{I(18, IC.up)}</button>
           <span aria-live="polite">{page + 1} / {pageTotal}</span>
           <button type="button" aria-label="다음 조" aria-controls="control-wall" aria-disabled={page + 1 >= pageTotal} onClick={() => turnBy(1, true)}>{I(18, IC.down)}</button>
+          {notice && <p className="g dk turn-notice" role="status">{notice}</p>}
         </div>
       </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
@@ -882,7 +891,6 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {[...(leaving === null ? [] : [leaving]), page].map(layer)}
       </div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
-    {notice && <p className="turn-notice" role="status">{notice}</p>}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
@@ -894,10 +902,10 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   </main>;
 }
 /** 같은 칸의 카메라를 다시 열지 않고 크기만 바꾼다. --minpx는 화면에서 보이는 글의 최소 크기를 지킨다. */
-const ZoomBox = ({ zoom, children }: { zoom: number; children: ReactNode }) => {
+const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; children: ReactNode }) => {
   const min = minTextPx();
   return <div data-tz={zoom < 1 ? zoom.toFixed(3) : undefined}
-    style={zoom < 1 ? { display: 'grid', minWidth: 0, minHeight: 0, zoom, ...(min ? { ['--minpx' as string]: `${(min / zoom).toFixed(2)}px` } : {}) } : { display: 'contents' }}>
+    style={zoom < 1 ? { display: 'grid', minWidth: 0, minHeight: 0, zoom, gridColumn: span ? `span ${span}` : undefined, ...(min ? { ['--minpx' as string]: `${(min / zoom).toFixed(2)}px` } : {}) } : { display: 'contents' }}>
     {children}
   </div>;
 };
