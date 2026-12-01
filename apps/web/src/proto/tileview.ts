@@ -277,6 +277,7 @@ class Tiles {
   world = new THREE.Group(); body: Body | null = null; walk: Walk | null = null; cyber: THREE.ShaderMaterial | null = null;
   /** 바닥 표시 [어두운 판, 밝은 판](밝은 판 = 밝음 1 색 · padanim PAD_LIGHT) */ pads: Record<'charge' | 'check', THREE.Group>[] | null = null;
   grid!: THREE.Points; gm!: THREE.ShaderMaterial; site: THREE.Group | null = null;
+  private siteRequested = false;
   goalG = new THREE.Group(); goalRings: THREE.Group[] = []; goalDots: THREE.Points | null = null;
   /** 고리 · 테 · 경로: 바닥 바로 위(로봇 몸 · 벽이 가리면 가려짐 · 바닥과 겹쳐 깜빡이지 않게 polygonOffset) · 경로는 조금 비침 */
   goalMat = new THREE.MeshBasicMaterial({ color: GOAL_COLOR, depthWrite: false, transparent: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
@@ -342,7 +343,6 @@ class Tiles {
         gl_FragColor=vec4(col*mix(0.18+1.25*f, ${SITE_SIM.k[0].toFixed(3)}+${SITE_SIM.k[1].toFixed(3)}*f, site)*mix(sl, ${SITE_SIM.s.toFixed(3)}+${(1 - SITE_SIM.s).toFixed(3)}*sl, site), mix(0.14+0.7*f, ${SITE_SIM.a[0].toFixed(3)}+${SITE_SIM.a[1].toFixed(3)}*f, site)); }` });
     loadGo2().then((b) => { if (b) { this.body = b; s.add(b.root); } });
     loadWalk().then((w) => { this.walk = w; });
-    loadSite().then((g) => { if (g) { this.site = g; this.world.add(g); } });
     // 목표점: 점마다 바닥에 눕힌 초록 고리 + 파란 바깥 테 + 지금 점은 빛기둥 · 경로 = 바닥 위에 뜬 둥근 점. 현장과 같은 행렬을 틀마다 받음(점 바닥 칸에서도 보이게 현장 밖에 둠)
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(600 * 3), 3)); dg.setDrawRange(0, 0);
     this.goalDots = new THREE.Points(dg, this.goalDotMat); this.goalDots.name = 'goal-path'; this.goalDots.frustumCulled = false; this.goalDots.renderOrder = 899;
@@ -483,6 +483,10 @@ class Tiles {
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
       v.at = look.pose ? follow(v.at, look.pose, dt) : null;
       const p = v.at;
+      if (p && !this.siteRequested) {
+        this.siteRequested = true;
+        void loadSite().then((g) => { if (g) { this.site = g; this.world.add(g); } });
+      }
       const ly = layers(!!p, !!this.site); this.world.visible = ly.world; this.grid.visible = ly.dots;
       if (this.pads) this.pads.forEach((p, i) => { p.charge.visible = ly.dots && look.pad === 'charge' && i === +light; p.check.visible = ly.dots && look.pad === 'check' && i === +light; });
       if (this.pads && look.pad) { padFlow(this.pads[+light][look.pad], this.t); padRes(this.pads[+light][look.pad], w, h); }   // 흐름(팀장 11/30 03:25 · 박 계단 대신 이어서 오름) · 굵은 줄: 칸 크기(css px)

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { resetGo2Cache } from '../go2model';
 import { GO2_GLB, jointOf, mount } from '../screens/u4/go2view';
 
-const fixture = vi.hoisted(() => ({ scene: null, primary: null }));
+const fixture = vi.hoisted(() => ({ scene: null, primary: null, loads: 0 }));
 vi.mock('three', async (importOriginal) => ({
   ...await importOriginal(),
   WebGLRenderer: class {
@@ -20,6 +20,7 @@ vi.mock('three/examples/jsm/loaders/GLTFLoader.js', async (importOriginal) => {
   return { GLTFLoader: class extends GLTFLoader {
     load(url, success, _progress, fail) {
       if (url !== GO2_GLB) throw new Error(url);
+      fixture.loads++;
       if (fixture.primary) success({ scene: fixture.primary });
       else fail(new Error('404'));
     }
@@ -42,11 +43,13 @@ afterEach(() => {
   api?.dispose();
   api = null;
   fixture.primary = fixture.scene = null;
+  fixture.loads = 0;
   resetGo2Cache();
   vi.unstubAllGlobals();
 });
 
-it.each(['기본', '내장'])('%s Go2: 받은 열을 해당 부품에만 칠하고 보고가 사라지면 원색과 발광을 복원한다', async (mode) => {
+// 첫 받기가 실패하면 다음 보기는 원본을 다시 요청한다.
+it.each(['내장', '기본'])('%s Go2: 받은 열을 해당 부품에만 칠하고 보고가 사라지면 원색과 발광을 복원한다', async (mode) => {
   vi.stubGlobal('requestAnimationFrame', () => 1);
   vi.stubGlobal('cancelAnimationFrame', () => {});
   const bytes = new Uint8Array(readFileSync('public/go2/go2.glb')).buffer;
@@ -106,4 +109,24 @@ it.each(['기본', '내장'])('%s Go2: 받은 열을 해당 부품에만 칠하�
   api.pad = null;
   api.setHot({});
   expect(materials(root)).toEqual(base);
+
+  if (mode === '기본') {
+    const geometry = root.getObjectByName('FL_hip').geometry;
+    const disposed = vi.fn();
+    geometry.addEventListener('dispose', disposed);
+    api.dispose();
+    expect(disposed).not.toHaveBeenCalled();
+    fixture.scene = null;
+    api = mount(document.createElement('canvas'));
+    const next = await vi.waitFor(() => {
+      const model = fixture.scene?.getObjectByName('go2-att').children[0];
+      expect(model).toBeDefined();
+      return model;
+    });
+    expect(next).not.toBe(root);
+    expect(next.getObjectByName('FL_hip').geometry).toBe(geometry);
+    expect(materials(next)).toEqual(base);
+    expect(fixture.loads).toBe(1);
+    geometry.removeEventListener('dispose', disposed);
+  }
 });

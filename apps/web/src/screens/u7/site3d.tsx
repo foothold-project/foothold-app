@@ -5,7 +5,8 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { K, OX, OY, SITE_PX_H, SITE_PX_W, SITE_TOP, TEX_LOOK, lightNow, loadGo2, loadSite, ringLine, sitePose, toneSite } from '../../proto/site';
+import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadGo2, loadSite, ringLine, sitePose, toneSite } from '../../proto/site';
+import { useSiteTop } from '../../proto/site-top';
 import { useRt } from '../../rt';
 import type { Robot } from '../../fake';
 import { whereOf } from '../map3d';
@@ -53,6 +54,7 @@ export function botsOn(robots: Robot[], floor: string, vid: string): Bot[] {
 /** preview = 미리 보기(시안 u7_1 · 단지 전체 · 돌리기만) · 아니면 층 화면 3D(시안 u7_4 · K-01 둘레 · 작은 지도 · 안내 줄 · 로봇 눈높이) */
 export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid = '' }: { preview?: boolean; nogo?: boolean; robots?: Robot[]; floor?: string; vid?: string }) {
   useRt();
+  const top = useSiteTop(lightNow(), !preview, true);
   const bots = preview ? [] : botsOn(robots, floor, vid);
   const [tags, setTags] = useState<{ id: string; name: string; x: number; y: number }[]>([]);   // 로봇 이름표 화면 자리(px)
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
@@ -172,7 +174,7 @@ export function DemoSite3D({ preview, nogo = true, robots = [], floor = '', vid 
       <div className="mp-hint3" role="group" aria-label="3D 다루기"><span>끌어서 회전</span><span>오른쪽 버튼 끌어 이동</span><span>휠로 확대</span>
         <button type="button" data-eye onClick={() => rig.current?.eye()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z" /><circle cx="12" cy="12" r="2.8" /></svg>로봇 눈높이</button></div>
       {tags.map((t) => <span key={t.id} className="mp-bot3" data-bot3={t.id} style={{ left: t.x, top: t.y }}>{t.name}</span>)}
-      <div className="mp-mini3" aria-label="작은 지도 · 보이는 곳"><img src={SITE_TOP[lightNow() ? 'light' : 'dark']} alt="" data-site-top />
+      <div className="mp-mini3" aria-label="작은 지도 · 보이는 곳"><img src={top} alt="" data-site-top />
         {box && <i data-seen style={{ left: `${box[0] * 100}%`, top: `${box[1] * 100}%`, width: `${box[2] * 100}%`, height: `${box[3] * 100}%` }} />}</div></>}
     <div className="vx-over">
       {at === 'wait' && <p className="lv-note" role="status" data-site3d-wait>3D 모형을 불러오는 중…</p>}

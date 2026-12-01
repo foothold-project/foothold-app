@@ -26,6 +26,8 @@ import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useCont
 import { floorName, floorsOf, toPixel, useTree } from '../screens/mapbase';
 import { EmptyPane } from './u11';
 import { sitePose, toMapPx } from './site';
+import { useSiteTop } from './site-top';
+import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
@@ -604,6 +606,12 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만
   const onTop = (id: string | null | undefined) => !!id && (boards.has(id) || (!!v0 && id === v0.id && isSiteBoard(v0)));   // 3D Top 그림 위에 그릴 판
   const top = !vid || onTop(vid), v = top ? null : v0;
+  const [, light] = useTheme();
+  const photo = useSiteTop(light, top, true);
+  const miniStyle = {
+    backgroundImage: !photo ? 'none' : photo.endsWith('.webp') ? `url("${photo}")` : undefined,
+    ...(top && k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : {}),
+  };
   const BH = 250, fit = v ? Math.min(W / v.width, BH / v.height) : 0, iw = v ? v.width * fit : 0, ih = v ? v.height * fit : 0, dark = !!v && !(typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light');
   const at = (f: TileFacts) => { if (top) { const l = onMap(locOf(f)), p = l && l.map_version_id === vid ? sitePose(l) : null; return p ? miniTopPx(p.x, -p.z, k) : null; } const l = onMap(locOf(f)); if (!v || !l || l.map_version_id !== v.id || l.x == null || l.y == null) return null; const q = miniPx(v, W, BH, l.x, l.y); return { dx: q.dx, dy: q.dy }; };   // 칸 가운데 기준 px
   // 고를 때도 확대 · 이동 없이 그림 한 장 전체 · 고른 점만 강조(팀장 02:03 · 00:33 의 2 배 확대를 뺌)
@@ -626,7 +634,7 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
         role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
-  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={top ? (k < 1 ? { backgroundSize: `${Math.round(400 * k)}px ${Math.round(250 * k)}px` } : undefined) : { backgroundImage: 'none' }} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
+  return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={miniStyle} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}
     onClick={toMap && ((e) => { if (e.detail >= 2) return; if (!armed) { setArmed(true); return; } toMap(e.currentTarget.getBoundingClientRect(), sel); })}
     onDoubleClick={toMap && ((e) => toMap(e.currentTarget.getBoundingClientRect(), sel))} onKeyDown={toMap && ((e) => { if (e.key === 'Enter') toMap(e.currentTarget.getBoundingClientRect(), sel); })}>{v && miss !== v.id && <>{dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u5-mini-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
       <img src={api.imageUrl(v.id)} alt="" data-mini-img={v.id} onError={() => setMiss(v.id)} style={{ position: 'absolute', left: `${((W - iw) / 2).toFixed(1)}px`, top: `${((BH - ih) / 2).toFixed(1)}px`, width: `${iw.toFixed(1)}px`, height: `${ih.toFixed(1)}px`, filter: dark ? 'url(#u5-mini-d)' : undefined, pointerEvents: 'none' }} /></>}
