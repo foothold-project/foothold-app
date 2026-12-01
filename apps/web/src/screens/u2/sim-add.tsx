@@ -1,13 +1,16 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react';
 import type { MapVersion, SimCatalog, SimRobot, SimRobotList, SimStartPoint, SimStartRequest, SimWorld } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import type { User } from '../../fake';
 import { en, useLang } from '../../lang';
 import { AddModal } from './pairflow';
 import { ADD_FAIL, START_400 } from '../../pairing';
-import { MapFrame, MapImage } from '../../mapframe';
+import { FactoryImage, MapFrame, MapImage, topOf } from '../../mapframe';
+import { SITE_TOP } from '../../proto/site';
+import { useTheme } from '../../theme';
 import { toPixel, useFit } from '../mapbase';
 import { fromScreen } from '../mapedit';
+import { siteBoard } from '../u1site3d';
 import { Pick } from '../u4/pick';
 import { KindIcon } from '../u4/kindicon';
 
@@ -21,9 +24,18 @@ export const NAME_WHY = '로봇 이름은 1 ~ 128 자로 넣으세요.';
  *  잇는 규칙(app-lx 21:03): GET /simulation/worlds 각 세계의 env = site · empty · obstacles, 없으면 site. 칩 두 개는 늘 보이고, 그 env 세계가 목록에 없는 칩은 꺼짐 + 칩 아래 까닭 한 줄(하나든 둘이든 한 줄) */
 export type SimEnv = 'empty' | 'obstacles';
 export const ENVS: { value: SimEnv; label: string }[] = [{ value: 'empty', label: '빈 공간' }, { value: 'obstacles', label: '장애물' }];
-export const ENV_NONE = '이 환경의 시뮬 지도가 없습니다.';
-/** 세계 목록이 빔 · 왼쪽 설명 칸이 아니라 지도 칸 바로 아래(환경 칩 까닭 줄과 같은 꼴 · GUARD 21:36) */
 export const NO_MAPS = '선택할 수 있는 시뮬 지도가 없습니다.';
+const ENV_MISSING = {
+  empty: '빈 공간 환경은 아직 제공되지 않습니다.',
+  obstacles: '장애물 환경은 아직 제공되지 않습니다.',
+  both: '빈 공간 · 장애물 환경은 아직 제공되지 않습니다.',
+  site: '지도 환경은 아직 제공되지 않습니다.',
+  siteAndEmpty: '지도 · 빈 공간 환경은 아직 제공되지 않습니다.',
+  siteAndObstacles: '지도 · 장애물 환경은 아직 제공되지 않습니다.',
+};
+const ROBOT_EXISTS = '이미 사용 중인 시뮬 로봇이 있습니다.';
+const LOADING_MAPS = '시뮬 지도를 받는 중…';
+const CHECK_ROBOTS = '시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.';
 /** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
 export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.';
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
@@ -42,22 +54,60 @@ export function startOf(c: StartChoice): { start?: SimStartPoint } | string {
 }
 const choiceOf = (v: string, x: string, y: string): StartChoice => v === 'xy' ? { kind: 'xy', x, y } : v.startsWith('wp:') ? { kind: 'waypoint', id: v.slice(3) } : { kind: 'default' };
 
+function previewFloor(w?: SimWorld, from = w?.spawn_floor_ids?.[0]) {
+  const floors = w?.floors ?? [];
+  const floor = from ?? w?.id.split('/')[1];
+  return floors.find((f) => f.ros_floor_id === floor) ?? (floors.length === 1 ? floors[0] : undefined);
+}
+
+function SimMapThumb({ id, load }: { id?: string; load: (id: string) => Promise<MapVersion> }) {
+  const [, light] = useTheme();
+  const [version, setVersion] = useState<MapVersion>();
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    load(id).then((v) => { if (live) setVersion(v); }, () => {});
+    return () => { live = false; };
+  }, [id, load]);
+  const v = version?.id === id ? version : undefined;
+  const top = v && (siteBoard(v) ? SITE_TOP[light ? 'light' : 'dark'] : topOf(v)?.href);
+  return <svg viewBox="0 0 100 62" aria-hidden="true">
+    {top && top !== failed ? <image key={top} href={top} width={100} height={62} preserveAspectRatio="xMidYMid slice" onError={() => setFailed(top)} />
+      : id && <MapImage id={id} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}
+  </svg>;
+}
+
 export function SimAdd({ user, close, done, cancel, names = [] }: {
   user: User; close: () => void; done: (id: string) => void; cancel?: AbortSignal; /** 지금 보이는 로봇 이름(빈 이름의 K-## 번호) */ names?: string[];
 }) {
   const [data, setData] = useState<Catalogue | null>(null), [read, setRead] = useState(0);
-  const [worldId, setWorldId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
+  const [siteId, setSiteId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
   const [name, setName] = useState(''), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [created, setCreated] = useState<SimRobot | null>(null), [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
-  const envWhy = useId();
+  const envWhy = useId(), makeWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
+  const [image, setImage] = useState<{ id: string; loaded: boolean } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
   const english = useLang() === 'en';
   const auto = nextK(names), finalName = name.trim() || auto;
   const shown = (label: string) => english ? en(label) ?? label : label;
+  // 지도 카드와 출발점 미리보기는 같은 판 요청을 공유한다.
+  const loadVersion = useMemo(() => {
+    const requests = new Map<string, Promise<MapVersion>>();
+    return (id: string) => {
+      let request = requests.get(id);
+      if (!request) {
+        request = api.version(id, cancel);
+        requests.set(id, request);
+        void request.catch(() => requests.delete(id));
+      }
+      return request;
+    };
+  }, [cancel, read]);
 
   useEffect(() => {
     let live = true;
@@ -69,26 +119,31 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
     return () => { live = false; };
   }, [read, cancel]);
 
-  const worlds = data?.catalog.worlds ?? [], world = worlds.find((w) => w.id === worldId);
-  const sites = worlds.filter((w) => worldEnv(w) === 'site'), envOk = ENVS.filter((e) => envWorld(e.value, worlds));   // 지도 고르기 = site 세계 · 환경 칸 = 그 env 세계가 있을 때만
-  // 시안 #9: 처음 열면 「지도」 칩 · 첫 지도 카드가 골라져 있음(받은 목록이 바뀌어도 이미 고른 것은 그대로)
-  const firstSite = sites[0]?.id ?? '';
-  useEffect(() => { if (firstSite) setWorldId((id) => id || firstSite); }, [firstSite]);
+  const worlds = data?.catalog.worlds ?? [];
+  const sites = worlds.filter((w) => worldEnv(w) === 'site');
+  const environments = { empty: envWorld('empty', worlds), obstacles: envWorld('obstacles', worlds) };
+  const site = sites.find((w) => w.id === siteId) ?? sites[0];
+  const world = env ? environments[env] : site;
   const spawns = world?.spawn_floor_ids ?? [];
   const from = spawns.includes(spawn as Spawn) ? spawn as Spawn : spawns[0];
   // 띄울 층(서버 start_pose 와 같은 고르기: 시작 층 ros_floor_id, 없으면 층이 하나일 때 그 층) · 그 층 판(승인 판만 지점 · 찍기)
-  const floor = world?.floors?.find((f) => f.ros_floor_id === from) ?? (world?.floors?.length === 1 ? world.floors[0] : undefined);
+  const floor = previewFloor(world, from);
   const vid = floor?.map_version_id ?? '';
   useEffect(() => {
     setStartPick(''); setXs(''); setYs('');
+  }, [world?.id, from, vid]);
+  useEffect(() => {
     if (!vid) { setBoard(null); return; }
     let live = true;
     setBoard({ id: vid });
-    api.version(vid, cancel).then((v) => { if (live) setBoard(v.status === 'APPROVED' ? { id: vid, v } : { id: vid, why: '이 층 지도가 승인 판이 아니라 기본 출발점만 쓸 수 있습니다.' }); },
+    loadVersion(vid).then((v) => { if (live) setBoard(v.status === 'APPROVED' ? { id: vid, v } : { id: vid, why: '이 층 지도가 승인 판이 아니라 기본 출발점만 쓸 수 있습니다.' }); },
       (e: ApiFail) => { if (live && e.code !== 'CANCELED') setBoard({ id: vid, why: '이 층 지도를 받지 못해 기본 출발점만 쓸 수 있습니다.' }); });
     return () => { live = false; };
-  }, [vid, cancel]);
+  }, [vid, loadVersion]);
   const ver = board?.id === vid ? board.v : undefined, waypoints = ver?.features.waypoints ?? [];
+  const factory = !!ver && siteBoard(ver), top = factory ? null : topOf(ver);
+  const imageReady = image?.id === vid && image.loaded;
+  const imageFailed = image?.id === vid && !image.loaded;
   const fit = useFit(ver);
   const choice = choiceOf(startPick, xs, ys), picked = choice.kind === 'xy' ? startOf(choice) : null;
   const dot = picked && typeof picked !== 'string' && picked.start && ver ? toPixel(ver, picked.start.x!, picked.start.y!) : null;
@@ -97,10 +152,18 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const available = data?.catalog.slots.find((id) =>
     !excluded.includes(id) && !data.robots.items.some((r) => r.robot_id === id)
     && !data.robots.cleanup?.some((r) => r.robot_id === id));
+  const blocked = !data ? message || LOADING_MAPS
+    : myPrevious ? ROBOT_EXISTS
+    : recovery ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
+    : data.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
+    : !worlds.length ? NO_MAPS
+    : !world ? '시뮬 환경을 고르세요.'
+    : !available ? '사용할 수 있는 시뮬 자리가 없습니다.' : '';
+  const reason = busy ? '저장하는 중…' : uncertain ? CHECK_ROBOTS : created ? '' : blocked;
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (working.current || uncertain || (!created && (!world || !available || myPrevious || recovery))) return;
+    if (working.current || reason) return;
     if (finalName.length > NAME_MAX) { setMessage(NAME_WHY); return; }
     const start = created ? {} : startOf(choice);
     if (typeof start === 'string') { setMessage(start); return; }
@@ -128,7 +191,6 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
         setMessage('다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.');
       } else if (!f.status || f.status >= 500) {
         setUncertain(true);
-        setMessage('시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.');
       } else {
         setMessage(f.status === 400 && f.code === 'VALIDATION' && 'start' in start ? START_400 : ADD_FAIL[f.code] ?? f.message);
       }
@@ -160,22 +222,23 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
     </section>
   </AddModal>;
 
-  const note = data?.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
-    : recovery ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
-    : myPrevious ? '이미 사용 중인 시뮬 로봇이 있습니다.'
-    : data && !worlds.length ? NO_MAPS
-    : data && !available ? '사용할 수 있는 시뮬 자리가 없습니다.' : '';
   const locked = busy || !!created || uncertain;
-  const pickSite = (id: string) => { setWorldId(id); setEnv(''); setSpawn(''); setMessage(''); };
+  const pickSite = (id: string) => { setSiteId(id); setEnv(''); setSpawn(''); setMessage(''); };
   // 출발점 핀 자리(그 판 그림 픽셀): 지점이면 그 지점 · 찍은 자리면 그 자리 · 기본이면 없음(서버 기본 자리는 화면이 모름)
   const wp = choice.kind === 'waypoint' ? waypoints.find((w) => w.id === choice.id) : undefined;
   const pin = dot ?? (wp && ver ? toPixel(ver, wp.x, wp.y) : null), k = Math.max(fit.fit[2], fit.fit[3]) / 100;
-  const anyOff = data && worlds.length > 0 && (envOk.length < ENVS.length || !sites.length);
+  const { empty, obstacles } = environments;
+  const missing = !worlds.length ? '' : site
+    ? empty ? (obstacles ? '' : ENV_MISSING.obstacles) : (obstacles ? ENV_MISSING.empty : ENV_MISSING.both)
+    : empty ? (obstacles ? ENV_MISSING.site : ENV_MISSING.siteAndObstacles) : ENV_MISSING.siteAndEmpty;
+  const unavailableDescription = missing ? envWhy : reason ? makeWhy : undefined;
+  const startWhy = board?.id === vid && board.why;
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
       <section className="addf-card addf-board" data-sim-board data-start-xy={choice.kind === 'xy' && ver ? '' : undefined}>
-        {ver ? <MapFrame ref={mapSvg} full={fit.full} fit={fit.fit} res={fit.res} edit role="application" aria-label="시작 자리 찍기" className="addf-board-map"
-            onClick={(e) => { if (!mapSvg.current || locked) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
-            <MapImage id={ver.id} width={ver.width} height={ver.height} />
+        {ver && !imageFailed ? <MapFrame key={`${vid}:${imageReady}`} ref={mapSvg} {...fit} edit still={!imageReady} noScale at={{ right: 10, top: 10 }} role="application" aria-label="시작 자리 찍기" className="addf-board-map"
+            onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
+            <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
+            {factory ? <FactoryImage v={ver} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
             {waypoints.map((w) => { const [x, y] = toPixel(ver, w.x, w.y); return <circle key={w.id} cx={x} cy={y} r={k * 1.1} className="addf-wp" data-sim-wp={w.id}
               onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}><title>{w.name || w.id}</title></circle>; })}
             {pin && <g data-sim-pin transform={`translate(${pin[0]} ${pin[1]})`} style={{ pointerEvents: 'none' }}>
@@ -185,57 +248,59 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
               <circle r={k * 1.7} style={{ fill: '#fff', stroke: '#12b886', strokeWidth: k * 0.8 }} />
             </g>}
           </MapFrame>
-          : vid ? <svg className="addf-board-map" viewBox="0 0 100 100" aria-hidden="true"><MapImage id={vid} width={100} height={100} preserveAspectRatio="xMidYMid meet" /></svg>
-          : <div className="addf-board-none"><KindIcon kind="sim" size={30} /><h3>지도와 출발점</h3></div>}
-        <div className="addf-board-bar">
-          {world && <div className="addf-board-row">
+          : vid && !imageFailed ? <svg className="addf-board-map" viewBox="0 0 100 100" aria-hidden="true"><MapImage id={vid} width={100} height={100} preserveAspectRatio="xMidYMid meet" onError={() => setImage({ id: vid, loaded: false })} /></svg>
+          : <div className="addf-board-none" aria-hidden="true"><KindIcon kind="sim" size={30} /></div>}
+        {world && <div className="addf-board-bar">
+          <div className="addf-board-row">
             {spawns.length > 1 && <Pick label="시작 층" value={from ?? ''} disabled={locked}
               items={spawns.map((id) => ({ value: id, label: shown(world.floors?.find((f) => f.ros_floor_id === id)?.name ?? `${id[1]}층`) }))}
               onChange={(id) => setSpawn(id as Spawn)} />}
             <Pick label="출발점" value={startPick} disabled={locked || !ver}
-              items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(ver ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
+              items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(imageReady ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
               onChange={(v) => { setStartPick(v); setMessage(''); }} />
             {choice.kind === 'xy' && ver && <>
               <label className="addf-xy"><span>x (m)</span><input className="addf-inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
               <label className="addf-xy"><span>y (m)</span><input className="addf-inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
             </>}
-          </div>}
-          {board?.why && <small data-start-why>{board.why}</small>}
+          </div>
+          {startWhy && <small data-start-why>{startWhy}</small>}
+          {imageFailed && !startWhy && <small data-start-why>지도 그림을 불러오지 못했습니다.</small>}
           {world && !vid && <small data-start-why>이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.</small>}
-          {note && note !== NO_MAPS && <small role="status">{note}</small>}
-          {myPrevious && !created && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
-          {!data && !message && <small role="status">시뮬 지도를 받는 중…</small>}
-          {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
-          <small data-sim-how>{choice.kind === 'xy' && ver ? '그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.' : '출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.'}</small>
-        </div>
+          {world && !startWhy && !imageFailed && vid && <small data-sim-how>{choice.kind === 'xy' && ver ? '그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.' : '출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.'}</small>}
+        </div>}
       </section>
       <section className="addf-card">
         <div className="addf-field" data-sim-env><span className="addf-lab">환경</span>
           {/* 칩 셋(시안 .fl): 빈 공간 · 장애물 = 그 env 세계 · 지도 = 현장 지도 세계(아래 카드). 그 세계가 서버에 없는 칩은 꺼짐 + 까닭 한 줄(칩 아래 하나) */}
           <div className="addf-fl" role="group" aria-label="환경">{ENVS.map((e) => {
-            const w = envWorld(e.value, worlds);
-            return <button key={e.value} type="button" className="addf-chip" aria-pressed={env === e.value} aria-describedby={data && !w ? envWhy : undefined} disabled={locked || !w} data-sim-env-chip={e.value}
-              onClick={() => { if (w) { setEnv(e.value); setWorldId(w.id); setSpawn(''); setMessage(''); } }}>{e.label}</button>;
+            const w = environments[e.value];
+            return <button key={e.value} type="button" className="addf-chip" aria-pressed={env === e.value} aria-describedby={!w ? unavailableDescription : undefined} disabled={locked || !w} data-sim-env-chip={e.value}
+              onClick={() => { setEnv(e.value); setSpawn(''); setMessage(''); }}>{e.label}</button>;
           })}
-            <button type="button" className="addf-chip" aria-pressed={!env && !!sites.length} aria-describedby={data && !sites.length ? envWhy : undefined} disabled={locked || !sites.length} data-sim-site-chip
-              onClick={() => pickSite(sites.find((w) => w.id === worldId)?.id ?? sites[0]?.id ?? '')}>지도</button></div>
-          {note === NO_MAPS ? <small id={envWhy} role="status" data-sim-map-why>{NO_MAPS}</small> : anyOff && <small id={envWhy} data-sim-env-why>{ENV_NONE}</small>}
+            <button type="button" className="addf-chip" aria-pressed={!env && !!sites.length} aria-describedby={!sites.length ? unavailableDescription : undefined} disabled={locked || !sites.length} data-sim-site-chip
+              onClick={() => pickSite(site?.id ?? '')}>지도</button></div>
+          {missing && <small id={envWhy} data-sim-env-why>{missing}</small>}
         </div>
-        {!env && sites.length > 0 && <div className="addf-field"><span className="addf-lab">지도</span>
+        {!env && sites.length > 0 && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
-            const thumb = w.floors?.[0]?.map_version_id;
-            return <button key={w.id} type="button" className="addf-map" aria-pressed={worldId === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
-              <svg viewBox="0 0 100 62" aria-hidden="true">{thumb && <MapImage id={thumb} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}</svg>
+            const thumb = previewFloor(w)?.map_version_id;
+            return <button key={w.id} type="button" className="addf-map" aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
+              <SimMapThumb id={thumb} load={loadVersion} />
               <span>{shown(w.name)}</span></button>;
           })}</div></div>}
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
           <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={auto} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
         </label>
         <span className="addf-fill" />
-        {message && <p className="addf-msg" role="alert">{message}</p>}
+        {message && !reason && <p className="addf-msg" role="alert">{message}</p>}
         {created && <button type="button" className="addf-link" disabled={busy} onClick={exit}>로봇 보기</button>}
-        <button type="submit" className="addf-big" data-sim-make disabled={busy || uncertain || (!created && (!world || !!note))}>
-          {busy ? '저장하는 중' : created ? '이름 저장' : '만들기'}
+        {reason && <div className="addf-make-why" data-sim-make-why>
+          <small id={makeWhy} role={uncertain || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>
+          {reason === ROBOT_EXISTS && <button type="button" className="addf-link" onClick={exit}>로봇 보기</button>}
+          {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
+        </div>}
+        <button type="submit" className="addf-big" data-sim-make disabled={!!reason} aria-describedby={reason ? makeWhy : undefined}>
+          {created ? '이름 저장' : '만들기'}
         </button>
       </section>
   </AddModal></form>;

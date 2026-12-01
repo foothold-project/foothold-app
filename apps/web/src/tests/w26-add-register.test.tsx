@@ -47,7 +47,7 @@ function serve() {
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
-const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const $$ = <T extends Element = HTMLElement>(s: string) => [...document.querySelectorAll<T>(s)];
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
@@ -141,6 +141,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
   });
   it('왼쪽 큰 지도: 누르면 그 자리가 출발점 (핀 · start = x · y) · 이름 칸은 「이름」 · 비우면 K-##', async () => {
     const start = await openSim();
+    act(() => $('[data-sim-board] image')!.dispatchEvent(new Event('load')));
     const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
     expect(board).not.toBeNull();
     expect($('[data-sim-pin]')).toBeNull();

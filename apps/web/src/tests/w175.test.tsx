@@ -70,12 +70,14 @@ describe('W175 · 8 로봇 연결 2 번 그림 새 판(s12_connect)', () => {
   });
 });
 
-describe('W175 · 13 스플래시(공식 로고만)', () => {
+describe('W175 · 13 스플래시(공식 로고)', () => {
   const doc = () => new DOMParser().parseFromString(html, 'text/html');
   it('index.html 첫 그림 = 공식 lockup-primary 어둠 · 밝음 · 글 없음 · 누름 막지 않음', () => {
     const sp = doc().querySelector('#fh-splash')!;
     expect(sp).not.toBeNull();
-    expect([...sp.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual([
+    const logo = sp.querySelector('img')!;
+    expect(sp.querySelectorAll('img')).toHaveLength(1);
+    expect([logo.getAttribute('src'), logo.dataset.light]).toEqual([
       './brand/assets/logo/v1/foothold-lockup-primary-dark.svg', './brand/assets/logo/v1/foothold-lockup-primary-light.svg']);
     expect(sp.textContent!.trim()).toBe('');
     expect(sp.getAttribute('aria-hidden')).toBe('true');
@@ -84,7 +86,7 @@ describe('W175 · 13 스플래시(공식 로고만)', () => {
     expect(html).toMatch(/#fh-splash\[data-t="light"\]\{[^}]*background:#edefea/);
     expect(html).toMatch(/@media \(prefers-reduced-motion:reduce\)\{[^@]*#fh-splash/);
   });
-  it('바탕 = 이 기기에 고른 화면 밝기(fh.theme · 기본 어둠) · 끝나면 스스로 빠짐', () => {
+  it('바탕 = 이 기기에 고른 화면 밝기(fh.theme · 기본 어둠) · 첫 화면 준비 신호까지 유지', () => {
     const run = (pref: string | null, sysLight = false) => {
       vi.stubGlobal('matchMedia', (q: string) => ({ matches: sysLight && q.includes('light') }));
       if (pref) localStorage.setItem('fh.theme', pref); else localStorage.removeItem('fh.theme');
@@ -94,9 +96,9 @@ describe('W175 · 13 스플래시(공식 로고만)', () => {
       new Function(code)();
       const t = sp.getAttribute('data-t');
       sp.dispatchEvent(new Event('animationend'));
-      const gone = !sp.isConnected;
+      const held = sp.isConnected;
       sp.remove();
-      return [t, gone];
+      return [t, held];
     };
     expect(run(null)).toEqual(['dark', true]);
     expect(run('light')).toEqual(['light', true]);

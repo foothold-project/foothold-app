@@ -2,6 +2,7 @@
 // 숫자와 단위는 그대로 둔다(시안 u9_6 「숫자와 단위는 그대로입니다」). 사전에 없는 글은 한국어 그대로(서버 값 · 이름).
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
+export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connecting', '끝': 'Complete' };
 export const EN: Record<string, string> = {
   '카메라 이동': 'Move camera',
   '실시간 3D': 'Live 3D',
@@ -26,8 +27,16 @@ export const EN: Record<string, string> = {
   '몸통 아래 번호와 같은지 보세요.': 'Check it matches the number under the body.',
   '지역': 'Area',
   '첫 지도 위치로 정해짐': 'Set from its first map position',
-  '폰으로 다시 보내기': 'Send to phone again',
   '폰으로 보내기': 'Send to phone',
+  '다시 보내기': 'Send again',
+  '폰으로 보내는 중': 'Sending to phone',
+  '로봇이 읽음': 'Robot read the QR',
+  '약 30 cm': 'About 30 cm',
+  '한 번만 씀': 'Single use',
+  '새 QR 만들기': 'Create a new QR',
+  'QR 을 사용할 수 없습니다': 'This QR is unavailable',
+  '만료된 QR 은 보낼 수 없습니다': 'The expired QR cannot be sent',
+  '로봇 연결 시간이 지났습니다.': 'Connecting to the robot timed out.',
   '새 QR': 'New QR',
   '망 이름': 'Network name',
   'QR 만들기': 'Create QR',
@@ -71,7 +80,13 @@ export const EN: Record<string, string> = {
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
   '환경': 'Environment',
   '빈 공간': 'Empty space',
-  '이 환경의 시뮬 지도가 없습니다.': 'No simulation map is available for this environment.',
+  '빈 공간 환경은 아직 제공되지 않습니다.': 'The open space environment is not available yet.',
+  '장애물 환경은 아직 제공되지 않습니다.': 'The obstacle environment is not available yet.',
+  '빈 공간 · 장애물 환경은 아직 제공되지 않습니다.': 'The open space and obstacle environments are not available yet.',
+  '지도 환경은 아직 제공되지 않습니다.': 'The map environment is not available yet.',
+  '지도 · 빈 공간 환경은 아직 제공되지 않습니다.': 'The map and open space environments are not available yet.',
+  '지도 · 장애물 환경은 아직 제공되지 않습니다.': 'The map and obstacle environments are not available yet.',
+  '시뮬 환경을 고르세요.': 'Choose a simulation environment.',
   '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.': 'A sim robot in another world is running, so this one cannot start now.',
   '장애물': 'Obstacles',
   'PC 에서 보낸 등록 QR': 'Registration QR sent from the PC',
@@ -1688,6 +1703,8 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  [/^폰에 보냄 · (\d{2}:\d{2})$/, (m) => `Sent to phone · ${m[1]}`],
+  [/^\(남은 시간 (\d+:\d{2})\)$/, (m) => `(${m[1]} remaining)`],
   // W26 로봇 추가 연결 점검(시안 s3 2 「Go2 X 를 찾았습니다」 · 「읽은 곳」 6 자리 · 시각)
   [/^(.+) 를 찾았습니다$/, (m) => `Found ${m[1]}`],
   [/^6 자리 · (\d\d:\d\d)$/, (m) => `6-digit code · ${m[1]}`],
