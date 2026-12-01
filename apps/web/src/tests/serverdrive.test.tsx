@@ -1240,7 +1240,8 @@ describe('로봇 응답 느림과 왕복 시간', () => {
     expect(text).toContain('로봇 컴퓨터↔서버: 27 ms');
     expect(text).toContain('서버↔이 화면: 42 ms');
     expect($('[data-action-result]')!.textContent).toContain('악수: 실패');
-    expect($('[data-action-result]')!.textContent).toContain('SDK 73');
+    expect($('[data-action-result]')!.textContent).toContain('로봇이 요청을 거부했습니다');
+    expect($('[data-action-result]')!.textContent).not.toContain('SDK 73');
     expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);
     act(() => push('r7', { response_health: { slow: false, timeout_count: 0, last_timeout_at: '2026-11-18T09:45:03Z',
       last_ms: 9.3, last_timed_out: false, median_ms: 15.6, median_timed_out: false, sample_count: 4 } }));
@@ -1248,7 +1249,7 @@ describe('로봇 응답 느림과 왕복 시간', () => {
     tick(1000);
     expect($('[data-sd-latency]')!.textContent).toContain('로봇 응답: 9 ms');
     expect($('[data-sd-latency]')!.textContent).toContain('최근 4회 중앙값 16 ms');
-    expect($('[data-action-result]')!.textContent).toContain('SDK 73');
+    expect($('[data-action-result]')!.textContent).toContain('로봇이 요청을 거부했습니다');
     expect(poseWhy('ROBOT_SLOW')).toContain('로봇 응답 느림');
   });
 

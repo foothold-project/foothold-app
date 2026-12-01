@@ -34,7 +34,7 @@ export const EN: Record<string, string> = {
   '길 막힘': 'Path blocked',
   '길을 못 찾았습니다': 'Could not find a path',
   '· 기체번호': '· Serial',
-  
+
   '등록 완료': 'registered',
   '폰 앱과 관제 화면 로봇 목록에도 보입니다.': 'It also shows in the phone app and the fleet robot list.',
   '환경': 'Environment',
@@ -45,9 +45,9 @@ export const EN: Record<string, string> = {
   'QR 시간이 지났습니다. PC 에서 새 QR 을 보내 주세요.': 'The QR has expired. Send a new QR from the PC.',
   '로봇이 읽었습니다. PC 에서 등록을 마치는 중': 'The robot read it. Finishing registration on the PC',
   '새 현장 등록': 'Register a new site',
- 
- 
- 
+
+
+
   '지하 1층은 -1을 입력하세요.': 'Enter -1 for the first basement level.',
   '등록하고 올리기': 'Register and upload',
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
@@ -257,7 +257,7 @@ export const EN: Record<string, string> = {
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History', '기록에서 모두 보기': 'See all in History', '로그아웃할까요?': 'Log out?', '로그아웃 확인': 'Confirm log out',
   '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
   '정면 상태로 뒤집기': 'Flip to front view', '전면 상태 보기': 'Front status', '뒤 시점 보기': 'Rear view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
-  '정지 잠금': 'Stop latched', '웹 조종 안 됨': 'No web driving', '내 담당 아님': 'Not my robot', '임무가 조종권을 쥠': 'Mission holds control', '조종권 요청이 먼저': 'Request control first', '요청 보냄': 'Request sent', '조종권 회수가 먼저': 'Recall control first', '다른 운영자 조종 중': 'Another operator is driving', '풀기': 'Unlock', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
+  '정지 잠금': 'Stop latched', '웹 조종 안 됨': 'No web driving', '내 담당 아님': 'Not my robot', '임무가 조종권을 쥠': 'Mission holds control', '조종권 요청이 먼저': 'Request control first', '요청 보냄': 'Request sent', '조종권 회수가 먼저': 'Recall control first', '다른 운영자 조종 중': 'Another operator is driving', '풀기': 'Unlock', '정면 보기': 'Front view', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
   '카메라 신호 없음 · 로봇 상태를 확인하는 중입니다': 'No camera signal · checking robot status', '연결 전': 'Not connected', '작은 지도': 'Mini map', '점 = 로봇 · 점선 = 시뮬': 'Dot = robot · dashed = sim',
   '경보 ·': 'Alarm ·', '관절 위험': 'Joint danger', '조종 시작 뒤 누를 수 있습니다': 'Available after you start driving', '로봇 정지 확인 뒤 누를 수 있습니다': 'Available after the robot confirms the stop', '조종 시작 전': 'Not driving', '조종하려면 조종권 회수': 'To drive, take back control', '조종 시작을 먼저 누르세요': 'Press Start driving first', '로봇 탭에서 보기': 'View in Robots', '최근 경고': 'Recent warnings',
   '기록 탭에서 모두 보기': 'See all in History', '보기': 'View', '범위': 'Scope', '로봇 타일': 'Robot tiles', '작은 지도 · 누르면 지도 보기': 'Mini map · click for map',
@@ -517,7 +517,7 @@ export const EN: Record<string, string> = {
   '폰 조종권 요청 시간이 지났습니다.': 'Phone control request timed out.', '폰 조종권 요청이 취소되었습니다.': 'Phone control request canceled.', '폰 조종권 요청이 너무 잦아 거절했습니다.': 'Phone control request rejected: too frequent.',
   '조종권·연결': 'Control · link', '조종권 요청 응답 시간': 'Control request reply time',
   'PC 조종 빠른 이동 끄기': 'Turn off fast moves for PC driving',
-  '띄어쓰기는 입력되지 않습니다(띄어쓰기=STOP).': 'Spaces cannot be typed (space = STOP).',
+  '비밀번호에 공백을 넣을 수 없습니다.': 'Passwords cannot contain spaces.',
   '누군가 조종 중이거나 조종권을 넘기는 중, 또는 실행 중이라 지울 수 없습니다. 조종을 끝내거나 실행을 멈춘 뒤 다시 누르세요.': 'Cannot delete: someone is driving, control is being handed over, or a run is in progress. End driving or stop the run, then try again.',
   '영상이 끊겨도 조종·STOP 은 그대로. 실기 장치는 MISSING 으로 표시. 서버 시뮬 사진 장치가 없으면 photo.rgb UNAVAILABLE': 'Driving · STOP still work if video drops. Real devices show as MISSING. With no server sim photo device, photo.rgb UNAVAILABLE',
   '조종권은 잠긴 상태로만 받음': 'Control is only granted in the latched state', '연결이 끊기면 로봇이 스스로 0·잠금': 'If the link drops, the robot goes to 0 · latch on its own', '조종권 확보': 'Take control',
@@ -721,7 +721,7 @@ export const EN: Record<string, string> = {
   '실제 로봇 없이 화면 속에서만': 'On screen only, no real robot',
   '실제 로봇을 고르면 임무를 만드는 동안 조종하는 대로 실제 로봇이 움직입니다. 시뮬은 화면 속에서만 움직입니다 (모의 실행).': 'With a real robot chosen, it moves as you drive while you create the mission. A sim moves only on screen (simulation).',
   '예상 시간': 'Estimated time', '미확인': 'Unconfirmed',
-  // W16 1130 u6_2 ~ u6_5: 로봇을 고르기 전 «약» 예상(표 값) · 값이 없는 까닭
+  // W16 1130 u6_2 ~ u6_5: 로봇을 고르기 전 「약」 예상(표 값) · 값이 없는 까닭
   '1 km 에 약': 'Per 1 km, about', '경로가 아직 없어 1 km 기준': 'No route yet · per 1 km', '약': 'about',
   '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.': 'No estimate: there are no points yet, or the route is not checked yet.', '할 일 정보를 받지 못해 예상이 없습니다.': 'No estimate: task details were not received.',
   '로봇 고르기 전 · 걷기 모드별 범위': 'Before robot pick · range across modes', '시뮬에서 잰 값': 'Measured in sim',
@@ -1083,7 +1083,7 @@ export const EN: Record<string, string> = {
   // W70 지도 스캔(u7_6 · 폰 u14_2): 로봇 고르기 · 조종 · 다음 일
   '방향키와 A D, 조이스틱으로 천천히 걸으세요.': 'Walk slowly with the arrow keys, A D or the sticks.', '리모컨이나 폰으로 천천히 걸으세요.': 'Walk slowly with the remote or the phone.',
   '스캔 로봇': 'Scan robot', '위치 대기': 'Waiting for position', '출발점으로 돌아와 끝내면 더 정확합니다': 'Finish back at the start for a better map',
- 
+
   '스캔할 실기 로봇이 없습니다': 'No real robot to scan with', '요청을 보냈습니다 · 답을 기다립니다': 'Request sent · waiting for an answer', '로봇을 고르면 영상이 보입니다': 'Pick a robot to see its video',
   '몰며 스캔': 'Drive and scan', '실기 로봇만 스캔합니다': 'Only real robots scan', '임무 중인 로봇은 스캔할 수 없습니다': 'A robot on a mission cannot scan', '이 로봇은 이미 스캔 중입니다': 'This robot is already scanning', '실기 로봇만 스캔할 수 있습니다': 'Only real robots can scan', '이 로봇의 담당 운영자만 스캔할 수 있습니다': 'Only this robot\'s assigned operator can scan', '스캔할 실기 로봇이 없습니다.': 'No real robot to scan with.', '다음 할 일': 'Next step', '영상': 'Video', '로봇 바꾸기': 'Change robot',
   '분 : 초': 'min : s', '모은 점': 'Points collected', '점 · 멈춤': 'points · paused', '위치 맞춤': 'Localization', '좋음': 'Good', '나쁨': 'Poor',
@@ -1335,7 +1335,7 @@ export const EN: Record<string, string> = {
   '평지 기본': 'Flat ground default', '빠른 걷기': 'Fast walk', '험지 기본': 'Rough terrain default', 'Shift+1~4 걷기 모드 (Classic · Sports · START · AME-2)': 'Shift+1~4 walking mode (Classic · Sports · START · AME-2)',
   '로봇이 움직이고 있습니다. 멈춘 뒤 바꿀 수 있습니다.': 'The robot is moving. You can switch after it stops.', '로봇이 서 있지 않습니다. 일어서기 뒤 바꿀 수 있습니다.': 'The robot is not standing. You can switch after Stand up.',
   '로봇이 아직 모드를 바꿀 준비가 안 됐습니다. 잠시 뒤 다시 고르세요.': 'The robot is not ready to switch modes yet. Pick again shortly.',   '걷기 모드 바꾸기는 아직 준비 중이라 서버가 받지 않았습니다. 모드는 그대로입니다.': 'Walking mode switching is not ready yet, so the server did not accept it. The mode is unchanged.',
-  // AME-2 거절(GAIT_NOT_READY) 서버 · 에이전트 글(W87 · lead 16:10). 서버 schedule.py 글과 «모델 준비 중» 꼴. 사전에 없는 한국어 거절 글은 gait.tsx notReady 가 위 한 줄로 바꾼다
+  // AME-2 거절(GAIT_NOT_READY) 서버 · 에이전트 글(W87 · lead 16:10). 서버 schedule.py 글과 「모델 준비 중」 꼴. 사전에 없는 한국어 거절 글은 gait.tsx notReady 가 위 한 줄로 바꾼다
   '이 걷기 모드는 아직 준비 중이라 확정 일정에 넣을 수 없습니다.': 'This walking mode is not ready yet, so it cannot be put in a confirmed schedule.',
   '모델 준비 중': 'Model not ready', 'AME-2 모델 준비 중': 'AME-2 model not ready',
   'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.': 'The AME-2 model is not ready yet. You can select it once the model file is installed.',   // app-lx 16:31 확정 문구
@@ -1368,26 +1368,26 @@ export const EN: Record<string, string> = {
   '뛰는 걸음': 'Trot run', '절약 걸음': 'Economy gait', '자유 걸음': 'Free walk', '자유 회피': 'Free avoid', '기본 걸음': 'Classic walk', '교차 걸음': 'Cross step', '회피 모드 바꾸기': 'Switch avoid mode', '자동 일어나기 설정': 'Set auto recovery',
   '자동 일어나기 조회': 'Get auto recovery', '현재 모드 조회': 'Check current mode', '힘 빼기 · 주저앉음': 'Damp · collapse', '앞 공중제비': 'Front flip', '왼쪽 공중제비': 'Left flip', '뒤 공중제비': 'Back flip', '앞으로 점프': 'Front jump',
   '앞으로 덮치기': 'Front pounce', '물구나무': 'Handstand', '직립 걸음': 'Walk upright', '자유 점프': 'Free jump', '자유 도약': 'Free bound', '응답을 기다리고 있습니다': 'Waiting for a response',
-  'SDK 접수 성공 · 실제 동작 완료는 현장에서 확인하세요': 'SDK accepted · confirm the actual motion on site', '다른 동작이나 자세 작업 중입니다': 'Another action or posture task is in progress', '이미 접수한 요청입니다': 'Request already accepted',
+  '동작 결과는 현장에서 확인하세요': 'Check the motion on site', '다른 동작이나 자세 작업 중입니다': 'Another action or posture task is in progress', '이미 접수한 요청입니다': 'Request already accepted',
   '0.20초 이내의 새 로봇 상태가 필요합니다': 'Robot status newer than 0.20 s is required', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요': 'Release the move input, wait for a full stop, then press again',
   '위험 동작 확인이 필요합니다': 'Risky action confirmation required', '서 있음과 정지가 확인되어야 합니다': 'Standing and stopped must be confirmed', '입력 범위를 확인하세요': 'Check the input range', '감시 시간 초과로 취소했습니다': 'Canceled: watchdog timeout',
-  '연결을 종료해 취소했습니다': 'Canceled: connection closed', 'SDK 응답 시간이 초과됐습니다': 'SDK response timed out', 'SDK가 거부했습니다 · 지원 여부와 로봇 상태를 확인하세요': 'SDK rejected it · check support and robot status',
-  'SDK 호출에 실패했습니다': 'SDK call failed', '로봇 동작 서비스에 요청을 보내지 못했습니다': 'Could not send the request to the robot action service', 'SDK와 로봇의 동작 규약이 맞지 않습니다': 'SDK and robot action protocol do not match',
-  'SDK가 동작 인자를 거부했습니다': 'SDK rejected the action arguments', '로봇 동작 서비스의 조종권을 확인하세요': 'Check control of the robot action service', 'SDK 조종권이 이미 사용 중입니다': 'SDK control is already in use',
-  '설치된 SDK 또는 로봇이 이 동작을 제공하지 않습니다': 'The installed SDK or robot does not offer this action', 'START 저수준 제어로 바뀌어 순정 동작을 멈췄습니다': 'Switched to START low-level control, so factory actions stopped',
+  '연결을 종료해 취소했습니다': 'Canceled: connection closed', '로봇이 제시간에 응답하지 않았습니다': 'The robot did not respond in time', '로봇이 요청을 거부했습니다. 로봇 상태를 확인하세요': 'The robot rejected the request. Check the robot status',
+  '로봇이 요청을 처리하지 못했습니다': 'The robot could not process the request', '로봇에 동작을 요청하지 못했습니다': 'Could not send the action request to the robot', '이 로봇 버전에서는 이 동작을 요청할 수 없습니다': 'This robot version cannot accept this action',
+  '로봇이 입력값을 받지 못했습니다. 범위를 확인하세요': 'The robot could not accept the input. Check the range', '로봇의 조종권을 확인하세요': 'Check who has control of the robot', '로봇의 조종권이 이미 사용 중입니다': 'Control of the robot is already in use',
+  '이 로봇에서는 이 동작을 쓸 수 없습니다': 'This robot does not support the action', 'START 저수준 제어로 바뀌어 순정 동작을 멈췄습니다': 'Switched to START low-level control, so factory actions stopped',
   '저수준 제어 중에는 이 동작을 쓸 수 없습니다': 'This action is unavailable during low-level control', 'START 저수준 제어 중에만 쓸 수 있는 동작입니다': 'This action works only during START low-level control',
   'START 실행기와 아직 연결되지 않았습니다 · 리모컨 키로 하세요': 'Not connected to the START runner yet · use the remote keys', 'START 실행기에 보냈습니다 · 실제 동작은 현장에서 확인하세요': 'Sent to the START runner · confirm the actual motion on site',
   'START 실행기에 보내지 못했습니다': 'Could not send to the START runner', '안전한 전환 대상이 확인되지 않아 현재 모드 조회만 가능합니다': 'No safe switch target confirmed, so only checking the current mode is allowed', '성공': 'Succeeded', '거부': 'Rejected',
   '켜짐': 'On', '서버가 이 로봇의 실기 조종을 허용하지 않았습니다.': 'The server has not allowed real-robot driving for this robot.', '새 로봇 상태를 기다리고 있습니다.': 'Waiting for new robot status.',
-  '동작 결과를 기다리고 있습니다.': 'Waiting for the action result.', '각도는 -0.5~0.5 rad로 입력하세요.': 'Enter angles between -0.5 and 0.5 rad.', '서버 접수 · 로봇의 SDK 결과를 기다리고 있습니다.': 'Received by server · waiting for the robot SDK result.',
+  '동작 결과를 기다리고 있습니다.': 'Waiting for the action result.', '각도는 -0.5~0.5 rad로 입력하세요.': 'Enter angles between -0.5 and 0.5 rad.',
   '동작 시험': 'Action test',
   '시뮬에서는 아직 못 하는 동작입니다': 'Not available in simulation yet',
   '이 시뮬 로봇을 조종할 권한이 없습니다.': 'You do not have permission to drive this simulated robot.',
-  '실기 미검증 · 단추를 누른 결과로 지원 여부를 확인합니다. SDK 접수 성공은 실제 동작 완료 확인이 아닙니다.': 'Unverified on the real robot · support is checked by pressing the buttons. SDK accepted does not confirm the motion completed.',
+
   '토글 동작 켜기 (체크 해제: 끄기)': 'Toggle actions on (uncheck: off)', '전환할 모드 이름': 'Mode name to switch to',
   '모드 전환은 읽기 전용입니다. 고수준 동작 서비스 유지가 확인되지 않아 현재 모드 조회만 허용합니다.': 'Mode switching is read-only. The high-level action service is not confirmed to stay up, so only checking the current mode is allowed.',
   '넘어짐·충돌·주저앉음 위험. 주변 공간을 비우고 현장에서 확인하세요. 정지가 필요합니다.': 'Risk of falling, collision or collapse. Clear the area and watch on site. The robot must be stopped.', '위험 동작 확인': 'Confirm risky action',
-  '· 켜기': '· on', '· 끄기': '· off', '를 한 번 실행할까요?': ': run once?', '위험을 확인했고 실행': 'I understand the risk, run', '아직 실행한 동작이 없습니다.': 'No actions run yet.',
+  '· 켜기': '· on', '· 끄기': '· off', '를 한 번 실행할까요?': ': run once?', '위험을 확인했고 실행': 'I understand the risk, run',
   '순찰 지점이 하나도 없습니다 · 시뮬은 지점 없는 임무를 받지 않습니다.': 'There are no patrol points · sim does not accept missions without points.',
   '시뮬 조종 기준입니다. 실기는 조직 속도 상한 안에서 앞 · 뒤 · 옆으로 가고, 막힌 동작은 조종 화면에 까닭이 나옵니다.': 'Based on sim driving. A real robot moves forward · back · sideways within the organization speed limit, and blocked moves show the reason on the drive screen.',
   '속도 값은 아래 시뮬 값에서 바꿉니다.': 'Change speeds in the sim values below.',
@@ -1617,13 +1617,13 @@ const SIDE: Record<string, string> = { '왼쪽 앞다리': 'Front-left', '오른
 /** 정지 잠금 까닭(서버 latch_reason 화면 글 · proto/u5 LATCH_WHY) */
 const LOCK_WHY: Record<string, string> = { '기동 잠금': 'boot latch', '사람 정지': 'stopped by a person', 넘어짐: 'fall', '연결 끊김': 'link lost', '장치 고장': 'device fault', '권한 확인 늦음': 'permission check late', '조종권 끝남': 'control ended', 기타: 'other', '까닭 미상': 'reason unknown' };
 const PART: Record<string, string> = { 고관절: 'hip', 엉덩이: 'hip', 허벅지: 'thigh', 무릎: 'knee', 종아리: 'calf' };
-/** 관절 이름(proto/u5 jointName «오른쪽 앞다리 무릎» · go2model jointName «앞 오른 종아리») → «Front-right knee». 모르면 그대로 */
+/** 관절 이름(proto/u5 jointName 「오른쪽 앞다리 무릎」 · go2model jointName 「앞 오른 종아리」) → 「Front-right knee」. 모르면 그대로 */
 const NUM: Record<string, string> = { 두: '2', 세: '3', 네: '4' }, SIDE1: Record<string, string> = { 앞: 'front', 뒤: 'rear', 오른: 'right', 왼: 'left' };
-/** 넘은 관절 묶음 이름(proto/u5 heatGroup «뒤 고관절 두 곳» · «관절 세 곳») → «2 rear hips» · «3 joints» */
+/** 넘은 관절 묶음 이름(proto/u5 heatGroup 「뒤 고관절 두 곳」 · 「관절 세 곳」) → 「2 rear hips」 · 「3 joints」 */
 const jointGroup = (s: string) => { const g = /^(?:(앞|뒤|오른|왼) )?(고관절|허벅지|종아리) (두|세|네|\d+) 곳$/.exec(s); if (g) return `${NUM[g[3]] ?? g[3]} ${g[1] ? `${SIDE1[g[1]]} ` : ''}${PART[g[2]]}s`;
   const k = /^관절 (두|세|네|\d+) 곳$/.exec(s); return k ? `${NUM[k[1]] ?? k[1]} joints` : null; };
 export const joint = (s: string) => { const j = jointGroup(s); if (j) return j; const g = /^(.+) (\S+)$/.exec(s); return g && SIDE[g[1]] && PART[g[2]] ? `${SIDE[g[1]]} ${PART[g[2]]}` : s; };
-/** 묶음 온도 몫(«79 · 78 °C» · «가장 높음 79 °C») */
+/** 묶음 온도 몫(「79 · 78 °C」 · 「가장 높음 79 °C」) */
 const heatVals = (v: string) => v.replace(/^가장 높음 /, 'highest ');
 
 /** 「 · 」 로 이은 글(맨 끝 규칙) */
@@ -1703,13 +1703,13 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^같은 시나리오를 (\d+)분 안에 다시 점검합니다$/, (m) => `Inspecting the same scenario again within ${m[1]} min`],
   [/^지난 점검이 끝난 시각 (\d{2}:\d{2}|--:--)$/, (m) => `Last inspection ended at ${m[1]}`],
   [/^겹치지 않고 시작할 수 있는 시각 (\d{2}:\d{2}|--:--)$/, (m) => `No overlap from ${m[1]}`],
-  // 일정 칸 title(GATE c2878d44 X01): «임무 이름 · 08:15~09:00 · 확정» · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
+  // 일정 칸 title(GATE c2878d44 X01): 「임무 이름 · 08:15~09:00 · 확정」 · 이름은 사전에 있으면 바꾸고 없으면 그대로(사용자 이름)
   [/^(.+) · (\d{2}:\d{2}~\d{2}:\d{2}) · (확정|작성 중|배터리 교체|점검|진행 중)$/, (m) => `${part(m[1])} · ${m[2]} · ${EN[m[3]] ?? m[3]}`],
   [/^저장하면 (\d+) 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다\.$/, (m) => `Once saved, videos older than ${m[1]} days are deleted, and deleted videos can't be recovered.`],
   [/^시뮬 로봇을 만들었습니다\. 이름을 저장하지 못했습니다\. (.+)$/, (m) => `Sim robot created. Could not save its name. ${part(m[1])}`],
   [/^(\d+)층$/, (m) => `Floor ${m[1]}`],
   [/^지하\s*(\d+)\s*층$/, (m) => `Basement ${m[1]}`],
-  // 기록 · 폰 기록의 로봇 사건 줄(history told «K-02: 폰 조종권을 반납했습니다.») · 뒤 문장은 사전 그대로(W4 02:19 감사 0134) · 임무 실행 사건(W8 u8_1)
+  // 기록 · 폰 기록의 로봇 사건 줄(history told 「K-02: 폰 조종권을 반납했습니다.」) · 뒤 문장은 사전 그대로(W4 02:19 감사 0134) · 임무 실행 사건(W8 u8_1)
   [/^([^:]+): ((?:폰|임무)[^:]*\.)$/, (m) => `${m[1]}: ${EN[m[2]] ?? m[2]}`],
   // A20: 로봇 목록 줄(u4 robotu4 sub · 종류 · 하는 일 · 누가). 「나」 = me, 이름은 그대로. 앞의 「시뮬 · …」 일반 규칙보다 먼저
   // W15: 둘째 마디 = 관제 배지 낱말(stateWord) 전부 · 뒤 마디 = 오류 · 조종 중 · 조종권 덧말과 이름
@@ -2271,7 +2271,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^실효 상한: 앞 ([\d.]+) · (?:뒤 ([\d.]+)|후진 없음) · 옆 ([\d.]+) m\/s · 회전 (-?[\d.]+)~(-?[\d.]+) rad\/s(\(앞으로 밀면서만\))?$/, (m) => `Effective limits: forward ${m[1]} · ${m[2] ? 'back ' + m[2] : 'no reverse'} · side ${m[3]} m/s · turn ${m[4]}~${m[5]} rad/s${m[6] ? ' (only while pushing forward)' : ''}`],
   [/^· 배터리 (\d+)%$/, (m) => `· Battery ${m[1]}%`],
   [/^일어서는 중 · 이어서 (.+)$/, (m) => `Standing up · then ${part(m[1])}`],   // W116 동작 결과 code PREPARING(app-lx 01:12)
-  [/^([^:]+): (대기|성공|거부|실패)(?: · (.+?))?( \(SDK -?\d+\))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]}${m[3] ? ' · ' + part(m[3]) : ''}${m[4] || ''}${m[5] ? ' · Current mode: ' + m[5].replace(' · 현재 모드: ', '') : ''}${m[6] ? ' · Auto recovery: ' + (m[6].endsWith('켜짐') ? 'on' : 'off') : ''}`],
+  [/^([^:]+): (대기|접수|성공|거부|실패)(?: · ((?!(?:현재 모드|자동 일어나기): ).+?))?( · 현재 모드: .+?)?( · 자동 일어나기: (?:켜짐|꺼짐))?$/, (m) => `${part(m[1])}: ${({ 대기: 'Waiting', 접수: 'Accepted', 성공: 'Succeeded', 거부: 'Rejected', 실패: 'Failed' })[m[2]]}${m[3] ? ' · ' + part(m[3]) : ''}${m[4] ? ' · Current mode: ' + m[4].replace(' · 현재 모드: ', '') : ''}${m[5] ? ' · Auto recovery: ' + (m[5].endsWith('켜짐') ? 'on' : 'off') : ''}`],
   [/^(.+) · (로봇에서 결과를 받지 못했습니다\. 현장에서 로봇을 확인하세요\.)$/, (m) => `${part(m[1])} · ${part(m[2])}`],
   [/^(\d+)번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요\.$/, (m) => `Point ${m[1]}: old mission version · pick the tasks again and save.`],
   [/^(\d+)번 지점: (.+)은 시뮬에서 실행할 수 없습니다\.$/, (m) => `Point ${m[1]}: ${part(m[2])} cannot run in sim.`],

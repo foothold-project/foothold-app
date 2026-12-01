@@ -88,13 +88,14 @@ it('cancels inline confirmation across a STOP generation or lease change', () =>
   expect(mock.action).not.toHaveBeenCalled();
 });
 
-it('shows SDK result only for this request and preserves numeric rejection and read-only data', () => {
+it('shows the result of this request without the internal code and preserves read-only data', () => {
   mock.action.mockImplementation((_id, _action, _params, _confirmed, done) => done(null, 'request'));
   render(); click(button('Sit'));
   mock.live.state = { ...mock.live.state!, action_result: { request_id: 'other', action: 'Sit', status: 'SUCCEEDED', code: 'SDK_ACCEPTED', sdk_code: 0, mode: null, enabled: null } }; render();
   expect(box.querySelector('[data-action-result]')?.textContent).toContain('기다리고');
   mock.live.state = { ...mock.live.state!, action_result: { ...mock.live.state!.action_result!, request_id: 'request', status: 'FAILED', code: 'SDK_REJECTED', sdk_code: 73 } }; render();
-  expect(box.querySelector('[data-action-result]')?.textContent).toContain('SDK 73');
+  expect(box.querySelector('[data-action-result]')?.textContent).toContain('로봇이 요청을 거부했습니다');
+  expect(box.querySelector('[data-action-result]')?.textContent).not.toContain('SDK 73');
   expect(box.querySelector('[data-action-result]')?.textContent).toContain('실패');
   expect(actionResultText({ request_id: 'a', action: 'CheckMode', status: 'SUCCEEDED', code: 'SDK_ACCEPTED', sdk_code: 0, mode: 'normal', enabled: null })).toContain('현재 모드: normal');
 });

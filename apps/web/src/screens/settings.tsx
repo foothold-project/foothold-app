@@ -226,7 +226,7 @@ const LOCK = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', hei
 
 /** 조직 값(05 API §8 GET·PATCH /org/settings). 범위는 계약(apps/contracts/models.py OrgSettingsPatch)과 같게 — 검사는 서버가 한다.
  *  kind: 기본 숫자 칸, range = 미끄럼 막대, switch = 켜고 끄기. int = 정수만. cap = 시뮬 모드·연결 상한 안에서만 */
-type Field = { key: keyof OrgSettings; label: string; unit: string; min: number; max: number; step: number; kind?: 'range' | 'switch'; cap?: boolean; hint?: string };
+type Field = { key: keyof OrgSettings; label: string; unit: string; min: number; max: number; step: number; kind?: 'range' | 'switch'; hint?: string };
 const num = (key: keyof OrgSettings, label: string, unit: string, min: number, max: number, step: number, more: Partial<Field> = {}): Field => ({ key, label, unit, min, max, step, ...more });
 const COMMON = [
   num('battery_low_pct', '배터리 부족 기준', '%', 5, 50, 1),
@@ -255,9 +255,9 @@ const SIM_CAP = [
   num('sim_max_wz', '최대 회전', '라디안/초', 0, 1.2, 0.05, { kind: 'range', hint: '기본 1.2' }),
 ];
 const SIM_INPUT = [
-  num('sim_key_vx', '키보드 전진 속도', 'm/s', 0.1, 1.5, 0.05, { cap: true, hint: '기본 1.5' }),
+  num('sim_key_vx', '키보드 전진 속도', 'm/s', 0.1, 1.5, 0.05, { hint: '기본 1.5' }),
   num('stick_deadzone', '스틱 데드존', '', 0, 0.5, 0.01),
-  num('sim_runner_vx', '시뮬 임무 최대 전진', 'm/s', 0.1, 1.5, 0.05, { cap: true }),
+  num('sim_runner_vx', '시뮬 임무 최대 전진', 'm/s', 0.1, 1.5, 0.05),
   num('sim_runner_wz', '시뮬 임무 최대 회전', '라디안/초', 0.1, 1, 0.05),
 ];
 const SIM_VIEW = [num('lidar_view_m', '라이다 표시 거리', 'm', 1, 30, 1)];
@@ -401,6 +401,7 @@ function MyInfo({ user, setMe, cancel }: { user: User; setMe: (u: ApiUser) => vo
     if (busy) return;
     const f = new FormData(e.currentTarget), cur = String(f.get('current')), next = String(f.get('next'));
     if (!cur || !next) return setMsg({ text: '현재 비밀번호와 새 비밀번호를 입력하세요.' });
+    if (/\s/.test(next)) return setMsg({ text: '비밀번호에 공백을 넣을 수 없습니다.' });
     if (next !== String(f.get('again'))) return setMsg({ text: '새 비밀번호 두 칸이 서로 다릅니다.' });
     setBusy(true); setMsg(null);
     try { await api.password({ current_password: cur, new_password: next }, cancel); expireAuth(PW_DONE); }
@@ -417,7 +418,7 @@ function MyInfo({ user, setMe, cancel }: { user: User; setMe: (u: ApiUser) => vo
       <label className="fh-field"><span>현재 비밀번호</span><input className="inp" name="current" type="password" autoComplete="current-password" maxLength={1024} /></label>
       <label className="fh-field"><span>새 비밀번호</span><input className="inp" name="next" type="password" autoComplete="new-password" maxLength={1024} /></label>
       <label className="fh-field"><span>새 비밀번호 다시</span><input className="inp" name="again" type="password" autoComplete="new-password" maxLength={1024} /></label>
-      <span className="lbl">띄어쓰기는 입력되지 않습니다(띄어쓰기=STOP).</span>
+      <span className="lbl">비밀번호에 공백을 넣을 수 없습니다.</span>
       <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>비밀번호 바꾸기</button><span className="lbl">바꾸면 모든 기기에서 로그아웃됩니다.</span></div>
     </form>
     <Note msg={msg} />
@@ -656,8 +657,8 @@ const ROBOT_PER = 3;
 /** 글 마디 하나로 따로 둬 영어 사전(lang.en.ts)이 맞게 */
 const CAP_TAG = '시뮬 모드·연결 상한 안에서만';
 /** 조직 값 카드 u9 꼴. frame 이 있으면 .pane(자리 · 폭), 없으면 .pane 안 작은 묶음(머리 줄 + 줄) */
-function OrgCardU9(p: CardProps & { frame?: CSSProperties }) {
-  const { admin, model, label, note, bad, cap, fields, frame } = p;
+function OrgCardU9(p: CardProps & { frame?: CSSProperties; phone: boolean }) {
+  const { admin, model, label, note, bad, cap, fields, frame, phone } = p;
   const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
   const ctl = (f: Field) => {
     const v = shown(f), er = errs[f.key], d = desc(f);
@@ -676,11 +677,11 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties }) {
     <label className="u9-lab">
       <div className="u9-txt"><span className="u9-name">{f.label}{model && <span id={`st-o-${pre}${f.key}`} className={`rp u9-tag${own(f) ? ' lead' : ''}`}>{tagText(f)}</span>}</span>
         {f.kind === 'switch' ? <small id={`st-h-${f.key}`}>{f.hint}</small>
-          : <small>{range(f)}{f.hint && <> · {f.hint}</>}{f.cap && <> · {CAP_TAG}</>}</small>}{tail(f)}</div>
+          : <small>{range(f)}{f.hint && <> · {f.hint}</>}</small>}{tail(f)}</div>
       <span className="r">{ctl(f)}</span></label>
     {model && admin && own(f) && <button type="button" className="btns sb" onClick={() => back(f)}>공통으로 되돌리기</button>}
   </div>;
-  const head = <div className="ph"><span className="ttl">{label}</span>{bad && <span className="rp u9-bad">{bad}</span>}<span className="only">총괄만</span>{cap && <span className="rp u9-tag">{CAP_TAG}</span>}
+  const head = <div className="ph"><span className="ttl">{label}</span>{bad && <span className="rp u9-bad">{bad}</span>}{!phone && <span className="only">총괄만</span>}{cap && <span className="rp u9-tag">{CAP_TAG}</span>}
     <span className="u9-act">{saved && check !== null && <button type="button" className="btns sb" onClick={() => setCheck(null)}>취소</button>}
       {saved && <button type="submit" className="btnp sb" disabled={!admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>}</span></div>;
   const lead = note && <p className="mu2 u9-note">{note}</p>;
@@ -704,7 +705,7 @@ export function OrgPage(props: OrgPageProps) {
 /** PC 와 폰의 로봇 · 안전 · 기록과 클립 카드. 폰의 시뮬 값은 조작에서 고친다. */
 function OrgPanels({ page, user, refresh, cancel, org, phoneWhy }: OrgPageProps & { org: Org; phoneWhy?: string }) {
   const admin = user.role === 'ORG_ADMIN', phone = phoneWhy != null;
-  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} whyId={phoneWhy ?? ORG_WHY} {...p} />;
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} phone={phone} whyId={phoneWhy ?? ORG_WHY} {...p} />;
   const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
   // 총괄만 까닭은 머리 줄에 한 번(W179 · 같은 말 두 번 없음): 칸마다 회색 저장 단추 · 칸이 이 한 줄을 가리킨다

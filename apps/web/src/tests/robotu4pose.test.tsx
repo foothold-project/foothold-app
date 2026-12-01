@@ -171,7 +171,7 @@ describe('W116 동작 결과 새 code · 로봇 탭', () => {
     take({ posture: { state: 'LYING' } as never });
     click(btn('Hello')); const id = w.of('action')[0].id as string;
     res(id, 'PREPARING'); expect(why()).toBe('일어서는 중 · 이어서 악수'); expect(why()).not.toContain('거부');
-    res(id, 'SDK_ACCEPTED', 'SUCCEEDED'); expect(why()).toContain('악수: 성공');
+    res(id, 'SDK_ACCEPTED', 'SUCCEEDED'); expect(why()).toBe('악수: 접수 · 동작 결과는 현장에서 확인하세요');
   });
   it.each([['ALREADY_LYING', '이미 엎드려 있습니다'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기'], ['RUNNER_IGNORED_STOPPED', '정지 잠금 · 조종 시작으로 풀기']])('%s = %s', (code, text) => {
     take({ posture: { state: 'LYING' } as never });
