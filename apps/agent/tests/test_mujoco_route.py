@@ -159,3 +159,29 @@ def test_goal_taken_without_pose_is_aborted_not_driven(r):
     advance(r, sim, local, 1)
     assert r.runs.snapshot()['status'] == 'FAILED' and r.runs.snapshot()['fail_code'] == 'NAV_GOAL_REJECTED'
     assert all(v == Z for *_, v in sim.trace)
+
+
+def test_arrival_aligns_to_wrapped_heading_in_place(r):
+    sim, local = rig(r, [(1., 1.)], start_pose=(1., 1., math.radians(170)))
+    yaw = math.radians(-160)
+    r.data['waypoints'][0]['yaw'] = yaw
+    start(r)
+    assert advance(r, sim, local, 8, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    _, _, wz = next(v for *_, v in sim.trace if v != Z)
+    assert wz > 0
+    assert all(v[:2] == (0., 0.) for *_, v in sim.trace)
+    x, y, heading = next(row[3]['detail']['pose'] for row in local.log if row[0] == 'result')
+    assert (x, y) == (1., 1.)
+    assert abs(math.remainder(yaw - heading, math.tau)) <= .15
+
+
+def test_arrival_yaw_timeout_fails_and_stops(r):
+    sim, local = rig(r, [(1., 1.)])
+    local.yaw_timeout_s = 1.2
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    sim.step = lambda: None  # fresh pose throughout, but the body does not turn
+    start(r)
+    assert advance(r, sim, local, 2, until=lambda: r.runs.snapshot()['status'] == 'FAILED')
+    assert r.runs.snapshot()['progress']['done'] == 0
+    assert local.log[-1][3] == {'result': 'ABORTED', 'detail': 'YAW_TIMEOUT'}
+    assert r.hub.session.core.out == Z

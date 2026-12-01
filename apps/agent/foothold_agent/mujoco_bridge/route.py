@@ -9,7 +9,7 @@ This layer only turns "go to (x, y)" into body velocity intents (vx, 0, wz):
   approved map version PGM/PNG the server proves), robot radius inflated
 - follow the path: turn in place when the heading error is large, otherwise
   drive forward with proportional steering
-- SUCCEEDED once within `reach_m` of the goal on a fresh pose; the arrival
+- within `reach_m`, turn to the goal's explicit yaw before reporting SUCCEEDED; the arrival
   proof (ScenarioRun, .5 m) is checked separately by the Hub
 
 Velocity values stay inside SIMULATION_LIMITS (vx <= .6, |wz| <= .5). No pose
@@ -137,10 +137,24 @@ class Follower:
     def __init__(self, *, vmax=.6, wmax=.5, reach_m=.25, lookahead_m=.4, turn_in_place_rad=.6, k_heading=1.5):
         self.vmax, self.wmax, self.reach, self.lookahead = vmax, wmax, reach_m, lookahead_m
         self.turn_in_place, self.k = turn_in_place_rad, k_heading
-        self.anchor = None
+        self.reset()
 
     def reset(self):
         self.anchor = None
+        self.arrival_spin = 0
+
+    def align(self, yaw, target, tolerance):
+        error = wrap(target - yaw)
+        if abs(error) <= tolerance:
+            return None
+        # Carry the chosen turn across the ±π seam when the body wobbles.
+        if abs(error) > 2.6:
+            if self.arrival_spin and math.copysign(1, error) != self.arrival_spin:
+                error = self.arrival_spin * (math.tau - abs(error))
+            self.arrival_spin = math.copysign(1, error)
+        else:
+            self.arrival_spin = 0
+        return (0., 0., max(-self.wmax, min(self.wmax, self.k * error)))
 
     def command(self, pose, path):
         x, y, yaw = pose
@@ -175,12 +189,15 @@ class LocalNav:
 
     # Same bound as the sim state link (STATE_STALE): on a loaded host (load 40~46, demo 11/28)
     # poses arrived ~0.5 s late and the old 0.2 s bound failed runs as LOCALIZATION_LOST.
-    def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=STATE_STALE):
+    def __init__(self, nav, pose, *, grids=None, follower=None, now=time.monotonic, pose_max_age_s=STATE_STALE,
+                 yaw_tolerance_rad=.15, yaw_timeout_s=15.):
         self.nav, self.actions, self.pose, self.now = nav, nav.actions, pose, now
         self.grids = grids if grids is not None else {}  # map sha256 -> Grid; no grid -> straight line
         self.follower = follower or Follower()
         self.velocity_filter = None
         self.pose_max_age_s = pose_max_age_s
+        self.yaw_tolerance_rad, self.yaw_timeout_s = yaw_tolerance_rad, yaw_timeout_s
+        self.target_yaw = self.yaw_deadline = None
         self.active = self.path = self.planning = None
         self.log = []  # (event, run_id, goal_id, detail) for validation tools
         from concurrent.futures import ThreadPoolExecutor
@@ -207,6 +224,7 @@ class LocalNav:
                 self.actions.complete(self.active)
             self.active, self.path, self.planning = binding, None, None
             self.follower.reset()
+            self.target_yaw, self.yaw_deadline = point.get('yaw'), None
             if pose is None:
                 self._finish(binding, 'ABORTED', 'NO_POSE')
                 return
@@ -240,7 +258,14 @@ class LocalNav:
 
         if pose is None or pose[0] != self.active.episode:
             return  # no intent: NavExecutor's source deadline decides, never a cached command
+        if self.yaw_deadline is not None and self.now() >= self.yaw_deadline:
+            self._finish(self.active, 'ABORTED', 'YAW_TIMEOUT')
+            return
         velocity = self.follower.command(pose[1:4], self.path)
+        if velocity is None and self.target_yaw is not None:
+            velocity = self.follower.align(pose[3], self.target_yaw, self.yaw_tolerance_rad)
+            if velocity is not None and self.yaw_deadline is None:
+                self.yaw_deadline = self.now() + self.yaw_timeout_s
         if self.velocity_filter is not None:
             velocity = self.velocity_filter(self.active, velocity)
         if velocity is None:
