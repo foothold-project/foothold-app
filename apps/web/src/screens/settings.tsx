@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import type { OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
 import { api, expireAuth, type ApiFail } from '../api';
-import { ROLE_NAME, robotName, type Role, type User } from '../fake';
+import { robotName, type Role, type User } from '../fake';
 import orgSettingsSchema from '../../../contracts/schema/OrgSettings.json';
 import { REAL_CAPS as phoneCaps, simTune } from '../phone';
 import { Chip, type Ctx } from '../screens';
@@ -39,7 +39,7 @@ const GROUPS = [
   ['나', [['acct', '계정']]],
   ['현장', [['users', '사용자와 권한', true, true], ['net', '현장 연결'], ['crowd', '현장 혼잡 시간']]],
   ['로봇과 안전', [['robot', '로봇'], ['safety', '안전'], ['alert', '알림'], ['clip', '기록과 클립']]],
-  ['화면과 조작', [['ctl', '조작'], ['view', '표시'], ['voice', '음성 명령'], ['demo', '데모 로봇 표시', false, true]]],
+  ['화면과 조작', [['ctl', '조작'], ['view', '표시'], ['demo', '데모 로봇 표시', false, true]]],
   ['기기', [['sys', '시스템']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [string, string, boolean?, boolean?])[]])[];
 type Tab = (typeof GROUPS)[number][1][number][0];
@@ -56,9 +56,11 @@ export const SIM_MODELS = [['nvidia-demo', '기본 걷기'], ['ame2-demo', 'AME-
 
 /** 로봇이 0대여도 열리는 탭이라 Ctx 전체가 아니라 필요한 것만 받는다. 고른 탭은 화면 상태(주소 #해시 아님).
  *  묶음은 늘 그려 두고 hidden 으로만 숨긴다. 탭을 바꿔도 쓰던 칸·한 번만 보이는 임시 비밀번호가 사라지지 않게 */
-/** only = 시안 u9 화면(settingsu9.tsx)에서 시안 그림이 없는 묶음만 이 판으로 그릴 때: 옆 묶음 목록 · 표시 뜻 없이 그 묶음들을 펼쳐 그린다 */
 export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { only?: string[] }) {
-  const admin = c.user.role === 'ORG_ADMIN', [tab, setTab] = useState<Tab>('acct'), org = useOrg(c.cancel), list = useRef<HTMLDivElement>(null);
+  const admin = c.user.role === 'ORG_ADMIN', [tab, setTab] = useState<Tab>('acct'), org = useOrg(c.cancel), light = useTheme()[1];
+  const [voiceGuide, setVoiceGuide] = useState(false);
+  const guideEntry = useRef<HTMLButtonElement>(null);
+  const go = (id: Tab) => { setVoiceGuide(false); setTab(id); };
   // 폰 판(!only): 서버 값이 없어 보일 것이 없는 「시스템」 묶음은 뺌(빈 묶음 · 「서버 값이 아직 없습니다」 개발자 말 없음 · W187)
   const shown = (id: string) => !!c.only || id !== 'sys';
   const TABS = GROUPS.flatMap(([, ts]) => ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name]) => [id, name] as [Tab, string]));
@@ -75,14 +77,17 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     const to = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? after[0] ?? KEYS[0] : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? before[before.length - 1] ?? KEYS[KEYS.length - 1]
       : e.key === 'Home' ? KEYS[0] : e.key === 'End' ? KEYS[KEYS.length - 1] : null;
     if (!to) return;
-    e.preventDefault(); setTab(to); document.getElementById(`st-t-${to}`)?.focus();
+    e.preventDefault(); go(to); document.getElementById(`st-t-${to}`)?.focus();
   };
   const panel = (id: Tab, kids: ReactNode) => (c.only ? c.only.includes(id) && <div className="st-grid" data-only-panel={id}>{kids}</div>
     : <div className="st-grid" role="tabpanel" id={`st-p-${id}`} aria-labelledby={`st-t-${id}`} hidden={tab !== id}>{kids}</div>);
   const editWhy = 'st-edit-why';
-  const showsOrgValues = (c.only ?? [tab]).some((id) => ['robot', 'safety', 'alert', 'ctl', 'demo'].includes(id)
-    || (id === 'clip' && org.saved?.clip_retention_days != null));
+  const showsOrgValues = (c.only ?? [tab]).some((id) => ['robot', 'safety', 'ctl', 'demo'].includes(id)
+    || (id === 'clip' && org.saved?.clip_retention_days != null)) && !voiceGuide;
   const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>) => <OrgCard org={org} admin={admin} cancel={c.cancel} whyId={editWhy} {...p} />;
+  const orgPanel = (page: OrgPageId) => panel(page, <div className={`proto u9 st-org${light ? ' light' : ''}`} data-u9={page}>
+    <OrgPanels page={page} org={org} user={c.user} refresh={c.refresh} cancel={c.cancel} phoneWhy={editWhy} />
+  </div>);
   // 고른 모델의 카드는 처음 고를 때 그려 두고 hidden 으로만 숨긴다 — 모델을 오가도 쓰던 칸이 사라지지 않게(탭과 같은 방식). '' = 공통
   const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
@@ -92,9 +97,9 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
   </div>;
   return <div className="st">
-    {!c.only && <div className="st-tabs st-side" role="tablist" aria-label="설정 묶음" aria-orientation="vertical" ref={list} onKeyDown={key}>
+    {!c.only && <div className="st-tabs st-side" role="tablist" aria-label="설정 묶음" onKeyDown={key}>
       {GROUPS.filter(([, ts]) => ts.some((t) => shown(t[0]))).map(([g, ts]) => <Fragment key={g}><span className="st-group" aria-hidden="true" data-st-group>{g}</span>
-        {ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => setTab(id)} data-only={only || undefined} title={only ? '총괄만' : undefined}>{name}</button>)}
+        {ts.filter((t) => (admin || !t[2]) && shown(t[0])).map(([id, name, , only]) => <button key={id} type="button" role="tab" id={`st-t-${id}`} aria-controls={`st-p-${id}`} aria-selected={tab === id} tabIndex={tab === id ? 0 : -1} onClick={() => go(id)}>{name}{only && <span className="st-only" aria-hidden="true">총괄만</span>}</button>)}
       </Fragment>)}
     </div>}
     <div className="st-body">
@@ -105,51 +110,44 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     {admin && panel('users', <Accounts me={c.user} cancel={c.cancel} />)}
     {panel('net', tab === 'net' && <Network admin={admin} cancel={c.cancel} mobile />)}
     {panel('crowd', tab === 'crowd' && <Crowd admin={admin} cancel={c.cancel} mobile />)}
-    {panel('robot', <>
-      {admin && <Robots refresh={c.refresh} cancel={c.cancel} />}
-      <VoiceOutput org={org} admin={admin} cancel={c.cancel} />
-      {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
-    </>)}
-    {panel('safety', <>
-      {card({ id: 'speed', label: '속도 제한', bad: '실기 시험 전', confirm: true, note: SPEED_NOTE, fields: REAL, top: <RealTable /> })}
-      <section className="lv-card st-fixed" aria-label="고정 안전값">
-        <h2>고정 안전값 <span className="st-tag lock">보기만</span></h2>
-        {FIXED.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}
-      </section>
-    </>)}
+    {orgPanel('robot')}
+    {orgPanel('safety')}
     {panel('alert', <>
       {tab === 'alert' && <section className="lv-card"><PushSettings cancel={c.cancel} /></section>}
       {tab === 'alert' && <section className="lv-card">
         <h2>받을 알림</h2>
         <NotificationPreferences cancel={c.cancel} />
       </section>}
-      {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
     </>)}
-    {panel('clip', <>
-      {org.saved && org.saved.clip_retention_days == null
-        ? c.only && <Later label="클립 보관 기간" items={[[CLIP[0].label, NO_VALUE]]} />   /* 폰 판은 값 없는 칸을 두지 않음(W187) */
-        : card({ id: 'clip', label: '클립 보관 기간', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) })}
-      <section className="lv-card st-records-link" aria-label="기록에서 클립 보기">
-        <h2>기록에서 클립 보기</h2>
-        <a className="btn" href="#/history">기록으로 가기</a>
-      </section>
-    </>)}
+    {orgPanel('clip')}
     {panel('ctl', <>
-      {!c.only && <ControlsGuide />}
-      <div className="st-modelbar">
-        <div className="st-tabs" role="group" aria-label="값을 고칠 모델">
-          {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}
+      <div className="st-ctl" hidden={voiceGuide}>
+        {!c.only && <ControlsGuide />}
+        <section className="lv-card st-voice-entry" aria-label="음성">
+          <h2>음성</h2>
+          <button type="button" className="btn" ref={guideEntry} data-open-voice-guide onClick={() => setVoiceGuide(true)}>음성 명령</button>
+        </section>
+        <div className="st-modelbar">
+          <div className="st-tabs" role="group" aria-label="값을 고칠 모델">
+            {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}
+          </div>
+          <p className="st-note">조종 모드와 연결 방식에 따라 속도가 더 낮을 수 있습니다.</p>
         </div>
-        <p className="st-note">조종 모드와 연결 방식에 따라 속도가 더 낮을 수 있습니다.</p>
+        {simCards('')}
+        {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
       </div>
-      {simCards('')}
-      {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
+      {voiceGuide && <section className="lv-card st-voice-guide">
+        <button type="button" className="btn" data-close-voice-guide ref={(button) => button?.focus()} onClick={() => {
+          setVoiceGuide(false);
+          requestAnimationFrame(() => guideEntry.current?.focus());
+        }}>조작으로 돌아가기</button>
+        <VoiceGuide />
+      </section>}
     </>)}
     {panel('view', <>
       <ThemeCard />
       <LanguageCard />
     </>)}
-    {panel('voice', tab === 'voice' && <section className="lv-card"><VoiceGuide /></section>)}
     {panel('demo', card({ id: 'demo', label: '데모 로봇 표시', fields: DEMO }))}
     {c.only && panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과는 아직 받을 수 없습니다.']]} />)}
     </div>
@@ -157,7 +155,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
 }
 
 type VoiceOutputMode = 'body' | 'app';
-function VoiceOutput({ org, admin, cancel, u9 }: { org: Org; admin: boolean; u9?: boolean } & Cancel) {
+function VoiceOutput({ org, admin, cancel }: { org: Org; admin: boolean } & Cancel) {
   const en = useLang() === 'en';
   const label = en ? 'Voice reply output' : '대답 소리 출력';
   const selected = org.saved && 'voice_reply_output' in org.saved ? org.saved.voice_reply_output : null;
@@ -184,19 +182,11 @@ function VoiceOutput({ org, admin, cancel, u9 }: { org: Org; admin: boolean; u9?
     { value: 'body', label: en ? 'Robot speaker (default)' : '본체 스피커 (기본)' },
     { value: 'app', label: en ? 'App' : '앱' },
   ];
-  // PC 설정 u9(W54): 한 줄(.rw) · 고르기는 줄 오른쪽
-  if (u9) return <section className="u9-sub st-voice-output" aria-label={label}>
+  return <section className="u9-sub st-voice-output" aria-label={label}>
     <div className="rw"><div>{label}</div>
       <span className="r">{value ? <Pick style={{ width: 230 }} label={label} value={value} items={options} disabled={!admin || busy}
         onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
         : org.saved && <span className="mu2" data-none>{en ? 'None' : NO_VALUE}</span>}</span></div>
-    <Note msg={message} />
-  </section>;
-  return <section className="lv-card st-voice-output" aria-label={label}>
-    <h2>{label}</h2>
-    {value ? <Pick label={label} value={value} items={options} disabled={!admin || busy}
-      onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
-      : org.saved && <p className="st-note" data-none>{en ? 'None' : NO_VALUE}</p>}
     <Note msg={message} />
   </section>;
 }
@@ -233,8 +223,6 @@ const FIXED: [string, string][] = [['입력이나 로봇 출력이 끊기면 정
 const SERVER_CMD: [string, ReactNode][] = [['앞뒤', '1.5 m/s'], ['옆걸음', '1.0 m/s'], ['돌기', <>{REAL_CAPS.real_max_wz} 라디안/초</>], ['최고 속도까지', '2 초'], ['떼면 멈춤', '0.3 초 안']];
 const SPEED_NOTE = '0 이면 그 방향 끔 · 로봇 상한 안에서만 · 고정 명령이 이 값보다 빠르면 STOP';
 const LOCK = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
-/** 폰 설정 판의 고정 명령 표(접힘) */
-const RealTable = () => <details><summary>PC 조종 고정 값</summary>{SERVER_CMD.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}</details>;
 
 /** 조직 값(05 API §8 GET·PATCH /org/settings). 범위는 계약(apps/contracts/models.py OrgSettingsPatch)과 같게 — 검사는 서버가 한다.
  *  kind: 기본 숫자 칸, range = 미끄럼 막대, switch = 켜고 끄기. int = 정수만. cap = 시뮬 모드·연결 상한 안에서만 */
@@ -297,8 +285,8 @@ function useOrg(cancel?: AbortSignal) {
 /** model: 고치는 모델 id(없으면 공통 값). 초안의 null = 저장하면 그 칸을 공통으로 되돌림(모델 칸만) */
 /** confirm = 실기 값: 저장 전에 바뀌는 값(지금 → 새 값)을 보이고 «이대로 저장»을 한 번 더 받는다.
  *  always = 값이 같아도 보냄(기본 표시값과 저장한 값이 뜻이 다른 칸) · warn = 확인 단계에 보일 되돌릴 수 없는 일 한 줄 */
-type CardProps = { org: Org; admin: boolean; id: string; whyId?: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[]; top?: ReactNode } & Cancel;
-/** 조직 값 카드 하나의 초안 · 확인 · 저장 · 서버 거절을 칸에 붙이는 일(그리는 꼴과 나눔: 폰 = OrgCard 옛 판, PC 설정 u9 = OrgCardU9 · W54) */
+type CardProps = { org: Org; admin: boolean; id: string; whyId?: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[] } & Cancel;
+/** 조직 값 카드 하나의 초안 · 확인 · 저장 · 서버 거절 표시 */
 function useOrgForm({ org, admin, id, whyId, model, confirm, always, warn, fields, cancel }: CardProps) {
   const { saved } = org, [draft, setDraft] = useState<Record<string, string | boolean | null>>({});
   const [msg, setMsg] = useState<Msg>(null), [errs, setErrs] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [check, setCheck] = useState<string | null>(null), [warned, setWarned] = useState('');
@@ -320,7 +308,7 @@ function useOrgForm({ org, admin, id, whyId, model, confirm, always, warn, field
   const pre = model ? `${model}-` : '', why = admin ? undefined : whyId ?? `why-${pre}${id}`;
   const save = async (e: FormEvent) => {
     e.preventDefault();
-    if (!saved || busy) return;
+    if (!admin || !saved || busy) return;
     const patch = Object.fromEntries(fields.filter(pending).map((f) => [f.key, draft[f.key] === null ? null : value(f)])) as Record<string, number | boolean | null>;
     setErrs({});
     if (!Object.keys(patch).length) return setMsg({ text: '바뀐 값이 없습니다.', ok: true });
@@ -352,7 +340,7 @@ function useOrgForm({ org, admin, id, whyId, model, confirm, always, warn, field
 
 /** 폰 설정(옛 판 카드). PC 설정 u9 는 OrgCardU9 */
 function OrgCard(p: CardProps) {
-  const { admin, model, label, note, bad, fields, top } = p;
+  const { admin, model, label, note, bad, fields } = p;
   const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
   const row = (f: Field) => {
     const v = shown(f), er = errs[f.key], d = desc(f);
@@ -378,7 +366,6 @@ function OrgCard(p: CardProps) {
   return <section className="lv-card" aria-label={label}>
     <h2>{label}{bad && <> <span className="st-tag bad">{bad}</span></>}</h2>
     {note && <p className="st-note">{note}</p>}
-    {top}
     {saved && <form className="fh-form" onSubmit={save} noValidate>
       {fields.map(model ? modelRow : row)}
       <div className="fh-row">
@@ -455,21 +442,30 @@ export const tempPassword = () => Array.from(crypto.getRandomValues(new Uint32Ar
 function Accounts({ me, cancel }: { me: User } & Cancel) {
   const [list, setList] = useState<ApiUser[] | null>(null), [sel, setSel] = useState(''), [msg, setMsg] = useState<Msg>(null);
   const [adding, setAdding] = useState(false), [made, setMade] = useState<{ name: string; username: string; pw: string } | null>(null);
+  const [showLocked, setShowLocked] = useState(false);
+  const en = useLang() === 'en';
   useEffect(() => { api.users(cancel).then(setList, (e: ApiFail) => setMsg({ text: e.message })); }, []);
   // 내 이름은 «내 정보»에서만 바꾼다(편집기 하나) — 목록의 내 줄은 그 값
-  const rows = list?.map((u) => (u.id === me.id ? { ...u, display_name: me.name } : u)), cur = rows?.find((u) => u.id === sel);
+  const rows = list?.filter((u) => u.locked === showLocked).map((u) => (u.id === me.id ? { ...u, display_name: me.name } : u));
+  const lockedCount = list?.filter((u) => u.locked).length ?? 0;
+  const cur = rows?.find((u) => u.id === sel);
   const put = (u: ApiUser) => setList((l) => l && l.map((x) => (x.id === u.id ? u : x)));
   return <>
     <section className="lv-card" aria-label="계정">
       <div className="fh-row"><h2 className="fh-grow">계정{rows ? ` (${rows.length})` : ''}</h2>
         {!adding && <button type="button" className="btn pri" onClick={() => { setAdding(true); setMade(null); setMsg(null); }}>새 계정</button>}</div>
-      {adding && <NewAccount cancel={cancel} close={() => setAdding(false)} done={(u, pw) => { setList((l) => [...(l ?? []), u]); setAdding(false); setMade({ name: u.display_name, username: u.username, pw }); setSel(u.id); }} />}
+      {adding && <NewAccount cancel={cancel} close={() => setAdding(false)} done={(u, pw) => { setList((l) => [...(l ?? []), u]); setAdding(false); setShowLocked(false); setMade({ name: u.display_name, username: u.username, pw }); setSel(u.id); }} />}
       {made && <TempPassword {...made} close={() => setMade(null)} />}
       {rows && <ul className="fh-list">{rows.map((u) => <li key={u.id}>
         <button type="button" aria-pressed={u.id === sel} style={{ flexWrap: 'wrap' }} onClick={() => { setSel(u.id); setMsg(null); }}>
-          <span style={WRAP}><b>{u.display_name}</b> <span className="mono">{u.username}</span></span><span className="fh-grow">{ROLE_NAME[u.role]}{u.id === me.id ? ' · 나' : ''}</span>
-          {u.locked && <Chip tone="bad" text="잠김" />}<span className="lbl">로봇 {u.robot_ids.length}대</span>
+          <span style={WRAP} translate="no"><b>{u.display_name}</b> <span className="mono">{u.username}</span></span><span className="fh-grow">{u.role === 'ORG_ADMIN' ? '총괄' : '운영자'}{u.id === me.id ? ' · 나' : ''}</span>
+          {u.locked && <Chip tone="bad" text="잠김" />}<span className="lbl">{en ? `Assigned robots: ${u.robot_ids.length}` : `로봇 ${u.robot_ids.length}대`}</span>
         </button></li>)}</ul>}
+      {(lockedCount > 0 || showLocked) && <button type="button" className="btn" aria-expanded={showLocked} onClick={() => {
+        setShowLocked(!showLocked);
+        setSel('');
+        setMsg(null);
+      }}>{showLocked ? '활성 계정 보기' : '잠긴 계정 보기'}</button>}
       <Note msg={msg} />
     </section>
     {cur && <Account key={cur.id} u={cur} self={cur.id === me.id} put={put} cancel={cancel}
@@ -613,42 +609,27 @@ export function OwnerSelect({ ops, value, onChange, current }: { ops: ApiUser[];
 /** 담당 글: 사람 이름(사용자가 넣은 이름)은 영어 판에서도 그대로(translate="no" · M10) */
 const Owner = ({ r, className }: { r: RobotSummary; className: string }) => (r.owner ? <span className={className} translate="no">{r.owner.display_name}</span> : <span className={className}>담당 없음</span>);
 const SIM_MANAGED = '담당 · 끝내기는 시뮬 탭에서';
-function Robots({ refresh, cancel, u9 }: { refresh: () => void; u9?: boolean } & Cancel) {
+function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
   const [list, setList] = useState<RobotSummary[] | null>(null), [sel, setSel] = useState(''), [msg, setMsg] = useState<Msg>(null), [pg, setPg] = useState(0);
   // 시뮬 로봇만(데모는 simulation=true 여도 데모 · 종류 판정은 fleetKind 하나 · D23)
   const load = () => api.robots('all', cancel).then((l) => setList(l.filter((r) => fleetKind(r.simulation, r.demo) === 'sim')), (e: ApiFail) => setMsg({ text: e.message }));
   useEffect(() => { load(); }, []);
   // 바꾼 뒤에는 이 목록과 관제·조종 목록(App)을 함께 다시 받는다
   const changed = () => { load(); refresh(); };
-  const cur = list?.find((r) => r.id === sel);
   const gone = (text: string) => { setSel(''); setMsg({ text, ok: true }); changed(); };
-  // PC 설정 u9(W54): 줄(.rw)마다 로봇 하나 · 누르면 그 줄이 이름 칸으로 바뀐다 · 칸에 다 안 들어가면 쪽으로 넘김
-  if (u9) {
-    const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
-    return <section className="u9-sub" aria-label="로봇">
-      <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
-      {list && !list.length && <div className="rw"><span className="mu2" data-none>{NO_VALUE}</span></div>}
-      {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
-        {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} u9 />
-          : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
-            <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}</ul>}
-      <Note msg={msg} />
-    </section>;
-  }
-  return <>
-    <section className="lv-card" aria-label="로봇">
-      <h2>시뮬 로봇{list?.length ? ` (${list.length})` : ''}</h2>
-      {list && !list.length && <p className="lv-note" data-none>{NO_VALUE}</p>}
-      {list && !!list.length && <ul className="fh-list">{list.map((r) => <li key={r.id}>
-        <button type="button" aria-pressed={r.id === sel} style={{ flexWrap: 'wrap' }} onClick={() => { setSel(r.id); setMsg(null); }}>
-          <KindIcon kind="sim" /><b style={WRAP} translate="no">{robotName(r)}</b><Owner r={r} className="fh-grow" /></button></li>)}</ul>}
-      <Note msg={msg} />
-    </section>
-    {cur && <RobotEdit key={cur.id} r={cur} cancel={cancel} changed={changed} gone={gone} />}
-  </>;
+  const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
+  return <section className="u9-sub" aria-label="로봇">
+    <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
+    {list && !list.length && <div className="rw"><span className="mu2" data-none>{NO_VALUE}</span></div>}
+    {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
+      {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} />
+        : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
+          <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}</ul>}
+    <Note msg={msg} />
+  </section>;
 }
 
-function RobotEdit({ r, changed, gone, cancel, close, u9 }: { r: RobotSummary; changed: () => void; gone: (text: string) => void; close?: () => void; u9?: boolean } & Cancel) {
+function RobotEdit({ r, changed, gone, cancel, close }: { r: RobotSummary; changed: () => void; gone: (text: string) => void; close: () => void } & Cancel) {
   const [name, setName] = useState(r.name), [msg, setMsg] = useState<Msg>(null), [busy, setBusy] = useState(false);
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -661,19 +642,11 @@ function RobotEdit({ r, changed, gone, cancel, close, u9 }: { r: RobotSummary; c
     catch (err) { if ((err as ApiFail).status === 404) return gone(ROBOT_GONE); setMsg({ text: robotFail(err) }); }
     finally { setBusy(false); }
   };
-  if (u9) return <section className="u9-redit" aria-label="로봇 설정">
+  return <section className="u9-redit" aria-label="로봇 설정">
     <form className="rw" onSubmit={save} noValidate><KindIcon kind="sim" />
       <span className="inp"><input name="name" aria-label="로봇 이름" maxLength={128} value={name} autoFocus onChange={(e) => setName(e.target.value)} /></span>
       <button type="submit" className="btnp sb" disabled={busy}>저장</button><button type="button" className="btns sb" onClick={close}>닫기</button></form>
     {msg ? <Note msg={msg} /> : <p className="mu2 u9-note">{SIM_MANAGED}</p>}
-  </section>;
-  return <section className="lv-card" aria-label="로봇 설정">
-    <div className="fh-row"><h2 className="fh-grow" style={WRAP} translate="no">{robotName(r)}</h2><span className="lbl">{r.model}</span></div>
-    <form className="fh-form" onSubmit={save} noValidate>
-      <label className="fh-field"><span>로봇 이름</span><input className="inp" name="name" maxLength={128} value={name} onChange={(e) => setName(e.target.value)} /></label>
-      <div className="fh-row"><button type="submit" className="btn pri" disabled={busy}>저장</button><span className="lbl">{SIM_MANAGED}</span></div>
-    </form>
-    <Note msg={msg} />
   </section>;
 }
 
@@ -722,15 +695,20 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties }) {
 
 export type OrgPageId = 'robot' | 'safety' | 'clip';
 const ORG_WHY = 'u9-org-why';
-/** 설정 u9 의 로봇 · 안전 · 기록과 클립(1920 × 1080 무대 자리). W125(팀장 P1 · 12/01): 조작 · 사용자 칸처럼 머리 줄 + 줄만, 설명 글 없음 · 없는 값은 회색 「없음」 하나.
- *  칸 높이는 내용만큼(.u9-col 세로 묶음 · .u9-pair 가로 묶음은 옆 칸끼리 같은 높이) · 값 · 저장 · 확인 · 총괄만 규칙은 위 useOrgForm 그대로 */
-export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user: User; refresh: () => void; cancel?: AbortSignal }) {
-  const admin = user.role === 'ORG_ADMIN', org = useOrg(cancel);
-  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} whyId={ORG_WHY} {...p} />;
+type OrgPageProps = { page: OrgPageId; user: User; refresh: () => void } & Cancel;
+export function OrgPage(props: OrgPageProps) {
+  const org = useOrg(props.cancel);
+  return <OrgPanels {...props} org={org} />;
+}
+
+/** PC 와 폰의 로봇 · 안전 · 기록과 클립 카드. 폰의 시뮬 값은 조작에서 고친다. */
+function OrgPanels({ page, user, refresh, cancel, org, phoneWhy }: OrgPageProps & { org: Org; phoneWhy?: string }) {
+  const admin = user.role === 'ORG_ADMIN', phone = phoneWhy != null;
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} whyId={phoneWhy ?? ORG_WHY} {...p} />;
   const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
   // 총괄만 까닭은 머리 줄에 한 번(W179 · 같은 말 두 번 없음): 칸마다 회색 저장 단추 · 칸이 이 한 줄을 가리킨다
-  const err = <>{org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>}{!admin && <span id={ORG_WHY} className="mu2 u9-orgwhy" data-why>{ONLY_ADMIN}</span>}</>;
+  const err = !phone && <>{org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>}{!admin && <span id={ORG_WHY} className="mu2 u9-orgwhy" data-why>{ONLY_ADMIN}</span>}</>;
   if (page === 'robot') {
     const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
       {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, fields: SIM_CAP })}
@@ -741,20 +719,20 @@ export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user
       <div className="hd"><span className="ttl">로봇</span>{err}</div>
       <div className="u9-col" style={{ left: 368, top: 160, width: 744, height: grow(896) }}>
         <div className="pane u9-org" aria-label="시뮬 로봇 · 대답 소리">
-          {admin && <Robots refresh={refresh} cancel={cancel} u9 />}
-          <VoiceOutput org={org} admin={admin} cancel={cancel} u9 />
+          {admin && <Robots refresh={refresh} cancel={cancel} />}
+          <VoiceOutput org={org} admin={admin} cancel={cancel} />
         </div>
         <div className="pane u9-org u9-fill" aria-label="조종권과 기준값">
           {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
           {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
         </div>
       </div>
-      <div className="pane u9-org u9-sim" style={{ left: 1136, top: 160, width: 760, height: grow(896) }} aria-label="시뮬 값">
+      {!phone && <div className="pane u9-org u9-sim" style={{ left: 1136, top: 160, width: 760, height: grow(896) }} aria-label="시뮬 값">
         <div className="ph"><span className="ttl">시뮬 값</span><span className="u9-act"><span className="u9-seg" role="group" aria-label="값을 고칠 모델">
           {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" className={model === id ? 'on' : ''} aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}</span></span></div>
         {simCards('')}
         {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
-      </div>
+      </div>}
     </>;
   }
   if (page === 'safety') return <>
@@ -772,12 +750,12 @@ export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user
   const clipFrame = { width: 1040 };
   return <>
     <div className="hd"><span className="ttl">기록과 클립</span>{err}</div>
-    <div className="u9-pair" style={{ left: 368, top: 160, width: 1528 }}>
-      {org.saved && org.saved.clip_retention_days == null
-        ? <section className="pane u9-org" style={clipFrame} aria-label="클립 보관 기간">
+    <div className="u9-pair" style={{ left: 368, top: 160, width: 1528, alignItems: 'start' }}>
+      {org.saved?.clip_retention_days != null
+        ? card({ id: 'clip', label: '클립 보관 기간', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) }, clipFrame)
+        : !phone && org.saved && <section className="pane u9-org" style={clipFrame} aria-label="클립 보관 기간">
           <div className="ph"><span className="ttl">클립 보관 기간</span></div>
-          <div className="rw" data-later><div>{CLIP[0].label}</div><span className="r mu2" data-none>{NO_VALUE}</span></div></section>
-        : card({ id: 'clip', label: '클립 보관 기간', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) }, clipFrame)}
+          <div className="rw" data-later><div>{CLIP[0].label}</div><span className="r mu2" data-none>{NO_VALUE}</span></div></section>}
       <section className="pane u9-org" style={{ width: 464 }} aria-label="기록에서 클립 보기">
         <div className="ph"><span className="ttl">기록에서 클립 보기</span></div>
         <div className="rw"><a className="btns sb u9-link" href="#/history">기록으로 가기</a></div>

@@ -54,17 +54,20 @@
 .st-table th,.st-table td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--line)}
 .st-table th{font-weight:600;color:var(--muted);font-size:12px}
 .st-table td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
-.st-fixed{background:var(--panel2)}
 .st-row{display:flex;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid var(--line);font-size:14px;color:var(--muted)}
 .st-row b{color:var(--text);font-weight:600;white-space:nowrap}
 /* U9-04 시안 배치: PC 는 왼쪽 묶음 목록(묶음 이름 + 항목) | 오른쪽 내용. 폰은 위에 가로로 밀어 보는 한 줄 */
 .fh-main>.st{flex-direction:row;align-items:flex-start}
 .st-side{flex:0 0 220px;flex-direction:column;align-self:flex-start;gap:2px;padding:10px;position:sticky;top:0}
 .st-side button{text-align:left;padding:9px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
-.st-side button[data-only]::after{content:'총괄만';font-size:11px;font-weight:600;padding:0 7px;border-radius:10px;border:1px solid var(--accent);color:var(--accent)}
+.st-side button{min-height:44px}
+.st-only{font-size:11px;font-weight:600;padding:0 7px;border-radius:10px;border:1px solid var(--accent);color:var(--accent);white-space:nowrap}
 .st-group{padding:10px 12px 2px;font-size:11px;font-weight:600;color:var(--muted)}
 .st-group:first-child{padding-top:2px}
 .st-body{flex:1 1 0;min-width:0;display:flex;flex-direction:column;gap:16px}
+.st-ctl:not([hidden]){display:contents}
+.st-voice-entry .btn,.st-voice-guide>.btn{align-self:flex-start;min-height:44px}
+.st-grid>.st-voice-guide{flex-basis:100%}
 .st-later{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-bottom:1px solid var(--line)}
 .st-later:last-child{border-bottom:0}
 .st-later b{font-size:14px;font-weight:600}.st-later [data-why]{word-break:keep-all}

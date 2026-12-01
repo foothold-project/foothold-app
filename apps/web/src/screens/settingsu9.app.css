@@ -26,7 +26,6 @@
 .u9 .u9-legacy .lv-card{min-width:0;gap:12px;padding:24px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,#161a20,#101216)}
 .proto.light.u9 .u9-legacy .lv-card{background:#fff}
 .u9 .u9-legacy .lv-card h2{font-size:20px;line-height:1.3}
-.u9 .u9-legacy .st-records-link .btn{width:max-content}
 .u9 .voice-guide-pane:focus-visible{outline:2px solid var(--pr3);outline-offset:-2px}
 .u9 .st-voice-output .pick{position:relative;display:block}
 .u9 .st-voice-output .pick button{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border:1px solid var(--line);border-radius:12px;font-weight:700}
@@ -162,3 +161,26 @@
 .u9 [data-u9-real-table]{margin-top:14px}
 .u9 .u9-fixed .rw{min-height:46px}
 .u9 .u9-fixed [data-u9-real-table] h5{font-size:12.5px;font-weight:700;color:var(--mu2);padding:4px 0 8px}
+
+/* 폰 가로에서는 u9 카드의 순서를 살리고 PC 무대 좌표는 흐름 배치로 바꾼다. */
+.proto.u9.st-org{width:100%;height:auto;color:var(--text);overflow:visible}
+.st-org .hd,.st-org .u9-col,.st-org .u9-pair,.st-org .u9-pair>.pane{position:static}
+.st-org .hd{height:auto;margin-bottom:12px}
+.st-org .hd .ttl{font-size:20px}
+.st-org .u9-col,.st-org .u9-pair,.st-org .u9-pair>.pane{width:100%!important;height:auto!important}
+.st-org .u9-pair{flex-direction:column;align-items:stretch}
+.st-org .u9-col,.st-org .u9-pair{gap:12px}
+.st-org .u9-pair>.pane{align-self:stretch!important}
+.st-org .pane{padding:14px 16px;border-radius:14px}
+.st-org .ph{height:auto;min-height:44px;flex-wrap:wrap;row-gap:6px}
+.st-org .ph .ttl{font-size:16px}
+.st-org .rw{gap:8px}
+.st-org .u9-txt{overflow-wrap:anywhere}
+.st-org .u9-num{width:clamp(108px,24vw,150px)}
+.st-org .sb{min-height:44px}
+.st-org .u9-swbox{min-height:44px;min-width:44px;align-items:center;justify-content:center}
+.st-grid:not([hidden])>.st-org,.st-voice-guide{animation:st-settings-in .2s ease-out}
+@keyframes st-settings-in{from{opacity:0;translate:0 4px}to{opacity:1;translate:none}}
+@media (prefers-reduced-motion:reduce){
+  .st-grid:not([hidden])>.st-org,.st-voice-guide{animation:none}
+}
