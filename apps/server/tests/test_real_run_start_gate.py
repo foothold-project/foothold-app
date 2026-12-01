@@ -1,9 +1,10 @@
-"""실기 run.start 관문 (mai 01:21 (가)): 실기 임무는 SF-12 증명 길로만, 칸 RUN lease 의 run.start 는 시뮬만.
+"""실기 run.start 관문 (팀장 02:02): 실기 임무는 시뮬 임무와 같은 길 · 같은 속도.
 
-RM1: sim_only 칸 검사는 USER lease 로 일반 관문을 넘는 실기 peer 에서만 혼자 막는다 (RUN lease 는 시뮬 조건이 먼저 막음).
-RM5: 실기에서 start_from (칸·인계가 잡은 이어 시작) 은 SF-12 증명 길 (run_start_recheck) 에서도 RUN_UNSUPPORTED.
-실기 SF-12 길 통과 자체는 test_real_mission.test_real_wire_issues_one_run_bound_proof_and_keeps_user_holder 가 덮는다.
+- 칸이 잡은 RUN lease 의 run.start 는 실기도 일반 관문을 넘는다. 실기는 그 뒤 SF-12 증명 (run_start_recheck) 을 그대로 거친다.
+- 칸의 sim_only 속성은 칸 설정이라 남는다: sim_only 칸은 실기를 거절한다.
+- 실기 start_from 은 시뮬과 같게 증명 길을 통과한다.
 """
+from dataclasses import replace
 from types import SimpleNamespace
 
 from apps.server.fh_server.realtime import Realtime
@@ -31,8 +32,9 @@ def test_a_sim_only_slot_refuses_real_peer_that_passes_general_gate():
     assert gate(simulation=False, sim_only=True, holder_type='USER') is True
 
 
-def test_b_real_peer_refused_on_slot_run_lease_without_sim_only():
-    assert gate(simulation=False, sim_only=False, holder_type='RUN') is True
+def test_b_real_peer_passes_on_slot_run_lease_like_sim():
+    assert gate(simulation=False, sim_only=False, holder_type='RUN') is False
+    assert gate(simulation=False, sim_only=True, holder_type='RUN') is True
 
 
 def test_c_sim_peer_passes_on_slot_run_lease():
@@ -40,10 +42,66 @@ def test_c_sim_peer_passes_on_slot_run_lease():
     assert gate(simulation=True, sim_only=True, holder_type='RUN') is False
 
 
-def test_real_start_from_refused_on_sf12_path(relay):
+def test_real_start_from_passes_sf12_path_like_sim(relay):
     rt, rid, peer, _, request = ready(relay)
     request = request.model_copy(update={'start_from': 3})
     sent, replies = wire(rt, peer, request)
+    assert sent == [request.model_dump(mode='json')]
+    assert replies[0][0] is True
+    assert rt.real_plan_proof(rid, request.run_id) is not None
+
+
+def slot_run_lease(rt, rid, request, scheduled_run):
+    record = rt.arbiter.robot(rid)
+    record.holder = replace(record.holder, holder_type='RUN', actor=None)
+    rt.scheduled_runs = {rid: {'run_id': scheduled_run, 'slot_id': 'slot-1'}}
+
+
+def test_real_start_on_slot_run_lease_goes_through_sf12_proof(relay):
+    rt, rid, peer, _, request = ready(relay)
+    slot_run_lease(rt, rid, request, str(request.run_id))
+    sent, replies = wire(rt, peer, request)
+    assert sent == [request.model_dump(mode='json')]
+    assert replies[0][0] is True
+    assert rt.real_plan_proof(rid, request.run_id) is not None
+
+
+def test_real_start_on_slot_run_lease_refused_for_another_run(relay):
+    rt, rid, peer, _, request = ready(relay)
+    slot_run_lease(rt, rid, request, 'other-run')
+    sent, replies = wire(rt, peer, request)
     assert sent == []
-    assert replies == [(False, 'RUN_UNSUPPORTED')]
+    assert replies[0][0] is False
+    assert rt.real_plan_proof(rid, request.run_id) is None
+
+
+def test_real_start_on_slot_run_lease_still_needs_stop_ack(relay):
+    rt, rid, peer, _, request = ready(relay)
+    slot_run_lease(rt, rid, request, str(request.run_id))
+    peer.observed_stop_ref = rt.arbiter.robot(rid).stop_ref - 1  # 에이전트가 마지막 STOP 을 아직 확인 못 함
+    sent, replies = wire(rt, peer, request)
+    assert sent == []
+    assert replies[0][0] is False
+
+
+def test_real_mission_on_slot_run_lease_stops_when_speed_policy_narrows(relay):
+    from apps.contracts import models as C
+    rt, rid, peer, actor, request = ready(relay)
+    slot_run_lease(rt, rid, request, str(request.run_id))
+    sent, _ = wire(rt, peer, request)
+    assert sent and peer.real_mission is not None
+    before = [f for f in peer.queue._queue if f.get('t') == 'stop']
+    rt.stop_fast_server_drives(rt.settings.org_id, actor, settings=C.OrgSettings(real_max_vx=.1))
+    assert len([f for f in peer.queue._queue if f.get('t') == 'stop']) == len(before) + 1
+
+
+def test_real_plan_proof_on_run_lease_binds_to_the_slot_run(relay):
+    # 관문 뒤 칸이 다른 run 으로 바뀌면 (또는 칸이 풀리면) 증명도 더는 맞지 않는다.
+    rt, rid, peer, _, request = ready(relay)
+    slot_run_lease(rt, rid, request, str(request.run_id))
+    sent, _ = wire(rt, peer, request)
+    assert sent and rt.real_plan_proof(rid, request.run_id) is not None
+    rt.scheduled_runs[rid]['run_id'] = 'other-run'
+    assert rt.real_plan_proof(rid, request.run_id) is None
+    rt.scheduled_runs.pop(rid)
     assert rt.real_plan_proof(rid, request.run_id) is None

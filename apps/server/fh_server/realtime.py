@@ -1704,13 +1704,15 @@ class Realtime:
         for rid, peer in list(self.agents.items()):
             record = self.arbiter.robots.get(rid)
             holder = record.holder if record else None
+            # 칸이 잡은 RUN lease 의 실기 임무도 같은 속도 규칙 (팀장 02:02). 손 조종 축 검사는 USER 만.
+            user_scope = bool(holder and holder.holder_type == 'USER' and holder.actor)
             if (peer.closing or peer.simulation or not peer.server_drive
-                    or not holder or holder.holder_type != 'USER' or not holder.actor):
+                    or not (user_scope or holder and holder.holder_type == 'RUN')):
                 continue
             mission = peer.real_mission
             mission_over = (mission is not None and str(mission.request.lease_id) == holder.lease_id
                             and any(new < old for new, old in zip(caps, mission.motion_caps)))
-            manual_ok = (within_caps(peer.server_drive_axes, settings) if settings is not None
+            manual_ok = not user_scope or (within_caps(peer.server_drive_axes, settings) if settings is not None
                          else not any(peer.server_drive_axes[:2]))
             if manual_ok and not mission_over:
                 continue
@@ -1878,8 +1880,9 @@ class Realtime:
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
                 and holder and holder.lease_id == body.get('lease_id')
                 and (holder.holder_type == 'USER' or (
-                    # 예약 실행 (11/28): 칸이 잡은 RUN lease 로 그 칸의 run.start 만 · 시뮬만 (실기는 SF-12 증명 길).
-                    peer.simulation and holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
+                    # 예약 실행 (11/28): 칸이 잡은 RUN lease 로 그 칸의 run.start 만. 실기 · 시뮬 같은 길 (팀장 02:02),
+                    # 실기는 이어서 SF-12 증명 (run_start_recheck · real_plan_proof) 을 그대로 거친다.
+                    holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
         if body.get('t') in ('gait', 'posture', 'action'):
             # 시뮬은 실기 시험 스위치 · 현장 승인 없이 받는다.
             # (걷기를 바꿀 수 없으면 시뮬 에이전트가 GAIT_UNSUPPORTED 로 답한다. 자세는 시뮬도 실기와 같은
@@ -2550,7 +2553,7 @@ class Realtime:
             return 'RUN_ASSIGNMENT_INVALID'
         if peer.simulation:
             return None
-        if not self.real_run_capable(peer) or request.start_from is not None:
+        if not self.real_run_capable(peer):
             return 'RUN_UNSUPPORTED'
         try:
             policy_epoch = self.real_mission_policy_epoch
@@ -2614,8 +2617,12 @@ class Realtime:
                 or proof.stop_mark != (record.stop_ref, record.stop_gen) or record.stop_ref >= C.MAX_SAFE_INTEGER
                 or peer.observed_stop_ref != record.stop_ref
                 or (peer.state.get('execution_capabilities') or {}).get('revision') != proof.revision
-                or holder is None or holder.holder_type != 'USER' or holder.actor is None
-                or holder.lease_id != str(proof.request.lease_id) or str(holder.actor.user) != str(proof.request.user_id)
+                or holder is None or holder.lease_id != str(proof.request.lease_id)
+                or not (holder.holder_type == 'USER' and holder.actor is not None
+                        and str(holder.actor.user) == str(proof.request.user_id)
+                        # 칸이 잡은 RUN lease 는 그 칸의 run 만 (팀장 02:02 · 실기 = 시뮬 길).
+                        or holder.holder_type == 'RUN' and holder.actor is None
+                        and (self.__dict__.get('scheduled_runs', {}).get(rid) or {}).get('run_id') == str(run_id))
                 or not peer.server_drive or self.owner_uncertain
                 or not 0 <= self.clock() - peer.state_received_at <= .5
                 or peer.state.get('applied') != [0, 0, 0] or any(peer.server_drive_axes)

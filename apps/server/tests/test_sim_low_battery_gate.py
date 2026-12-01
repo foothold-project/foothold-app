@@ -82,9 +82,8 @@ def test_lb7_body_lease_mismatch_blocks_return(lease_id):
 
 
 def test_lb8_sim_only_slot_refuses_real_peer_even_on_general_gate():
-    # sim_only 칸의 run.start 는 실기 peer 에 막힌다. 실기 임무 (4e376ee9 · SF-12) 뒤로는 칸이 잡은 RUN lease 의
-    # run.start 일반 관문 자체가 시뮬 전용이라 실기는 sim_only 가 아니어도 막히고, 시뮬은 통과한다.
+    # 실기 · 현장 승인 · 같은 RUN lease 로 일반 관문은 통과하는 run.start 도 sim_only 칸이면 막힌다 (팀장 02:02: 실기 = 시뮬 길).
     start = {'t': 'run.start', 'run_id': RUN, 'lease_id': LEASE}
     assert blocked(*world(simulation=True, sim_only=False), start) is False
-    assert blocked(*world(simulation=False, sim_only=False), start) is True
+    assert blocked(*world(simulation=False, sim_only=False), start) is False
     assert blocked(*world(simulation=False, sim_only=True), start) is True
