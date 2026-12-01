@@ -3,11 +3,15 @@ import asyncio
 import itertools
 import base64
 from contextlib import asynccontextmanager, suppress
+from contextvars import ContextVar
+from functools import wraps
+from inspect import iscoroutinefunction
 import json
 import logging
 import os
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from threading import Event as ThreadEvent
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -36,6 +40,32 @@ from .tunnel import tunnel_origin
 
 # Session activity is advisory (idle display/expiry); write it at most once a minute.
 SESSION_TOUCH_EVERY = timedelta(seconds=60)
+READ_METHODS = frozenset(('GET', 'HEAD', 'OPTIONS'))
+pending_write_cancellation = ContextVar('pending_write_cancellation', default=None)
+
+
+def check_pending_write():
+    cancelled = pending_write_cancellation.get()
+    if cancelled is not None and cancelled.is_set():
+        # A regular exception lets FastAPI roll back and close its sync DB dependency.
+        # The route already stopped forwarding the abandoned request's response.
+        raise APIError(499, 'REQUEST_CANCELLED', '요청이 취소되었습니다.')
+
+
+def guard_write_entry(endpoint):
+    if iscoroutinefunction(endpoint):
+        @wraps(endpoint)
+        async def guarded(**values):
+            check_pending_write()
+            pending_write_cancellation.set(None)
+            return await endpoint(**values)
+    else:
+        @wraps(endpoint)
+        def guarded(**values):
+            check_pending_write()
+            pending_write_cancellation.set(None)
+            return endpoint(**values)
+    return guarded
 
 
 async def settle_cancelled_task(task):
@@ -62,18 +92,30 @@ async def finish_in_thread(work, *, limiter=None):
 
 
 class DatabaseLifetimeRoute(APIRoute):
+    def __init__(self, path, endpoint, **kwargs):
+        if any(method.upper() not in READ_METHODS for method in (kwargs.get('methods') or ('GET',))):
+            endpoint = guard_write_entry(endpoint)
+        super().__init__(path, endpoint, **kwargs)
+
     async def handle(self, scope, receive, send):
         abandoned = False
+        cancelled_write = ThreadEvent() if scope['method'] not in READ_METHODS else None
 
         async def respond(message):
             if not abandoned:
                 await send(message)
 
-        task = asyncio.create_task(super().handle(scope, receive, respond))
+        token = pending_write_cancellation.set(cancelled_write)
+        try:
+            task = asyncio.create_task(super().handle(scope, receive, respond))
+        finally:
+            pending_write_cancellation.reset(token)
         try:
             await asyncio.shield(task)
         except asyncio.CancelledError:
             abandoned = True
+            if cancelled_write is not None:
+                cancelled_write.set()
             # FastAPI owns sync dependencies and handlers on multiple workers.
             # Keep the route alive through their exit stack and any post-commit
             # dispatch or compensation. Streaming can be cancelled after that.
@@ -524,7 +566,7 @@ def create_app(settings: Settings | None = None):
         session = db.scalar(select(Session).where(Session.org_id == settings.org_id,
             Session.token_hash == digest(raw), Session.client == client,
             Session.revoked_at.is_(None), Session.expires_at > now()))
-        if session and lock_writes and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        if session and lock_writes and request.method not in READ_METHODS:
             lock_organization(db, settings.org_id)
             db.refresh(session)
             if session.revoked_at or session.expires_at <= now():
@@ -533,11 +575,12 @@ def create_app(settings: Settings | None = None):
         if not user or user.locked or user.archived_at or user.org_id != settings.org_id:
             fail(401, 'AUTH_REQUIRED', '로그인이 필요합니다.')
         authorize(user, 'LOGIN')
-        if client == 'web' and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        if client == 'web' and request.method not in READ_METHODS:
             csrf = request.headers.get('x-fh-csrf')
             if not csrf or not session.csrf_hash or digest(csrf) != session.csrf_hash:
                 fail(403, 'FORBIDDEN', '요청 확인 값이 올바르지 않습니다.')
         if touch and (session.last_seen_at is None or now() - session.last_seen_at > SESSION_TOUCH_EVERY):
+            check_pending_write()
             # Own short transaction: the request transaction never holds the
             # session row lock, so same-login bursts cannot queue behind it.
             # Advisory value: a busy pool or a 5 s lock timeout skips this touch.

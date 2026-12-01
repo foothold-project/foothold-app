@@ -623,13 +623,14 @@ def test_post_status_authentication_precedes_uuid_validation(setup):
             assert result.status_code == 400 and result.json()['error']['code'] == 'VALIDATION'
 
 
-@pytest.mark.parametrize('dispatch_fails', [False, True])
-def test_asgi_cancel_during_save_preserves_dispatch_or_compensation(setup, monkeypatch, dispatch_fails):
+@pytest.mark.parametrize('phase', ['save-authentication', 'save-stale-authentication', 'logout-authentication',
+                                  'update', 'compensation'])
+def test_asgi_cancel_write_start_boundary(setup, monkeypatch, phase):
     import asyncio
     import threading
 
     import httpx
-    from sqlalchemy import event
+    from sqlalchemy import event, text
     from apps.server.fh_server.api import APIError
 
     http, headers, _, robot, rt, peer, _ = setup
@@ -637,13 +638,23 @@ def test_asgi_cancel_during_save_preserves_dispatch_or_compensation(setup, monke
     session, previous = reply['session_id'], reply['status']
     engine = http.app.state.engine
     entered, release = threading.Event(), threading.Event()
+    updates = []
+    during_auth = phase.endswith('authentication')
+    logout = phase == 'logout-authentication'
+    if phase == 'save-stale-authentication':
+        with setup[6].begin() as db:
+            db.execute(text("UPDATE sessions SET last_seen_at = now() - interval '2 minutes'"))
 
-    def slow_update(conn, cursor, statement, parameters, context, executemany):
-        if statement.startswith('UPDATE mapping_sessions') and not entered.is_set():
+    def pause_sql(conn, cursor, statement, parameters, context, executemany):
+        modifying = statement.startswith(('UPDATE mapping_sessions', 'UPDATE sessions'))
+        if modifying:
+            updates.append(statement.split()[1])
+        target = 'FROM sessions' in statement if during_auth else statement.startswith('UPDATE mapping_sessions')
+        if target and not entered.is_set():
             entered.set()
             assert release.wait(5)
 
-    if dispatch_fails:
+    if phase == 'compensation':
         def fail_dispatch(*args, **kwargs):
             raise APIError(409, 'ROBOT_OFFLINE', 'test link dropped')
         monkeypatch.setattr(rt.mapping, 'dispatch', fail_dispatch)
@@ -651,8 +662,8 @@ def test_asgi_cancel_during_save_preserves_dispatch_or_compensation(setup, monke
     async def cancel_save():
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http.app),
                                      base_url='https://testserver') as client:
-            request = asyncio.create_task(client.post(P + f'/robots/{robot}/slam/save',
-                                          headers=headers, json={'session_id': session}))
+            path = '/auth/logout' if logout else f'/robots/{robot}/slam/save'
+            request = asyncio.create_task(client.post(P + path, headers=headers, json={'session_id': session}))
             try:
                 assert await asyncio.to_thread(entered.wait, 3)
                 request.cancel()
@@ -663,17 +674,21 @@ def test_asgi_cancel_during_save_preserves_dispatch_or_compensation(setup, monke
             with pytest.raises(asyncio.CancelledError):
                 await request
 
-    event.listen(engine, 'before_cursor_execute', slow_update)
+    event.listen(engine, 'before_cursor_execute', pause_sql)
     try:
         peer.last_rx = rt.clock()
         http.portal.call(cancel_save)
     finally:
         release.set()
-        event.remove(engine, 'before_cursor_execute', slow_update)
+        event.remove(engine, 'before_cursor_execute', pause_sql)
+    if during_auth:
+        assert updates == []
+    else:
+        assert updates.count('mapping_sessions') == (1 if phase == 'update' else 2)
     status = http.get(P + f'/robots/{robot}/slam', headers=headers).json()['status']
-    assert status == (previous if dispatch_fails else 'SAVING')
+    assert status == ('SAVING' if phase == 'update' else previous)
     frames = [frame for frame in peer.queue._queue if frame.get('op') == 'save']
-    assert len(frames) == (0 if dispatch_fails else 1)
+    assert len(frames) == (1 if phase == 'update' else 0)
 
 
 def test_cancel_while_preparing_rechecks_before_approval(setup, tmp_path, monkeypatch):
