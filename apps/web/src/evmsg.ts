@@ -3,7 +3,8 @@
 // 시각 접두(HH:MM)는 쓰지 않는다(화면은 stamp 시각을 따로 보임). 조사 자리(subject · object_particle · with_particle)는 영어에서 빈 글.
 // 안전 문구(정지 · 잠금)는 뜻을 바꾸지 않고 옮긴다: «실제 정지 확인 아님» = «not a confirmed stop».
 import { batPct } from './fake';
-import { joint } from './lang.en';
+import { EN, joint } from './lang.en';
+import { actionName } from './actioncopy';
 
 type Params = Record<string, string | number | boolean | null> | null | undefined;
 
@@ -19,7 +20,7 @@ export const EN_MSG: Record<string, string> = {
   REMOTE_HELD: 'Rejected the app input because {robot} is being controlled by the remote.',
   REMOTE_CONTROL_CHANGED: 'The remote control status of {robot} changed.',
   SIM_ACTION_UNSUPPORTED: 'This action is unavailable for {robot} in simulation.',
-  GO2_ACTION: '{person} requested the {robot} action test {action}. Not a confirmed action.',
+  GO2_ACTION: '{person} requested {action} for {robot}. Completion is unconfirmed.',
   ACTION_NOT_ALLOWED: 'Rejected the {robot} action request: real-robot drive approval and lease could not be confirmed.',
   ACTION_MOVING: 'Rejected the {robot} action request: the stop was not confirmed.',
   POSTURE_NOT_ALLOWED: 'Rejected the {robot} posture request: real-robot drive approval and lease could not be confirmed.',
@@ -230,6 +231,7 @@ export function enMessage(code: string | null | undefined, params: Params): stri
     subject: '', object_particle: '', with_particle: '',
   };
   for (const k of ['action', 'place', 'code', 'status']) v[k] = s(k, 'unknown');
+  if (code === 'GO2_ACTION') v.action = EN[actionName(p.action) ?? ''] ?? 'an action';
   v.actor = s('actor', 'operator');
   v.joint = joint(s('joint', 'unknown'));   // 서버 JOINT_LABELS «오른쪽 앞다리 엉덩이» → «Front-right hip»
   v.reason = s('reason', 'none');   // 서버 «이유: 확인되지 않음» 은 화면에서 «이유 없음»(history sentence)

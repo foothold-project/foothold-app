@@ -14,6 +14,7 @@ import { RunReport } from './runreport';
 import { later } from '../later';
 import { langPref, useLang, type Lang } from '../lang';
 import { enMessage } from '../evmsg';
+import { actionName } from '../actioncopy';
 import { TOAST_LEAVE_MS, TOAST_MS, isleLine, readLocalBell, useIslandFeed, useIslandRobots, useLocalBell, useToast } from '../proto/toasts';
 import { latchNoteBody, latchNoteTitle } from '../stopcopy';
 // PC 기록 화면(시안 u8)은 기록 탭을 열 때 받는다(11-29 가볍게: 머리줄 알림 종 Bell 이 이 파일에 있어 관제 묶음에 실림)
@@ -80,9 +81,19 @@ export function bodyBesides(title: string, body: string) {
   return body.replace(t, ' ').replace(/\s+([·.,])/g, (_, p: string) => (p === '·' ? ' ·' : p)).replace(/\s{2,}/g, ' ')
     .replace(/^[\s·]+/, '').replace(/[\s·]+$/, '').replace(/(\s·)+/g, ' ·').trim();
 }
-/** 화면에 보일 사건 글. 영어면 S8 message_code + message_params 로 지은 영어 글(시뮬 16진 이름은 «Sim robot N»).
- *  코드가 없거나(0046 이전 행) 모르는 코드 · 로봇 사건(AGENT_EVENT 는 told 표) · 한국어면 서버 문장(sentence · told) */
+/** 화면에 보일 사건 글. 동작 요청은 예전 기록에도 같은 안내를 쓰고, 영어는 message_code/params 로 옮긴다. */
 export function evText(e: Ev, l: Lang = langPref()) {
+  if (e.message_code === 'GO2_ACTION' || e.code === 'GO2_ACTION') {
+    const old = /^(.*)님이 (.*) 동작 시험 (\w+)을 요청했습니다\. 실제 동작 완료 확인 아님\.$/.exec(sentence(e.message));
+    const person = e.message_params?.person ?? old?.[1];
+    const robot = e.message_params?.robot ?? old?.[2];
+    const action = e.message_params?.action ?? e.data?.action ?? old?.[3];
+    if (typeof person === 'string' && typeof robot === 'string') {
+      if (l === 'en') return enMessage('GO2_ACTION', { person, robot: sentence(robot).replace('시뮬 로봇 ', 'Sim robot '), action: String(action ?? '') })!;
+      const name = actionName(action);
+      return `${person}님이 ${sentence(robot)}에 ${name ? `${name} 동작` : '동작'}을 요청했습니다. 동작이 끝났는지는 확인되지 않았습니다.`;
+    }
+  }
   const x = l === 'en' && e.message_code !== 'AGENT_EVENT' ? enMessage(e.message_code, e.message_params) : null;
   if (x != null) return x.replace(/시뮬 ([0-9a-f]{8})(?![0-9a-f])/g, (_, h: string) => simName(h).replace('시뮬 로봇', 'Sim robot'));
   return told(e.message)?.text ?? sentence(e.message);

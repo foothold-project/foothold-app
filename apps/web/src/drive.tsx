@@ -23,7 +23,7 @@ import { COMBO_BLOCK, DriveView, FeedNone, UNLOCK_WAIT_MS, refusedText, stopConf
 import { BODY_FAULT, MEDIA_FAULT, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import { EmptyArt } from './emptyart';
-import type { GaitName, OrgSettings } from '../../contracts/ts';
+import type { GaitName, OrgSettings, ScreenAction } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
 import { useGoalClock } from './screens/u4/goalview';
@@ -32,6 +32,7 @@ import { MissionCards, MissionMap, ROUTE_TITLE, TILT_NO_DAMP_DEG, missionChip, m
 import { useScanLive, useScanRunning } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
 import { useActionSay } from './screens/actiontrial';
+import { ACT_WAIT, actionTimeoutText } from './actioncopy';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
@@ -46,8 +47,8 @@ import { HEAT_SAY, HEAT_WORD, heatGroup, heatRed, heatStage, hotJoint, hotJoints
 import { VOICE_CMD_SOURCE, inputSource, keyCode } from './padkeys';
 import { KIND_NAME, robotKind } from './fleetorder';
 
-/** 동작 접수 뒤 결과를 기다리는 한 줄 · 그 시간(ms) 안에 로봇 결과가 없을 때 한 줄(W187) */
-const ACT_WAIT = '서버 접수 · 로봇의 결과를 기다리고 있습니다.', ACT_WAIT_MS = 10_000, ACT_NO_RESULT = '로봇의 동작 결과를 받지 못했습니다 · 로봇 자세를 확인하세요.';
+/** 동작 접수 뒤 이 시간 안에 결과가 오지 않으면 안내를 바꾼다(W187). */
+const ACT_WAIT_MS = 10_000;
 /** 남은 시간을 그리려고 on 인 동안 0.2 s 마다 다시 그림. 시각은 단조 시계 */
 function useNow(on: boolean) {
   const [, tick] = useState(0);
@@ -362,19 +363,24 @@ function Screen(c: Ctx) {
   const goalNow = useGoal(r.id), goalRow = goalLine(goalNow);   // 목표점 한 줄(W119 · 섬과 같은 글)
   useGoalClock(goalNow);
   // 접수된 동작(pend)은 결과가 올 때까지 「결과를 기다리고」 한 줄을 남기고, ACT_WAIT_MS 안에 결과가 없으면 「결과를 받지 못했습니다」 한 줄 뒤 사라짐(결과 없이 사라지지 않게 · W187)
-  const pend = useRef<number | null>(null);
-  const holdAct = (id: string | null) => { pend.current = id ? rt.now() : null; setPending(id); };
+  const pend = useRef<{ at: number; action: ScreenAction['action'] } | null>(null);
+  const acceptAct = (id: string | undefined, action: ScreenAction['action']) => {
+    pend.current = id ? { at: rt.now(), action } : null;
+    setPending(id ?? null);
+    say(ACT_WAIT);
+  };
+  const finishAct = () => { pend.current = null; setPending(null); };
   const after = () => {
-    const at = pend.current; if (at == null) return setActMsg('');
-    const left = at + ACT_WAIT_MS - rt.now();
+    const act = pend.current; if (!act) return setActMsg('');
+    const left = act.at + ACT_WAIT_MS - rt.now();
     if (left > 0) { setActMsg(ACT_WAIT); tm.current = window.setTimeout(after, left); return; }
-    holdAct(null); say(ACT_NO_RESULT);
+    finishAct(); say(actionTimeoutText(act.action));
   };
   function say(m: string) { setActMsg(m); clearTimeout(tm.current); tm.current = window.setTimeout(after, 2600); }
   const voiceGate = () => ({ ready: !!(readyRef.current && real && gotRef.current && isSettings(settingsRef.current)), gen: gen.current });
   const talk = useVoice(r.id, say, !r.sim, voiceGate), voiceOn = useVoiceOn();
   const res = l.state?.action_result;
-  useActionSay(res, pending, () => holdAct(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
+  useActionSay(res, pending, finishAct, say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
   useEffect(() => () => clearTimeout(tm.current), []);   // 「다시 시작」 확인 창(시안 u4_10 과 같은 글) · 일어서기만 잠금 해제를 보낸다
   // 입력 세대(rt inputGen): 키(e.code)·스틱 손가락마다 누른 순간의 세대. 잠김·해제·조종권·시트/⋯·blur/숨김·STOP·설정·ready 가 바뀌면 +1.
   // 앞 세대에 누른 키·손가락이 아직 눌려 있으면 명령 전체 0 — 떼었다가 다시 눌러야 한다. sg = 스틱마다 아직 닿은 손가락 중 가장 앞 세대(없으면 null)
@@ -533,7 +539,7 @@ function Screen(c: Ctx) {
     if (!online) return say(ACT_OFFLINE);
     const cmd = pose.sendOf(name);   // 거절은 서버 답 글
     neutral(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else { holdAct(id ?? null); pose.sent(name); say(ACT_WAIT); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else { acceptAct(id, cmd); pose.sent(name); } });
   };
   /** 아래 동작 일곱(시안 u1_2 .act): 줄과 「동작」 시트가 같이 씀. 조종권 · 연결이 없을 때만 흐리게(.na), 눌러도 보내지 않고 까닭 */
   const actBtns = (cls = '') => ACTS.filter(([name]) => !pose.hidden(name)).map(([name, t, , ic]) => {
@@ -572,7 +578,7 @@ function Screen(c: Ctx) {
   const damp = () => {
     if (!dampReady || noDamp != null) return;   // 나타난 뒤 1 초(DAMP_LOCK_MS) 잠김 · 기울어 있으면 엎드리지 않음(시안 u1_4)
     if (rt.now() - arm > 3000) { setArm(rt.now()); return; }   // 첫 누름 = 위 줄 빨간 띠(armed) 만 · 보냄 0
-    setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else holdAct(id ?? null); });
+    setArm(-Infinity); neutral(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else acceptAct(id, 'Damp'); });
   };
 
   // 꼴 = 시안 u1_2(조종 판 안 시안 겹 .proto.pv.u1d · 마크업은 시안 그대로, 단추 div 는 button). 글 · 단추 · 동작 · 표지(data-*)는 옛 상태 판 그대로

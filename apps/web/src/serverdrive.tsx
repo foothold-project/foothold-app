@@ -19,6 +19,7 @@ import { DEPTH_HINT, NO_SIGNAL, depthFeedText, depthPtAt, useDepthFeed, type Dep
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
+import { POSE_LOST } from './actioncopy';
 import { GAIT_KEYS, gaitKey, useGait } from './gait';
 import { realCaps, simTune, useTuneSettings } from './phone';
 import { deadzone, keyStick, stickVelocity, teleopCaps, type Stick as TeleStick, type TeleopKey } from '../../contracts/teleop';
@@ -170,7 +171,7 @@ const POSE_WHY: Record<string, string> = {
   LATCHED: LATCH_LINE,   // 정지 잠금 중 자세 거절(app-lx 01:31 · 동작 ACT_LATCHED 와 같은 글 하나 · W123)
 };
 /** 20초(POSE_WAIT_MS) 안에 최종 결과가 없을 때 */
-export const POSE_LOST = '로봇에서 결과를 받지 못했습니다. 현장에서 로봇을 확인하세요.';
+export { POSE_LOST } from './actioncopy';
 export const poseWhy = (code?: string | null) => POSE_WHY[code ?? ''] ?? '로봇이 동작을 하지 못했습니다. 현장에서 로봇을 확인하세요.';
 /** 자세 명령 뒤 이 시간 안에 로봇의 결과 보고가 없으면 «확인하지 못함». 로봇 쪽 동작 시한보다 길게(실기 동작 시간에 맞춰 고치는 값) */
 export const POSE_WAIT_MS = 20000;

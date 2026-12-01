@@ -417,10 +417,15 @@
   --u1-notice-right:168px;
 }
 .u1d .u1-chip{box-sizing:border-box;max-width:calc(var(--u1-notice-left) - 20px)}
+/* 펼침 꺾쇠가 들어와도 짧은 이름과 상태가 들어갈 자리를 확보한다. */
+.u1d .u1-chip[aria-expanded="true"]{gap:4px!important;padding-inline-end:8px!important}
 .u1d .u1-chip .u1-st{flex:none}
 .u1d .u1-notices{display:block;position:absolute;inset:12px 0 auto;pointer-events:none}
 .u1d .u1-topban{position:relative;inset:auto;margin-left:var(--u1-notice-left);margin-right:var(--u1-notice-right);min-height:46px}
 .u1d .u1-says{position:relative;inset:auto;margin:6px 116px 0 164px}
+/* 아래 띠와 펼친 판은 모두 위에서 64px에 시작한다. 판(왼쪽 12px, 폭 300px) 오른쪽으로 틈 8px을 둔다. */
+.u1d:has(.u1-chip[aria-expanded="true"]) .u1-says{margin-left:320px}
+.u1d:has(.u1-chip[aria-expanded="true"]) .u1-says .ban{max-width:100%}
 .u1d .u1-topban [data-u1-down]{box-sizing:border-box;height:auto;min-height:40px;padding-block:5px;white-space:normal;word-break:keep-all}
 .u1d [data-u1-down] [data-reconnect]{flex:none;white-space:nowrap}
 .fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"]){
