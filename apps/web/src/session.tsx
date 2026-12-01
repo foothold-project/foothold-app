@@ -11,6 +11,7 @@ import { useTheme } from './theme';
 import { allActions, appDown, heldActions, ownChunkFail, reloadHeld, reloadSafely, reloading } from './chunkreload';
 import { LoginFields, LoginFoot, PW_DONE, type LoginBad } from './loginform';
 import { loginArtUrl, useLoginArtReady } from './emptyart';
+import { LoginGlow } from './loginGlow';
 import { BrandLogo } from './BrandLogo';
 import { RotateHint } from './screens/rotatehint';
 import { keptMission } from './screens/keep';
@@ -196,8 +197,8 @@ function Login({ note, failed, enter, ready, waiting }: { note?: string; failed?
   // 폰 폭(PHONE_Q) = 시안 u13_1 폰 로그인. 제출 · 칸 표시 · 글은 아래 PC 카드와 같은 값
   if (phone) return <AppGuard ready={ready}><Suspense fallback={waiting}><RotateHint /><PhoneLogin msg={msg} bad={bad} tick={tick} busy={busy} note={tick === 0 && !failed} light={fh !== 'fh'} submit={submit} done={() => { setMsg(undefined); setBad(null); }} ready={ready} /></Suspense></AppGuard>;
   // 시안 로그인 카드(u10_1 · u10_3): 유리 카드 · FOOTHOLD 로고(W110 공식 primary 로고 · 빛 받은 면) · 제목 · 「총괄 · 운영자 계정」(시안 s6_login · W117). 칸 · 오류 · 비밀번호 바꾸기 안내는 loginform 그대로
-  return <LgStage fh={fh} label="로그인" ready={ready}>
-    <form className="lg-card" onSubmit={submit} noValidate>
+  return <LgStage fh={fh} label="로그인" ready={ready} glow>
+    <form className="lg-card" data-login-glow-card onSubmit={submit} noValidate>
       <div className="lg-logo"><BrandLogo kind="primary" h={33} lit /></div>{/* W120: 시안 s6 로고 폭 153 · 높이 23(1440) */}
       <h2>로그인</h2>
       <p className="lg-sub">총괄 · 운영자 계정</p>
@@ -209,7 +210,7 @@ function Login({ note, failed, enter, ready, waiting }: { note?: string; failed?
 }
 
 /** 로그인 무대(시안 u10_1 바탕 · 카드 자리). PC = 1920 × 1080 을 창에 맞춤(팀장 «어떤 모니터도 fit» · 앱 틀과 같은 useStage). 폰은 기존 흐름 그대로 */
-function LgStage({ fh, label, children, ready }: { fh: string; label: string; children: ReactNode; ready?: () => void }) {
+function LgStage({ fh, label, children, ready, glow }: { fh: string; label: string; children: ReactNode; ready?: () => void; glow?: boolean }) {
   const phone = usePhone(), stage = useStage(), tone = fh.includes('light') ? 'light' : 'dark';
   const art = loginArtUrl(phone ? 'phone' : 'pc', tone);
   useLoginArtReady(art, ready);
@@ -217,7 +218,7 @@ function LgStage({ fh, label, children, ready }: { fh: string; label: string; ch
   const page = <div className={`${fh} lg`} data-scale={phone ? undefined : stage.s.toFixed(4)}
     style={phone ? { ['--lg-image' as string]: `url(${art})` } : { position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, minHeight: 0, transformOrigin: '0 0', transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`,
       ['--lg-image' as string]: `url(${art})` }}>
-    <div className="lg-bg" aria-hidden="true" /><main className="fh-login" aria-label={label}>{children}</main></div>;
+    <div className="lg-bg" aria-hidden="true" />{glow && <LoginGlow place="pc" tone={tone} />}<main className="fh-login" aria-label={label}>{children}</main></div>;
   return phone ? page : <div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: fh.includes('light') ? '#F6F7F6' : '#000000' }}>{page}</div>;
 }
 
