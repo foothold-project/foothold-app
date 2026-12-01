@@ -4715,8 +4715,10 @@ class SimProvision(SimStartRequest):
 
 
 class SimCatalog(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('available_slots'))
     worlds: list[SimWorld]
     slots: list[UUID]
+    available_slots: list[UUID] = Field(default_factory=list, description='Unclaimed start candidates with a provisioned pass key. Snapshot only.')
     max_robots: int = Field(ge=1, le=8)  # MuJoCo local up to 8; native Gazebo stays 1..2 in simmgr config
     launcher: Literal['fake', 'native-single', 'mujoco-local']
     manager_instance_id: UUID | None = None

@@ -285,9 +285,12 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 hidden_worlds.add(building.sim_world_id)
         catalogue.worlds = [w for w in catalogue.worlds if w.id.split('/')[0] not in hidden_worlds]
         # 보관한 시뮬 칸은 되살릴 때까지 시작 목록에서 뺀다. 폰은 첫 칸부터 고른다 (Codex f3b7e8c4 P2).
-        archived = set(db.scalars(select(Robot.id).where(Robot.org_id == user.org_id,
-            Robot.simulation.is_(True), Robot.archived_at.is_not(None))))
+        rows = list(db.scalars(select(Robot).where(Robot.id.in_(catalogue.slots))))
+        archived = {row.id for row in rows if row.org_id == user.org_id and row.simulation and row.archived_at is not None}
         catalogue.slots = [slot for slot in catalogue.slots if slot not in archived]
+        unavailable = {row.id for row in rows if row.org_id != user.org_id or not row.simulation
+                       or row.sim_state != 'IDLE' or row.owner_user_id is not None}
+        catalogue.available_slots = [slot for slot in catalogue.slots if slot not in unavailable and str(slot) in issuer.keys]
         for world in catalogue.worlds:
             for building in buildings:
                 floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id,
@@ -546,12 +549,13 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
 
     def remove_slot(row, actor_id, db, *, expired=False):
         # Shared normal DELETE proof and final organization/generation sweep.
-        # The deadline worker enters only for a matching ACTIVE owner/generation.
+        # Deadline retries already have a committed STOPPING transition.
         robot_id, org_id = row.id, row.org_id
         generation = row.sim_generation
         manager_instance_id = row.sim_manager_instance_id
         if row.sim_state == 'IDLE':
             return Response(status_code=204)
+        retrying_expiration = expired and row.sim_state == 'STOPPING'
         row.sim_state = 'STOPPING'
         phone_pass.revoke(db, org_id, robot_id=robot_id, clock=issuer.clock)
         db.commit()  # revocations survive a failed/uncertain manager response
@@ -589,7 +593,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         lock_organization(db, org_id)
         db.refresh(row)
         if removal_error is not None:
-            removal_failed(removal_error.code)
+            if not retrying_expiration:
+                removal_failed(removal_error.code)
             fail(removal_error.status, removal_error.code, '시뮬 요청을 처리하지 못했습니다.', removal_error.detail)
         if row.sim_generation != generation or row.sim_state != 'STOPPING':
             event(db, org_id, 'SIM_ROBOT_REMOVE_STALE', actor_id,
@@ -673,6 +678,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
     def reconcile_expired(db, org_id, result=None):
         if app.state.simmgr is None:
             return
+        # Only the background sweep retries a STOPPING slot after a lost or
+        # invalid receipt. Both paths still require a matching manager completion.
+        states = ('ACTIVE', 'STOPPING') if result is None else ('ACTIVE',)
         if result is None:
             result = C.SimRobotList.model_validate(app.state.simmgr.request(
                 'GET', '/v1/robots?' + urlencode({'org_id': str(org_id)})))
@@ -685,7 +693,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             lock_organization(db, org_id)
             row = db.get(Robot, completed.robot_id, populate_existing=True)
             if (row is None or row.org_id != org_id or not row.simulation or row.archived_at
-                    or row.sim_state != 'ACTIVE' or row.sim_generation != completed.generation
+                    or row.sim_state not in states or row.sim_generation != completed.generation
                     or row.owner_user_id != completed.owner_id):
                 db.commit()
                 continue
@@ -701,7 +709,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         from sqlalchemy.orm import Session
         with Session(app.state.engine, expire_on_commit=False) as db:
             orgs = list(db.scalars(select(Robot.org_id).where(
-                Robot.simulation.is_(True), Robot.sim_state.in_(('ACTIVE', 'STARTING')),
+                Robot.simulation.is_(True), Robot.sim_state.in_(('ACTIVE', 'STARTING', 'STOPPING')),
                 Robot.archived_at.is_(None)).distinct()))
             db.commit()  # no DB transaction/organization lock during GET IO
             for org_id in orgs:

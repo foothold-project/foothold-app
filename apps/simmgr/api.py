@@ -96,7 +96,8 @@ def create_app(settings, launcher=None):
     async def retain_stop():
         return await manager.prepare_retained_shutdown()
 
-    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog)
+    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog,
+             response_model_exclude={'available_slots'})
     def worlds(org_id: str):
         items = []
         for w in settings.worlds.values():
