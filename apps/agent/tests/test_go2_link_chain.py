@@ -159,3 +159,43 @@ def test_t3_other_holder_after_reconnect_needs_fresh_field_approval(monkeypatch)
     silent(rig, 3.5)
     reconnect(rig, lease='other-lease')
     assert rig.gate.active is None and rig.session.core.latch
+
+
+# LINK-CHAIN 서버 단위 (mai 12/01 19:11): 같은 사람이 쥔 채 다시 붙으면 서버는 승인 · 조종권을 남기고 속도 0 STOP
+# (연결 쪽 원인 agent_connected, 잠금 아님) 뒤 같은 lease 를 다시 보낸다. 조종권이 비면 (lease null) 이어 가지 않는다.
+
+def test_server_keeps_same_person_stop_zero_then_same_lease_no_latch(monkeypatch):
+    rig, sink = walking(monkeypatch)
+    silent(rig, 3.5)
+    rig.client._emit(rig.session.connect())
+    rig.feed()
+    rig.frame('stop', by_user_id=None, stop_ref=7, cause='agent_connected')   # 다시 붙는 순간 속도 0
+    assert not rig.session.core.latch and rig.session.core.out == ZERO
+    rig.frame('lease', lease_id='fake-lease', holder_type='USER')
+    rig.run(5)
+    assert rig.gate.active is not None and rig.gate.active.sink is sink
+    assert not sink.latched and not rig.session.core.latch and not rig.session.operator_stop
+    assert sink.client.calls[-1] == ('Move', ZERO)
+    rig.cmd(0.)
+    rig.cmd(1.5)
+    rig.run(1)
+    assert sink.client.calls[-1][0] == 'Move' and sink.client.calls[-1][1][0] > 0
+    assert stop_moves(rig) == []
+
+
+@pytest.mark.parametrize('cause', ['agent_connected', 'lease_expired', 'screen_disconnected'])
+def test_lease_null_while_waiting_reconnect_does_not_resume_anyone(monkeypatch, cause):
+    rig, sink = walking(monkeypatch)
+    silent(rig, 3.5)
+    rig.client._emit(rig.session.connect())
+    rig.feed()
+    rig.frame('lease', lease_id=None, holder_type=None, cause=cause)
+    rig.frame('stop', by_user_id=None, stop_ref=7, cause=cause)
+    rig.frame('field_approval', expires_at=None)   # 실기 서버는 승인도 비운다 (다시 승인)
+    rig.run(5)
+    assert rig.session._reconnect_resume is None and rig.session.core.latch
+    assert rig.gate.active is None
+    # 다른 사람이 새 승인 · 새 조종권을 받아도 잠금 풀기 없이 이어 가지 않는다 (옛 C1 「null 뒤 누구든」 없음)
+    rig.up(lease='lease-b')
+    rig.run(20)
+    assert rig.session.core.latch and rig.gate.active.sink.latched and not rig.resumed()
