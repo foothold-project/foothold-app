@@ -7,8 +7,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct, lost as robotLost } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
-import { DriveView, SD_NOTE, canDrive, useServerDrive } from '../../serverdrive';
-import { useDriveFeed, type DriveCh } from '../../drivemedia';
+import { DriveView, FeedNone, SD_NOTE, canDrive, useServerDrive } from '../../serverdrive';
+import { quietFeed, useDriveFeed, type DriveCh } from '../../drivemedia';
+import { LidarMap } from '../../lidarmap';
 import { usePhone, useStopPress } from '../../App';
 import { GAITS, gaitShown } from '../../gait';
 import { TOAST_MS, useToast } from '../../proto/toasts';
@@ -16,7 +17,6 @@ import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
-import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
 import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
@@ -91,9 +91,9 @@ const NoDrive = ({ children }: { children: (d: Drv) => ReactNode }) => <>{childr
 /** 카메라 · 라이다 한 칸(로봇 탭 · 조종 화면과 같은 DriveView · 같은 영상 길) */
 function Cam({ r, ch }: { r: Robot; ch: DriveCh }) {
   const f0 = useDriveFeed(r.id, ch, true, !!r.sim, r.demo === true);
-  // 그림이 없을 때 글은 「카메라 신호 없음」 한 줄만(mai 03:45 · W133 로봇 탭과 같은 NO_SIGNAL) · 까닭 덧줄 없음
-  const f = f0.state !== 'live' && f0.why ? { ...f0, why: '' } : f0;
-  return <DriveView f={f} ch={ch} big={false} />;
+  // 그림이 없을 때 글 없음(W172 · 빈 상태 글 금지 · 로봇 탭 W171 과 같은 칸): 카메라 = 흐린 카메라 꼴(FeedNone · 읽기 도구에만 「카메라 신호 없음」), 라이다 = 점 없는 판
+  const f = quietFeed(f0);
+  return ch === 'lidar' ? <LidarMap feed={f} empty="" small /> : <DriveView f={f} ch={ch} big={false} quiet />;
 }
 const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 
@@ -324,7 +324,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
       {cur ? <div style={{ position: 'absolute', inset: '0' }}><Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} /></div>
-        : <p className="mu2" style={{ padding: '120px 24px', textAlign: 'center' }}>로봇을 고르면 영상이 보입니다</p>}
+        : <FeedNone ch="rgb" label="로봇을 고르면 영상이 보입니다" />}{/* 고르기 전 = 흐린 카메라 꼴만(W172 · 빈 상태 글 금지 · 할 일은 왼쪽 고르기 칸) */}
       <div className="g dk tl" style={{ left: '14px', top: '14px', height: '36px', padding: '0 4px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="영상">
         {(['rgb', 'lidar'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={ch === k} data-scan-ch={k} onClick={() => setCh(k)}>{k === 'rgb' ? '카메라' : '라이다'}</button>)}</div>
       {d.can && <><Stick side="L" put={d.stick} sim={d.sim} /><Stick side="R" put={d.stick} sim={d.sim} /></>}

@@ -639,7 +639,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     click($('[data-view="lidar"]')!);
     expect(text($('[data-u4-big="lidar"]'))).not.toContain('라이다 신호 없음');   // W171 expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇');
     click($('[data-view="depth"]')!);
-    expect(text($('[data-u4-big="depth"] [data-sd-depth]'))).toBe('깊이 카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
+    expect(text($('[data-u4-big="depth"] [data-sd-depth]'))).toBe(''); expect($('[data-u4-big="depth"] [data-sd-depth]')!.getAttribute('aria-label')).toBe('깊이 카메라 신호 없음');   // W172: 깊이 칸도 흐린 카메라 꼴 · 까닭 덧줄 없음(옛: 「깊이 카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다」)
   });
 
   // 팀장 23:07 (mai 중계 · 조정 23:10): 실기 로봇 탭 오른쪽 위 작은 칸 「지도」 · 「지도 없음」 이 빈 검은 칸 → 오류처럼 보임
