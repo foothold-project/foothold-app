@@ -78,13 +78,22 @@
 /* 정지 결과 한 줄: 로봇마다 한 줄 · 로봇이 많아도 섬은 무대 안(줄만 스크롤 · Codex 46ae926e P2) */
 .proto>.fh.ap-top>.fh-band [data-isle-stops]{max-height:420px;overflow-y:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:4px}
 .proto>.fh.ap-top>.fh-band .irow:has([data-isle-stops])>.ibtn{align-self:flex-start}
-@keyframes ap-isle-in{from{opacity:0;transform:translateY(-12px) scale(.96)}to{opacity:1;transform:none}}
-@keyframes ap-isle-away{from{opacity:1}to{opacity:0}}
+/* 폰 알림처럼(팀장 11/29 02:41 · 14:33 · R35 · W180): 머리줄 위 밖에서 내려와 덮고, 사라질 때 섬째 위로. 남는 경고가 있으면 지나가는 줄만 옅어지며 살짝 위로.
+   움직임은 세로만이라 옆의 메뉴 · 상태 칸(로봇 칩 · 정지)과 겹치지 않음(가로 자리는 barGap 그대로) */
+.proto>.fh.ap-top>.fh-band>.isle[data-leave]{animation:ap-isle-up .28s ease-in both}
+@keyframes ap-isle-in{from{opacity:0;transform:translateY(calc(-100% - 16px))}to{opacity:1;transform:none}}
+@keyframes ap-isle-up{to{opacity:0;transform:translateY(calc(-100% - 16px))}}
+@keyframes ap-isle-away{from{opacity:1}to{opacity:0;transform:translateY(-8px)}}
 @media (prefers-reduced-motion:reduce){
   .proto>.fh.ap-top>.fh-band>.isle,
   .proto>.fh.ap-top>.fh-band .irow[data-leave]{
     animation:none;
     transition:none;
+  }
+}
+@media (prefers-reduced-motion:reduce){
+  .proto>.fh.ap-top>.fh-band>.isle[data-leave]{
+    animation:none;
   }
 }
 /* 총괄 차림(시안에 없는 펼침): 시안 창과 같은 밝은 유리 · 어두운 글 */

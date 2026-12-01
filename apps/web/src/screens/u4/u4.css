@@ -521,6 +521,11 @@
 .u4 .endopts{display:flex;gap:10px;margin-top:22px}
 .u4 .endopts>button{flex:1;height:52px;box-sizing:border-box;justify-content:center;font-family:inherit;font-size:15px;cursor:pointer;border:0}
 .u4 .endopts>button.fld{border:1px solid rgba(0,0,0,.08);color:inherit}
+/* 끝내기 창 임무 진행 줄 · 칸 나뉜 막대(승인 시안 s5_end_choose · W180): 창 설명 꼴 글 · 지점마다 한 칸 · 지금 지점까지 초록(임무 칸 막대와 같은 색) */
+.u4 .modal .endline{margin:10px 0 0;font-size:13px;font-weight:600;line-height:1.5;color:#5e6662}
+.u4 .modal .endbar{display:flex;gap:3px;margin-top:14px}
+.u4 .modal .endbar>i{flex:1 1 0;min-width:0;height:4px;border-radius:2px;background:rgba(0,0,0,.12)}
+.u4 .modal .endbar>i[data-on]{background:#00c389}
 .u4 .simtag.vbtn::before{display:none}
 /* 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04): 3D 칸 위 빨간 두 줄 상자 대신. 까닭은 칩 안 짧은 한 줄(길면 두 줄까지) */
 .u4 .hdr .lockcell{flex:none;height:42px;padding:0 6px 0 13px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#ff4d4f;border-color:rgba(255,77,79,.55)!important}

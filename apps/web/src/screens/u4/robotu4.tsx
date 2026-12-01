@@ -67,7 +67,7 @@ import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
 import { sitePose } from '../../proto/site';
 import { Detail } from './detail';
 import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, serverDenied, useRobotLine } from '../../proto/u11';
-import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
+import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleDrop, isleLift, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
 import { SITE_TOP } from '../../proto/site';
 import { attach, factoryFrame, site, siteKey } from './simcam';
@@ -426,7 +426,7 @@ const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boo
   : sim && simMedia.on ? <FeedNone ch="depth" label={SIM_DEPTH_NONE} />   // W172: 이름 붙은 빈칸(D7)도 글 없이 그림만 · 읽기 도구에만 「깊이 · 서버가 아직 보내지 않음」
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} quiet />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69) · 그림 없으면 FeedNone(W172)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
-const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty="" bare compact={compact} />;   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
+const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
@@ -796,6 +796,16 @@ export const qrWaitLeft = (st: unknown): number | null => {
   return q && q.state === 'WAITING' && typeof q.left_s === 'number' && Number.isFinite(q.left_s) ? Math.max(0, Math.ceil(q.left_s)) : null;
 };
 export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로';
+/** 조종 끝내기 창 임무 진행 줄(승인 시안 s5_end_choose · s6_hand_choose 「가스 점검 · 12 / 30 밸브 B-12 에서 멈춤」 + 칸 나뉜 막대 · W180).
+ *  값은 서버 임무 상태(run.step = 지금 지점 0 부터 · progress.total) · 이름은 목록 · 지점 이름은 경로(지점 수가 총수와 같을 때만). 모르는 조각은 뺌 · 총수가 없으면 null(줄 · 막대 없음 · 가짜 값 없음) */
+export function endProgress(snap: Pick<RunSnapshot, 'status' | 'step' | 'progress'> | null | undefined, name: string, route: Route | null): { line: string; n: number; total: number } | null {
+  const total = snap?.progress?.total ?? 0;
+  if (!snap || !(total > 0)) return null;
+  const n = Math.min(total, Math.max(1, (Number.isInteger(snap.step) ? snap.step : snap.progress.done) + 1));
+  const wps = route && 'wps' in route && route.wps.length === total ? route.wps : null, wp = wps?.[n - 1]?.name ?? '';
+  const at = `${n} / ${total}${wp ? ` ${wp}` : ''}${snap.status === 'PAUSED' ? ' 에서 멈춤' : ''}`;
+  return { line: [name && name !== RUN_NAME_WAIT ? name : '', at].filter(Boolean).join(' · '), n, total };
+}
 export const IDLE_MISSION = '임무 추가';
 /** 머리 줄 「정지 잠금」 칩 옆 짧은 까닭 한 줄(GUARD cc2e06e9 · mai 20:04 6): 3D 칸 위 빨간 두 줄 상자 대신. 긴 풀 길 글(lockHow)은 큰 보기 알림 칸에 그대로 */
 export const LOCK_OWNER = '내 담당 로봇', LOCK_NO_WEB = '웹 조종 안 됨', LOCK_NOT_MINE = '내 담당 아님', LOCK_RUN = '임무가 조종권을 쥠';
@@ -1470,6 +1480,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       </div> : zoom && (runConfirm || runWhyEl) ? <div className="vgos" data-u4-vgos>{runConfirm}{runWhyEl}</div> : null;
   // 조종 끝내기(팀장 18:59 · W100): 임무가 있으면 반드시 고르는 창(임무 이어 하기 · 충전 자리로 · 그냥 세워 두기 없음). 임무가 없으면 창 없이 바로 놓음
   const [endAsk, setEndAsk] = useState(false), endRun = !!(pausedRun || live1);
+  const endProg = endAsk ? endProgress(pausedRun ?? live1, run?.name ?? '', route) : null;   // 창 제목 아래 진행 줄 · 막대(W180)
   useEffect(() => { if (endAsk && (!mine || !endRun)) setEndAsk(false); }, [endAsk, mine, endRun]);
   const endDrive = () => { d.zero(); rt.release(r.id); if (zoom) flip(false); };
   // 고른 run.control(이어 하기 resume · 충전 자리로 return)의 서버 답 ok 를 받은 뒤 바로 lease.release(서버가 같은 lease 를 임무에 돌려줌 · BUTTONS-SERVER-1130).
@@ -1576,13 +1587,16 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const merged = zoom && isleForm !== 'none';
   const latchIsle = stopTag === LATCH_LINE || lockTag === LATCH_LINE || (!!inote && inote.title === LATCH_LINE);   // 정지 잠금 섬은 잠금 한 줄만 · 키 안내 줄 없음(mai 02:16 · W127)
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
-  const isleEl = useRef<HTMLDivElement>(null), isleBox = useRef<{ w: number; h: number; k: string } | null>(null);
+  const isleEl = useRef<HTMLDivElement>(null), isleBox = useRef<{ w: number; h: number; k: string } | null>(null), isleLast = useRef<HTMLElement | null>(null);
   const isleKey = `${isleForm}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
   useLayoutEffect(() => {
     const el = isleEl.current; if (!el) return;
     const b = { w: el.offsetWidth, h: el.offsetHeight, k: isleKey }, a = isleBox.current; isleBox.current = b;
+    if (b.w && a?.k !== b.k) isleLast.current = el.cloneNode(true) as HTMLElement;   // 사라질 때 위로 올릴 그림(꼴이 바뀔 때만 새로)
     if (!a || a.k === b.k || typeof el.animate !== 'function' || reducedMotion()) return;
-    if (!a.w || !b.w) { el.animate([{ opacity: 0, transform: 'scale(.7)' }, { opacity: 1, transform: 'scale(1)' }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)', direction: b.w ? 'normal' : 'reverse' }); return; }
+    // 폰 알림처럼(팀장 11/29 02:41 · 14:33 · R35 · W180): 나타남 = 3D 칸 위 밖에서 내려옴 · 사라짐 = 마지막 그림이 위로 올라감(옛 제자리 부풀기 scale(.7))
+    if (!a.w && b.w) { isleDrop(el); return; }
+    if (a.w && !b.w) { isleLift(isleLast.current, el.parentElement, el.nextSibling); isleLast.current = null; return; }
     if (a.w !== b.w || a.h !== b.h) islandMorph(el, a, b, b.w * b.h > a.w * a.h);
   });
   // 「조종 시작」(잠금 풀고 조종)은 섬 오른쪽 끝 한 자리(W118 round 2b · 팀장 01:06)
@@ -1748,6 +1762,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           {/* 팀장 18:59 · 21:32 · 시안 s5_end_choose: 고름은 이어 하기 · 충전 자리로(+ 넘기기)만 · 「계속 조종」 고름 없음(W176). X 는 창 닫기(조종권 그대로) */}
           <span className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-end="close" onClick={() => setEndAsk(false)} onKeyDown={(e) => { if (e.key === 'Enter') setEndAsk(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span>
         </div>
+        {endProg && <><p className="endline" data-u4-end-line>{endProg.line}</p>
+          <div className="endbar" aria-hidden="true" data-u4-end-bar>{Array.from({ length: endProg.total }, (_, i) => <i key={i} data-on={i < endProg.n || undefined} />)}</div></>}
         <div className="endopts">
           <button type="button" className="btnp" onClick={() => endWith('resume')} data-u4-end="resume">{END_RESUME}</button>
           {returnOp.on && <button type="button" className="fld" onClick={() => endWith('return')} data-u4-end="return">{END_HOME}</button>}

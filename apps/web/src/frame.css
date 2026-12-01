@@ -88,6 +88,11 @@ button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;curso
 /* 그 줄은 한 줄 고정(W174 · GATE 38df2ff0 844 두 줄): 칸이 모자라면 로봇 이름만 말줄임 · 현장 정지 안내 글과 글자 크기는 그대로 */
 .fh.phone .fh-band>[data-stop-group="unsure"]>span{display:flex;align-items:baseline;gap:.3em;white-space:nowrap;min-width:0}
 .fh.phone .fh-band>[data-stop-group="unsure"]>span>[translate="no"]{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* 폰 가로 알림 띠도 폰 알림처럼 위 밖에서 내려옴(팀장 11/29 02:41 · R35 · W180). 자리 잡는 transform(u1.app.css translateX(-50%))과 겹치지 않게 translate 로만 · 세로로만 움직여 옆 정지 · 로봇 칩과 겹침 없음.
+   비면 마지막 그림이 위로 올라가 사라짐(proto/toasts PhoneBand · isleLift) */
+.fh.phone .fh-band:not(:empty){animation:fh-band-drop .32s cubic-bezier(.32,.72,0,1) backwards}
+@keyframes fh-band-drop{from{opacity:0;translate:0 calc(-100% - 24px)}to{opacity:1;translate:none}}
+@media (prefers-reduced-motion:reduce){.fh.phone .fh-band:not(:empty){animation:none}}
 @media (max-width:400px){.fh.phone .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 @media (max-width:360px){.fh.phone .fh-head:has(>.btn) h1{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
 .fh.phone .fh-main{padding:8px;gap:8px}

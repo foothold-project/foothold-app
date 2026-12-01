@@ -128,10 +128,47 @@ const useExtra = () => useSyncExternalStore(sub, () => snap);
 
 const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// ── 폰 알림처럼 위에서 내려오고 위로 사라짐(팀장 11/29 02:41 · 14:33 · R35 · W180) ──
+/** 내려오는 움직임 시간 */
+export const ISLE_DROP_MS = 320;
+const ISLE_DROP_PAD = 8;
+/** 알림 섬이 제 칸 위 밖(자기 위치 + 높이)에서 제자리로 내려옴. 움직임 줄이기 · animate 없음이면 그냥 나타남 */
+export function isleDrop(el: HTMLElement) {
+  if (typeof el.animate !== 'function' || calm()) return null;
+  const d = el.offsetTop + el.offsetHeight + ISLE_DROP_PAD;
+  return el.animate([{ transform: `translateY(${-d}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: ISLE_DROP_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
+}
+/** 알림이 빠진 뒤 위로 사라짐: 빠지기 전 그림(ghost)을 같은 자리에 두고 위 밖으로 올린 뒤 지움.
+ *  그림은 읽지 않음(aria-hidden) · 누르지 않음(inert) · role · id 없음(진짜 섬과 겹치지 않게). 움직임 줄이기면 그림 없이 바로 사라짐 */
+export function isleLift(ghost: HTMLElement | null, parent: Element | null, before: Node | null) {
+  if (!ghost || !parent || typeof ghost.animate !== 'function' || calm()) return null;
+  ghost.setAttribute('aria-hidden', 'true'); ghost.setAttribute('inert', ''); ghost.setAttribute('data-isle-ghost', '');
+  for (const a of ['role', 'aria-live', 'id', 'data-band', 'data-morph']) ghost.removeAttribute(a);
+  ghost.querySelectorAll('[id]').forEach((x) => x.removeAttribute('id'));
+  ghost.style.pointerEvents = 'none';
+  parent.insertBefore(ghost, before);
+  const d = ghost.offsetTop + ghost.offsetHeight + ISLE_DROP_PAD;
+  const a = ghost.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${-d}px)`, opacity: 0 }], { duration: TOAST_LEAVE_MS, easing: 'ease-in', fill: 'forwards' });
+  const rm = () => ghost.remove(); a.onfinish = rm; a.oncancel = rm;
+  return a;
+}
+
 export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
   const more = useExtra();
-  if (!pc) return <div className="fh-band" role="status" data-band>{children}{more}</div>;   // 폰은 예전 띠 그대로
+  if (!pc) return <PhoneBand>{children}{more}</PhoneBand>;
   return <PcToasts>{children}{more}</PcToasts>;
+}
+
+/** 폰 띠(자리 · 꼴은 예전 그대로 · u1.app.css): 들어올 때 내려옴은 CSS(frame.css fh-band-drop), 비면 마지막 그림이 위로 올라가 사라짐(isleLift) */
+function PhoneBand({ children }: { children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null), last = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const b = el.current; if (!b) return;
+    if (b.firstChild) { last.current = b.cloneNode(true) as HTMLElement; return; }
+    const g = last.current; last.current = null;
+    if (g) { g.setAttribute('data-band-ghost', ''); if (!isleLift(g, b.parentElement, b.nextSibling)) g.removeAttribute('data-band-ghost'); }
+  });
+  return <div ref={el} className="fh-band" role="status" data-band>{children}</div>;
 }
 
 /** 정지 결과 줄(App 의 data-stop-band · 시뮬 정지 data-sim-stop-band): 로봇마다 카드가 아니라 «정지 결과» 한 장에 로봇마다 한 줄 */
@@ -230,8 +267,10 @@ function PcToasts({ children }: { children: ReactNode }) {
   const heldOn = solo ? held.filter((c) => c === stopCard || (c.el.props as Record<string, unknown>)['data-stop-none'] !== undefined) : held;
   const shown = [...heldOn, ...(cur ? [cur] : [])];
   const tone = shown.length ? isleTop(shown.map((c) => { const t = toneOf(c); return t === 'info' ? null : t; })) : 'caution';
+  // 남은 줄이 다 올라가는 중이면 섬째 위로(폰 알림처럼 · W180) · 남는 경고가 있으면 그 줄만
+  const lifting = !!shown.length && shown.every((c) => leaving === c.sig);
   return <div ref={bandEl} className="fh-band u4" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined} style={gap ? { left: `${gap.left}px`, width: `${gap.width}px` } : undefined}>
-    {!!shown.length && <div className="isle" data-u4-alert="full" data-u4-alert-tone={tone} data-app-isle><div className="ibody"><div className="irows">
+    {!!shown.length && <div className="isle" data-u4-alert="full" data-u4-alert-tone={tone} data-app-isle data-leave={lifting || undefined}><div className="ibody"><div className="irows">
       {!!heldOn.length && <div className="iheld" data-held={heldOn.length} data-open={open || undefined}>
         {heldOn.map((c, i) => row(c, i === 0 && heldOn.length > 1 ? <button type="button" className="ibtn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${heldOn.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
       </div>}
