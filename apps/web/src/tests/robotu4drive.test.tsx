@@ -511,10 +511,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(lidarN()).toBe('2');
     act(() => push('r7', FAULT));
     expect(lid.readyState).toBe(3); expect(lidarN()).not.toBe('2');
-    expect($('[data-u4-big="lidar"]')!.textContent).toContain(NO_SIGNAL.lidar); expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(BODY_FAULT);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(NO_SIGNAL.lidar); expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(BODY_FAULT);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     view('rgb');
     expect(chans().size).toBe(0);
-    expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133: 한 줄
+    expect($('[data-u4-big="rgb"]')!.textContent).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133: 한 줄
     expect($('[data-u4-isle-media]')!.textContent).toContain('랜선 확인 뒤 로봇 프로그램 다시 실행');   // W133 결정 (가): 사람이 할 일은 섬 한 줄
   });
 
@@ -522,10 +522,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     mount('u-park', RUNNING); serve();
     expect(can()).not.toBeNull();
     tick(10_000);
-    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toContain(NO_SIGNAL.rgb); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain(BODY_CHECK);   // W124: 로봇 탭 칸은 「카메라 신호 없음」 만
+    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain(NO_SIGNAL.rgb); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb); expect($('[data-u4-big="rgb"]')!.textContent).not.toContain(BODY_CHECK);   // W124: 로봇 탭 칸은 「카메라 신호 없음」 만
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(media().length).toBe(0); expect($('[data-u4-big="rgb"]')!.textContent).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));   // 지도 보기 = 작은 카메라 칸 하나
   });
@@ -546,7 +546,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(media().length).toBe(n); expect($('[data-u4-big="rgb"] img')).toBeNull();
     act(() => push('r7', FAULT));
     tick(10_000);
-    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toBe(NO_SIGNAL.rgb);   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(media().length).toBe(n); expect($('[data-u4-big="rgb"]')!.textContent).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     act(() => push('r7', OK));
     expect(chans()).toEqual(new Set(['rgb']));
   });

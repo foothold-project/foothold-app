@@ -499,7 +499,8 @@ describe('W158 지도 탭 목록 오른쪽 칸 · 스캔 중인 층 = 층 화면
   it('스캔 아님(세션 없음): 오른쪽 칸 그대로 「지도 없음」 + 「지도 스캔」', async () => {
     noMap(() => null);
     const pane = await openList();
-    expect(pane.textContent).toContain('지도 없음');
+    expect(pane.querySelector('[data-empty="pick-floor"]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 글 없음 · 읽기 도구에만
+    expect(pane.textContent).not.toContain('지도 없음');
     expect(pane.textContent).not.toContain('이 층을 스캔하는 중');
     expect(btn('지도 스캔', pane)?.textContent).toBe('지도 스캔');
     expect(btn('스캔 화면 열기', pane)).toBeUndefined();

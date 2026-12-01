@@ -162,8 +162,9 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
     </div>
     : <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <EmptyArt className="art" />
-      <h2>{now ? '새 지도 파일을 여기에 놓으세요' : '지도 없음'}</h2>
-      <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p>
+      {now && <>
+        <h2>새 지도 파일을 여기에 놓으세요</h2>
+        <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p></>}{/* 지도 없는 층 = 그림 + 「지도 스캔」 · 「지도 올리기」 단추만(W171 · 빈 상태 글 금지 · 읽기 도구에는 칸 aria-label 「지도 없음」) */}
       <div className="row u7-drop-acts">
         {real && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} data-scan-start onClick={scan}>{ic(18, SCAN)}지도 스캔</button>}
         <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} data-flow-pick onClick={() => fileIn.current?.click()}>{ic(16, UP)}지도 올리기</button>

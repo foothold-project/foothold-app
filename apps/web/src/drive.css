@@ -13,6 +13,8 @@
 .dv-mini .dv-map,.dv-mini .dv-video{position:absolute;inset:0}
 /* W165: 자료 없는 지도 칸 = map 그림만(140 × 96 작은 칸 안에 들게) */
 .dv-video img.dv-map-none-art{max-width:86%;max-height:86%;height:auto}
+/* W171: 받은 그림 없는 카메라 · 깊이 칸 = 글 없이 흐린 카메라 꼴 하나(빈 검정 · 흰 판이 고장처럼 보이지 않게) · 색은 칸 글 색(밝은 판 --muted) */
+.dv-video>svg.dv-none-ic{width:clamp(28px,16%,64px);height:auto;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round;opacity:.35;pointer-events:none}
 .dv-views{display:flex;flex-direction:column;gap:8px}
 .dv-views .btn[aria-pressed="true"]{border-color:var(--accent);background:var(--acc-bg)}
 .dv-back{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;border-radius:8px;background:rgba(8,11,14,.8);color:#FFFFFF}
