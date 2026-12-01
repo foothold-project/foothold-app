@@ -19,7 +19,9 @@ MAX_VALUE_LENGTH = 128
 UNKNOWN = '확인되지 않음'
 
 TEMPLATES = {
-    # 저전력 인계 감사 사건 (sim_low_battery.finish · SIM-PAIR-SETUP-1201 KeyError).
+    # 저전력 복귀 · 임무 넘기기
+    'LOW_BATTERY_RETURN_REQUIRED': '{robot}의 배터리가 부족합니다. 운영자가 충전 복귀를 시작하세요.',
+    'LOW_BATTERY_HANDOVER_WAITING': '{robot}{subject} 남은 임무를 이어받을 준비가 됐습니다. 운영자가 시작을 누르세요.',
     'SIM_LOW_BATTERY_HANDOVER_STARTED': '예비 로봇이 저전력 시뮬의 남은 임무를 이어받기 시작했습니다.',
     'SIM_LOW_BATTERY_HANDOVER_FAILED': '예비 로봇 {robot}{subject} 저전력 시뮬의 남은 임무를 이어받지 못했습니다. 까닭 {reason}.',
     'DEMO_TEMP_CAUTION': '{robot} 관절 온도 주의 · {temperature} °C.',
@@ -226,7 +228,7 @@ TEMPLATES = {
 CATEGORIES = {
     **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED', 'RUN_HANDOVER',
                      'RUN_HANDOVER_RECEIVED', 'RUN_HANDOVER_FAILED', 'SIM_LOW_BATTERY_HANDOVER_STARTED',
-                     'SIM_LOW_BATTERY_HANDOVER_FAILED'), 'RUN'),
+                     'SIM_LOW_BATTERY_HANDOVER_FAILED', 'LOW_BATTERY_RETURN_REQUIRED', 'LOW_BATTERY_HANDOVER_WAITING'), 'RUN'),
     'ROUTE_DEVIATION': 'ROUTE', 'LEASE_HANDOVER': 'LEASE',
     'REMOTE_HELD': 'LEASE', 'REMOTE_CONTROL_CHANGED': 'LEASE',
     **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_OUTLIER', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',

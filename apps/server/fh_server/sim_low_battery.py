@@ -1,4 +1,4 @@
-"""Return low-battery demo simulators and continue only confirmed unfinished work."""
+"""Continue confirmed low-battery returns on a reserve of the same kind."""
 import asyncio
 from functools import partial
 import math
@@ -7,7 +7,7 @@ from uuid import UUID, uuid5
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .event_messages import plain
+from .event_messages import plain, render
 from .handover import keep_target_run
 from .models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion, ScheduleSlot, User
 from .runs import TERMINAL, remaining_m
@@ -16,8 +16,10 @@ NAMESPACE = UUID('3f2b5219-601d-42bb-9954-a2f3d351b470')
 RETURN = 'SIM_LOW_BATTERY_RETURN'
 RETURN_READY = 'SIM_LOW_BATTERY_RETURN_READY'
 HANDOVER = 'SIM_LOW_BATTERY_HANDOVER'
+REAL_RETURN = 'LOW_BATTERY_RETURN_REQUIRED'
+WAITING = 'LOW_BATTERY_HANDOVER_WAITING'
 RETURN_SOC = 10
-# Estimate for the opt-in demo. The margin includes time to capture a waypoint
+# Estimate for the opt-in low-battery flow. The margin includes time to capture a waypoint
 # and the equivalent of another minute of walking after reaching the charger.
 WALK_M_S = .25
 WAYPOINT_SECONDS = 30
@@ -73,6 +75,10 @@ def active_sim(row, org_id):
                 and row.sim_state == 'ACTIVE' and row.sim_generation > 0 and row.sim_manager_instance_id)
 
 
+def active_real(row, org_id):
+    return bool(row and row.org_id == org_id and row.archived_at is None and not row.simulation)
+
+
 def latest_run(db, org_id, rid):
     return db.scalar(select(Run).where(Run.org_id == org_id, Run.robot_id == rid)
                      .order_by(Run.started_at.desc(), Run.id.desc()).limit(1).with_for_update())
@@ -83,13 +89,14 @@ def logged(db, org_id, rid, run_id, code):
                                            Event.run_id == run_id, Event.code == code).limit(1)) is not None
 
 
-def plan_return(factory, org_id, source, run_id, state):
+def plan_return(factory, org_id, source, run_id, state, *, simulation=True):
     with factory() as db, db.begin():
         robot = db.get(Robot, source)
-        if not active_sim(robot, org_id):
+        active = active_sim if simulation else active_real
+        if not active(robot, org_id):
             return None
         run = latest_run(db, org_id, source)
-        if not run or run.id != run_id or not run.simulation or run.status in TERMINAL:
+        if not run or run.id != run_id or run.simulation != simulation or run.status in TERMINAL:
             return None
         segments = (run.plan or {}).get('segments') or ()
         if len(segments) != 1 or not segments[0].get('goals'):
@@ -99,20 +106,50 @@ def plan_return(factory, org_id, source, run_id, state):
                      points=[(goal['x'], goal['y']) for goal in segment['goals']])
         if not needs_return(state, route, run, robot.charge_pose):
             return None
-        if not logged(db, org_id, source, run_id, RETURN):
-            db.add(Event(org_id=org_id, robot_id=source, run_id=run_id, category='RUN', code=RETURN,
-                         **plain(RETURN)))
+        if simulation:
+            if not logged(db, org_id, source, run_id, RETURN):
+                db.add(Event(org_id=org_id, robot_id=source, run_id=run_id, category='RUN', code=RETURN,
+                             **plain(RETURN)))
+        elif not server_event_for_run(db, org_id, run_id, REAL_RETURN):
+            db.add(render(db, Event(org_id=org_id, robot_id=source, run_id=run_id, category='RUN', code=REAL_RETURN)))
         return (run.started_by, run.screen_id)
+
+
+def server_event_for_run(db, org_id, run_id, code):
+    return db.scalar(select(Event.id).where(Event.org_id == org_id, Event.run_id == run_id, Event.code == code,
+                                          Event.message_code == code).limit(1))
+
+
+def return_cutoff(db, run):
+    if run.simulation:
+        # Only the authenticated automatic return report may release a simulation continuation.
+        if (not logged(db, run.org_id, run.robot_id, run.id, RETURN)
+                or logged(db, run.org_id, run.robot_id, run.id, HANDOVER)):
+            return None
+        ready = db.scalar(select(Event).where(Event.org_id == run.org_id, Event.robot_id == run.robot_id,
+            Event.run_id == run.id, Event.code == RETURN_READY).order_by(Event.id).limit(1))
+        cutoff = ready.data.get('start_idx') if ready else None
+        step = db.get(RunStep, (run.id, cutoff)) if type(cutoff) is int and 0 <= cutoff < 200 else None
+        if step and step.status == 'SKIPPED' and (step.results or {}).get('reason') == 'OPERATOR_RETURN':
+            return cutoff
+        return None
+    if (run.status != 'CANCELED' or run.fail_code != 'OPERATOR_RETURN'
+            or not server_event_for_run(db, run.org_id, run.id, REAL_RETURN)
+            or server_event_for_run(db, run.org_id, run.id, WAITING)):
+        return None
+    # The operator's return settled the remaining steps and reached its destination.
+    return db.scalar(select(RunStep.idx).where(RunStep.run_id == run.id, RunStep.status == 'SKIPPED',
+        RunStep.results['reason'].astext == 'OPERATOR_RETURN', RunStep.idx >= 0, RunStep.idx < 200)
+        .order_by(RunStep.idx).limit(1))
 
 
 def claim_handover(factory, org_id, source, reserve, location, at):
     with factory() as db, db.begin():
-        robots = [db.get(Robot, rid) for rid in (source, reserve)]
-        # 넘기기 대상은 실기 · 시뮬 같게 (mai 결정 (가)): 예비가 실기면 보관 안 된 같은 조직 로봇.
-        # 실기 예비의 run.start 는 그 뒤 SF-12 증명 관문 (run_start_recheck) 을 그대로 거친다.
-        target = robots[1]
-        if not active_sim(robots[0], org_id) or not (active_sim(target, org_id) or (
-                target is not None and target.org_id == org_id and target.archived_at is None and not target.simulation)):
+        robot, target = (db.get(Robot, rid) for rid in (source, reserve))
+        if robot is None:
+            return None
+        active = active_sim if robot.simulation else active_real
+        if not active(robot, org_id) or not active(target, org_id):
             return None
         busy_slot = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.robot_id == reserve, ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
@@ -120,25 +157,24 @@ def claim_handover(factory, org_id, source, reserve, location, at):
         if busy_slot is not None:
             return None
         run = latest_run(db, org_id, source)
-        if (not run or not run.simulation or not logged(db, org_id, source, run.id, RETURN)
-                or logged(db, org_id, source, run.id, HANDOVER)
+        if (not run or run.simulation != robot.simulation
                 or (str(location.get('floor_id')), str(location.get('map_version_id'))) != (str(run.floor_id), str(run.map_version_id))):
             return None
-        # Manual return also writes skips. Only an authenticated report from the
-        # automatic return can release a continuation, after those skips commit.
-        ready = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == source,
-            Event.run_id == run.id, Event.code == RETURN_READY).order_by(Event.id).limit(1))
-        cutoff = ready.data.get('start_idx') if ready else None
-        step = db.get(RunStep, (run.id, cutoff)) if type(cutoff) is int and 0 <= cutoff < 200 else None
-        if not step or step.status != 'SKIPPED' or (step.results or {}).get('reason') != 'OPERATOR_RETURN':
+        cutoff = return_cutoff(db, run)
+        if cutoff is None:
             return None
         version = db.get(ScenarioVersion, run.scenario_version_id)
-        owner = db.get(User, robots[1].owner_user_id) if robots[1].owner_user_id else None
+        owner = db.get(User, target.owner_user_id) if target.owner_user_id else None
         assignment = db.scalar(select(Assignment.id).where(Assignment.org_id == org_id, Assignment.robot_id == reserve,
             Assignment.scenario_version_id == run.scenario_version_id, Assignment.status == 'ACTIVE'))
         if (not version or not assignment or not owner or owner.org_id != org_id or owner.locked
                 or owner.archived_at is not None or owner.role not in ('ORG_ADMIN', 'OPERATOR')):
             return None
+        if not run.simulation:
+            db.add(render(db, Event(org_id=org_id, robot_id=reserve, run_id=run.id, category='RUN', code=WAITING,
+                data={'from_robot_id': str(source), 'assignment_id': str(assignment),
+                      'floor_id': str(run.floor_id), 'map_version_id': str(run.map_version_id), 'start_from': cutoff})))
+            return None  # The normal screen run.start uses this claim.
         job = uuid5(NAMESPACE, 'handover:' + str(run.id))
         new_run = uuid5(NAMESPACE, 'continuation:' + str(run.id))
         db.add(Event(org_id=org_id, robot_id=source, run_id=run.id, category='RUN', code=HANDOVER,
@@ -146,7 +182,24 @@ def claim_handover(factory, org_id, source, reserve, location, at):
                      data={'to_robot_id': str(reserve), 'to_run_id': str(new_run), 'start_from': cutoff}))
         return dict(slot_id=job, robot_id=str(reserve), run_id=new_run, user_id=owner.id, assignment_id=assignment,
                     scenario_id=version.scenario_id, scenario_version=version.number, floor_id=run.floor_id,
-                    map_version_id=run.map_version_id, start_from=cutoff, handover=True)
+                    map_version_id=run.map_version_id, start_from=cutoff, handover=True, sim_only=True)
+
+
+def pending_start(factory, org_id, rid, request):
+    """Find the reserve's latest claim for the exact assignment and map."""
+    with factory() as db:
+        event = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == UUID(rid),
+            Event.code == WAITING, Event.message_code == WAITING,
+            Event.data['assignment_id'].astext == str(request.assignment_id),
+            Event.data['floor_id'].astext == str(request.floor_id),
+            Event.data['map_version_id'].astext == str(request.map_version_id)).order_by(Event.id.desc()).limit(1))
+        if event is None:
+            return None
+        started = db.scalar(select(Run.id).where(Run.org_id == org_id, Run.robot_id == UUID(rid),
+            Run.plan['low_battery_handover_id'].astext == str(event.id),
+            Run.fail_code.is_distinct_from('START_AUTHORIZATION_LOST')).limit(1))
+        if started is None:
+            return event.id, event.data['start_from']
 
 
 def managed_lease(rt, rid, peer, run_id):
@@ -176,6 +229,12 @@ def finish(rt, item, state, code):
                          'data': {'to_run_id': str(item['run_id']), 'reason': code}})
 
 
+def current_peer(rt, rid, peer):
+    at = rt.clock()
+    return (not peer.closing and not rt.owner_uncertain and rid not in rt.robot_changes
+            and 0 <= at - peer.auth_checked <= .5 and 0 <= at - peer.state_received_at <= .5)
+
+
 async def tick(sched, at):
     rt = sched.rt
     for pair in sched.low_battery_pairs:
@@ -188,8 +247,13 @@ async def tick(sched, at):
                 run_id = reported.get('run_id')
                 soc = (sample.get('battery') or {}).get('soc')
                 if run_id and soc is not None and 0 < soc <= RETURN_SOC and sched.low_battery_sent.get(a) != run_id:
-                    lease = managed_lease(rt, a, peer, run_id)
-                    if lease:
+                    if not peer.simulation:
+                        if sched.real_enabled and current_peer(rt, a, peer):
+                            identity = await asyncio.to_thread(plan_return, sched.factory, sched.org_id,
+                                source, UUID(run_id), sample, simulation=False)
+                            if identity:
+                                sched.low_battery_sent[a] = run_id
+                    elif lease := managed_lease(rt, a, peer, run_id):
                         stop_ref = rt.arbiter.robot(a).stop_ref
                         identity = await asyncio.to_thread(plan_return, sched.factory, sched.org_id, source, UUID(run_id), sample)
                         if (identity and sched.low_battery_sent.get(a) != run_id
@@ -201,9 +265,15 @@ async def tick(sched, at):
                             if not rt.blocked_agent_control(peer, body) and rt.put(peer, body):
                                 sched.low_battery_sent[a] = run_id
             backup = rt.agents.get(b)
-            if (backup is None or sched.unready(b) is not None
-                    or sched.live_charge_until(reserve) is not None):
+            if backup is None or sched.live_charge_until(reserve) is not None:
                 continue
+            if backup.simulation:
+                if sched.unready(b) is not None:
+                    continue
+            elif not sched.real_enabled or not current_peer(rt, b, backup):
+                continue
+            # A real reserve can be waiting while STOP is latched or its operator holds a USER lease.
+            # The operator's start rechecks readiness before sending a command.
             soc = (backup.state.get('battery') or {}).get('soc')
             if soc is None or soc <= max(C.HANDOVER_MIN_BATTERY, sched.settings.run_min_battery_pct):
                 continue

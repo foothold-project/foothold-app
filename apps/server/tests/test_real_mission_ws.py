@@ -1,5 +1,7 @@
 import asyncio
+from dataclasses import replace
 from threading import Event
+from types import SimpleNamespace
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from sqlalchemy import create_engine
@@ -7,14 +9,17 @@ from sqlalchemy.orm import Session
 
 import pytest
 
-from apps.server.fh_server import runs
-from apps.server.fh_server.models import Assignment, Floor, MapVersion, Mission, MissionVersion, Organization, Run, ScenarioVersion
+from apps.server.fh_server import runs, sim_low_battery
+from apps.server.fh_server.models import (Assignment, Floor, MapVersion, Mission, MissionVersion, Organization,
+                                          Run, ScenarioVersion)
+from apps.server.fh_server.models import Event as RunEvent
 from apps.server.tests.test_realtime import app_token, hello, receive, reply, screen, send, state, take
 from apps.server.tests.test_run_relay import synthetic_assignment
 from apps.server.tests.test_server_drive import trial  # noqa: F401
 
 
-@pytest.mark.parametrize('condition', ['normal', 'stop', 'stop_during_record', 'stop_before_ack', 'zero_policy'])
+@pytest.mark.parametrize('condition', ['normal', 'stop', 'stop_during_record', 'stop_before_ack', 'zero_policy',
+                                      'handover', 'handover_disabled', 'handover_latched'])
 def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monkeypatch, condition):
     rid = seeded['robots']['mine']
     actor = seeded['users']['one']
@@ -23,6 +28,11 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
     floor_id, map_id = scope['floor_id'], scope['map_version_id']
     engine = create_engine(seeded['urls']['migrate'])
     entered, resume = Event(), Event()
+    waiting_id = None
+    if condition.startswith('handover'):
+        rt = trial.app.state.realtime
+        rt.settings = replace(rt.settings, sim_low_battery_pairs=((seeded['robots']['theirs'], rid),),
+                              schedule_real_robots=condition != 'handover_disabled')
     if condition == 'stop_during_record':
         original = runs.apply_report
 
@@ -63,6 +73,14 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
             scenario = db.get(ScenarioVersion, assignment.scenario_version_id)
             scenario.waypoints = [dict(x=1., y=0., yaw=0., waypoint_ref=None, floor_id=floor_id,
                                       map_version_id=map_id, mission_id=str(mission_id), mission_version=1)]
+            if condition.startswith('handover'):
+                scenario.waypoints = [*scenario.waypoints, dict(scenario.waypoints[0], x=2.)]
+                waiting = RunEvent(org_id=org, robot_id=rid, category='RUN',
+                    code=sim_low_battery.WAITING, message_code=sim_low_battery.WAITING, message='waiting',
+                    data={k: scope[k] for k in ('assignment_id', 'floor_id', 'map_version_id')} | {'start_from': 1})
+                db.add(waiting)
+                db.flush()
+                waiting_id = waiting.id
             db.commit()
 
         headers = {rid_key: {'authorization': 'Bearer fake-test-' + str(seeded['robots'][rid_key])}
@@ -89,15 +107,24 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
                 assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
                 agent.send_json(observation)
                 receive(ws, 'state', predicate=lambda msg: msg.get('real_run_ready') is True and msg.get('latched') is False)
+                if condition == 'handover_latched':
+                    agent.send_json(dict(observation, latched=True))
+                    receive(ws, 'state', predicate=lambda msg: msg.get('latched') is True)
                 run_id, screen_id = str(uuid4()), str(uuid4())
                 ident = send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id, **scope)
                 answer = reply(ws, ident)
                 if condition == 'zero_policy':
                     assert not answer['ok'] and answer['error']['code'] == 'RUN_SPEED_POLICY', answer
                     return
+                if condition in ('handover_disabled', 'handover_latched'):
+                    expected = 'REAL_ROBOT_SCHEDULE_DISABLED' if condition == 'handover_disabled' else 'RUN_PRECHECK_FAILED'
+                    assert not answer['ok'] and answer['error']['code'] == expected, answer
+                    assert rt.real_plan_proof(str(rid), run_id) is None
+                    return
                 assert answer['ok'], answer
                 agent_start = receive(agent, 'run.start')
                 assert agent_start['run_id'] == run_id
+                assert agent_start.get('start_from') == (1 if condition == 'handover' else None)
                 url = (f"/api/v1/agent/scenarios/{scope['scenario_id']}?version=1&run_contract=scenario/2"
                        f"&execution_capability_revision=1&run_id={run_id}")
                 wrong = trial.get(url, headers=headers['theirs'])
@@ -152,6 +179,10 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
                     recorded = db.get(Run, UUID(run_id))
                     assert recorded.assignment_id == UUID(scope['assignment_id'])
                     assert recorded.started_by == actor and recorded.plan['start_precheck']['ok'] is True
+                    assert recorded.plan.get('low_battery_handover_id') == waiting_id
+                if condition == 'handover':
+                    request = SimpleNamespace(**scope)
+                    assert sim_low_battery.pending_start(rt.factory, org, str(rid), request) is None
     finally:
         resume.set()
         engine.dispose()

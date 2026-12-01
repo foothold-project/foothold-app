@@ -2555,7 +2555,20 @@ class Realtime:
             return None
         if not self.real_run_capable(peer):
             return 'RUN_UNSUPPORTED'
+        handover_id = None
         try:
+            # A screen's normal start carries a reply target and a USER lease. Scheduled starts
+            # never read or consume a low-battery continuation.
+            if (body['request_id'] in peer.run_replies and record.holder is not None
+                    and record.holder.holder_type == 'USER'
+                    and any(UUID(rid) in pair for pair in getattr(self.settings, 'sim_low_battery_pairs', ()))):
+                from .sim_low_battery import pending_start
+                pending = await self.read(pending_start, self.factory, self.settings.org_id, rid, request)
+                if pending is not None:
+                    if not self.settings.schedule_real_robots:
+                        return 'REAL_ROBOT_SCHEDULE_DISABLED'
+                    handover_id, cutoff = pending
+                    request = request.model_copy(update={'start_from': cutoff})
             policy_epoch = self.real_mission_policy_epoch
             checked, settings = await self.read(precheck.run_precheck, self.factory, self.settings.org_id,
                                                 request.assignment_id, precheck.agent_snapshot(peer.state))
@@ -2579,10 +2592,13 @@ class Realtime:
                     or (mission.phase != 'refused' and mission.expires > at)))):
             return 'RUN_NOT_ALLOWED'
         proofs[body['run_id']] = RealStartProof(UUID(rid), request,
-            peer.state['execution_capabilities']['revision'], checked, mark, at + 20., caps, policy_epoch)
+            peer.state['execution_capabilities']['revision'], checked, mark, at + 20., caps, policy_epoch,
+            low_battery_handover_id=handover_id)
         if self.real_plan_proof(rid, request.run_id, phase='pending') is None:
             del proofs[body['run_id']]
             return 'RUN_PRECHECK_FAILED'
+        if handover_id is not None:
+            body['start_from'] = request.start_from
         return None
 
     @staticmethod
@@ -2634,6 +2650,11 @@ class Realtime:
                 str(proof.request.floor_id), str(proof.request.map_version_id)):
             return None
         items = {item.key: item for item in proof.checked.items}
+        if proof.low_battery_handover_id is not None:
+            soc = (peer.state.get('battery') or {}).get('soc')
+            if (holder.holder_type != 'USER' or peer.state.get('safety_reason') is not None
+                    or soc is None or soc <= max(C.HANDOVER_MIN_BATTERY, items['BATTERY'].threshold)):
+                return None
         settings = C.OrgSettings(run_min_battery_pct=int(items['BATTERY'].threshold))
         current = precheck.evaluate(settings, precheck.agent_snapshot(peer.state),
             items['MAP_VERSION'].measured, items['MAP_VERSION'].threshold, items['DEVICES'].threshold)
@@ -2645,6 +2666,7 @@ class Realtime:
                    'RUN_PRECHECK_FAILED': '배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
                    'RUN_UNSUPPORTED': '이 로봇의 실행기가 실기 임무를 지원하지 않습니다.',
                    'RUN_SPEED_POLICY': '조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',
+                   'REAL_ROBOT_SCHEDULE_DISABLED': '실기 임무 넘기기가 꺼져 있습니다.',
                    'SERVER_BUSY': '배정 확인을 다시 시도하세요.',
                    'ROBOT_OFFLINE': '로봇 연결이 끊겨 명령을 보내지 못했습니다.'}.get(
                        code, '조종권 · 연결 확인에서 막혀 명령을 보내지 않았습니다. 다시 누르세요.')

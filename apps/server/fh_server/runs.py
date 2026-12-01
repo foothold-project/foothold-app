@@ -51,6 +51,7 @@ class RealStartProof:
     motion_caps: tuple[float, float]
     policy_epoch: int
     phase: str = 'pending'
+    low_battery_handover_id: int | None = None
 
     def matches_report(self, robot, body):
         return (self.checked.ok and not self.checked.simulation and self.robot_id == robot.id
@@ -375,6 +376,8 @@ def start_run(db, robot, msg, at, capabilities=None, *, history=False, real_star
     plan['map_proofs'] = [proof.model_dump(mode='json') for proof in scenario.map_proofs]
     if real_start is not None:
         plan['start_precheck'] = real_start.checked.model_dump(mode='json')
+        if real_start.low_battery_handover_id is not None:
+            plan['low_battery_handover_id'] = real_start.low_battery_handover_id
     run = Run(id=body.run_id, org_id=robot.org_id, robot_id=robot.id, simulation=robot.simulation,
         assignment_id=real_start.request.assignment_id if real_start is not None else None,
         scenario_version_id=row.id, floor_id=body.floor_id,
