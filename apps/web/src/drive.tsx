@@ -1,7 +1,7 @@
 // 폰 조종(09 ADR-002 §3 — 02 기능 F-TO-01~05, 03 UX §5.7): 로봇 연결 → 조종(가로, 카메라 전체·양쪽 조이스틱·아래 줄 시트).
 // 조종권·잠금·STOP 은 실시간 연결(rt.ts → 관제 서버)만 부른다 — 판정은 서버 중재기. 시뮬 로봇은 폰 ↔ 에이전트 직결(phone.ts·simdrive.tsx).
 // 카메라·라이다·뎁스는 서버 drive-media(PC 와 같은 drivemedia.ts · 받기만), 시나리오 제어는 자리만. 키보드(한 배치 · 11-28 17:25): W·↑ 전진, ← / → 옆걸음(조직 옆 상한이 허락할 때), A / D 회전, S·↓ 후진(조직 뒤 상한이 허락할 때 · 손잡이와 같은 규칙). Space = STOP 은 App 공통 층(모든 화면).
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { driveBlock, ownerName, robotStatus, type Holder, type Robot, type Tone, batPct } from './fake';
 import { useVoice, useVoiceOn, dropVoiceDrive, voiceAxes } from './voice';
 import { PEEK_START, PEEK_TAKE, holderOf, CHIEF_NO_TAKE, CMD_MS, GRANT_TEXT, USE_RECALL, approvalRoute, chiefAsk, durTail, holdWhy, inputGen, simDriveOk, leaseNow, metaCut, rt, runSay, undelivered, useLive, useRt, type LeaseAction, type Live } from './rt';
@@ -196,6 +196,19 @@ const phoneSimForTest = () => import.meta.env.MODE === 'test' && (globalThis as 
 
 export function Drive(c: Ctx) {
   return c.open ? <Screen {...c} /> : <Connect {...c} />;
+}
+
+/** W167(run15): 아래 띠 줄(.u1-says · 위 64 부터 아래로 쌓임) 아래끝 + 8 → 조종 틀(.u1d) 변수 --u1-says-b. 「지도 없음」 카드 칸이 그 아래에서 시작(u1.app.css)
+ *  · 노란 안내가 카드 그림 윗부분을 35 px 가리던 것. 띠 줄이 비면 0(화면 전체 가운데 그대로). 띠가 늘고 줄면 ResizeObserver 로 다시 잼 */
+function useSaysFloor() {
+  const ro = useRef<ResizeObserver | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    ro.current?.disconnect(); ro.current = null;
+    const host = el?.parentElement; if (!el || !host) return;
+    const put = () => { const r = el.getBoundingClientRect(); host.style.setProperty('--u1-says-b', r.height > 0 ? `${Math.ceil(r.bottom - host.getBoundingClientRect().top + 8)}px` : '0px'); };
+    put();
+    if (typeof ResizeObserver !== 'undefined') { ro.current = new ResizeObserver(put); ro.current.observe(el); }
+  }, []);
 }
 
 /** 로봇 연결(ADR-002 §3.2): 위 = 내 로봇 목록 → [연결](조종 화면), 못 하면 [보기만] + 이유. 아래 = 시뮬 로봇 띄우기(simdrive.tsx — 직결)
@@ -604,6 +617,7 @@ function Screen(c: Ctx) {
     : scanOn ? null : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><EmptyArt kind="map" w={168} className="u1-mapnone-art" /><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
+  const saysRef = useSaysFloor();
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
     {mapBig && <div className="u1-bigmap" data-u1-bigmap>
       <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
@@ -697,7 +711,7 @@ function Screen(c: Ctx) {
       </>}
     </div>
     {/* 아래 띠 줄: 작은 지도와 오른쪽 줄 사이 · 조종 까닭 · 막음 · 결과 한 줄(시안 밖 · 앱 글). 서버가 끊기면 위 줄 띠 하나만(시안 u1_8) */}
-    <div className="u1-says" data-u1-stack>{down ? null : <>
+    <div className="u1-says" data-u1-stack ref={saysRef}>{down ? null : <>
       {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
       {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
       {/* 스캔 겹 · 고르기 칸이 떠 있는 동안(scanOn)은 조종 상태 두 줄(조종하는 사람 · 막는 까닭)을 쉼: 겹 · 고르기가 그 자리 한 줄(알림 한 자리 C1 · W150 run7). 겹이 없으면 그대로 */}
