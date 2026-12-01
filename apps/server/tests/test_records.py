@@ -45,7 +45,7 @@ def test_mark_now_stores_event_and_reports_clip_not_built(client, seeded):
     assert response.status_code == 201, response.text
     body = C.RecordMarkResult.model_validate(response.json())
     event, clip = body.event, body.clip
-    assert (event.code, event.category, event.severity) == ('RECORD_MARKED', 'RUN', 'WARN')
+    assert (event.code, event.category, event.severity) == ('RECORD_MARKED', 'ACCOUNT', 'WARN')
     assert event.robot_id == seeded['robots']['mine'] and event.user_id == seeded['users']['one']
     assert event.data['note'] == '계단 앞 흔들림' and event.data['clip'] is True
     assert '기록' in event.message

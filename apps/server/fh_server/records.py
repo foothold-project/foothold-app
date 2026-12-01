@@ -4,6 +4,7 @@ import json
 import math
 from datetime import timedelta
 from pathlib import Path as FilePath
+from tempfile import TemporaryDirectory
 from typing import Annotated
 from uuid import UUID
 
@@ -12,10 +13,11 @@ from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from apps.contracts import models as C
-from .clip_retention import expired_ids
+from .clip_retention import expired_ids, scene_mark
 from .event_messages import render
 from .events_api import event_object, visible_events
-from .models import Event, Floor, Robot, Run
+from .mark_scene import prepare_scene, publish_scene
+from .models import Event, Floor, Robot, Run, now
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -95,7 +97,7 @@ def install(app, DB, Identity, fail, authorize):
     def videos(user, robot_id):
         runs = select(Run.id).where(Run.org_id == user.org_id, Run.robot_id == robot_id,
                                     Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)
-        return visible_events(user).where(Event.robot_id == robot_id, Event.run_id.in_(runs),
+        return visible_events(user).where(Event.robot_id == robot_id, Event.run_id.in_(runs) | scene_mark(),
                                           Event.data['joint_log']['video']['id'].as_string().is_not(None))
 
     def clip_object(row, expired=False):
@@ -111,19 +113,51 @@ def install(app, DB, Identity, fail, authorize):
     @app.post('/api/v1/robots/{robot_id}/records/mark-now', status_code=201, response_model=C.RecordMarkResult)
     def mark_now(robot_id: UUID, body: C.RecordMarkRequest, auth: Identity, db: DB):
         user = auth[0]
-        readable(db, user, robot_id, history=False)
+        robot = db.get(Robot, robot_id)
+        if robot is None:
+            fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
+        authorize(user, 'ROBOT_HISTORY_READ' if robot.history_only else 'ROBOT_READ', robot)
         wanted = C.clip_wanted(body.severity, body.clip)
-        row = render(db, Event(org_id=user.org_id, robot_id=robot_id, user_id=user.id, category='RUN',
-            code='RECORD_MARKED', severity=body.severity, data={'note': body.note, 'clip': wanted}))
-        db.add(row)
-        db.flush()
-        event = event_object(row)
-        clip = None
-        if wanted:
-            start, end = C.clip_window(event.at)
-            clip = C.EventClip(clip_id=None, event_id=event.id, robot_id=robot_id, start_at=start, end_at=end,
-                               status='NOT_BUILT', url=None, reason='CLIP_PIPELINE_NOT_BUILT')
-        return C.RecordMarkResult(event=event, clip=clip)
+        row = Event(org_id=user.org_id, robot_id=robot_id, user_id=user.id, category='ACCOUNT', at=now(),
+            code='RECORD_MARKED', severity=body.severity, data={'note': body.note, 'clip': wanted})
+
+        def store(status='NOT_BUILT', reason='CLIP_PIPELINE_NOT_BUILT', anchor=None):
+            db.add(render(db, row))
+            db.flush()
+            event = event_object(row)
+            clip = None
+            if wanted:
+                if 'video' in row.data.get('joint_log', {}):
+                    clip = clip_object(row)
+                else:
+                    start, end = C.clip_window(anchor or event.at)
+                    clip = C.EventClip(clip_id=None, event_id=event.id, robot_id=robot_id,
+                        start_at=start, end_at=end, status=status, url=None, reason=reason)
+            return C.RecordMarkResult(event=event, clip=clip)
+
+        if wanted and robot.simulation:
+            root = FilePath(app.state.realtime.settings.files_root).resolve()
+            published = []
+            try:
+                root.mkdir(parents=True, exist_ok=True)
+                with TemporaryDirectory(prefix='.mark-scene-', dir=root) as temp:
+                    stage = FilePath(temp)
+                    scene = prepare_scene(db, user, robot_id, root, stage, verified_joint_log)
+                    if scene is not None:
+                        source, provenance, log = scene
+                        row.data.update(mark_source=source.model_dump(mode='json'), sim_history=provenance, joint_log=log)
+                        publish_scene(root, stage, log, published)
+                        result = store('FAILED', 'CLIP_VIDEO_UNAVAILABLE', source.at)
+                if scene is not None:
+                    db.commit()
+                    return result
+            except BaseException:
+                for path in published:
+                    path.unlink(missing_ok=True)
+                raise
+        if robot.history_only:
+            fail(404, 'NOT_FOUND', '저장할 시뮬 이력 장면을 찾을 수 없습니다.')
+        return store(reason='CLIP_SOURCE_UNAVAILABLE' if robot.simulation else 'CLIP_PIPELINE_NOT_BUILT')
 
     @app.get('/api/v1/robots/{robot_id}/records/clips', response_model=C.EventClipList)
     def clips(robot_id: UUID, auth: Identity, db: DB,
@@ -184,21 +218,16 @@ def install(app, DB, Identity, fail, authorize):
         row = db.scalar(visible_events(auth[0]).where(Event.id == int(event_id), Event.robot_id == robot_id)) \
             if int(event_id) <= 2**63 - 1 else None
         log = (row.data or {}).get('joint_log') if row is not None else None
-        # S4: only the sim history writer stores joint_log (runs.HISTORY_KEYS), and only on a run it created
-        # (device HISTORY_DEVICE). Any other event, including an unknown or invisible one, keeps the earlier
-        # answer: no joint log pipeline (501).
+        # S4 uses a verified history run. A scene mark owns its independent copy.
         run = db.get(Run, row.run_id) if isinstance(log, dict) and row.run_id is not None else None
+        marked_scene = (row is not None and row.code == row.message_code == 'RECORD_MARKED'
+                        and row.user_id is not None and isinstance(row.data.get('mark_source'), dict))
+        history_run = run is not None and run.robot_id == robot_id and run.device_id == HISTORY_DEVICE
         if (not isinstance(log, dict) or robot.simulation is not True or not isinstance(row.data.get('sim_history'), dict)
-                or run is None or run.robot_id != robot_id or run.device_id != HISTORY_DEVICE):
+                or not (history_run or marked_scene)):
             fail(501, 'JOINT_LOG_NOT_BUILT', JOINT_LOG_NOT_BUILT)
         root = FilePath(app.state.realtime.settings.files_root).resolve()
-        path = (root / str(log.get('path', ''))).resolve()
         try:
-            if not path.is_relative_to(root / HISTORY_DIR / str(robot_id)):  # this robot's logs only
-                raise OSError('outside sim history')
-            body = path.read_bytes()
-            if hashlib.sha256(body).hexdigest() != log.get('sha256'):
-                raise OSError('sha256 mismatch')
-            return C.JointLogReplay(event_id=str(row.id), **{k: v for k, v in json.loads(body).items() if k != 'event_id'})
-        except (OSError, ValueError, TypeError):
+            return verified_joint_log(root, robot_id, row.id, log)
+        except (OSError, KeyError, ValueError, TypeError):
             fail(503, 'FILE_STORAGE_ERROR', '관절 기록 파일을 읽을 수 없습니다.')

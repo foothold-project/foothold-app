@@ -898,6 +898,12 @@ class RecordMarkResult(Contract):
     clip: EventClip | None = Field(description='영상을 남기지 않는 사건(INFO 등)은 null')
 
 
+class RecordMarkSource(Contract):
+    """Event.data.mark_source: archive event and time used instead of live frames."""
+    event_id: DecimalID
+    at: UTCDateTime
+
+
 # Canonical IDs in mobile/sim/policy-modes.js. go2-demo is display-only;
 # no running real policy is registered, so real policies inherit common values.
 SIM_SETTING_FIELDS = frozenset(('sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz',

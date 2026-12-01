@@ -194,9 +194,10 @@ def install(app, DB, Identity, fail):
         if values['code']:
             query = query.where(Event.code.in_(values['code']))
         if values['source'] == 'sim_history':
+            from .clip_retention import scene_mark
             from .sim_history import HISTORY_DEVICE
             query = query.where(Event.run_id.in_(select(Run.id).where(
-                Run.org_id == user.org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)))
+                Run.org_id == user.org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)) | scene_mark())
         if values['q']:
             query = query.where(search(user, values['q']))
         if values['simulation'] is not None:
@@ -208,7 +209,7 @@ def install(app, DB, Identity, fail):
             from . import clip_retention
             runs = select(Run.id).where(Run.org_id == user.org_id, Run.simulation.is_(True),
                                         Run.device_id == HISTORY_DEVICE)
-            playable = (Event.run_id.is_not(None) & Event.run_id.in_(runs)
+            playable = (((Event.run_id.is_not(None) & Event.run_id.in_(runs)) | clip_retention.scene_mark())
                         & Event.data['joint_log']['video']['id'].as_string().is_not(None)
                         & ~clip_retention.marked(user.org_id))  # unit 6: an expired video is no clip
             query = query.where(playable if values['has_clip'] else not_(playable))

@@ -5,6 +5,9 @@ apps/server/tools/sim_history.py. Only the write path, its guards and the read
 endpoints are tested here."""
 import hashlib
 import json
+import os
+import shutil
+import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -250,6 +253,62 @@ def test_joint_log_endpoint_serves_only_verified_history_logs(scenario):
     changed['frames'] = changed['frames'][:1]  # still a valid replay, but not the bytes the event names
     stored_log.write_text(json.dumps(changed))
     assert client.get(url(rows['ROUTE_DEVIATION']), headers=owner).status_code == 503
+
+
+def test_mark_now_saves_exact_clip_from_reviewed_sim_history(scenario, tmp_path):
+    ffmpeg = shutil.which(os.environ.get('FH_FFMPEG', 'ffmpeg'))
+    if ffmpeg is None:
+        pytest.skip('FFmpeg executable unavailable')
+    s = scenario
+    movie = tmp_path / 'source.mp4'
+    subprocess.run([ffmpeg, '-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=64x64:rate=10',
+                    '-t', '20', '-c:v', 'libx264', str(movie)], check=True, timeout=15)
+    digest = hashlib.sha256(movie.read_bytes()).hexdigest()
+    movie.rename(tmp_path / f'{digest}.mp4')
+    start = now() - timedelta(days=1)
+    ep = episode(alerts=[dict(code='ROUTE_DEVIATION', t=30., distance_m=2.0)],
+                 videos={'ROUTE_DEVIATION-0': dict(sha256=digest, first=18., length=20.)})
+    run = write(s, ep, start, video_cache=tmp_path)
+    assert run['status'] == 'WRITTEN'
+    source = next(row for row in events_of(s, UUID(run['run_id'])) if row.code == 'ROUTE_DEVIATION')
+    rid = s['seeded']['robots']['mine']
+    url = f'{P}/robots/{rid}/records'
+    client, owner = s['client'], auth(s['client'], 'one')
+    response = client.post(f'{url}/mark-now', headers=owner, json={'note': '관측 장면'})
+    assert response.status_code == 201
+    saved = C.RecordMarkResult.model_validate(response.json())
+    assert saved.clip.status == 'READY'
+    assert saved.event.category == 'ACCOUNT' and saved.event.at > source.at
+    assert saved.event.run_id is None  # can survive rollback of the archive batch
+    assert int(saved.event.data['mark_source']['event_id']) == source.id
+    assert saved.clip.start_at == source.at - timedelta(seconds=10)
+    assert saved.clip.end_at == source.at + timedelta(seconds=5)
+    listed = client.get(f'{url}/clips', params={'event_id': saved.event.id}, headers=owner)
+    assert listed.json()['items'] == [response.json()['clip']]
+    events = client.get(f'{P}/events', params={'category': 'ACCOUNT', 'has_clip': 'true', 'source': 'sim_history'},
+                        headers=owner).json()['items']
+    assert [item['id'] for item in events] == [saved.event.id]
+    replay = C.JointLogReplay.model_validate(client.get(
+        f'{url}/events/{saved.event.id}/joint-log', headers=owner).json())
+    assert replay.event_id == saved.event.id and replay.start_at == saved.clip.start_at
+    assert (replay.frames[0].t, replay.frames[-1].t) == (0, 15)
+    assert client.get(saved.clip.url, headers=auth(client, 'two')).status_code == 404
+    payload = client.get(saved.clip.url, headers=owner)
+    assert payload.status_code == 200 and payload.headers['content-type'] == 'video/mp4'
+    output = tmp_path / 'marked.mp4'
+    output.write_bytes(payload.content)
+    decoded = subprocess.run([ffmpeg, '-v', 'error', '-i', str(output), '-map', '0:v:0',
+                              '-f', 'framemd5', '-'], check=True, text=True, capture_output=True, timeout=15)
+    assert len([line for line in decoded.stdout.splitlines() if not line.startswith('#')]) == 150
+
+    with s['factory'].begin() as db:
+        robot = db.get(Robot, rid)
+        robot.archived_at, robot.history_only = now(), True
+    assert client.post(f'{url}/mark-now', headers=auth(client, 'two'), json={}).status_code == 404
+    archived_result = client.post(f'{url}/mark-now', headers=owner, json={})
+    assert archived_result.status_code == 201
+    assert archived_result.json()['clip']['status'] == 'READY'
+    assert archived_result.json()['clip']['clip_id'] != str(saved.clip.clip_id)
 
 
 def test_guards_real_robot_future_rerun_and_busy(scenario):

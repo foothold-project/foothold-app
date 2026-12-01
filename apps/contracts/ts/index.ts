@@ -3988,6 +3988,11 @@ export interface RecordMarkResult {
   clip: EventClip | null;
 }
 
+export interface RecordMarkSource {
+  event_id: string;
+  at: string;
+}
+
 export interface RecordModeChange {
   stages: RecordModeStage[];
   screen: "web_robot" | "app_robot" | null;
