@@ -714,7 +714,8 @@ class ScenarioRun:
             self._status('PERFORMING')
             if c['plan'].get('run_contract') == 'scenario/2':
                 self.performer = StepRunner(self.support, org=h.verifier.org, robot=h.robot,
-                    run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now)
+                    run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now,
+                    operator_request=self._operator_request if h.simulation is True else None)
                 self.execution = dict(data=data, arrived=self._record_key(arrived),
                                       cancel_started=h.now(), phase='GATING')
                 self._execution_tick()
@@ -733,6 +734,13 @@ class ScenarioRun:
     def execution_disconnected(self):
         if self.active and self.execution is not None and self.current['status'] != 'PAUSED':
             self._halt('PAUSED', 'LINK_LOST')
+
+    def _operator_request(self, step_idx, prompt):
+        c = self.current
+        request_id = str(uuid4())
+        report = self._event('RUN_CONFIRMATION_REQUESTED', dict(run_id=c['run_id'], request_id=request_id,
+            waypoint_idx=c['step'], step_idx=step_idx, prompt=prompt))
+        return request_id if report is not None else None
 
     def _execution_results(self):
         return dict(mode='EXECUTED', run_contract='scenario/2',

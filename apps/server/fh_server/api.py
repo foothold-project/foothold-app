@@ -1379,6 +1379,8 @@ def create_app(settings: Settings | None = None):
     mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access)
     trash.install(app, DB, Identity, fail, authorize, event)
     runs.install(app, DB, fail)
+    from . import run_confirmations
+    run_confirmations.install(app, DB, Identity, fail)
     precheck.install(app, DB, Identity, fail)
     from . import map_alignment
     map_alignment.install(app, DB, Identity, fail, authorize, find_robot, robot_event)

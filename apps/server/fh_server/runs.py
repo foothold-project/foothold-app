@@ -662,6 +662,11 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             run.ended_at = received
             run.wait_reason = None
     elif msg.t == 'event':
+        from . import run_confirmations
+        if msg.code == run_confirmations.REQUEST:
+            payload = C.RunConfirmationRequest.model_validate(msg.data)
+            if history or not run_confirmations.request_matches(db, run, payload):
+                raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == 'SIM_LOW_BATTERY_RETURN_READY':
             idx = msg.data.get('start_idx')
             step = db.get(RunStep, (run.id, idx)) if run is not None and type(idx) is int and 0 <= idx < 200 else None
@@ -727,6 +732,11 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
                     for result in body.results.steps:
+                        if ((run.simulation or result.confirmation_id is not None)
+                                and (result.action, result.status) == ('OPERATOR_CONFIRM', 'SUCCEEDED')
+                                and not run_confirmations.result_matches(
+                                    db, run, body.idx, result.step_idx, result.confirmation_id)):
+                            raise ReportRejected('RUN_REPORT_PLAN')
                         if result.photo is None:
                             continue
                         photo = db.scalar(select(Photo).where(Photo.org_id == org_id,
@@ -747,6 +757,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
         data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}
         ev = render(db, Event(org_id=org_id, robot_id=robot.id,
             run_id=run.id if run else None, at=received, robot_at=msg.robot_at,
+            user_id=run.started_by if msg.code == run_confirmations.REQUEST else None,
             code=msg.code, severity=msg.severity.upper(),
             category='SAFETY' if msg.code in DEMO_INCIDENT_CODES else 'RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
             data=public_data({**data, **{k: clean[k] for k in

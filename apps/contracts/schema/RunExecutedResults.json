@@ -70,6 +70,11 @@
           "title": "Action",
           "type": "string"
         },
+        "confirmation_id": {
+          "format": "uuid",
+          "title": "Confirmation Id",
+          "type": "string"
+        },
         "failure_code": {
           "anyOf": [
             {

@@ -143,6 +143,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     from foothold_agent.executor.nav2.simulation import SimulationBinding
     from foothold_agent.executor.run_outbox import RunOutbox
     from foothold_agent.executor.scenario import ScenarioSource
+    from foothold_agent.executor.confirmations import ConfirmationClient
     from foothold_agent.executor.photos import PhotoClient
     from foothold_agent.executor.steps import ExecutionSupport
     from foothold_agent.phone.hub import Hub
@@ -193,7 +194,9 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
               policy_name=cfg.get('policy', 'start-m15500'), policy_version='mujoco-local', simulation=True,
               scenario_source=source, run_journal=journal, simulation_binding=binding)
     if bridge is not None:
+        hub.runs.confirmation_client = ConfirmationClient(source.origin, settings.token)
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
+            operator_poll=hub.runs.confirmation_client.poll,
             uploader=PhotoClient(source.origin, settings.token),
             battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'))
     source.support = hub.runs.support
@@ -349,6 +352,7 @@ async def run(settings, command, cfg=None):
         if hub is not None:
             hub.close()  # local STOP before network task cancellation
             hub.runs.support.uploader.close()
+            hub.runs.confirmation_client.close()
         for task in tasks + ([media] if media else []):
             task.cancel()
         await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)

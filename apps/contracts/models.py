@@ -1738,6 +1738,12 @@ class AgentEvent(AgentInput):
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
+        if self.code == 'RUN_CONFIRMATION_REQUESTED':
+            if len(identity) != 3:
+                raise ValueError('confirmation requests require durable report identity')
+            RunConfirmationRequest.model_validate(self.data)
+        if self.code == 'RUN_CONFIRMATION_ANSWERED':
+            raise ValueError('confirmation answers are issued by the server')
         if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
                        'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped,
@@ -3602,6 +3608,25 @@ class RunPhotoReference(Contract):
     sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
+RUN_CONFIRMATION_TIMEOUT_S = 120
+
+
+class RunConfirmationRequest(Contract):
+    run_id: UUID
+    request_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    prompt: MapNameText = Field(min_length=1, max_length=500, pattern=r'\S')
+
+
+class RunConfirmationAnswer(Contract):
+    approved: StrictBool
+
+
+class RunConfirmationState(Contract):
+    approved: StrictBool | None
+
+
 class RunBatterySample(Contract):
     elapsed_s: float = Field(ge=0, le=3600, strict=True)
     soc: float = Field(ge=0, le=100, strict=True)
@@ -3617,6 +3642,7 @@ class RunStepResult(Contract):
                           'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED'] | None
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
+    confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
     sensor_log: list[RunBatterySample] = omitted(min_length=1, max_length=60,
                                                   exclude_if=lambda value: value is None)
 
@@ -3641,6 +3667,8 @@ class RunStepResult(Contract):
             raise ValueError('WAIT/OPERATOR_CONFIRM have no media source')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
+        if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
+            raise ValueError('confirmation receipt requires a successful operator step')
         if self.sensor_log is not None:
             if (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
                 raise ValueError('battery samples require a successful battery log')

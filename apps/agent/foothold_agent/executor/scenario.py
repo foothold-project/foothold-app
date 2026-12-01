@@ -52,7 +52,8 @@ def plan_from_data(data, request, support=None):
                           ('waypoint_ref', 'x', 'y', 'yaw', 'mission_id', 'mission_version', 'mission_name')})
             goals[-1]['idx'] = idx
             if executable:
-                steps, required = validate_steps(p, battery_log=support.battery_sample is not None)
+                steps, required = validate_steps(p, battery_log=support.battery_sample is not None,
+                                                 operator_confirm=support.operator_poll is not None)
                 support.require(required, revision)
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
@@ -74,7 +75,7 @@ def plan_from_data(data, request, support=None):
         raise ValueError('PLAN_UNAVAILABLE') from None
 
 
-def validate_steps(point, *, battery_log=False):
+def validate_steps(point, *, battery_log=False, operator_confirm=False):
     steps, required = deepcopy(point['mission_steps']), point['required_capabilities']
     if not isinstance(steps, list) or len(steps) > 100 or not isinstance(required, list):
         raise ValueError('EXECUTION_UNAVAILABLE')
@@ -101,6 +102,12 @@ def validate_steps(point, *, battery_log=False):
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(device=device, seconds=seconds)
             wanted.add('sensor_log.battery')
+        elif operator_confirm and step['action'] == 'OPERATOR_CONFIRM':
+            prompt = params.get('prompt', '계기판 이상 없음?')
+            if set(params) - {'prompt'} or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 500:
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(prompt=prompt)
+            wanted.add('operator_confirm')
         else:
             raise ValueError('EXECUTION_UNAVAILABLE')
     if sorted(wanted) != sorted(required) or len(set(required)) != len(required):
