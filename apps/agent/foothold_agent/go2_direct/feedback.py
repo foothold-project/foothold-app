@@ -359,7 +359,10 @@ class Feedback:
         with self._lock:
             self._sequence += 1
             sequence = self._sequence
-        confirmed = (ready and still and low['generation'] == generation and self.sink.confirm_stopped(
+        # 정지 확인 = 멈춘 자세 (서서 걷기 가능 · 엎드림) + 몸이 멈춤 + 같은 세대 (mai 12/01 19:18). ready (걸을 수 있음) 에
+        # 묶지 않는다: 엎드린 채 「조종 시작」 이 풀린다. 움직임은 policy_running=ready 가 그대로 0 으로 막는다.
+        settled = ready or posture['state'] == 'LYING'
+        confirmed = (settled and still and low['generation'] == generation and self.sink.confirm_stopped(
             generation=generation, sequence=sequence, received_at=low['received'], stationary=True))
         self._last_ready = ready
         angles = low['attitude']
