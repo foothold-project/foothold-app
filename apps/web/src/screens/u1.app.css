@@ -354,6 +354,14 @@
 .fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-wait]:only-child){top:12px;box-sizing:border-box;max-width:380px;flex-direction:row;align-items:center;height:40px;padding:0 16px 0 12px;justify-content:center;border-radius:999px;background:linear-gradient(180deg,rgba(214,47,51,.88),rgba(176,32,36,.80));border:1px solid rgba(255,255,255,.30);color:#fff;box-shadow:0 8px 22px rgba(0,0,0,.25)}
 .fh.phone:has(.fh-head[data-u1]) [data-stop-wait]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
 .fh.phone:has(.fh-head[data-u1]) [data-stop-wait] small{font-size:11.5px;font-weight:600;opacity:.8}
+/* 스캔 섬 한 줄(고르기 「로봇 연결 안 됨」 · 취소 뒤 「취소함」 · scanentry · phonescan): 서버 끊김 띠(.ban.amb · 아이콘 · 가운데 · 알약)와 같은 꼴(W155 · run9 「갈색 알약」).
+   경고 = .ban.amb 값 · 취소함(끝남) = 아래 띠 .ban.u1-info 값(밝은 판은 그 밝은 값) · 아이콘 = 섬 아이콘(ISLE_IC) 을 머리 종 아이콘과 같은 선 꼴로 */
+.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-scan-isle]:only-child){box-sizing:border-box;max-width:380px;flex-direction:row;align-items:center;height:40px;padding:0 16px 0 12px;justify-content:center;border-radius:999px;background:linear-gradient(180deg,rgba(217,162,31,.92),rgba(214,128,20,.86));border:1px solid rgba(255,255,255,.35);color:#1d1406;box-shadow:0 10px 26px rgba(214,128,20,.35),inset 0 1px 0 rgba(255,255,255,.45)}
+.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-scan-done]:only-child){background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);color:#fff;box-shadow:none}
+.fh.phone.light:has(.fh-head[data-u1]) .fh-band:has(>[data-scan-done]:only-child){background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.66));border-color:rgba(20,30,50,.12);color:#16191f;box-shadow:0 8px 24px rgba(20,30,50,.14)}
+.fh.phone:has(.fh-head[data-u1]) [data-scan-isle]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
+.fh.phone:has(.fh-head[data-u1]) [data-scan-isle] .iic{display:flex;flex:none}
+.fh.phone:has(.fh-head[data-u1]) [data-scan-isle] .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* 시안 u1_3 · u1_5: 정지 자리를 Damping · 다시 시작이 대신하는 동안 화면 정지 단추 숨김(Space 정지는 그대로) · u1_8 서버 끊김 = 흐린 회색(시안 .off) */
 .fh-head[data-u1] .fh-stop[data-swap]{visibility:hidden}
 .fh-head[data-u1] .fh-stop[data-dim]{opacity:.32;filter:grayscale(1)}

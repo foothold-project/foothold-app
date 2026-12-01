@@ -8,7 +8,7 @@ import { rt, useLive, useRt } from '../rt';
 import { makers } from './mapmake';
 import { floorsOf, purposeOf, useTree } from './mapbase';
 import { CLOSE_IC, PhoneScan, ScanFrame, SideBtn } from './phonescan';
-import { useToast } from '../proto/toasts';
+import { ISLE_IC, useToast } from '../proto/toasts';
 
 export const SCAN_NO = '스캔할 실기 로봇이 없습니다.';
 /** 고르기 칸 섬 한 줄 = PC u7/scan OFF_PICK 과 같은 글(그 파일을 여기서 부르면 모듈 고리가 생겨 글만 같게 · 시험 w146 이 둘을 대조) */
@@ -78,8 +78,10 @@ export function ScanPickDlg({ user, pool, pick, close, shut, hold }: { user: Use
   const at = rt.link().at, down = at === 'lost' || at === 'denied';
   const [why, setWhy] = useState<Robot | null>(null), noLive = pool.every((r) => scanOff(r));
   const isle = down || hold ? '' : (why && !lost(why)) || (noLive && !pool.some(lost)) ? PICK_OFF : '';
-  useToast('scan-isle', isle ? <span data-tone="warn" data-persist data-scan-isle>{isle}</span> : null);
-  return <div className="g dlg" role="group" aria-label="로봇 고르기" data-scan-pick>
+  // 섬 줄 = 서버 끊김 띠(.ban.amb)와 같은 꼴: 아이콘(섬 경고 세모 ISLE_IC) · 가운데 · 알약(u1.app.css · W155)
+  useToast('scan-isle', isle ? <span data-tone="warn" data-persist data-scan-isle>{ISLE_IC.warn}{isle}</span> : null);
+  // 칸 = PC 고르기 칸(u7/scan .g.dk.u7-scanpick)과 같은 유리: 어둠 판 = 어두운 유리 · 밝은 판 = .proto.light .g.dk 밝은 유리(W155 · run9 「어둠에서 밝은 회색 판」)
+  return <div className="g dk dlg" role="group" aria-label="로봇 고르기" data-scan-pick>
     <div className="h">로봇 고르기</div>
     <div className="u142-rows">{pool.map((r) => { const [own, link] = scanRobotTags(user, r), gone = scanOff(r);
       return <button key={r.id} type="button" className="dsec u142-row" aria-disabled={gone || undefined} data-scan-robot={r.id} data-scan-link={link}

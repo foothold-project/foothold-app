@@ -17,7 +17,7 @@ import './u142.app.css';
 import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
 import { useTheme } from '../theme';
-import { TOAST_MS, useToast } from '../proto/toasts';
+import { ISLE_IC, TOAST_MS, useToast } from '../proto/toasts';
 import type { Place } from './maps';
 import { CANCELED_TEXT, CANCEL_LABEL, CANCEL_YES, CUT, LIO_RESTART, actFail, liveSig, clock, failText, makers, meters, notStarted, notStartedLine, plainReason, points, useLioRestart } from './mapmake';
 import { rt, useRt } from '../rt';
@@ -130,7 +130,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   // 취소 성공 = 섬 「취소함」 을 PC 와 같은 시간(TOAST_MS)만큼(폰 띠는 저절로 사라지지 않아 여기서 거둠 · W150 run7 「폰은 취소 뒤 취소함 없음」)
   const [done, setDone] = useState(0);
   useEffect(() => { if (!done) return; const t = setTimeout(() => setDone(0), TOAST_MS); return () => clearTimeout(t); }, [done]);
-  useToast('scan-done', done && !down ? <span data-tone="ok" data-scan-isle data-scan-done>{CANCELED_TEXT}</span> : null);
+  useToast('scan-done', done && !down ? <span data-tone="ok" data-scan-isle data-scan-done>{ISLE_IC.done}{CANCELED_TEXT}</span> : null);
   const inflight = useRef(0);   // 답을 기다리는 동작 수(취소는 끝내기와 겹칠 수 있음)
   const act = async (op: 'start' | 'save' | 'cancel', at = floor) => {
     if (down || (busy && op !== 'cancel')) return;   // 서버 끊김 = 보내지 않음 · 취소는 끝내기 답을 기다리는 중에도 보낸다(W134)

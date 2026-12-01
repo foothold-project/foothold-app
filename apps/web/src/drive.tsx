@@ -620,7 +620,7 @@ function Screen(c: Ctx) {
           <span className="op" data-u1-op={remote ? 'pad' : 'person'}><Ic s={10}>{remote ? PAD : PERSON}</Ic></span></span>
         <span className="chipnum" translate="no">{r.name}</span>{r.sim && !r.demo && <span className="tag">시뮬</span>}
         {r.battery != null && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.max(0, Math.min(100, r.battery))}%` } as CSSProperties}><i /><span className="u1-batt">{pct(r.battery)}</span></span>}
-        {!(chipNow.text === '정지 잠금' && stopLatched(r, l)) && <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>}{/* 잠금 확인됨 = 섬 LATCH_LINE 한 곳(W133) · 왼쪽 위 빨간 「정지 잠금」 은 뺌 */}
+        {!(chipNow.text === '정지 잠금' && stopLatched(r, l)) && !(scanOn && chipNow.text === '상태 모름') && <span className={`u1-st ${chipNow.tone}`} data-keep={chipNow.keep ? '' : undefined} title={chipNow.text}>{chipNow.text}</span>}{/* 잠금 확인됨 = 섬 LATCH_LINE 한 곳(W133) · 왼쪽 위 빨간 「정지 잠금」 은 뺌 · 스캔 겹 · 고르기 칸 동안 「상태 모름」 글은 뺌(겹 한 줄 · 고르기 섬 한 줄이 같은 뜻 · 걸음 칩 「모름」 과 같은 규칙 W153 · W155) */}
         {(chip || mrun) && <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px', color: 'var(--mu)' }} aria-hidden="true" data-u1-chip-fold={chip ? 'up' : 'down'}><path d={chip ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} /></svg>}{/* 시안: 임무 화면(u1_1 · u1_11) 닫힌 칩은 아래 꺾쇠 · 펼치면 위(u1_10) · 조종 화면(u1_2) 은 없음 */}
       </button>
     </div>
