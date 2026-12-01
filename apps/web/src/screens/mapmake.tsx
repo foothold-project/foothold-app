@@ -99,6 +99,8 @@ export const POST_GAVE_UP = '지도 다듬기 진행 상황을 서버에서 받�
 export const postStop = (why: string) => `지도 다듬기 진행 상황을 받지 못해 확인을 멈췄습니다 · ${why}`;
 /** 후처리 실패 한 줄(mai 03:45): 서버 까닭을 사람 말로 · 받은 바이트가 0 보다 클 때만 「받은 범위는 남아 있습니다」. 개발자 글(bytes · 밑줄 이름)은 보이지 않음 */
 const POST_WHY: [RegExp, string][] = [[/(^|\D)0 bytes|원본 녹화 0|bytes=0/i, '원본 녹화가 시작되지 않아 지도를 다듬지 못했습니다']];
+/** DONE 인데 서버가 판으로 올리지 않기로 끝냄(서버 _publish_problem · error_code SLAM_POST_NOT_PUBLISHED_*) = 더 기다려도 판이 안 나옴 → 조회 멈추고 실패 글(W6 S1-13) */
+export const postUnpublished = (j: MappingPostJob | null | undefined) => !!j && j.state === 'DONE' && !j.map_version_id && !!j.error_code?.startsWith('SLAM_POST_NOT_PUBLISHED_');
 export const postFail = (j: MappingPostJob) => {
   const r = (j.reason ?? '').trim(), known = POST_WHY.find(([re]) => re.test(r))?.[1];
   const human = r && /[가-힣]/.test(r) && !/[_]|bytes|\(|\)/i.test(r) && !DEV_RE.test(r) ? r.slice(0, 200).replace(/[.。]\s*$/, '') : '';
@@ -287,7 +289,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
         // Point-LIO 길에서 null = 아직(로봇이 원본을 올리기 전 · app-lx 03:07) → 기다리며 다시 물음
         if (!j && glimRun) { setPostWait(true); t = setTimeout(go, 1000); return; }
         setPostWait(false); setPost(j);
-        if (j && (j.state === 'DONE' ? !j.map_version_id : j.state !== 'FAILED')) t = setTimeout(go, 1000);   // DONE 이어도 승인 판 등록 전(null)이면 계속 물음(W6 S1-13)
+        if (j && (j.state === 'DONE' ? !j.map_version_id && !postUnpublished(j) : j.state !== 'FAILED')) t = setTimeout(go, 1000);   // DONE 이어도 승인 판 등록 전(null)이면 계속 물음(W6 S1-13)
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;

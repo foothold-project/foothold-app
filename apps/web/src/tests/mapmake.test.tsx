@@ -11,7 +11,7 @@ import { Root } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_RESTART, LIO_WHY, failText, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postFail, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
 import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
 import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
@@ -437,6 +437,19 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect(dlg()).toBeNull();
     expect(box.textContent).toContain(POST_DONE);
     expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
+  });
+  it('DONE 인데 서버가 게시 안 함(error_code SLAM_POST_NOT_PUBLISHED_*) = 조회를 멈추고 기존 실패 글(postFail) · 판은 열지 않음 (W6 S1-13 남은 위험)', async () => {
+    const sid = S(4), reason = '스캔을 시작한 뒤 층 지도가 바뀌어 자동으로 올리지 않았습니다. 결과 파일은 남아 있습니다.';
+    const j = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: null, error_code: 'SLAM_POST_NOT_PUBLISHED_STALE', reason });
+    const gets = () => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${sid}/post`).length;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), { [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }) }));
+    await open(); await openMake(); await flush();
+    const n = gets();
+    await wait(2200); await flush();
+    expect(gets()).toBe(n);   // 더 묻지 않음
+    expect(dlg()).not.toBeNull();
+    expect(box.textContent).not.toContain(POST_DONE);
+    expect($('[data-post-fail]')!.textContent).toBe(postFail(j));
   });
   it('후처리 실패 = 까닭 · 로봇 지도는 남음 · 「다시 처리」 = POST post/retry → 다시 돎 · 403 은 쉬운 글', async () => {
     const sid = S(2);

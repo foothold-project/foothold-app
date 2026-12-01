@@ -19,7 +19,7 @@ import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
-import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
+import { GLIM_STAGE, MapBox, POST_STAGE, SPLAT_NONE, postFail, postUnpublished, postLine, postPct, splatNone, Sources, LIO_RESTART, LIO_WHY, RECEIVED_TEXT, SLOW_TEXT, STALE_TEXT, clock, failText, meters, points, useLioRestart, useMakeMap } from '../mapmake';
 import type { Place } from '../maps';
 import { SlamView, useSlamLive } from '../slammap';
 import '../../proto/ui.pv.css';
@@ -239,7 +239,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div style={{ marginLeft: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '10px' }}>
         <div className="btns" style={{ height: '46px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} data-scan-tolist onClick={toList}>지도 목록으로</div>
         <span className="mu2" style={{ fontSize: '12px' }}>끝나면 {mapName(at.building.name, lang)} · {mapName(at.floor.name, lang)} 실측 지도로 저장됩니다</span>
-        {j?.state === 'FAILED' && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', maxWidth: '420px', textAlign: 'right' }} data-post-fail>{postFail(j)}</span>}
+        {(j?.state === 'FAILED' || postUnpublished(j)) && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f', maxWidth: '420px', textAlign: 'right' }} data-post-fail>{postFail(j!)}</span>}
         {j?.state === 'FAILED' && <div className="btnp" style={{ height: '42px', padding: '0 18px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={busy || undefined} data-post-retry onClick={() => { if (!busy) m.retry(); }}>다시 처리</div>}
         {!!m.postMsg && <span role="alert" style={{ fontSize: '12.5px', color: '#ff4d4f' }} data-post-msg>{m.postMsg}</span>}
         <span className="mu2" style={{ fontSize: '12px' }}>{noteList}</span>
