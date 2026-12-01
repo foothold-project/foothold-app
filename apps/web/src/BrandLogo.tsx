@@ -7,8 +7,8 @@ import { useEffect } from 'react';
 const SRC = `${import.meta.env.BASE_URL}brand/assets/logo/v1/foothold-lockup-`;
 type Tone = 'dark' | 'light';
 
-/** 「빛 받은 면」 필터 둘(시안 gen.py bevel 값을 화면 px 로 줄임). k3 = 비친 빛의 세기: 어둠 .75 = 시안 그대로, 밝음 .45 = 시안(.75) 보다 어둡게(팀장 21:32) */
-export const LIT = { dark: { k3: 0.75, shadow: 0.55 }, light: { k3: 0.45, shadow: 0.22 } } as const;
+/** 「빛 받은 면」 필터. 밝은 판에서는 반사광(k3)을 낮춰 검은 FOOTHOLD 글씨를 조금 더 어둡게 보이게 한다. */
+export const LIT = { dark: { k3: 0.75, shadow: 0.55 }, light: { k3: 0.35, shadow: 0.22 } } as const;
 const filter = (id: string, { k3, shadow }: { k3: number; shadow: number }) => `<filter id="${id}" x="-10%" y="-30%" width="120%" height="170%" color-interpolation-filters="sRGB">`
   + '<feGaussianBlur in="SourceAlpha" stdDeviation=".6" result="b"/>'
   + '<feSpecularLighting in="b" surfaceScale="2.4" specularConstant=".9" specularExponent="22" lighting-color="#ffffff" result="s"><feDistantLight azimuth="235" elevation="38"/></feSpecularLighting>'
