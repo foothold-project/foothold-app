@@ -30,11 +30,14 @@ describe('폰 설정 현장 혼잡 시간(W4 ①)', () => {
     expect(p.querySelector('[data-dup]')!.textContent).toBe('4 시간');
     expect(p.textContent).not.toContain('아직 없');
   });
-  it('목록이 비면 「정한 혼잡 시간이 없습니다」, 옛 서버(칸 없음)만 「서버 값 없음」', async () => {
+  // W183: 빈 상태 글 금지 · 「서버에 값 없음」 글 금지. 목록이 비면 시간 추가 단추만, 옛 서버(칸 없음)는 까닭 한 줄
+  it('목록이 비면 빈 글 없이 시간 추가 단추만, 옛 서버(칸 없음)는 까닭 한 줄', async () => {
     const p = await open({ ...BASE, busy_hours: [], dup_inspect_min: 240 });
-    expect(p.querySelector('[data-busy-none]')!.textContent).toBe('정한 혼잡 시간이 없습니다');
+    expect(p.textContent).not.toContain('정한 혼잡 시간이 없습니다');
+    expect([...p.querySelectorAll('button')].some((b) => b.textContent === '시간 추가')).toBe(true);
     act(() => root?.unmount()); box.remove();
     const q = await open(BASE);
-    expect(q.textContent).toContain('서버에 값 없음');
+    expect(q.textContent).not.toContain('서버에 값 없음');
+    expect(q.textContent).toContain('혼잡 시간을 저장하는 서버 기능이 아직 없습니다.');
   });
 });

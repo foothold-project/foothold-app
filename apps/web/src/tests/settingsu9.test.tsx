@@ -136,7 +136,7 @@ describe('계정(u9_1)', () => {
     serve({ ...base(), 'GET /me': { status: 500, body: { error: { code: 'X', message: '서버 오류', detail: {} } } }, 'GET /events': list([]) }); await open();
     expect($('[data-u9-me]').textContent).toBe('');
     expect($('[data-u9-pw-at]').textContent).toBe('');
-    expect(pane('최근 활동').textContent).toContain('최근 활동이 없습니다.');
+    expect(pane('최근 활동').textContent).toBe('최근 활동');   // W183: 빈 상태 글 없음 · 칸 제목만
   });
   it('로그인 기기(총괄만) = 모든 사용자의 살아 있는 세션, 끊기 → DELETE 후 다시 받음. 운영자에게는 칸도 요청도 없음', async () => {
     serve({ ...base(), 'DELETE /users/u-a/sessions/s2': { status: 204 } }); await open();
@@ -209,11 +209,11 @@ describe('비밀번호 바꾸기 창(u9_2)', () => {
 });
 
 describe('사용자와 권한(u9_3)', () => {
-  it('표: 머리글자 · 이름 · 역할 · 아이디 · 담당 로봇 이름 · 마지막 접속(살아 있는 세션 중 가장 늦은 것), 세션 없으면 「서버에 값 없음」', async () => {
+  it('표: 머리글자 · 이름 · 역할 · 아이디 · 담당 로봇 이름 · 마지막 접속(살아 있는 세션 중 가장 늦은 것), 세션 없으면 빈 칸(W183)', async () => {
     serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN', ['k1']), U('u-e', 'op-e', '운영자 E', 'OPERATOR')]), 'GET /robots': list([{ id: 'k1', name: 'K-01' }]),
       'GET /users/u-lead/sessions': list([S('s1', 'web', new Date(Date.now() - 30000).toISOString())]), 'GET /users/u-e/sessions': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'users');
-    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', `E운영자 E운영자op-e없음${NO}`]);
+    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', 'E운영자 E운영자op-e없음']);
     expect(calls.find((c) => c.url.pathname.endsWith('/robots'))!.url.searchParams.get('scope')).toBe('all');
   });
   it('임시 비밀번호 다시 발급: 내 줄에는 단추 없음 · 남의 줄은 창을 연다(요청은 보내기 전까지 없음)', async () => {
@@ -234,7 +234,8 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
   const r = () => ({ 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /events': list([]) } as typeof routes);
   it('현장 연결: 네트워크 목록 없음 · 서버 주소 = 지금 연 주소 · 서버까지 = 직접 잰 ms · 현장 승인 값은 설정에서 지원하지 않음', async () => {
     serve(r()); await open(ADMIN, 'network');
-    expect(pane('현장 네트워크 목록').textContent).toContain(NO);
+    expect(pane('현장 네트워크 목록').textContent).not.toContain(NO);   // W183: 「서버에 값 없음」 없이 까닭 한 줄
+    expect(pane('현장 네트워크 목록').textContent).toContain('현장 네트워크를 저장하는 서버 기능이 아직 없습니다.');
     expect(pane('현장 네트워크 목록').querySelectorAll('.rw')).toHaveLength(0);
     expect(pane('서버').textContent).toContain(location.host);
     expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
@@ -253,11 +254,12 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(box.textContent).toContain('설정에서 변경할 수 없음');
     for (const s of sw) expect(s.getAttribute('aria-disabled')).toBe('true');
   });
-  it('혼잡 시간: 막대 없음, 중복 점검 기준 · 바꾼 기록 = 서버에 값 없음', async () => {
+  it('혼잡 시간: 막대 없음, 중복 점검 기준은 빈 칸 · 까닭 한 줄(W183 「서버에 값 없음」 없음)', async () => {
     serve(r()); await open(ADMIN, 'crowd');
     expect(box.querySelectorAll('.tl2 b')).toHaveLength(0);
-    expect($('[data-u9-dup]').textContent).toBe(NO);
-    expect(pane('혼잡 시간').textContent).toContain(NO);
+    expect($('[data-u9-dup]').textContent).toBe('');
+    expect(pane('혼잡 시간').textContent).not.toContain(NO);
+    expect(pane('혼잡 시간').textContent).toContain('혼잡 시간을 저장하는 서버 기능이 아직 없습니다.');
   });
   it('표시: 화면 밝기 세 칸 중 지금 값이 on, 누르면 바뀜 · 데모 스위치 잠김(운영자는 「총괄만 바꿀 수 있습니다」)', async () => {
     serve(r()); await open(OP, 'display');
@@ -420,10 +422,10 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     expect(patches()).toEqual([{ voice_reply_output: 'app' }]);
     expect(trigger.textContent).toBe('앱');
   });
-  it('옛 서버(네 칸 없음): 지어내지 않고 「서버에 값 없음」 그대로', async () => {
+  it('옛 서버(네 칸 없음): 지어내지 않고 빈 칸(W183 「서버에 값 없음」 글 금지)', async () => {
     serve(r({ battery_low_pct: 25 })); await open(ADMIN, 'crowd');
     expect(box.querySelectorAll('.tl2 b')).toHaveLength(0);
-    expect($('[data-u9-dup]').textContent).toBe(NO);
+    expect($('[data-u9-dup]').textContent).toBe('');
   });
 });
 
@@ -458,7 +460,7 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
   });
   it('유선은 이름 칸 없이 ssid · apn 둘 다 null', async () => {
     serve(r([])); await open(ADMIN, 'network');
-    expect(P().textContent).toContain('저장된 현장 네트워크가 없습니다.');
+    expect(P().querySelector('[data-why]')).toBeNull();   // W183: 빈 목록 글 없음 · 추가 단추만
     await click($('[data-u9-net-add]'));
     const f = $('[data-u9-net-form]');
     await click(f.querySelector('[aria-label="종류"]')!);

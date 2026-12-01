@@ -51,8 +51,8 @@ export function VoiceGuide() {
           <PhrasePair ko={reply.ko} en={reply.en} />
         </li>)}
       </ul>
-      <p className="voice-draft">{en ? 'Distances, angles, timing and bilingual recognition are pending field verification.'
-        : '거리, 각도, 대기 시간과 두 언어의 인식은 현장 검증이 필요합니다.'}</p>
+      <p className="voice-draft">{en ? 'Distances, angles, timing and recognition in both languages are not yet tested on site.'
+        : '거리 · 각도 · 대기 시간과 두 언어 인식은 현장에서 아직 시험하지 않았습니다.'}</p>
     </section>
     </div>
   </div>;

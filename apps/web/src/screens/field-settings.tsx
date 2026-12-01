@@ -60,7 +60,7 @@ export const Pager = ({ n, per, at, go }: { n: number; per: number; at: number; 
     <button type="button" className="btns sb" aria-label="다음 쪽" disabled={at >= pages - 1} onClick={() => go(at + 1)}>›</button>
   </span>;
 };
-/** 칸 안 한 줄 안내(빈 목록 · 서버 값 없음 까닭 · 오류) */
+/** 칸 안 한 줄 안내(서버 기능 없음 까닭 · 오류). 빈 목록 글은 쓰지 않는다(W183) */
 export const Why = ({ children, alert }: { children: ReactNode; alert?: boolean }) => <p className="mu2 u9-why" role={alert ? 'alert' : undefined} data-why>{children}</p>;
 
 
@@ -127,7 +127,7 @@ export function Network({ admin, cancel, mobile = false }: { admin: boolean; can
       <input className="inp" style={{height:"40px",width:"240px"}} autoComplete="off" maxLength={64} aria-label="메모" placeholder="메모(64 자까지)" {...ed('note')} />
       <button type="submit" className="btnp sb" disabled={org.busy}>저장</button><button type="button" className="btns sb" onClick={() => { setForm(null); setFormWhy(''); }}>취소</button>
       {formWhy && <span role="alert" style={{color:"#ff4d4f"}}>{formWhy}</span>}</form>}
-    {(!nets || !nets.length || why || org.err) && <Why alert={!!(why || org.err)}>{why || org.err || (nets ? '저장된 현장 네트워크가 없습니다.' : org.v || org.err ? `저장된 현장 네트워크: ${NO}. 현장 네트워크를 저장하는 서버 기능이 아직 없습니다.` : '')}</Why>}
+    {(!nets || why || org.err) && <Why alert={!!(why || org.err)}>{why || org.err || (nets ? '' : org.v || org.err ? '현장 네트워크를 저장하는 서버 기능이 아직 없습니다.' : '')}</Why>}
     {nets && !admin && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}}>{ONLY_ADMIN}</p>}
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>로봇 한 대의 연결 상태와 바꾸기는 로봇 탭에서 봅니다.</p></div>
   <div className="pane" style={{left:"1292px",top:"160px",width:"604px",height:"600px"}} aria-label="서버">
@@ -147,7 +147,7 @@ export function Network({ admin, cancel, mobile = false }: { admin: boolean; can
 }
 
 /** 현장 혼잡 시간(u9_8). 혼잡 시간 = 조직 설정 busy_hours(요일 막대 · 06:00 ~ 22:00 · 시간당 87.5 px), 중복 점검 기준 = dup_inspect_min(분 · 30 분씩).
- *  총괄만 고침(PATCH 기존 길 · busy_hours 는 목록 전체). 옛 서버라 값이 없으면 지어내지 않고 「서버에 값 없음」. 바꾼 기록은 서버 값이 없다 */
+ *  총괄만 고침(PATCH 기존 길 · busy_hours 는 목록 전체). 옛 서버라 값이 없으면 지어내지 않고 비움 · 까닭 한 줄(W183). 바꾼 기록은 서버 값이 없다 */
 const DAYS: [BusyHour['day'], string][] = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금'], ['sat', '토'], ['sun', '일']];
 const PX_H = 87.5, H0 = 6, H1 = 22;
 const hours = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h + m / 60; };
@@ -213,7 +213,6 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
           disabled={org.busy} onClick={() => edit(entry)}>고치기</button>}
       </li>)}
     </ul>}
-    {mobile && list?.length === 0 && <p className="mu2" data-busy-none>정한 혼잡 시간이 없습니다</p>}
     {add && <form className="row" style={{gap:"10px",marginTop:"6px",fontSize:"13.5px",fontWeight:600}} onSubmit={submit} data-u9-crowd-add aria-label={editing ? '혼잡 시간 고치기' : '혼잡 시간 추가'}>
       <Pick style={{ width: 86 }} label="요일" value={add.day} items={DAYS.map(([value, label]) => ({ value, label }))}
         onChange={(value) => ed('day').onChange({ target: { value } })} />
@@ -225,12 +224,12 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
       <button type="submit" className="btnp sb" disabled={org.busy}>{editing ? '저장' : '넣기'}</button><button type="button" className="btns sb" onClick={() => { setAdd(null); setEditing(null); setAddWhy(''); }}>취소</button>
       {editing && <button type="button" className="btns sb" disabled={org.busy} aria-label={`${editing.label} 지우기`} onClick={() => void remove(editing)}>지우기</button>}
       {addWhy && <span role="alert" style={{color:"#ff4d4f"}}>{addWhy}</span>}</form>}
-    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}} role={why || org.err ? 'alert' : undefined} data-why>{why || org.err || (list ? '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.' : org.v ? `혼잡 시간: ${NO}. 사람이 많은 시간을 저장하는 서버 기능이 아직 없어 막대를 그리지 않습니다.` : '')}</p></div>
+    <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}} role={why || org.err ? 'alert' : undefined} data-why>{why || org.err || (list ? '이 시간에는 임무를 만들 때 그 구역을 피하도록 알려 줍니다.' : org.v ? '혼잡 시간을 저장하는 서버 기능이 아직 없습니다.' : '')}</p></div>
   <div className="pane" style={{left:"368px",top:"804px",width:"880px",height:grow(252)}}>
     <div className="ph"><span className="ttl">중복 점검 기준</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"24px"}}>
       <div className="step" aria-disabled={!admin || dup == null || undefined}>{dup == null ? <span>−</span> : <button type="button" aria-label="30 분 줄이기" disabled={!admin || dup <= 30 || org.busy} onClick={() => step(-30)} data-u9-dup-down>−</button>}
-        <b style={{fontSize:"15px"}} data-u9-dup data-dup>{dup != null ? durText(dup) : org.v || org.err ? NO : ''}</b>
+        <b style={{fontSize:"15px"}} data-u9-dup data-dup>{dup != null ? durText(dup) : ''}</b>
         {dup == null ? <span>+</span> : <button type="button" aria-label="30 분 늘리기" disabled={!admin || dup >= 1440 || org.busy} onClick={() => step(30)} data-u9-dup-up>+</button>}</div>
       <div style={{fontSize:"14.5px",fontWeight:700}}>기준 시간은 저장됩니다. 중복 점검 알림에는 아직 적용되지 않습니다.
         <div className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"6px"}} data-why>{dup != null ? (admin ? '30 분 ~ 24 시간 · 30 분씩 바꿉니다. 기본 4 시간.' : ONLY_ADMIN) : '기준 시간을 저장하는 서버 기능이 아직 없습니다(시안 기본 4 시간).'}</div></div></div></div>
@@ -239,7 +238,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
     {!admin ? <Why>{ONLY_ADMIN}</Why> : audit.err ? <Why alert>{audit.err}</Why> : changes?.length
       ? changes.map((entry) => <div key={entry.id} className="rw" data-crowd-audit>
         <span>{'busy_hours' in entry.data ? '혼잡 시간' : '중복 점검 기준'}</span><time dateTime={entry.at}>{when(entry.at, true)}</time>
-      </div>) : audit.v ? <Why>최근 변경 기록이 없습니다.</Why> : null}</div>
+      </div>) : null}</div>
   </div>;
 }
 

@@ -100,8 +100,8 @@ const openName = async () => { await go('account'); if (!$('[aria-label="이름 
 const openPw = async () => { await go('account'); if (!$('[aria-label="비밀번호 바꾸기"]')) await click($('#go-pw')); return dlg('비밀번호 바꾸기'); };
 
 describe('총괄 — 계정 관리', () => {
-  // 시안 u9 «사용자와 권한» 표: 이름 · 역할 · 아이디 · 담당 로봇 · 마지막 접속(세션이 없으면 서버 값 없음)
-  const NO = '서버에 값 없음';
+  // 시안 u9 «사용자와 권한» 표: 이름 · 역할 · 아이디 · 담당 로봇 · 마지막 접속(세션이 없으면 빈 칸 · W183 「서버에 값 없음」 글 금지)
+  const NO = '';
   it('목록: 이름·아이디·역할·잠김·담당 로봇 수, 나 표시', async () => {
     serve(signedIn(KIM));
     await open();
@@ -221,7 +221,7 @@ describe('총괄 — 계정 관리', () => {
     expect(sent('PATCH', '/users/o1').map((c) => c.body)).toEqual([{ locked: true }]);
     expect(card('계정 상세').textContent).toContain('잠갔습니다.');
     expect(card('계정 상세').textContent).toContain('잠김');   // 시안 사용자 표에는 잠김 칸이 없어 창 안 표시로 본다
-    expect(devs().textContent).toContain('로그인한 기기가 없습니다.');
+    expect(devs().textContent).not.toContain('로그인한 기기가 없습니다.');   // W183: 빈 상태 글 금지 · 머리 줄 (0) 이 말함
     await click(btn('잠금 풀기'));
     expect(sent('PATCH', '/users/o1').map((c) => c.body)).toEqual([{ locked: true }, { locked: false }]);
   });
@@ -382,7 +382,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect(legacy().querySelector('section[aria-label="로봇"]')).not.toBeNull();
     expect(await names('safety')).toEqual(['real_max_vx', 'real_max_vx_back', 'real_max_vy', 'real_max_wz', 'real_no_fast_server_drive']);
     expect(legacy().querySelector('[aria-label="고정 안전값"]')).not.toBeNull();
-    expect(legacy().textContent).toContain('켜면 서버 경유 1.5 m/s 이동은 STOP');
+    expect(legacy().textContent).toContain('켜면 PC 조종 1.5 m/s 이동은 STOP');   // W183: 「서버 경유」 → 「PC 조종」(서버 경유 조종 = PC 실기 조종 · contracts/server_drive.py 폰 정책 아님)
     // reviewer 21:29: 2 초 가속은 세 축 모두 · 멈춤 0.3 초(S4) · W125: 문단 대신 고정 안전값 칸의 줄
     const fixed = legacy().querySelector('[data-u9-real-table]')!.textContent!;
     for (const t of ['앞뒤1.5 m/s', '옆걸음1.0 m/s', '돌기2.5 라디안/초', '최고 속도까지2 초', '떼면 멈춤0.3 초 안']) expect(fixed).toContain(t);
@@ -443,7 +443,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     await open();
     await go('safety');
     const cap = card('속도 제한');
-    expect(cap.textContent).toContain('실기 미검증');
+    expect(cap.textContent).toContain('실기 시험 전');   // W183: 「미검증」 개발자 말 → 같은 뜻 운영자 말
     expect(cap.textContent).toContain('로봇 상한 안에서만');   // W179: 「축」 대신 「방향」 · 짧은 말 순서
     expect($<HTMLInputElement>('input[name="real_max_wz"]', cap)!.value).toBe('2.5');
     for (const [name, value, max] of [['real_max_vx', '0', '1.5'], ['real_max_vx_back', '.5', '1.5'], ['real_max_vy', '.2', '1'], ['real_max_wz', '.3', '2.5']]) {
