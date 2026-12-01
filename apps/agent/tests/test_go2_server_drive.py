@@ -142,7 +142,8 @@ def test_socket_stop_and_lease_loss_lock_before_next_input(reason):
     else:
         frame('lease', lease_id=None, holder_type=None)
     # 소켓 끊김의 sink 하강은 잠그지 않고 0 으로 선다 (mai 12/01 03:51 C). 다음 움직임은 손 뗌 뒤
-    assert (sink.latched or reason == 'disconnect') and sink.pending == (0,0,0)
+    # LINK-CHAIN L3: 소켓 닫힘 (retry) 도 같은 조종권자면 잠그지 않는다
+    assert (sink.latched or reason in ('disconnect', 'transport_closed')) and sink.pending == (0,0,0)
     assert sink.check_watchdog()
     # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 서버 STOP · lease 하강은 지금처럼 StopMove
     link = reason in ('disconnect', 'transport_closed')
@@ -286,10 +287,11 @@ def test_real_loopback_ws_fake_sdk_disconnect_stops_and_locks(monkeypatch, fallb
             assert ('Move',(1.5,0,.5)) in normal.calls
             stop_counts = len(normal.calls), len(emergency.calls)
             await ws.close()
+            # LINK-CHAIN L3 · L4: 같은 조종권자의 소켓 닫힘은 잠그지 않고 0 으로 선다 (출력 0 · 다음 움직임은 손 뗌 뒤)
             async with asyncio.timeout(.25):
-                while not captured['client'].sink.sink.latched:
+                while captured['client'].sink.sink.pending != (0,0,0):
                     await asyncio.sleep(.001)
-            assert captured['client'].session.core.latch
+            assert not captured['client'].session.core.latch and not captured['client'].sink.sink.latched
             captured['latched_counts'] = len(normal.calls), len(emergency.calls)
             async with asyncio.timeout(.25):
                 # Both independent lanes must stop before shutting workers down.

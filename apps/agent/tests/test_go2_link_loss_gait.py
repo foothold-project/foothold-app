@@ -86,7 +86,7 @@ def test_link_lost_while_walking_classic_stands_with_move_zero_only(monkeypatch)
     rig.link_lost()   # 서버 프레임 없이 3.5 s: 입력 끊김 → link_lost → 승인 철회 · 출력 닫힘
     stands_with_zero_only(rig)
     # 같은 조종권자가 다시 붙으면 「조종 시작」 (잠금 풀기) 없이 이어 간다
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(10)
     assert rig.resumed()
@@ -98,7 +98,7 @@ def test_transport_closed_while_walking_classic_stands_with_move_zero_only(monke
     rig.client._emit(rig.session.transport_closed(1006, retry=True))
     rig.run(3)
     rig.gate.allowed()
-    assert rig.gate.active is None
+    assert rig.gate.active is not None and rig.gate.active.sink is sink   # LINK-CHAIN L2: 같은 조종권자는 승인 · 출력 유지
     stands_with_zero_only(rig)
 
 
@@ -191,7 +191,7 @@ def test_same_holder_walk_link_lost_reconnect_neutral_then_moves_without_latch_r
     rig, sink = walking(monkeypatch)
     seen = watch_reported_latch(rig)
     rig.link_lost()
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(10)
     assert drive_bar(rig) == ('Move', ZERO)   # 손 뗌 전 막대는 움직이지 않는다
@@ -205,10 +205,11 @@ def test_other_holder_reconnect_still_reports_latch(monkeypatch):
     rig, sink = walking(monkeypatch)
     seen = watch_reported_latch(rig)
     rig.link_lost()
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up(lease='other-lease')
     rig.run(10)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    # LINK-CHAIN L2: 다른 lease (다른 사람 · 기기) 는 남겨 둔 승인을 거둔다 (다시 승인 필요)
+    assert (rig.gate.active is None or rig.gate.active.sink.latched) and rig.session.core.latch
     assert True in seen
 
 
@@ -218,7 +219,9 @@ def test_link_lock_lines_carry_internal_auto_resume_marker(monkeypatch, caplog):
     rig.link_lost()
     lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith('GO2_LOCK')]
     link = [x for x in lines if ' cause=link_lost ' in x or ' cause=connection_changed ' in x]
-    assert link and all(' internal=1 auto_resume=same_holder' in x for x in link), lines
+    # LINK-CHAIN L2 · L4: 같은 조종권자 링크 끊김은 잠그지 않으므로 GO2_LOCK 링크 줄 자체가 없다
+    # (표지는 다른 길에서 링크 원인으로 잠글 때 그대로 붙는다 · safety/lock_log.py)
+    assert not link, lines
     other = [x for x in lines if x not in link and ' cause=transport_closed ' not in x]
     assert all('internal=1' not in x for x in other), other
 
@@ -331,7 +334,7 @@ def test_link_lost_robot_keeps_moving_after_reconnect_stays_latched(monkeypatch)
     assert stop_moves(rig) and sink.latched
     robot_moves(rig, False)
     rig.link_lost()
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(10)
     assert rig.gate.active.sink.latched and rig.session.core.latch and rig.session.operator_stop

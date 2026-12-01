@@ -433,7 +433,13 @@ class Session:
     def connect(self):
         """Stop locally before the adapter sends hello, on *every* connection."""
         self._advance()
-        self.core.stop("connection/reconnection")
+        if self.link_hold():
+            # LINK-CHAIN L4 (mai 12/01): 같은 조종권자 재연결 후보면 매 연결 잠금 대신 입력 버림 (손 뗌) 만.
+            # 다른 조종권 · 사람 STOP 은 lease · 잠금 관문이 지금처럼 잠근다. 옛 세대 풀기는 stop_gen 비교로 막힌다.
+            self.core._void()
+            self.core.out = Z
+        else:
+            self.core.stop("connection/reconnection")
         if self.run is not None and self.run["status"] not in TERMINAL:
             self._pause("RECONNECTED", preserve_reason=True)
         self.lease_confirmed = False  # hello carries a copy, never authority
@@ -450,7 +456,7 @@ class Session:
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
                  "run": deepcopy(self.run)}
-        effects = self._finish((MotionCommand("stop"),), state=True)
+        effects = self._finish(() if not self.core.latch else (MotionCommand("stop"),), state=True)
         return Effects(effects.motion, (hello,) + effects.messages)
 
     def protocol_mismatch(self):
@@ -500,6 +506,12 @@ class Session:
             self._reconnect_resume = (self.lease_id, self.last_server, self._connections, self.holder_type)
             self.core.reconnect_watch = True
 
+    def link_hold(self):
+        """같은 조종권자 (같은 lease = 같은 사용자 · 같은 기기) 의 재연결을 기다리는 중: 링크 사유로는 승인 · 출력을
+        남기고 잠그지 않는다 (LINK-CHAIN L2 · L4). 사람 STOP · 다른 잠금 · 다른 조종권이 끼면 거짓."""
+        return (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                and not self.operator_stop and not self.core.latch)
+
     def _reported_latch(self):
         """서버 · 화면에 알리는 잠금 (mai · app-design 12/01 01:35). 같은 조종권자 재연결을 기다리는 동안의 연결 쪽
         잠금 (RECONNECT_LOCK_CAUSES 만) 은 사람 STOP 도 조종권 빼앗김도 아니므로 잠금으로 알리지 않는다. 로봇은
@@ -525,6 +537,9 @@ class Session:
         other_holder = lease is not None and self.lease_confirmed and (self.lease_id != lease or self.holder_type != holder)
         if self.core.reconnect_watch is not True or self.operator_stop or other_holder:
             self._forget_reconnect()
+            if other_holder and not self.core.latch:
+                # LINK-CHAIN L4: 매 연결 잠금이 없어졌으므로 다른 조종권 (다른 사람 · 기기) 은 여기서 지금처럼 잠근다
+                self.core.stop("connection/reconnection")
             return None
         if reconnected and self.lease_confirmed and not self.core.latch:
             self._forget_reconnect()   # 이어 감 (내부 풀기가 끝남)
@@ -637,7 +652,9 @@ class Session:
             self._event("LEASE_INVALID")
         if invalid or lease is None:
             lease, holder, run_id = None, None, None
-        if lease is None and not invalid and self._reconnect_resume is not None and server_cause(frame) in RESUME_ANY_CAUSES:
+        resume_any = (lease is None and not invalid and self._reconnect_resume is not None
+                      and server_cause(frame) in RESUME_ANY_CAUSES)
+        if resume_any:
             # reviewer 12/01 02:33 C1: 같은 조종권 재연결을 기다리는 중 빼앗김이 아닌 lease null (연결 쪽 · 넘김 · 늦음 ·
             # 화면 닫힘) 은 0 · 서기로 바뀐다. 안쪽 잠금은 다음 lease (같든 다르든) 에서 같은 내부 풀기 관문으로 풀리고,
             # 그동안 잠금으로 알리지 않는다. 빼앗김 · 사람 STOP · 이름 없는 null 은 core.drop 의 잠금이 후보를 지운다.
@@ -648,7 +665,9 @@ class Session:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES:
+            # LINK-CHAIN L4: 재연결 대기 중 빼앗김 아닌 null 은 잠그지 않고 놓기만 (Core 매 연결 잠금이 없어진 자리)
+            if self.core.controller is not None and not invalid and (
+                    resume_any or server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES):
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:
@@ -716,7 +735,11 @@ class Session:
         # A normal handover STOP (lease null came first) only stands the robot: zero, no latch.
         # 서버 스스로의 권한 확인 늦음 (STALE_CAUSES) 도 0 · 서기만, 잠그지 않는다 (mai 12/01 01:10).
         # 화면 로그인 만료 · 과부하 닫기 (SCREEN_END_CAUSES) 도 같다, 실기 포함 (mai 12/01 02:20).
-        hold = urgent_stop and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES
+        hold = urgent_stop and (server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES
+                                # LINK-CHAIN L4: 같은 조종권자 재연결 대기 중 연결 쪽 원인 STOP (옛 서버의 agent_connected
+                                # 등) 은 잠그지 않고 서기만. 빼앗김 · 사람 STOP 은 이 집합에 없어 지금처럼 잠근다.
+                                or (self._reconnect_resume is not None and self.core.reconnect_watch is True
+                                    and server_cause(frame) in RESUME_ANY_CAUSES))
         if hold:
             self.core._void()
         elif urgent_stop:

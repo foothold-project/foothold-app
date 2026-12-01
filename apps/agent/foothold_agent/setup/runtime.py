@@ -290,8 +290,18 @@ class GatedSession(DriveSession):
 
     def disconnect(self):
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
-        self.gate.revoke_with_cause("connection_changed")
+        if not self.link_hold():   # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남긴다
+            self.gate.revoke_with_cause("connection_changed")
         return super().disconnect()
+
+    def _lease(self, frame):
+        kept = self._reconnect_resume if self.gate.active is not None else None
+        super()._lease(frame)
+        # LINK-CHAIN L2: 끊김 동안 남긴 승인은 같은 사람 · 같은 기기 (같은 lease) 만. 다른 lease 는 지금처럼 다시 승인.
+        if (kept is not None and kept[0] is not None and self.lease_confirmed
+                and (self.lease_id, self.holder_type) != (kept[0], kept[3])):
+            self._forget_reconnect()   # 다른 사람의 조종권: 이어 가기 아님 (잠금으로 알림)
+            self.gate.revoke_with_cause("connection_changed")
 
     def unlock_verified(self, frame):
         if self.gate.allowed():
@@ -314,7 +324,8 @@ class GatedSession(DriveSession):
     def transport_closed(self, close_code, *, retry):
         if retry:
             self.note_link_loss()
-        self.gate.revoke_with_cause("transport_closed")
+        if not (retry and self.link_hold()):   # LINK-CHAIN L2
+            self.gate.revoke_with_cause("transport_closed")
         return super().transport_closed(close_code, retry=retry)
 
     def shutdown(self):
@@ -357,6 +368,11 @@ class Gate:
         self.identity_epoch = 0 if getattr(inputs, 'mac_identity', None) is None else inputs.mac_identity.failure_epoch
 
     def approve(self, expiry):
+        if (expiry is None and self.active is not None and self.session is not None
+                and self.session.link_hold() and not self.session.lease_confirmed):
+            # LINK-CHAIN L2: 같은 조종권자 재연결 직후 서버의 매 연결 승인 비움. 남겨 둔 출력은 링크 끊김처럼 Move(0)
+            # 로 닫되 잠그지 않는다 (승인 비움 뒤 서버가 다시 준 승인으로 새 출력 · 같은 lease 로 이어 감).
+            self._link_close()
         if expiry is None and self.active is None:
             # mai 12/01 01:36: 출력이 없을 때의 승인 비움 (서버가 새 연결마다 승인을 비움) 은 거둘 것이 없다.
             # 기다리던 승인만 버리고 잠금은 더하지 않는다 (같은 조종권자 재연결을 끝내지 않음). 출력이 있을 때
@@ -402,6 +418,29 @@ class Gate:
         self.last_expiry = expiry
         self.deadline = self.now()+max(0., expiry-self.wall())
         self.pending = approval
+
+    def _link_close(self):
+        active, self.active = self.active, None
+        self.pending = None
+        self.epoch += 1
+        self.link_revoked = True
+        self.session.movement_gate = None
+        self.session.posture_sink = None
+        try:
+            for boundary in (active.sink.client, active.sink.emergency_client):
+                if isinstance(boundary, SportBoundary):
+                    boundary.revoke()
+            link_stop = getattr(active.sink, 'link_stop', None)
+            if link_stop is not None:
+                link_stop(True)
+            try:
+                active.sink.apply(MotionCommand('stop'), source='server')
+            finally:
+                active.sink.close()
+        finally:
+            if self.inputs.feedback is not None:
+                self.inputs.feedback.sink = None
+                self.lock_evidence['server_source'] = False
 
     def revoke_with_cause(self, cause):
         # Keep the existing no-argument cleanup hook (including failure hooks).
@@ -464,8 +503,10 @@ class Gate:
                     and self._check(self.wall() < self.last_expiry, 'approval_expired')
                     and self._check(self.inputs.identity() == self.serial, 'identity_changed')
                     and self._check(not self.inputs.feedback.fault, 'feedback_identity_conflict')
-                    and self._check(self.session.connected, 'connection_changed')
-                    and self._check(not self.session.link_lost, 'link_lost')
+                    # LINK-CHAIN L2: 같은 조종권자 재연결 대기 (link_hold) 동안은 끊김 · 침묵으로 거두지 않는다
+                    and (self.session.link_hold()
+                         or (self._check(self.session.connected, 'connection_changed')
+                             and self._check(not self.session.link_lost, 'link_lost')))
                     and self._check(not self.session.reconnect_required, 'connection_changed'))
         except (ValueError, PermissionError) as error:
             self.lock_evidence['identity_branch'] = getattr(error, 'lock_branch', 'unavailable')

@@ -114,15 +114,19 @@ def test_release_stops_once_per_existing_lane_then_confirmation_is_sticky(releas
     for seq in range(101, 145):
         now.value += .05
         # Exercise #479 motion/noise/staleness and fresh Core STOP generations.
-        if seq % 3:
+        if seq % 3 and release == 'lease':
             sample(session.feedback, client, seq, dq=.155, velocity=(.4, 0., 0.))
+        elif seq % 3:   # LINK-CHAIN L3: 링크 갈래는 Move(0) 을 먹고 선 로봇 (계속 움직이는 갈래는 test_go2_link_loss_gait)
+            sample(session.feedback, client, seq)
         client._emit(session.tick())
         sink.apply(MotionCommand('stop', stop_generation=seq), source='server', operator_stop=False)
         sink.drain()
         sink.check_watchdog()
-    if release == 'disconnect':
+    if release in ('disconnect', 'transport_closed'):   # LINK-CHAIN L3: 소켓 닫힘도 같은 조종권자면 안 잠근 서기
         # 안 잠근 서기 (mai 12/01 03:51 C): 정지 실측 확인은 잠금 길만이라, 비상 길 Move(0) 는 조용히 창 (1 s) 안에서만 되풀이
-        assert normal.calls == expected and set(emergency.calls) == set(expected)
+        # LINK-CHAIN L3 · L4: Core 가 잠기지 않으므로 이 시험이 직접 넣는 새 세대 정지마다 정상 길도 Move(0) 로 선다.
+        assert set(normal.calls) == set(expected)
+        assert set(emergency.calls) == set(expected)
         assert len(emergency.calls) <= QUIET_STOP_MAX_S / STOP_RETRY_S + 1
     else:
         assert normal.calls == emergency.calls == expected
