@@ -301,3 +301,16 @@ def test_returned_after_reused_claim_keeps_server_reason(client):
     assert claim('2234-5678').status_code == 200 and claim('3234-5678').status_code == 404
     assert wifi(client, made['code'], 'RETURNED', 'QR_EXPIRED').status_code == 204
     assert seen(client, own, made['offer_id']) == ('RETURNED', 'QR_REUSED')
+
+
+# Review N11: a robot archived after the offer was made cannot report with its old token.
+def test_wifi_only_report_from_archived_robot_refused(client, seeded):
+    own = app_token(client)
+    token = own_token(client, seeded)
+    made = wifi_only_offer(client, own, seeded['robots']['mine']).json()
+    with DBSession(client.app.state.engine) as db:
+        db.execute(text('UPDATE robots SET archived_at = now() WHERE id = :i'), {'i': seeded['robots']['mine']})
+        db.commit()
+    assert robot_wifi(client, made['code'], 'JOINED', token=token).status_code == 403
+    got = client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()
+    assert (got['state'], got['wifi_stage']) == ('WAITING', None)
