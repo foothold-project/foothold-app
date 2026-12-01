@@ -208,7 +208,8 @@ export function useEvents(f: Filter, cancel: AbortSignal | undefined, limit: num
 }
 
 /** 기록 탭에 필요한 것만 · 로봇이 0대여도 계정·내 행동 기록과 알림 링크는 연다(LG-01·05) */
-export type HistoryCtx = Pick<Ctx, 'user' | 'robots' | 'go' | 'phone' | 'cancel' | 'focus'> & { robot?: Robot; pick?: Ctx['pick']; historyOnly?: ReadonlySet<string> };
+/** down = 서버 끊김 띠가 떠 있음(폰 기록 화면 · W162 · 폰 조종 화면 종 W161 과 같은 조건). PC 기록은 쓰지 않음 */
+export type HistoryCtx = Pick<Ctx, 'user' | 'robots' | 'go' | 'phone' | 'cancel' | 'focus'> & { robot?: Robot; pick?: Ctx['pick']; historyOnly?: ReadonlySet<string>; down?: boolean };
 /** 기록 탭(03 §5.5). PC = 시안 u8(historyu8.tsx), 폰 = 시안 u3_3 알림 목록(phonehistory.tsx · 머리줄에서 고른 로봇의 기록, 담당 로봇 0대면 서버가 주는 내 기록) */
 export function History(c: HistoryCtx) {
   const [archive, setArchive] = useState<{ user: string; robots: Robot[] }>();
