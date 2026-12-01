@@ -19,6 +19,9 @@ MAX_VALUE_LENGTH = 128
 UNKNOWN = '확인되지 않음'
 
 TEMPLATES = {
+    # 저전력 인계 감사 사건 (sim_low_battery.finish · SIM-PAIR-SETUP-1201 KeyError).
+    'SIM_LOW_BATTERY_HANDOVER_STARTED': '예비 로봇이 저전력 시뮬의 남은 임무를 이어받기 시작했습니다.',
+    'SIM_LOW_BATTERY_HANDOVER_FAILED': '예비 로봇이 저전력 시뮬의 남은 임무를 이어받지 못했습니다.',
     'DEMO_TEMP_CAUTION': '{robot} 관절 온도 주의 · {temperature} °C.',
     'DEMO_TEMP_WARNING': '{robot} 관절 온도 경고 · {temperature} °C.',
     'DEMO_PERSON_STOP': '{robot} 사람 감지 정지 (시연).',
@@ -220,7 +223,8 @@ TEMPLATES = {
 # Known agent event semantics override the previous all-agent LINK category.
 CATEGORIES = {
     **dict.fromkeys(('RUN_COMPLETED', 'RUN_FAILED', 'EMERGENCY_RUN', 'RUN_PAUSE_REQUESTED', 'RUN_HANDOVER',
-                     'RUN_HANDOVER_RECEIVED', 'RUN_HANDOVER_FAILED'), 'RUN'),
+                     'RUN_HANDOVER_RECEIVED', 'RUN_HANDOVER_FAILED', 'SIM_LOW_BATTERY_HANDOVER_STARTED',
+                     'SIM_LOW_BATTERY_HANDOVER_FAILED'), 'RUN'),
     'ROUTE_DEVIATION': 'ROUTE', 'LEASE_HANDOVER': 'LEASE',
     'REMOTE_HELD': 'LEASE', 'REMOTE_CONTROL_CHANGED': 'LEASE',
     **dict.fromkeys(('STOP_PRESSED', 'BATTERY_LOW', 'JOINT_TEMP_SPIKE', 'JOINT_TEMP_OUTLIER', 'SERVER_LINK_LOST', 'LINK_LOSS_TIMEOUT',

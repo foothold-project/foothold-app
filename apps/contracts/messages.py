@@ -250,6 +250,8 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_MODEL_REJECTED_DETACHED': (),
     'SIM_LOW_BATTERY_RETURN': (),
     'SIM_LOW_BATTERY_HANDOVER': (),
+    'SIM_LOW_BATTERY_HANDOVER_STARTED': ('time',),
+    'SIM_LOW_BATTERY_HANDOVER_FAILED': ('time',),
 }
 
 # notification title codes (no params).
