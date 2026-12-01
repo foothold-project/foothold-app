@@ -1,0 +1,98 @@
+// W183(12/01 · W179 이어서): 설정 화면 빈 상태 글 · 「서버에 값 없음」 · 개발자 말.
+// 규칙(팀장): 빈 상태 글 금지(데이터가 있으면 내용, 없으면 할 일 단추 또는 아무것도 없음) · 개발자 말 금지 · 같은 말 두 번 금지.
+// 값이 없으면 칸을 비운다(W179 계정 비밀번호 줄 · 아이디 줄과 같은 방식). 지어낸 값은 여전히 없다
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { User } from '../fake';
+import { en } from '../lang';
+import { SettingsU9, type Page } from '../screens/settingsu9';
+import u9src from '../screens/settingsu9.tsx?raw';
+import stSrc from '../screens/settings.tsx?raw';
+import fieldSrc from '../screens/field-settings.tsx?raw';
+import voiceSrc from '../screens/voice-guide.tsx?raw';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const ADMIN: User = { id: 'u-lead', name: '나', role: 'ORG_ADMIN' };
+const U = (id: string, username: string, display_name: string, role: string) => ({ id, username, display_name, role, locked: false, robot_ids: [], created_at: '2026-11-01T00:00:00Z' });
+type Rep = { status: number; body?: unknown };
+const list = (items: unknown[]): Rep => ({ status: 200, body: { items, next_cursor: null } });
+const fail: Rep = { status: 500, body: { error: { code: 'X', message: '서버 오류', detail: {} } } };
+let root: Root | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+async function open(page: Page, routes: Record<string, Rep>) {
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const p = new URL(String(input), 'http://x').pathname.replace('/api/v1', ''), rep = routes[`${init?.method ?? 'GET'} ${p}`] ?? list([]);
+    return new Response(JSON.stringify(rep.body), { status: rep.status, headers: { 'Content-Type': 'application/json' } });
+  });
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<SettingsU9 user={ADMIN} setMe={() => {}} refresh={() => {}} initial={page} />); });
+  await flush();
+}
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+const body = () => [...box.querySelectorAll('.hd, .pane:not(.nav)')].map((e) => e.textContent).join(' | ');
+const EMPTY = ['서버에 값 없음', '최근 활동이 없습니다', '로그인한 기기가 없습니다', '바꾼 기록이 없습니다', '저장된 현장 네트워크가 없습니다', '최근 변경 기록이 없습니다', '정한 혼잡 시간이 없습니다'];
+const clean = (t: string) => { for (const bad of EMPTY) expect(t, bad).not.toContain(bad); };
+
+describe('W183 설정: 빈 상태 글 · 「서버에 값 없음」 없음', () => {
+  it('계정: 최근 활동 · 로그인 기기가 비면 글 없이 칸만(끊기 안내는 그대로)', async () => {
+    await open('account', { 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /users': list([]) });
+    clean(body());
+    expect(box.querySelector('[aria-label="최근 활동"] [data-why]')).toBeNull();
+    expect(box.querySelector('[aria-label="로그인 기기"] [data-why]')).toBeNull();
+  });
+  it('사용자와 권한: 세션 없는 사용자의 마지막 접속은 빈 칸 · 바꾼 기록이 비면 글 없음', async () => {
+    await open('users', { 'GET /users': list([U('u-e', 'op-e', '운영자 E', 'OPERATOR')]) });
+    clean(body());
+    const cells = box.querySelectorAll('tr[data-u9-user] td');
+    expect(cells[4].textContent).toBe('');
+    expect(box.querySelector('[aria-label="바꾼 기록"] [data-why]')).toBeNull();
+  });
+  it('알림: 조직 설정을 못 받으면 배터리 주의 자리는 비움', async () => {
+    await open('alerts', { 'GET /org/settings': fail });
+    expect(box.querySelector('[data-u9-low]')!.textContent).toBe('');
+    expect(body()).not.toContain('서버에 값 없음');
+  });
+  it('현장 연결: 목록이 비면 글 없이 추가 단추만 · 옛 서버면 까닭 한 줄(「서버에 값 없음」 없이)', async () => {
+    await open('network', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } } });
+    clean(body());
+    expect(box.querySelector('[aria-label="현장 네트워크 목록"] [data-why]')).toBeNull();
+    expect(box.querySelector('[data-u9-net-add]')).not.toBeNull();
+    act(() => root?.unmount()); box.remove();
+    await open('network', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } } });
+    clean(body());
+    expect(box.querySelector('[aria-label="현장 네트워크 목록"] [data-why]')!.textContent).toBe('현장 네트워크를 저장하는 서버 기능이 아직 없습니다.');
+  });
+  it('혼잡 시간: 옛 서버면 중복 점검 값은 비움 · 까닭 한 줄 · 바꾼 기록이 비면 글 없음', async () => {
+    await open('crowd', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } } });
+    clean(body());
+    expect(box.querySelector('[data-u9-dup]')!.textContent).toBe('');
+    expect(box.querySelector('[aria-label="혼잡 시간"] [data-why]')!.textContent).toBe('혼잡 시간을 저장하는 서버 기능이 아직 없습니다.');
+    act(() => root?.unmount()); box.remove();
+    await open('crowd', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, busy_hours: [], dup_inspect_min: 240 } } });
+    clean(body());
+  });
+  it('원본에 빈 상태 글 · 「서버에 값 없음」 자리가 남지 않음(폰 설정 판 포함)', () => {
+    for (const src of [u9src, stSrc, fieldSrc]) {
+      for (const bad of EMPTY.slice(1)) expect(src, bad).not.toContain(bad);
+      expect(src).not.toMatch(/[?:] NO\b|\$\{NO\}/);
+    }
+  });
+});
+
+describe('W183 개발자 말 → 운영자 말(뜻 그대로)', () => {
+  it('안전 · 조작 · 음성 명령 글', () => {
+    for (const bad of ['실기 미검증', '서버 경유', '늘 먹습니다']) for (const src of [u9src, stSrc]) expect(src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, ''), bad).not.toContain(`${bad}`);
+    expect(voiceSrc).not.toContain('현장 검증');
+    for (const good of ['실기 시험 전', 'PC 로 실기 조종', 'PC 조종 고정 값', 'PC 조종 빠른 이동 끄기', '켜면 PC 조종 1.5 m/s 이동은 STOP · 돌기와 정지는 그대로']) expect(stSrc, good).toContain(good);
+    expect(u9src).toContain('입력을 꺼도 정지 (STOP · Space) 는 늘 됩니다');
+    expect(voiceSrc).toContain('현장에서 아직 시험하지 않았습니다');
+  });
+  it('안전 화면에 새 이름이 보이고 영어도 있음', async () => {
+    await open('safety', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } } });
+    const t = body();
+    for (const good of ['실기 시험 전', 'PC 로 실기 조종', 'PC 조종 고정 값']) expect(t, good).toContain(good);
+    for (const k of ['실기 시험 전', 'PC 로 실기 조종', 'PC 조종 고정 값', 'PC 조종 빠른 이동 끄기', '켜면 PC 조종 1.5 m/s 이동은 STOP · 돌기와 정지는 그대로',
+      '입력을 꺼도 정지 (STOP · Space) 는 늘 됩니다', '현장 네트워크를 저장하는 서버 기능이 아직 없습니다.', '혼잡 시간을 저장하는 서버 기능이 아직 없습니다.']) expect(en(k), k).toMatch(/^[^가-힣]+$/);
+  });
+});

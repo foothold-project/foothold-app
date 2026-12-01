@@ -1,5 +1,5 @@
 /** 설정 탭 = 시안 u9 (proto/screens/u9_1 ~ u9_9). 화면 마크업은 시안 body 를 기계적으로 옮긴 것(태그 · class · 순서 · 글 그대로),
- *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 「서버에 값 없음」 또는 까닭 한 줄 */
+ *  시안 머리줄(.bar)은 앱 머리줄 몫이라 뺐다. 고정 글 자리만 서버 값으로 바꾸고, 서버에 값이 없는 자리는 비우거나 까닭 한 줄(W183: 빈 상태 글 · 「서버에 값 없음」 없음) */
 import { KindIcon } from './u4/kindicon';
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
 import '../proto/ui.pv.css';
@@ -20,7 +20,7 @@ import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
 import { VoiceGuide } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
-import { Crowd, Network, NO, System, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
+import { Crowd, Network, System, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
 export { NO, netCheck, when } from './field-settings';
 
@@ -133,7 +133,6 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
   <div className="pane" style={{left:"368px",top:"594px",width:"860px",height:grow(462)}} aria-label="최근 활동">
     <div className="ph"><span className="ttl">최근 활동</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={mine.length} per={ACT_PER()} at={actPage} go={setActPage} /></span></div>
     {evs.err && <Why>{evs.err}</Why>}
-    {evs.v && !mine.length && <Why>최근 활동이 없습니다.</Why>}
     {acts.map((e) => <div key={e.id} className="rw" style={{minHeight:"52px",fontSize:"14px"}} data-u9-act><span className="mu2" style={{width:"120px",fontWeight:600}}>{when(e.at, true, undefined, false)}</span>{ACT[e.code]}<span className="mu2" style={{marginLeft:"auto",fontWeight:600,fontSize:"13.5px"}}>{e.code === 'PASSWORD_CHANGED' ? '모든 기기에서 로그아웃됨' : ''}</span></div>)}</div>
   {naming && <Rename user={user} setMe={setMe} cancel={cancel} close={() => setNaming(false)} />}
   {admin && <Devices cancel={cancel} pc={<><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z" /><path d="M20.054 15.987H3.946" /></svg></>} phone={<><svg className="ic" viewBox="0 0 24 24" style={{width:"19px",height:"19px"}}><rect width="14" height="20" x="5" y="2" rx="2" ry="2" /><path d="M12 18h.01" /></svg></>} />}
@@ -156,7 +155,6 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
   return <div className="pane" style={{left:"1252px",top:"160px",width:"644px",height:grow(896)}} aria-label="로그인 기기">
     <div className="ph"><span className="ttl">로그인 기기</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={list.length} per={DEV_PER()} at={at} go={setAt} /></span></div>
     {rows.err && <Why>{rows.err}</Why>}
-    {rows.v && !list.length && <Why>로그인한 기기가 없습니다.</Why>}
     {list.slice(at * DEV_PER(), at * DEV_PER() + DEV_PER()).map(({ u, x }) => <div key={x.id} className="rw" style={{minHeight:"76px"}} data-u9-dev><span className="av2">{x.client === 'web' ? pc : phone}</span>
       <div>{x.client === 'web' ? 'PC' : '폰'} · <span translate="no">{u.display_name}</span><small>{when(x.last_seen_at)}</small></div>
       <div className="r"><button type="button" className="btns sb" onClick={() => cut(u.id, x.id)}>끊기</button></div></div>)}
@@ -198,7 +196,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
       <tr><th>이름</th><th>역할</th><th>아이디</th><th>담당 로봇</th><th>마지막 접속</th><th /></tr>
       {users.slice(at * 6, at * 6 + 6).map((u) => { const i = all.indexOf(u), last = data.v!.seen[i]; return <tr key={u.id} data-u9-user aria-current={u.id === me.id || undefined}>
         <td><button type="button" className="row" style={{gap:"12px"}} aria-label={`${u.display_name} 고치기`} onClick={() => { setSel(u.id); setWhy(''); }}><span className="av2" translate="no">{initial(u.display_name)}</span><span translate="no">{u.display_name}</span></button></td><td><span className={u.role === 'ORG_ADMIN' ? 'rp lead' : 'rp'}>{ROLE[u.role]}</span></td><td className="m">{u.username}</td>
-        <td className="m">{u.robot_ids.length ? <span translate="no">{u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ')}</span> : '없음'}</td><td className="m">{last ? ago(last) : NO}</td>
+        <td className="m">{u.robot_ids.length ? <span translate="no">{u.robot_ids.map((r) => data.v!.names[r] ?? r).join(' · ')}</span> : '없음'}</td><td className="m">{last ? ago(last) : ''}</td>
         <td style={{textAlign:"right"}}>{showLocked && <button type="button" className="btns sb" style={{display:"inline-flex",marginRight:"8px"}} disabled={!!unlocking} onClick={() => void unlock(u)} data-u9-unlock={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 9.9-1" /></svg>잠금 풀기</button>}{u.id !== me.id && <button type="button" className="btns sb" style={{display:"inline-flex"}} onClick={() => { setWhy(''); setReset(u); }} data-u9-reset={u.id}><svg className="ic" viewBox="0 0 24 24" style={{width:"15px",height:"15px"}}><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></svg>임시 비밀번호 다시 발급</button>}</td></tr>; })}</tbody></table>
     {why ? <Why alert>{why}</Why>
     : <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>{showLocked ? LOCKED_NOTE : '임시 비밀번호는 12 자로 만들어 한 번만 보여 줍니다. 받은 사람은 처음 로그인할 때 바꿔야 합니다.'}</p>}
@@ -222,7 +220,6 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
     {log.err && <Why alert>{log.err}</Why>}
-    {log.v && !changes.length && <Why>바꾼 기록이 없습니다.</Why>}
     {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
@@ -439,7 +436,7 @@ function Alerts({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
   <div className="pane" style={{left:"952px",top:"464px",width:"500px",height:"300px"}}>
     <div className="ph"><span className="ttl">배터리</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}} /></div>
     <div className="row" style={{gap:"16px",minHeight:"76px",borderTop:"1px solid var(--line)"}}><span style={{position:"relative",width:"58px",height:"28px",border:"2px solid #c9ced6",borderRadius:"7px",padding:"3px"}}><i style={{display:"block",height:"100%",width:`${low ?? 0}%`,borderRadius:"3px",background:"#f2b705"}} /></span><i style={{width:"4px",height:"8px",borderRadius:"2px",background:"#c9ced6",marginLeft:"-14px"}} />
-      <div style={{fontSize:"24px",fontWeight:800}} data-u9-low>{low != null ? `${low} %` : org.err ? NO : ''}</div>
+      <div style={{fontSize:"24px",fontWeight:800}} data-u9-low>{low != null ? `${low} %` : ''}</div>
       <div style={{fontSize:"15px",fontWeight:700}}>주의 · 반복 알림</div></div>
     <div className="row" style={{gap:"16px",minHeight:"76px",borderTop:"1px solid var(--line)"}}><span style={{position:"relative",width:"58px",height:"28px",border:"2px solid #c9ced6",borderRadius:"7px",padding:"3px"}}><i style={{display:"block",height:"100%",width:"10%",borderRadius:"3px",background:"#ff4d4f"}} /></span><i style={{width:"4px",height:"8px",borderRadius:"2px",background:"#c9ced6",marginLeft:"-14px"}} />
       <div style={{fontSize:"24px",fontWeight:800}}>10 %</div>
@@ -536,7 +533,7 @@ function Display({ admin, cancel }: { admin: boolean; cancel?: AbortSignal }) {
 /** 조작 입력 끄기(W54 · 팀장 11:43). 서버 조직 설정 칸(app-lx 830a41f2 · INPUT-SWITCH-NOTE: 키보드 · 조이스틱 · 모바일 셋 · 기본 true = 그 입력을 받음)의 이름(W57).
  *  응답에 칸이 없으면(옛 서버) 그 스위치는 잠금 + 까닭 그대로 · 있으면 열린다(값 true = 받음 · 스위치 켬 = 끔) · PATCH 는 총괄만 */
 export const INPUT_ON_KEY: Record<'keyboard' | 'joystick' | 'touch', 'input_keyboard_enabled' | 'input_joystick_enabled' | 'input_mobile_enabled' | null> = { keyboard: 'input_keyboard_enabled', joystick: 'input_joystick_enabled', touch: 'input_mobile_enabled' };
-export const INPUT_STOP_LINE = '끈 입력이어도 정지 (STOP · Space) 는 늘 먹습니다';
+export const INPUT_STOP_LINE = '입력을 꺼도 정지 (STOP · Space) 는 늘 됩니다';
 export const INPUT_NO_SERVER = '서버에 저장 칸이 아직 없습니다';
 /** 끈 입력 안내 한 줄(조종 화면의 거절 글은 장치마다 rt INPUT_OFF_NOTICE · W57) */
 export const INPUT_OFF_REFUSED = '이 입력은 설정에서 꺼져 있습니다 · 정지는 늘 됩니다';

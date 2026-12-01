@@ -105,7 +105,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
       {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
     </>)}
     {panel('safety', <>
-      {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: SPEED_NOTE, fields: REAL, top: <RealTable /> })}
+      {card({ id: 'speed', label: '속도 제한', bad: '실기 시험 전', confirm: true, note: SPEED_NOTE, fields: REAL, top: <RealTable /> })}
       <section className="lv-card st-fixed" aria-label="고정 안전값">
         <h2>고정 안전값 <span className="st-tag lock">보기만</span></h2>
         {FIXED.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}
@@ -221,14 +221,14 @@ function LanguageCard() {
 }
 
 /** 고정 안전값(로봇 · 서버 코드에 묶인 값 · 보기만). 입력 · 출력 끊김은 에이전트 sink DEADLINE_S 0.30 하나라 한 줄(W179: 「출력 마감」 개발자 말 뺌) */
-const FIXED: [string, string][] = [['입력이나 로봇 출력이 끊기면 정지', '0.3 초 뒤'], ['실기 서버 경유 조종', '담당·연결·전체 스위치']];
-/** 서버 경유 고정 명령(조직 상한으로 늘리거나 비례 조정하지 않는다). 가속 · 멈춤 = 에이전트 sink SERVER_RAMP_S 2.0(세 축 모두) · SERVER_BRAKE_S 0.30.
+const FIXED: [string, string][] = [['입력이나 로봇 출력이 끊기면 정지', '0.3 초 뒤'], ['PC 로 실기 조종', '담당·연결·전체 스위치']];
+/** PC 조종 고정 값 = 서버 경유 고정 명령(조직 상한으로 늘리거나 비례 조정하지 않는다). 가속 · 멈춤 = 에이전트 sink SERVER_RAMP_S 2.0(세 축 모두) · SERVER_BRAKE_S 0.30.
  *  PC 는 늘 이 돌기 값을 보내므로 회전 상한을 이보다 낮추면 PC 회전 단추가 꺼진다(최대 회전 칸 글) */
 const SERVER_CMD: [string, ReactNode][] = [['앞뒤', '1.5 m/s'], ['옆걸음', '1.0 m/s'], ['돌기', <>{REAL_CAPS.real_max_wz} 라디안/초</>], ['최고 속도까지', '2 초'], ['떼면 멈춤', '0.3 초 안']];
 const SPEED_NOTE = '0 이면 그 방향 끔 · 로봇 상한 안에서만 · 고정 명령이 이 값보다 빠르면 STOP';
 const LOCK = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
 /** 폰 설정 판의 고정 명령 표(접힘) */
-const RealTable = () => <details><summary>서버 경유 고정 명령</summary>{SERVER_CMD.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}</details>;
+const RealTable = () => <details><summary>PC 조종 고정 값</summary>{SERVER_CMD.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}</details>;
 
 /** 조직 값(05 API §8 GET·PATCH /org/settings). 범위는 계약(apps/contracts/models.py OrgSettingsPatch)과 같게 — 검사는 서버가 한다.
  *  kind: 기본 숫자 칸, range = 미끄럼 막대, switch = 켜고 끄기. int = 정수만. cap = 시뮬 모드·연결 상한 안에서만 */
@@ -253,7 +253,7 @@ const REAL = [
   num('real_max_vx_back', '최대 후진 속도', 'm/s', 0, 1.5, 0.05, { hint: '기본 1.5' }),
   num('real_max_vy', '최대 옆걸음', 'm/s', 0, 1, 0.05, { hint: '기본 1.0' }),
   num('real_max_wz', '최대 회전', '라디안/초', 0, REAL_CAPS.real_max_wz, 0.05, { hint: `기본 ${REAL_CAPS.real_max_wz} · 낮추면 PC 회전 단추 꺼짐` }),
-  num('real_no_fast_server_drive', '서버 경유 빠른 이동 끄기', '', 0, 1, 1, { kind: 'switch', hint: '켜면 서버 경유 1.5 m/s 이동은 STOP · 돌기와 정지는 그대로' })];
+  num('real_no_fast_server_drive', 'PC 조종 빠른 이동 끄기', '', 0, 1, 1, { kind: 'switch', hint: '켜면 PC 조종 1.5 m/s 이동은 STOP · 돌기와 정지는 그대로' })];
 const SIM_CAP = [
   num('sim_max_vx', '최대 전진 속도', 'm/s', 0.2, 1.5, 0.05, { kind: 'range', hint: '기본 1.5 · AME-2 는 적용 안 됨' }),
   num('sim_min_vx', '최소 이동 속도', 'm/s', 0, 0.5, 0.05, { kind: 'range', hint: '기본 0.2' }),
@@ -570,7 +570,6 @@ function Devices({ u, cancel }: { u: ApiUser } & Cancel) {
   };
   return <div className="fh-form" aria-label="로그인 기기">
     <h2>로그인 기기{list ? ` (${list.length})` : ''}</h2>
-    {list && !list.length && <p className="lv-note">로그인한 기기가 없습니다.</p>}
     {list && !!list.length && <ul className="fh-form" style={{ listStyle: 'none', margin: 0, padding: 0 }}>{list.map((s) => <li key={s.id} className="fh-row">
       <b style={WRAP}>{s.device_label}</b><span className="lbl">{s.client !== 'web' || s.device_label.startsWith('FOOTHOLD 앱') ? '앱' : s.device_label.startsWith('휴대폰') ? '휴대폰' : 'PC'}</span><span className="fh-grow lbl">마지막 사용 {when(s.last_seen_at)}</span>
       <button type="button" className="btn" disabled={!!busy} onClick={() => setAsk(s)}>로그아웃시키기</button></li>)}</ul>}
@@ -757,11 +756,11 @@ export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user
   if (page === 'safety') return <>
     <div className="hd"><span className="ttl">안전</span>{err}</div>
     <div className="u9-pair" style={{ left: 368, top: 160, width: 1528 }}>
-      {card({ id: 'speed', label: '속도 제한', bad: '실기 미검증', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040, alignSelf: 'flex-start' })}{/* 칸 높이 = 내용만큼(옆 고정 안전값 높이로 늘리지 않음 · 아래 빈 띠 없음 · mai 02:16 · W127) */}
+      {card({ id: 'speed', label: '속도 제한', bad: '실기 시험 전', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040, alignSelf: 'flex-start' })}{/* 칸 높이 = 내용만큼(옆 고정 안전값 높이로 늘리지 않음 · 아래 빈 띠 없음 · mai 02:16 · W127) */}
       <section className="pane u9-org u9-fixed" style={{ width: 464 }} aria-label="고정 안전값">
         <div className="ph"><span className="ttl">고정 안전값</span><span className="u9-act"><span className="rp u9-lock" data-u9-viewonly>{LOCK}보기만</span></span></div>
         {FIXED.map(([k, v]) => <div key={k} className="rw"><div>{k}</div><span className="r">{v}</span></div>)}
-        <div className="u9-sub" data-u9-real-table><h5>서버 경유 고정 명령</h5>
+        <div className="u9-sub" data-u9-real-table><h5>PC 조종 고정 값</h5>
           {SERVER_CMD.map(([k, v]) => <div key={k} className="rw"><div>{k}</div><span className="r">{v}</span></div>)}</div>
       </section>
     </div>
