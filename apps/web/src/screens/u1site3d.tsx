@@ -32,9 +32,9 @@ const wpAt = (w: Pick<ScenarioWaypoint, 'x' | 'y'>) => sitePose({ x: w.x, y: w.y
 
 /** 목표점 길게 누름(W119): ray = 누른 자리 광선(지도 좌표 · goalpick judgePick 의 ray 칸) */
 export type PhoneGoalRay = { hits: { x: number; y: number; z: number; up: number; distance: number; key: unknown }[]; floorAt: (x: number, y: number) => number; top: boolean; front: { distance: number; up: number } | null; dirZ: number };
-type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; pose?: Location | null; sight: Sight; fail: () => void;
+type Props = { v: MapVersion; wps: ScenarioWaypoint[]; step: number; blocked?: boolean; pose?: Location | null; sight: Sight; fail: () => void;
   /** 목표점(W119): 이 로봇의 목표 · 경로를 그리고, 길게 누름을 pick 으로 */ goalRobot?: string; pick?: (ray: PhoneGoalRay | null) => void };
-export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick }: Props) {
+export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRobot, pick }: Props) {
   const goal = shownGoal(useGoal(goalRobot ?? '')), goalNow = useRef(goal), pickR = useRef(pick), gRt = useRef<SVGPolylineElement>(null), gMarks = useRef<(SVGGElement | null)[]>([]);
   goalNow.current = goal && goal.frame === 'map' && goal.map_version_id === v.id ? goal : null; pickR.current = pick;
   useGoalClock(goal);
@@ -137,7 +137,7 @@ export function MissionSite3D({ v, wps, step, pose, sight, fail, goalRobot, pick
         <circle r="21" fill="none" stroke="#4c9bff" strokeWidth="2" /><circle r="15" fill="rgba(0,195,137,.16)" stroke="#00c389" strokeWidth="5" />
         {m.state === 'arrived' ? <path d="M-6 0l4 4 8-8" fill="none" stroke="#00c389" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /> : <circle r="4" fill="#00c389" />}</g>)}
     </svg>
-    {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}<em className="up">다음</em></span>}
+    {nx && nx.map_version_id === v.id && <span ref={lbl} className="g lbl nx" data-wp-now data-wp-blocked={blocked ? '' : undefined} style={{ display: 'none' }}><b>{step + 1}</b>{nx.name ?? ''}{!blocked && <em className="up">다음</em>}</span>}
     <div ref={bot} className="robot" style={{ display: 'none' }}><div className="halo" /><div ref={cone} className="cone" /><div className="core" /></div>
     {sight === '3d' && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}
   </div>;

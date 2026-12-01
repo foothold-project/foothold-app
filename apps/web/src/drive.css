@@ -50,6 +50,7 @@ html:has(.fh.light .dv.ph),.fh.light:has(.dv.ph){background:var(--bg)}
 .fh.light .dv-stage{background:var(--panel2)}
 .fh.light .dv-video{background:var(--panel2);color:var(--muted)}
 .fh.light .dv-mini{background:var(--panel);border-color:var(--line2)}
+.fh.phone .dv-stage:has(>[data-u1-camera]),.fh.phone .dv-stage:has(>[data-u1-camera])>.dv-video{background:#20262c}
 /* 밝음 · 영상 없음(영상 칸에 img · canvas · video 가 없음): 판 · 단추 · 조이스틱을 «지도 없음» 칸과 같은 결로 — 종이 바탕 · 가는 선 · 먹 글자(관제 색조: 색을 줄이고 가는 선) */
 .fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .dv-line{background:var(--panel);border:1px solid var(--line2);color:var(--text)}
 .fh.light .dv-stage:not(:has(img,canvas,video)) .dv-hud .dv-note{background:var(--panel);border:1px solid var(--line2);color:var(--text)}

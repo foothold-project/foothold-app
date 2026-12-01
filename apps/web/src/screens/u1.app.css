@@ -110,6 +110,10 @@
 /* 걷기 모드 · 다시 시작 확인 창(.g.dk · 스캔 고르기 칸과 같은 유리 · W155): 어둠 판 안 단추 = 스캔 진행 줄 회색 단추(.u142 .sp .p1) 값 · 흰 글 · 안내 글 흐린 흰색. 밝은 판은 .proto.light .g.dk + 시안 .dsec 그대로 */
 .proto.u1d:not(.light) .dlg.dk .dsec{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#fff}
 .proto.u1d:not(.light) .dlg.dk .s{color:rgba(255,255,255,.6)}
+/* 영상 위 유리와 별도로 확인 창(u1_6)은 기기 밝기를 따른다. */
+.fh.light .u1d[data-u1-camera] .g.dk.dlg{color:var(--ink);border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14)}
+.fh.light .u1d[data-u1-camera] .dlg.dk .s{color:var(--mu)}
+.fh.light .u1d[data-u1-camera] .dlg.dk .dsec{color:var(--ink);background:rgba(20,30,50,.04);border-color:rgba(20,30,50,.12)}
 /* 지도 스캔 겹(u14_2)이 있으면 시안 u14_2 배치: 스캔 작은 지도가 .mm 자리 · 진행 줄 · 칸은 아래 동작 줄 위 */
 .dv-stage:has(.u142-over) .u1d .mm{display:none!important}
 /* W80: 시안 u14_2 값 그대로 · 작은 지도 176 × 116(.sm) · 진행 줄 · 시작 칸은 아래 12(시안은 동작 줄이 없음 = 스캔 겹이 열린 동안 동작 줄 숨김) */
@@ -119,9 +123,10 @@
 .dv-stage:has(.u1d) .u142-over .u142-says{bottom:84px}
 .u1d[data-scan-on] .act{visibility:hidden}
 .u1d[data-scan-on] .u1-vcol{top:188px}
-/* 밝은 판: 시안 u1_10(밝은 유리 .g) 결. 오른쪽 위 상태 줄 · 위 안내 띠도 같은 유리로 */
-.fh.phone.light .fh-head[data-u1] .u1-top{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
-.fh.phone.light .fh-head[data-u1] .u1-top :is(.fh-dot,.fh-more summary){color:#16191f}
+/* 밝은 지도(u1_10)는 밝은 유리. 영상(u1_2~u1_9)의 머리줄과 종은 영상 위 다른 단추와 같은 어두운 유리. */
+.fh.phone.light:has(.u1d.light) .fh-head[data-u1] :is(.u1-top,.u1-bell){color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
+.fh.phone.light:has(.u1d.light) .fh-head[data-u1] .u1-top :is(.fh-dot,.fh-more summary){color:#16191f}
+.fh.phone:has([data-u1-camera]) .fh-head[data-u1] :is(.u1-top,.u1-bell){background:linear-gradient(180deg,rgba(28,32,40,.52),rgba(18,20,26,.38));border-color:rgba(255,255,255,.22);box-shadow:0 10px 28px rgba(0,0,0,.28),inset 0 1px 0 rgba(255,255,255,.28)}
 .proto.light.u1d .u1-says .ban.u1-info,.proto.light.u1d .u1-says .ban.u1-who{background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.66));border-color:rgba(20,30,50,.12);color:#16191f;box-shadow:0 8px 24px rgba(20,30,50,.14)}
 /* 칩 펼침 맨 아래 시트 줄(시나리오 · 지도·목표 · 정책 · 시안 밖): 펼침 줄 결의 작은 단추 셋 */
 /* 설정 확인 알약(시안 밖 · 새로 그림 · app-lead 11-28 22:26): 동작 줄(.act bottom 18px) 위 가운데 · 손가락을 막지 않음 */
@@ -167,6 +172,7 @@
 .u1d .u1-m3 svg.rt circle{fill:#fff;stroke:#18a07e;stroke-width:3}.u1d .u1-m3 svg.rt circle.done{fill:#9aa3ae;stroke:#fff;stroke-width:2}
 .u1d .u1-m3 .lbl,.u1d .u1-wpl .lbl{position:absolute;left:0;top:0;padding:4px 9px 4px 5px;border-radius:999px;font-size:11px;font-weight:700;display:flex;align-items:center;gap:5px;white-space:nowrap;color:var(--ink);pointer-events:none}
 .u1d .u1-m3 .lbl b,.u1d .u1-wpl .lbl b{display:inline-flex;width:17px;height:17px;border-radius:50%;align-items:center;justify-content:center;font-size:10px;color:#fff;background:var(--pr)}
+.u1d :is(.u1-m3,.u1-wpl) [data-wp-blocked] b{background:#d9a21f;color:#1d1406}
 /* 2D 지도(u1mission)의 다음 지점 이름표: 위 3D 이름표와 같은 시안 .lbl 값 · 점 위 가운데(시안 translate(-50%,-100%)) · SVG 글 규칙(.u1-mmap .lbl 굵기 800)을 시안 700 으로 되돌림 */
 .u1d .u1-mmap .u1-wpl{overflow:visible;pointer-events:none}
 .u1d .u1-wpl .lbl{left:50%;top:auto;bottom:0;transform:translateX(-50%);font-weight:700}
@@ -211,7 +217,6 @@
 .fh-head[data-u1] .u1-top .u1-link:not(.ok):not(.bad){opacity:.5}
 .fh-head[data-u1] .u1-top .u1-link.bad{color:#e5484d}
 .fh-head[data-u1] .u1-top .u1-link .fh-dot-t{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-.fh.phone.light .fh-head[data-u1] .u1-bell{color:#16191f;background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));border-color:rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95)}
 .fh-head[data-u1] .u1-bell .ic{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 /* 세로 폰(시안 밖 · 새로 그림): 위 띠 줄이 작은 지도(왼 12~152)와 오른쪽 열(286~378) 사이 110 px 칸에 갇혀 세로 알약이 되던 것(W2 사진 05:18).
    세로면 둘 아래(작은 지도 아래 끝 160 · 오른쪽 열 아래 끝 214)에서 폭 전체 띠로. 가로는 위 규칙 그대로 */
