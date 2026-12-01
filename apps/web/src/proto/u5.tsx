@@ -1,7 +1,7 @@
 // 관제 탭 = 시안 u5_1 타일 · u5_2 고름 · u5_3 지도 보기 · u5_4 뒤집기 · u5_5 경보 · u5_6 운영자. 여섯 장의 body 를 JSX 로 옮기고(태그 · 클래스 · 순서 · 글 그대로)
 // 고정 글 자리만 서버 값으로 바꿨다. 서버에 없는 값은 칸을 두고 그 글만 비운다. 명령은 기존 모듈(STOP = App 의 정지 처리, 고름 = controlPick)만 부른다.
 import { driveFeedText, useDriveFeed } from '../drivemedia';
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Event, Location, MapSite, MapVersion, RobotAvailability, RobotSummary, ScreenState, SiteTree } from '../../../contracts/ts';
 import { api, onAuthEnd, type ApiFail } from '../api';
 import { RUN } from '../screens';
@@ -37,6 +37,9 @@ import './u5.css';
 const I = (w: number, d: ReactNode, color?: string, hide = false) => <svg className="ic" viewBox="0 0 24 24" aria-hidden={hide || undefined} style={{ width: `${w}px`, height: `${w}px`, ...(color ? { color } : {}), ...(hide ? { visibility: 'hidden' as const } : {}) }}>{d}</svg>;
 export const IC = {
   tiles: <><rect width="7" height="7" x="3" y="3" rx="1" /><rect width="7" height="7" x="14" y="3" rx="1" /><rect width="7" height="7" x="14" y="14" rx="1" /><rect width="7" height="7" x="3" y="14" rx="1" /></>,
+  dense: <path d="M3 3h4v4H3z M10 3h4v4h-4z M17 3h4v4h-4z M3 10h4v4H3z M10 10h4v4h-4z M17 10h4v4h-4z M3 17h4v4H3z M10 17h4v4h-4z M17 17h4v4h-4z" />,
+  up: <path d="m6 15 6-6 6 6" />,
+  down: <path d="m6 9 6 6 6-6" />,
   map: <><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z" /><path d="M15 5.764v15" /><path d="M9 3.236v15" /></>,
   flag: <path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" />,
   bolt: <path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z" />,
@@ -725,9 +728,27 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const [from, setFrom] = useState<DOMRect | null>(null), [focus, setFocus] = useState(''), [home, setHome] = useState(0);
   // 전체 보기: 지도 보기 안이면 지금 카메라에서 전체 시점으로 날아감(컷 없음 · 팀장 03:20), 밖이면 지도 보기를 새로 엶
   const [homeTick, setHomeTick] = useState(0);
+  const [turn, setTurn] = useState<{ page: number; from: number | null }>({ page: 0, from: null });
+  const [small, setSmall] = useState(false);
+  const [notice, setNotice] = useState('');
+  const noticeTimer = useRef<number>();
+  const wallWindow = useRef<HTMLDivElement>(null);
+  const lastWheel = useRef(-Infinity);
+  const clearNotice = useCallback(() => { window.clearTimeout(noticeTimer.current); setNotice(''); }, []);
+  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+  const resetTurn = () => { setTurn({ page: 0, from: null }); clearNotice(); };
+  const finishTurn = () => setTurn((t) => t.from === null ? t : { page: t.page, from: null });
   const toHome = () => { if (view === 'map') { setHomeTick((k) => k + 1); return; } setFrom(null); setFocus(''); setHome((k) => k + 1); setView('map'); };   // 전체 보기 = 지도 보기 첫 시점(무리 가운데) · 지도 보기 안 단추(팀장 02:21)
-  const [pick, setPick] = useState<Group[]>([]), flip = (g: Group) => setPick((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g]));
-  const [view, setViewNow] = useState<'tiles' | 'map'>(() => (fleetView.who === me ? fleetView.v : 'tiles')), setView = (v: 'tiles' | 'map') => { fleetView.v = v; fleetView.who = me; setViewNow(v); }, [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine'), [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
+  const [pick, setPick] = useState<Group[]>([]), flip = (g: Group) => { resetTurn(); setPick((p) => (p.includes(g) ? p.filter((x) => x !== g) : [...p, g])); };
+  const [view, setViewNow] = useState<'tiles' | 'map'>(() => fleetView.who === me ? fleetView.v : 'tiles');
+  const setView = (v: 'tiles' | 'map') => {
+    fleetView.v = v;
+    fleetView.who = me;
+    setViewNow(v);
+    if (v === 'map') { finishTurn(); clearNotice(); }
+  };
+  const [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine');
+  const [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
   // 데모 표시 = 조직 설정 show_demo_label(서버 값이 앞섬 · 못 받으면 이 브라우저 기억). 총괄이 바꾸면 PATCH, 실패하면 되돌림
   useEffect(() => { let live = true; api.settings(c.cancel).then((o) => { if (live && typeof o.show_demo_label === 'boolean') setDemoNow(o.show_demo_label); }, () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDemo = (on: boolean) => { setDemoNow(on); keepDemo(on); if (admin) api.saveSettings({ show_demo_label: on }, c.cancel).catch(() => { setDemoNow(!on); keepDemo(!on); }); };
@@ -743,15 +764,67 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const all = every;   // 데모 표시 끔 = 「데모」 칩만 끔 · 데모 로봇은 타일 · 지도 · 수에 실기처럼 그대로(W52 · 팀장 11:21 「데모도 실제 로봇」 · 설정 글 「끄면 표시만 사라지고」)
   const seen = useRef<Since>(new Map()).current; trackSince(seen, all);
   useEffect(() => { if (sel && !all.some((f) => f.x.id === sel)) controlPick.set(''); });
-  const see = (s: 'all' | 'mine') => { if (s !== scope) controlPick.set(''); setScope(s); };
+  const see = (s: 'all' | 'mine') => { if (s !== scope) { controlPick.set(''); resetTurn(); setScope(s); } };
   const open = (id: string) => { if (isFake(id)) return; c.pick(id); c.go('fleet'); };   // 가짜 로봇은 로봇 탭(쓰기 단추)으로 보내지 않음
   const n = (f: (x: TileFacts) => boolean) => all.filter(f).length;
   const shown = all.filter((f) => inGroups(f, pick)), none = pick.length > 0 && !shown.length;   // 필터: 타일 · 작은 지도 · 지도 보기에만(수 · 경고 목록은 전체)
   // 지도 보기 동선(u5_3 재검): 보이는 로봇 가운데 지금 임무 중인 로봇의 배정 시나리오 경로 · 타일 보기 작은 지도도 같은 자료(팀장 11:32 · W52). 지도 보기 스위치 = 「동선 겹쳐 보기」
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
-  // 모든 로봇을 한 화면에(팀장 02:41 · 스크롤 0): 대수에 따라 wallGrid 가 열 · 줄을 늘리고 줄임. 문턱을 넘으면 아래 네 칸은 고른 로봇 정보 칸으로
-  const wall = wallOrder(shown), cells = cellsOn(wall.length), g = wallGridFor(wall.length, pick.length > 0, wallH()), split = pick.length > 0 && wall.length <= 2, drop = dropLines(g.zoom), picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
+  const wall = wallOrder(shown), pageTotal = Math.max(1, Math.ceil(wall.length / WALL_MAX));
+  const hasTiles = view === 'tiles' && wall.length > 0;
+  const page = Math.min(turn.page, pageTotal - 1);
+  const leaving = turn.from !== null && turn.from < pageTotal && turn.from !== page ? turn.from : null;
+  const moving = leaving !== null;
+  const direction = leaving !== null && leaving > page ? 'up' : 'down';
+  useEffect(() => {
+    if (turn.page !== page || (turn.from !== null && !moving)) setTurn({ page, from: null });
+  }, [turn, page, moving]);
+  const turnBy = useCallback((offset: number, showReason: boolean) => {
+    if (moving) return;
+    const to = page + offset;
+    if (to < 0 || to >= pageTotal) {
+      if (!showReason) return;
+      window.clearTimeout(noticeTimer.current);
+      setNotice(pageTotal === 1 ? '로봇이 한 조에 모두 있습니다.' : offset < 0 ? '첫 조입니다.' : '마지막 조입니다.');
+      noticeTimer.current = window.setTimeout(clearNotice, 2200);
+      return;
+    }
+    clearNotice();
+    setTurn((t) => t.from === null ? { page: to, from: page } : t);
+  }, [moving, page, pageTotal, clearNotice]);
+  useEffect(() => {
+    const el = wallWindow.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      e.preventDefault();
+      const fresh = e.timeStamp - lastWheel.current > 180;
+      lastWheel.current = e.timeStamp;
+      if (fresh) turnBy(Math.sign(e.deltaY), false);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, [hasTiles, turnBy]);
+  const cells = cellsOn(wall.length), split = pick.length > 0 && wall.length <= 2;
+  const g = wallGridFor(Math.min(wall.length, WALL_MAX), split);
+  const zoom = small ? 0.68 : 1, drop = dropLines(zoom);
+  const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
+  const layer = (index: number) => {
+    const out = index === leaving;
+    const group = wall.slice(index * WALL_MAX, (index + 1) * WALL_MAX);
+    return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}`}
+      aria-hidden={out || undefined} ref={(el) => { el?.toggleAttribute('inert', moving); }}
+      onAnimationEnd={(e) => { if (moving && !out && e.target === e.currentTarget) finishTurn(); }}>
+      <div className="identity"><h2>{index === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+      <div className={`wall${split ? ' split' : ''}${small ? ' small' : ''}`} data-split={split ? group.length : undefined}
+        style={{ gridTemplateColumns: `repeat(${g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }}
+        aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
+        {group.map((f) => <ZoomBox key={f.x.id} zoom={zoom}><Tile f={f} sel={f.x.id === sel} front={front}
+          open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}
+      </div>
+    </div>;
+  };
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
   // 총괄: 수 칸 = 서버 요약(GET /dashboard · 시뮬 몫은 뺌 · realDash)의 임무 중 · 주의 필요(=경고). 받지 못하면 수를 비우고 까닭(title · 화면 읽기 한 줄). 운영 관리자 = 받은 로봇 상태로 셈
   const d = admin ? realDash(c.dash?.d ?? null, c.robots) : null, dErr = admin ? c.dash?.err ?? '' : '';
@@ -775,6 +848,16 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       {cnt('경고', IC.warn, n(GROUP['경고']), 'var(--u5-red)')}
       {cnt('주의', IC.warn, n(GROUP['주의']), 'var(--u5-amb)')}
       {why && <span className="ap-sr" role="alert" data-dash-err>{why}</span>}
+      {hasTiles && <div className="wall-tools">
+        <button type="button" className="size-toggle" onClick={() => setSmall((wasSmall) => !wasSmall)}>
+          <span aria-hidden="true">{I(19, small ? IC.tiles : IC.dense)}</span>{small ? '크게' : '작게'}
+        </button>
+        <div className="page-controls" role="group" aria-label="조 넘기기">
+          <button type="button" aria-label="이전 조" aria-controls="control-wall" aria-disabled={page === 0} onClick={() => turnBy(-1, true)}>{I(18, IC.up)}</button>
+          <span aria-live="polite">{page + 1} / {pageTotal}</span>
+          <button type="button" aria-label="다음 조" aria-controls="control-wall" aria-disabled={page + 1 >= pageTotal} onClick={() => turnBy(1, true)}>{I(18, IC.down)}</button>
+        </div>
+      </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
         {view === 'tiles' && <span className="btns flipb" style={{ ...(front ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front}
@@ -787,9 +870,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>
       : view === 'tiles' && !wall.length ? <div className="wall" data-wall-empty={scope}><EmptyPane kind="robots" control title={scope === 'mine' ? admin ? '내 로봇이 없습니다' : '담당 로봇이 없습니다' : every.length ? '보이는 로봇이 없습니다' : '등록된 로봇이 없습니다'}
         why={<>{'폰에 뜬 QR 을 로봇 카메라에 보여 주세요'}{scope === 'mine' && robots.length > list.length ? <>{'. '}{'모두를 누르면 다른 로봇도 봅니다.'}</> : null}</>} act={{ label: '로봇 연결', href: '#/fleet' }} /></div>   // 시안 u11_6: 보일 로봇 0 대 = 빈 그림 · 까닭 · 로봇 연결(검은 빈 벽 금지 · W6 1130)
-      : view === 'tiles' ? <div className={wall.length > 8 ? 'wall many' : split ? 'wall split' : 'wall'} data-split={split ? wall.length : undefined} style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},1fr)`, gridTemplateRows: `repeat(${g.rows},1fr)` }} aria-label="로봇 타일" data-count={wall.length} data-all={all.length}>
-      {wall.map((f, i) => <ZoomBox key={f.x.id} zoom={g.zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front} open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}</div>
+      : view === 'tiles' ? <div ref={wallWindow} id="control-wall" className="wall-window" data-direction={moving ? direction : undefined}>
+        {[...(leaving === null ? [] : [leaving]), page].map(layer)}
+      </div>
       : <SiteView key={home} all={shown} sel={sel} open={open} from={from} focus={focus} home={toHome} homeTick={homeTick} lines={lines} show={lineOn} />}
+    {notice && <p className="turn-notice" role="status">{notice}</p>}
     <div className="side">
       {view === 'tiles' ? <>
         <Mini all={shown} sel={sel} boards={boards} routes={runRoutes} toMap={(r, id) => { setFrom(r); setFocus(id); setView('map'); }} />
@@ -800,9 +885,14 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     </div>
   </main>;
 }
-/** 대수가 많을 때만 타일을 줄인다(8 대 이하는 시안 그대로 zoom 1 · 감싸지 않음) */
-/** zoom 으로 줄인 칸. --minpx = 글 바닥을 zoom 앞 크기로(실제 MIN_TEXT_PX 아래로 줄지 않게 · u5.css 가 글 칸마다 max 로 씀) */
-const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; children: ReactNode }) => (zoom >= 1 && !span ? children : <div data-tz={zoom < 1 ? zoom.toFixed(3) : undefined} style={{ ...(zoom < 1 ? { zoom, ...(minTextPx() ? { ['--minpx' as string]: `${(minTextPx() / zoom).toFixed(2)}px` } : {}) } : {}), ...(span ? { gridColumn: `span ${span}` } : {}), display: 'grid', minWidth: 0, minHeight: 0 }}>{children}</div>);
+/** 같은 칸의 카메라를 다시 열지 않고 크기만 바꾼다. --minpx는 화면에서 보이는 글의 최소 크기를 지킨다. */
+const ZoomBox = ({ zoom, children }: { zoom: number; children: ReactNode }) => {
+  const min = minTextPx();
+  return <div data-tz={zoom < 1 ? zoom.toFixed(3) : undefined}
+    style={zoom < 1 ? { display: 'grid', minWidth: 0, minHeight: 0, zoom, ...(min ? { ['--minpx' as string]: `${(min / zoom).toFixed(2)}px` } : {}) } : { display: 'contents' }}>
+    {children}
+  </div>;
+};
 
 function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: string; open: (id: string) => void; lines: RouteLine[]; on: boolean; flip: () => void }) {
   // 「임무 중 N 대」 = 3D 에 기존 동선을 그린 로봇 수(같은 lines). 걷는 로봇 수(f.walk)를 세던 것은 그린 선과 어긋났음
