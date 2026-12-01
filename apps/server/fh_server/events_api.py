@@ -2,17 +2,22 @@
 import base64
 import csv
 from datetime import datetime, timezone
+from io import TextIOWrapper
 import json
 import tempfile
 import threading
 from typing import Annotated, Literal
 from uuid import UUID
+from zipfile import ZipFile
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import not_, or_, select, tuple_
 from apps.contracts import models as C
+from .clip_retention import marked
 from .models import Event, Robot, Run, User
+from .record_files import history_assets, retained_assets
+from .sim_history import HISTORY_DEVICE
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -75,11 +80,12 @@ class CSVResourcesMiddleware:
 
 class CSVDownload(StreamingResponse):
     """Transfer only a per-user file lease; the generation slot is already free."""
-    def __init__(self, resource):
+    def __init__(self, resource, suffix='csv', media_type='text/csv; charset=utf-8', headers=None):
         self.resource = resource
-        super().__init__(iter(lambda: resource.output.read(64 * 1024), ''),
-            media_type='text/csv; charset=utf-8',
-            headers={'Content-Disposition': 'attachment; filename="events.csv"', 'Cache-Control': 'no-store'})
+        eof = '' if suffix == 'csv' else b''
+        super().__init__(iter(lambda: resource.output.read(64 * 1024), eof),
+            media_type=media_type, headers={'Content-Disposition': f'attachment; filename="events.{suffix}"',
+                                             'Cache-Control': 'no-store', **(headers or {})})
 
     async def __call__(self, scope, receive, send):
         try:
@@ -88,7 +94,7 @@ class CSVDownload(StreamingResponse):
             self.resource.close()
 
 
-def write_csv(db, query, output):
+def write_csv(db, query, output, *, rewind=True):
     output.write('\ufeff')
     writer = csv.writer(output)
     # S8 message_code / message_params stay out of the human CSV: its columns are unchanged.
@@ -98,7 +104,39 @@ def write_csv(db, query, output):
         value = event_object(row).model_dump(mode='json')
         value['data'] = json.dumps(value['data'], ensure_ascii=False)
         writer.writerow([csv_cell(value[column]) for column in columns])
-    output.seek(0)
+    if rewind:
+        output.seek(0)
+
+
+def write_json(db, query, output):
+    output.write(b'[')
+    for index, row in enumerate(db.scalars(query.execution_options(yield_per=EXPORT_BATCH))):
+        if index:
+            output.write(b',\n')
+        output.write(event_object(row).model_dump_json().encode())
+    output.write(b']\n')
+
+
+def write_zip(db, query, output, root, format, user):
+    count = 0
+    with ZipFile(output, 'w') as archive:
+        with archive.open(f'events.{format}', 'w') as records:
+            if format == 'csv':
+                text = TextIOWrapper(records, encoding='utf-8', newline='')
+                try:
+                    write_csv(db, query, text, rewind=False)
+                finally:
+                    text.detach()
+            else:
+                write_json(db, query, records)
+        media = query.where(Event.robot_id.in_(media_robots(user))).outerjoin(
+            Run, (Run.id == Event.run_id) & (Run.org_id == Event.org_id) & (Run.device_id == HISTORY_DEVICE))
+        for row, run, expired in db.execute(media.add_columns(Run, marked(user.org_id)).execution_options(yield_per=EXPORT_BATCH)):
+            assets = retained_assets(root, row) or history_assets(root, row, run, include_video=not expired)
+            for name, path in assets.items():
+                archive.write(path, f'clips/{row.id}/{name}')
+            count += 'clip.mp4' in assets
+    return count
 
 
 def cursor_decode(value, fail):
@@ -133,6 +171,13 @@ def visible_events(user):
         owned = select(Robot.id).where(Robot.org_id == user.org_id,
             Robot.owner_user_id == user.id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))
         query = query.where(or_(Event.robot_id.in_(owned), Event.user_id == user.id))
+    return query
+
+
+def media_robots(user):
+    query = select(Robot.id).where(Robot.org_id == user.org_id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))
+    if user.role != 'ORG_ADMIN':
+        query = query.where(Robot.owner_user_id == user.id)
     return query
 
 
@@ -233,8 +278,7 @@ def install(app, DB, Identity, fail):
         return C.EventList(items=[event_object(row) for row in rows],
             next_cursor=cursor_encode(rows[-1].at, rows[-1].id) if more else None)
 
-    @app.get('/api/v1/events/export.csv')
-    def export(request: Request, auth: Identity, db: DB, values: Annotated[dict, Depends(filters)]):
+    def download(request, auth, db, values, suffix, format='csv'):
         resource = CSVResource((auth[0].org_id, auth[0].id))
         # Register ownership before reservation/file creation, even on cancellation.
         request.scope[DOWNLOAD_SCOPE_KEY] = resource
@@ -248,16 +292,45 @@ def install(app, DB, Identity, fail):
                 if len(identifiers) > EXPORT_LIMIT:
                     fail(400, 'EXPORT_LIMIT', '기록이 10,000개를 넘습니다. 기간이나 필터를 좁혀 주세요.')
                 # Freeze selected IDs: INSERTs cannot exceed the checked cap.
-                output = tempfile.TemporaryFile(mode='w+', encoding='utf-8', newline='')
+                output = (tempfile.TemporaryFile(mode='w+', encoding='utf-8', newline='')
+                          if suffix == 'csv' else tempfile.TemporaryFile(mode='w+b'))
                 resource.attach(output)
-                write_csv(db, query.where(Event.id.in_(identifiers)), output)
+                selection = query.where(Event.id.in_(identifiers))
+                headers = {}
+                if suffix == 'csv':
+                    write_csv(db, selection, output)
+                elif suffix == 'json':
+                    write_json(db, selection, output)
+                else:
+                    try:
+                        count = write_zip(db, selection, output, app.state.realtime.settings.files_root, format, auth[0])
+                    except (OSError, KeyError, TypeError, ValueError):
+                        fail(503, 'FILE_STORAGE_ERROR', '사건 파일을 묶지 못했습니다.')
+                    headers['X-Clip-Count'] = str(count)
+                if suffix != 'csv':
+                    headers['Content-Length'] = str(output.tell())
+                    output.seek(0)
                 db.commit()
             finally:
                 EXPORT_SLOT.release()
-            return CSVDownload(resource)
+            media = {'csv': 'text/csv; charset=utf-8', 'json': 'application/json', 'zip': 'application/zip'}
+            return CSVDownload(resource, suffix, media[suffix], headers)
         except BaseException:
             resource.close()
             raise
+
+    @app.get('/api/v1/events/export.csv')
+    def export(request: Request, auth: Identity, db: DB, values: Annotated[dict, Depends(filters)]):
+        return download(request, auth, db, values, 'csv')
+
+    @app.get('/api/v1/events/export.json', response_model=C.EventExportJSON)
+    def export_json(request: Request, auth: Identity, db: DB, values: Annotated[dict, Depends(filters)]):
+        return download(request, auth, db, values, 'json')
+
+    @app.get('/api/v1/events/export.zip')
+    def export_zip(request: Request, auth: Identity, db: DB, values: Annotated[dict, Depends(filters)],
+                   format: C.EventExportFormat = 'csv'):
+        return download(request, auth, db, values, 'zip', format)
 
     @app.get('/api/v1/events/{event_id}', response_model=C.Event)
     def detail(event_id: str, auth: Identity, db: DB, response: Response):

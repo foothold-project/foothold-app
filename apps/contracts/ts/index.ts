@@ -5319,3 +5319,5 @@ export type PairingOfferState = "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAI
 export type ClipStatus = "PENDING" | "READY" | "FAILED" | "NOT_BUILT";
 export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUILT";
 export type RunPrecheckKey = "BATTERY" | "LOCALIZATION" | "MAP_VERSION" | "DEVICES";
+export type EventExportFormat = "csv" | "json";
+export type EventExportJSON = Event[];

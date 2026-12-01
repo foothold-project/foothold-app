@@ -752,6 +752,10 @@ class EventList(Contract):
 DecimalID = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
 
 
+EventExportFormat = Literal['csv', 'json']
+EventExportJSON = list[Event]
+
+
 class Notification(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('title_code', 'message_code', 'message_params'))
     id: DecimalID
@@ -5091,3 +5095,5 @@ REQUEST_MODELS.add(RecordMarkRequest)
 
 REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
 TOP.update(RunPrecheckKey=RunPrecheckKey)
+
+TOP.update(EventExportFormat=EventExportFormat, EventExportJSON=EventExportJSON)
