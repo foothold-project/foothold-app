@@ -2211,7 +2211,7 @@ describe('지도 탭 · 시안 u7', () => {
   });
 
   // 팀장 11/30 11:21 「등록한 지도는 실제 지도 · 데모도 실제처럼」: 지도 탭 = REAL 현장 + 서버 demo 현장의 demo 건물(mapTabSite). 다른 SIM 현장은 시뮬 탭 몫 · 머리 수 = 보이는 현장 판 수
-  it('지도 탭 현장 = REAL + 데모 현장(demo true 건물) · 다른 SIM 은 없음 · 데모 판은 등록 판 그림(시안 공장 그림 없음) · 「지도 N 개」 = 보이는 판 수', async () => {
+  it('지도 탭 현장 = REAL + 데모 현장(demo true 건물) · 다른 SIM 은 없음 · 데모 2D는 등록 판 그림 · 3D는 시안 공장 모형 · 「지도 N 개」 = 보이는 판 수', async () => {
     const t = { items: [...TREE.items,
       { id: 's9', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '큰 공장', demo: true, floors: [floor('f9', '1층', 1, 'v2', 'b9')] }] },
       { id: 's8', name: '연습장', purpose: 'SIM', buildings: [{ id: 'b8', site_id: 's8', name: '시험동', floors: [floor('f8', '1층', 1, null, 'b8')] }] }], next_cursor: null };
@@ -2226,7 +2226,8 @@ describe('지도 탭 · 시안 u7', () => {
     expect($('[data-floor-row="f9"] [data-factory]')).toBeNull();                                  // A4: 썸네일에 시안 공장 그림 없음
     await click($('[data-open-map]'));
     expect($('[data-factory]')).toBeNull(); expect($('[data-demo-ro]')!.textContent).toContain('서버에서 아직 바꿀 수 없습니다');   // A2 · A1: 등록 판 그림 · 사실대로 한 줄
-    expect($('[data-model-toggle]')).toBeNull();                                                   // A5: 등록 3D 모형이 없으면 3D 단추 없음(시안 장면 없음)
+    await click($('[data-model-toggle="3D"]'));
+    expect($('[data-u7="u7_4_open3d"] [data-site3d="view"]')).toBeTruthy();
   });
   it('데모 판 공장 그림 자리 = 로봇 탭과 같은 좌표(proto/site.ts): 서버 데모 판(0.5 m/px · 원점 (0,-560)) 위 공장 땅 (25,20)~(3175,1980) px 이 판 끝에서 끝', () => {
     const html = svgHtml(<svg><FactoryImage v={{ origin: [0, -560, 0], resolution: 0.5, height: 1120 }} /></svg>);
@@ -2677,7 +2678,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     expect($('[data-flow-robots]')).toBeNull(); expect($('[data-u7^="u7_6"]')).toBeTruthy();
     expect(writes()).toEqual([]);
   });
-  // 팀장 13:15: 로봇 고르기 · 담당 넘겨받기 · 담당 정하기는 스캔 화면 안(W70). 칸 안 고르기(ScanPick)는 코드에 남지만 「지도 스캔」 단추 흐름에서 빠짐
+  // 로봇 고르기 · 조종권은 층의 스캔 화면 안에서 처리한다.
   it('지도 스캔: 담당 로봇이 없어도(총괄 · 운영) 고르기 없이 바로 스캔 화면', async () => {
     serve(signedIn(KIM, { 'GET /robots': { status: 200, body: { items: [RB], next_cursor: null } } }));
     await toPick(); await click($('[data-floor-row="f2"]'));

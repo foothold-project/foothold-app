@@ -1,28 +1,22 @@
 // 지도 탭 오른쪽 큰 칸 안 흐름(W60 · 팀장 11/30 12:28 · 12:35): 층을 고르면 같은 칸 안에서 끝까지 끝난다. 안쪽 화면 · 뒤로 가기 화면 없음.
 //  올리기: 파일 끌어 놓기(또는 고르기) → 지금 지도와 나란히 미리 보기 → 새 판으로 올리기 → 승인 결과.
 //    3D 지도(.pcd · .ply) = POST /floors/{id}/voxel-maps(총괄만 · 서버 판정) · 그림 + 설정(.png · .pgm + .yaml) = POST /uploads 두 번 → POST /floors/{id}/map-versions.
-// 스캔: u7_6 로봇 고르기 · 실시간 지도 · 저장 · 후처리를 같은 칸에서 이어 간다.
+// 스캔은 고른 층의 u7_6 화면에서 이어 간다.
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import type { MapFeatures, MapVersion } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
 import type { Robot, User } from '../../fake';
 import { useLang } from '../../lang';
-import { scanFloorOf, scanHash } from '../../menu';
 import { IMAGE_MAX, TOO_BIG, YAML_MAX, imageType, upFail } from '../maps';
 import { demoOf, isUpload, isVersion, purposeOf, shape, type Place } from '../mapbase';
 import { Thumb } from '../mapthumb';
 import { CloudPreview, readCloud, type CloudFile } from './cloud-preview';
 import { EmptyArt, ic } from './pick';
-import { SCAN_LIVE, SCAN_OPEN, FloorScanStatus, ScanScreen, floorScanKind, liveLine, useFloorScan } from './scan';
+import { SCAN_LIVE, SCAN_OPEN, floorScanKind, liveLine, useFloorScan } from './scan';
 import { mapName } from './map-names';
 
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
 const SCAN = <><path d="M3 7V5a2 2 0 0 1 2-2h2" /><path d="M17 3h2a2 2 0 0 1 2 2v2" /><path d="M21 17v2a2 2 0 0 1-2 2h-2" /><path d="M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>;
-export type FlowStep = 'home' | 'scan';
-export function closeEmbeddedScan() {
-  const floor = scanFloorOf(location.hash);
-  if (floor && history.state?.mapPaneScan === floor) history.replaceState(null, '', '#/map');
-}
 /** 고른 파일: 3D 점 지도 하나, 또는 그림 + 설정 둘 */
 type Picked = { kind: 'cloud'; cloud: CloudFile } | { kind: 'image'; img: File | null; yml: File | null; url: string; w: number; h: number; res: number | null };
 
@@ -49,32 +43,19 @@ async function pgmUrl(f: File): Promise<{ url: string; w: number; h: number } | 
 }
 
 /** 오른쪽 큰 칸 안 흐름. now = 지금 승인 판(없으면 null) · done = 새 판 id(목록 · 나무를 다시 받음) · close = 올리기 칸 닫기(지도 있는 층만) */
-export function FloorFlow({ p, now, user, robots, places, admin, cancel, start, done, scanned, close, addFloor }: { p: Place; now: MapVersion | null; user: User; robots: Robot[]; places: Place[]; admin: boolean; cancel?: AbortSignal;
-  start?: FlowStep; done: (id: string, text: string) => void; scanned: (id: string, text: string) => void; close?: () => void; addFloor?: () => void }) {
+export function FloorFlow({ p, now, user, robots, admin, cancel, done, scan, close, addFloor }: { p: Place; now: MapVersion | null; user: User; robots: Robot[]; admin: boolean; cancel?: AbortSignal;
+  done: (id: string, text: string) => void; scan: () => void; close?: () => void; addFloor?: () => void }) {
   const lang = useLang();
-  const [step, setStep] = useState<FlowStep>(start ?? 'home');
   const [pick, setPick] = useState<Picked | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [over, setOver] = useState(false);
   const [made, setMade] = useState<MapVersion | null>(null);
   const fileIn = useRef<HTMLInputElement>(null), reader = useRef<AbortController>();
-  const [versions, setVersions] = useState<MapVersion[] | null>(null);
   useEffect(() => () => reader.current?.abort(), []);
-  useEffect(() => {
-    if (step !== 'scan') return;
-    if (/^#\/?map\/?$/.test(location.hash)) history.replaceState({ mapPaneScan: p.floor.id }, '', scanHash(p.floor.id));
-    const request = new AbortController();
-    api.versions(p.floor.id, request.signal).then(
-      (items) => { if (!request.signal.aborted) setVersions(items); },
-      () => { if (!request.signal.aborted && !p.floor.approved_version_id) setVersions([]); },
-    );
-    return () => request.abort();
-  }, [step, p.floor.id, p.floor.approved_version_id]);
   const title = `${mapName(p.building.name, lang)} · ${mapName(p.floor.name, lang)}`;
   const real = purposeOf(p.site) === 'REAL', demo = demoOf(p.site);
   const canUpload = real && p.floor.provenance !== 'SIMULATION';
-  const canScan = demo || canUpload;
-  // W158: 지도 없는 층이 스캔 중이면 「지도 없음 · 지도 스캔」 대신 층 화면(FloorScan)과 같은 글 · 같은 단추. 같은 읽기(useFloorScan) · 지도 있는 층 · 흐름 안(스캔 · 올린 뒤)에서는 읽지 않음
-  const fs = useFloorScan(p.floor.id, user, robots, demo, !!now || step !== 'home' || !!made);
-  const scanState = floorScanKind(fs);
+  // W158: 지도 없는 층이 스캔 중이면 「지도 없음 · 지도 스캔」 대신 층 화면(FloorScan)과 같은 글 · 같은 단추. 같은 읽기(useFloorScan) · 지도 있는 층 · 올린 뒤에서는 읽지 않음
+  const fs = useFloorScan(p.floor.id, user, robots, demo, !!now || !!made);
+  const scanning = !now && floorScanKind(fs) === 'live';
   /** 끌어 놓은 · 고른 파일들을 스스로 가르고(팀장 13:04: 형식 고르는 단계 없음) 다 모이면 바로 올린다. 그림 + 설정 중 하나만 오면 모자란 것을 한 줄로 */
   const take = async (files: File[]) => {
     if (busy || !canUpload) return;
@@ -148,17 +129,8 @@ export function FloorFlow({ p, now, user, robots, places, admin, cancel, start, 
   };
   const input = <input ref={fileIn} type="file" accept=".pcd,.ply,.png,.pgm,.yaml,.yml" multiple className="u7-hide" tabIndex={-1} aria-label="지도 파일" data-flow-input onChange={(e) => { take([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />;
   const head = <header className="u7-flow-head"><h2 className="ttl" translate="no" data-prev-title>{title}</h2>
-    {addFloor && canUpload && !busy && !made && <button type="button" className="btns" data-floor-add onClick={addFloor}>층 추가</button>}
+    {addFloor && !busy && !made && <button type="button" className="btns" data-floor-add onClick={addFloor}>층 추가</button>}
     {close && !busy && <button type="button" className="btns" data-flow-close onClick={close}>닫기</button>}</header>;
-  if (step === 'scan') {
-    const back = () => {
-      closeEmbeddedScan();
-      if (start === 'scan' && close) close();
-      else { setVersions(null); setStep('home'); }
-    };
-    return <ScanScreen embedded place={p} back={back} toList={back}
-      a={{ floor: p.floor.id, approved: p.floor.approved_version_id, list: versions ?? (now ? [now] : null), user, robots, places, cancel, demo, made: scanned }} />;
-  }
   // 올린 뒤: 같은 칸에서 지금 판과 나란히 → 승인 결과 → 확인(나무 · 목록은 done 이 다시 받음)
   if (made) { const ok = made.status === 'APPROVED', text = `v${made.number} ${ok ? '승인됨' : '승인 기다림'}`;
     return <div className="u7-flow" data-flow="made">{head}
@@ -170,9 +142,8 @@ export function FloorFlow({ p, now, user, robots, places, admin, cancel, start, 
         : <><span>{pick.img?.name}</span><span>{pick.yml?.name}</span>{pick.w > 0 && pick.res && <span>{Math.round(pick.w * pick.res * 10) / 10} × {Math.round(pick.h * pick.res * 10) / 10} m</span>}</>}</div>}
       <footer className="row u7-flow-foot"><p className="u7-flow-ok" role="status" data-flow-made={made.status}>{text}</p>
         <button type="button" className="btnp" data-flow-done onClick={() => done(made.id, `${title} ${text}`)}>확인</button></footer></div>; }
-  const scan = () => setStep('scan');
   return <div className="u7-flow" data-flow="home">{head}
-    {scanState === 'live' ? <div className="u7-drop" data-flow-drop data-empty="scanning" data-flow-scan="live" aria-label={SCAN_LIVE}>
+    {scanning ? <div className="u7-drop" data-flow-drop data-empty="scanning" data-flow-scan="live" aria-label={SCAN_LIVE}>
       <EmptyArt className="art" />
       <h2>{SCAN_LIVE}</h2>
       {liveLine(fs!.p) && <p className="mu2" data-flow-scan-why>{liveLine(fs!.p)}</p>}
@@ -180,16 +151,13 @@ export function FloorFlow({ p, now, user, robots, places, admin, cancel, start, 
         <button type="button" className="btnp" data-flow-scan-act="open" onClick={scan}>{ic(18, SCAN)}{SCAN_OPEN}</button>
       </div>
     </div>
-    : scanState !== 'none' ? <div className="u7-flow-status">
-      <FloorScanStatus got={fs} scan={canScan ? scan : null} upload={null} open={(id) => scanned(id, '')} />
-    </div>
     : <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { if (canUpload) { e.preventDefault(); setOver(true); } }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <EmptyArt className="art" />
       {now && <>
         <h2>새 지도 파일을 여기에 놓으세요</h2>
         <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p></>}{/* 지도 없는 층 = 그림 + 「지도 스캔」 · 「지도 올리기」 단추만(W171 · 빈 상태 글 금지 · 읽기 도구에는 칸 aria-label 「지도 없음」) */}
       <div className="row u7-drop-acts">
-        {canScan && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} data-scan-start onClick={scan}>{ic(18, SCAN)}지도 스캔</button>}
+        {canUpload && <button type="button" className={now ? 'btns' : 'btnp'} disabled={!!busy} data-scan-start onClick={scan}>{ic(18, SCAN)}지도 스캔</button>}
         {canUpload && <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} data-flow-pick onClick={() => fileIn.current?.click()}>{ic(16, UP)}지도 올리기</button>}
       </div>
       {busy && <p className="mu2" role="status" data-flow-busy>{busy}</p>}
