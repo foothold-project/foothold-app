@@ -84,7 +84,7 @@ class CheckedSource:
                              required_capabilities=['wait'])
         self.data = dict(id=request['scenario_id'], number=1, waypoints=points, finish={'mode': 'STAY'},
             run_contract='scenario/2', execution_capability_revision=self.support.advertised['revision'],
-            real_authorization=dict(real_auth, battery_min_pct=30), map_proofs=[
+            real_authorization=dict(real_auth, battery_min_pct=30, max_vx=1.5, max_wz=.5), map_proofs=[
                 dict(floor_map, image_sha256=self.locator.digest, source_pgm_sha256=None,
                     origin=[image.origin_x, image.origin_y, image.origin_yaw], resolution=image.resolution,
                     width=image.width, height=image.height, source='HUMAN', world_id=None, ros_floor_id=None)])
@@ -333,3 +333,26 @@ def test_resume_cannot_bypass_the_start_record_ack(make_go2):
     go.frame('run.control', request_id='resume', op='resume', **fields)
     assert go.session.run_result['status'] == 'REJECTED'
     assert all(m.velocity == Z for m in go.outputs)
+
+
+@pytest.mark.parametrize('mode', ['classic', 'sports', 'start', 'ame2'])
+def test_goal_applies_organization_caps_and_stops_on_policy_tightening(make_go2, mode):
+    go = make_go2(mode, hold_plan=True)
+    go.locator.yaw = .6
+    go.frame('run.start', **go.request)
+    go.source.data['real_authorization'].update(max_vx=.2, max_wz=.15)
+    go.source.future.set_result(go.source.data)
+    go.until(lambda: go.session.core.out[0] > 0)
+    for _ in range(50):
+        vx, vy, wz = go.step()
+        assert 0 <= vx <= .2 and vy == 0 and abs(wz) <= .15
+    assert any(m.velocity[0] == .2 for m in go.outputs)
+    assert any(abs(m.velocity[2]) == .15 for m in go.outputs)
+    go.frame('stop', cause='drive_settings_changed', stop_ref=1)
+    assert go.session.core.out == Z and go.session.core.latch
+    assert go.mission.runs.snapshot()['status'] == 'CANCELED'
+    go.frame('unlock', lease_id=go.request['lease_id'], stop_gen=go.session.core.stop_gen)
+    go.frame('run.control', op='resume', **{k: go.request[k] for k in
+        ('request_id', 'run_id', 'lease_id', 'user_id', 'screen_id')})
+    assert go.session.run_result['status'] == 'REJECTED'
+    assert go.session.core.out == Z

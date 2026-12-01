@@ -345,7 +345,10 @@ class GatedSession(DriveSession):
             mission.interrupt('PAUSED')  # pass the same valid steering input to the existing Session
         if kind == 'stop':
             mission._emit(super().receive(frame))  # Core STOP precedes the journal and waypoint cancellation
-            mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            if server_cause(frame) == 'drive_settings_changed':
+                mission.interrupt('CANCELED', 'DRIVE_SETTINGS_CHANGED')
+            else:
+                mission.interrupt('PAUSED', 'STOPPED_BY_USER')
             return mission.drain(self._finish(state=True))
         if (kind == 'lease' and frame.get('lease_id') != self.lease_id):
             mission._emit(super().receive(frame))
