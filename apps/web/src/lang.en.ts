@@ -387,7 +387,7 @@ export const EN: Record<string, string> = {
   '영상 크게': 'Enlarge video', '지도 크게': 'Enlarge map', '회전': 'Turn', '동작': 'Actions',
   '지금 모드는 모릅니다.': 'Current mode unknown.', '바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.': 'Driving pauses about 1 s while switching. Only switches when the robot is stopped.',
   '조종권을 받은 뒤 바꿉니다.': 'Take control first, then change it.', '실기는 아직 화면에서 임무를 이어 갈 수 없습니다 · 멈추려면 STOP.': 'A real robot cannot resume the mission from the screen yet · press STOP to stop.', '「다시 시작」 뒤 이어 갈 수 있습니다.': 'You can resume after Restart.',
-  '실기 영상 준비 중(미연결)': 'Real video not ready (not connected)', '깊이 영상': 'Depth video',
+  '깊이 영상': 'Depth video',
   '카메라 영상': 'Camera video', '시험 기능 · 후진과 옆걸음은 시뮬에서 시험 중입니다.': 'Test feature · reverse and strafe are being tested in sim.',
   '실기는 손잡이를 30 % 넘게 밀면 정해진 속도로 움직입니다. 한 손잡이는 큰 쪽 한 방향만 보냅니다.': 'Real robot moves at a set speed when a stick is pushed past 30 %. Each stick sends only its larger direction.',
   '설정 확인 중 · 입력 0': 'Checking settings · input 0', '준비 중입니다.': 'Coming soon.', '지도 위에 목표를 찍어 보내는 기능은 다음 단계에서 열립니다.': 'Sending a goal by tapping the map comes in a later step.',
