@@ -2,7 +2,7 @@
 
 몸은 움직이지 않는다 (조종권 · 정지 잠김 · 임무와 상관없이 대기만 켠다). 대기는 PAIR_QR_WAIT_S 동안이고, 서버로 가는
 상태 (Observer._state) 의 qr_wait = {state: WAITING, left_s} 로 화면에 보인다. 끝나면 null.
-앞 카메라로 QR 을 실제로 읽는 길 (setup/pairing.read_offer_qr_from_front_camera) 은 아직 없다 (현장 확인 먼저).
+이 음성 동작은 설치 과정의 카메라 QR reader를 호출하지 않는다.
 """
 from foothold_agent.phone.observer import Observer
 from foothold_agent.voice import actor as A

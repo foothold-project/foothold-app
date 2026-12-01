@@ -7,6 +7,7 @@ import threading
 import time
 from pathlib import Path
 from dataclasses import replace
+from functools import partial
 from urllib.error import HTTPError, URLError
 
 from .platform import inspect, install_stop_handlers
@@ -14,8 +15,8 @@ from foothold_agent.go2_direct.loader import INHERITED_LOADER_OVERRIDE
 from foothold_agent.link.client import ReconnectForbidden
 from foothold_agent.go2_readonly.sdk import Subscriptions
 from .discovery import candidates, select
-from .pairing import (Pairing, nmcli_runner, origin, read_offer_qr_from_front_camera, server_online, setup_with_qr,
-                      ws_origin)
+from .pairing import (Pairing, front_camera_frame, nmcli_runner, origin, read_offer_qr_from_front_camera,
+                      server_online, setup_with_qr, ws_origin)
 from .runtime import Inputs, SerialUnavailable, run
 from .storage import default_path, load, save
 from .view import Status, make_server, qr_svg
@@ -26,7 +27,7 @@ from types import SimpleNamespace
 
 async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
                   preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
-                  setup_qr_reader=read_offer_qr_from_front_camera, wifi_runner=nmcli_runner, online_for=server_online):
+                  setup_qr_reader=None, wifi_runner=nmcli_runner, online_for=server_online):
     # No inherited motion setting, token, legacy config file or DDS loader can
     # silently select a different entrypoint/channel in this process.
     if INHERITED_LOADER_OVERRIDE:
@@ -81,6 +82,9 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         if setup_qr:
             # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
             status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
+            if setup_qr_reader is None:
+                setup_qr_reader = partial(read_offer_qr_from_front_camera,
+                                          frame_source=partial(front_camera_frame, subscriptions))
             pairing = await asyncio.to_thread(
                 setup_with_qr, setup_qr_reader, serial=serial, runner=wifi_runner, online_for=online_for,
                 pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server)

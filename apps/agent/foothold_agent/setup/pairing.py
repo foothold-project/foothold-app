@@ -1,6 +1,8 @@
 """Bounded pairing HTTP transport; secrets never enter URLs, reprs or errors."""
 import base64
 import binascii
+from concurrent.futures import Future
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from dataclasses import dataclass, field
 from datetime import datetime
 import json
@@ -8,6 +10,7 @@ import math
 import re
 import socket
 import subprocess
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
@@ -268,9 +271,80 @@ def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, 
     return pairing
 
 
-def read_offer_qr_from_front_camera():
-    """Contract only. Reading the phone QR with the Go2 front camera waits for an on-site check."""
-    raise NotImplementedError('front camera QR reading is not built (u08, on-site check first)')
+def front_camera_frame(subscriptions, *, timeout):
+    """Get a Go2 front-camera JPEG on the DDS participant already started by setup."""
+    from foothold_agent.go2_direct.sdk import SDK_TIMEOUT_S
+
+    deadline = time.monotonic() + timeout
+    lock = subscriptions.video_lock
+    if not lock.acquire(timeout=timeout):
+        return None
+    try:
+        if subscriptions.video_client is None:
+            from unitree_sdk2py.go2.video.video_client import VideoClient
+
+            client = VideoClient()
+            client.SetTimeout(SDK_TIMEOUT_S)
+            client.Init()
+            subscriptions.video_client = client
+        client = subscriptions.video_client
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return None
+        client.SetTimeout(min(remaining, SDK_TIMEOUT_S))
+        try:
+            code, data = client.GetImageSample()
+        finally:
+            client.SetTimeout(SDK_TIMEOUT_S)
+        return bytes(data) if code == 0 and data is not None else None
+    finally:
+        lock.release()
+
+
+def read_offer_qr_from_front_camera(*, frame_source, timeout=30):
+    """Read a setup QR from encoded images supplied as frame_source(timeout=seconds)."""
+    if not math.isfinite(timeout) or timeout < 0:
+        raise ValueError('invalid front camera QR timeout')
+    if timeout == 0:
+        return None
+    deadline = time.monotonic() + timeout
+    result = Future()
+
+    def scan():
+        import cv2
+        import numpy as np
+
+        detector = cv2.QRCodeDetector()
+        while (remaining := deadline - time.monotonic()) > 0:
+            data = frame_source(timeout=remaining)
+            if time.monotonic() >= deadline:
+                return None
+            if data:
+                image = cv2.imdecode(np.frombuffer(data, dtype=np.uint8), cv2.IMREAD_GRAYSCALE)
+                if image is not None:
+                    try:
+                        decoded, _, _ = detector.detectAndDecode(image)
+                    except UnicodeDecodeError:
+                        decoded = ''
+                    if decoded.startswith(SETUP_PREFIX):
+                        return decoded if time.monotonic() < deadline else None
+            time.sleep(max(0, min(.05, deadline - time.monotonic())))
+        return None
+
+    def read():
+        try:
+            result.set_result(scan())
+        except Exception:
+            # Neither image contents nor SDK exception details belong in setup status.
+            result.set_exception(ValueError('front camera QR reader unavailable'))
+
+    # Bound the caller even if native camera initialization or decoding stalls.
+    # The worker checks the same deadline before requesting any further frame.
+    threading.Thread(target=read, name='setup-camera-qr', daemon=True).start()
+    try:
+        return result.result(timeout=max(0, deadline - time.monotonic()))
+    except FutureTimeoutError:
+        return None
 
 
 class Pairing:

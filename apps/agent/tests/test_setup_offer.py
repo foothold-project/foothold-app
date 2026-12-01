@@ -1,7 +1,7 @@
 """u08 robot side of the phone-shown QR: fake HTTP only, no camera or real robot."""
 import pytest
 
-from foothold_agent.setup.pairing import Pairing, offer_code, read_offer_qr_from_front_camera
+from foothold_agent.setup.pairing import Pairing, offer_code
 
 CODE = 'Ab3_-' + 'x' * 19
 PID = '8b6f1d3e-1c2a-4f5b-9e7d-0a1b2c3d4e5f'
@@ -35,8 +35,3 @@ def test_claim_offer_rejects_bad_reply():
                       post=lambda p, b: {'pairing_id': PID, 'expires_at': '2026-11-28T00:05:00Z', 'poll_secret': 'short'})
     with pytest.raises(ValueError):
         pairing.claim_offer('foothold-offer:' + CODE, '1234-5678')
-
-
-def test_front_camera_reader_is_a_stub():
-    with pytest.raises(NotImplementedError):
-        read_offer_qr_from_front_camera()
