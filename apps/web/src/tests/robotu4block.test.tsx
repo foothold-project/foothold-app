@@ -161,7 +161,8 @@ describe('키 안내 보이기(팀장 01:06)', () => {
   it('큰 보기 조종 전: 3 초 다 보이고 그 뒤 한 줄(까닭)로 · 아래 동작 줄의 같은 글은 빠짐', () => {
     mount(); serve('r7');
     act(() => { $('.right .views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); });
-    expect(zoomed()).toBe(true); expect(hidden()).toBe(false); expect($('[data-u4-keys] .khint')).not.toBeNull();
+    expect(zoomed()).toBe(true); expect(hidden()).toBe(false);
+    expect($('[data-u4-keys][data-u4-island="alert"]')).not.toBeNull(); expect($('[data-u4-keys] .khint')).toBeNull();   // W186: 알림(정지 잠금)이 있으면 키 안내 줄 없이 알림 섬만(옛 키 줄 아래 알림이 붙은 큰 덩어리)
     act(() => { vi.advanceTimersByTime(KEY_SHOW_MS + 100); }); expect(hidden()).toBe(true);
     expect($('[data-u4-keys] .khint')).toBeNull();
     // W118 round 2: 접힌 「조종 시작 전」 자리 = 알림 섬 한 몸. 알림(여기선 정지 잠금)이 있으면 그 자리가 알림으로 펼침(따로 상자 없음)
