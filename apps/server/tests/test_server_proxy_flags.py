@@ -24,8 +24,14 @@ def test_allow_ips_turns_on_proxy_headers_for_listed_only():
 def test_blank_or_wildcard_is_refused():
     module = _module()
     assert module.proxy_args({'FH_FORWARDED_ALLOW_IPS': '  '}) == ['--no-proxy-headers']
-    try:
-        module.proxy_args({'FH_FORWARDED_ALLOW_IPS': '*'})
-    except SystemExit:
-        return
-    raise AssertionError('* 는 거절해야 한다')
+    for bad in ('*', '0.0.0.0/0', '::/0', '10.0.0.0/8', '10.0.0.9,0.0.0.0/0', 'gateway.local', '10.0.0.9,'):
+        try:
+            module.proxy_args({'FH_FORWARDED_ALLOW_IPS': bad})
+        except SystemExit:
+            continue
+        raise AssertionError(f'{bad!r} 는 거절해야 한다')
+
+
+def test_several_single_addresses_allowed():
+    args = _module().proxy_args({'FH_FORWARDED_ALLOW_IPS': '10.0.0.9, ::1'})
+    assert args == ['--proxy-headers', '--forwarded-allow-ips', '10.0.0.9,::1']
