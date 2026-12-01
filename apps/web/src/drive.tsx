@@ -19,8 +19,8 @@ import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
 import { LATCH_LINE, unsureStopLine } from './stopcopy';
-import { COMBO_BLOCK, DriveView, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
-import { BODY_FAULT, MEDIA_FAULT, NO_SIGNAL, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
+import { COMBO_BLOCK, DriveView, FeedNone, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
+import { BODY_FAULT, MEDIA_FAULT, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import { EmptyArt } from './emptyart';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
@@ -56,7 +56,6 @@ const pct = (b: number | null) => (b == null ? '' : `${batPct(b)}%`);
 const clamp = (v: number) => Math.max(-1, Math.min(1, v));
 /** 임무 바탕 3D 를 못 그릴 때(판이 공장 현장 좌표가 아니거나 WebGL · 모형 없음) 「3D」 단추 까닭 */
 /** 큰 지도 빈 상태(W80): 판도 라이다도 없을 때 · 3D 칸에 라이다 점이 없을 때 */
-export const MAP_NONE = '로봇 자리에 맞춘 지도가 아직 없습니다.', LIDAR_NONE = '로봇에서 라이다 점을 받지 못하고 있습니다.';
 /** 영상 거절(drive-media 닫힘 4401 · 4403 · 1008 · 그 밖 다시 붙지 않는 코드 · 실기 · 시뮬 같은 규칙)을 받은 칸인지. 조종 전 큰 지도 화면에는 영상 칸이 없어 그 글을 띠로 보인다(W84 · app-design 16:37) */
 const GONE = closedText(9999)!.replace(/ \(코드 9999\)$/, '');
 export const feedRefused = (f: DriveFeed) => f.state === 'none' && !!f.why && ([4401, 4403, 1008].map(closedText).includes(f.why) || f.why.startsWith(GONE));
@@ -611,10 +610,10 @@ function Screen(c: Ctx) {
   const mapBig = (PHONE_HOME.on ? !drv : !!mrun) || view === 'map', loc = l.state?.location ?? r.location;
   const home = useHomeMap(r.id, loc, mapBig && !mrun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
-  // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림 + 「지도 없음」 + 한 줄(시안 u11_7 짜임 · 팀장 12:29 같은 그림 · W165)
+  // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림만(팀장 12:29 같은 그림 · W165). 글 없음(W171 · 빈 상태 글 금지) · 읽기 도구에는 「지도 없음」
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
   const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
-    : scanOn ? null : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><EmptyArt kind="map" w={168} className="u1-mapnone-art" /><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
+    : scanOn ? null : <div className="u1-mapnone" role="img" aria-label="지도 없음" data-u1-map-none><p className={light ? 'g' : 'g dk'}><EmptyArt kind="map" w={168} className="u1-mapnone-art" /></p></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const saysRef = useSaysFloor();
@@ -623,8 +622,7 @@ function Screen(c: Ctx) {
       <MissionMap m={mrun ? mis : home} run={mrun} pose={loc} view={fit && mview === 'follow' ? 'fit' : mview} fallback={mapNone} on3d={setCan3} name={r.name} trail={trail}
         goal={{ robot: r.id, mine, say, lease: () => say(holderOf(r) ? PEEK_TAKE : PEEK_START) }} />
       {/* 3D(시안 u1_12): 판이 공장 현장 좌표이고 WebGL · 모형이 되면 현장 3D(MissionMap 안). 아니면 라이다 3D(로봇 탭과 같은 Lidar3D · 뒤 2 m · 한 손가락 돌기 · 두 손가락 확대 · 「뒤 2 m」 복귀) */}
-      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d>{lidarOn ? <><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} /><div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div></>
-        : <div className="u1-mapnone" role="status" data-u1-lidar-none><p className={light ? 'g' : 'g dk'}><b>라이다 점 없음</b><span>{LIDAR_NONE}</span></p></div>}</div>}
+      {mview === '3d' && !can3 && <div className="u1-l3" data-u1-lidar3d><LidarMap feed={fs.lidar} empty="" start="3d" bare real={!r.sim} />{lidarOn && <div className="g toast" data-two-finger><svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" /><path d="M21 3v5h-5" /></svg>두 손가락으로 돌리기</div>}</div>}   {/* 점이 없으면 점 없는 판(바닥 · 모형)만 · 글 없음(W171) */}
     </div>}
     {mapBig && <div className={light ? 'g u1-vcol' : 'g dk u1-vcol'} role="group" aria-label="지도 시점">
       {([['follow', en ? 'Robot' : '로봇', <path key="p" d="M12 3l7 16-7-4-7 4z" />], ['top', en ? 'Top' : '평면', <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>],
@@ -798,13 +796,12 @@ const PLAY = <path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.4
 const MAP_IC = <><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z" /><path d="M9 3v15M15 6v15" /></>;
 const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
 
-/** RGB·뎁스·지도 칸. fs = 서버 drive-media 로 받은 자료(PC serverdrive DriveView · LidarMap 그대로). 받은 값이 없으면 «… 신호 없음 · 까닭» 만(가짜 그림 0 · critique 11-10).
- *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 이유만. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
+/** RGB·뎁스·지도 칸. fs = 서버 drive-media 로 받은 자료(PC serverdrive DriveView · LidarMap 그대로). 받은 값이 없으면 흐린 카메라 꼴만(가짜 그림 0 · critique 11-10 · 빈 상태 글 없음 W171).
+ *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 같은 꼴. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
-  return <div className="dv-video" role="img" aria-label={depth ? '깊이 영상' : '카메라 영상'}>
-    {!small && <span>{NO_SIGNAL[depth ? 'depth' : 'rgb']}</span>}</div>;   {/* 서버 경유가 아닌 로봇: 같은 칸 받는 중 빈 상태와 같은 「… 신호 없음」(W165 · 개발자 말 없음) */}
+  if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} quiet />;
+  return <FeedNone ch={depth ? 'depth' : 'rgb'} label={depth ? '깊이 영상' : '카메라 영상'} />;   // 서버 경유가 아닌 로봇: 같은 칸 받는 중 빈 상태와 같은 흐린 카메라 꼴 · 글 없음(W171)
 }
 /** site = 폰 작은 지도(시안 u1_2 .mm · W31): 로봇 위치에 현장 판이 있으면 PC 로봇 탭 지도 칸(robotu4 SiteMini · 받는 대로)을 깔고 그 위에 같은 축척 · 로봇 가운데로 라이다.
  *  판이 없거나 · 아직 못 받았거나 · 라이다가 지도 기준(frame map · 판과 맞춤 모름)이면 오늘처럼 라이다만 */
@@ -818,7 +815,7 @@ function useSiteMini(on: boolean) {
 function MapView({ fs, big, site }: { fs: Fs | null; big?: boolean; site?: { c: Ctx; r: Robot } }) {
   const Mini = useSiteMini(!!fs && !big && !!site);
   if (fs) {
-    const only = <LidarMap feed={fs.lidar} empty={driveFeedText(fs.lidar, 'lidar') ? NO_SIGNAL.lidar : ''} small={!big} start="top" bare />;
+    const only = <LidarMap feed={fs.lidar} empty="" small={!big} start="top" bare />;
     return Mini && site && !big && fs.lidar.frame !== 'map'
       ? <Mini c={site.c} r={site.r} none={only} lidar={(ppm, rot) => <LidarMap feed={onBoard(fs.lidar, rot)} empty="" small start="top" bare ppm={ppm} />} /> : only;
   }

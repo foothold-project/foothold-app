@@ -631,13 +631,13 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect([...top.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label')).join()).not.toContain('—');
   });
 
-  it('보기만 하는 로봇: 카메라 · 라이다 = 「… 신호 없음」 한 줄(W133 · mai 03:28) · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
+  it('보기만 하는 로봇: 카메라 · 라이다 = 글 없음(W171 · 옛 W133 「… 신호 없음」 한 줄) · 깊이 = 「… 신호 없음 · 까닭」, 시뮬 시점 표지 없음', () => {
     mount('u-park'); serve('r7', 'r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음');
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)
     expect($('[data-u4-simtag]')).toBeNull();
     click($('[data-view="lidar"]')!);
-    expect(text($('[data-u4-big="lidar"]'))).toContain('라이다 신호 없음'); expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇');
+    expect(text($('[data-u4-big="lidar"]'))).not.toContain('라이다 신호 없음');   // W171 expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇');
     click($('[data-view="depth"]')!);
     expect(text($('[data-u4-big="depth"] [data-sd-depth]'))).toBe('깊이 카메라 신호 없음 · 보기만 하는 로봇이라 영상을 받지 않습니다');
   });
@@ -711,7 +711,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     mount('u-park', [sim, ...ON]); serve('s9', 'r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-01')!);
     expect(text($('[data-u4-big="rgb"]'))).not.toContain('보기만 하는 로봇이라');
-    expect(text($('[data-u4-big="rgb"]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(text($('[data-u4-big="rgb"]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-feed-none]')).not.toBeNull();   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     click($('[data-view="lidar"]')!);
     expect(text($('[data-u4-big="lidar"]'))).not.toContain('보기만 하는 로봇이라');
     click($('[data-view="depth"]')!);
@@ -722,7 +722,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     const sim = { ...ON.find((r) => r.id === 'r7')!, id: 's8', name: 'K-02', sim: true, owner: 'u-park', ownerName: '박OO' } as Robot;
     mount('u-park', [sim, ...ON]); serve('s8', 'r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'K-02')!);
-    expect(text($('[data-u4-big="rgb"]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(text($('[data-u4-big="rgb"]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-feed-none]')).not.toBeNull();   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
   it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
@@ -808,7 +808,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(vi.mocked(api.plan).mock.calls.map((x) => x.slice(0, 3))).toEqual([['scenarios', 's1', 2]]);
     // 앞 카메라 작은 칸: 영상이 없고 서버 위치 · 공장 좌표계 판이 있으니 시뮬 시점(시험 브라우저에는 WebGL 이 없어 까닭만) · 표지는 늘
     expect(text($('[data-u4-simtag]'))).toBe('시뮬 시점');   // 실기 로봇이라도 RGB 없이 3D 대체 그림이면 「시뮬 시점」(Codex P2-5)
-    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(text($('[data-u4-big="rgb"] [data-sd-cam]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
   it('큰 무대(팀장 23:48) = 늘 정면 · 임무 중에도 현장 꼴 없음 · 바닥 표시는 가용 판정(충전 · 점검) 그대로', async () => {

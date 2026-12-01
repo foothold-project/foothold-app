@@ -9,7 +9,6 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
-import { LIDAR_NONE, MAP_NONE } from '../drive';
 import { fitBox } from '../screens/u1mission';
 import driveSrc from '../drive.tsx?raw';
 import { REAR_LABEL } from '../proto/tileview';
@@ -76,7 +75,7 @@ describe('W80 큰 바탕 규칙: 조종 전 = 지도(u1_1) · 내가 조종 = �
   it('지도가 없으면 「지도 없음」 빈 상태 · 왼쪽 시점 칸(로봇 · 평면 · 3D) · 카메라 표지 · 작은 칸 · 보기 단추 없음', async () => {
     await open();
     expect($('.u1d')!.hasAttribute('data-map-big')).toBe(true);
-    expect($('[data-u1-map-none]')!.textContent).toBe(`지도 없음${MAP_NONE}`);
+    expect($('[data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음'); expect($('[data-u1-map-none]')!.textContent).toBe('');   // W171: 그림만 · 글 없음
     expect([...$('.u1d .u1-vcol')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇', '평면', '3D']);
     expect($('[data-u1-vtag]')).toBeNull();
     expect($('.u1d .dv-mini')).toBeNull();
@@ -162,11 +161,11 @@ describe('W80 · GATE 5553bd8e: 「3D」 = 라이다 3D(뒤 2 m · 한 손가락
       ws.onmessage?.({ data: new Float32Array(k * 3).map((_, i) => (i % 7) * 0.3).buffer as unknown as string });
     });
   };
-  it('라이다 점이 없으면 3D 칸 안 빈 상태 글', async () => {
+  it('라이다 점이 없으면 3D 칸 = 점 없는 라이다 판만 · 빈 상태 글 없음(W171)', async () => {
     await open();
     click(btn('3D'));
     expect(btn('3D').getAttribute('aria-pressed')).toBe('true');
-    expect($('[data-u1-lidar3d] [data-u1-lidar-none]')!.textContent).toBe(`라이다 점 없음${LIDAR_NONE}`);
+    expect($('[data-u1-lidar3d] [data-lidar-map]')).not.toBeNull(); expect($('[data-u1-lidar3d]')!.textContent).not.toContain('라이다 점 없음');
     expect($('[data-u1-lidar3d] [data-two-finger]')).toBeNull();   // 돌릴 것이 없으면 알약도 없음
   });
   it('라이다 점을 받으면 3D 를 눌러 Lidar3D 가 그려지고, 한 손가락 끌기로 시점이 바뀌면 「뒤 2 m」 · 누르면 돌아감', async () => {

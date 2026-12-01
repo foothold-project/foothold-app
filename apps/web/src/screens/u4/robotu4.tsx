@@ -27,7 +27,7 @@ import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, NO_SIGNAL, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, SIM_GAIT_NOTE, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
@@ -420,14 +420,14 @@ export const serialGroups = (x: string) => /^[A-Za-z0-9]{9,}$/.test(x) ? x.repla
 export const voiceCard = (m: string) => { const g = /^들린 말: 「(.*)」 · ([^:]+)$/.exec(m); return g ? { h: g[1], t: g[2] } : null; };
 export const VOICE_CARD_MS = 6000;
 export const MODE_NEED_DRIVE = '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.';
-const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => <div className="dv-video" role="img" aria-label={ch === 'rgb' ? '카메라' : '깊이 카메라'} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
-  <span style={{ padding: 12, textAlign: 'center' }}>{why && ch === 'depth' ? `${NO_SIGNAL[ch]} · ${why}` : NO_SIGNAL[ch]}</span></div>;   {/* 카메라 칸 = 「카메라 신호 없음」 한 줄(W133 · mai 03:28) · 깊이는 그대로 */}
+const NoFeed = ({ ch, why }: { ch: 'rgb' | 'depth'; why: string }) => ch === 'rgb' ? <FeedNone ch="rgb" />   // 카메라 칸 = 글 없이 흐린 카메라 꼴(W171 · 빈 상태 글 금지 · 읽기 도구에만 「카메라 신호 없음」) · 깊이는 그대로
+  : <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{why ? `${NO_SIGNAL[ch]} · ${why}` : NO_SIGNAL[ch]}</span></div>;
 /** sim = 시뮬 · 데모(r.sim): 서버가 깊이를 보내지 않아 받기 칸 대신 이름 붙은 빈칸(D7 · 소켓도 열지 않음 — drivemedia SIM_CH) · see = 조종 관문 없이 보기(s20) */
 const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
   : sim && simMedia.on ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth data-u4-depth-none><span style={{ padding: 12, textAlign: 'center' }}>{SIM_DEPTH_NONE}</span></div>
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
-const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty={can || sim ? driveFeedText(fs.lidar, 'lidar') : NO_SIGNAL.lidar} bare compact={compact} />;
+const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty="" bare compact={compact} />;   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
@@ -487,16 +487,16 @@ function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; 
 function Cam({ fs, big, can, b, demo = false, see = false, sim = false }: { fs: Feeds; big: boolean; can: boolean; b: Board; demo?: boolean; see?: boolean; sim?: boolean }) {
   const f = fs.rgb, l = b.loc;
   // 실기 보기도 받은 그림 위 「앞 카메라」 표지(시뮬 · 데모 칸과 같게 · 팀장 11/30 17:24 2-2 · GUARD 208d5a68 6 · W95: 웹 조종 허용 전 · 정지 잠김에서 표지가 없었음)
-  if (!can && see && !sim) { const held0 = !!driveFeedHeld(f); return !hasPicture(f) && driveFeedText(f, 'rgb') ? <NoFeed ch="rgb" why={FIELD_LATER} /> : <><DriveView f={f} ch="rgb" big={big} />
+  if (!can && see && !sim) { const held0 = !!driveFeedHeld(f); return !hasPicture(f) && driveFeedText(f, 'rgb') ? <NoFeed ch="rgb" why={FIELD_LATER} /> : <><DriveView f={f} ch="rgb" big={big} quiet />
     <span className={`g dk tag simtag${held0 ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held0 ? '' : undefined}>앞 카메라</span></>; }   // 실기 보기 = 조종 관문 없이(s20). 받은 그림이 있으면 멈춰도 마지막 그림 · 경고(DriveView · Codex P2)
   // 멈춰 마지막 그림이면 배지 자체로 실시간이 아님을(Codex b5b87a70 P2). 경고 글은 큰 칸 위 가운데(u4.css) · 지도 작은 창에 가리지 않게
   const held = can && !!driveFeedHeld(f);
-  if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} />
+  if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} quiet />
     <span className={`g dk tag simtag${held ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held ? '' : undefined}>앞 카메라</span></>;   // 멈춤은 그림 위 글 없이 흐림 + 보기 단추 옆 점(팀장 11/30 13:02 · 옛 판: 「앞 카메라 · 멈춤」)
   const why = !l || l.x == null || l.y == null ? '서버 위치 없음' : l.yaw == null ? '서버 방향 값 없음' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 없음')
     : !siteKey(b.v) ? null : '';   // null = 지도판에 3D 현장 없음 · 「카메라 신호 없음」 만(GUARD cc2e06e9 문구 · 까닭 설명 뺌)
   if (why === '') return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} sim={!demo} />;
-  return can && !sim ? <DriveView f={f} ch="rgb" big={big} /> : <NoFeed ch="rgb" why={sim ? why ?? '' : VIEW_ONLY} />;   // 시뮬 · 데모: 보기만이어도 시뮬 시점을 못 그리는 실제 까닭(서버 위치 없음 등 · 팀장 23:41)
+  return can && !sim ? <DriveView f={f} ch="rgb" big={big} quiet /> : <NoFeed ch="rgb" why={sim ? why ?? '' : VIEW_ONLY} />;   // 시뮬 · 데모: 보기만이어도 시뮬 시점을 못 그리는 실제 까닭(서버 위치 없음 등 · 팀장 23:41)
 }
 
 /** 가운데 3D(팀장 23:48): 로봇 정보를 보는 자리 · 늘 정면(현장 장면 없음 · 운행은 오른쪽 칸). 실제 관절값 · 자세 · 서버 applied 로 움직이고,

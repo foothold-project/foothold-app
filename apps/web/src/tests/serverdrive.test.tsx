@@ -1487,7 +1487,7 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     mount('u-park', ROBOTS, false); serve('r7'); click(row('Go2-7'));
     const big = () => $('[data-u4-big="rgb"]')!;
     expect($('[data-u4-can]')).toBeNull();
-    expect(big().textContent).toBe('카메라 신호 없음');
+    expect(big().textContent).toBe(''); expect(big().querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)
     expect($('[data-u4-isle-media]')!.textContent).toContain('현장 승인 뒤 보임');   // W133 결정 (가)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
     const s = mediaSock('rgb');
     act(() => { s.open(); s.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'AAAA' }); });
@@ -1505,7 +1505,7 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     expect(rgb()).toHaveLength(n0);   // 거절 뒤 새 소켓 없음
     const big = $('[data-u4-big="rgb"]')!;
     expect(big.querySelector('img')).toBeNull();
-    expect(big.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
+    expect(big.textContent).toBe(''); expect(big.querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
   it('총괄 · 남 담당 실기: 깊이를 고른 뒤 담당자가 조종권을 쥐어(take → recall) 조종 칸이 보기로 바뀌어도 깊이 · 그 소켓 그대로', () => {
     mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));

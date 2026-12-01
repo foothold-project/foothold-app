@@ -64,6 +64,10 @@ function empty(kind: string, art = !!ART[kind]) {   // art = false: 폰 기록(p
     expect(e!.querySelector('img, canvas')).toBeNull();
   }
   const why = e!.querySelectorAll('p');
+  if (kind === 'pick-floor') {   // W171: 지도 없는 층 칸 = 그림 + 할 일 단추만(제목 · 까닭 줄 없음 · 읽기 도구에는 aria-label)
+    expect(why).toHaveLength(0); expect(e!.querySelector('h2')).toBeNull();
+    return { e: e!, title: e!.getAttribute('aria-label'), why: '', acts: [...e!.querySelectorAll<HTMLElement>('a, button, [role="button"]')].map((x) => x.textContent) };
+  }
   expect(why).toHaveLength(1);
   expect(why[0].textContent).not.toMatch(/—/);
   return { e: e!, title: e!.querySelector('h2')!.textContent, why: why[0].textContent, acts: [...e!.querySelectorAll<HTMLElement>('a, button, [role="button"]')].map((x) => x.textContent) };
@@ -118,7 +122,7 @@ describe('지도 없음', () => {
     expect(filled()).toEqual(['지도 스캔']);
     expect($('[data-open-map]')).toBeNull();
   });
-  it('고른 층에 지도가 없으면: 그림 · 한 줄 까닭 · 칠한 「지도 스캔」 + 보조 「3D 지도 올리기」(총괄) · 「파일 올리기」(MAP c7d6da0b)', async () => {
+  it('고른 층에 지도가 없으면: 그림(글 없음 · W171 · 읽기 도구 「지도 없음」) · 칠한 「지도 스캔」 + 보조 「3D 지도 올리기」(총괄) · 「파일 올리기」(MAP c7d6da0b)', async () => {
     serve(KIM, [RA]); await open('#/map');
     const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
     if (b) { act(() => b.click()); await flush(); }

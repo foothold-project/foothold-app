@@ -125,7 +125,7 @@ describe('W133 (5) 라이다 · 카메라 칸 = 「… 신호 없음」 한 줄'
   it('보기만 하는 로봇 · 내 조종 로봇 모두 까닭 덧줄 없음(로봇 탭 · 큰 보기)', () => {
     mount('u-park'); serve('r7', 'r3');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-3')!);
-    expect($('[data-u4-big="rgb"] [data-sd-cam]')!.textContent).toBe('카메라 신호 없음');
+    expect($('[data-u4-big="rgb"] [data-sd-cam]')!.textContent).toBe('');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)
     click($('[data-view="lidar"]')!);
     expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(' · ');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-7')!);

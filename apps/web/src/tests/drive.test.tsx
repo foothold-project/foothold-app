@@ -185,7 +185,7 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     act(() => { rgb.open(); rgb.recv(video()); });
     expect($('.dv-stage img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     click(btn('지도로'));   // W80 · W88: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(오른쪽 「카메라로」 로 돌아옴 · 시안 u1_2 「지도로」)
-    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음
     expect($('.dv-mini')).toBeNull();
     expect(btn('깊이')).toBeUndefined();
     click(btn('카메라로'));
@@ -456,14 +456,14 @@ describe('조종 화면', () => {
     click(card('Go2-7').querySelector('button')!);
     expect(location.hash).toBe('#/drive/r7');
     // 실기 RGB: 서버 drive-media 를 받기 전이면 «카메라 신호 없음»(가짜 그림 0) · 폰 직결 영상 연결 시도 0
-    expect($('[data-sd-cam]').textContent).toBe('카메라 신호 없음');
+    expect($('[data-sd-cam]').textContent).toBe(''); expect($('[data-sd-cam]').getAttribute('aria-label')).toBe('카메라 신호 없음');   // W171: 흐린 카메라 꼴 · 글 없음
     expect(FakeWS.all.some((x) => /\/phone\/(media|camera)\/ws/.test(x.url))).toBe(false);
     // 지도·라이다 자료가 없으면 그리지 않는다(critique 11-10: 고정 벽·계산한 점이 실제 센서로 읽힘) — 작은 칸·큰 칸 모두 «신호 없음»
     click(btn('조종'));
     expect(w.of('lease.take')).toMatchObject([{ robot: 'r7', proto: 'fh-rt/1' }]);
-    expect($('.dv-mini [data-lidar-map]')!.textContent).toContain('라이다 신호 없음');   // 작은 칸은 조종 중(W80 첫 화면 흐름)
+    expect($('.dv-mini [data-lidar-map]')!.textContent).toBe('');   // 작은 칸은 조종 중(W80 첫 화면 흐름) · W171: 점 없는 판만 · 글 없음
     click(btn('지도로'));   // W88: 「지도로」 는 조종 중 오른쪽 줄(시안 u1_2)
-    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.textContent).toContain('지도 없음');   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
+    expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음   // W80: 판도 라이다 점도 없으면 빈 상태(그린 점 0)
     expect([...box.querySelectorAll('.dv-stage circle')].filter((x) => !x.closest('svg.ic'))).toHaveLength(0);   // 단추 그림(svg.ic) 말고는 원(라이다 점) 없음
     click(btn('카메라로'));
     expect(holderNow()).toBe('조종나폰');
@@ -2836,7 +2836,7 @@ describe('폰 u1 임무 화면(보이기만)', () => {
   it('[23:47 → W80] 임무 중 지도를 못 받으면 큰 바탕은 「지도 없음」 빈 상태(그린 그림 없음) · 보기 표지 없음', async () => {
     await open(RUN, null);
     expect($('.u1d svg.u1-mmap')).toBeNull();
-    expect($('.u1d [data-u1-map-none]')!.textContent).toContain('지도 없음');
+    expect($('.u1d [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음
     expect($('[data-u1-vtag]')).toBeNull();
     expect(u1AppCss).not.toMatch(/\.u1-vtag\{/);   // W88: 「앞 카메라」 표지는 시안에 없어 뺌
   });
@@ -3169,12 +3169,12 @@ describe('폰 u1 임무 화면(보이기만)', () => {
     click(btn('평면'));
     expect(btn('평면').getAttribute('aria-pressed')).toBe('true');
     expect($('.u1d svg.u1-mmap')!.getAttribute('viewBox')).toBe('0 0 200 100');
-    const d3 = btn('3D');   // W80 · GATE 5553bd8e: 공장 현장 판이 아니면 3D = 라이다 3D(로봇 탭과 같은 Lidar3D) · 라이다 점이 없으면 3D 칸 안 빈 상태 글
+    const d3 = btn('3D');   // W80 · GATE 5553bd8e: 공장 현장 판이 아니면 3D = 라이다 3D(로봇 탭과 같은 Lidar3D) · 라이다 점이 없으면 3D 칸 = 점 없는 판(글 없음 · W171)
     expect(d3.getAttribute('aria-disabled')).toBeNull();
     expect(d3.getAttribute('data-view-3d')).toBe('lidar');
     click(d3);
     expect(d3.getAttribute('aria-pressed')).toBe('true');
-    expect($('.u1d [data-u1-lidar3d] [data-u1-lidar-none]')!.textContent).toContain('라이다 점 없음');
+    expect($('.u1d [data-u1-lidar3d] [data-lidar-map]')).not.toBeNull(); expect($('.u1d [data-u1-lidar3d]')!.textContent).not.toContain('라이다 점 없음');   // W171: 점 없는 판만 · 글 없음
     expect(text()).not.toContain('3D 지도 준비 중');
     expect(u1AppCss).toMatch(/\.u1d \.u1-vcol\{position:absolute;left:12px;top:118px;width:46px;padding:5px;display:flex;flex-direction:column;gap:4px;border-radius:16px/);
     // 밝은 판: 폰 틀 .fh.light .dv-hud .btn 규칙(drive.css)이 덮지 않게 — 고른 칸 = 시안 #1f2421 채움 · 흰 글자, 안 고른 칸 = 바탕 없음
@@ -3277,7 +3277,7 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     expect(media('rgb')).toHaveLength(0);   // 시뮬은 라이다만(app-lx 10:46) · rgb · 뎁스는 열지 않음
     expect(media('depth')).toHaveLength(0);
     expect(media('lidar').filter((x) => x.readyState !== 3)).toHaveLength(1);
-    expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
+    expect(box.querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음'); expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만) · 시뮬 까닭 버림
     expect(box.querySelector('img.dv-video')).toBeNull();
     act(() => media('lidar')[0].drop(4403));
     act(() => { vi.advanceTimersByTime(10_000); });
@@ -3290,18 +3290,18 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
       open(false);
       expect(media('lidar')).toHaveLength(1);   // 꺼짐 = 새 소켓 없음(앞의 하나뿐)
       expect(media('rgb')).toHaveLength(0);
-      expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
+      expect(box.querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음'); expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만) · 시뮬 까닭 버림
     } finally { simMedia.on = true; }
   });
   it('W44 데모 u1(실서버 live-0953 폰 K-04): 카메라 칸은 「카메라 영상 없음 · 라이다만」 · 「시뮬」 이라 말하지 않음 · simMedia 꺼도 「아직 영상 없음」', () => {
     open(true);
-    expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 03:28 · 04:24): 칸은 한 줄 · 시뮬 까닭 버림
+    expect(box.querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음'); expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('');   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만) · 시뮬 까닭 버림
     expect(box.textContent).not.toContain('시뮬 로봇은');
     act(() => root?.unmount()); root = null; box.remove();
     simMedia.on = false;
     try {
       open(true);
-      expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('카메라 신호 없음');   // W133(mai 04:24)
+      expect(box.querySelector('[data-sd-cam]')!.getAttribute('aria-label')).toBe('카메라 신호 없음'); expect(box.querySelector('[data-sd-cam]')!.textContent).toBe('');   // W171(옛 W133 mai 04:24 한 줄)
       expect(box.textContent).not.toContain('시뮬 로봇은');
     } finally { simMedia.on = true; }
   });

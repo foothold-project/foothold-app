@@ -10,7 +10,6 @@ import { api } from '../api';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
 import u1AppCss from '../screens/u1.app.css?raw';
-import { MAP_NONE } from '../drive';
 import { NO_SIGNAL } from '../drivemedia';
 import driveSrc from '../drive.tsx?raw';
 import { emptyArtSrc } from '../emptyart';
@@ -75,15 +74,16 @@ beforeEach(() => {
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); settings.mockRestore(); simTune(null); PHONE_HOME.on = true; });   // 제품 값으로 되돌림(전역 끔은 W84 에서 없앰)
 
 describe('W165 폰 조종 지도 칸 「지도 없음」 = 지도 탭 빈 층과 같은 그림', () => {
-  it('빈 상태 카드에 지도 그림(map) 하나 · 글은 「지도 없음」 + 한 줄 그대로', async () => {
+  it('빈 상태 카드에 지도 그림(map) 하나 · 글 없음(W171) · 읽기 도구에는 「지도 없음」', async () => {
     await open();
     const card = $('[data-u1-map-none]')!;
-    expect(card.textContent).toBe(`지도 없음${MAP_NONE}`);
+    expect(card.textContent).toBe('');
+    expect(card.getAttribute('aria-label')).toBe('지도 없음');
     const art = card.querySelector<HTMLImageElement>('img[data-empty-art]');
     expect(art).not.toBeNull();
     expect(art!.dataset.emptyArt).toBe('map');
     expect(art!.getAttribute('src')).toBe(emptyArtSrc('map', art!.dataset.tone as 'light' | 'dark'));
-    expect(art!.getAttribute('alt')).toBe('');   // 꾸밈 · 읽기 도구는 글만
+    expect(art!.getAttribute('alt')).toBe('');   // 꾸밈 · 읽기 도구는 칸 aria-label
     expect(card.querySelectorAll('img').length).toBe(1);
   });
   it('지도 탭 빈 층(PC 층 칸 · 썸네일)도 같은 map 그림을 쓴다', () => {
@@ -109,18 +109,19 @@ describe('W165 이어서: 폰 작은 지도 칸(MapView) 빈 상태 = 그림만 
 });
 
 describe('W165 이어서: 서버 경유가 아닌 실기 = 영상 칸에 개발자 말 없음', () => {
-  it('fs 없음(serverDrive 아닌 실기 · 옛 흐름 카메라 큰 칸) = 같은 칸 다른 빈 상태와 같은 「카메라 신호 없음」', async () => {
+  it('fs 없음(serverDrive 아닌 실기 · 옛 흐름 카메라 큰 칸) = 같은 칸 다른 빈 상태와 같은 흐린 카메라 꼴 · 글 없음(W171)', async () => {
     PHONE_HOME.on = false;
     await open({ robots: ROBOTS });
     const v = $('.dv-video[aria-label="카메라 영상"]');
     expect(v).not.toBeNull();
-    expect(v!.textContent).toBe(NO_SIGNAL.rgb);
+    expect(v!.textContent).toBe('');
+    expect(box.textContent).not.toContain(NO_SIGNAL.rgb);
     expect(box.textContent).not.toContain('실기 영상 준비 중');
     expect(box.textContent).not.toContain('미연결');
   });
-  it('깊이 칸도 같은 결(「깊이 카메라 신호 없음」) · 옛 글 상수 없음', () => {
+  it('깊이 칸도 같은 결(흐린 카메라 꼴 · W171) · 옛 글 상수 없음', () => {
     expect(driveSrc).not.toContain('실기 영상 준비 중');
     expect(driveSrc).not.toContain('깊이 영상 없음 · 기능 준비 중');
-    expect(driveSrc).toMatch(/NO_SIGNAL\[depth \? 'depth' : 'rgb'\]/);
+    expect(driveSrc).toMatch(/<FeedNone ch=\{depth \? 'depth' : 'rgb'\}/);
   });
 });

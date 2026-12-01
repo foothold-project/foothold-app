@@ -2203,7 +2203,7 @@ describe('지도 탭 · 시안 u7', () => {
     for (const w of ['억 점', 'GLIM', '3DGS', '사진']) expect(box.textContent, w).not.toContain(w);
     await click(rows[1]);
     expect(card('미리 보기').querySelector('[data-prev-title]')!.textContent).toBe('본동 · 2층');
-    expect(card('미리 보기').querySelector('[data-empty="pick-floor"] h2')!.textContent).toBe('지도 없음');   // 판 없는 층 = 지도 0 개 칸과 같은 부품 · 숫자 없음
+    expect(card('미리 보기').querySelector('[data-empty="pick-floor"]')!.getAttribute('aria-label')).toBe('지도 없음'); expect(card('미리 보기').querySelector('[data-empty="pick-floor"] h2')).toBeNull();   // W171: 그림 + 단추만   // 판 없는 층 = 지도 0 개 칸과 같은 부품 · 숫자 없음
     expect(card('미리 보기').querySelector('[data-clay]')).toBeNull();
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull(); expect($('[data-pv-fade]')).toBeNull();   // 지도 없음에서 지도 열기 = 거짓 단추라 없음
   });
@@ -2632,7 +2632,7 @@ describe('W60 오른쪽 칸 흐름', () => {
     serve(signedIn(KIM, { ...UP, 'POST /floors/f2/map-versions': { status: 201, body: ver('v3', 3, { floor_id: 'f2' }) } }));
     await toPick();
     await click($('[data-floor-row="f2"]'));
-    expect($('[data-flow-pane] [data-flow="home"] [data-empty="pick-floor"] h2')!.textContent).toBe('지도 없음');
+    expect($('[data-flow-pane] [data-flow="home"] [data-empty="pick-floor"]')!.getAttribute('aria-label')).toBe('지도 없음'); expect($('[data-flow-pane] [data-flow="home"] [data-empty="pick-floor"] h2')).toBeNull();   // W171: 그림 + 단추만
     expect($('[data-flow-pane] [data-floor-add]')).toBeTruthy();
     expect(all('[data-flow="home"] button').map((x) => x.textContent)).toEqual(['층 추가', '지도 스캔', '지도 올리기']);   // 옛 「3D 지도 올리기」 · 「그림 파일 올리기」 둘 → 하나
     await drop('[data-flow-input]', [PNG(), YAML()]);
