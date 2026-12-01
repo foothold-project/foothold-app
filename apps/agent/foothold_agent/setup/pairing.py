@@ -6,7 +6,10 @@ from datetime import datetime
 import json
 import math
 import re
+import socket
+import subprocess
 import time
+from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 from uuid import UUID
@@ -121,7 +124,7 @@ def parse_setup_qr(text):
 
 WIFI_STAGES = ('SWITCHING', 'JOINED', 'RETURNED')
 WIFI_REASONS = ('NETWORK_NOT_FOUND', 'AUTH_FAILED', 'TIMEOUT', 'SERVER_UNREACHABLE',
-                'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID')
+                'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID', 'WIFI_TOOL_FAILED')
 # nmcli exit codes: 3 timeout, 4 activation failed (wrong password is the usual case), 10 no such AP/device.
 NMCLI_REASON = {10: 'NETWORK_NOT_FOUND', 4: 'AUTH_FAILED', 3: 'TIMEOUT'}
 
@@ -151,7 +154,9 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     (by UUID, so a saved profile with the same name stays) and bring the previous Wi-Fi (the Go2
     hotspot) back up. `runner(argv, *, input, timeout) -> (rc, stdout)`; `online(*, timeout) -> bool`.
     After the failure: UUID list 3 + delete 3 + up 10 = 16 s at most, inside 30 s.
-    The password goes on stdin (`--ask`), never in argv, so it is not visible in the process list."""
+    The password goes on stdin (`--ask`), never in argv, so it is not visible in the process list.
+    If the saved profiles cannot be listed first, it does not switch at all (WIFI_TOOL_FAILED); if they
+    cannot be listed after a failure, nothing is deleted. Returns `undo()` for a later step that fails."""
     _ssid(ssid), _psk(psk)
     rc, out = runner(['nmcli', '-t', '-f', 'NAME,TYPE', 'connection', 'show', '--active'], timeout=5)
     previous = next((line.rsplit(':', 1)[0].replace('\\:', ':') for line in out.splitlines()
@@ -159,6 +164,18 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     if previous is None:
         raise WifiSwitchFailed('no active Wi-Fi to return to; not switching', 'NETWORK_NOT_FOUND')
     before = _uuids(runner)
+    if before is None:
+        raise WifiSwitchFailed('cannot list saved Wi-Fi profiles; not switching', 'WIFI_TOOL_FAILED')
+
+    def undo():
+        after = _uuids(runner)
+        made = sorted(after - before) if after is not None else []
+        for argv in [['nmcli', 'connection', 'delete', 'uuid', u] for u in made] + [
+                ['nmcli', '--wait', '8', 'connection', 'up', 'id', previous]]:
+            try:
+                runner(argv, timeout=ROLLBACK_TIMEOUT_S if 'up' in argv else 3)
+            except Exception:
+                pass
     started = clock()
     try:
         rc, _ = runner(['nmcli', '--wait', '10', '--ask', 'device', 'wifi', 'connect', ssid],
@@ -177,16 +194,69 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
         if clock() - asked > ONLINE_TIMEOUT_S + 1:
             reason = 'SERVER_UNREACHABLE'
     if reason is None:
-        return
-    after = _uuids(runner)
-    made = sorted(after - before) if before is not None and after is not None else []
-    for argv in [['nmcli', 'connection', 'delete', 'uuid', u] for u in made] + [
-            ['nmcli', '--wait', '8', 'connection', 'up', 'id', previous]]:
-        try:
-            runner(argv, timeout=ROLLBACK_TIMEOUT_S if 'up' in argv else 3)
-        except Exception:
-            pass
+        return undo
+    undo()
     raise WifiSwitchFailed('field Wi-Fi failed; returned to the previous Wi-Fi', reason)
+
+
+def nmcli_runner(argv, *, input=None, timeout):
+    """The real `runner` for join_wifi: no shell, bounded, output kept local."""
+    done = subprocess.run(argv, input=input, capture_output=True, text=True, timeout=timeout, check=False)
+    return done.returncode, done.stdout
+
+
+def server_online(server):
+    """The real `online` for join_wifi: can a TCP connection reach the server origin in time?"""
+    parsed = urlsplit(origin(server))
+    port = parsed.port or (443 if parsed.scheme == 'https' else 80)
+
+    def online(*, timeout):
+        try:
+            socket.create_connection((parsed.hostname, port), timeout=timeout).close()
+        except OSError:
+            return False
+        return True
+    return online
+
+
+def setup_with_qr(read_qr, *, serial, runner, online_for, pairing_factory=None, credentials=None,
+                  server=None, clock=time.monotonic):
+    """Install/register step (wifiqr-1202 N3): read the setup QR, move to the field Wi-Fi, then claim the
+    offer and report progress. A robot that already has `credentials` only moves its Wi-Fi (no claim, so no
+    new pairing and no token change). A QR for another server than `server` (or the saved one) is refused
+    before any network change. `online_for(server)` gives join_wifi's `online`. Returns the claimed Pairing to
+    poll, or None for a Wi-Fi-only move. Any failure after the move returns to the previous Wi-Fi; raises
+    WifiSwitchFailed with the reason. Reports are best effort and never carry the password."""
+    try:
+        qr = parse_setup_qr(read_qr())
+    except ValueError:
+        raise WifiSwitchFailed('setup QR unreadable', 'QR_INVALID') from None
+    expected = server or (ws_origin(credentials.agent_ws_url) if credentials is not None else None)
+    if expected is not None and expected != qr.server:
+        raise WifiSwitchFailed('setup QR is for another server', 'QR_INVALID')
+    pairing = (pairing_factory or Pairing)(qr.server)
+    pairing.report_wifi(qr.code, 'SWITCHING')
+    try:
+        undo = join_wifi(qr.ssid, qr.psk, runner=runner, online=online_for(qr.server), clock=clock)
+    except WifiSwitchFailed as error:
+        pairing.report_wifi(qr.code, 'RETURNED', error.reason)
+        raise
+    pairing.report_wifi(qr.code, 'JOINED')
+    if credentials is not None:
+        return None
+    try:
+        pairing.claim_offer(OFFER_PREFIX + qr.code, serial)
+    except HTTPError as error:
+        undo()
+        if error.code == 404:
+            # The server already wrote QR_EXPIRED or QR_REUSED on the offer; the robot cannot tell which.
+            raise WifiSwitchFailed('setup code expired or used; returned to the previous Wi-Fi', 'QR_EXPIRED') from None
+        raise WifiSwitchFailed('claim refused; returned to the previous Wi-Fi', 'SERVER_UNREACHABLE') from None
+    except (OSError, ValueError, KeyError):
+        pairing.report_wifi(qr.code, 'RETURNED', 'SERVER_UNREACHABLE')
+        undo()
+        raise WifiSwitchFailed('claim failed; returned to the previous Wi-Fi', 'SERVER_UNREACHABLE') from None
+    return pairing
 
 
 def read_offer_qr_from_front_camera():

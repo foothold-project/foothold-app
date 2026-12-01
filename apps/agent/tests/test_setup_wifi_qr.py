@@ -51,9 +51,12 @@ NEW_UUID = '22222222-2222-2222-2222-222222222222'
 
 class Fake:
     """nmcli stand-in with a fake clock; each call costs min(cost, its own timeout)."""
-    def __init__(self, connect_rc=0, online=True, connect_cost=12.0, online_cost=1.0):
+    def __init__(self, connect_rc=0, online=True, connect_cost=12.0, online_cost=1.0, overrun=False, uuid_fail=()):
         self.t, self.calls, self.connect_rc, self.up, self.connect_cost = 0.0, [], connect_rc, online, connect_cost
         self.online_cost, self.online_timeouts, self.connected = online_cost, [], False
+        # overrun: an `online` that ignores its time limit and still says yes (review N7).
+        # uuid_fail: which UUID listings fail, 'before' and/or 'after' the connect (review N8).
+        self.overrun, self.uuid_fail = overrun, uuid_fail
 
     def clock(self):
         return self.t
@@ -65,6 +68,8 @@ class Fake:
             return 0, 'lo:loopback\ngo2-hotspot:802-11-wireless\n'
         if argv[1:5] == ['-t', '-f', 'UUID', 'connection']:
             self.t += min(1.0, timeout)
+            if ('after' if self.connected else 'before') in self.uuid_fail:
+                return 8, ''
             return 0, OLD_UUID + '\n' + (NEW_UUID + '\n' if self.connected else '')
         if 'connect' in argv:
             self.t += min(self.connect_cost, timeout)
@@ -77,6 +82,9 @@ class Fake:
 
     def online(self, *, timeout):
         self.online_timeouts.append(timeout)
+        if self.overrun:
+            self.t += self.online_cost
+            return self.up
         self.t += min(self.online_cost, timeout)
         return self.up and self.online_cost <= timeout
 
@@ -103,6 +111,8 @@ def test_failure_returns_to_hotspot_within_30s(fake):
     connect_at = next(i for i, c in enumerate(fake.calls) if 'connect' in c[0])
     after = sum(c[2] for c in fake.calls[connect_at + 1:]) + sum(fake.online_timeouts)
     assert after <= 30.0 and fake.t - failed_at <= 30.0
+    # Review N6: the whole attempt, from the first nmcli call to being back on the hotspot, stays inside 30 s.
+    assert fake.t <= 30.0
     deletes = [c[0] for c in fake.calls if 'delete' in c[0]]
     assert deletes == [['nmcli', 'connection', 'delete', 'uuid', NEW_UUID]]  # the saved same-name profile stays
 
@@ -124,6 +134,7 @@ def test_no_active_wifi_refuses_before_touching_network():
     (Fake(connect_rc=3), 'TIMEOUT'), (Fake(connect_cost=999), 'TIMEOUT'),
     (Fake(online=False), 'SERVER_UNREACHABLE'), (Fake(connect_rc=1), 'TIMEOUT'),
     (Fake(online_cost=999), 'SERVER_UNREACHABLE'),
+    (Fake(online_cost=8, overrun=True), 'SERVER_UNREACHABLE'),  # review N7: says yes, but too late
 ])
 def test_failure_reason(fake, reason):
     with pytest.raises(WifiSwitchFailed) as error:
@@ -156,3 +167,122 @@ def test_ssid_starting_with_dash_refused_before_nmcli():
     with pytest.raises(ValueError):
         join_wifi('-x', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
     assert fake.calls == []
+
+
+# Unit 2 · review N8: when the UUID listing fails, fail safe and never touch a saved profile.
+def test_uuid_listing_fails_before_connect_stops_without_switching():
+    fake = Fake(uuid_fail=('before',))
+    with pytest.raises(WifiSwitchFailed) as error:
+        join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
+    assert error.value.reason == 'WIFI_TOOL_FAILED'
+    assert not any('connect' in c[0] or 'delete' in c[0] for c in fake.calls)
+
+
+def test_uuid_listing_fails_after_failure_returns_without_deleting():
+    fake = Fake(connect_rc=4, uuid_fail=('after',))
+    with pytest.raises(WifiSwitchFailed) as error:
+        join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
+    assert error.value.reason == 'AUTH_FAILED'  # the real cause stays; a leftover profile is only logged
+    assert not any('delete' in c[0] for c in fake.calls)  # the saved same-SSID profile (OLD_UUID) stays
+    assert [c[0][-3:] for c in fake.calls if 'up' in c[0]] == [['up', 'id', 'go2-hotspot']]
+    assert fake.t <= 30.0
+
+
+# Unit 2 · review N3: the install/register step runs QR -> parse -> join_wifi -> claim -> report.
+from urllib.error import HTTPError  # noqa: E402
+
+from foothold_agent.setup.pairing import Pairing, setup_with_qr  # noqa: E402
+from foothold_agent.setup.storage import Credentials  # noqa: E402
+
+ROBOT = '33333333-3333-3333-3333-333333333333'
+
+
+class FakeServer:
+    def __init__(self, claim='ok'):
+        self.posts, self.claim = [], claim
+
+    def factory(self, server):
+        self.server = server
+        return Pairing(server, post=self.post)
+
+    def post(self, path, body):
+        self.posts.append((path, dict(body)))
+        if path.endswith('/claim'):
+            if self.claim == 'gone':
+                raise HTTPError(path, 404, 'not found', None, None)
+            if self.claim == 'down':
+                raise OSError('unreachable')
+            import time
+            from datetime import datetime, timezone
+            return {'pairing_id': '44444444-4444-4444-4444-444444444444', 'poll_secret': 's' * 43,
+                    'expires_at': datetime.fromtimestamp(time.time() + 300, timezone.utc).isoformat()}
+        return {}
+
+    def stages(self):
+        return [(b['stage'], b.get('reason')) for p, b in self.posts if p.endswith('/wifi')]
+
+
+def run_setup(fake, server, text=None, credentials=None):
+    return setup_with_qr(lambda: qr() if text is None else text, serial='2234-5678', runner=fake.run,
+                         online_for=lambda origin: fake.online, clock=fake.clock, pairing_factory=server.factory,
+                         credentials=credentials)
+
+
+def test_setup_joins_then_claims_and_reports():
+    fake, server = Fake(), FakeServer()
+    pairing = run_setup(fake, server)
+    assert server.server == 'https://app.example.invalid'
+    assert server.stages() == [('SWITCHING', None), ('JOINED', None)]
+    assert server.posts[-1] == ('/api/v1/pairing/offer/claim', {'code': CODE, 'robot_serial': '2234-5678'})
+    assert pairing is not None and pairing._secret == 's' * 43
+    assert all(PSK not in str(b) for _, b in server.posts)
+    assert not any('up' in c[0] for c in fake.calls)
+
+
+def test_setup_bad_qr_touches_nothing():
+    fake, server = Fake(), FakeServer()
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server, text='foothold-setup:!!!')
+    assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []
+
+
+def test_setup_wifi_failure_returns_and_reports_reason():
+    fake, server = Fake(connect_rc=4), FakeServer()
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.reason == 'AUTH_FAILED'
+    assert server.stages() == [('SWITCHING', None), ('RETURNED', 'AUTH_FAILED')]
+    assert not any(p.endswith('/claim') for p, _ in server.posts)
+    assert any(c[0][-3:] == ['up', 'id', 'go2-hotspot'] for c in fake.calls)
+
+
+@pytest.mark.parametrize('claim,reason,stages', [
+    # 404: the server already wrote QR_EXPIRED or QR_REUSED on the offer; do not overwrite it.
+    ('gone', 'QR_EXPIRED', [('SWITCHING', None), ('JOINED', None)]),
+    ('down', 'SERVER_UNREACHABLE', [('SWITCHING', None), ('JOINED', None), ('RETURNED', 'SERVER_UNREACHABLE')]),
+])
+def test_setup_claim_failure_returns_to_hotspot(claim, reason, stages):
+    fake, server = Fake(), FakeServer(claim)
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server)
+    assert error.value.reason == reason and server.stages() == stages
+    assert [c[0] for c in fake.calls if 'delete' in c[0]] == [['nmcli', 'connection', 'delete', 'uuid', NEW_UUID]]
+    assert [c[0][-3:] for c in fake.calls if 'up' in c[0]] == [['up', 'id', 'go2-hotspot']]
+
+
+def saved(server='wss://app.example.invalid/api/v1/agent'):
+    return Credentials(ROBOT, '2234-5678', 'fake-agent-token', server)
+
+
+def test_registered_robot_only_moves_wifi():
+    fake, server = Fake(), FakeServer()
+    assert run_setup(fake, server, credentials=saved()) is None
+    assert server.stages() == [('SWITCHING', None), ('JOINED', None)]
+    assert not any(p.endswith('/claim') or p.endswith('/start') for p, _ in server.posts)
+
+
+def test_registered_robot_refuses_qr_for_another_server():
+    fake, server = Fake(), FakeServer()
+    with pytest.raises(WifiSwitchFailed) as error:
+        run_setup(fake, server, credentials=saved('wss://other.example.invalid/api/v1/agent'))
+    assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []

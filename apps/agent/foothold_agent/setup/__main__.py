@@ -14,7 +14,8 @@ from foothold_agent.go2_direct.loader import INHERITED_LOADER_OVERRIDE
 from foothold_agent.link.client import ReconnectForbidden
 from foothold_agent.go2_readonly.sdk import Subscriptions
 from .discovery import candidates, select
-from .pairing import Pairing, origin, ws_origin
+from .pairing import (Pairing, nmcli_runner, origin, read_offer_qr_from_front_camera, server_online, setup_with_qr,
+                      ws_origin)
 from .runtime import Inputs, SerialUnavailable, run
 from .storage import default_path, load, save
 from .view import Status, make_server, qr_svg
@@ -28,7 +29,8 @@ PAIR_FAILED_WAIT_S = 8.0  # 등록 실패 말 (약 3 s) + 본체 스피커 늦�
 
 async def connect(args, status, stop, *, discover=candidates, subscriptions_factory=Subscriptions,
                   preflight=inspect, pairing_factory=Pairing, runtime=run, depth_factory=DepthSource,
-                  announce_code=None, announce_failed=None):
+                  announce_code=None, announce_failed=None,
+                  setup_qr_reader=read_offer_qr_from_front_camera, wifi_runner=nmcli_runner, online_for=server_online):
     # No inherited motion setting, token, legacy config file or DDS loader can
     # silently select a different entrypoint/channel in this process.
     if INHERITED_LOADER_OVERRIDE:
@@ -37,7 +39,8 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
     status.update(preflight={'installation_ready': report['installation_ready'], 'issues': report['issues']})
     saved_credentials = credentials = load(args.config)
     server = origin(args.server) if args.server else ws_origin(credentials.agent_ws_url) if credentials else None
-    if server is None:
+    setup_qr = getattr(args, 'setup_qr', False)
+    if server is None and not setup_qr:
         raise ValueError('first connection requires --server HTTPS origin')
     if credentials is not None and server != ws_origin(credentials.agent_ws_url):
         raise PermissionError('saved connection belongs to another server')
@@ -78,18 +81,27 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         if credentials is not None and ((credentials.identity_source == 'mac') !=
                                         (inputs.mac_identity is not None)):
             raise PermissionError('saved identity source differs')
-        if credentials is None or getattr(args, 'repair', False):
-            pairing = pairing_factory(server)
-            await asyncio.to_thread(pairing.start, serial)
-            status.update(code=pairing.code, expires_at=pairing.expires_at, qr=qr_svg(pairing.code),
-                          mode='웹에서 '+('로봇 컴퓨터' if getattr(args, 'onboard', False) else '노트북')+' 화면의 코드를 넣고 이름을 입력하세요')
-            # 화면 없는 Jetson: 음성이 켜져 있으면 본체 스피커로 코드를 한 자씩 한 번 (실패해도 페어링은 그대로)
-            if announce_code is None:
-                from foothold_agent.voice.runner import announce_pair_code as announce_code
-            try:
-                announce_code(os.environ, pairing.code)
-            except Exception:
-                pass
+        repair = getattr(args, 'repair', False)
+        if setup_qr:
+            # wifiqr-1202 N3: one QR moves the robot to the field Wi-Fi, then claims (or, already paired, only moves).
+            status.update(mode='폰 앱의 설치 QR 을 로봇 앞 카메라에 보여 주세요')
+            pairing = await asyncio.to_thread(
+                setup_with_qr, setup_qr_reader, serial=serial, runner=wifi_runner, online_for=online_for,
+                pairing_factory=pairing_factory, credentials=None if repair else credentials, server=server)
+            server = server or (pairing.server if pairing is not None else None)
+        if credentials is None or repair:
+            if pairing is None:
+                pairing = pairing_factory(server)
+                await asyncio.to_thread(pairing.start, serial)
+                status.update(code=pairing.code, expires_at=pairing.expires_at, qr=qr_svg(pairing.code),
+                              mode='웹에서 '+('로봇 컴퓨터' if getattr(args, 'onboard', False) else '노트북')+' 화면의 코드를 넣고 이름을 입력하세요')
+                # 화면 없는 Jetson: 음성이 켜져 있으면 본체 스피커로 코드를 한 자씩 한 번 (실패해도 페어링은 그대로)
+                if announce_code is None:
+                    from foothold_agent.voice.runner import announce_pair_code as announce_code
+                try:
+                    announce_code(os.environ, pairing.code)
+                except Exception:
+                    pass
             try:
                 while not stop.is_set():
                     if inputs.mac_identity is not None:
@@ -249,6 +261,8 @@ def main(argv=None):
     parser.add_argument('--server', help='first run: HTTPS server origin; later recovered from private saved connection')
     parser.add_argument('--repair', action='store_true',
                         help='explicitly pair again; replace the saved token only after phone confirmation succeeds')
+    parser.add_argument('--setup-qr', action='store_true',
+                        help='read the phone setup QR (field Wi-Fi + server); a paired robot only moves its Wi-Fi')
     parser.add_argument('--onboard', action='store_true', help='fixed robot computer installation; bind directly observed body without operator confirmation')
     parser.add_argument('--nic', help='choose one detected dedicated wired NIC when there are multiple')
     parser.add_argument('--port', type=int, default=9611)
