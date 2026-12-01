@@ -91,7 +91,7 @@ describe('drive.tsx 작은 지도 연결 · CSS', () => {
   it('W37 · W36 → W88 정지 잠금: Damping 은 시안 u1_3 대로 정지 자리(오른 12 · 아래 12 · 92 × 68)를 넘겨받고 정지는 가림 · 모드 칸은 그대로 · 옛 낮은 화면 옮김 규칙 없음', () => {
     expect(u1AppCss).not.toMatch(/\.u1d\[data-stop-held\] \.u1-col \.u1-mode\{display:none\}/);
     expect(u1AppCss).not.toMatch(/\.u1d \.u1-damp\{right:calc\(12px \+ 92px \+ 8px\)!important/);
-    expect(driveSrc).toContain(`className="stop u1-damp" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }}`);
+    expect(driveSrc).toContain("className={`stop u1-damp${noDamp != null ? ' gray' : ''}`} style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }}");   // W177: 기울면 회색(시안 u1_4) · 자리 그대로
     expect(u1AppCss).toContain('.fh-head[data-u1] .fh-stop[data-swap]{visibility:hidden}');
   });
   it('W44 낮은 가로 폰: 오른쪽 열 단추 넷이면 높이 420 미만에서 모드 칸 접음(말하기가 「조종권 회수」 를 덮던 것 · 844×390) · 여러 줄 꼴', () => {

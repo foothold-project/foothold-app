@@ -205,7 +205,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(scr()).toBe('u2_connect');
     expect(step()).toEqual({ active: 0, complete: 0 });
     expect($('[data-u2] [aria-label="로봇 등록 QR"]')).toBeTruthy();
-    expect($('[data-u2-voice]')!.textContent).toContain('Hey Foothold, QR 등록');
+    expect($('[data-u2-voice]')).toBeNull();   // W177: 승인 시안 s3 1 에 음성 줄 없음(말로 시작은 흐름 그림에만)
     expect($('[data-installer]')).toBeNull();
     await click($('[data-u2-phone]'));
     // OWNER-1859 계약: offer_id 는 주소 · 코드는 본문(주소에 넣지 않음 · 접속 기록에 남지 않게)
@@ -229,8 +229,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     const name = $<HTMLInputElement>('[data-u2] input[name="name"]')!;
     expect(name.value).toBe('Go2-5678');
     act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'K-09'); name.dispatchEvent(new Event('input', { bubbles: true })); });
-    await click($('[data-u2] [aria-label="임무"]'));
-    await click([...document.querySelectorAll('[role="option"]')].find((o) => o.textContent === '공정 순찰 A'));
+    await click([...document.querySelectorAll('[data-u2-mission-chip]')].find((o) => o.textContent === '공정 순찰 A'));   // W177: 임무 칩(시안 .fl)
     act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
     expect(calls.filter((c) => c.method === 'PATCH').map((c) => c.body)).toEqual([{ name: 'K-09' }]);
     expect(calls.filter((c) => c.path === '/assignments').map((c) => c.body)).toEqual([{ scenario_id: 'sc1', scenario_version: 3, robot_id: 'r-new' }]);
@@ -263,13 +262,14 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect($('[data-u2-phone]')!.textContent).toBe('폰으로 보내기');
     expect($<HTMLButtonElement>('[data-u2-phone]')!.disabled).toBe(false);
   });
-  it('나중에 쓰기 = 등록 정보 없이 완료 (이름 · 담당 · 임무 요청 없음)', async () => {
+  it('나중에 = 등록 정보 그대로 「등록」 이면 완료 (이름 · 담당 · 임무 요청 없음 · W177: 「나중에 쓰기」 단추 대신 시안 s3 3 「나중에」 칩)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     base();
     await start();
     st = 'READ';
     await tick();
-    await click($('[data-pair-later]'));
+    await click($('[data-pair-finish]'));
+    act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
     expect(scr()).toBe('u2_3_done');
     expect(calls.some((c) => c.method === 'PATCH' || c.path === '/assignments')).toBe(false);
     expect($('[data-row="mission"]')!.textContent).toContain('정하지 않음');
