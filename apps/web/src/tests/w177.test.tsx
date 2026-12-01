@@ -16,7 +16,7 @@ const SERIAL = '1234-56785678';
 const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 type Reply = { status: number; body?: unknown };
 let calls: { method: string; path: string; body?: unknown }[] = [];
-let st = 'WAITING';
+let st = 'WAITING', offerFail = 0;
 function serve() {
   calls = [];
   const routes: Record<string, Reply> = {
@@ -33,6 +33,7 @@ function serve() {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? 'GET', path = url.replace(/^\/api\/v1/, '').split('?')[0];
     calls.push({ method, path, body: init.body ? JSON.parse(String(init.body)) : undefined });
+    if (method === 'POST' && path === '/pairing/offer' && offerFail > 0) { offerFail--; return new Response(JSON.stringify({ error: { code: 'UNAVAILABLE', message: '잠시 뒤 다시 하세요.', detail: {} } }), { status: 503, headers: { 'Content-Type': 'application/json' } }); }
     const rep = path === '/pairing/offer/of1' && method === 'GET'
       ? { status: 200, body: { offer_id: 'of1', state: st, expires_at: inMin(5), robot_serial: st === 'READ' ? SERIAL : null, pairing_id: st === 'READ' ? 'p1' : null, robot_id: null } }
       : routes[`${method} ${path}`] ?? { status: 404, body: { error: { code: 'NOT_FOUND', message: '찾을 수 없습니다.', detail: {} } } };
@@ -55,7 +56,7 @@ async function start() {
   await flush();
   await click($('[data-u4-add]')); await click($('[data-u4-next]'));
 }
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); st = 'WAITING'; });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); st = 'WAITING'; offerFail = 0; });
 
 describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 → 등록 정보)', () => {
   it('연결: 머리 뒤로 · 단계 막대 · 지금 단계 이름 · 아래 단추 줄 없음 · 폰으로 보내기는 오른쪽 칸 안 · 음성 줄 없음', async () => {
@@ -123,5 +124,17 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect(addCss).toContain('grid-template-columns:420px 1fr');
     expect(addCss).toContain('linear-gradient(180deg,#25c793,#12a87a)');
     expect(addCss).toMatch(/\.u4\.light \.modal\.addf\{/);
+  });
+
+  it('GATE-3e7ffc55: 첫 QR 만들기가 503 이면 「QR 을 만드는 중」 을 거두고 「새 QR」 → 다시 받아 QR 을 보임 (7ad20c29 와 같은 재시도)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    offerFail = 1;
+    await start();
+    expect(scr()).toBe('u2_connect');
+    expect($('[data-u2]')!.textContent).not.toContain('QR 을 만드는 중');
+    await click($('[data-u2-new]'));
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/pairing/offer')).toHaveLength(2);
+    expect($('[data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
+    expect($('[data-u2-new]')).toBeNull();
   });
 });

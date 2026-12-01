@@ -127,9 +127,9 @@ function Connect({ offer, left, ended, waiting, busy, sent, phoneOk, send, renew
     <section className="addf-card addf-qr" data-u2-qr>
       {art && live ? <svg className="addf-qr-code" role="img" aria-label="로봇 등록 QR" viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges">
         <rect width={art.size} height={art.size} fill="white" /><path d={art.path} fill="#1f2421" /></svg>
-        : <div className="addf-qr-code addf-qr-none" role="status">{offer ? '' : 'QR 을 만드는 중'}</div>}
+        : <div className="addf-qr-code addf-qr-none" role="status">{offer || ended ? '' : 'QR 을 만드는 중'}</div>}
       <p className="addf-small" data-u2-left>{live ? `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} 남음 · 한 번만 씀` : offer ? 'QR 시간이 지났습니다' : ''}</p>
-      {offer && !live && <button type="button" className="addf-ghost" disabled={busy} data-u2-new onClick={renew}>새 QR</button>}
+      {(offer || ended) && !live && <button type="button" className="addf-ghost" disabled={busy} data-u2-new onClick={renew}>새 QR</button>}
     </section>
     <section className="addf-card">
       <h3 className="addf-stp">폰으로 보내서 로봇 얼굴에 비추기</h3>
