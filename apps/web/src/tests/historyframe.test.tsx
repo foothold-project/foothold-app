@@ -170,13 +170,13 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(trigger.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(trigger);
   });
-  it('묶음은 세로 목록(시안 6 + 서버에만 있는 조종권 · 결재), 지어낸 개수 없음 · 모드 전환은 서버에 없어 잠금 · 등급은 안 고르면 셋 다 켜짐 · 고른 칸만 · 다시 누르면 풀림', async () => {
+  it('묶음은 세로 목록(시안 6 + 조종권 · 결재), 개수 없이 선택 가능 · 등급은 안 고르면 셋 다 켜짐 · 고른 칸만 · 다시 누르면 풀림', async () => {
     serve(); await open(false);
     const side = $('[data-hs-side]')!, kinds = [...side.querySelectorAll<HTMLElement>('[aria-label="묶음"] .cat')];
     expect(kinds.map((b) => b.textContent)).toEqual(['전체', '안전', '임무', '모드 전환', '연결 · 시스템', '지도', '사용자 작업', '조종권', '결재']);
     expect(kinds.some((b) => /\d/.test(b.textContent!))).toBe(false);
     expect(kinds[0].getAttribute('aria-pressed')).toBe('true');
-    expect(kinds[3].tagName).toBe('DIV');
+    expect(kinds.every((b) => b.tagName === 'BUTTON')).toBe(true);
     const lv = () => [...side.querySelectorAll<HTMLButtonElement>('[aria-label="등급"] button')];
     expect(lv().map((b) => [b.className.replace(' on', ''), b.textContent, b.classList.contains('on')])).toEqual([['lvt r', '위험', true], ['lvt w', '주의', true], ['lvt i', '정보', true]]);
     act(() => { lv()[0].click(); }); await flush();
@@ -206,9 +206,6 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(asked[asked.length - 1].get('has_clip')).toBe('true');
     expect(side.textContent).not.toContain('서버가 주지 않습니다');   // 개발 글 없음 · 건수 칸은 비움
     expect(side.querySelector('[data-keep]')!.textContent).toContain('30일');
-    const before = asked.length;
-    act(() => { side.querySelector<HTMLElement>('[data-missing="mode"]')!.click(); }); await flush();
-    expect(asked.length).toBe(before);   // 눌러도 요청 없음
   });
   it('날짜마다 머리 한 줄(.day data-day) 뒤에 그날 줄 · 줄 = 등급 · 클립 · 사건 · 묶음 · 로봇 · 시각 · 클립 길이', async () => {
     serve(); await open(false);

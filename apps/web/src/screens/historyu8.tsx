@@ -20,7 +20,7 @@ import { inApp } from '../screens';
 import { useTheme } from '../theme';
 import { RunReportU15 } from './runreport';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
-import { BAD_DAY, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
+import { BAD_DAY, MODE_SWITCHES, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
 import { stageGrow } from '../stage';
 import { Pick as FieldPick } from './u4/pick';
@@ -62,9 +62,9 @@ const IC = {
 };
 const Ic = ({ d, s = 16, style }: { d: ReactNode; s?: number; style?: CSSProperties }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px`, ...style }} aria-hidden="true">{d}</svg>;
 
-/** 시안 묶음(u8_1 왼쪽) ↔ 서버 분류(category 한 값). null = 서버에 그 묶음이 없음(모드 전환). 조종권 · 결재는 시안에 없는 서버 분류라 같은 꼴로 더함 */
-export const GROUPS: { k: Ev['category'] | '' | null; name: string; ic: ReactNode }[] = [
-  { k: '', name: '전체', ic: IC.grid }, { k: 'SAFETY', name: '안전', ic: IC.shield }, { k: 'RUN', name: '임무', ic: IC.task }, { k: null, name: '모드 전환', ic: IC.mount },
+/** 시안 묶음(u8_1 왼쪽). 모드 전환은 분류를 가로질러 사건 코드로 조회한다. */
+export const GROUPS: { k: Ev['category'] | '' | typeof MODE_SWITCHES; name: string; ic: ReactNode }[] = [
+  { k: '', name: '전체', ic: IC.grid }, { k: 'SAFETY', name: '안전', ic: IC.shield }, { k: 'RUN', name: '임무', ic: IC.task }, { k: MODE_SWITCHES, name: '모드 전환', ic: IC.mount },
   { k: 'LINK', name: '연결 · 시스템', ic: IC.link }, { k: 'ROUTE', name: '지도', ic: IC.map }, { k: 'ACCOUNT', name: '사용자 작업', ic: IC.user },
   { k: 'LEASE', name: '조종권', ic: IC.key }, { k: 'APPROVAL', name: '결재', ic: IC.fileCheck },
 ];
@@ -120,8 +120,6 @@ export function modeMove(e: Ev) {
   const from = e.data?.from, to = e.data?.to;
   return typeof from === 'string' && from && typeof to === 'string' && to && from !== to ? { from: modeName(from), to: modeName(to) } : null;
 }
-/** 기간 빠른 단추: 시안 u8_1 「오늘 · 7 일 · 30 일」 셋만(history QUICK 의 14 일은 PC 기록 탭에 그리지 않음) */
-const SHOWN = ['오늘', '7 일', '30 일'];
 const DISABLED = { 'aria-disabled': true, tabIndex: -1 } as const;
 
 /** 내려받기(F-LG-05): 서버 CSV 그대로 파일로. 10,000 행 넘으면 서버가 거절(EXPORT_LIMIT) · 동시 내보내기 429 RATE_LIMITED. 만든 URL 은 정리 */
@@ -202,7 +200,9 @@ export function HistoryU8(c: HistoryCtx) {
                   maxLength={100} value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ search: '' }); }} />
                 <button type="submit" aria-label={en ? 'Search' : '찾기'}><Ic d={IC.search} s={18} /></button>
               </form>
-              <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => (f.source && i === 0) || !SHOWN.includes(name) ? null : <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
+              {/* u8_1 일반 기록은 오늘·7일·30일, 저장된 시뮬 이력은 지난 7일·14일·30일 */}
+              <div className="seg2" role="group" aria-label="기간">{QUICK.map(([name], i) => (f.source ? name === '오늘' : name === '14 일')
+                ? null : <button key={name} type="button" className={quick === i ? 'on' : undefined} aria-pressed={quick === i} onClick={() => period(i)}>{name}</button>)}</div>
               <MarkButton c={c} open={() => setModal('mark')} />
               {got ? <>
                 <span className="row" style={{ gap: '8px', fontSize: '12.5px', fontWeight: '700', color: 'var(--mu2)', whiteSpace: 'nowrap' }} role="status" data-got><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={18} /></span>내려받음 · {got.name} · {bytes(got.size)}</span>
@@ -247,9 +247,8 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
   }, [c.cancel]);
   return <aside className="pane flt" aria-label="기록 거르기" data-hs-side><div className="ttl" style={{ padding: '0 8px' }}>기록</div>
     <h4>묶음</h4>
-    <div role="group" aria-label="묶음">{GROUPS.map((g) => g.k === null
-      ? <div key={g.name} className="cat" {...DISABLED} data-missing="mode" title="모드 전환만 따로 거를 수 없습니다"><Ic d={g.ic} s={19} />{g.name}<b /></div>
-      : <button key={g.name} type="button" className={`cat${f.category === g.k ? ' on' : ''}`} aria-pressed={f.category === g.k} onClick={() => set({ category: g.k! })}><Ic d={g.ic} s={19} />{g.name}<b /></button>)}</div>
+    <div role="group" aria-label="묶음">{GROUPS.map((g) =>
+      <button key={g.name} type="button" className={`cat${f.category === g.k ? ' on' : ''}`} aria-pressed={f.category === g.k} onClick={() => set({ category: g.k })}><Ic d={g.ic} s={19} />{g.name}<b /></button>)}</div>
     <h4>등급</h4>
     {/* 아무것도 안 고르면 셋 다 켜짐 = 전체. 서버 severity 는 한 값이라 고른 칸 하나만, 다시 누르면 전체 */}
     <div className="lvrow" role="group" aria-label="등급">{SEVS.map(([k, l]) => <button key={k} type="button" className={`lvt ${l}${!f.severity || f.severity === k ? ' on' : ''}`} aria-pressed={f.severity === k}
@@ -620,7 +619,7 @@ function ExportModal({ c, f, close, done }: { c: HistoryCtx; f: Filter; close: (
         <span className="row" style={{ gap: '6px' }}><DayBox label="내보낼 기간 시작" value={from} set={setFrom} />~<DayBox label="내보낼 기간 끝" value={to} set={setTo} />
           <span data-span>{days ? `· ${days} 일` : !from && !to ? '· 처음부터 지금까지' : ''}</span></span><Ic d={IC.cal} s={18} /></div>
       <span>묶음</span>
-      <div className="ck" role="group" aria-label="내보낼 묶음">{GROUPS.filter((g) => g.k).map((g) => <button key={g.name} type="button" className={!cat || cat === g.k ? 'on' : undefined} aria-pressed={cat === g.k} onClick={() => setCat(pickOne(cat, g.k!))}>
+      <div className="ck" role="group" aria-label="내보낼 묶음">{GROUPS.filter((g) => g.k).map((g) => <button key={g.name} type="button" className={!cat || cat === g.k ? 'on' : undefined} aria-pressed={cat === g.k} onClick={() => setCat(pickOne(cat, g.k))}>
         {(!cat || cat === g.k) && <Ic d={IC.check} s={14} />}{g.name}</button>)}</div>
       <span>등급</span>
       <div className="ck" role="group" aria-label="내보낼 등급">{SEVS.map(([k, l]) => <button key={k} type="button" className={!sev || sev === k ? 'on' : undefined} aria-pressed={sev === k} onClick={() => setSev(pickOne(sev, k))}>

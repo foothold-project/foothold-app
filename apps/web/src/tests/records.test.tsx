@@ -193,11 +193,9 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     expect(card('기간').querySelector('[aria-pressed="true"]')).toBeNull();
     expect($('[data-history-robot]')!.getAttribute('data-pick-value')).toBe('');
   });
-  it('모드 전환 필터는 잠기고 보관 설정이 없는 서버에서는 보관값을 숨긴다', async () => {
+  it('보관 설정이 없는 서버에서는 보관값을 숨긴다', async () => {
     serve({ 'GET /events': list([ev('1')]) });
     await open();
-    expect($('[data-missing="mode"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-missing="mode"]')!.textContent).toBe('모드 전환');   // 잠금만 · 개발 글 없음
     expect($('[data-keep]')).toBeNull();
   });
 });

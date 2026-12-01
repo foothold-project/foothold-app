@@ -170,6 +170,9 @@ const Detail = ({ e, n, id }: { e: Ev; n: Names; id: string }) => { const r = n.
 /** 필터(기간은 날짜 칸 값 yyyy-mm-dd · 그날 0시부터 끝까지, 브라우저 시간대) */
 export type Filter = { category: string; severity: string; robot: string; from: string; to: string;
   source?: 'sim_history'; simulation?: boolean; search?: string; clips?: boolean };
+export const MODE_SWITCHES = 'MODE_SWITCHES';
+// GO2_GAIT는 요청 기록이다. 이전 기록에서 쓰인 전환 사건 코드도 같은 묶음으로 찾는다.
+const MODE_CODES = ['GO2_GAIT', 'GAIT_CHANGED', 'MODE_CHANGED'];
 export const NONE: Filter = { category: '', severity: '', robot: '', from: '', to: '' };
 /** 현지 오늘에서 n 일 전 yyyy-mm-dd */
 export const back = (n: number) => { const d = new Date(); d.setDate(d.getDate() - n); return d.toLocaleDateString('sv'); };
@@ -192,7 +195,9 @@ function iso(day: string, time: string, source?: Filter['source']) {
 export function params(f: Filter) {
   const q = new URLSearchParams(), from = f.from && iso(f.from, '00:00:00', f.source), to = f.to && iso(f.to, '23:59:59.999', f.source);
   if (from === null || to === null || (from && to && from > to)) return null;
-  if (f.category) q.set('category', f.category);
+  if (f.category === MODE_SWITCHES) {
+    for (const code of MODE_CODES) q.append('code', code);
+  } else if (f.category) q.set('category', f.category);
   if (f.severity) q.set('severity', f.severity);
   if (f.robot) q.set('robot_id', f.robot);
   if (f.source) q.set('source', f.source);
