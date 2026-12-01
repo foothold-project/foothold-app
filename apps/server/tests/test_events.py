@@ -349,7 +349,7 @@ def test_notification_input_and_auth_boundaries(client):
 
 def test_only_targeted_events_notify_holder_admin_owner_and_preferences(client, seeded):
     login(client, 'admin')
-    for code in ('STOP', 'TAKE', 'AGENT_CONNECTED', 'AGENT_INVALID_FRAME', 'PASSWORD_CHANGED'):
+    for code in ('TAKE', 'AGENT_CONNECTED', 'AGENT_INVALID_FRAME', 'PASSWORD_CHANGED'):
         if code != 'PASSWORD_CHANGED':
             record(client, seeded, code, user_id=str(seeded['users']['one']))
     assert client.get('/api/v1/notifications').json()['items'] == []
@@ -384,6 +384,17 @@ def test_only_targeted_events_notify_holder_admin_owner_and_preferences(client, 
         assert db.get(Event, event_id) is None
         assert not db.scalar(select(Notification.id).where(Notification.event_id == event_id))
     engine.dispose()
+
+
+def test_a_persons_stop_latch_reaches_the_inbox(client, seeded):
+    """5195 (12/01): a person's STOP latched K-03 but the inbox never showed it. STOP is a notice to the
+    admin and the robot's owner, like a lost link."""
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    for who in ('admin', 'one'):
+        login(client, who)
+        items = client.get('/api/v1/notifications').json()['items']
+        assert [(i['kind'], i['title']) for i in items] == [('STOP_LATCHED', '정지 잠금')], items
+        assert items[0]['link'].startswith('#/history?event_id=')
 
 
 def test_notification_tenant_fk_and_restricted_roles(seeded):

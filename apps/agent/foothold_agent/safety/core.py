@@ -226,6 +226,12 @@ class Core:
             return '정책 미실행'
         return ''
 
+    def _unlock_block(self):
+        """풀기 관문: sim_block 에서 «정책 미실행» 만 뺀다. 엎드림 · 빈 배터리는 움직임만 막고 (applied 가 0 으로 버림)
+        잠금 풀기는 막지 않는다. STOP 은 「조종 시작」 으로 풀린다 (팀장 12/01 · K-03 0 % 엎드림에서 영영 잠김)."""
+        why = self.sim_block()
+        return '' if why == '정책 미실행' else why
+
     def on_state(self, raw):
         d = clean_state(raw)
         if d is None:
@@ -314,7 +320,7 @@ class Core:
         why = ('조종권 없음' if cid != self.controller else '잠금 아님' if not self.latch
                else '잠금 세대 다름 · 확인 뒤 새 STOP·잠금(조종 시작을 다시 누르세요)' if gen is not None and gen != self.stop_gen
                else '리셋 처리 중' if self.reset_pending else '재개 확인 대기 중' if self.resume_pending
-               else self.sim_block() or ('' if self.st['stop_requested'] else '시뮬 STOP 확인 전 — 잠시 뒤'))
+               else self._unlock_block() or ('' if self.st['stop_requested'] else '시뮬 STOP 확인 전 — 잠시 뒤'))
         if why:
             diagnostic_reason = {
                 '조종권 없음': 'no_controller', '잠금 아님': 'not_latched',
@@ -383,7 +389,7 @@ class Core:
                 self.lock_log.emit('stop', {'시뮬 상태 미수신': 'sim_unseen', '시뮬 상태 끊김': 'sim_stale',
                     '시뮬 리셋 중': 'sim_resetting', '정책 미실행': 'policy_not_running'}.get(block, 'sim_busy'))
                 self.ev('warn', f'{block} → 명령 0 · 입력 버림')
-            if self.resume_pending:
+            if self.resume_pending and self._unlock_block():  # 엎드림 (정책 미실행) 은 풀기를 취소하지 않는다
                 self.resume_pending = None; self.ev('warn', '재개 요청 취소 · 시뮬 상태 이상')
                 self._safety_log.emit('resume', 'sim_block_cancelled', _log_source(), stop_gen=self.stop_gen)
             self.sim_was_ok = False; self._void(); self.reason = block; return Z
