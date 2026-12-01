@@ -26,13 +26,27 @@
       "default": 1,
       "title": "V",
       "type": "integer"
+    },
+    "wifi_only": {
+      "anyOf": [
+        {
+          "const": true,
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wifi Only"
     }
   },
   "required": [
     "v",
     "scheme",
     "code",
-    "ssid"
+    "ssid",
+    "wifi_only"
   ],
   "title": "PairingSetupQr",
   "type": "object"

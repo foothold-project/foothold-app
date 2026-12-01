@@ -19,7 +19,8 @@
             "SERVER_UNREACHABLE",
             "QR_EXPIRED",
             "QR_REUSED",
-            "QR_INVALID"
+            "QR_INVALID",
+            "WIFI_TOOL_FAILED"
           ],
           "type": "string"
         },

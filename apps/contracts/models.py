@@ -4874,8 +4874,18 @@ class PairingNetwork(Contract):
 
 
 class PairingOfferRequest(Contract):
-    """POST /pairing/offer 본문 (선택, wifiqr-1202). 본문이 없으면 예전처럼 foothold-offer:<code> QR 만."""
+    """POST /pairing/offer 본문 (선택, wifiqr-1202). 본문이 없으면 예전처럼 foothold-offer:<code> QR 만.
+    robot_id 가 있으면 「Wi-Fi 만 옮김」: 이미 등록된 그 로봇의 현장 Wi-Fi 만 바꾼다 (network 필수). 이 code 로는
+    claim 이 404 이고 새 등록 · 토큰 교체가 없다. 로봇이 JOINED 를 보고하면 offer 는 PAIRED 로 닫힌다.
+    로봇은 같은 조직이고, OPERATOR 는 자기 담당 로봇만 (아니면 404)."""
     network: PairingNetwork | None = None
+    robot_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def wifi_only_needs_network(self):
+        if self.robot_id is not None and self.network is None:
+            raise ValueError('robot_id (Wi-Fi only) requires network')
+        return self
 
 
 class PairingSetupQr(Contract):
@@ -4886,6 +4896,7 @@ class PairingSetupQr(Contract):
     scheme: Literal['foothold-setup:'] = 'foothold-setup:'
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     ssid: str = Field(min_length=1, max_length=32)
+    wifi_only: Literal[True] | None = None  # 이미 등록된 로봇의 Wi-Fi 만 옮김. QR 문자열에는 싣지 않는다
 
 
 class PairingOffered(Contract):
@@ -4898,8 +4909,9 @@ class PairingOffered(Contract):
 PairingWifiStage = Literal['SWITCHING', 'JOINED', 'RETURNED']
 """옮기기 진행 (wifiqr-1202): SWITCHING 옮기는 중 · JOINED 현장 망에 붙고 서버가 닿음 · RETURNED 실패해 원래 망으로 돌아옴."""
 PairingWifiReason = Literal['NETWORK_NOT_FOUND', 'AUTH_FAILED', 'TIMEOUT', 'SERVER_UNREACHABLE',
-                            'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID']
-"""실패 까닭: 망 없음 · 인증 실패 · 시간 초과 · 붙었으나 서버 안 닿음 · QR 만료 · QR 재사용 · QR 형식 틀림.
+                            'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID', 'WIFI_TOOL_FAILED']
+"""실패 까닭: 망 없음 · 인증 실패 · 시간 초과 · 붙었으나 서버 안 닿음 · QR 만료 · QR 재사용 · QR 형식 틀림 ·
+로봇의 Wi-Fi 도구 (nmcli) 가 연결 목록을 못 읽음 (옮기기 전에 멈추거나, 새 연결을 지우지 못하고 원래 망으로 돌아옴).
 QR_EXPIRED · QR_REUSED 는 서버가 claim/보고에서 정하고, 로봇 쪽 404 응답에는 차이를 두지 않는다."""
 
 
@@ -4913,6 +4925,7 @@ class PairingOfferStatus(Contract):
     robot_id: UUID | None
     wifi_stage: PairingWifiStage | None = None
     wifi_reason: PairingWifiReason | None = None
+    wifi_only: bool = False
 
 
 class PairingOfferWifi(Contract):

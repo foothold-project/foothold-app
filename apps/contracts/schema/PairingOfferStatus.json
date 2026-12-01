@@ -60,6 +60,11 @@
       "title": "State",
       "type": "string"
     },
+    "wifi_only": {
+      "default": false,
+      "title": "Wifi Only",
+      "type": "boolean"
+    },
     "wifi_reason": {
       "anyOf": [
         {
@@ -70,7 +75,8 @@
             "SERVER_UNREACHABLE",
             "QR_EXPIRED",
             "QR_REUSED",
-            "QR_INVALID"
+            "QR_INVALID",
+            "WIFI_TOOL_FAILED"
           ],
           "type": "string"
         },
@@ -107,7 +113,8 @@
     "pairing_id",
     "robot_id",
     "wifi_stage",
-    "wifi_reason"
+    "wifi_reason",
+    "wifi_only"
   ],
   "title": "PairingOfferStatus",
   "type": "object"
