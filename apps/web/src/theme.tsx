@@ -6,7 +6,9 @@ import { PHONE_Q } from './stage';
 // MutationObserver 콜백은 마이크로태스크라 그리기 전에 반영된다.
 export function syncTheme() {
   const set = () => {
-    const fh = document.querySelector('.fh'), t = !fh || fh.classList.contains('light') ? 'light' : 'dark';
+    const fh = document.querySelector('.fh');
+    const splash = document.getElementById('fh-splash');
+    const t = fh ? (fh.classList.contains('light') ? 'light' : 'dark') : splash?.dataset.t ?? 'light';
     if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
   };
   new MutationObserver(set).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });

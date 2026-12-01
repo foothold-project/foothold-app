@@ -79,7 +79,7 @@ describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
   });
   it('폰 가로 불러오는 중 · 화면 오류 = 폰 로그인과 같은 그림 전체 · 같은 자리(오른쪽 28 · 위아래 가운데 · 폭 330)', () => {
     expect(loginCss).toMatch(/@media \(orientation: landscape\) \{\n  \.fh\.lg:not\(\[data-scale\]\) \.lg-bg \{\n    background: #0B0E11 var\(--lg-image, none\) 50% 50% \/ cover;/);
-    expect(loginCss).toMatch(/\.fh\.lg:not\(\[data-scale\]\) \.lg-card\[data-wait\] \{\n    position: absolute;\n    right: 28px;\n    top: 50%;\n    transform: translateY\(-50%\);\n    width: 330px;/);
+    expect(loginCss).toMatch(/\.fh\.lg:not\(\[data-scale\]\) \.lg-card:is\(\[data-wait\], \[data-screen-error\]\) \{\n    position: absolute;\n    right: 28px;\n    top: 50%;\n    transform: translateY\(-50%\);\n    width: 330px;/);
   });
   it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {
     expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');
