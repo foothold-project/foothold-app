@@ -171,6 +171,15 @@ function PhoneBand({ children }: { children: ReactNode }) {
     const g = last.current; last.current = null;
     if (g) { g.setAttribute('data-band-ghost', ''); if (!isleLift(g, b.parentElement, b.nextSibling)) g.removeAttribute('data-band-ghost'); }
   });
+  // W187: 가로 폰 조종 화면은 이 띠가 위 가운데에 떠 있어 아래 띠 줄(.u1-says · 「서버 접수 · 결과를 기다리고」)을 덮었다(사진 42-k09-sit-932 「니다.」).
+  // 띠 높이를 --fh-band-h 로 알려 위 줄 칸(.u1-topban)이 그만큼 자리를 차지 → 아래 줄은 띠 밑으로 쌓임(u1.app.css)
+  useLayoutEffect(() => {
+    const b = el.current, root = document.documentElement; if (!b) return;
+    const put = () => { const h = b.firstChild ? b.getBoundingClientRect().height : 0; root.style.setProperty('--fh-band-h', `${Math.ceil(h)}px`); };
+    put();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(put) : null; ro?.observe(b);
+    return () => { ro?.disconnect(); root.style.removeProperty('--fh-band-h'); };
+  }, []);
   return <div ref={el} className="fh-band" role="status" data-band>{children}</div>;
 }
 

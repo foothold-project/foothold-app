@@ -357,7 +357,7 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     inp.remove();
     shift(3);   // PC 로봇 탭(99a0c9c2)과 같은 규칙: Shift+N 도 그 모드를 고른 확인 창부터(시안 u1_14) · 창 없이 보내지 않음
     expect(sent()).toHaveLength(0);
-    expect($('[data-u1-mode-ask] .h')!.textContent).toBe('START Mode 로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h')!.textContent).toBe('START 걷기로 바꿀까요?');
     click($('[data-u1-mode-ask] button.dpri')!);
     expect(sent().map((m) => m.gait)).toEqual(['start']);
     pol();
@@ -393,8 +393,8 @@ describe('걷기 모드 칸 (폰 조종)', () => {
     pol();
     click(gb('start'));
     const ask = () => $('[data-u1-mode-ask]');
-    expect(ask()!.querySelector('.h')!.textContent).toBe('START Mode 로 바꿀까요?');
-    expect(ask()!.querySelector('.s')!.textContent).toBe('지금 Classic Mode · 평지 기본. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.');
+    expect(ask()!.querySelector('.h')!.textContent).toBe('START 걷기로 바꿀까요?');
+    expect(ask()!.querySelector('.s')!.textContent).toBe('지금 Classic 걷기 · 평지 기본. 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.');
     expect(sent()).toHaveLength(0);
     click(ask()!.querySelector('[data-u1-mode-cancel]')!);
     expect(ask()).toBeNull(); expect(sent()).toHaveLength(0);
