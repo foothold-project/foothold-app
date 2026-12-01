@@ -435,8 +435,8 @@ describe('로봇 0대 — 기록은 열림(검토 P2)', () => {
     }));
     await open('#/history?event_id=3', true);
     expect(lastQuery()).toEqual({});
-    expect(card('기록').textContent).toContain('아직 기록이 없습니다');
-    expect(card('기록').textContent).not.toContain('이 로봇의');
+    expect($('[data-empty="records"] a')!.textContent).toBe('조종 화면으로');   // 0 건 칸 = 할 일 단추만 · 글 없음(W169)
+    expect(card('기록').textContent).not.toContain('기록이 없습니다');
     expect(card('알림에서 연 기록').textContent).toContain('박운영님이 비밀번호를 바꿨습니다.');
     stopOk();
   });
@@ -663,7 +663,7 @@ describe('폰 기록', () => {
   it('빈 목록·네트워크 실패 문구', async () => {
     serve(signedIn(PARK));
     await open('#/history', true);
-    expect(card('기록').textContent).toContain('이 로봇의 기록이 아직 없습니다.');
+    expect(card('기록').textContent).not.toContain('기록이 아직 없습니다');   // 로봇 기록 0 건 = 글 없이 빈 칸(W169)
     act(() => root?.unmount()); root = null; box.remove();
     serve(signedIn(PARK, { 'GET /events': () => { throw new TypeError('x'); } }));
     await open('#/history', true);

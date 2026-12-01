@@ -64,9 +64,9 @@ function empty(kind: string, art = !!ART[kind]) {   // art = false: 폰 기록(p
     expect(e!.querySelector('img, canvas')).toBeNull();
   }
   const why = e!.querySelectorAll('p');
-  expect(why).toHaveLength(1);
-  expect(why[0].textContent).not.toMatch(/—/);
-  return { e: e!, title: e!.querySelector('h2')!.textContent, why: why[0].textContent, acts: [...e!.querySelectorAll<HTMLElement>('a, button, [role="button"]')].map((x) => x.textContent) };
+  expect(why).toHaveLength(kind === 'records' ? 0 : 1);   // 폰 기록 0 건 칸 = 아이콘 · 할 일 단추만(빈 상태 글 금지 · W169)
+  expect(why[0]?.textContent ?? '').not.toMatch(/—/);
+  return { e: e!, title: e!.querySelector('h2')?.textContent ?? null, why: why[0]?.textContent ?? null, acts: [...e!.querySelectorAll<HTMLElement>('a, button, [role="button"]')].map((x) => x.textContent) };
 }
 
 describe('로봇 0대', () => {

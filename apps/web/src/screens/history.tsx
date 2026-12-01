@@ -121,9 +121,7 @@ const Opener = ({ e, on, o, text }: { e: Ev; on: boolean; o: ReturnType<typeof u
 /** 현지 yyyy/mm/dd HH:MM:SS */
 export const full = (at: string) => { const d = new Date(at), p = (n: number) => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${d.toTimeString().slice(0, 8)}`; };
 export const NO_VALUE = '서버에 값 없음';
-/** 시안의 진행 순서 · 어디서 · 걸린 시간이 뜻 있는 사건(임무 · 조종권). 계정 · 연결 사건엔 그 줄을 쓰지 않는다 */
-const STEPS = new Set<Ev['category']>(['RUN', 'LEASE']);
-/** 펼친 한 줄(u8_4 시안 상세 중 서버 /events 응답에 있는 칸만). 시안의 진행 순서 · 어디서 · 걸린 시간은 서버가 주지 않아 짓지 않는다 */
+/** 펼친 한 줄(u8_4 시안 상세 중 서버 /events 응답에 있는 칸만). 시안의 진행 순서 · 어디서 · 걸린 시간은 서버가 주지 않아 짓지 않고 「값 없음」 글도 쓰지 않는다(W169) */
 const Detail = ({ e, n, id }: { e: Ev; n: Names; id: string }) => { const r = n.robot(e), sim = n.sim(e);
   return <div className="hs-detail" id={id} data-detail>
     <dl className="hs-facts">
@@ -135,7 +133,6 @@ const Detail = ({ e, n, id }: { e: Ev; n: Names; id: string }) => { const r = n.
       <div><dt>사람</dt><dd>{n.user(e) || '없음'}</dd></div>
       <div><dt>기록 코드</dt><dd className="mono">{e.code || NO_VALUE}</dd></div>
     </dl>
-    {STEPS.has(e.category) && <p className="lv-note">진행 순서 · 어디서 · 걸린 시간은 서버에 값 없음</p>}
   </div>; };
 
 /** 필터(기간은 날짜 칸 값 yyyy-mm-dd · 그날 0시부터 끝까지, 브라우저 시간대) */
