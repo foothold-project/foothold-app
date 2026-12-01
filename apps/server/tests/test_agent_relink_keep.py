@@ -157,8 +157,10 @@ def test_same_person_after_15s_heartbeat_expiry_must_approve_again(trial, seeded
     with ExitStack() as old_connection, screen(trial, app_token(trial)) as ws:
         rid, lease = driving(trial, seeded, ws, old_connection)
         old_connection.close()
-        # 끊긴 동안의 입력은 ROBOT_OFFLINE 으로 막히고 heartbeat 를 새로 하지 않는다
+        before = realtime.arbiter.robot(rid).holder.heartbeat
+        # 끊긴 동안의 입력은 ROBOT_OFFLINE 으로 막히고 heartbeat 를 새로 하지 않는다 (keep_holder_alive 없음)
         assert not reply(ws, send(ws, 'cmd', rid, lease_id=lease, seq=60, axes=[0, 0, 0]))['ok']
+        assert realtime.arbiter.robot(rid).holder.heartbeat == before
         def expire():
             h = realtime.arbiter.robot(rid).holder
             assert h is not None and h.lease_id == lease
