@@ -110,7 +110,7 @@ const mb = (b: number) => `${b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.max(
 
 /** p = 지금 층 지도 만들기. back = 층 화면(u7_3) 또는 지도 고르기(u7_1) · 지도 목록(u7_8 「지도 목록으로」) = toList.
  *  place = null 이면(u7_1 「+ 지도 만들기」) 머리줄 층 칩에서 floors 중 하나를 고른다(pick) · 고르기 전에는 스캔 시작을 막는다 */
-export function ScanScreen({ a, place, back, toList, floors = [], pick, embedded }: { a: Args; place: Place | null; back: () => void; toList: () => void; floors?: Place[]; pick?: (floor: string) => void; embedded?: boolean }) {
+export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: Args; place: Place | null; back: () => void; toList: () => void; floors?: Place[]; pick?: (floor: string) => void }) {
   const m = useMakeMap(a), { p, robot, busy, act } = m;
   // 로봇 고르기(필요할 때만 · 팀장 11/30 13:15): 실기 전부 · 연결되고 임무 없는 로봇 위. 실기가 하나거나 내 담당이 하나면 고르기 없이 그 로봇.
   // 스캔은 총괄 · 운영자 누구나 어느 실기로든(서버 2348eab9) · 조종이 안 되면 조종 칸 「조종권 요청」. 실기가 없으면 다음 일 단추(로봇 연결)
@@ -212,7 +212,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick, embedded
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), TOAST_MS); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 섬 한 장 시간(TOAST_MS)만큼 · 그 뒤 다음 상태 줄(W139 S2-3)
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
   // 처리 화면 머리 줄 = 몇 % · 창을 닫아도 계속(W170): 지금 단계 말(다듬는 중 · 원본 기다림 · 차례 기다림)은 단계 부제가 말하고, 끝남 · 실패는 단계 · 실패 줄이 말함
-  if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process" data-embedded-scan={embedded ? 'process' : undefined}>
+  if (pr) return <div className={`proto${light() ? ' light' : ''} u7`} aria-label="새 지도 처리 중" data-u7="u7_8_process">
     <div className="pane" style={{ left: '24px', top: '88px', right: '24px', height: '170px', padding: '26px 30px' }}>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '22px' }}><span className="row" style={{ gap: '12px' }}><span className="g dk" style={{ position: 'relative', width: '36px', height: '36px', borderRadius: '11px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg></span><span className="ttl">새 지도 처리 중 · {title}</span></span>{!(j && (j.state === 'DONE' || j.state === 'FAILED')) && <span className="mu2" style={{ fontSize: '13.5px', fontWeight: '600' }} data-post-line>{(j && postPct(j)) || `남은 시간 ${NOPE}`} · 창을 닫아도 계속됩니다</span>}</div>
       <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -231,10 +231,10 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick, embedded
       {gp ? <div style={{ position: 'absolute', inset: '0' }} data-glim-pic="cells"><SlamView pic={glimPic} over={gp} hideBase empty="받은 다듬은 지도 칸이 없습니다." /></div>
         : <p className="mu2" style={{ padding: '120px 24px', textAlign: 'center' }} data-glim-pic="none">다듬은 지도 미리보기를 아직 받지 못했습니다</p>}
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}><Ic d={I.chip} s={16} />다듬은 지도 · {GLIM_STAGE[g?.stage ?? ''] ?? NOPE}</div></div>
-    {!embedded && <div className="pane" style={{ left: '24px', top: '886px', width: '930px', bottom: '24px', padding: '18px 20px', display: 'flex', gap: '18px' }}>
+    <div className="pane" style={{ left: '24px', top: '886px', width: '930px', bottom: '24px', padding: '18px 20px', display: 'flex', gap: '18px' }}>
       <div style={{ width: '210px', flex: 'none' }}><div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '700' }}><Ic d={I.cam} />카메라 사진</div>
         <div className="big" style={{ marginTop: '10px' }}>{NOPE}</div><div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px' }}>실사 표면 층에 씁니다</div></div>
-      <div style={{ flex: '1', borderRadius: '12px', border: '1px solid var(--line)' }} /></div>}
+      <div style={{ flex: '1', borderRadius: '12px', border: '1px solid var(--line)' }} /></div>
     <div className="pane" style={{ left: '978px', top: '886px', right: '24px', bottom: '24px', padding: '22px 24px', display: 'flex', alignItems: 'center', gap: '44px' }}>
       <div><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>처리한 조각</div><div className="big" style={{ fontSize: '26px', marginTop: '6px' }}>{fin(g?.processed_chunks) ? g!.processed_chunks!.toLocaleString('ko-KR') : NOPE}</div></div>
       <div><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>길 어긋남</div><div className="big" style={{ fontSize: '26px', marginTop: '6px' }}>{NOPE}</div></div>
@@ -261,7 +261,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick, embedded
   const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
   // 조종권 없이 서버 끊김 = 앱 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음(W160 · 로봇 탭 R-11 과 같은 규칙)
   const dWhy = (d: Drv) => (serverDown && !d.mine && d.why === SD_NOTE.link ? '' : d.why);
-  const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'} data-embedded-scan={embedded ? 'live' : undefined}>
+  const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
         {step('start', nost ? 'fail' : st === 'RUNNING' || saving ? 'done' : st === 'STARTING' ? 'now' : '', '스캔 시작', nost ? '' : st === 'STARTING' ? '로봇이 지도 만들 준비를 하는 중' : st ? (gait === 'classic' ? 'Classic Mode 로 바뀜' : '로봇이 지도 만들기를 시작함') : '')}
@@ -320,7 +320,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick, embedded
 </div>
       </div>}
     </div>
-    <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D" data-scan-points>
+    <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
       {pic.n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
       <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
@@ -399,11 +399,6 @@ export const SCAN_LIVE = '이 층을 스캔하는 중', SCAN_OPEN = '스캔 화�
 export function FloorScan({ floor, user, robots, demo = false, scan, upload, open }: { floor: string; user: User; robots: Robot[]; demo?: boolean;
   scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
   const got = useFloorScan(floor, user, robots, demo);
-  return <FloorScanStatus got={got} scan={scan} upload={upload} open={open} />;
-}
-
-export function FloorScanStatus({ got, scan, upload, open }: { got: FloorScanGot;
-  scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
   if (got === undefined) return <p className="lv-note" role="status" data-floor-scan="checking">스캔 기록을 확인하는 중</p>;
   const k: FloorScanKind = got ? kindOf(got.p, got.j) : 'none', p = got?.p, j = got?.j;
   const ttl = (t: string, sub?: string) => <><b style={{ fontSize: '18px' }}>{t}</b>{sub && <span className="mu2" style={{ fontSize: '13.5px', fontWeight: 600 }} data-floor-scan-why>{sub}</span>}</>;

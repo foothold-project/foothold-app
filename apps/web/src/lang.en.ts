@@ -953,7 +953,7 @@ export const EN: Record<string, string> = {
   '3D 지도 파일(.pcd·.ply)': '3D map file (.pcd · .ply)','저장 기록 목록': 'Save history list', '로봇으로 만든 지도': 'Robot-made map',
   '저장 기록 관리': 'Manage save history', '비교': 'Compare', '구역 (접근 금지 · 감속)': 'Zones (no-go · slow)', '연결점 (계단 · 엘리베이터)': 'Connectors (stairs · elevator)', '벽 · 지운 선': 'Walls · erased lines', '찍은 날': 'Captured',
   '만든 방법': 'Made by', '넓이': 'Area', '해상도': 'Resolution', '점': 'Points', '보정': 'Calibration', '3D 모형': '3D model', '있음': 'Yes', '만든 사람': 'Created by', '지도 정보': 'Map info', '보이기': 'Show', '이 지도': 'This map',
-  '지도입니다.': 'map.', '버전 기록 · 비교 · 되돌리기': 'Version history · compare · revert', '모든 지도 보기': 'All maps', '3D 보기 · 현장 모형': '3D view · site model',
+  '모의 실행도 이 지도 위에서 합니다.': 'Rehearsals also run on this map.', '지도입니다.': 'map.', '버전 기록 · 비교 · 되돌리기': 'Version history · compare · revert', '모든 지도 보기': 'All maps', '3D 보기 · 현장 모형': '3D view · site model',
   '위에서 본 지도 ·': 'Top-view map ·', '· 편집 중': '· editing', '파일이 너무 큽니다. 지도 그림은 8 MB, 지도 설정(yaml)은 16 KB 까지 올릴 수 있습니다.': 'The file is too large. Map images can be up to 8 MB and map settings (yaml) up to 16 KB.',
   '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 새로 불러온 뒤 다시 올리세요.': 'Someone else changed this floor\'s map first. Reload, then upload again.',
   '지금 지도의 구역·지점·연결점 중 새 지도 범위 밖에 있는 것이 있습니다. 지금 지도의 구역·지점·연결점 그대로 두기를 끄고 다시 올리세요.': 'Some zones, waypoints, or connectors on the current map are outside the new map. Turn off Keep current zones, waypoints and connectors and upload again.',

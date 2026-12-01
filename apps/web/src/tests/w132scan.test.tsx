@@ -379,7 +379,11 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
     const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]'); if (b) { act(() => b.click()); await flush(); }
     const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); }
     act(() => FakeWS.last.open()); push(); await flush(); await flush();
-    // 승인 판 없는 층의 스캔·저장 상태는 u7_1 오른쪽 미리 보기 칸에서 읽는다.
+    // 지도 없는 층은 u7_1에서 스캔을 열고 뒤로 가면 층의 스캔·저장 상태를 볼 수 있다.
+    await click(btn('지도 스캔'));
+    expect($('[data-u7="u7_6_scan"], [data-u7="u7_8_process"]')).toBeTruthy();
+    expect($('[data-flow-pane]')).toBeNull();
+    await click($('[data-u7-back]'));
   }
   const clean = () => {
     expect(box.textContent).not.toContain('아직 지도가 없습니다');
@@ -448,10 +452,10 @@ describe('W132 지도 없는 층 = 그 층 스캔 세션 상태 (팀장 03:2x ·
   it('아무것도 없음: 「스캔 시작」 하나 + 파일 올리기 보조 · 빈 상태 글 없음', async () => {
     noMap(() => null);
     await openFloor();
-    expect($('[data-flow-pane] [data-empty="pick-floor"]')).toBeTruthy();
-    expect([...document.querySelectorAll('[data-flow-pane] .u7-drop-acts .btnp')].map((x) => x.textContent)).toEqual(['지도 스캔']);
+    expect($('[data-floor-scan]')!.dataset.floorScan).toBe('none');
+    expect([...box.querySelectorAll('[data-floor-scan] .btnp')].map((x) => x.textContent)).toEqual(['스캔 시작']);
     clean();
-    await click($('[data-flow-pane] [data-scan-start]'));
+    await click($('[data-floor-scan-act="scan"]'));
     expect(dlg()).toBeTruthy();
   });
 });

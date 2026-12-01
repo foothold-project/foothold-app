@@ -2,7 +2,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { MapVersion, SiteTree, TrashItem } from '../../../contracts/ts';
-import { api } from '../api';
+import { ApiFail, api } from '../api';
 import type { User } from '../fake';
 import { setLang, syncLang } from '../lang';
 import { Maps } from '../screens/maps';
@@ -82,13 +82,16 @@ afterEach(() => {
   vi.restoreAllMocks(); vi.unstubAllGlobals();
 });
 
-it('M1 · M10 네 어셋은 각 판의 위에서 본 그림을 쓰고 영어 이름을 보이며, 입력 이름은 유지한다', async () => {
+it('M1 · M10 네 현장 미리 보기는 등록 3D 모형을 쓰고, 층 썸네일과 영어 이름은 유지한다', async () => {
+  const model = vi.spyOn(api, 'model').mockRejectedValue(new ApiFail(0, 'CANCELED', ''));
   setLang('en');
   await open();
   for (const [i, [, site, , name]] of keys.entries()) {
     await click(`[data-building="b${i}"]`);
     expect($('[data-prev-title]')?.textContent).toBe(`${site} · ${name}`);
-    const pic = $('[data-u7-preview] [data-thumb3d] image');
+    expect($('[data-u7-preview] [data-map3d]')).toBeTruthy();
+    expect(model.mock.lastCall?.[0]).toBe(`v${i}`);
+    const pic = $(`[data-floor-row="f${i}"] [data-thumb3d] image`);
     expect(pic?.getAttribute('href')).toBe(api.mapThumbUrl(`v${i}`, `model${i}`));
   }
   expect($('[data-building="b4"] .u7-site-copy')?.textContent).toContain('지도');
@@ -133,6 +136,9 @@ it('M4 파일을 확인하면 새 현장 등록과 우측 3D 미리 보기, 등�
     return { map: version(5) } as never;
   });
   await open();
+  expect($('[data-new-cloud]')).toBeNull();
+  await click('[data-seg="관리"]');
+  expect($('[data-u7="u7_2_manage"] [data-new-cloud]')).toBeTruthy();
   await click('[data-new-cloud]');
   await file('[data-new-cloud-file]', source);
   expect(createSite).not.toHaveBeenCalled();
@@ -149,21 +155,26 @@ it('M4 파일을 확인하면 새 현장 등록과 우측 3D 미리 보기, 등�
   expect($('[data-open-map]')).toBeTruthy();
 });
 
-it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔은 오른쪽 칸에 로봇 고르기를 연다', async (role) => {
-  await open({ ...USER, role });
+it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔과 다시 열기는 층의 u7_6을 연다', async (role) => {
+  vi.spyOn(api, 'versions').mockResolvedValue([]);
+  const screen = '[data-u7="u7_6_scan"]';
+  const user = { ...USER, role };
+  await open(user);
   await click('[data-building="b4"]');
   await click('[data-scan-start]');
-  expect($('[data-u7="u7_1_pick"] [data-flow-pane] [data-scan-pick]')).toBeTruthy();
-  expect($('[data-building="b4"]')).toBeTruthy();
+  expect($(`${screen} [data-scan-pick]`)).toBeTruthy();
+  expect($('[data-flow-pane]')).toBeNull();
   expect(location.hash).toBe('#/map/scan/f4');
   act(() => root.unmount());
   root = createRoot(box);
-  await open({ ...USER, role });
-  expect($('[data-flow-pane] [data-scan-pick]')).toBeTruthy();
-  expect($('[data-building="b4"]')?.getAttribute('aria-pressed')).toBe('true');
-  await click('[data-flow-pane] [data-u7-back]');
+  history.replaceState({ mapPaneScan: 'f4' }, '', '#/map/scan/f4');
+  await open(user);
+  expect($(`${screen} [data-scan-pick]`)).toBeTruthy();
+  await click(`${screen} [data-u7-back]`);
   expect(location.hash).toBe('#/map');
-  expect($('[data-flow-pane] [data-scan-start]')).toBeTruthy();
+  expect($('[data-u7="u7_3_open2d"]')).toBeTruthy();
+  await click('[data-to-chooser]');
+  expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
 });
 
 it('M9 · M13 실제 현장과 데모는 같은 판 열기 흐름을 쓰고 기존 층용 3D 올리기는 지정 층·기준판을 보낸다', async () => {
@@ -176,10 +187,17 @@ it('M9 · M13 실제 현장과 데모는 같은 판 열기 흐름을 쓰고 기�
     await click(`[data-building="b${i}"]`);
     expect($('[data-open-map]')).toBeTruthy();
     expect($('[data-open-history]')).toBeTruthy();
+    if (i === 3) {
+      expect($('[data-floor-add]')).toBeTruthy();
+      expect($('[data-scan-start]')).toBeNull();
+    }
     await click('[data-open-map]');
     expect($('[data-model-toggle="2D"]')?.getAttribute('aria-pressed')).toBe('true');
-    await click('[data-model-toggle="3D"]');
-    expect(model.mock.lastCall?.[0]).toBe(`v${i}`);
+    if (i === 2) {
+      await click('[data-model-toggle="3D"]');
+      expect($('[data-u7="u7_4_open3d"] [data-map3d]')).toBeTruthy();
+      expect(model.mock.lastCall?.[0]).toBe('v2');
+    }
     await click('[data-to-chooser]');
   }
   await click('[data-building="b2"]');
