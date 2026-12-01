@@ -42,10 +42,11 @@ def rig(phase):
     s.receive(dict(t='lease', lease_id='L', holder_type='USER'))
     tick = [0]
 
-    def low():  # 신선한 LowState 한 장: 멈춰 있고 몸이 기울지 않음
+    def low(still=True, generation=None):  # 신선한 LowState 한 장: 기본은 멈춰 있고 몸이 기울지 않음
         tick[0] += 1
-        fb._low = dict(tick=tick[0], received=clock.t, generation=sink.generation,
-                       attitude={'roll': 0., 'pitch': 0., 'yaw': 0.}, gyro=(0., 0., 0.), dq=(0.,) * 12, still=True)
+        fb._low = dict(tick=tick[0], received=clock.t, generation=sink.generation if generation is None else generation,
+                       attitude={'roll': 0., 'pitch': 0., 'yaw': 0.}, gyro=(0., 0., 0.) if still else (.3, 0., 0.),
+                       dq=(0.,) * 12, still=still)
         fb._start_consume(s)
     return clock, fb, sink, s, low
 
@@ -80,3 +81,19 @@ def test_real_lying_feedback_lost_still_refuses():
     refusal = s._state()['unlock_refused']
     assert refusal is not None and refusal['reason'] == 'STATE_STALE'
     assert s.core.latch
+
+
+@pytest.mark.parametrize('phase,still,generation', [
+    ('standup', True, None),   # TRANSITIONING: 일어서는 중
+    ('damping', False, None),  # 몸이 움직임
+    ('damping', True, 2),      # 다른 세대의 LowState
+], ids=['transitioning', 'moving', 'other-generation'])
+def test_real_stop_not_confirmed_unless_settled_still_same_generation(phase, still, generation):
+    """정지 확인 조건 셋 (settled · still · generation) 하나라도 빠지면 확인되지 않고 풀리지 않는다."""
+    clock, fb, sink, s, low = rig(phase)
+    s.receive(dict(t='stop'))
+    low(still=still, generation=generation)
+    assert s.core.latch and s.core.st['stop_requested'] is False
+    s.receive(dict(t='unlock', lease_id='L', stop_gen=s.core.stop_gen))
+    assert s._state()['unlock_refused']['reason'] in ('STOP_UNCONFIRMED', 'STILL_MOVING')
+    assert s.core.latch and s.core.resume_pending is None
