@@ -510,11 +510,69 @@ def test_r2_p2_retry_before_any_upload_is_404(setup):
     assert r.status_code == 404 and r.json()['error']['code'] == 'SLAM_POST_NOT_FOUND', r.text
 
 
+def test_post_status_reads_outputs_without_an_open_transaction(setup, tmp_path, monkeypatch):
+    session = _done_job(setup, tmp_path)
+    glb = _job_folder(tmp_path, session) / 'out' / 'points.glb'
+    reads = []
+    original = Path.read_bytes
+
+    def capture(path):
+        if path == glb:
+            reads.append(setup[0].app.state.engine.pool.checkedout())
+        return original(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', capture)
+    assert _post(setup, session)['map_version_id']
+    assert reads == [0]
+
+
+@pytest.mark.parametrize('retry', [False, True], ids=['same-attempt', 'superseded-attempt'])
+def test_concurrent_status_and_retry_during_output_read(setup, tmp_path, monkeypatch, retry):
+    import threading
+
+    http, headers, _, rid, *_ = setup
+    session = _done_job(setup, tmp_path)
+    folder = _job_folder(tmp_path, session)
+    glb = folder / 'out' / 'points.glb'
+    entered, release = threading.Event(), threading.Event()
+    reads = []
+    original = Path.read_bytes
+
+    def pause(path):
+        if path == glb:
+            reads.append(path)
+            entered.set()
+            assert release.wait(10)
+        return original(path)
+
+    monkeypatch.setattr(Path, 'read_bytes', pause)
+    http.app.state.slam_post_spawn = lambda root: True
+    publisher = threading.Thread(target=http.app.state.slam_post_publish_all)
+    publisher.start()
+    try:
+        assert entered.wait(5)
+        assert _post(setup, session)['map_version_id'] is None
+        if retry:
+            response = http.post(P + f'/robots/{rid}/slam/{session}/post/retry', headers=headers)
+            assert response.status_code == 202
+    finally:
+        release.set()
+        publisher.join(10)
+    assert not publisher.is_alive()
+    assert reads == [glb]
+    if retry:
+        assert J.read(folder)['state'] == 'QUEUED'
+        assert _versions(setup) == []
+    else:
+        published = _post(setup, session)['map_version_id']
+        assert published
+        assert [version['id'] for version in _versions(setup)] == [published]
+
+
 def test_publish_of_largest_outputs_finishes_inside_the_idle_transaction_limit(setup, tmp_path):
     """12/01: idle_in_transaction_session_timeout 30 s must not cut a map publish.
 
-    publish_job reads/hashes/writes the outputs while holding the org lock. Use the
-    largest files it accepts (MAX_MODEL each for points.glb and splat.splat; real
+    Use the largest files it accepts (MAX_MODEL each for points.glb and splat.splat; real
     GLIM outputs so far are 0.9-1.2 MB GLB and 4.5-6.9 MB splat).
     """
     np = pytest.importorskip('numpy')

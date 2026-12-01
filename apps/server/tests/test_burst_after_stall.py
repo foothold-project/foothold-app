@@ -4,6 +4,7 @@ Real PostgreSQL and a real uvicorn child: SIGSTOP, N GET /slam with one login,
 SIGCONT, then /me must answer 200 within 30 s.
 """
 import os
+from concurrent.futures import ThreadPoolExecutor
 import signal
 import threading
 import time
@@ -19,6 +20,28 @@ def _get(url, access, timeout):
     req = Request(url, headers={'authorization': 'Bearer ' + access})
     with urlopen(req, timeout=timeout) as response:
         return response.status
+
+
+def test_concurrent_normal_reads_keep_serving(seeded, tmp_path, monkeypatch):
+    monkeypatch.setenv('FH_FILES_ROOT', str(tmp_path / 'files'))
+    monkeypatch.setenv('FH_ROBOT_INSTALLER_ENABLED', '0')
+    monkeypatch.setenv('FH_SCHEDULE_RUNNER', '0')
+    count = 80
+    with server_process(seeded, tmp_path) as server:
+        url = server['base'].replace('ws://', 'http://') + '/api/v1/me'
+        assert _get(url, server['access'], 3) == 200
+        with server['engine'].begin() as db:
+            db.execute(text("UPDATE sessions SET last_seen_at = now() - interval '2 minutes'"))
+        ready = threading.Barrier(count)
+
+        def read():
+            ready.wait(timeout=5)
+            return _get(url, server['access'], 8)
+
+        with ThreadPoolExecutor(count) as workers:
+            responses = [workers.submit(read) for _ in range(count)]
+            assert [response.result() for response in responses] == [200] * count
+        assert _get(url, server['access'], 3) == 200
 
 
 @pytest.mark.parametrize('burst', [80, 200])

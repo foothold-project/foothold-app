@@ -25,6 +25,7 @@ migration: the job state is a JSON file owned by the session folder; the publish
 version is found again by the Upload metadata key slam_post.key (session:attempt).
 """
 import asyncio
+import fcntl
 import hashlib
 import json
 import os
@@ -129,13 +130,32 @@ def post_key(job):
     return f"{job['session_id']}:{job['attempts']}"
 
 
+def pending_publication(job):
+    if job is None or job['state'] != 'DONE' or job.get('confirmed_attempt') != job['attempts']:
+        return False
+    key = post_key(job)
+    return key not in (job.get('published_key'), job.get('publish_error_key'))
+
+
+def read_publish_outputs(folder, job):
+    out = folder / 'out'
+    try:
+        png = (out / 'topview.png').read_bytes()
+        meta = json.loads((out / 'topview.json').read_text())
+        glb = (out / 'points.glb').read_bytes() if (out / 'points.glb').is_file() else None
+        splat = (out / 'splat.splat').read_bytes() if (out / 'splat.splat').is_file() and job['stages'].get('SPLAT') == 'DONE' else None
+    except (OSError, ValueError):
+        return None
+    return png, meta, glb, splat
+
+
 def published_version(db, org_id, key):
     return db.scalar(select(MapVersion.id).join(Upload, (Upload.org_id == MapVersion.org_id) & (Upload.id == MapVersion.upload_id))
         .where(MapVersion.org_id == org_id, MapVersion.source == 'SLAM',  # edits/rollbacks reuse the upload
                Upload.metadata_json['slam_post']['key'].astext == key).limit(1))
 
 
-def publish_job(db, row, folder, root, event, fail, created):
+def publish_job(db, row, job, outputs, root, event, fail, created):
     """DONE job → new APPROVED map version of the session's floor (2D top view + 3D points model).
 
     Caller holds the organization lock and commits. Returns (map_version_id, reason_code):
@@ -145,9 +165,6 @@ def publish_job(db, row, folder, root, event, fail, created):
     from fastapi import HTTPException
     from .api import APIError
     from .mapping import owner_scope
-    job = J.read(folder)
-    if job is None or job['state'] != 'DONE' or job.get('confirmed_attempt') != job['attempts']:
-        return None, 'NOT_DONE'  # the supervisor has not confirmed this attempt yet
     key = post_key(job)
     existing = published_version(db, row.org_id, key)
     if existing is not None:
@@ -167,14 +184,9 @@ def publish_job(db, row, folder, root, event, fail, created):
     if floor.approved_version_id is not None and floor.approved_version_id != row.base_version_id \
             and floor.approved_version_id not in own:
         return None, 'STALE'  # the floor got a newer map (edit or another scan) after this scan started
-    out = Path(folder) / 'out'
-    try:
-        png = (out / 'topview.png').read_bytes()
-        meta = json.loads((out / 'topview.json').read_text())
-        glb = (out / 'points.glb').read_bytes() if (out / 'points.glb').is_file() else None
-        splat = (out / 'splat.splat').read_bytes() if (out / 'splat.splat').is_file() and job['stages'].get('SPLAT') == 'DONE' else None
-    except (OSError, ValueError):
+    if outputs is None:
         return None, 'OUTPUT_MISSING'
+    png, meta, glb, splat = outputs
     floor = db.get(Floor, row.floor_id)
     building = db.get(Building, floor.building_id) if floor else None
     site = db.get(Site, building.site_id) if building else None
@@ -248,26 +260,42 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
     def publish(session_id):
         """Publish one DONE job; records map_version_id (or why not) on the job file."""
         job_folder = folder(session_id)
-        job = J.read(job_folder)
-        if job is None or job['state'] != 'DONE' or job.get('published_key') == post_key(job) \
-                or job.get('publish_error_key') == post_key(job):
+        if not pending_publication(J.read(job_folder)):
             return
+        # Watcher and status requests share one reader per job, including across
+        # processes. Retry does not take this lock and can supersede the read.
+        with (job_folder / '.publish.lock').open('a') as claim:
+            try:
+                fcntl.flock(claim, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            publish_claimed(session_id, job_folder)
+
+    def publish_claimed(session_id, job_folder):
+        job = J.read(job_folder)
+        if not pending_publication(job):
+            return
+        key = post_key(job)
+        outputs = read_publish_outputs(job_folder, job)
         created = []
         try:
             with factory() as db:
                 lock_organization(db, settings.org_id)
+                # POST retry takes the same organization lock before changing
+                # job.json. Discard any files read from a superseded attempt.
+                current = J.read(job_folder)
+                if not pending_publication(current) or post_key(current) != key:
+                    return
                 row = db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
                     MappingSession.id == UUID(str(session_id))))
                 if row is None:
                     return
-                version_id, code = publish_job(db, row, job_folder, root, event, fail, created)
+                version_id, code = publish_job(db, row, current, outputs, root, event, fail, created)
                 db.commit()
         except BaseException:
             for path in created:
                 path.unlink(missing_ok=True)
             raise
-        if code == 'NOT_DONE':
-            return
         with J.locked(job_folder):  # a retry accepted meanwhile must not be overwritten
             latest = J.read(job_folder)
             if latest is None or latest['state'] != 'DONE' or post_key(latest) != post_key(job):
@@ -295,7 +323,7 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                 except Exception:
                     with J.locked(path):
                         latest = J.read(path)
-                        if latest and latest['state'] == 'DONE' and post_key(latest) == post_key(job):
+                        if pending_publication(latest) and post_key(latest) == post_key(job):
                             latest['publish_error'] = 'PUBLISH_FAILED'  # transient: retried next pass
                             latest['publish_exception'] = repr(sys.exc_info()[1])[:200]
                             J.write_json(path / 'job.json', latest)
@@ -416,6 +444,7 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
     @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=C.MappingPostJob | None)
     def post_status(robot_id: UUID, session_id: UUID, response: Response, db: DB, auth: Identity):
         user_session(db, robot_id, session_id, auth[0])
+        db.commit()  # finish the caller's authorization transaction before reading large outputs
         response.headers['Cache-Control'] = 'private, no-store'
         job = J.read(folder(session_id))
         if job and job['state'] == 'DONE' and job.get('published_key') != post_key(job):

@@ -432,7 +432,17 @@ def create_app(settings: Settings | None = None):
         return JSONResponse(status_code=500, content={'error': {
             'code': 'INTERNAL_ERROR', 'message': '요청을 처리하지 못했습니다.', 'detail': {}}})
 
-    def database():
+    # Wait before occupying an AnyIO worker: authentication and its handler use
+    # separate worker turns while the request holds its connection. Each admitted
+    # request can borrow a second connection for activity updates. Leave three
+    # connections in the 5 + 10 pool for background or independent work.
+    request_db_slots = asyncio.Semaphore(6)
+
+    async def admit_database():
+        async with request_db_slots:
+            yield
+
+    def database(_admitted: Annotated[None, Depends(admit_database, scope='function')]):
         with factory() as db:
             yield db
             db.commit()
