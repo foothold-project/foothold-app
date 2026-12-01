@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { ACCOUNT_ASK } from '../loginform';
 import { en } from '../lang';
-import { Root } from '../session';
+import { Root, SESSION_RETRY_MS } from '../session';
 import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -140,6 +140,7 @@ describe('로그인 오류 보기 (u10_3)', () => {
     act(() => root?.unmount()); root = null; box.remove();
     serve({ NET: { status: 0 } });
     await open();
+    await act(() => new Promise((r) => { setTimeout(r, SESSION_RETRY_MS + 50); })); await flush();   // 연결 실패는 한 번 다시 묻고(W22) 그것도 실패하면 띠
     expect($('[data-login-note]')).toBeNull();
     expect(band()!.textContent).toContain('서버에 연결하지 못했습니다');
     expect(box.querySelectorAll('[aria-invalid]').length).toBe(0);
