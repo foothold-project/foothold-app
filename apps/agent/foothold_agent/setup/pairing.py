@@ -117,8 +117,17 @@ def parse_setup_qr(text):
     return SetupQr(origin(body['server']), code, _ssid(body['ssid']), _psk(body['psk']))
 
 
+WIFI_STAGES = ('SWITCHING', 'JOINED', 'RETURNED')
+WIFI_REASONS = ('NETWORK_NOT_FOUND', 'AUTH_FAILED', 'TIMEOUT', 'SERVER_UNREACHABLE',
+                'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID')
+# nmcli exit codes: 3 timeout, 4 activation failed (wrong password is the usual case), 10 no such AP/device.
+NMCLI_REASON = {10: 'NETWORK_NOT_FOUND', 4: 'AUTH_FAILED', 3: 'TIMEOUT'}
+
+
 class WifiSwitchFailed(RuntimeError):
-    pass
+    def __init__(self, message, reason=None):
+        super().__init__(message)
+        self.reason = reason
 
 
 CONNECT_TIMEOUT_S = 12   # nmcli --wait 10 plus margin
@@ -134,20 +143,22 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
     previous = next((line.rsplit(':', 1)[0].replace('\\:', ':') for line in out.splitlines()
                      if rc == 0 and line.endswith(':802-11-wireless')), None)
     if previous is None:
-        raise WifiSwitchFailed('no active Wi-Fi to return to; not switching')
+        raise WifiSwitchFailed('no active Wi-Fi to return to; not switching', 'NETWORK_NOT_FOUND')
     started = clock()
     try:
         rc, _ = runner(['nmcli', '--wait', '10', '--ask', 'device', 'wifi', 'connect', ssid],
                        input=psk + '\n', timeout=CONNECT_TIMEOUT_S)
     except Exception:
-        rc = -1
-    ok = rc == 0 and clock() - started <= CONNECT_TIMEOUT_S + 1
-    if ok:
+        rc = 3
+    if rc == 0 and clock() - started > CONNECT_TIMEOUT_S + 1:
+        rc = 3
+    reason = None if rc == 0 else NMCLI_REASON.get(rc, 'TIMEOUT')
+    if reason is None:
         try:
-            ok = bool(online())
+            reason = None if online() else 'SERVER_UNREACHABLE'
         except Exception:
-            ok = False
-    if ok:
+            reason = 'SERVER_UNREACHABLE'
+    if reason is None:
         return
     for argv in (['nmcli', 'connection', 'delete', 'id', ssid],
                  ['nmcli', '--wait', '8', 'connection', 'up', 'id', previous]):
@@ -155,7 +166,7 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
             runner(argv, timeout=ROLLBACK_TIMEOUT_S if 'up' in argv else 3)
         except Exception:
             pass
-    raise WifiSwitchFailed('field Wi-Fi failed; returned to the previous Wi-Fi')
+    raise WifiSwitchFailed('field Wi-Fi failed; returned to the previous Wi-Fi', reason)
 
 
 def read_offer_qr_from_front_camera():
@@ -178,6 +189,8 @@ class Pairing:
         # No inherited proxy and no redirect can carry the one-time secret elsewhere.
         with build_opener(ProxyHandler({}), NoRedirect()).open(request, timeout=5) as response:
             payload = response.read(8193)
+            if response.status == 204:
+                return {}
             if len(payload) > 8192:
                 raise ValueError('pairing response exceeds limit')
             value = json.loads(payload)
@@ -209,6 +222,17 @@ class Pairing:
                 or not now < expires <= now+600+SERVER_CLOCK_SKEW_S):
             raise ValueError('invalid offer claim response')
         self._id, self._secret, self.code, self.expires_at = pairing_id, secret, None, expires
+
+    def report_wifi(self, code, stage, reason=None):
+        """Best effort: tell the app how the field Wi-Fi move went. False if the server is not reachable."""
+        if (not OFFER_CODE.fullmatch(code) or stage not in WIFI_STAGES
+                or (stage == 'RETURNED') != (reason in WIFI_REASONS)):
+            raise ValueError('invalid Wi-Fi report')
+        try:
+            self._post('/api/v1/pairing/offer/wifi', {'code': code, 'stage': stage, **({'reason': reason} if reason else {})})
+        except (OSError, ValueError):
+            return False
+        return True
 
     def poll(self, serial):
         if self._secret is None or self.wall() >= self.expires_at:
