@@ -295,10 +295,15 @@ function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; ca
     {err && <p className="mu2" role="alert" style={{ fontSize: '13px', marginTop: '12px' }}>휴지통을 받지 못했습니다. {err}</p>}
     {!l && !err && <p className="mu2" role="status" style={{ fontSize: '13px', marginTop: '12px' }}>불러오는 중</p>}
     {l?.length === 0 && <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }}>지운 장소 · 건물 · 층이 없습니다.</p>}
-    {l?.map((i) => <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
-        {[i.parent_name, i.name].filter((name): name is string => !!name).map((name) => mapName(name, lang)).join(' · ')}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} 지움</span>
+    {l?.map((i) => {
+      const parent = i.parent_name;
+      const showParent = parent && i.name !== parent && !i.name.startsWith(`${parent} · `);
+      const name = mapName(i.name, lang);
+      return <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
+        {showParent ? `${mapName(parent, lang)} · ${name}` : name}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} 지움</span>
         <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
-          onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>)}
+          onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>;
+    })}
   </div>;
 }
 
