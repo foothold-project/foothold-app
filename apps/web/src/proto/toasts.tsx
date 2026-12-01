@@ -76,7 +76,7 @@ export function lineTone(el: ReactElement): IslandTone | 'info' {
   if (t === 'ok') return 'done';
   if (t === 'info') return 'info';
   if (/^\s*▲/.test(textOf(el))) return 'warn';
-  if (p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined) return 'stop';
+  if (p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined || p['data-latch-note'] !== undefined) return 'stop';   // 정지 잠금 알림(W184 · 종 history.tsx)도 정지 단계
   return 'caution';
 }
 const INFO_IC = isleIc(<><circle cx="12" cy="12" r="9" /><path d="M12 16v-4" /><path d="M12 8h.01" /></>);
@@ -155,6 +155,9 @@ export function isleLift(ghost: HTMLElement | null, parent: Element | null, befo
 
 export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
   const more = useExtra();
+  // 정지 잠금 알림(W184 · data-latch-note = 로봇 이름)이 떠 있는 동안 같은 로봇의 잠금 한 줄(App data-u1-latch · LATCH_LINE)은 뺌: 「조종 시작으로 풀기」 한 곳
+  const latch: unknown[] = more.map((e) => (e.props as Record<string, unknown>)['data-latch-note']).filter((x) => x !== undefined);
+  if (latch.length) children = Children.toArray(children).filter((c) => !isValidElement(c) || !latch.includes((c.props as Record<string, unknown>)['data-u1-latch']));
   if (!pc) return <PhoneBand>{children}{more}</PhoneBand>;
   return <PcToasts>{children}{more}</PcToasts>;
 }

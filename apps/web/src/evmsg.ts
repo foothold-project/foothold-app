@@ -198,6 +198,9 @@ export const EN_MSG: Record<string, string> = {
   OPERATOR_DISCONNECTED: '{person} disconnected, so the {robot} lease was cleared.',
   LEASE_HANDOVER: '{person} handed the {robot} lease to {other}.',
   STOP_PRESSED: '{person} pressed {robot} STOP.',
+  // 정지 잠금 알림(W184 · 서버 notification STOP_LATCHED): 제목 · 본문을 첫 « · » 로 나눔(한국어 「{robot} 정지 잠금 · {actor} 정지 · 조종 시작으로 풀기」). 누른 사람 모름 = _NO_ACTOR
+  STOP_LATCHED: '{robot} stop latched · {actor} stopped it · start driving to release',
+  STOP_LATCHED_NO_ACTOR: '{robot} stop latched · Start driving to release',
   APPROVAL_DECIDED: '{person} {decision} {other}\'s {kind} request.',
   EMERGENCY_RUN: '{person} ran \'{scenario}\' as an emergency without approval. Reason: {reason}.',
   BATTERY_LOW: '{robot} battery is low. Battery left: {battery_text}.',
@@ -215,9 +218,9 @@ const NUMS = ['copied_from_number', 'number', 'count', 'points', 'minutes', 'ste
 
 /** 영어 사건 글. 코드를 모르거나 틀의 자리값을 채울 수 없으면 null(호출하는 곳은 서버 한국어 문장을 씀) */
 export function enMessage(code: string | null | undefined, params: Params): string | null {
-  const t = code ? EN_MSG[code] : undefined;
-  if (!t) return null;
   const p = params ?? {};
+  const t = code ? EN_MSG[code === 'STOP_LATCHED' && (p.actor == null || p.actor === '') ? 'STOP_LATCHED_NO_ACTOR' : code] : undefined;
+  if (!t) return null;
   const s = (k: string, d: string) => { const v = p[k]; return v == null || v === '' ? d : String(v); };
   const v: Record<string, string> = {
     robot: s('robot', 'robot'), person: s('person', 'operator'), other: s('other', 'operator'), scenario: s('scenario', 'scenario'),
@@ -227,6 +230,7 @@ export function enMessage(code: string | null | undefined, params: Params): stri
     subject: '', object_particle: '', with_particle: '',
   };
   for (const k of ['action', 'place', 'code', 'status']) v[k] = s(k, 'unknown');
+  v.actor = s('actor', 'operator');
   v.joint = joint(s('joint', 'unknown'));   // 서버 JOINT_LABELS «오른쪽 앞다리 엉덩이» → «Front-right hip»
   v.reason = s('reason', 'none');   // 서버 «이유: 확인되지 않음» 은 화면에서 «이유 없음»(history sentence)
   for (const k of NUMS) v[k] = s(`${k}_text`, 'unknown');

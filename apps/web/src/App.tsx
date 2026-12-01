@@ -623,7 +623,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           : u1 && s?.phase === 'failed' ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-failed-phone>▲ <span translate="no">{r.name}</span> 정지 요청을 보내지 못했습니다.{' '}
             {s.code === 'PHONE_DIRECT_REQUIRED' ? PHONE_DIRECT_PHONE : s.why}{' '}{PHONE_STOP_NOW}</span>   // 폰 조종 화면: 실패는 그대로, 서버 「현장 폰에서 직접」 대신 지금 할 일(W1 점검 문제 5)
           : u1 && stopWaiting(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-wait><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></svg>명령이 닿지 않았습니다<small><Ago at={s!.at} /> 초 지남</small></span>   // 시안 u1_7: 경고 아이콘 + 굵은 글 + 옅은 「2 초 지남」
-          : u1 && stopLatched(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-u1-latch>{LATCH_LINE}</span>   // 폰 정지 잠금 = PC 와 같은 한 줄(W133 · mai 03:56)
+          : u1 && stopLatched(r, rt.get(r.id)) ? <span key={`stop-${r.id}`} data-stop-band data-u1-latch={r.name}>{LATCH_LINE}</span>   // 폰 정지 잠금 = PC 와 같은 한 줄(W133 · mai 03:56)
           : <span key={`stop-${r.id}`} data-stop-band data-persist={stopHold(r, rt.get(r.id)) || undefined}><StopNote>{stopText(r, rt.get(r.id))}</StopNote></span>; }),
       // A3: 모두 정지에 센 내 시뮬의 결과(직결 · 정리 · 보낼 길 없음)
       simStop && !!simStopText(sim.get()) && <span key="sim-stop" data-stop-band data-sim-stop-band data-persist={simStopHold(sim.get()) || undefined}><StopNote>{simStopText(sim.get())}</StopNote></span>

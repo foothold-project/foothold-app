@@ -14,3 +14,6 @@ export const UNSURE_STOP_TEXT = joinParts(UNSURE_STOP_PARTS);
 export const unsureStopLine = (name?: string) => `▲ ${name ? `${name} ` : ''}${UNSURE_STOP_TITLE} · ${UNSURE_STOP_TEXT}`;
 /** 정지 잠금 한 줄(mai 12/01 01:39 · W123): 자세 · 동작 LATCHED 거절 · 목표점 LATCHED · 섬 잠금 줄이 같이 쓰는 글 하나. 풀 길은 「조종 시작」 하나 */
 export const LATCH_LINE = '정지 잠금 · 조종 시작으로 풀기';
+/** 정지 잠금 알림(W184 · 서버 알림 message_code STOP_LATCHED): 제목 「{로봇} 정지 잠금」 · 본문 「{누른 사람} 정지 · 조종 시작으로 풀기」(누른 사람 모르면 풀 길만). 영어는 evmsg STOP_LATCHED */
+export const latchNoteTitle = (robot: string) => `${robot} 정지 잠금`;
+export const latchNoteBody = (actor?: string | null) => (actor ? `${actor} 정지 · 조종 시작으로 풀기` : '조종 시작으로 풀기');
