@@ -158,3 +158,31 @@
     padding: 20px 20px 16px;
   }
 }
+
+/* W39 v4b: 배경 그림 위를 지나 카드 안쪽 한 겹으로 이어지는 빛. */
+.fh.lg, .u13[data-u13="login"] {
+  --login-glow-color: #3ec7b4; /* 어두운 시안의 브랜드 색 · 폰은 문서 테마와 별개 */
+  --login-glow-core: color-mix(in srgb, var(--login-glow-color) 38%, white);
+  --login-glow-tint: 5%;
+}
+.fh.lg.light, .u13.light[data-u13="login"] {
+  --login-glow-color: #0e7f63;
+  --login-glow-core: #0e7f63;
+  --login-glow-tint: 4%;
+}
+.login-glow-route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.login-glow-route .trail { fill: var(--login-glow-core); opacity: .48; }
+.login-glow-route .route-glow { fill: none; stroke: var(--login-glow-color); stroke-width: 7; opacity: .42; filter: blur(3px); }
+.login-glow-route .route-core { fill: var(--login-glow-core); }
+.login-glow-route .footstep { fill: var(--login-glow-color); stroke: white; stroke-width: 1.15; }
+.fh.lg .lg-card[data-login-glow-card] { position: relative; }
+[data-login-glow-card]::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: var(--login-pulse, 0);
+  background: color-mix(in srgb, var(--login-glow-color) var(--login-glow-tint), transparent);
+}

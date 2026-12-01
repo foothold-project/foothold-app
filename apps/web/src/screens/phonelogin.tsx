@@ -11,6 +11,7 @@ import './u13.css';
 import './u13.app.css';
 import { usePwChange, type LoginBad } from '../loginform';
 import { loginArtUrl, useLoginArtReady } from '../emptyart';
+import { LoginGlow } from '../loginGlow';
 import { BrandLogo } from '../BrandLogo';
 
 const OK = <path d="M20 6 9 17l-5-5" />;
@@ -30,7 +31,8 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done, re
   // 칸 자리 · 크기 = 시안 s6_login_ph(844 × 390)에서 잰 값: 카드 338 폭 · 오른쪽 28 · 위아래 가운데 · 로고 높이 18 · 칸 46 · 사이 10 · 단추 46(u13.app.css) + 비밀번호 바꾸기 한 줄
   return <main className={`proto pv u13${light ? ' light' : ''}`} aria-label="로그인" data-u13="login">
     <div className="bg" style={{ ['--u13-art' as string]: `url(${art})` }} />
-    <form className="g" onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '338px', padding: '25px 25px 24px', borderRadius: '22px' }}>
+    <LoginGlow place="phone" tone={light ? 'light' : 'dark'} />
+    <form className="g" data-login-glow-card onSubmit={submit} noValidate style={{ left: '50%', top: 'calc(50% + 16px)', transform: 'translate(-50%,-50%)', width: '338px', padding: '25px 25px 24px', borderRadius: '22px' }}>
       <div className="row"><span className="u13-logo"><BrandLogo kind="primary" h={18} lit tone={light ? 'light' : 'dark'} /></span></div>
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}
       {msg && !note && <p className="msg err" role="alert" data-login-err style={{ marginTop: '12px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{msg}</p>}
