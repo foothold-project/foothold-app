@@ -11,7 +11,7 @@ import { command, type Tok } from './serverdrive';
 import type { VoiceCommand, VoiceResult } from '../../contracts/ts';
 
 export const VOICE_MAX_MS = 10_000;
-export const VOICE_NAME: Record<VoiceCommand, string> = {
+export const VOICE_NAME: Partial<Record<VoiceCommand, string>> = {
   forward: '앞으로', back: '뒤로', left: '왼쪽 옆걸음', right: '오른쪽 옆걸음', turn_left: '왼쪽으로 돌기', turn_right: '오른쪽으로 돌기',
   turn_around: '뒤로 돌기', stop: '정지', resume: '재개', return: '복귀', sit: '앉기', stand: '일어서기',
 };

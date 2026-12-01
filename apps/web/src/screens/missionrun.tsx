@@ -77,8 +77,7 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
 
   // 앞 단계: 조종권 · 다시 시작(잠금 해제) · 배정. 단추를 회색으로 두지 않고 그다음 할 일로 잇는다
   let gate: JSX.Element | null = null;
-  // N1 · N5: 실기에는 임무 실행기가 없다. 실기 에이전트(go2_direct/server.py)는 run.start · run.control 을 RUN_UNSUPPORTED 로 거절하므로 조건 없이 단추 대신 까닭 한 줄
-  if (!robot.sim) gate = <span>실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다. 멈추려면 STOP.</span>;
+  if (!robot.sim && l.state?.real_run_ready !== true) gate = <span>실기 실행기 연결과 현장 승인을 확인하세요.</span>;
   else if (!l.lease) {
     const g = leaseGate(l, robot, user), b = g && <button type="button" className={`btn${g.op === 'take' && !l.holder ? ' pri' : ''}`} disabled={g.busy} onClick={() => gateGo(robot.id, g)} data-run-lease={g.op}>{g.busy && g.op === 'recall' ? '회수 중…' : g.label}</button>;
     const said = l.notice ? <span role="status" data-run-lease-note> {l.notice}</span> : null;   // 조종권 결과(회수 정지 확인 실패 등 · Codex P2 b316d98a)
@@ -90,7 +89,9 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   else if (!on && assign === null) gate = <span>이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.</span>;
   else if (!on && !ref) gate = <span role="status">배정 · 지도 판을 확인하는 중…</span>;
 
-  const say = q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name) : busy ? '보내는 중…' : q?.phase === 'done' ? OK[q.op] : '';
+  const say = q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name)
+    : busy ? robot.sim ? '보내는 중…' : q?.phase === 'sending' ? '서버에 보내는 중…' : '로봇의 실행 응답을 기다리는 중…'
+      : q?.phase === 'done' ? OK[q.op] : '';
   const main = on ? (r!.status === 'PAUSED' ? ['resume', '이어 가기'] : ['pause', '일시정지']) : ['start', '실행'];
   return <div className="mr" data-run-ctl={robot.id}>
     <div className="mr-head"><b>{robot.name}</b>{r && <span className="lbl" data-run-status>{STATUS[r.status]}{on ? ` · ${r.progress.done}/${r.progress.total}` : ''}</span>}</div>

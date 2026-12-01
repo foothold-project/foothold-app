@@ -18,7 +18,7 @@ import weakref
 from concurrent.futures import ThreadPoolExecutor
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 from types import SimpleNamespace, MappingProxyType
-from functools import lru_cache
+from functools import lru_cache, partial
 from collections.abc import Mapping
 from collections import OrderedDict, deque
 from typing import get_args
@@ -37,12 +37,13 @@ from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, s
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
-from .models import Assignment, Event, LeaseLog, Organization, Robot, ScenarioVersion, Session, User, now
+from .models import Event, LeaseLog, Organization, Robot, Session, User, now
 from .floor_maps import approved_bindings, matches_context
 from .security import digest
 from .history import History, HistoryPending
 from .drive_media import settle
 from .joint_temp import JointTempWatch
+from . import precheck
 
 log = logging.getLogger(__name__)
 SCREEN = TypeAdapter(C.ScreenMessage)
@@ -231,15 +232,9 @@ def stored_voice_output(factory, org_id):
 
 def run_assignment_valid(factory, org_id, rid, msg):
     """실행 시작은 이 로봇 · 이 시나리오 판 · 이 층 · 지도 판의 ACTIVE 배정만 (실기 · 데모 같음)."""
+    from .runs import assigned_version
     with factory() as db:
-        row = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.id == msg.assignment_id))
-        if row is None or row.status != 'ACTIVE' or str(row.robot_id) != str(rid) or row.scenario_version_id is None:
-            return False
-        version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == org_id,
-                                                          ScenarioVersion.id == row.scenario_version_id))
-        return (version is not None and version.scenario_id == msg.scenario_id
-                and version.number == msg.scenario_version
-                and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids)
+        return assigned_version(db, org_id, rid, msg) is not None
 
 
 def duplicate_inspection(factory, org_id, rid, msg):
@@ -310,6 +305,7 @@ class Peer:
     subscription_task: object = None
     run_tasks: set = field(default_factory=set)
     run_replies: dict = field(default_factory=dict)  # agent peer: request_id -> screen peer awaiting the reply
+    real_start_proofs: dict = field(default_factory=dict)  # run_id -> pending/issued authorization, scoped to this link
     phone_ack_queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(128))
     phone_ack_pending: set = field(default_factory=set)
     phone_revoke_retry: int | None = None
@@ -1372,6 +1368,8 @@ class Realtime:
         peer, record = self.agents.get(rid), self.arbiter.robots.get(rid)
         if not peer or peer.closing or record is None or record.holder is None or record.latched:
             return False
+        if not getattr(peer, 'simulation', True) and self.real_run_capable(peer):
+            return False
         state = peer.state or {}
         run = state.get('reported_run') or {}
         if (not 0 <= self.clock() - getattr(peer, 'state_received_at', float('-inf')) <= .5
@@ -1864,7 +1862,8 @@ class Realtime:
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
                 and holder and holder.lease_id == body.get('lease_id')
                 and (holder.holder_type == 'USER' or (
-                    holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
+                    # 예약 실행 (11/28): 칸이 잡은 RUN lease 로 그 칸의 run.start 만 · 시뮬만 (실기는 SF-12 증명 길).
+                    peer.simulation and holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
         if body.get('t') in ('gait', 'posture', 'action'):
             # 시뮬은 실기 시험 스위치 · 현장 승인 없이 받는다.
             # (걷기를 바꿀 수 없으면 시뮬 에이전트가 GAIT_UNSUPPORTED 로 답한다. 자세는 시뮬도 실기와 같은
@@ -1913,6 +1912,11 @@ class Realtime:
                     return False
             if self.blocked_agent_control(peer, body):
                 return False
+            if body.get('t') == 'run.start' and not peer.simulation:
+                proof = peer.real_start_proofs.get(body['run_id'])
+                if (proof is None or proof.request.model_dump(mode='json') != body
+                        or self.real_plan_proof(str(proof.robot_id), proof.request.run_id) is not proof):
+                    return False
             if body.get('t') == 'field_approval':
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
                 if (not self.field_approved(rid) and self.field_approvals.get(rid) is not None
@@ -2354,6 +2358,9 @@ class Realtime:
             posture=state.get('posture'), posture_result=state.get('posture_result'),
             run=Realtime.run_with_remaining(state.get('reported_run'), state.get('location'), peer),
             run_result=state.get('run_result'),
+            real_run_ready=(bool(peer.server_drive and state.get('field_gate') == 'OPEN'
+                                and Realtime.real_run_capable(peer))
+                            if online and not peer.simulation else None),
             gait=state.get('gait'), gait_result=state.get('gait_result'),
             action_result=state.get('action_result'), control=state.get('control'),
             response_health=state.get('response_health'),
@@ -2483,6 +2490,7 @@ class Realtime:
 
     async def run_start_send(self, peer, body):
         code = await self.run_start_recheck(peer, body)
+        prepared = code is None
         try:
             sent = code is None and await self.send_body(peer, body)  # every send gate again, after the read
         except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
@@ -2490,6 +2498,10 @@ class Realtime:
             with suppress(Exception):
                 await peer.socket.close(code=1013)
             sent, code = False, 'ROBOT_OFFLINE'
+        if prepared and not sent and not peer.simulation:
+            proof = peer.real_start_proofs.get(body['run_id'])
+            if proof is not None and proof.request.request_id == body['request_id']:
+                peer.real_start_proofs.pop(body['run_id'], None)
         self.run_delivered(peer, body, sent, code or 'RUN_NOT_DELIVERED')
 
     async def run_start_recheck(self, peer, body):
@@ -2501,17 +2513,77 @@ class Realtime:
             return 'ROBOT_OFFLINE'
         mark = (record.stop_ref, record.stop_gen)
         try:
+            request = C.AgentRunStart.model_validate(body)
             valid = await self.read(run_assignment_valid, self.factory, self.settings.org_id, rid,
-                                    C.AgentRunStart.model_validate(body))
+                                    request)
         except (TimeoutError, ValidationError, *TRANSIENT_DB):
             return 'SERVER_BUSY'
         if (record.stop_ref, record.stop_gen) != mark:
             return 'RUN_STOPPED'
-        return None if valid else 'RUN_ASSIGNMENT_INVALID'
+        if not valid:
+            return 'RUN_ASSIGNMENT_INVALID'
+        if peer.simulation:
+            return None
+        if not self.real_run_capable(peer) or request.start_from is not None:
+            return 'RUN_UNSUPPORTED'
+        try:
+            checked = await self.read(precheck.run_precheck, self.factory, self.settings.org_id,
+                                      request.assignment_id, precheck.agent_snapshot(peer.state))
+        except (TimeoutError, ValidationError, *TRANSIENT_DB):
+            return 'SERVER_BUSY'
+        if (record.stop_ref, record.stop_gen) != mark:
+            return 'RUN_STOPPED'
+        if checked is None or not checked.ok:
+            return 'RUN_PRECHECK_FAILED'
+        from .runs import RealStartProof
+        at = self.clock()
+        proofs = peer.real_start_proofs
+        for key in [key for key, proof in proofs.items() if proof.expires <= at]:
+            del proofs[key]
+        if body['run_id'] in proofs or len(proofs) >= 16:
+            return 'RUN_NOT_ALLOWED'
+        proofs[body['run_id']] = RealStartProof(UUID(rid), request,
+            peer.state['execution_capabilities']['revision'], checked, mark, at + 20.)
+        if self.real_plan_proof(rid, request.run_id) is None:
+            del proofs[body['run_id']]
+            return 'RUN_PRECHECK_FAILED'
+        return None
+
+    @staticmethod
+    def real_run_capable(peer):
+        caps = peer.state.get('execution_capabilities') or {}
+        return caps.get('contract') == 'scenario/2'
+
+    def real_plan_proof(self, rid, run_id):
+        peer, record = self.agents.get(rid), self.arbiter.robots.get(rid)
+        if peer is None or record is None or peer.simulation or not self.field_approved(rid):
+            return None
+        proof = peer.real_start_proofs.get(str(run_id))
+        holder = record.holder
+        if (proof is None or proof.expires <= self.clock() or proof.stop_mark != (record.stop_ref, record.stop_gen)
+                or holder is None or holder.holder_type != 'USER' or holder.actor is None
+                or holder.lease_id != str(proof.request.lease_id) or str(holder.actor.user) != str(proof.request.user_id)
+                or not peer.server_drive or self.owner_uncertain
+                or not 0 <= self.clock() - peer.state_received_at <= .5
+                or peer.state.get('applied') != [0, 0, 0] or any(peer.server_drive_axes)
+                or peer.state.get('latched') is not False or peer.state.get('remote_held') is True
+                or peer.state.get('field_gate') != 'OPEN'):
+            return None
+        location = peer.state.get('location') or {}
+        if (location.get('floor_id'), location.get('map_version_id')) != (
+                str(proof.request.floor_id), str(proof.request.map_version_id)):
+            return None
+        items = {item.key: item for item in proof.checked.items}
+        settings = C.OrgSettings(run_min_battery_pct=int(items['BATTERY'].threshold))
+        current = precheck.evaluate(settings, precheck.agent_snapshot(peer.state),
+            items['MAP_VERSION'].measured, items['MAP_VERSION'].threshold, items['DEVICES'].threshold)
+        return proof if all(item.ok for item in current) else None
 
     def run_not_delivered(self, screen, request_id, code):
         message = {'RUN_STOPPED': '정지 · 조종권 변경으로 명령을 보내지 않았습니다. 다시 누르세요.',
                    'RUN_ASSIGNMENT_INVALID': '배정이 바뀌어 임무를 시작하지 않았습니다.',
+                   'RUN_PRECHECK_FAILED': '배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
+                   'RUN_UNSUPPORTED': '이 로봇의 실행기가 실기 임무를 지원하지 않습니다.',
                    'SERVER_BUSY': '배정 확인을 다시 시도하세요.',
                    'ROBOT_OFFLINE': '로봇 연결이 끊겨 명령을 보내지 못했습니다.'}.get(
                        code, '조종권 · 연결 확인에서 막혀 명령을 보내지 않았습니다. 다시 누르세요.')
@@ -2931,14 +3003,21 @@ class Realtime:
         self.apply(self.arbiter.revoke(rid, cause='run_paused' if run.get('status') == 'PAUSED' else 'run_finished'))
 
     async def run_report_writer(self, rid, peer):
-        from .runs import record, sample_path, snapshot, rejection, execution_capabilities
+        from .runs import record, report_run_id, sample_path, snapshot, rejection, execution_capabilities
         while True:
             kind, payload, at = await peer.run_reports.get()
             try:
                 if kind == 'pose':
                     await self.read(sample_path, self.run_factory, self.settings.org_id, rid, payload, at)
                 else:
-                    receipt = await self.read(record, self.run_factory, self.settings.org_id, rid, payload,
+                    store = record
+                    if not peer.simulation:
+                        raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json')
+                        if raw.get('code') == 'RUN_STARTED':
+                            proof = peer.real_start_proofs.get(str(report_run_id(raw)))
+                            if proof is not None and proof.expires > self.clock():
+                                store = partial(record, real_start=proof)
+                    receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
                         execution_capabilities(self, rid, peer=peer))
                     if receipt and self.agents.get(rid) is peer and not peer.closing:
                         self.put(peer, receipt)  # durable decision committed before any projection
@@ -3415,7 +3494,10 @@ class Realtime:
                 if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
         received = now()
-        status = 'STOP_LATCHED' if msg.latched else 'PAUSED' if run and run['status'] == 'PAUSED' else 'RUNNING' if msg.mode == 'RUN' else 'TELEOP' if msg.mode == 'USER' else 'IDLE'
+        real_running = (not peer.simulation and msg.mode == 'USER' and run
+                        and run['status'] in ('PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING'))
+        status = ('STOP_LATCHED' if msg.latched else 'PAUSED' if run and run['status'] == 'PAUSED'
+                  else 'RUNNING' if msg.mode == 'RUN' or real_running else 'TELEOP' if msg.mode == 'USER' else 'IDLE')
         # Server receipt time of this peer's first report of the current status.
         # A reconnect starts a new peer.state, so the gap is never back-filled.
         if peer.state.get('status') != status:

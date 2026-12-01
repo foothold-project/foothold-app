@@ -35,7 +35,7 @@ from .security import digest, hash_password, token, verify_password, web_csrf
 from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
-from . import approvals, assignments, clip_retention, phone_pass, trash, web_push
+from . import approvals, assignments, clip_retention, phone_pass, precheck, trash, web_push
 from .tunnel import tunnel_origin
 
 
@@ -1379,6 +1379,7 @@ def create_app(settings: Settings | None = None):
     mapping.install(app, DB, Identity, factory, settings, fail, event, lock_organization, check_read_access)
     trash.install(app, DB, Identity, fail, authorize, event)
     runs.install(app, DB, fail)
+    precheck.install(app, DB, Identity, fail)
     photos.install(app, DB, Identity, fail, authorize)
     external_camera.install(app, UploadIdentity, upload_write, fail, authorize)
     from . import robot_installer_api

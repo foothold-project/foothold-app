@@ -22,10 +22,10 @@ let root: Root | null = null, box: HTMLDivElement;
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); vi.spyOn(api, 'assignments').mockResolvedValue([AS]); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); rt.disconnect(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mount(r: RunSnapshot | null) {
+async function mount(r: RunSnapshot | null, sim = true) {
   rt.connect(['r1']);
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<Preflight robot={R} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
+  act(() => { root = createRoot(box); root.render(<Preflight robot={{ ...R, sim }} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
   const w = FakeWS.last;
   act(() => { w.open(); w.recv(state('r1', { latched: false, run: r })); w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, 'L-1')); });
   await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -54,5 +54,23 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     act(() => { w.recv(state('r1', { latched: false, run: run('MOVING', m.run_id as string) })); });
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
+  });
+  it('실기 준비를 광고한 뒤 실행 · 전달 응답과 로봇 수락을 따로 표시', async () => {
+    const w = await mount(null, false);
+    const go = $('[data-preflight-go]') as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    act(() => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    expect(go.disabled).toBe(false);
+    act(() => go.click());
+    const m = w.of('run.start')[0];
+    act(() => {
+      w.recv({ t: 'reply', id: m.id, ok: true });
+      w.recv(state('r1', { latched: false, real_run_ready: true, run: run('PREPARING', m.run_id as string) }));
+    });
+    expect($('[data-preflight-why]')!.textContent).toContain('로봇의 실행 응답을 기다리는 중');
+    expect(go.textContent).not.toBe('시작함');
+    act(() => w.recv(state('r1', { latched: false, real_run_ready: true, run: run('MOVING', m.run_id as string),
+      run_result: { request_id: m.id as string, run_id: m.run_id as string, op: 'start', status: 'SUCCEEDED', code: 'OK' } })));
+    expect(go.textContent).toBe('시작함');
   });
 });

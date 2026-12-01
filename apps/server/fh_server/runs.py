@@ -2,9 +2,10 @@
 import hashlib
 import json
 import math
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Query, Request, Response
 from fastapi.responses import FileResponse
@@ -19,7 +20,7 @@ from .event_messages import render, CATEGORIES, AGENT_CODES, HISTORY_ONLY_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
 from .resource_archive import require_live_floors
-from .models import (AgentPlanMap, Building, Event, Floor, MapVersion, MissionVersion, Organization,
+from .models import (AgentPlanMap, Assignment, Building, Event, Floor, MapVersion, MissionVersion, Organization,
                      Robot, Scenario, Run, RunReport, RunReportRejection, RunStep, ScenarioVersion, Upload, User, Photo, now)
 
 TERMINAL = {'COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'}
@@ -38,15 +39,65 @@ class ReportRejected(Exception):
     """A business rejection, rolled back before a durable quarantine decision."""
 
 
+@dataclass(frozen=True)
+class RealStartProof:
+    robot_id: UUID
+    request: C.AgentRunStart
+    revision: int
+    checked: C.RunPrecheckResult
+    stop_mark: tuple
+    expires: float
+
+    def matches_report(self, robot, body):
+        return (self.checked.ok and not self.checked.simulation and self.robot_id == robot.id
+                and body.surface == 'server' and body.execution_capability_revision == self.revision
+                and body.device_id == uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(robot.id))
+                and all(getattr(body, key) == getattr(self.request, key) for key in (
+                    'run_id', 'user_id', 'screen_id', 'scenario_id', 'scenario_version', 'floor_id', 'map_version_id')))
+
+    def authorization(self):
+        threshold = next(item.threshold for item in self.checked.items if item.key == 'BATTERY')
+        return C.RealRunAuthorization(**self.request.model_dump(include={
+            'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}), battery_min_pct=int(threshold))
+
+
+def assigned_version(db, org_id, robot_id, msg):
+    row = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.id == msg.assignment_id))
+    if row is None or row.status != 'ACTIVE' or str(row.robot_id) != str(robot_id) or row.scenario_version_id is None:
+        return None
+    version = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == org_id,
+                                                      ScenarioVersion.id == row.scenario_version_id))
+    if (version is not None and version.scenario_id == msg.scenario_id and version.number == msg.scenario_version
+            and msg.floor_id in version.floor_ids and msg.map_version_id in version.map_version_ids):
+        return version
+    return None
+
+
 def map_proof(db, robot, floor_id, version_id, fail, *, offline_static=False):
     floor = db.scalar(select(Floor).where(Floor.org_id == robot.org_id, Floor.id == floor_id))
     version = db.scalar(select(MapVersion).where(MapVersion.org_id == robot.org_id,
         MapVersion.id == version_id, MapVersion.floor_id == floor_id))
     if floor is None or version is None:
         fail(422, 'MAP_PROOF_UNAVAILABLE', '고정 지도 판을 찾을 수 없습니다.')
+    upload = db.scalar(select(Upload).where(Upload.org_id == robot.org_id, Upload.id == version.upload_id))
+    if robot.simulation is not True:
+        if (floor.archived_at is not None or floor.approved_version_id != version.id
+                or version.status != 'APPROVED' or floor.provenance != 'HUMAN'
+                or version.provenance != 'HUMAN' or upload is None or upload.provenance != 'HUMAN'
+                or upload.png_sha256 != version.image_sha256
+                or (upload.width, upload.height) != (version.width, version.height)):
+            fail(422, 'MAP_PROOF_UNAVAILABLE', '현재 승인된 실측 지도 판을 확인하세요.')
+        if any(z['type'] in ('NO_GO', 'SLOW') for z in version.features.get('zones', [])):
+            fail(422, 'MAP_PROOF_UNAVAILABLE', '이 지도 판에는 실행기가 적용할 수 없는 주행 제한 구역이 있습니다.')
+        try:
+            return C.RunMapProof(floor_id=floor_id, map_version_id=version_id,
+                image_sha256=version.image_sha256.hex(), source_pgm_sha256=None,
+                origin=(version.origin_x, version.origin_y, version.origin_yaw), resolution=version.resolution,
+                width=version.width, height=version.height, source='HUMAN', world_id=None, ros_floor_id=None)
+        except ValidationError:
+            fail(422, 'MAP_PROOF_UNAVAILABLE', '실측 지도 PNG 증명이 올바르지 않습니다.')
     if floor.provenance != 'SIMULATION' or version.provenance != 'SIMULATION':
         fail(422, 'MAP_PROOF_UNAVAILABLE', 'HUMAN 지도는 원본 PGM 증명이 없어 실행할 수 없습니다.')
-    upload = db.scalar(select(Upload).where(Upload.org_id == robot.org_id, Upload.id == version.upload_id))
     building = db.scalar(select(Building).where(Building.org_id == robot.org_id, Building.id == floor.building_id))
     meta = upload.metadata_json if upload is not None else {}
     try:
@@ -108,7 +159,7 @@ def require_execution(capabilities, required, revision, fail):
 
 
 def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, revision=None,
-                   simulation_map_version_id=None, offline_static=False):
+                   simulation_map_version_id=None, offline_static=False, real_start=None):
     row = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == robot.org_id,
         ScenarioVersion.scenario_id == identifier, ScenarioVersion.number == version))
     if row is None:
@@ -118,15 +169,19 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
     if parent is None or parent.archived_at is not None:
         fail(409, 'RESOURCE_ARCHIVED', '삭제된 시나리오는 새로 실행할 수 없습니다.')
     require_live_floors(db, row, fail)
-    # No SF-12 proof/assignment/user binding exists in the current data contract.
-    # Do not let the simulation exception silently enable real execution.
     if robot.simulation is not True:
-        fail(422, 'PRECHECK_FAILED', '실기 배정·시작 사용자·실행 전 점검 증명이 필요합니다.')
+        if (real_start is None or real_start.robot_id != robot.id or revision != real_start.revision
+                or not real_start.checked.ok or real_start.checked.simulation
+                or assigned_version(db, robot.org_id, robot.id, real_start.request) is None
+                or (identifier, version) != (real_start.request.scenario_id, real_start.request.scenario_version)):
+            fail(422, 'PRECHECK_FAILED', '실기 배정·시작 사용자·실행 전 점검 증명이 필요합니다.')
     from .scenario_maps import require_current_start
     require_current_start(db, row, fail)
     from .voxel_maps import simulation_twin
     def translated(point):
         point = dict(point)
+        if robot.simulation is not True:
+            return point
         floor, version_id = simulation_twin(db, robot, UUID(str(point['floor_id'])),
             UUID(str(point['map_version_id'])), fail, simulation_map_version_id)
         point.update(floor_id=str(floor), map_version_id=str(version_id))
@@ -163,13 +218,19 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
         finish_data['target'] = translated(finish_data['target'])
     finish = C.ScenarioFinish.model_validate(finish_data)
     all_points = [*points, *([finish.target] if finish.target is not None else [])]
+    if robot.simulation is not True and any(
+            (p.floor_id, p.map_version_id) != (real_start.request.floor_id, real_start.request.map_version_id)
+            for p in all_points):
+        fail(422, 'MAP_PROOF_UNAVAILABLE', '실기 임무는 승인 지도 한 판의 경유점만 지원합니다.')
     charge = charge_target(robot, row.waypoints[0], points[0], translated)
     proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static) for floor, version_id in
               dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
+        authorization = {'real_authorization': real_start.authorization()} if real_start is not None else {}
         return row, C.ExecutableAgentScenario(id=identifier, number=version, waypoints=points,
-            finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision, **charge)
+            finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision,
+            **authorization, **charge)
     return row, C.ProvenAgentScenario(id=identifier, number=version, waypoints=points,
                                       finish=finish, map_proofs=proofs, **charge)
 
@@ -196,7 +257,7 @@ def install(app, DB, fail):
     def scenario(identifier: UUID, request: Request, response: Response, db: DB,
                  version: int = Query(ge=1), run_contract: str | None = None,
                  execution_capability_revision: int | None = Query(default=None, ge=0),
-                 simulation_map_version_id: UUID | None = None):
+                 simulation_map_version_id: UUID | None = None, run_id: UUID | None = None):
         rid = app.state.realtime.agent_identity(request.headers)
         robot = db.scalar(select(Robot).where(Robot.org_id == app.state.realtime.settings.org_id,
             Robot.id == UUID(rid), Robot.archived_at.is_(None)))
@@ -207,8 +268,16 @@ def install(app, DB, fail):
                 or run_contract not in (None, 'scenario/2')):
             fail(422, 'EXECUTION_UNAVAILABLE', 'scenario/2 규약과 실행 기능 판을 함께 지정하세요.')
         caps = execution_capabilities(app.state.realtime, robot.id)
+        real_start = None
+        if not robot.simulation:
+            real_start = app.state.realtime.real_plan_proof(rid, run_id)
+            if real_start is None or run_contract != 'scenario/2':
+                fail(422, 'PRECHECK_FAILED', '실기 배정·시작 사용자·실행 전 점검 증명이 필요합니다.')
         row, plan = fixed_scenario(db, robot, identifier, version, fail,
-            capabilities=caps, revision=execution_capability_revision, simulation_map_version_id=simulation_map_version_id)
+            capabilities=caps, revision=execution_capability_revision, simulation_map_version_id=simulation_map_version_id,
+            real_start=real_start)
+        if real_start is not None and app.state.realtime.real_plan_proof(rid, run_id) is not real_start:
+            fail(422, 'PRECHECK_FAILED', '계획을 받는 동안 실기 실행 승인이 바뀌었습니다.')
         for proof in plan.map_proofs:
             db.execute(insert(AgentPlanMap).values(org_id=robot.org_id, robot_id=robot.id,
                 scenario_version_id=row.id, map_version_id=proof.map_version_id).on_conflict_do_nothing())
@@ -264,10 +333,13 @@ def reject(status, code, message, detail=None):
                           'EXECUTION_UNAVAILABLE': 'RUN_REPORT_PLAN'}.get(code, 'RUN_REPORT_INVALID'))
 
 
-def start_run(db, robot, msg, at, capabilities=None, *, history=False):
+def start_run(db, robot, msg, at, capabilities=None, *, history=False, real_start=None):
     executable = msg.data.get('run_contract') == 'scenario/2'
     body = (C.ExecutableRunStarted if executable else C.ProvenRunStarted).model_validate(msg.data)
     if body.simulation != robot.simulation or (body.surface == 'pc' and not robot.simulation):
+        raise ReportRejected('RUN_REPORT_PROVENANCE')
+    if not robot.simulation and (history or not executable or real_start is None
+                                 or not real_start.matches_report(robot, body)):
         raise ReportRejected('RUN_REPORT_PROVENANCE')
     user = db.scalar(select(User).where(User.org_id == robot.org_id, User.id == body.user_id,
         User.archived_at.is_(None), User.locked.is_(False)))
@@ -275,7 +347,7 @@ def start_run(db, robot, msg, at, capabilities=None, *, history=False):
         raise ReportRejected('RUN_REPORT_OWNER')
     row, scenario = fixed_scenario(db, robot, body.scenario_id, body.scenario_version, reject,
         capabilities=capabilities, revision=body.execution_capability_revision if executable else None,
-        simulation_map_version_id=body.map_version_id, offline_static=history)
+        simulation_map_version_id=body.map_version_id, offline_static=history, real_start=real_start)
     all_points = list(scenario.waypoints)
     if scenario.finish.target is not None:
         all_points.append(scenario.finish.target)
@@ -296,8 +368,11 @@ def start_run(db, robot, msg, at, capabilities=None, *, history=False):
     # Preserve the fixed finish reference too; it is not another mission step.
     plan['finish'] = scenario.finish.model_dump(mode='json')
     plan['map_proofs'] = [proof.model_dump(mode='json') for proof in scenario.map_proofs]
+    if real_start is not None:
+        plan['start_precheck'] = real_start.checked.model_dump(mode='json')
     run = Run(id=body.run_id, org_id=robot.org_id, robot_id=robot.id, simulation=robot.simulation,
-        assignment_id=None, scenario_version_id=row.id, floor_id=body.floor_id,
+        assignment_id=real_start.request.assignment_id if real_start is not None else None,
+        scenario_version_id=row.id, floor_id=body.floor_id,
         map_version_id=body.map_version_id, started_by=body.user_id, device_id=body.device_id,
         surface=body.surface, screen_id=body.screen_id, agent_instance_id=msg.agent_instance_id,
         status='QUEUED', plan=plan, started_at=at)
@@ -342,16 +417,16 @@ def rejection(raw, code, expected=None):
 HISTORY_KEYS = frozenset({'sim_history', 'joint_log'})
 
 
-def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None):
+def record(factory, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None):
     """ACK/quarantine only after commit; robot lock serializes all replay decisions.
 
     history_at: only sim_history.write_run (never the agent link) passes a past receive time.
     It keeps HISTORY_KEYS and appends no notifications (past runs do not ring today's bell)."""
     with factory.begin() as db:
-        return record_in(db, org_id, rid, msg, capabilities, history_at=history_at)
+        return record_in(db, org_id, rid, msg, capabilities, history_at=history_at, real_start=real_start)
 
 
-def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
+def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None, real_start=None):
     """record() inside the caller's transaction: sim_history.write_run commits a whole past run
     as one unit (an interrupted import leaves nothing behind, never an open run)."""
     raw = msg if isinstance(msg, dict) else msg.model_dump(mode='json', exclude_unset=True)
@@ -417,7 +492,7 @@ def record_in(db, org_id, rid, msg, capabilities=None, *, history_at=None):
                     parsed = C.DurableAgentEvent.model_validate(raw)
             else:
                 parsed = C.DurableAgentRunUpdate.model_validate(raw)
-            apply_report(db, robot, parsed, received, capabilities, history=history_at is not None)
+            apply_report(db, robot, parsed, received, capabilities, history=history_at is not None, real_start=real_start)
             db.flush()
     except ReportRejected as exc:
         code = str(exc)
@@ -452,7 +527,7 @@ def temperature_tier(db, org_id, celsius):
     return None
 
 
-def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
+def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
         raise ReportRejected('RUN_REPORT_PROVENANCE')
@@ -460,7 +535,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
     clean = public_data(msg.model_dump(mode='json', exclude_unset=True))
     run = None
     if msg.t == 'event' and msg.code == 'RUN_STARTED':
-        run = start_run(db, robot, msg, received, capabilities, history=history)
+        run = start_run(db, robot, msg, received, capabilities, history=history, real_start=real_start)
     else:
         identifier = str(msg.run_id) if msg.t == 'run.update' else msg.data.get('run_id')
         if identifier is not None:
