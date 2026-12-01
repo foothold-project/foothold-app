@@ -449,6 +449,11 @@
           "title": "Sensor Log",
           "type": "array"
         },
+        "sensor_log_id": {
+          "format": "uuid",
+          "title": "Sensor Log Id",
+          "type": "string"
+        },
         "source": {
           "anyOf": [
             {

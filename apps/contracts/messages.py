@@ -225,6 +225,7 @@ EVENT_MESSAGE_PARAMS = {
     'LINK_BUFFER_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'SERVER_CLOSED': ('time', 'robot'),
     'SERVER_RETRY': ('time', 'robot'),
+    'RUN_SENSOR_LOG_RECORDED': ('time', 'robot'),
     'RUN_CONFIRMATION_REQUESTED': ('time', 'robot'),
     'RUN_CONFIRMATION_ANSWERED': ('time', 'person', 'robot'),
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),

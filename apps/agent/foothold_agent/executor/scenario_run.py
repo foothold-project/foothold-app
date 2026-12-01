@@ -754,7 +754,17 @@ class ScenarioRun:
 
     def _record_execution(self):
         e = self.execution
-        recorded = self._event('RUN_WAYPOINT_RECORDED', {**e['data'], 'results': self._execution_results()})
+        results = self._execution_results()
+        for result in results['steps']:
+            samples = result.pop('sensor_log', None)
+            if samples is None:
+                continue
+            log_id = str(uuid4())
+            if self._event('RUN_SENSOR_LOG_RECORDED', dict(run_id=self.current['run_id'],
+                    waypoint_idx=e['data']['idx'], step_idx=result['step_idx'], log_id=log_id, samples=samples)) is None:
+                return
+            result['sensor_log_id'] = log_id
+        recorded = self._event('RUN_WAYPOINT_RECORDED', {**e['data'], 'results': results})
         e.update(phase='RECORDED', recorded=self._record_key(recorded))
 
     def _execution_tick(self):

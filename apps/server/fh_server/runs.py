@@ -627,6 +627,11 @@ def temperature_tier(db, org_id, celsius):
     return None
 
 
+def battery_log_event(db, run, log_id):
+    return db.scalar(select(Event).where(Event.org_id == run.org_id, Event.run_id == run.id,
+        Event.code == 'RUN_SENSOR_LOG_RECORDED', Event.data['log_id'].astext == str(log_id)).limit(1))
+
+
 def apply_report(db, robot, msg, received, capabilities=None, *, history=False, real_start=None):
     offline_event = msg.t == 'event' and msg.code in HISTORY_ONLY_CODES
     if offline_event and not history:
@@ -667,6 +672,19 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             run.wait_reason = None
     elif msg.t == 'event':
         from . import run_confirmations
+        if msg.code == 'RUN_SENSOR_LOG_RECORDED':
+            log = C.RunBatteryLog.model_validate(msg.data)
+            if (history or run is None or not run.simulation or run.plan.get('run_contract') != 'scenario/2'
+                    or not run_confirmations.active_slot(db, run, log.waypoint_idx)
+                    or battery_log_event(db, run, log.log_id) is not None):
+                raise ReportRejected('RUN_REPORT_PLAN')
+            try:
+                step = run.plan['segments'][0]['goals'][log.waypoint_idx]['mission_steps'][log.step_idx]
+            except IndexError:
+                raise ReportRejected('RUN_REPORT_PLAN') from None
+            if ((step['action'], step['params'].get('device')) != ('SENSOR_LOG', 'battery')
+                    or log.samples[-1].elapsed_s > step['params']['seconds']):
+                raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == run_confirmations.REQUEST:
             payload = C.RunConfirmationRequest.model_validate(msg.data)
             if history or not run_confirmations.request_matches(db, run, payload):
@@ -736,6 +754,13 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
                     for result in body.results.steps:
+                        if result.sensor_log_id is not None:
+                            event = battery_log_event(db, run, result.sensor_log_id)
+                            if (event is None or step.arrived_at is None or event.at < step.arrived_at
+                                    or (event.data['waypoint_idx'], event.data['step_idx']) != (body.idx, result.step_idx)):
+                                raise ReportRejected('RUN_REPORT_PLAN')
+                            result.sensor_log = C.RunBatteryLog.model_validate({
+                                k: event.data[k] for k in C.RunBatteryLog.model_fields}).samples
                         if ((run.simulation or result.confirmation_id is not None)
                                 and (result.action, result.status) == ('OPERATOR_CONFIRM', 'SUCCEEDED')
                                 and not run_confirmations.result_matches(
@@ -761,7 +786,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
         data = {k: v for k, v in msg.data.items() if history or k not in HISTORY_KEYS}
         ev = render(db, Event(org_id=org_id, robot_id=robot.id,
             run_id=run.id if run else None, at=received, robot_at=msg.robot_at,
-            user_id=run.started_by if msg.code == run_confirmations.REQUEST else None,
+            user_id=run.started_by if msg.code in (run_confirmations.REQUEST, 'RUN_SENSOR_LOG_RECORDED') else None,
             code=msg.code, severity=msg.severity.upper(),
             category='SAFETY' if msg.code in DEMO_INCIDENT_CODES else 'RUN' if run else CATEGORIES.get(msg.code, 'LINK'),
             data=public_data({**data, **{k: clean[k] for k in

@@ -1738,6 +1738,10 @@ class AgentEvent(AgentInput):
                 raise ValueError('run events require durable report identity')
         if self.code == 'RUN_STARTED':
             RunStarted.model_validate(self.data)
+        if self.code == 'RUN_SENSOR_LOG_RECORDED':
+            if len(identity) != 3:
+                raise ValueError('sensor logs require durable report identity')
+            RunBatteryLog.model_validate(self.data)
         if self.code == 'RUN_CONFIRMATION_REQUESTED':
             if len(identity) != 3:
                 raise ValueError('confirmation requests require durable report identity')
@@ -3638,6 +3642,25 @@ class RunBatterySample(Contract):
     soc: float = Field(ge=0, le=100, strict=True)
 
 
+def ordered_battery_samples(samples):
+    times = [sample.elapsed_s for sample in samples]
+    if times != sorted(set(times)):
+        raise ValueError('battery samples must occur in time order')
+    return samples
+
+
+BatterySamples = Annotated[list[RunBatterySample], Field(min_length=1, max_length=60),
+                           AfterValidator(ordered_battery_samples)]
+
+
+class RunBatteryLog(Contract):
+    log_id: UUID
+    run_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    samples: BatterySamples
+
+
 class RunStepResult(Contract):
     step_idx: int = Field(ge=0, le=99, strict=True)
     action: ActionKey
@@ -3649,8 +3672,8 @@ class RunStepResult(Contract):
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
     confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
-    sensor_log: list[RunBatterySample] = omitted(min_length=1, max_length=60,
-                                                  exclude_if=lambda value: value is None)
+    sensor_log: BatterySamples = omitted(exclude_if=lambda value: value is None)
+    sensor_log_id: UUID = omitted(exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def result_consistency(self):
@@ -3675,12 +3698,9 @@ class RunStepResult(Contract):
             raise ValueError('SENSOR_LOG requires device source')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
             raise ValueError('confirmation receipt requires a successful operator step')
-        if self.sensor_log is not None:
+        if self.sensor_log is not None or self.sensor_log_id is not None:
             if (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
                 raise ValueError('battery samples require a successful battery log')
-            times = [sample.elapsed_s for sample in self.sensor_log]
-            if times != sorted(set(times)):
-                raise ValueError('battery samples must occur in time order')
         return self
 
 
@@ -3712,9 +3732,10 @@ class RunExecutedResults(Contract):
             if result.action != step.action or result.source != source:
                 raise ValueError('step result differs from fixed action/source')
             if simulation and (step.action, source, result.status) == ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
-                if not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']:
+                if result.sensor_log_id is None and (
+                        not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']):
                     raise ValueError('successful battery log requires samples within the fixed duration')
-            elif result.sensor_log is not None:
+            elif result.sensor_log is not None or result.sensor_log_id is not None:
                 raise ValueError('battery sample reports require a simulation run')
 
 
