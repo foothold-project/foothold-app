@@ -123,9 +123,11 @@ export const HOT_LABEL = '핫스팟으로 바꾸기';
 export const SERVER_OFF = '서버 연결 끊김 · 다시 연결 중', SERVER_DENIED = '서버가 연결을 받지 않음';
 /** 거부 섬 한 줄 = 「서버가 연결을 받지 않음 · 권한 없음」(W128 · 짧은 까닭을 줄에 · 긴 글은 종) */
 export const serverDenied = (short?: string) => (short ? `${SERVER_DENIED} · ${short}` : SERVER_DENIED);
-/** 폰 조종 화면 서버 끊김 띠(시안 u1_8 자리): 그동안 정지 단추가 회색(dim)이라 정지 길을 같은 한 줄에(섬 한 곳 · W153 · mai 08:30). 정지 누름 길은 그대로 */
+/** 폰 조종 화면 서버 끊김 띠(시안 u1_8 자리): 정지 길을 같은 한 줄에(정지 단추는 끊겨도 빨강 · W168)(섬 한 곳 · W153 · mai 08:30). 정지 누름 길은 그대로 */
 export const STOP_BY_REMOTE = '정지는 리모컨으로';
 export const SERVER_OFF_STOP = `서버 연결 끊김 · ${STOP_BY_REMOTE}`, SERVER_DENIED_STOP = `${SERVER_DENIED} · ${STOP_BY_REMOTE}`;
+/** 끊긴 동안 누른 정지(보내는 중 · 접수 확인 못 함)의 결과 = 같은 끊김 띠 글을 바꿔 한 곳에서(따로 띠가 「다시 연결」 을 덮지 않게 · W168 · GATE bef5d815) */
+export const STOP_TRIED_DOWN = `정지 시도함 · 접수 확인 못 함 · ${STOP_BY_REMOTE}`;
 /** 핫스팟 안내 글(단추를 누르면 펼침 · 위 줄과 로봇 탭 섬이 같이 씀 · W123) */
 export const HotSteps = () => <><p>{HOT_TOP}</p><ol style={{ paddingLeft: '18px', marginTop: '6px' }}>{HOT_STEPS.map((t) => <li key={t}>{t}</li>)}<li>서버 연결이 돌아오면 이 줄이 사라집니다.</li></ol></>;
 function HotBtn() {

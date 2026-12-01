@@ -125,15 +125,15 @@ describe('W159 (2) 가로 폰 연결 화면 완전 단절 = 조종 화면과 같
     expect(applied(band, frameCss, 'display')).toContain('flex');   // 글과 「다시 연결」 한 줄(띠가 두 줄로 내려가 아래 칸을 밀지 않게)
   });
 
-  it('끊긴 동안 머리 STOP = 회색 꼴(data-dim · 조종 화면과 같은 투명도 규칙) · 눌림 · 누르면 정지 시도는 그대로', async () => {
+  it('끊긴 동안 머리 STOP = 빨강 그대로(W168 · 옛 회색 꼴) · 눌림 · 누르면 정지 시도는 그대로', async () => {
     await phone();
     expect($('.fh-head[data-u1]')).toBeNull();
     act(() => w.drop(1006)); await flush();
     const s = $<HTMLButtonElement>('.fh-head [data-stop]')!;
-    expect(s.hasAttribute('data-dim')).toBe(true);
+    expect(s.hasAttribute('data-dim')).toBe(false);   // W168: 끊겨도 정지는 빨강 그대로(옛 W159 회색)
     expect(s.disabled).toBe(false);
-    expect(applied(s, u1AppCss, 'opacity')).toContain('.32');
-    expect(applied(s, u1AppCss, 'filter')).toContain('grayscale(1)');
+    expect(applied(s, u1AppCss, 'opacity')).toEqual([]);
+    expect(applied(s, u1AppCss, 'filter')).toEqual([]);
     const stop = vi.spyOn((await import('../rt')).rt, 'stop');
     await click(s);
     expect(stop).toHaveBeenCalled();

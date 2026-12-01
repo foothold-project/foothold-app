@@ -1072,11 +1072,12 @@ describe('실시간 연결(05 §9)', () => {
       down();
       vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline'); }));
       click($('[data-stop]'));
-      expect(band()).toContain('Go2-7 정지 요청을 보내는 중입니다.');
+      // W168: 끊김 중 정지 결과(보내는 중 · 접수 확인 못 함)는 위 끊김 띠 한 곳 = 「정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로」(따로 띠가 「다시 연결」 을 덮지 않게)
+      expect($('[data-u1-down]').textContent).toBe('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로다시 연결');
       await settle();
-      expect(band()).toContain('Go2-7 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다.');
-      expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
-      expect(band()).not.toContain('보내지 못했습니다');
+      expect($('[data-u1-down]').textContent).toBe('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로다시 연결');
+      expect(band()).not.toContain('접수를 확인하지 못했습니다');
+      expect(box.textContent).not.toContain('보내지 못했습니다');
       expect(band()).not.toMatch(/정지 요청됨|정지 잠금/);
       expect(w.of('stop')).toHaveLength(0);
     });
@@ -1097,9 +1098,9 @@ describe('실시간 연결(05 §9)', () => {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(body, { status })));
       click($('[data-stop]'));
       await settle();
-      expect(band()).toContain('Go2-7 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다.');
-      expect(band()).toContain('현장에서 로봇을 직접 멈추세요');
-      expect(band()).not.toContain('보내지 못했습니다');
+      expect($('[data-u1-down]').textContent).toBe('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로다시 연결');   // W168: 끊김 띠 한 곳
+      expect(band()).not.toContain('접수를 확인하지 못했습니다');
+      expect(box.textContent).not.toContain('보내지 못했습니다');
     });
     it('대체 경로 접수(202) → 정지 요청됨(대체 경로)·확인은 보이지 않음, 정지 잠금이라 하지 않음', async () => {
       down();
@@ -4939,7 +4940,7 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
 
 describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
   const down = () => { mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready(); act(() => w.drop(1006)); tick(100); };
-  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 끊김 · 정지는 리모컨으로 · 다시 연결」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 흐린 회색이지만 눌림(W88)', () => {
+  it('상태 칩 「리모컨만」(회색 · 시안 u1_8) · 위 줄 띠는 「서버 연결 끊김 · 정지는 리모컨으로 · 다시 연결」 하나 · 연결 점 자리 구름 빗금 · App 띠 연결 줄 없음 · 정지는 빨강 그대로 · 눌림(W88 · W168)', () => {
     down();
     expect($('.u1-chip .u1-st')!.textContent).toBe('리모컨만');
     expect($('.u1-chip .u1-st')!.classList.contains('off')).toBe(true);
@@ -4948,7 +4949,7 @@ describe('시안 u1_8 서버 끊김 (21:48 결정 4)', () => {
     expect(bans[0].closest('[data-u1-top]')).toBeTruthy();
     expect($('.u1-says')!.textContent).not.toMatch(/조종권자 확인 안 됨|로봇 상태를 확인하는 중/);
     expect($('[data-u1-talk]')).toBeNull();   // 시안 u1_8: 말하기 없음
-    expect($('[data-stop]')!.hasAttribute('data-dim')).toBe(true);
+    expect($('[data-stop]')!.hasAttribute('data-dim')).toBe(false);   // W168: 끊겨도 정지는 빨강 그대로(옛 회색)
     expect($('[data-band] [data-link-band]')).toBeNull();
     expect($('.u1-top [data-cloud-off]')).toBeTruthy();
     const s = $<HTMLButtonElement>('[data-stop]')!;

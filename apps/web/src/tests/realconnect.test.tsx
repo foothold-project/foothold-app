@@ -395,7 +395,7 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     expect(box.textContent).not.toMatch(/보냈습니다|정지 요청됨|정지 잠금/);
   });
 
-  it('서버 전체가 꺼짐(WS · HTTP 모두) + 대상 없음 → 로봇마다 정지를 시도하고 결과는 로봇마다 현장에서 … 멈추세요 한 줄, 성공 문구 없음', async () => {
+  it('서버 전체가 꺼짐(WS · HTTP 모두) + 대상 없음 → 로봇마다 정지를 시도하고 결과는 끊김 띠 한 곳(W168), 성공 문구 없음', async () => {
     serve();
     await home();
     await cut();
@@ -403,15 +403,14 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await click($('[data-stop]'));
     await wait(50);
     expect(calls.filter((c) => /^POST \/robots\/[^/]+\/stop$/.test(c)).sort()).toEqual(['POST /robots/r1/stop', 'POST /robots/r3/stop']);
-    // 폰 말풍선 줄이기: 같은 결과는 로봇 이름만 나열해 한 줄
-    const bands = [...box.querySelectorAll('[data-stop-band]')].map((x) => x.textContent ?? '');
-    // 사유가 같으면 한 번만 짧게 뒤에
-    expect(bands).toHaveLength(1);
-    expect(bands[0]).toMatch(/^▲ Go2-3 · Go2-1 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다\. 현장에서 직접 멈추세요\. 사유: [^·]+$/);
+    // W168: 끊김 중 접수 확인 못 함은 따로 띠 없이 끊김 띠 글 하나(「다시 연결」 을 덮지 않음 · 「서버에 연결하지 못했습니다」 되풀이 없음)
+    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(0);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');
+    expect(box.textContent).not.toContain('서버에 연결하지 못했습니다');
     expect(box.textContent).not.toMatch(/서버가 받았습니다|정지 잠금|정지 요청됨/);
   });
 
-  it('서버 끊김 + 대상 없음, 한 대만 HTTP 로 접수 → 접수 안 된 로봇들은 한 줄, 접수된 로봇은 따로 짧게', async () => {
+  it('서버 끊김 + 대상 없음, 한 대만 HTTP 로 접수 → 접수 안 된 로봇은 끊김 띠 글(W168), 접수된 로봇은 따로 짧게', async () => {
     serve();
     await home();
     await cut();
@@ -419,8 +418,8 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     await click($('[data-stop]'));
     await wait(50);
     const bands = [...box.querySelectorAll('[data-stop-band]')].map((x) => x.textContent ?? '');
-    expect(bands).toHaveLength(2);
-    expect(bands.some((t) => t.startsWith('▲ Go2-1 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요.'))).toBe(true);
+    expect(bands).toHaveLength(1);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');   // W168: 접수 확인 못 한 Go2-1 = 끊김 띠 한 곳
     // 접수된 Go2-3 은 따로 짧게. 서버가 끊겨 보낼 때 상태를 모르던 로봇이라 관제와 같은 «상태 모름 · 정지가 닿지 않을 수 있음»
     const ok = bands.find((t) => t.includes('Go2-3'))!;
     expect(ok).toBe('▲ Go2-3 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.');
@@ -454,14 +453,15 @@ describe('서버 끊긴 폰의 STOP(d2)', () => {
     } finally { act(() => setLang('ko')); off(); }
   });
 
-  it('보내는 중(대체 경로 답 전) → ■ Go2-3 · Go2-1 정지 요청을 보내는 중입니다. 한 줄', async () => {
+  it('보내는 중(대체 경로 답 전) → 따로 띠 없이 끊김 띠 글(W168)', async () => {
     serve();
     await home();
     await cut();
     stopReply = { r3: 'hang', r1: 'hang' };
     await click($('[data-stop]'));
-    expect($('[data-stop-group="sending"]')!.textContent).toBe('■ Go2-3 · Go2-1 정지 요청을 보내는 중입니다.');
-    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(1);
+    expect($('[data-stop-group="sending"]')).toBeNull();
+    expect([...box.querySelectorAll('[data-stop-band]')]).toHaveLength(0);
+    expect($('[data-link-band]')!.textContent).toContain('정지 시도함 · 접수 확인 못 함 · 정지는 리모컨으로');
   });
 
   it('Sonnet 중간 1: 보낼 때 끊겨 있던 로봇이 대체 경로로 접수되면 대체 경로 대신 관제와 같은 아직 닿지 않음 줄, 긴 줄표 없음', async () => {

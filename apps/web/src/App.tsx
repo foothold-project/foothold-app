@@ -38,7 +38,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, serverDenied } from './proto/u11';
+import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, STOP_TRIED_DOWN, serverDenied } from './proto/u11';
 import { Toasts, bellNote, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
@@ -216,9 +216,9 @@ const taken = (l: Live) => l.stop?.phase === 'sent' || l.stop?.phase === 'fallba
 
 /** place = 'screen': 폰 실기 조종 화면(시안 u1)의 화면 안 오른쪽 아래 정지(u1.app.css). 누름 · 대상 · 결과는 같고 자리 · 글만 다르다 */
 /** swap = 폰 조종 화면이 정지 자리를 Damping · 다시 시작으로 쓰는 동안(시안 u1_3 · u1_5) 숨김 · 누름 길과 Space 는 그대로.
- *  dim = 서버 연결이 끊김(시안 u1_8 흐린 회색) · 눌리고 보내는 길(대체 경로 · 결과 띠)도 그대로 */
-export function Stop({ phone, onStop, place, again, swap, dim }: { phone: boolean; onStop: () => void; place?: 'screen'; again?: boolean; swap?: boolean; dim?: boolean }) {
-  return <button type="button" className="fh-stop" aria-label="비상 정지" data-stop data-a23="stop" data-place={place} data-again={again ? '' : undefined} data-swap={swap ? '' : undefined} data-dim={dim ? '' : undefined} style={{ minHeight: place ? 68 : phone ? 64 : 44, minWidth: phone ? 92 : 120 }} {...useStopPress(onStop)}>
+ *  서버 끊김 동안에도 꼴은 그대로(회색 아님 · 안전 정지는 늘 활성 · W168) · 누르면 대체 경로 · 결과 띠 */
+export function Stop({ phone, onStop, place, again, swap }: { phone: boolean; onStop: () => void; place?: 'screen'; again?: boolean; swap?: boolean }) {
+  return <button type="button" className="fh-stop" aria-label="비상 정지" data-stop data-a23="stop" data-place={place} data-again={again ? '' : undefined} data-swap={swap ? '' : undefined} style={{ minHeight: place ? 68 : phone ? 64 : 44, minWidth: phone ? 92 : 120 }} {...useStopPress(onStop)}>
     <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8l6 6v8l-6 6H8l-6-6V8z" fill="none" stroke="#FFFFFF" strokeWidth="2" /><rect x="8" y="8" width="8" height="8" fill="#FFFFFF" /></svg>
     <span className="fh-stop-t"><span>{place ? '정지' : 'STOP'}</span>{!phone && <small>정지 요청</small>}{place && again && <small>다시 누르기</small>}</span>
   </button>;
@@ -600,7 +600,12 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       <button type="button" className="btn" onClick={() => setChoose(null)}>닫기</button>
     </div>);
   // 머리줄 STOP · 모두 정지 결과(W118 · mai 00:56): 로봇 탭(섬이 열림)이면 따로 카드 없이 섬 한 줄(useIslandFeed). 섬 로봇 자신의 줄은 섬 정지 줄(d.stopLine)이 말하므로 뺌. 섬 없는 화면은 지금 카드 그대로
-  const isleOn = !phone && isleRobots.length > 0, stopX = isleOn ? stopped.filter((r) => !inIsle(r.id)) : stopped;
+  const isleOn = !phone && isleRobots.length > 0, stopX0 = isleOn ? stopped.filter((r) => !inIsle(r.id)) : stopped;
+  // 폰 서버 끊김 중 정지(보내는 중 · 접수 확인 못 함) 결과는 끊김 띠 한 곳(STOP_TRIED_DOWN)이 말함: 따로 띠가 「다시 연결」 을 덮고 「서버에 연결하지 못했습니다」 를 되풀이하지 않게(W168 · GATE bef5d815).
+  // 조종 화면(u1)은 그 로봇 띠(drive.tsx data-u1-down)가 말하므로 그 로봇만. 서버가 답한 결과(거절 · 대체 경로 접수)와 다시 연결된 뒤는 지금 그대로
+  const linkDown = net.at === 'lost' || net.at === 'denied';
+  const tried = (r: Robot) => { const p = rt.get(r.id).stop?.phase; return phone && linkDown && (!u1 || r.id === robot?.id) && (p === 'sending' || p === 'unsure'); };
+  const stopTried = stopX0.some(tried), stopX = stopTried ? stopX0.filter((r) => !tried(r)) : stopX0;
   const stopEls = ([
       ...(grouped ? groupStops(stopX, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r, lang) : []),
       ...(grouped ? [] : stopX).map((r) => { const s = rt.get(r.id).stop, now = pool.find((x) => x.id === r.id) ?? r;
@@ -623,8 +628,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
       // 서버 끊김(W126 · R35): 로봇 탭 섬 「서버 연결 끊김 · 다시 연결 중」 과 같은 한 줄 · 다시 연결 · 핫스팟 안내는 줄 끝 단추. 로봇 탭(섬)이면 섬 줄이 말하므로 여기 없음
-      // 폰 = 조종 화면 띠와 같은 글(정지 단추가 회색인 동안 정지 길 「… · 정지는 리모컨으로」 · W153 · W159)
-      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>▲ {phone ? (net.at === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP) : net.at === 'denied' ? serverDenied(net.short) : SERVER_OFF}
+      // 폰 = 조종 화면 띠와 같은 글(정지 길 「… · 정지는 리모컨으로」 · W153 · W159) · 끊긴 동안 누른 정지 결과도 이 줄 글(STOP_TRIED_DOWN · W168)
+      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>▲ {phone ? (stopTried ? STOP_TRIED_DOWN : net.at === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP) : net.at === 'denied' ? serverDenied(net.short) : SERVER_OFF}
         {hot && <span className="ihot" data-hotspot-guide><HotSteps /></span>}
         {' '}<button type="button" className="btn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>
         {!phone && <button type="button" className="btn" aria-expanded={hot} data-hot onClick={() => setHot(!hot)}>{HOT_LABEL}</button>}</span>,
@@ -701,7 +706,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
             onClick={() => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); setResKept((x) => x.filter((y) => y.robot !== h.robot)); }}><span translate="no">{h.name}</span> 돌려주기</button>)
             : heldNow.length > 1 && <button type="button" className="btn" style={{ minHeight: 36, marginRight: 8 }} data-held-give-all={heldNow.length} title={heldNow.map((h) => h.name).join(' · ')}
               onClick={() => { const now = heldNow; now.forEach((h) => { if (rt.get(h.robot).lease === h.lease) rt.release(h.robot); }); setResKept((x) => x.filter((y) => !now.some((h) => h.robot === y.robot))); }}>{`돌려주기 (${heldNow.length} 대)`}</button>}   {/* 두 대 이상은 한 단추(왼쪽으로 늘지 않게 · reviewer c2b00e99) */}
-          {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>{`모두 재개 (${resGo} 대)`}</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" data-dim={down ? '' : undefined} style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
+          {!!resGo && <button type="button" className="btn" data-resume-all data-a23="resume-all" style={{ minHeight: 36, marginRight: 12 }} onClick={resumeNow}>{`모두 재개 (${resGo} 대)`}</button>}{(canStop || toSim) && <button type="button" className="allstop" translate="no" aria-label={stopAria(stopWho, lang, stopAuto)} title={stopOpens ? tr('누르면 정지할 로봇 고르기') : stopLabel(stopWho, lang, stopAuto)} data-stop data-a23="stop" style={{ minHeight: 44 }} {...barStop}>{stopFace(stopWho, lang, stopAuto)}</button>}</>}
         approvals={user.role === 'ORG_ADMIN' ? { n: dash.d ? dash.d.approvals_pending : null, why: dash.err ? `요약을 받지 못했습니다. ${dash.err}` : undefined } : undefined}
         driving={pool.filter((r) => !!rt.get(r.id).lease).map((r) => r.name)}
         chip={<BarChip robot={tab === 'fleet' ? robot ?? null : null} me={user.id} driving={chipPool(pool).map((r) => r.name)}
@@ -747,7 +752,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} round />} pop={`fh${light ? ' light' : ''}`}
           route={bellRoute} down={net.at === 'lost' || net.at === 'denied'} /></Guard></div>
         <div className="u1-top">{robotLinkEl}{dotEl}{moreEl}</div>
-        {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} swap={stopSwap} dim={net.at === 'lost' || net.at === 'denied'} />}</> : <>
+        {(canStop || toSim) && <Stop phone place="screen" onStop={stop} again={!!robot && stopWaiting(robot, rt.get(robot.id))} swap={stopSwap} />}</> : <>
       {phone
         ? <>{open ? <button type="button" className="btn" disabled={!!rel} onClick={() => robot && endDrive(robot.id, go)}>끝내기</button>
           : (tab !== 'drive' || (list && pool.some((r) => serverDrive(r, user.id)))) && <button type="button" className="btn" data-home onClick={() => { setList(false); go('drive'); }}>내 로봇</button>}<h1>{title}</h1></>
@@ -758,7 +763,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {!phone && <span className="fh-me">{user.name}({ROLE_NAME[user.role]})</span>}
       {!phone && logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}
       {phone && moreEl}
-      {(canStop || toSim) && !calm && <Stop phone={phone} onStop={stop} dim={phone && (net.at === 'lost' || net.at === 'denied')} />}{/* 폰 로봇 연결 화면도 조종 화면(u1_8)과 같은 회색 · 누름 길은 그대로(W159) */}
+      {(canStop || toSim) && !calm && <Stop phone={phone} onStop={stop} />}
     </>}</header>
     {open && robot && rel && (rel.why
       ? <div className="fh-pick" role="alertdialog" aria-label="조종권 반납 확인 못함" data-end-fail>
