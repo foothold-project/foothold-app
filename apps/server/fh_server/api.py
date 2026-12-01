@@ -11,10 +11,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID
 
-from anyio import to_thread
+from anyio import CancelScope, to_thread
 from fastapi import Depends, FastAPI, Request, Response, Query
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 from pydantic import ValidationError
 from sqlalchemy import create_engine, func, or_, select, text, tuple_, update
 from sqlalchemy.engine import make_url
@@ -37,12 +38,8 @@ from .tunnel import tunnel_origin
 SESSION_TOUCH_EVERY = timedelta(seconds=60)
 
 
-async def finish_in_thread(work, *, limiter=None):
-    """Keep the worker's resource scope open until it exits, even on task cancellation."""
-    task = asyncio.create_task(to_thread.run_sync(work, limiter=limiter))
-    try:
-        return await asyncio.shield(task)
-    except asyncio.CancelledError:
+async def settle_cancelled_task(task):
+    with CancelScope(shield=True):
         while not task.done():
             try:
                 await asyncio.shield(task)
@@ -52,7 +49,40 @@ async def finish_in_thread(work, *, limiter=None):
                 break
         if not task.cancelled():
             task.exception()
+
+
+async def finish_in_thread(work, *, limiter=None):
+    """Keep the worker's resource scope open until it exits, even on task cancellation."""
+    task = asyncio.create_task(to_thread.run_sync(work, limiter=limiter))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await settle_cancelled_task(task)
         raise
+
+
+class DatabaseLifetimeRoute(APIRoute):
+    async def handle(self, scope, receive, send):
+        abandoned = False
+
+        async def respond(message):
+            if not abandoned:
+                await send(message)
+
+        task = asyncio.create_task(super().handle(scope, receive, respond))
+        try:
+            await asyncio.shield(task)
+        except asyncio.CancelledError:
+            abandoned = True
+            # FastAPI owns sync dependencies and handlers on multiple workers.
+            # Keep the route alive through their exit stack and any post-commit
+            # dispatch or compensation. Streaming can be cancelled after that.
+            settled = scope.get('state', {}).get('foothold_db_settled')
+            if settled is not None and not settled.is_set():
+                await settle_cancelled_task(asyncio.create_task(settled.wait()))
+            task.cancel()
+            await settle_cancelled_task(task)
+            raise
 
 
 def parse_origins(value):
@@ -387,6 +417,7 @@ def create_app(settings: Settings | None = None):
             engine.dispose()
 
     app = FastAPI(title='FOOTHOLD control API', version='1', lifespan=lifespan)
+    app.router.route_class = DatabaseLifetimeRoute
     app.state.engine = engine
     # Dummy hash makes unknown usernames pay the same password derivation cost.
     dummy_hash = hash_password(token())
@@ -458,9 +489,14 @@ def create_app(settings: Settings | None = None):
     # connections in the 5 + 10 pool for background or independent work.
     request_db_slots = asyncio.Semaphore(6)
 
-    async def admit_database():
+    async def admit_database(request: Request):
         async with request_db_slots:
-            yield
+            settled = request.state.foothold_db_settled = asyncio.Event()
+            try:
+                yield
+            finally:
+                # This function dependency exits after the dependent DB session.
+                settled.set()
 
     def database(_admitted: Annotated[None, Depends(admit_database, scope='function')]):
         with factory() as db:

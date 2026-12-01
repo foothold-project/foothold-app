@@ -609,6 +609,101 @@ def test_concurrent_status_and_retry_during_output_read(setup, tmp_path, monkeyp
         assert [version['id'] for version in _versions(setup)] == [published]
 
 
+def test_post_status_authentication_precedes_uuid_validation(setup):
+    http, headers, _, robot, *_ = setup
+    session = start(setup)['session_id']
+    for robot_id, session_id in ((robot, session), ('invalid', session), (robot, 'invalid')):
+        path = P + f'/robots/{robot_id}/slam/{session_id}/post'
+        assert http.get(path).status_code == 401
+        result = http.get(path, headers=headers)
+        if (robot_id, session_id) == (robot, session):
+            assert result.status_code == 200 and result.json() is None
+            assert result.headers['cache-control'] == 'private, no-store'
+        else:
+            assert result.status_code == 400 and result.json()['error']['code'] == 'VALIDATION'
+
+
+@pytest.mark.parametrize('dispatch_fails', [False, True])
+def test_asgi_cancel_during_save_preserves_dispatch_or_compensation(setup, monkeypatch, dispatch_fails):
+    import asyncio
+    import threading
+
+    import httpx
+    from sqlalchemy import event
+    from apps.server.fh_server.api import APIError
+
+    http, headers, _, robot, rt, peer, _ = setup
+    reply = start(setup)
+    session, previous = reply['session_id'], reply['status']
+    engine = http.app.state.engine
+    entered, release = threading.Event(), threading.Event()
+
+    def slow_update(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith('UPDATE mapping_sessions') and not entered.is_set():
+            entered.set()
+            assert release.wait(5)
+
+    if dispatch_fails:
+        def fail_dispatch(*args, **kwargs):
+            raise APIError(409, 'ROBOT_OFFLINE', 'test link dropped')
+        monkeypatch.setattr(rt.mapping, 'dispatch', fail_dispatch)
+
+    async def cancel_save():
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=http.app),
+                                     base_url='https://testserver') as client:
+            request = asyncio.create_task(client.post(P + f'/robots/{robot}/slam/save',
+                                          headers=headers, json={'session_id': session}))
+            try:
+                assert await asyncio.to_thread(entered.wait, 3)
+                request.cancel()
+                await asyncio.sleep(.05)
+                assert not request.done()
+            finally:
+                release.set()
+            with pytest.raises(asyncio.CancelledError):
+                await request
+
+    event.listen(engine, 'before_cursor_execute', slow_update)
+    try:
+        peer.last_rx = rt.clock()
+        http.portal.call(cancel_save)
+    finally:
+        release.set()
+        event.remove(engine, 'before_cursor_execute', slow_update)
+    status = http.get(P + f'/robots/{robot}/slam', headers=headers).json()['status']
+    assert status == (previous if dispatch_fails else 'SAVING')
+    frames = [frame for frame in peer.queue._queue if frame.get('op') == 'save']
+    assert len(frames) == (0 if dispatch_fails else 1)
+
+
+def test_cancel_while_preparing_rechecks_before_approval(setup, tmp_path, monkeypatch):
+    import threading
+
+    session = _done_job(setup, tmp_path)
+    entered, release = threading.Event(), threading.Event()
+    original = Path.open
+
+    def pause(path, mode='r', *args, **kwargs):
+        if path.name == 'image.png' and mode == 'xb':
+            entered.set()
+            assert release.wait(8)
+        return original(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', pause)
+    watcher = threading.Thread(target=setup[0].app.state.slam_post_publish_all)
+    watcher.start()
+    try:
+        assert entered.wait(5)
+        assert action(setup, 'cancel', session).status_code == 200
+    finally:
+        release.set()
+        watcher.join(10)
+    assert not watcher.is_alive()
+    assert _post(setup, session)['error_code'] == 'SLAM_POST_NOT_PUBLISHED_CANCELLED'
+    assert _versions(setup) == []
+    assert not list(tmp_path.rglob('image.png'))
+
+
 def test_publish_of_largest_outputs_finishes_inside_the_idle_transaction_limit(setup, tmp_path):
     """12/01: idle_in_transaction_session_timeout 30 s must not cut a map publish.
 

@@ -36,8 +36,9 @@ from typing import Annotated
 from uuid import UUID, uuid4
 
 from anyio import CapacityLimiter
-from fastapi import Query, Request, Response
+from fastapi import Depends, Query, Request, Response
 from fastapi.responses import FileResponse
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import func, select
 
 from apps.contracts import models as C
@@ -156,13 +157,59 @@ def published_version(db, org_id, key):
                Upload.metadata_json['slam_post']['key'].astext == key).limit(1))
 
 
-def publish_job(db, row, job, outputs, root, event, fail, created):
-    """DONE job → new APPROVED map version of the session's floor (2D top view + 3D points model).
-
-    Caller holds the organization lock and commits. Returns (map_version_id, reason_code):
-    reason_code is None when published (or already published), else why it was not."""
-    from .maps import ensure_space, refresh_connectors
+def prepare_publication(root, floor_id, job, outputs, fail, created):
+    """Write complete assets at unpublished paths before entering the organization transaction."""
+    from .maps import ensure_space
     from .sim_maps import attach_model
+
+    if outputs is None:
+        return None
+    key = post_key(job)
+    png, meta, glb, splat = outputs
+    if glb is not None and len(glb) > MAX_MODEL:
+        glb = None  # 2D still publishes; the 3D file stays downloadable from the job
+    if splat is not None and (len(splat) > MAX_MODEL or len(splat) % 32):
+        splat = None  # same: the map publishes without 3DGS
+    identifier = uuid4()
+    rel = Path('maps') / str(floor_id) / str(identifier)
+    summary = job.get('summary') or {}
+    metadata = dict(resolution=float(meta['resolution']), origin=[float(v) for v in meta['origin']], negate=0,
+        occupied_thresh=.65, free_thresh=.2, slam_post=dict(key=key, session_id=job['session_id'],
+            attempt=job['attempts'], frame_id=meta.get('frame_id'), floor_z=meta.get('floor_z'),
+            leveled_deg=meta.get('leveled_deg'), glim=job['stages'].get('GLIM'), input_kind=job.get('input_kind')))
+    if splat is not None:
+        metadata['slam_post']['splat'] = dict(path=str(rel / 'splat.splat'), sha256=sha256(splat).hex(), size_bytes=len(splat),
+            gaussians=len(splat) // 32, psnr_test=(job.get('splat') or {}).get('psnr_test'))
+    ensure_space(root, len(png) + (len(glb) if glb else 0) + (len(splat) if splat else 0) + 65536, fail)
+    (root / rel).mkdir(parents=True, exist_ok=False)
+    files = (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))) + ((('splat.splat', splat),) if splat else ())
+    for name, content in files:
+        with (root / rel / name).open('xb') as handle:
+            created.append(root / rel / name)
+            handle.write(content)
+    width, height = int(meta['width']), int(meta['height'])
+    png_sha = sha256(png)
+    image = Upload(provenance='HUMAN', image_path=str(rel / 'image.png'), image_sha256=png_sha,
+        png_sha256=png_sha, size_bytes=len(png), width=width, height=height, metadata_json=metadata)
+    resolution = float(meta['resolution'])
+    free = int(meta.get('free_cells') or 0) + int(meta.get('occupied_cells') or 0)
+    version = MapVersion(id=identifier, floor_id=floor_id, provenance='HUMAN', status='APPROVED', image_path=image.image_path,
+        image_sha256=image.png_sha256, width=width, height=height, resolution=resolution,
+        origin_x=metadata['origin'][0], origin_y=metadata['origin'][1], origin_yaw=0.,
+        features={'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}, source='SLAM',
+        reason=('GLIM 후처리 2D·3D 지도' if job['stages'].get('GLIM') == 'DONE' else 'SLAM 결과 후처리 2D·3D 지도'),
+        point_count=summary.get('raw_points'),
+        area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
+    if glb is not None:
+        # A complete blob can be adopted by another writer after this transaction
+        # ends. Keep it for reuse even if publication rolls back.
+        attach_model(version, glb, root, prefix='maps/models')
+    return image, version
+
+
+def publish_job(db, row, job, prepared, error, event, fail):
+    """Validate the current DB state and attach prepared assets under the organization lock."""
+    from .maps import refresh_connectors
     from fastapi import HTTPException
     from .api import APIError
     from .mapping import owner_scope
@@ -185,10 +232,6 @@ def publish_job(db, row, job, outputs, root, event, fail, created):
     if floor.approved_version_id is not None and floor.approved_version_id != row.base_version_id \
             and floor.approved_version_id not in own:
         return None, 'STALE'  # the floor got a newer map (edit or another scan) after this scan started
-    if outputs is None:
-        return None, 'OUTPUT_MISSING'
-    png, meta, glb, splat = outputs
-    floor = db.get(Floor, row.floor_id)
     building = db.get(Building, floor.building_id) if floor else None
     site = db.get(Site, building.site_id) if building else None
     user = db.get(User, row.owner_id)
@@ -196,53 +239,23 @@ def publish_job(db, row, job, outputs, root, event, fail, created):
         return None, 'OWNER_CHANGED'  # floor gone
     if floor.archived_at or building.archived_at or site.archived_at or site.purpose != 'REAL':
         return None, 'OWNER_CHANGED'  # floor archived
-    if glb is not None and len(glb) > MAX_MODEL:
-        glb = None  # 2D still publishes; the 3D file stays downloadable from the job
-    if splat is not None and (len(splat) > MAX_MODEL or len(splat) % 32):
-        splat = None  # same: the map publishes without 3DGS
-    identifier = uuid4()
-    rel = Path('maps') / str(floor.id) / str(identifier)
-    summary = job.get('summary') or {}
-    metadata = dict(resolution=float(meta['resolution']), origin=[float(v) for v in meta['origin']], negate=0,
-        occupied_thresh=.65, free_thresh=.2, slam_post=dict(key=key, session_id=str(row.id),
-            attempt=job['attempts'], frame_id=meta.get('frame_id'), floor_z=meta.get('floor_z'),
-            leveled_deg=meta.get('leveled_deg'), glim=job['stages'].get('GLIM'), input_kind=job.get('input_kind')))
-    if splat is not None:
-        metadata['slam_post']['splat'] = dict(path=str(rel / 'splat.splat'), sha256=sha256(splat).hex(), size_bytes=len(splat),
-            gaussians=len(splat) // 32, psnr_test=(job.get('splat') or {}).get('psnr_test'))
-    ensure_space(root, len(png) + (len(glb) if glb else 0) + (len(splat) if splat else 0) + 65536, fail)
-    (root / rel).mkdir(parents=True, exist_ok=False)
-    files = (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))) + ((('splat.splat', splat),) if splat else ())
-    for name, content in files:
-        with (root / rel / name).open('xb') as handle:
-            created.append(root / rel / name)
-            handle.write(content)
-    width, height = int(meta['width']), int(meta['height'])
-    image = Upload(org_id=row.org_id, provenance='HUMAN', image_path=str(rel / 'image.png'), image_sha256=sha256(png),
-        png_sha256=sha256(png), size_bytes=len(png), width=width, height=height, metadata_json=metadata, created_by=user.id)
+    if error is not None:
+        raise error
+    if prepared is None:
+        return None, 'OUTPUT_MISSING'
+    image, version = prepared
+    image.org_id, image.created_by = row.org_id, user.id
     db.add(image)
     db.flush()
-    number = (db.scalar(select(func.max(MapVersion.number)).where(MapVersion.floor_id == floor.id)) or 0) + 1
-    resolution = float(meta['resolution'])
-    free = int(meta.get('free_cells') or 0) + int(meta.get('occupied_cells') or 0)
-    version = MapVersion(id=identifier, org_id=row.org_id, floor_id=floor.id, number=number, provenance='HUMAN',
-        base_version_id=floor.approved_version_id, upload_id=image.id, status='APPROVED', image_path=image.image_path,
-        image_sha256=image.png_sha256, width=width, height=height, resolution=resolution,
-        origin_x=metadata['origin'][0], origin_y=metadata['origin'][1], origin_yaw=0.,
-        features={'zones': [], 'waypoints': [], 'connectors': [], 'edits': []}, source='SLAM',
-        reason=('GLIM 후처리 2D·3D 지도' if job['stages'].get('GLIM') == 'DONE' else 'SLAM 결과 후처리 2D·3D 지도'),
-        created_by=user.id, point_count=summary.get('raw_points'),
-        area_m2=round(free * resolution * resolution, 2) or None, origin_kind='FIELD_SCAN')
-    if glb is not None:
-        # A complete blob can be adopted by another writer after this transaction
-        # ends. Keep it for reuse even if publication rolls back.
-        attach_model(version, glb, root, prefix='maps/models')
+    version.org_id, version.created_by, version.upload_id = row.org_id, user.id, image.id
+    version.base_version_id = floor.approved_version_id
+    version.number = (db.scalar(select(func.max(MapVersion.number)).where(MapVersion.floor_id == floor.id)) or 0) + 1
     db.add(version)
     db.flush()
     floor.approved_version_id = version.id
     refresh_connectors(db, floor)
     event(db, row.org_id, 'MAP_VERSION_APPROVED', user.id,
-        {'floor_id': str(floor.id), 'map_version_id': str(version.id), 'number': number}, category='APPROVAL')
+        {'floor_id': str(floor.id), 'map_version_id': str(version.id), 'number': version.number}, category='APPROVAL')
     return version.id, None
 
 
@@ -278,9 +291,22 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
         if not pending_publication(job):
             return
         key = post_key(job)
-        outputs = read_publish_outputs(job_folder, job)
+        with factory() as db:
+            floor_id = db.scalar(select(MappingSession.floor_id).where(
+                MappingSession.org_id == settings.org_id, MappingSession.id == UUID(str(session_id))))
+            if floor_id is None:
+                return
+            existing = published_version(db, settings.org_id, key)
         created = []
+        keep_files = False
         try:
+            prepared = error = None
+            if existing is None:
+                try:
+                    prepared = prepare_publication(root, floor_id, job,
+                        read_publish_outputs(job_folder, job), fail, created)
+                except Exception as exc:
+                    error = exc
             with factory() as db:
                 lock_organization(db, settings.org_id)
                 # POST retry takes the same organization lock before changing
@@ -290,14 +316,17 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
                     return
                 row = db.scalar(select(MappingSession).where(MappingSession.org_id == settings.org_id,
                     MappingSession.id == UUID(str(session_id))))
-                if row is None:
+                if row is None or row.floor_id != floor_id:
                     return
-                version_id, code = publish_job(db, row, current, outputs, root, event, fail, created)
+                version_id, code = publish_job(db, row, current, prepared, error, event, fail)
+                # A lost commit acknowledgement is ambiguous. Files for the new
+                # version must survive until a later attempt can check the DB.
+                keep_files = prepared is not None and version_id == prepared[1].id
                 db.commit()
-        except BaseException:
-            for path in created:
-                path.unlink(missing_ok=True)
-            raise
+        finally:
+            if not keep_files:
+                for path in created:
+                    path.unlink(missing_ok=True)
         with J.locked(job_folder):  # a retry accepted meanwhile must not be overwritten
             latest = J.read(job_folder)
             if latest is None or latest['state'] != 'DONE' or post_key(latest) != post_key(job):
@@ -443,9 +472,22 @@ def install(app, DB, Identity, factory, settings, fail, lock_organization, event
     def base(robot_id, session_id):
         return f'/api/v1/robots/{robot_id}/slam/{session_id}/post/files'
 
-    @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=C.MappingPostJob | None)
-    async def post_status(robot_id: UUID, session_id: UUID, response: Response, request: Request):
-        await check_read_access(request, lambda db, user: user_session(db, robot_id, session_id, user))
+    uuid_input = TypeAdapter(UUID)
+
+    async def post_access(request: Request):
+        def check(db, user):
+            try:
+                robot = uuid_input.validate_python(request.path_params['robot_id'])
+                session = uuid_input.validate_python(request.path_params['session_id'])
+            except ValidationError:
+                return  # Let the route report its normal validation error after authentication.
+            user_session(db, robot, session, user)
+
+        await check_read_access(request, check)
+
+    @app.get('/api/v1/robots/{robot_id}/slam/{session_id}/post', response_model=C.MappingPostJob | None,
+             dependencies=[Depends(post_access)])
+    async def post_status(robot_id: UUID, session_id: UUID, response: Response):
         response.headers['Cache-Control'] = 'private, no-store'
         return await finish_in_thread(lambda: public_status(robot_id, session_id), limiter=status_workers)
 
