@@ -204,11 +204,16 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const s = stateOf(x), h = hotJoint(x), hs = heatStage(h?.t ?? null, lyingNow(x)), lvTemp: Level = hs === 'guard' ? 'crit' : hs, gone = isLost(x), demo = robotKind(x, av?.demo) === 'demo' || isFake(x.id), sim = !!x.sim && !demo, st = robotStatus(x);   // 가짜 로봇 = 데모 꼴(조정 03:00)
   // 테두리 · 머리표: 관절 온도 단계, 아니면 연결 중인 로봇의 기존 경고(잠금 · 오류 = 빨강, 배터리 낮음 · 일시정지 · 남은 주의 코드 = 주황). 끊김은 칸 위 «다시 연결 중»(시안 K-07)
   // 팀장 21:26: 정지 잠금이면 머리표 = 잠금(+ 서버가 준 까닭). 관절 온도는 위험(70 °C ~)일 때만 잠금보다 앞서고, 그 아래 온도는 온도 칩에만 단계 색
-  const lk: Level = gone || !needs(x) ? null : st.tone === 'bad' ? 'bad' : 'warn', latched = !gone && x.online && x.status === 'STOP_LATCHED';
+  const latched = !gone && x.online && x.status === 'STOP_LATCHED';
+  // 관제 요약의 online은 false로 내려오므로, 끊김이 없는 요약의 0%도 경고로 표시한다.
+  const criticalBat = !gone && !x.attention?.includes('OFFLINE') && (x.attention?.includes('BATTERY_CRITICAL')
+    || st.text === '배터리 매우 낮음' || (x.battery === 0 && (x.online || x.unknown === 'summary')));
+  const lk: Level = gone ? null : criticalBat ? 'bad' : !needs(x) ? null : st.tone === 'bad' ? 'bad' : 'warn';
   const level: Level = lvTemp === 'crit' ? 'crit' : lk === 'bad' || incident?.severity === 'ERROR' ? 'bad'
     : lvTemp ?? lk ?? (incident ? 'warn' : null);
-  const byTemp = !!lvTemp && !!h && (lvTemp === 'crit' || !latched), lw = latched ? lockWhy(x, s) : '';
-  const hots = hotJoints(x), why = byTemp ? heatGroup(hots)?.line ?? '' : latched ? (lw ? `${st.text} · ${lw}` : st.text) : flagNote(x) || st.text;
+  const byTemp = !!lvTemp && !!h && (lvTemp === 'crit' || (!latched && !criticalBat)), lw = latched ? lockWhy(x, s) : '';
+  const hots = hotJoints(x), why = byTemp ? heatGroup(hots)?.line ?? '' : latched ? (lw ? `${st.text} · ${lw}` : st.text)
+    : criticalBat && !(x.online && x.status === 'ERROR') ? '배터리 매우 낮음' : flagNote(x) || st.text;
   const run = s?.run ?? null, pr = s ? run : x.run ?? null, paused = pr?.status === 'PAUSED' ? (('wait_reason' in pr ? pr.wait_reason : null) === 'LINK_LOST' ? '일시정지 · 연결 끊김' : '일시정지') : null;
   // 진행 막대: 목록 current_run(x.mission), 없으면 화면 state.run 이 아직 도는 임무일 때만(01:02 K-07: 끝난 run 이 state 에 남아 «할 일 34/36» 이 남던 것)
   const m = missionOf(x.mission) ?? (run && runOn(x, s) && run.progress.total ? { name: '', done: run.progress.done, total: run.progress.total } : null);
@@ -231,12 +236,12 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
   // W191: 머리표가 이미 배터리를 말하면(잠기지 않은 BATTERY_LOW 등) 아래 배터리 칸은 덧말 · 색 없이(같은 말 두 번 금지 · GATE-98fc30db-INDEP 1). 잠금 · 온도가 머리표를 차지하면 칸에 한 번
-  const batHead = level != null && why.includes('배터리');
-  const batTone = batHead ? null : x.attention?.includes('BATTERY_CRITICAL') ? 'r' : x.attention?.includes('BATTERY_LOW') ? 'w' : null;
+  const batHead = !incident && level != null && why.includes('배터리');
+  const batTone = batHead ? null : criticalBat || x.attention?.includes('BATTERY_CRITICAL') ? 'r' : x.attention?.includes('BATTERY_LOW') ? 'w' : null;
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
-    x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: needs(x) || !!lvTemp || !!incident,
+    x, byTemp, demo, charging, job: av?.job ?? null, level, why, alert: criticalBat || needs(x) || !!lvTemp || !!incident,
     flag: incident ? incidentText(incident) : byTemp && hs ? `${HEAT_WORD[hs]} · ${why}` : level ? `${LEVEL_TEXT[level]} · ${why}` : null,
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,

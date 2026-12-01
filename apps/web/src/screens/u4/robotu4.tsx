@@ -1473,7 +1473,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
     <button type="button" className="jfb" aria-label={GOTO_NEXT} title={GOTO_NEXT} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
       <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
-  const goMission = () => { keptMission.robot = r.id; keptMission.addRobot = { user: c.user.id, id: r.id }; c.go('missions'); };
+  const goMission = () => { keptMission.robot = r.id; keptMission.setupRobot = { user: c.user.id, id: r.id }; c.go('missions'); };
   // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
   const idleBar = !run ? <div className="g dk job idle" data-u4-idle>
     <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button></div> : null;

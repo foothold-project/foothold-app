@@ -652,7 +652,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       // 모두 재개 결과 · 뺀 로봇과 까닭: 로봇마다 한 줄(모두 정지 결과와 같은 꼴)
       ...resNotes.map((n) => <span key={`res-${n.robot}`} data-stop-band data-resume-res={n.robot} data-tone={n.tone}>{n.tone === 'ok' ? '■' : '▲'} <span translate="no">{n.name}</span> · {n.text}</span>),
       // A3 (팀장 11/29 19:10): 직접 조종 중 화면을 떠나 그 자리에 세운 로봇(임무 중인 로봇은 계속 가서 여기 없음). 다시 조종권을 받거나 닫기까지
-      ...rt.left().filter(({ robot }) => !inIsle(robot)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot} data-hidden-run={run || undefined}>▲ {HIDDEN_STOP(leftName(robot), run)}{' '}
+      // 다른 로봇의 화면 벗어남은 종에서 확인한다. 지금 보는 로봇의 띠에는 그 로봇의 안내만 표시한다.
+      ...rt.left().filter(({ robot: id }) => !inIsle(id) && (!u1 || id === robot?.id)).map(({ robot, run }) => <span key={`left-${robot}`} data-stop-band data-persist data-tone="warn" data-hidden-stop={robot} data-hidden-run={run || undefined}>▲ {HIDDEN_STOP(leftName(robot), run)}{' '}
         <button type="button" className="btn" onClick={() => rt.dismissLeft(robot)}>닫기</button></span>),   // 한 줄 「K 세움 · 화면 벗어남」(임무 쪽 「 · 재개로 이어 가기」) · 긴 까닭은 종에만(W128 · 손가락 · 폰은 title 이 안 보임)
       // 요청 창 수락 · 거절이 서버에서 처리되지 않음(조정 22:21 · 창은 이미 닫혀 조종 화면 밖이면 말이 없었음). 어느 화면이든 닫기까지
       ...pool.filter((r) => rt.get(r.id).answerFail && !inIsle(r.id)).map((r) => { const a = rt.get(r.id).answerFail!;

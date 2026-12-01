@@ -65,7 +65,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   box.remove();
-  keptMission.addRobot = null;
+  keptMission.setupRobot = null;
   vi.restoreAllMocks();
   vi.useRealTimers();
 });

@@ -31,7 +31,6 @@ import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Proj
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
 import { useToast } from '../proto/toasts';
-import { oldScenario } from '../menu';
 import { DAY_KEYS, busyText, useOrgBusy } from '../orgbusy';
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { Pick as FieldPick } from './u4/pick';
@@ -73,12 +72,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     retry: () => { if (tree.err) tree.again(); if (missions.err) missions.again(); } };
   const plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
   const [view, setView] = useState<View>(() => {
-    const pick = keptMission.addRobot;
+    const pick = keptMission.setupRobot;
     return c.initial ?? (pick?.user === c.user.id ? { at: 'setup', robot: pick.id } : { at: 'main' });
   });
-  // App can remount this screen on hashchange after opening it from the robot tab.
-  useEffect(() => () => { if (oldScenario(location.hash) == null) keptMission.addRobot = null; }, []);
-  const main = () => { keptMission.addRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
+  const main = () => { keptMission.setupRobot = null; setView({ at: 'main' }); setAt(null); m.again(); };
   const rehearse = (id: string) => { m.setSel(id); setView({ at: 'rehearse' }); };
   // 고장 재배정(u6_9): «이 배정으로 모의 실행» → u6_6 → u6_7 에서 통과하면 «이 배정으로 일정 바꾸기»(→ u6_8). 화면을 옮겨도 안이 남게 여기서 든다
   const fix = useReassign(c.robots, plan, c.cancel), [fixOff, setFixOff] = useState(false), [pend, setPend] = useState(false);
@@ -105,8 +102,12 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   return <div className={`proto u6${light ? ' light' : ''}`} data-u6={view.at}>
     {view.at === 'main' && <Main c={c} m={m} plan={plan} route={route} go={setView} fix={fix} fixOff={fixOff} setFixOff={setFixOff}
       rehearseFix={(sid) => { m.setSel(sid); setPend(true); setView({ at: 'rehearse' }); }} />}
-    {view.at === 'setup' && <Setup robots={c.robots} maps={maps} cancel={c.cancel} p={plan} close={main} initialRobot={view.robot ?? ''}
-      make={(floor, robot, gait) => { keptMission.addRobot = null; setView({ at: 'plan', id: '', floor, robot, gait }); }} />}
+    {view.at === 'setup' && <Setup robots={c.robots} maps={maps} cancel={c.cancel} p={plan} initialRobot={view.robot ?? plan.rid} close={main}
+      make={(floor, robot, gait) => {
+        keptMission.setupRobot = null;
+        plan.setRid(robot);
+        setView({ at: 'plan', id: '', floor, robot, gait });
+      }} />}
     {view.at === 'plan' && <MissionPlan id={view.id} floor={view.floor} robot={view.robot} gait={view.gait} user={c.user} robots={c.robots} cancel={c.cancel} places={places}
       p={plan} jobs={m.jobs} scens={m.all} at={at} names={(id) => m.all?.find((y) => y.id === id)?.name} close={main} saved={(id) => { m.setSel(id); m.again(); }} rehearse={rehearse} />}
     {view.at === 'rehearse' && m.cur && <Rehearse x={m.cur} route={route} chosenMap={at} savedMapMismatch={!!at && !usesMap(m.cur, at) && !canUpdateToMap(m.cur, at)} robots={c.robots} user={c.user} cancel={c.cancel} p={plan} close={main}
@@ -363,6 +364,8 @@ function Side({ x, robots, p, slot, rehearse, preWhy, preflight, unpick }: { x?:
   // u6_8: 오늘 일정에서 고른(또는 방금 넣은) 칸이면 그 칸의 시각 · 로봇 · 걷기 모드를 보인다(읽기만 · 「새로 넣기 ›」 로 돌아감)
   const rid = slot ? slot.robot_id : p.rid, gait = slot ? slot.gait ?? '' : p.gait;
   const scheduledRobot = slot ? robots.find((r) => r.id === slot.robot_id) : undefined;
+  const selectedIndex = avail.findIndex((a) => a.robot_id === p.rid);
+  useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / ROBOTS_PER)); }, [selectedIndex]);
   const availabilityPage = Math.min(page, Math.max(0, Math.ceil(avail.length / ROBOTS_PER) - 1));
   const heading = slot ? (english ? 'Scheduled mission' : '등록된 일정') : '일정에 추가';
   // 혼잡 시간 겹침(W4 ④): 서버 예상 busy_overlaps(UTC) · 알리기만 하고 막지 않음(일정에 추가 단추 그대로)
@@ -584,11 +587,15 @@ export const cardMeta = (v: MapVersion | null | undefined, english = false) => {
     ...(n ? [english ? `No-go zones: ${n}` : `출입 금지 ${n} 곳`] : [])].join(' · ');
 };
 /** u6_2 새 임무: 지도(승인 판이 있는 층) · 로봇(고른 시간 가용) · 걷기 모드를 고르고 «임무 만들기» */
-function Setup({ robots, maps, cancel, p, close, make, initialRobot }: { robots: Robot[]; maps: Place[]; cancel?: AbortSignal; p: Plan; close: () => void; make: (floor: string, robot: string, gait: string) => void; initialRobot: string }) {
+function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots: Robot[]; maps: Place[]; cancel?: AbortSignal; p: Plan; initialRobot: string; close: () => void; make: (floor: string, robot: string, gait: string) => void }) {
   const english = useLang() === 'en';
   const [floor, setFloor] = useState(''), [robot, setRobot] = useState(initialRobot), [gait, setGait] = useState<string>('start'), [mp, setMp] = useState(0), [rp, setRp] = useState(0);
   const f = floor || maps[0]?.floor.id || '', avail = p.avail ?? [];
-  const r = avail.find((a) => a.robot_id === robot && (a.state === 'FREE' || a.state === 'CHARGING'));
+  const isFree = (a: RobotAvailability) => a.state === 'FREE' || a.state === 'CHARGING';
+  const r = avail.find((a) => a.robot_id === robot && isFree(a));
+  const per = 6, selectedIndex = avail.findIndex((a) => a.robot_id === robot);
+  const robotPage = Math.min(rp, Math.max(0, Math.ceil(avail.length / per) - 1));
+  useEffect(() => { if (selectedIndex >= 0) setRp(Math.floor(selectedIndex / per)); }, [selectedIndex]);
   // 시안 u6_2 카드 작은 글 「11/24 스캔 · 판 3 · 출입 금지 1 곳」: 보이는 카드의 승인 판을 받아 날짜(captured_on, 없으면 판 만든 날 · 지도 탭과 같은 규칙) · 판 번호 · 출입 금지 구역 수.
   // 받기 전 · 못 받으면 옛 글(장소 · 건물)
   const [vers, setVers] = useState<Record<string, MapVersion | null>>({});
@@ -625,11 +632,11 @@ function Setup({ robots, maps, cancel, p, close, make, initialRobot }: { robots:
     </div>
     <div className="pane" style={{ left: '668px', top: '156px', width: '600px', bottom: '120px', padding: '22px' }} aria-label="로봇">
       <div className="row" style={{ gap: '10px', marginBottom: '6px' }}><span style={{ color: '#00c389' }}><Ic d={IC.robot} s={20} /></span><span className="ttl">로봇</span>
-        <span style={{ marginLeft: 'auto' }}><Pager n={avail.length} per={6} at={rp} go={setRp} label="로봇" /></span></div>
+        <span style={{ marginLeft: 'auto' }}><Pager n={avail.length} per={per} at={robotPage} go={setRp} label="로봇" /></span></div>
       <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="lab">{p.start} ~ {p.end} 에 비어 있는 로봇만 고를 수 있습니다</span></div>
       <div className="row lab num" style={{ margin: '-6px 0 6px' }}><span style={{ width: '304px' }} /><span style={{ width: '150px', display: 'flex', justifyContent: 'space-between' }}>{[0, 2, 4].map((k) => <span key={k}>{two((t0 + k + 24) % 24)}</span>)}</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        {avail.slice(rp * 6, rp * 6 + 6).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = r?.robot_id === a.robot_id;
+        {avail.slice(robotPage * per, robotPage * per + per).map((a) => { const free = isFree(a), on = r?.robot_id === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
             <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />

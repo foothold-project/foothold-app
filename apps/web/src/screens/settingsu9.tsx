@@ -18,7 +18,7 @@ import { NotificationPreferences } from './notification-preferences';
 import { setThemePref, useTheme, type ThemePref } from '../theme';
 import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
-import { VoiceGuide } from './voice-guide';
+import { VoiceGuide, VOICE_DIRECT } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
 import { Crowd, Network, System, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
@@ -55,7 +55,7 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
     {at === 'controls' && <Controls admin={admin} cancel={c.cancel} openVoiceGuide={() => setPage('voice')} />}
     {at === 'voice' && <>
-      <div className="hd"><span className="ttl">음성 명령</span></div>
+      <div className="hd"><span className="ttl">음성 명령</span><button type="button" className="btns sb" data-close-voice-guide onClick={() => setPage('controls')}>조작으로 돌아가기</button></div>
       <div className="pane voice-guide-pane" role="region" aria-label="음성 명령" tabIndex={0}
         style={{ left: 368, top: 160, width: 1528, height: grow(896) }}>
         <VoiceGuide />
@@ -625,7 +625,7 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
           <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button>
-        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>움직이는 말은 바로 실행 · 비상 정지는 단추로</div>
+        <div className="mu2" style={{fontSize:"13.5px",fontWeight:600,marginTop:"12px",lineHeight:1.6}}>{VOICE_DIRECT}</div>
         <div className="why" role={mic.why ? 'alert' : undefined} style={{marginTop:"6px",fontSize:"12.5px",color:mic.why ? '#ff4d4f' : undefined}} data-u9-voice-why>{mic.why || (!on ? '꺼 두면 로봇 탭 · 폰 조종에 말하기 단추가 보이지 않습니다.' : !server ? VOICE_NO_SERVER : '여기서는 마이크 소리만 확인합니다. 로봇에 보내지 않습니다.')}</div></div>
       <div className="row u9-wave" aria-hidden="true" data-u9-wave>
         {mic.bars.map((v, i) => <i key={i} style={{width:"7px",height:`${Math.round(8 + v * 72)}px`,borderRadius:"4px",background:"#00c389",opacity:mic.on ? 0.5 + v * 0.45 : 0.3}} />)}</div></div>
