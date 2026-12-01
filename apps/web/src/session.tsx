@@ -210,7 +210,7 @@ function HeldWays({ robots = [] }: { robots?: Robot[] }) {
   const said = ways.map((w) => w.stopText?.() ?? '').filter(Boolean).join(' · ') || (pressed && !lines.length ? '정지를 보낼 연결이 없습니다 · 현장에서 로봇을 멈추세요' : '');
   const leave = async () => { setSt('wait'); const ok = (await Promise.all(ways.map((w) => w.leave()))).every(Boolean); if (ok) AppGuard.reload(); else setSt('fail'); };
   const note = ways.map((w) => w.note?.() ?? '').filter(Boolean).join(' · ');
-  return <>{note && <p className="lg-sub" role="status" data-held-note>{note}</p>}{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 을 누르세요.</p>}
+  return <>{note && <p className="lg-sub" role="status" data-held-note>{note}</p>}{st === 'fail' && <p className="lg-sub" role="status">조종권 반납을 확인하지 못했습니다 · 입력은 0 입니다. 다시 반납하거나 STOP 단추를 누르세요.</p>}
     {(said || lines.length > 0) && <div className="lg-sub" role="status" data-held-stop-state>{said && <p>{said}</p>}
       {lines.map((x) => <p key={x.id} data-held-stop-line={x.id}><b translate="no" data-robot-name>{named(x.id)}</b>{' · '}<span data-stop-text>{x.text}</span></p>)}</div>}
     <div className="lg-mbtns"><button type="button" className="mbtn pri" data-held-stop onClick={stop}>STOP</button>

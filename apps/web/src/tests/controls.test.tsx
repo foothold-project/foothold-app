@@ -38,7 +38,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
     expect(ph!.textContent).toContain('오른쪽 스틱');
     expect(p.querySelectorAll('[data-ctl-why]').length).toBe(1);
     expect(p.querySelector('[data-ctl-why]')!.textContent).toBe(NO_SAVE);
-    expect(NO_SAVE).toContain('서버 값');
+    expect(NO_SAVE).not.toContain('서버 값');   // W188: 빈 상태 글 없음
   });
 
   it('키 표는 dev 조종 코드에 있는 키만 · 뜻이 KEYS 축과 같다 (앞뒤 0 · 돌기 1 · 옆걸음 2)', () => {

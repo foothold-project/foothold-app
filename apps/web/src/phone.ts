@@ -89,9 +89,9 @@ export const runMoving = (r: RunSnapshot | null | undefined) => !!r && r.status 
 let crashGuard = false, guardAt = -Infinity, guardLease: string | null = null, guardNote = '';
 const GUARD_STOP = new Set(['NOT_CONTROLLER', 'RUN_OWNER_MISMATCH']);
 /** 지킴을 끄고 실행이 아직 움직이면 안내 화면에 한 줄(매초 오류 대신) */
-function disarm() { crashGuard = false; guardNote = runMoving(S.link?.run) ? '실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요' : ''; emit(); }
+function disarm() { crashGuard = false; guardNote = runMoving(S.link?.run) ? '실행을 더는 일시정지할 수 없습니다 · STOP 단추로 멈추세요' : ''; emit(); }
 function guardRun() {
-  if (guardNote && (!runMoving(S.link?.run) || stopConfirmed())) { guardNote = ''; emit(); }   // 멈춤이 확인되거나 실행이 서면 「STOP 을 쓰세요」 를 거둠
+  if (guardNote && (!runMoving(S.link?.run) || stopConfirmed())) { guardNote = ''; emit(); }   // 멈춤이 확인되거나 실행이 서면 「STOP 단추로 멈추세요」 를 거둠
   if (!crashGuard) return;
   if ((S.link?.lease ?? null) !== guardLease || !guardLease) return disarm();   // 조종권이 바뀌거나 끝나면(회수 · 반납) 이 연결로는 멈출 수 없다
   if (!runMoving(S.link?.run) || S.link?.busy === 'run' || now() - guardAt < 1000) return;

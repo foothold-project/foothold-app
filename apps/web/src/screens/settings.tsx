@@ -43,7 +43,7 @@ const GROUPS = [
   ['기기', [['sys', '시스템']]],
 ] as const satisfies readonly (readonly [string, readonly (readonly [string, string, boolean?, boolean?])[]])[];
 type Tab = (typeof GROUPS)[number][1][number][0];
-/** 서버 값이 아직 없는 항목: 이름 + 까닭 한 줄. 켜고 끄는 척하는 칸은 두지 않는다 */
+/** 서버 값이 없는 항목: 이름 + 까닭 한 줄. 켜고 끄는 척하는 칸은 두지 않는다 */
 const Later = ({ items, label }: { label: string; items: [string, string][] }) => <section className="lv-card" aria-label={label}>
   {(items.length > 1 || items[0][0] !== label) && <h2>{label}</h2>}
   {items.map(([name, why]) => <div key={name} className="st-later" data-later><b>{name}</b><span className="st-note" data-why>{why}</span></div>)}
@@ -146,7 +146,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
     </>)}
     {panel('voice', tab === 'voice' && <section className="lv-card"><VoiceGuide /></section>)}
     {panel('demo', card({ id: 'demo', label: '데모 로봇 표시', fields: DEMO }))}
-    {c.only && panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과를 주는 서버 값이 아직 없습니다.']]} />)}
+    {c.only && panel('sys', <Later label="시스템" items={[['서버 · 앱 정보', '서버 주소 · 버전 · 점검 결과는 아직 받을 수 없습니다.']]} />)}
     </div>
   </div>;
 }
