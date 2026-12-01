@@ -43,8 +43,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     expect(s.querySelector('.field2[data-wifi="named"] .u2-wifi-name')!.textContent).toBe('SITE-A');
     expect([...s.querySelectorAll('.u2-wifi-pick option')].map((o) => o.textContent)).toEqual(['SITE-A', 'SITE-B']);
     expect(s.textContent).not.toContain('FACTORY');
-    expect(s.querySelector('.howto .beam span')!.textContent).toBe('약 30 cm');
-    expect(s.querySelector('.howto .bot img')!.getAttribute('src')).toMatch(/^\/proto-assets\//);
+    expect(s.querySelector('.howto svg[data-pair-art]')).not.toBeNull();   // W175 · 30 cm 띠 그림은 승인 시안 s12 로 바뀜(자세한 값은 w175.test.tsx)
     expect(s.querySelectorAll('.digits b')).toHaveLength(6);
     expect(s.querySelector('#u2-digits-lab')!.textContent).toBe('로봇이 못 읽으면: 로봇이 말해 주는 6 자리를 여기에');   // W113 · 옛 노트북 글 뺌
     expect(s.textContent).not.toContain('노트북');

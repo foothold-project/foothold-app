@@ -1274,7 +1274,7 @@ export const EN: Record<string, string> = {
   '이 월드에 묶인 지도가 없어 시나리오가 없습니다.': 'No map is linked to this world, so there are no scenarios.', '다시': 'Retry', '이 지도에 시나리오가 없습니다.': 'This map has no scenarios.',
   '실행을 누르면 고른 시나리오를 시작합니다.': 'Press Run to start the selected scenario.', '설치 파일을 확인하는 중': 'Checking installers',
 '만드는 중 · 잠시 뒤 다시': 'Building · try again shortly',
-  '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '약 30 cm': 'About 30 cm', '확인 중': 'Checking',
+  '폰 화면을 로봇 얼굴 카메라에 비추기': 'Hold the phone screen up to the robot\'s face camera', '확인 중': 'Checking',
   '로봇 몸통 아래 기체번호와 같은지 보세요.': 'Check that it matches the serial under the robot\'s body.', '기종': 'Model',
 '서버가 응답하지 않습니다': 'The server is not responding',
   '응답 없음': 'No response', '로봇 한계 옆 0 m/s': 'Robot side limit 0 m/s', '화면 연결이 끊겼습니다': 'Screen connection lost', '로봇에서 영상을 받지 못하고 있습니다': 'Not receiving video from the robot', '알림 접기': 'Collapse alerts',

@@ -58,3 +58,24 @@ to{transform:rotate(360deg)}
 .u2 .u2-sent .u2-voice{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.14)}
 .u2 .u2-sent-wait{position:absolute;left:18px;right:18px;bottom:16px;display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:700}
 .u2 .u2-code-why{margin:6px 0 0;font-size:12px;font-weight:700;line-height:1.35;color:#ff9a8a}
+/* W175 2 번 그림 칸 = 승인 시안 s12_connect.html .cbox · svg.s · .wait 값 그대로 (proto u2.pv.css .howto 위에 덮음 · 팀장 11/30 22:53) */
+.u2 .howto{height:98px;border-radius:14px;background:#161b21;border:1px solid rgba(255,255,255,.14);overflow:hidden;color:#fff}
+.u2 .howto svg.s{position:absolute;left:0;top:0;width:236px;height:98px}
+.u2 .howto .wait{left:246px;right:auto;top:28px;transform:none;align-items:flex-start;gap:6px;font-size:13px}
+.u2 .howto .wait small{font-size:10.5px;font-weight:600;color:#9aa3ae;opacity:1;margin-top:2px}
+/* 밝은 판(앱이 더한 것 · 시안은 어둠 한 장): 칸 바탕 = 시안 밝은 바탕 #edefea · 흰 빛줄은 밝은 바탕에서 안 보여 앱 초록으로 · 폰과 로봇 그림은 그대로 */
+.proto.pv.u2.light .howto{background:#edefea;border-color:rgba(0,0,0,.08);color:#1f2421}
+.proto.pv.u2.light .howto .u2c-bg0{stop-color:#f6f7f4}
+.proto.pv.u2.light .howto .u2c-bg1{stop-color:#edefea}
+.proto.pv.u2.light .howto .u2c-f{stop-color:#12b886}
+.proto.pv.u2.light .howto .u2c-b0{stop-color:#0ca678}
+.proto.pv.u2.light .howto .u2c-b1{stop-color:#2fd39a}
+.proto.pv.u2.light .howto .u2c-glow{fill:#12b886}
+.proto.pv.u2.light .howto [data-art-scan]{stroke:#0ca678}
+.proto.pv.u2.light .howto .wait small{color:#5d6573}
+/* 좁은 가로 폰(칸 안쪽 < 시안 366): 그림을 칸 폭 64 % 로 줄이고 기다림 글을 그 오른쪽에 둔다(겹침 0 · 앱이 더한 것) */
+.u2 .howto{container-type:inline-size}
+@container (max-width:365px){
+.u2 .howto svg.s{width:64cqw;height:auto;top:50%;transform:translateY(-50%)}
+.u2 .howto .wait{left:calc(64cqw + 8px);right:8px}
+}

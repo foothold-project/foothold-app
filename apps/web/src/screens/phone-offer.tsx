@@ -8,7 +8,7 @@ import { create } from 'qrcode';
 import type { PairingClaimed, PairingOffered, RobotSummary } from '../../../contracts/ts';
 import { api, ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { BACK, CheckScreen, Chk, ROBOT_ART, Steps, hideBroken, type ChkRow } from './phonepair';
+import { BACK, CheckScreen, Chk, Steps, type ChkRow } from './phonepair';
 import './phone-offer.css';
 
 const RETRY_MS = 1000;
@@ -69,6 +69,43 @@ function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
   </div>;
 }
 
+/** 2 번 그림 = 승인 시안 proposal-1130/img/s12_connect.html svg.s (팀장 11/30 22:53 「ok」 · W175). 값 · 순서 그대로, id 만 화면 안에서 겹치지 않게 앞에 u2c-.
+ *  로봇 = 앱 로봇 탭 조명으로 그린 glb 그림(s12_go2_app.png → public/art/pair/go2_app.webp). 눈 점 129.1,22.7 = URDF 앞 카메라를 그 그림에 투영한 자리.
+ *  폰이 12 다가간 뒤 빛줄이 QR 위(30)에서 아래(54)로 · 3 초 반복. 움직임 줄이기면 멈춘 한 장(1.9 초 = 빛줄이 QR 가운데) */
+const PAIR_ROBOT = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
+const T3 = { dur: '3s', repeatCount: 'indefinite' } as const;
+function ConnectArt() {
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    const m = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null, s = ref.current;
+    const set = () => { if (!s) return; if (m?.matches) { s.pauseAnimations?.(); s.setCurrentTime?.(1.9); } else s.unpauseAnimations?.(); };
+    set(); m?.addEventListener?.('change', set);
+    return () => m?.removeEventListener?.('change', set);
+  }, []);
+  return <svg ref={ref} className="s" viewBox="0 0 236 98" aria-hidden="true" data-pair-art><defs>
+    <radialGradient id="u2c-bgv" cx=".62" cy=".5" r=".7"><stop className="u2c-bg0" offset="0" stopColor="#1d2630" /><stop className="u2c-bg1" offset="1" stopColor="#161b21" /></radialGradient>
+    <linearGradient id="u2c-fan" gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-f" offset="0" stopColor="#5fe0b6" stopOpacity=".5" /><stop className="u2c-f" offset=".6" stopColor="#5fe0b6" stopOpacity=".16" /><stop className="u2c-f" offset="1" stopColor="#5fe0b6" stopOpacity=".04" /></linearGradient>
+    <linearGradient id="u2c-beam" gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-b0" offset="0" stopColor="#c8fff0" stopOpacity=".9" /><stop className="u2c-b1" offset=".75" stopColor="#7ff0c8" stopOpacity=".45" /><stop className="u2c-b1" offset="1" stopColor="#7ff0c8" stopOpacity=".1" /></linearGradient>
+    <filter id="u2c-soft" x="-20%" y="-40%" width="140%" height="180%"><feGaussianBlur stdDeviation="2.4" /></filter>
+    <filter id="u2c-soft2" x="-20%" y="-60%" width="140%" height="220%"><feGaussianBlur stdDeviation="1.1" /></filter>
+    <filter id="u2c-gl" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="1.6" /></filter></defs>
+    <rect width="236" height="98" fill="url(#u2c-bgv)" />
+    <image href={PAIR_ROBOT} x="126" y="12.25" width="101" height="73.5" />
+    <g data-art-phone><animateTransform attributeName="transform" type="translate" values="0 0;12 0;12 0;0 0" keyTimes="0;.3;.92;1" {...T3} />
+      <rect x="8" y="25" width="48" height="34" rx="6" fill="#0b0d10" stroke="#5a6472" strokeWidth="1.5" />
+      <rect x="20" y="30" width="24" height="24" fill="#fff" />
+      <path fill="#111" d="M21 31h7v7h-7zM36 31h7v7h-7zM21 46h7v7h-7zM31 40h3v3h-3zM37 44h3v3h-3zM33 48h3v3h-3zM40 50h3v3h-3z" />
+      <path fill="#fff" d="M23 33h3v3h-3zM38 33h3v3h-3zM23 48h3v3h-3z" /></g>
+    <g opacity="0"><animate attributeName="opacity" values="0;0;1;1;0" keyTimes="0;.3;.36;.92;1" {...T3} />
+      <polygon data-art-fan points="129.1,22.7 30,24 30,60" fill="url(#u2c-fan)" filter="url(#u2c-soft)" />
+      <polygon points="129.1,22.7 30,27 30,33" fill="url(#u2c-beam)" filter="url(#u2c-soft2)"><animate attributeName="points" values="129.1,22.7 30,27 30,33;129.1,22.7 30,27 30,33;129.1,22.7 30,51 30,57;129.1,22.7 30,51 30,57" keyTimes="0;.36;.92;1" {...T3} /></polygon>
+      <rect className="u2c-glow" x="31" y="28.5" width="26" height="3" fill="#5fe0b6" opacity=".55" filter="url(#u2c-gl)"><animate attributeName="y" values="28.5;28.5;52.5;52.5" keyTimes="0;.36;.92;1" {...T3} /></rect>
+      <line data-art-scan x1="32" x2="56" y1="30" y2="30" stroke="#c8fff0" strokeWidth="1" opacity=".9"><animate attributeName="y1" values="30;30;54;54" keyTimes="0;.36;.92;1" {...T3} /><animate attributeName="y2" values="30;30;54;54" keyTimes="0;.36;.92;1" {...T3} /></line>
+    </g>
+    <circle className="u2c-glow" cx="129.1" cy="22.7" r="4.5" fill="#5fe0b6" opacity=".3" filter="url(#u2c-gl)" /><circle data-art-eye cx="129.1" cy="22.7" r="1.4" fill="#d6fff2" />
+  </svg>;
+}
+
 /** 시안 u2_1 오른쪽 칸(두 단계 · 폰 → 로봇 그림 · 6 자리) */
 function Howto({ wifi, waiting, claim }: { wifi: Wifi; waiting: boolean; claim: (code: string) => Promise<string> }) {
   return <div className="g dk u2-howto" data-pair-steps-card style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
@@ -76,12 +113,8 @@ function Howto({ wifi, waiting, claim }: { wifi: Wifi; waiting: boolean; claim: 
     <WifiField wifi={wifi} />
     <div className="stp" style={{ marginTop: '14px' }}><i>2</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
     <div className="howto">
-      <svg className="ph" viewBox="0 0 84 46" aria-hidden="true"><rect x="1.5" y="1.5" width="81" height="43" rx="8" fill="#e9edf1" stroke="rgba(255,255,255,.7)" strokeWidth="1.5" /><rect x="8" y="7" width="32" height="32" rx="3" fill="#fff" />
-        <g fill="#1b2027"><rect x="10" y="9" width="9" height="9" /><rect x="29" y="9" width="9" height="9" /><rect x="10" y="28" width="9" height="9" /><rect x="22" y="21" width="3" height="3" /><rect x="29" y="28" width="3" height="3" /><rect x="34" y="33" width="3" height="3" /><rect x="22" y="30" width="4" height="4" /></g>
-        <rect x="46" y="9" width="30" height="5" rx="2.5" fill="#c3cad1" /><rect x="46" y="19" width="22" height="5" rx="2.5" fill="#c3cad1" /></svg>
-      <div className="beam"><span>약 30 cm</span></div>
-      <div className="bot"><img src={ROBOT_ART} alt="" onError={hideBroken} /><b className="cam" /></div>
-      {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
+      <ConnectArt />
+      {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '14px', height: '14px', borderRadius: '50%', border: '2px solid #12b886', borderRightColor: 'transparent', flex: 'none', marginTop: '4px' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
     </div>
     <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
     <div className="row" style={{ gap: '12px', marginTop: '4px', alignItems: 'flex-end' }}><Digits claim={claim} /></div>
