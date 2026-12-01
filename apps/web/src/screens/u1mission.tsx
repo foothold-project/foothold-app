@@ -1,7 +1,7 @@
 // 폰 임무 공용 부품(시안 u1_1 · u1_11 · u1_15 · app-lead 11-28 22:40 · 22:45): state.run 하나로 판정 · 칩 글 · 진행 막대 · 카드 이름 · 바탕 2D 지도 · 경로 · 다음 일. 단추 없음
 // (서버 로봇의 일시정지 · 이어 가기는 app-lx 총괄 take 계약 뒤 · 내 시뮬은 simdrive 의 sim.runControl 그대로).
 // 카드 이름 · 「오늘 n / m」 · 「예상 끝」(시안 u1_1 · 팀장 원문 · GUARD 208d5a68 8 번) = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판.
-// 할 일 말(시안 「게이지 읽기」 의 「읽기」 · 「밸브 4 곳」) = 지점의 임무(GET /missions/{id}) 첫 단계 종류(missionsu6edit kindOf · KINDS 와 같은 말 · 이동 · 모름이면 말 없음).
+// 할 일 말은 지점의 임무(GET /missions/{id}) 첫 단계 종류를 따른다. 이동이거나 종류를 모르면 표시하지 않는다.
 // 남은 거리(W89 · 시안 「48 m 남음」 · 「48 m 전에」) = 받은 로봇 위치 → 남은 지점을 이은 곧은 거리(같은 판일 때만 · 서버 경로 거리 값이 없어 직선 합 · 못 재면 그리지 않음).
 // 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -15,6 +15,8 @@ import type { Tone } from '../fake';
 import { MapImage } from '../mapframe';
 import { rt, useLive } from '../rt';
 import { useLang } from '../lang';
+import { EN } from '../lang.en';
+import { kindLabel, kindOf, type Kind } from './missionkinds';
 
 const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
 /** 끝나지 않은 실행이 있으면 임무 화면 */
@@ -62,20 +64,18 @@ async function jobsOf(wps: readonly ScenarioWaypoint[], signal: AbortSignal): Pr
   got.forEach((g, i) => { if (g.status === 'fulfilled' && g.value && Array.isArray((g.value as Job).steps)) out[ids[i][0]] = g.value as Job; });
   return out;
 }
-/** 할 일 종류 말 = 임무 탭 할 일 차림(missionsu6edit KINDS)과 같은 말. 그 파일은 임무 탭 전체를 끌어와(돌아 부르기) 폰 조종 화면에서 부르지 않는다 */
-const JOB_WORD: Record<Job['steps'][number]['action'], string> = { PHOTO: '사진', WAIT: '기다리기', OPERATOR_CONFIRM: '사람 확인', SENSOR_LOG: '기록' };
-type JobKind = Job['steps'][number]['action'];
-/** 지점 하나의 할 일 종류(missionsu6edit kindOf 와 같은 규칙: 임무 첫 단계, 단계가 없고 wait_s 가 있으면 기다리기). 이동 · 모름(임무를 못 받음 · 모르는 action)은 null = 말 없음 */
+type JobKind = Exclude<Kind, 'MOVE' | 'UNKNOWN'>;
 export const jobKind = (w: ScenarioWaypoint | undefined, jobs: Record<string, Job> | undefined): JobKind | null => {
-  const m = w && jobs?.[w.mission_id];
-  if (!w || !m) return null;
-  const a = m.steps[0]?.action;
-  if (!a) return w.wait_s ? 'WAIT' : null;
-  return a in JOB_WORD ? a : null;
+  if (!w || !jobs) return null;
+  const k = kindOf(w, jobs);
+  return k === 'MOVE' || k === 'UNKNOWN' ? null : k;
 };
-const kindLabel = (k: JobKind) => JOB_WORD[k];
-/** 영어 화면의 할 일 말: 사전 키 「기록」 이 탭 이름 History 로 바뀌어 이 말 마디는 translate="no" 로 두고 여기서 고른다 */
-const JOB_WORD_EN: Record<JobKind, string> = { PHOTO: 'photo', WAIT: 'wait', OPERATOR_CONFIRM: 'person check', SENSOR_LOG: 'log' };
+/** 기록 탭(History)과 구분해 임무 카드의 기록은 log로 표시한다. */
+const jobLabelEn = (k: JobKind) => {
+  if (k === 'SENSOR_LOG') return 'log';
+  const label = EN[kindLabel(k)];
+  return k === 'PHOTO' || k === 'WAIT' ? label.toLowerCase() : label;
+};
 /** 남은 거리 m(W89): 로봇 위치 → 지금 지점(next) · 그 뒤 남은 지점까지 이은 곧은 거리(left). 로봇이 지금 지점과 다른 판이거나 위치가 없으면 null.
  *  남은 지점 가운데 다른 판(층)이 있으면 left 는 그 앞까지가 아니라 null(층 사이 거리를 모름) */
 export function leftOf(pose: Location | null | undefined, wps: readonly ScenarioWaypoint[], step: number): { next: number; left: number | null } | null {
@@ -149,8 +149,8 @@ export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; r
   const line: ReactNode = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
     : !total ? missionChip(run).text
     : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
-    // 글 마디를 나눠 둔다(영어 사전이 마디마다 바꿈): 번호 · 지점 이름(서버 값) · 할 일 말(translate="no" · 위 JOB_WORD_EN · 앞 빈칸은 \u00a0: 줄이 inline-flex 라 마디 앞 보통 빈칸이 사라짐) · 꼬리
-    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? JOB_WORD_EN[k] : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
+    // 번호 · 지점 이름(서버 값) · 할 일 · 거리. inline-flex에서 간격을 유지하려고 할 일 앞에 \u00a0을 쓴다.
+    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? jobLabelEn(k) : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
   return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={blocked ? undefined : `예상 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 

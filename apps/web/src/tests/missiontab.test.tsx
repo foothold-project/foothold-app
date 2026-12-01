@@ -743,22 +743,20 @@ describe('임무 탭(W2)', () => {
     expect(k('ph', 30)).toBe('PHOTO');   // 첫 단계가 먼저
     expect(k('zz')).toBe('UNKNOWN'); expect(kindLabel(k('zz'))).toBe('알 수 없는 일'); expect(kindLabel(k('zz'))).not.toBe('기록');
     expect(k('없는-임무')).toBe('UNKNOWN');
-    expect([k('mv'), k('ph'), k('wt'), k('ok'), k('lg')].map(kindLabel)).toEqual(['여기로 가기', '사진', '기다리기', '사람 확인', '기록']);
-    expect(KINDS.filter((x) => 'soon' in x).map((x) => x.k)).toEqual(['GAUGE_READ', 'TEMP_READ', 'GAS_READ']);
+    expect([k('mv'), k('ph'), k('wt'), k('ok'), k('lg')].map(kindLabel)).toEqual(['여기로 가기', '사진', '기다리기', '운영자 확인', '기록']);
   });
-  it('시안 u6_5 둥근 할 일 메뉴: 지점 누르면 열림 · 지금 종류 칠함 · 온도 · 게이지 · 가스 잠금 까닭 · 종류 고르면 그 종류 임무로 바뀜', async () => {
+  it('둥근 할 일 메뉴: 다섯 종류 표시 · 지금 종류 칠함 · 임무가 없으면 까닭 표시 · 고르면 해당 임무로 바뀜', async () => {
     moreJobs = [{ ...M1, id: 'm2', name: '들르기만', steps: [] }];
     await mount('#/missions');
     await click($('[data-edit-mission]')); await flush();
     await click($('[data-look="map"]'));
     await act(async () => { $('[data-pt="1"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 })); });   // svg 지점
     expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 지점의 할 일');
-    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(['MOVE', 'GAUGE_READ', 'TEMP_READ', 'GAS_READ', 'PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG']);
+    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k));
     expect($('[data-radial-kind="PHOTO"]')!.getAttribute('aria-pressed')).toBe('true');   // m1 = PHOTO
-    for (const k of ['GAUGE_READ', 'TEMP_READ', 'GAS_READ']) { const b = $(`[data-radial-kind="${k}"]`)!; expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe('이 할 일은 아직 넣을 수 없습니다.'); }
     expect($('[data-radial-kind="WAIT"]')!.getAttribute('aria-disabled')).toBe('true');   // WAIT 임무 없음
-    await click($('[data-radial-kind="TEMP_READ"]'));
-    expect(box.textContent).toContain('이 할 일은 아직 넣을 수 없습니다.');
+    await click($('[data-radial-kind="GAUGE_READ"]'));
+    expect(box.textContent).toContain('이 종류의 임무가 아직 없습니다');
     expect($('[data-radial]')).toBeTruthy();
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();

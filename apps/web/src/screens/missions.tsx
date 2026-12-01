@@ -22,12 +22,13 @@ import { saveSim, scenarioTree, simId } from './btedit';
 import { keyOf, terrainUrl } from './terrain';
 import { openUrl, realOnly, simAt, twinOf } from '../simstart';
 import { simWin } from '../simwin';
+import { kindLabel } from './missionkinds';
 
 type P = [number, number];
 type AnyPlan = Mission | Scenario;
 type AnyWrite = MissionWrite | ScenarioWrite;
 const WHAT: Record<Plan, string> = { missions: '임무', scenarios: '시나리오' };
-export const ACT: Record<MissionStep['action'], string> = { PHOTO: '사진 찍기', WAIT: '대기', OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록' };   // 카탈로그를 못 받았을 때 이름
+export const ACT: Record<MissionStep['action'], string> = { PHOTO: '사진 찍기', WAIT: '대기', OPERATOR_CONFIRM: kindLabel('OPERATOR_CONFIRM'), SENSOR_LOG: '센서 값 기록' };   // 카탈로그를 못 받았을 때 이름
 const VALUE: Record<string, string> = { rgb: '카메라', depth: '깊이 카메라', lidar: '라이다', battery: '배터리' };
 export const FINISH = { STAY: '마지막 지점에서 대기', RETURN_TO_START: '시작 지점으로 복귀', GO_TO: '지정 지점으로 이동' } as const;
 /** 장치 종류 이름(서버 이유 문구의 CAMERA_RGB 같은 말도 바꿈 — U5) */

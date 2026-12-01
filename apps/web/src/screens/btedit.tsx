@@ -4,6 +4,7 @@
 import type { Mission, ScenarioWrite } from '../../../contracts/ts';
 import * as BT from '../../../../mobile/sim/bt.js';
 import type { BtNode, BtPoint as Pt, BtTree as Tree } from '../../../../mobile/sim/bt.js';
+import { kindLabel } from './missionkinds';
 
 export type { BtNode, Pt, Tree };
 /** fh.btMission.<id> 저장본(main.js ?bt= 가 id·map·name·floor·tree 를 읽는다). scenario_id = 서버 시나리오에서 만든 것 */
@@ -21,7 +22,6 @@ export function check(t: Tree) {
   return treePoints(t).length ? '' : '순찰 지점이 하나도 없습니다 · 시뮬은 지점 없는 임무를 받지 않습니다.';
 }
 
-const NO_SIM: Record<string, string> = { OPERATOR_CONFIRM: '운영자 확인', SENSOR_LOG: '센서 값 기록' };
 /** 서버 시나리오 → 나무. 지점마다 goto(좌표 그대로 — 층 지도 좌표 = 시뮬 좌표일 때만 부른다) + 그 지점 임무(사진 → photo, 대기 → wait), 끝 = return_home·goto.
  *  시뮬이 못 하는 일(운영자 확인·센서 기록·120초 넘는 대기)·내용을 모르는 임무(옛 판·목록에 없음)면 이유 문자열. yaw 는 버린다(bt.js goto 는 x·y 만) */
 export function scenarioTree(s: ScenarioWrite, missions: Mission[]): Tree | string {
@@ -32,7 +32,10 @@ export function scenarioTree(s: ScenarioWrite, missions: Mission[]): Tree | stri
     const m = missions.find((x) => x.id === w.mission_id);
     if (!m || m.latest_version !== w.mission_version) return `${i + 1}번 지점: 옛 판 임무 · 할 일을 다시 고른 뒤 저장하세요.`;
     for (const st of m.steps) {
-      if (NO_SIM[st.action]) return `${i + 1}번 지점: ${NO_SIM[st.action]}은 시뮬에서 실행할 수 없습니다.`;
+      if (st.action === 'OPERATOR_CONFIRM' || st.action === 'SENSOR_LOG') {
+        const label = st.action === 'OPERATOR_CONFIRM' ? kindLabel(st.action) : '센서 값 기록';
+        return `${i + 1}번 지점: ${label}은 시뮬에서 실행할 수 없습니다.`;
+      }
       if (st.action === 'PHOTO') nodes.push({ type: 'photo' });
       if (st.action === 'WAIT') {
         const raw = w.wait_s ?? st.params?.seconds, sec = Number(raw);   // 지점 대기(wait_s)가 임무 판 값을 덮는다(서버 실행과 같게)

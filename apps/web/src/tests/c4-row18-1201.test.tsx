@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { MapVersion, Mission, Scenario, ScenarioWrite } from '../../../contracts/ts';
 import { RouteStage } from '../screens/missionsu6';
-import { ListPane } from '../screens/missionsu6edit';
+import { candsOf, ListPane } from '../screens/missionsu6edit';
 import type { Route } from '../screens/missiontab';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -63,8 +63,8 @@ it('목록과 노드의 작은 지도는 3D 조작 단추 없이 2D로 보인다
   expect(find('[data-map3d-mission], [data-plan-map-view]')).toBeNull();
 });
 
-it('지점 세 곳의 목록은 마지막 줄에 복귀를 보여 주고 측정 단계에 코드 대신 이름을 표시한다', () => {
-  const job = { id: 'm1', name: '펌프 점검', steps: [{ action: 'TEMP_READ', params: {} }] } as unknown as Mission;
+it('지점 세 곳의 목록은 마지막 줄에 복귀를 보여 주고 옛 온도·가스 단계를 알 수 없는 일로 표시한다', () => {
+  const job = { id: 'm1', name: '펌프 점검', steps: [{ action: 'TEMP_READ', params: {} }, { action: 'GAS_READ', params: {} }] } as unknown as Mission;
   const waypoints = [1, 2, 3].map((i) => ({ x: i, y: i, name: `펌프 ${i}`, floor_id: 'f1', mission_id: job.id, mission_version: 1, map_version_id: v.id }));
   const body: ScenarioWrite = { name: x.name, waypoints, finish: { mode: 'RETURN_TO_START', target: null } };
   host = document.createElement('div');
@@ -73,6 +73,9 @@ it('지점 세 곳의 목록은 마지막 줄에 복귀를 보여 주고 측정 
   act(() => root!.render(<ListPane e={{ body, jobs: { m1: job }, ro: false, put: () => {} }} route={route}
     sel={0} setSel={() => {}} adding={false} setAdding={() => {}} at={null} cands={[]} putCand={() => {}} />));
   expect(find('[data-row="end"]')?.textContent).toContain('돌아옴');
-  expect(find('[data-step-detail]')?.textContent).toContain('온도 측정');
+  expect(find('[data-step-detail]')?.textContent).toContain('알 수 없는 일 · 알 수 없는 일');
   expect(find('[data-step-detail]')?.textContent).not.toContain('TEMP_READ');
+  expect(find('[data-step-detail]')?.textContent).not.toContain('GAS_READ');
+  const saved = { ...x, ...body, floor_ids: ['f1'] } as Scenario;
+  expect(candsOf([saved], 'f1', { m1: job }, route)).toEqual([]);
 });
