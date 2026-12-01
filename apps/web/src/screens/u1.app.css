@@ -336,6 +336,8 @@
 .u1d .u1-mapnone p{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:14px 20px;border-radius:18px;text-align:center}
 .u1d .u1-mapnone b{font-size:15px;font-weight:800}
 .u1d .u1-mapnone span{font-size:12px;font-weight:600;opacity:.75}
+/* W165: 지도 없음 그림(지도 탭 빈 층과 같은 map webp · 3:2) · 낮은 가로 폰(390 높이)에서도 카드가 위 · 아래 줄에 닿지 않게 높이로 줄임 */
+.u1d .u1-mapnone img.u1-mapnone-art{width:168px;height:112px;max-height:28vh;max-width:100%;object-fit:contain;margin-bottom:2px}
 /* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
 .u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}   /* W88: 시안 u1_12 「두 손가락으로 돌리기」 알약(u1site3d 와 같은 꼴 · 같은 자리) */
 .u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:494px;bottom:22px}   /* 「뒤 2 m」 은 알약 오른쪽(알약 폭 약 160 + 틈 10) */
