@@ -754,7 +754,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : <><BrandLogo h={24} lit /><div className="fh-sep" /><h1>{title}</h1></>}
       <span className="fh-grow" />
       {dotEl}
-      {!phone && <Guard quiet><Bell cancel={cancel} /></Guard>}
+      {!phone && <Guard quiet><Bell cancel={cancel} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   {/* PC 종도 끊긴 동안 칸 안 오류 · 다시 시도 없음(섬 한 곳) · 모두 읽음 · 낱 알림 비활성(W169) */}
       {!phone && <span className="fh-me">{user.name}({ROLE_NAME[user.role]})</span>}
       {!phone && logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}
       {phone && moreEl}

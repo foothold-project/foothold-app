@@ -256,8 +256,8 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     expect(det.querySelector('.row span')!.textContent).toBe('위험');
     expect(det.querySelector('.row b')!.textContent).toBe('사건 1 문장');
     expect(det.querySelector<HTMLButtonElement>('button.act2[data-map="none"]')!.disabled).toBe(true);   // 지도 · 자리 값 없음 = 흐린 「지도에서 보기」(누를 수 없음)
-    expect(det.querySelector('[data-place]')!.textContent).toBe('자리· 서버에 값 없음');
-    expect(det.querySelector('[data-sent]')!.textContent).toBe('알림 받은 사람· 서버에 값 없음');
+    expect(det.querySelector('[data-place]')).toBeNull();   // 값 없는 자리 · 받은 사람 줄은 뺌(빈 상태 글 금지 · W169)
+    expect(det.querySelector('[data-sent]')).toBeNull();
     expect(det.querySelector('[data-clip-box="none"]')!.textContent).toBe('이 알림에는 영상이 없습니다');
     expect(box.querySelector('.fh-main .lv-card, .fh-main .fh-empty, .fh-main .btn, .fh-main table, .fh-main .hs-tile')).toBeNull();
   });
