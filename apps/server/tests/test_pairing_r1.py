@@ -59,6 +59,11 @@ def test_agent_reconnect_automatically_gates_but_never_restores_lease(trial, see
             old_connection.close()
         with trial.websocket_connect(P + '/agent/ws', headers=headers) as new:
             new.send_json(hello())
+            if not replace_active:
+                # LINK-CHAIN (mai 12/01 19:11): 끊기기 직전 쥔 사람이 그대로면 조종권 · 승인 유지
+                # (test_agent_relink_keep). 이 시험은 옛 연결이 열린 채 바뀌는 갈래만 본다.
+                assert receive(new, 'lease')['lease_id'] == lease
+                return
             assert receive(new, 'lease')['lease_id'] is None
             receive(new, 'stop')
             receive(new, 'field_approval', predicate=lambda m: m['expires_at'] is not None)
