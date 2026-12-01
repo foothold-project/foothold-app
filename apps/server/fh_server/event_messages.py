@@ -26,7 +26,7 @@ TEMPLATES = {
     'JOINT_TEMP_OUTLIER': '{robot} {joint} 관절만 뜨겁습니다 · {temperature} °C, 같은 다리 다른 관절보다 {delta} °C 높음.',
     'REMOTE_HELD': '{robot}{object_particle} 리모컨으로 조종 중이어서 앱 입력을 거절했습니다.',
     'REMOTE_CONTROL_CHANGED': '{robot} 리모컨 조종 상태가 바뀌었습니다.',
-    'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action}을 요청했습니다. 실제 동작 완료 확인 아님.',
+    'GO2_ACTION': '{person}님이 {robot} 동작 시험 {action_object} 요청했습니다. 실제 동작 완료 확인 아님.',
     'ACTION_NOT_ALLOWED': '{robot} 실기 조종 승인과 조종권을 확인할 수 없어 동작 요청을 거절했습니다.',
     'SIM_ACTION_UNSUPPORTED': '{robot} 시뮬에서 지원하지 않는 동작입니다.',
     'ACTION_MOVING': '{robot} 정지가 확인되지 않아 동작 요청을 거절했습니다.',
@@ -151,7 +151,7 @@ TEMPLATES = {
     'RUN_HANDOVER': "{person}님이 {robot} '{scenario}' 남은 지점 {points}곳을 다른 로봇에 넘겼습니다.",
     'RUN_HANDOVER_RECEIVED': "{robot}{subject} '{scenario}' 남은 지점 {points}곳을 넘겨받아 시작했습니다.",
     'RUN_HANDOVER_FAILED': "{robot} '{scenario}' 남은 지점을 넘기지 못했습니다. 까닭 {reason}.",
-    'STOP': '{person}님이 {robot} STOP 을 눌렀습니다.',
+    'STOP': '{person}님이 {robot} 정지를 눌렀습니다.',
     'STOP_CONFIRM_FAILED': '{robot} 정지 확인에 실패했습니다.',
     'AUDIT_DROPPED': '{robot} 감사 기록 {count}개를 묶거나 생략했습니다.',
     'AUDIT_QUARANTINED': '{robot} 저장할 수 없는 사건을 격리했습니다.',
@@ -207,7 +207,7 @@ TEMPLATES = {
     'LINK_LOST': '{robot}{with_particle} 연결이 끊겼습니다. 마지막 확인 상태: {status}. 이후 상태는 확인되지 않았습니다.',
     'OPERATOR_DISCONNECTED': '{person}의 연결이 끊겨 {robot} 조종권이 비워졌습니다.',
     'LEASE_HANDOVER': '{person}님이 {robot} 조종권을 {other}님에게 넘겼습니다.',
-    'STOP_PRESSED': '{person}님이 {robot} STOP 을 눌렀습니다.',
+    'STOP_PRESSED': '{person}님이 {robot} 정지를 눌렀습니다.',
     'APPROVAL_DECIDED': '{person}님이 {other}님의 {kind} 요청을 {decision}했습니다.',
     'EMERGENCY_RUN': "{person}님이 결재 없이 '{scenario}'를 긴급 실행했습니다. 이유: {reason}.",
     'BATTERY_LOW': '{robot} 배터리가 부족합니다. 남은 배터리: {battery} %.',
@@ -313,7 +313,7 @@ PLACEHOLDER_PARAM = {
     'robot': ('robot',), 'subject': ('robot',), 'with_particle': ('robot',), 'object_particle': ('robot',),
     'person': ('person',), 'other': ('other',), 'action': ('action',), 'place': ('place',), 'code': ('code',),
     'status': ('status',), 'scenario': ('scenario',), 'compensation': ('compensation',), 'reason': ('reason',),
-    'joint': ('joint',),
+    'joint': ('joint',), 'action_object': ('action',),
     # approval_kind is the stable value; kind is only the label text when it is not approval_kind's own label.
     'kind': ('approval_kind', 'kind'), 'decision': ('approved',),
     **{name: (name, name + '_text') for name in NUMBER_PARAMS},
@@ -354,6 +354,29 @@ def message_code(ev, agent):
     return code
 
 
+# Go2 동작 코드 (계약 Go2ActionName) -> 운영자가 쓰는 한국어 이름. 한국어 글에만 쓰고 값 (action) 은 코드 그대로 (12/01).
+ACTION_KO = {
+    'Damp': '힘 빼기', 'BalanceStand': '균형 서기', 'StopMove': '움직임 멈추기', 'StandUp': '일어서기',
+    'StandDown': '엎드리기', 'RecoveryStand': '넘어짐 복구', 'Euler': '몸 기울이기', 'Sit': '앉기',
+    'RiseSit': '앉았다 일어서기', 'SpeedLevel': '속도 단계', 'Hello': '인사', 'Stretch': '기지개',
+    'Content': '기뻐하기', 'Dance1': '춤 1', 'Dance2': '춤 2', 'SwitchJoystick': '리모컨 전환', 'Pose': '자세 잡기',
+    'Scrape': '발 긁기', 'FrontFlip': '앞 공중제비', 'FrontJump': '앞 뛰기', 'FrontPounce': '앞 덮치기',
+    'Heart': '하트', 'StaticWalk': '천천히 걷기', 'TrotRun': '달리기', 'EconomicGait': '절약 걸음',
+    'LeftFlip': '옆 공중제비', 'BackFlip': '뒤 공중제비', 'HandStand': '물구나무', 'FreeWalk': '자유 걷기',
+    'FreeBound': '자유 뛰기', 'FreeJump': '자유 점프', 'FreeAvoid': '자유 피하기', 'ClassicWalk': '기본 걷기',
+    'WalkUpright': '두 발 걷기', 'CrossStep': '엇갈려 걷기', 'AutoRecoverySet': '자동 복구 설정',
+    'AutoRecoveryGet': '자동 복구 확인', 'SwitchAvoidMode': '피하기 모드 전환', 'CheckMode': '모드 확인',
+    'SelectMode': '모드 고르기', 'Greet': '반기기',
+}
+
+
+def action_object(raw):
+    """«{동작}을/를». 아는 동작은 한국어 이름 + 맞는 조사, 모르는 값은 예전 글 그대로 («…을»)."""
+    if raw in ACTION_KO:
+        return ACTION_KO[raw] + particle(ACTION_KO[raw], '을', '를')
+    return or_default(raw, UNKNOWN) + '을'
+
+
 def render_ko(code, params):
     """Korean sentence from a message code and its flat params (the text the server stores)."""
     if code in PLAIN:
@@ -370,6 +393,7 @@ def render_ko(code, params):
         compensation=COMPENSATION.get(params.get('compensation'), '이전 세대 로봇 정리를 확인하지 못했습니다.'),
         decision={True: '승인', False: '반려'}.get(params.get('approved'), '처리'),
         **{key: or_default(params.get(key), UNKNOWN) for key in ('action', 'place', 'code', 'status', 'reason', 'joint')},
+        action_object=action_object(params.get('action')),
         **{key: or_default(params.get(key + '_text'), UNKNOWN) for key in NUMBER_PARAMS})
     return values['time'] + ' ' + KO[code].format(**values)
 
