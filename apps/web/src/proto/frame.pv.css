@@ -72,6 +72,10 @@
 }
 .proto>.fh.ap-top>.fh-band .ap-note-t,.proto>.fh.ap-top>.fh-band .ap-note-b{display:inline;margin:0;font-size:inherit;font-weight:inherit;opacity:1}
 .proto>.fh.ap-top>.fh-band .ap-note-x[data-sep]{display:inline}
+/* W190: 정지 잠금 알림(data-latch-note)은 머리줄 섬에서도 제목 · 설명 두 줄(로봇 섬 W184 와 같게 · C5 G-W189-k03-late-header) */
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note{white-space:normal}
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-t,.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-b{display:block}
+.proto>.fh.ap-top>.fh-band [data-latch-note] .ap-note-x[data-sep]{display:none}
 /* 핫스팟 안내를 펼치면 그 줄만 여러 줄(누른 사람이 연 안내) */
 .proto>.fh.ap-top>.fh-band [data-isle-line]:has(.ihot){flex-wrap:wrap}
 .proto>.fh.ap-top>.fh-band .irow>.itx:has(.ihot){white-space:normal}
