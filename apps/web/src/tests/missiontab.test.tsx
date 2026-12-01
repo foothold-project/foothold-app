@@ -12,7 +12,6 @@ import { clearPlans } from '../screens/missions';
 import { GAIT_MEASURED, GAIT_TABLE, keptMission, roughEst, taskSeconds } from '../screens/missiontab';
 import u6AppCss from '../screens/missionsu6.app.css?raw';
 import u6Css from '../screens/missionsu6.css?raw';
-import pcPvCss from '../proto/pc.pv.css?raw';
 import { ticks } from '../screens/missionsu6run';
 import { KINDS, kindLabel, kindOf } from '../screens/missionsu6edit';
 import { resetModels } from '../screens/map3d';
@@ -745,22 +744,20 @@ describe('임무 탭(W2)', () => {
     expect(k('ph', 30)).toBe('PHOTO');   // 첫 단계가 먼저
     expect(k('zz')).toBe('UNKNOWN'); expect(kindLabel(k('zz'))).toBe('알 수 없는 일'); expect(kindLabel(k('zz'))).not.toBe('기록');
     expect(k('없는-임무')).toBe('UNKNOWN');
-    expect([k('mv'), k('ph'), k('wt'), k('ok'), k('lg')].map(kindLabel)).toEqual(['여기로 가기', '사진', '기다리기', '사람 확인', '기록']);
-    expect(KINDS.filter((x) => 'soon' in x).map((x) => x.k)).toEqual(['GAUGE_READ', 'TEMP_READ', 'GAS_READ']);
+    expect([k('mv'), k('ph'), k('wt'), k('ok'), k('lg')].map(kindLabel)).toEqual(['여기로 가기', '사진', '기다리기', '운영자 확인', '기록']);
   });
-  it('시안 u6_5 둥근 할 일 메뉴: 지점 누르면 열림 · 지금 종류 칠함 · 온도 · 게이지 · 가스 잠금 까닭 · 종류 고르면 그 종류 임무로 바뀜', async () => {
+  it('둥근 할 일 메뉴: 다섯 종류 표시 · 지금 종류 칠함 · 임무가 없으면 까닭 표시 · 고르면 해당 임무로 바뀜', async () => {
     moreJobs = [{ ...M1, id: 'm2', name: '들르기만', steps: [] }];
     await mount('#/missions');
     await click($('[data-edit-mission]')); await flush();
     await click($('[data-look="map"]'));
     await act(async () => { $('[data-pt="1"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 })); });   // svg 지점
     expect($('[data-radial]')!.getAttribute('aria-label')).toBe('이 지점의 할 일');
-    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(['MOVE', 'GAUGE_READ', 'TEMP_READ', 'GAS_READ', 'PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG']);
+    expect($$('[data-radial-kind]').map((b) => b.dataset.radialKind)).toEqual(KINDS.map((k) => k.k));
     expect($('[data-radial-kind="PHOTO"]')!.getAttribute('aria-pressed')).toBe('true');   // m1 = PHOTO
-    for (const k of ['GAUGE_READ', 'TEMP_READ', 'GAS_READ']) { const b = $(`[data-radial-kind="${k}"]`)!; expect(b.getAttribute('aria-disabled')).toBe('true'); expect(b.title).toBe('이 할 일은 아직 넣을 수 없습니다.'); }
     expect($('[data-radial-kind="WAIT"]')!.getAttribute('aria-disabled')).toBe('true');   // WAIT 임무 없음
-    await click($('[data-radial-kind="TEMP_READ"]'));
-    expect(box.textContent).toContain('이 할 일은 아직 넣을 수 없습니다.');
+    await click($('[data-radial-kind="GAUGE_READ"]'));
+    expect(box.textContent).toContain('이 종류의 임무가 아직 없습니다');
     expect($('[data-radial]')).toBeTruthy();
     await click($('[data-radial-kind="MOVE"]'));
     expect($('[data-radial]')).toBeNull();
@@ -904,18 +901,12 @@ describe('임무 탭(W2)', () => {
     expect($('[data-length]')!.textContent).toBe('30 m');
   });
 
-  it('시안 u6_1 + 새 임무는 칠한 단추 (계산된 바탕 = 초록 · 시안 html 의 테두리 꼴 .newm 아님)', async () => {
+  it('시안 u6_1의 새 임무는 두 밝기에서 얇은 테두리 단추다', async () => {
     await mount('#/missions');
     const cls = $('[data-new-mission]')!.className;
-    expect(cls.split(' ')).not.toContain('newm');
-    const st = document.createElement('style'); st.textContent = pcPvCss + u6Css; document.head.appendChild(st);
-    const box = document.createElement('div'); document.body.appendChild(box);
-    try {
-      box.className = 'proto u6'; box.innerHTML = `<button class="${cls}">새 임무</button>`;
-      const c = getComputedStyle(box.querySelector('button')!);
-      expect(c.backgroundImage || c.background).toContain('#00c389');
-      expect(c.color).toBe('rgb(255, 255, 255)');
-    } finally { st.remove(); box.remove(); }
+    expect(cls.split(' ')).toContain('newm');
+    expect(u6Css).toContain('.u6 .btnp.newm{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.22);box-shadow:none;color:rgba(255,255,255,.95);font-weight:600}');
+    expect(u6AppCss).toContain('.proto.light.u6 .btnp.newm{background:#FFFFFF;border-color:var(--line);color:var(--ink);box-shadow:none}');
   });
   it('짜기: 편집 = 그 임무를 탭 안 편집 칸(이름 · 목록 ↔ 노드)으로, ‹ 임무 목록으로 돌아옴 · 새 임무 = 빈 편집 칸', async () => {
     await mount('#/missions');

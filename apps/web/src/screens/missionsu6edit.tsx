@@ -11,6 +11,9 @@ import { floorName, type Place } from './maps';
 import type { Rehearse as AtMap } from './keep';
 import { Pick as FieldPick } from './u4/pick';
 import { TOAST_MS, useToast } from '../proto/toasts';
+import { KINDS, UNKNOWN_KIND, kindForAction, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
+
+export { KINDS, UNKNOWN_KIND, kindLabel, kindOf, missionKind, type Kind } from './missionkinds';
 
 export type Look = 'list' | 'node' | 'map';
 type Edit = { body: ScenarioWrite; put: (b: ScenarioWrite) => void; ro: boolean; jobs: Record<string, Mission> };
@@ -41,6 +44,7 @@ export function blockOf(body: ScenarioWrite | null, route: Route, checking: bool
 
 const place = (w: ScenarioWaypoint, route: Route) => w.name || (w.waypoint_ref && route.v?.features.waypoints.find((p) => p.id === w.waypoint_ref)?.name) || `(${w.x.toFixed(1)}, ${w.y.toFixed(1)}) m`;
 const jobName = (e: Edit, w: ScenarioWaypoint) => e.jobs[w.mission_id]?.name ?? '할 일';
+const canPickMission = (m: Mission) => !m.archived_at && m.steps.every((s) => kindForAction(s.action) !== 'UNKNOWN');
 /** 할 일 그림(시안 노드 고르기 그림): 임무 첫 단계로 고른다. 단계 없음 = 이동 */
 const JOB_IC = {
   PHOTO: <><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" /><rect x="2" y="6" width="14" height="12" rx="2" /></>,
@@ -78,7 +82,7 @@ export function candsOf(scens: Scenario[] | null | undefined, floor: string, job
     if (s.archived_at || !s.floor_ids.includes(floor)) continue;
     for (const w of s.waypoints) {
       const m = jobs[w.mission_id];
-      if (w.floor_id !== floor || !m || m.archived_at) continue;
+      if (w.floor_id !== floor || !m || !canPickMission(m)) continue;
       const key = `${m.id}@${w.x.toFixed(1)},${w.y.toFixed(1)}`;
       if (!out.has(key)) out.set(key, { key, m, x: w.x, y: w.y, name: w.name ?? null, at: place(w, route), wait_s: w.wait_s });
     }
@@ -108,47 +112,12 @@ export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: stri
     <Pager n={cands.length} per={per} at={at} go={setPage} label="후보" /></div>;
 }
 
-/** 할 일 종류 대응표 (한 곳): 지점 → mission_id → Mission.steps[0].action, 지점 wait_s.
- *  이동 = 단계 없음 · 대기 = WAIT 또는 지점 wait_s · 기록 = SENSOR_LOG(params.device). 온도 · 게이지 · 가스는 현재 계약에서 새로 넣을 수 없는 종류 */
-export const KINDS = [
-  { k: 'MOVE', label: '여기로 가기' },
-  { k: 'GAUGE_READ', label: '게이지 읽기', soon: true },
-  { k: 'TEMP_READ', label: '온도 측정', soon: true },
-  { k: 'GAS_READ', label: '가스 점검', soon: true },
-  { k: 'PHOTO', label: '사진' },
-  { k: 'WAIT', label: '기다리기' },
-  { k: 'OPERATOR_CONFIRM', label: '사람 확인' },
-  { k: 'SENSOR_LOG', label: '기록' },
-] as const;
-export type Kind = (typeof KINDS)[number]['k'] | 'UNKNOWN';
-const SOON = '이 할 일은 아직 넣을 수 없습니다.';
-export const UNKNOWN_KIND = '알 수 없는 일';
 /** 종류 그림 (IC 는 missionsu6 과 서로 부르는 모듈이라 쓸 때 읽는다) */
 const kindIc = (k: Kind): ReactNode => ({
   MOVE: IC.arrow, PHOTO: JOB_IC.PHOTO, WAIT: JOB_IC.WAIT, OPERATOR_CONFIRM: JOB_IC.OPERATOR_CONFIRM, SENSOR_LOG: IC.doc, GAUGE_READ: JOB_IC.SENSOR_LOG,
-  TEMP_READ: <path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" />,
-  GAS_READ: <><path d="M12.8 19.6A2 2 0 1 0 14 16H2" /><path d="M17.5 8a2.5 2.5 0 1 1 2 4H2" /><path d="M9.8 4.4A2 2 0 1 1 11 8H2" /></>,
   UNKNOWN: IC.warn,
 } as Record<Kind, ReactNode>)[k];
-const kindForAction = (action: string): Kind => KINDS.find((x) => x.k === action)?.k ?? 'UNKNOWN';
-/** 둥근 차림에서 고를 수 있는 임무 종류. 추가를 막은 종류는 이 대응에서도 뺀다. */
-export const missionKind = (m?: Mission | null): Kind => {
-  if (!m) return 'UNKNOWN';
-  const action = m.steps[0]?.action;
-  return action ? KINDS.find((x) => !('soon' in x) && x.k === action)?.k ?? 'UNKNOWN' : 'MOVE';
-};
-/** 지점 하나의 종류: 임무 첫 단계가 먼저, 단계가 없고 wait_s 가 있으면 대기 */
-export const kindOf = (w: Pick<ScenarioWaypoint, 'mission_id' | 'wait_s'>, jobs: Record<string, Mission>): Kind => {
-  const k = missionKind(jobs[w.mission_id]);
-  return k === 'MOVE' && w.wait_s ? 'WAIT' : k;
-};
-export const kindLabel = (k: Kind) => (k === 'UNKNOWN' ? UNKNOWN_KIND : KINDS.find((x) => x.k === k)!.label);
 
-const NODE_KINDS = ['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM'] as const satisfies readonly Kind[];
-const candidateKind = (c: Cand): Kind => {
-  const action = c.m.steps[0]?.action;
-  return action ? kindForAction(action) : c.wait_s ? 'WAIT' : 'MOVE';
-};
 const dwellTime = (w: ScenarioWaypoint, m?: Mission) => {
   const seconds = w.wait_s ?? m?.steps.find((s) => s.action === 'WAIT')?.params?.seconds;
   if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null;
@@ -164,15 +133,15 @@ export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; j
   useToast('mission-action-unavailable', note ? <span data-tone="info">{note.text}</span> : null);
   // ESC 는 초점이 어디든 닫음(W130 · 3D 칸에 초점이 있어도)
   useEffect(() => { const k = (ev: KeyboardEvent) => { if (ev.key === 'Escape') close(); }; addEventListener('keydown', k); return () => removeEventListener('keydown', k); }, [close]);
-  const of = (k: Kind) => jobs.filter((m) => missionKind(m) === k).sort((a, b) => a.name.localeCompare(b.name, 'ko'))[0];
+  const of = (k: Kind) => jobs.filter((m) => canPickMission(m) && missionKind(m) === k).sort((a, b) => a.name.localeCompare(b.name, 'ko'))[0];
   return <div style={{ position: 'absolute', left: `${at[0] - C}px`, top: `${at[1] - C}px`, width: `${C * 2}px`, height: `${C * 2}px`, zIndex: 5 }} data-radial role="menu" aria-label={cur ? '이 지점의 할 일' : '이 자리에 할 일'}>
     <div style={{ position: 'absolute', inset: 0, borderRadius: '50%', background: 'radial-gradient(circle,rgba(12,15,20,.55),rgba(12,15,20,.25) 60%,rgba(12,15,20,0) 72%)' }} onClick={close} />
     <div style={{ position: 'absolute', left: `${C - 9}px`, top: `${C - 9}px`, width: '18px', height: '18px', borderRadius: '50%', background: '#fff', border: '3px solid #00c389', boxShadow: '0 0 0 6px rgba(0,195,137,.3)' }} />
     {cur === 'UNKNOWN' && <span className="g dk pill" style={{ left: `${C - 60}px`, top: `${C + 18}px`, height: '26px', fontSize: '12px' }} data-radial-cur>{UNKNOWN_KIND}</span>}
     {KINDS.map((x, n) => {
-      const t = (n / KINDS.length) * 2 * Math.PI, m = 'soon' in x ? undefined : of(x.k), on = cur === x.k;
-      const why = 'soon' in x ? SOON : !m ? '이 종류의 임무가 아직 없습니다' : undefined;
-      return <button key={x.k} type="button" role="menuitem" className={`g u6-radial-k${on ? ' wsel' : ''}`} data-radial-kind={x.k} data-soon={'soon' in x || undefined} aria-disabled={why ? 'true' : undefined} aria-pressed={cur ? on : undefined} title={why ?? m!.name}
+      const t = (n / KINDS.length) * 2 * Math.PI, m = of(x.k), on = cur === x.k;
+      const why = !m ? '이 종류의 임무가 아직 없습니다' : undefined;
+      return <button key={x.k} type="button" role="menuitem" className={`g u6-radial-k${on ? ' wsel' : ''}`} data-radial-kind={x.k} aria-disabled={why ? 'true' : undefined} aria-pressed={cur ? on : undefined} title={why ?? m!.name}
         onClick={() => { if (m) pick(m); else if (why) setNote({ text: why }); }}
         style={{ left: `${Math.round(C + R * Math.sin(t) - W / 2)}px`, top: `${Math.round(C - R * Math.cos(t) - H / 2)}px`, width: `${W}px`, height: `${H}px`, borderRadius: '18px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '5px', fontSize: '12.5px', fontWeight: '800', textAlign: 'center', padding: '0 6px',
           ...(on && { background: 'linear-gradient(180deg,#00c389,#00c389)', color: '#fff', borderColor: 'rgba(0,195,137,.9)', boxShadow: '0 10px 24px rgba(0,195,137,.4)' }) }}>
@@ -201,7 +170,7 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
           const ok = Number.isFinite(m[0]) && Number.isFinite(m[1]);
           if (pending) { if (ok) add(pending, m); } else if (ok && (ctx || !s?.d3)) setMenu({ m, at }); else setMenu(null);
         }}>{robot && <RobotPill robot={robot} route={route} label={`${robot.name} ${robot.sim ? '시뮬' : '실제'} · 지금 자리`} />}</RouteStage></div>
-    {menu && <Radial at={menu.at} jobs={Object.values(e.jobs).filter((j) => !j.archived_at)} cur={menu.i != null && e.body.waypoints[menu.i] ? kindOf(e.body.waypoints[menu.i], e.jobs) : undefined}
+    {menu && <Radial at={menu.at} jobs={Object.values(e.jobs)} cur={menu.i != null && e.body.waypoints[menu.i] ? kindOf(e.body.waypoints[menu.i], e.jobs) : undefined}
       pick={(m) => (menu.i != null ? swap(menu.i, m) : add(m, menu.m))} close={() => setMenu(null)} />}
     {children}
   </>;
@@ -260,7 +229,7 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
           <FieldPick label="할 일" value={w.mission_id} disabled={e.ro} style={{ width: '100%', minWidth: 0 }}
             attrs={{ 'data-step-job': '' }} onChange={(value) => { const m = e.jobs[value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}
             items={[...(!job ? [{ value: w.mission_id, label: '받지 못한 임무' }] : []),
-              ...Object.values(e.jobs).filter((j) => !j.archived_at || j.id === w.mission_id).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
+              ...Object.values(e.jobs).filter((j) => j.id === w.mission_id || canPickMission(j)).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
           <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
           <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
             onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>
@@ -285,7 +254,7 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
   const [why, setWhy] = useState<{ text: string } | null>(null);
   useEffect(() => { if (why) { const t = setTimeout(() => setWhy(null), TOAST_MS); return () => clearTimeout(t); } }, [why]);
   useToast('mission-node-unavailable', why ? <span data-tone="info">{why.text}</span> : null);
-  const matches = (k: Kind) => cands.filter((c) => candidateKind(c) === k);
+  const matches = (k: Kind) => cands.filter((c) => kindOf({ mission_id: c.m.id, wait_s: c.wait_s }, e.jobs) === k);
   const choices = palette ? matches(palette) : [];
   const armed = choices.length === 1 ? choices[0] : choices.find((c) => c.key === picked);
   const items: { k: 'start' | 'pt' | 'end'; i: number; t: string; s: string; dwell?: ReactNode }[] = [
@@ -341,7 +310,7 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
     </div>
     <div className="u6-node-palette" style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}>
       <div className="ttl" style={{ fontSize: '17px', marginBottom: '12px' }}>노드 고르기</div>
-      {NODE_KINDS.map((kind) => {
+      {KINDS.map(({ k: kind, label }) => {
         const options = matches(kind), candidate = options.length === 1 ? options[0] : undefined;
         const unavailable = !options.length || e.ro;
         return <button key={kind} type="button" className="row u6-node-kind" data-node-kind={kind} aria-pressed={palette === kind} aria-disabled={unavailable || undefined}
@@ -350,7 +319,7 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
             if (unavailable) { setWhy({ text: e.ro ? '이 임무는 보기만 할 수 있습니다.' : '이 지도에 이 종류의 점검 자리가 없습니다. 지도에서 지점을 찍으세요.' }); return; }
             setPalette(palette === kind ? null : kind); setPicked(null);
           }}>
-          <span className="mu2"><Ic d={kindIc(kind)} /></span>{kindLabel(kind)}
+          <span className="mu2"><Ic d={kindIc(kind)} /></span>{label}
         </button>;
       })}
       {choices.length > 0 && <CandList key={palette} cands={choices} on={armed?.key ?? null} ro={e.ro} per={5} pick={(c) => setPicked(picked === c.key ? null : c.key)} />}
