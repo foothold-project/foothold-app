@@ -91,3 +91,39 @@ def test_action_catalog_uses_robot_executor_and_map_proof(scenario):
     finally:
         rt.agents.pop(rid)
 
+
+
+def test_fixed_agent_plan_names_original_map_for_a_realistic_simulation_twin(maps, seeded):
+    from sqlalchemy.orm import Session
+    from apps.server.fh_server.models import Robot
+    from apps.server.fh_server.security import digest
+    from .test_voxel_annotations import sim_robot
+    from .test_voxel_maps import post, scenario_for
+
+    client, headers, _ = maps
+    tile = post(client, headers).json()
+    original = tile['map']
+    scenario = scenario_for(client, headers, original['floor_id'], original['id'])
+    with Session(client.app.state.engine) as db:
+        robot = sim_robot(db, seeded, tile)
+        robot.agent_token_hash = digest('fake-test-twin')
+        db.commit()
+    rid = str(seeded['robots']['mine'])
+    rt = client.app.state.realtime
+    rt.agents[rid] = SimpleNamespace(closing=False, simulation=True, state={
+        'devices': [],
+        'execution_capabilities': {'contract': 'scenario/2', 'revision': 7, 'actions': [
+            {'key': 'wait', 'state': 'SUPPORTED', 'reason': None}]}})
+    try:
+        preview = client.post(P + '/scenarios/preview', headers=headers, params={'simulation_robot_id': rid},
+            json={k: scenario[k] for k in ('name', 'waypoints', 'finish', 'notes')})
+        assert preview.status_code == 200 and preview.json()['rehearsal_blockers'] == [], preview.text
+        response = client.get(P + '/agent/scenarios/' + scenario['id'],
+                              headers={'authorization': 'Bearer fake-test-twin'},
+                              params={'version': 1, 'run_contract': 'scenario/2', 'execution_capability_revision': 7})
+    finally:
+        rt.agents.pop(rid)
+    assert response.status_code == 200, response.text
+    plan = response.json()
+    assert plan['rehearsal_source'] == {'floor_id': original['floor_id'], 'map_version_id': original['id']}
+    assert plan['map_proofs'][0]['map_version_id'] == tile['terrain']['map_version_id']

@@ -3438,12 +3438,18 @@ class RealRunAuthorization(Contract):
     max_vx: float = Field(gt=0, le=1.5, strict=True)
     max_wz: float = Field(ge=0, le=.5, strict=True)
 
+class RehearsalSourceMap(Contract):
+    floor_id: UUID
+    map_version_id: UUID
+
+
 class ExecutableAgentScenario(ProvenAgentScenario):
     """Explicit scenario/2 response; scenario/1 remains DISPLAY_ONLY."""
     run_contract: Literal['scenario/2']
     execution_capability_revision: CapabilityRevision
     waypoints: list[ExecutableAgentScenarioWaypoint] = Field(min_length=1, max_length=200)
     real_authorization: RealRunAuthorization = omitted(exclude_if=lambda value: value is None)
+    rehearsal_source: RehearsalSourceMap = omitted(exclude_if=lambda value: value is None)
 
 
 class RunStarted(Contract):

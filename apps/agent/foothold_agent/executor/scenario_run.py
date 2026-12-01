@@ -602,6 +602,11 @@ class ScenarioRun:
                 try:
                     if c['plan'] is None:
                         c['plan'], c['end'] = plan_from_data(self.preparing.result(), c['request'], self.support)
+                        segment = c['plan']['segments'][0]
+                        location = {k: segment[k] for k in ('floor_id', 'map_version_id')}
+                        c['request'].update(location)
+                        if 'start_data' in c:
+                            c['start_data'].update(location)
                     if not self.nav.actions.ready():
                         # No fresh pose/action health is not a map identity mismatch (#640).
                         raise ValueError('NAV_UNAVAILABLE')

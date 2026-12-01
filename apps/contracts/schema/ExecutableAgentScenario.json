@@ -185,6 +185,27 @@
       "title": "RealRunAuthorization",
       "type": "object"
     },
+    "RehearsalSourceMap": {
+      "additionalProperties": false,
+      "properties": {
+        "floor_id": {
+          "format": "uuid",
+          "title": "Floor Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "format": "uuid",
+          "title": "Map Version Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "floor_id",
+        "map_version_id"
+      ],
+      "title": "RehearsalSourceMap",
+      "type": "object"
+    },
     "RunMapProof": {
       "additionalProperties": false,
       "description": "Immutable map bytes/geometry; UUID is an identifier, never a content digest.",
@@ -419,6 +440,9 @@
     },
     "real_authorization": {
       "$ref": "#/$defs/RealRunAuthorization"
+    },
+    "rehearsal_source": {
+      "$ref": "#/$defs/RehearsalSourceMap"
     },
     "run_contract": {
       "const": "scenario/2",

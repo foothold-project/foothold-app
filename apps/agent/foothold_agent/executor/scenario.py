@@ -21,6 +21,17 @@ def plan_from_data(data, request, support=None):
         mode = finish['mode']
         if mode not in ('STAY', 'RETURN_TO_START', 'GO_TO') or (mode == 'GO_TO') != (finish.get('target') is not None):
             raise ValueError('PLAN_UNAVAILABLE')
+        proofs = data.get('map_proofs')
+        if not isinstance(proofs, list) or len(proofs) != 1 or not isinstance(proofs[0], dict):
+            raise ValueError('MAP_VERSION_MISMATCH')
+        if 'rehearsal_source' in data:
+            keys = ('floor_id', 'map_version_id')
+            if (data.get('run_contract') != 'scenario/2'
+                    or data['rehearsal_source'] != {k: request[k] for k in keys}
+                    or any(uuid(proofs[0][k]) != proofs[0][k] for k in keys)):
+                raise ValueError('MAP_VERSION_MISMATCH')
+            # Motion and reports use the twin. The start still names the fixed, original assignment.
+            request = {**request, **{k: proofs[0][k] for k in keys}}
         all_points = points + ([finish['target']] if mode == 'GO_TO' else [])
         for p in all_points:
             if p['floor_id'] != request['floor_id']:
@@ -29,9 +40,6 @@ def plan_from_data(data, request, support=None):
                 raise ValueError('MAP_VERSION_MISMATCH')
             if not all(type(p.get(k, 0. if k == 'yaw' else None)) in (float, int) and math.isfinite(p.get(k, 0. if k == 'yaw' else None)) for k in ('x', 'y', 'yaw')):
                 raise ValueError('PLAN_UNAVAILABLE')
-        proofs = data.get('map_proofs')
-        if not isinstance(proofs, list) or len(proofs) != 1:
-            raise ValueError('MAP_VERSION_MISMATCH')
         from .map_proof import validate_proof, VerifiedPlan
         validate_proof(proofs[0], request)
         executable = data.get('run_contract') == 'scenario/2'

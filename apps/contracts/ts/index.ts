@@ -714,6 +714,7 @@ export interface ExecutableAgentScenario {
   run_contract: "scenario/2";
   execution_capability_revision: number;
   real_authorization?: RealRunAuthorization;
+  rehearsal_source?: RehearsalSourceMap;
 }
 
 export interface ExecutableAgentScenarioWaypoint {
@@ -3976,6 +3977,11 @@ export interface RefreshRequest {
 export interface RehearsalBlocker {
   code: "FLOOR_TRANSITION_UNSUPPORTED" | "MAP_PROOF_UNAVAILABLE";
   floor_id?: string;
+}
+
+export interface RehearsalSourceMap {
+  floor_id: string;
+  map_version_id: string;
 }
 
 export interface RobotAvailability {

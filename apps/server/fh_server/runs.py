@@ -280,10 +280,14 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
         proofs = list({(p.floor_id, p.map_version_id): p for p in proof_by_source.values()}.values())
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
-        authorization = {'real_authorization': real_start.authorization()} if real_start is not None else {}
+        extra = {'real_authorization': real_start.authorization()} if real_start is not None else {}
+        if proof_by_source and len(proof_by_source) == 1:
+            (source_floor, source_version), proof = next(iter(proof_by_source.items()))
+            if (source_floor, source_version) != (proof.floor_id, proof.map_version_id):
+                extra['rehearsal_source'] = C.RehearsalSourceMap(floor_id=source_floor, map_version_id=source_version)
         return row, C.ExecutableAgentScenario(id=identifier, number=version, waypoints=points,
             finish=finish, map_proofs=proofs, run_contract='scenario/2', execution_capability_revision=revision,
-            **authorization, **charge)
+            **extra, **charge)
     return row, C.ProvenAgentScenario(id=identifier, number=version, waypoints=points,
                                       finish=finish, map_proofs=proofs, **charge)
 
