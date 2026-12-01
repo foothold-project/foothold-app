@@ -281,15 +281,16 @@ describe('관제 탭', () => {
     url(''); mount('u-kim', EIGHT); feed(EIGHT);
     expect($('[data-fake]')).toBeNull(); expect(tiles()).toHaveLength(8);
   });
-  it('글 바닥(MIN_TEXT_PX · 조정 03:00): zoom 에 따라 줄을 뺌(위치 → 진행 → 임무) · 이름 · 배지 · 경고 띠는 남김 · 글 칸은 --minpx 로 키움', () => {
+  it('작은 타일에서도 이름 · 배지 · 경고 띠와 임무 · 위치 줄의 순서를 유지하고 글 바닥을 지킨다', () => {
     expect(MIN_TEXT_PX).toBe(10);
     expect([1, 0.95, 0.85, 0.75, 0.555].map((z) => dropLines(z))).toEqual([0, 0, 1, 2, 3]);   // 11 px × zoom 이 바닥의 1 · 0.9 · 0.8 배
     mount('u-kim', TWENTY); feed(TWENTY);
     expect($('main.u5').dataset.drop).toBe('0');
     act(() => $('.size-toggle').click());
-    expect($('main.u5').dataset.drop).toBe('3');
+    expect($('main.u5').dataset.drop).toBe('0');
     const t = tile('g9');
-    expect(t.querySelectorAll('.inf .ln, .inf .pg')).toHaveLength(0);   // 임무 · 진행 · 위치 줄 모두 뺌
+    expect(t.querySelectorAll('.inf .ln')).toHaveLength(2);
+    expect(t.querySelector('.inf .ln:last-child [data-tile-place]')).not.toBeNull();
     expect(t.querySelector('.nm b')!.textContent).toBe(t.dataset.t); expect(t.querySelector('[data-badge], [data-stop-line]')).not.toBeNull(); expect(t.querySelector('[data-warn-flag]')).not.toBeNull();
     const z = t.closest<HTMLElement>('[data-tz]')!; expect(z.style.getPropertyValue('--minpx')).toBe(`${(10 / Number(z.dataset.tz)).toFixed(2)}px`);
     expect(u5Css).toContain('.u5 .tile .chip,.u5 .tile .s small{font-size:max(11px,var(--minpx,0px))}');

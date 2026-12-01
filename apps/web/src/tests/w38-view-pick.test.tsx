@@ -92,7 +92,7 @@ describe('관제 조 넘기기', () => {
     expect(number()).toBe('1 / 2');
   });
 
-  it('크기 단추는 바꿀 크기의 글과 아이콘을 표시하고 지금 조를 유지한다', () => {
+  it('크기 단추는 바꿀 크기를 표시하고 기존 조를 포함한 16대를 한 조에 보여 준다', () => {
     click(next());
     settle();
     const second = ids();
@@ -102,12 +102,15 @@ describe('관제 조 넘기기', () => {
     expect(size().textContent).toBe('크게');
     expect(size().querySelector('svg')!.innerHTML).not.toBe(dense);
     expect(current().classList.contains('small')).toBe(true);
-    expect(number()).toBe('2 / 2');
-    expect(ids()).toEqual(second);
+    expect(number()).toBe('1 / 1');
+    expect(ids()).toHaveLength(16);
+    expect(ids().slice(8)).toEqual(second);
     click(size());
     expect(size().textContent).toBe('작게');
     expect(size().querySelector('svg')!.innerHTML).toBe(dense);
     expect(current().classList.contains('small')).toBe(false);
+    expect(number()).toBe('2 / 2');
+    expect(ids()).toEqual(second);
   });
 
   it('크기와 조가 바뀌어도 타일 칸은 동일한 기준 위치에 붙어 있다', () => {
@@ -119,6 +122,7 @@ describe('관제 조 넘기기', () => {
     click(size());
     expect(board()).toBe(window);
     expect(board().getBoundingClientRect().top).toBe(top);
+    click(size());
     click(next());
     settle();
     expect(board()).toBe(window);
