@@ -1,0 +1,49 @@
+{
+  "$id": "fh-app/1/RealRunAuthorization",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Authorization returned only by the authenticated, run-scoped plan endpoint.",
+  "properties": {
+    "assignment_id": {
+      "format": "uuid",
+      "title": "Assignment Id",
+      "type": "string"
+    },
+    "battery_min_pct": {
+      "maximum": 90,
+      "minimum": 10,
+      "title": "Battery Min Pct",
+      "type": "integer"
+    },
+    "lease_id": {
+      "format": "uuid",
+      "title": "Lease Id",
+      "type": "string"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "screen_id": {
+      "format": "uuid",
+      "title": "Screen Id",
+      "type": "string"
+    },
+    "user_id": {
+      "format": "uuid",
+      "title": "User Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "run_id",
+    "assignment_id",
+    "user_id",
+    "screen_id",
+    "lease_id",
+    "battery_min_pct"
+  ],
+  "title": "RealRunAuthorization",
+  "type": "object"
+}

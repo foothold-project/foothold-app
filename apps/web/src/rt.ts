@@ -98,6 +98,9 @@ const RUN_TEXT: Record<string, string> = {
   RUN_MOVING: '{robot} 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.',
   RUN_ASSIGNMENT_INVALID: '{robot} 승인된 배정이 아니어서 임무 시작 요청을 거절했습니다.',
   RUN_STOPPED: '{robot} 배정 확인 중 정지가 눌려 임무 시작 요청을 거절했습니다.',
+  RUN_PRECHECK_FAILED: '{robot} 배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
+  RUN_BATTERY_LOW: '{robot} 배터리가 실행 기준보다 낮습니다. 충전 뒤 다시 누르세요.',
+  RUN_UNSUPPORTED: '{robot} 이 실행기에서 실기 임무를 지원하지 않습니다.',
 };
 export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
 const say = (e?: ErrorBody | null) => (e && (TEXT[e.code] ?? e.message)) || '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.';
@@ -343,6 +346,7 @@ function onState(s: ScreenState) {
     && JSON.stringify([p.posture?.state, p.posture_result, p.action_result]) === JSON.stringify([s.posture?.state, s.posture_result, s.action_result])   // 자세·자세 명령 결과(contracts PostureState·PostureResult)
     && JSON.stringify([p.gait ?? null, p.gait_result ?? null]) === JSON.stringify([s.gait ?? null, s.gait_result ?? null])   // 걷기 모드 · 바꾸기 결과(contracts GaitState · GaitResult)
     && JSON.stringify([p.run ?? null, p.run_result ?? null]) === JSON.stringify([s.run ?? null, s.run_result ?? null])   // 임무 실행 · 실행 명령 결과(contracts RunSnapshot · RunCommandResult)
+    && p.real_run_ready === s.real_run_ready
     && p.stop_gen === s.stop_gen && zero(p.applied) === zero(s.applied) && (p.speed ?? 0).toFixed(1) === (s.speed ?? 0).toFixed(1)
     && !(l.stop && l.stateAt <= l.stop.at);   // STOP 뒤 첫 state 는 그려야 «로봇 보고»가 보인다
   if (same) { l.state = s; l.stateAt = now(); return; }

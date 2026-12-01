@@ -1367,7 +1367,7 @@ RunControlOp = Literal['pause', 'resume', 'abort', 'return']
 #   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
 #   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
 RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED',
-                             'RUN_DUPLICATE_INSPECTION']
+                             'RUN_DUPLICATE_INSPECTION', 'RUN_PRECHECK_FAILED']
 
 
 class ScreenRunStart(ScreenRobot):
@@ -2488,7 +2488,7 @@ class ScreenState(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'safety_reason', 'latch_reason', 'field_gate', 'stop_applied', 'phone_relay', 'unlock_refused',
         'robot_info', 'posture', 'posture_result', 'action_result', 'response_health', 'slam_pose',
-        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held', 'qr_wait'))
+        'control', 'gait', 'gait_result', 'run', 'run_result', 'metrics', 'policy_map', 'remote_held', 'qr_wait', 'real_run_ready'))
     policy_map: StartMapState | None = Field(default=None, exclude_if=lambda value: value is None)
     # 음성 QR 등록 대기 (OWNER-1859): 에이전트 AgentState.qr_wait 그대로. 대기 아니거나 연결 없음이면 null.
     qr_wait: PairingQrWait | None = None
@@ -2498,6 +2498,7 @@ class ScreenState(Contract):
     gait: GaitState | None = None
     gait_result: GaitResult | None = None
     run: 'RunSnapshot | None' = None
+    real_run_ready: StrictBool | None = Field(default=None, exclude_if=lambda value: value is None)
     run_result: RunCommandResult | None = None
     action_result: ActionResult | None = None
     control: ControlMode | None = None
@@ -3305,7 +3306,7 @@ class RunMapProof(Contract):
     floor_id: UUID
     map_version_id: UUID
     image_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
-    source_pgm_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    source_pgm_sha256: str | None = Field(pattern=r'^[0-9a-f]{64}$')
     origin: tuple[Annotated[float, Field(strict=True)], Annotated[float, Field(strict=True)],
                   Annotated[float, Field(strict=True)]]
     resolution: float = Field(gt=0, strict=True)
@@ -3319,10 +3320,10 @@ class RunMapProof(Contract):
     @model_validator(mode='after')
     def simulation_binding(self):
         if self.source == 'SIMULATION':
-            if not self.world_id or not self.ros_floor_id:
+            if not self.world_id or not self.ros_floor_id or not self.source_pgm_sha256:
                 raise ValueError('simulation maps require world and floor binding')
-        elif self.world_id is not None or self.ros_floor_id is not None:
-            raise ValueError('human maps cannot claim a simulation world')
+        elif any(v is not None for v in (self.world_id, self.ros_floor_id, self.source_pgm_sha256)):
+            raise ValueError('human maps use approved PNG evidence')
         return self
 
 
@@ -3361,11 +3362,22 @@ class ProvenAgentScenario(AgentScenario):
     map_proofs: list[RunMapProof] = Field(min_length=1, max_length=201)
 
 
+class RealRunAuthorization(Contract):
+    """Authorization returned only by the authenticated, run-scoped plan endpoint."""
+    run_id: UUID
+    assignment_id: UUID
+    user_id: UUID
+    screen_id: UUID
+    lease_id: UUID
+    battery_min_pct: int = Field(ge=10, le=90, strict=True)
+
+
 class ExecutableAgentScenario(ProvenAgentScenario):
     """Explicit scenario/2 response; scenario/1 remains DISPLAY_ONLY."""
     run_contract: Literal['scenario/2']
     execution_capability_revision: CapabilityRevision
     waypoints: list[ExecutableAgentScenarioWaypoint] = Field(min_length=1, max_length=200)
+    real_authorization: RealRunAuthorization = omitted(exclude_if=lambda value: value is None)
 
 
 class RunStarted(Contract):
@@ -3659,6 +3671,32 @@ class Assignment(AssignmentCreate):
 class AssignmentList(Contract):
     items: list[Assignment]
     next_cursor: str | None
+
+
+# 실행 전 점검 SF-12 (05 §6.5 POST /runs/precheck, 02 F-MS-06). 실기만. 시뮬은 생략 (simulation true · items 빈 목록).
+# 읽기 전용: 아무것도 쓰지 않고 로봇에 아무것도 보내지 않는다. 잰 값이 없으면 measured null · ok false.
+RunPrecheckKey = Literal['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES']
+
+
+class RunPrecheckRequest(Contract):
+    assignment_id: UUID
+
+
+class RunPrecheckItem(Contract):
+    key: RunPrecheckKey
+    name: str
+    ok: bool
+    measured: float | list[str] | None = Field(
+        description='잰 값. 배터리 % · 위치 확신도 0~1 · 시나리오 지도 판 id 목록 · 정상 연결된 장치 종류 목록. 없으면 null.')
+    threshold: float | list[str] = Field(
+        description='기준. 배터리 최소 % · 위치 확신도 최소 · 지금 승인 지도 판 id 목록 · 필요한 장치 종류 목록.')
+    message: str
+
+
+class RunPrecheckResult(Contract):
+    ok: bool
+    simulation: bool
+    items: list[RunPrecheckItem]
 
 
 # 일정 · 가용 · 예상 (app-design-lx 11/28 합의). 구간은 [start, end) 반열린 구간이다.
@@ -4948,3 +4986,6 @@ REQUEST_MODELS.update({MappingStart, MappingAction, AgentMappingUpdate, AgentMap
 
 TOP.update(ClipStatus=ClipStatus, RecordsNotBuiltCode=RecordsNotBuiltCode)
 REQUEST_MODELS.add(RecordMarkRequest)
+
+REQUEST_MODELS.add(RunPrecheckRequest)
+TOP.update(RunPrecheckKey=RunPrecheckKey)

@@ -171,7 +171,7 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions');
     await preflight('sl1');   // r1 은 s2 에 이미 ACTIVE(as3) → 배정 단추 없음, 실기라 실행 못 함 까닭
     expect($('[data-preflight-act]')).toBeNull();
-    expect($('[data-preflight-why]')!.textContent).toContain('실기는 아직 화면에서 임무를 실행할 수 없습니다');
+    expect($('[data-preflight-why]')!.textContent).toContain('실기 실행기 연결과 현장 승인을 확인하세요.');
     expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);
     await click($('[data-preflight-cancel]'));
     await preflight('sl2');   // r2(시뮬) · s2 배정 없음

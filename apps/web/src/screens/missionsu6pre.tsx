@@ -62,7 +62,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
           setErr(e.said ? `배정하지 못했습니다. ${e.message} (${e.code})` : `배정 요청의 답을 받지 못했습니다. ${e.message} 다시 누르면 같은 요청으로 보냅니다.`); });
     } };
   } else if (!on && assign?.status === 'PENDING') why = '배정이 결재를 기다립니다.';
-  else if (!robot.sim) why = '실기는 아직 화면에서 임무를 실행할 수 없습니다 · 실기 실행 기능이 준비되지 않았습니다.';
+  else if (!robot.sim && s?.real_run_ready !== true) why = '실기 실행기 연결과 현장 승인을 확인하세요.';
   else if (!l.lease) {
     why = [l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중입니다.` : l.holder ? '다른 실행이 조종권을 쥐고 있습니다.' : '실행은 조종권이 있어야 보냅니다.', l.notice].filter(Boolean).join(' ');   // 조종권 결과(회수 정지 확인 실패 등)도 이 줄에(Codex P2 b316d98a)
     const g = l.holder?.type === 'RUN' ? null : leaseGate(l, robot, user);   // 담당자 take · 담당 아닌 운영자 request · 총괄 lease_actions(lead 07:28)
@@ -76,20 +76,26 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   // 이 화면이 보낸 실행만 «내 실행»(멈춤 · 결과 보기). 로봇이 다른 임무를 돌리는 중이면 그 실행은 건드리지 않는다
   const go = () => { if (!why && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
   const own = run && mine && run.run_id === mine ? run : null;
+  const accepted = !!own && (robot?.sim === true || (q?.run_id === mine && q.op === 'start' && q.phase === 'done')
+                            || ['MOVING', 'AT_WAYPOINT', 'PERFORMING', 'WAIT_CONFIRM', 'COMPLETED'].includes(own.status));
+  const delivery = robot?.sim === false && q?.run_id === mine && sending
+    ? q.phase === 'sent' ? '로봇의 실행 응답을 기다리는 중…' : '서버에 보내는 중…'
+    : '';
   const control = (op: RunReq['op']) => { if (robot && own) rt.run(robot.id, op, { run_id: own.run_id }); };
   // 가장 새 실패가 앞(03 U8 · Codex 98d1936b · 51141c0c · 8318bde6): 배정 실패 · 조종권 실패(회수 정지 확인 실패 등 · 새 조종권을 받으면 지워짐) · 실행 거절 중
   // 담을 때 매긴 차례(rt failStamp)가 가장 늦은 것. 화면을 닫았다 열어도 차례는 그대로
   const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
     runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
-  return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
+  return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, accepted, delivery,
+    assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;
 
 /** 시안 u15_2: 일정 칸 위에 뜨는 «○○ 실제 로봇으로 시작» 창 */
 export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void }) {
   const g = useRunGate(robot, scen, user, cancel);
-  const started = !!g.own;
+  const started = g.accepted;
   return <>
     <div className="dim" onClick={close} />
     <div className="md" role="dialog" aria-label="실제 로봇 시작 전 점검" style={{ left: '560px', top: '120px', width: '800px', padding: '28px 32px 26px' }} data-preflight-box>
@@ -106,7 +112,8 @@ export function Preflight({ robot, scen, sub, user, cancel, close }: { robot: Ro
         {g.act && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-preflight-act><Ic d={IC.warn} />{g.act.label}</button>}
         <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} disabled={!g.can || !!started} onClick={g.go} data-preflight-go>{started ? '시작함' : g.sending ? '보내는 중…' : '실행'}</button></div>
       <div style={{ fontSize: '12.5px', fontWeight: '600', color: g.say ? '#ff4d4f' : 'var(--mu2)', marginTop: '10px', textAlign: 'right' }} role={g.say ? 'alert' : 'status'} data-preflight-why>
-        {g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : g.why)}</div>
+        {g.say || (started ? (robot.sim ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.`
+          : '임무를 시작했습니다. 이 창을 닫으면 조종권이 반납됩니다.') : g.delivery || g.why)}</div>
     </div>
   </>;
 }

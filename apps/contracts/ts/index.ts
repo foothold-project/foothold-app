@@ -687,6 +687,7 @@ export interface ExecutableAgentScenario {
   charge_target?: ScenarioPoint;
   run_contract: "scenario/2";
   execution_capability_revision: number;
+  real_authorization?: RealRunAuthorization;
 }
 
 export interface ExecutableAgentScenarioWaypoint {
@@ -3842,6 +3843,15 @@ export interface PushUnsubscribe {
   endpoint: string;
 }
 
+export interface RealRunAuthorization {
+  run_id: string;
+  assignment_id: string;
+  user_id: string;
+  screen_id: string;
+  lease_id: string;
+  battery_min_pct: number;
+}
+
 export interface RecordMarkRequest {
   severity?: "INFO" | "WARN" | "ERROR";
   note?: string | null;
@@ -4056,7 +4066,7 @@ export interface RunMapProof {
   floor_id: string;
   map_version_id: string;
   image_sha256: string;
-  source_pgm_sha256: string;
+  source_pgm_sha256: string | null;
   origin: [number, number, number];
   resolution: number;
   width: number;
@@ -4075,6 +4085,27 @@ export interface RunPhotoReference {
 
 export interface RunPlan {
   segments: RunSegment[];
+}
+
+export interface RunPrecheckItem {
+  key: "BATTERY" | "LOCALIZATION" | "MAP_VERSION" | "DEVICES";
+  name: string;
+  ok: boolean;
+  /** 잰 값. 배터리 % · 위치 확신도 0~1 · 시나리오 지도 판 id 목록 · 정상 연결된 장치 종류 목록. 없으면 null. */
+  measured: number | string[] | null;
+  /** 기준. 배터리 최소 % · 위치 확신도 최소 · 지금 승인 지도 판 id 목록 · 필요한 장치 종류 목록. */
+  threshold: number | string[];
+  message: string;
+}
+
+export interface RunPrecheckRequest {
+  assignment_id: string;
+}
+
+export interface RunPrecheckResult {
+  ok: boolean;
+  simulation: boolean;
+  items: RunPrecheckItem[];
 }
 
 export interface RunRecorded {
@@ -4505,6 +4536,7 @@ export interface ScreenState {
   gait?: GaitState | null;
   gait_result?: GaitResult | null;
   run?: RunSnapshot | null;
+  real_run_ready?: boolean | null;
   run_result?: RunCommandResult | null;
   action_result?: ActionResult | null;
   control?: "FACTORY" | "LOWLEVEL" | null;
@@ -5147,3 +5179,4 @@ export type PairingPollResult = PairingWaiting | PairingPaired;
 export type PairingOfferState = "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
 export type ClipStatus = "PENDING" | "READY" | "FAILED" | "NOT_BUILT";
 export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUILT";
+export type RunPrecheckKey = "BATTERY" | "LOCALIZATION" | "MAP_VERSION" | "DEVICES";

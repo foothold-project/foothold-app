@@ -1,0 +1,72 @@
+{
+  "$id": "fh-app/1/RunPrecheckItem",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "key": {
+      "enum": [
+        "BATTERY",
+        "LOCALIZATION",
+        "MAP_VERSION",
+        "DEVICES"
+      ],
+      "title": "Key",
+      "type": "string"
+    },
+    "measured": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "잰 값. 배터리 % · 위치 확신도 0~1 · 시나리오 지도 판 id 목록 · 정상 연결된 장치 종류 목록. 없으면 null.",
+      "title": "Measured"
+    },
+    "message": {
+      "title": "Message",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "ok": {
+      "title": "Ok",
+      "type": "boolean"
+    },
+    "threshold": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "기준. 배터리 최소 % · 위치 확신도 최소 · 지금 승인 지도 판 id 목록 · 필요한 장치 종류 목록.",
+      "title": "Threshold"
+    }
+  },
+  "required": [
+    "key",
+    "name",
+    "ok",
+    "measured",
+    "threshold",
+    "message"
+  ],
+  "title": "RunPrecheckItem",
+  "type": "object"
+}
