@@ -663,8 +663,9 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           <button type="button" className="btn" onClick={() => incidents.close(event.id)}>닫기</button>
         </span>),
   ].filter((x): x is JSX.Element => !!x && typeof x === 'object');
+  // 이미 정지 잠금인 로봇은 화면 벗어남 세움을 종에 다시 남기지 않음(W185 흐름 · 주관 19:52)
   // 긴 까닭은 종에만(W128 · mai 02:43): 화면 벗어나 세움 · 서버 거부. 섬 줄은 짧은 까닭까지. 같은 일은 한 번(열쇠 · 로봇 탭 섬이 먼저 남겼으면 건너뜀)
-  useEffect(() => { for (const { robot, run, n } of rt.left()) if (!inIsle(robot)) bellNote(robot, HIDDEN_STOP(leftName(robot), run), run ? HIDDEN_RUN_WHY : HIDDEN_WHY, `left-${robot}-${n}`); });
+  useEffect(() => { for (const { robot, run, n } of rt.left()) if (!inIsle(robot) && rt.get(robot).state?.latched !== true) bellNote(robot, HIDDEN_STOP(leftName(robot), run), run ? HIDDEN_RUN_WHY : HIDDEN_WHY, `left-${robot}-${n}`); });
   const wasDenied = useRef(false);
   useEffect(() => { const d = net.at === 'denied'; if (d && !wasDenied.current) bellNote('', serverDenied(net.short), net.why ?? '', `denied-${++deniedSeq}`); wasDenied.current = d; }, [net.at]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림 한 자리(W126 · mai 01:48 R35): 로봇 탭(섬이 열림) = 로봇 화면 섬에 줄로(useIslandFeed) · 다른 탭 = 머리줄 아래 가운데 작은 섬(Toasts) · 폰 = 예전 띠
