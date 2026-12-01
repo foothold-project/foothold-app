@@ -723,3 +723,15 @@ def test_hub_path_observer_keeps_voice_settings():
                                                            'quiet_hours': '23:00-07:00'}
     finally:
         close(h)
+
+def test_go2_readonly_observer_accepts_voice_settings(h):
+    from types import SimpleNamespace
+    from foothold_agent.go2_direct.reporting import ReadOnlyObserver
+
+    observer = ReadOnlyObserver(h.hub, SimpleNamespace(telemetry=dict))
+    observer.connect()
+    generation = h.hub.session.core.stop_gen
+    effects = observer.receive({'t': 'voice.settings', 'periodic_enabled': False,
+                                'periodic_min': 15, 'quiet_hours': None})
+    assert not effects.motion and h.hub.session.core.stop_gen == generation
+    assert actor(h).voice_settings() == {'periodic_enabled': False, 'periodic_min': 15, 'quiet_hours': None}
