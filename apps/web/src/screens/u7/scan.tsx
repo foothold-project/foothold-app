@@ -166,7 +166,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const linkAt = rt.link().at, serverDown = linkAt === 'lost' || linkAt === 'denied';
   // free = 답을 기다리는 중에도 누름(취소 · W134: 저장 답이 늦어도 취소는 보냄)
   const rbtn = (k: string, d: string, text: string, on: () => void, opt: { pri?: boolean; off?: boolean; free?: boolean } = {}) => { const no = opt.off || (busy && !opt.free) || serverDown; return <div key={k} className="g dk btn" role="button" tabIndex={0} aria-disabled={no || undefined} data-scan-act={k}
-    style={opt.pri && !no ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined} onClick={() => { if (!no) on(); }}>{m.doing && m.doing === ACT_OF[k] ? <span className="u7-spin" aria-hidden="true" data-spin /> : <Ic d={d} s={18} />}{text}</div>; };
+    style={opt.pri && !no ? { background: 'linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40))', borderColor: 'rgba(0,195,137,.5)' } : undefined}
+    onClick={() => { if (!no) on(); }}
+    onKeyDown={(e) => { if (e.key === 'Enter' && !no) on(); }}>{m.doing && m.doing === ACT_OF[k] ? <span className="u7-spin" aria-hidden="true" data-spin /> : <Ic d={d} s={18} />}{text}</div>; };
   // 옛 창의 안내 글은 그대로 옆 칸 아래 한 줄씩(시안 그 자리는 도움말 한 줄)
   // 상태는 한 자리(W170 · GATE bef5d815 4 항): 정본 = 왼쪽 단계(지금 단계 · 부제), 지도 칸 칩 = 이름만, 이 안내 = 할 일만 → 시작하는 중 · 저장하는 중은 여기 쓰지 않음
   const notes: [string, string, boolean][] = ([
@@ -292,14 +294,15 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {gait && chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic')}
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
-    <div className="view nr" style={{ right: '584px' }} data-scan-view>
-      {p && nost ? <SlamView pic={pic} empty="" /> : p ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty={pickShown || nextFor ? '' : '아직 받은 지도가 없습니다.'} />}
+    <div className="view nr u7-live-map" data-scan-view>
+      {p && !nost ? <MapBox robot={m.rid} p={p} link={m.link} given={pic} fill cells3d={false} quiet /> : <SlamView pic={pic} empty="" />}
       {!nost && !(tlText === LINK_CHIP && linkIsle) && <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}>
         <i className={`dot ${dotTone}`} data-scan-dot={dotTone} />{tlText}</div>}
-      {lost ? <div className="tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '52px', padding: '0 20px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', background: 'linear-gradient(180deg,rgba(242,183,5,.30),rgba(242,183,5,.18))', border: '1px solid rgba(242,183,5,.7)', color: '#fff', boxShadow: '0 10px 26px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25)', backdropFilter: 'blur(20px)' }} data-lost>
-          <span style={{ color: '#f2b705', display: 'flex' }}><Ic d={I.warn} s={20} /></span>위치를 놓쳤습니다<span style={{ fontWeight: '600', fontSize: '13.5px', color: '#ffffff' }}>{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
-        : st === 'RUNNING' && !m.asked && <div className="g dk tl" style={{ left: '50%', top: '20px', transform: 'translateX(-50%)', height: '48px', padding: '0 18px', borderRadius: '14px', display: 'flex', alignItems: 'center', gap: '10px', fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }}>
-          <span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
+      {lost ? <div className="g dk tl u7-scan-guide" data-lost>
+          <span className="u7-scan-guide-icon"><Ic d={I.warn} s={20} /></span>
+          <b>위치를 놓쳤습니다</b><span className="mu2">{(code && LIO_WHY[code]) || '마지막으로 위치를 알던 곳으로 천천히 돌아가세요'}</span></div>
+        : st === 'RUNNING' && !m.asked && <div className="g dk tl u7-scan-guide" data-scan-return>
+          <span className="u7-scan-guide-icon"><Ic d={I.flag} s={18} /></span>출발점으로 돌아와 끝내면 더 정확합니다</div>}
       {pickShown && <div className="g dk u7-scanpick" role="group" aria-label="로봇 고르기" data-scan-pick>
         <span className="ttl" style={{ fontSize: '18px' }}>로봇 고르기</span>
         {pool.map((r) => { const [own, link] = scanRobotTags(a.user, r), gone = scanOff(r);   // 연결 안 됨 = 회색 줄 · 줄에 따로 글 없음(까닭은 누르면 섬)
@@ -317,8 +320,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 </div>
       </div>}
     </div>
-    <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }}>
-      <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>
+    <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
+      {pic.n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
       <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
     <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}

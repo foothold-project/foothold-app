@@ -365,3 +365,17 @@
 .proto.light .u7 .dot.off{background:#DCE0DE;box-shadow:none}
 .proto.light .u7 .u7-track{background:rgba(31,36,33,.10)}
 .proto.light .u7 .step:not(.done):not(.now) i{border-color:rgba(31,36,33,.28)}
+
+/* u7_6: 실시간 지도, 오른쪽 3D·영상, 조작 줄. 복귀 안내는 지도 오른쪽 위. */
+.u7 .view.nr.u7-live-map{right:584px}
+.u7 .u7-live-map [data-slam-pane]>[role="group"]{top:auto!important;right:20px!important;bottom:44px}
+.u7 .u7-live-map [data-mapbox-rows]{max-width:calc(100% - 220px)!important}
+.u7 .u7-scan-guide{
+  right:20px;top:20px;max-width:calc(100% - 300px);min-height:48px;padding:8px 18px;border-radius:14px;
+  display:flex;align-items:center;gap:10px;font-size:14px;font-weight:700;
+}
+.u7 .u7-scan-guide b{flex:none}
+.u7 .u7-scan-guide .mu2{font-size:13.5px;font-weight:600}
+.u7 .u7-scan-guide-icon{display:flex;color:var(--pr3);flex:none}
+.u7 .u7-scan-guide[data-lost]{border-color:var(--warn)}
+.u7 .u7-scan-guide[data-lost] .u7-scan-guide-icon{color:var(--warn)}
