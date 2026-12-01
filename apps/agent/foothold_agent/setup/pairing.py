@@ -65,7 +65,9 @@ HEX_PSK = re.compile(r'[0-9A-Fa-f]{64}')
 
 
 def _ssid(value):
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 32 or any(ord(c) < 32 for c in value):
+    # A leading '-' could be read by nmcli as an option.
+    if (not isinstance(value, str) or not 1 <= len(value.encode()) <= 32 or any(ord(c) < 32 for c in value)
+            or value.startswith('-')):
         raise ValueError('invalid Wi-Fi name')
     return value
 
@@ -131,12 +133,24 @@ class WifiSwitchFailed(RuntimeError):
 
 
 CONNECT_TIMEOUT_S = 12   # nmcli --wait 10 plus margin
+ONLINE_TIMEOUT_S = 5     # `online(timeout=...)` must give up by then
 ROLLBACK_TIMEOUT_S = 10  # back on the hotspot well inside 30 s of the failure
+UUID_LIST = ['nmcli', '-t', '-f', 'UUID', 'connection', 'show']
+
+
+def _uuids(runner):
+    try:
+        rc, out = runner(UUID_LIST, timeout=3)
+    except Exception:
+        return None
+    return {line.strip() for line in out.splitlines() if line.strip()} if rc == 0 else None
 
 
 def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
-    """Move to the field Wi-Fi with nmcli; on any failure delete the new profile and bring the
-    previous Wi-Fi (the Go2 hotspot) back up. `runner(argv, *, input, timeout) -> (rc, stdout)`.
+    """Move to the field Wi-Fi with nmcli; on any failure delete only the profile this call made
+    (by UUID, so a saved profile with the same name stays) and bring the previous Wi-Fi (the Go2
+    hotspot) back up. `runner(argv, *, input, timeout) -> (rc, stdout)`; `online(*, timeout) -> bool`.
+    After the failure: UUID list 3 + delete 3 + up 10 = 16 s at most, inside 30 s.
     The password goes on stdin (`--ask`), never in argv, so it is not visible in the process list."""
     _ssid(ssid), _psk(psk)
     rc, out = runner(['nmcli', '-t', '-f', 'NAME,TYPE', 'connection', 'show', '--active'], timeout=5)
@@ -144,6 +158,7 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
                      if rc == 0 and line.endswith(':802-11-wireless')), None)
     if previous is None:
         raise WifiSwitchFailed('no active Wi-Fi to return to; not switching', 'NETWORK_NOT_FOUND')
+    before = _uuids(runner)
     started = clock()
     try:
         rc, _ = runner(['nmcli', '--wait', '10', '--ask', 'device', 'wifi', 'connect', ssid],
@@ -154,14 +169,19 @@ def join_wifi(ssid, psk, *, runner, online, clock=time.monotonic):
         rc = 3
     reason = None if rc == 0 else NMCLI_REASON.get(rc, 'TIMEOUT')
     if reason is None:
+        asked = clock()
         try:
-            reason = None if online() else 'SERVER_UNREACHABLE'
+            reason = None if online(timeout=ONLINE_TIMEOUT_S) else 'SERVER_UNREACHABLE'
         except Exception:
+            reason = 'SERVER_UNREACHABLE'
+        if clock() - asked > ONLINE_TIMEOUT_S + 1:
             reason = 'SERVER_UNREACHABLE'
     if reason is None:
         return
-    for argv in (['nmcli', 'connection', 'delete', 'id', ssid],
-                 ['nmcli', '--wait', '8', 'connection', 'up', 'id', previous]):
+    after = _uuids(runner)
+    made = sorted(after - before) if before is not None and after is not None else []
+    for argv in [['nmcli', 'connection', 'delete', 'uuid', u] for u in made] + [
+            ['nmcli', '--wait', '8', 'connection', 'up', 'id', previous]]:
         try:
             runner(argv, timeout=ROLLBACK_TIMEOUT_S if 'up' in argv else 3)
         except Exception:
