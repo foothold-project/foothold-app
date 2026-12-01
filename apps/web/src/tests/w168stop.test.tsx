@@ -202,6 +202,7 @@ describe('W168 (2) 폰 끊김 중 정지 결과 = 끊김 띠 한 곳', () => {
     await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
     act(() => FakeWS.last.open()); await flush(); await flush();
     expect($('[data-link-band]')).toBeNull();
-    expect(document.body.textContent).toContain('접수를 확인하지 못했습니다');
+    // W173(run17): 폰 복귀 뒤 정지 결과는 끊김 띠와 같은 결의 한 줄 한 뜻(STOP_UNSURE_UP 「정지 접수 확인 못 함 · 현장에서 직접 멈추세요」) · 옛 긴 문장 「…접수를 확인하지 못했습니다」 대신
+    expect(document.body.textContent).toContain('정지 접수 확인 못 함 · 현장에서 직접 멈추세요');
   });
 });

@@ -38,7 +38,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, STOP_TRIED_DOWN, serverDenied } from './proto/u11';
+import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, STOP_TRIED_DOWN, STOP_UNSURE_UP, serverDenied } from './proto/u11';
 import { Toasts, bellNote, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
@@ -104,7 +104,8 @@ function groupStops(rs: Robot[], live: (id: string) => Live, off: string[], now:
   return [
     sending.length && line('sending', `■ ${names(sending)} 정지 요청을 보내는 중입니다.`),
     failed.length && (lang === 'en' ? line('failed', `▲ Could not send stop to ${names(failed)}. Stop it on site directly.${why(failed)}`, true, true) : line('failed', `▲ ${names(failed)} 정지 요청을 보내지 못했습니다. 현장에서 직접 멈추세요.${why(failed)}`, false, true)),
-    unsure.length && (lang === 'en' ? line('unsure', `▲ Stop sent to ${names(unsure)} but the server did not confirm it. Stop it on site directly.${why(unsure)}`, true, true) : line('unsure', `▲ ${names(unsure)} 정지 요청을 보냈지만 서버 접수를 확인하지 못했습니다. 현장에서 직접 멈추세요.${why(unsure)}`, false, true)),
+    // 접수 확인 못 함 = 한 줄 한 뜻(W173): 서버 일반 오류 글(「요청을 처리하지 못했습니다…」)은 같은 뜻이라 덧붙이지 않음 · 현장 정지 안내는 남김
+    unsure.length && (lang === 'en' ? line('unsure', `▲ Stop sent to ${names(unsure)} but the server did not confirm it. Stop it on site directly.`, true, true) : line('unsure', `▲ ${names(unsure)} ${STOP_UNSURE_UP}`, false, true)),
     lostOnes.length && <span key="stop-g-lost" data-stop-band data-persist data-stop-group="lost" data-stop-lost={lostOnes.map((r) => r.id).join(' ')}>▲ {lostSent({ ...lostOnes[0], name: names(lostOnes) })}</span>,
     unknown.length && <span key="stop-g-unknown" data-stop-band data-persist data-stop-group="unknown" data-stop-unsure={unknown.map((r) => r.id).join(' ')}>▲ {names(unknown)} 서버 접수 · 로봇 상태 모름 · 정지가 닿지 않을 수 있음 · 현장에서 확인하세요.</span>,
     fbOk.length && line('fallback', `■ ${names(fbOk)} 정지 요청됨(대체 경로) · 다시 연결됨 · 로봇의 정지 확인을 기다리는 중. 현장을 확인하세요.`),
@@ -609,6 +610,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const stopEls = ([
       ...(grouped ? groupStops(stopX, (id) => rt.get(id), offAt, (r) => pool.find((x) => x.id === r.id) ?? r, lang) : []),
       ...(grouped ? [] : stopX).map((r) => { const s = rt.get(r.id).stop, now = pool.find((x) => x.id === r.id) ?? r;
+        // 폰 정지 접수 확인 못 함(끊긴 동안 누른 정지 · 복귀 뒤 포함): 끊김 띠와 같은 결의 한 줄 한 뜻 · 서버 일반 오류 글 없음 · 현장 정지 안내(W173 · run17)
+        if (phone && s?.phase === 'unsure') return <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-group="unsure"><span>▲ <span translate="no">{r.name}</span> {STOP_UNSURE_UP}</span></span>;
         if (relatch.includes(r.id) && now.online) return <span key={`stop-${r.id}`} data-stop-band data-stop-relatched={r.id}>■ <span translate="no">{r.name}</span> 다시 연결 · 잠긴 채 시작</span>;
         return ctlOff.includes(r.id) && s?.phase === 'sent' ? lost(now) || now.online ? <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-lost={r.id}>▲ {lostSent(r)}</span>
           : <span key={`stop-${r.id}`} data-stop-band data-persist data-stop-unsure={r.id}>▲ {unsureStop(r)}.</span>
@@ -698,7 +701,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     return <DemoIncidents.Provider value={incidents.items}><div className="fit" data-fit style={{ position: 'fixed', inset: 0, overflow: 'hidden', background: light ? '#F6F7F6' : '#000000' }}>
       <div className={`proto${light ? ' light' : ''}`} data-layout="pc" data-scale={stage.s.toFixed(4)} data-stage-h={stage.h} style={{ position: 'absolute', left: 0, top: 0, width: STAGE_W, height: stage.h, ['--stage-h' as string]: `${stage.h}px`, ['--stage-s' as string]: stage.s.toFixed(4), transform: `translate(${stage.x}px,${stage.y}px) scale(${stage.s})`, transformOrigin: '0 0' }}>
       <PcBar light={light} tabs={barTabs} cur={navTab} go={goTab} role={user.role} name={user.name} roleName={ROLE_NAME[user.role]} online={pool.filter((r) => r.online).length} net={net.at}
-        bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} /></Guard>}
+        bell={<Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} />} pop={`fh${light ? ' light' : ''}`} down={net.at === 'lost' || net.at === 'denied'} /></Guard>}   /* 시안 머리줄 종도 끊긴 동안 모두 읽음 · 낱 알림 비활성 · 칸 안 오류 없음(섬 한 곳 · W173) */
         stop={<>{/* 모두 재개는 STOP 왼쪽 · 틈을 두고(STOP 은 늘 오른쪽 끝 그 자리 · Codex 2bf41b7d P1) */}
           {/* 재개 뒤 쥔 로봇 「돌려주기」: 알림(사라짐)과 따로 늘 · 그때 받은 lease 일 때만(Codex 88f4c870 P2) · 탭을 떠나면 hidden 으로 돌려줌 = 멈춤(app-lx 18:13) */}
           {(!!resGo || !!heldNow.length) && <span className="mu2" style={{ fontSize: 12, marginRight: 8 }} data-resume-tab-note>{TAB_NOTE}</span>}
