@@ -36,7 +36,6 @@
 .u4 .addf-link{border:0;background:none;padding:0;font:inherit;font-size:13px;font-weight:800;color:var(--af-ok);cursor:pointer}
 .u4 .addf-qr{align-items:center;justify-content:center}
 .u4 .addf-qr-code{display:block;width:236px;height:236px;padding:10px;box-sizing:border-box;border-radius:14px;background:#fff;box-shadow:inset 0 0 0 1px rgba(0,0,0,.06)}
-.u4 .addf-qr-none{display:flex;align-items:center;justify-content:center;font-size:13px;color:rgba(31,36,33,.55)}
 .u4 .addf-small{margin:0;min-height:18px;font-size:12px;font-weight:700;color:var(--af-mu)}
 .u4 .addf-state{display:flex;align-items:center;gap:10px;margin-top:auto;min-height:44px;padding:8px 12px;box-sizing:border-box;border-radius:12px;background:var(--af-state);font-size:13px;font-weight:700;color:var(--af-ok)}
 .u4 .addf-state:empty{visibility:hidden}
@@ -107,8 +106,6 @@
 .u4 .addf-r .addf-qr{background:#f4f5f2;gap:10px}
 .u4 .addf-r .addf-qr-code{width:300px;height:300px;padding:0;border-radius:0;box-shadow:none;image-rendering:pixelated}
 .u4 .addf-r .addf-qr .addf-small{color:#5d6573;font-size:12.5px;font-weight:600;text-align:center}
-.u4 .addf-ghost{height:40px;padding:0 18px;border-radius:12px;border:1px solid rgba(0,0,0,.14);background:#fff;color:#1f2421;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
-.u4 .addf-ghost:disabled{opacity:.5;cursor:default}
 .u4 .addf-r .addf-stp{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:750}
 .u4 .addf-pri{display:flex;align-items:center;justify-content:center;gap:8px;height:54px;margin-top:12px;border:0;border-radius:14px;background:var(--pr);color:#fff;font:inherit;font-size:15px;font-weight:800;cursor:pointer}
 .u4 .addf-pri .ic{width:18px;height:18px}
@@ -122,6 +119,28 @@
 .u4 .addf-r .addf-code-box:nth-child(4){margin-left:12px}
 .u4 .addf-r .addf-code-box:focus{border-color:#12b886;box-shadow:0 0 0 3px rgba(18,184,134,.18)}
 .u4 .addf-r .addf-state{margin-top:auto}
+.u4 [data-u2="u2_connect"] .addf-connect-side{overflow:auto}
+.u4 .addf-qr-stage{position:relative;max-width:100%}
+.u4 .addf-qr-stage .addf-qr-code{max-width:100%;height:auto;aspect-ratio:1}
+.u4 .addf-qr-stage .addf-qr-code[aria-hidden]{opacity:.2;filter:blur(4px)}
+.u4 .addf-qr-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;color:#1f2421;text-align:center}
+.u4 .addf-qr-overlay strong{font-size:22px;font-weight:800}
+.u4 .addf-qr-overlay .addf-pri{height:52px;margin:0;padding:0 24px}
+.u4 .addf-scan{display:flex;align-items:center;justify-content:center;height:112px;flex:none;margin-top:12px;padding:0 14px;box-sizing:border-box;border:1px solid var(--af-pn-line);border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.12),rgba(255,255,255,.04))}
+.u4.light .addf-scan{background:linear-gradient(180deg,rgba(31,36,33,.015),rgba(31,36,33,.055))}
+.u4 .addf-scan-phone{width:84px;flex:0 1 84px;min-width:52px}
+.u4 .addf-scan-beam{position:relative;flex:0 1 94px;min-width:54px;margin-left:8px;border-top:2px dashed #12b886}
+.u4 .addf-scan-beam span{position:absolute;bottom:9px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:800;color:var(--af-ok)}
+.u4.light .addf-scan-beam span{color:#087557}
+.u4 .addf-scan-bot{position:relative;flex:0 0 108px;align-self:center;transform:translateY(20%);line-height:0}
+.u4 .addf-scan-bot img{width:100%;height:auto}
+.u4 .addf-scan-camera{position:absolute;left:5%;top:29%;width:14px;height:14px;box-sizing:border-box;transform:translate(-50%,-50%);border:2px solid #00c389;border-radius:50%;box-shadow:0 0 0 5px rgba(0,195,137,.25)}
+.u4 .addf-connect-side .addf-pri{flex:none}
+.u4 .addf-connect-side .addf-secondary:not(:disabled){border:1px solid var(--af-chip-line);background:var(--af-btns);color:var(--af-ink)}
+.u4 .addf-connect-side .addf-secondary:not(:disabled):hover{background:var(--af-inp)}
+.u4 .addf-connect-side [aria-disabled="true"]{cursor:default}
+.u4 .addf-connect-state{display:grid;gap:6px;margin-top:auto;padding-top:12px;flex:none}
+.u4.light .addf-connect-state .addf-state:not([data-bad]){color:#087557}
 .u4 .addf-found{display:flex;gap:16px;align-items:center}
 .u4 .addf-art{width:120px;height:110px;border-radius:18px;background:#0c0f13;overflow:hidden;display:flex;align-items:center;justify-content:center;flex:none}
 .u4 .addf-art img{width:104px}
