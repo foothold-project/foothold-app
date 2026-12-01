@@ -1,4 +1,4 @@
-"""Explicit, opt-in import of reviewed static worlds; never launches a simulator."""
+"""Import reviewed static worlds without launching a simulator."""
 import argparse
 import json
 import math
@@ -363,35 +363,52 @@ def load_connected_worlds(root, catalog):
     return result
 
 
-def sync_worlds(db, org_id, actor_id, folder, files_root):
+def sync_worlds(db, org_id, actor_id, folder, files_root, *, missing_only=False):
+    """Import reviewed worlds. Startup fills gaps while explicit imports reconcile changes."""
     prepared = load_worlds(folder)  # All files/waypoints checked before DB writes.
-    # Imports can be partial or a separate connected-v2 catalogue. They
-    # supplement packaged world identity rather than retire its other worlds.
-    world_ids = supported_world_ids() | supported_world_ids(prepared)
+    world_ids = supported_world_ids(prepared)
+    if not missing_only:
+        # Partial and connected-v2 imports supplement packaged world identity.
+        world_ids |= supported_world_ids()
     db.scalar(select(Organization).where(Organization.id == org_id).with_for_update())
     actor = db.scalar(select(User).where(User.id == actor_id, User.org_id == org_id,
         User.role == 'ORG_ADMIN', User.locked.is_(False), User.archived_at.is_(None)))
     if actor is None:
         raise ValueError('Active organization administrator required for import attribution')
     site_id = identifier(org_id, 'sim-site')
-    if db.get(Site, site_id) is None:
-        db.add(Site(id=site_id, org_id=org_id, name='시뮬 월드', purpose='SIM'))
-        db.flush()
+    site = db.get(Site, site_id)
     changed = []
     for entry, metadata, png, width, height, presets in prepared:
         world_id, floor_key = entry['world_id'], entry['floor_id']
         building_id = identifier(org_id, 'world/' + world_id)
-        building = db.get(Building, building_id)
+        if missing_only:
+            building = db.scalar(select(Building).where(
+                Building.org_id == org_id, Building.sim_world_id == world_id))
+            if building is not None and building.archived_at is not None:
+                continue
+        else:
+            building = db.get(Building, building_id)
         if building is None:
+            if site is None:
+                site = Site(id=site_id, org_id=org_id, name='시뮬 월드', purpose='SIM')
+                db.add(site)
+                db.flush()
+            if missing_only and site.archived_at is not None:
+                continue
             building = Building(id=building_id, org_id=org_id, site_id=site_id,
                 name=entry['name'], sim_world_id=world_id)
             db.add(building)
             db.flush()
         floor_id = identifier(org_id, f'world/{world_id}/{floor_key}')
+        if missing_only and db.scalar(select(Floor.id).where(
+                Floor.building_id == building.id, Floor.sim_floor_id == floor_key)) is not None:
+            continue
         floor = db.scalar(select(Floor).where(Floor.id == floor_id).with_for_update())
+        if missing_only and floor is not None:
+            continue
         if floor is None:
-            floor = Floor(id=floor_id, org_id=org_id, building_id=building_id, name=entry.get('floor_name', floor_key),
-                level=entry.get('level', len(list(db.scalars(select(Floor.id).where(Floor.building_id == building_id)))) + 1),
+            floor = Floor(id=floor_id, org_id=org_id, building_id=building.id, name=entry.get('floor_name', floor_key),
+                level=entry.get('level', len(list(db.scalars(select(Floor.id).where(Floor.building_id == building.id)))) + 1),
                 provenance='SIMULATION', sim_floor_id=floor_key, floor_z=entry['floor_z'])
             db.add(floor)
             db.flush()
@@ -439,7 +456,8 @@ def sync_worlds(db, org_id, actor_id, folder, files_root):
         # Existing historical images must not silently roll back a newer approval.
         if floor.approved_version_id == version.id:
             sync_presets(db, actor, world_id, floor, version, presets)
-    archive_removed_worlds(db, world_ids, org_id=org_id)
+    if not missing_only:
+        archive_removed_worlds(db, world_ids, org_id=org_id)
     db.flush()
     return changed
 
