@@ -152,7 +152,7 @@ describe('W146 (3) 서버 끊김 = 동작 단추 회색 · 보낸 것 0 · 취�
 // W145 · GATE 34194de4 (scan-save-technical): 저장 확인 실패 까닭의 개발자 말(services_not_owned · 0 bytes) = 폰 스캔 본문에도 없음 · 할 일로
 describe('W145 폰 저장 까닭 = 사람 말', () => {
   const LONG = 'GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 (services_not_owned, 0 bytes)';
-  const PLAIN = '지도 일부만 저장됨 · 현장에서 로봇 지도 기능 확인';   // W147: GLIM 은 개발자 말 · 한 줄
+  const PLAIN = '지도 일부만 저장됨 · 현장에서 로봇이 지도를 만들 수 있는지 확인';   // W147: GLIM 은 개발자 말 · 한 줄
   for (const status of ['UNKNOWN', 'FAILED'] as const) it(`${status} + 원본 녹화 꼬리 → 「${PLAIN}」`, async () => {
     slam = () => prog(status, { phase: 'SAVE_REQUESTED', reason: LONG, times: { start_ack_at: '2026-12-01T06:00:00Z', save_requested_at: '2026-12-01T06:01:00Z' } } as unknown as Partial<MappingProgress>);
     await draw(<PhoneScan user={LEE} robot={K01()} places={PLACES} />);

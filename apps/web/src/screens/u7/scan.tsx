@@ -174,7 +174,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     [!!gait && gait !== 'classic' && (!st || st === 'STARTING' || st === 'RUNNING'), 'notclassic', NOT_CLASSIC(mode), false],
     [!place, 'nofloor', '머리줄에서 지도 만들 층을 고르세요.', false],
     [m.prog === undefined && !m.poll, 'checking', '진행 상황을 확인하는 중…', false],
-    [st === 'STARTING', 'starting', '시작하는 중… 로봇이 곧 지도를 만들기 시작합니다.', false],
+    [st === 'STARTING', 'starting', '로봇이 곧 지도를 만들기 시작합니다.', false],
     [m.slow, 'slow', SLOW_TEXT, true],
     [!!p?.paused, 'paused', PAUSED_TEXT, false],
     [st === 'RUNNING' && !lost && !p?.paused && !m.asked, 'running', `만드는 중 · ${m.how} 로봇을 천천히 움직이세요.`, false],
