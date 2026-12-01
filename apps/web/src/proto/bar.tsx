@@ -20,6 +20,10 @@ export const linkText = (role: Role, n: number) => (!n ? '연결된 로봇 없�
 /** 시안 나 칸: 총괄 = «나 총괄», 운영자 = 이름 끝 글자 + 이름 («A 운영자 A», u5_6) */
 export const whoFace = (role: Role, name: string): [string, string] => (role === 'ORG_ADMIN' ? ['나', '총괄'] : [name.trim().slice(-1) || '나', name]);
 
+function MenuWordmark({ light }: { light: boolean }) {
+  return <span className="logo"><BrandLogo kind="wordmark" h={14} lit tone={light ? 'light' : 'dark'} /></span>;
+}
+
 export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net, bell, stop, menu, approvals, driving = [], chip }: {
   light: boolean; tabs: BarTab[]; cur: string; go: (id: string) => void; role: Role; name: string; roleName: string; online: number; net: string;
   /** 알림 종 자리(시안 종 · 빨간 수) */ bell: ReactNode; /** 시안 «모두 정지» 자리 · 없으면 비움 */ stop: ReactNode; /** 나 칸을 누르면 여는 차림(로그아웃 · 화면 밝기) */ menu: ReactNode;
@@ -35,7 +39,7 @@ export function PcBar({ light, tabs, cur, go, role, name, roleName, online, net,
     return () => removeEventListener('pointerdown', out);
   }, [open]);
   const key = (f: () => void) => (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter') { e.preventDefault(); f(); } };
-  return <div className="bar"><span className="logo"><BrandLogo kind="primary" h={16} lit tone={light ? 'light' : 'dark'} /></span><div className="tabs" role="navigation" aria-label="주 메뉴">
+  return <div className="bar"><MenuWordmark light={light} /><div className="tabs" role="navigation" aria-label="주 메뉴">
     {tabs.map((t) => <span key={t.id} className={t.id === cur ? 'on' : ''} role="link" tabIndex={0} data-href={`#/${t.id}`} aria-current={t.id === cur ? 'page' : undefined}
       onClick={() => go(t.id)} onKeyDown={key(() => go(t.id))}>{t.label}</span>)}
     {approvals && <b className="ap-appr" data-approvals={approvals.n ?? ''} hidden={!approvals.n} role="link" tabIndex={approvals.n ? 0 : -1} title={approvals.why ?? `결재 대기 ${approvals.n ?? ''}`}

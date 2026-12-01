@@ -39,4 +39,5 @@ html .mono { font-family: 'Pretendard Variable', Pretendard, 'Malgun Gothic', 'S
 /* 로고 「빛 받은 면」(시안 proposal-1130 bevel · W110). 밝은 판은 어두운 글씨의 반사광을 줄인다. */
 [data-brand-lit] { filter: url(#fh-lit-d); }
 :root[data-theme="light"] [data-brand-lit]:not([data-tone="dark"]), [data-brand-lit][data-tone="light"] { filter: url(#fh-lit-l); }
-.proto .bar > .logo { display: flex; }
+/* 머리줄의 공통 24 px 여백을 그대로 써서 관제 보기 묶음과 각 탭의 바깥선에 맞춘다. */
+.proto > .bar > .logo { display: flex; }
