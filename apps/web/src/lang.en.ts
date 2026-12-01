@@ -3,8 +3,7 @@
 /** 단추 글(동작) 사전: 같은 한국어가 상태 낱말이기도 한 것(「일시정지」 = 상태 Paused · 단추 Pause · GATE 5d890ced 7). 화면이 translate="no" 로 이 값을 직접 씀 */
 export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN: Record<string, string> = {
-  '지도 보기 방식': 'Map view', '처음 시점': 'Reset view', '카메라 이동': 'Move camera',
-  '3D 지도를 열 수 없어 2D 지도를 표시합니다.': 'Could not open the 3D map. Showing the 2D map.',
+  '카메라 이동': 'Move camera',
   '실시간 3D': 'Live 3D',
   '폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.': 'The QR opens in the phone app. You can also show this screen.',
   // W101 로봇 추가 > 실기 (PC 등록 QR · 폰으로 보내기 · 연결 점검 · 등록 정보) · 시뮬 환경 · 폰이 받은 QR. 남은 시간 · 「이름 (지금 담당)」 은 EN_RULES

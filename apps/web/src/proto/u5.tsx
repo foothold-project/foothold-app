@@ -230,7 +230,9 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : NONE_VAL, '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
-  const batTone = x.attention?.includes('BATTERY_CRITICAL') ? 'r' : x.attention?.includes('BATTERY_LOW') ? 'w' : null;
+  // W191: 머리표가 이미 배터리를 말하면(잠기지 않은 BATTERY_LOW 등) 아래 배터리 칸은 덧말 · 색 없이(같은 말 두 번 금지 · GATE-98fc30db-INDEP 1). 잠금 · 온도가 머리표를 차지하면 칸에 한 번
+  const batHead = level != null && why.includes('배터리');
+  const batTone = batHead ? null : x.attention?.includes('BATTERY_CRITICAL') ? 'r' : x.attention?.includes('BATTERY_LOW') ? 'w' : null;
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),

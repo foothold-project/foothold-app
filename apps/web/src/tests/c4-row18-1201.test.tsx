@@ -42,17 +42,11 @@ const find = (sel: string) => host.querySelector<HTMLElement>(sel);
 const click = (sel: string) => act(() => find(sel)!.click());
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; fail = false; });
 
-it('지도 보기에서 3D와 2D를 바꾸면 같은 지도 편집 칸의 조작 안내도 바뀐다', () => {
+it('지도 보기는 3D 와 조작 안내만(시안 u6_5) · 2D/3D 전환 단추 없음(W191)', () => {
   render();
   expect(find('[data-map3d]')).toBeTruthy();
-  expect(find('[data-plan-map-view="3d"]')?.getAttribute('aria-pressed')).toBe('true');
   expect(find('[data-walk-hint]')?.textContent).toContain('WASD');
-  click('[data-plan-map-view="2d"]');
-  expect(find('[data-map3d]')).toBeNull();
-  expect(find('[data-mission-map]')).toBeTruthy();
-  expect(find('[data-walk-hint]')).toBeNull();
-  click('[data-plan-map-view="3d"]');
-  expect(find('[data-map3d]')).toBeTruthy();
+  expect(find('[data-plan-map-view]')).toBeNull();
 });
 
 it('3D를 그리지 못하면 편집할 수 있는 2D 지도와 그 조작 안내가 보인다', () => {
@@ -60,8 +54,7 @@ it('3D를 그리지 못하면 편집할 수 있는 2D 지도와 그 조작 안�
   render();
   expect(find('[data-mission-map]')).toBeTruthy();
   expect(find('[data-walk-hint]')).toBeNull();
-  expect(find('[data-plan-map-view="2d"]')?.getAttribute('aria-pressed')).toBe('true');
-  expect(find('[data-plan-map-view="3d"]')?.getAttribute('aria-disabled')).toBe('true');
+  expect(find('[data-plan-map-view]')).toBeNull();
 });
 
 it('목록과 노드의 작은 지도는 3D 조작 단추 없이 2D로 보인다', () => {

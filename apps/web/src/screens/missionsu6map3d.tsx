@@ -140,9 +140,8 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 점토 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
  *  W130: 이 칸(tabIndex 0)에 초점이 있을 때만 WASD · 방향키를 받는다(글 입력칸 · Space 는 건드리지 않음). 왼쪽 끌기 = 둘러보기(끈 뒤 click 은 먹음) · 휠 = 앞뒤.
  *  children(경로 · 지점 겹)은 이 칸 안에 놓여 키 · 끌기가 겹 위에서도 닿는다. data-cam = 지금 카메라(x,y,z,yaw,pitch · 시험 · 사진 확인용) */
-export function MissionMap3D({ v, ready, off, children, label, resetView }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string; resetView?: boolean }) {
+export function MissionMap3D({ v, ready, off, children, label }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string }) {
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
-  const reset = useRef<(() => void) | null>(null);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
   useEffect(() => {
@@ -175,8 +174,7 @@ export function MissionMap3D({ v, ready, off, children, label, resetView }: { v:
         const floorAt = floorAtOf(model), named = floorMeshes(model).length > 0;
         const at = (q: { x: number; y: number }) => { const hz = named ? floorAt(q.x, q.y) : NaN; return Number.isFinite(hz) ? hz : z; };
         // 걷기: 지금(cur) · 목표(goal) 자세. 빠르기 = 판 크기에 맞춤(작은 집 2 m/s · 큰 공장 60 m/s 까지) · Shift 세 배
-        const cur = walkOf(cam), goal = walkOf(cam), home = walkOf(cam);
-        const held = new Set<Move>(), speed = Math.min(60, Math.max(2, span * 0.12));
+        const cur = walkOf(cam), goal = walkOf(cam), held = new Set<Move>(), speed = Math.min(60, Math.max(2, span * 0.12));
         let fast = false;
         const draw = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!gl || !w || !h || !live) return;
@@ -197,18 +195,6 @@ export function MissionMap3D({ v, ready, off, children, label, resetView }: { v:
           if (!done || held.size) kick(); else last = 0;
         };
         const kick = () => { if (!raf && live) raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(frame) : (setTimeout(() => frame(performance.now()), 16) as unknown as number); };
-        reset.current = () => {
-          held.clear();
-          goal.p.copy(home.p);
-          goal.yaw = cur.yaw + Math.atan2(Math.sin(home.yaw - cur.yaw), Math.cos(home.yaw - cur.yaw));
-          goal.pitch = home.pitch;
-          if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
-            walkEase(cur, goal, Infinity);
-            walkApply(cam, cur);
-            draw();
-          } else kick();
-          el.focus({ preventScroll: true });
-        };
         const kd = (e: KeyboardEvent) => {
           const m = walkKey(e.code);
           if (!m || typed(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;   // Space · 글 입력칸 · 단축키는 그대로 지나감
@@ -218,7 +204,7 @@ export function MissionMap3D({ v, ready, off, children, label, resetView }: { v:
         const blur = () => { held.clear(); };
         let drag: { id: number; x: number; y: number; moved: boolean } | null = null, eat = false;
         const pd = (e: PointerEvent) => {
-          if (e.button !== 0 || (e.target instanceof Element && e.target.closest('button'))) return;
+          if (e.button !== 0) return;
           drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; eat = false;
           if (document.activeElement !== el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
         };
@@ -250,13 +236,10 @@ export function MissionMap3D({ v, ready, off, children, label, resetView }: { v:
       } catch { if (live) off('3D 모형을 읽지 못했습니다.'); }
     })();
     return () => {
-      live = false; stop.abort(); ro?.disconnect(); look.current = null; reset.current = null; unbind();
+      live = false; stop.abort(); ro?.disconnect(); look.current = null; unbind();
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mt = m.material as (THREE.Material & { map?: THREE.Texture }) | undefined; mt?.map?.dispose(); mt?.dispose?.(); });
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
   }, [v.id, modelOf(v)]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>
-    {children}
-    {resetView && children && <button type="button" className="g dk u6-map-home" data-map-home onClick={() => reset.current?.()}>처음 시점</button>}
-  </div>;
+  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>;
 }
