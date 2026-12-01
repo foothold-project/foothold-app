@@ -815,7 +815,7 @@ def setup_qr_args(path):
 
 
 def setup_qr_post(calls, *, paired=True):
-    def post(endpoint, body):
+    def post(endpoint, body, token=None):
         calls.append((endpoint, body))
         if endpoint.endswith('/offer/claim'):
             return dict(pairing_id=PID, poll_secret='p'*43, expires_at=time.time()+300)
@@ -859,7 +859,8 @@ def test_registered_robot_setup_qr_moves_wifi_only_and_keeps_token(tmp_path):
             used.append(value.agent_token)
         await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
                       pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
-                      setup_qr_reader=qr, wifi_runner=fake.run, online_for=lambda server: fake.online)
+                      setup_qr_reader=lambda: qr(wifi_only=True), wifi_runner=fake.run,
+                      online_for=lambda server: fake.online)
         assert [(c[0], c[1]['stage']) for c in calls] == [('/api/v1/pairing/offer/wifi', 'SWITCHING'),
                                                           ('/api/v1/pairing/offer/wifi', 'JOINED')]
         assert used == [TOKEN] and load(path) == old
