@@ -3864,6 +3864,12 @@
       "title": "MessageParamsNoticeStopConfirmed",
       "type": "object"
     },
+    "MessageParamsNoticeStopLatched": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "MessageParamsNoticeStopLatched",
+      "type": "object"
+    },
     "MessageParamsNoticeStopRequested": {
       "additionalProperties": false,
       "properties": {},
@@ -8059,6 +8065,9 @@
     "NOTICE_STOP_CONFIRMED": {
       "$ref": "#/$defs/MessageParamsNoticeStopConfirmed"
     },
+    "NOTICE_STOP_LATCHED": {
+      "$ref": "#/$defs/MessageParamsNoticeStopLatched"
+    },
     "NOTICE_STOP_REQUESTED": {
       "$ref": "#/$defs/MessageParamsNoticeStopRequested"
     },
@@ -8614,6 +8623,7 @@
     "NOTICE_JOINT_TEMP_OUTLIER",
     "NOTICE_STOP_REQUESTED",
     "NOTICE_STOP_CONFIRMED",
+    "NOTICE_STOP_LATCHED",
     "NOTICE_APPROVAL_REQUESTED",
     "NOTICE_APPROVAL_DECIDED",
     "NOTICE_APPROVAL_CANCELED",

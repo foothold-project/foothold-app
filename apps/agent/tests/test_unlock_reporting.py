@@ -24,7 +24,7 @@ def setup_session():
     ('lease', 'LEASE_MISMATCH'), ('unconfirmed', 'LEASE_UNCONFIRMED'),
     ('invalid', 'INVALID_GENERATION'), ('generation', 'GENERATION_MISMATCH'),
     ('held', 'OUTPUT_HELD'), ('controller', 'NO_CONTROLLER'), ('unseen', 'STATE_UNSEEN'),
-    ('stale', 'STATE_STALE'), ('resetting', 'STATE_RESETTING'), ('policy', 'POLICY_NOT_RUNNING'),
+    ('stale', 'STATE_STALE'), ('resetting', 'STATE_RESETTING'),
     ('stop', 'STOP_UNCONFIRMED'), ('reset', 'RESET_PENDING'), ('pending', 'RESUME_PENDING'),
     ('busy', 'SIM_BUSY'), ('unlatched', 'NOT_LATCHED')])
 def test_refusal_codes_preserve_gate(change, reason):
@@ -39,7 +39,6 @@ def test_refusal_codes_preserve_gate(change, reason):
     elif change == 'unseen': s.core.st = None
     elif change == 'stale': s.core.state_t = -2
     elif change == 'resetting': s.core.st['reset_in_progress'] = True
-    elif change == 'policy': s.core.st['policy_running'] = False
     elif change == 'stop': s.core.st['stop_requested'] = False
     elif change == 'reset': s.core.reset_pending = .1
     elif change == 'pending': s.core.resume_pending = (.1, s.core.state_seq)

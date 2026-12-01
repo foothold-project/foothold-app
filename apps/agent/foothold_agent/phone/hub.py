@@ -230,7 +230,8 @@ class Hub:
                             if reserve else None)
         if cancel_request:
             self._request_result('CANCELED')
-        self._audit('PHONE_LEASE_RELEASED', user_id=p.user, device_id=p.device, reason=reason)
+        if p.surface != 'server':  # the server relay's lease is already the server's own RELEASE line (12/01)
+            self._audit('PHONE_LEASE_RELEASED', user_id=p.user, device_id=p.device, reason=reason)
 
     def release(self, peer, *, hold=True):
         """hold: the person lets go (lease.release · view), a normal handover. A forced release by a gate
@@ -347,7 +348,8 @@ class Hub:
         # Connection UI/cancel windows reset; identity acquisition budgets stay intact.
         p.request_window = p.release_window = float('-inf')
         p.request_count = p.release_count = 0
-        self._audit('PHONE_LEASE_TAKEN', user_id=p.user, device_id=p.device, lease_id=lease)
+        if p.surface != 'server':  # the server relay's take is already the server's own TAKE line (12/01)
+            self._audit('PHONE_LEASE_TAKEN', user_id=p.user, device_id=p.device, lease_id=lease)
         return True
 
     def receive(self, peer, raw):
