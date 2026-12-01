@@ -18,7 +18,7 @@ from .event_messages import render
 from .events_api import event_object, visible_events
 from .mark_scene import prepare_scene, publish_scene
 from .models import Event, Floor, Robot, Run, now
-from .record_files import retained_assets, retained_clip, retained_ids
+from .record_files import retained_assets, retained_clip, retained_ids, retained_joints
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -257,6 +257,13 @@ def install(app, DB, Identity, fail, authorize):
         robot = readable(db, auth[0], robot_id)
         row = db.scalar(visible_events(auth[0]).where(Event.id == int(event_id), Event.robot_id == robot_id)) \
             if int(event_id) <= 2**63 - 1 else None
+        if row is not None and checked_retained(row, robot) is not None:
+            try:
+                replay = retained_joints(app.state.realtime.settings.files_root, row)
+            except (ValueError, OSError):
+                fail(503, 'FILE_STORAGE_ERROR', '관절 기록 파일을 읽을 수 없습니다.')
+            if replay is not None:
+                return replay
         log = (row.data or {}).get('joint_log') if row is not None else None
         # S4 uses a verified history run. A scene mark owns its independent copy.
         run = db.get(Run, row.run_id) if isinstance(log, dict) and row.run_id is not None else None

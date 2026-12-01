@@ -2,7 +2,7 @@
 from hashlib import file_digest
 from pathlib import Path
 from shutil import copyfile, rmtree
-from tempfile import mkdtemp
+from tempfile import NamedTemporaryFile, mkdtemp
 from uuid import UUID
 
 from apps.contracts import models as C
@@ -111,3 +111,36 @@ def retained_clip(root, event):
     if (result.event_id, result.robot_id, result.clip_id, result.url) != (str(event.id), event.robot_id, clip_id, url):
         raise ValueError('recording identity mismatch')
     return result
+
+
+def verify_joints(event, log):
+    if ((log.event_id, log.robot_id) != (str(event.id), event.robot_id) or not log.frames
+            or not log.frames[0].t <= (event.at - log.start_at).total_seconds() <= log.frames[-1].t):
+        raise ValueError('joint log identity or time window mismatch')
+    return log
+
+
+def retain_joints(root, event, log):
+    verify_joints(event, log)
+    if retained_clip(root, event) is None:
+        raise ValueError('attach the preserved video first')
+    directory = retained_dir(root, event)
+    with NamedTemporaryFile(dir=directory, prefix='.joints-', delete=False) as output:
+        staged = Path(output.name)
+        try:
+            output.write(log.model_dump_json().encode())
+            output.close()
+            staged.rename(directory / 'joints.json')
+        finally:
+            staged.unlink(missing_ok=True)
+
+
+def retained_joints(root, event):
+    path = retained_assets(root, event).get('joints.json')
+    if path is None:
+        return None
+    with path.open('rb') as stream:
+        data = stream.read(64 * 1024 * 1024 + 1)
+    if len(data) > 64 * 1024 * 1024:
+        raise ValueError('joint log exceeds size limit')
+    return verify_joints(event, C.JointLogReplay.model_validate_json(data))

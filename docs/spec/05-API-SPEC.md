@@ -474,6 +474,8 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 보존된 실제·일반 모의 영상의 원천과 확인된 일어섬 시각은 `EventClip.source`와 `recovered_at`에 제공한다. 서버의 `apps.server.tools.attach_incident` 명령으로 기존 사건에 MP4를 연결한다. 실기 앞 카메라 자동 보존은 `FH_INCIDENT_FFMPEG`를 지정한 서버에서 인증된 RGB 영상, 넘어짐 사건, 실제 일어섬 보고가 함께 있을 때 동작한다.
 
+같은 명령의 `--joints`로 일치하는 사건·로봇 관절 기록을 연결한다. 재생 중 영상과 관절은 사건과 각 파일의 시작 시각 차이에 맞춘다.
+
 **관절 기록 재생**: `JointLogReplay { event_id, robot_id, start_at, joint_names[12], rate_hz, frames[] }`, 프레임은 `JointLogFrame { t, q[12], base { xyz[3], wxyz[4] }, gait|null }`. `t` 는 `start_at` 부터 초이고 프레임은 시간 순으로 늘어난다. `q` 는 `joint_names` 순서의 rad. 재생 빠르기 0.25 · 0.5 · 1 · 2 배와 반복은 웹이 프레임을 다시 그려서 한다. 서버는 빠르기를 받지 않는다.
 
 | 메서드 | 경로 | 설명 | 권한 | 지금 |
