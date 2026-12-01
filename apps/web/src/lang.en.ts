@@ -417,7 +417,6 @@ export const EN: Record<string, string> = {
   '이 키 조합은 함께 보낼 수 없어 입력을 0으로 보냅니다.': 'This key combination cannot be sent together, so input is sent as 0.',
   '서버 경유 조종 허용·조직 속도 설정을 확인하는 중이라 입력을 0으로 보냅니다.': 'Checking server-drive permission and org speed settings, so input is sent as 0.',
   '창 초점 빠짐 · 조종 입력 0 · 다시 누르면 이어짐': 'Window lost focus · drive input 0 · press again to continue',
-  '조종 입력 0 · 잠금 풀고 다시': 'Drive input 0 · release the latch and press again',
   '정지 요청 실패 · 현장 확인': 'Stop request failed · check on site', '정지 접수 확인 못함 · 현장 확인': 'Stop acceptance not confirmed · check on site', '입력 0 보냄 · 정지 요청 보내는 중': 'Input 0 sent · sending stop request',
   '로봇 정지 확인 · 잠금·출력 0·수평 속도 0': 'Robot stop confirmed · latched · output 0 · horizontal speed 0', '정지 요청 접수': 'Stop request accepted', '· 로봇 정지 확인 대기': '· waiting for robot stop confirmation',
   '조종권이 없습니다. 조종 시작부터 다시 하세요.': 'You do not have control. Press Start driving again.', '동작 중에 조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.': 'Control changed during the action. Press Start driving again.',

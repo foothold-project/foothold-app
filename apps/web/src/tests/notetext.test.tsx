@@ -53,8 +53,8 @@ describe('알림 글 나눔', () => {
     try {
       act(() => root.render(<p data-x><NoteText t={SD_NOTE.stop} /></p>));   // W128: 옛 보기 글(U4_STOP_NOTE)은 사전에서 뺌 · 사전에 있는 STOP 안내로
       const p = host.querySelector('[data-x]')!;
-      expect(p.querySelector('[data-note-title]')!.textContent).toBe('Drive input 0');
-      expect(p.querySelector('[data-note-body]')!.textContent).toBe('release the latch and press again');
+      expect(p.querySelector('[data-note-title]')!.textContent).toBe('Stop lock');   // W176: SD_NOTE.stop = LATCH_LINE
+      expect(p.querySelector('[data-note-body]')!.textContent).toBe('start driving to release');
       expect(p.querySelector('[data-note]')!.getAttribute('translate')).toBe('no');
     } finally { setLang('ko'); }
   });

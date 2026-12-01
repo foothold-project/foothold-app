@@ -13,7 +13,7 @@ import { simTune } from '../phone';
 import { api } from '../api';
 import u4css from '../screens/u4/u4.css?raw';
 import { FRONT_DIST, REAR_DIST } from '../proto/tileview';
-import { BIG_FRONT_DIST, END_HOME, END_KEEP, END_RESUME, RUN_NAME_WAIT, qrWaitText } from '../screens/u4/robotu4';
+import { BIG_FRONT_DIST, END_HOME, END_RESUME, RUN_NAME_WAIT, qrWaitText } from '../screens/u4/robotu4';
 import { fail } from './fakeWs';
 import { runSay } from '../rt';
 import { HAND_GO } from '../screens/u4/handover';
@@ -322,8 +322,9 @@ describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
     // 팀장 20:18 (3): 고름 단추는 이어 하기 · 충전 자리로 둘(임무 취소 없음 · 「계속 조종」 은 닫기 X 로 · 조종 그대로)
     expect($$('[data-u4-end-ask] .endopts button').map((b) => b.textContent)).toEqual([END_RESUME, END_HOME, HAND_GO]);   // W108: 셋째 = 임무 넘기기(팀장 21:32)
     expect($$('[data-u4-end-ask] button, [data-u4-end-ask] [role="button"]').filter((b) => /취소/.test(b.textContent ?? ''))).toEqual([]);
-    expect($('[data-u4-end="keep"]')!.classList.contains('xclose')).toBe(true); expect($('[data-u4-end="keep"]')!.getAttribute('aria-label')).toBe(END_KEEP); expect($('[data-u4-end="keep"]')!.textContent).toBe('');
-    click($('[data-u4-end="keep"]')!);
+    // W176: 「계속 조종」 고름 없음(승인 시안 s5 는 둘) · X 는 창 닫기(조종 그대로)
+    expect($('[data-u4-end="close"]')!.classList.contains('xclose')).toBe(true); expect($('[data-u4-end="close"]')!.getAttribute('aria-label')).toBe('닫기'); expect($('[data-u4-end="close"]')!.textContent).toBe('');
+    click($('[data-u4-end="close"]')!);
     expect($('[data-u4-end-ask]')).toBeNull(); expect(sentOf(n0).filter((m) => m.t === 'lease.release' || m.t === 'run.control')).toEqual([]);
     click($('[data-u4-drive="mine"]')!); click($('[data-u4-end="resume"]')!); tick(400);
     expect(sentOf(n0).filter((m) => m.t === 'run.control').map((m) => [m.op, m.resume_from])).toEqual([['resume', undefined]]);   // 이어 하기 = resume_from 없음

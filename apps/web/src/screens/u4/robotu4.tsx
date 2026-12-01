@@ -795,7 +795,7 @@ export const qrWaitLeft = (st: unknown): number | null => {
   const q = (st as { qr_wait?: QrWait | null } | null | undefined)?.qr_wait;
   return q && q.state === 'WAITING' && typeof q.left_s === 'number' && Number.isFinite(q.left_s) ? Math.max(0, Math.ceil(q.left_s)) : null;
 };
-export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로', END_KEEP = '계속 조종';
+export const END_ASK = '임무를 어떻게 할까요?', END_RESUME = '임무 이어 하기', END_HOME = '충전 자리로';
 export const IDLE_MISSION = '임무 추가';
 /** 머리 줄 「정지 잠금」 칩 옆 짧은 까닭 한 줄(GUARD cc2e06e9 · mai 20:04 6): 3D 칸 위 빨간 두 줄 상자 대신. 긴 풀 길 글(lockHow)은 큰 보기 알림 칸에 그대로 */
 export const LOCK_OWNER = '내 담당 로봇', LOCK_NO_WEB = '웹 조종 안 됨', LOCK_NOT_MINE = '내 담당 아님', LOCK_RUN = '임무가 조종권을 쥠';
@@ -1745,8 +1745,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     {endAsk && !hand && <><div className="veil" onClick={() => setEndAsk(false)} />
       <div className="g modal" style={{ width: '520px' }} role="dialog" aria-label={END_ASK} data-u4-end-ask>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{END_ASK}</span>
-          {/* 팀장 20:18 (3): 고름은 이어 하기 · 충전 자리로 둘 · 「계속 조종」 은 닫기 X(조종 그대로) */}
-          <span className="xclose" role="button" tabIndex={0} aria-label={END_KEEP} data-u4-end="keep" onClick={() => setEndAsk(false)} onKeyDown={(e) => { if (e.key === 'Enter') setEndAsk(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span>
+          {/* 팀장 18:59 · 21:32 · 시안 s5_end_choose: 고름은 이어 하기 · 충전 자리로(+ 넘기기)만 · 「계속 조종」 고름 없음(W176). X 는 창 닫기(조종권 그대로) */}
+          <span className="xclose" role="button" tabIndex={0} aria-label="닫기" data-u4-end="close" onClick={() => setEndAsk(false)} onKeyDown={(e) => { if (e.key === 'Enter') setEndAsk(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }}><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg></span>
         </div>
         <div className="endopts">
           <button type="button" className="btnp" onClick={() => endWith('resume')} data-u4-end="resume">{END_RESUME}</button>

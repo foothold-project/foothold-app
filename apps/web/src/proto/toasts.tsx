@@ -261,7 +261,7 @@ let bellLocal: LocalBell[] = [], bellSeq = 0;
 const bellSubs = new Set<() => void>();
 const bellBump = () => bellSubs.forEach((f) => f());
 /** 섬 알림 넣기(한 곳): 그 로봇(들 · 넘기기는 넘긴 · 받은 두 로봇) 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
- *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로 가는 중' }) */
+ *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로' }) */
 export function pushIsland(robot: string | string[], note0: IslandNote) {
   if (!note0.title) return;
   const note = sameNote(note0.sub ?? '', note0.title) ? { ...note0, sub: undefined } : note0;   // 설명이 제목과 같으면 제목 한 줄만(W118 · 같은 글 두 번 금지)
