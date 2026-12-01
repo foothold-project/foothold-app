@@ -1,0 +1,148 @@
+/* 시안 u9 를 앱으로 옮기며 더한 것(시안 값 아님): 시안의 span 단추 · 칸을 button · input 으로 바꾼 데서 생기는 브라우저 기본 모양만 지운다 */
+.u9 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;letter-spacing:inherit}
+.u9 button:disabled{cursor:default;opacity:.45}
+.u9 button:focus-visible,.u9 [role="tab"]:focus-visible{outline:2px solid var(--pr3);outline-offset:2px}
+.u9 .inp input{flex:1;min-width:0;height:100%;border:0;background:none;color:inherit;font:inherit;outline:none}
+.u9 .inp input.dots{font-size:18px;letter-spacing:.18em}
+.u9 .ni{cursor:pointer}
+.u9 .u9-ptt{height:48px;padding:0 18px;gap:10px;white-space:nowrap;font-size:15px;font-weight:700;touch-action:none;user-select:none}
+.u9 .u9-ptt[aria-pressed="true"]{border-color:#00c389;color:#00c389}
+.u9 .u9-ptt:disabled{opacity:.45}
+.u9 .u9-why{font-size:13px;font-weight:600;padding:14px 0;border-top:1px solid var(--line)}
+.u9 .u9-pager .btns.sb{width:38px;padding:0}
+.u9 [aria-disabled="true"]{opacity:.45;cursor:default}
+.u9 .ni[hidden]{display:none}
+.u9 .pv[aria-disabled="true"]{opacity:1}
+/* 시안 그림이 없는 묶음: 지금 앱 판을 시안 칸 안에. 시안 공통의 여백 지우기(*{margin:0;padding:0})를 이 칸 안에서는 앱 값으로 되돌린다 */
+.u9 .u9-legacy{overflow:auto}
+.u9[data-u9="robot"] .u9-legacy,.u9[data-u9="safety"] .u9-legacy,.u9[data-u9="clip"] .u9-legacy{padding:0;background:none;box-shadow:none;border:0}
+.u9 .u9-legacy .st{display:block;height:100%}
+.u9 .u9-legacy .st-body{display:grid;gap:18px}
+.u9 .u9-legacy .st-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;gap:16px}
+.u9 .u9-legacy [data-only-panel="safety"]{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.u9 .u9-legacy [data-only-panel="clip"]{grid-template-columns:minmax(0,1.35fr) minmax(0,1fr)}
+.u9 .u9-legacy .st-modelbar{grid-column:1/-1}
+.u9 .u9-legacy .st-note{font-size:14px;line-height:1.55}
+.u9 .u9-legacy .lv-card{min-width:0;gap:12px;padding:24px;border:1px solid var(--line);border-radius:20px;background:linear-gradient(180deg,#161a20,#101216)}
+.proto.light.u9 .u9-legacy .lv-card{background:#fff}
+.u9 .u9-legacy .lv-card h2{font-size:20px;line-height:1.3}
+.u9 .u9-legacy .st-records-link .btn{width:max-content}
+.u9 .voice-guide-pane:focus-visible{outline:2px solid var(--pr3);outline-offset:-2px}
+.u9 .st-voice-output .pick{position:relative;display:block}
+.u9 .st-voice-output .pick button{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 14px;border:1px solid var(--line);border-radius:12px;font-weight:700}
+.u9 .st-voice-output .pick-list{position:absolute;inset:calc(100% + 6px) 0 auto;z-index:3;list-style:none;padding:6px;border:1px solid var(--line);border-radius:12px;background:var(--panel);box-shadow:0 12px 24px #0003}
+.u9 .st-voice-output .pick-list li{padding:12px;border-radius:8px;cursor:pointer}
+.u9 .st-voice-output .pick-list li:hover,.u9 .st-voice-output .pick-list li:focus-visible{background:var(--panel2);outline-offset:-1px}
+.u9 .st-voice-output .pick-list li[aria-selected="true"]{font-weight:800;color:var(--pr3)}
+.u9:not(.light) .st-voice-output .pick-list{background:#161a20}
+.u9.light .st-voice-output .pick-list{background:#fff}
+/* 사용자 고치기 창: 지금 판 계정 상세를 밝은 유리 위에. 앱 칸 · 단추는 앱 값, 여백만 되살린다 */
+.u9 .u9-edit{max-height:900px}
+.u9 .u9-edit .lv-card{background:none;border:0;box-shadow:none;padding:0;color:#1f2421;display:flex;flex-direction:column;gap:12px}
+.u9 .u9-edit .fh-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.u9 .u9-edit .fh-form{display:flex;flex-direction:column;gap:10px}
+.u9 .u9-edit .fh-field{display:flex;flex-direction:column;gap:6px}
+.u9 .u9-edit .inp{height:44px;padding:0 12px;border-radius:12px;background:rgba(255,255,255,.8);border:1px solid rgba(0,0,0,.08);color:#1f2421}
+.u9 .u9-edit .btn{height:40px;padding:0 14px;border-radius:12px;font-weight:700}
+.u9 .u9-edit h2{font-size:18px}
+/* 밝은 판(시안은 어둠 판만): 시안 u9 화면 <style> 의 어둠 전용 값을 DESIGN.md 밝음 1 값으로. 공통 유리 · 단추 · 판은 light.pv.css */
+.proto.light.u9 .ni{color:#5E6662}
+.proto.light.u9 .ni.on{background:rgba(24,160,126,.12);color:#0E7F63;box-shadow:inset 0 0 0 1px rgba(24,160,126,.35)}
+.proto.light.u9 .ni.on .ic{color:#0E7F63}
+.proto.light.u9 .av2{background:#F6F7F6;color:#1F2421;border:1px solid #DCE0DE}
+.proto.light.u9 .rp{background:#F6F7F6;border-color:#DCE0DE;color:#1F2421}
+.proto.light.u9 .rp.lead{color:#0E7F63;background:rgba(24,160,126,.12);border-color:rgba(24,160,126,.35)}
+.proto.light.u9 .only{color:#1F2421;background:rgba(217,162,31,.18);border-color:#D9A21F}
+.proto.light.u9 .sw{background:#DCE0DE;border-color:#DCE0DE;box-shadow:none}
+.proto.light.u9 .sw.on{background:#18A07E;border-color:#18A07E}
+.proto.light.u9 .radio.on{border-color:#18A07E}
+.proto.light.u9 .kb kbd{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421;box-shadow:0 2px 0 #DCE0DE}
+.proto.light.u9 .tl2,.proto.light.u9 .step{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u9 .step span{background:#FFFFFF;color:#1F2421}
+/* 시안 JSX 의 흰 글자 인라인 값(어둠 판 전용): 바탕색이 없는 글자만 그라파이트로 */
+.proto.light.u9 [style*="color: rgb(255, 255, 255)"]:not([style*="background"]){color:#1F2421!important}
+/* u9_7 조이스틱 · 폰 터치 그림: 어둠 판 흰 선 · 흰 채움이 밝은 판 흰 판 위에서 안 보임 = 흑연 선 · 옅은 흑연 채움 · 민트 · 빨강은 밝음 1 값 */
+.proto.light.u9 .pane svg [stroke^="rgba(255,255,255"]{stroke:#5E6662}
+.proto.light.u9 .pane svg [fill^="rgba(255,255,255"]{fill:rgba(31,36,33,.06)}
+.proto.light.u9 .pane svg circle[r="9"][fill^="rgba(255,255,255"],.proto.light.u9 .pane svg circle[r="6"][fill^="rgba(255,255,255"]{fill:#5E6662}
+.proto.light.u9 .pane svg [stroke="#00c389"]{stroke:#18A07E}
+.proto.light.u9 .pane svg [fill="#00c389"]{fill:#18A07E}
+.proto.light.u9 .pane svg [fill="rgba(0,195,137,.18)"]{fill:rgba(24,160,126,.18)}
+.proto.light.u9 .pane svg [fill="#ff4d4f"]{fill:#E04A2F}
+/* 중복 점검 기준 ± (시안 .step span 꼴 그대로 단추로) · 혼잡 막대 지우기 */
+.u9 .step button{width:52px;height:52px;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:700;background:rgba(255,255,255,.05);color:inherit;border:0;cursor:pointer}
+.u9 .step button:disabled{opacity:.4;cursor:default}
+.proto.light.u9 .step button{background:rgba(31,36,33,.04)}
+/* 실패 54: u9 안 옛 칸(Settings 「저장」 · 이 기기 알림 「알림 켜기」)의 frame .btn 을 .proto .btn(아이콘 단추)이 덮어 작은 글처럼 보임 → 시안 .btns · .btnp 값 그대로 */
+.u9 .u9-legacy .btn,.u9 .fh-push-settings .btn{flex-direction:row;height:40px;padding:0 14px;font-size:13.5px;font-weight:700;gap:7px;border-radius:14px;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.12);color:#ffffff}
+.u9 .u9-legacy .btn.pri{background:#00c389;border-color:transparent;color:#fff;font-weight:800;box-shadow:0 10px 24px rgba(0,195,137,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.u9 .u9-legacy .btn:disabled,.u9 .fh-push-settings .btn:disabled{opacity:.5}
+.proto.light.u9 .u9-legacy .btn,.proto.light.u9 .fh-push-settings .btn{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+.proto.light.u9 .u9-legacy .btn.pri{background:#18A07E;border-color:transparent;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
+/* W54 로봇 · 안전 · 기록과 클립 = u9 판(settings.tsx OrgPage · OrgCardU9). 칸 · 줄 · 스위치 · 단추는 시안 .pane · .ph · .rw · .inp · .sw · .btnp 그대로, 여기는 자리 맞춤만 */
+.u9 .u9-act{margin-left:auto;display:flex;gap:10px;align-items:center}
+.u9 .u9-note{font-size:13px;font-weight:600;line-height:1.55;margin:-8px 0 12px}
+.u9 .u9-sub+.u9-sub{margin-top:18px}
+.u9 .u9-sub .ph{margin-bottom:12px}
+.u9 .u9-sub .ph .ttl{font-size:16.5px}
+.u9 .u9-org .fh-msg{font-size:13px;font-weight:700;margin-top:8px}
+.u9 .u9-org .rw .fh-msg{display:block;margin-top:4px}
+.u9 .u9-orgwhy{font-size:12.5px;font-weight:600}
+.u9 .u9-orgerr{color:#ff4d4f}
+.u9 .u9-f{min-height:58px}
+.u9 .u9-f .u9-lab{display:contents}
+.u9 .u9-f .u9-txt{flex:1;min-width:0;padding:7px 0}
+.u9 .u9-f>.btns{order:1}
+.u9 .u9-f .u9-lab .r{order:2}
+.u9 .u9-name{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.u9 .u9-tag{height:22px;padding:0 8px;font-size:12px}
+.u9 .u9-bad{height:24px;padding:0 9px;font-size:12px;color:#f2b705;border-color:rgba(242,183,5,.45);background:rgba(242,183,5,.1)}
+.u9 .u9-num{height:42px;width:150px;padding:0 12px;gap:6px}
+.u9 .u9-num input{text-align:right;font-weight:800}
+.u9 .u9-unit{font-size:13px;font-weight:700;color:var(--mu2);white-space:nowrap}
+.u9 .u9-rng{display:flex;align-items:center;gap:12px}
+.u9 .u9-rng input{width:200px;accent-color:#00c389}
+.u9 .u9-rng output{width:92px;text-align:right;font-weight:800;font-size:14px}
+.u9 .u9-swbox{position:relative;display:inline-flex}
+.u9 .u9-swbox input{position:absolute;inset:0;margin:0;opacity:0;cursor:pointer}
+.u9 .u9-swbox input:disabled{cursor:default}
+.u9 .u9-swbox input:focus-visible+.sw{outline:2px solid var(--pr3);outline-offset:2px}
+.u9 .u9-check{color:#f2b705;font-size:13px;margin:0 0 6px}
+.u9 .u9-warn{color:#ff4d4f;font-size:13px;margin:0 0 6px}
+.u9 .u9-sim{overflow:auto}
+.u9 .u9-seg button{height:34px;padding:0 14px;border-radius:10px;display:flex;align-items:center;font-size:13.5px;font-weight:700;color:var(--mu2)}
+.u9 .u9-seg button.on{background:#ffffff;color:#000000}
+.proto.light.u9 .u9-seg button.on{background:#1F2421;color:#FFFFFF}
+.u9 .u9-list{list-style:none}
+.u9 .u9-pickrow{width:100%;min-height:56px;gap:12px;text-align:left}
+.u9 .u9-pickrow .r{font-size:13px;font-weight:600}
+.u9 .u9-redit .rw{min-height:56px;gap:10px}
+.u9 .u9-redit .inp{flex:1;height:42px}
+.u9 .u9-redit .u9-note{margin:4px 0 0}
+.u9 .u9-info{margin-top:18px;padding:14px 20px;border-radius:14px;background:rgba(255,255,255,.04);border:1px solid var(--line)}
+.u9 .u9-info .u9-infoh{gap:10px;font-size:15px;font-weight:800}
+.u9 .u9-info p{font-size:13.5px;font-weight:600;margin-top:8px;line-height:1.7}
+.u9 .u9-link{display:inline-flex;width:max-content}
+.proto.light.u9 .u9-info{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u9 .u9-num,.proto.light.u9 .u9-redit .inp{background:#FFFFFF;border-color:#DCE0DE;box-shadow:none;color:#1F2421}
+.proto.light.u9 .u9-bad{color:#1F2421;border-color:#D9A21F;background:rgba(217,162,31,.14)}
+.proto.light.u9 .u9-rng input{accent-color:#18A07E}
+.u9 .u9-sim .u9-f{min-height:50px}
+.u9 .u9-sim .u9-f .u9-txt{padding:4px 0}
+.u9 .u9-sim .u9-sub+.u9-sub{margin-top:12px}
+.u9 .u9-sim .u9-sub .ph{margin-bottom:8px}
+.u9 .u9-sim .u9-sub .u9-note{margin:-4px 0 8px}
+/* W54 조작 · 음성 카드: 파형을 옆 칸 그림(220 px · 둥근 틀 · 옅은 채움 · 흰 선 .3)과 같은 틀 안에 */
+.u9 .u9-wave{flex:none;gap:5px;width:220px;height:120px;justify-content:center;border-radius:18px;background:rgba(255,255,255,.05);border:1.6px solid rgba(255,255,255,.3)}
+.proto.light.u9 .u9-wave{background:rgba(31,36,33,.06);border-color:#5E6662}
+.proto.light.u9 .u9-wave i{background:#18A07E!important}
+.u9 .u9-link{text-decoration:none}
+.u9 .kb .rw{min-height:76px}   /* W54: 키보드 칸 아래 「정지는 늘」 한 줄 자리 */
+/* 사용자 표 아래 접힌 줄 「잠긴 계정 N」(W57 · 시안 밖 · 새로 그림): 판 바닥에 붙인 한 줄 · 키보드 칸 「입력이 겹치면」 상자와 같은 옅은 바탕 · 선 */
+.u9 .u9-locked-row{position:absolute;left:28px;right:28px;bottom:22px;height:48px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;
+  font-size:14px;font-weight:700;color:inherit;background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;text-align:left}
+.u9 .u9-locked-row:hover{background:rgba(255,255,255,.07)}
+.u9 .u9-locked-row:focus-visible{outline:2px solid var(--pr3);outline-offset:2px}
+.proto.light.u9 .u9-locked-row{background:rgba(31,36,33,.03)}
+.proto.light.u9 .u9-locked-row:hover{background:rgba(31,36,33,.06)}
+.u9 .btns:disabled{opacity:.5;cursor:default}

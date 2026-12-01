@@ -1,0 +1,593 @@
+/* 시안 u4 (로봇 탭) 화면 <style> 값 그대로 · 선택자 앞에 .u4 한 겹 (scripts/proto2jsx.py 로 뽑음) */
+.u4 .go.restart{border-radius:18px;background:linear-gradient(180deg,#00c389,#00c389);color:#fff;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;box-shadow:0 10px 24px rgba(0,195,137,.4),inset 0 1px 0 rgba(255,255,255,.35)}
+.u4 .g.btn.restart{color:#00c389}
+.u4 .rail{left:24px;top:88px;width:250px;bottom:24px;padding:16px 10px}
+.u4 .rcard{height:58px;position:relative}.u4 .rcard small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 목록 배터리는 이름 줄 오른쪽 위에 작게(팀장 20:03 · 14): 아래 줄(「데모 · 조종 중 · 운영자 C」)이 배터리 밑으로 들어가지 않게 */
+.u4 .rcard .rbat{position:absolute;right:12px;top:11px;font-size:12px;white-space:nowrap;line-height:1}
+.u4 .rcard [data-rail-name]{padding-right:40px}
+.u4 .rcard .rbat .bat-body{width:30px;height:15px;border-radius:4px}
+.u4 .rcard .rbat .bat-n{font-size:9.5px}
+.u4 .rcard .rbat .bat-nub{height:6px;width:2px}
+.u4 .rcard .rbat .bat-bolt{width:6px;height:8px}
+/* 3D 칸 오른쪽 위: 「뒤따라 보기」 를 「끌어서 돌려 보기」 왼쪽 옆 한 줄에(팀장 20:03 · 14) */
+.u4 .stagetr{position:absolute;right:24px;top:24px;display:flex;align-items:center;gap:8px;z-index:3;pointer-events:none}
+/* 시뮬 줄도 다른 줄과 같은 꼴(시안 u4_1 K-02 보통 줄 · R-22 팀장 11/30 03:25 「다른 카드랑 똑같이 실선」 · W98): 파란 점선 없음 · 고르면 같은 초록. 시뮬 표시는 아이콘 · 「시뮬」 글 */
+.proto .u4 .rail .rcard.rehearse:not(.on){border:0;color:inherit}
+.proto .u4 .rail .rcard.on.rehearse{background:rgba(0,195,137,.10);border:1px solid rgba(0,195,137,.45);color:inherit}
+.proto.light .u4 .rail .rcard.on.rehearse{background:rgba(24,160,126,.10);border-color:#18A07E}
+.u4 .hdr .g{position:relative}
+.u4 .hdr{position:absolute;left:298px;right:24px;top:88px;height:52px;display:flex;align-items:center;gap:10px}
+.u4 .st{height:42px;padding:0 13px;border-radius:13px;display:flex;align-items:center;gap:7px;font-size:13.5px;font-weight:700}
+.u4 .hdr .ttl{display:inline-block;min-width:74px}
+.u4 .hdr .st:nth-of-type(2){min-width:200px}.u4 .hdr .st:nth-of-type(3){min-width:196px}.u4 .hdr .st:nth-of-type(3) small{margin-left:auto}.u4 .hdr .st:nth-of-type(4){min-width:130px}.u4 .hdr .st:nth-of-type(5){min-width:236px}.u4 .hdr .st:nth-of-type(6){min-width:200px}.u4 .hdr .st:nth-of-type(6) small{margin-left:auto}
+.u4 .st small{font-size:11.5px;font-weight:600;color:var(--mu2)}
+.u4 .st.bad{border-color:rgba(255,77,79,.55)!important;color:#ff4d4f}
+.u4 .st.warn{border-color:rgba(242,183,5,.55)!important;color:#f2b705}   /* 관절 주의 60 °C(노랑 · 팀장 11/30 12:54) */
+.proto.light .u4 .st.warn{border-color:#D9A21F!important;color:#D9A21F}
+.u4 .stage3d{position:absolute;left:298px;top:156px;width:760px;bottom:24px;border-radius:24px;overflow:hidden;
+ background:radial-gradient(520px 420px at 50% 42%,#111312,#000000 75%);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.u4 .stage3d canvas{position:absolute;inset:0;width:100%;height:100%}
+.u4 .tag{position:absolute;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+.u4 .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+/* 정지 상태 줄(보통 보기 왼쪽 위): 글 + 뒷말(data-u4-stop-more · data-u4-gap-tail)이 flex 두 칸으로 갈라져 「…힘을 뺍니다 ·」 | 「잠금을 풀면…」 두 단이 됨 → 한 문단으로 흐름(큰 보기 ztoast 와 같은 꼴 · W37 · 팀장 그림 29 정지 줄 OWNER-0243 12) */
+.u4 .tag[data-sd-stop-phase],.u4 .tag[data-u4-stopped]{display:block}
+.u4 .tag[data-sd-stop-phase]::before,.u4 .tag[data-u4-stopped]::before{display:inline-block;margin-right:6px;vertical-align:1px}
+.u4 .hint{right:24px;top:24px;color:var(--mu2);font-weight:600;pointer-events:none}.u4 .hint::before{display:none}
+.u4 .bub{position:absolute;max-width:300px;padding:12px 16px;border-radius:18px 18px 18px 6px;font-size:14px;font-weight:700;line-height:1.4}
+.u4 .bub small{display:block;font-size:12px;font-weight:600;color:var(--mu);margin-top:3px}
+.u4 .bub .dv-note{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit}
+.u4 .bub .dv-note+.dv-note{margin-top:6px}
+.u4 .foot{position:absolute;left:20px;right:20px;bottom:18px;display:flex;align-items:center;gap:10px}
+.u4 .right{position:absolute;left:1078px;right:24px;top:156px;bottom:24px}
+.u4 .views{position:absolute;left:0;right:0;top:0;height:600px;border-radius:22px;overflow:hidden;background:#0e1116;border:1px solid var(--line)}
+.u4 .mapv{position:absolute;inset:0;overflow:hidden}.u4 .mapin{position:absolute;left:0;top:0;width:3200px;height:2000px;will-change:transform}
+.u4 .mapin img{position:absolute;left:0;top:0;width:3200px;height:2000px}
+.u4 .views::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(120% 90% at 50% 55%,rgba(0,0,0,0) 55%,rgba(0,0,0,.55))}
+.u4 .views .small{position:absolute;right:16px;top:16px;width:248px;height:150px;border-radius:14px;overflow:hidden;z-index:2;border:1px solid rgba(255,255,255,.35);box-shadow:0 10px 24px rgba(0,0,0,.45)}
+.u4 .views .small img{width:100%;height:100%;object-fit:cover}
+.u4 .views .small{background:#0e1116}
+.proto.light .u4 .views .small{background:#FFFFFF}
+.u4 .views .small .cl{position:absolute;left:8px;bottom:7px;font-size:11.5px;font-weight:700;color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.u4 .views .vsel{position:absolute;left:16px;top:16px;z-index:2;display:flex;gap:2px;padding:3px;border-radius:12px}
+.u4 .views .vsel span{height:32px;padding:0 12px;border-radius:9px;display:flex;align-items:center;font-size:12.5px;font-weight:700;color:rgba(255,255,255,.7)}
+.u4 .views .vsel span.on{background:rgba(255,255,255,.9);color:#1f2421}
+/* 임무 전 4 지도 단추: 자리는 그대로 · 회색 잠금(W114 · 팀장 23:05 「gray 로 잠그면 되잖아」) */
+.u4 .views .vsel span[aria-disabled]{opacity:.35;cursor:default}
+.u4 .views .job{position:absolute;left:16px;bottom:16px;z-index:2;width:330px;padding:12px 16px 14px;border-radius:16px;display:flex;flex-direction:column;gap:3px}
+.u4 .views .job b{font-size:15px}.u4 .views .job span{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u4 .views .job i{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.14);margin-top:7px}.u4 .views .job em{display:block;height:100%;border-radius:2px;background:#00c389}
+/* 실패 58: 취소 확인 줄이 뜨면 카드가 위로 자라 「일시정지」 가 「헤이」 알약 밑으로 들어갔음. 알약은 뺐고(팀장 00:50) 확인 중 카드는 그대로 위로 */
+.u4 .views .job:has([data-u4-run-confirm]){z-index:5}
+.u4 .views .mapname{position:absolute;left:16px;top:62px;z-index:2;padding:5px 10px;border-radius:9px;font-size:11.5px;font-weight:600;color:var(--mu2)}
+.u4 .u4-splat{position:absolute;inset:0;width:100%;height:100%;display:block;background:#12161d;touch-action:none}
+.u4 .u4-splat[data-u4-splat="loading"]{visibility:hidden}
+.u4 .u4-splat[data-u4-splat="ready"]{cursor:grab}
+.u4 .u4-splat[data-u4-splat="ready"]:active{cursor:grabbing}
+.u4 .u4-splat-toggle,.u4 .u4-splat-status{position:absolute;top:94px;z-index:2;border-radius:9px}
+.u4 .u4-splat-toggle{left:16px;min-height:36px;padding:0 12px;font-family:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.u4 .u4-splat-toggle[aria-pressed="true"]{background:#FFFFFF;color:#1F2421}
+.proto.light .u4 .u4-splat{background:#F6F7F6}
+.proto.light .u4 .u4-splat-toggle[aria-pressed="true"]{background:#1F2421;color:#FFFFFF}
+.u4 .u4-splat-toggle:focus-visible{outline:2px solid #4c9bff;outline-offset:2px}
+.u4 .u4-splat-status{left:86px;min-height:36px;display:flex;align-items:center;padding:0 10px;font-size:12.5px;font-weight:700}
+.u4 .vstop{position:absolute!important;right:16px;bottom:16px;width:132px;height:96px;z-index:3;font-size:17px;border-radius:20px;flex-direction:column;gap:2px}
+.u4 .vstop small{font-size:11px;font-weight:700;opacity:.8}
+.u4 .vslot{position:absolute;right:16px;bottom:16px;z-index:3;display:flex;flex-direction:column;gap:8px;width:132px}
+.u4 .vslot .stop{position:relative;height:96px;border-radius:20px;font-size:16px;flex-direction:column;gap:2px}
+.u4 .vslot .stop small,.u4 .vgo small{font-size:11px;font-weight:600;opacity:.85}
+/* 정지됨 칸 단추는 진짜 button(검토 L3): 브라우저 기본 테두리 · 안쪽 여백 · 글꼴만 지우고 모양은 위 class 그대로 */
+:where(.u4 .vslot) button{border:0;padding:0;font-family:inherit;cursor:pointer}
+.u4 .vgo{height:52px;border-radius:16px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:14px;font-weight:800;color:#fff;background:linear-gradient(180deg,#00c389,#00a676);box-shadow:0 10px 24px rgba(0,195,137,.35),inset 0 1px 0 rgba(255,255,255,.35)}
+.u4 .vgo.big{height:96px;flex-direction:column;gap:3px;font-size:16px;border-radius:20px}
+.u4 .ctl{position:absolute;left:0;right:0;top:614px;height:54px;display:flex;align-items:center;gap:10px}
+.u4 .ctl .btn{position:relative;height:54px;flex-direction:row;gap:8px;padding:0 20px;font-size:14px;border-radius:16px}
+.u4 .ctl .drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
+.u4 .ctl .talk{border-radius:27px}
+.u4 .ctl .keys{position:relative;flex:1;height:54px;display:flex;align-items:center;justify-content:center;gap:4px;border-radius:16px;font-size:12px;font-weight:600;white-space:nowrap}
+.u4 .ctl.dim .btn,.u4 .deck.dim{opacity:.35;pointer-events:none;filter:grayscale(1)}
+.u4 kbd{display:inline-flex;min-width:22px;height:22px;padding:0 5px;border-radius:7px;align-items:center;justify-content:center;background:rgba(255,255,255,.16);border:1px solid rgba(255,255,255,.25);font:700 11px Inter Tight,Noto Sans KR,Noto Sans CJK KR;margin-right:2px}
+.proto.light .u4 kbd{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+.u4 .deck{position:absolute;left:0;right:0;bottom:0;top:682px;border-radius:22px;background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.02));border:1px solid var(--line);--js:150px}
+.u4 .deck .stick{bottom:auto;top:50%;margin-top:-75px}
+.u4 .deck .act div.no{opacity:.45}.u4 .deck .act em{font-style:normal;font-size:10px;font-weight:700;opacity:.55;margin-top:-3px}
+/* 도움말 알약(시안 밖 · 새로 그림 · 팀장 23:48 「촌스럽다」): 가는 선 · 옅은 유리 · 작은 글 */
+.u4 .deck .why{position:absolute;left:50%;top:10px;transform:translateX(-50%);padding:4px 11px;border-radius:999px;background:rgba(20,24,30,.42);border:1px solid rgba(255,255,255,.16);color:rgba(255,255,255,.86);font-size:11.5px;font-weight:600;white-space:nowrap;opacity:0;transition:opacity .2s;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.proto.light .u4 .deck .why{background:rgba(255,255,255,.72);border-color:#DCE0DE;color:#1F2421}.u4 .deck .why.on{opacity:1}
+.u4 .deck .act{left:204px;right:204px;bottom:auto;top:50%;transform:translateY(-50%)}
+.u4 .pane2{border-radius:22px;background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03));border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+.u4 .chk div.r{display:flex;align-items:center;gap:12px;height:54px;padding:0 18px;border-bottom:1px solid var(--line);font-size:15px;font-weight:700}
+.u4 .chk div.r small{margin-left:auto;font-size:13px;font-weight:600;color:var(--mu2)}
+.u4 .veil{position:absolute;inset:64px 0 0 0;background:rgba(8,10,14,.45);backdrop-filter:blur(10px);z-index:5}
+.u4 .modal{left:50%;top:50%;transform:translate(-50%,-50%);width:600px;padding:30px;border-radius:24px;z-index:6}
+.u4 .modal .ttl{color:#1f2421}
+.u4 .mrow{display:grid;grid-template-columns:110px 1fr;row-gap:16px;align-items:center;font-size:15px;margin-top:22px}
+.u4 .fld{height:46px;border-radius:12px;background:rgba(255,255,255,.8);border:1px solid rgba(0,0,0,.08);display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-weight:700}
+.u4 .opt{flex:1;border-radius:18px;padding:20px;background:rgba(255,255,255,.7);border:1.5px solid rgba(0,0,0,.06);color:#1f2421}
+.u4 .opt.on{border-color:var(--pr);box-shadow:0 0 0 4px rgba(0,195,137,.15)}
+.u4 .opt b{display:block;font-size:17px;margin-top:12px}.u4 .opt p{font-size:13px;color:var(--mu);margin-top:5px;line-height:1.5}
+.u4 /* 조이스틱 둘 + 동작 일곱: 폰 조종 화면 (u1/drive_final.html) 의 규칙을 그대로 옮긴 공용 원본. PC 는 .joybig 로 크기만 키운다 */
+.stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;
+ background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.22),rgba(255,255,255,.06) 70%);
+ border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(16px) saturate(1.6);-webkit-backdrop-filter:blur(16px) saturate(1.6);
+ box-shadow:0 12px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.u4 .stick::before{content:"";position:absolute;inset:14px;border-radius:50%;border:1px solid rgba(255,255,255,.18)}
+.u4 .stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
+ background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1);box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 -2px 4px rgba(0,0,0,.15)}
+.u4 .act{position:absolute;bottom:18px;left:160px;right:250px;display:flex;justify-content:space-between}
+.u4 .act div{display:flex;flex-direction:column;align-items:center;gap:4px;color:#fff;font-size:9.5px;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.u4 .act span{width:38px;height:38px;border-radius:50%;display:flex;align-items:center;justify-content:center;
+ background:linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.10));border:1px solid rgba(255,255,255,.4);
+ backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);box-shadow:0 6px 14px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.45)}
+.u4 .act .ic{width:17px;height:17px}
+.u4 .joybig .stick{width:var(--js,168px);height:var(--js,168px)}
+.u4 .joybig .stick i{width:60px;height:60px;margin:-30px 0 0 -30px;transition:transform .08s linear}
+.u4 .joybig .act div{font-size:12.5px;gap:7px;cursor:pointer}
+.u4 .joybig .act span{width:52px;height:52px}
+.u4 .joybig .act .ic{width:24px;height:24px}
+.u4 .joybig .act div.run span{border-color:#00c389;box-shadow:0 0 0 4px rgba(0,195,137,.32),0 6px 14px rgba(0,0,0,.25),inset 0 1px 0 rgba(255,255,255,.45)}
+.u4 .joybig .stick.on{border-color:rgba(0,195,137,.7)}
+.u4 [data-go]{cursor:pointer}
+/* 앱에 놓기(시안 body 자리): 화면 왼쪽 위 0,0 에 1920x1080 그대로 · 앱 머리줄(z 10) 아래 */
+.proto.u4{position:fixed;left:0;top:0;z-index:5;clip-path:inset(64px 0 0 0)}   /* 위 64 px 는 앱 머리줄(PcBar · 시안 .bar)이 보이고 눌리게: 이 화면은 그 아래만 칠한다 */
+.u4 .bub:empty{display:none}
+/* 시뮬 시점 표지(시안 rehearse 파란 점선 규칙): 실제 카메라 영상이 아님을 늘 칸 안에 적는다 */
+.u4 .simtag{z-index:1;padding:3px 9px;font-size:11px;pointer-events:none}
+.u4 .views .small .simtag{right:8px;bottom:7px}
+.u4 .mapv[data-u4-big] .simtag{left:50%;bottom:16px;transform:translateX(-50%)}
+/* 점검 창 「순서 점검 · 상세」 고르기 · 상세 줄(옛 관제 상세 서랍 값을 시안 점검 줄 모양으로) */
+.u4 .chksub{margin-left:14px}
+.u4 .chksub button{height:30px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px;cursor:pointer}
+.u4 .chksub button.on{background:var(--panel2);color:var(--pr3)}
+.u4 .u4-check-tools{gap:8px;flex-wrap:wrap}
+.u4 .u4-settings-shortcut{min-height:38px;padding:0 12px;white-space:nowrap}
+.u4 .chk [data-u4-detail] div.r{height:44px;font-size:14px}
+.u4 .chk [data-u4-detail] div.r small{display:flex;align-items:center;gap:6px}
+.u4 .chk [data-u4-detail] .dl{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u4 .chk [data-u4-detail] .dl:not(:first-child){margin-left:10px}
+.u4 .chk [data-u4-detail] .fh-msg{margin:8px 18px}
+.u4 .chk .u4-events{padding:8px 18px;font-size:13px}
+/* 밝은 판(.proto.light) · 정본 foothold-brand app-tone-1126 DESIGN.md 「밝음 1」 표 값만(tests/u4light.test.js).
+   3D 무대 · 지도 그림은 두 판 같은 어두운 그림이라 그 위 유리 띠는 어두운 유리로 둔다(밝은 유리 위 흰 · 민트 글자는 읽히지 않음).
+   아래 판(조이스틱 · 동작 단추)은 흰 칸이라 동작 글자를 글자색으로 */
+/* 밝은 판 무대가 밝은 결이라 그 위 띠는 밝은 유리(light.pv.css 기본) 위 밝음 1 글자색. 시안 인라인 색(어두운 판 민트 · 흰 · 빨강)을 밝음 1 값으로 */
+.proto.light .u4 .stage3d [data-u4-walk],.proto.light .u4 .stage3d [data-u4-legend] .g.dk:first-child{color:#0E7F63!important}
+.proto.light .u4 .stage3d [data-u4-loc]{color:#1F2421!important}
+.proto.light .u4 .stage3d [data-u4-hot],.proto.light .u4 .stage3d [data-u4-legend] .g.dk:last-child{color:#B8361F!important}
+.proto.light .u4 .stage3d [data-u4-legend] .g.dk:nth-child(2){color:#D9A21F!important}
+.proto.light .u4 .stage3d [data-u4-hot][data-heat="warn"]{color:#D9A21F!important}
+.proto.light .u4 .stage3d [data-u4-simplace]{color:#2F6FE0!important}
+.proto.light .u4 .act div{color:#1F2421;text-shadow:none}
+.proto.light .u4 .act span{background:#FFFFFF;border:1px solid #DCE0DE;box-shadow:0 1px 2px rgba(31,36,33,.06)}
+.proto.light .u4 .vgo{background:#18A07E;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
+/* 밝은 판 무대 · 지도 칸 바탕(팀장 11-28 17:09): 어두운 결 대신 밝음 1 바탕 · 선. 모형 · 바닥 점은 go2view 가 밝은 판 색으로 */
+.proto.light .u4 .stage3d{background:radial-gradient(520px 420px at 50% 42%,#FFFFFF,#F6F7F6 75%);border-color:#DCE0DE;box-shadow:0 1px 2px rgba(31,36,33,.06)}
+.proto.light .u4 .views .vsel span{color:#5E6662}
+.proto.light .u4 .views .vsel span.on{background:#1F2421;color:#FFFFFF}
+/* 라이다 높이 범례(lidar3d qd-legend · 기본 오른쪽 아래)는 이 칸에서 정지 단추 뒤에 가려져 왼쪽 위 지도 이름 아래로 */
+.u4 .mapv[data-u4-big="lidar"] [data-height-legend]{right:auto;bottom:auto;left:16px;top:96px}
+.proto.light .u4 .views{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light .u4 .views::after{background:none}
+.proto.light .u4 .views .small{border-color:#DCE0DE;box-shadow:0 10px 24px rgba(31,36,33,.18)}
+/* 메인 칸 확대(시안 밖 · 새로 그림 · 같은 탭 시안 결): 무대(1920x1080) 안 fixed = 변환된 무대 틀 기준. 키 줄 · 손잡이 판은 아래에 떠 있고 정지는 그 위 오른쪽 */
+.u4 .right[data-u4-zoom]{z-index:6}
+/* 확대 중 창(다시 시작 · 걷기 모드 · 설정): 막과 창이 확대 화면(z 6 · 조작 7) 위로. 막을 누르면 창만 닫힘(검토 L1) */
+.u4 .right[data-u4-zoom] ~ .veil{z-index:8}.u4 .right[data-u4-zoom] ~ .modal{z-index:9}
+.u4 .right[data-u4-zoom] .views{position:fixed;left:0;top:64px;width:1920px;height:1016px;border-radius:0;border:0;z-index:6}   /* 머리줄(모두 정지)은 그대로 보이게 그 아래 */
+/* 위 칸 top 88 = 머리줄 64 아래 24(확대 칸은 64 부터). 확대 = 폰 시안 u1_2 자리(팀장 11-28 23:48): 위 가운데 조종 · 「이동」 키 그림, 아래 양끝 손잡이 · 가운데 동작(판 바탕 없음), 오른쪽 아래 정지 · 그 위 말하기 */
+.u4 .right[data-u4-zoom] .ctl{position:fixed;left:16px;right:16px;top:140px;bottom:auto;justify-content:center;pointer-events:none}
+.u4 .right[data-u4-zoom] .ctl{z-index:7}.u4 .right[data-u4-zoom] .ctl>*{pointer-events:auto}
+.u4 .right[data-u4-zoom] .ctl .btn{height:44px;border-radius:14px}
+.u4 .right[data-u4-zoom] .ctl .keys{flex:none;height:44px;padding:0 14px;gap:5px;font-size:13px;font-weight:700}
+.u4 .right[data-u4-zoom] .ctl.dim>*{pointer-events:none}
+.u4 .right[data-u4-zoom] .deck{position:fixed;left:16px;right:16px;top:auto;bottom:16px;height:200px;z-index:7;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
+.u4 .right[data-u4-zoom] .deck>*{pointer-events:auto}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:172px!important}
+.u4 .right[data-u4-zoom] .deck .act{left:210px;right:360px}
+.u4 .right[data-u4-zoom] .vsel{left:172px;top:24px}
+.u4 .right[data-u4-zoom] .small{right:40px;top:24px;width:320px;height:194px}
+.u4 .zback{position:absolute;left:24px;top:24px;z-index:3;height:40px;padding:0 14px 0 10px;border-radius:12px;display:flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;cursor:pointer}
+.u4 .zback small{font-size:11px;font-weight:600;opacity:.6;margin-left:4px}
+/* 조종 큰 보기 배열(팀장 11/30 00:53 · 01:06 그림): 왼쪽 위 = 돌아가기 · 보기 줄 → 로봇 이름 · 종류 → 지도 이름표 → 임무 카드.
+   조종 시작 · 조종권 단추 = 오른쪽 아래 말하기 · 정지 바로 위 두 칸(세로). 키 안내 = 위 줄 아래 가운데(단추와 겹치지 않음) */
+.u4 .zname{position:absolute;left:24px;top:76px;z-index:3;height:40px;padding:0 14px;border-radius:12px;display:flex;align-items:center;gap:8px;font-size:15px}
+.u4 .zname b{font-weight:800}
+.u4 .zname span{font-size:12px;font-weight:600;opacity:.7}
+.proto.light .u4 .right[data-u4-zoom] .deck{background:none;border:0}
+/* 밝은 판 지도 칸(흰 점토 결 그림) 위 다른 로봇 표: 밝음 1 글자 · 흰 테 */
+.proto.light .u4 .mapin [data-u4-other] text{fill:#1F2421;stroke:#FFFFFF;stroke-width:4px;paint-order:stroke}
+.proto.light .u4 .mapin [data-u4-other] circle{stroke:#FFFFFF}
+/* 키 줄에 「1~4 화면」 칩이 늘어 한 줄에 들도록: 조종 시작 단추는 줄바꿈 없이 */
+.u4 .ctl .btn{white-space:nowrap;padding:0 14px}
+/* 3D 칸 아래 오른쪽 안내: 바닥 점이 글자 위로 비치지 않게 판 바탕을 깐다 */
+.u4 .stage3d .foot .jnote{margin-left:auto;font-size:12.5px;padding:5px 10px;border-radius:9px;background:rgba(12,15,20,.82);position:relative;z-index:1}
+.proto.light .u4 .stage3d .foot .jnote{background:#FFFFFF}
+/* 점검 탭: 시안 일곱 줄 아래 「조종 준비」 작은 머리(시안 밖 · 새로 그림) */
+.u4 .chk .chkprep{font-size:12.5px;font-weight:700;color:var(--mu2);margin:18px 18px 4px}
+/* 시안 u11_4 .whyb(리모컨 우선 덧말) 값 그대로 · 밝은 판 = 밝음 1 칸 · 글자 */
+.u4 .whyb{position:absolute;z-index:3;height:30px;padding:0 12px;border-radius:9px;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#ffffff;background:rgba(12,15,20,.78);border:1px solid rgba(255,255,255,.14)}
+.proto.light .u4 .whyb{color:#1F2421;background:#FFFFFF;border-color:#DCE0DE}
+/* 어두운 판 지도 칸 바탕 = --paper(#12161d) · 서버 판 그림 밖도 같은 색 */
+.u4.proto:not(.light) .mapv{background:#12161d}
+/* 팀장 05:24 D8: 보기 표지는 칸 위(작은 칸 왼쪽 위 · 큰 칸 위 가운데). 표지가 있으면 작은 칸 이름(.cl)은 같은 말이라 숨김 */
+.u4 .views .small .cl{top:7px;bottom:auto}
+.u4 .views .small .simtag{left:8px;top:7px;right:auto;bottom:auto}
+.u4 .mapv[data-u4-big] .simtag{top:16px;bottom:auto}
+.u4 .views .small:has(.simtag) .cl{display:none}
+/* D10: 말하기는 폰처럼 정지 위(보기 칸 안 정지 위 끝 488 - 8). .ctl(위 614) 기준. 정지 잠금이면 다시 시작 칸(52 + 8 + 96) 위 */
+.u4 .right:not([data-u4-zoom]) .ctl .talk{position:absolute;right:16px;top:-190px;width:132px;height:56px;flex-direction:column;gap:2px;padding:0;border-radius:18px;font-size:12.5px;z-index:4}
+.u4 .ctl .keys span{display:inline-flex;align-items:center;gap:3px}
+.u4 .ctl .keys span+span::before{content:"·";margin:0 6px 0 2px;opacity:.5}
+/* D12: 지도 칸 빈 자리는 바닥색(어두운 판 바탕 = 서버 판을 옮겨 칠하는 --paper) · 확대 조종 아래 동작은 가운데로 좁게 · 조이스틱은 안쪽 */
+.u4 .mapv[data-u4-map]{background:#12161d}
+.proto.light .u4 .mapv[data-u4-map]{background:#F6F7F6}
+.u4 .right[data-u4-zoom] .deck .act{left:50%;right:auto;transform:translate(-50%,-50%);justify-content:center;gap:22px}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]{left:72px!important}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:236px!important}
+/* 왼쪽 목록 상태 묶음(D1 · 11-29): 「로봇 9」 수 · 골라 보기 칩 · 묶음 머리. 색은 시안 변수만 */
+.u4 .rail{display:flex;flex-direction:column}
+.u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
+/* 골라 보기 칩 다섯은 한 줄 · 같은 폭(팀장 20:03 · 14) */
+.u4 .rchips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;padding:0 0 10px}
+:root:lang(en) .u4 .rchips{grid-template-columns:repeat(3,minmax(0,1fr))}   /* 영어 이름은 다섯 칸에 겹침 → 세 칸 두 줄(A20) */
+.u4 .rchips>span{white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:0;height:28px;padding:0 2px;border-radius:9px;border:1px solid var(--line);font-size:11.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap}
+.u4 .rchips>span b{font-weight:800}
+.u4 .rchips>span.on{background:var(--pr);border-color:var(--pr);color:#fff}
+.u4 .rlist{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:10px}
+.u4 .rgrp{display:flex;flex-direction:column;gap:5px}
+.u4 .rhead{display:flex;align-items:center;gap:6px;padding:0 8px;font-size:12px;font-weight:700;color:var(--mu2)}
+.u4 .rhead b{font-weight:800}
+.u4 .rnone{margin:0;padding:6px 8px;font-size:12px;color:var(--mu2)}
+/* 아이폰식 배터리(D2 · 11-29): 전지 그림 안 숫자 + 게이지. 20 % 아래 빨강(--red) · 충전 중 초록(--pr) + 번개. 색은 시안 변수만 */
+.proto .bat{display:inline-flex;align-items:center;gap:1px;vertical-align:middle;color:inherit}
+.proto .bat-body{position:relative;width:36px;height:18px;border-radius:5px;border:1.5px solid currentColor;overflow:hidden;box-sizing:border-box}
+.proto .bat-fill{position:absolute;left:0;top:0;bottom:0;background:currentColor;opacity:.28}
+.proto .bat.low .bat-fill{background:var(--red);opacity:.9}
+.proto .bat.chg .bat-fill{background:var(--pr);opacity:.75}
+.proto .bat-n{position:relative;display:flex;align-items:center;justify-content:center;gap:1px;height:100%;font-size:10.5px;font-weight:800;line-height:1;letter-spacing:-.2px}
+.proto .bat.low .bat-n{color:var(--red)}
+.proto .bat-bolt{width:7px;height:10px;fill:currentColor}
+.proto .bat-nub{width:2.5px;height:7px;border-radius:0 2px 2px 0;background:currentColor;opacity:.6}
+/* 관절을 따라가는 경고 라벨(D4 · 11-29): 점(관절 자리)에서 선 하나로 라벨까지. 라벨은 늘 몸 앞(3D 위 글 층 · 흐리게 하지 않음 · 재검 u4_2),
+   관절이 몸 뒤에 가려지면 선만 점선으로 남겨 「뒤쪽」 임을 보임 */
+.u4 .jpin{position:absolute;width:0;height:0;pointer-events:none;z-index:4}
+.u4 .jpin .jline{position:absolute;left:0;top:-40px;width:40px;height:40px;overflow:visible;fill:none;stroke:currentColor;stroke-width:1.4;color:var(--mu2)}
+.u4 .jpin[data-behind] .jline{stroke-dasharray:3 3;opacity:.6}
+.u4 .jpin .warntag{left:26px;top:calc(-39px - var(--dy,0px))}   /* 넘은 관절마다 라벨(W67 · 팀장 12:58) · 같은 쪽은 go2view 가 --dy 만큼 위로 비킴 */
+.u4 .jpin .jline{transform-origin:50% 100%;transform:scale(1,var(--dyk,1))}   /* 비킨 만큼 선을 늘려 라벨에 닿게 */
+.u4 .jpin[data-side-l] .warntag{left:auto;right:26px}
+.u4 .jpin[data-side-l] .jline{left:-40px;transform:scale(-1,var(--dyk,1))}
+/* 3D 칸 왼쪽 위 데이터 정보 칸(D6 · W106 팀장 11/30 20:50 센서 흐름만): 바탕은 위 정지 카드와 같은 유리(g dk) · 줄마다 점 · 이름 · 받는 값 / 로봇 값.
+   점 색은 이미 쓰는 값: 초록 #00c389(받는 중 점) · 노랑 #f2b705(주의) · 밝은 판 #18A07E · #D9A21F. 값 글은 색 없음(점이 상태) */
+.u4 .lmx.g{position:absolute;left:24px;z-index:3;padding:8px 14px 9px;border-radius:12px;box-sizing:border-box}
+.u4 .lmx-tab{width:100%;border-collapse:collapse;font-size:13px;line-height:1.35;color:inherit}
+.u4 .lmx-tab th{font-weight:600;text-align:left;padding:6px 10px 6px 0;white-space:nowrap}.u4 .lmx-tab td{padding:6px 0;text-align:right;white-space:nowrap}
+.u4 .lmx-tab tbody tr{border-top:1px solid rgba(255,255,255,.08)}.proto.light .u4 .lmx-tab tbody tr{border-top-color:#DCE0DE}   /* 안 그림: 줄 사이 가는 선 */
+.u4 .lmx-tab thead th,.u4 .lmx-tab thead td{font-size:11px;font-weight:600;padding:2px 0 7px;opacity:.6}
+.u4 .lmx-tab tbody th{opacity:.88}
+.u4 .lmx-tab b{font-weight:800}.u4 .lmx-tab small{font-size:11px;font-weight:600;opacity:.7}
+.u4 .lmx-tab small.side{opacity:.6}
+.u4 .lmx-tab .none{font-weight:700;opacity:.8}
+.u4 .lmx-dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:8px;vertical-align:1px;background:rgba(255,255,255,.35)}
+.u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#00c389}.u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#f2b705}
+.proto.light .u4 .lmx-dot{background:#5E6662;opacity:.45}
+.proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot,.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{opacity:1}
+.proto.light .u4 .lmx-tab tr[data-dot="ok"] .lmx-dot{background:#18A07E}.proto.light .u4 .lmx-tab tr[data-dot="slow"] .lmx-dot{background:#D9A21F}
+/* 멈춘 카메라(마지막 그림): 경고는 큰 칸 위 가운데 배지 아래 · 지도 작은 창(오른쪽 위 248 × 150)에 가리지 않게 · 배지는 주의 색 테두리(Codex b5b87a70 P2) */
+.u4 .simtag.held{border-color:#F2B705;color:#F2B705}
+.proto.light .u4 .simtag.held{border-color:#D9A21F;color:#1F2421}
+/* D11 조종권 단추: 정지 잠금(.ctl.dim)에도 회수 · 돌려주기 · 요청 취소는 누를 수 있게. 요청은 흐림 그대로(잠금은 내가 쥔 로봇이라 요청이 나올 일이 없음) */
+.u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}
+/* F13: 정지 잠금에도 「조종 중」(조종권 반납)은 진짜 클릭을 받게. 흐린 .btn 의 pointer-events:none 이 단추를 덮어 클릭이 .ctl 로 갔음 */
+.u4 .ctl.dim .btn[data-u4-drive="mine"]{opacity:1;pointer-events:auto;filter:none}
+/* 조종 칸 막힘 까닭(lead 06:57): 동작 아래 흐린 한 줄 · 조종 시작 옆 한 줄(키 안내 자리) */
+.u4 .deck .why.dim{opacity:.7}
+/* 잠금이 풀린 뒤에도 멈춘 임무가 있으면 「임무 재개」 를 정지 단추 위에(팀장 14:33) */
+.u4 .vgos{position:absolute;right:16px;bottom:120px;z-index:5;display:flex;gap:6px;flex-direction:column;align-items:stretch;width:150px}   /* 임무 단추 한 자리 · 세로(이어 가기 → 취소 → 복귀 · 팀장 11/30 17:24 7 · W95) · 말하기(z 4)보다 위 */
+.u4 .right:not([data-u4-zoom]) .vgo.resume{height:40px;border-radius:13px;font-size:13px}
+.u4 .vgo.resume{position:static;width:auto;min-width:96px;padding:0 14px;white-space:nowrap;border:0;font-family:inherit;cursor:pointer}   /* 말하기(z 4)보다 위 · 겹쳐도 재개가 눌림(Codex b77e858c P1) */
+.u4 .vfold{height:36px;padding:0 12px;border-radius:12px;display:flex;align-items:center;font-size:12px;font-weight:700;white-space:nowrap}   /* 직접 조종 중 접힌 멈춘 임무 */
+.u4 .right:not([data-u4-zoom]):has(.vgo.resume) .ctl .talk{top:-238px}   /* 임무 단추(40 · 사이 6)가 정지 위에 쌓인 만큼 말하기를 그 위로(Codex 99003c5a P2 · W95 세로 묶음) */
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="2"]) .ctl .talk{top:-284px}
+.u4 .right:not([data-u4-zoom]):has(.vgos[data-u4-vgos-n="3"]) .ctl .talk{top:-330px}
+/* 잠금 뒤 칸에 「복귀」 가 더 있으면(재개 52 + Damping 96 + 복귀 52) 말하기를 한 칸(60) 더 위로 · 다시 시작 하나(96) + 복귀면 평소 잠금 자리(W37 · 팀장 그림 29 「재개가 말하기를 덮음」 OWNER-0243 12 · SCREEN-SPEC-1130 R06) */
+.u4 .right:not([data-u4-zoom]):has(.vslot [data-u4-return]) .ctl.dim .talk{top:-250px}   /* W95: 잠금 칸 = 복귀 52 + 정지/Damping 96(「정지 풀기」 없앰) */
+/* 로봇 설정 창 어둠 판(lead 15:30): 시안 창 유리(.g · 밝음)가 어둠 판에서도 밝은 유리라 흰 글 · 흐린 글이 묻힘 → 머리줄 펼침(frame.pv.css ap-menu)의 어둠 값 그대로.
+   기체번호 「없음」(.mu2) 도 이 판의 흐린 글 값으로 올라감. 밝은 판(.proto.light)은 그대로 */
+.proto:not(.light) .u4 .set[data-u4-tab="settings"]{background:linear-gradient(180deg,rgba(255,255,255,.06),rgba(255,255,255,.03)),rgba(12,15,20,.95);border:1px solid rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.06);color:#fff;--ink:#fff;--mu:rgba(232,235,240,.7);--mu2:rgba(232,235,240,.7);--line:rgba(255,255,255,.1)}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .ttl{color:#fff}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .fld{background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.12);color:#fff}
+.proto:not(.light) .u4 .set[data-u4-tab="settings"] .fld option{background:#0c0f14;color:#fff}
+.u4 .ctl .keys.haswhy{flex-direction:column;gap:2px;padding:0 12px;min-width:0}
+.u4 .ctl .keys .khint{display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
+/* #18 (W3 w07 영어 1440): 「Start driving」 · 「Give back」 이 같이 있으면 키 줄이 칸보다 넓어 끝 「Mode」 가 칸 밖으로 잘림.
+   칸은 줄어들 수 있게 · 넘치는 키 줄은 두 줄로 접고, 칸 높이는 내용만큼(위 까닭 줄 dwhy 가 눌리지 않게) */
+.u4 .ctl .keys{min-width:0}
+.u4 .ctl .keys .khint{flex-wrap:wrap;row-gap:2px;max-width:100%}
+.u4 .ctl .keys.haswhy{height:auto;min-height:54px;padding-top:4px;padding-bottom:4px}
+.u4 .ctl .keys span[data-line-start]::before{content:none}
+/* 까닭 줄 글은 화면에서 11px 이상(W31 · 무대 배율 --stage-s: 1440 × 900 에서 0.75 라 11px 이 8px 로 보이던 것 · App .proto) */
+.u4 .ctl .keys .dwhy{max-width:100%;font-size:max(11px,calc(11px / var(--stage-s,1)));font-weight:600;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .right[data-u4-zoom] .ctl .keys.haswhy{height:auto;min-height:44px;padding:4px 14px}
+.u4 .right[data-u4-zoom] .ctl .keys .dwhy{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-align:center}
+/* A24 「부르기」 알약 (app-design-lx 18:24): 말하기 단추 왼쪽 옆 같은 높이 가운데 · 켜면 파랑(--ok) · 이름 들은 뒤 한 마디는 A6 듣는 중 모양(기본 눌림) */
+/* 측정(총괄 · 팀장 20:03 · 15): 점검 칸 머리 「순서 점검 · 상세」 옆 단추 · 누르면 그 아래 칸 */
+.u4 .chk .meas{position:relative;display:inline-flex}
+.u4 .chk .meas>.btn{height:34px;padding:0 14px;font-size:13px}
+.u4 .chk .measpop{position:absolute;left:0;top:calc(100% + 6px);z-index:6;width:340px;padding:10px 12px;border-radius:12px;font-size:12.5px}
+/* 점검 「상세」 최근 사건은 접지 않고 바로(팀장 20:03 · 15) */
+.u4 .chk .u4-events .hs-code{font-size:11.5px;color:var(--mu2)}
+/* 로봇 설정 오른쪽 칸(팀장 20:03 · 16): 점검 칸과 같은 자리 · 길면 칸 안 스크롤 */
+.u4 .set{position:absolute;inset:0;padding:22px 26px 22px;overflow-y:auto;scrollbar-color:var(--mu2) transparent}
+/* 고르기 칸(pick.tsx · 팀장 20:03 · 16): 기본 select 대신 .fld 모양 단추 + 아래 목록 · 색은 시안 변수와 이 파일의 어둠 판 값 */
+.u4 .pick{position:relative;display:block;min-width:0}
+.u4 .pick>.fld{width:100%;box-sizing:border-box;font:inherit;font-size:15px;font-weight:800;color:inherit;cursor:pointer;gap:8px;text-align:left}
+.u4 .pick>.fld:disabled{cursor:default;opacity:.6}
+.u4 .pick>.fld[aria-expanded="true"]{border-color:var(--pr)}
+.u4 .pick-list{position:absolute;left:0;right:0;top:calc(100% + 6px);z-index:20;max-height:240px;overflow-y:auto;margin:0;padding:6px;list-style:none;border-radius:12px;border:1px solid var(--line);background:#FFFFFF;box-shadow:0 14px 34px rgba(0,0,0,.18);scrollbar-color:var(--mu2) transparent}
+.u4 .pick-list [role="option"]{display:flex;align-items:center;height:40px;padding:0 12px;border-radius:8px;font-size:14.5px;font-weight:700;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .pick-list [role="option"]:hover,.u4 .pick-list [role="option"]:focus-visible{background:rgba(0,0,0,.05);outline:none}
+.u4 .pick-list [role="option"][aria-selected="true"]{color:var(--pr3)}
+.proto:not(.light) .u4 .pick-list{background:#0c0f14;border-color:rgba(255,255,255,.12);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff}
+.proto:not(.light) .u4 .pick-list [role="option"]:hover,.proto:not(.light) .u4 .pick-list [role="option"]:focus-visible{background:rgba(255,255,255,.07)}
+/* 담당 넘기기 후보 목록: 칸 안에서 스크롤(아래로 쏟아지지 않게 · 팀장 20:03 · 16) */
+.u4 [data-transfer-list]{max-height:200px;overflow-y:auto;border:1px solid var(--line);border-radius:12px;padding:4px 10px;scrollbar-color:var(--mu2) transparent}
+/* 지도가 없는 현장(팀장 23:07): 빈 검은 칸 대신 할 일 한 줄 · 큰 칸 · 작은 칸 같은 꼴 */
+.u4 .mapv.nomap{display:flex;align-items:center;justify-content:center;text-align:center;padding:14px;font-size:15px;font-weight:700;color:#9aa19d}
+.u4 .views .small .mapv.nomap{font-size:12px;padding:10px 10px 24px;line-height:1.35}
+/* 실패 45 (W1 s33_lidar): 큰 칸 라이다 「자세 정보 없음」(lidar3d 인라인 오른쪽 아래 bottom 46)이 정지 · 말하기 단추에 가려 잘림 → 오른쪽 위 작은 칸(right 16 · top 16 · 248 × 150) 바로 아래 */
+.u4 .mapv[data-u4-big] [data-l3-nopose]{right:16px;left:auto;top:176px;bottom:auto!important;max-width:248px;z-index:3}
+/* 라이다 큰 칸 「뒤 2 m」(RearBack · W73): 오른쪽 위 작은 카메라 칸(top 16 · 높이 150) 바로 아래 · 「자세 정보 없음」 이 있으면 그 아래. 전체 조종(zoom)은 작은 칸이 24 + 194 */
+.u4 .mapv[data-u4-big] [data-lidar3d] [data-u4-home3d]{right:16px!important;top:176px!important}
+.u4 .mapv[data-u4-big] [data-l3-nopose]~[data-u4-home3d]{top:232px!important}
+.u4 .right[data-u4-zoom] .mapv[data-u4-big] [data-lidar3d] [data-u4-home3d]{right:40px!important;top:228px!important}
+.u4 .deck .why:has(.ap-note-b){white-space:normal;width:max-content;max-width:440px;border-radius:12px;padding:8px 12px}   /* 제목 + 설명 두 줄이면 알약 대신 둥근 칸(팀장 23:41) */
+/* 키 안내 보이기(팀장 01:06): 조종 시작 · 큰 보기에 3 초 뒤 흐려지며 숨음(robotu4 useKeyShow · 마우스 올림 · ? 로 다시). 까닭 줄(.dwhy)은 남김 · 움직임 줄이기면 전환 없이 */
+.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:opacity .45s ease}
+/* 옛: 숨김 = opacity 0(.keys[data-u4-keys-hide]:not(.haswhy) · .khint opacity 0 · haswhy 면 .khint 없앰). W67(팀장 12:50): 큰 보기는 3 초 뒤 한 줄(.mini)로 줄어듦(폭 · 높이 보간은 robotu4 KEYS_MORPH_MS) */
+.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}
+.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;min-height:0;padding:0 16px;border-radius:18px}
+.u4 .ctl .keys .kmini{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1060px}
+@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
+/* 큰 보기 배열 한 벌(팀장 11/30 02:43 29.png · 02:48 30.png 「하나씩 다 설명해줘야 하냐」): 상태마다 자리를 따로 셈하지 않고 세 칸 흐름으로만 쌓는다.
+   왼쪽 위 = zleft(이름 → 지도 이름표 → 임무 카드 → 실시간 정보) · 위 가운데 = .ctl 세로(키 줄 → 알림 한 칸 ztoast) · 오른쪽 아래 = zdock(멈춘 임무 묶음 → 조종 → 조종권 → 말하기 → 재개 · 복귀 · 정지/Damping).
+   폭: zleft 24 ~ 404 · 가운데 칸 최대 1100(410 ~ 1510) · 작은 지도 1560 ~ 1880(위 282 까지) · zdock 1736 ~ 1896 · 오른쪽 손잡이 오른쪽 끝 1668(deck right 16 + 236) */
+.u4 .right[data-u4-zoom] .zleft{position:absolute;left:24px;top:76px;width:380px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:10px}
+.u4 .right[data-u4-zoom] .zleft>*{position:static!important;left:auto;top:auto;bottom:auto;max-width:100%;box-sizing:border-box}
+.u4 .right[data-u4-zoom] .ctl{height:auto;flex-direction:column;align-items:center;gap:8px}
+.u4 .right[data-u4-zoom] .ctl>.keys,.u4 .right[data-u4-zoom] .ctl>.ztoast{max-width:1100px}
+.u4 .right[data-u4-zoom] .ztoast{position:relative;flex:none;box-sizing:border-box;padding:8px 16px;border-radius:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13.5px;line-height:1.5;text-align:center}
+.u4 .right[data-u4-zoom] .ztoast>.tag{display:inline!important;position:static;padding:0;border:0;border-radius:0;background:none;box-shadow:none;white-space:nowrap!important;font-size:13.5px!important;line-height:1.5!important}
+.u4 .right[data-u4-zoom] .ztoast>.tag::before{display:inline-block;margin-right:6px;vertical-align:1px}
+.u4 .right[data-u4-zoom] .ztoast>.tag+.tag{margin-left:16px}
+.u4 .right[data-u4-zoom] .zdock{position:absolute;right:24px;bottom:24px;width:160px;z-index:5;display:flex;flex-direction:column;align-items:stretch;gap:8px}
+.u4 .right[data-u4-zoom] .zdock>.btn{position:relative;height:44px;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:8px;padding:0;font-size:14px;border-radius:14px;white-space:nowrap}
+.u4 .right[data-u4-zoom] .zdock>.drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
+.u4 .right[data-u4-zoom] .zdock>.talk{height:72px;flex-direction:column;gap:3px;border-radius:20px;font-size:13px}
+.u4 .right[data-u4-zoom] .zdock.dim>.btn{opacity:.35;pointer-events:none;filter:grayscale(1)}
+.u4 .right[data-u4-zoom] .zdock.dim>.btn.lease:not([data-u4-lease="request"]),.u4 .right[data-u4-zoom] .zdock.dim>.btn[data-u4-drive="mine"]{opacity:1;pointer-events:auto;filter:none}
+.u4 .right[data-u4-zoom] .zdock>.vstop,.u4 .right[data-u4-zoom] .zdock>.vslot{position:relative!important;right:auto;bottom:auto;width:auto}
+.u4 .right[data-u4-zoom] .zdock>.vslot>.damp,.u4 .right[data-u4-zoom] .zdock>.vslot>.vgo.big{order:1}   /* 잠금 뒤: 재개 → 복귀 → Damping(큰 빨강은 정지 자리 그대로 맨 아래) */
+.u4 .right[data-u4-zoom] .zdock>.vgos{position:static;flex-direction:column;align-items:stretch;gap:6px;margin-bottom:6px}   /* 멈춘 임무 = 맨 위 작은 묶음 */
+.u4 .right[data-u4-zoom] .zdock .vgo.resume{height:36px;min-width:0;padding:0 10px;font-size:13px;border-radius:12px;box-shadow:0 6px 14px rgba(0,195,137,.28)}
+.u4 .right[data-u4-zoom] .zdock .vfold{height:auto;padding:8px 10px;white-space:normal;line-height:1.35}
+.u4 .right[data-u4-zoom] .u4-splat-toggle,.u4 .right[data-u4-zoom] .u4-splat-status{top:24px;left:auto}   /* 3DGS 는 위 줄 · 작은 지도(1560~) 왼쪽 */
+.u4 .right[data-u4-zoom] .u4-splat-toggle{right:376px}
+.u4 .right[data-u4-zoom] .u4-splat-status{right:446px}
+/* W58 큰 칸 깊이(mai 12:22): 그림은 카메라 큰 칸처럼 칸을 꽉(겹 칸은 카메라 때처럼 위에 얹음) · 범례는 그림 아래쪽 안 · 정지 단추(오른쪽 16 + 132) 왼쪽 끝 전까지 */
+/* W69: 깊이 오른쪽 아래 작은 칸은 정지 칸(오른쪽 16 · 폭 132) 왼쪽 · 옛 판: 범례 한 줄 right 160px */
+.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px, calc((100cqw - min(100cqw, 100cqh * var(--har, 1.3333))) / 2 + 10px))}
+.u4 .right[data-u4-zoom] .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(24px, calc((100cqw - min(100cqw, 100cqh * var(--har, 1.3333))) / 2 + 10px));bottom:max(24px, calc((100cqh - min(100cqh, 100cqw / var(--har, 1.3333))) / 2 + 10px))}
+/* W68 지도 위치 맞추기(팀장 12:32): 3D 칸 아래 글 옆 단추 · 보기 칸 안 맞추기 칸(제목 줄 왼쪽 위 · 판 왼쪽 · 오른쪽 위 작은 칸(라이다) 아래 단추 줄). 정지 칸(오른쪽 아래 vslot)과 겹치지 않게 위로 붙임 */
+.u4 .u4-al-open{font-family:inherit;cursor:pointer;color:#00c389;border-color:rgba(0,195,137,.55)}
+.u4 .u4-al-open::before{display:none}
+.u4 .u4-al-open[aria-disabled="true"]{color:rgba(255,255,255,.55);border-color:rgba(255,255,255,.22);cursor:default}
+.proto.light .u4 .stage3d .u4-al-open{color:#0E7F63!important}
+.proto.light .u4 .stage3d .u4-al-open[aria-disabled="true"]{color:#5E6662!important}
+.proto.light .u4 .stage3d [data-u4-align-weak]{color:#D9A21F!important}
+.u4 .u4-align{z-index:1}
+.u4 .u4-al-head{position:absolute;left:16px;top:16px;right:276px;height:52px;z-index:3;display:flex;align-items:center;gap:10px;padding:0 6px 0 14px;border-radius:14px}
+.u4 .u4-al-head b{font-size:14px;white-space:nowrap}
+.u4 .u4-al-head .pick>.fld{min-height:38px;background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.16);color:#fff}
+.u4 .u4-al-head .pick-list{background:#161a20;color:#fff}
+.proto.light .u4 .u4-al-head .pick>.fld{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+.proto.light .u4 .u4-al-head .pick-list{background:#FFFFFF;color:#1F2421}
+.u4 .u4-al-x{flex:none;width:38px;height:38px;padding:0;cursor:pointer;font-family:inherit}
+.u4 .u4-al-map{position:absolute;left:16px;top:78px;right:276px;bottom:16px;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.u4 .u4-al-side{position:absolute;right:16px;top:182px;width:248px;box-sizing:border-box;z-index:3;display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:14px}
+.u4 .u4-al-side button{height:44px;width:100%;font-family:inherit;font-size:14px;cursor:pointer;border:0}
+.u4 .u4-al-side button.btns{border:1px solid rgba(255,255,255,.12)}
+.u4 .u4-al-side button:disabled{opacity:.5;cursor:default}
+.u4 .u4-al-deg{font-size:13px;font-weight:800}
+.u4 .u4-al-why{margin:0;font-size:12.5px;line-height:1.45;color:var(--mu2)}
+.u4 .u4-al-why.bad{color:#ff4d4f}
+.proto.light .u4 .u4-al-why.bad{color:#B8361F}
+
+/* W67 큰 보기(팀장 12:50 · 12:53 · 46 · 47.png): 지도 이름표는 보기 단추 줄 바로 오른쪽 · 로봇 이름 칩 대신 로봇 카드 한 장(이름 종류 · 임무 + 머리 칩 값 다섯 줄 + 관절 경고) */
+.u4 .views .zbar{position:absolute;left:16px;top:16px;z-index:2;display:flex;align-items:center;gap:8px}
+.u4 .views .zbar>.vsel,.u4 .views .zbar>.mapname{position:static}
+.u4 .right[data-u4-zoom] .zbar{position:absolute;left:172px;top:24px;z-index:2;display:flex;align-items:center;gap:8px}
+.u4 .right[data-u4-zoom] .zbar>.vsel,.u4 .right[data-u4-zoom] .zbar>.mapname{position:static}
+.u4 .right[data-u4-zoom] .zbar>.mapname{height:38px;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;border-radius:12px;font-size:12.5px}
+.u4 .zcard{width:100%;box-sizing:border-box;padding:14px 16px;border-radius:18px;display:flex;flex-direction:column;gap:8px}
+.u4 .zcard .zc-head{display:flex;align-items:center;gap:9px;min-width:0;font-size:15px}
+.u4 .zcard .zc-ico{flex:none;width:30px;height:30px;border-radius:10px;display:flex;align-items:center;justify-content:center;background:rgba(0,195,137,.16);color:#00c389}
+.u4 .zcard .zc-name{display:flex;align-items:baseline;gap:6px;flex:none}
+.u4 .zcard .zc-name b{font-weight:800}
+.u4 .zcard .zc-name span{font-size:12px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-run{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:800}
+.u4 .zcard .zc-run::before{content:"·";margin:0 7px 0 1px;opacity:.5}
+.u4 .zcard .zc-bar{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.14)}
+.u4 .zcard .zc-bar em{display:block;height:100%;border-radius:2px;background:#00c389}
+.u4 .zcard .zc-line{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-rows{display:flex;flex-direction:column;border-top:1px solid rgba(255,255,255,.08)}
+.u4 .zcard .zc-rows .r{display:flex;align-items:center;gap:8px;height:30px;font-size:13px;border-bottom:1px solid rgba(255,255,255,.06)}
+.u4 .zcard .zc-rows .r:last-child{border-bottom:0}
+.u4 .zcard .zc-rows .r .ic{flex:none;opacity:.75}
+.u4 .zcard .zc-rows .k{flex:none;width:44px;color:var(--mu2);font-weight:600}
+.u4 .zcard .zc-rows b{font-weight:800;white-space:nowrap}
+.u4 .zcard .zc-rows small{margin-left:auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:600;color:var(--mu2)}
+.u4 .zcard .zc-rows .r.warn b,.u4 .zcard .zc-rows .r.warn .ic{color:#f2b705;opacity:1}
+.u4 .zcard .zc-rows .r.bad b,.u4 .zcard .zc-rows .r.bad .ic{color:#ff4d4f;opacity:1}
+.u4 .zcard .zc-heat{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:12px;font-size:13px;line-height:1.4}
+.u4 .zcard .zc-heat small{font-size:12px;font-weight:600;color:var(--mu)}
+.u4 .zcard .zc-heat.warn{background:rgba(242,183,5,.12);color:#f2b705}
+.u4 .zcard .zc-heat.bad{background:rgba(255,77,79,.12);color:#ff4d4f}
+.proto.light .u4 .zcard .zc-bar{background:rgba(31,36,33,.10)}
+.proto.light .u4 .zcard .zc-rows{border-top-color:rgba(31,36,33,.08)}
+.proto.light .u4 .zcard .zc-rows .r{border-bottom-color:rgba(31,36,33,.06)}
+.proto.light .u4 .zcard .zc-rows .r.warn b,.proto.light .u4 .zcard .zc-rows .r.warn .ic,.proto.light .u4 .zcard .zc-heat.warn{color:#D9A21F}
+.proto.light .u4 .zcard .zc-rows .r.bad b,.proto.light .u4 .zcard .zc-rows .r.bad .ic,.proto.light .u4 .zcard .zc-heat.bad{color:#B8361F}
+
+
+/* W95 (팀장 11/30 17:24 · GUARD 208d5a68) */
+/* 4 · GUARD 6: 보통 보기는 지도 이름표를 보기 단추 줄 밑으로(위 가운데 「앞 카메라」 표지를 가리지 않게) · 큰 보기는 그대로 옆 */
+.u4 .right:not([data-u4-zoom]) .views .zbar{flex-direction:column;align-items:flex-start;gap:6px}
+/* 3: 큰 보기 알림 한 칸(ztoast) 안 정지 카드는 유리 한 겹만(겉 칸이 유리 · 카드는 글만) */
+.u4 .right[data-u4-zoom] .ztoast>.stopcard.g{background:none;border:0;box-shadow:none;padding:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+/* 7: 키 안내는 한 줄(방향키 한 칸 · 사이 점 좁게). 칸이 모자라면 옛 규칙대로 접음 */
+.u4 .ctl .keys .kin{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%}
+.u4 .ctl .keys .khint{gap:3px}
+.u4 .ctl .keys span+span::before{margin:0 4px 0 1px}
+/* 6: 큰 보기 키 줄이 줄고 펴지는 동안(data-morph) 글이 좁은 폭에 다시 접히지 않음 · 칸 밖은 잘림(뒤틀림 없음) */
+.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}
+.u4 .ctl .keys[data-morph] .dwhy{white-space:nowrap;display:block}
+.u4 .ctl .keys[data-morph] .kin{width:max-content}
+/* GUARD 3: 큰 보기 임무 단추 묶음(조종 끝내기 위) · 취소 확인 줄은 그 묶음 안 */
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm]{margin:2px 0 0;padding:8px 10px;border-radius:12px;font-size:12px;line-height:1.4;background:rgba(12,15,20,.82);color:#fff}
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm] .btns{height:30px;padding:0 10px;margin-top:6px;font-size:12px}
+.u4 .right[data-u4-zoom] .zdock [data-u4-run-why]{font-size:12px;color:#ff4d4f}
+.proto.light .u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm]{background:#FFFFFF;color:#1F2421;border:1px solid #DCE0DE}
+.proto.light .u4 .right[data-u4-zoom] .zdock [data-u4-run-why]{color:#B8361F}
+/* 10 · GUARD 7: 큰 보기 왼쪽 위 카드와 아래 실시간 표 같은 폭 · 같은 좌우 선 · 카드 머리 임무 이름은 오른쪽 끝(빈 칸 없음) */
+.u4 .right[data-u4-zoom] .zleft{width:340px}
+.u4 .right[data-u4-zoom] .zleft>.lmx{width:100%;border-radius:18px}
+.u4 .right[data-u4-zoom] .zleft .lmx-tab{width:100%}
+.u4 .zcard .zc-run{margin-left:auto;text-align:right}
+.u4 .zcard .zc-run::before{content:none}
+/* W98 (GUARD 5d890ced 1 · 시안 u4_1): 3D 칸 오른쪽 위 = 시점 바꾸기 단추(점 없음 · 화살) + 「끌어서 돌려 보기」 안내 */
+.u4 .stagetr .vbtn{font-family:inherit;color:inherit}
+.u4 .stagetr .vbtn::before{display:none}
+.u4 .stagetr .hint{right:auto;top:auto}
+.u4 .u4-al-loc{font-family:inherit;cursor:pointer}
+.u4 .u4-al-loc[aria-disabled="true"]{cursor:default}
+/* mai 18:18 (1): 정지 잠김 중 「조종 놓기」 = 주 단추 바로 아래 작은 단추(보통 보기는 조종 줄 밑 · 큰 보기는 오른쪽 아래 묶음 안 주 단추 다음) · 잠김 흐림에서도 누름 */
+.u4 .right:not([data-u4-zoom]) .ctl .btn.letgo{position:absolute;left:0;top:60px;height:32px;padding:0 14px;font-size:12.5px;border-radius:11px;z-index:4}
+.u4 .right[data-u4-zoom] .zdock>.btn.letgo{height:32px;font-size:12.5px;border-radius:11px}
+.u4 .ctl.dim .btn.letgo,.u4 .right[data-u4-zoom] .zdock.dim>.btn.letgo{opacity:1;pointer-events:auto;filter:none}
+/* GUARD 5d890ced 2: 큰 보기 오른쪽 아래 단추 묶음은 한 폭 · 한 오른쪽 선(임무 묶음이 150 으로 9 px 안쪽이었음) */
+.u4 .right[data-u4-zoom] .zdock>.vgos{width:auto}
+/* W98 시안 u4_6: 로봇 추가 고르기 카드 글은 왼쪽 정렬(단추 기본 가운데 정렬을 끔) */
+.u4 .opt{text-align:left;font-family:inherit;cursor:pointer;display:block}
+/* W98 밝은 판 작은 칸 이름(「지도」 · 「라이다」): 흰 판 위 흰 글이라 안 보였음 → 밝은 알약 위 어두운 글 */
+.proto.light .u4 .views .small .cl{color:#1F2421;text-shadow:none;background:rgba(255,255,255,.88);padding:2px 7px;border-radius:7px;box-shadow:0 1px 3px rgba(31,36,33,.18)}
+/* W98 시안 u4_3: 음성 답 말풍선(왼쪽 위 「「앉아」 알아들음」 꼬리표 아래) */
+.u4 .vbub{max-width:100%;box-sizing:border-box;padding:12px 16px;border-radius:16px;font-size:15px;line-height:1.4}
+.u4 .vbub b{font-weight:800}
+/* W100 (팀장 11/30 18:59 「모든 칸은 위아래 줄이 맞아야」): 3D 칸 위 = 왼쪽 줄 칸(정지 · 잠금 줄 → 음성 → 실시간 정보)과 오른쪽 줄 칸(Front / Back · 끌어서 돌려 보기 → 안내 말풍선).
+   두 칸 다 안쪽 24 · 같은 위 · 폭 320 · 아래 줄(foot)도 안쪽 24 */
+.u4 .leftcol{position:absolute;left:24px;width:320px;display:flex;flex-direction:column;align-items:stretch;gap:10px;z-index:3}
+.u4 .leftcol>.tag,.u4 .leftcol>.stopcard{display:block;width:100%;box-sizing:border-box;border-radius:12px;white-space:normal}
+.u4 .leftcol .lmx{align-items:stretch;width:100%}
+.u4 .leftcol .lmx-tab{width:100%}
+.u4 .stager{position:absolute;right:24px;width:320px;display:flex;flex-direction:column;align-items:flex-end;gap:10px;z-index:3;pointer-events:none}
+.u4 .stager>.stagetr{position:static}
+.u4 .stager>.bub{position:static;max-width:100%;box-sizing:border-box;pointer-events:auto}
+.u4 .stage3d .foot{left:24px;right:24px;bottom:24px}
+/* 보기 단추 줄과 임무 칸은 같은 폭(왼쪽 16 · 폭 330 · 오른쪽 끝 = 「깊이」 오른쪽 끝). 큰 보기: 돌아가기 왼쪽 끝(24)부터 「깊이」 오른쪽 끝(172 + 236)까지 = 왼쪽 카드 폭 384(위 가운데 키 줄 410 앞에서 끝남) */
+.u4 .views .vsel{min-width:330px;box-sizing:border-box}
+.u4 .views .vsel span{flex:1 0 auto;justify-content:center}   /* 글보다 좁아지지 않음(영어 Depth · GATE cc2e06e9) */
+.u4 .right[data-u4-zoom] .vsel{width:auto;min-width:236px}   /* 큰 보기: 한국어 236 · 영어는 글을 따라 넓어지고 지도 칩은 그 끝 뒤(GATE cc2e06e9 R-12) */
+.u4 .right[data-u4-zoom] .zleft{width:384px}
+/* 큰 보기 단추 넷이 늘 있음(W114 · 4 지도 회색 잠금): 카메라 · 라이다 받는 중 점 둘이 붙어도 줄 끝 = 왼쪽 카드 끝 408(R-12) */
+.u4 .right[data-u4-zoom] .vsel span{padding:0 9px}
+/* 조종 중 임무 흐름: 이전 · 재생 · 다음 같은 크기 한 줄(일시정지 없음) */
+.u4 .jflow{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px}
+.u4 .jflow .jwhy{order:-1;margin-right:auto;min-width:0;font-size:12px;font-weight:600;color:var(--mu2);white-space:normal;line-height:1.35}
+.u4 .jfb{flex:none;width:36px;height:36px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;cursor:pointer;font-family:inherit}
+.u4 .jfb .ic{width:16px;height:16px}
+.u4 .jfb.play{background:#00c389;border-color:#00c389}
+.u4 .jfb[aria-disabled="true"]{opacity:.4;cursor:default}
+.u4 .jfb.jtxt{order:-2;width:auto;padding:0 12px;border-radius:12px;margin-right:auto;font-size:13px;font-weight:800;border:0;background:linear-gradient(180deg,#00c389,#00a676);box-shadow:0 6px 14px rgba(0,195,137,.28);color:#fff;white-space:nowrap}   /* 카드 「임무 취소」 = 큰 보기 .vgo.resume 과 같은 초록 · 흐름 단추와 같은 36 높이 (GUARD cc2e06e9 3) */
+.u4 .jfb.jtxt:disabled{opacity:.4;cursor:default}
+.proto.light .u4 .jfb.jtxt{background:#18A07E;color:#1F2421;box-shadow:0 6px 16px rgba(24,160,126,.25)}
+.proto.light .u4 .jfb{background:#FFFFFF;border-color:#DCE0DE;color:#1F2421}
+.proto.light .u4 .jfb.play{background:#18A07E;border-color:#18A07E;color:#FFFFFF}
+/* 대기 · 임무 전 로봇: 임무 카드 자리에 「임무 추가」 단추 하나(같은 자리 · 같은 폭 · W109) */
+.u4 .views .job.idle{flex-direction:row;gap:8px;padding:10px}
+.u4 .views .job.idle .btns{flex:1;height:40px;font-family:inherit;font-size:13.5px;cursor:pointer}
+/* 임무 단추 자리(임무 취소)는 정지 · 말하기와 같은 폭 · 같은 오른쪽 선 */
+.u4 .right:not([data-u4-zoom]) .vgos{width:132px}
+/* 조종 끝내기 고르기 창 */
+.u4 .endopts{display:flex;gap:10px;margin-top:22px}
+.u4 .endopts>button{flex:1;height:52px;box-sizing:border-box;justify-content:center;font-family:inherit;font-size:15px;cursor:pointer;border:0}
+.u4 .endopts>button.fld{border:1px solid rgba(0,0,0,.08);color:inherit}
+.u4 .simtag.vbtn::before{display:none}
+/* 정지 잠금 칩(머리 줄 · GUARD cc2e06e9 · mai 20:04): 3D 칸 위 빨간 두 줄 상자 대신. 까닭은 칩 안 짧은 한 줄(길면 두 줄까지) */
+.u4 .hdr .lockcell{flex:none;height:42px;padding:0 6px 0 13px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;color:#ff4d4f;border-color:rgba(255,77,79,.55)!important}
+.u4 .hdr .lockcell small{max-width:116px;white-space:normal;line-height:1.2;color:inherit;opacity:.85}
+.proto.light .u4 .hdr .lockcell{color:#B8361F;border-color:#B8361F!important}
+/* W102 큰 보기 조종권 줄(시안 u11_2 ~ u11_5 .line1 over): 키 줄 바로 아래 가운데 흐름으로(임무 카드 24 ~ 404 · 작은 지도 1560 ~ 와 겹치지 않음). 정지 잠금 흐림(.dim)에도 핫스팟 단추는 누름 */
+.u4 .right[data-u4-zoom] .ctl>.over{position:relative;left:auto;top:auto;transform:none;flex:none;max-width:1100px;pointer-events:auto}
+/* 리모컨 우선 알약(시안 u11_4 .whyb): 큰 보기는 임무 카드 아래(걷는 중) · 조종 단추 칸 맨 위(리모컨 조종 중) 흐름 칸 */
+.u4 .right[data-u4-zoom] .zdock>.whyb{position:static!important;align-self:center}
+.u4 .ctl:not(.dim) .btn.talk[aria-disabled="true"],.u4 .zdock:not(.dim)>.btn.talk[aria-disabled="true"]{opacity:1}   /* W107(팀장 20:50 말하기 색): 서버에 음성이 없어도 단추 색은 W100(c6ce856e) 전 그대로 · 누르면 까닭 한 줄(frame.css 흐림 .55 를 덮음) · 조종권 없는 흐림(.dim)은 그대로 */
+/* 알림 섬(W111 · 팀장 21:52 승인안 s7_alert_*): 로봇 탭 = 3D 칸 위 가운데(top 은 robotu4 ISLE_TOP) · 큰 보기 = 키 안내 섬 아래(.ctl 세로 흐름).
+   단계 색 = 테 · 아이콘만(글은 흰 · 설명은 옅게). 펼침(full) = 아이콘 원 + 제목 + 설명 · 알약(pill) = 작은 아이콘 + 제목 한 줄 · 없음(none) = 자리 없음. 크기 바뀜 보간은 islandMorph */
+.u4 .isle{--isle-c:#00c389;position:absolute;left:50%;translate:-50% 0;z-index:4;box-sizing:border-box;width:max-content;max-width:min(560px,calc(100% - 40px));padding:12px 16px 12px 12px;border-radius:26px;overflow:hidden;
+  background:rgba(10,12,16,.92);border:1px solid color-mix(in srgb,var(--isle-c) 55%,transparent);box-shadow:0 14px 34px rgba(0,0,0,.45);color:#fff;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+.u4 .right[data-u4-zoom] .ctl>.isle{position:relative;left:auto;translate:none;max-width:1100px}
+.u4 .isle[data-u4-alert="none"]{padding:0;border:0;width:0;height:0;box-shadow:none;visibility:hidden}
+.u4 .isle[data-u4-alert="pill"]{padding:6px 16px 6px 6px;border-radius:999px}
+.u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
+.u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}
+.u4 .isle[data-morph] .irows,.u4 .isle[data-morph] .itx{white-space:nowrap}
+.u4 .isle .irows{display:flex;flex-direction:column;gap:10px}
+.u4 .isle .irow{display:flex;align-items:center;gap:12px;min-width:0}
+.u4 .isle .iic{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--isle-c);background:color-mix(in srgb,var(--isle-c) 16%,transparent)}
+.u4 .isle .iic .ic{width:18px;height:18px}
+.u4 .isle .irow[data-tone="done"] .iic,.u4 .isle .irow[data-tone="lease"] .iic{color:#00c389;background:rgba(0,195,137,.16)}
+.u4 .isle .irow[data-tone="caution"] .iic{color:#f2b705;background:rgba(242,183,5,.16)}
+.u4 .isle .irow[data-tone="stop"] .iic,.u4 .isle .irow[data-tone="warn"] .iic{color:#ff4d4f;background:rgba(255,77,79,.16)}
+.u4 .isle .itx{display:flex;flex-direction:column;gap:6px;min-width:0;font-size:14.5px;font-weight:800;line-height:1.35}
+.u4 .isle .itx>*{min-width:0}
+.u4 .isle .itx .tag{position:static!important;display:block;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;color:inherit!important;font:inherit;white-space:normal}
+.u4 .isle .ihead{display:block;font-weight:800}
+.u4 .isle .isep{display:none}
+.u4 .isle .isub{display:block;margin-top:2px;font-size:12.5px;font-weight:600;color:rgba(232,235,240,.72)}
+.u4 .isle .stopcard{background:none;border:0;padding:0;box-shadow:none}
+.u4 .isle .stopcard-ic{display:none}
+.u4 .isle .ibtn{flex:none;margin-left:8px;height:40px;padding:0 18px;border-radius:13px;border:0;background:#fff;color:#111;font:inherit;font-size:14px;font-weight:800;cursor:pointer}
+.u4 .isle[data-u4-alert="pill"] .iic{width:28px;height:28px}
+.u4 .isle[data-u4-alert="pill"] .iic .ic{width:15px;height:15px}
+.u4 .isle[data-u4-alert="pill"] .itx{white-space:nowrap;font-size:14px}
+.u4 .isle[data-u4-alert="pill"] .itx>*:not(:first-child),.u4 .isle[data-u4-alert="pill"] .isub{display:none}
+.u4 .isle[data-u4-alert="pill"] .itx *{overflow:hidden;text-overflow:ellipsis}
+.u4 .isle .inotes:empty{display:none}
+.u4 .isle .inotes{margin:8px 0 0 48px;font-size:12.5px;font-weight:600;color:rgba(232,235,240,.72)}
+.u4 .isle .inotes .dv-note{margin:0;padding:0;border:0;border-radius:0;background:none;color:inherit;font:inherit}
+.u4 .isle .inotes .dv-note+.dv-note{margin-top:4px}
+.u4 .isle[data-u4-alert="pill"] .inotes{display:none}
+.proto.light .u4 .isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
+.proto.light .u4 .isle .isub,.proto.light .u4 .isle .inotes{color:#5E6662}
+.proto.light .u4 .isle .ibtn{background:#1F2421;color:#FFFFFF}
+/* 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 칸 · 큰 보기 = 동작 단추 줄 위 가운데 */
+.u4 .right[data-u4-zoom] .deck .zinfo{position:absolute;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;white-space:nowrap}
+.u4 .foot [data-u4-qr-wait],.u4 .foot [data-u4-whyb],.u4 .foot [data-u4-sim-pose]{white-space:nowrap}
+/* W108 받을 로봇 고르기(시안 s6_hand_pick): 줄 = 이름 · 상태 · 배터리 막대 · % · 거리 · 고름 점 */
+.u4 .hpick .hsub{font-size:13px;margin:6px 0 20px}
+.u4 .hpick .hhead,.u4 .hpick .hrow{display:grid;grid-template-columns:84px 64px 1fr 60px 124px 20px;column-gap:12px;align-items:center}
+.u4 .hpick .hhead{padding:0 18px 8px;font-size:11.5px;font-weight:700;opacity:.65}.u4 .hpick .hhead span:nth-child(3){grid-column:span 2}.u4 .hpick .hhead span:nth-child(4){text-align:right}
+.u4 .hpick .hrows{display:flex;flex-direction:column;gap:8px}
+.u4 .hpick .hrow{height:56px;padding:0 16px;box-sizing:border-box;border-radius:12px;background:rgba(255,255,255,.8);border:2px solid transparent;font-size:14px;cursor:pointer}
+.u4 .hpick .hrow>span:nth-child(2){font-size:13px}.u4 .hpick .hpct,.u4 .hpick .hdist{text-align:right;white-space:nowrap}
+.u4 .hpick .hrow.on{border-color:#00c389}
+.u4 .hpick .hrow[data-hand-other]{opacity:.5;cursor:default}
+.u4 .hpick .hrow[aria-disabled="true"]:not([data-hand-other]){cursor:default}
+.u4 .hpick .hbar{height:8px;border-radius:4px;background:rgba(0,0,0,.1);overflow:hidden}.u4 .hpick .hbar i{display:block;height:100%;border-radius:4px;background:#00a877}
+.u4 .hpick .hdot{width:18px;height:18px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(0,0,0,.35)}.u4 .hpick .hrow.on .hdot{border:5px solid #00c389;background:#fff}
+.u4 .hpick .hbtns{margin-top:10px}.u4 .hpick .hbtns>button:disabled{opacity:.55;cursor:default}
+.u4 .hpick .hfoot{text-align:center;font-size:12.5px;margin:14px 0 0}
+.u4 .hpick .hnone{padding:24px 0;text-align:center;font-weight:700}
+.u4 .modal .hwhy{margin:12px 0 0;font-size:13px;font-weight:700;color:#d93b3b}
+.u4 .endopts>button:disabled{opacity:.5;cursor:default}

@@ -147,7 +147,8 @@ describe('다시 점검', () => {
 });
 
 describe('운영 관리자 로봇 탭 자리', () => {
-  it('내 로봇이면 「조종 준비」 칸 맨 아래에 접힌 「자세히 점검」, 남의 로봇(요약만)은 없음', async () => {
+  // PC 로봇 탭(시안 u4_4): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(이 checks 그대로) · 그 아래 조종 준비 세 단계. 남의 로봇(요약만)은 줄 없음
+  it('내 로봇이면 «점검» 칸에 순서 점검 일곱 줄 + 조종 준비, 남의 로봇(요약만)은 없음', async () => {
     const { App } = await import('../App');
     const { ROBOTS, USERS } = await import('./fixtures');
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -155,16 +156,46 @@ describe('운영 관리자 로봇 탭 자리', () => {
     const mine = ROBOTS.filter((x) => x.owner === 'u-park').map((x) => ({ ...x, serverDrive: false }));
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')} robots={[...mine, ...ROBOTS.filter((x) => x.owner !== 'u-park')]} />); });
-    expect(box.querySelector('[aria-label="조종 준비"]')).not.toBeNull();
-    expect(box.querySelector('[aria-label="순서 점검"]')).toBeNull();   // 따로 칸이 아니라 「조종 준비」 칸 안 맨 아래 접힌 「자세히 점검」(한 사실은 한 곳)
-    const prep = box.querySelector('[aria-label="조종 준비"]')!, d = prep.querySelector('details[data-readycheck]')!;
-    expect(d).not.toBeNull();
-    expect(prep.lastElementChild!.contains(d)).toBe(true);
-    // 서버 단계는 같은 칸 1 단계 「서버 연결」 과 같은 값(이 화면의 실시간 연결). 시험에는 실시간 연결이 없어 둘 다 끊김
+    expect(box.querySelector('[aria-label="점검"]')).toBeNull();
+    act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
+    const pane = box.querySelector('[aria-label="점검"]')!;
+    expect(pane.querySelector('.ttl')!.textContent).toBe('순서 점검');
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['Wi-Fi', '서버', 'foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
+    // 서버 단계는 조종 준비 1 단계 «서버 연결» 과 같은 값(이 화면의 실시간 연결). 시험에는 실시간 연결이 없어 둘 다 끊김
+    expect(pane.querySelector<HTMLElement>('[data-check="server"]')!.dataset.state).toBe('blocked');
+    const prep = pane.querySelector('[aria-label="조종 준비"]')!;
     expect(prep.querySelector('[data-step="1"]')!.classList.contains('done')).toBe(false);
-    expect(d.querySelector<HTMLElement>('[data-check="server"]')!.dataset.state).toBe('blocked');
-    const other = box.querySelector<HTMLButtonElement>('[aria-label="다른 로봇"] button')!;
+    expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · \d 곳 막힘$/);
+    const other = [...box.querySelectorAll<HTMLElement>('.u4 .rail .rcard')].find((x) => ROBOTS.some((r) => r.name === x.dataset.r && r.owner !== 'u-park' && !r.sim))!;
     act(() => other.click());
-    expect(box.querySelector('details[data-readycheck]')).toBeNull();
+    act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
+    expect(box.querySelector('[aria-label="점검"] [data-u4-check-none]')).not.toBeNull();
+    expect(box.querySelector('[data-check]')).toBeNull();
+  });
+});
+
+// A11 (W3 20:50 · 내 스택 8852 에서 봄): 총괄이 남(담당 박)의 시뮬 조종권을 받아 쥐고 있으면 점검 탭 「조종 준비 3 · 조종 가능」 도 완료.
+// 쥐기 전(서버 take 없음)은 그대로 막힘. 실기 규칙은 손대지 않음.
+describe('조종 준비 3 단계 · 시뮬 조종권을 쥐고 있음', () => {
+  it('총괄이 남의 시뮬 조종권을 쥐면 3 단계 완료 · 놓으면 다시 막힘', async () => {
+    const { prepSteps } = await import('../screens/fleet');
+    const { rt } = await import('../rt');
+    const { FakeWS, lease, state } = await import('./fakeWs');
+    vi.stubGlobal('WebSocket', FakeWS);
+    try {
+      const sim = robot({ id: 'r-s', sim: true, owner: 'u-park', leaseActions: 'none' });
+      const c = { user: { id: 'u-kim', role: 'ORG_ADMIN' }, phone: false } as never;
+      rt.connect(['r-s']); const w = FakeWS.last, un = rt.watch('r-s');   // 점검 탭이 열림(로봇 탭 = 조종 화면이 그 로봇을 봄)
+      w.open(); w.recv(state('r-s', { latched: false }));
+      const s3 = () => prepSteps(c, sim).steps.find((x) => x.n === 3)!;
+      expect(s3().done).toBe(false);
+      w.recv(lease('r-s', { id: 'u-kim', name: '김총괄' }, 'L-k'));
+      expect(prepSteps(c, sim).ok).toBe(true); expect(s3().done).toBe(true);
+      const op = { user: { id: 'u-kim', role: 'OPERATOR' }, phone: false } as never;
+      expect(prepSteps(op, { ...sim, sim: false }).ok).toBe(false);   // 실기는 이 길로 열지 않음(담당 아닌 운영자 · 실기 규칙 그대로)
+      w.recv(lease('r-s', null));
+      expect(s3().done).toBe(false);
+      un();
+    } finally { rt.disconnect(); vi.unstubAllGlobals(); }
   });
 });

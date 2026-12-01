@@ -1,0 +1,15 @@
+.public-demo { min-height: 100vh; }
+.public-demo > header { display: flex; align-items: center; flex-wrap: wrap; gap: 16px; padding: 12px clamp(16px, 4vw, 56px); border-bottom: 1px solid var(--line); background: var(--panel); }
+.public-demo nav { display: flex; flex: 1; gap: 4px; }
+.public-demo nav a { display: grid; place-items: center; min-height: 44px; padding: 0 16px; color: var(--muted); text-decoration: none; border-radius: 8px; }
+.public-demo nav a[aria-current] { color: var(--accent); background: var(--acc-bg); font-weight: 700; }
+.public-demo :is(a, button):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.public-demo main { max-width: 960px; margin: 0 auto; padding: 24px clamp(16px, 4vw, 48px); }
+.public-demo main p { color: var(--muted); }
+.public-demo .public-empty { display: grid; justify-items: center; margin-top: 20px; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.public-demo .public-sites { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 275px), 1fr)); gap: 16px; padding: 0; margin-top: 20px; }
+.public-demo .public-sites > li { min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.public-demo .public-sites h3 { font-size: 14px; color: var(--muted); }
+.public-demo figure { margin: 0; }
+.public-demo figure img { display: block; width: 100%; height: auto; border-radius: 6px; aspect-ratio: 3 / 2; object-fit: contain; background: var(--map); }
+.public-demo figcaption { padding-top: 8px; font-size: 14px; }

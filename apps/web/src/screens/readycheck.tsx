@@ -4,10 +4,11 @@
 // 계약에 없는 값(에이전트 쪽 Wi-Fi 이름 · 걷기 정책)은 «서버에 값 없음» 으로 두고 짓지 않는다. 로봇이 끊기면 마지막 값으로 «확인됨» 하지 않는다.
 // «다시 점검» 은 받는 값을 다시 받기만 한다(로봇 목록 다시 받기 · 로봇에 명령 없음).
 import { useState } from 'react';
+import { batPct } from '../fake';
 import type { Robot } from '../fake';
 import { pickInfo } from '../go2status';
 import { JOINTS, jointName } from '../go2model';
-import { TEMP_STALE_S } from '../pcdrive';
+import { TEMP_STALE_S } from '../go2model';
 import './readycheck.css';
 
 type State = 'ok' | 'blocked' | 'none';
@@ -35,7 +36,7 @@ export function checks(r: Robot, server: boolean): Step[] {
   const sensors: [State, string] = !live ? ['none', NOW_NONE] : !dev.length ? ['none', '카메라 · 라이다 목록을 받지 못했습니다.']
     : bad ? ['blocked', `${bad.label} ${bad.state === 'MISSING' ? '없음' : '오류'}`] : ['ok', dev.map((d) => d.label).join(' · ')];
   const bat = live && r.battery != null, joints = live && !!r.robotInfo?.joints;
-  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${r.battery} %` : '배터리 값 없음'} · ${joints ? '관절 값 받음' : '관절 값 없음'} · ${hotJoint(r)}`];
+  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${batPct(r.battery!)} %` : '배터리 값 없음'} · ${joints ? '관절 값 받음' : '관절 값 없음'} · ${hotJoint(r)}`];
   return ([
     ['wifi', '에이전트 Wi-Fi', ['none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.']],
     ['server', '서버', server ? ['ok', '이 화면이 관제 서버와 연결되어 있습니다.'] : ['blocked', '이 화면이 관제 서버와 연결되어 있지 않습니다.']],

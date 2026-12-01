@@ -1,0 +1,52 @@
+import { useEffect, useState } from 'react';
+import type { JointLogReplay } from '../../../contracts/ts';
+import { Go2Figure, JOINTS } from '../go2model';
+import { langPref } from '../lang';
+import './simhistory.css';
+
+/** Playback uses the uploaded frame timestamps. The existing Go2 model draws its joints and tilt. */
+export function JointReplay({ log, at }: { log: JointLogReplay; at: string }) {
+  const [time, setTime] = useState(0), [playing, setPlaying] = useState(false);
+  const en = langPref() === 'en';
+  const frames = log.frames;
+  const end = frames[frames.length - 1]?.t ?? 0;
+  const order = JOINTS.map((name) => log.joint_names.findIndex((joint) => joint === name));
+  const valid = order.every((i) => i >= 0) && frames.length > 0 && frames.every(
+    (frame, i) => frame.t >= (frames[i - 1]?.t ?? 0) && frame.base?.wxyz?.length === 4 && order.every((j) => Number.isFinite(frame.q[j])),
+  );
+  useEffect(() => {
+    if (!valid || !playing || end <= 0) return;
+    let request = 0;
+    const origin = performance.now() - time * 1000;
+    const tick = (now: number) => {
+      const next = Math.min(end, (now - origin) / 1000);
+      setTime(next);
+      if (next < end) request = requestAnimationFrame(tick);
+      else setPlaying(false);
+    };
+    request = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(request);
+  }, [playing, end, valid]);
+  if (!valid) return <p className="u8-vwhy" role="status">{en ? 'No playable joint frames.' : '재생할 관절 프레임이 없습니다.'}</p>;
+  const next = frames.findIndex((frame) => frame.t > time);
+  const frame = frames[next < 0 ? frames.length - 1 : Math.max(0, next - 1)];
+  const pose = { q: order.map((i) => frame.q[i]), wxyz: frame.base!.wxyz };
+  const eventTime = time + (Date.parse(log.start_at) - Date.parse(at)) / 1000;
+  const position = `${eventTime > 0 ? '+' : ''}${eventTime.toFixed(1)} ${en ? 's' : '초'}`;
+  const label = en ? 'Joint replay time' : '관절 재현 시각';
+  const play = () => { if (time >= end) setTime(0); setPlaying(!playing); };
+  return <div className="sim-joint-replay" data-joint-replay>
+    <div className="sim-joint-model">
+      <Go2Figure pose={pose} showJoints={false} showTemps={false}
+        poseLabel={en ? 'Go2 pose from recorded joints' : '기록된 관절로 재현한 Go2 자세'} />
+    </div>
+    <div className="sim-joint-controls">
+      <button type="button" className="btn" disabled={end <= 0} onClick={play}>
+        {en ? (playing ? 'Pause replay' : 'Play replay') : (playing ? '재현 멈춤' : '관절 재현')}
+      </button>
+      <input type="range" aria-label={label} aria-valuetext={position} min="0" max={end}
+        step="0.01" disabled={end <= 0} value={time} onChange={(e) => { setPlaying(false); setTime(Number(e.target.value)); }} />
+      <span>{position} · {log.rate_hz} Hz</span>
+    </div>
+  </div>;
+}

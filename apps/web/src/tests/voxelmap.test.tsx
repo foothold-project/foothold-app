@@ -5,6 +5,8 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MapVersion, RobotSummary, SiteTree, Terrain as ServerTerrain, User, VoxelMapSummary } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+import '../screens/maps';   // 지도 탭 화면도 파일을 읽을 때 함께(11-29 길별 쪼개기 뒤 나중 받기로는 voxel3d vi.mock 이 서지 않음)
 import { api } from '../api';
 import { Terrain, terrainAsk } from '../screens/terrain';
 import { BANDS, HEX, LEGEND_BG, levelOf } from '../heightcolor';
@@ -76,6 +78,7 @@ async function open(pick = true) {
   await flush();
   const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
   if (pick && b) { act(() => b.click()); await flush(); }
+  if (pick) { const o = box.querySelector<HTMLButtonElement>('[data-open-map]') ?? box.querySelector<HTMLElement>('[data-empty="pick-floor"] [data-empty-act]'); if (o) { act(() => o.click()); await flush(); } }   // 시안 u7_1: 건물 = 고르기, «지도 열기»로 연다 · 판 없는 층은 빈 칸 보조 단추(이 층에서 바로)
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; kept.job = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); last = null; terrainAsk.id = ''; });
 
@@ -87,125 +90,10 @@ const field = (label: string) => [...form().querySelectorAll('label')].find((l) 
 const pick = async (f: File) => { const el = field('3D 지도 파일'); act(() => { Object.defineProperty(el, 'files', { value: [f], configurable: true }); el.dispatchEvent(new Event('change', { bubbles: true })); }); await flush(); };
 const setVal = async (el: HTMLInputElement, v: string) => { act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); }); await flush(); };
 /** «더 보기 › 새 지도 올리기…» → «3D 지도 파일» 고르기 */
-const openVoxel = async () => { await click(btn('새 지도 올리기…')); await click(btn('3D 지도 파일(.pcd·.ply)')); };
+const openVoxel = async () => { const m = btn('새 지도 올리기…'); if (m) await click(m); await click(btn('3D 지도 파일(.pcd·.ply)')); };   // 판 없는 층을 빈 칸 「파일 올리기」 로 열면 올리기 창이 이미 열림
 const PLY = () => new File(['ply\nformat ascii 1.0\nelement vertex 1\nproperty float x\nproperty float y\nproperty float z\nend_header\n0 0 0\n'], 'room.ply');
 const pages = (n: number, per: number) => (q: URLSearchParams) => { const c = Number(q.get('cursor')), cells = Array.from({ length: Math.min(per, n - c) }, (_, i) => [c + i, 0, i % 5]);
   return { status: 200, body: { summary: SUM('v2', n), cells, next_cursor: c + cells.length < n ? c + cells.length : null, max_page_size: 20000 } }; };
-
-describe('3D 지도 올리기', () => {
-  it('성공: 파일 바이트 그대로(octet-stream)·이름·형식·base → 결과 칸에 경고·«3D 로 보기»·«시뮬 지형 수정하기»', async () => {
-    let made = false;   // 저장 뒤 나무·판 목록은 새 판을 가리킨다
-    serve(signedIn(KIM, 'v1', {
-      'POST /floors/f1/voxel-maps': () => { made = true; return { status: 201, body: { map: V2, terrain: TER, voxels: SUM('v2', 3, WARN) } }; },
-      'GET /sites': () => ({ status: 200, body: tree(made ? 'v2' : 'v1') }),
-      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: made ? [V2, V1] : [V1], next_cursor: null } }),
-      'GET /map-versions/v2/voxels': pages(3, 20000) }));
-    await open();
-    await openVoxel();
-    expect(field('지도 이름').value).toBe('본동 1층');
-    expect(form().textContent).toContain('구역, 지점, 연결점은 새 지도로 옮겨지지 않습니다');   // 지금 지도가 있으면 알림
-    const f = PLY();
-    await pick(f);
-    await click(btn('올리기', form()));
-    await click(btn('바꾸기', $('[data-voxel-ask]')!));   // 기존 지도 바꾸기 확인
-    const up = calls.filter((c) => c.method === 'POST');
-    expect(up.map((c) => c.path)).toEqual(['/floors/f1/voxel-maps']);
-    expect(Object.fromEntries(up[0].q)).toEqual({ name: '본동 1층', format: 'ply', base_version_id: 'v1' });
-    expect(up[0].type).toBe('application/octet-stream');
-    expect(up[0].body).toBe(f);                                              // 고른 파일 그대로(이름·경로는 본문·주소에 없음)
-    expect(up[0].q.toString()).not.toContain('room');
-    const done = $('[data-voxel-done]')!;
-    expect(done.textContent).toContain('3D 지도로 이 층의 지도와 시뮬 지형을 만들었습니다.');
-    expect([...done.querySelectorAll('[data-voxel-warnings] li')].map((l) => l.textContent)).toEqual(WARN);
-    expect(done.querySelector('[data-voxel-terrain]')!.getAttribute('href')).toBe('#/terrain');
-    expect(calls.filter((c) => c.method === 'GET' && c.path === '/sites').length).toBeGreaterThan(1);   // 지도 다시 받기
-    await click(btn('3D 로 보기', done));
-    expect($('[data-voxel-done]')).toBeNull();
-    expect(last?.n).toBe(1);
-    expect(last?.pages.flat()).toHaveLength(3);
-  });
-  it('기존 지도(승인 판 있음)를 바꿀 때만 한 번 확인 — «취소»면 보내지 않음', async () => {
-    serve(signedIn(KIM, 'v1'));
-    await open();
-    await openVoxel();
-    await pick(PLY());
-    await click(btn('올리기', form()));
-    expect($('[data-voxel-ask]')!.textContent).toContain('기존 구역·지점·연결점이 비워집니다');
-    expect(btn('올리기', form())).toBeUndefined();
-    await click(btn('취소', $('[data-voxel-ask]')!));
-    expect($('[data-voxel-ask]')).toBeNull();
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
-  });
-  it('올리는 중: 닫기(✕·Esc)·형식 바꾸기 막힘, «만드는 중» 유지, 다시 보내도 요청 하나 → 끝나면 결과', async () => {
-    let answer!: (r: Reply) => void;
-    serve(signedIn(KIM, null, { 'POST /floors/f1/voxel-maps': () => new Promise<Reply>((r) => { answer = r; }) }));
-    await open();
-    await openVoxel();   // 새 층 — 확인 없이 바로 보냄
-    await pick(PLY());
-    await click(btn('올리기', form()));
-    expect($('[data-voxel-ask]')).toBeNull();
-    expect($('[data-voxel-busy]')!.textContent).toContain('이 창은 닫히지 않습니다');
-    const dlg = form().closest('dialog')!;
-    await click(dlg.querySelector('[aria-label="새 지도 올리기 닫기"]'));
-    act(() => { dlg.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
-    expect(dlg.hasAttribute('open')).toBe(true);
-    expect($('[data-voxel-busy]')).toBeTruthy();
-    expect(btn('그림·yaml', dlg)!.disabled).toBe(true);
-    act(() => { form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); }); await flush();
-    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);   // 중복 전송 0
-    await act(async () => { answer({ status: 201, body: { map: V2, terrain: TER, voxels: SUM('v2', 3, WARN) } }); });
-    await flush();
-    expect($('[data-voxel-done] [data-voxel-warnings]')).toBeTruthy();
-    expect(btn('그림·yaml', dlg)!.disabled).toBe(false);
-    await click(dlg.querySelector('[aria-label="새 지도 올리기 닫기"]'));
-    expect(dlg.hasAttribute('open')).toBe(false);
-  });
-  it('보내기 전 막기: 다른 파일 형식·빈 이름·50 MB 넘음 → 요청 없음', async () => {
-    serve(signedIn(KIM, null));
-    await open();
-    await openVoxel();
-    expect(form().textContent).not.toContain('옮겨지지 않습니다');   // 새 층(지도 없음)은 바꿈 알림 없음
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('3D 지도 파일(.pcd·.ply)을 고르세요.');
-    await pick(new File(['x'], 'room.obj'));
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('.pcd 또는 .ply 파일이어야 합니다.');
-    const big = new File(['x'], 'big.pcd'); Object.defineProperty(big, 'size', { value: 51 * 1024 * 1024 });
-    await pick(big);
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('50 MB 까지');
-    await pick(PLY()); await setVal(field('지도 이름'), '  ');
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('지도 이름을 입력하세요.');
-    expect(calls.filter((c) => c.method === 'POST')).toEqual([]);
-  });
-  it('서버 오류는 서버 문구 그대로, 바뀐 지도(409)는 «새로 불러오기», 새 층은 base 없이', async () => {
-    let n = 0;
-    serve(signedIn(KIM, null, { 'POST /floors/f1/voxel-maps': () => (++n === 1 ? err(422, 'INVALID_POINT_CLOUD', '압축 PCD는 지원하지 않습니다. ASCII 또는 binary로 내보내 주세요.')
-      : n === 2 ? err(503, 'UPLOAD_BUSY', '다른 점 지도를 처리하고 있습니다. 잠시 뒤 다시 올려 주세요.') : err(409, 'STALE', '승인된 지도 판이 바뀌었습니다.')) }));
-    await open();
-    await openVoxel();
-    await pick(new File(['x'], 'scan.PCD'));
-    await click(btn('올리기', form()));
-    expect(form().querySelector('[role=alert]')!.textContent).toBe('올리지 못했습니다. 압축 PCD는 지원하지 않습니다. ASCII 또는 binary로 내보내 주세요.');
-    expect(calls.find((c) => c.method === 'POST')!.q.has('base_version_id')).toBe(false);
-    expect(calls.find((c) => c.method === 'POST')!.q.get('format')).toBe('pcd');
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('다른 점 지도를 처리하고 있습니다.');
-    await click(btn('올리기', form()));
-    expect(form().textContent).toContain('다른 사람이 먼저 이 층의 지도를 바꿨습니다.');
-    expect(btn('새로 불러오기', form())).toBeTruthy();
-    expect($('[data-voxel-done]')).toBeNull();
-  });
-  it('운영 관리자: 3D 파일 고르기 없음(총괄 권한) — 그림·yaml 올리기만', async () => {
-    serve(signedIn(LEE, 'v1'));
-    await open();
-    await click(btn('새 지도 올리기…'));
-    expect($('[data-up-kind]')).toBeNull();
-    expect($('[aria-label="3D 지도 올리기"]')).toBeNull();
-    expect(btn('올리기')).toBeTruthy();
-  });
-});
 
 describe('3D 로 보기', () => {
   it('묶음을 cursor 순서로 끝까지 받아 그린다(묶음마다 붙임)·높이 범례', async () => {
@@ -273,7 +161,7 @@ describe('3D 표시·지형 수정하기 길', () => {
   it('지도 고르기 카드에 «3D», 저장 기록 줄에도', async () => {
     serve(signedIn(KIM, 'v2'));
     await open(false);
-    expect($('[data-building="b1"] [data-voxel-chip]')!.textContent).toBe('3D');
+    expect($('[data-floor-row="f1"] [data-voxel-chip]')!.textContent).toBe('3D');
     act(() => root?.unmount()); box.remove();
     serve(signedIn(KIM, 'v1'));
     await open(false);

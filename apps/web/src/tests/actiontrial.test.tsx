@@ -2,7 +2,9 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Live } from '../rt';
-import { ActionTrial, ACTION_NAMES, DANGEROUS, LOWLEVEL, LOWLEVEL_QUERY, actionResultText } from '../screens/actiontrial';
+import { ActionTrial, ACTION_NAMES, DANGEROUS, actionResultText, SIM_ACTIONS, useActionSay } from '../screens/actiontrial';
+import type { ActionResult } from '../../../contracts/ts';
+import { en } from '../lang';
 import { ROBOTS } from './fixtures';
 import { state } from './fakeWs';
 
@@ -21,13 +23,13 @@ const grey = (b: HTMLButtonElement) => b.disabled || b.getAttribute('aria-disabl
 const button = (api: string) => box.querySelector<HTMLButtonElement>(`[data-go2-action="${api}"]`)!;
 const click = (el: HTMLElement) => act(() => el.click());
 
-it('offers every closed-list API, excludes Move/ReleaseMode/lowcmd and hides all controls on simulation', () => {
+it('offers every closed-list API, excludes Move/ReleaseMode/lowcmd and shows the same controls on simulation (조정 11/30)', () => {
   render();
   expect(box.querySelectorAll('[data-go2-action]').length).toBe(Object.keys(ACTION_NAMES).length);
   expect(box.querySelector('details')?.open).toBe(false);
   for (const name of ['Move', 'ReleaseMode', 'lowcmd']) expect(button(name)).toBeNull();
   expect(button('SelectMode').disabled).toBe(true);
-  render(true, true); expect(box.innerHTML).toBe('');
+  render(true, true); expect(box.querySelectorAll('[data-go2-action]').length).toBe(Object.keys(ACTION_NAMES).length);   // 시뮬 · 데모도 실기와 같은 단추(옛: 숨김)
 });
 
 it.each(['not_allowed', 'no_lease', 'offline', 'stale'])('locks buttons with a reason: %s', (why) => {
@@ -53,9 +55,11 @@ it('danger requires an inline second click and sends exactly one confirmed reque
   expect(box.textContent).toContain('자동 재전송하지 않습니다');
 });
 
-it('all dangerous buttons require standing and stationary evidence', () => {
-  mock.live.state = state('r7', { posture: { state: 'LYING', mode: 5 } }); render();
-  for (const name of DANGEROUS) expect(button(name).disabled).toBe(true);
+it('dangerous buttons need stationary evidence only · posture is not checked (W116 · lead 12/01 00:09)', () => {
+  for (const p of ['LYING', 'SITTING', 'UNKNOWN', 'STANDING'] as const) {
+    mock.live.state = state('r7', { posture: { state: p, mode: 5 } }); render();
+    for (const name of DANGEROUS) expect(button(name).disabled, `${p} ${name}`).toBe(false);
+  }
   expect(button('RecoveryStand').disabled).toBe(false);
   mock.live.state = state('r7', { posture: { state: 'STANDING', mode: 1 }, speed: .1 }); render();
   for (const name of DANGEROUS) expect(button(name).disabled).toBe(true);
@@ -100,30 +104,74 @@ it('submits Euler defaults and no confirmation for an ordinary one-shot action',
   expect(mock.action.mock.calls[0].slice(0, 4)).toEqual(['r7', 'Euler', { roll: 0, pitch: 0, yaw: 0 }, false]);
 });
 
-it('저수준 (START) 중에는 동작표 「저수준」 켬 일곱 개만 켜고 나머지는 꺼서 눌러도 보내지 않음 · 순정은 전부', () => {
-  expect([...LOWLEVEL].sort()).toEqual(['Damp', 'Greet', 'Heart', 'Hello', 'RiseSit', 'Sit', 'StandDown', 'Stretch']);
+it('W116 저수준 (START) · 순정 (FACTORY) 어느 제어에서도 동작은 회색 없이 보냄 · 거절은 서버 답 글(lead 12/01 00:09)', () => {
   expect([ACTION_NAMES.Hello, ACTION_NAMES.Greet]).toEqual(['악수', '인사']);
-  // 저수준 중 순정 자세 보고는 없을 수 있다: 서 있음 판정 없이도 비상 힘 빼기 (Damp) 는 켬
-  mock.live.state = state('r7', { posture: { state: 'UNKNOWN', mode: null }, control: 'LOWLEVEL' }); render();
-  expect(box.querySelector('[data-lowlevel]')).not.toBeNull();
-  for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name))).toBe(!LOWLEVEL.has(name) && !LOWLEVEL_QUERY.has(name));
-  expect([...LOWLEVEL_QUERY].sort()).toEqual(['AutoRecoveryGet', 'CheckMode']);
-  for (const name of ['Scrape', 'FrontFlip', 'RecoveryStand', 'StandUp', 'SpeedLevel']) click(button(name));
-  expect(mock.action).not.toHaveBeenCalled();
-  expect(box.querySelector('[data-off-why]')?.textContent).toContain('저수준 제어 중에는 쓸 수 없음');
-  click(button('Stretch'));
-  expect(mock.action.mock.calls.map((c) => c[1])).toEqual(['Stretch']);
-  mock.action.mockReset(); act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
-  render(); click(button('Damp'));
-  click([...box.querySelectorAll('button')].find((b) => b.textContent === '위험을 확인했고 실행')!);
-  expect(mock.action.mock.calls.map((c) => c.slice(1, 4))).toEqual([['Damp', {}, true]]);
-  expect(actionResultText({ request_id: 'a', action: 'Scrape', status: 'REJECTED', code: 'LOWLEVEL_UNSUPPORTED', sdk_code: null, mode: null, enabled: null })).toContain('저수준 제어 중에는');
+  for (const control of ['LOWLEVEL', 'FACTORY'] as const) {
+    mock.action.mockReset(); act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
+    mock.live.state = state('r7', { posture: { state: control === 'LOWLEVEL' ? 'UNKNOWN' : 'SITTING', mode: null }, control }); render();
+    expect(box.querySelector('[data-lowlevel]')).toBeNull(); expect(box.querySelector('[data-factory-off]')).toBeNull();
+    for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name)), `${control} ${name}`).toBe(name === 'SelectMode');   // 모드 전환(SelectMode) 은 읽기 전용 그대로
+    click(button(control === 'LOWLEVEL' ? 'Scrape' : 'Greet'));
+    expect(mock.action.mock.calls.map((c) => c[1])).toEqual([control === 'LOWLEVEL' ? 'Scrape' : 'Greet']);
+    expect(box.querySelector('[data-off-why]')).toBeNull();
+  }
+  expect(actionResultText({ request_id: 'a', action: 'Scrape', status: 'REJECTED', code: 'LOWLEVEL_UNSUPPORTED', sdk_code: null, mode: null, enabled: null })).toContain('저수준 제어 중에는');   // 서버 답 글은 그대로
   expect(actionResultText({ request_id: 'a', action: 'Sit', status: 'REJECTED', code: 'RUNNER_NOT_CONNECTED', sdk_code: null, mode: null, enabled: null })).toContain('연결되지 않았습니다');
-  act(() => { mock.now += 6000; vi.advanceTimersByTime(6000); }); mock.live.stateAt = mock.now;
-  mock.live.state = state('r7', { posture: { state: 'STANDING', mode: 1 }, control: 'FACTORY' }); render();
-  expect(box.querySelector('[data-lowlevel]')).toBeNull();
-  // 순정: 인사 (Greet) 는 SDK 번호가 없어 회색 · 눌러도 안 감
-  for (const name of Object.keys(ACTION_NAMES) as (keyof typeof ACTION_NAMES)[]) expect(grey(button(name))).toBe(name === 'SelectMode' || name === 'Greet');
-  mock.action.mockReset(); click(button('Greet')); expect(mock.action).not.toHaveBeenCalled();
-  expect(box.querySelector('[data-off-why]')?.textContent).toContain('순정 번호 확인 전'); expect(box.querySelector('[data-factory-off]')).not.toBeNull();
+});
+
+// W81 (조정 11/30): 시뮬 · 데모도 실기와 같은 Damp 단추 · 같은 확인 단계 · 같은 요청. 하트 · 인사 「앉은 자세」 한 줄은 시뮬 · 데모만
+it.each([['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]] as const)('W81 %s: Damp 는 확인 뒤 한 번 confirmed 요청 · 같은 꼴', (_k, p) => {
+  act(() => root.render(<ActionTrial robot={{ ...ROBOTS[1], ...p }} allowed />));
+  click(button('Damp'));
+  expect(mock.action).not.toHaveBeenCalled();
+  click([...box.querySelectorAll('button')].find((b) => b.textContent === '위험을 확인했고 실행')!);
+  expect(mock.action.mock.calls.map((c) => c.slice(0, 4))).toEqual([['r7', 'Damp', {}, true]]);
+});
+it.each([['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]] as const)('W81 %s: 하트 접수 뒤 「앉은 자세」 한 줄 없음(app-lx 22:10 실기 기록 재생)', (_k, p) => {
+  mock.action.mockImplementation((_id, _a, _p, _c, done: (why: string | null, id?: string) => void) => done(null, 'q1'));
+  act(() => root.render(<ActionTrial robot={{ ...ROBOTS[1], ...p }} allowed />));
+  click(button('Heart'));
+  expect(box.querySelector('[data-sim-pose]')).toBeNull(); expect(box.textContent).not.toContain('앉은 자세로 보여');
+});
+it('W81 시뮬 · 허용 없음 = 실기 글 대신 시뮬 글', () => {
+  act(() => root.render(<ActionTrial robot={{ ...ROBOTS[1], sim: true }} allowed={false} />));
+  expect(box.textContent).toContain('이 시뮬 로봇을 조종할 권한이 없습니다.');
+  expect(box.textContent).not.toContain('실기 조종을 허용하지');
+});
+it('W81 시뮬 · 데모: 서버 허용 아홉 밖은 회색 · 누르면 까닭만 · 실기는 그대로', () => {
+  expect([...SIM_ACTIONS].sort()).toEqual(['Damp', 'Greet', 'Heart', 'Hello', 'RiseSit', 'Sit', 'StandDown', 'StandUp', 'Stretch']);
+  for (const p of [{ sim: true, demo: false }, { sim: true, demo: true }]) {
+    mock.action.mockReset();
+    act(() => root.render(<ActionTrial key={String(p.demo)} robot={{ ...ROBOTS[1], ...p }} allowed />));   // 로봇마다 새 칸(앞 접수 기다림 없음)
+    for (const name of ['FrontFlip', 'Dance1', 'Scrape']) expect(button(name).getAttribute('aria-disabled')).toBe('true');
+    click(button('Dance1'));
+    expect(mock.action).not.toHaveBeenCalled();
+    expect(box.querySelector('[data-off-why]')?.textContent).toBe('춤 1: 시뮬에서는 아직 못 하는 동작입니다');
+    click(button('FrontFlip'));   // 위험 동작도 확인 창 없이 까닭만
+    expect([...box.querySelectorAll('button')].some((b) => b.textContent === '위험을 확인했고 실행')).toBe(false);
+    for (const name of ['Sit', 'Heart', 'Damp']) expect(button(name).getAttribute('aria-disabled')).toBeNull();
+    click(button('Sit')); expect(mock.action.mock.calls.map((c) => c[1])).toEqual(['Sit']);
+  }
+  act(() => root.render(<ActionTrial key="real" robot={ROBOTS[1]} allowed />));
+  for (const name of ['FrontFlip', 'Dance1', 'Scrape']) expect(button(name).getAttribute('aria-disabled')).toBeNull();
+});
+
+// W116 app-lx 01:12: 결과 새 code 넷 · 같은 요청에 같은 글은 한 번
+it('W116 PREPARING · ALREADY_LYING · LATCHED · RUNNER_IGNORED_STOPPED 글 · 영어 · 겹침 없음', () => {
+  const r = (code: string, status: ActionResult['status'] = 'REJECTED', action: ActionResult['action'] = 'Hello', request_id = 'q1'): ActionResult => ({ request_id, action, status, code, sdk_code: null, mode: null, enabled: null });
+  expect(actionResultText(r('PREPARING', 'RUNNING'))).toBe('일어서는 중 · 이어서 악수');
+  expect(actionResultText(r('ALREADY_LYING', 'SUCCEEDED', 'StandDown'))).toBe('이미 엎드려 있습니다');
+  expect(actionResultText(r('LATCHED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
+  expect(actionResultText(r('RUNNER_IGNORED_STOPPED'))).toBe('정지 잠금 중 · 조종 시작 먼저');
+  expect(en('일어서는 중 · 이어서 악수')).toBe('Standing up · then Shake');
+  expect(en('이미 엎드려 있습니다')).toBe('Already lying down');
+  expect(en('정지 잠금 중 · 조종 시작 먼저')).toBe('Stop lock on · start driving first');
+  const said: string[] = [], done = vi.fn();
+  const H = ({ res, pending }: { res: ActionResult | null; pending: string | null }) => { useActionSay(res, pending, done, (m) => said.push(m)); return null; };
+  const go = (res: ActionResult | null, pending: string | null = 'q1') => act(() => root.render(<H res={res} pending={pending} />));
+  go(r('PREPARING', 'RUNNING')); go(r('RUNNER_IGNORED_STOPPED', 'RUNNING')); go(r('LATCHED', 'FAILED'));
+  expect(said).toEqual(['일어서는 중 · 이어서 악수', '정지 잠금 중 · 조종 시작 먼저']);   // 잠금 글은 한 번
+  expect(done).toHaveBeenCalledTimes(1);
+  go(r('OTHER', 'SUCCEEDED', 'Hello', 'zz')); expect(said).toHaveLength(2);   // 남의 요청 결과는 말하지 않음
+  go(r('SDK_ACCEPTED', 'RUNNING', 'Hello', 'q2'), 'q2'); expect(said).toHaveLength(2);   // 진행 글 없는 RUNNING 은 조용
 });

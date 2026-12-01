@@ -1,4 +1,113 @@
 {
+  "$defs": {
+    "BusyHour": {
+      "additionalProperties": false,
+      "properties": {
+        "day": {
+          "enum": [
+            "mon",
+            "tue",
+            "wed",
+            "thu",
+            "fri",
+            "sat",
+            "sun"
+          ],
+          "title": "Day",
+          "type": "string"
+        },
+        "end": {
+          "description": "같은 날 start 보다 늦은 HH:MM. 자정을 넘는 구간은 두 줄로 나눈다.",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "End",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 32,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "start": {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "title": "Start",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "start",
+        "end",
+        "label"
+      ],
+      "title": "BusyHour",
+      "type": "object"
+    },
+    "SiteNetwork": {
+      "additionalProperties": false,
+      "description": "현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.\n\n비밀번호 칸은 없다: 받지도 저장하지도 응답에 싣지도 않는다 (모르는 칸은 계약이 거부).",
+      "properties": {
+        "apn": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "LTE 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Apn"
+        },
+        "kind": {
+          "enum": [
+            "WIFI",
+            "LTE",
+            "ETHERNET"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "note": {
+          "maxLength": 64,
+          "title": "Note",
+          "type": "string"
+        },
+        "priority": {
+          "description": "작을수록 먼저.",
+          "maximum": 99,
+          "minimum": 1,
+          "title": "Priority",
+          "type": "integer"
+        },
+        "ssid": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "WIFI 만 값, 다른 종류는 null. 칸은 늘 보낸다.",
+          "title": "Ssid"
+        }
+      },
+      "required": [
+        "kind",
+        "ssid",
+        "apn",
+        "priority",
+        "note"
+      ],
+      "title": "SiteNetwork",
+      "type": "object"
+    }
+  },
   "$id": "fh-app/1/OrgSettings",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
@@ -10,6 +119,23 @@
       "title": "Battery Low Pct",
       "type": "integer"
     },
+    "busy_hours": {
+      "description": "현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.",
+      "items": {
+        "$ref": "#/$defs/BusyHour"
+      },
+      "maxItems": 64,
+      "title": "Busy Hours",
+      "type": "array"
+    },
+    "clip_retention_days": {
+      "default": 30,
+      "description": "클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.",
+      "maximum": 365,
+      "minimum": 1,
+      "title": "Clip Retention Days",
+      "type": "integer"
+    },
     "deviation_m": {
       "default": 1.5,
       "maximum": 5,
@@ -17,8 +143,16 @@
       "title": "Deviation M",
       "type": "number"
     },
+    "dup_inspect_min": {
+      "default": 240,
+      "description": "같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.",
+      "maximum": 1440,
+      "minimum": 30,
+      "title": "Dup Inspect Min",
+      "type": "integer"
+    },
     "lease_request_timeout_s": {
-      "default": 10,
+      "default": 30,
       "maximum": 30,
       "minimum": 5,
       "title": "Lease Request Timeout S",
@@ -57,6 +191,15 @@
       },
       "title": "Model Overrides",
       "type": "object"
+    },
+    "networks": {
+      "description": "현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.",
+      "items": {
+        "$ref": "#/$defs/SiteNetwork"
+      },
+      "maxItems": 32,
+      "title": "Networks",
+      "type": "array"
     },
     "real_max_vx": {
       "default": 1.5,
@@ -97,6 +240,12 @@
       "minimum": 10,
       "title": "Run Min Battery Pct",
       "type": "integer"
+    },
+    "show_demo_label": {
+      "default": true,
+      "description": "데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다.",
+      "title": "Show Demo Label",
+      "type": "boolean"
     },
     "sim_key_vx": {
       "default": 1.5,
@@ -155,6 +304,15 @@
       "minimum": 0.0,
       "title": "Stick Deadzone",
       "type": "number"
+    },
+    "voice_reply_output": {
+      "default": "body",
+      "enum": [
+        "body",
+        "app"
+      ],
+      "title": "Voice Reply Output",
+      "type": "string"
     }
   },
   "required": [

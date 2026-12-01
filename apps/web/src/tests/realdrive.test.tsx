@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../App';
-import { ROBOTS, USERS } from './fixtures';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import { sim } from '../phone';
 import { media, reasonText, BAD_WELCOME, NO_MEDIA, type Feed } from '../media';
@@ -40,6 +40,8 @@ const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); act(() => { (el as HTMLElement).click(); }); await flush(); };
+/** 옛 「잠금 해제」 한 번 누름 = 「다시 시작」 → 확인 창 「일어서기」. 단추가 막혀 있으면(busy) 예전처럼 아무 일 없음 */
+const unlockTap = async () => { const b = btn('다시 시작'); await click(b); if (!b!.disabled) await click($('[data-restart-go]')); };
 const link = () => (window as { fhGo2Link?: { seq: string } }).fhGo2Link;
 
 /** addr = 이 로봇의 media 주소가 있다고 둔다(지금 실기 경로는 robot_id 만 저장 — 주소 있는 경우는 앞으로의 길·시뮬 직결과 같음). exp = 출입증 남은 초 */
@@ -55,6 +57,7 @@ async function connected(media?: unknown, { addr = false as boolean | string, ex
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-lee')} robots={ROBOTS} />); });
   await flush();
+  phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   await click(btn('+ 로봇 연결하기'));
   await click(btn('주변 로봇 찾기'));
   const seq = $('[data-nearby-scan]')!.getAttribute('data-nearby-scan');
@@ -107,9 +110,9 @@ const ptr = (el: Element, type: string, x: number, y: number, id?: number, kind 
   el.dispatchEvent(e);
 });
 async function driving(a: FakeWS) {
-  await click(btn('조종 시작'));
+  await click(btn('조종'));
   act(() => a.recv(st(ST))); await flush();
-  await click(btn('잠금 해제'));
+  await unlockTap();
   act(() => a.recv(st({ ...ST, latched: false }))); await flush();
 }
 
@@ -231,7 +234,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(box.textContent).not.toMatch(/media\/1/);
     expect(plain(BAD_WELCOME)).not.toMatch(/media/);
     expect(plain('받은 자료가 media/1 약속과 달라 연결을 닫았습니다')).toBe('받은 자료가 약속과 달라 연결을 닫았습니다');
-    expect(plain('RGB 카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(plain('카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('카메라가 꺼져 있습니다');
     expect(plain('영상 연결 권한(10초·1회)이 끝났습니다')).toBe('영상 연결 권한(10초·1회)이 끝났습니다');
   });
 
@@ -247,10 +250,10 @@ describe('실기 직결 조종 화면 배치', () => {
     expect($('[data-real-range]')!.closest('[hidden]')).not.toBeNull();
     await click(info);
     expect($('.rd-card-t')!.hidden).toBe(false);
-    expect($('[data-real-band]')?.textContent).toBe('조종 시작');
-    await click(btn('조종 시작'));
+    expect($('[data-real-band]')?.textContent).toBe('조종');
+    await click(btn('조종'));
     act(() => a.recv(st(ST))); await flush();
-    expect($('[data-real-band]')?.textContent).toBe('잠금 해제');
+    expect($('[data-real-band]')?.textContent).toBe('다시 시작');
     expect(box.querySelectorAll('.dv-stick')).toHaveLength(2);
     act(() => a.recv(st({ ...ST, latched: false }))); await flush();
     expect($('[data-real-band]')).toBeNull();
@@ -302,7 +305,7 @@ describe('실기 직결 조종 화면 배치', () => {
     fakeLidar(() => live());
     const a = await connected(MEDIA, { addr: true });
     for (let round = 0; round < 2; round++) {
-      if (!btn('조종 시작')) { await click(btn('잠금 해제')); act(() => a.recv(st({ ...ST, latched: false }))); await flush(); }
+      if (!btn('조종')) { await unlockTap(); act(() => a.recv(st({ ...ST, latched: false }))); await flush(); }
       else await driving(a);
       const fwd = $('[aria-label="전후 조이스틱"]')!;
       fwd.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 100, right: 100, bottom: 100, x: 0, y: 0, toJSON() {} }) as DOMRect;
@@ -321,6 +324,36 @@ describe('실기 직결 조종 화면 배치', () => {
     }
   });
 
+  it('STOP 확인 뒤 중계가 닫히면(Wi-Fi 끊김) 조종 화면도 「지금 상태는 알 수 없음 · 마지막으로 받은 보고」 (F-COM-02 · Codex 14239f0e)', async () => {
+    const a = await connected(MEDIA, { addr: true });
+    await driving(a);
+    await click($('[data-stop]'));
+    act(() => a.recv(st({ ...ST, latched: true, stop_gen: 2, applied: [0, 0, 0] }))); await flush();
+    expect(box.textContent).toContain('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    expect(box.textContent).not.toContain('지금 상태는 알 수 없습니다');
+    act(() => { window.dispatchEvent(new CustomEvent('fh-go2-link', { detail: { seq: link()!.seq, why: 'wifi_lost' } })); }); await flush();
+    expect(sim.get().link?.at).not.toBe('open');
+    expect(box.textContent).toContain('지금 상태는 알 수 없습니다(연결 끊김) · 마지막으로 받은 보고: ■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+  });
+  it('STOP 뒤 끊김 → 다시 연결한 새 연결의 보고 → 또 끊김: 「마지막으로 받은 보고」 가 아니라 확인 못 함 (reviewer 14239f0e)', async () => {
+    const a = await connected(MEDIA, { addr: true });
+    await driving(a);
+    await click($('[data-stop]'));
+    act(() => a.drop(1006)); await flush();
+    await click(btn('다시 연결'));
+    act(() => { window.dispatchEvent(new CustomEvent('fh-go2-link', { detail: { seq: link()!.seq, port: 40123, nonce: '0123456789abcdef0123456789abcdef' } })); });
+    await flush();
+    const b = FakeWS.all.filter((w) => w.url.startsWith('ws://127.0.0.1:40123/') && !w.url.includes('media')).pop()!;
+    expect(b).not.toBe(a);
+    b.auto = a.auto;
+    act(() => b.open()); await flush();
+    act(() => b.recv(welcome(MEDIA))); await flush();
+    act(() => b.recv(st({ latched: true, stop_gen: 9, applied: [0, 0, 0] }))); await flush();
+    act(() => b.drop(1006)); await flush();
+    expect(box.textContent).toContain('■ 정지 요청을 보냈지만 로봇 확인 전에 연결이 끊겼습니다. 멈췄는지 알 수 없습니다. 리모컨이나 현장에서 멈추세요.');
+    expect(box.textContent).toContain('마지막으로 받은 보고(새 연결): 로봇 잠김 · 출력 0');   // 새 연결의 가장 새 보고(app-lx 08:44) · 옛 STOP 의 확인은 아님
+    expect(box.textContent).not.toContain('마지막으로 받은 보고:');
+  });
   it('STOP 한 번 누름 = 정지 한 번: 마우스(pointerdown + click), 키보드(Enter = click 만) 각 1회 (RV-456 1)', async () => {
     const a = await connected(MEDIA, { addr: true });
     await driving(a);
@@ -387,7 +420,7 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(view('lidar').textContent).toBe('라이다 신호 없음 · 로봇에서 영상을 받지 못하고 있습니다');
     expect(box.textContent).not.toMatch(/Media|ROS|reader|unavailable/);
     expect(say('Media ROS reader unavailable')).toBe('로봇에서 영상을 받지 못하고 있습니다');
-    expect(say('RGB 카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(say('카메라가 꺼져 있습니다 (RGB source is disabled)')).toBe('카메라가 꺼져 있습니다');
     expect(say('받은 자료가 media/1 약속과 달라 연결을 닫았습니다')).toBe('받은 자료가 약속과 달라 연결을 닫았습니다');
   });
 
@@ -427,7 +460,7 @@ describe('실기 직결 조종 화면 배치', () => {
     for (const t of ['수신기 E_TIMEOUT', '(decoder offline)', 'decoder offline', '영상 수신기 오프라인 [decoder]', '카메라 오류: E504']) expect(say(t)).toBe('로봇에서 영상을 받지 못하고 있습니다');
     expect(say('JPEG decoder (Pillow) is unavailable')).toBe('로봇에서 영상을 받지 못하고 있습니다');
     expect(say(reasonText('JPEG decoder (Pillow) is unavailable'))).toBe('로봇 쪽 JPEG 해독기가 없어 영상을 보낼 수 없습니다');   // 알려진 것 = 쉬운 한국어
-    expect(say(reasonText('RGB source is disabled'))).toBe('RGB 카메라가 꺼져 있습니다');
+    expect(say(reasonText('RGB source is disabled'))).toBe('카메라가 꺼져 있습니다');
     expect(why({ state: 'expired', why: '영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요' } as Feed, 'rgb')).toBe('영상 연결 권한(10초·1회)이 끝났습니다 · «영상 다시 받기»로 다시 연결하세요');   // 앱 자체 글은 why 가 say 를 거치지 않는다(RV-456 2)
     expect(say('')).toBe('');
   });
@@ -476,5 +509,82 @@ describe('실기 직결 조종 화면 배치', () => {
     expect(main()).toBe('lidar');
     ptr(sw(), 'pointerdown', 20, 80, 1, 'mouse'); ptr(sw(), 'pointerup', 20, 80, 1, 'mouse'); await flush();   // 정상 누름은 바뀜
     expect(main()).toBe('rgb');
+  });
+});
+
+// 19:57 · 20:47 결정: 직결 실기도 단추 글 「조종」 · 「다시 시작」, 「다시 시작」 은 u4_10 확인 창을 거쳐 unlock 한 번 · 창은 연 때의 stop_gen · 조종권에 묶음(reviewer H1)
+describe('실기 직결 「다시 시작」 확인 창', () => {
+  const ask = () => $('[data-restart-ask]');
+  const unlocks = (a: FakeWS) => a.sent.filter((m) => m.t === 'unlock');
+  async function held(a: FakeWS) {
+    await click(btn('조종'));
+    act(() => a.recv(st(ST))); await flush();
+  }
+  it('창을 거쳐야 unlock · 취소면 0 · 글은 u4_10 그대로', async () => {
+    const a = await connected();
+    await held(a);
+    await click(btn('다시 시작'));
+    expect(unlocks(a)).toHaveLength(0);
+    expect(ask()?.getAttribute('role')).toBe('dialog');
+    expect(ask()?.textContent).toContain('GO2-friday 를 일으킬까요?');
+    expect(ask()?.textContent).toContain('주변에 사람이 없는지 보세요');
+    await click(btn('취소'));
+    expect(ask()).toBeNull();
+    expect(unlocks(a)).toHaveLength(0);
+    await click(btn('다시 시작'));
+    await click($('[data-restart-go]'));
+    expect(unlocks(a)).toMatchObject([{ lease_id: LEASE, stop_gen: 1 }]);
+    expect(ask()).toBeNull();
+  });
+  it('[H1] 창을 연 뒤 다른 곳에서 풀림 → 새 STOP(stop_gen 2): 창이 다시 뜨지 않고 unlock 0 · 잠긴 채 stop_gen 만 바뀌어도 닫힘', async () => {
+    const a = await connected();
+    await held(a);
+    await click(btn('다시 시작'));
+    act(() => a.recv(st({ ...ST, latched: false }))); await flush();
+    expect(ask()).toBeNull();
+    act(() => a.recv(st({ ...ST, latched: true, stop_gen: 2 }))); await flush();
+    expect(ask()).toBeNull();
+    await click(btn('다시 시작'));
+    act(() => a.recv(st({ ...ST, latched: true, stop_gen: 3 }))); await flush();
+    expect(ask()).toBeNull();
+    expect(unlocks(a)).toHaveLength(0);
+  });
+  it('[H1 · L1] 창을 연 채 연결 닫힘 → 창 닫힘 → 같은 lease · 같은 stop_gen 으로 다시 붙음: 창이 저절로 뜨지 않고 unlock 0', async () => {
+    const a = await connected();
+    await held(a);
+    await click(btn('다시 시작'));
+    expect(ask()).not.toBeNull();
+    act(() => a.drop(1006)); await flush();
+    expect(ask()).toBeNull();
+    await click(btn('다시 연결'));
+    act(() => { window.dispatchEvent(new CustomEvent('fh-go2-link', { detail: { seq: link()!.seq, port: 40123, nonce: '0123456789abcdef0123456789abcdef' } })); });
+    await flush();
+    const b = FakeWS.all.filter((w) => w.url.startsWith('ws://127.0.0.1:40123/') && !w.url.includes('media')).pop()!;
+    expect(b).not.toBe(a);
+    b.auto = a.auto;
+    act(() => b.open()); await flush();
+    act(() => b.recv(welcome())); await flush();
+    act(() => b.recv(st(ST))); await flush();
+    if (btn('조종')) { await click(btn('조종')); act(() => b.recv(st(ST))); await flush(); }   // 새 연결은 조종권부터(자동 재개 없음) — 같은 lease 를 다시 받음
+    expect(sim.get().link?.lease).toBe(LEASE);
+    expect(sim.get().link?.st?.stop_gen).toBe(1);
+    expect(btn('다시 시작')).toBeTruthy();
+    expect(ask()).toBeNull();
+    expect([...unlocks(a), ...unlocks(b)]).toHaveLength(0);
+  });
+  it('직결 창은 상태 알약 아래 (알약 위 8 + 높이 + 8) · 안전 카드보다 위', async () => {
+    const drive = (await import('../drive.css?raw')).default;
+    const real = (await import('../realdrive.css?raw')).default;
+    // 알약: top 8 · 높이 실기 30 / 시뮬 32 (min-height · 한 줄 고정)
+    expect(real).toMatch(/\[data-real-drive\] \.dv-top\{[^}]*min-height:30px/);
+    expect(drive).toMatch(/\.dv-top\{position:absolute;top:8px;[^}]*min-height:32px/);
+    expect(real).toMatch(/\[data-real-drive\] \.dv-ask\{top:46px\}/);
+    expect(drive).toMatch(/\[data-sim-drive\] \.dv-ask\{top:48px\}/);
+    // 세로(좁은 폭): STOP(top 8 · 높이 64) 아래끝 + 8 = 80 (가로는 위 46 / 48 그대로)
+    expect(real).toMatch(/@media \(orientation:portrait\)\{\[data-real-drive\] \.dv-ask\{top:80px\}\}/);
+    expect(drive).toMatch(/@media \(orientation:portrait\)\{\[data-sim-drive\] \.dv-ask\{top:80px\}\}/);
+    // 카드 z 1 · 창 z 2
+    expect(real).toMatch(/\.rd-card\{position:absolute;[^}]*z-index:1;/);
+    expect(drive).toMatch(/\.dv-ask\{[^}]*z-index:2;/);
   });
 });

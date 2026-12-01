@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Connect } from '../drive';
+import { en } from '../lang';
 import type { Robot, Role } from '../fake';
 import { NO_APP_MS, PROBLEM, detail, merge, parse, type Found } from '../nearby';
 
@@ -76,13 +77,18 @@ describe('폰 홈 «내 로봇» 카드', () => {
     expect(btn('+ 로봇 연결하기')?.className).toBe('btn');
   });
 
-  it('앱 밖: 총괄은 단추 0 + 못 하는 이유만, 운영 관리자는 단추 → 고를 것이 하나라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR)', async () => {
-    await render([robot('r1', false)], false, 'ORG_ADMIN');
-    expect(btn('+ 로봇 연결하기')).toBeUndefined();
-    expect($('[data-robot-connect-note]')?.textContent).toContain('Android 앱에서만');
-    expect(box.textContent).toContain('보기만');
-    act(() => root?.unmount()); box.remove();
-    await render([robot('r1', false)], false);
+  it('W29 앱 안 «로봇 연결하기» 메뉴 글 = 빈 카드와 같은 방향(폰에 뜬 QR → 로봇 앞 카메라 · 노트북 6자리는 보조) · 영어 한글 0', async () => {
+    await render([robot('r1', false)], true);
+    act(() => btn('+ 로봇 연결하기')!.click());
+    const t = $('[aria-label="로봇 연결하기"] .lbl')!.textContent!;
+    expect(t).toMatch(/^폰에 뜬 QR 을 로봇 앞 카메라에 보여 주면 등록됩니다\. 로봇이 말해 주는 6자리 코드로도 됩니다\./);
+    expect(t).not.toContain('노트북 화면의 QR');
+    expect(en(t)).toMatch(/^Show the QR on your phone to the robot's front camera/);
+  });
+  // 11/28: 총괄도 로봇을 붙인다(서버 #544) · 앱 밖이면 운영 관리자와 같이 단추 → 고를 것이 하나라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR)
+  for (const role of ['ORG_ADMIN', undefined] as const) it(`앱 밖: ${role ? '총괄' : '운영 관리자'}는 단추 → 고를 것이 하나라 메뉴 없이 바로 새 로봇 추가(RB-EASY-PAIR)`, async () => {
+    await render([robot('r1', false)], false, role);
+    expect($('[data-robot-connect-note]')).toBeNull();
     act(() => btn('+ 로봇 연결하기')!.click());
     expect($('[aria-label="새 로봇 추가"]')).not.toBeNull();
     expect($('[aria-label="로봇 연결하기"]')).toBeNull();

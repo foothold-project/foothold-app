@@ -22,10 +22,10 @@ a.btn{color:inherit;text-decoration:none;box-sizing:border-box}
 .fh a.btn.pri{color:var(--on-accent)}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:10px}
 .lbl{font-size:12px;color:var(--muted)}
-.nav{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;padding:10px 0;border-radius:8px;font-size:11px;color:var(--muted);text-decoration:none}
-.nav:hover{color:var(--text);background:var(--panel2)}
-.nav.cur{color:var(--text);background:var(--acc-bg)}
-.nav.cur svg{color:var(--accent)}
+.fh-nav .nav{display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;padding:10px 0;border-radius:8px;font-size:11px;color:var(--muted);text-decoration:none}
+.fh-nav .nav:hover{color:var(--text);background:var(--panel2)}
+.fh-nav .nav.cur{color:var(--text);background:var(--acc-bg)}
+.fh-nav .nav.cur svg{color:var(--accent)}
 button.nav{border:0;background:none;font-family:inherit;white-space:nowrap;cursor:pointer}   /* PC 메뉴 «화면 밝기» 단추(11-02)를 링크와 같은 모양으로 */
 .tabb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:52px;font-size:11px;color:var(--muted);text-decoration:none}
 .tabb.cur{color:var(--accent);font-weight:600}
@@ -116,11 +116,21 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh-login h2{margin:0;font-size:26px;font-weight:700}
 .fh-login .btn.pri{height:52px;font-size:16px}
 .fh-more{position:relative}
-.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:20px;cursor:pointer}
+.fh-more>summary{list-style:none;display:grid;place-items:center;min-width:44px;min-height:44px;border:1px solid var(--line2);border-radius:8px;background:var(--panel2);font-size:14px;font-weight:700;padding:0 12px;cursor:pointer}
 .fh-more>summary::-webkit-details-marker{display:none}
 .fh-more>.card{position:absolute;right:0;top:calc(100% + 6px);z-index:20;padding:8px;white-space:nowrap}
 .fh-more>.card{display:flex;flex-direction:column;gap:6px}
 .fh-more [data-full-tip]{margin:0;max-width:200px;white-space:normal}   /* 아이폰 «홈 화면에 추가» 안내 — 메뉴 폭을 늘리지 않게 꺾음 */
+/* 가로 폰 메뉴(W78 · 시안 밖): 로봇 연결 · 기록 · 설정 · 로그아웃이 다 남아 한 줄씩이면 390 높이를 넘어 정지 단추에 가린다 → 두 칸으로 접고, 그래도 넘치면 메뉴 안에서만 굴림 */
+@media (orientation: landscape) and (max-height: 500px) {
+  .fh.phone .fh-more>.card {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(128px, max-content));
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto;
+  }
+  .fh.phone .fh-more>.card>:is(select, label, p, div) { grid-column: 1 / -1; }
+}
 /* 고르기 목록(.fh-sel, 10-26): 닫힌 칸은 .fh-user 값, 펼친 목록은 패널·선·강조 토큰으로(Chromium 135+ base-select).
    다른 브라우저는 OS 목록 그대로 — 어두운 틀에서는 어두운 목록(color-scheme). 키보드(↑↓·Enter·Esc)·role(combobox/listbox)은 브라우저 기본 */
 .fh-sel,.fh-sel::picker(select){appearance:base-select}
@@ -265,3 +275,13 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 .fh-empty>h2{margin:4px 0 0;font-size:18px}
 .fh-empty>.lv-note{margin:0;max-width:48ch;text-wrap:balance;word-break:keep-all}
 .fh-empty>.fh-row{justify-content:center;margin-top:6px}
+/* 붙이기 단계 막대(U2-01): 세 칸 중 지난 · 지금 칸을 채움 + «n / 3» */
+.pair-steps{display:inline-flex;align-items:center;gap:4px;margin-left:10px}
+.pair-steps i{width:22px;height:4px;border-radius:2px;background:var(--line)}
+.pair-steps i[data-on]{background:var(--accent)}
+.pair-steps b{margin-left:6px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+/* 확인 칸(u2_2): 이름 · 값 두 줄 */
+.pair-check{display:grid;gap:6px;margin:0}
+.pair-check>div{display:flex;gap:12px;align-items:baseline}
+.pair-check dt{min-width:5em;color:var(--muted);font-size:13px}
+.pair-check dd{margin:0;font-weight:700;overflow-wrap:anywhere}

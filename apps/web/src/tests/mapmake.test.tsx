@@ -6,15 +6,19 @@ import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MappingGlimStatus, MappingPointLioStatus, MappingProgress, MappingSources, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
+import type { MappingGlimStatus, MappingPointLioStatus, MappingPostJob, MappingProgress, MappingSources, MapVersion, RobotSummary, SiteTree, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { clearPlans } from '../screens/missions';
 import { kept } from '../screens/mapedit';
-import { BEFORE, GLIM_STAGE, LIO_WHY, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources } from '../screens/mapmake';
+import { BEFORE, GLIM_STAGE, LIO_WHY, MAKE_FAIL, POST_BACKOFF_MS, POST_DONE, POST_GAVE_UP, postStop, SPLAT_NONE, MapBox, RECEIVED_TEXT, SLOW_START_S, SLOW_TEXT, STALE_TEXT, Sources, actFail } from '../screens/mapmake';
+import { PAUSED_TEXT } from '../screens/u7/scan';
 import { OVER_MAX, SlamView } from '../screens/slammap';
-import { COL } from '../occmap';
+import { COL_DARK as COL } from '../occmap';   // 시험 기본 테마 = 어둠 칸 색(w93 u7_6)
 import { api } from '../api';
-import { FakeWS, state } from './fakeWs';
+import { en } from '../lang';
+import { FakeWS, lease, state } from './fakeWs';
+import u7css from '../screens/u7/u7.css?raw';
 import { FakeVox } from './fakeVox';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,6 +96,7 @@ async function open() {
   await flush();
   const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
   if (b) { act(() => b.click()); await flush(); }
+  { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }   // 시안 u7_1: 건물 = 고르기, «지도 열기»로 연다
 }
 /** 실시간 연결로 로봇 상태(연결됨/끊김)를 받는다 — 화면의 «연결됨»은 실시간 state 만 믿는다 */
 const live = async (online: boolean) => { act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a', { connection: online ? 'ONLINE' : 'OFFLINE' })); }); await flush(); };
@@ -99,47 +104,25 @@ beforeEach(() => { VS = new FakeVox(SID); vi.spyOn(HTMLCanvasElement.prototype, 
 afterEach(() => { allowed = false; act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
-const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
+const btn = (t: string, from: ParentNode = box) => [...from.querySelectorAll('button, [role=button]')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
+/** 꺼짐: button 은 disabled, 시안 단추(div role=button)는 aria-disabled */
+const off = (b: Element | undefined) => !!b && ((b as HTMLButtonElement).disabled === true || b.getAttribute('aria-disabled') === 'true');
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
-const dlg = () => $('dialog[open][aria-labelledby]')!;
+/** 지도 만들기 화면 = 시안 u7_6 · u7_7 · u7_8 (옛 창 없음) */
+const dlg = () => $('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')!;
 const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/robots/r-a/slam');
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam'));
-const openMake = async () => { await click($('[data-make-open]')); expect(dlg().textContent).toContain('로봇으로 지도 만들기'); };
+const openMake = async () => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
-  it('담당 운영자에게만 단추: 총괄·다른 운영자는 숨김', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open();
-      expect($('[aria-label="지도 보기"]')).toBeTruthy();
-      expect($('[data-make-open]')).toBeNull();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open();
-    expect(btn('지도 만들기')).toBeTruthy();
-    expect(btn('새 지도 올리기…')).toBeTruthy();
-  });
 
-  it('고르기 화면 «+ 지도 만들기»(담당 운영자만) → «어느 층에?» → 층을 고르면 그 층에서 로봇으로 지도 만들기 창', async () => {
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => null)); await open(); await click($('[data-to-chooser]'));
-      expect($('[data-make-robot]')).toBeNull(); expect($('[data-make-file]')).toBeTruthy();
-      act(() => root?.unmount()); box.remove();
-    }
-    serve(signedIn(LEE, true, () => null)); await open(); await click($('[data-to-chooser]'));
-    await click($('[data-make-robot]'));
-    expect(dlg().textContent).toContain('지도 만들기 — 어느 층에?');
-    expect(btn('이름 바꾸기', dlg())).toBeUndefined();
-    await click(dlg().querySelector('ul[aria-label] button'));
-    expect(dlg().textContent).toContain('로봇으로 지도 만들기');
-    expect(dlg().querySelector('select')).toBeTruthy();
-    expect(box.querySelectorAll('dialog[open]')).toHaveLength(1);
-  });
+
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
     serve(signedIn(LEE, false, () => null)); await open(); await live(false); await openMake();
-    expect(dlg().querySelector('select')!.textContent).toContain('Go2-A (연결 안 됨)');
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toBe('Go2-A연결 안 됨');
     expect($('[data-offline]')!.textContent).toBe('로봇이 연결되어 있지 않습니다.');
-    expect(btn('지도 만들기', dlg())!.disabled).toBe(true);
+    expect(off(btn('스캔 시작', dlg()))).toBe(true);
     expect(posts()).toEqual([]);
   });
 });
@@ -150,7 +133,7 @@ describe('지도 만들기 — 진행', () => {
     serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; } }));
     await open(); await live(true); await openMake();
     expect(gets().length).toBe(1);   // 열 때 한 번(진행 중 세션이 있으면 이어서)
-    await click(btn('지도 만들기', dlg()));
+    await click(btn('스캔 시작', dlg()));
     expect(posts().map((c) => [c.path, c.body])).toEqual([['/robots/r-a/slam/start', { floor_id: 'f1', source: 'point_lio' }]]);
     expect($('[data-slam-boxes]')!.dataset.slamBoxes).toBe('5');
     expect($('canvas[data-slam-tiles]')!.dataset.slamTiles).toBe('1');
@@ -175,18 +158,17 @@ describe('지도 만들기 — 진행', () => {
       'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [V3, { ...V2, status: 'SUPERSEDED' }] : [V2], next_cursor: null } }),
     }));
     await open(); await openMake();
-    await click(btn('지도 저장', dlg()));
+    await click(btn('스캔 끝내기', dlg()));
     expect($('[data-saving]')).toBeTruthy();
     now = prog('SAVED', { map_version_id: 'v3', terrain_id: 't-1' }); saved = true;
     await wait(1100); await flush(); await flush();
-    expect($('dialog[open][aria-labelledby]')?.textContent ?? '').not.toContain('로봇으로 지도 만들기');
+    expect(dlg()).toBeNull();   // 시안 화면을 닫고 층 화면으로
     expect(box.textContent).toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
-    const row = $('[data-save="v3"] button')!;
-    expect(row.getAttribute('aria-pressed')).toBe('true');
-    expect(row.querySelector('[data-slam-chip]')!.textContent).toBe('로봇으로 만든 지도');
+    const kv = $('[aria-label="이 지도"]')!.textContent!;   // 층 화면 「이 지도」 = 새 지도(v3 · 로봇으로 그림)
+    expect(kv).toContain('v3'); expect(kv).toContain('로봇으로 그림');
     // 다시 열면 이미 알린 SAVED 는 다시 알리지 않고 새로 시작할 수 있다
     await openMake();
-    expect(btn('지도 만들기', dlg())).toBeTruthy();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();
   });
 
   /** 시험마다 다른 세션(완료 알림은 세션마다 한 번 — 화면 메모리) */
@@ -199,7 +181,7 @@ describe('지도 만들기 — 진행', () => {
   });
   const madeV3 = () => {
     expect(box.textContent).toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
-    expect($('[data-save="v3"] button')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[aria-label="이 지도"]')!.textContent).toContain('v3');
   };
 
   it('회귀: 1층 저장 중 창을 닫고 2층 창에서 SAVED 를 받아도, 1층으로 돌아와 열면 완료 알림 + 새 지도 선택', async () => {
@@ -208,14 +190,14 @@ describe('지도 만들기 — 진행', () => {
     let now: MappingProgress | null = prog('RUNNING');
     serve(savedServer(() => now, () => { now = prog('SAVING'); return { status: 202, body: now }; }, s));
     await open(); await openMake();
-    await click(btn('지도 저장', dlg()));
-    await click($('[aria-label="로봇으로 지도 만들기 닫기"]'));
+    await click(btn('스캔 끝내기', dlg()));
+    await click($('[data-u7-back]'));
     now = prog('SAVED', { map_version_id: 'v3', terrain_id: 't-1' }); s.saved = true;
     await click($('[data-floor="f2"]'));
     await openMake();
-    expect(btn('지도 만들기', dlg())).toBeTruthy();   // 2층에서는 1층 저장을 알리지 않는다
+    expect(btn('스캔 시작', dlg())).toBeTruthy();   // 2층에서는 1층 저장을 알리지 않는다
     expect(box.textContent).not.toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
-    await click($('[aria-label="로봇으로 지도 만들기 닫기"]'));
+    await click($('[data-u7-back]'));
     await click($('[data-floor="f1"]'));
     await click($('[data-make-open]')); await flush();   // 열자마자 이 층 SAVED 를 받아 완료 처리(창 닫힘)
     madeV3();
@@ -228,7 +210,7 @@ describe('지도 만들기 — 진행', () => {
     // 저장이 빨리 끝나 다음 조회부터 SAVED(SAVING 을 한 번도 못 봄)
     serve(savedServer(() => now, () => { now = prog('SAVED', { map_version_id: 'v3', terrain_id: 't-1' }); s.saved = true; throw new TypeError('network'); }, s));
     await open(); await openMake();
-    await click(btn('지도 저장', dlg())); await flush();
+    await click(btn('스캔 끝내기', dlg())); await flush();
     madeV3();
   });
 
@@ -241,7 +223,7 @@ describe('지도 만들기 — 진행', () => {
     }));
     await open(); await openMake(); await flush();
     expect(box.textContent).not.toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
-    expect(btn('지도 만들기', dlg())).toBeTruthy();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();
   });
 
   it('FAILED: 쉬운 이유 + «다시 저장»(FAILED 에서 save), LINK_LOST 는 정해진 문구, 409 STALE 이면 취소하고 다시 시작 안내', async () => {
@@ -262,7 +244,7 @@ describe('지도 만들기 — 진행', () => {
     // 취소는 확인 한 번
     await click(btn('취소', dlg()));
     expect(posts().filter((c) => c.path.endsWith('/cancel'))).toEqual([]);
-    await click(btn('취소하기', dlg()));
+    await click(btn('버리고 취소', dlg()));
     expect(posts().filter((c) => c.path.endsWith('/cancel')).map((c) => c.body)).toEqual([{ session_id: SID }]);
     expect(dlg().textContent).toContain('지도 만들기를 취소했습니다.');
   });
@@ -271,7 +253,7 @@ describe('지도 만들기 — 진행', () => {
     serve(signedIn(LEE, true, () => prog('RUNNING')));
     await open(); await openMake();
     expect($('[data-progress="RUNNING"]')).toBeTruthy();
-    await click($('[aria-label="로봇으로 지도 만들기 닫기"]'));
+    await click($('[data-u7-back]'));
     const n = gets().length;
     await wait(2300); await flush();
     expect(gets().length).toBe(n);
@@ -284,7 +266,7 @@ describe('지도 만들기 — 진행', () => {
     serve(signedIn(LEE, true, () => prog('RUNNING', { floor_id: 'f2' })));
     await open(); await openMake();
     expect($('[data-elsewhere]')!.textContent).toContain('«본동 2층»');
-    expect(btn('지도 만들기', dlg())).toBeUndefined();
+    expect(btn('스캔 시작', dlg())).toBeUndefined();
   });
 });
 
@@ -361,11 +343,11 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     await open(); await openMake(); await flush();
     expect($('[data-received]')!.textContent).toContain(RECEIVED_TEXT);
     expect($('[data-rejected]')!.textContent).toContain('지도 출처를 확인해 주세요.');
-    expect(btn('지도 만들기', dlg())).toBeTruthy();   // 끝난 세션 — 새로 시작할 수 있다
+    expect(btn('스캔 시작', dlg())).toBeTruthy();   // 끝난 세션 — 새로 시작할 수 있다
     await click(btn('받은 지도 보기', dlg()));
-    expect($('dialog[open][aria-labelledby]')?.textContent ?? '').not.toContain('로봇으로 지도 만들기');
+    expect(dlg()).toBeNull();   // 시안 화면을 닫고 층 화면으로
     expect(box.textContent).toContain(RECEIVED_TEXT);
-    expect($('[data-save="v9"] button')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[aria-label="이 지도"]')!.textContent).toContain('v9');
   });
 
   it('요청을 보내는 동안 회색인 단추 아래 «요청을 보내는 중» 한 줄, 답이 오면 사라짐 (U11-02)', async () => {
@@ -374,8 +356,8 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     let done: (x: MappingProgress) => void = () => {};
     vi.spyOn(api, 'slamDo').mockReturnValue(new Promise((r) => { done = r; }));
     expect($('[data-make-busy]')).toBeNull();
-    act(() => btn('지도 만들기', dlg())!.click());
-    expect(btn('지도 만들기', dlg())!.disabled).toBe(true);
+    act(() => btn('스캔 시작', dlg())!.click());
+    expect(off(btn('스캔 시작', dlg()))).toBe(true);
     expect($('[data-make-busy]')!.textContent).toBe('요청을 보내는 중… 답이 오면 단추가 다시 켜집니다.');
     await act(async () => { done(prog('RUNNING')); }); await flush();
     expect($('[data-make-busy]')).toBeNull();
@@ -386,14 +368,191 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     await open(); await openMake();
     expect($('[data-starting]')).toBeTruthy();
     expect($('[data-slow]')).toBeNull();
-    expect(btn('지도 저장', dlg())).toBeUndefined();
+    expect(off(btn('스캔 끝내기', dlg()))).toBe(true);   // 켜는 중엔 끝내기 꺼짐
     const t0 = Date.now();
     vi.spyOn(Date, 'now').mockReturnValue(t0 + (SLOW_START_S + 1) * 1000);
     await wait(1100); await flush();
     expect($('[data-slow]')!.textContent).toBe(SLOW_TEXT);
-    await click(btn('취소', dlg())); await click(btn('취소하기', dlg()));
+    await click(btn('취소', dlg())); await click(btn('버리고 취소', dlg()));
     expect(dlg().textContent).toContain('지도 만들기를 취소했습니다.');
-    expect(btn('지도 만들기', dlg())).toBeTruthy();
+    expect(btn('스캔 시작', dlg())).toBeTruthy();
+  });
+});
+
+describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
+  const S = (n: number) => `5555555${n}-5555-4555-8555-555555555555`;
+  const job = (sid: string, p: Partial<MappingPostJob> = {}): MappingPostJob => ({ session_id: sid, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
+    input_kind: 'rosbag', progress: 0, received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null,
+    created_at: '2026-11-29T09:00:00Z', updated_at: '2026-11-29T09:00:00Z', ...p });
+  const step = (k: string) => $(`[data-u7="u7_8_process"] [data-step="${k}"]`)!;
+  it('SAVED 뒤 후처리가 돌면 창을 닫지 않고 u7_8 에 단계 · 몇 % · SPLAT 미구현은 「3D 장면 (3DGS) 준비 안 됨」(실패 아님) → DONE 이면 그 판을 엶', async () => {
+    const sid = S(1);
+    let now: MappingProgress | null = prog('SAVED', { session_id: sid, map_version_id: 'v3' }), j: MappingPostJob = job(sid, { state: 'RUNNING', stage: 'GLIM', progress: 0.25 }), saved = false;
+    serve(signedIn(LEE, true, () => now, {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v4' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [{ ...V3, id: 'v4', number: 4 }, V3, { ...V2, status: 'SUPERSEDED' }] : [V3, V2], next_cursor: null } }),
+      'GET /map-versions/v4': { status: 200, body: { ...V3, id: 'v4', number: 4 } },
+    }));
+    await open(); await openMake(); await flush();
+    expect(dlg().dataset.u7).toBe('u7_8_process');
+    expect($('[data-post-line]')!.textContent).toBe('GLIM 으로 다듬는 중 · 25% · 창을 닫아도 계속됩니다');
+    expect(step('glim').dataset.state).toBe('now');
+    j = job(sid, { state: 'RUNNING', stage: 'POINTS', progress: 0.5, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'PENDING', SPLAT: 'PENDING' } });
+    await wait(1100); await flush();
+    expect(step('glim').dataset.state).toBe('done'); expect(step('save').dataset.state).toBe('now');
+    expect(step('save').textContent).toContain('3D 점 지도 만드는 중');
+    j = job(sid, { state: 'RUNNING', stage: 'SPLAT', progress: 0.75, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, splat: { status: '미구현', reason: '3DGS 학습 도구가 없음' } as MappingPostJob['splat'] });
+    await wait(1100); await flush();
+    expect(step('3dgs').textContent).toContain(SPLAT_NONE);
+    expect(step('3dgs').dataset.state).toBe('wait');
+    expect($('[data-post-fail]')).toBeNull();
+    j = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: 'v4', stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'SKIPPED' }, splat: { status: '미구현', reason: null } as MappingPostJob['splat'] });
+    saved = true;
+    await wait(1100); await flush(); await flush();
+    expect(dlg()).toBeNull();   // DONE = 그 판을 엶(u7_3 · u7_4)
+    expect(box.textContent).toContain(POST_DONE);
+    expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
+  });
+  it('후처리 실패 = 까닭 · 로봇 지도는 남음 · 「다시 처리」 = POST post/retry → 다시 돎 · 403 은 쉬운 글', async () => {
+    const sid = S(2);
+    let j: MappingPostJob = job(sid, { state: 'FAILED', stage: 'GLIM', error_code: 'GLIM_FAILED', reason: 'GLIM 이 멈춤' }), n = 0;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
+      [`POST /robots/r-a/slam/${sid}/post/retry`]: () => (++n === 1 ? err(409, 'MAPPING_ACTIVE', 'mapping active') : (j = job(sid, { state: 'QUEUED', stage: null, attempts: 2 }), { status: 202, body: j })),
+    }));
+    await open(); await openMake(); await flush();
+    expect($('[data-post-fail]')!.textContent).toBe('지도 다듬기에 실패했습니다 · GLIM 이 멈춤. 로봇으로 받은 지도는 남아 있습니다.');
+    await click($('[data-post-retry]'));
+    expect($('[data-post-msg]')!.textContent).toBe(MAKE_FAIL.MAPPING_ACTIVE);
+    await click($('[data-post-retry]'));
+    expect(posts().map((c) => c.path)).toEqual([`/robots/r-a/slam/${sid}/post/retry`, `/robots/r-a/slam/${sid}/post/retry`]);
+    await flush();
+    expect($('[data-post-fail]')).toBeNull();
+    expect($('[data-post-line]')!.textContent).toBe('차례를 기다리는 중 · 0% · 창을 닫아도 계속됩니다');
+    expect(dlg().dataset.u7).toBe('u7_8_process');
+  });
+});
+
+describe('A1 낮음: 후처리 조회(GET .../post) 403 · 500 에서 끝없이 돌지 않음', () => {
+  const S = (n: number) => `6666666${n}-6666-4666-8666-666666666666`;
+  const postGets = (sid: string) => calls.filter((c) => c.method === 'GET' && c.path === `/robots/r-a/slam/${sid}/post`).length;
+  it('403 한 번 = 바로 멈추고 쉬운 글(다시 묻지 않음)', async () => {
+    const sid = S(1);
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다') }));
+    await open(); await openMake(); await flush();
+    expect(postGets(sid)).toBe(1);
+    await wait(2200); await flush();
+    expect(postGets(sid)).toBe(1);
+    expect(box.textContent).toContain(postStop('권한이 없습니다'));
+  });
+  it('[Codex 51637300 P2] 로봇 A 후처리 403 글은 로봇 B 로 바꾸면 따라가지 않음', async () => {
+    const sid = S(9), B = { ...robot(true), id: 'r-b', name: 'Go2-B' };
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      'GET /robots': { status: 200, body: { items: [robot(true), B], next_cursor: null } }, 'GET /robots/r-b': { status: 200, body: B },
+      'GET /robots/r-b/slam': { status: 200, body: null },
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(403, 'FORBIDDEN', '권한이 없습니다') }));
+    await open(); await openMake(); await flush();
+    expect(box.textContent).toContain(postStop('권한이 없습니다'));
+    await click(dlg().querySelector('[data-chip="robot"][role="button"]'));   // 머리줄 로봇 칩 = 고르기 다시(W70)
+    await click($('[data-scan-robot="r-b"]')); await wait(50); await flush();
+    expect(box.textContent).not.toContain(postStop('권한이 없습니다'));
+  });
+  it(`500 이 이어지면 ${POST_BACKOFF_MS.join(' · ')} ms 뒤 세 번만 더 묻고 멈춤 · 글`, async () => {
+    const sid = S(2);
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => err(500, 'INTERNAL', 'boom') }));
+    await open(); await openMake(); await flush();
+    expect(postGets(sid)).toBe(1);
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // 1 s
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // 다음은 2 s 뒤(늘어남)
+    await wait(1000); await flush(); expect(postGets(sid)).toBe(3);
+    expect(box.textContent).not.toContain(POST_GAVE_UP);
+    await wait(4100); await flush(); expect(postGets(sid)).toBe(4);
+    expect(box.textContent).toContain(POST_GAVE_UP);
+    await wait(4100); await flush(); expect(postGets(sid)).toBe(4);   // 멈춤
+  }, 20_000);
+  it('한 번이라도 받으면 실패 수를 처음부터(500 · 500 · 받음 · 500 = 다시 1 s 뒤)', async () => {
+    const sid = S(3);
+    let n = 0;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => (++n === 3 ? { status: 200, body: { session_id: sid, state: 'RUNNING', stage: 'GLIM', stages: { GLIM: 'PENDING', TOPVIEW: 'PENDING', POINTS: 'PENDING', SPLAT: 'PENDING' },
+        input_kind: 'rosbag', progress: 0.1, received_bytes: null, outputs: {}, summary: null, splat: null, error_code: null, reason: null, attempts: 1, map_version_id: null,
+        created_at: '2026-11-29T09:00:00Z', updated_at: '2026-11-29T09:00:00Z' } } : err(500, 'INTERNAL', 'boom')) }));
+    await open(); await openMake(); await flush();               // #1 실패
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(2);   // #2 실패(1 s)
+    await wait(2100); await flush(); expect(postGets(sid)).toBe(3);   // #3 받음(2 s)
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(4);   // #4 실패(보통 1 s)
+    await wait(1100); await flush(); expect(postGets(sid)).toBe(5);   // 실패 수가 0 부터라 1 s 뒤 다시(이어 세면 4 s 뒤)
+  }, 20_000);
+});
+
+describe('A1 낮음 영어', () => {
+  it('층 번호 다른 이름 · 조회 멈춤 두 글', async () => {
+    const { en } = await import('../lang');
+    const { floorTaken } = await import('../screens/maps');
+    expect(en(floorTaken('1층'))).toBe('A floor named "1층" was just created with this floor number. Pick it from the list to use it, or enter a different floor number.');
+    expect(en(postStop('x'))).toBe('Could not get map refinement progress, so checking stopped · x');
+    expect(en(POST_GAVE_UP)).toMatch(/^Could not get map refinement progress from the server/);
+  });
+});
+
+describe('A1 잠시 멈춤 · 이어 하기 · 서버 거절 쉬운 글', () => {
+  it('스캔 중 「잠시 멈춤」 = POST pause {session_id} → paused: 「이어 하기」 · 멈춤 줄 · 왼쪽 위 글 · 「이어 하기」 = POST resume → 다시 「잠시 멈춤」', async () => {
+    let now: MappingProgress = prog('RUNNING');
+    serve(signedIn(LEE, true, () => now, {
+      'POST /robots/r-a/slam/pause': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('RUNNING', { paused: true }); return { status: 200, body: now }; },
+      'POST /robots/r-a/slam/resume': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('RUNNING', { paused: false }); return { status: 200, body: now }; },
+    }));
+    await open(); await live(true); await openMake();
+    expect(off(btn('잠시 멈춤', dlg()))).toBe(false);
+    await click(btn('잠시 멈춤', dlg()));
+    expect(posts().map((c) => c.path)).toEqual(['/robots/r-a/slam/pause']);
+    expect(btn('잠시 멈춤', dlg())).toBeUndefined();
+    expect(off(btn('이어 하기', dlg()))).toBe(false);
+    expect($('[data-paused]')!.textContent).toBe(PAUSED_TEXT);
+    expect($('[data-running]')).toBeNull();
+    expect($('[data-scan-view] .tl')!.textContent).toBe('잠시 멈춤');
+    await click(btn('이어 하기', dlg()));
+    expect(posts().map((c) => c.path)).toEqual(['/robots/r-a/slam/pause', '/robots/r-a/slam/resume']);
+    expect(btn('잠시 멈춤', dlg())).toBeTruthy(); expect($('[data-paused]')).toBeNull();
+  });
+  it('저장 중 · 시작 전에는 「잠시 멈춤」 꺼짐 · 409 MAPPING_STATE_CONFLICT · PAUSE_UNSUPPORTED 는 쉬운 글', async () => {
+    let now: MappingProgress = prog('RUNNING');
+    serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/pause': () => err(409, 'MAPPING_STATE_CONFLICT', 'state conflict') }));
+    await open(); await live(true); await openMake();
+    await click(btn('잠시 멈춤', dlg()));
+    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_STATE_CONFLICT);
+    expect(dlg().textContent).not.toContain('state conflict');
+    now = prog('STARTING', { voxels: null, odom: null });
+    await wait(1100); await flush();
+    expect(off(btn('잠시 멈춤', dlg()))).toBe(false);   // 켜는 중도 서버가 받음(MAPPING.md)
+    expect(actFail({ code: 'MAPPING_PAUSE_UNSUPPORTED', message: 'x', status: 409 } as never)).toBe(MAKE_FAIL.MAPPING_PAUSE_UNSUPPORTED);
+    expect(actFail({ code: 'RUN_ACTIVE', message: 'x', status: 409 } as never)).toBe('임무 중인 로봇은 스캔할 수 없습니다');
+    expect(actFail({ code: 'MAPPING_REAL_ONLY', message: 'x', status: 409 } as never)).toBe('실기 로봇만 스캔할 수 있습니다');
+    expect(actFail({ code: 'MAPPING_ACTIVE', message: 'x', status: 409 } as never)).toBe('이 로봇은 이미 스캔 중입니다');
+    expect(actFail({ code: 'ROBOT_OFFLINE', message: 'x', status: 409 } as never)).toBe('로봇이 연결되어 있지 않습니다.');
+  });
+  it('시작이 409 RUN_ACTIVE(임무 중)로 거절되면 서버 글 대신 쉬운 글 한 줄', async () => {
+    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(409, 'RUN_ACTIVE', 'run active') }));
+    await open(); await live(true); await openMake();
+    await click(btn('스캔 시작', dlg()));
+    expect(dlg().textContent).toContain('임무 중인 로봇은 스캔할 수 없습니다');
+    expect(dlg().textContent).not.toContain('run active');
+  });
+  it('W76 옛 서버(누구나 스캔 이전): 시작이 403 MAPPING_OWNER_ONLY 면 쉬운 글 한 줄 · 화면 그대로(스캔 시작 단추 남음 · 다시 누를 수 있음) · 영어 화면도 사람 말', async () => {
+    serve(signedIn(LEE, true, () => null, { 'POST /robots/r-a/slam/start': err(403, 'MAPPING_OWNER_ONLY', '이 로봇의 담당 운영자만 지도를 만들 수 있습니다.') }));
+    await open(); await live(true); await openMake();
+    await click(btn('스캔 시작', dlg()));
+    expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect(dlg().textContent).not.toContain('MAPPING_OWNER_ONLY');
+    const starts = () => calls.filter((c) => c.method === 'POST' && c.path === '/robots/r-a/slam/start').length;
+    expect(starts()).toBe(1);
+    await click(btn('스캔 시작', dlg())!);   // 멈추지 않음: 다시 누르면 다시 보냄 · 같은 글
+    expect(starts()).toBe(2); expect(dlg().textContent).toContain(MAKE_FAIL.MAPPING_OWNER_ONLY);
+    expect(actFail({ code: 'MAPPING_OWNER_ONLY', message: 'owner only', status: 409 } as never)).toBe(MAKE_FAIL.MAPPING_OWNER_ONLY);   // 409 로 와도 같은 글
+    expect(en(MAKE_FAIL.MAPPING_OWNER_ONLY)).toBe('Only this robot\'s assigned operator can scan');
   });
 });
 
@@ -403,13 +562,13 @@ describe('로봇으로 만든 지도 다시 열기(bundle voxels·grid)', () => 
   const manifest = (voxel_count: number) => ({ status: 200, body: { map_version_id: 'v3', terrain_id: null, bundle: { ...B, voxel_count, floor_z: -0.3, odom: ODOM,
     grid: { revision: 2, resolution: 0.05, frame_id: 'map', origin: [-1, -2, 0], floor_z: -0.3, width: 4, height: 2 } } } });
   const bytes = (a: ArrayLike<number>, T: typeof Int32Array | typeof Uint8Array) => new T(Array.from(a)).buffer as ArrayBuffer;
-  const server = (count: number) => signedIn(LEE, true, () => null, {
+  const server = (count: number) => signedIn(LEE, true, () => null, { 'GET /sites': { status: 200, body: tree('v3') },
     'GET /floors/f1/map-versions': { status: 200, body: { items: [V3B, V2], next_cursor: null } }, 'GET /map-versions/v3': { status: 200, body: V3B },
     [`GET /robots/r-a/slam/${SID}/bundle`]: manifest(count),
     [`GET /robots/r-a/slam/${SID}/bundle/voxels`]: { status: 200, raw: bytes([0, 0, 0, 1, 2, 3, -4, -5, 6], Int32Array) },
     [`GET /robots/r-a/slam/${SID}/bundle/grid`]: { status: 200, raw: bytes([2, 1, 1, 0, 0, 1, 2, 2], Uint8Array) },
   });
-  const view3d = async () => { await click($('[data-save="v3"] button')); await click($('[data-voxel-toggle]')); await flush(); };
+  const view3d = async () => { await click($('[data-voxel-toggle]')); await flush(); };
 
   it('담당 운영자: «3D 로 보기» = 저장 묶음의 3D 칸·2D 격자를 같은 그리기로(3D 를 못 그리는 브라우저면 위에서 보기)', async () => {
     serve(server(3)); await open(); await view3d();
@@ -427,50 +586,101 @@ describe('로봇으로 만든 지도 다시 열기(bundle voxels·grid)', () => 
     expect($('[data-slam-saved] [role="alert"]')!.textContent).toContain('형식이 맞지 않습니다');
     act(() => root?.unmount()); root = null; box.remove();
     serve({ ...server(3), 'GET /me': { status: 200, body: PARK } }); await open();
-    await click($('[data-save="v3"] button'));
     expect($('[data-voxel-toggle]')).toBeNull();
   });
 });
 
-describe('지도 만들기 — 창 안에서 조종(11-13 RB-MAP-VIEW-WEB)', () => {
-  it('그리는 중 + 서버가 이 PC 조종을 허용한 내 로봇: 실시간 지도 아래 같은 조종 패널(STOP·조종 시작), 저장 중이 되면 사라진다 · 개발 용어 없음', async () => {
+describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 일(W70 · 팀장 11/30 13:15)', () => {
+  const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
+  /** 실시간 소켓이 lease.take 에 조종권 · unlock 에 풀림으로 답하게(로봇 탭 시험과 같은 가짜) */
+  const grant = () => { const w = FakeWS.last; w.auto = (m) => {
+    w.recv({ t: 'reply', id: m.id, ok: true });
+    if (m.t === 'lease.take') { w.recv(lease('r-a', { id: LEE.id, name: LEE.display_name }, `L${m.id}`)); w.recv({ t: 'lease.result', robot: 'r-a', request_id: null, result: 'ACCEPTED' }); }
+    if (m.t === 'unlock') w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never));
+  }; return w; };
+  const cmds = (w: FakeWS) => w.of('cmd').map((m) => (m.axes as number[]).join());
+
+  it('조종 허용된 내 로봇: 시작 전부터 영상 칸에 조이스틱 둘 · 조종 시작 · 정지 늘 보임 · 키(↑)와 손잡이가 같은 cmd 길 · 저장 중이 되면 조종 내려감', async () => {
     allowed = true;
     let now: MappingProgress | null = null;
-    serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; },
+    serve(signedIn(LEE, true, () => now, { 'GET /org/settings': { status: 200, body: ORG },
+      'POST /robots/r-a/slam/start': () => { now = prog('RUNNING'); return { status: 202, body: now }; },
       'POST /robots/r-a/slam/save': () => { now = prog('SAVING'); return { status: 202, body: now }; } }));
     await open(); await live(true); await openMake();
-    expect(dlg().textContent).toContain('«지도 만들기»를 누른 뒤 이 창의 조종 단추나 키보드로 로봇을 움직이고');
-    expect($('[data-make-drive]')).toBeNull();   // 시작 전에는 조종 없음
-    await click(btn('지도 만들기', dlg()));
-    const d = $('[data-make-drive] [data-server-drive]')!;
-    expect($('[data-slam-boxes]')!.dataset.slamBoxes).toBe('5');
-    expect(d.querySelector('[data-sd-stop="panel"]')).toBeTruthy();
-    expect(btn('조종 시작', d)).toBeTruthy();
-    expect(dlg().textContent).toContain('만드는 중 · 이 창의 조종 단추나 키보드로 로봇을 천천히 움직이세요.');
-    expect(dlg().textContent).not.toMatch(/SLAM|odom|deskew/i);
-    await click(btn('지도 저장', dlg()));
+    const w = grant();
+    expect($('[data-make-drive]')).toBeTruthy();   // 시작 전에도 몰 수 있음(출발 자리로)
+    expect(dlg().querySelectorAll('[data-make-drive] [data-u4-stick]')).toHaveLength(2);
+    expect($('[data-scan-stop]')!.textContent).toBe('정지');
+    expect($('[data-scan-cam]')!.dataset.scanCam).toBe('rgb');
+    await click($('[data-scan-ch="lidar"]')); expect($('[data-scan-cam]')!.dataset.scanCam).toBe('lidar');
+    await click($('[data-scan-drive="take"]'));
+    expect(w.of('lease.take')).toHaveLength(1);
+    expect($('[data-scan-drive="mine"]')!.textContent).toBe('조종 끝내기');
+    act(() => { w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never)); }); await wait(120);
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
+    expect(cmds(w).some((x) => x.startsWith('1.5,'))).toBe(true);   // 로봇 탭과 같은 키 · 같은 cmd(앞 1.5 m/s 상한)
+    act(() => { window.dispatchEvent(new KeyboardEvent('keyup', { code: 'ArrowUp', bubbles: true, cancelable: true })); }); await wait(120);
+    expect(cmds(w)[cmds(w).length - 1]).toBe('0,0,0');
+    const pe = (type: string, p: object) => Object.assign(new MouseEvent(type, { bubbles: true, button: 0, ...p }), { pointerId: 7 });
+    const L = $('[data-make-drive] [data-u4-stick="L"]')!, before = cmds(w).length;
+    act(() => { L.dispatchEvent(pe('pointerdown', { clientX: 0, clientY: -60 })); }); await wait(120);
+    expect(cmds(w).slice(before).some((x) => x.startsWith('1.5,'))).toBe(true);   // 화면 손잡이 위로 = 같은 cmd 앞
+    act(() => { L.dispatchEvent(pe('pointerup', {})); }); await wait(120);
+    expect(cmds(w)[cmds(w).length - 1]).toBe('0,0,0');
+    const n0 = w.of('stop').length;
+    act(() => { $('[data-scan-stop]')!.dispatchEvent(pe('pointerdown', {})); }); await flush();
+    expect(w.of('stop').length).toBe(n0 + 1);   // 정지 = rt.stop 같은 길
+    await click(btn('스캔 시작', dlg()));
+    expect($('[data-make-drive]')).toBeTruthy();
+    await click(btn('스캔 끝내기', dlg()));
     expect($('[data-saving]')).toBeTruthy();
     expect($('[data-make-drive]')).toBeNull();
+    expect(dlg().textContent).not.toMatch(/SLAM|odom|deskew|lease/i);
   });
 
-  it('서버가 허용하지 않은 로봇은 지금처럼 폰 조종 안내만 — 조종·STOP 패널 없음', async () => {
+  it('조종 허용 안 된 로봇: 조이스틱 · 조종 시작 없음, 정지는 보임(보기 정지)', async () => {
     serve(signedIn(LEE, true, () => prog('RUNNING')));
     await open(); await live(true); await openMake();
-    expect($('[data-progress="RUNNING"]')).toBeTruthy();
     expect($('[data-make-drive]')).toBeNull();
-    expect(dlg().querySelector('[data-sd-stop]')).toBeNull();
-    expect(dlg().textContent).toContain('폰 조종 화면으로 로봇을 천천히 움직이세요');
+    expect($('[data-scan-drive]')).toBeNull();
+    expect($('[data-scan-stop]')).toBeTruthy();
+    expect(dlg().textContent).toContain('폰 조종 화면으로');
   });
 
-  it('담당이 아닌 운영자·총괄은 허용된 로봇이어도 창을 열 단추가 없어 조종이 붙지 않는다', async () => {
-    allowed = true;
-    for (const me of [KIM, PARK]) {
-      serve(signedIn(me, true, () => prog('RUNNING')));
-      await open();
-      expect($('[data-make-open]')).toBeNull();
-      expect($('[data-make-drive]')).toBeNull();
-      act(() => root?.unmount()); root = null; box.remove();
-    }
+  it('로봇 고르기: 실기 여럿이면 화면 안 고르기 칸(연결 · 임무 없음 위 · 담당 · 연결 글) · 남의 로봇도 고르면 그 로봇으로 스캔 시작(서버 2348eab9)', async () => {
+    const B = { ...robot(true), id: 'r-b', name: 'Go2-B', current_run: { id: 'run1', status: 'MOVING', scenario_name: '순찰', progress: { done: 1, total: 3 }, started_at: '2026-11-30T00:00:00Z' } };
+    const C = { ...robot(true), id: 'r-c', name: 'Go2-C', owner: { id: PARK.id, display_name: PARK.display_name }, lease_actions: 'request' };
+    const D = { ...robot(false), id: 'r-d', name: 'Go2-D' };
+    serve(signedIn(LEE, true, () => null, { 'GET /robots': { status: 200, body: { items: [D, B, robot(true), C], next_cursor: null } },
+      'GET /robots/r-b/slam': { status: 200, body: null }, 'GET /robots/r-c/slam': { status: 200, body: null }, 'GET /robots/r-d/slam': { status: 200, body: null },
+      'POST /robots/r-c/slam/start': { status: 202, body: { ...prog('STARTING', { voxels: null, odom: null }), floor_id: 'f2' } } }));
+    await open(); await live(true);
+    act(() => { FakeWS.last.recv(state('r-b', { connection: 'ONLINE' })); FakeWS.last.recv(state('r-d', { connection: 'OFFLINE' })); }); await flush();   // 연결은 실시간 상태로(내 로봇만 구독)
+    await openMake();
+    const rows = [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
+    // 연결 · 비어 있음 → 임무 중 → 연결 모름(남의 로봇 · 구독 밖, 연결 글 없음) → 연결 안 됨
+    expect(rows.map((x) => x.dataset.scanRobot)).toEqual(['r-a', 'r-b', 'r-c', 'r-d']);
+    expect(rows.map((x) => x.dataset.scanLink)).toEqual(['비어 있음', '임무 중', '', '연결 안 됨']);
+    expect(rows[0].textContent).toContain('내 담당'); expect(rows[2].textContent).toContain('박운영 담당');
+    expect(off(btn('스캔 시작', dlg()))).toBe(true);   // 고르기 전엔 시작 안 됨
+    await click(rows[2]);
+    expect($('[data-scan-next]')).toBeNull();
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toContain('Go2-C');
+    expect($('[data-scan-lease]')).toBeTruthy();   // 조종은 조종권 요청으로(스캔 권한과 따로)
+    expect(off(btn('스캔 시작', dlg()))).toBe(false);
+    await click(btn('스캔 시작', dlg()));
+    expect(calls.filter((c) => c.method === 'POST').map((c) => c.path)).toEqual(['/robots/r-c/slam/start']);
+  });
+
+  it('CSS: 고르기 · 다음 일 칸은 지도 칸 가운데 · 조이스틱은 조종권 전 흐림 · 정지는 오른쪽 줄 맨 아래(margin-top auto)', () => {
+    const css = u7css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toContain('.u7 .u7-scanpick{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:520px');
+    expect(css).toContain('.u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}');
+    expect(css).toContain('.u7 .u7-scancam .stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;z-index:3');
+    expect(css).toContain('.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}');
+    expect(css).toContain('.u7 .rcol .stop{cursor:pointer;border-radius:18px}');
+    expect(css).toContain('.proto.light .u7 .u7-seg[aria-pressed=true],.proto.light.u7 .u7-seg[aria-pressed=true]{background:#1F2421;color:#FFFFFF}');   // 밝음 대비
+    expect(css).toContain('.proto.light.u7 .u7-scancam .stick{background:radial-gradient(circle at 50% 40%,rgba(31,36,33,.22)');
   });
 });
 
@@ -483,7 +693,41 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
   const shown = async (x: MappingProgress) => { serve(signedIn(LEE, true, () => x)); await open(); await live(true); await openMake(); };
   const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
 
-  it('시작 전: 두 줄 모두 «지도 만들기를 누르면 켜집니다»(노랑)', async () => {
+  it('시안 u7_6 · u7_7 · u7_8: 위치 맞춤 정상 = 스캔 화면, 이유 코드 = 위치 잃음 화면, 저장 중 = 처리 화면 · 서버에 없는 값은 «확인 안 됨»', async () => {
+    await shown(prog('RUNNING', { elapsed_s: 402, distance_m: 182, ...src() }));
+    expect(dlg().dataset.u7).toBe('u7_6_scan');
+    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잡힘Point-LIO');
+    expect($('[data-scan-walk="time"]')!.textContent).toBe('걸은 시간06:42분 : 초');
+    expect($('[data-scan-walk="points"]')).toBeNull();   // point_count 없음 = 칸째 뺌(W70)
+    expect($('[data-chip="mode"]')).toBeNull();   // 모드 보고 없음 = 칩 뺌
+    again();
+    await shown(prog('RUNNING', src({ fresh: false, position_valid: false, reason_code: 'POSITION_JUMP' })));
+    expect(dlg().dataset.u7).toBe('u7_7_lost');
+    expect($('[data-lost]')!.textContent).toContain(LIO_WHY.POSITION_JUMP);
+    expect($('[data-chip="lio"]')!.textContent).toBe('위치 잃음Point-LIO');
+    again();
+    await shown(prog('SAVING', src({}, { stage: 'SAVING', processed_chunks: 1200 })));
+    expect(dlg().dataset.u7).toBe('u7_8_process');
+    expect(dlg().textContent).toContain('남은 시간 확인 안 됨');
+    expect(btn('지도 목록으로', dlg())).toBeTruthy();
+  });
+
+  it('계약에 있는 값 붙임: 모드 칩 = 로봇 state.gait(없으면 «확인 안 됨») · 처리 화면 GLIM 칸 = glim_preview 칸(없으면 한 줄 안내)', async () => {
+    await shown(prog('RUNNING', src()));
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'ONLINE', gait: { gait: 'classic', available: ['classic', 'sport'] } }))); await flush();
+    expect($('[data-chip="mode"]')!.textContent).toBe('Classic모드');
+    again();
+    await shown(prog('SAVING', { ...src({}, { stage: 'SAVING' }), ...GP('odom') }));
+    expect(dlg().dataset.u7).toBe('u7_8_process');
+    expect($('[data-glim-pic]')!.dataset.glimPic).toBe('cells');
+    expect($('[data-glim-pic] [data-over-cells]')!.getAttribute('data-over-cells')).toBe('3');
+    again();
+    await shown(prog('SAVING', src({}, { stage: 'SAVING' })));
+    expect($('[data-glim-pic]')!.dataset.glimPic).toBe('none');
+    expect($('[data-glim-pic]')!.textContent).toBe('GLIM 미리보기를 아직 받지 못했습니다');
+  });
+
+  it('시작 전: 두 줄 모두 «스캔 시작을 누르면 켜집니다»(노랑)', async () => {
     serve(signedIn(LEE, true, () => null)); await open(); await live(true); await openMake();
     for (const k of ['point_lio', 'glim']) { expect(line(k).textContent).toContain(BEFORE); expect(line(k).dataset.lamp).toBe('warn'); }
   });
@@ -622,7 +866,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
   it('긴 이유 글은 200자까지, GLIM 칸은 1024칸까지만 그린다', async () => {
     expect(html({ point_lio: { ...PL, fresh: false, reason_code: 'NEW_REASON', reason: 'x'.repeat(100000) }, glim: GL }).length).toBeLessThan(2000);
     let rects = 0;
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, fillRect() { rects++; }, save() {}, restore() {}, imageSmoothingEnabled: false, globalAlpha: 1, fillStyle: '' } as never);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() { rects++; }, save() {}, restore() {}, imageSmoothingEnabled: false, globalAlpha: 1, fillStyle: '' } as never);
     mount();
     const pic = { xyz: new Float32Array(), n: 0, ver: 1, patches: [], tver: 1, pose: null, gap: false };
     const cells = Array.from({ length: 50000 }, (_, i) => [i % 1000, Math.floor(i / 1000), 0] as [number, number, number]);
@@ -633,7 +877,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
 
   it('잘못된 GLIM 칸(NaN·글자)·해상도는 그 칸만 빼고, Point-LIO 그림은 지우지 않는다', async () => {
     let drawn = 0, rects = 0;
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, fillRect() { rects++; }, drawImage() { drawn++; }, save() {}, restore() {},
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect() { rects++; }, drawImage() { drawn++; }, save() {}, restore() {},
       createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} } as never);
     mount();
     const pic = { xyz: new Float32Array(), n: 0, ver: 1, patches: [{ key: 'tile', seq: 1, x0: 0, y0: 0, w: 1, h: 1, cells: [1] }], tver: 1, pose: null, gap: false };
@@ -649,7 +893,7 @@ describe('지도 만들기 — 받은 상태·미리보기 모양 검사(RV-519)
     const images = new Map<HTMLCanvasElement, number>(), frames: { base: number[]; overlays: number }[] = [];
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
       const cv = this;
-      return { globalAlpha: 1, setTransform() {}, fillRect(this: { globalAlpha: number }) { if (this.globalAlpha === 0.55) frames[frames.length - 1].overlays++; else frames.push({ base: [], overlays: 0 }); },
+      return { globalAlpha: 1, setTransform() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillRect(this: { globalAlpha: number }) { if (this.globalAlpha === 0.55) frames[frames.length - 1].overlays++; else frames.push({ base: [], overlays: 0 }); },
         createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData(d: ImageData) { images.set(cv, new Uint32Array(d.data.buffer)[0]); },
         drawImage(img: HTMLCanvasElement) { frames[frames.length - 1].base.push(images.get(img)!); }, save() {}, restore(this: { globalAlpha: number }) { this.globalAlpha = 1; } } as never;
     });

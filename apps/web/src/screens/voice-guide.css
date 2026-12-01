@@ -1,0 +1,33 @@
+.voice-guide{display:grid;gap:14px;min-width:0;font-size:15px;line-height:1.35;color:var(--text,inherit)}
+.voice-guide h2{margin:0 0 8px;font-size:19px}
+.voice-guide ul{list-style:none;padding:0;margin:0}
+.voice-wake{display:flex;align-items:center;justify-content:space-between;gap:16px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.voice-wake p{margin:0}
+.voice-body{display:grid;grid-template-columns:minmax(0,2.5fr) minmax(0,1fr);gap:22px}
+.voice-reply-panel{padding-left:18px;border-left:1px solid var(--line)}
+.voice-reply-panel .voice-draft{margin:0 0 10px}
+.voice-reply-panel .voice-list+.voice-draft{margin:10px 0 0}
+.voice-wake .voice-phrases{font-size:19px}
+.voice-phrases{display:grid;min-width:0;gap:3px;overflow-wrap:anywhere;font-weight:700}
+.voice-draft,.voice-head,.voice-phrases [lang="en"],.voice-wake p{color:var(--muted,var(--mu2))}
+.voice-grid{display:grid;grid-template-columns:minmax(0,1.35fr) repeat(3,minmax(0,1fr));align-items:center;gap:12px}
+.voice-grid dl{display:contents}
+.voice-grid dt{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.voice-grid dd{margin:0;min-width:0;overflow-wrap:anywhere}
+/* 명령 칸: 한국어 · 영어를 한 줄에(넘치면 줄바꿈) · 14 줄(W57 합집합)이 1920 판에서도 스크롤 없이 */
+.voice-command-panel .voice-phrases{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:2px}
+.voice-list li,.voice-head{padding:5px 0;border-bottom:1px solid var(--line)}
+.voice-reply-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:12px;align-items:start}
+.u9 .voice-guide-pane{overflow:auto}
+@media (max-width:900px){
+  .voice-body{grid-template-columns:minmax(0,1fr)}
+  .voice-reply-panel{padding-left:0;border-left:0}
+}
+@media (max-width:640px){
+  .voice-guide{gap:20px;font-size:13px}
+  .voice-wake{display:grid;gap:8px}
+  .voice-guide .voice-head{display:none}
+  .voice-grid,.voice-reply-row{grid-template-columns:minmax(0,1fr);gap:7px}
+  .voice-grid dl{display:grid;grid-template-columns:max-content minmax(0,1fr);column-gap:10px;row-gap:3px}
+  .voice-grid dt{position:static;width:auto;height:auto;clip-path:none;color:var(--muted)}
+}

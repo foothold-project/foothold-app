@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FloorContext, MapVersion, PhoneState, SimRobot, SimWorldFloor } from '../../contracts/ts';
 import { api } from './api';
 import { MapFrame, MapImage, around, useWalls, type Box } from './mapframe';
-import { aim, floorName, isVersion, shape, toPixel } from './screens/maps';
+import { aim, floorName, isVersion, shape, toPixel } from './screens/mapbase';
 
 type Me = Pick<SimRobot, 'robot_id' | 'generation'>;
 const mine = (x: FloorContext | null, r: Me): x is FloorContext => !!x && x.robot_id === r.robot_id && x.generation === r.generation;

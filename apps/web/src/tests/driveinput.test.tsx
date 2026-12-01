@@ -91,13 +91,19 @@ describe('조종 화면에 붙음', () => {
     box = document.createElement('div'); document.body.append(box);
     act(() => { root = createRoot(box); root.render(<App user={u} robots={ROBOTS.map((r) => ({ ...r, serverDrive: true }))} />); });
     serve(FakeWS.last, 'r7');
+    // W88 시안 u1_9: 리모컨 글은 위 줄 「리모컨을 놓으면 앱으로 돌아옵니다」 띠(리모컨 아이콘)로 · 같은 뜻 한 줄(data-drive-input)은 겹쳐 띄우지 않음
+    const pad = () => box.querySelector<HTMLElement>('.u1d [data-u1-top] [data-u1-remote].ban.amb');
     push('r7', { devices: [dev(REMOTE)] });
-    expect(box.querySelector('.dv-hud [data-drive-input]')!.textContent).toBe(REMOTE);
-    act(() => { vi.advanceTimersByTime(3500); });   // 새 상태 없이 3 초 넘음
+    expect(pad()!.textContent).toBe('리모컨을 놓으면 앱으로 돌아옵니다');
     expect(line()).toBeNull();
+    act(() => { vi.advanceTimersByTime(3500); });   // 새 상태 없이 3 초 넘음
+    expect(pad()).toBeNull();
     push('r7', { devices: [dev(REMOTE)] });   // 같은 상태가 다시 오면 rt 는 다시 그리지 않고 시각만 고친다(rt.ts same) · 다음 화면 틱에 다시 보임
     act(() => { vi.advanceTimersByTime(1000); });
-    expect(line()!.textContent).toBe(REMOTE);
+    expect(pad()).not.toBeNull();
+    push('r7', { devices: [dev(OTHER)] });   // 리모컨 밖 글은 그대로 한 줄
+    expect(pad()).toBeNull();
+    expect(box.querySelector('.u1d .u1-says [data-drive-input].ban.amb')!.textContent).toBe(OTHER);
     push('r7', { devices: [dev('')] });
     expect(line()).toBeNull();
   });

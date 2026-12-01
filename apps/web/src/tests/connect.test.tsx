@@ -1,14 +1,21 @@
 // 화면 ↔ 서버 REST(05 API §1·§2·§3·§8) — fetch 를 가짜 서버로 바꿔 로그인·세션 복원·401·429·로봇 범위·조직 기준값을 본다.
 import { act } from 'react';
+import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { pcBoard } from '../pcboard';
 import type { OrgSettings, RobotSummary, User } from '../../../contracts/ts';
 import { api } from '../api';
 import { ROBOTS as MEM_ROBOTS, USERS as MEM_USERS } from '../fake';
 import { rt } from '../rt';
+import { keptMission } from '../screens/keep';
 import { LIST_MS, Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { FakeWS, lease, state } from './fakeWs';
 import { fleetNames, fleetRow } from './fleetRow';
+// 옛 PC 관제 부품(관제 요약 · 상세 서랍 · 연결 상태 · 조종 준비) 시험: PC 로봇 탭은 시안 u4 라 부품을 앱 맥락 안에 직접 그린다 → W1 u5
+beforeEach(() => { pcBoard.on = true; });
+afterEach(() => { pcBoard.on = false; });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,14 +57,19 @@ async function open(hash = '#/fleet', phone = false) {
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
+  if (phone && hash === '#/drive') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
 }
 beforeEach(() => { calls = []; });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
 
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
-/** 설정 «알림» 묶음의 조직 기준값 저장 단추(U9-04 뒤 첫 묶음은 계정이라 «저장» 이 여럿) */
+/** 설정 탭(시안 u9)에서 묶음 열기. 조직 기준값은 «로봇» 묶음(지금 판 칸)에 있다 */
+const settingsPage = async (id: string) => { act(() => $<HTMLElement>(`#nav-${id}`)!.click()); await flush(); };
+/** 설정 «로봇» 묶음의 조직 기준값 저장 단추(그 묶음에는 «저장» 이 여럿) */
 const orgSave = () => [...document.querySelectorAll('[aria-label="조직 기준값"] button')].find((b) => b.textContent === '저장') as HTMLButtonElement | undefined;
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
+/** PC 시안 머리줄: 로그아웃 · 화면 밝기는 나 칸을 눌러 여는 차림 안 */
+const openWho = () => { if (!box.querySelector('.ap-menu') && box.querySelector('.bar .who')) act(() => box.querySelector<HTMLElement>('.bar .who')!.click()); };
 const type = (el: HTMLInputElement, v: string) => act(() => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v);
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -99,15 +111,31 @@ describe('로그인·세션', () => {
     expect($('[data-stop]')).toBeNull();
     expect($('[role="alert"]')).toBeNull();   // 첫 방문은 «끝났습니다» 안내 없음
   });
-  it('기기 이름: 브라우저 «웹 브라우저», 앱(UA FootholdApp/<판>) «FOOTHOLD 앱 <판>» — 둘 다 쿠키 세션이라 client 는 web', async () => {
+  it('기기 이름: 브라우저 «PC 브라우저»(실패 목록 11 · 화면 글에 「웹」 대신 PC), 앱(UA FootholdApp/<판>) «FOOTHOLD 앱 <판>» — 둘 다 쿠키 세션이라 client 는 web', async () => {
     const body = async () => {
       serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
       await api.login('kim', 'pw');
       return calls.find((c) => c.path === '/auth/login')!.body;
     };
-    expect(await body()).toMatchObject({ client: 'web', device_label: '웹 브라우저' });
+    expect(await body()).toMatchObject({ client: 'web', device_label: 'PC 브라우저' });   // 계약 값 client 는 그대로 'web'
     const ua = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (Linux; Android 14; wv) Chrome/140 Mobile Safari/537.36 FootholdApp/1.2.4-dev');
     try { expect(await body()).toMatchObject({ client: 'web', device_label: 'FOOTHOLD 앱 1.2.4-dev' }); } finally { ua.mockRestore(); }
+  });
+  it('[조정 23:53] 휴대폰 브라우저면 「휴대폰 브라우저」: userAgentData.mobile 먼저, 없으면 UA 의 Mobi · Android · iPhone', async () => {
+    const body = async () => {
+      serve({ 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'c', access_token: null, refresh_token: null } } });
+      await api.login('kim', 'pw');
+      return calls.filter((c) => c.path === '/auth/login').pop()!.body;
+    };
+    const ua = vi.spyOn(navigator, 'userAgent', 'get');
+    try {
+      for (const [u, want] of [['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148', '휴대폰 브라우저'], ['Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36', '휴대폰 브라우저'], ['Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140 Safari/537.36', 'PC 브라우저']] as const) {
+        ua.mockReturnValue(u); expect(await body()).toMatchObject({ client: 'web', device_label: want });
+      }
+      ua.mockReturnValue('Mozilla/5.0 (Linux; Android 14) Chrome/140 Mobile Safari/537.36');   // UA 는 휴대폰이어도 userAgentData.mobile false 가 먼저
+      vi.stubGlobal('navigator', Object.assign(Object.create(navigator), { userAgentData: { mobile: false } }));
+      expect(await body()).toMatchObject({ device_label: 'PC 브라우저' });
+    } finally { ua.mockRestore(); vi.unstubAllGlobals(); }
   });
   it('로그인 → /me 역할·/robots → 관제. 로그인 응답의 CSRF 로 변경 요청', async () => {
     serve({ 'GET /auth/session': NO_LOGIN, 'POST /auth/login': { status: 200, body: { ...KIM, csrf_token: 'csrf-L', access_token: null, refresh_token: null } },
@@ -116,10 +144,10 @@ describe('로그인·세션', () => {
     await open();
     await login('kim', 'pw');
     expect(calls.find((c) => c.path === '/auth/login')!.body).toMatchObject({ username: 'kim', password: 'pw', client: 'web' });
-    expect($('.fh-me')!.textContent).toBe('김총괄(총괄)');
+    expect($('.bar .who')!.getAttribute('aria-label')).toBe('김총괄(총괄)');
     expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=all');
     expect($('[aria-label="로봇 목록"]')!.textContent).toContain('Go2-A');
-    act(() => btn('로그아웃')!.click());
+    openWho(); act(() => btn('로그아웃')!.click());
     await flush();
     expect(calls[calls.length - 1]).toMatchObject({ method: 'POST', path: '/auth/logout', headers: { 'X-FH-CSRF': 'csrf-L' } });
     expect($('main[aria-label="로그인"]')).not.toBeNull();
@@ -129,7 +157,8 @@ describe('로그인·세션', () => {
     await open('#/settings');
     expect(calls.map((c) => c.path).slice(0, 3)).toEqual(['/auth/session', '/me', '/robots?scope=all&limit=100']);
     expect($('main[aria-label="로그인"]')).toBeNull();
-    expect($('.fh-me')!.textContent).toBe('김총괄(총괄)');
+    expect($('.bar .who')!.getAttribute('aria-label')).toBe('김총괄(총괄)');
+    await settingsPage('robot');
     type($<HTMLInputElement>('input[name="battery_low_pct"]')!, '25');
     act(() => orgSave()!.click());
     await flush();
@@ -138,9 +167,28 @@ describe('로그인·세션', () => {
   it('쓰는 중 401 → 로그인 화면 + «다시 로그인» 안내', async () => {
     serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
     await open('#/settings');
+    // 조직 설정은 앱이 처음에 한 번 읽는다(배터리 문턱 · mai 11/30). 그 401 로 이미 로그인 화면이면 묶음을 열 수 없다
+    if ($('#nav-robot')) await settingsPage('robot');   // 조직 기준값을 읽는 묶음
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect($('[role="alert"]')!.textContent).toBe('로그인이 끝났습니다. 다시 로그인하세요.');
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);   // 401 뒤 메모리에도 이전 자료 0
+  });
+  it('W105: 로그아웃으로 로그인 화면이 되면 임무 탭에 고른 로봇(keptMission.robot)을 비움', async () => {
+    serve(signedIn(KIM, [], { 'POST /auth/logout': { status: 204 } }));
+    await open();
+    keptMission.robot = 'r-k';
+    openWho(); act(() => btn('로그아웃')!.click());
+    await flush();
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
+  });
+  it('W105: 세션 끝남(401)으로 로그인 화면이 되어도 keptMission.robot 을 비움', async () => {
+    serve(signedIn(KIM, [], { 'GET /org/settings': NO_LOGIN }));
+    keptMission.robot = 'r-k';
+    await open('#/settings');
+    if ($('#nav-robot')) await settingsPage('robot');   // 앱이 처음 읽는 조직 설정(배터리 문턱 ae8b5b37) 401 로 이미 로그인 화면일 수 있음
+    expect($('main[aria-label="로그인"]')).not.toBeNull();
+    expect(keptMission.robot).toBe('');
   });
   it('B1 총괄 로그아웃 → 운영 관리자 로그인: 이전 사용자·로봇·조종 상태가 메모리·화면에 0', async () => {
     let me = KIM;
@@ -153,7 +201,7 @@ describe('로그인·세션', () => {
     }));
     await open();
     expect($('[aria-label="로봇 목록"]')!.textContent).toContain('Go2-K');
-    act(() => btn('로그아웃')!.click());
+    openWho(); act(() => btn('로그아웃')!.click());
     await flush();
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);
@@ -165,7 +213,7 @@ describe('로그인·세션', () => {
     watch.observe(box, { childList: true, subtree: true, characterData: true });
     await login('lee', 'pw');
     watch.disconnect();
-    expect($('.fh-me')!.textContent).toBe('이운영(운영 관리자)');
+    expect($('.bar .who')!.getAttribute('aria-label')).toBe('이운영(운영 관리자)');
     expect(fleetNames(box)).toEqual(['Go2-L']);
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.filter((t) => /김총괄|Go2-K/.test(t))).toEqual([]);
@@ -188,10 +236,10 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
   const ROBOTS = [robot('r-b', 'Go2-B', 'o2', '박운영'), robot('r-a', 'Go2-A', 'o1', '이운영')];
   const click = (el: Element) => act(() => { (el as HTMLElement).click(); });
   const row = (name: string) => fleetRow(box, name);
-  it('운영 관리자는 scope=mine: 내게 배정된 로봇만, 보는 중 없음, STOP 은 됨', async () => {
+  it('운영 관리자도 scope=all(D11 lead 11/29 09:14): 서버가 준 목록 그대로, STOP 은 됨', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')], { 'GET /dashboard': { status: 200, body: { robots_total: 1, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } } }));
     await open();
-    expect(calls.find((c) => c.path.startsWith('/robots?'))!.path).toBe('/robots?scope=mine&limit=100');
+    expect(calls.find((c) => c.path.startsWith('/robots?'))!.path).toBe('/robots?scope=all&limit=100');
     expect(fleetNames(box)).toEqual(['Go2-A']);
     expect($('main')!.textContent).not.toContain('보는 중');
     expect($('[aria-label="다른 로봇"]')).toBeNull();
@@ -205,7 +253,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(FakeWS.last.of('stop')).toMatchObject([{ robot: 'r-a' }]);
     expect($('a[href="#/drive"]')).toBeNull();
   });
-  it('역할 바꿔 다시 로그인: 운영 관리자 mine(주기 갱신·목록 다시 받기도) → 총괄 all → 운영 관리자 mine', async () => {
+  it('역할 바꿔 다시 로그인: 운영 관리자 all(주기 갱신·목록 다시 받기도 · 내 로봇이 위) → 총괄 all → 운영 관리자 all', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       let me = LEE;
@@ -219,7 +267,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       const scopes = () => calls.filter((c) => c.path.startsWith('/robots?')).map((c) => new URLSearchParams(c.path.split('?')[1]).get('scope'));
       const names = () => fleetNames(box);
       await open();
-      expect(names()).toEqual(['Go2-A']);
+      expect(names()).toEqual(['Go2-A', 'Go2-B']);
       act(() => { vi.advanceTimersByTime(LIST_MS); });   // 주기 갱신
       await flush();
       act(() => FakeWS.last.open());
@@ -227,33 +275,34 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       await flush();
       const n = scopes().length;
       expect(n).toBeGreaterThanOrEqual(3);   // 처음·주기 갱신·회수 뒤(그 밖의 다시 받기도 같은 범위)
-      expect(new Set(scopes())).toEqual(new Set(['mine']));
+      expect(new Set(scopes())).toEqual(new Set(['all']));
 
-      act(() => btn('로그아웃')!.click()); await flush();
+      openWho(); act(() => btn('로그아웃')!.click()); await flush();
       await login('kim', 'pw');
-      expect($('.fh-me')!.textContent).toBe('김총괄(총괄)');
+      expect($('.bar .who')!.getAttribute('aria-label')).toBe('김총괄(총괄)');
       expect(names()).toEqual(['Go2-B', 'Go2-A']);
       act(() => { vi.advanceTimersByTime(LIST_MS * 2); }); await flush();   // 총괄은 주기 갱신 없음
       const m = scopes().length;
       expect(new Set(scopes().slice(n))).toEqual(new Set(['all']));   // 상세 404 뒤 다시 받기도 같은 범위
 
-      act(() => btn('로그아웃')!.click()); await flush();
+      openWho(); act(() => btn('로그아웃')!.click()); await flush();
       await login('lee', 'pw');
-      expect(names()).toEqual(['Go2-A']);
-      expect(new Set(scopes().slice(m))).toEqual(new Set(['mine']));
+      expect(names()).toEqual(['Go2-A', 'Go2-B']);
+      expect(new Set(scopes().slice(m))).toEqual(new Set(['all']));
     } finally { vi.useRealTimers(); }
   });
-  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·로그아웃, 기록 화면 ⋯ 에는 로그아웃 하나', async () => {
+  it('폰: 로봇 연결은 내 로봇만, 머리줄 ⋯ 에 기록·설정·로그아웃, 기록 화면 ⋯ 에는 설정 · 로그아웃', async () => {
     serve(signedIn(LEE, ROBOTS, { 'POST /auth/logout': { status: 204 } }));
     await open('#/fleet', true);
+    phoneList(box); await flush();   // 폰 첫 화면 = 내 로봇 화면(W78) · 로봇 연결 목록은 메뉴 「로봇 연결」 로
     expect([...box.querySelectorAll('.dv-card b')].map((b) => b.textContent)).toEqual(['Go2-A']);
-    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['기록', '로그아웃']);
+    expect([...$('header details')!.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['지도 스캔', '기록', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길(0f13cd5d) · 지도 스캔 = 담당 실기 Go2-A(scanentry.test.tsx)
     click(btn('기록')!);
     expect(location.hash).toBe('#/history');
-    expect($('header')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
+    expect($('header, .bar .rt')!.lastElementChild).toBe($('[data-stop]'));   // STOP 은 여전히 맨 오른쪽
     const more = $('header details')!;
-    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로그아웃']);
-    click(more.querySelector('button')!);
+    expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇 연결', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길 · 로봇 연결 = 로봇 목록(W78 · 머리줄 「내 로봇」 은 첫 화면)
+    click([...more.querySelectorAll('button')].find((b) => b.textContent === '로그아웃')!);
     await flush();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
     expect($('main[aria-label="로그인"]')).not.toBeNull();
@@ -262,7 +311,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
       const other = robot('r-b', 'Go2-B', 'o2', '박운영');
-      serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영'), { ...other, lease: { holder_type: 'USER', user: { id: 'o2', display_name: '박운영' }, since: '2026-10-19T00:00:00Z' } }], {
+      serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영'), { ...other, lease: { holder_type: 'USER', user: { id: 'o2', display_name: '박운영' }, since: '2026-10-19T00:00:00Z', driving: false } }], {
         // 상세는 지금 목록에 있는 값 그대로(조종 화면이 총괄 웹에서 빠져 조종권자는 로봇 상세에서 본다)
         'GET /robots/r-b': () => ({ status: 200, body: (routes['GET /robots'] as { body: { items: RobotSummary[] } }).body.items.find((x) => x.id === 'r-b') }),
       }));
@@ -315,7 +364,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       act(() => { vi.advanceTimersByTime(LIST_MS); });
       await flush();
       expect(hold).not.toBeNull();
-      act(() => btn('로그아웃')!.click());
+      openWho(); act(() => btn('로그아웃')!.click());
       await flush();
       expect(signal?.aborted).toBe(true);
       await login('park', 'pw');
@@ -324,7 +373,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       await flush();
       expect(fleetNames(box)).toEqual(['Go2-박운영']);
       expect(MEM_ROBOTS.map((r) => r.name)).toEqual(['Go2-박운영']);
-      expect($('.fh-me')!.textContent).toBe('박운영(운영 관리자)');
+      expect($('.bar .who')!.getAttribute('aria-label')).toBe('박운영(운영 관리자)');
     } finally { vi.useRealTimers(); }
   });
   it('[N5] 목록 갱신으로 내 담당이 된 로봇은 같은 소켓으로 다시 구독 → 상태를 받으면 조종 가능', async () => {
@@ -341,9 +390,9 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(w.of('sub')).toMatchObject([{ robots: [] }, { robots: ['r-c'] }]);
       expect(FakeWS.all).toHaveLength(1);
       act(() => w.recv(state('r-c')));
-      act(() => btn('연결')!.click());
+      // 폰 첫 화면(W78): 내 담당이 된 로봇은 「연결」 을 누르지 않아도 내 로봇 화면으로 바로 열린다(옛: 목록 카드 「연결」)
       expect(location.hash).toBe('#/drive/r-c');
-      expect(btn('조종 시작')!.disabled).toBe(false);
+      expect(btn('조종')!.disabled).toBe(false);
     } finally { vi.useRealTimers(); }
   });
   it('상태를 받은 적 없는 로봇은 «연결 전»(끊김 경보 아님) + 조종 불가 이유, 개발용 표시 없음', async () => {
@@ -365,25 +414,26 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     expect(card.querySelector('button')!.textContent).toBe('보기만');
     expect(card.querySelector('[data-why]')!.textContent).toContain('아직 연결되지 않아');
   });
-  it('담당 로봇 0대(scope=mine 빈 목록): 빈 화면이 아니라 배정 요청 안내, 설정 탭은 열림', async () => {
+  it('담당 로봇 0대(빈 목록): 빈 화면이 아니라 배정 요청 안내, 설정 탭은 열림', async () => {
     serve(signedIn(LEE, []));
     await open();
-    expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=mine');
+    expect(calls.find((c) => c.path.startsWith('/robots'))!.path).toContain('scope=all');
     expect($('[data-empty="robots"]')!.textContent).toContain('담당 로봇이 없습니다');   // PC: 연결 코드 등록·총괄에게 담당 요청·시뮬 안내(ROBOT-TAB 11-02)
-    expect($('[data-empty="robots"]')!.textContent).toContain('총괄에게 담당 지정을 요청');
-    expect($('[data-empty="robots"]')!.textContent).toContain('«시뮬» 탭');   // 다음 할 일 단추는 하나(U11-04): «+ 새 로봇 추가»
+    expect($('[data-empty="robots"]')!.textContent).toContain('총괄에게 담당을 요청');
+    expect($('[data-empty="robots"]')!.textContent).toContain('시뮬 탭 열기');   // 칠한 다음 할 일은 하나(U11-04): «+ 새 로봇 추가» · 시뮬은 칠하지 않은 «시뮬 탭 열기»(08:27)
     expect($('[data-empty="robots"] [data-pair-start]')).not.toBeNull();
     expect($('[data-pair-start]')).not.toBeNull();
     expect($('[data-stop]')).not.toBeNull();
     act(() => { location.hash = '#/settings'; window.dispatchEvent(new HashChangeEvent('hashchange')); });
     await flush();
+    await settingsPage('robot');
     expect($('[aria-label="조직 기준값"]')).not.toBeNull();
   });
 });
 
 // R2-B1: 조종 화면이 열린 채 세션이 끝나면(로그아웃·401·실시간 4401) 조종권을 돌려주고 로그인 화면으로 — 흰 화면 아님
 describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => {
-  // 실기 조종은 운영 관리자만(10-25 — 총괄은 실기 조종 없음): 자기 로봇을 조종하는 이운영
+  // 자기 로봇을 조종하는 이운영(운영 관리자 · 총괄도 실기 조종은 11/28 부터, 이 시험은 운영 관리자로 본다)
   const live = { ...robot('r-k', 'Go2-K', 'o1', '이운영'), connection: 'ONLINE' as const, status: 'IDLE' as const };
   /** 실시간 연결을 열고 r-k 조종권을 받음 */
   function hold() {
@@ -393,8 +443,8 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
       if (m.t === 'lease.take') w.recv(lease('r-k', { id: 'o1', name: '이운영' }, 'L1'));
     };
     act(() => { w.open(); w.recv(state('r-k')); });
-    act(() => btn('조종 시작')!.click());
-    expect(box.textContent).toContain('조종 중(나)');
+    act(() => btn('조종')!.click());
+    expect(box.querySelector('[data-pane-holder]')?.textContent).toBe('조종나폰');   // W88 시안 u1_10 조종 줄
     return w;
   }
   // 조종 화면은 폰에만 있다(ADR-002 §3) — 로그아웃은 머리줄 ⋯ 안
@@ -405,7 +455,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     addEventListener('error', onErr);
     await open('#/drive/r-k', true);
     const w = hold();
-    if (how === 'logout') act(() => btn('로그아웃')!.click());
+    if (how === 'logout') { openWho(); act(() => btn('로그아웃')!.click()); }
     else if (how === '4401') act(() => w.drop(4401));
     else { routes['GET /me'] = NO_LOGIN; await act(async () => { await api.me().catch(() => {}); }); }
     await flush();
@@ -416,7 +466,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     else expect(w.of('hidden')).toMatchObject([{ robot: 'r-k' }]);   // 닫기 전에 조종권 반납(정지·잠금)
     expect(w.readyState).toBe(3);
     expect(rt.get('r-k').lease).toBeNull();
-    expect(FakeWS.all).toHaveLength(1);                     // 로그인 화면에서는 다시 연결하지 않음
+    expect(FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws'))).toHaveLength(1);   // 로그인 화면에서는 실시간을 다시 연결하지 않음(보기 영상 소켓은 따로 · s20)
     expect([MEM_USERS.length, MEM_ROBOTS.length]).toEqual([0, 0]);
   });
   it('폰 조종 화면에서 조종하다 ⋯ 기록 → ⋯ 로그아웃', async () => {
@@ -425,7 +475,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     const w = hold();
     act(() => btn('기록')!.click());
     expect(w.of('hidden')).toHaveLength(1);                 // 조종 화면을 떠나며 반납
-    act(() => btn('로그아웃')!.click());
+    openWho(); act(() => btn('로그아웃')!.click());
     await flush();
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect([MEM_USERS.length, MEM_ROBOTS.length, rt.get('r-k').lease]).toEqual([0, 0, null]);
@@ -439,6 +489,7 @@ describe('조직 기준값', () => {
   it('운영 관리자: 값은 보이지만 저장 비활성 + 이유, PATCH 0', async () => {
     serve(signedIn(LEE, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
     await open('#/settings');
+    await settingsPage('robot');
     expect($<HTMLInputElement>('input[name="battery_low_pct"]')!.value).toBe('20');
     expect($<HTMLInputElement>('input[name="battery_low_pct"]')!.readOnly).toBe(true);
     const save = orgSave()!;
@@ -449,6 +500,7 @@ describe('조직 기준값', () => {
   it('총괄: 바뀐 칸만 PATCH, 범위 밖이면 서버 문구 + 어느 칸의 허용 범위', async () => {
     serve(signedIn(KIM, [], { 'PATCH /org/settings': err(400, 'VALIDATION', '입력 형식을 확인하세요.') }));
     await open('#/settings');
+    await settingsPage('robot');
     type($<HTMLInputElement>('input[name="battery_low_pct"]')!, '70');
     act(() => orgSave()!.click());
     await flush();

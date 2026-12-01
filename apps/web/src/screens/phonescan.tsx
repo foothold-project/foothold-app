@@ -1,35 +1,94 @@
-// 폰 지도 스캔 본체(u14_2): 담당 운영자가 폰으로 로봇을 움직이며 층 지도를 모은다. 입구(폰 조종 화면 시트 · ⋯ 메뉴)는 아직 붙이지 않았다(그 파일을 고치는 열린 PR 들 뒤).
+// 폰 지도 스캔 본체(u14_2): 담당 운영자가 폰으로 로봇을 움직이며 층 지도를 모은다. 입구는 scanentry.tsx(붙이기 끝 · ⋯ «지도 스캔»).
+// 꼴 = 시안 u14_2 (proto/screens/u14_2_phone_scan.html): 왼쪽 위 로봇 칩(.tl) · 작은 지도(.sm) · 아래 진행 줄(.sp). 마크업은 시안 그대로, 단추 span 은 button.
+// 시안의 조종 판(카메라 · 조이스틱 · 동작 단추 · 걸음 · 말하기 · 정지)은 이 칸이 아니라 폰 조종 화면 몫이라 그리지 않는다(정지는 폰 머리줄 STOP 그대로).
+// 조종 중 ⋯ «지도 스캔» 은 over 로 조종 화면 영상 칸 위에 얹는다(시안 배치 · 조종 화면 동작은 그대로).
 // 요청은 PC 지도 탭 «지도 만들기»(mapmake.tsx)와 같은 길: 시작 · 끝내기(저장) · 취소 = api.slamDo start · save · cancel, 진행 = 1초마다 api.slam. 시작은 고른 층 + source=point_lio.
-// 진행 값(스캔 시간 · 걸은 거리 · 모은 점)은 서버 MappingProgress 그대로이고 이상한 값은 칸째 뺀다. 서버에 멈춤(pause) 길이 없어 멈춤 단추를 두지 않는다.
-// 위치 인식은 서버 location.confidence 수 그대로(좋음 · 나쁨으로 나눌 기준이 아직 없다). 이 파일은 주행 명령을 만들지 않는다(조종 · STOP 은 폰 조종 화면).
-import { useEffect, useState } from 'react';
+// 진행 값(스캔 시간 · 걸은 거리 · 모은 점)은 서버 MappingProgress 그대로이고 이상한 값은 칸째 뺀다. 서버에 멈춤(pause) 길이 없어 시안의 멈춤 단추는 두지 않는다.
+// 위치 인식은 점 색만(글은 app-lx 기준값 대기 · mai 11/30 17:58). 이 파일은 주행 명령을 만들지 않는다.
+// 시안 밖(같은 결로 새로 그림): 시작 전 칸(층 고르기 · 스캔 시작, 시안 .dlg), 취소 확인(시안 .scrim + .dlg), 오른쪽 «취소» · «닫기»(시안 .col 단추), 상태 · 오류 한 줄(u142.app.css)
+import { useEffect, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type ReactNode } from 'react';
+import { batPct } from '../fake';
 import type { MappingProgress } from '../../../contracts/ts';
+import '../proto/ui.pv.css';
+import '../proto/light.pv.css';
+import './u142.css';
+import './u142.app.css';
 import { api, type ApiFail } from '../api';
 import type { Robot, User } from '../fake';
+import { useTheme } from '../theme';
 import type { Place } from './maps';
 import { actFail, clock, failText, makers, meters, points } from './mapmake';
-import { SlamView, useSlamLive } from './slammap';
+import { SlamGrid, addTrail, useSlamLive } from './slammap';
+import type { Pose } from '../drivemedia';
+import { useLang, type Lang } from '../lang';
+import { placeLabel } from './u7/map-names';
+import { ScanNextDlg, scanAfterOpen, scanOff } from './scanentry';
 
 /** 조회를 이어가는 상태(그 밖 = 끝남) · 진행 화면을 여는 상태 */
 const LIVE = new Set(['STARTING', 'RUNNING', 'SAVING', 'FINALIZING', 'UNKNOWN']), OPEN = new Set([...LIVE, 'FAILED']);
 const ok = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 const WALK = [['elapsed_s', 'time', '스캔 시간', clock], ['distance_m', 'dist', '걸은 거리', meters], ['point_count', 'points', '모은 점', points]] as const;
-const placeName = (p?: Place) => (p ? `${p.site.name} ${p.building.name} ${p.floor.name}` : '다른 층');
+/** 층 이름: 현장 · 건물 · 층을 PC 와 같은 placeLabel 로(앞 이름이 뒤 이름에 들어 있으면 한 번만 · 영어면 영어 이름) · 폰은 띄어쓰기로 잇는다 */
+export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p, lang, ' ') : '다른 층');
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
   STARTING: '시작하는 중… 로봇이 지도 기능을 켜고 있습니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
   SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.', CANCELLED: '스캔을 취소했습니다.',
 };
+export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 «스캔 끝내기»를 누릅니다.';
 
-/** 작은 지도: 받은 2D 조각 · 3D 칸을 놓기만(screens/slammap.tsx) */
-function MiniMap({ robot, p }: { robot: string; p: MappingProgress }) {
-  const pic = useSlamLive(robot, p);
-  return <div style={{ position: 'relative', aspectRatio: '640 / 400', borderRadius: 8, overflow: 'hidden', border: '1px solid var(--line)' }} data-scan-map>
-    <SlamView pic={pic} empty="아직 받은 지도가 없습니다." /></div>;
+const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg className="ic" viewBox="0 0 24 24" style={{ width: `${s}px`, height: `${s}px` }} aria-hidden="true">{children}</svg>;
+const X = <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>, BACK = <path d="m15 18-6-6 6-6" />;
+const DRIVE_IC = <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>;
+
+/** 몰며 스캔 겹(over)이 스캔 중인 로봇(W80): 조종 화면 칩 「지도 스캔 중」(시안 u14_2) · 「지도로」 를 연다. 보이기만 · 명령 0 */
+const scanning = new Set<string>(), scanSubs = new Set<() => void>();
+const scanTell = () => scanSubs.forEach((f) => f());
+export const useScanLive = (id: string) => useSyncExternalStore((f) => { scanSubs.add(f); return () => { scanSubs.delete(f); }; }, () => scanning.has(id));
+
+/** 화면 틀(시안 u14_2 바탕 + 왼쪽 위 로봇 칩 + 오른쪽 단추 줄). robot 이 없으면 칩 없이 */
+/** over = 조종 화면 영상 칸 위 겹(시안 u14_2 그대로 조종 판 위): 바탕 · 로봇 칩 없이(칩 자리는 조종 화면 상태 줄), 제 칸만 손가락을 받는다 */
+export function ScanFrame({ robot, live, side, over, children }: { robot?: Robot; live?: boolean; side?: ReactNode; over?: boolean; children?: ReactNode }) {
+  const light = useTheme()[1];
+  return <section className={`proto pv u142${over ? ' u142-over' : ''}${light ? ' light' : ''}`} aria-label="지도 스캔" data-scan={robot ? '' : undefined} data-scan-panel>
+    {robot && !over && <div className="tl">
+      <div className="g dk row" style={{ left: '12px', top: '12px', height: '44px', padding: '0 12px 0 7px', gap: '9px' }}>
+        <span style={{ width: '30px', height: '30px', borderRadius: '10px', background: 'var(--pr)', position: 'relative', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: '#fff' }}>
+          <Ic s={17}><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15v4M17 15l1 4" /></Ic>
+          <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span></span>
+        <span className="chipnum" translate="no">{robot.name}</span>
+        {ok(robot.battery) && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.min(100, robot.battery)}%` } as CSSProperties} data-scan-bat><i />{batPct(robot.battery)} %</span>}
+        <span style={{ fontSize: '12px', marginLeft: '2px', fontWeight: 700, color: '#18a07e' }}>{live ? '지도 스캔 중' : '지도 스캔'}</span>
+      </div>
+    </div>}
+    {side && <div className="col">{side}</div>}
+    {children}
+  </section>;
+}
+/** 오른쪽 단추(시안 .col 의 «지도로» 결) */
+export const SideBtn = ({ ic, text, ...p }: { ic: ReactNode; text: string } & ButtonHTMLAttributes<HTMLButtonElement>) =>
+  <button type="button" className="g dk btn" style={{ height: '44px', borderRadius: '14px' }} {...p}><Ic s={18}>{ic}</Ic>{text}</button>;
+export const CLOSE_IC = BACK;
+
+/** 작은 지도(시안 u14_2 .sm · u7_6 결 · W74): 스캔하는 동안 쌓이는 지도를 그때그때. PC 지도 스캔 화면(W70)과 같은 받기(useSlamLive) · 같은 그리개(SlamGrid mini):
+ *  본 바닥 · 벽(2D 조각) · 라이다 점(3D 칸을 위에서) · 걸은 길(받은 로봇 위치를 이은 선) · 로봇 점. 아직 받은 것이 없으면 「지도 쌓는 중」 + 가운데 로봇 점 */
+export const MINI_WAIT = '지도 쌓는 중';
+export function MiniMap({ robot, p, conf }: { robot: string; p: MappingProgress; conf?: number | null }) {
+  const pic = useSlamLive(robot, p), [trail, setTrail] = useState<{ key: string; tr: readonly Pose[] }>({ key: '', tr: [] });
+  const key = `${pic.sid ?? ''}/${pic.rev ?? 0}`;   // 세션 · 판이 바뀌면 걸은 길도 처음부터(useSlamLive 가 그림을 비우는 것과 같은 때)
+  useEffect(() => setTrail((t) => { const base = t.key === key ? t.tr : []; const tr = addTrail(base, pic.pose); return tr === t.tr && t.key === key ? t : { key, tr }; }), [pic.pose, key]);
+  const map = pic.patches.length > 0 || pic.n > 0, draw = map || !!pic.pose;
+  return <div className="sm" data-scan-map>
+    <div style={{ position: 'absolute', inset: 0 }} data-slam-view="2d">{draw && <SlamGrid pic={pic} legend={false} mini trail={trail.key === key ? trail.tr : []} />}
+      {!draw && <i className="u142-dot" aria-hidden="true" data-scan-dot />}
+      {!map && <p className="u142-empty" role="status" data-scan-wait>{MINI_WAIT}</p>}</div>
+    {/* 위치 인식 글(수 · 「좋음」 같은 등급)은 app-lx 기준값이 정해질 때까지 숨기고 점 색만 둔다 */}
+    {ok(conf) && <div className="h" data-scan-conf role="img" aria-label="위치 인식"><i style={{ display: 'inline-block', width: '8px', height: '8px', borderRadius: '50%', background: '#2fd39a' }} data-scan-conf-dot /></div>}
+  </div>;
 }
 
-export function PhoneScan({ user, robot, places, cancel }: { user: User; robot: Robot; places: Place[]; cancel?: AbortSignal }) {
-  const mine = makers(user, [robot]).length > 0;
+export function PhoneScan({ user, robot, places, cancel, close, pick, over }: { user: User; robot: Robot; places: Place[]; cancel?: AbortSignal; close?: () => void; pick?: ReactNode; over?: boolean }) {
+  const mine = makers(user, [robot]).length > 0, lang = useLang();
   const [prog, setProg] = useState<MappingProgress | null | undefined>(), [n, setN] = useState(0), [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState(''), [ask, setAsk] = useState(false);
   const [floor, setFloor] = useState(() => (places.find((x) => x.floor.id === robot.location?.floor_id) ?? places[0])?.floor.id ?? '');
@@ -63,36 +122,48 @@ export function PhoneScan({ user, robot, places, cancel }: { user: User; robot: 
     finally { setBusy(false); setN((k) => k + 1); }
   };
 
-  if (!mine) return <section className="lv-card" aria-label="지도 스캔" data-scan><h2>지도 스캔 · {robot.name}</h2>
-    <p className="lv-note">지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.</p></section>;
-  const p = prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
+  const p = mine && prog && OPEN.has(prog.status) ? prog : null, conf = robot.location?.confidence;
+  const live = !!over && !!p && LIVE.has(p.status);
+  useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
+  // over(조종 화면 위): 층 이름 · «스캔 중» 한 줄은 빼고(가운데 영상 안내와 겹침 · 진행 줄이 스캔 중을 보임) 다른 상태 · 오류만. 진행 줄은 시안대로 「스캔 끝내기」 만(멈춤 .p1 은 서버 길이 없어 숨김 · mai 17:22), 닫기는 시작 칸 안(오른쪽 위는 조종 화면 보기 단추 자리)
+  // 연결 화면 칸(over 아님): 「몰며 스캔」 = 이 로봇 조종 화면 + 그 위 스캔 겹(같은 조종 길 · 같은 스캔 계약)
+  const side = over ? null : <>{pick}{p && !ask && <SideBtn ic={X} text="취소" disabled={busy} onClick={() => setAsk(true)} data-scan-cancel />}
+    {mine && robot.online && <SideBtn ic={DRIVE_IC} text="몰며 스캔" onClick={() => scanAfterOpen(robot.id)} data-scan-drive />}
+    {close && <SideBtn ic={BACK} text="닫기" onClick={close} data-scan-close />}</>;
+  // 실기가 아님 = 막는 글 대신 다음 일 단추(로봇 연결)
+  if (!mine) return <ScanFrame robot={robot} side={side} over={over}><ScanNextDlg robot={robot} close={over ? close : undefined} /></ScanFrame>;
   const walk = p ? WALK.filter(([k]) => ok(p[k])) : [];
   const said = prog ? (prog.status === 'FAILED' ? failText(prog) : prog.status === 'UNKNOWN' ? prog.reason || '로봇 상태를 확인하지 못했습니다. 끝내거나 취소하세요.' : STATE_TEXT[prog.status]) : null;
-  return <section className="lv-card fh-form" aria-label="지도 스캔" data-scan style={{ gap: 10 }}>
-    <div className="fh-row" style={{ alignItems: 'baseline', flexWrap: 'wrap' }}><h2 className="fh-grow">지도 스캔 · {robot.name}</h2>
-      {p && <span className="lbl" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id))}</span>}</div>
-    {prog === undefined && !msg && <p className="lv-note" role="status">진행 상황을 확인하는 중…</p>}
-    {said && <p className={`fh-msg${prog!.status === 'FAILED' || prog!.status === 'UNKNOWN' ? '' : ' ok'}`} role="status" data-scan-state>{said}</p>}
-    {p && <>
-      <MiniMap robot={robot.id} p={p} />
-      {ok(conf) && <p className="lv-note" data-scan-conf>위치 인식 {conf.toFixed(2)}</p>}
-      {walk.length > 0 && <div className="mx-sum" aria-label="스캔 진행" style={{ gridTemplateColumns: `repeat(${walk.length}, 1fr)` }}>
-        {walk.map(([k, key, name, f]) => <span key={k} data-walk={key}><b>{f(p[k] as number)}</b>{name}</span>)}</div>}
-      {ask ? <div className="fh-row" role="group" aria-label="확인" data-scan-ask style={{ flexWrap: 'wrap' }}><span className="fh-grow">지금까지 모은 것을 버리고 스캔을 취소할까요?</span>
-          <button type="button" className="btn pri" disabled={busy} onClick={() => act('cancel')}>취소하기</button>
-          <button type="button" className="btn" onClick={() => setAsk(false)}>돌아가기</button></div>
-        : <div className="fh-row">
-          <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>
-          {(p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED') && <button type="button" className="btn pri fh-grow" disabled={busy} onClick={() => act('save')}>스캔 끝내기</button>}</div>}
-    </>}
-    {prog !== undefined && !p && <>
-      <label className="fh-field"><span>층</span>
-        <select className="inp" data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
-          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x)}</option>)}</select></label>
-      {!robot.online && <p className="fh-msg" role="alert">로봇이 연결되어 있지 않습니다.</p>}
-      <p className="lv-note">시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 «스캔 끝내기»를 누릅니다.</p>
-      <button type="button" className="btn pri" disabled={busy || !robot.online || !floor} onClick={() => act('start')}>스캔 시작</button>
-    </>}
-    {msg && <p className="fh-msg" role="alert">{msg}</p>}
-  </section>;
+  const end = p && (p.status === 'RUNNING' || p.status === 'UNKNOWN' || p.status === 'FAILED');
+  return <ScanFrame robot={robot} live={!!p} side={side} over={over}>
+    {p && <MiniMap robot={robot.id} p={p} conf={conf} />}
+    <div className="u142-says">
+      {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id), lang)}</span>}
+      {prog === undefined && !msg && <p className="u142-say" role="status">진행 상황을 확인하는 중…</p>}
+      {said && !(over && prog!.status === 'RUNNING') && <p className={`u142-say${prog!.status === 'FAILED' || prog!.status === 'UNKNOWN' ? ' bad' : ''}`} role="status" data-scan-state>{said}</p>}
+      {msg && <p className="u142-say bad" role="alert">{msg}</p>}
+    </div>
+    {p && <div className="sp" aria-label="스캔 진행">
+      {walk.map(([k, key, name, f]) => <div className="k" key={k} data-walk={key}>{f(p[k] as number)}<small>{name}</small></div>)}
+      {/* 시안 .p1 = 스캔 일시정지. 서버에 멈춤 길이 없어 숨김(mai 17:22 결정 4 · 그 자리에 두던 ✕ 취소는 멈춤처럼 보여 뺌 · 시안에 겹 취소 단추 없음).
+          서버가 멈춤(pause) 길을 더하면 이 자리에 .p1 멈춤 단추를 되살린다. 취소는 연결 화면 스캔 칸(over 아님)의 「취소」 그대로 */}
+      <div className="bb">
+        {end && <button type="button" className="p2" id="go-end" disabled={busy} onClick={() => act('save')}><Ic s={15}><path d="M20 6 9 17l-5-5" /></Ic>스캔 끝내기</button>}</div>
+    </div>}
+    {p && ask && <><div className="scrim" />
+      <div className="g dlg" role="group" aria-label="확인" data-scan-ask>
+        <div className="h">스캔 취소</div><div className="s">지금까지 모은 것을 버리고 스캔을 취소할까요?</div>
+        <div className="bts"><button type="button" className="dsec" onClick={() => setAsk(false)}>돌아가기</button>
+          <button type="button" className="dpri" disabled={busy} onClick={() => act('cancel')}>취소하기</button></div></div></>}
+    {prog !== undefined && !p && <div className="g dlg" aria-label="스캔 시작">
+      <div className="h">지도 스캔 · {robot.name}</div>
+      {!over && <div className="s">{SCAN_HINT}</div>}
+      <label className="u142-field"><span>층</span>
+        <select data-scan-floor value={floor} disabled={busy} onChange={(e) => setFloor(e.target.value)}>
+          {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{placeName(x, lang)}</option>)}</select></label>
+      {scanOff(robot) && <p className="u142-line" role="alert">로봇이 연결되어 있지 않습니다.</p>}
+      <div className="bts">{over && close && <button type="button" className="dsec" onClick={close} data-scan-close>닫기</button>}
+        <button type="button" className="dpri" disabled={busy || scanOff(robot) || !floor} onClick={() => act('start')}>스캔 시작</button></div>
+    </div>}
+  </ScanFrame>;
 }

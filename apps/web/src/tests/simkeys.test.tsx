@@ -2,7 +2,7 @@
 // 통과 기준: 키 떼면 0, 입력 끊김(초점 잃음·숨김·연결 끊김) → 0 ≤ 0.4 s, 시뮬 정지 뒤 재개 없음, 출입증 surface: 'pc', 서버 WEB_SIM_ONLY 는 문구만·재시도 0.
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
 import { allowed, sim, tuned, velocity } from '../phone';
@@ -10,6 +10,8 @@ import { KEYS, blockNote } from '../simdrive';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
 import frameCss from '../frame.css?raw';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -77,7 +79,7 @@ const launch = async () => { act(() => { void sim.start(sim.get().catalog!.world
 /** 마지막 cmd(50 ms 박자) — 다음 박자까지 기다린 뒤 */
 const lastCmd = async () => { await sleep(60); const c = agent().of('cmd'); return c[c.length - 1]; };
 
-/** 띄우기 → 직결 → 조종 시작 → 잠금 해제 → 움직일 수 있음 */
+/** 띄우기 → 직결 → 조종 → 다시 시작 → 확인 창 일어서기 → 움직일 수 있음 */
 async function ready(w = welcome(), more: typeof routes = {}) {
   serve(more); await mount();
   await launch();
@@ -86,41 +88,51 @@ async function ready(w = welcome(), more: typeof routes = {}) {
   await recv(a, w);
   await recv(a, phoneState());
   if (!w.simulation) return a;
-  await click(btn('조종 시작'));
+  await click(btn('조종'));
   await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true }));
-  await click(btn('잠금 해제'));
+  await click(btn('다시 시작'));
+  expect(a.of('unlock')).toHaveLength(0);                                // PC 시뮬 탭도 확인 창(u4_10)을 거쳐야 unlock(21:08 결정)
+  expect(box.querySelector('[data-restart-ask]')?.textContent).toMatch(/[을를] 일으킬까요\?/);
+  await click(box.querySelector('[data-restart-go]'));
+  expect(a.of('unlock')).toHaveLength(1);
   expect(a.of('unlock')[0]).toMatchObject({ lease_id: LEASE, stop_gen: 1 });
   await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false }));
   return a;
 }
 
 describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
-  it('d5 키 하나: ←/→ = 제자리 회전(wz, 옆걸음 아님), Q/E = 옆걸음(vy) · 로봇 한계가 vy 를 허락할 때', async () => {
+  it('키(11-28 17:25): A/D = 제자리 회전(wz, 옆걸음 아님), ←/→ = 옆걸음(vy) · 로봇 한계가 vy 를 허락할 때 · Q · E 없음', async () => {
     await ready(welcome({ limits: { ...LIMITS, vy_min: -0.3, vy_max: 0.3, experimental: ['reverse', 'lateral', 'turn_in_place'] } }));
-    expect($('[data-sim-keys]')!.textContent).toContain('Q/E 옆걸음');
+    expect($('[data-sim-keys]')!.textContent).toContain('← / → 옆걸음');
     expect([...box.querySelectorAll('[data-sim-keys] [data-key-off]')].some((x) => x.textContent!.includes('옆걸음'))).toBe(false);
-    await key('keydown', 'ArrowLeft');
+    await key('keydown', 'KeyA');
     let c = await lastCmd(); expect(c.vy).toBe(0); expect(c.wz).toBeGreaterThan(0);
-    await key('keyup', 'ArrowLeft'); await key('keydown', 'ArrowRight');
+    await key('keyup', 'KeyA'); await key('keydown', 'KeyD');
     c = await lastCmd(); expect(c.vy).toBe(0); expect(c.wz).toBeLessThan(0);
-    await key('keyup', 'ArrowRight'); await key('keydown', 'KeyQ');
+    await key('keyup', 'KeyD'); await key('keydown', 'ArrowLeft');
     c = await lastCmd(); expect(c.vy).toBeGreaterThan(0); expect(c.wz).toBe(0);
-    await key('keyup', 'KeyQ'); await key('keydown', 'KeyE');
+    await key('keyup', 'ArrowLeft'); await key('keydown', 'ArrowRight');
     c = await lastCmd(); expect(c.vy).toBeLessThan(0); expect(c.wz).toBe(0);
-    await key('keydown', 'KeyQ');   // Q 와 E 를 함께 = 0
+    await key('keyup', 'ArrowRight'); await key('keydown', 'PadRotL');   // 조이스틱 Pad 키도 같은 표
+    c = await lastCmd(); expect(c.vy).toBe(0); expect(c.wz).toBeGreaterThan(0);
+    await key('keyup', 'PadRotL'); await key('keydown', 'PadLeft');
+    c = await lastCmd(); expect(c.vy).toBeGreaterThan(0); expect(c.wz).toBe(0);
+    await key('keyup', 'PadLeft'); await key('keydown', 'ArrowRight');
+    await key('keydown', 'ArrowLeft');   // ← 와 → 를 함께 = 0
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0 });
-    await key('keyup', 'KeyQ'); await key('keyup', 'KeyE');
-    await key('keydown', 'KeyQ');
+    await key('keyup', 'ArrowLeft'); await key('keyup', 'ArrowRight');
+    await key('keydown', 'ArrowLeft');
     expect((await lastCmd()).vy).toBeGreaterThan(0);
-    act(() => { window.dispatchEvent(new Event('blur')); });   // Q 를 누른 채 창 밖 = 0, 반복은 새 누름 아님
+    act(() => { window.dispatchEvent(new Event('blur')); });   // ← 를 누른 채 창 밖 = 0, 반복은 새 누름 아님
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0 });
-    await key('keydown', 'KeyQ', { repeat: true });
+    await key('keydown', 'ArrowLeft', { repeat: true });
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0 });
-    await key('keyup', 'KeyQ');
-    const input = document.createElement('input'); document.body.append(input); input.focus();   // 글 입력칸이면 Q/E 무시
-    await key('keydown', 'KeyE', { target: input });
+    await key('keyup', 'ArrowLeft');
+    const input = document.createElement('input'); document.body.append(input); input.focus();   // 글 입력칸이면 ←/→ 무시
+    await key('keydown', 'ArrowRight', { target: input });
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0 });
-    expect(KEYS).toMatchObject({ ArrowLeft: [1, 1], ArrowRight: [1, -1], KeyA: [1, 1], KeyD: [1, -1], KeyQ: [2, 1], KeyE: [2, -1] });
+    expect(KEYS).toMatchObject({ KeyA: [1, 1], KeyD: [1, -1], ArrowLeft: [2, 1], ArrowRight: [2, -1] });
+    expect(KEYS).not.toHaveProperty('KeyQ'); expect(KEYS).not.toHaveProperty('KeyE');   // Q · E 는 뺌
   });
   it('에이전트 시뮬 limits(protocol.py SIMULATION_LIMITS)면 후진·옆걸음·제자리 회전 모두 열림 — 막힘 안내 없음, 명령 0 아님', () => {
     const w = welcome({ limits: { ...LIMITS, vy_min: -0.3, vy_max: 0.3, experimental: ['reverse', 'lateral', 'turn_in_place'] } }) as unknown as Parameters<typeof velocity>[1];
@@ -194,17 +206,18 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     await key('keydown', 'ArrowDown');
     expect((await lastCmd()).vx).toBeCloseTo(-0.3, 5);
     await key('keyup', 'ArrowDown');
-    // d5 배치: ← = 제자리 회전, Q = 옆걸음(여기선 로봇 한계 vy 0 이라 막힘, 0 + 까닭 한 줄, 칩은 회색 + 까닭)
-    await key('keydown', 'ArrowLeft');
+    // 배치(11-28 17:25): A = 제자리 회전, ← = 옆걸음(여기선 로봇 한계 vy 0 이라 막힘, 0 + 까닭 한 줄, 칩은 회색 + 까닭)
+    await key('keydown', 'KeyA');
     expect(await lastCmd()).toMatchObject({ vx: 0, vy: 0, wz: 0.5 });
-    await key('keyup', 'ArrowLeft'); await key('keydown', 'KeyQ');
+    await key('keyup', 'KeyA'); await key('keydown', 'ArrowLeft');
     const side = await lastCmd(); expect(side).toMatchObject({ vx: 0, vy: 0 }); expect(Math.abs(side.wz as number)).toBeLessThan(0.01);   // NUDGE(문턱 아래) — 돌지 않음
     expect(box.textContent).toContain('옆걸음은 아직 지원하지 않습니다. 시뮬에서 아직 확인 안 됨');
-    expect($('[data-sim-keys]')!.textContent).toContain('MuJoCo(«시뮬 열기») 만. 이 시뮬은 키·시나리오로');
+    expect($('[data-sim-keys]')!.textContent).toContain('MuJoCo(«시뮬 열기»)만 · 이 시뮬은 키 · 시나리오로');
+    expect($('[data-sim-gait]')!.textContent).toBe('걷기 모드 바꾸기(Shift+1~4)는 실기 조종 화면만. 이 시뮬은 정책 go2-flat 하나로 걷습니다.');   // u03: 시뮬은 gait 경로 없음
     expect(box.textContent).not.toContain('\u2014');   // 시뮬 안내 글에 긴 줄표 없음
     const off = [...box.querySelectorAll('[data-sim-keys] [data-key-off]')].find((x) => x.textContent!.includes('옆걸음'))!;
-    expect(off.textContent).toContain('Q/E 옆걸음(막힘 · 로봇 한계 옆 0 m/s)');
-    await key('keyup', 'KeyQ');
+    expect(off.textContent).toContain('← / → 옆걸음(막힘 · 로봇 한계 옆 0 m/s)');
+    await key('keyup', 'ArrowLeft');
     // Ctrl 같이 누름(브라우저 단축키)은 조종 아님
     await key('keydown', 'KeyW', { ctrlKey: true });
     expect(await lastCmd()).toMatchObject({ vx: 0 });
@@ -263,8 +276,8 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
     await sleep(60);
     expect(a.of('cmd').slice(n).every((m) => m.vx === 0 && m.wz === 0)).toBe(true);
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: true, stop_gen: 2 }));
-    expect(btn('잠금 해제')).toBeTruthy();
-    await click(btn('잠금 해제'));
+    expect(btn('다시 시작')).toBeTruthy();
+    { const b = btn('다시 시작')!; await click(b); if (!b.disabled) await click(box.querySelector('[data-restart-go]')); }   // 옛 「잠금 해제」 한 번 누름과 같게(막혀 있으면 아무 일 없음)
     await recv(a, phoneState({ lease_id: LEASE, controller: 'u-lee', controller_connected: true, latched: false, stop_gen: 2 }));
     await key('keydown', 'KeyW', { repeat: true });   // 정지 전부터 누르던 W — 다시 눌러야 움직임
     expect(await lastCmd()).toMatchObject({ vx: 0, wz: 0 });
@@ -438,15 +451,14 @@ describe('PC «시뮬» 탭 키보드 조종(ADR-003 §7 ④)', () => {
   it('Space 는 PR #94·#96 그대로 STOP — 시뮬 탭이면 이 시뮬 로봇에 직접 stop', async () => {
     const a = await ready();
     await key('keydown', 'Space');
-    expect(a.of('stop')).toHaveLength(1);   // 시뮬 정지는 고르기를 기다리지 않고 먼저
-    // 11-28 고친 결정: 시뮬 탭에서도 이어서 실기 규칙(정지할 실기가 여럿이면 고르기). 전: 고르기 없음
-    expect(box.querySelector('[aria-label="정지할 로봇 고르기"]')).not.toBeNull();
+    expect(a.of('stop')).toHaveLength(1);
+    expect(box.querySelector('[aria-label="정지할 로봇 고르기"]')).toBeNull();
   });
 
   it('에이전트가 simulation 이 아니라고 알리면 키보드 조종·조종 시작 없음', async () => {
     const a = await ready(welcome({ simulation: false }));
     expect($('[data-sim-keys]')).toBeNull();
-    expect(btn('조종 시작')).toBeUndefined();
+    expect(btn('조종')).toBeUndefined();
     await key('keydown', 'KeyW');
     await sleep(60);
     expect(a.of('lease.take')).toHaveLength(0);

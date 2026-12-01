@@ -1,14 +1,18 @@
 // 시나리오 실행 화면(05 §13.10 «웹/폰 화면» 행) — fetch = 가짜 서버, WebSocket = 가짜 에이전트(FakeWS). 실제 시뮬·Nav2 기동 0.
 // 통과 기준: 능력 알림 있을 때만 실행, 상태별 쉬운 말, 일시정지/이어서/취소, 이어서 비밀값은 이 화면 메모리에만, 다른 화면 이어서 없음,
-// 실행 중 수동 조종 0(cmd 송신 0)·STOP/시뮬 정지 늘 보이고 눌림, 총괄 화면 실기 STOP 0.
+// 실행 중 수동 조종 0(cmd 송신 0)·STOP/시뮬 정지 늘 보이고 눌림. 총괄도 실기 STOP(11/28).
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Scenario, SimCatalog, SimRobot } from '../../../contracts/ts';
 import { App } from '../App';
-import { sim } from '../phone';
-import { ROBOTS, USERS } from './fixtures';
+import { sim, useSim } from '../phone';
+import { AppGuard } from '../session';
+import { appDown } from '../chunkreload';
+import { ROBOTS, USERS, phoneList } from './fixtures';
 import { FakeWS, type Msg } from './fakeWs';
+// 시뮬 직결 기계 시험(시뮬 = 실기 뒤 화면은 직결하지 않음 · 같은 기계를 실기 직결 sim.real 이 씀): 시험 전용 스위치로 옛 직결 길을 연다(phone.ts directLink)
+beforeAll(() => sim.directLink(true)); afterAll(() => sim.directLink(false));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -51,14 +55,16 @@ function serve(owner: string) {
 let root: Root | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const wait = (ms: number) => act(() => new Promise((r) => setTimeout(r, ms)));
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
+afterEach(() => { crash_.on = false; appDown.on = false; act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); sim.clear(); });
 const $ = <T extends Element = HTMLElement>(s: string) => box.querySelector<T>(s);
 const btn = (t: string) => [...box.querySelectorAll('button')].find((b) => b.textContent === t) as HTMLButtonElement | undefined;
 const click = async (el: Element | null | undefined) => { expect(el).toBeTruthy(); act(() => { (el as HTMLElement).click(); }); await flush(); };
 const agents = () => FakeWS.all.filter((w) => w.url === 'ws://127.0.0.1:9481/phone/ws');
 const recv = async (w: FakeWS, m: object) => { act(() => w.recv(m)); await flush(); };
 /** 사람에게 보이는 글(개발자 정보 접힘 칸 뺌) */
-const visible = () => { const c = box.cloneNode(true) as HTMLElement; c.querySelectorAll('details').forEach((d) => d.remove()); return c.textContent ?? ''; };
+// 11-28 PHONE-CLUTTER 결정 (가): 시나리오 안내는 등급 3 이라 폰 알림 칸에 한 칸만, 나머지는 «+N» 뒤. 여기서는 접혀 있으면 펼친 뒤 본다(펼치면 모두 보임)
+const unfold = () => { const m = box.querySelector<HTMLElement>('[data-notes-more][aria-expanded="false"]'); if (m) act(() => { m.click(); }); };
+const visible = () => { unfold(); const c = box.cloneNode(true) as HTMLElement; c.querySelectorAll('details').forEach((d) => d.remove()); return c.textContent ?? ''; };
 /** 에이전트 흉내: 조종권 → lease, run.start → 이어서 비밀값, resume → 새 비밀값, 그 밖 → ok. hello·cmd·ping·stop 은 답 없음 */
 const auto = ((m: Msg) => m.t === 'lease.take' ? { lease_id: LEASE }
   : m.t === 'run.start' ? { detail: { run_id: m.run_id, screen_id: m.screen_id, resume_token: TOKEN } }
@@ -66,13 +72,17 @@ const auto = ((m: Msg) => m.t === 'lease.take' ? { lease_id: LEASE }
   : ['hello', 'cmd', 'ping', 'stop'].includes(m.t) ? undefined : {}) as FakeWS['auto'];
 
 /** phone = 운영 관리자 폰 조종 화면, pc = PC «시뮬» 탭 */
-async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' : 'u-kim', cap = true) {
+const crash_ = { on: false };
+const Crash = () => { useSim(); if (crash_.on) throw new Error('app'); return null; };
+async function launch(frame: 'phone' | 'pc', uid = frame === 'phone' ? 'u-lee' : 'u-kim', cap = true, guard = false) {
   serve(uid);
   window.matchMedia = ((q: string) => ({ matches: frame === 'phone', media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = frame === 'phone' ? '#/drive' : '#/sim';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === uid)} robots={ROBOTS} refresh={() => {}} />); });
+  const app = <App user={USERS.find((u) => u.id === uid)} robots={ROBOTS} refresh={() => {}} />;
+  act(() => { root = createRoot(box); root.render(guard ? <AppGuard><Crash />{app}</AppGuard> : app); });
   await flush();
+  if (frame === 'phone') { phoneList(box); await flush(); }   // 폰 첫 화면 = 내 로봇 화면(W78) · 옛 #/drive 목록은 메뉴 「로봇 연결」 로
   // 폰은 MuJoCo 만(10-29) — Gazebo 로봇은 PC 에서 띄운 것과 같은 sim.start 로
   act(() => { void sim.start(sim.get().catalog!.worlds[0].id, uid); }); await flush();   // PC 옛 «띄우기» 단추는 TAB-SPLIT(11-10)로 없음 — 같은 sim.start
   const a = agents()[agents().length - 1]; a.auto = auto;
@@ -87,12 +97,12 @@ async function connectAgain() {
   await recv(a, welcome());
   return a;
 }
-/** 조종 시작 → 잠금 해제(state latched=false) */
+/** 조종 → 다시 시작(폰 직결은 확인 창 「일어서기」 까지, PC 시뮬 탭은 창 없음) → state latched=false */
 async function ready(a: FakeWS, run: object | null = null) {
   await recv(a, phoneState({ run }));
-  await click(btn('조종 시작'));
+  await click(btn('조종'));
   await recv(a, phoneState({ ...held, run }));
-  await click(btn('잠금 해제'));
+  await click(btn('다시 시작')); if ($('[data-restart-go]')) await click($('[data-restart-go]'));
   await recv(a, phoneState({ ...held, latched: false, run }));
 }
 /** 폰: 시나리오 띠(닫혀 있으면 메뉴 → «시나리오», 열려 있으면 메뉴 단추로 닫기) */
@@ -115,7 +125,7 @@ describe('시나리오 실행 — 시작(능력 알림·조건)', () => {
     await recv(a, phoneState());
     await pickPhone();
     expect(btn('실행')!.disabled).toBe(true);
-    expect($('[data-sim-scn]')!.textContent).toContain('먼저 «조종 시작»을 누르세요.');
+    expect($('[data-sim-scn]')!.textContent).toContain('먼저 «조종»을 누르세요.');
     await scnToggle();
     await ready(a);
     await pickPhone('두 층 순찰');
@@ -271,6 +281,140 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(a.of('run.control')).toHaveLength(0);
   });
 
+  it('실행 중 앱 전체가 깨지면(AppGuard) 지켜볼 화면이 없으니 이 화면이 건 실행을 일시정지 · STOP 연결은 남김(Codex · §13.10.4)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id, screen_id } = await startPhone(a) as unknown as { run_id: string; screen_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    expect(a.of('run.control')).toHaveLength(0);
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    crash_.on = true;
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    expect(a.of('run.control')).toHaveLength(1);
+    expect(a.of('run.control')[0]).toMatchObject({ run_id, op: 'pause', lease_id: LEASE, screen_id });
+    expect(a.readyState).toBe(1);
+    err.mockRestore();
+  });
+  // Codex 9ea2b5e9: 시작 · 이어서 답을 붙잡아 깨진 뒤에 보낸다(busy === 'run' · 비밀값 없음 길을 실제로 탐)
+  const holdReplies = (a: FakeWS, hold: (m: Msg) => boolean) => { a.auto = ((m: Msg) => (hold(m) ? null : auto!(m))) as FakeWS['auto']; };
+  const isStart = (m: Msg) => m.t === 'run.start', isResume = (m: Msg) => m.t === 'run.control' && m.op === 'resume';
+  const ops = (a: FakeWS) => a.of('run.control').map((m) => m.op);
+  async function crash(a: FakeWS, run: object | null = null) {
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    crash_.on = true;
+    await recv(a, phoneState({ ...held, latched: false, ...(run ? { run } : {}) }));
+    expect(box.querySelector('[data-held-stop]')).not.toBeNull();
+    return err;
+  }
+  async function startHeld(a: FakeWS) {
+    await ready(a); await pickPhone();
+    holdReplies(a, isStart);
+    await click(btn('실행'));
+    return a.of('run.start')[0];
+  }
+  it('시작 답 전에 깨지고 움직이는 보고가 답보다 먼저 와도: 답이 오면 바로 일시정지(Codex 7ca28676 · 9ea2b5e9)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const st = await startHeld(a), run_id = st.run_id as string;
+    const err = await crash(a);
+    await recv(a, { t: 'run.update', ...runOf(run_id) });   // 답보다 먼저 움직임 · 아직 이 화면의 실행 아님(비밀값 없음 · busy run)
+    expect(ops(a)).toEqual([]);
+    await recv(a, { t: 'reply', id: st.id, ok: true, detail: { run_id, screen_id: st.screen_id, resume_token: TOKEN } });
+    expect(ops(a)).toEqual(['pause']);
+    err.mockRestore();
+  });
+  it('시작 답이 깨진 뒤 · 움직이기 전에 오면: 움직이는 보고가 올 때 일시정지', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const st = await startHeld(a), run_id = st.run_id as string;
+    const err = await crash(a);
+    await recv(a, { t: 'reply', id: st.id, ok: true, detail: { run_id, screen_id: st.screen_id, resume_token: TOKEN } });
+    expect(ops(a)).toEqual([]);
+    await recv(a, { t: 'run.update', ...runOf(run_id) });
+    expect(ops(a)).toEqual(['pause']);
+    err.mockRestore();
+  });
+  it('이어서 답 전에 깨지고 움직이는 보고가 먼저 와도: 답이 오면 일시정지', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    await click(btn('일시정지'));
+    const paused = runOf(run_id, { status: 'PAUSED', wait_reason: 'STOPPED_BY_USER', step: 1, progress: { done: 1, total: 3 } });
+    await recv(a, { t: 'run.update', ...paused });
+    await recv(a, phoneState({ run: paused }));
+    await ready(a, paused);
+    holdReplies(a, isResume);
+    await click(btn('이어서'));
+    const rs = a.of('run.control').find(isResume)!;
+    const err = await crash(a, paused);
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 1 }) }));   // 답보다 먼저 움직임(busy run)
+    expect(ops(a)).toEqual(['pause', 'resume']);
+    await recv(a, { t: 'reply', id: rs.id, ok: true, detail: { run_id, screen_id: rs.screen_id, resume_token: TOKEN2 } });
+    expect(ops(a)).toEqual(['pause', 'resume', 'pause']);
+    err.mockRestore();
+  });
+  it('조종권이 바뀌거나 끝나면 일시정지를 되풀이하지 않고 안내 한 줄(app-lx 08:01)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    expect(ops(a)).toEqual(['pause']);
+    await recv(a, phoneState({ ...held, lease_id: null, controller: null, latched: false, run: runOf(run_id, { step: 2 }) }));   // 회수 · 반납
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    await recv(a, phoneState({ ...held, lease_id: null, controller: null, latched: false, run: runOf(run_id, { step: 2 }) }));
+    expect(ops(a)).toEqual(['pause']);
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toContain('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요');
+    err.mockRestore();
+  });
+  it('일시정지 거절 뒤 「STOP 을 쓰세요」 는 STOP 이 잠금 · 멈춤 출력으로 확인되면 거둠(Codex 14239f0e)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code: 'NOT_CONTROLLER', message: 'x', detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    const said = () => box.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    await click(box.querySelector('[data-held-stop]'));
+    expect(said()).toContain('실행을 더는 일시정지할 수 없습니다');
+    await recv(a, phoneState({ ...held, latched: true, stop_gen: 9, applied: [0, 0, 0], run: runOf(run_id, { step: 1 }) }));
+    expect(said()).toBe('■ 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.');
+    err.mockRestore();
+  });
+  it('일시정지 거절 뒤 잠겼지만 출력이 아직 0 이 아니면 「STOP 을 쓰세요」 는 남음(reviewer L3)', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code: 'NOT_CONTROLLER', message: 'x', detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    await click(box.querySelector('[data-held-stop]'));
+    const said = () => box.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    await recv(a, phoneState({ ...held, latched: true, stop_gen: 9, applied: [0.3, 0, 0], run: runOf(run_id, { step: 1 }) }));
+    expect(said()).toBe('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요 · ▲ 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.');
+    err.mockRestore();
+  });
+  it('일시정지 거절 뒤 실행이 더 움직이지 않으면(PAUSED) 「STOP 을 쓰세요」 를 거둠', async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code: 'RUN_OWNER_MISMATCH', message: 'x', detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    await click(box.querySelector('[data-held-stop]'));
+    const said = () => box.querySelector('[data-held-stop-state]')?.textContent ?? '';
+    expect(said()).toContain('실행을 더는 일시정지할 수 없습니다');
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { status: 'PAUSED', wait_reason: 'STOPPED_BY_USER' }) }));
+    expect(said()).not.toContain('실행을 더는 일시정지할 수 없습니다');
+    err.mockRestore();
+  });
+  for (const code of ['NOT_CONTROLLER', 'RUN_OWNER_MISMATCH']) it(`일시정지가 ${code} 로 거절되면 되풀이하지 않고 안내 한 줄`, async () => {
+    const a = await launch('phone', undefined, true, true);
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    a.auto = ((m: Msg) => (m.t === 'run.control' && m.op === 'pause' ? { ok: false, error: { code, message: code, detail: {} } } : auto!(m))) as FakeWS['auto'];
+    const err = await crash(a, runOf(run_id, { step: 1 }));
+    expect(ops(a)).toEqual(['pause']);
+    await act(async () => { await new Promise((r) => setTimeout(r, 1100)); });
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id, { step: 2 }) }));
+    expect(ops(a)).toEqual(['pause']);
+    expect(box.querySelector('[data-held-stop-state]')!.textContent).toContain('실행을 더는 일시정지할 수 없습니다 · STOP 을 쓰세요');
+    err.mockRestore();
+  });
   it('일시정지 → STOPPED_BY_USER·남은 자동 취소 시간 → 조종 시작·잠금 해제 → «이어서»(같은 화면 비밀값, 새 비밀값으로 바뀜)', async () => {
     const a = await launch('phone');
     const { run_id, screen_id } = await startPhone(a) as unknown as { run_id: string; screen_id: string };
@@ -284,8 +428,8 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     await recv(a, phoneState({ run: paused }));   // 일시정지 = 0·잠금·조종권 비움(에이전트)
     expect(visible()).toContain('STOP 으로 멈췄습니다');
     expect(visible()).toContain('약 10분 00초 뒤 자동으로 취소됩니다.');
-    expect(visible()).toContain('이어가려면 «조종 시작»을 누르세요.');   // 지금 할 한 단계만(QA R2)
-    expect(visible()).not.toContain('«잠금 해제»를 누르세요');
+    expect(visible()).toContain('이어가려면 «조종»을 누르세요.');   // 지금 할 한 단계만(QA R2)
+    expect(visible()).not.toContain('«다시 시작»을 누르세요');
     expect(btn('이어서')).toBeUndefined();
     expect(btn('취소')).toBeTruthy();
     await ready(a, paused);
@@ -311,12 +455,22 @@ describe('시나리오 실행 — 진행 표시·단추', () => {
     expect(b.of('run.control').find((m) => m.op === 'resume')!.resume_token).toBe(TOKEN);
   });
 
+  it('시뮬이 스스로 멈춤 (SIM_SELF_STOP, #640): 이유 한 줄이 보이고 원문 코드는 안 보임', async () => {
+    const a = await launch('phone');
+    const { run_id } = await startPhone(a) as unknown as { run_id: string };
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
+    const paused = runOf(run_id, { status: 'PAUSED', wait_reason: 'SIM_SELF_STOP' });
+    await recv(a, phoneState({ ...held, latched: true, run: paused }));
+    await recv(a, { t: 'run.update', ...paused });
+    expect(visible()).toContain('시뮬 로봇이 스스로 멈췄습니다');
+  });
+
   it('출입증 만료 임박 + 실행 중: 만료되면 일시정지·같은 화면 이어서 안내', async () => {
     const a = await launch('phone');
     const { run_id } = await startPhone(a) as unknown as { run_id: string };
     act(() => { sim.get().link!.exp = Math.floor(Date.now() / 1000) + 30; });
     await recv(a, phoneState({ ...held, latched: false, run: runOf(run_id) }));
-    expect(visible()).toMatch(/출입증 \d+초 남음 — 만료되면 실행이 일시정지됩니다\. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요\./);
+    expect(visible()).toMatch(/출입증 \d+초 남음 · 만료되면 실행이 일시정지됩니다\. 다시 연결한 뒤 이 화면에서 «이어서»를 누르세요\./);
     expect(btn('새 출입증으로 다시 연결(실행 일시정지)')).toBeTruthy();   // 누르면 연결을 닫아 일시정지(QA R7)
   });
 });
@@ -344,7 +498,12 @@ describe('시나리오 실행 — 비밀값 위치·다른 화면', () => {
   it('다른 화면이 건 실행: 이어서 단추 없음·이유, 일시정지만 취소 가능(권한 거절이면 이유), 일시정지·이어서 프레임 0', async () => {
     const a = await launch('phone');
     await ready(a, runOf(OTHER));
-    expect(visible()).toContain('다른 화면에서 실행 중입니다 · 멈추려면 STOP.');
+    expect(visible()).toContain('다른 화면에서 실행 중입니다 · 일시정지는 조종권을 가진 그 화면에서 · 바로 멈추려면 STOP.');   // 조종자를 모름 = 이름 없이
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(OTHER), holder_type: 'USER', holder_name: '박OO' }));
+    expect(visible()).toContain('다른 화면 (박OO)에서 실행 중입니다 · 일시정지는 조종권을 가진 그 화면에서 · 바로 멈추려면 STOP.');
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(OTHER), holder_type: 'RUN', holder_name: null }));
+    expect(visible()).toContain('예약 임무가 실행 중입니다 · 이 화면에서는 일시정지할 수 없습니다 · 바로 멈추려면 STOP.');
+    expect(visible()).not.toContain('일시정지는 조종권을 가진 그 화면에서');
     expect(btn('일시정지')).toBeUndefined(); expect(btn('취소')).toBeUndefined();
     const paused = runOf(OTHER, { status: 'PAUSED', wait_reason: 'LINK_LOST' });
     await ready(a, paused);
@@ -384,7 +543,9 @@ describe('시나리오 실행 — PC 총괄 시뮬', () => {
     expect(runBox.querySelector('[data-sim-scn]')).toBeTruthy();
     expect([...runBox.querySelectorAll('button')].map((b) => b.textContent)).not.toContain('조종권 반납');
     // 실행 중 키 안내(QA R4): 막힘 + 움직이는 키 4개 줄긋기, Space(STOP)는 그대로
-    expect($('[data-sim-keys]')!.textContent).toContain('실행 중 · 키 조종 막힘');
+    expect($('[data-sim-keys]')!.textContent).toContain('실행 중 · 키 조종 막힘');   // 줄표 없음(N3)
+    expect($('[data-sim-tapnote]')!.textContent).toBe('지도 찍어서 이동은 MuJoCo(«시뮬 열기»)만 · 이 시뮬은 키 · 시나리오로');
+    expect(box.textContent).not.toMatch(/—|서버 준비 중|RUN_NOT_ALLOWED/);   // 줄표 · 개발자 말 · 코드 노출 없음(N3 · N4)
     expect(box.querySelectorAll('[data-sim-keys] [data-key-off]')).toHaveLength(4);
     expect($('[data-sim-keys]')!.textContent).toContain('Space 정지');
     expect($('[data-sim-stop-same]')!.textContent).toBe('머리줄 STOP 도 이 시뮬을 멈춥니다');   // 총괄(QA R5)
@@ -399,10 +560,15 @@ describe('시나리오 실행 — PC 총괄 시뮬', () => {
     expect(calls.some((c) => c.method === 'POST' && /stop/i.test(c.path))).toBe(false);
   });
 
-  it('PC: 다른 화면 실행 안내는 «시뮬 정지»로(QA R5), 단추 0', async () => {
+  it('PC: 다른 화면 실행 안내 = 주인(USER 이름 · RUN) 별 한 줄 · 바로 멈추려면 «시뮬 정지»(R4 08:14 · ADR-003 PC 이름), 단추 0', async () => {
     const a = await launch('pc');
     await ready(a, runOf(OTHER));
-    expect(visible()).toContain('다른 화면에서 실행 중입니다 · 멈추려면 «시뮬 정지».');
+    expect(visible()).toContain('다른 화면에서 실행 중입니다 · 일시정지는 조종권을 가진 그 화면에서 · 바로 멈추려면 «시뮬 정지».');
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(OTHER), holder_type: 'USER', holder_name: '박OO' }));
+    expect(visible()).toContain('다른 화면 (박OO)에서 실행 중입니다 · 일시정지는 조종권을 가진 그 화면에서 · 바로 멈추려면 «시뮬 정지».');
+    await recv(a, phoneState({ ...held, latched: false, run: runOf(OTHER), holder_type: 'RUN', holder_name: null }));
+    expect(visible()).toContain('예약 임무가 실행 중입니다 · 이 화면에서는 일시정지할 수 없습니다 · 바로 멈추려면 «시뮬 정지».');
+    expect(visible()).not.toContain('일시정지는 조종권을 가진 그 화면에서');
     expect($('[data-run-acts]')).toBeNull();
     expect($<HTMLButtonElement>('[data-sim-stop-btn]')!.disabled).toBe(false);
   });

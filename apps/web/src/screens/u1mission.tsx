@@ -1,0 +1,264 @@
+// 폰 임무 공용 부품(시안 u1_1 · u1_11 · u1_15 · app-lead 11-28 22:40 · 22:45): state.run 하나로 판정 · 칩 글 · 진행 막대 · 카드 이름 · 바탕 2D 지도 · 경로 · 다음 일. 단추 없음
+// (서버 로봇의 일시정지 · 이어 가기는 app-lx 총괄 take 계약 뒤 · 내 시뮬은 simdrive 의 sim.runControl 그대로).
+// 카드 이름 · 「오늘 n / m」 · 「예상 끝」(시안 u1_1 · 팀장 원문 · GUARD 208d5a68 8 번) = 오늘 일정(GET /schedule)에서 이 로봇의 run_id 같은 칸 + 그 시나리오 판.
+// 할 일 말(시안 「게이지 읽기」 의 「읽기」 · 「밸브 4 곳」) = 지점의 임무(GET /missions/{id}) 첫 단계 종류(missionsu6edit kindOf · KINDS 와 같은 말 · 이동 · 모름이면 말 없음).
+// 남은 거리(W89 · 시안 「48 m 남음」 · 「48 m 전에」) = 받은 로봇 위치 → 남은 지점을 이은 곧은 거리(같은 판일 때만 · 서버 경로 거리 값이 없어 직선 합 · 못 재면 그리지 않음).
+// 지도 판은 id 를 박지 않고 그 시나리오의 map_version_ids 에서 받는다(app-lx 가 새 판을 등록 중)
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import type { Location, MapVersion, Mission as Job, RunSnapshot, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
+import { api } from '../api';
+import { routeOf } from './u4/route';
+import { MissionSite3D, siteBoard } from './u1site3d';
+import type { Tone } from '../fake';
+import { MapImage } from '../mapframe';
+import { useLive } from '../rt';
+import { useLang } from '../lang';
+
+const DONE: RunSnapshot['status'][] = ['COMPLETED', 'FAILED', 'CANCELED'];
+/** 끝나지 않은 실행이 있으면 임무 화면 */
+export const missionOn = (r: RunSnapshot | null | undefined): r is RunSnapshot => !!r && !DONE.includes(r.status);
+/** 로봇 칩 글(시안 u1_1 「순찰 중」 · u1_11 「일시정지됨」) */
+export const missionChip = (r: RunSnapshot): { tone: Tone; text: string } =>
+  r.status === 'PAUSED' ? { tone: 'warn', text: '일시정지됨' }
+    : r.status === 'WAIT_CONFIRM' ? { tone: 'warn', text: '확인 기다림' }
+    : r.status === 'QUEUED' || r.status === 'PREPARING' ? { tone: 'ok', text: '준비 중' }
+    : { tone: 'ok', text: '순찰 중' };
+
+const two = (n: number) => String(n).padStart(2, '0');
+const day = () => { const d = new Date(); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`; };
+const hhmm = (iso: string) => { const d = new Date(iso); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+/** 지도 m → 판 그림 px(screens/maps.tsx toPixel 과 같은 식 · 그 파일은 지도 탭 전체를 끌어와 폰 조종 화면에 넣지 않는다) */
+const px = (v: Pick<MapVersion, 'origin' | 'resolution' | 'height'>, x: number, y: number) => {
+  const [ox, oy, yaw] = v.origin, dx = x - ox, dy = y - oy, c = Math.cos(yaw), s = Math.sin(yaw);
+  return [(c * dx + s * dy) / v.resolution, v.height - (-s * dx + c * dy) / v.resolution].map((n) => Math.round(n * 10) / 10);
+};
+
+/** slot = 오늘 일정 칸(없으면 null · 일정 밖 실행은 실행 기록의 판 · 이름만 · n/of 0) */
+export type Mission = { n: number; of: number; slot: ScheduleSlot | null; name: string; wps: ScenarioWaypoint[]; mv: string | null; /** 지점의 임무(mission_id → 임무 · 못 받은 것은 없음) */ jobs?: Record<string, Job> };
+
+/** 지점들의 임무를 받는다(같은 id 는 한 번 · 못 받거나 꼴이 아니면 뺌) */
+async function jobsOf(wps: readonly ScenarioWaypoint[], signal: AbortSignal): Promise<Record<string, Job>> {
+  const ids = [...new Map(wps.filter((w) => w.mission_id).map((w) => [w.mission_id, w.mission_version] as const)).entries()];
+  const got = await Promise.allSettled(ids.map(([id, ver]) => api.plan('missions', id, ver ?? null, signal)));
+  const out: Record<string, Job> = {};
+  got.forEach((g, i) => { if (g.status === 'fulfilled' && g.value && Array.isArray((g.value as Job).steps)) out[ids[i][0]] = g.value as Job; });
+  return out;
+}
+/** 할 일 종류 말 = 임무 탭 할 일 차림(missionsu6edit KINDS)과 같은 말. 그 파일은 임무 탭 전체를 끌어와(돌아 부르기) 폰 조종 화면에서 부르지 않는다 */
+const JOB_WORD: Record<Job['steps'][number]['action'], string> = { PHOTO: '사진', WAIT: '기다리기', OPERATOR_CONFIRM: '사람 확인', SENSOR_LOG: '기록' };
+type JobKind = Job['steps'][number]['action'];
+/** 지점 하나의 할 일 종류(missionsu6edit kindOf 와 같은 규칙: 임무 첫 단계, 단계가 없고 wait_s 가 있으면 기다리기). 이동 · 모름(임무를 못 받음 · 모르는 action)은 null = 말 없음 */
+export const jobKind = (w: ScenarioWaypoint | undefined, jobs: Record<string, Job> | undefined): JobKind | null => {
+  const m = w && jobs?.[w.mission_id];
+  if (!w || !m) return null;
+  const a = m.steps[0]?.action;
+  if (!a) return w.wait_s ? 'WAIT' : null;
+  return a in JOB_WORD ? a : null;
+};
+const kindLabel = (k: JobKind) => JOB_WORD[k];
+/** 영어 화면의 할 일 말: 사전 키 「기록」 이 탭 이름 History 로 바뀌어 이 말 마디는 translate="no" 로 두고 여기서 고른다 */
+const JOB_WORD_EN: Record<JobKind, string> = { PHOTO: 'photo', WAIT: 'wait', OPERATOR_CONFIRM: 'person check', SENSOR_LOG: 'log' };
+/** 남은 거리 m(W89): 로봇 위치 → 지금 지점(next) · 그 뒤 남은 지점까지 이은 곧은 거리(left). 로봇이 지금 지점과 다른 판이거나 위치가 없으면 null.
+ *  남은 지점 가운데 다른 판(층)이 있으면 left 는 그 앞까지가 아니라 null(층 사이 거리를 모름) */
+export function leftOf(pose: Location | null | undefined, wps: readonly ScenarioWaypoint[], step: number): { next: number; left: number | null } | null {
+  const w = wps[step];
+  if (!w || !pose || pose.x == null || pose.y == null || pose.map_version_id !== w.map_version_id || !Number.isFinite(pose.x) || !Number.isFinite(pose.y)) return null;
+  const next = Math.hypot(w.x - pose.x, w.y - pose.y), rest = wps.slice(step);
+  if (rest.some((x) => x.map_version_id !== w.map_version_id)) return { next, left: null };
+  let left = next;
+  for (let i = 1; i < rest.length; i++) left += Math.hypot(rest[i].x - rest[i - 1].x, rest[i].y - rest[i - 1].y);
+  return { next, left };
+}
+const meters = (m: number) => `${Math.round(m)} m`;
+type Choose = (mine: ScheduleSlot[]) => number;
+
+/** 오늘 이 로봇 칸(배터리 교체 칸 빼고, 시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
+ *  orphan = 고른 칸이 없을 때 쓸 값(일정 밖 실행 · mai 23:47 K-02 가스 점검: 바탕 지도가 비어 「카메라 신호 없음」 만 보였음) */
+function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>) {
+  const [s, setS] = useState<Mission | null>(null);
+  useEffect(() => {
+    setS(null);
+    if (!key) return;   // 임무 없음 = 받지 않음
+    const ac = new AbortController();
+    api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
+      const mine = d.slots.filter((x) => x.robot_id === robot && x.kind !== 'BATTERY_SWAP').sort((a, b) => a.start.localeCompare(b.start));
+      const i = pick(mine), x = mine[i];
+      if (!x && orphan) return orphan(ac.signal).then(async (m) => { if (!m || ac.signal.aborted) return; setS(m); const jobs = await jobsOf(m.wps, ac.signal); if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
+      if (!x?.scenario_id) return;
+      return api.plan('scenarios', x.scenario_id, x.scenario_version, ac.signal).then((p) => {
+        const sc = p as Scenario, wps = sc.waypoints ?? [], m: Mission = { n: i + 1, of: mine.length, slot: x, name: sc.name, wps, mv: sc.map_version_ids?.[0] ?? sc.waypoints?.[0]?.map_version_id ?? null };
+        if (ac.signal.aborted) return;
+        setS(m);   // 판 · 이름 먼저, 할 일 말은 임무를 받은 뒤
+        return jobsOf(wps, ac.signal).then((jobs) => { if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
+      });
+    }).catch(() => {});
+    return () => ac.abort();
+  }, [robot, key]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return s;
+}
+/** 지금 실행(run_id)의 일정 칸 · 시나리오. 카드와 지도가 같이 쓴다 */
+export const useMission = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId),
+  // 일정 칸에 없는 실행: 실행 기록의 판 · 이름(경로 · 지점은 시나리오 id 가 없어 못 받음 = 지도 · 로봇 점만)
+  // 경로 · 지점은 PC 로봇 탭과 같은 길(routeOf: 이 로봇 ACTIVE 배정 가운데 같은 이름이 꼭 하나일 때 그 판) · 못 고르면 지도 · 로봇 점만(W22 1130 다음 지점 이름표)
+  (signal) => api.runHistory(runId, signal).then(async (h) => {
+    const name = h.scenario_name_snapshot ?? h.scenario_name, rt = await routeOf(robot, h.scenario_name, signal);
+    return { n: 0, of: 0, slot: null, name, wps: 'wps' in rt ? rt.wps : [], mv: h.map_version_id };
+  }));
+
+function Card({ head, title, right, total, done, line, pz, dots }: { head?: string; title: string; right?: string; total: number; done: number; line: ReactNode; pz?: boolean; dots?: ReactNode }) {
+  return <div className="g dk u1-mission">
+    <div className="row mh">
+      <span className="row">{head && <span className="mn">{head}</span>}<b>{title}</b></span>
+      {right && <span className="me">{right}</span>}
+    </div>
+    {total > 0 && <div className="row mb">{Array.from({ length: total }, (_, i) => <i key={i} className={i < done ? 'on' : undefined} />)}</div>}
+    <div className="row mf"><span className={`ml${pz ? ' pz' : ''}`}>{line}</span>{dots}</div>
+  </div>;
+}
+
+/** 시안 u1_11 카드 줄 앞 ⏸(13 px) */
+const PAUSE_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" style={{ width: '13px', height: '13px' }}><rect x="14" y="3" width="5" height="18" rx="1" /><rect x="5" y="3" width="5" height="18" rx="1" /></svg>;
+
+/** 왼쪽 아래 임무 카드(시안 u1_1 · u1_11): 아래 줄 = 「2 / 4  게이지 읽기 · 48 m 남음」 · 일시정지 「⏸ 게이지 48 m 전에 서 있음」.
+ *  할 일 말 · 거리는 자료가 있을 때만(지점 임무 · 같은 판 로봇 위치) */
+export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; run: RunSnapshot; dots?: ReactNode; hold?: string; pose?: Location | null }) {
+  const { done, total } = run.progress, at = Math.min(run.step + 1, total), w = m?.wps[run.step], wp = w?.name || '', paused = run.status === 'PAUSED';
+  const k = jobKind(w, m?.jobs), en = useLang() === 'en';
+  // 서버 남은 거리(app-lx 16:59 · 25c96be4 · state.run.remaining_m · 웨이포인트 꺾은선): 수 = 그 값, null = 서버가 못 잼 → 비움(지어내지 않음),
+  // 칸 없음(옛 서버) = 앱이 받은 위치로 같은 꺾은선(leftOf)
+  const srvLeft = (run as RunSnapshot & { remaining_m?: number | null }).remaining_m, far = m ? leftOf(pose, m.wps, run.step) : null;
+  const left = srvLeft === undefined ? far?.left ?? null : srvLeft;
+  const line: ReactNode = hold ? hold   // 정지 잠금 등 안전 글이 임무 줄보다 먼저(drive.tsx lockFirst)
+    : !total ? missionChip(run).text
+    : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
+    // 글 마디를 나눠 둔다(영어 사전이 마디마다 바꿈): 번호 · 지점 이름(서버 값) · 할 일 말(translate="no" · 위 JOB_WORD_EN · 앞 빈칸은 \u00a0: 줄이 inline-flex 라 마디 앞 보통 빈칸이 사라짐) · 꼬리
+    : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? JOB_WORD_EN[k] : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
+  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={`예상 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
+}
+
+/** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */
+/** 왼쪽 시점 단추(시안 u1_1 · U1-08 따라 · 위 · 3D). follow = 로봇 둘레(판의 반 · 판 밖으로 안 나감) · top = 판 전체 · 3d = 현장 3D 낮은 시점(시안 u1_12).
+ *  판이 공장 현장 좌표(siteBoard)면 셋 다 현장 3D(u1site3d · 시점끼리 날아감), 아니거나 WebGL · 모형이 없으면 2D(3d 는 follow 로) */
+export type MapSight = 'follow' | 'top' | '3d';
+/** fallback = 지도를 그리지 못할 때(임무 · 판 없음) 대신 그릴 것 — 그때 큰 보기는 영상이므로 보기 표지(drive.tsx) */
+/** run = null(W80 · 내 로봇 첫 화면 · 임무 없음): 다음 일 판이면 그 경로 · 첫 지점 핀(시안 u1_1 「다음」 핀), 로봇이 선 판이면 지도 · 로봇만.
+ *  trail = 걸은 길(받은 로봇 위치를 이은 선 · 지도 m) · 접근 금지 구역 = 판 features.zones NO_GO(시안 빨간 빗금 칸) */
+export function MissionMap({ m, run, pose, view: sight0 = 'top', fallback = null, on3d, trail }: { m: Mission | null; run: RunSnapshot | null; pose?: Location | null; view?: MapSight | 'fit'; fallback?: ReactNode;
+  /** 3D 를 그릴 수 있는지(판 꼴 · WebGL · 모형) 바뀔 때마다 · 왼쪽 「3D」 단추가 씀 */ on3d?: (ok: boolean) => void;
+  /** 로봇 이름(받기만 · W89: 시안 u1_1 은 로봇 점 위 이름 글이 없어 그리지 않음 · 이름은 왼쪽 위 칩) */ name?: string; trail?: readonly { x: number; y: number }[] }) {
+  const mv = m?.mv ?? null, [v, setV] = useState<MapVersion | null>(null), [bad3, setBad3] = useState(false), [lost, setLost] = useState(false);
+  useEffect(() => {
+    setV(null); setBad3(false); setLost(false);
+    if (!mv) return;
+    const ac = new AbortController();
+    api.version(mv, ac.signal).then((x) => { if (!ac.signal.aborted) setV(x); }, () => { if (!ac.signal.aborted) setLost(true); });   // 3D 판정 = 판 꼴(siteBoard) 하나 · 데모 현장 승인 판이라고 따로 3D 로 그리지 않음(W52 · 실기와 같은 규칙)
+    return () => ac.abort();
+  }, [mv]);
+  const use3 = !!m && !!v && !bad3 && siteBoard(v);
+  useEffect(() => { on3d?.(use3); }, [use3]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sight: MapSight = sight0 === 'fit' ? 'follow' : sight0, view = sight0 === 'fit' ? 'fit' : sight === '3d' ? 'follow' : sight;
+  // 판 그림 1 px 이 화면에서 몇 px 인가(slice). 점 · 글 크기를 화면 px 로 맞춘다(작은 판이 크게 늘어나도 글이 커지지 않게). 못 재면 1
+  // asp = 화면 칸 폭 / 높이(못 재면 null). 따라가기 상자는 이 비율로 잡아 slice 가 더 자르지 않게 — 정사각 판 · 넓은 폰에서 로봇 점이 밖으로 나가지 않음(Codex P2)
+  const el = useRef<SVGSVGElement>(null), [k, setK] = useState(1), [asp, setAsp] = useState<number | null>(null);
+  const me = v && pose && pose.map_version_id === v.id && pose.x != null && pose.y != null ? px(v, pose.x, pose.y) : null;
+  const box = !v ? [0, 0, 1, 1] : view === 'follow' && me
+    ? (() => {
+      const w0 = v.width / 2, h0 = v.height / 2, a = asp ?? w0 / h0, [w, h] = w0 / h0 < a ? [h0 * a, h0] : [w0, w0 / a];
+      const cl = (c: number, size: number, full: number) => (size >= full ? c - size / 2 : Math.min(Math.max(c - size / 2, 0), full - size));   // 판보다 큰 쪽은 로봇 가운데
+      return [cl(me[0], w, v.width), cl(me[1], h, v.height), w, h];
+    })()
+    : view === 'fit' ? fitBox(v, [...(me ? [me] : []), ...(trail ?? []).map((p) => px(v, p.x, p.y)), ...(m?.wps ?? []).filter((w) => w.map_version_id === v.id).map((w) => px(v, w.x, w.y)),
+      ...(v.features?.zones ?? []).filter((z) => z.type === 'NO_GO').flatMap((z) => z.polygon.map(([x, y]) => px(v, x, y)))], asp)
+    : [0, 0, v.width, v.height];
+  useLayoutEffect(() => {
+    const b = el.current?.getBoundingClientRect();
+    if (v && b && b.width && b.height) {
+      setK(Math.max(b.width / box[2], b.height / box[3]));
+      const a = b.width / b.height; if (asp == null || Math.abs(a - asp) > 1e-3) setAsp(a);
+    }
+  });
+  if (!m || !v) return <>{!mv || lost ? fallback : null}</>;   // 판을 받는 동안은 빈 바탕(「지도 없음」 이 잠깐 비치지 않게)
+  const step = run ? run.step : -1, done = run ? run.progress.done : 0;
+  const on = m.wps.map((w, i) => [w, i] as const).filter(([w]) => w.map_version_id === v.id);
+  const pts = (l: typeof on) => l.map(([w]) => px(v, w.x, w.y).join(',')).join(' ');
+  const now = run ? on.find(([, i]) => i === step) : on[0];   // 임무 없음 = 다음 일 첫 지점
+  const nogo = (v.features?.zones ?? []).filter((z) => z.type === 'NO_GO' && z.polygon.length > 2);
+  const walk = (trail ?? []).map((p) => px(v, p.x, p.y).join(',')).join(' ');
+  const yaw = me && pose?.yaw != null ? -(pose.yaw - v.origin[2]) : null;   // 판 그림 위 방향(그림 y 는 아래로)
+  // 3D 겹은 2D 뒤(같은 z · 늦게 = 위): 모형이 준비되면 2D 를 덮고, 못 그리면 2D 가 그대로 보인다
+  return <><svg ref={el} className="u1-mmap" viewBox={box.map((n) => +n.toFixed(2)).join(' ')} preserveAspectRatio="xMidYMid slice" aria-hidden="true" data-mission-map>
+    <MapImage id={v.id} width={v.width} height={v.height} />
+    {/* 출입 금지 = 시안 u1_1 빨간 빗금 칸만(글 없음 · W89: 칸 글이 다음 지점 이름표에 가려졌음) */}
+    {nogo.map((z, i) => { const q = z.polygon.map(([x, y]) => px(v, x, y));
+      return <g key={z.id || i} data-nogo={z.name}><polygon className="nogo" points={q.map((c) => c.join(',')).join(' ')} /></g>; })}
+    {walk && <polyline className="walk" points={walk} data-walk-trail />}
+    <polyline className="rt" points={pts(on)} />
+    <polyline className="rt done" points={pts(on.filter(([, i]) => i <= step))} />
+    {on.map(([w, i]) => { const [x, y] = px(v, w.x, w.y); return <circle key={i} className={`wp${i < done ? ' on' : ''}`} cx={x} cy={y} r={5 / k} />; })}
+    {/* 다음 지점 이름표 = 시안 u1_1 .lbl(번호 동그라미 + 이름 + 칩 · 점 위 가운데) · 3D 겹(u1site3d)과 같은 꼴. 화면 px 로 그리려 1/k 로 줄인 HTML 겹(W83 · 「1게이지」 붙어 보임) */}
+    {now && (() => { const [x, y] = px(v, now[0].x, now[0].y); return <g transform={`translate(${x} ${y - 9 / k}) scale(${1 / k})`}><foreignObject className="u1-wpl" x={-160} y={-40} width={320} height={40}>
+      <span className="g dk lbl nx" data-wp-now><b>{now[1] + 1}</b>{now[0].name ?? ''}<em className="up">다음</em></span></foreignObject></g>; })()}
+    {me && yaw != null && <path className="cone" d={`M${me[0]} ${me[1]}L${me[0] + 30 / k * Math.cos(yaw - 0.44)} ${me[1] + 30 / k * Math.sin(yaw - 0.44)}L${me[0] + 30 / k * Math.cos(yaw + 0.44)} ${me[1] + 30 / k * Math.sin(yaw + 0.44)}Z`} />}
+    {me && <circle className="halo" cx={me[0]} cy={me[1]} r={23 / k} />}
+    {me && <circle className="me" cx={me[0]} cy={me[1]} r={9 / k} />}
+  </svg>{use3 && <MissionSite3D v={v} wps={m.wps} step={Math.max(0, step)} pose={pose} sight={sight} fail={() => setBad3(true)} />}</>;
+}
+
+/** 맞춤 상자(W80 · 조정 15:32 · 시안 u1_1 처럼 길이 한눈에): 로봇 · 걸은 길 · 지점 · 출입 금지를 모두 담고 둘레에 여백(폭의 15 % 와 2 m 중 큰 쪽 · 왼쪽 고르개 · 오른쪽 단추가 가리는 몫),
+ *  화면 비율(asp)로 넓혀 slice 가 자르지 않게. 점이 없으면 판 전체 */
+export function fitBox(v: Pick<MapVersion, 'width' | 'height' | 'resolution'>, pts: readonly (readonly number[])[], asp: number | null): [number, number, number, number] {
+  if (!pts.length) return [0, 0, v.width, v.height];
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  let [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const pad = Math.max(0.15 * Math.max(x1 - x0, y1 - y0), 2 / (v.resolution || 0.05));
+  x0 -= pad * 1.4; x1 += pad * 1.4; y0 -= pad; y1 += pad;   // 가로는 양옆 단추 줄 몫만큼 더
+  let w = x1 - x0, h = y1 - y0;
+  const a = asp ?? w / h;
+  if (w / h < a) { const nw = h * a; x0 -= (nw - w) / 2; w = nw; } else { const nh = w / a; y0 -= (nh - h) / 2; h = nh; }
+  return [x0, y0, w, h];
+}
+
+/** 내 로봇 첫 화면 바탕 판(W80 · 시안 u1_1): 임무 없음 = 다음 일 판(경로 · 첫 지점 핀) → 없으면 로봇이 선 승인 판(층이 있는 위치의 map_version_id · 로봇 탭 useBoard 와 같은 규칙) → 없으면 null(「지도 없음」).
+ *  on 이 거짓이면 일정을 받지 않는다 */
+export function useHomeMap(robot: string, loc: Location | null | undefined, on: boolean): Mission | null {
+  const next = useNext(robot, on), mv = loc?.floor_id ? loc.map_version_id : null;
+  if (!on) return null;
+  if (next?.mv) return next;
+  return mv ? { n: 0, of: 0, slot: null, name: '', wps: [], mv } : null;
+}
+
+/** 지금 뒤 첫 칸(실행 전) · 그 시나리오. on 이 거짓이면 받지 않는다 */
+export function useNext(robot: string, on = true) {
+  const [key] = useState(() => String(Date.now()));
+  return useSlot(robot, on ? key : '', (mine) => mine.findIndex((x) => !x.run_id && Date.parse(x.start) > Date.now()));
+}
+
+/** 다음 일 카드(시안 u1_15 「밸브 4 곳 · 약 25 분」): 지점들의 할 일 종류가 모두 같으면 그 말(「사진 4 곳」), 섞이거나 모르면 「지점 n 곳」 */
+export function NextCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
+  if (!m?.slot) return null;
+  const mins = Math.round((Date.parse(m.slot.end) - Date.parse(m.slot.start)) / 60000), n = m.wps.length;
+  const ks = new Set(m.wps.map((w) => jobKind(w, m.jobs))), k = ks.size === 1 ? [...ks][0] : null;
+  return <Card head={`다음 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.start)} 시작`} total={n} done={0}
+    line={<>{`${k ? kindLabel(k) : '지점'} ${n} 곳`}<span className="mu">{` · 약 ${mins} 분`}</span></>} dots={dots} />;
+}
+
+/** 지난 일 칸의 끝 말(일정 run_state) */
+const ENDED: Partial<Record<NonNullable<ScheduleSlot['run_state']>, string>> = { DONE: '끝남', FAILED: '실패', SKIPPED: '건너뜀', MISSED: '못 함' };
+/** 지난 일 카드(시안 u1_1 넘기기 점의 왼쪽 칸 · 카드 꼴은 시안에 없어 같은 카드 틀): 오늘 n / m · 이름 · 끝 시각 · 일정의 끝 말 */
+export function PrevCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
+  if (!m?.slot) return null;
+  return <Card head={`오늘 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.end)} 끝`} total={0} done={0} line={(m.slot.run_state && ENDED[m.slot.run_state]) || '지난 일'} dots={dots} />;
+}
+/** 지금 실행 칸 바로 앞 칸(오늘 이 로봇 · 시작 순) */
+const usePrev = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId) - 1);
+
+type Page = 'prev' | 'now' | 'next';
+const PAGE_NAME: Record<Page, string> = { prev: '지난 일', now: '지금 임무', next: '다음 일' };
+/** 왼쪽 아래 카드 자리(시안 u1_1 · u1_15): 지난 일 · 지금 임무 · 다음 일, 넘기기 점은 시안 순서(지난 · 지금 · 다음 · 지금이 가운데). 자료가 있는 칸만 점 */
+export function MissionCards({ robot, m, run, hold }: { robot: string; m: Mission | null; run: RunSnapshot; hold?: string }) {
+  const next = useNext(robot), prev = usePrev(robot, run.run_id), pose = useLive(robot).state?.location ?? null, [page, setPage] = useState<Page>('now');
+  const pages = ([prev?.slot && 'prev', 'now', next?.slot && 'next'] as const).filter((x): x is Page => !!x), at = pages.includes(page) ? page : 'now';
+  const dots = pages.length > 1 ? <span className="row dots" role="group" aria-label="카드 넘기기">{pages.map((p) =>
+    <button key={p} type="button" aria-label={PAGE_NAME[p]} aria-pressed={at === p} className={at === p ? 'on' : undefined} onClick={() => setPage(p)} />)}</span> : undefined;
+  return at === 'next' ? <NextCard m={next} dots={dots} /> : at === 'prev' ? <PrevCard m={prev} dots={dots} /> : <MissionCard m={m} run={run} dots={dots} hold={hold} pose={pose} />;
+}

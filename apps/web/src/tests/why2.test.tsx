@@ -26,7 +26,7 @@ describe('지형', () => {
     expect(box.querySelector('[data-terrain-busy]')).toBeNull();
     await act(async () => { btn('서버 목록 새로고침')!.click(); });
     expect(btn('서버 목록 새로고침')!.disabled).toBe(true);
-    const line = box.querySelector('.mx-pop [data-terrain-busy]');
+    const line = box.querySelector('[aria-label="내 지형"] [data-terrain-busy]');
     expect(line?.textContent).toBe('서버와 주고받는 중… 끝나면 단추가 다시 켜집니다.');
     expect(said(btn('서버 목록 새로고침'))).toBe(line?.textContent);
     await act(async () => { give([]); }); await flush();

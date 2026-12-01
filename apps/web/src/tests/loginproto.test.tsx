@@ -1,0 +1,137 @@
+// 시안 로그인 카드(proto screens/u10_1 · u10_3): 유리 카드 · FOOTHOLD 글자 · 「로그인」 · 「총괄 · 운영자 계정」(W117 시안 s6) · 바탕.
+// 칸 · 오류 띠 · 초점 · 보기 단추 · 비밀번호 바꾸기 안내의 동작은 loginerr · pwlink 시험이 본다(그대로 통과해야 한다).
+import { act } from 'react';
+import { createRoot, type Root as ReactRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ACCOUNT_ASK } from '../loginform';
+import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: ReactRoot | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+
+describe('시안 로그인 카드 (u10_1)', () => {
+  it('카드 안에 시안 글자 · 칸 · 로그인 단추 · 비밀번호 바꾸기 · 계정 요청 한 줄, 바탕 층이 있다', async () => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.', detail: {} } }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    const card = box.querySelector('main[aria-label="로그인"] form.lg-card')!;
+    expect(card).not.toBeNull();
+    expect(box.querySelector('.fh.lg > .lg-bg')).not.toBeNull();
+    // W110: FOOTHOLD 글자 → 공식 primary 로고(원본 SVG · 재색칠 없음) + 「빛 받은 면」 필터
+    const logo = card.querySelector('.lg-logo [data-brand-box][data-brand-lit]')!;
+    expect([...logo.querySelectorAll('img')].map((i) => [i.getAttribute('alt'), i.getAttribute('src'), i.style.height])).toEqual([
+      ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', '44px'], ['FOOTHOLD', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', '44px']]);
+    expect(document.querySelectorAll('#fh-lit-defs filter#fh-lit-d, #fh-lit-defs filter#fh-lit-l')).toHaveLength(2);
+    expect(card.querySelector('h2')!.textContent).toBe('로그인');
+    expect(card.querySelector('.lg-sub')!.textContent).toBe('총괄 · 운영자 계정');
+    const fields = card.querySelector('.lg-fields')!;
+    expect(fields.querySelector('input[name="username"]')).not.toBeNull();
+    expect(fields.querySelector('input[name="password"]')).not.toBeNull();
+    expect(fields.querySelector('button[type="submit"]')!.textContent).toBe('로그인');
+    expect(card.querySelector('[data-pw-link]')!.textContent).toBe('비밀번호 바꾸기');
+    expect(card.querySelector('[data-account-ask]')!.textContent).toBe(ACCOUNT_ASK);
+    // 순서: 제목 → 칸 → 비밀번호 바꾸기 줄 (시안 배치)
+    const order = [card.querySelector('h2')!, fields, card.querySelector('[data-pw-link]')!];
+    for (let i = 1; i < order.length; i++) expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  const open = async (w: number, h: number, phone: boolean) => {
+    vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { code: 'AUTH_REQUIRED', message: '로그인이 필요합니다.', detail: {} } }), { status: 401, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('innerWidth', w); vi.stubGlobal('innerHeight', h);
+    window.matchMedia = ((q: string) => ({ matches: phone && q.includes('max-width'), media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    return box.querySelector<HTMLElement>('.fh.lg')!;
+  };
+  it('PC = 앱 틀과 같은 무대 배율(1600 × 900 → 0.8333): 1920 × 1080 판을 창에 맞추고 스크롤 없음', async () => {
+    const lg = await open(1600, 900, false);
+    expect(lg.closest('[data-fit]')).not.toBeNull();
+    expect([lg.dataset.scale, lg.style.width, lg.style.height]).toEqual(['0.8333', '1920px', '1080px']);
+    expect(lg.style.transform).toContain('scale(0.8333');
+  });
+  it('폰은 무대 배율 없이 시안 u13_1 폰 로그인(PC 카드 · 무대 없음)', async () => {
+    await open(390, 844, true);
+    expect(box.querySelector('main[data-u13="login"]')).not.toBeNull();
+    expect([box.querySelector('.fh.lg'), box.querySelector('[data-fit]'), box.querySelector('form.lg-card')]).toEqual([null, null, null]);
+  });
+});
+
+// 시안 u10_1 · u13_1 의 서로 다른 공장 그림과 위치를 지킨다.
+import loginCss from '../login.css?raw';
+import u13AppCss from '../screens/u13.app.css?raw';
+import u13Css from '../screens/u13.css?raw';
+describe('로그인 바탕 그림 · 자리 (시안 u10_1 · u13_1)', () => {
+  it('PC 무대(W117 · 시안 s6_login_pc_*_bevel): 그림이 화면 전체(어둠 · 밝음 둘 다 50% 50% cover · 마스크 · 오른쪽 칸 자름 없음) · 카드는 시안 크기 · 자리(가운데 75.5 %)', () => {
+    expect(loginCss).not.toContain('map_large_factory_iso.jpg');
+    expect([...loginCss.matchAll(/\.fh\.lg(\.light)?\[data-scale\] \.lg-bg \{[^}]*var\(--lg-image, none\) 50% 50% \/ cover/g)]).toHaveLength(2);
+    expect(loginCss).not.toMatch(/\[data-scale\] \.lg-bg \{[^}]*(right: 45%|mask-image)/);
+    expect(loginCss).toMatch(/\.fh\.lg\[data-scale\] \.fh-login \{[^}]*left: 51\.1%; right: 0;[^}]*justify-content: center;/);
+    expect(loginCss).toContain('.fh.lg[data-scale] .lg-card { width: 480px; zoom: 1.2222; }');   // 1440 에서 폭 440 · 가운데 75.5 %
+  });
+  it('폰 가로 불러오는 중 · 화면 오류 = 폰 로그인과 같은 그림 전체 · 같은 자리(오른쪽 28 · 위아래 가운데 · 폭 330)', () => {
+    expect(loginCss).toMatch(/@media \(orientation: landscape\) \{\n  \.fh\.lg:not\(\[data-scale\]\) \.lg-bg \{\n    background: #0B0E11 var\(--lg-image, none\) 50% 50% \/ cover;/);
+    expect(loginCss).toMatch(/\.fh\.lg:not\(\[data-scale\]\) \.lg-card\[data-wait\] \{\n    position: absolute;\n    right: 28px;\n    top: 50%;\n    transform: translateY\(-50%\);\n    width: 330px;/);
+  });
+  it('폰 세로는 u13_1 시점 그림과 40% 50% 위치를 그대로 쓰고(가로만 W64 생성 그림), 그림을 못 받아도 바탕색을 쓴다', () => {
+    expect(u13Css).toContain('background:#d9d3d0 url(/proto-assets/shared/map_large_factory_k01.jpg) 40% 50%/cover');
+    expect(u13AppCss).toMatch(/@media \(orientation: landscape\) \{\n  \.u13\[data-u13="login"\] \.bg \{\n    background: #0B0E11 var\(--u13-art, none\) 50% 50% \/ cover;/);
+    expect(u13AppCss).not.toMatch(/\.u13 \.bg\s*\{[^}]*background-image\s*:\s*none/);
+  });
+  it('폰 로그인 카드와 비밀번호 창은 좁은 화면에서도 양쪽 여백을 둔다', () => {
+    expect(u13AppCss).toMatch(/\.u13 form\.g\s*\{[^}]*max-width:\s*calc\(100% - 24px\)/);
+  });
+  it('그림이 없어도 PC 어둠 · 밝음에 기존 바탕을 그린다', () => {
+    expect(loginCss).toMatch(/\/ cover,\s*radial-gradient\(900px 600px at 72% 46%, #2a3a36, #121820 70%\)/);
+    expect(loginCss).toMatch(/\.fh\.lg\.light \.lg-bg\s*\{[^}]*\/ cover,\s*#F6F7F6;/);
+  });
+  it('PC 카드: 시안 u10_1 의 빈 줄 자리(18 + 48) 를 지킴 · 오류 · 안내 줄이 있으면 그 자리에 들어감(u10_3)', () => {
+    expect(loginCss).toContain('.fh.lg .lg-fields { display: flex; flex-direction: column; gap: 16px; margin-top: 90px; }');
+    expect(loginCss).toContain('.fh.lg .lg-fields:has(> [data-login-err], > [data-login-note], > [data-pw-changed]) { margin-top: 18px; }');
+  });
+  it('PC 「비밀번호 바꾸기」 줄 높이 = 시안 글 높이(누르는 곳 44 는 음수 바깥 여백으로 지킴) · 카드 아래 끝이 시안과 같게', () => {
+    expect(loginCss).toContain('.fh.lg [data-pw-link] { margin: -12px 0; }');
+  });
+});
+
+describe('밝은 판 틀린 칸 빨간 테 (GATE cc2e06e9)', () => {
+  it('밝은 판 입력 규칙 뒤에 밝은 판 aria-invalid 규칙이 있어 회색으로 덮이지 않는다', () => {
+    const base = loginCss.indexOf('.fh.lg.light .lg-fields .inp {');
+    const bad = loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"] { border-color: #E04A2F;');
+    expect(base).toBeGreaterThan(-1);
+    expect(bad).toBeGreaterThan(base);
+  });
+});
+
+// W110 (팀장 21:32): 로그인 「빛 받은 면」 · FOOTHOLD 글씨 빛. 밝은 판은 시안보다 빛을 줄여(검정 글씨가 회색으로 뜨지 않게) 모든 FOOTHOLD 에 같은 규칙
+import brandCss from '../brand.css?raw';
+import { LIT } from '../BrandLogo';
+describe('FOOTHOLD 글씨 · 로고 빛 받은 면 (W110)', () => {
+  it('밝은 판 빛(k3) 이 시안(.75) 보다 약하고, 어둠은 시안 그대로', () => {
+    expect(LIT.dark.k3).toBe(0.75);
+    expect(LIT.light.k3).toBeLessThan(0.75);
+  });
+  it('공식 로고(lit) 와 PC 머리줄 FOOTHOLD 글씨가 같은 필터 · 테마별로 갈림, 글씨 색은 공식 로고 글씨 색', () => {
+    expect(brandCss).toContain('[data-brand-lit], .proto .bar > .logo { filter: url(#fh-lit-d); }');
+    expect(brandCss).toMatch(/:root\[data-theme="light"\] \[data-brand-lit\]:not\(\[data-tone="dark"\]\), \[data-brand-lit\]\[data-tone="light"\],\s*:root\[data-theme="light"\] \.proto \.bar > \.logo \{ filter: url\(#fh-lit-l\); \}/);
+    expect(brandCss).toContain('.proto .bar > .logo { color: #e9e7e1; }');
+    expect(brandCss).toContain(':root[data-theme="light"] .proto .bar > .logo { color: #161c26; }');
+  });
+  it('폰 가로 로그인 카드: 시안처럼 오른쪽(28) · 위아래 가운데 · 유리 값', () => {
+    expect(u13AppCss).toMatch(/\.u13\[data-u13="login"\] form\.g \{\n    left: auto !important;\n    right: 28px;\n    transform: translateY\(-50%\) !important;/);
+  });
+  it('PC 카드 유리 = 시안 fig2.css .glass 값 (어둠 · 밝음)', () => {
+    expect(loginCss).toContain('background: linear-gradient(160deg, rgba(255,255,255,.14), rgba(255,255,255,.04) 45%, rgba(255,255,255,.08)); border: 1px solid rgba(255,255,255,.28);');
+    expect(loginCss).toContain('.fh.lg.light .lg-card { color: #1F2421; background: linear-gradient(160deg, rgba(255,255,255,.62), rgba(255,255,255,.28) 45%, rgba(255,255,255,.45));');
+  });
+  it('밝은 판 초점 규칙을 더해도 틀린 칸 빨간 테 규칙이 그 뒤', () => {
+    expect(loginCss.indexOf('.fh.lg.light .lg-fields .inp[aria-invalid="true"]')).toBeGreaterThan(loginCss.indexOf('.fh.lg.light .lg-fields .inp:focus'));
+    expect(loginCss.indexOf('.fh.lg .lg-fields .inp[aria-invalid="true"]')).toBeGreaterThan(loginCss.indexOf('.fh.lg .lg-fields .inp:focus'));
+  });
+});

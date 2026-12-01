@@ -1,0 +1,18 @@
+[Unit]
+Description=Foothold synthetic demo gateway
+After=network.target foothold-demo-origin.service
+Requires=foothold-demo-origin.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/foothold-demo/runtime
+EnvironmentFile=%h/.config/foothold-demo/gateway.conf
+ExecStart=/usr/bin/env node demo/serve.mjs gateway
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

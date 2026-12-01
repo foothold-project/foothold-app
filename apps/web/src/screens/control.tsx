@@ -12,7 +12,7 @@ import { Guard } from '../App';
 import { Go2Figure, JOINTS, REPORT_STALE_MS, go2Pose, type Pose } from '../go2model';
 import { FallChip } from '../go2status';
 import { MapFrame, MapImage } from '../mapframe';
-import { Shapes, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Place } from './maps';
+import { Shapes, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Place } from './mapbase';
 import { Chip, attn, pct, type Ctx } from '../screens';
 import '../pcdrive.css';
 import './control.css';
@@ -27,6 +27,29 @@ export const controlPick = {
   sub(f: () => void) { pickSubs.add(f); return () => { pickSubs.delete(f); }; },
 };
 export const useControlPick = () => useSyncExternalStore(controlPick.sub, controlPick.get);
+/** 관제 고르기 누름 규칙(팀장 00:19 · 타일 · 지도 보기 3D 표식 · 지도 보기 오른쪽 줄 같음): 한 번 = 고름, 고른 것을 다시 한 번 = 풂, 두 번(더블클릭) = 로봇 탭에서 열기.
+ *  더블클릭에도 click 이 먼저 두 번 온다. 그래서 고르기는 바로 하고(더블클릭이어도 고른 채로 넘어감), 풀기만 UNPICK_MS 뒤로 미룬다.
+ *  그 사이 두 번째 click(detail ≥ 2) 이나 dblclick 이 오면 미룬 풀기를 거둔다. detail ≥ 2 인 click 은 고르기 · 풀기를 하지 않는다.
+ *  키보드: Enter = 고르기 · 풀기(바로), Shift+Enter = 로봇 탭에서 열기(시안 밖 · 시안에 키 규칙 없음) */
+export const UNPICK_MS = 300;
+let unpick = 0;
+const keepPick = () => { clearTimeout(unpick); unpick = 0; };
+export function pickPress(id: string, sel: boolean, open: () => void) {
+  return {
+    onClick: (e: { detail: number }) => {
+      keepPick();
+      if (e.detail >= 2) return;
+      if (!sel) { controlPick.set(id); return; }
+      unpick = window.setTimeout(() => { unpick = 0; if (controlPick.get() === id) controlPick.set(''); }, UNPICK_MS);
+    },
+    onDoubleClick: () => { keepPick(); open(); },
+    onKeyDown: (e: { key: string; shiftKey: boolean; target: EventTarget; currentTarget: EventTarget; preventDefault(): void }) => {
+      if (e.key !== 'Enter' || e.target !== e.currentTarget) return;
+      e.preventDefault(); keepPick();
+      if (e.shiftKey) open(); else controlPick.set(sel ? '' : id);
+    },
+  };
+}
 /** 서버 주의 코드 중 상태 칩이 이미 말하지 않는 것(끊김·잠금·오류·칩과 같은 글은 뺌). 한 번도 연결된 적 없는 로봇의 OFFLINE 은 칩 «연결 전»이 말한다 */
 const rest = (x: Robot) => attn(x, ['OFFLINE', 'STOP_LATCHED', 'ERROR']).split(' · ').filter((a) => a && a !== robotStatus(x).text);
 /** 주의가 필요한 로봇 = 상태가 빨강·주황이거나, 칩이 말하지 않는 서버 주의 코드가 남음. 연결 전(칩 회색)만이면 경고 아님 */
@@ -60,17 +83,16 @@ export const hottest = (x: Robot) => { const t = temps(x)?.filter((c): c is numb
 const missionOf = (m?: string) => { const g = m ? /^(.*) (\d+)\/(\d+)$/.exec(m) : null; return g ? { name: g[1], done: +g[2], total: +g[3] } : m ? { name: m, done: 0, total: 0 } : null; };
 
 /** 3D 로 그릴 동작(로봇 보고 자세가 없을 때만 씀) */
-type Act = 'report' | 'walk' | 'lie' | 'hold' | 'stand' | 'lost' | 'unknown';
+type Act = 'report' | 'walk' | 'lie' | 'stand' | 'lost' | 'unknown';
 export function actOf(x: Robot, reported: boolean): Act {
   if (reported) return 'report';
   if (isLost(x)) return 'lost';   // 끊김: 지금 자세를 단정하지 않는다(흐리게 · 기본 자세 고정)
   if (x.unknown || !x.online) return 'unknown';
-  // 잠금·오류는 서버 잠금 표시일 뿐 기체 자세가 아니다(서 있거나 정지 출력 미확인일 수 있음): 보고 자세 없이 엎드림을 그리지 않는다(#533 r2 4)
-  if (x.status === 'STOP_LATCHED' || x.status === 'ERROR') return 'hold';
+  if (x.status === 'STOP_LATCHED' || x.status === 'ERROR') return 'lie';
   if (x.status === 'RUNNING' || x.status === 'TELEOP') return 'walk';
   return 'stand';
 }
-const ACT_TEXT: Record<Act, string> = { report: '로봇 보고 자세', walk: '상태 그림 · 걷는 중', lie: '상태 그림 · 엎드림', hold: '자세 모름', stand: '상태 그림 · 서 있음', lost: '마지막 자세 모름', unknown: '상태 모름' };
+const ACT_TEXT: Record<Act, string> = { report: '로봇 보고 자세', walk: '상태 그림 · 걷는 중', lie: '상태 그림 · 엎드림', stand: '상태 그림 · 서 있음', lost: '마지막 자세 모름', unknown: '상태 모름' };
 /** 상태 그림 자세(보고 자세가 아님 · 관절 값 글자·온도 점을 띄우지 않는다). 걷기 = 대각 다리 한 쌍씩(트롯) */
 const LIE = JOINTS.map((n) => (n.includes('hip') ? 0 : n.includes('thigh') ? 1.25 : -2.6));
 function walkPose(ph: number): Pose {
@@ -100,15 +122,16 @@ function Figure({ x, front }: { x: Robot; front: boolean }) {
   const shown = pose ?? (act === 'walk' ? walkPose(ph) : act === 'lie' ? { q: LIE, wxyz: [1, 0, 0, 0] } : null);
   const t = front ? temps(x) : null;
   // 상태 그림은 보고 값이 아니라 그림 안 설명을 덮어 쓴다(aria-hidden + 글 한 줄)
-  return <div className="ct-fig" data-act={act} data-dim={act === 'unknown' || act === 'lost' || act === 'hold' || undefined} data-dots={t ? '' : undefined}>
+  return <div className="ct-fig" data-act={act} data-dim={act === 'unknown' || act === 'lost' || undefined} data-dots={t ? '' : undefined}>
     <div aria-hidden={!pose && !t ? true : undefined}><Go2Figure pose={shown} showJoints={front && !!pose} temps={t} /></div>
-    <span className="ct-badge ct-act" data-act-text>{act === 'hold' ? `자세 모름 · ${x.status === 'ERROR' ? '오류' : '정지 잠금'}` : ACT_TEXT[act]}</span>
+    <span className="ct-badge ct-act" data-act-text>{ACT_TEXT[act]}</span>
   </div>;
 }
 
 function Tile({ x, sel, front, sim, pick, open, flip }: { x: Robot; sel: boolean; front: boolean; sim: boolean; pick: () => void; open: () => void; flip: () => void }) {
   const st = robotStatus(x), warn = needs(x), m = missionOf(x.mission), hot = hottest(x), loc = where(x), [ref, on] = useShown<HTMLDivElement>();
   const tone = warn ? (st.tone === 'bad' ? 'bad' : 'warn') : undefined, note = flagNote(x);
+  const lv = rt.get(x.id), ms = x.online ? lv.state?.latency_ms : null, holder = lv.holder ?? x.holder ?? null;
   const place = loc && loc.x != null && loc.y != null ? lastly(x, `위치 ${loc.x.toFixed(1)}, ${loc.y.toFixed(1)} m`, loc.updated_at || x.seenAt) : null;
   // Enter = 로봇 탭(두 번 누름과 같음). Space 는 전역 STOP 이라 여기서 받지 않는다. 안쪽 단추의 Enter 는 그 단추 몫
   return <article className="ct-tile" aria-label={`${x.name} 타일`} data-robot={x.id} data-tone={tone} data-sel={sel || undefined} data-sim={sim || undefined}
@@ -120,10 +143,12 @@ function Tile({ x, sel, front, sim, pick, open, flip }: { x: Robot; sel: boolean
       {sim ? <span className="ct-badge ct-face">시뮬 · 정면 상태만</span>
         : <button type="button" className="ct-badge ct-face ct-flip" aria-pressed={front} data-flip onClick={(e) => { e.stopPropagation(); flip(); }} onDoubleClick={(e) => e.stopPropagation()}>
           {front ? '동작 보기' : '정면 상태'}</button>}
+      {isLost(x) && <div className="ct-relink" data-relink><Icon d={<><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" /></>} />
+        <b>다시 연결 중</b>{/^\d\d:\d\d/.test(x.seenAt) && <small>마지막 수신 {x.seenAt.slice(0, 5)}</small>}</div>}   {/* 시안 「다시 연결 중 · 마지막 화면」: 영상 시각이 없어 마지막 상태 수신 시각 */}
       {front && hot != null && <span className="ct-badge ct-temp" data-temp-badge>최고 관절 온도 {Math.round(hot)}°C</span>}   {/* 관절 온도는 값이 있을 때만 */}
     </div>
     <div className="ct-head">
-      <button type="button" className="ct-name" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); pick(); }}><b>{x.name}</b></button>
+      <button type="button" className="ct-name" aria-pressed={sel} onClick={(e) => { e.stopPropagation(); pick(); }}><b translate="no">{x.name}</b></button>
       {sim && <span className="ct-tag" data-sim-tag>시뮬</span>}
       <FallChip x={x} />
       <span className="fh-grow" /><Chip {...st} />
@@ -141,7 +166,9 @@ function Tile({ x, sel, front, sim, pick, open, flip }: { x: Robot; sel: boolean
       {/* 연결은 위 상태 칩이 말한다(같은 낱말 한 번). 값이 없는 칸은 칸째 접는다(«미확인» 반복이 진짜 끊김을 묻지 않게). 끊긴 로봇 값은 «마지막 값 · HH:MM», 시각을 모르면 접음 */}
       <Fact k="배터리" v={lastly(x, x.battery != null ? pct(x.battery) : null, x.seenAt)} />
       <Fact k="관절 최고" v={hot != null ? `${Math.round(hot)}°C` : null} />
-      <Fact k="담당" v={ownerName(x)} />
+      {/* 시안 u5_1 칸 넷: 연결 = 실시간 latency_ms 그대로(끊김 · 값 없음이면 접음), 넷째 = 조종권자가 있으면 조종, 없으면 담당 */}
+      <Fact k="연결" v={ms != null && Number.isFinite(ms) && ms >= 0 ? `${Math.round(ms)} ms` : null} />
+      {holder ? <Fact k="조종" v={holder.type === 'RUN' ? '시나리오' : holder.name || '이름 모름'} /> : <Fact k="담당" v={ownerName(x)} />}
     </div>
   </article>;
 }
@@ -170,7 +197,7 @@ function Marked({ id, title, robots, sel, cancel, big }: { id: string; title: st
   const on = robots.flatMap((x) => { const l = where(x); return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, l: l as Location & { x: number; y: number } }] : []; });
   const r = Math.max(v.width, v.height) / (big ? 90 : 60);
   return <div className="ct-mapbox">
-    <MapFrame {...fit} photo={v} role="img" aria-label={`${title} 지도 · 로봇 ${on.length}대 표시`} data-map data-small-map style={{ display: 'block', width: '100%', height: big ? '68vh' : 240, borderRadius: 8 }}>
+    <MapFrame {...fit} photo={v} role="img" aria-label={`${title} 지도 · 로봇 ${on.length}대 표시`} data-map data-small-map style={{ display: 'block', width: '100%', height: big ? '68vh' : 250, borderRadius: big ? 8 : 14 }}>
       {/* 벽 = 중간 회색 토큰(두 테마 모두 덩어리가 무겁지 않게 · 지도 탭 지우개·벽 색과 같은 결) */}
       <MapImage id={v.id} width={v.width} height={v.height} tint="var(--muted)" />
       <Shapes v={v} f={v.features} />
@@ -179,7 +206,7 @@ function Marked({ id, title, robots, sel, cancel, big }: { id: string; title: st
         return <g key={x.id} data-robot-dot={x.id} data-sel={me || undefined}>
           {me && <circle cx={px} cy={py} r={r * 2.2} style={{ fill: 'none', stroke: 'var(--text)' }} strokeWidth={r * 0.35} />}
           <circle cx={px} cy={py} r={r} style={{ fill: c, stroke: 'var(--bg)' }} strokeWidth={r * 0.3} />
-          {(me || big) && <text x={px} y={py - r * 2.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}>{x.name}</text>}
+          {(me || big) && <text x={px} y={py - r * 2.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }} {...({ translate: 'no' } as object)}>{x.name}</text>}
         </g>;
       })}
     </MapFrame>
@@ -202,10 +229,7 @@ export function Control(c: Ctx) {
   // R3: 거르기가 바뀌면 고름을 비운다 · 보이는 타일 밖 고름(지움 · 담당 바뀜)도 비운다. STOP 대상은 지금 보이는 타일 안에서만
   const see = (s: 'all' | 'mine') => { if (s !== scope) setSel(''); setScope(s); };
   useEffect(() => { if (sel && !list.some((x) => x.id === sel)) setSel(''); });
-  // 로봇 탭이 그 로봇을 고른 채 열린다(U5-07). 로봇 탭은 실기만 보이므로 시뮬은 시뮬 탭으로: 시뮬을 열었는데 화면은 첫 실기 · STOP 대상이 어긋나지 않게(#533 H1)
-  const isSim = (id: string) => !!list.find((x) => x.id === id)?.sim;
-  const open = (id: string) => { c.pick(id); if (isSim(id)) c.go('sim', id); else c.go('fleet'); };   // 시뮬은 #/sim/<id>: 머리줄 STOP 대상 = 그 시뮬(#533 r2 1)
-  const tabName = (id: string) => (isSim(id) ? '시뮬 탭에서 보기' : '로봇 탭에서 보기');
+  const open = (id: string) => { c.pick(id); c.go('fleet'); };   // 로봇 탭이 그 로봇을 고른 채 열린다(U5-07)
   const front = (x: Robot) => !!x.sim || allFront !== flipped.has(x.id);
   const flip = (id: string) => setFlipped((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const picked = list.find((x) => x.id === sel);
@@ -213,7 +237,7 @@ export function Control(c: Ctx) {
   const sums: [string, number, ReactNode, Tone?][] = [
     ['임무 중', count((x) => x.online && !!x.mission && x.status !== 'PAUSED'), <path d="M5 21V4h11l-2 4 2 4H5" />],
     ['연결', count((x) => x.online), <><path d="M2 9a15 15 0 0 1 20 0M5 12.5a10 10 0 0 1 14 0M8.5 16a5 5 0 0 1 7 0" /><circle cx="12" cy="19" r="1" /></>],
-    ['끊김', count(lost), <path d="M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0M3 3l18 18" />],
+    ['연결 중', count(lost), <path d="M2 9a15 15 0 0 1 20 0M8.5 16a5 5 0 0 1 7 0M3 3l18 18" />],   // 시안 「연결 중」 = 끊겨 다시 잇는 중(rt 재시도)
     ['시뮬', count((x) => !!x.sim), <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />],
     ['경고', alerts.length, <path d="M12 4l9 16H3zM12 10v4M12 17v.5" />, alerts.length ? 'bad' : undefined],
   ];
@@ -247,16 +271,16 @@ export function Control(c: Ctx) {
         {view === 'tiles' ? <section className="lv-card ct-small" aria-label="작은 지도">
           <div className="fh-row"><h2 className="fh-grow">작은 지도</h2><span className="lbl">점 = 로봇 · 고리 = 고른 로봇</span></div>
           <Guard>{floors(<SmallMap robots={tiles} sel={sel} places={places} cancel={c.cancel} />)}</Guard>
-          {picked ? <div className="fh-row" data-picked><b className="fh-grow">{picked.name}</b><button type="button" className="btn" onClick={() => open(picked.id)}>{tabName(picked.id)}</button></div>
+          {picked ? <div className="fh-row" data-picked><b className="fh-grow">{picked.name}</b><button type="button" className="btn" onClick={() => open(picked.id)}>로봇 탭에서 보기</button></div>
             : <p className="lv-note">타일을 한 번 누르면 지도에서 강조, 두 번 누르면 로봇 탭이 열립니다.</p>}
         </section>
           : <section className="lv-card ct-list" aria-label="로봇 목록(지도 보기)"><ul className="fh-list">{tiles.map((x) => <li key={x.id}>
             <button type="button" aria-pressed={x.id === sel} onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
-              <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="fh-grow lbl">{x.mission ?? '임무 없음'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
+              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{x.mission ?? '임무 없음'}</span><span className="mono">{pct(x.battery)}</span></button></li>)}</ul></section>}
         {top && <section className="lv-card ct-alarm" aria-label="경보" data-tone={robotStatus(top).tone === 'bad' ? 'bad' : 'warn'}>
           <h2><Icon d={<path d="M12 4l9 16H3zM12 10v4M12 17v.5" />} />{robotStatus(top).tone === 'bad' ? '경고' : '주의'} · {top.name} {why(top)}</h2>
           <p className="lv-note">담당 {ownerName(top)}{alerts.length > 1 ? ` · 다른 경고 ${alerts.length - 1}건` : ''}</p>
-          <div className="fh-row"><button type="button" className="btn" onClick={() => open(top.id)}>{tabName(top.id)}</button></div>
+          <div className="fh-row"><button type="button" className="btn" onClick={() => open(top.id)}>로봇 탭에서 보기</button></div>
         </section>}
         <section className="lv-card ct-recent" aria-label="최근 경고">
           <div className="fh-row"><h2 className="fh-grow">최근 경고</h2><a className="lbl" href="#/history">기록 탭에서 모두 보기</a></div>
@@ -264,7 +288,7 @@ export function Control(c: Ctx) {
           {!alerts.length ? <p className="lv-note">주의가 필요한 로봇이 없습니다.</p>
             : alerts.length === 1 ? <p className="lv-note">다른 경고가 없습니다.</p>
             : <ul className="fh-list">{alerts.slice(1).map((x) => <li key={x.id} data-alert={x.id}><button type="button" onClick={() => setSel(x.id)} onDoubleClick={() => open(x.id)}>
-              <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="fh-grow lbl">{why(x)}</span>{x.seenAt && <span className="lbl mono" data-alert-at>받은 시각 {x.seenAt}</span>}</button></li>)}</ul>}
+              <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="fh-grow lbl">{why(x)}</span>{x.seenAt && <span className="lbl mono" data-alert-at>받은 시각 {x.seenAt}</span>}</button></li>)}</ul>}
         </section>
       </aside>
     </div>

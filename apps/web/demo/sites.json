@@ -1,0 +1,59 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "데모 연구동",
+      "purpose": "SIM",
+      "demo": true,
+      "region": "TEST",
+      "buildings": [
+        {
+          "id": "00000000-0000-4000-8000-000000000002",
+          "site_id": "00000000-0000-4000-8000-000000000001",
+          "name": "연구 구역",
+          "demo": true,
+          "floors": [
+            {
+              "id": "00000000-0000-4000-8000-000000000003",
+              "building_id": "00000000-0000-4000-8000-000000000002",
+              "name": "1층",
+              "level": 1,
+              "approved_version_id": null,
+              "pending_count": 0,
+              "terrain_id": "element-course",
+              "provenance": "SIMULATION"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "데모 교육관",
+      "purpose": "SIM",
+      "demo": true,
+      "region": "TEST",
+      "buildings": [
+        {
+          "id": "00000000-0000-4000-8000-000000000005",
+          "site_id": "00000000-0000-4000-8000-000000000004",
+          "name": "교육 구역",
+          "demo": true,
+          "floors": [
+            {
+              "id": "00000000-0000-4000-8000-000000000006",
+              "building_id": "00000000-0000-4000-8000-000000000005",
+              "name": "1층",
+              "level": 1,
+              "approved_version_id": null,
+              "pending_count": 0,
+              "terrain_id": "ame2-train-terrain",
+              "provenance": "SIMULATION"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "next_cursor": null
+}

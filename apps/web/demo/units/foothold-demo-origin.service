@@ -1,0 +1,17 @@
+[Unit]
+Description=Foothold synthetic demo origin
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/foothold-demo/runtime
+EnvironmentFile=%h/.config/foothold-demo/origin.conf
+ExecStart=/usr/bin/env node demo/serve.mjs origin
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

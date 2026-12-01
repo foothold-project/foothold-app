@@ -1,0 +1,345 @@
+/* 시안 u7 (지도 탭) 화면 <style> 값 그대로 · 선택자 앞에 .u7 한 겹(:root 는 .u7 자체). u7_1 ~ u7_9 가 같은 style 을 쓴다 */
+.u7{--warn:#f2b705;--red:#ff4d4f;--u7-same:#9aa19d}
+.u7 .side{left:24px;top:88px;width:300px;bottom:24px;padding:20px 14px;overflow:hidden}
+.u7 .head{position:absolute;left:348px;top:88px;right:24px;height:56px;display:flex;align-items:center;gap:12px}
+.u7 .st{height:44px;padding:0 14px;border-radius:13px;display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:700;white-space:nowrap}
+.u7 .st small{font-size:11.5px;font-weight:600;color:var(--mu2)}
+.u7 .view{position:absolute;left:348px;top:160px;right:24px;bottom:24px;border-radius:22px;overflow:hidden;
+ background:radial-gradient(900px 600px at 50% 40%,#18202a,#000000 75%);border:1px solid var(--line);box-shadow:inset 0 1px 0 rgba(255,255,255,.07),0 20px 50px rgba(0,0,0,.35)}
+.u7 .view.nr{right:168px}
+.u7 .view svg.plan,.u7 .pane svg.plan{position:absolute;inset:0;width:100%;height:100%}
+.u7 .h3{font-size:12.5px;font-weight:700;color:var(--mu2);margin:18px 6px 8px;letter-spacing:-.01em}
+.u7 .site{display:flex;align-items:center;gap:12px;padding:11px 12px;border-radius:14px;font-size:14.5px;font-weight:700}
+.u7 .site small{display:block;font-size:12px;font-weight:600;color:var(--mu2);margin-top:3px}
+.u7 .site.on{background:rgba(0,195,137,.10);border:1px solid rgba(0,195,137,.45)}
+.u7 .site .av{width:38px;height:38px;border-radius:11px;background:#2a3340;display:flex;align-items:center;justify-content:center;flex:none}
+.u7 .site.on .av{background:var(--pr);color:#fff}
+.u7 .tag{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:700;background:rgba(255,255,255,.08);color:#c9ced6;white-space:nowrap}
+.u7 .tag.m{background:rgba(0,195,137,.16);color:var(--pr3)}
+.u7 .tag.d{background:transparent;border:1px dashed rgba(0,195,137,.6);color:var(--pr3)}
+.u7 .tag.w{background:rgba(242,183,5,.16);color:var(--warn)}
+.u7 .tag.r{background:rgba(255,77,79,.16);color:#ff4d4f}
+.u7 .frow{display:flex;align-items:center;gap:16px;padding:12px 14px;border-radius:16px;border:1px solid transparent}
+.u7 .frow.on{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.u7 .frow .th{width:150px;height:92px;border-radius:12px;overflow:hidden;flex:none;background:#000000;border:1px solid var(--line)}
+.u7 .frow .th svg{width:100%;height:100%}
+.u7 .frow b{font-size:16px}
+.u7 .frow .meta{font-size:12.5px;color:var(--mu2);font-weight:600;margin-top:5px;display:flex;flex-wrap:wrap;gap:4px 12px}
+.u7 .kv{display:grid;grid-template-columns:96px 1fr;row-gap:11px;font-size:13.5px;padding:0 6px}
+.u7 .kv span{color:var(--mu2);font-weight:600}
+.u7 .kv b{font-weight:700;min-width:0;overflow-wrap:anywhere}
+.u7 .lay{display:flex;align-items:center;gap:10px;height:40px;padding:0 8px;font-size:13.5px;font-weight:600;border-radius:10px}
+.u7 .sw{margin-left:auto;width:34px;height:20px;border-radius:10px;background:rgba(255,255,255,.12);position:relative;flex:none}
+.u7 .sw::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:#9aa19d}
+.u7 .sw.on{background:var(--pr)}
+.u7 .sw.on::after{left:17px;background:#fff}
+.u7 .sw2{width:12px;height:12px;border-radius:3px;flex:none}
+.u7 .tool{width:64px;height:64px;border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:11.5px;font-weight:700;position:relative}
+.u7 .tool.on{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
+.u7 .tl{position:absolute;z-index:3}
+.u7 .big{font-size:30px;font-weight:800;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.u7 .big small{font-size:14px;font-weight:700;color:var(--mu2);margin-left:4px}
+.u7 .rcol{z-index:7;position:absolute;right:24px;top:160px;bottom:24px;width:120px;display:flex;flex-direction:column;gap:10px}
+.u7 .rcol .g{position:relative;border-radius:16px}
+.u7 .rcol .btn{height:72px;font-size:12.5px}
+.u7 .rcol .btn .ic{width:20px;height:20px}
+.u7 .step{display:flex;gap:12px;align-items:flex-start;padding:10px 6px;font-size:14px;font-weight:700}
+.u7 .step i{width:26px;height:26px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;border:1.5px solid rgba(255,255,255,.2);font-style:normal}
+.u7 .step.done i{background:var(--pr);border-color:var(--pr);color:#fff}
+.u7 .step.now i{border-color:var(--pr3);box-shadow:0 0 0 4px rgba(0,195,137,.18)}
+.u7 .step small{display:block;font-size:12px;color:var(--mu2);font-weight:600;margin-top:3px}
+.u7 .lbl{font-size:12px;font-weight:700;fill:#c9ced6}
+/* 앱 자리: 로봇 탭(u4)과 같이 머리줄 아래 1920 × 1080 무대를 덮는다 */
+.proto.u7{position:fixed;left:0;top:0;z-index:5;clip-path:inset(64px 0 0 0)}
+.u7 .frow[role=button],.u7 [role=button]{cursor:pointer}
+.u7 .frow[aria-pressed=true]{background:rgba(255,255,255,.05);border-color:rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+.u7 .u7-pic{position:absolute;inset:0;width:100%;height:100%}
+.u7 .u7-pic svg[data-diff]{width:100%;height:100%;display:block}
+
+/* u7_5 이번 편집 요약(시안 값 · 앱이 더한 이름표) */
+.u7 .esum{font-size:13px;line-height:1.9;padding:0 6px;color:#c9ced6}
+.u7 .sw2.e-new{border:1.5px dashed #00c389}
+.u7 .sw2.e-nogo{border:1.5px dashed #ff4d4f}
+.u7 .sw2.e-line{background:#9aa19d}
+/* 밝은 판(.proto.light) u7_1 · u7_2 칸 · 정본 DESIGN.md 「밝음 1」 값만 */
+.proto.light .u7 .site .av{background:#DCE0DE;color:#1F2421}
+.proto.light .u7 .site .av[style*="dashed"]{border-color:#DCE0DE!important}
+.proto.light .u7 .site.on{background:rgba(24,160,126,.10);border-color:#18A07E}
+.proto.light .u7 .site.on .av{background:#18A07E;color:#FFFFFF}
+.proto.light .u7 .tag{background:#F6F7F6;color:#5E6662}
+.proto.light .u7 .tag.m{background:rgba(24,160,126,.12);color:#0E7F63}
+.proto.light .u7 .tag.d{background:transparent;border-color:#18A07E;color:#0E7F63}
+.proto.light .u7 .frow.on{background:#FFFFFF;border-color:#DCE0DE;box-shadow:none}
+.proto.light .u7 .frow .th{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light .u7 [data-manage-up] [data-make-file]{border-color:#DCE0DE!important;background:#F6F7F6!important}
+/* u7_3 · u7_4 층 화면: 시안 칸에 앱 단추(button)를 그대로 쓰도록 기본 꾸밈만 지움(:where = 시안 class 가 이긴다) */
+:where(.u7) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer}
+.u7 .seg2 button{height:36px;padding:0 18px;border-radius:10px;display:flex;align-items:center;font-size:14px;font-weight:700;color:var(--mu2);cursor:pointer}   /* 시안 .seg2 span 값 그대로(앱은 button) */
+.u7 .seg2 button.on{background:#ffffff;color:#000000}
+.proto.light .u7 .seg2 button.on{background:#1F2421;color:#FFFFFF}
+.u7 .u7-hide{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.u7 .lay{position:relative;cursor:pointer}
+.u7 .u7-link{font-size:12.5px;font-weight:700;color:var(--pr3);margin:10px 6px 0;text-decoration:underline;text-underline-offset:3px}
+.u7 .u7-note{position:absolute;left:348px;right:24px;top:146px;height:auto;padding:4px 14px;font-size:12.5px;font-weight:600;z-index:4;margin:0;display:flex;gap:12px;align-items:center}
+.u7 .u7-note .u7-link{margin:0}
+.u7 .u7-more>button{width:46px;height:46px;border-radius:13px;border:1px solid var(--line);background:var(--btns,rgba(255,255,255,.06))}
+.u7 .view>.mx-body,.u7 .view>fieldset>.mx-body{position:absolute;inset:0;display:flex}   /* 편집 화면은 저장 잠금 fieldset(display:contents) 안이라 둘 다 · GATE 3c680602 지도 칸 아래 빈 자리 */
+.u7 .view>.mx-body>.mx-map{flex:1;min-width:0;position:relative}
+.u7 .u4-splat{position:absolute;inset:0;width:100%;height:100%;display:block;background:var(--paper);touch-action:none;cursor:grab}
+.u7 .u4-splat[data-u4-splat="loading"]{visibility:hidden}
+.u7 .u4-splat:active{cursor:grabbing}
+.u7 .u4-splat-toggle,.u7 .u4-splat-status{position:absolute;top:20px;z-index:2;display:flex;align-items:center;min-height:38px;padding:0 12px;border-radius:10px;font:inherit}
+.u7 .u4-splat-toggle{right:20px;cursor:pointer}
+.u7 .u4-splat-toggle[aria-pressed="true"]{outline:2px solid var(--pr)}
+.u7 .u4-splat-status{right:96px}
+.u7:has([data-u4-splat="ready"]) :is([data-map-ctl],[data-view-label],[data-map-layers]){display:none!important}
+/* 시안 밖 · 새로 그림: 지도 요소 창(기능 있음) = 시안 .pane 결 · 지도 오른쪽 */
+.u7 .view .mx-pane{background:var(--panel,#121820);border-left:1px solid var(--line);border-radius:0;box-shadow:none;padding:14px 12px}
+.proto.light .u7 .view{background:#F6F7F6;border-color:#DCE0DE;box-shadow:none}
+.proto.light .u7 .u7-more>button{background:#FFFFFF;border-color:#DCE0DE}
+/* u7_9 비교 그림 「같음」(바뀌지 않은 벽 · 범례) · 밝은 판 = 밝음 1 보조 글자색 */
+.proto.light .u7{--u7-same:#5E6662}
+/* u7_1 미리 보기 아래 글 받침(시안 어둠 값 그대로) · 밝은 판 = 칸 흰색으로 옅어짐 · 밝음 1 글자 */
+.u7 .pv-fade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(12,15,20,0) 40%,rgba(12,15,20,.6) 68%,rgba(12,15,20,.94))}
+.u7 .pv-ttl{color:#fff}
+.u7 .pv-meta{color:#c9ced6}
+.u7 .pv-hist{background:rgba(12,15,20,.5);color:#fff}
+.proto.light .u7 .pv-fade{background:linear-gradient(180deg,rgba(255,255,255,0) 40%,rgba(255,255,255,.6) 68%,rgba(255,255,255,.94))}
+.proto.light .u7 .pv-ttl{color:#1F2421}
+.proto.light .u7 .pv-meta{color:#5E6662}
+.proto.light .u7 .pv-hist{background:#FFFFFF;color:#1F2421;border-color:#DCE0DE}
+/* u7_1 층 겹친 그림 밝은 판: 흰 선 · 흰 면(어둠 값)이 흰 칸에서 사라지던 것 → 밝음 1 면 · 선 · 글자(CSS 가 svg 칠 속성보다 앞섬) */
+.proto.light .u7 .sk .sk-l{fill:#F6F7F6;stroke:#5E6662;stroke-opacity:.45}
+.proto.light .u7 .sk .sk-r{fill:#DCE0DE;stroke:#5E6662;stroke-opacity:.45}
+.proto.light .u7 .sk .sk-t{fill:#FFFFFF;stroke:#5E6662;stroke-opacity:.6}
+.proto.light .u7 .sk .sk-ln{stroke:#5E6662;stroke-opacity:.6}
+.proto.light .u7 .sk .sk-tx{fill:#5E6662}
+.proto.light .u7 .sk.on .sk-l,.proto.light .u7 .sk.on .sk-r,.proto.light .u7 .sk.on .sk-ln{stroke:#18A07E;stroke-opacity:1}
+.proto.light .u7 .sk.on .sk-t{fill:#18A07E;fill-opacity:.28;stroke:#18A07E;stroke-opacity:1}
+.proto.light .u7 .sk.on .sk-tx{fill:#0E7F63}
+.u7 .frow .th .mx-thumb{height:100%;border:0;border-radius:0}
+/* u7_1 판 없는 층 썸네일: .empty 를 빌려 ART 밝은 판 색 규칙(u11.css)을 받되 자리 · 크기는 칸 그대로 */
+.u7 .frow .th.empty{position:static;display:flex;align-items:center;justify-content:center;text-align:initial}
+.u7 .frow .th.empty .art{width:100%;height:100%}
+/* D14(팀장 11/29): 지도 열기 왼쪽 칸 = 본문만 굴림 · 아래 한 줄과 버전 기록 단추는 칸 아래(겹침 · 잘림 없음) */
+.u7 [data-map-side]{display:flex;flex-direction:column}
+.u7 [data-side-body]{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:0 2px 8px}
+.u7 [data-side-foot]{flex:none;padding:12px 6px 0;border-top:1px solid var(--line)}
+/* 층 단추 = 위층부터 아래로 계단식(지붕 → 2층 → 1층) */
+.u7 .u7-stairs{display:flex;flex-direction:column;gap:6px;margin:0 2px 4px}
+.u7 .u7-stairs button{height:38px;padding:0 14px;border-radius:10px;display:flex;align-items:center;font:inherit;font-size:14px;font-weight:700;color:var(--mu2);background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.u7 .u7-stairs button.on{background:#ffffff;color:#000000;border-color:transparent}
+.proto.light .u7 .u7-stairs button{background:#F6F7F6}
+.proto.light .u7 .u7-stairs button.on{background:#1F2421;color:#FFFFFF}
+/* 버전 기록: 이유 · 바뀐 것 글은 두 줄 뒤 말줄임(전체는 title) · 목록은 칸 안에서 굴림(아래 되돌리기 단추 자리 비움) */
+.u7 .u7-clamp{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.u7[data-u7="u7_9_history"] .side{display:flex;flex-direction:column}
+.u7[data-u7="u7_9_history"] [data-u7-scroll]{flex:1;min-height:0;overflow-y:auto;padding-bottom:76px}
+/* u7_2 관리 층 줄 작은 그림(54×34): 판 그림은 칸 높이 그대로(기본 .mx-thumb 200 px 이라 가운데만 보여 빈 칸 같던 것) · 지도 없는 층은 그림표 */
+.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}
+.u7 [data-manage-floor] .th .th-none{display:flex;width:100%;height:100%;align-items:center;justify-content:center;color:var(--mu2)}
+.proto.light .u7 [data-manage-floor] .th{background:#F6F7F6!important;border-color:#DCE0DE!important}
+/* u7_3 오른쪽 「구역·벽이 없습니다」 점선 상자: 시안 틀(.proto *{padding:0})이 .mx-empty 여백을 지워 글 · 단추가 점선에 붙던 것 */
+.u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}
+
+.u7 :is(.u7-rail-scroll, [data-manage-edit], [data-side-body], [data-u7-scroll], .u7-register) {
+  scrollbar-width:thin;
+  scrollbar-color:color-mix(in srgb,var(--accent) 50%,var(--line2)) transparent;
+}
+.u7[data-u7="u7_1_pick"] .side,.u7[data-u7="u7_2_manage"] .side{display:flex;flex-direction:column}
+.u7-rail-scroll{flex:1;min-height:0;overflow:auto}
+.u7 .side .u7-rail-foot{flex:none;padding:12px 6px 0;font-size:12.5px;line-height:1.55;border-top:1px solid var(--line)}
+.u7 .side .site{width:100%;text-align:left;border:1px solid transparent}
+.u7 .side .site.on{border-color:var(--accent)}
+.u7-site-copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.u7 button:focus-visible,.u7 select:focus-visible,.u7 canvas:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+.u7 .u7-manage-floor{display:grid;grid-template-columns:54px minmax(0,1fr) 104px 52px;align-items:center;gap:10px;min-height:46px;padding:0 12px 0 44px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:600}
+.u7-manage-date{text-align:right;font-size:12.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.u7 .u7-floor-name{min-width:0;gap:10px}
+.u7-floor-name>span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.u7 .u7-register{left:348px;top:160px;width:620px;bottom:24px;padding:24px;display:flex;flex-direction:column;gap:16px;overflow:auto}
+.u7-register h2,.u7-cloud h2,.u7-manage-import h2{margin:0;font-size:21px}
+.u7-register header p,.u7-cloud header p{margin-top:7px;line-height:1.55}
+.u7-register .seg2{align-self:flex-start}
+.u7 .u7-register-field{display:flex;flex-direction:column;gap:8px;font-weight:700;font-size:14px;color:var(--mu2)}
+.u7 .u7-register-field .inp{height:46px;padding:0 12px;width:100%;font-size:15px}
+.u7 .u7-floor-fields{display:grid;grid-template-columns:minmax(0,1fr) 142px;gap:12px}
+.u7 .u7-register-building{padding:12px 14px;background:var(--btns);border:1px solid var(--line);border-radius:12px;font-weight:700}
+.u7 .u7-register footer{gap:10px;margin-top:auto;padding-top:8px}
+.u7 .u7-register footer button,.u7 .u7-empty-actions button{min-height:46px;padding:0 18px}
+.u7 .u7-register footer .btnp{flex:1}
+.u7-register-error{color:var(--bad);font-size:13px;overflow-wrap:anywhere}
+.u7 .u7-empty-actions{display:flex;justify-content:center;flex-wrap:wrap;gap:10px;margin-top:10px}
+.u7 .u7-register-preview{left:992px;right:24px;top:160px;bottom:24px}
+.u7 .u7-cloud{display:flex;flex-direction:column;gap:16px;padding:24px;overflow:hidden}
+.u7 .u7-cloud header,.u7 .u7-cloud footer{justify-content:space-between;gap:12px;font-size:13px}
+.u7 .u7-cloud header>div:first-child{min-width:0}
+.u7 .u7-cloud header p{overflow-wrap:anywhere}
+.u7 .u7-cloud-board{flex:1;min-height:0;position:relative;isolation:isolate;border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  background-color:var(--bg);background-image:linear-gradient(var(--line) 1px,transparent 1px),linear-gradient(90deg,var(--line) 1px,transparent 1px);background-size:28px 28px}
+.u7-cloud-board canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.u7-cloud-board[data-cloud-view="3d"] canvas{cursor:grab}
+.u7-cloud-board canvas:active{cursor:grabbing}
+.u7 .u7-cloud-note{position:absolute;bottom:12px;left:12px;padding:6px 10px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:12px;pointer-events:none}
+
+.u7 .u7-manage-import{left:1132px;right:24px;top:400px;height:300px;padding:22px;display:flex;flex-direction:column;align-items:flex-start;gap:12px}
+.u7 .u7-manage-import h2{gap:10px}
+.u7 .u7-manage-import h2 svg{color:var(--pr3)}
+.u7 .u7-file-target,.u7 .u7-file-selection{width:100%;min-height:108px;border:1px dashed var(--line2);border-radius:14px;background:var(--btns);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;padding:12px}
+.u7 .u7-file-target:hover{border-color:var(--accent);background:var(--acc-bg)}
+.u7 .u7-file-selection strong{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u7 .u7-file-selection button,.u7 .u7-upload-existing{min-height:40px;padding:0 16px;font-size:13px}
+.u7 .u7-file-selection .row{gap:8px}
+.u7 .u7-upload-existing{margin-top:auto}
+
+.u7 select.u7-select{min-width:112px;max-width:320px;min-height:42px;padding:0 12px;font:inherit;color:var(--text);background:var(--panel);border:1px solid var(--line2);border-radius:11px;text-overflow:ellipsis;cursor:pointer}
+.u7 select.u7-select:disabled{opacity:.58;cursor:default}
+.u7 select.u7-select option{background:var(--panel);color:var(--text)}
+@supports (appearance:base-select) {
+  .u7 select.u7-select,.u7 select.u7-select::picker(select){appearance:base-select}
+  .u7 select.u7-select::picker(select){margin-top:5px;padding:6px;background:var(--panel);color:var(--text);border:1px solid var(--line2);border-radius:13px;box-shadow:var(--shadow)}
+  .u7 select.u7-select::picker-icon{color:var(--mu2)}
+  .u7 select.u7-select option{min-height:38px;padding:8px 12px;border-radius:8px}
+  .u7 select.u7-select option:is(:checked,:hover,:focus-visible){background:var(--acc-bg);color:var(--text)}
+}
+
+/* W51 새 현장 등록 오른쪽 미리 보기: 등록하면 왼쪽 목록에 들어갈 줄 · 첫 층 줄 · 다음 할 일 그림 */
+.u7 .u7-site-preview{display:flex;flex-direction:column;gap:14px;padding:24px;overflow:hidden}
+.u7 .u7-site-preview h2{margin:0;font-size:21px}
+.u7 .u7-site-preview>p{margin:-6px 0 0}
+.u7 .u7-site-preview .site{border:1px solid var(--accent)}
+.u7 .u7-site-preview .u7-site-preview-art{position:relative;inset:auto;flex:1;min-height:0;border:0;background:none;box-shadow:none}
+.u7 .u7-site-preview .u7-site-preview-art .art{max-height:52%}
+/* W51 관리 칸 안 고치기 칸(＋ 건물 · ＋ 층 · 이름 바꾸기 · 휴지통 확인): 목록 아래에 붙어 굴러도 보임 · 시안 입력 · 단추 결 */
+.u7 [data-manage-edit] .mx-dlg-foot{position:sticky;bottom:-22px;margin:16px -20px -22px;padding:0 20px 18px;background:var(--panel,#121820)}
+.proto.light .u7 [data-manage-edit] .mx-dlg-foot{background:#FFFFFF}
+.u7 .u7-edit{display:flex;flex-direction:column;gap:12px;padding:16px 0 0;border-top:1px solid var(--line)}
+.u7 .u7-edit>b{font-size:16px}
+.u7 .u7-edit .fh-row{display:flex;gap:10px;align-items:center}
+.u7 .u7-edit .fh-row button{min-height:44px;padding:0 20px;font-size:14px}
+.u7 .u7-edit .fh-row .btnp{flex:1;max-width:320px}
+.u7 .u7-edit p{margin:0;line-height:1.55;font-size:13.5px}
+.u7 .u7-bad{color:var(--red);border-color:color-mix(in srgb,var(--red) 55%,transparent)}
+.u7 [data-fix] .btns{min-height:38px;padding:0 14px;font-size:13px}
+/* W51 「기존 층에 지도 올리기」 층 고르기 = 층 줄(.frow) */
+.u7 .u7-floor-pick{display:flex;flex-direction:column;gap:8px}
+.u7 .u7-floor-pick>p{margin:0 6px 6px;font-size:13.5px}
+.u7 .u7-floor-pick section{display:flex;flex-direction:column;gap:6px}
+.u7 .u7-floor-pick .frow{width:100%;border:1px solid var(--line)}
+.u7 .u7-floor-pick .frow:hover{border-color:var(--accent);background:var(--acc-bg)}
+.u7 .u7-floor-pick .frow .th{width:120px;height:72px}
+/* W51 층 올리기 칸(그림 · yaml · 3D 파일 폼): 시안 입력 · 단추 결(브라우저 기본 파일 칸 · 작은 단추 없음) */
+.u7[data-u7="u7_upload"] .fh-form{display:flex;flex-direction:column;gap:14px;max-width:760px}
+.u7[data-u7="u7_upload"] .fh-field{display:flex;flex-direction:column;gap:8px;font-weight:700;font-size:14px;color:var(--mu2)}
+.u7[data-u7="u7_upload"] .fh-field .inp{min-height:46px;padding:0 12px;font-size:15px;border-radius:12px}
+.u7[data-u7="u7_upload"] input[type=file].inp{padding:6px;display:flex;align-items:center;color:var(--mu2)}
+.u7[data-u7="u7_upload"] input[type=file]::file-selector-button{height:34px;margin-right:12px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:var(--btns,rgba(255,255,255,.07));color:var(--text);font:inherit;font-weight:700;cursor:pointer}
+.u7[data-u7="u7_upload"] .mx-seg{display:inline-flex;align-self:flex-start;gap:2px;padding:4px;border-radius:13px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+.u7[data-u7="u7_upload"] .mx-seg .btn{height:36px;padding:0 18px;border-radius:10px;border:0;background:none;font-size:14px;font-weight:700;color:var(--mu2)}
+.u7[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#ffffff;color:#000000}
+.proto.light .u7[data-u7="u7_upload"] .mx-seg,.proto.light[data-u7="u7_upload"] .mx-seg{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light[data-u7="u7_upload"] .mx-seg .btn[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
+.u7[data-u7="u7_upload"] .fh-row .btn{min-height:46px;padding:0 22px;font-size:14px;border-radius:14px}
+.u7[data-u7="u7_upload"] .fh-row .btn.pri{min-width:180px}
+
+/* W70 지도 스캔(u7_6): 로봇 고르기 · 다음 할 일 칸(지도 칸 가운데) · 영상 칸 카메라/라이다 고르기 · 조이스틱(로봇 탭 .stick 꼴) */
+.u7 .u7-scanpick{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:4;width:520px;max-height:calc(100% - 140px);overflow:auto;
+ padding:20px;border-radius:20px;display:flex;flex-direction:column;gap:10px}
+.u7 .u7-scanpick .frow{gap:10px;padding:10px 12px;font-size:15px}
+.u7 .u7-scanpick .frow b{flex:1;font-size:15px}
+.u7 .u7-scanpick .btnp,.u7 .u7-scanpick .btns{height:44px;padding:0 18px;font-size:14px;text-decoration:none}
+.u7 .u7-seg{height:28px;padding:0 12px;border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;font-size:12.5px;font-weight:700;cursor:pointer}
+.u7 .u7-seg[aria-pressed=true]{background:rgba(0,195,137,.30);color:#fff}
+/* .stick 바탕은 u4.css 에서 .u4 아래만이라 같은 값을 .u7 영상 칸에 둔다(값 그대로) */
+.u7 .u7-scancam .stick{position:absolute;bottom:14px;width:118px;height:118px;border-radius:50%;z-index:3;touch-action:none;cursor:grab;
+ background:radial-gradient(circle at 50% 40%,rgba(255,255,255,.22),rgba(255,255,255,.06) 70%);
+ border:1px solid rgba(255,255,255,.35);backdrop-filter:blur(16px) saturate(1.6);-webkit-backdrop-filter:blur(16px) saturate(1.6);
+ box-shadow:0 12px 30px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.4)}
+.u7 .u7-scancam .stick::before{content:"";position:absolute;inset:14px;border-radius:50%;border:1px solid rgba(255,255,255,.18)}
+.u7 .u7-scancam .stick i{position:absolute;left:50%;top:50%;width:48px;height:48px;margin:-24px 0 0 -24px;border-radius:50%;
+ background:radial-gradient(circle at 40% 32%,#fff,#dfe3e8 60%,#c3c9d1);box-shadow:0 6px 14px rgba(0,0,0,.4),inset 0 -2px 4px rgba(0,0,0,.15)}
+.u7 .u7-scancam .stick.on{border-color:rgba(0,195,137,.7)}
+.u7 .u7-scancam:not([data-mine]) .stick{opacity:.45}
+/* 밝음: 카메라/라이다 고르기와 조이스틱이 밝은 칸에서 묻히지 않게(올리기 칸 .mx-seg 밝음과 같은 값) */
+.proto.light .u7 .u7-seg,.proto.light.u7 .u7-seg{color:#1F2421}
+.proto.light .u7 .u7-seg[aria-pressed=true],.proto.light.u7 .u7-seg[aria-pressed=true]{background:#1F2421;color:#FFFFFF}
+.proto.light.u7 .u7-scancam .stick{background:radial-gradient(circle at 50% 40%,rgba(31,36,33,.22),rgba(31,36,33,.10) 70%);
+ border-color:rgba(31,36,33,.38);box-shadow:0 10px 24px rgba(31,36,33,.22),inset 0 1px 0 rgba(255,255,255,.5)}
+.proto.light.u7 .u7-scancam .stick::before{border-color:rgba(31,36,33,.22)}
+.proto.light.u7 .u7-scancam .stick i{box-shadow:0 4px 10px rgba(31,36,33,.35),inset 0 -2px 4px rgba(31,36,33,.15)}
+.u7 .rcol .stop{cursor:pointer;border-radius:18px}
+.u7 .rcol .btn.drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
+
+/* W60 판 이름 · 메모 고치기 칸(u7/vermeta.tsx) · 층 줄 「⋯」 · 판 이름 */
+.u7 .u7-row-more{flex:none;display:flex}
+.u7 .u7-row-more .u7-row-meta{height:36px;padding:0 12px;font-size:12.5px;border-radius:10px;white-space:nowrap}
+.u7 .u7-ver-label{color:var(--tx,#e8ecef);font-weight:700;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.proto.light .u7 .u7-ver-label{color:#1F2421}
+.u7 .u7-meta-scrim{position:absolute;inset:0;z-index:20;background:rgba(0,0,0,.45)}
+.proto.light .u7 .u7-meta-scrim{background:rgba(31,36,33,.22)}
+.u7 .u7-meta{left:50%;top:220px;width:520px;transform:translateX(-50%);padding:24px;display:flex;flex-direction:column;gap:14px}
+.u7 .u7-meta h2{margin:0;font-size:21px}
+.u7 .u7-meta header p{margin-top:7px;font-size:13px}
+.u7 .u7-meta textarea.inp{height:auto;min-height:96px;padding:10px 12px;resize:vertical;line-height:1.5;font:inherit;font-size:14px}
+.u7 .u7-meta textarea.inp:disabled{opacity:.55}
+.u7 .u7-meta-note{font-size:12.5px;line-height:1.5;margin:-4px 0 0}
+.u7 .u7-meta footer{gap:10px}
+.u7 .u7-meta footer button{height:46px;padding:0 22px;font-size:14px}
+
+/* W60 관리 줄 안 고치기 · 휴지통 확인 · 거절 까닭 · 빈 상태 그림(map_dark · map_light webp) */
+.u7 .u7-inline{flex:1;min-width:0;gap:8px;padding:6px 0}
+.u7 .u7-inline .inp{height:36px;padding:0 10px;font-size:14px;flex:1;min-width:0}
+.u7 .u7-inline .u7-inline-level{flex:0 0 76px}
+.u7 .u7-inline button{height:36px;padding:0 14px;font-size:13px;flex:none}
+.u7 .u7-inline-q{flex:1;min-width:0;font-size:13.5px;font-weight:700}
+.u7 .u7-manage-floor.u7-editing{grid-template-columns:54px minmax(0,1fr)}
+.u7 .u7-row-why{margin:4px 12px 8px 44px;color:var(--bad);font-size:12.5px;font-weight:600;overflow-wrap:anywhere}
+.u7 img.art{object-fit:contain;display:block}
+.u7 .empty img.art{width:420px;height:280px;max-width:80%;margin:0 auto}
+.u7 .frow .th.empty img.art{width:100%;height:100%;max-width:none;margin:0}
+.u7 [data-manage-floor] .th img.th-none-art{width:100%;height:100%;object-fit:contain;display:block}
+
+/* W60 오른쪽 큰 칸 안 흐름(u7/floorflow): 끌어 놓기 · 나란히 미리 보기 · 새 판으로 올리기 · 승인 · 스캔 로봇 고르기 · 층 추가 */
+.u7 .u7-flow{position:absolute;inset:0;display:flex;flex-direction:column;gap:16px;padding:24px 28px;overflow:auto}
+.u7 .u7-flow-head{display:flex;align-items:center;gap:10px}
+.u7 .u7-flow-head h2{margin:0;font-size:24px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u7 .u7-flow-head button,.u7 .u7-pv-add{height:38px;padding:0 14px;font-size:13px}
+.u7 .u7-pv-add{position:absolute;right:20px;top:20px;z-index:3}
+.u7 .u7-drop{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;border:1.5px dashed var(--line2,rgba(255,255,255,.18));border-radius:18px;padding:20px;text-align:center}
+.u7 .u7-drop.on{border-color:var(--pr);background:rgba(0,195,137,.06)}
+.u7 .u7-drop img.art{width:360px;height:240px;max-width:70%;max-height:44%}
+.u7 .u7-drop h2{margin:0;font-size:20px}
+.u7 .u7-drop>p{font-size:13.5px;margin:0;max-width:520px;line-height:1.5}
+.u7 .u7-drop-acts{gap:10px;flex-wrap:wrap;justify-content:center;margin-top:8px}
+.u7 .u7-drop-acts button{height:46px;padding:0 18px;font-size:14px}
+.u7 .u7-drop-kinds{font-size:12px}
+.u7 .u7-flow-pair{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.u7 .u7-flow-side{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.u7 .u7-flow-side-ttl{font-size:13px;font-weight:700;color:var(--mu2)}
+.u7 .u7-flow-side-pic{flex:1;min-height:0;position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+.proto.light .u7 .u7-flow-side-pic{background:#F6F7F6}
+.u7 .u7-flow-side-pic .mx-thumb{position:absolute;inset:0;width:100%;height:100%;border:0;border-radius:0}
+.u7 .u7-flow-side-pic img.art{width:70%;height:70%}
+.u7 .u7-flow-img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated}
+.u7 .u7-cloud-bare{position:absolute;inset:0;padding:0;gap:0}
+.u7 .u7-cloud-bare header,.u7 .u7-cloud-bare footer{display:none}
+.u7 .u7-cloud-bare .u7-cloud-board{border:0;border-radius:0}
+.u7 .u7-flow-facts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;font-weight:600}
+.u7 .u7-flow-name{max-width:520px}
+.u7 .u7-flow-foot{gap:10px}
+.u7 .u7-flow-foot button{height:48px;padding:0 22px;font-size:14px}
+.u7 .u7-flow-made{flex:1;display:flex;flex-direction:column;gap:14px;min-height:0}
+.u7 .u7-flow-made .u7-flow-side-pic{flex:1}
+.u7 .u7-flow-ok{font-size:18px;font-weight:800;color:var(--pr3)}
+.u7 .u7-flow-q{font-size:16px;font-weight:800;margin:0}
+.u7 .u7-flow-scan{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
+.u7 .u7-flow-robots{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
+.u7 .u7-flow-robot{border-color:var(--line)}
+.u7 .u7-flow-robot.on{border-color:rgba(0,195,137,.5)}
+.u7 .u7-flow-robot>button{height:40px;padding:0 16px;font-size:13px;flex:none}
+.u7 .u7-flow-cands{gap:8px;flex-wrap:wrap;margin-top:8px}
+.u7 .u7-flow-cands button{height:34px;padding:0 12px;font-size:12.5px}
+.u7 .u7-flow-note{font-size:12.5px}
+.u7 .u7-flow-box{flex:1;min-height:0;position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden}

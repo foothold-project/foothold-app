@@ -16,7 +16,7 @@ const LEE = { id: 'o1', name: '이운영', role: 'OPERATOR' } as unknown as User
 const KIM = { id: 'a1', name: '김총괄', role: 'ORG_ADMIN' } as unknown as User;
 const K01 = (p: Partial<Robot> = {}): Robot => ({ id: 'r-a', name: 'K-01', owner: 'o1', battery: 71, online: true, seenAt: '', status: 'IDLE',
   location: { floor_id: 'f1', map_version_id: null, x: 1, y: 2, yaw: 0, confidence: 0.82, updated_at: '2026-11-28T01:00:00Z' }, ...p } as Robot);
-const site = { id: 's1', name: '인공지능사관학교', purpose: 'REAL' } as unknown as MapSite, b = { id: 'b1', site_id: 's1', name: '본관' } as unknown as MapBuilding;
+const site = { id: 's1', name: '데모 교육관', purpose: 'REAL' } as unknown as MapSite, b = { id: 'b1', site_id: 's1', name: '본관' } as unknown as MapBuilding;
 const PLACES: Place[] = [{ site, building: b, floor: { id: 'f1', building_id: 'b1', name: '1층' } as MapFloor }, { site, building: b, floor: { id: 'f2', building_id: 'b1', name: '2층' } as MapFloor }];
 const SID = '11111111-1111-4111-8111-111111111111';
 const prog = (status: MappingProgress['status'], p: Partial<MappingProgress> = {}): MappingProgress => ({ session_id: SID, floor_id: 'f2', status, revision: 1, update_seq: 1, ...p } as MappingProgress);
@@ -51,18 +51,17 @@ const click = async (el: HTMLElement | null) => { act(() => { el!.click(); }); a
 const slamDo = () => calls.filter((c) => c.method === 'POST');
 
 describe('폰 지도 스캔 (u14_2 본체)', () => {
-  it('담당이 아니면 안내만 · 요청 없음', async () => {
+  it('담당이 아니어도(총괄) 실기면 바로 스캔 칸 · 다음 일 칸 없음(서버 2348eab9 · W70)', async () => {
     await open(KIM);
-    expect($('[data-scan]')!.textContent).toContain('지도 스캔은 로봇의 담당 운영자만 할 수 있습니다.');
-    expect(calls).toEqual([]);
-    expect(btn('스캔 시작')).toBeNull();
+    expect($('[data-scan-next]')).toBeNull();
+    expect(btn('스캔 시작')).toBeTruthy();
   });
 
   it('시작 전: 층 고르기 · 고른 층 + point_lio 로 시작 · 연결 안 되면 시작 막힘', async () => {
     await open();
     expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual(['GET /robots/r-a/slam']);
     const sel = $<HTMLSelectElement>('select[data-scan-floor]')!;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['인공지능사관학교 본관 1층', '인공지능사관학교 본관 2층']);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['데모 교육관 본관 1층', '데모 교육관 본관 2층']);
     expect(sel.value).toBe('f1');   // 로봇이 지금 있는 층부터
     act(() => { sel.value = 'f2'; sel.dispatchEvent(new Event('change', { bubbles: true })); });
     reply['POST /robots/r-a/slam/start'] = () => ({ status: 202, body: prog('STARTING') });
@@ -79,17 +78,34 @@ describe('폰 지도 스캔 (u14_2 본체)', () => {
     expect($<HTMLSelectElement>('select[data-scan-floor]')!.value).toBe('f2');
   });
 
-  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 위치 인식 수 · 멈춤 단추 없음', async () => {
+  it('스캔 중: 시간 · 거리 · 점 수는 서버 값 그대로 · 작은 지도 · 멈춤 단추 없음', async () => {
     slam = () => prog('RUNNING', { elapsed_s: 252, distance_m: 86.4, point_count: 12_400_000 });
     await open();
     expect($('[data-walk="time"]')!.textContent).toBe('04:12스캔 시간');
     expect($('[data-walk="dist"]')!.textContent).toBe('86 m걸은 거리');
     expect($('[data-walk="points"]')!.textContent).toBe('1,240 만모은 점');
-    expect($('[data-scan-floor-name]')!.textContent).toBe('인공지능사관학교 본관 2층');   // 진행 중인 세션의 층
+    expect($('[data-scan-floor-name]')!.textContent).toBe('데모 교육관 본관 2층');   // 진행 중인 세션의 층
     expect($('[data-slam-view]')).not.toBeNull();
-    expect($('[data-scan-conf]')!.textContent).toBe('위치 인식 0.82');
     expect([...box.querySelectorAll('button')].some((x) => /멈춤|일시정지/.test(x.textContent ?? ''))).toBe(false);
     expect($('select[data-scan-floor]')).toBeNull();
+    // 시안 u14_2 꼴: 왼쪽 위 로봇 칩 · 작은 지도 .sm · 아래 진행 줄 .sp · 스캔 끝내기 .p2, 옛 칸(lv-card · fh-msg · mx-sum · .btn 단추) 없음
+    expect($('[data-scan]')!.className).toBe('proto pv u142');
+    expect($('.tl .chipnum')!.textContent).toBe('K-01');
+    expect($('.tl .bat')!.textContent).toBe('71 %');
+    expect($('.sm [data-slam-view]')).not.toBeNull();
+    expect([...box.querySelectorAll('.sp .k')].map((x) => x.textContent)).toEqual(['04:12스캔 시간', '86 m걸은 거리', '1,240 만모은 점']);
+    expect($('.sp .bb button.p2')!.textContent).toBe('스캔 끝내기');
+    expect(box.querySelector('.lv-card, .fh-msg, .mx-sum, button.btn:not(.g)')).toBeNull();
+  });
+
+  it('위치 인식은 점 색만 · 수나 「좋음」 같은 글은 숨김(app-lx 기준값 대기 · mai 11/30 17:58)', async () => {
+    slam = () => prog('RUNNING', { elapsed_s: 10 });
+    await open();
+    const row = $('[data-scan-conf]')!;
+    expect(row.textContent).toBe('');
+    expect(row.getAttribute('aria-label')).toBe('위치 인식');
+    expect(row.querySelector<HTMLElement>('[data-scan-conf-dot]')!.style.background).toBe('rgb(47, 211, 154)');
+    expect(box.textContent).not.toMatch(/0\.82|좋음|나쁨/);
   });
 
   it('이상한 진행 값(음수 · 수 아님)은 칸째 빼고 · 위치 인식 값이 없으면 줄째 뺀다', async () => {

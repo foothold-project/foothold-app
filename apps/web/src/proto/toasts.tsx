@@ -1,0 +1,223 @@
+// 알림 한 자리(팀장 11-29 14:33): PC 는 머리줄 가운데(메뉴와 「로봇 n 대 연결」 사이 빈 자리)에서 위에서 아래로 내려오고,
+// TOAST_MS 뒤 위로 올라가 사라진다. 여러 장이면 쌓지 않고 먼저 온 것부터 한 장씩 차례로. 마우스를 올린 동안은 시간을 멈춘다.
+// 움직임 줄이기(prefers-reduced-motion)면 내려오기 · 올라가기 없이 나타나기 · 사라지기만.
+// 정지 확인 같은 «상태» 는 알림이 아니라 로봇 상태 칸 · 배지에 남긴다(그 칸은 이 파일 밖). 여기 카드는 모두 같은 자리 · 같은 움직임.
+// 글 · 단추 · 정지 동작은 App.tsx 와 화면들이 만든 그대로 넣고, 여기서는 보이는 방식만 정한다.
+// 남길 카드는 넣는 쪽이 단 data-persist 로 정하고, 지나가는 알림은 먼저 온 것부터(정지 결과 한 장은 맨 앞). 화면 안 알림(임무 · 기록 탭 등)은 useToast 로 같은 자리에 넣는다(흩어진 .toast 를 한 곳으로).
+import { Children, cloneElement, isValidElement, useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { en, useLang } from '../lang';
+
+/** 카드 한 장이 머무는 시간(마우스 올림 동안은 멈춤) */
+export const TOAST_MS = 6000;
+/** 올라가 사라지는 움직임 시간(움직임 줄이기면 0) */
+export const TOAST_LEAVE_MS = 280;
+
+type Card = { key: string; sig: string; tone: 'info' | 'warn' | 'safe' | 'ok'; el: ReactElement };
+
+/** 카드 글(같은 열쇠여도 글이 바뀌면 새 알림: 「▲ 출력이 아직…」 → 「■ 잠금과 멈춤 출력을 알렸습니다」) */
+function textOf(n: ReactNode): string {
+  if (n == null || typeof n === 'boolean') return '';
+  if (typeof n === 'string' || typeof n === 'number') return String(n);
+  if (Array.isArray(n)) return n.map(textOf).join('');
+  if (isValidElement(n)) return textOf((n.props as { children?: ReactNode }).children);
+  return '';
+}
+
+function toCards(items: ReactNode): Card[] {
+  const out: Card[] = [];
+  Children.forEach(items, (el) => {
+    if (!isValidElement(el)) return;
+    const key = String(el.key ?? out.length);
+    const t = (el.props as Record<string, unknown>)['data-tone'];
+    out.push({ key, sig: `${key}\u0000${textOf(el)}`, tone: t === 'info' || t === 'warn' || t === 'ok' ? t : 'safe', el });
+  });
+  return out;
+}
+
+// ── 알림 글 = 제목 한 줄 + 설명(팀장 23:41) ─────────────────
+/** 첫 문장(「. 」) 또는 첫 「 · 」 중 앞선 곳까지 제목, 나머지는 설명. ■ ▲ 은 아이콘 자리. 글자는 버리지 않는다(이어 붙이면 원문) */
+export function splitNote(t: string): { mark: string; title: string; sep: string; body: string } {
+  const mark = /^[■▲]\s?/.exec(t)?.[0] ?? '', s = t.slice(mark.length);
+  const dot = s.search(/[.!?]\s/), mid = s.indexOf(' · ');
+  const cut = [dot >= 0 ? [dot + 1, 1] : null, mid >= 0 ? [mid, 3] : null].filter((x): x is number[] => !!x).sort((a, b) => a[0] - b[0])[0];
+  if (!cut) return { mark, title: s, sep: '', body: '' };
+  return { mark, title: s.slice(0, cut[0]), sep: s.slice(cut[0], cut[0] + cut[1]), body: s.slice(cut[0] + cut[1]) };
+}
+const NOTE_IC = { warn: <svg viewBox="0 0 24 24"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg>,
+  info: <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg> };
+/** 알림 글 한 장: 아이콘 · 제목(굵게 한 줄) · 설명(한두 줄). 나눈 자리 글은 .ap-note-x 로 숨김(읽기 · 시험 · 사전은 원문 그대로).
+ *  영어판: 나누기 전에 마디마다(예전 글 마디와 같은 단위) 사전으로 옮기고 translate="no"(나눈 조각을 사전이 다시 찾지 않게) */
+export function NoteText({ t }: { t: string | (string | number)[] }) {
+  const l = useLang(), parts = (Array.isArray(t) ? t : [t]).map(String);
+  const all = parts.map((x) => (l === 'en' ? en(x) ?? x : x)).join('');
+  const { mark, title, sep, body } = splitNote(all), tone = mark.startsWith('▲') ? 'warn' : 'info';
+  return <span className="ap-note" data-note data-note-tone={tone} translate={l === 'en' ? 'no' : undefined}><i className="ap-note-ic" data-note-ic aria-hidden="true">{NOTE_IC[tone]}</i>
+    {mark && <span className="ap-note-x">{mark}</span>}<b className="ap-note-t" data-note-title>{title}</b>
+    {body && <><span className="ap-note-x">{sep}</span><span className="ap-note-b" data-note-body>{body}</span></>}</span>;
+}
+/** 글만 든 카드(문자열 · 문자열 나열)는 NoteText 로. 이름 칸 · 단추가 섞인 카드는 그대로 */
+function noted(el: ReactElement): ReactElement {
+  const ch = (el.props as { children?: ReactNode }).children, parts = Array.isArray(ch) ? ch : [ch];
+  if (!parts.length || !parts.every((x) => typeof x === 'string' || typeof x === 'number')) return el;
+  return cloneElement(el, undefined, <NoteText t={parts as (string | number)[]} />);
+}
+
+// ── 화면 안 알림을 같은 자리로 ──────────────────────────────
+const extra = new Map<string, ReactElement>();
+const subs = new Set<() => void>();
+let snap: ReactElement[] = [];
+const bump = () => { snap = [...extra.values()]; subs.forEach((f) => f()); };
+const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
+/** 화면이 알림 한 장을 머리줄 가운데 자리에 넣는다. el 이 null 이면 뺌. 화면이 사라져도 뺌 */
+export function useToast(key: string, el: ReactElement | null) {
+  const sig = el ? textOf(el) : '';
+  useEffect(() => {
+    if (!el) return;
+    extra.set(key, { ...el, key } as ReactElement); bump();
+    return () => { extra.delete(key); bump(); };
+  }, [key, !!el, sig]);   // eslint-disable-line react-hooks/exhaustive-deps
+}
+const useExtra = () => useSyncExternalStore(sub, () => snap);
+
+const calm = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function Toasts({ pc, children }: { pc: boolean; children: ReactNode }) {
+  const more = useExtra();
+  if (!pc) return <div className="fh-band" role="status" data-band>{children}{more}</div>;   // 폰은 예전 띠 그대로
+  return <PcToasts>{children}{more}</PcToasts>;
+}
+
+/** 정지 결과 줄(App 의 data-stop-band · 시뮬 정지 data-sim-stop-band): 로봇마다 카드가 아니라 «정지 결과» 한 장에 로봇마다 한 줄 */
+const isStopLine = (el: ReactElement) => { const p = el.props as Record<string, unknown>; return p['data-stop-band'] !== undefined || p['data-sim-stop-band'] !== undefined; };
+/** 풀릴 때까지 남는 경고(팀장 · lead 14:40 · 14:48 · 14:52): 넣는 쪽(App)이 data-persist 를 단 카드. 글 첫 글자로 정하지 않는다.
+ *  정지 실패 · 닿지 않음 · 상태 모름 · 서버 연결 끊김 · 「로봇에 닿을 길 없음」 · 로봇마다 연결 끊김 · 조종권 회수.
+ *  같은 자리 · 같은 움직임, 닫기 가능 */
+const holds = (el: ReactElement) => (el.props as Record<string, unknown>)['data-persist'] !== undefined && (el.props as Record<string, unknown>)['data-persist'] !== false;
+
+/** 남은 시간 표(인스턴스마다)를 모아 셈 · 시험용(빠진 알림의 남은 시간이 쌓이지 않는지 · Codex 46ae926e P3) */
+const lefts = new Set<Map<string, number>>();
+export const savedToastTimers = () => [...lefts].reduce((n, m) => n + m.size, 0);
+const overs = new Set<Set<string>>();
+/** 닫은 카드 열쇠 표 크기(시험용 · 빠진 알림 열쇠가 남지 않는지) */
+export const savedToastOvers = () => [...overs].reduce((n, m) => n + m.size, 0);
+
+function PcToasts({ children }: { children: ReactNode }) {
+  const all = toCards(children);
+  // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
+  const lines = all.filter((c) => isStopLine(c.el)), rest = all.filter((c) => !isStopLine(c.el));
+  const stopCard: Card | null = lines.length ? { key: 'stops', sig: `stops\u0000${lines.map((c) => c.sig).join('\u0001')}`, tone: 'safe',
+    el: <div key="stops" data-stop-result data-hold={lines.some((c) => holds(c.el)) || undefined}>{lines.map((c) => <div key={c.key} className="ap-line">{noted(c.el)}</div>)}</div> } : null;
+  const cards = stopCard ? [stopCard, ...rest] : rest;
+  const hold = (c: Card) => (c === stopCard ? lines.some((l) => holds(l.el)) : holds(c.el));
+  const sigs = cards.map((c) => c.sig);
+  const born = useRef(new Map<string, number>());   // 알림(열쇠 + 글) → 처음 보인 차례
+  // 머무는 시간: 마우스를 올린 동안은 멈추고, 떼면 남은 시간부터
+  const left = useRef(new Map<string, number>());
+  const over = useRef(new Set<string>());   // 사라진(닫은) 카드의 열쇠 · effect 정리가 남은 시간을 다시 적지 않게(Codex a58b14f9 P3)
+  useEffect(() => { const m = left.current, o = over.current; lefts.add(m); overs.add(o); return () => { lefts.delete(m); overs.delete(o); }; }, []);
+  const [done, setDone] = useState<string[]>([]);   // 보여 주고 사라진 알림 · 닫은 알림
+  const [leaving, setLeaving] = useState(''), [hover, setHover] = useState(false), [open, setOpen] = useState(false);
+  // 차례 번호는 늘기만(빠진 뒤 다시 들어온 같은 알림도 새 번호 · 남은 시간 열쇠가 겹치지 않게 · Codex P3)
+  const seq = useRef(0);
+  for (const s of sigs) if (!born.current.has(s)) born.current.set(s, ++seq.current);
+  // 풀렸다 다시 생기면 새 알림 · 그 알림의 남은 시간도 함께 지움(일찍 빠진 알림이 표에 쌓이지 않게 · Codex 46ae926e P3)
+  for (const s of [...born.current.keys()]) if (!sigs.includes(s)) { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.delete(k); born.current.delete(s); }
+  useEffect(() => { setDone((d) => { const k = d.filter((s) => sigs.includes(s)); return k.length === d.length ? d : k; }); }, [sigs.join('|')]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const live = cards.filter((c) => !done.includes(c.sig));
+  // 남는 경고: 한 장 위에 「경고 N」 · 펼치기(머리줄 오른쪽 상태 칸을 덮지 않게 한 자리)
+  const held = live.filter(hold);
+  // 지나가는 알림: 먼저 온 것부터 한 장씩 차례로
+  // 정지 결과 한 장은 다른 지나가는 알림보다 먼저(보내는 중 · 잠금 확인이 끊김 알림 뒤에서 기다리지 않게)
+  const queue = live.filter((c) => !hold(c)).sort((a, b) => Number(b === stopCard) - Number(a === stopCard) || born.current.get(a.sig)! - born.current.get(b.sig)!);
+  const cur = queue[0];
+  // 사라진(닫은) 카드의 남은 시간은 지움: 남은 시간은 그 카드가 보이는 동안만(Codex 91f86314 P3)
+  // 이미 빠진 알림(born 없음)은 열쇠를 적지 않음: `s\u0002undefined` 가 표에 남지 않게 (Codex P3)
+  const end = (s: string) => { if (born.current.has(s)) { const k = `${s}\u0002${born.current.get(s)}`; left.current.delete(k); over.current.add(k); } setLeaving(''); setDone((d) => (d.includes(s) ? d : [...d, s])); };
+  const leave = (s: string) => { const ms = calm() ? 0 : TOAST_LEAVE_MS; if (!ms) { end(s); return; } setLeaving(s); };
+  useEffect(() => {
+    if (!cur || hover || leaving === cur.sig) return;
+    // 남은 시간은 「이번에 나온 그 알림」 것만(열쇠 = 글 + 처음 보인 차례). 넣는 쪽이 뺐다가 다시 넣으면 새 차례라 TOAST_MS 를 다 씀(Codex P3)
+    const s = cur.sig, n = born.current.get(s), k = `${s}\u0002${n}`, ms = left.current.get(k) ?? TOAST_MS, at = Date.now(); let fired = false;
+    const t = setTimeout(() => { fired = true; left.current.delete(k); leave(s); }, ms);
+    // 넣는 쪽이 이미 뺀 알림(차례 번호가 지워짐)은 남은 시간을 다시 적지 않음
+    return () => { clearTimeout(t); if (!fired && born.current.get(s) === n && !over.current.has(k)) left.current.set(k, Math.max(0, ms - (Date.now() - at))); };
+  }, [cur?.sig, hover, leaving]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => end(leaving), TOAST_LEAVE_MS);
+    return () => clearTimeout(t);
+  }, [leaving]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 마우스를 올린 카드가 mouseleave 없이 빠지면(넣는 쪽이 뺌 · 닫기) 멈춤도 푼다 · 다음 카드가 영영 머물지 않게(Codex P2)
+  useEffect(() => { setHover(false); }, [cur?.sig]);
+  useEffect(() => { if (held.length < 2) setOpen(false); }, [held.length]);
+  const box = (c: Card, extra: ReactNode = null, i?: number) => <div key={c.sig} className="ap-toast" data-toast={c.tone} data-hold={hold(c) || undefined} data-i={i}
+    data-leave={leaving === c.sig || undefined} onMouseEnter={hold(c) ? undefined : () => setHover(true)} onMouseLeave={hold(c) ? undefined : () => setHover(false)}>{extra}{noted(c.el)}
+    {/* 카드가 제 「닫기」 를 가졌으면(권한 회수 · 놓친 요청 등) 하나만 */}
+    {!/닫기/.test(textOf(c.el)) && <button type="button" className="btn ap-toast-x" aria-label="알림 닫기" onClick={() => { if (hold(c)) end(c.sig); else leave(c.sig); }}>닫기</button>}</div>;
+  return <div className="fh-band" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined}>
+    {!!held.length && <div className="ap-held" data-held={held.length} data-open={open || undefined}>
+      {held.map((c, i) => box(c, i === 0 && held.length > 1 ? <button type="button" className="ap-held-t" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
+    </div>}
+    {cur && box(cur)}
+  </div>;
+}
+
+// ── 섬 알림(W111 · 팀장 21:52 승인안): 로봇 뷰 위 가운데 다이나믹 아일랜드 한 자리 ──
+// 단계: 정지 · 경고 = 풀릴 때까지 펼친 채, 주의 = 몇 초 펼친 뒤 알약, 조종권 = 알약, 넘기기 완료(done) = ISLAND_DONE_MS 펼친 뒤 접히고 종에 남음.
+// 정보는 섬을 쓰지 않음(로봇 뷰 아래 한 줄 · robotu4). 지나가는 알림은 pushIsland 하나로 넣는다(로봇 조종 화면이 열려 있으면 섬, 늘 종에 남김 여부는 bell).
+export type IslandTone = 'stop' | 'warn' | 'caution' | 'lease' | 'done';
+/** 섬 알림 한 장: 단계 · 제목 · 설명 · 머무는 시간(ms · 없으면 단계 기본) · 종에 남김(없으면 done 만 남김) */
+export type IslandNote = { tone: IslandTone; title: string; sub?: string; ms?: number; bell?: boolean };
+/** 넘기기 완료 같은 끝난 일 알림이 펼친 채 머무는 시간(승인 그림 s7_alert_kinds 「4 초 펼친 뒤 사라짐」) */
+export const ISLAND_DONE_MS = 4000;
+/** 한 번 일어난 경고(넘기기 실패 · 결과 모름 등 풀릴 상태가 없는 것)가 펼친 채 머무는 시간 · 종에도 남김 */
+export const ISLAND_WARN_MS = 8000;
+/** 주의가 펼친 채 머무는 시간 · 그 뒤 알약(승인 그림 「6 초 펼친 뒤 알약으로 줄어 남음」) */
+export const ISLAND_CAUTION_MS = 6000;
+type IslePush = IslandNote & { robots: string[] };
+const isleSubs = new Set<(p: IslePush) => void>();
+/** 종에 남긴 섬 알림(서버 알림과 따로 · 이 브라우저에서만 · 새로 고치면 사라짐) */
+export type LocalBell = { id: string; robot: string; title: string; sub: string; at: number; read: boolean };
+let bellLocal: LocalBell[] = [], bellSeq = 0;
+const bellSubs = new Set<() => void>();
+const bellBump = () => bellSubs.forEach((f) => f());
+/** 섬 알림 넣기(한 곳): 그 로봇(들 · 넘기기는 넘긴 · 받은 두 로봇) 조종 화면이 열려 있으면 섬이 ms 동안 펼침 뒤 접힘, bell 이면 종에도 남김.
+ *  넘기기 완료(W108): pushIsland(robotId, { tone: 'done', title: 'K-05 가 가스 점검을 이어 받았습니다', sub: 'K-03 은 충전 자리로 가는 중' }) */
+export function pushIsland(robot: string | string[], note0: IslandNote) {
+  if (!note0.title) return;
+  const note = sameNote(note0.sub ?? '', note0.title) ? { ...note0, sub: undefined } : note0;   // 설명이 제목과 같으면 제목 한 줄만(W118 · 같은 글 두 번 금지)
+  const robots = typeof robot === 'string' ? [robot] : robot;
+  isleSubs.forEach((f) => f({ ...note, robots }));
+  if (note.bell ?? note.tone === 'done') {
+    bellLocal = [{ id: `isle-${++bellSeq}`, robot: robots[0], title: note.title, sub: note.sub ?? '', at: Date.now(), read: false }, ...bellLocal].slice(0, 20);
+    bellBump();
+  }
+}
+/** 섬 글 견주기: 앞 ■ ▲ · 끝 마침표 · 띄어쓰기 차이는 같은 글로 본다 */
+export const noteKey = (t: string) => t.replace(/^[■▲]\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.。]$/, '');
+/** 두 글이 같은 말인가(빈 글은 아님) */
+export const sameNote = (a: string, b: string) => !!noteKey(a) && noteKey(a) === noteKey(b);
+/** 섬을 그리는 로봇(그 로봇 조종 화면이 열림 · W118). App 은 이 로봇의 알림을 머리줄 상자 대신 섬으로 보낸다 */
+const isleOpen = new Map<string, number>();
+let isleOpenSnap: string[] = [];
+const isleOpenSubs = new Set<() => void>();
+const isleOpenBump = () => { isleOpenSnap = [...isleOpen.keys()]; isleOpenSubs.forEach((f) => f()); };
+const isleOpenSub = (f: () => void) => { isleOpenSubs.add(f); return () => { isleOpenSubs.delete(f); }; };
+/** 섬이 열린 로봇 id 목록 */
+export const useIslandRobots = () => useSyncExternalStore(isleOpenSub, () => isleOpenSnap);
+/** 그 로봇에 넣은 섬 알림을 받는다(조종 화면 Body) · 받는 동안 그 로봇은 「섬이 열림」 */
+export function useIslandPush(robot: string, f: (n: IslandNote) => void) {
+  const cb = useRef(f); cb.current = f;
+  useEffect(() => {
+    const on = (p: IslePush) => { if (p.robots.includes(robot)) cb.current(p); };
+    isleSubs.add(on); isleOpen.set(robot, (isleOpen.get(robot) ?? 0) + 1); isleOpenBump();
+    return () => { isleSubs.delete(on); const n = (isleOpen.get(robot) ?? 1) - 1; if (n > 0) isleOpen.set(robot, n); else isleOpen.delete(robot); isleOpenBump(); };
+  }, [robot]);
+}
+const bellSub = (f: () => void) => { bellSubs.add(f); return () => { bellSubs.delete(f); }; };
+/** 종에 남긴 섬 알림 목록(최근 것이 앞) */
+export const useLocalBell = () => useSyncExternalStore(bellSub, () => bellLocal);
+/** 종에 남긴 섬 알림을 모두 읽음으로 */
+export function readLocalBell() { if (bellLocal.some((x) => !x.read)) { bellLocal = bellLocal.map((x) => ({ ...x, read: true })); bellBump(); } }
+/** 시험용: 종에 남긴 섬 알림 비우기 */
+export function clearLocalBell() { bellLocal = []; bellBump(); }

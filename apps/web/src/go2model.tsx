@@ -5,6 +5,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import * as THREE from 'three';
 import type { Go2RobotInfo } from '../../contracts/ts';
 import type { Live } from './rt';
+import { stageRect, sx, sy } from './stage';
 
 /** Go2 관절 이름 순서(mobile/sim/go2-replay.js GO2_JOINTS 와 같음) · 서 있는 기본 자세(보고 없을 때 그림) */
 export const JOINTS = ['FR', 'FL', 'RR', 'RL'].flatMap((leg) => ['hip', 'thigh', 'calf'].map((part) => `${leg}_${part}_joint`));
@@ -63,7 +64,19 @@ export function rate(a: Sample | undefined, b: Sample | undefined): number[] | n
   const dt = a && b ? (b.t - a.t) / 1000 : 0;
   return a && b && dt > 0 && dt <= 1 ? b.v.map((x, i) => (x - a.v[i]) / dt) : null;
 }
-const yawOf = ([w, x, y, z]: number[]) => Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+/** 몸 방향(yaw). 같은 자세를 뜻하는 오일러 두 벌 (방향 ψ, 앞뒤 θ, 옆 φ) 과 (ψ + π, π - θ, φ + π) 가운데 기울기 합(|θ| + |φ|)이 작은 쪽의 방향.
+ *  수직 가까이(|θ| 70 ~ 85° 에서 차츰 · 85° 넘음은 모두)는 오일러가 방향과 옆 기울기를 가르지 못해(짐벌 잠김) 몸 앞 축 · 위 축을 섞은 수평 방향(z위·x앞 - x위·z앞)으로.
+ *  뒷발로 서기 · 하트 · 인사처럼 몸이 수직을 넘는 동안 옛 식(첫 벌만)은 방향이 π 뒤집혔음(app-lx 11/30 17:58) */
+export const yawOf = ([w, x, y, z]: readonly number[]) => {
+  const psi0 = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)), phi = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
+  const th = Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x))));
+  const psi = Math.abs(th) + Math.abs(phi) > Math.PI ? Math.atan2(-Math.sin(psi0), -Math.cos(psi0)) : psi0;
+  const k = Math.min(1, Math.max(0, (Math.abs(th) - (70 * Math.PI) / 180) / ((15 * Math.PI) / 180))), s = k * k * (3 - 2 * k);
+  if (s <= 0) return psi;
+  const xb = [1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], zb = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)];
+  const v = Math.atan2(zb[2] * xb[1] - xb[2] * zb[1], zb[2] * xb[0] - xb[2] * zb[0]);
+  return Math.atan2((1 - s) * Math.sin(psi) + s * Math.sin(v), (1 - s) * Math.cos(psi) + s * Math.cos(v));
+};
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** 이보다 오래된 센서 보고(age_s, 초)는 만료 — 그 센서 이력을 비운다(REPORT_STALE_MS 와 같은 1초) */
 const STALE_S = 1;
@@ -190,10 +203,14 @@ function dress(r: Rig, m: Map<string, Part> | null) {
 }
 
 /** 관절각 12개(JOINTS 순서)·몸 기울기를 다리·몸에 — 자세가 없으면(null) 선 자세·기울기 0. 방향(yaw)은 빼서 기울기(앞뒤·옆)만 */
+/** 몸 기울기(앞뒤 · 옆)만 = 방향(yaw)을 뺀 자세 회전(로봇 좌표 x 앞 · y 왼 · z 위). wxyz = robot_info.quaternion */
+export function tiltOf([qw, qx, qy, qz]: readonly number[]): THREE.Quaternion {
+  return new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
+}
 function lean(legs: Leg[], body: THREE.Object3D, pose: Pose) {
-  const q = pose?.q ?? STAND, [qw, qx, qy, qz] = pose?.wxyz ?? [1, 0, 0, 0];
+  const q = pose?.q ?? STAND;
   legs.forEach((l, i) => { l.hip.rotation.x = q[i * 3]; l.thigh.rotation.y = q[i * 3 + 1]; l.calf.rotation.y = q[i * 3 + 2]; });
-  body.quaternion.setFromAxisAngle(new THREE.Vector3(0, 0, 1), -yawOf([qw, qx, qy, qz])).multiply(new THREE.Quaternion(qx, qy, qz, qw));
+  body.quaternion.copy(tiltOf(pose?.wxyz ?? [1, 0, 0, 0]));
 }
 
 /** 라이다 3D 안에 둘 Go2(RB-UNITREE-LOOK-WEB · 11-20 RB-UNITREE-LOOK-FIX E): 로봇 좌표(z 위·x 앞), 몸통 가운데가 원점. 모든 면을 재질 하나(mat)로. 메시(m)가 없으면 상자·막대 그림.
@@ -228,7 +245,7 @@ export function spread(tags: { x: number; y: number; side: number; w: number; h:
   });
 }
 /** 그림 아래 줄의 관절 이름(앞 오른 종아리 등) */
-const LEG: Record<string, string> = { FR: '앞 오른', FL: '앞 왼', RR: '뒤 오른', RL: '뒤 왼' }, PART: Record<string, string> = { hip: '엉덩이', thigh: '허벅지', calf: '종아리' };
+const LEG: Record<string, string> = { FR: '앞 오른', FL: '앞 왼', RR: '뒤 오른', RL: '뒤 왼' }, PART: Record<string, string> = { hip: '고관절', thigh: '허벅지', calf: '종아리' };
 export const jointName = (n: string) => `${LEG[n.slice(0, 2)]} ${PART[n.split('_')[1]]}`;
 /** 자세를 놓고, 관절·화살표 끝을 화면 px 로. 관절 화살표 = 각속도 부호 × (돌림축이 카메라 쪽이면 +) — 오른손 법칙대로 + 는 보는 사람에게 반시계(↺) */
 function place(r: Rig, pose: Pose, mo: Motion, w: number, h: number, view: View = HOME) {
@@ -266,7 +283,9 @@ function place(r: Rig, pose: Pose, mo: Motion, w: number, h: number, view: View 
 
 /** 그림 칸 — 3D(메시 또는 상자, WebGL 이 없으면 선 그림) + 관절 값·화살표 글자. 그림 안에 자리가 없는 관절 값은 그림 아래 줄. showJoints=false 면 관절 값 숨김.
  *  temps = 관절 온도 12개(JOINTS 순서, °C, 모르면 null) — 관절 자리 점을 온도 색으로(없으면 회색) + 범례. 점에 마우스·키보드 초점·누름 = «이름 온도 · 각도» 설명 */
-export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null }: { pose: Pose; motion?: Motion; showJoints?: boolean; temps?: (number | null)[] | null }) {
+export function Go2Figure({ pose, motion = NONE, showJoints = true, showTemps = true, poseLabel, temps = null }: {
+  pose: Pose; motion?: Motion; showJoints?: boolean; showTemps?: boolean; poseLabel?: string; temps?: (number | null)[] | null;
+}) {
   const box = useRef<HTMLDivElement>(null), gl = useRef<THREE.WebGLRenderer | null>(null);
   const [rig] = useState(() => { const r = makeRig(typeof document === 'undefined' ? null : getComputedStyle(document.documentElement)); dress(r, null); return r; });
   const [tip, setTip] = useState(-1), [fail, setFail] = useState(false), [size, setSize] = useState({ w: 300, h: 260 }), [kind, setKind] = useState(rig.kind);
@@ -326,7 +345,7 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null
   useLayoutEffect(() => {
     const e = tipEl.current, v = box.current;
     if (!e || !v) { setCover(null); return; }
-    const a = e.getBoundingClientRect(), o = v.getBoundingClientRect();
+    const a = stageRect(e), o = stageRect(v);   // 무대 px(화면 맞춤 scale 아래에서도 칸 안 css px 와 같게)
     setCover({ x: a.left - o.left, y: a.top - o.top, w: a.width, h: a.height });
   }, [tip, at]);
   const under = (b: Box) => !!cover && b.x < cover.x + cover.w && cover.x < b.x + b.w && b.y < cover.y + cover.h && cover.y < b.y + b.h;
@@ -334,13 +353,13 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null
   const k = at.sketch, line = (p: readonly (readonly [number, number])[]) => p.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
   return <div className="pd-go2" data-go2-model={kind}>
     {/* 끌기 = 돌려 보기 · 휠 = 확대 · 두 번 누름 = 처음 보기. 눌러도 초점을 옮기지 않는다(mousedown 기본 막음 — 조종 키 입력 그대로, serverdrive 11-11 과 같은 이유). 그림만 — 명령 0 */}
-    <div ref={box} className="pd-go2-view" role="img" aria-label={pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)'}
+    <div ref={box} className="pd-go2-view" role="img" aria-label={poseLabel ?? (pose ? 'Go2 · 로봇이 보낸 관절·자세 (끌어서 돌려 보기)' : 'Go2 · 기본 자세(로봇 보고 없음)')}
       data-go2-orbit={moved ? 'moved' : 'home'} style={{ touchAction: 'none', cursor: 'grab' }}
       onMouseDown={(e) => e.preventDefault()} onDoubleClick={() => setView(HOME)}
-      onPointerDown={(e) => { if (e.button) return; drag.current = { x: e.clientX, y: e.clientY }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
+      onPointerDown={(e) => { if (e.button) return; drag.current = { x: sx(e), y: sy(e) }; e.currentTarget.setPointerCapture?.(e.pointerId); }}
       onPointerMove={(e) => {
         const d = drag.current; if (!d) return;
-        const dx = e.clientX - d.x, dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY;
+        const dx = sx(e) - d.x, dy = sy(e) - d.y; d.x = sx(e); d.y = sy(e);
         if (dx || dy) setView((v) => ({ ...v, az: v.az - dx * DRAG, el: clamp(v.el + dy * DRAG, EL) }));
       }} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}>
       {fail && <svg className="pd-go2-sketch" data-go2-sketch viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
@@ -357,17 +376,32 @@ export function Go2Figure({ pose, motion = NONE, showJoints = true, temps = null
     </div>
     {moved && <button type="button" className="btn" data-go2-home onMouseDown={(e) => e.preventDefault()} onClick={() => setView(HOME)}
       style={{ position: 'absolute', zIndex: 3, left: RESET.x, top: RESET.y, width: RESET.w, height: RESET.h, minHeight: 0, padding: 0, fontSize: 12 }}>처음 보기</button>}
-    {(q || temps) && <div className="pd-go2-dots" role="group" aria-label="관절 온도" style={{ width: size.w, height: size.h, zIndex: 2 }}>
+    {showTemps && (q || temps) && <div className="pd-go2-dots" role="group" aria-label="관절 온도" style={{ width: size.w, height: size.h, zIndex: 2 }}>
       {at.joints.map((j, i) => <button key={JOINTS[i]} type="button" className="pd-dot" data-go2-temp={JOINTS[i]} aria-label={tipText(i)} aria-describedby={tip === i ? 'pd-go2-tip' : undefined}
         style={{ left: j.x, top: j.y, zIndex: near[i], background: tempColor(cOf(i)) }}
         onMouseEnter={() => setTip(i)} onMouseLeave={() => setTip(-1)} onFocus={() => setTip(i)} onBlur={() => setTip(-1)} onClick={() => setTip(i)} />)}
       <span className="pd-legend" data-go2-legend style={{ width: LEGEND.w, height: LEGEND.h, right: LEGEND.pad, bottom: LEGEND.pad }}>
         {TEMP_MIN}°C<i style={{ background: `linear-gradient(90deg, ${RAMP.join(', ')})` }} />{TEMP_MAX}°C<i className="pd-legend-none" style={{ background: NO_TEMP }} title="온도 모름" /></span>
     </div>}
-    {(q || temps) && tj && <span ref={tipEl} id="pd-go2-tip" className="pd-tip" role="tooltip" data-go2-tip style={{ left: Math.min(Math.max(tj.x, 70), size.w - 70), top: tj.y - 9 }}>{tipText(tip)}</span>}
+    {showTemps && (q || temps) && tj && <span ref={tipEl} id="pd-go2-tip" className="pd-tip" role="tooltip" data-go2-tip style={{ left: Math.min(Math.max(tj.x, 70), size.w - 70), top: tj.y - 9 }}>{tipText(tip)}</span>}
     {fail && <p className="pd-go2-fail">간단한 그림(3D 를 못 그리는 브라우저)</p>}
     {spill.length > 0 && <ul className="pd-go2-more" aria-label="그림에 다 못 넣은 관절 값" data-go2-more>
       {spill.map((t) => <li key={t.name}><b>{jointName(t.name)}</b>{val(t)}</li>)}
     </ul>}
   </div>;
+}
+
+// 온도(RB-TEMP-WEB 11-19) — 옛 pcdrive.tsx 에서 옮김(로봇 탭 시안 u4 · 관제 타일 · 준비 점검이 같이 씀)
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const top = (a: unknown[]) => { const f = a.map(num).filter((v): v is number => v != null); return f.length ? Math.max(...f) : null; };
+/** 온도 보고가 이보다 오래되면(초) 온도만 «—»(그림 흐림 규칙과 따로) */
+export const TEMP_STALE_S = 3;
+export type Temps = { joints: (number | null)[]; hot: number; battery: number | null; inside: number | null } | null;
+/** 관절 12개(JOINTS 순서)·가장 뜨거운 관절·배터리 4개 중 최고·몸 안(자세 센서·본체) 중 최고. 연결이 끊겼거나 보고가 오래되면 null(지어내지 않음).
+ *  ago = 이 state 를 받은 뒤 화면 시계로 지난 초 — 나이 = age_s + ago(RV-409 4: 다음 보고를 기다리지 않고 3초 넘으면 «—») */
+export function go2Temps(s: Live['state'], fresh: boolean, ago = 0): Temps {
+  const t = s?.robot_info?.temperature;   // 계약 Go2Temperature(#407) — 값 없으면 키 없음. 받은 값은 그래도 수·길이를 확인
+  if (!fresh || s?.connection !== 'ONLINE' || !t || !(t.age_s + ago <= TEMP_STALE_S)) return null;
+  const joints = Array.isArray(t.joints) && t.joints.length === 12 ? t.joints.map(num) : JOINTS.map(() => null), hi = top(joints);
+  return { joints, hot: hi == null ? -1 : joints.indexOf(hi), battery: top(Array.isArray(t.battery) ? t.battery : []), inside: top([t.imu, ...(Array.isArray(t.body) ? t.body : [])]) };
 }

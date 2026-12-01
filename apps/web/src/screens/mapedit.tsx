@@ -2,16 +2,21 @@
 // 화면 검사는 서버(apps/server/fh_server/maps.py validate_features)와 같은 규칙 — 그래도 422 가 오면 그 요소를 고르고 쉬운 말로 알린다.
 // 캔버스는 자기 svg 의 포인터만 쓴다(창 전체 키·포인터를 잡지 않음) — STOP 단추·Space = STOP 은 App 그대로. 판 비교·되돌리기는 screens/mapdiff.tsx.
 // 틀(mapscen.tsx): 왼쪽 아이콘 도구줄 | 지도 | 오른쪽 요소 창(목록 ↔ 고른 요소 속성). 저장은 단추 줄 «저장» → 바꾼 이유 창(→ 시나리오 동선과 겹치면 물음, RB-ZONE-WEB 11-12).
+import { loginResets } from '../session';
+import { useLang } from '../lang';
+import { mapName } from './u7/map-names';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
 import { leaving } from '../menu';
 import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
-import { Hint, Pane, Pop } from './mapscen';
+import { Hint, Pane } from './mapscen';
+import { Pick } from './u4/pick';
 
 type P = [number, number];
+type Drawing = { pts: P[]; tool: Tool; dots: boolean; width: number };
+type EditStep = { features: MapFeatures; drawing?: Drawing };
 type Geo = Pick<MapVersion, 'origin' | 'resolution' | 'width' | 'height'>;
 /** 판 + 그 판의 업로드 ID(판 저장의 image). S3b 가 판 응답에 읽기 전용으로 더한다 — 지금 dev 계약에는 없어 선택 필드로 읽는다 */
 
@@ -125,6 +130,7 @@ export function serverBad(e: ApiFail): Bad {
 /** 저장 실패(422 밖) = 무엇이 + 어떻게. 403 등은 서버 문구 그대로 */
 function saveFail(e: ApiFail) {
   if (e.status === 404) return '이 층이나 지도를 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';
+  if (e.code === 'SIM_PLACE_BY_TERRAIN') return '데모 현장 지도는 보기만 합니다. 지형은 시뮬 탭 «지형 만들기» 에서 바꿉니다.';
   if (e.code === 'SERVER_BUSY') return '서버가 지금 다른 지도를 처리하고 있습니다. 잠시 뒤 다시 저장하세요.';
   if (e.code === 'TIMEOUT') return '서버가 제시간에 답하지 않았습니다. 네트워크를 확인한 뒤 다시 저장하세요.';
   return e.message;
@@ -137,12 +143,26 @@ const EMPTY: MapFeatures = { zones: [], waypoints: [], connectors: [], edits: []
 const MIN_BOX = 8;   // 화면 px — 이보다 작은 끌기(그냥 누름 포함)는 구역을 만들지 않는다
 const newId = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;   // 같은 무리 안에서만 달라야 함(서버 검사)
 const deg = (r: number) => Math.round((r * 180) / Math.PI), rad = (d: number) => (d * Math.PI) / 180;
+/** D15 길이 · 넓이(지도 m): 선 길이, 닫힌 둘레, 넓이(신발끈) · 글은 10 아래 소수 한 자리 */
+const lenOf = (q: P[], closed = false) => (closed ? [...q, q[0]] : q).reduce((a, p, k, l) => (k ? a + Math.hypot(p[0] - l[k - 1][0], p[1] - l[k - 1][1]) : 0), 0);
+const areaOf = (q: P[]) => Math.abs(q.reduce((a, p, k) => { const n = q[(k + 1) % q.length]; return a + p[0] * n[1] - n[0] * p[1]; }, 0)) / 2;
+const m1 = (n: number) => (n >= 10 ? Math.round(n).toLocaleString('ko-KR') : n.toFixed(1));
+export const measure = (q: P[], zone: boolean) => (zone && q.length >= 3 ? `넓이 ${m1(areaOf(q))} m² · 둘레 ${m1(lenOf(q, true))} m` : q.length >= 2 ? `길이 ${m1(lenOf(q))} m` : '');
+/** 격자 맞춤 간격: 판 긴 변이 60 칸 안이 되는 가장 작은 값(m) */
+const STEPS = [0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100];
+export const gridStep = (v: Pick<MapVersion, 'width' | 'height' | 'resolution'>) => { const span = Math.max(v.width, v.height) * v.resolution; return STEPS.find((g) => span / g <= 60) ?? 100; };
+const onGrid = (n: number, g: number) => Number((Math.round(n / g) * g).toFixed(4));
+/** 겹(D15): 지도 위에 보일 무리 · 지형 = 바탕 지도 그림. 숨겨도 저장 내용은 그대로 */
+const LAYS: [keyof Lay, string][] = [['zones', '구역'], ['waypoints', '지점'], ['connectors', '연결점'], ['edits', '벽'], ['terrain', '지형']];
+type Lay = Record<Group | 'terrain', boolean>;
 const pointsOf = (x: Item): P[] => ('polygon' in x ? x.polygon : 'polyline' in x ? x.polyline : [[x.x, x.y]]) as P[];
 /** 저장하지 않은 편집 — 폰 틀로 바뀌어 지도 탭이 내려가도 남겨 PC 로 돌아오면 이어 쓴다(B3). 나가기 확인·저장·로그아웃 때 비운다 */
-type Draft = { floor: string; base: MapVersion; f: MapFeatures; dirty: boolean; pts: P[]; tool: Tool; dots: boolean; width: number; reason: string };
+export type Draft = { floor: string; base: MapVersion; f: MapFeatures; dirty: boolean; pts: P[]; tool: Tool; dots: boolean; width: number; reason: string };
 /** 보낸 저장 요청(B5) — 기다리는 사이 폰 틀로 내려갔다 돌아와도 같은 층·같은 기준 판 편집이 잠금·결과를 이어받는다 */
-type Job = { floor: string; base: string; go?: string; wait: Promise<void>; done?: { ok: MapVersion } | { fail: ApiFail } };
-export const kept: { d: Draft | null; job: Job | null } = { d: null, job: null };
+export type Job = { floor: string; base: string; go?: string; wait: Promise<void>; done?: { ok: MapVersion } | { fail: ApiFail } };
+import { kept } from './keep';   // 남겨 둔 편집(11-29 keep.ts 로 · App 이 이 화면 없이 읽게)
+export { kept };
+loginResets.push(() => { kept.d = null; kept.job = null; });   // 로그인 화면이 되면 비움(session.tsx)
 addEventListener('beforeunload', (e) => { if (kept.d) { e.preventDefault(); e.returnValue = ''; } });
 const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편집 내용은 그대로 있습니다. «새로 불러오기»를 누르면 지금 편집 내용을 잃습니다.';
 
@@ -151,6 +171,7 @@ const STALE = '다른 사람이 먼저 이 층의 지도를 바꿨습니다. 편
  *  moved = 남겨 둔 편집을 이어 쓰는데 그 사이 승인 판이 바뀜 → STALE 과 같은 안내 */
 export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot, pick: picker, name, foot }: { v: MapVersion; p: Place; cancel?: AbortSignal; saved: (v: MapVersion) => void; toScen?: (scenario: string) => void; quit: () => void; recheck: () => void; moved?: boolean; slot?: HTMLElement | null;
   pick?: (n: number) => ReactNode; name?: string; foot?: ReactNode }) {
+  const lang = useLang();
   const [k] = useState(() => (kept.d?.floor === p.floor.id && kept.d.base.id === v.id ? kept.d : null));
   const [f, setF] = useState<MapFeatures>(() => k?.f ?? JSON.parse(JSON.stringify({ ...v.features, edits: v.features.edits ?? [] })));
   const [dirty, setDirty] = useState(k?.dirty ?? false), [tool, setTool] = useState<Tool>(k?.tool ?? 'pick'), [pts, setPts] = useState<P[]>(k?.pts ?? []), [sel, setSel] = useState(''), [width, setWidth] = useState(k?.width ?? 0.1);
@@ -159,15 +180,19 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const mine = (j: Job | null): j is Job => !!j && j.floor === p.floor.id && j.base === v.id;
   const [reason, setReason] = useState(k?.reason ?? ''), [busy, setBusy] = useState(() => mine(kept.job)), [msg, setMsg] = useState<Msg>(null), [bad, setBad] = useState<Bad | null>(null), [stale, setStale] = useState(false);
   const [ask, setAsk] = useState<{ text: string; yes: string; go: () => void } | null>(null);
-  // 지운 요소 되돌리기 한 번 — after = 지운 직후 요소(그 뒤 다른 편집이 생기면 사라진다), open = 오른쪽 요소 창 펼침
-  const [undo, setUndo] = useState<{ text: string; f: MapFeatures; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
+  // 지우기 알림은 마지막 단계인 동안 같은 되돌리기 동작을 제공한다.
+  const [undo, setUndo] = useState<{ text: string; after: MapFeatures } | null>(null), [open, setOpen] = useState(true);
+  // D15: 편집 한 단계씩 되돌리기 · 다시(끌기 한 번 = 한 단계 · 최근 100) · 격자 맞춤 · 겹 · 원본(편집 시작 판 요소)
+  const [hist, setHist] = useState<{ past: EditStep[]; future: EditStep[] }>({ past: [], future: [] });
+  const [grid, setGrid] = useState(false), step = gridStep(v), [lay, setLay] = useState<Lay>({ zones: true, waypoints: true, connectors: true, edits: true, terrain: true });
+  const base0 = useMemo(() => JSON.stringify({ ...v.features, edits: v.features.edits ?? [] }), [v]);
   // 저장 중에는 편집을 모두 막는다 — 캔버스 누름·끌기·그리기와 모든 고치기(보낸 내용과 초안이 달라지지 않게). STOP 은 App 머리줄 그대로
   // over = 저장 직전 겹침 검사 결과(겹치는 시나리오 목록, null = 검사 실패) — 저장 창 안에서 묻는다. checking = 검사 중(편집 잠금)
   const [over, setOver] = useState<{ list: ZoneOverlaps['scenarios'] | null } | null>(null), [checking, setChecking] = useState(false);
   const lock = busy || checking;
   const [saving, setSaving] = useState(false);   // 바꾼 이유 창(단추 줄 «저장»)
   useEffect(() => { if (lock) { drag.current = null; rect.current = null; setBox(null); } }, [lock]);
-  const others = p.building.floors.filter((x) => x.id !== p.floor.id), svg = useRef<SVGSVGElement>(null), drag = useRef<{ key: string; from: P; orig: MapFeatures } | null>(null);
+  const others = p.building.floors.filter((x) => x.id !== p.floor.id), svg = useRef<SVGSVGElement>(null), drag = useRef<{ key: string; from: P; orig: MapFeatures; vi?: number; moved?: boolean } | null>(null);
   const r = Math.max(v.width, v.height) / 100, zone = tool === 'NO_GO' || tool === 'SLOW', line = tool === 'WALL';
   const fit = useFit(v);   // 처음 화면은 편집 시작 때 판 요소 기준(그리는 동안 다시 맞추지 않음)
 
@@ -223,14 +248,31 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     api.version(fl.approved_version_id, cancel).then(shape(isVersion)).then((x) => setPairs((o) => ({ ...o, [fl.id]: x.features.connectors.filter((k) => k.pair_floor_id === p.floor.id) })), () => {});
   }, [pairFloor]);
 
-  const put = (n: MapFeatures) => { if (lock) return; setF(n); setDirty(true); setBad(null); setMsg(null); setStale(false); };
+  /** 편집 하나 · rec = 되돌리기 단계로 남김(끌기는 첫 움직임만) */
+  const put = (n: MapFeatures, rec = true, drawing?: Drawing) => {
+    if (lock) return;
+    if (rec) setHist((h) => ({ past: [...h.past, { features: f, drawing }].slice(-100), future: [] }));
+    setF(n); setDirty(JSON.stringify(n) !== base0); setUndo(null); setBad(null); setMsg(null); setStale(false);
+  };
+  /** 되돌리기 · 다시: 그 단계의 요소로 · 없어진 요소를 고르고 있었으면 고르기 풂 */
+  const step1 = (back: boolean) => {
+    if (lock) return;
+    const step = back ? hist.past[hist.past.length - 1] : hist.future[0];
+    if (!step) return;
+    const current = { features: f, drawing: step.drawing && { pts, tool, dots, width } };
+    setHist(back ? { past: hist.past.slice(0, -1), future: [current, ...hist.future] } : { past: [...hist.past, current], future: hist.future.slice(1) });
+    setF(step.features); setDirty(JSON.stringify(step.features) !== base0); setUndo(null); setBad(null); setMsg(null);
+    if (step.drawing) { setPts(step.drawing.pts); setTool(step.drawing.tool); setDots(step.drawing.dots); setWidth(step.drawing.width); }
+    if (sel && !itemOf(step.features, sel)) setSel('');
+  };
+  const snapP = (q: P): P => (grid ? [onGrid(q[0], step), onGrid(q[1], step)] : q);
   const swap = (g: Group, i: number, x: Item) => put({ ...f, [g]: (f[g] as Item[]).map((o, k) => (k === i ? x : o)) });
   const add = (g: Group, x: Item) => { put({ ...f, [g]: [...f[g], x] }); setSel(`${g}.${f[g].length}`); };
   /** 지우기(목록 ✕·지도 X·«이 요소 지우기») — 확인창 없이 «되돌리기» 한 번 */
   const drop = (k: string) => {
     if (lock) return;
     const [g, i] = split(k), n = { ...f, [g]: (f[g] as Item[]).filter((_, j) => j !== i) };
-    put(n); setSel(''); setUndo({ text: `${label(f, k).replace(/: $/, '')} 지움`, f, after: n });
+    put(n); setSel(''); setUndo({ text: `${label(f, k).replace(/: $/, '')} 지움`, after: n });
   };
   // 같은 도구는 그대로, 같은 갈래(구역↔구역)는 그리던 점을 이어 쓰고, 그 밖은 점을 지울지 묻는다
   const pick = (t: Tool) => {
@@ -244,11 +286,28 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     if (pts.length && !d) setAsk({ text: `그리던 점 ${pts.length}개를 지우고 끌어서 그리기로 바꿀까요?`, yes: '바꾸기', go }); else go();
   };
 
+  // D15 단축키: Ctrl(Cmd)+Z 되돌리기 · +Shift / Ctrl+Y 다시 · Delete · Backspace = 고른 요소 지우기. 입력 칸 · 고르기 칸 안에서는 그 칸 몫
+  const keyRef = useRef((_: KeyboardEvent) => {});
+  keyRef.current = (e) => {
+    if (lock || ask || e.defaultPrevented) return;
+    const t = e.target instanceof Element ? e.target : null;
+    if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+    const mod = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
+    if (mod && k === 'z') { e.preventDefault(); step1(!e.shiftKey); }
+    else if (mod && k === 'y') { e.preventDefault(); step1(false); }
+    else if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && sel && itemOf(f, sel)) { e.preventDefault(); drop(sel); }
+  };
+  useEffect(() => { const h = (e: KeyboardEvent) => keyRef.current(e); addEventListener('keydown', h); return () => removeEventListener('keydown', h); }, []);
+  const showLay = (k: keyof Lay) => { setLay({ ...lay, [k]: !lay[k] }); if (lay[k] && k !== 'terrain' && sel.startsWith(`${k}.`)) setSel(''); };
+  const fv: MapFeatures = { zones: lay.zones ? f.zones : [], waypoints: lay.waypoints ? f.waypoints : [], connectors: lay.connectors ? f.connectors : [], edits: lay.edits ? f.edits : [] };
+  const vxs = (sg === 'zones' || sg === 'edits') && cur && lay[sg] && !lock && !pts.length ? pointsOf(cur) : null;   // 고른 구역 · 선의 꼭짓점 손잡이
   const at = (e: PointerEvent): P => fromScreen(svg.current!, v, e.clientX, e.clientY);
   const down = (e: PointerEvent<SVGSVGElement>) => {
     if (e.button !== 0 || lock) return;
     const q = at(e), t = e.target as Element, del = t.closest('[data-del]')?.getAttribute('data-del');
     if (del) return drop(del);
+    const vx = t.closest('[data-vertex]')?.getAttribute('data-vertex');
+    if (vx) { const [vk, j] = vx.split(':'); drag.current = { key: vk, from: q, orig: f, vi: Number(j) }; svg.current!.setPointerCapture?.(e.pointerId); return; }
     const k = t.closest('[data-key]')?.getAttribute('data-key') ?? '';
     // 고르기 도구, 또는 사각형 구역 도구로 그려 둔 구역을 누름 = 고르고 끌어 옮기기(구역은 꼭짓점 모두 같이)
     if (tool === 'pick' || (zone && !dots && k.startsWith('zones.'))) {
@@ -261,21 +320,27 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
     if (zone && !dots) { rect.current = [e.clientX, e.clientY]; setBox([rect.current, rect.current]); svg.current!.setPointerCapture?.(e.pointerId); return; }
     if (tool === 'connector') {
       if (!others.length) return setMsg({ text: '같은 건물에 다른 층이 없어 연결점을 놓을 수 없습니다. «장소 고치기»에서 층을 먼저 만드세요.' });
-      add('connectors', { id: newId(), kind: 'STAIRS', pair_floor_id: others[0].id, x: q[0], y: q[1], yaw: 0 });
-    } else setPts([...pts, q]);
+      const c = snapP(q); add('connectors', { id: newId(), kind: 'STAIRS', pair_floor_id: others[0].id, x: c[0], y: c[1], yaw: 0 });
+    } else setPts([...pts, snapP(q)]);
   };
   const move = (e: PointerEvent<SVGSVGElement>) => {
     if (rect.current) { if (!lock) setBox([rect.current, [e.clientX, e.clientY]]); return; }
     const d = drag.current;
     if (!d || lock) return;
-    const q = at(e), dx = q[0] - d.from[0], dy = q[1] - d.from[1], [g, i] = split(d.key), x = d.orig[g][i] as Item, sh = ([a, b]: P): P => [a + dx, b + dy];
+    const q = at(e), dx = grid ? onGrid(q[0] - d.from[0], step) : q[0] - d.from[0], dy = grid ? onGrid(q[1] - d.from[1], step) : q[1] - d.from[1], [g, i] = split(d.key), x = d.orig[g][i] as Item, sh = ([a, b]: P): P => [a + dx, b + dy];
+    if (d.vi != null) {   // 꼭짓점 하나만(D15)
+      const c = snapP(q), set = (l: P[]) => l.map((o, j) => (j === d.vi ? c : o));
+      if (!inside(v, c[0], c[1])) return;
+      const n: Item = 'polygon' in x ? { ...x, polygon: set(x.polygon as P[]) } : 'polyline' in x ? { ...x, polyline: set(x.polyline as P[]) } : x;
+      put({ ...d.orig, [g]: (d.orig[g] as Item[]).map((o, k) => (k === i ? n : o)) }, !d.moved); d.moved = true; return;
+    }
     if (!dx && !dy) return;
     const n: Item = 'polygon' in x ? { ...x, polygon: (x.polygon as P[]).map(sh) } : 'polyline' in x ? { ...x, polyline: (x.polyline as P[]).map(sh) } : { ...x, x: x.x + dx, y: x.y + dy };
     if (!pointsOf(n).every(([a, b]) => inside(v, a, b))) return;   // 범위 밖으로는 옮기지 않는다(마지막 자리에 둠)
-    put({ ...d.orig, [g]: (d.orig[g] as Item[]).map((o, k) => (k === i ? n : o)) });
+    put({ ...d.orig, [g]: (d.orig[g] as Item[]).map((o, k) => (k === i ? n : o)) }, !d.moved); d.moved = true;
   };
   /** 화면 사각형(두 모서리) → 지도 좌표 네 꼭짓점. 화면 축 사각형이라 origin 이 돌아 있어도 보이는 그대로 */
-  const corners = ([a, b]: [P, P]): P[] => ([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]] as P[]).map(([x, y]) => fromScreen(svg.current!, v, x, y));
+  const corners = ([a, b]: [P, P]): P[] => ([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]] as P[]).map(([x, y]) => snapP(fromScreen(svg.current!, v, x, y)));
   const end = (e: PointerEvent<SVGSVGElement>) => {
     drag.current = null;
     const a = rect.current;
@@ -360,24 +425,87 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const zx = sg === 'zones' && cur && !lock ? (cur as MapZone).polygon.map(([x, y]) => toPixel(v, x, y)) : null;   // 고른 구역의 X 자리 = 그림 오른쪽 위 모서리
   const note = <Note m={msg} />;
 
-  return <>
-    {/* 주 동작 = 단추 줄 오른쪽 끝(FloorView 가 준 자리) → 바꾼 이유 칸이 있는 작은 창 */}
-    {slot && createPortal(<><span className="mx-tag" data-changed>바뀐 요소 {changed}</span>
-      <button type="button" className="btn" disabled={lock} onClick={out}>버리고 나가기</button>
-      <button type="button" className="btn pri" disabled={lock || !v.upload_id} title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}
-      aria-expanded={saving} onClick={() => setSaving(true)}>저장</button></>, slot)}
+  const terrains = [
+    ['stairs', '계단', '<path d="M3 20h4v-4h4v-4h4V8h4V4"/>'],
+    ['ramp', '경사', '<path d="M3 20 21 6v14z"/>'],
+    ['gap', '틈', '<path d="M3 8h6v8H3m12-8h6v8h-6"/>'],
+    ['box', '상자', '<rect x="5" y="5" width="14" height="14" rx="1"/>'],
+  ] as const;
+  const addTerrain = (tool: typeof terrains[number][0] | 'select') => {
+    const go = () => { location.hash = `#/terrain?add=${tool}`; };
+    if (unsaved) setAsk({ text: '저장하지 않은 지도 편집이 있습니다. 편집 내용을 버리고 지형 만들기로 갈까요?', yes: '지형 만들기로', go: () => {
+      leaving.ask = null; left.current = true; go();
+    } }); else go();
+  };
+  const ic = (d: string, w = 17) => <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: `${w}px`, height: `${w}px` }} dangerouslySetInnerHTML={{ __html: d }} />;
+  const nNoGo = f.zones.filter((z) => z.type === 'NO_GO').length, nSlow = f.zones.filter((z) => z.type === 'SLOW').length;
+  // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
+  return <div className={`proto${document.documentElement.dataset.theme === 'light' ? ' light' : ''} u7`} aria-label="지도 편집 화면" data-u7="u7_5_edit">
+    <div className="pane side"><span className="ttl">지형 추가</span>
+      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>시뮬 지형을 만들고 모의 실행으로 확인합니다.</p>
+      <div className="h3">시뮬 지형</div>
+      {terrains.map(([kind, name, icon]) => <button key={kind} type="button" className="btns lay" disabled={lock} style={{ width: '100%', marginBottom: 6 }} data-terrain={kind} onClick={() => addTerrain(kind)}>{ic(icon)}{name}</button>)}
+      <div className="h3" style={{ marginTop: '22px' }}>이번 편집</div>
+      <div className="esum" data-edit-sum>
+        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-new" />바뀐 요소 {changed}</div>
+        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
+        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div></div>
+      <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
+        {LAYS.map(([k, t]) => <label key={k} className="lay" data-edit-layer={k}><i className="sw2" style={{ background: k === 'zones' ? 'var(--bad)' : k === 'waypoints' ? 'var(--accent)' : k === 'connectors' ? 'var(--warn)' : k === 'edits' ? 'var(--muted)' : 'var(--mu2)' }} aria-hidden="true" />{t}
+          <input type="checkbox" role="switch" className="u7-hide" checked={lay[k]} onChange={() => showLay(k)} /><span className={`sw${lay[k] ? ' on' : ''}`} aria-hidden="true" /></label>)}</div>
+      <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>저장하면 새 버전이 생깁니다. 임무 탭 모의 실행에서 이 버전을 고르면, 실제 로봇에 보내기 전에 시뮬로 먼저 걸어 봅니다.</div>
+    </div>
+    <div className="head">
+      <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
+      <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
+      <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
+      <span className="tag" style={{ height: '30px', fontSize: '13px' }} data-changed>바뀐 요소 {changed}</span>
+      <div className="seg2" style={{ marginLeft: 'auto' }}><span className="on">2D 보기</span><span aria-disabled="true" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5 }}>3D 보기</span></div>
+      <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}>취소</div>
+      <form className="row" style={{ gap: '8px' }} onSubmit={save} noValidate aria-label="지도 저장">
+        <label className="row" style={{ gap: '6px', fontSize: '13px', fontWeight: '600' }}><span className="mu2">바꾼 이유</span>
+          <input className="g dk" style={{ position: 'relative', height: '46px', width: '220px', padding: '0 12px', borderRadius: '12px', color: 'inherit', font: 'inherit' }} maxLength={2000} value={reason} disabled={lock || !!over} onChange={(e) => lock || setReason(e.target.value)} /></label>
+        <button type="submit" className="btnp" style={{ height: '46px', padding: '0 20px', fontSize: '14.5px', border: 0 }} disabled={lock || !v.upload_id} hidden={!!over}
+          title={v.upload_id ? undefined : '이 지도는 아직 편집 저장을 지원하지 않습니다'}>새 버전으로 저장</button>
+      </form>
+    </div>
+    {(over || checking || busy || (saving && msg) || stale) && <div className="pane" style={{ right: '24px', top: '160px', width: '420px', padding: '16px 18px', zIndex: 8, display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }} aria-label="저장 확인" data-save-pane>
+      {over && (over.list ? <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap>
+          <p className="fh-msg" role="alert">시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?</p>
+          <ul className="fh-list" aria-label="겹치는 시나리오">{over.list.map((x) => <li key={x.scenario_id} className="lbl">{overlapText(x)}</li>)}</ul>
+          <p className="lv-note">예 = 지도를 저장하고 «{over.list[0].scenario_name}» 편집으로 갑니다{over.list.length > 1 ? '. 나머지는 시나리오 목록에 «수정 필요»로 보입니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 이어 갑니다.</p>
+          <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send(over.list![0].scenario_id)}>예</button>
+            <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>아니요</button></div></div>
+        : <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap="fail">
+          <p className="fh-msg" role="alert">겹침을 확인하지 못했습니다. 시나리오 동선과 겹치는지 모르는 채로 저장할까요?</p>
+          <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send()}>그래도 저장</button>
+            <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>계속 편집</button></div></div>)}
+      {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중</p>}
+      {stale && !over && <div className="fh-row"><button type="button" className="btn" onClick={() => setAsk({ text: '새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?', yes: '새로 불러오기', go: () => { leaving.ask = null; left.current = true; quit(); recheck(); } })}>새로 불러오기</button></div>}
+      {busy && <p className="lv-note" role="status">저장하는 중</p>}
+      {saving && note}
+    </div>}
+    <div className="view" style={{ right: '24px', overflow: 'hidden' }}>
     {/* 저장 중엔 편집 입력을 모두 막는다(요청 뒤 바꾼 것이 201 뒤 사라지지 않게) — STOP 은 App 머리줄이라 그대로 */}
     <fieldset disabled={lock} style={{ display: 'contents' }}>
     <div className="mx-body" aria-label="지도 편집">
       <div className="mx-tools" role="toolbar" aria-label="편집 도구" aria-orientation="vertical">
         {TOOLS.map(([t, text], i) => <span key={t} style={{ display: 'contents' }}>{(i === 1 || i === 4) && <hr />}
           <button type="button" className="btn" aria-pressed={tool === t} title={text} disabled={lock} onClick={() => pick(t)}>{ICON[t]}<span className="mx-sr">{text}</span></button></span>)}
+        <hr />
+        <button type="button" className="btn" title="되돌리기 (Ctrl+Z)" disabled={lock || !hist.past.length} data-step="back" onClick={() => step1(true)}>{ICON2.back}<span className="mx-sr">되돌리기</span></button>
+        <button type="button" className="btn" title="다시 실행 (Ctrl+Shift+Z)" disabled={lock || !hist.future.length} data-step="fwd" onClick={() => step1(false)}>{ICON2.fwd}<span className="mx-sr">다시 실행</span></button>
+        <button type="button" className="btn" title="원본으로 되돌리기" disabled={lock || !unsaved} data-reset onClick={() => setAsk({ text: `편집한 내용을 모두 버리고 원본(v${v.number})으로 되돌릴까요? 되돌린 뒤에도 Ctrl+Z 로 돌아옵니다.`, yes: '원본으로 되돌리기',
+          go: () => { put(JSON.parse(base0) as MapFeatures, true, { pts, tool, dots, width }); setPts([]); setSel(''); } })}>{ICON2.reset}<span className="mx-sr">원본으로</span></button>
+        <button type="button" className="btn" title={`격자 맞춤 (${step} m)`} aria-pressed={grid} data-snap onClick={() => setGrid(!grid)}>{ICON2.grid}<span className="mx-sr">격자 맞춤</span></button>
       </div>
       <div className="mx-map">
         <MapFrame ref={svg} {...fit} photo={v} edit at={{ right: 8, bottom: 8, alignItems: 'flex-end' }} role="img" aria-label="편집 중인 지도" data-map data-edit onPointerDown={down} onPointerMove={move} onPointerUp={end} onPointerCancel={end}
           style={{ display: 'block', width: '100%', height: '100%', userSelect: 'none', WebkitUserSelect: 'none', cursor: tool === 'pick' ? 'default' : 'crosshair' }}>
-          <MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} />
-          <Shapes v={v} f={f} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
+          {lay.terrain && <><MapImage id={v.id} width={v.width} height={v.height} onError={() => setMsg({ text: '지도 그림을 불러오지 못했습니다. 보기로 돌아가 다시 불러오세요.' })} /></>}
+          {grid && <Grid v={v} step={step} />}
+          <Shapes v={v} f={fv} sel={sel} bad={bad ? keyOf(bad.path) : undefined} />
+          {vxs && <g data-vertices>{vxs.map(([x, y], j) => { const [a, b] = toPixel(v, x, y); return <circle key={j} data-vertex={`${sel}:${j}`} cx={a} cy={b} r={r * 0.55} style={{ fill: 'var(--paper)', stroke: 'var(--accent)', strokeWidth: 2, cursor: 'move' }} vectorEffect="non-scaling-stroke"><title>꼭짓점 끌기</title></circle>; })}</g>}
           {pts.length > 0 && <g data-drawing>
             <polyline points={pts.map(([x, y]) => toPixel(v, x, y).join(',')).join(' ')} style={{ fill: 'none', stroke: color, strokeWidth: 2, strokeDasharray: '4 3' }} vectorEffect="non-scaling-stroke" />
             {pts.map(([x, y], k) => { const [a, b] = toPixel(v, x, y); return <circle key={k} cx={a} cy={b} r={r * 0.6} style={{ fill: color }} />; })}
@@ -399,10 +527,12 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
               <button type="button" className="btn" disabled={lock || !pts.length} onClick={() => setPts(pts.slice(0, -1))}>되돌리기</button>
               <button type="button" className="btn" disabled={lock || !pts.length} onClick={() => setPts([])}>지우기</button>
             </>}
+            {pts.length >= 2 && <span className="lbl" data-measure>{measure(pts, zone)}</span>}
             {line && <label className="fh-row"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} style={{ width: 96 }} value={Number.isFinite(width) ? width : ''} onChange={(e) => lock || setWidth(num(e.target.value))} /></label>}
           </div>}
+          {grid && <p className="lv-note" data-grid-step>격자 {step} m</p>}
           {back && <div className="fh-row" role="status" data-undo><span>{back.text}</span>
-            <button type="button" className="btn" onClick={() => { put(back.f); setUndo(null); }}>되돌리기</button></div>}
+            <button type="button" className="btn" onClick={() => step1(true)}>되돌리기</button></div>}
         </div>
         <Hint text={short} more={hint} />
       </div>
@@ -414,11 +544,13 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         {bad && <p className="fh-msg mx-in" role="alert" tabIndex={-1} data-bad>{label(f, keyOf(bad.path))}{bad.text}</p>}
         {cur ? <div className="fh-form mx-in" role="group" aria-label="고른 요소">
           <b className="mx-sr">{label(f, sel).replace(/: $/, '')}</b>
+          {(sg === 'zones' || sg === 'edits') && <p className="lbl" data-measure>{measure(pointsOf(cur), sg === 'zones')}</p>}
           {sg === 'zones' && <>
             <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={(cur as MapZone).name} onChange={(e) => swap('zones', si, { ...(cur as MapZone), name: e.target.value })} /></label>
-            <label className="fh-field"><span>종류</span><select className="inp" value={(cur as MapZone).type} onChange={(e) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = e.target.value as MapZone['type'];
-                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }}>
-              <option value="NO_GO">접근 금지</option><option value="SLOW">감속</option></select></label>
+            {/* 펼침은 우리 Pick(브라우저 기본 select 아님 · 팀장 02:43 8 번) */}
+            <div className="fh-field"><span>종류</span><Pick label="종류" value={(cur as MapZone).type} items={[{ value: 'NO_GO', label: '접근 금지' }, { value: 'SLOW', label: '감속' }]}
+              onChange={(v) => { const { max_speed_mps: _, ...z } = cur as MapZone, t = v as MapZone['type'];
+                swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }} /></div>
             {/* 감속 구역만: 비우면 «값 없음»(옛 구역 그대로 저장 가능). 접근 금지 구역에는 칸이 없다 */}
             {(cur as MapZone).type === 'SLOW' && <label className="fh-field"><span>최고 속도(m/s)</span>
               <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="값 없음" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
@@ -433,19 +565,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
           </>}
           {sg === 'connectors' && (() => { const c = cur as MapConnector;
             return <>
-              <label className="fh-field"><span>종류</span><select className="inp" value={c.kind} onChange={(e) => swap('connectors', si, { ...c, kind: e.target.value as MapConnector['kind'] })}>
-                <option value="STAIRS">계단</option><option value="ELEVATOR">엘리베이터</option></select></label>
-              <label className="fh-field"><span>짝 층(같은 건물)</span><select className="inp" value={c.pair_floor_id} onChange={(e) => swap('connectors', si, { ...c, pair_floor_id: e.target.value, id: newId() })}>
-                {others.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+              <div className="fh-field"><span>종류</span><Pick label="종류" value={c.kind} items={[{ value: 'STAIRS', label: '계단' }, { value: 'ELEVATOR', label: '엘리베이터' }]}
+                onChange={(v) => swap('connectors', si, { ...c, kind: v as MapConnector['kind'] })} /></div>
+              <div className="fh-field"><span>짝 층(같은 건물)</span><Pick label="짝 층(같은 건물)" value={c.pair_floor_id} items={others.map((o) => ({ value: o.id, label: o.name }))}
+                onChange={(v) => swap('connectors', si, { ...c, pair_floor_id: v, id: newId() })} /></div>
             </>; })()}
           {sg === 'edits' && <label className="fh-field"><span>굵기(m)</span><input className="inp" type="number" min={0.01} max={100} step={0.05} value={Number.isFinite((cur as MapEdit).width) ? (cur as MapEdit).width : ''}
             onChange={(e) => swap('edits', si, { ...(cur as MapEdit), width: num(e.target.value) })} /></label>}
           <details className="fh-fold"><summary>더 보기</summary>
             {sg === 'connectors' && (() => { const c = cur as MapConnector, cands = (pairs[c.pair_floor_id] ?? []).filter((k) => k.id === c.id || !f.connectors.some((o) => o.id === k.id));
-              return <label className="fh-field"><span>짝 연결점</span><select className="inp" value={cands.some((k) => k.id === c.id) ? c.id : ''}
-                onChange={(e) => { const k = cands.find((x) => x.id === e.target.value); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }}>
-                <option value="">새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)</option>
-                {cands.map((k) => <option key={k.id} value={k.id}>{`짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})`}</option>)}</select></label>; })()}
+              return <div className="fh-field"><span>짝 연결점</span><Pick label="짝 연결점" value={cands.some((k) => k.id === c.id) ? c.id : ''}
+                items={[{ value: '', label: '새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)' }, ...cands.map((k) => ({ value: k.id, label: `짝 층의 ${KIND[k.kind] ?? ''} 연결점 (${k.x.toFixed(1)}, ${k.y.toFixed(1)})` }))]}
+                onChange={(v) => { const k = cands.find((x) => x.id === v); swap('connectors', si, k ? { ...c, id: k.id, kind: k.kind } : { ...c, id: newId() }); }} /></div>; })()}
             <div className="fh-row"><button type="button" className="btn" disabled={lock} onClick={() => drop(sel)}>이 요소 지우기</button></div>
           </details>
         </div>
@@ -460,29 +591,16 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
         {foot && <div className="mx-foot">{foot}</div>}
       </Pane>
     </div>
-    <Pop open={saving} close={() => setSaving(false)} label="지도 저장">
-      <form className="fh-form" onSubmit={save} noValidate aria-label="지도 저장">
-        <label className="fh-field"><span>바꾼 이유</span><input className="inp" maxLength={2000} value={reason} disabled={!!over} onChange={(e) => lock || setReason(e.target.value)} /></label>
-        {/* 겹침 물음: 예 = 저장하고 첫 시나리오 편집으로(나머지는 목록에 «수정 필요»), 아니요 = 저장하지 않고 편집 계속. 검사 실패 = 알리고 고르게 */}
-        {over && (over.list ? <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap>
-            <p className="fh-msg" role="alert">시나리오 동선과 겹칩니다. 시나리오를 수정하시겠습니까?</p>
-            <ul className="fh-list" aria-label="겹치는 시나리오">{over.list.map((x) => <li key={x.scenario_id} className="lbl">{overlapText(x)}</li>)}</ul>
-            <p className="lv-note">예 = 지도를 저장하고 «{over.list[0].scenario_name}» 편집으로 갑니다{over.list.length > 1 ? '. 나머지는 시나리오 목록에 «수정 필요»로 보입니다' : ''}. 아니요 = 저장하지 않고 지도 편집을 계속합니다.</p>
-            <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send(over.list![0].scenario_id)}>예</button>
-              <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>아니요</button></div></div>
-          : <div className="fh-form" role="group" aria-label="겹침 확인" data-overlap="fail">
-            <p className="fh-msg" role="alert">겹침을 확인하지 못했습니다. 시나리오 동선과 겹치는지 모르는 채로 저장할까요?</p>
-            <div className="fh-row"><button type="button" className="btn pri" data-overlap-yes onClick={() => send()}>그래도 저장</button>
-              <button type="button" className="btn" data-overlap-no onClick={() => { setOver(null); setSaving(false); }}>계속 편집</button></div></div>)}
-        {checking && <p className="lv-note" role="status">시나리오 동선과 겹치는지 확인하는 중…</p>}
-        <div className="fh-row" hidden={!!over}><button type="submit" className="btn pri" disabled={lock || !v.upload_id}>저장</button>
-          {stale && <button type="button" className="btn" onClick={() => setAsk({ text: '새로 불러오면 지금 편집 내용을 잃습니다. 새로 불러올까요?', yes: '새로 불러오기', go: () => { leaving.ask = null; left.current = true; quit(); recheck(); } })}>새로 불러오기</button>}</div>
-        {busy && <p className="lv-note" role="status">저장하는 중…</p>}
-        {saving && note}
-      </form>
-    </Pop>
     </fieldset>
-  </>;
+    {/* 금지 구역 = 지금의 접근 금지 그리기 · 물체 · 점 정리 = 서버 기능 없음(꺼 둠) */}
+    <div className="tl" style={{ left: '56px', bottom: '48px', display: 'flex', flexDirection: 'column', gap: '8px', zIndex: 6 }} data-u7-tools>
+      <button type="button" className="g dk tool" data-u7-tool="terrain" disabled={lock} onClick={() => addTerrain('select')}>{ic('<path d="m8 3 4 8 5-5 5 15H2L8 3z"/>', 20)}지형 추가</button>
+      {([['object', '물체 추가', '<path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/>'], ['points', '점 정리', '<circle cx="12" cy="12" r="3"/><path d="M3 3l18 18"/>']] as const).map(([k, name, d]) =>
+        <div key={k} className="g dk tool" role="button" tabIndex={-1} aria-disabled="true" title={`${name} · 서버에 아직 없음`} style={{ opacity: 0.5 }} data-u7-tool={k}>{ic(d, 20)}{name}</div>)}
+      <div className={`g dk tool${tool === 'NO_GO' ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={tool === 'NO_GO'} data-u7-tool="nogo" onClick={() => pick(tool === 'NO_GO' ? 'pick' : 'NO_GO')}>{ic('<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>', 20)}금지 구역</div>
+    </div>
+    </div>
+  </div>;
 }
 
 /** 요소 목록 순서(구역·지점·연결점·지우개/벽 선) — 키 «무리.번호» */
@@ -511,6 +629,21 @@ const ICON: Record<Tool, JSX.Element> = {
   connector: ic(<path d="M3 17h4v-4h4V9h4V5h2" />),
   WALL: ic(<path d="M4 16L16 4" style={{ strokeWidth: 3.5 }} />),
 };
+const ICON2: Record<'back' | 'fwd' | 'reset' | 'grid', JSX.Element> = {
+  back: ic(<><path d="M7 4 3 8l4 4" /><path d="M3 8h9a5 5 0 0 1 0 10H9" /></>),
+  fwd: ic(<><path d="m13 4 4 4-4 4" /><path d="M17 8H8a5 5 0 0 0 0 10h3" /></>),
+  reset: ic(<><path d="M3 10a7 7 0 1 0 2-5" /><path d="M3 3v4h4" /></>),
+  grid: ic(<><path d="M3 7h14M3 13h14M7 3v14M13 3v14" /></>),
+};
+/** 격자(D15 격자 맞춤): 판 범위에 step(m) 간격 선 · 누름은 받지 않음 */
+function Grid({ v, step }: { v: MapVersion; step: number }) {
+  const [ox, oy] = v.origin, w = v.width * v.resolution, h = v.height * v.resolution, xs: number[] = [], ys: number[] = [];
+  for (let x = Math.ceil(ox / step) * step; x <= ox + w + 1e-9; x += step) xs.push(x);
+  for (let y = Math.ceil(oy / step) * step; y <= oy + h + 1e-9; y += step) ys.push(y);
+  const ln = (a: P, b: P, k: string) => { const [x1, y1] = toPixel(v, a[0], a[1]), [x2, y2] = toPixel(v, b[0], b[1]); return <line key={k} x1={x1} y1={y1} x2={x2} y2={y2} />; };
+  return <g data-grid={String(step)} style={{ stroke: 'var(--accent)', strokeOpacity: 0.22, strokeWidth: 1, pointerEvents: 'none' }} vectorEffect="non-scaling-stroke">
+    {xs.map((x, k) => ln([x, oy], [x, oy + h], `x${k}`))}{ys.map((y, k) => ln([ox, y], [ox + w, y], `y${k}`))}</g>;
+}
 
 /** 요소 창 줄의 종류 표시(지도 위 모양과 같은 색·모양) */
 export function Glyph({ f, k }: { f: MapFeatures; k: string }) {
@@ -528,7 +661,7 @@ export function Glyph({ f, k }: { f: MapFeatures; k: string }) {
 export function DelX({ at: [x, y], r, k, label }: { at: P; r: number; k: string; label: string }) {
   const d = r * 0.45;
   return <g data-del={k} role="button" aria-label={label} style={{ cursor: 'pointer' }}>
-    <circle cx={x} cy={y} r={r} style={{ fill: 'var(--bad)', stroke: '#FFFFFF', strokeWidth: 1.5 }} vectorEffect="non-scaling-stroke" />
+    <circle cx={x} cy={y} r={r} style={{ fill: 'var(--bad-strong)', stroke: '#FFFFFF', strokeWidth: 1.5 }} vectorEffect="non-scaling-stroke" />
     <path d={`M${x - d} ${y - d}L${x + d} ${y + d}M${x + d} ${y - d}L${x - d} ${y + d}`} style={{ stroke: '#FFFFFF', strokeWidth: 2, pointerEvents: 'none' }} vectorEffect="non-scaling-stroke" />
     <title>{label}</title></g>;
 }

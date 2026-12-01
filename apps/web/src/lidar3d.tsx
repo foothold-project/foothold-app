@@ -1,16 +1,19 @@
 // 조종 화면 라이다 칸 3D(11-19 RB-LIDAR-3D · 11-20 RB-UNITREE-LOOK-WEB = Unitree 앱 조종 화면처럼): drivemedia 가 준 xyz 를 그대로(frame map·odom = 그 기준 자리) three 로 그린다. lidar_link(raw 센서 좌표)만 lidarmount.ts 로 몸(base_link) 좌표로 한 번 바꿔 그린다(11-26 RB-LIDAR-RAW-MOUNT).
 // look = 'points'(라이다 — 작은 점 그대로, 11-20 RB-UNITREE-LOOK-FIX 로 되돌림) · 'boxes'(«상자» 보기 — 점 하나 = 5 cm 상자(CELL_M), InstancedMesh, 면 무늬로 가장자리 선).
 // 색 = 둘 다 바닥부터 높이(heightcolor.ts 한 표 — 바닥 회남색, 0.1~1.2 m 촘촘히, 11-25 RB-LIDAR-COLOR). look 이 바뀌어도 WebGL 은 그대로(묶음만 바꿈).
-// 반투명 회색 Go2(go2model.tsx 메시, 못 받으면 상자 그림)를 로봇 자리에 — go2 = 받은 관절각·기울기(go2Pose, 2 Hz 판마다 따라 움직임), 없으면 선 자세 + «자세 정보 없음». 기본 시점 = 로봇 뒤 위에서 따라가기(로봇이 돌면 같이 돎). 끌기·휠로 손대면 그 시점 그대로(자리만 따라감), 옮기면 따라가기도 끔 — «로봇 뒤에서 보기» 하나로 되돌림.
+// 반투명 회색 Go2(go2model.tsx 메시, 못 받으면 상자 그림)를 로봇 자리에 — go2 = 받은 관절각·기울기(go2Pose, 2 Hz 판마다 따라 움직임), 없으면 선 자세 + «자세 정보 없음». 기본 시점 = 로봇 뒤 2 m 위에서 따라가기(로봇이 돌면 같이 돎). 끌기 · 한 손가락 = 둘레 돌림, 휠 · 두 손가락 = 확대(orbit3.ts · 로봇 탭 가운데 3D 와 같은 셈 · W73). 손댄 몫은 기본 시점 위의 차라 자세가 바뀌어도 그대로 따라감 · 「뒤 2 m」(RearBack) 로 컷 없이 되돌림.
+// 실기(real)면 몸 자리 · 방향 · 기울기 · 관절을 steady.ts 로 한 번 거른다(W71 떨림 거르기 · 몸과 점 기울기 · 카메라가 같은 값).
 // 궤적 선은 그리지 않는다(Unitree 앱과 같음 — 위에서 본 그림에만). 받은 판이 바뀔 때만 버퍼를 다시 채우고, 그리기는 바뀐 때만(끌기·판·크기). 탭이 숨었거나 칸이 화면 밖·크기 0 이면 멈추고, 돌아오면 최신 판으로 한 번. 그림만 — 명령 0.
 // 닫을 때 WebGL 문맥을 바로 놓는다(forceContextLoss) — 3D↔위에서를 여러 번 바꿔도 문맥이 쌓여 다른 3D 그림이 꺼지지 않게.
 // 11-20 RB-UNITREE-LOOK-FIX(RV-460 1·2): 상자는 BLOCK 개씩 나눈 InstancedMesh 묶음 — 채우기·GPU 올리기를 한 프레임 SLICE_MS·BLOCK_UP 묶음까지만 하고 다음 프레임으로 넘긴다
 // (처음 열기·보기 전환·판 갱신·크기 바뀜 모두 같은 길). 바뀐 묶음만 다시 올린다. 셰이더는 compileAsync 로 기다린다. 상한은 칸 크기가 바뀔 때마다 다시 정한다.
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ORBIT0, ORBIT_PHI, dragOrbit, orbitBack, orbitCam, type Orbit3 } from './orbit3';
+import { RearBack } from './rearback';
+import { rollPitch, steadyPose, tiltWxyz } from './steady';
 import { CELL_M, type DriveFeed, type Pose } from './drivemedia';
-import { go2Body, loadGo2, type Pose as Go2Pose } from './go2model';
+import { go2Body, loadGo2, tiltOf, type Pose as Go2Pose } from './go2model';
 import { HEX, LEGEND_BG, N, TOP_M, levelOf } from './heightcolor';
 import { inBase } from './lidarmount';
 
@@ -20,6 +23,7 @@ export const capFor = (small: boolean, w: number, h: number) => (small || Math.m
 /** 나눠 그리기: 묶음 하나 = BLOCK 상자(행렬 1 MB). 한 프레임에 채우기 SLICE_MS ms · GPU 로 올리는 묶음 BLOCK_UP 개까지(runs/qa-rb-unitree-look-fix 측정표)
  *  ponytail: 고정 예산 — 느린 기기에서 한 묶음이 SLICE_MS 를 넘으면 BLOCK 을 줄인다 */
 export const BLOCK = 16_384, SLICE_MS = 8, BLOCK_UP = 2;
+const TRAIL_MS = 2500, TRAIL_SCANS = 5, TRAIL_POINTS = 800;
 /** 바닥 = 로봇 z + FLOOR_DZ(m). 로봇 z = frame odom 판의 pose z(agent: rt/utlidar/robot_odom, 없으면 sport position — 몸통 자리, 선 Go2 ≈ 바닥 위 0.3 m),
  *  frame lidar_link(pose 없음)면 점을 몸 좌표로 바꾼 뒤라 몸(base_link) 원점 0. agent 지도 만들기의 floor_z(첫 pose z − 0.3, SLAM-MAPPING.md)와 같은 값. 엎드리면 몸통이 내려가 바닥 색이 위로 밀린다.
  *  ponytail: 상수 하나 — 실기에서 바닥 색이 바닥 띠(heightcolor BANDS 첫 줄)에 안 들어오면 이 값을 고친다 */
@@ -83,8 +87,8 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 
 /** 로봇 자리: pose 가 있으면 그것, lidar_link(몸 좌표로 바꾼 한 장 — inBase)면 몸 원점, 그 밖(pose 없는 map)은 모름 */
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
-/** 3인칭 시점: 로봇 뒤 BACK m · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
-const BACK = 2.6, UP = 1.6, AHEAD = 1.5;
+/** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
+const BACK = 2, UP = 1.6, AHEAD = 1.5;
 /** «위» 높이 · «3D» 비스듬히 보는 거리(m) */
 const TOP_H = 12, ISO = 5;
 
@@ -96,24 +100,39 @@ export const HeightLegend = ({ style, look = 'points', edge = false }: { style?:
     <span aria-hidden style={{ width: 7, height: 7, borderRadius: '50%', background: HEX[20], boxShadow: '0 0 0 2px currentColor' }} /><span>모서리 · 테두리·크게</span></div>}
 </div>;
 
-/** chase = 로봇 뒤에서 앞을, follow = 따라 보다 손댄 시점 그대로 자리만 따라감, top = 로봇 바로 위에서 내려다봄(따라감), free = 그 자리에 머묾 */
-type Mode = 'chase' | 'follow' | 'free' | 'top';
+/** chase = 로봇 뒤에서 앞을(따라감), top = 로봇 바로 위에서 내려다봄(따라감), free = 그 자리에 머묾. 셋 다 손댄 몫(Orbit3)을 위에 얹는다 */
+type Mode = 'chase' | 'free' | 'top';
+/** 바로 위 시점(극각 약 0.001)도 끌어 돌릴 수 있게 극각 아래 끝을 낮춤 */
+const TOP_PHI = [1e-3, ORBIT_PHI[1]] as const;
+/** z 위(라이다) ↔ y 위(orbit3 · three Spherical) */
+const toY = (p: THREE.Vector3) => new THREE.Vector3(p.x, p.z, -p.y), fromY = (p: THREE.Vector3) => new THREE.Vector3(p.x, -p.z, p.y);
 /** 시점 단추 셋(U1-08): 이름 · 눌림으로 보일 모드 */
-const VIEWS: [string, Mode[]][] = [['따라', ['chase', 'follow']], ['위', ['top']], ['3D', ['free']]];
+const VIEWS: [string, Mode[]][] = [['따라', ['chase']], ['위', ['top']], ['3D', ['free']]];
 export type Look = 'points' | 'boxes';
 /** three 가 만들 때(init)·무늬 첫 올리기(이방성)에 부르는 확장 — 문맥 다음 작업에서 미리 불러 둔다(RV-466 2 성능 기록) */
 const EXTS = ['EXT_color_buffer_float', 'WEBGL_clip_cull_distance', 'OES_texture_float_linear', 'EXT_color_buffer_half_float', 'WEBGL_multisampled_render_to_texture', 'WEBGL_render_shared_exponent', 'EXT_texture_filter_anisotropic'];
 /** 상자 묶음 하나 분량의 단위 행렬(한 번만 만들고 묶음마다 복사) */
 let unitM: Float32Array | null = null;
 const unit = () => { if (!unitM) { unitM = new Float32Array(BLOCK * 16); for (let i = 0; i < unitM.length; i += 16) unitM[i] = unitM[i + 5] = unitM[i + 10] = unitM[i + 15] = 1; } return unitM; };
+/** 몸 좌표 판(lidar_link → inBase · 시뮬 body)은 점이 몸과 함께 기울어 있다: 모형을 받은 기울기로 세우면(lean) 점도 같은 기울기로 돌려 바닥 · 벽이 바로 서게(W61).
+ *  방향(yaw)은 몸 좌표라 이미 점에 들어 있음(로봇이 돌면 둘레가 돎) · odom · map 판(pose 있음)은 점이 이미 세계 기준이라 돌리지 않음. 자세가 없으면 그대로 */
+export function cloudTilt(f: Pick<DriveFeed, 'frame' | 'pose' | 'body'>, go2: Go2Pose): THREE.Quaternion {
+  return go2 && !f.pose && (f.frame === 'lidar_link' || f.body) ? tiltOf(go2.wxyz) : new THREE.Quaternion();
+}
 /** 받은 자세가 값까지 같은가(go2Pose 는 그릴 때마다 새 객체) */
 const samePose = (a: Go2Pose, b: Go2Pose) => a === b || (!!a && !!b && a.q.every((x, i) => x === b.q[i]) && a.wxyz.every((x, i) => x === b.wxyz[i]));
 /** 묶음 하나(상자 InstancedMesh 또는 점 Points): pos·col = 채울 버퍼, k = 그리는 수, set = 수 바꾸고 GPU 로 다시 올림 표시 */
 type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number; set: (k: number) => void; free: () => void };
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look = 'points', go2 = null, views = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean }) {
-  const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {});
+/** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean }) {
+  const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
+  realR.current = real;
+  const [sensorTrail, setSensorTrail] = useState<string | null>(null);
+  const sensorTrailRef = useRef(sensorTrail);
+  sensorTrailRef.current = sensorTrail;
+  const rawStream = !small && look === 'points' && feed.frame === 'lidar_link' && feed.state === 'live' ? feed.lidarStream : undefined;
   cur.current = inBase(feed); joints.current = go2;   // raw 판만 몸 좌표로(판마다 1회)
   useEffect(() => {
     // 처음 열기를 더 잘게(RV-466 2 — 성능 기록: 누른 작업 하나에 React 반영 + WebGL 문맥 + three 초기화 + Go2 입히기가 몰려 STOP 이 늦음).
@@ -135,11 +154,73 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     const canvas = g.domElement;
     canvas.style.cssText = `display:block;width:100%;height:100%;touch-action:${small ? 'auto' : 'none'}`;
     canvas.setAttribute('role', 'img');
-    const label = (k: Look) => canvas.setAttribute('aria-label', `라이다 3D · 높이별 색 ${k === 'boxes' ? '상자' : '점'}${small ? '' : ' · 끌어서 돌리기, 휠·두 손가락 확대, 오른쪽 끌기·Shift+끌기 옮기기'}`);
+    const label = (k: Look) => canvas.setAttribute('aria-label', `라이다 3D · 높이별 색 ${k === 'boxes' ? '상자' : '점'}${small ? '' : ' · 끌어서 돌리기, 휠·두 손가락 확대'}`);
     let kind = first.current;
     label(kind);
     el.prepend(canvas);
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(55, 1, 0.05, 400);
+    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const trail = new THREE.Group();
+    const layers: { o: THREE.Points<THREE.BufferGeometry, THREE.PointsMaterial>; at: number }[] = [];
+    let lastScan: DriveFeed | null = null;
+    const cloud = new THREE.Group(); cloud.add(trail); scene.add(cloud);   // 점 묶음 틀 · 몸 좌표 판이면 몸 기울기만큼 돌림(cloudTilt)
+    const updateTrail = (c: DriveFeed, useTrail: boolean) => {
+      const now = performance.now();
+      const worldFrame = c.frame === 'odom' && c.pose;
+      const rawEnabled = c.frame === 'lidar_link' && sensorTrailRef.current === c.lidarStream;
+      const eligible = useTrail && !small && (worldFrame || rawEnabled) &&
+        c.lidarStream && c.state === 'live' && c.n > 0;
+      const sameStream = eligible && lastScan && lastScan.lidarStream === c.lidarStream &&
+        lastScan.frame === c.frame && c.seq >= lastScan.seq;
+      const opacity = (at: number) => {
+        const remaining = 1 - (now - at) / TRAIL_MS;
+        return remaining <= 0 ? 0 : (worldFrame ? .45 : .25) * (reducedMotion?.matches ? 1 : remaining);
+      };
+      let changed = false;
+      for (const layer of layers) {
+        if (!layer.o.visible) continue;
+        const alpha = sameStream ? opacity(layer.at) : 0;
+        changed ||= alpha !== layer.o.material.opacity;
+        layer.o.visible = alpha > 0;
+        layer.o.material.opacity = alpha;
+        if (!layer.o.visible) layer.o.geometry.setDrawRange(0, 0);
+      }
+      if (eligible) {
+        if (sameStream && lastScan && c.seq > lastScan.seq && now - lastScan.at < TRAIL_MS) {
+          let layer = layers.find(({ o }) => !o.visible);
+          if (!layer && layers.length < TRAIL_SCANS) {
+            const geo = new THREE.BufferGeometry();
+            for (const name of ['position', 'color']) {
+              geo.setAttribute(name, new THREE.BufferAttribute(new Float32Array(TRAIL_POINTS * 3), 3).setUsage(THREE.DynamicDrawUsage));
+            }
+            const o = new THREE.Points(geo, new THREE.PointsMaterial({
+              size: 1.5, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false,
+            }));
+            o.frustumCulled = false;
+            trail.add(o);
+            layer = { o, at: 0 };
+            layers.push(layer);
+          }
+          layer ??= layers.reduce((oldest, next) => next.at < oldest.at ? next : oldest);
+          const { geometry, material } = layer.o;
+          const pos = geometry.getAttribute('position'), col = geometry.getAttribute('color');
+          const [count] = fillRange(pos.array as Float32Array, col.array as Float32Array,
+            lastScan.xyz, lastScan.n, TRAIL_POINTS, (lastScan.pose?.z ?? 0) + FLOOR_DZ, 0, TRAIL_POINTS, false);
+          pos.needsUpdate = col.needsUpdate = true;
+          geometry.setDrawRange(0, count);
+          layer.at = lastScan.at;
+          material.opacity = opacity(layer.at);
+          layer.o.visible = true;
+          changed = true;
+        }
+        lastScan = c;
+      } else {
+        lastScan = null;
+      }
+      el.dataset.l3TrailPoints = String(layers.reduce((n, { o }) => n + o.geometry.drawRange.count, 0));
+      el.dataset.l3TrailOpacity = layers.filter(({ o }) => o.visible).map(({ o }) => o.material.opacity).join(',');
+      return changed;
+    };
     cam.up.set(0, 0, 1);
     scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8a8a, 2.2));
     const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(-2, -3, 8); scene.add(sun);
@@ -175,10 +256,10 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       if (e && !rim) { rim = make(true); rim.o.renderOrder = -1; }
       if (!rim) return;
       rim.set(e ? fillEdges(rim.pos, rim.col, c.xyz, c.n, e, (r?.z ?? 0) + FLOOR_DZ, kind === 'boxes', kind === 'boxes' ? undefined : ringOf(el).toArray()) : 0);
-      if (rim.k) scene.add(rim.o); else scene.remove(rim.o);
+      if (rim.k) cloud.add(rim.o); else cloud.remove(rim.o);
       el.dataset.l3Edges = String(rim.k);
     };
-    const unrim = () => { if (rim) { scene.remove(rim.o); rim.free(); rim = null; } delete el.dataset.l3Edges; };
+    const unrim = () => { if (rim) { cloud.remove(rim.o); rim.free(); rim = null; } delete el.dataset.l3Edges; };
     const grid = new THREE.GridHelper(40, 40, 0x8a94a6, 0x8a94a6);   // 1 m 칸
     grid.rotation.x = Math.PI / 2;
     for (const m of [grid.material].flat()) { m.transparent = true; m.opacity = 0.18; m.depthWrite = false; }
@@ -188,14 +269,24 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     let lean = (_: Go2Pose) => {};
     const dress = (m: Parameters<typeof go2Body>[0]) => {
       bot.children.slice().forEach((c) => { bot.remove(c); c.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); });
-      const b = go2Body(m, skin); bot.add(b.body); lean = b.pose; lean(joints.current);
+      const b = go2Body(m, skin); bot.add(b.body); lean = b.pose; lean(v.go2);
     };
     let live = true;
     loadGo2().then((m) => { if (m) setTimeout(() => { if (live) { dress(m); draw(); } }, 0); });   // 받아 둔 메시면 then 이 지금 작업 끝에 돌아 붙는다 — 따로 한 작업으로
-    scene.add(boxes, grid, bot);
-    const orbit = new OrbitControls(cam, canvas);
-    orbit.enabled = !small; orbit.maxDistance = 150; orbit.screenSpacePanning = true;
-    const v = { go2: joints.current, ver: -1, w: 0, h: 0, mode: 'chase' as Mode, drag: false, dirty: true, at: new THREE.Vector3(), last: null as THREE.Vector3 | null, t0: new THREE.Vector3() };
+    cloud.add(boxes); scene.add(grid, bot);
+    const level = () => { cloud.quaternion.copy(cloudTilt(cur.current, v.go2)); el.dataset.l3Tilt = cloud.quaternion.angleTo(new THREE.Quaternion()).toFixed(2); };
+    const at = new THREE.Vector3();   // 보는 곳
+    const v = { go2: joints.current, raw: joints.current, r: robotOf(cur.current), ver: -1, w: 0, h: 0, mode: 'chase' as Mode, dirty: true, user: ORBIT0 as Orbit3, back: false, raf: 0, t: 0, fixed: null as null | { cam: THREE.Vector3; look: THREE.Vector3 } };
+    // 실기 자세 거르기(W71 steady): 자리 · 방향(판 pose) · 기울기 · 관절(go2)을 한 번에 · 판(2 Hz)과 관절(약 10 Hz)이 올 때마다 한 걸음. 실기가 아니면 받은 그대로
+    const sp = steadyPose(); let spT = 0;
+    const calm = () => {
+      const r0 = robotOf(cur.current), g0 = joints.current; v.raw = g0;
+      if (!realR.current) { v.r = r0; v.go2 = g0; return; }
+      const now = performance.now(), dt = spT ? (now - spT) / 1000 : 0; spT = now;
+      const s = sp.step(r0 || g0 ? { ...(r0 ? { x: r0.x, y: r0.y, yaw: r0.yaw } : {}), ...(g0 ? rollPitch(g0.wxyz) : {}), q: g0?.q ?? null } : null, dt);
+      v.r = r0 && s?.x != null && s.y != null && s.yaw != null ? { ...r0, x: s.x, y: s.y, yaw: s.yaw } : r0;
+      v.go2 = g0 && s?.roll != null && s.pitch != null ? { q: s.q ?? g0.q, wxyz: tiltWxyz(s.roll, s.pitch) } : g0;
+    };
     const go = (m: Mode) => { v.mode = m; setMode(m); };
     let onScreen = true, ready = false;   // 셰이더가 준비되기 전엔 그리지 않음(첫 그리기의 동기 컴파일이 주 스레드를 막지 않게)
     const off = () => document.hidden || !onScreen || !el.clientWidth || !el.clientHeight;
@@ -203,7 +294,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       if (off() || !ready) { v.dirty = true; return; }   // 안 보이면 미룸
       v.dirty = false; g.render(scene, cam);
       const r1 = (n: number) => Math.round(n * 10) / 10;   // 지금 시점(보는 곳 · 보는 곳에서 카메라까지). 시험 · 사진 확인용
-      el.dataset.l3At = [orbit.target.x, orbit.target.y, orbit.target.z].map(r1).join(); el.dataset.l3Cam = [cam.position.x - orbit.target.x, cam.position.y - orbit.target.y, cam.position.z - orbit.target.z].map(r1).join();
+      el.dataset.l3At = [at.x, at.y, at.z].map(r1).join(); el.dataset.l3Cam = [cam.position.x - at.x, cam.position.y - at.y, cam.position.z - at.z].map(r1).join();
     };
     // 나눠 채우기: p.b = 다음에 채울 묶음, p.again = 도는 중에 판·상한이 바뀜(끝나면 처음부터 한 번 더 — 바뀐 묶음만 올라간다)
     const p = { cap: 0, b: -1, again: false, raf: 0 };
@@ -234,44 +325,58 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       const cap = capFor(small, v.w, v.h);   // 칸이 작은 칸↔폰↔PC 크기로 바뀌면 그 크기의 상한으로 다시
       if (cap !== p.cap) { p.cap = cap; if (v.ver >= 0) refill(); }
     };
-    const chase = (r: Pose) => {   // 로봇 뒤 위에서 앞을 본다
-      const c = Math.cos(r.yaw), s = Math.sin(r.yaw);
-      orbit.target.set(r.x + c * AHEAD, r.y + s * AHEAD, r.z); cam.position.set(r.x - c * BACK, r.y - s * BACK, r.z + UP); orbit.update();
+    /** 기본 시점(손대기 전): chase = 로봇 뒤 2 m 위 · top = 로봇 바로 위(앞쪽이 화면 위) · free = 누른 때 자리(따라가지 않음). 로봇 자세가 없으면 원점 기준 */
+    const baseOf = () => {
+      if (v.mode === 'free' && v.fixed) return v.fixed;
+      const r = v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
+      if (v.mode === 'top') return { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - c * 0.01, r.y - s * 0.01, r.z + TOP_H) };
+      if (v.mode === 'free') return v.fixed = { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - (c - s) * ISO * 0.7, r.y - (s + c) * ISO * 0.7, r.z + ISO) };
+      return { look: new THREE.Vector3(r.x + c * AHEAD, r.y + s * AHEAD, r.z), cam: new THREE.Vector3(r.x - c * BACK, r.y - s * BACK, r.z + UP) };
+    };
+    /** 카메라 = 기본 시점 + 손댄 몫(orbit3 orbitCam · 자세가 바뀌어도 몫은 그대로) */
+    const place = () => {
+      const b = baseOf(), o = v.user === ORBIT0 ? b : orbitCam({ cam: toY(b.cam), look: toY(b.look) }, v.user, v.mode === 'top' ? TOP_PHI : ORBIT_PHI);
+      const c1 = v.user === ORBIT0 ? o.cam : fromY(o.cam), a1 = v.user === ORBIT0 ? o.look : fromY(o.look), same = c1.equals(cam.position) && a1.equals(at);
+      cam.position.copy(c1); at.copy(a1); cam.lookAt(at);
+      return !same;   // 바뀌었는가(바뀐 때만 그림)
+    };
+    const glide = (t: number) => {   // 「뒤 2 m」: 틀마다 ORBIT0 로(컷 없음 · 약 1 s)
+      v.raf = 0; if (!v.back) return;
+      const dt = v.t ? Math.min((t - v.t) / 1000, 0.05) : 1 / 60; v.t = t;
+      v.user = orbitBack(v.user, dt); v.back = v.user !== ORBIT0;
+      place(); draw();
+      if (v.back) v.raf = requestAnimationFrame(glide);
+    };
+    const turn = (u: Partial<Orbit3>) => { v.back = false; v.user = { ...v.user, ...u }; setMoved(true); place(); draw(); };
+    const hand = small ? null : dragOrbit(canvas, () => v.user, turn);
+    home.current = () => {
+      hand?.clear(); setMoved(false);
+      if (v.user === ORBIT0) return;
+      v.back = true; v.t = 0; if (!v.raf) v.raf = requestAnimationFrame(glide);
     };
     const load = () => {
       const c = cur.current, r = robotOf(c), z0 = r?.z ?? 0;
       v.ver = c.ver;
+      updateTrail(c, kind === 'points');
       edges(); refill();
       bot.visible = !!r;
-      if (r) {
-        bot.position.set(r.x, r.y, r.z); bot.rotation.z = r.yaw;
-        if (!v.drag && v.mode === 'chase') chase(r);
-        else if (!v.drag && (v.mode === 'follow' || v.mode === 'top') && v.last) { v.at.set(r.x, r.y, r.z).sub(v.last); orbit.target.add(v.at); cam.position.add(v.at); orbit.update(); }
-        (v.last ??= new THREE.Vector3()).set(r.x, r.y, r.z);
-      }
-      grid.position.set(Math.round(r?.x ?? 0), Math.round(r?.y ?? 0), z0 + FLOOR_DZ);
+      calm(); lean(v.go2); level();
+      const q = v.r;
+      if (q) { bot.position.set(q.x, q.y, q.z); bot.rotation.z = q.yaw; }
+      if (place()) { if (p.b < 0) draw(); else v.dirty = true; }   // 따라감(chase · top) · 손댄 몫은 그대로
+      grid.position.set(Math.round(q?.x ?? 0), Math.round(q?.y ?? 0), z0 + FLOOR_DZ);
     };
-    orbit.addEventListener('change', draw);
-    orbit.addEventListener('start', () => { v.drag = true; v.t0.copy(orbit.target); });
-    orbit.addEventListener('end', () => {   // 손대면 그 시점 그대로 자리만 따라감, 옮겨서 보는 곳이 바뀌면 따라가기도 끔
-      v.drag = false;
-      if (v.mode !== 'free' && orbit.target.distanceTo(v.t0) > 0.05) go('free');
-      else if (v.mode === 'chase') go('follow');
-    });
-    again.current = () => { go('chase'); const r = robotOf(cur.current); if (r) chase(r); else { orbit.target.set(AHEAD, 0, 0); cam.position.set(-BACK, 0, UP); orbit.update(); } draw(); };
-    aim.current = (m) => {   // «위» = 로봇 바로 위(앞쪽이 화면 위), «3D» = 로봇 왼쪽 뒤 위에서 비스듬히. 로봇 자세가 없으면 원점 기준
-      go(m); const r = robotOf(cur.current) ?? { x: 0, y: 0, z: 0, yaw: 0 }, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
-      orbit.target.set(r.x, r.y, r.z);
-      if (m === 'top') cam.position.set(r.x - c * 0.01, r.y - s * 0.01, r.z + TOP_H);
-      else cam.position.set(r.x - (c - s) * ISO * 0.7, r.y - (s + c) * ISO * 0.7, r.z + ISO);
-      orbit.update(); draw();
-    };
+    /** 시점 고르기(따라 · 위 · 3D): 그 기본 시점으로 · 손댄 몫이 있으면 컷 없이 풂 */
+    const pick = (m: Mode) => { go(m); v.fixed = null; place(); draw(); home.current(); };
+    again.current = () => pick('chase');
+    aim.current = (m) => pick(m);   // «위» = 로봇 바로 위(앞쪽이 화면 위), «3D» = 로봇 왼쪽 뒤 위에서 비스듬히(그 자리에 머묾)
     const tick = () => {
       const size = el.clientWidth !== v.w || el.clientHeight !== v.h;
       if (size) fit();
       if (document.hidden || !onScreen || !el.clientWidth || !el.clientHeight) { v.dirty = true; return; }   // 안 보이면 버퍼도 그대로
-      if (!samePose(joints.current, v.go2)) { v.go2 = joints.current; lean(v.go2); v.dirty = true; }   // 안 보이던 동안 온 자세
+      if (!samePose(joints.current, v.raw)) { calm(); lean(v.go2); level(); place(); v.dirty = true; }   // 안 보이던 동안 온 자세
       if (cur.current.ver !== v.ver) return load();
+      if (updateTrail(cur.current, kind === 'points')) v.dirty = true;
       if (p.b >= 0 && !p.raf) return pump();
       if (size || v.dirty) draw();
     };
@@ -289,35 +394,43 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       g.compileAsync(scene, cam).then(done, done);
     };
     stance.current = () => {   // 새 관절·기울기 표본(약 10 Hz)마다 다리만 옮겨 한 번 그림 — 점·상자 버퍼는 그대로(나눠 채우는 중이면 그 프레임이 그림)
-      if (samePose(joints.current, v.go2)) return;
-      v.go2 = joints.current; lean(v.go2);
+      if (samePose(joints.current, v.raw)) return;
+      calm(); lean(v.go2); level(); place();
       if (p.b >= 0) v.dirty = true; else draw();
     };
     relook.current = (k) => {   // 점↔상자: 묶음만 새 모양으로 바꿔 처음부터 나눠 채운다(WebGL 그대로)
       if (k === kind) return;
       kind = k; label(k);
+      if (kind === 'boxes') updateTrail(cur.current, false);
       for (const b of blocks.splice(0)) { boxes.remove(b.o); b.free(); }
       unrim(); block(); edges(); prepare(); refill();
     };
     // 처음 열기도 나눠서(RV-460 1): ① 위 WebGL 만들기 ② Go2·첫 묶음·크기 맞추기 ③ 셰이더 준비·첫 시점·첫 판 — 사이사이에 STOP·조종 입력이 끼어든다
-    const steps = [() => { if (!bot.children.length) dress(null); if (!blocks.length) block(); fit(); }, () => { prepare(); again.current(); load(); }];
+    const steps = [() => { if (!bot.children.length) dress(null); if (!blocks.length) block(); fit(); }, () => { prepare(); place(); load(); }];
     let si = 0, st = 0;
     const next = () => { st = 0; if (!live) return; steps[si++](); if (si < steps.length) st = window.setTimeout(next, 0); };
     st = window.setTimeout(next, 0);
     return () => {
-      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); orbit.dispose();
+      live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); hand?.dispose(); if (v.raf) cancelAnimationFrame(v.raf);
+      for (const { o } of layers) { o.geometry.dispose(); o.material.dispose(); }
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       grid.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
     };
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
   useEffect(() => stance.current(), [go2]);
-  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look}>
+  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look} data-l3-moved={moved || undefined}>
+    {rawStream && !compact && <div style={{ position: 'absolute', top: 8, right: 8, textAlign: 'right' }}>
+      <button type="button" className="btn" data-l3-sensor-trail aria-pressed={sensorTrail === rawStream}
+        title="로봇이 움직이면 같은 물체가 겹쳐 보일 수 있습니다"
+        onClick={() => setSensorTrail(sensorTrail === rawStream ? null : rawStream)}>센서 잔상</button>
+      {sensorTrail === rawStream && <div>움직이면 점이 겹칠 수 있습니다</div>}
+    </div>}
     {legend && <HeightLegend look={look} edge={!!feed.edge} />}
-    {!small && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
+    {!small && !compact && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}
     {views && !small && !narrow && <div className="fh-row" role="group" aria-label="시점" data-l3-views style={{ position: 'absolute', left: 8, bottom: 8 }}>
       {VIEWS.map(([name, on]) => <button key={name} type="button" className="btn" aria-pressed={on.includes(mode)}
         onClick={() => (name === '따라' ? again.current() : aim.current(name === '위' ? 'top' : 'free'))}>{name}</button>)}</div>}
-    {!views && mode !== 'chase' && !small && <button type="button" className="btn" data-l3-follow style={{ position: 'absolute', left: 8, bottom: 8 }} onClick={() => again.current()}>로봇 뒤에서 보기</button>}
+    {moved && mode === 'chase' && !small && !compact && <RearBack onBack={() => home.current()} />}
   </div>;
 }

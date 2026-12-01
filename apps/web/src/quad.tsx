@@ -6,10 +6,11 @@
 // onLeave = 전체화면을 벗어나는 순간(단추·4분할·Esc·브라우저) — 조종 입력 0(RV-397 1). onShown = 지금 그려지는 칸 id(안 보이는 칸이 쓰는 구독을 놓게, RV-397 4).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { feedText, useFeed, type Feed } from './media';
+import { sx, sy } from './stage';
 import './quad.css';
 
 export type QSize = 'grid' | 'big' | 'thumb';
-/** held = 큰 칸일 때 머리줄에 붙일 «마지막 그림 · N초 전»(큰 칸 오른쪽 위는 작은 칸이 가림 — RV-435 ②).
+/** held = 끊겨 마지막 그림을 남긴 칸: 칸 이름 옆 노란 점 + 마우스 올림 한 줄(팀장 11/30 13:02 · 옛 판: 큰 칸 머리줄에 «마지막 그림 · N초 전» 글 · RV-435 ②).
  *  머리줄 오른쪽은 보통 보기에선 «전체화면» 단추(.qfs-bar), 전체화면에선 첫 작은 칸(--tw)이 덮으므로 그만큼 비워 둔다(RV-440 ③) */
 export type QTile = { id: string; label: string; held?: string; body: (s: QSize) => ReactNode };
 
@@ -38,7 +39,7 @@ export function Quad({ tiles, label, fs, top, first, onLeave, onShown }: { tiles
       const s: QSize = !f ? 'grid' : f === t.id ? 'big' : 'thumb', pi = others.indexOf(t.id);
       return <div key={t.id} className={`qt${s === 'big' ? ' on' : ''}${s === 'thumb' ? ` pip p${pi}` : ''}`} data-tile={t.id}>
         <button type="button" className="qh" aria-pressed={s === 'big'} title={s === 'big' ? '4칸으로 돌아가기' : '이 칸 크게 보기'} onClick={() => setF((x) => (x === t.id ? null : t.id))}>
-          <span>{t.label}</span>{s === 'big' && t.held && <span data-feed-held style={{ marginLeft: 'auto', marginRight: !full ? HELD_GAP : pip ? 'var(--tw)' : 0, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 400, color: 'var(--muted)' }}>{t.held}</span>}<span aria-hidden="true">{s === 'big' ? '⤡' : '⤢'}</span></button>
+          <span>{t.label}</span>{t.held && <i className="fd-dot" data-feed-dot="late" data-tip={t.held.replace(/\n.*/s, '')} aria-label={t.held.replace(/\n.*/s, '')} />}<span aria-hidden="true">{s === 'big' ? '⤡' : '⤢'}</span></button>
         <div className="qb">{s === 'thumb' && !pip ? null : t.body(s)}</div>
       </div>;
     })}
@@ -91,8 +92,8 @@ export function Cloud3D({ small, big, feed: given, empty: none = '' }: { small: 
     };
     const t = setInterval(() => { if (cur.current.ver !== v.ver || el.clientWidth !== v.w || el.clientHeight !== v.h) draw(); }, 500);   // 갱신 2 Hz
     let d: null | { id: number; x: number; y: number; a: number; b: number } = null, raf = 0;
-    const down = (e: PointerEvent) => { if (small || d) return; d = { id: e.pointerId, x: e.clientX, y: e.clientY, a: v.a, b: v.b }; try { el.setPointerCapture(e.pointerId); } catch { /* 없음 */ } };
-    const move = (e: PointerEvent) => { if (!d || e.pointerId !== d.id) return; v.a = d.a + (e.clientX - d.x) * 0.01; v.b = Math.max(0, Math.min(1.5, d.b + (e.clientY - d.y) * 0.01)); raf ||= requestAnimationFrame(() => { raf = 0; draw(); }); };
+    const down = (e: PointerEvent) => { if (small || d) return; d = { id: e.pointerId, x: sx(e), y: sy(e), a: v.a, b: v.b }; try { el.setPointerCapture(e.pointerId); } catch { /* 없음 */ } };
+    const move = (e: PointerEvent) => { if (!d || e.pointerId !== d.id) return; v.a = d.a + (sx(e) - d.x) * 0.01; v.b = Math.max(0, Math.min(1.5, d.b + (sy(e) - d.y) * 0.01)); raf ||= requestAnimationFrame(() => { raf = 0; draw(); }); };
     const end = (e?: PointerEvent) => { if (d && (!e || e.pointerId === d.id)) d = null; };
     const vis = () => { if (document.hidden) end(); };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move);

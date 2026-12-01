@@ -6,22 +6,24 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Dashboard, Location, MapVersion } from '../../../contracts/ts';
 import { api, type ApiFail } from '../api';
-import { adminReal, lost, ownerName, robotStatus, type Robot, type Tone } from '../fake';
-import { rt, useRt } from '../rt';
+import { lost, ownerName, robotStatus, type Robot, type Tone, batPct } from '../fake';
+import { GATE_STOP_TEXT, rt, shownDriveBlocked, useRt } from '../rt';
 import { holderText } from '../drive';
 import { NO_SIGNAL } from '../drivemedia';
 import { PhoneRelay, useRelayExpiry } from '../phoneRelay';
 import { canDrive, keepDrive, stopLine } from '../serverdrive';
-import { PcDrive } from '../pcdrive';
 import { ActionTrial } from './actiontrial';
 import { MapFrame, MapImage } from '../mapframe';
 import { Guard } from '../App';
-import { Shapes, floorsOf, isVersion, shape, toPixel, useFit, useTree } from './maps';
+import { Shapes, floorsOf, isVersion, shape, toPixel, useFit, useTree } from './mapbase';
 import { FallChip, pickInfo, sdeg } from '../go2status';
 import { ReadyCheck } from './readycheck';
 import { RobotTiles } from './robottiles';
-import { useSimAt } from './missions';
+import { useSimAt } from './simat';
+import { realDash } from '../fleetorder';
 import { ManageRobot } from '../pairing';
+import { RobotTab } from './u4/robotu4';
+import { pcBoard } from '../pcboard';
 import { Chip, Detail, Kpi, LINK, Operators, Pair, Seen, attn, inApp, linkText, pct, type Ctx } from '../screens';
 
 /** 화면이 아는 위치: 구독 로봇은 실시간 state, 아니면 목록 요약(남의 로봇은 서버가 감춤 — 그리지 않음) */
@@ -73,7 +75,7 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
     : s.latched ? { tone: 'bad' as const, text: '잠김' } : { tone: 'ok' as const, text: '풀림' });
   const st = robotStatus(r);
   const [sym, tone, title, copy]: [keyof typeof SYM, Tone, string, string] = {
-    on: ['ok', 'ok', '로봇이 연결되었습니다', ok ? '«조종 화면 열기»로 카메라·라이다를 보며 조종할 수 있습니다.' : '서버가 아직 조종을 허용하지 않았습니다 — 오른쪽 «조종 준비»를 보세요.'],
+    on: ['ok', 'ok', '로봇이 연결되었습니다', ok ? '«조종 화면 열기»로 카메라·라이다를 보며 조종할 수 있습니다.' : '서버가 아직 조종을 허용하지 않았습니다 · 오른쪽 «조종 준비»를 보세요.'],
     lost: ['cut', 'bad', '로봇과의 연결이 끊겼습니다', '통신을 확인하세요. 연결이 돌아와도 조종 입력을 자동으로 다시 보내지 않습니다.'],
     server: ['cut', 'bad', '서버와의 연결이 끊겼습니다', '네트워크를 확인하세요. 다시 연결되어도 조종 입력을 자동으로 다시 보내지 않습니다.'],
     wait: ['plug', 'off', '로봇 상태를 확인하는 중입니다', '서버에서 이 로봇의 첫 상태를 기다리고 있습니다.'],
@@ -83,7 +85,7 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
   return <section className="fl-state" aria-label="로봇 연결 상태" data-lost={bad || undefined}>
     <div className="fl-top">
       <div className="fl-title">
-        <div className="fh-row"><h2>{r.name}</h2><span className="lbl fl-tag">{r.sim ? '시뮬' : '실기'}</span>{st.text !== robot.text && <Chip {...st} />}
+        <div className="fh-row"><h2 translate="no">{r.name}</h2><span className="lbl fl-tag">{r.sim ? '시뮬' : '실기'}</span>{st.text !== robot.text && <Chip {...st} />}
           {r.owner !== c.user.id && <span className="lbl" data-not-mine>{ownerName(r)} · 보는 중(요약만)</span>}</div>
         <span className="lbl">담당 <b>{ownerName(r)}</b></span>
       </div>
@@ -103,13 +105,13 @@ function StateLine({ c, r, own, guide, settings, drive }: { c: Ctx; r: Robot; ow
         <Fact k="마지막 보고"><Ago x={r} /></Fact>
         {!hidden && r.phoneRelay && <Fact k="폰 경유"><PhoneRelay key={r.id} report={r.phoneRelay} receivedAt={r.phoneRelayAt} compact /></Fact>}
       </div>
-      {bad && <p className="fh-msg fl-lostnote" role="alert" data-lost-note>{r.unknown === 'link' ? '서버 연결이 끊겼습니다' : '로봇 연결이 끊겼습니다'} — 아래 값은 마지막으로 받은 정보입니다. 현재 위치와 정지 상태는 확인할 수 없습니다.</p>}
+      {bad && <p className="fh-msg fl-lostnote" role="alert" data-lost-note>{r.unknown === 'link' ? '서버 연결이 끊겼습니다' : '로봇 연결이 끊겼습니다'} · 아래 값은 마지막으로 받은 정보입니다. 현재 위치와 정지 상태는 확인할 수 없습니다.</p>}
     </div>
   </section>;
 }
 
 type View = 'map' | 'rgb' | 'lidar' | 'depth';
-const VIEW: [View, string][] = [['map', '지도'], ['rgb', '카메라'], ['lidar', '라이다'], ['depth', '뎁스']];
+const VIEW: [View, string][] = [['map', '지도'], ['rgb', '카메라'], ['lidar', '라이다'], ['depth', '깊이']];
 /** 로봇 관측: 지도·카메라·라이다·뎁스 한 칸(보기 고르기). 카메라·라이다는 서버 경유 조종 화면(serverdrive.tsx)만 받는다 — 여기는 받는 영상이 없으니
  *  가짜 그림 없이 «신호 없음 + 까닭» 한 줄. 끊기면 지도(마지막 위치)만 회색 */
 function Observe({ c, r }: { c: Ctx; r: Robot }) {
@@ -121,55 +123,65 @@ function Observe({ c, r }: { c: Ctx; r: Robot }) {
     <div className="fh-row"><h2 className="fh-grow">로봇 관측</h2><Chip {...pill} /></div>
     <div className="fl-tabs" role="group" aria-label="보기">{VIEW.map(([id, t]) => <button key={id} type="button" aria-pressed={v === id} onClick={() => setV(id)} data-view={id}>{t}</button>)}</div>
     {v === 'map' ? <section className="fl-map" aria-label="지도"><Guard><FleetMap robots={[r]} sel={r.id} cancel={c.cancel} /></Guard></section>
-      : <p className="lv-note fl-nosig" data-no-signal={v}>{NO_SIGNAL[v]} — {why}</p>}
+      : <p className="lv-note fl-nosig" data-no-signal={v}>{NO_SIGNAL[v]} 없음 {why}</p>}
   </section>;
 }
 
-const m1 = (v: number | null | undefined) => (v == null ? '—' : v.toFixed(1));
+const m1 = (v: number | null | undefined) => (v == null ? '없음' : v.toFixed(1));
 /** 로봇 상태: 배터리 · 본체 자세 · 현재 위치(서버 값만 — 없으면 «—»와 까닭, 끊기면 «마지막 수신값») */
 function Telemetry({ r }: { r: Robot }) {
   useRelayExpiry(r.phoneRelay, r.phoneRelayAt);
   const k = kindOf(r), stale = k === 'lost' || k === 'server', info = pickInfo(r), v = info?.v ?? null, loc = where(r);
   const sub = (has: boolean, none: string) => (!has ? none : stale ? '마지막 수신값' : '');
-  const pose = !v ? '—' : v.fallen ? <Chip tone="warn" text="넘어짐 의심" /> : v.fallen === false ? '넘어지지 않음' : '모름';
+  const pose = !v ? '없음' : v.fallen ? <Chip tone="warn" text="넘어짐 의심" /> : v.fallen === false ? '넘어지지 않음' : '모름';
   const code = v && (v.code == null ? '상태 번호 모름' : v.code === 0 ? '상태 번호 0(정상 범위)' : `상태 번호 ${v.code}`);
   const cell = (t: string, val: ReactNode, small: ReactNode, attr: string) => <div className="fl-tele-cell" data-tele={attr}><span className="lbl">{t}</span><b>{val}</b>{small && <small className="lbl">{small}</small>}</div>;
   return <section className="fl-tele" aria-label="로봇 상태" data-stale={stale || undefined}>
     <div className="fh-row"><h2 className="fh-grow">로봇 상태</h2><span className="lbl">{k === 'on' ? '수신 중' : stale ? '현재 상태가 아닙니다' : '수신 후 표시됩니다'}</span></div>
     <div className="fl-tele-grid">
-      {cell('배터리', r.battery == null ? '—' : `${r.battery}%`, sub(r.battery != null, '측정값 없음'), 'battery')}
+      {cell('배터리', r.battery == null ? '없음' : `${batPct(r.battery)}%`, sub(r.battery != null, '측정값 없음'), 'battery')}
       {cell('본체 자세', pose, v ? [`roll ${sdeg(v.roll) ?? '모름'} · pitch ${sdeg(v.pitch) ?? '모름'}`, code, info?.via].filter(Boolean).join(' · ') : info?.why ?? '수신 안 됨', 'pose')}
-      {cell('현재 위치', loc ? `x ${m1(loc.x)} · y ${m1(loc.y)} m` : '—', loc ? `${new Date(loc.updated_at).toTimeString().slice(0, 8)} 기준${stale ? ' · 마지막 수신값' : ''}` : '지도 위치 없음', 'where')}
+      {cell('현재 위치', loc ? `x ${m1(loc.x)} · y ${m1(loc.y)} m` : '없음', loc ? `${new Date(loc.updated_at).toTimeString().slice(0, 8)} 기준${stale ? ' · 마지막 수신값' : ''}` : '지도 위치 없음', 'where')}
     </div>
     <p className="lv-note">{stale ? '현재 자세와 넘어짐 여부는 알 수 없습니다.' : v ? '넘어짐은 기울기로 추정한 표시입니다(안전 판단에 쓰지 않음).' : '넘어짐 여부는 자세 정보를 받은 뒤 확인할 수 있습니다.'}</p>
   </section>;
 }
 
-const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[number], string> = {
+export const DRIVE_BLOCKED: Record<NonNullable<Robot['serverDriveBlocked']>[number], string> = {
   SWITCH_OFF: '서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)',
   NO_OWNER: '담당자가 없습니다',
   NO_SERIAL: '로봇 기체번호가 등록되지 않았습니다',
   AGENT_OFFLINE: '로봇 쪽 노트북 프로그램이 연결되지 않았습니다',
+  FIELD_GATE_CLOSED: GATE_STOP_TEXT,   // 정지 잠김 카드와 같은 글(W59 · 팀장 12:01)
 };
 
-/** 조종 준비: 서버 연결 → 로봇 연결 → 조종 가능(허용 판단은 server_drive_allowed 만, 이유 목록은 표시만). 허용되면 조종은 세 칸 조종 화면(«조종 화면 열기»)에서 */
-function Prepare({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
-  const k = kindOf(r), net = rt.link().at === 'open', on = k === 'on', ok = canDrive(c, r);
+/** 조종 준비 세 단계(서버 연결 → 로봇 연결 → 조종 가능)와 머리 알약. 허용 판단은 server_drive_allowed 만, 이유 목록은 표시만.
+ *  옛 PC 부품(Prepare)과 PC 로봇 탭 시안 u4 «점검» 창이 같이 쓴다 */
+export function prepSteps(c: Ctx, r: Robot) {
+  const k = kindOf(r), net = rt.link().at === 'open', on = k === 'on', ok = canDrive(c, r) || (r.sim === true && !!rt.get(r.id).lease);   // 남의 시뮬을 받아 쥠(총괄 take · 허가) = 조종 가능(A11 · robotu4 빌린 조종 길과 같게)
   const ready = ok && on;   // 서버 허용 값이 남아 있어도 로봇이 끊기면 완료로 보이지 않는다(목록 갱신 전). 패널(STOP 포함)은 ok 면 그대로 둔다
   const pill = k === 'lost' || k === 'server' ? { tone: 'bad' as const, text: '재연결 필요' } : ready ? { tone: 'ok' as const, text: '조종 가능' } : on ? { tone: 'warn' as const, text: '서버 허용 대기' } : { tone: 'off' as const, text: '연결 대기' };
-  const blocked = !r.serverDrive ? r.serverDriveBlocked?.filter((reason) => DRIVE_BLOCKED[reason]) : null;
-  const step = (n: number, done: boolean, cur: boolean, t: string, p: ReactNode, more?: ReactNode, id?: string) => <li className={`fl-step${done ? ' done' : cur ? ' cur' : ''}`} data-step={n}>
-    <span className="fl-mark" aria-hidden="true">{done ? '✓' : n}</span><div><h3>{t}</h3><p className="lv-note" id={id}>{p}</p>{more}</div></li>;
+  const blocked = shownDriveBlocked(r.serverDrive, r.serverDriveBlocked)?.filter((reason) => DRIVE_BLOCKED[reason]);
+  const steps: { n: number; done: boolean; cur: boolean; title: string; text: ReactNode; guide?: boolean; id?: string }[] = [
+    { n: 1, done: net, cur: !net, title: '서버 연결', text: net ? '관제 서버와 연결되어 있습니다.' : '서버 연결이 끊겼습니다. 네트워크를 확인하세요.' },
+    { n: 2, done: on, cur: net && !on, title: '로봇 연결', guide: !on, text: on ? '로봇 상태를 받고 있습니다.' : k === 'wait' ? '로봇 상태를 확인하는 중입니다.' : k === 'lost' ? '네트워크와 노트북 연결 프로그램을 확인하세요.' : '노트북 연결 프로그램을 확인하세요.' },
+    { n: 3, done: ready, cur: on && !ok, title: '조종 가능', id: 'fl-step-drive', text: blocked?.length ? blocked.map((reason, i) => <span key={reason} data-drive-block={reason}>{i > 0 && <br />}{DRIVE_BLOCKED[reason]}</span>) : ready ? '서버가 담당·기체번호·서버 전체 스위치·로봇 연결을 확인했습니다.'
+      : on ? '서버가 아직 조종을 허용하지 않았습니다 · 담당·기체번호·서버 전체 스위치 중 맞지 않는 것이 있습니다.' : '로봇이 연결되면 서버가 담당·기체번호·서버 전체 스위치를 자동으로 확인합니다.' },
+  ];
+  return { pill, steps, ok, net };
+}
+
+/** 조종 준비: 서버 연결 → 로봇 연결 → 조종 가능. 허용되면 조종은 세 칸 조종 화면(«조종 화면 열기»)에서 */
+export function Prepare({ c, r, guide }: { c: Ctx; r: Robot; guide: () => void }) {
+  const { pill, steps, ok, net } = prepSteps(c, r);
   return <section className="lv-card fl-prep" aria-label="조종 준비">
     <div className="fh-row"><h2 className="fh-grow">조종 준비</h2><Chip {...pill} /></div>
     <ol className="fl-steps">
-      {step(1, net, !net, '서버 연결', net ? '관제 서버와 연결되어 있습니다.' : '서버 연결이 끊겼습니다. 네트워크를 확인하세요.')}
-      {step(2, on, net && !on, '로봇 연결', on ? '로봇 상태를 받고 있습니다.' : k === 'wait' ? '로봇 상태를 확인하는 중입니다.' : k === 'lost' ? '네트워크와 노트북 연결 프로그램을 확인하세요.' : '노트북 연결 프로그램을 확인하세요.',
-        !on && <button type="button" className="btn fl-small" onClick={guide}>연결 방법 보기</button>)}
-      {step(3, ready, on && !ok, '조종 가능', blocked?.length ? blocked.map((reason, i) => <span key={reason} data-drive-block={reason}>{i > 0 && <br />}{DRIVE_BLOCKED[reason]}</span>) : ready ? '서버가 담당·기체번호·서버 전체 스위치·로봇 연결을 확인했습니다.'
-        : on ? '서버가 아직 조종을 허용하지 않았습니다 — 담당·기체번호·서버 전체 스위치 중 맞지 않는 것이 있습니다.' : '로봇이 연결되면 서버가 담당·기체번호·서버 전체 스위치를 자동으로 확인합니다.', undefined, 'fl-step-drive')}
+      {steps.map((x) => <li key={x.n} className={`fl-step${x.done ? ' done' : x.cur ? ' cur' : ''}`} data-step={x.n}>
+        <span className="fl-mark" aria-hidden="true">{x.done ? '✓' : x.n}</span><div><h3>{x.title}</h3><p className="lv-note" id={x.id}>{x.text}</p>
+          {x.guide && <button type="button" className="btn fl-small" onClick={guide}>연결 방법 보기</button>}</div></li>)}
     </ol>
-    {!ok && !r.sim && <ActionTrial robot={r} allowed={false} />}
+    {!ok && <ActionTrial robot={r} allowed={false} />}   {/* 시뮬 · 데모도 실기와 같은 동작 시험 미리 보기(조정 11/30) */}
     <ReadyCheck r={r} server={net} again={c.refresh} />
   </section>;
 }
@@ -188,11 +200,11 @@ function Sheet({ title, open, close, children }: { title: string; open: boolean;
     <div className="fl-sheet-body">{children}</div>
   </div>;
 }
-const Guide = ({ r }: { r: Robot }) => <ol className="fl-guide">
+export const Guide = ({ r }: { r: Robot }) => <ol className="fl-guide">
   <li><b>로봇과 노트북 연결</b><span className="lv-note">현장에서 쓰는 연결 방식(유선·현장 네트워크)으로 Go2 와 노트북을 잇습니다.</span></li>
   <li><b>노트북 연결 프로그램 켜기</b><span className="lv-note">«Go2 기체번호 찾음»에 보이는 번호가 이 로봇{r.serial ? <> (<span className="mono">{r.serial}</span>)</> : ''}과 같은지 확인합니다.</span></li>
   <li><b>로봇 상태 받기 확인</b><span className="lv-note">연결 프로그램에 «연결됨»이 뜨고 이 화면의 «로봇»이 «연결», «마지막 보고»가 초 단위로 바뀌면 됩니다.</span></li>
-  <li><b>노트북을 다시 설치했으면</b><span className="lv-note">«+ 새 로봇 추가»에서 QR·6자리 코드로 다시 연결합니다 — 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
+  <li><b>노트북을 다시 설치했으면</b><span className="lv-note">«+ 새 로봇 추가»에서 QR·6자리 코드로 다시 연결합니다 · 같은 로봇으로 이어지고 옛 연결 키는 폐기됩니다.</span></li>
 </ol>;
 
 /** 관제 지도(기존 지도 칸과 같은 GET /sites · /map-versions/{id}) + 로봇 위치 점. 판이 같은 위치만 그린다(지어내지 않음), 끊긴 로봇은 회색 점.
@@ -230,7 +242,7 @@ function Marked({ id, robots, sel, cancel }: { id: string; robots: Robot[]; sel?
   const on = robots.flatMap((x) => { const l = where(x); return l && l.map_version_id === v.id && l.x != null && l.y != null ? [{ x, l: l as Location & { x: number; y: number } }] : []; });
   const off = robots.length - on.length, r = Math.max(v.width, v.height) / 70;
   return <div>
-    <MapFrame {...fit} photo={v} role="img" aria-label={`판 ${v.number} 지도 — 로봇 ${on.length}대 표시`} data-map style={{ display: 'block', width: '100%', maxHeight: '60vh', borderRadius: 8 }}>
+    <MapFrame {...fit} photo={v} role="img" aria-label={`판 ${v.number} 지도 · 로봇 ${on.length}대 표시`} data-map style={{ display: 'block', width: '100%', maxHeight: '60vh', borderRadius: 8 }}>
       <MapImage id={v.id} width={v.width} height={v.height} />
       <Shapes v={v} f={v.features} />
       {on.map(({ x, l }) => {
@@ -239,11 +251,11 @@ function Marked({ id, robots, sel, cancel }: { id: string; robots: Robot[]; sel?
         return <g key={x.id} data-robot-dot={x.id} data-stale={stale || undefined}>
           {yaw != null && <line x1={px} y1={py} x2={hx} y2={hy} style={{ stroke: c }} strokeWidth={r * 0.6} strokeLinecap="round" />}
           <circle cx={px} cy={py} r={r} style={{ fill: c, stroke: x.id === sel ? 'var(--text)' : 'var(--bg)' }} strokeWidth={r * (x.id === sel ? 0.5 : 0.3)} />
-          <text x={px} y={py - r * 1.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}>{x.name}{stale ? ' (마지막)' : ''}</text>
+          <text x={px} y={py - r * 1.6} fontSize={r * 2.2} textAnchor="middle" style={{ fill: 'var(--text)', stroke: 'var(--bg)', strokeWidth: r * 0.5, paintOrder: 'stroke' }}><tspan {...({ translate: 'no' } as object)}>{x.name}</tspan>{stale ? ' (마지막)' : ''}</text>
         </g>;
       })}
     </MapFrame>
-    {off > 0 && <p className="lv-note" data-map-off>{robots.length === 1 ? '이 판 위 현재 위치 없음 — 위치를 아직 받지 못했거나 다른 층·판에 있습니다.' : `이 판에 없는 로봇 ${off}대(위치 없음·다른 층).`}</p>}
+    {off > 0 && <p className="lv-note" data-map-off>{robots.length === 1 ? '이 판 위 현재 위치 없음 · 위치를 아직 받지 못했거나 다른 층·판에 있습니다.' : `이 판에 없는 로봇 ${off}대(위치 없음·다른 층).`}</p>}
   </div>;
 }
 
@@ -251,7 +263,7 @@ function Marked({ id, robots, sel, cancel }: { id: string; robots: Robot[]; sel?
 function SummaryRow({ c, x }: { c: Ctx; x: Robot }) {
   const a = attn(x);
   return <li><button type="button" aria-pressed={x.id === c.robot.id} onClick={() => c.pick(x.id)}>
-    <Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /><span className="mono">{pct(x.battery)}</span><span className="fh-grow">{x.mission ?? ''}</span>
+    <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /><span className="mono">{pct(x.battery)}</span><span className="fh-grow">{x.mission ?? ''}</span>
     <span className="lbl">{ownerName(x)} · 보는 중</span>
     <span className="lbl" data-link-text>{linkText(x)}</span>
     {a && <span className="lbl" data-attention>▲ {a}</span>}
@@ -262,7 +274,7 @@ function SummaryRow({ c, x }: { c: Ctx; x: Robot }) {
 
 /** 실기 보기(옛 시뮬 탭 «Go2 실기 보기» — 같은 조건: 폰 앱 밖·실기만). 상세 칸 아래.
  *  지도 고르기(RB-REPLAY-LIVE 11-18): 승인 판이 있는 층 → 층 화면 «시뮬 열기»와 같은 규칙(useSimAt)으로 그 지형을 연다(못 열면 꺼짐 + 이유). 기본 = 로봇이 있는 층, 없으면 «지도 없이»(기본 지형) */
-function RealView({ r }: { r: Robot }) {
+export function RealView({ r }: { r: Robot }) {
   if (inApp() || r.sim) return null;   // 로봇 탭은 이미 실기만 — 서버 목록은 simulation 을 늘 보낸다
   return <RealViewPick r={r} />;
 }
@@ -290,7 +302,7 @@ function RealViewPick({ r }: { r: Robot }) {
       <a className="btn" data-go2-open href={href} aria-disabled={href ? undefined : true}
         onClick={(e) => { const no = !href ? '-' : p ? o.prep() : ''; if (no) { e.preventDefault(); if (no !== '-') setErr(no); } }}>실기 보기 열기</a></div>
     {(err || why) && <p className="fh-why" role={err ? 'alert' : 'status'} data-go2-why>{err || why}</p>}
-    <p className="lv-note" data-go2-note>로봇 움직임을 화면으로 보기만 합니다(조종 안 됨) · 처음에는 위치가 지도와 맞지 않을 수 있습니다 — 열린 화면에서 «로봇 지금 여기 맞추기»로 한 번 맞추세요</p>
+    <p className="lv-note" data-go2-note>로봇 움직임을 화면으로 보기만 합니다(조종 안 됨) · 처음에는 위치가 지도와 맞지 않을 수 있습니다 · 열린 화면에서 «로봇 지금 여기 맞추기»로 한 번 맞추세요</p>
   </section>;
 }
 /** 상세 + 실기 보기 한 칸(격자 자리 detail — 총괄 서랍은 이 칸째 붙어 내린다) */
@@ -298,21 +310,28 @@ const Side = ({ r, children }: { r: Robot; children: ReactNode }) => <div classN
 
 /** 로봇 탭은 실기만: 목록에서 시뮬(끝낸 슬롯 포함)을 빼고, App 에서 고른 로봇(머리줄 STOP 대상)이 시뮬이면 첫 실기로 바꾼다(운영 관리자 — 화면의 로봇 = STOP 대상). 실기 0대면 null.
  *  총괄이 고른 시뮬은 그대로 둔다: 총괄 머리줄 STOP·Space 는 내 시뮬뿐(실기 STOP 없음 — App)이라 실기로 바꾸면 이 탭에서 멈출 길이 사라진다(REVIEW-315 1). 서랍은 행을 눌러야 열리고 그때 실기를 고른다 */
-function useReal(c: Ctx): Ctx | null {
+export function useReal(c: Ctx): Ctx | null {
   const robots = c.robots.filter((x) => !x.sim), keep = c.user.role === 'ORG_ADMIN' && !!c.robot.sim;
   const robot = keep ? c.robot : robots.find((x) => x.id === c.robot.id) ?? robots[0];
   useEffect(() => { if (robot && robot.id !== c.robot.id) c.pick(robot.id); }, [robot?.id, c.robot.id]);
   return robots.length ? { ...c, robot, robots } : null;
 }
-const NoReal = () => <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="실기 로봇 없음" data-no-real><h2>실기 로봇이 없습니다</h2>
+export const NoReal = () => <section className="lv-card" style={{ flexBasis: '100%' }} aria-label="실기 로봇 없음" data-no-real><h2>실기 로봇이 없습니다</h2>
   <p className="lv-note">로봇 탭에는 실기 로봇만 보입니다. 시뮬 로봇은 «시뮬» 탭에서 보고 조종합니다.</p>
   <div className="fh-row"><a className="btn" href="#/sim">시뮬 탭 열기</a></div></section>;
 
+/** 로봇 탭: PC 는 시안 u4 화면(robotu4.tsx · 실기만 — 시뮬은 시뮬 탭), 폰은 아래 옛 배치 그대로 */
 export function OperatorRobot(c0: Ctx) {
+  return c0.phone || pcBoard.on ? <OperatorBoard {...c0} /> : <RobotTab c={c0} user={c0.user} refresh={c0.refresh} cancel={c0.cancel} />;
+}
+export function OperatorBoard(c0: Ctx) {
   const c = useReal(c0);
   return c ? <Operator {...c} /> : <Pair user={c0.user} mine={[]} refresh={c0.refresh} cancel={c0.cancel}><NoReal /></Pair>;
 }
 export function AdminFleet(c0: Ctx) {
+  return c0.phone || pcBoard.on ? <AdminBoard {...c0} /> : <RobotTab c={c0} user={c0.user} refresh={c0.refresh} cancel={c0.cancel} />;
+}
+export function AdminBoard(c0: Ctx) {
   const c = useReal(c0);
   const d = realDash(c0.dash.d, c0.robots);
   return c ? <Admin {...c} d={d} /> : <><Kpi user={c0.user} d={d} err={c0.dash.err} /><NoReal /><Operators user={c0.user} d={d} /></>;
@@ -320,12 +339,7 @@ export function AdminFleet(c0: Ctx) {
 
 /** 서버 요약(/dashboard)은 시뮬(끝낸 슬롯 포함)까지 센다 — 로봇 탭 요약·운영 관리자 표는 서버 값에서 받은 목록의 시뮬 몫만 뺀다(시뮬이 없으면 서버 값 그대로, 결재 대기는 늘 그대로).
  *  all = 끝낸 시뮬 슬롯(IDLE)까지 든 목록(App 이 로봇 탭에 슬롯 포함 목록을 넘긴다 — 로봇 0대 EmptyFleet 도 같음) */
-export function realDash(d: Dashboard | null, all: Robot[]): Dashboard | null {
-  const sims = all.filter((x) => x.sim), n = (f: (x: Robot) => boolean) => sims.filter(f).length, less = (v: number, k: number) => Math.max(0, v - k);
-  return d && sims.length ? { ...d, robots_total: less(d.robots_total, sims.length), robots_online: less(d.robots_online, n((x) => x.online)),
-    robots_running: less(d.robots_running, n((x) => x.online && !!x.mission && x.status !== 'PAUSED')), robots_attention: less(d.robots_attention, n((x) => !!x.attention?.length)),
-    operators: d.operators.map((o) => ({ ...o, robot_count: less(o.robot_count, n((x) => x.owner === o.user_id)) })) } : d;
-}
+export { realDash } from '../fleetorder';   // 관제 수 칸 요약(11-29: fleetorder.ts 로 · 관제 묶음이 로봇 탭 없이 쓰게)
 
 /** 운영 관리자(PC): 고르기(실기 2대 이상만) → 머리·큰 상태 안내·상태 한 줄 → 로봇 관측(지도·카메라·라이다)·로봇 상태 | 조종 준비·현재 임무(상세)+실기 보기 → 다른 로봇.
  *  «로봇 설정»(이름·담당 넘기기·연결 끊기·지우기 — pairing.tsx 그대로)·«연결 방법»은 화면 위 창 */
@@ -335,13 +349,10 @@ function Operator(c: Ctx) {
   const bad = isLost(r), [sheet, setSheet] = useState<'' | 'settings' | 'guide'>(''), [list, setList] = useState(false);
   useEffect(() => { setSheet(''); setList(false); }, [r.id]);   // 로봇을 고르면 바로 조종 화면(허용된 로봇만)
   const guide = () => setSheet('guide');
-  if (own && keepDrive(c, r) && !list) return <Pair user={c.user} mine={mine.map((x) => x.id)} refresh={c.refresh} cancel={c.cancel}>
-    <PcDrive key={r.id} c={c} r={r} back={() => setList(true)} floorMap={<Guard><FleetMap robots={[r]} sel={r.id} cancel={c.cancel} /></Guard>} />
-  </Pair>;
   return <Pair user={c.user} mine={mine.map((x) => x.id)} refresh={c.refresh} cancel={c.cancel}>
     <div className="fh-focus" data-lost={bad || undefined} data-summary={!own || undefined}>
       {(mine.length > 1 || (!own && mine.length > 0)) && <section className="lv-card fl-pick" aria-label="내 로봇 고르기"><h2>내 실기 로봇 {mine.length}대</h2>
-        <div className="fh-row" role="group" aria-label="실기">{mine.map((x) => <button key={x.id} type="button" className="btn" aria-pressed={x.id === r.id} onClick={() => c.pick(x.id)}><Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /></button>)}</div></section>}
+        <div className="fh-row" role="group" aria-label="실기">{mine.map((x) => <button key={x.id} type="button" className="btn" aria-pressed={x.id === r.id} onClick={() => c.pick(x.id)}><Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /></button>)}</div></section>}
       {!mine.length && <section className="lv-card fl-pick" aria-label="로봇 없음"><h2>담당 로봇이 없습니다</h2>
         <p className="lv-note">«+ 새 로봇 추가»에서 연결 코드로 실기를 등록하거나, 총괄에게 담당 지정을 요청하세요. 시뮬 로봇은 «시뮬» 탭에서 띄웁니다.</p>
         <div className="fh-row"><a className="btn" href="#/sim">시뮬 탭 열기</a></div></section>}
@@ -351,9 +362,9 @@ function Operator(c: Ctx) {
       {own && <Telemetry r={r} />}
       <Side r={r}>{own && <Prepare key={r.id} c={c} r={r} guide={guide} />}<Detail key={`${r.id}-${r.owner}`} {...c} solo /></Side>
       {others.length > 0 && <details className="lv-card fh-fold fl-others" aria-label="다른 로봇" open={!own || undefined}>
-        <summary>다른 로봇 {others.length}대 — 남의 로봇은 요약만</summary>
+        <summary>다른 로봇 {others.length}대 · 남의 로봇은 요약만</summary>
         <ul className="fh-list robots">{others.map((x) => <SummaryRow key={x.id} c={c} x={x} />)}</ul></details>}
-      {own && <Sheet title="로봇 설정" open={sheet === 'settings'} close={() => setSheet('')}><ManageRobot key={`${r.id}-${r.owner}`} r={r} refresh={c.refresh} cancel={c.cancel} /></Sheet>}
+      {own && <Sheet title="로봇 설정" open={sheet === 'settings'} close={() => setSheet('')}><ManageRobot key={`${r.id}-${r.owner}`} r={r} admin={c.user.role === 'ORG_ADMIN'} refresh={c.refresh} cancel={c.cancel} /></Sheet>}
       {own && <Sheet title="로봇 연결 방법" open={sheet === 'guide'} close={() => setSheet('')}><Guide r={r} /></Sheet>}
     </div>
   </Pair>;
@@ -363,8 +374,8 @@ type Filter = { owner: string; state: '' | 'attn' | 'online' | 'off' };
 const RANK: Record<Tone, number> = { bad: 0, warn: 1, ok: 2, off: 3 };
 const needs = (x: Robot) => { const t = robotStatus(x).tone; return t === 'bad' || t === 'warn' || !!x.attention?.length; };
 
-/** 총괄(PC): 요약 → 큰 지도 + 경보 → 표 목록(+거르기) → 서랍 상세(읽기 전용 — 실기 조종·STOP 없음, 담당 없는 실기에 담당 지정만 지금처럼). 운영 관리자 표 유지.
- *  서랍을 닫아도 고른 행은 그대로 — 표시만 접는다(총괄은 실기 STOP 이 없어 이 탭의 머리줄 STOP 은 떠 있는 내 시뮬만 — App) */
+/** 총괄(PC): 요약 → 큰 지도 + 경보 → 표 목록(+거르기) → 서랍 상세. 총괄 = 모든 권한(11/28): 머리줄 STOP 은 고른 로봇, 서버가 허용한 실기는 서랍의 «조종 화면»으로
+ *  운영 관리자와 같은 세 칸 조종 화면(pcdrive). 서버 관문(스위치 · 연결 확인 · 조종권 하나 · 잠금)은 그대로 서버가 답한다. 서랍을 닫아도 고른 행은 그대로 */
 function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
   useRt();
   const r = c.robot, { err } = c.dash, [drawer, setDrawer] = useState(false), [f, setF] = useState<Filter>({ owner: '', state: '' });
@@ -375,14 +386,14 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
   const alerts = c.robots.filter(needs).sort((a, b) => RANK[robotStatus(a).tone] - RANK[robotStatus(b).tone]);
   const sel = (k: keyof Filter, label: string, opts: [string, string][]) => <label className="fh-row lbl">{label}
     <select className="fh-user fh-sel" value={f[k]} data-filter={k} onChange={(e) => setF({ ...f, [k]: e.target.value })}>{opts.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select></label>;
-  return <>
+  return <Pair user={c.user} mine={c.robots.filter((x) => x.owner === c.user.id).map((x) => x.id)} refresh={c.refresh} cancel={c.cancel}>
     <Kpi user={c.user} d={d} err={err} />
     <div className={`fh-fleet admin${drawer ? ' open' : ''}`}>
-      <section className="lv-card fl-map" aria-label="지도"><h2>지도 — 전 로봇 위치</h2><Guard><FleetMap robots={c.robots} sel={drawer ? r.id : undefined} cancel={c.cancel} /></Guard></section>
+      <section className="lv-card fl-map" aria-label="지도"><h2>지도 · 전 로봇 위치</h2><Guard><FleetMap robots={c.robots} sel={drawer ? r.id : undefined} cancel={c.cancel} /></Guard></section>
       <section className="lv-card fl-alerts" aria-label="경보"><h2>경보{alerts.length ? ` ${alerts.length}` : ''}</h2>
         {!alerts.length ? <p className="lv-note">주의가 필요한 로봇이 없습니다.</p>
           : <ul className="fh-list">{alerts.map((x) => <li key={x.id}><button type="button" aria-pressed={drawer && x.id === r.id} onClick={() => open(x.id)}>
-            <Chip {...robotStatus(x)} /><b>{x.name}</b><span className="lbl fh-wide">{attn(x) || robotStatus(x).text} · {ownerName(x)}</span></button></li>)}</ul>}
+            <Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><span className="lbl fh-wide">{attn(x) || robotStatus(x).text} · {ownerName(x)}</span></button></li>)}</ul>}
       </section>
       <section className="lv-card fl-list" aria-label="로봇 목록">
         <div className="fh-row"><h2>로봇 {rows.length === c.robots.length ? c.robots.length : `${rows.length}/${c.robots.length}`}대</h2><span className="fh-grow" />
@@ -393,11 +404,11 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
         {!rows.length && <p className="lv-note">거른 조건에 맞는 로봇이 없습니다.</p>}
         <ul className="fh-list robots fl-table">{rows.map((x) => { const a = attn(x); return <li key={x.id}>
           <button type="button" className="fl-row" aria-pressed={x.id === r.id} onClick={() => open(x.id)}>
-            <span><Chip {...robotStatus(x)} /><b>{x.name}</b><FallChip x={x} /></span>
+            <span><Chip {...robotStatus(x)} /><b translate="no">{x.name}</b><FallChip x={x} /></span>
             <span className="lbl">{ownerName(x)}</span>
             <span><span className="lbl" data-link-text>{linkText(x)}</span></span>
             <span className="mono">{pct(x.battery)}</span>
-            <span>{x.mission ?? '—'}{a && <span className="lbl" data-attention> ▲ {a}</span>}</span>
+            <span>{x.mission ?? '없음'}{a && <span className="lbl" data-attention> ▲ {a}</span>}</span>
             <span><Seen x={x} /><PhoneRelay report={x.phoneRelay} receivedAt={x.phoneRelayAt} compact /></span>
           </button></li>; })}</ul>
       </section>
@@ -405,5 +416,5 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
       {drawer && <Side r={r}><Detail key={`${r.id}-${r.owner}`} {...c} close={() => setDrawer(false)} /></Side>}
     </div>
     <Operators user={c.user} d={d} />
-  </>;
+  </Pair>;
 }

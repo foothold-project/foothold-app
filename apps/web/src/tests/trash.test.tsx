@@ -6,9 +6,9 @@ import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RobotSummary, TrashItem, User } from '../../../contracts/ts';
 import { Root } from '../session';
+import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을 따로 받게 된 뒤에도 옛 모듈 순서 · 로그인 뒤 바로 그림)
 import { when } from '../screens/history';
 import { FakeWS } from './fakeWs';
-import { adminNoStop } from './adminStop';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -71,10 +71,9 @@ const ids = () => [...box.querySelectorAll('[data-trash-item]')].map((x) => x.ge
 const alertText = () => [...box.querySelectorAll('[role="alert"]')].map((a) => a.textContent).join(' ');
 const statusText = () => [...box.querySelectorAll('[role="status"]')].map((a) => a.textContent).join(' ');
 const stopSends = async () => {
-  if (adminNoStop(box)) return;
   const s = $<HTMLButtonElement>('[data-stop]')!;
   expect(s.disabled).toBe(false);
-  expect($('header')!.lastElementChild).toBe(s);
+  expect($('header, .bar .rt')!.lastElementChild).toBe(s);
   act(() => FakeWS.last.open());
   await click(s);
   const sel = $<HTMLSelectElement>('[aria-label="정지할 로봇"]');
@@ -92,7 +91,7 @@ describe('휴지통(05 §5.1)', () => {
     serve(KIM);
     await open();
     expect($('h1')!.textContent).toBe('휴지통');
-    expect($('nav a[href="#/trash"]')).toBeNull();
+    expect($('[aria-label="주 메뉴"] [data-href="#/trash"]')).toBeNull();
     expect(ids()).toEqual(['sc1', 'f2', 'b2']);
     expect(row('sc1').textContent).toContain('시나리오'); expect(row('sc1').textContent).toContain('옛 순찰');
     expect(row('f2').textContent).toContain('층'); expect(row('f2').textContent).toContain('본동 안');
@@ -125,6 +124,7 @@ describe('휴지통(05 §5.1)', () => {
     expect(statusText()).toContain('«옛 순찰» 시나리오를 완전히 지웠습니다.');
     expect(ids()).toEqual([]);
     expect($('[data-empty]')!.textContent).toBe('휴지통이 비었습니다.');
+    expect($('img[data-empty-art="archive"]')!.getAttribute('src')).toBe('/art/empty/archive_dark.webp');   // W64 생성 그림
   });
   it('409 코드별 쉬운 문구 — HAS_CHILDREN·HAS_REFERENCES·RESOURCE_IN_USE(+ 서버가 알려 준 무엇)·PARENT_ARCHIVED·NOT_IN_TRASH, 목록 실패 → 다시 시도', async () => {
     db = [item('site', 's1', '본관'), item('floor', 'f2', '2층', { parent_name: '본동' })];

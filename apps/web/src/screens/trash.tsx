@@ -2,11 +2,13 @@
 // 끝난 실행·배정·결재 기록은 지우지 않고 이름만 남는다. 총괄·운영 같은 기능(10-25). 입구는 지도·시나리오 화면의 «휴지통»(#/trash, 메뉴에는 숨김).
 // 완전 삭제 확인은 이 칸 안 확인 창(브라우저 confirm 금지) — 머리줄 STOP 을 가리지 않는다.
 import { useEffect, useState } from 'react';
+import { EmptyArt } from '../emptyart';
 import type { TrashItem, TrashList } from '../../../contracts/ts';
 import { ApiFail, api } from '../api';
 import type { Ctx } from '../screens';
 import { when } from './history';
 import { Note, type Msg } from './maps';
+import { RobotArchive } from './robotarchive';
 
 export type TrashKind = TrashItem['kind'];
 const KIND: Record<TrashKind, string> = { site: '장소', building: '건물', floor: '층', scenario: '시나리오' };
@@ -32,7 +34,7 @@ const isItem = (x: TrashItem) => !!x && x.kind in KIND && str(x.id) && str(x.nam
   && (x.deleted_by === null || (!!x.deleted_by && str(x.deleted_by.display_name)));
 const isList = (l: TrashList) => !!l && Array.isArray(l.items) && l.items.every(isItem);
 
-export function Trash(c: Pick<Ctx, 'cancel'>) {
+export function Trash(c: Pick<Ctx, 'cancel'> & { refresh?: () => void }) {
   const [items, setItems] = useState<TrashItem[] | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
   const [busy, setBusy] = useState(false), [ask, setAsk] = useState<TrashItem | null>(null), [msg, setMsg] = useState<Msg>(null);
   useEffect(() => {
@@ -48,7 +50,7 @@ export function Trash(c: Pick<Ctx, 'cancel'>) {
       (e: ApiFail) => { if (e.code !== 'CANCELED') setMsg({ text: `${purge ? '완전 삭제하지' : '복원하지'} 못했습니다. ${trashFail(e)}` }); })
       .finally(() => { setBusy(false); setN((k) => k + 1); });   // 성공·실패 모두 목록을 다시(답을 못 받았어도 처리됐을 수 있다)
   };
-  return <section className="lv-card" aria-label="휴지통" data-trash>
+  return <><section className="lv-card" aria-label="휴지통" data-trash>
     <div className="fh-row"><h2 className="fh-grow">휴지통</h2><a className="btn" style={LINK} href="#/map">지도·시나리오</a></div>
     <p className="lv-note">지도·시나리오에서 «삭제»한 것이 여기 남습니다. 복원은 장소 → 건물 → 층 순서, 완전 삭제는 시나리오 → 층 → 건물 → 장소 순서로 하세요.</p>
     {ask && <div className="lv-card fh-form" role="alertdialog" aria-label="완전 삭제 확인" aria-describedby="purge-why" data-purge-ask>
@@ -67,8 +69,9 @@ export function Trash(c: Pick<Ctx, 'cancel'>) {
       <button type="button" className="btn" disabled={busy} onClick={() => run(x, false)}>복원</button>
       <button type="button" className="btn" disabled={busy} onClick={() => { setAsk(x); setMsg(null); }}>완전 삭제</button>
     </li>)}</ul>
-    {items && !items.length && !err && <p className="lv-note" data-empty>휴지통이 비었습니다.</p>}
+    {items && !items.length && !err && <div className="fh-row" style={{ justifyContent: 'center' }}><EmptyArt kind="archive" w={168} /><p className="lv-note" data-empty>휴지통이 비었습니다.</p></div>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">휴지통을 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={() => setN((k) => k + 1)}>다시 시도</button></div>}
     {!items && !err && <p className="lv-note" role="status">휴지통을 불러오는 중…</p>}
-  </section>;
+  </section>
+  <RobotArchive cancel={c.cancel} refresh={c.refresh} /></>;
 }
