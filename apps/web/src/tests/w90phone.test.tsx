@@ -149,7 +149,7 @@ describe('u2_2 · u2_3 · u2_4 (phonepair)', () => {
     expect([...s.querySelectorAll('[data-chk-row]')].every((r) => r.getAttribute('data-state') === 'ok')).toBe(true);
     expect(s.textContent).not.toContain('처음으로');
   });
-  it('u2_3: 오른쪽 칸 여섯 줄 · 담당 = 받은 값 · 없는 값은 「서버에 값 없음」 · 단추 위아래', async () => {
+  it('u2_3: 오른쪽 칸 여섯 줄 · 담당 = 받은 값 · 없는 값은 「미확인」 · 단추 위아래', async () => {
     await draw(<PairDone fromOffer name="K-01" again={false} robot={R({ online: true, battery: 0.71 } as Partial<Robot>)} user={{ id: 'o1' } as never} scan={() => {}} toMine={() => {}} close={() => {}} />);
     const s = box.querySelector<HTMLElement>('[data-pair="done"]')!;
     expect(s.querySelector('[data-pair-done] .h')!.textContent).toBe('K-01을 연결했습니다');

@@ -63,9 +63,9 @@ describe('W175 · 8 로봇 연결 2 번 그림 새 판(s12_connect)', () => {
     delete (SVGSVGElement.prototype as Partial<SVGSVGElement>).setCurrentTime;
   });
   it('칸 값 = 시안 .cbox(#161b21) · 밝은 판 따로 · 기다림 글 자리 = 시안 .wait(246,28)', () => {
-    expect(css).toMatch(/\.u2 \.howto\{[^}]*background:#161b21/);
-    expect(css).toMatch(/\.proto\.pv\.u2\.light \.howto\{/);
-    expect(css).toMatch(/\.u2 \.howto \.wait\{[^}]*left:246px;[^}]*top:28px/);
+    expect(css).toMatch(/\.u2 \.howto\.u2-connect-art\{[^}]*background:#161b21/);
+    expect(css).toMatch(/\.proto\.pv\.u2\.light \.u2-connect-art\{/);
+    expect(css).toMatch(/\.u2 \.howto\.u2-connect-art \.wait\{[^}]*left:246px;[^}]*top:28px/);
   });
 });
 

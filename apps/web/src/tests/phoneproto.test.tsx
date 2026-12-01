@@ -91,7 +91,7 @@ describe('폰 로그인 = 시안 u13_1', () => {
     serve({ ...NO_LOGIN, 'POST /auth/login': { status: 200, body: { client: 'web', csrf_token: 'c' } }, 'POST /me/password': { status: 204 }, 'POST /auth/logout': { status: 204 } });
     await open(true);
     act(() => { $<HTMLButtonElement>('[data-pw-link]')!.click(); });
-    const dlg = $('main.u13 form.g[role="dialog"][data-u13="password"]')!;
+    const dlg = $('main.u13 .g[role="dialog"][data-u13="password"]')!;
     expect(dlg).not.toBeNull();
     expect($('main.u13 > .veil')).not.toBeNull();
     expect([...dlg.querySelectorAll('.lab')].map((x) => x.textContent)).toEqual(['아이디', '현재 비밀번호', '새 비밀번호', '새 비밀번호 확인']);
@@ -102,7 +102,7 @@ describe('폰 로그인 = 시안 u13_1', () => {
     expect(PW_NOTE_PHONE).toBe('8 자 이상 입력하세요. 바꾸면 모든 기기에서 로그아웃됩니다.');
     const set = (n: string, v: string) => type(dlg.querySelector<HTMLInputElement>(`input[name="${n}"]`)!, v);
     set('pw-id', 'op-a'); set('pw-cur', 'old-pass-1'); set('pw-new', 'new-pass-1'); set('pw-again', 'new-pass-1');
-    act(() => { (dlg as HTMLFormElement).requestSubmit(); }); await flush();
+    act(() => { dlg.querySelector('form')!.requestSubmit(); }); await flush();
     expect(calls.find((c) => c.path === '/me/password')!.body).toMatchObject({ current_password: 'old-pass-1', new_password: 'new-pass-1' });
     expect($('[data-u13="password"]')).toBeNull();
     expect($('main.u13 > .msg.ok[data-pw-changed]')!.textContent).toBe('바꿨습니다. 새 비밀번호로 로그인하세요');
@@ -351,7 +351,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect(s.querySelector<HTMLInputElement>('input.field[name="name"]')!.value).toBe('Go2-0061');
     expect([...s.querySelectorAll('form button')].map((b) => `${b.className}:${b.textContent}`)).toEqual(['prim:연결하기']);   // 시안 u2_2: 「처음으로」 없음(‹ 가 닫기)
     expect(s.querySelector('.lv-card, .btn, .fh-field, .fh-msg, .pair-check')).toBeNull();
-    expect(s.querySelector('[data-pair-model]')!.textContent).toBe('서버에 값 없음');   // 시안 기종 줄 · claim 답에 없음
+    expect(s.querySelector('[data-pair-model]')!.textContent).toBe('미확인');   // 시안 기종 줄 · claim 답에 없음
     expect(s.querySelector('.sub')!.textContent).toBe('로봇 몸통 아래 기체번호와 같은지 보세요.');
     expect([...s.querySelectorAll('[data-chk-row]')].map((r) => `${r.getAttribute('data-state')}:${r.textContent}`)).toEqual([`ok:서버가 코드를 확인함${s.querySelector('[data-chk-row] small')!.textContent}`]);   // 노트북 코드 = 한 줄(폰 QR 은 셋)
     expect(s.querySelector('img')!.getAttribute('src')).toBe('/proto-assets/assets/real/go2_34_tight.png');
@@ -375,7 +375,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     expect(s.querySelector('button.scanb[data-scan-start]')!.textContent).toBe('이 현장 지도 스캔하기');
     expect(s.querySelector('button.prim')!.textContent).toBe('내 로봇 보기');
     const rows = [...s.querySelectorAll('.g.kv2 > div')].map((d) => `${d.querySelector('span')!.textContent}=${d.textContent!.slice(d.querySelector('span')!.textContent!.length)}`);
-    expect(rows).toEqual(['현장=서버에 값 없음', '서버=아직 연결 전로봇 연결 뒤', '로봇=서버에 값 없음', '모드=서버에 값 없음', '배터리=71 %', '담당=이운영연결한 사람']);   // 시안 여섯 줄 · 담당 = confirm 답(나)
+    expect(rows).toEqual(['현장=미확인', '서버=아직 연결 전로봇 연결 뒤', '로봇=미확인', '모드=미확인', '배터리=71 %', '담당=이운영연결한 사람']);   // 시안 여섯 줄 · 담당 = confirm 답(나)
     expect(s.querySelector('.lv-card, .btn, .fh-msg')).toBeNull();
     expect([...s.querySelectorAll(':scope > .g:not(.top)')].map((g) => (g as HTMLElement).dataset.pairCard)).toEqual(['done', 'robot']);
     expect(s.querySelector('[data-pair-card="done"] [data-pair-done]')).not.toBeNull();

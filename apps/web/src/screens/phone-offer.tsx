@@ -60,12 +60,15 @@ function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
     setBusy(false); setWhy(fail); setV('');
     setTimeout(() => box.current?.focus(), 0);
   };
-  return <div style={{ position: 'relative' }}>
+  return <div className="u2-code-entry">
     <div className="lab" style={{ marginTop: 0 }} id="u2-digits-lab">{CODE_LAB}</div>
-    <div className="digits" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ display: 'contents' }}>{i === 3 && <i />}<b className={i === v.length ? 'cur' : undefined}>{v[i] ?? ''}</b></span>)}</div>
-    <input ref={box} className="u2-digits-in" aria-labelledby="u2-digits-lab" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} readOnly={busy} data-pair-digits
-      onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); if (c.length === 6) void send(c); }} />
-    {why && <p className="u2-code-why" role="alert" data-pair-digits-why>{why}</p>}
+    <div className="u2-code-box">
+      <div className="digits" aria-hidden="true">{[0, 1, 2, 3, 4, 5].map((i) => <span key={i} style={{ display: 'contents' }}>{i === 3 && <i />}<b className={i === v.length ? 'cur' : undefined}>{v[i] ?? ''}</b></span>)}</div>
+      <input ref={box} className="u2-digits-in" aria-labelledby="u2-digits-lab" aria-describedby={why ? 'u2-digits-why' : undefined} aria-invalid={!!why || undefined}
+        inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={v} readOnly={busy} data-pair-digits
+        onChange={(e) => { const c = e.target.value.replace(/\D/g, '').slice(0, 6); setV(c); setWhy(''); if (c.length === 6) void send(c); }} />
+    </div>
+    {why && <p className="u2-code-why" id="u2-digits-why" role="alert" data-pair-digits-why>{why}</p>}
   </div>;
 }
 
@@ -74,14 +77,14 @@ function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
  *  폰이 12 다가간 뒤 빛줄이 QR 위(30)에서 아래(54)로 · 3 초 반복. 움직임 줄이기면 멈춘 한 장(1.9 초 = 빛줄이 QR 가운데) */
 const PAIR_ROBOT = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
 const T3 = { dur: '3s', repeatCount: 'indefinite' } as const;
-function ConnectArt() {
+function ConnectArt({ still = false }: { still?: boolean }) {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
     const m = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null, s = ref.current;
-    const set = () => { if (!s) return; if (m?.matches) { s.pauseAnimations?.(); s.setCurrentTime?.(1.9); } else s.unpauseAnimations?.(); };
+    const set = () => { if (!s) return; if (still || m?.matches) { s.pauseAnimations?.(); s.setCurrentTime?.(1.9); } else s.unpauseAnimations?.(); };
     set(); m?.addEventListener?.('change', set);
     return () => m?.removeEventListener?.('change', set);
-  }, []);
+  }, [still]);
   return <svg ref={ref} className="s" viewBox="0 0 236 98" aria-hidden="true" data-pair-art><defs>
     <radialGradient id="u2c-bgv" cx=".62" cy=".5" r=".7"><stop className="u2c-bg0" offset="0" stopColor="#1d2630" /><stop className="u2c-bg1" offset="1" stopColor="#161b21" /></radialGradient>
     <linearGradient id="u2c-fan" gradientUnits="userSpaceOnUse" x1="134" y1="0" x2="30" y2="0"><stop className="u2c-f" offset="0" stopColor="#5fe0b6" stopOpacity=".5" /><stop className="u2c-f" offset=".6" stopColor="#5fe0b6" stopOpacity=".16" /><stop className="u2c-f" offset="1" stopColor="#5fe0b6" stopOpacity=".04" /></linearGradient>
@@ -106,18 +109,25 @@ function ConnectArt() {
   </svg>;
 }
 
+function ConnectHint({ status, detail, still }: { status?: string; detail?: string; still?: boolean }) {
+  return <div className="howto u2-connect-art">
+    <ConnectArt still={still} />
+    {status && <div className="wait" role="status">
+      <span className="u2-spin u2-connect-spinner" aria-hidden="true" />
+      <span>{status}{detail && <small>{detail}</small>}</span>
+    </div>}
+  </div>;
+}
+
 /** 시안 u2_1 오른쪽 칸(두 단계 · 폰 → 로봇 그림 · 6 자리) */
 function Howto({ wifi, waiting, claim }: { wifi: Wifi; waiting: boolean; claim: (code: string) => Promise<string> }) {
   return <div className="g dk u2-howto" data-pair-steps-card style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
     <div className="stp"><i>1</i>현장 Wi-Fi 에 연결하기</div>
     <WifiField wifi={wifi} />
-    <div className="stp" style={{ marginTop: '14px' }}><i>2</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
-    <div className="howto">
-      <ConnectArt />
-      {waiting && <div className="wait" role="status"><span className="u2-spin" style={{ width: '14px', height: '14px', borderRadius: '50%', border: '2px solid #12b886', borderRightColor: 'transparent', flex: 'none', marginTop: '4px' }} /><span>인식 기다리는 중<small>읽히면 다음으로</small></span></div>}
-    </div>
+    <div className="stp u2-connect-step"><i>2</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
+    <ConnectHint status={waiting ? '인식 기다리는 중' : undefined} detail="읽히면 다음으로" />
     <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
-    <div className="row" style={{ gap: '12px', marginTop: '4px', alignItems: 'flex-end' }}><Digits claim={claim} /></div>
+    <Digits claim={claim} />
   </div>;
 }
 
@@ -311,11 +321,10 @@ export function PhoneSentQr({ offer, close, paired, cancel }: { offer: PairingOf
     </div>
     <div className="g dk u2-howto u2-sent" style={{ left: '428px', right: '12px', top: '68px', bottom: '12px', padding: '16px 18px', borderRadius: '22px' }}>
       <div className="u2-sent-h">PC 에서 보낸 등록 QR</div>
-      <div className="stp" style={{ marginTop: '12px' }}><i>1</i>폰 화면을 로봇 얼굴 카메라에 비추기</div>
-      <div className="stp" style={{ marginTop: '10px' }}><i>2</i>로봇이 읽으면 PC 와 폰에 같이 등록</div>
+      <div className="stp u2-connect-step">폰 화면을 로봇 얼굴 카메라에 비추기</div>
+      {!ended && <ConnectHint still={state === 'READ'} status={state === 'READ'
+        ? '로봇이 읽었습니다. PC 에서 등록을 마치는 중' : '로봇이 읽기를 기다리는 중'} />}
       <p className="u2-voice" data-u2-voice>{VOICE_SHORT}</p>
-      {!ended && <div className="wait u2-sent-wait" role="status"><span className="u2-spin" style={{ width: '16px', height: '16px', borderRadius: '50%', border: '2.2px solid rgba(24,160,126,.25)', borderTopColor: 'var(--pr)', flex: 'none' }} />
-        <span>{state === 'READ' ? '로봇이 읽었습니다. PC 에서 등록을 마치는 중' : '로봇이 읽기를 기다리는 중'}</span></div>}
     </div>
   </section>;
 }

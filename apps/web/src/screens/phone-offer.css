@@ -26,8 +26,12 @@
 .u2 .field2[data-wifi="none"] .u2-wifi-name,.u2 .field2[data-wifi="wait"] .u2-wifi-name{font-weight:600;opacity:.7}
 .u2 .u2-wifi-pick{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 /* 6 자리: 시안 .digits 를 보이고 실제 입력은 그 위 투명 input */
-.u2 .u2-digits-in{position:absolute;left:0;bottom:0;width:100%;height:38px;opacity:0;border:0;font-size:16px}
-.u2 .digits b.cur{border-color:#5ef0bf;box-shadow:0 0 0 3px rgba(94,240,191,.18)}
+.u2 .u2-code-entry{margin-top:6px}
+.u2 .u2-code-box{position:relative;width:max-content}
+.u2 .u2-digits-in{position:absolute;inset:0;width:100%;height:100%;opacity:0;border:0;font-size:16px}
+.u2 .digits b.cur::after{content:"";width:2px;height:18px;background:#5fe0b6}
+.u2 .u2-code-box:focus-within .digits b.cur{border-color:#5fe0b6}
+.proto.pv.u2.light .digits b.cur::after{background:#0e7f63}
 .u2 .u2-spin{animation:u2spin 1s linear infinite}
 @keyframes u2spin{
 to{transform:rotate(360deg)}
@@ -54,28 +58,38 @@ to{transform:rotate(360deg)}
 }
 /* W101 음성 안내 한 줄 · PC 에서 보낸 QR 오른쪽 칸 (앱이 더한 것 · 시안 .stp 결) */
 .u2 .u2-voice{margin:4px 0 0;font-size:11px;font-weight:600;line-height:1.4;color:rgba(255,255,255,.72)}
+.proto.pv.u2.light .u2-voice{color:#5e6662}
 .u2 .u2-sent-h{font-size:16px;font-weight:800}
-.u2 .u2-sent .u2-voice{margin-top:14px;padding-top:12px;border-top:1px solid rgba(255,255,255,.14)}
-.u2 .u2-sent-wait{position:absolute;left:18px;right:18px;bottom:16px;display:flex;align-items:center;gap:10px;font-size:12.5px;font-weight:700}
-.u2 .u2-code-why{margin:6px 0 0;font-size:12px;font-weight:700;line-height:1.35;color:#ff9a8a}
+.u2 .u2-code-why{margin:4px 0 0;font-size:12px;font-weight:700;line-height:1.35;color:#ff9a8a}
+.proto.pv.u2.light .u2-code-why{color:#b3262a}
 /* W175 2 번 그림 칸 = 승인 시안 s12_connect.html .cbox · svg.s · .wait 값 그대로 (proto u2.pv.css .howto 위에 덮음 · 팀장 11/30 22:53) */
-.u2 .howto{height:98px;border-radius:14px;background:#161b21;border:1px solid rgba(255,255,255,.14);overflow:hidden;color:#fff}
-.u2 .howto svg.s{position:absolute;left:0;top:0;width:236px;height:98px}
-.u2 .howto .wait{left:246px;right:auto;top:28px;transform:none;align-items:flex-start;gap:6px;font-size:13px}
-.u2 .howto .wait small{font-size:10.5px;font-weight:600;color:#9aa3ae;opacity:1;margin-top:2px}
+.u2 .u2-connect-step{margin-top:14px}
+.u2 .howto.u2-connect-art{height:98px;border-radius:14px;background:#161b21;border:1px solid rgba(255,255,255,.14);overflow:hidden;color:#fff;container-type:inline-size}
+.u2 .u2-connect-art svg.s{position:absolute;left:0;top:0;width:236px;height:98px}
+.u2 .howto.u2-connect-art .wait{left:246px;right:8px;top:28px;transform:none;align-items:flex-start;gap:6px;font-size:13px;line-height:1.25;overflow-wrap:anywhere}
+.u2 .howto.u2-connect-art .wait small{font-size:10.5px;font-weight:600;color:#9aa3ae;opacity:1;margin-top:2px}
+.u2 .u2-connect-spinner{width:14px;height:14px;margin-top:3px;border-radius:50%;border:2px solid #12b886;border-right-color:transparent;flex:none}
+.u2[data-sent-state="read"] .howto.u2-connect-art .wait{top:50%;transform:translateY(-50%)}
 /* 밝은 판(앱이 더한 것 · 시안은 어둠 한 장): 칸 바탕 = 시안 밝은 바탕 #edefea · 흰 빛줄은 밝은 바탕에서 안 보여 앱 초록으로 · 폰과 로봇 그림은 그대로 */
-.proto.pv.u2.light .howto{background:#edefea;border-color:rgba(0,0,0,.08);color:#1f2421}
-.proto.pv.u2.light .howto .u2c-bg0{stop-color:#f6f7f4}
-.proto.pv.u2.light .howto .u2c-bg1{stop-color:#edefea}
-.proto.pv.u2.light .howto .u2c-f{stop-color:#12b886}
-.proto.pv.u2.light .howto .u2c-b0{stop-color:#0ca678}
-.proto.pv.u2.light .howto .u2c-b1{stop-color:#2fd39a}
-.proto.pv.u2.light .howto .u2c-glow{fill:#12b886}
-.proto.pv.u2.light .howto [data-art-scan]{stroke:#0ca678}
-.proto.pv.u2.light .howto .wait small{color:#5d6573}
-/* 좁은 가로 폰(칸 안쪽 < 시안 366): 그림을 칸 폭 64 % 로 줄이고 기다림 글을 그 오른쪽에 둔다(겹침 0 · 앱이 더한 것) */
-.u2 .howto{container-type:inline-size}
-@container (max-width:365px){
-.u2 .howto svg.s{width:64cqw;height:auto;top:50%;transform:translateY(-50%)}
-.u2 .howto .wait{left:calc(64cqw + 8px);right:8px}
+.proto.pv.u2.light .u2-connect-art{background:#edefea;border-color:rgba(0,0,0,.08);color:#1f2421}
+.proto.pv.u2.light .u2-connect-art .u2c-bg0{stop-color:#f6f7f4}
+.proto.pv.u2.light .u2-connect-art .u2c-bg1{stop-color:#edefea}
+.proto.pv.u2.light .u2-connect-art .u2c-f{stop-color:#12b886}
+.proto.pv.u2.light .u2-connect-art .u2c-b0{stop-color:#0ca678}
+.proto.pv.u2.light .u2-connect-art .u2c-b1{stop-color:#2fd39a}
+.proto.pv.u2.light .u2-connect-art .u2c-glow{fill:#12b886}
+.proto.pv.u2.light .u2-connect-art [data-art-scan]{stroke:#0ca678}
+.proto.pv.u2.light .howto.u2-connect-art .wait small{color:#5d6573}
+/* 시안 안쪽 폭은 364 px. 그보다 좁을 때만 그림과 기다림 글을 함께 맞춘다. */
+@container (width < 364px){
+.u2 .u2-connect-art svg.s{width:64cqw;height:auto;top:50%;transform:translateY(-50%)}
+.u2 .howto.u2-connect-art .wait{left:calc(64cqw + 8px)}
+}
+.u2 .u2-howto:has(.u2-code-why){padding-block:9px 4px!important;overflow-y:auto}
+.u2 .u2-howto:has(.u2-code-why) .u2-code-entry{margin-top:3px}
+.u2 .u2-howto:has(.u2-code-why) .u2-connect-step{margin-top:8px}
+.u2 .u2-howto:has(.u2-code-why) .u2-connect-art{margin-top:4px}
+@container (max-height:370px){
+.u2 .u2-howto{padding-block:10px!important;overflow-y:auto}
+.u2 .u2-connect-step{margin-top:6px}
 }
