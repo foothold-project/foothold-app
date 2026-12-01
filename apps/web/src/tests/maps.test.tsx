@@ -1332,6 +1332,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(unload()).toBe(true);
     act(() => { location.hash = '#/history'; }); await hashed();        // 폰 로그아웃은 머리줄 ⋯
     await click(btn('로그아웃'));
+    if (box.querySelector('[data-logout-go]')) await click(box.querySelector('[data-logout-go]'));   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     expect(kept.d).toBeNull(); expect(unload()).toBe(false);
   });
   it('B3 돌아왔는데 그 사이 승인 판이 바뀜 → STALE 과 같은 안내, 편집은 그대로', async () => {
@@ -1403,6 +1404,7 @@ describe('지도 편집 — PR #30 검토(B1~B4)', () => {
     expect(kept.job).not.toBeNull();
     act(() => { location.hash = '#/history'; }); await hashed();
     await click(btn('로그아웃'));
+    if (box.querySelector('[data-logout-go]')) await click(box.querySelector('[data-logout-go]'));   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     expect(kept.job).toBeNull(); expect(kept.d).toBeNull();
   });
   it('B4 도구: 같은 도구 다시 = 그대로, 구역↔구역은 점 이어 씀, 다른 갈래는 확인 뒤에만 지우고 나가기 확인은 남음', async () => {

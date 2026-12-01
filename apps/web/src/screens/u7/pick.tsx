@@ -335,7 +335,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
     {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} />
       : !adding && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
-        <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>층마다 지도 하나</span></div>
+        <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
           return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); setFloorAdd(false); if (flowOn !== f.id) setFlowOn(''); }}>
             {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}

@@ -303,6 +303,7 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
     const more = $('header details')!;
     expect([...more.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['로봇 연결', '설정', '로그아웃']);   // 설정 = A12 폰 설정 길 · 로봇 연결 = 로봇 목록(W78 · 머리줄 「내 로봇」 은 첫 화면)
     click([...more.querySelectorAll('button')].find((b) => b.textContent === '로그아웃')!);
+    act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click());   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     await flush();
     expect(calls.some((c) => c.method === 'POST' && c.path === '/auth/logout')).toBe(true);
     expect($('main[aria-label="로그인"]')).not.toBeNull();
@@ -455,7 +456,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     addEventListener('error', onErr);
     await open('#/drive/r-k', true);
     const w = hold();
-    if (how === 'logout') { openWho(); act(() => btn('로그아웃')!.click()); }
+    if (how === 'logout') { openWho(); act(() => btn('로그아웃')!.click()); act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click()); }   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     else if (how === '4401') act(() => w.drop(4401));
     else { routes['GET /me'] = NO_LOGIN; await act(async () => { await api.me().catch(() => {}); }); }
     await flush();
@@ -475,7 +476,7 @@ describe('조종 화면에서 세션이 끝남(로그아웃·401·4401)', () => 
     const w = hold();
     act(() => btn('기록')!.click());
     expect(w.of('hidden')).toHaveLength(1);                 // 조종 화면을 떠나며 반납
-    openWho(); act(() => btn('로그아웃')!.click());
+    openWho(); act(() => btn('로그아웃')!.click()); act(() => box.querySelector<HTMLElement>('[data-logout-go]')?.click());   // 폰 ⋯ 로그아웃 = 확인 창 하나(W182)
     await flush();
     expect($('main[aria-label="로그인"]')).not.toBeNull();
     expect([MEM_USERS.length, MEM_ROBOTS.length, rt.get('r-k').lease]).toEqual([0, 0, null]);

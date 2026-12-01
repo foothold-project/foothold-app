@@ -334,7 +334,7 @@ describe('클립 칸(N1: data.clip 은 참 · 거짓, 영상은 EventClip 경로
     serve({ 'GET /events': list([ev('1', { data: { clip: true, joint_log: { video: { id: 'c1', start_at: iso(-10_000), end_at: iso(5_000) } } } }), ev('2', { severity: 'INFO', category: 'RUN', code: 'RUN_DONE' }), ev('3', { data: { clip: false } }), ev('4', { data: { clip: true } })]) });
     await open();
     expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.getAttribute('data-clip-cell'))).toEqual(['yes', 'no', 'no', 'no']);
-    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '정보 단계', '안 남김', '클립 요청됨']);
+    expect(rows().map((r) => r.querySelector('[data-clip-cell]')!.textContent)).toEqual(['', '기록만', '안 남김', '클립 요청됨']);   // 정보 등급 클립 칸 = 「기록만」(W182)
     expect(rows()[0].querySelector('[data-len]')!.textContent).toBe('15.0 초');
     expect(calls.some((c) => c.path.includes('/records/'))).toBe(false);
   });

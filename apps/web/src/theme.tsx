@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { PHONE_Q } from './stage';
 
 // 화면 틀의 테마(.fh = 어두움, .fh.light = 밝음)를 <html data-theme> 로 옮긴다.
 // 공식 토큰 CSS 가 :root[data-theme] 로 값을 고르기 때문. .fh 가 없는 화면(Report, 인쇄용)은 밝음.
@@ -12,9 +13,15 @@ export function syncTheme() {
   set();
 }
 
-/** 사용자가 고른 화면 테마(10-28). 이 기기에만 기억(localStorage fh.theme) — 못 읽으면 기본값 어두움(지금 모습) */
+/** 사용자가 고른 화면 테마(10-28). 이 기기에만 기억(localStorage fh.theme).
+ *  고른 값이 없으면(새 기기 · 못 읽음) 기기 기본: 현장 폰 = 밝음, 관제 PC = 어두움(W182 · 설정 표시 시안 u9_6 · u9_9 「밝게 · 현장 폰 기본」 「어둡게 · 관제 PC 기본」).
+ *  index.html 스플래시가 같은 규칙(같은 식)으로 첫 바탕을 고른다 */
 export type ThemePref = 'dark' | 'light' | 'system';
 const KEY = 'fh.theme';
+/** 현장 폰 = 폰 틀 식(stage PHONE_Q)이면서 손가락 입력. 마우스 쓰는 좁은 PC 창은 관제 PC 기본(어두움) */
+export const sitePhone = () => typeof matchMedia === 'function' && matchMedia(PHONE_Q).matches && matchMedia('(pointer: coarse)').matches;
+/** 고른 값이 없을 때의 기본 */
+export const defaultPref = (): ThemePref => (sitePhone() ? 'light' : 'dark');
 export const THEMES: [ThemePref, string][] = [['dark', '어두움'], ['light', '밝음'], ['system', '기기 설정 따름']];
 let picked: ThemePref | null = null;   // 이 탭에서 고른 값 — 저장에 실패해도 지금 화면엔 반영
 const subs = new Set<() => void>();
@@ -22,7 +29,9 @@ const media = () => (typeof matchMedia === 'function' ? matchMedia('(prefers-col
 
 export function themePref(): ThemePref {
   if (picked) return picked;
-  try { const v = localStorage.getItem(KEY); return v === 'light' || v === 'system' ? v : 'dark'; } catch { return 'dark'; }
+  let v: string | null = null;
+  try { v = localStorage.getItem(KEY); } catch { /* 못 읽으면 기기 기본 */ }
+  return v === 'dark' || v === 'light' || v === 'system' ? v : defaultPref();
 }
 export function setThemePref(p: ThemePref) {
   picked = p;

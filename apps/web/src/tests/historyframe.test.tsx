@@ -220,7 +220,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     expect(one.querySelector('[data-clip-cell]')!.textContent).toBe('클립 요청됨');
     expect(one.querySelector('[data-len]')!.textContent).toBe('영상 미생성');
     expect(two.querySelector('[data-clip-cell]')!.textContent).toBe('골라서 · 안 남김');   // 주의 + clip false = 사람이 끈 것
-    expect(five.querySelector('[data-clip-cell]')!.textContent).toBe('정보 단계');
+    expect(five.querySelector('[data-clip-cell]')!.textContent).toBe('기록만');   // 정보 등급 = 등급 칸 「정보」 와 같은 말 안 씀(W182)
     expect(one.querySelector('.tm')!.textContent).toBe('14:20:00');
     expect(one.querySelector('.rt2')!.textContent).toBe('실제');
     expect(five.querySelector('.rb')!.textContent).toBe('없음');
