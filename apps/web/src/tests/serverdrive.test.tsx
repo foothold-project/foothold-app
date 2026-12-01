@@ -1202,7 +1202,7 @@ describe('서버 경유 뎁스', () => {
   it('로봇 관측 칸에 뎁스 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 뎁스 카메라 신호 없음', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7'));
     click($('.u4 .views .vsel [data-view="depth"]')!);   // PC 로봇 탭(시안 u4) 보기 고르기
-    expect($('[data-u4-big="depth"]')!.textContent).toContain(NO_SIGNAL.depth);
+    expect($('[data-u4-big="depth"]')!.textContent).not.toContain(NO_SIGNAL.depth); expect($('[data-u4-big="depth"] [data-feed-none="depth"]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.depth);   // W172: 글 없이 흐린 카메라 꼴(읽기 도구에만)
     expect(has()).toBe(true);
   });
 });

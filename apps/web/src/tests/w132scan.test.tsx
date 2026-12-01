@@ -313,13 +313,12 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
   it('걸음 요청 답 GAIT_SCANNING(서버가 스캔 중이라 무시) = 한 줄', () => {
     expect(gaitWhy('GAIT_SCANNING')).toBe('스캔 중이라 걸음을 바꾸지 않았습니다.');
   });
-  it('카메라 칸: 그림이 없으면 「카메라 신호 없음」 한 줄(까닭 덧줄 · 「라이다만」 없음 · W133 과 같은 NO_SIGNAL)', async () => {
+  it('카메라 칸: 그림이 없으면 글 없음(W172 · 흐린 카메라 꼴 · 읽기 도구에만 「카메라 신호 없음」 · 옛 W133 한 줄)', async () => {
     gait = { gait: 'classic', available: ['classic'] };
     serve(() => prog('RUNNING'));
     await open();
     const cam = $('[data-scan-cam]')!;
-    expect(cam.textContent).toContain(NO_SIGNAL.rgb);
-    expect(cam.textContent).not.toContain(`${NO_SIGNAL.rgb} · `);
+    expect(cam.textContent).not.toContain(NO_SIGNAL.rgb); expect(cam.querySelector('[data-feed-none="rgb"]')!.getAttribute('aria-label')).toBe(NO_SIGNAL.rgb);   // W172
     expect(cam.textContent).not.toContain('라이다만');
   });
 

@@ -48,9 +48,12 @@ const X = <><path d="M18 6 6 18" /><path d="m6 6 12 12" /></>, BACK = <path d="m
 const DRIVE_IC = <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>;
 
 /** 몰며 스캔 겹(over)이 스캔 중인 로봇(W80): 조종 화면 칩 「지도 스캔 중」(시안 u14_2) · 「지도로」 를 연다. 보이기만 · 명령 0 */
-const scanning = new Set<string>(), scanSubs = new Set<() => void>();
+const scanning = new Map<string, MappingProgress['status']>(), scanSubs = new Set<() => void>();
 const scanTell = () => scanSubs.forEach((f) => f());
-export const useScanLive = (id: string) => useSyncExternalStore((f) => { scanSubs.add(f); return () => { scanSubs.delete(f); }; }, () => scanning.has(id));
+const scanSub = (f: () => void) => { scanSubs.add(f); return () => { scanSubs.delete(f); }; };
+export const useScanLive = (id: string) => useSyncExternalStore(scanSub, () => scanning.has(id));
+/** 겹의 지금 스캔 단계(W172): 조종 화면 칩 「지도 스캔 중」 은 RUNNING 일 때만(이 파일 ScanFrame 칩과 같은 규칙 · W170) */
+export const useScanRunning = (id: string) => useSyncExternalStore(scanSub, () => scanning.get(id) === 'RUNNING');
 
 /** 화면 틀(시안 u14_2 바탕 + 왼쪽 위 로봇 칩 + 오른쪽 단추 줄). robot 이 없으면 칩 없이 */
 /** over = 조종 화면 영상 칸 위 겹(시안 u14_2 그대로 조종 판 위): 바탕 · 로봇 칩 없이(칩 자리는 조종 화면 상태 줄), 제 칸만 손가락을 받는다 */
@@ -151,7 +154,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   const p = mine && prog && (OPEN.has(prog.status) || nost) ? prog : null, conf = robot.location?.confidence;
   const live = !!over && !!p && !nost && LIVE.has(p.status);
   const lioSeen = useLioRestart(p);   // 아래 이른 return 앞(훅 차례)
-  useEffect(() => { if (!live) return; scanning.add(robot.id); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id]);
+  useEffect(() => { if (!live) return; scanning.set(robot.id, p!.status); scanTell(); return () => { scanning.delete(robot.id); scanTell(); }; }, [live, robot.id, p?.status]);
   // 세션이 있던 화면은 끝나도(취소 · 저장) 고르기로 되돌리지 않음 · 그 로봇 연결이 끊기면 다시 고르기(PC u7/scan seen · offIdle 과 같음 · W148)
   const [seen, setSeen] = useState(false); useEffect(() => { if (p) setSeen(true); }, [!!p]);   // eslint-disable-line react-hooks/exhaustive-deps
   const picking = !!choose && (!seen || scanOff(robot));
