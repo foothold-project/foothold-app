@@ -651,6 +651,7 @@ describe('임무 탭(W2)', () => {
     try {
       await mount('#/missions');
       await click($('[data-edit-mission]')); await flush(); await click($('[data-look="node"]'));
+      await click($('[data-node-kind="PHOTO"]'));
       const n = $('[data-node-job="m9"] [data-node-job-name]')!;
       expect(n.title).toBe('창고 입구에서 안쪽 왕복 · 지게차 통로 끝까지 사진');
       expect(n.style.whiteSpace).not.toBe('nowrap'); expect(n.getAttribute('style')).toMatch(/line-clamp: 2/);
@@ -1106,6 +1107,7 @@ describe('임무 탭(W2)', () => {
     // 노드 카드 자리 글도 밝은 판에서 보이게 판별 칸(.u6-at)으로
     expect($('[data-node="1"] .u6-at')!.style.color).toBe('');
     // W131: 노드 고르기 = 고름(노드 보기에 남음) → 선 위 + 를 누르면 그 사이에 낀다(옛: 지도 보기로 넘어가 «고르는 중»)
+    await click($('[data-node-kind="PHOTO"]'));
     await click($('[data-node-job="m1"]'));
     expect($('[data-node-job="m1"]')!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-look="node"]')!.getAttribute('aria-pressed')).toBe('true');

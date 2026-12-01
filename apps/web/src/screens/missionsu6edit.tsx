@@ -1,6 +1,6 @@
 /** 시안 u6_3 목록 · u6_4 노드 · u6_5 지도 편집 칸(만들기 가운데 · 왼쪽). 마크업은 시안 body 그대로, 상태 · 저장 · 저장 확인 · 충돌은 지도 탭 편집 칸과 같은 훅(missions.tsx usePlanEdit).
  *  지점 = 지도 좌표(m) + 할 일(임무 GET /missions). 지도 누름 · 우클릭 = 그 자리에 할 일 고르는 둥근 차림(u6_5). 경로 검사 = POST /scenarios/preview(저장 전 · 초안 내용).
- *  단계별 분은 서버 Estimate.legs 가 오면 채운다(서버에 요청함) · 그 전엔 빈칸 */
+ *  단계별 이동 시간은 서버에서 받는 값이 없어 비워 둔다. */
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import type { Mission, Scenario, ScenarioWaypoint, ScenarioWrite } from '../../../contracts/ts';
 import type { Robot } from '../fake';
@@ -71,7 +71,7 @@ const gapDrop = (e: Edit, k: number, put: (c: Cand, k: number) => void) => ({ on
 
 /** 할 일 후보(W131): 이 지도(층)에 저장된 임무들의 지점 = 그 지도의 점검 자리 + 할 일. 할 일(GET /missions)은 조직 전체라 지도와 이어 주는 값이 서버에 없어(app-lx 요청)
  *  같은 층 임무 지점에서 모은다. 같은 할 일 · 같은 자리는 하나 */
-export type Cand = { key: string; m: Mission; x: number; y: number; name: string | null; at: string };
+export type Cand = { key: string; m: Mission; x: number; y: number; name: string | null; at: string; wait_s?: number | null };
 export function candsOf(scens: Scenario[] | null | undefined, floor: string, jobs: Record<string, Mission>, route: Route): Cand[] {
   const out = new Map<string, Cand>();
   for (const s of scens ?? []) {
@@ -80,18 +80,20 @@ export function candsOf(scens: Scenario[] | null | undefined, floor: string, job
       const m = jobs[w.mission_id];
       if (w.floor_id !== floor || !m || m.archived_at) continue;
       const key = `${m.id}@${w.x.toFixed(1)},${w.y.toFixed(1)}`;
-      if (!out.has(key)) out.set(key, { key, m, x: w.x, y: w.y, name: w.name ?? null, at: place(w, route) });
+      if (!out.has(key)) out.set(key, { key, m, x: w.x, y: w.y, name: w.name ?? null, at: place(w, route), wait_s: w.wait_s });
     }
   }
   return [...out.values()];
 }
 /** 후보 → 새 지점(그 층 승인 판 · 그 임무 최신 판) */
 export const candPoint = (route: Route, c: Cand): ScenarioWaypoint | null =>
-  route.v ? { floor_id: route.floor, map_version_id: route.v.id, x: c.x, y: c.y, mission_id: c.m.id, mission_version: c.m.version, name: c.name } : null;
+  route.v ? { floor_id: route.floor, map_version_id: route.v.id, x: c.x, y: c.y, mission_id: c.m.id, mission_version: c.m.version, name: c.name, wait_s: c.wait_s } : null;
+const startCandDrag = (ev: DragEvent, c: Cand) => { dragging = { c }; ev.dataTransfer?.setData('text/plain', c.key); };
+const endCandDrag = () => { dragging = null; };
 /** 후보 단추(노드 고르기 · 목록 새 할 일 같은 모양): 누름 = 고름(on) · 끌기 = 사이 자리에 놓기 */
 function CandButton({ c, on, ro, pick }: { c: Cand; on: boolean; ro: boolean; pick: (c: Cand) => void }) {
   return <button type="button" className="row" disabled={ro} data-cand={c.key} data-node-job={c.m.id} aria-pressed={on} draggable={!ro} title={`${c.m.name} · ${c.at}`}
-    onDragStart={(ev) => { dragging = { c }; ev.dataTransfer?.setData('text/plain', c.key); }} onDragEnd={() => { dragging = null; }} onClick={() => pick(c)}
+    onDragStart={(ev) => startCandDrag(ev, c)} onDragEnd={endCandDrag} onClick={() => pick(c)}
     style={{ width: '100%', minHeight: '46px', gap: '10px', padding: '6px 12px', borderRadius: '12px', marginBottom: '6px', fontSize: '14px', fontWeight: '700', cursor: ro ? undefined : 'grab',
       ...(on ? { border: '1px solid rgba(0,195,137,.7)', background: 'rgba(0,195,137,.12)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
     {/* 긴 이름은 두 줄까지 감고(그 뒤는 …) 온 이름은 title */}
@@ -142,6 +144,17 @@ export const kindOf = (w: Pick<ScenarioWaypoint, 'mission_id' | 'wait_s'>, jobs:
 };
 export const kindLabel = (k: Kind) => (k === 'UNKNOWN' ? UNKNOWN_KIND : KINDS.find((x) => x.k === k)!.label);
 
+const NODE_KINDS = ['MOVE', 'WAIT', 'GAUGE_READ', 'PHOTO', 'OPERATOR_CONFIRM'] as const satisfies readonly Kind[];
+const candidateKind = (c: Cand): Kind => {
+  const action = c.m.steps[0]?.action;
+  return action ? kindForAction(action) : c.wait_s ? 'WAIT' : 'MOVE';
+};
+const dwellTime = (w: ScenarioWaypoint, m?: Mission) => {
+  const seconds = w.wait_s ?? m?.steps.find((s) => s.action === 'WAIT')?.params?.seconds;
+  if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return null;
+  return seconds % 60 === 0 ? <>{seconds / 60} 분</> : <>{seconds} 초</>;
+};
+
 /** 둥근 할 일 차림(시안 u6_5): 누른 자리(빈 곳이면 새 지점 · 지점이면 그 지점) 가운데 · 둘레에 종류 여덟.
  *  종류를 고르면 그 종류의 임무(이름 순 첫째)로. 못 고르는 종류를 누르면 섬에서 까닭을 말한다. */
 export function Radial({ at, jobs, cur, pick, close }: { at: [number, number]; jobs: Mission[]; cur?: Kind; pick: (m: Mission) => void; close: () => void }) {
@@ -175,7 +188,7 @@ const point = (route: Route, [x, y]: [number, number], m: Mission): ScenarioWayp
 /** 지도 칸 공통: 누름 · 우클릭 → 둥근 차림(고르는 임무가 정해져 있으면 바로 그 자리) · 지점 누름 → 고름 */
 export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, children, at: ins, top }: { e: Edit; x?: Scenario; route: Route; sel: number | null; setSel: (i: number | null) => void;
   pending: Mission | null; setPending: (m: Mission | null) => void; robot?: Robot; children?: ReactNode;
-  /** 새 지점을 끼울 자리(목록 «이 뒤에 넣기») · 없으면 끝 */ at?: number | null; /** 위에서 본 2D 로만(목록 보기) */ top?: boolean }) {
+  /** 새 지점을 끼울 자리(목록 «이 뒤에 넣기») · 없으면 끝 */ at?: number | null; /** 목록에서 지점 추가 시 위에서 본 2D */ top?: boolean }) {
   const [menu, setMenu] = useState<{ m: [number, number]; at: [number, number]; i?: number } | null>(null);
   const add = (m: Mission, at: [number, number]) => { const w = point(route, at, m); if (!w || e.ro) return; const k = ins ?? e.body.waypoints.length; insert(e, k, w); setSel(k); setPending(null); setMenu(null); };
   // 지점의 종류 바꾸기 = 그 종류 임무로 바꿈(자리 · 머무는 시간은 그대로)
@@ -214,50 +227,52 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
         if (r.k !== 'end' && ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); const to = r.i + (ev.key === 'ArrowUp' ? -1 : 1); if (to >= 0 && to < e.body.waypoints.length) { move(e, r.i, to); setSel(to); } } }}
       style={{ height: '62px', gap: '12px', padding: '0 14px', borderRadius: '14px', cursor: 'pointer', ...(on ? { background: 'rgba(0,195,137,.08)', border: '1px solid rgba(0,195,137,.5)' } : { border: '1px solid var(--line)', background: 'rgba(255,255,255,.03)' }) }}>
       <span className="mu2"><Ic d={IC.grip} /></span><span style={{ color }}><Ic d={ic} /></span>
-      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span data-row-name>{jobName(e, w!)}</span>}&nbsp;{r.k === 'task' && badge(r.i + 1)}</div>
+      <div style={{ flex: '1', minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '700', gap: '5px' }} className="row">{r.k === 'move' ? '이동' : r.k === 'end' ? endName(fin.mode) : <span className="u6-list-name" title={jobName(e, w!)} translate={e.jobs[w!.mission_id] ? 'no' : undefined} data-row-name>{jobName(e, w!)}</span>}{r.k === 'task' && badge(r.i + 1)}</div>
         <div className="lab" style={{ marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{r.k === 'end' ? (fin.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '') : place(w!, route)}</div></div>
-      {/* 단계별 분: 서버 Estimate.legs(요청 중) */}<span className="num" style={{ fontSize: '14px', fontWeight: '700' }} data-leg-min />
+      <span className="num" style={{ fontSize: '14px', fontWeight: '700', whiteSpace: 'nowrap' }} data-leg-min>{r.k === 'task' && dwellTime(w!, e.jobs[w!.mission_id])}</span>
     </div>;
   };
   const w = typeof sel === 'number' ? e.body.waypoints[sel] : undefined, job = w ? e.jobs[w.mission_id] : undefined;
   const set = (p: Partial<ScenarioWaypoint>) => typeof sel === 'number' && e.put({ ...e.body, waypoints: e.body.waypoints.map((y, k) => (k === sel ? { ...y, ...p } : y)) });
-  return <div className="pane u6-plan-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
+  return <div className="pane u6-plan-pane u6-list-pane" style={{ left: '24px', top: '156px', width: '500px', bottom: '24px', padding: '22px' }} aria-label="할 일 순서">
     <div className="row" style={{ justifyContent: 'space-between', marginBottom: '14px' }}><span className="ttl">할 일 순서</span>
       <span className="row" style={{ gap: '10px' }}><span className="lab" title="줄을 끌거나 Alt + 위 · 아래">끌어서 순서 바꾸기</span><Pager n={routeRows} per={PER} at={at} go={setPage} label="할 일" /></span></div>
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{shown.map((r, k) => row(r, at * PER + k))}</div>
-    <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
-      aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => setAdding(!adding)} data-add-step>
-      <Ic d={IC.plus} />{adding ? (ins != null ? `${ins}번 뒤에 넣을 할 일 고르기 · 다시 누르면 그만` : '할 일 고르기 · 다시 누르면 그만') : '할 일 추가'}</button>
-    {needsPoint && <p className="lab u6-why bad" id="plan-waypoints-required" role="alert" data-waypoints-required>{WAYPOINTS_REQUIRED}</p>}
-    {adding && <div style={{ marginTop: '14px', maxHeight: '240px', overflow: 'auto' }} data-add-cands>
-      <div className="lab" style={{ marginBottom: '8px' }}>이 지도 점검 자리 · 또는 오른쪽 지도를 누르세요</div>
-      <CandList cands={cands} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></div>}
-    {!adding && w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
-      <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b style={{ fontSize: '15.5px' }}>{jobName(e, w)} · {place(w, route)}</b>
-        <span className="row" style={{ marginLeft: 'auto', gap: '6px' }}>
-          <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="앞으로" data-step-up disabled={e.ro || sel === 0} onClick={() => { move(e, sel as number, (sel as number) - 1); setSel((sel as number) - 1); }}>↑</button>
-          <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="뒤로" data-step-down disabled={e.ro || sel === e.body.waypoints.length - 1} onClick={() => { move(e, sel as number, (sel as number) + 1); setSel((sel as number) + 1); }}>↓</button>
-          <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="이 뒤에 넣기" title="이 할 일 뒤에 새 할 일 넣기" disabled={e.ro} data-step-insert-after
-            onClick={() => setAdding(true, (sel as number) + 1)}><Ic d={IC.plus} /></button>
-          <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0, color: '#ff4d4f' }} aria-label="이 지점 지우기" disabled={e.ro} data-step-drop
-            onClick={() => { drop1(e, sel as number); setSel(null); }}><Ic d={IC.x} /></button></span></div>
-      <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', rowGap: '12px', marginTop: '14px', fontSize: '14px', fontWeight: '600', alignItems: 'center' }}>
-        <span className="lab" style={{ fontSize: '13.5px' }}>할 일</span>
-        <FieldPick label="할 일" value={w.mission_id} disabled={e.ro} style={{ width: '100%', minWidth: 0 }}
-          attrs={{ 'data-step-job': '' }} onChange={(value) => { const m = e.jobs[value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}
-          items={[...(!job ? [{ value: w.mission_id, label: '받지 못한 임무' }] : []),
-            ...Object.values(e.jobs).filter((j) => !j.archived_at || j.id === w.mission_id).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
-        <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
-        <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
-          onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>
-        <span className="lab" style={{ fontSize: '13.5px' }}>남길 것</span><span>{leave(job)}</span>
-      </div></div>}
-    {!adding && sel === 'end' && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-finish-detail>
-      <div className="row" style={{ gap: '10px' }}><span style={{ color: '#9aa19d' }}><Ic d={IC.flag} /></span><b style={{ fontSize: '15.5px' }}>끝나면</b></div>
-      <div className="mseg" role="group" aria-label="끝나면" style={{ marginTop: '12px' }}>{(['STAY', 'RETURN_TO_START'] as const).map((k) =>
-        <button key={k} type="button" className={fin.mode === k ? 'on' : ''} aria-pressed={fin.mode === k} disabled={e.ro} data-finish={k} onClick={() => e.put({ ...e.body, finish: { mode: k, target: null } })}>{FINISH[k]}</button>)}</div>
-      {fin.mode === 'GO_TO' && <Why>지정 지점으로 이동은 지도 탭 편집 칸에서 고칩니다.</Why>}</div>}
-    {!adding && <div className="row lab" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
+    <div className="u6-list-content">
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{shown.map((r, k) => row(r, at * PER + k))}</div>
+      <button type="button" className="btns" style={{ marginTop: '12px', height: '52px', fontSize: '14.5px', borderStyle: 'dashed', width: '100%', borderColor: needsPoint ? 'var(--bad)' : undefined }} disabled={e.ro} aria-pressed={adding}
+        aria-describedby={needsPoint ? 'plan-waypoints-required' : undefined} onClick={() => setAdding(!adding)} data-add-step>
+        <Ic d={IC.plus} />{adding ? (ins != null ? `${ins}번 뒤에 넣을 할 일 고르기 · 다시 누르면 그만` : '할 일 고르기 · 다시 누르면 그만') : '할 일 추가'}</button>
+      {needsPoint && <p className="lab u6-why bad" id="plan-waypoints-required" role="alert" data-waypoints-required>{WAYPOINTS_REQUIRED}</p>}
+      {adding && <div style={{ marginTop: '14px', maxHeight: '240px', overflow: 'auto' }} data-add-cands>
+        <div className="lab" style={{ marginBottom: '8px' }}>이 지도 점검 자리 · 또는 오른쪽 지도를 누르세요</div>
+        <CandList cands={cands} on={null} ro={e.ro} per={4} pick={(c) => putCand(c, ins ?? e.body.waypoints.length)} /></div>}
+      {!adding && w && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-step-detail={sel}>
+        <div className="row" style={{ gap: '10px' }}><span style={{ color: '#00c389' }}><Ic d={jobIc(job)} /></span><b className="u6-list-name" title={`${jobName(e, w)} · ${place(w, route)}`} style={{ fontSize: '15.5px' }}>{jobName(e, w)} · {place(w, route)}</b>
+          <span className="row" style={{ marginLeft: 'auto', gap: '6px', flexShrink: 0 }}>
+            <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="앞으로" data-step-up disabled={e.ro || sel === 0} onClick={() => { move(e, sel as number, (sel as number) - 1); setSel((sel as number) - 1); }}>↑</button>
+            <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="뒤로" data-step-down disabled={e.ro || sel === e.body.waypoints.length - 1} onClick={() => { move(e, sel as number, (sel as number) + 1); setSel((sel as number) + 1); }}>↓</button>
+            <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0 }} aria-label="이 뒤에 넣기" title="이 할 일 뒤에 새 할 일 넣기" disabled={e.ro} data-step-insert-after
+              onClick={() => setAdding(true, (sel as number) + 1)}><Ic d={IC.plus} /></button>
+            <button type="button" className="btns" style={{ width: '30px', height: '30px', padding: 0, color: '#ff4d4f' }} aria-label="이 지점 지우기" disabled={e.ro} data-step-drop
+              onClick={() => { drop1(e, sel as number); setSel(null); }}><Ic d={IC.x} /></button></span></div>
+        <div style={{ display: 'grid', gridTemplateColumns: '96px minmax(0, 1fr)', rowGap: '12px', marginTop: '14px', fontSize: '14px', fontWeight: '600', alignItems: 'center' }}>
+          <span className="lab" style={{ fontSize: '13.5px' }}>할 일</span>
+          <FieldPick label="할 일" value={w.mission_id} disabled={e.ro} style={{ width: '100%', minWidth: 0 }}
+            attrs={{ 'data-step-job': '' }} onChange={(value) => { const m = e.jobs[value]; if (m) set({ mission_id: m.id, mission_version: m.version }); }}
+            items={[...(!job ? [{ value: w.mission_id, label: '받지 못한 임무' }] : []),
+              ...Object.values(e.jobs).filter((j) => !j.archived_at || j.id === w.mission_id).map((j) => ({ value: j.id, label: <span translate="no">{j.name}</span> }))]} />
+          <span className="lab" style={{ fontSize: '13.5px' }}>머무는 시간</span>
+          <span className="row" style={{ gap: '6px' }}><input className="u6-select num" style={{ width: '90px' }} type="number" min={0} max={3600} aria-label="머무는 시간(초)" value={w.wait_s ?? ''} disabled={e.ro} data-step-wait
+            onChange={(ev) => set({ wait_s: ev.target.value === '' ? null : Math.max(0, Math.min(3600, Math.round(Number(ev.target.value)))) })} /><span className="lab">초</span></span>
+          <span className="lab" style={{ fontSize: '13.5px' }}>남길 것</span><span>{leave(job)}</span>
+        </div></div>}
+      {!adding && sel === 'end' && <div style={{ marginTop: '22px', padding: '18px', borderRadius: '16px', background: 'rgba(255,255,255,.04)', border: '1px solid var(--line)' }} data-finish-detail>
+        <div className="row" style={{ gap: '10px' }}><span style={{ color: '#9aa19d' }}><Ic d={IC.flag} /></span><b style={{ fontSize: '15.5px' }}>끝나면</b></div>
+        <div className="mseg" role="group" aria-label="끝나면" style={{ marginTop: '12px' }}>{(['STAY', 'RETURN_TO_START'] as const).map((k) =>
+          <button key={k} type="button" className={fin.mode === k ? 'on' : ''} aria-pressed={fin.mode === k} disabled={e.ro} data-finish={k} onClick={() => e.put({ ...e.body, finish: { mode: k, target: null } })}>{FINISH[k]}</button>)}</div>
+        {fin.mode === 'GO_TO' && <Why>지정 지점으로 이동은 지도 탭 편집 칸에서 고칩니다.</Why>}</div>}
+    </div>
+    {!adding && <div className="row lab u6-list-note" style={{ gap: '8px', fontSize: '13px', lineHeight: '1.5' }}><Ic d={IC.node} />목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.</div>}
   </div>;
 }
 
@@ -265,12 +280,20 @@ export function ListPane({ e, route, sel, setSel, adding, setAdding, at: ins, ca
  *  노드를 + 자리 · 다른 노드에 끌어 놓으면 순서, 고른 노드 ‹ › × = 앞 · 뒤 · 빼기(키보드: Alt + ← → · Delete). 목록 보기와 같은 초안(waypoints) */
 export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: { e: Edit; x?: Scenario; route: Route; p: Plan; sel: number | null; setSel: (i: number | null) => void;
   cands: Cand[]; putCand: (c: Cand, k: number) => void; mini: ReactNode }) {
-  const PER = 7, [page, setPage] = useState(0), [armed, setArmed] = useState<Cand | null>(null), n = e.body.waypoints.length;
-  const items: { k: 'start' | 'pt' | 'end'; i: number; t: string; s: string }[] = [
+  const PER = 6, [page, setPage] = useState(0), n = e.body.waypoints.length;
+  const [palette, setPalette] = useState<Kind | null>(null), [picked, setPicked] = useState<string | null>(null);
+  const [why, setWhy] = useState<{ text: string } | null>(null);
+  useEffect(() => { if (why) { const t = setTimeout(() => setWhy(null), TOAST_MS); return () => clearTimeout(t); } }, [why]);
+  useToast('mission-node-unavailable', why ? <span data-tone="info">{why.text}</span> : null);
+  const matches = (k: Kind) => cands.filter((c) => candidateKind(c) === k);
+  const choices = palette ? matches(palette) : [];
+  const armed = choices.length === 1 ? choices[0] : choices.find((c) => c.key === picked);
+  const items: { k: 'start' | 'pt' | 'end'; i: number; t: string; s: string; dwell?: ReactNode }[] = [
     { k: 'start', i: -1, t: '출발', s: `${e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '첫 지점'} · ${p.start}` },
-    ...e.body.waypoints.map((w, i) => ({ k: 'pt' as const, i, t: jobName(e, w), s: place(w, route) })),
+    ...e.body.waypoints.map((w, i) => ({ k: 'pt' as const, i, t: jobName(e, w), s: place(w, route), dwell: dwellTime(w, e.jobs[w.mission_id]) })),
     { k: 'end', i: -2, t: endName(e.body.finish?.mode), s: [e.body.finish?.mode === 'RETURN_TO_START' && e.body.waypoints[0] ? place(e.body.waypoints[0], route) : '', p.est ? hm(p.est.eta) : ''].filter(Boolean).join(' · ') }];
-  const pages = Math.max(1, Math.ceil(items.length / PER)), at = Math.min(page, pages - 1), shown = items.slice(at * PER, at * PER + PER);
+  // 새 쪽에 앞 쪽의 마지막 노드를 다시 보여 사이에 넣는 자리를 유지한다.
+  const pages = Math.max(1, Math.ceil((items.length - 1) / PER)), at = Math.min(page, pages - 1), shown = items.slice(at * PER, at * PER + PER + 1);
   // 시안 자리: 윗줄 왼→오 셋, 다음 줄 오→왼 셋 … (뱀 모양)
   const pos = (k: number): [number, number] => { const row = Math.floor(k / 3), c = k % 3, col = row % 2 ? 2 - c : c; return [60 + col * 280, [180, 420, 610][row]]; };
   /** 선 k(shown[k] → shown[k+1]): 그리는 길 · 가운데(+ 자리) · 끼울 자리(다음 노드의 차례, 다음이 끝이면 맨 끝) */
@@ -279,7 +302,7 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
     const mid: [number, number] = flat ? [ax < bx ? (ax + 210 + bx) / 2 : (ax + bx + 210) / 2, ay + 38] : [ax + 105, (ay + 76 + by) / 2];
     return { d, mid, to: b.k === 'pt' ? b.i : n };
   });
-  const put = (c: Cand, k: number) => { putCand(c, k); setArmed(null); };
+  const put = (c: Cand, k: number) => { putCand(c, k); setPalette(null); setPicked(null); };
   const shift = (i: number, d: number) => { const to = i + d; if (to < 0 || to >= n) return; move(e, i, to); setSel(to); };
   const drop = (i: number) => { drop1(e, i); setSel(null); };
   return <div className="pane u6-plan-pane u6-node-pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px', overflow: 'hidden' }} aria-label="노드">
@@ -290,19 +313,19 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
         return <div key={`${it.k}${it.i}`} role={pt ? 'button' : undefined} tabIndex={pt ? 0 : undefined} className="g dk" data-node={pt ? it.i + 1 : it.k} aria-pressed={pt ? on : undefined}
           aria-label={pt ? `${it.i + 1}번 ${it.t} · 끌어서 옮기기 · Alt + 화살표로 순서 · Delete 로 빼기` : undefined}
           {...(pt ? { ...drag(e, it.i), onClick: () => setSel(on ? null : it.i), onKeyDown: (ev: React.KeyboardEvent) => {
+            if (ev.key === 'Enter') { setSel(it.i); return; }
             if (e.ro) return;
-            if (ev.key === 'Enter') setSel(it.i);
-            else if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); drop(it.i); }
+            if (ev.key === 'Delete' || ev.key === 'Backspace') { ev.preventDefault(); drop(it.i); }
             else if (ev.altKey && (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp')) { ev.preventDefault(); shift(it.i, -1); }
             else if (ev.altKey && (ev.key === 'ArrowRight' || ev.key === 'ArrowDown')) { ev.preventDefault(); shift(it.i, 1); }
           } } : {})}
           style={{ left: `${l}px`, top: `${t}px`, width: '210px', height: '76px', padding: '0 14px', display: 'flex', alignItems: 'center', gap: '12px', borderRadius: '16px', cursor: pt ? 'grab' : undefined,
-            ...(on ? { borderColor: 'rgba(0,195,137,.9)', boxShadow: '0 0 0 2px rgba(0,195,137,.45)' } : {}) }}>
-          <span style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(0,195,137,.18)', color: '#00c389', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none', position: 'relative' }}>
-            <Ic d={it.k === 'start' ? IC.play : it.k === 'end' ? IC.flag : jobIc(e.jobs[e.body.waypoints[it.i].mission_id])} />
-            {pt && <b style={{ position: 'absolute', right: '-6px', top: '-6px' }}>{badge(it.i + 1)}</b>}</span>
-          <div style={{ minWidth: 0 }}><div style={{ fontSize: '15px', fontWeight: '800', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-node-name={pt || undefined}>{it.t}</div>
-            <div className="u6-at" style={{ fontSize: '12.5px', fontWeight: '600', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{it.s}</div></div>
+            ...(on ? { borderColor: 'rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.14), 0 10px 28px rgba(0,0,0,.28)' } : {}) }}>
+          <span style={{ width: '40px', height: '40px', borderRadius: '12px', background: 'rgba(0,195,137,.18)', color: '#00c389', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }}>
+            <Ic d={it.k === 'start' ? IC.play : it.k === 'end' ? IC.flag : jobIc(e.jobs[e.body.waypoints[it.i].mission_id])} /></span>
+          <div style={{ minWidth: 0 }}><div className="u6-node-name" title={it.t} translate={pt && e.jobs[e.body.waypoints[it.i].mission_id] ? 'no' : undefined} data-node-name={pt || undefined}>{it.t}</div>
+            <div className="u6-at row" style={{ fontSize: '12.5px', fontWeight: '600', marginTop: '2px' }}><span className="u6-list-name" title={it.s}>{it.s}</span>
+              {it.dwell && <span style={{ flex: 'none', whiteSpace: 'nowrap' }}>&nbsp;· {it.dwell}</span>}</div></div>
           {on && !e.ro && <div className="row" style={{ position: 'absolute', left: '0', right: '0', top: '84px', justifyContent: 'center', gap: '6px' }} onClick={(ev) => ev.stopPropagation()}>
             <button type="button" className="btns" style={{ width: '34px', height: '30px', padding: 0 }} aria-label="앞으로" title="앞으로" disabled={it.i === 0} data-node-sooner={it.i + 1} onClick={() => shift(it.i, -1)}>‹</button>
             <button type="button" className="btns" style={{ width: '34px', height: '30px', padding: 0 }} aria-label="뒤로" title="뒤로" disabled={it.i === n - 1} data-node-later={it.i + 1} onClick={() => shift(it.i, 1)}>›</button>
@@ -310,16 +333,30 @@ export function NodePane({ e, x, route, p, sel, setSel, cands, putCand, mini }: 
         </div>; })}
       {/* 선 위 + 자리: 고른 후보를 누름으로, 후보 · 노드를 끌어 놓기로 그 사이에 */}
       {!e.ro && links.map((l) => <button key={`gap${l.to}`} type="button" className="g dk" data-gap={l.to} aria-label={`${l.to}번 뒤에 넣기`} aria-disabled={armed ? undefined : 'true'}
-        title={armed ? `「${armed.m.name}」 을 여기 넣기` : '왼쪽에서 노드를 고르거나 끌어 오세요'} {...gapDrop(e, l.to, put)} onClick={() => { if (armed) put(armed, l.to); }}
+        title={armed ? `「${armed.m.name}」 을 여기 넣기` : '왼쪽에서 노드를 고르거나 끌어 오세요'} {...gapDrop(e, l.to, put)}
+        onClick={() => { if (armed) put(armed, l.to); else setWhy({ text: '왼쪽에서 노드를 고르거나 끌어 오세요' }); }}
         style={{ left: `${l.mid[0] - 14}px`, top: `${l.mid[1] - 14}px`, width: '28px', height: '28px', padding: 0, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 2,
           ...(armed ? { background: '#00c389', color: '#06231a', borderColor: 'rgba(0,195,137,.9)' } : { opacity: 0.85 }) }}><Ic d={IC.plus} s={14} /></button>)}
-      {pages > 1 && <div style={{ position: 'absolute', left: '60px', top: '20px' }}><Pager n={items.length} per={PER} at={at} go={setPage} label="노드" /></div>}
+      {pages > 1 && <div style={{ position: 'absolute', left: '60px', top: '20px' }}><Pager n={items.length - 1} per={PER} at={at} go={setPage} label="노드" /></div>}
     </div>
-    <div style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}><div className="ttl" style={{ fontSize: '17px', marginBottom: '4px' }}>노드 고르기</div>
-      <div className="lab" style={{ marginBottom: '10px', fontSize: '12.5px' }}>{route.place ? `${floorName(route.place.floor.name)} 점검 자리` : '이 지도 점검 자리'}</div>
-      <CandList cands={cands} on={armed?.key ?? null} ro={e.ro} per={12} pick={(c) => setArmed(armed?.key === c.key ? null : c)} /></div>
-    <div className="g dk" style={{ position: 'absolute', left: '300px', bottom: '22px', height: '46px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '600', whiteSpace: 'nowrap' }} data-node-hint>
-      <Ic d={IC.node} />{armed ? `「${armed.m.name}」 고름 · 선 위 + 를 누르면 그 사이에 들어갑니다` : '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서'}</div>
+    <div className="u6-node-palette" style={{ position: 'absolute', left: '22px', top: '22px', width: '230px' }}>
+      <div className="ttl" style={{ fontSize: '17px', marginBottom: '12px' }}>노드 고르기</div>
+      {NODE_KINDS.map((kind) => {
+        const options = matches(kind), candidate = options.length === 1 ? options[0] : undefined;
+        const unavailable = !options.length || e.ro;
+        return <button key={kind} type="button" className="row u6-node-kind" data-node-kind={kind} aria-pressed={palette === kind} aria-disabled={unavailable || undefined}
+          draggable={!!candidate && !unavailable} onDragStart={candidate && !unavailable ? (ev) => startCandDrag(ev, candidate) : undefined} onDragEnd={endCandDrag}
+          onClick={() => {
+            if (unavailable) { setWhy({ text: e.ro ? '이 임무는 보기만 할 수 있습니다.' : '이 지도에 이 종류의 점검 자리가 없습니다. 지도에서 지점을 찍으세요.' }); return; }
+            setPalette(palette === kind ? null : kind); setPicked(null);
+          }}>
+          <span className="mu2"><Ic d={kindIc(kind)} /></span>{kindLabel(kind)}
+        </button>;
+      })}
+      {choices.length > 0 && <CandList key={palette} cands={choices} on={armed?.key ?? null} ro={e.ro} per={5} pick={(c) => setPicked(picked === c.key ? null : c.key)} />}
+    </div>
+    <div className="g dk" style={{ position: 'absolute', left: '300px', bottom: '22px', maxWidth: 'calc(100% - 724px)', height: '46px', padding: '0 16px', borderRadius: '13px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13.5px', fontWeight: '600' }} data-node-hint>
+      <Ic d={IC.node} /><span className="u6-list-name">{armed ? `「${armed.m.name}」 고름 · 선 위 + 를 누르면 그 사이에 들어갑니다` : '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서'}</span></div>
     <div className="g dk" style={{ position: 'absolute', right: '22px', bottom: '22px', width: '380px', height: '220px', borderRadius: '16px', overflow: 'hidden', padding: '0' }} aria-label="작은 지도">{x ? mini : null}</div>
   </div>;
 }

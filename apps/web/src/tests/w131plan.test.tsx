@@ -1,5 +1,5 @@
 // W131 임무 만들기 · 목록 · 노드 두 보기(팀장 02:5x): 노드 사이에 끼우기(끌기 · 「사이에 넣기」) · 선 이음 · 빼기 · 순서 · 지도마다 다른 할 일 후보 ·
-// 목록 위아래(단추 · 끌기 · 키보드) · 새 할 일 · 사이에 넣기 · 오른쪽 TOP 2D 지도 · 두 보기가 같은 순서 자료 · 저장(PUT) 그대로
+// 목록 위아래(단추 · 끌기 · 키보드) · 새 할 일 · 사이에 넣기 · 지점을 찍을 때 TOP 2D 지도 · 저장(PUT)
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,6 +76,7 @@ const nodes = () => $$('[data-node]').map((e) => e.dataset.node);
 const nodeNames = () => $$('[data-node] [data-node-name]').map((e) => e.textContent);
 const listNames = () => $$('[data-row="task"] [data-row-name]').map((e) => e.textContent);
 const cands = () => $$('[data-cand]').map((e) => e.querySelector('[data-cand-name]')!.textContent);
+const pickKind = (kind = 'PHOTO') => click($(`[data-node-kind="${kind}"]`));
 
 describe('W131 임무 만들기 · 목록 · 노드', () => {
   beforeEach(() => { const d = new Date(); d.setHours(8, 5, 0, 0); vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'], now: d }); });
@@ -84,6 +85,7 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('D1 노드 보기: 후보 노드를 두 노드 사이 + 자리에 끌어 놓으면 그 자리에 끼고 선이 이어진다', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
+    await pickKind();
     expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계']);
     const tank = $$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!;
     await dragTo(tank, $('[data-gap="1"]'));   // 1번 · 2번 사이
@@ -94,6 +96,7 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('D2 노드 보기: 후보를 눌러 고른 뒤 「사이에 넣기」(+) 를 누르면 그 자리에 낀다 · 고른 동안 노드 보기에 그대로', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
+    await pickKind();
     const tank = $$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!;
     await click(tank);
     expect(tank.getAttribute('aria-pressed')).toBe('true');
@@ -105,6 +108,7 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('D3 노드 빼기 → 앞뒤가 이어짐 · 순서 바꾸기(단추 · 끌기 · 키보드)', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
+    await pickKind();
     await click($$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!); await click($('[data-gap="2"]'));   // 끝에
     expect(nodeNames()).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
     await click($('[data-node="2"]')); await click($('[data-node-drop="2"]'));
@@ -122,12 +126,16 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('D4 지도 A · B: 할 일 후보(노드 고르기 · 목록 새 할 일)가 그 지도 점검 자리로 다르다', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
+    await pickKind();
     const a = cands();
     expect(a).toEqual(['P-101 펌프 온도', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
     act(() => root?.unmount()); box.remove(); clearPlans();
     await open('sB');
     await click($('[data-look="node"]'));
-    const b = cands();
+    await pickKind('WAIT');
+    const wait = cands();
+    await pickKind();
+    const b = [...wait, ...cands()];
     expect(b).toEqual(['MCC-1 전기반 온도', 'PG-2 배관 압력계']);
     expect(a.some((x) => b.includes(x))).toBe(false);
   });
@@ -162,8 +170,9 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
     await click($('[data-look="node"]'));
     expect(nodeNames()).toEqual(['P-101 펌프 온도', 'T-1 탱크 주변 가스', 'C-1 압축기 압력계', 'T-1 탱크 주변 가스']);
   });
-  it('E3 목록 오른쪽 지도는 위에서 본 2D(TOP) · three 캔버스 아님 · 순서 선', async () => {
+  it('E3 목록에서 새 할 일 지점을 찍을 때는 3D 모형이 있어도 위에서 본 2D(TOP) 지도', async () => {
     await open('sA');
+    await click($('[data-add-step]'));
     const map = $('[aria-label="편집 지도"]')!;
     expect(map.querySelector("svg[data-mission-map][data-top]")).toBeTruthy();
     expect(map.querySelector('[data-map3d]')).toBeNull();
@@ -173,6 +182,7 @@ describe('W131 임무 만들기 · 목록 · 노드', () => {
   it('저장 흐름 그대로: 노드에서 끼운 순서가 PUT 본문 waypoints 순서', async () => {
     await open('sA');
     await click($('[data-look="node"]'));
+    await pickKind();
     await click($$('[data-cand]').find((e) => e.textContent!.includes('T-1'))!); await click($('[data-gap="1"]'));
     await settle();
     await click($('[data-save]')); await flush();

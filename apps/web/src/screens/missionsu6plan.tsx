@@ -56,7 +56,7 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, scens, nam
   const seg = (v: Look, label: string, cls: string, d: React.ReactNode) => <button type="button" className={`${look === v ? 'on ' : ''}${cls}`} aria-pressed={look === v} data-look={v} onClick={() => setLook(v)}><Ic d={d} />{label}</button>;
   const nameBad = e.bad.find((b) => b.at === 'name');
   const pick = (i: number | null) => { setSel(i); };
-  const map = (top: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={adding ? ins : null}
+  const map = (top?: boolean) => ed && <EditMap e={ed} x={x} route={route} sel={typeof sel === 'number' ? sel : null} setSel={pick} pending={pending ?? null} top={top} at={adding ? ins : null}
     setPending={(m) => { setPending(m); setAdding(false); }} robot={r} />;
   return <section aria-label="임무 편집" data-plan>
     <div className="hdr">
@@ -78,10 +78,10 @@ function Body({ id, floor, user, robots, cancel, places, p, jobs, at, scens, nam
       {e.err ? <p className="lab u6-why" role="alert">{e.err.text} <button type="button" className="btns" onClick={() => { e.setErr(null); e.load(e.err!.adopt); }}>다시 받기</button></p> : <Why>불러오는 중…</Why>}</div>
       : look === 'list' ? <>
         <ListPane e={ed!} route={route} sel={sel} setSel={setSel} adding={adding} setAdding={(b, k) => { setAdding(b, k); setPending(null); }} at={ins} cands={cands} putCand={putCand} />
-        <div className="map u6-plan-pane" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(true)}
+        <div className="map u6-plan-pane" style={{ left: '548px', top: '156px', width: '976px', height: '900px', maxHeight: 'calc(100% - 180px)' }} aria-label="편집 지도">{map(adding || !body.waypoints.length ? true : undefined)}
           {adding && <div className="g dk pill" style={{ left: '16px', bottom: '16px' }} data-add-hint><Ic d={IC.pin} />{ins != null ? `지도를 누르면 ${ins}번 뒤에 할 일을 넣습니다` : '지도를 누르면 그 자리에 할 일을 고릅니다'}</div>}</div></>
       : look === 'node' ? <NodePane e={ed!} x={x} route={route} p={p} sel={typeof sel === 'number' ? sel : null} setSel={setSel} cands={cands} putCand={putCand}
-        mini={<div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still /></div>} />
+        mini={<div className="stage" style={{ inset: 0 }}><RouteStage x={x} route={route} still preview3D /></div>} />
       : <div className="map u6-plan-pane" style={{ left: '24px', top: '156px', width: '1500px', bottom: '24px' }} aria-label="편집 지도">{map(false)}
         {(body.waypoints.length > 0 || pending) && <MapSteps e={ed!} route={route} pending={pending} />}
         {pending && <button type="button" className="g dk pill u6-plan-cancel-point" onClick={() => setPending(null)}>고르기 그만</button>}
