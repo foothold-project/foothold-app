@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { batPct, lost as robotLost } from '../../fake';
 import type { MapVersion, MappingPostJob, MappingProgress } from '../../../../contracts/ts';
 import type { Robot, User } from '../../fake';
-import { DriveView, canDrive, useServerDrive } from '../../serverdrive';
+import { DriveView, SD_NOTE, canDrive, useServerDrive } from '../../serverdrive';
 import { useDriveFeed, type DriveCh } from '../../drivemedia';
 import { usePhone, useStopPress } from '../../App';
 import { GAITS, gaitShown } from '../../gait';
@@ -204,7 +204,9 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 섬이 로봇 연결을 말하는 동안(이 화면 「로봇 연결 안 됨」 · 「로봇 연결 끊김 …」 · 앱 「… 연결이 끊겼습니다」) 머리 로봇 칩의 「연결 안 됨」 은 뺌(W154 · run9 같은 뜻 알림 1 · 2). 고르기 칸 회색 줄은 그대로(mai 04:08)
   // 서버 끊김 동안은 앱 섬 「서버 연결 끊김」 이 연결을 말하므로 칩도 평소 글(W156 run10 남는 점 4)
   const linkSaid = serverDown || isle === OFF_PICK || isle.startsWith(ROBOT_CUT) || (!!robot && robotLost(robot));
-  useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-scan-isle>{isle}</span> : null);
+  // 동작 답(「취소함」)은 섬 한 줄로 혼자(data-solo): 그 6 초 동안 앱 「K 연결이 끊겼습니다」 경고는 쉬고 그 뒤 다시(두 줄 · 말줄임 없음 · W160 GATE 9e80e0c7)
+  const isleOk = !!m.msg?.ok && isle === m.msg.text;
+  useToast('scan-isle', isle ? <span data-tone={isleOk ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-solo={isleOk || undefined} data-scan-isle>{isle}</span> : null);
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), TOAST_MS); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 섬 한 장 시간(TOAST_MS)만큼 · 그 뒤 다음 상태 줄(W139 S2-3)
   const pr = saving && p ? p : m.postOn ? m.saved : null, j = m.postOn ? m.post! : null;   // 처리 화면: 저장 중 · 저장 뒤 서버 후처리(A1)
@@ -255,6 +257,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「로봇 연결 끊김 · …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
   const tlText = p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
   const linkIsle = serverDown || failIsle || appCut || (!!robot && robotLost(robot));
+  // 조종권 없이 서버 끊김 = 앱 섬 「서버 연결 끊김 · 다시 연결 중」 이 말함 · 보낸 입력이 없어 「입력 0 전달 모름」 은 뜻 없음(W160 · 로봇 탭 R-11 과 같은 규칙)
+  const dWhy = (d: Drv) => (serverDown && !d.mine && d.why === SD_NOTE.link ? '' : d.why);
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
     <div className="pane side"><span className="ttl">지도 만들기</span>
       <div style={{ marginTop: '10px' }}>
@@ -273,7 +277,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <div style={{ marginTop: '10px', fontSize: '12px' }} data-scan-sources><Sources st={st} s={p?.sources} /></div></div>
       <div style={{ position: 'absolute', left: '20px', right: '20px', bottom: '20px', fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>
         {notes.length || m.got?.map_version_id ? noteList : walking ? (d.can ? '방향키와 A D, 조이스틱으로 천천히 걸으세요.' : '리모컨이나 폰으로 천천히 걸으세요.') : null}
-        {(say || d.why) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || d.why}</span>}</div>
+        {(say || dWhy(d)) && <span role="status" style={{ display: 'block', marginTop: '6px' }} data-scan-drive-why>{say || dWhy(d)}</span>}</div>
     </div>
     <div className="head"><span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="지도로" data-u7-back onClick={back}>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}><path d="m15 18-6-6 6-6" /></svg></span>

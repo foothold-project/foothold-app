@@ -26,6 +26,7 @@ import { PhoneScan } from '../screens/phonescan';
 import { PARTIAL_SAVE_LINE } from '../screens/mapmake';
 import type { Place } from '../screens/maps';
 import { FakeWS, state } from './fakeWs';
+import { SD_NOTE } from '../serverdrive';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -540,4 +541,39 @@ describe('W154 둘째 · 앱 끊김 경고와 스캔 섬 한 곳', () => {
     expect(isle()).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');
     expect(notesText()).not.toContain('지도 기록은 로봇에서 계속');
   });
+});
+
+// W160 · GATE 9e80e0c7 보류 2 (PC 스캔):
+//  1. 조종권 없이 서버(HTTP · WS) 끊김 → 섬 「서버 연결 끊김 · 다시 연결 중」 하나 / 왼쪽 아래 「서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인」 없음(로봇 탭 R-11 과 같은 규칙)
+//  2. 서버가 돌아온 뒤 → 왼쪽 아래 그 글 없음(남지 않음)
+//  3. 로봇이 끊긴 뒤 「버리고 취소」 → 섬 한 줄 「취소함」(앱 K 끊김 경고는 그 6 초 동안 쉼) → 그 뒤 앱 끊김 경고 한 줄 · 두 줄 동시 없음
+describe('W160 PC 스캔 서버 단절 안내 · 취소 섬 한 줄', () => {
+  const RUN = () => say({ status: 'RUNNING', times: { start_ack_at: '2026-12-01T03:00:00Z' } });
+  const why = () => $('[data-scan-drive-why]')?.textContent ?? '';
+  it('1 · 2. 조종권 없음 · 서버 끊김 = 왼쪽 아래 「입력 0 전달 모름」 없음 · 복귀 뒤에도 없음', async () => {
+    await openWith(RUN());
+    expect($('[data-scan-cam]')!.hasAttribute('data-mine')).toBe(false);
+    act(() => FakeWS.last.drop(1006)); await flush();
+    expect(box.textContent).not.toContain(SD_NOTE.link);
+    expect(why()).not.toContain('입력 0 전달 모름');
+    await act(() => new Promise((r) => setTimeout(r, 1100))); act(() => FakeWS.last.open()); await flush();
+    expect(off(btn('스캔 끝내기')!)).toBe(false);
+    expect(box.textContent).not.toContain(SD_NOTE.link);
+  });
+
+  it('3. 로봇 끊긴 뒤 취소 → 섬 「취소함」 한 줄(앱 경고 쉼) → 6 초 뒤 앱 끊김 경고 한 줄', async () => {
+    await openWith(RUN(), [R('r-a', 'Go2-A', { status: 'IDLE' } as Partial<RobotSummary>)]);
+    act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();
+    expect(appLost('Go2-A')).toBe(1);
+    await discard();
+    expect(starts()).toContain('/robots/r-a/slam/cancel');
+    const rowsNow = () => [...box.querySelectorAll('[data-band] .irow')].map((x) => x.textContent ?? '');
+    expect(isle()).toBe('취소함');
+    expect(rowsNow().length).toBe(1);
+    expect(appLost('Go2-A')).toBe(0);
+    await act(() => new Promise((r) => setTimeout(r, 6600))); await flush();
+    expect(isle()).toBeNull();
+    expect(rowsNow().length).toBe(1);
+    expect(appLost('Go2-A')).toBe(1);
+  }, 15000);
 });

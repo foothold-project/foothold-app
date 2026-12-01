@@ -284,3 +284,18 @@ describe('Codex 46ae926e P2 · P3', () => {
     expect(u4css).toMatch(/\.u4 \.isle \[data-isle-line\]>\.ibtn:first-of-type\{margin-left:auto\}/);
   });
 });
+
+describe('W160 혼자 서는 줄(data-solo)', () => {
+  const solo = <span key="scan-isle" data-tone="ok" data-solo>취소함</span>;
+  const all = () => [...host.querySelectorAll<HTMLElement>('[data-band] .irow')].map((c) => c.textContent!.replace(/닫기$/, ''));
+  it('떠 있는 동안 남는 경고는 쉼 → 빠지면 다시 · 정지 줄은 쉬지 않음', () => {
+    draw([lostOne(1), solo]);
+    expect(all()).toEqual(['취소함']);
+    away();
+    expect(all()).toEqual(['▲ Go2-1 연결 끊김.']);
+    draw([stop('■ K-3 정지 확인 안 됨', true), lostOne(1), <span key="scan-isle2" data-tone="ok" data-solo>취소함</span>]);
+    expect(all().length).toBe(2);
+    expect(all().some((t) => t.includes('K-3'))).toBe(true);
+    expect(all().some((t) => t.includes('Go2-1'))).toBe(false);
+  });
+});

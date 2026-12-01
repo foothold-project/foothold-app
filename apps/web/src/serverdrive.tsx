@@ -550,7 +550,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   const wasOff = useRef(off);
   useEffect(() => { const flip = wasOff.current !== off; wasOff.current = off; if (!mine) return; if (stale.current) { zero(); rt.release(r.id); } else if (flip) zero(); }, [off, mine]);
   // 조종 중 소켓이 닫힘(rt cutWhy link) = 일반 끊김 글 대신 「연결 끊김 · 조종 끝」(로봇 탭은 섬 경고 한 번 · 이 글은 섬에 다시 쓰지 않음 · W115 후속). 쥐지 않았으면 일반 글 그대로
-  useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : link === 'lost' ? SD_NOTE.link : ''); }, [link]);   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
+  useEffect(() => { if (link === 'lost' || link === 'denied') zero(rt.get(r.id).cutWhy === 'link' ? DRIVE_CUT : link === 'lost' ? SD_NOTE.link : ''); else if (link === 'open') setWhy((w) => (w === SD_NOTE.link ? '' : w)); }, [link]);   // 서버가 돌아오면 「서버 연결 끊김 · 입력 0 전달 모름」 은 지난 일 → 지움(W160 · GATE 9e80e0c7 복귀 뒤 남음)   // 거부(denied)는 거부 줄 하나 · 「서버 연결 끊김 …」 은 진짜 끊김만(W133 · mai 03:14)
   useEffect(() => { if (l.stop) stopZero(); }, [l.stop?.n]);   // 머리줄 STOP·Space 도
   useEffect(() => { if (!mine && stopNoteText.current) setWhy((w) => (w === stopNoteText.current ? '' : w)); }, [mine]);   // 조종권을 놓으면 STOP 입력 0 안내(「잠금을 푼 뒤 다시 누르세요」)는 할 일이 아님 → 지움(W44 · 실서버 K-06 「조종 끝내기」 뒤 남음). 다른 까닭 글은 그대로
   useEffect(() => { if (s?.latched !== true || !mine) setAsked(null); }, [s?.latched, mine]);   // 풀렸거나 조종권이 없으면 해제 대기 끝
