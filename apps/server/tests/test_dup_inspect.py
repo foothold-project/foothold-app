@@ -18,7 +18,7 @@ from apps.server.fh_server import scheduler as S
 from apps.server.fh_server.models import Event, Organization, Run, ScenarioVersion, now
 from .test_server_drive import trial
 from .test_realtime import app_token, hello, receive, reply, screen, send, state, take
-from .test_run_relay import synthetic_assignment
+from .test_run_relay import approve_synthetic_map, real_run_state, synthetic_assignment
 from .test_run_scheduler import (T0, FakeAgent, add_slot, agent_ws, demo, events, run_ticks, sent,  # noqa: F401
                                  slot_row)
 
@@ -94,15 +94,16 @@ def test_screen_start_refused_then_confirmed_and_stop_untouched(trial, seeded):
     owner = app_token(trial)
     good = synthetic_assignment(seeded)
     last = add_run(seeded, good)
+    approve_synthetic_map(trial, seeded, rid, owner, good)
     with trial.websocket_connect('/api/v1/agent/ws', headers={
             'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
-        ag.send_json(hello())
+        ag.send_json(hello(execution_capabilities={'contract': 'scenario/2', 'revision': 1, 'actions': []}))
         receive(ag, 'lease'); receive(ag, 'stop'); receive(ag, 'field_approval')
         with screen(trial, owner) as ws:
             lease = take(ws, ag, rid)
             assert reply(ws, send(ws, 'unlock', rid, lease_id=lease, stop_gen=3))['ok']
             receive(ag, 'unlock')
-            ag.send_json(state(3, stop_ref=ag.stop_ref))
+            ag.send_json(real_run_state(good, ag.stop_ref))
             run_id, screen_id = str(uuid4()), str(uuid4())
             denied = reply(ws, send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id, **good))
             assert denied['ok'] is False and denied['error']['code'] == 'RUN_DUPLICATE_INSPECTION'
@@ -111,7 +112,7 @@ def test_screen_start_refused_then_confirmed_and_stop_untouched(trial, seeded):
             assert detail['dup_inspect_min'] == 240 and detail['retry_after_s'] > 0 and detail['allowed_at']
             with pytest.raises(BaseException):
                 receive(ag, 'run.start', timeout=.3)
-            ag.send_json(state(3, stop_ref=ag.stop_ref))
+            ag.send_json(real_run_state(good, ag.stop_ref))
             ident = send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id,
                          confirm_duplicate=True, **good)
             assert reply(ws, ident)['ok']

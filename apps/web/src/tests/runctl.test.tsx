@@ -168,6 +168,25 @@ describe('임무 실행 단추', () => {
     act(() => { w.recv(state('r1', { latched: false, run_result: { request_id: 'someone-else', op: 'start', run_id: 'z', status: 'REJECTED', code: 'RUN_MOVING' } })); });
     expect(said()).toContain('보내는 중');
   });
+  it('폰 실기 배정 점검의 위치 실패를 표시하고 실행을 막는다', async () => {
+    const items = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'].map((key) => ({
+      key, name: key === 'LOCALIZATION' ? '위치 확신도' : key, ok: key !== 'LOCALIZATION',
+      message: key === 'LOCALIZATION' ? '위치를 다시 맞추세요.' : '통과',
+    }));
+    const precheck = vi.fn(async () => new Response(JSON.stringify({ ok: false, simulation: false, items }),
+      { headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal('fetch', precheck);
+    const w = mount({ own: true, robot: { ...R, sim: false } });
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    expect(precheck).toHaveBeenCalledWith('/api/v1/runs/precheck', expect.objectContaining({
+      method: 'POST', body: JSON.stringify({ assignment_id: AS.id }),
+    }));
+    expect($('[data-run-check="LOCALIZATION"]')?.textContent).toContain('위치를 다시 맞추세요.');
+    expect(btn('실행')?.disabled).toBe(true);
+    click('실행');
+    expect(runMsgs(w)).toEqual([]);
+  });
+
   it('rt.run 자체도 조종권(lease) 없으면 보내지 않는다(화면 관문을 지나쳐도)', () => {
     const w = mount();
     let sent = true;

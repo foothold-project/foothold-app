@@ -62,20 +62,20 @@ def approved_versions(db, org_id, version):
                   if f.archived_at is None and f.approved_version_id is not None)
 
 
-def judge(db, org_id, version, state):
-    settings = C.OrgSettings.from_stored(db.get(Organization, org_id).settings)
+def judge(db, org_id, version, state, settings):
     items = evaluate(settings, state, sorted(str(v) for v in version.map_version_ids),
                      approved_versions(db, org_id, version), version.required_devices or [])
     return C.RunPrecheckResult(ok=all(i.ok for i in items), simulation=False, items=items)
 
 
 def run_precheck(factory, org_id, assignment_id, state):
-    """realtime run.start 마지막 관문용 (실기만 부른다). 배정을 못 찾으면 None."""
+    """실기 run.start 마지막 관문에서 점검 결과와 그때 읽은 조직 설정을 함께 쓴다."""
     with factory() as db:
         row = db.scalar(select(Assignment).where(Assignment.org_id == org_id, Assignment.id == assignment_id))
         version = row and row.scenario_version_id and db.scalar(select(ScenarioVersion).where(
             ScenarioVersion.org_id == org_id, ScenarioVersion.id == row.scenario_version_id))
-        return judge(db, org_id, version, state) if version else None
+        settings = C.OrgSettings.from_stored(db.get(Organization, org_id).settings)
+        return (judge(db, org_id, version, state, settings) if version else None, settings)
 
 
 def install(app, DB, Identity, fail):
@@ -96,4 +96,5 @@ def install(app, DB, Identity, fail):
             return C.RunPrecheckResult(ok=True, simulation=True, items=[])  # 시뮬은 SF-12 생략
         peer = app.state.realtime.agents.get(str(robot.id))
         state = agent_snapshot(peer.state) if peer is not None and not peer.closing else None
-        return judge(db, user.org_id, version, state)
+        settings = C.OrgSettings.from_stored(db.get(Organization, user.org_id).settings)
+        return judge(db, user.org_id, version, state, settings)

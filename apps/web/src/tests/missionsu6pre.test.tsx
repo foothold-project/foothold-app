@@ -22,7 +22,13 @@ let root: Root | null = null, box: HTMLDivElement;
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); vi.spyOn(api, 'assignments').mockResolvedValue([AS]); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); rt.disconnect(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mount(r: RunSnapshot | null, sim = true) {
+async function mount(r: RunSnapshot | null, sim = true, fail?: string) {
+  const keys = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'];
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
+    ok: !fail, simulation: false, items: keys.map((key) => ({
+      key, name: key, ok: key !== fail, measured: null, threshold: null, message: '점검 결과 ' + key,
+    })),
+  }), { headers: { 'Content-Type': 'application/json' } })));
   rt.connect(['r1']);
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Preflight robot={{ ...R, sim }} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
@@ -55,11 +61,21 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
   });
+  it.each(['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'])('SF-12 %s 실패가 표시되고 실행을 막는다', async (key) => {
+    const w = await mount(null, false, key);
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    const go = $('[data-preflight-go]') as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    expect($('[data-ck="' + key + '"]')?.textContent).toContain('점검 결과 ' + key);
+    act(() => go.click());
+    expect(w.of('run.start')).toHaveLength(0);
+  });
+
   it('실기 준비를 광고한 뒤 실행 · 전달 응답과 로봇 수락을 따로 표시', async () => {
     const w = await mount(null, false);
     const go = $('[data-preflight-go]') as HTMLButtonElement;
     expect(go.disabled).toBe(true);
-    act(() => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
     expect(go.disabled).toBe(false);
     act(() => go.click());
     const m = w.of('run.start')[0];

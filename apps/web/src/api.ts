@@ -1,6 +1,6 @@
 // 서버 REST 클라이언트 하나(05 API §1·§2·§3·§8). 웹은 쿠키 fh_s(HttpOnly) + 변경 요청마다 X-FH-CSRF.
 // CSRF 값은 로그인 응답 또는 새로고침 뒤 GET /auth/session 에서 받는다(apps/server/README). 타입은 계약 생성물만 쓴다.
-import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, VoiceResult, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
+import type { Action, Assignment, AssignmentCreate, ApiError, Approval, ApprovalDetail, ApprovalList, Dashboard, Event, EventList, ExternalCameraViewRequest, FloorCreate, FloorPatch, LoginResponse, MapBuilding, MapDiff, MapFeatures, MapFloor, MapRollback, MapSite, MapUpload, MapVersion, MapVersionCreate, MePatch, Mission, MissionWrite, NotificationList, NotificationsRead, OrgSettings, OrgSettingsPatch, PairingClaimed, PasswordChange, RobotInstallerInfo, PhonePassRequest, PhonePassResponse, RobotOwnerCandidate, RobotPatch, RobotSummary, RunHistory, RunPrecheckResult, Scenario, ScenarioPreview, ScenarioWrite, Session, SessionInfo, VoiceResult, SimCatalog, SimRobot, SimRobotList, SimStartRequest, SiteTree, Terrain, TerrainWrite, TrashItem, TrashList, User, UserCreate, UserPatch, VoxelCells, VoxelMapImport, MappingProgress, MappingStart, MappingTilePage, MappingVoxelPage, MappingBundleLink, MappingGrid, MappingOdom } from '../../contracts/ts';
 
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
@@ -278,6 +278,8 @@ export const api = {
   restore: (kind: TrashItem['kind'], id: string, cancel?: AbortSignal) => call<void>('POST', `/trash/${kind}/${encodeURIComponent(id)}/restore`, undefined, { cancel }),
   purge: (kind: TrashItem['kind'], id: string, cancel?: AbortSignal) => call<void>('DELETE', `/trash/${kind}/${encodeURIComponent(id)}`, undefined, { cancel }),
   /** 끝난 실행 한 건(지워진 시나리오·층은 id null + «삭제된 …: 이름»). 웹에 실행 상세 화면이 생기면 쓴다 */
+  runPrecheck: (assignment_id: string, cancel?: AbortSignal) =>
+    call<RunPrecheckResult>('POST', '/runs/precheck', { assignment_id }, { cancel, ms: 3000 }),
   runHistory: (id: string, cancel?: AbortSignal) => call<RunHistory>('GET', `/runs/${encodeURIComponent(id)}/history`, undefined, { cancel }),
   /** 저장 없이 경로 미리보기(지점별 갈 수 있음·이유, 층 연결점, 직선 거리) */
   preview: (p: ScenarioWrite, cancel?: AbortSignal) => call<ScenarioPreview>('POST', '/scenarios/preview', p, { cancel }),

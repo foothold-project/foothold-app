@@ -1,0 +1,63 @@
+{
+  "$id": "fh-app/1/MapAlignment",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "저장된 지도 위치 맞추기. 새로 찍을 때마다 alignment_id 가 바뀐다. 에이전트가 실제로 맞췄는지는\n로봇 location 의 floor_id · map_version_id 가 이 값과 같아지는지로 본다 (에이전트가 맞추지 못하면 null 로 남는다).",
+  "properties": {
+    "alignment_id": {
+      "format": "uuid",
+      "title": "Alignment Id",
+      "type": "string"
+    },
+    "floor_id": {
+      "format": "uuid",
+      "title": "Floor Id",
+      "type": "string"
+    },
+    "map_version_id": {
+      "format": "uuid",
+      "title": "Map Version Id",
+      "type": "string"
+    },
+    "set_at": {
+      "format": "date-time",
+      "title": "Set At",
+      "type": "string"
+    },
+    "set_by": {
+      "format": "uuid",
+      "title": "Set By",
+      "type": "string"
+    },
+    "x": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "maximum": 10000,
+      "minimum": -10000,
+      "title": "Y",
+      "type": "number"
+    },
+    "yaw": {
+      "maximum": 3.141592653589793,
+      "minimum": -3.141592653589793,
+      "title": "Yaw",
+      "type": "number"
+    }
+  },
+  "required": [
+    "floor_id",
+    "map_version_id",
+    "x",
+    "y",
+    "yaw",
+    "alignment_id",
+    "set_by",
+    "set_at"
+  ],
+  "title": "MapAlignment",
+  "type": "object"
+}

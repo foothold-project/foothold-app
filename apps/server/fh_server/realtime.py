@@ -224,6 +224,12 @@ def stored_settings(factory, org_id):
         return C.OrgSettings.from_stored(settings or {})
 
 
+def real_mission_caps(settings):
+    # The mission follower always uses vy=0 and cannot exceed its local goal limits.
+    return (0. if settings is None or settings.real_no_fast_server_drive else settings.real_max_vx,
+            .5 if settings is None else min(.5, settings.real_max_wz))
+
+
 def stored_voice_output(factory, org_id):
     with factory() as db:
         settings = db.scalar(select(Organization.settings).where(Organization.id == org_id))
@@ -305,7 +311,9 @@ class Peer:
     subscription_task: object = None
     run_tasks: set = field(default_factory=set)
     run_replies: dict = field(default_factory=dict)  # agent peer: request_id -> screen peer awaiting the reply
-    real_start_proofs: dict = field(default_factory=dict)  # run_id -> pending/issued authorization, scoped to this link
+    real_start_proofs: dict = field(default_factory=dict)  # run_id -> authorization, scoped to this link
+    real_mission: object = None  # last issued real start, kept while its plan can produce motion
+    observed_stop_ref: int = 0  # installed agent reports this only while measuring the stop
     phone_ack_queue: asyncio.Queue = field(default_factory=lambda: asyncio.Queue(128))
     phone_ack_pending: set = field(default_factory=set)
     phone_revoke_retry: int | None = None
@@ -455,6 +463,7 @@ class Realtime:
         self.temp_policy_update = (0, float('-inf'))  # (commit seq, clock) of the last published PATCH
         self.stop_cache_ttl = .25
         self.stop_listeners = []
+        self.real_mission_policy_epoch = 0
         self.policy_peers = {}
         self.policy_members = {}
         self.policy_controls = set()
@@ -1689,14 +1698,21 @@ class Realtime:
         if settings is not None:
             # In-flight policy reads started before this commit cannot admit motion.
             self.real_settings_changed_at = self.clock()
+        self.real_mission_policy_epoch += 1
+        caps = real_mission_caps(settings)
         from apps.contracts.server_drive import within_caps
         for rid, peer in list(self.agents.items()):
             record = self.arbiter.robots.get(rid)
             holder = record.holder if record else None
             if (peer.closing or peer.simulation or not peer.server_drive
-                    or not holder or holder.holder_type != 'USER' or not holder.actor
-                    or (within_caps(peer.server_drive_axes, settings) if settings is not None
-                        else not any(peer.server_drive_axes[:2]))):
+                    or not holder or holder.holder_type != 'USER' or not holder.actor):
+                continue
+            mission = peer.real_mission
+            mission_over = (mission is not None and str(mission.request.lease_id) == holder.lease_id
+                            and any(new < old for new, old in zip(caps, mission.motion_caps)))
+            manual_ok = (within_caps(peer.server_drive_axes, settings) if settings is not None
+                         else not any(peer.server_drive_axes[:2]))
+            if manual_ok and not mission_over:
                 continue
             effects = self.arbiter.stop(rid, actor)
             # Keep the existing STOP audit category and command-policy reason,
@@ -1896,7 +1912,7 @@ class Realtime:
                 body.get('t') not in ('lease', 'cmd', 'unlock', 'stop') or
                 (body.get('t') == 'lease' and body.get('holder_type') not in (None, 'USER'))))
 
-    async def send_body(self, peer, body, delivery=None, notice=None, read=False):
+    async def send_body(self, peer, body, delivery=None, notice=None, read=False, *, start_receipt=None):
         async with peer.send_lock:
             # A lease notice is checked here, under the lock: a recall or release while this send waited
             # must not let an old lease_id out (3447b19b 검토 P2). notice = (lease_id it depends on or None,).
@@ -1912,11 +1928,16 @@ class Realtime:
                     return False
             if self.blocked_agent_control(peer, body):
                 return False
+            start = None
             if body.get('t') == 'run.start' and not peer.simulation:
-                proof = peer.real_start_proofs.get(body['run_id'])
-                if (proof is None or proof.request.model_dump(mode='json') != body
-                        or self.real_plan_proof(str(proof.robot_id), proof.request.run_id) is not proof):
+                start = peer.real_start_proofs.get(body['run_id'])
+                if (start is None or start.request.model_dump(mode='json') != body
+                        or self.real_plan_proof(str(start.robot_id), start.request.run_id, phase='pending') is not start):
                     return False
+                peer.real_mission = start
+            if start_receipt is not None and self.real_plan_proof(
+                    str(start_receipt.robot_id), start_receipt.request.run_id, phase='planned') is not start_receipt:
+                return False
             if body.get('t') == 'field_approval':
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
                 if (not self.field_approved(rid) and self.field_approvals.get(rid) is not None
@@ -1935,7 +1956,12 @@ class Realtime:
                 if rid in peer.revoked_robots or epoch != peer.delivery_epochs.get(rid, 0):
                     return False
                 self.cached_access(peer, [body['robot']], 'ROBOT_READ')
-            await asyncio.wait_for(peer.socket.send_json(body), timeout=0.25)
+            async with asyncio.timeout(0.25):
+                await peer.socket.send_json(body)
+            if start is not None:
+                start.phase = 'issued'
+            if start_receipt is not None:
+                start_receipt.phase = 'acknowledged'
             if body.get('t') == 'slam':
                 rid = next((key for key, value in self.agents.items() if value is peer), None)
                 self.mapping.consume(rid, body)
@@ -2527,24 +2553,31 @@ class Realtime:
         if not self.real_run_capable(peer) or request.start_from is not None:
             return 'RUN_UNSUPPORTED'
         try:
-            checked = await self.read(precheck.run_precheck, self.factory, self.settings.org_id,
-                                      request.assignment_id, precheck.agent_snapshot(peer.state))
+            policy_epoch = self.real_mission_policy_epoch
+            checked, settings = await self.read(precheck.run_precheck, self.factory, self.settings.org_id,
+                                                request.assignment_id, precheck.agent_snapshot(peer.state))
         except (TimeoutError, ValidationError, *TRANSIENT_DB):
             return 'SERVER_BUSY'
         if (record.stop_ref, record.stop_gen) != mark:
             return 'RUN_STOPPED'
         if checked is None or not checked.ok:
             return 'RUN_PRECHECK_FAILED'
+        caps = real_mission_caps(settings)
+        if not caps[0] or policy_epoch != self.real_mission_policy_epoch:
+            return 'RUN_SPEED_POLICY'
         from .runs import RealStartProof
         at = self.clock()
         proofs = peer.real_start_proofs
         for key in [key for key, proof in proofs.items() if proof.expires <= at]:
             del proofs[key]
-        if body['run_id'] in proofs or len(proofs) >= 16:
+        mission = peer.real_mission
+        if (body['run_id'] in proofs or len(proofs) >= 16
+                or (mission is not None and (mission.phase == 'acknowledged'
+                    or (mission.phase != 'refused' and mission.expires > at)))):
             return 'RUN_NOT_ALLOWED'
         proofs[body['run_id']] = RealStartProof(UUID(rid), request,
-            peer.state['execution_capabilities']['revision'], checked, mark, at + 20.)
-        if self.real_plan_proof(rid, request.run_id) is None:
+            peer.state['execution_capabilities']['revision'], checked, mark, at + 20., caps, policy_epoch)
+        if self.real_plan_proof(rid, request.run_id, phase='pending') is None:
             del proofs[body['run_id']]
             return 'RUN_PRECHECK_FAILED'
         return None
@@ -2554,13 +2587,33 @@ class Realtime:
         caps = peer.state.get('execution_capabilities') or {}
         return caps.get('contract') == 'scenario/2'
 
-    def real_plan_proof(self, rid, run_id):
+    async def issued_real_plan(self, rid, run_id):
+        peer = self.agents.get(rid)
+        if peer is None:
+            return None
+        # A GET may arrive while its run.start send is returning. Wait for that send
+        # to resolve before looking at the proof, without holding the lock for SQL.
+        async with peer.send_lock:
+            return self.real_plan_proof(rid, run_id) if self.agents.get(rid) is peer else None
+
+    async def claim_real_plan(self, rid, run_id, proof):
+        if self.real_plan_proof(rid, run_id) is not proof:
+            return False
+        proof.phase = 'planned'
+        return True
+
+    def real_plan_proof(self, rid, run_id, *, phase='issued'):
         peer, record = self.agents.get(rid), self.arbiter.robots.get(rid)
-        if peer is None or record is None or peer.simulation or not self.field_approved(rid):
+        if (peer is None or record is None or peer.closing or peer.simulation
+                or rid in self.robot_changes or not self.field_approved(rid)):
             return None
         proof = peer.real_start_proofs.get(str(run_id))
         holder = record.holder
-        if (proof is None or proof.expires <= self.clock() or proof.stop_mark != (record.stop_ref, record.stop_gen)
+        if (proof is None or proof.phase != phase or proof.expires <= self.clock()
+                or proof.policy_epoch != self.real_mission_policy_epoch
+                or proof.stop_mark != (record.stop_ref, record.stop_gen) or record.stop_ref >= C.MAX_SAFE_INTEGER
+                or peer.observed_stop_ref != record.stop_ref
+                or (peer.state.get('execution_capabilities') or {}).get('revision') != proof.revision
                 or holder is None or holder.holder_type != 'USER' or holder.actor is None
                 or holder.lease_id != str(proof.request.lease_id) or str(holder.actor.user) != str(proof.request.user_id)
                 or not peer.server_drive or self.owner_uncertain
@@ -2584,6 +2637,7 @@ class Realtime:
                    'RUN_ASSIGNMENT_INVALID': '배정이 바뀌어 임무를 시작하지 않았습니다.',
                    'RUN_PRECHECK_FAILED': '배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
                    'RUN_UNSUPPORTED': '이 로봇의 실행기가 실기 임무를 지원하지 않습니다.',
+                   'RUN_SPEED_POLICY': '조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',
                    'SERVER_BUSY': '배정 확인을 다시 시도하세요.',
                    'ROBOT_OFFLINE': '로봇 연결이 끊겨 명령을 보내지 못했습니다.'}.get(
                        code, '조종권 · 연결 확인에서 막혀 명령을 보내지 않았습니다. 다시 누르세요.')
@@ -3003,25 +3057,53 @@ class Realtime:
         self.apply(self.arbiter.revoke(rid, cause='run_paused' if run.get('status') == 'PAUSED' else 'run_finished'))
 
     async def run_report_writer(self, rid, peer):
-        from .runs import record, report_run_id, sample_path, snapshot, rejection, execution_capabilities
+        from .runs import (record, refuse_start_ack, report_run_id, sample_path, snapshot, rejection,
+                           execution_capabilities)
         while True:
             kind, payload, at = await peer.run_reports.get()
             try:
                 if kind == 'pose':
                     await self.read(sample_path, self.run_factory, self.settings.org_id, rid, payload, at)
                 else:
-                    store = record
-                    if not peer.simulation:
-                        raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json')
-                        if raw.get('code') == 'RUN_STARTED':
-                            proof = peer.real_start_proofs.get(str(report_run_id(raw)))
-                            if proof is not None and proof.expires > self.clock():
-                                store = partial(record, real_start=proof)
-                    receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
-                        execution_capabilities(self, rid, peer=peer))
-                    if receipt and self.agents.get(rid) is peer and not peer.closing:
-                        self.put(peer, receipt)  # durable decision committed before any projection
+                    store, proof = record, None
+                    record_abandoned = None
+                    raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
+                    if not peer.simulation and raw.get('code') == 'RUN_STARTED':
+                        identifier = report_run_id(raw)
+                        proof = self.real_plan_proof(rid, identifier, phase='planned') if self.agents.get(rid) is peer else None
+                        if proof is not None:
+                            record_abandoned = threading.Event()
+                            def still_valid(identifier=identifier, proof=proof, abandoned=record_abandoned):
+                                return (not abandoned.is_set()
+                                    and self.real_plan_proof(rid, identifier, phase='planned') is proof)
+                            store = partial(record, real_start=proof, real_guard=still_valid)
+                    try:
+                        receipt = await self.read(store, self.run_factory, self.settings.org_id, rid, payload,
+                            execution_capabilities(self, rid, peer=peer))
+                    finally:
+                        if record_abandoned is not None:
+                            record_abandoned.set()
+                    if receipt and receipt['t'] == 'run.recorded' and proof is not None:
+                        # Keep the last check under the send lock. A STOP updates the
+                        # arbiter before it queues its frame, even if this send is waiting.
+                        try:
+                            delivered = await self.send_body(peer, receipt, start_receipt=proof)
+                        except (WebSocketDisconnect, RuntimeError, asyncio.TimeoutError):
+                            # The first ACK may have reached the transport. Revoke
+                            # the link before any retry can satisfy it a second time.
+                            self.retire_agent(rid, peer)
+                            with suppress(Exception):
+                                await peer.socket.close(code=1013)
+                            delivered = False
+                        if not delivered:
+                            proof.phase = 'refused'
+                            receipt = await self.read(refuse_start_ack, self.run_factory, self.settings.org_id, rid, raw)
+                            self.put(peer, receipt)
+                    elif receipt and self.agents.get(rid) is peer and not peer.closing:
+                        self.put(peer, receipt)
                     if receipt and receipt['t'] == 'run.report_rejected':
+                        if proof is not None and receipt['disposition'] == 'QUARANTINE':
+                            proof.phase = 'refused'
                         continue
                     if isinstance(payload, dict):
                         payload = AGENT.validate_python(payload)
@@ -3108,6 +3190,10 @@ class Realtime:
             _, peer.simulation = await self.read(self.agent_auth, ws.headers)
             cap_read_at = self.clock()
             speed_cap = await self.read(robot_speed_cap, self.factory, self.settings.org_id, rid) if peer.simulation else None
+            from . import map_alignment
+            alignment_at = self.clock()
+            alignment = (await self.read(map_alignment.current, self.factory, self.settings.org_id, rid)
+                         if not peer.simulation else None)
             voice_read_at = self.clock()
             voice_output = (await self.read(stored_voice_output, self.factory, self.settings.org_id)
                             if hello.voice_reply_routing is True and not peer.simulation else None)
@@ -3161,6 +3247,7 @@ class Realtime:
                 self.field_approvals.pop(rid, None)
             if not peer.simulation and not keep:
                 self.put(peer, C.AgentFieldApproval(expires_at=None).model_dump(mode='json'))
+                map_alignment.replay(self, peer, rid, alignment, alignment_at)
             self.inventory.submit(rid, [d.model_dump(mode='json') for d in hello.devices],
                 hello.robot_model, digest(ws.headers.get('authorization', '')[7:]))
             r = self.arbiter.robot(rid)
@@ -3487,12 +3574,23 @@ class Realtime:
                         pose[key] = None
                 elif (pose['floor_id'], pose['map_version_id']) != (context['floor_id'], context['map_version_id']):
                     pose.update(floor_id=None, map_version_id=None, x=None, y=None, yaw=None, confidence=None)
+        if context is None and not peer.simulation:
+            from .map_alignment import check_pose
+            check_pose(self, rid, pose)
         peer.record_pose = None
         if not stale_floor:
             peer.record_pose = dict(pose)
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
                 if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
+        mission = getattr(peer, 'real_mission', None)
+        result = data.get('run_result') or {}
+        if mission is not None and (
+                (run and run.get('run_id') == str(mission.request.run_id)
+                 and run['status'] in ('COMPLETED', 'FAILED', 'CANCELED', 'ABORTED'))
+                or (mission.phase != 'acknowledged' and result.get('request_id') == mission.request.request_id
+                    and result.get('status') == 'REJECTED')):
+            peer.real_mission = None
         received = now()
         real_running = (not peer.simulation and msg.mode == 'USER' and run
                         and run['status'] in ('PREPARING', 'MOVING', 'AT_WAYPOINT', 'PERFORMING'))
@@ -3522,6 +3620,9 @@ class Realtime:
                 self.cached_access(target, [rid], 'O_OWN')
             except (self.api_error, LeaseError):
                 self.apply(self.arbiter.revoke(rid, pending.actor, cause='transfer_access_lost'))
+        if (not peer.simulation and msg.stop_ref > 0 and data['applied'] == [0, 0, 0]
+                and msg.stop_ref == self.arbiter.robot(rid).stop_ref):
+            peer.observed_stop_ref = msg.stop_ref
         self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
         return True
 

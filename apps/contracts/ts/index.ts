@@ -120,6 +120,32 @@ export interface AgentLimits {
   max_speed_mps: number | null;
 }
 
+export interface AgentMapAlignment {
+  t: "map.align";
+  anchor: boolean;
+  alignment: AgentMapAlignmentPose | null;
+}
+
+export interface AgentMapAlignmentPose {
+  raster?: AgentMapRaster | null;
+  alignment_id: string;
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
+}
+
+export interface AgentMapRaster {
+  image_sha256: string;
+  resolution: number;
+  origin_x: number;
+  origin_y: number;
+  origin_yaw: number;
+  width: number;
+  height: number;
+}
+
 export interface AgentMappingCommand {
   t?: "slam";
   op: "start" | "save" | "cancel" | "pause" | "resume";
@@ -991,6 +1017,25 @@ export interface LoginResponse {
   csrf_token: string | null;
   access_token: string | null;
   refresh_token: string | null;
+}
+
+export interface MapAlignment {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
+  alignment_id: string;
+  set_by: string;
+  set_at: string;
+}
+
+export interface MapAlignmentSet {
+  floor_id: string;
+  map_version_id: string;
+  x: number;
+  y: number;
+  yaw: number;
 }
 
 export interface MapBuilding {
@@ -3894,6 +3939,8 @@ export interface RealRunAuthorization {
   screen_id: string;
   lease_id: string;
   battery_min_pct: number;
+  max_vx: number;
+  max_wz: number;
 }
 
 export interface RecordMarkRequest {
@@ -5201,7 +5248,7 @@ export type RunReportPermanentCode = "RUN_REPORT_OWNER" | "RUN_REPORT_MAP" | "RU
 export type ScreenMessage = ScreenSub | ScreenLease | ScreenRespond | ScreenCmd | ScreenUnlock | ScreenPing | ScreenPosture | ScreenAction | ScreenGait | ScreenRunStart | ScreenRunControl;
 export type AgentMessage = AgentHello | AgentState | AgentPing | AgentEvent | AgentRunUpdate | AgentCmdAck | AgentMedia | AgentPhoneRevokeAck | AgentMappingUpdate | AgentVoiceReply;
 export type PhoneMessage = PhoneHello | PhoneLease | PhoneStop | PhoneRespond | PhoneCommand | PhoneUnlock | PhonePing | PhoneRunStart | PhoneRunStartV2 | PhoneRunControl | PhoneRunConfirm;
-export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting;
+export type ServerAgentMessage = AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment;
 export type VoiceCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "stop" | "resume" | "return" | "sit" | "stand" | "lie_down" | "status" | "pair_qr";
 export type VoiceErrorCode = "VOICE_AUDIO_INVALID" | "VOICE_UNAVAILABLE" | "VOICE_BUSY";
 export type VoiceBodyCommand = "forward" | "back" | "left" | "right" | "turn_left" | "turn_right" | "turn_around" | "resume" | "return" | "sit" | "stand" | "lie_down";

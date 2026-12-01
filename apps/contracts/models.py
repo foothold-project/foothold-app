@@ -1367,7 +1367,7 @@ RunControlOp = Literal['pause', 'resume', 'abort', 'return']
 #   COMPLETED 로 끝났음. reply error.detail = status 409 · last_run_id · last_ended_at · allowed_at · retry_after_s ·
 #   dup_inspect_min. 화면이 사람에게 알린 뒤 confirm_duplicate=true 로 다시 보내면 시작한다. run.control · STOP 은 보지 않는다.
 RunRelayRejectCode = Literal['RUN_NOT_ALLOWED', 'RUN_MOVING', 'RUN_ASSIGNMENT_INVALID', 'RUN_STOPPED', 'RUN_UNSUPPORTED',
-                             'RUN_DUPLICATE_INSPECTION', 'RUN_PRECHECK_FAILED']
+                             'RUN_DUPLICATE_INSPECTION', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY']
 
 
 class ScreenRunStart(ScreenRobot):
@@ -2414,10 +2414,68 @@ class ScreenVoiceReply(Contract):
     cue: VoiceReplyCue
 
 
+class MapAlignmentSet(Contract):
+    """지도 위치 맞추기 (재위치 추정 1 단계, 11/30). 운영자가 로봇이 지금 서 있는 자리와 방향을 승인 지도 판 위에 찍는다.
+    좌표는 map_version_id 의 틀 (m · rad, ChargePose 와 같음). 그 층의 지금 승인 판만 받는다. 실기 로봇만."""
+    floor_id: UUID
+    map_version_id: UUID
+    x: float = Field(strict=True, allow_inf_nan=False, ge=-10000, le=10000)
+    y: float = Field(strict=True, allow_inf_nan=False, ge=-10000, le=10000)
+    yaw: float = Field(strict=True, allow_inf_nan=False, ge=-math.pi, le=math.pi)
+
+
+class MapAlignment(MapAlignmentSet):
+    """저장된 지도 위치 맞추기. 새로 찍을 때마다 alignment_id 가 바뀐다. 에이전트가 실제로 맞췄는지는
+    로봇 location 의 floor_id · map_version_id 가 이 값과 같아지는지로 본다 (에이전트가 맞추지 못하면 null 로 남는다)."""
+    alignment_id: UUID
+    set_by: UUID
+    set_at: UTCDateTime
+
+
+class AgentMapRaster(Contract):
+    """재위치 추정 2 단계: 그 지도 판 격자의 정체 (MapVersion 의 image_sha256 · resolution · origin · 크기).
+    에이전트는 GET /api/v1/agent/map-alignment/image?map_version_id= 로 받아 sha256 을 맞춰 본 뒤 점군과 대 본다."""
+    image_sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
+    resolution: float = Field(gt=0, le=10)
+    origin_x: float
+    origin_y: float
+    origin_yaw: float
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
+class AgentMapAlignmentPose(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('raster'))
+    # null 이거나 없으면 손으로 찍은 변환 그대로 (점군 다듬기 없음, confidence null).
+    raster: AgentMapRaster | None = None
+    alignment_id: UUID
+    floor_id: UUID
+    map_version_id: UUID
+    x: float = Field(allow_inf_nan=False, ge=-10000, le=10000)
+    y: float = Field(allow_inf_nan=False, ge=-10000, le=10000)
+    yaw: float = Field(allow_inf_nan=False, ge=-math.pi, le=math.pi)
+
+
+class AgentMapAlignment(Contract):
+    """서버 → 실기 에이전트 지도 위치 맞추기. anchor=true: 운영자가 방금 찍었다 (로봇이 지금 그 자리), 에이전트는 받는 순간의
+    Point-LIO odom 과 짝지어 odom → 지도 변환을 만든다. anchor=false: 다시 붙을 때 다시 보냄, 에이전트가 같은 alignment_id 를
+    이미 쥐고 있을 때만 그대로 두고 아니면 지운다 (로봇이 그 사이 움직였을 수 있어 새로 짝짓지 않는다). alignment=null: 지움.
+    에이전트는 odom 끊김 · 튐 · 관측 멈춤 때 스스로 지운다. 옛 에이전트는 모르는 t 를 버린다."""
+    t: Literal['map.align'] = 'map.align'
+    anchor: StrictBool
+    alignment: AgentMapAlignmentPose | None
+
+    @model_validator(mode='after')
+    def anchor_needs_alignment(self):
+        if self.anchor and self.alignment is None:
+            raise ValueError('anchor requires alignment')
+        return self
+
+
 ServerAgentMessage = Annotated[
     AgentLease | AgentCommand | AgentStop | AgentUnlock | AgentServerPing | AgentStreams
     | AgentPhoneRevoke | RunRecorded | RunReportRejected | AgentFieldApproval | AgentMappingCommand | AgentPosture | AgentAction | AgentGait
-    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting, Field(discriminator='t')]
+    | AgentRunStart | AgentRunControl | AgentLimits | AgentSimCharge | AgentVoiceRouting | AgentMapAlignment, Field(discriminator='t')]
 
 
 class ScreenServerPing(Contract):
@@ -3371,6 +3429,8 @@ class RealRunAuthorization(Contract):
     lease_id: UUID
     battery_min_pct: int = Field(ge=10, le=90, strict=True)
 
+    max_vx: float = Field(gt=0, le=1.5, strict=True)
+    max_wz: float = Field(ge=0, le=.5, strict=True)
 
 class ExecutableAgentScenario(ProvenAgentScenario):
     """Explicit scenario/2 response; scenario/1 remains DISPLAY_ONLY."""
@@ -5002,5 +5062,5 @@ REQUEST_MODELS.update({MappingStart, MappingAction, AgentMappingUpdate, AgentMap
 TOP.update(ClipStatus=ClipStatus, RecordsNotBuiltCode=RecordsNotBuiltCode)
 REQUEST_MODELS.add(RecordMarkRequest)
 
-REQUEST_MODELS.add(RunPrecheckRequest)
+REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
 TOP.update(RunPrecheckKey=RunPrecheckKey)

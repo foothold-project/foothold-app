@@ -20,6 +20,18 @@
       "title": "Lease Id",
       "type": "string"
     },
+    "max_vx": {
+      "exclusiveMinimum": 0,
+      "maximum": 1.5,
+      "title": "Max Vx",
+      "type": "number"
+    },
+    "max_wz": {
+      "maximum": 0.5,
+      "minimum": 0,
+      "title": "Max Wz",
+      "type": "number"
+    },
     "run_id": {
       "format": "uuid",
       "title": "Run Id",
@@ -42,7 +54,9 @@
     "user_id",
     "screen_id",
     "lease_id",
-    "battery_min_pct"
+    "battery_min_pct",
+    "max_vx",
+    "max_wz"
   ],
   "title": "RealRunAuthorization",
   "type": "object"
