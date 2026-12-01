@@ -3,7 +3,7 @@
 // 색 = 바닥부터 높이(3D 와 같은 색표 — lidar3d.tsx, 같은 자리에 겹치면 높은 점이 위 — 벽이 바닥에 묻히지 않게), 로봇 화살표. 바뀐 때만 0.5초에 한 번 다시 그림(끌기·확대는 화면 한 장에 한 번). 그림만 — 명령 0.
 // 11-20 RB-UNITREE-LOOK-WEB: 3D 는 높은 점도 그리고, 이 그림만 로봇보다 CEIL_M 넘게 높은 점(천장)을 숨긴다 — 천장이 바닥 그림을 덮지 않게.
 import { useEffect, useRef, useState } from 'react';
-import { CEIL_M, CELL_M, feedTip, feedTone, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
+import { CEIL_M, CELL_M, feedTip, feedTone, hasPicture, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { N, levelOf } from './heightcolor';
 import { FLOOR_DZ, HeightLegend, Lidar3D, rgbOf, ringOf, type Look } from './lidar3d';
 import { inBase } from './lidarmount';
@@ -37,12 +37,13 @@ export function LidarMap({ feed, empty, small = false, start = '3d', tag = true,
 
 /** 영상 보기 단추 옆 작은 점(팀장 11/30 13:02): 초록 받는 중 · 노랑 늦음 · 회색 끊김, 단추에 마우스를 올리면 아래 작은 말풍선 한 줄(«3초 전 그림» · data-tip · drive.css). 그림 위에는 멈춤 글을 띄우지 않는다(옛 HeldTag).
  *  매초 바뀌므로 읽어 주는 영역(role=status)으로 두지 않는다 */
-/** quiet = 받는 중(초록)이면 말풍선 없음(로봇 탭 보기 단추 · 팀장 11/30 17:24 2-3 · W95 · 점 하나로 충분). 다른 화면은 옛 그대로 */
+/** quiet = 받는 중(초록)이거나 그림이 없으면(W174) 말풍선 없음(로봇 탭 보기 단추 · 팀장 11/30 17:24 2-3 · W95 · 점 하나로 충분). 다른 화면은 옛 그대로 */
 export function FeedDot({ f, ch, quiet = false }: { f: DriveFeed; ch: DriveCh; quiet?: boolean }) {
   useFeedClock();
   const tip = feedTip(f, ch);
   const tone = feedTone(f);
-  return <i className="fd-dot" data-feed-dot={tone} data-tip={quiet && tone === 'live' ? undefined : tip} aria-label={tip} />;
+  // quiet 은 그림이 없을 때도 말풍선 없음(W174 · R-17 빈 상태 글 금지: 「… 신호 없음」 · 깊이 까닭이 마우스 올림 글로 남던 것) · 읽기 도구 aria-label 만
+  return <i className="fd-dot" data-feed-dot={tone} data-tip={quiet && (tone === 'live' || !hasPicture(f)) ? undefined : tip} aria-label={tip} />;
 }
 
 /** 현장 판 위에 겹칠 라이다(폰 작은 지도 · 시안 u1_2 .mm · W31): 점을 로봇 기준(몸 좌표)으로 옮긴 뒤 판 그림 방향으로 rot 만큼 돌림(rot = 판 위 로봇 방향 - 판 원점 회전).

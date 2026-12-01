@@ -398,3 +398,9 @@
 .fh-head[data-u1] .u1-top .fh-more summary{min-width:28px;width:28px;padding:0}
 /* W88 오른쪽 줄 92 px: 모드 설명 글이 길면(영어) 한 줄 줄임표 · 칸을 넘지 않음 */
 .u1d .u1-col .u1-mode [data-control]{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* W174(GATE 38df2ff0 · 위 W88 .u1-topban 기본 값 뒤에 둬야 이김 · 844×390 조종 위 스캔): 화면 가운데 띠가 칩 오른끝(실측 255.7)을 덮던 것 → 위 띠 줄(끊김 띠 data-u1-down 등)과
+   복귀 뒤 정지 접수 확인 못 함 띠를 정지 카드(W66)와 같은 칸(칩 오른끝 ~272 + 8 · 종 왼끝 오른 162 - 6) 가운데에. 844 칸 폭 396 · 932 는 484 */
+@media (orientation:landscape){
+.u1d .u1-topban{left:280px;right:168px}
+.fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-stop-group="unsure"]){left:280px;right:168px;margin-inline:auto;transform:none;box-sizing:border-box;width:max-content;max-width:calc(100% - 448px);min-width:0}
+}
