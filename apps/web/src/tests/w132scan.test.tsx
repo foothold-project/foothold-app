@@ -468,3 +468,40 @@ describe('W145 · 저장 결과 까닭 = 사람 말(GATE 34194de4 · C2)', () =>
     for (const r of ['GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다.', '지도 서비스 정지를 확인하지 못했습니다. GLIM 최종 저장은 미확인으로 두고 받은 범위만 저장합니다.', 'GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 (services_not_owned, 0 bytes)']) expect(plainReason(r)).toBe('지도 일부만 저장됨 · 현장에서 로봇 지도 기능 확인');
   });
 });
+
+describe('W158 지도 탭 목록 오른쪽 칸 · 스캔 중인 층 = 층 화면과 같은 글 · 같은 단추', () => {
+  const noMap = (slam: () => MappingProgress | null) => serve(slam, {
+    'GET /sites': () => ({ status: 200, body: tree(null as unknown as string) }), 'GET /floors/f1/map-versions': { status: 200, body: { items: [], next_cursor: null } } });
+  async function openList() {
+    window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia;
+    location.hash = '#/map';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Root />); });
+    await flush();
+    const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]'); if (b) { act(() => b.click()); await flush(); }
+    await flush(); await flush();
+    return $('[data-flow-pane]')!;
+  }
+  it('스캔 중(RUNNING): 「지도 없음 · 지도 스캔」 대신 「이 층을 스캔하는 중」 · 걸은 시간 · 점 + 「스캔 화면 열기」 = 스캔 화면', async () => {
+    noMap(() => prog('RUNNING', { elapsed_s: 65, point_count: 1200 }));
+    const pane = await openList();
+    expect(pane).toBeTruthy();
+    expect(pane.textContent).toContain('이 층을 스캔하는 중');
+    expect(pane.textContent).not.toContain('지도 없음');
+    expect(btn('지도 스캔', pane)).toBeUndefined();
+    expect($('[data-flow-scan-why]')!.textContent).toMatch(/점$/);
+    const o = btn('스캔 화면 열기', pane);
+    expect(o).toBeTruthy();
+    expect(calls.filter((c) => c.path === '/robots/r-a/slam').length).toBeGreaterThan(0);   // 층 화면과 같은 읽기(GET /robots/{id}/slam)
+    await click(o);
+    expect(dlg()).toBeTruthy();
+  });
+  it('스캔 아님(세션 없음): 오른쪽 칸 그대로 「지도 없음」 + 「지도 스캔」', async () => {
+    noMap(() => null);
+    const pane = await openList();
+    expect(pane.textContent).toContain('지도 없음');
+    expect(pane.textContent).not.toContain('이 층을 스캔하는 중');
+    expect(btn('지도 스캔', pane)?.textContent).toBe('지도 스캔');
+    expect(btn('스캔 화면 열기', pane)).toBeUndefined();
+  });
+});

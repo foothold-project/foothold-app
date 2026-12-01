@@ -353,11 +353,14 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
 export type FloorScanKind = 'live' | 'processing' | 'failed' | 'notstarted' | 'done' | 'none';
 const POST_STAGES = ['GLIM', 'TOPVIEW', 'POINTS', 'SPLAT'] as const;
 const STAGE_NAME: Record<string, string> = { GLIM: '지도 다듬기', TOPVIEW: '2D 지도', POINTS: '3D 점 지도', SPLAT: '실사 표면' };
-export function FloorScan({ floor, user, robots, demo = false, scan, upload, open }: { floor: string; user: User; robots: Robot[]; demo?: boolean;
-  scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
+type FloorScanGot = { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined;
+/** 그 층 스캔 세션 읽기(층 화면 FloorScan · 지도 탭 목록 오른쪽 칸 FloorFlow 가 같이 씀 · W158). off = 읽지 않음(지도 있는 층).
+ *  undefined = 읽는 중 · null = 없음. 살아 있거나 처리 중이면 2 초마다 다시 읽음 */
+export function useFloorScan(floor: string, user: User, robots: Robot[], demo = false, off = false): FloorScanGot {
   const [got, setGot] = useState<{ rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null | undefined>();
   const ids = useMemo(() => makers(user, robots, demo).map((r) => r.id).join(','), [user, robots, demo]);
   useEffect(() => {
+    if (off) { setGot(undefined); return; }
     const ac = new AbortController(); let t: ReturnType<typeof setTimeout> | undefined;
     const go = async () => {
       let hit: { rid: string; p: MappingProgress; j: MappingPostJob | null | undefined } | null = null;
@@ -379,7 +382,16 @@ export function FloorScan({ floor, user, robots, demo = false, scan, upload, ope
     };
     go();
     return () => { ac.abort(); clearTimeout(t); };
-  }, [floor, ids, demo]);
+  }, [floor, ids, demo, off]);
+  return got;
+}
+/** 지금 스캔 중인 세션의 덧줄(걸은 시간 · 점 수) · 없으면 undefined */
+export const liveLine = (p: MappingProgress) => [fin(p.elapsed_s) && clock(p.elapsed_s), fin(p.point_count) && `${points(p.point_count)} 점`].filter(Boolean).join(' · ') || undefined;
+export const floorScanKind = (got: FloorScanGot): FloorScanKind => (got ? kindOf(got.p, got.j) : 'none');
+export const SCAN_LIVE = '이 층을 스캔하는 중', SCAN_OPEN = '스캔 화면 열기';
+export function FloorScan({ floor, user, robots, demo = false, scan, upload, open }: { floor: string; user: User; robots: Robot[]; demo?: boolean;
+  scan: (() => void) | null; upload: (() => void) | null; open: (version: string) => void }) {
+  const got = useFloorScan(floor, user, robots, demo);
   if (got === undefined) return <p className="lv-note" role="status" data-floor-scan="checking">스캔 기록을 확인하는 중</p>;
   const k: FloorScanKind = got ? kindOf(got.p, got.j) : 'none', p = got?.p, j = got?.j;
   const ttl = (t: string, sub?: string) => <><b style={{ fontSize: '18px' }}>{t}</b>{sub && <span className="mu2" style={{ fontSize: '13.5px', fontWeight: 600 }} data-floor-scan-why>{sub}</span>}</>;
@@ -387,7 +399,7 @@ export function FloorScan({ floor, user, robots, demo = false, scan, upload, ope
   const pri = (t: string, on: () => void, key: string) => <div className="btnp" role="button" tabIndex={0} style={{ height: '46px', padding: '0 20px', fontSize: '14px', alignSelf: k === 'none' ? 'center' : 'flex-start' }} data-floor-scan-act={key} onClick={on} onKeyDown={(e) => { if (e.key === 'Enter') on(); }}>{t}</div>;
   if (k === 'none') return box(<>{scan ? pri('스캔 시작', scan, 'scan') : null}
     {upload && <span role="button" tabIndex={0} className="u7-link" style={{ fontSize: '13px' }} data-floor-scan-act="upload" onClick={upload}>지도 파일 올리기</span>}</>);
-  if (k === 'live') return box(<>{ttl('이 층을 스캔하는 중', [fin(p!.elapsed_s) && clock(p!.elapsed_s), fin(p!.point_count) && `${points(p!.point_count)} 점`].filter(Boolean).join(' · ') || undefined)}{scan && pri('스캔 화면 열기', scan, 'open')}</>);
+  if (k === 'live') return box(<>{ttl(SCAN_LIVE, liveLine(p!))}{scan && pri(SCAN_OPEN, scan, 'open')}</>);
   if (k === 'done') { const id = j?.map_version_id ?? p!.map_version_id!; return box(<>{ttl('스캔한 지도가 완성되었습니다', POST_DONE)}{pri('지도 보기', () => open(id), 'view')}</>); }
   if (k === 'notstarted') return box(<>{ttl(NOT_STARTED, notStartedLine(p!).slice(NOT_STARTED.length + 3) || undefined)}{scan && pri('다시 스캔', scan, 'rescan')}</>);
   const why = k === 'failed' ? (j?.state === 'FAILED' ? postFail(j) : failText(p!)) : '';

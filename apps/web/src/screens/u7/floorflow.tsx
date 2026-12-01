@@ -9,11 +9,12 @@ import { ApiFail, api } from '../../api';
 import type { Robot, User } from '../../fake';
 import { useLang } from '../../lang';
 import { IMAGE_MAX, TOO_BIG, YAML_MAX, imageType, upFail } from '../maps';
-import { isUpload, isVersion, reasonBad, shape, type Place } from '../mapbase';
+import { demoOf, isUpload, isVersion, reasonBad, shape, type Place } from '../mapbase';
 import { Thumb } from '../mapthumb';
 import { LIO_RESTART, MapBox, failText, makers, useLioRestart, useMakeMap } from '../mapmake';
 import { CloudPreview, type CloudFile } from './cloud-preview';
 import { EmptyArt, ic } from './pick';
+import { SCAN_LIVE, SCAN_OPEN, floorScanKind, liveLine, useFloorScan } from './scan';
 import { mapName } from './map-names';
 
 const UP = <><path d="M12 13v8" /><path d="M4 14.899A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 2.5 8.242" /><path d="m8 17 4-4 4 4" /></>;
@@ -57,6 +58,9 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
   useEffect(() => () => worker.current?.terminate(), []);
   const title = `${mapName(p.building.name, lang)} · ${mapName(p.floor.name, lang)}`;
   const real = (p.site as { purpose?: string }).purpose === 'REAL';
+  // W158: 지도 없는 층이 스캔 중이면 「지도 없음 · 지도 스캔」 대신 층 화면(FloorScan)과 같은 글 · 같은 단추. 같은 읽기(useFloorScan) · 지도 있는 층 · 흐름 안(스캔 · 올린 뒤)에서는 읽지 않음
+  const fs = useFloorScan(p.floor.id, user, robots, demoOf(p.site), !!now || step !== 'home' || !!made);
+  const scanning = !now && floorScanKind(fs) === 'live';
   /** 끌어 놓은 · 고른 파일들을 스스로 가르고(팀장 13:04: 형식 고르는 단계 없음) 다 모이면 바로 올린다. 그림 + 설정 중 하나만 오면 모자란 것을 한 줄로 */
   const take = async (files: File[]) => {
     if (busy) return;
@@ -148,7 +152,15 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
   // 팀장 13:15: 「지도 스캔」 = 바로 스캔 화면(로봇 고르기 · 조종권 · 넘겨받기는 그 화면 안 · W70). 칸 안 고르기(ScanPick)는 남겨 두되 이 단추 흐름에서 뺌
   const scan = () => { if (live) live(); else setStep('scan'); };
   return <div className="u7-flow" data-flow="home">{head}
-    <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+    {scanning ? <div className="u7-drop" data-flow-drop data-empty="scanning" data-flow-scan="live" aria-label={SCAN_LIVE}>
+      <EmptyArt className="art" />
+      <h2>{SCAN_LIVE}</h2>
+      {liveLine(fs!.p) && <p className="mu2" data-flow-scan-why>{liveLine(fs!.p)}</p>}
+      <div className="row u7-drop-acts">
+        <button type="button" className="btnp" data-flow-scan-act="open" onClick={scan}>{ic(18, SCAN)}{SCAN_OPEN}</button>
+      </div>
+    </div>
+    : <div className={`u7-drop${over ? ' on' : ''}`} data-flow-drop data-empty={now ? 'drop' : 'pick-floor'} aria-label={now ? '새 지도 올리기' : '지도 없음'} aria-busy={!!busy || undefined} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <EmptyArt className="art" />
       <h2>{now ? '새 지도 파일을 여기에 놓으세요' : '지도 없음'}</h2>
       <p className="mu2">{admin ? '3D 지도(.pcd .ply)나 그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.' : '그림과 설정(.png .pgm 과 .yaml)을 놓으면 바로 올라갑니다.'}</p>
@@ -157,7 +169,7 @@ export function FloorFlow({ p, now, user, robots, admin, cancel, start, done, cl
         <button type="button" className={now ? 'btnp' : 'btns'} disabled={!!busy} data-flow-pick onClick={() => fileIn.current?.click()}>{ic(16, UP)}지도 올리기</button>
       </div>
       {busy && <p className="mu2" role="status" data-flow-busy>{busy}</p>}
-    </div>
+    </div>}
     {err && <p role="alert" className="u7-register-error" data-flow-err>{err}</p>}
     {input}</div>;
 }
