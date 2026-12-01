@@ -13,7 +13,7 @@ import { NotificationPreferences } from '../screens/notification-preferences';
 import { TOAST_LEAVE_MS, TOAST_MS, Toasts } from '../proto/toasts';
 import { enMessage } from '../evmsg';
 import { setLang } from '../lang';
-import { LATCH_LINE } from '../stopcopy';
+import { LATCH_HEAD, LATCH_LINE } from '../stopcopy';
 import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 
@@ -132,12 +132,12 @@ describe('W184 1 · 2 · 로봇 탭 섬', () => {
     act(() => { w.recv({ ...lease('r7', { id: 'u-park', name: '박OO' }, 'LP'), lease_actions: 'none' }); push({ latched: false }); });
     act(() => { push({ status: 'STOP_LATCHED', latched: true, stop_gen: 2, stop_applied: true, applied: [0, 0, 0], speed: 0, latch_reason: 'USER_STOP' } as never); });
     const rows = () => [...($('[data-u4-alert]')?.querySelectorAll('.irow') ?? [])].map((x) => flat(x.textContent));
-    expect(rows()).toEqual([LATCH_LINE]);
+    expect(rows()).toEqual([LATCH_HEAD]);   // W181: 「조종 시작」 단추가 옆에 있으면 머리말만
     await wait(BELL_MS);
     expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO 정지 · 조종 시작으로 풀기']);
     expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작으로 풀기')).toBe(1);
     expect($('.fh-band.u4 .isle')).toBeNull();   // 머리줄 작은 섬에 따로 뜨지 않음(섬 한 자리)
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
-    expect(rows()).toEqual([LATCH_LINE]);
+    expect(rows()).toEqual([LATCH_HEAD]);
   });
 });
