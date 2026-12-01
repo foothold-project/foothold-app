@@ -13,23 +13,25 @@
 <meta name="apple-mobile-web-app-title" content="FOOTHOLD">
 <link rel="stylesheet" href="./brand/tokens/foothold.tokens.css">
 <link rel="icon" type="image/svg+xml" href="./brand/assets/logo/v1/foothold-favicon.svg">
-<!-- W31 · 첫 화면 준비까지 중앙 로고와 진행 줄 한 곳을 유지한다. -->
+<!-- W31d · 첫 화면 준비까지 같은 중앙 로고 안에서만 로딩을 표시한다. -->
 <style>
 #fh-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0b0e11;pointer-events:none}
 #fh-splash[data-t="light"]{background:#edefea}
 #fh-splash[data-exit]{animation:fh-splash-out .24s ease-out forwards}
-.boot-lockup{position:relative;width:min(260px,60vw)}
-.boot-logo{display:block;width:100%;height:auto;aspect-ratio:868.345/180;filter:url(#fh-lit-d)}
-#fh-splash[data-t="light"] .boot-logo{filter:url(#fh-lit-l)}
-.boot-progress{position:absolute;top:calc(100% + 24px);left:50%;width:58%;height:3px;border-radius:100px;transform:translateX(-50%);overflow:hidden;background:#394940}
-.boot-progress:not([hidden]){animation:fh-progress-in .12s linear}
-.boot-progress i{display:block;height:100%;width:40%;border-radius:inherit;background:#67d6af;animation:fh-progress-sweep .6s ease-in-out infinite alternate}
-#fh-splash[data-t="light"] .boot-progress{background:#aabfb4}
-#fh-splash[data-t="light"] .boot-progress i{background:#0f6c51}
+.boot-lockup{position:relative;width:min(260px,60vw);filter:url(#fh-lit-d)}
+.boot-logo{display:block;width:100%;height:auto;aspect-ratio:868.345/180}
+#fh-splash[data-t="light"] .boot-lockup{filter:url(#fh-lit-l)}
+.boot-fill{position:absolute;inset:0;-webkit-mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat;mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat}
+/* 160°의 색 변화 방향과 직각인 경계는 수평에서 20° 기울어진다. */
+.boot-fill::before{content:"";position:absolute;inset:-100%;background:linear-gradient(160deg,var(--brand) 49%,transparent 51%);animation:fh-boot-fill 1.4s cubic-bezier(.24,.58,.42,1) infinite}
 @keyframes fh-splash-out{to{opacity:0}}
-@keyframes fh-progress-in{from{opacity:0}}
-@keyframes fh-progress-sweep{to{transform:translateX(150%)}}
-@media (prefers-reduced-motion:reduce){#fh-splash[data-exit],.boot-progress:not([hidden]){animation:none}.boot-progress i{animation:none;transform:translateX(75%)}}
+@keyframes fh-boot-fill{
+  0%{transform:translate(-10%,-24%)}
+  76%,100%{transform:translate(12%,32%)}
+  0%,76%{opacity:1}
+  100%{opacity:0}
+}
+@media (prefers-reduced-motion:reduce){#fh-splash[data-exit]{animation:none}.boot-fill::before{animation:none}}
 </style>
 </head>
 <body>
@@ -55,7 +57,7 @@
 <div id="fh-splash" aria-hidden="true">
   <div class="boot-lockup">
     <img class="boot-logo" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" data-light="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" alt="">
-    <div class="boot-progress" hidden><i></i></div>
+    <div class="boot-fill" hidden></div>
   </div>
 </div>
 <script>

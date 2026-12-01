@@ -29,7 +29,7 @@ afterEach(async () => {
 });
 
 const splash = () => document.querySelector<HTMLElement>('#fh-splash')!;
-const lines = () => document.querySelectorAll('#fh-splash .boot-progress:not([hidden])');
+const fills = () => splash().querySelectorAll('.boot-fill:not([hidden])');
 const screen = () => document.querySelector('#root main');
 const noWaitCard = () => expect(document.querySelector('#root [data-wait]')).toBeNull();
 const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms).then(() => {}));
@@ -82,7 +82,7 @@ it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 
   expect(decode).toHaveBeenCalledTimes(1);
   await tick(400);
   booting();
-  expect(lines()).toHaveLength(0);
+  expect(fills()).toHaveLength(0);
   await act(async () => art.resolve());
   await tick(40);
   expect(splash().hasAttribute('data-exit')).toBe(true);
@@ -90,21 +90,24 @@ it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 
   expect(splash()).toBeNull();
 });
 
-it('지연 401 · 180 ms부터 진행 줄 하나, 시안의 150 ms 표시 후 첫 화면으로 전환', async () => {
+it('지연 401 · 180 ms부터 사선 로고 채움 하나 · 진행 줄 없음', async () => {
   const { request, chunk, art } = await open({ theme: 'light' });
   expect(splash().querySelector('img')?.getAttribute('src')).toBe('./brand/assets/logo/v1/foothold-lockup-primary-light.svg');
   await tick(179);
   noWaitCard();
-  expect(lines()).toHaveLength(0);
+  expect(fills()).toHaveLength(0);
   await tick(1);
-  expect(lines()).toHaveLength(1);
+  expect(fills()).toHaveLength(1);
+  expect(splash().querySelector('.boot-progress')).toBeNull();
+  expect(html).toMatch(/\.boot-fill\{[^}]*mask:[^}]*foothold-lockup-primary-dark\.svg/);
+  expect(html).toContain('linear-gradient(160deg');
   await act(async () => { request.reject(denied); chunk.resolve(); art.resolve(); });
   await tick(149);
   booting();
   noWaitCard();
   await tick(40);
   expect(splash().hasAttribute('data-exit')).toBe(true);
-  expect(lines()).toHaveLength(1);
+  expect(fills()).toHaveLength(1);
 });
 
 it('즉시 401 뒤 늦은 폰 조각 · 실제 폰 로그인 커밋까지 같은 로고', async () => {
@@ -115,7 +118,7 @@ it('즉시 401 뒤 늦은 폰 조각 · 실제 폰 로그인 커밋까지 같은
   booting();
   noWaitCard();
   expect(screen()).toBeNull();
-  expect(lines()).toHaveLength(0);
+  expect(fills()).toHaveLength(0);
   await act(completeChunk);
   await tick(40);
   expect(screen()?.getAttribute('data-u13')).toBe('login');
@@ -149,12 +152,12 @@ it('앱 오류 화면 · 바탕 파일 실패에도 오류 화면으로 전환',
   expect(splash().hasAttribute('data-exit')).toBe(true);
 });
 
-it('움직임 줄이기 · 지연 중 정지 줄 하나, 준비 시 즉시 전환', async () => {
+it('움직임 줄이기 · 지연 중 정지한 사선 채움, 준비 시 즉시 전환', async () => {
   const { request, chunk, art } = await open({ reduce: true, theme: 'system', systemLight: true });
   expect(splash().dataset.t).toBe('light');
   await tick(181);
-  expect(lines()).toHaveLength(1);
-  expect(html).toMatch(/prefers-reduced-motion:reduce[^}]*\}[^}]*\.boot-progress i[^}]*animation:none/);
+  expect(fills()).toHaveLength(1);
+  expect(html).toMatch(/prefers-reduced-motion:reduce[^}]*\}[^}]*\.boot-fill::before[^}]*animation:none/);
   noWaitCard();
   await act(async () => { request.reject(denied); chunk.resolve(); art.resolve(); });
   expect(screen()?.getAttribute('aria-label')).toBe('로그인');
