@@ -11,6 +11,7 @@ import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
 import u1AppCss from '../screens/u1.app.css?raw';
 import { MAP_NONE } from '../drive';
+import { NO_SIGNAL } from '../drivemedia';
 import driveSrc from '../drive.tsx?raw';
 import { emptyArtSrc } from '../emptyart';
 import pickSrc from '../screens/u7/pick.tsx?raw';
@@ -47,14 +48,14 @@ const SC = { id: 'sc-a', name: '공정 순찰 A', version: 3, map_version_ids: [
 const NEXT = { id: 's9', robot_id: 'r7', scenario_id: 'sc-a', scenario_version: 3, gait: null, start: at(30), end: at(60), kind: 'CONFIRMED', assignment_id: null, memo: '', created_by: 'u', created_at: at(-60), run_state: null, run_id: null };
 const LOC = (x: number, y: number) => ({ location: { floor_id: 'f1', map_version_id: 'mv-x', x, y, yaw: 0, confidence: 1, updated_at: new Date().toISOString() } });
 
-async function open(o: { slots?: object[] } = {}) {
+async function open(o: { slots?: object[]; robots?: typeof ROBOTS } = {}) {
   vi.spyOn(api, 'schedule').mockImplementation(() => Promise.resolve({ slots: o.slots ?? [] }) as never);
   vi.spyOn(api, 'plan').mockImplementation(() => Promise.resolve(SC) as never);
   vi.spyOn(api, 'version').mockImplementation(() => Promise.resolve(MV) as never);
   window.matchMedia = ((q: string) => ({ matches: true, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
   location.hash = '#/drive/r7';
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')!} robots={ROBOTS_SD} />); });
+  act(() => { root = createRoot(box); root.render(<App user={USERS.find((u) => u.id === 'u-park')!} robots={o.robots ?? ROBOTS_SD} />); });
   w = FakeWS.last; st = {};
   w.auto = (m) => {
     w.recv({ t: 'reply', id: m.id, ok: true });
@@ -104,5 +105,22 @@ describe('W165 이어서: 폰 작은 지도 칸(MapView) 빈 상태 = 그림만 
   it('자료 없는 작은 칸 = 큰 칸 빈 상태와 같은 map 그림 · 글 없음(같은 말 두 번 없음) · 읽기 도구에는 「지도 없음」', () => {
     expect(body).toMatch(/aria-label="지도 없음" data-map-none><EmptyArt kind="map"[^>]*\/><\/div>/);
     expect(body).not.toMatch(/<span>지도 없음<\/span>/);
+  });
+});
+
+describe('W165 이어서: 서버 경유가 아닌 실기 = 영상 칸에 개발자 말 없음', () => {
+  it('fs 없음(serverDrive 아닌 실기 · 옛 흐름 카메라 큰 칸) = 같은 칸 다른 빈 상태와 같은 「카메라 신호 없음」', async () => {
+    PHONE_HOME.on = false;
+    await open({ robots: ROBOTS });
+    const v = $('.dv-video[aria-label="카메라 영상"]');
+    expect(v).not.toBeNull();
+    expect(v!.textContent).toBe(NO_SIGNAL.rgb);
+    expect(box.textContent).not.toContain('실기 영상 준비 중');
+    expect(box.textContent).not.toContain('미연결');
+  });
+  it('깊이 칸도 같은 결(「깊이 카메라 신호 없음」) · 옛 글 상수 없음', () => {
+    expect(driveSrc).not.toContain('실기 영상 준비 중');
+    expect(driveSrc).not.toContain('깊이 영상 없음 · 기능 준비 중');
+    expect(driveSrc).toMatch(/NO_SIGNAL\[depth \? 'depth' : 'rgb'\]/);
   });
 });

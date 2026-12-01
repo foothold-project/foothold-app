@@ -786,13 +786,11 @@ const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg classNa
 
 /** RGB·뎁스·지도 칸. fs = 서버 drive-media 로 받은 자료(PC serverdrive DriveView · LidarMap 그대로). 받은 값이 없으면 «… 신호 없음 · 까닭» 만(가짜 그림 0 · critique 11-10).
  *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 이유만. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
-export const REAL_RGB = '실기 영상 준비 중(미연결)';
-export const REAL_DEPTH = '깊이 영상 없음 · 기능 준비 중';
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
   if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} />;
   return <div className="dv-video" role="img" aria-label={depth ? '깊이 영상' : '카메라 영상'}>
-    {!small && <span>{depth ? REAL_DEPTH : REAL_RGB}</span>}</div>;
+    {!small && <span>{NO_SIGNAL[depth ? 'depth' : 'rgb']}</span>}</div>;   {/* 서버 경유가 아닌 로봇: 같은 칸 받는 중 빈 상태와 같은 「… 신호 없음」(W165 · 개발자 말 없음) */}
 }
 /** site = 폰 작은 지도(시안 u1_2 .mm · W31): 로봇 위치에 현장 판이 있으면 PC 로봇 탭 지도 칸(robotu4 SiteMini · 받는 대로)을 깔고 그 위에 같은 축척 · 로봇 가운데로 라이다.
  *  판이 없거나 · 아직 못 받았거나 · 라이다가 지도 기준(frame map · 판과 맞춤 모름)이면 오늘처럼 라이다만 */
