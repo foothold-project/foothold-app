@@ -263,7 +263,7 @@ export const BELL_MS = 15_000;
 const BELL_TOP = 5;
 /** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
 export type BellRoute = (link: string) => { go?: string; why?: string };
-/** down = 서버 끊김 띠가 떠 있음(폰 조종 화면 · W161): 그동안 칸 안 오류 · 빈 · 불러오는 중 글을 쓰지 않고 받아 둔 목록 그대로(띠 한 곳이 안내). 복귀하면 곧바로 다시 받음 · 「모두 읽음」 은 그동안 비활성(회색 · 읽음 POST 0 · W163) */
+/** down = 서버 끊김 띠가 떠 있음(폰 조종 화면 · W161): 그동안 칸 안 오류 · 빈 · 불러오는 중 글을 쓰지 않고 받아 둔 목록 그대로(띠 한 곳이 안내). 복귀하면 곧바로 다시 받음 · 「모두 읽음」 · 낱 알림 줄은 그동안 비활성(회색 · 읽음 POST 0 · W163 · W169). PC 머리 종도 받음(W169) · 빈 목록은 글 없이 그림만(W169) */
 export function Bell({ cancel, face, pop, route, down = false }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute; down?: boolean }) {
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const whyEl = useRef<HTMLParagraphElement>(null), lang = useLang();
@@ -319,9 +319,9 @@ export function Bell({ cancel, face, pop, route, down = false }: { cancel?: Abor
       {err && !down && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => get.current()}>다시 시도</button></div>}
       {!!local.length && <ul className="fh-list" data-bell-local>{local.map((x) => <li key={x.id}><button type="button" data-unread={!x.read || undefined} onClick={readLocalBell}>
         {!x.read && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {x.sub}</span><span className="lbl">{when(new Date(x.at).toISOString())}</span></button></li>)}</ul>}
-      {list && !list.items.length && !local.length && !down && <div data-bell-empty style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 0 10px' }}><EmptyArt kind="alerts" w={168} /><p className="lv-note" style={{ margin: 0 }}>알림이 없습니다.</p></div>}
+      {list && !list.items.length && !local.length && !down && <div data-bell-empty style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4, padding: '6px 0 10px' }}><EmptyArt kind="alerts" w={168} /></div>}
       {!list && !err && !down && <p className="lv-note" role="status">알림을 불러오는 중…</p>}
-      {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" onClick={() => open(x)} data-unread={!x.read_at || undefined}>
+      {!!list?.items.length && <ul className="fh-list">{(face ? list.items.slice(0, BELL_TOP) : list.items).map((x) => <li key={x.id}><button type="button" disabled={down} onClick={() => open(x)} data-unread={!x.read_at || undefined}>
         {!x.read_at && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {noteSaid(x, lang)}</span><span className="lbl">{when(x.created_at)}</span></button>
         {why?.id === x.id && <p className="lv-note" role="status" data-bell-why ref={whyEl}>{why.text}</p>}</li>)}</ul>}
       {face && list && list.items.length > BELL_TOP && <a className="ap-bell-all" href="#/history" onClick={(e) => {   // 낱 알림과 같은 막기(조종 중 이탈 · Codex P2-6): 못 가면 창을 연 채 까닭 한 줄

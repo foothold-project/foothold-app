@@ -3,11 +3,11 @@
  *  칸의 수는 받은 첫 쪽(최대 50건)의 서버 등급 수, 더 있으면 «+». 타일 색은 기록 표의 등급 알약과 같은 기준(sevOf: 정보로 저장된 실패 코드는 주의).
  *  앱 머리줄(내 로봇 · 연결 · 메뉴 · STOP)은 시안에 없어 이 화면에서 숨긴다(u33.app.css · Space 정지는 그대로). ‹ 가 조종 화면으로.
  *  타일: 안 읽은 점 = 알림(/notifications) 중 이 사건의 안 읽은 것, 아이콘 = 사건 코드(넘어짐 · 온도 · 배터리 · 모드) · 없으면 분류, 둘째 줄 = 로봇 · 사람 · 모드(값 있을 때).
- *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류, 클립(records.clips) · 사진, 자리 · 받은 사람(data.recipients) 줄은 값이 없으면 «서버에 값 없음».
+ *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류, 클립(records.clips) · 사진, 자리 · 받은 사람(data.recipients) 줄은 값이 없으면 그 줄을 뺌(W169).
  *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
  *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
  *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글.
- *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로(등급 칸은 받아 둔 전체에서 거름 · W166). 복귀하면 곧바로 한 번 다시 받음 */
+ *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로(등급 칸은 받아 둔 전체에서 거름 · W166). 복귀하면 곧바로 한 번 다시 받음 · 「더 보기」 는 그동안 회색 · 비활성(다음 쪽 GET 0 · W169) */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
@@ -16,7 +16,7 @@ import './u33.css';
 import './u33.app.css';
 import { api, records, type ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { KIND_NAME, NONE, NO_VALUE, isEvent, namesOf, evText, sevOf, shape, stamp, useEvents, why, type Filter, type HistoryCtx } from './history';
+import { KIND_NAME, NONE, isEvent, namesOf, evText, sevOf, shape, stamp, useEvents, why, type Filter, type HistoryCtx } from './history';
 import { CLIP_EXPIRED, clipEvent, fail, mediaExpired, reason } from './records';
 import { RunReport } from './runreport';
 import { JointReplay } from './simhistory';
@@ -123,7 +123,7 @@ export function PhoneHistory(c: HistoryCtx) {
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true" data-empty-icon><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
           <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p>
           <a className="pbtn" href="#/drive">조종 화면으로</a></div>)}
-      {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
+      {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="sbtn u33-more" disabled={down} style={down ? { opacity: .55 } : undefined} onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
     </div>
     {(shown || (focusErr && !down)) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
       {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
@@ -178,8 +178,8 @@ function Picked({ e, who, by, to, cancel, run, map }: { e: Ev; who: string; by: 
       <img src={api.photoUrl(photo, true)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} /><small>찍은 사진</small></div>
       : e.code === 'PHOTO_STORED' && <div className="ln" data-photo="bad">사진을 불러오지 못함</div>}
     {e.code === 'PHOTO_STORE_FAILED' && <div className="ln" data-photo="failed">사진 저장 실패 · 사진 없음</div>}
-    <div className="ln" data-place><Ic s={14}>{PIN}</Ic><b>자리</b>· {placed(e) ? '지도에서 보기로 확인' : NO_VALUE}</div>
-    <div className="ln" data-sent>{to ? <><Ic s={14}>{PEOPLE}</Ic><b>{to}</b>에게도 알림을 보냈습니다</> : <><Ic s={14}>{PEOPLE}</Ic><b>알림 받은 사람</b>· {NO_VALUE}</>}</div>
+    {placed(e) && <div className="ln" data-place><Ic s={14}>{PIN}</Ic><b>자리</b>· 지도에서 보기로 확인</div>}   {/* 값 없는 줄은 뺌 · 빈 상태 글 금지(W169) */}
+    {to && <div className="ln" data-sent><Ic s={14}>{PEOPLE}</Ic><b>{to}</b>에게도 알림을 보냈습니다</div>}
     {e.run_id && <button type="button" className="sbtn u33-run" onClick={(x) => run(e.run_id!, x.currentTarget)}><Ic s={15}>{PATH.RUN}</Ic>실행 기록 보기</button>}
     {e.robot_id && placed(e) ? <button type="button" className="act2" data-map onClick={() => map(e.robot_id!)}><Ic s={15}>{PIN}</Ic>지도에서 보기</button>
       : <button type="button" className="act2" data-map="none" disabled title="이 알림에는 지도 자리 값이 없습니다"><Ic s={15}>{PIN}</Ic>지도에서 보기</button>}
