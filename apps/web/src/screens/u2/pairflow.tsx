@@ -342,10 +342,11 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const robot = state.robot, online = robot.connection === 'ONLINE', again = mine.includes(robot.id);
   const soc = robot.battery?.soc;
   const sensors = (robot.devices ?? []).filter((d) => d.kind === 'CAMERA_RGB' || d.kind === 'CAMERA_DEPTH' || d.kind === 'LIDAR');
+  const down = sensors.filter((d) => d.state !== 'OK');
   const rows: Row[] = [
     { key: 'server', name: '서버 등록', state: 'ok', value: again ? '같은 로봇에 다시 연결' : '됨' },
     { key: 'agent', name: '로봇 프로그램', state: online ? 'ok' : 'wait', value: online ? '연결됨' : '켜지기를 기다리는 중' },
-    ...(sensors.length ? [{ key: 'sensor', name: '카메라 · 라이다', state: sensors.every((d) => d.state === 'OK') ? 'ok' as const : 'bad' as const, value: sensors.every((d) => d.state === 'OK') ? '받는 중' : sensors.filter((d) => d.state !== 'OK').map((d) => d.label).join(' · ') }] : []),
+    { key: 'sensor', name: '카메라 · 라이다', state: !sensors.length ? 'wait' : down.length ? 'bad' : 'ok', value: !sensors.length ? '확인 중' : down.length ? '끊김' : '받는 중' },
     { key: 'battery', name: '배터리', state: soc != null ? 'ok' : 'wait', value: soc != null ? `${batPct(soc)} %` : '확인 안 됨' },
     { key: 'owner', name: '담당자', state: robot.owner ? 'ok' : 'wait', value: robot.owner ? <span translate="no">{robot.owner.display_name}</span> : '확인 안 됨' },
   ];
@@ -360,6 +361,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
     <section className="addf-card">
       <h3>연결 점검</h3>
       <Rows rows={rows} />
+      {down.length > 0 && <p className="addf-msg" role="status" data-u2-sensor-why><span translate="no">{down.map((d) => d.label).join(' · ')}</span> <span>신호를 받지 못했습니다. 케이블과 전원을 확인하세요.</span></p>}
       {big('다음', { type: 'button', disabled: busy, 'data-pair-finish': '', onClick: () => { setMessage(''); setState({ at: 'u2_info', robot }); } })}
     </section>
   </Frame>;

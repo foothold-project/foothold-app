@@ -21,6 +21,8 @@ export const EN: Record<string, string> = {
   '이 로봇': 'This robot',
   '임무 · 지역 · 담당자': 'Mission · area · owner',
   '로봇을 찾았습니다': 'Robot found',
+  '카메라 · 라이다': 'Camera · LiDAR',
+  '신호를 받지 못했습니다. 케이블과 전원을 확인하세요.': 'No signal. Check the cables and power.',
   '몸통 아래 번호와 같은지 보세요.': 'Check it matches the number under the body.',
   '지역': 'Area',
   '첫 지도 위치로 정해짐': 'Set from its first map position',
