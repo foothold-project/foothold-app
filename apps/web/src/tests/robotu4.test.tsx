@@ -115,7 +115,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     const grp = () => $$('.rail .rgrp').map((g) => [g.getAttribute('data-rail-group'), text(g.querySelector('.rhead')), [...g.querySelectorAll('.rcard')].map((r) => r.getAttribute('data-r'))]);
     // 끊긴 Go2-1(정지 잠금)은 관제처럼 «연결 끊김» = 넷째 묶음에 남음
-    expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']], ['maint', '점검 중 1', ['Go2-7']], ['idle', '대기 · 연결 끊김 1', ['Go2-1']]]);
+    expect(grp()).toEqual([['charge', '충전 중 1', ['Go2-3']], ['maint', '점검 중 1', ['Go2-7']], ['idle', '대기 0 · 연결 끊김 1', ['Go2-1']]]);   // W181: 대기 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
     expect($$('.rchips [role="tab"]').map(text)).toEqual(['전체 3', '임무 0', '충전 1', '점검 1', '대기 1']);
     click($('[data-rail-chip="maint"]')!);
     expect(grp()).toEqual([['maint', '점검 중 1', ['Go2-7']]]);
@@ -194,7 +194,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['posture', '관절값이 없어 자세 값(엎드림)으로 그림']);
     const N = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}_joint`));
     act(() => { push('r7', { robot_info: { joints: { names: N, positions: N.map(() => 0.5), age_s: 0 } } } as unknown as Partial<ScreenState>); });
-    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['q', '실제 관절값으로 제자리에서 움직임 · 바닥 점이 뒤로 흐르면 앞으로 걷는 중']);
+    expect([note().getAttribute('data-u4-jointnote'), text(note())]).toEqual(['q', '']);   // W181: 관절값 설명(개발자 말) 뺌
     act(() => { push('r7', { posture: { state: 'STANDING' }, robot_info: {} } as unknown as Partial<ScreenState>); });
     expect(text($('[data-u4-walk]'))).toBe('서 있음');
     expect($$('.views .vsel span').map(text)).toEqual(['카메라', '라이다', '깊이', '지도']);   // 숫자 키 차례 1~4 · 지도 맨 끝 · 임무 전 4 지도는 회색 잠금(W114 팀장 23:03 · 23:05 · 옛 D10 차례 · W48 숨김 · DESIGN-RULES 기준선보다 이 결정이 이김)
@@ -210,7 +210,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
-    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
+    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', '', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // W181: 일어서기 키는 키 표 정본(agent actions.py LOWLEVEL)에 없어 글 없음(옛 엎드리기와 같은 L2+A) · 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
     click($$('.views .vsel span')[1]);   // 라이다를 크게 → 작은 칸은 앞 카메라(임무 전 · 지도 칸 없음 · W48 팀장 11:02. 옛 「지도를 크게 → 앞 카메라」 는 임무 중 W48 시험)
     expect($('[data-u4-big="lidar"]')).not.toBeNull();
     expect(text($('.views .small .cl'))).toBe('앞 카메라');
@@ -302,16 +302,16 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('.views .vstop')).toBeNull();
     expect(text($('[data-u4-restart]'))).toBe('힘 빼기');   // W133(mai 03:14): 한국어 = 「힘 빼기」 하나(폰과 같게)   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
     expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 조종 시작으로 풀기');   // W127(mai 02:16): 잠금 섬 = LATCH_LINE 한 줄 · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금');   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 만(옛 W127 LATCH_LINE) · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);
     // 다시 시작 = 잠금 해제 요청 → 해제 대기 → 풀리면 정지 칸이 다시
     click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
-    expect(text($('[data-u4-stopped]'))).toBe('해제 대기 · 로봇이 정지를 확인하면 풀립니다.');
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 푸는 중 · 로봇 확인 기다림');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
-    expect(text($('[data-u4-stopped]'))).toMatch(/^미확인 · 로봇이 정지 확인을 못 해 잠금이 그대로입니다/);
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 풀리지 않음 · 현장에서 로봇 확인');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
     act(() => { push('r7', { latched: false }); });
     expect($('.views .vstop')).not.toBeNull(); expect($('[data-u4-stopped]')).toBeNull();
     act(() => { push('r7', { connection: 'OFFLINE' }); });
@@ -1674,7 +1674,7 @@ describe('확대 PC 보기 · 정지 잠금 때 말하기가 다시 시작을 �
     return v;
   };
   it('잠금(dim) 이면 확대 조작 칸 단추가 눌리지 않음 · 말하기는 정지 칸과 같은 한 줄 칸(zdock) 흐름이라 겹칠 수 없음', () => {
-    expect(val('.u4 .right[data-u4-zoom] .ctl.dim>*', 'pointer-events')).toBe('none');
+    expect(val('.u4 .right[data-u4-zoom] .ctl.dim>*:not(.isle)', 'pointer-events')).toBe('none');   // W181: 정지 잠금 섬(.isle)의 「조종 시작」 은 흐림에도 눌림(5195 큰 보기에서 안 눌렸음)
     expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn', 'pointer-events')).toBe('none');
     expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn.lease:not([data-u4-lease="request"])', 'pointer-events')).toBe('auto');
     expect(val('.u4 .right[data-u4-zoom] .zdock.dim>.btn[data-u4-drive="mine"]', 'pointer-events')).toBe('auto');
@@ -1843,6 +1843,6 @@ describe('W157 서버 끊김 중 로봇 탭 같은 뜻 한 곳(run10 「같은 �
     act(() => { push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); });
     expect(rt.link().at).toBe('open');
     expect(rows().find(([id]) => id === 'r7')![1]).toBe('실제 · 다시 연결 중');
-    expect(heads().some((h) => h.startsWith('대기 · 연결 끊김'))).toBe(true);
+    expect(heads().some((h) => /^대기 \d+ · 연결 끊김 1$/.test(h))).toBe(true);   // W181: 묶음 머리는 연결된 대기 · 끊긴 로봇을 따로 셈
   });
 });

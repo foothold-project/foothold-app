@@ -84,12 +84,14 @@ export type Live = {
   /** 마지막 끊김 까닭: idle = 서버가 조종을 끝냄(까닭 프레임 · 옛 서버는 추론), link = 조종 중 이 화면 소켓이 닫힘. 소켓이 닫힐 때마다 다시 정함(쥐지 않았으면 지움) */
   cutWhy?: 'idle' | 'link';
 };
-/** 쥔 기기 종류(서버 client_kind 'web' · 'app'). 칸이 없거나 모르는 값 = none(「다른 기기」 글) */
-export type DeviceKind = 'web' | 'app' | 'none';
-export const deviceKind = (v: unknown): DeviceKind => (v === 'web' || v === 'app' ? v : 'none');
-/** 넘겨받기 확인 창 글(쥔 기기 기준) · 앞 기기에 남는 줄(새로 쥔 기기 기준). web = PC, app = 휴대폰 */
-export const HANDOVER_ASK: Record<DeviceKind, string> = { app: '휴대폰에서 조종 중입니다. 여기로 가져올까요? 휴대폰 조종은 끝납니다', web: 'PC 에서 조종 중입니다. 여기로 가져올까요? PC 조종은 끝납니다', none: '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다' };
-export const HANDED: Record<DeviceKind, string> = { web: 'PC 로 조종이 넘어갔습니다', app: '휴대폰으로 조종이 넘어갔습니다', none: '다른 기기로 조종이 넘어갔습니다' };
+/** 쥔 기기 종류(서버 client_kind 'web' · 'app' · 'phone'). 칸이 없거나 모르는 값 = none(「다른 기기」 글). 「휴대폰」 글은 phone 일 때만(app-lx ad38c2cb) */
+export type DeviceKind = 'web' | 'app' | 'phone' | 'none';
+export const deviceKind = (v: unknown): DeviceKind => (v === 'web' || v === 'app' || v === 'phone' ? v : 'none');
+/** 넘겨받기 확인 창 글(쥔 기기 기준) · 앞 기기에 남는 줄(새로 쥔 기기 기준).
+ *  W181: 서버 client_kind 는 로그인 방식이다(web = 쿠키 세션 · PC 브라우저와 폰 앱 WebView 둘 다 · api.login, app = Bearer 토큰 연결 · 스크립트 포함).
+ *  PC 인지 폰인지는 서버가 주지 않으므로 지어내지 않는다(옛 app = 「휴대폰」 은 PC 에서 쥔 유지 스크립트에도 떴음 · 5195 FLOW 7ad20c29) */
+export const HANDOVER_ASK: Record<DeviceKind, string> = { app: '다른 연결에서 조종 중입니다. 여기로 가져올까요? 그 연결 조종은 끝납니다', web: '다른 화면에서 조종 중입니다. 여기로 가져올까요? 그 화면 조종은 끝납니다', phone: '휴대폰에서 조종 중입니다. 여기로 가져올까요? 그 휴대폰 조종은 끝납니다', none: '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다' };
+export const HANDED: Record<DeviceKind, string> = { web: '다른 화면으로 조종이 넘어갔습니다', app: '다른 연결로 조종이 넘어갔습니다', phone: '휴대폰으로 조종이 넘어갔습니다', none: '다른 기기로 조종이 넘어갔습니다' };
 export type LeaseAction = 'none' | 'take' | 'request' | 'cancel' | 'recall' | 'return';   // take = 바로 받음(app-lx s20 · 결정 81 · 총괄)
 const LEASE_ACTIONS: readonly string[] = ['none', 'take', 'request', 'cancel', 'recall', 'return'];
 /** 지금 보일 조종권 단추(D11 Codex P1): lease 프레임(또는 그 뒤 요청 · 결과로 고친 값)이 먼저, 없으면 목록 RobotSummary.lease_actions */
@@ -856,9 +858,9 @@ export const rt = {
       if (r.ok) return;
       set(id, { busy: null });
       // 넘겨받기(mai 20:09): 같은 사람이 다른 기기에서 쥠 → 요청 대신 「가져오기」 확인 창. 쥔 사람 · 기기는 409 본문(없으면 lease 프레임 값)
-      const d = (r.error?.detail ?? {}) as { holder?: { user?: { id?: unknown } | null; user_id?: unknown; client_kind?: unknown } | null; client_kind?: unknown }, held = get(id).holder;
+      const d = (r.error?.detail ?? {}) as { holder?: { user?: { id?: unknown } | null; user_id?: unknown; client_kind?: unknown } | null; client_kind?: unknown; same_user?: unknown }, held = get(id).holder;
       const who = d.holder?.user?.id ?? d.holder?.user_id ?? held?.id;
-      if (!handover && me && r.error?.code === 'LEASE_HELD' && who === me) return set(id, { handover: { kind: deviceKind(d.holder?.client_kind ?? d.client_kind ?? held?.kind) } });
+      if (!handover && r.error?.code === 'LEASE_HELD' && (d.same_user === true || (!!me && who === me))) return set(id, { handover: { kind: deviceKind(d.holder?.client_kind ?? d.client_kind ?? held?.kind) } });
       if (ask && r.error?.code === 'LEASE_HELD' && get(id).holder?.type === 'USER') return rt.request(id);
       // 담당이 바뀐 뒤 옛 담당(A9 · 서버 LEASE_REQUEST_REQUIRED): 목록이 새로 오기 전에도 [조종권 요청] 단추를 바로 보인다
       leaseFail(id, say(r.error), r.error?.code === 'LEASE_REQUEST_REQUIRED' ? { actions: 'request' } : {});

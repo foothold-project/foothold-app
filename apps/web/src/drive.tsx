@@ -18,8 +18,8 @@ import { PhoneCheck } from './screens/phonepair';
 import { useTheme } from './theme';
 import { useLang } from './lang';
 import { simTune, useSim, useTuneSettings } from './phone';
-import { LATCH_LINE, unsureStopLine } from './stopcopy';
-import { COMBO_BLOCK, DriveView, FeedNone, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
+import { LATCH_LINE, UNLOCK_WAIT_LINE, latchLine, unsureStopLine } from './stopcopy';
+import { COMBO_BLOCK, DriveView, FeedNone, UNLOCK_WAIT_MS, refusedText, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { BODY_FAULT, MEDIA_FAULT, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
 import { EmptyArt } from './emptyart';
@@ -34,7 +34,7 @@ import { useActionSay } from './screens/actiontrial';
 import { api } from './api';
 import { STALLED, SimLaunch, field } from './simdrive';
 import { resumeAll, resumePlan } from './fleetunlock';
-import { GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, SIM_GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
+import { GAITS, GAIT_KEYS, GAIT_UNKNOWN, gaitShown, GAIT_NOTE, controlText, gaitKey, useGait } from './gait';
 import './drive.css';
 import './proto/ui.pv.css';
 import './proto/light.pv.css';
@@ -146,7 +146,8 @@ function stopLine(r: Robot, l: Live): StopLine {
   if (!st.latched) return { text: `■ ${r.name} ${NOT_LATCHED}`, hold: true, wait: true };
   // applied 가 비었거나 없으면 출력 보고가 없는 것(현장 승인 관문이 닫힌 에이전트는 latched · applied [] 만 보냄). [].every 는 참이라 따로 거른다
   if (!st.applied?.length) return keep(unsureStopLine(r.name));   // 「멈춤 확인 안 됨」 카드 글(W59 · 팀장 12:01 · 띠가 카드로 그림)
-  return st.applied.every((v) => v === 0) ? { ...go(`■ ${r.name} 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다.`), latched: true } : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
+  return st.applied.every((v) => v === 0) ? { ...go(`${r.name} ${LATCH_LINE}`), latched: true }   // W181: 옛 「■ …」 출력 보고 글(개발자 말) → 잠금 한 줄
+    : keep(`▲ ${r.name} 정지 잠금 · 출력이 아직 멈추지 않았습니다. 현장을 확인하세요.`);
 }
 export const stopText = (r: Robot, l: Live) => stopLine(r, l).text;
 /** 알림 자리에서 상태가 바뀔 때까지 남길 정지 줄(stopLine 의 hold) · 알림 쪽은 data-persist 속성만 본다 */
@@ -540,7 +541,16 @@ function Screen(c: Ctx) {
   useEffect(() => { setDampReady(false); if (!dampOn) return; const t = window.setTimeout(() => setDampReady(true), DAMP_LOCK_MS); return () => clearTimeout(t); }, [dampOn]);
   // 시안 u1_5: Damp 를 로봇이 끝냈다고 알렸고 엎드려 잠김 = 「힘 뺌」 칩 · 노란 띠. 그 밖의 엎드림(엎드리기 뒤 정지 등)은 다리 힘을 뺐는지 모르므로 띠 없음
   const damped = l.state?.latched === true && l.state?.posture?.state === 'LYING' && l.state?.action_result?.action === 'Damp' && l.state.action_result.status === 'SUCCEEDED';
-  const lyingStop = mine && l.state?.latched !== false && lying;   // 시안 u1_5: 정지 자리 = 큰 초록 「다시 시작 · 일어섭니다」
+  const lyingStop = mine && l.state?.latched !== false && lying;   // 시안 u1_5: 정지 자리 = 큰 초록 「조종 시작 · 일어섭니다」(W181 이름은 PC 와 같은 「조종 시작」)
+  // W181: 풀기(「일어서기」) 누름의 결과 한 줄 · 옛 길은 rt.unlock 만 보내고 글이 없어 눌러도 아무 일 없어 보였음(5195 44).
+  //  보냄 → 「푸는 중」 · 서버 거절 글은 rt notice 띠(l.notice) 하나 · UNLOCK_WAIT_MS 안에 안 풀리면 「풀리지 않음」(서버 거절 까닭 unlock_refused 가 있으면 그 까닭 · PC 섬과 같은 latchLine 꼬리)
+  const [unlockAt, setUnlockAt] = useState<{ at: number; gen: number | null | undefined } | null>(null), [, unlockKick] = useState(0);
+  const unlockGo = () => { setUnlockAt({ at: rt.now(), gen: l.state?.stop_gen }); rt.unlock(r.id); };
+  const unlockLive = !!unlockAt && mine && l.state?.latched === true && l.state?.stop_gen === unlockAt.gen;
+  useEffect(() => { if (unlockAt && !unlockLive) setUnlockAt(null); }, [unlockAt, unlockLive]);
+  useEffect(() => { if (!unlockLive) return; const t = window.setTimeout(() => unlockKick((k) => k + 1), Math.max(0, UNLOCK_WAIT_MS - (rt.now() - unlockAt!.at)) + 10); return () => clearTimeout(t); }, [unlockLive, unlockAt]);
+  const unlockWhy = refusedText(l.state?.unlock_refused);
+  const unlockNote = !unlockLive || l.notice ? '' : latchLine({ why: unlockWhy, phase: rt.now() - unlockAt!.at >= UNLOCK_WAIT_MS ? 'kept' : 'wait' });
   const swapOn = dampOn || lyingStop;
   useEffect(() => { setStopSwap(swapOn); }, [swapOn]);
   useEffect(() => () => setStopSwap(false), []);   // 단추가 사라지면 한 번 누른 기록도 버림(다시 나타나 한 번에 Damp 가 나가지 않게 · 검토 낮음)
@@ -666,7 +676,7 @@ function Screen(c: Ctx) {
         「조종 끝내기」 는 시안에 없어 ⋯ 메뉴 「끝내기」 하나로(W88). 조종권 단추(D11 lease_actions)는 그 일이 있을 때만 */}
     <div className="col u1-col">
       {/* 걷기 모드를 모름(「모름」) + 스캔 겹 · 서버 끊김 = 칩을 숨김(빈 상태 글 금지 · W153). 그 밖(조종 · 조종 전)은 「모름」 칩 그대로 */}
-      {!(gaitCur == null && (scanOn || down)) && <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? SIM_GAIT_NOTE : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
+      {!(gaitCur == null && (scanOn || down)) && <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? undefined : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
         <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>}
       {drv ? <button type="button" className="g dk btn u1-tomap" style={{ height: '44px', borderRadius: '14px' }} data-u1-tomap={view === 'map' ? 'cam' : 'map'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
           <Ic s={18}>{view === 'map' ? <><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3" /></> : MAP_IC}</Ic><span translate="no">{view === 'map' ? (en ? 'Camera' : '카메라로') : (en ? 'Map' : '지도로')}{/* 92 px 칸: 영어 글은 여기서 고름(사전 「지도로」 = Back to map 은 두 줄 · W89 16:48) */}</span></button>
@@ -681,9 +691,9 @@ function Screen(c: Ctx) {
     </div>
     {/* 「다시 시작」(시안 u1_3 자리 · 정지 위 92 × 48) = 잠금 해제. PC 로봇 탭처럼 확인 창(u4_10 글)을 거친다. 엎드림(u1_5)이면 정지 자리의 큰 초록 단추가 대신 */}
     {mine && l.state?.latched !== false && !lying && <button type="button" className="g dk btn u1-unlock" style={{ right: '12px', bottom: '88px', width: '92px', height: '48px', borderRadius: '14px', zIndex: 5 }} onClick={restart.open}>
-      <Ic s={18}>{PLAY}</Ic>다시 시작</button>}
+      <Ic s={18}>{PLAY}</Ic>조종 시작</button>}
     {lyingStop && <button type="button" className="go u1-rise" style={{ right: '12px', bottom: '12px', width: '92px', height: '68px' }} onClick={restart.open} data-u1-rise>
-      <Ic s={20}>{PLAY}</Ic>다시 시작<small>일어섭니다</small></button>}
+      <Ic s={20}>{PLAY}</Ic>조종 시작<small>일어섭니다</small></button>}
     {/* 말하기(시안 u1_2 · 정지 위 68 × 44 · 높이는 u1.app.css 아래 기준). PC 로봇 탭 말하기와 같은 길(voice.tsx · 누르는 동안 듣기 → 서버 → 결과 한 줄). 「다시 시작」 이 그 자리를 쓰는 동안은 숨김(시안 u1_3) */}
     {voiceOn && !(mine && l.state?.latched !== false) && !down && !waitStop && <button type="button" className="g dk btn u1-talk" style={{ right: '24px', width: '68px', height: '44px', borderRadius: '22px', zIndex: 5 }} onPointerDown={(e) => { e.preventDefault(); void talk.down(); }} onPointerUp={talk.up} onPointerLeave={talk.up} onPointerCancel={talk.up}
       onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void talk.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') talk.up(); }}
@@ -727,6 +737,7 @@ function Screen(c: Ctx) {
         {l.notice && l.notice !== GRANT_TEXT && ban('u1-info', l.notice)}   {/* 「조종권을 받았습니다 · 잠금 해제 후 조종하세요」 는 시안에 없음: 「다시 시작」 단추가 같은 일(W88) */}
         {ready && !(real && ok) && long && ban('u1-info', REAL_WAIT, { 'data-real-wait': true })}   {/* 실기 손잡이 안내(REAL_STICK) 두 줄은 시안에 없어 뺌(W88) */}
         {actMsg && ban('u1-info', actMsg, { 'data-act-msg': true })}
+        {!actMsg && unlockNote && ban(unlockNote.includes(UNLOCK_WAIT_LINE) ? 'u1-info' : 'amb', unlockNote, { 'data-u1-unlock': true })}   {/* W181 풀기 누름 결과 한 줄 */}
         {goalRow && !actMsg && ban(goalRow.tone === 'caution' ? 'amb' : 'u1-info', goalRow.text, { 'data-u1-goal-line': true })}   {/* 목표점 한 줄(W119) */}
         {sheet !== 'policy' && gait.msg && ban('u1-info', gait.msg, { 'data-gait-out': true })}   {/* 걷기 모드 결과 · 거절: 확인 창이 정책 시트를 닫으므로 시트 밖 띠에도(시트가 열리면 그 안 한 줄) */}
         {padWhy && mine && ban('amb', padWhy, { 'data-stick-why': true })}
@@ -776,7 +787,7 @@ function Screen(c: Ctx) {
         <div className="h">{RESTART_ASK(r.name)}</div>
         <div className="s">{RESTART_TEXT_PHONE}</div>
         <div className="bts"><button type="button" className="dsec" onClick={() => { setStandGo(false); restart.close(); }}>취소</button>
-          <button type="button" className="dpri" onClick={() => { const once = standGo && quick; setStandGo(false); restart.go(() => (once ? goOnce() : rt.unlock(r.id))); }}>일어서기</button></div>
+          <button type="button" className="dpri" onClick={() => { const once = standGo && quick; setStandGo(false); restart.go(() => (once ? goOnce() : unlockGo())); }}>일어서기</button></div>
       </div></>}
   </div>;
 

@@ -9,7 +9,7 @@ import { ROBOTS, USERS } from './fixtures';
 import { FakeWS, lease, state } from './fakeWs';
 import { simTune } from '../phone';
 import { api } from '../api';
-import { LATCH_LINE } from '../stopcopy';
+import { LATCH_HEAD } from '../stopcopy';
 import { ROBOT_OFF_LINE, barChipText } from '../screens/u4/robotu4';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -59,7 +59,7 @@ describe('W127 정지 잠금 섬 한 줄', () => {
     open();
     expect(chip()).toBe('Go2-7 조종 중');
     act(() => { push('r7', LATCHED as never); });
-    expect(rows()).toEqual([LATCH_LINE]);
+    expect(rows()).toEqual([LATCH_HEAD]);   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 한 줄
     expect($('[data-u4-stopped] .isub')).toBeNull();
     expect(chip()).toBeNull();
     act(() => { push('r7', { status: 'IDLE', latched: false } as never); });
@@ -72,9 +72,9 @@ describe('W127 정지 잠금 섬 한 줄', () => {
     act(() => { push('r7', LATCHED as never); });
     const isle = $('[data-u4-keys][data-u4-alert]')!;
     expect(isle).not.toBeNull(); expect(isle.querySelector('.kin')).toBeNull();
-    expect(rows()).toEqual([LATCH_LINE]);
+    expect(rows()).toEqual([LATCH_HEAD]);   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 한 줄
     const hello = $('[data-u4-act="Hello"]'); if (hello) act(() => { hello.click(); });
-    expect(rows()).toEqual([LATCH_LINE]);
+    expect(rows()).toEqual([LATCH_HEAD]);   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 한 줄
   });
   it('barChipText 는 그대로(잠금 판단은 BarChip 이 보는 로봇만 빼서 넘김)', () => {
     expect(barChipText({ at: null, name: 'Go2-7', holder: null, driving: [], isle: true })).toBeNull();

@@ -133,7 +133,7 @@ describe('W119 목표점 · 지도 칸', () => {
     expect(w.of('goal')).toHaveLength(1);
     // W127(mai 02:16 섬 한 줄): 잠금 줄(LATCH_LINE)이 이미 있으면 같은 글 알림은 다시 쓰지 않음 = 섬에 그 글 한 번
     expect(PICK_NOTE.stopped).toBe('정지 잠금 · 조종 시작으로 풀기');
-    expect(text($('[data-u4-alert]')).split(PICK_NOTE.stopped)).toHaveLength(2); expect($('[data-u4-alert] [data-u4-why]')).toBeNull();
+    expect(text($('[data-u4-alert]')).split('정지 잠금')).toHaveLength(2); expect($('[data-u4-alert] [data-u4-why]')).toBeNull();   // W181: 섬 잠금 줄은 「정지 잠금」 + 단추 「조종 시작」(LATCH_LINE 겹말 없음) · 같은 뜻 알림은 다시 쓰지 않음
   });
   it('판 1.2: 세 점(지남 흐림 · 지금 · 기다림) · 섬 한 줄이 조종 알약을 대신 · 도착은 잠금 아님(키로 바로 조종 · 회색 · 조종권 글 없음)', async () => {
     const map = await openMap(true);

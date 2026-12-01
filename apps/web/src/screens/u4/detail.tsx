@@ -7,7 +7,7 @@ import type { RobotSummary } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { toRobot, type Robot } from '../../fake';
 import { rt, useRt, withLive } from '../../rt';
-import { stopLine } from '../../serverdrive';
+import { tileStop } from '../../proto/u5';
 import { PhoneRelay, useRelayExpiry } from '../../phoneRelay';
 import { pickInfo, sdeg } from '../../go2status';
 import { RecentEvents } from '../history';
@@ -34,7 +34,7 @@ export function Detail({ c, r: r0 }: { c: Ctx; r: Robot }) {
   const server = LINK[rt.link().at] ?? { tone: 'off' as const, text: '연결 중' };
   const robot = hidden ? { tone: 'off' as const, text: '확인 안 됨' } : !s ? { tone: 'off' as const, text: '모름' } : s.connection === 'ONLINE' ? { tone: 'ok' as const, text: '연결' }
     : r.status ? { tone: 'bad' as const, text: '끊김' } : { tone: 'off' as const, text: '연결 전' };
-  const lock = stopLine(l) ?? (hidden ? { tone: 'off' as const, text: '확인 안 됨' } : s?.latched == null ? { tone: 'off' as const, text: '모름' }
+  const lock = tileStop(l) ?? (hidden ? { tone: 'off' as const, text: '확인 안 됨' } : s?.latched == null ? { tone: 'off' as const, text: '모름' }
     : s.latched ? { tone: 'bad' as const, text: '잠김' } : { tone: 'ok' as const, text: '풀림' });
   const broken = hidden ? [] : devices.filter((v) => v.state !== 'OK'), note = hidden ? '' : attn(r0, SHOWN);
   // 시뮬도 서버가 robot_info(자세 · fallen)를 보내면 그대로 보인다. 넘어짐은 서버 fallen 값만(화면에서 각도로 판단하지 않음)

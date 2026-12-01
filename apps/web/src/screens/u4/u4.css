@@ -75,6 +75,8 @@
 .u4 .u4-splat-status{left:86px;min-height:36px;display:flex;align-items:center;padding:0 10px;font-size:12.5px;font-weight:700}
 .u4 .vstop{position:absolute!important;right:16px;bottom:16px;width:132px;height:96px;z-index:3;font-size:17px;border-radius:20px;flex-direction:column;gap:2px}
 .u4 .vstop small{font-size:11px;font-weight:700;opacity:.8}
+/* W181: 잠금 칸(.vslot) 안 정지 단추는 칸 흐름 안(상자 높이를 차지). 옛 .vstop absolute!important 가 인라인 relative 를 이겨 칸 높이가 0 → 큰 보기 · 보통 보기 모두 정지가 아래로 밀려 빨간 조각만 보였음. 늘 진하고 눌림 */
+.u4 .vslot>.vstop{position:relative!important;right:auto;bottom:auto;width:auto;opacity:1;filter:none;pointer-events:auto}
 .u4 .vslot{position:absolute;right:16px;bottom:16px;z-index:3;display:flex;flex-direction:column;gap:8px;width:132px}
 .u4 .vslot .stop{position:relative;height:96px;border-radius:20px;font-size:16px;flex-direction:column;gap:2px}
 .u4 .vslot .stop small,.u4 .vgo small{font-size:11px;font-weight:600;opacity:.85}
@@ -182,7 +184,7 @@
 .u4 .right[data-u4-zoom] .ctl{z-index:7}.u4 .right[data-u4-zoom] .ctl>*{pointer-events:auto}
 .u4 .right[data-u4-zoom] .ctl .btn{height:44px;border-radius:14px}
 .u4 .right[data-u4-zoom] .ctl .keys{flex:none;height:44px;padding:0 14px;gap:5px;font-size:13px;font-weight:700}
-.u4 .right[data-u4-zoom] .ctl.dim>*{pointer-events:none}
+.u4 .right[data-u4-zoom] .ctl.dim>*:not(.isle){pointer-events:none}   /* W181: 정지 잠금 섬(.isle)의 「조종 시작」 은 흐림(.dim)에도 눌림(옛 규칙이 섬까지 막아 큰 보기에서 안 눌렸음) */
 .u4 .right[data-u4-zoom] .deck{position:fixed;left:16px;right:16px;top:auto;bottom:16px;height:200px;z-index:7;background:none;border:0;backdrop-filter:none;-webkit-backdrop-filter:none;pointer-events:none}
 .u4 .right[data-u4-zoom] .deck>*{pointer-events:auto}
 .u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:172px!important}

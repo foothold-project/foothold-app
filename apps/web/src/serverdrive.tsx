@@ -182,6 +182,7 @@ const MOVING_WHY = '로봇이 아직 움직임';
 const UNLOCK_WHY: Record<string, string> = {
   GENERATION_MISMATCH: LATCH_LINE, INVALID_GENERATION: LATCH_LINE,   // 그 사이 새 정지 · 잠금은 조종 시작으로 푼다(C6)
   STILL_MOVING: MOVING_WHY, STOP_UNCONFIRMED: MOVING_WHY,
+  POLICY_NOT_RUNNING: '엎드린 상태라 로봇이 정지 확인을 못 함',   // W181 · app-lx ad38c2cb: 엎드림(정책 안 돎)은 「미확인」 이 아니라 이 뜻
   LEASE_UNCONFIRMED: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', LEASE_MISMATCH: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.', NO_CONTROLLER: '조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.',
 };
 export const UNLOCK_WHY_ELSE = '로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인';

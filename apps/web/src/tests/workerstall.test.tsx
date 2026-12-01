@@ -78,7 +78,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })));
     serve('r7');
     click(btn('조종'));
-    click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -90,7 +90,7 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
     const after = stallWhileHeld('KeyW');
     expect(after.length).toBeGreaterThan(0);
     expect(after[0]).toEqual([1.5, 0, 0]);
@@ -101,10 +101,10 @@ describe('워커 멈춤 · 누른 채', () => {
     mount(true, '#/drive/r7', ROBOTS.map((r) => ({ ...r, serverDrive: true })), 'u-kim');
     serve('r3', 'r7', 'r1');
     click(btn('조종'));
-    click(btn('다시 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
+    click(btn('조종 시작')); click($('[data-restart-ask] button.dpri')!); tick(100);
     act(() => { push('r7', { latched: true, latch_reason: 'STOP_LATCHED' } as never); }); tick(100);
     expect($('.u1-chip .u1-st')!.textContent).toBe('정지 잠금');   // W128 이름 하나
-    const again = btn('다시 시작');
+    const again = btn('조종 시작');
     expect(again).toBeTruthy(); expect(again.disabled).toBe(false);
     const n = w.of('unlock').length;
     click(again); click($('[data-restart-ask] button.dpri')!);

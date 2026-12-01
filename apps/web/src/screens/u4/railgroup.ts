@@ -8,7 +8,9 @@ export const RAIL_GROUPS: readonly RailGroup[] = ['run', 'charge', 'maint', 'idl
 /** 위쪽 골라 보기 칩 글 */
 export const RAIL_CHIP: Record<RailPick, string> = { all: '전체', run: '임무', charge: '충전', maint: '점검', idle: '대기' };
 /** 묶음 머리 글 */
-export const RAIL_HEAD: Record<RailGroup, string> = { run: '임무 중', charge: '충전 중', maint: '점검 중', idle: '대기 · 연결 끊김' };
+export const RAIL_HEAD: Record<RailGroup, string> = { run: '임무 중', charge: '충전 중', maint: '점검 중', idle: '대기' };
+/** 대기 묶음 안 끊긴 로봇 수 머리(W181 · 있을 때만 「대기 N · 연결 끊김 M」) */
+export const RAIL_CUT = '연결 끊김';
 
 /** 배지 하나 → 묶음. 임무(시뮬 중 · 멈춤 · 조종 중 포함) · 충전(배터리 교체 포함) · 점검, 그 밖은 모두 대기 */
 export function railGroup(b: Badge | null): RailGroup {

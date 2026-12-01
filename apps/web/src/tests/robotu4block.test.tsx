@@ -62,7 +62,7 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
   it('단추 아래 작은 글 = 그 단추의 리모컨 조합(시안 · ACTS)뿐 · 인사 = L1+A · 조건 글(순정 확인 전 등) 없음(W120 · mai 00:55)', () => {
     mount(); serve('r7');
     act(() => push('r7', { control: 'FACTORY' } as Partial<ScreenState>));   // 순정 제어 · 걷기 모드 모름 · 조종권 전
-    const want = ACTS.map(([name, , em]) => [name, em]);
+    const want = ACTS.map(([name, , em]) => [name, name === 'StandUp' ? '' : em]);   // W181: 일어서기(StandUp)는 키 표 정본(agent actions.py LOWLEVEL)에 없어 글 없음 · 엎드리기와 같은 L2+A 를 보이지 않음
     expect(acts().map((a) => [a.getAttribute('data-u4-act'), a.querySelector('em')!.textContent])).toEqual(want);
     expect($('[data-u4-act="Greet"] em')!.textContent).toBe('L1+A');
     act(() => push('r7', { control: 'LOWLEVEL' } as Partial<ScreenState>));
@@ -74,8 +74,8 @@ describe('동작 일곱: 화면이 먼저 막고 까닭 한 줄', () => {
     click($('[data-u4-drive]')!);
     act(() => push('r7', { latched: false, posture: { state: 'LYING' } as never }));
     expect($('[data-u4-act="Sit"]')!.getAttribute('aria-disabled')).toBeNull();
-    expect($('[data-u4-act="StandDown"]')!.getAttribute('aria-disabled')).toBeNull();   // W44: 엎드림의 일어서기 = L2+A 칸 하나(StandUp 칸은 숨김)
-    expect($('[data-u4-act="StandUp"]')).toBeNull();
+    expect($('[data-u4-act="StandDown"]')!.getAttribute('aria-disabled')).toBe('true');   // W181(5195 단추 표): 엎드림 중 「엎드리기」 는 숨기지 않고 회색 · 까닭 한 줄(옛 W44 토글 대신)
+    expect($('[data-u4-act="StandUp"]')!.getAttribute('aria-disabled')).toBeNull();   // 「일어서기」 는 제 칸에서 열림
     act(() => push('r7', { posture: { state: 'TRANSITIONING' } as never }));
     expect($('[data-u4-act="StandUp"]')!.getAttribute('aria-disabled')).toBeNull();
     act(() => push('r7', { posture: { state: 'STANDING' } as never }));

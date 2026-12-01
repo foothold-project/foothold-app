@@ -191,7 +191,7 @@ describe('큰 보기 배치: 상태마다 왼쪽 칸 · 알림 · 작은 지도 
     begin(); unlock(); zoomIn();
     act(() => { push('r7', { ...PAUSED, latched: false }); }); tick(300);
     click($('.vstop')!); tick(100);
-    expect($('[data-u4-alert]')!.textContent).toContain('정지 잠금 · 조종 시작으로 풀기');   // W127: 잠금 줄 = LATCH_LINE
+    expect($('[data-u4-alert] [data-u4-stopped] .ihead')!.textContent).toBe('정지 잠금'); expect($('[data-u4-alert] [data-u4-isle-go]')!.textContent).toBe('조종 시작');   // W181: 잠금 줄 「정지 잠금」 + 옆 단추 「조종 시작」(옛 W127 LATCH_LINE 은 단추 말 되풀이)
     expect($('[data-u4-damp]')).not.toBeNull(); expect($('[data-u4-return]')).not.toBeNull();
     check('STOP 뒤');
   });
