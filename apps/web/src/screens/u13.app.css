@@ -41,6 +41,9 @@
     right: 28px;
     transform: translateY(-50%) !important;
     top: 50% !important;
+    /* 가로 폰의 화면 잘림을 피해 입력 칸과 단추를 안전 영역 안에 둔다. */
+    right: max(28px, calc(env(safe-area-inset-right, 0px) + 12px));
+    max-width: calc(100% - max(28px, calc(env(safe-area-inset-right, 0px) + 12px)) - env(safe-area-inset-left, 0px) - 12px);
     border-radius: 28px !important;
     background: linear-gradient(160deg, rgba(255,255,255,.84), rgba(246,247,246,.8) 50%, rgba(255,255,255,.82));
     border: 1px solid rgba(255,255,255,.85);

@@ -33,7 +33,7 @@ export function PhoneLogin({ msg, bad, tick, busy, note, light, submit, done }: 
       {msg && note && <p className="msg u13-note" role="alert" data-login-note style={{ marginTop: '12px' }}>{msg}</p>}
       {msg && !note && <p className="msg err" role="alert" data-login-err style={{ marginTop: '12px' }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }} aria-hidden="true">{WARN}</svg>{msg}</p>}
       <div className="u13-fields" style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginTop: '23px' }}>
-        <input id="u13-user" ref={user} className={cls('username')} name="username" autoComplete="username" autoFocus placeholder="아이디" aria-label="아이디"
+        <input id="u13-user" ref={user} className={cls('username')} name="username" autoComplete="username" placeholder="아이디" aria-label="아이디"
           aria-invalid={bad === 'username' || bad === 'both' || undefined} {...on('username')} />
         <input id="u13-pass" ref={pass} className={cls('password')} name="password" type="password" autoComplete="current-password" placeholder="비밀번호" aria-label="비밀번호"
           aria-invalid={bad === 'password' || bad === 'both' || undefined} {...on('password')} />
