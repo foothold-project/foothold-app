@@ -185,6 +185,27 @@ def test_existing_real_robot_cannot_be_adopted(simulation_context,seeded):
     assert result.status_code==404 and not sim.app.state.manager.robots
 
 
+@pytest.mark.parametrize('listing', ['items', 'cleanup'], ids=['active', 'cleanup-pending'])
+def test_operator_gets_busy_for_another_operators_slot(simulation_context, listing):
+    client, sim, _, rid, _ = simulation_context
+    started, _ = start_slot(simulation_context, 'one')
+    assert started.status_code == 201, started.text
+    if listing == 'cleanup':
+        sim.portal.call(sim.app.state.manager.remove, rid, started.json()['generation'])
+    slots = client.get('/api/v1/simulation/robots')
+    assert slots.status_code == 200, slots.text
+    assert [slot['robot_id'] for slot in slots.json()[listing]] == [rid]
+
+    result, _ = start_slot(simulation_context, 'two')
+    assert result.status_code == 409, result.text
+    error = result.json()['error']
+    assert error['code'] == 'SIM_SLOT_BUSY'
+    assert error['detail']['reason'] == 'slot_busy'
+    slots = client.get('/api/v1/simulation/robots')
+    assert slots.status_code == 200, slots.text
+    assert slots.json()[listing] == []
+
+
 def test_admin_cannot_steal_owned_slot_even_when_manager_is_empty(simulation_context,seeded):
     client,sim,cfg,rid,launcher=simulation_context
     result,_=start_slot(simulation_context);assert result.status_code==201

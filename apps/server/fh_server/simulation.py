@@ -360,9 +360,9 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             if row.sim_state == 'STARTING':
                 fail(409, 'SIM_SLOT_BUSY', '시뮬 슬롯의 시작 상태를 확인·정리 중입니다. 계속되면 관리자 확인이 필요합니다.',
                      {'reason': 'slot_busy'})
-            authorize(user, 'O_OWN', row)
             if row.owner_user_id != user.id:
                 fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 다른 사람이 사용 중입니다.', {'reason': 'slot_busy'})
+            authorize(user, 'O_OWN', row)
             if row.sim_state != 'ACTIVE':
                 fail(409, 'SIM_SLOT_BUSY', '시뮬 슬롯의 전환이 끝나지 않았습니다.', {'reason': 'slot_busy'})
             generation = row.sim_generation
