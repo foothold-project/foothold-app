@@ -3,6 +3,29 @@ import { useTheme } from '../../theme';
 
 export type CloudFile = { file: File; format: 'pcd' | 'ply'; points: Float32Array; count: number };
 
+export async function readCloud(file: File, signal: AbortSignal): Promise<CloudFile> {
+  const format = /\.ply$/i.test(file.name) ? 'ply' : 'pcd';
+  if (!/\.(pcd|ply)$/i.test(file.name)) throw new Error('PCD 또는 PLY 파일을 고르세요.');
+  if (!file.size || file.size > 50 * 1024 * 1024) throw new Error('3D 지도 파일은 50 MB 까지 올립니다.');
+  signal.throwIfAborted();
+  return new Promise((resolve, reject) => {
+    let worker: Worker;
+    try { worker = new Worker(new URL('./cloud-preview-worker.ts', import.meta.url), { type: 'module' }); }
+    catch { reject(new Error('점 지도를 읽을 수 없습니다.')); return; }
+    const finish = () => { worker.terminate(); signal.removeEventListener('abort', abort); };
+    const abort = () => { finish(); reject(signal.reason); };
+    const bad = () => { finish(); reject(new Error('점 지도를 읽을 수 없습니다. 압축하지 않은 PCD 나 XYZ 점만 있는 PLY 를 고르세요.')); };
+    signal.addEventListener('abort', abort, { once: true });
+    worker.onmessage = ({ data }) => {
+      if (data.error) return bad();
+      finish();
+      resolve({ file, format, points: data.points, count: data.count });
+    };
+    worker.onerror = bad;
+    try { worker.postMessage({ file, format }); } catch { bad(); }
+  });
+}
+
 /** Raw XYZ preview. In 3D, drag to change the angle of the orthographic view. */
 /** bare = 지도 탭 오른쪽 큰 칸 안(떠 있는 칸 자리 없이 · W60 흐름) */
 export function CloudPreview({ cloud, bare }: { cloud: CloudFile; bare?: boolean }) {
@@ -50,7 +73,7 @@ export function CloudPreview({ cloud, bare }: { cloud: CloudFile; bare?: boolean
 
   return <section className={bare ? 'u7-cloud u7-cloud-bare' : 'pane u7-register-preview u7-cloud'} aria-label="지도 파일 미리 보기">
     <header className="row">
-      <div><h2 className="ttl">지도 파일 미리 보기</h2><p className="mu2">{cloud.file.name}</p></div>
+      <div><h2 className="ttl">지도 파일 미리 보기</h2><p className="mu2" translate="no">{cloud.file.name}</p></div>
       <div className="seg2" role="group" aria-label="보기">
         {(['2d', '3d'] as const).map((item) => <button key={item} type="button" className={view === item ? 'on' : ''} aria-pressed={view === item}
           onClick={() => setView(item)}>{item.toUpperCase()}</button>)}
@@ -64,6 +87,6 @@ export function CloudPreview({ cloud, bare }: { cloud: CloudFile; bare?: boolean
         onLostPointerCapture={() => { drag.current = null; }} />
       <div className="u7-cloud-note mu2">{view === '3d' ? '끌어 돌리기 · 방향키 ← →' : '위에서 본 점 지도'}</div>
     </div>
-    <footer className="row mu2"><span>{cloud.count.toLocaleString()} pts</span><span>저장하면 이 파일을 서버에 올립니다.</span></footer>
+    <footer className="row mu2"><span>{cloud.count.toLocaleString()} pts</span>{!bare && <span>저장하면 이 파일을 서버에 올립니다.</span>}</footer>
   </section>;
 }

@@ -131,11 +131,13 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   const t = useMemo(() => ({ ...t0, tree: t0.tree && { ...t0.tree, items: sim ? t0.tree.items : t0.tree.items.flatMap((s) => mapTabSite(s) ?? []) } }), [t0.tree, t0.err, t0.down]);   // down = 서버 끊김 동안 오류 칸 숨김(W152)
   const admin = c.user.role === 'ORG_ADMIN', places = useMemo(() => floorsOf(t.tree), [t.tree]), robots = c.robots ?? [];
   const scan0 = sim ? '' : scanFloorOf(location.hash);   // #/map/scan/<층> = 새로고침 · 다시 로그인 전 열려 있던 스캔 화면(W139)
-  const [pick, setPick] = useState(() => scan0 || (kept.d?.floor ?? keptPlan.floor)), cur = places.find((p) => p.floor.id === pick);
+  const paneScan = !!scan0 && history.state?.mapPaneScan === scan0;
+  const [pick, setPick] = useState(() => paneScan ? '' : scan0 || (kept.d?.floor ?? keptPlan.floor)), cur = places.find((p) => p.floor.id === pick);
+  const [openedVersion, setOpenedVersion] = useState<string>();
   const [sel, setSel0] = useState<string | null>(() => (keptPlan.kind === 'scenarios' && !kept.d ? keptPlan.sel : null)), setSel = (x: string | null) => { keptPlan.sel = x; setSel0(x); };
   const [madmin, setMadmin] = useState(() => keptPlan.kind === 'missions');
   const [manage, setManage] = useState(false);
-  const [flow, setFlow] = useState<{ floor: string; step: FlowStep } | null>(null);   // 층 화면 ⋯ 「새 지도 올리기」 · 「지도 스캔」 = 고르기 화면 오른쪽 칸 흐름으로   // 지도 탭 첫 화면 «고르기 · 관리»(시안 u7_1 · u7_2)
+  const [flow, setFlow] = useState<{ floor: string; step: FlowStep } | null>(() => paneScan ? { floor: scan0, step: 'scan' } : null);
   const multi = !!cur && cur.building.floors.length >= 2;
   const [form, setForm] = useState<Form | null>(null), [ask, setAsk] = useState<{ kind: Kind; id: string; name: string } | null>(null);
   // make = 열린 장소 창('' = 닫힘): robot·file = «어느 층에?»(지도 만들기·파일 올리기 — 층을 고르거나 새로 만들면 그 층에서 그 창을 연다), fix = 고치기(지도 탭은 고른 층의 장소·건물·층, 시뮬 탭은 옛 «장소 고치기»)
@@ -148,20 +150,25 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
     catch (e) { const x = e as ApiFail; if (x.code === 'CANCELED') return false; setMsg({ text: placeFail(x, k) }); if (x.status === 404) t.again(); return false; }
     finally { setBusy(false); }
   };
-  useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick) history.replaceState(null, '', '#/map'); }, [pick]);   // 다른 층 · 고르기 화면으로 가면 스캔 주소를 지움
+  useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick && history.state?.mapPaneScan !== f) history.replaceState(null, '', '#/map'); }, [pick]);
   // 같은 탭 안 주소 바뀜(뒤로 · 앞으로 · 링크 붙여넣기 · 서버 끊김 중 · W156): 스캔 주소가 되면 그 층 스캔 화면, 스캔 주소에서 목록 주소로 바뀌면 목록.
   // App 의 want 는 스캔 화면이 주소를 replaceState 로 바꾼 뒤 같은 값이 다시 오면 바뀌지 않아(1e) 주소 바뀜 알림을 직접 받는다.
   // 층 목록을 못 받은 동안(서버 끊김)은 층 · 열 창(robot)만 정해 두고, 복귀 때 W151 다시 받기로 층이 오면 그 층 화면이 스캔으로 열림(run11: 기억한 층 = 스캔 층이면 층 화면 카드만 뜨고 주소가 #/map 으로 덮이던 것)
   const [scanN, setScanN] = useState(0), onHash = useRef<(e: HashChangeEvent) => void>(() => {});
   onHash.current = (e) => {
     const now = location.hash, was = e.oldURL ? new URL(e.oldURL).hash : '', f = scanFloorOf(now);
-    if (f) { if (f === pick) { setIntent('robot'); setScanN((x) => x + 1); } else choose(f, 'robot'); }
-    else if (scanFloorOf(was) && /^#\/?map\/?$/.test(now) && pick) choose('');
+    if (f && history.state?.mapPaneScan === f) choose('', null, undefined, { floor: f, step: 'scan' });
+    else if (f) { if (f === pick) { setIntent('robot'); setScanN((x) => x + 1); } else choose(f, 'robot'); }
+    else if (scanFloorOf(was) && /^#\/?map\/?$/.test(now)) choose('');
   };
   useEffect(() => { if (sim) return undefined; const f = (e: HashChangeEvent) => onHash.current(e); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [sim]);
   /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
-  const choose = (id: string, then: Intent = null) => {
-    const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };
+  const choose = (id: string, then: Intent = null, version?: string, nextFlow: typeof flow = null) => {
+    const go = () => {
+      setPick(id); setFlow(nextFlow); keptPlan.floor = id; setSel(null); setOpenedVersion(version);
+      setMsg(null); setFound(null); setMake(''); setIntent(then);
+      if (nextFlow) setManage(false);
+    };
     if (leaving.ask && id !== cur?.floor.id) leaving.ask(go); else go();
   };
   const submit = (e: FormEvent) => {
@@ -287,13 +294,13 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   </UploadScreen>;
   if (cur) return <>{sim ? <Floor key={cur.floor.id} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={top} name={label} user={c.user} robots={robots} open0={intent}
       places={places} sel={sel} setSel={setSel} toAdmin={() => setMadmin(true)} run={(x) => scenRun(x, places, vers)} />
-    : <FloorView key={cur.floor.id} scanN={scanN} pickFloor={choose} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={back} toPick={() => choose('')} side={side} name={label} user={c.user} robots={robots} places={places} open0={intent}
+    : <FloorView key={cur.floor.id} scanN={scanN} pickFloor={choose} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={back} toPick={() => choose('')} side={side} name={label} user={c.user} robots={robots} places={places} open0={intent} openedVersion={openedVersion}
       fix={() => { setForm(null); setAsk(null); setMsg(null); setMake('fix'); }} onMeta={putVer} toFlow={(step) => { const f = cur.floor.id; const go = () => { setFlow({ floor: f, step }); setPick(''); keptPlan.floor = ''; setIntent(null); }; if (leaving.ask) leaving.ask(go); else go(); }} toScen={(id) => { keptPlan.floor = cur.floor.id; location.hash = id ? `#/mission/${encodeURIComponent(id)}` : '#/missions'; }} />}   {/* 겹침 «예» = 임무 탭에서 그 임무 · u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층) */}
     {pop}</>;
   const mk = (k: Make) => { setForm(null); setAsk(null); setMsg(null); setMake(k); };
   // W60: 지도 탭 올리기 · 스캔은 고르기 화면 오른쪽 큰 칸 안 흐름(u7/floorflow) 하나. 옛 「어느 층에?」 · 올리기 화면 · 스캔 화면 없음
   if (!sim) return <PickU7 key={flow ? `${flow.floor}:${flow.step}` : ''} admin={admin} cancel={c.cancel} t={t} places={places} vers={vers} choose={choose} note={found} manage={manage} setManage={setManage} onMeta={putVer}
-    user={c.user} robots={robots} start={flow}
+    user={c.user} robots={robots} start={flow} onRestore={() => setFound(null)}
     ed={{ own, busy, edits: !make && edits,
       save: async (kind, id, raw, lv) => {
         const name = raw.trim(), level = Number(lv);
@@ -440,11 +447,11 @@ function useNames(me: User, admin: boolean, cancel?: AbortSignal) {
 
 /** 고른 층: 판 목록(GET /floors/{id}/map-versions) → 승인 판(또는 고른 옛 판) 그림, 보기/편집 토글(승인 판이 있을 때), 아래 접힌 «저장 기록»(옛 판 보기·비교·한때 승인된 판 되돌리기), 새 지도 올리기.
  *  저장·되돌리기는 누구나 바로 새 승인 판 — 서버가 아직 PENDING 으로 받으면 고르지 않고 승인 판을 그대로 보인다. told = 그때 배지 다시 받기 */
-function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix, onMeta, toFlow }: { /** 같은 층 스캔 주소로 다시 옴(Maps 주소 바뀜) · 바뀔 때마다 스캔 화면 */ scanN?: number; pickFloor?: (id: string) => void; toFlow?: (step: FlowStep) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; onMeta?: (v: MapVersion) => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
+function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, openedVersion, fix, onMeta, toFlow }: { /** 같은 층 스캔 주소로 다시 옴(Maps 주소 바뀜) · 바뀔 때마다 스캔 화면 */ scanN?: number; pickFloor?: (id: string) => void; toFlow?: (step: FlowStep) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; openedVersion?: string; fix?: () => void; onMeta?: (v: MapVersion) => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
   /** 시뮬 탭만 — 오른쪽 창 = 시나리오(지도 탭은 지도 요소만) */ scenN?: string; head?: ReactNode; hov?: Scenario | null; scenList?: ReactNode }) {
   const lang = useLang();
   const approved = p.floor.approved_version_id;
-  const [got, setGot] = useState<{ key: string; list: MapVersion[] } | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [sel, setSel] = useState('');
+  const [got, setGot] = useState<{ key: string; list: MapVersion[] } | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0), [sel, setSel] = useState(openedVersion ?? '');
   const [back] = useState(() => (kept.d?.floor === p.floor.id ? kept.d.base : null));   // 폰 틀에서 돌아와 이어 쓰는 편집의 기준 판
   const [editing, setEditing] = useState<MapVersion | null>(back), [done, setDone] = useState<Msg>(null);   // editing = 편집 시작 때 승인 판(저장 기준)
   // 비교 보기, 되돌리기 칸(연 때의 옛 판·승인 판 — 답이 끊겨 목록을 다시 받는 동안에도 칸과 안내가 남게 목록 밖에 둔다)
@@ -486,7 +493,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
   // 로봇으로 만든 지도(RB-SLAM-WEB2): 저장 묶음(slam_bundle)이 있고 내가 그 로봇의 담당 운영자면 «3D 로 보기» = 저장된 3D 칸·2D 격자(서버 묶음 — 담당 운영자만 받음)
   const sb = v?.slam_bundle && user.role === 'OPERATOR' && robots.some((r) => r.id === v.slam_bundle!.robot_id && r.owner === user.id && !r.sim) ? v.slam_bundle : null;   // 묶음 읽기는 담당 운영자(서버 변경 확인 전 그대로)
   // 실내 3D 모형(W3 MAP3D): 판에 model_sha256 이 있으면 «2D / 3D»(null = 없음 · 거절 → 2D 만). 404 면 2D 로 + 서버 까닭 한 줄
-  // 데모 현장(지도 탭): 3D = 시안 공장 모형(서버 모형 유무와 상관없이 · u7/site3d). 실제 현장은 서버 모형(Map3D) 그대로
+  // 실제 · 데모 현장 모두 서버가 이 판에 등록한 모형으로 3D를 연다.
   const model = modelOf(v), [m3, setM3] = useState(false), show3 = m3 && !!model && !editing && !cmp;
   const splat = splatKey(v);
   const vox = voxelOf(v), [d3, setD3] = useState(false), vbusy = false, on3d = d3 && (!!vox || !!sb) && !editing && !cmp;
@@ -610,14 +617,14 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{TRAIL_WHY}</p></div>}
     {v && <div aria-label="이 지도"><div className="h3" style={{ marginTop: '22px' }}>이 지도</div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
     </div><div data-side-foot>
-    {v && <div style={{ fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {real ? (toScen ? '모의 실행도 이 지도 위에서 합니다.' : '') : <span data-demo-ro>{SIM_SAVE}</span>}</div>}
+    {v && <div style={{ fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {!real && <span data-demo-ro>{SIM_SAVE}</span>}</div>}
     {!!list?.length && now && <button type="button" className="btns" style={{ width: '100%', height: '46px', fontSize: '13.5px', marginTop: '12px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
   </div></div>;
   const tg = now && tagOf(now);
   const sideOn = !!v || (flz.length >= 2 && !!pickFloor);   // 왼쪽 칸은 보일 것이 있을 때만(지도 없는 1 층 층 화면 = 칸 없음 · 머리줄 · 칸을 왼쪽 끝부터 · W132)
   const uhead = left && <div className="head" style={sideOn ? undefined : { left: '24px' }}>
     <button type="button" className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} aria-label="모든 지도 보기" data-to-chooser onClick={() => toPick?.()}>{ic(20, <path d="m15 18-6-6 6-6" />)}</button>
-    <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
+    <span className="ttl" style={{ fontSize: '26px' }} translate="no">{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
     {tg && now && <span className={tg[0]} style={{ height: '30px', fontSize: '13px' }}>{tg[1]} · v{now.number}</span>}
     <span style={{ marginLeft: 'auto' }} />
     {model && !on3d && <div className="seg2" role="group" aria-label="2D·3D">

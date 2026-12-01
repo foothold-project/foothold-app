@@ -15,7 +15,8 @@ describe('컴포넌트 글 사전', () => {
   it('값이 섞인 글(규칙)', () => {
     expect(en('K-04 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 새 로봇 추가로 다시 연결합니다.')).toMatch(/^Disconnect K-04\?/);
     expect(en('K-04 로봇을 지울까요? 연결 키가 폐기되고 되돌릴 수 없습니다. 기록은 남습니다.')).toMatch(/^Delete robot K-04\?/);
-    expect(en('큰 공장 · 초안')).toBe('큰 공장 · draft');   // 지도 이름은 그대로
+    expect(en('큰 공장 · 초안')).toBe('Large Factory · Draft');   // 내장 지도 이름
+    expect(en('샘플 현장 · 초안')).toBe('샘플 현장 · draft');
     expect(en('창고 위에서 본 모습 · 눌러 시작 위치 고르기')).toBe('창고 top view · tap to pick a start point');
     expect(en('박OO(운영 관리자)')).toBe('박OO (Operator)');
     expect(en('큰 공장 1층 · 마당과 배관 · 지도 2026-11-28')).toBe('큰 공장 1층 · 마당과 배관 · map 2026-11-28');

@@ -17,6 +17,18 @@ const names = new Map([
   ['배관 층', 'Piping Level'],
   ['경기장 전체', 'Entire Arena'],
   ['경기장', 'Arena'],
+  ['작은 창고', 'Small Warehouse'],
+  ['큰 공장 · 초안', 'Large Factory · Draft'],
+  ['큰 공장 심화 · 초안', 'Large Factory Advanced · Draft'],
+  ['2층 공장 · 초안', 'Two-Story Factory · Draft'],
+  ['요소 코스 · 초안', 'Obstacle Course · Draft'],
+  ['붕괴 주택 · 초안', 'Collapsed House · Draft'],
+  ['공정동 A', 'Process Building A'],
+  ['공정동 A · 초안', 'Process Building A · Draft'],
+  ['연결 건물', 'Connected Building'],
+  ['1층 · 펌프 · 압축기', 'Floor 1 · Pumps · Compressors'],
+  ['2층 · 관제 · 전기', 'Floor 2 · Control · Electrical'],
+  ['3층 · 옥상 밸브', 'Floor 3 · Roof Valves'],
 ]);
 
 export function mapName(name: string, lang: Lang) {
