@@ -11,6 +11,7 @@ import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
 import u1AppCss from '../screens/u1.app.css?raw';
 import { MAP_NONE } from '../drive';
+import driveSrc from '../drive.tsx?raw';
 import { emptyArtSrc } from '../emptyart';
 import pickSrc from '../screens/u7/pick.tsx?raw';
 import floorFlowSrc from '../screens/u7/floorflow.tsx?raw';
@@ -91,5 +92,17 @@ describe('W165 폰 조종 지도 칸 「지도 없음」 = 지도 탭 빈 층과
   });
   it('그림 크기는 CSS 한 곳에서(카드 안 · 폰 높이를 넘지 않게)', () => {
     expect(u1AppCss).toMatch(/\.u1d \.u1-mapnone img\.u1-mapnone-art\{[^}]*width:/);
+  });
+});
+
+describe('W165 이어서: 폰 작은 지도 칸(MapView) 빈 상태 = 그림만 · 개발자 말 없음', () => {
+  const body = driveSrc.slice(driveSrc.indexOf('function MapView('), driveSrc.indexOf('\n}\n', driveSrc.indexOf('function MapView(')));
+  it('「지도·라이다 자료 없음 · 기능 준비 중」 글이 조종 화면 소스에 없다(작은 칸 · 큰 칸 모두)', () => {
+    expect(driveSrc).not.toContain('지도·라이다 자료 없음');
+    expect(driveSrc).not.toContain('REAL_MAP');
+  });
+  it('자료 없는 작은 칸 = 큰 칸 빈 상태와 같은 map 그림 · 글 없음(같은 말 두 번 없음) · 읽기 도구에는 「지도 없음」', () => {
+    expect(body).toMatch(/aria-label="지도 없음" data-map-none><EmptyArt kind="map"[^>]*\/><\/div>/);
+    expect(body).not.toMatch(/<span>지도 없음<\/span>/);
   });
 });
