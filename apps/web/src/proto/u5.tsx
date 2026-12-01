@@ -197,7 +197,7 @@ export type TileFacts = {
   /** 정지 한 줄(serverdrive stopLine 과 같은 판정 · 미전달 · 현장 관문 포함). 정지를 보낸 적 없으면 null */ stop: { tone: string; text: string } | null;
   mode: string; mission: { name: string; done: number; total: number } | null; place: string;
   incident?: Event;
-  bat: [string, string]; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null; /** 문턱 넘은 관절 모두(높은 순 · 묶음 글 heatGroup) */ hots: Hot[];
+  bat: [string, string, '' | ' w' | ' r']; temp: [string, string, '' | ' w' | ' r']; link: [string, string, '' | ' w']; who: [string, string]; hot: { t: number; j: string } | null; /** 문턱 넘은 관절 모두(높은 순 · 묶음 글 heatGroup) */ hots: Hot[];
 };
 export function facts(x: Robot, me: string, places: Map<string, string>, av?: Avail, incident?: Event): TileFacts {
   // 데모 로봇(가용 demo = true)은 시뮬이어도 실기 타일과 똑같이(2.0 m 뒤 모형 · 배터리 · 온도 · 연결 · 걸음 · 담당), 차이는 «데모» 칩 하나. 시뮬 꼴은 사용자 시뮬만
@@ -230,6 +230,7 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
   const who: [string, string] = holder ? [holder.id === me ? '나' : holder.name, holder.type === 'RUN' ? '임무' : driving ? '조종' : '조종권'] : [x.owner ? (x.owner === me ? '나' : ownerName(x)) : NONE_VAL, '담당자'];
   // 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기 모형 없으면 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. null 이면 % 만(지어내지 않음)
   const ml = (s?.battery as { minutes_left?: number | null } | null | undefined)?.minutes_left, left = typeof ml === 'number' && Number.isInteger(ml) && ml >= 0 && ml <= 1440 ? ml : null;
+  const batTone = x.attention?.includes('BATTERY_CRITICAL') ? 'r' : x.attention?.includes('BATTERY_LOW') ? 'w' : null;
   const bat = x.battery != null ? `${batPct(x.battery)} %` : null, tv = h ? lastly(x, `${Math.round(h.t)} °C`, x.seenAt) : null;
   return {
     stop: x.unknown === 'summary' ? null : tileStop(rt.get(x.id)),
@@ -238,7 +239,8 @@ export function facts(x: Robot, me: string, places: Map<string, string>, av?: Av
     incident, sim, lostNow: gone, lostAt: gone ? hm(x.seenAt) ?? '' : null, paused,
     act, walk, onRun, driving, mode: s?.gait?.gait ? GAIT_NAME[s.gait.gait] ?? s.gait.gait : '', mission: m, place, hot: h, hots,
     // 시뮬도 서버가 배터리 · 관절 온도를 보낸다(조정 02:30 · K-08). 값이 없으면 실기 · 데모 · 시뮬 모두 줄표(로봇 탭 EMPTY 와 한 규칙 · 팀장 11:32 W50 실기 Go2 X 빈칸)
-    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : ''] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : ''],
+    // W189: 배터리 주의 · 경고 = 서버 attention(로봇 탭 W186 과 한 규칙). 정지 잠금 배지가 있어도 배터리 칸 덧말 · 색으로 남음
+    bat: bat == null ? [NONE_VAL, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : '', ''] : batTone ? [bat, batTone === 'r' ? '배터리 매우 낮음' : '배터리 낮음', ` ${batTone}` as ' w' | ' r'] : [bat, charging ? '충전 중' : av?.job ? (av.job.kind === 'maint' ? '점검 중' : '배터리 교체') : left != null ? `약 ${left} 분` : '', ''],
     temp: tv ? [tv, hs ? HEAT_WORD[hs] : '보통', heatRed(hs) ? ' r' : hs ? ' w' : ''] : [NONE_VAL, '', ''],
     link: sim ? ['서버', '시뮬 계산', ''] : gone ? ['연결 중', hm(x.seenAt) ? `${hm(x.seenAt)} 끊김` : '', ' w'] : x.online ? ['연결', lat != null ? `${Math.round(lat)} ms` : '', ''] : [st.text, '', ''],
     who,
@@ -449,7 +451,7 @@ function BadgeTag({ b }: { b: Badge }) {
 
 /** 아래 네 칸: 배터리 · 관절 온도 · 연결 · 담당자. 타일(대수가 문턱 이하) 또는 고른 로봇 정보 칸(문턱 넘음)에 */
 function Sts({ f }: { f: TileFacts }) {
-  return <div className="sts"><div className="s" data-fact="battery">{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
+  return <div className="sts"><div className={`s${f.bat[2]}`} data-fact="battery" data-tone={f.bat[2].trim() || undefined}>{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
 /** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
 function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {

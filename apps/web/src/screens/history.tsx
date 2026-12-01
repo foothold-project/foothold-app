@@ -284,14 +284,14 @@ const BELL_TOP_PHONE = 3;
 /** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
 export type BellRoute = (link: string) => { go?: string; why?: string };
 /** down = 서버 끊김 띠가 떠 있음(폰 조종 화면 · W161): 그동안 칸 안 오류 · 빈 · 불러오는 중 글을 쓰지 않고 받아 둔 목록 그대로(띠 한 곳이 안내). 복귀하면 곧바로 다시 받음 · 「모두 읽음」 · 낱 알림 줄은 그동안 비활성(회색 · 읽음 POST 0 · W163 · W169). PC 머리 종도 받음(W169) · 빈 목록은 글 없이 그림만(W169) */
-export function Bell({ cancel, face, pop, route, down = false }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute; down?: boolean }) {
+export function Bell({ cancel, face, pop, route, down = false, isleNames }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute; down?: boolean; /** 섬이 열린 로봇 이름(W189): 다른 로봇의 잠금 알림은 그 섬 줄이 아니라 머리줄 가운데 섬으로 */ isleNames?: string[] }) {
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const whyEl = useRef<HTMLParagraphElement>(null), lang = useLang();
   // 새 정지 잠금 알림(W184): 처음 받은 목록 뒤에 새로 들어온 것만 섬에 한 번(TOAST_MS 펼친 뒤 올라가 사라짐). 끄는 설정 없음.
   //  섬 자리는 있던 길 그대로: 로봇 탭(로봇 섬이 열림 · PC) = 로봇 섬 줄(useIslandFeed), 그 밖 = 머리줄 가운데 섬 · 폰 띠(useToast)
   const seen = useRef<Set<string> | null>(null), [fresh, setFresh] = useState<Notification | null>(null);
   useEffect(() => { if (!fresh) return undefined; const t = setTimeout(() => setFresh(null), TOAST_MS + TOAST_LEAVE_MS); return () => clearTimeout(t); }, [fresh]);
-  const fn = fresh && latchNote(fresh, lang), isleOn = useIslandRobots().length > 0 && !route;
+  const fn = fresh && latchNote(fresh, lang), isleOn = useIslandRobots().length > 0 && !route && (!isleNames || (!!fn && isleNames.includes(fn.robot)));   // W189: K-09 섬에 늦게 온 K-03 잠금 알림이 붙지 않게
   const latchEl = fn ? <span key={`latch-${fresh!.id}`} data-latch-note={fn.robot} translate="no">{`${fn.title} · ${fn.body}`}</span> : null;
   useToast(`latch-${fresh?.id ?? ''}`, latchEl && !isleOn ? isleLine(latchEl) : null);
   useIslandFeed('latch-note', latchEl && isleOn ? [latchEl] : null);

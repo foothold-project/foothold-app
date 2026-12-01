@@ -23,10 +23,20 @@ function textOf(n: ReactNode): string {
   return '';
 }
 
+/** 단추 밖 글(W189): ▲ ■ 와 단추(「닫기」 등)만 있고 글이 빈 줄은 섬에 넣지 않음(빈 상태 · 아이콘과 「닫기」 만 남은 섬) */
+function bodyOf(n: ReactNode): string {
+  if (n == null || typeof n === 'boolean') return '';
+  if (typeof n === 'string' || typeof n === 'number') return String(n);
+  if (Array.isArray(n)) return n.map(bodyOf).join('');
+  if (!isValidElement(n) || n.type === 'button') return '';
+  const c = (n.props as { children?: ReactNode }).children;
+  return c == null && typeof n.type !== 'string' ? '\u0001' : bodyOf(c);   // 글을 속에서 짓는 부품(NoteText · Ago)은 글이 있는 것으로
+}
+export const blankLine = (el: ReactElement) => !bodyOf(el).replace(/[■▲\s]/g, '');
 function toCards(items: ReactNode): Card[] {
   const out: Card[] = [];
   Children.forEach(items, (el) => {
-    if (!isValidElement(el)) return;
+    if (!isValidElement(el) || blankLine(el)) return;
     const key = String(el.key ?? out.length);
     const t = (el.props as Record<string, unknown>)['data-tone'];
     out.push({ key, sig: `${key}\u0000${textOf(el)}`, tone: t === 'info' || t === 'warn' || t === 'ok' ? t : 'safe', el });
@@ -346,7 +356,8 @@ let feedSnap: ReactElement[] = [];
 const feedSubs = new Set<() => void>();
 const feedBump = () => { feedSnap = [...feed.values()].flat(); feedSubs.forEach((f) => f()); };
 const feedSub = (f: () => void) => { feedSubs.add(f); return () => { feedSubs.delete(f); }; };
-export function useIslandFeed(key: string, els: ReactElement[] | null) {
+export function useIslandFeed(key: string, els0: ReactElement[] | null) {
+  const els = els0 && els0.filter((e) => !blankLine(e));
   const sig = els ? els.map((e) => `${String(e.key)}\u0000${textOf(e)}\u0000${(e.props as Record<string, unknown>)['data-persist'] ? 1 : 0}`).join('\u0001') : '';
   useEffect(() => {
     if (!els?.length) return undefined;
