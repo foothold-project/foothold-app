@@ -194,7 +194,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
   });
   const start = async () => { await open(false); location.hash = '#/fleet'; await flush(); await click($('[data-u4-add]')); await click($('[data-u4-next]')); };
   const scr = () => $('[data-u2]')?.dataset.u2;
-  const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+  const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
   const step = () => { const l = $('.addf-steps')!; return { active: [...l.children].indexOf(l.querySelector('[aria-current="step"]')!), complete: l.querySelectorAll('[data-complete]').length }; };
   afterEach(() => { vi.useRealTimers(); st = 'WAITING'; });
 
@@ -212,8 +212,8 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => [c.method, c.path, c.body])).toEqual([['POST', '/pairing/offer/of1/send-to-phone', { code: OFFER.code }]]);
     expect(calls.some((c) => c.path.includes(OFFER.code))).toBe(false);
     expect($('[data-u2-how]')!.textContent).toBe(HOW);   // 한 문장(같은 뜻 두 번 없음 · mai 20:04)
-    expect($('[data-u2-wait]')!.textContent).toBe('로봇이 읽기를 기다리는 중');
-    expect($('[data-u2-phone]')!.textContent).toBe('폰으로 다시 보내기');
+    expect($('[data-u2-wait]')!.textContent).toMatch(/^기다리는 중 \(남은 시간 \d:\d\d\)$/);
+    expect($('[data-u2-phone]')!.textContent).toMatch(/^폰에 보냄 · \d\d:\d\d$/);
     st = 'READ';
     await tick();
     expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);
