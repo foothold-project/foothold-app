@@ -185,7 +185,8 @@ std::string line(const Row& row) {
             out << ",\"gait\":\"" << row.info.text << "\",\"holding\":false";
         if (row.event == Event::app_key)
             out << ",\"key\":\"" << row.info.text << "\",\"started\":" << (row.info.value ? "true" : "false");
-        if (row.event == Event::handover_refused)
+        if (row.event == Event::handover_refused || row.event == Event::ame2_unavailable ||
+            (row.event == Event::depth_lost && row.info.text))
             out << ",\"reason\":\"" << row.info.text << '"';
         if (row.event == Event::app_drop)
             out << ",\"reason\":\"" << row.info.text << "\",\"dropped\":" << row.info.value;

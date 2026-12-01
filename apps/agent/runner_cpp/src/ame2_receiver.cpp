@@ -2,7 +2,6 @@
 
 #include "foothold/depth_receiver.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <sys/socket.h>
@@ -30,9 +29,13 @@ bool valid_pose(const Header& h) {
 }
 
 bool valid_grid(const ame2::Grid& grid) {
-    return std::all_of(grid.begin(), grid.end(), [](float v) {
-        return v == ame2::empty_cell || (std::isfinite(v) && v >= ame2::grid_z_min && v <= ame2::grid_z_max);
-    });
+    bool has_terrain = false;
+    for (float v : grid) {
+        if (v == ame2::empty_cell) continue;
+        if (!std::isfinite(v) || v < ame2::grid_z_min || v > ame2::grid_z_max) return false;
+        has_terrain = true;
+    }
+    return has_terrain;
 }
 }
 
@@ -48,6 +51,10 @@ const Ame2Input* Ame2Receiver::latest(Tick now) {
     for (int n = 0; n < max_datagrams_per_tick; ++n) {
         const auto size = recv(fd_, &packet, sizeof(packet), MSG_TRUNC);
         if (size < 0) break;   // EAGAIN: drained
+        if (size != sizeof(Header) && size != sizeof(FramePacket)) {
+            ++rejected_;
+            continue;
+        }
         const auto& h = packet.header;
         const Tick stamp{std::chrono::nanoseconds(h.nanoseconds)};
         const bool timely = h.nanoseconds > 0 && stamp <= now;

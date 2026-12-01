@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -24,6 +25,17 @@ def quat_yaw(yaw):
 def center(i, j):
     """Odometry-frame x, y of grid cell (i, j) for a base at the origin with yaw 0."""
     return -.70 + .04 * i, -.94 + .04 * j
+
+
+def test_source_stamps_do_not_refresh_on_duplicate_or_regression():
+    clocks = b.SourceStamps()
+    assert not clocks.advance('odom', SimpleNamespace(sec=0, nanosec=0))
+    first = SimpleNamespace(sec=1, nanosec=10)
+    assert clocks.advance('odom', first)
+    assert not clocks.advance('odom', first)
+    assert not clocks.advance('odom', SimpleNamespace(sec=1, nanosec=9))
+    assert clocks.advance('depth', first)
+    assert clocks.advance('odom', SimpleNamespace(sec=1, nanosec=11))
 
 
 def test_base_from_odom():

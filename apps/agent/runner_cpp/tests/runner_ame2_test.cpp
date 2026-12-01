@@ -276,6 +276,14 @@ void switching() {
     r.tick(start_up);
     check(r.runner.policy_kind() == PolicyKind::start && std::string(r.runner.policy_name()) == "start",
           "AME-2 -> START when stopped");
+
+    Rig no_model(false);
+    no_model.tick(start_up);
+    no_model.wait(3600ms);
+    const auto steps = no_model.runner.policy_steps();
+    no_model.wait(200ms, start_down);
+    check(no_model.runner.policy_kind() == PolicyKind::start && no_model.runner.policy_steps() > steps,
+          "holding a refused AME-2 key does not pause START inference");
 }
 
 // The ±1.6 rad envelope count (mai 12/01 00:56): per joint, cumulative and over the last 50 adopted steps.
@@ -339,9 +347,10 @@ void app_key_ame2() {
         r.runner.ame2_input(&r.input);
         const auto phase = r.runner.phase();
         const auto move = r.runner.move();
+        const auto* policy = r.runner.policy_name();
         r.runner.tick(r.time, r.state);
         return app.settle(r.time, phase, move, r.runner.phase(), r.runner.move(), r.runner.refusal(),
-                          r.runner.policy_name());
+                          r.runner.policy_name(), policy);
     };
     send("\"stop\":0,\"id\":1");   // a new runner starts locked: release first
     step();
@@ -354,6 +363,39 @@ void app_key_ame2() {
     acks = step();
     check(acks.size() == 1 && ack_json(acks[0]).find("\"policy\":\"ame2\"") != std::string::npos,
           "ack policy ame2: " + (acks.empty() ? std::string() : ack_json(acks[0])));
+    for (int i = 0; i < 240; ++i) step();
+    send("\"key\":\"START+UP\",\"action\":\"StartPolicy\",\"request_id\":\"switch-start\"");
+    acks = step();
+    check(acks.size() == 1 && std::string(acks[0].result) == "STARTED" && std::string(r.runner.policy_name()) == "start",
+          "in-place switch to START is acknowledged");
+    for (int i = 0; i < 240; ++i) step();
+    send("\"key\":\"START+DOWN\",\"action\":\"Ame2Policy\",\"request_id\":\"switch-ame2\"");
+    acks = step();
+    check(acks.size() == 1 && std::string(acks[0].result) == "STARTED" && std::string(r.runner.policy_name()) == "ame2",
+          "in-place switch to AME-2 is acknowledged");
+    send("\"vx\":0.4,\"vy\":0,\"wz\":0");
+    step();
+    for (int i = 0; i < 40; ++i) step();
+    check(!r.ame2.jobs.empty() && r.ame2.jobs.back().cmds[0] > 0, "AME-2 consumes app velocity");
+    for (int i = 0; i < 25; ++i) step();
+    check(!r.ame2.jobs.empty() && r.ame2.jobs.back().cmds[0] == 0 && !r.state.app_stop,
+          "300 ms without app velocity gives zero without a STOP lock");
+    send("\"vx\":0.4,\"vy\":0,\"wz\":0");
+    for (int i = 0; i < 5; ++i) step();
+    check(!r.ame2.jobs.empty() && r.ame2.jobs.back().cmds[0] > 0, "fresh app velocity resumes without release");
+    send("\"key\":\"START+UP\",\"action\":\"StandUp\",\"request_id\":\"already-standing\"");
+    acks = step();
+    check(acks.size() == 1 && std::string(acks[0].result) == "IGNORED" && r.runner.policy_kind() == PolicyKind::ame2,
+          "StandUp while upright does not change the selected policy");
+    send("\"key\":\"L2+B\",\"action\":\"Damp\",\"request_id\":\"damp\"");
+    step();
+    check(r.runner.phase() == Phase::damping, "Damp before the re-stand");
+    send("\"key\":\"START+UP\",\"action\":\"StandUp\",\"request_id\":\"restand-ame2\"");
+    acks = step();
+    check(acks.size() == 1 && std::string(acks[0].result) == "STARTED", "AME-2 StandUp acknowledged");
+    for (int i = 0; i < 820; ++i) step();
+    check(r.runner.phase() == Phase::policy && r.runner.policy_kind() == PolicyKind::ame2,
+          "StandUp from damp keeps AME-2");
     // Without a map source the same key is refused with the reason.
     Rig none;
     none.feed = false;

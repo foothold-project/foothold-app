@@ -62,7 +62,7 @@ endif()
 
 option(FOOTHOLD_WITH_ORT "Build the ONNX Runtime integration" OFF)
 set(FOOTHOLD_VECTOR_BUNDLE "" CACHE PATH "Directory containing the canonical test vectors")
-set(FOOTHOLD_AME2_VECTORS "/home/jay/data/foothold/ame2-orin-vectors-1130/vectors" CACHE PATH
+set(FOOTHOLD_AME2_VECTORS "" CACHE PATH
     "AME-2 m20000 ONNX files and npz test vectors (policy_*.npz, mapper_*.npz)")
 if(FOOTHOLD_WITH_ORT)
     find_path(ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h REQUIRED)
@@ -72,7 +72,7 @@ if(FOOTHOLD_WITH_ORT)
     target_include_directories(foothold_ort SYSTEM PRIVATE "${ONNXRUNTIME_INCLUDE_DIR}")
     target_link_libraries(foothold_ort PUBLIC foothold_core PRIVATE "${ONNXRUNTIME_LIBRARY}" OpenSSL::Crypto)
     target_compile_options(foothold_ort PRIVATE -Wall -Wextra -Wpedantic)
-    if(BUILD_TESTING)
+    if(BUILD_TESTING AND FOOTHOLD_AME2_VECTORS)
         # AME-2 ONNX parity on the lead-lx test vectors (outside the repository; skipped when absent).
         add_executable(ame2_vectors tests/ame2_vectors.cpp)
         target_link_libraries(ame2_vectors PRIVATE foothold_ort)
@@ -116,10 +116,12 @@ if(FOOTHOLD_WITH_ORT)
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_schedule.py"
             "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}")
         set_tests_properties(runner_schedule PROPERTIES TIMEOUT 25 SKIP_RETURN_CODE 77)
-        add_test(NAME runner_ame2_dry_run COMMAND "${Python3_EXECUTABLE}"
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_ame2_cli.py"
-            "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}" "${FOOTHOLD_AME2_VECTORS}")
-        set_tests_properties(runner_ame2_dry_run PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+        if(FOOTHOLD_AME2_VECTORS)
+            add_test(NAME runner_ame2_dry_run COMMAND "${Python3_EXECUTABLE}"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tests/runner_ame2_cli.py"
+                "$<TARGET_FILE:foothold_start>" "${FOOTHOLD_VECTOR_BUNDLE}" "${FOOTHOLD_AME2_VECTORS}")
+            set_tests_properties(runner_ame2_dry_run PROPERTIES TIMEOUT 60 SKIP_RETURN_CODE 77)
+        endif()
     endif()
     if(FOOTHOLD_WITH_UNITREE)
         target_compile_definitions(foothold_start PRIVATE FOOTHOLD_UNITREE)

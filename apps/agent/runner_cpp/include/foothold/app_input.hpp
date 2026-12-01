@@ -36,6 +36,7 @@ struct AppPacket {
     std::optional<Wanted> velocity;
     std::optional<bool> stop;    // set for a stop packet
     std::int64_t stop_id = 0;    // the STOP this stop packet sets or releases
+    bool restand = false;        // stand up in the selected policy, without switching it
     std::optional<AppGoal> goal; // set for a goal packet
     std::string token;
 };
@@ -74,9 +75,10 @@ public:
     void apply(Tick now, LowState& state);
     // After Runner::tick: results for every packet received since the last settle.
     // `refusal` is Runner::refusal() (e.g. not_stopped for a factory handover while moving).
-    // `policy` is Runner::policy_name() (the ack "policy" field in the policy phase; null reads as "start").
+    // Policy names before and after the tick distinguish in-place switches from ignored keys.
     std::vector<AppAck> settle(Tick now, Phase before, Move before_move, Phase after, Move after_move,
-                               const char* refusal = nullptr, const char* policy = nullptr);
+                               const char* refusal = nullptr, const char* policy = nullptr,
+                               const char* policy_before = nullptr);
     std::uint64_t dropped() const { return dropped_; }
 
 private:

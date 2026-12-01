@@ -286,6 +286,19 @@ def base_in_body_choice(cli_values):
     return values, source, line
 
 
+class SourceStamps:
+    """Drop repeated and out-of-order source messages before assigning a receive timestamp."""
+    def __init__(self):
+        self.latest = {}
+
+    def advance(self, source, stamp):
+        ns = stamp.sec * 1_000_000_000 + stamp.nanosec
+        if ns <= self.latest.get(source, 0):
+            return False
+        self.latest[source] = ns
+        return True
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--socket', required=True)
@@ -296,6 +309,7 @@ def main():
     parser.add_argument('--cloud', default='/cloud_registered')
     parser.add_argument('--topic', default='/camera/camera/depth/image_rect_raw')
     parser.add_argument('--camera-info', default='/camera/camera/depth/camera_info')
+    parser.add_argument('--first-grid', help='write the first fused grid and pose to a new NPZ for dry-run inspection')
     args = parser.parse_args()
     values, _, line = base_in_body_choice(args.base_in_body)
     base_in_body = matrix_arg(values)
@@ -305,7 +319,7 @@ def main():
         raise SystemExit('the AME-2 bridge requires ROS_LOCALHOST_ONLY=1')
     import rclpy
     from nav_msgs.msg import Odometry
-    from rclpy.qos import qos_profile_sensor_data
+    from rclpy.qos import QoSProfile, ReliabilityPolicy
     from sensor_msgs.msg import CameraInfo, Image, PointCloud2
 
     rclpy.init()
@@ -313,7 +327,9 @@ def main():
     destination = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     destination.setblocking(False)
     builder = FrameBuilder(base_in_body)
+    stamps = SourceStamps()
     calibration = rays = None
+    first_grid = args.first_grid
 
     def send(packet):
         try:
@@ -323,6 +339,8 @@ def main():
 
     def odom(message):
         now = time.monotonic_ns()
+        if not stamps.advance('odom', message.header.stamp):
+            return
         p, q = message.pose.pose.position, message.pose.pose.orientation
         try:
             pose = builder.odom(now / 1e9, (p.x, p.y, p.z), (q.w, q.x, q.y, q.z))
@@ -331,12 +349,19 @@ def main():
         send(pose_packet(now, pose))
 
     def emit(frame):
+        nonlocal first_grid
         if frame is not None:
             older, pose, grid = frame
             send(frame_packet(int(older * 1e9), pose, grid))
+            if first_grid is not None:
+                with open(first_grid, 'xb') as out:
+                    np.savez(out, stamp_s=older, base_odom=pose, grid=grid)
+                first_grid = None
 
     def cloud(message):
         now = time.monotonic_ns()
+        if not stamps.advance('cloud', message.header.stamp):
+            return
         fields = {f.name: f for f in message.fields}
         if any(n not in fields or fields[n].datatype != 7 or fields[n].count != 1 for n in 'xyz'):
             return   # float32 x, y, z only
@@ -359,7 +384,7 @@ def main():
 
     def image(message):
         now = time.monotonic_ns()
-        if calibration is None or message.encoding != '16UC1':
+        if calibration is None or message.encoding != '16UC1' or not stamps.advance('depth', message.header.stamp):
             return
         width, height = calibration[4:]
         if (message.width, message.height) != (width, height) or message.step < width * 2 \
@@ -369,11 +394,12 @@ def main():
                            buffer=bytes(message.data), strides=(message.step, 2))
         emit(builder.depth_scan(now / 1e9, rays.points(depth.astype(np.float32) / 1000.)))
 
+    latest_only = QoSProfile(depth=1, reliability=ReliabilityPolicy.BEST_EFFORT)
     subscriptions = (
-        node.create_subscription(Odometry, args.odom, odom, qos_profile_sensor_data),
-        node.create_subscription(PointCloud2, args.cloud, cloud, qos_profile_sensor_data),
-        node.create_subscription(CameraInfo, args.camera_info, info, qos_profile_sensor_data),
-        node.create_subscription(Image, args.topic, image, qos_profile_sensor_data),
+        node.create_subscription(Odometry, args.odom, odom, latest_only),
+        node.create_subscription(PointCloud2, args.cloud, cloud, latest_only),
+        node.create_subscription(CameraInfo, args.camera_info, info, latest_only),
+        node.create_subscription(Image, args.topic, image, latest_only),
     )
     try:
         rclpy.spin(node)

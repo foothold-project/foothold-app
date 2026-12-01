@@ -11,15 +11,14 @@
       보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED (이 요청의 회신) -> START 표시 파일이 있고 실행기 상태
       (0.2 초 안) 가 policy 면 SUCCEEDED · OK (표시 파일만으로는 아님: 서기 전에 생긴다).
       20 초 안에 안 붙으면 GAIT_TIMEOUT. 실행기 앱 입력 (FH_START_MOVE_PORT) 이 없으면 GAIT_UNSUPPORTED.
-  START (LOWLEVEL, 실행기가 쥠)
+    ame2 -> 같은 관문으로 실행기 START+DOWN (FH_AME2_ENABLED=1).
+  START / AME-2 (LOWLEVEL, 실행기가 쥠)
     classic -> 실행기 키 START+RIGHT (ClassicWalk), sport -> START+LEFT (FreeWalk). 실행기가 멈춘 뒤 1 초를 다시
       확인하고 앉아 순정으로 넘긴다. 보냄 RUNNING · RUNNER_SENT -> 실행기 STARTED 면 RUNNING · RUNNER_STARTED ->
       표시 파일이 사라지고 순정 SportModeState 로 확인되면 SUCCEEDED · OK (mai 11/30 23:45, 표시 파일만으로는 아님:
       실행기는 앉힌 채 순정으로 돌려줄 때 지운다). classic 은 error_code 2010 이고 서 있음, sport 는 error_code 100 이고
       서 있음 (2010 이 아닌 것만으로는 아님, reviewer). 20 초 안에 확인이 안 되면 GAIT_TIMEOUT.
-    start -> START 정책 중이면 그대로 SUCCEEDED · OK. AME2 정책 중이면 GAIT_UNSUPPORTED (AME2 -> START 키 없음).
-    ame2 -> AME2 정책 중이면 그대로 SUCCEEDED · OK (그 밖은 아래 GAIT_NOT_READY).
-  ame2 -> GAIT_NOT_READY (student ONNX 받기 전).
+    start / ame2 -> 같은 정책이면 즉시 OK. 다른 정책으로 바꿀 때는 같은 실행기 키를 보내고 신선한 정책 이름으로 확인한다.
 
 걸음 칩 (state().gait, 서버로는 metrics.gait_mode): Go2 X 1.1.15 SportModeState 의 mode · gait_type 은 늘 0 이고
 하위 모드를 가르는 값은 error_code 하나 (11/30 trace 조사). 2010 = 순정 Classic (리모컨 START+RIGHT · 실행기 넘김 직후
@@ -29,6 +28,7 @@
   저수준: 실행기 상태 응답의 policy 칸 그대로 ('start' · 'ame2'). 칸이 없거나 모르는 이름이면 None (start 로 채우지 않음).
   끊김 · 신선한 상태 없음 (SportModeState · 실행기 상태 0.2 초): None.
 """
+import os
 
 GAITS = ('classic', 'sport', 'start', 'ame2')
 RUNNER_KEY = ('START+RIGHT', 'ClassicWalk')
@@ -45,11 +45,11 @@ ACTION_CODES = {
     'STOPPED': 'GAIT_CANCELLED', 'UNSUPPORTED': 'GAIT_UNSUPPORTED',
 }
 START_KEY = ('START+UP', 'StartPolicy')
-AME2_KEY = ('START+DOWN', 'Ame2Policy')   # runner_cpp/src/app_input.cpp (12/01)
+POLICY_KEYS = {'start': START_KEY, 'ame2': ('START+DOWN', 'Ame2Policy')}
 RUNNER_REASONS = {'stopped': 'GAIT_LATCHED', 'not_stopped': 'GAIT_MOVING', 'remote': 'GAIT_BUSY', 'busy': 'GAIT_BUSY', 'phase': 'GAIT_NOT_STANDING',
                   # AME-2 refusals (runner.cpp ame2_unready): no model, no pose / map source, stale pose or map
                   'not_loaded': 'GAIT_NOT_READY', 'no_map_source': 'GAIT_NOT_READY', 'pose_stale': 'GAIT_NOT_READY',
-                  'map_stale': 'GAIT_NOT_READY'}
+                  'map_stale': 'GAIT_NOT_READY', 'depth_stale': 'GAIT_NOT_READY'}
 
 
 def valid(request_id, gait):
@@ -59,6 +59,7 @@ def valid(request_id, gait):
 class Gait:
     def __init__(self, sink):
         self.sink = sink
+        self.ame2_enabled = os.environ.get('FH_AME2_ENABLED') == '1'
         self.result = None
         self.pending = None   # dict(request_id, gait, route='factory' | 'runner', deadline)
         self._unknown_code = None   # 마지막으로 기록한 모르는 error_code (바뀔 때만 다시 기록)
@@ -71,56 +72,43 @@ class Gait:
         정지 잠김이면 어느 길이든 아무것도 시작하지 않는다 (SF-02: 넘김 키는 몸을 다시 세운다)."""
         from .sink import start_active
         s = self.sink
-        if gait == 'ame2' and s.runner is not None and not start_active():
-            return self._factory_ame2(request_id, lease, moving=moving, latched=latched)
         with s._lock:
             if self.pending is not None:
                 self.refresh()
-            running = self._running_policy() if start_active() else None
+            lowlevel = start_active()
+            running = self.policy if lowlevel else None
             code = ('GAIT_LATCHED' if latched or s.latched else
-                    'GAIT_NOT_READY' if gait == 'ame2' and running != 'ame2' else
+                    'GAIT_NOT_READY' if gait == 'ame2' and running != 'ame2'
+                    and (not self.ame2_enabled or s.runner is None) else
                     'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
                     'GAIT_BUSY' if self.pending is not None or s.chain.active else   # 이어 하기 도중 (검토 C2)
                     'GAIT_MOVING' if moving else None)
-            if code is None and not start_active():
-                if gait == 'start':
-                    code = ('GAIT_UNSUPPORTED' if s.runner is None else
-                            'GAIT_LATCHED' if s._operator_stop else self._still_standing())
-                    if code is None:
-                        try:
-                            s.runner.key(*START_KEY, request_id)
-                        except OSError:
-                            self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
-                            return False
-                        self.pending = dict(request_id=request_id, gait=gait, route='start_key', deadline=s.now()+DEADLINE_S)
-                        self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
-                        # Codex r3 P1 #3: 넘김 동안 화면 조종 0 (sink.movement_reason · drain), 끝난 뒤 손 뗌 한 번
-                        s._wait_operator_neutral = True
-                        return False
+            if code is None and gait in POLICY_KEYS:
+                if gait == running:
+                    self._report(request_id, gait, 'SUCCEEDED', 'OK')
+                    return False
+                if s.runner is None or (lowlevel and not self.ame2_enabled):
+                    code = 'GAIT_BUSY' if lowlevel and s.runner is not None and running is None else 'GAIT_UNSUPPORTED'
+                elif s._operator_stop:
+                    code = 'GAIT_LATCHED'
+                elif s.actions.busy or s._posture is not None or (lowlevel and running is None):
+                    code = 'GAIT_BUSY'
                 else:
+                    code = self._still_standing() if not lowlevel else None  # runner checks low-level stillness
+                if code is None:
+                    return self._send_runner(request_id, gait, POLICY_KEYS[gait], 'start_key')
+            elif code is None:
+                if not lowlevel:
                     queued = s.actions.request(request_id, 'ClassicWalk', {'enabled': gait == 'classic'}, lease, False)
                     self.pending = dict(request_id=request_id, gait=gait, route='factory', deadline=None)
                     self.refresh()
                     return queued
-            elif code is None:
-                if gait == running:
-                    self._report(request_id, gait, 'SUCCEEDED', 'OK')
-                    return False
-                if gait in ('start', 'ame2'):
-                    code = ('GAIT_UNSUPPORTED' if s.runner is None or running is not None else 'GAIT_BUSY')
-                elif s.runner is None:
+                if s.runner is None:
                     code = 'GAIT_UNSUPPORTED'
                 elif s.actions.busy or s._posture is not None:
                     code = 'GAIT_BUSY'
                 else:
-                    try:
-                        s.runner.key(*RUNNER_KEYS[gait], request_id)
-                    except OSError:
-                        self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
-                        return False
-                    self.pending = dict(request_id=request_id, gait=gait, route='runner', deadline=s.now()+DEADLINE_S)
-                    self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
-                    return False
+                    return self._send_runner(request_id, gait, RUNNER_KEYS[gait], 'runner')
             self._report(request_id, gait, 'REJECTED', code)
             return False
 
@@ -132,30 +120,18 @@ class Gait:
                 or s._ramp_velocity != (0., 0., 0.) or not sample['still'] else
                 'GAIT_NOT_STANDING' if sample['state'] != 'STANDING' else None)
 
-    def _factory_ame2(self, request_id, lease, *, moving, latched):
-        """순정 -> AME-2: 실행기 키 START+DOWN (Ame2Policy, 리모컨 아래+Start 와 같은 길 · 12/01). 관문과 결과 길은
-        start (START+UP) 와 같다: 조종권 · 잠금 없음 · 앱 STOP 없음 · 서 있음 · 실측 정지, 보냄 RUNNER_SENT -> STARTED 회신
-        RUNNER_STARTED -> 표시 파일 + 실행기 상태 policy 면 OK. 실행기가 모델 · 자세 · 지도가 없어 거절하면 GAIT_NOT_READY."""
+    def _send_runner(self, request_id, gait, key, route):
         s = self.sink
-        with s._lock:
-            if self.pending is not None:
-                self.refresh()
-            code = ('GAIT_LATCHED' if latched or s.latched or s._operator_stop else
-                    'GAIT_LEASE_LOST' if not s.posture_authorized(lease) else
-                    'GAIT_BUSY' if self.pending is not None else
-                    'GAIT_MOVING' if moving else self._still_standing())
-            if code is None:
-                try:
-                    s.runner.key(*AME2_KEY, request_id)
-                except OSError:
-                    self._report(request_id, 'ame2', 'FAILED', 'GAIT_SDK_ERROR')
-                    return False
-                self.pending = dict(request_id=request_id, gait='ame2', route='start_key', deadline=s.now()+DEADLINE_S)
-                self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
-                s._wait_operator_neutral = True   # 넘김 동안 화면 조종 0, 끝난 뒤 손 뗌 한 번 (start 와 같음)
-                return False
-            self._report(request_id, 'ame2', 'REJECTED', code)
+        try:
+            s.runner.key(*key, request_id)
+        except OSError:
+            self._report(request_id, gait, 'FAILED', 'GAIT_SDK_ERROR')
             return False
+        self.pending = dict(request_id=request_id, gait=gait, route=route, deadline=s.now()+DEADLINE_S)
+        self._own(self.pending, 'RUNNING', 'RUNNER_SENT')
+        if route == 'start_key':
+            s._wait_operator_neutral = True
+        return False
 
     def runner_pending(self):
         return self.pending is not None and self.pending['route'] == 'runner'
@@ -218,12 +194,11 @@ class Gait:
             # same test as the already-in-START path; an interrupted stand-up runs into GAIT_TIMEOUT.
             # Codex r3 P2: 이 요청의 STARTED 회신도 있어야 한다. 앱 키가 떨어지고 리모컨이 START 를 붙인 경우를
             # 이 요청의 성공으로 적지 않는다 (그러면 마감까지 기다려 GAIT_TIMEOUT).
-            status = self.sink.runner.status() if start_active() and self.sink.runner is not None else None
-            if p.get('code') == 'RUNNER_STARTED' and status is not None and status['phase'] == 'policy':
+            if self.sink._operator_stop:
+                self.cancel()
+            elif p.get('code') == 'RUNNER_STARTED' and start_active() and self.policy == p['gait']:
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'SUCCEEDED', 'OK')
-            elif self.sink._operator_stop:
-                self.cancel()
             elif self.sink.now() >= p['deadline']:
                 self.pending = None
                 self._report(p['request_id'], p['gait'], 'FAILED', 'GAIT_TIMEOUT')
@@ -243,13 +218,18 @@ class Gait:
         state = sample.get('motion_state')
         return FACTORY_GAITS.get(state) == gait and sample.get('state') == 'STANDING'
 
-    def _running_policy(self):
+    @property
+    def policy(self):
         """실행기가 말한 정책 이름 'start' · 'ame2'. 정책 밖 · 칸 없음 · 신선한 상태 없음이면 None (모름)."""
         s = self.sink
         status = s.runner.status() if s.runner is not None else None
         if status is None or status['phase'] != 'policy':
             return None
         return status.get('policy')
+
+    @property
+    def stand_up_key(self):
+        return ('START+UP', 'StandUp') if self.ame2_enabled else START_KEY
 
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
@@ -259,11 +239,18 @@ class Gait:
             state = s._posture_sample().get('motion_state')   # 신선한 SportModeState 의 error_code, 없으면 None
             gait = FACTORY_GAITS.get(state) if type(state) is int else None
             self._note_unknown(state if type(state) is int and gait is None else None)
-            return dict(gait=gait, available=['classic', 'sport', 'start'] if s.runner is not None else ['classic', 'sport'])
+            available = ['classic', 'sport']
+            if s.runner is not None:
+                available += ['start', 'ame2'] if self.ame2_enabled else ['start']
+            return dict(gait=gait, available=available)
         self._note_unknown(None)
-        running = self._running_policy()
-        return dict(gait=running,
-                    available=['classic', 'sport', running or 'start'] if s.runner is not None else [])
+        running = self.policy
+        available = []
+        if s.runner is not None:
+            available = ['classic', 'sport', running or 'start']
+            if self.ame2_enabled and running is not None:
+                available.append('ame2' if running == 'start' else 'start')
+        return dict(gait=running, available=available)
 
     def _note_unknown(self, code):
         """모르는 순정 error_code 를 값이 바뀔 때 한 번 기록한다 (상태 보고마다 불려도 같은 값은 다시 안 남김)."""

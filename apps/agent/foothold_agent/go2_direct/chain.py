@@ -165,8 +165,7 @@ class Chain:
                 if type(generation) is int and s.actions.job is not None:
                     s.actions.job['hold_stop_generation'] = generation
         else:
-            from .gait import START_KEY
-            pair = START_KEY if name == 'StandUp' else None
+            pair = s.gait.stand_up_key if name == 'StandUp' else None
             status, code = s.actions.runner(request_id, name, j['lease'], j['confirmed'] if user else False, key=pair)
             j['key_result'] = (status, code)
             j['key_status'] = dict(request_id=request_id, status=status, code=code)

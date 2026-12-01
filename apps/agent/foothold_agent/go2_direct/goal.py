@@ -15,8 +15,7 @@
 목표점 칸 (DriveSession._goal_input · sink.goal_velocity) 으로 들어간다: 예전 runner 의 비례 속도를 앞 0..1.5 ·
 회전 ±.5 상자로 자르기만 한다 (mai 01:31 결정 (가)). 손 조종 명령표 (SERVER_ALLOWED) 는 그대로다.
 
-AME-2 는 실행기에 목표 칸이 아직 없어 UNSUPPORTED 로 끝낸다. 실행기에 보낼 요청은 odom 좌표 (runner_target: 지도 점이면
-지금 변환의 역으로 odom 에) 로 runner_link.RunnerLink.goal ({"t": "goal", "x", "y", "yaw"}) 모양만 정해 두었다.
+START와 AME-2는 같은 저수준 목표점 추종 속도를 쓰고, 끝까지 Core의 조종 입력 관문을 거친다.
 """
 import math
 from concurrent.futures import ThreadPoolExecutor
@@ -186,8 +185,6 @@ class RealGoal:
             return self._state(goal_id, 'failed', 'LATCHED', policy)
         if getattr(s, 'remote_held', None):
             return self._state(goal_id, 'failed', 'REMOTE', policy)
-        if policy == 'ame2':
-            return self._state(goal_id, 'failed', 'UNSUPPORTED', policy)  # 실행기 목표 칸 전 (runner_target 모양만)
         walkable = s.feedback.posture_snapshot().get('walkable') if hasattr(s.feedback, 'posture_snapshot') else True
         if walkable is False:
             return self._state(goal_id, 'failed', 'POSTURE', policy)
@@ -243,7 +240,7 @@ class RealGoal:
             g['future'] = None
             if not leg:
                 return self._end('failed', 'NO_PATH')
-            g['follower'] = GoalFollower('start' if g['policy'] == 'start' else 'factory')
+            g['follower'] = GoalFollower('start' if g['policy'] in ('start', 'ame2') else 'factory')
             g['follower'].start(leg, g['from'])
             g['owner'] = [0] * len(leg)
             self._state(g['id'], 'planning', None, g['policy'], path=[list(g['from'])] + [list(p[:2]) for p in leg])

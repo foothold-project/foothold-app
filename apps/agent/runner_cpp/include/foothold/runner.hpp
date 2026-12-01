@@ -54,10 +54,11 @@ struct LowState {
     // (팀장 11/30 23:15); with the remote neutral want is 0.
     bool app_stop = false;
     // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
-    // It cancels an app-started START (Codex e3daa4d7 P1).
+    // It cancels an app-started stand-up (Codex e3daa4d7 P1).
     bool app_stop_pressed = false;
-    // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
+    // The app requested entering or re-standing in a policy on this tick.
     bool app_start = false;
+    bool app_restand = false;
     // This tick's keys include one the app sent (app_input.hpp), not only the physical remote.
     bool app_key = false;
     // A goal accepted this tick (one tick only). Used during the AME-2 policy only.
