@@ -62,7 +62,7 @@ def test_real_wire_issues_one_run_bound_proof_and_keeps_user_holder(relay):
     proof = rt.real_plan_proof(rid, request.run_id)
     assert proof.authorization().model_dump(mode='json') == dict(
         run_id=str(request.run_id), user_id=actor.user, lease_id=str(request.lease_id),
-        screen_id=str(request.screen_id), assignment_id=str(request.assignment_id), battery_min_pct=30, max_vx=.2, max_wz=.15)
+        screen_id=str(request.screen_id), assignment_id=str(request.assignment_id), battery_min_pct=30, max_vx=1.5, max_wz=.5)
     assert rt.real_plan_proof(rid, uuid4()) is None
     assert rt.arbiter.robot(rid).holder.holder_type == 'USER'
     peer.state['reported_run'] = dict(run_id=str(request.run_id), status='MOVING')
@@ -245,13 +245,3 @@ def test_agent_plan_endpoint_requires_a_matching_run_id_and_returns_checked_scop
     assert response.json()['real_authorization'] == proof.authorization().model_dump(mode='json')
     assert response.json()['map_proofs'][0]['image_sha256'] == 'f0'*32
     assert len(db.executed) == 1
-
-
-def test_real_mission_caps_low_speed_by_default():
-    """실기 임무 속도 권한은 기본 조직 설정에서도 저속 (앞 0.2 m/s · 회전 0.15 rad/s), 조직이 더 좁히면 그 값."""
-    from types import SimpleNamespace
-    from apps.contracts import models as C
-    from apps.server.fh_server.realtime import real_mission_caps
-    assert real_mission_caps(None) == (0., .15)
-    assert real_mission_caps(C.OrgSettings()) == (.2, .15)
-    assert real_mission_caps(SimpleNamespace(real_no_fast_server_drive=False, real_max_vx=.1, real_max_wz=.05)) == (.1, .05)

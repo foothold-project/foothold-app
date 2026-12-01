@@ -224,13 +224,10 @@ def stored_settings(factory, org_id):
         return C.OrgSettings.from_stored(settings or {})
 
 
-REAL_MISSION_MAX_VX, REAL_MISSION_MAX_WZ = .2, .15  # 실기 임무 저속 상한 (에이전트 장치 한도와 같은 값)
-
-
 def real_mission_caps(settings):
     # The mission follower always uses vy=0 and cannot exceed its local goal limits.
-    return (0. if settings is None or settings.real_no_fast_server_drive else min(REAL_MISSION_MAX_VX, settings.real_max_vx),
-            REAL_MISSION_MAX_WZ if settings is None else min(REAL_MISSION_MAX_WZ, settings.real_max_wz))
+    return (0. if settings is None or settings.real_no_fast_server_drive else settings.real_max_vx,
+            .5 if settings is None else min(.5, settings.real_max_wz))
 
 
 def stored_voice_output(factory, org_id):
