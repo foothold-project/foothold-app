@@ -391,9 +391,9 @@ class Scheduler:
             return self._end(slot_id, p, 'FAILED', 'LEASE_LOST')
         if p['phase'] == 'START':
             fresh = 0 <= rt.clock() - peer.state_received_at <= .5
-            if fresh and p.get('sim_only'):
+            if fresh and p.get('handover'):
                 loc = peer.state.get('location') or {}
-                if (not peer.simulation or (str(loc.get('floor_id')), str(loc.get('map_version_id')))
+                if ((str(loc.get('floor_id')), str(loc.get('map_version_id')))
                         != (str(p['floor_id']), str(p['map_version_id']))):
                     return self._end(slot_id, p, 'SKIPPED', 'HANDOVER_TARGET_MAP')
                 soc = (peer.state.get('battery') or {}).get('soc')

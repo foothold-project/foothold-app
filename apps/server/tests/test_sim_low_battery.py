@@ -1,7 +1,7 @@
 """Low-battery decisions use the existing route and explicit charged reserve."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
-from apps.server.fh_server import scheduler as S
+from apps.server.fh_server import scheduler as S, sim_low_battery as SLB
 from apps.server.fh_server.models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion
 from apps.server.fh_server.sim_low_battery import (HANDOVER, RETURN, RETURN_READY, claim_handover, needs_return, return_request_id)
 from .test_mission_handover import Agent, pair, store_run, tick  # noqa: F401
@@ -156,8 +156,8 @@ def test_keeps_work_with_range_then_hands_off_once_after_confirmed_cutoff(pair, 
         assert db.get(Robot, aid).sim_generation == 1 and db.get(Robot, bid).sim_generation == 1
 
 
-@pytest.mark.parametrize('reserve', ['offline', 'real', 'maintenance'])
-def test_empty_reserve_never_delays_return_or_targets_real(pair, seeded, reserve):
+@pytest.mark.parametrize('reserve', ['offline', 'maintenance'])
+def test_empty_reserve_never_delays_return(pair, seeded, reserve):
     client, sched, clock, good, slot_id = pair
     configure(sched, seeded, good, reserve_sim=reserve != 'real')
     floor = (good['floor_id'], good['map_version_id'])
@@ -206,3 +206,66 @@ def test_concurrent_claims_keep_only_one_durable_handover(pair, seeded):
     replacement = S.Scheduler(sched.rt, sched.factory, sched.org_id)
     assert claim_handover(replacement.factory, replacement.org_id, a, b, loc, clock[0]) is None
     assert len(history(replacement, HANDOVER)) == 1
+
+
+def test_real_reserve_is_a_handover_target_behind_the_sf12_gate(pair, seeded, monkeypatch):
+    # mai 결정 (가): 넘기기 대상도 실기 · 시뮬 같게. 실기 예비도 넘기기를 받고 (칸과 같은 unready 관문 ·
+    # 실기 예약 켬), run.start 는 SF-12 증명 관문 (run_start_recheck) 을 넘어야 나간다.
+    client, sched, clock, good, slot_id = pair
+    configure(sched, seeded, good, reserve_sim=False)
+    sched.real_enabled = True
+    floor = (good['floor_id'], good['map_version_id'])
+    claims = []
+    original = SLB.claim_handover
+    def claim(factory, org_id, source, reserve, location, at):
+        # 이 가짜 실기는 지도 맞춤이 없어 서버가 위치를 비운다. 넘기기 판단만 보도록 같은 층 위치를 준다.
+        item = original(factory, org_id, source, reserve, dict(floor_id=floor[0], map_version_id=floor[1]), at)
+        claims.append((reserve, item))
+        return item
+    monkeypatch.setattr(SLB, 'claim_handover', claim)
+    with agent_ws(client, seeded) as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello())
+        wb.send_json(hello())
+        a, b = BatteryAgent(wa, floor=floor), BatteryAgent(wb, floor=floor)
+        old = source_run(client, sched, seeded, good, slot_id, a, b)
+        a.soc, a.minutes = 9, 1
+        tick(client, sched, a, b, n=2)
+        assert len(returns(a)) == 1
+        complete_return(sched, old)
+        a.run['status'] = 'CANCELED'
+        a.x = 4.0
+        tick(client, sched, a, b, n=8)
+        [claimed] = history(sched, HANDOVER)
+        assert claimed.run_id == old
+        [item] = [item for _, item in claims if item]
+        assert item['robot_id'] == str(seeded['robots']['theirs']) and item['handover'] and 'sim_only' not in item
+        assert 'run.start' not in b.kinds()   # 지도 맞춤 · scenario/2 실행기 없는 실기: 시작 관문에서 막힘
+
+
+L, F, M = str(uuid4()), str(uuid4()), str(uuid4())
+
+
+def handover_step(*, simulation, location):
+    from types import SimpleNamespace as NS
+    puts = []
+    peer = NS(closing=False, simulation=simulation, state_received_at=0.,
+              state=dict(location=location, battery={'soc': 80}, latched=False, applied=[0, 0, 0]))
+    record = NS(stop_ref=1, holder=NS(holder_type='RUN', actor=None, lease_id=L), transfer=None)
+    rt = NS(agents={'r': peer}, clock=lambda: 0., arbiter=NS(robot=lambda rid: record, revoke=lambda *a, **k: []), scheduled_runs={},
+            blocked_agent_control=lambda peer, body: False, put=lambda peer, body: puts.append(body),
+            apply=lambda effects: None)
+    sched = S.Scheduler(rt, None, None)
+    at = datetime(2026, 12, 2, tzinfo=timezone.utc)
+    p = dict(robot_id='r', phase='START', ref=1, lease=L, deadline=at + timedelta(seconds=30), handover=True,
+             user_id=uuid4(), run_id=uuid4(), scenario_id=uuid4(), scenario_version=1, floor_id=F, map_version_id=M,
+             assignment_id=uuid4(), start_from=1)
+    sched.pending['slot'] = p
+    return sched.step('slot', p, at), puts
+
+
+@pytest.mark.parametrize('simulation', [True, False])
+def test_handover_start_step_is_the_same_for_real_and_sim(simulation):
+    out, puts = handover_step(simulation=simulation, location={'floor_id': F, 'map_version_id': M})
+    assert out == [] and [body['t'] for body in puts] == ['run.start'] and puts[0]['start_from'] == 1
+    out, puts = handover_step(simulation=simulation, location={'floor_id': F, 'map_version_id': str(uuid4())})
+    assert out == [('slot', 'SKIPPED', 'HANDOVER_TARGET_MAP')] and puts == []

@@ -108,7 +108,11 @@ def plan_return(factory, org_id, source, run_id, state):
 def claim_handover(factory, org_id, source, reserve, location, at):
     with factory() as db, db.begin():
         robots = [db.get(Robot, rid) for rid in (source, reserve)]
-        if not all(active_sim(robot, org_id) for robot in robots):
+        # 넘기기 대상은 실기 · 시뮬 같게 (mai 결정 (가)): 예비가 실기면 보관 안 된 같은 조직 로봇.
+        # 실기 예비의 run.start 는 그 뒤 SF-12 증명 관문 (run_start_recheck) 을 그대로 거친다.
+        target = robots[1]
+        if not active_sim(robots[0], org_id) or not (active_sim(target, org_id) or (
+                target is not None and target.org_id == org_id and target.archived_at is None and not target.simulation)):
             return None
         busy_slot = db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == org_id,
             ScheduleSlot.robot_id == reserve, ScheduleSlot.start_at <= at, ScheduleSlot.end_at > at,
@@ -142,7 +146,7 @@ def claim_handover(factory, org_id, source, reserve, location, at):
                      data={'to_robot_id': str(reserve), 'to_run_id': str(new_run), 'start_from': cutoff}))
         return dict(slot_id=job, robot_id=str(reserve), run_id=new_run, user_id=owner.id, assignment_id=assignment,
                     scenario_id=version.scenario_id, scenario_version=version.number, floor_id=run.floor_id,
-                    map_version_id=run.map_version_id, start_from=cutoff, sim_only=True)
+                    map_version_id=run.map_version_id, start_from=cutoff, handover=True)
 
 
 def managed_lease(rt, rid, peer, run_id):
@@ -197,7 +201,7 @@ async def tick(sched, at):
                             if not rt.blocked_agent_control(peer, body) and rt.put(peer, body):
                                 sched.low_battery_sent[a] = run_id
             backup = rt.agents.get(b)
-            if (backup is None or not backup.simulation or sched.unready(b) is not None
+            if (backup is None or sched.unready(b) is not None
                     or sched.live_charge_until(reserve) is not None):
                 continue
             soc = (backup.state.get('battery') or {}).get('soc')
