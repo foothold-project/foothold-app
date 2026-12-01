@@ -332,12 +332,14 @@
 .u1d .u1-l3{position:absolute;inset:0;z-index:0;background:var(--bg)}
 .u1d[data-map-big] .act{display:none}
 .u1d[data-map-big] .u1-acts{visibility:hidden}
-.u1d .u1-mapnone{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.u1d .u1-mapnone{position:absolute;inset:0;top:var(--u1-says-b,0px);display:flex;align-items:center;justify-content:center;pointer-events:none;container-type:size}   /* W167: 칸 위끝 = 아래 띠 줄(.u1-says) 아래끝 + 8(drive.tsx useSaysFloor) · 노란 안내가 그림을 가리지 않게. 띠 없으면 0 = 화면 가운데 그대로 */
 .u1d .u1-mapnone p{position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:14px 20px;border-radius:18px;text-align:center}
 .u1d .u1-mapnone b{font-size:15px;font-weight:800}
 .u1d .u1-mapnone span{font-size:12px;font-weight:600;opacity:.75}
 /* W165: 지도 없음 그림(지도 탭 빈 층과 같은 map webp · 3:2) · 낮은 가로 폰(390 높이)에서도 카드가 위 · 아래 줄에 닿지 않게 높이로 줄임 */
-.u1d .u1-mapnone img.u1-mapnone-art{width:168px;height:112px;max-height:28vh;max-width:100%;object-fit:contain;margin-bottom:2px}
+.u1d .u1-mapnone img.u1-mapnone-art{width:168px;height:112px;max-height:min(28vh,calc(100cqh - 96px));max-width:100%;object-fit:contain;margin-bottom:2px}
+/* W167: 띠 아래 남는 칸이 낮으면 그림은 남는 높이(칸 - 글 두 줄 · 카드 안쪽 · 위아래 틈 약 96)까지 줄고, 그림이 48 px 도 안 남으면 숨김(글 「지도 없음」 · 한 줄은 그대로) */
+@container (max-height:144px){.u1d .u1-mapnone img.u1-mapnone-art{display:none}}
 /* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
 .u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}   /* W88: 시안 u1_12 「두 손가락으로 돌리기」 알약(u1site3d 와 같은 꼴 · 같은 자리) */
 .u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:494px;bottom:22px}   /* 「뒤 2 m」 은 알약 오른쪽(알약 폭 약 160 + 틈 10) */

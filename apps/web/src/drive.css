@@ -26,6 +26,12 @@
 .dv-card .lbl{font-size:14px}
 /* 서버 끊김 동안 카드 = 마지막 상태를 흐리게(.dv-map[data-dim] 의 .4 · STOP 회색의 grayscale · W164) · 단추 줄은 그대로 */
 .dv-card[data-dim]>.fh-row:first-child{opacity:.4;filter:grayscale(1)}
+@media (orientation:landscape) and (max-height:480px){/* W167(run15): 가로 폰 로봇 연결 화면 카드가 이름 줄 · 조종하는 사람 · 「보기만」 · 까닭 두 줄 · 「관리」 를 세로로 쌓아 화면보다 10 px(932 × 430) · 약 50 px(844 × 390) 큼.
+   「보기만/연결」 과 「관리」 를 한 줄에 나란히(dense: 까닭이 사이에 있어도 「관리」 가 단추 옆 빈칸으로) · 나머지는 칸 전체. 단추 높이 44 · 글 · 틈은 그대로. 「관리」 를 펴면 칸 전체 */
+.fh.phone .dv-card{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:row dense;align-content:start}
+.fh.phone .dv-card>*{grid-column:1/-1}
+.fh.phone .dv-card:has(>details.dv-fold)>button.btn,.fh.phone .dv-card>details.dv-fold:not([open]){grid-column:auto}
+}
 .dv-fold>summary{list-style:none;cursor:pointer}.dv-fold>summary::-webkit-details-marker{display:none}.dv-fold[open]>summary{margin-bottom:8px}
 
 /* 폰: 조종 화면은 화면 높이에 맞춤(띠·진행 막대가 있어도 조이스틱이 잘리지 않게). 영상이 남는 칸을 채우고(시안 A)
