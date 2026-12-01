@@ -6,7 +6,8 @@
  *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류, 클립(records.clips) · 사진, 자리 · 받은 사람(data.recipients) 줄은 값이 없으면 «서버에 값 없음».
  *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
  *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
- *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글 */
+ *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글.
+ *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로. 복귀하면 곧바로 한 번 다시 받음 */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
@@ -72,7 +73,10 @@ function clock(e: Ev) {
 const full = (e: Ev) => { const d = new Date(stamp(e)); return `${d.getMonth() + 1}/${d.getDate()} ${d.toTimeString().slice(0, 5)}`; };
 
 export function PhoneHistory(c: HistoryCtx) {
-  const light = useTheme()[1], n = namesOf(c);
+  const light = useTheme()[1], n = namesOf(c), down = !!c.down;
+  // 복귀(down 참 → 거짓) 차례: 목록 · 안 읽음 · 알림에서 연 사건을 한 번 다시 받는다(W161 Bell 과 같은 결)
+  const [back, setBack] = useState(0), wasDown = useRef(down);
+  useEffect(() => { if (wasDown.current && !down) setBack((x) => x + 1); wasDown.current = down; }, [down]);
   const [g, setG] = useState<Grade>('');
   const robot = c.robot?.id ?? '';
   const filter: Filter = { ...NONE, robot };
@@ -82,16 +86,18 @@ export function PhoneHistory(c: HistoryCtx) {
     let live = true;
     api.notifications(c.cancel).then((r) => { if (live) setUnread(new Set(r.items.filter((x) => !x.read_at && x.event_id).map((x) => x.event_id!))); }, () => {});
     return () => { live = false; };
-  }, [c.cancel]);
+  }, [c.cancel, back]);
   const all = useEvents(filter, c.cancel, 50), one = useEvents({ ...filter, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
+  useEffect(() => { if (!back) return; all.again(); if (g) one.again(); }, [back]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림에서 연 사건(#/history?event_id=…): 목록에 없어도 오른쪽 칸에. 범위 밖 · 없음이면 그렇게 쓴다
   const [focused, setFocused] = useState<Ev | null>(null), [focusErr, setFocusErr] = useState('');
   useEffect(() => {
-    if (!c.focus) return;
+    if (!c.focus || (back && focused)) return;
+    setFocusErr('');
     api.event(c.focus, c.cancel).then(shape(isEvent)).then(setFocused, (x: ApiFail) => {
       if (x.code !== 'CANCELED') setFocusErr(x.status === 404 ? '이 기록을 볼 수 없습니다. 담당이 바뀌었거나 지워진 로봇의 기록일 수 있습니다.' : `기록을 받지 못했습니다. ${x.message}`);
     });
-  }, [c.focus]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [c.focus, back]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [pick, setPick] = useState<string | null>(c.focus ?? null);
   const shown = ev.items.find((e) => e.id === pick) ?? (focused && focused.id === pick ? focused : undefined) ?? ev.items[0];
   const [runOf, setRunOf] = useState<{ id: string; from: HTMLElement } | null>(null);
@@ -108,16 +114,16 @@ export function PhoneHistory(c: HistoryCtx) {
           {fresh && <i className="new" role="img" aria-label="안 읽음" data-tile-new />}
           <span className="ico" style={TONE[t].ico} data-tile-icon={e.category}><Ic s={17}>{iconOf(e)}</Ic></span>
           <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{titleOf(e, who)}</b><p data-tile-sub>{sub.length ? sub : KIND_NAME[e.category] ?? '기타'}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
-      {ev.busy && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
-      {ev.err && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
-      {!ev.busy && !ev.err && !ev.items.length && (robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
+      {ev.busy && !down && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
+      {ev.err && !down && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
+      {!ev.busy && !ev.err && !ev.items.length && !down && (robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
         : <div className="u33-empty" data-empty="records">
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true" data-empty-icon><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
           <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p>
           <a className="pbtn" href="#/drive">조종 화면으로</a></div>)}
-      {!ev.busy && (ev.next || ev.err) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}
+      {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="sbtn u33-more" onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
     </div>
-    {(shown || focusErr) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
+    {(shown || (focusErr && !down)) && <div className={`${g2} det`} aria-label={shown && shown.id === focused?.id ? '알림에서 연 기록' : '고른 알림'}>
       {shown ? <Picked key={shown.id} e={shown} who={n.robot(shown)} by={n.user(shown)} to={sentTo(shown, c)} cancel={c.cancel} run={(id, from) => setRunOf({ id, from })} map={(id) => c.go('drive', id)} />
         : <div className="ln" role="alert">{focusErr}</div>}
     </div>}
