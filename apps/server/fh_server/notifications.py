@@ -58,7 +58,9 @@ KINDS = {
     'RUN_FAILED': ('RUN_FAILED', 'NOTICE_RUN_FAILED'),
     'RUN_COMPLETED': ('RUN_COMPLETED', 'NOTICE_RUN_COMPLETED'),
 }
-CONFIGURABLE_KINDS = frozenset(kind for kind, _ in KINDS.values() if not kind.startswith('STOP_REQUEST'))
+# 정지 알림은 끄는 설정이 없다 (STOP_REQUEST · 정지 잠금 mai 12/01).
+ALWAYS_KINDS = frozenset(kind for kind, _ in KINDS.values() if kind.startswith('STOP_REQUEST')) | {'STOP_LATCHED'}
+CONFIGURABLE_KINDS = frozenset(kind for kind, _ in KINDS.values() if kind not in ALWAYS_KINDS)
 
 
 def save_preferences(user, values, fail):
@@ -102,7 +104,7 @@ def append_for_event(db, event, *, other_user_id=None):
              if getattr(event, key, None) is not None}
     notes = []
     for user in db.scalars(recipients):
-        if not kind.startswith('STOP_REQUEST') and user.notify_prefs.get(kind, True) is False:
+        if kind not in ALWAYS_KINDS and user.notify_prefs.get(kind, True) is False:
             continue
         notes.append(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
             kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
