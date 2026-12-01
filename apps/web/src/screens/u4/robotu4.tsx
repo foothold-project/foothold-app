@@ -27,7 +27,7 @@ import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
-import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
+import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_LOST, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
 import { useTuneSettings } from '../../phone';
 import { GAITS, GAIT_UNKNOWN, NO_GAIT, gaitShown, controlText, gaitKey } from '../../gait';
 import { keyCode } from '../../padkeys';
@@ -41,7 +41,7 @@ import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
 import { jointName } from '../../proto/u5';
-import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
+import { ACTION_NAMES, ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { LATCH_HEAD, LATCH_LINE, latchLine } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
@@ -696,6 +696,10 @@ export const Hint = ({ h }: { h: [string, string][] }) => <>{h.map(([k, t]) => <
 
 /** 이 화면이 쓰는 조종 조각. 조종할 수 있는 로봇(keepDrive = 지금 canDrive 이면 기록도 남김)만 useServerDrive 를 붙인다(키 · 조종권은 한 화면에 하나 · 옛 세 칸 화면과 같은 규칙) */
 /** STOP 직후 섬 한 줄(W128): 정지 확인 중 → 확인되면 잠금 줄. 로봇이 아직 잠금을 알리지 않음은 짧은 한 줄(drive NOT_LATCHED 와 같은 글) */
+/** 배터리 칸 덧말(W186 · 관제 ATTN 과 같은 말) */
+const BAT_WORD = { bad: '배터리 매우 낮음', warn: '배터리 낮음' } as const;
+/** 동작 접수 뒤 결과 기다림 한 줄(W186 · 결과가 오거나 시간 넘김까지 남음) */
+export const ACT_WAIT = '서버 접수 · 로봇의 결과를 기다리고 있습니다.';
 export const STOP_CONFIRMING = '정지 확인 중', STOP_NOT_LATCHED = '정지 요청됨 · 로봇이 아직 잠금을 알리지 않았습니다.';
 /** 접수 뒤 이만큼 지나도 새 상태가 잠기지 않으면 「아직 잠금을 알리지 않음」(바로 뒤 한 틀 늦은 상태로 깜빡이지 않게) */
 export const STOP_LATCH_WAIT_MS = 1000;
@@ -743,6 +747,9 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   // 남의 로봇: 조종권을 지킬지는 이 로봇 화면이 열려 있는지로(조각은 회수로 떨어져도 화면에 남아 있으면 돌려받은 lease 를 지킴 · Codex P2 b316d98a).
   // 총괄도: 회수로 받은 lease 가 오는 순간 watch 가 없으면 rt 가 hidden 을 보내 서버가 바로 놓는다(실서버 W2 cand-real 09:01)
   useEffect(() => (others ? rt.watch(r.id) : undefined), [r.id, others]);
+  // W186: 이미 정지 잠금인 로봇은 다른 로봇을 골라 이 화면을 떠나도 「세움 · 화면 벗어남」 을 다시 알리지 않음(이미 멈춰 잠김 · 섬 · 지도 · 기록 · 설정 머리줄로 따라오던 줄).
+  //  조종권 반납(rt leave)은 이 정리 뒤 같은 커밋 안에서 돌아 띠 목록에 넣으므로, 그다음 마이크로태스크에서 그 로봇 줄만 뺌(그리기 전)
+  useEffect(() => { const id = r.id; return () => { if (rt.get(id).state?.latched === true) queueMicrotask(() => { if (rt.get(id).state?.latched === true) rt.dismissLeft(id); }); }; }, [r.id]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
   const sensor = beforeRun(r, rt.get(r.id).state?.run);   // 임무 전 = 작은 칸 센서(실기 팀장 23:07 · 지도 칸 없음은 모든 로봇 팀장 11:02 W48)
   const [go, setGo] = useState(false);
@@ -1135,6 +1142,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => { if (d.gait.msg) say(d.gait.msg); }, [d.gait.msg]);
   const res = s?.action_result;
   useActionSay(res, pending, () => setPending(null), say);   // 결과 · 앞 단계(PREPARING) 글(app-lx 01:12)
+  // W186: 접수 뒤 결과가 POSE_WAIT_MS 안에 오지 않으면 그 동작 이름 + 시간 넘김 한 줄(옛: 「서버 접수」 가 SAY_MS 뒤 결과 글 없이 사라짐)
+  const pendName = useRef('');
+  useEffect(() => { if (!pending) return undefined; const t = window.setTimeout(() => { setPending(null); say(`${pendName.current} · ${POSE_LOST}`); }, POSE_WAIT_MS); return () => clearTimeout(t); }, [pending]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** 접수됨 = 결과가 올 때까지(최대 POSE_WAIT_MS) 섬에 남는 한 줄 · 결과 · 시간 넘김 글이 같은 자리를 바꿈 */
+  const accepted = (id: string | undefined, cmd: ScreenAction['action']) => { pendName.current = ACTION_NAMES[cmd] ?? cmd; setPending(id ?? null); flashNote({ tone: 'caution', title: ACT_WAIT, mark: 'why' }, POSE_WAIT_MS); };
   const rl = useRobotLine(r.id, c.user.id), line = tab === 'drive' ? rl : null;   // 시안 u11_2 ~ u11_5 한 줄. 뜨면 아래 옛 글은 비켜 섬
   // 시안 u11_5: 서버와 실시간이 끊기거나 거절되면 연결 칸 = 「서버 연결 안 됨」(노랑). 덧말 「현장 Wi-Fi」 는 줄 값이 없어 비움(지어내지 않음)
   // 덧말 ms = 로봇 왕복(3D 칸 왕복 칩 · 펼친 표와 같은 rttOf · D6). 브라우저 소켓 지연과 섞지 않음 · 없으면 덧말 비움(「끊김 없음」 · 「연결 없음」 두 말 없음 · W124)
@@ -1251,7 +1263,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const damp = () => {
     if (lentWhy) return say(lentWhy);
     if (rt.now() - arm > 3000) { setArm(rt.now()); return say('한 번 더 누르면 엎드려 힘을 뺍니다'); }
-    setArm(-Infinity); d.zero(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else setPending(id ?? null); });
+    setArm(-Infinity); d.zero(); rt.action(r.id, 'Damp', {}, true, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else accepted(id, 'Damp'); });
   };
   // 잠금 섬 한 줄(W181): 관제 타일 · 폰 띠와 같은 함수(stopcopy latchLine) · 같은 서버 값(거절 까닭 unlock_refused · 자세). 옆에 「조종 시작」 단추(isleGo)가 있으면 「정지 잠금」 만(단추 말 되풀이 없음)
   //  옛 「미확인 · 로봇이 정지 확인을 못 해 …」 는 같은 때 관제 타일 「로봇 정지 확인」 과 반대 말이라 뺌(풀기를 보낸 뒤 시간 넘김 = 「풀리지 않음」)
@@ -1298,7 +1310,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     if (!online) return say('로봇과 서버 연결을 확인하세요.');
     const cmd = acts.sendOf(name);   // 모드 · 제어 · 자세로 막지 않음(팀장 12/01 00:09) · 거절은 서버 답 글
     d.zero(); say('서버 접수를 기다리고 있습니다.');
-    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else { setPending(id ?? null); acts.sent(name); say('서버 접수 · 로봇의 결과를 기다리고 있습니다.'); } });
+    rt.action(r.id, cmd, {}, false, (why, id) => { if (why) say(why === LATCH_LINE ? why : `거부 · ${why}`); else { acts.sent(name); accepted(id, cmd); } });
   };
   // 동작 막힘을 화면이 먼저(lead 06:57): 조종 허용 · 조종권 · 연결 · 관리자 관문만. 걷기 모드 · 제어 · 자세로는 막지 않음(팀장 12/01 00:09)
   const actCommon = !can ? noDrive(c, r, demo) : !mine ? ACT_NEED_LEASE : !online ? ACT_OFFLINE : adminGate;
@@ -1432,7 +1444,10 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const linkMain = cut ? '' : sim && online ? '시뮬' : online ? '연결' : r.online ? '연결 중' : '끊김', linkSub = cut ? '' : sim && online ? '서버 계산' : ms;
   // W124(mai 01:39): 값이 없으면 값 자리 회색 「없음」(모드 = 「모름」) 하나 · 둘째 줄(덧말)은 비움. 「없음 배터리」 · 「없음 최고 관절 온도」 처럼 두 말이 되지 않게
   const modeNone = !modeName, modeSub = modeNone ? '' : noGait ? '바꿀 수 있는 모드 없음' : ctlNote.includes(mode) ? '' : ctlNote;   // W181: 「START · 저수준 (START)」 = 모드 이름 두 번 → 한 번
-  const batOn = r.unknown !== 'summary' && soc != null, batMain = batOn ? `${batPct(soc!)} %` : r.unknown === 'summary' ? '확인 안 됨' : EMPTY, batSub = !batOn ? '' : sim ? '시뮬' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : '';
+  // W186: 배터리 주의 · 경고 = 서버 attention(BATTERY_LOW · BATTERY_CRITICAL · 조직 문턱 규칙). 옛 화면은 이 칸에서 attention 을 읽지 않았고 상태 글(robotStatus)은 정지 잠금이 먼저라 0 % 도 말이 없었음
+  const batTone = r.attention?.includes('BATTERY_CRITICAL') ? 'bad' as const : r.attention?.includes('BATTERY_LOW') ? 'warn' as const : undefined;
+  const batOn = r.unknown !== 'summary' && soc != null, batMain = batOn ? `${batPct(soc!)} %` : r.unknown === 'summary' ? '확인 안 됨' : EMPTY, batSub = !batOn ? '' : batTone ? BAT_WORD[batTone] : sim ? '시뮬' : av?.charging ? '충전 중' : left != null ? `약 ${left} 분` : '';
+  const batStyle = batOn && batTone ? { color: batTone === 'bad' ? '#ff4d4f' : '#f2b705' } : undefined;
   const tempMain = hotJ == null ? EMPTY : group ? group.vals : `${Math.round(hotJ)} °C`, tempSub = hotJ == null ? '' : group ? group.name : '최고 관절 온도', tempCls = heat ? heatRed(heat) ? ' bad warncell' : ' warn' : '';
   const IC_LINK = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></svg>;
   const IC_MODE = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="m8 3 4 8 5-5 5 15H2L8 3z" /></svg>, IC_TEMP = <svg className="ic" viewBox="0 0 24 24" style={IC17}><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z" /></svg>;
@@ -1446,7 +1461,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {!mine && <div className="r" data-zc="holder">{IC_WHO}<span className="k">조종</span><b>{who}</b></div>}{/* W181: 내 조종은 머리줄 「K-03 조종 중」 칩 한 곳 */}
       <div className="r" data-zc="mode" data-empty={modeNone || undefined}>{IC_MODE}<span className="k">모드</span><b>{mode}</b><small>{modeSub}</small></div>
       <div className="r" data-zc="link" aria-label={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}<span className="k">연결</span><b>{linkMain}</b><small>{linkSub}</small></div>
-      <div className="r" data-zc="battery" data-empty={!batOn || undefined}>{BAT_IC}<span className="k">배터리</span><b>{batMain}</b><small>{batSub}</small></div>
+      <div className="r" data-zc="battery" data-empty={!batOn || undefined} data-tone={(batOn && batTone) || undefined}>{BAT_IC}<span className="k">배터리</span><b style={batStyle}>{batMain}</b><small style={batStyle}>{batSub}</small></div>
       <div className={`r${tempCls ? heatRed(heat) ? ' bad' : ' warn' : ''}`} data-zc="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}<span className="k">관절</span><b>{tempMain}</b><small>{tempSub}</small></div>
     </div>
     {group && <div className={`zc-heat${heatRed(heat) ? ' bad' : ' warn'}`} role="status" data-u4-zheat data-heat={heat}><b>{hotBub(group.name, group.vals)}</b><small>{HEAT_SAY[heat!]}</small></div>}</div>;
@@ -1591,7 +1606,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const isleTone: IslandTone = holdEl || warnRows || feedOn || lineTxt ? isleTop([holdEl ? holdTone : null, warnRows ? 'warn' : null, feedTone, lineTxt ? lineTone : null]) : heatHold ? 'warn' : inote ? inote.tone : goalRow ? goalRow.tone : alignWeakTxt || mediaTxt ? 'caution' : cautionKey && (cOpen || cautionRow) ? 'caution' : 'lease';
   // 큰 보기(W118 round 2 · 팀장 「조종 시작 전」 자리가 곧 알림 자리): 알림이 있으면 키 안내 알약 자체가 그 알림으로 펼쳐짐(섬 하나 · 경고면 빨간 테). 따로 아래 상자 없음
   const merged = zoom && isleForm !== 'none';
-  const latchIsle = !!stopTag || lockTag === LATCH_LINE || (!!inote && inote.title === LATCH_LINE);   // 정지 잠금 섬은 잠금 한 줄만 · 키 안내 줄 없음(mai 02:16 · W127)
+  // W186: 알림이 있는 큰 보기 섬(merged)은 알림 줄만 · 키 안내 줄은 숨김(옛 키 줄 아래 알림이 붙어 684×140 덩어리 · 정지 잠금만 빼던 W127 을 모든 알림으로)
   const cutIsle = zoom && !!inote && inote.title === DRIVE_CUT;   // 큰 보기: 끊김 섬이 떠 있는 동안 위 가운데 키 안내 알약(「조종 시작 전」)은 숨겨 표지 하나(GUARD eb38dd29 nit)
   const isleEl = useRef<HTMLDivElement>(null), isleBox = useRef<{ w: number; h: number; k: string } | null>(null), isleLast = useRef<HTMLElement | null>(null);
   const isleKey = `${isleForm}|${isleTone}|${inote ? inote.title : ''}|${holdEl ? 'h' : ''}${cautionKey}|${goalRow ? goalRow.text.split(' · ')[0] : ''}`;
@@ -1664,7 +1679,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <span className="g dk st" data-cell="link" data-cut={cut || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{linkMain}<small>{linkSub}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
-      <span className="g dk st" data-cell="battery" data-empty={!batOn || undefined}>{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined}>{batMain}</span> : batMain}<small>{batSub}</small></span>
+      <span className="g dk st" data-cell="battery" data-empty={!batOn || undefined} data-tone={(batOn && batTone) || undefined}>{BAT_IC}{batOn ? <span data-bat={batPct(soc!)} data-charging={av?.charging || undefined} style={batStyle}>{batMain}</span> : batMain}<small style={batStyle}>{batSub}</small></span>
       <span className={`g dk st${tempCls}`} data-cell="temp" data-heat={heat ?? undefined} data-empty={hotJ == null || undefined}>{IC_TEMP}{tempMain}<small>{tempSub}</small></span>
       <div className="seg2" style={{ marginLeft: 'auto' }} role="tablist">
         {([['drive', '조종', ''], ['check', '점검', 'u4_4_check'], ['settings', '로봇 설정', 'u4_5_settings']] as const).map(([k, t, go]) =>
@@ -1725,7 +1740,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
         {merged ? <div ref={keysEl} className="isle" data-u4-keys data-u4-island="alert" data-u4-keys-hide={keysMini || undefined} data-u4-alert={isleForm} data-u4-alert-tone={isleTone} aria-live="polite" onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
-          {!keysMini && !latchIsle && <div className="kin"><KeyLine><Hint h={keyHint} /></KeyLine></div>}{/* 키 안내가 펼친 동안(들어올 때 3 초 · 마우스 · ?)은 같은 섬 맨 위 줄 · 접힌 뒤 「조종 시작 전」 자리는 알림이 씀 */}{isleInner}</div>
+          {isleInner}</div>
           : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && (goalOwns || mine) ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
           {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>}

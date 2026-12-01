@@ -1107,7 +1107,7 @@ describe('W67 큰 보기: 지도 이름표 · 로봇 카드 · 키 줄 · 재개
   it('3: 키 줄 3 초 뒤 한 줄(웹 조종 허용 안 됨 까닭) · 아래 동작 줄 같은 글 없음 · 움직임 줄이기면 처음부터 한 줄', () => {
     mount('u-park', NODRIVE); serve('r7');
     zoomIn();
-    expect($('[data-u4-keys] .khint')).not.toBeNull();
+    expect($('[data-u4-keys][data-u4-island="alert"]')).not.toBeNull(); expect($('[data-u4-keys] .khint')).toBeNull();   // W186: 알림(웹 조종 꺼짐)이 있으면 키 안내 줄 없이 알림 섬만
     tick(3100);
     // W95 GUARD 208d5a68 1: 웹 조종 불가 글은 왼쪽 위 상태 줄 한 곳 · 접힌 키 줄은 평소 글(접힌 글은 그대로 · 팀장 물음 대기)
     expect($('[data-u4-keys] .khint')).toBeNull();   // 접힘 · 그 자리가 알림 섬 한 몸이면 알림 글(W118)
