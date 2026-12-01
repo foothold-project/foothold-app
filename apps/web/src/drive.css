@@ -22,6 +22,8 @@
 .dv-cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
 .dv-card{display:flex;flex-direction:column;gap:8px;padding:14px}
 .dv-card .lbl{font-size:14px}
+/* 서버 끊김 동안 카드 = 마지막 상태를 흐리게(.dv-map[data-dim] 의 .4 · STOP 회색의 grayscale · W164) · 단추 줄은 그대로 */
+.dv-card[data-dim]>.fh-row:first-child{opacity:.4;filter:grayscale(1)}
 .dv-fold>summary{list-style:none;cursor:pointer}.dv-fold>summary::-webkit-details-marker{display:none}.dv-fold[open]>summary{margin-bottom:8px}
 
 /* 폰: 조종 화면은 화면 높이에 맞춤(띠·진행 막대가 있어도 조이스틱이 잘리지 않게). 영상이 남는 칸을 채우고(시안 A)

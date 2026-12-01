@@ -997,9 +997,10 @@ describe('실시간 연결(05 §9)', () => {
     tick(250);
     expect(linkSay()).toContain('연결 끊김');
     expect(band()).toContain('서버 연결 끊김 · 정지는 리모컨으로');   // 폰 = 조종 화면 띠와 같은 글(W153 · W159 · 옛 섬 글 「… 다시 연결 중」 은 PC)
-    expect($('[aria-label="내 로봇"]').textContent).toContain('상태 모름');
+    expect($('[aria-label="내 로봇"]').textContent).not.toContain('상태 모름');   // W164: 끊김은 위 띠 한 곳 · 카드는 흐린 마지막 줄(data-dim)
+    expect(card('Go2-3').hasAttribute('data-dim')).toBe(true);
     expect(card('Go2-3').querySelector('button')!.textContent).toBe('보기만');
-    expect(card('Go2-3').querySelector('[data-why]')!.textContent).toContain('서버 연결이 끊겨 조종할 수 없습니다');
+    expect(card('Go2-3').querySelector('[data-why]')).toBeNull();   // 「서버 연결이 끊겨 조종할 수 없습니다」 는 띠와 같은 뜻(W164)
     tick(1000);
     expect(FakeWS.all).toHaveLength(2);                    // 다시 연결 시도
   });

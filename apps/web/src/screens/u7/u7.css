@@ -276,6 +276,8 @@
 .proto.light.u7 .u7-scancam .stick::before{border-color:rgba(31,36,33,.22)}
 .proto.light.u7 .u7-scancam .stick i{box-shadow:0 4px 10px rgba(31,36,33,.35),inset 0 -2px 4px rgba(31,36,33,.15)}
 .u7 .rcol .stop{cursor:pointer;border-radius:18px}
+/* 서버 끊김(HTTP · WS) 동안 = 폰 STOP(u1.app.css W159)과 같은 회색 꼴 · 누르면 정지 시도는 그대로(W164 · GATE 8c0d0132) */
+.u7 .rcol .stop[data-dim]{opacity:.32;filter:grayscale(1)}
 .u7 .rcol .btn.drv{background:linear-gradient(180deg,rgba(0,195,137,.55),rgba(0,195,137,.40));border-color:rgba(0,195,137,.5)}
 
 /* W60 판 이름 · 메모 고치기 칸(u7/vermeta.tsx) · 층 줄 「⋯」 · 판 이름 */
