@@ -97,3 +97,29 @@ def test_no_active_wifi_refuses_before_touching_network():
     with pytest.raises(WifiSwitchFailed):
         join_wifi('현장 Wi-Fi', PSK, runner=run, online=lambda: True, clock=lambda: 0.0)
     assert len(calls) == 1
+
+
+# Added scope: failure reason codes the app shows, and the best-effort progress report.
+@pytest.mark.parametrize('fake,reason', [
+    (Fake(connect_rc=10), 'NETWORK_NOT_FOUND'), (Fake(connect_rc=4), 'AUTH_FAILED'),
+    (Fake(connect_rc=3), 'TIMEOUT'), (Fake(connect_cost=999), 'TIMEOUT'),
+    (Fake(online=False), 'SERVER_UNREACHABLE'), (Fake(connect_rc=1), 'TIMEOUT'),
+])
+def test_failure_reason(fake, reason):
+    with pytest.raises(WifiSwitchFailed) as error:
+        join_wifi('현장 Wi-Fi', PSK, runner=fake.run, online=fake.online, clock=fake.clock)
+    assert error.value.reason == reason
+
+
+def test_report_wifi_posts_code_stage_reason_only():
+    from foothold_agent.setup.pairing import Pairing
+    calls = []
+    pairing = Pairing('https://server.invalid', post=lambda p, b: calls.append((p, b)) or {})
+    assert pairing.report_wifi(CODE, 'SWITCHING') is True
+    assert pairing.report_wifi(CODE, 'RETURNED', 'AUTH_FAILED') is True
+    assert calls == [('/api/v1/pairing/offer/wifi', {'code': CODE, 'stage': 'SWITCHING'}),
+                     ('/api/v1/pairing/offer/wifi', {'code': CODE, 'stage': 'RETURNED', 'reason': 'AUTH_FAILED'})]
+    def down(p, b): raise OSError('unreachable')
+    assert Pairing('https://server.invalid', post=down).report_wifi(CODE, 'JOINED') is False
+    with pytest.raises(ValueError):
+        pairing.report_wifi(CODE, 'RETURNED', 'NOPE')
