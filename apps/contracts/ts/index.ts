@@ -4809,6 +4809,8 @@ export interface SimRemoval {
   manager_instance_id: string;
   absent: boolean;
   startup_clean: boolean;
+  /** The current manager confirmed cleanup at the deadline for this slot and generation. */
+  deadline_clean?: boolean;
 }
 
 export interface SimRemove {

@@ -581,7 +581,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                                 and result.manager_instance_id != manager_instance_id
                                 and result.startup_clean)
             same_instance_cancel = (result.absent and result.manager_instance_id == manager_instance_id
-                                    and result.startup_clean)
+                                    and (result.startup_clean or (expired and result.deadline_clean)))
             if result.absent and not (recovered_absent or same_instance_cancel):
                 raise RelayError('SIM_RECOVERY_UNPROVEN')
         except RelayError as error:

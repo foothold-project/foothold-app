@@ -85,6 +85,48 @@ def test_background_deadline_retries_after_lost_removal_receipt(simulation_conte
     assert next_start.status_code == 201, next_start.text
 
 
+@pytest.mark.parametrize('proof', ['matching', 'wrong_manager', 'failed_cleanup'])
+def test_deadline_receipt_with_startup_resource_warning(simulation_context, monkeypatch, proof):
+    client, sim, _, rid, launcher = simulation_context
+    sim.app.state.preflight = {'resources_ok': False}
+    reconcile = client.app.state.simulation_reconcile
+    monkeypatch.setattr(client.app.state, 'simulation_reconcile', lambda: None)
+    started, _ = start_slot(simulation_context)
+    assert started.status_code == 201
+    before = snapshot(client, rid)
+
+    async def fail_world_cleanup():
+        raise RuntimeError('synthetic world cleanup failure')
+
+    if proof == 'failed_cleanup':
+        with monkeypatch.context() as cleanup:
+            cleanup.setattr(launcher, 'close_world', fail_world_cleanup)
+            sim.portal.call(expire_now, sim.app.state.manager)
+    else:
+        sim.portal.call(expire_now, sim.app.state.manager)
+
+    relay = client.app.state.simmgr
+    original = relay.request
+    receipts = []
+
+    def capture(method, path, body=None):
+        reply = original(method, path, body)
+        if method == 'DELETE':
+            if proof == 'wrong_manager':
+                reply['manager_instance_id'] = str(uuid4())
+            receipts.append(reply)
+        return reply
+
+    monkeypatch.setattr(relay, 'request', capture)
+    reconcile()
+    assert len(receipts) == 1 and receipts[0]['startup_clean'] is False
+    if proof == 'matching':
+        assert snapshot(client, rid)[:3] == ('IDLE', None, before[2])
+        assert start_slot(simulation_context, 'two')[0].status_code == 201
+    else:
+        assert snapshot(client, rid) == ('STOPPING', *before[1:])
+
+
 def test_listing_relays_stopping_without_timeout_or_cleanup_card(simulation_context, monkeypatch):
     client, sim, cfg, rid, launcher = simulation_context
     result, _ = start_slot(simulation_context)

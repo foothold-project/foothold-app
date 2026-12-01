@@ -4725,12 +4725,15 @@ class SimCatalog(Contract):
 
 
 class SimRemoval(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('deadline_clean'))
     robot_id: UUID
     generation: int = Field(ge=1, le=9223372036854775807)
     request_nonce: UUID
     manager_instance_id: UUID
     absent: bool = Field(strict=True)
     startup_clean: bool = Field(strict=True)
+    deadline_clean: bool = Field(default=False, strict=True,
+                                 description='The current manager confirmed cleanup at the deadline for this slot and generation.')
 
 
 class SimCleanupSlot(Contract):
