@@ -3960,6 +3960,11 @@ export interface RefreshRequest {
   refresh_token: string;
 }
 
+export interface RehearsalBlocker {
+  code: "FLOOR_TRANSITION_UNSUPPORTED" | "MAP_PROOF_UNAVAILABLE";
+  floor_id?: string;
+}
+
 export interface RobotAvailability {
   robot_id: string;
   robot_name: string;
@@ -4382,6 +4387,7 @@ export interface ScenarioPreview {
   required_devices: string[];
   est_distance_m: number;
   distance_note: string;
+  rehearsal_blockers?: RehearsalBlocker[];
 }
 
 export interface ScenarioWaypoint {

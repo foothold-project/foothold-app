@@ -163,6 +163,42 @@ def require_execution(capabilities, required, revision, fail):
         fail(422, 'EXECUTION_UNAVAILABLE', '아직 실행할 수 없습니다: ' + str(exc))
 
 
+def scenario_map_keys(snapshot):
+    points = [*snapshot.waypoints]
+    if snapshot.finish.get('target') is not None:
+        points.append(snapshot.finish['target'])
+    return dict.fromkeys((UUID(str(p['floor_id'])), UUID(str(p['map_version_id']))) for p in points)
+
+
+def rehearsal_maps(db, robot, points, on_blocker, *, target_id=None):
+    """Resolve and prove each source map, shared by run preparation and preview."""
+    from .voxel_maps import simulation_twin
+
+    source_floors = list(dict.fromkeys(floor for floor, _ in points))
+    for floor in source_floors[1:]:
+        on_blocker('FLOOR_TRANSITION_UNSUPPORTED', floor, '시뮬 예행은 한 층에서만 실행할 수 있습니다.')
+
+    class MissingMap(Exception):
+        pass
+
+    def fail(_status, _code, message, _detail=None):
+        raise MissingMap(message)
+
+    proofs = {}
+    for floor, version in points:
+        try:
+            resolved_floor, resolved_version = simulation_twin(db, robot, floor, version, fail, target_id)
+            proof = map_proof(db, robot, resolved_floor, resolved_version, fail)
+            if ((target_id is not None and resolved_version != target_id)
+                    or (robot.sim_world_id and robot.sim_world_id != proof.world_id)):
+                fail(422, 'MAP_PROOF_UNAVAILABLE', '선택한 시뮬 로봇과 같은 세계의 승인 지도가 필요합니다.')
+        except MissingMap as exc:
+            on_blocker('MAP_PROOF_UNAVAILABLE', floor, str(exc))
+        else:
+            proofs[floor, version] = proof
+    return proofs
+
+
 def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, revision=None,
                    simulation_map_version_id=None, offline_static=False, real_start=None):
     row = db.scalar(select(ScenarioVersion).where(ScenarioVersion.org_id == robot.org_id,
@@ -183,12 +219,21 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
     from .scenario_maps import require_current_start
     require_current_start(db, row, fail)
     from .voxel_maps import simulation_twin
+    proof_by_source = None
+    if robot.simulation is True and revision is not None and not offline_static:
+        proof_by_source = rehearsal_maps(db, robot, scenario_map_keys(row),
+            lambda code, _floor, message: fail(422, code, message), target_id=simulation_map_version_id)
+
     def translated(point):
         point = dict(point)
         if robot.simulation is not True:
             return point
-        floor, version_id = simulation_twin(db, robot, UUID(str(point['floor_id'])),
-            UUID(str(point['map_version_id'])), fail, simulation_map_version_id)
+        key = UUID(str(point['floor_id'])), UUID(str(point['map_version_id']))
+        if proof_by_source is None:
+            floor, version_id = simulation_twin(db, robot, *key, fail, simulation_map_version_id)
+        else:
+            proof = proof_by_source[key]
+            floor, version_id = proof.floor_id, proof.map_version_id
         point.update(floor_id=str(floor), map_version_id=str(version_id))
         return point
     points = []
@@ -228,8 +273,11 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
             for p in all_points):
         fail(422, 'MAP_PROOF_UNAVAILABLE', '실기 임무는 승인 지도 한 판의 경유점만 지원합니다.')
     charge = charge_target(robot, row.waypoints[0], points[0], translated)
-    proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static) for floor, version_id in
-              dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
+    if proof_by_source is None:
+        proofs = [map_proof(db, robot, floor, version_id, fail, offline_static=offline_static)
+                  for floor, version_id in dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
+    else:
+        proofs = list({(p.floor_id, p.map_version_id): p for p in proof_by_source.values()}.values())
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
         authorization = {'real_authorization': real_start.authorization()} if real_start is not None else {}
@@ -332,6 +380,7 @@ def recent_inspection(db, org_id, robot_id, scenario_id, at):
 def reject(status, code, message, detail=None):
     raise ReportRejected({'NOT_FOUND': 'RUN_REPORT_NOT_FOUND',
                           'MAP_PROOF_UNAVAILABLE': 'RUN_REPORT_MAP',
+                          'FLOOR_TRANSITION_UNSUPPORTED': 'RUN_REPORT_MAP',
                           'MAP_UPDATE_REQUIRED': 'RUN_REPORT_MAP',
                           'PLAN_UNAVAILABLE': 'RUN_REPORT_PLAN',
                           'PRECHECK_FAILED': 'RUN_REPORT_PROVENANCE',

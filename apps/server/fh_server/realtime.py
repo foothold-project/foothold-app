@@ -243,6 +243,27 @@ def run_assignment_valid(factory, org_id, rid, msg):
         return assigned_version(db, org_id, rid, msg) is not None
 
 
+def run_rehearsal_start_blocker(factory, org_id, rid, msg):
+    from .runs import assigned_version, rehearsal_maps, scenario_map_keys
+
+    class Blocked(Exception):
+        pass
+
+    def block(code, _floor, _message):
+        raise Blocked(code)
+
+    with factory() as db:
+        version = assigned_version(db, org_id, rid, msg)
+        robot = db.scalar(select(Robot).where(Robot.org_id == org_id, Robot.id == UUID(rid),
+                                              Robot.simulation.is_(True), Robot.archived_at.is_(None)))
+        if version is None or robot is None:
+            return 'RUN_ASSIGNMENT_INVALID'
+        try:
+            rehearsal_maps(db, robot, scenario_map_keys(version), block)
+        except Blocked as exc:
+            return str(exc)
+
+
 def duplicate_inspection(factory, org_id, rid, msg):
     """run.start 의 중복 점검 기준 (u9_8). 화면이 confirm_duplicate 로 확인했으면 보지 않는다. 거절 detail 또는 None."""
     if msg.confirm_duplicate:
@@ -2543,16 +2564,17 @@ class Realtime:
         mark = (record.stop_ref, record.stop_gen)
         try:
             request = C.AgentRunStart.model_validate(body)
-            valid = await self.read(run_assignment_valid, self.factory, self.settings.org_id, rid,
-                                    request)
+            if peer.simulation and (peer.state.get('execution_capabilities') or {}).get('contract') == 'scenario/2':
+                blocker = await self.read(run_rehearsal_start_blocker, self.factory, self.settings.org_id, rid, request)
+            else:
+                valid = await self.read(run_assignment_valid, self.factory, self.settings.org_id, rid, request)
+                blocker = None if valid else 'RUN_ASSIGNMENT_INVALID'
         except (TimeoutError, ValidationError, *TRANSIENT_DB):
             return 'SERVER_BUSY'
         if (record.stop_ref, record.stop_gen) != mark:
             return 'RUN_STOPPED'
-        if not valid:
-            return 'RUN_ASSIGNMENT_INVALID'
-        if peer.simulation:
-            return None
+        if blocker or peer.simulation:
+            return blocker
         if not self.real_run_capable(peer):
             return 'RUN_UNSUPPORTED'
         try:
@@ -2642,6 +2664,8 @@ class Realtime:
     def run_not_delivered(self, screen, request_id, code):
         message = {'RUN_STOPPED': '정지 · 조종권 변경으로 명령을 보내지 않았습니다. 다시 누르세요.',
                    'RUN_ASSIGNMENT_INVALID': '배정이 바뀌어 임무를 시작하지 않았습니다.',
+                   'FLOOR_TRANSITION_UNSUPPORTED': '시뮬 예행은 한 층에서만 실행할 수 있습니다.',
+                   'MAP_PROOF_UNAVAILABLE': '시뮬 예행에 사용할 지도를 확인할 수 없습니다.',
                    'RUN_PRECHECK_FAILED': '배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
                    'RUN_UNSUPPORTED': '이 로봇의 실행기가 실기 임무를 지원하지 않습니다.',
                    'RUN_SPEED_POLICY': '조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',

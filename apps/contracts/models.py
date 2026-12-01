@@ -3686,6 +3686,11 @@ class PreviewSegment(Contract):
     via: list[ScenarioPoint]
 
 
+class RehearsalBlocker(Contract):
+    code: Literal['FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE']
+    floor_id: UUID = omitted(exclude_if=lambda value: value is None)
+
+
 class ScenarioPreview(Contract):
     reachable: bool
     points: list[PreviewPoint]
@@ -3695,6 +3700,7 @@ class ScenarioPreview(Contract):
     required_devices: list[str]
     est_distance_m: float
     distance_note: str = '직선과 직접 연결점 경유 거리이며 Nav2 경로가 아닙니다.'
+    rehearsal_blockers: list[RehearsalBlocker] = omitted(exclude_if=lambda value: value is None)
 
 
 AssignmentStatus = Literal['PENDING', 'ACTIVE', 'REJECTED', 'REMOVED']
