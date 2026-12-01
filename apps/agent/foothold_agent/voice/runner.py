@@ -11,6 +11,8 @@ import re
 import threading
 import time
 
+from foothold_agent.safety.core import BOOT_LOCK_CAUSES
+
 from . import sound
 from .actor import Actor
 from .relay import Relay, RelayError, origin_from_ws
@@ -32,11 +34,52 @@ CUES = {
     'policy': ('정책을 켰습니다', ('cue-policy',)),     # policy_running 꺼짐 → 켜짐
     'stop': ('정지했습니다', ('cue-stop', 'stopped')),  # 사람 STOP (latch_cause user_stop) 으로 새로 잠김. 말로 한 정지는 그 대답만
     'mission': ('임무를 시작합니다', ('cue-mission',)),  # 임무 (runs.active) 시작
-    # 등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침 (setup connect → runtime(registered=True) → Runner.registered()).
-    # 6030ac51 의 등록 알림만 옮김 (주기 알림은 서버 voice.settings 가 없어 넣지 않음 · 12/01)
-    'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),
+    # 주기 알림 (팀장 11/30 22:40): 쉬는 중 · 임무 중에 주기마다. 주기는 마지막으로 실제로 낸 주기 말 (켜질 때 인사 포함) 부터
+    'idle': ('풋홀드, 준비됐습니다', ('ready',)),
+    'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
+    'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),  # 등록 (QR · 코드 페어링) 을 마친 프로세스에서 한 번
 }
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
+# 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
+PERIODIC_DEFAULT = {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
+PERIODIC_MIN_RANGE = (5, 720)
+QUIET_RE = re.compile(r'([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])')
+
+
+def quiet_span(spec):
+    """'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음) → (시작 분, 끝 분). 틀리거나 시작 = 끝이면 None."""
+    m = QUIET_RE.fullmatch(spec) if isinstance(spec, str) else None
+    if m is None:
+        return None
+    start, end = int(m[1]) * 60 + int(m[2]), int(m[3]) * 60 + int(m[4])
+    return None if start == end else (start, end)
+
+
+def in_quiet_hours(spec, minute):
+    span = quiet_span(spec)
+    if span is None:
+        return False
+    start, end = span
+    return start <= minute < end if start < end else (minute >= start or minute < end)
+
+
+def periodic_settings(raw):
+    """서버 값 → 쓸 값. 칸마다 형식 · 범위를 보고, 틀린 칸은 기본값."""
+    raw = raw if isinstance(raw, dict) else {}
+    out = dict(PERIODIC_DEFAULT)
+    if type(raw.get('periodic_enabled')) is bool:
+        out['periodic_enabled'] = raw['periodic_enabled']
+    period = raw.get('periodic_min')
+    if type(period) is int and PERIODIC_MIN_RANGE[0] <= period <= PERIODIC_MIN_RANGE[1]:
+        out['periodic_min'] = period
+    if quiet_span(raw.get('quiet_hours')) is not None:
+        out['quiet_hours'] = raw['quiet_hours']
+    return out
+
+
+def local_minute():
+    t = time.localtime()
+    return t.tm_hour * 60 + t.tm_min
 
 
 class Local:
@@ -80,7 +123,8 @@ def pin(cpus=None, nice=None):
 
 
 class Runner:
-    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0):
+    def __init__(self, io, flow, relay, actor, loop, *, replies=None, now=time.monotonic, timeout_s=20.0,
+                 local_minute=local_minute):
         self.io, self.flow, self.relay, self.actor, self.loop = io, flow, relay, actor, loop
         self.replies = replies or sound.Replies()
         self.now, self.timeout_s = now, timeout_s
@@ -101,11 +145,15 @@ class Runner:
         self.ready_said = False  # 「풋홀드, 준비됐습니다」 는 이 Runner (= 에이전트 프로세스) 에서 한 번만
         self.cue_at = {}
         self.cue_log = []  # 낸 알림 말 이름 (시험 · 기록용, 파일이 없어 소리를 못 낸 것도)
+        self.local_minute = local_minute
+        self.periodic_at = None  # 마지막으로 낸 주기 말 (켜질 때 인사 포함) 시각. 스피커가 거절한 것은 세지 않음
+        self.periodic_next = 0.0  # 스피커가 거절했으면 이 시각 뒤 다시
         self.registered_pending = False  # 「로봇이 풋홀드에 등록되었습니다」 를 낼 차례 (registered())
         self.registered_next = 0.0
+        self.missing = set()  # 파일이 없다고 이미 적은 알림 말 (한 번만 적음)
 
     def registered(self):
-        """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번, 인사보다 먼저 알린다."""
+        """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
         self.registered_pending = True
 
     def say(self, *names, worker=False, chime=True):
@@ -133,8 +181,10 @@ class Runner:
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
         if not self.say(*files, chime=False):
-            self.play_failed = False  # 파일이 없음: 스피커 실패가 아니다 (다시 해 보지 않음)
-            log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])
+            self.play_failed = False
+            if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
+                self.missing.add(name)
+                log.info('voice cue %s (%s): no sound file %s.wav', name, text, files[0])
 
     def _watch(self, speak=True):
         """로봇 상태가 바뀐 것을 알림 말로 (마이크 스레드 · 조각마다). 움직이지 않는다: 읽기만."""
@@ -145,7 +195,7 @@ class Runner:
         prev, self.cue_prev = self.cue_prev, now
         if not speak or self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
             return
-        if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 인사 · 다른 알림 말은 기다림)
+        if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 다른 알림 말은 기다림)
             if now['ready'] and self.now() >= self.registered_next:
                 self._cue('registered')
                 if self.play_failed:
@@ -160,6 +210,7 @@ class Runner:
                     self.ready_next = self.now() + READY_RETRY_S
                 else:
                     self.ready_said = True
+                    self.periodic_at = self.now()  # 주기는 켜질 때 인사부터 센다
             return  # 준비 전의 바뀜은 알리지 않음
         if prev is None:
             return
@@ -170,6 +221,29 @@ class Runner:
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
                 self._cue(name)
                 return
+        self._periodic(now)
+
+    def _periodic(self, now):
+        """주기 알림: 쉬는 중 「풋홀드, 준비됐습니다」 · 임무 중 「풋홀드, 임무 중입니다」. 누가 조종 중 · 정지 잠김 ·
+        경고 · 상태 끊김 · 조용한 시간이면 이번 차례를 건너뛰고, 풀린 뒤 처음 조각에서 낸다 (주기는 그때부터 다시)."""
+        try:
+            settings = periodic_settings(getattr(self.actor, 'voice_settings', lambda: None)())
+        except Exception:
+            settings = periodic_settings(None)
+        if not settings['periodic_enabled'] or in_quiet_hours(settings['quiet_hours'], self.local_minute()):
+            return
+        # A startup/connection latch is normal while the robot waits for its first lease.
+        if (not now['ready'] or now.get('held') or now.get('warn')
+                or (now['latch'] and now['cause'] not in BOOT_LOCK_CAUSES)):
+            return
+        t = self.now()
+        if t < self.periodic_next or (self.periodic_at is not None and t - self.periodic_at < settings['periodic_min'] * 60):
+            return
+        self._cue('running' if now['run'] else 'idle')
+        if self.play_failed:  # 스피커가 거절: 말한 것으로 치지 않고 몇 초 뒤 다시
+            self.periodic_next = t + READY_RETRY_S
+        else:  # 냈거나 파일이 없음 (한 번 적고 다음 주기까지 쉼)
+            self.periodic_at = self.now()
 
     def _on_loop(self, coroutine_or_fn):
         if asyncio.iscoroutine(coroutine_or_fn):
@@ -220,6 +294,9 @@ class Runner:
             return ('unavailable',)
 
     def feed(self, chunk):
+        if chunk is sound.CUE_TICK:  # 마이크 조각이 없어도 본체 스피커 알림은 확인한다
+            self._watch()
+            return
         if chunk is None:  # io 의 경계 표시: 여기부터는 세대가 바뀐 뒤 소리
             self.stop_only_backlog = max(0, self.stop_only_backlog - 1)
             return

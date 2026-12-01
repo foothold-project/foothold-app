@@ -208,7 +208,8 @@ def test_one_breath_command(h):
 
 def cue_folder(tmp_path):
     """알림 말 파일 (길이로 어느 것인지 가린다)."""
-    lengths = {'ready': 0.31, 'cue-policy': 0.32, 'cue-stop': 0.33, 'cue-mission': 0.34, 'stopped': 0.35, 'wake': 0.36}
+    lengths = {'ready': 0.31, 'cue-policy': 0.32, 'cue-stop': 0.33, 'cue-mission': 0.34, 'stopped': 0.35, 'wake': 0.36,
+               'mission-active': 0.37, 'registered': 0.38}
     for name, sec in lengths.items():
         (tmp_path / f'{name}.wav').write_bytes(sound.to_wav(tone(sec)))
     return str(tmp_path), {name: len(tone(sec)) for name, sec in lengths.items()}
@@ -468,3 +469,257 @@ def test_wake_heard_leaves_one_log_line(h, caplog):
     assert [k for k, _ in r.log] == ['wake']
     lines = [m for m in caplog.messages if m.startswith('voice wake heard')]
     assert len(lines) == 1 and 'ms' in lines[0]
+
+
+# ---------------------------------------------------------------- 주기 알림 · 등록 알림 (팀장 11/30 22:40 · mai)
+
+def test_periodic_and_registered_wording():
+    assert CUES['idle'] == ('풋홀드, 준비됐습니다', ('ready',))  # 「준비됐습니다」 와 같은 소리 파일
+    assert CUES['running'] == ('풋홀드, 임무 중입니다', ('mission-active',))
+    assert CUES['registered'] == ('로봇이 풋홀드에 등록되었습니다', ('registered',))
+
+
+class PeriodicActor(CueActor):
+    """한 걸음마다 지금 로봇 상태 (frame) 를 바꿔 끼운다. voice_settings: 서버 voice.settings (없으면 None)."""
+
+    def __init__(self, settings=None):
+        super().__init__([frame()])
+        self.now_frame, self.settings = frame(), settings
+
+    def cues(self):
+        return self.now_frame
+
+    def voice_settings(self):
+        return self.settings
+
+
+MIN = 60.0
+
+
+def periodic(tmp_path, steps, *, settings=None, fail=lambda t: False, minute=lambda: 12 * 60, registered=False,
+             folder=None, hooks=None):
+    """steps: (몇 초 뒤, 그때 로봇 상태) 차례. 돌려줌: [(시각, 낸 소리 이름)] (스피커가 받은 것만), Runner, 시도 시각."""
+    if folder is None:
+        folder, sizes = cue_folder(tmp_path)
+    else:
+        sizes = {}
+    names = {v: k for k, v in sizes.items()}
+    io = sound.Recorded([])
+    clock = Clock()
+    played, tries = [], []
+
+    def play(p):
+        tries.append(clock.t)
+        if fail(clock.t):
+            raise ConnectionError('audiohub enter 3104')
+        played.append((round(clock.t, 3), names.get(len(p), len(p))))
+    io.play = play
+    act = PeriodicActor(settings)
+    r = Runner(io, Flow(scripted_local([]), NAMES, now=clock), fake_relay([]), act, None,
+               now=clock, replies=sound.Replies(folder), local_minute=minute)
+    if registered:
+        r.registered()
+    for n, (dt, f) in enumerate(steps):
+        clock.t += dt
+        act.now_frame = f
+        if hooks and n in hooks:
+            hooks[n](r, clock)
+        r.feed(quiet(0.1))
+    return played, r, tries
+
+
+def every(sec, until, f=None, start=0.0, pick=None):
+    """start 부터 until 까지 sec 마다 한 걸음. pick(t) 가 있으면 그 시각 상태, 없으면 f (기본: 쉬는 중)."""
+    out, t = [], start
+    while t < until:
+        t += sec
+        out.append((sec, pick(t) if pick else (f or frame())))
+    return out
+
+
+def spoken(played, name):
+    return [t for t, n in played if n == name]
+
+
+def test_resting_robot_says_ready_every_period(tmp_path):
+    played, r, _ = periodic(tmp_path, every(MIN, 185 * MIN))
+    # 켜질 때 인사 (60 s) 뒤 60 분마다 같은 「풋홀드, 준비됐습니다」 (ready.wav)
+    assert [n for _, n in played] == ['ready'] * 4
+    assert spoken(played, 'ready') == [60.0, 60.0 + 3600, 60.0 + 7200, 60.0 + 10800]
+    assert r.cue_log == ['ready', 'idle', 'idle', 'idle']
+
+
+def test_mission_says_running_every_period(tmp_path):
+    played, _, _ = periodic(tmp_path, [(MIN, frame())] + every(MIN, 130 * MIN, frame(run=True)))
+    # 임무 시작 알림은 바뀜 알림 (주기를 다시 세지 않음) · 주기는 마지막 주기 말 (켜질 때 인사) 부터
+    assert [n for _, n in played] == ['ready', 'cue-mission', 'mission-active', 'mission-active']
+    assert spoken(played, 'mission-active') == [60.0 + 3600, 60.0 + 7200]
+
+
+@pytest.mark.parametrize('blocked', [
+    dict(held=True),                       # 누가 조종 중 (조종권을 쥠)
+    dict(latch=True, cause='user_stop'),   # 정지 잠김
+    dict(warn=True),                       # 경고 · 안전 상태
+    dict(ready=False),                     # 로봇 상태가 끊김
+])
+def test_period_skipped_while_blocked_and_counted_from_the_last_spoken(tmp_path, blocked):
+    # 50 ~ 75 분 막힘: 60 분 차례는 건너뛰고, 풀린 뒤 처음 (75 분) 말한다. 다음은 그때부터 60 분 (135 분), 시계 칸 (120 분) 이 아님.
+    def pick(t):
+        return frame(**blocked) if 50 * MIN <= t - 60 < 75 * MIN else frame()
+    played, _, _ = periodic(tmp_path, [(MIN, frame())] + every(MIN, 150 * MIN, pick=pick, start=MIN))
+    assert spoken(played, 'ready')[1:] == [60.0 + 75 * MIN, 60.0 + 135 * MIN]
+
+
+def test_period_skipped_while_the_runner_is_busy(tmp_path):
+    def busy(r, clock):  # 명령 스레드가 대답 중 (55 ~ 70 분)
+        r.busy_until = clock.t + 15 * MIN
+    played, _, _ = periodic(tmp_path, [(MIN, frame())] + every(MIN, 150 * MIN, start=MIN), hooks={55: busy})
+    assert spoken(played, 'ready')[1:] == [60.0 + 70 * MIN, 60.0 + 130 * MIN]
+
+
+def test_speaker_failure_is_not_counted_as_spoken(tmp_path):
+    from foothold_agent.voice.runner import READY_RETRY_S
+    # 61 분 차례에 스피커가 5 s 동안 거절: 내지 못한 것은 말한 것이 아니다 → READY_RETRY_S 뒤 다시, 주기는 낸 시각부터
+    fail = lambda t: 3660 <= t < 3665  # noqa: E731
+    steps = [(MIN, frame())] + every(MIN, 3600, start=MIN) + every(1, 3700, start=3600) + every(MIN, 7400, start=3700)
+    played, _, tries = periodic(tmp_path, steps, fail=fail)
+    assert [t for t in tries if 3600 < t < 3700] == [3660.0, 3660.0 + READY_RETRY_S, 3660.0 + 2 * READY_RETRY_S]
+    ok = 3660.0 + 2 * READY_RETRY_S
+    assert spoken(played, 'ready')[1:] == [ok, 3700.0 + 60 * (-(-(ok + 3600 - 3700) // 60))]
+
+
+def test_server_settings_period_enable_and_quiet_hours(tmp_path):
+    five = {'periodic_enabled': True, 'periodic_min': 5, 'quiet_hours': None}
+    played, _, _ = periodic(tmp_path, every(MIN, 21 * MIN), settings=five)
+    assert spoken(played, 'ready') == [60.0, 360.0, 660.0, 960.0, 1260.0]
+    off = {**five, 'periodic_enabled': False}
+    played, _, _ = periodic(tmp_path, every(MIN, 21 * MIN), settings=off)
+    assert spoken(played, 'ready') == [60.0]  # 켜질 때 인사만
+    night = {**five, 'quiet_hours': '22:00-06:00'}
+    played, _, _ = periodic(tmp_path, every(MIN, 21 * MIN), settings=night, minute=lambda: 23 * 60 + 30)
+    assert spoken(played, 'ready') == [60.0]
+    played, _, _ = periodic(tmp_path, every(MIN, 21 * MIN), settings=night, minute=lambda: 12 * 60)
+    assert len(spoken(played, 'ready')) == 5
+
+
+@pytest.mark.parametrize('spec, minute, quiet', [
+    ('22:00-06:00', 22 * 60, True), ('22:00-06:00', 5 * 60 + 59, True), ('22:00-06:00', 6 * 60, False),
+    ('22:00-06:00', 21 * 60 + 59, False), ('01:00-03:30', 2 * 60, True), ('01:00-03:30', 3 * 60 + 30, False),
+    (None, 2 * 60, False), ('bad', 2 * 60, False), ('25:00-03:00', 2 * 60, False), ('03:00-03:00', 3 * 60, False),
+])
+def test_quiet_hours_wrap_midnight(spec, minute, quiet):
+    from foothold_agent.voice.runner import in_quiet_hours
+    assert in_quiet_hours(spec, minute) is quiet
+
+
+def test_bad_server_settings_fall_back_to_defaults(tmp_path):
+    from foothold_agent.voice.runner import periodic_settings
+    assert periodic_settings(None) == {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
+    assert periodic_settings({'periodic_enabled': 'no', 'periodic_min': 2, 'quiet_hours': 'x'}) == periodic_settings(None)
+    assert periodic_settings({'periodic_enabled': False, 'periodic_min': 720, 'quiet_hours': '23:00-07:00'}) == \
+        {'periodic_enabled': False, 'periodic_min': 720, 'quiet_hours': '23:00-07:00'}
+
+
+def test_missing_periodic_file_logs_once(tmp_path, caplog):
+    caplog.set_level('INFO', logger='foothold.voice')
+    folder, _ = cue_folder(tmp_path)
+    (tmp_path / 'mission-active.wav').unlink()
+    played, r, _ = periodic(tmp_path, [(MIN, frame())] + every(MIN, 300 * MIN, frame(run=True)), folder=folder)
+    assert r.cue_log.count('running') == 5  # 3660 · 7260 · 10860 · 14460 · 18060 s
+    assert sum('mission-active' in m for m in caplog.messages) == 1
+
+
+def test_registered_said_once_even_in_quiet_hours(tmp_path):
+    night = {'periodic_enabled': True, 'periodic_min': 5, 'quiet_hours': '00:00-23:59'}
+    played, r, _ = periodic(tmp_path, every(MIN, 30 * MIN), settings=night, minute=lambda: 12 * 60, registered=True)
+    assert [n for _, n in played] == ['registered', 'ready']  # 등록 알림 · 켜질 때 인사 · 조용한 시간이라 주기 말 없음
+    assert r.cue_log.count('registered') == 1
+
+
+def test_registered_retried_when_the_speaker_fails(tmp_path):
+    from foothold_agent.voice.runner import READY_RETRY_S
+    played, r, tries = periodic(tmp_path, every(1, 20), registered=True, fail=lambda t: t < 5)
+    # 1 s · 4 s 거절 → 7 s 에 냄. 그동안 다른 알림 말 (켜질 때 인사) 은 기다린다
+    assert tries[:3] == [1.0, 1.0 + READY_RETRY_S, 1.0 + 2 * READY_RETRY_S]
+    assert played[:2] == [(7.0, 'registered'), (8.0, 'ready')]
+    assert r.cue_log.count('registered') == 3 and not r.registered_pending
+
+
+def test_session_keeps_valid_voice_settings():
+    from test_link_session import Harness
+    from test_pointlio_live_pose import session as gated
+    for s in (Harness().s, gated()):
+        if not s.connected:
+            s.connect()
+        assert s.voice_settings is None
+        s.receive({'t': 'voice.settings', 'periodic_enabled': False, 'periodic_min': 30, 'quiet_hours': '22:00-06:00'})
+        assert s.voice_settings == {'periodic_enabled': False, 'periodic_min': 30, 'quiet_hours': '22:00-06:00'}
+        for bad in ({'periodic_min': 4}, {'periodic_min': 721}, {'periodic_min': True}, {'periodic_enabled': 1},
+                    {'quiet_hours': '22-06'}, {'quiet_hours': '24:00-06:00'}):
+            s.receive({'t': 'voice.settings', 'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None, **bad})
+            assert s.voice_settings['periodic_min'] == 30, bad  # 틀린 프레임은 버리고 지금 값 그대로
+
+
+def test_actor_cues_report_driver_and_warning(h):
+    # 주기 알림이 건너뛰는 까닭을 Hub 에서 읽는다: 사람이 조종권을 쥠 (held) · 몸이 STOP 요청 (warn)
+    a = actor(h)
+    assert {k: a.cues()[k] for k in ('held', 'warn')} == {'held': False, 'warn': False}
+    peer, _ = h.moving()
+    assert a.cues()['held'] is True
+    h.hub._drop(h.hub.owner, cancel_request=False, reason='RELEASED', hold=False)
+    assert a.cues()['held'] is False
+    h.state(True)
+    assert a.cues()['warn'] is True
+    h.hub.session.voice_settings = {'periodic_enabled': False, 'periodic_min': 30, 'quiet_hours': None}
+    assert a.voice_settings() == h.hub.session.voice_settings
+
+
+def test_session_actor_cues_report_driver_and_settings():
+    # 설치 길 (실기 Jetson): 조종권 주인은 서버. 사람 (USER) 이 쥐면 held, 임무 (RUN) 는 held 가 아님
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import SessionActor
+    from test_pointlio_live_pose import session as gated
+    s = gated()
+    s.connect()
+    a = SessionActor(s, NS(_emit=lambda _: None), NS(allowed=lambda: True, epoch=0), ready=lambda: True)
+    s.holder_type = 'USER'
+    assert a.cues()['held'] is True and a.cues()['run'] is False
+    s.holder_type = 'RUN'
+    assert a.cues()['held'] is False and a.cues()['run'] is True
+    s.receive({'t': 'voice.settings', 'periodic_enabled': True, 'periodic_min': 10, 'quiet_hours': None})
+    assert a.voice_settings()['periodic_min'] == 10
+
+
+def test_session_actor_idle_cue_with_startup_latch_stops_after_operator_stop(tmp_path):
+    from types import SimpleNamespace as NS
+    from foothold_agent.voice.actor import SessionActor
+    from test_pointlio_live_pose import session as gated
+
+    s = gated()
+    s.connect()
+    clock = Clock()
+    folder, _ = cue_folder(tmp_path)
+    io = sound.Recorded([])
+    r = Runner(io, Flow(scripted_local([]), NAMES, now=clock), fake_relay([]),
+               SessionActor(s, None, NS(), ready=lambda: True), None,
+               now=clock, replies=sound.Replies(folder))
+    r.feed(sound.CUE_TICK)
+    clock.t += 3600
+    r.feed(sound.CUE_TICK)
+    assert r.cue_log == ['ready', 'idle']
+    s.voice_stop()
+    clock.t += 3600
+    r.feed(sound.CUE_TICK)
+    assert r.cue_log == ['ready', 'idle']
+
+
+def test_hub_path_observer_keeps_voice_settings():
+    # MuJoCo · go2_direct Hub 길: 서버 프레임은 Observer 가 받아 Hub Session 에 둔다 (음성 Actor 가 읽음)
+    from test_server_teleop_relay import close, rig
+    h = rig()
+    try:
+        h.observer.receive({'t': 'voice.settings', 'periodic_enabled': True, 'periodic_min': 20, 'quiet_hours': '23:00-07:00'})
+        assert h.observer.phone.session.voice_settings == {'periodic_enabled': True, 'periodic_min': 20,
+                                                           'quiet_hours': '23:00-07:00'}
+    finally:
+        close(h)

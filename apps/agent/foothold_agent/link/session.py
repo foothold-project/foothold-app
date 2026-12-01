@@ -118,6 +118,7 @@ class Session:
         self.executor_zero_only = None
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
+        self.voice_settings = None  # 서버 로봇 설정의 주기 알림 (t='voice.settings', 연결이 바뀌어도 마지막 값을 둔다)
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -816,6 +817,8 @@ class Session:
                 self.core._void()
         elif kind == "limits":
             self.limits(frame)
+        elif kind == "voice.settings":
+            self.voice_settings_frame(frame)
         elif (kind == "run.start" and self.run_gate is not None and (self.run is None or self.run["status"] in TERMINAL)
               and (gate := self.run_gate()) is not None):
             # MuJoCo battery (S16): BATTERY_EMPTY · BATTERY_CHARGING: no run starts. This path has no run_result,
@@ -870,6 +873,14 @@ class Session:
         accepted, cap = speed_cap(frame.get("max_speed_mps")) if "max_speed_mps" in frame else (False, None)
         if accepted:
             self.core.speed_cap = cap
+
+    def voice_settings_frame(self, frame):
+        """로봇 설정의 주기 알림 (서버 t='voice.settings'): 음성 Runner 가 읽는다. 칸 하나라도 틀리면 지금 값을 그대로 둔다."""
+        from foothold_agent.voice.runner import PERIODIC_MIN_RANGE, quiet_span
+        enabled, period, quiet = frame.get("periodic_enabled"), frame.get("periodic_min"), frame.get("quiet_hours")
+        if (type(enabled) is bool and type(period) is int and PERIODIC_MIN_RANGE[0] <= period <= PERIODIC_MIN_RANGE[1]
+                and (quiet is None or quiet_span(quiet) is not None)):
+            self.voice_settings = {"periodic_enabled": enabled, "periodic_min": period, "quiet_hours": quiet}
 
     def _posture(self, frame, authorized, busy=False):
         """Accepted posture latches like go2_direct DriveSession (STOP, cause posture_requested)."""

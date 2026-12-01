@@ -280,7 +280,7 @@ def test_runner_wake_then_forward_is_refused_and_answered():
 
 # ---------------------------------------------------------------- setup.runtime.run 이 붙이는지 · 꺼지면 아무것도
 
-def run_setup(monkeypatch, attach, **extra):
+def run_setup(monkeypatch, attach, *, connected=True, check=None, **extra):
     monkeypatch.setattr(voice_runner, 'attach', attach)
     inputs = Inputs()
 
@@ -296,6 +296,9 @@ def run_setup(monkeypatch, attach, **extra):
         class FakeClient(Client):
             async def run(self):
                 seen['client'] = self
+                if not connected:
+                    await stop.wait()
+                    return
                 self._emit(self.session.connect())
                 while not stop.is_set():
                     self._emit(self.session.receive(dict(t='ping', seq=sequence[0])))
@@ -314,11 +317,13 @@ def run_setup(monkeypatch, attach, **extra):
             media_factory=lambda *a, **k: Publisher(), recorder_factory=lambda *a, **k: recorder, **extra))
         try:
             deadline = time.monotonic() + 3
-            while 'client' not in seen or not seen['client'].session.connected:
+            while 'client' not in seen or (connected and not seen['client'].session.connected):
                 assert time.monotonic() < deadline and not task.done()
                 await asyncio.sleep(.01)
             await asyncio.sleep(.1)
             assert not task.done()
+            if check is not None:
+                check()
         finally:
             stop.set()
             seen['pulse'].cancel()
@@ -344,6 +349,34 @@ def test_setup_runtime_attaches_voice_with_session_actor(monkeypatch):
     assert actor.forward.__self__.origin == 'http://127.0.0.1'  # 같은 서버 (링크 주소에서) · 같은 토큰
     assert actor.forward.__self__.token == credentials().link.token
     assert closed == [True]
+
+
+def test_stock_boot_plays_ready_without_start_server_or_mic_pcm(monkeypatch):
+    monkeypatch.setenv('FOOTHOLD_VOICE_NAME', '풋홀드')
+    replies = sound.Replies(Path(__file__).resolve().parents[1] / 'voice-replies')
+    io = sound.Recorded([])
+    runners, played = [], []
+    io.play = played.append
+
+    def attach(*args, actor, **kwargs):
+        runner = Runner(io, Flow(scripted_local([]), NAMES, now=time.monotonic), fake_relay([]),
+                        actor, None, replies=replies)
+        runners.append(runner)
+        runner.feed(sound.CUE_TICK)
+        assert played == []
+        return runner
+
+    def check():
+        runner, = runners
+        session = runner.actor.session
+        assert not session.connected and session.gate.active is None and session.core.st is None
+        runner.feed(sound.CUE_TICK)
+        runner.feed(sound.CUE_TICK)
+        ready_pcm = replies.pcm('ready', chime=False)
+        assert ready_pcm and played == [ready_pcm]
+        assert runner.cue_log == ['ready']
+
+    run_setup(monkeypatch, attach, connected=False, check=check)
 
 
 @pytest.mark.parametrize('registered', [True, False])

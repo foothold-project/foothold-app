@@ -16,7 +16,7 @@ import threading
 import time
 from array import array
 
-from .sound import CHUNK, RATE, to_wav
+from .sound import CHUNK, CUE_TICK, RATE, to_wav
 
 HUB_SERVICE = 'audiohub'
 MIC_TOPIC = 'rt/audiosender'
@@ -126,8 +126,8 @@ class Go2Dds:
         self.dropped = self._requeue_boundary = False
         try:
             client, subscribe = (open_dds or sdk_open)(nic)
-            self.decoder = decoder()
             self.hub = Hub(client)
+            self.decoder = decoder()
             self.sub = subscribe(self._on_packet)
         except Exception:  # SDK · libopus 없음 · DDS 안 됨: 앱 소리 길
             self.sub = None
@@ -169,7 +169,7 @@ class Go2Dds:
         self._put(None)
 
     def chunks(self):
-        if self.sub is None:
+        if self.hub is None:
             return
         buf, last = b'', self.now()
         while not self.closed.is_set():
@@ -186,10 +186,12 @@ class Go2Dds:
                     continue
                 buf += item
             except queue.Empty:
-                if self.now() - last > self.silence_s and self.state != ('app', 'lost'):
+                if self.sub is not None and self.now() - last > self.silence_s and self.state != ('app', 'lost'):
                     self._set('app', 'lost')
                     buf = b''
                     yield b''  # 끊김 알림 (Runner 가 듣던 말을 버림)
+                else:
+                    yield CUE_TICK
                 continue
             last = self.now()
             if self.speaker_ok:

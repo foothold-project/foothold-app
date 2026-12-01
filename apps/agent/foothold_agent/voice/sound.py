@@ -9,6 +9,8 @@ import subprocess
 import time
 import wave
 
+CUE_TICK = object()  # speaker check when the microphone has no PCM to deliver
+
 RATE = 16000
 CHUNK = 1600  # 0.1 s
 

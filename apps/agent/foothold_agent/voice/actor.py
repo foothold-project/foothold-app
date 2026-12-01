@@ -41,6 +41,12 @@ SOURCE_KO = {'go2': '본체 마이크 · 스피커로 듣습니다', 'busy': '�
 HELD = ('LEASE_HELD', 'RUN_ACTIVE', 'LEASE_ACQUIRE_LIMIT', 'STOP_CONFIRM_FAILED', 'FORBIDDEN')
 
 
+def warning(core):
+    """경고 · 안전 상태 (주기 알림을 쉬는 때): 몸이 STOP 을 요청함 · 시뮬 바쁨 · 상태 형식 오류."""
+    st = core.st or {}
+    return bool(st.get('stop_requested') or getattr(core, 'sim_busy', '') or getattr(core, 'bad_state', False))
+
+
 class Actor:
     def __init__(self, hub, *, sleep=asyncio.sleep):
         self.hub, self.sleep = hub, sleep
@@ -80,7 +86,13 @@ class Actor:
         st = core.st or {}
         fresh = core.st is not None and core.state_t is not None and core.now() - core.state_t <= STATE_STALE
         return {'ready': fresh, 'policy': fresh and bool(st.get('policy_running')), 'latch': core.latch,
-                'cause': core.latch_cause, 'run': bool(hub.runs.active)}
+                'cause': core.latch_cause, 'run': bool(hub.runs.active),
+                # 주기 알림이 건너뛰는 때: 사람이 조종권을 쥠 (임무의 RUN 쥠은 아님) · 경고 (몸 STOP 요청 · 시뮬 바쁨 · 틀린 상태)
+                'held': hub.holder()['holder_type'] == 'USER', 'warn': warning(core)}
+
+    def voice_settings(self):
+        """서버 로봇 설정의 주기 알림 값 (voice.settings 프레임, 없으면 None). runner.periodic_settings 가 검사."""
+        return getattr(self.hub.session, 'voice_settings', None)
 
     async def execute(self, result, *, mark=None, **extra):
         """VoiceResult (dict) → 한 일 (outcome) 과 사건 하나."""
@@ -256,7 +268,13 @@ class SessionActor(Actor):
         ready = bool(self.ready())
         st = core.st or {}
         return {'ready': ready, 'policy': ready and bool(st.get('policy_running')), 'latch': core.latch,
-                'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN'}
+                'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN',
+                'held': self.session.holder_type == 'USER' or self.session.remote_held,
+                # The first latch cause can still be startup after an operator STOP.
+                'warn': self.session.operator_stop or warning(core)}
+
+    def voice_settings(self):
+        return getattr(self.session, 'voice_settings', None)
 
     async def execute(self, result, *, mark=None, **extra):
         command, outcome = result.get('command'), None

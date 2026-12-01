@@ -37,6 +37,6 @@ HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py <후보 �
 ## 이름 (코드가 부르는 것 · 아직 안 부르는 것)
 
 - 코드가 부름: `ready` · `cue-policy` · `cue-stop` · `cue-mission` · `wake` · 결과 이름 (`done` · `stopped` · `interrupted` · `unknown` · `stale` · `held` · `run_active` · `latched` · `gate_closed` · `unsupported` · `refused` · `server_error` · `error` · `sent` · `no_lease`) · `done-<명령>` (forward · back · left · right · turn_left · turn_right · turn_around · sit · stand · lie_down) · `status_<무엇>` 여섯.
+- 주기 알림은 대기 중 `ready.wav`, 임무 중 `mission-active.wav`를 쓴다. 켤 때 인사는 `ready.wav`를 한 번 낸다.
 - 12/01 더함: `registered` (이 실행에서 페어링을 마친 뒤 로봇 상태가 처음 신선할 때 한 번, `ready` 보다 먼저) · `pair-code` + `digit-0` ~ `digit-9` (setup connect 가 페어링 코드를 받으면 음성이 켜져 있을 때 한 번, 「등록 코드」 뒤 한 자씩).
-- 아직 코드가 부르지 않음: `mission-active` (풋홀드 임무 중입니다). 임무 중 거절은 `run_active` 가 맡고, 이 말은 주기 알림 (6030ac51, 서버 voice.settings 필요) 몫이라 그 알림이 들어올 때 쓴다.
 - 만들지 않음: `status.wav` (status_ 여섯이 다 있어 쓰일 일 없음) · `done-resume` · `done-return` (「했습니다」 로 대신 됨).

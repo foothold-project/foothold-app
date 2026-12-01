@@ -266,6 +266,10 @@ class GatedSession(DriveSession):
                 if refused is not None:
                     logging.getLogger(__name__).warning('지도 위치 맞추기 거절: %s', refused)
             return self.tick()
+        if isinstance(frame, dict) and frame.get('t') == 'voice.settings':
+            if self.connected and not self.reconnect_required:
+                self.voice_settings_frame(frame)  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
+            return self.tick()
         if not self.gate.allowed():
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
@@ -598,6 +602,15 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             return bool(ready and nic_valid and inputs.identity() == observed_serial)
         except (ValueError, PermissionError):
             return False
+
+    def voice_body_ready():
+        # The read-only LowState identity is available in stock Sports and START.
+        # A speaker cue needs neither an authenticated link nor an active motion sink.
+        try:
+            return bool(nic_confirmed and inputs.identity() == observed_serial)
+        except (ValueError, PermissionError):
+            return False
+
     voice = None
     if os.environ.get('FOOTHOLD_VOICE_NAME', '').strip():
         # A24 · A25 로봇 이름 부르기 (go2_direct runtime 과 같은 설정 · 같은 Runner). 조종권은 서버 것: SessionActor.
@@ -609,7 +622,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
             commands = Relay(os.environ.get('FOOTHOLD_VOICE_ORIGIN') or origin_from_ws(credentials.link.url),
                              credentials.link.token)
             voice = voice_runner.attach(None, os.environ, token=credentials.link.token, ws_url=credentials.link.url,
-                                        actor=SessionActor(session, client, gate, ready=observation_enabled,
+                                        actor=SessionActor(session, client, gate, ready=voice_body_ready,
                                                            forward=commands.command))
             if voice is not None and registered:
                 voice.registered()  # 방금 페어링을 마침: 로봇 상태가 신선해지면 한 번 알림

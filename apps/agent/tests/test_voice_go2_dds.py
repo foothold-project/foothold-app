@@ -128,6 +128,19 @@ def test_no_sdk_falls_back_to_app_sound():
     dds.play(pcm_of(0.1))  # 스피커 없음: 조용히 아무것도 안 함
 
 
+def test_speaker_ticks_continue_after_mic_silence_without_pcm():
+    t = [0.0]
+    dds, _, seen = make(now=lambda: t[0], silence_s=1.0)
+    gen = dds.chunks()
+    try:
+        assert next(gen) is sound.CUE_TICK
+        t[0] = 2.0
+        assert next(gen) == b'' and seen == [('app', 'lost')]
+        assert next(gen) is sound.CUE_TICK
+    finally:
+        dds.close()
+
+
 def test_play_keeps_mic_audio_and_runner_flushes_only_its_own_reply():
     # Codex 6 차 P2: 명령 스레드의 대답 뒤에는 쌓인 마이크 소리 (정지 말일 수 있음) 를 비우지 않는다.
     dds, box, _ = make()

@@ -228,6 +228,8 @@ class Observer:
                 self._gait(f)
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
+            elif f.get('t') == 'voice.settings' and self.connected:
+                self.phone.session.voice_settings_frame(f)  # 주기 알림 설정: 음성 Actor 가 Hub Session 에서 읽는다
             elif f.get('t') == 'limits' and self.connected:
                 self.phone.session.limits(f)  # 로봇별 속도 상한: 시뮬 자식을 움직이는 Hub Session 의 Core 가 자른다
             elif f.get('t') == 'ping':
