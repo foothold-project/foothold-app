@@ -122,7 +122,7 @@ type Form = { kind: Kind; id?: string; parent?: string; title: string; at?: stri
 /** 지도 탭(03 §5.6): ① 지도 고르기(건물 카드) → ② 그 건물 1층(가운데 지도 + 오른쪽 지도 요소, 위 줄 층 단추) → ⑤ 지도 편집. 시나리오는 없다(RB-MAP-NO-SCEN 11-18 — 시뮬 탭만).
  *  시뮬 탭(purpose SIM)은 같은 화면에 오른쪽 창 = ③ 시나리오 목록 → ④ 시나리오 열림(MAP-TAB-MERGE 11-03, 지도 요소 창은 지도 탭만 — RB-SIM-NO-MAPEL 11-18).
  *  장소 고치기는 총괄·운영 관리자 모두(서버 'O', PLACE-EDIT-OPEN 11-02) — ① 화면의 창에서. dash = PENDING 으로 받힌 뒤 배지 다시 받기 */
-export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
+export function Maps(c: Pick<Ctx, 'user' | 'cancel' | 'at'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
   const lang = useLang();
   const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel);
   // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
@@ -151,6 +151,13 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?
   useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick) history.replaceState(null, '', '#/map'); }, [pick]);   // 다른 층 · 고르기 화면으로 가면 스캔 주소를 지움
   // 서버가 끊긴 동안 스캔 주소로 들어오면(지도 탭이 이미 열려 층 목록을 못 받은 채) 목록에 머물던 것(W156 run10 남는 점 1): 층 목록을 받으면(W151 복귀 다시 받기 한 번) 그 층 스캔 화면을 연다 · 세션은 스캔 화면이 한 번 받음
   useEffect(() => { const f = sim ? '' : scanFloorOf(location.hash); if (f && f !== pick && places.some((x) => x.floor.id === f)) choose(f, 'robot'); }, [t0.tree]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 같은 탭 안 주소 바뀜(뒤로 · 앞으로 · 링크 붙여넣기 · W156 이어서): App 의 주소(want)가 스캔 주소로 바뀌면 그 층 스캔 화면, 스캔 주소에서 목록 주소로 바뀌면 목록. 층 목록을 아직 못 받았으면 위 다시 받기 때 열림
+  const at0 = useRef(c.at);
+  useEffect(() => { const was = at0.current ?? '', now = c.at ?? ''; at0.current = c.at; if (sim || was === now) return;
+    const f = scanFloorOf(now);
+    if (f) { if (f !== pick && places.some((x) => x.floor.id === f)) choose(f, 'robot'); }
+    else if (scanFloorOf(was) && /^#\/?map\/?$/.test(now)) choose('');
+  }, [c.at]);   // eslint-disable-line react-hooks/exhaustive-deps
   /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
   const choose = (id: string, then: Intent = null) => {
     const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };

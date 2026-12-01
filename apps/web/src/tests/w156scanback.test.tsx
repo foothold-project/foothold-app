@@ -99,6 +99,24 @@ describe('W156 PC 스캔 주소 복귀 · 끊김 표시', () => {
     expect(scanOpen()).toBe(true);
   });
 
+  it('1c. 서버 정상 · 지도 목록에서 주소만 스캔 주소로(링크 붙여넣기 · 앞으로) → 그 층 스캔 화면 · 목록 주소로(뒤로) → 목록', async () => {
+    await open('#/map');
+    const pickBox = () => !!$('[aria-label="지도 고르기"]');
+    expect(pickBox()).toBe(true);
+    expect(scanOpen()).toBe(false);
+    const sites0 = n('/sites');
+    await go('#/map/scan/f1');
+    expect(scanOpen()).toBe(true);
+    expect(location.hash).toBe('#/map/scan/f1');
+    expect(n('/sites')).toBe(sites0);   // 층 목록은 다시 받지 않음
+    await go('#/map');
+    expect(scanOpen()).toBe(false);
+    expect(pickBox()).toBe(true);
+    expect(location.hash).toBe('#/map');
+    await go('#/map/scan/f1');   // 다시 앞으로
+    expect(scanOpen()).toBe(true);
+  });
+
   it('2. 스캔 화면 서버 끊김 동안 머리 로봇 칩 = 평소 글(「연결 안 됨」 없음)', async () => {
     await open('#/map/scan/f1');
     expect(scanOpen()).toBe(true);
