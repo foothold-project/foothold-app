@@ -1314,7 +1314,11 @@ class Realtime:
             agent = self.agents.get(rid)
             if (permission == 'O_OWN' and agent is not None and not agent.simulation
                     and not self.field_approved(rid)):
-                self.set_field_approval(rid, None)
+                # 링크가 조용하거나 인증이 늦을 뿐이면 (승인 · 담당 · 조종 켬은 그대로) 사람 조종권은 둔다:
+                # 링크 끊김은 사람 STOP 도 빼앗김도 아니다 (W6 S2-1, 12/01). 입력은 아래 거절로 막힌다.
+                link_only = (self.field_approvals.get(rid) is not None and rid not in self.robot_changes
+                             and self.settings.drive_enabled(UUID(rid)))
+                self.set_field_approval(rid, None, reconnect=link_only)
                 raise self.api_error(403, 'FIELD_APPROVAL_REQUIRED', '로봇 연결과 담당 정보를 확인하고 있습니다.')
         return policy.settings
 
