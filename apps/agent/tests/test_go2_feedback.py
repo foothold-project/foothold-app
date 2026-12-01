@@ -178,7 +178,9 @@ def test_periodic_core_outputs_do_not_refresh_original_phone_input_deadline():
     # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도 0 · 정상 길 정지 출력. 같은 옛 입력 시각은 다시 움직이지 못한다
     assert not sink.latched and sink.pending == (0., 0., 0.) and gap is not None
     after = sink.client.calls[gap:]
-    assert ('StopMove', ()) in after and all(args == (0., 0., 0.) for method, args in after if method == 'Move')
+    # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+    assert ('Move', (0., 0., 0.)) in after and ('StopMove', ()) not in after
+    assert all(args == (0., 0., 0.) for method, args in after if method == 'Move')
 
 
 def test_phone_watchdog_requires_original_input_time_for_nonzero():
@@ -206,7 +208,7 @@ def test_input_deadline_boundary_holds_without_failing_service():
     assert not sink.latched and sink.error is None and sink.pending == (0., 0., 0.)
     assert sink._urgent and not sink._stop_requested.is_set()
     sink.drain()
-    assert sink.client.calls[-2:] == [('Move', (0., 0., 0.)), ('StopMove', ())]
+    assert sink.client.calls[-1:] == [('Move', (0., 0., 0.))]   # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
 
 
 class CallbackGate:

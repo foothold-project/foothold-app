@@ -118,7 +118,8 @@ def test_ticks_cannot_refresh_point_three_second_input_deadline():
     # 입력 끊김 (팀장 11/30 23:29): 잠그지 않고 속도만 0, 정지 출력은 정상 길이 낸다 (비상 길 · 잠금 없음)
     assert not sink.latched and sink.pending == (0,0,0) and emergency.calls == before
     sink.drain()
-    assert not sink.latched and normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 링크 끊김 · 서버 침묵 · 입력 끊김은 Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+    assert not sink.latched and normal.calls[-1] == ('Move',(0,0,0)) and ('StopMove',()) not in normal.calls[-2:]
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     sink.drain()
     # tick 은 기한을 되살리지 못하고, 세션 Core 는 손 뗌 한 번 전에는 0 이다
@@ -142,7 +143,10 @@ def test_socket_stop_and_lease_loss_lock_before_next_input(reason):
         frame('lease', lease_id=None, holder_type=None)
     assert sink.latched and sink.pending == (0,0,0)
     assert sink.check_watchdog()
-    assert emergency.calls[-1] == ('StopMove',())
+    # 소켓 끊김 · 닫힘은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30). 서버 STOP · lease 하강은 지금처럼 StopMove
+    link = reason in ('disconnect', 'transport_closed')
+    assert emergency.calls[-1] == (('Move',(0,0,0)) if link else ('StopMove',()))
+    assert (('StopMove',()) in emergency.calls) is not link
     frame('cmd', lease_id='fake-lease', seq=2, axes=[1.5,0,0])
     assert sink.pending == (0,0,0)
 
@@ -291,9 +295,12 @@ def test_real_loopback_ws_fake_sdk_disconnect_stops_and_locks(monkeypatch, fallb
                 # Ordinary latched ticks may append another Move(0) after STOP.
                 # Check each lane's new zero/stop evidence within the SAME .25 s
                 # deadline, then require only zero outputs after the close latch.
-                while not all(('Move',(0,0,0)) in calls[start:] and ('StopMove',()) in calls[start:]
+                # 소켓 닫힘은 링크 끊김: Move(0) 만, StopMove 없음 (걸음 모드 유지 · mai 12/01 03:30)
+                while not all(('Move',(0,0,0)) in calls[start:]
                         for calls, start in zip((normal.calls, emergency.calls), stop_counts)):
                     await asyncio.sleep(.001)
+            assert not any(('StopMove',()) in calls[start:]
+                           for calls, start in zip((normal.calls, emergency.calls), stop_counts))
             stop.set()
         async with serve(server, '127.0.0.1', 0) as listener:
             port = listener.sockets[0].getsockname()[1]
@@ -493,9 +500,11 @@ def test_safety_stop_bypasses_in_progress_ramp_without_elapsed_time(reason):
     stamp = now()
     assert sink.check_watchdog()
     assert now() == stamp
-    assert emergency.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    # 소켓 끊김은 Move(0) 만 (걸음 모드 유지 · mai 12/01 03:30)
+    expected = [('Move',(0,0,0))] if reason == 'disconnect' else [('Move',(0,0,0)), ('StopMove',())]
+    assert emergency.calls[-len(expected):] == expected
     sink.drain()
-    assert normal.calls[-2:] == [('Move',(0,0,0)), ('StopMove',())]
+    assert normal.calls[-len(expected):] == expected
     assert sink._ramp_velocity == (0,0,0) and sink.latched
 
 
