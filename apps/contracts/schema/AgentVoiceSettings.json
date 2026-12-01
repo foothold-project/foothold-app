@@ -1,0 +1,44 @@
+{
+  "$id": "fh-app/1/AgentVoiceSettings",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "로봇 스피커 주기 알림 설정 (11/30, RobotSummary.voice_* 와 같은 값). 에이전트가 붙을 때 한 번 (시뮬 · 실기 모두),\n로봇 설정에서 바꿀 때마다 간다. 에이전트는 틀린 프레임을 버리고 지금 값을 둔다. 옛 에이전트는 모르는 t 를 버린다.",
+  "properties": {
+    "periodic_enabled": {
+      "title": "Periodic Enabled",
+      "type": "boolean"
+    },
+    "periodic_min": {
+      "maximum": 720,
+      "minimum": 5,
+      "title": "Periodic Min",
+      "type": "integer"
+    },
+    "quiet_hours": {
+      "anyOf": [
+        {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Quiet Hours"
+    },
+    "t": {
+      "const": "voice.settings",
+      "default": "voice.settings",
+      "title": "T",
+      "type": "string"
+    }
+  },
+  "required": [
+    "t",
+    "periodic_enabled",
+    "periodic_min",
+    "quiet_hours"
+  ],
+  "title": "AgentVoiceSettings",
+  "type": "object"
+}

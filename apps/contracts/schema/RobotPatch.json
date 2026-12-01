@@ -124,6 +124,31 @@
       ],
       "description": "담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). 같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).",
       "title": "Owner User Id"
+    },
+    "voice_periodic_enabled": {
+      "description": "로봇 스피커 주기 알림 켜기. 권한은 다른 로봇 설정과 같다 (시뮬 · 실기 모두).",
+      "title": "Voice Periodic Enabled",
+      "type": "boolean"
+    },
+    "voice_periodic_min": {
+      "description": "주기 알림 간격 분, 5 ~ 720.",
+      "maximum": 720,
+      "minimum": 5,
+      "title": "Voice Periodic Min",
+      "type": "integer"
+    },
+    "voice_quiet_hours": {
+      "anyOf": [
+        {
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "주기 알림을 쉬는 시간 'HH:MM-HH:MM' (로봇 쪽 지역 시각, 자정을 넘을 수 있음, 시작 ≠ 끝). null = 지움.",
+      "title": "Voice Quiet Hours"
     }
   },
   "title": "RobotPatch",
