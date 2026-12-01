@@ -271,6 +271,29 @@
       "title": "FloorContext",
       "type": "object"
     },
+    "RunBatterySample": {
+      "additionalProperties": false,
+      "properties": {
+        "elapsed_s": {
+          "maximum": 3600,
+          "minimum": 0,
+          "title": "Elapsed S",
+          "type": "number"
+        },
+        "soc": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Soc",
+          "type": "number"
+        }
+      },
+      "required": [
+        "elapsed_s",
+        "soc"
+      ],
+      "title": "RunBatterySample",
+      "type": "object"
+    },
     "RunDisplayResults": {
       "additionalProperties": false,
       "properties": {
@@ -411,6 +434,15 @@
               "type": "null"
             }
           ]
+        },
+        "sensor_log": {
+          "items": {
+            "$ref": "#/$defs/RunBatterySample"
+          },
+          "maxItems": 60,
+          "minItems": 1,
+          "title": "Sensor Log",
+          "type": "array"
         },
         "source": {
           "anyOf": [

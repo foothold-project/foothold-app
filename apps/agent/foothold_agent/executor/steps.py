@@ -3,6 +3,7 @@ import base64
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
+import math
 from urllib.error import HTTPError, URLError
 
 from foothold_agent.camera.stream import MAX_BYTES, jpeg_size
@@ -15,9 +16,9 @@ class PhotoFrameTooLarge(ValueError):
 
 class ExecutionSupport:
     """Snapshot only on hello; advertised revision is fixed until next hello."""
-    def __init__(self, *, camera=None, media=None, now, uploader=None, sim_camera=None):
+    def __init__(self, *, camera=None, media=None, now, uploader=None, sim_camera=None, battery_sample=None):
         self.camera, self.media, self.now, self.uploader = camera, media, now, uploader
-        self.sim_camera = sim_camera
+        self.sim_camera, self.battery_sample = sim_camera, battery_sample
         self.revision = 0
         self.advertised = None
 
@@ -37,6 +38,8 @@ class ExecutionSupport:
         actions = [dict(key='wait', state='SUPPORTED', reason=None),
                    dict(key='photo.rgb', state='SUPPORTED' if ready else 'UNAVAILABLE',
                         reason=None if ready else 'Fresh RGB source or photo storage client unavailable')]
+        if self.battery_sample is not None:
+            actions.append(dict(key='sensor_log.battery', state='SUPPORTED', reason=None))
         if self.advertised is None or self.advertised['actions'] != actions:
             self.revision += 1
         self.advertised = dict(contract='scenario/2', revision=self.revision, actions=actions)
@@ -108,13 +111,16 @@ class StepRunner:
         if self.state == 'SUSPENDED':
             self.state = 'READY'
 
-    def _result(self, code=None, reason=None, receipt=None):
+    def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None):
         step = self.steps[len(self.results)]
         photo = None if receipt is None else {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
-        self.results.append(dict(step_idx=len(self.results), action=step['action'],
-            source=step['params'].get('camera') if step['action'] == 'PHOTO' else None,
-            status='FAILED' if code else 'SUCCEEDED', failure_code=code,
-            failure_reason=reason, photo=photo))
+        source = step['params'].get('camera', step['params'].get('device'))
+        result = dict(step_idx=len(self.results), action=step['action'], source=source,
+                      status='FAILED' if code else 'SUCCEEDED', failure_code=code,
+                      failure_reason=reason, photo=photo)
+        if sensor_log is not None:
+            result['sensor_log'] = sensor_log
+        self.results.append(result)
         self.state = 'FAILED' if code else 'DONE' if len(self.results) == len(self.steps) else 'READY'
         self.remaining = None
         self.packet = None
@@ -140,6 +146,14 @@ class StepRunner:
             if step['action'] == 'WAIT':
                 self.deadline = now + (step['params']['seconds'] if self.remaining is None else self.remaining)
                 self.state = 'WAITING'
+            elif (step['action'] == 'SENSOR_LOG' and step['params']['device'] == 'battery'
+                  and self.support.battery_sample is not None):
+                self.sensor_start = self.sensor_next = now
+                seconds = step['params']['seconds']
+                self.sensor_period = max(1., seconds / 60)
+                self.deadline = now + seconds
+                self.sensor_log = []
+                self.state = 'SAMPLING'
             elif step['action'] == 'PHOTO' and step['params']['camera'] == 'rgb':
                 if self.packet is not None:
                     self.state = 'RETRY'
@@ -158,6 +172,17 @@ class StepRunner:
                 self.fail('UNSUPPORTED', 'Action is not implemented')
         if self.state == 'WAITING' and now >= self.deadline:
             self._result()
+        elif self.state == 'SAMPLING':
+            if now >= self.deadline:
+                if self.sensor_log:
+                    self._result(sensor_log=self.sensor_log)
+                else:
+                    self.fail('DEVICE_UNAVAILABLE', 'No fresh battery samples')
+            elif now >= self.sensor_next and len(self.sensor_log) < 60:
+                soc = self.support.battery_sample()
+                if type(soc) in (float, int) and math.isfinite(soc) and 0 <= soc <= 100:
+                    self.sensor_log.append(dict(elapsed_s=round(now - self.sensor_start, 3), soc=soc))
+                    self.sensor_next = now + self.sensor_period
         elif self.state == 'CAPTURING':
             if now >= self.deadline:
                 self.fail('CAPTURE_TIMEOUT', 'No new RGB frame before capture deadline')

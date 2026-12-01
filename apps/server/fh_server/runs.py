@@ -723,7 +723,7 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                 if executable:
                     try:
                         body.results.validate_plan(C.ExecutableRunGoal.model_validate(goal),
-                            run.plan['execution_capability_revision'])
+                            run.plan['execution_capability_revision'], simulation=run.simulation)
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
                     for result in body.results.steps:

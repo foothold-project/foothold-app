@@ -194,7 +194,8 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
               scenario_source=source, run_journal=journal, simulation_binding=binding)
     if bridge is not None:
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
-            uploader=PhotoClient(source.origin, settings.token))
+            uploader=PhotoClient(source.origin, settings.token),
+            battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'))
     source.support = hub.runs.support
     session = Observer(hub)
     hub.record = session.retain

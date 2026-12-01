@@ -52,7 +52,7 @@ def plan_from_data(data, request, support=None):
                           ('waypoint_ref', 'x', 'y', 'yaw', 'mission_id', 'mission_version', 'mission_name')})
             goals[-1]['idx'] = idx
             if executable:
-                steps, required = validate_steps(p)
+                steps, required = validate_steps(p, battery_log=support.battery_sample is not None)
                 support.require(required, revision)
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
@@ -74,7 +74,7 @@ def plan_from_data(data, request, support=None):
         raise ValueError('PLAN_UNAVAILABLE') from None
 
 
-def validate_steps(point):
+def validate_steps(point, *, battery_log=False):
     steps, required = deepcopy(point['mission_steps']), point['required_capabilities']
     if not isinstance(steps, list) or len(steps) > 100 or not isinstance(required, list):
         raise ValueError('EXECUTION_UNAVAILABLE')
@@ -95,6 +95,12 @@ def validate_steps(point):
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(camera=camera)
             wanted.add('photo.rgb')
+        elif battery_log and step['action'] == 'SENSOR_LOG':
+            device, seconds = params.get('device', 'lidar'), params.get('seconds', 10)
+            if set(params) - {'device', 'seconds'} or device != 'battery' or type(seconds) is not int or not 1 <= seconds <= 3600:
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(device=device, seconds=seconds)
+            wanted.add('sensor_log.battery')
         else:
             raise ValueError('EXECUTION_UNAVAILABLE')
     if sorted(wanted) != sorted(required) or len(set(required)) != len(required):

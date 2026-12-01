@@ -368,3 +368,36 @@ def test_oversized_media_uses_bounded_camera_or_fails_before_upload(step_env, ca
         assert runner.results[0]['failure_code'] == 'NO_FRESH_FRAME'
         assert '65536-byte' in runner.results[0]['failure_reason']
         assert not uploads.calls
+
+
+def test_sensor_log_samples_real_battery_values_and_finishes_after_duration(step_env):
+    clock, _, _, _, _ = step_env
+    measured = [73.5]
+    support = ExecutionSupport(now=clock, battery_sample=lambda: measured[0])
+    assert any(a['key'] == 'sensor_log.battery' and a['state'] == 'SUPPORTED' for a in support.hello()['actions'])
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=2))],
+                        now=clock)
+    runner.tick()
+    assert not runner.done
+    clock.t += 1
+    measured[0] = 73.25
+    runner.tick()
+    assert not runner.done
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['status'] == 'SUCCEEDED'
+    assert runner.results[0]['sensor_log'] == [dict(elapsed_s=0., soc=73.5), dict(elapsed_s=1., soc=73.25)]
+
+
+def test_sensor_log_without_measured_values_fails(step_env):
+    clock, _, _, _, _ = step_env
+    support = ExecutionSupport(now=clock, battery_sample=lambda: None)
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=1))],
+                        now=clock)
+    runner.tick()
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert runner.results[0].get('sensor_log') is None

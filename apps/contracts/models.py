@@ -3602,6 +3602,11 @@ class RunPhotoReference(Contract):
     sha256: str = Field(pattern=r'^[0-9a-f]{64}$')
 
 
+class RunBatterySample(Contract):
+    elapsed_s: float = Field(ge=0, le=3600, strict=True)
+    soc: float = Field(ge=0, le=100, strict=True)
+
+
 class RunStepResult(Contract):
     step_idx: int = Field(ge=0, le=99, strict=True)
     action: ActionKey
@@ -3612,6 +3617,8 @@ class RunStepResult(Contract):
                           'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED'] | None
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
+    sensor_log: list[RunBatterySample] = omitted(min_length=1, max_length=60,
+                                                  exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def result_consistency(self):
@@ -3634,6 +3641,12 @@ class RunStepResult(Contract):
             raise ValueError('WAIT/OPERATOR_CONFIRM have no media source')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
+        if self.sensor_log is not None:
+            if (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
+                raise ValueError('battery samples require a successful battery log')
+            times = [sample.elapsed_s for sample in self.sensor_log]
+            if times != sorted(set(times)):
+                raise ValueError('battery samples must occur in time order')
         return self
 
 
@@ -3652,7 +3665,7 @@ class RunExecutedResults(Contract):
             raise ValueError('no step may follow a failed step')
         return self
 
-    def validate_plan(self, goal: ExecutableRunGoal, revision: int) -> None:
+    def validate_plan(self, goal: ExecutableRunGoal, revision: int, *, simulation: bool = False) -> None:
         """Server/executor must bind results to their authenticated fixed run snapshot."""
         if self.execution_capability_revision != revision:
             raise ValueError('result capability revision differs from run snapshot')
@@ -3664,6 +3677,11 @@ class RunExecutedResults(Contract):
             source = step.params.get('camera') if step.action == 'PHOTO' else step.params.get('device')
             if result.action != step.action or result.source != source:
                 raise ValueError('step result differs from fixed action/source')
+            if simulation and (step.action, source, result.status) == ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
+                if not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']:
+                    raise ValueError('successful battery log requires samples within the fixed duration')
+            elif result.sensor_log is not None:
+                raise ValueError('battery sample reports require a simulation run')
 
 
 class RunWaypointRecorded(RunWaypointArrived):

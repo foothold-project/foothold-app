@@ -4105,6 +4105,11 @@ export interface RobotSummary {
   attention: string[];
 }
 
+export interface RunBatterySample {
+  elapsed_s: number;
+  soc: number;
+}
+
 export interface RunCommandResult {
   request_id: string;
   op: "start" | "pause" | "resume" | "abort" | "return";
@@ -4268,6 +4273,7 @@ export interface RunStepResult {
   failure_code: "UNSUPPORTED" | "CAPABILITY_CHANGED" | "DEVICE_UNAVAILABLE" | "NO_FRESH_FRAME" | "CAPTURE_TIMEOUT" | "UPLOAD_FAILED" | "STORAGE_UNAVAILABLE" | "INTERRUPTED" | "ACTION_FAILED" | null;
   failure_reason: string | null;
   photo: RunPhotoReference | null;
+  sensor_log?: RunBatterySample[];
 }
 
 export interface RunWaypointArrived {
