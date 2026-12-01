@@ -42,7 +42,7 @@ class NoStorePairing:
         await self.app(scope, receive, no_store)
 
 
-def revoke_on_agent_connect(factory, org_id, rid, token_hash):
+def revoke_on_agent_connect(factory, org_id, rid, token_hash, *, keep=False):
     """Persist before publishing a new authenticated real-agent connection."""
     from .api import lock_organization
     with factory.begin() as db:
@@ -51,7 +51,7 @@ def revoke_on_agent_connect(factory, org_id, rid, token_hash):
             Robot.id == UUID(rid), Robot.archived_at.is_(None)).with_for_update())
         if robot is None or not hmac.compare_digest(robot.agent_token_hash, token_hash):
             return False
-        if not robot.simulation and robot.field_approval_expires_at is not None:
+        if not keep and not robot.simulation and robot.field_approval_expires_at is not None:
             robot.field_approval_expires_at = None
             db.add(render(db, Event(org_id=org_id, robot_id=robot.id, category='SAFETY',
                 code='FIELD_APPROVAL_REVOKED', severity='INFO', data={'reason': 'AGENT_RECONNECTED'})))

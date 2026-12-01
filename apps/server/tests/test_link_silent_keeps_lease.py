@@ -27,7 +27,7 @@ def gate():
     rt.robot_changes, rt.deleted_robots, rt.robot_changed_at = set(), set(), {}
     rt.field_approvals, rt.field_changed_at = {rid: owner}, {}
     rt.api_error = APIError
-    rt.rights = lambda peer, rid, *a: {'O_OWN', 'ROBOT_READ'}
+    rt.rights = lambda peer, rid, *a, **kw: {'O_OWN', 'ROBOT_READ'}   # 바탕 538304b7 은 handover= 를 넘김
     effects = []
     rt.apply = effects.extend
     rt.put = lambda peer, body: None

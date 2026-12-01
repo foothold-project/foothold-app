@@ -400,6 +400,9 @@ class Realtime:
         self.robot_changes = set()
         self.robot_changed_at = {}
         self.field_approvals = {}
+        # relinkmerge (mai 12/01 19:11 · 19:58): 실기 에이전트 링크가 끊길 때 조종권을 쥐고 있던 (사람, lease_id).
+        # 다시 붙을 때 같은 사람 · 같은 세션 · 같은 lease 가 그대로 쥐고 화면도 살아 있으면 현장 승인과 조종권을 유지한다.
+        self.agent_link_kept = {}
         self.field_changed_at = {}
         self.field_clock = now
         self.deleted_robots = set()
@@ -1166,17 +1169,19 @@ class Realtime:
                 and self.clock() - peer.auth_checked <= .5
                 and self.clock() - peer.last_rx < 3)
 
-    async def reset_agent_field_approval(self, rid, token_hash):
+    async def reset_agent_field_approval(self, rid, token_hash, *, keep=False):
         from .pairing import revoke_on_agent_connect
         self.begin_robot_change(rid)
         try:
             # Revoke motion before waiting on bounded metadata SQL. A second
             # marker after commit excludes every pre-commit auth snapshot.
-            # 새 연결의 승인 비움은 승인을 거두는 것이 아니다: 둔 USER 조종권은 남긴다 (mai 12/01 01:36)
-            self.set_field_approval(rid, None, reconnect=True)
+            # keep: the same person kept holding through the link loss; the token is still re-checked.
+            if not keep:
+                self.set_field_approval(rid, None)
             valid = await asyncio.to_thread(revoke_on_agent_connect, self.inventory.factory,
-                                           self.settings.org_id, rid, token_hash)
-            self.set_field_approval(rid, None, reconnect=True)
+                                           self.settings.org_id, rid, token_hash, keep=keep)
+            if not keep:
+                self.set_field_approval(rid, None)
             if not valid:
                 raise self.api_error(403, 'FORBIDDEN', '에이전트 인증을 확인하세요.')
         finally:
@@ -1448,6 +1453,18 @@ class Realtime:
         peer.revoke_on_close = True
         self.revoke_actor(peer.actor)
         await peer.socket.close(code=code)
+
+    def keep_link_holder(self, rid, peer):
+        """실기 에이전트 링크만 끊겼고 사람 (USER) 이 조종권을 쥐고 있으면 (Arbiter.link_kept) 조종권을 거두지 않고 그
+        (사람, lease_id) 를 적어 둔다. 끊긴 동안 cmd 는 ROBOT_OFFLINE 으로 막히고 heartbeat 를 새로 하지 않는다: 15 s 가
+        지나면 lease 가 만료되어 같은 사람도 다시 승인한다 (mai 12/01 19:58). 화면 끊김 · 다른 사람의 가져감도 같다."""
+        record = self.arbiter.robots.get(rid)
+        if (not self.arbiter.link_kept(rid) or record.transfer is not None
+                or peer.auth_checked == float('-inf')):
+            self.agent_link_kept.pop(rid, None)
+            return False
+        self.agent_link_kept[rid] = (record.holder.actor, record.holder.lease_id)
+        return True
 
     def retire_agent(self, rid, peer):
         # Terminal refusal takes effect before an awaitable close handshake.
@@ -3025,8 +3042,20 @@ class Realtime:
                 # 읽는 사이 변경 (끊기 · 담당 · 보관) 이 시작됐거나 지나갔다. 그 읽기는 옛 값일 수 있다.
                 await ws.close(code=1013, reason='ROBOT_CHANGE_PENDING')
                 return
+            # 보안 근거 (mai 12/01 19:11 · 19:58): 승인을 남기는 것은 끊기기 직전 조종권을 쥔 사람 (같은 사용자 · 같은
+            # 화면 세션 Actor, 같은 lease_id) 이 끊긴 동안 내내 조종권을 쥐고 화면도 살아 있을 때만이다. 화면 세션이 끝나면
+            # screen_disconnected, 15 s heartbeat 가 끊기면 lease 만료, 다른 사람이 가져가면 holder 가 바뀌므로 셋 다 여기서
+            # 어긋나 지금처럼 승인을 비우고 조종권을 거둔다. 에이전트 토큰 재검사 (agent_auth · revoke_on_agent_connect 의
+            # hash 대조) 와 robot_changes 검사는 그대로 거친다. 사람 STOP 잠금은 에이전트 hello.latched 로 그대로 남는다.
+            kept = self.agent_link_kept.pop(rid, None)
+            record = self.arbiter.robots.get(rid)
+            holder = record.holder if record else None
+            keep = (kept is not None and self.arbiter.link_kept(rid)
+                    and (holder.actor, holder.lease_id) == kept and record.transfer is None
+                    and (peer.simulation or self.field_approvals.get(rid) is not None)
+                    and any(s.actor == holder.actor and not s.closing for s in self.screens.values()))
             if not peer.simulation:
-                await self.reset_agent_field_approval(rid, digest(ws.headers['authorization'][7:]))
+                await self.reset_agent_field_approval(rid, digest(ws.headers['authorization'][7:]), keep=keep)
             old = self.agents.get(rid)
             if old:
                 old.closing = True
@@ -3036,10 +3065,13 @@ class Realtime:
             self.inventory.forget(rid)
             self.agents[rid] = peer
             self.agent_connected_at[rid] = self.clock()
-            # Every real-agent connection needs a new field confirmation;
-            # persisted approval was cleared before publishing this peer.
-            self.field_approvals.pop(rid, None)
-            if not peer.simulation:
+            # A real-agent connection needs a new field confirmation unless the same
+            # person (same user · same screen session · same lease) kept holding the
+            # robot through the link loss (reason above). Otherwise persisted approval
+            # was cleared before publishing this peer.
+            if not keep:
+                self.field_approvals.pop(rid, None)
+            if not peer.simulation and not keep:
                 self.put(peer, C.AgentFieldApproval(expires_at=None).model_dump(mode='json'))
             self.inventory.submit(rid, [d.model_dump(mode='json') for d in hello.devices],
                 hello.robot_model, digest(ws.headers.get('authorization', '')[7:]))
@@ -3047,10 +3079,11 @@ class Realtime:
             fresh_reference = r.stop_ref < C.MAX_SAFE_INTEGER
             r.stop_gen = hello.stop_gen
             r.latched = hello.latched
-            if self.arbiter.link_kept(rid):
-                # 같은 조종권 재연결 (mai 12/01 01:36): 끊긴 시간과 관계없이 조종권을 둔다. 실기는 승인이 돌아온 뒤
-                # (set_field_approval) lease 가 닿고, 그 전 lease 는 blocked_agent_control 이 막는다.
-                self.apply(self.arbiter.relink(rid, 'agent_connected'))
+            if keep:
+                # 같은 사람 재연결: 속도 0 STOP (연결 원인, 잠금 아님) 뒤 같은 lease 를 바로 다시 알린다.
+                self.apply([*self.arbiter.relink(rid, 'agent_connected'),
+                            Effect('audit', rid, {'op': 'AGENT_RELINK_KEPT', 'user_id': holder.actor.user,
+                                                  'session_id': holder.actor.session})])
             else:
                 self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_connected'))
             if peer.simulation:
@@ -3224,7 +3257,7 @@ class Realtime:
             if self.agents.get(rid) is peer:
                 self.agents.pop(rid, None)
                 self.inventory.forget(rid)
-                if not self.arbiter.link_kept(rid):   # 사람 조종권은 둔다 (mai 12/01 01:36: 링크 잠금 없음)
+                if not self.keep_link_holder(rid, peer):   # 사람 조종권은 둔다 (15 s heartbeat 까지)
                     self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_disconnected'))
                 data = self.disconnect_data(peer, close_code)
                 self.apply([Effect('audit', rid, {'op': 'AGENT_DISCONNECTED', 'data': data})])
@@ -3459,7 +3492,7 @@ class Realtime:
                 if at - peer.last_rx >= 3 and not peer.closing and not peer.audit_waiting:
                     peer.closing = True
                     peer.close_reason = 'agent_silent'
-                    if not self.arbiter.link_kept(rid):   # 사람 조종권은 둔다 (mai 12/01 01:36)
+                    if not self.keep_link_holder(rid, peer):   # 사람 조종권은 둔다 (15 s heartbeat 까지)
                         self.apply(self.arbiter.revoke(rid, op='EXPIRE', cause='agent_silent'))
                     asyncio.create_task(peer.socket.close(code=1013))
                 elif at - peer.last_ping >= 1 and not peer.closing:
