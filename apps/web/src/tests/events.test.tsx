@@ -182,7 +182,7 @@ describe('기록 탭 — 서버 목록 그대로', () => {
     serve(signedIn(KIM, { 'GET /events': list([ev('5', { category: 'ACCOUNT', robot_id: 'r-b', message: '서버가 준 행' })]) }));
     await open('#/history');
     const kinds = [...card('묶음').querySelectorAll('button')].map((b) => b.textContent);
-    expect(kinds).toEqual(['전체', '안전', '임무', '연결 · 시스템', '지도', '사용자 작업', '조종권', '결재']);
+    expect(kinds).toEqual(['전체', '안전', '임무', '모드 전환', '연결 · 시스템', '지도', '사용자 작업', '조종권', '결재']);
     for (const [name, code] of [['임무', 'RUN'], ['지도', 'ROUTE'], ['연결 · 시스템', 'LINK'], ['조종권', 'LEASE'], ['결재', 'APPROVAL'], ['안전', 'SAFETY'], ['사용자 작업', 'ACCOUNT']]) {
       await click(btn(name, card('묶음')));
       expect(lastQuery()).toEqual({ category: code });
