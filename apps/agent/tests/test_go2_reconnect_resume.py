@@ -136,8 +136,7 @@ def _drop_reconnect_then_null(cause):
 
 
 @pytest.mark.parametrize('lease', ['fake-lease', 'lease-b'])
-@pytest.mark.parametrize('cause', ['agent_disconnected', 'agent_silent', 'agent_connected', 'lease_release',
-                                   'screen_policy_stale', 'screen_auth_revoked'])
+@pytest.mark.parametrize('cause', ['lease_release', 'screen_policy_stale', 'screen_auth_revoked'])
 def test_waiting_reconnect_lease_null_not_taken_stands_and_next_lease_drives(cause, lease):
     now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
     seen = [reported(session)]
@@ -156,6 +155,19 @@ def test_waiting_reconnect_lease_null_not_taken_stands_and_next_lease_drives(cau
     sink.drain()
     call = sink.client.calls[-1]
     assert call[0] == 'Move' and call[1][0] > 0, call
+
+
+@pytest.mark.parametrize('lease', ['fake-lease', 'lease-b'])
+@pytest.mark.parametrize('cause', ['agent_disconnected', 'agent_silent', 'agent_connected'])
+def test_waiting_reconnect_link_cause_lease_null_ends_resume_and_latches(cause, lease):
+    # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 서버는 같은 사람이 쥔 채면 lease null 을 보내지 않는다. 연결 쪽 원인의
+    # lease null 은 조종권이 비었다는 뜻이라 이어 가지 않고 잠금 (옛 reviewer C1 「null 뒤 누구든 이어 감」 없앰).
+    now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
+    assert reported(session) is True and session._reconnect_resume is None
+    frame('lease', lease_id=lease, holder_type='USER')
+    settle(now, sink, measured, steps=40)
+    assert reported(session) is True and session.core.latch
+    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
 
 
 @pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])
