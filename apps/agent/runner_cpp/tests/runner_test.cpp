@@ -17,6 +17,7 @@ constexpr auto start = (1 << 12) | (1 << 2);
 constexpr auto lie = (1 << 5) | (1 << 8);
 constexpr auto emergency = (1 << 5) | (1 << 9);
 constexpr auto classic = (1 << 13) | (1 << 2);
+constexpr auto free_walk = (1 << 15) | (1 << 2);  // START+LEFT
 const std::string token = "0123456789abcdef0123456789abcdef";
 constexpr auto dog = (1 << 0) | (1 << 9);  // R1+B, as the factory Sit Down
 constexpr auto stretch = (1 << 4) | (1 << 8);  // R2+A
@@ -52,7 +53,28 @@ struct FakeRobot final : Robot {
         return acknowledge_select;
     }
     void recovery_stand() override { ++calls; ++recovery; }
-    bool select_gait(Gait) override { ++calls; ++gaits; return true; }
+    // Firmware gait state (SportModeState error_code). gait_takes: the firmware applies the gait the RPC
+    // acknowledged (1.1.15: Classic 2010, free walk 100).
+    bool gait_takes = true;
+    std::optional<std::uint32_t> sport_code;
+    bool select_gait(Gait gait) override {
+        ++calls;
+        ++gaits;
+        if (gait_takes) sport_code = gait == Gait::classic ? 2010u : 100u;
+        return true;
+    }
+    std::optional<std::uint32_t> sport_error_code() override { return sport_code; }
+    // CheckMode name: 'mcf' in factory, empty in low level. firmware_name: the phone app (or anything
+    // outside) selected a sport mode while START holds low level. name_fails: CheckMode error or timeout.
+    std::optional<std::string> firmware_name;
+    bool name_fails = false;
+    int name_calls = 0;
+    std::optional<std::string> mode_name() override {
+        ++name_calls;
+        if (name_fails) return std::nullopt;
+        if (firmware_name) return firmware_name;
+        return factory ? std::optional<std::string>("mcf") : std::string();
+    }
     void send(const Joints& q, float p, float d) override {
         require(!factory, "LowCmd and factory control overlapped");
         ++writes;
@@ -125,7 +147,16 @@ struct Events final : Observer {
         last_want = sample.want;
         last_command = sample.command;
     }
-    void event(Tick, Event event, EventInfo) override { seen.push_back(event); }
+    std::vector<std::string> texts;   // EventInfo text per event ("" when none)
+    void event(Tick, Event event, EventInfo info) override {
+        seen.push_back(event);
+        texts.emplace_back(info.text ? info.text : "");
+    }
+    std::vector<std::string> texts_of(Event event) const {
+        std::vector<std::string> out;
+        for (std::size_t i = 0; i < seen.size(); ++i) if (seen[i] == event) out.push_back(texts[i]);
+        return out;
+    }
     bool ordered(std::initializer_list<Event> sequence) const {
         auto cursor = seen.begin();
         for (const auto event : sequence) {
@@ -1005,6 +1036,29 @@ int main() {
                 "app R1+B while holding the dog sit must rise");
     }
     {
+        // --lateral-min (21:25): a slow side command of 0.10 leaves at 0.10, not the default 0.15 floor.
+        for (const double lateral : {.10, .15}) {
+            Options options;
+            options.live = true;
+            options.lateral_min = lateral;
+            Rig live(options);
+            AppInput app(live.events, token);
+            live.open(app);
+            live.enter();
+            for (int i = 0; i < 100; ++i)
+                live.app_tick(app, i % 4 == 0 ? std::vector<std::string>{live.velocity(0, .10)} : std::vector<std::string>{});
+            require(std::abs(live.events.last_command[1] - float(std::max(lateral, .10))) < 1e-4f,
+                    "side 0.10 leaves at max(0.10, lateral_min)");
+        }
+        for (const double bad : {-.01, .16, std::nan("")}) {
+            Options options;
+            options.lateral_min = bad;
+            bool threw = false;
+            try { Rig rig(options); } catch (const std::invalid_argument&) { threw = true; }
+            require(threw, "lateral_min outside 0-0.15 is refused");
+        }
+    }
+    {
         // App velocity reaches the policy command through the same shaping and slew as the stick,
         // and expires to zero 0.3 s after the last packet.
         Rig live(true);
@@ -1058,42 +1112,61 @@ int main() {
                 "app L2+B must damp even under a physical stick");
     }
     {
-        // App STOP beats the physical stick (11/28): want 0 under a deflected stick, the policy keeps
-        // standing (no damping), and it holds until the app release, not until the stick is released.
+        // The held physical remote wins over the app STOP (팀장 11/30 23:15, replaces 11/28): under the lock the
+        // stick drives, letting go stands still (want 0), and the lock itself stays until the app release.
+        // App motion stays at zero and is ignored "stopped" for the whole lock.
         Rig live(true);
         AppInput app(live.events, token);
         live.open(app);
         live.enter();
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
         require(live.events.last_want[0] == .375, "physical stick must drive before the app stop");
-        const auto acks = live.app_tick(app, {live.stop(true)}, 0, .5f);
-        require(acked(acks, "ACCEPTED") && acks[0].remote, "app stop under a physical stick must be accepted");
-        for (int i = 0; i < 400; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0 && live.events.last_command[0] == 0 && live.runner.phase() == Phase::policy,
-                "app stop must hold zero under a deflected stick and keep the policy standing");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, 0);
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        const auto acks = live.app_tick(app, {live.stop(true)});
+        require(acked(acks, "ACCEPTED") && acks[0].stopped, "app stop must be accepted");
+        // (a) App velocity under the lock: ignored "stopped", want stays 0.
+        for (int i = 0; i < 20; ++i)
+            require(acked(live.app_tick(app, {live.velocity(.6)}), "IGNORED", "stopped"), "app velocity under the lock is ignored");
+        require(live.events.last_want[0] == 0 && live.runner.phase() == Phase::policy,
+                "app velocity must not move the robot under the app stop");
+        // (b) Physical stick under the lock: want follows the stick, the policy keeps walking.
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "releasing and moving the stick again must not lift the app stop");
+        require(live.events.last_want[0] == .375 && live.runner.phase() == Phase::policy,
+                "the held physical stick must drive under the app stop");
+        const auto under = live.app_tick(app, {live.stop(true)}, 0, .5f);
+        require(acked(under, "ACCEPTED") && under[0].remote && under[0].stopped,
+                "ack under a deflected stick must report remote and stopped");
+        // (c) Let go of the stick: want 0, the app lock is still held.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        require(live.events.last_want[0] == 0, "releasing the stick must stand still");
+        const auto still = live.app_tick(app, {live.velocity(.6)});
+        require(acked(still, "IGNORED", "stopped") && still[0].stopped, "the app stop must survive the stick");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
         require(live.events.last_want[0] == 0, "app velocity must not lift the app stop");
-        require(acked(live.app_tick(app, {live.stop(false)}, 0, .5f), "ACCEPTED"), "app release must be accepted");
+        require(acked(live.app_tick(app, {live.stop(false)}), "ACCEPTED"), "app release must be accepted");
+        for (int i = 0; i < 4; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] > 0, "after the app release app velocity drives again");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == .375, "after the app release the physical stick drives again");
+        require(live.events.last_want[0] == .375, "after the app release the physical stick drives");
         // Remote L2+B still damps while the app stop holds.
         live.app_tick(app, {live.stop(true)});
         live.app_tick(app, {}, emergency);
         require(live.runner.phase() == Phase::damping, "physical L2+B must still damp during an app stop");
     }
     {
-        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it,
-        // even under a deflected physical stick (SF-02). Velocity is ignored "stopped" and the ack says so.
+        // Codex pr550 H4: a (re)started runner holds the app STOP until the connector releases it (SF-02).
+        // App velocity is ignored "stopped" and the ack says so. The held physical stick still drives
+        // (팀장 11/30 23:15), and letting go of it leaves the lock in place.
         Rig live(true);
         AppInput app(live.events, token);
         live.enter();
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "a fresh runner must start with the app stop held");
+        require(live.events.last_want[0] == .375, "the physical stick must drive a fresh runner's app stop");
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
         const auto acks = live.app_tick(app, {live.velocity(.6)});
         require(acked(acks, "IGNORED", "stopped") && acks[0].stopped, "velocity before the release must be ignored");
+        for (int i = 0; i < 20; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] == 0, "a fresh runner must start with the app stop held");
         const auto released = live.app_tick(app, {live.stop(false, 7)}, 0, .5f);
         require(acked(released, "ACCEPTED") && !released[0].stopped, "the release ack must report unlocked");
         for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
@@ -1121,12 +1194,14 @@ int main() {
         live.open(app);
         live.enter();
         live.app_tick(app, {live.stop(true, 9)});
-        require(acked(live.app_tick(app, {live.stop(false, 8)}, 0, .5f), "IGNORED", "stale"), "stale release ignored");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
+        // The lock is probed with app velocity: the physical stick drives over it (팀장 11/30 23:15).
+        require(acked(live.app_tick(app, {live.stop(false, 8)}), "IGNORED", "stale"), "stale release ignored");
+        for (int i = 0; i < 20; ++i)
+            require(acked(live.app_tick(app, {live.velocity(.6)}), "IGNORED", "stopped"), "velocity after a stale release");
         require(live.events.last_want[0] == 0, "a stale release must leave the newer stop held");
-        require(acked(live.app_tick(app, {live.stop(false, 9)}, 0, .5f), "ACCEPTED"), "release of the newest stop");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == .375, "the newest stop's release unlocks");
+        require(acked(live.app_tick(app, {live.stop(false, 9)}), "ACCEPTED"), "release of the newest stop");
+        for (int i = 0; i < 4; ++i) live.app_tick(app, {live.velocity(.6)});
+        require(live.events.last_want[0] > 0, "the newest stop's release unlocks");
     }
     {
         // Codex pr550 H3: a same-host sender without the session token cannot release the STOP,
@@ -1137,12 +1212,14 @@ int main() {
         const auto real = live.stop(false);
         const std::string forged = live.stop(false, 99, "ffffffffffffffffffffffffffffffff");
         const std::string bare = "{\"seq\":" + std::to_string(live.seq()) + ",\"stop\":0,\"id\":99}";
-        require(live.app_tick(app, {forged, bare}, 0, .5f).empty() && app.dropped() == 2, "untokened packets dropped");
-        for (int i = 0; i < 20; ++i) live.app_tick(app, {}, 0, .5f);
-        require(live.events.last_want[0] == 0, "a forged release must not unlock");
+        require(live.app_tick(app, {forged, bare}).empty() && app.dropped() == 2, "untokened packets dropped");
+        // The lock is read from the state, not the stick: the physical stick drives over it (팀장 11/30 23:15),
+        // and no packet is sent here so the connector's older release keeps its seq.
+        for (int i = 0; i < 20; ++i) live.app_tick(app);
+        require(live.state.app_stop && live.events.last_want[0] == 0, "a forged release must not unlock");
         AppInput empty(live.events, "");
         require(empty.receive(live.time, real, 40000) != nullptr, "a runner without a token accepts nothing");
-        require(acked(live.app_tick(app, {real}, 0, .5f), "ACCEPTED"), "the connector's release still counts");
+        require(acked(live.app_tick(app, {real}), "ACCEPTED") && !live.state.app_stop, "the connector's release still counts");
     }
     {
         // Physical L2+B wins over any app key in the same tick; an app damp beats an app move in one batch.
@@ -1182,5 +1259,193 @@ int main() {
         const auto acks = live.app_tick(app, {fresh, fresh});
         require(acks.size() == 1 && acked(acks, "STARTED") && app.dropped() == bad.size() + 1,
                 "fresh packet must start once and its replay must be dropped");
+    }
+    {
+        // mai 11/30 23:45 A: a 0 gait RPC is not proof. Check the firmware state.
+        require(gait_confirmed(Gait::classic, 2010u, std::nullopt) && !gait_confirmed(Gait::classic, 100u, std::nullopt) &&
+                    !gait_confirmed(Gait::classic, std::nullopt, std::nullopt),
+                "classic is error_code 2010");
+        require(gait_confirmed(Gait::free_walk, 100u, std::string("mcf")) &&
+                    !gait_confirmed(Gait::free_walk, 2010u, std::string("mcf")) &&
+                    !gait_confirmed(Gait::free_walk, 100u, std::string()) &&
+                    !gait_confirmed(Gait::free_walk, 100u, std::nullopt) &&
+                    !gait_confirmed(Gait::free_walk, std::nullopt, std::string("mcf")),
+                "free walk is not 2010 with mcf on");
+        const auto count = [](const Events& events, Event event) {
+            return std::count(events.seen.begin(), events.seen.end(), event);
+        };
+        // (a) Classic: the RPC answers 0 but 2010 never comes. Three attempts, then a failure event, no FACTORY_GAIT.
+        Rig missed(true);
+        missed.robot.gait_takes = false;
+        missed.enter();
+        missed.tick(emergency);
+        missed.tick(classic);
+        missed.wait(20s);
+        require(missed.robot.gaits == 3 && count(missed.events, Event::factory_gait_failed) == 1 &&
+                    count(missed.events, Event::factory_gait) == 0 && missed.runner.phase() == Phase::high,
+                "classic without 2010 must fail after three attempts without FACTORY_GAIT");
+        // (b) Classic: 2010 arrives. FACTORY_GAIT, no failure.
+        Rig took(true);
+        took.enter();
+        took.tick(emergency);
+        took.tick(classic);
+        took.wait(6s);
+        require(took.robot.gaits == 1 && took.robot.sport_code == 2010u && count(took.events, Event::factory_gait) == 1 &&
+                    count(took.events, Event::factory_gait_failed) == 0 && took.runner.phase() == Phase::high,
+                "classic with 2010 must succeed once");
+        // 2010 arrives late, inside the 2 s window.
+        Rig late(true);
+        late.robot.gait_takes = false;
+        late.enter();
+        late.tick(emergency);
+        late.tick(classic);
+        for (int i = 0; i < 4000 && late.robot.gaits == 0; ++i) late.tick();
+        late.wait(1s);
+        late.robot.sport_code = 2010u;
+        late.wait(1s);
+        require(late.robot.gaits == 1 && count(late.events, Event::factory_gait) == 1, "late 2010 inside the window");
+        // (c) Free walk: 100 with mcf on succeeds; the Classic code left over (2010) fails.
+        Rig walk(true);
+        walk.enter();
+        walk.tick(emergency);
+        walk.tick(free_walk);
+        walk.wait(6s);
+        require(walk.robot.gaits == 1 && count(walk.events, Event::factory_gait) == 1 &&
+                    count(walk.events, Event::factory_gait_failed) == 0,
+                "free walk with 100 and mcf must succeed");
+        Rig stuck(true);
+        stuck.robot.gait_takes = false;
+        stuck.robot.sport_code = 2010u;
+        stuck.enter();
+        stuck.tick(emergency);
+        stuck.tick(free_walk);
+        stuck.wait(20s);
+        require(stuck.robot.gaits == 3 && count(stuck.events, Event::factory_gait_failed) == 1 &&
+                    count(stuck.events, Event::factory_gait) == 0,
+                "free walk still in Classic (2010) must fail");
+    }
+    {
+        // mai 11/30 23:45 B: double control guard. Policy reads CheckMode about once a second.
+        const auto count = [](const Events& events, Event event) {
+            return std::count(events.seen.begin(), events.seen.end(), event);
+        };
+        // (d) CheckMode names 'mcf' during policy: no LowCmd from the tick that reads it, one event, no damping.
+        Rig taken(true);
+        taken.enter();
+        taken.wait(2500ms);
+        require(taken.robot.name_calls >= 2 && taken.robot.name_calls <= 4, "policy must read CheckMode about once a second");
+        taken.robot.firmware_name = "mcf";
+        bool silent = false;
+        for (int i = 0; i < 400 && count(taken.events, Event::firmware_took_over) == 0; ++i) {
+            const auto before = taken.robot.writes;
+            taken.tick();
+            silent = taken.robot.writes == before;
+        }
+        const auto writes = taken.robot.writes;
+        const auto damping = count(taken.events, Event::damping);
+        taken.wait(3s);
+        require(count(taken.events, Event::firmware_took_over) == 1 && silent && taken.robot.writes == writes &&
+                    count(taken.events, Event::damping) == damping && taken.runner.phase() == Phase::high,
+                "firmware takeover must stop LowCmd at once, once, without damping");
+        // A takeover during a factory move replay (also LowCmd) is the same.
+        Rig move(true);
+        move.enter();
+        move.tick(stretch);
+        move.robot.firmware_name = "mcf";
+        move.wait(1500ms);
+        require(count(move.events, Event::firmware_took_over) == 1 && move.runner.phase() == Phase::high,
+                "takeover during a move");
+        // (e) CheckMode errors or timeouts never stop the policy; only a run of failures is recorded.
+        Rig flaky(true);
+        flaky.enter();
+        flaky.robot.name_fails = true;
+        const auto before = flaky.robot.writes;
+        flaky.wait(5s);
+        require(flaky.runner.phase() == Phase::policy && flaky.robot.writes - before == 1000 &&
+                    count(flaky.events, Event::firmware_took_over) == 0 &&
+                    count(flaky.events, Event::mode_watch_failed) == 1,
+                "CheckMode failures must not stop LowCmd (one record per run of failures)");
+        flaky.robot.name_fails = false;
+        flaky.wait(2s);
+        flaky.robot.name_fails = true;
+        flaky.wait(4s);
+        require(count(flaky.events, Event::mode_watch_failed) == 2 && flaky.runner.phase() == Phase::policy,
+                "a new run of failures is recorded again");
+        // A CheckMode still in flight never blocks a handover: the return waits for it, then proceeds.
+        Rig busy(true);
+        busy.enter();
+        busy.modes.delayed_call = ModeCall::watch_low;
+        busy.wait(1500ms);
+        busy.tick(classic);
+        require(busy.runner.phase() == Phase::sitting, "handover with a CheckMode in flight");
+        busy.wait(2500ms);
+        busy.modes.delayed_call.reset();
+        busy.wait(8s);
+        require(busy.robot.factory && busy.runner.phase() == Phase::high &&
+                    count(busy.events, Event::factory_gait) == 1 && count(busy.events, Event::firmware_took_over) == 0,
+                "handover after a CheckMode in flight");
+    }
+    {
+        // app-lx 11/30 23:56: every factory gait change START begins reports target, who pressed it and result.
+        using Texts = std::vector<std::string>;
+        // Remote START+RIGHT from policy: one GAIT_CHANGE {classic remote}, keys during the sit change nothing,
+        // then FACTORY_GAIT {classic}.
+        Rig remote(true);
+        remote.enter();
+        remote.wait(1500ms);
+        remote.tick(classic);
+        require(remote.runner.phase() == Phase::sitting, "remote handover sits");
+        remote.tick();
+        remote.tick(free_walk);
+        remote.wait(500ms, classic);
+        remote.wait(8s);
+        require(remote.events.texts_of(Event::gait_change) == Texts{"classic remote"} &&
+                    remote.events.texts_of(Event::factory_gait) == Texts{"classic"} &&
+                    remote.events.ordered({Event::gait_change, Event::sit_down, Event::factory_handover,
+                                           Event::mode_high, Event::factory_gait}),
+                "remote gait change reported once with its result; keys during the sit are ignored");
+        // App START+LEFT: GAIT_CHANGE {free_walk app}; the firmware never shows it, FACTORY_GAIT_FAILED {free_walk}.
+        Rig app_rig(true);
+        app_rig.robot.gait_takes = false;
+        AppInput app(app_rig.events, token);
+        app_rig.open(app);
+        app_rig.enter();
+        for (int i = 0; i < 300; ++i) app_rig.app_tick(app);
+        require(acked(app_rig.app_tick(app, {app_rig.key("START+LEFT", "FreeWalk", "g1")}), "STARTED"), "app free walk");
+        for (int i = 0; i < 5000; ++i) app_rig.app_tick(app);
+        require(app_rig.events.texts_of(Event::gait_change) == Texts{"free_walk app"} &&
+                    app_rig.events.texts_of(Event::factory_gait_failed) == Texts{"free_walk"} &&
+                    app_rig.events.texts_of(Event::factory_gait).empty(),
+                "app gait change reported with source and failed result");
+        // From damping (no sit): reported the same way.
+        Rig damped(true);
+        damped.enter();
+        damped.tick(emergency);
+        damped.tick(free_walk);
+        damped.wait(6s);
+        require(damped.events.texts_of(Event::gait_change) == Texts{"free_walk remote"} &&
+                    damped.events.texts_of(Event::factory_gait) == Texts{"free_walk"},
+                "gait change from damping");
+    }
+    {
+        // The status reply names the running low-level policy (lead 12/01 00:30: the agent chip shows the runner's
+        // own name, missing field = unknown). This runner has only START, so "start" in policy and no field outside.
+        Rig live(true);
+        AppInput app(live.events, token);
+        live.open(app);
+        auto acks = live.app_tick(app, {live.velocity(0)});
+        require(acks.size() == 1, "one reply outside policy");
+        require(std::string_view(acks[0].phase) != "policy" && !acks[0].policy &&
+                    ack_json(acks[0]).find("\"policy\"") == std::string::npos,
+                "no policy field outside the policy phase");
+        live.enter();
+        acks = live.app_tick(app, {live.velocity(0)});
+        require(acked(acks, "ACCEPTED") && std::string_view(acks[0].phase) == "policy" && acks[0].policy &&
+                    std::string_view(acks[0].policy) == "start" &&
+                    ack_json(acks[0]).find(",\"policy\":\"start\"") != std::string::npos,
+                "policy reply names the START policy");
+        live.tick(emergency);
+        acks = live.app_tick(app, {live.velocity(0)});
+        require(std::string_view(acks[0].phase) == "damping" && !acks[0].policy, "no policy field after damping");
     }
 }

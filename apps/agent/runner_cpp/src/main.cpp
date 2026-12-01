@@ -49,7 +49,7 @@ struct Config {
 const char* usage = "foothold_start --folder BUNDLE [--nic NIC | --benchmark] "
     "[--mode off|reconstruction|auto] [--map-hold-file PATH] [--assume-depth-link usb3|usb2|none] [--debug-est DIR] [--depth-socket PATH] [--seconds N] [--status N] [--status-log FILE] [--trace-dir DIR] "
     "[--cpu-range FIRST-LAST | --control-cpus CPUSET --sensing-cpus CPUSET --io-cpus CPUSET] "
-    "[--rt-priority N] [--sensing-rt-priority N] [--mlock] [--fwd-max N] "
+    "[--rt-priority N] [--sensing-rt-priority N] [--mlock] [--fwd-max N] [--lateral-min 0-0.15] "
     "[--stand-only] [--stop-mode sit] [--app-port PORT] [--live --armed-by-remote]";
 
 double number(std::string_view value) {
@@ -108,6 +108,11 @@ Config parse(int argc, char** argv) {
         else if (option == "--status-log") config.status_log = value();
         else if (option == "--status") config.status = number(value());
         else if (option == "--fwd-max") config.runner.fwd_max = number(value());
+        else if (option == "--lateral-min") {
+            config.runner.lateral_min = number(value());
+            if (config.runner.lateral_min < 0 || config.runner.lateral_min > lateral_min)
+                throw std::invalid_argument("--lateral-min must be 0-0.15");
+        }
         else if (option == "--rt-priority") config.priority = integer(value(), 99);
         else if (option == "--sensing-rt-priority") config.sensing_priority = integer(value(), 99);
         else if (option == "--control-cpus") config.control_cpus = cpu_range(value());
@@ -268,6 +273,7 @@ template<class DepthRead, class Read, class Writes>
 int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace,
         DepthRead read_depth, Read read, Writes writes, ModeExecutor* modes = nullptr) {
     Runner runner(robot, policy, trace, config.runner, modes);
+    std::cout << "{\"lateral_min\":" << config.runner.lateral_min << "}\n";   // start record (21:25)
     std::optional<LinkWatch> link_watch;
     if (config.runner.auto_map) link_watch.emplace(config.assume_link, config.map_hold_file);
     std::optional<Tick> depth_newest;

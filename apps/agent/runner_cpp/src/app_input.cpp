@@ -157,7 +157,9 @@ std::string ack_json(const AppAck& ack) {
     if (ack.reason) out += std::string(",\"reason\":\"") + ack.reason + '"';
     if (!ack.request_id.empty()) out += ",\"request_id\":\"" + ack.request_id + '"';
     out += std::string(",\"phase\":\"") + ack.phase + "\",\"remote\":" + (ack.remote ? "true" : "false") +
-           ",\"stopped\":" + (ack.stopped ? "true" : "false") + '}';
+           ",\"stopped\":" + (ack.stopped ? "true" : "false");
+    if (ack.policy) out += std::string(",\"policy\":\"") + ack.policy + '"';
+    out += '}';
     return out;
 }
 
@@ -198,7 +200,8 @@ void AppInput::apply(Tick now, LowState& state) {
     std::optional<std::size_t> key;
     bool stop_pressed = false;
     for (auto& entry : pending_) {
-        // App STOP is not yielded to the physical remote (11/28).
+        // App STOP is accepted under the physical remote too. It locks app motion only: the held stick still
+        // drives over it (팀장 11/30 23:15, Runner::infer), and the lock stays until the app release.
         if (!entry.packet.stop) continue;
         if (*entry.packet.stop) {
             // Only a new STOP counts as pressed: the connector repeats the held one every cycle (Codex r8 P2).
@@ -236,11 +239,13 @@ void AppInput::apply(Tick now, LowState& state) {
             key = i;
         }
     }
+    // The lock drops app velocity at once; the physical remote also clears it (it never comes back after the stick).
     if (stop_ || remote_ || (velocity_ && now - velocity_stamp_ > app_velocity_timeout)) velocity_.reset();
     state.app_want = velocity_;
     state.app_stop = stop_;
     state.app_stop_pressed = stop_pressed;
     state.app_start = false;
+    state.app_key = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
         if (entry.packet.velocity || entry.packet.stop) continue;
@@ -254,6 +259,7 @@ void AppInput::apply(Tick now, LowState& state) {
         else {
             state.remote.keys |= entry.packet.keys;
             state.app_start = entry.packet.keys == (start | up);
+            state.app_key = true;
             entry.applied = true;
         }
     }
@@ -267,6 +273,7 @@ std::vector<AppAck> AppInput::settle(Tick now, Phase before, Move before_move, P
     for (auto& entry : pending_) {
         AppAck ack{entry.peer, entry.packet.seq, std::move(entry.packet.request_id)};
         ack.phase = phase_name(after);
+        ack.policy = after == Phase::policy ? "start" : nullptr;
         ack.remote = remote_;
         ack.stopped = stop_;
         if (entry.packet.velocity || entry.packet.stop) {

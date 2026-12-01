@@ -2,7 +2,7 @@
 > 작성: Claude 세션 (오흥재 지시, app-lx) · 2026-11-26
 > 근거: 팀장 11/26 08:01 「저수준 열」 · 10:17 Greet · 10:49 「리모컨 · 앱 · 키보드 · 음성이 순정이든 START 든 같게」 · 넘김은 멈춘 뒤 (조정 세션 11/26) · 실행기 `src/app_input.cpp` `src/app_socket.cpp` `src/runner.cpp` · 연결 프로그램 `foothold_agent/go2_direct/runner_link.py` `sink.py` `feedback.py` `actions.py`
 > 요지: 같은 기기 127.0.0.1 UDP. 앱 동작 하나 = 리모컨 키 한 번, 화면 조종 = 막대 대신 속도 (0.3 초 끊기면 0). 리모컨이 늘 우선. 실행기가 묶음마다 응답해 연결 프로그램이 STARTED · IGNORED 를 정직하게 보고
-> 상태: 양쪽 코드 · 가짜 로봇 · 가짜 소켓 시험 통과 (feat/start-input-1126-app-lx). 실기 0 회 · Jetson 설정 안 바꿈. 포트 값과 자동 시작 넣기는 팀장 결정
+> 상태: 양쪽 코드 · 가짜 로봇 · 가짜 소켓 시험 통과 (feat/start-input-1126-app-lx). 실기 0 회 · Jetson 설정 안 바꿈. 포트 값과 자동 시작 넣기는 팀장 결정 · 11/30 23:15 팀장: 앱 STOP 중에도 손에 쥔 리모컨 막대가 이긴다 (실행기 코드 · 시험만, 실기 미확인) · 11/30 23:45 mai: 순정 걸음 확인 · 이중 제어 감시 (실행기 시험만, 실기 미확인)
 
 # 앱 동작 → START 실행기
 
@@ -68,13 +68,13 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 3. 키: 그 주기에만 리모컨 키에 OR 로 더한다. 다음 주기에는 뗀 것으로 본다. 그래서 실행기의 모든 관문 (정책 중에만 동작 · 동작 중 누름 무시 · 넘어짐 · 신선도) 이 리모컨과 똑같이 걸린다. 한 주기에 키 하나 (나머지 `busy`), 같은 묶음 안에 Damp 가 있으면 Damp.
 4. 속도: 막대가 중립일 때만 `remote_want` 대신 쓴다. 그 뒤는 막대와 같은 `shape_command` · `slew_command`. 보낸 시각에서 0.3 초 안에 새 묶음이 없으면 버려 목표 0 (명령은 막대를 놓을 때와 같은 감속으로 0 까지).
 5. 리모컨 우선: 그 주기에 리모컨 막대 (0.05 이상) 나 버튼이 하나라도 있으면 앱 키 · 속도를 버리고 (`remote`) 앱 속도는 지운다 (새 묶음이 와야 다시 씀). 단 앱 L2+B 는 늘 받는다. 리모컨 L2+B 는 원래대로 언제나 감쇠. 팀장이 바꿀 수 있는 규칙이다.
-   **앱 STOP 은 예외 (팀장 11/28 「키보드 전진이든 조이스틱 전진이든 앱 STOP 이 먹어야 한다」).** 정지 묶음 `{seq, token, stop: 1, id}` 을 받으면 리모컨 막대가 기울어 있어도 걷기 목표를 0 으로 잠근다. 정책은 감쇠 없이 감속해 선다. 잠김은 그 STOP 번호 이상의 해제 묶음 `{seq, token, stop: 0, id}` 으로만 풀린다. 막대를 놓거나 앱 속도 묶음이 와도 풀리지 않는다 (잠긴 동안 앱 속도는 `IGNORED stopped` 이고, 잠기기 전에 받은 앱 속도도 지운다). 리모컨 L2+B 와 다른 키는 그대로 먹는다.
-   - **실행기는 잠긴 채 시작한다 (SF-02 · Codex pr550 H4).** 실행기를 다시 켜도 잠김이 사라지지 않는다. `--app-port` 를 켠 실행기는 연결 프로그램의 해제를 받기 전까지 리모컨 막대로도 걷지 않는다 (서기 · L2+A · L2+B 등 키는 먹음).
+   **앱 STOP 은 앱 움직임만 잠그고, 손에 쥔 리모컨이 이긴다 (팀장 11/30 23:15 결정. 11/28 「키보드 전진이든 조이스틱 전진이든 앱 STOP 이 먹어야 한다」 를 대체).** 정지 묶음 `{seq, token, stop: 1, id}` 을 받으면 앱에서 온 움직임 (화면 · 키보드 · 모바일 · 음성 · 임무 · 정책 명령의 속도) 을 바로 0 으로 잠근다. 잠긴 동안 앱 속도는 `IGNORED stopped` 이고, 잠기기 전에 받은 앱 속도도 지운다. 정책은 감쇠 없이 감속해 선다. 리모컨 막대 (0.05 이상) 나 버튼이 하나라도 있으면 그 주기의 걷기 목표는 막대 값이다 (잠금 중에도 로봇이 막대를 따른다). 손을 떼면 목표 0 으로 서고, 잠금은 그대로 남는다. 잠김은 그 STOP 번호 이상의 해제 묶음 `{seq, token, stop: 0, id}` 으로만 풀린다. 막대를 놓거나 앱 속도 묶음이 와도 풀리지 않는다. 리모컨 L2+B 와 다른 키는 전처럼 먹는다. 잠금 중 START 거절 · 앱 START 끊기 · 보행 전환 취소는 그대로다 (막대만 잠금을 넘는다). 리모컨이 잠금을 넘어 모는지는 응답의 `remote: true` 와 `stopped: true` 가 함께 오는 것으로 안다 (6 번).
+   - **실행기는 잠긴 채 시작한다 (SF-02 · Codex pr550 H4).** 실행기를 다시 켜도 잠김이 사라지지 않는다. `--app-port` 를 켠 실행기는 연결 프로그램의 해제를 받기 전까지 앱 속도를 받지 않는다. 리모컨 막대와 키 (서기 · L2+A · L2+B 등) 는 먹는다 (팀장 11/30 23:15).
    - **보행 전환 취소 (Codex pr550 H1).** 잠긴 동안 (또는 전환 중 잠기면) START+LEFT · START+RIGHT 넘김은 앉기 · 순정 모드 복귀까지만 하고 다시 서기 (RecoveryStand) · 걸음 선택은 하지 않는다 (`GAIT_CANCELLED` 기록). 이미 나간 SDK 호출은 거둘 수 없어 끝까지 간다. 넘어짐 회복 서기는 그대로.
    - 연결 프로그램: operator stop (화면 · 앱 STOP, cause user_stop 또는 cause 없음) 동안 출력 주기마다 `stop: 1` 을 보낸다. 실행기에 넘긴 보행 전환 중 STOP (cause 무관) · 조종권 회수가 오면 operator stop 으로 올려 전환을 끊는다. 잠금 풀기 (unlock) 가 받아들여지면 응답 `stopped: false` 가 올 때까지 1 초 동안 `stop: 0` 을 다시 보낸다. 결정과 보냄은 한 잠금 안에서 하고, 더 새 STOP 을 보낸 뒤의 옛 해제는 보내지 않는다.
    - 연결 프로그램은 실행기 응답 `stopped: true` 인데 자신은 풀려 있으면 (실행기 재시작 · 해제 1 초 안 미확인) 스스로 다시 잠그고 화면 사유 (`go2-drive-input` 줄) 에 「START 실행기가 정지 잠금 상태입니다 … 조종권자가 잠금을 풀어야 합니다」 를 낸다. 화면 잠금 (latched) 도 켜진다. 풀기는 조종권자의 잠금 풀기 하나다.
-   - **일반 정지는 리모컨에 양보한다 · 고장은 예외 (검토 F1 · app-design-lx 결정 11/28).** 화면 숨김 · lease 반납 · 만료 같은 일반 정지는 전처럼 속도 0 이라 리모컨이 계속 몬다. 단 연결 프로그램이 끝나거나 (`close`) 출력이 고장 나면 (`emergency_stop`) 실행기를 잠근다. 고장이면 서는 쪽이 맞다. 연결 프로그램이 다시 켜지면 위 줄대로 잠김을 화면에 알리고, 조종권자가 잠금을 풀 때까지 리모컨 막대로도 걷지 않는다. 연결 프로그램 없이 리모컨만으로 걸으려면 `--app-port` 없이 실행기를 띄운다.
-6. 응답: 묶음마다 보낸 쪽 포트로 `{seq, result, reason?, request_id?, phase, remote, stopped}` (`stopped` = 그 주기 뒤 앱 STOP 잠김). 키는 주기 전후 phase 나 동작이 바뀌면 `STARTED`, 아니면 `IGNORED` (`phase` · `remote` · `busy` · `not_stopped`). 속도는 `ACCEPTED` · `IGNORED remote` · `IGNORED stopped`. 정지 묶음은 `ACCEPTED` · `IGNORED stale`. 같은 주기에 다른 까닭 (넘어짐 등) 으로 phase 가 바뀌어도 `STARTED` 로 보일 수 있다.
+   - **일반 정지는 리모컨에 양보한다 · 고장은 예외 (검토 F1 · app-design-lx 결정 11/28).** 화면 숨김 · lease 반납 · 만료 같은 일반 정지는 전처럼 속도 0 이라 리모컨이 계속 몬다. 단 연결 프로그램이 끝나거나 (`close`) 출력이 고장 나면 (`emergency_stop`) 실행기를 잠근다. 고장이면 서는 쪽이 맞다. 연결 프로그램이 다시 켜지면 위 줄대로 잠김을 화면에 알리고, 조종권자가 잠금을 풀 때까지 앱 움직임은 0 이다. 리모컨 막대는 이 잠금 중에도 먹는다 (팀장 11/30 23:15, 전에는 막대로도 걷지 않았음).
+6. 응답: 묶음마다 보낸 쪽 포트로 `{seq, result, reason?, request_id?, phase, remote, stopped, policy?}` (`policy` = 그 주기 뒤 `phase` 가 `policy` 일 때만 도는 저수준 정책 이름. 이 실행기에는 START 하나라 늘 `"start"`, 정책 밖에서는 칸 없음. 연결 프로그램 걸음 칩은 이 이름 그대로 쓰고 칸이 없으면 모름 (팀장 12/01 00:30). `stopped` = 그 주기 뒤 앱 STOP 잠김. `remote` = 그 주기에 리모컨 막대나 버튼이 있음. 둘이 함께 참이면 리모컨이 잠금을 넘어 모는 중). 키는 주기 전후 phase 나 동작이 바뀌면 `STARTED`, 아니면 `IGNORED` (`phase` · `remote` · `busy` · `not_stopped`). 속도는 `ACCEPTED` · `IGNORED remote` · `IGNORED stopped`. 정지 묶음은 `ACCEPTED` · `IGNORED stale`. 같은 주기에 다른 까닭 (넘어짐 등) 으로 phase 가 바뀌어도 `STARTED` 로 보일 수 있다.
 7. 기록: 키마다 `APP_KEY {key, started}`.
 
 ## 순정 넘김은 멈춘 뒤에만 (리모컨 · 앱 같음)
@@ -88,6 +88,14 @@ Sit 과 RiseSit 은 같은 키라 실행기가 지금 상태로 어느 쪽인지
 | 자이로 축마다 | `handover_gyro_max` | 0.30 rad/s |
 
 아니면 무시하고 `HANDOVER_REFUSED {not_stopped}` 를 남기며 정책은 계속 돈다. 누른 채 기다려도 넘기지 않는다 (떼고 다시 눌러야). 감쇠 중 넘김 · L2+B · 넘어짐 처리는 그대로.
+
+넘김 끝의 걸음 선택은 펌웨어 상태로 확인한다 (mai 11/30 23:45). FreeWalk · ClassicWalk 답이 0 이어도 2 초 안에 Classic 은 SportModeState `error_code` 2010, free walk 는 2010 이 아니면서 CheckMode 이름 `mcf` 가 보여야 `FACTORY_GAIT` 이다. 세 번 다 안 되면 `FACTORY_GAIT_FAILED {classic|free_walk, 시도 수}` 를 내고 phase 는 `high` 로 돌아간다. 키 응답 (`STARTED`) 은 엎드리기가 시작된 것만 뜻하므로, 연결 프로그램과 화면은 넘김 결과를 이 두 사건 중 무엇이 왔는지로 판단한다 (실행기 표준 출력 `{"code":...}` 과 trace).
+
+모드 바뀜 알림 (app-lx 11/30 23:56, 팀장 23:50 실측: START 로 걷다 Classic · free walk 로 가면 늘 앉았다 일어서서 바뀜). 실행기가 넘김 키를 받아들이는 순간 `GAIT_CHANGE {gait: classic|free_walk, by: remote|app}` 하나를 내고, 결과는 `FACTORY_GAIT {gait, attempts}` · `FACTORY_GAIT_FAILED {gait, attempts}` · `GAIT_CANCELLED` (앱 STOP) 중 하나로 이어진다. 리모컨으로 시작한 넘김도 같은 사건이 나므로 앱이 모르는 모드 바뀜은 없다. 앉았다 서는 동안 들어온 리모컨 · 앱 키는 지금처럼 무시한다. 이 네 사건과 `FIRMWARE_TOOK_OVER {phase}` · `MODE_WATCH_FAILED {failures}` 는 trace 줄과 실행기 표준 출력 줄 (`{"code":"GAIT_CHANGE","gait":"classic","by":"remote"}` 꼴) 에 같은 칸으로 나온다. 다른 사건의 표준 출력은 전처럼 `{"code":...}` 만.
+
+## 이중 제어 감시 (mai 11/30 23:45)
+
+START 정책과 순정 동작 재생 중 실행기는 CheckMode 를 약 1 초마다 모드 일꾼에서 읽는다. 이름이 비지 않으면 (순정 폰 앱 등 밖에서 `mcf` 를 다시 고름) 그 틱부터 LowCmd 를 멈추고 `FIRMWARE_TOOK_OVER {phase}` 를 남기며 phase 는 `high` 가 된다. 실행기는 힘을 빼거나 저수준을 되찾지 않는다. 연결 프로그램과 화면은 이 사건 또는 응답 `phase` 가 `policy` 에서 `high` 로 바뀐 것을 보고 «순정이 몸을 가져감» 으로 알린다. 같은 `high` 라도 직전 사건이 `FACTORY_GAIT` · `MODE_HIGH` 이면 실행기가 스스로 넘긴 것이다. CheckMode 실패 · 시간 초과로는 멈추지 않고, 세 번 이어지면 `MODE_WATCH_FAILED` 를 한 번 남긴다.
 
 ## 시험 (실기 전, 실행한 것)
 

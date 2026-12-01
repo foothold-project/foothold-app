@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <iostream>
 #include <sstream>
+#include <string_view>
 #include <stdexcept>
 #include <thread>
 
@@ -121,6 +122,23 @@ std::optional<double> body_height(const Joints& q, const Vec3& gravity) {
     return (heights[1] + heights[2] + heights[3]) / 3 - bias;
 }
 
+// Mode change fields (gait change, its result, firmware takeover), written to the trace and to stdout so the
+// connector sees which mode, who started it and the check result (app-lx 11/30 23:56).
+void mode_fields(std::ostream& out, const Row& row) {
+    const std::string_view text = row.info.text ? row.info.text : "";
+    if (row.event == Event::gait_change) {
+        const auto space = text.find(' ');
+        out << ",\"gait\":\"" << text.substr(0, space) << "\",\"by\":\""
+            << (space == std::string_view::npos ? "" : text.substr(space + 1)) << '"';
+    }
+    if (row.event == Event::factory_gait || row.event == Event::factory_gait_failed)
+        out << ",\"gait\":\"" << text << "\",\"attempts\":" << row.info.value;
+    if (row.event == Event::firmware_took_over)
+        out << ",\"phase\":\"" << text << '"';
+    if (row.event == Event::mode_watch_failed)
+        out << ",\"failures\":" << row.info.value;
+}
+
 void keys(std::ostream& out, std::uint16_t value) {
     constexpr std::pair<int, const char*> sorted[]{
         {8,"A"}, {9,"B"}, {6,"F1"}, {7,"F2"}, {1,"L1"}, {5,"L2"}, {0,"R1"}, {4,"R2"},
@@ -173,6 +191,7 @@ std::string line(const Row& row) {
         // map on: seconds of depth fed to map_off before the switch · map off: seconds without depth
         if (row.event == Event::map_switch)
             out << ",\"map\":\"" << row.info.text << "\",\"seconds\":" << row.info.value;
+        mode_fields(out, row);
         out << "}\n";
         return out.str();
     }
@@ -362,8 +381,11 @@ struct Trace::Impl {
             }
             return;
         }
-        if (row.kind == Kind::event)
-            std::cout << "{\"code\":\"" << event_name(row.event) << "\"}\n" << std::flush;
+        if (row.kind == Kind::event) {
+            std::ostringstream fields;
+            mode_fields(fields, row);
+            std::cout << "{\"code\":\"" << event_name(row.event) << '"' << fields.str() << "}\n" << std::flush;
+        }
         if (folder.empty() || full || error.load()) return;
         const auto jsonl = line(row);
         if (total + jsonl.size() > total_limit) {

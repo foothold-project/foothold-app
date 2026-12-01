@@ -68,6 +68,17 @@ constexpr auto handover_still_hold = std::chrono::seconds(1);
 constexpr float handover_command_max = .02f;  // |slewed policy command| per axis (m/s, rad/s)
 constexpr float handover_speed_max = .10f;    // |estimated body velocity| x, y (m/s) when --debug-est is loaded
 constexpr float handover_gyro_max = .30f;     // |gyro| per axis (rad/s)
+// Factory gait check after a 0 RPC reply (mai 11/30 23:45). Firmware 1.1.15 reports Classic as
+// SportModeState error_code 2010 (measured 11/30). The window and poll step are not yet measured on the robot.
+constexpr std::uint32_t classic_error_code = 2010;
+constexpr auto gait_confirm_window = std::chrono::seconds(2);
+constexpr auto gait_confirm_step = std::chrono::milliseconds(200);
+constexpr int gait_attempts = 3;
+// Double control guard (mai 11/30 23:45): while START walks, CheckMode is read about once a second on the
+// mode worker (never on the 200 Hz control thread). One second matches the CheckMode RPC timeout (1 s in
+// unitree_robot.cpp), so at most one call is in flight and a takeover is seen within about 2 s.
+constexpr auto watch_period = std::chrono::seconds(1);
+constexpr int watch_failures_logged = 3;   // a run this long records MODE_WATCH_FAILED once
 constexpr double dog_settle = .5;     // last rise row -> default_pose
 constexpr double dog_gain_ramp = 1.;  // transition gains -> policy gains, as at the end of stand-up
 
@@ -170,6 +181,8 @@ const char* mode_name(ModeCall call) {
     case ModeCall::confirm_factory: return "confirm_factory";
     case ModeCall::recovery_stand: return "recovery_stand";
     case ModeCall::select_gait: return "select_gait";
+    case ModeCall::confirm_gait: return "confirm_gait";
+    case ModeCall::watch_low: return "watch_low";
     }
     return "unknown";
 }
@@ -213,6 +226,10 @@ const char* event_name(Event event) {
     case Event::gait_cancelled: return "GAIT_CANCELLED";
     case Event::app_start_cancelled: return "APP_START_CANCELLED";
     case Event::map_switch: return "MAP_SWITCH";
+    case Event::factory_gait_failed: return "FACTORY_GAIT_FAILED";
+    case Event::firmware_took_over: return "FIRMWARE_TOOK_OVER";
+    case Event::mode_watch_failed: return "MODE_WATCH_FAILED";
+    case Event::gait_change: return "GAIT_CHANGE";
     }
     return "UNKNOWN";
 }
@@ -232,6 +249,12 @@ const char* phase_name(Phase phase) {
     case Phase::recovering: return "recovering";
     }
     return "unknown";
+}
+
+bool gait_confirmed(Gait gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name) {
+    if (!error_code) return false;
+    if (gait == Gait::classic) return *error_code == classic_error_code;
+    return gait == Gait::free_walk && *error_code != classic_error_code && mode_name == std::string("mcf");
 }
 
 ModeResult execute_mode(Robot& robot, ModeRequest request) {
@@ -257,6 +280,15 @@ ModeResult execute_mode(Robot& robot, ModeRequest request) {
     case ModeCall::select_gait:
         result.succeeded = robot.select_gait(request.gait);
         break;
+    case ModeCall::confirm_gait:
+        result.succeeded = gait_confirmed(request.gait, robot.sport_error_code(),
+                                          request.gait == Gait::free_walk ? robot.mode_name() : std::nullopt);
+        break;
+    case ModeCall::watch_low: {
+        const auto name = robot.mode_name();
+        result.mode = !name ? RobotMode::unknown : name->empty() ? RobotMode::low : RobotMode::factory;
+        break;
+    }
     }
     result.duration_ms = std::chrono::duration<double, std::milli>(
         std::chrono::steady_clock::now() - started).count();
@@ -268,6 +300,8 @@ Runner::Runner(Robot& robot, PolicyExecutor& policy, Observer& observer, Options
     if (options_.live && !modes_) throw std::invalid_argument("live runner requires a mode executor");
     if (!std::isfinite(options_.fwd_max)) throw std::invalid_argument("fwd_max must be finite");
     options_.fwd_max = std::clamp(options_.fwd_max, 0., 1.5);
+    if (!(options_.lateral_min >= 0 && options_.lateral_min <= lateral_min))
+        throw std::invalid_argument("lateral_min must be 0-0.15");
     if (options_.live && options_.map == MapMode::gt)
         throw std::invalid_argument("ground truth map mode is for replay");
     if (options_.auto_map && options_.map != MapMode::off)
@@ -364,6 +398,8 @@ void Runner::start(Tick now, const Joints& q, const Vec3& grav) {
 }
 
 std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) {
+    // A guard CheckMode in flight is drained only by watch_firmware: other calls wait for it.
+    if (mode_pending_ == ModeCall::watch_low) return std::nullopt;
     if (!mode_pending_) {
         modes_->submit({call, gait});
         mode_pending_ = call;
@@ -375,6 +411,48 @@ std::optional<ModeResult> Runner::mode_step(Tick now, ModeCall call, Gait gait) 
         observer_.event(now, Event::mode_rpc, {mode_name(call), result->duration_ms});
     }
     return result;
+}
+
+// Double control guard (mai 11/30 23:45). If something outside (the phone app, a factory remote key) selects a
+// sport mode while START drives the body, CheckMode names it. Stop LowCmd at once and leave the body to the
+// firmware: no damping, no taking low level back. A failed or timed-out CheckMode proves nothing and only a run
+// of failures is recorded. Returns true when the firmware took over on this tick.
+bool Runner::watch_firmware(Tick now) {
+    if (!options_.live) return false;
+    if (mode_pending_ == ModeCall::watch_low) {
+        const auto result = modes_->poll();
+        if (!result) return false;
+        mode_pending_.reset();
+        if (result->mode == RobotMode::unknown) {
+            if (++watch_failures_ == watch_failures_logged)
+                observer_.event(now, Event::mode_watch_failed, {nullptr, double(watch_failures_)});
+            return false;
+        }
+        watch_failures_ = 0;
+        // Only phases where START commands the body. While acquiring, returning or recovering the runner
+        // itself moves between modes and a late result says nothing new.
+        const bool driving = phase_ == Phase::folding || phase_ == Phase::standing || phase_ == Phase::policy ||
+                             phase_ == Phase::sitting || phase_ == Phase::dog_sitting || phase_ == Phase::moving ||
+                             phase_ == Phase::damping;
+        if (result->mode != RobotMode::factory || !driving) return false;
+        observer_.event(now, Event::firmware_took_over, {phase_name(phase_)});
+        pending_sample_.reset();
+        app_started_ = false;
+        app_cancel_on_low_ = false;
+        return_after_sit_ = false;
+        gait_ = Gait::none;
+        fall_recovery_ = false;
+        stale_since_.reset();
+        fall_since_.reset();
+        phase_ = Phase::high;
+        return true;
+    }
+    const bool walking = phase_ == Phase::policy || phase_ == Phase::dog_sitting || phase_ == Phase::moving;
+    if (mode_pending_ || !walking || now < next_watch_) return false;
+    modes_->submit({ModeCall::watch_low});
+    mode_pending_ = ModeCall::watch_low;
+    next_watch_ = now + watch_period;
+    return false;
 }
 
 void Runner::acquire(Tick now, const Joints& q, bool interrupted) {
@@ -582,6 +660,7 @@ void Runner::complete_return(Tick now) {
     if (options_.live && (fall_recovery_ || gait_ != Gait::none)) {
         phase_ = Phase::recovering;
         recovery_stand_pending_ = true;
+        gait_confirming_ = false;
         attempts_ = 0;
         next_attempt_ = now;
         recover_gait(now);
@@ -590,7 +669,7 @@ void Runner::complete_return(Tick now) {
     if (fall_recovery_) observer_.event(now, Event::robot_fall_recovery_stand);
     fall_recovery_ = false;
     if (gait_ != Gait::none) {
-        observer_.event(now, Event::factory_gait);
+        observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic"});
         gait_ = Gait::none;
     }
 }
@@ -605,6 +684,7 @@ void Runner::recover_gait(Tick now) {
         // Handover cancelled (app STOP): let an in-flight call return, then stay in factory.
         if (mode_pending_ && !mode_step(now, *mode_pending_, gait_)) return;
         recovery_stand_pending_ = false;
+        gait_confirming_ = false;
         phase_ = Phase::high;
         return;
     }
@@ -619,16 +699,41 @@ void Runner::recover_gait(Tick now) {
         else next_attempt_ = now + 3s;
         return;
     }
-    const auto result = mode_step(now, ModeCall::select_gait, gait_);
-    if (!result) return;
-    ++attempts_;
-    if (result->succeeded || attempts_ == 3) {
-        phase_ = Phase::high;
-        gait_ = Gait::none;
-        observer_.event(now, Event::factory_gait);
+    // A 0 RPC reply is not proof (mai 11/30 23:45): FACTORY_GAIT only once the firmware state shows the
+    // gait; three attempts without it end in FACTORY_GAIT_FAILED (the robot stays in factory, gait unknown).
+    if (gait_confirming_) {
+        const auto result = mode_step(now, ModeCall::confirm_gait, gait_);
+        if (!result) return;
+        if (result->succeeded) {
+            gait_confirming_ = false;
+            phase_ = Phase::high;
+            observer_.event(now, Event::factory_gait, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
+            gait_ = Gait::none;
+            return;
+        }
+        if (now < gait_deadline_) {
+            next_attempt_ = now + gait_confirm_step;
+            return;
+        }
+        gait_confirming_ = false;
     } else {
-        next_attempt_ = now + 1s;
+        const auto result = mode_step(now, ModeCall::select_gait, gait_);
+        if (!result) return;
+        ++attempts_;
+        if (result->succeeded) {
+            gait_confirming_ = true;
+            gait_deadline_ = now + gait_confirm_window;
+            next_attempt_ = now;
+            return;
+        }
     }
+    if (attempts_ < gait_attempts) {
+        next_attempt_ = now + 1s;
+        return;
+    }
+    phase_ = Phase::high;
+    observer_.event(now, Event::factory_gait_failed, {gait_ == Gait::free_walk ? "free_walk" : "classic", double(attempts_)});
+    gait_ = Gait::none;
 }
 
 void Runner::collect(Tick now) {
@@ -659,11 +764,14 @@ void Runner::infer(Tick now, Tick scheduled, const LowState& state, const Vec3& 
     next_policy_ += 20ms;
     if (next_policy_ <= scheduled) next_policy_ = scheduled + 20ms;
     if (inference_pending_) return;
-    const auto want = state.app_stop ? Wanted{}
-                      : state.app_want && !remote_active(state.remote) ? *state.app_want
-                                                                       : remote_want(state.remote, options_.fwd_max);
-    const auto shaped = shape_command(want, options_.fwd_max);
-    slew_command(command_, shaped.command);
+    // The held physical remote wins, even over the app STOP lock (팀장 11/30 23:15, replaces 11/28). The lock
+    // zeroes app motion only; with the remote neutral it holds 0 until the app release.
+    const auto want = remote_active(state.remote) ? remote_want(state.remote, options_.fwd_max)
+                      : state.app_stop             ? Wanted{}
+                      : state.app_want             ? *state.app_want
+                                                   : remote_want(state.remote, options_.fwd_max);
+    const auto shaped = shape_command(want, options_.fwd_max, options_.lateral_min);
+    slew_command(command_, shaped.command, options_.lateral_min);
     const auto dq = to_policy(state.dq);
     const auto obs = observation(state.gyro, grav, command_, q, dq, last_action_);
     try {
@@ -730,6 +838,7 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // The worker may finish after a safety transition. Drain that result without
     // applying it before submitting work from a new policy session.
     if (!pending_sample_) collect(now);
+    if (watch_firmware(now)) return;
 
     if (phase_ == Phase::returning) {
         advance_return(now);
@@ -901,6 +1010,11 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             refusal_ = "not_stopped";
         } else if (handover_key) {
             gait_ = pressed(keys, left_button) ? Gait::free_walk : Gait::classic;
+            // Every factory gait change START begins is reported with its target and who pressed it (app-lx
+            // 11/30 23:56): the result follows as FACTORY_GAIT, FACTORY_GAIT_FAILED or GAIT_CANCELLED.
+            const bool classic = gait_ == Gait::classic;
+            observer_.event(now, Event::gait_change, {state.app_key ? (classic ? "classic app" : "free_walk app")
+                                                                    : (classic ? "classic remote" : "free_walk remote")});
             if (phase_ == Phase::policy) {
                 return_after_sit_ = true;
                 sit(now, q, false);

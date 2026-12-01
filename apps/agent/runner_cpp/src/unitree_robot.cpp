@@ -2,6 +2,7 @@
 
 #include <unitree/idl/go2/LowCmd_.hpp>
 #include <unitree/idl/go2/LowState_.hpp>
+#include <unitree/idl/go2/SportModeState_.hpp>
 #include <unitree/robot/b2/motion_switcher/motion_switcher_client.hpp>
 #include <unitree/robot/channel/channel_publisher.hpp>
 #include <unitree/robot/channel/channel_subscriber.hpp>
@@ -9,6 +10,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <cstring>
 #include <mutex>
@@ -19,6 +21,9 @@ namespace foothold {
 namespace {
 using unitree_go::msg::dds_::LowCmd_;
 using unitree_go::msg::dds_::LowState_;
+using unitree_go::msg::dds_::SportModeState_;
+// SportModeState older than this does not count as the firmware's current gait.
+constexpr auto sport_state_fresh = std::chrono::milliseconds(500);
 using unitree::robot::ChannelPublisher;
 using unitree::robot::ChannelSubscriber;
 
@@ -49,7 +54,10 @@ struct UnitreeRobot::Impl {
     std::uint64_t sent = 0;
     bool selecting = false;
     std::atomic<bool> owned{false}, emergency{false};
+    std::atomic<std::uint32_t> sport_code{0};
+    std::atomic<std::int64_t> sport_stamp{0};   // steady_clock ticks of the newest SportModeState, 0 = none
     ChannelSubscriber<LowState_> subscriber{"rt/lowstate"};
+    std::unique_ptr<ChannelSubscriber<SportModeState_>> sport_state;
 
     Impl(const std::string& nic, bool live, std::string mode) : factory_mode(std::move(mode)) {
         unitree::robot::ChannelFactory::Instance()->Init(0, nic);
@@ -63,6 +71,11 @@ struct UnitreeRobot::Impl {
         sport = std::make_unique<unitree::robot::go2::SportClient>();
         sport->SetTimeout(1.f);
         sport->Init();
+        sport_state = std::make_unique<ChannelSubscriber<SportModeState_>>("rt/sportmodestate");
+        sport_state->InitChannel([this](const void* data) {
+            sport_code.store(static_cast<const SportModeState_*>(data)->error_code(), std::memory_order_relaxed);
+            sport_stamp.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_release);
+        }, 1);
         cmd.head() = {0xfe, 0xef};
         cmd.level_flag() = 0xff;
         for (auto& motor : cmd.motor_cmd()) {
@@ -136,6 +149,21 @@ bool UnitreeRobot::select_gait(Gait gait) {
     if (!impl_->sport) return false;
     if (gait == Gait::free_walk) return impl_->sport->FreeWalk() == 0;
     return gait == Gait::classic && impl_->sport->ClassicWalk(true) == 0;
+}
+std::optional<std::uint32_t> UnitreeRobot::sport_error_code() {
+    const auto stamp = impl_->sport_stamp.load(std::memory_order_acquire);
+    if (stamp == 0) return std::nullopt;
+    const auto age = std::chrono::steady_clock::now().time_since_epoch() - std::chrono::steady_clock::duration(stamp);
+    if (age > sport_state_fresh) return std::nullopt;
+    return impl_->sport_code.load(std::memory_order_relaxed);
+}
+std::optional<std::string> UnitreeRobot::mode_name() {
+    if (!impl_->switcher) return std::nullopt;
+    std::string form, name;
+    if (impl_->switcher->CheckMode(form, name) != 0) return std::nullopt;  // proves nothing: LowCmd goes on
+    // The firmware sport mode is on: never mix LowCmd into a body it holds (mai 11/30 23:45).
+    if (!name.empty()) impl_->owned.store(false, std::memory_order_release);
+    return name;
 }
 void UnitreeRobot::send(const Joints& q, float kp, float kd) { send_ff(q, Joints{}, Joints{}, kp, kd, kp); }
 void UnitreeRobot::send_ff(const Joints& q, const Joints& dq, const Joints& tau, float kp, float kd,

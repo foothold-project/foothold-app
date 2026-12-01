@@ -3,7 +3,9 @@
 #include "foothold/core.hpp"
 
 #include <chrono>
+#include <cstdint>
 #include <optional>
+#include <string>
 
 namespace foothold {
 
@@ -18,7 +20,8 @@ enum class Event {
     robot_fall_recovery_stand, factory_handover, mode_high, mode_high_retry,
     mode_high_failed, mode_low_failed, factory_gait, exit_sit_down,
     inference_failed, ame2_unavailable, runner_ready, mode_rpc, dog_sit, dog_rise, factory_move, move_fall,
-    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch
+    app_key, app_drop, handover_refused, gait_cancelled, app_start_cancelled, map_switch, factory_gait_failed,
+    firmware_took_over, mode_watch_failed, gait_change
 };
 const char* event_name(Event event);
 const char* phase_name(Phase phase);
@@ -39,13 +42,16 @@ struct LowState {
     // App velocity from the local channel (app_input.hpp). Used in place of the stick only
     // while the physical remote is neutral; expires like a deadman.
     std::optional<Wanted> app_want;
-    // App STOP (app_input.hpp): want 0 even under a deflected physical stick, until the app release.
+    // App STOP (app_input.hpp): app motion 0 until the app release. A deflected physical stick still drives
+    // (팀장 11/30 23:15); with the remote neutral want is 0.
     bool app_stop = false;
     // An app STOP was accepted this tick, even if a release in the same batch already lifted app_stop.
     // It cancels an app-started START (Codex e3daa4d7 P1).
     bool app_stop_pressed = false;
     // This tick's START+UP came from the app (app_input.hpp), not only from the physical remote.
     bool app_start = false;
+    // This tick's keys include one the app sent (app_input.hpp), not only the physical remote.
+    bool app_key = false;
 };
 struct Estimate {
     float raw_vx;
@@ -66,7 +72,15 @@ public:
     virtual void release_mode() = 0;
     virtual bool select_mode() = 0;
     virtual void recovery_stand() = 0;
+    // Sends the gait RPC only. A 0 reply does not mean the firmware walks that gait (gait_confirmed).
     virtual bool select_gait(Gait) = 0;
+    // Newest SportModeState error_code (firmware 1.1.15: 2010 = Classic, 100 = free walk; mode and
+    // gait_type stay 0). nullopt: none received recently, or not live.
+    virtual std::optional<std::uint32_t> sport_error_code() { return std::nullopt; }
+    // CheckMode name: empty while START holds low level, 'mcf' in the factory sport mode.
+    // nullopt when the call fails or times out. A non-empty name means the firmware holds the body:
+    // implementations stop LowCmd at once (double control guard, mai 11/30 23:45).
+    virtual std::optional<std::string> mode_name() { return std::nullopt; }
     virtual void send(const Joints& q_sdk, float kp, float kd) = 0;
     // Position + velocity targets with a torque feed-forward (factory move replay).
     // hip_kp applies to the four hip joints (SDK indices 0, 3, 6, 9).
@@ -78,7 +92,12 @@ public:
         send(q_sdk, kp, kd);
     }
 };
-enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait };
+enum class ModeCall { check_acquire, release_factory, select_factory, confirm_factory, recovery_stand, select_gait,
+                      confirm_gait, watch_low };
+
+// The firmware walks this gait: Classic reports error_code 2010; free walk reports another code
+// while CheckMode names 'mcf' (mai 11/30 23:45). mode_name is only read for free walk.
+bool gait_confirmed(Gait, std::optional<std::uint32_t> error_code, const std::optional<std::string>& mode_name);
 
 struct ModeRequest {
     ModeCall call;
@@ -189,6 +208,7 @@ struct Options {
     MapMode map = MapMode::off;
     bool auto_map = false;
     double fwd_max = 1.5;
+    double lateral_min = foothold::lateral_min;   // --lateral-min, 0-0.15 (core.hpp)
     bool stand_only = false;
 };
 
@@ -216,6 +236,7 @@ private:
     void sit(Tick, const Joints&, bool blind);
     void acquire(Tick, const Joints&, bool interrupted = false);
     std::optional<ModeResult> mode_step(Tick, ModeCall, Gait = Gait::none);
+    bool watch_firmware(Tick);
     void return_to_factory(Tick);
     void advance_return(Tick);
     void complete_return(Tick);
@@ -254,6 +275,12 @@ private:
     Move move_ = Move::dog_sit;
     bool shutdown_ = false, stopped_ = false, confirm_return_ = false;
     bool abort_acquire_ = false, recovery_stand_pending_ = false;
+    // The gait RPC answered 0: poll the firmware state until gait_deadline_ (gait_confirmed).
+    bool gait_confirming_ = false;
+    Tick gait_deadline_{};
+    // Double control guard: next CheckMode during policy, and the current run of CheckMode failures.
+    Tick next_watch_{};
+    int watch_failures_ = 0;
     int attempts_ = 0;
     Tick started_{}, deadline_{}, next_attempt_{}, next_policy_{};
     std::optional<Tick> stale_since_, fall_since_;

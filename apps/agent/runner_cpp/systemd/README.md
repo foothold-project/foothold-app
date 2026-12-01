@@ -7,6 +7,13 @@
 - `runner.env` 는 `apps/agent/installer/policy-runner/runner.env.example` 을 복사해 쓴다 (0600).
 - 기록 상한: trace 폴더 바로 아래 *.jsonl 합계 4 GB. 2 GB 가 넘으면 ai-lx01 의 `apps/agent/tools/trace_backup.py` (10 분 타이머) 가 닫힌 파일을 백업하고 sha256 이 맞는 것만 Jetson `trace/archive-<날짜>/` 로 옮긴다. 지우지 않는다.
 
+## 옆 최솟값 (`--lateral-min`, 21:27)
+
+- 서비스 기본 `Environment=FH_RUNNER_LATERAL_MIN=0.15`, ExecStart 에 `--lateral-min ${FH_RUNNER_LATERAL_MIN}`. 실행기는 0~0.15 만 받고 시작 줄에 `{"lateral_min":값}` 을 찍는다.
+- 0.10 으로 내리기: `lateral-min.conf` → `~/.config/systemd/user/foothold-policy-cpp.service.d/` (또는 runner.env 에 `FH_RUNNER_LATERAL_MIN=0.10`).
+- ExecStart 를 다시 쓰는 drop-in (`zz-cand1-1129.conf` 등) 은 그 줄에 `--lateral-min ${FH_RUNNER_LATERAL_MIN}` 을 더해야 값이 넘어간다. 없으면 실행기 기본 0.15.
+- 실행기가 `--lateral-min` 을 모르는 옛 빌드 (97ddd404 전) 에 이 ExecStart 를 쓰면 `unknown argument` 로 뜨지 않는다.
+
 ## 앱 입력 켜기 (안 · Jetson 에 아직 넣지 않음)
 
 실행기 `--app-port` 와 연결 프로그램 `FH_START_MOVE_PORT` 가 같은 포트여야 한다 (APP-MOVES.md). 포트 값은 팀장 결정 (안: 47210).
