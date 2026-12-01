@@ -13,6 +13,7 @@ import { PHONE_HOME } from '../menu';
 import { Bell } from '../screens/history';
 import { ROBOTS, USERS } from './fixtures';
 import appSrc from '../App.tsx?raw';
+import historySrc from '../screens/history.tsx?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -131,5 +132,30 @@ describe('W169 2 · 빈 상태 글 없음', () => {
     await phoneHistory();
     expect(det().querySelector('[data-place]')!.textContent).toContain('지도에서 보기로 확인');
     expect(det().querySelector('[data-sent]')!.textContent).toContain('나');
+  });
+});
+
+describe('W169 3 · 기록 쪽 「…없습니다」 빈 글 없음(조정 12:54)', () => {
+  it('폰 기록 상세: 영상이 없으면 영상 칸 자체를 그리지 않음 · 「이 알림에는 영상이 없습니다」 0', async () => {
+    link('open');
+    vi.spyOn(api, 'events').mockResolvedValue({ items: [EV], next_cursor: null } as never);
+    await phoneHistory();
+    const det = box.querySelector('.u33 .g.det')!;
+    expect(det.textContent).not.toContain('영상이 없습니다');
+    expect(det.querySelector('[data-clip-box]')).toBeNull();
+  });
+  it('폰 기록 목록: 등급 칸 · 로봇 기록 0 건 = 글 없이 빈 칸', async () => {
+    link('open');
+    vi.spyOn(api, 'events').mockResolvedValue({ items: [], next_cursor: null } as never);
+    await phoneHistory();
+    const list = box.querySelector('.u33 .list')!;
+    expect(list.textContent).not.toContain('기록이 아직 없습니다');
+    const seg = [...box.querySelectorAll<HTMLButtonElement>('.u33 .seg button')].find((b) => b.textContent?.startsWith('위험'))!;
+    act(() => { seg.click(); }); await flush();
+    expect(list.textContent).not.toContain('이 등급의 기록이 없습니다');
+    expect(list.textContent).toBe('');
+  });
+  it('PC 기록 상세: 「진행 순서 · 어디서 · 걸린 시간은 서버에 값 없음」 글 없음', () => {
+    expect(historySrc).not.toContain('걸린 시간은 서버에 값 없음');
   });
 });

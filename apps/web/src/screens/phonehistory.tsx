@@ -6,7 +6,7 @@
  *  오른쪽 칸(고른 알림)은 서버에 있는 값만: 등급 · 문장 · 로봇 · 시각 · 분류, 클립(records.clips) · 사진, 자리 · 받은 사람(data.recipients) 줄은 값이 없으면 그 줄을 뺌(W169).
  *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
  *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
- *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글.
+ *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류, 기록 0 건 칸(그림 · 할 일 단추만 · 글 없음 W169), «더 보기» · «다시 시도»(시안 .sbtn). 영상 없는 알림은 영상 칸을 그리지 않음(W169).
  *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로(등급 칸은 받아 둔 전체에서 거름 · W166). 복귀하면 곧바로 한 번 다시 받음 · 「더 보기」 는 그동안 회색 · 비활성(다음 쪽 GET 0 · W169) */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
@@ -118,10 +118,9 @@ export function PhoneHistory(c: HistoryCtx) {
           <div style={{ flex: 1, minWidth: 0 }}><b data-tile-title>{titleOf(e, who)}</b><p data-tile-sub>{sub.length ? sub : KIND_NAME[e.category] ?? '기타'}</p></div><span className="t" data-tile-time>{clock(e)}</span></button>; })}
       {ev.busy && !down && <p className="u33-say" role="status">기록을 불러오는 중…</p>}
       {ev.err && !down && <p className="u33-say" role="alert">기록을 받지 못했습니다. {why(ev.err)}</p>}
-      {!ev.busy && !ev.err && !ev.items.length && !down && (robot || g ? <p className="u33-say">{g ? '이 등급의 기록이 없습니다.' : '이 로봇의 기록이 아직 없습니다.'}</p>
-        : <div className="u33-empty" data-empty="records">
+      {!ev.busy && !ev.err && !ev.items.length && !down && !robot && !g && (   /* 등급 칸 · 로봇 기록 0 건은 글 없이 빈 칸(W169) */
+        <div className="u33-empty" data-empty="records">
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true" data-empty-icon><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" /><path d="M3 3v5h5M12 7v5l4 2" /></svg>
-          <h2>아직 기록이 없습니다</h2><p>임무를 실행하거나 알림이 생기면 여기에 시간 순서로 남습니다.</p>
           <a className="pbtn" href="#/drive">조종 화면으로</a></div>)}
       {!ev.busy && (ev.next || (ev.err && !down)) && <button type="button" className="sbtn u33-more" disabled={down} style={down ? { opacity: .55 } : undefined} onClick={ev.more}>{ev.err && !down ? '다시 시도' : '더 보기'}</button>}
     </div>
@@ -167,7 +166,6 @@ function Picked({ e, who, by, to, cancel, run, map }: { e: Ev; who: string; by: 
   return <>
     <div className="row" style={{ gap: '7px' }}><span style={{ fontSize: '9.5px', fontWeight: 800, padding: '2px 6px', borderRadius: '5px', background: TONE[t].tag, color: '#fff' }}>{sevOf(e)[2]}</span><b style={{ fontSize: '14px', fontWeight: 800 }}>{titleOf(e, who)}</b></div>
     <div className="ln" style={{ marginTop: '5px' }}>{dots([who, by && by !== who ? by : '', full(e), KIND_NAME[e.category] ?? '기타'])}</div>
-    {!(clipEvent(e) && e.robot_id) && !photo && <div className="clip u33-noclip" style={{ marginTop: '10px' }} data-clip-box="none"><small data-clip-note>이 알림에는 영상이 없습니다</small></div>}
     {clipEvent(e) && e.robot_id && <div className="clip" style={{ marginTop: '10px' }} data-clip-box>
       {ready ? <video src={got!.url!} controls autoPlay playsInline preload="metadata" onError={() => { const u = got!.url!; void mediaExpired(u).then((x) => live.current && setGone(x)); }} />
         : <button type="button" className="pl" aria-label={history ? '클립과 관절 재현 보기' : '클립 보기'} data-clip onClick={load}><Ic s={16}><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z" /></Ic></button>}
