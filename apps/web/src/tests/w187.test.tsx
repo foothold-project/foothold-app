@@ -130,8 +130,8 @@ describe('W187 4 · 5 · 6 · 7 · 8', () => {
     expect($('[data-u1-bat-warn]')?.textContent).toContain('배터리 매우 낮음');
     expect($('.u1-chip .bat')?.getAttribute('data-tone')).toBe('bad');
   });
-  it('걷기 모드 확인 창에 「Mode」 없음', () => {
-    expect(driveSrc).not.toMatch(/\} Mode 로 바꿀까요/);
-    expect(driveSrc).not.toContain('${gaitNow} Mode');
+  it('걷기 모드 확인 창은 승인 시안 u1_14 글 그대로(「… Mode 로 바꿀까요?」 · 주관 19:51)', () => {
+    expect(driveSrc).toMatch(/\} Mode 로 바꿀까요/);
+    expect(driveSrc).toContain('${gaitNow} Mode');
   });
 });

@@ -795,8 +795,8 @@ function Screen(c: Ctx) {
       </div></>}
     {modeAsk && modeBind.live && <><div className="scrim" />
       <div className="g dk dlg" role="dialog" aria-label="걷기 모드 바꾸기" data-u1-mode-ask>{/* 유리 = 스캔 고르기 칸과 같은 .g.dk(어둠 = 어두운 유리 · 밝음 = .proto.light .g.dk · W155) */}
-        <div className="h">{GAITS.find((x) => x.g === modeAsk)!.name} 걷기로 바꿀까요?</div>
-        <div className="s">{gaitCur ? `지금 ${gaitNow} 걷기 · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
+        <div className="h">{GAITS.find((x) => x.g === modeAsk)!.name} Mode 로 바꿀까요?</div>
+        <div className="s">{gaitCur ? `지금 ${gaitNow} Mode · ${GAIT_NOTE[gaitCur] ?? ''}.` : '지금 모드는 모릅니다.'} 바꾸는 동안 약 1 초 조종할 수 없습니다. 로봇이 멈춘 상태에서만 바뀝니다.{!mine && <span data-u1-mode-lease> {MODE_LEASE_FIRST}</span>}</div>
         {/* 모드 넷을 늘 보임(W115 · 팀장 23:15 · PC 로봇 탭 u4_7 창과 같게): 고르면 위 제목이 바뀜 · 로봇이 못 쓰는 모드는 흐리고 못 고름 */}
         <div className="bts" role="group" aria-label="걷기 모드" data-u1-gaits>{GAITS.map((x) => {
           const off = !!gait.avail && !gait.avail.includes(x.g), on = x.g === modeAsk;

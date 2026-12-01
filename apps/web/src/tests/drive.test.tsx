@@ -5148,7 +5148,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     act(() => push('r7', GAIT));
     click($('[data-a23="mode"]'));
     const dlg = $('[data-u1-mode-ask]');
-    expect(dlg.querySelector('.h')!.textContent).toBe('Classic 걷기로 바꿀까요?');
+    expect(dlg.querySelector('.h')!.textContent).toBe('Classic Mode 로 바꿀까요?');
     expect(dlg.querySelector('[data-u1-mode-lease]')!.textContent).toBe(' 조종권을 받은 뒤 바꿉니다.');
     expect(w.of('lease.take')).toHaveLength(0);   // 창만 · 보냄 0
     click(dlg.querySelector('button.dpri')!);
@@ -5166,10 +5166,10 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     expect(names()).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
     expect($('[data-u1-gait="classic"]').getAttribute('aria-pressed')).toBe('true');
     click($('[data-u1-gait="start"]'));
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('START 걷기로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');
     expect($('[data-u1-gait="sport"]').getAttribute('aria-disabled')).toBe('true');
     click($('[data-u1-gait="sport"]'));
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('START 걷기로 바꿀까요?');   // 못 쓰는 모드는 골라지지 않음
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('START Mode 로 바꿀까요?');   // 못 쓰는 모드는 골라지지 않음
     expect(w.of('gait')).toHaveLength(0); expect(w.of('lease.take')).toHaveLength(0);   // 고르기만 · 보냄 0
   });
   it('[W115] 모드 단추: 보고 없음 · 로봇 연결 끊김 = 「모름」(옛 보고 값 · 짐작 값을 쓰지 않음)', () => {
@@ -5186,7 +5186,7 @@ describe('W94 mai 17:22 결정: Damping 첫 안내 띠 · 조종권 없이 모�
     serve(PARK, 'r7');
     act(() => push('r7', { ...(GAIT as object), latched: false } as never));
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', shiftKey: true, bubbles: true, cancelable: true })); });
-    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sports 걷기로 바꿀까요?');
+    expect($('[data-u1-mode-ask] .h').textContent).toBe('Sports Mode 로 바꿀까요?');
     click($('[data-u1-mode-ask] button.dpri'));
     expect(w.of('lease.take')).toHaveLength(1);
     expect(w.of('gait').map((m) => m.gait)).toEqual(['sport']);
