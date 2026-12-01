@@ -11,7 +11,6 @@ import { batPct, type User } from '../../fake';
 import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB, qr } from '../phone-offer';
-import { ROBOT_ART } from '../phonepair';
 import { Pick } from '../u4/pick';
 import './robot-add.css';
 
@@ -30,6 +29,7 @@ export const PHONE_NONE = '폰에서 앱을 열어 주세요';
 /** 연결 안내 한 문장(같은 뜻 두 번 쓰지 않음 · mai 20:04 · 글은 승인 시안 proposal-1130 s3 1 · W177) */
 export const HOW = '폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.';
 const STEPS = ['연결', '연결 점검', '등록 정보'];
+const ROBOT_ART = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
 /** 등록 정보 임무 칩(시안 .fl): 이 수보다 많으면 칩 줄이 넘쳐 고르기 칸(Pick) 하나로 */
 const CHIP_MAX = 4;
 /** 폰으로 보내기가 서버에 없음(404 · 501)을 한 번 알면 이 탭이 닫힐 때까지 단추를 꺼 둔다 */
@@ -121,6 +121,7 @@ function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code
 function Connect({ offer, left, ended, waiting, busy, sent, phoneOk, send, renew, code, why, bad }: {
   offer: PairingOffered | null; left: number; ended: boolean; waiting: boolean; busy: boolean; sent: boolean; phoneOk: boolean; send: () => void; renew: () => void; code: ReactNode; why: ReactNode; bad: boolean;
 }) {
+  // 시안의 예시 그림과 같은 자리에 서버가 발급한 코드의 QR을 그린다.
   const art = useMemo(() => offer && /^[\w-]{8,64}$/.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
   const live = !!art && left > 0 && !ended;
   return <>

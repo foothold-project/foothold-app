@@ -21,6 +21,8 @@ export const handHome = (name: string) => `넘기면 ${name} ${eunNeun(name)} �
 export const handDone = (to: string, mission: string) => `${to} ${iGa(to)} ${mission}${eulReul(mission)} 이어 받았습니다`;
 /** 넘기기 기다림 한도: 서버가 받을 로봇의 임무 시작까지 최대 약 20 초(app-lx 21:37) + 여유 */
 export const HAND_MS = 35_000;
+/** 넘기기 완료 알림을 읽을 시간. 다른 완료 알림에는 적용하지 않는다. */
+export const HAND_DONE_MS = 6000;
 /** 202 뒤 사건이 이만큼 안 오면 상태를 물음 · PENDING 이면 이 틈으로 다시(전체 HAND_MS 안) */
 export const HAND_POLL_MS = 10_000, HAND_REPOLL_MS = 3_000;
 /** 상태 묻기 404 HANDOVER_UNKNOWN(서버가 다시 켜짐) · 한도 넘김: 조종권은 쥔 채 */
@@ -80,8 +82,12 @@ export function showHandover(d: MissionHandover, name: (id: string) => string) {
   const key = d.handover_id ?? `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
   if (key === shown) return;
   shown = key;
-  // 섬 알림 한 곳(W111 pushIsland): 넘기기 완료 = ISLAND_DONE_MS(4 초) 펼친 뒤 접힘 + 종에 남김. 설명 줄 = 넘긴 로봇이 충전 자리로(W176 · s7) · 못 보냈으면 그 까닭
-  pushIsland([d.from_robot_id, d.to_robot_id], { tone: 'done', title: handDone(name(d.to_robot_id), d.scenario_name || '임무'), sub: (d.return_code ? handNoReturn : handHomeDone)(name(d.from_robot_id)) });
+  pushIsland([d.from_robot_id, d.to_robot_id], {
+    tone: 'done',
+    title: handDone(name(d.to_robot_id), d.scenario_name || '임무'),
+    sub: (d.return_code ? handNoReturn : handHomeDone)(name(d.from_robot_id)),
+    ms: HAND_DONE_MS,
+  });
 }
 
 /** 넘기기 흐름(이 화면 로봇 robot = A). go = POST(202 받음) → 사건 또는 상태 묻기로 끝. 기다리는 동안 busy.
