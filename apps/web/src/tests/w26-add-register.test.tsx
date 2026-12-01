@@ -139,6 +139,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
   });
   it('왼쪽 큰 지도: 누르면 그 자리가 출발점 (핀 · start = x · y) · 이름 칸은 「이름」 · 비우면 K-##', async () => {
     const start = await openSim();
+    act(() => $('[data-sim-board] image')!.dispatchEvent(new Event('load')));
     const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
     expect(board).not.toBeNull();
     expect($('[data-sim-pin]')).toBeNull();

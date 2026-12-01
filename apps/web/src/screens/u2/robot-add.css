@@ -154,7 +154,6 @@
 .u4 .addf-board-map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
 .u4 .addf-board-map[aria-hidden]{cursor:default}
 .u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
-.u4 .addf-board-none h3{color:var(--af-ink)}
 .u4 .addf-wp{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
 .u4 .addf-board-bar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
 .u4.light .addf-board-bar{background:rgba(255,255,255,.82);border-color:rgba(0,0,0,.08);color:rgba(31,36,33,.62)}
@@ -167,12 +166,17 @@
 .u4 .addf-xy .addf-inp{height:44px}
 .u4 .addf-sim .addf-card>.addf-field+.addf-field{margin-top:0}
 .u4 .addf-sim .addf-field>small{margin-top:8px}
-.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.u4 .addf-sim [data-sim-maps]{min-height:0}
+.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;overflow-y:auto}
 .u4 .addf-map{display:flex;flex-direction:column;padding:0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:var(--af-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer}
 .u4.light .addf-map{border-color:rgba(0,0,0,.1);background:rgba(255,255,255,.7)}
 .u4 .addf-map svg{display:block;width:100%;height:78px;opacity:.85}
+.u4 .addf-map svg:has(image:not([filter])){opacity:1}
 .u4 .addf-map span{padding:7px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .u4 .addf-map[aria-pressed="true"]{border:2px solid var(--pr)}
 .u4 .addf-map:disabled{cursor:default;opacity:.6}
+.u4 .addf-sim .addf-make-why{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;color:var(--af-ink)}
+.u4 .addf-sim .addf-make-why small{font-size:12px;line-height:1.45}
+.u4 .addf-sim .addf-make-why .addf-link{align-self:center;flex:none}
 .u4 .addf-chip:disabled{opacity:.38;border-style:dashed}
 .u4 .addf-chip[aria-pressed="true"]:disabled{opacity:.55;border-style:solid}
