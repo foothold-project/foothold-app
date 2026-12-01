@@ -27,6 +27,8 @@ export const HAND_POLL_MS = 10_000, HAND_REPOLL_MS = 3_000;
 export const HAND_UNKNOWN = '넘기기 결과를 알 수 없습니다. 임무 탭에서 확인하세요';
 /** 넘김은 됐으나 A 를 충전 자리로 못 보냄(return_code 있음) */
 export const handNoReturn = (a: string) => `${a}${eulReul(a)} 충전 자리로 보내지 못했습니다`;
+/** 넘김 끝 설명 줄(승인 그림 s7_alert_kinds 넘기기 완료 「K-03 은 충전 자리로」 · W176) */
+export const handHomeDone = (a: string) => `${a} ${eunNeun(a)} 충전 자리로`;
 
 /** 202 본문 · 사건 data · 상태 묻기 답(MissionHandover · app-lx 21:59) */
 export type MissionHandover = { handover_id?: string; from_robot_id: string; to_robot_id: string; from_run_id?: string; to_run_id?: string; scenario_id?: string; scenario_version?: number;
@@ -78,8 +80,8 @@ export function showHandover(d: MissionHandover, name: (id: string) => string) {
   const key = d.handover_id ?? `${d.from_robot_id}:${d.to_robot_id}:${d.to_run_id ?? d.from_run_id ?? ''}`;
   if (key === shown) return;
   shown = key;
-  // 섬 알림 한 곳(W111 pushIsland): 넘기기 완료 = ISLAND_DONE_MS(4 초) 펼친 뒤 접힘 + 종에 남김. 충전 자리로 못 보냈으면 설명 한 줄
-  pushIsland([d.from_robot_id, d.to_robot_id], { tone: 'done', title: handDone(name(d.to_robot_id), d.scenario_name || '임무'), sub: d.return_code ? handNoReturn(name(d.from_robot_id)) : undefined });
+  // 섬 알림 한 곳(W111 pushIsland): 넘기기 완료 = ISLAND_DONE_MS(4 초) 펼친 뒤 접힘 + 종에 남김. 설명 줄 = 넘긴 로봇이 충전 자리로(W176 · s7) · 못 보냈으면 그 까닭
+  pushIsland([d.from_robot_id, d.to_robot_id], { tone: 'done', title: handDone(name(d.to_robot_id), d.scenario_name || '임무'), sub: (d.return_code ? handNoReturn : handHomeDone)(name(d.from_robot_id)) });
 }
 
 /** 넘기기 흐름(이 화면 로봇 robot = A). go = POST(202 받음) → 사건 또는 상태 묻기로 끝. 기다리는 동안 busy.

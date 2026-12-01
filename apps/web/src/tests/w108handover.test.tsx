@@ -166,7 +166,7 @@ describe('로봇 탭 임무 넘기기', () => {
     ev('RUN_HANDOVER', { ...MH, return_code: null });
     expect(sentOf(n0).filter((m) => m.t === 'lease.release').map((m) => m.robot)).toEqual(['r7']);
     expect($('[data-u4-hand]')).toBeNull(); expect($('.right[data-u4-zoom]')).toBeNull();
-    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-8 이 순찰 A를 이어 받았습니다Go2-7 은 충전 자리로');   // W176: 설명 줄 = 넘긴 로봇이 충전 자리로(승인 그림 s7)
     ev('RUN_HANDOVER', { ...MH, return_code: null });
     tick(PEEK_MS - 50); expect($('[data-u4-alert] [data-u4-isle-note]')).not.toBeNull();   // 같은 넘김(handover_id)은 다시 펼치지 않음
     tick(100); expect($('[data-u4-alert] [data-u4-isle-note]')).toBeNull();
@@ -236,7 +236,7 @@ describe('로봇 탭 임무 넘기기', () => {
   it('B 화면 RUN_HANDOVER_RECEIVED = 섬 알림 · 상관없는 넘김은 없음 · RUN_HANDOVER_FAILED = 까닭(쥔 채)', async () => {
     ready();
     act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h5', from_robot_id: 'r8', to_robot_id: 'r7', to_run_id: 'run5', scenario_name: '가스 점검' } }); });
-    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-7 이 가스 점검을 이어 받았습니다');
+    expect($('[data-u4-alert] [data-u4-isle-note]')!.textContent).toBe('Go2-7 이 가스 점검을 이어 받았습니다Go2-8 은 충전 자리로');   // W176: 넘긴 로봇(Go2-8)이 충전 자리로
     tick(PEEK_MS + 10);
     act(() => { w.recv({ t: 'event', code: 'RUN_HANDOVER_RECEIVED', data: { handover_id: 'h6', from_robot_id: 'r3', to_robot_id: 'r1', scenario_name: '가스 점검' } }); });
     expect($('[data-u4-alert] [data-u4-isle-note]')).toBeNull();   // 이 화면 로봇과 상관없는 넘김

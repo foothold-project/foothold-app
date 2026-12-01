@@ -133,7 +133,7 @@ export const SD_NOTE = {
   blur: '창 초점 빠짐 · 조종 입력 0 · 다시 누르면 이어짐',
   hidden: '창 가려짐 · 조종권 반납 · 조종 시작부터 다시',
   link: '서버 연결 끊김 · 입력 0 전달 모름 · 현장 확인',
-  stop: '조종 입력 0 · 잠금 풀고 다시',
+  stop: LATCH_LINE,   // STOP 뒤 = 정지 잠금 한 줄(stopcopy 상수 · 로봇 탭 섬과 같은 글 · W176 app-lx 합의)
 };
 /** 잠금 · 출력 0 · 수평 속도 0 이 이 연결로 보고됨(stopLine 「로봇 정지 확인」 의 몸 쪽 근거 · speed null 은 아님) */
 export const restLatched = (s: Live['state']) => s?.connection === 'ONLINE' && s.latched === true && !!s.applied?.length && s.applied.every((v) => v === 0) && s.speed != null && s.speed < 0.05;
