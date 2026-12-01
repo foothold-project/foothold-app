@@ -331,7 +331,7 @@ function TempOv({ f }: { f: TileFacts }) {
   if (!f.hot) return null;   // 값 없는 「최고 관절 온도」 빈 칩은 뺌(W133 · 빈 상태 글 금지)
   return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`}</span>;
 }
-function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string> }) {
+function Cv({ f, front, hotMap, boards, lockInFlag }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string>; lockInFlag: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
   const v = tileView(f, front, locOf(f), boards);
@@ -346,12 +346,12 @@ function Cv({ f, front, hotMap, boards }: { f: TileFacts; front: boolean; hotMap
   return <div style={{ height: '222px' }} className={showFront ? 'cv st' : 'cv'} data-face={showFront ? 'front' : 'live'}>
     <canvas ref={ref} className={showFront ? 'front' : 'rear'} data-go2={go2}></canvas>
     {f.lostNow ? <div className="lk">{I(24, IC.wifi, 'var(--u5-amb)')}다시 연결 중<small>마지막 화면 {f.lostAt}</small></div>   /* 끊김은 시점과 상관없이 먼저(임무 전 정면이어도) */
-      : (f.sim || (idleNow(f.x) && !f.onRun && !f.charging && !f.job && !(f.hot && tempLevel(f.hot.t)))) && showFront ? <span className="g dk ov" style={{ left: '8px', bottom: '8px' }}>{I(14, IC.temp)}{stText(f.x)} · 정면 보기</span>
+      : (f.sim || (idleNow(f.x) && !f.onRun && !f.charging && !f.job && !(f.hot && tempLevel(f.hot.t)))) && showFront ? <span className="g dk ov" style={{ left: '8px', bottom: '8px' }}>{I(14, IC.temp)}{f.x.status === 'STOP_LATCHED' ? '정면 보기' : `${stText(f.x)} · 정면 보기`}</span>
       : showFront ? <TempOv f={f} />
       : f.x.sim ? <span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}{REAR_LABEL}</span>
       : <RealCam id={f.x.id} />}
     {f.stop ? <span className="stb" style={{ color: TONE_COL[f.stop.tone] ?? 'var(--mu2)' }} data-stop-line={f.stop.tone} title={f.stop.text}>{I(14, IC.stop)}{f.stop.text}</span>
-      : (() => { const b = tileBadge(f); return b && <BadgeTag b={b} />; })()}
+      : (() => { const b = tileBadge(f); return b && !(lockInFlag && b.key === 'latched') && <BadgeTag b={b} />; })()}
   </div>;
 }
 
@@ -466,11 +466,13 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
   const hotMap = useMemo(() => Object.fromEntries((q && q.length === 12 ? q : []).flatMap((c, i) => { const lv = tempLevel(c ?? null); return lv ? [[JOINTS[i].replace(/_joint$/, ''), heatName(lv)]] : []; })), [qk]);
   const cls = `tile${f.level ? ` lv-${f.level}` : ''}${f.sim ? ' sim' : ''}${sel ? ' sel' : ''}${f.level ? ' warncell' : ''}`;
   const red = f.level === 'bad' || f.level === 'crit';
+  const lockInFlag = !!f.flag && !f.incident && !f.byTemp && f.x.status === 'STOP_LATCHED';
+  const flag = lockInFlag && f.stop?.text.startsWith('정지 잠금') ? f.flag?.replace('정지 잠금 · ', '') : f.flag;
   const press = pickPress(f.x.id, sel, open);   // 더블 클릭 = 그 로봇이 골라진 로봇 탭(c35760c6 · 팀장 22:22 되돌림: 지도 보기는 작은 지도 더블 클릭만) · 두 번째 click 이 풀기를 거둠
   return <div className={cls} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`}
     {...press}>
-    {f.flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{f.flag}</span>}
-    <Cv f={f} front={front} hotMap={hotMap} boards={boards} />
+    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
+    <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
     <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
