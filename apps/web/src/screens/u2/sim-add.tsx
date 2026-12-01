@@ -6,7 +6,7 @@ import { en, useLang } from '../../lang';
 import { AddModal } from './pairflow';
 import { ADD_FAIL, START_400 } from '../../pairing';
 import { FactoryImage, MapFrame, MapImage, topOf } from '../../mapframe';
-import { SITE_TOP } from '../../proto/site';
+import { useSiteTop } from '../../proto/site-top';
 import { useTheme } from '../../theme';
 import { toPixel, useFit } from '../mapbase';
 import { fromScreen } from '../mapedit';
@@ -71,10 +71,12 @@ function SimMapThumb({ id, load }: { id?: string; load: (id: string) => Promise<
     return () => { live = false; };
   }, [id, load]);
   const v = version?.id === id ? version : undefined;
-  const top = v && (siteBoard(v) ? SITE_TOP[light ? 'light' : 'dark'] : topOf(v)?.href);
+  const factory = !!v && siteBoard(v);
+  const factoryTop = useSiteTop(light, factory, true);
+  const top = factory ? factoryTop : topOf(v)?.href;
   return <svg viewBox="0 0 100 62" aria-hidden="true">
     {top && top !== failed ? <image key={top} href={top} width={100} height={62} preserveAspectRatio="xMidYMid slice" onError={() => setFailed(top)} />
-      : id && <MapImage id={id} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}
+      : id && (!factory || factoryTop) && <MapImage id={id} width={100} height={62} preserveAspectRatio="xMidYMid slice" />}
   </svg>;
 }
 
