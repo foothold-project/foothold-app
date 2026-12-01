@@ -147,7 +147,7 @@
 /* u7_3 오른쪽 「구역·벽이 없습니다」 점선 상자: 시안 틀(.proto *{padding:0})이 .mx-empty 여백을 지워 글 · 단추가 점선에 붙던 것 */
 .u7 .view .mx-pane .mx-empty{padding:16px 14px;gap:10px}
 
-.u7 :is(.u7-rail-scroll, [data-manage-edit], [data-side-body], [data-u7-scroll], .u7-register) {
+.u7 :is(.u7-rail-scroll, [data-manage-edit], [data-side-body], [data-u7-scroll], .u7-register, [data-manage-trash], [data-embedded-scan]) {
   scrollbar-width:thin;
   scrollbar-color:color-mix(in srgb,var(--accent) 50%,var(--line2)) transparent;
 }
@@ -344,15 +344,6 @@
 .u7 .u7-flow-made .u7-flow-side-pic{flex:1}
 .u7 .u7-flow-ok{font-size:18px;font-weight:800;color:var(--pr3)}
 .u7 .u7-flow-q{font-size:16px;font-weight:800;margin:0}
-.u7 .u7-flow-scan{flex:1;min-height:0;display:flex;flex-direction:column;gap:12px}
-.u7 .u7-flow-robots{display:flex;flex-direction:column;gap:8px;overflow:auto;min-height:0}
-.u7 .u7-flow-robot{border-color:var(--line)}
-.u7 .u7-flow-robot.on{border-color:rgba(0,195,137,.5)}
-.u7 .u7-flow-robot>button{height:40px;padding:0 16px;font-size:13px;flex:none}
-.u7 .u7-flow-cands{gap:8px;flex-wrap:wrap;margin-top:8px}
-.u7 .u7-flow-cands button{height:34px;padding:0 12px;font-size:12.5px}
-.u7 .u7-flow-note{font-size:12.5px}
-.u7 .u7-flow-box{flex:1;min-height:0;position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden}
 /* 답을 기다리는 단추 = 작은 회전 표시(W135 · 「요청을 보내는 중」 글 대신) */
 .u7 .u7-spin{width:16px;height:16px;flex:none;border-radius:50%;border:2px solid rgba(255,255,255,.25);border-top-color:currentColor;animation:u7spin .8s linear infinite}
 .proto.light .u7 .u7-spin{border-color:#DCE0DE;border-top-color:currentColor}
@@ -379,3 +370,65 @@
 .u7 .u7-scan-guide-icon{display:flex;color:var(--pr3);flex:none}
 .u7 .u7-scan-guide[data-lost]{border-color:var(--warn)}
 .u7 .u7-scan-guide[data-lost] .u7-scan-guide-icon{color:var(--warn)}
+
+.u7 .u7-top-preview.mx-thumb {
+  flex:1;
+  min-height:0;
+  height:auto;
+  border:0;
+  border-radius:0;
+  background:var(--bg);
+  padding:68px 28px 148px;
+}
+.u7 .u7-cloud-file-button{height:44px;padding:0 16px;flex:none;align-self:flex-start}
+.u7 .head .u7-cloud-file-button{align-self:center}
+.u7 .u7-flow-status{position:relative;flex:1;min-height:0}
+
+.u7 [data-embedded-scan] {
+  position:relative;
+  width:100%;height:100%;
+  clip-path:none;
+  padding:16px;
+  display:grid;
+  gap:12px;
+  overflow:auto;
+}
+.u7 [data-embedded-scan] > :is(.pane,.head,.view,.rcol) {
+  position:relative;
+  inset:auto!important;
+  width:auto!important;height:auto!important;
+  min-width:0;min-height:0;
+}
+.u7 [data-embedded-scan="live"] {
+  grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);
+  grid-template-rows:auto minmax(172px,1fr) minmax(172px,1fr) auto auto;
+  grid-template-areas:"head head" "map points" "map camera" "actions actions" "status status";
+}
+.u7 [data-embedded-scan="live"] > .head {grid-area:head;flex-wrap:wrap;gap:8px}
+.u7 [data-embedded-scan="live"] > .head > .ttl{font-size:18px!important}
+.u7 [data-embedded-scan="live"] > .head > .st{height:42px}
+.u7 [data-embedded-scan="live"] > .view{grid-area:map}
+.u7 [data-embedded-scan="live"] > [data-scan-points]{grid-area:points}
+.u7 [data-embedded-scan="live"] > .u7-scancam{grid-area:camera}
+.u7 [data-embedded-scan="live"] > .side{grid-area:status;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.u7 [data-embedded-scan="live"] > .side > .ttl{grid-column:1/-1}
+.u7 [data-embedded-scan="live"] > .side > div:nth-of-type(2){display:none}
+.u7 [data-embedded-scan="live"] > .side > div:last-child{position:static!important;grid-column:1/-1}
+.u7 [data-embedded-scan] .u7-scanpick{width:min(340px,calc(100% - 24px));padding:14px}
+.u7 [data-embedded-scan] .u7-scan-guide{top:66px;left:12px;right:12px;max-width:none;flex-wrap:wrap}
+.u7 [data-embedded-scan] > .rcol{grid-area:actions;flex-direction:row;flex-wrap:wrap;gap:6px;align-items:center}
+.u7 [data-embedded-scan] > .rcol > :is(.btn,.stop){min-width:90px;min-height:46px;height:46px!important;padding:0 8px;margin:0!important}
+.u7 [data-embedded-scan="process"]{grid-template-columns:1fr 1fr;grid-template-rows:auto minmax(300px,1fr) auto}
+.u7 [data-embedded-scan="process"] > .pane:first-child,
+.u7 [data-embedded-scan="process"] > .pane:last-child{grid-column:1/-1;flex-wrap:wrap;gap:12px!important}
+.u7 [data-embedded-scan="process"] > .pane:first-child > .row{flex-wrap:wrap;gap:10px}
+
+@media (prefers-reduced-motion:no-preference) {
+  .u7 [data-embedded-scan],.u7 [data-flow-pane] > [data-flow],.u7 .u7-register {
+    animation:u7-pane-enter 160ms ease-out both;
+  }
+}
+@keyframes u7-pane-enter{
+  from{opacity:0;transform:translateY(5px)}
+  to{opacity:1;transform:translateY(0)}
+}

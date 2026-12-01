@@ -1,6 +1,6 @@
 // 지도 탭 첫 화면 = 시안 u7_1(고르기) · u7_2(관리). 시안 body 를 JSX 로 옮김(태그 · class · 순서 · 글 그대로, 시안 머리줄 .bar 는 앱 머리줄 몫).
 // 고정 글 자리는 서버 나무(장소 · 건물 · 층) · 지도 판 값으로만. 서버에 없는 값(점 개수 · 내려받기)은 칸을 비우거나 그 칸을 뺀다.
-// 「새 지도 만들기」 = 시안 u7_6(로봇으로 그리기). 파일 · 3D 지도 올리기는 관리(u7_2) 「3D 지도 올리기」 칸 → 올리기 화면.
+// 스캔과 기존 층 올리기는 오른쪽 미리 보기 칸에서, 새 현장 3D 파일은 등록과 함께 저장.
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
 import type { MapFloor, MapSite, MapVersion, TrashItem } from '../../../../contracts/ts';
 import { ApiFail, api } from '../../api';
@@ -8,14 +8,14 @@ import { inApp } from '../../screens';
 import { useLang, type Lang } from '../../lang';
 import { Map3D, modelOf } from '../map3d';
 import { ClayMap } from './clay';
-import { areaText, byLevel, purposeOf, howMade, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
+import { areaText, byLevel, demoOf, purposeOf, howMade, isVersion, md, meters, nogo, picFloor, placeFail, floorTaken, type Kind, type Msg, type Place, type useTree } from '../maps';
 import { Thumb } from '../mapthumb';
 import { voxelOf } from '../voxelmap';
-import { CloudPreview, type CloudFile } from './cloud-preview';
+import { CloudPreview, readCloud, type CloudFile } from './cloud-preview';
 import { mapName, mapText } from './map-names';
 import { MetaSheet } from './vermeta';
 import { EmptyArt as Art } from '../../emptyart';
-import { AddFloor, FloorFlow, type FlowStep } from './floorflow';
+import { AddFloor, closeEmbeddedScan, FloorFlow, type FlowStep } from './floorflow';
 import type { Robot, User } from '../../fake';
 
 import '../../proto/ui.pv.css';
@@ -53,6 +53,7 @@ const REGION: Record<string, string> = { DOMESTIC: '국내', OVERSEAS: '해외',
 /** 임시 표(조정 23:39 · 00:00): 서버 sort_order · region 이 아직 없어 시안 u7_1 현장 순서 · 지역을 이름으로 고정. 서버 칸이 오면 서버 값이 이기고 이 표는 지움 */
 const PROTO_SITES: [string, 'DOMESTIC' | 'OVERSEAS' | 'TEST' | null][] = [['큰 공장', 'DOMESTIC'], ['지하 공동구', 'DOMESTIC'], ['해외 플랜트', 'OVERSEAS'], ['장애물 경기장', 'TEST'],
   ['조선대 IT융합대학', null], ['인공지능사관학교', null]];
+const assetSite = (site: MapSite, building: string) => PROTO_SITES.some(([name, region]) => region && (name === site.name || name === building));
 const regionKey = (s: MapSite) => sopt(s).region ?? PROTO_SITES.find(([n]) => n === s.name)?.[1] ?? null;
 export const regionOf = (s: MapSite) => REGION[regionKey(s) ?? ''] ?? '';
 /** 층 단위(시안 u7_1 「2 층」 · 「2 구간」): 층 이름이 모두 「구간 …」 이면 구간, 아니면 층 */
@@ -87,7 +88,9 @@ export function MapEmpty({ kind, className, style, title, why, children }: { kin
     <h2>{title}</h2>{why && <p>{why}</p>}{children}</div>;
 }
 /** role=button 칸의 Enter · Space = 누름 */
-const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; preventDefault: () => void }) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } } });
+const press = (go: () => void) => ({ onClick: go, onKeyDown: (e: { key: string; target: EventTarget; currentTarget: EventTarget; preventDefault: () => void }) => {
+  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); }
+} });
 /** 판 없는 층 썸네일 = 같은 그림 작게(.empty .art 밝은 판 색 규칙을 그대로 받음) */
 const ThArt = () => <div className="th empty" data-th-art><EmptyArt className="art" /></div>;
 /** 지도 없음 그림(팀장 12:29 · assets/art/empty/final map_dark · map_light 를 웹용 webp 로): 큰 빈 칸 · 층 줄 · 관리 줄 썸네일이 모두 같은 그림 */
@@ -96,16 +99,16 @@ export const EmptyArt = ({ className }: { className?: string }) => <Art kind="ma
 const EmptyThumb = () => <EmptyArt className="th-none-art" />;
 const levelName = (n: number) => (n < 0 ? `지하 ${-n}층` : `${n}층`);
 const BAD_LEVEL = '층 번호는 -1000~1000 사이 정수로 입력하세요(지하 1층 = -1).';
-/** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 건물은 따로 받지 않는다(등록된 현장처럼 건물 = 현장 이름 · 서버 POST /sites/{id}/floors 가 만듦).
+/** 새 현장 등록(팀장 11/30 02:43 · 6 · 10): 현장 이름 + 첫 층 하나. 첫 건물은 현장과 같은 이름으로 등록한다.
  *  오른쪽 = 등록하면 왼쪽 목록에 들어갈 모습(이름 · 층) 미리 보기, 3D 지도 파일을 골랐으면 그 파일 미리 보기. 다 된 단계는 다시 시도할 때 그대로 둔다 */
 function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: CloudFile;
-  cancel?: AbortSignal; done: (floor: MapFloor, imported: boolean) => void; close: () => void; again: () => void; onBusy: (busy: boolean) => void }) {
+  cancel?: AbortSignal; done: (floor: MapFloor, imported?: MapVersion) => void; close: () => void; again: () => void; onBusy: (busy: boolean) => void }) {
   const lang = useLang();
   const [site, setSite] = useState('');
   const [name, setName] = useState(''), [level, setLevel] = useState('1');
   const [mapTitle, setMapTitle] = useState(() => cloud?.file.name.replace(/\.(pcd|ply)$/i, '').slice(0, 40) ?? '');
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [uncertain, setUncertain] = useState(false);
-  const prog = useRef<{ site?: string; floor?: MapFloor }>({});
+  const prog = useRef<{ site?: string; building?: string; floor?: MapFloor }>({});
   const saving = useRef(false);
   const title = '새 현장 등록';
   const n = Number(level);
@@ -127,32 +130,39 @@ function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: Cloud
         progress.site = (await api.createSite(site.trim(), 'REAL', cancel))?.id;
         if (!progress.site) throw new ApiFail(0, 'BAD_BODY', '');
       }
+      kind = 'buildings';
+      if (!progress.building) {
+        progress.building = (await api.createBuilding(progress.site, site.trim(), cancel))?.id;
+        if (!progress.building) throw new ApiFail(0, 'BAD_BODY', '');
+      }
       kind = 'floors';
       if (!progress.floor) {
         try {
-          const floor = await api.createSiteFloor(progress.site, floorData, cancel);
-          if (!floor?.id || !floor.building_id) throw new ApiFail(0, 'BAD_BODY', '');
+          const floor = await api.createFloor(progress.building, floorData, cancel);
+          if (!floor?.id || floor.building_id !== progress.building) throw new ApiFail(0, 'BAD_BODY', '');
           progress.floor = floor;
         } catch (error) {
           const x = error as ApiFail;
           if (x.code !== 'FLOOR_LEVEL_EXISTS') throw x;
           const tree = await api.sites(cancel);
-          const registered = tree.items.find((s) => s.id === progress.site)?.buildings.flatMap((b) => b.floors).find((f) => f.level === n);
+          const registered = tree.items.find((s) => s.id === progress.site)?.buildings.find((b) => b.id === progress.building)?.floors.find((f) => f.level === n);
           if (!registered) throw x;
           if (registered.name !== floorName) { setErr(floorTaken(mapName(registered.name, lang))); return; }
           progress.floor = registered;
         }
       }
+      let saved: MapVersion | undefined;
       if (cloud) {
         if (progress.floor.approved_version_id) {
           throw new ApiFail(409, 'STALE', '이 층에 이미 지도가 있습니다. 목록에서 확인하세요.');
         }
         const imported = await api.voxelUpload(progress.floor.id, cloud.file, { name: mapTitle.trim(), format: cloud.format, base: null }, cancel);
-        if (imported?.map?.floor_id !== progress.floor.id || imported.map.status !== 'APPROVED' || !imported.map.id) {
+        if (!isVersion(imported?.map) || imported.map.floor_id !== progress.floor.id || imported.map.status !== 'APPROVED') {
           throw new ApiFail(0, 'BAD_BODY', '업로드 결과를 확인하지 못했습니다. 층의 저장 기록을 확인하세요.');
         }
+        saved = imported.map;
       }
-      done(progress.floor, !!cloud);
+      done(progress.floor, saved);
     } catch (error) {
       const x = error as ApiFail;
       if (x.code !== 'CANCELED') {
@@ -198,6 +208,38 @@ function AddPlace({ cloud, cancel, done, close, again, onBusy }: { cloud?: Cloud
   </>;
 }
 
+function NewCloud({ confirm, close }: { confirm: (cloud: CloudFile) => void; close: () => void }) {
+  const [cloud, setCloud] = useState<CloudFile>();
+  const [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const pending = useRef<AbortController>();
+  const fileInput = useRef<HTMLInputElement>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  const select = async (file: File) => {
+    pending.current?.abort();
+    const load = new AbortController();
+    pending.current = load;
+    setCloud(undefined); setBusy(true); setErr('');
+    try { setCloud(await readCloud(file, load.signal)); }
+    catch (error) { if (!load.signal.aborted) setErr((error as Error).message); }
+    finally { if (!load.signal.aborted) setBusy(false); }
+  };
+  return <>
+    <section className="pane u7-register" aria-label="3D 지도 올리기">
+      <header><h2 className="ttl">3D 지도 올리기</h2><p className="mu2">.pcd · .ply</p></header>
+      <input ref={fileInput} type="file" accept=".pcd,.ply" className="u7-hide" tabIndex={-1} aria-label="3D 지도 파일" data-new-cloud-file
+        onChange={(e) => { const file = e.currentTarget.files?.[0]; if (file) void select(file); e.currentTarget.value = ''; }} />
+      <button type="button" className="btns u7-cloud-file-button" onClick={() => fileInput.current?.click()}>파일 고르기</button>
+      {busy && <p className="mu2" role="status">파일을 읽는 중</p>}
+      {err && <p role="alert" className="u7-register-error">{err}</p>}
+      <footer className="row">
+        <button type="button" className="btnp" disabled={!cloud || busy} data-new-cloud-confirm onClick={() => cloud && confirm(cloud)}>확인</button>
+        <button type="button" className="btns" onClick={close}>취소</button>
+      </footer>
+    </section>
+    {cloud && <CloudPreview cloud={cloud} />}
+  </>;
+}
+
 /** 「기존 층에 지도 올리기」 층 고르기(시안 u7_1 층 줄 .frow 결): 현장별 층 줄 · 누르면 그 층 올리기 화면. 펼침 목록 · 옛 장소 나무 없음 */
 export function FloorPick({ places, vers, pick }: { places: Place[]; vers: Record<string, MapVersion>; pick: (floor: string) => void }) {
   const lang = useLang();
@@ -232,21 +274,32 @@ function Stack({ floors, sel, pick }: { floors: MapFloor[]; sel?: string; pick: 
 }
 
 /** 관리 칸 휴지통(시안 u7_2 오른쪽 아래): 서버 휴지통 목록 그대로 · 「복원」 = 서버 복원. 「30 일 뒤 지움」 은 서버 값이 없어 뺌 */
-function TrashPane({ again }: { again: () => void }) {
+function TrashPane({ t, cancel, onRestore }: { t: ReturnType<typeof useTree>; cancel?: AbortSignal; onRestore: () => void }) {
   const lang = useLang();
   const [l, setL] = useState<TrashItem[] | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(''), [n, setN] = useState(0);
-  useEffect(() => { const s = new AbortController(); api.trash(s.signal).then((x) => { setL(x.items.filter((i) => i.kind !== 'scenario')); setErr(''); }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message); }); return () => s.abort(); }, [n]);
-  const back = (i: TrashItem) => { setBusy(i.id); api.restore(i.kind, i.id).then(() => { setN(n + 1); again(); }, (e: ApiFail) => setErr(e.message)).finally(() => setBusy('')); };
+  useEffect(() => {
+    const s = new AbortController();
+    api.trash(s.signal).then((x) => {
+      if (!s.signal.aborted) { setL(x.items.filter((i) => i.kind !== 'scenario')); setErr(''); }
+    }, (e: ApiFail) => { if (!s.signal.aborted && e.code !== 'CANCELED') setErr(e.message); });
+    return () => s.abort();
+  }, [n, t.tree]);
+  const back = (i: TrashItem) => {
+    setBusy(i.id);
+    api.restore(i.kind, i.id, cancel).then(() => {
+      setL((items) => items?.filter((x) => x.id !== i.id || x.kind !== i.kind) ?? null);
+      setN((x) => x + 1); t.again(); onRestore();
+    }, (e: ApiFail) => { if (e.code !== 'CANCELED') setErr(e.message); }).finally(() => setBusy(''));
+  };
   return <div className="pane" style={{ left: '1132px', top: '160px', right: '24px', bottom: '24px', padding: '22px', overflowY: 'auto' }} data-manage-trash>
     <div className="row" style={{ gap: '10px' }}><span style={{ color: 'var(--mu2)', display: 'flex' }}>{ic(18, TRASH)}</span><span className="ttl" style={{ fontSize: '18px' }}>휴지통</span>
       <a className="mu2" style={{ fontSize: '12.5px', marginLeft: 'auto', color: 'var(--mu2)' }} href="#/trash" data-trash-link>모두 보기</a></div>
-    {err ? <p className="mu2" role="alert" style={{ fontSize: '13px', marginTop: '12px' }}>휴지통을 받지 못했습니다. {err}</p>
-      : !l ? <p className="mu2" role="status" style={{ fontSize: '13px', marginTop: '12px' }}>불러오는 중</p>
-      : !l.length ? <p className="mu2" style={{ fontSize: '13px', marginTop: '12px' }}>지운 장소 · 건물 · 층이 없습니다.</p>
-      : l.slice(0, 14).map((i) => <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
+    {err && <p className="mu2" role="alert" style={{ fontSize: '13px', marginTop: '12px' }}>{err}</p>}
+    {!l && !err && <p className="mu2" role="status" style={{ fontSize: '13px', marginTop: '12px' }}>불러오는 중</p>}
+    {l?.map((i) => <div key={`${i.kind}-${i.id}`} className="row" style={{ height: '44px', gap: '10px', borderBottom: '1px solid var(--line)', fontSize: '13.5px', fontWeight: 600 }} data-trash-row={i.id}>
         {[i.parent_name, i.name].filter((name): name is string => !!name).map((name) => mapName(name, lang)).join(' · ')}<span className="mu2" style={{ fontSize: '12px' }}>{md(i.archived_at)} 지움</span>
-        <span role="button" tabIndex={0} aria-disabled={!!busy || undefined} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px', cursor: 'pointer' }} data-trash-restore
-          onClick={() => { if (!busy) back(i); }}>{busy === i.id ? '복원 중' : '복원'}</span></div>)}
+        <button type="button" disabled={!!busy} style={{ marginLeft: 'auto', color: 'var(--pr3)', fontWeight: 700, fontSize: '13px' }} data-trash-restore
+          onClick={() => back(i)}>{busy === i.id ? '복원 중' : '복원'}</button></div>)}
   </div>;
 }
 
@@ -267,16 +320,17 @@ export function railGroups(sites: MapSite[], blds: { site: Place['site']; buildi
     ...(late.length ? [{ head: '실제 현장 · 아직 스캔 전', rows: late, late: true }] : [])];
 }
 
-export function PickU7({ admin, t, places, vers, choose, note, manage, setManage, ed, cancel, onMeta, user, robots, start, children }: { cancel?: AbortSignal; admin: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
+export function PickU7({ admin, t, places, vers, choose, note, manage, setManage, ed, cancel, onMeta, onRestore, user, robots, start, children }: { cancel?: AbortSignal; admin: boolean; t: ReturnType<typeof useTree>; places: Place[]; vers: Record<string, MapVersion>;
   user: User; robots: Robot[]; /** 층 화면에서 넘어온 흐름(그 층 · 단계) */ start?: { floor: string; step: FlowStep } | null;
-  choose: (id: string, then?: 'history' | 'robot') => void; note: Msg; manage: boolean; setManage: (m: boolean) => void; ed: Ed;
-  /** 판 이름을 고쳐 서버가 돌려준 판(목록 · 미리 보기를 다시 받지 않고 바로 바꿈) */ onMeta?: (v: MapVersion) => void; children: ReactNode }) {
+  choose: (id: string, then?: 'history' | 'robot' | null, version?: string) => void; note: Msg; manage: boolean; setManage: (m: boolean) => void; ed: Ed;
+  /** 판 이름을 고쳐 서버가 돌려준 판(목록 · 미리 보기를 다시 받지 않고 바로 바꿈) */ onMeta?: (v: MapVersion) => void; onRestore: () => void; children: ReactNode }) {
   const blds = places.reduce<{ site: Place['site']; building: Place['building'] }[]>((a, p) => (a.some((x) => x.building.id === p.building.id) ? a : [...a, { site: p.site, building: p.building }]), []);
   // 처음 고른 건물 = 왼쪽 목록 첫 줄(지도 있는 현장 먼저 · 시안 u7_1 첫 줄 on). 서버 /sites 는 이름순이라 blds[0] 은 스캔 전 현장일 수 있음
   const rail = railGroups(t.tree?.items ?? [], blds), first = rail[0]?.rows[0]?.building.id;
   const [bid, setBid] = useState(() => (start ? places.find((x) => x.floor.id === start.floor)?.building.id ?? '' : ''));
-  const cur = blds.find((x) => x.building.id === bid) ?? blds.find((x) => x.building.id === first) ?? blds[0];
-  const [fid, setFid] = useState(start?.floor ?? ''), floors = cur ? byLevel(cur.building.floors) : [];
+  const [fid, setFid] = useState(start?.floor ?? '');
+  const cur = blds.find((x) => x.building.id === bid) ?? blds.find((x) => x.building.floors.some((f) => f.id === fid)) ?? blds.find((x) => x.building.id === first) ?? blds[0];
+  const floors = cur ? byLevel(cur.building.floors) : [];
   const fl = floors.find((f) => f.id === fid) ?? (cur && picFloor(cur.building)) ?? floors[0], v = fl?.approved_version_id ? vers[fl.approved_version_id] : undefined;
   // 머리 「지도 N 개」(시안 u7_1 「지도 8 개」 = 왼쪽 줄 오른쪽 수의 합) = 지도 탭에 보이는 현장들의 판(승인 판)이 있는 층 수
   const maps = rail.reduce((a, g) => a + g.rows.reduce((b, x) => b + x.n, 0), 0);
@@ -286,18 +340,26 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
   // 「추가」 는 영어 사전에서 기록 비교 뜻(Added)이라 이 단추만 Add
   const lang = useLang();
   const [adding, setAdding] = useState(false), [added, setAdded] = useState('');
-  const [cloud, setCloud] = useState<CloudFile>(), [registering, setRegistering] = useState(false);
+  const [cloud, setCloud] = useState<CloudFile>(), [registering, setRegistering] = useState(false), [cloudPick, setCloudPick] = useState(false);
   // 오른쪽 칸 흐름(지도 있는 층에서 「새 지도」 · 층 화면 ⋯ 「새 지도 올리기」 · 「지도 스캔」 으로 들어옴)
   const [floorAdd, setFloorAdd] = useState(false);   // 오른쪽 칸 「층 추가」
   const [flowOn, setFlowOn] = useState(start?.floor ?? ''), [flowStep, setFlowStep] = useState<FlowStep>(start?.step ?? 'home'), [flowN, setFlowN] = useState(0);
-  const close = () => { setAdding(false); setCloud(undefined); };
-  const add = () => { setManage(false); setCloud(undefined); setAdding(true); setWhy(''); setAdded(''); };
+  const close = () => { setAdding(false); setCloud(undefined); setCloudPick(false); };
+  const resetFlow = () => { closeEmbeddedScan(); setFloorAdd(false); setFlowOn(''); setFlowStep('home'); setFlowN((n) => n + 1); };
+  const add = () => { close(); resetFlow(); setManage(false); setAdding(true); setWhy(''); setAdded(''); };
   const selectBuilding = (id: string) => {
     if (registering) return;
-    close(); setManage(false); setBid(id); setFid(''); setWhy(''); setAdded(''); setFloorAdd(false); setFlowOn('');
+    close(); resetFlow(); setManage(false); setBid(id); setFid(''); setWhy(''); setAdded('');
   };
-  const mode = (next: boolean) => { if (!registering) { close(); setManage(next); } };
+  const selectFloor = (id: string) => {
+    setFid(id); setWhy(''); setAdded(''); setFloorAdd(false);
+    if (fl?.id !== id) resetFlow();
+  };
+  const mode = (next: boolean) => { if (!registering) { close(); resetFlow(); setManage(next); } };
   const readyCloud = (file: CloudFile) => { add(); setCloud(file); };
+  const picking = !adding && !cloudPick;
+  const asset = !!cur && assetSite(cur.site, cur.building.name);
+  const top = asset && !!v;
   const msg = why || added || note?.text;
   // 층 줄 「⋯」 → 이름 · 메모 고치기(실측 · 데모 현장 같은 칸 · vermeta.tsx). meta = 고칠 판과 그 층 이름
   const [meta, setMeta] = useState<{ v: MapVersion; where: string } | null>(null);
@@ -310,17 +372,19 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>{g.rows.map(({ site: st, building: b, n }) =>
           <button type="button" key={b.id} className={`site${!adding && b.id === cur?.building.id ? ' on' : ''}`} style={n ? undefined : { opacity: 0.72 }} disabled={registering} aria-pressed={!adding && b.id === cur?.building.id} data-building={b.id} data-site={st.name}
             onClick={() => selectBuilding(b.id)}><span className="av" style={n || b.id === cur?.building.id ? undefined : { background: 'transparent', border: '1.5px dashed var(--line2)' }}>{ic(19, PIN)}</span>
-            <span className="u7-site-copy">{mapName(b.name, lang)}<small>{g.late ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
+            <span className="u7-site-copy"><span translate="no">{mapName(b.name, lang)}</span><small>{g.late ? [...byLevel(b.floors).map((f) => mapName(f.name, lang)), mapText(planText(st), lang)].filter(Boolean).join(' · ') : [
               mapText(regionOf(st), lang), st.name === b.name ? '' : mapName(st.name, lang), placeCount(b.floors.length, unitOf(b.floors), lang),
             ].filter(Boolean).join(' · ')}</small></span><span className="mu2" style={{ fontSize: '12.5px' }}>{n}</span></button>)}</div></div>)}
       {t.tree && !blds.length && <p className="mu2" style={{ fontSize: '13px', margin: '14px 6px' }}>아직 층이 있는 건물이 없습니다.</p>}</div>
       <p className="u7-rail-foot mu2">층마다 지도를 따로 등록합니다.</p></div>
-    <div className="head"><span className="ttl" style={{ fontSize: '26px' }}>지도</span>{cur && !adding && <span className="mu2" style={{ fontSize: '14px', fontWeight: 600 }} data-u7-sub>{[...new Set([cur.building.name, cur.site.name])].map((name) => mapName(name, lang)).join(' · ')}</span>}
+    <div className="head"><span className="ttl" style={{ fontSize: '26px' }}>지도</span>{cur && picking && <span className="mu2" style={{ fontSize: '14px', fontWeight: 600 }} data-u7-sub translate="no">{[...new Set([cur.building.name, cur.site.name])].map((name) => mapName(name, lang)).join(' · ')}</span>}
       {/* 알림 한 줄: 머리 줄 안(제목 뒤 · 고르기/관리 앞) 흐름 칸이라 아래 카드 위 테두리를 덮지 않는다 */}
       {msg && <p className="g dk" role={!why && (added || note?.ok) ? 'status' : 'alert'} style={{ position: 'static', margin: '0 0 0 8px', minWidth: 0, flex: '0 1 auto', height: 'auto', padding: '6px 14px', fontSize: '12.5px', lineHeight: '1.45', fontWeight: 600 }} data-u7-note>{msg}
-        {!why && !added && note?.act && <span role="button" tabIndex={0} style={{ marginLeft: '10px', color: 'var(--pr3)', fontWeight: 800, cursor: 'pointer' }} onClick={note.act.run}>{note.act.label}</span>}</p>}
+        {!why && !added && note?.act && <button type="button" style={{ marginLeft: '10px', color: 'var(--pr3)', fontWeight: 800 }} onClick={note.act.run}>{note.act.label}</button>}</p>}
       <div className="seg2" style={{ marginLeft: 'auto' }} role="group" aria-label="고르기 · 관리"><button type="button" disabled={registering} className={manage ? '' : 'on'} aria-pressed={!manage} data-seg="고르기" onClick={() => mode(false)}>고르기</button>
         <button type="button" disabled={registering} className={manage ? 'on' : ''} aria-pressed={manage} data-seg="관리" onClick={() => mode(true)}>관리</button></div>
+      {admin && !manage && picking && <button type="button" className="btns u7-cloud-file-button" data-new-cloud
+        onClick={() => { resetFlow(); setCloudPick(true); setWhy(''); setAdded(''); }}>{ic(16, UP)}3D 지도 올리기</button>}
 </div>
     {/* 서버 끊김(t.down) = 앱 섬 하나만 · 오류 칸 · 불러오는 중 글 없음(빈 자리 또는 이전 목록 그대로 · W152 mai 08:30) */}
     {t.err && !t.down && <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '120px', padding: '22px' }} role="alert"><p className="ttl" style={{ fontSize: '16px', marginRight: '150px', lineHeight: '1.5' }}>장소 목록을 받지 못했습니다. {t.err}</p>
@@ -328,53 +392,57 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
     {!t.tree && !t.err && !t.down && <p className="mu2" role="status" style={{ position: 'absolute', left: '372px', top: '176px', fontSize: '14px' }}>장소 목록을 불러오는 중</p>}
     {/* 지도 0 개 = 시안 u11_7 그림 · 제목 · 글 · 칠한 단추 「로봇 탭으로」 하나(.pane.empty · 자리는 고르기 칸 그대로라 머리줄을 덮지 않음).
         아래 보조 단추(지도 만들기 · 파일 올리기)는 시안 밖 · 새로 그림: 지도 0 개 조직이 지도를 시작할 길(조정 22:27) */}
+    {cloudPick && !manage && <NewCloud confirm={readyCloud} close={close} />}
     {adding && !manage && <AddPlace cloud={cloud} cancel={cancel} close={close} again={t.again} onBusy={setRegistering}
-        done={(f, imported) => { close(); setBid(f.building_id); setFid(f.id); setWhy(''); setAdded(imported ? '3D 지도를 저장했습니다.' : '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.'); }} />}
-    {none && !manage && !adding && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
+        done={(f, imported) => { if (imported) onMeta?.(imported); close(); setBid(f.building_id); setFid(f.id); setFlowStep('home'); setWhy(''); setAdded(imported ? '3D 지도를 저장했습니다.' : '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.'); }} />}
+    {none && !manage && picking && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
-    {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} />
-      : !adding && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
+    {manage ? <Manage t={t} lang={lang} vers={vers} ed={ed} cancel={cancel} onRestore={onRestore} />
+      : picking && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
-          return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} onClick={() => { setFid(f.id); setWhy(''); setAdded(''); setFloorAdd(false); if (flowOn !== f.id) setFlowOn(''); }}>
-            {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} /></div> : <ThArt />}
-            <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b>{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
+          return <div key={f.id} className={`frow${f.id === fl?.id ? ' on' : ''}`} role="button" tabIndex={0} aria-pressed={f.id === fl?.id} data-floor-row={f.id} {...press(() => selectFloor(f.id))}>
+            {f.approved_version_id ? <div className="th"><Thumb id={f.approved_version_id} v={x} topView={asset} /></div> : <ThArt />}
+            <div style={{ flex: 1, minWidth: 0 }}><div className="row" style={{ gap: '10px' }}><b translate="no">{mapName(f.name, lang)}</b>{x && <span className={tc}>{tt}</span>}
               {x && voxelOf(x) && <span className="tag m" style={{ marginLeft: '8px' }} data-voxel-chip>3D</span>}</div>
               {x && <div className="meta">{x.label && <span className="u7-ver-label" translate="no" title={x.label} data-ver-label>{x.label}</span>}<span>{pointsText(x) && `${pointsText(x)} · `}{areaOf(x)} ({meters(x).wh})</span><span>{dateOf(x)} · v{x.number}</span></div>}</div>
             {x && <div className="u7-row-more" onClick={(e) => e.stopPropagation()}>
               <button type="button" className="btns u7-row-meta" data-meta-edit onClick={() => setMeta({ v: x, where: `${mapName(cur.building.name, lang)} · ${mapName(f.name, lang)} · v${x.number}` })}>이름 · 메모</button></div>}
             {ic(18, CHEV, { transform: 'rotate(-90deg)', color: '#9aa19d' })}</div>; })}</div>
         {/* W129: 그림은 목록 다음 남은 자리에만(바닥 붙임 · 최대 300 · 자리가 모자라면 줄어듦 · 없으면 0) · 목록이 칸을 넘으면 목록만 스크롤 */}
-        {floors.length >= 1 && <div style={{ flex: '1 1 0', minHeight: 0, display: 'flex', alignItems: 'flex-end', margin: '0 6px' }} data-stack-room><Stack floors={floors} sel={fl?.id} pick={setFid} /></div>}
+        {floors.length >= 1 && <div style={{ flex: '1 1 0', minHeight: 0, display: 'flex', alignItems: 'flex-end', margin: '0 6px' }} data-stack-room><Stack floors={floors} sel={fl?.id} pick={selectFloor} /></div>}
         <div style={{ position: 'absolute', left: '24px', right: '24px', bottom: '22px', display: 'flex', gap: '10px', alignItems: 'center', fontSize: '12.5px', color: 'var(--mu2)', fontWeight: 600 }} data-legend>
           <span className="tag m">실측 지도</span>현장 스캔<span className="tag">가져온 지도</span>외부 3D 파일<span className="tag d">시험 지형</span>직접 만든 지형</div></div>
       {floorAdd && <div className="pane" style={{ left: '992px', top: '160px', right: '24px', bottom: '24px', overflow: 'hidden', padding: 0 }} aria-label="층 추가" data-flow-pane>
         <AddFloor site={cur.site} building={cur.building} cancel={cancel} close={() => setFloorAdd(false)} done={(id) => { setFloorAdd(false); setFid(id); setWhy(''); setAdded('층을 추가했습니다. 오른쪽에서 지도를 만드세요.'); t.again(); }} /></div>}
       {!floorAdd && fl && (!fl.approved_version_id || flowOn === fl.id) && <div className="pane" style={{ left: '992px', top: '160px', right: '24px', bottom: '24px', overflow: 'hidden', padding: 0 }} aria-label="미리 보기" data-flow-pane>
         {/* W60: 지도 없는 층 · 「새 지도」 = 이 칸 안 흐름(끌어 놓기 → 나란히 미리 보기 → 새 판으로 올리기 → 승인 · 스캔 로봇 고르기). 안쪽 화면 없음 */}
-        <FloorFlow key={`${fl.id}:${flowN}`} p={{ site: cur.site, building: cur.building, floor: fl }} now={v ?? null} user={user} robots={robots} admin={admin} cancel={cancel} start={flowStep} live={() => choose(fl.id, 'robot')}
+        <FloorFlow key={`${fl.id}:${flowN}`} p={{ site: cur.site, building: cur.building, floor: fl }} now={v ?? null} user={user} robots={robots} places={places} admin={admin} cancel={cancel} start={flowStep}
+          scanned={(id) => { closeEmbeddedScan(); t.again(); choose(fl.id, null, id); }}
           close={fl.approved_version_id ? () => setFlowOn('') : undefined} addFloor={() => setFloorAdd(true)}
           done={(_id, text) => { setFlowOn(''); setFlowN((k) => k + 1); setWhy(''); setAdded(text); t.again(); }} /></div>}
       {!floorAdd && fl && fl.approved_version_id && flowOn !== fl.id && <div className="pane" style={{ left: '992px', top: '160px', right: '24px', bottom: '24px', overflow: 'hidden', padding: 0 }} aria-label="미리 보기">
         {/* 시안 u7_1 「3D 보기 · 미리 보기」: 판에 서버 3D 모형이 있으면 그 모형(Map3D still · 점토 결), 없으면 판의 2D 그림을 점토로 세운 비스듬한 위 시점(ClayMap). 시뮬 월드 · 로봇 실시간은 그리지 않음(팀장 22:37).
             판이 없는 층 = 시안 u11_7 꼴 빈 칸(그림 · 제목 · 글), 숫자 없음 */}
-        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} robots={[]} still missing={() => setNo3(v.id)} />
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column' }} data-u7-preview>{top ? <Thumb key={v.id} id={v.id} v={v} overview topView className="u7-top-preview" />
+          : v && modelOf(v) && no3 !== v.id ? <Map3D key={v.id} v={v} robots={[]} still missing={() => setNo3(v.id)} />
           : v ? <ClayMap key={v.id} v={v} light={light()} />
           : fl.approved_version_id ? <p className="mu2" role="status" style={{ position: 'absolute', left: '28px', top: '90px', right: '28px', fontSize: '14px' }}>지도를 불러오는 중</p>
           : null}</div>
         {v && <div className="pv-fade" data-pv-fade />}
         {v && <div className="g dk" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700 }} data-tag3d>
-          {ic(16, CUBE)}3D 보기 · 미리 보기</div>}
-        <button type="button" className="btns u7-pv-add" data-floor-add onClick={() => setFloorAdd(true)}>층 추가</button>
+          {ic(16, top ? LAYERS : CUBE)}{top ? '위에서 본 지도' : '3D 보기 · 미리 보기'}</div>}
+        {purposeOf(cur.site) === 'REAL' && <button type="button" className="btns u7-pv-add" data-floor-add onClick={() => setFloorAdd(true)}>층 추가</button>}
         <div style={{ position: 'absolute', left: '28px', right: '28px', bottom: '26px' }}>
-          <div className="row" style={{ gap: '10px' }}><span className="pv-ttl" style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-.03em' }} data-prev-title>{mapName(cur.building.name, lang)} · {mapName(fl.name, lang)}</span>{v && <span className={tagOf(v)[0]}>{tagOf(v)[1]}</span>}</div>
+          <div className="row" style={{ gap: '10px' }}><span className="pv-ttl" style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-.03em' }} data-prev-title translate="no">{mapName(cur.building.name, lang)} · {mapName(fl.name, lang)}</span>{v && <span className={tagOf(v)[0]}>{tagOf(v)[1]}</span>}</div>
           {v && <div className="row pv-meta" style={{ gap: '22px', marginTop: '12px', fontSize: '13.5px', fontWeight: 600 }}>
             {pointsText(v) && <span className="row" style={{ gap: '6px' }} data-pv-points>{ic(16, DOTS)}{pointsText(v)}</span>}<span className="row" style={{ gap: '6px' }}>{ic(16, LAYERS)}{areaOf(v)}</span><span className="row" style={{ gap: '6px' }}>{ic(16, CLOCK)}{dateOf(v)} {howOf(v)} · v{v.number}</span>
             <span className="row" style={{ gap: '6px' }}>{ic(16, BAN)}금지 구역 {nogo(v)}</span></div>}
           {fl.approved_version_id && <div className="row" style={{ gap: '10px', marginTop: '20px' }}><div className="btnp" role="button" tabIndex={0} style={{ height: '52px', flex: 1, fontSize: '15px' }} data-open-map onClick={() => choose(fl.id)}>지도 열기</div>
             <div className="btns pv-hist" role="button" tabIndex={0} style={{ height: '52px', width: '170px', fontSize: '14px' }} data-open-history onClick={() => choose(fl.id, 'history')}>{ic(17, HIST)}버전 기록</div>
-            {purposeOf(cur.site) === 'REAL' && <button type="button" className="btns pv-hist" style={{ height: '52px', width: '150px', fontSize: '14px' }} data-flow-open onClick={() => { setFlowStep('home'); setFlowOn(fl.id); }}>{ic(16, UP)}새 지도</button>}</div>}</div>
+            {purposeOf(cur.site) === 'REAL' && <button type="button" className="btns pv-hist" style={{ height: '52px', width: '150px', fontSize: '14px' }} data-flow-open onClick={() => { setFlowStep('home'); setFlowOn(fl.id); }}>{ic(16, UP)}새 지도</button>}
+            {demoOf(cur.site) && purposeOf(cur.site) !== 'REAL' && <button type="button" className="btns pv-hist" style={{ height: '52px', width: '150px', fontSize: '14px' }} data-scan-start onClick={() => { setFlowStep('scan'); setFlowOn(fl.id); }}>{ic(16, SCAN)}지도 스캔</button>}</div>}</div>
       </div>}</>}
     {meta && <MetaSheet key={meta.v.id} v={meta.v} where={meta.where} cancel={cancel} close={() => setMeta(null)} gone={t.again}
       saved={(x) => { setMeta(null); onMeta?.(x); setWhy(''); setAdded('지도 이름을 저장했습니다.'); }} />}
@@ -387,7 +455,7 @@ type Row = { id: string; name: string; level?: number };
 /** 관리(시안 u7_2 · 팀장 12:38 「추가 단추 필요 없음」): 가운데 나무 = 줄 안 이름 바꾸기 · 휴지통만, 오른쪽 = 휴지통 되돌리기. 만들기 입구는 왼쪽 「추가」 · 오른쪽 큰 칸 「층 추가」 둘뿐.
  *  가운데 나무: 연필 = 그 줄 자리에서 바로 고치기(목록 아래 폼 없음) · 휴지통 = 그 줄에서 확인 · 서버가 거절하면 까닭을 그 줄 아래 한 줄로.
  *  장소 · 건물을 지우면 안의 층 · 건물도 같이 휴지통으로(서버는 안이 남은 장소를 409 로 거절하므로 안쪽부터 지운다 · Maps.trash) */
-function Manage({ t, lang, vers, ed }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed }) {
+function Manage({ t, lang, vers, ed, cancel, onRestore }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void }) {
   const sites = t.tree?.items.filter(ed.own) ?? [];
   const [edit, setEdit] = useState<{ kind: PK; id: string; name: string; level: string } | null>(null);
   const [ask, setAsk] = useState<{ kind: PK; x: Row & { buildings?: MapSite['buildings']; floors?: MapFloor[] } } | null>(null);
@@ -433,12 +501,12 @@ function Manage({ t, lang, vers, ed }: { t: ReturnType<typeof useTree>; lang: La
       <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>연필로 이름을 바꾸고 휴지통으로 지웁니다. 지운 것은 오른쪽에서 되돌립니다.</p>
       {sites.map((s) => <div key={s.id} aria-label={`${mapText('장소', lang)} ${mapName(s.name, lang)}`}>
         <div className="row" style={{ minHeight: '50px', gap: '10px', padding: '0 12px', borderRadius: '12px', background: 'rgba(255,255,255,.04)', marginTop: '14px', fontWeight: 700, fontSize: '14.5px' }} data-manage-site={s.id}>{ic(18, PIN)}
-          {name(s, 'sites', <>{mapName(s.name, lang)}<span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(s.buildings.length, '건물', lang)}</span></>)}
+          {name(s, 'sites', <><span translate="no">{mapName(s.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(s.buildings.length, '건물', lang)}</span></>)}
           {edit?.id !== s.id && tool('sites', s)}</div>
         {note(s)}
         {s.buildings.map((b) => <div key={b.id}>
           <div className="row" style={{ minHeight: '44px', gap: '10px', padding: '0 12px 0 28px', fontSize: '14px', fontWeight: 700, borderBottom: '1px solid var(--line)' }} data-manage-building={b.id}>
-            {name(b, 'buildings', <>{mapName(b.name, lang)}<span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(b.floors.length, '층', lang)}</span></>)}
+            {name(b, 'buildings', <><span translate="no">{mapName(b.name, lang)}</span><span className="mu2" style={{ fontSize: '12.5px', fontWeight: 600 }}>{placeCount(b.floors.length, '층', lang)}</span></>)}
             {edit?.id !== b.id && tool('buildings', b)}</div>
           {note(b)}
           {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
@@ -446,7 +514,7 @@ function Manage({ t, lang, vers, ed }: { t: ReturnType<typeof useTree>; lang: La
               <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 없음'}>
                 {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
               {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
-                <div className="row u7-floor-name"><span title={mapName(f.name, lang)}>{mapName(f.name, lang)}</span>
+                <div className="row u7-floor-name"><span title={mapName(f.name, lang)} translate="no">{mapName(f.name, lang)}</span>
                   {x && <span className={tagOf(x)[0]}>{tagOf(x)[1]}</span>}</div>
                 <span className="mu2 u7-manage-date">{x && `${md(x.created_at)} · v${x.number}`}</span>{tool('floors', f)}</>}</div>
               {note(f)}</Fragment>; })}
@@ -455,7 +523,7 @@ function Manage({ t, lang, vers, ed }: { t: ReturnType<typeof useTree>; lang: La
       {t.tree && !sites.length && <p className="mu2" style={{ fontSize: '13px', marginTop: '14px' }}>등록된 현장이 없습니다. 왼쪽 「추가」 로 등록하세요.</p>}
       {ed.edits}
     </div>
-    <TrashPane again={t.again} />
+    <TrashPane t={t} cancel={cancel} onRestore={onRestore} />
   </>;
 }
 /** 함께 지워질 안쪽(장소 = 건물 · 층, 건물 = 층) 글 · 없으면 '' */
