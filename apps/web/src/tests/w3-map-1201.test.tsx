@@ -97,6 +97,27 @@ it('M1 · M10 네 현장 미리 보기는 등록 3D 모형을 쓰고, 층 썸네
   expect($('[data-building="b4"] .u7-site-copy')?.textContent).toContain('지도');
 });
 
+it('관리 휴지통은 이미 이름에 붙은 부모만 생략하고 영어 번역과 원래 이름을 보존한다', async () => {
+  const parent = '큰 공장';
+  const cases = [
+    ['큰 공장 · 사용자 명칭', parent, '큰 공장 · 사용자 명칭'],
+    ['큰 공장', parent, 'Large Factory'],
+    ['큰 공장동', parent, 'Large Factory · 큰 공장동'],
+    ['사용자 명칭', parent, 'Large Factory · 사용자 명칭'],
+    ['사용자 명칭', null, '사용자 명칭'],
+    ['1층 · 마당과 배관', parent, 'Large Factory · Floor 1 · Yard and Piping'],
+  ] as const;
+  trash = cases.map(([name, parent_name], i) => ({
+    id: `trash-${i}`, kind: 'floor', name, parent_name, archived_at: '2026-11-20', deleted_by: null,
+  }));
+  setLang('en');
+  await open();
+  await click('[data-seg="관리"]');
+  for (const [i, [, , label]] of cases.entries()) {
+    expect($(`[data-trash-row="trash-${i}"]`)?.firstChild?.textContent).toBe(label);
+  }
+});
+
 it('M2 · M8 날짜와 판이 한 열이고, 행 안 편집 뒤 삭제·오른쪽 휴지통 복원이 이어진다', async () => {
   const target = tree.items[0].buildings[0].floors[0];
   const save = vi.spyOn(api, 'savePlace').mockResolvedValue(target);
