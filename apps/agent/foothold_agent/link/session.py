@@ -652,22 +652,18 @@ class Session:
             self._event("LEASE_INVALID")
         if invalid or lease is None:
             lease, holder, run_id = None, None, None
-        resume_any = (lease is None and not invalid and self._reconnect_resume is not None
-                      and server_cause(frame) in RESUME_ANY_CAUSES)
-        if resume_any:
-            # reviewer 12/01 02:33 C1: 같은 조종권 재연결을 기다리는 중 빼앗김이 아닌 lease null (연결 쪽 · 넘김 · 늦음 ·
-            # 화면 닫힘) 은 0 · 서기로 바뀐다. 안쪽 잠금은 다음 lease (같든 다르든) 에서 같은 내부 풀기 관문으로 풀리고,
-            # 그동안 잠금으로 알리지 않는다. 빼앗김 · 사람 STOP · 이름 없는 null 은 core.drop 의 잠금이 후보를 지운다.
-            self._reconnect_resume = (None, *self._reconnect_resume[1:3], None)
+        if lease is None and not invalid and self._reconnect_resume is not None:
+            # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 같은 조종권자 재연결을 기다리는 중 조종권이 비면 (lease null)
+            # 이어 가기가 아니다. 후보를 지우고 지금처럼 거둔다 (실기 서버는 승인도 비워 다시 승인). 「lease null 뒤
+            # 누구든 이어 감」 (옛 reviewer C1) 을 없앤다. 넘김 이름 (HOLD) 은 아래처럼 서기만, 그 밖은 잠금.
+            self._forget_reconnect()
         changed = lease != self.lease_id or holder != self.holder_type or run_id != self.holder_run_id
         if lease is None or changed:
             if self.posture_handler is not None:
                 self.posture_handler.cancel('LEASE_CHANGED')
             if self.gait_handler is not None:
                 self.gait_handler.cancel()
-            # LINK-CHAIN L4: 재연결 대기 중 빼앗김 아닌 null 은 잠그지 않고 놓기만 (Core 매 연결 잠금이 없어진 자리)
-            if self.core.controller is not None and not invalid and (
-                    resume_any or server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES):
+            if self.core.controller is not None and not invalid and server_cause(frame) in HOLD_CAUSES | STALE_CAUSES | SCREEN_END_CAUSES:
                 self.core.release(self.core.controller, "server lease", cause=server_cause(frame),
                                   source="server" if self.server_link else "agent")
             elif self.core.controller is not None:

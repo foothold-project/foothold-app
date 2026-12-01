@@ -149,8 +149,9 @@ def test_scene_persons_stop_before_drop_stays_latched(monkeypatch, gap):
 
 
 @pytest.mark.parametrize('cause', ['agent_connected', 'agent_disconnected', 'agent_silent'])
-def test_scene_old_server_link_revoke_frames_do_not_end_resume(monkeypatch, cause):
-    # 옛 서버는 새 연결마다 lease null · stop (agent_connected) 을 보냈다. 연결 쪽 원인이지 사람 STOP 이 아니다.
+def test_scene_server_lease_null_on_reconnect_ends_resume(monkeypatch, cause):
+    # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 서버가 다시 붙을 때 lease null 을 보내는 것은 조종권이 비었거나 · 바뀌었거나 ·
+    # 세션이 끝났을 때뿐이다. 그때는 이어 가지 않고 다시 승인 · 잠금 풀기를 받는다 (옛 「끝내지 않음」 을 뒤집음).
     rig = GatedRig(monkeypatch)
     lose_link(rig, socket_gap=2.)
     rig.client._emit(rig.session.connect())
@@ -164,7 +165,8 @@ def test_scene_old_server_link_revoke_frames_do_not_end_resume(monkeypatch, caus
     rig.feed()
     rig.frame('lease', lease_id='fake-lease', holder_type='USER')
     rig.feed()
-    assert resumes(rig)
+    rig.run(20)
+    assert rig.session.core.latch and rig.gate.active.sink.latched and not rig.resumed()
 
 
 def test_scene_approval_withdrawn_while_driving_still_latches(monkeypatch):
