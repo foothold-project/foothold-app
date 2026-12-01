@@ -160,10 +160,11 @@ export const Pager = ({ n, per, at, go, label }: { n: number; per: number; at: n
 export const dist = (m: number) => (m >= 1000 ? [(m / 1000).toFixed(2), 'km'] : [String(Math.round(m)), 'm']);
 
 /** 경로 지도(시안 .map 의 .stage 자리): 서버 승인 판 위에 경로 · 지점 번호 · 접근 금지 구역 · 겹침. 사진 그림 자리에 실제 지도를 그린다 */
-export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, hide, top, viewControls }: { x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
+export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, still, preview3D, hide, top, viewControls }: { x?: Scenario; route: Route; rehearse?: boolean; children?: ReactNode;
   /** 만들기 지도 보기의 조작 안내(시안 u6_5 아래 안내 줄 · W191: 시안에 없는 2D/3D 전환 · 처음 시점 단추는 뺌) */ viewControls?: boolean;
-  /** 위에서 본 2D(TOP) 로만(W131 · 만들기 목록 보기 오른쪽): 3D 모형이 있어도 판 그림 · 썸네일 위에 번호 · 순서 선 */ top?: boolean;
+  /** 목록에서 지점을 추가할 때는 위에서 본 2D(TOP)로 찍는다. */ top?: boolean;
   /** 작은 지도(u6_4 노드 오른쪽 아래): 시안처럼 그림만 · 확대 · 보기 · 축척 단추 없음 */ still?: boolean;
+  /** 노드의 작은 지도에는 승인된 3D 지도도 조작 없이 표시한다. */ preview3D?: boolean;
   /** 지도 칩으로 끈 층(u6_1 경로 · 구역) · 경로를 끄면 잇는 선만 숨기고 지점 번호는 둠 */ hide?: { route?: boolean; zone?: boolean };
   /** 지도 누름 → 지도 좌표(m) · 그 자리 화면 좌표(칸 안 px) · 우클릭인가 · 3D 면 그 표면 높이 z · 법선 위 성분(서버에 보내지 않고 들고만 있음). 편집기(u6_3 · u6_5)만 */
   pick?: (m: [number, number], at: [number, number], ctx: boolean, s?: { d3: boolean; z?: number; up?: number }) => void;
@@ -173,7 +174,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   // 판에 3D 모형이 있으면 점토 3D(missionsu6map3d) 위 겹에 같은 경로 · 지점 · 로봇. 못 그리면(404 · WebGL 없음) 그 판은 2D 로
   const [p3, setP3] = useState<Proj | null>(null);
   const [off3, setOff3] = useState<MapVersion | null>(null);
-  const can3 = !still && !top && has3D(v), failed3 = v != null && off3 === v;
+  const can3 = (!still || preview3D) && !top && has3D(v), failed3 = v != null && off3 === v;
   const use3 = can3 && !failed3;
   // 칸 안 css px(둥근 차림 자리): 무대가 scale 로 줄어 있으면 client px 를 그 칸의 css 크기로 되돌림(W130 · missionsu6map3d viewPx)
   const rel = (e: React.MouseEvent) => { const el = (e.currentTarget as Element).closest<HTMLElement>('.map, .stage, .pane'), b = el?.getBoundingClientRect();
@@ -223,7 +224,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <><div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} label={label} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
+      <MissionMap3D v={v} label={label} still={still} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
         {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>

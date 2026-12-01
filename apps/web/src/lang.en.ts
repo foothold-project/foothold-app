@@ -833,6 +833,8 @@ export const EN: Record<string, string> = {
   '험지 걷기 (Foothold). 계단 · 경사 · 틈이 있는 길을 그대로 지납니다.': 'Rough-terrain walk (Foothold). Goes straight over stairs, slopes and gaps.', '할 일 고르기 · 다시 누르면 그만': 'Choose a task · tap again to stop',
   '목록 · 노드 · 지도는 같은 임무를 다르게 보여 줍니다. 한 곳에서 고치면 모두 바뀝니다.': 'List · Nodes · Map show the same mission in different ways. Editing in one place changes them all.',
   '노드를 선 위 + 에 끌어 놓거나, 골라서 + 를 누르세요 · 목록과 같은 순서': 'Drag a node onto a + on the line, or pick it and press + · same order as the List',
+  '이 임무는 보기만 할 수 있습니다.': 'This mission is read-only.',
+  '이 지도에 이 종류의 점검 자리가 없습니다. 지도에서 지점을 찍으세요.': 'This map has no spots for this task. Place a point in the Map view.',
   '나눌 로봇 · 나눈 뒤 예상은 서버 값이 필요합니다(요청 중)': 'Robots to share with · the estimate after sharing needs a server value (requested)',
   '시뮬 로봇에서 이 임무를 실제로 돌려 지점 도착 · 할 일 결과를 봅니다.': 'Runs this mission on a sim robot to see point arrivals · task results.', '지금 시각 · 지점 진행은 로봇이 보낸 실행 상태': 'Current time · point progress is the run status the robot sent',
   '모의 실행 끝 · 시뮬': 'Simulation done · sim',

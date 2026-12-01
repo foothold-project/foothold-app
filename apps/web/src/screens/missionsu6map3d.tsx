@@ -140,7 +140,7 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 점토 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
  *  W130: 이 칸(tabIndex 0)에 초점이 있을 때만 WASD · 방향키를 받는다(글 입력칸 · Space 는 건드리지 않음). 왼쪽 끌기 = 둘러보기(끈 뒤 click 은 먹음) · 휠 = 앞뒤.
  *  children(경로 · 지점 겹)은 이 칸 안에 놓여 키 · 끌기가 겹 위에서도 닿는다. data-cam = 지금 카메라(x,y,z,yaw,pitch · 시험 · 사진 확인용) */
-export function MissionMap3D({ v, ready, off, children, label }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string }) {
+export function MissionMap3D({ v, ready, off, children, label, still }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string; still?: boolean }) {
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
@@ -219,15 +219,17 @@ export function MissionMap3D({ v, ready, off, children, label }: { v: MapVersion
         const pu = (e: PointerEvent) => { if (drag?.id === e.pointerId) { eat = drag.moved; drag = null; } };
         const ck = (e: MouseEvent) => { if (eat) { eat = false; e.stopPropagation(); e.preventDefault(); } };
         const wh = (e: WheelEvent) => { e.preventDefault(); goal.p.addScaledVector(dirOf(goal), -Math.sign(e.deltaY) * speed * 0.35); goal.p.z = Math.max(goal.p.z, z + WALK.eye); kick(); };
-        el.addEventListener('keydown', kd); el.addEventListener('keyup', ku); el.addEventListener('focusout', blur);
-        el.addEventListener('pointerdown', pd); el.addEventListener('pointermove', pm); el.addEventListener('pointerup', pu); el.addEventListener('pointercancel', pu);
-        el.addEventListener('click', ck, true); el.addEventListener('wheel', wh, { passive: false });
-        unbind = () => {
-          if (raf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); clearTimeout(raf); }
-          el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('focusout', blur);
-          el.removeEventListener('pointerdown', pd); el.removeEventListener('pointermove', pm); el.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
-          el.removeEventListener('click', ck, true); el.removeEventListener('wheel', wh);
-        };
+        if (!still) {
+          el.addEventListener('keydown', kd); el.addEventListener('keyup', ku); el.addEventListener('focusout', blur);
+          el.addEventListener('pointerdown', pd); el.addEventListener('pointermove', pm); el.addEventListener('pointerup', pu); el.addEventListener('pointercancel', pu);
+          el.addEventListener('click', ck, true); el.addEventListener('wheel', wh, { passive: false });
+          unbind = () => {
+            if (raf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); clearTimeout(raf); }
+            el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('focusout', blur);
+            el.removeEventListener('pointerdown', pd); el.removeEventListener('pointermove', pm); el.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
+            el.removeEventListener('click', ck, true); el.removeEventListener('wheel', wh);
+          };
+        }
         const g0 = gl;
         look.current = (l) => { clayLight(g0, hemi, sun, g.scene, l); draw(); };
         clayLight(g0, hemi, sun, g.scene, lightNow.current);
@@ -240,6 +242,6 @@ export function MissionMap3D({ v, ready, off, children, label }: { v: MapVersion
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mt = m.material as (THREE.Material & { map?: THREE.Texture }) | undefined; mt?.map?.dispose(); mt?.dispose?.(); });
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
-  }, [v.id, modelOf(v)]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>;
+  }, [v.id, modelOf(v), still]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={still ? undefined : 0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>;
 }
