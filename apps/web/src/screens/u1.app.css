@@ -339,7 +339,8 @@
 /* 라이다 3D 칸 안 표지는 오른쪽 단추 줄 · 정지를 피한다: 「뒤 2 m」 = 시안 u1_12 「두 손가락으로 돌리기」 알약 자리(.u1-m3 .toast), 범례 · 자세 한 줄 = 오른쪽 줄 왼쪽 */
 .u1d .u1-l3 .toast{left:324px;bottom:22px;color:var(--ink);pointer-events:none;z-index:1}   /* W88: 시안 u1_12 「두 손가락으로 돌리기」 알약(u1site3d 와 같은 꼴 · 같은 자리) */
 .u1d .u1-l3 [data-u4-home3d]{right:auto!important;top:auto!important;left:494px;bottom:22px}   /* 「뒤 2 m」 은 알약 오른쪽(알약 폭 약 160 + 틈 10) */
-.u1d .u1-l3 .qd-legend{right:116px}
+/* 큰 지도 칸(로봇 · 평면 · 3D) 범례(qd-legend · 기본 오른쪽 아래 8px)는 정지 단추(오른쪽 12 · 92 × 68) 아래에 겹침(GATE 9e80e0c7 보류 · W161): 라이다 3D 칸이 쓰던 정지 왼쪽 자리를 칸 전체에 */
+.u1d .u1-bigmap .qd-legend{right:116px}
 /* 폰 3D(시안 u1_12)에는 높이 색 범례 · 「자세 정보 없음」 글이 없음(W89 · 로봇 탭 작은 칸 compact 와 같은 결) · 3D 못 그림 안내(data-lm-no3d)는 남김 */
 .u1d .u1-l3 [data-height-legend],.u1d .u1-l3 [data-l3-nopose]{display:none}
 .u1d .u1-mmap .nogo{fill:rgba(229,56,59,.18);stroke:#e5383b;stroke-width:2;vector-effect:non-scaling-stroke}
