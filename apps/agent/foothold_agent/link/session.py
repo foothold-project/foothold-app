@@ -503,7 +503,7 @@ class Session:
                 and not self.reconnect_required and self.lease_confirmed and self.lease_id is not None
                 and self.holder_type in ('USER', 'RUN') and not self.core.latch and not self.operator_stop
                 and not self._output_stall_locked and self.last_server is not None):
-            # mai 12/01 02:24: RUN 도 같은 방식 (연결이 닫혀도 잠금으로 알리지 않음). 임무는 PAUSED 로 남는다
+            # mai 12/01 02:24: RUN 도 같은 방식 (연결이 닫혀도 잠금으로 알리지 않음). 다만 임무는 setup runtime disconnect 가 CANCELED · LEASE_LOST 로 끊는다 (승인 · 조종권은 남김)
             self._reconnect_resume = (self.lease_id, self.last_server, self._connections, self.holder_type)
             self.core.reconnect_watch = True
 
