@@ -260,3 +260,22 @@ def test_seed_runs_only_when_requested_and_passwords_removed(local_env, monkeypa
     assert (str(org), admin) == (local_env['FH_ORG_ID'], 'local-admin')
     assert set(passwords) == {seed.password_key(name) for name, *_ in seed.ACCOUNTS}
     assert not any(key.startswith('FH_SEED_PASSWORD_') for key in seen[-1])
+
+
+@pytest.mark.parametrize('allow, expected', [
+    (None, ['--no-proxy-headers']),
+    ('10.0.0.9', ['--proxy-headers', '--forwarded-allow-ips', '10.0.0.9']),
+])
+def test_exec_proxy_flags_follow_forwarded_allow_ips(local_env, monkeypatch, allow, expected):
+    if allow is None:
+        monkeypatch.delenv('FH_FORWARDED_ALLOW_IPS', raising=False)
+    else:
+        monkeypatch.setenv('FH_FORWARDED_ALLOW_IPS', allow)
+    monkeypatch.setattr(server, 'initialize', lambda *args: None)
+    seen = []
+    monkeypatch.setattr(os, 'execvp', lambda executable, args: seen.append(args))
+    server.main()
+    args = seen[0]
+    assert args[-len(expected):] == expected
+    if allow is None:
+        assert '--proxy-headers' not in args

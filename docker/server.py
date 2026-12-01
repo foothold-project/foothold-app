@@ -14,6 +14,23 @@ from apps.server.fh_server import bootstrap
 from apps.server.fh_server.models import Organization
 
 
+def proxy_args(env):
+    # 공개 게이트웨이 앞에 둘 때만: FH_FORWARDED_ALLOW_IPS 에 적은 단일 주소 (쉼표로 여럿) 가 보낸 전달 헤더만 믿는다.
+    # uvicorn 은 CIDR (0.0.0.0/0 · ::/0) 도 받으므로 접두 · 이름 · * 는 모두 거절한다.
+    import ipaddress
+    raw = env.get('FH_FORWARDED_ALLOW_IPS', '').strip()
+    if not raw:
+        return ['--no-proxy-headers']
+    addresses = []
+    for item in raw.split(','):
+        item = item.strip()
+        try:
+            addresses.append(str(ipaddress.ip_address(item)))
+        except ValueError:
+            raise SystemExit('FH_FORWARDED_ALLOW_IPS 는 단일 IP 주소만 (쉼표로 여럿) 받습니다') from None
+    return ['--proxy-headers', '--forwarded-allow-ips', ','.join(addresses)]
+
+
 ROLES = ('fh_app', 'fh_migrate', 'fh_readonly')
 # Compose service name, or this machine on a non-default port (5432 is a system DB).
 LOCAL_HOSTS = ('db', '127.0.0.1', 'localhost', '::1')
@@ -104,7 +121,7 @@ def main():
             del os.environ[key]
     os.execvp(sys.executable, [sys.executable, '-m', 'uvicorn',
         'apps.server.fh_server.main:app', '--host', os.environ.get('FH_API_HOST', '127.0.0.1'),
-        '--port', port, '--ws-max-size', '4096', '--workers', '1', '--no-proxy-headers'])
+        '--port', port, '--ws-max-size', '4096', '--workers', '1', *proxy_args(os.environ)])
 
 
 if __name__ == '__main__':
