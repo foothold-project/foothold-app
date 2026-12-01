@@ -7186,6 +7186,39 @@
       "title": "MessageParamsStopGenMismatch",
       "type": "object"
     },
+    "MessageParamsStopLatched": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Actor"
+        },
+        "robot": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot"
+        }
+      },
+      "required": [
+        "robot",
+        "actor"
+      ],
+      "title": "MessageParamsStopLatched",
+      "type": "object"
+    },
     "MessageParamsStopPressed": {
       "additionalProperties": false,
       "properties": {
@@ -8359,6 +8392,9 @@
     "STOP_GEN_MISMATCH": {
       "$ref": "#/$defs/MessageParamsStopGenMismatch"
     },
+    "STOP_LATCHED": {
+      "$ref": "#/$defs/MessageParamsStopLatched"
+    },
     "STOP_PRESSED": {
       "$ref": "#/$defs/MessageParamsStopPressed"
     },
@@ -8544,6 +8580,7 @@
     "RUN_HANDOVER_RECEIVED",
     "RUN_HANDOVER_FAILED",
     "STOP",
+    "STOP_LATCHED",
     "STOP_CONFIRM_FAILED",
     "AUDIT_DROPPED",
     "AUDIT_QUARANTINED",

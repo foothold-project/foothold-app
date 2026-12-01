@@ -411,6 +411,24 @@ def test_stop_latch_notice_cannot_be_turned_off(client, seeded):
     assert 'STOP_LATCHED' not in CONFIGURABLE_KINDS
 
 
+def test_stop_latch_notice_params_robot_and_actor(client, seeded):
+    """조정 12/01: 정지 잠금 알림 message_params 는 robot · actor 둘만. 문장은 웹이 만든다. 누른 사람을 모르면 actor null."""
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        robot = db.get(Robot, seeded['robots']['mine']).name
+        two = db.get(User, seeded['users']['two']).display_name
+    engine.dispose()
+    record(client, seeded, 'STOP', user_id=str(seeded['users']['two']))
+    login(client, 'one')
+    item = client.get('/api/v1/notifications').json()['items'][0]
+    assert (item['kind'], item['message_code']) == ('STOP_LATCHED', 'STOP_LATCHED')
+    assert item['message_params'] == {'robot': robot, 'actor': two}
+    assert item['body']  # body 는 그대로 남긴다
+    record(client, seeded, 'STOP')  # 누가 눌렀는지 모름
+    item = client.get('/api/v1/notifications').json()['items'][0]
+    assert item['message_params'] == {'robot': robot, 'actor': None}
+
+
 def test_notification_tenant_fk_and_restricted_roles(seeded):
     engine = create_engine(seeded['urls']['app'])
     with DBSession(engine) as db:

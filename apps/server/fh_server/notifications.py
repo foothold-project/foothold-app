@@ -102,6 +102,10 @@ def append_for_event(db, event, *, other_user_id=None):
     # Only real values: an explicit None would still name the column (JSONB None is JSON null).
     codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
              if getattr(event, key, None) is not None}
+    if kind == 'STOP_LATCHED':  # 두 값만 · 문장은 웹 (body 는 사건 문장 그대로)
+        params = event.message_params or {}
+        codes = dict(message_code='STOP_LATCHED',
+                     message_params={'robot': params.get('robot'), 'actor': params.get('person')})
     notes = []
     for user in db.scalars(recipients):
         if kind not in ALWAYS_KINDS and user.notify_prefs.get(kind, True) is False:

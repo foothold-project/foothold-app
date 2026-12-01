@@ -26,7 +26,7 @@ apps/server/tests/test_message_codes.py keeps this file, the server sentences an
 
 # param name -> kind (models.py turns the kind into a JSON type).
 PARAM_TYPES = {
-    'time': 'time', 'robot': 'text', 'person': 'text', 'other': 'text', 'action': 'text', 'place': 'text',
+    'time': 'time', 'robot': 'text', 'person': 'text', 'actor': 'text', 'other': 'text', 'action': 'text', 'place': 'text',
     'code': 'text', 'status': 'text', 'scenario': 'text', 'reason': 'text', 'kind': 'text',
     'copied_from_number': 'number', 'number': 'number', 'count': 'number', 'points': 'number',
     'minutes': 'number', 'step': 'number', 'distance': 'number', 'battery': 'number',
@@ -175,6 +175,8 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_HANDOVER_RECEIVED': ('time', 'points', 'points_text', 'robot', 'scenario'),
     'RUN_HANDOVER_FAILED': ('time', 'reason', 'robot', 'scenario'),
     'STOP': ('time', 'person', 'robot'),
+    # 정지 잠금 알림 전용 (조정 12/01): 웹이 문장을 만든다. actor 는 누른 사람 · 모르면 null.
+    'STOP_LATCHED': ('robot', 'actor'),
     'STOP_CONFIRM_FAILED': ('time', 'robot'),
     'AUDIT_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'AUDIT_QUARANTINED': ('time', 'robot'),
