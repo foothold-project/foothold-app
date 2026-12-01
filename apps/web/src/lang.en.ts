@@ -839,7 +839,7 @@ export const EN: Record<string, string> = {
   '짝 연결점': 'Paired connector', '새 연결점(짝 층에도 같은 짝을 놓아야 이어짐)': 'New connector (place the matching one on the paired floor to link)',
   '아직 요소가 없습니다. 왼쪽 도구로 구역·벽을 그리세요.': 'No elements yet. Draw zones or walls with the tools on the left.', '요소 순서': 'Element order', '새로': 'New', '물체 추가': 'Add object', '점 정리': 'Clean up points',
   '속도 값 없음': 'No speed value', '로봇이 연결되어 있지 않습니다.': 'The robot is not connected.', '다른 사람이 이 층 지도를 바꿨습니다. 취소하고 다시 시작하세요.': 'Someone else changed this floor\'s map. Cancel and start again.',
-  '연결이 끊겨 지도 기록은 로봇에서 계속합니다': 'Disconnected · the robot keeps recording the map', '로봇으로 만든 지도와 시뮬 지형을 만들었습니다.': 'Created the robot-made map and sim terrain.',
+  '로봇 연결 끊김 · 지도 기록은 로봇에서 계속': 'Robot disconnected · the robot keeps recording the map', '로봇으로 만든 지도와 시뮬 지형을 만들었습니다.': 'Created the robot-made map and sim terrain.',
   '로봇 프로그램이 새 지도 기능을 아직 지원하지 않을 수 있습니다(로봇 프로그램 업데이트 필요).': 'The robot software may not support the new map feature yet (robot software update needed).',
   '받은 범위만 보관했습니다 · 저장 확인 안 됨. 시뮬 지형은 만들지 않았고, 이 지도는 승인을 기다립니다.': 'Kept only the received area · save not confirmed. No sim terrain was made, and this map awaits approval.', '지도를 저장하지 못했습니다.': 'Could not save the map.',
   '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 만들지 못했습니다.': 'Saved the robot-made map. Could not make the sim terrain.', '로봇으로 만든 지도를 저장했습니다. 시뮬 지형은 이어서 만듭니다.': 'Saved the robot-made map. The sim terrain is being made next.',

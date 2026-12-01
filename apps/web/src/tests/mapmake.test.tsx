@@ -122,7 +122,8 @@ describe('지도 만들기 — 보이는 조건', () => {
 
   it('연결 안 된 로봇은 고를 수 있되 이유를 보이고 시작을 막는다', async () => {
     serve(signedIn(LEE, false, () => null)); await open(); await live(false); await openMake();
-    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toBe('Go2-A연결 안 됨');
+    expect(dlg().querySelector('[data-chip="robot"]')!.textContent).toBe('Go2-A스캔 로봇');   // W154: 까닭(로봇 연결)은 섬 한 곳 · 머리 칩에 같은 뜻 글 없음
+    expect(document.body.textContent).toMatch(/로봇 연결 안 됨|Go2-A 연결이 끊겼습니다/);
     expect($('[data-scan-robot="r-a"]')!.getAttribute('aria-disabled')).toBe('true');   // 연결 안 된 실기 = 회색 줄 · 왼쪽 아래 글 없음(W135 · mai 04:08)
     expect($('[data-offline]')).toBeNull();
     expect(off(btn('스캔 시작', dlg()))).toBe(true);
@@ -237,7 +238,7 @@ describe('지도 만들기 — 진행', () => {
       'POST /robots/r-a/slam/cancel': () => (now = prog('CANCELLED'), { status: 200, body: now }),
     }));
     await open(); await openMake();
-    expect(document.querySelector('[data-scan-isle]')?.textContent).toBe('연결이 끊겨 지도 기록은 로봇에서 계속합니다');   // 섬 한 곳(W135)
+    expect(document.querySelector('[data-scan-isle]')?.textContent).toBe('로봇 연결 끊김');   // 섬 한 곳(W135) · 끝난 세션(FAILED)은 지도 기록 꼬리 없음(W154)
     await click(btn('다시 저장', dlg()));
     expect(posts().map((c) => c.path)).toEqual(['/robots/r-a/slam/save']);
     expect(document.querySelector('[data-scan-isle]')?.textContent).toBe('점이 너무 적어 지도를 만들지 못했습니다.');

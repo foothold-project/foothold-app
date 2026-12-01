@@ -15,7 +15,7 @@ import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
 import { Stick } from '../u4/robotu4';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
-import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine } from '../mapmake';
+import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT } from '../mapmake';
 import { NO_SIGNAL } from '../../drivemedia';
 import { demoSlamApi } from '../demoscan';
 import { api } from '../../api';
@@ -197,6 +197,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const isle = isle0 === OFF_PICK && !!robot && robotLost(robot) ? '' : isle0;
   // 고르기 칸의 「로봇 연결 안 됨」 · 「스캔할 로봇 없음」 은 풀릴 때까지 남는 상태(6 초 뒤 사라지면 회색 줄을 눌러도 같은 글이라 다시 안 뜸 · W135 S1-4 05:06)
   const isleHold = pickShown && (isle === OFF_PICK || isle === NO_PICK);
+  // 섬이 로봇 연결을 말하는 동안(이 화면 「로봇 연결 안 됨」 · 「로봇 연결 끊김 …」 · 앱 「… 연결이 끊겼습니다」) 머리 로봇 칩의 「연결 안 됨」 은 뺌(W154 · run9 같은 뜻 알림 1 · 2). 고르기 칸 회색 줄은 그대로(mai 04:08)
+  const linkSaid = isle === OFF_PICK || isle.startsWith(ROBOT_CUT) || (!serverDown && !!robot && robotLost(robot));
   useToast('scan-isle', isle ? <span data-tone={m.msg?.ok && isle === m.msg.text ? 'ok' : 'warn'} data-persist={isleHold || undefined} data-scan-isle>{isle}</span> : null);
   const okMsg = m.msg?.ok ? m.msg : null, setMsg = m.setMsg;
   useEffect(() => { if (!okMsg) return; const t = setTimeout(() => setMsg((x) => (x === okMsg ? null : x)), TOAST_MS); return () => clearTimeout(t); }, [okMsg, setMsg]);   // 「취소함」 은 섬 한 장 시간(TOAST_MS)만큼 · 그 뒤 다음 상태 줄(W139 S2-3)
@@ -245,7 +247,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
     const go = () => { if (la === 'request') rt.askDuration(cur.id); else if (la === 'cancel') rt.cancel(cur.id); else { d.zero(); if (la === 'recall') rt.recall(cur.id); else rt.giveBack(cur.id); } };
     return <div key="lease" className="g dk btn" role="button" tabIndex={0} data-scan-lease={la} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}><Ic d={I.joy} s={18} />{t}</div>;
   };
-  // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「연결이 끊겨 …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
+  // 지도 칸 왼쪽 위 상태 칩. 「연결 끊김」 은 섬(이 화면 「로봇 연결 끊김 · …」 · 앱 「서버 연결 끊김」 · 앱 「… 연결이 끊겼습니다」)이 말하는 동안 숨김(W152 · 같은 말 두 번 없음)
   const tlText = p?.paused ? '잠시 멈춤' : lioRe ? <span data-lio-restart>{LIO_RESTART}</span> : st === 'RUNNING' ? '실시간 스캔 중' : st === 'STARTING' ? '시작하는 중' : nost ? NOT_STARTED : st === 'FAILED' ? '저장 실패' : p?.error_code === 'LINK_LOST' ? LINK_CHIP : st === 'UNKNOWN' ? '상태 확인 필요' : st ? '저장 중' : '스캔 전';
   const linkIsle = serverDown || failIsle || (!!robot && robotLost(robot));
   const body = (d: Drv) => <div className={`proto${light() ? ' light' : ''} u7`} aria-label="지도 만들기" data-u7={lost ? 'u7_7_lost' : 'u7_6_scan'}>
@@ -277,7 +279,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
         <small>지도 만들 층</small></span>}
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
         onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
-        <small>{cur && scanOff(cur) ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
+        <small>{cur && scanOff(cur) && !linkSaid ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
       {gait && chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic')}
       {chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>

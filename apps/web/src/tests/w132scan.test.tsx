@@ -243,7 +243,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect(isle()).toBeNull();
     now = prog('UNKNOWN', { error_code: 'LINK_LOST' });
     await wait(1100); await flush();
-    expect(isle()).toBe('연결이 끊겨 지도 기록은 로봇에서 계속합니다');
+    expect(isle()).toBe('로봇 연결 끊김 · 지도 기록은 로봇에서 계속');
     expect($('[data-scan-dot]')).toBeNull();   // W152: 섬이 「연결이 끊겨 …」 를 말하는 동안 왼쪽 위 칩 「연결 끊김」 없음(같은 말 두 번 없음)
     // 팀장 사진 scan-1201-during: 긴 까닭이 왼쪽 위 글로 들어가 가운데 안내와 겹쳤음 → 왼쪽 위는 짧은 말 · 까닭은 섬 · 가운데 출발점 안내는 스캔 중에만
     const LONG = 'GLIM 최종 저장 확인이 안 되어 받은 범위만 저장합니다 · 원본 녹화 건너뜀 (services_not_owned, 0 bytes)';

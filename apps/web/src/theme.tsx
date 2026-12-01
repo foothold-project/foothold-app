@@ -27,14 +27,21 @@ export function themePref(): ThemePref {
 export function setThemePref(p: ThemePref) {
   picked = p;
   try { localStorage.setItem(KEY, p); } catch { /* 기억 못 해도 이 탭에는 반영 */ }
-  subs.forEach((f) => f());
+  toHtml(); subs.forEach((f) => f());
+}
+/** 고른 값을 다시 그리기 전에 <html data-theme> 로(W154). 화면 몇 곳(지도 탭 u7 · 로봇 u4)은 그릴 때 이 값을 읽는데, syncTheme 는 .fh 가 바뀐 뒤(그린 뒤)에야
+ *  옮겨 그 그리기는 옛 값으로 남았다. 서버가 살아 있으면 다음 값이 곧 다시 그려 가렸고, 끊김 중에는 다시 그릴 일이 없어 어두운 판에 밝은 토큰이 섞인 채 멈췄다(run9 밝음 사진). */
+function toHtml() {
+  if (typeof document === 'undefined' || !document.querySelector('.fh')) return;   // .fh 가 없는 화면(Report)은 늘 밝음 · syncTheme 몫
+  const t = isLight() ? 'light' : 'dark';
+  if (document.documentElement.dataset.theme !== t) document.documentElement.dataset.theme = t;
 }
 export const isLight = (p = themePref()) => p === 'light' || (p === 'system' && !!media()?.matches);
 
 function subscribe(f: () => void) {
-  const m = media();
-  subs.add(f); m?.addEventListener?.('change', f);   // «기기 설정 따름»은 기기 설정이 바뀌면 바로 따라감
-  return () => { subs.delete(f); m?.removeEventListener?.('change', f); };
+  const m = media(), g = () => { toHtml(); f(); };
+  subs.add(f); m?.addEventListener?.('change', g);   // «기기 설정 따름»은 기기 설정이 바뀌면 바로 따라감
+  return () => { subs.delete(f); m?.removeEventListener?.('change', g); };
 }
 /** [고른 값, 지금 밝음인지] — .fh 틀에 `light` 를 붙이는 곳(App·로그인)과 고르는 칸이 쓴다 */
 export const useTheme = () => [useSyncExternalStore(subscribe, themePref), useSyncExternalStore(subscribe, () => isLight())] as const;
