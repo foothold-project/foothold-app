@@ -712,6 +712,18 @@ class RecordFallFacts(Contract):
     notification_recipients: list[str] | None
 
 
+class RecordModeStage(Contract):
+    step: Literal['STOPPED', 'SELECTED', 'SAT', 'STOOD']
+    at: UTCDateTime
+
+
+class RecordModeChange(Contract):
+    """Event.data.mode_change for a confirmed gait transition."""
+    stages: list[RecordModeStage] = Field(min_length=2, max_length=4)
+    screen: Literal['web_robot', 'app_robot'] | None
+    elapsed_ms: int = Field(ge=0)
+
+
 class Event(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('message_code', 'message_params'))
     id: str = Field(pattern=r'^[0-9]+$')

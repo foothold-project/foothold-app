@@ -1,0 +1,28 @@
+{
+  "$id": "fh-app/1/RecordModeStage",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+    },
+    "step": {
+      "enum": [
+        "STOPPED",
+        "SELECTED",
+        "SAT",
+        "STOOD"
+      ],
+      "title": "Step",
+      "type": "string"
+    }
+  },
+  "required": [
+    "step",
+    "at"
+  ],
+  "title": "RecordModeStage",
+  "type": "object"
+}

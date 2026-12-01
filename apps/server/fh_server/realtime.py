@@ -321,6 +321,7 @@ class Peer:
     joint_temps: JointTempWatch = field(default_factory=JointTempWatch)  # agent peer: joint temperature window
     fall_upright: tuple | None = None
     fall_incident: tuple | None = None
+    pending_gait_records: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -2737,6 +2738,51 @@ class Realtime:
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if not self.put(peer, body):
             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
+        current = (peer.state.get('gait') or {}).get('gait')
+        if current and current != msg.gait:
+            tick, selected = self.clock(), now()
+            pending = peer.pending_gait_records
+            if len(pending) >= 16:
+                pending.pop(next(iter(pending)))
+            pending[msg.id] = dict(user=actor.user, screen={'web': 'web_robot', 'app': 'app_robot'}.get(actor.client),
+                source=current, target=msg.gait, tick=tick, stopped_tick=peer.state_received_at,
+                stages=[C.RecordModeStage(step='STOPPED', at=selected - timedelta(seconds=max(0, tick - peer.state_received_at))),
+                        C.RecordModeStage(step='SELECTED', at=selected)])
+
+    def record_gait_state(self, rid, peer, msg):
+        pending = getattr(peer, 'pending_gait_records', None)
+        if not pending:
+            return
+        tick = self.clock()
+        for identifier, record in tuple(pending.items()):
+            if tick - record['tick'] > 25:
+                pending.pop(identifier)
+        result = msg.gait_result
+        change = pending.get(result.request_id) if result is not None else None
+        if change is None or change['target'] != result.gait:
+            return
+        if result.status in ('FAILED', 'REJECTED'):
+            pending.pop(result.request_id)
+            return
+        posture = msg.posture.state if msg.posture else None
+        stages = change['stages']
+        stamp = max(now(), stages[-1].at)
+        if posture == 'SITTING' and stages[-1].step == 'SELECTED':
+            stages.append(C.RecordModeStage(step='SAT', at=stamp))
+        if result.status != 'SUCCEEDED' or msg.gait is None or msg.gait.gait != result.gait:
+            return
+        if posture in ('SITTING', 'LYING', 'TRANSITIONING'):
+            return
+        if posture == 'STANDING' and stages[-1].step == 'SAT':
+            stages.append(C.RecordModeStage(step='STOOD', at=stamp))
+        detail = C.RecordModeChange(stages=stages, screen=change['screen'],
+                                   elapsed_ms=max(0, round((tick - change['stopped_tick']) * 1000)))
+        pending.pop(result.request_id)
+        if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+            return
+        self.queue_audit(Effect('audit', rid, dict(op='GAIT_CHANGED', at=stamp, user_id=change['user'],
+            data={'request_id': result.request_id, 'action': result.gait, 'from': change['source'], 'to': result.gait,
+                  'mode_change': detail.model_dump(mode='json'), 'clip': False})))
 
     async def screen_watch(self, peer):
         try:
@@ -3552,6 +3598,7 @@ class Realtime:
         Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
         peer.state['gait_result'] = data.get('gait_result')
+        Realtime.record_gait_state(self, rid, peer, msg)
         peer.state['action_result'] = data.get('action_result')
         peer.state['control'] = data.get('control')
         peer.state['response_health'] = data.get('response_health')
@@ -3661,14 +3708,14 @@ class Realtime:
         at = self.clock()
         incident = getattr(peer, 'fall_incident', None)
 
-        def audit(op, severity, data):
+        def enqueue_fall(op, severity, data):
             if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
                 return False
             return self.queue_audit(Effect('audit', rid, dict(op=op, at=now(), severity=severity, data=data)))
 
         if not info.fallen:
             if incident:
-                audit('ROBOT_FALL_RECOVERED', 'INFO', dict(incident=incident[0], peak_tilt_deg=incident[1], clip=False))
+                enqueue_fall('ROBOT_FALL_RECOVERED', 'INFO', dict(incident=incident[0], peak_tilt_deg=incident[1], clip=False))
             peer.fall_incident = None
             peer.fall_upright = at, msg.speed
             return
@@ -3682,7 +3729,7 @@ class Realtime:
             return
         pose = peer.record_pose or {}
         identifier = str(uuid4())
-        if audit('ROBOT_FALL_OBSERVED', 'ERROR', dict(incident=identifier, clip=True, pose=pose,
+        if enqueue_fall('ROBOT_FALL_OBSERVED', 'ERROR', dict(incident=identifier, clip=True, pose=pose,
                                            prior_speed_mps=upright[1], peak_tilt_deg=tilt)):
             peer.fall_incident = identifier, tilt
 

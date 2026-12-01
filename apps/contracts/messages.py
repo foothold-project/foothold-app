@@ -93,6 +93,7 @@ EVENT_MESSAGE_PARAMS = {
     'RECORD_MARKED': ('time', 'person', 'robot'),
     'ROBOT_FALL_OBSERVED': ('time', 'robot'),
     'ROBOT_FALL_RECOVERED': ('time', 'robot'),
+    'GAIT_CHANGED': ('time', 'person', 'robot', 'action'),
     'CLIP_EXPIRED': ('time', 'count', 'count_text', 'robot'),
     'CLIP_EXPIRE_REFUSED': ('time', 'count', 'count_text', 'reason', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
