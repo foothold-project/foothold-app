@@ -94,7 +94,7 @@ class OnboardLocator:
         return getattr(active, 'transform', None)
 
     def grid(self, map_version_id):
-        loaded = getattr(self._onboard(), 'reloc_raster', None)
+        loaded = self.raster()
         if not loaded or loaded[0][0] != map_version_id:
             return None
         cache = getattr(self, '_grid', None)
@@ -102,15 +102,24 @@ class OnboardLocator:
             self._grid = cache = (loaded[0], occupancy_from_raster(loaded[1]))
         return cache[1]
 
+    def raster(self):
+        return getattr(self._onboard(), 'reloc_raster', None)
+
+    def received_at(self):
+        sample = getattr(self._onboard(), 'live_sample', None)
+        return sample[0] if sample is not None else None
+
 
 class RealGoal:
     """DriveSession 이 서버 goal · goal.cancel 을 넘기고, 서버 루프 (.02 s) 마다 spin() 의 축을 Core 입력으로 넣는다."""
 
-    def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None, limits=None):
+    def __init__(self, session, *, telemetry, policy, now, locator=None, planner=None, limits=None,
+                 require_grid=False, on_state=None):
         self.session, self.telemetry, self.policy, self.now = session, telemetry, policy, now
         self.limits = limits  # () -> sink.Limits: 설정으로 좁힌 한도
         self.locator = locator
         self.planner = planner
+        self.require_grid, self.on_state = require_grid, on_state
         self.goal = None
         self.outgoing = []
 
@@ -242,6 +251,8 @@ class RealGoal:
         follower = g['follower']
         waiting = not follower.active
         self._take_added(pose)
+        if self.goal is None:
+            return Z
         if waiting:
             if not follower.points:
                 return Z  # 마지막 점에 닿았고 이어 붙인 점의 길을 기다린다: 서 있음
@@ -292,7 +303,7 @@ class RealGoal:
         if grid is None:  # 직선: 바로 (루프를 붙잡지 않음)
             from concurrent.futures import Future
             future = Future()
-            future.set_result(self._leg(None, a, b))
+            future.set_result(None if self.require_grid else self._leg(None, a, b))
             return future
         if self.planner is None:
             self.planner = ThreadPoolExecutor(max_workers=1, thread_name_prefix='go2-goal')
@@ -304,6 +315,9 @@ class RealGoal:
             point, future = g['adding'].pop(0)
             leg = future.result() if future.exception() is None else None
             if not leg:  # 예전: 갈 수 없는 점은 받지 않고 가는 목록은 그대로. 이 점에서 이은 뒤 점도 버린다
+                if self.require_grid:
+                    self.fail('NO_PATH')  # a fixed mission cannot skip an unplannable waypoint
+                    return
                 g['adding'] = []
                 g['tail'] = g['marks'][-1]
                 self._state(g['id'], 'moving', 'NO_PATH', g['policy'])
@@ -336,4 +350,7 @@ class RealGoal:
                               'state': 'passed' if k < at else 'current' if k == at else 'pending'}
                              for k, p in enumerate(marks)]  # z 는 있을 때만: 판 1.3 서버 (extra=forbid) 가 받게
             body['index'] = min(at, len(marks) - 1)
-        self.outgoing.append(body)
+        if self.on_state is None:
+            self.outgoing.append(body)
+        else:
+            self.on_state(body)

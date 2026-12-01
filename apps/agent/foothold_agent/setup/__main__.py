@@ -143,6 +143,9 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
             media_args['media_uplink'] = uplink
         else:
             media_task = asyncio.create_task(DepthPublisher(media_config, source=depth).run())
+        if runtime is run:
+            config = Path(args.config or default_path())
+            media_args['run_journal_path'] = config.with_name('run-' + credentials.robot_id + '.sqlite3')
         await runtime(credentials, nic, inputs, subscriptions, remember=remember, ready=report['installation_ready'],
                       check_nic=check_nic, status=status, stop=stop, depth_source=depth,
                       registered=pairing is not None, **media_args)

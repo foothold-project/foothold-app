@@ -10,7 +10,7 @@ import json
 from foothold_agent.phone.tickets import uuid
 
 
-def plan_from_data(data, request, support=None):
+def plan_from_data(data, request, support=None, *, real=False):
     try:
         if data['id'] != request['scenario_id'] or type(data['number']) is not int or data['number'] != request['scenario_version']:
             raise ValueError('PLAN_UNAVAILABLE')
@@ -33,9 +33,9 @@ def plan_from_data(data, request, support=None):
         if not isinstance(proofs, list) or len(proofs) != 1:
             raise ValueError('MAP_VERSION_MISMATCH')
         from .map_proof import validate_proof, VerifiedPlan
-        validate_proof(proofs[0], request)
+        validate_proof(proofs[0], request, real=real)
         executable = data.get('run_contract') == 'scenario/2'
-        if 'run_contract' in data and not executable:
+        if ('run_contract' in data or real) and not executable:
             raise ValueError('PLAN_UNAVAILABLE')
         revision = data.get('execution_capability_revision')
         if executable:
@@ -57,6 +57,15 @@ def plan_from_data(data, request, support=None):
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
         plan = VerifiedPlan(segments=[{'floor_id': request['floor_id'], 'map_version_id': request['map_version_id'], 'goals': goals}])
+        if real:
+            authorization = data['real_authorization']
+            keys = {'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}
+            if (not isinstance(authorization, dict) or set(authorization) != keys | {'battery_min_pct'}
+                    or any(authorization[k] != request[k] for k in keys)
+                    or type(authorization['battery_min_pct']) is not int
+                    or not 10 <= authorization['battery_min_pct'] <= 90):
+                raise ValueError('PLAN_UNAVAILABLE')
+            plan.battery_min_pct = authorization['battery_min_pct']
         if executable:
             plan.update(run_contract='scenario/2', execution_capability_revision=revision)
         plan.map_proof = deepcopy(proofs[0])
@@ -118,9 +127,10 @@ class ExecutionUnavailable(ValueError):
 
 class ScenarioSource:
     """Explicit data-only HTTPS origin. No redirects or token-bearing URL logs."""
-    def __init__(self, origin, token, *, support=None):
+    def __init__(self, origin, token, *, support=None, real=False):
         self.origin, self.token = validate_origin(origin), token
         self.support = support
+        self.real = real
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix='scenario-data')
 
     def fetch(self, request):
@@ -129,6 +139,8 @@ class ScenarioSource:
             from .photos import NoRedirect
             from urllib.request import build_opener
             url = self.origin + '/api/v1/agent/scenarios/' + uuid(request['scenario_id']) + '?version=' + str(request['scenario_version'])
+            if self.real:
+                url += '&run_id=' + uuid(request['run_id'])
             if caps is not None:
                 url += '&run_contract=scenario/2&execution_capability_revision=' + str(caps['revision'])
             try:

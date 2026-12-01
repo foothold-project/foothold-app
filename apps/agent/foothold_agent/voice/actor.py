@@ -253,7 +253,7 @@ class SessionActor(Actor):
     def busy_reason(self):
         if not self.gate.allowed():
             return 'gate_closed'
-        if self.session.holder_type == 'RUN':
+        if self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False):
             return 'run_active'
         if self.session.core.latch:
             return 'latched'
@@ -261,14 +261,15 @@ class SessionActor(Actor):
 
     def mark(self):
         core, session = self.session.core, self.session
-        return (core.stop_gen, core.control_gen, session.lease_id, session.holder_type, core.latch, self.gate.epoch)
+        return (core.stop_gen, core.control_gen, session.lease_id, session.holder_type, core.latch,
+                self.gate.epoch, getattr(session, 'mission_active', False))
 
     def cues(self):
         core = self.session.core
         ready = bool(self.ready())
         st = core.st or {}
         return {'ready': ready, 'policy': ready and bool(st.get('policy_running')), 'latch': core.latch,
-                'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN',
+                'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False),
                 'held': self.session.holder_type == 'USER' or self.session.remote_held,
                 # The first latch cause can still be startup after an operator STOP.
                 'warn': self.session.operator_stop or warning(core)}

@@ -37,13 +37,14 @@ class ServerRelay:
 class ScenarioRun:
     def __init__(self, hub, *, nav=None, source=None, journal=None, context=None,
                  arrival=None, run_pause_timeout_s=600, nav_timeout_s=120,
-                 arrival_pose_max_age_s=None, arrival_wait_s=3):
+                 arrival_pose_max_age_s=None, arrival_wait_s=3, real_authorized=None):
         if (type(run_pause_timeout_s) not in (int, float) or not math.isfinite(run_pause_timeout_s)
                 or run_pause_timeout_s <= 0 or type(nav_timeout_s) not in (int, float)
                 or not math.isfinite(nav_timeout_s) or not 0 < nav_timeout_s <= 600):
             raise ValueError('invalid run timeout')
         self.hub, self.nav, self.source, self.journal = hub, nav, source, journal
         self.context, self.arrival = context, arrival
+        self.real_authorized = real_authorized
         self.pause_timeout, self.nav_timeout = run_pause_timeout_s, nav_timeout_s
         age = float(os.environ.get('FH_RUN_ARRIVAL_POSE_MAX_AGE_S', '1.0')) if arrival_pose_max_age_s is None else arrival_pose_max_age_s
         if any(type(v) not in (int, float) or not math.isfinite(v) or v <= 0 for v in (age, arrival_wait_s)):
@@ -116,9 +117,9 @@ class ScenarioRun:
         s._state()  # incorporate the independent sink watchdog before transfer
         return (s.lease_confirmed and s.holder_type == 'USER' and not core.latch
                 and core.resume_pending is None and core.reset_pending is None
-                and not core.need_neutral and not core.sim_block()
-                and 0 <= self.hub.now() - core.intent_t <= .3
-                and core.intent == Z)
+                and not core.sim_block() and core.intent == Z
+                and (self.real_authorized() if self.real_authorized is not None
+                     else not core.need_neutral and 0 <= self.hub.now() - core.intent_t <= .3))
 
     def _publish(self, message):
         if (self.current is not None and 'start_data' in self.current
@@ -177,7 +178,10 @@ class ScenarioRun:
         # Simulation robot (owner 11/28 23:08): only a person's STOP latches. A lost owner, a failure,
         # a timeout or a recording fault stands the robot at zero; a latch already there stays.
         hold = hold or (getattr(self.hub, 'simulation', None) is True and reason != 'STOPPED_BY_USER')
-        if hold:
+        real = self.real_authorized is not None
+        if real:
+            s._goal_release()
+        elif hold:
             s.core._void()
         else:
             s.core.stop(reason or status)
@@ -188,7 +192,10 @@ class ScenarioRun:
         self.next_goal_pending = False
         self.success_at = None
         try:
-            self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
+            if real:
+                self.hub._emit(s.tick())
+            else:
+                self.hub._emit(s.receive({'t': 'lease', 'lease_id': None, 'holder_type': None,
                                       **({'cause': 'run_finished' if status == 'COMPLETED' else 'run_paused'}
                                          if hold else {})}))
         finally:
@@ -248,9 +255,10 @@ class ScenarioRun:
         # Preserve the already verified USER neutral/unlock gates, but discard
         # input. This local transfer creates no new Core or command output path.
         s, c = self.hub.session, self.current
-        self.hub._request_result('CANCELED')  # USER handovers cannot survive RUN entry
-        s.core._void()
-        s.holder_type, s.holder_run_id = 'RUN', c['run_id']
+        if self.real_authorized is None:
+            self.hub._request_result('CANCELED')  # USER handovers cannot survive RUN entry
+            s.core._void()
+            s.holder_type, s.holder_run_id = 'RUN', c['run_id']
         s.run = {'run_id': c['run_id'], 'status': 'RUNNING', 'step': c['step']}
         s.executor_t = self.hub.now()
         c['peer'] = peer
@@ -275,8 +283,9 @@ class ScenarioRun:
                 return 'RUN_ACTIVE', None
             if len(self.starts) >= 4096:
                 return 'RECORDING_UNAVAILABLE', None
-            if h.simulation is not True:
-                return 'FORBIDDEN', None  # physical approval/SF-12 not enabled
+            if h.simulation is not True and (
+                    self.real_authorized is None or not isinstance(peer, ServerRelay) or not peer.verified):
+                return 'FORBIDDEN', None
             if not self.cancel_confirmed():
                 return 'RESUME_REJECTED', None
             if self.nav is None or not self.nav.actions.ready():
@@ -299,8 +308,9 @@ class ScenarioRun:
             self.starts[f['run_id']] = deepcopy(request)
             self._promote(peer)
             p = h.peers[peer]
-            c['start_data'] = {k: f[k] for k in ('run_id', 'scenario_id', 'scenario_version', 'floor_id', 'map_version_id')} | dict(user_id=p.user, device_id=p.device, surface=p.surface, screen_id=f['screen_id'], simulation=True)
+            c['start_data'] = {k: f[k] for k in ('run_id', 'scenario_id', 'scenario_version', 'floor_id', 'map_version_id')} | dict(user_id=p.user, device_id=p.device, surface=p.surface, screen_id=f['screen_id'], simulation=h.simulation is True)
             c['status'] = 'PREPARING'
+            c['prepare_deadline'] = h.now() + 15.
             try:
                 self.preparing = self.source.fetch(deepcopy(request))
             except Exception:
@@ -325,6 +335,9 @@ class ScenarioRun:
         if not self.owns(peer, f, token=op == 'resume' or (
                 op == 'return' and c['status'] == 'PAUSED' and 'resume_token' in f)):
             return 'RUN_OWNER_MISMATCH', None
+        if (self.real_authorized is not None and op in ('resume', 'return')
+                and not self._acknowledged(c.get('started_record'))):
+            return 'RECORDING_UNAVAILABLE', None
         if op == 'return':
             return self._return(peer, f)
         if op == 'pause':
@@ -511,10 +524,20 @@ class ScenarioRun:
         self.goal_started = self.hub.now()
         self.goal_timeout = self._goal_budget(goal)
         try:
-            self.nav.begin(self.binding, deepcopy(goal))
-            # Explicit human start/resume already passed neutral. Never invent
-            # a neutral from a Nav2 movement sample.
-            s.core.cmd(s.lease_id, Z)
+            if self.real_authorized is not None:
+                goals = c['plan']['segments'][0]['goals']
+                following = []
+                if not c['ending'] and not goal['mission_steps']:
+                    for point in goals[c['step']+1:]:
+                        following.append(point)
+                        if point['mission_steps']:
+                            break
+                self.nav.begin_route(self.binding, goal, following)
+            else:
+                self.nav.begin(self.binding, deepcopy(goal))
+                # Explicit human start/resume already passed neutral. Never invent
+                # a neutral from a Nav2 movement sample.
+                s.core.cmd(s.lease_id, Z)
             self._status('MOVING')
         except Exception as exc:
             c['failure_detail'] = dict(kind='BEGIN_EXCEPTION', exception_type=type(exc).__name__)
@@ -557,18 +580,27 @@ class ScenarioRun:
         if c['status'] == 'PREPARING':
             # Health ZERO while awaiting data; never feed a cached Nav2 command.
             h._emit(s.executor_command(c['run_id'], Z))
+            if self.real_authorized is not None and h.now() >= c['prepare_deadline']:
+                self._halt('FAILED', 'PLAN_UNAVAILABLE')
+                return
             if self.preparing is not None and self.preparing.done():
                 try:
                     if c['plan'] is None:
-                        c['plan'], c['end'] = plan_from_data(self.preparing.result(), c['request'], self.support)
+                        c['plan'], c['end'] = plan_from_data(self.preparing.result(), c['request'], self.support,
+                                                              real=self.real_authorized is not None)
                     if not self.nav.actions.ready():
                         # No fresh pose/action health is not a map identity mismatch (#640).
                         raise ValueError('NAV_UNAVAILABLE')
+                    if self.real_authorized is not None and not self.real_authorized():
+                        raise ValueError('NAV_UNAVAILABLE')
+                    if self.real_authorized is not None and not h.battery_ok(c['plan']):
+                        raise ValueError('RUN_BATTERY_LOW')
                     if not self.context(c['request'], c['plan']):
                         raise ValueError('MAP_VERSION_MISMATCH')
                     c['progress']['total'] = len(c['plan']['segments'][0]['goals'])
                 except Exception as exc:
-                    code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH', 'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE') else 'PLAN_UNAVAILABLE'
+                    code = str(exc) if str(exc) in ('FLOOR_TRANSITION_UNSUPPORTED', 'MAP_VERSION_MISMATCH',
+                        'EXECUTION_UNAVAILABLE', 'NAV_UNAVAILABLE', 'RUN_BATTERY_LOW') else 'PLAN_UNAVAILABLE'
                     if code == 'EXECUTION_UNAVAILABLE':
                         self._event(code, dict(requested_run_id=c['run_id'], reason=getattr(exc, 'reason', code)))
                     self._halt('FAILED', code)
@@ -577,9 +609,12 @@ class ScenarioRun:
                     negotiation = {k: c['plan'][k] for k in ('run_contract', 'execution_capability_revision') if k in c['plan']}
                     started = self._event('RUN_STARTED', {**c.pop('start_data'), 'map_proof': c['plan'].map_proof, **negotiation})
                     c['started_record'] = self._record_key(started)
-                    self._status('PREPARING')
+                    if self.real_authorized is None:
+                        self._status('PREPARING')
                 if self.journal.jobs:
                     return  # initial metadata commits before goal submission
+                if self.real_authorized is not None and not self._acknowledged(c['started_record']):
+                    return  # the server must commit the SF-12-bound RUN_STARTED before physical output
                 self.preparing = None
                 self._goal()
             return
@@ -620,7 +655,7 @@ class ScenarioRun:
             self._halt('FAILED', 'LOCALIZATION_LOST')
             self._context_failure_diagnostics()
             return
-        if succeeded:
+        if succeeded and self.real_authorized is None:
             # Local zero-only health state; never renew the Nav2 source receipt.
             # Set health before Session._advance checks executor stall.
             s.executor_t = h.now()
@@ -647,11 +682,16 @@ class ScenarioRun:
             pose = self._arrived_pose(self.binding, goal, proof)
             if pose is None:
                 return
-            s.core._void()
-            h._emit(s.tick())
-            self.cancel_binding = self.binding
-            self.binding = None
-            self.nav.revoke('ARRIVED')
+            passing = self.real_authorized is not None and self.nav.passing
+            if not passing:
+                if self.real_authorized is None:
+                    s.core._void()
+                else:
+                    s._goal_release()
+                h._emit(s.tick())
+                self.cancel_binding = self.binding
+                self.binding = None
+                self.nav.revoke('ARRIVED')
             if c['ending']:
                 if c.get('returning'):
                     self._halt('CANCELED', 'OPERATOR_RETURN', hold=True)
@@ -663,6 +703,12 @@ class ScenarioRun:
             data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'], map_version_id=c['request']['map_version_id'], pose=pose)
             arrived = self._event('RUN_WAYPOINT_ARRIVED', data)
             if not self.active or self.storage_failed:
+                return
+            if passing:
+                self._event('RUN_WAYPOINT_RECORDED', {**data, 'results': dict(mode='EXECUTED',
+                    run_contract='scenario/2', execution_capability_revision=c['plan']['execution_capability_revision'],
+                    steps=[])})
+                self._complete_waypoint()
                 return
             self._status('PERFORMING')
             if c['plan'].get('run_contract') == 'scenario/2':
@@ -710,6 +756,8 @@ class ScenarioRun:
             return
         if e['phase'] == 'GATING':
             zero = s.core.out == Z and s.core.intent == Z
+            if self.real_authorized is not None:
+                zero = zero and self.real_authorized()
             if not self.cancel_confirmed() or not zero:
                 if h.now() - e['cancel_started'] >= self.arrival_wait_s:
                     self.performer.fail('ACTION_FAILED', 'Movement cancellation or zero output unconfirmed')

@@ -18,12 +18,13 @@ from foothold_agent.go2_direct.readonly import Measurements
 from foothold_agent.go2_direct.reporting import devices
 from foothold_agent.go2_direct.sdk import SportBoundary, connect_approved
 from foothold_agent.go2_direct.identity import ResumeGate
-from foothold_agent.go2_direct.server import DriveSession, ServerSink
+from foothold_agent.go2_direct.server import DriveSession, ServerSink, axes
 from foothold_agent.go2_direct.sink import Go2Sink, OutputError
 from foothold_agent.go2_readonly.sdk import ReceiptIntervals
 from foothold_agent.go2_readonly.state import integer
 from foothold_agent.link.client import Client
-from foothold_agent.link.session import MotionCommand
+from foothold_agent.link.session import Effects, MAX_SEQ, MotionCommand
+from foothold_agent.safety.core import Z
 from foothold_agent.safety.lock_log import server_cause
 from foothold_agent.phone.tickets import json_object
 from .pairing import timestamp
@@ -241,14 +242,54 @@ class ApprovedRecording:
 
 
 class GatedSession(DriveSession):
-    def __init__(self, feedback, gate):
+    def __init__(self, feedback, gate, **session_options):
         self.gate = gate
+        self.mission = None
         self._output_seen = None
-        super().__init__(feedback)
+        super().__init__(feedback, **session_options)
         gate.session = self
         if isinstance(gate.inputs, Inputs):
             feedback.attach_journal(gate.lock_evidence)
             self.core.lock_log.evidence = gate.lock_evidence
+
+    @property
+    def mission_active(self):
+        return self.mission is not None and self.mission.driving
+
+    def connect(self):
+        mission = self.mission
+        if mission is None:
+            return super().connect()
+        journal = mission.runs.journal
+        if journal.available and not journal.has_quarantine:
+            self.identity['execution_capabilities'] = mission.runs.support.hello()
+        else:
+            self.identity.pop('execution_capabilities', None)
+        effects = super().connect()
+        journal.poll()
+        return Effects(effects.motion, effects.messages + tuple(journal.replay()))
+
+    def restore(self, messages):
+        if self.mission is not None:
+            # The run journal alone owns durable replay. The client may also
+            # collect unsent frames when retiring its ephemeral socket queue.
+            messages = [m for m in messages if 'report_seq' not in m]
+        return super().restore(messages)
+
+    def executor_command(self, run_id, axes):
+        if self.mission is None:
+            return super().executor_command(run_id, axes)
+        # RealGoal/goal_tick is the only nonzero executor port in this session.
+        if (axes == Z and self.mission_active and self.run['run_id'] == run_id
+                and self.gate.allowed() and self.posture_authorized(self.lease_id)
+                and not self.remote_held):
+            self._goal_input(Z)
+        return self._finish()
+
+    def _run_status(self, status, reason=None):
+        if self.mission is None:
+            return super()._run_status(status, reason)
+        # ScenarioRun owns durable phase changes on the installed path.
 
     def receive(self, raw):
         try:
@@ -270,13 +311,52 @@ class GatedSession(DriveSession):
             if self.connected and not self.reconnect_required:
                 self.voice_settings_frame(frame)  # 몸 · 조종권과 무관한 설정: 현장 승인이 닫혀 있어도 받는다
             return self.tick()
+        mission = self.mission
+        kind = frame.get('t') if isinstance(frame, dict) else None
+        if mission is not None and self.connected and not self.reconnect_required:
+            if kind in ('run.start', 'run.control', 'run.recorded', 'run.report_rejected') and (
+                    'proto' in frame and frame['proto'] != 'fh-agent/2'):
+                return self.protocol_mismatch()
+            if kind in ('run.recorded', 'run.report_rejected'):
+                mission.report_receipt(frame)  # receipts survive a closed field gate
+                return mission.drain(self._finish(state=True))
+            if kind in ('run.start', 'run.control'):
+                mission._emit(super().receive({'t': 'ping'}))
+                mission.receive(frame)
+                return mission.drain(self._finish(state=True))
+            if kind in ('goal', 'goal.cancel'):
+                return self.tick()  # the installation route belongs to ScenarioRun
         if not self.gate.allowed():
             if (self.connected and not self.reconnect_required and isinstance(frame, dict)
                     and frame.get('t') == 'stop' and server_cause(frame) in ('unknown', 'user_stop')):
                 self.operator_stop = True  # retain priority without creating output or a STOP acknowledgement
             return super().receive(frame) if isinstance(frame, dict) and (
                 frame.get('t') == 'ping' or frame.get('t') == 'slam' and frame.get('source') in SOURCES) else self.tick()
-        return super().receive(frame)
+        if mission is None:
+            return super().receive(frame)
+        if self.mission_active and kind == 'cmd':
+            seq = frame.get('seq')
+            if (not self.lease_confirmed or frame.get('lease_id') != self.lease_id
+                    or type(seq) is not int or not self.last_seq < seq <= MAX_SEQ):
+                return self.tick()
+            if axes(frame.get('axes')) == Z:
+                self.last_seq, self.ack_pending = seq, True
+                return super().receive({'t': 'ping'})  # neutral heartbeat cannot overwrite an active leg
+            mission.interrupt('PAUSED')  # pass the same valid steering input to the existing Session
+        if kind == 'stop':
+            mission._emit(super().receive(frame))  # Core STOP precedes the journal and waypoint cancellation
+            mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            return mission.drain(self._finish(state=True))
+        if (kind == 'lease' and frame.get('lease_id') != self.lease_id):
+            mission._emit(super().receive(frame))
+            mission.interrupt('CANCELED', 'LEASE_LOST')
+            return mission.drain(self._finish(state=True))
+        if self.mission_active and kind in ('action', 'posture', 'gait'):
+            if frame.get('lease_id') == self.lease_id:
+                mission.interrupt('PAUSED')
+            else:
+                return self.tick()
+        return mission.drain(super().receive(frame))
 
     def voice_stop(self):
         """로봇 마이크 정지 (voice.actor.SessionActor): 앱 · 서버 사람 STOP 과 같은 잠김 (cause user_stop · operator_stop 우선).
@@ -287,11 +367,19 @@ class GatedSession(DriveSession):
         self.core.st = None  # 옛 측정이 이 STOP 세대를 확인하지 않게 (DriveSession stop 과 같음)
         self.operator_stop = True
         self.core.stop('voice STOP', cause='user_stop')
+        if self.mission is not None:
+            if self.before_history is not None:
+                self.before_history()
+            self.mission.interrupt('PAUSED', 'STOPPED_BY_USER')
+            return self.mission.drain(self._finish((MotionCommand('stop'),), state=True))
         return self._finish((MotionCommand('stop'),), state=True)
 
     def disconnect(self):
         self.note_link_loss()   # 승인 철회가 조종권을 지우기 전에 (같은 조종권자 재연결, mai 11/30 23:57)
         self.gate.revoke_with_cause("connection_changed")
+        if self.mission is not None:
+            self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            return self.mission.drain(super().disconnect())
         return super().disconnect()
 
     def unlock_verified(self, frame):
@@ -320,6 +408,9 @@ class GatedSession(DriveSession):
 
     def shutdown(self):
         self.gate.revoke_with_cause("shutdown")
+        if self.mission is not None:
+            self.mission.interrupt('CANCELED', 'LEASE_LOST')
+            return self.mission.drain(super().shutdown())
         return super().shutdown()
 
     def _state(self):
@@ -335,6 +426,8 @@ class GatedSession(DriveSession):
         pose = live() if live is not None else None
         if pose is not None:
             value['pose'] = {**value['pose'], **pose}
+        if self.mission is not None:
+            value['reported_run'] = self.mission.runs.snapshot()
         return value
 
 
@@ -540,7 +633,7 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None, media_uplink=None, registered=False):
+              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -562,6 +655,23 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
     session = GatedSession(inputs.feedback, gate)
+    if run_journal_path is not None:
+        from pathlib import Path
+        from foothold_agent.executor.run_outbox import RunOutbox
+        from foothold_agent.executor.scenario import ScenarioSource
+        from .mission import RealMission
+        from .pairing import ws_origin
+        path = Path(run_journal_path)
+        try:
+            journal = RunOutbox(path)
+            try:
+                source = ScenarioSource(ws_origin(credentials.link.url), credentials.link.token, real=True)
+                session.mission = RealMission(session, credentials.robot_id, source, journal)
+            except Exception:
+                journal.close()
+                raise
+        except Exception as error:
+            logging.getLogger(__name__).error('GO2_MISSION storage unavailable type=%s', type(error).__name__)
     if identity is not None:
         session.identity_gate = ResumeGate(None, inputs.feedback, check=identity.verify_resume)
     client = client_factory(session, gate, credentials.link)
@@ -749,6 +859,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 healthy = inputs.feedback.healthy()
             else:
                 healthy = False
+            if session.mission is not None:
+                client._emit(session.mission.tick())
             try:
                 inputs.report_intervals(stamp)
             except Exception:
@@ -826,3 +938,5 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                                  *([identity_task] if identity_task is not None else []),
                                  *([activation_task] if activation_task is not None else []),
                                  *retired_media, return_exceptions=True)
+            if session.mission is not None:
+                await asyncio.to_thread(session.mission.close)
