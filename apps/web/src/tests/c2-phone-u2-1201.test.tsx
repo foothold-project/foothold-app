@@ -1,3 +1,4 @@
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -39,9 +40,9 @@ it('PC에서 보낸 QR도 읽기를 기다리는 동안 같은 그림을 보여 
 
 it('등록 코드 오류가 나도 투명 입력의 영역은 여섯 칸에 붙어 있다', async () => {
   vi.spyOn(api, 'newPairingOffer').mockResolvedValue(offer());
-  vi.spyOn(api, 'settings').mockResolvedValue({ networks: [] } as never);
   const claim = vi.fn(async () => '로봇이 말해 주는 새 코드로 다시 하세요.');
   await draw(<PhonePairOffer close={noop} claim={claim} ready={noop} />);
+  chooseWired(box);
   const input = box.querySelector<HTMLInputElement>('[data-pair-digits]')!;
   await act(async () => {
     inputValue.call(input, '482913');

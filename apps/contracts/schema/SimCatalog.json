@@ -9,6 +9,16 @@
           "title": "Description",
           "type": "string"
         },
+        "env": {
+          "default": "site",
+          "enum": [
+            "site",
+            "empty",
+            "obstacles"
+          ],
+          "title": "Env",
+          "type": "string"
+        },
         "floors": {
           "items": {
             "$ref": "#/$defs/SimWorldFloor"

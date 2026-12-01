@@ -1,0 +1,29 @@
+"""World environment field: site (existing worlds), empty, obstacles (app-design chip, 11/30)."""
+import pytest
+from pydantic import ValidationError
+
+from apps.contracts import models as C
+
+
+def test_env_table_names_the_two_environment_worlds():
+    assert C.SIM_WORLD_ENVS == {'sim_empty': 'empty', 'sim_obstacles': 'obstacles'}
+
+
+def test_existing_world_defaults_to_site():
+    assert C.SimWorld(id='plant_a', name='공정동 A').env == 'site'
+    assert C.SimWorld(id='sim_empty', name='빈 공간', env='empty').model_dump()['env'] == 'empty'
+
+
+def test_env_is_optional_in_the_response_schema():
+    # Additive field: clients compiled against the previous contract stay valid.
+    assert 'env' not in C.SimWorld.model_json_schema().get('required', [])
+
+
+def test_unknown_env_refused():
+    with pytest.raises(ValidationError):
+        C.SimWorld(id='x', name='x', env='stairs')
+
+
+@pytest.mark.parametrize('world', ['sim_empty', 'sim_obstacles'])
+def test_environment_worlds_start_as_one_floor_worlds(world):
+    assert C.SimWorldStart(world_id=world).model_dump() == dict(world_id=world, spawn_floor_id=None)

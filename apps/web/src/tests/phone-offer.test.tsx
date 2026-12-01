@@ -1,3 +1,4 @@
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -15,6 +16,8 @@ async function inPanel(check: (box: HTMLDivElement, ready: ReturnType<typeof vi.
   const root = createRoot(box);
   try {
     await act(async () => root.render(<PhonePairOffer close={() => {}} claim={async () => ''} ready={ready} />));
+    chooseWired(box);
+    await act(async () => {});
     await check(box, ready);
   } finally {
     await act(async () => root.unmount());

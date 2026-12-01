@@ -1,5 +1,6 @@
 // 폰 화면 시안 꼴(u13_1 로그인 · u13_4 로봇 없음 · u13_5 조종권 요청 창): 시안 DOM(.proto.pv + 시안 class)이 나오고 옛 부품(lv-card · fh-empty · .btn · dv-ask)이 없는지,
 // 동작(로그인 요청 본문 · 칸 표시 · 로봇 연결 입구 · 넘기기 / 계속 조종)은 그대로인지. 가짜 서버(fetch 가짜 · /api/v1 만) · FakeWS · 실기 없음.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { PW_NOTE_PHONE } from '../screens/phonelogin';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
@@ -330,6 +331,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     serve(pairRoutes());
     await open(phone, phone ? '#/drive' : '#/fleet');
     if (phone) { act(() => { $<HTMLButtonElement>('[data-robot-connect]')!.click(); }); await flush();
+      chooseWired(); await flush();
       type($<HTMLInputElement>('[data-pair-digits]')!, '123456'); await flush(); return; }   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
     act(() => { [...box.querySelectorAll('button')].find((b) => /로봇 (추가|연결하기)/.test(b.textContent ?? ''))!.click(); }); await flush();
     const code = $<HTMLInputElement>('[data-pair-code]')!;

@@ -1,5 +1,6 @@
 // W177 (팀장 승인 시안 6 줄 · /home/jay/data/foothold/APPROVED-SIAN-1201.md): 로봇 추가 실기 PC 흐름을 시안 proposal-1130 s3 (.mdl 어두운 유리) 결로.
 // 머리 = 뒤로 · 제목 · 단계 막대 셋 + 지금 단계 이름 · 닫기. 아래 단추 줄 없이 오른쪽 칸 안 큰 단추(시안 .big). 연결 → 연결 점검 → 등록 정보.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -43,7 +44,7 @@ function serve() {
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
-const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const scr = () => $('[data-u2]')?.dataset.u2;
@@ -55,6 +56,7 @@ async function start() {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
   await click($('[data-u4-add]')); await click($('[data-u4-next]'));
+  chooseWired(); await flush();
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); st = 'WAITING'; offerFail = 0; });
 
@@ -75,7 +77,7 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect($('[data-u2-phone]')!.textContent).toBe('폰으로 보내기');
     expect($('[data-u2-how]')!.textContent).toBe(HOW);
     expect(HOW).toBe('폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.');
-    expect($('[data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
+    expect($('[data-u2-left]')!.textContent).toMatch(/^\(남은 시간 \d:\d\d\)$/);
     expect($('[data-u2-new]')).toBeNull();   // QR 이 살아 있는 동안 「새 QR」 없음
   });
   it('연결 점검: 로봇 그림 · 「로봇을 찾았습니다」 · 기체번호 · 점검 줄 · 「다음」 큰 단추 하나(나중에 쓰기 · 다시 점검 없음)', async () => {
@@ -134,7 +136,7 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect($('[data-u2]')!.textContent).not.toContain('QR 을 만드는 중');
     await click($('[data-u2-new]'));
     expect(calls.filter((c) => c.method === 'POST' && c.path === '/pairing/offer')).toHaveLength(2);
-    expect($('[data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
+    expect($('[data-u2-left]')!.textContent).toMatch(/^\(남은 시간 \d:\d\d\)$/);
     expect($('[data-u2-new]')).toBeNull();
   });
 });

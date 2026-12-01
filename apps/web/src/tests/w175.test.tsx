@@ -2,6 +2,7 @@
 // 8: 폰 가로 로봇 연결 2 번 그림 새 판 = proposal-1130/img/s12_connect.html (30 cm 띠 없음 · 폰이 다가옴 · 빛줄이 QR 을 위에서 아래로 · 앱 라이팅 로봇 · 눈 자리 129.1,22.7)
 // 13: 스플래시 = 공식 로고만 · 어둠 #0b0e11 / 밝음 #edefea (시안 index.html .pv .bgc · s4_logo_*.svg = 공식 lockup-primary)
 // jsdom 은 SMIL 을 돌리지 않고 배치를 재지 않는다: DOM · 값 · css 글만 본다(브라우저 미확인)
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -17,9 +18,9 @@ const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
 const draw = async () => {
   vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'o', code: 'q'.repeat(24), expires_at: inMin(5) });
   vi.spyOn(api, 'pairingOffer').mockResolvedValue({ offer_id: 'o', state: 'WAITING', expires_at: inMin(5), robot_serial: null, pairing_id: null, robot_id: null });
-  vi.spyOn(api, 'settings').mockResolvedValue({ networks: [] } as never);
   box = document.createElement('div'); document.body.append(box); root = createRoot(box);
   await act(async () => root!.render(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />));
+  chooseWired(box);
   await act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
   return box.querySelector<HTMLElement>('[data-pair="waiting"] .howto')!;
 };

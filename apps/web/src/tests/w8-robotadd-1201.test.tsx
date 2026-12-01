@@ -1,3 +1,4 @@
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -64,6 +65,8 @@ it('QR 발급이 처음 503이어도 새 QR 요청을 보낼 수 있고, 6자리
   vi.spyOn(api, 'plans').mockResolvedValue({ items: [], next_cursor: null });
   const done = vi.fn();
   await act(async () => root.render(pc(done)));
+  chooseWired(box);
+  await act(async () => {});
   expect(box.textContent).not.toContain('QR 을 만드는 중');
   expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(6);
   await click('[data-u2-new]');
@@ -93,6 +96,7 @@ it('QR 확인 응답이 6자리 코드 처리 중 도착하면 두 경로로 중
   }));
   const confirm = vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
   await act(async () => root.render(pc()));
+  chooseWired(box);
   await tick();
   await act(async () => enterCode());
   await act(async () => read(status(issued, 'READ')));
@@ -136,12 +140,14 @@ it('폰을 열기 전에 도착한 PC QR을 새로 발급하지 않고 표시하
 
   await act(async () => root.render(null));
   await act(async () => root.render(phone()));
+  chooseWired(box);
+  await act(async () => {});
   expect(issue).toHaveBeenCalledTimes(1);
   expect(select('[data-pair="waiting"]')).toBeTruthy();
 });
 
 it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 띄운 뒤 빈 이름을 K-08로 저장한다', async (env) => {
-  const worlds = ['empty', 'obstacles'].map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
+  const worlds = (['empty', 'obstacles'] as const).map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
   simCatalog(worlds);
   const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 'slot' } as never);
   const save = vi.spyOn(api, 'saveRobot').mockResolvedValue(robot);
@@ -159,8 +165,8 @@ it('시뮬 지도가 없는 환경은 흐린 단추와 까닭 한 줄로 표시�
   simCatalog([{ id: 'site', name: '시험 지도', description: '' }]);
   await act(async () => root.render(<SimAdd user={user} close={noop} done={noop} />));
   const reason = select('[data-sim-env-why]');
-  expect(reason.textContent).toBe('이 환경의 시뮬 지도가 없습니다.');
-  expect(en(reason.textContent!)).toBe('No simulation map is available for this environment.');
+  expect(reason.textContent).toBe('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.');
+  expect(en(reason.textContent!)).toBe('The open space and obstacle environments are not available yet.');
   const chips = [...box.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')];
   expect(chips.map((chip) => [chip.disabled, chip.getAttribute('aria-describedby')])).toEqual([[true, reason.id], [true, reason.id]]);
 });

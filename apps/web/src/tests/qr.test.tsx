@@ -2,6 +2,7 @@
 // 폰이 QR · 6 자리를 보여 주는 방향(U2-02)과 읽음 신호 · 설정 모드 자동 풀림(U2-08)은 서버 계약 전이라 WAIT(it.fails)로만 둔다.
 // 계약이 오면 요청 경로 · 자료 모양(가정: 로그인한 사람이 받는 { code, expires_at }, 읽음 상태 조회)을 맞춘 뒤 WAIT 를 it 로 바꾼다.
 // /pairing/start · poll_secret 은 로봇 쪽 것이라 폰이 부르지 않는다(시험이 지킨다).
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -55,7 +56,7 @@ const btn = (t: string, from: ParentNode = document) => [...from.querySelectorAl
 const card = () => $('[aria-label="새 로봇 추가"]')!;
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 /** 폰 첫 단계 = 폰 QR(u2_1 · aria-label 「로봇 연결」). 노트북 6 자리는 그 화면의 6 자리 칸(시안 .digits) · 다 채우면 바로 확인(claim) */
-const startPair = async () => { await click($('[data-robot-connect]')); expect($('[aria-label="로봇 연결"][data-pair]')).toBeTruthy(); };
+const startPair = async () => { await click($('[data-robot-connect]')); chooseWired(); await flush(); expect($('[aria-label="로봇 연결"][data-pair]')).toBeTruthy(); };
 const phoneCode = async (c = '123456') => {
   const el = $<HTMLInputElement>('[data-pair-digits]')!;
   act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, c); el.dispatchEvent(new Event('input', { bubbles: true })); });
@@ -192,9 +193,9 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     'PATCH /robots/r-new': { status: 200, body: { id: 'r-new', name: 'K-09', robot_serial: SERIAL, connection: 'ONLINE', owner: { id: LEE.id, display_name: LEE.display_name } } },
     ...more,
   });
-  const start = async () => { await open(false); location.hash = '#/fleet'; await flush(); await click($('[data-u4-add]')); await click($('[data-u4-next]')); };
+  const start = async () => { await open(false); location.hash = '#/fleet'; await flush(); await click($('[data-u4-add]')); await click($('[data-u4-next]')); chooseWired(); await flush(); };
   const scr = () => $('[data-u2]')?.dataset.u2;
-  const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+  const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
   const step = () => { const l = $('.addf-steps')!; return { active: [...l.children].indexOf(l.querySelector('[aria-current="step"]')!), complete: l.querySelectorAll('[data-complete]').length }; };
   afterEach(() => { vi.useRealTimers(); st = 'WAITING'; });
 
@@ -212,8 +213,8 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => [c.method, c.path, c.body])).toEqual([['POST', '/pairing/offer/of1/send-to-phone', { code: OFFER.code }]]);
     expect(calls.some((c) => c.path.includes(OFFER.code))).toBe(false);
     expect($('[data-u2-how]')!.textContent).toBe(HOW);   // 한 문장(같은 뜻 두 번 없음 · mai 20:04)
-    expect($('[data-u2-wait]')!.textContent).toBe('로봇이 읽기를 기다리는 중');
-    expect($('[data-u2-phone]')!.textContent).toBe('폰으로 다시 보내기');
+    expect($('[data-u2-wait]')!.textContent).toMatch(/^기다리는 중 \(남은 시간 \d:\d\d\)$/);
+    expect($('[data-u2-phone]')!.textContent).toMatch(/^폰에 보냄 · \d\d:\d\d$/);
     st = 'READ';
     await tick();
     expect(calls.filter((c) => c.path === '/pairing/p1/confirm').map((c) => c.body)).toEqual([{ name: 'Go2-5678' }]);

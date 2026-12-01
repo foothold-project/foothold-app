@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { ENV_NONE, NAME_WHY, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
+import { NAME_WHY, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -285,6 +285,7 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
     act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
     await flush();
     act(() => $<HTMLElement>('[data-sim-map="w1"]', document)!.click()); await flush();   // W26: 지도 = 그림 카드
+    act(() => $('[data-sim-board] image', document)?.dispatchEvent(new Event('load')));
     setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     return start;
   }
@@ -479,8 +480,8 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     await openSim();   // w1 = env 칸 없음 → site
     const chips = () => [...document.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')].map((b) => [b.textContent, b.disabled]);
     expect(chips()).toEqual([['빈 공간', true], ['장애물', true]]);   // 늘 두 칩 · 둘 다 꺼짐
-    expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual([ENV_NONE]);   // 까닭은 한 줄만
-    expect($('[data-sim-how]', document)!.textContent).toBe('출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.');   // 설명 한 줄(mai 20:29)
+    expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual(['빈 공간 · 장애물 환경은 아직 제공되지 않습니다.']);
+    expect($('[data-start-why]', document)!.textContent).toBe('이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.');
     await pickMap('w1');
     setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
@@ -505,7 +506,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
   it('한 환경만 서버에 있으면 그 칩만 켜짐 · 까닭 한 줄', async () => {
     await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }], slots: ['s1'] });
     expect([...document.querySelectorAll<HTMLButtonElement>('[data-sim-env-chip]')].map((b) => [b.dataset.simEnvChip, b.disabled])).toEqual([['empty', false], ['obstacles', true]]);
-    expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual([ENV_NONE]);
+    expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual(['장애물 환경은 아직 제공되지 않습니다.']);
   });
   it('다른 세계 로봇이 돌면(SIM_WORLD_BUSY) 까닭 한 줄 · 영어', async () => {
     vi.spyOn(api, 'simStart').mockRejectedValue(new ApiFail(409, 'SIM_WORLD_BUSY', 'busy', true));
@@ -514,7 +515,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
     expect($('[role="alert"]', document)!.textContent).toBe(WORLD_BUSY);
-    expect(en(WORLD_BUSY)).toMatch(/^[^가-힣]+$/); expect(en(ENV_NONE)).toMatch(/^[^가-힣]+$/);
+    expect(en(WORLD_BUSY)).toMatch(/^[^가-힣]+$/); expect(en('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.')).toMatch(/^[^가-힣]+$/);
   });
   it('이름을 비우면 K-## 다음 번호로 저장 · 자리표시도 그 번호(OWNER-2050)', async () => {
     expect(nextK([])).toBe('K-01'); expect(nextK(['K-07', 'K-03', '시뮬 1', 'K-1x', ' K-09 '])).toBe('K-10'); expect(nextK(['K-99'])).toBe('K-100');
@@ -532,11 +533,10 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     await openSim({ worlds: [], slots: ['s1'] });
     expect($<HTMLButtonElement>('[data-sim-site-chip]', document)!.disabled).toBe(true);   // W26: 「지도」 칩
     expect($('[role="status"]', document)!.textContent).toBe('선택할 수 있는 시뮬 지도가 없습니다.');
-    // 자리(GUARD 21:36): 왼쪽 설명 칸이 아니라 지도 칸 바로 아래 한 줄 · 한 번만
     const why = [...document.querySelectorAll('[data-u2] *, form *')].filter((e) => e.children.length === 0 && e.textContent === NO_MAPS);
     expect(why.length).toBe(1); expect(why[0].matches('[data-sim-map-why]')).toBe(true);
-    expect(why[0].closest('.addf-field')!.querySelector('[data-sim-site-chip]')).not.toBeNull();
-    expect($('[data-sim-how]', document)!.closest('.addf-card')!.textContent).not.toContain(NO_MAPS);
+    expect(why[0].parentElement?.nextElementSibling?.matches('[data-sim-make]')).toBe(true);
+    expect($('[data-sim-board]', document)!.textContent).not.toContain(NO_MAPS);
   });
   it('세계 목록을 못 받으면 고르기 꺼짐 + 까닭 한 줄 · 다시 불러오기', async () => {
     await openSim(new ApiFail(503, 'SIM_MANAGER_UNAVAILABLE', '시뮬 관리자에 연결하지 못했습니다.'));

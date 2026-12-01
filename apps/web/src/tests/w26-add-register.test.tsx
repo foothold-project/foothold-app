@@ -1,6 +1,7 @@
 // W26 (팀장 12/02 00:12): PC 실기 로봇 추가 · 시뮬 로봇 등록을 승인 시안대로 (proposal-1130 s3 · 승인 #6 · #9), 결은 우리 앱 어두운 유리.
 // 실기: 연결 점검 = 「<기종> 를 찾았습니다」 · 기체번호 · 읽은 곳 + 점검 줄 넷 (서버와 연결 ms · 로봇 프로그램 켜짐 · 카메라 · 라이다 · 배터리). 현장 Wi-Fi 칸은 넣지 않음.
 // 시뮬: 제목 「시뮬 로봇 만들기」 · 왼쪽 큰 지도 + 출발점 핀 · 오른쪽 환경 칩 셋 (빈 공간 · 장애물 · 지도) · 지도 그림 카드 · 이름 · 오른쪽 칸 안 「만들기」. 계단 · 턱 칩 없음.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -46,7 +47,7 @@ function serve() {
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
-const tick = async (ms = 1100) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const $$ = <T extends Element = HTMLElement>(s: string) => [...document.querySelectorAll<T>(s)];
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
@@ -61,6 +62,7 @@ async function realCheck() {
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
   await click($('[data-u4-add]')); await click($('[data-u4-next]'));
+  chooseWired(); await flush();
 }
 
 describe('W26 실기 로봇 추가 = 승인 시안 #6', () => {
@@ -139,6 +141,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
   });
   it('왼쪽 큰 지도: 누르면 그 자리가 출발점 (핀 · start = x · y) · 이름 칸은 「이름」 · 비우면 K-##', async () => {
     const start = await openSim();
+    act(() => $('[data-sim-board] image')!.dispatchEvent(new Event('load')));
     const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
     expect(board).not.toBeNull();
     expect($('[data-sim-pin]')).toBeNull();
