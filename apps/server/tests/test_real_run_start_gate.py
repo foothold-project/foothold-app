@@ -7,6 +7,8 @@
 from dataclasses import replace
 from types import SimpleNamespace
 
+import pytest
+
 from apps.server.fh_server.realtime import Realtime
 from .test_real_mission import ready, wire
 from .test_run_relay import relay  # noqa: F401
@@ -104,4 +106,26 @@ def test_real_plan_proof_on_run_lease_binds_to_the_slot_run(relay):
     rt.scheduled_runs[rid]['run_id'] = 'other-run'
     assert rt.real_plan_proof(rid, request.run_id) is None
     rt.scheduled_runs.pop(rid)
+    assert rt.real_plan_proof(rid, request.run_id) is None
+
+
+BREAKS = {
+    'S7a_applied': lambda peer: peer.state.update(applied=[.1, 0, 0]),
+    'S7b_server_drive_axes': lambda peer: setattr(peer, 'server_drive_axes', (.1, 0, 0)),
+    'S8a_latched': lambda peer: peer.state.update(latched=True),
+    'S8c_field_gate': lambda peer: peer.state.update(field_gate='CLOSED'),
+}
+
+
+@pytest.mark.parametrize('lease', ['RUN', 'USER'])
+@pytest.mark.parametrize('name', sorted(BREAKS))
+def test_real_start_refused_when_robot_not_idle_and_safe(relay, lease, name):
+    # reviewer G1: 출력 0 · 손 조종 축 0 · 잠금 풀림 · 현장 관문 OPEN 중 하나라도 어긋나면 증명 없음 · run.start 안 나감.
+    rt, rid, peer, _, request = ready(relay)
+    if lease == 'RUN':
+        slot_run_lease(rt, rid, request, str(request.run_id))
+    BREAKS[name](peer)
+    sent, replies = wire(rt, peer, request)
+    assert sent == [] and replies[0][0] is False
+    assert rt.real_plan_proof(rid, request.run_id, phase='pending') is None
     assert rt.real_plan_proof(rid, request.run_id) is None
