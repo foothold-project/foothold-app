@@ -5323,3 +5323,4 @@ export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUI
 export type RunPrecheckKey = "BATTERY" | "LOCALIZATION" | "MAP_VERSION" | "DEVICES";
 export type EventExportFormat = "csv" | "json";
 export type EventExportJSON = Event[];
+export type EventHistorySource = "sim_history";

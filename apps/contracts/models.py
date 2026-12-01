@@ -754,6 +754,7 @@ DecimalID = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
 
 EventExportFormat = Literal['csv', 'json']
 EventExportJSON = list[Event]
+EventHistorySource = Literal['sim_history']
 
 
 class Notification(Contract):
@@ -5106,3 +5107,4 @@ REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
 TOP.update(RunPrecheckKey=RunPrecheckKey)
 
 TOP.update(EventExportFormat=EventExportFormat, EventExportJSON=EventExportJSON)
+TOP.update(EventHistorySource=EventHistorySource)

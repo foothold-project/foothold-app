@@ -431,10 +431,10 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&source=&from=&to=` | 로그인(운영자는 범위 제한) |
+| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&map_version_id=&source=&from=&to=&q=&code=&simulation=&has_clip=` | 로그인(운영자는 범위 제한) |
 | GET | `/events/export.csv` | 같은 필터로 CSV | 로그인(`/events` 와 같은 범위 판정) |
 | GET | `/events/export.json` | 같은 필터로 `EventExportJSON` 배열 | 같음 |
-| GET | `/events/export.zip` | 같은 필터로 기록과 보존 영상·관절 ZIP | 같음 |
+| GET | `/events/export.zip?format=csv\|json` | 같은 필터로 기록과 보존 영상·관절 ZIP. `X-Clip-Count`는 MP4 수, `Content-Length`는 ZIP 바이트 수 | 같음 |
 | GET | `/notifications` | 내 알림 `?unread=1` | 로그인 |
 | POST | `/notifications/read` | `{ids}` 또는 `{all:true}` | 로그인 |
 | POST | `/push/subscribe` | Web Push 구독 등록 | 로그인 |

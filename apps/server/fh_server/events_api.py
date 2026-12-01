@@ -12,10 +12,11 @@ from zipfile import ZipFile
 
 from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
-from sqlalchemy import not_, or_, select, tuple_
+from sqlalchemy import BigInteger, any_, bindparam, or_, select, tuple_
+from sqlalchemy.dialects.postgresql import ARRAY
 from apps.contracts import models as C
 from .models import Event, Robot, Run, User
-from .record_files import history_assets, retained_assets, retained_clip
+from .record_files import history_assets, retained_assets, retained_clip, retained_ids
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -219,7 +220,8 @@ def install(app, DB, Identity, fail):
     def filters(category: C.Category | None = None, severity: Literal['INFO', 'WARN', 'ERROR'] | None = None,
                 code: Annotated[list[str] | None, Query(max_length=10)] = None,
                 robot_id: UUID | None = None, user_id: UUID | None = None, run_id: UUID | None = None,
-                source: Literal['sim_history'] | None = None,
+                source: C.EventHistorySource | None = None,
+                map_version_id: UUID | None = None,
                 q: Annotated[str | None, Query(max_length=100)] = None,
                 simulation: bool | None = None, has_clip: bool | None = None,
                 start: Annotated[C.UTCDateTime | None, Query(alias='from')] = None,
@@ -228,7 +230,7 @@ def install(app, DB, Identity, fail):
             fail(400, 'VALIDATION', '시작 시각은 끝 시각보다 늦을 수 없습니다.')
         code = [c for c in code or () if c] or None  # 빈 code= (값 없는 칸) 은 거르지 않음
         return dict(category=category, severity=severity, code=code, robot_id=robot_id, user_id=user_id,
-                    run_id=run_id, source=source, q=(q or '').strip(), simulation=simulation,
+                    run_id=run_id, source=source, map_version_id=map_version_id, q=(q or '').strip(), simulation=simulation,
                     has_clip=has_clip, start=start, end=end)
 
     def filtered(db, user, values):
@@ -254,6 +256,9 @@ def install(app, DB, Identity, fail):
         for key in ('category', 'severity', 'robot_id', 'user_id', 'run_id'):
             if values[key] is not None:
                 query = query.where(getattr(Event, key) == values[key])
+        if values['map_version_id'] is not None:
+            query = query.where(Event.run_id.in_(select(Run.id).where(
+                Run.org_id == user.org_id, Run.map_version_id == values['map_version_id'])))
         if values['code']:
             query = query.where(Event.code.in_(values['code']))
         if values['source'] == 'sim_history':
@@ -266,20 +271,31 @@ def install(app, DB, Identity, fail):
         if values['simulation'] is not None:
             query = query.where(Event.robot_id.in_(select(Robot.id).where(
                 Robot.org_id == user.org_id, Robot.simulation.is_(values['simulation']))))
-        if values['has_clip'] is not None:
-            # A request to record is not proof that a playable clip was made.
-            from .sim_history import HISTORY_DEVICE
-            from . import clip_retention
-            runs = select(Run.id).where(Run.org_id == user.org_id, Run.simulation.is_(True),
-                                        Run.device_id == HISTORY_DEVICE)
-            playable = (((Event.run_id.is_not(None) & Event.run_id.in_(runs)) | clip_retention.scene_mark())
-                        & Event.data['joint_log']['video']['id'].as_string().is_not(None)
-                        & ~clip_retention.marked(user.org_id))  # unit 6: an expired video is no clip
-            query = query.where(playable if values['has_clip'] else not_(playable))
         if values['start']:
             query = query.where(Event.at >= values['start'])
         if values['end']:
             query = query.where(Event.at <= values['end'])
+        if values['has_clip'] is not None:
+            from . import clip_retention
+            from .sim_history import HISTORY_DEVICE
+
+            robots = media_robots(user)
+            if robot_id:
+                robots = robots.where(Robot.id == robot_id)
+            root = app.state.realtime.settings.files_root
+            ids = [event_id for rid in db.scalars(robots) for event_id in retained_ids(root, user.org_id, rid)]
+            archive = query.outerjoin(Run, (Run.id == Event.run_id) & (Run.org_id == Event.org_id)).where(
+                Event.robot_id.in_(robots),
+                ((Run.simulation.is_(True) & (Run.device_id == HISTORY_DEVICE)) | clip_retention.scene_mark()),
+                Event.data['joint_log']['video']['id'].as_string().is_not(None), ~clip_retention.marked(user.org_id))
+            for row, run in db.execute(archive.add_columns(Run).execution_options(yield_per=EXPORT_BATCH)):
+                try:
+                    if 'clip.mp4' in history_assets(root, row, run, verify=False):
+                        ids.append(row.id)
+                except (OSError, KeyError, TypeError, ValueError):
+                    continue
+            playable = Event.id == any_(bindparam('retained_ids', ids, type_=ARRAY(BigInteger)))
+            query = query.where(playable if values['has_clip'] else ~playable)
         return query.order_by(Event.at.desc(), Event.id.desc())
 
     @app.get('/api/v1/events', response_model=C.EventList)

@@ -31,14 +31,12 @@ class CameraBuffer:
         self.recent = deque(maxlen=60)
         self.capture = None
         self.size = None
-        self.down = False
         self.last_recovered = None
 
     def begin(self, event):
         if self.capture is not None and event.at <= self.capture.event.at:
             return
         self.capture = Capture(event, [frame for frame in self.recent if frame[0] >= event.at - PRE])
-        self.down = False
         if self.last_recovered is not None:
             self.recovered(self.last_recovered)
 
@@ -46,20 +44,13 @@ class CameraBuffer:
         if self.capture is not None and self.capture.event.at < at <= self.capture.event.at + MAX_DURATION:
             self.capture.recovered_at = self.capture.recovered_at or at
 
-    def posture(self, state, at):
-        if self.capture is not None and at >= self.capture.event.at:
-            if state == 'LYING':
-                self.down = True
-            elif self.down and state == 'STANDING':
-                self.recovered(at)
-
     def frame(self, at, jpeg, size):
         if size != self.size:
             self.recent.clear()
             if self.capture is not None:
                 self.capture.frames.clear()
             self.size = size
-        if self.recent and at <= self.recent[-1][0]:
+        if self.recent and at - self.recent[-1][0] < timedelta(seconds=0.18):
             return None
         self.recent.append((at, jpeg))
         if self.capture is None:

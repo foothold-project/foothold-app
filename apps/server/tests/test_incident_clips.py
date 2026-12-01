@@ -28,6 +28,17 @@ def test_camera_waits_for_a_frame_after_recovery():
     assert recording.frames[-1][1] == b'upright'
 
 
+def test_fast_rgb_source_keeps_the_ten_second_before_window():
+    from apps.server.fh_server.incident_capture import CameraBuffer
+    camera = CameraBuffer()
+    at = datetime(2026, 12, 1, 12, tzinfo=timezone.utc)
+    for index in range(240):
+        camera.frame(at + timedelta(seconds=(index - 240) / 20), b'frame', (1, 1))
+    camera.begin(SimpleNamespace(at=at))
+    assert camera.capture.frames[0][0] == at - timedelta(seconds=10)
+    assert len(camera.capture.frames) == 50
+
+
 @pytest.mark.parametrize('simulation, source', [(False, 'go2_front'), (True, 'simulation_camera')])
 def test_retained_fall_is_served_through_measured_recovery(maps, seeded, tmp_path, simulation, source):
     http, _, root = maps
