@@ -146,6 +146,8 @@ it('R3 · R17 · R31: the live front camera and its label move to the inset with
 });
 
 it('R19: the idle robot opens the mission registration screen', async () => {
+  // 23:30 뒤에는 오늘 남은 칸이 없어 일정을 묻지 않는다(missiontab firstTimes) · 낮 시각에 고정해 언제 돌려도 같게
+  vi.setSystemTime(new Date(2026, 11, 1, 12, 5));
   vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', robot_name: 'Go2-7', state: 'FREE' }] } as never);
   open();
   click('[data-u4-go-mission]');
