@@ -4451,6 +4451,8 @@ export interface SessionList {
 export interface SimCatalog {
   worlds: SimWorld[];
   slots: string[];
+  /** Unclaimed start candidates with a provisioned pass key. Snapshot only. */
+  available_slots?: string[];
   max_robots: number;
   launcher: "fake" | "native-single" | "mujoco-local";
   manager_instance_id: string | null;
