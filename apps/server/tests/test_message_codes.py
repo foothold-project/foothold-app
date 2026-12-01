@@ -97,8 +97,9 @@ def test_registry_codes_are_upper_snake_with_a_params_schema_each():
     from apps.contracts import messages as R
     from apps.contracts import models as C
     assert R.MESSAGE_PARAMS and all(UPPER_SNAKE.match(code) for code in R.MESSAGE_PARAMS)
-    assert set(R.MESSAGE_PARAMS) == set(R.EVENT_MESSAGE_PARAMS) | set(R.NOTICE_TITLE_CODES)
-    assert not set(R.EVENT_MESSAGE_PARAMS) & set(R.NOTICE_TITLE_CODES)
+    assert set(R.MESSAGE_PARAMS) == set(R.EVENT_MESSAGE_PARAMS) | set(R.NOTICE_BODY_PARAMS) | set(R.NOTICE_TITLE_CODES)
+    parts = (set(R.EVENT_MESSAGE_PARAMS), set(R.NOTICE_BODY_PARAMS), set(R.NOTICE_TITLE_CODES))
+    assert all(not a & b for i, a in enumerate(parts) for b in parts[i + 1:])
     for code, params in R.MESSAGE_PARAMS.items():
         assert set(params) <= set(R.PARAM_TYPES), (code, params)
     assert set(C.MessageParamsByCode.model_fields) == set(R.MESSAGE_PARAMS)
@@ -181,7 +182,8 @@ def test_notification_titles_have_codes_and_keep_the_korean_title():
     from apps.server.fh_server import notifications
     expected = {**OLD_TITLES, 'DEMO_TEMP_CAUTION': '관절 온도 주의',
                 'DEMO_TEMP_WARNING': '관절 온도 경고', 'DEMO_PERSON_STOP': '사람 감지 정지',
-                'JOINT_TEMP_SPIKE': '관절 온도 급상승', 'JOINT_TEMP_OUTLIER': '한 관절만 뜨거움'}
+                'JOINT_TEMP_SPIKE': '관절 온도 급상승', 'JOINT_TEMP_OUTLIER': '한 관절만 뜨거움',
+                'STOP': '정지 잠금'}  # 사람 STOP → NOTICE_STOP_LATCHED (12/01)
     assert set(notifications.KINDS) == set(expected)
     assert set(notifications.TITLES) == set(R.NOTICE_TITLE_CODES)
     for code, title in expected.items():

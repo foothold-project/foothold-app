@@ -175,8 +175,6 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_HANDOVER_RECEIVED': ('time', 'points', 'points_text', 'robot', 'scenario'),
     'RUN_HANDOVER_FAILED': ('time', 'reason', 'robot', 'scenario'),
     'STOP': ('time', 'person', 'robot'),
-    # 정지 잠금 알림 전용 (조정 12/01): 웹이 문장을 만든다. actor 는 누른 사람 · 모르면 null.
-    'STOP_LATCHED': ('robot', 'actor'),
     'STOP_CONFIRM_FAILED': ('time', 'robot'),
     'AUDIT_DROPPED': ('time', 'count', 'count_text', 'robot'),
     'AUDIT_QUARANTINED': ('time', 'robot'),
@@ -261,5 +259,9 @@ NOTICE_TITLE_CODES = (
     'NOTICE_LINK_LOST', 'NOTICE_BATTERY_LOW', 'NOTICE_ROUTE_DEVIATION', 'NOTICE_RUN_FAILED', 'NOTICE_RUN_COMPLETED',
 )
 
+# notification body codes: values only, the screen writes the sentence (no server KO template, not an event code).
+# STOP_LATCHED (조정 12/01): actor 는 STOP 을 누른 사람 · 모르면 null.
+NOTICE_BODY_PARAMS = {'STOP_LATCHED': ('robot', 'actor')}
+
 # The one registry: every message code -> its params.
-MESSAGE_PARAMS = {**EVENT_MESSAGE_PARAMS, **{code: () for code in NOTICE_TITLE_CODES}}
+MESSAGE_PARAMS = {**EVENT_MESSAGE_PARAMS, **NOTICE_BODY_PARAMS, **{code: () for code in NOTICE_TITLE_CODES}}
