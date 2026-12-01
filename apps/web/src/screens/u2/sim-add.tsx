@@ -151,9 +151,9 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const dot = picked && typeof picked !== 'string' && picked.start && ver ? toPixel(ver, picked.start.x!, picked.start.y!) : null;
   const myPrevious = data?.robots.items.find((r) => r.owner_id === user.id);
   const recovery = data?.robots.cleanup?.some((r) => r.owner_id === user.id);
-  const available = data?.catalog.slots.find((id) =>
-    !excluded.includes(id) && !data.robots.items.some((r) => r.robot_id === id)
-    && !data.robots.cleanup?.some((r) => r.robot_id === id));
+  const candidates = data?.catalog.available_slots ?? data?.catalog.slots.filter((id) =>
+    !data.robots.items.some((r) => r.robot_id === id) && !data.robots.cleanup?.some((r) => r.robot_id === id));
+  const available = candidates?.find((id) => !excluded.includes(id));
   const blocked = !data ? message || LOADING_MAPS
     : myPrevious ? ROBOT_EXISTS
     : recovery ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
