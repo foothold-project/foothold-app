@@ -114,7 +114,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     fake.root = house();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     let p: Proj | null = null;
-    await act(async () => { root!.render(<MissionMap3D v={V} ready={(x) => { p = x; }} off={(w) => { throw new Error(`off: ${w}`); }}><input data-t aria-label="글" /></MissionMap3D>); });
+    await act(async () => { root!.render(<MissionMap3D v={V} ready={(x) => { p = x; }} off={(w) => { throw new Error(`off: ${w}`); }} resetView><input data-t aria-label="글" /></MissionMap3D>); });
     for (let k = 0; k < 8 && !p; k++) await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
     expect(p).toBeTruthy();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance'] });
@@ -123,6 +123,19 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
   const cam = (el: HTMLElement) => el.dataset.cam!.split(',').map(Number);
   const key = (t: Element, code: string, type = 'keydown') => { const e = new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }); act(() => { t.dispatchEvent(e); }); return e; };
   const run = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+  it('처음 시점은 한 프레임에 뛰지 않고 카메라를 시작 자세로 돌린다', async () => {
+    const el = await mount(), home = cam(el);
+    key(el, 'KeyW'); run(700); key(el, 'KeyW', 'keyup'); run(1500);
+    const moved = cam(el);
+    expect(moved).not.toEqual(home);
+    act(() => el.querySelector<HTMLButtonElement>('[data-map-home]')!.click());
+    run(17);
+    expect(cam(el)).not.toEqual(moved);
+    expect(cam(el)).not.toEqual(home);
+    run(1600);
+    expect(cam(el)).toEqual(home);
+    expect(document.activeElement).toBe(el);
+  });
   it('1 W 를 쥔 동안 앞으로 · 첫 틀은 조금만(부드럽게) · 놓으면 멈춤 · ← 는 방향만 · 칸은 초점을 받음(tabIndex 0)', async () => {
     const el = await mount();
     expect(el.tabIndex).toBe(0);

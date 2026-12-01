@@ -435,9 +435,10 @@ describe('W152 PC 스캔 화면 · 지도 탭 (mai 08:30)', () => {
     expect(v).not.toContain('화면에 아직 받은 칸이 없습니다');
     expect(v).not.toContain('보이게 고른 지도에 아직 받은 칸이 없습니다');
   });
-  it('(a2) 스캔 전(세션 없음) 안내는 그대로', async () => {
+  it('(a2) 스캔 전에는 지도가 비어 있어도 할 일은 스캔 시작 단추 한 곳에 보인다', async () => {
     await openWith(null); await click(rows()[0]);
-    expect($('[data-scan-view]')!.textContent).toContain('아직 받은 지도가 없습니다.');
+    expect($('[data-scan-view]')!.textContent).not.toContain('아직 받은 지도가 없습니다.');
+    expect($('[data-scan-act="start"]')?.textContent).toBe('스캔 시작');
   });
   async function mapTab(sites: Reply) {
     serve({ 'GET /sites': sites });
