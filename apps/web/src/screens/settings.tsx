@@ -18,7 +18,7 @@ import { setLang, useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
 import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
-import { Crowd, Network, Pager, Why, grow } from './field-settings';
+import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow } from './field-settings';
 
 /** 서버가 값을 주지 않은 칸: 회색 「없음」 하나(까닭 글 없음 · W125 P1) */
 const NO_VALUE = '없음';
@@ -83,7 +83,7 @@ export function Settings(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> &
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
   const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
     {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, fields: SIM_CAP })}
-    {card({ id: 'siminput', model: m, label: '조종 입력·임무 실행기', fields: SIM_INPUT })}
+    {card({ id: 'siminput', model: m, label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
     {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
   </div>;
   return <div className="st">
@@ -220,12 +220,12 @@ function LanguageCard() {
   </section>;
 }
 
-/** 고정 안전값(로봇 · 서버 코드에 묶인 값 · 보기만) */
-const FIXED: [string, string][] = [['입력이 끊기면 정지', '0.3초 뒤'], ['로봇 출력 마감', '0.30초'], ['실기 서버 경유 조종', '담당·연결·전체 스위치']];
+/** 고정 안전값(로봇 · 서버 코드에 묶인 값 · 보기만). 입력 · 출력 끊김은 에이전트 sink DEADLINE_S 0.30 하나라 한 줄(W179: 「출력 마감」 개발자 말 뺌) */
+const FIXED: [string, string][] = [['입력이나 로봇 출력이 끊기면 정지', '0.3 초 뒤'], ['실기 서버 경유 조종', '담당·연결·전체 스위치']];
 /** 서버 경유 고정 명령(조직 상한으로 늘리거나 비례 조정하지 않는다). 가속 · 멈춤 = 에이전트 sink SERVER_RAMP_S 2.0(세 축 모두) · SERVER_BRAKE_S 0.30.
  *  PC 는 늘 이 돌기 값을 보내므로 회전 상한을 이보다 낮추면 PC 회전 단추가 꺼진다(최대 회전 칸 글) */
 const SERVER_CMD: [string, ReactNode][] = [['앞뒤', '1.5 m/s'], ['옆걸음', '1.0 m/s'], ['돌기', <>{REAL_CAPS.real_max_wz} 라디안/초</>], ['최고 속도까지', '2 초'], ['떼면 멈춤', '0.3 초 안']];
-const SPEED_NOTE = '로봇 상한을 넘지 않음 · 0 은 그 축 끔 · 고정 명령이 상한을 넘으면 STOP';
+const SPEED_NOTE = '0 이면 그 방향 끔 · 로봇 상한 안에서만 · 고정 명령이 이 값보다 빠르면 STOP';
 const LOCK = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }} aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>;
 /** 폰 설정 판의 고정 명령 표(접힘) */
 const RealTable = () => <details><summary>서버 경유 고정 명령</summary>{SERVER_CMD.map(([k, v]) => <div key={k} className="st-row"><span>{k}</span><b>{v}</b></div>)}</details>;
@@ -241,12 +241,12 @@ const COMMON = [
 ];
 /** 클립 보관(서버 단위 6 df5f78ed): 값을 저장한 조직만 서버가 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다(사건 기록은 남음).
  *  저장하기 전에는 지우지 않는다 · GET 의 30 은 보이기 기본값일 뿐. 그래서 같은 30 도 «저장» 으로 보낼 수 있고(always), 보내기 전에 되돌릴 수 없다는 확인을 받는다 */
-const CLIP = [num('clip_retention_days', '보관 기간', '일', 1, 365, 1, { hint: '지난 영상만 지움 · 사건 기록은 남음 · 저장 전에는 안 지움' })];
+const CLIP = [num('clip_retention_days', '보관 기간', '일', 1, 365, 1, { hint: '기간이 지난 영상만 지움 · 사건 기록은 남음' })];
 export const clipWarn = (n: unknown) => `저장하면 ${n} 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다.`;
 const DEMO = [num('show_demo_label', '데모 로봇에 「데모」 표시', '', 0, 1, 1, { kind: 'switch' })];
 const LEASE = [
   num('lease_request_timeout_s', '조종권 요청 응답 시간', '초', 5, 30, 1),
-  num('link_loss_wait_s', '연결 끊김 대기 시간', '초', 0, 30, 1, { hint: '임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초' }),   // 에이전트 session: 임무 RUNNING 중 서버가 이 시간 이상 조용하면 core.stop · 임무 PAUSED(LINK_LOSS_TIMEOUT) · 잠그지 않음 · 손 조종 · 목표점은 이 값과 관계없이 3 초
+  num('link_loss_wait_s', '연결 끊김 대기 시간', '초', 0, 30, 1, { hint: '임무 중 끊기면 이 시간 뒤 멈춤 · 최소 3 초' }),   // 에이전트 session: 임무 RUNNING 중 서버가 이 시간 이상 조용하면 core.stop · 임무 PAUSED(LINK_LOSS_TIMEOUT) · 잠그지 않음 · 손 조종 · 목표점은 이 값과 관계없이 3 초
 ];
 const REAL = [
   num('real_max_vx', '최대 전진 속도', 'm/s', 0, 1.5, 0.05, { hint: '기본 1.5' }),
@@ -262,9 +262,9 @@ const SIM_CAP = [
 ];
 const SIM_INPUT = [
   num('sim_key_vx', '키보드 전진 속도', 'm/s', 0.1, 1.5, 0.05, { cap: true, hint: '기본 1.5' }),
-  num('stick_deadzone', '막대 데드존', '', 0, 0.5, 0.01),
-  num('sim_runner_vx', '시뮬 임무 실행기 최대 전진', 'm/s', 0.1, 1.5, 0.05, { cap: true }),
-  num('sim_runner_wz', '시뮬 임무 실행기 최대 회전', '라디안/초', 0.1, 1, 0.05),
+  num('stick_deadzone', '스틱 데드존', '', 0, 0.5, 0.01),
+  num('sim_runner_vx', '시뮬 임무 최대 전진', 'm/s', 0.1, 1.5, 0.05, { cap: true }),
+  num('sim_runner_wz', '시뮬 임무 최대 회전', '라디안/초', 0.1, 1, 0.05),
 ];
 const SIM_VIEW = [num('lidar_view_m', '라이다 표시 거리', 'm', 1, 30, 1)];
 /** 화면 요청은 모두 로그인 세션의 취소 신호(cancel)를 넘긴다 — 세션이 끝난 뒤 온 답(401 포함)은 api 가 버린다 */
@@ -292,9 +292,9 @@ function useOrg(cancel?: AbortSignal) {
 /** model: 고치는 모델 id(없으면 공통 값). 초안의 null = 저장하면 그 칸을 공통으로 되돌림(모델 칸만) */
 /** confirm = 실기 값: 저장 전에 바뀌는 값(지금 → 새 값)을 보이고 «이대로 저장»을 한 번 더 받는다.
  *  always = 값이 같아도 보냄(기본 표시값과 저장한 값이 뜻이 다른 칸) · warn = 확인 단계에 보일 되돌릴 수 없는 일 한 줄 */
-type CardProps = { org: Org; admin: boolean; id: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[]; top?: ReactNode } & Cancel;
+type CardProps = { org: Org; admin: boolean; id: string; whyId?: string; model?: string; label: string; note?: string; bad?: string; cap?: boolean; confirm?: boolean; always?: boolean; warn?: (patch: Record<string, number | boolean | null>) => string; fields: Field[]; top?: ReactNode } & Cancel;
 /** 조직 값 카드 하나의 초안 · 확인 · 저장 · 서버 거절을 칸에 붙이는 일(그리는 꼴과 나눔: 폰 = OrgCard 옛 판, PC 설정 u9 = OrgCardU9 · W54) */
-function useOrgForm({ org, admin, id, model, confirm, always, warn, fields, cancel }: CardProps) {
+function useOrgForm({ org, admin, id, whyId, model, confirm, always, warn, fields, cancel }: CardProps) {
   const { saved } = org, [draft, setDraft] = useState<Record<string, string | boolean | null>>({});
   const [msg, setMsg] = useState<Msg>(null), [errs, setErrs] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [check, setCheck] = useState<string | null>(null), [warned, setWarned] = useState('');
   const over: Record<string, number | boolean> = (model && saved?.model_overrides?.[model]) || {};
@@ -312,7 +312,7 @@ function useOrgForm({ org, admin, id, model, confirm, always, warn, fields, canc
   const say = (f: Field, v: unknown) => (typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v ?? '기본값'}${f.unit ? ` ${f.unit}` : ''}`);
   // 되돌리기도 저장 때 한꺼번에 보낸다 — 최대·최소를 함께 되돌릴 때 중간 상태가 교차 검사에 걸리지 않게
   const back = (f: Field) => { const rest = { ...draft }; delete rest[f.key]; setDraft(f.key in over ? { ...rest, [f.key]: null } : rest); setErrs({ ...errs, [f.key]: '' }); };
-  const pre = model ? `${model}-` : '', why = admin ? undefined : `why-${pre}${id}`;
+  const pre = model ? `${model}-` : '', why = admin ? undefined : whyId ?? `why-${pre}${id}`;
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!saved || busy) return;
@@ -705,8 +705,7 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties }) {
     {model && admin && own(f) && <button type="button" className="btns sb" onClick={() => back(f)}>공통으로 되돌리기</button>}
   </div>;
   const head = <div className="ph"><span className="ttl">{label}</span>{bad && <span className="rp u9-bad">{bad}</span>}<span className="only">총괄만</span>{cap && <span className="rp u9-tag">{CAP_TAG}</span>}
-    <span className="u9-act">{!admin && <span id={why} className="mu2 u9-orgwhy" data-why>{NO_EDIT}</span>}
-      {saved && check !== null && <button type="button" className="btns sb" onClick={() => setCheck(null)}>취소</button>}
+    <span className="u9-act">{saved && check !== null && <button type="button" className="btns sb" onClick={() => setCheck(null)}>취소</button>}
       {saved && <button type="submit" className="btnp sb" disabled={!admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>}</span></div>;
   const lead = note && <p className="mu2 u9-note">{note}</p>;
   return <section className={frame ? 'pane u9-org' : 'u9-sub'} style={frame} aria-label={label} data-u9-org={p.id}>
@@ -719,18 +718,20 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties }) {
 }
 
 export type OrgPageId = 'robot' | 'safety' | 'clip';
+const ORG_WHY = 'u9-org-why';
 /** 설정 u9 의 로봇 · 안전 · 기록과 클립(1920 × 1080 무대 자리). W125(팀장 P1 · 12/01): 조작 · 사용자 칸처럼 머리 줄 + 줄만, 설명 글 없음 · 없는 값은 회색 「없음」 하나.
  *  칸 높이는 내용만큼(.u9-col 세로 묶음 · .u9-pair 가로 묶음은 옆 칸끼리 같은 높이) · 값 · 저장 · 확인 · 총괄만 규칙은 위 useOrgForm 그대로 */
 export function OrgPage({ page, user, refresh, cancel }: { page: OrgPageId; user: User; refresh: () => void; cancel?: AbortSignal }) {
   const admin = user.role === 'ORG_ADMIN', org = useOrg(cancel);
-  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} {...p} />;
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} whyId={ORG_WHY} {...p} />;
   const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
   const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
-  const err = org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>;
+  // 총괄만 까닭은 머리 줄에 한 번(W179 · 같은 말 두 번 없음): 칸마다 회색 저장 단추 · 칸이 이 한 줄을 가리킨다
+  const err = <>{org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>}{!admin && <span id={ORG_WHY} className="mu2 u9-orgwhy" data-why>{ONLY_ADMIN}</span>}</>;
   if (page === 'robot') {
     const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
       {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, fields: SIM_CAP })}
-      {card({ id: 'siminput', model: m, label: '조종 입력·임무 실행기', fields: SIM_INPUT })}
+      {card({ id: 'siminput', model: m, label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
       {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
     </div>;
     return <>

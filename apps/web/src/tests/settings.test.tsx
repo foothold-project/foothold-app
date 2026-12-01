@@ -374,9 +374,9 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect(await names('controls')).toEqual([]);
     expect(await names('robot')).toEqual(['lease_request_timeout_s', 'link_loss_wait_s', 'battery_low_pct', 'run_min_battery_pct', 'deviation_m',
       'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
-    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초');
+    expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 멈춤 · 최소 3 초');
     expect(en('최고 속도까지')).toBe('To top speed'); expect(en('떼면 멈춤')).toBe('Stop on release');
-    expect(en('임무 중 끊기면 이 시간 뒤 임무 멈추고 섬 · 최소 3 초')).toBe('During a mission, pause and stand after this long without link · at least 3 s');
+    expect(en('임무 중 끊기면 이 시간 뒤 멈춤 · 최소 3 초')).toBe('During a mission, stops after this long without link · at least 3 s');
     expect(en('기본 2.5 · 낮추면 PC 회전 단추 꺼짐')).toBe('Default 2.5 · lower turns off the PC turn keys');
     expect(legacy().querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
     expect(legacy().querySelector('section[aria-label="로봇"]')).not.toBeNull();
@@ -444,7 +444,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     await go('safety');
     const cap = card('속도 제한');
     expect(cap.textContent).toContain('실기 미검증');
-    expect(cap.textContent).toContain('로봇 상한을 넘지 않음');
+    expect(cap.textContent).toContain('로봇 상한 안에서만');   // W179: 「축」 대신 「방향」 · 짧은 말 순서
     expect($<HTMLInputElement>('input[name="real_max_wz"]', cap)!.value).toBe('2.5');
     for (const [name, value, max] of [['real_max_vx', '0', '1.5'], ['real_max_vx_back', '.5', '1.5'], ['real_max_vy', '.2', '1'], ['real_max_wz', '.3', '2.5']]) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`, cap)!;
@@ -506,7 +506,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, 'PATCH /org/settings': err(422, 'VALIDATION', MSG) }));
     await open();
     await go('robot');
-    const c = card('조종 입력·임무 실행기'), inp = $<HTMLInputElement>('input[name="sim_key_vx"]', c)!;
+    const c = card('조종 입력 · 시뮬 임무'), inp = $<HTMLInputElement>('input[name="sim_key_vx"]', c)!;
     setVal(inp, '0.9');
     await submit($('form', c)!);
     expect(sent('PATCH', '/org/settings')[0].body).toEqual({ sim_key_vx: 0.9 });
@@ -532,7 +532,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
       inputs.push(...legacy().querySelectorAll<HTMLInputElement>('form input[name]'));
       saves.push(...[...legacy().querySelectorAll<HTMLButtonElement>('button')].filter((b) => b.textContent === '저장'));
       for (const i of legacy().querySelectorAll<HTMLInputElement>('form input[name]')) expect(i.type === 'number' ? i.readOnly : i.disabled, i.name).toBe(true);
-      for (const b of [...legacy().querySelectorAll<HTMLButtonElement>('button')].filter((x) => x.textContent === '저장')) { expect(b.disabled).toBe(true); expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe('조직 기준값은 총괄 운영 관리자만 바꿀 수 있습니다.'); }
+      for (const b of [...legacy().querySelectorAll<HTMLButtonElement>('button')].filter((x) => x.textContent === '저장')) { expect(b.disabled).toBe(true); expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe('총괄만 바꿀 수 있습니다'); }   // W179: 까닭은 머리 줄에 한 번(칸마다 되풀이하지 않음)
       if (id === 'robot') expect(legacy().querySelector('section[aria-label="로봇"]')).toBeNull();
     }
     expect(inputs).toHaveLength(19);
@@ -604,7 +604,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
     await chip('기본 걷기');
     expect(field('nvidia-demo', 'sim_key_vx').value).toBe('0.45');
-    await submit(form('nvidia-demo', '조종 입력·임무 실행기'));
+    await submit(form('nvidia-demo', '조종 입력 · 시뮬 임무'));
     expect(sent('PATCH', '/org/settings').map((c) => c.body)).toEqual([{ model_overrides: { 'nvidia-demo': { sim_key_vx: 0.45 } } }]);
     expect(tag('nvidia-demo', 'sim_key_vx')).toBe('이 모델 값');
     expect(tag('start-demo', 'sim_key_vx')).toBe('공통 값 사용(0.4 m/s)');
@@ -616,7 +616,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     await chip('START');
     setVal(field('start-demo', 'sim_key_vx'), '0.4');
     expect(tag('start-demo', 'sim_key_vx')).toBe('공통 값 사용(0.4 m/s)');
-    await submit(form('start-demo', '조종 입력·임무 실행기'));
+    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
     expect(sent('PATCH', '/org/settings')).toHaveLength(0);
   });
   it('되돌리기: 저장 전엔 공통 값이 보이고, 저장하면 null PATCH — 두 칸을 한 번에 보냄, 공통 값 사용으로 돌아감', async () => {
@@ -643,7 +643,7 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     setVal(field('start-demo', 'sim_key_vx'), '0.45');
     await click(btn('공통으로 되돌리기', scope('start-demo')));
     expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
-    await submit(form('start-demo', '조종 입력·임무 실행기'));
+    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
     expect(sent('PATCH', '/org/settings')).toHaveLength(0);
   });
   it('모델 교차 오류: id 뗀 서버 문구를 칸 옆에 / 범위 오류: 그 칸 옆에 허용 범위 / 빈 칸: 보내지 않음(null=되돌리기로 오인 금지)', async () => {
@@ -655,17 +655,17 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     await chip('START');
     const key = field('start-demo', 'sim_key_vx');
     setVal(key, '0.9');
-    await submit(form('start-demo', '조종 입력·임무 실행기'));
+    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
     const why = key.getAttribute('aria-describedby')!.split(' ').map((i) => document.getElementById(i)!);
     expect(why[0].textContent).toBe(MSG);
     expect(key.closest('label')!.contains(why[0])).toBe(true);
     rep = err(422, 'VALIDATION', 'start-demo: sim_key_vx 값의 형식과 범위를 확인하세요.');
     setVal(key, '9');
-    await submit(form('start-demo', '조종 입력·임무 실행기'));
+    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
     expect(key.closest('label')!.textContent).toContain('허용 범위: 키보드 전진 속도 0.1~1.5 m/s');
     const n = sent('PATCH', '/org/settings').length;
     setVal(key, '');
-    await submit(form('start-demo', '조종 입력·임무 실행기'));
+    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
     expect(sent('PATCH', '/org/settings')).toHaveLength(n);
     expect(key.closest('label')!.textContent).toContain('값을 입력하세요.');
   });

@@ -494,7 +494,7 @@ describe('조직 기준값', () => {
     expect($<HTMLInputElement>('input[name="battery_low_pct"]')!.readOnly).toBe(true);
     const save = orgSave()!;
     expect(save.disabled).toBe(true);
-    expect(document.getElementById(save.getAttribute('aria-describedby')!)!.textContent).toBe('조직 기준값은 총괄 운영 관리자만 바꿀 수 있습니다.');
+    expect(document.getElementById(save.getAttribute('aria-describedby')!)!.textContent).toBe('총괄만 바꿀 수 있습니다');   // W179: 설정 u9 는 까닭을 머리 줄에 한 번(다른 설정 칸과 같은 말)
     expect(calls.some((c) => c.method === 'PATCH')).toBe(false);
   });
   it('총괄: 바뀐 칸만 PATCH, 범위 밖이면 서버 문구 + 어느 칸의 허용 범위', async () => {

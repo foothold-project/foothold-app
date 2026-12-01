@@ -131,10 +131,11 @@ describe('계정(u9_1)', () => {
     expect(texts('[data-u9-act]').map((t) => t!.replace(/^.*?\d\d:\d\d/, ''))).toEqual(['로그인', '로그아웃', '비밀번호 바꿈모든 기기에서 로그아웃됨']);
     expect($('[data-u9-pw-at]').textContent).toMatch(/^11\/20 에 바꿈$/);
   });
-  it('서버가 값을 못 주면 지어내지 않고 「서버에 값 없음」', async () => {
+  // W179(조정 18:36): 빈 상태 글 · 개발자 말 금지라 「서버에 값 없음」 대신 비움(지어내지 않는 것은 그대로)
+  it('서버가 값을 못 주면 지어내지 않고 비움', async () => {
     serve({ ...base(), 'GET /me': { status: 500, body: { error: { code: 'X', message: '서버 오류', detail: {} } } }, 'GET /events': list([]) }); await open();
-    expect($('[data-u9-me]').textContent).toBe(`아이디 ${NO} · 마지막 로그인 ${NO}`);
-    expect($('[data-u9-pw-at]').textContent).toBe(NO);
+    expect($('[data-u9-me]').textContent).toBe('');
+    expect($('[data-u9-pw-at]').textContent).toBe('');
     expect(pane('최근 활동').textContent).toContain('최근 활동이 없습니다.');
   });
   it('로그인 기기(총괄만) = 모든 사용자의 살아 있는 세션, 끊기 → DELETE 후 다시 받음. 운영자에게는 칸도 요청도 없음', async () => {

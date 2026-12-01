@@ -445,7 +445,7 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
     serve({ clip_retention_days: 30 }, (b) => ({ status: 200, body: { clip_retention_days: 30, ...b } }));
     await open(ADMIN, 'clip');
     const card = $('section[aria-label="클립 보관 기간"]')!;
-    expect(card.textContent).toContain('저장 전에는 안 지움');   // W125: 설명 문단 대신 칸 아래 짧은 한 줄
+    expect(card.textContent).toContain('기간이 지난 영상만 지움');   // W125: 설명 문단 대신 칸 아래 짧은 한 줄 · W179: 「저장 전에는 안 지움」 은 저장 확인 글(clipWarn)이 말하므로 뺌
     expect(card.textContent).not.toContain('기본 30');
     expect(card.textContent).not.toContain('자동 정리는 아직');
     act(() => submit().click()); await flush();
@@ -458,7 +458,7 @@ describe('클립 보관 기간(서버 단위 6 · 저장하면 지움)', () => {
     expect(clipReason({ status: 'FAILED', reason: 'CLIP_EXPIRED' } as never)).toBe(CLIP_EXPIRED);
     expect(en(CLIP_EXPIRED)).toBe('This clip has passed its retention period and was deleted.');
     expect(en(clipWarn(7))).toBe("Once saved, videos older than 7 days are deleted, and deleted videos can't be recovered.");
-    for (const t of ['보관 기간', '지난 영상만 지움 · 사건 기록은 남음 · 저장 전에는 안 지움']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
+    for (const t of ['보관 기간', '기간이 지난 영상만 지움 · 사건 기록은 남음']) expect(en(t), t).toMatch(/^[^가-힣]+$/);
   });
 });
 
