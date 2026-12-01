@@ -820,10 +820,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     const group = wall.slice(index * pageSize, (index + 1) * pageSize);
     const rows = group.length > 5 ? 2 : 1;
     const g = small ? fillWallRows(group.length, { cols: Math.ceil(group.length / rows), rows, zoom }) : largeGrid;
+    const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
     return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}`}
       aria-hidden={out || undefined} ref={(el) => { el?.toggleAttribute('inert', moving); }}
       onAnimationEnd={(e) => { if (moving && !out && e.target === e.currentTarget) finishTurn(); }}>
-      <div className="identity"><h2>{index === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+      <div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{index === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
       <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
         style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`,
           gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,196px)' : '1fr'})` }}
