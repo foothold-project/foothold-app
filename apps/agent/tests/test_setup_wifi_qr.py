@@ -1,11 +1,17 @@
 """wifiqr-1202 robot side: one QR -> field Wi-Fi + offer code. Fake nmcli runner only; no real network change."""
 import base64
+from functools import partial
 import json
+import sys
+import threading
+import time
+from types import SimpleNamespace
 
 import pytest
+import qrcode
 
-from foothold_agent.setup.pairing import (SetupQr, WifiSwitchFailed, build_setup_qr, join_wifi,
-                                          parse_setup_qr)
+from foothold_agent.setup.pairing import (SetupQr, WifiSwitchFailed, build_setup_qr, front_camera_frame, join_wifi,
+                                          parse_setup_qr, read_offer_qr_from_front_camera)
 
 CODE = 'Ab3_-' + 'x' * 19
 PSK = 'field-wifi-PW-7731'
@@ -311,3 +317,117 @@ def test_wrong_kind_of_qr_refused_before_any_change(text, credentials):
     with pytest.raises(WifiSwitchFailed) as error:
         run_setup(fake, server, text=text, credentials=credentials)
     assert error.value.reason == 'QR_INVALID' and fake.calls == [] and server.posts == []
+
+
+def qr_png(path, text, variant='clear'):
+    import cv2
+
+    code = qrcode.QRCode(box_size=7, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    code.add_data(text)
+    code.make_image().save(path)
+    image = cv2.imread(str(path))
+    if variant == 'blurred':
+        image = cv2.GaussianBlur(image, (7, 7), 1.6)
+    if variant == 'rotated':
+        image = cv2.copyMakeBorder(image, 110, 110, 110, 110, cv2.BORDER_CONSTANT, value=(255, 255, 255))
+        center = (image.shape[1] / 2, image.shape[0] / 2)
+        rotation = cv2.getRotationMatrix2D(center, 24, 1)
+        image = cv2.warpAffine(image, rotation, image.shape[:2][::-1], borderValue=(255, 255, 255))
+    assert cv2.imwrite(str(path), image)
+    return path
+
+
+@pytest.fixture
+def blank_qr_frame(tmp_path):
+    import cv2
+    import numpy as np
+
+    path = tmp_path/'blank.png'
+    assert cv2.imwrite(str(path), np.full((240, 320, 3), 255, dtype=np.uint8))
+    return path.read_bytes()
+
+
+@pytest.mark.parametrize('variant', ['clear', 'blurred', 'rotated'])
+def test_front_camera_reads_setup_qr_image(tmp_path, variant):
+    expected = qr()
+    path = qr_png(tmp_path/'setup.png', expected, variant)
+    assert read_offer_qr_from_front_camera(frame_source=lambda **_: path.read_bytes(), timeout=2) == expected
+
+
+def test_front_camera_ignores_other_frames_until_setup_qr(tmp_path, blank_qr_frame):
+    other = qr_png(tmp_path/'other.png', 'https://example.invalid')
+    setup = qr_png(tmp_path/'setup.png', qr())
+    frames = iter((b'bad frame', blank_qr_frame, other.read_bytes(), setup.read_bytes()))
+    assert read_offer_qr_from_front_camera(frame_source=lambda **_: next(frames), timeout=2) == qr()
+
+
+def test_front_camera_source_reuses_setup_dds_client(monkeypatch):
+    calls = []
+    samples = iter([(1, b''), (0, [1, 2, 3])])
+
+    class FakeCamera:
+        def __init__(self):
+            calls.append('open')
+
+        def Init(self):
+            calls.append('init')
+
+        def SetTimeout(self, timeout):
+            assert 0 < timeout <= .1
+
+        def GetImageSample(self):
+            calls.append('read')
+            return next(samples)
+
+    monkeypatch.setitem(sys.modules, 'unitree_sdk2py.go2.video.video_client', SimpleNamespace(VideoClient=FakeCamera))
+    subscriptions = SimpleNamespace(video_client=None, video_lock=threading.Lock())
+    assert front_camera_frame(subscriptions, timeout=.4) is None
+    assert front_camera_frame(subscriptions, timeout=.4) == bytes([1, 2, 3])
+    assert calls == ['open', 'init', 'read', 'read']
+
+
+def test_front_camera_times_out_without_qr(blank_qr_frame):
+    limits = []
+
+    def frame(*, timeout):
+        limits.append(timeout)
+        return blank_qr_frame
+
+    started = time.monotonic()
+    assert read_offer_qr_from_front_camera(frame_source=frame, timeout=.25) is None
+    elapsed = time.monotonic() - started
+    assert .23 <= elapsed < .45
+    assert len(limits) >= 2 and .25 >= limits[0] > limits[-1] > 0
+
+
+def test_front_camera_timeout_bounds_stuck_source(tmp_path):
+    setup = qr_png(tmp_path/'late.png', qr()).read_bytes()
+    entered, release = threading.Event(), threading.Event()
+
+    def frame(*, timeout):
+        entered.set()
+        release.wait(2)
+        return setup
+
+    started = time.monotonic()
+    try:
+        assert read_offer_qr_from_front_camera(frame_source=frame, timeout=.25) is None
+        assert entered.is_set()
+        assert time.monotonic() - started < .45
+    finally:
+        release.set()
+
+
+@pytest.mark.parametrize('wifi_only', [False, True])
+def test_setup_uses_front_camera_reader_end_to_end(tmp_path, wifi_only):
+    fake, server = Fake(), FakeServer()
+    image = qr_png(tmp_path/'setup.png', qr(**({'wifi_only': True} if wifi_only else {})))
+    reader = partial(read_offer_qr_from_front_camera, frame_source=lambda **_: image.read_bytes(), timeout=2)
+    pairing = setup_with_qr(reader, serial='2234-5678', runner=fake.run, online_for=lambda _: fake.online,
+                            pairing_factory=server.factory, credentials=saved() if wifi_only else None)
+
+    assert server.stages() == [('SWITCHING', None), ('JOINED', None)]
+    assert fake.connected
+    claims = [body for path, body in server.posts if path.endswith('/claim')]
+    assert claims == ([] if wifi_only else [{'code': CODE, 'robot_serial': '2234-5678'}])
+    assert (pairing is None) == wifi_only

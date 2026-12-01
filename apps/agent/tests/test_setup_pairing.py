@@ -865,17 +865,38 @@ def setup_qr_post(calls, *, paired=True):
 
 
 def test_first_run_setup_qr_joins_wifi_then_claims_and_pairs(tmp_path):
+    import cv2
+
     from foothold_agent.setup.__main__ import connect
-    from test_setup_wifi_qr import CODE, Fake, qr
+    from test_setup_wifi_qr import CODE, Fake, qr, qr_png
+
+    image = cv2.imread(str(qr_png(tmp_path/'setup.png', qr())))
+    written, jpeg = cv2.imencode('.jpg', image)
+    assert written
+    camera_calls = []
+
+    class FakeCamera:
+        def SetTimeout(self, timeout):
+            assert 0 < timeout <= .1
+
+        def GetImageSample(self):
+            camera_calls.append('read')
+            return 0, jpeg.tobytes()
+
+    class CameraSubscriptions(RepairSubscriptions):
+        video_client = FakeCamera()
+        video_lock = threading.Lock()
 
     async def scenario():
         path = tmp_path/'private'/'agent.json'
         calls, used, fake = [], [], Fake()
         async def runtime(value, *args, **kwargs):
             used.append(value.agent_token)
-        await connect(setup_qr_args(path), Status(), asyncio.Event(), **setup_dependencies(),
+        dependencies = {**setup_dependencies(), 'subscriptions_factory': CameraSubscriptions}
+        await connect(setup_qr_args(path), Status(), asyncio.Event(), **dependencies,
                       pairing_factory=lambda server: Pairing(server, post=setup_qr_post(calls)), runtime=runtime,
-                      setup_qr_reader=qr, wifi_runner=fake.run, online_for=lambda server: fake.online)
+                      wifi_runner=fake.run, online_for=lambda server: fake.online)
+        assert camera_calls == ['read']
         assert [c[0] for c in calls] == ['/api/v1/pairing/offer/wifi', '/api/v1/pairing/offer/wifi',
                                          '/api/v1/pairing/offer/claim', f'/api/v1/pairing/{PID}/poll']
         assert calls[2][1] == dict(code=CODE, robot_serial=SERIAL)
