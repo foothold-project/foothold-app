@@ -202,6 +202,34 @@ def test_appended_points_pass_in_order_and_the_last_stops(g):
     assert not g.session.core.latch
 
 
+
+def test_goal_z_comes_back_in_marks_and_does_not_steer(g):
+    """판 1.4 (mai 03:06): 받은 z 는 goal.state marks 로 되돌리기만 한다. 길 · 속도는 x · y 그대로."""
+    goal(g, 1., 0.)
+    flat = step(g, 600, until=lambda: not g.session.goal.active)
+    flat_sent, g.sent[:] = list(g.sent), []
+    assert all('z' not in m for s in flat_sent for m in s.get('marks') or [])  # z 없는 목표: 판 1.3 모양 그대로
+    g.odom.x = g.odom.y = g.odom.yaw = 0.
+    goal(g, 1., 0., z=1.25)
+    high = step(g, 600, until=lambda: not g.session.goal.active)
+    assert [m['path'] for m in g.sent] == [m['path'] for m in flat_sent] and high == flat
+    assert g.sent[-1]['state'] == 'arrived' and [m['z'] for m in g.sent[-1]['marks']] == [1.25]
+    g.sent[:] = []
+    g.odom.x = g.odom.y = g.odom.yaw = 0.
+    goal(g, 1., 0., z=1.25)
+    step(g, 3)
+    goal(g, 2., 0., goal_id='33333333-3333-4333-8333-333333333333', append=True)  # 이어 붙인 점은 z 없음
+    step(g, 3)
+    assert [m.get('z', 'none') for m in g.sent[-1]['marks']] == [1.25, 'none']
+
+
+@pytest.mark.parametrize('z', [float('nan'), float('inf'), '1.0', True])
+def test_bad_goal_z_is_dropped_like_bad_xy(g, z):
+    """z 가 수가 아니거나 NaN · inf 면 x · y 와 같은 규칙: 받지 않고 움직이지 않는다."""
+    goal(g, 1., 0., z=z)
+    step(g, 20)
+    assert not g.session.goal.active and g.sent == [] and not any(g.session.core.out)
+
 T = (math.pi / 2, 10., -5.)   # 위치 맞추기 변환 (dyaw, tx, ty): odom -> 지도 (mapping/reloc.apply)
 MAP = '55555555-5555-4555-8555-555555555555'
 

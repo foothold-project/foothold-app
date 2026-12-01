@@ -150,14 +150,15 @@ class RealGoal:
             goal_id = uuid(frame.get('goal_id'))
         except (ValueError, TypeError, AttributeError):
             return
-        x, y, yaw = frame.get('x'), frame.get('y'), frame.get('yaw')
-        if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y)) or not (
-                yaw is None or (type(yaw) in (int, float) and math.isfinite(yaw))):
+        x, y, yaw, z = frame.get('x'), frame.get('y'), frame.get('yaw'), frame.get('z')
+        if not all(type(v) in (int, float) and math.isfinite(v) for v in (x, y)) or not all(
+                v is None or (type(v) in (int, float) and math.isfinite(v)) for v in (yaw, z)):
             return
         kind = frame.get('frame')
         if kind not in ('odom', 'map'):
             return
-        point = (float(x), float(y), None if yaw is None else float(yaw))
+        # (x, y, yaw, z): z (판 1.4) 는 marks 되돌리기만. 길 찾기 · 따라가기는 [:2] · [2] 만 본다
+        point = (float(x), float(y), None if yaw is None else float(yaw), None if z is None else float(z))
         g = self.goal
         if frame.get('append') is True and g is not None:
             if frame.get('lease_id') != g['lease']:
@@ -331,8 +332,8 @@ class RealGoal:
                 'path': path, 'remaining_m': None if remaining is None else round(remaining, 3), 'policy': policy}
         if g is not None and g['id'] == goal_id:
             at, marks = g['mark'], g['marks']
-            body['marks'] = [{'x': p[0], 'y': p[1], 'yaw': p[2],
+            body['marks'] = [{'x': p[0], 'y': p[1], 'yaw': p[2], **({} if p[3] is None else {'z': p[3]}),
                               'state': 'passed' if k < at else 'current' if k == at else 'pending'}
-                             for k, p in enumerate(marks)]
+                             for k, p in enumerate(marks)]  # z 는 있을 때만: 판 1.3 서버 (extra=forbid) 가 받게
             body['index'] = min(at, len(marks) - 1)
         self.outgoing.append(body)
