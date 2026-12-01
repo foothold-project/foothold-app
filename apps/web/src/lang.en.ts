@@ -466,7 +466,7 @@ export const EN: Record<string, string> = {
   '다른 기기에서 조종 중입니다. 여기로 가져올까요? 그 기기 조종은 끝납니다': 'Another device has control. Take it here? Driving on that device will end.',
   '다른 화면으로 조종이 넘어갔습니다': 'Control moved to another screen.', '다른 연결로 조종이 넘어갔습니다': 'Control moved to another connection.', '휴대폰으로 조종이 넘어갔습니다': 'Control moved to your phone.',
   '휴대폰에서 조종 중입니다. 여기로 가져올까요? 그 휴대폰 조종은 끝납니다': 'Your phone has control. Take it here? Driving on the phone will end.',
-  '엎드린 상태라 로봇이 정지 확인을 못 함': 'Lying down, so the robot cannot confirm the stop', '정지 잠금 · 엎드린 상태라 로봇이 정지 확인을 못 함': 'Stop lock · lying down, so the robot cannot confirm the stop', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
+  '엎드린 상태라 로봇이 정지 확인을 못 함': 'Lying down, so the robot cannot confirm the stop', '로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작': 'Robot status is late, so the lock stays · check the link, then start control', '정지 잠금 · 로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작': 'Stop lock · robot status is late, so the lock stays · check the link, then start control', '정지 잠금 · 엎드린 상태라 로봇이 정지 확인을 못 함': 'Stop lock · lying down, so the robot cannot confirm the stop', '다른 기기로 조종이 넘어갔습니다': 'Control moved to another device.',
   '가져오기': 'Take control', '조종권 가져오기': 'Take control here', '다른 기기에서 조종 중입니다.': 'Another of your devices has control.',
   // A4 요청 기간
   '얼마 동안 조종할까요?': 'How long do you need control?', '긴급 · 조종을 마치면 바로 반납': 'Urgent · returned when you stop driving', '1 시간': '1 hour', '오늘 23:59 까지': 'Until 23:59 today',

@@ -217,3 +217,12 @@ describe('W181 6 · 7 · 8 큰 보기 같은 말 · 개발자 말 · 단추 표'
     expect(box.textContent).toContain(ACT_ALREADY_LYING);
   });
 });
+
+describe('app-lx 19:31 STATE_STALE 거절', () => {
+  it('코드 글자 대신 사람 말 한 줄', async () => {
+    const { refusedText } = await import('../serverdrive');
+    const t = refusedText({ reason: 'STATE_STALE' } as never);
+    expect(t).toBe('로봇 상태가 늦게 와서 풀지 못함 · 연결 확인 뒤 조종 시작');
+    expect(t).not.toContain('STATE_STALE');
+  });
+});
