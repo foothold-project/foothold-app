@@ -224,12 +224,15 @@ function PcToasts({ children }: { children: ReactNode }) {
     const g = barGap(bandEl.current);
     if (g && (g.left !== gap?.left || g.width !== gap?.width)) setGap(g);
   });
-  const shown = [...held, ...(cur ? [cur] : [])];
+  // 혼자 서는 줄(넣는 쪽이 단 data-solo · 스캔 「취소함」): 그 줄이 떠 있는 동안 남는 경고는 쉼 → 그 줄이 빠지면 다시(섬 한 줄 · 차례로 · W160 GATE 9e80e0c7). 정지 줄 · 「로봇에 닿을 길 없음」 은 쉬지 않음
+  const solo = !!cur && (cur.el.props as Record<string, unknown>)['data-solo'] !== undefined;
+  const heldOn = solo ? held.filter((c) => c === stopCard || (c.el.props as Record<string, unknown>)['data-stop-none'] !== undefined) : held;
+  const shown = [...heldOn, ...(cur ? [cur] : [])];
   const tone = shown.length ? isleTop(shown.map((c) => { const t = toneOf(c); return t === 'info' ? null : t; })) : 'caution';
   return <div ref={bandEl} className="fh-band u4" role="status" data-band data-at="top-center" data-wait={queue.length > 1 ? queue.length - 1 : undefined} style={gap ? { left: `${gap.left}px`, width: `${gap.width}px` } : undefined}>
     {!!shown.length && <div className="isle" data-u4-alert="full" data-u4-alert-tone={tone} data-app-isle><div className="ibody"><div className="irows">
-      {!!held.length && <div className="iheld" data-held={held.length} data-open={open || undefined}>
-        {held.map((c, i) => row(c, i === 0 && held.length > 1 ? <button type="button" className="ibtn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${held.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
+      {!!heldOn.length && <div className="iheld" data-held={heldOn.length} data-open={open || undefined}>
+        {heldOn.map((c, i) => row(c, i === 0 && heldOn.length > 1 ? <button type="button" className="ibtn" aria-expanded={open} onClick={() => setOpen((o) => !o)} data-held-toggle>{`경고 ${heldOn.length} · ${open ? '접기' : '펼치기'}`}</button> : null, i))}
       </div>}
       {cur && row(cur)}
     </div></div></div>}
