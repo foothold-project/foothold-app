@@ -7,7 +7,7 @@
  *  시안 「지도에서 보기」(시안 갈 곳 u1_1_walking = 그 로봇 조종 화면의 지도): 사건에 로봇과 지도 · 자리 값(floor_id · map_version_id · pose)이 있으면 #/drive/<로봇 id>.
  *  run_id 가 있으면 «실행 기록 보기»(기록 표와 같은 RunReport)는 시안 밖이라 그 위 작은 둘째 단추로.
  *  시안 밖(같은 결로 새로 그림): 불러오는 중 · 오류 · 빈 목록 한 줄, 기록 0 건 칸, «더 보기» · «다시 시도»(시안 .sbtn), 클립 없는 상태 글.
- *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로. 복귀하면 곧바로 한 번 다시 받음 */
+ *  서버 끊김(c.down · W162): 띠 한 곳이 안내하므로 목록 칸의 불러오는 중 · 오류 · 다시 시도 · 빈 글은 쓰지 않고 받아 둔 목록 그대로(등급 칸은 받아 둔 전체에서 거름 · W166). 복귀하면 곧바로 한 번 다시 받음 */
 import { useEffect, useRef, useState } from 'react';
 import type { Event as Ev, EventClip, JointLogReplay } from '../../../contracts/ts';
 import '../proto/ui.pv.css';
@@ -87,7 +87,9 @@ export function PhoneHistory(c: HistoryCtx) {
     api.notifications(c.cancel).then((r) => { if (live) setUnread(new Set(r.items.filter((x) => !x.read_at && x.event_id).map((x) => x.event_id!))); }, () => {});
     return () => { live = false; };
   }, [c.cancel, back]);
-  const all = useEvents(filter, c.cancel, 50), one = useEvents({ ...filter, severity: g }, c.cancel, 50, !g), ev = g ? one : all;
+  const all = useEvents(filter, c.cancel, 50), one = useEvents({ ...filter, severity: g }, c.cancel, 50, !g);
+  // 끊긴 동안 등급 칸 = 받아 둔 전체 목록에서 그 등급만(서버 답을 기다리지 않음 · W166). 복귀하면 그 칸을 서버로 다시 받는다(아래 back)
+  const ev = !g ? all : down ? { ...all, items: all.items.filter((e) => e.severity === g), busy: false, err: null } : one;
   useEffect(() => { if (!back) return; all.again(); if (g) one.again(); }, [back]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림에서 연 사건(#/history?event_id=…): 목록에 없어도 오른쪽 칸에. 범위 밖 · 없음이면 그렇게 쓴다
   const [focused, setFocused] = useState<Ev | null>(null), [focusErr, setFocusErr] = useState('');
