@@ -31,7 +31,9 @@ describe('PC 시안 머리줄', () => {
     mount('u-lee');
     const bar = $('.proto > .bar');
     expect([...bar.children].map((e) => e.className)).toEqual(['logo', 'tabs', 'rt']);
-    expect($('.bar .logo').textContent).toBe('FOOTHOLD');
+    const logo = $('.bar .logo [data-brand-lit] img[alt="FOOTHOLD"]');
+    expect(logo?.getAttribute('src')).toMatch(/foothold-lockup-primary-dark\.svg$/);
+    expect(logo?.style.height).toBe('16px');
     expect($$('.bar .tabs > span').map((e) => e.textContent)).toEqual(['관제', '로봇', '지도', '임무', '기록', '설정']);
     expect($$('.bar .tabs > span').map((e) => e.className)).toEqual(['on', '', '', '', '', '']);
     const rt = [...$('.bar .rt').children];
@@ -89,6 +91,7 @@ describe('PC 시안 머리줄', () => {
     expect($('[role="menu"] .fh-me').textContent).toBe('김OO(총괄)');
     while (!$('.proto').classList.contains('light')) act(() => { $<HTMLButtonElement>('[role="menu"] [data-theme-pick]').click(); });
     expect($('.proto > .bar')).not.toBeNull();
+    expect($('.bar .logo [data-brand-lit] img[alt="FOOTHOLD"]').getAttribute('src')).toMatch(/foothold-lockup-primary-light\.svg$/);
   });
   it('K-01 조종 중 칩 = 이 연결이 가진 조종권(rt lease · 서버 lease_id) 로봇 · 없으면 칩 없음 · STOP 은 늘 맨 끝', () => {
     mount('u-lee');

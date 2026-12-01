@@ -124,7 +124,7 @@
 /* 화면 오류와 초기 진입 이후의 대기 카드는 입력 칸(.fh-login) 가운데에 둔다. */
 .fh.lg .lg-card:is([data-wait], [data-screen-error]) { min-height: 0; }
 .fh.lg[data-scale] .lg-card:is([data-wait], [data-screen-error]) { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-/* 첫 로딩의 진행 줄은 index.html에 있다. 이 줄은 초기 진입 이후에만 사용한다. */
+/* 첫 로딩은 index.html의 로고로 표시한다. 이 줄은 초기 진입 이후에만 사용한다. */
 .fh.lg .lg-wait { height: 6px; border-radius: 3px; margin-top: 22px; background: rgba(255,255,255,.1); overflow: hidden; }
 .fh.lg .lg-wait i { display: block; width: 36%; height: 100%; border-radius: 3px; background: #00c389; animation: lg-wait 1.3s cubic-bezier(.4,0,.2,1) infinite; }
 @keyframes lg-wait { from { transform: translateX(-100%); } to { transform: translateX(280%); } }

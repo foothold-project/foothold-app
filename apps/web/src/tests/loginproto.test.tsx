@@ -119,11 +119,9 @@ describe('FOOTHOLD 글씨 · 로고 빛 받은 면 (W110)', () => {
     expect(LIT.dark.k3).toBe(0.75);
     expect(LIT.light.k3).toBeLessThan(0.75);
   });
-  it('공식 로고(lit) 와 PC 머리줄 FOOTHOLD 글씨가 같은 필터 · 테마별로 갈림, 글씨 색은 공식 로고 글씨 색', () => {
-    expect(brandCss).toContain('[data-brand-lit], .proto .bar > .logo { filter: url(#fh-lit-d); }');
-    expect(brandCss).toMatch(/:root\[data-theme="light"\] \[data-brand-lit\]:not\(\[data-tone="dark"\]\), \[data-brand-lit\]\[data-tone="light"\],\s*:root\[data-theme="light"\] \.proto \.bar > \.logo \{ filter: url\(#fh-lit-l\); \}/);
-    expect(brandCss).toContain('.proto .bar > .logo { color: #e9e7e1; }');
-    expect(brandCss).toContain(':root[data-theme="light"] .proto .bar > .logo { color: #161c26; }');
+  it('로그인과 PC 머리줄의 공식 로고는 테마에 맞는 조명 필터를 적용한다', () => {
+    expect(brandCss).toContain('[data-brand-lit] { filter: url(#fh-lit-d); }');
+    expect(brandCss).toContain(':root[data-theme="light"] [data-brand-lit]:not([data-tone="dark"]), [data-brand-lit][data-tone="light"] { filter: url(#fh-lit-l); }');
   });
   it('폰 가로 로그인 카드: 시안처럼 오른쪽(28) · 위아래 가운데 · 유리 값', () => {
     expect(u13AppCss).toMatch(/\.u13\[data-u13="login"\] form\.g \{\n    left: auto !important;\n    right: 28px;\n    transform: translateY\(-50%\) !important;/);
