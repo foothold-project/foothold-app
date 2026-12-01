@@ -3611,7 +3611,8 @@ class Realtime:
         self.last_state_received[rid] = received
         if msg.remote_held is not None:
             self.set_remote_control(rid, peer, msg.remote_held)
-        pending = self.arbiter.robot(rid).transfer
+        lease_record = self.arbiter.robot(rid)
+        pending = lease_record.transfer
         if pending and pending.actor:
             try:
                 target = self.screens.get(pending.actor.connection)
@@ -3621,7 +3622,7 @@ class Realtime:
             except (self.api_error, LeaseError):
                 self.apply(self.arbiter.revoke(rid, pending.actor, cause='transfer_access_lost'))
         if (not peer.simulation and msg.stop_ref > 0 and data['applied'] == [0, 0, 0]
-                and msg.stop_ref == self.arbiter.robot(rid).stop_ref):
+                and msg.stop_ref == getattr(lease_record, 'stop_ref', None)):
             peer.observed_stop_ref = msg.stop_ref
         self.apply(self.arbiter.state(rid, msg.latched, msg.applied, msg.stop_gen, msg.stop_ref))
         return True
