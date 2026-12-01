@@ -1,6 +1,7 @@
 // ROBOT-PAIRING C 화면(05 §3.1) — 운영 관리자 새 로봇 추가(QR·6자리 → 이름(기체번호 작게) → 끝, RB-EASY-PAIR)·내 로봇 관리, 총괄 읽기 전용 대시보드·담당 지정.
 // fetch 는 가짜 서버, WebSocket 은 FakeWS. 연결 키는 화면에 오지 않는다(서버 confirm 답에도 없음).
 import { act } from 'react';
+import { chooseWired } from './pairing-helpers';
 import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -85,7 +86,8 @@ const unfold = async (label: string) => {
 /** 브라우저(앱 밖)는 고를 것이 «새 로봇 추가»뿐이라 «+ 로봇 연결하기» 한 번에 바로 새 로봇 추가 화면(RB-EASY-PAIR) */
 // 로봇 0대 폰은 시안 u13_4 화면의 «로봇 연결»(같은 data-robot-connect · 같은 길)
 // 폰 첫 단계 = 시안 u2_1 폰 QR(로봇 연결). 로봇이 말해 주는 6 자리는 그 화면의 6 자리 칸(시안 .digits) · 다 채우면 그 화면에서 바로 확인(claim)
-const pairCode = async (code: string) => { await click($('[data-robot-connect]')); setVal($<HTMLInputElement>('[data-pair-digits]')!, code); await flush(); };
+const startWired = async () => { await click($('[data-robot-connect]')); chooseWired(); await flush(); };
+const pairCode = async (code: string) => { await startWired(); setVal($<HTMLInputElement>('[data-pair-digits]')!, code); await flush(); };
 // W113 후속(mai 23:07): 폰 QR 화면의 여섯 칸은 그 화면에서 claim 하고 옛 코드 단계(설치 파일 · QR 스캔 · 6자리 입력)로 넘기지 않는다.
 //  그래서 폰에서 옛 코드 단계를 열던 startPair 와 그 단계만 보던 시험(QR 스캔 · 지연 응답 둘 · QR 못 읽는 브라우저 · 폰 설치 안내)은 뺐다.
 
@@ -97,7 +99,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
     }));
     await open('#/drive', true);
     expect($('[data-u13="no-robot"] [data-robot-connect]')!.className).toBe('prim');   // 로봇 0대 → 시안 u13_4 의 칠한 큰 단추
-    await click($('[data-robot-connect]'));
+    await startWired();
     const code = $<HTMLInputElement>('[data-pair-digits]')!;   // 시안 u2_1 6 자리 칸
     setVal(code, '12a34');
     expect(code.value).toBe('1234');   // 숫자만
@@ -174,7 +176,7 @@ describe('폰 운영 관리자 — 새 로봇 추가', () => {
       'GET /pairing/offer/o1': { status: 200, body: { offer_id: 'o1', state: 'WAITING', expires_at: inMin(5), robot_serial: null, pairing_id: null, robot_id: null } },
     }));
     await open('#/drive', true);
-    await click($('[data-robot-connect]'));
+    await startWired();
     const s = $('[aria-label="로봇 연결"][data-pair]')!;
     expect(s.dataset.pair).toBe('waiting');
     expect(s.querySelector('svg[aria-label="로봇 연결 QR"]')).not.toBeNull();

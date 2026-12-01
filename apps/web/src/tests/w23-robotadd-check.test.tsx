@@ -1,5 +1,6 @@
 // W23 · PC 실기 로봇 추가 연결 점검의 「카메라 · 라이다」 줄 (승인 시안 #6 · proposal-1130 PC 탭 2).
 // 값은 계약 Robot.devices (에이전트 hello · devices_changed). 목록이 아직 없으면 확인 중, 다 OK 면 받는 중, 하나라도 아니면 끊김 + 한 줄 까닭.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -26,6 +27,7 @@ async function check(devices: Device[] | undefined) {
   vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
   vi.spyOn(api, 'robot').mockResolvedValue(robot);
   await act(async () => root.render(<PairFlow user={user} mine={[]} close={noop} done={noop} />));
+  chooseWired(box);
   const input = box.querySelector<HTMLInputElement>('[data-u2-code="0"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '048293');

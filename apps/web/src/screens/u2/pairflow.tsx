@@ -12,6 +12,7 @@ import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB, qr } from '../phone-offer';
 import { Pick } from '../u4/pick';
+import { WifiStep } from './wifi-step';
 import './robot-add.css';
 
 const NOT_FOUND = '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.';
@@ -70,6 +71,12 @@ export function AddModal({ at, title, steps, close, back, children, foot, cls }:
     <div className="addf-cols">{children}</div>
     {foot && <div className="addf-foot">{foot}</div>}
   </div></>;
+}
+
+export function WifiMove({ robotId, close, done, cancel }: { robotId: string; close: () => void; done: () => void; cancel?: AbortSignal }) {
+  return <AddModal at="u4_wifi_move" title="현장 Wi-Fi로 옮기기" close={close} cls="addf-r addf-wifi-move">
+    <WifiStep robotId={robotId} cancel={cancel} finish={done} />
+  </AddModal>;
 }
 
 /** 실기 창(승인 시안 proposal-1130 s3 · W177): 머리 = 뒤로 · 제목 · 단계 막대 셋(.pg) · 지금 단계 이름(.pgn) · 닫기. 단추는 오른쪽 칸 안 큰 단추(.big) */
@@ -188,6 +195,7 @@ function Info({ user, robot, name, setName, owner, setOwner, mission, setMission
 
 export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [state, setState] = useState<At>({ at: 'u2_connect' });
+  const [wired, setWired] = useState(false);
   const [offer, setOffer] = useState<PairingOffered | null>(null), [gen, setGen] = useState(0), [clock, setClock] = useState(Date.now);
   const [ended, setEnded] = useState(false), [sent, setSent] = useState(false), [phoneWhy, setPhoneWhy] = useState(phoneOff ? PHONE_OFF : '');
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
@@ -209,7 +217,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
 
   // 연결: QR 받기 → 1 초마다 읽음 확인. 읽히면 기본 이름으로 등록(confirm)하고 연결 점검으로. 10 초 동안 답이 없으면 서버 무응답 화면
   useEffect(() => {
-    if (state.at !== 'u2_connect') return;
+    if (state.at !== 'u2_connect' || !wired) return;
     const op = new AbortController(), abort = () => op.abort();
     cancel?.addEventListener('abort', abort, { once: true });
     let timer: ReturnType<typeof setTimeout> | undefined, heard = Date.now();
@@ -259,7 +267,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       if (e.status === 0) setState({ at: 'u2_4_check_blocked' }); else { setMessage(failText(e)); setEnded(true); }
     });
     return () => { abort(); clearTimeout(timer); clearInterval(tick); cancel?.removeEventListener('abort', abort); };
-  }, [state.at, gen, cancel]);
+  }, [state.at, gen, cancel, wired]);
 
   const sendToPhone = async () => {
     if (working.current || !offer || phoneWhy) return;
@@ -340,7 +348,19 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       {big('다시 점검', { type: 'button', disabled: busy, 'data-u2-retry': '', onClick: () => { setState({ at: 'u2_connect' }); setGen((n) => n + 1); } })}</section>
   </Frame>;
 
-  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}>
+  if (state.at === 'u2_connect' && !wired) return <Frame at={state.at} step={0} close={close}>
+    <WifiStep cancel={cancel} skip={() => setWired(true)} linked={async (status, signal) => {
+      if (status.state === 'READ' && status.pairing_id && status.robot_serial) {
+        const robot = await api.confirmPairing(status.pairing_id, `Go2-${status.robot_serial.replace(/\D/g, '').slice(-4)}`, signal);
+        if (!signal.aborted) finishLink(robot, 'QR', status.robot_serial);
+      } else if (status.state === 'PAIRED' && status.robot_id) {
+        const robot = await api.robot(status.robot_id, signal);
+        if (!signal.aborted) finishLink(robot, 'QR');
+      }
+    }} />
+  </Frame>;
+
+  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close} back={() => setWired(false)}>
     <Connect offer={offer} left={left} ended={ended} waiting={!!offer && !ended && left > 0} busy={busy} sent={sent} phoneOk={!phoneWhy}
       send={() => void sendToPhone()} renew={() => setGen((n) => n + 1)}
       bad={!!(codeWhy || message)}

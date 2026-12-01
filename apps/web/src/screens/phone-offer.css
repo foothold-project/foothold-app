@@ -20,11 +20,6 @@
 .u2 .u2-qr strong{font-weight:inherit}
 .u2 .u2-say{font-size:13px;font-weight:700;padding:0 24px;line-height:1.45}
 .u2 .u2-again{margin-top:14px;height:44px;padding:0 22px;border-radius:14px;background:linear-gradient(180deg,#2fd39a,#0ca678);color:#fff;font-size:14px;font-weight:800}
-/* 현장 Wi-Fi 칸: 이름이 길면 말줄임, 고르개는 칸 전체를 덮는 투명 select */
-.u2 .field2{position:relative}
-.u2 .u2-wifi-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.u2 .field2[data-wifi="none"] .u2-wifi-name,.u2 .field2[data-wifi="wait"] .u2-wifi-name{font-weight:600;opacity:.7}
-.u2 .u2-wifi-pick{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}
 /* 6 자리: 시안 .digits 를 보이고 실제 입력은 그 위 투명 input */
 .u2 .u2-code-entry{margin-top:6px}
 .u2 .u2-code-box{position:relative;width:max-content}

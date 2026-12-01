@@ -48,7 +48,7 @@ import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, 
 import { approvedMapPlaces, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
 import { AssignOwner, TransferOwner } from '../../pairing';
-import { PairFlow } from '../u2/pairflow';
+import { PairFlow, WifiMove } from '../u2/pairflow';
 import { SimAdd } from '../u2/sim-add';
 import { ChargePoseField } from './chargepose';
 import { HAND_GO, HAND_OFF, HandoverPick, handoverOff, handoverRows, useHandover, type HandRow } from './handover';
@@ -1030,7 +1030,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
 }
 
 /** 점검(시안 u4_4): 오른쪽 칸 = 순서 점검 일곱 줄(readycheck checks 그대로 · 보기 전용) + 다시 점검. 시안에 없는 «조종 준비» 세 단계 · 실기 보기는 같은 줄 모양으로 그 아래 */
-function Check({ c, r, guide, meas, openSettings }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode; openSettings: () => void }) {
+function Check({ c, r, guide, meas, openSettings, moveWifi }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode; openSettings: () => void; moveWifi: () => void }) {
   useRt();
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
   const { pill, steps, net } = prepSteps(c, r), list = checks(r, net), bad = list.filter((x) => x.state === 'blocked').length, unknown = list.filter((x) => x.state === 'none').length;
@@ -1046,7 +1046,7 @@ function Check({ c, r, guide, meas, openSettings }: { c: Ctx; r: Robot; guide: (
       {meas}{/* 측정은 「순서 점검 · 상세」 옆(팀장 20:03 · 15) */}
       {mineOrAdmin && <button type="button" className="btns u4-settings-shortcut" onClick={openSettings}>설정 열기</button>}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} data-u4-check-head>{mineOrAdmin ? `${at} · ${bad ? `${bad} 곳 막힘` : unknown ? `${unknown} 곳 확인 전` : '모두 통과'}` : ''}</span></div>
-    {sub === 'detail' ? <Detail c={c} r={r} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p> : <>
+    {sub === 'detail' ? <Detail key={r.id} c={c} r={r} moveWifi={moveWifi} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p> : <>
       <div data-readycheck-list>{list.map((x) => row(x.key, x.state, CHECK_NAME[x.key] ?? x.name, checkShort(x.key, x.state, x.why, r), { 'data-check': x.key, 'data-state': x.state, title: x.why }))}</div>
       {/* 시안 밖 · 새로 그림: 조종 준비 세 단계(연결 방법 안내 단추가 있는 기능 칸) = 같은 줄 꼴 · 작은 머리로 시안 일곱 줄과 나눔 */}
       <section aria-label="조종 준비" data-u4-prep data-pill={pill.tone} data-off-proto><div className="h3 chkprep">조종 준비</div>
@@ -1082,6 +1082,7 @@ function Measure({ m }: { m: NonNullable<D['measure']> }) {
 function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: boolean; see?: boolean; o: Look }) {
   const { l, s, mine } = d;
   const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false);
+  const [moveWifi, setMoveWifi] = useState(false);
   const [cameraLive, setCameraLive] = useState(false);
   const { view, fs, zoom, setZoom, go, setGo } = o;
   const [recallRear, setRecallRear] = useState(false);
@@ -1754,7 +1755,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
         <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span></div>{/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98) */}
         <Settings c={c} r={r} /></div></div>
-      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} openSettings={() => setTab('settings')} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
+      : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check c={c} r={r} guide={() => setGuide(true)} openSettings={() => setTab('settings')} moveWifi={() => setMoveWifi(true)} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
@@ -1854,6 +1855,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
             onClick={() => { if (askNow && !lentWhy && stopHeld(rt.get(r.id).state)) restart.go(() => resumeNow(askOp.current)); else restart.close(); }}>{askOp.current === 'none' ? UNLOCK_GO_BTN : '일어서기'}</button>
         </div>
       </div></>}
+    {moveWifi && !r.sim && (r.owner === c.user.id || c.user.role === 'ORG_ADMIN') &&
+      <WifiMove robotId={r.id} cancel={c.cancel}
+        close={() => setMoveWifi(false)} done={() => { setMoveWifi(false); c.refresh(); }} />}
     {guide && <><div className="veil" onClick={() => setGuide(false)} />
       <div className="g modal" style={{ maxHeight: 'calc(1080px - 144px)', overflowY: 'auto', scrollbarColor: 'var(--muted) transparent' }} role="dialog" aria-label="로봇 연결 방법" data-u4-tab="guide">
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{r.name} 연결 방법</span>

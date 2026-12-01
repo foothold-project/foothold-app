@@ -1,3 +1,4 @@
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -64,6 +65,8 @@ it('QR 발급이 처음 503이어도 새 QR 요청을 보낼 수 있고, 6자리
   vi.spyOn(api, 'plans').mockResolvedValue({ items: [], next_cursor: null });
   const done = vi.fn();
   await act(async () => root.render(pc(done)));
+  chooseWired(box);
+  await act(async () => {});
   expect(box.textContent).not.toContain('QR 을 만드는 중');
   expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(6);
   await click('[data-u2-new]');
@@ -93,6 +96,7 @@ it('QR 확인 응답이 6자리 코드 처리 중 도착하면 두 경로로 중
   }));
   const confirm = vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
   await act(async () => root.render(pc()));
+  chooseWired(box);
   await tick();
   await act(async () => enterCode());
   await act(async () => read(status(issued, 'READ')));
@@ -136,6 +140,8 @@ it('폰을 열기 전에 도착한 PC QR을 새로 발급하지 않고 표시하
 
   await act(async () => root.render(null));
   await act(async () => root.render(phone()));
+  chooseWired(box);
+  await act(async () => {});
   expect(issue).toHaveBeenCalledTimes(1);
   expect(select('[data-pair="waiting"]')).toBeTruthy();
 });

@@ -23,6 +23,18 @@ export type SlamManifest = Pick<MappingBundleLink, 'session_id' | 'source' | 're
   voxel_count: number; floor_z: number; grid: Omit<MappingGrid, 'cells'>; odom: MappingOdom | null };
 
 const BASE = '/api/v1';
+type PairingOfferWire = import('../../contracts/ts').PairingOffered;
+// Wi-Fi QR 계약이 웹 기준 가지의 생성 타입에 합쳐지기 전까지 쓰는 REST 필드.
+export type PairingSetup = { v: 1; scheme: 'foothold-setup:'; code: string; ssid: string; wifi_only?: true };
+export type PairingOffered = PairingOfferWire & { setup?: PairingSetup };
+export type PairingWifiReason = 'NETWORK_NOT_FOUND' | 'AUTH_FAILED' | 'TIMEOUT' | 'SERVER_UNREACHABLE'
+  | 'QR_EXPIRED' | 'QR_REUSED' | 'QR_INVALID' | 'WIFI_TOOL_FAILED';
+export type PairingOfferStatus = import('../../contracts/ts').PairingOfferStatus & {
+  wifi_stage?: 'SWITCHING' | 'JOINED' | 'RETURNED' | null;
+  wifi_reason?: PairingWifiReason | null;
+  wifi_only?: boolean;
+};
+type PairingWifiRequest = { network: { ssid: string }; robot_id?: string };
 /** 오류 본문이 없을 때(중간 프록시 오류 등)만 쓰는 문구. 서버 message 가 있으면 그것을 그대로 보인다(§1.4) */
 /** 서버 글이 없을 때 채우는 글(이 글이면 서버 글 없음) */
 export const fallbackText = (status: number) => FALLBACK[status] ?? '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.';
@@ -184,8 +196,9 @@ export const api = {
   setAlignment: (id: string, p: MapAlignmentSet, cancel?: AbortSignal) => call<MapAlignment>('PUT', `/robots/${encodeURIComponent(id)}/map-alignment`, p, { cancel }),
   clearAlignment: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/robots/${encodeURIComponent(id)}/map-alignment`, undefined, { cancel }),
   // 실기 연결(05 §3.1, 운영만). claim = 노트북 화면의 6자리 코드 → 기체번호, confirm = 이름 → 로봇(연결 키는 노트북 연결 프로그램만 받는다)
-  newPairingOffer: (cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOffered>('POST', '/pairing/offer', undefined, { cancel, ms: 10000 }),
-  pairingOffer: (id: string, cancel?: AbortSignal) => call<import('../../contracts/ts').PairingOfferStatus>('GET', `/pairing/offer/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),
+  newPairingOffer: (cancel?: AbortSignal, wifi?: PairingWifiRequest) => call<PairingOffered>('POST', '/pairing/offer',
+    wifi && { network: { ssid: wifi.network.ssid }, ...(wifi.robot_id && { robot_id: wifi.robot_id }) }, { cancel, ms: 10000 }),
+  pairingOffer: (id: string, cancel?: AbortSignal) => call<PairingOfferStatus>('GET', `/pairing/offer/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),
   claimPairing: (code: string, cancel?: AbortSignal) => call<PairingClaimed>('POST', '/pairing/claim', { code }, { cancel }),
   confirmPairing: (id: string, name: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/pairing/${encodeURIComponent(id)}/confirm`, { name }, { cancel }),
   /** PC 에서 만든 등록 QR 을 같은 사람의 다른 로그인(폰 앱) 실시간 연결에 넣어 달라고 서버에 부탁한다 (OWNER-1859 · BUTTONS-SERVER-1130).

@@ -9,11 +9,13 @@ import { PairDone, PairName, PhoneCheck, NO_VALUE } from '../screens/phonepair';
 import { NoRobot } from '../screens/norobot';
 import { setLang, syncLang } from '../lang';
 import type { Robot } from '../fake';
+import { chooseWired } from './pairing-helpers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: Root | null = null, box: HTMLDivElement;
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
 const draw = async (el: JSX.Element) => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); await act(async () => root!.render(el)); };
+const drawWired = async (el: JSX.Element) => { await draw(el); chooseWired(box); await settle(); };
 const settle = () => act(async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); });
 const hangul = (el: HTMLElement) => {
   const left: string[] = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -22,26 +24,21 @@ const hangul = (el: HTMLElement) => {
   return left;
 };
 const inMin = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
-const offer = (networks: unknown[] | Error = []) => {
+const offer = () => {
   vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'o', code: 'q'.repeat(24), expires_at: inMin(5) });
   vi.spyOn(api, 'pairingOffer').mockResolvedValue({ offer_id: 'o', state: 'WAITING', expires_at: inMin(5), robot_serial: null, pairing_id: null, robot_id: null });
-  const s = vi.spyOn(api, 'settings');
-  if (networks instanceof Error) s.mockRejectedValue(networks); else s.mockResolvedValue({ networks } as never);
 };
-const wifi = (ssid: string, priority: number) => ({ kind: 'WIFI', ssid, priority, apn: null, note: '' });
 
 describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
-  it('Wi-Fi 이름 = 서버 설정의 현장 Wi-Fi(우선순위 순 · 고르개) · 지어낸 이름 없음 · 시안 줄 · 30 cm 그림 · 6 자리 칸 · 정직한 QR 글', async () => {
-    offer([wifi('SITE-B', 2), { kind: 'LTE', ssid: null, priority: 0, apn: 'x', note: '' }, wifi('SITE-A', 1)]);
-    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
+  it('Wi-Fi 없이 연결하면 시안 줄 · 로봇 그림 · 6 자리 칸 · 일회용 QR', async () => {
+    offer();
+    await drawWired(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
     const s = box.querySelector<HTMLElement>('[data-pair="waiting"]')!;
     expect(s.className).toBe('proto pv u2 u2-offer');
     expect(s.querySelector('.g.dk.top b')!.textContent).toBe('로봇 연결');
     expect(s.querySelector('.g.dk.top button.bk[aria-label="닫기"]')).not.toBeNull();
     expect(s.querySelectorAll('[data-pair-steps] .steps i')).toHaveLength(3);
     expect(s.querySelectorAll('[data-pair-steps] [data-on]')).toHaveLength(1);
-    expect(s.querySelector('.field2[data-wifi="named"] .u2-wifi-name')!.textContent).toBe('SITE-A');
-    expect([...s.querySelectorAll('.u2-wifi-pick option')].map((o) => o.textContent)).toEqual(['SITE-A', 'SITE-B']);
     expect(s.textContent).not.toContain('FACTORY');
     expect(s.querySelector('.howto svg[data-pair-art]')).not.toBeNull();   // W175 · 30 cm 띠 그림은 승인 시안 s12 로 바뀜(자세한 값은 w175.test.tsx)
     expect(s.querySelectorAll('.digits b')).toHaveLength(6);
@@ -51,21 +48,18 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     expect(s.textContent).not.toContain('Wi-Fi 비밀번호');   // 서버 offer QR 에는 비밀번호가 없음(pairing.py · 1회용 코드)
     expect(s.querySelector('.g.u2-qr svg[role="img"][aria-label="로봇 연결 QR"]')).not.toBeNull();
   });
-  it('현장 Wi-Fi 가 없거나 못 받으면 빈 상태 글(고르개 없음)', async () => {
-    offer([]);
-    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
-    expect(box.querySelector('.field2[data-wifi="none"]')!.textContent).toBe('등록된 현장 Wi-Fi 없음');
-    expect(box.querySelector('.u2-wifi-pick')).toBeNull();
-    act(() => root!.unmount()); box.remove();
-    offer(new ApiFail(403, 'FORBIDDEN', 'x'));
-    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
-    expect(box.querySelector('.field2[data-wifi="none"]')!.textContent).toBe('현장 Wi-Fi 이름을 받지 못했습니다');
+  it('폰 브라우저가 망 이름을 알 수 없으면 사용자가 직접 입력한다', async () => {
+    const settings = vi.spyOn(api, 'settings');
+    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
+    expect(box.querySelector<HTMLInputElement>('[data-wifi-ssid]')?.value).toBe('');
+    expect(box.querySelector('select')).toBeNull();
+    expect(settings).not.toHaveBeenCalled();
   });
   it('6 자리 칸: 숫자만 · 여섯째에서 claim 한 번 · 채운 여섯 칸 그대로 · 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸 초점 (W113 후속)', async () => {
     offer();
     let end: (why: string) => void = () => {};
     const claim = vi.fn((_c: string) => new Promise<string>((r) => { end = r; }));
-    await draw(<PhonePairOffer close={() => {}} claim={claim} ready={() => {}} />); await settle();
+    await drawWired(<PhonePairOffer close={() => {}} claim={claim} ready={() => {}} />);
     const input = box.querySelector<HTMLInputElement>('[data-pair-digits]')!;
     const set = (v: string) => act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, v); input.dispatchEvent(new Event('input', { bubbles: true })); });
     const shown = () => [...box.querySelectorAll('.digits b')].map((b) => b.textContent).join('');
@@ -86,7 +80,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
   it('u14_1: 30 초 동안 못 읽으면 오른쪽 칸 자리에 시안 .qf(제목 · 세 줄 · 새 QR 받기 · 계속 기다리기), 계속 기다리기 = 다시 안내 칸', async () => {
     vi.useFakeTimers();
     offer();
-    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
+    await drawWired(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     const qf = box.querySelector<HTMLElement>('.u2-offer > section.qf[data-qr-fail]')!;
     expect(qf.querySelector('h2')!.textContent).toBe('QR 을 30 초 동안 읽지 못했습니다');
@@ -100,8 +94,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
   it('u2_5: 폰이 오프라인 = 한 칸 창 · 세 줄 · 「핫스팟으로 바꾸기」 → 안내 · 「다시 점검」 = 새 QR 요청', async () => {
     const on = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
     const issue = vi.spyOn(api, 'newPairingOffer').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-    vi.spyOn(api, 'settings').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-    await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
+    await drawWired(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
     const s = box.querySelector<HTMLElement>('[data-pair="network"]')!;
     expect(s.className).toBe('proto pv u2 u2-offer u25');
     expect([...s.querySelectorAll('[data-chk-row]')].map((r) => r.getAttribute('data-state'))).toEqual(['bad', 'wait', 'wait']);
@@ -118,9 +111,10 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
     vi.useFakeTimers();
     const stop = syncLang(document.body); act(() => setLang('en'));
     try {
-      offer([wifi('SITE-A', 0)]);
+      offer();
       await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
       expect(hangul(box)).toEqual([]);
+      chooseWired(box); await settle();
       await act(async () => vi.advanceTimersByTimeAsync(30_000));
       expect(box.querySelector('[data-qr-fail]')).not.toBeNull();
       expect(hangul(box)).toEqual([]);
@@ -128,8 +122,7 @@ describe('u2_1 폰 QR(시안 값 · 받은 값만)', () => {
       vi.restoreAllMocks();
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
       vi.spyOn(api, 'newPairingOffer').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-      vi.spyOn(api, 'settings').mockRejectedValue(new ApiFail(0, 'NETWORK', 'x'));
-      await draw(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />); await settle();
+      await drawWired(<PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />);
       expect(box.querySelector('[data-pair="network"]')).not.toBeNull();
       expect(hangul(box)).toEqual([]);
     } finally { act(() => setLang('ko')); stop(); }

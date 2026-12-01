@@ -17,7 +17,7 @@ const hms = (at: string) => new Date(at).toTimeString().slice(0, 8);
 const row = (k: string, name: ReactNode, small: ReactNode, attrs: Record<string, unknown> = {}) =>
   <div className="r" key={k} data-line={k} {...attrs}>{name}<small>{small}</small></div>;
 
-export function Detail({ c, r: r0 }: { c: Ctx; r: Robot }) {
+export function Detail({ c, r: r0, moveWifi }: { c: Ctx; r: Robot; moveWifi: () => void }) {
   useRt();
   const [got, setGot] = useState<RobotSummary | null>(null), [err, setErr] = useState('');
   useEffect(() => {
@@ -43,8 +43,14 @@ export function Detail({ c, r: r0 }: { c: Ctx; r: Robot }) {
     : [`roll ${sdeg(v.roll) ?? '모름'} · pitch ${sdeg(v.pitch) ?? '모름'}`, v.code == null ? '상태 번호 모름' : v.code === 0 ? '상태 번호 0(정상 범위)' : `상태 번호 ${v.code}`, info.via].filter(Boolean).join(' · ');
   const fallen = v?.fallen ? <Chip tone="warn" text="넘어짐 의심" /> : null;
   const m = (x: number | null) => (x == null ? '모름' : `${x.toFixed(1)} m`);
+  const mayMove = c.user.role === 'ORG_ADMIN' || r0.owner === c.user.id;
   return <section aria-label="로봇 상세" data-u4-detail>
     <div className="r" data-line="연결" data-detail-links><span className="dl">서버</span><Chip {...server} /><span className="dl">로봇</span><Chip {...robot} /><span className="dl">잠금</span><Chip {...lock} /></div>
+    {!r0.sim && <div className="wifi-action">
+      <button className="btns" type="button" disabled={!mayMove} aria-describedby={mayMove ? undefined : 'u4-wifi-why'}
+        data-u4-wifi-move onClick={moveWifi}>현장 Wi-Fi로 옮기기</button>
+      {!mayMove && <p className="wifi-notice" id="u4-wifi-why">담당자와 총괄만 Wi-Fi를 옮길 수 있습니다.</p>}
+    </div>}
     {broken.length > 0 && <p className="fh-msg" role="status" data-detail-alert>장치 문제: {broken.map((x) => `${x.label} ${(DEVICE[x.state] ?? DEVICE.ERROR).text}`).join(', ')}</p>}
     {note && row('주의', '주의', note)}
     {pose != null && row('자세', <>자세{fallen}</>, pose, { 'data-robot-info': v ? (info?.via ? 'phone' : 'direct') : 'none' })}
