@@ -18,6 +18,7 @@ from .event_messages import render
 from .events_api import event_object, visible_events
 from .mark_scene import prepare_scene, publish_scene
 from .models import Event, Floor, Robot, Run, now
+from .record_files import retained_assets, retained_clip, retained_ids
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
@@ -94,6 +95,21 @@ def install(app, DB, Identity, fail, authorize):
         authorize(user, 'ROBOT_HISTORY_READ' if history else 'ROBOT_READ', row)
         return row
 
+    def retained(db, user, robot, event_id):
+        if not 0 < event_id <= 2**63 - 1:
+            return None, None
+        row = db.scalar(visible_events(user).where(Event.robot_id == robot.id, Event.id == event_id))
+        return row, checked_retained(row, robot) if row is not None else None
+
+    def checked_retained(row, robot):
+        try:
+            clip = retained_clip(app.state.realtime.settings.files_root, row)
+            if clip is not None and clip.source != ('simulation_camera' if robot.simulation else 'go2_front'):
+                raise ValueError('robot source mismatch')
+            return clip
+        except (ValueError, OSError):
+            fail(503, 'FILE_STORAGE_ERROR', '사건 영상 파일을 읽을 수 없습니다.')
+
     def videos(user, robot_id):
         runs = select(Run.id).where(Run.org_id == user.org_id, Run.robot_id == robot_id,
                                     Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE)
@@ -163,7 +179,18 @@ def install(app, DB, Identity, fail, authorize):
     def clips(robot_id: UUID, auth: Identity, db: DB,
               event_id: Annotated[str | None, Query(pattern=r'^[1-9][0-9]{0,18}$')] = None):
         robot = readable(db, auth[0], robot_id)
-        if not robot.simulation:
+        local = {}
+        if event_id is not None:
+            row, item = retained(db, auth[0], robot, int(event_id))
+            if item is not None:
+                local[row.id] = (row.at, item)
+        else:
+            ids = retained_ids(app.state.realtime.settings.files_root, robot.org_id, robot_id)
+            query = visible_events(auth[0]).where(Event.robot_id == robot_id, Event.id.in_(ids))
+            for row in db.scalars(query.order_by(Event.at.desc(), Event.id.desc()).limit(50)):
+                if (item := checked_retained(row, robot)) is not None:
+                    local[row.id] = (row.at, item)
+        if not robot.simulation and not local:
             fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
         query = videos(auth[0], robot_id)
         if event_id is not None:
@@ -171,15 +198,20 @@ def install(app, DB, Identity, fail, authorize):
                 return C.EventClipList(items=[], next_cursor=None)
             query = query.where(Event.id == int(event_id))
         rows = db.scalars(query.order_by(Event.at.desc(), Event.id.desc()).limit(50)).all()
-        if not rows and event_id is None:
+        if not rows and not local and event_id is None:
             fail(501, 'CLIP_PIPELINE_NOT_BUILT', CLIP_NOT_BUILT)
         gone = expired_ids(db, auth[0].org_id, robot_id, [row.data['joint_log']['video']['id'] for row in rows])
-        return C.EventClipList(items=[clip_object(row, row.data['joint_log']['video']['id'] in gone) for row in rows],
-                               next_cursor=None)
+        clips = {row.id: (row.at, clip_object(row, row.data['joint_log']['video']['id'] in gone)) for row in rows}
+        clips.update(local)
+        ids = sorted(clips, key=lambda event: (clips[event][0], event), reverse=True)[:50]
+        return C.EventClipList(items=[clips[event][1] for event in ids], next_cursor=None)
 
     @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}', response_model=C.EventClip)
     def clip(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
         robot = readable(db, auth[0], robot_id)
+        _, item = retained(db, auth[0], robot, clip_id.int)
+        if item is not None:
+            return item
         row = db.scalar(videos(auth[0], robot_id).where(
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
         if row is None:
@@ -191,6 +223,14 @@ def install(app, DB, Identity, fail, authorize):
     @app.get('/api/v1/robots/{robot_id}/records/clips/{clip_id}/media')
     def history_clip_media(robot_id: UUID, clip_id: UUID, auth: Identity, db: DB):
         robot = readable(db, auth[0], robot_id)
+        local, item = retained(db, auth[0], robot, clip_id.int)
+        if item is not None:
+            path = retained_assets(app.state.realtime.settings.files_root, local).get('clip.mp4')
+            if path is None:
+                fail(404, 'NOT_FOUND', '사건 영상을 찾을 수 없습니다.')
+            return FileResponse(path, media_type='video/mp4', headers={
+                'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff',
+            })
         row = db.scalar(videos(auth[0], robot_id).where(
             Event.data['joint_log']['video']['id'].as_string() == str(clip_id))) if robot.simulation else None
         if row is None:

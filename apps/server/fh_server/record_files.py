@@ -1,12 +1,18 @@
 """Locations and provenance checks for server-owned incident media."""
 from hashlib import file_digest
 from pathlib import Path
+from shutil import copyfile, rmtree
+from tempfile import mkdtemp
+from uuid import UUID
 
-from .sim_history import HISTORY_DEVICE, HISTORY_DIR
+from apps.contracts import models as C
+
 
 
 def history_assets(root, event, run, *, verify=True, include_video=True):
     """Resolve only server-written S4 assets, inside this robot's directory."""
+    from .sim_history import HISTORY_DEVICE, HISTORY_DIR
+
     log = event.data.get('joint_log')
     scene = (event.code == event.message_code == 'RECORD_MARKED' and event.user_id is not None
              and isinstance(event.data.get('mark_source'), dict))
@@ -37,6 +43,8 @@ def history_assets(root, event, run, *, verify=True, include_video=True):
     return found
 
 
+FALL_CODES = frozenset({'FALL', 'ROBOT_FALL', 'FACTORY_FALL', 'SIM_FALL', 'ROBOT_FALL_OBSERVED'})
+
 def retained_dir(root, event):
     root = Path(root).resolve()
     directory = root / 'incident-records' / str(event.org_id) / str(event.robot_id) / str(event.id)
@@ -54,3 +62,52 @@ def retained_assets(root, event):
         return {}
     return {name: path for name in ('clip.mp4', 'joints.json')
             if (path := directory / name).is_file() and not path.is_symlink()}
+
+
+def retained_ids(root, org_id, robot_id):
+    parent = Path(root).resolve() / 'incident-records' / str(org_id) / str(robot_id)
+    if parent.resolve() != parent or not parent.is_dir():
+        return []
+    return [int(item.name) for item in parent.iterdir()
+            if item.name.isascii() and item.name.isdecimal() and len(item.name) <= 19
+            and 0 < int(item.name) <= 2**63 - 1 and not item.is_symlink()
+            and all((item / name).is_file() and not (item / name).is_symlink()
+                    for name in ('manifest.json', 'clip.mp4'))]
+
+
+def retain_video(root, robot, event, video, source, start_at, end_at, recovered_at=None):
+    """Publish an already encoded recording. Rename is the publication point."""
+    if (event.robot_id != robot.id or event.org_id != robot.org_id
+            or source != ('simulation_camera' if robot.simulation else 'go2_front')
+            or not start_at <= event.at < end_at
+            or (event.code in FALL_CODES and (recovered_at is None or recovered_at <= event.at))):
+        raise ValueError('incident source, identity or capture window mismatch')
+    with Path(video).open('rb') as stream:
+        if stream.read(8)[4:] != b'ftyp':
+            raise ValueError('MP4 expected')
+    clip_id = UUID(int=int(event.id))
+    clip = C.EventClip(clip_id=clip_id, event_id=str(event.id), robot_id=robot.id,
+        start_at=start_at, end_at=end_at, status='READY', reason=None, source=source, recovered_at=recovered_at,
+        url=f'/api/v1/robots/{robot.id}/records/clips/{clip_id}/media')
+    directory = retained_dir(root, event)
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    staging = Path(mkdtemp(prefix='.clip-', dir=directory.parent))
+    try:
+        copyfile(video, staging / 'clip.mp4')
+        (staging / 'manifest.json').write_text(clip.model_dump_json(), encoding='utf-8')
+        staging.rename(directory)
+    finally:
+        if staging.exists():
+            rmtree(staging)
+    return clip
+
+
+def retained_clip(root, event):
+    if 'clip.mp4' not in retained_assets(root, event):
+        return None
+    result = C.EventClip.model_validate_json((retained_dir(root, event) / 'manifest.json').read_bytes())
+    clip_id = UUID(int=int(event.id))
+    url = f'/api/v1/robots/{event.robot_id}/records/clips/{clip_id}/media'
+    if (result.event_id, result.robot_id, result.clip_id, result.url) != (str(event.id), event.robot_id, clip_id, url):
+        raise ValueError('recording identity mismatch')
+    return result

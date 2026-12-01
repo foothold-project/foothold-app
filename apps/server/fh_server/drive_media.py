@@ -360,6 +360,11 @@ class Relay:
             raise MediaReject('payload', 422)
         self.publishers[key] = msg.epoch, seq, stamp
         self.publish(key, msg.model_dump(mode='json'), payload)
+        incidents = self.rt.incidents
+        if channel == 'rgb' and incidents is not None:
+            peer = self.rt.agents.get(rid)
+            if peer is not None and not peer.closing and peer.simulation is False:
+                incidents.video(rid, msg)
 
     async def uplink(self, ws: WebSocket):
         rid = None

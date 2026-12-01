@@ -371,6 +371,9 @@ class PolicyBatch(dict):
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
         self.settings = settings
+        from .incident_capture import FrontIncidentRecorder
+        ffmpeg = getattr(settings, 'incident_ffmpeg', None)
+        self.incidents = FrontIncidentRecorder(settings.files_root, settings.org_id, ffmpeg) if ffmpeg else None
         # ACK commits have their own bounded write pool. A dead DB must not
         # retain a robot's single in-flight slot indefinitely after WS timeout.
         self.phone_ack_engine = create_engine(settings.database_url,pool_size=2,max_overflow=0,pool_timeout=.5,
@@ -645,6 +648,8 @@ class Realtime:
             return
         if hasattr(self, 'drive_media'):
             await self.drive_media.close()
+        if self.incidents:
+            await asyncio.gather(*self.incidents.tasks)
         await self.inventory.close()
         for task in self.tasks + list(self.archive_closers) + list(self.deferred_alerts):
             task.cancel()
@@ -3410,6 +3415,9 @@ class Realtime:
                 self.apply(self.arbiter.tick())
                 if msg.t == 'state':
                     accepted = self.accept_state(rid, peer, msg)
+                    if (accepted and self.incidents and not peer.simulation and msg.robot_info is not None
+                            and msg.robot_info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING'):
+                        self.incidents.standing(rid, now())
                     if accepted and self.clock() - peer.path_sample_at >= 1:
                         peer.path_sample_at = self.clock()
                         if peer.record_pose is not None and not peer.run_reports.full():
@@ -3929,6 +3937,8 @@ class Realtime:
             while True:
                 try:
                     ev = await asyncio.to_thread(self.record, effect)
+                    if ev is not None and self.incidents:
+                        self.incidents.event(effect.robot, ev)
                     if ev is not None:  # REQUEST_CLOSED 는 이력 줄이 없다
                         self.apply([Effect('screens', effect.robot, {'t': 'event', **ev})])
                     break

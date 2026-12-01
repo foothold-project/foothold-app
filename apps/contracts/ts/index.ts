@@ -692,6 +692,8 @@ export interface EventClip {
   url: string | null;
   /** NOT_BUILT · FAILED 의 까닭 코드 (예: CLIP_PIPELINE_NOT_BUILT) */
   reason: string | null;
+  source?: "go2_front" | "simulation_camera" | null;
+  recovered_at?: string | null;
 }
 
 export interface EventClipList {

@@ -14,10 +14,8 @@ from fastapi import Depends, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from sqlalchemy import not_, or_, select, tuple_
 from apps.contracts import models as C
-from .clip_retention import marked
 from .models import Event, Robot, Run, User
-from .record_files import history_assets, retained_assets
-from .sim_history import HISTORY_DEVICE
+from .record_files import history_assets, retained_assets, retained_clip
 
 EXPORT_LIMIT = 10_000
 EXPORT_BATCH = 100
@@ -118,6 +116,9 @@ def write_json(db, query, output):
 
 
 def write_zip(db, query, output, root, format, user):
+    from .clip_retention import marked
+    from .sim_history import HISTORY_DEVICE
+
     count = 0
     with ZipFile(output, 'w') as archive:
         with archive.open(f'events.{format}', 'w') as records:
@@ -172,6 +173,23 @@ def visible_events(user):
             Robot.owner_user_id == user.id, or_(Robot.archived_at.is_(None), Robot.history_only.is_(True)))
         query = query.where(or_(Event.robot_id.in_(owned), Event.user_id == user.id))
     return query
+
+
+def event_for_read(row, root, allowed):
+    event = event_object(row)
+    data = dict(event.data)
+    data.pop('retained_clip', None)
+    data.pop('retained_video', None)
+    if row.robot_id in allowed:
+        try:
+            clip = retained_clip(root, row)
+            if clip is not None:
+                data['retained_clip'] = True
+                data['retained_video'] = {'id': str(clip.clip_id), 'start_at': clip.start_at.isoformat(),
+                                          'end_at': clip.end_at.isoformat() if clip.end_at is not None else None}
+        except (OSError, ValueError):
+            pass  # A broken media directory cannot hide the incident itself.
+    return event.model_copy(update={'data': data})
 
 
 def media_robots(user):
@@ -275,7 +293,9 @@ def install(app, DB, Identity, fail):
         more = len(rows) > limit
         rows = rows[:limit]
         response.headers['Cache-Control'] = 'no-store'
-        return C.EventList(items=[event_object(row) for row in rows],
+        allowed = set(db.scalars(media_robots(auth[0]).where(Robot.id.in_({row.robot_id for row in rows if row.robot_id}))))
+        root = app.state.realtime.settings.files_root
+        return C.EventList(items=[event_for_read(row, root, allowed) for row in rows],
             next_cursor=cursor_encode(rows[-1].at, rows[-1].id) if more else None)
 
     def download(request, auth, db, values, suffix, format='csv'):
@@ -340,7 +360,8 @@ def install(app, DB, Identity, fail):
         if row is None:
             fail(404, 'NOT_FOUND', '기록을 찾을 수 없습니다.')
         response.headers['Cache-Control'] = 'no-store'
-        value = event_object(row)
+        allowed = set(db.scalars(media_robots(auth[0]).where(Robot.id == row.robot_id))) if row.robot_id else set()
+        value = event_for_read(row, app.state.realtime.settings.files_root, allowed)
         if value.code == 'ROBOT_FALL_OBSERVED' and value.data.get('fall') and value.data.get('incident'):
             recovered = db.scalar(visible_events(auth[0]).where(Event.robot_id == row.robot_id,
                 Event.code == 'ROBOT_FALL_RECOVERED', Event.id > row.id,
