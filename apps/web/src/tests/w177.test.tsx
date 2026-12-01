@@ -88,7 +88,7 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect($('[data-u2-robot-art]')).not.toBeNull();
     expect($('[data-u2]')!.textContent).toContain('로봇을 찾았습니다');
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect($('[data-row="agent"]')!.textContent).toContain('연결됨');
+    expect($('[data-row="agent"]')!.textContent).toContain('켜짐');   // W26 시안 s3 2 「로봇 프로그램 켜짐」
     expect($('[data-pair-later]')).toBeNull();
     expect($('[data-u2-recheck]')).toBeNull();
     expect($('[data-pair-finish]')!.textContent).toBe('다음');

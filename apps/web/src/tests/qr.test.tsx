@@ -220,7 +220,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(scr()).toBe('u2_check');
     expect(step()).toEqual({ active: 1, complete: 1 });
     expect($('[data-pair-serial]')!.textContent).toBe(SERIAL);
-    expect($('[data-row="agent"]')!.textContent).toContain('연결됨');
+    expect($('[data-row="agent"]')!.textContent).toContain('켜짐');   // W26 시안 s3 2 「로봇 프로그램 켜짐」
     await click($('[data-pair-finish]'));
     expect(scr()).toBe('u2_info');
     expect(step()).toEqual({ active: 2, complete: 2 });

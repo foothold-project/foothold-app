@@ -1,7 +1,7 @@
 /* 로봇 추가 창(실기 · 시뮬 같은 판). W177(승인 시안 proposal-1130 s3 · 팀장 11/30 20:50): 어두운 판 = 시안 .mdl 어두운 유리 · 칸 .pn · 큰 단추 .big 값 그대로,
    밝은 판(.u4.light) = 예전 밝은 유리(W101 · 로봇 추가 고르기 창 .g.modal 과 같은 결). 색은 이 창 안 변수(--af-*) 하나로 두 판을 바꾼다.
    실기(.addf-r) = 시안 크기 1100 × 600 · 머리(뒤로 · 제목 · 단계 막대 · 단계 이름 · 닫기) · 두 칸 420 / 나머지 · 아래 단추 줄 없음.
-   시뮬 = 예전 크기 880 · 두 칸 340 · 아래 단추 줄 */
+   시뮬(.addf-r.addf-sim · W26 시안 #9) = 실기와 같은 1100 × 600 · 두 칸 520 / 나머지 · 아래 단추 줄 없음 */
 .u4 .addf-form{display:contents}
 .u4 .modal.addf,
 .u4 .modal[data-u4-adding="pick"]{--af-ink:#fff;--af-mu:#8d96a3;--af-lab:#aab3be;--af-pn:rgba(255,255,255,.05);--af-pn-line:rgba(255,255,255,.12);--af-inp:rgba(255,255,255,.06);--af-inp-line:rgba(255,255,255,.16);--af-row-line:rgba(255,255,255,.1);--af-btns:rgba(255,255,255,.08);--af-ok:#5fe0b6;--af-wait:rgba(255,255,255,.35);--af-bad:#ff8a73;--af-state:rgba(18,184,134,.12);--af-chip-line:rgba(255,255,255,.18);--af-chip-on:#fff;--af-chip-on-ink:#111;
@@ -23,7 +23,6 @@
 .u4 .addf-head .xclose{justify-self:end;display:flex;align-items:center;justify-content:center;width:36px;height:36px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--af-ink);cursor:pointer}
 .u4 .addf-cols,.u4 .addf-foot{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .u4 .addf-cols{margin-top:22px;grid-auto-rows:340px}
-.u4 .addf-cols.addf-tall{grid-auto-rows:minmax(340px,auto)}
 .u4 .addf-foot{margin-top:18px}
 .u4 .addf-foot button{height:52px;font-size:15px;font-family:inherit;cursor:pointer}
 .u4 .addf-foot button:disabled,.u4 .addf-link:disabled{opacity:.5;cursor:default}
@@ -85,8 +84,6 @@
 .u4 .addf-code-box:focus{outline:none;border-color:var(--pr);box-shadow:0 0 0 3px rgba(0,195,137,.16)}
 .u4 .addf-code-box[readonly]{opacity:.6}
 .u4 .addf-state[data-bad]{background:rgba(224,74,47,.1);color:var(--af-bad);font-size:12px;line-height:1.35}
-/* 시뮬 환경 칩: 그 세계가 서버에 없어 꺼진 칩은 켜진 칩과 한눈에 다르게(GUARD 12b5e5c4 nit) · 흐림 + 점선 테 */
-[data-sim-env] .pick > .fld:disabled { opacity: .38; border-style: dashed; cursor: not-allowed; }
 
 /* ── 실기(.addf-r) = 시안 s3 .mdl 그대로 ── */
 .u4 .modal.addf.addf-r{width:1100px;height:600px;max-width:calc(100% - 32px);max-height:calc(100% - 80px);box-sizing:border-box;padding:22px 26px;display:flex;flex-direction:column}
@@ -150,3 +147,32 @@
 .u4 .addf-chip[aria-pressed="true"]{background:var(--af-chip-on);color:var(--af-chip-on-ink);border-color:var(--af-chip-on)}
 .u4 .addf-chip:disabled,.u4 .addf-fl:disabled .addf-chip{cursor:not-allowed}
 .u4 .addf-fl:disabled .addf-chip[aria-pressed="true"]{opacity:.55}
+
+/* ── 시뮬(.addf-sim) = 시안 s3 「시뮬 로봇 만들기」 (W26): 왼쪽 520 큰 지도(칸 안 여백 없음) + 아래 띠 · 오른쪽 칩(.fl) · 지도 카드(.mp) · 이름(.inp) · 큰 단추 ── */
+.u4 .addf-sim .addf-cols{grid-template-columns:520px 1fr}
+.u4 .addf-r .addf-board{padding:0;position:relative;display:block}
+.u4 .addf-board-map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+.u4 .addf-board-map[aria-hidden]{cursor:default}
+.u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
+.u4 .addf-board-none h3{color:var(--af-ink)}
+.u4 .addf-wp{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
+.u4 .addf-board-bar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
+.u4.light .addf-board-bar{background:rgba(255,255,255,.82);border-color:rgba(0,0,0,.08);color:rgba(31,36,33,.62)}
+.u4 .addf-board-bar small{font-size:12px}
+.u4 .addf-board-row{display:flex;gap:8px;align-items:flex-end}
+.u4 .addf-board-row>.pick{flex:1}
+.u4 .addf-r .addf-board-row .pick>.fld{height:44px;border-radius:12px}
+.u4 .addf-board .pick-list{inset:auto 0 calc(100% + 5px)}
+.u4 .addf-xy{display:flex;flex-direction:column;gap:4px;width:86px;flex:none}
+.u4 .addf-xy .addf-inp{height:44px}
+.u4 .addf-sim .addf-card>.addf-field+.addf-field{margin-top:0}
+.u4 .addf-sim .addf-field>small{margin-top:8px}
+.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.u4 .addf-map{display:flex;flex-direction:column;padding:0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:var(--af-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer}
+.u4.light .addf-map{border-color:rgba(0,0,0,.1);background:rgba(255,255,255,.7)}
+.u4 .addf-map svg{display:block;width:100%;height:78px;opacity:.85}
+.u4 .addf-map span{padding:7px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u4 .addf-map[aria-pressed="true"]{border:2px solid var(--pr)}
+.u4 .addf-map:disabled{cursor:default;opacity:.6}
+.u4 .addf-chip:disabled{opacity:.38;border-style:dashed}
+.u4 .addf-chip[aria-pressed="true"]:disabled{opacity:.55;border-style:solid}

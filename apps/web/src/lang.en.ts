@@ -30,8 +30,9 @@ export const EN: Record<string, string> = {
   '폰으로 보내기': 'Send to phone',
   '새 QR': 'New QR',
   '이 컴퓨터': 'This computer',
-  '서버 등록': 'Server registration',
-  '같은 로봇에 다시 연결': 'Reconnected to the same robot',
+  '서버와 연결': 'Server link',
+  '이미 등록한 로봇에 다시 연결했습니다.': 'Reconnected to an already registered robot.',
+  '읽은 곳': 'Read by',
   '켜지기를 기다리는 중': 'Waiting for it to start',
   '길 막힘': 'Path blocked',
   '길을 못 찾았습니다': 'Could not find a path',
@@ -114,7 +115,7 @@ export const EN: Record<string, string> = {
   "이 컴퓨터의 네트워크 연결을 확인하고 다시 점검하세요.": "Check this computer’s network and retry.",
   "로봇 프로그램": "Robot connection app",
   "지도와 출발점": "Map and start point",
-  "시뮬 로봇 추가": "Add a sim robot",
+  "시뮬 로봇 만들기": "Create a sim robot",
   "시뮬 로봇 등록 완료": "Sim robot created",
   "출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.": "Without a start point it starts at the default spot on that floor.",
   "시뮬 관리자에 연결하지 못했습니다.": "Could not reach the simulation manager.",
@@ -123,9 +124,6 @@ export const EN: Record<string, string> = {
   "선택할 수 있는 시뮬 지도가 없습니다.": "No simulation maps are available.",
   "사용할 수 있는 시뮬 자리가 없습니다.": "No simulation slots are available.",
   "시뮬 지도를 받는 중…": "Loading simulation maps…",
-  "시뮬 지도 고르기": "Choose a simulation map",
-  "지도의 기본 층": "Default floor",
-  "지도를 먼저 고르세요": "Choose a map first",
   "기본 출발점": "Default start point",
   "다른 사람이 이 자리를 사용 중입니다. 다시 누르면 다른 자리를 확인합니다.": "Someone else is using this slot. Press again to try another.",
   "시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.": "Could not verify creation. Check the robot list.",
@@ -1662,6 +1660,9 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // W26 로봇 추가 연결 점검(시안 s3 2 「Go2 X 를 찾았습니다」 · 「읽은 곳」 6 자리 · 시각)
+  [/^(.+) 를 찾았습니다$/, (m) => `Found ${m[1]}`],
+  [/^6 자리 · (\d\d:\d\d)$/, (m) => `6-digit code · ${m[1]}`],
   // W118 round 2b 섬 한 줄(robotu4 lineShort · lostLine)
   [/^로봇 연결 끊김 · 마지막 확인 (.+)$/, (m) => `Robot disconnected · last seen ${m[1]}`],
   [/^마지막 확인 (.+)$/, (m) => `Last seen ${m[1]}`],
