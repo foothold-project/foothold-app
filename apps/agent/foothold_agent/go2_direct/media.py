@@ -32,7 +32,7 @@ from foothold_agent.media.edges import annotate, enabled as edges_enabled
 MAX_INPUT_BYTES = 2_000_000
 MAX_INPUT_POINTS = 100_000
 LIDAR_PERIOD = .1  # 팀장 11/30 13:01: 화면 라이다 10 Hz (센서 15.4 Hz · 전에는 0.5 s = 2 Hz)
-LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보내지 않음 (서버 라이다 상한 0.08 s)
+LIDAR_MIN_GAP = .085  # 늦은 판 뒤 따라잡을 때도 이보다 붙여 보내지 않음
 MAX_POINTS = 4000
 MAX_DRIVE_POINTS = 20_000
 MAX_DRIVE_BODY = 4*((MAX_DRIVE_POINTS*12+2)//3) + 4*((MAX_DRIVE_POINTS+2)//3) + 8192
@@ -494,6 +494,7 @@ def log_upload_window(channel, attempts):
 
 class Publisher:
     channels = ('rgb', 'lidar', 'depth')
+    lidar_upload_period = LIDAR_PERIOD
     def __init__(self, config, env, channel, *, source_factory=Source, channels=None, uplink=None):
         self.config = config
         self.uplink = uplink
@@ -573,7 +574,8 @@ class Publisher:
                         _, header, payload = item
                         if header['seq'] == seq:
                             # Poll only the source until it has a new sample.
-                            await asyncio.sleep(.05 if live else cadence)
+                            poll = self.lidar_upload_period / 10 if channel == 'lidar' else .05
+                            await asyncio.sleep(poll if live else cadence)
                             continue
                     started = time.monotonic()
                     if live:
@@ -588,7 +590,11 @@ class Publisher:
                         self.executor, self.upload, channel, header, payload, attempt)
                     await asyncio.wait_for(asyncio.shield(pending) if live else pending,
                                            1.0 if live else .6)
-                    if live:
+                    if channel == 'lidar' and item is not None:
+                        # The producer already keeps the latest scan. Count
+                        # HTTP time toward its cadence and never resend a scan.
+                        delay = max(0., self.lidar_upload_period - (time.monotonic()-started))
+                    elif live:
                         # Count transfer time toward cadence; allow the relay's minimum
                         # 200 ms between accepted requests even if the next one is fast.
                         delay = max(.2, cadence - (time.monotonic()-started))

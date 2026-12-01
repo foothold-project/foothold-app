@@ -111,7 +111,21 @@ async def serve(camera, link):
         await asyncio.gather(task, return_exceptions=True)
 
 
-def main():
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else argv
+    if args == ['--check-dependencies']:
+        from .camera_webrtc import load_camera_dependencies
+
+        try:
+            load_camera_dependencies()
+        except Exception as error:
+            print(f'GO2_CAMERA_DEPENDENCIES unavailable reason={type(error).__name__}', file=sys.stderr)
+            return 1
+        print('GO2_CAMERA_DEPENDENCIES ready')
+        return 0
+    if args:
+        print('usage: python -m foothold_agent.media.camera_process [--check-dependencies]', file=sys.stderr)
+        return 2
     logging.basicConfig(level=logging.CRITICAL)
     logging.getLogger('foothold_agent.media').setLevel(logging.INFO)
     LOG.setLevel(logging.INFO)

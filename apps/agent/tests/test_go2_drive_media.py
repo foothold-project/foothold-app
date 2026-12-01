@@ -302,7 +302,8 @@ def test_slow_ack_then_timeout_samples_next_frame_without_one_second_backoff(mon
         publisher.executor.shutdown(wait=True)
     assert "frames={'odom': 3} ack_frames={'odom': 2}" in caplog.text
     assert sent == [1, 2, 3]
-    assert intervals[:3] == [.2, .2, .05]
+    # The slow ACK already spent a scan period. Only the timeout backs off.
+    assert intervals[:3] == [0., .2, .01]
 
 
 def test_wall_timeout_waits_for_worker_before_next_lidar_request(monkeypatch, caplog):

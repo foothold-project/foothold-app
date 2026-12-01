@@ -27,13 +27,13 @@ def fake_bin(tmp, cam_ignores_int_s, device_flag, launch_ignores_int=False):
     node = textwrap.dedent(f'''\
         import signal, sys, time
         log = open({str(log)!r}, 'a', buffering=1)
-        log.write('start\\n')
         def on_int(*_):
             log.write('int\\n'); time.sleep({cam_ignores_int_s}); log.write('clean_exit\\n'); sys.exit(0)
         def on_term(*_):
             log.write('term\\n'); sys.exit(0)
         signal.signal(signal.SIGINT, on_int)
         signal.signal(signal.SIGTERM, on_term)
+        log.write('start\\n')
         while True:
             time.sleep(0.1)
         ''')
@@ -74,7 +74,7 @@ def fake_bin(tmp, cam_ignores_int_s, device_flag, launch_ignores_int=False):
     return b, log
 
 
-def run(tmp, *, cam_ignores_int_s, grace, device=True, timeout=30, appear_after=None, launch_ignores_int=False):
+def run(tmp, *, cam_ignores_int_s, grace, device=True, timeout=30, appear_after=None, launch_ignores_int=False, stop_during_start=False):
     flag = tmp / 'device'
     if device:
         flag.touch()
@@ -92,6 +92,12 @@ def run(tmp, *, cam_ignores_int_s, grace, device=True, timeout=30, appear_after=
         time.sleep(appear_after)
         assert not log.exists() or 'start' not in log.read_text(), '장치가 없는데 카메라 노드를 띄움'
         flag.touch()
+    if stop_during_start:
+        deadline = time.monotonic() + 3
+        while not log.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        assert log.exists()
+        p.terminate()  # signal only the supervisor, as during a mixed-mode stop
     out, _ = p.communicate(timeout=timeout)
     return p.returncode, out, (log.read_text() if log.exists() else ''), time.monotonic() - start
 
@@ -182,3 +188,41 @@ def test_depth_start_pulls_bridge_in():
     assert DEPTH_DROPIN.parent.name == 'foothold-depth.service.d'
     assert 'foothold-depth.service' in unit_keys(BRIDGE_DROPIN).get(('Unit', 'After'), [])
     assert 'Wants=' not in UNIT.read_text()
+
+
+def test_bridge_waits_for_a_fresh_depth_frame(tmp_path):
+    import json
+
+    home = tmp_path / 'home'
+    trace = home / 'foothold-policy-1122' / 'trace'
+    trace.mkdir(parents=True)
+    status = trace / 'depth-health-status.json'
+    status.write_text(json.dumps(dict(wall=time.time() - 30, frames=5)))
+    bridge = unit_keys(BRIDGE_DROPIN)
+    assert bridge[('Service', 'ExecStartPre')][-1] == '--wait-for-frame'
+    assert unit_keys(UNIT)[('Service', 'ExecStartPre')][-1].endswith('depth-health-status.json')
+
+    env = dict(os.environ, HOME=str(home), FH_DEPTH_DEVICE_POLL_S='0.05',
+               PATH=f'{Path(sys.executable).parent}:{os.environ["PATH"]}')
+    process = subprocess.Popen(['bash', str(SCRIPT), '--wait-for-frame'], env=env)
+    try:
+        time.sleep(.15)
+        assert process.poll() is None
+        status.write_text(json.dumps(dict(wall=time.time(), frames=0)))
+        time.sleep(.15)
+        assert process.poll() is None
+        status.write_text(json.dumps(dict(wall=time.time(), frames=1)))
+        assert process.wait(timeout=3) == 0
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait(timeout=3)
+
+
+def test_service_stop_during_camera_start_runs_graceful_shutdown_once(tmp_path):
+    code, out, cam, _ = run(tmp_path, cam_ignores_int_s=.5, grace=5,
+                            launch_ignores_int=True, stop_during_start=True)
+    assert code == 0, out
+    assert cam.split() == ['start', 'int', 'clean_exit', 'launch_exit'], cam
+    assert '다시 켬' not in out and 'TERM' not in out and 'KILL' not in out, out
+    assert unit_keys(UNIT)[('Service', 'KillMode')] == ['mixed']

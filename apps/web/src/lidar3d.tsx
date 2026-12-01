@@ -112,8 +112,9 @@ const samePose = (a: Go2Pose, b: Go2Pose) => a === b || (!!a && !!b && a.q.every
 type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number; set: (k: number) => void; free: () => void };
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look = 'points', go2 = null, views = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look = 'points', go2 = null, views = true, liveScans = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; liveScans?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {});
+  const scan = useRef(() => {});
   cur.current = inBase(feed); joints.current = go2;   // raw 판만 몸 좌표로(판마다 1회)
   useEffect(() => {
     // 처음 열기를 더 잘게(RV-466 2 — 성능 기록: 누른 작업 하나에 React 반영 + WebGL 문맥 + three 초기화 + Go2 입히기가 몰려 STOP 이 늦음).
@@ -275,7 +276,14 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
       if (p.b >= 0 && !p.raf) return pump();
       if (size || v.dirty) draw();
     };
-    const t = setInterval(tick, 500);   // 판 갱신 2 Hz
+    const t = setInterval(tick, 500);   // 크기 확인과 저장 지도 갱신
+    let scanFrame = 0;
+    scan.current = () => {
+      scanFrame ||= requestAnimationFrame(() => {
+        scanFrame = 0;
+        if (cur.current.ver !== v.ver) tick();
+      });
+    };
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { fit(); draw(); });
     ro?.observe(el);
     const io = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => { onScreen = es[es.length - 1].isIntersecting; tick(); });
@@ -305,6 +313,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
     const next = () => { st = 0; if (!live) return; steps[si++](); if (si < steps.length) st = window.setTimeout(next, 0); };
     st = window.setTimeout(next, 0);
     return () => {
+      cancelAnimationFrame(scanFrame); scan.current = () => {};
       live = false; clearTimeout(st); if (p.raf) cancelAnimationFrame(p.raf); clearInterval(t); ro?.disconnect(); io?.disconnect(); document.removeEventListener('visibilitychange', vis); orbit.dispose();
       cube.dispose(); bigCube.dispose(); blocks.forEach((b) => b.free()); unrim(); mat.map?.dispose(); mat.dispose(); dot.dispose(); bigDot.dispose(); skin.dispose(); bot.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
       grid.dispose(); g.dispose(); g.forceContextLoss(); canvas.remove();
@@ -312,6 +321,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, legend = !small, look 
   }
   useEffect(() => { first.current = look; relook.current(look); }, [look]);
   useEffect(() => stance.current(), [go2]);
+  useEffect(() => { if (liveScans) scan.current(); }, [feed.ver, liveScans]);
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-lidar3d={feed.n} data-l3-view={mode} data-l3-look={look}>
     {legend && <HeightLegend look={look} edge={!!feed.edge} />}
     {!small && !go2 && robotOf(feed) && <div className="qd-legend" role="status" data-l3-nopose style={{ bottom: 46 }}>자세 정보 없음 · 서 있는 모양으로 보입니다</div>}

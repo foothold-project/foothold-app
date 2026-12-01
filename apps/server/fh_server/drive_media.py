@@ -38,6 +38,7 @@ MAX_POINTS = 20_000
 MAX_POINT_BASE64 = 4*((MAX_POINTS*12+2)//3)
 # XYZ + optional edge_u8 (one byte/point), base64 encoded, plus bounded metadata.
 MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
+LIDAR_MIN_UPLOAD_GAP = .05  # 0e69d74d: allow arrival jitter around the 10 Hz sender.
 
 
 def jpeg_dimensions(data):
@@ -215,7 +216,8 @@ class Relay:
                 raise ValueError('media binding mismatch')
             previous = self.publishers.get(key)
             stamp = time.monotonic()
-            if previous is not None and stamp-previous[2] < .2:
+            min_gap = LIDAR_MIN_UPLOAD_GAP if channel == 'lidar' else .2
+            if previous is not None and stamp-previous[2] < min_gap:
                 raise HTTPException(429)
             seq = previous[1] if previous and previous[0] == msg.epoch else -1
             payload = None

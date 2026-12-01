@@ -112,3 +112,37 @@ def test_lidar_late_scan_does_not_burst_after_a_stall(monkeypatch):
         source.publish_clouds()
     gaps = [b - a for a, b in zip(sent, sent[1:])]
     assert min(gaps) >= media.LIDAR_MIN_GAP - 1e-9
+
+
+def test_hardware_http_uplink_preserves_ten_hz_scan_cadence(monkeypatch):
+    import asyncio
+    from types import SimpleNamespace as NS
+
+    clock, sent = Clock(), []
+
+    async def sleep(delay):
+        clock.t += delay
+
+    class Publisher(media.Publisher):
+        def upload(self, channel, header, payload, attempt):
+            sent.append(attempt.started)
+
+    def sample(channel):
+        if clock.t >= 101 - 1e-9:
+            raise asyncio.CancelledError
+        seq = round((clock.t - 100) * 10, 6)
+        return clock.t, {'t': 'media.points', 'frame': 'odom', 'seq': int(seq)}, b''
+
+    monkeypatch.setattr(media, 'time', NS(monotonic=clock))
+    monkeypatch.setattr(media.asyncio, 'sleep', sleep)
+    publisher = Publisher(NS(), {}, None, source_factory=lambda *_: NS(sample=sample), channels=('lidar',))
+
+    async def stream():
+        with pytest.raises(asyncio.CancelledError):
+            await publisher.stream('lidar')
+
+    try:
+        asyncio.run(stream())
+    finally:
+        publisher.executor.shutdown(wait=True)
+    assert sent == pytest.approx([100 + i / 10 for i in range(10)])

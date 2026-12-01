@@ -62,8 +62,21 @@ function fake2d() {
     setTransform: noop, beginPath: noop, moveTo: noop, lineTo: noop, stroke: noop, save: noop, restore: noop, translate: noop, rotate: noop, closePath: noop, fill: noop };
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(g as unknown as CanvasRenderingContext2D);
   return Object.assign(() => { const d = put[put.length - 1]; let k = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) k++; return k; }, {   // 마지막 그림의 칠한 화소 수
+    draws: () => put.length,
     first: () => { const i = put[put.length - 1].findIndex((v, j) => j % 4 === 3 && v > 0) >> 2; return [i % 800, Math.floor(i / 800)]; } });   // 처음 칠한 화소 [열, 줄](폭 800 — clientWidth 가짜)
 }
+
+it.each(['3d', 'top'] as const)('주행 라이다 %s 보기는 100 ms마다 받은 판을 그린다', (start) => {
+  const ink = start === 'top' ? fake2d() : null;
+  show(feed(3, 1), { start });
+  const initialDraws = ink?.draws() ?? 0;
+  for (let ver = 2; ver <= 11; ver++) {
+    act(() => root!.render(<LidarMap feed={feed(ver + 2, ver)} empty="" start={start} />));
+    act(() => vi.advanceTimersByTime(100));
+    if (ink) expect(ink.draws()).toBe(initialDraws + ver - 1);
+    else expect(gl.drawn).toBe(ver + 2);
+  }
+});
 
 describe('라이다 칸 3D', () => {
   it('기본 3D, «위에서»를 누르면 지금 2D 그림, 다시 «3D»', () => {

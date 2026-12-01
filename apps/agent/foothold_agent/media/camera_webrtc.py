@@ -141,17 +141,28 @@ class CameraRelay:
                 await pc.close()
 
 
-async def go2_camera(env, link):
-    """Enter Go2 LocalSTA and relay its compressed H.264 access units."""
-    from foothold_agent.voice.go2_webrtc import KEY_FILE, _no_portaudio, read_key
+def load_camera_dependencies():
+    """Load the same native and Python modules used by the camera worker."""
+    from foothold_agent.voice.go2_webrtc import _no_portaudio
 
-    key = read_key(env.get("FOOTHOLD_GO2_AES_KEY_FILE") or KEY_FILE)
     _no_portaudio()
     from aiortc import RTCPeerConnection, rtcicetransport
     from unitree_webrtc_connect import Connection as UnitreeIceConnection, webrtc_driver
+    from websockets.asyncio.client import connect  # noqa: F401
 
     from .camera_h264 import H264Input, capture_peer
 
+    return RTCPeerConnection, rtcicetransport, UnitreeIceConnection, webrtc_driver, H264Input, capture_peer
+
+
+async def go2_camera(env, link):
+    """Enter Go2 LocalSTA and relay its compressed H.264 access units."""
+    from foothold_agent.voice.go2_webrtc import KEY_FILE, read_key
+
+    key = read_key(env.get("FOOTHOLD_GO2_AES_KEY_FILE") or KEY_FILE)
+    RTCPeerConnection, rtcicetransport, UnitreeIceConnection, webrtc_driver, H264Input, capture_peer = (
+        load_camera_dependencies()
+    )
     conn = webrtc_driver.UnitreeWebRTCConnection(webrtc_driver.WebRTCConnectionMethod.LocalSTA,
                                                 ip=env.get("FH_GO2_CAMERA_WEBRTC_IP", "192.168.123.161"),
                                                 aes_128_key=key)

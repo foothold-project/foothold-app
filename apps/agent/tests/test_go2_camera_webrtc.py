@@ -117,3 +117,23 @@ def test_source_stall_ends_signaling(monkeypatch):
 
     asyncio.run(trial())
     assert activity == ['closed']
+
+
+@pytest.mark.parametrize('failure', [None, ImportError, OSError])
+def test_dependency_check_uses_camera_imports_only(monkeypatch, capsys, failure):
+    from foothold_agent.media import camera_process, camera_webrtc
+
+    calls = []
+
+    def load():
+        calls.append('imports')
+        if failure:
+            raise failure('private path')
+
+    monkeypatch.setattr(camera_webrtc, 'load_camera_dependencies', load, raising=False)
+    monkeypatch.setattr(go2_webrtc, 'read_key', lambda *args: pytest.fail('read a robot key'))
+    assert camera_process.main(['--check-dependencies']) == (1 if failure else 0)
+    assert calls == ['imports']
+    out = capsys.readouterr()
+    assert 'GO2_CAMERA_DEPENDENCIES' in out.out + out.err
+    assert 'private path' not in out.out + out.err

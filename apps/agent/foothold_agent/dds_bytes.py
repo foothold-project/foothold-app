@@ -17,6 +17,7 @@ reads every field and the same dataclasses are rebuilt. ``FH_DDS_FIXED=0``
 turns it off.
 """
 
+import inspect
 import logging
 import os
 import struct
@@ -89,6 +90,7 @@ class _Layout:
     def __init__(self, align_max, M):
         self.align_max, self.M = align_max, M
         self.codes, self.count, self.headers = [], 0, []
+        self.positional = {}
 
     def take(self, code, values):
         self.codes.append(code)
@@ -136,6 +138,19 @@ class _Layout:
                 pos, build = self.add(member, pos)
                 fields.append((name, build))
             cls = machine.type
+            # Generated IDL dataclasses take positional fields in wire order.
+            # Inspect once per layout to avoid allocating a dict per decoded
+            # struct (including each motor), retaining keyword-only layouts.
+            if cls not in self.positional:
+                try:
+                    params = tuple(inspect.signature(cls).parameters.values())
+                except (ValueError, TypeError):
+                    params = ()
+                self.positional[cls] = (tuple(p.name for p in params) == tuple(name for name, _ in fields)
+                    and all(p.kind == inspect.Parameter.POSITIONAL_OR_KEYWORD for p in params))
+            if self.positional[cls]:
+                builds = tuple(build for _, build in fields)
+                return pos, lambda values: cls(*[build(values) for build in builds])
             return pos, lambda values: cls(**{name: build(values) for name, build in fields})
         raise _Variable(kind.__name__)
 

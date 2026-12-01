@@ -1,4 +1,5 @@
 """F1: DDS sequence<uint8> decodes as bytes; wire bytes and consumers unchanged."""
+import inspect
 import logging
 import struct
 from dataclasses import dataclass
@@ -434,3 +435,37 @@ def test_rejected_shape_leaves_neither_version_patched():
     assert 'deserialize' not in v0.__dict__ and 'deserialize' not in v2.__dict__
     wire = Grow_(7, .5).serialize()
     assert Grow_.deserialize(wire) == Grow_(7, .5)
+
+
+@pytest.mark.parametrize('keyword_only', [False, True])
+def test_fixed_struct_constructor_keeps_keyword_only_fallback(keyword_only):
+    from types import SimpleNamespace
+
+    calls = []
+
+    class PrimitiveMachine:
+        code, alignment, size = 'I', 4, 4
+
+    class StructMachine:
+        members_machines = {'tick': PrimitiveMachine(), 'crc': PrimitiveMachine()}
+
+    def args_constructor(tick, crc):
+        return tick, crc
+
+    def kwargs_constructor(*, tick, crc):
+        return tick, crc
+
+    def capture(*args, **kwargs):
+        calls.append((args, kwargs))
+        return constructor(*args, **kwargs)
+
+    constructor = kwargs_constructor if keyword_only else args_constructor
+    capture.__signature__ = inspect.signature(constructor)
+    StructMachine.type = staticmethod(capture)
+    machinery = SimpleNamespace(PrimitiveMachine=PrimitiveMachine, StructMachine=StructMachine,
+        **{name: type(name, (), {}) for name in ('PlainCdrV2ArrayOfPrimitiveMachine', 'ByteArrayMachine',
+                                                'ArrayMachine', 'InstanceMachine')})
+    plan = dds_bytes._plan(StructMachine(), 0, 8, '<', machinery)
+    assert plan.build(plan.unpack(struct.pack('<II', 10, 20))) == (10, 20)
+    expected = ((), {'tick': 10, 'crc': 20}) if keyword_only else ((10, 20), {})
+    assert calls == [expected]

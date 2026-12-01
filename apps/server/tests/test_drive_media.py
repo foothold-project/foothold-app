@@ -803,3 +803,23 @@ def test_sim_slam_channels_open_without_physical_gates(sim, seeded, channel):
     rid = seeded['robots']['mine']
     with sim.websocket_connect(f'/api/v1/robots/{rid}/drive-media/{channel}', headers=app_token(sim)) as viewer:
         assert receive(viewer, 'media.status')['state'] == 'NO_SLAM'
+
+
+def test_lidar_viewer_gets_ten_hz_with_arrival_jitter(trial, seeded, monkeypatch):
+    from types import SimpleNamespace
+    from apps.server.fh_server import drive_media
+
+    rid = seeded['robots']['mine']
+    point = struct.pack('<fff', 1., 2., 3.)
+    arrival = 100
+    monkeypatch.setattr(drive_media, 'time', SimpleNamespace(monotonic=lambda: arrival))
+    with trial.websocket_connect(f'/api/v1/robots/{rid}/drive-media/lidar', headers=app_token(trial)) as viewer:
+        receive(viewer, 'media.status')
+        for seq in range(1, 11):
+            # Alternate 75 and 125 ms between nearby frames, averaging 10 Hz.
+            arrival += .075 if seq % 2 else .125
+            assert upload(trial, rid, frame(rid, 'lidar', seq), point).status_code == 202
+            assert receive(viewer, 'media.points')['seq'] == seq
+            assert viewer.receive_bytes() == point
+        arrival += .04
+        assert upload(trial, rid, frame(rid, 'lidar', 11), point).status_code == 429

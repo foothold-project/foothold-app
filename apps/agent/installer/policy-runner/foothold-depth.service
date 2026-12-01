@@ -4,9 +4,11 @@ Description=FOOTHOLD D435i depth health log
 
 [Service]
 Type=simple
+ExecStartPre=/usr/bin/rm -f %h/foothold-policy-1122/trace/depth-health-status.json
 ExecStart=%h/foothold-policy-1122/depth.sh
 Restart=on-failure
 RestartSec=10
+KillMode=mixed
 KillSignal=SIGINT
 TimeoutStopSec=40
 
