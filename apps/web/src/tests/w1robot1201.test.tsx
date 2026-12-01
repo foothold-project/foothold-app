@@ -1,0 +1,155 @@
+import { act, useEffect } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { api } from '../api';
+import { App } from '../App';
+import { ISLAND_PEEK_MS, PEEK_TAKE, KEY_SHOW_MS } from '../screens/u4/robotu4';
+import { keptMission } from '../screens/keep';
+import { FakeWS, lease, state } from './fakeWs';
+import { ROBOTS, USERS } from './fixtures';
+
+vi.mock('../cameraWebrtc', () => ({
+  WebRtcCamera: ({ onLive }: { onLive: (value: boolean) => void }) => {
+    // Render just the live branch, without the JPEG fallback and its label.
+    useEffect(() => { onLive(true); return () => onLive(false); }, [onLive]);
+    return <video data-test-front-camera />;
+  },
+}));
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const PARK = { id: 'u-park', name: '박OO' };
+const OTHER = { id: 'u-kim', name: '김OO' };
+const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 };
+let box: HTMLDivElement, root: Root, ws: FakeWS;
+const $ = (selector: string) => box.querySelector<HTMLElement>(selector);
+const click = (selector: string) => act(() => $(selector)!.click());
+const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+const zoom = () => act(() => $('.views')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })));
+const key = (code: string) => act(() => window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true })));
+const dragStick = () => act(() => {
+  const stick = $('[data-u4-stick="L"]')!;
+  for (const type of ['pointerdown', 'pointerup']) {
+    const event = new MouseEvent(type, { bubbles: true, clientX: 0, clientY: -30 });
+    Object.defineProperty(event, 'pointerId', { value: 1 });
+    stick.dispatchEvent(event);
+  }
+});
+
+function open(held = false, serverDrive = true) {
+  location.hash = '#/fleet';
+  const robots = ROBOTS.map((r) => r.id === 'r7' ? { ...r, serverDrive } : r);
+  act(() => root.render(<App user={USERS.find((u) => u.id === PARK.id)} robots={robots} />));
+  ws = FakeWS.all.filter((x) => x.url.endsWith('/api/v1/ws')).pop()!;
+  ws.auto = (m) => {
+    ws.recv({ t: 'reply', id: m.id, ok: true });
+    if (m.t === 'lease.take' || m.t === 'lease.recall') {
+      ws.recv(lease('r7', PARK, 'mine'));
+      ws.recv({ t: 'lease.result', robot: 'r7', request_id: null, result: 'ACCEPTED' });
+    }
+  };
+  act(() => {
+    ws.open();
+    ws.recv(state('r7', { latched: false }));
+    if (held) ws.recv({ ...lease('r7', OTHER), lease_actions: 'recall' });
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.spyOn(api, 'settings').mockResolvedValue(ORG as never);
+  window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
+  box = document.body.appendChild(document.createElement('div'));
+  root = createRoot(box);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  box.remove();
+  keptMission.addRobot = null;
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+it('R5 · R6: the large-view island stays mounted as keyboard and action prompts appear and clear', async () => {
+  open(true);
+  zoom();
+  await wait(KEY_SHOW_MS + 10);
+  const island = $('[data-u4-keys]');
+  for (const press of [() => key('ArrowLeft'), dragStick, () => click('[data-u4-act="Hello"]')]) {
+    press();
+    expect($('[data-u4-keys]')).toBe(island);
+    expect($('[data-u4-peek]')?.textContent).toBe(PEEK_TAKE);
+    expect($('[data-u4-keys]')?.getAttribute('title')).toBeNull();
+    await wait(ISLAND_PEEK_MS + 10);
+    expect($('[data-u4-keys]')).toBe(island);
+    expect($('[data-u4-peek]')).toBeNull();
+  }
+  expect(ws.of('action')).toHaveLength(0);
+  expect(ws.of('cmd')).toHaveLength(0);
+});
+
+it('R8 · R12 · R27: successful recall opens Back and keeps the front camera available', async () => {
+  open(true);
+  await wait(0);
+  expect($('[data-u4-stageview="front"]')?.textContent).toBe('Front');
+  click('[data-u4-lease="recall"]');
+  expect(ws.of('lease.recall')).toHaveLength(1);
+  expect($('[data-u4-zoom] [data-u4-rear-back]')?.textContent).toBe('Back');
+  expect($('[data-u4-zname] b')?.textContent).toBe('Go2-7');
+  expect($('[data-u4-sub-view="rgb"]')).toBeTruthy();
+  expect($('[data-u4-play]')).toBeNull();
+  click('[data-u4-rear-back]');
+  expect($('[data-u4-rear-back]')?.textContent).toBe('Front');
+  click('[data-view="rgb"]');
+  expect($('[data-u4-big="rgb"]')).toBeTruthy();
+  expect($('[data-u4-sub-view="lidar"]')).toBeTruthy();
+});
+
+it('R15: the large-view key guide hides at three seconds and stays visible in the robot tab', async () => {
+  open();
+  await wait(0);
+  zoom();
+  await wait(KEY_SHOW_MS - 1);
+  expect($('[data-u4-keys] .khint')).toBeTruthy();
+  await wait(1);
+  expect($('[data-u4-keys] .khint')).toBeNull();
+  key('Escape');
+  await wait(KEY_SHOW_MS + 1);
+  expect($('[data-u4-keys] .khint')).toBeTruthy();
+});
+
+it('R21 · R22: a connected view-only robot shows remote control once, inside the island', async () => {
+  open(false, false);
+  await wait(0);
+  act(() => ws.recv(state('r7', { latched: true, remote_held: true, stop_applied: true })));
+  expect($('[data-u4-alert] [data-u4-whyb="drive"]')?.textContent).toBe('리모컨 조종 중');
+  expect(box.querySelectorAll('[data-u4-whyb="drive"]')).toHaveLength(1);
+  expect($('[data-bar-chip="remote"]')).toBeNull();
+  act(() => ws.recv(state('r7', { connection: 'OFFLINE' })));
+  expect($('[data-u4-whyb="drive"]')).toBeNull();
+});
+
+it('R3 · R17 · R31: the live front camera and its label move to the inset without remounting', async () => {
+  open();
+  await wait(0);
+  expect($('[data-view="map"]')?.getAttribute('aria-disabled')).toBe('true');
+  expect($('[data-u4-sub-view="lidar"]')).toBeTruthy();
+  const video = $('[data-u4-big="rgb"] [data-test-front-camera]');
+  expect(video).toBeTruthy();
+  expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
+  for (const view of ['depth', 'lidar']) {
+    click(`[data-view="${view}"]`);
+    expect($(`[data-u4-big="${view}"]`)).toBeTruthy();
+    expect($('[data-u4-sub-view="rgb"] [data-test-front-camera]')).toBe(video);
+    expect($('[data-u4-sub-view="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
+  }
+});
+
+it('R19: the idle robot opens the mission registration screen', async () => {
+  vi.spyOn(api, 'availability').mockResolvedValue({ items: [{ robot_id: 'r7', robot_name: 'Go2-7', state: 'FREE' }] } as never);
+  open();
+  click('[data-u4-go-mission]');
+  await wait(100);
+  expect($('[data-u6="setup"]')).toBeTruthy();
+  expect($('[data-setup-robot="r7"]')?.getAttribute('aria-pressed')).toBe('true');
+});

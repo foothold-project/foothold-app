@@ -637,10 +637,26 @@ export function useIslandPeek<T = string>(): [T | '', (x: T, ms?: number) => voi
 }
 /** 섬 꼴 바뀜 보간(키 안내 섬 · 알림 섬 같은 움직임): 앞 크기 a → 지금 크기 b 로 폭 · 높이 보간 · 펼칠 때만 글을 늦게 보임(컷 없음) */
 export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w: number; h: number }, grow: boolean) {
+  clearIslandMotion(el);
   el.setAttribute('data-morph', '');
   const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
-  const end = () => el.removeAttribute('data-morph'); m.onfinish = end; m.oncancel = end;
-  if (grow) (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' });
+  const fade = grow ? (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' }) : undefined;
+  const animations = fade ? [m, fade] : [m];
+  islandAnimations.set(el, animations);
+  const end = () => {
+    if (islandAnimations.get(el) !== animations) return;
+    islandAnimations.delete(el);
+    el.removeAttribute('data-morph');
+  };
+  m.onfinish = end; m.oncancel = end;
+}
+const islandAnimations = new WeakMap<HTMLElement, Animation[]>();
+function clearIslandMotion(el: HTMLElement) {
+  const running = islandAnimations.get(el);
+  if (!running) return;
+  islandAnimations.delete(el);
+  running.forEach((animation) => animation.cancel());
+  el.removeAttribute('data-morph');
 }
 export const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;
 /** 키 안내 보이기: 조종 시작(mine 이 켜질 때) · 큰 보기에 들어갈 때 KEY_SHOW_MS 보이고 숨김. 돌려준 show 는 마우스 올림 · ? 키(입력 칸 밖)에 다시 */
@@ -655,6 +671,7 @@ export function useKeyShow(mine: boolean, zoom: boolean): [boolean, () => void, 
   if (pz !== zoom) { setPz(zoom); if (zoom && !on && !reducedMotion()) setOn(true); }   // 큰 보기 첫 그림부터 다 보임(한 줄 꼴이 한 번 번쩍이고 펼쳐지지 않게) · 3 초 시계는 아래 효과
   useEffect(() => {
     const p = was.current, now = performance.now(); was.current = { mine, zoom };
+    if (p.zoom && !zoom) over.current = false;
     if (!mine && p.mine) off.current = now;
     if ((mine && !p.mine && now - off.current >= KEY_REARM_MS) || (zoom && !p.zoom && !reducedMotion())) show();   // 움직임 줄이기: 큰 보기는 바로 좁은 꼴(팀장 12:50)
   }, [mine, zoom, show]);
@@ -722,9 +739,9 @@ const lentBlocked = (r: Robot) => {
   return b?.length ? b.map((x) => DRIVE_BLOCKED[x]).join(' · ') : r.serverDrive ? '' : LENT_BLOCKED;
 };
 /** 보기(고른 칸 · 받는 영상)는 Robot1 이 쥔다: 조종권이 바뀌어 Driven ↔ Viewed 가 바뀌어도 고른 칸 · 소켓이 그대로(Codex D11 P2) */
-type Look = { view: View; setView: (v: View) => void; fs: Feeds; /** 큰 보기도 여기(실패 50: 큰 보기에서 조종권을 받아 Viewed → Driven 이 바뀌면 닫혔음) */ zoom: boolean; setZoom: (on: boolean) => void;
-  /** 조종 큰 보기(팀장 11/30 00:53): 조종권 회수 · 조종 시작이 받아지면 카메라 칸이 큰 보기. go = 열어 달라는 한 번 신호(Body 가 받아 펼침) */
-  go: boolean; setGo: (on: boolean) => void };
+type DriveOpen = 'take' | 'recall' | null;
+type Look = { view: View; setView: (v: View) => void; fs: Feeds; zoom: boolean; setZoom: (on: boolean) => void;
+  go: DriveOpen; setGo: (how: DriveOpen) => void; recall: () => void };
 function Driven({ c, r, lent = false, o }: { c: Ctx; r: Robot; lent?: boolean; o: Look }) {
   const d = useServerDrive(c, r, undefined, lent, '', true),   // STOP 뒤 입력 0 안내 글 없음(W128 · 섬 정지 줄 하나가 말함)
     z = useRef(d.zero); z.current = d.zero;
@@ -751,15 +768,20 @@ function Robot1({ c, r }: { c: Ctx; r: Robot }) {
   useEffect(() => { const id = r.id; return () => { if (rt.get(id).state?.latched === true) queueMicrotask(() => { if (rt.get(id).state?.latched === true) rt.dismissLeft(id); }); }; }, [r.id]);
   const own = keepDrive(c, r), lent = !own && others && (leaseParty(r.id) || c.user.role !== 'ORG_ADMIN' && leaseNow(r) === 'take'),   /* 빌린 운영자의 다른 기기: 서버 lease_actions take(넘겨받기 · app-lx 20:42) */ see = r.sim === true || r.owner === c.user.id || c.user.role === 'ORG_ADMIN';   // 실기 보기는 조종 관문 없이(s20)
   const sensor = beforeRun(r, rt.get(r.id).state?.run);   // 임무 전 = 작은 칸 센서(실기 팀장 23:07 · 지도 칸 없음은 모든 로봇 팀장 11:02 W48)
-  const [go, setGo] = useState(false);
+  const [go, setGo] = useState<DriveOpen>(null);
   // 조종 큰 보기: 이 화면에서 받기(조종 시작 take · 조종권 회수 recall = busy take)를 보낸 뒤 내 조종권이 오면 한 번
-  const lz = rt.get(r.id), asked = useRef(false), had = useRef(!!lz.lease), open = useRef(false);
+  const lz = rt.get(r.id), asked = useRef<DriveOpen>(null), had = useRef(!!lz.lease), open = useRef<DriveOpen>(null);
+  const recall = () => { asked.current = 'recall'; rt.recall(r.id); };
   // 받기를 보냄(busy take)은 rt 가 바뀔 때마다 바로 본다: 답이 같은 틱에 오면 그리기 사이에 busy 를 못 볼 수 있음
-  useEffect(() => rt.subscribe(() => { const x = rt.get(r.id); if (x.busy === 'take') asked.current = true; else if (!x.lease) asked.current = false; }), [r.id]);   // 거절 · 취소 = 지움
-  if (lz.lease && !had.current) { open.current = asked.current; asked.current = false; }
+  useEffect(() => rt.subscribe(() => {
+    const x = rt.get(r.id);
+    if (x.busy === 'take') asked.current ??= 'take';
+    else if (!x.lease) asked.current = null;
+  }), [r.id]);
+  if (lz.lease && !had.current) { open.current = asked.current; asked.current = null; }
   had.current = !!lz.lease;
-  useEffect(() => { if (open.current) { open.current = false; setGo(true); } });
-  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor, r.demo === true) };
+  useEffect(() => { if (open.current) { setGo(open.current); open.current = null; } });
+  const [view, setView] = useState<View>('rgb'), [zoom, setZoom] = useState(false), o: Look = { view, setView, zoom, setZoom, go, setGo, recall, fs: useFeeds(r.id, view, own || lent || see, !!r.sim, sensor, r.demo === true) };
   // 실패 57: take 를 보낸 뒤 서버는 내 holder 프레임 전에 take 없는 lease 프레임(holder null · none)을 먼저 보낸다. 그 사이 canDrive 가 잠깐 거짓이 되어
   // Driven → Viewed → Driven 으로 Body 가 다시 마운트되면 받은 뒤 일 · 열린 창 · 확인 줄 · 입력이 모두 사라졌음. 받는 중(busy take)에는 앞 조각을 그대로 둔다
   const was = useRef<'own' | 'lent' | null>(null), taking = rt.get(r.id).busy === 'take';
@@ -1061,12 +1083,14 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const { l, s, mine } = d;
   const [tab, setTab] = useState<Tab>('drive'), [guide, setGuide] = useState(false);
   const [cameraLive, setCameraLive] = useState(false);
-  const { view, setView, fs, zoom, setZoom, go, setGo } = o;
+  const { view, fs, zoom, setZoom, go, setGo } = o;
+  const [recallRear, setRecallRear] = useState(false);
+  const setView = (next: View) => { setRecallRear(false); o.setView(next); };
   const [aligning, setAligning] = useState(false);   // 지도 위치 맞추기 칸(보기 칸 안 · W68). 큰 보기 · 다른 탭이면 닫음
   useEffect(() => { if (zoom || tab !== 'drive') setAligning(false); }, [zoom, tab]);
   // 메인 칸 확대(팀장 11-28 17:33 · 시안 밖 · 새로 그림): 더블클릭 · Esc · 「돌아가기」. 브라우저 전체 화면이 아니라 무대 안에서 제자리 → 무대 전체로(FLIP · transform 만)
   const viewsEl = useRef<HTMLDivElement>(null), from = useRef<DOMRect | null>(null);
-  const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); setZoom(on); };
+  const flip = (on: boolean) => { if (viewsEl.current) from.current = viewsEl.current.getBoundingClientRect(); if (!on) setRecallRear(false); setZoom(on); };
   useLayoutEffect(() => {
     const el = viewsEl.current, a = from.current; from.current = null;
     if (!el || !a || typeof el.animate !== 'function' || matchMedia?.('(prefers-reduced-motion: reduce)')?.matches) return;
@@ -1074,7 +1098,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     el.animate([{ transformOrigin: '0 0', transform: `translate(${a.left - b.left}px,${a.top - b.top}px) scale(${a.width / b.width},${a.height / b.height})` }, { transformOrigin: '0 0', transform: 'none' }],
       { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, [zoom]);
-  useEffect(() => { if (tab !== 'drive') setZoom(false); }, [tab]);
+  useEffect(() => { if (tab !== 'drive') { setZoom(false); setRecallRear(false); } }, [tab]);
   const [keysOn, , hoverKeys] = useKeyShow(mine, zoom);
   const peekNeed = useRef(() => {});   // peekNeed 는 아래(까닭 계산 뒤)에서 채움
   // 조종권 없이 이동 키(방향키 · W S A D) · 걷기 모드 키(Shift+숫자)를 누르면 섬 펼침. Space(정지) · 보기 숫자 키는 그대로 · 입력은 로봇에 보내지 않음(useServerDrive 가 mine 일 때만 보냄)
@@ -1086,7 +1110,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
   }, [mine, tab]);   // 키 안내: 큰 보기에서 조종하는 동안만 3 초 뒤 숨김(팀장 01:06 · 02:50 「보통 로봇 탭은 늘 보임」)
-  useEffect(() => { if (!go) return; setGo(false); setTab('drive'); setView('rgb'); if (!zoom) flip(true); }, [go]);   // 조종권을 받음 → 카메라 칸 큰 보기(데모 · 시뮬 = 뒤 2.0 m 현장 · 실기 = 앞 카메라)
+  useEffect(() => {
+    if (!go) return;
+    setGo(null); setTab('drive'); o.setView('rgb'); setRecallRear(go === 'recall');
+    if (!zoom) flip(true);
+  }, [go]);
   useEffect(() => {
     if (!zoom) return;
     const esc = (e: KeyboardEvent) => { if ((e.key === 'Escape' || e.code === 'Escape') && !field(e.target)) flip(false); };
@@ -1346,13 +1374,22 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const keysEl = useRef<HTMLDivElement>(null), keysBox = useRef<{ w: number; h: number; form: string } | null>(null);
   useLayoutEffect(() => {
     const el = keysEl.current; if (!el) return;
-    const b = { w: el.offsetWidth, h: el.offsetHeight, form: merged ? `alert|${isleKey}` : isle }, a = keysBox.current;   // 알림으로 펼친 알약(W118)도 같은 보간 keysBox.current = b;
-    if (!a || a.form === b.form || typeof el.animate !== 'function' || reducedMotion()) return;
+    const form = merged ? `alert|${isleKey}` : isle;
+    const a = keysBox.current;
+    if (a?.form === form) return;
+    const running = islandAnimations.get(el);
+    const from = running ? { w: el.offsetWidth, h: el.offsetHeight } : a;
+    clearIslandMotion(el);
+    const w = el.offsetWidth, h = el.offsetHeight;
+    if (!w || !h) return;
+    const b = { w, h, form };
+    keysBox.current = b;
+    if (!from || typeof el.animate !== 'function' || reducedMotion()) return;
     // 보통 보기는 섬 폭이 줄 폭 그대로라 크기 보간 대신 살짝 부풀었다 돌아옴 + 글 서서히(펼침 · 되돌림 모두 · W109)
-    if (!zoom || (a.w === b.w && a.h === b.h)) return;
+    if (!zoom || (from.w === b.w && from.h === b.h)) return;
     // 보간 중에는 글 줄이 좁은 폭에 맞춰 다시 접히지 않게(data-morph · u4.css nowrap) 하고 글 전체(.kin 한 칸)를 늦게 보임(팀장 그림 58 「중간에 뒤틀림」 · W95)
     // 펼칠 때만 글을 늦게 보임(좁은 칸에 긴 글이 잘려 보이지 않게). 접을 때는 긴 글이 먼저 사라지고 접힌 한 줄이 첫 틀부터 가운데에 있어 줄어드는 동안 빈 띠가 없음(mai 18:18 (2) · 옛: 접을 때도 0.17 s 빈 띠 뒤 서서히)
-    islandMorph(el, a, b, b.form.startsWith('alert') ? b.w * b.h > a.w * a.h : b.form !== 'mini');
+    islandMorph(el, from, b, b.form.startsWith('alert') ? b.w * b.h > from.w * from.h : b.form !== 'mini');
   });
   const splat = vw === 'map' ? splatKey(b.v) : null;
   // F7 (W1 23:32): PC 에서 도는 임무 일시정지 · 취소(run.tsx 와 같은 규칙). 내 조종권 = 일시정지 · 취소(확인 창 뒤) · 멈춤이면 취소만(재개는 위 「임무 재개」).
@@ -1404,9 +1441,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 작은 칸: 임무 전 = 깊이(없으면 라이다) · 큰 칸이 이미 그것이면 앞 카메라(지도 칸 없음 · W48 팀장 11:02). 임무 중 = 지도(지도가 크면 앞 카메라)
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
-  const subV: View = aligning ? 'lidar' : vw !== 'rgb' ? 'rgb' : noMap ? 'lidar' : 'map';   // 맞추는 동안 작은 칸 = 라이다(벽을 보며 찍음)
-  const small = subV === 'rgb' ? <Cam fs={fs} big={false} can={can} see={see} b={b} demo={demo} sim={!!r.sim} /> : subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} go2={pose} /> : map;
-  const camera = <Cam fs={fs} big can={can} see={see} b={b} demo={demo} sim={!!r.sim} />;
+  const rear = zoom && vw === 'rgb' && (r.sim === true || demo || recallRear);
+  const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : noMap ? 'lidar' : 'map';
+  const small = subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} go2={pose} /> : map;
+  const mainCamera = !aligning && vw === 'rgb' && !rear;
+  const insetCamera = subV === 'rgb';
+  const camera = <Cam fs={fs} big={mainCamera} can={can} see={see} b={b} demo={demo} sim={!!r.sim} />;
   const canStream = (can || see) && !r.sim && !demo && driveMediaGate(r.id, s) === 'ok';
   const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} /> : camera;
   // STOP 상태 줄 · 잠금 안내(보통 = 3D 칸 왼쪽 위 줄 칸 · 큰 보기 = 키 줄 아래 위 가운데 알림 한 칸 ztoast · 팀장 11/30 02:43 29.png: 임무 카드 · 실시간 정보 위에 겹쳤음)
@@ -1433,7 +1473,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       <svg className="ic" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" /></svg></button>
     <button type="button" className="jfb" aria-label={GOTO_NEXT} title={GOTO_NEXT} aria-disabled={resumeBusy || at0 >= total || undefined} onClick={() => (at0 >= total ? undefined : gotoGo(at0 + 1))} data-u4-goto="next">
       <svg className="ic" viewBox="0 0 24 24"><path d="m7 6 8 6-8 6z" /><path d="M18 6v12" /></svg></button></div> : null;
-  const goMission = () => { keptMission.robot = r.id; c.go('missions'); };   // 그 로봇이 골라진 채로(mai 20:19)
+  const goMission = () => { keptMission.robot = r.id; keptMission.addRobot = { user: c.user.id, id: r.id }; c.go('missions'); };
   // 임무 칸(팀장 21:32 · W109): 임무가 없으면 그 자리에 「임무 추가」 단추 하나만(「시뮬 돌리기」 · 「임무 없음」 글 없음). 칸 자리 · 아래 끝은 임무 카드와 같음
   const idleBar = !run ? <div className="g dk job idle" data-u4-idle>
     <button type="button" className="btns" onClick={goMission} data-u4-go-mission>{IDLE_MISSION}</button></div> : null;
@@ -1506,10 +1546,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   //  거절이면 놓지 않음(조종권 그대로 · 거절 줄)
   const endWith = (op: Op) => {
     setEndAsk(false);
-    const let1 = { ok: () => rt.release(r.id) };
+    const let1 = { ok: () => { rt.release(r.id); if (zoom) flip(false); } };
     if (op === 'resume') { if (paused) runGo('resume', let1); else if (live1) endDrive(); else say(UNLOCK_WAIT); }
     else if (paused) runGo('return', let1); else if (live1) returnLive(let1); else say(UNLOCK_WAIT);
-    if (zoom) flip(false);
   };
   // 임무 넘기기(W108 · 팀장 21:32 · 서버 계약 app-lx 21:59): 조종 끝내기 창의 셋째 고름 → 받을 로봇 고르기(같은 창 안).
   //  POST 202 = 받음일 뿐(놓지 않음) → 사건 RUN_HANDOVER(또는 10 초 뒤 상태 묻기 DONE)에서 lease.release · 섬 알림. 실패 · 결과 모름 = 쥔 채 까닭.
@@ -1541,8 +1580,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const heatEl = !zoom && group ? <span data-u4-hotbub data-heat={heat}><IsleText t={hotBub(group.name, group.vals)} /><small className="isub">{HEAT_SAY[heat!]}</small></span> : null;
   // 리모컨 먼저(W115 · 팀장 23:29): 앱 STOP 잠금 중에도 리모컨 막대를 움직이면 로봇이 따르고 잠금은 그대로. 잠금 중에는 에이전트 장치 줄이 「비상정지」 라 위 줄(remote)이 안 뜸 →
   //  START 실행기 답 remote · stopped 가 둘 다 참인 때 = 가정: 서버 state.remote_held true · state.latched true(새 값 1 초 안). 섬 알약 「리모컨 조종 중」 을 같은 줄로(큰 보기 포함)
-  const remoteLatched = tab === 'drive' && fresh && s?.remote_held === true && s?.latched === true && line?.at !== 'link';
-  const remote = !d.off && !lost(r) && (line?.at === 'remote' || remoteLatched);   // 로봇이 끊긴 동안은 리모컨을 알 수 없음(mai 01:35 · W123)   // 리모컨 우선: 내 조종 중이어도 알약(큰 보기 포함 · 옛 조종 단추 칸 맨 위 덧말)
+  const remoteReported = tab === 'drive' && fresh && s?.remote_held === true && line?.at !== 'link';
+  const remote = live && !lost(r) && (line?.at === 'remote' || remoteReported);
   // 정지 잠금 중 「리모컨 조종 중」 알약이 있으면 주의 줄의 같은 뜻 「현장 리모컨이 조종하고 있습니다」(REMOTE_TEXT)는 뺌 = 리모컨 줄 하나(GUARD eb38dd29 1 · 로봇 탭 · 큰 보기)
   const noRemote = (t: string) => (remote || d.off || lost(r) ? t.split(' · ').filter((x) => x.replace(/\.$/, '') !== REMOTE_TEXT).join(' · ') : t);
   const keyWhyR = noRemote(keyWhy);
@@ -1663,7 +1702,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           const x = rt.get(r.id), now0 = leaseNow(r), a = now0 === 'request' && x.outgoing && !x.lease ? 'cancel' as const : now0, recalling = a === 'recall' && x.busy === 'take', t = a && (recalling ? '회수 중…' : LEASE_LABEL[a]);   // 보낸 요청의 답 전 · 서버 프레임 전에는 「요청 취소」(서버가 다른 값을 주면 그 값)
           const held = recalling || (a === 'cancel' && !!x.outgoing?.canceling) || (a === 'request' && x.cooldown > rt.now());   // 취소 중 · 재요청 제한(폰 조종 단추와 같게)
           if (!a || !t) return null;
-          const go = () => { if (a === 'request') rt.askDuration(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); if (a === 'recall') rt.recall(r.id); else rt.giveBack(r.id); } };
+          const go = () => { if (a === 'request') rt.askDuration(r.id); else if (a === 'cancel') rt.cancel(r.id); else { d.zero(); if (a === 'recall') o.recall(); else rt.giveBack(r.id); } };
           return <div className="g dk btn lease" role="button" tabIndex={0} data-u4-lease={a} data-a23={a === 'recall' ? 'recall' : undefined} aria-disabled={held || undefined} onClick={held ? undefined : go} onKeyDown={(e) => { if (e.key === 'Enter' && !held) go(); }}>{t}</div>;
         })()}
         {voiceOn && <div data-go="u4_3_voice" className="g dk btn talk" role="button" tabIndex={0} aria-pressed={talk.phase === 'listen'} data-voice={talk.phase} data-a23="talk" aria-disabled={voiceSrv ? undefined : true}
@@ -1720,12 +1759,23 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? (zoom && (r.sim === true || demo) ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : front) : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
+        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
+      {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
+        data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
+        role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}
+        onClick={insetCamera ? () => setView('rgb') : undefined} onKeyDown={insetCamera ? (e) => { if (e.key === 'Enter') setView('rgb'); } : undefined}>
+        {front}
+        {canStream && cameraLive && <span className="g dk tag simtag" data-u4-simtag data-u4-camtag>앞 카메라</span>}
+        {insetCamera && <span className="cl">앞 카메라</span>}
+      </div>}
       {splat && b.v && !aligning && <MapSplat key={splat} version={b.v.id} />}
       {!aligning && (() => { const sel = <div className="g dk vsel">{VIEWS.map(([k, t]) => { const lock = noMap && k === 'map'; return <span key={k} className={vw === k ? 'on' : undefined} data-view={k} role="button" tabIndex={lock ? -1 : 0} aria-pressed={vw === k} aria-disabled={lock || undefined} onClick={lock ? undefined : () => setView(k)}><One t={t} />{k !== 'map' && (k === vw || k === subV) && (can || see) && !r.sim && (k === 'rgb' && vw === 'rgb' && canStream && cameraLive ? <i className="fd-dot" data-feed-dot="live" aria-label="받는 중" /> : <FeedDot f={fs[k]} ch={k} quiet />)}</span>; })}</div>;   // 단추 넷 늘 같은 자리 · 임무 전 4 지도 = 회색 잠금 · 글 · 배지 없음(W114 · 팀장 23:05 · 21:32)
         // 지도 이름표(「지도 없음」)는 큰 보기 · 일반 보기 모두 보기 단추 줄 바로 오른쪽(팀장 12:50 47.png · 조정 14:55)
         return <div className="zbar" data-u4-zbar>{sel}<MapName place={place} b={b} /></div>; })()}
-      <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}>{small}<span className="cl">{subV === 'rgb' ? '앞 카메라' : <One t={subV === 'lidar' ? '라이다' : '지도'} />}{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} quiet />}</span></div>
+      {!insetCamera && <div className="small" data-swap="1" data-cam-inset data-u4-sub-view={subV} role="button" tabIndex={0} onClick={() => setView(subV)}
+        onKeyDown={(e) => { if (e.key === 'Enter') setView(subV); }}>
+        {small}<span className="cl"><One t={subV === 'lidar' ? '라이다' : '지도'} />{subV !== 'map' && (can || see) && !r.sim && <FeedDot f={fs[subV]} ch={subV} quiet />}</span>
+      </div>}
       {zoom ? <div className="zleft" data-u4-zleft>{zcard}<LiveMetrics s={live ? s : null} robot={r.id} sim={robotKind(r) !== 'real'} /></div>
         : !aligning && jobCard}
       {/* 멈춘 임무 단추(팀장 11/30 01:13 · 01:06 배열): 조종권을 쥔 뒤 멈춘 임무가 있을 때만 「임무 재개」 · 「… 복귀」 · 「임무 취소」. 스틱 · 키 입력이 도는 동안은 접고(조종을 가리지 않게)
@@ -1737,9 +1787,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 한 줄(시안 u4_1)에 맞게 짧은 말 · 긴 뜻은 title. 1920 폭에서 넘침 0 을 잼(조정 11-28 20:07) */}
         {/* D10: 단축키 칸은 늘 보임 · 못 누르는 까닭은 그 칸 위 한 줄(잘리면 title 로 전체 글 · 확대 화면은 두 줄까지) */}
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
-        {merged ? <div ref={keysEl} className="isle" data-u4-keys data-u4-island="alert" data-u4-keys-hide={keysMini || undefined} data-u4-alert={isleForm} data-u4-alert-tone={isleTone} aria-live="polite" onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
+        {merged ? <div ref={keysEl} className="isle" data-u4-keys data-u4-island="alert" data-u4-keys-hide={keysMini || undefined} data-u4-alert={isleForm} data-u4-alert-tone={isleTone} aria-live="polite" onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)}>
           {isleInner}</div>
-          : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && (goalOwns || mine) ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={hintText(keyHint)}>
+          : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && (goalOwns || mine) ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={keysMini ? undefined : hintText(keyHint)}>
           {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>}
         {zoom && !merged && island}{/* 큰 보기: 알림이 없을 때 자리 없는 섬(덧말 재기용) · 알림이 있으면 위 키 안내 알약이 곧 섬(W118) */}

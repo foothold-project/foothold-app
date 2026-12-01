@@ -314,6 +314,7 @@ describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
     expect($('[data-u4-run-pause]')).toBeNull(); expect($$('.right button, .right [role="button"]').filter((b) => b.textContent!.includes('일시정지'))).toEqual([]);   // 상태 글 「일시정지」 는 남음 · 단추만 없음
     expect(val('.u4 .jfb', 'width')).toBe('36px'); expect(val('.u4 .jfb', 'height')).toBe('36px');
     expect(val('.u4 .jfb.play', 'width')).toBeNull();
+    expect(px(`${Z} .zbar`, 'left') + px(`${Z} .vsel`, 'width')).toBe(px(`${Z} .zleft`, 'left') + px(`${Z} .zleft`, 'width'));
   });
   it('조종 끝내기: 임무가 있으면 고르기 창(그냥 세워 두기 없음) · 「계속 조종」 = 닫기만 · 「임무 이어 하기」 = resume · 큰 보기 닫힘', () => {
     ready();
@@ -344,6 +345,7 @@ describe('W100 조종 중 임무 흐름 · 조종 끝내기 고르기', () => {
     click($('[data-u4-drive="mine"]')!); click($('[data-u4-end="return"]')!); tick(400);
     expect(sentOf(n0).filter((m) => m.t === 'run.control').map((m) => m.op)).toEqual(['return']);
     expect(sentOf(n0).some((m) => m.t === 'lease.release')).toBe(false);
+    expect($('.right[data-u4-zoom]')).not.toBeNull();
   });
   it('음성 「QR 등록」 뒤 state.qr_wait = 「QR 등록 대기 남은 초 · 앱의 로봇 추가 화면」 (app-lx 21:16 · 로봇이 QR 을 읽지 않음) · null 이면 없음', () => {
     mount('u-park', R7()); serve('r7');
