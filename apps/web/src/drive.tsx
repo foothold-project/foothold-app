@@ -22,6 +22,7 @@ import { LATCH_LINE, unsureStopLine } from './stopcopy';
 import { COMBO_BLOCK, DriveView, stopConfirmed, allowedAxes, axesOf, command, isSettings, permitted, REAL_WAIT, SIDE_BLOCK, TABLE, tokStick, unknownCombo, type Tok } from './serverdrive';
 import { BODY_FAULT, MEDIA_FAULT, NO_SIGNAL, closedText, driveFeedText, hasPicture, quietFeed, useDepthFeed, useDriveFeed, useFeedClock, type DriveFeed } from './drivemedia';
 import { LidarMap, onBoard } from './lidarmap';
+import { EmptyArt } from './emptyart';
 import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
@@ -593,9 +594,10 @@ function Screen(c: Ctx) {
   const mapBig = (PHONE_HOME.on ? !drv : !!mrun) || view === 'map', loc = l.state?.location ?? r.location;
   const home = useHomeMap(r.id, loc, mapBig && !mrun), trail = useTrail(r.id, loc);
   const lidarOn = see && fs.lidar.n > 0;
+  // 빈 상태 카드 = 지도 탭 빈 층과 같은 map 그림 + 「지도 없음」 + 한 줄(시안 u11_7 짜임 · 팀장 12:29 같은 그림 · W165)
   // 스캔 겹 · 고르기가 떠 있는 동안(scanOn)은 빈 상태 카드 없이 바탕만: 쌓이는 지도는 겹의 작은 지도 칸(W153 · mai 08:30 · 빈 상태 글 금지)
   const mapNone = lidarOn ? <LidarMap feed={fs.lidar} empty="" small={false} start="top" bare />
-    : scanOn ? null : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
+    : scanOn ? null : <div className="u1-mapnone" role="status" data-u1-map-none><p className={light ? 'g' : 'g dk'}><EmptyArt kind="map" w={168} className="u1-mapnone-art" /><b>지도 없음</b><span>{MAP_NONE}</span></p></div>;
   // 시안 u1_7 · u1_8 · u1_9: 정지가 닿지 않음 · 서버 끊김 · 리모컨 우선이면 조이스틱 · 동작 줄을 접는다(정지 잠금 u1_3 과 같은 visibility · 부품은 붙어 있음)
   const waitStop = stopWaiting(r, l), fold = waitStop || down || !!remote;
   const u1 = <div className={`proto pv u1d${light ? ' light' : ''}`} data-u1d data-stop-held={stopHeld ? '' : undefined} data-mission={mrun ? '' : undefined} data-map-big={mapBig ? '' : undefined} data-scan-on={scanOn ? '' : undefined} data-fold={fold ? '' : undefined}>
