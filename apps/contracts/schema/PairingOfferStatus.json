@@ -2,6 +2,7 @@
   "$id": "fh-app/1/PairingOfferStatus",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "description": "GET /pairing/offer/{offer_id}. 앱 (PC · 폰) 은 이 조회를 되풀이해 옮기기 진행을 본다 (WS 사건 없음).",
   "properties": {
     "expires_at": {
       "format": "date-time",
@@ -58,6 +59,44 @@
       ],
       "title": "State",
       "type": "string"
+    },
+    "wifi_reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "NETWORK_NOT_FOUND",
+            "AUTH_FAILED",
+            "TIMEOUT",
+            "SERVER_UNREACHABLE",
+            "QR_EXPIRED",
+            "QR_REUSED",
+            "QR_INVALID"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wifi Reason"
+    },
+    "wifi_stage": {
+      "anyOf": [
+        {
+          "enum": [
+            "SWITCHING",
+            "JOINED",
+            "RETURNED"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Wifi Stage"
     }
   },
   "required": [
@@ -66,7 +105,9 @@
     "expires_at",
     "robot_serial",
     "pairing_id",
-    "robot_id"
+    "robot_id",
+    "wifi_stage",
+    "wifi_reason"
   ],
   "title": "PairingOfferStatus",
   "type": "object"

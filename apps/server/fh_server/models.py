@@ -165,6 +165,8 @@ class PairingOffer(Tenant, Base):
     robot_serial: Mapped[str | None] = mapped_column(Text)
     pairing_id: Mapped[UUID | None] = mapped_column(PGUUID)
     robot_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    wifi_stage: Mapped[str | None] = mapped_column(Text, nullable=True)
+    wifi_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class PairingRate(Tenant, Base):

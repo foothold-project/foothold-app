@@ -1,0 +1,49 @@
+{
+  "$id": "fh-app/1/PairingOfferWifi",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "POST /pairing/offer/wifi (로봇 → 서버, 인증은 QR 의 1 회용 code 만). 204. code 를 쓰지 않으므로 claim 은 그대로\n가능하다. reason 은 RETURNED 일 때만, RETURNED 는 reason 이 꼭 있어야 한다. 모르는 · 만료된 code 는 404.",
+  "properties": {
+    "code": {
+      "pattern": "^[A-Za-z0-9_-]{24}$",
+      "title": "Code",
+      "type": "string"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "enum": [
+            "NETWORK_NOT_FOUND",
+            "AUTH_FAILED",
+            "TIMEOUT",
+            "SERVER_UNREACHABLE",
+            "QR_EXPIRED",
+            "QR_REUSED",
+            "QR_INVALID"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    },
+    "stage": {
+      "enum": [
+        "SWITCHING",
+        "JOINED",
+        "RETURNED"
+      ],
+      "title": "Stage",
+      "type": "string"
+    }
+  },
+  "required": [
+    "code",
+    "stage"
+  ],
+  "title": "PairingOfferWifi",
+  "type": "object"
+}

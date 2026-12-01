@@ -4895,13 +4895,38 @@ class PairingOffered(Contract):
     setup: PairingSetupQr | None = None
 
 
+PairingWifiStage = Literal['SWITCHING', 'JOINED', 'RETURNED']
+"""옮기기 진행 (wifiqr-1202): SWITCHING 옮기는 중 · JOINED 현장 망에 붙고 서버가 닿음 · RETURNED 실패해 원래 망으로 돌아옴."""
+PairingWifiReason = Literal['NETWORK_NOT_FOUND', 'AUTH_FAILED', 'TIMEOUT', 'SERVER_UNREACHABLE',
+                            'QR_EXPIRED', 'QR_REUSED', 'QR_INVALID']
+"""실패 까닭: 망 없음 · 인증 실패 · 시간 초과 · 붙었으나 서버 안 닿음 · QR 만료 · QR 재사용 · QR 형식 틀림.
+QR_EXPIRED · QR_REUSED 는 서버가 claim/보고에서 정하고, 로봇 쪽 404 응답에는 차이를 두지 않는다."""
+
+
 class PairingOfferStatus(Contract):
+    """GET /pairing/offer/{offer_id}. 앱 (PC · 폰) 은 이 조회를 되풀이해 옮기기 진행을 본다 (WS 사건 없음)."""
     offer_id: UUID
     state: PairingOfferState
     expires_at: UTCDateTime
     robot_serial: str | None
     pairing_id: UUID | None
     robot_id: UUID | None
+    wifi_stage: PairingWifiStage | None = None
+    wifi_reason: PairingWifiReason | None = None
+
+
+class PairingOfferWifi(Contract):
+    """POST /pairing/offer/wifi (로봇 → 서버, 인증은 QR 의 1 회용 code 만). 204. code 를 쓰지 않으므로 claim 은 그대로
+    가능하다. reason 은 RETURNED 일 때만, RETURNED 는 reason 이 꼭 있어야 한다. 모르는 · 만료된 code 는 404."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+    stage: PairingWifiStage
+    reason: PairingWifiReason | None = None
+
+    @model_validator(mode='after')
+    def reason_with_returned(self):
+        if (self.stage == 'RETURNED') != (self.reason is not None):
+            raise ValueError('reason is required with RETURNED and only then')
+        return self
 
 
 class PairingOfferClaim(Contract):
@@ -5078,7 +5103,8 @@ REQUEST_MODELS.add(PhoneStateUpload)
 REQUEST_MODELS.update({PairingStart, PairingClaim, PairingConfirm, PairingPoll, FieldApprovalRequest})
 TOP['PairingPollResult'] = PairingWaiting | PairingPaired
 REQUEST_MODELS.add(PairingOfferClaim)
-REQUEST_MODELS.update({PairingOfferRequest, PairingNetwork})
+REQUEST_MODELS.update({PairingOfferRequest, PairingNetwork, PairingOfferWifi})
+TOP.update(PairingWifiStage=PairingWifiStage, PairingWifiReason=PairingWifiReason)
 TOP['PairingOfferState'] = PairingOfferState
 
 REQUEST_MODELS.update({TerrainSpec, TerrainPose, TerrainBox, TerrainStairs, TerrainRamp, TerrainGap, TerrainWrite})

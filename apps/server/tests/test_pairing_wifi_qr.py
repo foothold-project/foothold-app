@@ -81,3 +81,69 @@ def test_setup_code_single_use_and_expires(client):
         row.expires_at = now() - timedelta(seconds=1)
         db.commit()
     assert client.post(P + '/pairing/offer/claim', json={'code': late['code'], 'robot_serial': '2234-5678'}).status_code == 404
+
+
+# Added scope (coordinator 1202): progress the app polls on GET /pairing/offer/{id} + failure reason codes.
+def wifi(client, code, stage, reason=None):
+    body = {'code': code, 'stage': stage, **({'reason': reason} if reason else {})}
+    return client.post(P + '/pairing/offer/wifi', json=body)
+
+
+def seen(client, auth, offer_id):
+    got = client.get(P + f'/pairing/offer/{offer_id}', headers=auth).json()
+    return got['wifi_stage'], got['wifi_reason']
+
+
+def test_status_starts_without_wifi_progress(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    assert seen(client, own, made['offer_id']) == (None, None)
+
+
+def test_robot_reports_switching_joined_and_app_sees_it(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    assert wifi(client, made['code'], 'SWITCHING').status_code == 204
+    assert seen(client, own, made['offer_id']) == ('SWITCHING', None)
+    assert wifi(client, made['code'], 'JOINED').status_code == 204
+    assert seen(client, own, made['offer_id']) == ('JOINED', None)
+    # Reporting never consumes the single-use code.
+    assert client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': '2234-5678'}).status_code == 200
+
+
+def test_returned_needs_reason_and_reason_only_with_returned(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    assert wifi(client, made['code'], 'RETURNED').status_code == 400
+    assert wifi(client, made['code'], 'JOINED', 'TIMEOUT').status_code == 400
+    assert wifi(client, made['code'], 'RETURNED', 'NOT_A_CODE').status_code == 400
+    assert wifi(client, made['code'], 'RETURNED', 'AUTH_FAILED').status_code == 204
+    assert seen(client, own, made['offer_id']) == ('RETURNED', 'AUTH_FAILED')
+
+
+def test_report_with_unknown_or_expired_code_refused(client):
+    own = app_token(client)
+    assert wifi(client, 'Z' * 24, 'SWITCHING').status_code == 404
+    made = offer_with(client, own)
+    with DBSession(client.app.state.engine) as db:
+        db.get(PairingOffer, UUID(made['offer_id'])).expires_at = now() - timedelta(seconds=1)
+        db.commit()
+    assert wifi(client, made['code'], 'SWITCHING').status_code == 404
+    assert seen(client, own, made['offer_id']) == (None, 'QR_EXPIRED')
+
+
+def test_claim_expired_and_reused_leave_reason_for_app(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    claim = lambda s: client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': s})
+    assert claim('2234-5678').status_code == 200
+    again = claim('3234-5678')
+    assert again.status_code == 404 and 'REUSED' not in again.text  # robot side learns nothing extra
+    got = client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()
+    assert got['state'] == 'READ' and got['robot_serial'] == '2234-5678' and got['wifi_reason'] == 'QR_REUSED'
+    late = offer_with(client, own)
+    with DBSession(client.app.state.engine) as db:
+        db.get(PairingOffer, UUID(late['offer_id'])).expires_at = now() - timedelta(seconds=1)
+        db.commit()
+    assert client.post(P + '/pairing/offer/claim', json={'code': late['code'], 'robot_serial': '2234-5678'}).status_code == 404
+    assert seen(client, own, late['offer_id']) == (None, 'QR_EXPIRED')

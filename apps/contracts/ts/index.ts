@@ -3380,6 +3380,14 @@ export interface PairingOfferStatus {
   robot_serial: string | null;
   pairing_id: string | null;
   robot_id: string | null;
+  wifi_stage: "SWITCHING" | "JOINED" | "RETURNED" | null;
+  wifi_reason: "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID" | null;
+}
+
+export interface PairingOfferWifi {
+  code: string;
+  stage: "SWITCHING" | "JOINED" | "RETURNED";
+  reason?: "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID" | null;
 }
 
 export interface PairingOffered {
@@ -5283,6 +5291,8 @@ export type ControlMode = "FACTORY" | "LOWLEVEL";
 export type FactoryUnsupportedAction = "Greet";
 export type LowlevelQuery = "CheckMode" | "AutoRecoveryGet";
 export type PairingPollResult = PairingWaiting | PairingPaired;
+export type PairingWifiStage = "SWITCHING" | "JOINED" | "RETURNED";
+export type PairingWifiReason = "NETWORK_NOT_FOUND" | "AUTH_FAILED" | "TIMEOUT" | "SERVER_UNREACHABLE" | "QR_EXPIRED" | "QR_REUSED" | "QR_INVALID";
 export type PairingOfferState = "WAITING" | "READ" | "PAIRED" | "EXPIRED" | "FAILED";
 export type ClipStatus = "PENDING" | "READY" | "FAILED" | "NOT_BUILT";
 export type RecordsNotBuiltCode = "CLIP_PIPELINE_NOT_BUILT" | "JOINT_LOG_NOT_BUILT";

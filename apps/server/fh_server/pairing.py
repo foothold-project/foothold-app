@@ -175,7 +175,8 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         if row.state in OPEN_OFFER and row.expires_at <= now():
             row.state = 'EXPIRED'
         return C.PairingOfferStatus(offer_id=row.id, state=row.state, expires_at=row.expires_at,
-            robot_serial=row.robot_serial, pairing_id=row.pairing_id, robot_id=row.robot_id)
+            robot_serial=row.robot_serial, pairing_id=row.pairing_id, robot_id=row.robot_id,
+            wifi_stage=row.wifi_stage, wifi_reason=row.wifi_reason)
 
     @app.post(prefix + '/pairing/offer', response_model=C.PairingOffered, response_model_exclude_none=True)
     def offer(request: Request, response: Response, auth: Identity, db: DB,
@@ -210,9 +211,13 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         row = db.scalar(select(PairingOffer).where(PairingOffer.org_id == settings.org_id,
             PairingOffer.code_hash == digest(body.code)).with_for_update())
         if row is not None and row.state == 'WAITING' and row.expires_at <= now():
-            row.state = 'EXPIRED'
+            row.state, row.wifi_reason = 'EXPIRED', 'QR_EXPIRED'
             db.commit()
             missing()
+        if row is not None and row.state in ('READ', 'PAIRED'):
+            # The robot gets the same 404; only the offer's maker sees why (wifiqr-1202).
+            row.wifi_reason = 'QR_REUSED'
+            db.commit()
         if row is None or row.state != 'WAITING':
             missing()
         if db.scalar(select(func.count()).select_from(Pairing).where(
@@ -231,6 +236,22 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         row.state, row.robot_serial, row.pairing_id = 'READ', body.robot_serial, identifier
         response.headers['Cache-Control'] = 'no-store'
         return C.PairingOfferClaimed(pairing_id=identifier, expires_at=row.expires_at, poll_secret=poll_secret)
+
+    @app.post(prefix + '/pairing/offer/wifi', status_code=204)
+    def offer_wifi(body: C.PairingOfferWifi, request: Request, db: DB):
+        """Robot side (wifiqr-1202): field Wi-Fi progress for the app. Does not consume the code."""
+        rate(db, request, 'offer-claim')
+        row = db.scalar(select(PairingOffer).where(PairingOffer.org_id == settings.org_id,
+            PairingOffer.code_hash == digest(body.code)).with_for_update())
+        if row is None or row.state not in OPEN_OFFER:
+            missing()
+        if row.expires_at <= now():
+            row.state, row.wifi_reason = 'EXPIRED', 'QR_EXPIRED'
+            db.commit()
+            missing()
+        row.wifi_stage, row.wifi_reason = body.stage, body.reason
+        db.commit()
+        return Response(status_code=204)
 
     @app.get(prefix + '/pairing/offer/{offer_id}', response_model=C.PairingOfferStatus)
     def offer_get(offer_id: UUID, response: Response, auth: Identity, db: DB):
