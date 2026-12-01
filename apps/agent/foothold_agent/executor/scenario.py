@@ -60,12 +60,17 @@ def plan_from_data(data, request, support=None, *, real=False):
         if real:
             authorization = data['real_authorization']
             keys = {'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}
-            if (not isinstance(authorization, dict) or set(authorization) != keys | {'battery_min_pct'}
+            if (not isinstance(authorization, dict) or set(authorization) != keys | {'battery_min_pct', 'max_vx', 'max_wz'}
                     or any(authorization[k] != request[k] for k in keys)
                     or type(authorization['battery_min_pct']) is not int
                     or not 10 <= authorization['battery_min_pct'] <= 90):
                 raise ValueError('PLAN_UNAVAILABLE')
+            vx, wz = authorization['max_vx'], authorization['max_wz']
+            if (type(vx) not in (float, int) or not 0 < vx <= 1.5
+                    or type(wz) not in (float, int) or not 0 <= wz <= .5):
+                raise ValueError('PLAN_UNAVAILABLE')
             plan.battery_min_pct = authorization['battery_min_pct']
+            plan.motion_caps = (vx, wz)
         if executable:
             plan.update(run_contract='scenario/2', execution_capability_revision=revision)
         plan.map_proof = deepcopy(proofs[0])

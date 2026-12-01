@@ -6,7 +6,7 @@ from uuid import NAMESPACE_URL, uuid5
 from foothold_agent.executor.scenario_run import ScenarioRun, ServerRelay
 from foothold_agent.go2_direct.goal import MIN_CONFIDENCE, OnboardLocator, RealGoal
 from foothold_agent.go2_direct.reporting import fresh
-from foothold_agent.go2_direct.sink import start_active
+from foothold_agent.go2_direct.sink import Limits, start_active
 from foothold_agent.link.session import Effects, MAX_SEQ, MotionCommand
 from foothold_agent.phone.tickets import uuid
 from foothold_agent.safety.core import DEAD, Z
@@ -23,8 +23,18 @@ class MissionNav:
         self.mark = 0
         self.goal = RealGoal(self.session, telemetry=self.session.feedback.telemetry,
             policy=mission.policy, now=mission.now, locator=locator, require_grid=True,
-            limits=lambda: self.session.posture_sink.limits if self.session.posture_sink is not None else None,
+            limits=self.limits,
             on_state=self.goal_state)
+
+    def limits(self):
+        current = self.mission.runs.current
+        plan = current['plan'] if current is not None else None
+        vx, wz = plan.motion_caps if plan is not None else (0., 0.)
+        sink = self.session.posture_sink
+        if sink is not None:
+            vx = min(vx, sink.limits.vx[1])
+            return Limits(vx=(0., vx), wz=(max(-wz, sink.limits.wz[0]), min(wz, sink.limits.wz[1])))
+        return Limits(vx=(0., 0.), wz=(0., 0.))
 
     def goal_state(self, state):
         self.state = state
