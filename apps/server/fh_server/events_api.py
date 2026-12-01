@@ -266,4 +266,19 @@ def install(app, DB, Identity, fail):
         if row is None:
             fail(404, 'NOT_FOUND', '기록을 찾을 수 없습니다.')
         response.headers['Cache-Control'] = 'no-store'
-        return event_object(row)
+        value = event_object(row)
+        if value.code == 'ROBOT_FALL_OBSERVED' and value.data.get('fall') and value.data.get('incident'):
+            recovered = db.scalar(visible_events(auth[0]).where(Event.robot_id == row.robot_id,
+                Event.code == 'ROBOT_FALL_RECOVERED', Event.id > row.id,
+                Event.data['incident'].as_string() == value.data['incident']).order_by(Event.id).limit(1))
+            if recovered is not None:
+                facts = {**value.data['fall'], 'peak_tilt_deg': recovered.data['peak_tilt_deg']}
+                return value.model_copy(update={'data': {**value.data, 'fall': facts}})
+        if (value.code == 'RUN_FAILED' and value.data.get('fail_code') == 'ROBOT_FALLEN'
+                and value.data.get('sim_history') and 'fall' not in value.data):
+            from .records import legacy_history_fall
+
+            facts = legacy_history_fall(db, row, app.state.realtime.settings.files_root)
+            if facts is not None:
+                return value.model_copy(update={'data': {**value.data, 'fall': facts}})
+        return value

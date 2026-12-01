@@ -703,6 +703,15 @@ MessageParamsByCode = create_model('MessageParamsByCode', __base__=Contract, __d
     **{code: (_message_params_model(code, params), ...) for code, params in MESSAGE_PARAMS.items()})
 
 
+class RecordFallFacts(Contract):
+    """Optional Event.data.fall fields measured for a fall. Null means unavailable."""
+    floor_name: str | None
+    position_m: tuple[float, float] | None
+    peak_tilt_deg: float | None = Field(ge=0, le=180)
+    prior_speed_mps: float | None = Field(ge=0)
+    notification_recipients: list[str] | None
+
+
 class Event(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('message_code', 'message_params'))
     id: str = Field(pattern=r'^[0-9]+$')

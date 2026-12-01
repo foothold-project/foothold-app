@@ -1,6 +1,8 @@
 """Record marks and offline S4 media (05 §8.1). Live video keeps the 501 contract."""
 import hashlib
 import json
+import math
+from datetime import timedelta
 from pathlib import Path as FilePath
 from typing import Annotated
 from uuid import UUID
@@ -13,12 +15,73 @@ from apps.contracts import models as C
 from .clip_retention import expired_ids
 from .event_messages import render
 from .events_api import event_object, visible_events
-from .models import Event, Robot, Run
+from .models import Event, Floor, Robot, Run
 from .sim_history import HISTORY_DEVICE, HISTORY_DIR
 
 CLIP_NOT_BUILT = '사건 영상 만들기는 아직 서버에 없습니다.'
 JOINT_LOG_NOT_BUILT = '관절 기록 재생은 아직 서버에 없습니다.'
 CLIP_EXPIRED = '보관 기간이 지나 사건 영상을 지웠습니다. 사건 기록은 남아 있습니다.'
+
+
+def floor_name(db, org_id, floor_id):
+    if floor_id is None:
+        return None
+    return db.scalar(select(Floor.name).where(Floor.org_id == org_id, Floor.id == UUID(str(floor_id))))
+
+
+def quaternion_tilt(wxyz):
+    norm = math.hypot(*wxyz)
+    if not norm:
+        return None
+    _, x, y, _ = (value / norm for value in wxyz)
+    return math.degrees(math.acos(max(-1., min(1., 1 - 2 * (x*x + y*y)))))
+
+
+def history_fall(db, org_id, floor_id, frames, at):
+    """Frames carry absolute times on both the S4 write and read paths."""
+    impact = min(frames, key=lambda f: abs((f[0] - at).total_seconds()), default=None)
+    prior = [f for f in frames if f[0] < at]
+    speed = None
+    if len(prior) >= 2:
+        a, b = prior[-2:]
+        speed = math.dist(a[1][:2], b[1][:2]) / (b[0] - a[0]).total_seconds()
+    return C.RecordFallFacts(
+        floor_name=floor_name(db, org_id, floor_id),
+        position_m=tuple(impact[1][:2]) if impact else None,
+        peak_tilt_deg=max((tilt for f in frames if (tilt := quaternion_tilt(f[2])) is not None), default=None),
+        prior_speed_mps=speed, notification_recipients=[],
+    ).model_dump(mode='json')
+
+
+def verified_joint_log(root, robot_id, event_id, log):
+    path = (root / log['path']).resolve()
+    if not path.is_relative_to(root / HISTORY_DIR / str(robot_id)):
+        raise OSError('outside sim history')
+    body = path.read_bytes()
+    if hashlib.sha256(body).hexdigest() != log.get('sha256'):
+        raise OSError('sha256 mismatch')
+    replay = C.JointLogReplay.model_validate({**json.loads(body), 'event_id': str(event_id)})
+    if replay.robot_id != robot_id:
+        raise ValueError('joint log robot mismatch')
+    return replay
+
+
+def legacy_history_fall(db, row, root):
+    """Read facts for S4 history written before fall facts were stored."""
+    run = db.get(Run, row.run_id) if row.run_id else None
+    if run is None or run.robot_id != row.robot_id or not run.simulation or run.device_id != HISTORY_DEVICE:
+        return None
+    measured = []
+    log = row.data.get('joint_log')
+    if isinstance(log, dict):
+        try:
+            replay = verified_joint_log(FilePath(root).resolve(), row.robot_id, row.id, log)
+            start, end = C.clip_window(row.at)
+            measured = [(at, f.base.xyz, f.base.wxyz) for f in replay.frames
+                        if start <= (at := replay.start_at + timedelta(seconds=f.t)) <= end]
+        except (OSError, KeyError, ValueError, TypeError, OverflowError):
+            pass
+    return history_fall(db, row.org_id, run.floor_id, measured, row.at)
 
 
 def install(app, DB, Identity, fail, authorize):

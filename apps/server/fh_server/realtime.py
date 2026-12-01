@@ -319,6 +319,8 @@ class Peer:
     phone_revoke_retry: int | None = None
     floor_token: tuple | None = None
     joint_temps: JointTempWatch = field(default_factory=JointTempWatch)  # agent peer: joint temperature window
+    fall_upright: tuple | None = None
+    fall_incident: tuple | None = None
 
 
 @dataclass(frozen=True)
@@ -3589,6 +3591,8 @@ class Realtime:
             peer.record_pose = dict(pose)
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
                 if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
+        if msg.robot_info is not None:
+            Realtime.watch_fall(self, rid, peer, msg)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
         mission = getattr(peer, 'real_mission', None)
         result = data.get('run_result') or {}
@@ -3646,6 +3650,41 @@ class Realtime:
                 return  # this robot's history is full: no alert may block its source
             self.queue_audit(Effect('audit', rid, {'op': code, 'code': code, 'severity': 'WARN',
                                                    'data': data, 'at': now()}))
+
+    def watch_fall(self, rid, peer, msg):
+        info = msg.robot_info
+        if info.fallen is None:
+            return
+        roll, pitch = info.attitude.roll, info.attitude.pitch
+        tilt = (math.degrees(math.acos(max(-1., min(1., math.cos(roll) * math.cos(pitch)))))
+                if roll is not None and pitch is not None else None)
+        at = self.clock()
+        incident = getattr(peer, 'fall_incident', None)
+
+        def audit(op, severity, data):
+            if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+                return False
+            return self.queue_audit(Effect('audit', rid, dict(op=op, at=now(), severity=severity, data=data)))
+
+        if not info.fallen:
+            if incident:
+                audit('ROBOT_FALL_RECOVERED', 'INFO', dict(incident=incident[0], peak_tilt_deg=incident[1], clip=False))
+            peer.fall_incident = None
+            peer.fall_upright = at, msg.speed
+            return
+        if incident:
+            if tilt is not None and (incident[1] is None or tilt > incident[1]):
+                peer.fall_incident = incident[0], tilt
+            return
+        upright = getattr(peer, 'fall_upright', None)
+        peer.fall_upright = None
+        if upright is None or at - upright[0] > .5:
+            return
+        pose = peer.record_pose or {}
+        identifier = str(uuid4())
+        if audit('ROBOT_FALL_OBSERVED', 'ERROR', dict(incident=identifier, clip=True, pose=pose,
+                                           prior_speed_mps=upright[1], peak_tilt_deg=tilt)):
+            peer.fall_incident = identifier, tilt
 
     def adopt_temp_policy(self, policy, read_at):
         # A hello read that started before a published PATCH is older than that PATCH: drop it.
@@ -3742,10 +3781,27 @@ class Realtime:
             else:
                 ev.category = CATEGORIES.get(ev.code, ev.category)
             render(db, ev, agent=op == 'AGENT_EVENT', other_user_id=body.get('other_user_id'))
-            db.add(ev)
             # Only the server's own disconnect record can be quiet; robot-sent data never can.
             quiet = op == 'AGENT_DISCONNECTED' and ev.data.get('notify') in (False, 'deferred')
-            if (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
+            if op == 'ROBOT_FALL_OBSERVED':
+                from .records import floor_name
+
+                pose = ev.data['pose']
+                xy = pose.get('x'), pose.get('y')
+                speed = ev.data['prior_speed_mps']
+                floor = floor_name(db, ev.org_id, pose.get('floor_id'))
+                def prepare(recipients):
+                    ev.data = {'incident': ev.data['incident'], 'clip': ev.data['clip'], 'fall': C.RecordFallFacts(
+                        floor_name=floor, position_m=xy if None not in xy else None,
+                        peak_tilt_deg=ev.data['peak_tilt_deg'],
+                        prior_speed_mps=speed if speed is not None and speed >= 0 else None,
+                        notification_recipients=recipients,
+                    ).model_dump(mode='json')}
+                    db.add(ev)
+                append_for_event(db, ev, before_insert=prepare)
+            else:
+                db.add(ev)
+            if op != 'ROBOT_FALL_OBSERVED' and (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
                 append_for_event(db, ev, other_user_id=body.get('other_user_id'))
             db.flush()
             return C.Event(

@@ -174,6 +174,7 @@ def test_alerts_and_fall_carry_codes_severity_and_joint_logs(scenario):
                  alerts=[dict(code='ROUTE_DEVIATION', t=12., distance_m=1.8),
                          dict(code='BATTERY_LOW', t=30., soc=19.4)],
                  end=dict(status='FAILED', t=40., step=1, fail_code='ROBOT_FALLEN'), frames=frames(40))
+    ep['frames']['items'][-1][3] = [0., 1., 0., 0.]
     result = write(s, ep, start)
     run_id = UUID(result['run_id'])
     with s['factory']() as db:
@@ -187,6 +188,15 @@ def test_alerts_and_fall_carry_codes_severity_and_joint_logs(scenario):
     failed = rows['RUN_FAILED']
     assert failed.severity == 'ERROR' and failed.data['fail_code'] == 'ROBOT_FALLEN'
     assert failed.at == start + timedelta(seconds=40)
+    headers = auth(s['client'], 'one')
+    detail = s['client'].get(f'{P}/events/{failed.id}', headers=headers)
+    assert detail.status_code == 200
+    fall = detail.json()['data']['fall']
+    assert fall['floor_name']
+    assert fall['position_m'] == pytest.approx([.5, .1])
+    assert fall['peak_tilt_deg'] == 180
+    assert fall['prior_speed_mps'] == pytest.approx(.01)
+    assert fall['notification_recipients'] == []
     root = Path(s['client'].app.state.realtime.settings.files_root)
     for code in ('ROUTE_DEVIATION', 'BATTERY_LOW', 'RUN_FAILED'):
         e = rows[code]
