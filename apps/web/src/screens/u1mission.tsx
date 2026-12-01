@@ -90,7 +90,7 @@ export function leftOf(pose: Location | null | undefined, wps: readonly Scenario
 const meters = (m: number) => `${Math.round(m)} m`;
 type Choose = (mine: ScheduleSlot[]) => number;
 
-/** 오늘 이 로봇 칸(배터리 교체 칸 빼고, 시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
+/** 오늘 이 로봇의 확정 임무 칸(시작 순) 중 pick 이 고른 칸 + 그 시나리오 판. key 가 바뀔 때만 다시 받는다.
  *  orphan = 고른 칸이 없을 때 쓸 값(일정 밖 실행 · mai 23:47 K-02 가스 점검: 바탕 지도가 비어 「카메라 신호 없음」 만 보였음) */
 function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: AbortSignal) => Promise<Mission | null>) {
   const [s, setS] = useState<Mission | null>(null);
@@ -99,7 +99,7 @@ function useSlot(robot: string, key: string, pick: Choose, orphan?: (signal: Abo
     if (!key) return;   // 임무 없음 = 받지 않음
     const ac = new AbortController();
     api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
-      const mine = d.slots.filter((x) => x.robot_id === robot && x.kind !== 'BATTERY_SWAP').sort((a, b) => a.start.localeCompare(b.start));
+      const mine = d.slots.filter((x) => x.robot_id === robot && x.kind === 'CONFIRMED').sort((a, b) => a.start.localeCompare(b.start));
       const i = pick(mine), x = mine[i];
       if (!x && orphan) return orphan(ac.signal).then(async (m) => { if (!m || ac.signal.aborted) return; setS(m); const jobs = await jobsOf(m.wps, ac.signal); if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
       if (!x?.scenario_id) return;
