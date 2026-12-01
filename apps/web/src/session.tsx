@@ -51,6 +51,8 @@ function PhoneLogin(p: Parameters<Mod['PhoneLogin']>[0]) { const { PhoneLogin: P
 export const loginResets: (() => void)[] = [];
 
 const ENDED = '로그인이 끝났습니다. 다시 로그인하세요.';
+/** 처음 세션 확인이 서버 글 없이 실패했을 때 다시 묻기 전 쉼(W22) */
+export const SESSION_RETRY_MS = 400;
 /** 운영 관리자의 로봇 목록(새로 배정된 로봇·목록 요약)을 다시 받는 간격 */
 export const LIST_MS = 10_000;
 
@@ -109,7 +111,16 @@ export function Root() {
   useEffect(() => {
     void loadApp();   // 세션 확인과 함께 받기 시작 · 못 받으면 App 을 그릴 때 다시
     onAuthLost((why) => toLogin(why ?? ENDED));
-    api.session().then(enter).catch((e: ApiFail) => toLogin(e.status === 401 ? undefined : e.message, e.status !== 401));   // 401 밖(연결 실패 · 500)은 오류 띠
+    // 401 밖(연결 실패 · 500)은 오류 띠. 다만 서버 글 없는 실패(연결 실패 · 본문 없는 5xx = 개발 프록시가 쉬던 연결을 다시 쓰다 끊김 등 순간 오류)는
+    // 한 번만 잠시 뒤 다시 묻는다(W22): 서버가 정말 꺼졌으면 다시도 실패 → 띠 그대로. 떠나는 중(새로 고침 · 닫기)에 끊긴 요청은 띠로 보이지 않는다
+    let leaving = false;
+    const away = () => { leaving = true; }, back = () => { leaving = false; };
+    addEventListener('pagehide', away); addEventListener('pageshow', back);
+    const fail = (e: ApiFail) => { if (!leaving) toLogin(e.status === 401 ? undefined : e.message, e.status !== 401); };
+    const brief = (e: ApiFail) => e.status !== 401 && !e.said && (e.status === 0 || e.status >= 500);
+    api.session().catch((e: ApiFail) => (leaving || !brief(e) ? Promise.reject(e) : new Promise((r) => { setTimeout(r, SESSION_RETRY_MS); }).then(() => (leaving ? Promise.reject(e) : api.session()))))
+      .then(enter).catch(fail);
+    return () => { removeEventListener('pagehide', away); removeEventListener('pageshow', back); };
   }, []);
   const logout = () => api.logout().then(() => toLogin(),
     (e: ApiFail) => (e.status === 401 ? toLogin() : setSt((s) => (s.at === 'app' ? { ...s, note: `로그아웃하지 못했습니다. ${e.message}` } : s))));
