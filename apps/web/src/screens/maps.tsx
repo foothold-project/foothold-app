@@ -122,7 +122,7 @@ type Form = { kind: Kind; id?: string; parent?: string; title: string; at?: stri
 /** 지도 탭(03 §5.6): ① 지도 고르기(건물 카드) → ② 그 건물 1층(가운데 지도 + 오른쪽 지도 요소, 위 줄 층 단추) → ⑤ 지도 편집. 시나리오는 없다(RB-MAP-NO-SCEN 11-18 — 시뮬 탭만).
  *  시뮬 탭(purpose SIM)은 같은 화면에 오른쪽 창 = ③ 시나리오 목록 → ④ 시나리오 열림(MAP-TAB-MERGE 11-03, 지도 요소 창은 지도 탭만 — RB-SIM-NO-MAPEL 11-18).
  *  장소 고치기는 총괄·운영 관리자 모두(서버 'O', PLACE-EDIT-OPEN 11-02) — ① 화면의 창에서. dash = PENDING 으로 받힌 뒤 배지 다시 받기 */
-export function Maps(c: Pick<Ctx, 'user' | 'cancel' | 'at'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
+export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
   const lang = useLang();
   const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel);
   // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
@@ -149,15 +149,16 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel' | 'at'> & { robots?: Robot[]
     finally { setBusy(false); }
   };
   useEffect(() => { const f = scanFloorOf(location.hash); if (f && f !== pick) history.replaceState(null, '', '#/map'); }, [pick]);   // 다른 층 · 고르기 화면으로 가면 스캔 주소를 지움
-  // 서버가 끊긴 동안 스캔 주소로 들어오면(지도 탭이 이미 열려 층 목록을 못 받은 채) 목록에 머물던 것(W156 run10 남는 점 1): 층 목록을 받으면(W151 복귀 다시 받기 한 번) 그 층 스캔 화면을 연다 · 세션은 스캔 화면이 한 번 받음
-  useEffect(() => { const f = sim ? '' : scanFloorOf(location.hash); if (f && f !== pick && places.some((x) => x.floor.id === f)) choose(f, 'robot'); }, [t0.tree]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // 같은 탭 안 주소 바뀜(뒤로 · 앞으로 · 링크 붙여넣기 · W156 이어서): App 의 주소(want)가 스캔 주소로 바뀌면 그 층 스캔 화면, 스캔 주소에서 목록 주소로 바뀌면 목록. 층 목록을 아직 못 받았으면 위 다시 받기 때 열림
-  const at0 = useRef(c.at);
-  useEffect(() => { const was = at0.current ?? '', now = c.at ?? ''; at0.current = c.at; if (sim || was === now) return;
-    const f = scanFloorOf(now);
-    if (f) { if (f !== pick && places.some((x) => x.floor.id === f)) choose(f, 'robot'); }
-    else if (scanFloorOf(was) && /^#\/?map\/?$/.test(now)) choose('');
-  }, [c.at]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // 같은 탭 안 주소 바뀜(뒤로 · 앞으로 · 링크 붙여넣기 · 서버 끊김 중 · W156): 스캔 주소가 되면 그 층 스캔 화면, 스캔 주소에서 목록 주소로 바뀌면 목록.
+  // App 의 want 는 스캔 화면이 주소를 replaceState 로 바꾼 뒤 같은 값이 다시 오면 바뀌지 않아(1e) 주소 바뀜 알림을 직접 받는다.
+  // 층 목록을 못 받은 동안(서버 끊김)은 층 · 열 창(robot)만 정해 두고, 복귀 때 W151 다시 받기로 층이 오면 그 층 화면이 스캔으로 열림(run11: 기억한 층 = 스캔 층이면 층 화면 카드만 뜨고 주소가 #/map 으로 덮이던 것)
+  const [scanN, setScanN] = useState(0), onHash = useRef<(e: HashChangeEvent) => void>(() => {});
+  onHash.current = (e) => {
+    const now = location.hash, was = e.oldURL ? new URL(e.oldURL).hash : '', f = scanFloorOf(now);
+    if (f) { if (f === pick) { setIntent('robot'); setScanN((x) => x + 1); } else choose(f, 'robot'); }
+    else if (scanFloorOf(was) && /^#\/?map\/?$/.test(now) && pick) choose('');
+  };
+  useEffect(() => { if (sim) return undefined; const f = (e: HashChangeEvent) => onHash.current(e); addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); }, [sim]);
   /** 층 고르기 · 시나리오가 열려 있으면 위 줄이 잠겨 여기로 오지 않는다. 저장 안 한 지도 편집은 leaving.ask 가 먼저 묻는다. '' = 지도 고르기 화면 */
   const choose = (id: string, then: Intent = null) => {
     const go = () => { setPick(id); keptPlan.floor = id; setSel(null); setMsg(null); setFound(null); setMake(''); setIntent(then); };
@@ -286,7 +287,7 @@ export function Maps(c: Pick<Ctx, 'user' | 'cancel' | 'at'> & { robots?: Robot[]
   </UploadScreen>;
   if (cur) return <>{sim ? <Floor key={cur.floor.id} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={top} name={label} user={c.user} robots={robots} open0={intent}
       places={places} sel={sel} setSel={setSel} toAdmin={() => setMadmin(true)} run={(x) => scenRun(x, places, vers)} />
-    : <FloorView key={cur.floor.id} pickFloor={choose} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={back} toPick={() => choose('')} side={side} name={label} user={c.user} robots={robots} places={places} open0={intent}
+    : <FloorView key={cur.floor.id} scanN={scanN} pickFloor={choose} p={cur} admin={admin} names={names} cancel={c.cancel} again={t.again} told={() => c.dash?.again()} top={back} toPick={() => choose('')} side={side} name={label} user={c.user} robots={robots} places={places} open0={intent}
       fix={() => { setForm(null); setAsk(null); setMsg(null); setMake('fix'); }} onMeta={putVer} toFlow={(step) => { const f = cur.floor.id; const go = () => { setFlow({ floor: f, step }); setPick(''); keptPlan.floor = ''; setIntent(null); }; if (leaving.ask) leaving.ask(go); else go(); }} toScen={(id) => { keptPlan.floor = cur.floor.id; location.hash = id ? `#/mission/${encodeURIComponent(id)}` : '#/missions'; }} />}   {/* 겹침 «예» = 임무 탭에서 그 임무 · u7_3 «이 지도로 모의 실행» = 시안 u6_6 (임무 탭, 그 층) */}
     {pop}</>;
   const mk = (k: Make) => { setForm(null); setAsk(null); setMsg(null); setMake(k); };
@@ -439,7 +440,7 @@ function useNames(me: User, admin: boolean, cancel?: AbortSignal) {
 
 /** 고른 층: 판 목록(GET /floors/{id}/map-versions) → 승인 판(또는 고른 옛 판) 그림, 보기/편집 토글(승인 판이 있을 때), 아래 접힌 «저장 기록»(옛 판 보기·비교·한때 승인된 판 되돌리기), 새 지도 올리기.
  *  저장·되돌리기는 누구나 바로 새 승인 판 — 서버가 아직 PENDING 으로 받으면 고르지 않고 승인 판을 그대로 보인다. told = 그때 배지 다시 받기 */
-function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix, onMeta, toFlow }: { pickFloor?: (id: string) => void; toFlow?: (step: FlowStep) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; onMeta?: (v: MapVersion) => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
+function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, told, top, toPick, side, name, scenN, head, hov, scenList, toScen, user, robots, places, open0, fix, onMeta, toFlow }: { /** 같은 층 스캔 주소로 다시 옴(Maps 주소 바뀜) · 바뀔 때마다 스캔 화면 */ scanN?: number; pickFloor?: (id: string) => void; toFlow?: (step: FlowStep) => void; p: Place; sim?: boolean; side?: ReactNode; user: User; robots: Robot[]; places: Place[]; open0: Intent; fix?: () => void; onMeta?: (v: MapVersion) => void; toPick?: () => void; toScen?: (scenario: string) => void; admin: boolean; names: (id: string) => string | undefined; cancel?: AbortSignal; again: () => void; told: () => void; top?: ReactNode; name: string;
   /** 시뮬 탭만 — 오른쪽 창 = 시나리오(지도 탭은 지도 요소만) */ scenN?: string; head?: ReactNode; hov?: Scenario | null; scenList?: ReactNode }) {
   const lang = useLang();
   const approved = p.floor.approved_version_id;
@@ -496,6 +497,8 @@ function FloorView({ pickFloor, p, sim, admin, names, cancel, again, told, top, 
   // 지도 스캔: 담당 실기가 있으면 바로 시안 u7_6 스캔 화면(실시간 · 위치 잃음 u7_7 · 후처리 u7_8), 없으면 고르기 화면 오른쪽 칸에서 로봇 고르기 · 담당 넘겨받기(W60)
   const own = !sim && (demoOf(p.site) || (real && p.floor.provenance !== 'SIMULATION')),   // 데모 층 = 데모 로봇 스캔 재생(W132 · demoscan)
     [mk, setMk] = useState(open0 === 'robot' && own), canMake = own;   // 팀장 13:15: 누르면 바로 스캔 화면(고르기 · 넘겨받기는 그 안 · W70)
+  const scanN0 = useRef(scanN);
+  useEffect(() => { if (scanN === scanN0.current) return; scanN0.current = scanN; if (own) setMk(true); }, [scanN, own]);   // 같은 층 화면이 열린 채 같은 층 스캔 주소(W156)
   // 스캔 화면이 열려 있는 동안 주소 = #/map/scan/<층>(새로고침 · 다시 로그인 뒤 같은 화면) · 닫으면 #/map. 화면이 내려가는 것(로그아웃)으로는 지우지 않음
   useEffect(() => { if (sim) return; const h = scanHash(p.floor.id);
     if (mk && own) { if (/^#\/?map(\/|$|\?)/.test(location.hash) && location.hash !== h) history.replaceState(null, '', h); }
