@@ -303,7 +303,7 @@ class Observer:
 
     def _server_lease(self, f):
         # USER: a person's server lease. 'RUN:<run_id>': a schedule slot's RUN lease (11/28), good only
-        # for starting that one run (see _relay_run).
+        # for starting that run and a simulator-only low-battery return (see _relay_run).
         kind = f.get('holder_type')
         run = kind[4:] if isinstance(kind, str) and kind.startswith('RUN:') else None
         lease = f.get('lease_id') if kind == 'USER' or run else None
@@ -473,8 +473,11 @@ class Observer:
             self.run_result = answer if isinstance(answer['run_id'], str) else None
             return
         self._relay_peer(user)
+        # The server's low-battery policy is the only RUN-lease exception.
+        scheduled_return = (h.simulation is True and op == 'return'
+                            and request_id == f"sim-low-battery-return:{f.get('run_id')}")
         self.relay.verified = f['lease_id'] == self.server_lease and (
-            self.server_run is None or (op == 'start' and f.get('run_id') == self.server_run))
+            self.server_run is None or ((op == 'start' or scheduled_return) and f.get('run_id') == self.server_run))
         if not self.relay.verified:
             return done('NOT_CONTROLLER')  # not the server's current USER lease
         # the session's safety-aware path: a watchdog trip beats a due timer (Codex A7 r3 P2)
@@ -502,6 +505,8 @@ class Observer:
             if h.owner not in (None, self.relay) and op in ('start', 'pause', 'resume', 'return'):
                 return done('LEASE_HELD')  # a phone controller holds the Hub; it wins
             body['lease_id'] = h.session.lease_id or f['lease_id']  # Hub-local lease
+            if scheduled_return and self.server_run is not None:
+                body['id'] = request_id
             reply = self._hub(f['t'], **body)
         except PhoneError as error:
             return done(error.code)

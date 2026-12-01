@@ -151,6 +151,7 @@ class Settings:
     server_drive_enabled: bool | None = None
     robot_installer_enabled: bool = True
     schedule_runner_enabled: bool = False  # 일정 칸 예약 실행 (from_env 기본 켬, 시험은 직접 tick)
+    sim_low_battery_pairs: tuple[tuple[UUID, UUID], ...] = ()
     schedule_real_robots: bool = False  # 실기 예약 실행 (①) 을 여는 한 곳. 실기 STOP 확인 뒤에만 켠다 (11/28 10:58)
     push_vapid_key_file: str | None = None
     push_vapid_subject: str | None = None
@@ -166,6 +167,8 @@ class Settings:
 
     @classmethod
     def from_env(cls):
+        from .sim_low_battery import parse_pairs
+
         return cls(os.environ['FH_DATABASE_URL'], UUID(os.environ['FH_ORG_ID']),
                    ws_origin=os.environ.get('FH_WS_ORIGIN'),
                    files_root=os.environ.get('FH_FILES_ROOT', '/var/lib/foothold/files'),
@@ -177,6 +180,7 @@ class Settings:
                    robot_installer_enabled=os.environ.get('FH_ROBOT_INSTALLER_ENABLED', '1') == '1',
                    schedule_runner_enabled=os.environ.get('FH_SCHEDULE_RUNNER', '1') == '1',
                    schedule_real_robots=os.environ.get('FH_SCHEDULE_REAL_ROBOTS', '0') == '1',
+                   sim_low_battery_pairs=parse_pairs(os.environ.get('FH_SIM_LOW_BATTERY_PAIRS', '')),
                    simmgr_url=os.environ.get('FH_SIM_MANAGER_URL'), simmgr_auth_file=os.environ.get('FH_SIM_AUTH_FILE'),
                    tunnel_origin=tunnel_origin(os.environ),
                    server_drive_enabled=(os.environ['FH_SERVER_DRIVE_ENABLED'] == '1'
@@ -1360,7 +1364,8 @@ def create_app(settings: Settings | None = None):
     install(app, settings, factory, authorize, APIError)
     from . import scheduler
     app.state.scheduler = scheduler.Scheduler(app.state.realtime, factory, settings.org_id,
-                                              real_enabled=settings.schedule_real_robots)
+                                              real_enabled=settings.schedule_real_robots,
+                                              low_battery_pairs=settings.sim_low_battery_pairs)
     from . import handover
     handover.install(app, DB, Identity, fail)
     from . import mapping

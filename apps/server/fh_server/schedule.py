@@ -346,6 +346,8 @@ def install(app, DB, Identity, fail):
                     return zone['name']
             return places.get(location.floor_id)
         items = []
+        sched = app.state.scheduler
+        charge_now = sched.clock()
         for robot in robots:
             summary = summaries[robot.id]
             slot, label = busy.get(robot.id, (None, None))
@@ -356,8 +358,14 @@ def install(app, DB, Identity, fail):
             charging = slot is not None and slot.kind == 'BATTERY_SWAP' and robot.simulation is True and robot.demo is True
             state = (('MAINTENANCE' if slot.kind == 'MAINTENANCE' else 'CHARGING' if charging else 'BUSY') if slot
                      else 'OFFLINE' if summary.connection == 'OFFLINE' else 'FREE')
+            live_until = None
+            if robot.simulation and state not in ('MAINTENANCE', 'OFFLINE') and (
+                    start - timedelta(seconds=5) <= charge_now < end):
+                live_until = sched.live_charge_until(robot.id)
+            if live_until and not charging:
+                state, slot, label = 'CHARGING', None, '충전 중'
             items.append(C.RobotAvailability(robot_id=robot.id, robot_name=robot.name, state=state,
-                busy_until=slot.end_at if slot else None, busy_slot_id=slot.id if slot else None,
+                busy_until=slot.end_at if slot else live_until, busy_slot_id=slot.id if slot else None,
                 busy_label=label, battery_pct=summary.battery.soc if summary.battery else None,
                 demo=summary.demo is True, sim=robot.simulation is True,
                 location_label=place(summary.location)))

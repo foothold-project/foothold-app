@@ -363,3 +363,35 @@ def test_run_frame_after_a_watchdog_trip_cancels_the_due_gait_switch(cloud):
     session.output_safety = lambda: ((seen or 0) + 1, False)   # the watchdog tripped meanwhile
     send_run(r, 'run.start')
     assert (gait.result['status'], gait.result['code'], gait.mode) == ('FAILED', 'GAIT_CANCELLED', 'classic')
+
+
+@pytest.mark.parametrize('kind', ['sim', 'real', 'other_id', 'manual_request'])
+def test_scheduled_low_battery_return_reaches_only_the_matching_simulation(cloud, kind):
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    r.data['charge_target'] = dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'],
+                                   x=7., y=-1., yaw=0.)
+    server_control(r)
+    r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + r.run_id})
+    assert send_run(r, 'run.start')['code'] == 'OK'
+    assert wait_moving(r) == 'MOVING'
+    if kind == 'real':
+        r.hub.simulation = False
+    got_run = uid() if kind == 'other_id' else r.run_id
+    request = uid() if kind == 'manual_request' else f'sim-low-battery-return:{got_run}'
+    frame = dict(t='run.control', op='return', request_id=request, user_id=r.user, lease_id=r.lease,
+                 run_id=got_run, screen_id=r.start['screen_id'])
+    r.observer.receive(frame)
+    if kind != 'sim':
+        assert result(r.observer)['code'] == 'NOT_CONTROLLER'
+        assert len(r.actions.goals) == 1
+        return
+    assert result(r.observer)['code'] == 'OK'
+    binding, point = r.actions.goals[-1]
+    assert (point['x'], point['y']) == (7., -1.)
+    r.observer.receive(frame)
+    assert r.actions.goals[-1][0] is binding
+    assert len([m for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']) == 1
+    [ready] = [m for m in r.runs.journal.entries.values() if m.get('code') == 'SIM_LOW_BATTERY_RETURN_READY']
+    assert ready['data']['start_idx'] == 0 and ready['data']['run_id'] == r.run_id

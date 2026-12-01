@@ -419,7 +419,11 @@ class ScenarioRun:
             self.performer.interrupt()
         self.execution = self.performer = None
         goals = c['plan']['segments'][0]['goals']
-        for idx in range(c['step'] + recorded, 0 if c['ending'] else len(goals)):
+        first_unfinished = c['step'] + recorded
+        automatic = (isinstance(peer, ServerRelay) and h.simulation is True and not c['ending']
+                     and f.get('id') == f"sim-low-battery-return:{c['run_id']}"
+                     and first_unfinished < len(goals))
+        for idx in range(first_unfinished, 0 if c['ending'] else len(goals)):
             goal = goals[idx]
             data = {k: goal[k] for k in ('idx', 'waypoint_ref', 'mission_id', 'mission_version', 'mission_name')}
             data.update(run_id=c['run_id'], floor_id=c['request']['floor_id'],
@@ -435,6 +439,8 @@ class ScenarioRun:
         c['end'] = deepcopy(charge) if charge is not None else deepcopy(goals[0])
         c['ending'] = c['returning'] = True
         self._goal()
+        if automatic and self.active and not self.storage_failed:
+            self._event('SIM_LOW_BATTERY_RETURN_READY', {'run_id': c['run_id'], 'start_idx': first_unfinished})
         return None, detail
 
     def _skip_to(self, target, reason='OPERATOR_SELECTED'):

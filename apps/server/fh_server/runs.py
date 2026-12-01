@@ -491,6 +491,12 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False):
             run.ended_at = received
             run.wait_reason = None
     elif msg.t == 'event':
+        if msg.code == 'SIM_LOW_BATTERY_RETURN_READY':
+            idx = msg.data.get('start_idx')
+            step = db.get(RunStep, (run.id, idx)) if run is not None and type(idx) is int and 0 <= idx < 200 else None
+            if (not robot.simulation or history or step is None or step.status != 'SKIPPED'
+                    or (step.results or {}).get('reason') != 'OPERATOR_RETURN'):
+                raise ReportRejected('RUN_REPORT_STATE')
         if msg.code in DEMO_INCIDENT_CODES and (
                 not robot.demo or run is None or not run.simulation or history):
             raise ReportRejected('RUN_REPORT_STATE')

@@ -143,6 +143,13 @@ def event(rt, rid, code, user_id, data):
     rt.apply([rt.arbiter.effect('audit', rid, op=code, user_id=str(user_id) if user_id else None, data=data)])
 
 
+def keep_target_run(rt, rid, run_id):
+    holder = rt.arbiter.robot(rid).holder
+    rt.scheduled_runs.pop(rid, None)
+    if holder is not None and holder.holder_type == 'RUN':
+        rt.__dict__.setdefault('handoffs', {})[rid] = (str(run_id), holder.lease_id)
+
+
 def finish(rt, info, home, actor, user_id, row, state, code):
     """B's start machine ended. STARTED: B's RUN lease follows its run (A3 handoffs), then A goes home."""
     a, b = str(info.from_robot_id), str(info.to_robot_id)
@@ -152,10 +159,7 @@ def finish(rt, info, home, actor, user_id, row, state, code):
         row.update(state='FAILED', reason=code)
         event(rt, a, 'RUN_HANDOVER_FAILED', user_id, {**data, 'reason': code})
         return
-    holder = rt.arbiter.robot(b).holder
-    rt.scheduled_runs.pop(b, None)
-    if holder is not None and holder.holder_type == 'RUN':
-        rt.__dict__.setdefault('handoffs', {})[b] = (str(info.to_run_id), holder.lease_id)
+    keep_target_run(rt, b, info.to_run_id)
     returned = None
     try:
         rt.send_run(a, actor, home)

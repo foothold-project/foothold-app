@@ -1822,14 +1822,23 @@ class Realtime:
             rid = next((key for key, value in self.agents.items() if value is peer), None)
             record = self.arbiter.robots.get(rid)
             holder = record.holder if record else None
+            scheduled = self.__dict__.get('scheduled_runs', {}).get(rid) or {}
+            run_id = str(body.get('run_id'))
+            same_run = scheduled.get('run_id') == run_id
+            if same_run and scheduled.get('sim_only') and not peer.simulation:
+                return True
+            if body.get('t') == 'run.control' and body.get('op') == 'return' and holder and holder.holder_type == 'RUN':
+                from .sim_low_battery import managed_lease, return_request_id
+                if body.get('request_id') != return_request_id(run_id):
+                    return True
+                lease = managed_lease(self, rid, peer, run_id)
+                return lease is None or body.get('lease_id') != lease
             return not (peer.actor is None and rid not in self.robot_changes
                 and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
                 and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
                 and holder and holder.lease_id == body.get('lease_id')
                 and (holder.holder_type == 'USER' or (
-                    # 예약 실행 (11/28): 칸이 잡은 RUN lease 로 그 칸의 run.start 만.
-                    holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start'
-                    and (self.__dict__.get('scheduled_runs', {}).get(rid) or {}).get('run_id') == str(body.get('run_id')))))
+                    holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
         if body.get('t') in ('gait', 'posture', 'action'):
             # 시뮬은 실기 시험 스위치 · 현장 승인 없이 받는다.
             # (걷기를 바꿀 수 없으면 시뮬 에이전트가 GAIT_UNSUPPORTED 로 답한다. 자세는 시뮬도 실기와 같은

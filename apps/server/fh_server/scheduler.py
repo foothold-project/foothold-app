@@ -24,13 +24,14 @@
 """
 import asyncio
 import logging
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 
 from apps.contracts import models as C
 from .event_messages import render
+from . import sim_low_battery
 import math
 
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
@@ -213,12 +214,13 @@ def pose_charge(state, pose, at, charging_now=False):
     return epoch + CHARGE_BUCKET * ((at - epoch) // CHARGE_BUCKET + 2)
 
 
-def demo_charge_poses(factory, org_id):
-    """{robot_id: charge_pose} 데모 시뮬 로봇 (charge_pose 가 있는 것만)."""
+def demo_charge_poses(factory, org_id, paired=()):
+    """Dock charging for demo robots and actively registered members of the simulator pairs."""
     with factory() as db:
         return {str(rid): pose for rid, pose in db.execute(select(Robot.id, Robot.charge_pose).where(
-            Robot.org_id == org_id, Robot.simulation.is_(True), Robot.demo.is_(True), Robot.archived_at.is_(None)))
-            if pose}
+            Robot.org_id == org_id, Robot.simulation.is_(True), Robot.archived_at.is_(None),
+            or_(Robot.demo.is_(True), and_(Robot.id.in_(paired), Robot.sim_state == 'ACTIVE',
+                Robot.sim_generation > 0, Robot.sim_manager_instance_id.is_not(None))))) if pose}
 
 
 def org_settings(factory, org_id):
@@ -227,13 +229,16 @@ def org_settings(factory, org_id):
 
 
 class Scheduler:
-    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False):
+    def __init__(self, realtime, factory, org_id, *, clock=None, real_enabled=False, low_battery_pairs=()):
         self.rt, self.factory, self.org_id = realtime, factory, org_id
         self.real_enabled = real_enabled  # the one switch for real robots (default off)
         self.clock = clock or (lambda: now().astimezone(timezone.utc))
         self.pending = {}   # slot_id -> start state machine (memory only; restart = MISSED)
         self.reported = {}  # slot_id -> last time a report (or, after a restart, the first look) was seen
         self.charge_sent = {}  # robot_id -> (peer, frame) last sim.charge put on that connection
+        self.low_battery_pairs = low_battery_pairs
+        self.paired_simulators = frozenset(rid for pair in low_battery_pairs for rid in pair)
+        self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
         self.settings = None   # org settings read each tick (run_min_battery_pct)
         self.handovers = {}  # 임무 넘기기 id -> callback(state, code): a start machine that is not a slot (handover.py)
 
@@ -251,8 +256,14 @@ class Scheduler:
             outcomes += self.watch(item, at)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
-        self.charge(await asyncio.to_thread(charging, self.factory, self.org_id, at),
-                    await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id), at)
+        charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
+        docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
+        for rid in self.paired_simulators:
+            if str(rid) in docks:
+                charge_slots.setdefault(str(rid), None)
+        self.charge(charge_slots, docks, at)
+        if self.low_battery_pairs:
+            await sim_low_battery.tick(self, at)
 
     def charge(self, states, poses=None, at=None):
         """sim.charge to each connected demo simulation agent: once per connection and on every change (on/off or
@@ -270,6 +281,17 @@ class Scheduler:
                 continue
             if self.rt.put(peer, frame):
                 self.charge_sent[rid] = (peer, frame)
+
+    def live_charge_until(self, robot_id):
+        """Availability for the configured fleet's existing pose-based charging."""
+        if robot_id not in self.paired_simulators:
+            return None
+        rid = str(robot_id)
+        peer, frame = self.charge_sent.get(rid, (None, {}))
+        if peer is None or self.rt.agents.get(rid) is not peer or peer.closing or not peer.simulation or not frame.get('on'):
+            return None
+        until = datetime.fromisoformat(frame['until'])
+        return until if self.clock() < until else None
 
     # -- start state machine (GRANT -> START -> RESULT) --
 
@@ -302,9 +324,13 @@ class Scheduler:
         blocked = self.unready(rid)
         if blocked is not None:
             return [(slot_id, *blocked)]
+        if item.get('sim_only') and not rt.agents[rid].simulation:
+            return [(slot_id, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')]
         r = rt.arbiter.robot(rid)
         rt.apply(rt.arbiter.begin(rid, None, op=None, cause='scheduled_run'))  # lease null first, then STOP
         rt.scheduled_runs[rid] = {'run_id': str(item['run_id']), 'slot_id': str(slot_id)}
+        if item.get('sim_only'):
+            rt.scheduled_runs[rid]['sim_only'] = True
         self.pending[slot_id] = dict(item, phase='GRANT', lease=None, ref=r.stop_ref,  # our own STOP's ref
                                      deadline=at + timedelta(seconds=START_TIMEOUT_S))
         return [(slot_id, 'STARTING', None)]
@@ -365,6 +391,14 @@ class Scheduler:
             return self._end(slot_id, p, 'FAILED', 'LEASE_LOST')
         if p['phase'] == 'START':
             fresh = 0 <= rt.clock() - peer.state_received_at <= .5
+            if fresh and p.get('sim_only'):
+                loc = peer.state.get('location') or {}
+                if (not peer.simulation or (str(loc.get('floor_id')), str(loc.get('map_version_id')))
+                        != (str(p['floor_id']), str(p['map_version_id']))):
+                    return self._end(slot_id, p, 'SKIPPED', 'HANDOVER_TARGET_MAP')
+                soc = (peer.state.get('battery') or {}).get('soc')
+                if soc is None or soc <= C.HANDOVER_MIN_BATTERY:
+                    return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')
             if fresh and peer.state.get('latched') is True:
                 # A latch after the grant is a fall · fault · old agent: only a person clears it.
                 return self._end(slot_id, p, 'SKIPPED', 'STOP_LATCHED')

@@ -634,3 +634,27 @@ def test_durable_hash_includes_scrubbed_secret_fields(scenario):
     raw['data']['token'] = 'synthetic-sensitive-value-b'
     assert save(s, raw)['code'] == 'RUN_REPORT_CONFLICT'
     assert 'synthetic-sensitive-value' not in json.dumps([row.data for row in stored(s, Event)])
+
+
+@pytest.mark.parametrize('skipped', [True, False])
+def test_low_battery_continuation_proof_requires_the_durable_return_skip(scenario, skipped):
+    s = scenario
+    assert save(s, event(s))['t'] == 'run.recorded'
+    seq = 2
+    if skipped:
+        p = s['body']['waypoints'][0]
+        goal = stored(s)[0].plan['segments'][0]['goals'][0]
+        data = dict(run_id=s['started']['run_id'], idx=0, waypoint_ref=p['waypoint_ref'],
+            mission_id=p['mission_id'], mission_version=p['mission_version'], mission_name=goal['mission_name'],
+            floor_id=p['floor_id'], map_version_id=p['map_version_id'], reason='OPERATOR_RETURN', pose=None,
+            agent_instance_id=s['instance'], report_seq=seq, monotonic_s=float(seq))
+        assert save(s, event(s, code='RUN_WAYPOINT_SKIPPED', seq=seq, data=data))['t'] == 'run.recorded'
+        seq += 1
+    proof = event(s, code='SIM_LOW_BATTERY_RETURN_READY', seq=seq,
+                  data={'run_id': s['started']['run_id'], 'start_idx': 0})
+    result = save(s, proof)
+    codes = {row.code for row in stored(s, Event)}
+    if skipped:
+        assert result['t'] == 'run.recorded' and proof.code in codes
+    else:
+        assert result['code'] == 'RUN_REPORT_STATE' and proof.code not in codes
