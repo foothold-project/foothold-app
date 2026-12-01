@@ -41,9 +41,9 @@ def test_same_holder_reconnect_resumes_without_latch(drop):
         client._emit(session.transport_closed(1006, retry=True))
     # 다시 붙는 동안은 0 으로 서 있다. 소켓 끊김의 sink 하강은 sink 를 잠그지 않는다 (mai 12/01 03:51 C ·
     # 세션 Core 안쪽 잠금은 그대로, 화면에는 알리지 않음)
-    assert session.core.latch and sink.pending == ZERO   # 손 뗌은 세션 Core 가 다시 붙은 뒤 요구한다 (아래)
-    assert sink.latched is (drop == 'transport_closed')   # 닫힘은 세션 이벤트 기록이 하강 전에 STOP 을 먼저 넣는다
-    now.value += 1.
+    # LINK-CHAIN L3: 같은 조종권자 후보의 소켓 끊김은 Core 도 sink 도 잠그지 않고 0 으로 선다 (손 뗌만 요구)
+    assert not session.core.latch and not sink.latched and sink.pending == ZERO
+    settle(now, sink, measured, steps=round(1./.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     frame('lease', lease_id='fake-lease', holder_type='USER')
     settle(now, sink, measured)
@@ -66,7 +66,7 @@ def test_reconnect_after_five_seconds_resumes():
     # mai 12/01 01:36: 끊긴 시간과 관계없이 같은 조종권이면 이어 간다 (옛 5 초 창 시험을 뒤집음)
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    now.value += 5.1
+    settle(now, sink, measured, steps=round(5.1/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     frame('lease', lease_id='fake-lease', holder_type='USER')
     settle(now, sink, measured)
@@ -93,7 +93,7 @@ def test_app_stop_before_drop_stays_latched_after_reconnect():
 def test_app_stop_during_reconnect_window_stays_latched():
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    now.value += .5
+    settle(now, sink, measured, steps=round(.5/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     frame('stop', cause='user_stop')   # 다시 붙은 뒤 이어 가기 전에 온 앱 STOP
     frame('lease', lease_id='fake-lease', holder_type='USER')
@@ -107,7 +107,7 @@ def test_input_gap_then_drop_still_counts_as_unlatched():
     settle(now, sink, measured, steps=8)   # 웹 입력 없음 0.4 s
     assert not sink.latched and sink.pending == ZERO
     client._emit(session.disconnect())
-    now.value += .5
+    settle(now, sink, measured, steps=round(.5/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     frame('lease', lease_id='fake-lease', holder_type='USER')
     settle(now, sink, measured)
@@ -126,8 +126,8 @@ def reported(session):
 def _drop_reconnect_then_null(cause):
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    assert session.core.latch and reported(session) is False   # 안쪽 잠금 · 알림 없음
-    now.value += 1.
+    assert not session.core.latch and reported(session) is False   # L3 · L4: 잠금 없음 · 알림 없음
+    settle(now, sink, measured, steps=round(1./.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     assert reported(session) is False
     frame('lease', lease_id=None, holder_type=None, cause=cause)
@@ -281,7 +281,8 @@ class GatedRig:
                 self.gate.active.sink.drain()
                 self.gate.active.sink.check_watchdog()
             self.gate.allowed()
-        assert self.gate.active is None and self.session.core.latch
+        # LINK-CHAIN L2: 같은 조종권자 후보면 승인 · 출력을 남기고 잠그지 않는다 (그 밖은 지금처럼 거둠 · 잠금)
+        assert self.session.link_lost
 
     def resumed(self):
         sink = self.gate.active.sink
@@ -302,10 +303,10 @@ def test_gated_same_holder_reconnect_resumes(monkeypatch, drop):
         rig.client._emit(rig.session.disconnect())
     else:
         rig.link_lost()
-    assert rig.gate.active is None and rig.session.core.latch
-    rig.clock.value += .5
+    assert rig.gate.active is old and not rig.session.core.latch   # L2 · L3: 승인 · 출력 그대로, 잠금 없음
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
-    assert rig.gate.active is not old and rig.gate.active is not None
+    assert rig.gate.active is old   # 같은 승인 · 같은 출력으로 이어 감 (새 승인은 기한만 늘림)
     rig.run(10)
     assert rig.resumed()
 
@@ -314,7 +315,7 @@ def test_gated_reconnect_with_other_serial_stays_latched(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.client._emit(rig.session.disconnect())
     rig.sn = (9999, 9999)   # 다른 기체: 승인 재검사 (serial) 실패
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(10)
     rig.sn = (1234, 5678)   # 5 초 안에 원래 기체가 돌아와도 이어 가지 않는다 (다른 잠금 원인이 낌)
@@ -330,7 +331,7 @@ def test_gated_reconnect_after_five_seconds_resumes(monkeypatch):
     # mai 12/01 01:36: 5 초 창 없음 (옛 시험을 뒤집음)
     rig = GatedRig(monkeypatch)
     rig.link_lost()   # 마지막 서버 프레임부터 3.5 s
-    rig.clock.value += 2.   # 5 s 넘겨 다시 붙음
+    rig.run(round(2./.05))   # 5 s 넘겨 다시 붙음   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(20)
     assert rig.resumed()
@@ -339,10 +340,11 @@ def test_gated_reconnect_after_five_seconds_resumes(monkeypatch):
 def test_gated_reconnect_with_other_lease_stays_latched(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.client._emit(rig.session.disconnect())
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up(lease='other-lease')
     rig.run(20)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    # LINK-CHAIN L2: 다른 lease (다른 사람 · 기기) 는 남겨 둔 승인을 거둔다 (다시 승인 필요)
+    assert (rig.gate.active is None or rig.gate.active.sink.latched) and rig.session.core.latch
 
 
 def test_gated_app_stop_before_drop_stays_latched(monkeypatch):
@@ -350,7 +352,7 @@ def test_gated_app_stop_before_drop_stays_latched(monkeypatch):
     rig.frame('stop', cause='user_stop')
     rig.run(2)
     rig.client._emit(rig.session.disconnect())
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(20)
     assert rig.gate.active.sink.latched and rig.session.core.latch and rig.session.operator_stop
@@ -366,7 +368,7 @@ def test_gated_sdk_stall_on_same_output_still_latches(monkeypatch):
     rig.client._emit(rig.session.tick())
     assert sink.latched and rig.session.core.latch
     rig.client._emit(rig.session.disconnect())
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up()
     rig.run(20)
     assert rig.gate.active.sink.latched and rig.session.core.latch
@@ -378,16 +380,13 @@ def test_reconnect_unlock_goes_through_identity_gate_like_server_unlock():
     requested = []
     session.identity_gate = NS(request=lambda f, s: requested.append(dict(f)))
     client._emit(session.disconnect())
-    now.value += .5
+    settle(now, sink, measured, steps=round(.5/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     frame('lease', lease_id='fake-lease', holder_type='USER')
     settle(now, sink, measured)
-    assert requested and sink.latched and session.core.latch   # 관문 통과 전에는 풀리지 않음
-    request = requested[-1]
-    assert request['lease_id'] == 'fake-lease' and request['stop_gen'] == session.core.stop_gen
-    client._emit(session.unlock_verified(request))   # 관문 통과 (poll 과 같은 길)
-    settle(now, sink, measured)
-    assert not sink.latched and not session.core.latch
+    # LINK-CHAIN L4: 같은 조종권자 재연결은 잠그지 않으므로 풀기 (신원 관문 요청) 자체가 없다. 잠금이 있을 때의
+    # 풀기는 지금처럼 신원 관문을 지난다 (test_go2_identity).
+    assert not requested and not sink.latched and not session.core.latch
 
 
 def test_server_frame_cannot_claim_local_reconnect_marker():
@@ -410,7 +409,7 @@ def test_server_frame_cannot_claim_local_reconnect_marker():
 def test_feedback_lost_inside_window_stays_latched():
     now, sink, normal, emergency, session, client, measured, frame = server_moving()
     client._emit(session.disconnect())
-    now.value += .5
+    settle(now, sink, measured, steps=round(.5/.05))   # 끊긴 동안도 출력 작업자는 돈다
     client._emit(session.connect())
     client._emit(session.feedback_lost())   # 넘어짐 · 기울기 · 상태 끊김 (feedback.healthy() 거짓) 과 같은 길
     frame('lease', lease_id='fake-lease', holder_type='USER')
@@ -429,7 +428,7 @@ def test_feedback_lost_before_reconnect_stays_latched():
 def test_gated_feedback_lost_inside_window_stays_latched(monkeypatch):
     rig = GatedRig(monkeypatch)
     rig.link_lost()
-    rig.clock.value += .5
+    rig.run(round(.5/.05))   # 끊긴 동안도 피드백 · 출력은 돈다
     rig.up(before_lease=lambda: rig.client._emit(rig.session.feedback_lost()))
     rig.run(20)
     assert rig.gate.active.sink.latched and rig.session.core.latch

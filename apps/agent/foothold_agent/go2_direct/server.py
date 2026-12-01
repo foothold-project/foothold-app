@@ -5,7 +5,7 @@ import logging
 
 from foothold_agent.link.client import Client
 from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT, LOCAL_RECONNECT
-from foothold_agent.safety.core import DEAD
+from foothold_agent.safety.core import DEAD, Z
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -57,7 +57,18 @@ class DriveSession(Session):
         if self.goal is not None:
             self.goal.fail('LINK_LOST')  # mai 01:59: 그 목표를 끝냄 (상태는 다시 이어진 뒤 화면으로)
         self.note_link_loss()
+        if self.link_hold():
+            return self._link_hold_drop(super().disconnect)
         return self.shutdown()
+
+    def _link_hold_drop(self, drop):
+        """LINK-CHAIN L3: 같은 조종권자 후보의 소켓 끊김은 Core 를 잠그지 않고 서기만 (sink 는 Move(0) 만)."""
+        if self.posture_handler is not None:
+            self.posture_handler.cancel('DISCONNECTED')
+        self.core._void()
+        self.core.out = Z
+        self.lease_confirmed = False
+        return drop()
 
     def connect(self):
         self.core.st = None  # no old measurement can acknowledge this STOP epoch
@@ -131,6 +142,8 @@ class DriveSession(Session):
     def transport_closed(self, close_code, *, retry):
         if retry:
             self.note_link_loss()
+            if self.link_hold():
+                return self._link_hold_drop(lambda: super(DriveSession, self).transport_closed(close_code, retry=retry))
         self.core.stop('server transport closed')
         self.lease_confirmed = False
         effects = super().transport_closed(close_code, retry=retry)

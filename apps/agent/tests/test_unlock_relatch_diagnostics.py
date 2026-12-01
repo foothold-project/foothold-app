@@ -241,13 +241,13 @@ def test_reconnect_after_five_seconds_increments_once_and_resumes():
         h.clock.t += .04
         h.feedback()
     h.emit(h.session.connect())
-    assert h.session.core.stop_gen == 7
+    assert h.session.core.stop_gen == 6   # LINK-CHAIN L4: 같은 조종권자 재연결은 잠금 세대를 더하지 않는다
     assert not h.session.lease_confirmed  # transport must receive a fresh grant
     h.feedback()
     h.frame(t='lease', lease_id='test-lease', holder_type='USER')
     for _ in range(20):
         h.tick(zero=True)
-    assert h.session.core.stop_gen == 7  # 이어 가기는 잠금 세대를 더하지 않는다
+    assert h.session.core.stop_gen == 6  # 이어 가기는 잠금 세대를 더하지 않는다
     assert not h.session.core.latch and not h.sim.stopped
     h.assert_zero_authority_unchanged()
 
@@ -259,13 +259,13 @@ def test_same_holder_reconnect_within_five_seconds_resumes_once():
     h.emit(h.session.disconnect())
     assert h.session.core.stop_gen == 6
     h.emit(h.session.connect())
-    assert h.session.core.stop_gen == 7
+    assert h.session.core.stop_gen == 6   # LINK-CHAIN L4: 같은 조종권자 재연결은 잠금 세대를 더하지 않는다
     assert not h.session.lease_confirmed  # transport must receive a fresh grant
     h.feedback()
     h.frame(t='lease', lease_id='test-lease', holder_type='USER')
     for _ in range(20):
         h.tick(zero=True)
-    assert h.session.core.stop_gen == 7  # 이어 가기는 잠금 세대를 더하지 않는다
+    assert h.session.core.stop_gen == 6  # 이어 가기는 잠금 세대를 더하지 않는다
     assert not h.session.core.latch and not h.sim.stopped
     h.assert_zero_authority_unchanged()
 

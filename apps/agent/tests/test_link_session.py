@@ -194,7 +194,8 @@ def test_reconnect_stops_before_hello_with_lease_run_copy_and_events_in_order():
     h.advance_run(3.5)
     assert h.s.run["status"] == "RUNNING" and not zero(h.s.tick())
     effects = h.s.connect()
-    assert effects.motion[0].kind == "stop" and zero(effects)
+    # LINK-CHAIN L4: 같은 조종권자 재연결은 잠금 정지 대신 0 · 손 뗌만 (hello 전에 출력 0)
+    assert effects.motion[0].kind != "stop" and zero(effects) and not h.s.core.latch
     hello = effects.messages[0]
     # mai 12/01 02:24: 0 · 서기 stop 은 hello 전에 간다 (위). 같은 조종권 재연결은 잠금으로 알리지 않는다
     assert hello["t"] == "hello" and hello["latched"] is False and hello["lease_id"] == "lease-a"
@@ -213,7 +214,8 @@ def test_half_open_link_resuming_also_stops_and_hello():
     h.advance_run(3.5)
     e = h.s.receive({"t": "run.control", "run_id": "run-a", "op": "resume"})
     assert zero(e) and e.messages[0]["t"] == "hello"
-    assert h.s.core.latch and h.s.run["status"] == "PAUSED"
+    # LINK-CHAIN L4: 같은 RUN 조종권 후보의 반쯤 열린 재연결도 잠그지 않고 0 · PAUSED
+    assert not h.s.core.latch and h.s.run["status"] == "PAUSED"
 
 
 def test_executor_watchdog_uses_local_commands_even_when_server_pings_and_cmds():
@@ -725,7 +727,7 @@ def test_run_reconnect_reports_no_latch_stays_paused_and_person_drives(gap):
     h.s.disconnect()
     h.advance_run(gap)
     e = h.s.connect()
-    assert e.motion[0].kind == "stop" and zero(e)
+    assert e.motion[0].kind != "stop" and zero(e) and not h.s.core.latch   # LINK-CHAIN L4: 잠금 정지 없이 0
     hello = e.messages[0]
     assert hello["t"] == "hello" and hello["latched"] is False
     assert hello["run"]["status"] == "PAUSED"
@@ -733,7 +735,8 @@ def test_run_reconnect_reports_no_latch_stays_paused_and_person_drives(gap):
     sent += h.lease("lease-a", "RUN").messages
     for _ in range(20):   # 몸이 정지를 보고 (정지 실측) 하면 안쪽 관문이 사람 없이 풀린다
         h.t += .05
-        sent += h.state(not h.s.core.resume_pending).messages
+        # LINK-CHAIN L4: 잠기지 않았으면 몸도 정지를 보고하지 않는다 (정지 실측은 잠금 동안만)
+        sent += h.state(h.s.core.latch and not h.s.core.resume_pending).messages
         sent += h.s.executor_command("run-a", N).messages
         sent += h.s.tick().messages
         if not h.s.core.latch:

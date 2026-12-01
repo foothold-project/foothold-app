@@ -41,8 +41,8 @@ def lose_link(rig, *, socket_gap=None):
     else:
         rig.client._emit(rig.session.disconnect())
         silence(rig, socket_gap)
-    # 끊긴 사이: 출력은 닫히고 (output_closed) 0
-    assert rig.gate.active is None
+    # 끊긴 사이: 같은 조종권자면 승인 · 출력을 남기고 0 으로 선다 (LINK-CHAIN L2). 사람 STOP 뒤면 지금처럼 거둔다
+    assert rig.gate.active is (old if rig.session.link_hold() else None)
     assert old.sink.pending == ZERO
     return old
 
@@ -98,6 +98,7 @@ def test_scene_socket_drop_then_same_holder_resumes_without_unlock(monkeypatch, 
     sent = watch_reports(rig)
     old = lose_link(rig, socket_gap=gap)
     reconnect(rig)
+    # 서버의 매 연결 승인 비움이 남긴 출력을 잠금 없이 닫고, 다시 준 승인으로 새 출력 (L2)
     assert rig.gate.active is not None and rig.gate.active is not old
     assert resumes(rig)
     assert never_latched(sent)   # 에이전트가 latched=true 를 한 번도 내보내지 않음
@@ -131,7 +132,8 @@ def test_scene_other_holder_after_reconnect_stays_latched(monkeypatch, gap):
     lose_link(rig, socket_gap=gap)
     reconnect(rig, lease='other-lease')   # 끊긴 동안 조종권이 다른 화면으로 넘어감
     rig.run(20)
-    assert rig.gate.active.sink.latched and rig.session.core.latch
+    # LINK-CHAIN L2: 다른 lease (다른 사람 · 기기) 는 남겨 둔 승인을 거둔다 (다시 승인 필요)
+    assert (rig.gate.active is None or rig.gate.active.sink.latched) and rig.session.core.latch
     assert sent[-1]['t'] == 'state' and sent[-1]['latched'] is True   # 빼앗김은 잠금으로 알림
 
 
