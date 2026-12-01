@@ -11,7 +11,6 @@ import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
 import { GAIT_MEASURED, GAIT_TABLE, keptMission, roughEst, taskSeconds } from '../screens/missiontab';
 import u6AppCss from '../screens/missionsu6.app.css?raw';
-import u6Css from '../screens/missionsu6.css?raw';
 import { ticks } from '../screens/missionsu6run';
 import { KINDS, kindLabel, kindOf } from '../screens/missionsu6edit';
 import { resetModels } from '../screens/map3d';
@@ -901,12 +900,10 @@ describe('임무 탭(W2)', () => {
     expect($('[data-length]')!.textContent).toBe('30 m');
   });
 
-  it('시안 u6_1의 새 임무는 두 밝기에서 얇은 테두리 단추다', async () => {
+  it('기준 판의 새 임무는 기본 채움 단추다', async () => {
     await mount('#/missions');
     const cls = $('[data-new-mission]')!.className;
-    expect(cls.split(' ')).toContain('newm');
-    expect(u6Css).toContain('.u6 .btnp.newm{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.22);box-shadow:none;color:rgba(255,255,255,.95);font-weight:600}');
-    expect(u6AppCss).toContain('.proto.light.u6 .btnp.newm{background:#FFFFFF;border-color:var(--line);color:var(--ink);box-shadow:none}');
+    expect(cls).toBe('btnp');
   });
   it('짜기: 편집 = 그 임무를 탭 안 편집 칸(이름 · 목록 ↔ 노드)으로, ‹ 임무 목록으로 돌아옴 · 새 임무 = 빈 편집 칸', async () => {
     await mount('#/missions');
