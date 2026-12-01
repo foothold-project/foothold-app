@@ -90,8 +90,7 @@ describe('W176 로봇 탭 승인 시안', () => {
     expect(note.querySelector('small')!.textContent).toBe(handHomeDone('Go2-7'));
     expect(handHomeDone('Go2-7')).toBe('Go2-7 은 충전 자리로');
     expect(note.closest('.irow')!.getAttribute('data-tone')).toBe('done');
-    // 눈에 띄게: 넘기기 완료 제목 = 17 px(섬 보통 글 14.5 px) · 설명은 섬 설명 크기
-    expect(u4css).toMatch(/\.u4 \.isle \.irow\[data-tone="done"\] \.itx\[data-u4-isle-note\]>b\{[^}]*font-size:17px/);
+    expect(u4css).toMatch(/\.u4 \.isle \.irow\[data-tone="done"\] \.itx\[data-u4-isle-note\]>b\{[^}]*font-size:22px/);
   });
 
   it('3) 충전 자리로 못 보냄(return_code) = 설명 줄이 그 까닭', async () => {

@@ -11,8 +11,8 @@ import { simTune } from '../phone';
 import { api, ApiFail } from '../api';
 import { setBatteryLevels } from '../fake';
 import { END_HOME, END_RESUME } from '../screens/u4/robotu4';
-import { HAND_GO, HAND_MAP, HAND_OFF, HAND_UNKNOWN, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
-import { ISLAND_DONE_MS as PEEK_MS, clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
+import { HAND_DONE_MS as PEEK_MS, HAND_GO, HAND_MAP, HAND_OFF, HAND_UNKNOWN, handSay, handoverGone, handoverRows, resetHandover } from '../screens/u4/handover';
+import { clearLocalBell, pushIsland, useLocalBell } from '../proto/toasts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

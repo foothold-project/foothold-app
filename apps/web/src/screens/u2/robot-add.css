@@ -3,13 +3,20 @@
    실기(.addf-r) = 시안 크기 1100 × 600 · 머리(뒤로 · 제목 · 단계 막대 · 단계 이름 · 닫기) · 두 칸 420 / 나머지 · 아래 단추 줄 없음.
    시뮬 = 예전 크기 880 · 두 칸 340 · 아래 단추 줄 */
 .u4 .addf-form{display:contents}
-.u4 .modal.addf{--af-ink:#fff;--af-mu:#8d96a3;--af-lab:#aab3be;--af-pn:rgba(255,255,255,.05);--af-pn-line:rgba(255,255,255,.12);--af-inp:rgba(255,255,255,.06);--af-inp-line:rgba(255,255,255,.16);--af-row-line:rgba(255,255,255,.1);--af-btns:rgba(255,255,255,.08);--af-ok:#5fe0b6;--af-wait:rgba(255,255,255,.35);--af-bad:#ff8a73;--af-state:rgba(18,184,134,.12);--af-chip-line:rgba(255,255,255,.18);--af-chip-on:#fff;--af-chip-on-ink:#111;
+.u4 .modal.addf,
+.u4 .modal[data-u4-adding="pick"]{--af-ink:#fff;--af-mu:#8d96a3;--af-lab:#aab3be;--af-pn:rgba(255,255,255,.05);--af-pn-line:rgba(255,255,255,.12);--af-inp:rgba(255,255,255,.06);--af-inp-line:rgba(255,255,255,.16);--af-row-line:rgba(255,255,255,.1);--af-btns:rgba(255,255,255,.08);--af-ok:#5fe0b6;--af-wait:rgba(255,255,255,.35);--af-bad:#ff8a73;--af-state:rgba(18,184,134,.12);--af-chip-line:rgba(255,255,255,.18);--af-chip-on:#fff;--af-chip-on-ink:#111;
   width:880px;padding:28px 30px;color:var(--af-ink);border-radius:26px;background:linear-gradient(180deg,rgba(34,38,46,.78),rgba(20,23,29,.72));backdrop-filter:blur(26px) saturate(1.5);-webkit-backdrop-filter:blur(26px) saturate(1.5);border:1px solid rgba(255,255,255,.18);box-shadow:0 30px 80px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.22)}
+.u4.light .modal[data-u4-adding="pick"],
 .u4.light .modal.addf{--af-ink:#1f2421;--af-mu:rgba(31,36,33,.62);--af-lab:rgba(31,36,33,.62);--af-pn:rgba(255,255,255,.7);--af-pn-line:rgba(0,0,0,.06);--af-inp:#fff;--af-inp-line:rgba(0,0,0,.1);--af-row-line:rgba(0,0,0,.07);--af-btns:#fff;--af-ok:var(--pr);--af-wait:rgba(31,36,33,.35);--af-bad:#c43c22;--af-state:rgba(0,195,137,.08);--af-chip-line:rgba(0,0,0,.14);--af-chip-on:#1f2421;--af-chip-on-ink:#fff;
   background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48));backdrop-filter:blur(22px) saturate(1.8);-webkit-backdrop-filter:blur(22px) saturate(1.8);border:1px solid rgba(255,255,255,.85);box-shadow:0 8px 24px rgba(20,30,50,.14),inset 0 1px 0 rgba(255,255,255,.95),inset 0 -1px 0 rgba(0,0,0,.04)}
 .u4 .modal.addf .ttl{color:var(--af-ink)}
+.u4 .modal[data-u4-adding="pick"] .ttl{font-size:20px;font-weight:800;color:var(--af-ink)}
+.u4 .modal[data-u4-adding="pick"] .xclose{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;color:var(--af-ink)}
+.u4 .modal[data-u4-adding="pick"] .opt{min-width:0;padding:22px;border-radius:20px;border:1px solid var(--af-pn-line);background:var(--af-pn);color:var(--af-ink)}
+.u4 .modal[data-u4-adding="pick"] .opt[aria-checked="true"]{border-color:var(--pr);background:color-mix(in srgb,var(--pr) 12%,var(--af-pn));box-shadow:none}
+.u4 .modal[data-u4-adding="pick"] .opt p{margin-bottom:0;color:var(--af-mu);word-break:keep-all}
 /* 화면 이동 애니메이션: 단계가 바뀌면 칸이 살짝 떠오름(움직임 줄이기면 없음) */
-.u4 .addf-cols>*{animation:addf-in .22s ease-out both}
+.u4 .addf-cols>*,.u4 .modal[data-u4-adding="pick"] [role="radiogroup"]{animation:addf-in .22s ease-out both}
 @keyframes addf-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 .u4 .addf-head{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
 .u4 .addf-head .ttl:focus{outline:none}
@@ -38,7 +45,7 @@
 .u4 .addf-spin{flex:none;width:16px;height:16px;border-radius:50%;border:2.2px solid rgba(24,160,126,.25);border-top-color:var(--pr);animation:addf-spin 1s linear infinite}
 @keyframes addf-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion: reduce) {
-  .u4 .addf-spin,.u4 .addf-cols>*{animation:none}
+  .u4 .addf-spin,.u4 .addf-cols>*,.u4 .modal[data-u4-adding="pick"] [role="radiogroup"]{animation:none}
 }
 .u4 .addf-rows{display:flex;flex-direction:column;margin:0;padding:0;list-style:none}
 .u4 .addf-rows li{display:grid;grid-template-columns:18px auto 1fr;gap:10px;align-items:center;min-height:46px;border-bottom:1px solid var(--af-row-line);font-size:14px}
@@ -132,7 +139,7 @@
 .u4 .addf-r .addf-rows b{font-size:12px;color:var(--af-mu);font-weight:500}
 .u4 .addf-fill{flex:1}
 .u4 .addf-r .addf-card .addf-msg{margin:0 0 10px}
-.u4 .addf-big{height:58px;border:0;border-radius:16px;display:flex;align-items:center;justify-content:center;font:inherit;font-size:16px;font-weight:800;color:#fff;background:linear-gradient(180deg,#25c793,#12a87a);box-shadow:0 12px 28px rgba(18,168,122,.35),inset 0 1px 0 rgba(255,255,255,.35);cursor:pointer;flex:none}
+.u4 .addf-big,.u4 .modal[data-u4-adding="pick"] [data-u4-next]{height:58px;border:0;border-radius:16px;display:flex;align-items:center;justify-content:center;font:inherit;font-size:16px;font-weight:800;color:#fff;background:linear-gradient(180deg,#25c793,#12a87a);box-shadow:0 12px 28px rgba(18,168,122,.35),inset 0 1px 0 rgba(255,255,255,.35);cursor:pointer;flex:none}
 .u4 .addf-r .addf-card>.addf-field{margin-top:0;gap:0}
 .u4 .addf-r .addf-card>.addf-field:first-child .addf-lab{margin-top:0}
 .u4 .addf-r .addf-card>.addf-field>.addf-lab+*{margin-top:10px}
