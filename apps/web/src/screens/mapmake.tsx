@@ -106,8 +106,9 @@ export const postFail = (j: MappingPostJob) => {
   return `${why}.${(j.received_bytes ?? 0) > 0 ? ' 받은 범위는 남아 있습니다.' : ''}`;
 };
 /** 한 줄 진행: 상태 · 단계 · 몇 % */
-export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state,
-  j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : ''].filter(Boolean).join(' · ');
+export const postLine = (j: MappingPostJob) => [j.state === 'RUNNING' ? POST_STAGE[j.stage ?? ''] ?? '다듬는 중' : POST_STATE[j.state] ?? j.state, postPct(j)].filter(Boolean).join(' · ');
+/** 몇 %만(끝남 · 실패 · 값 없음 = 빈 글). PC 처리 화면 머리 줄은 이것만(단계 말은 단계 부제가 · W170) */
+export const postPct = (j: MappingPostJob) => (j.state !== 'DONE' && j.state !== 'FAILED' && Number.isFinite(j.progress) ? `${Math.round(Math.max(0, Math.min(1, j.progress)) * 100)}%` : '');
 export const splatNone = (j: MappingPostJob | null | undefined) => !!j && (j.splat?.status === '미구현' || (j.stages?.SPLAT === 'SKIPPED' && !j.splat));
 /** 동작 답을 받기 전에 로그인 세션 신호가 거둬짐(W134) — 화면이 남아 있으면 이 한 줄 */
 export const CUT = '요청이 끊김 · 다시 누르기';

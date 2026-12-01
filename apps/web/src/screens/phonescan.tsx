@@ -34,10 +34,11 @@ const WALK = [['elapsed_s', 'time', '스캔 시간', clock], ['distance_m', 'dis
 /** 층 이름: 현장 · 건물 · 층을 PC 와 같은 placeLabel 로(앞 이름이 뒤 이름에 들어 있으면 한 번만 · 영어면 영어 이름) · 폰은 띄어쓰기로 잇는다 */
 export const placeName = (p: Place | undefined, lang: Lang) => (p ? placeLabel(p, lang, ' ') : '다른 층');
 const STATE_TEXT: Partial<Record<MappingProgress['status'], string>> = {
-  STARTING: '로봇이 곧 지도를 만들기 시작합니다.', RUNNING: '스캔 중 · 로봇을 천천히 움직이세요.',
+  STARTING: '로봇이 곧 지도를 만들기 시작합니다.', RUNNING: '로봇을 천천히 움직이세요.',
   SAVING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.', FINALIZING: '지도를 저장하는 중… 마무리까지 시간이 걸릴 수 있습니다.',
   SAVED: '스캔한 지도를 저장했습니다. PC 지도 탭에서 확인하세요.',
-};   // CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)
+};   // 상태는 한 자리(W170): 칩 「지도 스캔 중」 = RUNNING 만 · 그때 가운데는 할 일만. 시작 · 저장 · 저장함은 칩이 「지도 스캔」 이라 가운데 글이 상태를 말함
+// CANCELLED 는 상태 줄이 아니라 취소한 그 화면에 섬 「취소함」 을 TOAST_MS 동안(PC u7/scan 과 같음 · W150)
 /** 고르기 칸이 떠 있는 동안 조회 간격(다른 기기가 그 로봇 스캔을 시작하면 고르기 대신 그 세션 · mai 04:44 · W150) */
 const PICK_POLL_MS = 2000;
 export const SCAN_HINT = '시작한 뒤 조종 화면으로 로봇을 천천히 움직이고, 다 돌면 스캔 끝내기를 누릅니다.';
@@ -63,7 +64,7 @@ export function ScanFrame({ robot, live, side, over, children }: { robot?: Robot
           <span className="op"><Ic s={10}><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2" /><circle cx="12" cy="7" r="4" /></Ic></span></span>
         <span className="chipnum" translate="no">{robot.name}</span>
         {ok(robot.battery) && <span className="bat" style={{ marginLeft: 0, '--soc': `${Math.min(100, robot.battery)}%` } as CSSProperties} data-scan-bat><i />{batPct(robot.battery)} %</span>}
-        <span style={{ fontSize: '12px', marginLeft: '2px', fontWeight: 700, color: '#18a07e' }}>{live ? '지도 스캔 중' : '지도 스캔'}</span>
+        <span style={{ fontSize: '12px', marginLeft: '2px', fontWeight: 700, color: '#18a07e' }} data-scan-chip>{live ? '지도 스캔 중' : '지도 스캔'}</span>
       </div>
     </div>}
     {side && <div className="col">{side}</div>}
@@ -176,7 +177,7 @@ export function PhoneScan({ user, robot, places, cancel, close, choose, over }: 
   const line: [string, boolean, Record<string, string>] | null = quiet ? null : shown ? [shown, true, {}]
     : said && (lioRe || !(over && prog!.status === 'RUNNING')) ? [said, bad, { 'data-scan-state': '', ...(lioRe ? { 'data-lio-restart': '' } : {}), ...(nost ? { 'data-scan-notstarted': '' } : {}) }]
     : prog === undefined ? ['진행 상황을 확인하는 중…', false, {}] : null;
-  return <ScanFrame robot={robot} live={!!p && !nost} side={side} over={over}>
+  return <ScanFrame robot={robot} live={!!p && !nost && p.status === 'RUNNING'} side={side} over={over}>
     {p && !nost && <MiniMap robot={robot.id} p={p} conf={conf} />}
     <div className="u142-says">
       {p && !over && <span className="u142-say" data-scan-floor-name>{placeName(places.find((x) => x.floor.id === p.floor_id), lang)}</span>}

@@ -164,7 +164,7 @@ describe('지도 만들기 — 진행', () => {
     }));
     await open(); await openMake();
     await click(btn('스캔 끝내기', dlg()));
-    expect($('[data-saving]')).toBeTruthy();
+    expect($('[data-u7="u7_8_process"] [data-step="glim"][data-state="now"]')).toBeTruthy();   // W170: 저장 중은 단계가 말함(안내 줄 없음)
     now = prog('SAVED', { map_version_id: 'v3', terrain_id: 't-1' }); saved = true;
     await wait(1100); await flush(); await flush();
     expect(dlg()).toBeNull();   // 시안 화면을 닫고 층 화면으로
@@ -317,7 +317,7 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     await wait(1100); await flush();
     expect(tiles().slice(-1)[0]).toBe('revision=2&cursor=0&since=0');
     expect(shown()).toEqual(['2', '1']);
-    expect($('[data-saving]')).toBeTruthy();
+    expect($('[data-u7="u7_8_process"] [data-step="glim"][data-state="now"]')).toBeTruthy();   // W170: 저장 중은 단계가 말함(안내 줄 없음)
   });
 
   it('진행 조회가 끊겼다 이어지면 3D 를 처음부터(since=0) 받아, 끊긴 동안 reset 된 옛 칸이 남지 않음 (RB-SLAM-WEB4)', async () => {
@@ -371,7 +371,7 @@ describe('지도 만들기 — 받은 칸 놓기(11-25 RB-SLAM-WEB2, 브라우�
     let now: MappingProgress = prog('STARTING', { voxels: null, odom: null, update_seq: 0 });
     serve(signedIn(LEE, true, () => now, { 'POST /robots/r-a/slam/cancel': (b) => { expect(b).toEqual({ session_id: SID }); now = prog('CANCELLED'); return { status: 200, body: now }; } }));
     await open(); await openMake();
-    expect($('[data-starting]')).toBeTruthy();
+    expect($('[data-step="start"][data-state="now"]')).toBeTruthy();   // W170: 시작하는 중은 단계가 말함(안내 줄 없음)
     expect($('[data-slow]')).toBeNull();
     expect(off(btn('스캔 끝내기', dlg()))).toBe(true);   // 켜는 중엔 끝내기 꺼짐
     const t0 = Date.now();
@@ -401,7 +401,7 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     }));
     await open(); await openMake(); await flush();
     expect(dlg().dataset.u7).toBe('u7_8_process');
-    expect($('[data-post-line]')!.textContent).toBe('지도 다듬는 중 · 25% · 창을 닫아도 계속됩니다');
+    expect($('[data-post-line]')!.textContent).toBe('25% · 창을 닫아도 계속됩니다');   // W170: 단계 말은 단계 부제가
     expect(step('glim').dataset.state).toBe('now');
     j = job(sid, { state: 'RUNNING', stage: 'POINTS', progress: 0.5, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'PENDING', SPLAT: 'PENDING' } });
     await wait(1100); await flush();
@@ -434,7 +434,7 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect(posts().map((c) => c.path)).toEqual([`/robots/r-a/slam/${sid}/post/retry`, `/robots/r-a/slam/${sid}/post/retry`]);
     await flush();
     expect($('[data-post-fail]')).toBeNull();
-    expect($('[data-post-line]')!.textContent).toBe('차례를 기다리는 중 · 0% · 창을 닫아도 계속됩니다');
+    expect($('[data-post-line]')!.textContent).toBe('0% · 창을 닫아도 계속됩니다');   // W170: 단계 말은 단계 부제가
     expect(dlg().dataset.u7).toBe('u7_8_process');
   });
 });
@@ -639,7 +639,7 @@ describe('지도 스캔 화면 안에서 조종 · 로봇 고르기 · 다음 �
     await click(btn('스캔 시작', dlg()));
     expect($('[data-make-drive]')).toBeTruthy();
     await click(btn('스캔 끝내기', dlg()));
-    expect($('[data-saving]')).toBeTruthy();
+    expect($('[data-u7="u7_8_process"] [data-step="glim"][data-state="now"]')).toBeTruthy();   // W170: 저장 중은 단계가 말함(안내 줄 없음)
     expect($('[data-make-drive]')).toBeNull();
     expect(dlg().textContent).not.toMatch(/SLAM|odom|deskew|lease/i);
   });
@@ -807,7 +807,7 @@ describe('지도 만들기 — Point-LIO·GLIM 상태와 GLIM 미리보기(11-27
     expect($('[data-sources]')).toBeNull(); expect($('[data-layer]')).toBeNull(); expect($('[data-glim-preview]')).toBeNull();
     expect($('canvas[data-slam-tiles]')!.dataset.slamTiles).toBe('1');
     expect($('canvas[data-over-cells]')).toBeNull();
-    expect(dlg().textContent).toContain('만드는 중');
+    expect(dlg().textContent).toContain('로봇을 천천히 움직이세요.');   // W170: 머리 「만드는 중 ·」 없음(칩 · 단계가 말함)
   });
 
   it('같은 기준(frame_id)이면 Point-LIO 위에 GLIM 칸을 겹치고, 두 단추로 각각 켜고 끈다(기본 둘 다) · GLIM 미리보기, 저장 전', async () => {
