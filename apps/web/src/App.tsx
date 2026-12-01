@@ -38,7 +38,7 @@ import { PHONE_Q, STAGE_H, STAGE_W, setStage, stageFit, usePhone, useStage, watc
 // 무대 · 폰 판정은 stage.ts(로그인 첫 묶음이 App 없이 쓰게 · 11-29) · 옛 자리에서 가져오던 곳을 위해 다시 내보냄
 export { PHONE_Q, STAGE_H, STAGE_W, stageFit, usePhone, useStage };
 import { Control5 } from './proto/u5';
-import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_OFF, serverDenied } from './proto/u11';
+import { DurationWin, EmptyRobots, HOT_LABEL, HandoverWin, HotSteps, PcAsk, SERVER_DENIED_STOP, SERVER_OFF, SERVER_OFF_STOP, serverDenied } from './proto/u11';
 import { Toasts, bellNote, useIslandFeed, useIslandRobots } from './proto/toasts';
 import { DemoIncidents, incidentLink, incidentText, useDemoIncidents } from './demoIncidents';
 import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
@@ -623,7 +623,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       foreign && <span key="foreign" data-foreign>▲ {user.role === 'ORG_ADMIN' ? '목록에 없는 로봇입니다. 로봇 목록을 다시 받은 뒤 고르세요.' : '담당 로봇이 아닙니다. 내 로봇만 열 수 있습니다.'} <button type="button" className="btn" onClick={() => setForeign(false)}>닫기</button></span>,
       missed && <span key="missed" data-missed>▲ {missed} <button type="button" className="btn" onClick={() => setMissed('')}>닫기</button></span>,
       // 서버 끊김(W126 · R35): 로봇 탭 섬 「서버 연결 끊김 · 다시 연결 중」 과 같은 한 줄 · 다시 연결 · 핫스팟 안내는 줄 끝 단추. 로봇 탭(섬)이면 섬 줄이 말하므로 여기 없음
-      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>▲ {net.at === 'denied' ? serverDenied(net.short) : SERVER_OFF}
+      // 폰 = 조종 화면 띠와 같은 글(정지 단추가 회색인 동안 정지 길 「… · 정지는 리모컨으로」 · W153 · W159)
+      !u1 && !isleOn && (net.at === 'lost' || net.at === 'denied') && <span key="link" data-link-band data-persist>▲ {phone ? (net.at === 'denied' ? SERVER_DENIED_STOP : SERVER_OFF_STOP) : net.at === 'denied' ? serverDenied(net.short) : SERVER_OFF}
         {hot && <span className="ihot" data-hotspot-guide><HotSteps /></span>}
         {' '}<button type="button" className="btn" data-reconnect onClick={() => rt.reconnect()}>다시 연결</button>
         {!phone && <button type="button" className="btn" aria-expanded={hot} data-hot onClick={() => setHot(!hot)}>{HOT_LABEL}</button>}</span>,
@@ -756,7 +757,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {!phone && <span className="fh-me">{user.name}({ROLE_NAME[user.role]})</span>}
       {!phone && logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}
       {phone && moreEl}
-      {(canStop || toSim) && !calm && <Stop phone={phone} onStop={stop} />}
+      {(canStop || toSim) && !calm && <Stop phone={phone} onStop={stop} dim={phone && (net.at === 'lost' || net.at === 'denied')} />}{/* 폰 로봇 연결 화면도 조종 화면(u1_8)과 같은 회색 · 누름 길은 그대로(W159) */}
     </>}</header>
     {open && robot && rel && (rel.why
       ? <div className="fh-pick" role="alertdialog" aria-label="조종권 반납 확인 못함" data-end-fail>

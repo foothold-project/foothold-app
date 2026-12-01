@@ -996,7 +996,7 @@ describe('실시간 연결(05 §9)', () => {
     expect(w.of('ping').length).toBe(2);
     tick(250);
     expect(linkSay()).toContain('연결 끊김');
-    expect(band()).toContain('서버 연결 끊김 · 다시 연결 중');   // 섬 한 줄과 같은 글(W126 · R35)
+    expect(band()).toContain('서버 연결 끊김 · 정지는 리모컨으로');   // 폰 = 조종 화면 띠와 같은 글(W153 · W159 · 옛 섬 글 「… 다시 연결 중」 은 PC)
     expect($('[aria-label="내 로봇"]').textContent).toContain('상태 모름');
     expect(card('Go2-3').querySelector('button')!.textContent).toBe('보기만');
     expect(card('Go2-3').querySelector('[data-why]')!.textContent).toContain('서버 연결이 끊겨 조종할 수 없습니다');
@@ -4925,7 +4925,7 @@ describe('서버 끊김 띠 글에 코드 주석이 새지 않음 (W2 사진 rin
       mount(phone, 'u-kim', hash); serve(KIM, 'r3', 'r7', 'r1');
       act(() => w.drop(1006)); tick(100);
       const band = $('[data-link-band]');
-      expect(band.textContent).toContain('서버 연결 끊김 · 다시 연결 중');
+      expect(band.textContent).toContain(phone ? '서버 연결 끊김 · 정지는 리모컨으로' : '서버 연결 끊김 · 다시 연결 중');   // 폰 = 조종 화면 띠 글(W159)
       expect(band.textContent).not.toMatch(/\/\*|\*\//);
       expect(band.hasAttribute('data-persist')).toBe(true);   // 알림 자리에 풀릴 때까지 남김(App 이 단 data-persist · PC 면 카드 data-hold · reviewer 15:03)
       tick(TOAST_MS + TOAST_LEAVE_MS);

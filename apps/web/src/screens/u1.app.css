@@ -367,11 +367,13 @@
 .fh.phone:has(.fh-head[data-u1]) .fh-band:has(>[data-scan-done]:only-child){background:rgba(14,17,22,.72);border:1px solid rgba(255,255,255,.18);color:#fff;box-shadow:none}
 .fh.phone.light:has(.fh-head[data-u1]) .fh-band:has(>[data-scan-done]:only-child){background:linear-gradient(180deg,rgba(255,255,255,.86),rgba(255,255,255,.66));border-color:rgba(20,30,50,.12);color:#16191f;box-shadow:0 8px 24px rgba(20,30,50,.14)}
 .fh.phone:has(.fh-head[data-u1]) [data-scan-isle]{display:flex;align-items:center;gap:9px;font-size:13px;font-weight:700;white-space:nowrap}
-.fh.phone:has(.fh-head[data-u1]) [data-scan-isle] .iic{display:flex;flex:none}
-.fh.phone:has(.fh-head[data-u1]) [data-scan-isle] .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* 아이콘 크기 · 줄 맞춤은 폰 띠 어디서나(조종 화면 머리 data-u1 밖 = 로봇 연결 화면 띠에서 아이콘이 908 px 로 커지던 것 · W159 · GATE 9e80e0c7) */
+.fh.phone .fh-band [data-scan-isle]{display:flex;align-items:center;gap:9px}
+.fh.phone .fh-band [data-scan-isle] .iic{display:flex;flex:none}
+.fh.phone .fh-band [data-scan-isle] .ic{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;flex:none}
 /* 시안 u1_3 · u1_5: 정지 자리를 Damping · 다시 시작이 대신하는 동안 화면 정지 단추 숨김(Space 정지는 그대로) · u1_8 서버 끊김 = 흐린 회색(시안 .off) */
 .fh-head[data-u1] .fh-stop[data-swap]{visibility:hidden}
-.fh-head[data-u1] .fh-stop[data-dim]{opacity:.32;filter:grayscale(1)}
+.fh.phone .fh-head .fh-stop[data-dim]{opacity:.32;filter:grayscale(1)}   /* 로봇 연결 화면 머리 STOP 도 같은 회색(W159) */
 /* 시안 u1_7 정지 안 두 줄(정지 · 다시 누르기): 가운데 맞춤 · 줄 간격(겹쳐 보이던 것) */
 .fh-head[data-u1] .fh-stop-t{align-items:center;line-height:1.25;gap:1px}
 /* 시안 u1_3 Damping · u1_5 다시 시작: 정지 자리 92 × 68 · 글 아래 작은 글 */
