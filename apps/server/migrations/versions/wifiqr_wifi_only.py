@@ -25,7 +25,10 @@ def upgrade():
 
 def downgrade():
     op.drop_constraint('pairing_offer_wifi_only_robot', 'pairing_offers')
-    op.execute("DELETE FROM pairing_offers WHERE wifi_only OR wifi_reason = 'WIFI_TOOL_FAILED'")
+    # Keep every row (review N10). A wifi_only offer must not turn into a claimable registration offer,
+    # so it closes; WIFI_TOOL_FAILED has no older code, so only that reason is cleared.
+    op.execute("UPDATE pairing_offers SET state = 'EXPIRED' WHERE wifi_only AND state IN ('WAITING','READ')")
+    op.execute("UPDATE pairing_offers SET wifi_reason = NULL WHERE wifi_reason = 'WIFI_TOOL_FAILED'")
     op.drop_constraint('pairing_offer_wifi_reason', 'pairing_offers')
     op.create_check_constraint('pairing_offer_wifi_reason', 'pairing_offers', OLD)
     op.drop_column('pairing_offers', 'wifi_only')

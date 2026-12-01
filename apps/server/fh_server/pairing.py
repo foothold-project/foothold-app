@@ -261,7 +261,18 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
             row.state, row.wifi_reason = 'EXPIRED', 'QR_EXPIRED'
             db.commit()
             missing()
-        row.wifi_stage, row.wifi_reason = body.stage, body.reason
+        if row.wifi_only:
+            # Review W4: only the named robot, by its own agent token, may report a Wi-Fi-only move.
+            # The token names the reporting robot; it must be the offer's robot.
+            raw = request.headers.get('authorization', '')
+            reporters = db.scalars(select(Robot.id).where(Robot.org_id == settings.org_id,
+                Robot.archived_at.is_(None), Robot.agent_token_hash == digest(raw[7:])).limit(2)).all() \
+                if raw.startswith('Bearer ') and raw[7:] else []
+            if len(reporters) != 1 or reporters[0] != row.robot_id:
+                fail(403, 'FORBIDDEN', '이 로봇의 Wi-Fi 옮기기 코드가 아닙니다.')
+        keep = row.wifi_reason if row.wifi_reason in ('QR_EXPIRED', 'QR_REUSED') and body.stage == 'RETURNED' else None
+        # Review W5: a RETURNED after a refused claim never hides the reason the server already wrote.
+        row.wifi_stage, row.wifi_reason = body.stage, keep or body.reason
         if row.wifi_only and body.stage == 'JOINED':
             row.state = 'PAIRED'  # the move is the whole job; the code closes
         db.commit()

@@ -302,3 +302,34 @@ def test_terrain_source_identity_blocks_downgrade_with_live_data(monkeypatch):
                 assert compare_metadata(MigrationContext.configure(conn), Base.metadata) == []
         finally:
             engine.dispose()
+
+
+def test_wifi_only_downgrade_keeps_rows_and_closes_wifi_only_offers(monkeypatch):
+    """Unit 2 review N10: downgrade drops the column, never the rows; a wifi_only offer must not
+    become a claimable registration offer."""
+    with temporary_postgres() as urls:
+        monkeypatch.setenv('FH_MIGRATE_DATABASE_URL', urls['migrate'])
+        config = Config(str(CONFIG))
+        engine = create_engine(urls['migrate'])
+        try:
+            command.upgrade(config, 'head')
+            with engine.begin() as conn:
+                org = conn.scalar(text("INSERT INTO organizations(name) VALUES ('synthetic wifi') RETURNING id"))
+                user = conn.scalar(text("""INSERT INTO users(org_id,username,display_name,role,password_hash)
+                    VALUES (:o,'w','w','OPERATOR','x') RETURNING id"""), {'o': org})
+                rid = conn.scalar(text("""INSERT INTO robots(org_id,name,model,agent_token_hash)
+                    VALUES (:o,'r','unitree_go2',decode('00','hex')) RETURNING id"""), {'o': org})
+                rows = {}
+                for key, extra in [('only', "true, :r, NULL"), ('tool', "false, NULL, 'WIFI_TOOL_FAILED'")]:
+                    rows[key] = conn.scalar(text(f"""INSERT INTO pairing_offers(id,org_id,created_by,code_hash,expires_at,state,
+                        wifi_only,robot_id,wifi_reason) VALUES (gen_random_uuid(),:o,:u,decode(:h,'hex'),now()+interval '5 minutes',
+                        'WAITING',{extra}) RETURNING id"""), {'o': org, 'u': user, 'r': rid, 'h': key.encode().hex()})
+            command.downgrade(config, 'wifiqr_offer_wifi')
+            with engine.connect() as conn:
+                got = {r.id: (r.state, r.wifi_reason, r.robot_id) for r in conn.execute(text(
+                    'SELECT id,state,wifi_reason,robot_id FROM pairing_offers'))}
+            assert got[rows['only']] == ('EXPIRED', None, rid)
+            assert got[rows['tool']] == ('WAITING', None, None)
+            command.upgrade(config, 'head')
+        finally:
+            engine.dispose()

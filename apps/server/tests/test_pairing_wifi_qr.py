@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session as DBSession
 
 from apps.server.fh_server.models import PairingOffer, now
 from foothold_agent.setup.pairing import build_setup_qr, parse_setup_qr
+from apps.server.fh_server.security import digest
 from .test_realtime import app_token
 
 P = '/api/v1'
@@ -224,11 +225,27 @@ def test_wifi_only_claim_never_registers_or_rotates_token(client, seeded):
         assert row.pairing_id is None and row.robot_serial is None
 
 
+def robot_wifi(client, code, stage, reason=None, token='fake-agent-token'):
+    body = {'code': code, 'stage': stage, **({'reason': reason} if reason else {})}
+    return client.post(P + '/pairing/offer/wifi', json=body,
+                       headers={} if token is None else {'authorization': 'Bearer ' + token})
+
+
+def own_token(client, seeded, key='mine'):
+    # Seeded robots share one fake token; a real agent token is unique per robot.
+    with DBSession(client.app.state.engine) as db:
+        db.execute(text('UPDATE robots SET agent_token_hash = :h WHERE id = :i'),
+                   {'h': digest(key + '-own-token'), 'i': seeded['robots'][key]})
+        db.commit()
+    return key + '-own-token'
+
+
 def test_wifi_only_joined_closes_the_code(client, seeded):
     own = app_token(client)
+    token = own_token(client, seeded)
     made = wifi_only_offer(client, own, seeded['robots']['mine']).json()
-    assert wifi(client, made['code'], 'SWITCHING').status_code == 204
-    assert wifi(client, made['code'], 'JOINED').status_code == 204
+    assert robot_wifi(client, made['code'], 'SWITCHING', token=token).status_code == 204
+    assert robot_wifi(client, made['code'], 'JOINED', token=token).status_code == 204
     got = client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()
     assert got['state'] == 'PAIRED' and got['wifi_stage'] == 'JOINED' and got['wifi_only'] is True
     assert wifi(client, made['code'], 'RETURNED', 'TIMEOUT').status_code == 404
@@ -239,3 +256,48 @@ def test_wifi_tool_failure_reason_accepted(client):
     made = offer_with(client, own)
     assert wifi(client, made['code'], 'RETURNED', 'WIFI_TOOL_FAILED').status_code == 204
     assert seen(client, own, made['offer_id']) == ('RETURNED', 'WIFI_TOOL_FAILED')
+
+
+# Unit 2 review W4 (coordinator decision): a Wi-Fi-only report must come from that robot's own token.
+def test_wifi_only_report_from_another_robot_changes_nothing(client, seeded):
+    own = app_token(client)
+    with DBSession(client.app.state.engine) as db:
+        for key in ('mine', 'theirs'):
+            db.execute(text('UPDATE robots SET agent_token_hash = :h WHERE id = :i'),
+                       {'h': digest(key + '-own-token'), 'i': seeded['robots'][key]})
+        db.commit()
+    made = wifi_only_offer(client, own, seeded['robots']['mine']).json()
+    # 'theirs-own-token' is robot Y (a valid, registered robot) reading robot X's QR.
+    for token in (None, 'theirs-own-token', 'not-a-token'):
+        assert robot_wifi(client, made['code'], 'JOINED', token=token).status_code == 403
+    got = client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()
+    assert (got['state'], got['wifi_stage']) == ('WAITING', None)
+    assert robot_wifi(client, made['code'], 'JOINED', token='mine-own-token').status_code == 204
+    assert client.get(P + f'/pairing/offer/{made["offer_id"]}', headers=own).json()['state'] == 'PAIRED'
+
+
+def test_archived_robot_refused_for_wifi_only(client, seeded):
+    with DBSession(client.app.state.engine) as db:
+        db.execute(text('UPDATE robots SET archived_at = now() WHERE id = :i'), {'i': seeded['robots']['mine']})
+        db.commit()
+    assert wifi_only_offer(client, app_token(client), seeded['robots']['mine']).status_code == 404
+
+
+def test_admin_cannot_pick_other_org_or_archived_robot(client, seeded):
+    admin = app_token(client, 'admin')
+    assert wifi_only_offer(client, admin, seeded['robots']['theirs']).status_code == 200
+    assert wifi_only_offer(client, admin, seeded['robots']['foreign']).status_code == 404
+    with DBSession(client.app.state.engine) as db:
+        db.execute(text('UPDATE robots SET archived_at = now() WHERE id = :i'), {'i': seeded['robots']['theirs']})
+        db.commit()
+    assert wifi_only_offer(client, admin, seeded['robots']['theirs']).status_code == 404
+
+
+# Unit 2 review W5: the robot reports RETURNED after a refused claim, but the server's own reason stays.
+def test_returned_after_reused_claim_keeps_server_reason(client):
+    own = app_token(client)
+    made = offer_with(client, own)
+    claim = lambda s: client.post(P + '/pairing/offer/claim', json={'code': made['code'], 'robot_serial': s})
+    assert claim('2234-5678').status_code == 200 and claim('3234-5678').status_code == 404
+    assert wifi(client, made['code'], 'RETURNED', 'QR_EXPIRED').status_code == 204
+    assert seen(client, own, made['offer_id']) == ('RETURNED', 'QR_REUSED')

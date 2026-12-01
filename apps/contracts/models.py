@@ -4896,7 +4896,9 @@ class PairingSetupQr(Contract):
     scheme: Literal['foothold-setup:'] = 'foothold-setup:'
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     ssid: str = Field(min_length=1, max_length=32)
-    wifi_only: Literal[True] | None = None  # 이미 등록된 로봇의 Wi-Fi 만 옮김. QR 문자열에는 싣지 않는다
+    # 이미 등록된 로봇의 Wi-Fi 만 옮김. 폰은 QR JSON 에도 "wifi_only": true 를 싣는다. 등록된 로봇은 이 QR 만,
+    # 등록 안 된 로봇은 이 QR 이 아닌 것만 받는다 (아니면 망을 건드리기 전에 QR_INVALID).
+    wifi_only: Literal[True] | None = None
 
 
 class PairingOffered(Contract):
@@ -4930,7 +4932,9 @@ class PairingOfferStatus(Contract):
 
 class PairingOfferWifi(Contract):
     """POST /pairing/offer/wifi (로봇 → 서버, 인증은 QR 의 1 회용 code 만). 204. code 를 쓰지 않으므로 claim 은 그대로
-    가능하다. reason 은 RETURNED 일 때만, RETURNED 는 reason 이 꼭 있어야 한다. 모르는 · 만료된 code 는 404."""
+    가능하다. reason 은 RETURNED 일 때만, RETURNED 는 reason 이 꼭 있어야 한다. 모르는 · 만료된 code 는 404.
+    Wi-Fi 만 옮기는 offer 는 그 로봇의 Authorization: Bearer <agent token> 이 있어야 하고, 다른 로봇이면 403 이며 offer 는
+    그대로다. 서버가 적은 QR_EXPIRED · QR_REUSED 는 RETURNED 보고로 덮이지 않는다."""
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     stage: PairingWifiStage
     reason: PairingWifiReason | None = None
