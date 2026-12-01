@@ -419,6 +419,25 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect(box.textContent).toContain(POST_DONE);
     expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
   });
+  it('DONE 인데 승인 판 등록 전(map_version_id null) = 스캔 묶음 판으로 넘어가지 않고 계속 조회 · 판이 나오면 그 판을 엶 (W6 S1-13)', async () => {
+    const sid = S(3);
+    let j: MappingPostJob = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: null }), saved = false;
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), {
+      [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }),
+      'GET /sites': () => ({ status: 200, body: tree(saved ? 'v4' : 'v2') }),
+      'GET /floors/f1/map-versions': () => ({ status: 200, body: { items: saved ? [{ ...V3, id: 'v4', number: 4 }, V3, { ...V2, status: 'SUPERSEDED' }] : [V3, V2], next_cursor: null } }),
+      'GET /map-versions/v4': { status: 200, body: { ...V3, id: 'v4', number: 4 } },
+    }));
+    await open(); await openMake(); await flush();
+    await wait(1100); await flush(); await flush();
+    expect(dlg()).not.toBeNull();   // v3(스캔 묶음)로 넘어가지 않음
+    expect(box.textContent).not.toContain(POST_DONE);
+    j = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: 'v4' }); saved = true;
+    await wait(1100); await flush(); await flush();
+    expect(dlg()).toBeNull();
+    expect(box.textContent).toContain(POST_DONE);
+    expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
+  });
   it('후처리 실패 = 까닭 · 로봇 지도는 남음 · 「다시 처리」 = POST post/retry → 다시 돎 · 403 은 쉬운 글', async () => {
     const sid = S(2);
     let j: MappingPostJob = job(sid, { state: 'FAILED', stage: 'GLIM', error_code: 'GLIM_FAILED', reason: 'GLIM 이 멈춤' }), n = 0;

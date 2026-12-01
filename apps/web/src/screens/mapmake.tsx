@@ -287,7 +287,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
         // Point-LIO 길에서 null = 아직(로봇이 원본을 올리기 전 · app-lx 03:07) → 기다리며 다시 물음
         if (!j && glimRun) { setPostWait(true); t = setTimeout(go, 1000); return; }
         setPostWait(false); setPost(j);
-        if (j && j.state !== 'DONE' && j.state !== 'FAILED') t = setTimeout(go, 1000);
+        if (j && (j.state === 'DONE' ? !j.map_version_id : j.state !== 'FAILED')) t = setTimeout(go, 1000);   // DONE 이어도 승인 판 등록 전(null)이면 계속 물음(W6 S1-13)
       } catch (e) {
         const f = e as ApiFail;
         if (f.code === 'CANCELED' || ac.signal.aborted) return;
@@ -310,7 +310,7 @@ export function useMakeMap({ floor, user, robots, places, cancel, made, approved
   };
   // 후처리 끝(DONE) = 서버가 만든 승인 판을 엶(u7_3 · u7_4 · A1-4)
   useEffect(() => {
-    const id = post?.state === 'DONE' ? post.map_version_id ?? saved?.map_version_id ?? null : null;
+    const id = post?.state === 'DONE' ? post.map_version_id ?? null : null;   // 등록 전 null 이면 스캔 묶음 판으로 넘어가지 않고 기다림(W6 S1-13)
     if (!id || !sid || told.has(`${sid}:post`)) return;
     told.add(`${sid}:post`); told.add(sid);
     madeRef.current(id, POST_DONE);
