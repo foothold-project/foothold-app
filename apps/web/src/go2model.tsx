@@ -221,6 +221,9 @@ export function go2Body(m: Map<string, Part> | null, mat: THREE.Material) {
   lean(r.legs, r.body, null);
   r.world.remove(r.body);
   free(r);   // 몸 밖(바닥 격자·화살표)과 원래 재질만 해제 — 몸 모양은 떼어 둬서 남는다
+  r.legs.forEach(({ hip, thigh, calf }, i) => {
+    [hip, thigh, calf].forEach((joint, j) => { joint.name = JOINTS[i * 3 + j].replace(/_joint$/, ''); });
+  });
   r.body.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = mat; });
   return { body: r.body, pose: (p: Pose) => lean(r.legs, r.body, p) };
 }

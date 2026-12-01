@@ -275,9 +275,29 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     pools.push(pool);
   }
 
-    const cm = cyberMat();   // 시뮬 로봇 재질(opt.cyber 일 때만 씀)
+  const cm = cyberMat();   // 시뮬 로봇 재질(opt.cyber 일 때만 씀)
   const joints: Joints = {};
+  const paint: { joint: string | null; mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; color: THREE.Color; emission?: { color: THREE.Color; intensity: number } }[] = [];
   let root: THREE.Object3D | null = null, posed = false, live = true, gait: Walk | null = null;
+  // 두 GLB 경로 모두 칠하기 전에 원색을 저장한다. 대체 몸의 공유 재질은 메시별로 나눠 한 관절의 색이 다른 부위에 번지지 않게 한다.
+  function preparePaint(model: THREE.Object3D) {
+    const replaced = new Set<THREE.Material>();
+    model.traverse((o) => {
+      const mesh = o as THREE.Mesh; if (!mesh.isMesh) return;
+      const joint = jointOf(mesh);
+      const prepare = (base: THREE.Material) => {
+        if (opt.cyber) { if (base !== cm) replaced.add(base); return cm; }
+        if (!(base instanceof THREE.MeshStandardMaterial || base instanceof THREE.MeshBasicMaterial)) return base;
+        const mat = base.clone();
+        paint.push({ joint, mat, color: base.color.clone(),
+          emission: 'emissive' in base ? { color: base.emissive.clone(), intensity: base.emissiveIntensity } : undefined });
+        replaced.add(base);
+        return mat;
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(prepare) : prepare(mesh.material);
+    });
+    replaced.forEach((mat) => mat.dispose());
+  }
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
   import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(opt.src || GO2_GLB, (g) => {
     if (!live) return;
@@ -285,37 +305,43 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     root.traverse((o) => {
       if (/^(FL|FR|RL|RR)_(hip|thigh|calf)$/.test(o.name)) joints[o.name] = { o, r0: o.rotation.clone() };
-      const m = o as THREE.Mesh;
-      if (m.isMesh) { m.material = (m.material as THREE.MeshStandardMaterial).clone(); m.userData.c0 = (m.material as THREE.MeshStandardMaterial).color.clone(); }
     });
     if (opt.pose === 'down') {
       ['FL', 'FR', 'RL', 'RR'].forEach((L) => { const th = joints[`${L}_thigh`], ca = joints[`${L}_calf`]; if (th) th.o.rotation.x += 0.8; if (ca) ca.o.rotation.x += -1.6; });
       root.updateMatrixWorld(true); ground(root); posed = true;
     }
-    if (opt.cyber) { root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; }); lit = null; }
+    preparePaint(root);
+    if (opt.cyber) lit = null;
     setHot(hotNow);   // 시뮬도 같은 열 색(D4)
-  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => { if (!live || root) return; root = g; posed = true; mountModel(att, g); setHot(hotNow); }); })).catch(() => {});
+  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => {
+    if (!live || root) return;
+    root = g; posed = true; mountModel(att, g); preparePaint(g); setHot(hotNow);
+  }); })).catch(() => {});
 
   // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
   const cyberHot = new Map<number, THREE.ShaderMaterial>();
   const heatCyber = (hex: number) => { let m = cyberHot.get(hex); if (!m) { m = cm.clone(); m.uniforms = { col: { value: new THREE.Color(hex) }, t: cm.uniforms.t }; m.blending = cm.blending; cyberHot.set(hex, m); } return m; };
-  const ownMesh = (n: THREE.Object3D, m: THREE.Mesh) => m.parent === n || m === n || !/_(hip|thigh|calf)$/.test(m.parent?.name || '');
   function setHot(map: Record<string, string>) {
     hotNow = map;
     if (!root) return;
     if (opt.cyber) {
-      root.traverse((o) => { if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = cm; });
-      for (const [name, lvl] of Object.entries(map)) {
-        const n = root.getObjectByName(name); if (!n) continue;
-        n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) m.material = heatCyber(hotHex(lvl)); });
-      }
+      root.traverse((o) => {
+        const m = o as THREE.Mesh; if (!m.isMesh) return;
+        const joint = jointOf(m), lvl = joint ? map[joint] : undefined;
+        m.material = lvl === undefined ? cm : heatCyber(hotHex(lvl));
+      });
       return;
     }
-    root.traverse((o) => { const m = o as THREE.Mesh; if (!m.isMesh) return; const mt = m.material as THREE.MeshStandardMaterial; mt.color.copy(padBodyCol(api.pad, m.userData.c0)); mt.emissive?.setHex(0x000000); });   // 충전 · 점검 몸 회색(?padBody)
-    for (const [name, lvl] of Object.entries(map)) {
-      const n = root.getObjectByName(name); if (!n) continue;
-      n.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && ownMesh(n, m)) {
-        const mt = m.material as THREE.MeshStandardMaterial; mt.color.setHex(hotHex(lvl)); if (mt.emissive) { mt.emissive.setHex(hotHex(lvl)); mt.emissiveIntensity = 0.25; } } });
+    for (const { joint, mat, color, emission } of paint) {
+      const lvl = joint ? map[joint] : undefined;
+      if (lvl === undefined) {
+        mat.color.copy(padBodyCol(api.pad, color));   // 점검 중이면 원색 대신 회색
+        if ('emissive' in mat && emission) { mat.emissive.copy(emission.color); mat.emissiveIntensity = emission.intensity; }
+      } else {
+        const hex = hotHex(lvl);
+        mat.color.setHex(hex);
+        if ('emissive' in mat) { mat.emissive.setHex(hex); mat.emissiveIntensity = 0.25; }
+      }
     }
   }
 
