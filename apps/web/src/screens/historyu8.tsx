@@ -91,12 +91,13 @@ const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
 /** 실제 · 모의 실행 표지(로봇 목록의 sim 값, 모르면 없음) */
 const simName = (sim: boolean | undefined) => (sim === undefined ? '' : sim ? '모의 실행' : '실제');
 const photoOf = (e: Ev) => (e.code === 'PHOTO_STORED' && typeof e.data?.photo_id === 'string' && e.data.photo_id ? e.data.photo_id : '');
-/** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 썸네일 · 길이는 목록 응답에 없다 */
-function noClip(e: Ev): [string, string] {
+/** 클립 자리 글(u8_1 .noclip · .cl.no): 클립을 원한 사건(data.clip 참)만 클립 칸. 영상 썸네일 · 길이는 목록 응답에 없다.
+ *  정보 등급은 등급 칸 「정보」 와 같은 말(시안 「정보 단계」)을 클립 칸에 다시 쓰지 않고 「기록만」 한 번(클립 길이 칸은 비움 · W182 · 5195 흐름 13) */
+export function noClip(e: Ev): [string, string] {
   if (clipEvent(e)) return ['클립 요청됨', '영상 미생성'];
   if (e.code === 'PHOTO_STORE_FAILED') return ['사진 저장 실패', '기록만'];
-  if (e.data?.clip === false) return e.severity === 'INFO' ? ['정보 단계', '기록만'] : e.severity === 'WARN' ? ['골라서 · 안 남김', '안 남김'] : ['안 남김', '안 남김'];
-  return e.severity === 'INFO' ? ['정보 단계', '기록만'] : ['클립 없음', '기록만'];
+  if (e.data?.clip === false) return e.severity === 'INFO' ? ['기록만', ''] : e.severity === 'WARN' ? ['골라서 · 안 남김', '안 남김'] : ['안 남김', '안 남김'];
+  return e.severity === 'INFO' ? ['기록만', ''] : ['클립 없음', '기록만'];
 }
 function clipDuration(e: Ev) {
   const video = videoOf(e);

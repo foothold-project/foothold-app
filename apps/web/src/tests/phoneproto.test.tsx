@@ -71,9 +71,9 @@ describe('폰 로그인 = 시안 u13_1', () => {
     expect(form.querySelector('button.prim')!.nextElementSibling).toBe(pw);   // 로그인 단추 바로 아래 한 줄
     expect(form.textContent).toBe('로그인비밀번호 바꾸기');
     expect(box.querySelector('.fh-login, .btn, .fh-field, [data-pw-eye]')).toBeNull();
-    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(어둠 기본) · W120 높이 18(시안 글자 폭 84)
+    // W110: FOOTHOLD = 공식 primary 로고 · 빛 받은 면 · .fh 가 없는 화면이라 테마를 tone 으로 직접(현장 폰 기본 밝음 · W182) · W120 높이 18(시안 글자 폭 84)
     const logo = main.querySelector('.u13-logo [data-brand-box][data-brand-lit]')!;
-    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt'), logo.querySelector('img')!.style.height]).toEqual(['dark', '/brand/assets/logo/v1/foothold-lockup-primary-dark.svg', 'FOOTHOLD', '18px']);
+    expect([logo.getAttribute('data-tone'), logo.querySelector('img')!.getAttribute('src'), logo.querySelector('img')!.getAttribute('alt'), logo.querySelector('img')!.style.height]).toEqual(['light', '/brand/assets/logo/v1/foothold-lockup-primary-light.svg', 'FOOTHOLD', '18px']);   // 현장 폰 기본 = 밝음(W182 · 시안 u13_1 밝은 바탕)
   });
 
   it('동작 그대로: 같은 요청 본문 · 서버 401 은 두 칸 .bad + 오류 한 줄 .msg.err · 초점 아이디', async () => {
@@ -125,7 +125,7 @@ describe('폰 로봇 없음 = 시안 u13_4', () => {
     serve(signedIn(LEE, []));
     await open(true);
     const s = $('[data-u13="no-robot"]')!;
-    expect(s.className).toBe('proto pv u13 u134');
+    expect(s.className).toBe('proto pv u13 u134 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.querySelector('.bg')).not.toBeNull();
     expect(s.querySelector('h2')!.textContent).toBe('담당 로봇이 없습니다');
     expect(s.textContent).toContain(NO_ROBOT_WHY);
@@ -243,7 +243,7 @@ describe('폰 알림 목록 = 시안 u3_3', () => {
     serve(routes());
     await open(true, '#/history');
     const s = $('[data-u33]')!;
-    expect(s.className).toBe('proto pv u33');
+    expect(s.className).toBe('proto pv u33 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.querySelector(':scope > .bg')).not.toBeNull();
     expect(s.querySelector('.g.top b')!.textContent).toBe('알림');
     expect(segs().map((b) => b.textContent)).toEqual(['전체3', '위험1', '주의1', '정보1']);
@@ -340,7 +340,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
   it('확인(u2_2): 시안 DOM(.bgcam · .g.dk.top · .pill · 두 칸 · .kv · .field · .prim) · 받은 값만 · 옛 부품 없음', async () => {
     await toName(true);
     const s = card();
-    expect(s.className).toBe('proto pv u2 u22');
+    expect(s.className).toBe('proto pv u2 u22 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.dataset.pair).toBe('name');
     expect(s.querySelector(':scope > .bgcam')).not.toBeNull();
     expect(s.querySelector('.g.dk.top b')!.textContent).toBe('로봇 연결');
@@ -367,7 +367,7 @@ describe('폰 로봇 붙이기 확인 · 완료 = 시안 u2_2 · u2_3', () => {
     act(() => { card().querySelector('form')!.requestSubmit(); }); await flush();
     expect(calls.find((c) => c.path === '/pairing/p1/confirm')!.body).toEqual({ name: 'Go2-0061' });
     const s = card();
-    expect(s.className).toBe('proto pv u2 u23');
+    expect(s.className).toBe('proto pv u2 u23 light');   // 현장 폰 기본 = 밝음(W182)
     expect(s.dataset.pair).toBe('done');
     expect(s.querySelector(':scope > .bgmap')).not.toBeNull();
     expect(s.querySelector('[data-pair-steps]')!.textContent).toBe('3 / 3');

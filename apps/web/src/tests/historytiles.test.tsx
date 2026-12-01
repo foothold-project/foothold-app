@@ -54,7 +54,7 @@ describe('폰 기록 = 타일', () => {
     await open(true);
     expect(tiles()).toHaveLength(4);
     expect(box.querySelector('[aria-label="기록"] table')).toBeNull();
-    expect(box.querySelector('[aria-label="사건"]')!.className).toBe('g dk list');   // 시안 .g.list · 어둠 테마(기본)는 어둠 유리 .dk
+    expect(box.querySelector('[aria-label="사건"]')!.className).toBe('g list');   // 시안 .g.list · 현장 폰 기본 = 밝음(W182 · 어둠은 아래 「어둠 테마」 시험의 .dk)
   });
   it('등급 색: 위험 · 주의 · 정보, 정보로 저장된 실패 코드는 주의 (줄 알약과 같은 기준)', async () => {
     serve();

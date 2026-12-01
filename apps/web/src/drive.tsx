@@ -27,6 +27,7 @@ import type { GaitName, OrgSettings } from '../../contracts/ts';
 import { beforeRun } from './screens/u4/route';
 import { goalLine, useGoal } from './goal';
 import { useGoalClock } from './screens/u4/goalview';
+import { LINK } from './screens/u4/metrics';
 import { MissionCards, MissionMap, missionChip, missionOn, useHomeMap, useMission, type MapSight } from './screens/u1mission';
 import { useScanLive, useScanRunning } from './screens/phonescan';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, BUSY_TEXT, RESTART_ASK, requestLine, RESTART_TEXT_PHONE, stickTok, usePoseActs, useRestartAsk } from './robotact';
@@ -600,6 +601,7 @@ function Screen(c: Ctx) {
   // 임무 화면(시안 u1_1 · u1_15 · 보이기만): 끝나지 않은 실행이 있고 내 조종이 아닐 때 바탕 층 지도 · 왼쪽 아래 카드 · 칩 글. 칩 글만 바꾸고 lock(조종 판정)은 그대로
   const mrun = !mine && missionOn(l.state?.run) ? l.state!.run! : null, mis = useMission(r.id, mrun?.run_id ?? ''), lockFirst = mrun && lock.text !== '보는 중' ? lock : null, chipBase = mrun && !lockFirst ? missionChip(mrun) : lock;   // 안전 표시: 정지 잠금 · 확인 중 · 상태 모름이면 임무 글보다 그 글이 먼저(칩 · 카드 줄)
   // 칩 글만(조종 판정 lock · ready 는 그대로): 정지 뒤 잠금 보고 전 「안 멈춤」(u1_7) → 정지 잠금 · 확인 중 · 모름 → 리모컨 우선 「리모컨 조종」(u1_9) → 관절 위험 「과열」(u3_2) → 임무 · 조종 글
+  const net = l.state?.metrics?.link, linkKind = net ? LINK[net.toLowerCase()] ?? net : '';   // 칩 판 연결 줄(W182)
   const rInfo = l.state ? { ...r, robotInfo: l.state.robot_info ?? null } : r, hot = hotJoint(rInfo), hotG = heatGroup(hotJoints(rInfo)), lv = heatStage(hot?.t ?? null, l.state?.posture?.state === 'LYING'), remote = rt.now() - l.stateAt < 3000 ? remoteWhy(l.state?.devices) : null, calm = ['조종 중', '중립 확인 중', '보는 중'].includes(lock.text);
   const chipNow: { tone: Tone; text: string; keep?: boolean } = stopWaiting(r, l) ? { tone: 'bad', text: '안 멈춤' } : calm && remote ? { tone: 'warn', text: '리모컨 조종' } : calm && heatRed(lv) ? { tone: 'bad', text: '과열' } : calm && scanLive ? { tone: 'ok', text: scanRun ? '지도 스캔 중' : '지도 스캔' } : lock.text === '정지 잠금' && l.state?.latched === true && damped ? { tone: 'warn', text: '힘 뺌' } : chipBase;   // 시안 u14_2 칩
   const RANK = { warn: 1, crit: 2, guard: 3 } as const, hotBand = lv && !(tempShut && RANK[tempShut] >= RANK[lv]) ? lv : null;
@@ -651,8 +653,9 @@ function Screen(c: Ctx) {
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
       <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
       <div className="r" data-pane-holder><Ic s={15}>{PERSON}</Ic><span className="k">조종</span>{mine ? '나' : holderText(l, me, r)}{mine && <span className="v">폰</span>}</div>
-      {/* 시안 u1_10 Wi-Fi 줄: 로봇이 붙은 망 이름은 서버가 주지 않아 「없음」(지어내지 않음) · 오른쪽 = 로봇 연결(머리줄 연결 아이콘과 같은 값 · W21 재검) */}
-      <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">Wi-Fi</span>없음<span className="v">{r.unknown ? '로봇 연결 모름' : r.online ? '로봇 연결됨' : '로봇 연결 끊김'}{/* 「로봇 연결」 은 연결 단추 글(Connect robots)과 겹침 · 상태는 「연결됨」(GATE a78f5504) */}</span></div>
+      {/* 시안 u1_10 Wi-Fi 줄 자리: 로봇이 붙은 망 이름(SSID)은 서버가 주지 않음. 옛 「Wi-Fi 없음 · 로봇 연결됨」 은 「망 이름 모름」 과 「서버 연결됨」 을 한 줄에 붙여 반대 말로 읽혔다(W182 · 5195 흐름 48).
+          실시간 metrics.link(망 종류 · 로봇 탭 링크 칸과 같은 값)가 있을 때만 「연결 · Wi-Fi/LTE/유선」 한 줄 · 없으면 줄 없음. 로봇 연결 상태는 오른쪽 위 연결 아이콘 한 곳(시안 u1_10 「서버 · 로봇 연결됨은 겹쳐 뺌」) */}
+      {linkKind && <div className="r" data-pane-link><Ic s={15}><path d="M12 20h.01" /><path d="M2 8.82a15 15 0 0 1 20 0" /><path d="M5 12.859a10 10 0 0 1 14 0" /><path d="M8.5 16.429a5 5 0 0 1 7 0" /></Ic><span className="k">연결</span>{linkKind}</div>}
       <div className="r" data-pane-temp><Ic s={15}>{THERMO}</Ic><span className="k">관절</span>{hot ? `최고 ${Math.round(hot.t)} °C` : '온도 받지 못함'}{hot && <span className="v">{lv ? HEAT_WORD[lv] : '정상'}</span>}</div>
     </div>
     {/* 작은 지도(시안 .mm 자리 · 꼴). 누르면 큰 보기를 지도로. 반납 중에는 숨김(보기 단추로 같은 일) */}
@@ -719,7 +722,7 @@ function Screen(c: Ctx) {
         {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
         {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
         {/* 스캔 겹 · 고르기 칸이 떠 있는 동안(scanOn)은 조종 상태 두 줄(조종하는 사람 · 막는 까닭)을 쉼: 겹 · 고르기가 그 자리 한 줄(알림 한 자리 C1 · W150 run7). 겹이 없으면 그대로 */}
-        {!mine && !mrun && !scanOn && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) */}
+        {!mine && !mrun && !scanOn && !chip && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) · 칩 판을 펼치면 판 「조종」 줄 한 곳(W182) */}
         {why && !scanOn && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
           {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
         {stalled && ban('red', STALLED, { 'data-stalled': true })}

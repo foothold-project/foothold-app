@@ -528,6 +528,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [scan, setScan] = useState<false | 'pick' | 'go'>(() => (!!scanAt && want === scanAt ? 'pick' : false)), more = useRef<HTMLDetailsElement>(null);
   useEffect(() => setScan(!open ? false : takeScanAfter(robot?.id) ? 'go' : location.hash === scanAt ? 'pick' : false), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`; if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const [bye, setBye] = useState(false);   // 폰 ⋯ 로그아웃 확인 창(W182)
   const shut = (e: { currentTarget: Element }, f: () => void) => { e.currentTarget.closest('details')?.removeAttribute('open'); f(); };
   // 알림 한 자리(W118 · 팀장 21:52): 로봇 조종 화면(PC 로봇 탭 · 큰 보기)이 그 로봇 섬을 그리는 동안 그 로봇의 알림(화면을 떠나 세움 · 요청 답 처리 안 됨 · 연결 끊김)은 머리줄 상자 대신 섬에.
   //  섬이 없는 화면(관제 · 설정 · 폰 등)은 그대로 머리줄 · 띠
@@ -574,8 +575,12 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
           {phone && !(tab === 'drive' && !open && !simOpen) && <button type="button" className="btn" data-menu-robots onClick={(e) => shut(e, () => { setList(true); go('drive'); })}>로봇 연결</button>}
           {tab !== 'history' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('history'))}>기록</button>}
           {phone && tab !== 'settings' && <button type="button" className="btn" onClick={(e) => shut(e, () => go('settings'))}>설정</button>}
-          {logout && <button type="button" className="btn" onClick={(e) => shut(e, logout)}>로그아웃</button>}
-          <ThemePick /></div></details>;
+          <ThemePick />
+          {logout && <button type="button" className="btn" data-menu-logout onClick={(e) => shut(e, () => setBye(true))}>로그아웃</button>}</div></details>;   // 폰 로그아웃 = ⋯ 맨 아래 한 줄 · 확인 창 하나(W182 · 폰 시안에 로그아웃 자리 없음)
+  const byeEl = bye && logout && <div className="fh-pick" role="alertdialog" aria-label="로그아웃 확인" data-logout-ask>
+      <span>로그아웃할까요?</span>
+      <button type="button" className="btn pri" data-logout-go onClick={() => { setBye(false); logout(); }}>로그아웃</button>
+      <button type="button" className="btn" onClick={() => setBye(false)}>취소</button></div>;
   const pickMark = (k: 'lease' | 'releasing') => (lang === 'en' ? { lease: 'I am driving', releasing: 'confirming release' } : { lease: '내가 조종 중', releasing: '반납 확인 중' })[k];   // 정지 고르기 줄은 로봇 이름을 옮기지 않으므로(translate=no) 꼬리만 여기서
   const realEl = realAsk && <div className="fh-pick" role="dialog" aria-label="실기 일으키기 확인" data-real-ask>
       <span style={LINE}>{`실기 ${realAsk.ids.length} 대를 일으키고 재개합니다 · 주변에 사람이 없는지 보세요`}</span>{/* 한 글 조각(영어판 규칙 · lang.en) */}
@@ -777,6 +782,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       : <div className="fh-pick" role="status" data-ending>조종권을 반납하는 중입니다…</div>)}
     {/* 후보 0(운영 관리자 로봇 0대 등 — 모르면 STOP 은 보인다)이면 빈 고르기 대신 이 앱으로 멈출 것이 없다고 바로 알린다 */}
     {pickEl}
+    {byeEl}
     {bandEl}
     {/* 미룬 알림 줄: 조종권을 쥐었거나 반납 중인 조종 화면에서는 없음 · 끝낸 뒤 내 로봇 화면(W78)과 로봇 연결 화면에서. 내 로봇 화면(u1)에서는 위 가운데 칸이라 정지 고르기 · 정지 결과가 뜨면 비킨다(STOP 단추 · 손잡이는 아래 · W91) */}
     {phone && !simOpen && !((open || borrow) && driveRobot && (!!rt.get(driveRobot.id).lease || !!rel)) && !(u1 && (pickEl || stopped.length)) && (later || laterWhy) && <div className="fh-pick" role="status" data-bell-later><span>{laterWhy || BELL_LATER}</span>

@@ -24,6 +24,7 @@ import { simTune } from '../phone';
 import { applyVoice, heard, voiceAt, voiceAxes, VOICE_STALE } from '../voice';
 import { CAP_BLOCK, DEMO_RULE, REAL_STICK, REAL_WAIT, REAL_WAIT_PILL } from '../drive';
 import { scanAfterOpen } from '../screens/scanentry';
+import { BELL_MS } from '../screens/history';
 import { NEED_NEUTRAL } from '../serverdrive';
 import { deadzone, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { shape } from '../robotact';
@@ -250,7 +251,7 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     click($('.u1-chip'));
     expect($('[data-pane-id]').textContent).toBe('실제B42D40000P61');
     expect($('[data-pane-temp]').textContent).toBe('관절온도 받지 못함');
-    expect([...box.querySelectorAll('#u1-pane .r')].map((x) => x.querySelector('.k')?.textContent)).toEqual(['조종', 'Wi-Fi', '관절']);
+    expect([...box.querySelectorAll('#u1-pane .r')].map((x) => x.querySelector('.k')?.textContent)).toEqual(['조종', '관절']);   // 망 종류(metrics.link)를 모르면 연결 줄 없음(W182 · w182.test)
     expect(box.querySelector('#u1-pane button')).toBeNull();
     act(() => push('r7', { robot_info: info(48) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 48 °C정상');
@@ -259,11 +260,12 @@ describe('폰 칩 · 펼침 칸 · 관절 온도 띠 (시안 u1_7 · u1_9 · u1_
     act(() => push('r7', { robot_info: info(61) }));
     expect($('[data-pane-temp]').textContent).toBe('관절최고 61 °C주의');
   });
-  it('u1_10 재검(W21): 펼침 칸 Wi-Fi 줄 = 망 이름은 서버 값이 없어 「없음」 · 오른쪽 = 로봇 연결 상태(지어낸 이름 없음)', () => {
+  it('u1_10 재검(W21 → W182): 망 이름은 서버 값이 없어 지어내지 않음 · 옛 「Wi-Fi 없음 · 로봇 연결됨」(반대 말로 읽힘) 줄 없음 · 연결 상태는 오른쪽 위 아이콘 한 곳', () => {
     mount(true, 'u-park', '#/drive/r7');
     serve(PARK, 'r7');
     click($('.u1-chip'));
-    expect($('[data-pane-link]')!.textContent).toBe('Wi-Fi없음로봇 연결됨');
+    expect($('[data-pane-link]')).toBeNull();
+    expect($('#u1-pane').textContent).not.toContain('없음로봇');
   });
   it('u3_2: 관절이 60 °C 를 넘으면 띠 「관절 온도 N °C · 경고/위험」 + 관절 이름, 70 °C 부터 칩 「과열」. 닫으면 단계가 오를 때까지 숨김', () => {
     mount(true, 'u-park', '#/drive/r7');
@@ -687,7 +689,7 @@ describe('조종 화면', () => {
     recv(ask());
     // 시안 u13_5 글: 제목 「이름 님이 로봇 조종권을 요청했습니다」(W88 · W90: 역할 「총괄」 · 「운영 관리자」 를 앞에 붙이지 않음 · 시안 「운영자 B」 는 이름) + 「넘겨주시겠습니까? N 초 안에 …」(N = 서버 expires_at 으로 센 남은 초)
     expect($('#dv-ask-t').textContent).toBe('김OO 님이 Go2-7 조종권을 요청했습니다');
-    expect($('[role="dialog"]').className).toBe('proto pv u135');   // 시안 u13_5 요청 칸 · 옛 .dv-ask 창 아님
+    expect($('[role="dialog"]').className).toBe('proto pv u135 light');   // 현장 폰 기본 = 밝음(W182) ·  시안 u13_5 요청 칸 · 옛 .dv-ask 창 아님
     expect($('[data-takeover-left]').textContent).toBe(`넘겨주시겠습니까? ${REQUEST_S} 초 안에 답하지 않으면 조종권을 넘기지 않습니다`);
     const give = $('[data-ask="give"]');
     give.focus();
@@ -4587,7 +4589,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
   });
   it('알림 누름(Codex P2): 조종 중 STOP · 결재 · 기록 알림은 조종 화면에 남고 조종권을 놓지 않는다 · 까닭 한 줄. 조종 전이면 폰 경로로', async () => {
     const n = (id: string, link: string) => ({ id, title: id, body: '', link, read_at: null, created_at: '2026-11-29T04:00:00Z' });
-    const items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('stop1', '#/drive?robot_id=r1&stop_request_id=s2'), n('appr', '#/approvals?approval_id=a1'), n('ev', '#/history?event_id=5')];
+    let items = [n('stop7', '#/drive?robot_id=r7&stop_request_id=s1'), n('stop1', '#/drive?robot_id=r1&stop_request_id=s2'), n('appr', '#/approvals?approval_id=a1'), n('ev', '#/history?event_id=5')];
     vi.spyOn(api, 'notifications').mockImplementation(() => Promise.resolve({ items, unread_count: 4, next_cursor: null }) as never);
     vi.spyOn(api, 'readNotifications').mockResolvedValue(undefined as never);
     mount(true, 'u-kim', '#/drive/r7'); serve(KIM, 'r3', 'r7', 'r1'); ready();
@@ -4595,6 +4597,7 @@ describe('시안 u1_2 오른쪽 위: 알림 종 · Wi-Fi · 구름 · 설정 줄
     const item = (t: string) => [...box.querySelectorAll<HTMLButtonElement>('.u1-bell [data-bell] li button')].find((b) => b.querySelector('b')!.textContent === t)!;
     const note = () => box.querySelector('.u1-bell [data-bell-why]')?.textContent ?? '';
     for (const [id, why] of [['stop7', ''], ['stop1', '조종 중'], ['appr', 'PC'], ['ev', '조종 중']] as const) {
+      if (!item(id)) { items = [items[3], ...items.slice(0, 3)]; tick(BELL_MS); await act(async () => {}); }   // 폰 종은 3 건만(W182 · 가로 430 높이 굴림 0) · 넷째는 다음 받기에서 맨 위로
       click(item(id)); tick(50);
       expect(location.hash).toBe('#/drive/r7');
       expect(w.of('lease.release').length).toBe(0);

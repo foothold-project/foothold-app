@@ -254,7 +254,7 @@ export const EN: Record<string, string> = {
   '데모 로봇에 「데모」 표시': 'Show “Demo” on demo robots', '발표할 때는 끄세요. 끄면 표시만 사라지고 데모 로봇은 실제 로봇과 같은 모양으로 보입니다.': 'Turn it off for presentations. Only the label goes away; demo robots look like real ones.',
   '켜고 끄는 값을 저장하는 서버 기능이 아직 없습니다.': 'The server cannot store this switch yet.', '총괄만 바꿀 수 있습니다': 'Only admins can change this', '담당자와 총괄만 바꿀 수 있습니다': 'Only the owner and admins can change this', '켬': 'On', '끔': 'Off', '데모': 'Demo', '순찰 중': 'Patrolling',
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
-  '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History',
+  '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History', '기록에서 모두 보기': 'See all in History', '로그아웃할까요?': 'Log out?', '로그아웃 확인': 'Confirm log out',
   '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
   '정면 상태로 뒤집기': 'Flip to front view', '전면 상태 보기': 'Front status', '뒤 시점 보기': 'Rear view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
   '정지 잠금': 'Stop latched', '웹 조종 안 됨': 'No web driving', '내 담당 아님': 'Not my robot', '임무가 조종권을 쥠': 'Mission holds control', '조종권 요청이 먼저': 'Request control first', '요청 보냄': 'Request sent', '조종권 회수가 먼저': 'Recall control first', '다른 운영자 조종 중': 'Another operator is driving', '풀기': 'Unlock', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',

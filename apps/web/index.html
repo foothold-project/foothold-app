@@ -27,12 +27,13 @@
 <body>
 <div id="fh-splash" aria-hidden="true"><img class="d" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" alt=""><img class="l" src="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" alt=""></div>
 <script>
-/* 바탕 = 이 기기에 고른 화면 밝기(theme.ts fh.theme · 기본 어둠 · 기기 설정 따름) · 흐려짐이 끝나면 스스로 빠짐 */
+/* 바탕 = 이 기기에 고른 화면 밝기(theme.tsx fh.theme · 기기 설정 따름) · 고른 값이 없으면 현장 폰 밝음 · 관제 PC 어둠(theme.tsx defaultPref 와 같은 식 · W182) · 흐려짐이 끝나면 스스로 빠짐 */
 (function () {
-  var s = document.getElementById('fh-splash'), p = 'dark';
+  var s = document.getElementById('fh-splash'), p = null, mm = function (q) { return typeof matchMedia === 'function' && matchMedia(q).matches; };
   if (!s) return;
-  try { p = localStorage.getItem('fh.theme') || 'dark'; } catch (e) { /* 못 읽으면 어둠 */ }
-  var light = p === 'light' || (p === 'system' && typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: light)').matches);
+  try { p = localStorage.getItem('fh.theme'); } catch (e) { /* 못 읽으면 기기 기본 */ }
+  if (p !== 'dark' && p !== 'light' && p !== 'system') p = mm('(max-width: 767.98px), (pointer: coarse) and (orientation: landscape) and (max-height: 480px)') && mm('(pointer: coarse)') ? 'light' : 'dark';
+  var light = p === 'light' || (p === 'system' && mm('(prefers-color-scheme: light)'));
   s.setAttribute('data-t', light ? 'light' : 'dark');
   s.addEventListener('animationend', function () { s.remove(); });
 })();
