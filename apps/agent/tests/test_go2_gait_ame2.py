@@ -1,13 +1,19 @@
 """걷기 모드 'ame2' (12/01): 순정에서 실행기 키 START+DOWN (Ame2Policy, 리모컨 아래+Start 와 같은 길). 가짜 실행기 소켓만."""
 import pytest
 
-from test_go2_gait import factory_with_runner, gait, result
+from test_go2_gait import factory_with_runner, gait, result, start_rig
 from test_go2_start_input import runner  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def enable_ame2(monkeypatch):
+    monkeypatch.setenv('FH_AME2_ENABLED', '1')
 
 
 def test_factory_ame2_sends_start_down(tmp_path, monkeypatch, runner):
     (_, sink, normal, _, session, _, _, frame), flag = factory_with_runner(tmp_path, monkeypatch, runner)
     normal.ClassicWalk = lambda value: pytest.fail('must not invoke')
+    assert session._state()['gait']['available'] == ['classic', 'sport', 'start', 'ame2']
     gait(frame, 'ame2', request_id='a1')
     assert result(sink) == ('RUNNING', 'RUNNER_SENT') and not session.core.latch
     runner.serve(phase='high', key_result='STARTED')
@@ -18,8 +24,47 @@ def test_factory_ame2_sends_start_down(tmp_path, monkeypatch, runner):
     flag.touch()
     sink.drain(); runner.serve(phase='policy'); sink.drain()
     session._state()
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    sink.drain(); runner.serve(phase='policy', policy='ame2'); sink.drain()
+    session._state()
     assert sink.gait.pending is None
     assert sink.gait.result == dict(request_id='a1', gait='ame2', status='SUCCEEDED', code='OK', sdk_code=None)
+
+
+@pytest.mark.parametrize('current,target,key,action', [
+    ('start', 'ame2', 'START+DOWN', 'Ame2Policy'),
+    ('ame2', 'start', 'START+UP', 'StartPolicy'),
+])
+def test_switching_low_level_policy_requires_target_chip(tmp_path, monkeypatch, runner, current, target, key, action):
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(policy=current); sink.drain()
+    assert target in session._state()['gait']['available']
+    gait(frame, target, request_id='switch')
+    assert result(sink) == ('RUNNING', 'RUNNER_SENT')
+    runner.serve(policy=current); sink.drain()
+    assert runner.keys[-1]['key'] == key and runner.keys[-1]['action'] == action
+    assert result(sink) == ('RUNNING', 'RUNNER_STARTED')
+    runner.serve(policy=target); sink.drain(); session._state()
+    assert result(sink) == ('SUCCEEDED', 'OK')
+    assert session._state()['gait']['gait'] == target
+
+
+def test_stop_cancels_low_level_switch(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, session, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(policy='start'); sink.drain()
+    gait(frame, 'ame2', request_id='switch')
+    frame('stop', stop_ref=1, cause='user_stop')
+    runner.serve(policy='ame2'); sink.drain(); session._state()
+    assert result(sink) == ('FAILED', 'GAIT_CANCELLED')
+
+
+def test_app_stand_up_uses_same_policy_key(tmp_path, monkeypatch, runner):
+    _, (_, sink, _, _, _, _, _, frame) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    sink.drain(); runner.serve(phase='damping'); sink.drain()
+    frame('posture', request_id='up', lease_id='fake-lease', action='stand_up')
+    runner.serve(phase='standing_up'); sink.drain()
+    assert (runner.keys[-1]['key'], runner.keys[-1]['action']) == ('START+UP', 'StandUp')
+    assert sink.posture_result['code'] == 'RUNNER_STARTED'
 
 
 @pytest.mark.parametrize('reason', ['not_loaded', 'no_map_source', 'pose_stale', 'map_stale'])

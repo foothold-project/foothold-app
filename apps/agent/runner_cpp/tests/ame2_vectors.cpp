@@ -60,7 +60,7 @@ int main(int argc, char** argv) {
                     flips += (logvar[c] >= reject) != (l >= reject);
                 }
             }
-            const bool good = da <= 1e-4 && de <= 1e-3 && flips == 0;
+            const bool good = da <= 1e-4 && de <= 1e-3 && std::isfinite(dl) && flips == 0;
             ok = ok && good;
             std::cout << tag << ": steps " << steps << " frames " << frames << " action_max_abs " << da
                       << " elevation_max_abs_mm " << de * 1e3 << " logvar_max_abs " << dl << " rejection_flips "

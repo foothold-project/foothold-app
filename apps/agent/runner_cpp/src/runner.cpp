@@ -975,6 +975,8 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     };
     const bool still_now = phase_ == Phase::policy && small(command_, 3, handover_command_max) &&
                            (kind_ != PolicyKind::ame2 || ame2_neutral_) &&
+                           small(remote_want(state.remote, options_.fwd_max), 3, handover_command_max) &&
+                           (!state.app_want || small(*state.app_want, 3, handover_command_max)) &&
                            small(state.gyro, 3, handover_gyro_max) &&
                            (!outputs_.estimate || small(outputs_.estimate->velocity, 2, handover_speed_max));
     if (!still_now) still_since_.reset();
@@ -1068,7 +1070,9 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
             return;
         }
         // START+DOWN (AME-2) does not need the START depth.
-        if ((phase_ == Phase::high || phase_ == Phase::damping) && !pressed(keys, start_button | down_button)) return;
+        const bool ame2_restand = phase_ == Phase::damping && kind_ == PolicyKind::ame2 && (lie || state.app_restand);
+        if ((phase_ == Phase::high || phase_ == Phase::damping) && !ame2_restand &&
+            !pressed(keys, start_button | down_button)) return;
     }
     // AME-2 map or pose lost while START drives with it: the same controlled sit and return as a lost depth.
     if (active && kind_ == PolicyKind::ame2) {
@@ -1124,9 +1128,16 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
         fall_since_.reset();
     }
 
+    if (phase_ == Phase::damping && (state.app_restand || (lie && !lie_latched_))) {
+        lie_latched_ = lie;
+        if (kind_ == PolicyKind::ame2 && (refusal_ = ame2_unready(now))) return;
+        app_started_ = state.app_restand;
+        start(now, q, grav);
+        if (phase_ == Phase::damping) app_started_ = false;
+        return;
+    }
     if (lie && !lie_latched_) {
         lie_latched_ = true;
-        if (phase_ == Phase::damping) { start(now, q, grav); return; }
         // While standing up, L2+A is ignored (L2+B still damps). Sit only from policy.
         if (phase_ == Phase::policy) { sit(now, q, false); return; }
     }
@@ -1154,40 +1165,39 @@ void Runner::tick(Tick now, const LowState& state, const Depth* frame, bool shut
     // START+UP while AME-2 walks: back to START, only when stopped.
     if (phase_ == Phase::policy && kind_ == PolicyKind::ame2 && up_key && !up_latched_) {
         up_latched_ = true;
-        if (switch_policy(now, scheduled, PolicyKind::start)) return;
+        if (options_.map == MapMode::reconstruction && !frame) refusal_ = "depth_stale";
+        else if (switch_policy(now, scheduled, PolicyKind::start)) return;
     }
     if (!up_key) up_latched_ = false;
     // START+DOWN: AME-2. From high or damping it stands up like START+UP; while START walks it switches
     // when stopped. Refused (AME2_UNAVAILABLE with the reason) without the model or a fresh map and pose.
-    if (pressed(keys, start_button | down_button)) {
-        if (!ame2_latched_) {
-            ame2_latched_ = true;
-            const bool idle = phase_ == Phase::high || phase_ == Phase::damping;
-            const bool walking_start = phase_ == Phase::policy && kind_ == PolicyKind::start;
-            if (idle || walking_start) {
-                if (const auto* why = ame2_unready(now)) {
-                    observer_.event(now, Event::ame2_unavailable, {why});
-                    refusal_ = why;
-                } else if (idle) {
-                    const auto from = phase_;
-                    const auto before = kind_;
-                    kind_ = PolicyKind::ame2;
-                    app_started_ = state.app_start;
-                    start(now, q, grav);
-                    if (phase_ == from) {   // refused (tilted)
-                        app_started_ = false;
-                        kind_ = before;
-                    }
-                    return;
-                } else if (switch_policy(now, scheduled, PolicyKind::ame2)) {
-                    return;
+    const bool down_key = pressed(keys, start_button | down_button);
+    if (down_key && !ame2_latched_) {
+        const bool idle = phase_ == Phase::high || phase_ == Phase::damping;
+        const bool walking_start = phase_ == Phase::policy && kind_ == PolicyKind::start;
+        if (idle || walking_start) {
+            if (const auto* why = ame2_unready(now)) {
+                observer_.event(now, Event::ame2_unavailable, {why});
+                refusal_ = why;
+            } else if (idle) {
+                const auto from = phase_;
+                const auto before = kind_;
+                kind_ = PolicyKind::ame2;
+                app_started_ = state.app_start;
+                start(now, q, grav);
+                if (phase_ == from) {   // refused (tilted)
+                    app_started_ = false;
+                    kind_ = before;
                 }
+                ame2_latched_ = true;
+                return;
+            } else if (switch_policy(now, scheduled, PolicyKind::ame2)) {
+                ame2_latched_ = true;
+                return;
             }
         }
-        if (phase_ == Phase::policy) send(target_, kp, kd);
-        return;
     }
-    ame2_latched_ = false;
+    ame2_latched_ = down_key;
     if (phase_ == Phase::policy || phase_ == Phase::damping) {
         if (handover_key && phase_ == Phase::policy &&
             (handover_latched_ || !still_since_ || now - *still_since_ < handover_still_hold)) {

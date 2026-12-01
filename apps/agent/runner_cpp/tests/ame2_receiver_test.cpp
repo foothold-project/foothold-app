@@ -76,12 +76,14 @@ int main() {
         pose(now - 5ms, 9.f, ame2_frame_magic);       // pose size with the frame magic
         frame(now - 5ms, 2.f);                        // cell above 1 m
         frame(now - 5ms, std::nanf(""));              // not finite
+        frame(now - 5ms, ame2::empty_cell);           // no terrain
         frame(now - 5ms, -.1f, 4);                    // short datagram
         frame(now - 30ms, -.1f);                      // older than the accepted frame
+        put("", 0);                                   // no header to inspect
         in = receiver.latest(now);
         check(in->pose.x == 1.f && in->pose_stamp == now - 10ms, "bad poses rejected");
         check(in->frame->seq == 1 && in->frame->grid[5] == -.27f, "bad frames rejected");
-        check(receiver.rejected() == 7, "seven datagrams rejected");
+        check(receiver.rejected() == 9, "nine datagrams rejected");
 
         // Several queued poses in one tick: the newest wins (bounded drain).
         for (int k = 1; k <= 5; ++k) pose(now + k * 1ms, float(10 + k));

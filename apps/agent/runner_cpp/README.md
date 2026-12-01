@@ -83,6 +83,8 @@ Classic 관절별 앉기·서기와 리모컨 진입을 지원한다. 앉기·�
 
 ## AME-2 (START+DOWN, 12/01)
 
+START와 같은 `foothold_start` 바이너리 · 저수준 표시 파일 · 앱 포트를 쓴다. Jetson wheel과 따로 ORT+SDK 빌드를 하고, 모델 두 파일과 센서 다리를 배치한 조합에서 에이전트 서비스에 `FH_AME2_ENABLED=1`을 준다. 앱에서 전환 완료는 요청의 `STARTED` 응답과 새 정책 칩을 함께 확인한다. 벡터는 configure에 `-DFOOTHOLD_AME2_VECTORS=...`를 주고 `ctest -R ame2_onnx_vectors`로 재생한다. `tests/ame2_ort_compare.py`는 두 ORT CPU 설치에서 벡터 출력과 지연을 남겨 대조한다.
+
 `--ame2 DIR` 는 `ame2-m20000.onnx` · `ame2-m20000_mapper.onnx` (PR #955, sha256 계약 확인) 를 올린다. 리모컨 아래+Start 로 순정 · 감쇠에서 서서 AME-2 로 걷고, START 로 걷는 중이면 멈춰 있을 때 (넘김과 같은 1 초 규칙) AME-2 로 바꾼다. 위+Start 는 거꾸로. 정책 한 걸음마다 이력 20 줄 · 막대 → 목표 (ame2Joystick) 또는 앱 목표점 (ame2WorldGoal) · 융합 지도 읽기 · 정책을 감각 스레드에서 돌리고, 새 지도 장이 오면 매퍼와 융합을 먼저 한다. 계약은 `/home/jay/data/foothold/ame2-orin-vectors-1130/src/CONTRACT.md`. 목표각은 기본각 + 0.25 a 를 START 와 같은 ±1.6 rad 테두리 안에서 쓴다 (계약의 «자르기 없음» 과 다른 점).
 
 몸 자세 (odom x · y · z · yaw) 와 L2 + D435i 점으로 만든 66 × 48 지도 장이 있어야 걷는다. 둘은 `--ame2-socket <0700 폴더>/ame2.sock` 로 받는다 (Ame2Receiver, 꼴은 `include/foothold/ame2_receiver.hpp`). 보내는 쪽은 `ame2_bridge.py --socket 같은 경로 [--base-in-body X Y Z R P YAW]` (ROS 2 로컬 노드, depth_bridge.py 와 같은 꼴): Point-LIO `/aft_mapped_to_init` 마다 자세 한 줄, L2 `/cloud_registered` 와 D435i 깊이가 둘 다 새로 오고 받은 시각이 0.12 s 안이면 지도 장 하나 (각 점 묶음은 받은 시각에 가장 가까운 자세로 옮기고 0.05 s 안 자세가 없으면 버림, 몸 상자 안 점은 뺌, 한 스캔은 한 번만). 시각은 모두 다리가 받은 때의 CLOCK_MONOTONIC. `--base-in-body` 는 Point-LIO 몸 틀 (L2 IMU) 에서 본 로봇 몸 자세다. 빼면 URDF radar_joint 와 L2 IMU 자리로 낸 값 (이동 -0.2838, -0.0147, 0.0553 m · 회전 0, `urdf_base_in_body()`) 을 쓰고, 실기에서 잰 값은 아직 없다. 소켓이 없으면 live 에서는 `AME2_UNAVAILABLE no_map_source` 로 거부한다. 다리 시험은 ctest `ame2_bridge` (numpy 가 있는 Python 을 `-DFOOTHOLD_BRIDGE_PYTHON=` 로) 이고 C++ `ame2::project` 와 격자가 같은지 본다.

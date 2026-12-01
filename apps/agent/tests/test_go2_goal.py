@@ -78,14 +78,16 @@ def test_odom_pose_needs_both_fresh_topics():
     assert odom_pose(odom()) is None
 
 
-def test_straight_goal_turns_then_drives_and_arrives(g):
+@pytest.mark.parametrize('policy', ['factory', 'start', 'ame2'])
+def test_straight_goal_turns_then_drives_and_arrives(g, policy):
+    g.policy[0] = policy
     goal(g, -2., 0.)  # 바로 뒤
     outs = step(g, 2000, until=lambda: not g.session.goal.active)
     states = [(m['state'], m['reason']) for m in g.sent]
     assert states[0] == ('planning', None) and states[1][0] == 'moving' and states[-1] == ('arrived', None)
-    assert g.sent[0]['path'] == [[0., 0.], [-2., 0.]] and g.sent[0]['policy'] == 'factory'
+    assert g.sent[0]['path'] == [[0., 0.], [-2., 0.]] and g.sent[0]['policy'] == policy
     moving = [o for o in outs if any(o)]
-    assert moving[0][0] == 0 and abs(moving[0][2]) == pytest.approx(.5)  # 큰 방향 오차: 제자리 회전 먼저 (.6 을 .5 로 자름)
+    assert moving[0][0] == 0 and 0 < abs(moving[0][2]) <= .5  # 저수준은 회전도 램프를 거친다.
     assert all(0 <= o[0] <= 1.5 and o[1] == 0 and -.5 <= o[2] <= .5 for o in outs)  # 목표점 칸 상자 (mai 01:31)
     assert math.hypot(g.odom.x + 2, g.odom.y) <= .3 + 1.5 * .02
     assert not g.session.core.latch
@@ -119,14 +121,12 @@ def test_server_cancel_and_lease_change(g):
     assert g.sent[-1]['reason'] == 'LEASE_LOST' and not g.session.goal.active
 
 
-@pytest.mark.parametrize('case, reason', [('map', 'NO_POSE'), ('ame2', 'UNSUPPORTED'), ('pose', 'NO_POSE'),
+@pytest.mark.parametrize('case, reason', [('map', 'NO_POSE'), ('pose', 'NO_POSE'),
                                           ('lease', 'LEASE_LOST'), ('latched', 'LATCHED')])
 def test_refusals(g, case, reason):
     over = {}
     if case == 'map':  # 위치 맞추기가 없는 에이전트: 지도 위 자리를 모른다
         over = dict(frame='map', map_version_id=GID, floor_id=GID)
-    if case == 'ame2':
-        g.policy[0] = 'ame2'
     if case == 'pose':
         g.odom.fresh = False
     if case == 'lease':

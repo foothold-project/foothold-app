@@ -367,9 +367,11 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         if (config.benchmark) {
             // Only simulate the local arming input. Dry-run never opens write clients.
             state.remote = {};
+            const bool ame2_ready = !config.ame2_benchmark ||
+                (ame2_in && ame2_in->frame && ame2_in->pose_stamp != Tick{} &&
+                 now - ame2_in->pose_stamp <= ame2_pose_freshness && now - ame2_in->frame_stamp <= ame2_frame_freshness);
             if (!benchmark_armed && state.stamp != Tick{} && now - state.stamp <= 50ms && !shutdown &&
-                (config.runner.map != MapMode::reconstruction || depth) &&
-                (!ame2_source || (ame2_in->frame && ame2_in->pose_stamp != Tick{}))) {   // wait for the bridge
+                ame2_ready && (config.ame2_benchmark || config.runner.map != MapMode::reconstruction || depth)) {
                 state.remote.keys = (config.ame2_benchmark ? 1 << 14 : 1 << 12) | (1 << 2);   // START+DOWN / UP
                 benchmark_armed = true;
             }
@@ -384,6 +386,7 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
         const auto steps = runner.policy_steps();
         const auto phase_before = runner.phase();
         const auto move_before = runner.move();
+        const auto* policy_before = runner.policy_name();
         try {
             runner.tick(now, state, depth, shutdown, next);
         } catch (...) {
@@ -393,7 +396,7 @@ int run(const Config& config, Robot& robot, PolicyExecutor& policy, Trace& trace
             control_failure = std::current_exception();
         }
         if (app) app->reply(app_input.settle(now, phase_before, move_before, runner.phase(), runner.move(),
-                                                    runner.refusal(), runner.policy_name()));
+                                                    runner.refusal(), runner.policy_name(), policy_before));
         if (runner.policy_steps() != steps) {
             if (previous_policy) policy_period.mark(now - *previous_policy);
             previous_policy = now;

@@ -32,7 +32,7 @@ constexpr std::pair<const char*, const char*> action_table[]{
     {"Sit", "R1+B"}, {"RiseSit", "R1+B"}, {"StandDown", "L2+A"}, {"Stretch", "R2+A"},
     {"Hello", "R2+B"}, {"Heart", "R2+Y"}, {"Damp", "L2+B"}, {"Greet", "L1+A"},
     {"FreeWalk", "START+LEFT"}, {"ClassicWalk", "START+RIGHT"}, {"StartPolicy", "START+UP"},
-    {"Ame2Policy", "START+DOWN"},  // gait.py 'ame2'
+    {"Ame2Policy", "START+DOWN"}, {"StandUp", "START+UP"},
 };
 
 constexpr unsigned f_seq = 1, f_key = 2, f_action = 4, f_request = 8, f_vx = 16, f_vy = 32, f_wz = 64, f_stop = 128, f_token = 256, f_id = 512,
@@ -155,6 +155,7 @@ std::optional<AppPacket> parse_app_packet(std::string_view text, const char*& re
         if (request.empty()) return std::nullopt;
         packet.keys = entry->keys;
         packet.key = entry->name;
+        packet.restand = action == "StandUp";
         packet.request_id = std::string(request);
         return packet;
     }
@@ -286,6 +287,7 @@ void AppInput::apply(Tick now, LowState& state) {
     state.app_stop_pressed = stop_pressed;
     state.app_goal = state_goal;
     state.app_start = false;
+    state.app_restand = false;
     state.app_key = false;
     for (std::size_t i = 0; i < pending_.size(); ++i) {
         auto& entry = pending_[i];
@@ -298,7 +300,8 @@ void AppInput::apply(Tick now, LowState& state) {
         // acked STARTED by the cancel's own transition. Damp still goes.
         else if (stop_pressed && entry.packet.keys != damp_keys) entry.ignored = "stopped";
         else {
-            state.remote.keys |= entry.packet.keys;
+            state.app_restand = entry.packet.restand;
+            if (!state.app_restand) state.remote.keys |= entry.packet.keys;
             state.app_start = policy_start(entry.packet.keys);
             state.app_key = true;
             entry.applied = true;
@@ -307,10 +310,11 @@ void AppInput::apply(Tick now, LowState& state) {
 }
 
 std::vector<AppAck> AppInput::settle(Tick now, Phase before, Move before_move, Phase after, Move after_move,
-                                     const char* refusal, const char* policy) {
+                                     const char* refusal, const char* policy, const char* policy_before) {
     std::vector<AppAck> acks;
     acks.reserve(pending_.size());
-    const bool changed = after != before || after_move != before_move;
+    const bool changed = after != before || after_move != before_move ||
+                         (policy_before && policy && std::string_view(policy_before) != policy);
     for (auto& entry : pending_) {
         AppAck ack{entry.peer, entry.packet.seq, std::move(entry.packet.request_id)};
         ack.phase = phase_name(after);

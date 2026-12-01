@@ -405,8 +405,7 @@ class Go2Sink:
                 elif self.latched:
                     status, code = 'REJECTED', 'LATCHED'
                 else:
-                    from .gait import START_KEY
-                    status, code = self.actions.runner(request_id, 'StandUp', lease, False, key=START_KEY)
+                    status, code = self.actions.runner(request_id, 'StandUp', lease, False, key=self.gait.stand_up_key)
                 self.posture_result = dict(request_id=request_id, action=action, status=status, code=code, sdk_code=None)
                 started = False
             else:

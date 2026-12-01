@@ -27,7 +27,7 @@ REASONS = frozenset({'phase', 'remote', 'busy', 'not_stopped', 'stopped', 'stale
 # 모르는 이름은 그 칸만 버리고 응답의 나머지 (stopped · 요청 회신) 는 받는다 (reviewer).
 POLICIES = frozenset({'start', 'ame2'})
 TOKEN_FILE = '/tmp/foothold-start-app.token'   # runner_cpp app_input.hpp app_token_path
-REASONS |= {'not_loaded', 'no_map_source', 'pose_stale', 'map_stale'}   # AME-2 refusals (runner.cpp ame2_unready, 12/01)
+REASONS |= {'not_loaded', 'no_map_source', 'pose_stale', 'map_stale', 'depth_stale'}
 
 
 def port_from(env=os.environ):
@@ -98,8 +98,7 @@ class RunnerLink:
             pass
 
     def goal(self, x, y, yaw):
-        """AME-2 찍은 목표 (약속 판 1.1): {t: goal, x, y, yaw} (odom m · rad). 실행기 C++ 에 아직 받는 칸이 없어 에이전트는
-        부르지 않는다 (go2_direct.goal: UNSUPPORTED). 모양만 정해 FakeRunner 시험으로 묶어 둔다. 소켓 오류는 OSError."""
+        """AME-2 실행기의 로컬 goal 패킷 (odom m · rad). 앱 목표점은 이 패킷 대신 Core의 속도 관문을 사용한다."""
         values = (float(x), float(y), float(yaw))
         if not all(math.isfinite(v) for v in values) or max(abs(values[0]), abs(values[1])) > 10000 or abs(values[2]) > 2 * math.pi:
             raise ValueError('goal outside odom range')
