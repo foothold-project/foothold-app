@@ -70,7 +70,7 @@ import { Detail } from './detail';
 import { HOT_LABEL, HotSteps, SERVER_DENIED, SERVER_OFF, serverDenied, useRobotLine } from '../../proto/u11';
 import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, holdsLine, isleDrop, isleLift, isleLine, isleTop, lineIcon, lineTone as feedLineTone, lineText, noteKey, pushIsland, sameNote, useIslandFeedLines, useIslandPush, type IslandNote, type IslandTone } from '../../proto/toasts';
 import { stageRect, sx, sy } from '../../stage';
-import { SITE_TOP } from '../../proto/site';
+import { useSiteTop } from '../../proto/site-top';
 import { attach, factoryFrame, site, siteKey } from './simcam';
 import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
@@ -312,8 +312,8 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
   const pts = (l: (readonly [number, number])[]) => l.map((p) => `${p[0].toFixed(0)},${p[1].toFixed(0)}`).join(' ');
   const done = nx != null && me ? [...wps.filter(({ i }) => i < nx).map(({ w }) => at(w.x, w.y)), me] : [];
   const left = nx != null && me ? [me, ...wps.filter(({ i }) => i >= nx).map(({ w }) => at(w.x, w.y))] : wps.map(({ w }) => at(w.x, w.y));
-  const fac = SITE_TOP[light() ? 'light' : 'dark'];   // 공장 질감판 위에서 본 그림(관제 작은 지도와 같은 파일 · 같은 자리)
-  const src = !v ? null : miss === 'server' ? (factoryFrame(v) ? fac : null) : api.imageUrl(v.id);   // 서버 그림이 없을 때만: 시안 공장 좌표계와 같은 판(factoryFrame · 실기 · 데모 같은 규칙)이면 같은 자리 공장 그림
+  const fac = useSiteTop(light(), miss === 'server' && !!v && factoryFrame(v));
+  const src = !v ? null : miss === 'server' ? fac : api.imageUrl(v.id);   // 서버 그림이 없고 공장 좌표계인 판이면 같은 자리에 공장 그림
   // 어두운 판에서 서버 판 그림(흰 바탕 · 검은 벽)을 그대로 깔면 흰 판이 된다 → 밝기를 어두운 바탕 --paper(#12161d) ~ 벽(관제 공장 그림 어두운 판의 건물 회색 #464e56)으로 옮겨 칠함. 공장 그림은 그대로
   const dark = !light() && !!src && src !== fac;
   return <div className="mapv" ref={view} data-u4-map={v?.id ?? ''} data-u4-goal-pick={pick ? '' : undefined}><div className="mapin" ref={inner} style={{ transform: shift }}>

@@ -71,11 +71,21 @@ const loader = new GLTFLoader().setDRACOLoader(new DRACOLoader().setDecoderPath(
 const once = new Map<string, Promise<THREE.Group | null>>();
 /** 받은 모형은 한 번만 받아 같이 쓴다. 못 받으면 기억에서 지워 다음 부름(다시 그림 · 다시 불러오기)이 새로 받는다 */
 const glb = (url: string) => {
-  if (!once.has(url)) once.set(url, new Promise((res) => loader.load(url, (g) => res(g.scene), undefined, () => { once.delete(url); res(null); })));
-  return once.get(url)!;
+  const existing = once.get(url);
+  if (existing) return existing;
+  const requested = new Promise<THREE.Group | null>((resolve) =>
+    loader.load(url, (g) => resolve(g.scene), undefined, () => resolve(null)),
+  ).catch(() => null).then((scene) => {
+    if (!scene) once.delete(url);
+    return scene;
+  });
+  once.set(url, requested);
+  return requested;
 };
 let walkP: Promise<Walk | null> | null = null;
 export const loadWalk = () => (walkP ??= fetch(WALK_JSON).then((r) => (r.ok ? r.json() : null)).catch(() => null));
+/** 로봇 보기마다 별도 자세를 쓰므로 호출한 쪽에서 장면을 복제한다. */
+export const loadGo2Scene = () => glb(GO2_GLB);
 
 /** 질감판 재질: 질감은 그대로 두고 색만 곱해 판을 맞춘다(재질을 새로 끼우면 질감이 사라짐). 금지 구역은 v1 과 같은 빨강 반투명 */
 export function dressTex<T extends THREE.Object3D>(site: T): T {
@@ -122,7 +132,7 @@ export function loadSite(): Promise<THREE.Group | null> {
 export type Body = { root: THREE.Object3D; joints: Record<string, { o: THREE.Object3D; r0: THREE.Euler }>; top: number };
 /** Go2 모형 하나(시안 go2view: 길이 0.62 m 로 맞춰 바닥에 세움 · 정면 +z). scale = 현장 표시 배율(site3d S) */
 export function loadGo2(scale = 1): Promise<Body | null> {
-  return glb(GO2_GLB).then((src) => {
+  return loadGo2Scene().then((src) => {
     if (!src) return null;
     const root = src.clone(true);
     let box = new THREE.Box3().setFromObject(root); const sz = box.getSize(new THREE.Vector3());

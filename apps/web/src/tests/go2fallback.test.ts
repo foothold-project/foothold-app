@@ -32,7 +32,8 @@ describe('3D 몸 대체(현장 자산 받기 실패)', () => {
     g.traverse((o) => { if ((o as THREE.Mesh).isMesh) expect((o as THREE.Mesh).material).toBe(mat); });
   });
   it('mount: 현장 자산 받기 실패 콜백이 대체 몸을 붙임(예전: 빈 함수)', () => {
-    expect(src).toMatch(/undefined, \(\) => \{ fallbackModel\(/);
-    expect(src).not.toMatch(/undefined, \(\) => \{\}\)\)/);
+    expect(src).toMatch(/const attachFallback = \(\) => \{\s+void fallbackModel\(/);
+    expect(src).toContain('else attachFallback();');
+    expect(src).toContain('undefined, attachFallback)');
   });
 });

@@ -4,14 +4,14 @@
 // 멈춘 로봇 바닥 표시(충전 · 점검)는 시안 u5_1_tiles pad() 값(padMesh · 관제 타일과 같이 씀). 모형 파일은 저장소 밖 자산 폴더(/proto-assets/, FH_ASSET_DIR)에서 읽는다.
 import * as THREE from 'three';
 import { padGroup, padTick } from '../../proto/padanim';
-import { applyWalk, loadWalk, type Walk } from '../../proto/site';
+import { applyWalk, GO2_GLB, loadGo2Scene, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
 import { rollPitch, steadyPose, tiltWxyz, type Steady } from '../../steady';
 import { ORBIT0, dragOrbit, orbitBack, orbitCam, type Orbit3 } from '../../orbit3';
 import type { Live } from '../../rt';
 import { HOT, LIGHT_FLOOR, feetUp, greyPad, greyPadBody, lightFloor, lightRobot, padBodyCol, simLook } from '../../proto/tileview';
 
-export const GO2_GLB = '/proto-assets/shared/go2_isaac.glb';
+export { GO2_GLB };
 const SIM = 0x4c9bff;
 /** 부위 색: 이름(warn · hot · ok) 또는 색 번호 글(로봇 탭은 jointheat heatPaint 로 단계 색을 줌 · D4) */
 const hotHex = (lvl: string) => HOT[lvl] ?? Number(lvl);
@@ -279,6 +279,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const joints: Joints = {};
   const paint: { joint: string | null; mat: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial; color: THREE.Color; emission?: { color: THREE.Color; intensity: number } }[] = [];
   let root: THREE.Object3D | null = null, posed = false, live = true, gait: Walk | null = null;
+  let sharedGeometry = false;
   // 두 GLB 경로 모두 칠하기 전에 원색을 저장한다. 대체 몸의 공유 재질은 메시별로 나눠 한 관절의 색이 다른 부위에 번지지 않게 한다.
   function preparePaint(model: THREE.Object3D) {
     const replaced = new Set<THREE.Material>();
@@ -287,7 +288,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       const joint = jointOf(mesh);
       const prepare = (base: THREE.Material) => {
         if (opt.cyber) { if (base !== cm) replaced.add(base); return cm; }
-        if (!(base instanceof THREE.MeshStandardMaterial || base instanceof THREE.MeshBasicMaterial)) return base;
+        if (!(base instanceof THREE.MeshStandardMaterial || base instanceof THREE.MeshBasicMaterial)) return sharedGeometry ? base.clone() : base;
         const mat = base.clone();
         paint.push({ joint, mat, color: base.color.clone(),
           emission: 'emissive' in base ? { color: base.emissive.clone(), intensity: base.emissiveIntensity } : undefined });
@@ -296,12 +297,13 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
       };
       mesh.material = Array.isArray(mesh.material) ? mesh.material.map(prepare) : prepare(mesh.material);
     });
-    replaced.forEach((mat) => mat.dispose());
+    if (!sharedGeometry) replaced.forEach((mat) => mat.dispose());
   }
   loadWalk().then((w: Walk | null) => { if (live) gait = w; });
-  import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) => new GLTFLoader().load(opt.src || GO2_GLB, (g) => {
+  const attachModel = (model: THREE.Object3D, shared: boolean) => {
     if (!live) return;
-    root = g.scene; mountModel(att, root);
+    sharedGeometry = shared;
+    root = model; mountModel(att, root);
     root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && m.geometry && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     root.traverse((o) => {
       if (/^(FL|FR|RL|RR)_(hip|thigh|calf)$/.test(o.name)) joints[o.name] = { o, r0: o.rotation.clone() };
@@ -313,10 +315,25 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     preparePaint(root);
     if (opt.cyber) lit = null;
     setHot(hotNow);   // 시뮬도 같은 열 색(D4)
-  }, undefined, () => { fallbackModel(opt.cyber ? cm : null).then((g) => {
-    if (!live || root) return;
-    root = g; posed = true; mountModel(att, g); preparePaint(g); setHot(hotNow);
-  }); })).catch(() => {});
+  };
+  const attachFallback = () => {
+    void fallbackModel(opt.cyber ? cm : null).then((g) => {
+      if (!live || root) return;
+      root = g; posed = true; mountModel(att, g); preparePaint(g); setHot(hotNow);
+    });
+  };
+  const src = opt.src || GO2_GLB;
+  if (src === GO2_GLB) {
+    void loadGo2Scene().then((model) => {
+      if (!live) return;
+      if (model) attachModel(model.clone(true), true);
+      else attachFallback();
+    });
+  } else {
+    void import('three/examples/jsm/loaders/GLTFLoader.js').then(({ GLTFLoader }) =>
+      new GLTFLoader().load(src, ({ scene }) => attachModel(scene, false), undefined, attachFallback),
+    ).catch(attachFallback);
+  }
 
   // 시뮬(파란 선 재질 하나를 나눠 씀): 뜨거운 관절만 같은 셰이더의 색만 바꾼 사본(시간 t 는 함께) · 색마다 하나
   const cyberHot = new Map<number, THREE.ShaderMaterial>();
@@ -481,7 +498,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   api.dispose = () => {
     live = false; cancelAnimationFrame(raf); ro?.disconnect(); api.tags.clear(); hand?.dispose();
     cyberHot.forEach((m) => m.dispose());
-    scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose()); });
+    scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!root || !sharedGeometry || !under(o, root)) m.geometry?.dispose();
+      ([] as THREE.Material[]).concat(m.material ?? []).forEach((x) => x.dispose());
+    });
     r.dispose(); r.forceContextLoss();
   };
   return api;
