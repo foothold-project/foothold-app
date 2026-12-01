@@ -91,6 +91,7 @@
 .u4 .addf-r .addf-back{width:40px;height:40px;padding:0;border-radius:50%;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;color:var(--af-ink);cursor:pointer;flex:none}
 .u4.light .addf-r .addf-back{background:rgba(0,0,0,.04);border-color:rgba(0,0,0,.1)}
 .u4 .addf-r .addf-back .ic{width:18px;height:18px}
+.u4 .addf-r .addf-back:disabled{opacity:.55;cursor:default}
 .u4 .addf-r .addf-head .xclose{margin-left:auto;width:40px;height:40px;border-radius:50%;color:#cfd5dc}
 .u4.light .addf-r .addf-head .xclose{color:#1f2421}
 .u4 .addf-pg{display:flex;align-items:center;gap:14px}

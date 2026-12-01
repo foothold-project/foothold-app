@@ -1,6 +1,7 @@
 // 총괄 = 모든 권한(팀장 11/28 · 서버 #544 1 차): 총괄도 실기 조종 · STOP · 조종권 · 자세 · 로봇 붙이기.
 // 남는 관문(서버 조종 스위치 PHONE_DIRECT_REQUIRED · 연결 확인 FIELD_APPROVAL_REQUIRED · 조종권 하나 · 정지 잠김)은 화면이 우회하지 않고 서버 문구 한 줄.
 // 2 차(남 담당 실기의 이름 · 지우기 · 끊기 · 키 재발급 · 담당 바꾸기)는 아직 열지 않고 까닭 한 줄. 운영 관리자 판정은 그대로
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -155,6 +156,7 @@ describe('총괄 = 모든 권한: PC', () => {
     click($('[data-u4-add]')!);
     expect($('[role="dialog"][aria-label="로봇 추가"] [data-u4-kind="real"]')!.getAttribute('aria-checked')).toBe('true');   // 시안 u4_6 실제 · 시뮬 고르기
     click($('[data-u4-next]')!);
+    chooseWired();
     expect(document.querySelector('[role="dialog"][data-u2="u2_connect"] [data-u2-phone]')).not.toBeNull();   // W101 연결 단계 · 「폰으로 보내기」
     expect(document.querySelector('[aria-label="새 로봇 추가"]')).toBeNull();   // 옛 추가 창 0
   });

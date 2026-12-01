@@ -2,6 +2,7 @@
 // 권한은 PhoneScan 과 같은 makers()(운영자 · 자기 담당 실기). 권한이 없으면 단추 대신 까닭 한 줄.
 // 조종 중(#/drive/<id>) ⋯ «지도 스캔» = 시안 u14_2 그대로 조종 화면 위에 스캔 겹(조종 화면 · STOP 은 그대로).
 // fetch 는 가짜 서버(/api/v1 만), WebSocket 은 FakeWS · 8810 · 실기 없음.
+import { chooseWired } from './pairing-helpers';
 import { act } from 'react';
 import { phoneList } from './fixtures';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
@@ -78,6 +79,7 @@ const more = () => $('details.fh-more')!, pair = () => $('[aria-label="새 로�
 /** 폰 브라우저: «로봇 연결»(로봇 0대 = 시안 u13_4) → 6자리 → 이름 → 등록(confirm 답 = done) */
 async function pairTo(done: RobotSummary) {
   await click($('[data-robot-connect]'));   // 로봇 0대 폰 = 시안 u13_4 «로봇 연결»
+  chooseWired();
   setVal($<HTMLInputElement>('[data-pair-digits]')!, '123456');   // 폰 QR(u2_1) 의 6 자리 칸(노트북 코드) · 다 채우면 바로 확인
   await flush();
   routes['POST /pairing/p1/confirm'] = { status: 200, body: done };

@@ -41,6 +41,7 @@ import './proto/u2.pv.css';
 import './screens/u2/u2.css';
 import './screens/u4/pick.css';
 import './screens/u2/robot-add.css';
+import './screens/u2/wifi.css';
 import './screens/u4/u4.css';
 import './proto/u5.css';
 import './realdrive.css';

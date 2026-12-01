@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import type { User } from '../fake';
 import { PairFlow } from '../screens/u2/pairflow';
+import { chooseWired } from './pairing-helpers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,6 +27,9 @@ async function open(ttl = 60_000) {
     ...issue('of1', ttl), state: 'WAITING', pairing_id: null, robot_serial: null, robot_id: null,
   }));
   await act(async () => { root.render(<div className="u4"><PairFlow user={USER} mine={[]} close={() => {}} done={() => {}} /></div>); });
+  expect(offer).not.toHaveBeenCalled();
+  chooseWired(host);
+  await act(async () => {});
   return { offer, poll };
 }
 
@@ -92,6 +96,7 @@ it('서버의 QR 읽음, 연결 요청, 연결 완료를 차례로 보여 준다
   await advance(600);
   expect(row().textContent).toBe('연결 중');
   expect(confirm).toHaveBeenCalledOnce();
+  expect($('[data-u2-back]').hasAttribute('disabled')).toBe(true);
   await act(async () => { connected(ROBOT); });
   await advance(300);
   expect(row().textContent).toBe('끝');

@@ -14,6 +14,7 @@ import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB, qr } from '../phone-offer';
 import { Pick } from '../u4/pick';
+import { WifiStep } from './wifi-step';
 import './robot-add.css';
 
 const NOT_FOUND = '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.';
@@ -64,11 +65,11 @@ const Rows = ({ rows }: { rows: Row[] }) => <ul className="addf-rows" data-u2-kv
 
 /** 로봇 추가 창(실기 · 시뮬 같은 판): 로봇 탭 「로봇 추가」 고르기 창과 같은 자리 · 같은 밝은 유리(.g.modal) · 머리 줄 · 닫기 X · 아래 넓은 단추 둘.
  *  두 칸 · 아래 단추 줄이 같은 두 칸 격자에 맞는다. cls = 창에 더할 class(시뮬 = addf-sim · 왼쪽 칸 520) */
-export function AddModal({ at, title, steps, close, back, children, foot, cls }: { at: string; title: string; steps?: ReactNode; close: () => void; back?: () => void; children: ReactNode; foot?: ReactNode; cls?: string }) {
+export function AddModal({ at, title, steps, close, back, backDisabled, children, foot, cls }: { at: string; title: string; steps?: ReactNode; close: () => void; back?: () => void; backDisabled?: boolean; children: ReactNode; foot?: ReactNode; cls?: string }) {
   const heading = useRef<HTMLSpanElement>(null);
   useEffect(() => { heading.current?.focus(); }, [at]);
   return <><div className="veil" onClick={close} /><div className={`g modal addf${back ? ' addf-r' : ''}${cls ? ` ${cls}` : ''}`} role="dialog" aria-labelledby="addf-title" data-u2={at}>
-    <div className="addf-head">{back && <button type="button" className="addf-back" aria-label="뒤로" onClick={back} data-u2-back>{BACK}</button>}
+    <div className="addf-head">{back && <button type="button" className="addf-back" aria-label="뒤로" onClick={back} disabled={backDisabled} data-u2-back>{BACK}</button>}
       <span className="ttl" id="addf-title" tabIndex={-1} ref={heading}>{title}</span>
       {steps ?? <span />}
       <button type="button" className="xclose" aria-label="닫기" onClick={close} data-u2-close data-u2-back={back ? undefined : ''}>{X}</button></div>
@@ -77,9 +78,15 @@ export function AddModal({ at, title, steps, close, back, children, foot, cls }:
   </div></>;
 }
 
+export function WifiMove({ robotId, close, done, cancel }: { robotId: string; close: () => void; done: () => void; cancel?: AbortSignal }) {
+  return <AddModal at="u4_wifi_move" title="현장 Wi-Fi로 옮기기" close={close} cls="addf-r addf-wifi-move">
+    <WifiStep robotId={robotId} cancel={cancel} finish={done} />
+  </AddModal>;
+}
+
 /** 실기 창(승인 시안 proposal-1130 s3 · W177): 머리 = 뒤로 · 제목 · 단계 막대 셋(.pg) · 지금 단계 이름(.pgn) · 닫기. 단추는 오른쪽 칸 안 큰 단추(.big) */
-function Frame({ at, step, close, back, children }: { at: string; step: number; close: () => void; back?: () => void; children: ReactNode }) {
-  return <AddModal at={at} title="실기 로봇 추가" close={close} back={back ?? close}
+function Frame({ at, step, close, back, backDisabled, children }: { at: string; step: number; close: () => void; back?: () => void; backDisabled?: boolean; children: ReactNode }) {
+  return <AddModal at={at} title="실기 로봇 추가" close={close} back={back ?? close} backDisabled={backDisabled}
     steps={<span className="addf-pg"><ol className="addf-steps" aria-label="실기 등록 단계">{STEPS.map((s, i) => <li key={s} aria-label={s} aria-current={i === step ? 'step' : undefined} data-complete={i < step || undefined} />)}</ol>
       <span className="addf-pgn" data-u2-pgn>{STEPS[Math.min(step, 2)]}</span></span>}>
     {children}</AddModal>;
@@ -234,11 +241,12 @@ function Info({ user, robot, name, setName, owner, setOwner, mission, setMission
 
 export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [state, setState] = useState<At>({ at: 'u2_connect' });
+  const [wired, setWired] = useState(false);
   const [offer, setOffer] = useState<PairingOffered | null>(null), [gen, setGen] = useState(0), [clock, setClock] = useState(Date.now);
   const [ended, setEnded] = useState(false), [phase, setPhase] = useState<QrPhase | null>(null);
   const [sent, setSent] = useState<{ at: string; fresh: boolean } | null>(null), [sending, setSending] = useState(false);
   const [phoneWhy, setPhoneWhy] = useState(phoneOff ? PHONE_OFF : '');
-  const showPhoneSend = state.at === 'u2_connect';
+  const showPhoneSend = wired && state.at === 'u2_connect';
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const working = useRef(false), linked = useRef(false), key = useRef('');
@@ -263,7 +271,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
 
   // 연결: QR 받기 → 1 초마다 읽음 확인. 읽히면 기본 이름으로 등록(confirm)하고 연결 점검으로. 10 초 동안 답이 없으면 서버 무응답 화면
   useEffect(() => {
-    if (state.at !== 'u2_connect') return;
+    if (state.at !== 'u2_connect' || !wired) return;
     const op = new AbortController(), abort = () => op.abort();
     cancel?.addEventListener('abort', abort, { once: true });
     let poll: ReturnType<typeof setTimeout> | undefined, expiry: ReturnType<typeof setTimeout> | undefined;
@@ -368,7 +376,7 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       abort(); clearTimeout(poll); stopClock(); clearTimeout(notice); clearTimeout(complete); clearTimeout(linkTimeout);
       cancel?.removeEventListener('abort', abort);
     };
-  }, [state.at, gen, cancel]);
+  }, [state.at, gen, cancel, wired]);
 
   const sendToPhone = async () => {
     if (!showPhoneSend || working.current || !offer || ended || Date.now() >= Date.parse(offer.expires_at) || phoneWhy || sent?.fresh) return;
@@ -453,7 +461,21 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       {big('다시 점검', { type: 'button', disabled: busy, 'data-u2-retry': '', onClick: () => { setState({ at: 'u2_connect' }); setGen((n) => n + 1); } })}</section>
   </Frame>;
 
-  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}>
+  if (state.at === 'u2_connect' && !wired) return <Frame at={state.at} step={0} close={close}>
+    <WifiStep cancel={cancel} skip={() => setWired(true)} linked={async (status, signal) => {
+      if (status.state === 'READ' && status.pairing_id && status.robot_serial) {
+        const robot = await api.confirmPairing(status.pairing_id, `Go2-${status.robot_serial.replace(/\D/g, '').slice(-4)}`, signal);
+        if (!signal.aborted) finishLink(robot, 'QR', status.robot_serial);
+      } else if (status.state === 'PAIRED' && status.robot_id) {
+        const robot = await api.robot(status.robot_id, signal);
+        if (!signal.aborted) finishLink(robot, 'QR');
+      }
+    }} />
+  </Frame>;
+
+  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close} backDisabled={busy} back={() => {
+    if (!working.current) { setOffer(null); setWired(false); }
+  }}>
     <Connect offer={offer} left={left} ended={ended} expired={expired} phase={phase} busy={busy} sent={sent} sending={sending} showPhoneSend={showPhoneSend} phoneWhy={phoneWhy}
       send={() => void sendToPhone()} renew={() => setGen((n) => n + 1)}
       bad={!!(codeWhy || message)}

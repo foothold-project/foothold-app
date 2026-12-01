@@ -1,0 +1,54 @@
+.wifi-fields,.wifi-form form{display:grid;gap:12px}
+.wifi-form .addf-field{display:grid;gap:6px;min-width:0;margin:0}
+.wifi-form .addf-inp{width:100%;box-sizing:border-box;min-width:0}
+.wifi-input{position:relative;display:block;min-width:0}
+.wifi-input .addf-inp{padding-inline-end:52px}
+.wifi-form .wifi-ssid .addf-inp{padding-inline:40px 12px}
+.wifi-ssid .ic{position:absolute;inset-inline-start:12px;top:50%;transform:translateY(-50%);width:18px;height:18px;fill:none;stroke:currentColor;pointer-events:none}
+.wifi-eye{position:absolute;inset:0 2px 0 auto;width:44px;display:grid;place-items:center;color:inherit;background:none;border:0;cursor:pointer}
+.wifi-eye .ic{width:20px;height:20px;fill:none;stroke:currentColor}
+.wifi-skip{display:flex;align-items:center;gap:8px;min-height:36px;font-size:13px;font-weight:650}
+.wifi-skip input{width:18px;height:18px;accent-color:var(--pr)}
+.wifi-placeholder{width:96px;height:96px;border-radius:16px;padding:24px;background:white;color:#535c64}
+.wifi-network{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0;font-size:14px}
+.wifi-network dd{margin:0;min-width:0;font-weight:750;overflow-wrap:anywhere}
+.wifi-notice{padding:10px 12px;border-radius:12px;background:var(--af-state,var(--paper-2));font-weight:650}
+.wifi-notice[role="status"]{display:flex;align-items:center;gap:8px}
+.wifi-form .wifi-notice[role="alert"]{color:var(--af-bad,var(--stop));background:color-mix(in srgb,var(--af-bad,var(--stop)) 12%,transparent)}
+.wifi-spin{width:14px;height:14px;flex:none;border:2px solid var(--pr);border-right-color:transparent;border-radius:50%;animation:wifi-spin 1s linear infinite}
+.u4 .addf-r .addf-card.wifi-form{gap:14px;overflow:auto}
+.u4 .wifi-form .wifi-primary{width:100%;margin:0;flex:none}
+.u4 .wifi-qr{color:#1f2421}
+.u4 .addf-r .wifi-qr p{color:#5d6573;text-align:center}
+.u4 .wifi-action{display:grid;gap:8px;margin:12px 0}
+.u4 .wifi-action button{justify-content:center;min-height:44px}
+.u4 .wifi-action button:disabled{opacity:.6;cursor:default}
+.u4 .wifi-action p{margin:0;font-size:13px}
+.u4 .modal.addf.addf-r.addf-wifi-move{width:480px;height:auto}
+.u4 .addf-r.addf-wifi-move .addf-cols{grid-template-columns:minmax(0,1fr);height:auto;overflow:auto}
+.u4 .addf-r.addf-wifi-move .wifi-form{padding:6px 0;border:0;background:none}
+.u4 .addf-r.addf-wifi-move .wifi-qr .addf-qr-code{width:220px;height:auto;max-width:100%;aspect-ratio:1}
+
+.u2 .wifi-phone{position:absolute;inset:68px 12px 12px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.u2 .wifi-phone .addf-card{display:flex;flex-direction:column;gap:10px;min-width:0;min-height:0;overflow:auto;padding:16px 18px;border-radius:22px}
+.u2 .wifi-phone .wifi-form{background:var(--card);color:var(--ink-1);border:1px solid var(--rule)}
+.u2 .wifi-phone .wifi-form{padding:10px 16px;gap:6px}
+.u2:not(.light) .wifi-phone .wifi-form{color:var(--ink-1,#fff)}
+.u2 .wifi-phone h3{margin:0;font-size:16px}
+.u2 .wifi-phone p{margin:0;font-size:12.5px;line-height:1.4}
+.u2 .wifi-phone .wifi-qr{align-items:center;justify-content:center;container-type:size;background:#f4f5f2;color:#1f2421;text-align:center}
+.u2 .wifi-qr .addf-qr-code{display:block;flex:none;width:min(220px,100cqw,calc(100cqh - 62px));height:auto;aspect-ratio:1}
+.u2 .wifi-phone .addf-field{gap:3px}
+.u2 .wifi-phone .addf-lab{font-size:13px;font-weight:700;line-height:15px}
+.u2 .wifi-phone .addf-inp{background:var(--paper-2);color:inherit;border:1px solid var(--rule);border-radius:12px;height:44px;padding-inline-start:12px;font:inherit}
+.u2 .wifi-phone .wifi-primary{width:100%;min-height:44px;border-radius:14px;background:var(--pr2);color:white;font-weight:800}
+.u2 .wifi-phone :is(.wifi-fields,.wifi-form form){gap:6px}
+.u2 .wifi-phone .wifi-skip{min-height:44px}
+.u2 .wifi-phone .wifi-placeholder{width:84px;height:84px;padding:20px}
+.wifi-phone-guide{display:flex;align-items:center;gap:10px;min-width:0}
+.wifi-phone-guide img{width:86px;height:62px;object-fit:contain;flex:none}
+.wifi-phone-guide strong{font-size:14px;overflow-wrap:anywhere}
+.wifi-form>*{animation:wifi-in .22s ease-out both}
+@keyframes wifi-in{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+@keyframes wifi-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.wifi-form>*,.wifi-spin{animation:none}}
