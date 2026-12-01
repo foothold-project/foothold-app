@@ -263,7 +263,7 @@ export const BELL_MS = 15_000;
 const BELL_TOP = 5;
 /** route = 알림 주소를 그 화면이 갈 곳으로(폰 조종 화면: 폰 경로 · 조종 중이면 남고 까닭). 없으면 서버 주소 그대로 */
 export type BellRoute = (link: string) => { go?: string; why?: string };
-/** down = 서버 끊김 띠가 떠 있음(폰 조종 화면 · W161): 그동안 칸 안 오류 · 빈 · 불러오는 중 글을 쓰지 않고 받아 둔 목록 그대로(띠 한 곳이 안내). 복귀하면 곧바로 다시 받음 */
+/** down = 서버 끊김 띠가 떠 있음(폰 조종 화면 · W161): 그동안 칸 안 오류 · 빈 · 불러오는 중 글을 쓰지 않고 받아 둔 목록 그대로(띠 한 곳이 안내). 복귀하면 곧바로 다시 받음 · 「모두 읽음」 은 그동안 비활성(회색 · 읽음 POST 0 · W163) */
 export function Bell({ cancel, face, pop, route, down = false }: { cancel?: AbortSignal; face?: (unread: number) => ReactNode; pop?: string; route?: BellRoute; down?: boolean }) {
   const [list, setList] = useState<NotificationList | null>(null), [err, setErr] = useState(''), [why, setWhy] = useState<{ id: string; text: string } | null>(null);   // why = 못 연 알림 id · 까닭(그 줄 아래)
   const whyEl = useRef<HTMLParagraphElement>(null), lang = useLang();
@@ -315,7 +315,7 @@ export function Bell({ cancel, face, pop, route, down = false }: { cancel?: Abor
   return <details ref={box} className={face ? 'ap-bell' : 'fh-more'} data-bell onKeyDown={(e) => { if (e.key === 'Escape' && box.current?.open) { box.current.open = false; box.current.querySelector('summary')?.focus(); } }}>
     <summary aria-label={list ? `알림 안 읽음 ${unread}건` : '알림'}>{face ? face(unread) : <><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.7 21a2 2 0 0 1-3.4 0" /></svg>{unread > 0 && <span className="fh-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}</>}</summary>
     <div className={pop ? `card ${pop}` : 'card'} style={{ whiteSpace: 'normal', width: 'min(360px, 80vw)', maxHeight: '60vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 8 }} aria-label="알림 목록">
-      <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread} onClick={() => { readLocalBell(); if (list?.unread_count) read({ all: true }); }}>모두 읽음</button></div>
+      <div className="fh-row"><b className="fh-grow">알림</b><button type="button" className="btn" disabled={!unread || down} onClick={() => { readLocalBell(); if (list?.unread_count) read({ all: true }); }}>모두 읽음</button></div>
       {err && !down && <div className="fh-row"><p className="fh-msg" role="alert">{err}</p><button type="button" className="btn" onClick={() => get.current()}>다시 시도</button></div>}
       {!!local.length && <ul className="fh-list" data-bell-local>{local.map((x) => <li key={x.id}><button type="button" data-unread={!x.read || undefined} onClick={readLocalBell}>
         {!x.read && <Chip tone="ok" text="새 알림" />}<span className="fh-grow" style={WRAP}><b>{x.title}</b> {x.sub}</span><span className="lbl">{when(new Date(x.at).toISOString())}</span></button></li>)}</ul>}
