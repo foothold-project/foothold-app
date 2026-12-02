@@ -40,7 +40,7 @@ import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoa
 import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
-import { jointName } from '../../proto/u5';
+import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_HEAD, LATCH_LINE, latchLine } from '../../stopcopy';
@@ -127,9 +127,11 @@ const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', 
 /** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D · 조종 큰 보기 3D 둘 다 기본 Front */
 /** 조종 큰 보기 3D 의 Front 거리 = Back 과 같은 2 m(app-design 19:50: 관제 FRONT_DIST 1.25 m 면 발이 동작 단추 줄을 덮음 · 관제 값은 그대로) */
 export const BIG_FRONT_DIST = REAR_DIST;
-export const sideLabel = (front: boolean) => (front ? 'Front' : 'Back');
+/** 시점 단추 글 = 지금 보는 쪽(W100 · mai 20:04 그대로). 낱말은 관제 시점 단추(u5 FACE_LABEL)와 같게 「앞 보기」 · 「뒤 보기」:
+ *  글 길이가 같아 단추 자리가 틀어지지 않음(팀장 12/02 14:30 · 옛 영어 Front · Back) */
+export const sideLabel = (front: boolean) => (front ? FACE_LABEL.front : FACE_LABEL.rear);
 /** 시점 단추의 화면 밖 글(툴팁 없음 · GUARD w100-pre 2-1): 지금 쪽과 누르면 갈 쪽 */
-export const sideAria = (front: boolean) => `시점 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
+export const sideAria = (front: boolean) => `지금 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
 const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */
@@ -664,18 +666,30 @@ export function useIslandPeek<T = string>(): [T | '', (x: T, ms?: number) => voi
   return [peek, flash];
 }
 /** 섬 꼴 바뀜 보간(키 안내 섬 · 알림 섬 같은 움직임): 앞 크기 a → 지금 크기 b 로 폭 · 높이 보간 · 펼칠 때만 글을 늦게 보임(컷 없음) */
-export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w: number; h: number }, grow: boolean) {
+export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w: number; h: number }, grow: boolean, ghost?: HTMLElement | null) {
   clearIslandMotion(el);
-  // 안 글은 다 펼친 꼴의 폭에 못 박아(보간 중 틀만 줄고 펴짐 · 칸 밖은 잘림) 글 줄이 다시 접히며 뒤틀리지 않게(팀장 12/02 14:30 A1 「더 부드럽게 · 안 글씨가 뒤틀리지 않게」)
+  // 안 글은 다 펼친 꼴의 폭에 못 박아(보간 중 틀만 줄고 펴짐 · 칸 밖은 잘림) 글 줄이 다시 접히며 뒤틀리지 않게(팀장 12/02 14:30 A1 「더 부드럽게 · 안 글씨가 뒤틀리지 않게」).
+  //  폭은 소수까지(옛 offsetWidth 는 정수로 깎여 187.1 → 187 px · 접히는 동안 「누르세…」 말줄임, 12/02 A1 검증)
   const body = el.firstElementChild as HTMLElement | null, pin = body ? body.style.width : '';
-  if (body && body.offsetWidth) body.style.width = `${body.offsetWidth}px`;
+  const bw = body?.getBoundingClientRect().width ?? 0;
+  if (body && bw) body.style.width = `${Math.ceil(bw * 100) / 100 + 0.5}px`;
   el.setAttribute('data-morph', '');
   const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: ISLAND_EASE });
-  // 펼칠 때만 글을 늦게(접힐 때 늦추면 빈 띠 · mai 18:18)
-  const fade = grow ? body?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, easing: 'ease-out', fill: 'backwards' }) : undefined;
-  const animations = fade ? [m, fade] : [m];
+  // 앞 꼴의 글(ghost = 바뀌기 전 섬 그림)은 제 크기 그대로 투명도로만 사라지고, 새 글은 늦게 나타난다(접힘 · 펼침 같음 · 12/02 A1 검증 팀장 「안 글씨 안 뒤틀리게」).
+  //  ghost 가 없으면 옛 규칙: 펼칠 때만 글을 늦게(접힐 때 늦추면 빈 띠 · mai 18:18)
+  let out: Animation | undefined;
+  if (ghost) {
+    ghost.setAttribute('aria-hidden', 'true'); ghost.setAttribute('inert', ''); ghost.setAttribute('data-isle-ghost', '');
+    Object.assign(ghost.style, { position: 'absolute', left: '-1px', top: '-1px', margin: '0', translate: 'none', width: `${a.w}px`, height: `${a.h}px`, maxWidth: 'none',
+      background: 'none', borderColor: 'transparent', boxShadow: 'none', backdropFilter: 'none', pointerEvents: 'none', animation: 'none' });
+    el.append(ghost);
+    out = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: KEYS_MORPH_MS * 0.45, easing: 'ease-out', fill: 'forwards' });
+  }
+  const fade = grow || ghost ? body?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, easing: 'ease-out', fill: 'backwards' }) : undefined;
+  const animations = [m, ...(fade ? [fade] : []), ...(out ? [out] : [])];
   islandAnimations.set(el, animations);
   const end = () => {
+    ghost?.remove();
     if (body) body.style.width = pin;
     if (islandAnimations.get(el) !== animations) return;
     islandAnimations.delete(el);
@@ -1705,12 +1719,17 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useLayoutEffect(() => {
     const el = isleEl.current; if (!el) return;
     const b = { w: el.offsetWidth, h: el.offsetHeight, k: isleKey }, a = isleBox.current; isleBox.current = b;
-    if (b.w && a?.k !== b.k) isleLast.current = el.cloneNode(true) as HTMLElement;   // 사라질 때 위로 올릴 그림(꼴이 바뀔 때만 새로)
+    const before = isleLast.current;   // 바뀌기 전 섬 그림 = 꼴 바뀜 보간에서 투명도로 사라질 앞 글(islandMorph ghost)
+    if (b.w && a?.k !== b.k) {   // 사라질 때 위로 올릴 그림(꼴이 바뀔 때만 새로) · 보간 중이면 그 흔적(앞 글 · 보간 표시)은 빼고
+      const shot = el.cloneNode(true) as HTMLElement;
+      shot.querySelectorAll(':scope>[data-isle-ghost]').forEach((g) => g.remove()); shot.removeAttribute('data-morph');
+      isleLast.current = shot;
+    }
     if (!a || a.k === b.k || typeof el.animate !== 'function' || reducedMotion()) return;
     // 폰 알림처럼(팀장 11/29 02:41 · 14:33 · R35 · W180): 나타남 = 3D 칸 위 밖에서 내려옴 · 사라짐 = 마지막 그림이 위로 올라감(옛 제자리 부풀기 scale(.7))
     if (!a.w && b.w) { isleDrop(el); return; }
     if (a.w && !b.w) { isleLift(isleLast.current, el.parentElement, el.nextSibling); isleLast.current = null; return; }
-    if (a.w !== b.w || a.h !== b.h) islandMorph(el, a, b, b.w * b.h > a.w * a.h);
+    if (a.w !== b.w || a.h !== b.h) islandMorph(el, a, b, b.w * b.h > a.w * a.h, before?.cloneNode(true) as HTMLElement | undefined);
   });
   // 「조종 시작」(잠금 풀고 조종)은 섬 오른쪽 끝 한 자리(W118 round 2b · 팀장 01:06)
   // 내 조종 · 잠김이면 이 단추가 잠금 풀기 자리(W133: 아래 조종 단추는 「조종 끝내기」) → 빌린 조종 막음(lentWhy)이어도 보이고 누르면 까닭 · 풀기 표시(data-u4-drive-unlock)는 여기

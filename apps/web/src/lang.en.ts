@@ -315,7 +315,7 @@ export const EN: Record<string, string> = {
   // 2 차: 관제(u5) · 로봇(u4) · 지도(u7) · 임무(u6) · 기록(u8) 탭의 앱 글(서버가 준 이름 · 사건 글은 그대로)
   '새 알림': 'New alerts', '연결 끊김': 'Disconnected', '최근': 'Latest', '건만 보입니다 · 기록에서 모두 보기': 'shown · see all in History', '기록에서 모두 보기': 'See all in History', '로그아웃할까요?': 'Log out?', '로그아웃 확인': 'Confirm log out',
   '타일 보기': 'Tiles', '지도 보기': 'Map', '첫 화면으로': 'Back to start', '전체 보기': 'View all', '임무 중': 'On mission', '충전': 'Charging', '점검': 'Inspection', '연결 중': 'Reconnecting', '시뮬 대기': 'Sim waiting',
-  '정면 상태로 뒤집기': 'Flip to front view', '전면 보기': 'Full view', '뒤 보기': 'Rear view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
+  '정면 상태로 뒤집기': 'Flip to front view', '앞 보기': 'Front view', '전면 보기': 'Front view', '뒤 보기': 'Rear view', '데모 표시': 'Demo label', '모두': 'All', '내 로봇': 'My robots', '뒤 2 m': '2 m behind', '연결': 'Link', '담당자': 'Owner', '할 일': 'Tasks',
   '조 넘기기': 'Change group', '이전 조': 'Previous group', '다음 조': 'Next group', '근무조': 'On duty', '대기조': 'On standby', '운용 조': 'Shift group', '근무조로 옮겼습니다.': 'Moved to on duty.', '대기조로 옮겼습니다.': 'Moved to standby.',
   '작게': 'Smaller', '크게': 'Larger', '로봇이 한 조에 모두 있습니다.': 'All robots are in one group.', '첫 조입니다.': 'This is the first group.', '마지막 조입니다.': 'This is the last group.',
   '정지 잠금': 'Stop latched', '웹 조종 안 됨': 'No web driving', '내 담당 아님': 'Not my robot', '임무가 조종권을 쥠': 'Mission holds control', '조종권 요청이 먼저': 'Request control first', '요청 보냄': 'Request sent', '조종권 회수가 먼저': 'Recall control first', '다른 운영자 조종 중': 'Another operator is driving', '풀기': 'Unlock', '정면 보기': 'Front view', '· 정면 보기': '· front view', '시뮬': 'Sim', '임무 전 · 시뮬 등록': 'Before mission · sim registered', '배터리 해당 없음': 'No battery (sim)', '시뮬 계산': 'Sim calc',
@@ -1938,7 +1938,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^남은 직선 약 (\d+) m( · 다른 층 지점 더)?$/, (m) => `About ${m[1]} m straight-line left${m[2] ? ' · more points on other floors' : ''}`],
   [/^(\d+) 번 지점$/, (m) => `Point ${m[1]}`], [/^(.+?)(?:으로|로) 가는 중$/, (m) => `Heading to ${part(m[1])}`],
   [/^([^·]+) · (.+) (\d+)\/(\d+) 중$/, (m) => `${part(m[1])} · ${m[2]} ${m[3]}/${m[4]} running`],   // 로봇 탭 작은 지도 다른 로봇(임무 이름은 그대로)
-  [/^시점 (Front|Back) · 누르면 (Front|Back)$/, (m) => `View ${m[1]} · press for ${m[2]}`],   // W100 시점 단추 화면 밖 글
+  [/^지금 (앞|뒤) 보기 · 누르면 (앞|뒤) 보기$/, (m) => `${m[1] === '앞' ? 'Front' : 'Rear'} view · press for ${m[2] === '앞' ? 'front' : 'rear'} view`],   // W100 시점 단추 화면 밖 글(12/02 낱말 앞 · 뒤 보기)
   [/^(\d+) 번 지점으로 보냈습니다$/, (m) => `Sent to point ${m[1]}`],
   [/^QR 등록 대기 (\d+)초\. 앱의 로봇 추가 화면을 써 주세요\.$/, (m) => `QR sign-up waiting ${m[1]} s. Use Add robot in the app.`],   // 음성 「QR 등록」 뒤 ScreenState.qr_wait   // W100 조종 중 이전 · 다음 지점
   [/^(\d+) \/ (\d+) 지점 가기 전에 서 있음$/, (m) => `Stopped before waypoint ${m[1]} / ${m[2]}`], [/^(.+) 가기 전에 서 있음$/, (m) => `Stopped before ${m[1]}`],   // 폰 임무 카드 일시정지(지점 이름은 그대로)

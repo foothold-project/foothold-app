@@ -16,7 +16,8 @@
       "condition": "언제나 (조종권 없어도)",
       "actionEn": "Stops immediately and applies the stop lock",
       "wakeEn": "Not required",
-      "conditionEn": "Any time, even without control"
+      "conditionEn": "Any time, even without control",
+      "also": "스톱 · 그만"
     },
     {
       "command": "forward",
@@ -27,18 +28,20 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Moves forward slowly for 1 m",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "전진 · 직진"
     },
     {
       "command": "back",
       "ko": "뒤로 가",
       "en": "Go back",
-      "action": "뒤로 천천히 0.5 m",
+      "action": "뒤로 천천히 0.6 m",
       "wake": "필요",
       "condition": "조종권 · 선 자세",
-      "actionEn": "Moves backward slowly for 0.5 m",
+      "actionEn": "Moves backward slowly for 0.6 m",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "후진 · 뒤로"
     },
     {
       "command": "left",
@@ -49,7 +52,8 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Steps 0.6 m to the left",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "좌로"
     },
     {
       "command": "right",
@@ -60,7 +64,8 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Steps 0.6 m to the right",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "우로"
     },
     {
       "command": "turn_left",
@@ -71,7 +76,8 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Turns 90° left in place",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "좌회전"
     },
     {
       "command": "turn_right",
@@ -82,7 +88,8 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Turns 90° right in place",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "우회전"
     },
     {
       "command": "turn_around",
@@ -93,7 +100,8 @@
       "condition": "조종권 · 선 자세",
       "actionEn": "Turns 180° in place",
       "wakeEn": "Required",
-      "conditionEn": "Control · standing"
+      "conditionEn": "Control · standing",
+      "also": "뒤로 돌아 · 반대로"
     },
     {
       "command": "sit",
@@ -126,7 +134,8 @@
       "condition": "조종권",
       "actionEn": "Stands up",
       "wakeEn": "Required",
-      "conditionEn": "Control"
+      "conditionEn": "Control",
+      "also": "일어서"
     },
     {
       "command": "resume",
@@ -137,7 +146,8 @@
       "condition": "조종권 · 정지 잠금 풀린 뒤",
       "actionEn": "Continues the interrupted mission",
       "wakeEn": "Required",
-      "conditionEn": "Control · stop lock released"
+      "conditionEn": "Control · stop lock released",
+      "also": "계속 가"
     },
     {
       "command": "return",
@@ -148,7 +158,8 @@
       "condition": "조종권 · 진행 중인 임무",
       "actionEn": "Returns to the charging spot, or the starting point",
       "wakeEn": "Required",
-      "conditionEn": "Control · current mission"
+      "conditionEn": "Control · current mission",
+      "also": "귀환 · 집으로 가 · 충전하러 가"
     },
     {
       "command": "status",
@@ -159,7 +170,8 @@
       "condition": "언제나",
       "actionEn": "Reads out the battery level and mission",
       "wakeEn": "Required",
-      "conditionEn": "Any time"
+      "conditionEn": "Any time",
+      "also": "상태 보고 · 상태 말해"
     },
     {
       "command": "Stretch",
@@ -170,7 +182,8 @@
       "condition": "조종권 · 멈춘 상태",
       "actionEn": "Stretches",
       "wakeEn": "Required",
-      "conditionEn": "Control · stopped"
+      "conditionEn": "Control · stopped",
+      "also": "기지개 펴"
     },
     {
       "command": "Hello",
@@ -214,7 +227,8 @@
       "condition": "로봇 마이크로 말할 때",
       "actionEn": "Only starts waiting for a QR",
       "wakeEn": "Required",
-      "conditionEn": "Spoken to the robot microphone"
+      "conditionEn": "Spoken to the robot microphone",
+      "also": "큐알 등록"
     }
   ],
   "replies": [

@@ -53,14 +53,8 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
     {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
-    {at === 'controls' && <Controls admin={admin} cancel={c.cancel} openVoiceGuide={() => setPage('voice')} />}
-    {at === 'voice' && <>
-      <div className="hd"><span className="ttl">음성 명령</span><button type="button" className="btns sb" data-close-voice-guide onClick={() => setPage('controls')}>조작으로 돌아가기</button></div>
-      <div className="pane voice-guide-pane" role="region" aria-label="음성 명령" tabIndex={0}
-        style={{ left: 368, top: 160, width: 1528, height: grow(896) }}>
-        <VoiceGuide />
-      </div>
-    </>}
+    {(at === 'controls' || at === 'voice') && <Controls admin={admin} cancel={c.cancel} openVoiceGuide={() => setPage('voice')} />}
+    {at === 'voice' && <VoiceModal close={() => { setPage('controls'); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-open-voice-guide]')?.focus()); }} />}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {(at === 'robot' || at === 'safety' || at === 'clip') && <OrgPage key={at} page={at} user={c.user} refresh={c.refresh} cancel={c.cancel} />}
     {at === 'system' && <System cancel={c.cancel} toNetwork={() => setPage('network')} />}
@@ -649,6 +643,21 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
           onPointerDown={(e) => { e.preventDefault(); void mic.down(); }} onPointerUp={mic.up} onPointerLeave={mic.up} onPointerCancel={mic.up}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) void mic.down(); }} onKeyUp={(e) => { if (e.key === 'Enter') mic.up(); }} onBlur={mic.up}>
           <svg className="ic" viewBox="0 0 24 24" style={{width:"22px",height:"22px"}}><path d="M12 19v3m7-12v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{mic.on ? '듣는 중 · 떼면 멈춤' : '누르는 동안 듣기'}</button></div></div>
+  </>;
+}
+
+/** 음성 명령 보기 창: 조작 화면 위에 앱의 다른 창(혼잡 시간 추가 · 걷기 모드 바꾸기)과 같은 꼴(가림막 + 밝은 유리 .g.modal · 아래 .mbtn).
+ *  옛 판은 설정 화면 자리를 바꿔 「조작으로 돌아가기」 를 띄웠다(12/02 A4 검증 부분 통과). 닫기 = 단추 · Esc · 가림막 */
+function VoiceModal({ close }: { close: () => void }) {
+  return <>
+    <div className="scrim u9-voice-scrim" onClick={close} />
+    <div className="g modal u9-voice-modal" style={{ width: '1280px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
+      <div style={{ marginTop: '18px' }}><VoiceGuide /></div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '20px' }}>
+        <button type="button" className="mbtn sec" style={{ width: 'calc(50% - 5px)' }} autoFocus data-close-voice-guide onClick={close}>닫기</button></div>
+    </div>
   </>;
 }
 

@@ -61,6 +61,23 @@ describe('배치 · 보간', () => {
     shrink.onfinish();
     expect(el.hasAttribute('data-morph')).toBe(false);
   });
+  it('12/02 A1 검증: 접힐 때 앞 글(ghost)은 제 크기로 투명도만 · 새 글 칸 폭은 소수까지 못 박음(정수로 깎여 말줄임 나던 것) · 끝나면 ghost 지움', () => {
+    const el = document.createElement('div'), content = el.appendChild(document.createElement('div'));
+    content.getBoundingClientRect = () => ({ width: 187.1 } as DOMRect);
+    const morph = { cancel: vi.fn(), onfinish: () => {} }, fade = { cancel: vi.fn() }, out = { cancel: vi.fn() };
+    el.animate = vi.fn().mockReturnValue(morph);
+    content.animate = vi.fn().mockReturnValue(fade);
+    const ghost = document.createElement('div'); ghost.animate = vi.fn().mockReturnValue(out);
+    islandMorph(el, { w: 348, h: 62 }, { w: 249, h: 42 }, false, ghost);
+    expect(parseFloat(content.style.width)).toBeGreaterThanOrEqual(187.1);
+    expect(ghost.parentElement).toBe(el);
+    expect(ghost.style.width).toBe('348px');
+    expect((ghost.animate as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+    expect(content.animate).toHaveBeenCalledOnce();   // 새 글은 늦게 나타남(앞 글이 덮어 빈 띠 없음)
+    morph.onfinish();
+    expect(ghost.parentElement).toBeNull();
+    expect(content.style.width).toBe('');
+  });
   it('GUARD 5d890ced 2 큰 보기 단추 묶음 한 폭', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock>.vgos{width:auto}');
   });

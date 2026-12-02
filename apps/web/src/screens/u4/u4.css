@@ -6,7 +6,7 @@
 /* 목록 배터리는 이름 줄 오른쪽 위에 작게(팀장 20:03 · 14): 아래 줄(「데모 · 조종 중 · 운영자 C」)이 배터리 밑으로 들어가지 않게 */
 .u4 .rcard .rbat{position:absolute;right:12px;top:11px;font-size:12px;white-space:nowrap;line-height:1}
 .u4 .rcard [data-rail-name]{padding-right:40px}
-.u4 .rcard .rbat .bat-body{width:30px;height:15px;border-radius:4px}
+.u4 .rcard .rbat .bat-body{width:34px;height:15px;border-radius:4px}/* 충전 번개 + 「100」 이 안 칸(30 - 테 3)보다 넓어 왼쪽이 잘리던 것 → 34(이름 칸 오른쪽 여백 40 안 · 12/02 K-04) */
 .u4 .rcard .rbat .bat-n{font-size:9.5px}
 .u4 .rcard .rbat .bat-nub{height:6px;width:2px}
 .u4 .rcard .rbat .bat-bolt{width:6px;height:8px}
@@ -583,6 +583,7 @@
 .u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
 .u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}
 .u4 .isle[data-morph] .irows,.u4 .isle[data-morph] .itx{white-space:nowrap}
+.u4 .isle[data-morph] .itx *{text-overflow:clip}/* 보간 중 말줄임 없음 · 칸 밖은 섬 테가 자름(12/02 A1 검증) */
 .u4 .isle[data-morph]>.ibody,.u4 .isle[data-morph]>.kin{flex:none}/* 보간 중 안 글 칸은 못 박은 폭 그대로(islandMorph · 팀장 12/02 14:30 A1) */
 .u4 .isle .irows{display:flex;flex-direction:column;gap:10px}
 .u4 .isle .irow{display:flex;align-items:center;gap:12px;min-width:0}
