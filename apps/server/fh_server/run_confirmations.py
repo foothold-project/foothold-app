@@ -7,11 +7,13 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 from .event_messages import render
-from .models import Event, Robot, Run, RunStep, now
+from .models import Event, Robot, Run, RunStep, ScheduleSlot, now
 
 REQUEST = 'RUN_CONFIRMATION_REQUESTED'
 ANSWER = 'RUN_CONFIRMATION_ANSWERED'
+UNANSWERED = 'RUN_CONFIRMATION_UNANSWERED'
 DEADLINE_S = C.RUN_CONFIRMATION_TIMEOUT_S
+TRANSIT_S = 5
 
 
 def request_event(db, run, request_id=None, *, slot=None):
@@ -62,6 +64,22 @@ def result_matches(db, run, waypoint_idx, step_idx, request_id):
         return False
     response = answer_event(db, run, request_id)
     return response is not None and response.data['approved'] is True
+
+
+def unanswered_matches(db, run, waypoint_idx, step_idx, received):
+    """CONFIRM_UNANSWERED is true only for a duty run (a schedule slot's run) whose recorded request for this
+    step went its whole window with no person's answer. The agent's clock starts before the request reaches
+    the server, so a few seconds of transit are allowed. It is never an approval."""
+    if not run.simulation or db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == run.org_id,
+            ScheduleSlot.run_id == run.id).limit(1)) is None:
+        return None
+    request = request_event(db, run, slot=(waypoint_idx, step_idx))
+    waypoint = db.get(RunStep, (run.id, waypoint_idx))
+    if (request is None or waypoint is None or waypoint.arrived_at is None or request.at < waypoint.arrived_at
+            or received < request.at + timedelta(seconds=DEADLINE_S - TRANSIT_S)
+            or answer_event(db, run, request.data['request_id']) is not None):
+        return None
+    return request
 
 
 def install(app, DB, Identity, fail):

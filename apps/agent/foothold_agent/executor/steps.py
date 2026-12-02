@@ -107,8 +107,9 @@ class ExecutionSupport:
 class StepRunner:
     def __init__(self, support, *, org, robot, run, waypoint, steps, now,
                  capture_timeout_s=3, upload_timeout_s=4, max_attempts=3, operator_request=None, gas_alert=None,
-                 gait_timeout_s=45):
+                 gait_timeout_s=45, unattended=False):
         self.operator_request = operator_request
+        self.unattended = unattended        # 일정 칸 (근무조) 실행: 무응답 확인은 「확인 없음」 으로 넘어간다
         self.gas_alert = gas_alert          # (step_idx, RunGasAlert data without run/waypoint) -> None
         self.gait_timeout = gait_timeout_s
         self.gait_retry_at = None
@@ -149,7 +150,7 @@ class StepRunner:
             self.state = 'READY'
 
     def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, sensor_log_id=None,
-                gas=None, gait=None):
+                gas=None, gait=None, go_on=False):
         step = self.steps[len(self.results)]
         photo = None if receipt is None else {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
         source = step['params'].get('camera', step['params'].get('device'))
@@ -167,7 +168,7 @@ class StepRunner:
         if gait is not None:
             result['gait'] = gait
         self.results.append(result)
-        self.state = 'FAILED' if code else 'DONE' if len(self.results) == len(self.steps) else 'READY'
+        self.state = 'FAILED' if code and not go_on else 'DONE' if len(self.results) == len(self.steps) else 'READY'
         self.remaining = None
         self.packet = None
         self.future = None
@@ -267,7 +268,12 @@ class StepRunner:
             self._gas_tick(step, now)
         elif self.state == 'CONFIRMING':
             if now >= self.deadline:
-                self.fail('ACTION_FAILED', 'Operator confirmation timed out')
+                if self.unattended:
+                    # 근무조 칸 (팀장 원칙: 끝까지 돈다): 아무도 답하지 않은 확인은 승인이 아니다. 「확인 없음」 으로
+                    # 남기고 다음 할 일로 간다. 서버가 칸 실행 · 120 초 · 무응답을 다시 확인한다 (runs.py).
+                    self._result('CONFIRM_UNANSWERED', 'Operator confirmation not answered within 120 s', go_on=True)
+                else:
+                    self.fail('ACTION_FAILED', 'Operator confirmation timed out')
                 return
             if self.confirm_future is not None and self.confirm_future.done():
                 try:

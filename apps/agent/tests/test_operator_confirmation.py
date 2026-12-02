@@ -54,6 +54,49 @@ def test_unanswered_request_fails_at_deadline():
     assert runner.done and runner.results[0]['failure_reason'] == 'Operator confirmation timed out'
 
 
+def test_duty_run_records_no_answer_and_goes_on():
+    """8830 12/03 07:28 K-02 · 07:31 K-05: a duty slot failed ACTION_FAILED because nobody answered in 120 s.
+    A schedule slot's run records CONFIRM_UNANSWERED (not an approval) and does the next step."""
+    from apps.contracts import models as C
+    clock = Clock()
+    support = ExecutionSupport(now=clock, operator_poll=lambda *_: Future())
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()), waypoint=0, now=clock,
+        steps=[dict(action='OPERATOR_CONFIRM', params={'prompt': '출입문 닫힘'}),
+               dict(action='WAIT', params={'seconds': 5})],
+        operator_request=lambda *_: str(uuid4()), unattended=True)
+    runner.tick()
+    clock.t += 120
+    runner.tick()
+    first = runner.results[0]
+    assert (first['status'], first['failure_code']) == ('FAILED', 'CONFIRM_UNANSWERED')
+    assert 'confirmation_id' not in first and runner.state != 'FAILED'
+    C.RunStepResult.model_validate(first)
+    runner.tick()
+    clock.t += 5
+    runner.tick()
+    assert runner.done and runner.state == 'DONE' and runner.results[1]['status'] == 'SUCCEEDED'
+
+
+def test_duty_run_still_fails_when_the_operator_declines():
+    clock, pending = Clock(), Future()
+    support = ExecutionSupport(now=clock, operator_poll=lambda *_: pending)
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()), waypoint=0, now=clock,
+        steps=[dict(action='OPERATOR_CONFIRM', params={'prompt': '확인?'})],
+        operator_request=lambda *_: str(uuid4()), unattended=True)
+    runner.tick()
+    pending.set_result(False)
+    clock.t += 1
+    runner.tick()
+    assert runner.state == 'FAILED' and runner.results[0]['failure_code'] == 'ACTION_FAILED'
+
+
+def test_unanswered_is_only_for_operator_steps():
+    from apps.contracts import models as C
+    with pytest.raises(ValueError, match='unanswered'):
+        C.RunStepResult.model_validate(dict(step_idx=0, action='WAIT', source=None, status='FAILED',
+            failure_code='CONFIRM_UNANSWERED', failure_reason='x', photo=None))
+
+
 def test_confirmation_without_durable_request_id_fails_before_polling():
     clock = Clock()
     support = ExecutionSupport(now=clock, operator_poll=lambda *_: pytest.fail('polled without a request ID'))

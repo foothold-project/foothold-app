@@ -238,6 +238,7 @@ EVENT_MESSAGE_PARAMS = {
     'RUN_CONFIRMATION_REQUESTED': ('time', 'robot'),
     'RUN_GAS_ALERT': ('time', 'robot', 'reason'),  # 가스 측정 (상위 · 가상 값) 주의 · 위험. reason = 「폐수 처리 황화수소 30 초 평균 5.7 ppm 주의」 꼴
     'RUN_CONFIRMATION_ANSWERED': ('time', 'person', 'robot'),
+    'RUN_CONFIRMATION_UNANSWERED': ('time', 'robot'),  # 서버가 남김: 근무조 실행의 운영자 확인 120 초 무응답 (승인 아님)
     'RUN_SERVER_CMD_IGNORED': ('time', 'robot'),
     'VOICE_COMMAND': ('time', 'robot', 'reason'),  # A24 로봇 마이크 음성: reason = 무엇 · 까닭 한 줄 (음성으로 전진함 · 들은 말 X / 음성 못 알아들음 · 들은 말 X / 음성 명령 거절 · 까닭), 틀 '{robot} {reason}'
     'VOICE_SOURCE': ('time', 'robot', 'reason'),  # A25 소리 길: 본체 마이크 · 스피커 / 못 쓰면 까닭 · 앱 소리로

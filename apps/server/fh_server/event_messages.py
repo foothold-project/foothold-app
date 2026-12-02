@@ -221,6 +221,7 @@ TEMPLATES = {
     'RUN_CONFIRMATION_REQUESTED': '{robot} 예행 단계에서 운영자 확인을 요청했습니다.',
     'RUN_GAS_ALERT': '{robot} 가스 측정 {reason} (상위 · 가상 값).',
     'RUN_CONFIRMATION_ANSWERED': '{person}님이 {robot} 예행 확인 요청에 응답했습니다.',
+    'RUN_CONFIRMATION_UNANSWERED': '{robot} 운영자 확인 없음: 2분 안에 응답이 없어 다음 할 일로 넘어갔습니다.',
     'RUN_SERVER_CMD_IGNORED': '{robot} 실행 요청을 적용하지 않았습니다.',
     'RUN_COMPLETED': "{robot}{subject} '{scenario}'를 마쳤습니다. 지점 {points}곳, {minutes}분.",
     'RUN_FAILED': "{robot}의 '{scenario}'가 지점 {step}에서 실패했습니다. 이유: {reason}.",

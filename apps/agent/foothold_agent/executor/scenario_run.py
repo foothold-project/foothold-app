@@ -723,7 +723,8 @@ class ScenarioRun:
                 self.performer = StepRunner(self.support, org=h.verifier.org, robot=h.robot,
                     run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now,
                     operator_request=self._operator_request if h.simulation is True else None,
-                    gas_alert=self._gas_alert)
+                    gas_alert=self._gas_alert,
+                    unattended=str(c['request'].get('request_id', '')).startswith('schedule:'))
                 self.execution = dict(data=data, arrived=self._record_key(arrived),
                                       cancel_started=h.now(), phase='GATING')
                 self._execution_tick()

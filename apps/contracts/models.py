@@ -4018,7 +4018,8 @@ class RunStepResult(Contract):
     status: Literal['SUCCEEDED', 'FAILED']
     failure_code: Literal['UNSUPPORTED', 'CAPABILITY_CHANGED', 'DEVICE_UNAVAILABLE',
                           'NO_FRESH_FRAME', 'CAPTURE_TIMEOUT', 'UPLOAD_FAILED',
-                          'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED'] | None
+                          'STORAGE_UNAVAILABLE', 'INTERRUPTED', 'ACTION_FAILED',
+                          'CONFIRM_UNANSWERED'] | None   # 근무조 (일정 칸) 실행에서 운영자 확인 120 초 무응답: 다음 할 일로 넘어감
     failure_reason: str | None = Field(max_length=512)
     photo: RunPhotoReference | None
     confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
@@ -4056,6 +4057,8 @@ class RunStepResult(Contract):
             raise ValueError('successful GAIT_SWITCH requires the new gait')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
+        if self.failure_code == 'CONFIRM_UNANSWERED' and self.action != 'OPERATOR_CONFIRM':
+            raise ValueError('only an operator step can go unanswered')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
             raise ValueError('confirmation receipt requires a successful operator step')
         if self.sensor_log is not None and (self.action, self.source, self.status) != ('SENSOR_LOG', 'battery', 'SUCCEEDED'):

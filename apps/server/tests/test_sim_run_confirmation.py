@@ -150,3 +150,48 @@ def test_confirmation_receipt_cannot_attest_success(confirmation, invalid):
         seq = 6
     result = confirmation_result(request['request_id'])
     assert save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', seq, results=result))['code'] == 'RUN_REPORT_PLAN'
+
+
+def unanswered_result():
+    return dict(mode='EXECUTED', run_contract='scenario/2', execution_capability_revision=7, steps=[
+        dict(step_idx=0, action='OPERATOR_CONFIRM', source=None, status='FAILED', failure_code='CONFIRM_UNANSWERED',
+             failure_reason='Operator confirmation not answered within 120 s', photo=None)])
+
+
+@pytest.mark.parametrize('case', ['duty', 'not_duty', 'early', 'answered'])
+def test_duty_run_records_unanswered_confirmation_and_goes_on(confirmation, monkeypatch, case):
+    """8830 12/03 07:28 K-02 · 07:31 K-05: duty runs failed because nobody answered. A schedule slot's run may record
+    CONFIRM_UNANSWERED after the whole window with no answer: the waypoint is DONE and the control room gets a
+    RUN_CONFIRMATION_UNANSWERED event (no person, not an approval). Anything else stays a rejected report."""
+    from apps.server.fh_server import runs as runs_module
+    from apps.server.fh_server.models import Event, Run, RunStep, ScheduleSlot, now
+    from .test_runs import stored
+    s, client, headers, request = confirmation
+    performing(s)
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 4, request))['t'] == 'run.recorded'
+    run = next(r for r in stored(s, Run) if str(r.id) == request['run_id'])
+    if case != 'not_duty':
+        with s['factory']() as db:
+            db.add(ScheduleSlot(org_id=run.org_id, robot_id=run.robot_id, scenario_id=run.scenario_version_id,
+                scenario_version=1, start_at=run.started_at, end_at=run.started_at + timedelta(minutes=30),
+                kind='CONFIRMED', memo='', created_by=run.started_by, run_id=run.id, run_state='STARTED', run_at=now()))
+            db.commit()
+    if case == 'answered':
+        path = P + '/runs/{run_id}/confirmations/{request_id}'.format(**request)
+        assert client.post(path, headers=headers, json={'approved': True}).status_code == 200
+    requested_at = next(row.at for row in stored(s, Event) if row.code == 'RUN_CONFIRMATION_REQUESTED')
+    wait = 60 if case == 'early' else C.RUN_CONFIRMATION_TIMEOUT_S - 2
+    monkeypatch.setattr(runs_module, 'now', lambda: requested_at + timedelta(seconds=wait))
+    receipt = save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', 5, results=unanswered_result()))
+    codes = [x['code'] for x in client.get(P + '/events', headers=headers).json()['items']]
+    if case != 'duty':
+        assert receipt.get('code') == 'RUN_REPORT_PLAN', receipt
+        assert 'RUN_CONFIRMATION_UNANSWERED' not in codes
+        return
+    assert receipt['t'] == 'run.recorded', receipt
+    step = next(r for r in stored(s, RunStep) if str(r.run_id) == request['run_id'] and r.idx == 0)
+    assert step.status == 'DONE' and step.results['steps'][0]['failure_code'] == 'CONFIRM_UNANSWERED'
+    assert codes.count('RUN_CONFIRMATION_UNANSWERED') == 1 and 'RUN_CONFIRMATION_ANSWERED' not in codes
+    unanswered = next(r for r in stored(s, Event) if r.code == 'RUN_CONFIRMATION_UNANSWERED')
+    assert unanswered.user_id is None and unanswered.severity == 'WARN'
+    assert unanswered.data['request_id'] == request['request_id'] and '운영자 확인 없음' in unanswered.message
