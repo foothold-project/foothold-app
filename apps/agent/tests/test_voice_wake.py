@@ -44,6 +44,23 @@ def test_english_alias():
     assert match('hey football', ['풋홀드', 'foothold']) is None
 
 
+@pytest.mark.parametrize('text, woke', [
+    ('풋홀드.', False), ('풋홀드 앞으로 가', False),  # 이름만: 안내 글 탓에 「돌아」 를 「풋홀드.」 로 적은 헛깨움 (12/03)
+    ('헤이 풋홀드.', True), ('해이풋홀드', True), ('비이 풋홀드', True), ('Hey 풋홀드', True), ('하이, 풋홀드', True),
+    ('에이 풋홀드 앞으로 가', True), ('헤이 폿폴드', True), ('돌아', False),
+])
+def test_wake_needs_the_greeting(text, woke):
+    assert (match(text, NAMES, greeting=True) is not None) == woke
+    flow = Flow(lambda pcm: text, NAMES, now=Clock())
+    assert (flow.step(b'x')[0] != 'ignore') == woke
+
+
+def test_name_only_still_strips_the_name_and_stops():
+    from foothold_agent.voice.wake import stop_said
+    assert match('풋홀드 앞으로 가', NAMES)[1] == '앞으로가'  # 서버가 명령에서 이름을 뺄 때 (greeting 없음) 는 그대로
+    assert stop_said('풋홀드 멈춰', NAMES)  # 정지는 이름만 불러도
+
+
 def tone(sec, db=-20.0):
     import math
     amp = 32768 * 10 ** (db / 20)

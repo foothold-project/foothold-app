@@ -42,6 +42,18 @@ def names(realtime, robot_id):
     return [n for n in [name, *extra] if n]
 
 
+def agent_prompt(called):
+    """로봇 마이크 받아쓰기 안내 글: 부를 이름 + 낱말표 (/voice/wake 와 같은 꼴)."""
+    return ' '.join('헤이 ' + n + '.' for n in called) + ' ' + PROMPT
+
+
+def agent_result(transcript, called):
+    """「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2)."""
+    from apps.agent.foothold_agent.voice.wake import match
+    hit = match(transcript, called)
+    return result(transcript, parse(hit[1] if hit is not None else transcript))
+
+
 def install(app, realtime, api_error, stop_records):
     from apps.agent.foothold_agent.voice.wake import match, stop_phrase
 
@@ -81,9 +93,8 @@ def install(app, realtime, api_error, stop_records):
         sent = [n.strip()[:32] for n in unquote(request.headers.get('x-fh-voice-names', '')).split(',') if n.strip()][:8]
         called += [n for n in sent if n not in called]  # 로봇이 깨움에 쓰는 이름도 (Codex 8 차 P2)
         # 로봇 마이크 (A25): 깨움 판정도 이 글로 하므로 이름을 미리 알려 준다 (/voice/wake 와 같은 안내).
-        transcript = await transcribe(realtime, audio, api_error, prompt=' '.join('헤이 ' + n + '.' for n in called) + ' ' + PROMPT)
-        hit = match(transcript, called)  # 「헤이 <이름> 앞으로 가」 한숨: 이름을 뺀 뒤 명령을 고른다 (이름에 명령 낱말이 있어도 · Codex 7 차 P2)
-        return result(transcript, parse(hit[1] if hit is not None else transcript)).model_dump(mode='json')
+        transcript = await transcribe(realtime, audio, api_error, prompt=agent_prompt(called))
+        return agent_result(transcript, called).model_dump(mode='json')
 
     @app.post('/api/v1/agent/voice/command')
     async def agent_voice_command(request: Request):

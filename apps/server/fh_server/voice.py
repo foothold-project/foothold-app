@@ -60,7 +60,9 @@ WORDS = {
 ENDINGS = ('', '해', '해요', '해줘', '해주세요', '하세요', '하라', '요', '줘', '주세요')
 PHRASES = {phrase + ending: name for name, phrases in WORDS.items() if name != 'stop'
            for phrase in phrases for ending in ENDINGS}
-PROMPT = '전진, 후진, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 상태 알려줘.'
+# 받아쓰기 안내 글 (낱말표의 말을 미리 알려 줌). 「앞으로 · 앞으로 가 · 뒤로 가」 가 없어 같은 소리를 로봇 안 받아쓰기
+# (안내 글에 「앞으로 가」 있음) 는 「앞으로.」 로, 서버는 「아트로」 · 「하드로프」 로 적었다 (12/03 드라이런).
+PROMPT = '전진, 앞으로, 앞으로 가, 후진, 뒤로 가, 왼쪽, 오른쪽, 돌아, 멈춰, 정지, 재개, 복귀, 앉아, 엎드려, 일어나, 상태 알려줘.'
 
 
 def parse(text):

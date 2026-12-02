@@ -51,11 +51,13 @@ def jamo(text):
     return ''.join(out)
 
 
-def match(text, names, threshold=0.75):
+def match(text, names, threshold=0.75, greeting=False):
     """들린 글이 「헤이 <이름>」 으로 시작하면 (점수, 남은 글) · 아니면 None.
 
     이름은 자모로 풀어 비슷함 (difflib) 을 본다. 받아쓰기가 「풋홀드」 를 「폿폴드」 로 적어도 맞게.
     앞에 붙은 「헤이」 는 없어도 되지만 그때는 이름만으로 더 높은 점수를 요구한다 (아무 말이나 깨우지 않게).
+    greeting=True (깨움 판정): 「헤이」 (또는 그 비슷한 소리) 가 실제로 들려야 한다. 받아쓰기 안내 글에 「헤이 <이름>」 이 있어
+    짧은 다른 말 (「돌아」 0.4 s) 을 이름 그대로 「풋홀드.」 로 적는 일이 있었다 (12/03 드라이런 4 번 중 1 번 헛깨움).
     """
     f = flat(text)
     if not f:
@@ -67,6 +69,8 @@ def match(text, names, threshold=0.75):
             continue
         for hey in ('',) + HEY:
             if hey and not f.startswith(hey):
+                continue
+            if greeting and not hey:
                 continue
             rest = f[len(hey):]
             # 이름 길이 근처의 앞부분을 잘라 견준다 (한 글자 덜 · 더 들린 경우까지).
@@ -82,7 +86,12 @@ def match(text, names, threshold=0.75):
         for cut in range(1, min(len(f), len(name) + 5) + 1):
             matcher = SequenceMatcher(None, whole, jamo(f[:cut]))
             score = matcher.ratio()
-            named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in matcher.get_matching_blocks())
+            blocks = matcher.get_matching_blocks()
+            named = sum(max(0, min(a + size, len(whole)) - max(a, greet)) for a, _, size in blocks)
+            # 깨움 판정에서는 「헤이」 자모 넷 중 둘은 맞아야 (해이 · 비이 · 에이 는 됨, 이름만은 안 됨)
+            hey_heard = sum(max(0, min(a + size, greet) - a) for a, _, size in blocks if a < greet)
+            if greeting and hey_heard < 2:
+                continue
             if score >= threshold + 0.03 and named >= threshold * len(n) and (best is None or score > best[0]):
                 best = (round(score, 3), f[cut:])
     return best
@@ -199,7 +208,7 @@ class Flow:
         if stop_said(heard, self.names, self.threshold):  # 정지 말이 먼저 (헤이 <이름> 멈춰 도 서버 없이 · Codex 5 차 P2)
             self.last = {'heard': heard, 'score': None}
             return 'stop', utterance
-        hit = match(heard, self.names, self.threshold)
+        hit = match(heard, self.names, self.threshold, greeting=True)  # 깨움은 「헤이 <이름>」 이 들릴 때만
         self.last = None if hit is None else {'heard': heard, 'score': hit[0]}
         if hit is None:
             return 'ignore', None

@@ -44,6 +44,8 @@ def test_result_shapes():
     assert (status.command, status.drive, status.run_op, status.posture, status.stop_delivered) == ('status', None, None, None, None)
     assert {'lie_down', 'status'} <= set(C.VoiceCommand.__args__) and len(C.VoiceCommand.__args__) == 14
     assert '엎드려' in V.PROMPT and '상태' in V.PROMPT
+    # 12/03: 「앞으로」 가 없어 서버만 「아트로」 로 적음. 낱말표의 이동 말이 안내 글에 다 있어야
+    assert all(w in V.PROMPT for w in ('앞으로', '앞으로 가', '뒤로 가', '돌아', '전진'))
     unknown = V.result('안녕하세요', None)
     assert (unknown.command, unknown.drive, unknown.run_op, unknown.posture) == (None, None, None, None)
     # Every drive is inside the simulation box the screen cmd path accepts.
