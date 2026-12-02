@@ -91,6 +91,9 @@ EVENT_MESSAGE_PARAMS = {
     'STOP_REQUESTED': ('time', 'person', 'robot'),
     'STOP_REQUEST_CONFIRMED': ('time', 'robot'),
     'RECORD_MARKED': ('time', 'person', 'robot'),
+    'ROBOT_FALL_OBSERVED': ('time', 'robot'),
+    'ROBOT_FALL_RECOVERED': ('time', 'robot'),
+    'GAIT_CHANGED': ('time', 'person', 'robot', 'action'),
     'CLIP_EXPIRED': ('time', 'count', 'count_text', 'robot'),
     'CLIP_EXPIRE_REFUSED': ('time', 'count', 'count_text', 'reason', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
@@ -263,6 +266,7 @@ NOTICE_TITLE_CODES = (
     'NOTICE_APPROVAL_CANCELED', 'NOTICE_APPROVAL_STALE', 'NOTICE_ASSIGNMENT_STALE', 'NOTICE_LEASE_REQUESTED',
     'NOTICE_LEASE_PERIOD_END', 'NOTICE_LEASE_OWNER_CHANGED',
     'NOTICE_LINK_LOST', 'NOTICE_BATTERY_LOW', 'NOTICE_ROUTE_DEVIATION', 'NOTICE_RUN_FAILED', 'NOTICE_RUN_COMPLETED',
+    'NOTICE_ROBOT_FALL_OBSERVED',
 )
 
 # notification body codes: values only, the screen writes the sentence (no server KO template, not an event code).

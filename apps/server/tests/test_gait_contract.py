@@ -12,6 +12,44 @@ from .test_server_drive_flag_stop import relay  # noqa: F401
 from .test_realtime import app_token, hello, receive, reply, screen, send, state, take
 
 
+def test_gait_history_records_observed_stages_once(trial, seeded):
+    rid = seeded['robots']['mine']
+    owner = app_token(trial)
+    with trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop'); receive(ag, 'field_approval')
+        with screen(trial, owner) as ws:
+            lease = take(ws, ag, rid)
+            assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+
+            def report(mode, posture, status=None, *, wait=True):
+                gait = dict(gait=mode, available=['classic', 'start'])
+                result = (dict(request_id=ident, gait='classic', status=status,
+                               code='OK', sdk_code=None) if status else None)
+                ag.send_json(unlatched(3, gait=gait, posture=dict(state=posture, mode=None), gait_result=result))
+                if wait:
+                    receive(ws, 'state', predicate=lambda m: (m.get('posture') or {}).get('state') == posture)
+
+            report('start', 'STANDING')
+            ident = send(ws, 'gait', rid, lease_id=lease, gait='classic')
+            assert reply(ws, ident)['ok']
+            assert receive(ag, 'gait')['request_id'] == ident
+            report('start', 'SITTING', 'RUNNING')
+            report('classic', 'STANDING', 'SUCCEEDED', wait=False)
+            completed = receive(ws, 'event', predicate=lambda m: m['code'] == 'GAIT_CHANGED')
+            report('classic', 'STANDING', 'SUCCEEDED')
+    detail = trial.get('/api/v1/events/' + completed['id'], headers=owner).json()
+    assert detail['user_id'] == str(seeded['users']['one'])
+    assert (detail['data']['from'], detail['data']['to']) == ('start', 'classic')
+    change = detail['data']['mode_change']
+    assert change['screen'] == 'app_robot'
+    assert [stage['step'] for stage in change['stages']] == ['STOPPED', 'SELECTED', 'SAT', 'STOOD']
+    assert change['elapsed_ms'] >= 0
+    items = trial.get('/api/v1/events', params={'code': 'GAIT_CHANGED'}, headers=owner).json()['items']
+    assert [event['id'] for event in items] == [completed['id']]
+
+
 def unlatched(gen, **kw):
     return dict(state(gen, **kw), latched=False)
 
@@ -89,13 +127,17 @@ def test_latched_robot_refuses_gait_with_latched_code(trial, seeded):
                 receive(ag, 'gait', timeout=0.5)
 
 
-@pytest.mark.parametrize('username', ['admin', 'two'])
-def test_non_owner_and_admin_cannot_send_gait(trial, seeded, username):
+@pytest.mark.parametrize('username, reason', [('admin', 'LEASE_MISMATCH'), ('two', 'NOT_ROBOT_OWNER')])
+def test_online_gait_requires_owner_permission_and_lease(trial, seeded, username, reason):
     rid = seeded['robots']['mine']
-    with screen(trial, app_token(trial, username)) as ws:
-        result = reply(ws, send(ws, 'gait', rid, lease_id=str(uuid4()), gait='classic'))
-        assert result['ok'] is False
-        assert result['error']['code'] in ('ADMIN_NO_REAL_CONTROL', 'NOT_ROBOT_OWNER')
+    with trial.websocket_connect('/api/v1/agent/ws', headers={
+            'authorization': 'Bearer fake-test-' + str(rid)}) as ag:
+        ag.send_json(hello())
+        receive(ag, 'lease'); receive(ag, 'stop'); receive(ag, 'field_approval')
+        with screen(trial, app_token(trial, username)) as ws:
+            result = reply(ws, send(ws, 'gait', rid, lease_id=str(uuid4()), gait='classic'))
+            assert result['ok'] is False
+            assert result['error']['code'] == reason
 
 
 def prepare(relay, gait='sport'):

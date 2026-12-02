@@ -703,6 +703,27 @@ MessageParamsByCode = create_model('MessageParamsByCode', __base__=Contract, __d
     **{code: (_message_params_model(code, params), ...) for code, params in MESSAGE_PARAMS.items()})
 
 
+class RecordFallFacts(Contract):
+    """Optional Event.data.fall fields measured for a fall. Null means unavailable."""
+    floor_name: str | None
+    position_m: tuple[float, float] | None
+    peak_tilt_deg: float | None = Field(ge=0, le=180)
+    prior_speed_mps: float | None = Field(ge=0)
+    notification_recipients: list[str] | None
+
+
+class RecordModeStage(Contract):
+    step: Literal['STOPPED', 'SELECTED', 'SAT', 'STOOD']
+    at: UTCDateTime
+
+
+class RecordModeChange(Contract):
+    """Event.data.mode_change for a confirmed gait transition."""
+    stages: list[RecordModeStage] = Field(min_length=2, max_length=4)
+    screen: Literal['web_robot', 'app_robot'] | None
+    elapsed_ms: int = Field(ge=0)
+
+
 class Event(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields('message_code', 'message_params'))
     id: str = Field(pattern=r'^[0-9]+$')
@@ -729,6 +750,11 @@ class EventList(Contract):
 
 
 DecimalID = Annotated[str, Field(pattern=r'^[1-9][0-9]{0,18}$')]
+
+
+EventExportFormat = Literal['csv', 'json']
+EventExportJSON = list[Event]
+EventHistorySource = Literal['sim_history']
 
 
 class Notification(Contract):
@@ -794,7 +820,11 @@ def clip_wanted(severity, chosen):
     return chosen is not False
 
 
+RecordVideoSource = Literal['go2_front', 'simulation_camera']
+
+
 class EventClip(Contract):
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('source', 'recovered_at'))
     clip_id: UUID | None = Field(description='만든 영상 번호. 만들기 전(NOT_BUILT)에는 null')
     event_id: DecimalID
     robot_id: UUID
@@ -803,6 +833,9 @@ class EventClip(Contract):
     status: ClipStatus
     url: str | None = Field(description='READY 일 때만 값')
     reason: str | None = Field(description='NOT_BUILT · FAILED 의 까닭 코드 (예: CLIP_PIPELINE_NOT_BUILT)')
+
+    source: RecordVideoSource | None = Field(default=None, exclude_if=lambda value: value is None)
+    recovered_at: UTCDateTime | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def consistent(self):
@@ -816,6 +849,8 @@ class EventClip(Contract):
             raise ValueError('NOT_BUILT and FAILED need a reason')
         if self.end_at is not None and self.end_at < self.start_at:
             raise ValueError('end_at before start_at')
+        if self.recovered_at is not None and (self.end_at is None or not self.start_at <= self.recovered_at <= self.end_at):
+            raise ValueError('recovery lies outside the clip')
         return self
 
 
@@ -875,6 +910,12 @@ class RecordMarkRequest(Contract):
 class RecordMarkResult(Contract):
     event: Event
     clip: EventClip | None = Field(description='영상을 남기지 않는 사건(INFO 등)은 null')
+
+
+class RecordMarkSource(Contract):
+    """Event.data.mark_source: archive event and time used instead of live frames."""
+    event_id: DecimalID
+    at: UTCDateTime
 
 
 # Canonical IDs in mobile/sim/policy-modes.js. go2-demo is display-only;
@@ -5064,3 +5105,6 @@ REQUEST_MODELS.add(RecordMarkRequest)
 
 REQUEST_MODELS.update({RunPrecheckRequest, MapAlignmentSet})
 TOP.update(RunPrecheckKey=RunPrecheckKey)
+
+TOP.update(EventExportFormat=EventExportFormat, EventExportJSON=EventExportJSON)
+TOP.update(EventHistorySource=EventHistorySource)

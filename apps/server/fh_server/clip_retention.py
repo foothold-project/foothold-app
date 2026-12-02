@@ -38,6 +38,12 @@ def clip_id(event):
     return event.data['joint_log']['video']['id']
 
 
+def scene_mark():
+    """Media from the mark endpoint itself. A robot report cannot set the rendered code."""
+    return ((Event.code == 'RECORD_MARKED') & Event.message_code.is_not_distinct_from('RECORD_MARKED')
+            & Event.user_id.is_not(None) & Event.data['mark_source']['event_id'].as_string().is_not(None))
+
+
 def markers(org_id, code=CODE):
     """Server-written expiry markers of one org (agent events cannot forge message_code)."""
     mark = aliased(Event)
@@ -66,7 +72,7 @@ def due(db, org_id, cutoff, limit):
     runs = select(Run.id).where(Run.org_id == org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE,
                                 Run.status.in_(TERMINAL))
     return db.scalars(select(Event)
-        .where(Event.org_id == org_id, Event.run_id.in_(runs), video.is_not(None),
+        .where(Event.org_id == org_id, Event.run_id.in_(runs) | scene_mark(), video.is_not(None),
                Event.at < cutoff, ~marked(org_id), ~marked(org_id, REFUSED))
         .order_by(Event.at, Event.id).limit(limit)).all()
 

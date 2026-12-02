@@ -319,6 +319,9 @@ class Peer:
     phone_revoke_retry: int | None = None
     floor_token: tuple | None = None
     joint_temps: JointTempWatch = field(default_factory=JointTempWatch)  # agent peer: joint temperature window
+    fall_upright: tuple | None = None
+    fall_incident: tuple | None = None
+    pending_gait_records: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -368,6 +371,9 @@ class PolicyBatch(dict):
 class Realtime:
     def __init__(self, settings, factory, authorize, api_error, clock=time.monotonic):
         self.settings = settings
+        from .incident_capture import FrontIncidentRecorder
+        ffmpeg = getattr(settings, 'incident_ffmpeg', None)
+        self.incidents = FrontIncidentRecorder(settings.files_root, settings.org_id, ffmpeg) if ffmpeg else None
         # ACK commits have their own bounded write pool. A dead DB must not
         # retain a robot's single in-flight slot indefinitely after WS timeout.
         self.phone_ack_engine = create_engine(settings.database_url,pool_size=2,max_overflow=0,pool_timeout=.5,
@@ -642,6 +648,8 @@ class Realtime:
             return
         if hasattr(self, 'drive_media'):
             await self.drive_media.close()
+        if self.incidents:
+            await asyncio.gather(*self.incidents.tasks)
         await self.inventory.close()
         for task in self.tasks + list(self.archive_closers) + list(self.deferred_alerts):
             task.cancel()
@@ -2735,6 +2743,51 @@ class Realtime:
             raise LeaseError('GAIT_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
         if not self.put(peer, body):
             raise LeaseError('ROBOT_OFFLINE', '로봇 연결이 끊겼습니다.', 503)
+        current = (peer.state.get('gait') or {}).get('gait')
+        if current and current != msg.gait:
+            tick, selected = self.clock(), now()
+            pending = peer.pending_gait_records
+            if len(pending) >= 16:
+                pending.pop(next(iter(pending)))
+            pending[msg.id] = dict(user=actor.user, screen={'web': 'web_robot', 'app': 'app_robot'}.get(actor.client),
+                source=current, target=msg.gait, tick=tick, stopped_tick=peer.state_received_at,
+                stages=[C.RecordModeStage(step='STOPPED', at=selected - timedelta(seconds=max(0, tick - peer.state_received_at))),
+                        C.RecordModeStage(step='SELECTED', at=selected)])
+
+    def record_gait_state(self, rid, peer, msg):
+        pending = getattr(peer, 'pending_gait_records', None)
+        if not pending:
+            return
+        tick = self.clock()
+        for identifier, record in tuple(pending.items()):
+            if tick - record['tick'] > 25:
+                pending.pop(identifier)
+        result = msg.gait_result
+        change = pending.get(result.request_id) if result is not None else None
+        if change is None or change['target'] != result.gait:
+            return
+        if result.status in ('FAILED', 'REJECTED'):
+            pending.pop(result.request_id)
+            return
+        posture = msg.posture.state if msg.posture else None
+        stages = change['stages']
+        stamp = max(now(), stages[-1].at)
+        if posture == 'SITTING' and stages[-1].step == 'SELECTED':
+            stages.append(C.RecordModeStage(step='SAT', at=stamp))
+        if result.status != 'SUCCEEDED' or msg.gait is None or msg.gait.gait != result.gait:
+            return
+        if posture in ('SITTING', 'LYING', 'TRANSITIONING'):
+            return
+        if posture == 'STANDING' and stages[-1].step == 'SAT':
+            stages.append(C.RecordModeStage(step='STOOD', at=stamp))
+        detail = C.RecordModeChange(stages=stages, screen=change['screen'],
+                                   elapsed_ms=max(0, round((tick - change['stopped_tick']) * 1000)))
+        pending.pop(result.request_id)
+        if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+            return
+        self.queue_audit(Effect('audit', rid, dict(op='GAIT_CHANGED', at=stamp, user_id=change['user'],
+            data={'request_id': result.request_id, 'action': result.gait, 'from': change['source'], 'to': result.gait,
+                  'mode_change': detail.model_dump(mode='json'), 'clip': False})))
 
     async def screen_watch(self, peer):
         try:
@@ -3362,6 +3415,9 @@ class Realtime:
                 self.apply(self.arbiter.tick())
                 if msg.t == 'state':
                     accepted = self.accept_state(rid, peer, msg)
+                    if (accepted and self.incidents and not peer.simulation and msg.robot_info is not None
+                            and msg.robot_info.fallen is False and msg.posture is not None and msg.posture.state == 'STANDING'):
+                        self.incidents.standing(rid, now())
                     if accepted and self.clock() - peer.path_sample_at >= 1:
                         peer.path_sample_at = self.clock()
                         if peer.record_pose is not None and not peer.run_reports.full():
@@ -3550,6 +3606,7 @@ class Realtime:
         Realtime.accept_resume_result(peer, data.get('run_result'))
         peer.state['gait'] = data.get('gait')
         peer.state['gait_result'] = data.get('gait_result')
+        Realtime.record_gait_state(self, rid, peer, msg)
         peer.state['action_result'] = data.get('action_result')
         peer.state['control'] = data.get('control')
         peer.state['response_health'] = data.get('response_health')
@@ -3589,6 +3646,8 @@ class Realtime:
             peer.record_pose = dict(pose)
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
                 if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
+        if msg.robot_info is not None:
+            Realtime.watch_fall(self, rid, peer, msg)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)
         mission = getattr(peer, 'real_mission', None)
         result = data.get('run_result') or {}
@@ -3646,6 +3705,41 @@ class Realtime:
                 return  # this robot's history is full: no alert may block its source
             self.queue_audit(Effect('audit', rid, {'op': code, 'code': code, 'severity': 'WARN',
                                                    'data': data, 'at': now()}))
+
+    def watch_fall(self, rid, peer, msg):
+        info = msg.robot_info
+        if info.fallen is None:
+            return
+        roll, pitch = info.attitude.roll, info.attitude.pitch
+        tilt = (math.degrees(math.acos(max(-1., min(1., math.cos(roll) * math.cos(pitch)))))
+                if roll is not None and pitch is not None else None)
+        at = self.clock()
+        incident = getattr(peer, 'fall_incident', None)
+
+        def enqueue_fall(op, severity, data):
+            if isinstance(self.audit, FairAuditQueue) and not self.audit.admission_open(rid):
+                return False
+            return self.queue_audit(Effect('audit', rid, dict(op=op, at=now(), severity=severity, data=data)))
+
+        if not info.fallen:
+            if incident:
+                enqueue_fall('ROBOT_FALL_RECOVERED', 'INFO', dict(incident=incident[0], peak_tilt_deg=incident[1], clip=False))
+            peer.fall_incident = None
+            peer.fall_upright = at, msg.speed
+            return
+        if incident:
+            if tilt is not None and (incident[1] is None or tilt > incident[1]):
+                peer.fall_incident = incident[0], tilt
+            return
+        upright = getattr(peer, 'fall_upright', None)
+        peer.fall_upright = None
+        if upright is None or at - upright[0] > .5:
+            return
+        pose = peer.record_pose or {}
+        identifier = str(uuid4())
+        if enqueue_fall('ROBOT_FALL_OBSERVED', 'ERROR', dict(incident=identifier, clip=True, pose=pose,
+                                           prior_speed_mps=upright[1], peak_tilt_deg=tilt)):
+            peer.fall_incident = identifier, tilt
 
     def adopt_temp_policy(self, policy, read_at):
         # A hello read that started before a published PATCH is older than that PATCH: drop it.
@@ -3742,10 +3836,27 @@ class Realtime:
             else:
                 ev.category = CATEGORIES.get(ev.code, ev.category)
             render(db, ev, agent=op == 'AGENT_EVENT', other_user_id=body.get('other_user_id'))
-            db.add(ev)
             # Only the server's own disconnect record can be quiet; robot-sent data never can.
             quiet = op == 'AGENT_DISCONNECTED' and ev.data.get('notify') in (False, 'deferred')
-            if (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
+            if op == 'ROBOT_FALL_OBSERVED':
+                from .records import floor_name
+
+                pose = ev.data['pose']
+                xy = pose.get('x'), pose.get('y')
+                speed = ev.data['prior_speed_mps']
+                floor = floor_name(db, ev.org_id, pose.get('floor_id'))
+                def prepare(recipients):
+                    ev.data = {'incident': ev.data['incident'], 'clip': ev.data['clip'], 'fall': C.RecordFallFacts(
+                        floor_name=floor, position_m=xy if None not in xy else None,
+                        peak_tilt_deg=ev.data['peak_tilt_deg'],
+                        prior_speed_mps=speed if speed is not None and speed >= 0 else None,
+                        notification_recipients=recipients,
+                    ).model_dump(mode='json')}
+                    db.add(ev)
+                append_for_event(db, ev, before_insert=prepare)
+            else:
+                db.add(ev)
+            if op != 'ROBOT_FALL_OBSERVED' and (op != 'AGENT_EVENT' or ev.code in AGENT_CODES) and not quiet:
                 append_for_event(db, ev, other_user_id=body.get('other_user_id'))
             db.flush()
             return C.Event(
@@ -3826,6 +3937,8 @@ class Realtime:
             while True:
                 try:
                     ev = await asyncio.to_thread(self.record, effect)
+                    if ev is not None and self.incidents:
+                        self.incidents.event(effect.robot, ev)
                     if ev is not None:  # REQUEST_CLOSED 는 이력 줄이 없다
                         self.apply([Effect('screens', effect.robot, {'t': 'event', **ev})])
                     break

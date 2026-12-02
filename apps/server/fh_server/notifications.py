@@ -30,6 +30,7 @@ TITLES = {
     'NOTICE_BATTERY_LOW': '배터리 부족',
     'NOTICE_ROUTE_DEVIATION': '경로 이탈',
     'NOTICE_RUN_FAILED': '실행 실패',
+    'NOTICE_ROBOT_FALL_OBSERVED': '넘어짐 감지',
     'NOTICE_RUN_COMPLETED': '실행 완료',
 }
 
@@ -56,6 +57,7 @@ KINDS = {
     'BATTERY_LOW': ('BATTERY_LOW', 'NOTICE_BATTERY_LOW'),
     'ROUTE_DEVIATION': ('ROUTE_DEVIATION', 'NOTICE_ROUTE_DEVIATION'),
     'RUN_FAILED': ('RUN_FAILED', 'NOTICE_RUN_FAILED'),
+    'ROBOT_FALL_OBSERVED': ('ROBOT_FALL_OBSERVED', 'NOTICE_ROBOT_FALL_OBSERVED'),
     'RUN_COMPLETED': ('RUN_COMPLETED', 'NOTICE_RUN_COMPLETED'),
 }
 # 정지 알림은 끄는 설정이 없다 (STOP_REQUEST · 정지 잠금 mai 12/01).
@@ -69,7 +71,7 @@ def save_preferences(user, values, fail):
     user.notify_prefs = {**user.notify_prefs, **values}
 
 
-def append_for_event(db, event, *, other_user_id=None):
+def append_for_event(db, event, *, other_user_id=None, before_insert=None):
     definition = KINDS.get(event.code)
     if definition is None:
         return 0
@@ -98,6 +100,10 @@ def append_for_event(db, event, *, other_user_id=None):
             Robot.id == event.robot_id, Robot.archived_at.is_(None)).scalar_subquery()
         recipients = select(User).where(or_(User.role == 'ORG_ADMIN', User.id == owner))
     recipients = recipients.where(User.org_id == event.org_id, User.locked.is_(False), User.archived_at.is_(None))
+    users = [user for user in db.scalars(recipients)
+             if kind in ALWAYS_KINDS or user.notify_prefs.get(kind, True) is not False]
+    if before_insert is not None:
+        before_insert(sorted(user.display_name for user in users))
     db.flush()  # event ID is allocated inside the same audit transaction
     # Only real values: an explicit None would still name the column (JSONB None is JSON null).
     codes = {key: getattr(event, key) for key in ('message_code', 'message_params')
@@ -107,9 +113,7 @@ def append_for_event(db, event, *, other_user_id=None):
         codes = dict(message_code='STOP_LATCHED',
                      message_params={'robot': params.get('robot'), 'actor': params.get('person')})
     notes = []
-    for user in db.scalars(recipients):
-        if kind not in ALWAYS_KINDS and user.notify_prefs.get(kind, True) is False:
-            continue
+    for user in users:
         notes.append(Notification(org_id=event.org_id, user_id=user.id, event_id=event.id,
             kind=kind, title=title, body=event.message, title_code=title_code, **codes, link=(f'#/drive?robot_id={event.robot_id}&stop_request_id={event.data["request_id"]}'
                 if kind.startswith('STOP_REQUEST') else f'#/approvals?approval_id={event.approval_id}'

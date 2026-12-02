@@ -198,6 +198,8 @@ def write_run(factory, org_id, robot_id, plan, episode, start_at, *, batch, file
 
 def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, instance, user, provenance,
            reports, total, end_t, log, publish, prepare):
+    from .records import history_fall
+
     def put(t, msg):
         reports.append((float(t), msg))
 
@@ -281,7 +283,12 @@ def _write(factory, org_id, robot_id, plan, episode, start_at, key, run_id, inst
                 if msg.get('code') in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED'):
                     msg = {**msg, 'data': {**msg['data'], **stamp}}  # these contracts carry the stamp in data too
                 msg = {**msg, **stamp}
-                result = record_in(db, org_id, str(robot_id), msg, history_at=start_at + timedelta(seconds=t))
+                at = start_at + timedelta(seconds=t)
+                if msg.get('code') == 'RUN_FAILED' and msg['data']['fail_code'] == 'ROBOT_FALLEN':
+                    _, picked = window(episode, t)
+                    measured = [(start_at + timedelta(seconds=f[0]), f[2], f[3]) for f in picked]
+                    msg['data']['fall'] = history_fall(db, org_id, plan['floor_id'], measured, at)
+                result = record_in(db, org_id, str(robot_id), msg, history_at=at)
                 if result is None or result.get('t') != 'run.recorded':
                     raise _Rejected(dict(status='REJECTED', run_id=str(run_id), code=(result or {}).get('code'),
                                          report=msg.get('code') or msg['status']))

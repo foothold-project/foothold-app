@@ -431,8 +431,10 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 
 | 메서드 | 경로 | 설명 | 권한 |
 |---|---|---|---|
-| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&source=&from=&to=` | 로그인(운영자는 범위 제한) |
+| GET | `/events` | 사건 `?category=&severity=&robot_id=&user_id=&run_id=&map_version_id=&source=&from=&to=&q=&code=&simulation=&has_clip=` | 로그인(운영자는 범위 제한) |
 | GET | `/events/export.csv` | 같은 필터로 CSV | 로그인(`/events` 와 같은 범위 판정) |
+| GET | `/events/export.json` | 같은 필터로 `EventExportJSON` 배열 | 같음 |
+| GET | `/events/export.zip?format=csv\|json` | 같은 필터로 기록과 보존 영상·관절 ZIP. `X-Clip-Count`는 MP4 수, `Content-Length`는 ZIP 바이트 수 | 같음 |
 | GET | `/notifications` | 내 알림 `?unread=1` | 로그인 |
 | POST | `/notifications/read` | `{ids}` 또는 `{all:true}` | 로그인 |
 | POST | `/push/subscribe` | Web Push 구독 등록 | 로그인 |
@@ -469,6 +471,10 @@ purge 이후 NULL 기록이 생겼거나 파일 대기열이 남으면
 - 길이: 사건 10 초 전부터 5 초 뒤까지 (`CLIP_PRE_S` · `CLIP_POST_S`). 넘어짐은 다시 설 때까지라 서기 전에는 `end_at` 이 null 이다.
 - 등급: 위험(`ERROR`)은 늘 영상을 남긴다. 주의(`WARN`)는 고른 때만 남긴다. 정보(`INFO`)는 기록만 하고 영상이 없다.
 - 상태 `status`: `PENDING`(만드는 중) · `READY`(`url` 있음) · `FAILED`(`reason` 있음) · `NOT_BUILT`(만드는 장치가 아직 없음, `clip_id` null, `reason` 있음). `url` 은 `READY` 일 때만 값이 있다.
+
+보존된 실제·일반 모의 영상의 원천과 확인된 일어섬 시각은 `EventClip.source`와 `recovered_at`에 제공한다. 서버의 `apps.server.tools.attach_incident` 명령으로 기존 사건에 MP4를 연결한다. 실기 앞 카메라 자동 보존은 `FH_INCIDENT_FFMPEG`를 지정한 서버에서 인증된 RGB 영상, 넘어짐 사건, 실제 일어섬 보고가 함께 있을 때 동작한다.
+
+같은 명령의 `--joints`로 일치하는 사건·로봇 관절 기록을 연결한다. 재생 중 영상과 관절은 사건과 각 파일의 시작 시각 차이에 맞춘다.
 
 **관절 기록 재생**: `JointLogReplay { event_id, robot_id, start_at, joint_names[12], rate_hz, frames[] }`, 프레임은 `JointLogFrame { t, q[12], base { xyz[3], wxyz[4] }, gait|null }`. `t` 는 `start_at` 부터 초이고 프레임은 시간 순으로 늘어난다. `q` 는 `joint_names` 순서의 rad. 재생 빠르기 0.25 · 0.5 · 1 · 2 배와 반복은 웹이 프레임을 다시 그려서 한다. 서버는 빠르기를 받지 않는다.
 

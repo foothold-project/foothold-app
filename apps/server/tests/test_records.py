@@ -5,10 +5,38 @@ import pytest
 
 from apps.contracts import models as C
 from .test_maps import P, auth
+from .test_realtime import agent, receive, rt, screen, send, reply, state
 
 
 def path(seeded, robot='mine', tail='mark-now'):
     return f"{P}/robots/{seeded['robots'][robot]}/records/{tail}"
+
+
+def test_observed_fall_preserves_last_upright_speed_and_inbox_recipients(client, seeded, rt):
+    rid = seeded['robots']['mine']
+    headers = auth(client, 'one')
+
+    def sample(fallen, roll, speed):
+        return {**state(), 'speed': speed, 'robot_info': {
+            'source': 'GO2_DDS', 'attitude': {'roll': roll, 'pitch': 0.},
+            'error_code': None, 'fallen': fallen, 'fallen_source': 'imu_tilt_estimate',
+        }}
+
+    with agent(client, seeded) as ag, screen(client, headers) as ws:
+        assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+        ag.send_json(sample(False, 0., .4))
+        receive(ws, 'state', predicate=lambda x: x.get('speed') == .4)
+        ag.send_json(sample(True, 1.5, 0.))
+        observed = receive(ws, 'event', predicate=lambda x: x['code'] == 'ROBOT_FALL_OBSERVED')
+        ag.send_json(sample(True, 2., 0.))
+        ag.send_json(sample(False, 0., 0.))
+        receive(ws, 'event', predicate=lambda x: x['code'] == 'ROBOT_FALL_RECOVERED')
+    facts = observed['data']['fall']
+    assert facts['prior_speed_mps'] == .4
+    assert facts['peak_tilt_deg'] == pytest.approx(85.944, abs=.001)
+    assert sorted(facts['notification_recipients']) == ['admin', 'one']
+    saved = client.get(f'{P}/events/{observed["id"]}', headers=headers)
+    assert saved.json()['data']['fall']['peak_tilt_deg'] == pytest.approx(114.592, abs=.001)
 
 
 def test_mark_now_stores_event_and_reports_clip_not_built(client, seeded):
@@ -17,7 +45,7 @@ def test_mark_now_stores_event_and_reports_clip_not_built(client, seeded):
     assert response.status_code == 201, response.text
     body = C.RecordMarkResult.model_validate(response.json())
     event, clip = body.event, body.clip
-    assert (event.code, event.category, event.severity) == ('RECORD_MARKED', 'RUN', 'WARN')
+    assert (event.code, event.category, event.severity) == ('RECORD_MARKED', 'ACCOUNT', 'WARN')
     assert event.robot_id == seeded['robots']['mine'] and event.user_id == seeded['users']['one']
     assert event.data['note'] == '계단 앞 흔들림' and event.data['clip'] is True
     assert '기록' in event.message
