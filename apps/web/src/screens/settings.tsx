@@ -631,15 +631,17 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
   const changed = () => { load(); refresh(); };
   const gone = (text: string) => { setSel(''); setMsg({ text, ok: true }); changed(); };
   const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
+  const page = list?.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER) ?? [];
   return <section className="u9-sub" aria-label="로봇">
-    <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
-    {list && !list.length && <div className="rw"><span className="mu2" data-none>0 대</span></div>}
-    {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
+    <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && (list.length > ROBOT_PER ? <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />
+      : <span className="row u9-pager" style={{ visibility: 'hidden' }} aria-hidden="true" data-u9-pager-gap><button type="button" className="btns sb" tabIndex={-1}>‹</button></span>)}</span></div>{/* 쪽이 하나여도 머리 줄 높이 그대로(A4.4) */}
+    {list && <ul className="u9-list">{!list.length && <li><span className="rw u9-pickrow"><span className="mu2" data-none>0 대</span></span></li>}
+      {page.map((r) => <li key={r.id}>
       {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} />
         : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
           <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}
-      {/* 쪽을 넘겨 마지막 쪽 줄이 모자라도 칸 높이가 그대로이도록 빈 줄로 채운다(한 대만 남은 쪽에서 아래 칸이 올라오던 것 · 12/02 A4) */}
-      {list.length > ROBOT_PER && Array.from({ length: ROBOT_PER - list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).length }, (_, i) =>
+      {/* 줄이 모자라면(마지막 쪽 · 한 대뿐 · 0 대) 빈 줄로 채워 칸 높이를 그대로 둔다(아래 대답 소리 · 조종권 칸이 올라오지 않음 · 12/02 A4 · 12/03 A4.4) */}
+      {Array.from({ length: ROBOT_PER - Math.max(1, page.length) }, (_, i) =>
         <li key={`gap-${i}`} aria-hidden="true" data-u9-robot-gap><span className="rw u9-pickrow" style={{ visibility: 'hidden' }}><KindIcon kind="sim" /><b>-</b></span></li>)}</ul>}
     <Note msg={msg} />
   </section>;
@@ -773,16 +775,21 @@ function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel 
   const saved = org.saved;
   if (!admin || !saved || !fields.length) return { button: null, modal: null };
   const keys = [...fields.map((f) => f.key), ...extra];
-  const say = (k: keyof OrgSettings, v: unknown) => { const f = fields.find((x) => x.key === k); return typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v}${f?.unit ? ` ${f.unit}` : ''}`; };
+  const say = (k: keyof OrgSettings, v: unknown) => { const f = fields.find((x) => x.key === k), gait = k === 'sim_default_gait' && GAITS.find((x) => x.g === v);   // 걷기는 화면 이름(Sports · START)
+    return gait ? gait.name : typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v}${f?.unit ? ` ${f.unit}` : ''}`; };
   const name = (k: keyof OrgSettings) => fields.find((x) => x.key === k)?.label ?? RESET_LABEL[k] ?? k;
-  const changes = keys.filter((k) => DEFAULT(k) !== undefined && saved[k] !== DEFAULT(k)).map((k) => `${name(k)} ${say(k, saved[k])} → ${say(k, DEFAULT(k))}`);
+  // 되돌릴 값. 이 쪽에 없는 상한(CROSS 둘째 칸, 예: 안전의 시뮬 최대 전진)을 낮춰 두었으면 기본값 대신 그 상한까지만(서버 교차 검사 400 방지 · 12/03)
+  const cap = (k: keyof OrgSettings) => { const c = CROSS.find(([, [a, b]]) => a === k && !keys.includes(b))?.[1][1], d = DEFAULT(k);
+    return c && typeof d === 'number' && typeof saved[c] === 'number' && d > (saved[c] as number) ? saved[c] : d; };
+  const capped = keys.filter((k) => cap(k) !== DEFAULT(k));
+  const changes = keys.filter((k) => cap(k) !== undefined && saved[k] !== cap(k)).map((k) => `${name(k)} ${say(k, saved[k])} → ${say(k, cap(k))}`);
   const clear = Object.fromEntries(Object.entries(saved.model_overrides ?? {}).map(([m, f]) => [m, Object.fromEntries(Object.keys(f).filter((k) => keys.includes(k as keyof OrgSettings)).map((k) => [k, null]))])
     .filter(([, f]) => Object.keys(f).length));
   const close = () => { setAsk(false); setErr(''); };
   const go = async () => {
     if (busy) return;
     setBusy(true); setErr('');
-    const patch: Record<string, unknown> = Object.fromEntries(keys.filter((k) => DEFAULT(k) !== undefined).map((k) => [k, DEFAULT(k)]));
+    const patch: Record<string, unknown> = Object.fromEntries(keys.filter((k) => cap(k) !== undefined).map((k) => [k, cap(k)]));
     if (Object.keys(clear).length) patch.model_overrides = clear;
     try { org.put(await api.saveSettings(patch as OrgSettingsPatch, cancel)); setAsk(false); done(); }
     catch (e) { setErr((e as ApiFail).message); }
@@ -794,6 +801,7 @@ function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel 
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{title} 값을 기본값으로 되돌릴까요?</span></div>
         <p style={{ fontSize: '14px', fontWeight: 600, marginTop: '18px', lineHeight: 1.7 }} data-u9-reset-list>{changes.length || Object.keys(clear).length
           ? <>바뀌는 값: {changes.join(' · ') || '정책별로 따로 둔 값 지움'}</> : '지금 값이 모두 기본값입니다.'}</p>
+        {capped.length > 0 && <p className="mu2" style={{ fontSize: '13px', fontWeight: 600, marginTop: '8px', lineHeight: 1.6 }} data-u9-reset-capped>{capped.map(name).join(' · ')} · 안전의 시뮬 속도 한도까지만 올립니다.</p>}
         {err && <p role="alert" className="why u9-orgerr" style={{ fontSize: '13px', fontWeight: 700, marginTop: '12px' }}>{err}</p>}
         <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
           <button type="button" className="mbtn sec" style={{ flex: 1 }} onClick={close} autoFocus>취소</button>

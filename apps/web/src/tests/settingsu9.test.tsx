@@ -763,6 +763,61 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
     expect(sim.querySelectorAll('[data-u9-robot-gap][aria-hidden="true"]')).toHaveLength(2);
   });
+  // 12/03 A4.4: 쪽이 하나뿐(한 대 · 0 대)이어도 같은 세 줄 높이
+  it('시뮬 로봇이 한 대뿐이거나 0 대여도 빈 줄로 세 줄 높이', async () => {
+    for (const [robots, gaps] of [[[SIM('s1', 'K-1', null)], 2], [[], 2]] as const) {
+      serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list([...robots]), 'GET /events': list([]) });
+      await open(ADMIN, 'robot');
+      const sim = pane('시뮬 로봇 · 대답 소리');
+      expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
+      expect(sim.querySelectorAll('[data-u9-robot-gap][aria-hidden="true"]')).toHaveLength(gaps);
+      expect(sim.querySelector('[data-u9-pager-gap][aria-hidden="true"]')).not.toBeNull();   // 쪽 넘김 없어도 머리 줄 높이 그대로
+      act(() => root?.unmount()); root = null; box.remove();
+    }
+  });
+  // 팀장 12/02 16:38: 로봇 · 안전 「기본값으로 되돌리기」. 바뀌는 값을 보이고 한 번 물은 뒤 계약 기본값으로 PATCH
+  it('기본값으로 되돌리기: 로봇 쪽 시뮬 기본 보행은 START(서버 기본과 같음) · 안전은 속도 한도만', async () => {
+    let sent: Record<string, unknown> | null = null;
+    const org = { battery_low_pct: 40, lease_request_timeout_s: 10, sim_default_gait: 'sport', real_max_vx: 1.0, sim_max_vx: 0.8 };
+    serve({ 'GET /org/settings': { status: 200, body: org }, 'GET /robots': list([]), 'GET /events': list([]),
+      'PATCH /org/settings': (_u: URL, init?: RequestInit) => { sent = JSON.parse(String(init!.body)); return { status: 200, body: { ...org, ...sent } }; } } as typeof routes);
+    await open(ADMIN, 'robot');
+    await click($('[data-u9-reset]')!);
+    const ask = $('[data-u9-reset-ask]')!;
+    expect(ask.querySelector('[data-u9-reset-list]')!.textContent).toContain('기본 보행 정책 Sports → START');
+    expect(ask.querySelector('[data-u9-reset-list]')!.textContent).toContain('40');
+    await click(ask.querySelector('[data-u9-reset-go]')!);
+    expect(sent).toMatchObject({ sim_default_gait: 'start', battery_low_pct: 20 });
+    expect(sent).not.toHaveProperty('real_max_vx');   // 안전 값은 로봇 쪽 되돌리기에 들지 않음
+    expect($('[data-u9-reset-ask]')).toBeNull();
+    expect(box.querySelector('[data-gait="start"]')!.getAttribute('aria-checked')).toBe('true');
+    act(() => root?.unmount()); root = null; box.remove();
+    sent = null;
+    await open(ADMIN, 'safety');
+    await click($('[data-u9-reset]')!);
+    await click($('[data-u9-reset-go]')!);
+    expect(sent).toHaveProperty('real_max_vx');
+    expect(sent).not.toHaveProperty('sim_default_gait');
+    expect(sent).not.toHaveProperty('battery_low_pct');
+  });
+  it('기본값으로 되돌리기: 안전의 시뮬 최대 전진을 낮춰 두었으면 키보드 전진은 그 값까지만(서버 교차 검사 400 없음)', async () => {
+    let sent: Record<string, unknown> | null = null;
+    const org = { sim_key_vx: 0.8, sim_max_vx: 1.0 };
+    serve({ 'GET /org/settings': { status: 200, body: org }, 'GET /robots': list([]), 'GET /events': list([]),
+      'PATCH /org/settings': (_u: URL, init?: RequestInit) => { sent = JSON.parse(String(init!.body)); return { status: 200, body: { ...org, ...sent } }; } } as typeof routes);
+    await open(ADMIN, 'robot');
+    await click($('[data-u9-reset]')!);
+    expect($('[data-u9-reset-list]')!.textContent).toContain('키보드 전진 속도 0.8 m/s → 1 m/s');
+    expect($('[data-u9-reset-capped]')!.textContent).toContain('키보드 전진 속도');
+    await click($('[data-u9-reset-go]')!);
+    expect(sent).toMatchObject({ sim_key_vx: 1.0 });
+    expect(sent).not.toHaveProperty('sim_max_vx');
+  });
+  it('기본값으로 되돌리기는 총괄만 보임', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 40 } }, 'GET /robots': list([]), 'GET /events': list([]) });
+    await open(OP, 'robot');
+    expect($('[data-u9-reset]')).toBeNull();
+  });
   it('P4: 음성 칸은 「움직이는 말은 바로 실행」 · 확인 뒤 실행 글 없음', async () => {
     serve({ 'GET /org/settings': { status: 200, body: {} } });
     await open(ADMIN, 'controls');
