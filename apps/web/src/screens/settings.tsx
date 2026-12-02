@@ -18,7 +18,7 @@ import { setLang, useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
 import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
-import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, useLoad, when as whenAt } from './field-settings';
+import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, orAbsent, useLoad, when as whenAt } from './field-settings';
 import { GAITS } from '../gait';
 
 /** 서버가 값을 주지 않은 칸: 회색 「없음」 하나(까닭 글 없음 · W125 P1) */
@@ -806,11 +806,12 @@ function ClipRows({ st }: { st: { v?: ClipStorage; err?: string } }) {
   const v = st.v, next = !v ? '' : v.retention_days == null ? '보관 기간을 저장하면 시작합니다' : `${v.next_sweep_at ? whenAt(v.next_sweep_at, true) : '10 분 안'} · 클립 ${v.due.toLocaleString()} 개`;
   return <>
     <div className="rw"><div>사건 기록</div><span className="r mu2" style={{ marginLeft: 'auto', fontSize: '14px' }}>지우지 않음 · 시각 · 로봇 · 내용은 남음</span></div>
-    <div className="rw" data-u9-clip-next><div>다음 지우기</div><span className="r mu2" style={{ marginLeft: 'auto', fontSize: '14px' }}>{st.err ?? next}</span></div>
+    {(v || st.err) && <div className="rw" data-u9-clip-next><div>다음 지우기</div><span className="r mu2" style={{ marginLeft: 'auto', fontSize: '14px' }}>{st.err ?? next}</span></div>}
   </>;
 }
 function ClipSpace({ st }: { st: { v?: ClipStorage; err?: string } }) {
   const v = st.v, total = v && v.free_bytes != null ? v.bytes + v.free_bytes : 0;
+  if (!v && !st.err) return null;   // 받는 중 · 이 몫이 없는 서버(길 없음 · 다른 꼴) = 칸 숨김
   return <section className="pane u9-org" style={{ width: 464 }} aria-label="서버 저장 공간" data-u9-clip-space>
     <div className="ph"><span className="ttl">서버 저장 공간</span></div>
     {st.err ? <Why alert>{st.err}</Why> : v && <>
@@ -836,7 +837,7 @@ function OrgPanels({ page, user, refresh, cancel, org, phoneWhy }: OrgPageProps 
   const [gen, setGen] = useState(0), bump = () => setGen((n) => n + 1);
   const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties, extra?: ReactNode) => <OrgCardU9 key={`${p.id}-${gen}`} org={org} admin={admin} cancel={cancel} frame={frame} phone={phone} whyId={phoneWhy ?? ORG_WHY} extra={extra} {...p} />;
   // 옛 서버(끝점 없음 · 다른 꼴)면 값 없이 비움: 숫자 칸이 아니면 받지 않은 것으로
-  const storage = useLoad(() => page === 'clip' && !phone ? api.clipStorage(cancel).then((v) => (typeof v?.clips === 'number' && typeof v.bytes === 'number' && typeof v.due === 'number' ? v : undefined))
+  const storage = useLoad(() => page === 'clip' && !phone ? orAbsent(api.clipStorage(cancel)).then((v) => (typeof v?.clips === 'number' && typeof v.bytes === 'number' && typeof v.due === 'number' ? v : undefined))
     : Promise.resolve(undefined), [page, phone, org.saved?.clip_retention_days]);
   // 총괄만 까닭은 머리 줄에 한 번(W179 · 같은 말 두 번 없음): 칸마다 회색 저장 단추 · 칸이 이 한 줄을 가리킨다
   const reset = useResetDefaults({ org, admin: admin && !phone, cancel, done: bump, ...(page === 'robot'

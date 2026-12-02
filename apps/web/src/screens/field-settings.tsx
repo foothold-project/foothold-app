@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DependencyList, type FormEvent, type ReactNode } from 'react';
 import type { BusyHour, OrgSettingsPatch } from '../../../contracts/ts';
-import { api, type ApiFail, type OrgNet, type SiteNetwork } from '../api';
-import type { AppDownload } from '../../../contracts/ts';
+import { ApiFail, api, notBuilt, type OrgNet, type SiteNetwork } from '../api';
+import type { AppDownload, SystemInfo } from '../../../contracts/ts';
 import { durText } from '../orgbusy';
 import { stageGrow } from '../stage';
 import { Pick } from './u4/pick';
@@ -37,6 +37,8 @@ export function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
   }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
   return st;
 }
+/** 그 길이 아직 없는 서버(라우트 404 · 501, 예: 운영 3e21ea2f 의 B5 설정 몫) = 값 없음(undefined) · 오류 아님. 다른 실패는 그대로 */
+export const orAbsent = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch((e: unknown) => { if (e instanceof ApiFail && notBuilt(e)) return undefined; throw e; });
 /** 조직 설정 한 벌(GET /org/settings) · save = 기존 PATCH 길(api.saveSettings) 로 그 칸만 보내고 받은 값으로 바꿈. 실패 = 서버 문장(err) · say 가 있으면 저장 실패를 그 글로 */
 export function useOrgSettings(cancel?: AbortSignal, say?: (f: ApiFail) => string) {
   const [v, setV] = useState<OrgNet | null>(null), [err, setErr] = useState(''), [busy, setBusy] = useState(false);
@@ -358,18 +360,22 @@ const mb = (n: number) => `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`;
 const mmdd = (iso: string) => { const d = new Date(iso); return `${two(d.getMonth() + 1)}/${two(d.getDate())}`; };
 const appLine = (a?: AppDownload) => (a?.available ? [a.version, a.built_at && mmdd(a.built_at), a.size != null && mb(a.size)].filter(Boolean).join(' · ') : '');
 const NO_FILE = '서버에 설치 파일이 아직 없습니다';
+/** 서버 답이 계약 꼴(apps 목록)이 아니면 받지 않은 것으로(옛 · 다른 서버) */
+const sysShape = (v: SystemInfo | undefined): SystemInfo | undefined => (v && Array.isArray(v.apps) ? { ...v, robots: Array.isArray(v.robots) ? v.robots : [] } : undefined);
 export function System({ cancel }: { cancel?: AbortSignal }) {
-  const info = useLoad(() => api.systemInfo(cancel), []);
+  const info = useLoad(() => orAbsent(api.systemInfo(cancel)).then(sysShape), []);
+  // 서버에 이 몫이 없음(길 없음 · 다른 꼴): 앱 내려받기 · 펌웨어 칸은 숨기고 이 앱 칸은 웹 판 한 줄만(「안 됨」 글 없음 · 조정 12/02 17:55)
+  const gone = 'v' in info && !info.v;
   const mobile = info.v?.apps.find((a) => a.kind === 'mobile'), pc = info.v?.apps.find((a) => a.kind === 'pc');
-  const link = useLoad(() => (mobile?.available ? api.appLink('mobile', cancel) : Promise.resolve(null)), [mobile?.available, mobile?.version]);
-  const qr = link.v ? qrGraphic(new URL(link.v.url, location.href).href) : null;
+  const link = useLoad(() => (mobile?.available ? orAbsent(api.appLink('mobile', cancel)) : Promise.resolve(null)), [mobile?.available, mobile?.version]);
+  const qr = typeof link.v?.url === 'string' && link.v.url ? qrGraphic(new URL(link.v.url, location.href).href) : null;
   const robots = info.v?.robots ?? [], [pg, setPg] = useState(0), at = Math.min(pg, Math.max(0, Math.ceil(robots.length / FW_PER) - 1));
   const web = import.meta.env.FH_WEB_COMMIT as string | undefined, built = import.meta.env.FH_WEB_BUILT as string | undefined;
   const agent = robots.map((r) => r.agent_version).filter((v): v is string => !!v).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
   const none = <span className="mu2" data-none>없음</span>;
   return <>
   <div className="hd"><span className="ttl">시스템</span><p>이 앱과 로봇의 판, 앱 설치 파일</p></div>
-  <div className="pane" style={{left:"368px",top:"160px",width:"1000px",height:"440px"}} aria-label="앱 내려받기" data-u9-system>
+  {!gone && <div className="pane" style={{left:"368px",top:"160px",width:"1000px",height:"440px"}} aria-label="앱 내려받기" data-u9-system>
     <div className="ph"><span className="ttl">앱 내려받기</span></div>
     {info.err && <Why alert>{info.err}</Why>}
     <div className="b5-app" data-app="mobile">
@@ -387,20 +393,20 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
         <small data-why={!pc?.available || undefined}>{pc ? (pc.available ? `${pc.filename} · ${appLine(pc)}` : NO_FILE) : ''}</small></div>
       <span className="act">{pc?.available ? <a className="btnp sb" href="/api/v1/system/apps/pc" download={pc.filename ?? undefined} data-u9-dl="pc">{DL_IC}설치 파일 받기</a>
         : <button type="button" className="btnp sb" disabled>{DL_IC}설치 파일 받기</button>}</span></div>
-  </div>
-  <div className="pane" style={{left:"1392px",top:"160px",width:"504px",height:"440px"}} aria-label="이 앱" data-u9-versions>
+  </div>}
+  <div className="pane" style={{left:gone ? "368px" : "1392px",top:"160px",width:"504px",height:gone ? "auto" : "440px"}} aria-label="이 앱" data-u9-versions>
     <div className="ph"><span className="ttl">이 앱</span></div>
     <div className="rw"><div>관제 앱 (웹) · 이 화면</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="web" translate="no">{web ? [web, built && mmdd(built)].filter(Boolean).join(' · ') : none}</span></div>
-    <div className="rw"><div>서버</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="server" translate="no">{info.v?.server_version ? info.v.server_version.slice(0, 8) : info.v ? none : ''}</span></div>
+    {!gone && <><div className="rw"><div>서버</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="server" translate="no">{info.v?.server_version ? info.v.server_version.slice(0, 8) : info.v ? none : ''}</span></div>
     <div className="rw"><div>모바일 앱 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="mobile" translate="no">{mobile?.available ? [mobile.version, mobile.built_at && mmdd(mobile.built_at)].filter(Boolean).join(' · ') : info.v ? none : ''}</span></div>
-    <div className="rw"><div>로봇 쪽 FOOTHOLD 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="agent" translate="no">{agent ?? (info.v ? none : '')}</span></div>
+    <div className="rw"><div>로봇 쪽 FOOTHOLD 최신 판</div><span className="r" style={{marginLeft:"auto",fontSize:"14px"}} data-v="agent" translate="no">{agent ?? (info.v ? none : '')}</span></div></>}
   </div>
-  <div className="pane" style={{left:"368px",top:"624px",width:"1528px",height:grow(432)}} aria-label="실기 로봇 펌웨어" data-u9-fw>
+  {!gone && <div className="pane" style={{left:"368px",top:"624px",width:"1528px",height:grow(432)}} aria-label="실기 로봇 펌웨어" data-u9-fw>
     <div className="ph"><span className="ttl">실기 로봇 펌웨어</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={robots.length} per={FW_PER} at={at} go={setPg} /></span></div>
     {robots.length > 0 && <table className="b5-tbl b5-fw"><thead><tr><th>로봇</th><th>기종</th><th>펌웨어</th><th>로봇 쪽 FOOTHOLD 판</th><th>마지막 확인</th></tr></thead>
       <tbody>{robots.slice(at * FW_PER, at * FW_PER + FW_PER).map((r) => <tr key={r.robot_id} data-fw={r.robot_id}>
         <td><b translate="no">{r.name}</b></td><td className="v mu" translate="no">{r.robot_model ?? none}</td><td className="v" translate="no">{r.firmware ?? none}</td>
         <td className="v" translate="no">{r.agent_version ?? none}</td><td className="v mu">{r.seen_at ? when(r.seen_at, true) : none}</td></tr>)}</tbody></table>}
     {info.v && robots.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px"}}>로봇 연결 프로그램이 서버에 붙을 때 알려 주는 값입니다. 서버를 다시 켠 뒤 아직 붙지 않은 로봇은 없음으로 보입니다.</p>}
-  </div></>;
+  </div>}</>;
 }

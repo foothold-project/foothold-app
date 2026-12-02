@@ -11,6 +11,8 @@
 .u9 .u9-why{font-size:13px;font-weight:600;padding:14px 0;border-top:1px solid var(--line)}
 .u9 .u9-pager .btns.sb{width:38px;padding:0}
 .u9 [aria-disabled="true"]{opacity:.45;cursor:default}
+/* 꺼진 주 단추는 초록 빛 그림자 없음: 흐린(.45) 단추의 큰 그림자를 GPU 합성이 다른 자리에 한 번 더 그려 현장 연결 왼쪽 아래에 「+ 네트워크 추가」 가 하나 더 떠 보였다 (12/02 · Chrome GPU 합성에서 재현) */
+.u9 .btnp[aria-disabled="true"]{box-shadow:none}
 .u9 .ni[hidden]{display:none}
 .u9 .pv[aria-disabled="true"]{opacity:1}
 /* 시안 그림이 없는 묶음: 지금 앱 판을 시안 칸 안에. 시안 공통의 여백 지우기(*{margin:0;padding:0})를 이 칸 안에서는 앱 값으로 되돌린다 */

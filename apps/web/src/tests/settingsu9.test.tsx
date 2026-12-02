@@ -752,6 +752,8 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     expect(pane('고정 안전값').querySelector('[data-u9-viewonly]')!.textContent).toBe('보기만');
     expect(texts('[data-u9-real-table] .rw div')).toEqual(['앞뒤', '옆걸음', '돌기', '최고 속도까지', '떼면 멈춤']);
     act(() => root?.unmount()); root = null; box.remove();
+    // 서버 저장 공간 칸은 서버가 값을 줄 때만 보임(길 없는 서버는 숨김 · 아래 「B5 서버 몫이 없는 서버」)
+    routes['GET /org/clip-storage'] = { status: 200, body: { clips: 3, bytes: 2e9, oldest_at: null, free_bytes: 8e9, retention_days: null, due: 0, next_sweep_at: null } };
     await open(ADMIN, 'clip');
     expect(pane('클립 보관').parentElement).toBe(pane('서버 저장 공간').parentElement);   // B5: 「기록으로 가기」 칸 대신 서버 저장 공간
     expect(texts('[data-later] [data-none]')).toEqual(['없음']);
@@ -768,5 +770,47 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
       act(() => root?.unmount()); root = null; box.remove();
     }
     expect(en('기본 걷기')).toBe('Default walk');
+  });
+});
+
+// 조정 12/02 17:55: 운영 8830(3e21ea2f)에는 B5 서버 몫(8112fb65: /system/info · /org/clip-storage · /system/apps/*)이 없다.
+// 길이 없거나(404 NOT_FOUND) 꼴이 다른 답이어도 「찾을 수 없습니다.」 날글 · 빈 화면 없이, 그 칸은 지금 값만 보이거나 조용히 숨김
+describe('B5 서버 몫이 없는 서버(3e21ea2f)', () => {
+  const ORG = { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30, real_max_vx: 1.5, real_no_fast_server_drive: false, clip_retention_days: 30 };
+  const quiet = () => {
+    expect(box.textContent).not.toContain('찾을 수 없습니다');
+    expect(box.querySelector('[role="alert"]')).toBeNull();
+  };
+  for (const [what, rep] of [['길 없음(404)', undefined], ['꼴이 다른 200', { status: 200, body: { items: [] } }]] as const) {
+    it(`시스템 · ${what}: 앱 내려받기 · 펌웨어 칸 숨김 · 이 앱은 웹 판 줄만`, async () => {
+      serve(rep ? { 'GET /system/info': rep } : {});
+      await open(ADMIN, 'system');
+      quiet();
+      expect(box.querySelector('[data-u9-system]')).toBeNull();
+      expect(box.querySelector('[data-u9-fw]')).toBeNull();
+      expect(box.querySelector('[data-u9-versions] [data-v="web"]')).not.toBeNull();
+      expect(box.querySelectorAll('[data-u9-versions] [data-v]')).toHaveLength(1);
+    });
+    it(`기록과 클립 · ${what}: 다음 지우기 줄 · 서버 저장 공간 칸 숨김 · 보관 기간 칸은 그대로`, async () => {
+      serve({ 'GET /org/settings': { status: 200, body: ORG }, ...(rep ? { 'GET /org/clip-storage': rep } : {}) });
+      await open(ADMIN, 'clip');
+      quiet();
+      expect(box.querySelector('[data-u9-clip-next]')).toBeNull();
+      expect(box.querySelector('[data-u9-clip-space]')).toBeNull();
+      expect(box.querySelector<HTMLInputElement>('input[name="clip_retention_days"]')!.value).toBe('30');
+    });
+  }
+  it('시스템: 앱 정보는 있는데 QR 링크 답이 꼴이 다르면 QR 자리만 비고 화면은 그대로', async () => {
+    serve({ 'GET /system/info': { status: 200, body: { server_version: 'abcdef0123', apps: [{ kind: 'mobile', available: true, version: '1.0', built_at: null, size: null, filename: 'a.apk' }] } },
+      'POST /system/apps/mobile/link': { status: 200, body: {} } });
+    await open(ADMIN, 'system');
+    quiet();
+    expect(box.querySelector('[data-u9-system] [data-u9-dl="mobile"]')).not.toBeNull();
+    expect(box.querySelector('[data-u9-qr]')).toBeNull();
+    expect($('[data-v="server"]').textContent).toBe('abcdef01');
+  });
+  it('꺼진 주 단추(현장 네트워크 추가 등)는 빛 그림자 없음: GPU 합성에서 왼쪽 아래에 한 벌 더 그려지던 것', async () => {
+    const css = (await import('../screens/settingsu9.app.css?raw')).default;
+    expect(css).toMatch(/\.u9 \.btnp\[aria-disabled="true"\]\{box-shadow:none\}/);
   });
 });
