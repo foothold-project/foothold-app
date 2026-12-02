@@ -9,7 +9,7 @@ import '../proto/light.pv.css';
 import './settingsu9.css';
 import './settingsu9.app.css';
 import { api, expireAuth, voiceFeature, type ApiFail } from '../api';
-import type { Session, User as ApiUser } from '../../../contracts/ts';
+import type { Event as FhEvent, Session, User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
 import { Account as AccountDetail, failText, OrgPage, PW_DONE, TAKEN, tempPassword } from './settings';
@@ -73,6 +73,25 @@ const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now)
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
 /** 사용자 바꾼 기록이 받은 기록에 없을 때 한 줄(빈 칸 금지) */
+/** 바꾼 기록 한 줄 글(mai 08:36): 서버 문장은 앞에 시각이 붙고(왼쪽 칸과 겹침) 대상 계정이 없어 다섯 줄이 같아 보였음.
+ *  대상 이름(지금 목록에 있는 계정) · 하는 일만 · 같은 사람 · 같은 분 · 같은 글은 한 줄로 묶어 수를 씀(보관한 계정은 서버 목록에 없어 이름을 모름) */
+export function changeText(e: Pick<FhEvent, 'code' | 'data' | 'message'>, who: Record<string, string>): string {
+  const id = typeof e.data?.user_id === 'string' ? e.data.user_id : '', name = id ? who[id] ?? '' : '', acc = name ? `${name} 계정` : '계정';
+  if (e.code === 'USER_ARCHIVED') return `${acc}을 보관했습니다.`;
+  if (e.code === 'USER_CREATED') return `${acc}을 만들었습니다.`;
+  if (e.code === 'USER_UPDATED') return e.data?.password_reset ? `${acc}에 임시 비밀번호를 다시 냈습니다.` : id ? `${acc}의 정보 · 권한을 바꿨습니다.` : '내 정보를 바꿨습니다.';
+  if (e.code === 'PASSWORD_CHANGED') return '비밀번호를 바꿨습니다.';
+  return e.message.replace(/^\d{1,2}:\d{2}\s+/, '').replace(/^\S+님이\s+/, '');
+}
+export function changeRows(l: readonly FhEvent[], who: Record<string, string>) {
+  const out: (FhEvent & { text: string; n: number; text0: string })[] = [];
+  for (const e of l) {
+    const text = changeText(e, who), last = out[out.length - 1];
+    if (last && last.user_id === e.user_id && last.at.slice(0, 16) === e.at.slice(0, 16) && last.text0 === text) { last.n += 1; last.text = text.replace(/^계정(을|에|의)/, (_, j: string) => `계정 ${last.n} 개${j === '을' ? '를' : j}`); continue; }
+    out.push({ ...e, text, text0: text, n: 1 });
+  }
+  return out;
+}
 export const USERS_LOG_ZERO = '사용자를 추가하거나 이름 · 역할 · 담당 로봇을 고치면 누가 언제 바꿨는지 여기 남습니다.';
 /** 로그인 기기를 받는 동안(세션 기록이 많으면 몇 초) · 살아 있는 기기가 없을 때 */
 export const DEV_LOADING = '로그인 기기 목록을 받는 중입니다.';
@@ -183,7 +202,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   }, [n]);
   const seen = useOldSeen(data.v?.users, cancel);
   // 바꾼 기록 = 계정 사건(CHANGE)만 쪽을 넘겨 찾음(로그인 · 토큰 갱신이 수천 건이라 첫 100 건에는 없곤 함 · 팀장 12/03 07:25 그림 176)
-  const log = useLoad(() => accountEvents((e) => CHANGE.includes(e.code), 30, cancel), [n]);
+  const log = useLoad(() => accountEvents(CHANGE, (e) => CHANGE.includes(e.code), 60, cancel), [n]);
   // 표에는 잠기지 않은 계정만(W54 · 팀장 11:32): 판정은 서버 User.locked 하나(이름 목록 없음). 숨긴 계정은 서버에 그대로 · 고치기 창 · 바꾼 기록 이름은 전체에서 찾는다
   // 잠긴 계정(W57): 표 아래 접힌 줄 「잠긴 계정 N」(총괄만 · 처음엔 접힘 = 다섯만). 펼치면 표가 잠긴 계정으로 바뀌고 줄마다 잠금 풀기(PATCH locked false) · 임시 비밀번호 다시 발급
   const [lockOpen, setLockOpen] = useState(false), [unlocking, setUnlocking] = useState('');
@@ -196,7 +215,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     catch (err) { setWhy((err as ApiFail).message || UNLOCK_FAIL); }
     finally { setUnlocking(''); }
   };
-  const changes = log.v ?? [];
+  const changes = changeRows(log.v ?? [], who);
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
@@ -230,7 +249,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
   <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
     {log.err ? <Why alert>{log.err}</Why> : !changes.length && <Why>{log.v ? USERS_LOG_ZERO : LOG_LOADING}</Why>}
-    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
+    {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"112px",flex:"none",whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis"}} title={(e.user_id && who[e.user_id]) || undefined} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.text}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}
   {sel && all.some((u) => u.id === sel) && <EditUser u={all.find((u) => u.id === sel)!} self={sel === me.id} cancel={cancel} close={() => setSel('')}

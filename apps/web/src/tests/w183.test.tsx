@@ -55,7 +55,7 @@ describe('W183 설정: 빈 상태 글 · 「서버에 값 없음」 없음', () 
     vi.stubGlobal('fetch', async (input: string) => {
       const u = new URL(String(input), 'http://x'), p = u.pathname.replace('/api/v1', '');
       const body = p === '/events' ? (seen.push(u.searchParams.get('cursor') ?? ''), u.searchParams.get('cursor') === 'c2'
-        ? { items: [ev('e3', 'USER_UPDATED', '총괄님이 계정 권한·정보를 변경했습니다.')], next_cursor: null }
+        ? { items: [{ ...ev('e3', 'USER_UPDATED', '01:00 총괄님이 계정 권한·정보를 변경했습니다.'), data: { user_id: 'u-lead' } }], next_cursor: null }
         : { items: [ev('e1', 'LOGIN', '로그인'), ev('e2', 'TOKEN_REFRESHED', '갱신')], next_cursor: 'c2' })
         : p === '/users' ? { items: [U('u-lead', 'lead01', '나', 'ORG_ADMIN')], next_cursor: null } : { items: [], next_cursor: null };
       return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -66,8 +66,27 @@ describe('W183 설정: 빈 상태 글 · 「서버에 값 없음」 없음', () 
     expect(seen).toEqual(['', 'c2']);
     const rows = box.querySelectorAll('[data-u9-change]');
     expect(rows.length).toBe(1);
-    expect(rows[0].textContent).toContain('계정 권한·정보를 변경했습니다');
+    expect(rows[0].textContent).toContain('나 계정의 정보 · 권한을 바꿨습니다.'); expect(rows[0].textContent).not.toContain('01:00 총괄님이');
     expect(box.querySelector('[aria-label="바꾼 기록"] [data-why]')).toBeNull();
+  });
+  // mai 12/03 08:36: 첫 쪽 다섯 줄이 모두 「20:10 총괄님이 계정을 보관했습니다」 → 대상 이름 · 시각 겹침 빼기 · 이름 모르는 같은 분 같은 일은 한 줄로 묶음
+  it('바꾼 기록 글: 대상 이름 · 문장 앞 시각 없음 · 이름 모르는 보관 다섯은 「계정 5 개를 보관했습니다.」 한 줄 · 서버에서 code 로 거름', async () => {
+    const ev = (id: string, code: string, uid: string) => ({ id, at: '2026-12-01T11:10:30Z', category: 'ACCOUNT', severity: 'INFO', code, message: '20:10 총괄님이 계정을 보관했습니다.', data: { user_id: uid }, user_id: 'u-lead', robot_id: null, run_id: null });
+    let q = '';
+    vi.stubGlobal('fetch', async (input: string) => {
+      const u = new URL(String(input), 'http://x'), p = u.pathname.replace('/api/v1', '');
+      if (p === '/events') q = u.searchParams.getAll('code').join(',');
+      const body = p === '/events' ? { items: [ev('a', 'USER_CREATED', 'u-e'), ...['x1', 'x2', 'x3', 'x4', 'x5'].map((x) => ev(x, 'USER_ARCHIVED', x))], next_cursor: null }
+        : p === '/users' ? { items: [U('u-lead', 'lead01', '나', 'ORG_ADMIN'), U('u-e', 'op-e', '운영자 E', 'OPERATOR')], next_cursor: null } : { items: [], next_cursor: null };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SettingsU9 user={ADMIN} setMe={() => {}} refresh={() => {}} initial="users" />); });
+    await flush(); await flush();
+    expect(q).toBe('USER_CREATED,USER_UPDATED,USER_ARCHIVED,PASSWORD_CHANGED,SESSION_REVOKED');
+    const rows = [...box.querySelectorAll('[data-u9-change]')].map((r) => r.lastElementChild!.textContent);
+    expect(rows).toEqual(['운영자 E 계정을 만들었습니다.', '계정 5 개를 보관했습니다.']);
+    expect(rows.map((t) => en(t!))).toEqual(['Created the 운영자 E account.', 'Archived 5 accounts.']);   // 사람 이름은 그대로
   });
   it('알림: 조직 설정을 못 받으면 배터리 주의 자리는 비움', async () => {
     await open('alerts', { 'GET /org/settings': fail });

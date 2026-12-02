@@ -1553,6 +1553,7 @@ export const EN: Record<string, string> = {
   '서버 연결이 끊겼습니다. 다시 연결되면 누르세요.': 'Server disconnected. Press again once reconnected.',
   '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.': 'The server refused the live connection (no permission). Log in again or check permissions with the Admin.',
   '서버가 답하지 않습니다.': 'The server is not answering.', '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.': 'Robot status not received yet. Press again shortly.', '앉은 자세에서 일어서기': 'Rise from sitting', '균형 서기': 'Balance stand',
+  '내 정보를 바꿨습니다.': 'Changed my details.', '비밀번호를 바꿨습니다.': 'Changed the password.',
   // 팀장 12/03 07:25 6 항: 정지 잠금 · 리모컨 알림 문장(stopcopy LATCH_LINE · latchWith · latchGapLine · REMOTE_LINE)
   '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.': 'Stop lock is on. Press Start driving to take control.', '정지 잠금 중입니다.': 'Stop lock is on.',
   '조종 시작을 눌러 조종을 시작해 주세요.': 'Press Start driving to take control.', '리모컨으로 조종 중입니다.': 'The remote controller is driving.',
@@ -1847,6 +1848,11 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 설정 > 사용자와 권한 바꾼 기록(settingsu9 changeText · mai 12/03 08:36)
+  [/^(?:(.+) )?계정(?: (\d+) 개)?(?:을|를|에|의) (보관했습니다|만들었습니다|임시 비밀번호를 다시 냈습니다|정보 · 권한을 바꿨습니다)\.$/, (m) => {
+    const who = m[2] ? `${m[2]} accounts` : m[1] ? `the ${m[1]} account` : 'an account';
+    return ({ 보관했습니다: `Archived ${who}.`, 만들었습니다: `Created ${who}.`, '임시 비밀번호를 다시 냈습니다': `Issued a new temporary password for ${who}.`, '정보 · 권한을 바꿨습니다': `Changed the details and role of ${who}.` } as Record<string, string>)[m[3]];
+  }],
   // 팀장 12/03 07:25 6 항: 「정지 잠금 중입니다. 문장 …」 = 문장마다 번역(stopcopy latchWith · latchGapLine). 모르는 문장이 있으면 번역 없음
   [/^정지 잠금 중입니다\. (.+)$/, (m) => { const out = m[1].split(/(?<=[.?!]) /).map(enSentence); return out.every((x) => x != null) ? `Stop lock is on. ${out.join(' ')}` : (null as unknown as string); }],
   [/^(.+)의 정지로 잠겼습니다\. 조종 시작을 눌러 조종을 시작해 주세요\.$/, (m) => `Stopped by ${m[1]}. Press Start driving to take control.`],   // stopcopy latchNoteBody

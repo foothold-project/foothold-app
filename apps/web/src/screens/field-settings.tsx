@@ -41,11 +41,13 @@ export function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
 export const LOG_LOADING = '바꾼 기록을 받는 중입니다.';
 export const CROWD_LOG_ZERO = '혼잡 시간이나 중복 점검 기준을 바꾸면 누가 언제 바꿨는지 여기 남습니다.';
 /** 계정 기록(ACCOUNT)을 새것부터 쪽마다 넘기며 match 인 것만 want 개까지(서버에 사건 이름 거르기가 없음 · 로그인 · 토큰 갱신이 수천 건이라 첫 100 건에는 바꾼 기록이 없곤 함 · 팀장 12/03 07:25 그림 176 · 178). 끝 · pages 쪽에서 멈춤 */
-export async function accountEvents(match: (e: FhEvent) => boolean, want: number, cancel?: AbortSignal, pages = 40): Promise<FhEvent[]> {
+/** 계정 사건 중 codes 만 서버에서 걸러 받음(GET /events code= 여럿 · 최대 10). 로그인 · 토큰 갱신 수천 건을 쪽마다 넘기다 「받는 중」 에 오래 멈췄음(mai 08:36) */
+export async function accountEvents(codes: readonly string[], match: (e: FhEvent) => boolean, want: number, cancel?: AbortSignal, pages = 40): Promise<FhEvent[]> {
   const out: FhEvent[] = [];
   let cursor: string | null | undefined;
   for (let i = 0; i < pages && out.length < want; i++) {
     const q = new URLSearchParams({ category: 'ACCOUNT', limit: '100' });
+    for (const c of codes.slice(0, 10)) q.append('code', c);
     if (cursor) q.set('cursor', cursor);
     const r = await api.events(q, cancel);
     out.push(...r.items.filter(match));
@@ -267,7 +269,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
   const [why, setWhy] = useState(''), [add, setAdd] = useState<BusyHour | null>(null), [addWhy, setAddWhy] = useState('');
   const [editing, setEditing] = useState<BusyHour | null>(null), [revision, setRevision] = useState(0);
   const audit = useLoad(
-    () => admin ? accountEvents((entry) => entry.code === 'ORG_SETTINGS_UPDATED' && ('busy_hours' in entry.data || 'dup_inspect_min' in entry.data), 4, cancel) : Promise.resolve(null),
+    () => admin ? accountEvents(['ORG_SETTINGS_UPDATED'], (entry) => ('busy_hours' in entry.data || 'dup_inspect_min' in entry.data), 4, cancel) : Promise.resolve(null),
     [admin, revision, cancel],
   );
   const changes = audit.v;
