@@ -301,37 +301,36 @@ describe('PC 자동 관문은 서버 목록의 연결·설정 판정을 따른�
   const reasons: NonNullable<RobotSummary['server_drive_blocked']> = ['SWITCH_OFF', 'NO_OWNER', 'NO_SERIAL', 'AGENT_OFFLINE'];
   const messages = ['서버에서 실기 조종이 꺼져 있습니다(관리자만 켤 수 있음)', '담당자가 없습니다',
     '로봇 기체번호가 등록되지 않았습니다', '로봇 쪽 노트북 프로그램이 연결되지 않았습니다'];
+  // B2(팀장 12/02 16:38): 점검 칸의 옛 「조종 준비」 세 단계는 뺌 → 서버 막힘 까닭은 조종 탭 조종 단추 까닭(섬 한 줄 · noDrive)으로
+  const why = () => [u4Drive().getAttribute('title') ?? '', box.textContent ?? ''].join(' ');
   it.each(reasons.map((reason, i) => [reason, messages[i]] as const))('%s 이유를 쉬운 말로 표시하고 조종 패널은 열지 않음', async (reason, message) => {
     // 이 화면에서 한 번도 허용된 적 없는 로봇(앞 시험이 r-a 를 허용 로봇으로 기억 — RB-PC-DRIVE-OFFLINE keepDrive, 새로 고침 전까지)
     serve(signedIn(LEE, [{ ...robot('r-gate', 'Go2-A', LEE, { robot_serial: SERIAL }), server_drive_blocked: [reason] }]));
-    await open('#/fleet', false); online('r-gate'); await seg('점검');
-    const step = card('조종 준비').querySelector('[data-step="3"]')!;
-    expect(step.querySelector('[data-drive-block]')!.textContent).toBe(message);
-    expect(step.textContent).not.toMatch(/serial|agent|lease|SLAM|SWITCH_OFF|NO_OWNER|NO_SERIAL|AGENT_OFFLINE/);
-    await seg('조종'); expect(u4Drive().getAttribute('aria-disabled')).toBe('true');   // 점검 칸은 오른쪽 칸을 바꿔 그림 → 조종으로 돌아와 확인
+    await open('#/fleet', false); online('r-gate');
+    expect(u4Drive().getAttribute('aria-disabled')).toBe('true');
     expect($('[data-u4-can]')).toBeNull();
+    act(() => { u4Drive().click(); }); await flush();
+    expect(why()).toContain(message);
+    expect(why()).not.toMatch(/SWITCH_OFF|NO_OWNER|NO_SERIAL|AGENT_OFFLINE/);
+    await seg('점검'); expect($('[aria-label="조종 준비"]')).toBeNull();
   });
-  it('연결 전에도 여러 이유를 각각 한 줄로 표시함', async () => {
+  it('여러 이유는 한 줄에 · 로 이어 보임(연결된 뒤)', async () => {
     serve(signedIn(LEE, [{ ...RA, server_drive_blocked: reasons }]));
-    await open('#/fleet', false); await seg('점검');
-    const step = card('조종 준비').querySelector('[data-step="3"]')!;
-    expect([...step.querySelectorAll('[data-drive-block]')].map((x) => x.textContent)).toEqual(messages);
-    expect(step.querySelectorAll('br')).toHaveLength(3);
+    await open('#/fleet', false); online();
+    act(() => { u4Drive().click(); }); await flush();
+    expect(why()).toContain(messages.join(' · '));
   });
   it.each([undefined, null, []])('이유가 %s 이면 기존 안내, 빈 목록만으로 조종을 허용하지 않음', async (blocked) => {
     serve(signedIn(LEE, [{ ...RA, server_drive_blocked: blocked }]));
-    await open('#/fleet', false); online(); await seg('점검');
-    expect(card('조종 준비').querySelector('[data-step="3"]')!.textContent).toContain('서버가 아직 조종을 허용하지 않았습니다');
-    expect($('[data-drive-block]')).toBeNull();
-    await seg('조종'); expect(u4Drive().getAttribute('aria-disabled')).toBe('true');   // 점검 칸은 오른쪽 칸을 바꿔 그림 → 조종으로 돌아와 확인
+    await open('#/fleet', false); online();
+    expect(u4Drive().getAttribute('aria-disabled')).toBe('true');
     expect($('[data-u4-can]')).toBeNull();
+    expect($('[data-drive-block]')).toBeNull();
   });
   it.each<{ blocked: NonNullable<RobotSummary['server_drive_blocked']> }>([{ blocked: [] }, { blocked: ['SWITCH_OFF'] }])('서버 허용이면 이유 $blocked 와 무관하게 기존 패널 표시', async ({ blocked }) => {
     serve(signedIn(LEE, [{ ...RA, server_drive_allowed: true, server_drive_blocked: blocked }]));
     await open('#/fleet', false); online();
     expect($('[data-u4-can]')).not.toBeNull();   // 로봇 탭(시안 u4)에 조종이 붙음
-    await seg('점검');                           // 점검 창 → 조종 준비 단계
-    expect(card('조종 준비').querySelector('[data-step="3"]')!.classList.contains('done')).toBe(true);
     expect($('[data-drive-block]')).toBeNull();
   });
   it('허용되면 승인 API 없이 패널 표시, 목록 허용이 사라지면 패널 닫힘', async () => {

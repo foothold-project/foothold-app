@@ -227,16 +227,12 @@ it('hands the phone registration off only after the robot joins and reads the QR
   });
 });
 
-it('shows why an operator cannot move a robot assigned to a colleague', async () => {
+it('robot detail no longer carries the field Wi-Fi move button or link chips (B2: moved to robot settings)', async () => {
   const robot = { id: 'robot', name: 'K-09', owner: 'other', status: null, unknown: 'summary' } as Robot;
   vi.spyOn(api, 'robot').mockRejectedValue(new ApiFail(0, 'CANCELED', ''));
-  const moveWifi = vi.fn();
-  await panel(<Detail r={robot} c={{ user } as Ctx} moveWifi={moveWifi} />, async (box) => {
-    const button = box.querySelector<HTMLButtonElement>('[data-u4-wifi-move]')!;
-    expect(button.disabled).toBe(true);
-    expect(document.getElementById(button.getAttribute('aria-describedby')!)?.textContent)
-      .toBe('담당자와 총괄만 Wi-Fi를 옮길 수 있습니다.');
-    button.click();
-    expect(moveWifi).not.toHaveBeenCalled();
+  await panel(<Detail r={robot} c={{ user } as Ctx} />, async (box) => {
+    expect(box.querySelector('[data-u4-wifi-move]')).toBeNull();
+    expect(box.querySelector('[data-detail-links]')).toBeNull();
+    expect(box.textContent).not.toContain('현장 Wi-Fi로 옮기기');
   });
 });

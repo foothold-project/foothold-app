@@ -147,8 +147,8 @@ describe('다시 점검', () => {
 });
 
 describe('운영 관리자 로봇 탭 자리', () => {
-  // PC 로봇 탭(시안 u4_4): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(이 checks 그대로) · 그 아래 조종 준비 세 단계. 남의 로봇(요약만)은 줄 없음
-  it('내 로봇이면 점검 칸에 순서 점검 일곱 줄 + 조종 준비, 남의 로봇(요약만)은 없음', async () => {
+  // PC 로봇 탭(시안 u4_4 · 팀장 12/02 B2): «점검» 을 누르면 오른쪽 칸이 순서 점검 일곱 줄(앞 줄이 뒤 줄의 조건인 차례). 옛 조종 준비 세 단계 · 실기 보기는 없음. 남의 로봇(요약만)은 줄 없음
+  it('내 로봇이면 점검 칸에 순서 점검 일곱 줄(조종 준비 · 실기 보기 없음), 남의 로봇(요약만)은 없음', async () => {
     const { App } = await import('../App');
     const { ROBOTS, USERS } = await import('./fixtures');
     window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
@@ -160,12 +160,15 @@ describe('운영 관리자 로봇 탭 자리', () => {
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });
     const pane = box.querySelector('[aria-label="점검"]')!;
     expect(pane.querySelector('.ttl')!.textContent).toBe('순서 점검');
-    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['Wi-Fi', '서버', 'foothold-robot', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
-    // 서버 단계는 조종 준비 1 단계 «서버 연결» 과 같은 값(이 화면의 실시간 연결). 시험에는 실시간 연결이 없어 둘 다 끊김
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].map((x) => x.firstChild!.nextSibling!.textContent)).toEqual(['서버', 'foothold-robot', 'Wi-Fi', '걷기 정책', '몸통', '센서', '배터리 · 관절']);
+    // 서버 단계 = 이 화면의 실시간 연결. 시험에는 실시간 연결이 없어 첫 줄에서 막히고 그 아래 여섯 줄은 아직 안 잼(빈 동그라미) · 막힌 줄 아래 할 일 한 줄
     expect(pane.querySelector<HTMLElement>('[data-check="server"]')!.dataset.state).toBe('blocked');
-    const prep = pane.querySelector('[aria-label="조종 준비"]')!;
-    expect(prep.querySelector('[data-step="1"]')!.classList.contains('done')).toBe(false);
-    expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · \d 곳 막힘$/);
+    expect([...pane.querySelectorAll<HTMLElement>('[data-check]')].slice(1).every((x) => x.dataset.state === 'wait')).toBe(true);
+    expect(pane.querySelector('[data-check-fix="server"]')!.textContent).toContain('점검 하기를 누르세요');
+    expect(pane.querySelector('[aria-label="조종 준비"]')).toBeNull();
+    expect(pane.textContent).not.toContain('실기 보기');
+    expect(pane.textContent).not.toContain('노트북 연결 프로그램');
+    expect(pane.querySelector('[data-u4-check-head]')!.textContent).toMatch(/^\d\d:\d\d · 1 번째에서 멈춤$/);
     const other = [...box.querySelectorAll<HTMLElement>('.u4 .rail .rcard')].find((x) => ROBOTS.some((r) => r.name === x.dataset.r && r.owner !== 'u-park' && !r.sim))!;
     act(() => other.click());
     act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); });

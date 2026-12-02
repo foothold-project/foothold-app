@@ -5,7 +5,9 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { ChargePose, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
-import { MapFrame, MapImage } from '../../mapframe';
+import { FactoryImage, MapFrame, MapImage, topOf } from '../../mapframe';
+import { isSiteBoard } from '../../proto/u5';
+import { factoryFrame } from './simcam';
 import { approvedMapPlaces, floorName, placeLabels, floorsOf, isVersion, shape, toPixel, useFit, useTree } from '../mapbase';
 import { fromScreen, inside } from '../mapedit';
 import { Pick } from './pick';
@@ -26,6 +28,23 @@ const fix = (n: number) => Math.round(n * 100) / 100;
 /** 보이는 한 줄: 층 · x · y · 방향 */
 export const chargeText = (p: ChargePose | null | undefined, floor?: string) =>
   !p ? CHARGE_NONE : `${floor ?? p.floor_id} · x ${p.x.toFixed(2)} m · y ${p.y.toFixed(2)} m · 방향 ${deg(p.yaw)}°`;
+
+/** 닫힌 칸의 작은 지도(팀장 12/02 B2 「좌표 숫자는 사용자에게 뜻이 없음」): 찍은 판 위 둘레 약 80 m 를 잘라 자리에 점. 사진 지도가 있으면 사진(회색 지도 금지) */
+export function ChargeThumb({ pose, cancel }: { pose: ChargePose; cancel?: AbortSignal }) {
+  const [v, setV] = useState<MapVersion | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.version(pose.map_version_id, cancel).then(shape(isVersion)).then((x) => { if (live) setV(x); }, () => {});
+    return () => { live = false; };
+  }, [pose.map_version_id]);   // eslint-disable-line react-hooks/exhaustive-deps
+  if (!v) return <span className="cthumb" aria-hidden="true" data-charge-thumb="" />;
+  const [x, y] = toPixel(v, pose.x, pose.y), w = 80 / v.resolution, h = w * 92 / 168, top = isSiteBoard(v) || factoryFrame(v) ? null : topOf(v);
+  return <span className="cthumb" aria-hidden="true" data-charge-thumb={v.id}><svg viewBox={`${x - w / 2} ${y - h / 2} ${w} ${h}`} preserveAspectRatio="xMidYMid slice">
+    <MapImage id={v.id} width={v.width} height={v.height} />
+    {isSiteBoard(v) || factoryFrame(v) ? <FactoryImage v={v} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" />}
+    <circle cx={x} cy={y} r={w / 26} className="cdot" />
+  </svg></span>;
+}
 
 type Props = { pose: ChargePose | null | undefined; may: boolean; why: string; busy: boolean; cancel?: AbortSignal;
   save: (p: ChargePose | null) => void };
@@ -65,13 +84,15 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     setOpen(false);
   };
   if (pose === undefined) return <div className="fld mu2" data-charge-pose>서버에 아직 없음</div>;
-  if (!may) return <div className="fld" style={{ fontWeight: 800 }} aria-disabled="true" title={why} data-charge-pose>{chargeText(pose, name(pose?.floor_id))}</div>;
+  const now = <span className="cname" data-charge-now title={chargeText(pose, name(pose?.floor_id))}>{pose ? <>{name(pose.floor_id) ?? pose.floor_id}<small>방향 {deg(pose.yaw)}°{name(pose.floor_id) ? '' : ' · 지도 모름'}</small></> : CHARGE_NONE}</span>;
+  if (!may) return <div className="cpose" aria-disabled="true" title={why} data-charge-pose>{pose && <ChargeThumb pose={pose} cancel={cancel} />}{now}</div>;
   const at = v && pt ? toPixel(v, pt[0], pt[1]) : null, r = v ? Math.max(4, 0.25 / v.resolution) : 4, a = (Number(yaw) || 0) * Math.PI / 180;
   const tip = v && pt ? toPixel(v, pt[0] + Math.cos(a) * 0.6, pt[1] + Math.sin(a) * 0.6) : null;   // 방향 = 지도 좌표 0.6 m 앞(지도 origin 회전 포함)
-  return <div data-charge-pose style={{ display: 'grid', gap: '6px' }}>
-    <div className="fh-row" style={{ alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-      <span style={{ fontWeight: 800 }} data-charge-now>{chargeText(pose, name(pose?.floor_id))}</span>
-      {!open && <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap' }}>
+  return <div data-charge-pose style={{ display: 'grid', gap: '10px', minWidth: 0 }}>
+    <div className="cpose">
+      {pose && <ChargeThumb pose={pose} cancel={cancel} />}
+      {now}
+      {!open && <span style={{ display: 'inline-flex', gap: '6px', whiteSpace: 'nowrap', marginLeft: 'auto' }}>
         <button type="button" className="btn" disabled={busy} onClick={start} data-charge-edit>{pose ? '자리 바꾸기' : '자리 정하기'}</button>
         {pose && <button type="button" className="btn" disabled={busy} onClick={() => save(null)} data-charge-clear>지우기</button>}</span>}
     </div>

@@ -267,7 +267,8 @@ const trouble = (e: Ev) => e.severity === 'ERROR' || e.severity === 'WARN' || FA
 /** 서랍 «최근 사건»(03 §5.1) · 그 로봇의 최근 5개. 문제 사건(오류·주의·실패)은 늘 보이고, 5개 전체는 접는다.
  *  없거나 범위 밖(404)이면 칸을 숨긴다(U9 · 지어내지 않음), 못 받으면 접지 않고 보인다 */
 /** open = 「최근 사건」 을 펼친 채로 · code = 줄마다 사건 코드(로봇 탭 상세 D20) */
-export function RecentEvents({ robot, cancel, open = false, code = false }: { robot: string; cancel?: AbortSignal; open?: boolean; code?: boolean }) {
+/** merge = 펼친 목록 하나에 잇단 같은 사건(코드 · 문장 같음)을 한 줄 · 횟수로(로봇 탭 상세 · 팀장 12/02 B2 「같은 글 5 번 되풀이」). 따로 「최근 문제」 줄을 두지 않음 */
+export function RecentEvents({ robot, cancel, open = false, code = false, merge = false }: { robot: string; cancel?: AbortSignal; open?: boolean; code?: boolean; merge?: boolean }) {
   const ev = useEvents({ ...NONE, robot }, cancel, 5);
   if (ev.err && ev.err.status !== 404) return <Line k="최근 사건"><span className="fh-msg" role="alert">최근 사건을 받지 못했습니다. {ev.err.message}</span>
     {!ev.busy && <button type="button" className="btn" onClick={ev.more}>다시 시도</button>}</Line>;
@@ -275,11 +276,13 @@ export function RecentEvents({ robot, cancel, open = false, code = false }: { ro
   // 잇달아 같은 문제(코드·문장 같음)는 한 줄로 묶는다(«10/30 17:27~17:30 · 안전 · 4번») · 서버 기록은 그대로, 표시만 · 낱낱은 아래 «최근 사건»에 그대로
   // 목록은 서버가 받은 순서라 늦게 온 사건의 표시 시각(stamp)은 뒤섞일 수 있다 · 범위는 묶인 것의 최소~최대
   const t = (x: Ev) => micros(stamp(x));
-  const hot = ev.items.filter(trouble).reduce<{ e: Ev; n: number; lo: Ev; hi: Ev }[]>((g, e) => {
+  const group = (items: Ev[]) => items.reduce<{ e: Ev; n: number; lo: Ev; hi: Ev }[]>((g, e) => {
     const p = g[g.length - 1];
     if (p && p.e.code === e.code && p.e.message === e.message) { p.n++; if (t(e) < t(p.lo)) p.lo = e; if (t(e) > t(p.hi)) p.hi = e; } else g.push({ e, n: 1, lo: e, hi: e });
     return g;
   }, []);
+  if (merge) return <div data-events-more data-events-flat data-events-merged><Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{group(ev.items).map((h) => <Row key={h.e.id} {...h} code={code} />)}</ul></Line></div>;
+  const hot = group(ev.items.filter(trouble));
   return <>
     {hot.length > 0 && <Line k="최근 문제"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 문제" data-recent-trouble>{hot.map((h) => <Row key={h.e.id} {...h} code={code} />)}</ul></Line>}
     {open ? <div data-events-more data-events-flat><Line k="최근 사건"><ul className="fh-list" style={{ flex: 1 }} aria-label="최근 사건">{ev.items.map((e) => <Row key={e.id} e={e} code={code} />)}</ul></Line></div>   /* open = 접지 않고 바로(로봇 탭 점검 상세 · 팀장 20:03) */
