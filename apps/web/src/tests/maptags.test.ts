@@ -31,3 +31,35 @@ describe('지도 보기 묶음 이름표 (groupTags)', () => {
     expect(groupTags(vis, new Map([['a', 'a'], ['b', 'a']]))).toHaveLength(1);
   });
 });
+
+// 대기조 점(팀장 12/02 17:28): 대기조는 이름 없는 점 · 올리면 · 고르면 · 경고 · 주의 · 끊김이면 이름표. 임무 중 · 근무조는 늘 이름표
+import { mapDots } from '../proto/u5map';
+import type { TileFacts } from '../proto/u5';
+import type { Robot } from '../fake';
+
+const bot = (id: string, shiftGroup: 'ON_DUTY' | 'STANDBY', over: Partial<Robot> = {}): Robot => ({ id, name: id, owner: 'u', ownerName: '김OO', battery: 80, online: true, seenAt: '14:05:20', status: 'IDLE', shiftGroup, ...over } as Robot);
+const tf = (x: Robot, over: Partial<TileFacts> = {}) => ({ x, demo: true, charging: false, job: null, level: null, sim: false, lostNow: false, lostAt: null, onRun: false, paused: null, driving: false, ...over } as unknown as TileFacts);
+const FLEET = [
+  tf(bot('K-01', 'ON_DUTY')), tf(bot('K-02', 'ON_DUTY')),
+  tf(bot('K-06', 'STANDBY')), tf(bot('K-07', 'STANDBY')),
+  tf(bot('K-08', 'STANDBY'), { onRun: true }),                       // 대기조여도 임무 중이면 임무 중(이름표)
+  tf(bot('K-09', 'STANDBY', { status: 'ERROR' }), { level: 'bad' }),  // 경고
+  tf(bot('K-10', 'STANDBY'), { level: 'warn' }),                      // 주의
+  tf(bot('K-11', 'STANDBY', { online: false }), { lostNow: true }),   // 끊김
+];
+describe('지도 보기 대기조 점 (mapDots)', () => {
+  it('대기조만 점 · 근무조 · 임무 중 · 경고 · 주의 · 끊김은 이름표', () => {
+    expect([...mapDots(FLEET, '', null)].sort()).toEqual(['K-06', 'K-07']);
+  });
+  it('마우스를 올리면 그 로봇만 이름표', () => {
+    expect([...mapDots(FLEET, '', 'K-06')]).toEqual(['K-07']);
+  });
+  it('고르면(오른쪽 목록 · 지도) 그 로봇만 이름표', () => {
+    expect([...mapDots(FLEET, 'K-07', null)]).toEqual(['K-06']);
+  });
+  it('점은 묶음 셈에서 빠짐: 점을 뺀 나머지만 groupTags 에 들어가 「외 N」 이 이름표 수', () => {
+    const dots = mapDots(FLEET, '', null), vis = FLEET.filter((f) => !dots.has(f.x.id)).map((f) => tag(f.x.id, 700, 500));
+    const g = groupTags(vis);
+    expect(g).toHaveLength(1); expect(g[0].ids).toHaveLength(6); expect(g[0].ids).not.toContain('K-06');
+  });
+});

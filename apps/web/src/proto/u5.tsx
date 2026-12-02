@@ -290,6 +290,14 @@ export function wallPick(all: TileFacts[], max = WALL_MAX): TileFacts[] {
   all.forEach(add);
   return all.filter((f) => got.has(f));
 }
+/** 타일 장 나누기(Codex 운영 검증 12/02 17:47 · 우선순위로 8 대씩 잘라 근무조 장에 대기조 K-09 · 대기조 장에 근무조 Go2 X 가 섞였음):
+ *  지도 보기 목록과 같은 규칙(shiftBuckets · 서버 shift_group 으로 근무조 · 대기조 · 조 안에서 실기 먼저 · 조 값이 아무에게도 없으면 앞 8 대 근무조).
+ *  임무 중이어도 제 조 장에(타일 장 머리는 조). 한 묶음 = 한 조의 size 대까지. 근무조가 size 를 넘으면 근무조 묶음이 둘, 대기조 묶음은 그 뒤 */
+export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX): { shift: 'duty' | 'rest'; robots: TileFacts[] }[] {
+  const sh = shiftBuckets(wall, () => 'idle', (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo), out: { shift: 'duty' | 'rest'; robots: TileFacts[] }[] = [];
+  for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
+  return out;
+}
 /** 타일 칸 배치. 8 대까지는 시안 그대로(2×2 · 4×2). 9 대부터는 시안 한 칸(357.5 × 440)을 줄여 가장 크게 들어가는 열 · 줄을 고르고,
  *  남는 칸이 생기면 줄마다 대수를 고르게 나눠(예: 9 대 = 5 + 4) 빈 칸 없이 한 줄을 꽉 채운다(span = 각 타일이 차지하는 칸 수, 열 = 줄별 대수의 최소공배수) */
 /** 타일 벽 높이: 시안 무대 1080 - 위 156 - 아래 24. 무대가 세로로 늘면(stage.ts · 16:10 · 4:3) 그만큼 커짐 */
@@ -808,9 +816,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const [lineOn, setLineOn] = useState(true), runRoutes = useRunRoutes(shown, c.cancel);   // 지도 보기 · 작은 지도 경로선(팀장 11:32) 같은 자료
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
-  const pageTotal = Math.max(1, Math.ceil(wall.length / pageSize));
+  // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
+  const blocks = wallBlocks(wall), per = small ? 2 : 1;
+  const pageTotal = Math.max(1, Math.ceil(blocks.length / per));
   const hasTiles = view === 'tiles' && wall.length > 0;
-  const start = turn.start < wall.length ? turn.start : Math.max(0, (pageTotal - 1) * pageSize);
+  const start = turn.start < pageTotal * pageSize ? turn.start : Math.max(0, (pageTotal - 1) * pageSize);
   const page = Math.floor(start / pageSize);
   const leaving = turn.from !== null && turn.from < pageTotal && turn.from !== page ? turn.from : null;
   const moving = leaving !== null;
@@ -851,11 +861,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const drop = 0;
   const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
   const faceTo = faceNext(front, wall.some((f) => f.onRun));
-  // 한 묶음(조 머리 + 칸). 크게 = 한 장에 한 묶음(8 칸), 작게 = 한 장에 두 묶음(시안 A · 근무조 8 + 대기조 8 · 4 열 × 2 줄씩). 머리 이름은 묶음 차례로(첫 묶음 근무조 · 크게의 장 나눔과 같음)
-  const block = (group: TileFacts[], at: number, out: boolean) => {
+  // 한 묶음(조 머리 + 칸). 크게 = 한 장에 한 묶음(8 칸), 작게 = 한 장에 두 묶음(시안 A · 근무조 8 + 대기조 8 · 4 열 × 2 줄씩). 머리 이름 = 그 묶음의 조(wallBlocks)
+  const block = (group: TileFacts[], shift: 'duty' | 'rest', out: boolean) => {
     const g = small ? { cols: SMALL_COLS, rows: 2, units: undefined, span: undefined } : largeGrid;
     const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
-    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{at === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{shift === 'duty' ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
       <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
         style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`, gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,1fr)' : '1fr'})` }}
         aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
@@ -865,12 +875,12 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   };
   const layer = (index: number) => {
     const out = index === leaving;
-    const group = wall.slice(index * pageSize, (index + 1) * pageSize);
+    const here = blocks.slice(index * per, (index + 1) * per);
     return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}${small ? ' halves' : ''}`}
       aria-hidden={out || undefined} ref={(el) => { el?.toggleAttribute('inert', moving); }}
       onAnimationEnd={(e) => { if (moving && !out && e.target === e.currentTarget) finishTurn(); }}>
-      {small ? [0, 1].map((k) => { const part = group.slice(k * WALL_MAX, (k + 1) * WALL_MAX); return part.length ? <div key={k} className="half">{block(part, index * 2 + k, out)}</div> : null; })
-        : block(group, index, out)}
+      {small ? here.map((b, k) => <div key={k} className="half">{block(b.robots, b.shift, out)}</div>)
+        : here[0] && block(here[0].robots, here[0].shift, out)}
     </div>;
   };
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
