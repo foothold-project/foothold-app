@@ -4453,6 +4453,7 @@ export interface SimCatalog {
   slots: string[];
   /** Unclaimed start candidates with a provisioned pass key. Snapshot only. */
   available_slots?: string[];
+  dynamic_slots?: boolean;
   max_robots: number;
   launcher: "fake" | "native-single" | "mujoco-local";
   manager_instance_id: string | null;
@@ -4512,6 +4513,8 @@ export interface SimProvision {
   demo?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
+  /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
+  auto_name?: boolean;
   /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
   start?: SimStartPoint | null;
   map_bindings?: SimMapBinding[];
@@ -4572,11 +4575,14 @@ export interface SimStartPoint {
 export interface SimStartRequest {
   world_id: string;
   spawn_floor_id?: "l1" | "l2" | "l3" | null;
-  robot_id: string;
+  /** Omit to allocate a new local simulation robot. */
+  robot_id?: string | null;
   /** 새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다. */
   demo?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
+  /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
+  auto_name?: boolean;
   /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
   start?: SimStartPoint | null;
 }
