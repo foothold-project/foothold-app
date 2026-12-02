@@ -4662,7 +4662,10 @@ class MediaDepthPoint(Contract):
 
 class MediaVideoFrame(MediaHeader):
     t: Literal['media.video']
-    # depth_v2: server-made Depth Anything V2 Small picture of the hardware front camera; view only, never uploaded.
+    # depth_v2: server-made Depth Anything V2 Small picture; view only, agents never upload it. Its source picture:
+    # a physical robot's front camera (from its agent), or a simulated/demo robot's front render (from the session
+    # that opened that robot's depth tile). Never an episode frame. depth_points: D435i distances on hardware,
+    # empty for a simulated robot (the screen measures its own 3D distance).
     channel: Literal['rgb', 'external', 'depth', 'depth_v2']
     mime: Literal['image/jpeg']
     width: int = Field(ge=1, le=640, strict=True)
@@ -4684,7 +4687,7 @@ class MediaVideoFrame(MediaHeader):
             raise ValueError('metric depth range belongs only to depth')
         if self.channel == 'depth_v2':
             if self.depth_points is None or self.episode_id is not None:
-                raise ValueError('depth_v2 is hardware only and always carries depth_points')
+                raise ValueError('depth_v2 is never an episode frame and always carries depth_points (may be empty)')
         elif self.depth_points is not None:
             raise ValueError('depth_points belong only to depth_v2')
         try:
