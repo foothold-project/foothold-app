@@ -386,9 +386,29 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   </>;
 }
 
-/** 기록만 남은 사건(u8_4): 무엇이 있었나(서버 문장) · 진행 순서(서버에 없음) · 사람 · 시각, 오른쪽 = 같은 로봇의 그날 사건(GET /events robot_id · 그날) */
+/** 라이다 · RGB 기록 파일(SENSOR_LOG_STORED): 사진 칸과 같은 자리 · 크기에 «무엇 · 몇 장 · 크기» 와 받기 링크. log_id 가 없으면 받기 없음 */
+function SensorLog({ e }: { e: Ev }) {
+  const d = e.data ?? {}, id = typeof d.log_id === 'string' ? d.log_id : '', what = d.device === 'lidar' ? '라이다' : d.device === 'rgb' ? 'RGB' : '센서';
+  const kb = typeof d.byte_length === 'number' ? `${Math.max(1, Math.round(d.byte_length / 1024))} KB` : '';
+  const frames = typeof d.frame_count === 'number' ? `${d.frame_count} 프레임` : '';
+  const said = [`${what} 기록`, frames, kb].filter(Boolean).join(' · ');
+  return id ? <a className="u8-photo u8-nophoto" data-sensor-log={d.device} href={api.sensorLogUrl(id)} download style={{ flexDirection: 'column', gap: '8px', textDecoration: 'none' }}>
+    <Ic d={IC.film} s={26} style={{ color: '#00c389' }} /><span>{said}</span><span className="mu2" style={{ fontSize: '12.5px' }}>눌러서 기록 파일 받기</span></a>
+    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{said} · 파일 주소 없음</span>;
+}
+
+/** 실행 단계가 남긴 파일 사건(사진 저장 · 라이다 · RGB 기록 저장)의 진행 순서 한 줄: 사건 이름 · 임무 · 몇 번째 지점 · 몇 번째 단계.
+ *  서버 data(waypoint_idx · step_idx · mission_name) 그대로. 그 밖의 사건이거나 값이 없으면 null(«진행 순서는 서버에 값 없음») */
+export function fileStep(e: Ev) {
+  const d = e.data ?? {}, what = d.device === 'lidar' ? '라이다' : d.device === 'rgb' ? 'RGB' : '센서';
+  const name = e.code === 'PHOTO_STORED' ? '사진 저장' : e.code === 'SENSOR_LOG_STORED' ? `${what} 기록 저장` : null;
+  if (!name || typeof d.waypoint_idx !== 'number' || typeof d.step_idx !== 'number') return null;
+  return { name, mission: typeof d.mission_name === 'string' ? d.mission_name : null, point: d.waypoint_idx + 1, step: d.step_idx + 1 };
+}
+
+/** 기록만 남은 사건(u8_4): 무엇이 있었나(서버 문장) · 진행 순서(파일 사건만 서버 값, 그 밖은 없음) · 사람 · 시각, 오른쪽 = 같은 로봇의 그날 사건(GET /events robot_id · 그날) */
 function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e: Ev) => void }) {
-  const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e);
+  const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e), step = fileStep(e);
   const near = useEvents({ ...NONE, robot: e.robot_id ?? '', from: day, to: day }, c.cancel, 20), [bad, setBad] = useState(false);
   return <>
     <div className="pane" style={{ left: '388px', top: '160px', width: '1000px', bottom: '24px', padding: '28px 30px' }} data-info-pane>
@@ -398,6 +418,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         {photo && !bad && <img className="u8-photo" src={api.photoUrl(photo)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} />}
         {(e.code === 'PHOTO_STORED' && (!photo || bad)) && <span className="u8-photo u8-nophoto" data-photo="bad">사진을 불러오지 못함</span>}
         {e.code === 'PHOTO_STORE_FAILED' && <span className="u8-photo u8-nophoto" data-photo="failed">사진 저장 실패 · 사진 없음</span>}
+        {e.code === 'SENSOR_LOG_STORED' && <SensorLog e={e} />}
         <div className="u8-said" style={{ minHeight: '200px', borderRadius: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'rgba(0,195,137,.12)', boxShadow: 'inset 0 0 0 1px rgba(0,195,137,.45)', color: '#fff' }}>
           <Ic d={g?.ic ?? IC.info} s={30} style={{ color: '#00c389' }} />
           <span style={{ fontSize: '22px', fontWeight: '800' }} data-said>{title(e)}</span>
@@ -405,8 +426,11 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         </div>
       </div>
       <div style={{ marginTop: '52px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>진행 순서</div>
-      <div className="row mu2" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-missing="steps">
-        <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={IC.info} s={19} />진행 순서는 서버에 값 없음</div>
+      {step ? <div className="row" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-step>
+        <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={g?.ic ?? IC.info} s={19} style={{ color: '#00c389' }} />
+        <span>{step.name}</span><span className="mu2">임무 {step.mission ?? '이름 없음'} · {step.point} 번째 지점 · {step.step} 번째 단계</span></div>
+        : <div className="row mu2" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-missing="steps">
+        <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={IC.info} s={19} />진행 순서는 서버에 값 없음</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>사람</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{n.user(e) || '없음'}</div></div>
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>로봇 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="robot-at">{e.robot_at ? full(e.robot_at) : NONE_TEXT}</div></div>

@@ -33,7 +33,7 @@ class FakeGait:
 
 def runner(steps, gait=None, alerts=None):
     clock = Clock()
-    support = ExecutionSupport(now=clock, gait=gait)
+    support = ExecutionSupport(now=clock, gait=gait, gas_virtual=True)
     caps = support.hello()
     r = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()), waypoint=3, steps=steps, now=clock,
                    gas_alert=(lambda idx, data: alerts.append((idx, data))) if alerts is not None else None)
@@ -75,6 +75,7 @@ def test_gait_switch_rejected_fails_step():
 def test_gait_without_handler_is_unsupported():
     clock, _, caps, r = runner([dict(action='GAIT_SWITCH', params=dict(gait='start'))])
     assert not any(a['key'].startswith('gait.') for a in caps['actions'])
+    assert [a['key'] for a in ExecutionSupport(now=clock).hello()['actions']] == ['wait', 'photo.rgb']   # 실기 길: 가스도 광고 안 함
     drive(clock, r, 2)
     assert r.results[0]['failure_code'] == 'UNSUPPORTED'
 
@@ -93,7 +94,7 @@ def seed_for(level, spot='wastewater', rate=1.0):
 def gas_runner(run, spot='wastewater', rate=1.0):
     alerts = []
     clock = Clock()
-    support = ExecutionSupport(now=clock)
+    support = ExecutionSupport(now=clock, gas_virtual=True)
     support.hello()
     r = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=run, waypoint=3, now=clock,
                    steps=[dict(action='GAS_MEASURE', params=dict(spot=spot, seconds=60, alert_rate=rate))],

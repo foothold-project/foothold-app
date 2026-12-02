@@ -21,8 +21,9 @@ export const gltfToWorld = ([x, y, z]: P3): P3 => [x, -z + 0, y];
 /** 지도 world → glTF */
 export const worldToGltf = ([x, y, z]: P3): P3 => [x, z, -y + 0];
 
-/** 모형을 담는 무리: X 축 +90° = (x, y, z)gltf → (x, −z, y) world. gltfToWorld 와 같은 변환(시험이 둘을 맞춰 본다) */
-export const worldGroup = () => { const g = new THREE.Group(); g.rotation.x = Math.PI / 2; return g; };
+/** 모형 무리 · 바닥 높이: 시뮬 사진 렌더도 같이 쓰므로 React 없는 u4/simcam-scene.ts 한 곳 */
+import { floorZ, worldGroup } from './u4/simcam-scene';
+export { floorZ, worldGroup };
 
 /** 받은 모형 바이트: 같은 로그인 세션(authMark) · 판 · sha 마다 한 번, 최근 KEEP 개만. 세션이 바뀌면(로그아웃 · 만료 · 다른 계정) 다 버리고 서버에 다시 묻는다.
  *  받기 성공만 기억한다(실패 · 거둠은 다음에 다시 받음) */
@@ -49,14 +50,6 @@ export async function modelBytes(id: string, sha: string, cancel?: AbortSignal) 
 /** 로봇 표식 자리(world): 바닥 위 (x, y), 방향 선 끝 = yaw 쪽 1 m(2D 지도의 방향 선과 같은 뜻). yaw 없으면 선 없음 */
 export function robotMark(l: { x: number; y: number; yaw?: number | null }, floorZ: number): { at: P3; tip: P3 | null } {
   return { at: [l.x, l.y, floorZ], tip: l.yaw == null ? null : [l.x + Math.cos(l.yaw), l.y + Math.sin(l.yaw), floorZ] };
-}
-
-/** 바닥 윗면 높이(world z) = 판의 model_floor_z(계약: 그 층 바닥 world z). 없으면 모형 맨 아래.
- *  GLB 노드 이름으로 찾지 않는다(실서버 floor_id 는 UUID) */
-export function floorZ(scene: THREE.Object3D, v: MapVersion) {
-  if (v.model_floor_z != null) return v.model_floor_z;
-  scene.updateMatrixWorld(true);
-  return new THREE.Box3().setFromObject(scene).min.y;
 }
 
 /** 3D 카메라 먼 평면: 적어도 500 m, 바라볼 점까지 거리 + 모형 둘레 대각선(가장 먼 모서리까지)보다 길게 */

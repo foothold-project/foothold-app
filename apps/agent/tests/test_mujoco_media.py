@@ -17,7 +17,6 @@ from apps.contracts.models import MediaPointCloudHeader, MediaStatus
 from foothold_agent.go2_direct.media import Publisher
 from foothold_agent.link.client import Settings
 from foothold_agent.mujoco_bridge import media as M
-from foothold_agent.mujoco_bridge.camera import SimCamera
 
 
 def box_map(half=4.0, res=.05):
@@ -242,7 +241,7 @@ class FakeNode:
     def __init__(self, *args, **kwargs):
         self.inputs = SimpleNamespace(telemetry=SimpleNamespace(snapshot=lambda: {}),
                                       device_observations=lambda: [])
-        self.camera = SimCamera(self.action)
+        self.camera = None
 
     async def start(self, on_state, **kwargs):
         return object()
@@ -295,8 +294,8 @@ def test_main_run_starts_and_cancels_media_and_survives_its_failure(monkeypatch,
             seen['cancelled'] = True
             raise
 
-    def start(env, settings, pose):
-        seen['started'] = pose
+    def start(env, settings, pose, source=None):  # source: the executor ring (Hub path only)
+        seen["started"], seen["source"] = pose, source
         if mode == 'raises':
             raise RuntimeError('media start failed')
         return asyncio.create_task(media_task()) if mode == 'on' else None
@@ -332,3 +331,19 @@ def test_lidar_hz_counts_only_rings_the_sim_produced(tmp_path):
     assert run() == 2.0
     assert run(age=5.) is None  # 낡은 자세: 고리를 안 만들었으니 주기도 모름
     assert run(x=4.0 + .025) is None  # 벽 안에서 시작: 점 없음
+
+
+def test_executor_and_drive_media_share_one_lidar_ring(tmp_path):
+    """SENSOR_LOG lidar (executor) and the drive-media relay read the same ScanSource: one thread, one seq."""
+    pose = lambda: (0, 0., 0., 0., 0.)
+    source = M.scan_source(env_for(tmp_path), pose)
+    try:
+        thread = source.thread
+        assert thread is not None and thread.is_alive()
+        source.start()  # Publisher.run starts its source again: still one ring
+        assert source.thread is thread
+        pub = M.publisher(source.cfg, SimpleNamespace(url='ws://127.0.0.1:1/api/v1/agent/ws', token='t'), pose, source)
+        assert pub.source is source
+    finally:
+        source.close()
+    assert M.scan_source({**env_for(tmp_path), 'FH_SIM_MEDIA_LIDAR_HZ': '0'}, pose) is None

@@ -3,11 +3,12 @@ import base64
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
+import json
 import math
 from urllib.error import HTTPError, URLError
 
 from foothold_agent.camera.stream import MAX_BYTES, jpeg_size
-from .photos import validate_receipt
+from .photos import validate_log_receipt, validate_receipt
 from . import gas_virtual
 
 
@@ -18,13 +19,17 @@ class PhotoFrameTooLarge(ValueError):
 class ExecutionSupport:
     """Snapshot only on hello; advertised revision is fixed until next hello."""
     def __init__(self, *, camera=None, media=None, now, uploader=None, sim_camera=None, battery_sample=None, operator_poll=None,
-                 gait=None, gas_virtual=True):
+                 lidar_sample=None, log_uploader=None, gait=None, gas_virtual=False):
         self.camera, self.media, self.now, self.uploader = camera, media, now, uploader
         self.sim_camera, self.battery_sample = sim_camera, battery_sample
         self.operator_poll = operator_poll
+        # SENSOR_LOG lidar/rgb files: lidar_sample() -> (received, media.points header, xyz payload) or None,
+        # log_uploader = SensorLogClient. Without both, those keys are never SUPPORTED.
+        self.lidar_sample, self.log_uploader = lidar_sample, log_uploader
         # GAIT_SWITCH: gait = object with available() -> [GaitName], request(gait) -> request_id,
         # result(request_id) -> GaitResult dict or None, cancel(). None = the executor cannot switch (never SUPPORTED).
-        # GAS_MEASURE: virtual values only (상위 · 가상 값, executor/gas_virtual.py), so always SUPPORTED unless turned off.
+        # GAS_MEASURE: virtual values only (상위 · 가상 값, executor/gas_virtual.py). Only the sim bridge turns it on;
+        # the hardware path (ros_bridge) keeps advertising exactly what it did before.
         self.gait, self.gas_virtual = gait, gas_virtual
         self.revision = 0
         self.advertised = None
@@ -49,6 +54,10 @@ class ExecutionSupport:
             actions.append(dict(key='sensor_log.battery', state='SUPPORTED', reason=None))
         if self.operator_poll is not None:
             actions.append(dict(key='operator_confirm', state='SUPPORTED', reason=None))
+        if self.log_uploader is not None and self.lidar_sample is not None:
+            actions.append(dict(key='sensor_log.lidar', state='SUPPORTED', reason=None))
+        if self.log_uploader is not None and self.rgb_ready():
+            actions.append(dict(key='sensor_log.rgb', state='SUPPORTED', reason=None))
         if self.gait is not None:
             available = self.gait.available()
             actions.extend(dict(key='gait.' + g, state='SUPPORTED' if g in available else 'UNAVAILABLE',
@@ -135,7 +144,8 @@ class StepRunner:
         if self.state == 'SUSPENDED':
             self.state = 'READY'
 
-    def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, gas=None, gait=None):
+    def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, sensor_log_id=None,
+                gas=None, gait=None):
         step = self.steps[len(self.results)]
         photo = None if receipt is None else {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
         source = step['params'].get('camera', step['params'].get('device'))
@@ -146,6 +156,8 @@ class StepRunner:
             result['sensor_log'] = sensor_log
         if confirmation_id is not None:
             result['confirmation_id'] = confirmation_id
+        if sensor_log_id is not None:
+            result['sensor_log_id'] = sensor_log_id
         if gas is not None:
             result['gas'] = gas
         if gait is not None:
@@ -194,6 +206,22 @@ class StepRunner:
                 self.confirm_future, self.confirm_next = None, now
                 self.deadline = now + 120.
                 self.state = 'CONFIRMING'
+            elif (step['action'] == 'SENSOR_LOG' and step['params']['device'] in ('lidar', 'rgb')
+                  and self.support.log_uploader is not None):
+                device = step['params']['device']
+                if self.packet is not None:
+                    self.state = 'RETRY'
+                elif device == 'lidar' and self.support.lidar_sample is None or device == 'rgb' and not self.support.rgb_ready():
+                    self.fail('DEVICE_UNAVAILABLE', f'Fresh {device} source unavailable')
+                else:
+                    # An interrupted recording starts again from zero: a file never mixes two stops.
+                    seconds = step['params']['seconds']
+                    self.sensor_start, self.sensor_next = now, now
+                    self.sensor_started_at = datetime.now(timezone.utc)
+                    self.sensor_period = max(.5 if device == 'lidar' else 1., seconds / 60)
+                    self.deadline = now + seconds
+                    self.sensor_frames, self.sensor_seq, self.capture = [], None, None
+                    self.state = 'RECORDING'
             elif step['action'] == 'GAIT_SWITCH' and self.support.gait is not None:
                 self.gait_target = step['params']['gait']
                 try:
@@ -262,6 +290,8 @@ class StepRunner:
                 if type(soc) in (float, int) and math.isfinite(soc) and 0 <= soc <= 100:
                     self.sensor_log.append(dict(elapsed_s=round(now - self.sensor_start, 3), soc=soc))
                     self.sensor_next = now + self.sensor_period
+        elif self.state == 'RECORDING':
+            self._record_tick(step, now)
         elif self.state == 'CAPTURING':
             if now >= self.deadline:
                 self.fail('CAPTURE_TIMEOUT', 'No new RGB frame before capture deadline')
@@ -281,6 +311,7 @@ class StepRunner:
                     sha256=hashlib.sha256(payload).hexdigest(),
                     idempotency_key=f'{self.run}:{self.waypoint}:{len(self.results)}')
                 self.packet = metadata, payload
+                self.sink = self.support.uploader, validate_receipt
                 self.state = 'RETRY'
             except PhotoFrameTooLarge as error:
                 self.fail('NO_FRESH_FRAME', str(error))
@@ -301,7 +332,7 @@ class StepRunner:
             self.attempts += 1
             self.job_generation = self.generation
             try:
-                self.future = self.support.uploader.upload(*self.packet)
+                self.future = self.sink[0].upload(*self.packet)
             except Exception:
                 self.fail('UPLOAD_FAILED', 'Photo upload could not start')
                 return
@@ -320,7 +351,7 @@ class StepRunner:
             if not self.future.done():
                 return
             try:
-                receipt = validate_receipt(self.future.result(), self.packet[0])
+                receipt = self.sink[1](self.future.result(), self.packet[0])
             except Exception as error:
                 retryable = (isinstance(error, HTTPError) and error.code in (503, 507)
                              or isinstance(error, (OSError, URLError, TimeoutError)) and not isinstance(error, HTTPError))
@@ -330,7 +361,72 @@ class StepRunner:
                     self.fail('STORAGE_UNAVAILABLE' if isinstance(error, HTTPError) and error.code in (503, 507) else 'UPLOAD_FAILED',
                               'Photo storage did not return a valid commit receipt')
             else:
-                self._result(receipt=receipt)
+                if 'log_id' in receipt:
+                    self._result(sensor_log_id=receipt['log_id'])
+                else:
+                    self._result(receipt=receipt)
+
+    def _record_tick(self, step, now):
+        """SENSOR_LOG lidar/rgb: up to 60 frames inside the fixed seconds, then one file upload (RETRY)."""
+        device = step['params']['device']
+        frames = self.sensor_frames
+        if device == 'rgb' and self.capture is not None and self.capture.done():
+            try:
+                payload, captured = self.capture.result()
+                jpeg_size(payload)
+                if datetime.fromisoformat(captured.replace('Z', '+00:00')) >= self.sensor_started_at:
+                    frames.append(dict(elapsed_s=round(now - self.sensor_start, 3), captured_at=captured,
+                                       mime='image/jpeg', jpeg=base64.b64encode(payload).decode('ascii')))
+            except Exception:
+                pass  # one lost still is not a recording failure; an empty recording is
+            self.capture = None
+        if now >= self.deadline:
+            if self.capture is not None:
+                return  # a still requested inside the window may still land; its elapsed time is bounded below
+            if not frames:
+                self.fail('DEVICE_UNAVAILABLE', f'No fresh {device} frames')
+                return
+            for frame in frames:
+                frame['elapsed_s'] = min(frame['elapsed_s'], step['params']['seconds'])
+            body = json.dumps(dict(format='foothold-sensor-log/1', device=device, frames=frames),
+                              separators=(',', ':')).encode()
+            metadata = dict(org_id=self.org, robot_id=self.robot, run_id=self.run, waypoint_idx=self.waypoint,
+                step_idx=len(self.results), device=device, started_at=self.sensor_started_at.isoformat(),
+                mime='application/json', frame_count=len(frames), byte_length=len(body),
+                sha256=hashlib.sha256(body).hexdigest(),
+                idempotency_key=f'{self.run}:{self.waypoint}:{len(self.results)}:log')
+            self.packet, self.sink = (metadata, body), (self.support.log_uploader, validate_log_receipt)
+            self.state, self.deadline, self.attempts = 'RETRY', now, 0
+            return
+        if now < self.sensor_next or len(frames) >= 60:
+            return
+        if device == 'lidar':
+            item = self.support.lidar_sample()
+            if item is None:
+                return
+            received, header, payload = item
+            if (header.get('seq') == self.sensor_seq or received < self.sensor_start
+                    or datetime.fromisoformat(header['captured_at'].replace('Z', '+00:00')) < self.sensor_started_at):
+                return
+            self.sensor_seq = header.get('seq')
+            frames.append(dict(elapsed_s=round(now - self.sensor_start, 3), captured_at=header['captured_at'],
+                               frame='lidar_link', encoding='xyz_f32le', count=len(payload) // 12,
+                               points=base64.b64encode(payload).decode('ascii')))
+            self.sensor_next = now + self.sensor_period
+        elif self.capture is None:
+            try:
+                if self.support.sim_camera is not None:
+                    self.capture = self.support.sim_camera.request()
+                else:
+                    frame = self.support.frame_after(self.sensor_start if not frames else self.sensor_next - self.sensor_period)
+                    if frame is None:
+                        return
+                    from concurrent.futures import Future
+                    self.capture = Future()
+                    self.capture.set_result(frame)
+            except (OSError, ValueError):
+                return
+            self.sensor_next = now + self.sensor_period
 
     def _gait_tick(self, now):
         result = self.support.gait.result(self.gait_request)

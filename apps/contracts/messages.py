@@ -98,6 +98,7 @@ EVENT_MESSAGE_PARAMS = {
     'CLIP_EXPIRE_REFUSED': ('time', 'count', 'count_text', 'reason', 'robot'),
     'PHOTO_STORED': ('time', 'robot'),
     'PHOTO_STORE_FAILED': ('time', 'reason', 'robot'),
+    'SENSOR_LOG_STORED': ('time', 'robot', 'action'),
     'ASSIGNMENT_CREATED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'ASSIGNMENT_REMOVED': ('time', 'number', 'number_text', 'person', 'robot', 'scenario'),
     'SCHEDULE_SLOT_CREATED': ('time', 'person', 'robot'),
