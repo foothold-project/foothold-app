@@ -1,7 +1,7 @@
 // 시뮬 시점 그리기 비용 자동 낮춤(조정 20:44 · W1 실측): 소프트웨어 렌더링(swiftshader)에서 한 장 약 100 ms(MSAA) → 주 스레드 50 ms 타이머 p95 217~364 ms.
 // antialias 끔 = 한 장 35 ms · p95 89~99 · 15 Hz 그대로. 느리면 1 단계 antialias 끔, 그래도 느리면 2 단계 해상도 0.5. GPU(빠름)는 그대로
 import { describe, expect, it } from 'vitest';
-import { QUAL_FRAMES, Quality, SLOWER_MS, SLOW_MS } from '../screens/u4/simcam';
+import { QUAL_FRAMES, Quality, SLOWER_MS, SLOW_MS, blankFrame } from '../screens/u4/simcam';
 import src from '../screens/u4/simcam.ts?raw';
 
 const feed = (q: Quality, ms: number, n = QUAL_FRAMES) => { let changed = 0; for (let i = 0; i < n; i++) if (q.add(ms)) changed++; return changed; };
@@ -35,5 +35,28 @@ describe('시뮬 시점 그리기 비용 자동 낮춤', () => {
     expect(src).toMatch(/Q\.add\(performance\.now\(\) - t0\)/);
     expect(src).toMatch(/\* Q\.scale/);
     expect(src).toMatch(/r\.forceContextLoss\(\); r\.dispose\(\); gl = undefined/);
+  });
+});
+
+// 12/03 K-10(지형 코스) 실측: swiftshader 가 같은 렌더러 · 문맥에서 가끔 하늘색만 든 장을 냈고(40 장 중 1~3 장), 자리가 그대로면 다시 그리지 않아
+// 그 장이 마지막인 멈춘 · 연결 끊긴 로봇의 카메라 칸이 계속 비었다. 빈 장은 칸에 옮기지 않고 drawn 을 그대로 두어 다음 틱에 다시 그린다
+describe('빈 장 거르기', () => {
+  const SKY = 0x0e1116;
+  it('하늘색 그대로(±1) · 투명이면 빈 장', () => {
+    expect(blankFrame([14, 17, 22, 255], SKY)).toBe(true);
+    expect(blankFrame([15, 16, 23, 255], SKY)).toBe(true);
+    expect(blankFrame([0, 0, 0, 0], SKY)).toBe(true);
+  });
+  it('바닥판 · 지형 · 공장 질감이 보이면 빈 장 아님', () => {
+    expect(blankFrame([166, 169, 166, 255], SKY)).toBe(false);   // 지형 코스 바닥(실측)
+    expect(blankFrame([22, 27, 33, 255], SKY)).toBe(false);      // wrap 바닥판 0x161b21
+    expect(blankFrame([14, 17, 25, 255], SKY)).toBe(false);
+  });
+  it('그리기 고리: 빈 장이면 칸에 옮기지 않고 drawn 을 그대로(다음 틱에 다시)', () => {
+    const at = src.indexOf('if (blankFrame('), copy = src.indexOf("v.cv.getContext('2d')?.drawImage"), mark = src.indexOf('v.drawn = key');
+    expect(at).toBeGreaterThan(0);
+    expect(src.slice(at, at + 120)).toContain('continue');
+    expect(at).toBeLessThan(copy);
+    expect(at).toBeLessThan(mark);
   });
 });

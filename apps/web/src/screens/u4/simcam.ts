@@ -110,6 +110,11 @@ export class Quality {
 }
 const Q = new Quality();
 
+/** 빈 장: 아래 가운데 화소(늘 바닥판 · 카메라가 숙여 봄)가 하늘색 그대로이거나 투명. 12/03 실측: swiftshader 가 같은 렌더러 · 문맥에서
+ *  40 장 중 1~3 장을 하늘색만 든 장으로 냈고, 그 장이 마지막이면 멈춘 · 연결 끊긴 로봇의 칸이 계속 비었다. 빈 장은 칸에 옮기지 않고 다음 틱에 다시 */
+export const blankFrame = (px: ArrayLike<number>, sky: number) =>
+  px[3] === 0 || [(sky >> 16) & 255, (sky >> 8) & 255, sky & 255].every((c, i) => Math.abs(px[i] - c) <= 1);
+let dot: CanvasRenderingContext2D | null | undefined;
 /** 렌더러 하나 + 칸 목록. 칸 = 2D 캔버스 · 현장 · 지금 자리. 자리가 바뀐 칸만 다시 그린다(초당 최대 15번) */
 /** frame = 그 칸 그림이 지금 자리를 보이는 틱마다(센서 흐름 「받는 값」 · mai 15:09) */
 type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string; frame?: () => void };
@@ -142,6 +147,12 @@ function tick(t: number) {
     r.toneMapping = v.s.look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     r.toneMappingExposure = v.s.look?.(light) ?? 1;
     r.render(v.s.scene, cam);
+    const sky = v.s.scene.background, gc = r.domElement;
+    dot ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (dot && sky instanceof THREE.Color) {
+      dot.clearRect(0, 0, 1, 1); dot.drawImage(gc, gc.width >> 1, Math.floor(gc.height * 0.95), 1, 1, 0, 0, 1, 1);
+      if (blankFrame(dot.getImageData(0, 0, 1, 1).data, sky.getHex())) continue;   // 앞 장을 그대로 두고 drawn 도 그대로 = 다음 틱에 다시
+    }
     if (v.cv.width !== Math.round(w * dpr)) { v.cv.width = Math.round(w * dpr); v.cv.height = Math.round(h * dpr); }
     v.cv.getContext('2d')?.drawImage(r.domElement, 0, 0, v.cv.width, v.cv.height);
     v.drawn = key;
