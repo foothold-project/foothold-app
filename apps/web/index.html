@@ -13,6 +13,8 @@
 <meta name="apple-mobile-web-app-title" content="FOOTHOLD">
 <link rel="stylesheet" href="./brand/tokens/foothold.tokens.css">
 <link rel="icon" type="image/svg+xml" href="./brand/assets/logo/v1/foothold-favicon.svg">
+<!-- 로고 그림과 사선 채움 마스크가 같은 요청으로 첫 화면 전에 준비되게 한다. -->
+<link rel="preload" as="image" href="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" crossorigin>
 <!-- W31d · 첫 화면 준비까지 같은 중앙 로고 안에서만 로딩을 표시한다. -->
 <style>
 #fh-splash{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#0b0e11;pointer-events:none}
@@ -23,7 +25,7 @@
 #fh-splash[data-t="light"] .boot-lockup{filter:url(#fh-lit-l)}
 .boot-fill{position:absolute;inset:0;-webkit-mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat;mask:url('./brand/assets/logo/v1/foothold-lockup-primary-dark.svg') center/contain no-repeat}
 /* 160°의 색 변화 방향과 직각인 경계는 수평에서 20° 기울어진다. */
-.boot-fill::before{content:"";position:absolute;inset:-100%;background:linear-gradient(160deg,var(--brand) 49%,transparent 51%);animation:fh-boot-fill 1.4s cubic-bezier(.24,.58,.42,1) infinite}
+.boot-fill::before{content:"";position:absolute;inset:-100%;background:linear-gradient(160deg,var(--brand) 49%,transparent 51%);opacity:0;animation:fh-boot-fill 1.4s cubic-bezier(.24,.58,.42,1) .5s infinite}
 @keyframes fh-splash-out{to{opacity:0}}
 @keyframes fh-boot-fill{
   0%{transform:translate(-10%,-24%)}
@@ -56,7 +58,7 @@
 </svg>
 <div id="fh-splash" aria-hidden="true">
   <div class="boot-lockup">
-    <img class="boot-logo" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" data-light="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" alt="">
+    <img class="boot-logo" src="./brand/assets/logo/v1/foothold-lockup-primary-dark.svg" data-light="./brand/assets/logo/v1/foothold-lockup-primary-light.svg" crossorigin alt="">
     <div class="boot-fill"></div>
   </div>
 </div>
