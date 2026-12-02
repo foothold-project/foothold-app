@@ -48,7 +48,8 @@ export const tagOf = (v: MapVersion): [string, string] => { const o = opt(v).ori
 
 /** 계약 검토 중인 칸(app-lx 23:27 · 서버에 아직 없음): 있으면 쓰고 없으면 지금처럼 비움. 계약 ts 에 들어오면 이 읽기 틀은 지움 */
 type SiteOpt = { region?: 'DOMESTIC' | 'OVERSEAS' | 'TEST' | null; scan_plan?: string | null; sort_order?: number | null };
-type VerOpt = { point_count?: number | null; area_m2?: number | null; origin_kind?: 'FIELD_SCAN' | 'IMPORTED' | 'TEST_TERRAIN' | null; captured_on?: string | null };
+type VerOpt = { point_count?: number | null; area_m2?: number | null; origin_kind?: 'FIELD_SCAN' | 'IMPORTED' | 'TEST_TERRAIN' | null; captured_on?: string | null;
+  /** 3DGS 가 쓴 카메라 컬러 프레임 수(서버 fix/map-versions-srv-1203 · splat.json frames) */ splat_frames?: number | null };
 const sopt = (s: MapSite) => s as MapSite & SiteOpt;
 const opt = (v: MapVersion) => v as MapVersion & VerOpt;
 const REGION: Record<string, string> = { DOMESTIC: '국내', OVERSEAS: '해외', TEST: '시험' };
@@ -64,6 +65,8 @@ const placeCount = (count: number, kind: '건물' | '층' | '구간', lang: Lang
 /** 점 수 글(시안 u7 꼴 「9.6 억 점」 · 「1.1 억 점」 · 「3,400 만 점」 · 「8,200 점」) · 칸 없으면 '' */
 export const pointsText = (v: MapVersion) => { const n = opt(v).point_count; if (typeof n !== 'number' || n <= 0) return '';
   if (n >= 1e8) return `${Math.round(n / 1e7) / 10} 억 점`; if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString('ko-KR')} 만 점`; return `${n.toLocaleString('ko-KR')} 점`; };
+/** 카메라 사진 글(시안 u7_3 「사진 1,284 장」) · 서버 splat_frames 없으면 '' */
+export const framesText = (v: MapVersion) => { const n = opt(v).splat_frames; return typeof n === 'number' && n > 0 ? `사진 ${n.toLocaleString('ko-KR')} 장` : ''; };
 /** 넓이: 서버 area_m2 가 있으면 그것, 없으면 판 크기로 셈 · 날짜: captured_on 이 있으면 그것, 없으면 판 만든 날 */
 export const areaOf = (v: MapVersion) => { const a = opt(v).area_m2; return typeof a === 'number' && a > 0 ? areaText(a) : meters(v).area; };
 export const dateOf = (v: MapVersion) => md(opt(v).captured_on || v.created_at);

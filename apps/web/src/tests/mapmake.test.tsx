@@ -422,6 +422,19 @@ describe('A1 저장 뒤 서버 후처리(GET .../post) · u7_8', () => {
     expect(box.textContent).toContain(POST_DONE);
     expect($('[aria-label="이 지도"]')!.textContent).toContain('v4');
   });
+  it('u7_8 카메라 사진 = 3DGS 작업 보고 splat.frames(컬러 프레임 · 시안 「1,284 장」) · 끝나기 전은 「확인 안 됨」', async () => {
+    const sid = S(4);
+    let j: MappingPostJob = job(sid, { state: 'RUNNING', stage: 'GLIM', progress: 0.25 });
+    serve(signedIn(LEE, true, () => prog('SAVED', { session_id: sid, map_version_id: 'v3' }), { [`GET /robots/r-a/slam/${sid}/post`]: () => ({ status: 200, body: j }) }));
+    await open(); await openMake(); await flush();
+    expect($('[data-post-frames]')!.textContent).toBe('확인 안 됨');
+    j = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: null, stages: { GLIM: 'DONE', TOPVIEW: 'DONE', POINTS: 'DONE', SPLAT: 'DONE' },
+      splat: { status: 'DONE', frames: 1284, gaussians: 214151 } as MappingPostJob['splat'] });
+    await wait(1100); await flush(); await flush();
+    expect($('[data-post-frames]')!.textContent).toBe('1,284장');
+    expect(step('3dgs').textContent).toContain('카메라 사진 1,284 장');
+    expect(step('3dgs').dataset.state).toBe('done');
+  });
   it('DONE 인데 승인 판 등록 전(map_version_id null) = 스캔 묶음 판으로 넘어가지 않고 계속 조회 · 판이 나오면 그 판을 엶 (W6 S1-13)', async () => {
     const sid = S(3);
     let j: MappingPostJob = job(sid, { state: 'DONE', stage: null, progress: 1, map_version_id: null }), saved = false;

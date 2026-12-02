@@ -2312,6 +2312,21 @@ describe('지도 탭 · 시안 u7', () => {
     expect(sent('GET', '/map-versions/v2/diff').map((x) => x.q.get('against'))).toEqual(['v1']);
     expect($('[data-u7-pair]')!.textContent).toBe('v1 와 v2 비교');
   });
+  it('u7_9 「바뀐 것」 셋째 칸 = 시안 「점 지도 · 바뀌지 않음 · N 점」: 그림 바뀜 + 두 판 점 수(둘 다 있을 때) · 칸 높이는 시안 132 고정', async () => {
+    const P2 = { ...V2, point_count: 113860 } as MapVersion, P1 = { ...V1, point_count: 98000 } as MapVersion;
+    const diff = (b: MapVersion, a: MapVersion | null, img: boolean) => ({ status: 200, body: { version: b, against: a, image_changed: img, changes: [] } });
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200, body: { items: [P2, P1], next_cursor: null } }, 'GET /map-versions/v2/diff': () => diff(P2, P1, true) }));
+    await open('#/map');
+    await click($('[data-open-u79]'));
+    const pts = () => card('바뀐 것').querySelector('[data-u7-change="img"]')!;
+    expect(pts().querySelector('b')!.textContent).toBe('점 지도');
+    expect(pts().textContent).toContain('바뀜 · 두 그림을 겹쳐 봄 · 10 만 → 11 만 점');
+    expect(card('바뀐 것').style.height).toBe('132px'); expect(card('기록 비교').style.bottom).toBe('180px');
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200, body: { items: [P2, V1], next_cursor: null } }, 'GET /map-versions/v2/diff': () => diff(P2, V1, false) }));
+    await open('#/map');
+    await click($('[data-open-u79]'));
+    expect(pts().textContent).toContain('바뀌지 않음'); expect(pts().textContent).not.toContain('점 ·');   // 앞 판 점 수 모름 = 점 수 글 없음
+  });
   it('u7_9 버전 기록: 층 화면 단추 → 버전 줄(vN · 이유 · 현재 버전) · 처음 비교 = 지금 판과 그 기준 판 · 다른 줄을 고르면 그 둘로 다시 비교 · 되돌리기 = 확인 칸 · 뒤로 = 층 화면', async () => {
     const V0 = ver('v0', 0, { status: 'SUPERSEDED', reason: '맨 처음', created_at: '2026-10-18T05:00:00Z' });
     const diff = (b: MapVersion, a: MapVersion | null) => ({ status: 200, body: { version: b, against: a, image_changed: false, changes: [] } });
@@ -2357,6 +2372,19 @@ describe('지도 탭 · 시안 u7', () => {
     expect(u.querySelector('[data-view-label]')!.textContent).toContain('위에서 본 지도');
     expect(u.querySelector('[aria-label="이 지도"] .kv')!.textContent).toContain('확인 안 됨');
     expect(u.querySelector('.mx-hint, [data-hint]')).toBeNull();   // 기능 없는 덧칸(보기만 안내) 없음
+  });
+
+  it('u7_3 「이 지도」 점 · 카메라 = 서버 point_count · splat_frames(3DGS 컬러 프레임) · 없으면 「확인 안 됨」', async () => {
+    const scan = { ...V2, point_count: 113860, splat_frames: 240 } as MapVersion;
+    serve(signedIn(KIM, { 'GET /floors/f1/map-versions': { status: 200, body: { items: [scan, V1], next_cursor: null } } }));
+    await open('#/map');
+    const row = (k: string) => [...card('지도 정보').querySelectorAll('[aria-label="이 지도"] .kv > span')].find((x) => x.textContent === k)!.nextElementSibling!;
+    expect(row('점').textContent).toBe('11 만 점');
+    expect(row('카메라').textContent).toBe('사진 240 장');
+    expect(row('카메라').className).not.toContain('mu2');
+    serve(signedIn(KIM));
+    await open('#/map');
+    expect(row('점').textContent).toBe('확인 안 됨'); expect(row('카메라').textContent).toBe('확인 안 됨');
   });
 
   it('u7_3 층 화면 왼쪽 칸: 이 지도(넓이 · 해상도 · 만든 방법 · 3D 모형) · 보이기(구역 · 지점 · 연결점 · 벽 선) 끄면 지도에서 빠짐', async () => {

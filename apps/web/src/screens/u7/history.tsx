@@ -7,11 +7,15 @@ import type { MapDiff, MapVersion } from '../../../../contracts/ts';
 import { api, type ApiFail } from '../../api';
 import { CH, DiffDetail, diffFail, isDiff, says } from '../mapdiff';
 import { shape, stateOf, type Place } from '../maps';
+import { pointsText } from './pick';
 import '../../proto/ui.pv.css';
 import '../../proto/pc.pv.css';
 import '../../proto/light.pv.css';
 import './u7.css';
 
+/** 점 수 글: 두 판 다 있으면 같을 때 「N 점」, 다를 때 「N → M 점」 · 한쪽이라도 없으면 '' (첫 저장은 뒤 판만) */
+const ptsOf = (a: MapVersion | null, b: MapVersion) => { const pb = pointsText(b), pa = a ? pointsText(a) : '';
+  if (!pb || (a && !pa)) return ''; return !a || pa === pb ? pb : `${pa.replace(/ 점$/, '')} → ${pb}`; };
 const md = (iso: string) => { const d = new Date(iso); return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const SAME = 'var(--u7-same)';   // 시안 「같음」 회색 · 밝은 판은 u7.css 에서 바꿈
 const GONE = '이 기록을 찾을 수 없습니다. 지워졌을 수 있어 새로 불러오세요.';
@@ -78,7 +82,8 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
       <div className="row" style={{ marginLeft: 'auto', gap: '16px', fontSize: '13px', fontWeight: '600' }}>
         {([['added', '추가됨'], ['removed', '지워짐'], ['changed', '바뀜']] as const).map(([k, t]) => <span key={k} className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: CH[k].color }} />{t}</span>)}
         <span className="row" style={{ gap: '6px' }}><i className="sw2" style={{ background: SAME }} />같음</span></div></div>
-    <div className="pane" style={{ left: '348px', top: '160px', right: '24px', height: '740px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
+    {/* 지도 칸은 아래 「바뀐 것」 칸 위까지(시안 1920x1080 에서 높이 740 그대로) · 화면이 더 길면 지도가 늘고 「바뀐 것」 은 시안 높이 132 그대로(1440x900 에서 아래 칸이 커지던 것) */}
+    <div className="pane" style={{ left: '348px', top: '160px', right: '24px', bottom: '180px', overflow: 'hidden', padding: '0' }} aria-label="기록 비교">
       <div className="u7-pic">{d ? <DiffDetail key={`${d.version.id}:${d.against?.id ?? ''}`} d={d} name={vn} u7 list={diffList} />
         : <p className="mu2" role={err ? 'alert' : 'status'} style={{ padding: '80px 24px', textAlign: 'center' }}>{err || '두 기록을 비교하는 중'}
           {err && <> · <span role="button" tabIndex={0} style={{ textDecoration: 'underline' }} onClick={() => (err === GONE ? gone() : setN(n + 1))}>다시 시도</span></>}</p>}</div>
@@ -86,12 +91,13 @@ export function History({ p, list, now, names, real, cancel, back, restore, gone
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '16px', height: '16px' }}><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" /><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12" /><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17" /></svg>
         {a ? `${vn(b)} 위에 ${vn(a)} 를 겹쳐 봄` : `${vn(b)} · 첫 저장`}</div>
     </div>
-    <div className="pane" style={{ left: '348px', top: '924px', right: '24px', bottom: '24px', display: 'flex', alignItems: 'center', padding: '0 4px' }} aria-label="바뀐 것">
+    <div className="pane" style={{ left: '348px', height: '132px', right: '24px', bottom: '24px', display: 'flex', alignItems: 'center', padding: '0 4px' }} aria-label="바뀐 것">
       <span className="ttl" style={{ fontSize: '17px', padding: '0 22px', whiteSpace: 'nowrap' }}>바뀐 것</span>
       {d && <>
         {ch.length ? ch.slice(0, 2).map((c, i) => cell(`c${i}`, CH[c.change].color, says(c), i === 1 && ch.length > 2 ? `그 밖 ${ch.length - 2} 개 · 지도 위 색으로` : `추가 ${count('added')} · 지워짐 ${count('removed')} · 바뀜 ${count('changed')}`))
           : [cell('none', SAME, '구역 · 지점 · 연결점 · 선', '바뀌지 않음')]}
-        {cell('img', d.image_changed ? CH.changed.color : SAME, '지도 그림', d.image_changed ? '바뀜 · 두 그림을 겹쳐 봄' : '바뀌지 않음')}
+        {/* 시안 셋째 칸 「점 지도 · 바뀌지 않음 · 2,140 만 점」: 그림 바뀜(image_changed) + 두 판의 점 수(point_count · 둘 다 있을 때만) */}
+        {cell('img', d.image_changed ? CH.changed.color : SAME, '점 지도', [d.image_changed ? '바뀜 · 두 그림을 겹쳐 봄' : '바뀌지 않음', ptsOf(a, b)].filter(Boolean).join(' · '))}
         {ch.length > 0 && <button type="button" className="u7-link" style={{ flex: 'none', padding: '0 22px', fontSize: '13px', fontWeight: 700 }} aria-expanded={diffList} data-diff-list-toggle data-off-proto onClick={() => setDiffList(!diffList)}>{diffList ? '목록 닫기' : `차이 목록 보기 (${ch.length})`}</button>}
       </>}
     </div>
