@@ -248,6 +248,12 @@
       "title": "Agent Token",
       "type": "string"
     },
+    "auto_name": {
+      "default": false,
+      "description": "새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다.",
+      "title": "Auto Name",
+      "type": "boolean"
+    },
     "demo": {
       "default": false,
       "description": "새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.",

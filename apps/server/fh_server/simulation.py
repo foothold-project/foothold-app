@@ -7,6 +7,7 @@ import logging
 import math
 import os
 from pathlib import Path
+import re
 import stat
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode, urlsplit
@@ -421,6 +422,10 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 Floor.archived_at.is_not(None)).limit(1))):
             fail(409, 'RESOURCE_ARCHIVED', '삭제된 층이 포함된 시뮬 지도는 새로 시작할 수 없습니다.')
         # Name and start point are checked under the organization lock, before the slot or manager changes.
+        if body.auto_name and not resumed:
+            names = db.scalars(select(Robot.name).where(Robot.org_id == user.org_id, Robot.name.like('K-%')))
+            numbers = (int(match[1]) for existing in names if (match := re.fullmatch(r'K-([0-9]+)', existing)))
+            name = f'K-{max(numbers, default=0) + 1:02d}'
         if name is not None and db.scalar(select(Robot.id).where(Robot.org_id == user.org_id,
                 Robot.archived_at.is_(None), Robot.name == name, Robot.id != body.robot_id).limit(1)):
             fail(409, 'ROBOT_NAME_TAKEN', '같은 이름의 로봇이 있습니다. 다른 이름을 쓰세요.')

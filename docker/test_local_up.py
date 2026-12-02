@@ -350,7 +350,26 @@ def test_sim_world_slots_and_policy_env_from_env(checkout, tmp_path, monkeypatch
     assert local_up.simmgr_env(checkout, values, sim)['FH_SIM_MAX_ROBOTS'] == '1'
 
 
-@pytest.mark.parametrize('slots', ['0', '9', 'two'])
+def test_ninth_registration_preserves_existing_keys_and_runtime_limit(checkout, tmp_path, monkeypatch):
+    sim_checkout(checkout)
+    values, _ = local_up.prepare(checkout, tmp_path / 'accounts.env', docker=False, check=False)
+    values['FH_SIM_PORT'] = '9441'
+    data = tmp_path / 'data'
+    monkeypatch.setenv('FH_SIM_SLOTS', '8')
+    before = local_up.sim_setup(checkout, values, data)
+    old_keys = json.loads(Path(before['FH_PHONE_PASS_KEYS']).read_text())
+    old_slots = json.loads(Path(before['FH_SIM_CATALOG']).read_text())['slots']
+    monkeypatch.setenv('FH_SIM_SLOTS', '9')
+    after = local_up.sim_setup(checkout, values, data)
+    keys = json.loads(Path(after['FH_PHONE_PASS_KEYS']).read_text())
+    slots = json.loads(Path(after['FH_SIM_CATALOG']).read_text())['slots']
+    assert slots[:8] == old_slots and slots[8]['port'] == 9440
+    assert len(keys) == 9 and all(keys[robot] == key for robot, key in old_keys.items())
+    assert stat.S_IMODE(Path(after['FH_PHONE_PASS_KEYS']).stat().st_mode) == 0o600
+    assert after['max_robots'] == '8'
+
+
+@pytest.mark.parametrize('slots', ['0', '10', 'two'])
 def test_sim_slots_out_of_range_refused(checkout, tmp_path, monkeypatch, slots):
     sim_checkout(checkout)
     monkeypatch.setenv('FH_SIM_SLOTS', slots)
