@@ -27,16 +27,22 @@ def simulator_yard(db, org_id):
                Building.archived_at.is_(None)))
 
 
+def registered_yards(db, org_id):
+    """The field map and the collision grid share the same world metres."""
+    field = approved_yard(db, org_id)
+    grid = simulator_yard(db, org_id) if field is not None else None
+    if (field is None or grid is None
+            or (field.width, field.height, field.origin_x, field.origin_y, field.origin_yaw, field.resolution)
+            != (3200, 2000, -25 / 3.5, -1980 / 3.5, 0., 1 / 3.5)
+            or (grid.width, grid.height, grid.origin_x, grid.origin_y, grid.origin_yaw, grid.resolution)
+            != (1800, 1120, 0., -560., 0., .5)):
+        return None
+    return field, grid
+
+
 def simulation_companion(db, robot, source, target_id, fail):
-    approved = approved_yard(db, robot.org_id)
-    companion = simulator_yard(db, robot.org_id)
-    # Both rasters share the 900 × 560 m design coordinates. The UI1 raster
-    # includes a border and has a finer resolution, so they are distinct IDs.
-    if (approved is None or source.id != approved.id or robot.sim_world_id != WORLD
-            or (source.origin_x, source.origin_y, source.origin_yaw, source.resolution)
-            != (-25 / 3.5, -1980 / 3.5, 0., 1 / 3.5)
-            or companion is None or (target_id is not None and companion.id != target_id)
-            or (companion.origin_x, companion.origin_y, companion.origin_yaw, companion.resolution)
-            != (0., -560., 0., .5)):
+    pair = registered_yards(db, robot.org_id)
+    if (pair is None or source.id != pair[0].id or robot.sim_world_id != WORLD
+            or (target_id is not None and pair[1].id != target_id)):
         fail(422, 'MAP_PROOF_UNAVAILABLE', '승인된 큰 공장 1층과 시뮬 지도 판의 연결을 확인할 수 없습니다.')
-    return companion.floor_id, companion.id
+    return pair[1].floor_id, pair[1].id

@@ -62,8 +62,10 @@ class Rejected(Exception):
     pass
 
 
-def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded):
-    http, headers, _ = maps
+def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded, monkeypatch):
+    from apps.server.fh_server import simulation
+
+    http, headers, files = maps
     _, _, source_floor = tree(http, headers)
     _, building, target_floor = tree(http, headers)
     source_id = UUID(save(http, headers, source_floor, upload(http, headers)).json()['id'])
@@ -73,8 +75,12 @@ def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded):
         with Session(engine) as db, db.begin():
             source, target = db.get(MapVersion, source_id), db.get(MapVersion, target_id)
             source.image_sha256 = ui1_factory.APPROVED_SHA
+            source.width, source.height = 3200, 2000
             source.origin_x, source.origin_y, source.origin_yaw, source.resolution = -25 / 3.5, -1980 / 3.5, 0., 1 / 3.5
+            source.features = {**source.features, 'waypoints': [
+                dict(id='field-dock', name='Dock', x=10.0, y=-10.0, yaw=0.5)]}
             target.provenance, target.image_sha256 = 'SIMULATION', ui1_factory.SIMULATOR_SHA
+            target.width, target.height = 1800, 1120
             target.origin_x, target.origin_y, target.origin_yaw, target.resolution = 0., -560., 0., .5
             floor = db.get(Floor, target.floor_id)
             floor.provenance, floor.sim_floor_id = 'SIMULATION', 'f1'
@@ -86,6 +92,10 @@ def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded):
             expected = target.floor_id, target.id
             assert ui1_factory.simulation_companion(db, robot, source, target_id, fail) == expected
             assert simulation_twin(db, robot, source.floor_id, source_id, fail) == expected
+            monkeypatch.setattr(simulation, 'gray_pixels', lambda _: (1800, 1120, bytes([254]) * (1800 * 1120)))
+            point = C.SimStartPoint(waypoint_id='field-dock')
+            assert simulation.start_pose(db, source.org_id, 'factory_site/f1', None, point, files, fail) == [
+                10.0, -10.0, 0.5]
 
             for operation in (
                     lambda: ui1_factory.simulation_companion(db, other, source, target_id, fail),
@@ -104,6 +114,20 @@ def test_ui1_factory_companion_proof_and_plain_yard_twin_lookup(maps, seeded):
                 version.origin_x = original
         lookup = http.get(P + f'/map-versions/{source_id}/simulation-twin', headers=headers)
         assert lookup.status_code == 404 and lookup.json()['error']['code'] == 'NOT_FOUND'
+
+        class Relay:
+            def request(self, method, path, body=None):
+                assert method == 'GET' and path.startswith('/v1/worlds?')
+                assert body is None
+                return dict(worlds=[dict(id='factory_site/f1', name='factory_site/f1', spawn_floor_ids=[])],
+                            slots=[], max_robots=8, launcher='mujoco-local')
+
+        http.app.state.simmgr = Relay()
+        response = http.get(P + '/simulation/worlds', headers=headers)
+        assert response.status_code == 200, response.text
+        [floor] = response.json()['worlds'][0]['floors']
+        assert (floor['floor_id'], floor['map_version_id'], floor['ros_floor_id']) == (
+            source_floor, str(source_id), 'f1')
     finally:
         engine.dispose()
 

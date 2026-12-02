@@ -18,6 +18,7 @@ from fastapi import Response
 from sqlalchemy import func, select
 
 from .floor_maps import approved_bindings
+from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
 from . import sim_maps
 from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
@@ -198,6 +199,11 @@ def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
     version = None if floor is None or floor.approved_version_id is None else db.scalar(select(MapVersion).where(
         MapVersion.org_id == org_id, MapVersion.id == floor.approved_version_id, MapVersion.floor_id == floor.id,
         MapVersion.status == 'APPROVED'))
+    field_map = version
+    if world_id == FACTORY_WORLD + '/f1' and version is not None:
+        pair = registered_yards(db, org_id)
+        if pair is not None and pair[1].id == version.id:
+            field_map = pair[0]
     upload = None if version is None else db.get(Upload, version.upload_id)
     try:
         meta = upload.metadata_json if upload is not None and upload.org_id == org_id else None
@@ -207,7 +213,7 @@ def start_pose(db, org_id, world_id, spawn_floor_id, point, files_root, fail):
             raise ValueError('stored image differs from its version')
     except (AttributeError, OSError, ValueError, KeyError, TypeError):
         fail(409, 'SIM_START_MAP_MISSING', '시작 자리를 확인할 승인 지도가 없습니다. 그 층 지도를 먼저 승인하세요.')
-    features = bounded_features(version, fail)
+    features = bounded_features(field_map, fail)
     if point.waypoint_id is not None:
         found = next((w for w in features['waypoints'] if w['id'] == point.waypoint_id), None)
         if found is None:
@@ -294,6 +300,15 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         catalogue.available_slots = [slot for slot in catalogue.slots if slot not in unavailable and str(slot) in issuer.keys]
         catalogue.dynamic_slots = catalogue.dynamic_slots and issuer.sim_key is not None
         for world in catalogue.worlds:
+            if world.id == FACTORY_WORLD + '/f1':
+                pair = registered_yards(db, user.org_id)
+                if pair is not None:
+                    field = pair[0]
+                    floor = db.get(Floor, field.floor_id)
+                    world.map_id = floor.building_id
+                    world.floors = [C.SimWorldFloor(floor_id=floor.id, name=floor.name, floor_z=0.0,
+                        map_version_id=field.id, ros_floor_id='f1')]
+                    continue
             for building in buildings:
                 floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id,
                     Floor.building_id == building.id, Floor.archived_at.is_(None), Floor.sim_floor_id.is_not(None)).order_by(Floor.level, Floor.id)))

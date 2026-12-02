@@ -115,6 +115,18 @@ def live_state(realtime, rid):
     return online, state
 
 
+def presented_location(realtime, rid, location):
+    """Expose the approved yard in operator views; the agent keeps its collision-grid proof."""
+    pipeline = getattr(realtime, 'agent_pipeline', None)
+    if not location or pipeline is None or realtime.clock() - pipeline.stamp > .5:
+        return location
+    pair = getattr(pipeline.latest, 'yard_projection', {}).get(rid)
+    if pair is None or (location.get('floor_id'), location.get('map_version_id')) != pair[0]:
+        return location
+    floor_id, map_version_id = pair[1]
+    return {**location, 'floor_id': floor_id, 'map_version_id': map_version_id, 'floor_context': None}
+
+
 def screen_metrics(reported, rtt_ms):
     """D6 화면 지표: 에이전트가 잰 값 그대로 (live_state 가 3 s 넘은 상태는 이미 비움).
     rtt_ms 만 서버가 잰 왕복으로 덮는다 (latency_ms 와 같은 값 · 에이전트 값은 쓰지 않는다). 둘 다 없으면 None."""
@@ -298,7 +310,8 @@ def robot_objects(db, robots, user, realtime, session=None):
             connection=('ONLINE' if online else 'OFFLINE') if full else 'UNKNOWN', status=state.get('status'),
             status_since=state.get('status_since') if full else None,
             latch_reason=state.get('latch_reason') if full else None,
-            battery=state.get('battery'), location=state.get('location'), lease=lease,
+            battery=state.get('battery'),
+            location=presented_location(realtime, str(robot.id), state.get('location')), lease=lease,
             lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
                 owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN',
                 supervisor=lease_admin, session=session),

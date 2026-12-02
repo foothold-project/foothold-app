@@ -33,7 +33,8 @@ from sqlalchemy.exc import DBAPIError, DataError, IntegrityError, StatementError
 from apps.contracts import models as C
 from .leases import Actor, Arbiter, Effect, LeaseError, Transfer, period_seconds
 from .inventory import InventoryWriter
-from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, screen_metrics
+from .robots import battery_blocks_run, latch_reason, live_state, phone_relay, presented_location, screen_metrics
+from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
 from .event_messages import render, CATEGORIES, AGENT_CODES
 from .approvals import close_lease_request, open_lease_request, record_lease_decision
 from .notifications import append_for_event
@@ -2432,7 +2433,8 @@ class Realtime:
             action_result=state.get('action_result'), control=state.get('control'),
             response_health=state.get('response_health'),
             phone_relay=phone_relay(self, rid),
-            status=state.get('status'), battery=state.get('battery'), location=state.get('location'),
+            status=state.get('status'), battery=state.get('battery'),
+            location=presented_location(self, rid, state.get('location')),
             devices=state.get('devices', []), speed=state.get('speed'), latency_ms=link_rtt_ms,
             metrics=screen_metrics(state.get('metrics'), link_rtt_ms),
             latched=state.get('latched'), safety_reason=state.get('safety_reason'),
@@ -2937,11 +2939,20 @@ class Realtime:
         with self.agent_factory() as db:
             robots = {str(r.id): r for r in db.execute(select(Robot.id, Robot.org_id,
                 Robot.archived_at, Robot.owner_user_id, Robot.agent_token_hash, Robot.simulation, Robot.sim_generation,
+                Robot.sim_world_id,
                 Robot.field_approval_expires_at, Robot.serial, Robot.disconnected_at).where(
                 Robot.id.in_([UUID(rid) for rid, _ in peers]), Robot.org_id == self.settings.org_id,
                 Robot.archived_at.is_(None)))}
             batch = self.verify_agents(peers, robots)
             batch.floor_authority = {}
+            factory = [rid for rid, r in robots.items()
+                       if r.simulation and r.sim_generation > 0 and r.sim_world_id == FACTORY_WORLD]
+            if factory:
+                pair = registered_yards(db, self.settings.org_id)
+                if pair is not None:
+                    field, grid = pair
+                    projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+                    batch.yard_projection = dict.fromkeys(factory, projection)
             # A legacy sim peer without a manager generation has no floor
             # authority. Do not delay its one-query auth snapshot with map I/O.
             if any(r.simulation and r.sim_generation > 0 for r in robots.values()):

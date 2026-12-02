@@ -8,6 +8,7 @@ import pytest
 
 from apps.contracts import models as C
 from apps.server.fh_server.realtime import Peer, Realtime
+from apps.server.fh_server.robots import presented_location
 from apps.server.fh_server.runs import remaining_m, run_route
 from .test_leases import Clock
 from apps.server.fh_server import runs as R
@@ -27,6 +28,20 @@ def run(status='MOVING', done=1, total=3):
 
 def at(x=0.0, y=0.0, **kw):
     return dict(floor_id=FLOOR, map_version_id=MAP, x=x, y=y, yaw=0.0, confidence=None, **kw)
+
+
+def test_yard_pose_uses_field_ids_without_changing_the_run_frame():
+    grid = at(3.0, 4.0)
+    field_floor, field_map = str(uuid4()), str(uuid4())
+    latest = SimpleNamespace(yard_projection={'sim': ((FLOOR, MAP), (field_floor, field_map))})
+    pipeline = SimpleNamespace(latest=latest, stamp=10.0)
+    runtime = SimpleNamespace(agent_pipeline=pipeline, clock=lambda: 10.1)
+    assert presented_location(runtime, 'sim', grid) == dict(
+        grid, floor_id=field_floor, map_version_id=field_map, floor_context=None)
+    assert grid == at(3.0, 4.0)
+    assert presented_location(runtime, 'physical', grid) is grid
+    pipeline.stamp = 9.0
+    assert presented_location(runtime, 'sim', grid) is grid
 
 
 def test_polyline_from_position_through_remaining_waypoints():
