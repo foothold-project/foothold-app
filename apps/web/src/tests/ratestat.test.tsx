@@ -69,6 +69,15 @@ describe('표: 받은 값 먼저 · 로봇 쪽 작게', () => {
     expect(chips.find((r) => r.k === 'cam_fps')!.simNone).toBe(true);
     expect(chips.find((r) => r.k === 'lidar_hz')!.v).toBe('2.0');
   });
+  it('시뮬(mai 15:09): 화면이 그린 앞 카메라 · 깊이는 받는 값만 · 「/ 시뮬 없음」 꼬리 없음', () => {
+    for (let i = 0; i < 15; i++) { noteRx('rs', 'depth', `sim:${i}`, performance.now() - (14 - i) * 250); noteRx('rs', 'rgb', `sim:${i}`, performance.now() - (14 - i) * 100); }
+    const box = document.createElement('div'), r = createRoot(box);
+    act(() => r.render(<LiveMetrics s={{ metrics: { lidar_hz: 2 } }} robot="rs" sim top={24} />));
+    const td = (k: string) => box.querySelector(`[data-metric-row="${k}"] td`)!.textContent;
+    expect(td('depth_fps')).toBe('4.0 fps');
+    expect(td('cam_fps')).toBe('10.0 fps');
+    act(() => r.unmount());
+  });
   it('영어: 「로봇 쪽 15.4 Hz」 → robot side 15.4 Hz · 한글 0', () => {
     for (const [ko, want] of [['로봇 쪽 15.4 Hz', 'robot side 15.4 Hz'], ['로봇 쪽 4 fps', 'robot side 4 fps'], ['없음', 'None']]) {
       const out = en(ko);

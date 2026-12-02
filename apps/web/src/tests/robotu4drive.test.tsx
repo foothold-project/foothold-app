@@ -380,13 +380,13 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(en(SIM_DEPTH_NONE)).not.toMatch(/[가-힣]/);
   });
 
-  it('지도 칸은 층 지도(라이다와 무관 · 걸으며 만드는 지도 없음), 라이다 칸은 받은 한 판만', () => {
+  it('지도 칸은 층 지도(라이다와 무관 · 걸으며 만드는 지도 없음), 라이다 칸은 같은 흐름의 odom 판을 10 cm 칸으로 쌓음(A3 · 팀장 12/02 14:30 Point-LIO 결)', () => {
     mount('u-park', RUNNING); serve('r7');   // 지도 보기는 임무 중에만(W48 팀장 11:02)
     view('lidar');
     const lid = lidSock();
     act(() => { lid.open(); });
     occScan(lid, 1, [2.025, 0.025, 0.3, 1.025, 1.025, 0], { epoch: 1 }); occScan(lid, 2, [3, 0, 0.3], { epoch: 1 });
-    expect(lidarN()).toBe('1');
+    expect(lidarN()).toBe('3');   // 두 판 2 + 1 점(옛 규칙: 마지막 판 1 점만)
     expect(box.querySelector('[data-lm-wipe], [data-occ-wipe]')).toBeNull();
     view('map');
     expect($('.views .mapv [data-occ-map]')).toBeNull(); expect($('.views')!.textContent).not.toContain('걸으며');
@@ -404,7 +404,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     expect(lidarN()).toBe('1');
     expect($('[data-u4-big="lidar"]')!.textContent).not.toContain(NO_SIGNAL.lidar);
     occScan(lid, 2, P3, { epoch: 14 });
-    expect(lidarN()).toBe('3');
+    expect(lidarN()).toBe('4');   // epoch 14 판만 쌓임: P1 1 + P3 3 (늦은 71 판 P2 는 버려져 쌓이지 않음 · A3)
     expect(lid.readyState).not.toBe(3);
   });
 
@@ -422,7 +422,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     occScan(lid, 2, P1, { epoch: 14 }); ns.push(lidarN());
     occScan(lid, 6, P2); ns.push(lidarN());
     occScan(lid, 3, P3, { epoch: 14 }); ns.push(lidarN());
-    expect(ns).toEqual(['1', '1', '3']);
+    expect(ns).toEqual(['1', '1', '4']);   // 다시 연 칸은 새로 쌓음: P1 · (71 판 버림) · P1 + P3(A3)
     expect(lid.readyState).not.toBe(3);
   });
 
