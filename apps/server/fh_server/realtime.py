@@ -84,6 +84,16 @@ def count_refusal(rt, key):
         counts[key] += 1
 
 
+# Rows registered_yards and approved_bindings read (Realtime.map_authority).
+MAP_AUTHORITY_FINGERPRINT = text("""SELECT md5(coalesce(string_agg(k, ',' ORDER BY k), '')) FROM (
+    SELECT 'b' || b.id || ':' || b.xmin AS k FROM buildings b WHERE b.org_id = :org
+    UNION ALL SELECT 'f' || f.id || ':' || f.xmin FROM floors f WHERE f.org_id = :org
+    UNION ALL SELECT 'v' || v.id || ':' || v.xmin FROM floors f JOIN map_versions v ON v.id = f.approved_version_id
+        WHERE f.org_id = :org
+    UNION ALL SELECT 'u' || u.id || ':' || u.xmin FROM floors f JOIN map_versions v ON v.id = f.approved_version_id
+        JOIN uploads u ON u.id = v.upload_id WHERE f.org_id = :org) keys""")
+
+
 class ReadAhead:
     """Bounded overlapping read-only snapshots; freshness is always start-based.
 
@@ -465,6 +475,7 @@ class Realtime:
         self.auth_executor = ThreadPoolExecutor(max_workers=8, thread_name_prefix='fh-view')
         self.control_executor = ThreadPoolExecutor(max_workers=32, thread_name_prefix='fh-control')
         self.agent_executor = ThreadPoolExecutor(max_workers=24, thread_name_prefix='fh-agent-auth')
+        self.map_authority_cache = None  # (fingerprint, yard projection, approved bindings)
         def reserved_engine(slots):
             return create_engine(settings.database_url, pool_size=slots, max_overflow=0, pool_timeout=2,
                 connect_args={'options': '-c default_transaction_read_only=on -c statement_timeout=2000',
@@ -2954,24 +2965,41 @@ class Realtime:
             batch.floor_authority = {}
             factory = [rid for rid, r in robots.items()
                        if r.simulation and r.sim_generation > 0 and r.sim_world_id == FACTORY_WORLD]
-            if factory:
-                pair = registered_yards(db, self.settings.org_id)
-                if pair is not None:
-                    field, grid = pair
-                    projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+            if factory or any(r.simulation and r.sim_generation > 0 for r in robots.values()):
+                projection, bindings = self.map_authority(db)
+                if factory and projection is not None:
                     batch.yard_projection = dict.fromkeys(factory, projection)
-            # A legacy sim peer without a manager generation has no floor
-            # authority. Do not delay its one-query auth snapshot with map I/O.
-            if any(r.simulation and r.sim_generation > 0 for r in robots.values()):
-                bindings = []
-                for world in ('v5_building', 'plant_a', 'warehouse'):
-                    try:
-                        bindings.extend(approved_bindings(db, self.settings.org_id, world))
-                    except (ValueError, KeyError, TypeError):
-                        pass
                 batch.floor_authority = {rid: (r.sim_generation, bindings)
                     for rid, r in robots.items() if r.simulation and r.sim_generation > 0}
             return batch
+
+    def map_authority(self, db):
+        """Yard projection and approved sim floor bindings, recomputed only when a row they read changed.
+
+        12/03 8830: load_agent_batch runs ~10 times a second and these ORM reads held the GIL for about a
+        quarter of the time, delaying the event loop. The fingerprint covers every row the two helpers read
+        (org buildings and floors, approved map versions and their uploads): any committed write changes
+        that row's xmin. It is read before the helpers, so a cached result is never older than its key.
+        """
+        fingerprint = db.execute(MAP_AUTHORITY_FINGERPRINT, {'org': self.settings.org_id}).scalar_one()
+        cached = self.map_authority_cache
+        if cached is not None and cached[0] == fingerprint:
+            return cached[1], cached[2]
+        projection = None
+        pair = registered_yards(db, self.settings.org_id)
+        if pair is not None:
+            field, grid = pair
+            projection = ((str(grid.floor_id), str(grid.id)), (str(field.floor_id), str(field.id)))
+        # A legacy sim peer without a manager generation has no floor
+        # authority. Do not delay its one-query auth snapshot with map I/O.
+        bindings = []
+        for world in ('v5_building', 'plant_a', 'warehouse'):
+            try:
+                bindings.extend(approved_bindings(db, self.settings.org_id, world))
+            except (ValueError, KeyError, TypeError):
+                pass
+        self.map_authority_cache = fingerprint, projection, bindings
+        return projection, bindings
 
     async def agent_watch(self, rid, peer):
         if self.agent_pipeline is None or self.agent_pipeline.task.done():
