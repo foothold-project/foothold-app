@@ -85,6 +85,8 @@ export const EN: Record<string, string> = {
   '빈 공간 환경은 아직 제공되지 않습니다.': 'The open space environment is not available yet.',
   '장애물 환경은 아직 제공되지 않습니다.': 'The obstacle environment is not available yet.',
   '빈 공간 · 장애물 환경은 아직 제공되지 않습니다.': 'The open space and obstacle environments are not available yet.',
+  '회색 지도는 서버 시뮬 목록에 아직 없어 띄울 수 없습니다.': 'Grey maps are not in the server sim list yet, so they cannot be launched.',
+  '학습한 정책으로 걷습니다. 모델이 준비되지 않았으면 서버가 일정을 받지 않습니다.': 'Walks with the learned policy. If the model is not ready, the server will not accept the schedule.',
   '지도 환경은 아직 제공되지 않습니다.': 'The map environment is not available yet.',
   '지도 · 빈 공간 환경은 아직 제공되지 않습니다.': 'The map and open space environments are not available yet.',
   '지도 · 장애물 환경은 아직 제공되지 않습니다.': 'The map and obstacle environments are not available yet.',

@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, startOf, worldEnv } from '../screens/u2/sim-add';
+import { MAP_LOCKED, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -508,12 +508,40 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     expect($('[role="alert"]', document)!.textContent).toBe(WORLD_BUSY);
     expect(en(WORLD_BUSY)).toMatch(/^[^가-힣]+$/); expect(en('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.')).toMatch(/^[^가-힣]+$/);
   });
-  it('자동 이름을 요청하고 별도 이름 입력이나 이름 저장 요청 없이 로봇을 연다', async () => {
+  it('지도 탭에 등록된 시뮬 세계 가운데 서버 목록에 없는 것 = 회색 잠금 카드 + 까닭 한 줄(빈 공간 · 장애물 · 실기 현장은 빼고 · 12/02 A2)', async () => {
+    const fl = (id: string, v: string | null) => ({ id, name: '1층', level: 1, approved_version_id: v });
+    vi.spyOn(api, 'sites').mockResolvedValue({ items: [
+      { id: 's-sim', name: '시뮬 월드', purpose: 'SIM', buildings: [
+        { id: 'b-fac', name: '큰 공장', sim_world_id: 'w1', floors: [fl('f-fac', 'v-fac')] },
+        { id: 'b-plant', name: '공정동 A', sim_world_id: 'plant_a', floors: [fl('f-p1', 'v-p1'), { ...fl('f-p2', 'v-p2'), name: '2층', level: 2 }] },
+        { id: 'b-empty', name: '빈 공간', sim_world_id: 'sim_empty', floors: [fl('f-e', 'v-e')] },
+        { id: 'b-none', name: '판 없음', sim_world_id: 'warehouse', floors: [fl('f-n', null)] }] },
+      { id: 's-real', name: '장애물 경기장', purpose: 'REAL', buildings: [{ id: 'b-real', name: '장애물 경기장', sim_world_id: null, floors: [fl('f-r', 'v-r')] }] }], next_cursor: null } as never);
+    vi.spyOn(api, 'version').mockRejectedValue(new Error('no'));
+    await openSim();
+    const cards = [...document.querySelectorAll<HTMLButtonElement>('[data-sim-map-locked]')];
+    expect(cards.map((b) => [b.getAttribute('data-sim-map-locked'), b.disabled])).toEqual([['plant_a', true]]);
+    expect($('[data-sim-map-locked-why]', document)!.textContent).toBe(MAP_LOCKED);
+    expect(cards[0].getAttribute('aria-describedby')).toBe($('[data-sim-map-locked-why]', document)!.id);
+    expect($('[data-sim-map="w1"]', document)).toBeTruthy();
+    expect(en(MAP_LOCKED)).toMatch(/^[^가-힣]+$/);
+  });
+  it('이름 칸에 넣은 이름은 앞뒤 공백을 빼고 name 으로 보낸다(auto_name 없음 · 12/02 A2)', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+    await openSim();
+    act(() => { root!.render(<SimAdd close={() => {}} done={() => {}} />); }); await flush();
+    const input = $<HTMLInputElement>('input[name="name"]', document)!;
+    act(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '  순찰 시뮬 '); input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await pickMap('w1');
+    await go();
+    expect(start).toHaveBeenCalledWith({ world_id: 'w1', robot_id: 's1', name: '순찰 시뮬' }, undefined);
+  });
+  it('이름 칸을 비우면 자동 이름을 요청하고 이름 저장 요청 없이 로봇을 연다', async () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
     await openSim();
     const done = vi.fn();
-    act(() => { root!.render(<SimAdd close={() => {}} done={done} />); }); await flush();
-    expect($('input[name="name"]', document)).toBeNull();
+    act(() => { root!.render(<SimAdd close={() => {}} done={done} names={['K-01', 'K-07', '시뮬 1']} />); }); await flush();
+    expect($<HTMLInputElement>('input[name="name"]', document)!.placeholder).toBe('K-08');
     await pickMap('w1');
     await go();
     expect(start).toHaveBeenCalledWith({ world_id: 'w1', robot_id: 's1', auto_name: true }, undefined);

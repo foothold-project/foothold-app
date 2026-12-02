@@ -22,6 +22,7 @@ import { floorName, floorsOf, useTree, type Place } from './maps';
 import { approvedMapPlaces, factoryDemo, isFactorySimulator, purposeOf } from './mapbase';
 import { factoryFrame } from './u4/simcam';
 import { Thumb } from './mapthumb';
+import { Map3D, modelOf } from './map3d';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
@@ -599,28 +600,33 @@ export const cardMeta = (v: MapVersion | null | undefined, english = false) => {
 function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots: Robot[]; maps: Place[]; cancel?: AbortSignal; p: Plan; initialRobot: string; close: () => void; make: (floor: string, robot: string, gait: string) => void }) {
   const english = useLang() === 'en';
   const [floor, setFloor] = useState(''), [robot, setRobot] = useState(initialRobot), [gait, setGait] = useState<string>('start'), [mp, setMp] = useState(0), [rp, setRp] = useState(0);
-  const f = floor || maps[0]?.floor.id || '', avail = p.avail ?? [];
+  // 시안 u6_2 카드 작은 글 「11/24 스캔 · 판 3 · 출입 금지 1 곳」 · 기본 지도 판정에 쓰는 승인 판(모든 카드). 받기 전 · 못 받으면 옛 글(장소 · 건물)
+  const [vers, setVers] = useState<Record<string, MapVersion | null>>({});
+  // 기본 지도(팀장 12/02 14:30 A2): 큰 공장 1층 마당과 배관 = 관제 질감판과 좌표가 같은 판(factoryFrame) 또는 데모 공장 1층. 이름으로 고르지 않음. 없으면 첫 지도
+  const factoryOf = (x: Place) => { const v = vers[x.floor.approved_version_id!]; return factoryDemo(x) || (!!v && factoryFrame(v)); };
+  const f = floor || (maps.find(factoryOf) ?? maps[0])?.floor.id || '', avail = p.avail ?? [];
+  const [no3, setNo3] = useState('');
   const isFree = (a: RobotAvailability) => a.state === 'FREE' || a.state === 'CHARGING';
   const r = avail.find((a) => a.robot_id === robot && isFree(a));
   const per = 6, selectedIndex = avail.findIndex((a) => a.robot_id === robot);
   const robotPage = Math.min(rp, Math.max(0, Math.ceil(avail.length / per) - 1));
   useEffect(() => { if (selectedIndex >= 0) setRp(Math.floor(selectedIndex / per)); }, [selectedIndex]);
-  // 시안 u6_2 카드 작은 글 「11/24 스캔 · 판 3 · 출입 금지 1 곳」: 보이는 카드의 승인 판을 받아 날짜(captured_on, 없으면 판 만든 날 · 지도 탭과 같은 규칙) · 판 번호 · 출입 금지 구역 수.
-  // 받기 전 · 못 받으면 옛 글(장소 · 건물)
-  const [vers, setVers] = useState<Record<string, MapVersion | null>>({});
-  const shownIds = maps.filter((x) => x.floor.id === f || maps.filter((y) => y.floor.id !== f).slice(mp * 2, mp * 2 + 2).includes(x)).map((x) => x.floor.approved_version_id!);
+  const shownIds = maps.map((x) => x.floor.approved_version_id!);
   useEffect(() => {
     for (const id of shownIds) if (!(id in vers)) {
       setVers((v) => ({ ...v, [id]: null }));
       api.version(id, cancel).then((x) => setVers((v) => ({ ...v, [id]: x })), () => {});
     }
   }, [shownIds.join()]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const MODE: Record<string, [string, string]> = { classic: ['Classic Mode', '기본 걷기. 평평한 바닥에서 가장 조용하고 매끄럽습니다.'], sport: ['Sports Mode', '빠른 걷기. 넓은 통로에서 걸리는 시간을 줄입니다.'], start: ['START Mode', '험지 걷기 (Foothold). 계단 · 경사 · 틈이 있는 길을 그대로 지납니다.'] };
-  const card = (x: Place, big: boolean) => { const on = x.floor.id === f;
+  const MODE: Record<string, [string, string]> = { classic: ['Classic Mode', '기본 걷기. 평평한 바닥에서 가장 조용하고 매끄럽습니다.'], sport: ['Sports Mode', '빠른 걷기. 넓은 통로에서 걸리는 시간을 줄입니다.'], start: ['START Mode', '험지 걷기 (Foothold). 계단 · 경사 · 틈이 있는 길을 그대로 지납니다.'],
+    ame2: ['AME-2 Mode', '학습한 정책으로 걷습니다. 모델이 준비되지 않았으면 서버가 일정을 받지 않습니다.'] };
+  const card = (x: Place, big: boolean) => { const on = x.floor.id === f, v = vers[x.floor.approved_version_id!];
     return <button key={x.floor.id} type="button" aria-pressed={on} data-setup-map={x.floor.id} onClick={() => setFloor(x.floor.id)} className="u6-mapcard"
       style={{ position: 'relative', borderRadius: '18px', overflow: 'hidden', ...(on ? { border: '1.5px solid rgba(0,195,137,.7)', boxShadow: '0 0 0 4px rgba(0,195,137,.12)' } : { border: '1px solid var(--line)' }), background: 'rgba(255,255,255,.03)' }}>
       <div style={{ height: big ? '370px' : '150px', position: 'relative', overflow: 'hidden' }}>
-        <Thumb id={x.floor.approved_version_id} v={vers[x.floor.approved_version_id!] ?? undefined} className="u6-mapimg" overview={big} />
+        {/* 고른 지도 큰 칸 = 지도 탭 미리 보기와 같은 3D(Map3D still · 공장은 관제 질감판 factory_kr). 모형이 없거나 못 그리면 썸네일 */}
+        {big && modelOf(v) && no3 !== v!.id ? <Map3D key={v!.id} v={v!} still robots={[]} factory={factoryOf(x)} missing={() => setNo3(v!.id)} />
+          : <Thumb id={x.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview={big} />}
       </div>
       {on && <span style={{ position: 'absolute', right: '14px', top: '14px', color: '#00c389', width: '34px', height: '34px', borderRadius: '50%', background: 'rgba(12,15,20,.6)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><Ic d={IC.check} s={22} /></span>}
       <div style={{ padding: '14px 16px', textAlign: 'left' }}>
@@ -649,7 +655,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
             <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{a.sim ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />
-            <span className="r"><span style={{ height: '24px', padding: '0 9px', borderRadius: '8px', fontSize: '12px', fontWeight: '800', display: 'flex', alignItems: 'center', ...(a.sim ? { border: '1.5px dashed #4c9bff', color: '#4c9bff' } : { border: '1.5px solid #00c389', color: '#00c389' }) }}>{KIND_NAME[robotKind(a)]}</span></span></button>; })}
+            <span className="r"><span className="u6-kind" data-kind={robotKind(a)}>{KIND_NAME[robotKind(a)]}</span></span></button>; })}
         {p.avail && !avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
         {!p.avail && <Why>{p.availErr ? `로봇 일정을 받지 못했습니다. ${p.availErr}` : '로봇 일정을 불러오는 중…'}</Why>}
       </div>
@@ -659,7 +665,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
     <div className="pane" style={{ left: '1292px', top: '156px', right: '24px', bottom: '120px', padding: '22px' }} aria-label="걷기 모드">
       <div className="row" style={{ gap: '10px', marginBottom: '16px' }}><span style={{ color: '#00c389' }}><Ic d={IC.mount} s={20} /></span><span className="ttl">걷기 모드</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        {(['classic', 'sport', 'start'] as const).map((g) => { const on = gait === g;
+        {(['classic', 'sport', 'start', 'ame2'] as const).map((g) => { const on = gait === g;
           return <button key={g} type="button" className="rob" aria-pressed={on} data-setup-gait={g} onClick={() => setGait(g)}
             style={{ height: 'auto', padding: '22px 20px', alignItems: 'flex-start', ...(on ? { borderColor: 'rgba(0,195,137,.55)', background: 'rgba(0,195,137,.09)' } : {}) }}>
             <span style={{ marginTop: '1px', color: on ? '#00c389' : '#9aa19d' }}><Ic d={IC.mount} s={19} /></span>

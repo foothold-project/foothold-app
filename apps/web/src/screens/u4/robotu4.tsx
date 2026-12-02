@@ -1905,7 +1905,7 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
       : <EmptyCard kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요"><button type="button" className="btn pri" onClick={add} data-pair-start>+ 새 로봇 추가</button><a className="btn" href="#/sim">시뮬 탭 열기</a></EmptyCard>} />}
     {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} close={() => setAdding(null)} cancel={cancel}
       done={done} />}
-    {adding === 'sim' && <SimAdd close={() => setAdding(null)} cancel={cancel} done={done} />}
+    {adding === 'sim' && <SimAdd close={() => setAdding(null)} cancel={cancel} done={done} names={(c?.robots ?? []).map((x) => x.name)} />}
     {adding === 'pick' && <><div className="veil" onClick={() => setAdding(null)} /><div className="g modal" style={{ width: '680px' }} role="dialog" aria-label="로봇 추가" data-u4-adding={adding}>
       {<>
         <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">로봇 추가</span>

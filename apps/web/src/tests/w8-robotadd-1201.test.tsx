@@ -154,7 +154,8 @@ it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 자동 �
   const done = vi.fn();
   await act(async () => root.render(<SimAdd close={noop} done={done} />));
   expect(box.querySelectorAll('[data-sim-env-chip]')).toHaveLength(2);
-  expect(box.querySelector('input[name="name"]')).toBeNull();
+  // 이름 칸(팀장 12/02 14:30 A2 되살림): 비워 두면 서버 auto_name
+  expect(box.querySelector<HTMLInputElement>('input[name="name"]')!.value).toBe('');
   await click(`[data-sim-env-chip="${env}"]`);
   await click('[data-sim-make]');
   expect(start.mock.calls).toEqual([[{ world_id: `sim-${env}`, robot_id: 'slot', auto_name: true }, undefined]]);
