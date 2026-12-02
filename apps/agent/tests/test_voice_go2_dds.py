@@ -45,6 +45,13 @@ def test_hub_plays_through_megaphone_only_and_waits_for_the_sound():
     assert slept == [pytest.approx(1.8)]
 
 
+def test_hub_default_waits_past_measured_playback_delay():
+    # 12/03 06:53 실측: 올리기 끝 → 소리 시작이 최대 435 ms. 기본 여유가 그보다 짧으면 끝이 4002 에 잘린다.
+    client, slept = FakeClient(), []
+    Hub(client, sleep=slept.append).play(pcm_of(1.0))
+    assert slept[0] - 1.0 >= 0.435 + 0.3
+
+
 def test_hub_upload_failure_still_exits_megaphone():
     client = FakeClient({4003: 3104})
     with pytest.raises(ConnectionError):

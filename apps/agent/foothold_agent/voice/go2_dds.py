@@ -61,7 +61,11 @@ def down16k(samples, channels):
 class Hub:
     """audiohub megaphone 로 PCM (16 kHz mono) 을 한 번 낸다. 다 낼 때까지 막는다 (Runner 가 그 뒤 마이크를 잠깐 막음)."""
 
-    def __init__(self, client, *, sleep=time.sleep, margin_s=0.3):
+    # 다 올린 뒤 실제 소리가 나기까지 늦음: 12/03 06:53 본체 마이크 실측 71 ~ 435 ms (28 개). 0.3 s 였을 때는 늦음이
+    # 그보다 긴 소리의 끝이 나오기 (4002) 에 잘렸다 (팀장 06:44 「끝이 잘린 소리」). 최대 실측 + 여유로 0.8 s.
+    MARGIN_S = 0.8
+
+    def __init__(self, client, *, sleep=time.sleep, margin_s=MARGIN_S):
         self.client, self.sleep, self.margin_s = client, sleep, margin_s
         self.lock = threading.Lock()
         self.calls = []  # (api, code) 기록 (시험 · 진단)
