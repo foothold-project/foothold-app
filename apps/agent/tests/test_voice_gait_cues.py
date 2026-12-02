@@ -12,16 +12,17 @@ from foothold_agent.voice.runner import CUES, GAIT_SETTLE_S, Runner
 from foothold_agent.voice.wake import Flow
 
 GAIT_NAMES = ('ready', 'gait-classic', 'gait-sport', 'gait-start', 'gait-ame2', 'gait-failed', 'cue-policy',
-              'act-sit', 'act-sit-no', 'act-shake', 'act-shake-no', 'act-stand', 'act-lie', 'why-moving', 'why-held', 'why-robot',
+              'act-sit', 'act-no', 'act-shake', 'act-stand', 'act-lie', 'why-moving', 'why-held', 'why-robot',
               'why-posture')
 
 
 def test_gait_wording():
-    assert CUES['gait-classic'][0] == '클래식 모드 준비 완료'
-    assert CUES['gait-sport'][0] == '스포츠 모드 준비 완료'
-    assert CUES['gait-start'][0] == '스타트 모드 준비 완료'
-    assert CUES['gait-ame2'][0] == '에이엠이 투 모드 준비 완료'
-    assert CUES['gait-failed'][0] == '모드 전환 실패, 지금 모드 유지'
+    # 팀장 12/03 07:25 글귀
+    assert CUES['gait-classic'][0] == '클래식 모드, 준비 완료했습니다.'
+    assert CUES['gait-sport'][0] == '스포츠 모드, 준비 완료했습니다.'
+    assert CUES['gait-start'][0] == '스타트 모드, 준비 완료했습니다.'
+    assert CUES['gait-ame2'][0] == '에이엠이 투 모드, 준비 완료했습니다.'
+    assert CUES['gait-failed'][0] == '모드 전환을 실패했습니다. 현재 모드를 유지합니다.'
     assert all(CUES[n][1] == (n,) for n in GAIT_NAMES[1:6])
 
 
@@ -38,7 +39,7 @@ def rig(tmp_path):
     for i, name in enumerate(GAIT_NAMES):  # 길이로 어느 파일인지 가린다
         (tmp_path / f'{name}.wav').write_bytes(sound.to_wav(tone(0.3 + i * 0.01)))
     sizes = {len(tone(0.3 + i * 0.01)): name for i, name in enumerate(GAIT_NAMES)}
-    for i, no in enumerate(GAIT_NAMES):  # 「지금은 … 수 없습니다」 + 까닭 한 마디를 이은 소리도 그 말 이름으로
+    for i, no in enumerate(GAIT_NAMES):  # 「지금은 동작을 할 수 없습니다.」 + 까닭 한 마디를 이은 소리도 그 말 이름으로
         for j, why in enumerate(GAIT_NAMES):
             if no.endswith('-no') and why.startswith('why-'):
                 sizes[len(tone(0.3 + i * 0.01)) + len(tone(0.3 + j * 0.01))] = no
@@ -175,10 +176,11 @@ def test_factory_chip_for_voice_matches_app_chip(tmp_path, monkeypatch, code, mo
 # ---------------------------------------------------------------- 앱 동작 단추 일곱 (팀장 12/03 04:28)
 
 def test_action_wording_covers_the_seven_buttons():
-    from foothold_agent.voice.runner import ACT, ACT_OF, WHY, WHY_OF
+    from foothold_agent.voice.runner import ACT, ACT_NO, ACT_OF, WHY, WHY_OF
     assert {ACT_OF[a] for a in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')} == set(ACT)
-    assert ACT['sit'] == ('앉아서 대기하겠습니다.', '지금은 앉을 수 없습니다') and ACT['shake'][0] == '반가워요'
-    assert set(WHY_OF.values()) <= set(WHY) and all('—' not in a + b for a, b in ACT.values())
+    assert ACT['sit'] == '앉아서 대기하겠습니다.' and ACT['shake'] == '반가워요'  # 팀장 12/03 07:25
+    assert ACT_NO == '지금은 동작을 할 수 없습니다.' and WHY['held'] == '현재 조종권이 없습니다. 조종권 요청을 진행하세요.'
+    assert set(WHY_OF.values()) <= set(WHY) and all('—' not in a for a in [*ACT.values(), *WHY.values()])
 
 
 def test_action_said_when_the_robot_takes_it_not_when_queued(tmp_path):
@@ -195,7 +197,7 @@ def test_refused_action_says_why(tmp_path):
     r, played, run = rig(tmp_path)
     run(1, 'classic')
     run(1, 'classic', action=('s1', 'Sit', 'REJECTED', 'MOVING'))
-    assert said(played) == ['act-sit-no']               # 「지금은 앉을 수 없습니다」 + 「움직이는 중」 한 소리로 이어 붙임
+    assert said(played) == ['act-no']                   # 「지금은 동작을 할 수 없습니다.」 + 「현재 움직이는 중입니다.」 한 소리
 
 
 def test_refusal_reason_is_joined_to_the_sentence(tmp_path):
@@ -206,7 +208,7 @@ def test_refusal_reason_is_joined_to_the_sentence(tmp_path):
     run(1, 'classic')
     run(1, 'classic', action=('s1', 'Sit', 'REJECTED', 'NOT_AUTHORIZED'))
     folder = snd.Replies(str(tmp_path))
-    assert lengths[-1] == len(folder.pcm('act-sit-no', chime=False)) + len(folder.pcm('why-held', chime=False))
+    assert lengths[-1] == len(folder.pcm('act-no', chime=False)) + len(folder.pcm('why-held', chime=False))
 
 
 def test_chain_steps_and_stop_are_not_spoken(tmp_path):
@@ -231,7 +233,7 @@ def test_same_button_twice_is_grouped(tmp_path):
     run(0.3, 'classic', action=('a', 'Sit', 'REJECTED', 'MOVING'))
     run(3.5, 'classic', action=('b', 'Sit', 'REJECTED', 'MOVING'))
     run(1, 'classic', action=('c', 'Sit', 'REJECTED', 'MOVING'))
-    assert said(played) == ['act-sit-no', 'act-sit-no']   # 3 초 안 두 번째는 묶고, 3 초 뒤 세 번째는 말함
+    assert said(played) == ['act-no', 'act-no']   # 3 초 안 두 번째는 묶고, 3 초 뒤 세 번째는 말함
 
 
 def test_real_go2_action_reaches_the_speaker(tmp_path):
@@ -256,4 +258,4 @@ def test_real_go2_action_reaches_the_speaker(tmp_path):
     sink._ramp_velocity = (.1, 0, 0)
     send(frame_, 'Sit', request_id='s1')
     run()
-    assert sink.actions.result['code'] == 'MOVING' and said(played) == ['act-shake', 'act-sit-no']
+    assert sink.actions.result['code'] == 'MOVING' and said(played) == ['act-shake', 'act-no']

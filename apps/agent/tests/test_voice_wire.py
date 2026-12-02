@@ -82,7 +82,7 @@ def test_bundle_has_every_name_the_code_plays():
     names = {f for _, files in CUES.values() for f in files[:1]}
     names |= set(REPLY) | {'wake'} | {f'done-{c}' for c in COMMANDS} | {'pair-code'} | {f'digit-{d}' for d in range(10)}
     from foothold_agent.voice.runner import ACT, WHY  # 앱 동작 단추 일곱 (시작 · 못 함) 과 까닭 한 마디 (12/03)
-    names |= {f'act-{a}' for a in ACT} | {f'act-{a}-no' for a in ACT} | {f'why-{w}' for w in WHY}
+    names |= {f'act-{a}' for a in ACT} | {'act-no'} | {f'why-{w}' for w in WHY}
     names -= {'status'}  # status_<무엇> 여섯이 다 있어 status.wav 는 쓰이지 않음 (README)
     missing = sorted(n for n in names if not (REPLIES / f'{n}.wav').is_file())
     assert missing == []

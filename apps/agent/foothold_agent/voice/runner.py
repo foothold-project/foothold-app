@@ -40,23 +40,23 @@ CUES = {
     'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),  # 등록 (QR · 코드 페어링) 을 마친 프로세스에서 한 번
     # 걸음 모드 (팀장 12/03 04:23): 명령을 받은 때가 아니라 걸음 칩 (앱 칩과 같은 실측 값) 이 새 모드로 GAIT_SETTLE_S 머문 때.
     # 요청이 거절 · 실패하고 칩이 그대로면 실패 말. 실기 스피커만 (actor.gait_cues: 시뮬 · 데모는 두 칸이 비어 말 없음).
-    'gait-classic': ('클래식 모드 준비 완료', ('gait-classic',)),
-    'gait-sport': ('스포츠 모드 준비 완료', ('gait-sport',)),
-    'gait-start': ('스타트 모드 준비 완료', ('gait-start',)),
-    'gait-ame2': ('에이엠이 투 모드 준비 완료', ('gait-ame2',)),
-    'gait-failed': ('모드 전환 실패, 지금 모드 유지', ('gait-failed',)),
+    'gait-classic': ('클래식 모드, 준비 완료했습니다.', ('gait-classic',)),
+    'gait-sport': ('스포츠 모드, 준비 완료했습니다.', ('gait-sport',)),
+    'gait-start': ('스타트 모드, 준비 완료했습니다.', ('gait-start',)),
+    'gait-ame2': ('에이엠이 투 모드, 준비 완료했습니다.', ('gait-ame2',)),
+    'gait-failed': ('모드 전환을 실패했습니다. 현재 모드를 유지합니다.', ('gait-failed',)),
 }
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
 # 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
 GAIT_SETTLE_S = 1.5
 _UNSEEN = object()
-# 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 한 마디, 못 하면 「지금은 … 수 없습니다」 + 까닭 한 마디.
-# 시작 한 마디는 팀장 12/03 05:25 문구 그대로 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리).
-# 동작 · 자세 이름 → (시작 말, 못 함 말). 소리 파일은 act-<이름>.wav · act-<이름>-no.wav.
-ACT = {'sit': ('앉아서 대기하겠습니다.', '지금은 앉을 수 없습니다'), 'stand': ('다시 한번, 시작해보자!', '지금은 일어설 수 없습니다'),
-       'lie': ('엎드려서 잠시 쉬겠습니다.', '지금은 엎드릴 수 없습니다'), 'stretch': ('하아아아암', '지금은 기지개를 켤 수 없습니다'),
-       'shake': ('반가워요', '지금은 악수할 수 없습니다'), 'heart': ('사랑해요, 하투하투', '지금은 하트를 그릴 수 없습니다'),
-       'greet': ('놀라지 마세요. 반가움의 표현이예요', '지금은 인사할 수 없습니다')}
+# 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 한 마디, 못 하면 못 함 말 하나 (act-no) + 까닭 한 마디.
+# 글귀는 팀장 12/03 07:25 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리). 못 함 말은 동작마다 따로 하지 않고 하나.
+# 동작 · 자세 이름 → 시작 말. 소리 파일은 act-<이름>.wav · 못 함은 act-no.wav.
+ACT = {'sit': '앉아서 대기하겠습니다.', 'stand': '다시 한번 시작하겠습니다.', 'lie': '엎드려 잠시 대기하겠습니다.',
+       'stretch': '하아아아암', 'shake': '반가워요', 'heart': '사랑합니다. 제 하트를 받아주세요.',
+       'greet': '놀라지 마세요. 반가움의 표현이에요.'}
+ACT_NO = '지금은 동작을 할 수 없습니다.'
 ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'stand', 'StandDown': 'lie', 'stand_down': 'lie',
           'Stretch': 'stretch', 'Hello': 'shake', 'Heart': 'heart', 'Greet': 'greet'}
 # 받아 시작함 (동작 끝 확인은 펌웨어가 알려 주지 않음): 동작은 순정 SDK 접수 · 실행기가 그 키로 상태를 바꿈 (일감을 줄에 넣은
@@ -64,8 +64,10 @@ ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'sta
 ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
                'posture_result': {'STARTED', 'SDK_ACCEPTED', 'RUNNER_STARTED'}}
 # 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
-WHY = {'held': '조종권 없음', 'moving': '움직이는 중', 'remote': '리모컨 사용 중', 'busy': '다른 동작 중',
-       'posture': '지금 자세에서 안 됨', 'latched': '정지 잠김', 'mode': '이 모드에서 안 됨', 'robot': '로봇이 받지 않음'}
+WHY = {'held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'moving': '현재 움직이는 중입니다.',
+       'remote': '리모컨을 사용하여 조종 중입니다.', 'busy': '다른 동작을 수행하고 있습니다.',
+       'posture': '지금 자세에서는 할 수 없습니다.', 'latched': '정지 잠금 모드가 활성화되어 있습니다.',
+       'mode': '현재 모드에서는 진행할 수 없습니다.', 'robot': '로봇이 수신할 수 없습니다.'}
 WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 'DISCONNECTED'), 'held'),
           **dict.fromkeys(('MOVING', 'STALE_STATE'), 'moving'), 'REMOTE_ACTIVE': 'remote',
           **dict.fromkeys(('BUSY', 'DUPLICATE', 'SDK_BUSY'), 'busy'),
@@ -302,10 +304,11 @@ class Runner:
             same = seen is not None and seen[0] == request_id
             if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
                 why = WHY_OF.get(code, 'robot')
-                self.act_next = (f'act-{act}-no', f'{ACT[act][1]}, {WHY[why]}', (f'act-{act}-no', f'why-{why}'))
+                # 이름 (기록 · 3 초 묶음) 은 동작마다, 소리는 못 함 말 하나 (act-no) + 까닭
+                self.act_next = (f'act-{act}-no', f'{ACT_NO} {WHY[why]}', ('act-no', f'why-{why}'))
             elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
                     same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
-                self.act_next = (f'act-{act}', ACT[act][0], (f'act-{act}',))
+                self.act_next = (f'act-{act}', ACT[act], (f'act-{act}',))
 
     def _gait_track(self, now):
         """걸음 칩 · 걷기 결과를 조각마다 따라간다 (말하지 않는 조각에서도: 바쁜 동안 바뀐 것도 놓치지 않게)."""

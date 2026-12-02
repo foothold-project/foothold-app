@@ -5,7 +5,8 @@ transformers, 이 기기 캐시만) · speaking_rate 1.3 · 앞뒤 자르기 앞
 11/30 ready.wav 와 바이트까지 같게 다시 만들어짐을 확인). 주의: 이 모델 가중치는 CC-BY-NC 4.0 (비상업). 11/30 23:32 mai 가
 그 까닭으로 MeloTTS (여자 목소리) 로 바꿨던 것을 팀장 지시로 되돌림. 납품 전 라이선스 결정 필요.
 MeloTTS 길 (main_melo) 은 남겨 둔다.
-형식: 44.1 kHz 출력 → 16 kHz mono s16 · 앞뒤 조용한 곳 잘라 냄 · -12 LUFS · true peak -1 dBTP 아래 (12/03 05:25 크기 고침, 아래 level).
+형식: 44.1 kHz 출력 → 16 kHz mono s16 · 앞뒤 조용한 곳 잘라 냄 · -12 LUFS · true peak -1 dBTP 아래 (12/03 05:25 크기 고침, 아래 level)
+· 앞 200 ms · 뒤 300 ms 무음 (12/03 06:53 판, 아래 pad. 끝이 덜 떨어진 말은 끝 20 ms 를 줄여 닫음).
 후보: 말마다 (씨앗 × 빠르기 × 적기) 를 만들고 (cand/<이름>~<표시>.wav), 고르기는 stt.py (faster-whisper small) 가 한다.
 
 쓰기: ~/data/venvs/tts-ko/bin/python make.py <후보 폴더> [씨앗 a-b] [이름 …]   (MMS 남자 목소리, 기본)
@@ -66,22 +67,23 @@ SAY = {
     'mission-active': '풋홀드 임무 중입니다',
     'registered': '로봇이 풋홀드에 등록되었습니다',
     'pair-code': '등록 코드',
-    # 걸음 모드 알림 (runner.CUES gait-*, 팀장 12/03 04:23)
-    'gait-classic': '클래식 모드 준비 완료',
-    'gait-sport': '스포츠 모드 준비 완료',
-    'gait-start': '스타트 모드 준비 완료',
-    'gait-ame2': '에이엠이 투 모드 준비 완료',
-    'gait-failed': '모드 전환 실패, 지금 모드 유지',
-    # 앱 동작 단추 일곱 (runner.ACT · WHY, 팀장 12/03 04:28): 시작 말 · 못 함 말 · 까닭 한 마디 (못 함 말 뒤에 이어 붙임)
-    # 시작 말 (팀장 12/03 05:25 문구 그대로): 동작을 받아 시작한 때 (펌웨어가 끝을 알려 주지 않아 같은 자리)
-    'act-sit': '앉아서 대기하겠습니다.', 'act-stand': '다시 한번, 시작해보자!', 'act-lie': '엎드려서 잠시 쉬겠습니다.',
-    'act-stretch': '하아아아암', 'act-shake': '반가워요', 'act-heart': '사랑해요, 하투하투',
-    'act-greet': '놀라지 마세요. 반가움의 표현이예요',
-    'act-sit-no': '지금은 앉을 수 없습니다', 'act-stand-no': '지금은 일어설 수 없습니다', 'act-lie-no': '지금은 엎드릴 수 없습니다',
-    'act-stretch-no': '지금은 기지개를 켤 수 없습니다', 'act-shake-no': '지금은 악수할 수 없습니다',
-    'act-heart-no': '지금은 하트를 그릴 수 없습니다', 'act-greet-no': '지금은 인사할 수 없습니다',
-    'why-held': '조종권 없음', 'why-moving': '움직이는 중', 'why-remote': '리모컨 사용 중', 'why-busy': '다른 동작 중',
-    'why-posture': '지금 자세에서 안 됨', 'why-latched': '정지 잠김', 'why-mode': '이 모드에서 안 됨', 'why-robot': '로봇이 받지 않음',
+    # 걸음 모드 알림 (runner.CUES gait-*). 글귀는 팀장 12/03 07:25 (OWNER-0725 8 항) 「~ 모드, 준비 완료했습니다.」
+    'gait-classic': '클래식 모드, 준비 완료했습니다.',
+    'gait-sport': '스포츠 모드, 준비 완료했습니다.',
+    'gait-start': '스타트 모드, 준비 완료했습니다.',
+    'gait-ame2': '에이엠이 투 모드, 준비 완료했습니다.',
+    'gait-failed': '모드 전환을 실패했습니다. 현재 모드를 유지합니다.',
+    # 앱 동작 단추 일곱 (runner.ACT · WHY): 시작 말 · 못 함 말 (act-no 하나) · 까닭 한 마디 (못 함 말 뒤에 이어 붙임)
+    # 시작 말: 동작을 받아 시작한 때 (펌웨어가 끝을 알려 주지 않아 같은 자리). 글귀 팀장 12/03 07:25.
+    'act-sit': '앉아서 대기하겠습니다.', 'act-stand': '다시 한번 시작하겠습니다.', 'act-lie': '엎드려 잠시 대기하겠습니다.',
+    'act-stretch': '하아아아암', 'act-shake': '반가워요', 'act-heart': '사랑합니다. 제 하트를 받아주세요.',
+    'act-greet': '놀라지 마세요. 반가움의 표현이에요.',
+    # 동작 불가는 동작마다 따로 하지 않고 하나로 (팀장 12/03 07:25)
+    'act-no': '지금은 동작을 할 수 없습니다.',
+    'why-held': '현재 조종권이 없습니다. 조종권 요청을 진행하세요.', 'why-moving': '현재 움직이는 중입니다.',
+    'why-remote': '리모컨을 사용하여 조종 중입니다.', 'why-busy': '다른 동작을 수행하고 있습니다.',
+    'why-posture': '지금 자세에서는 할 수 없습니다.', 'why-latched': '정지 잠금 모드가 활성화되어 있습니다.',
+    'why-mode': '현재 모드에서는 진행할 수 없습니다.', 'why-robot': '로봇이 수신할 수 없습니다.',
     # 숫자 0~9 (등록 코드 읽기용) · 아직 코드가 부르지 않음 · 받아쓰기는 아라비아 숫자도 맞음
     'digit-0': '영', 'digit-1': '일', 'digit-2': '이', 'digit-3': '삼', 'digit-4': '사',
     'digit-5': '오', 'digit-6': '육', 'digit-7': '칠', 'digit-8': '팔', 'digit-9': '구',
@@ -92,10 +94,11 @@ SPELL = {
     'digit-8': ['빨'], 'digit-6': ['유크', '육'],
     'digit-1': ['일', '일.'], 'digit-7': ['칠', '칠.'], 'digit-2': ['이', '이.'], 'digit-3': ['삼', '삼.'],
     'cue-mission': ['임 무를 시작합니다'],  # 붙여 쓰면 「인물을」 로 들림
-    'gait-ame2': ['에이엠이 투 모드 준비 완료', '에이 엠 이 투, 모드 준비 완료', '에이, 엠, 이, 투. 모드 준비 완료'],
-    # 「하아아아암」 (하품) 은 그대로 적으면 0.9 s 「하암」 으로 줄어서 늘여 적은 것도 후보로 (12/03 05:46)
-    'act-stretch': ['하아아아암', '하아아아아아아암', '하아~아아아암~', '하아, 아아아암'],
-    'gait-failed': ['모드 전환 실패, 지금 모드 유지', '모드 전환 실패. 지금 모드 유지.', '모오드 전환 실패, 지금 모오드 유지'],
+    'gait-ame2': ['에이 엠 이 투 모드, 준비 완료했습니다.', '에이, 엠, 이, 투. 모드, 준비 완료했습니다.'],
+    # 「하아아아암」 (하품): 글자만 늘이면 MMS 가 모음을 줄여 0.5 s 안팎. 띄어 늘이고 이 말만 느리게 (MMS_RATE) 2.57 s (12/03 06:53, 씨앗 2)
+    # 12/03 07:25 팀장 「사람 하품처럼」: 깐 것은 「하아아아암, 으음」 (k3) 씨앗 1. 06:53 판은 k1 씨앗 2. CC0 효과음 후보는 따로 (README)
+    'act-stretch': ['하아 아아 아아 아아 아아 아아 아아암', '하아아암', '하아아아암, 으음', '하아 아암'],
+    'gait-failed': ['모드 전환을 실패했습니다, 현재 모드를 유지합니다.'],
 }
 SPEEDS = (1.0, 0.85)
 # 말마다 다른 합성 값 (기본: SPEEDS · noise_scale 0.6). 「빨」 은 느리게 · 흔들림 크게 해야 「8」 로 들림 (23:58 시험 4 중 3).
@@ -198,6 +201,26 @@ def main_melo(out, seeds=SEEDS, only=()):
 
 MMS_CACHE = '/home/jay/data/models/hf'
 MMS_SEEDS = range(1, 9)
+MMS_RATE = {'act-stretch': 0.35}  # 말마다 speaking_rate (기본 1.3)
+# 계산 스레드 수 (torch) 에 따라 표본이 몇 LSB 달라진다 (더하는 차례). 깔린 판을 만든 값: 대부분 2, 아래 셋은 32 (이 PC 기본).
+# 이 값으로 06:53 판 28 개를 다시 만들면 Jetson 파일과 바이트까지 같았다 (12/03 07:27 확인, 글귀를 바꾸기 전).
+MMS_THREADS = {'ready': 32, 'act-stretch': 32}
+
+# 본체 스피커 (audiohub) 는 올리기를 마친 뒤 실제 소리가 나기까지 71 ~ 435 ms 늦다 (12/03 06:53 본체 마이크 실측).
+# 앞뒤에 무음을 붙여 첫 소리 · 끝 소리가 나오기 (4002) 전에 들어가게 한다 (재생기 쪽 여유는 go2_dds.Hub.margin_s).
+PAD_HEAD, PAD_TAIL = 3200, 4800  # 200 ms · 300 ms (16 kHz)
+FADE, TAIL_CHECK, TAIL_DB = 320, 800, -57.0  # 끝 50 ms 가 -57 dBFS 보다 크면 (말이 덜 끝남) 끝 20 ms 를 1 → 0 으로 줄여 닫음
+
+
+def pad(a):
+    """16 kHz s16 말 하나 → (끝 닫음) + 앞 200 ms · 뒤 300 ms 무음. 06:53 Jetson 판 28 개와 바이트까지 같음."""
+    a = np.asarray(a, np.int16)
+    tail = a[-TAIL_CHECK:].astype(np.float64) / 32768
+    if 20 * np.log10(np.sqrt(np.mean(tail ** 2)) + 1e-12) > TAIL_DB:
+        x = a.astype(np.float64)
+        x[-FADE:] *= np.linspace(1, 0, FADE)
+        a = np.round(x).astype(np.int16)
+    return np.concatenate([np.zeros(PAD_HEAD, np.int16), a, np.zeros(PAD_TAIL, np.int16)])
 
 
 def main(out, seeds=MMS_SEEDS, only=()):
@@ -206,13 +229,14 @@ def main(out, seeds=MMS_SEEDS, only=()):
     os.makedirs(out, exist_ok=True)
     m = VitsModel.from_pretrained('facebook/mms-tts-kor', cache_dir=MMS_CACHE, local_files_only=True)
     t = AutoTokenizer.from_pretrained('facebook/mms-tts-kor', cache_dir=MMS_CACHE, local_files_only=True)
-    m.speaking_rate = 1.3
     sr = m.config.sampling_rate
     for name, text in SAY.items():
         if only and name not in only:
             continue
         for k, spell in enumerate(dict.fromkeys([text] + SPELL.get(name, []))):  # 말 그대로 + MeloTTS 때 고른 적기
             for seed in ([7] if name == 'ready' else seeds):
+                m.speaking_rate = MMS_RATE.get(name, 1.3)
+                torch.set_num_threads(MMS_THREADS.get(name, 2))
                 torch.manual_seed(seed)
                 with torch.no_grad():
                     w = m(**t(spell, return_tensors='pt')).waveform[0].numpy().astype(np.float64)
@@ -221,7 +245,7 @@ def main(out, seeds=MMS_SEEDS, only=()):
                 w = w / max(1e-6, abs(w).max()) * 0.2  # 11/30 과 같은 값 (16 bit 로 한 번 맞춘 뒤 level)
                 x = np.interp(np.arange(0, len(w) * 16000 / sr) * sr / 16000, np.arange(len(w)), w)
                 x = (x * 32767).astype(np.int16).astype(np.float64) / 32768
-                a = np.round(level(x) * 32767).astype(np.int16)
+                a = pad(np.round(level(x) * 32767).astype(np.int16))
                 with wave.open(f'{out}/{name}~k{k}s{seed}.wav', 'wb') as f:
                     f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(a.tobytes())
         print(name, text, flush=True)

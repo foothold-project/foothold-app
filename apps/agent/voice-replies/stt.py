@@ -32,7 +32,7 @@ BRAND = ('풋홀드', '푸톨드')
 
 
 def score(name, want, got):
-    g = norm(got).replace(*reversed(BRAND))
+    g = re.sub(r'AME-?2', '에이엠이투', norm(got).replace(*reversed(BRAND)), flags=re.I)  # 「AME2」 로 적어도 같은 말
     if name.startswith('digit-'):
         d = name[-1]
         ok = g in (DIGIT[d], d) or (d == '0' and g in ZERO)
