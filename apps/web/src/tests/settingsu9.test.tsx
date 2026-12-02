@@ -349,6 +349,15 @@ describe('시안 그림이 없는 묶음', () => {
     for (const b of [...box.querySelectorAll('.proto.u9 button[type="submit"]')]) { expect(b.classList.contains('btnp')).toBe(true); expect(b.closest('.ph')).not.toBeNull(); }
     for (const sw of box.querySelectorAll('.proto.u9 input[role="switch"]')) expect(sw.nextElementSibling?.classList.contains('sw')).toBe(true);
   });
+  it('현장 연결: 저장된 네트워크 0 개 · 최근 끊김 0 번은 빈 칸 대신 개수 · 할 일(점검 B5.1)', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); localStorage.removeItem('fh.linkcuts');
+    await open(ADMIN, 'network');
+    expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개 · 「네트워크 추가」 로 현장 Wi-Fi · 유선 · LTE 를 넣으세요.');
+    expect($('[data-u9-cut-zero]').textContent).toContain('최근 끊김 0 번');
+    act(() => root?.unmount()); root = null; box.remove();
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); await open(OP, 'network');
+    expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개');   // 운영자: 할 일 없이 개수만(아래 「총괄만 바꿀 수 있습니다」)
+  });
   it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 앱 내려받기 · 판 · 실기 펌웨어(B5)', async () => {
     serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');

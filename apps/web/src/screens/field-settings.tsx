@@ -74,6 +74,7 @@ const NET_MAX = 32, NET_PER = 4;
 const NET_FULL = '현장 네트워크는 32 개까지 넣을 수 있습니다.';
 const NET_KIND: [SiteNetwork['kind'], string][] = [['WIFI', 'Wi-Fi'], ['LTE', 'LTE'], ['ETHERNET', '유선']];
 const NO_PW = '비밀번호를 적지 마세요';
+const NET_ZERO = '저장된 현장 네트워크 0 개', NET_ZERO_ADMIN = '저장된 현장 네트워크 0 개 · 「네트워크 추가」 로 현장 Wi-Fi · 유선 · LTE 를 넣으세요.', CUT_ZERO = '최근 끊김 0 번';
 type NetForm = { kind: SiteNetwork['kind']; name: string; priority: string; note: string; at: number | null };
 const netName = (n: SiteNetwork) => n.ssid ?? n.apn ?? '유선';
 /** 고친 한 줄 → 서버 모양(WIFI 만 ssid · LTE 만 apn), 틀리면 까닭 글 */
@@ -200,7 +201,9 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
       {formWhy && <span role="alert" style={{color:"#ff4d4f"}}>{formWhy}</span>}</form>}
     {(!nets || why || org.err) && <Why alert={!!(why || org.err)}>{why || org.err || (nets ? '' : org.v || org.err ? '현장 네트워크를 저장하는 서버 기능이 아직 없습니다.' : '')}</Why>}
     {nets && !admin && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"10px"}}>{ONLY_ADMIN}</p>}
-    {nets && nets.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px",lineHeight:1.6}}>{admin ? '위에 있는 네트워크부터 연결합니다. 끌어서 순서를 바꿀 수 있습니다.' : '위에 있는 네트워크부터 연결합니다.'}</p>}</div>
+    {nets && nets.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"16px",lineHeight:1.6}}>{admin ? '위에 있는 네트워크부터 연결합니다. 끌어서 순서를 바꿀 수 있습니다.' : '위에 있는 네트워크부터 연결합니다.'}</p>}
+    {/* 저장된 네트워크 0 개: 빈 칸 대신 개수 · 할 일(팀장 11/30 21:32 빈 칸 규칙 · B5.1) */}
+    {nets && nets.length === 0 && !form && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"4px",lineHeight:1.6}} data-u9-net-zero>{admin ? NET_ZERO_ADMIN : NET_ZERO}</p>}</div>
   <div className="pane" style={{left:"1292px",top:"160px",width:"604px",height:"520px"}} aria-label="서버">
     <div className="ph"><span className="ttl">서버</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}>{down ? <span className="b5-bad" data-u9-server="down">끊김</span> : ping.v ? <span className="okb" data-u9-server="ok">정상</span> : null}</span></div>
     <div className="row" style={{gap:"14px",paddingBottom:"18px"}}><span className="av2" style={{width:"48px",height:"48px"}}>{SERVER}</span>
@@ -224,6 +227,7 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
       {wait != null && <Fact k={ROBOT} name={`임무 중 로봇은 ${wait} 초 뒤 그 자리에 멈춥니다`} small="설정 · 로봇 · 연결 끊김 대기 시간" r={`${wait} 초`} attr={{ 'data-u9-wait': wait }} />}
     </>}</div>
     <div data-u9-cuts><div className="b5-h">최근 끊김</div>
+      {!cuts.length && <Fact k={CLOCK} name={CUT_ZERO} small="이 기기 기준 · 끊기면 시각과 까닭이 여기 쌓입니다" attr={{ 'data-u9-cut-zero': '' }} />}
       {cuts.slice(0, 5).map((c) => <Fact key={c.start} k={CLOCK} name={`${c.denied ? '서버 연결 거부' : '서버 답 없음'}${c.why ? ` · ${c.why}` : ''}`} small={when(new Date(c.start).toISOString(), true)}
         r={c.end != null ? durSay(c.end - c.start) : '끊김 중'} attr={{ 'data-u9-cutrow': '' }} />)}</div></div></div>
   </div>;
