@@ -3428,6 +3428,7 @@ export interface PairingLink {
   offer_id: string | null;
   sealed: PairingSealed | null;
   sealed_expires_at: string | null;
+  robot_id: string | null;
   rev: number;
 }
 
@@ -3443,6 +3444,7 @@ export interface PairingLinkCreated {
   offer_id: string | null;
   sealed: PairingSealed | null;
   sealed_expires_at: string | null;
+  robot_id: string | null;
   rev: number;
   code: string;
 }
@@ -3463,6 +3465,7 @@ export interface PairingLinkUpdate {
   offer_id: string | null;
   sealed: PairingSealed | null;
   clear: boolean;
+  robot_id: string | null;
 }
 
 export interface PairingNetwork {

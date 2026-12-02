@@ -5246,6 +5246,7 @@ class PairingLink(Contract):
     offer_id: UUID | None = None
     sealed: PairingSealed | None = None
     sealed_expires_at: UTCDateTime | None = None
+    robot_id: UUID | None = None
     rev: int = Field(ge=0)
 
 
@@ -5262,13 +5263,15 @@ class PairingLinkJoin(Contract):
 class PairingLinkUpdate(Contract):
     """PATCH /pairing/link/{link_id}. 준 칸만 바꾼다. networks 는 폰만 (SSID · 신호 · 잠금 여부만, 64 개까지).
     ssid 를 바꾸면 봉한 덩어리와 offer 를 지우고 PICK 으로. sealed 는 offer_id 와 함께, 그러면 QR.
-    clear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로."""
+    clear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로.
+    robot_id = 한쪽이 등록(confirm)을 마친 로봇. 상대는 그 id 로 GET /robots/{id} 를 읽어 (권한은 거기서) 같은 확인 화면으로 간다."""
     networks: list[NearbyWifiNetwork] | None = Field(default=None, max_length=64)
     ssid: str | None = None
     hotspot: bool | None = None
     offer_id: UUID | None = None
     sealed: PairingSealed | None = None
     clear: bool = False
+    robot_id: UUID | None = None
 
     @model_validator(mode='after')
     def checked(self):

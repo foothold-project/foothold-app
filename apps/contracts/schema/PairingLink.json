@@ -150,6 +150,19 @@
       "title": "Rev",
       "type": "integer"
     },
+    "robot_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Robot Id"
+    },
     "sealed": {
       "anyOf": [
         {
@@ -224,6 +237,7 @@
     "offer_id",
     "sealed",
     "sealed_expires_at",
+    "robot_id",
     "rev"
   ],
   "title": "PairingLink",

@@ -41,6 +41,7 @@ class Link:
     offer_id: UUID | None = None
     sealed: C.PairingSealed | None = None
     sealed_expires_at: datetime | None = None
+    robot_id: UUID | None = None
     rev: int = 0
     lock: Lock = field(default_factory=Lock, repr=False)
 
@@ -49,7 +50,8 @@ class Link:
             self.drop_sealed()
         return dict(link_id=self.id, expires_at=self.expires_at, phone=self.phone, networks=self.networks,
                     ssid=self.ssid, ssid_by=self.ssid_by, hotspot=self.hotspot, step=self.step,
-                    offer_id=self.offer_id, sealed=self.sealed, sealed_expires_at=self.sealed_expires_at, rev=self.rev)
+                    offer_id=self.offer_id, sealed=self.sealed, sealed_expires_at=self.sealed_expires_at,
+                    robot_id=self.robot_id, rev=self.rev)
 
     def drop_sealed(self):
         self.sealed = self.sealed_expires_at = self.offer_id = None
@@ -180,6 +182,9 @@ def install(app, DB, Identity, fail, operator, rate, prefix):
                     fail(400, 'VALIDATION', '봉한 쪽이 요청한 쪽과 다릅니다.')
                 row.sealed, row.offer_id, row.step = body.sealed, body.offer_id, 'QR'
                 row.sealed_expires_at = now() + SEALED_TTL
+            if body.robot_id is not None:
+                row.robot_id = body.robot_id
+                row.drop_sealed()  # 등록이 끝나면 봉한 덩어리는 더 쓸 데가 없다
             row.rev += 1
             return C.PairingLink(**row.view())
 

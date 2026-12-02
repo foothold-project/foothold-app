@@ -67,7 +67,7 @@
   "$id": "fh-app/1/PairingLinkUpdate",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
-  "description": "PATCH /pairing/link/{link_id}. 준 칸만 바꾼다. networks 는 폰만 (SSID · 신호 · 잠금 여부만, 64 개까지).\nssid 를 바꾸면 봉한 덩어리와 offer 를 지우고 PICK 으로. sealed 는 offer_id 와 함께, 그러면 QR.\nclear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로.",
+  "description": "PATCH /pairing/link/{link_id}. 준 칸만 바꾼다. networks 는 폰만 (SSID · 신호 · 잠금 여부만, 64 개까지).\nssid 를 바꾸면 봉한 덩어리와 offer 를 지우고 PICK 으로. sealed 는 offer_id 와 함께, 그러면 QR.\nclear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로.\nrobot_id = 한쪽이 등록(confirm)을 마친 로봇. 상대는 그 id 로 GET /robots/{id} 를 읽어 (권한은 거기서) 같은 확인 화면으로 간다.",
   "properties": {
     "clear": {
       "default": false,
@@ -115,6 +115,19 @@
       "default": null,
       "title": "Offer Id"
     },
+    "robot_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Robot Id"
+    },
     "sealed": {
       "anyOf": [
         {
@@ -145,7 +158,8 @@
     "hotspot",
     "offer_id",
     "sealed",
-    "clear"
+    "clear",
+    "robot_id"
   ],
   "title": "PairingLinkUpdate",
   "type": "object"

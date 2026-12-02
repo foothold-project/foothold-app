@@ -178,3 +178,15 @@ def test_sealed_box_expires_after_five_minutes(client, monkeypatch):
     monkeypatch.setattr(pairing_link, 'now', lambda: later)
     gone = get(client, phone, made['link_id']).json()
     assert gone['step'] == 'PICK' and 'sealed' not in gone
+
+
+def test_robot_id_moves_both_sides_and_drops_the_box(client):
+    pc, phone = app_token(client), app_token(client)
+    made = create(client, pc)
+    join(client, phone, made['code'])
+    patch(client, phone, made['link_id'], ssid='현장-WiFi')
+    patch(client, phone, made['link_id'], offer_id=str(uuid4()), sealed=seal(os.urandom(32), 'PHONE', {'code': 'x' * 24, 'psk': PSK}))
+    rid = str(uuid4())
+    done = patch(client, pc, made['link_id'], robot_id=rid).json()
+    assert done['robot_id'] == rid and 'sealed' not in done and done['step'] == 'PICK'
+    assert get(client, phone, made['link_id']).json()['robot_id'] == rid
