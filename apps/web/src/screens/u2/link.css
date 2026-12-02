@@ -52,6 +52,11 @@
 .u4 .link-big{height:48px;border-radius:14px;box-shadow:none}
 .u4 .link-big.inactive,.u4 .link-big:disabled{background:#4a545f;color:#d7dfe4;box-shadow:none;cursor:not-allowed}
 .u4.light .link-big.inactive{background:#8f97a3;color:#fff}
+.u4 .link-sent{height:48px;flex:none;margin-top:auto;border-radius:14px;display:flex;align-items:center;justify-content:center;gap:7px;font-size:15px;font-weight:700;color:#d7f5e8;background:rgba(37,199,147,.12);border:1px solid rgba(37,199,147,.38)}
+.u4 .link-sent .ic{width:20px;height:20px;color:#25c793}
+.u4 .link-sent span{color:#aab3be;font-weight:600}
+.u4.light .link-sent{color:#0f6b4e;background:rgba(18,168,122,.1);border-color:rgba(18,168,122,.35)}
+.u4.light .link-sent span{color:#5d6670}
 @media (prefers-reduced-motion:reduce){.u4 .link-camera .addf-spin{animation:none}}
 
 /* 폰 · 가로(시안 4차 폰 장면 iframe <style> 값 그대로 · proto u2.pv.css 의 .top · .stp · .field2 · .lab · .prim 위에) */

@@ -29,7 +29,7 @@ export const T = {
   hotspotPc: '폰에서 핫스팟 설정을 확인해 주세요.', hotspotPhone: '설정에서 핫스팟 이름과 비밀번호를 확인하세요.',
   waiting: '인식 기다리는 중', next: '읽히면 다음으로',
   unread: '로봇이 QR을 읽지 못했어요.', wrong: '비밀번호가 맞지 않아요.', wrongPhone: '비밀번호가\n맞지 않아요.', expired: '등록 시간이 지났어요.',
-  done: '입력 완료', again: '다시 비추기', repass: '비밀번호 다시 입력', restart: '다시 시작',
+  done: '입력 완료', phoneFirst: '폰에서 QR 을 열어 주세요', sent: '폰에 전해졌어요', again: '다시 비추기', repass: '비밀번호 다시 입력', restart: '다시 시작',
   pick: '망을 선택하세요', psk: '비밀번호 입력', hotspot: '이 폰 핫스팟 쓰기', settings: 'Android 설정 열기',
   switching: '로봇이 새 망으로 옮기는 중', joined: '새 망에 붙음 · 서버 확인 중', moveNext: '못 붙으면 1 분 안에 옛 망으로 돌아옵니다', wifiQr: 'Wi-Fi QR',
   noScan: '이 폰에서는 주변 망을 읽지 못했어요. 망 이름을 직접 입력하세요.', closed: 'PC 에서 로봇 추가 창을 닫았어요.',
@@ -200,6 +200,8 @@ export function LinkQr({ art, label }: { art: { size: number; path: string }; la
 /** QR 이 아직 없을 때 같은 크기 빈 칸(시안 .qr-slot · 흐린 QR 꼴) */
 const Blank = () => <span className="link-qr-blank" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h3v3h3v3h-6v-3m6-6v3m-9 6v-9H3m9-9v6m3 3h3" /></svg></span>;
 const PHONE_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2m3 16h2" /></svg>;
+/** 보낸 뒤 확인 칸 아이콘 = 앱 공통 확인 아이콘(연결 점검 줄 pairflow OK 와 같은 원 + 체크) */
+const SENT_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M8 12.5l2.6 2.6L16 9.5" /></svg>;
 const WIFI_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 20 0M5 12.9a10 10 0 0 1 14 0M8.5 16.4a5 5 0 0 1 7 0M12 20h.01" /></svg>;
 export const netNote = (n: NearbyWifiNetwork) => `${n.signal}% · ${n.locked ? '잠금' : '열림'}`;
 
@@ -230,6 +232,10 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
   const button = f?.kind === 'wrong' ? [T.repass, s.retry] as const : f?.kind === 'unread' ? [T.again, s.again] as const
     : f ? [T.restart, s.retry] as const : !qrStep ? [T.done, () => void s.submit()] as const : null;
   const ready = phone && !s.busy && SSID_OK(s.ssid.trim()) && PSK_OK(s.psk);
+  // 팀장 12/02 「폰으로 보내기 뒤 보냈다는 알림을 단추 자리에」 · 시안 4차 단추 이름 「입력 완료」 그대로(조정 12/03).
+  // 봉한 등록 QR 이 세션에 올라가 폰이 받는 판(QR 단계 · 오류 없음)이면 단추 자리에 확인 칸을 사라지지 않게 둔다. 폰 합류 전 단추는 회색 잠금 + 할 일
+  const sent = phone && qrStep && !!link?.sealed && !f;
+  const label = button && button[0] === T.done && !phone ? T.phoneFirst : button?.[0];
   return <>
     <section className="addf-card link-qr" data-link-qr={!phone ? 'open' : showQr ? 'setup' : 'blank'}>
       <div className="link-qr-slot">{!phone ? openArt ? <LinkQr art={openArt} label={T.openQr} /> : <Blank />
@@ -262,8 +268,9 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
         <Camera live={s.live && !f} text={status} small={s.live && !f ? (s.robotId ? T.moveNext : T.next) : undefined} warn={warn || !!s.gone} /></div>
       {showQr ? <div className="link-code">{code}</div> : <span className="addf-fill" />}
       {s.why && <p className="addf-msg" role="alert">{s.why}</p>}
-      {button && <button type="button" className={`addf-big link-big${button[0] === T.done && !ready ? ' inactive' : ''}`} data-link-btn={button[0]}
-        disabled={button[0] === T.done ? !ready : s.busy} onClick={button[1]}>{button[0]}</button>}
+      {button && <button type="button" className={`addf-big link-big${button[0] === T.done && !ready ? ' inactive' : ''}`} data-link-btn={label}
+        disabled={button[0] === T.done ? !ready : s.busy} onClick={button[1]}>{label}</button>}
+      {!button && sent && <div className="link-sent" role="status" data-link-sent>{SENT_IC}<b>{T.sent}</b><span>·</span><span translate="no">{link!.phone!.label}</span></div>}
     </section>
   </>;
 }

@@ -266,7 +266,7 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
     expect(scr()).toBe('u2_3_done');
     expect(calls.some((c) => c.method === 'PATCH' || c.path === '/assignments')).toBe(false);
-    expect($('[data-row="mission"]')!.textContent).toContain('정하지 않음');
+    expect($('[data-row="mission"] [data-u2-go-mission]')!.textContent).toBe('임무 추가');   // 빈 상태 글 「정하지 않음」 대신 할 일 단추(mai 12/03 04:49)
   });
   // W113 6 자리 넣는 칸(팀장 22:38): 로봇이 말해 주는 6 자리 → POST /pairing/claim → 기본 이름 confirm → 연결 점검
   const boxes = () => [...document.querySelectorAll<HTMLInputElement>('[data-u2-code]')];

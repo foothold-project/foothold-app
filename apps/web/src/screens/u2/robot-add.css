@@ -148,6 +148,16 @@
 .u4 .addf-kv2{display:grid;grid-template-columns:80px 1fr;gap:8px 12px;font-size:14px;margin:14px 0 0}
 .u4 .addf-kv2 dt{color:var(--af-mu)}
 .u4 .addf-kv2 dd{margin:0;font-weight:750;min-width:0;overflow-wrap:anywhere}
+.u4 .addf-r .addf-donecard{gap:0}
+.u4 .addf-r .addf-donecard h3{margin-top:14px;font-size:20px}
+.u4 .addf-r .addf-donecard>p{font-size:13px;color:var(--af-mu);margin:4px 0 0}
+.u4 .addf-done-art{flex:1;min-height:0;margin-top:16px;border-radius:18px;background:#0c0f13;overflow:hidden;display:flex;align-items:center;justify-content:center}
+/* 로봇 탭 무대와 같은 카메라(세로 시야 고정)라 칸이 낮으면 로봇이 작다: 캔버스를 칸의 1.6 배 높이로 그리고 로봇(캔버스 높이 0.67 자리)이 칸 가운데 오게 잘라 보인다 */
+.u4 .addf-done-art{position:relative}
+.u4 .addf-done-art .addf-done-3d{position:absolute;left:0;width:100%;height:160%;top:-57%;display:block}
+.u4 .addf-donecard .addf-kv2{flex:none}
+.u4 .addf-rowbtn{height:28px;padding:0 12px;border-radius:999px;border:1px solid var(--af-chip-line);background:var(--af-btns);color:var(--af-ink);font:inherit;font-size:12.5px;font-weight:750;cursor:pointer}
+.u4 .addf-rowbtn:hover{background:var(--af-inp)}
 .u4 .addf-r .addf-rows{margin-top:22px;border-top:1px solid var(--af-row-line);padding-top:12px}
 .u4 .addf-r .addf-rows li{min-height:34px;border-bottom:0;font-size:13.5px;font-weight:650}
 .u4 .addf-r .addf-rows li>span{color:var(--af-ink)}

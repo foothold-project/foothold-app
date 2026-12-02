@@ -11,6 +11,8 @@ import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB } from '../phone-offer';
 import { Pick } from '../u4/pick';
+import { keptMission } from '../keep';
+import { mount } from '../u4/go2view';
 import { WifiStep } from './wifi-step';
 import { nextName, PcLinkConnect, useLink } from './link-flow';
 export { nextName };
@@ -36,6 +38,24 @@ async function confirmWithin(id: string, name: string, signal: AbortSignal) {
   finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
 }
 const STEPS = ['연결', '연결 점검', '등록 정보'];
+/** 기종 표기(mai 12/03 05:02 「내부 id 그대로 금지」): 서버 기본 model = 'unitree_go2'(pairing.py · 에이전트 hello 가 오면 바뀜) → 사람 말.
+ *  모르는 값은 밑줄만 띄어 그대로. 빈 값 = '' */
+const MODEL_LABEL: Record<string, string> = { unitree_go2: 'Unitree Go2', unitree_go2x: 'Go2 X', go2x: 'Go2 X', go2_x: 'Go2 X', unitree_go2_edu: 'Go2 EDU' };
+export const modelLabel = (m?: string | null) => { const k = (m ?? '').trim(); return MODEL_LABEL[k.toLowerCase()] ?? k.replace(/_/g, ' '); };
+/** 등록 완료 왼쪽 그림 = 로봇 탭 실기 · 데모 무대와 같은 회색 Go2 3D 모형 · 같은 조명(mount pin · glow · cyber 없음 · mai 05:02 「파란 몸은 시뮬 표시」).
+ *  WebGL 이 없으면 캔버스를 숨겨 어두운 칸만(로봇 탭과 같은 처리) */
+function Go2Still() {
+  const cv = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (typeof WebGLRenderingContext === 'undefined' || !cv.current) return;
+    const a = mount(cv.current, { pin: true, glow: true });
+    if (a.fallback) cv.current.style.visibility = 'hidden';
+    return () => a.dispose();
+  }, []);
+  return <canvas ref={cv} className="addf-done-3d" aria-hidden="true" data-u2-robot-3d />;
+}
+/** 로봇 탭 임무 칸 단추와 같은 글(robotu4 IDLE_MISSION · 서로 가져오면 고리가 생겨 글만 같게) */
+const IDLE_MISSION = '임무 추가';
 const ROBOT_ART = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
 const clockTime = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
 /** 등록 정보 임무 칩(시안 .fl): 이 수보다 많으면 칩 줄이 넘쳐 고르기 칸(Pick) 하나로 */
@@ -278,7 +298,7 @@ export function PairFlow({ user, mine: mineNow, names = [], close, done, cancel 
   if (state.at === 'u2_check') return <Frame at={state.at} step={1} close={exit}>
     <section className="addf-card">
       <div className="addf-found"><span className="addf-art"><img src={ROBOT_ART} alt="" data-u2-robot-art /></span>
-        <div><h3>{robot.model?.trim() ? `${robot.model.trim()} 를 찾았습니다` : '로봇을 찾았습니다'}</h3><p>{again ? '이미 등록한 로봇에 다시 연결했습니다.' : '몸통 아래 번호와 같은지 보세요.'}</p></div></div>
+        <div><h3>{modelLabel(robot.model) ? `${modelLabel(robot.model)} 를 찾았습니다` : '로봇을 찾았습니다'}</h3><p>{again ? '이미 등록한 로봇에 다시 연결했습니다.' : '몸통 아래 번호와 같은지 보세요.'}</p></div></div>
       <dl className="addf-kv2"><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd><dt>읽은 곳</dt><dd data-pair-read>{read || '확인 안 됨'}</dd></dl>
     </section>
     <section className="addf-card">
@@ -294,14 +314,20 @@ export function PairFlow({ user, mine: mineNow, names = [], close, done, cancel 
       foot={big(busy ? '저장하는 중' : '등록', { type: 'submit', disabled: busy || !name.trim(), 'data-u2-save': '' })} />
   </Frame></form>;
 
-  // 완료: 연결 완료 화면(팀장 11/27 「좋았어」 · 시안 u2_3 결) 왼쪽 초록 확인 · 오른쪽 받은 값 줄 · 「로봇 보기」
+  // 완료: 연결 완료 화면(팀장 11/27 「좋았어」 · 시안 u2_3 결). 왼쪽 = 초록 확인 · 제목 + 등록한 로봇 그림(로봇 탭과 같은 회색 3D 모형 · 크게) · 이름 · 기종 · 기체번호,
+  // 오른쪽 = 「등록 정보」 머리(연결 점검 칸과 같은 틀) · 받은 값 줄 · 「로봇 보기」. 임무를 안 정했으면 그 줄 끝 = 「임무 추가」(빈 상태 글 금지 · mai 12/03 04:49) → 임무 탭 이 로봇 배정
+  const goMission = () => { keptMission.robot = robot.id; keptMission.setupRobot = { user: user.id, id: robot.id }; done(robot.id); location.hash = '#/missions'; };
+  const missionRow: Row = { key: 'mission', name: '임무', state: state.mission ? 'ok' : 'wait',
+    value: state.mission ? <span translate="no">{state.mission}</span> : <button type="button" className="addf-rowbtn" onClick={goMission} data-u2-go-mission>{IDLE_MISSION}</button> };
   return <Frame at={state.at} step={3} close={exit}>
-    <section className="addf-card" role="status" data-pair-done>
+    <section className="addf-card addf-donecard" role="status" data-pair-done>
       <span className="addf-ok" aria-hidden="true"><svg className="ic" viewBox="0 0 24 24"><path d="M6 12.5l4 4L18 8" /></svg></span>
       <h3><span translate="no">{robot.name}</span> 등록 완료</h3>
       <p>폰 앱과 관제 화면 로봇 목록에도 보입니다.</p>
+      <span className="addf-done-art"><Go2Still /></span>
+      <dl className="addf-kv2"><dt>이름</dt><dd translate="no" data-pair-name>{robot.name}</dd><dt>기종</dt><dd translate="no" data-pair-model>{modelLabel(robot.model) || '확인 안 됨'}</dd><dt>기체번호</dt><dd className="mono" data-pair-serial>{robot.robot_serial ?? '확인 안 됨'}</dd></dl>
     </section>
-    <section className="addf-card"><Rows rows={[...rows, ownerRow, { key: 'mission', name: '임무', state: state.mission ? 'ok' : 'wait', value: state.mission ? <span translate="no">{state.mission}</span> : '정하지 않음' }]} />
+    <section className="addf-card"><h3>등록 정보</h3><Rows rows={[...rows, ownerRow, missionRow]} />
       {big('로봇 보기', { type: 'button', 'data-u2-mine': '', onClick: () => done(robot.id) })}</section>
   </Frame>;
 }
