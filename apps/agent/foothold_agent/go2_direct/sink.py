@@ -239,9 +239,10 @@ class Go2Sink:
                     return 'START 저수준 제어 중이라 화면 조종 · 순정 동작은 멈춰 있습니다 (리모컨 L2+A 앉기 · start+좌/우 로 순정 넘김)'
                 if self.runner.status() is None:
                     return 'START 실행기 응답이 없어 화면 조종은 멈춰 있습니다 (리모컨으로 조종하세요)'
-            if self.gait.start_key_pending():
-                # Codex r3 P1 #3: 앱 START 넘김 중에는 화면 조종을 붙잡고, 끝난 뒤 손 뗌 한 번을 받는다
-                return 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+            target = self.gait.start_key_target()
+            if target:
+                # Codex r3 P1 #3: 앱 START 넘김 중에는 화면 조종을 붙잡고, 끝난 뒤 손 뗌 한 번을 받는다 · 글은 고른 걸음 이름 (조정 15:51)
+                return f'{target} 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
             if active:
                 if self.remote.state_active():
                     return '리모컨 동작 중이라 화면 조종은 멈춰 있습니다'

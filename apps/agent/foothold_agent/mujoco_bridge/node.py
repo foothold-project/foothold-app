@@ -115,6 +115,13 @@ def attitude(raw):
     return angles, fallen
 
 
+def heading_of(raw):
+    """Map-pose yaw: the child's heading (body y axis, child.mjs) when it is a finite angle, else its ZYX yaw.
+    ZYX yaw flips by pi while the body is past vertical (Heart · Hello rear stand); heading does not (12/02)."""
+    h = raw.get('heading')
+    return h if finite(h) and -math.pi <= h <= math.pi else raw['yaw']
+
+
 def body_quaternion(raw):
     """Child roll · pitch · yaw (ZYX of the MuJoCo body quaternion, child.mjs) -> unit [w, x, y, z], or None.
 
@@ -367,7 +374,7 @@ class MujocoNode:
         return {'schema': 'v2_map_status/1', 'map_frame': 'map', 'epoch': raw['episode'], 'sim_t': raw['sim_t'],
                 'world_id': b.world_id, 'floor_id': b.ros_floor_id, 'map_version': b.ros_map_version,
                 'run_id': b.run_id, 'map_accepting': True, 'map_error': None, 'pose_map_null_reason': None,
-                'pose_map': {'source': 'gt_identity', 'x': raw['x'], 'y': raw['y'], 'yaw': raw['yaw'],
+                'pose_map': {'source': 'gt_identity', 'x': raw['x'], 'y': raw['y'], 'yaw': heading_of(raw),
                              'stamp_sim': raw['sim_t']}}
 
     def _read(self):
