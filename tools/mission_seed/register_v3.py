@@ -31,7 +31,11 @@ from zoneinfo import ZoneInfo
 
 TAG = 'mission-v3'
 PASS_NAME = 'v3 지나가기 (할 일 없음)'
-DEFAULT_ROBOTS = {f'F{i}': f'K-{i + 1:02d}' for i in range(1, 9)}   # F1 -> K-02 ... F8 -> K-09
+DEFAULT_ROBOTS = {f'F{i}': f'K-{i + 1:02d}' for i in range(1, 8)}   # F1 -> K-02 ... F7 -> K-08
+# F8 은 로봇 하나에 묶지 않고 근무조 K-02~K-08 에 나눠 담는다 (12/03 결정: K-09 는 대기조).
+# --robot-map F8=<로봇> 을 주면 예전처럼 한 로봇에 묶는다.
+SPREAD = ('F8',)
+SPREAD_GAP_MIN = 10   # 나눠 담을 때 그 로봇의 앞뒤 일정과 띄우는 분
 
 
 class ApiError(Exception):
@@ -144,6 +148,35 @@ def covers(have, want):
     return have == want
 
 
+def _day_min(hhmm):   # 설계 하루 (06:00 시작) 안의 분
+    hh, mm = map(int, hhmm.split(':'))
+    return ((hh - 6) % 24) * 60 + mm
+
+
+def spread_runs(runs, robot_map):
+    """robot_map 에 없는 설계 로봇 (SPREAD) 의 회차를 지도에 있는 로봇들에 나눈다.
+
+    회차마다 앞뒤 SPREAD_GAP_MIN 분 안에 겹치는 일정이 없는 로봇 가운데, 그때까지 맡은 분이 가장 적은 로봇 순으로
+    후보를 돌려준다 (같으면 설계 이름 순). 입력이 같으면 결과도 같다 (멱등). 반환: {id(run): [설계 로봇, ...]}
+    """
+    hosts = sorted({r['robot'] for r in runs if r['robot'] in robot_map})
+    busy = {h: [] for h in hosts}
+    for r in runs:
+        if r['robot'] in busy:
+            s = _day_min(r['start']); busy[r['robot']].append((s, s + r['dur_min']))
+    load = {h: sum(e - s for s, e in busy[h]) for h in hosts}
+    out = {}
+    for r in sorted((r for r in runs if r['robot'] not in robot_map and r['robot'] in SPREAD),
+                    key=lambda r: (_day_min(r['start']), r['mission'])):
+        s = _day_min(r['start']); e = s + r['dur_min']
+        free = [h for h in hosts if all(e + SPREAD_GAP_MIN <= a or s >= b + SPREAD_GAP_MIN for a, b in busy[h])]
+        free.sort(key=lambda h: (load[h], h))
+        out[id(r)] = free
+        if free:
+            busy[free[0]].append((s, e)); load[free[0]] += e - s
+    return out
+
+
 def upsert(api, kind, existing, name, body, ledger):
     """kind = 'missions' | 'scenarios'. returns (id, version)"""
     row = existing.get(name)
@@ -198,6 +231,7 @@ def register(args):
                 json.dump(ledger, f, ensure_ascii=False, indent=1)
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
                           assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
+                          spread=len(ledger.get('spread', [])),
                           skipped=ledger['skipped'], maps=ledger.get('summary'), dry_run=args.dry_run), ensure_ascii=False))
 
 
@@ -246,6 +280,8 @@ def _register(api, args, plan, ledger):
         used = {}
         docks = {d['id']: d for d in m['docks']}
         for design, dock in sorted(m['robots'].items()):
+            if design in SPREAD and design not in robot_map:
+                continue   # 나눠 담는 설계 로봇: 충전 자리는 맡은 로봇 것을 쓴다
             r = robots.get(robot_map.get(design, ''))
             if r is None:
                 ledger['skipped'].append(dict(map=m['key'], why=f'로봇 {robot_map.get(design)} ({design}) 없음'))
@@ -267,35 +303,45 @@ def _register(api, args, plan, ledger):
             for s in api.call('GET', '/api/v1/schedule', params=dict(day=d.isoformat(), tz=args.tz))['slots']:
                 if s.get('memo', '').startswith(TAG):
                     existing.add(s['memo'])
+        spread = spread_runs(m['runs'], robot_map)
         for run in m['runs']:
-            r = robots.get(robot_map.get(run['robot'], ''))
-            if r is None:
+            memo = f"{TAG} {run['mission']} {run['start']}"
+            if memo in existing:          # 이미 넣은 칸 (어느 로봇이든): 배정도 만들지 않는다
+                continue
+            designs = spread.get(id(run), [run['robot']])
+            cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
+            if not cands:
+                if id(run) in spread:
+                    ledger['skipped'].append(dict(map=m['key'], why=f'{memo} ({run["robot"]}) 를 담을 빈 로봇 없음'))
                 continue
             sid, sv = scen[run['mission']]
-            akey = (r['id'], sid, sv)
-            if akey not in assigned:
-                out = api.call('POST', '/api/v1/assignments', dict(scenario_id=sid, scenario_version=sv, robot_id=r['id'],
-                                                                   memo=f'{TAG} {run["mission"]}'), write=True)
-                assigned[akey] = out or dict(id=f'dry-assign-{len(assigned)}')
-                ledger['assignments'].append(out['id'] if out else 'dry')
-            memo = f"{TAG} {run['mission']} {run['start']}"
-            if memo in existing:
-                continue
             hh, mm = map(int, run['start'].split(':'))
             d = day0 + timedelta(days=1 if hh < 6 else 0)          # 설계 하루 = 06:00 부터 다음날 06:00
             start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
             end = start + timedelta(minutes=math.ceil(run['dur_min']))
-            try:
-                out = api.call('POST', '/api/v1/schedule/slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
-                               gait='start', start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
-                               assignment_id=assigned[akey]['id'], memo=memo), write=True)
-            except ApiError as e:
-                if e.code != 'SCHEDULE_CONFLICT':
-                    raise
-                ledger['conflicts'].append(dict(memo=memo, robot=r['name'], start=start.isoformat(), detail=str(e)[-160:]))
-                continue   # 남의 일정은 건드리지 않는다: 겹친 칸은 적어 두고 사람이 정한다
-            ledger['slots'].append(out['id'] if out else 'dry')
-            existing.add(memo)
+            for i, r in enumerate(cands):
+                akey = (r['id'], sid, sv)
+                if akey not in assigned:
+                    out = api.call('POST', '/api/v1/assignments', dict(scenario_id=sid, scenario_version=sv, robot_id=r['id'],
+                                                                       memo=f'{TAG} {run["mission"]}'), write=True)
+                    assigned[akey] = out or dict(id=f'dry-assign-{len(assigned)}')
+                    ledger['assignments'].append(out['id'] if out else 'dry')
+                try:
+                    out = api.call('POST', '/api/v1/schedule/slots', dict(robot_id=r['id'], scenario_id=sid, scenario_version=sv,
+                                   gait='start', start=start.isoformat(), end=end.isoformat(), kind='CONFIRMED',
+                                   assignment_id=assigned[akey]['id'], memo=memo), write=True)
+                except ApiError as e:
+                    if e.code != 'SCHEDULE_CONFLICT':
+                        raise
+                    if i + 1 < len(cands):
+                        continue          # 나눠 담는 회차: 다음 후보 로봇에
+                    ledger['conflicts'].append(dict(memo=memo, robot=r['name'], start=start.isoformat(), detail=str(e)[-160:]))
+                    break   # 남의 일정은 건드리지 않는다: 겹친 칸은 적어 두고 사람이 정한다
+                ledger['slots'].append(out['id'] if out else 'dry')
+                if id(run) in spread:
+                    ledger.setdefault('spread', []).append(dict(memo=memo, design=run['robot'], robot=r['name']))
+                existing.add(memo)
+                break
     ledger['summary'] = summary
 
 
@@ -347,7 +393,7 @@ def main(argv=None):
     p.add_argument('--day', help='일정을 넣을 날 (YYYY-MM-DD, 06:00 부터 다음날 06:00). 없으면 임무 · 시나리오만')
     p.add_argument('--schedule-maps', default='f1', help='충전 자리 · 배정 · 일정을 넣을 지도 (운영에 시뮬 로봇이 있는 곳)')
     p.add_argument('--tz', default='Asia/Seoul')
-    p.add_argument('--robot-map', nargs='*', help='설계 이름=운영 로봇 이름 (기본 F1=K-02 ... F8=K-09)')
+    p.add_argument('--robot-map', nargs='*', help='설계 이름=운영 로봇 이름 (기본 F1=K-02 ... F7=K-08, F8 은 그 일곱에 나눠 담음)')
     p.add_argument('--alert', nargs='*', help="격리 시연만: '임무:가스노드순번:확률'")
     p.add_argument('--account-file')
     p.add_argument('--ledger')
