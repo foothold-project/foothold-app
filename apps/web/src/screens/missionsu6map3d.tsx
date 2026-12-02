@@ -18,7 +18,8 @@ import { MIN_UP, surfaceGoal, PICK_NOTE, type Hit } from '../goalpick';
 import { floorMeshes } from '../proto/tileview';
 import { SiteHint, SiteHome, flight, siteOrbit, type SiteShot } from '../proto/u5map';
 import { loadGo2, loadWalk, type Body, type Walk } from '../proto/site';
-import { poseBody } from '../proto/tileview';
+import { lightRobot, poseBody, robotLight } from '../proto/tileview';
+import { robotLights } from './u4/go2view';
 import { rt, useLive } from '../rt';
 import { MOVE_MIN, REPORT_STALE_MS, go2Pose } from '../go2model';
 
@@ -142,7 +143,8 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 임무 탭 첫 화면 카메라(B4 · 팀장 12/02 16:38): top = 위에서 본 컬러 지도(폭 맞춤 · 끌면 위아래로 옮김) · tilt = 고른 임무 경로로 기울어 다가감.
  *  follow = 경로 지점 차례(그 지점으로 날아감 · 끌면 멈추고 손을 넘김). 값이 없으면 옛 시안 시점(만들기 지도) */
 export type Cam3 = { view: 'top' | 'tilt' | 'rear' | 'eye'; pts?: { x: number; y: number }[]; follow?: number | null; stop?: () => void;
-  /** 따라 볼 로봇(id · 목록의 지도 좌표 · yaw = x 축에서 왼쪽으로 rad). 있으면 Go2 모형이 실시간 자리(없으면 목록 자리)에 섬 */ bot?: (Bot & { id: string; floor: string }) | null };
+  /** 따라 볼 로봇(id · 목록의 지도 좌표 · yaw = x 축에서 왼쪽으로 rad). 있으면 Go2 모형이 실시간 자리(없으면 목록 자리)에 섬.
+   *  aim = 서 있을 때 카메라가 볼 곳(경로의 다음 지점 · mai 04:50): 로봇 몸은 실제 방향 그대로 두고 카메라만 그쪽으로 */ bot?: (Bot & { id: string; floor: string; aim?: { x: number; y: number } | null }) | null };
 export type Bot = { x: number; y: number; yaw: number; q?: number[] | null; tilt?: number[] | null; walk?: boolean };
 /** 실시간 state 로 고친 로봇 자세(같은 층 자리만 · 관절은 새 값일 때만 · 걷기 = 서버 speed). 실시간이 없으면 목록 자리 그대로 */
 export function liveBot(base: Bot & { floor: string }, s: ReturnType<typeof useLive>['state'], fresh: boolean): Bot {
@@ -167,6 +169,15 @@ export const eyeKey = (code: string): Move | null => EYE_KEYS[code] ?? null;
 export function rearShot(b: Pick<Bot, 'x' | 'y' | 'yaw'>, z: number): SiteShot {
   const fx = Math.cos(b.yaw), fy = Math.sin(b.yaw);
   return shotOfZ(new THREE.Vector3(b.x - fx * BOT_CAM.back, b.y - fy * BOT_CAM.back, z + BOT_CAM.up), new THREE.Vector3(b.x + fx * BOT_CAM.ahead, b.y + fy * BOT_CAM.ahead, z + BOT_CAM.aim));
+}
+/** 카메라가 볼 쪽(rad): 걷는 중이면 로봇 방향 · 서 있으면 경로의 다음 지점 쪽(aim) · 없으면 로봇 방향 */
+export const camHead = (b: Pick<Bot, 'x' | 'y' | 'yaw' | 'walk'>, aim?: { x: number; y: number } | null) =>
+  !b.walk && aim && Math.hypot(aim.x - b.x, aim.y - b.y) > 0.5 ? Math.atan2(aim.y - b.y, aim.x - b.x) : b.yaw;
+/** 경로(지도 좌표 차례)에서 로봇 다음 지점: 로봇에 가장 가까운 점부터 차례로 보아 1.5 m 넘게 떨어진 첫 점. 없으면 null */
+export function nextAim(path: { x: number; y: number }[], at: { x: number; y: number }) {
+  if (!path.length) return null;
+  let k = 0; path.forEach((w, i) => { if (Math.hypot(w.x - at.x, w.y - at.y) < Math.hypot(path[k].x - at.x, path[k].y - at.y)) k = i; });
+  return path.slice(k).find((w) => Math.hypot(w.x - at.x, w.y - at.y) > 1.5) ?? path[k];
 }
 /** 로봇 시야 한 걸음: 쥔 키만큼 눈 자리(x, y)와 방향(yaw)을 바꿈 */
 export function eyeStep(e: { x: number; y: number; yaw: number }, held: ReadonlySet<Move>, dt: number, speed: number) {
@@ -255,10 +266,29 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         let mode: Cam3['view'] = 'top';
         const free = () => mode === 'rear' || mode === 'eye';
         // Go2 모형(관제 · 지도 탭과 같은 loadGo2 · 정면 +z · y 위) → 지도 z 위로 눕히고 yaw 로 돌림. 보이는 자리는 받은 자세로 부드럽게 따라감(매치무브: 카메라도 이 자리에서 잼)
-        const botG = new THREE.Group(), botIn = new THREE.Group(); botIn.rotation.x = Math.PI / 2; botG.add(botIn); botG.visible = false; scene.add(botG);
+        const botG = new THREE.Group(), botIn = new THREE.Group(); botIn.rotation.x = Math.PI / 2; botG.add(botIn); botG.visible = false;
+        // 로봇은 따로 된 장면 · 로봇 탭과 같은 빛(robotLights: 하늘 빛 · 열쇠 · 초록 · 파랑 테두리, 몸에 붙어 함께 돎 · lightRobot 판 값)으로 지도 뒤에 한 번 더 그림.
+        // 깊이는 지우지 않아 벽 뒤에 가리면 가려짐 · 공장 지도는 이 빛을 받지 않음
+        const botScene = new THREE.Scene(); botScene.add(botG);
+        const botLit = robotLights(botScene, botIn); botLit.hemi.position.set(0, 0, 1);   // 하늘 = 지도 z 위
+        // 로봇 탭 3D(robotu4 mount pin: true)의 위 핀 조명 값 그대로 · 몸에 붙음
+        const pin = new THREE.SpotLight(0xf4f7ff, 6.0, 0, 0.24, 0.65, 0); pin.position.set(0.25, 2.3, 1.0); pin.target.position.set(0, 0.2, 0); botIn.add(pin, pin.target);
         let body: Body | null = null, walkRec: Walk | null = null, want: Bot | null = camNow.current?.bot ?? null, shown: Bot | null = null, botT = 0;
         const eye = { x: 0, y: 0, yaw: 0, pitch: BOT_CAM.pitch, h: BOT_CAM.eyeMin };
-        dropBot = () => { scene.remove(botG); botG.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose()); }); };   // 형상은 불러온 원본과 같이 씀
+        let head = 0;   // 뒤 2m 카메라가 보는 쪽(camHead 로 부드럽게 따라감)
+        const headOf = (b: Bot) => camHead(b, camNow.current?.bot?.aim);
+        // 벽 당김(관제 타일 camPull 과 같은 규칙): 로봇 머리 → 뒤 2m 자리 사이에 보이는 면이 있으면 그 면 15 cm 앞(로봇에서 0.6 m 아래로는 안 당김). 같은 자리면 지난 값
+        const pullRay = new THREE.Raycaster(); let pullKey = '', pullShot: SiteShot | null = null;
+        const rearAt = (b: Bot, yaw: number): SiteShot => {
+          const zb = at(b), sh = rearShot({ ...b, yaw }, zb), key = `${b.x.toFixed(2)},${b.y.toFixed(2)},${yaw.toFixed(3)}`;
+          if (key === pullKey && pullShot) return pullShot;
+          const head0 = new THREE.Vector3(b.x, b.y, zb + BOT_CAM.aim), pos = posOfZ(sh), to = pos.clone().sub(head0), len = to.length();
+          pullRay.set(head0, to.clone().normalize()); pullRay.far = len; model.updateMatrixWorld(true);
+          const hit = pullRay.intersectObject(model, true).find((x) => seen(x));
+          pullKey = key; pullShot = hit ? shotOfZ(head0.clone().add(to.multiplyScalar(Math.max(0.6, hit.distance - 0.15) / len)), sh.tgt) : sh;
+          return pullShot;
+        };
+        dropBot = () => { botScene.remove(botG); botG.traverse((o) => { const m = (o as THREE.Mesh).material; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => x.dispose()); }); };   // 형상은 불러온 원본과 같이 씀
         // 모형 · 걷기 기록은 로봇 시점을 처음 쓸 때 받음(지도만 볼 때는 받지 않음)
         let asked = false;
         const needBody = () => { if (asked) return; asked = true;
@@ -289,6 +319,10 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const draw = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!gl || !w || !h || !live) return;
           gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); gl.render(scene, cam);
+          if (botG.visible) {
+            const k = lightRobot(lightNow.current, botLit.hemi, botLit.key, botLit.rims), ac = gl.autoClear, ex = gl.toneMappingExposure;
+            gl.autoClear = false; gl.toneMappingExposure = k.exp; gl.render(botScene, cam); gl.autoClear = ac; gl.toneMappingExposure = ex;
+          }
           cam.getWorldDirection(dir);
           const yaw = Math.atan2(dir.y, dir.x), pitch = Math.asin(Math.max(-1, Math.min(1, dir.z)));
           el.dataset.cam = [cam.position.x, cam.position.y, cam.position.z, yaw, pitch].map((n) => n.toFixed(4)).join(',');
@@ -310,7 +344,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
             if (trip.done) { trip = null; ctl.enabled = !free(); if (!free()) ctl.update(); }
             moving = true;
           } else if (mode === 'rear' && shown) {
-            const sh = rearShot(shown, at(shown)); cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt);
+            const want0 = headOf(shown), dh = Math.atan2(Math.sin(want0 - head), Math.cos(want0 - head));
+            if (Math.abs(dh) > 0.002) { head += dh * (1 - Math.exp(-dt * 4)); moving = true; } else head = want0;
+            const sh = rearAt(shown, head); cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt);
           } else if (mode === 'eye') {
             if (held.size) { eyeStep(eye, held, dt, BOT_CAM.walk * (fast ? WALK.run : 1)); moving = true; }
             const p = eyeAt(); cam.position.copy(p); ctl.target.copy(p.clone().add(eyeDir())); cam.lookAt(ctl.target);
@@ -369,9 +405,9 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         const shotFor = (c3: Cam3): SiteShot | null => {
           if (c3.view === 'top') return topShot(fullC, fullW, z, aspect());
           const b = c3.bot ? want ?? c3.bot : null;
-          if (b && c3.view === 'rear') return rearShot(b, at(b));
+          if (b && c3.view === 'rear') { head = headOf(b); return rearAt(b, head); }
           if (b && c3.view === 'eye') {
-            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = b.yaw; eye.pitch = BOT_CAM.pitch;
+            eye.x = b.x + Math.cos(b.yaw) * BOT_CAM.eyeFwd; eye.y = b.y + Math.sin(b.yaw) * BOT_CAM.eyeFwd; eye.yaw = headOf(b); eye.pitch = BOT_CAM.pitch;
             eye.h = Math.max(BOT_CAM.eyeMin, (body?.top ?? 0.4) * BOT_CAM.eyeK);
             const p = eyeAt(); return shotOfZ(p, p.clone().add(eyeDir()));
           }
