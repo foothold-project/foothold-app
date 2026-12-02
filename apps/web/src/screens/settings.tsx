@@ -1,7 +1,7 @@
 // 설정 탭(02 F-ST-01·02, 03 UX §5). 묶음은 시안 u9 배치(U9-04, 11-28): 나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기. 조직 값은 서버(05 §8)가 범위·교차 검사,
 // 고치기는 총괄만(운영 관리자는 보기만). 계정 관리(05 §2 /users)·시뮬 로봇 이름(05 §3)은 총괄에게만 보인다(01 AU-04: 권한 없는 기능은 숨김).
 import { Fragment, useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import type { OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
+import type { ClipStorage, GaitName, OrgSettings, OrgSettingsPatch, RobotSummary, Session, User as ApiUser } from '../../../contracts/ts';
 import { api, expireAuth, type ApiFail } from '../api';
 import { robotName, type Role, type User } from '../fake';
 import orgSettingsSchema from '../../../contracts/schema/OrgSettings.json';
@@ -18,7 +18,8 @@ import { setLang, useLang } from '../lang';
 import { fleetKind } from '../fleetorder';
 import { VoiceGuide } from './voice-guide';
 import { NotificationPreferences } from './notification-preferences';
-import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow } from './field-settings';
+import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, useLoad, when as whenAt } from './field-settings';
+import { GAITS } from '../gait';
 
 /** 서버가 값을 주지 않은 칸: 회색 「없음」 하나(까닭 글 없음 · W125 P1) */
 const NO_VALUE = '없음';
@@ -235,8 +236,9 @@ const COMMON = [
 ];
 /** 클립 보관(서버 단위 6 df5f78ed): 값을 저장한 조직만 서버가 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다(사건 기록은 남음).
  *  저장하기 전에는 지우지 않는다 · GET 의 30 은 보이기 기본값일 뿐. 그래서 같은 30 도 «저장» 으로 보낼 수 있고(always), 보내기 전에 되돌릴 수 없다는 확인을 받는다 */
-const CLIP = [num('clip_retention_days', '보관 기간', '일', 1, 365, 1, { hint: '기간이 지난 영상만 지움 · 사건 기록은 남음' })];
-export const clipWarn = (n: unknown) => `저장하면 ${n} 일보다 오래된 영상이 지워지고, 지운 영상은 되살릴 수 없습니다.`;
+/** B5 12/02(팀장): 기간이 지난 클립은 사용자에게 지워진 것으로 보이고 서버 파일은 남는다(서버 clip_retention.DELETE_FILES 꺼 둠 · 10 분마다 정리) */
+const CLIP = [num('clip_retention_days', '보관 기간', '일', 1, 365, 1, { hint: '기간이 지난 영상은 기록에서 지움' })];
+export const clipWarn = (n: unknown) => `저장하면 ${n} 일보다 오래된 영상이 기록에서 지워집니다.`;
 const DEMO = [num('show_demo_label', '데모 로봇에 「데모」 표시', '', 0, 1, 1, { kind: 'switch' })];
 const LEASE = [
   num('lease_request_timeout_s', '조종권 요청 응답 시간', '초', 5, 30, 1),
@@ -253,6 +255,15 @@ const SIM_CAP = [
   num('sim_min_vx', '최소 이동 속도', 'm/s', 0, 0.5, 0.05, { kind: 'range', hint: '기본 0.2' }),
   num('sim_max_vy', '최대 옆걸음', 'm/s', 0, 0.5, 0.05, { kind: 'range', hint: '기본 0.5' }),
   num('sim_max_wz', '최대 회전', '라디안/초', 0, 1.2, 0.05, { kind: 'range', hint: '기본 1.2' }),
+];
+/** 안전 속도 한도 표의 시뮬 열(B5 · 미끄럼 막대 대신 실기 열과 같은 숫자 칸) */
+const SIM_CAP_NUM = SIM_CAP.map((f) => ({ ...f, kind: undefined }));
+const SPEED_ROWS: [string, string, Field | null, Field | null][] = [
+  ['최대 전진 속도', '실기 0~1.5 · 시뮬 0.2~1.5 m/s', REAL[0], SIM_CAP_NUM[0]],
+  ['최대 후진 속도', '실기 0~1.5 m/s · 시뮬은 전진 값을 씀', REAL[1], null],
+  ['최대 옆걸음', '실기 0~1 · 시뮬 0~0.5 m/s', REAL[2], SIM_CAP_NUM[2]],
+  ['최대 회전', `실기 0~${REAL_CAPS.real_max_wz} · 시뮬 0~1.2 라디안/초 · 실기를 낮추면 PC 회전 단추 꺼짐`, REAL[3], SIM_CAP_NUM[3]],
+  ['최소 이동 속도', '시뮬 0~0.5 m/s · 이보다 느린 명령은 0', null, SIM_CAP_NUM[1]],
 ];
 const SIM_INPUT = [
   num('sim_key_vx', '키보드 전진 속도', 'm/s', 0.1, 1.5, 0.05, { hint: '기본 1.5' }),
@@ -659,29 +670,31 @@ function RobotEdit({ r, changed, gone, cancel, close }: { r: RobotSummary; chang
 const ROBOT_PER = 3;
 /** 글 마디 하나로 따로 둬 영어 사전(lang.en.ts)이 맞게 */
 const CAP_TAG = '시뮬 모드·연결 상한 안에서만';
-/** 조직 값 카드 u9 꼴. frame 이 있으면 .pane(자리 · 폭), 없으면 .pane 안 작은 묶음(머리 줄 + 줄) */
-function OrgCardU9(p: CardProps & { frame?: CSSProperties; phone: boolean }) {
-  const { admin, model, label, note, bad, cap, fields, frame, phone } = p;
-  const { saved, msg, errs, busy, check, setCheck, warned, shown, own, edit, back, pre, why, save, desc, tail, tagText } = useOrgForm(p);
-  const ctl = (f: Field) => {
-    const v = shown(f), er = errs[f.key], d = desc(f);
-    if (f.kind === 'switch') return <span className="u9-swbox"><input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin}
-      aria-describedby={[`st-h-${f.key}`, d].filter(Boolean).join(' ')} onChange={(e) => edit(f, e.target.checked)} /><span className={`sw${v === true ? ' on' : ''}${admin ? '' : ' lock'}`} aria-hidden="true" /></span>;
-    // 값이 없는 막대: 0.00 이나 가짜 막대 대신 회색 「없음」 하나
-    if (f.kind === 'range') return simOut(v, '') === NO_VALUE ? <span className="mu2 u9-none" data-none>{NO_VALUE}</span>
-      : <span className="u9-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin} aria-describedby={d} onChange={(e) => edit(f, e.target.value)} />
-      <output>{simOut(v, f.unit)}</output></span>;
-    // 값이 없는 숫자 칸: 총괄은 그대로 넣을 수 있게 칸은 두고 빈 칸에 회색 「없음」
-    return <span className={`inp u9-num${er ? ' bad' : ''}`}><input name={f.key} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} readOnly={!admin} aria-describedby={d}
-      aria-invalid={er ? true : undefined} value={String(v)} placeholder={NO_VALUE} onChange={(e) => edit(f, e.target.value)} />{f.unit && v !== '' && <span className="u9-unit">{f.unit}</span>}</span>;
-  };
+type Form = ReturnType<typeof useOrgForm>;
+/** 조직 값 칸 하나의 입력(숫자 · 켜고 끄기 · 미끄럼 막대). 카드(OrgCardU9)와 안전 속도 한도 표(SpeedTable)가 같이 쓴다 */
+function control(f: Field, form: Form, admin: boolean) {
+  const v = form.shown(f), er = form.errs[f.key], d = form.desc(f);
+  if (f.kind === 'switch') return <span className="u9-swbox"><input type="checkbox" role="switch" name={f.key} checked={v === true} disabled={!admin}
+    aria-describedby={[`st-h-${f.key}`, d].filter(Boolean).join(' ')} onChange={(e) => form.edit(f, e.target.checked)} /><span className={`sw${v === true ? ' on' : ''}${admin ? '' : ' lock'}`} aria-hidden="true" /></span>;
+  // 값이 없는 막대: 0.00 이나 가짜 막대 대신 회색 「없음」 하나
+  if (f.kind === 'range') return simOut(v, '') === NO_VALUE ? <span className="mu2 u9-none" data-none>{NO_VALUE}</span>
+    : <span className="u9-rng"><input type="range" name={f.key} min={f.min} max={f.max} step={f.step} value={String(v)} disabled={!admin} aria-describedby={d} onChange={(e) => form.edit(f, e.target.value)} />
+    <output>{simOut(v, f.unit)}</output></span>;
+  // 값이 없는 숫자 칸: 총괄은 그대로 넣을 수 있게 칸은 두고 빈 칸에 회색 「없음」
+  return <span className={`inp u9-num${er ? ' bad' : ''}`}><input name={f.key} type="number" inputMode="decimal" min={f.min} max={f.max} step={f.step} readOnly={!admin} aria-describedby={d}
+    aria-invalid={er ? true : undefined} aria-label={f.label} value={String(v)} placeholder={NO_VALUE} onChange={(e) => form.edit(f, e.target.value)} />{f.unit && v !== '' && <span className="u9-unit">{f.unit}</span>}</span>;
+}
+/** 조직 값 카드 u9 꼴. frame 이 있으면 .pane(자리 · 폭), 없으면 .pane 안 작은 묶음(머리 줄 + 줄). extra = 칸 아래 보기만 하는 줄 */
+function OrgCardU9(p: CardProps & { frame?: CSSProperties; phone: boolean; extra?: ReactNode }) {
+  const { admin, model, label, note, bad, cap, fields, frame, phone, extra } = p;
+  const form = useOrgForm(p), { saved, msg, check, setCheck, warned, own, back, pre, why, save, tail, tagText, busy } = form;
   // 줄: 이름 · 범위와 기본(작게) · 모델 표 / 오른쪽 칸. 모델 칸에서 덮어쓴 값은 «공통으로 되돌리기» 를 칸 앞에
   const row = (f: Field) => <div key={f.key} className="rw u9-f" data-f={f.key}>
     <label className="u9-lab">
       <div className="u9-txt"><span className="u9-name">{f.label}{model && <span id={`st-o-${pre}${f.key}`} className={`rp u9-tag${own(f) ? ' lead' : ''}`}>{tagText(f)}</span>}</span>
         {f.kind === 'switch' ? <small id={`st-h-${f.key}`}>{f.hint}</small>
           : <small>{range(f)}{f.hint && <> · {f.hint}</>}</small>}{tail(f)}</div>
-      <span className="r">{ctl(f)}</span></label>
+      <span className="r">{control(f, form, admin)}</span></label>
     {model && admin && own(f) && <button type="button" className="btns sb" onClick={() => back(f)}>공통으로 되돌리기</button>}
   </div>;
   const head = <div className="ph"><span className="ttl">{label}</span>{bad && <span className="rp u9-bad">{bad}</span>}{!phone && <span className="only">총괄만</span>}{cap && <span className="rp u9-tag">{CAP_TAG}</span>}
@@ -693,7 +706,117 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties; phone: boolean }) {
       {check !== null && <p className="why u9-check" role="status" data-save-check>바뀌는 값: {check}</p>}
       {check !== null && warned && <p className="why u9-warn" role="alert" data-save-warn>{warned}</p>}
       {fields.map(row)}</form> : <>{head}{lead}</>}
+    {extra}
     <Note msg={msg} />
+  </section>;
+}
+
+/** 안전 > 속도 한도(B5 · 팀장 16:38): 실기 · 시뮬 두 열 한 표. 실기 값은 지금 → 새 값 확인 뒤 저장(confirm). 로봇 한 대 값은 로봇 탭 · 로봇 설정 */
+function SpeedTable(p: Omit<CardProps, 'fields' | 'label' | 'id'> & { frame: CSSProperties }) {
+  const fields = [...REAL, ...SIM_CAP_NUM], sw = REAL[4];
+  const form = useOrgForm({ ...p, id: 'speed', label: '속도 한도', confirm: true, fields }), { saved, msg, check, setCheck, warned, why, save, tail, busy } = form;
+  const cell = (f: Field | null) => f ? <>{control(f, form, p.admin)}{tail(f)}</> : <span className="na" data-none>{NO_VALUE}</span>;
+  return <section className="pane u9-org" style={p.frame} aria-label="속도 한도" data-u9-org="speed">
+    <form onSubmit={save} noValidate>
+      <div className="ph"><span className="ttl">속도 한도</span><span className="only">총괄만</span>
+        <span className="u9-act">{saved && check !== null && <button type="button" className="btns sb" onClick={() => setCheck(null)}>취소</button>}
+          {saved && <button type="submit" className="btnp sb" disabled={!p.admin || busy} aria-describedby={why}>{check !== null ? '이대로 저장' : '저장'}</button>}</span></div>
+      <p className="mu2 u9-note">로봇 모드 상한 안에서만 · 0 이면 그 방향 끔 · 로봇마다 더 낮게는 로봇 탭 · 로봇 설정</p>
+      {check !== null && <p className="why u9-check" role="status" data-save-check>바뀌는 값: {check}</p>}
+      {check !== null && warned && <p className="why u9-warn" role="alert" data-save-warn>{warned}</p>}
+      {saved && <table className="b5-tbl" data-u9-speed>
+        <thead><tr><th></th><th>실기<span className="rp u9-bad">실기 시험 전</span></th><th>시뮬</th></tr></thead>
+        <tbody>{SPEED_ROWS.map(([name, small, real, sim]) => <tr key={name} data-row={name}><td>{name}<small>{small}</small></td><td className="c">{cell(real)}</td><td className="c">{cell(sim)}</td></tr>)}</tbody>
+      </table>}
+      {saved && <div className="rw u9-f" data-f={sw.key}><label className="u9-lab"><div className="u9-txt"><span className="u9-name">{sw.label} (실기)</span>
+        <small id={`st-h-${sw.key}`}>{sw.hint}</small>{tail(sw)}</div><span className="r">{control(sw, form, p.admin)}</span></label></div>}
+    </form>
+    <Note msg={msg} />
+  </section>;
+}
+
+/** 로봇 > 시뮬 > 기본 보행 정책(B5 · OrgSettings.sim_default_gait). 순서는 조종 Shift 1~4 와 같다(gait.tsx GAITS). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값 */
+const GAIT_SMALL: Record<GaitName, string> = { classic: '순정 · 기본 걸음', sport: '순정 · 빠른 걸음', start: '학습 정책', ame2: '학습 정책 · 지형' };
+function PolicyPick({ org, admin, cancel }: { org: Org; admin: boolean } & Cancel) {
+  const cur = org.saved?.sim_default_gait, [pick, setPick] = useState<GaitName | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
+  const shown = pick ?? cur;
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!admin || busy || !org.saved) return;
+    if (!pick || pick === cur) return setMsg({ text: '바뀐 값이 없습니다.', ok: true });
+    setBusy(true); setMsg(null);
+    try { org.put(await api.saveSettings({ sim_default_gait: pick }, cancel)); setPick(null); setMsg({ text: '저장했습니다. 다음 임무부터 적용됩니다.', ok: true }); }
+    catch (err) { setMsg({ text: (err as ApiFail).message }); }
+    finally { setBusy(false); }
+  };
+  return <section className="u9-sub" aria-label="기본 보행 정책" data-u9-org="policy">
+    <form onSubmit={save} noValidate>
+      <div className="ph"><span className="ttl">기본 보행 정책</span><span className="only">총괄만</span>
+        <span className="u9-act">{org.saved && <button type="submit" className="btnp sb" disabled={!admin || busy} aria-describedby={admin ? undefined : ORG_WHY}>저장</button>}</span></div>
+      {org.saved && <div className="b5-pol" role="radiogroup" aria-label="기본 보행 정책">{GAITS.map(({ g, name, n }) =>
+        <button key={g} type="button" role="radio" aria-checked={shown === g} className={shown === g ? 'on' : ''} disabled={!admin}
+          onClick={() => { setPick(g); setMsg(null); }} data-gait={g}><b translate="no">{name}<kbd>Shift {n}</kbd></b><small>{GAIT_SMALL[g]}</small></button>)}</div>}
+      <p className="mu2 u9-note" style={{ margin: '10px 0 18px' }}>새 시뮬 로봇과 걷기를 비워 둔 임무가 이 정책으로 걷습니다. 로봇마다 다르게 하려면 로봇 탭 · 로봇 설정</p>
+    </form>
+    <Note msg={msg} />
+  </section>;
+}
+
+/** 「기본값으로 되돌리기」(B5 · 팀장 16:38): 이 쪽 값들을 셋업 기본값(계약 OrgSettings 기본값)으로. 되돌리기 전에 바뀌는 값을 보이고 한 번 묻는다.
+ *  예전 정책별 탭에서 덮어쓴 값(model_overrides)도 이 쪽 칸이면 지운다(정책별 탭을 뺐으니 보이지 않는 값이 남지 않게) */
+const DEFAULT = (k: keyof OrgSettings) => (orgSettingsSchema.properties as Record<string, { default?: unknown }>)[k]?.default;
+const RESET_LABEL: Partial<Record<keyof OrgSettings, string>> = { voice_reply_output: '대답 소리 출력', sim_default_gait: '기본 보행 정책' };
+/** button = 머리 줄(.hd) 끝 단추, modal = 쪽 맨 끝에 그릴 확인 창(.hd 안에 두면 창이 머리 줄 높이에 잘림) */
+function useResetDefaults({ org, admin, fields, extra = [], title, done, cancel }: { org: Org; admin: boolean; fields: Field[]; extra?: (keyof OrgSettings)[]; title: string; done: () => void } & Cancel): { button: ReactNode; modal: ReactNode } {
+  const [ask, setAsk] = useState(false), [busy, setBusy] = useState(false), [err, setErr] = useState('');
+  const saved = org.saved;
+  if (!admin || !saved || !fields.length) return { button: null, modal: null };
+  const keys = [...fields.map((f) => f.key), ...extra];
+  const say = (k: keyof OrgSettings, v: unknown) => { const f = fields.find((x) => x.key === k); return typeof v === 'boolean' ? (v ? '켬' : '끔') : `${v}${f?.unit ? ` ${f.unit}` : ''}`; };
+  const name = (k: keyof OrgSettings) => fields.find((x) => x.key === k)?.label ?? RESET_LABEL[k] ?? k;
+  const changes = keys.filter((k) => DEFAULT(k) !== undefined && saved[k] !== DEFAULT(k)).map((k) => `${name(k)} ${say(k, saved[k])} → ${say(k, DEFAULT(k))}`);
+  const clear = Object.fromEntries(Object.entries(saved.model_overrides ?? {}).map(([m, f]) => [m, Object.fromEntries(Object.keys(f).filter((k) => keys.includes(k as keyof OrgSettings)).map((k) => [k, null]))])
+    .filter(([, f]) => Object.keys(f).length));
+  const close = () => { setAsk(false); setErr(''); };
+  const go = async () => {
+    if (busy) return;
+    setBusy(true); setErr('');
+    const patch: Record<string, unknown> = Object.fromEntries(keys.filter((k) => DEFAULT(k) !== undefined).map((k) => [k, DEFAULT(k)]));
+    if (Object.keys(clear).length) patch.model_overrides = clear;
+    try { org.put(await api.saveSettings(patch as OrgSettingsPatch, cancel)); setAsk(false); done(); }
+    catch (e) { setErr((e as ApiFail).message); }
+    finally { setBusy(false); }
+  };
+  return { button: <button type="button" className="btns sb u9-reset" onClick={() => setAsk(true)} data-u9-reset>기본값으로 되돌리기</button>,
+    modal: ask && <><div className="scrim" onClick={close} />
+      <div className="g modal" style={{ width: '560px' }} role="dialog" aria-modal="true" aria-label={`${title} 기본값으로 되돌리기`} onKeyDown={(e) => { if (e.key === 'Escape') close(); }} data-u9-reset-ask>
+        <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">{title} 값을 기본값으로 되돌릴까요?</span></div>
+        <p style={{ fontSize: '14px', fontWeight: 600, marginTop: '18px', lineHeight: 1.7 }} data-u9-reset-list>{changes.length || Object.keys(clear).length
+          ? <>바뀌는 값: {changes.join(' · ') || '정책별로 따로 둔 값 지움'}</> : '지금 값이 모두 기본값입니다.'}</p>
+        {err && <p role="alert" className="why u9-orgerr" style={{ fontSize: '13px', fontWeight: 700, marginTop: '12px' }}>{err}</p>}
+        <div style={{ display: 'flex', gap: '10px', marginTop: '22px' }}>
+          <button type="button" className="mbtn sec" style={{ flex: 1 }} onClick={close} autoFocus>취소</button>
+          <button type="button" className="btnp mbtn" style={{ flex: 1 }} disabled={busy} onClick={() => void go()} data-u9-reset-go>되돌리기</button></div>
+      </div></> };
+}
+
+/** B5 기록과 클립 · 보관 칸 아래 두 줄과 서버 저장 공간(GET /org/clip-storage) */
+const gb = (b: number) => (b / 1e9 >= 10 ? (b / 1e9).toFixed(0) : (b / 1e9).toFixed(1));
+function ClipRows({ st }: { st: { v?: ClipStorage; err?: string } }) {
+  const v = st.v, next = !v ? '' : v.retention_days == null ? '보관 기간을 저장하면 시작합니다' : `${v.next_sweep_at ? whenAt(v.next_sweep_at, true) : '10 분 안'} · 클립 ${v.due.toLocaleString()} 개`;
+  return <>
+    <div className="rw"><div>사건 기록</div><span className="r mu2" style={{ marginLeft: 'auto', fontSize: '14px' }}>지우지 않음 · 시각 · 로봇 · 내용은 남음</span></div>
+    <div className="rw" data-u9-clip-next><div>다음 지우기</div><span className="r mu2" style={{ marginLeft: 'auto', fontSize: '14px' }}>{st.err ?? next}</span></div>
+  </>;
+}
+function ClipSpace({ st }: { st: { v?: ClipStorage; err?: string } }) {
+  const v = st.v, total = v && v.free_bytes != null ? v.bytes + v.free_bytes : 0;
+  return <section className="pane u9-org" style={{ width: 464 }} aria-label="서버 저장 공간" data-u9-clip-space>
+    <div className="ph"><span className="ttl">서버 저장 공간</span></div>
+    {st.err ? <Why alert>{st.err}</Why> : v && <>
+      <div className="b5-big" data-u9-clip-bytes>{gb(v.bytes)}<small>GB · 클립 {v.clips.toLocaleString()} 개</small></div>
+      <div className="b5-meter"><i style={{ width: `${total && v.bytes ? Math.max(1, Math.round(v.bytes / total * 100)) : 0}%` }} /></div>
+      <div className="mu2" style={{ fontSize: '13px', fontWeight: 600 }}>{[v.free_bytes != null && `남은 공간 ${gb(v.free_bytes)} GB`, v.oldest_at && `가장 오래된 클립 ${md(v.oldest_at)}`].filter(Boolean).join(' · ')}</div></>}
   </section>;
 }
 
@@ -705,65 +828,70 @@ export function OrgPage(props: OrgPageProps) {
   return <OrgPanels {...props} org={org} />;
 }
 
-/** PC 와 폰의 로봇 · 안전 · 기록과 클립 카드. 폰의 시뮬 값은 조작에서 고친다. */
+/** PC 와 폰의 로봇 · 안전 · 기록과 클립 카드. 폰의 시뮬 값은 조작에서 고친다.
+ *  B5 12/02(팀장 16:38): 로봇 = 정책별 탭 뺌 · 시뮬 기본 보행 정책 · 시뮬 속도 상한은 안전으로. 안전 = 실기 · 시뮬 속도 한도 한 표. 두 쪽에 「기본값으로 되돌리기」.
+ *  기록과 클립 = 보관 칸 + 서버 저장 공간(「기록으로 가기」 칸 뺌) */
 function OrgPanels({ page, user, refresh, cancel, org, phoneWhy }: OrgPageProps & { org: Org; phoneWhy?: string }) {
   const admin = user.role === 'ORG_ADMIN', phone = phoneWhy != null;
-  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties) => <OrgCardU9 org={org} admin={admin} cancel={cancel} frame={frame} phone={phone} whyId={phoneWhy ?? ORG_WHY} {...p} />;
-  const [model, setModel] = useState(''), [opened, setOpened] = useState<string[]>([]);
-  const pickModel = (m: string) => { setModel(m); if (m && !opened.includes(m)) setOpened([...opened, m]); };
+  const [gen, setGen] = useState(0), bump = () => setGen((n) => n + 1);
+  const card = (p: Omit<CardProps, 'org' | 'admin' | 'cancel'>, frame?: CSSProperties, extra?: ReactNode) => <OrgCardU9 key={`${p.id}-${gen}`} org={org} admin={admin} cancel={cancel} frame={frame} phone={phone} whyId={phoneWhy ?? ORG_WHY} extra={extra} {...p} />;
+  // 옛 서버(끝점 없음 · 다른 꼴)면 값 없이 비움: 숫자 칸이 아니면 받지 않은 것으로
+  const storage = useLoad(() => page === 'clip' && !phone ? api.clipStorage(cancel).then((v) => (typeof v?.clips === 'number' && typeof v.bytes === 'number' && typeof v.due === 'number' ? v : undefined))
+    : Promise.resolve(undefined), [page, phone, org.saved?.clip_retention_days]);
   // 총괄만 까닭은 머리 줄에 한 번(W179 · 같은 말 두 번 없음): 칸마다 회색 저장 단추 · 칸이 이 한 줄을 가리킨다
+  const reset = useResetDefaults({ org, admin: admin && !phone, cancel, done: bump, ...(page === 'robot'
+    ? { title: '로봇', fields: [...LEASE, ...COMMON, ...SIM_INPUT, ...SIM_VIEW], extra: ['voice_reply_output', 'sim_default_gait'] as (keyof OrgSettings)[] }
+    : page === 'safety' ? { title: '안전', fields: [...REAL, ...SIM_CAP] } : { title: '', fields: [] }) });
   const err = !phone && <>{org.err && <span className="why u9-orgerr" role="alert">{org.err}</span>}{!admin && <span id={ORG_WHY} className="mu2 u9-orgwhy" data-why>{ONLY_ADMIN}</span>}</>;
-  if (page === 'robot') {
-    const simCards = (m: string) => <div key={m} className="st-scope" data-model={m || undefined} hidden={model !== m}>
-      {card({ id: 'simcap', model: m, label: '시뮬 속도 상한', cap: true, fields: SIM_CAP })}
-      {card({ id: 'siminput', model: m, label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
-      {card({ id: 'simview', model: m, label: '표시', fields: SIM_VIEW })}
-    </div>;
-    return <>
-      <div className="hd"><span className="ttl">로봇</span>{err}</div>
-      <div className="u9-col" style={{ left: 368, top: 160, width: 744, height: grow(896) }}>
-        <div className="pane u9-org" aria-label="시뮬 로봇 · 대답 소리">
-          {admin && <Robots refresh={refresh} cancel={cancel} />}
-          <VoiceOutput org={org} admin={admin} cancel={cancel} />
-        </div>
-        <div className="pane u9-org u9-fill" aria-label="조종권과 기준값">
-          {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
-          {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
-        </div>
+  if (page === 'robot') return <>
+    <div className="hd"><span className="ttl">로봇</span>{err}{reset.button}</div>
+    <div className="u9-col" style={{ left: 368, top: 160, width: 744, height: grow(896) }}>
+      <div className="pane u9-org" aria-label="시뮬 로봇 · 대답 소리">
+        {admin && <Robots refresh={refresh} cancel={cancel} />}
+        <VoiceOutput key={`voice-${gen}`} org={org} admin={admin} cancel={cancel} />
       </div>
-      {!phone && <div className="pane u9-org u9-sim" style={{ left: 1136, top: 160, width: 760, height: grow(896) }} aria-label="시뮬 값">
-        <div className="ph"><span className="ttl">시뮬 값</span><span className="u9-act"><span className="u9-seg" role="group" aria-label="값을 고칠 모델">
-          {[['', '공통'] as const, ...SIM_MODELS].map(([id, name]) => <button key={id} type="button" className={model === id ? 'on' : ''} aria-pressed={model === id} onClick={() => pickModel(id)}>{name}</button>)}</span></span></div>
-        {simCards('')}
-        {SIM_MODELS.filter(([id]) => opened.includes(id)).map(([id]) => simCards(id))}
-      </div>}
-    </>;
-  }
+      <div className="pane u9-org u9-fill" aria-label="조종권과 기준값">
+        {card({ id: 'lease', label: '조종권·연결', fields: LEASE })}
+        {card({ id: 'org', label: '조직 기준값', fields: COMMON })}
+      </div>
+    </div>
+    {!phone && <div className="pane u9-org u9-sim" style={{ left: 1136, top: 160, width: 760, height: grow(896) }} aria-label="시뮬">
+      <div className="ph"><span className="ttl">시뮬</span></div>
+      <div className="st-scope">
+        <PolicyPick key={`policy-${gen}`} org={org} admin={admin} cancel={cancel} />
+        {card({ id: 'siminput', label: '조종 입력 · 시뮬 임무', fields: SIM_INPUT })}
+        {card({ id: 'simview', label: '표시', fields: SIM_VIEW })}
+      </div>
+    </div>}
+    {reset.modal}
+  </>;
   if (page === 'safety') return <>
-    <div className="hd"><span className="ttl">안전</span>{err}</div>
+    <div className="hd"><span className="ttl">안전</span>{err}{reset.button}</div>
     <div className="u9-pair" style={{ left: 368, top: 160, width: 1528 }}>
-      {card({ id: 'speed', label: '속도 제한', bad: '실기 시험 전', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040, alignSelf: 'flex-start' })}{/* 칸 높이 = 내용만큼(옆 고정 안전값 높이로 늘리지 않음 · 아래 빈 띠 없음 · mai 02:16 · W127) */}
-      <section className="pane u9-org u9-fixed" style={{ width: 464 }} aria-label="고정 안전값">
+      {phone ? card({ id: 'speed', label: '속도 제한', bad: '실기 시험 전', confirm: true, note: SPEED_NOTE, fields: REAL }, { width: 1040, alignSelf: 'flex-start' })
+        : <SpeedTable key={`speed-${gen}`} org={org} admin={admin} cancel={cancel} whyId={ORG_WHY} frame={{ width: 1040, alignSelf: 'flex-start' }} />}{/* 칸 높이 = 내용만큼(옆 고정 안전값 높이로 늘리지 않음 · 아래 빈 띠 없음 · mai 02:16 · W127) */}
+      <section className="pane u9-org u9-fixed" style={{ width: 464, alignSelf: 'flex-start' }} aria-label="고정 안전값">
         <div className="ph"><span className="ttl">고정 안전값</span><span className="u9-act"><span className="rp u9-lock" data-u9-viewonly>{LOCK}보기만</span></span></div>
         {FIXED.map(([k, v]) => <div key={k} className="rw"><div>{k}</div><span className="r">{v}</span></div>)}
         <div className="u9-sub" data-u9-real-table><h5>PC 조종 고정 값</h5>
           {SERVER_CMD.map(([k, v]) => <div key={k} className="rw"><div>{k}</div><span className="r">{v}</span></div>)}</div>
       </section>
     </div>
+    {reset.modal}
   </>;
   const clipFrame = { width: 1040 };
   return <>
     <div className="hd"><span className="ttl">기록과 클립</span>{err}</div>
     <div className="u9-pair" style={{ left: 368, top: 160, width: 1528, alignItems: 'start' }}>
       {org.saved?.clip_retention_days != null
-        ? card({ id: 'clip', label: '클립 보관 기간', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) }, clipFrame)
-        : !phone && org.saved && <section className="pane u9-org" style={clipFrame} aria-label="클립 보관 기간">
-          <div className="ph"><span className="ttl">클립 보관 기간</span></div>
+        ? card({ id: 'clip', label: '클립 보관', fields: CLIP, confirm: true, always: true, warn: (p) => clipWarn(p.clip_retention_days) }, clipFrame, !phone && <ClipRows st={storage} />)
+        : !phone && org.saved && <section className="pane u9-org" style={clipFrame} aria-label="클립 보관">
+          <div className="ph"><span className="ttl">클립 보관</span></div>
           <div className="rw" data-later><div>{CLIP[0].label}</div><span className="r mu2" data-none>{NO_VALUE}</span></div></section>}
-      <section className="pane u9-org" style={{ width: 464 }} aria-label="기록에서 클립 보기">
+      {phone ? <section className="pane u9-org" style={{ width: 464 }} aria-label="기록에서 클립 보기">{/* 폰은 그대로(B5 는 PC 설정 결정) */}
         <div className="ph"><span className="ttl">기록에서 클립 보기</span></div>
         <div className="rw"><a className="btns sb u9-link" href="#/history">기록으로 가기</a></div>
-      </section>
+      </section> : <ClipSpace st={storage} />}
     </div>
   </>;
 }

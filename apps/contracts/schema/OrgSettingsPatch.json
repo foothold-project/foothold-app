@@ -229,6 +229,16 @@
       "title": "Show Demo Label",
       "type": "boolean"
     },
+    "sim_default_gait": {
+      "enum": [
+        "classic",
+        "sport",
+        "start",
+        "ame2"
+      ],
+      "title": "Sim Default Gait",
+      "type": "string"
+    },
     "sim_key_vx": {
       "maximum": 1.5,
       "minimum": 0.1,

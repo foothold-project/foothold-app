@@ -167,7 +167,7 @@ describe('계정(u9_1)', () => {
       serve({ ...base(), 'GET /events': evs }); await open();
       expect(pane('최근 활동').style.height).toBe('715px'); expect(pane('로그인 기기').style.height).toBe('1149px');
       expect(texts('[data-u9-act]')).toHaveLength(10); expect($('[data-u9-pager]').textContent).toContain('1 / 2');
-      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(12);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)
+      expect((u9src + fieldSrc).match(/height: ?grow\(\d+\)/g)).toHaveLength(13);   // 아래 끝(top + height = 1056)에 붙은 칸 모두(W26: 알림 「이렇게 알립니다」 칸이 더해짐)(설정 판 · 현장 설정 field-settings 로 나뉨)(B5: 시스템 실기 로봇 펌웨어 칸)
     } finally { setStage(null); }
   });
 });
@@ -260,14 +260,14 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(pane('현장 네트워크 목록').textContent).toContain('현장 네트워크를 저장하는 서버 기능이 아직 없습니다.');
     expect(pane('현장 네트워크 목록').querySelectorAll('.rw')).toHaveLength(0);
     expect(pane('서버').textContent).toContain(location.host);
-    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms · 5 번 잰 가운데 값$/);
+    expect($('[data-u9-ping]').textContent).toMatch(/^서버까지 연결됨5 번 잰 가운데 값\d+ ms$/);   // B5: 점검 네 줄의 둘째 줄(이름 · 작은 글 · 오른쪽 ms)
     expect(box.querySelector('[aria-label="현장 확인"]')).toBeNull();   // 기능 없는 칸은 보이지 않음(R-06)
     expect(box.textContent).not.toContain('현재 설정에서 지원하지 않습니다');
     expect($('[data-u9-check]').textContent).toBe('점검 하기');   // 「다시 점검」 → 「점검 하기」(12/02 A4)
     const pings = calls.filter((c) => c.url.pathname.endsWith('/me')).length;
     await click(pane('서버').querySelector('button')!);
     expect(calls.filter((c) => c.url.pathname.endsWith('/me')).length - pings).toBe(5);   // 누르면 다섯 번 다시 잼
-    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms · 5 번 잰 가운데 값$/);
+    expect($('[data-u9-ping]').textContent).toMatch(/^서버까지 연결됨5 번 잰 가운데 값\d+ ms$/);
     expect(pane('끊겼을 때').textContent).not.toContain('핫스팟으로 바꾸기');
   });
   it('알림: 배터리 주의 = 조직 설정 값, 관절 온도 단계는 시안 값 50 · 60 · 70 °C, 미지원 항목은 변경 불가로 표시', async () => {
@@ -321,32 +321,39 @@ describe('시안 그림이 없는 묶음', () => {
     expect(box.querySelector('.u9-legacy, .lv-card, .fh-field, .fh-form, .st-card, .proto.u9 .btn')).toBeNull();
     const inputs = [...box.querySelectorAll<HTMLInputElement>('.proto.u9 .pane input[name]')];
     expect(inputs.length).toBeGreaterThan(0);
-    for (const i of inputs) expect(i.closest('.rw'), i.name).not.toBeNull();
+    for (const i of inputs) expect(i.closest('.rw, .b5-tbl tr'), i.name).not.toBeNull();   // B5: 안전 속도 한도는 실기 · 시뮬 두 열 표의 줄
     for (const b of [...box.querySelectorAll('.proto.u9 button[type="submit"]')]) { expect(b.classList.contains('btnp')).toBe(true); expect(b.closest('.ph')).not.toBeNull(); }
     for (const sw of box.querySelectorAll('.proto.u9 input[role="switch"]')) expect(sw.nextElementSibling?.classList.contains('sw')).toBe(true);
   });
-  it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 아직 지금 앱 판', async () => {
+  it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 앱 내려받기 · 판 · 실기 펌웨어(B5)', async () => {
     serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');
     expect(pane('조종권과 기준값').querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
     expect(pane('조종권과 기준값').querySelector('[aria-label="조종권·연결"]')).not.toBeNull();
-    expect(pane('시뮬 값').querySelector('[aria-label="시뮬 속도 상한"]')).not.toBeNull();
+    expect(pane('시뮬').querySelector('[aria-label="기본 보행 정책"]')).not.toBeNull();
+    expect(pane('시뮬').querySelector('[aria-label="시뮬 속도 상한"]')).toBeNull();   // B5: 안전 › 속도 한도 표로 옮김
     expect(box.querySelector('[role="tablist"]:not(.nav)')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
-    serve({ 'GET /robot-installer/info': { status: 200, body: { items: [
-      { platform: 'linux', available: true, version: '0.4.2', size: 12 * 1048576, sha256: 'a'.repeat(64), built_at: '2026-11-29T10:00:00Z', commit: 'abc', filename: 'fh-robot.deb' },
-      { platform: 'windows', available: false, reason: 'not_supported_yet' }] } } });
+    serve({ 'GET /system/info': { status: 200, body: { server_version: '4290977eb86ec7a3b1eb0e62966bc943244dafdd', apps: [
+      { kind: 'mobile', available: true, version: '1.4.2', built_at: '2026-12-01T03:00:00Z', size: 38 * 1048576, filename: 'foothold-1.4.2.apk' },
+      { kind: 'pc', available: false, version: null, built_at: null, size: null, filename: null }],
+      robots: [{ robot_id: 'r1', name: 'K-01', robot_model: 'Go2 EDU', firmware: '1.1.7', agent_version: '0.9.3', seen_at: '2026-12-02T06:20:00Z' },
+        { robot_id: 'r2', name: 'K-11', robot_model: null, firmware: null, agent_version: null, seen_at: null }] } },
+      'POST /system/apps/mobile/link': { status: 200, body: { url: '/api/v1/system/apps/mobile/t/1/abc', expires_at: '2026-12-02T07:00:00Z' } } });
     await open(ADMIN, 'system');
-    expect(box.querySelector('.u9-legacy')).toBeNull();   // 「서버 값이 아직 없습니다」 빈 칸 대신 실제 값(팀장 11/29 05:24)
     const sys = $('[data-u9-system]');
-    expect(sys.querySelector('[data-os="linux"]')!.textContent).toContain('판 0.4.2');
-    expect(sys.querySelector('[data-os="linux"]')!.textContent).toContain('12.0 MB');
-    expect(sys.querySelector<HTMLAnchorElement>('[data-os="linux"] a[download]')!.getAttribute('href')).toBe('/api/v1/robot-installer/linux');
-    expect(sys.querySelector('[data-os="windows"] [data-why]')!.textContent).toBe('준비 중입니다. 곧 받을 수 있습니다.');
-    expect(sys.querySelector('[data-os="windows"] a')).toBeNull();
-    expect(box.textContent).not.toContain('서버 값이 아직 없습니다');
-    await click($('[data-u9-to-network]'));
-    expect($('#nav-network').getAttribute('aria-selected')).toBe('true');
+    expect(box.textContent).not.toContain('노트북 연결 프로그램');   // 팀장 16:38: 노트북 연결 프로그램 · 서버 주소 보기 뺌
+    expect(box.querySelector('[data-u9-to-network]')).toBeNull();
+    expect(sys.querySelector('[data-app="mobile"]')!.textContent).toContain('1.4.2 · 12/1 · 38.0 MB');
+    expect(sys.querySelector<HTMLAnchorElement>('[data-u9-dl="mobile"]')!.getAttribute('href')).toBe('/api/v1/system/apps/mobile');
+    expect(sys.querySelector('[data-u9-qr]')).not.toBeNull();   // 폰 QR = 10 분짜리 링크
+    expect(sys.querySelector('[data-app="pc"] [data-why]')!.textContent).toBe('서버에 설치 파일이 아직 없습니다');
+    expect(sys.querySelector<HTMLButtonElement>('[data-app="pc"] button')!.disabled).toBe(true);
+    expect($('[data-v="server"]').textContent).toBe('4290977e');
+    expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/1');
+    expect($('[data-v="agent"]').textContent).toBe('0.9.3');
+    expect(texts('[data-fw="r1"] td')).toEqual(['K-01', 'Go2 EDU', '1.1.7', '0.9.3', expect.stringMatching(/12\/2 \d\d:\d\d|\d\d:\d\d/)]);
+    expect(texts('[data-fw="r2"] td').slice(1)).toEqual(['없음', '없음', '없음', '없음']);
   });
 });
 
@@ -476,7 +483,7 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
 
   it('목록은 우선순위 순 · 이름 · 메모 · 「비밀번호를 적지 마세요」 가 추가 단추 옆에', async () => {
     serve(r()); await open(ADMIN, 'network');
-    expect(texts('[data-u9-net] div', P()).map((t) => t)).toEqual(['lte.corp메모 없음', 'site-5g2 층']);
+    expect(texts('[data-u9-net] .nm', P()).map((t) => t)).toEqual(['lte.corpLTE', '2 층site-5g']);   // B5: 큰 글 = 메모(이름), 작은 글 = SSID · 메모 없으면 큰 글 = SSID/APN, 작은 글 = 종류
     expect(texts('[data-u9-net-pri]', P())).toEqual(['우선 1', '우선 2']);
     expect($('[data-u9-net-nopw]').textContent).toBe('비밀번호를 적지 마세요');
     expect($('[data-u9-net-nopw]').nextElementSibling).toBe($('[data-u9-net-add]'));
@@ -532,7 +539,7 @@ describe('현장 네트워크 = OrgSettings.networks 읽고 쓰기', () => {
     await click($('[data-u9-net-add]'));
     expect(box.querySelector('[data-u9-net-form]')).toBeNull();
     expect(P().textContent).toContain('현장 네트워크는 32 개까지 넣을 수 있습니다.');
-    expect(P().querySelectorAll('[data-u9-net]')).toHaveLength(6);   // 한 쪽 6 줄 · 나머지는 쪽 넘기기
+    expect(P().querySelectorAll('[data-u9-net]')).toHaveLength(4);   // 한 쪽 4 줄(B5 시안 줄 높이 84) · 나머지는 쪽 넘기기
     expect(P().querySelector('[data-u9-pager]')).not.toBeNull();
   });
   it('운영자는 보기만(고치기 · 지우기 단추 없음)', async () => {
@@ -683,8 +690,8 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     await open(ADMIN, 'robot');
     const t = box.textContent!;
     for (const bad of ['«', '»', '값을 받지 못했습니다', '서버에 대답 소리 출력 설정이 없습니다', '값은 총괄만 바꿉니다', '모든 모델의 기본값입니다']) expect(t, bad).not.toContain(bad);
-    expect(pane('시뮬 값').querySelectorAll('input[type="range"]')).toHaveLength(0);
-    expect(texts('[data-none]', pane('시뮬 값')).every((x) => x === '없음')).toBe(true);
+    expect(pane('시뮬').querySelectorAll('input[type="range"]')).toHaveLength(0);
+    expect(texts('[data-none]', pane('시뮬')).every((x) => x === '없음')).toBe(true);
     expect(texts('[data-none]', pane('시뮬 로봇 · 대답 소리'))).toEqual(['없음', '없음']);   // 시뮬 로봇 없음 · 대답 소리 없음
     expect(box.querySelector<HTMLInputElement>('input[name="sim_key_vx"]')!.placeholder).toBe('없음');
   });
@@ -717,12 +724,12 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
   it('안전 · 기록과 클립: 옆 칸이 한 줄(같은 묶음 · 같은 높이) · 고정 명령은 보기만 줄', async () => {
     serve({ 'GET /org/settings': { status: 200, body: { real_max_vx: 1.5, clip_retention_days: null } }, 'GET /events': list([]) });
     await open(ADMIN, 'safety');
-    expect(pane('속도 제한').parentElement).toBe(pane('고정 안전값').parentElement);
+    expect(pane('속도 한도').parentElement).toBe(pane('고정 안전값').parentElement);
     expect(pane('고정 안전값').querySelector('[data-u9-viewonly]')!.textContent).toBe('보기만');
     expect(texts('[data-u9-real-table] .rw div')).toEqual(['앞뒤', '옆걸음', '돌기', '최고 속도까지', '떼면 멈춤']);
     act(() => root?.unmount()); root = null; box.remove();
     await open(ADMIN, 'clip');
-    expect(pane('클립 보관 기간').parentElement).toBe(pane('기록에서 클립 보기').parentElement);
+    expect(pane('클립 보관').parentElement).toBe(pane('서버 저장 공간').parentElement);   // B5: 「기록으로 가기」 칸 대신 서버 저장 공간
     expect(texts('[data-later] [data-none]')).toEqual(['없음']);
   });
   // W127(mai 02:16): 조작 · 사용자도 머리 설명 줄 없음(로봇 · 안전 · 기록과 클립과 같게) · 안전 「속도 제한」 칸은 내용 높이(옆 칸 높이로 늘지 않음) · 시뮬 모델 이름 「nvidia」 대신 「기본 걷기」
@@ -731,8 +738,8 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
       serve({ 'GET /org/settings': { status: 200, body: {} }, 'GET /users': list([]), 'GET /robots': list([]), 'GET /events': list([]) });
       await open(ADMIN, page);
       expect(box.querySelector('.hd p'), page).toBeNull();
-      if (page === 'safety') expect(pane('속도 제한').style.alignSelf).toBe('flex-start');
-      if (page === 'robot') expect(texts('.u9-seg button')).toEqual(['공통', '기본 걷기', 'AME-2', 'START']);
+      if (page === 'safety') expect(pane('속도 한도').style.alignSelf).toBe('flex-start');
+      if (page === 'robot') expect([...box.querySelectorAll('[data-gait]')].map((b) => b.getAttribute('data-gait'))).toEqual(['classic', 'sport', 'start', 'ame2']);   // B5: 정책별 탭 대신 기본 보행 정책(Shift 1~4 순)
       act(() => root?.unmount()); root = null; box.remove();
     }
     expect(en('기본 걷기')).toBe('Default walk');

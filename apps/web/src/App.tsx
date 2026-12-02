@@ -683,7 +683,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
         : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} logout={logout} />
         : tab === 'settings' ? phone ? <Settings key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} />
-          : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)
+          : <SettingsU9 key={user.id} user={user} setMe={setMe} refresh={refresh} cancel={cancel} logout={logout} online={pool.filter((r) => r.online).length} total={pool.length} />   // PC = 시안 u9   // 로봇 목록이 바뀌어도 다시 그리지 않음(한 번만 보이는 토큰 칸 유지)
         : tab === 'terrain' ? <Terrain />   // 로봇과 무관 — 로봇 0대여도, 로봇을 바꿔도 다시 그리지 않음
         : tab === 'fleet' && !phone && !pcBoard.on ? <RobotTab key={user.id} c={ctx} user={user} refresh={refresh} cancel={cancel} />   // 목록이 비거나 채워져도 로봇 추가 창을 유지
         : ctx ? tab === 'history' ? <History key={`history-${ctx.robot.id}-${user.id}`} {...ctx} down={phone && (net.at === 'lost' || net.at === 'denied')} />   // 로봇 있는 기록도 끊김을 넘김(폰만 씀 · W163 · 로봇 0대 줄과 같은 조건)

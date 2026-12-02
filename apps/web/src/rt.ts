@@ -1,6 +1,7 @@
 // 실시간 연결 하나(05 API §9, apps/server/README «실시간 연결»). 화면 ↔ 서버 WS /api/v1/ws — 쿠키 fh_s + Origin, 메시지마다 proto.
 // 조종권·넘김·정지 확인 판정은 서버 중재기가 한다. 여기는 서버가 준 lease·state 를 그대로 들고,
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
+import { noteLink } from './linklog';
 import { useSyncExternalStore } from 'react';
 import type { ErrorBody, RobotSummary, ScreenRunStart, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked, ScreenVoiceCommand, VoiceResult } from '../../contracts/ts';
 import { api, expireAuth, onRestOk, type ApiFail } from './api';
@@ -358,7 +359,7 @@ const set = (id: string, p: Partial<Live>) => { const o = get(id), n = { ...o, .
 const leaseFail = (id: string, text: string, p: Partial<Live> = {}) => set(id, { ...p, notice: text, fail: { text, seq: failStamp() } });
 /** leaseFail 의 짝: 새 조종권 동작을 보내거나 성공하면 앞 실패(글 · 차례)를 지움 */
 const leaseClear = (id: string, p: Partial<Live> = {}) => set(id, { ...p, ...(get(id).fail ? { notice: undefined, fail: null } : {}) });
-const setLink = (l: Link) => { link = l; emit(); };
+const setLink = (l: Link) => { noteLink(link, l); link = l; emit(); };
 const hiddenPage = () => document.visibilityState === 'hidden';
 
 /** 조종 cmd 한 길: 워커 소켓이면 펌프에 지금 값(펌프가 50 ms 마다 보내고 seq 를 올림 · 주 스레드가 막혀도), 아니면 바로 보냄. 닫혀 있으면 false */

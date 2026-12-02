@@ -197,10 +197,13 @@ it('고른 타일과 작은 지도 두 번 누름은 각각 로봇 탭과 그 �
   expect(box.querySelector('main.u5')).toBeNull();
 });
 
-it('로봇 설정의 시뮬 상한 안내는 상한 카드 머리 줄에 한 번만 쓴다', async () => {
+it('시뮬 속도 상한은 로봇 설정에서 빠지고 안전 › 속도 한도 표 안내 한 줄에만 쓴다(B5)', async () => {
   vi.spyOn(api, 'settings').mockResolvedValue({ sim_max_vx: 0.5, sim_key_vx: 0.4, sim_runner_vx: 0.4 } as Awaited<ReturnType<typeof api.settings>>);
   await act(async () => root.render(<OrgPage page="robot" user={admin} refresh={() => {}} />));
-  const cap = find('[data-u9-org="simcap"]');
-  expect(box.querySelector('.st-scope')!.textContent?.match(/시뮬 모드·연결 상한 안에서만/g)).toHaveLength(1);
-  expect(cap.querySelector('.ph')?.textContent).toContain('시뮬 모드·연결 상한 안에서만');
+  expect(box.querySelector('[data-u9-org="simcap"]')).toBeNull();
+  expect(box.querySelector('input[name="sim_max_vx"]')).toBeNull();
+  await act(async () => root.render(<OrgPage page="safety" user={admin} refresh={() => {}} />));
+  const speed = find('[data-u9-org="speed"]');
+  expect(speed.textContent?.match(/로봇 모드 상한 안에서만/g)).toHaveLength(1);
+  expect(speed.querySelector('input[name="sim_max_vx"]')).not.toBeNull();
 });

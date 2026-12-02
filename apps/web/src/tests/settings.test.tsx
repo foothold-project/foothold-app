@@ -373,15 +373,16 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     // 시안 알림(u9_5) · 조작(u9_7)에는 값 칸 자리가 없어 조직 기준값 · 시뮬 값은 «로봇» 묶음(지금 판)에 함께 둔다
     expect(await names('alerts')).toEqual([]);
     expect(await names('controls')).toEqual([]);
+    // B5: 시뮬 속도 상한 넷은 안전 › 속도 한도 표의 시뮬 열로 옮김
     expect(await names('robot')).toEqual(['lease_request_timeout_s', 'link_loss_wait_s', 'battery_low_pct', 'run_min_battery_pct', 'deviation_m',
-      'sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
+      'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
     expect(legacy().querySelector('input[name="link_loss_wait_s"]')!.closest('label')!.textContent).toContain('임무 중 끊기면 이 시간 뒤 멈춤 · 최소 3 초');
     expect(en('최고 속도까지')).toBe('To top speed'); expect(en('떼면 멈춤')).toBe('Stop on release');
     expect(en('임무 중 끊기면 이 시간 뒤 멈춤 · 최소 3 초')).toBe('During a mission, stops after this long without link · at least 3 s');
     expect(en('기본 2.5 · 낮추면 PC 회전 단추 꺼짐')).toBe('Default 2.5 · lower turns off the PC turn keys');
     expect(legacy().querySelector('[aria-label="조직 기준값"]')).not.toBeNull();
     expect(legacy().querySelector('section[aria-label="로봇"]')).not.toBeNull();
-    expect(await names('safety')).toEqual(['real_max_vx', 'real_max_vx_back', 'real_max_vy', 'real_max_wz', 'real_no_fast_server_drive']);
+    expect(await names('safety')).toEqual(['real_max_vx', 'sim_max_vx', 'real_max_vx_back', 'real_max_vy', 'sim_max_vy', 'real_max_wz', 'sim_max_wz', 'sim_min_vx', 'real_no_fast_server_drive']);
     expect(legacy().querySelector('[aria-label="고정 안전값"]')).not.toBeNull();
     expect(legacy().textContent).toContain('켜면 PC 조종 1.5 m/s 이동은 STOP');   // W183: 「서버 경유」 → 「PC 조종」(서버 경유 조종 = PC 실기 조종 · contracts/server_drive.py 폰 정책 아님)
     // reviewer 21:29: 2 초 가속은 세 축 모두 · 멈춤 0.3 초(S4) · W125: 문단 대신 고정 안전값 칸의 줄
@@ -404,11 +405,11 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     expect(at()).toBe('controls');
     expect(location.hash).toBe('#/settings');   // 고른 탭은 주소가 아니라 화면 상태
   });
-  it('최대·키보드·임무 실행기 전진 상한은 1.5, AME-2 속도 보장 아님을 안내', async () => {
+  it('최대·키보드·임무 실행기 전진 상한은 1.5 · 시뮬 최대 전진은 안전 › 속도 한도 표에서 확인 뒤 저장', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, 'PATCH /org/settings': { status: 200, body: { ...ORG, sim_max_vx: 1.5 } } }));
     await open();
     await go('robot');
-    for (const name of ['sim_max_vx', 'sim_key_vx', 'sim_runner_vx']) {
+    for (const name of ['sim_key_vx', 'sim_runner_vx']) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`)!;
       expect(input.max).toBe('1.5');
       setVal(input, '1.5');
@@ -418,24 +419,26 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
         expect(input.validity.rangeOverflow).toBe(true);
       }
     }
-    const cap = card('시뮬 속도 상한');
-    expect(cap.textContent).toContain('AME-2 는 적용 안 됨');
-    await submit($('form', cap)!);
+    await go('safety');
+    const cap = card('속도 한도'), vx = $<HTMLInputElement>('input[name="sim_max_vx"]', cap)!;
+    expect([vx.type, vx.max]).toEqual(['number', '1.5']);
+    setVal(vx, '1.5');
+    await submit($('form', cap)!); await submit($('form', cap)!);   // 실기와 같은 표라 바뀌는 값 확인 뒤 보냄
     expect(sent('PATCH', '/org/settings')[0].body).toEqual({ sim_max_vx: 1.5 });
   });
   it('시뮬 옆 0.5·회전 1.2까지 저장하고 기존 저장값을 그대로 표시', async () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG },
       'PATCH /org/settings': { status: 200, body: { ...ORG, sim_max_vy: .5, sim_max_wz: 1.2 } } }));
     await open();
-    await go('robot');
-    const cap = card('시뮬 속도 상한');
+    await go('safety');
+    const cap = card('속도 한도');
     for (const [name, old, max] of [['sim_max_vy', '0.3', '0.5'], ['sim_max_wz', '0.5', '1.2']]) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`, cap)!;
       expect(input.value).toBe(old); expect(input.max).toBe(max);
       setVal(input, max); expect(input.validity.valid).toBe(true);
     }
-    expect(cap.textContent).toContain('기본 0.5'); expect(cap.textContent).toContain('기본 1.2');
-    await submit($('form', cap)!);
+    expect(cap.textContent).toContain('시뮬 0~0.5 m/s'); expect(cap.textContent).toContain('시뮬 0~1.2 라디안/초');
+    await submit($('form', cap)!); await submit($('form', cap)!);
     expect(sent('PATCH', '/org/settings')[0].body).toEqual({ sim_max_vy: .5, sim_max_wz: 1.2 });
   });
   it('실기 속도 4칸은 총괄이 0까지 저장', async () => {
@@ -443,9 +446,9 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
       'PATCH /org/settings': { status: 200, body: { ...ORG, real_max_vx: 0, real_max_vx_back: .5, real_max_vy: .2, real_max_wz: .3 } } }));
     await open();
     await go('safety');
-    const cap = card('속도 제한');
+    const cap = card('속도 한도');
     expect(cap.textContent).toContain('실기 시험 전');   // W183: 「미검증」 개발자 말 → 같은 뜻 운영자 말
-    expect(cap.textContent).toContain('로봇 상한 안에서만');   // W179: 「축」 대신 「방향」 · 짧은 말 순서
+    expect(cap.textContent).toContain('로봇 모드 상한 안에서만');   // W179: 「축」 대신 「방향」 · 짧은 말 순서
     expect($<HTMLInputElement>('input[name="real_max_wz"]', cap)!.value).toBe('2.5');
     for (const [name, value, max] of [['real_max_vx', '0', '1.5'], ['real_max_vx_back', '.5', '1.5'], ['real_max_vy', '.2', '1'], ['real_max_wz', '.3', '2.5']]) {
       const input = $<HTMLInputElement>(`input[name="${name}"]`, cap)!;
@@ -465,7 +468,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, 'PATCH /org/settings': err(422, 'VALIDATION', MSG) }));
     await open();
     await go('safety');
-    const c = card('속도 제한'), f = $('form', c)!, inp = $<HTMLInputElement>('input[name="real_max_vx"]', c)!, old = inp.value;
+    const c = card('속도 한도'), f = $('form', c)!, inp = $<HTMLInputElement>('input[name="real_max_vx"]', c)!, old = inp.value;
     const check = () => $('[data-save-check]', c)?.textContent ?? null;
     setVal(inp, '0.3'); await submit(f);
     expect(check()).toContain('→ 0.3 m/s');
@@ -492,7 +495,7 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, 'PATCH /org/settings': { status: 200, body: { ...ORG, real_no_fast_server_drive: true } } }));
     await open();
     await go('safety');
-    const c = card('속도 제한'), sw = $<HTMLInputElement>('input[name="real_no_fast_server_drive"]', c)!;
+    const c = card('속도 한도'), sw = $<HTMLInputElement>('input[name="real_no_fast_server_drive"]', c)!;
     expect([sw.checked, sw.disabled, sw.getAttribute('role')]).toEqual([false, false, 'switch']);
     act(() => sw.click());
     await submit($('form', c)!);
@@ -514,11 +517,12 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
     const why = document.getElementById(inp.getAttribute('aria-describedby')!)!;
     expect([why.textContent, why.getAttribute('role'), inp.getAttribute('aria-invalid')]).toEqual([MSG, 'alert', 'true']);
     expect(inp.closest('label')!.contains(why)).toBe(true);
-    // 최대 전진을 낮춰 걸린 경우는 «시뮬 속도 상한» 카드의 최대 전진 칸 옆
-    const cap = card('시뮬 속도 상한'), max = $<HTMLInputElement>('input[name="sim_max_vx"]', cap)!;
-    expect(max.type).toBe('range');
+    // 최대 전진을 낮춰 걸린 경우는 안전 «속도 한도» 표의 시뮬 최대 전진 칸 옆(B5 · 확인 뒤 보냄)
+    await go('safety');
+    const cap = card('속도 한도'), max = $<HTMLInputElement>('input[name="sim_max_vx"]', cap)!;
+    expect(max.type).toBe('number');
     setVal(max, '0.3');
-    await submit($('form', cap)!);
+    await submit($('form', cap)!); await submit($('form', cap)!);
     expect(document.getElementById(max.getAttribute('aria-describedby')!)!.textContent).toBe(MSG);
     expect(inp.value).toBe('0.9');
   });
@@ -562,151 +566,8 @@ describe('모델별 시뮬 값(11-04 model_overrides)', () => {
     for (const [id] of SIM_MODELS) expect(src).toContain(`id: '${id}'`);
     expect(SIM_MODELS.map(([id]) => id)).not.toContain('go2-demo');
   });
-  it('조작 묶음: 공통 + 세 모델, 처음엔 공통 화면 그대로 / 안전 묶음: 실기 모델 고르기 없음(시안 · 서버 둘 다 없음, 표 S1)', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
-    await open();
-    await go('robot');
-    expect(chips().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['공통', 'true'], ['기본 걷기', 'false'], ['AME-2', 'false'], ['START', 'false']]);
-    expect($('[data-model]')).toBeNull();
-    expect(legacy().textContent).not.toContain('공통 값 사용');
-    await go('safety');
-    expect(legacy().textContent).not.toContain('모델별 값 없음');
-    expect(legacy().querySelector('[aria-label="실기 값을 고칠 모델"]')).toBeNull();
-    expect(legacy().querySelector('[aria-label="속도 제한"]')).not.toBeNull();   // 안전 칸은 그대로(reviewer 몫)
-  });
-  it('모델 고르기: 같은 9칸, 안 바꾼 칸은 공통 값 사용(값), 덮어쓴 칸은 그 모델 값 + 되돌리기, 모델 선택과 무관한 공통 값은 숨김', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: withAme } }));
-    await open();
-    await go('robot');
-    await chip('AME-2');
-    expect(chips()[2].getAttribute('aria-pressed')).toBe('true');
-    expect([...scope('ame2-demo').querySelectorAll('input[name]')].map((i) => i.getAttribute('name'))).toEqual(['sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz', 'sim_key_vx', 'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m']);
-    expect(field('ame2-demo', 'sim_max_vx').value).toBe('0.3');
-    expect(tag('ame2-demo', 'sim_max_vx')).toBe('이 모델 값');
-    expect(field('ame2-demo', 'sim_max_vy').value).toBe('0.3');
-    expect(tag('ame2-demo', 'sim_max_vy')).toBe('공통 값 사용(0.3 m/s)');
-    expect(tag('ame2-demo', 'lidar_view_m')).toBe('공통 값 사용(12 m)');
-    expect(btn('공통으로 되돌리기', $('[aria-label="시뮬 속도 상한"]', scope('ame2-demo'))!)).toBeDefined();
-    expect(btn('공통으로 되돌리기', $('[aria-label="표시"]', scope('ame2-demo'))!)).toBeUndefined();
-    expect(($('.st-scope:not([data-model])') as HTMLElement).hidden).toBe(true);
-    await chip('공통');
-    expect(scope('ame2-demo').hidden).toBe(true);
-    expect(($('input[name="sim_max_vx"]', legacy()) as HTMLInputElement).value).toBe('0.5');
-  });
-  it('덮어쓰기: 그 모델의 바뀐 칸만 PATCH(공통 칸 없음), 다른 모델로 갔다 와도 쓰던 칸 유지', async () => {
-    const next = { ...ORG, model_overrides: { 'nvidia-demo': { sim_key_vx: 0.45 } } };
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: next } }));
-    await open();
-    await go('robot');
-    await chip('기본 걷기');
-    setVal(field('nvidia-demo', 'sim_key_vx'), '0.45');
-    expect(tag('nvidia-demo', 'sim_key_vx')).toBe('이 모델 값 · 저장 전');
-    await chip('START');
-    expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
-    await chip('기본 걷기');
-    expect(field('nvidia-demo', 'sim_key_vx').value).toBe('0.45');
-    await submit(form('nvidia-demo', '조종 입력 · 시뮬 임무'));
-    expect(sent('PATCH', '/org/settings').map((c) => c.body)).toEqual([{ model_overrides: { 'nvidia-demo': { sim_key_vx: 0.45 } } }]);
-    expect(tag('nvidia-demo', 'sim_key_vx')).toBe('이 모델 값');
-    expect(tag('start-demo', 'sim_key_vx')).toBe('공통 값 사용(0.4 m/s)');
-  });
-  it('공통 값과 같은 값을 쳐 넣으면 공통 값 사용 그대로, 보내지 않음', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
-    await open();
-    await go('robot');
-    await chip('START');
-    setVal(field('start-demo', 'sim_key_vx'), '0.4');
-    expect(tag('start-demo', 'sim_key_vx')).toBe('공통 값 사용(0.4 m/s)');
-    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
-    expect(sent('PATCH', '/org/settings')).toHaveLength(0);
-  });
-  it('되돌리기: 저장 전엔 공통 값이 보이고, 저장하면 null PATCH — 두 칸을 한 번에 보냄, 공통 값 사용으로 돌아감', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: withAme }, [PATCH]: { status: 200, body: ORG } }));
-    await open();
-    await go('robot');
-    await chip('AME-2');
-    const c = $('[aria-label="시뮬 속도 상한"]', scope('ame2-demo'))!;
-    await click(btn('공통으로 되돌리기', c));
-    await click(btn('공통으로 되돌리기', c));
-    expect(btn('공통으로 되돌리기', c)).toBeUndefined();
-    expect(field('ame2-demo', 'sim_max_vx').value).toBe('0.5');
-    expect(tag('ame2-demo', 'sim_max_vx')).toBe('공통 값 사용(0.5 m/s) · 저장 전');
-    expect(sent('PATCH', '/org/settings')).toHaveLength(0);
-    await submit(form('ame2-demo', '시뮬 속도 상한'));
-    expect(sent('PATCH', '/org/settings').map((x) => x.body)).toEqual([{ model_overrides: { 'ame2-demo': { sim_max_vx: null, sim_min_vx: null } } }]);
-    expect(tag('ame2-demo', 'sim_max_vx')).toBe('공통 값 사용(0.5 m/s)');
-  });
-  it('저장 안 한 새 값 되돌리기: 초안만 지우고 null 을 보내지 않음', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG } }));
-    await open();
-    await go('robot');
-    await chip('START');
-    setVal(field('start-demo', 'sim_key_vx'), '0.45');
-    await click(btn('공통으로 되돌리기', scope('start-demo')));
-    expect(field('start-demo', 'sim_key_vx').value).toBe('0.4');
-    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
-    expect(sent('PATCH', '/org/settings')).toHaveLength(0);
-  });
-  it('모델 교차 오류: id 뗀 서버 문구를 칸 옆에 / 범위 오류: 그 칸 옆에 허용 범위 / 빈 칸: 보내지 않음(null=되돌리기로 오인 금지)', async () => {
-    const MSG = '시뮬 키보드 전진 속도는 최대 전진 속도 이하여야 합니다.';
-    let rep = err(422, 'VALIDATION', `start-demo: ${MSG}`);
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: () => rep }));
-    await open();
-    await go('robot');
-    await chip('START');
-    const key = field('start-demo', 'sim_key_vx');
-    setVal(key, '0.9');
-    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
-    const why = key.getAttribute('aria-describedby')!.split(' ').map((i) => document.getElementById(i)!);
-    expect(why[0].textContent).toBe(MSG);
-    expect(key.closest('label')!.contains(why[0])).toBe(true);
-    rep = err(422, 'VALIDATION', 'start-demo: sim_key_vx 값의 형식과 범위를 확인하세요.');
-    setVal(key, '9');
-    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
-    expect(key.closest('label')!.textContent).toContain('허용 범위: 키보드 전진 속도 0.1~1.5 m/s');
-    const n = sent('PATCH', '/org/settings').length;
-    setVal(key, '');
-    await submit(form('start-demo', '조종 입력 · 시뮬 임무'));
-    expect(sent('PATCH', '/org/settings')).toHaveLength(n);
-    expect(key.closest('label')!.textContent).toContain('값을 입력하세요.');
-  });
-  it('공통 값 저장이 어떤 모델 때문에 422: 모델 이름과 함께 그 칸 옆에, 교차 문구가 아니면 카드 아래에', async () => {
-    let rep = err(422, 'VALIDATION', 'ame2-demo: 시뮬 키보드 전진 속도는 최대 전진 속도 이하여야 합니다.');
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: () => rep }));
-    await open();
-    await go('robot');
-    const cap = $('[aria-label="시뮬 속도 상한"]', legacy())!, max = $<HTMLInputElement>('input[name="sim_max_vx"]', cap)!;
-    setVal(max, '0.3');
-    await submit($('form', cap)!);
-    expect(sent('PATCH', '/org/settings')[0].body).toEqual({ sim_max_vx: 0.3 });
-    expect(document.getElementById(max.getAttribute('aria-describedby')!)!.textContent).toBe('AME-2 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 키보드 전진 속도는 최대 전진 속도 이하여야 합니다.');
-    rep = err(422, 'VALIDATION', 'start-demo: 시뮬 에이전트 상한을 넘습니다.');
-    await submit($('form', cap)!);
-    expect($('[role="alert"].fh-msg:not([id])', cap)!.textContent).toBe('START 모델 값과 맞지 않아 저장하지 못했습니다. 시뮬 에이전트 상한을 넘습니다.');
-  });
-  it('공통 값을 저장하면 모델 화면의 공통 값 사용(값) 도 바뀜', async () => {
-    serve(signedIn(KIM, { 'GET /org/settings': { status: 200, body: ORG }, [PATCH]: { status: 200, body: { ...ORG, lidar_view_m: 20 } } }));
-    await open();
-    await go('robot');
-    await chip('기본 걷기');
-    await chip('공통');
-    const c = $('[aria-label="표시"]', legacy())!;
-    setVal($<HTMLInputElement>('input[name="lidar_view_m"]', c)!, '20');
-    await submit($('form', c)!);
-    expect(tag('nvidia-demo', 'lidar_view_m')).toBe('공통 값 사용(20 m)');
-    expect(field('nvidia-demo', 'lidar_view_m').value).toBe('20');
-  });
-  it('운영 관리자: 모델 값을 볼 수 있지만 고치지 못함(되돌리기 없음·저장 비활성)', async () => {
-    serve(signedIn(LEE, { 'GET /org/settings': { status: 200, body: withAme } }));
-    await open();
-    await go('robot');
-    await chip('AME-2');
-    expect(field('ame2-demo', 'sim_max_vx').value).toBe('0.3');
-    expect(field('ame2-demo', 'sim_max_vx').disabled).toBe(true);
-    expect(field('ame2-demo', 'sim_key_vx').readOnly).toBe(true);
-    expect(btn('공통으로 되돌리기', scope('ame2-demo'))).toBeUndefined();
-    expect(btn('저장', scope('ame2-demo'))!.disabled).toBe(true);
-  });
+  // B5 12/02(팀장 16:38): PC 설정의 정책별(모델별) 탭을 뺐다(네 탭 덮어쓴 값 0 · 「값이 다 같음」). 모델 칸 시험은 탭과 함께 지움.
+  // 남은 덮어쓴 값은 로봇 · 안전 「기본값으로 되돌리기」 가 지운다(settingsb5.test.tsx)
 });
 
 describe('운영 관리자', () => {

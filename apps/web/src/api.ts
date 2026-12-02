@@ -13,6 +13,8 @@ export type ArchivedRobot = { id: string; name: string; model: string; simulatio
  *  WIFI 만 ssid · LTE 만 apn(다른 종류는 null) · priority 1~99(작을수록 먼저) · note 64 자 이하 · 최대 32 줄 · 같은 망 두 번 불가 */
 import type { SiteNetwork } from '../../contracts/ts';
 import type { VoiceResult } from '../../contracts/ts';
+import type { AppDownload, AppLink, ClipStorage, SystemInfo } from '../../contracts/ts';
+export type AppKind = AppDownload['kind'];
 export type { SiteNetwork };
 export type OrgNet = OrgSettings;
 import type { Estimate, EstimateRequest, RobotAvailabilityList, ScheduleDay, ScheduleSlot, ScheduleSlotCreate } from '../../contracts/ts';
@@ -235,6 +237,12 @@ export const api = {
   endSession: (id: string, sid: string, cancel?: AbortSignal) => call<void>('DELETE', `/users/${encodeURIComponent(id)}/sessions/${encodeURIComponent(sid)}`, undefined, { cancel }),
   settings: (cancel?: AbortSignal) => call<OrgNet>('GET', '/org/settings', undefined, { cancel }),
   saveSettings: (p: OrgSettingsPatch & { networks?: SiteNetwork[] }, cancel?: AbortSignal) => call<OrgNet>('PATCH', '/org/settings', p, { cancel }),
+  /** 설정 > 기록과 클립 · 서버 저장 공간(B5 · 지금 기록에 보이는 클립만 · 서버 4290977e 위 feature/b5-settings-server) */
+  clipStorage: (cancel?: AbortSignal) => call<ClipStorage>('GET', '/org/clip-storage', undefined, { cancel }),
+  /** 설정 > 시스템: 서버 판 · 앱 설치 파일 · 실기 로봇 판(B5) */
+  systemInfo: (cancel?: AbortSignal) => call<SystemInfo>('GET', '/system/info', undefined, { cancel }),
+  /** 폰 QR 용 10 분짜리 내려받기 링크(로그인 없이 받음) */
+  appLink: (kind: AppKind, cancel?: AbortSignal) => call<AppLink>('POST', `/system/apps/${kind}/link`, undefined, { cancel }),
   // 기록·알림(05 §8). q = 필터 매개변수(category·robot_id·from·to·cursor·limit) — 범위는 서버가 정한다(운영 관리자는 내 로봇 + 내 행동)
   events: (q: URLSearchParams, cancel?: AbortSignal) => call<EventList>('GET', `/events?${q}`, undefined, { cancel }),
   /** 알림이 가리키는 사건 하나. 범위 밖·없음 = 404 */

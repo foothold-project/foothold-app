@@ -1,0 +1,77 @@
+{
+  "$id": "fh-app/1/ClipStorage",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "bytes": {
+      "title": "Bytes",
+      "type": "integer"
+    },
+    "clips": {
+      "title": "Clips",
+      "type": "integer"
+    },
+    "due": {
+      "title": "Due",
+      "type": "integer"
+    },
+    "free_bytes": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Free Bytes"
+    },
+    "next_sweep_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Next Sweep At"
+    },
+    "oldest_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Oldest At"
+    },
+    "retention_days": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "저장한 보관 기간. 저장하지 않았으면 null (숨기지 않음).",
+      "title": "Retention Days"
+    }
+  },
+  "required": [
+    "clips",
+    "bytes",
+    "oldest_at",
+    "free_bytes",
+    "retention_days",
+    "due",
+    "next_sweep_at"
+  ],
+  "title": "ClipStorage",
+  "type": "object"
+}

@@ -961,7 +961,7 @@ class OrgSettings(Contract):
         'stick_deadzone', 'sim_runner_vx', 'sim_runner_wz', 'lidar_view_m',
         'real_no_fast_server_drive', 'real_max_vx', 'real_max_vx_back',
         'real_max_vy', 'real_max_wz', 'model_overrides',
-        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'networks',
+        'show_demo_label', 'busy_hours', 'dup_inspect_min', 'clip_retention_days', 'sim_default_gait', 'networks',
         'voice_reply_output'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
@@ -989,7 +989,8 @@ class OrgSettings(Contract):
                                   description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값.")
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
-    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 지금은 값만 두고 지우기는 하지 않는다.")
+    clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다.")
+    sim_default_gait: GaitName = Field(default='ame2', description="시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
 
     @classmethod
@@ -1056,6 +1057,7 @@ class OrgSettingsPatch(Contract):
     dup_inspect_min: int = omitted(ge=30, le=1440, strict=True)
     # Range lives on OrgSettings: out-of-range is a merged-settings 422, not a 400 body error.
     clip_retention_days: int = omitted(strict=True)
+    sim_default_gait: GaitName = omitted()
 
     @field_validator('model_overrides', mode='before')
     @classmethod
@@ -4728,6 +4730,51 @@ class RobotInstallerUnavailable(Contract):
 
 class RobotInstallerInfo(Contract):
     items: list[RobotInstallerAvailable | RobotInstallerUnavailable]
+
+
+# 설정 > 기록과 클립 · 서버 저장 공간 (B5 12/02). clips · bytes = 지금 기록에 보이는 클립 (보관 기간이 지나 숨긴 것은 빼고).
+# due = 다음 정리 때 숨길 클립 수 (보관 기간을 저장한 조직만, 아니면 0). free_bytes = 서버 파일 자리의 남은 공간.
+class ClipStorage(Contract):
+    clips: int
+    bytes: int
+    oldest_at: UTCDateTime | None
+    free_bytes: int | None
+    retention_days: int | None = Field(description='저장한 보관 기간. 저장하지 않았으면 null (숨기지 않음).')
+    due: int
+    next_sweep_at: UTCDateTime | None
+
+
+# 설정 > 시스템 (B5 12/02). 앱 설치 파일은 <files_root>/apps/<kind>/ 에 둔 가장 새 파일 하나 (manifest.json 이 있으면 그 판).
+AppKind = Literal['mobile', 'pc']
+
+
+class AppDownload(Contract):
+    kind: AppKind
+    available: bool
+    version: str | None
+    built_at: UTCDateTime | None
+    size: int | None
+    filename: str | None
+
+
+class RobotVersion(Contract):
+    robot_id: UUID
+    name: str
+    robot_model: str | None
+    firmware: str | None
+    agent_version: str | None
+    seen_at: UTCDateTime | None = Field(description='이 서버가 켜진 뒤 로봇 연결 프로그램이 마지막으로 hello 를 보낸 때. 없으면 null.')
+
+
+class SystemInfo(Contract):
+    server_version: str | None
+    apps: list[AppDownload]
+    robots: list[RobotVersion]
+
+
+class AppLink(Contract):
+    url: str
+    expires_at: UTCDateTime
 
 
 TOP = {name: value for name, value in list(globals().items())
