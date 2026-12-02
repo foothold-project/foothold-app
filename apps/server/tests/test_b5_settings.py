@@ -87,3 +87,26 @@ def test_system_info_versions_and_app_downloads(maps, seeded):
     assert http.get(url[:-4] + 'beef').status_code == 404
     assert http.get(url.replace('/mobile/', '/pc/')).status_code == 404
     assert http.get(P + '/system/apps/mobile').status_code == 401
+
+
+def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
+    """B2.3 로봇 설정 「연결」: 실기 상세 · 목록에 에이전트 판 · 마지막 연결 · 마지막 SSID (SSID 는 에이전트가 안 보내 늘 null)."""
+    http, admin, _ = maps
+    rid = str(seeded['robots']['mine'])
+    pick = lambda: {k: v for k, v in http.get(P + '/robots/' + rid, headers=admin).json().items()
+                    if k in ('agent_version', 'agent_seen_at', 'last_ssid')}
+    listed = lambda: next({k: v for k, v in r.items() if k in ('agent_version', 'agent_seen_at', 'last_ssid')}
+                          for r in http.get(P + '/robots', headers=admin).json()['items'] if r['id'] == rid)
+    assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}  # 연결한 적 없음
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db:
+        db.execute(update(Robot).where(Robot.id == rid).values(last_seen_at='2026-12-01T11:52:00Z'))
+        db.commit()
+    engine.dispose()
+    assert pick() == {'agent_version': None, 'agent_seen_at': '2026-12-01T11:52:00Z', 'last_ssid': None}  # 서버 재시작 뒤: 저장 시각만
+    http.app.state.realtime.agent_versions[rid] = {'robot_model': 'Go2 EDU', 'firmware': '1.1.7',
+                                                   'agent_version': '1.4', 'seen_at': '2026-12-02T06:20:00Z'}
+    want = {'agent_version': '1.4', 'agent_seen_at': '2026-12-02T06:20:00Z', 'last_ssid': None}
+    assert pick() == want and listed() == want
+    set_sim(seeded, rid)  # 시뮬 · 데모는 이 칸을 쓰지 않음
+    assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}

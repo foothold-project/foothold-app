@@ -224,6 +224,7 @@ def robot_objects(db, robots, user, realtime, session=None):
                 scenario_version_id=run.scenario_version_id, scenario_id=version.scenario_id,
                 scenario_version=version.number, progress=run.progress or
                 {'done': min(run.step, len(version.waypoints)), 'total': len(version.waypoints)})
+    agent_versions = getattr(realtime, 'agent_versions', {})
     result = []
     for robot in robots:
         # Legacy column remains readable in storage, but never grants control.
@@ -246,6 +247,8 @@ def robot_objects(db, robots, user, realtime, session=None):
                 if not server_drive_blocked and not realtime.field_approved(str(robot.id)):
                     server_drive_blocked.append('AGENT_OFFLINE')
         online, state = snapshots[str(robot.id)] if full else (False, {})
+        real = full and robot.simulation is not True
+        hello = agent_versions.get(str(robot.id), {}) if real else {}
         if server_drive_blocked == [] and state.get('field_gate') == 'CLOSED':
             # Only when no server-side reason explains it: the fresh agent report
             # says its local gate is closed, so app STOP does not reach the robot.
@@ -305,6 +308,9 @@ def robot_objects(db, robots, user, realtime, session=None):
             server_drive_blocked=server_drive_blocked,
             robot_serial=robot.serial, field_approval_expires_at=approval,
             robot_info=state.get('robot_info'),
+            # B2.3 로봇 설정 「연결」: 실기 · 전체 보기만. 판은 hello 메모리 (system/info 와 같은 값), 시각은 hello 가 없으면 저장된 last_seen_at.
+            # last_ssid 는 에이전트가 SSID 를 보내지 않아 늘 기본값 null (지어내지 않음).
+            agent_version=hello.get('agent_version'), agent_seen_at=hello.get('seen_at') or (robot.last_seen_at if real else None),
             phone_relay=phone_relay(realtime, str(robot.id)) if full else None,
             owner=C.Person(id=owner.id, display_name=owner.display_name) if owner else None,
             lease_supervisor=True if lease_admin and user.role != 'ORG_ADMIN' else None,
