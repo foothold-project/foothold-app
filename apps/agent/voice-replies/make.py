@@ -1,11 +1,15 @@
 """에이전트 본체 스피커 말소리 묶음 (FOOTHOLD_VOICE_REPLIES 폴더에 넣는 <이름>.wav).
 
-만든 길: MeloTTS 한국어 (코드 MIT · myshell-ai/MeloTTS-Korean 가중치 MIT · BERT kykim/bert-kor-base), 이 기기 CPU.
-11/30 23:32 mai: MMS-TTS (CC-BY-NC) 는 납품에 못 써서 묶음 전체를 이 목소리로 다시 만듦.
+만든 길 (12/03 05:48 팀장 「FOOTHOLD 남자 음성, 전에 음성으로」): 11/30 판과 같은 facebook/mms-tts-kor (VITS 남자 목소리,
+transformers, 이 기기 캐시만) · speaking_rate 1.3 · 앞뒤 자르기 앞 800 · 뒤 1600 표본 · ready 는 씨앗 7 (Jetson 에 깔려 있던
+11/30 ready.wav 와 바이트까지 같게 다시 만들어짐을 확인). 주의: 이 모델 가중치는 CC-BY-NC 4.0 (비상업). 11/30 23:32 mai 가
+그 까닭으로 MeloTTS (여자 목소리) 로 바꿨던 것을 팀장 지시로 되돌림. 납품 전 라이선스 결정 필요.
+MeloTTS 길 (main_melo) 은 남겨 둔다.
 형식: 44.1 kHz 출력 → 16 kHz mono s16 · 앞뒤 조용한 곳 잘라 냄 · -12 LUFS · true peak -1 dBTP 아래 (12/03 05:25 크기 고침, 아래 level).
 후보: 말마다 (씨앗 × 빠르기 × 적기) 를 만들고 (cand/<이름>~<표시>.wav), 고르기는 stt.py (faster-whisper small) 가 한다.
 
-쓰기: HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py <후보 폴더> [씨앗 a-b] [이름 …]
+쓰기: ~/data/venvs/tts-ko/bin/python make.py <후보 폴더> [씨앗 a-b] [이름 …]   (MMS 남자 목소리, 기본)
+     MeloTTS: HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py --melo <후보 폴더> [씨앗 a-b] [이름 …]
      크기만 다시: ~/data/venvs/melo-ko/bin/python make.py --level <wav …>
 """
 import os
@@ -13,7 +17,6 @@ import sys
 import tempfile
 import wave
 
-import librosa
 import numpy as np
 import torch
 
@@ -154,6 +157,7 @@ def level(x, fs=16000, target=LUFS_TARGET, peak_dbtp=PEAK_DBTP):
 def to16k(w, sr):
     nz = np.flatnonzero(abs(w) > 0.02 * abs(w).max())
     w = w[max(0, nz[0] - int(0.05 * sr)):nz[-1] + int(0.1 * sr)]
+    import librosa
     x = librosa.resample(w.astype(np.float32), orig_sr=sr, target_sr=16000).astype(np.float64)
     return np.round(level(x) * 32767).astype(np.int16)
 
@@ -169,7 +173,8 @@ def relevel(paths):
         print(f'{os.path.basename(path)} {lufs(x):.1f} -> {lufs(y / 32768):.1f} LUFS, tp {20 * np.log10(true_peak(y / 32768)):.1f} dBTP')
 
 
-def main(out, seeds=SEEDS, only=()):
+def main_melo(out, seeds=SEEDS, only=()):
+    import librosa
     from melo.api import TTS
     os.makedirs(out, exist_ok=True)
     m = TTS(language='KR', device='cpu')
@@ -191,9 +196,44 @@ def main(out, seeds=SEEDS, only=()):
         print(name, text, flush=True)
 
 
+MMS_CACHE = '/home/jay/data/models/hf'
+MMS_SEEDS = range(1, 9)
+
+
+def main(out, seeds=MMS_SEEDS, only=()):
+    """11/30 판과 같은 MMS 남자 목소리. 후보 <이름>~k<적기>s<씨앗>.wav (ready 는 씨앗 7 하나)."""
+    from transformers import AutoTokenizer, VitsModel
+    os.makedirs(out, exist_ok=True)
+    m = VitsModel.from_pretrained('facebook/mms-tts-kor', cache_dir=MMS_CACHE, local_files_only=True)
+    t = AutoTokenizer.from_pretrained('facebook/mms-tts-kor', cache_dir=MMS_CACHE, local_files_only=True)
+    m.speaking_rate = 1.3
+    sr = m.config.sampling_rate
+    for name, text in SAY.items():
+        if only and name not in only:
+            continue
+        for k, spell in enumerate(dict.fromkeys([text] + SPELL.get(name, []))):  # 말 그대로 + MeloTTS 때 고른 적기
+            for seed in ([7] if name == 'ready' else seeds):
+                torch.manual_seed(seed)
+                with torch.no_grad():
+                    w = m(**t(spell, return_tensors='pt')).waveform[0].numpy().astype(np.float64)
+                nz = np.flatnonzero(abs(w) > 0.02 * abs(w).max())
+                w = w[max(0, nz[0] - 800):nz[-1] + 1600]
+                w = w / max(1e-6, abs(w).max()) * 0.2  # 11/30 과 같은 값 (16 bit 로 한 번 맞춘 뒤 level)
+                x = np.interp(np.arange(0, len(w) * 16000 / sr) * sr / 16000, np.arange(len(w)), w)
+                x = (x * 32767).astype(np.int16).astype(np.float64) / 32768
+                a = np.round(level(x) * 32767).astype(np.int16)
+                with wave.open(f'{out}/{name}~k{k}s{seed}.wav', 'wb') as f:
+                    f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(a.tobytes())
+        print(name, text, flush=True)
+
+
 if __name__ == '__main__':
+    if sys.argv[1] == '--melo':
+        a, b = (sys.argv[3].split('-') if len(sys.argv) > 3 else (1, 4))
+        main_melo(sys.argv[2], range(int(a), int(b) + 1), sys.argv[4:])
+        sys.exit()
     if sys.argv[1] == '--level':  # make.py --level <wav …>
         relevel(sys.argv[2:])
         sys.exit()
-    a, b = (sys.argv[2].split('-') if len(sys.argv) > 2 else (1, 4))
+    a, b = (sys.argv[2].split('-') if len(sys.argv) > 2 else (1, 8))
     main(sys.argv[1], range(int(a), int(b) + 1), sys.argv[3:])
