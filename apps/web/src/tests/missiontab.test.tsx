@@ -59,6 +59,8 @@ let moreJobs: Mission[] = [];
 let floor2 = false;
 /** 2층 판을 관제 질감판과 같은 좌표(factoryFrame = 큰 공장 1층 마당과 배관)로 */
 let factory2 = false;
+/** 시험 현장(region TEST · 장애물 경기장) 하나 더 */
+let arena = false;
 let legacyMap = false;
 let effective: Scenario | null = null;
 let sitesLate = 0;
@@ -104,6 +106,7 @@ function serve() {
     if (path === '/sites' && sitesLate) await new Promise((r) => setTimeout(r, sitesLate));   // 층 목록이 임무 목록보다 늦게 오는 때
     if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 },
       ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] },
+      ...(arena ? [{ id: 'arena', name: '경기장', purpose: 'REAL', region: 'TEST', buildings: [{ id: 'b-ar', site_id: 'arena', name: '경기장', floors: [{ id: 'f-ar', building_id: 'b-ar', name: '전체', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }] : []),
       ...(legacyMap ? [{ id: 'legacy-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
         { id: 'legacy-building', name: '작은 창고', demo: false, floors: [{ id: 'legacy-floor', name: '1층', approved_version_id: 'legacy-map' }] },
       ] }] : [])], next_cursor: null });
@@ -934,7 +937,7 @@ describe('임무 탭(W2)', () => {
   });
 
   it('새 임무 기본 지도 = 관제 질감판 좌표 판(큰 공장 1층) · 데모 배지 = 관제 데모 칩 꼴 · 걷기 모드에 AME-2 (팀장 12/02 14:30 A2)', async () => {
-    floor2 = true; factory2 = true;
+    floor2 = true; factory2 = true; arena = true;
     srv.avail = [AV('r1', 'K-01', 'FREE', 86), AV('k6', 'K-06', 'FREE', 70, { sim: true, demo: true }), AV('r2', '시뮬 Go2', 'FREE', 74, { sim: true })];
     try {
       await mount('#/missions');
@@ -946,7 +949,10 @@ describe('임무 탭(W2)', () => {
       expect($('[data-setup-robot="r1"] .u6-kind')!.getAttribute('data-kind')).toBe('real');
       expect(u6AppCss).toMatch(/\.u6 \.u6-kind\[data-kind="demo"\]\{color:rgba\(232,235,240,\.78\);background:rgba\(255,255,255,\.08\);border:1px solid rgba\(255,255,255,\.10\)\}/);
       expect($$('[data-setup-gait]').map((b) => b.getAttribute('data-setup-gait'))).toEqual(['classic', 'sport', 'start', 'ame2']);
-    } finally { floor2 = false; factory2 = false; }
+      expect($('[data-setup-map="f-ar"]')).toBeNull();   // 시험 현장은 임무 지도가 아님(팀장 12:42)
+      expect($('[data-setup-robot="k6"]')!.textContent).not.toContain('화면 속에서만');   // 데모 = 실기 줄 꼴
+      expect($('[data-setup-robot="r2"]')!.textContent).toContain('화면 속에서만');
+    } finally { floor2 = false; factory2 = false; arena = false; }
   });
 
   it('지도 카드에 현장과 층, 승인 판의 날짜·출처·번호를 표시하고 금지 구역이 없으면 개수를 뺀다', async () => {

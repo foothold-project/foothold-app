@@ -86,7 +86,7 @@ export const EN: Record<string, string> = {
   '장애물 환경은 아직 제공되지 않습니다.': 'The obstacle environment is not available yet.',
   '빈 공간 · 장애물 환경은 아직 제공되지 않습니다.': 'The open space and obstacle environments are not available yet.',
   '회색 지도는 서버 시뮬 목록에 아직 없어 띄울 수 없습니다.': 'Grey maps are not in the server sim list yet, so they cannot be launched.',
-  '학습한 정책으로 걷습니다. 모델이 준비되지 않았으면 서버가 일정을 받지 않습니다.': 'Walks with the learned policy. If the model is not ready, the server will not accept the schedule.',
+  '학습한 정책으로 걷습니다.': 'Walks with the learned policy.',
   '지도 환경은 아직 제공되지 않습니다.': 'The map environment is not available yet.',
   '지도 · 빈 공간 환경은 아직 제공되지 않습니다.': 'The map and open space environments are not available yet.',
   '지도 · 장애물 환경은 아직 제공되지 않습니다.': 'The map and obstacle environments are not available yet.',
@@ -777,7 +777,7 @@ export const EN: Record<string, string> = {
   '빠른 걷기. 넓은 통로에서 걸리는 시간을 줄입니다.': 'Fast walk. Saves time in wide corridors.', '이 시간에 맞춰 고릅니다': 'Picked for this time',
   '승인된 지도가 있는 층이 없습니다. 지도 탭에서 지도를 올리고 승인하세요.': 'No floor has an approved map. Upload and approve a map in the Maps tab.', '에 비어 있는 로봇만 고를 수 있습니다': 'only robots free in this window can be picked',
   '실제 로봇 없이 화면 속에서만': 'On screen only, no real robot',
-  '실제 로봇을 고르면 임무를 만드는 동안 조종하는 대로 실제 로봇이 움직입니다. 시뮬은 화면 속에서만 움직입니다 (모의 실행).': 'With a real robot chosen, it moves as you drive while you create the mission. A sim moves only on screen (simulation).',
+  '실제 · 데모 로봇을 고르면 임무를 만드는 동안 조종하는 대로 그 로봇이 움직입니다. 시뮬은 화면 속에서만 움직입니다 (모의 실행).': 'With a real or demo robot chosen, it moves as you drive while you create the mission. A sim moves only on screen (simulation).',
   '예상 시간': 'Estimated time', '미확인': 'Unconfirmed',
   // W16 1130 u6_2 ~ u6_5: 로봇을 고르기 전 「약」 예상(표 값) · 값이 없는 까닭
   '1 km 에 약': 'Per 1 km, about', '경로가 아직 없어 1 km 기준': 'No route yet · per 1 km', '약': 'about',

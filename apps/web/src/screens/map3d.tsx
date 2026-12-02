@@ -104,7 +104,7 @@ type Rig = { draw: () => void; marks: THREE.Group; z: number; view: (top: boolea
 
 /** missing(까닭) = 404: 모형 없음 · 판 없음. 부르는 쪽이 2D 로 돌아가 그 까닭을 한 줄로.
  *  still = 미리 보기(시안 u7_1): 시점 단추 · 범례 없음(기본 = 있음) */
-export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean }) {
+export function Map3D({ v, robots, missing, still, factory = false, top = false }: { v: MapVersion; robots: Robot[]; missing: (why: string) => void; still?: boolean; factory?: boolean; /** 처음 시점 = 위에서 내려다봄(새 임무 지도 카드 · 팀장 12/02 「3D Top 뷰」) */ top?: boolean }) {
   const host = useRef<HTMLDivElement>(null), rig = useRef<Rig | null>(null);
   const [at, setAt] = useState<'wait' | 'ok' | 'bad' | 'nogl'>('wait'), [n, setN] = useState(0), [why, setWhy] = useState('');
   const [, light] = useTheme();
@@ -182,7 +182,7 @@ export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVe
           drop();
         } };
         rig.current = rig0;
-        look?.apply(lightNow()); view(false); fit(); setAt('ok');
+        look?.apply(lightNow()); view(top); fit(); setAt('ok');
       } catch {
         if (rig0) rig0.dispose(); else drop();
         rig.current = null;
@@ -190,7 +190,7 @@ export function Map3D({ v, robots, missing, still, factory = false }: { v: MapVe
       }
     })();
     return () => { live = false; stop.abort(); rig.current?.dispose(); rig.current = null; };
-  }, [v.id, sha, n, still, factory]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [v.id, sha, n, still, factory, top]);   // eslint-disable-line react-hooks/exhaustive-deps
 
   // 얹기: 점검 지점(작은 기둥) · 로봇(둥근 표식, 2D 점과 같은 색). 위치가 바뀌거나 테마가 바뀌면 다시
   const here = onBoard(robots, v.id, whereOf);
