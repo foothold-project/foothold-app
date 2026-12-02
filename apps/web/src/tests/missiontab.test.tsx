@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { App } from '../App';
+import { MissionTab } from '../screens/missiontab';
 import { en, setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
@@ -34,7 +35,9 @@ vi.mock('three', async (orig) => {
 vi.mock('../screens/map3d', async (orig) => {
   const m = await orig<typeof import('../screens/map3d')>();
   const T = await import('three');
-  const scene = () => { const g = new T.Group(), b = new T.Mesh(new T.BoxGeometry(5, 1.4, 4), new T.MeshBasicMaterial()); b.position.set(1.5, 0.7, 0); g.add(b); return g; };
+  // 모형에 구워진 접근 금지 면(fk_nogo_floor · 투명 = 누름이 지나감 · 상자 안쪽이라 판 크기는 그대로) 하나
+  const scene = () => { const g = new T.Group(), b = new T.Mesh(new T.BoxGeometry(5, 1.4, 4), new T.MeshBasicMaterial()); b.position.set(1.5, 0.7, 0); g.add(b);
+    const n = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshBasicMaterial({ name: 'fk_nogo_floor', transparent: true, opacity: 0.1 })); n.position.set(1.5, 0.01, 0); g.add(n); return g; };
   return { ...m, decodeMapModel: (buf: ArrayBuffer) => (fake3.on ? Promise.resolve(scene()) : m.decodeMapModel(buf)) };
 });
 vi.mock('three/examples/jsm/loaders/GLTFLoader.js', async (orig) => {
@@ -364,6 +367,30 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions');
     const c = $('.chips [data-busy]')!;
     expect(c.textContent).toBe('혼잡 시간'); expect(c.className).toContain('dk'); expect(c.getAttribute('href')).toBe('#/settings/crowd');
+  });
+  it('B4.4 지도 칩 혼잡 시간(오늘 값 있음) = 누르면 아래 오늘 일정의 혼잡 시간 빗금 · 범례를 켜고 끔(켬 .g · 끔 .g.dk)', async () => {
+    const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+    srv.org = { battery_low_pct: 20, busy_hours: [{ day: today, start: '00:00', end: '23:59', label: '종일' }] };
+    await mount('#/missions');
+    const c = () => $('.chips [data-busy]')!, bands = () => $$('[data-busy-band]').length;
+    expect(c().getAttribute('role')).toBe('button'); expect(c().getAttribute('aria-pressed')).toBe('true'); expect(c().className).toBe('g');
+    expect(bands()).toBe(1);
+    await click(c());
+    expect(c().getAttribute('aria-pressed')).toBe('false'); expect(c().className).toBe('g dk'); expect(c().textContent).toBe('혼잡 시간 · 오늘 1 번');
+    expect(bands()).toBe(0); expect($('.u6-busyleg')).toBeNull();
+    await click(c());
+    expect(bands()).toBe(1); expect($('.u6-busyleg')).toBeTruthy();
+  });
+  it('혼잡 시간 이름표 = busy_hours 시작 · 끝 그대로(HH:MM~HH:MM) · 칸이 좁으면 이름을 빼고 시각만(06~06 · 잘림 금지 12/03)', async () => {
+    fresh();
+    const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+    srv.org = { battery_low_pct: 20, busy_hours: [{ day: today, start: '06:00', end: '06:45', label: '교대 통행' }, { day: today, start: '08:00', end: '10:00', label: '출하장 지게차 반출' },
+      { day: today, start: '13:45', end: '14:45', label: '교대 통행' }] };
+    await mount('#/missions'); await click($('[data-span="day"]'));
+    const tag = (s: string) => $$('[data-busy-band]').find((b) => b.dataset.busyAt === s)!.textContent;
+    expect(tag('06:00')).toBe('06:00~06:45');   // 다음 혼잡(08:00)까지 자리가 모자라 이름을 뺌
+    expect(tag('08:00')).toBe('출하장 지게차 반출 08:00~10:00');
+    expect(tag('13:45')).toBe('교대 통행 13:45~14:45');
   });
   it('모의 실행: 혼잡 줄 = 일정 시간과 오늘 혼잡 시간이 겹치는지 · 기준 칸 중복 = dup_inspect_min · 혼잡 = 오늘 혼잡 시간', async () => {
     const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
@@ -851,6 +878,28 @@ describe('임무 탭(W2)', () => {
         expect($('[data-row="task"][data-row-i="2"]')!.textContent).toMatch(/\(-?\d+\.\d, -?\d+\.\d\) m/);
       } finally { undo(); }
     });
+    it('B4.4 모형 있음: 접근 금지 구역도 3D 겹에 그림 · 구역 칩으로 켜고 끔 · 겹침 경고가 있으면 그린 구역이 그 지점을 품음', async () => {
+      model3 = 'ok'; fake3.on = true;
+      const undo = size(976, 900);
+      try {
+        await mount('#/missions'); await settle();
+        const zones = () => $$('svg[data-map3d] [data-nogo]');
+        expect(zones().length).toBe(1);
+        expect(zones()[0].querySelector('title')!.textContent).toBe('접근 금지 구역 탱크');
+        // 그린 꼴의 화면 자리: 지점 2(x 3.5, 구역 x 2~3 밖)와 1(x 0) 사이 · 화면 안
+        const xs = zones()[0].getAttribute('points')!.split(' ').map((q) => Number(q.split(',')[0]));
+        const at = (n: number) => Number($(`[data-pt="${n}"] circle:last-of-type`)!.getAttribute('cx'));
+        expect(Math.min(...xs)).toBeGreaterThan(at(1)); expect(Math.max(...xs)).toBeLessThan(at(2));
+        expect($('[data-overlap]')).toBeTruthy();
+        // 3D 장면 안 금지 면(모형의 fk_nogo_floor 하나 + 판 구역 빗금 면 · 테두리)도 칩과 함께
+        const faces = () => Number($('[data-nogo-faces]')!.getAttribute('data-nogo-faces')), n = faces();
+        expect(n).toBeGreaterThanOrEqual(3);
+        await click($('[data-chip="zone"]'));
+        expect(zones().length).toBe(0); expect(faces()).toBe(0);
+        await click($('[data-chip="zone"]'));
+        expect(zones().length).toBe(1); expect(faces()).toBe(n);
+      } finally { undo(); }
+    });
   });
   it('할 일 종류 대응표: steps 없음 = 이동 · PHOTO · WAIT 또는 wait_s · OPERATOR_CONFIRM · SENSOR_LOG · 모르는 action 은 「알 수 없는 일」(기록 아님)', () => {
     const m = (id: string, steps: Mission['steps']): Mission => ({ ...M1, id, steps });
@@ -1013,17 +1062,40 @@ describe('임무 탭(W2)', () => {
     expect($$('[data-pt]').map((g) => g.dataset.pt)).toEqual(['1', '2']);
     expect($('[data-seg="0"]')!.dataset.hit).toBe('true');
     expect($('[data-pt="2"]')!.dataset.hit).toBeUndefined();   // 3.5 m 지점 자체는 구역 밖, 가는 길만 겹침
-    expect($('[data-overlap]')!.textContent).toContain('접근 금지 구역과 겹침');
+    // 판정 한 곳(3cf 임무 화면 판정 12/03): 서버 미리 확인이 「갈 수 있음」 이어도 금지 구역과 겹치면 미리 확인 칸이 그 사실을 같은 말로 · 지도 위 따로 된 경고 알약 없음
+    expect($$('[data-overlap]').length).toBe(1);
+    expect($('.u6-tags [data-overlap]')).toBeNull();
+    expect($('[data-check]')!.textContent).toBe(' 접근 금지 구역과 겹침 1 곳');
+    expect($('[data-check]')!.hasAttribute('data-overlap')).toBe(true);
     expect($$('.u6-tags > *').length).toBeLessThanOrEqual(2);
     expect($('[data-length]')!.textContent).toBe('1.28 km');
+    await click($('[data-mission="s2"]'));
     expect($('[data-check]')!.textContent).toBe(' 모두 갈 수 있음');   // 시안: 초록 ✓ 그림 + 글
     expect($('[data-check] svg')).toBeTruthy();
-    await click($('[data-mission="s2"]'));
     expect($('[data-overlap]')).toBeNull();
     expect($$('[data-seg][data-hit]')).toEqual([]);
     expect($('[data-length]')!.textContent).toBe('30 m');
   });
 
+  it('지점 줄: 할 일 이름이 자리 이름으로 끝나면(「K-07 출하장 옆」 · 「출하장 옆」) 자리 이름을 다시 쓰지 않음 · 다른 이름은 그대로(12/03)', async () => {
+    moreJobs = [{ ...M1, id: 'm9', name: 'K-07 출하장 옆 (마지막 위치)' }];
+    ALL.unshift(scen('s9', '야간 순찰', [{ ...wp(1, 1, '출하장 옆 (마지막 위치)'), mission_id: 'm9' }, wp(0, 1, '펌프')]));
+    try {
+      await mount('#/missions');
+      expect($$('[data-step-no]').map((l) => l.textContent)).toEqual(['1K-07 출하장 옆 (마지막 위치)', '2게이지 읽기펌프']);
+    } finally { ALL.shift(); }
+  });
+  it('옛 임무 탭 RouteView(폰 판) 미리 확인도 같은 판정 한 곳: 겹침은 미리 확인 칸에만 한 번(12/03)', async () => {
+    // 옛 MissionTab(RouteMap · RouteView) 은 App 길로는 안 열림(PC = u6 · 폰 탭에 임무 없음) → 직접 그림
+    fresh(); serve(); location.hash = '#/missions';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<MissionTab user={USERS.find((u) => u.id === 'u-kim')!} robots={ROBOTS} />); });
+    await flush(); await flush(); await flush();
+    expect($('.mt-facts')).toBeTruthy();
+    expect($$('[data-overlap]').length).toBe(1);
+    expect($('.mt-tags [data-overlap]')).toBeNull();
+    expect($('[data-check]')!.textContent).toBe('⚠ 접근 금지 구역과 겹침 1 곳');
+  });
   it('시안 u6_1 + 새 임무는 칠한 단추 (계산된 바탕 = 초록 · 시안 html 의 테두리 꼴 .newm 아님)', async () => {
     await mount('#/missions');
     const cls = $('[data-new-mission]')!.className;
