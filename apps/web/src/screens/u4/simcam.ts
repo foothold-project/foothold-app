@@ -54,6 +54,9 @@ function wrap(root: THREE.Object3D, z: number): Site {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x161b21, roughness: 0.95 }));
   floor.position.z = z - 0.01; scene.add(floor);   // 시안 glb 는 땅판을 뺐다(site3d.js) · 모형 판도 바닥 밖은 비어 보이지 않게
   if (!root.userData.tex) return { scene, z };
+  // 관제처럼 공장 안에서는 거리 안개를 걷고, 지상에서 그늘지는 표면에는 중성 반사광을 보탠다.
+  scene.fog = new THREE.Fog(0x0e1116, Math.hypot(FW, FH) / K, 2400);
+  const fill = new THREE.AmbientLight(0xffffff, 1.15); scene.add(fill);
   const rim = new THREE.DirectionalLight(0x6fd6b8); rim.position.set(300, 500, 200); scene.add(rim);
   sun.position.set(-300, -400, 500);
   return { scene, z, look: (light) => {
@@ -63,8 +66,9 @@ function wrap(root: THREE.Object3D, z: number): Site {
     hemi.position.set(0, 0, 1);
     hemi.color.setHex(k.hemi[0]); hemi.groundColor.setHex(k.hemi[1]); hemi.intensity = k.hemi[2];
     sun.intensity = k.sun; rim.intensity = light ? 0.05 : 0.35;
+    fill.intensity = light ? 0.65 : 1.15;
     toneSite(root, light);
-    return k.exp;
+    return k.exp * (light ? 1.15 : 1.85);
   } };
 }
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
