@@ -83,3 +83,31 @@ def test_human_field_proof_needs_the_history_device(field):
     s['started'] = {**s['started'], 'run_id': str(uuid4()), 'device_id': str(H.HISTORY_DEVICE)}
     s['instance'] = str(uuid4())
     assert record(s['factory'], s['seeded']['org'], rid, event(s), history_at=at)['t'] == 'run.recorded'
+
+
+def test_field_tool_drives_the_frame_loop_on_the_field_map_and_stores_it(field, monkeypatch):
+    from apps.server.tools import s30_field_history as T, sim_daily_history as D, sim_ui1_history as U
+    s, sha = field
+    org, rid = s['seeded']['org'], s['seeded']['robots']['mine']
+    monkeypatch.setattr(U, 'MAPS', (('arena', '시험 현장', sha.hex(), (0., 0.), (1., 0.), 1., (), 1),))
+    start = (now() - timedelta(days=2)).replace(microsecond=0)
+    points = [dict(x=.1, y=.1, name='출발'), dict(x=.5, y=.1, name='표지'), dict(x=.5, y=.4, name='끝')]
+    frame = dict(seed=1, busy=[], runs=[dict(id=f'{start.date()}:arena:DAY:patrol', day=str(start.date()),
+        world='s30_arena/f1', robot='K-T', kind='patrol', drill='routine', start=start.isoformat(),
+        scenario='시험 순찰', busy_label=None, waypoints=points)])
+    with s['factory']() as db:
+        fields = T.field_maps(db, org)
+        assert str(fields['s30_arena/f1'][0].id) == s['started']['map_version_id']
+        [spec] = T.specs_for(db, org, frame, 's30_arena/f1', *fields['s30_arena/f1'], {'K-T': rid}, 'field-test', (20, 2.))
+    plan = spec['plan']
+    assert plan['map_version_id'] == s['started']['map_version_id'] and spec['spawn'][:2] == (.1, .1)
+    # The patrol closes its loop at the start point.
+    assert [(w['x'], w['y']) for w in plan['waypoints']] == [(.5, .1), (.5, .4), (.1, .1)]
+    ep = episode(waypoints=[dict(idx=i, t=10. * (i + 1), pose=[w['x'], w['y'], 0.]) for i, w in enumerate(plan['waypoints'])],
+                 end=dict(status='COMPLETED', t=40., step=3, fail_code=None), frames=dict(rate_hz=10, items=[]))
+    [result] = D.write_all(s['factory'], org, s['client'].app.state.realtime.settings.files_root, 'field-test',
+                           [spec], [ep], None)
+    assert result['status'] == 'WRITTEN', result
+    with s['factory']() as db:
+        run = db.get(Run, UUID(result['run_id']))
+    assert str(run.map_version_id) == s['started']['map_version_id'] and run.started_at == start
