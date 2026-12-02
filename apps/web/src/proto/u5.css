@@ -254,8 +254,8 @@
 .u5 .mpeek{display:flex;align-items:center;height:40px;margin:4px 0 2px;padding:0 12px;border-radius:12px;border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap;overflow:hidden}
 .u5 .mpeek span{overflow:hidden;text-overflow:ellipsis}
 /* 대기조 펼침 = 한 줄 줄(38 px · 위치 줄 뺌)로 한 화면 */
-.u5 .mgrp[data-map-shift="rest"] .rrow{height:38px}
-.u5 .mgrp[data-map-shift="rest"] .rrow [data-row-place]{display:none!important}
+.u5 .mgrp[data-map-shift="rest"] .rrow,.u5 .mgrp.tight .rrow{height:38px}
+.u5 .mgrp[data-map-shift="rest"] .rrow [data-row-place],.u5 .mgrp.tight .rrow [data-row-place]{display:none!important}   /* tight = 한 화면에 안 들어갈 때 임무 중 줄도 한 줄 꼴 */
 .u5 .rrow small{font-size:12px;color:var(--mu2);font-weight:600}
 .u5 .rrow em{width:44px;text-align:right;font-style:normal;font-size:12.5px;color:rgba(232,235,240,.78);font-variant-numeric:tabular-nums}
 /* 밝은 판: 어두운 판 글 색(흰 78 %)이 흰 바탕에 거의 안 보였음(W15 D) · 밝은 판 보조 글 토큰 --mu2(#5E6662) */
