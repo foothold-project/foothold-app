@@ -168,12 +168,14 @@
 
 /* ── 시뮬(.addf-sim) = 시안 s3 「시뮬 로봇 만들기」 (W26): 왼쪽 520 큰 지도(칸 안 여백 없음) + 아래 띠 · 오른쪽 칩(.fl) · 지도 카드(.mp) · 이름(.inp) · 큰 단추 ── */
 .u4 .addf-sim .addf-cols{grid-template-columns:520px 1fr}
-.u4 .addf-r .addf-board{padding:0;position:relative;display:block}
+.u4 .addf-r .addf-board{padding:0;display:grid;grid-template-rows:minmax(0,1fr) auto}
+.u4 .addf-board-preview{position:relative;overflow:hidden}
+.u4 .addf-board [data-map-ctl] .btn{height:28px;min-height:0;padding:0 8px!important;font-size:12px}
 .u4 .addf-board-map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
 .u4 .addf-board-map[aria-hidden]{cursor:default}
 .u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
 .u4 .addf-wp{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
-.u4 .addf-board-bar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
+.u4 .addf-board-bar{position:relative;z-index:1;margin:0 12px 12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
 .u4.light .addf-board-bar{background:rgba(255,255,255,.82);border-color:rgba(0,0,0,.08);color:rgba(31,36,33,.62)}
 .u4 .addf-board-bar small{font-size:12px}
 .u4 .addf-board-row{display:flex;gap:8px;align-items:flex-end}
@@ -190,7 +192,7 @@
 .u4.light .addf-map{border-color:rgba(0,0,0,.1);background:rgba(255,255,255,.7)}
 .u4 .addf-map svg{display:block;width:100%;height:78px;opacity:.85}
 .u4 .addf-map svg:has(image:not([filter])){opacity:1}
-.u4 .addf-map span{padding:7px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u4 .addf-map span{padding:4px 10px;line-height:1.3;overflow-wrap:anywhere}
 .u4 .addf-map[aria-pressed="true"]{border:2px solid var(--pr)}
 .u4 .addf-map:disabled{cursor:default;opacity:.6}
 .u4 .addf-sim .addf-make-why{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;color:var(--af-ink)}
