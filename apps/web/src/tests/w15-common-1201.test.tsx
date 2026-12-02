@@ -147,7 +147,8 @@ it('임무 목록·지도·배정 칸의 상단과 하단을 맞추고 아래 �
   const left = find('[aria-label="임무 목록"].pane').style;
   const map = find('[aria-label="임무 지도"]').style;
   const right = find('.u6-schedule-side').style;
-  expect([left.top, left.height]).toEqual([map.top, map.height]);
+  // B4(팀장 16:38 시안): 왼쪽 임무 목록은 지도 위 끝부터 화면 아래까지 한 기둥(아래 일정 옆까지 내려감)
+  expect([left.top, left.bottom]).toEqual([map.top, '24px']);
   expect([right.top, right.height]).toEqual([map.top, map.height]);
   expect(parseInt(map.left) - parseInt(left.left) - parseInt(left.width)).toBe(24);
   expect(parseInt(right.left) - parseInt(map.left) - parseInt(map.width)).toBe(24);

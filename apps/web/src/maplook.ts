@@ -43,7 +43,7 @@ export function framePreview(box: THREE.Box3, floor: number) {
 }
 
 /** 질감이 있는 모형은 원래 재질의 색과 질감에 관제의 색과 빛을 적용한다. 질감 없는 판은 점토 결을 유지한다. */
-export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE.Object3D, model: THREE.Object3D, z: number, v: MapVersion, preview = false) {
+export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE.Object3D, model: THREE.Object3D, z: number, v: MapVersion) {
   const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight();
   scene.add(hemi, sun, sun.target);
   let textured = false;
@@ -78,10 +78,8 @@ export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE
   });
   clayCut(root);
   const box = clayBox(model), center = box.getCenter(new THREE.Vector3()).setZ(z);
-  if (preview) {
-    // 관제의 y-up 반구광을 미리 보기의 z-up 좌표로 옮긴다.
-    hemi.position.set(0, 0, 1);
-  }
+  // 관제의 y-up 반구광을 z-up 좌표(worldGroup)로 옮긴다. 미리 보기만 옮기던 때 임무 탭 3D 는 지붕이 하늘 빛 절반만 받아 회색으로 눌렸다(B4 12/02 「회색 지도 금지」)
+  hemi.position.set(0, 0, 1);
   const rim = new THREE.DirectionalLight(0x6fd6b8);
   sun.position.copy(center).add(new THREE.Vector3(-300, -400, 500)); sun.target.position.copy(center);
   rim.position.copy(center).add(new THREE.Vector3(300, 500, 200)); rim.target.position.copy(center);

@@ -373,8 +373,9 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
             setClash(ids); setMsg({ text: '같은 로봇의 다른 일정과 겹칩니다. 오늘 일정에 표시한 막대를 피해 시각이나 로봇을 바꾸세요.' }); setDn((k) => k + 1); }
           else setMsg({ text: `일정에 넣지 못했습니다. ${e.message}` }); });
   };
-  const byHand = (t: [string, string]) => { seek.current.on = false; setMoved(''); setTimes(t); };
-  return { start, end, ok, past, nowM, late, setStart: (v: string) => byHand([v, end]), setEnd: (v: string) => byHand([start, v]), rid, setRid, gait, setGait, moved,
+  // 손으로 바꾼 시각은 자리 찾기를 끈다(A2) · 앞 값을 함수로 받아 연달아 바꿔도 덮지 않는다(B4)
+  const byHand = (f: (t: string[]) => string[]) => { seek.current.on = false; setMoved(''); setTimes(f); };
+  return { start, end, ok, past, nowM, late, setStart: (v: string) => byHand(([, e]) => [v, e]), setEnd: (v: string) => byHand(([st]) => [st, v]), rid, setRid, gait, setGait, moved,
     avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null };
 }
 export type Plan = ReturnType<typeof usePlan>;

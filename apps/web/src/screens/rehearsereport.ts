@@ -1,0 +1,115 @@
+/** 예행 보고서 · 임무 보고서 저장 형식(팀장 12/02 취지: 모의 실행이 「예행 보고서」 를 쌓고, 실제 임무를 마치면 같은 양식의 보고서를 만들어 둘을 비교 →
+ *  다음 임무 설정을 안내하고 사고를 미리 막는다. proto u15_3 「모의 실행 보고서와 같은 양식 · 예상 → 실제」).
+ *  화면은 팀장 시안 논의 뒤에 붙인다(조정 16:46). 여기는 형식 · 만들기 · 비교 · 읽기 검사만.
+ *  저장 자리: 서버 저장소가 생기기 전까지 이 브라우저(localStorage)에 판 번호와 함께 쌓는다. 서버 저장은 별도 가지 몫. */
+import type { RunHistory } from '../../../contracts/ts';
+import type { DayResult } from './dayrehearse';
+
+export const REPORT_FORMAT = 'fh.mission-report/1';
+export type ReportKind = 'REHEARSAL' | 'ACTUAL';
+/** 한 출동(일정 칸 하나 = 로봇 한 번)의 값. 예행은 계산값, 실제는 실행 기록값 */
+export type ReportRun = {
+  slot_id: string | null; run_id: string | null; scenario_id: string; robot_id: string;
+  /** ISO 시각 */ start: string; end: string | null;
+  minutes: number | null; end_battery_pct: number | null; walk_m: number | null;
+  /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | null }[];
+  /** 지점 할 일별 걸린 초(모르면 null) */ tasks: { idx: number; action: string; seconds: number | null; ok: boolean | null }[];
+};
+/** 점검 줄: 겹침 · 충전소 입구 · 끝 배터리 · 늦음 · 물리. count null = 이 보고서에서 재지 않음(「없음」 과 다름) */
+export type CheckKey = 'OVERLAP' | 'DOCK_CROWD' | 'LOW_BATTERY' | 'LATE' | 'PHYSICS';
+export type ReportCheck = { key: CheckKey; count: number | null; items: { t: string; robots: string[]; text: string; x?: number; y?: number; floor_id?: string }[] };
+export type MissionReport = {
+  format: typeof REPORT_FORMAT; kind: ReportKind; id: string; made_at: string;
+  /** 무엇을 돌렸나: 하루 전체(day) 또는 한 칸 · 한 실행 */ scope: { day: string; floor_id: string | null; slot_ids: string[]; run_ids: string[] };
+  /** 계산 바탕: 배속 · 출처(웹 운동학 재생 · 시뮬 실행 · 실기 실행) */ basis: { speed: number; source: 'WEB_KINEMATIC' | 'SIM_RUN' | 'ROBOT_RUN'; note: string };
+  runs: ReportRun[]; checks: ReportCheck[];
+};
+
+const iso = (ms: number) => new Date(ms).toISOString();
+const ALL: CheckKey[] = ['OVERLAP', 'DOCK_CROWD', 'LOW_BATTERY', 'LATE', 'PHYSICS'];
+const KIND_TEXT = { FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as const;
+
+/** 하루 모의 실행 결과 → 예행 보고서 */
+export function rehearsalReport(r: DayResult, o: { id: string; day: string; floor: string | null; speed: number; names: (robot: string) => string; now?: number }): MissionReport {
+  const n = o.names;
+  return {
+    format: REPORT_FORMAT, kind: 'REHEARSAL', id: o.id, made_at: iso(o.now ?? Date.now()),
+    scope: { day: o.day, floor_id: o.floor, slot_ids: r.runs.map((x) => x.slot), run_ids: [] },
+    basis: { speed: o.speed, source: 'WEB_KINEMATIC', note: '오늘 일정 · 임무 지점 · 걷기 모드 속도(시뮬에서 잰 값)로 재생 · 물리 점검 없음' },
+    runs: r.runs.map((x) => { const l = r.legs.find((y) => y.slot === x.slot)!;
+      // 지점 i 도착 = 앞 지점들에 머문 초 합 + 그 지점까지 걸은 초
+      let waited = 0; const points = l.pts.map((_, i) => { const at = waited + l.cum[i] / l.speed; waited += l.wait[i]; return { idx: i, name: l.names[i] ?? null, arrive_s: Math.round(at), result: null }; });
+      return { slot_id: x.slot, run_id: null, scenario_id: x.scenario, robot_id: x.robot, start: iso(x.start), end: iso(x.end), minutes: x.minutes, end_battery_pct: x.endBattery, walk_m: x.walk_m, points, tasks: [] }; }),
+    checks: [
+      { key: 'OVERLAP', count: r.conflicts.length, items: r.conflicts.map((c) => ({ t: iso(c.t), robots: [c.a, c.b], text: `${n(c.a)} · ${n(c.b)} ${KIND_TEXT[c.kind]} · 간격 ${c.gap_m} m`, x: c.at.x, y: c.at.y, floor_id: c.floor })) },
+      { key: 'DOCK_CROWD', count: r.dock.length, items: r.dock.map((c) => ({ t: iso(c.t), robots: [c.a, c.b], text: `${n(c.a)} · ${n(c.b)} 1 분 안 같은 입구`, x: c.at.x, y: c.at.y, floor_id: c.floor })) },
+      { key: 'LOW_BATTERY', count: r.lowBattery, items: r.runs.filter((x) => x.endBattery < 35).map((x) => ({ t: iso(x.end), robots: [x.robot], text: `${n(x.robot)} 끝 배터리 ${x.endBattery} %` })) },
+      { key: 'LATE', count: null, items: [] },
+      { key: 'PHYSICS', count: null, items: [] },
+    ],
+  };
+}
+
+/** 끝난 실행 기록 하나 → 실제 임무 보고서(같은 양식). 지점 도착은 실행 사건에서(arrive_s = 도착 시각 - 시작) */
+export function actualReport(h: RunHistory, o: { id: string; slot_id: string | null; scenario_id: string; robot_id: string; end_battery_pct: number | null; walk_m: number | null;
+  stops: { idx: number; name: string | null; arrived: string | null; failed: boolean }[]; planned_end?: string | null; now?: number }): MissionReport {
+  const t0 = Date.parse(h.started_at), t1 = h.ended_at ? Date.parse(h.ended_at) : null;
+  const late = o.planned_end && t1 != null && t1 > Date.parse(o.planned_end) ? [{ t: h.ended_at!, robots: [o.robot_id], text: `예정 끝보다 ${Math.round((t1 - Date.parse(o.planned_end)) / 60000)} 분 늦음` }] : [];
+  return {
+    format: REPORT_FORMAT, kind: 'ACTUAL', id: o.id, made_at: iso(o.now ?? Date.now()),
+    scope: { day: h.started_at.slice(0, 10), floor_id: h.floor_id, slot_ids: o.slot_id ? [o.slot_id] : [], run_ids: [h.id] },
+    basis: { speed: 1, source: 'ROBOT_RUN', note: '실행 기록 · 지점 사건' },
+    runs: [{ slot_id: o.slot_id, run_id: h.id, scenario_id: o.scenario_id, robot_id: o.robot_id, start: h.started_at, end: h.ended_at, minutes: t1 != null ? Math.round((t1 - t0) / 6000) / 10 : null,
+      end_battery_pct: o.end_battery_pct, walk_m: o.walk_m,
+      points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : 'NOT_REACHED' })), tasks: [] }],
+    checks: [{ key: 'OVERLAP', count: null, items: [] }, { key: 'DOCK_CROWD', count: null, items: [] }, { key: 'LOW_BATTERY', count: o.end_battery_pct == null ? null : o.end_battery_pct < 35 ? 1 : 0, items: [] },
+      { key: 'LATE', count: o.planned_end && t1 != null ? late.length : null, items: late }, { key: 'PHYSICS', count: null, items: [] }],
+  };
+}
+
+/** 예상 → 실제 한 줄(시안 u15_3 칸): 걸린 분 · 끝 배터리 · 점검 지점 · 지점별 차이 · 까닭 · 다음 모의 실행에 반영할 것 */
+export type RunDiff = { slot_id: string | null; scenario_id: string; robot_id: string;
+  minutes: [number | null, number | null]; battery: [number | null, number | null]; points: [number, number];
+  late_points: { idx: number; plan_s: number; real_s: number }[]; reasons: string[]; next: string[] };
+/** 지점 도착이 예상보다 이 비율 · 초 넘게 늦으면 까닭 줄 */
+const SLOW = 1.15, SLOW_S = 60;
+export function compare(plan: MissionReport, real: MissionReport): RunDiff[] {
+  return real.runs.map((a) => {
+    const p = plan.runs.find((x) => (a.slot_id && x.slot_id === a.slot_id) || (x.scenario_id === a.scenario_id && x.robot_id === a.robot_id));
+    const late = p ? a.points.flatMap((q) => { const e = p.points.find((y) => y.idx === q.idx);
+      return e?.arrive_s != null && q.arrive_s != null && q.arrive_s > e.arrive_s * SLOW && q.arrive_s - e.arrive_s > SLOW_S ? [{ idx: q.idx, plan_s: e.arrive_s, real_s: q.arrive_s }] : []; }) : [];
+    const reasons: string[] = [], next: string[] = [];
+    if (!p) reasons.push('같은 칸의 예행 보고서가 없음');
+    const miss = a.points.filter((q) => q.result !== 'OK');
+    if (miss.length) reasons.push(`지점 ${miss.map((q) => q.idx + 1).join(' · ')} 에서 할 일을 마치지 못함`);
+    if (late.length) reasons.push(`지점 ${late.map((q) => q.idx + 1).join(' · ')} 도착이 예상보다 늦음`);
+    if (p?.minutes != null && a.minutes != null && a.minutes > p.minutes * SLOW) next.push(`이 임무 · 걷기 모드의 걸린 시간을 ${a.minutes} 분으로 잡기 (예상 ${p.minutes} 분)`);
+    if (p?.end_battery_pct != null && a.end_battery_pct != null && a.end_battery_pct < p.end_battery_pct - 5) next.push(`끝 배터리를 ${Math.round(a.end_battery_pct)} % 로 잡고 다음 출동 간격 다시 보기`);
+    if (late.length) next.push(`지점 ${late[0].idx + 1} 앞 구간에 ${Math.round((late[0].real_s - late[0].plan_s) / 60)} 분 여유 두기`);
+    if (real.checks.find((c) => c.key === 'LATE')?.count) next.push('마감 넘김 · 다음 칸과 사이를 넓히기');
+    return { slot_id: a.slot_id, scenario_id: a.scenario_id, robot_id: a.robot_id, minutes: [p?.minutes ?? null, a.minutes], battery: [p?.end_battery_pct ?? null, a.end_battery_pct],
+      points: [a.points.filter((q) => q.result === 'OK').length, a.points.length], late_points: late, reasons, next };
+  });
+}
+
+/** 저장된 것 읽기 검사: 형식 · 종류 · 칸이 맞지 않으면 null(잘못 읽은 값으로 비교하지 않음) */
+export function parseReport(v: unknown): MissionReport | null {
+  if (!v || typeof v !== 'object') return null;
+  const r = v as Partial<MissionReport>;
+  if (r.format !== REPORT_FORMAT || (r.kind !== 'REHEARSAL' && r.kind !== 'ACTUAL') || typeof r.id !== 'string' || typeof r.made_at !== 'string') return null;
+  if (!r.scope || typeof r.scope.day !== 'string' || !Array.isArray(r.scope.slot_ids) || !Array.isArray(r.scope.run_ids)) return null;
+  if (!r.basis || typeof r.basis.speed !== 'number' || !Array.isArray(r.runs) || !Array.isArray(r.checks)) return null;
+  if (!r.runs.every((x) => x && typeof x.scenario_id === 'string' && typeof x.robot_id === 'string' && typeof x.start === 'string' && Array.isArray(x.points))) return null;
+  if (!r.checks.every((c) => c && ALL.includes(c.key) && (c.count === null || typeof c.count === 'number') && Array.isArray(c.items))) return null;
+  return r as MissionReport;
+}
+
+/** 이 브라우저에 쌓기(서버 저장 전 임시). 최근 50 개 */
+const KEY = 'fh.mission-reports.v1', KEEP = 50;
+export function keptReports(): MissionReport[] {
+  try { const l = JSON.parse(localStorage.getItem(KEY) ?? '[]'); return Array.isArray(l) ? l.map(parseReport).filter((x): x is MissionReport => !!x) : []; } catch { return []; }
+}
+export function keepReport(r: MissionReport) {
+  const l = [r, ...keptReports().filter((x) => x.id !== r.id)].slice(0, KEEP);
+  try { localStorage.setItem(KEY, JSON.stringify(l)); return true; } catch { return false; }
+}

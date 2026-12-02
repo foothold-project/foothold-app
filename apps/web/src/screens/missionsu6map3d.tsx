@@ -135,11 +135,31 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
  *  W130: 이 칸(tabIndex 0)에 초점이 있을 때만 WASD · 방향키를 받는다(글 입력칸 · Space 는 건드리지 않음). 왼쪽 끌기 = 둘러보기(끈 뒤 click 은 먹음) · 휠 = 앞뒤.
  *  children(경로 · 지점 겹)은 이 칸 안에 놓여 키 · 끌기가 겹 위에서도 닿는다. data-cam = 지금 카메라(x,y,z,yaw,pitch · 시험 · 사진 확인용) */
-export function MissionMap3D({ v, ready, off, children, label, factory = false, menu = false, tags = false }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string;
+/** 임무 탭 첫 화면 카메라(B4 · 팀장 12/02 16:38): top = 위에서 본 컬러 지도(폭 맞춤 · 끌면 위아래로 옮김) · tilt = 고른 임무 경로로 기울어 다가감.
+ *  follow = 경로 지점 차례(그 지점으로 날아감 · 끌면 멈추고 손을 넘김). 값이 없으면 옛 시안 시점(만들기 지도) */
+export type Cam3 = { view: 'top' | 'tilt'; pts?: { x: number; y: number }[]; follow?: number | null; stop?: () => void };
+/** 위에서 본 시점: 판 전체 폭이 칸 폭에 맞게 · 북쪽이 위(카메라는 남쪽에서 거의 수직) */
+export function topShot(c: { x: number; y: number }, width: number, z: number, aspect: number, fov = CLAY_CAM.fov): SiteShot {
+  const half = Math.tan((fov * Math.PI) / 360), d = width / 2 / (half * Math.max(0.2, aspect));
+  return { tgt: new THREE.Vector3(c.x, c.y, z), el: (89 * Math.PI) / 180, az: Math.PI, d };
+}
+/** 기운 시점: 점들 둘레가 칸에 들어오게(여백 1.35 배) · 남쪽에서 40° */
+export function tiltShot(pts: { x: number; y: number }[], z: number, aspect: number, min = 40, fov = CLAY_CAM.fov): SiteShot | null {
+  if (!pts.length) return null;
+  const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const half = Math.tan((fov * Math.PI) / 360), w = Math.max(min, x1 - x0), h = Math.max(min, y1 - y0), el = (40 * Math.PI) / 180;
+  // 남북 길이 h 는 기운 화면에서 h · sin(el) 만큼 세로로 보임(전엔 sin 으로 나눠 2 배 넘게 멀었음)
+  const d = Math.max(w / (2 * half * Math.max(0.2, aspect)), (h * Math.sin(el)) / (2 * half)) * 1.35;
+  return { tgt: new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, z), el, az: Math.PI, d };
+}
+
+export function MissionMap3D({ v, ready, off, children, label, factory = false, menu = false, tags = false, cam3 }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string;
   /** 우클릭 = 할 일 창(만들기): 오른쪽 끌기 옮기기를 끔 */ menu?: boolean;
-  /** 칸 오른쪽 위에 층 칩(.u6-tags)이 있음: 「전체 보기」 를 그 밑으로 */ tags?: boolean }) {
+  /** 칸 오른쪽 위에 층 칩(.u6-tags)이 있음: 「전체 보기」 를 그 밑으로 */ tags?: boolean; cam3?: Cam3 }) {
   const home = useRef<(() => void) | null>(null), [can, setCan] = useState(false), menuNow = useRef(menu);
   menuNow.current = menu;
+  const camNow = useRef(cam3); camNow.current = cam3;
+  const steer = useRef<((c: Cam3, jump: boolean) => void) | null>(null);
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
@@ -238,11 +258,32 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
         el.addEventListener('pointerdown', grab, true); el.addEventListener('wheel', grab, { capture: true, passive: true });
         el.addEventListener('pointerdown', pd); document.addEventListener('pointermove', pm); document.addEventListener('pointerup', pu); el.addEventListener('pointercancel', pu);
         el.addEventListener('click', ck, true);
-        home.current = () => { trip = flight(shotOfZ(cam.position, ctl.target), first); ctl.enabled = false; kick(); };
+        // B4 시점: top = 판 전체 폭(모형 둘레 상자 · fsMax 로 자르지 않음) · 왼쪽 끌기 = 옮기기(위아래만) · tilt = 돌리기 조작으로 돌아옴
+        const full = clayBox(surface), fullC = full.getCenter(new THREE.Vector3()), fullW = full.getSize(new THREE.Vector3()).x;
+        let topMode = false;
+        const setTop = (on: boolean) => { topMode = on; ctl.enableRotate = !on; ctl.screenSpacePanning = on; ctl.mouseButtons.LEFT = on ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE; };
+        const aspect = () => (el.clientWidth && el.clientHeight ? el.clientWidth / el.clientHeight : 1.8);
+        const fly = (to: SiteShot, jump: boolean) => {
+          if (jump) { trip = null; cam.position.copy(posOfZ(to)); ctl.target.copy(to.tgt); cam.lookAt(to.tgt); ctl.enabled = true; ctl.update(); draw(); return; }
+          trip = flight(shotOfZ(cam.position, ctl.target), to); ctl.enabled = false; kick();
+        };
+        const shotFor = (c3: Cam3): SiteShot | null => {
+          if (c3.view === 'top') return topShot(fullC, fullW, z, aspect());
+          const pts = c3.pts ?? [], i = c3.follow;
+          // 따라가기(시안 s3): 지금 지점과 앞뒤 지점이 함께 보이는 넓이(160 m 이상)로 옮겨 감 · 지점 하나로 바짝 다가가지 않음
+          if (i != null && pts[i]) return tiltShot(pts.slice(Math.max(0, i - 1), i + 2), at(pts[i]), aspect(), 160);
+          return tiltShot(pts, z, aspect()) ?? topShot(fullC, fullW, z, aspect());
+        };
+        steer.current = (c3, jump) => { const to = shotFor(c3); setTop(c3.view === 'top'); if (to) fly(to, jump); };
+        if (camNow.current) steer.current(camNow.current, true);
+        // 위에서 본 시점에서 끌면 위아래로만(가로는 판 가운데에 붙임)
+        ctl.addEventListener('change', () => { if (!topMode || trip) return; const dx = fullC.x - ctl.target.x; if (Math.abs(dx) > 1e-6) { ctl.target.x += dx; cam.position.x += dx; } });
+        ctl.addEventListener('start', () => { if (camNow.current?.follow != null) camNow.current.stop?.(); });
+        home.current = () => { const c3 = camNow.current; if (c3) { steer.current?.(c3, false); return; } trip = flight(shotOfZ(cam.position, ctl.target), first); ctl.enabled = false; kick(); };
         setCan(true);
         unbind = () => {
           if (raf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); clearTimeout(raf); }
-          home.current = null; ctl.dispose();
+          home.current = null; steer.current = null; ctl.dispose();
           el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('focusout', blur);
           el.removeEventListener('pointerdown', grab, true); el.removeEventListener('wheel', grab, true);
           el.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
@@ -260,6 +301,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false, 
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
   }, [v.id, modelOf(v), factory]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const camKey = cam3 ? `${cam3.view}|${cam3.follow ?? ''}|${(cam3.pts ?? []).map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(';')}` : '';
+  useEffect(() => { if (can && cam3) steer.current?.(cam3, false); }, [camKey, can]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 안내 칩 · 「전체 보기」 칩 = 관제 지도 보기와 같은 것(조작 칸 밖 형제라 끌기와 섞이지 않음). 임무 칸 왼쪽 위 칩 줄 · 왼쪽 위 할 일 순서 · 왼쪽 아래 요약을 비켜
   // 안내는 오른쪽 아래, 전체 보기는 오른쪽 위(missionsu6.css 칸 안쪽 16 px). 층 칩이 있으면 그 밑(칩 높이 34 px + 틈 8 px)
   return <><div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>

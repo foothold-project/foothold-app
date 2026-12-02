@@ -29,7 +29,9 @@ export function MissionPlan(props: Props) {
     done={(x, m) => { setMsg(m); if (x) { props.saved(x.id); if (x.id !== cur) setCur(x.id); } }} />;
 }
 
-function Body({ id, floor, user, robots, cancel, places, p, jobs, at, scens, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
+function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens, names, close, rehearse, look, setLook, msg, done }: Props & { look: Look; setLook: (l: Look) => void; msg: Msg; done: (x: { id: string } | null, m: Msg) => void }) {
+  // 저장 전 새 임무(id 없음)에는 일정 칸 예상(목록에서 고른 다른 임무의 값)을 쓰지 않는다 · 기본 로봇을 미리 고른 뒤(B4 12/02) 새 임무 칸에 남의 길이가 보였음
+  const p = id ? p0 : { ...p0, est: null, estErr: '', late: false };
   const e = usePlanEdit('scenarios', id, user, cancel, (x, m) => done(x, m));
   const body = e.body as ScenarioWrite | null, ro = !!e.view || !e.editable;
   const { x, route, checking } = useDraftRoute(body, id, floor, places, cancel, at);
@@ -156,7 +158,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
       <div><div className="lab">종료 시 배터리</div>{e?.end_battery_pct != null ? <><b className="num" style={{ fontSize: '22px' }}>{Math.round(e.end_battery_pct)}</b><small className="mu2"> %</small></>
         : <><b className="num" style={{ fontSize: '22px' }} data-plan-bat>없음</b>{!e && !mine && <div className="lab" style={{ fontSize: '12px', marginTop: '2px' }} data-plan-bat-why>로봇 고르지 않음</div>}</>}</div>
     </div>
-    {!e && <Why data-plan-why>{mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : L == null ? '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.' : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
+    {!e && <Why data-plan-why>{L == null ? '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.' : mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
       : !GAIT_MEASURED ? '로봇을 고르면 서버 예상'
       : ranged ? '로봇 고르기 전 · 걷기 모드별 범위' : '로봇 고르기 전 값'}</Why>}
     <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
