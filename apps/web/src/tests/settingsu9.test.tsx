@@ -58,8 +58,11 @@ it('opens the bilingual voice reference from the 조작 voice card (no left-pane
   expect(guide.querySelector('[lang=en]')?.textContent).toContain('Hey Foothold');
   expect(guide.textContent).toContain('조종권 없어도');
   expect(guide.textContent).toContain('Return home');
-  expect(guide.textContent).toContain('임무 이어서 해');
-  expect(guide.textContent).toContain('충전해');
+  // 보이는 명령은 서버 음성 낱말 표(fh_server/voice.py WORDS)가 알아듣는 말만: 「임무 이어서 해」 · 「충전해」 는 서버가 못 알아들어 뺌(조정 12/02 16:43)
+  expect(guide.textContent).toContain('재개');
+  expect(guide.textContent).toContain('복귀');
+  expect(guide.textContent).not.toContain('임무 이어서 해');
+  expect(guide.textContent).not.toContain('충전해');
   expect(guide.textContent).toContain('네, 알겠습니다.');
   expect(guide.textContent).toContain('Yes, Sir');
   expect(guide.querySelectorAll('button')).toHaveLength(0);
