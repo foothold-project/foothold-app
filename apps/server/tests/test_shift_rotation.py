@@ -4,7 +4,7 @@
 되면 대기조 한 대가 남은 지점을 이어받고 원래 로봇은 충전 자리로 (run.control return). 가짜 에이전트 소켓만 쓴다.
 """
 from datetime import datetime, timedelta, timezone
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,7 +12,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session as DBSession, sessionmaker
 
 from apps.server.fh_server import scheduler as S, shift
-from apps.server.fh_server.models import Assignment, Event, Robot, ScheduleSlot
+from apps.server.fh_server.models import Assignment, Event, Robot, Run, RunStep, ScheduleSlot
 from .test_maps import auth
 from .test_mission_handover import Agent, tick
 from .test_realtime import hello
@@ -362,3 +362,56 @@ def test_hold_skips_new_patrols_and_writes_one_handover(demo, seeded):
     assert robot is None and data['crew'] == 'NIGHT' and data['boundary'].startswith('2026-12-03T19:00')
     assert [(r['name'], r['soc']) for r in data['robots']] == [('mine', 64.0)]
     assert message.endswith('교대 30분 전 · 새 순찰 시작을 보류하고 야간 조에 인계합니다 (로봇 1대).')
+
+
+def test_busy_hours_hold_crew_patrols_and_handover_keeps_the_last_arrival(demo, seeded):
+    """정본 11:45–13:00 점심 집중: 교대에 드는 로봇의 새 칸은 SKIPPED BUSY_HOUR_HOLD, 표지 없는 로봇은 그대로 시작.
+    그 로봇의 마지막 도착 기록 (시각 · 위치 · 남은 지점) 이 인계 줄에 실린다."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, shift_crew=None, owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    other = synthetic_assignment(seeded, robot='theirs')
+    engine = create_engine(seeded['urls']['migrate'])
+    rows = {}
+    with DBSession(engine) as db:
+        for key, g in (('mine', good), ('theirs', other)):
+            start = kst(3, 12, 0)
+            slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][key], kind='CONFIRMED',
+                scenario_id=UUID(g['scenario_id']), scenario_version=1, assignment_id=UUID(g['assignment_id']),
+                start_at=start, end_at=start + timedelta(minutes=15), memo='', created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'])
+            db.add(slot); db.flush(); rows[key] = slot.id
+        db.commit()
+    clock[0] = kst(3, 12, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a = Worker(wa, soc=80.0, floor=(good['floor_id'], good['map_version_id']))
+        b = Worker(wb, soc=90.0, floor=(other['floor_id'], other['map_version_id']))
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, rows['theirs'])['state'] == 'STARTED':
+                break
+        assert slot_row(seeded, rows['mine'])['state'] == 'SKIPPED'
+        assert slot_row(seeded, rows['mine'])['code'] == 'BUSY_HOUR_HOLD'
+        assert slot_row(seeded, rows['theirs'])['state'] == 'STARTED'
+        assert 'run.start' not in a.kinds()
+    assert events(seeded, 'SHIFT_HANDOVER') == []   # 혼잡 보류는 교대가 아니다
+    # 가짜 에이전트는 실행 줄을 남기지 않으므로 두 지점짜리 실행을 직접 넣고 첫 지점에 도착시킨다.
+    run_id, arrived = uuid4(), kst(3, 12, 4)
+    goals = [dict(idx=0, name='배관 A', x=1.5, y=-2.0), dict(idx=1, name='배관 B', x=4.0, y=0.5)]
+    with DBSession(engine) as db:
+        assert shift.last_arrival(db, seeded['org'], seeded['robots']['theirs']) is None
+        db.add(Run(id=run_id, org_id=seeded['org'], robot_id=seeded['robots']['theirs'], simulation=True,
+            floor_id=UUID(other['floor_id']), map_version_id=UUID(other['map_version_id']),
+            started_by=seeded['users']['one'], device_id=uuid4(), surface='pc', screen_id=uuid4(),
+            agent_instance_id=uuid4(), status='MOVING', started_at=kst(3, 12, 1),
+            plan={'segments': [{'floor_id': other['floor_id'], 'map_version_id': other['map_version_id'], 'goals': goals}]}))
+        db.flush()
+        db.add_all([RunStep(org_id=seeded['org'], run_id=run_id, idx=0, status='ARRIVED', arrived_at=arrived),
+                    RunStep(org_id=seeded['org'], run_id=run_id, idx=1, status='PENDING')])
+        db.commit()
+        got = shift.last_arrival(db, seeded['org'], seeded['robots']['theirs'])
+    engine.dispose()
+    assert got == dict(at=arrived.isoformat(), run_id=str(run_id), idx=0, name='배관 A', floor_id=other['floor_id'],
+                       map_version_id=other['map_version_id'], x=1.5, y=-2.0, remaining=2)
