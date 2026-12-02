@@ -40,6 +40,8 @@ def test_route_recovery_rehearsal_pins_the_failed_runs_map(scenario):
     assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), request) is None
     wrong_map = request.model_copy(update={'map_version_id': uuid4()})
     assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), wrong_map) == 'MAP_PROOF_UNAVAILABLE'
+    wrong_floor = request.model_copy(update={'floor_id': uuid4()})
+    assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), wrong_floor) == 'MAP_PROOF_UNAVAILABLE'
 
 
 @pytest.mark.parametrize('mismatch', ['missing_proof', 'wrong_world'])
