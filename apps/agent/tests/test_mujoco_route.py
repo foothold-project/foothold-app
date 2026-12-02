@@ -186,6 +186,21 @@ def test_arrival_aligns_to_wrapped_heading_in_place(r):
     assert abs(math.remainder(yaw - heading, math.tau)) <= .15
 
 
+def test_arrival_heading_already_within_tolerance_across_angle_seam():
+    from foothold_agent.mujoco_bridge.route import Follower
+
+    follower = Follower()
+    assert follower.align(math.pi - .01, -math.pi + .01, .15) is None
+
+
+@pytest.mark.parametrize('direction', [1, -1])
+def test_arrival_alignment_keeps_turn_direction_when_error_crosses_pi(direction):
+    follower = Follower()
+    start_yaw = -direction * (math.pi - .02)
+    for yaw in (start_yaw, -start_yaw, start_yaw):
+        assert follower.align(yaw, 0., .15) == (0., 0., direction * follower.wmax)
+
+
 def test_arrival_yaw_timeout_fails_and_stops(r):
     sim, local = rig(r, [(1., 1.)])
     local.yaw_timeout_s = 1.2
@@ -218,3 +233,21 @@ def test_arrival_yaw_leaves_position_margin_for_turn_drift(r):
     assert drifted and sim.x > .82
     assert math.hypot(sim.x - 1., sim.y - 1.) <= .25
     assert abs(math.remainder(math.pi / 2 - sim.yaw, math.tau)) <= .15
+
+
+def test_arrival_rechecks_position_after_turn_drifts_beyond_reach(r):
+    sim, local = rig(r, [(1., 1.)])
+    r.data['waypoints'][0]['yaw'] = math.pi / 2
+    start(r)
+    assert advance(r, sim, local, 2, until=lambda: local.yaw_aligning)
+
+    # A single turning stride reaches the heading but pushes the position outside the radius.
+    sim.y += .4
+    sim.yaw = math.pi / 2
+    local.spin()
+    assert local.active is not None
+    assert not any(entry[0] == 'result' for entry in local.log)
+    assert advance(r, sim, local, 16, until=lambda: r.runs.snapshot()['status'] == 'COMPLETED')
+    x, y, yaw = next(entry[3]['detail']['pose'] for entry in local.log if entry[0] == 'result')
+    assert math.hypot(x - 1., y - 1.) <= local.follower.reach
+    assert abs(math.remainder(yaw - math.pi / 2, math.tau)) <= local.yaw_tolerance_rad

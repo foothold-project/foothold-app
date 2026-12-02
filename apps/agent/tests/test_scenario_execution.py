@@ -453,3 +453,18 @@ def test_rehearsal_runs_on_proven_twin_and_keeps_original_request_scope(r):
     assert {k: reports[0][k] for k in local} == local
     assert {k: r.runs.starts[r.start['run_id']][k] for k in original} == original
     assert r.runs.binding.floor == local['floor_id']
+
+
+@pytest.mark.parametrize('simulation', [True, False])
+def test_waypoint_only_installs_operator_request_in_simulation(r, simulation):
+    configure(r, [wait()])
+    binding = start(r)
+    r.hub.simulation = simulation
+    r.runs.arrival = lambda b, goal: dict(binding=b, received_at=r.clock(),
+        pose=dict(floor_id=r.start['floor_id'], map_version_id=r.start['map_version_id'],
+                  x=0., y=0., yaw=0., confidence=1.))
+    assert r.runs.nav.feedback(binding, 'SUCCEEDED')
+    r.hub.tick()
+    assert r.runs.current['status'] == 'PERFORMING'
+    expected = r.runs._operator_request if simulation else None
+    assert r.runs.performer.operator_request == expected
