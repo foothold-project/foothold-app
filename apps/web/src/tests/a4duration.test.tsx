@@ -45,7 +45,7 @@ beforeEach(() => { reply = () => ({ ok: true }); });
 
 
 // D11 한 규칙(lead 16:00): 조종권 일(요청 · 요청 취소 · 회수 · 돌려주기)은 서버 lease_actions 를 따르는 조종권 단추 하나에만.
-import { ANSWER_FAIL, ANSWER_LOST, ANSWER_MS, DURATION_NAME, PERIOD_END, rt } from '../rt';
+import { ANSWER_FAIL, ANSWER_LOST, ANSWER_MS, DURATION_NAME, PERIOD_END, SCHED_SOON, SCHED_TAKEN, rt } from '../rt';
 import { EN } from '../lang.en';
 
 const ask = (duration: string | null, route = 'ADMIN') => ({ t: 'lease.requested', robot: 'r7', request_id: 'q1', route, requester: { id: 'u-lee', display_name: '이OO', role: 'OPERATOR' },
@@ -139,6 +139,15 @@ describe('A4 요청 기간', () => {
     act(() => { w.recv(leaseA('r7', null, null, 'none', 'lease_period_end')); });
     expect(rt.get('r7').lease).toBeNull();
     expect(rt.get('r7').notice).toBe(PERIOD_END);
+  });
+  it('예약 칸(시뮬 · 데모): 60 초 전 cause scheduled_run_soon 안내 · 시각에 scheduled_run 으로 거둠', () => {
+    mount('u-lee', ON()); serve('r7');
+    act(() => { w.recv(leaseA('r7', LEE, 'L1')); });
+    act(() => { w.recv(leaseA('r7', LEE, 'L1', 'none', 'scheduled_run_soon')); });
+    expect(rt.get('r7').notice).toBe(SCHED_SOON);
+    act(() => { w.recv(leaseA('r7', null, null, 'none', 'scheduled_run')); });
+    expect(rt.get('r7').lease).toBeNull();
+    expect(rt.get('r7').notice).toBe(SCHED_TAKEN);
   });
   it('PERMANENT 수락: 담당 바꾸기는 서버 몫(894578c7 · 한 트랜잭션) · 화면은 PATCH 를 보내지 않음 · 안내 글 없음', async () => {
     const save = vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);

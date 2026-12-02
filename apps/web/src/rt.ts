@@ -129,6 +129,8 @@ export type Duration = 'URGENT' | 'H1' | 'TODAY' | 'PERMANENT';
 export const DURATIONS: readonly Duration[] = ['URGENT', 'H1', 'TODAY', 'PERMANENT'];
 export const DURATION_NAME: Record<Duration, string> = { URGENT: '긴급 · 조종을 마치면 바로 반납', H1: '1 시간', TODAY: '오늘 23:59 까지', PERMANENT: '계속 · 담당자를 나로 바꿈(총괄 결재)' };
 export const PERIOD_END = '요청한 기간이 끝나 조종권이 담당자에게 돌아갔습니다';
+/** 시뮬 · 데모 로봇 예약 칸(서버 fix/sched-preempt-1203 · 팀장 12/03 04:20): 시작 60 초 전 쥔 화면에(조종권은 그대로) · 시각에 서버가 거둠 */
+export const SCHED_SOON = '1 분 뒤 예약 임무가 이어 받습니다', SCHED_TAKEN = '예약 임무가 조종권을 이어 받았습니다';
 const durationOf = (v: unknown): Duration | null => (typeof v === 'string' && (DURATIONS as readonly string[]).includes(v) ? v as Duration : null);
 export const chiefAsk = (q: NonNullable<Live['incoming']>, robot: string) => {
   const who = q.name || '다른 사람', name = q.robotName || robot;
@@ -666,6 +668,8 @@ function onLease(m: ScreenLeaseUpdate) {
   if (x.cause === 'owner_takeover' && !lease) p.notice = '담당자가 조종권을 되찾았습니다. 보는 중입니다.';
   if (x.cause === 'same_user_handover' && !lease) p.notice = HANDED[holder?.kind ?? 'none'];   // 같은 사람 다른 기기가 가져감(admin_takeover 와 다른 사유 · app-lx 20:11 가안)
   if (lease) p.handover = null;
+  if (x.cause === 'scheduled_run_soon') p.notice = SCHED_SOON;   // 조종권은 그대로(lease 가 같이 옴) · 섬에 한 줄
+  if (x.cause === 'scheduled_run' && !lease) p.notice = SCHED_TAKEN;
   if (x.cause === 'lease_period_end' && !lease) p.notice = PERIOD_END;   // A4: H1 · TODAY 기간 끝(서버가 0 으로 세우고 푼다)
   if (x.cause === 'screen_hidden' && !lease) p.notice = HIDDEN_BACK;   // 탭을 숨겨 hidden 으로 돌려줌(정지 · 잠김) → 돌아오면 보이는 안내(app-lx 18:25 · 서버 틀 그대로)   // D11 · 서버는 원인 없는 방송 뒤 옛 조종권자에게만 cause 를 붙여 다시 보냄(Codex P2)
   // 서버 까닭 CUT_CAUSE = 바로 한 번(쥔 조종권 · 또는 까닭 없는 앞 프레임으로 추론을 기다리던 중). 두 번째 같은 프레임은 lease · 기다림이 없어 다시 내지 않음
