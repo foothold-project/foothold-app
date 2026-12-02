@@ -13,7 +13,8 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, NO_MAP_HERE, barChipText, checkShort, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, NO_MAP_HERE, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { seqLines } from '../screens/readycheck';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
 import { mountSplat } from '../screens/u4/splatview';
@@ -444,15 +445,39 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   });
 });
 
-describe('점검 탭 값 = 시안 u4_4 짧은 꼴', () => {
-  it('받은 값만 짧게(연결됨 · 켜짐 · 서버 값 없음 · 배터리 % · 최고 관절 온도) · 긴 까닭은 줄이지 않고 title 로', () => {
-    const r = { battery: 71.6024, robotInfo: { temperature: { joints: Array.from({ length: 12 }, (_, i) => (i === 0 ? 48.4 : 30)), age_s: 0 } } } as unknown as Robot;
-    expect(checkShort('server', 'ok', '이 화면이 관제 서버와 연결되어 있습니다.', r)).toBe('연결됨');
-    expect(checkShort('agent', 'ok', '로봇 상태를 받고 있습니다.', r)).toBe('켜짐 · 상태 받는 중');
-    expect(checkShort('wifi', 'none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.', r)).toBe('서버 값 없음');
-    expect(checkShort('sensors', 'none', '카메라 · 라이다 목록을 받지 못했습니다.', r)).toBe('목록 없음');
-    expect(checkShort('body', 'none', '로봇이 연결되어 있지 않아 지금 값이 없습니다.', r)).toBe('지금 값 없음');
-    expect(checkShort('power', 'none', '배터리 72 % · 관절 값 없음 · …', r)).toBe('71 % · 최고 관절 온도 48 °C');
+describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 막힌 줄에서 멈춤', () => {
+  const joints = { temperature: { joints: Array.from({ length: 12 }, (_, i) => (i === 0 ? 48.4 : 30)), age_s: 0 } };
+  const live = { metrics: { link: 'wifi', gait_mode: 'start', policy_hz: 50, rtt_ms: 38, lidar_hz: 2, imu_hz: 20 }, posture: { state: 'STANDING' } };
+  it('차례 = 서버 → foothold-robot → Wi-Fi → 걷기 정책 → 몸통 → 센서 → 배터리 · 관절 · 받은 값만 짧게', () => {
+    const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 71.6024, robotInfo: joints } as unknown as Robot;
+    const l = seqLines(r, true, live, false);
+    expect(l.map((x) => x.key)).toEqual(['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power']);
+    expect(l.map((x) => x.value)).toEqual(['연결됨', '켜짐 · 응답 38 ms', 'Wi-Fi 연결', 'START 실행 중 · 50 Hz', '서 있음', '라이다 · IMU 받는 중', '71 % · 최고 관절 온도 48 °C']);
+    expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
+    expect(checkLooks(l, null)).toEqual(Array(7).fill('ok'));
+  });
+  it('실제 · 데모 로봇이 끊기면 2 번째에서 멈추고 그 아래는 빈 동그라미 · 막힌 줄에 까닭과 할 일', () => {
+    const r = { id: 'r', name: 'Go2 X', online: false, status: 'IDLE', battery: null } as unknown as Robot;
+    const l = seqLines(r, true, null, false);
+    expect(l[1]).toMatchObject({ state: 'blocked', value: '응답 없음' });
+    expect(l[1].fix).toContain('로봇 전원과 현장 Wi-Fi');
+    expect(checkHead(l, '15:43', null)).toBe('15:43 · 2 번째에서 멈춤');
+    expect(checkLooks(l, null)).toEqual(['ok', 'bad', 'wait', 'wait', 'wait', 'wait', 'wait']);
+  });
+  it('시뮬 Wi-Fi 는 같은 자리 회색(재지 않음) · 재는 중이면 앞은 결과 · 지금 줄은 돎 · 뒤는 빈 동그라미', () => {
+    const r = { id: 'r', name: 'K-09', sim: true, online: true, status: 'IDLE', battery: 53 } as unknown as Robot;
+    const l = seqLines(r, true, live, true);
+    expect(l[1].value).toBe('시뮬 서버 · 켜짐 · 응답 38 ms');
+    expect(l[2]).toMatchObject({ state: 'skip', value: '시뮬 로봇은 재지 않음' });
+    expect(checkLooks(l, 3)).toEqual(['ok', 'ok', 'off', 'run', 'wait', 'wait', 'wait']);
+    expect(checkHead(l, '15:42', 3)).toBe('점검 중 · 4 / 7');
+  });
+  it('서버가 값을 보내지 않는 줄은 회색 「서버 값 없음」 · 멈추지 않음', () => {
+    const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 50 } as unknown as Robot;
+    const l = seqLines(r, true, { metrics: {} }, false);
+    expect(l[2]).toMatchObject({ state: 'none', value: '서버 값 없음' });
+    expect(l[3]).toMatchObject({ state: 'none', value: '서버 값 없음' });
+    expect(checkHead(l, '09:00', null)).toMatch(/^09:00 · \d 곳 값 없음$/);
   });
 });
 

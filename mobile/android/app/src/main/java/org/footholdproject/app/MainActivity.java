@@ -37,7 +37,7 @@ public class MainActivity extends BridgeActivity {
         + "return [document.querySelector('[data-drive]')!==null,n?n.getAttribute('data-nearby-scan'):null,g?[String(g.seq),String(g.url),String(g.code)]:null,"
         + "l?[String(l.seq),String(l.host),String(l.port)]:null,w?[w.getAttribute('data-wifi-network-scan'),location.href]:null,"
         + "location.hostname!=='localhost'&&location.protocol==='https:'||location.protocol==='http:',t?t.getAttribute('data-open-tether'):null]})()";
-    private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{24}\\.[A-Za-z0-9_-]{43}");
+    private static final java.util.regex.Pattern LINK = java.util.regex.Pattern.compile("[A-Za-z0-9_-]{24}\\.[A-Za-z0-9_-]{43}(\\.[A-Za-z0-9_-]{1,64})?");
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean drive, resumed;
     private int pollGen;   // 가려지면 +1 — 그 전에 요청한 늦은 읽기 결과는 버린다(중계·찾기를 다시 켜지 않게)
@@ -81,7 +81,7 @@ public class MainActivity extends BridgeActivity {
         takeLink(intent);
     }
 
-    /** 앱 열기 QR: foothold://link#<24자 코드>.<43자 키>. 꼴이 맞을 때만 들고 있는다(로그 · 저장 0) */
+    /** 앱 열기 QR: foothold://link#<24자 코드>.<43자 키>[.<로봇 id>] (로봇 id = 등록된 로봇 Wi-Fi 바꾸기 · B2). 꼴이 맞을 때만 들고 있는다(로그 · 저장 0) */
     private void takeLink(Intent intent) {
         if (intent == null || intent.getData() == null) return;
         android.net.Uri u = intent.getData();

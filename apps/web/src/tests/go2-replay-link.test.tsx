@@ -6,6 +6,7 @@ import { App } from '../App';
 import { ROBOTS, USERS } from './fixtures';
 import { fleetRow } from './fleetRow';
 import { sim } from '../phone';
+import { RealView } from '../screens/fleet';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,29 +27,20 @@ const SIM = { ...ROBOTS[0], id: 'sim-1', name: '시뮬-1', sim: true };
 const check = async () => { act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="점검"]')!.click(); }); await flush(); };
 
 describe('실기 보기 열기(로봇 탭 실기 상세)', () => {
-  it('운영자 집중 화면: 고른 실기의 실기 보기 단추, 시뮬 탭에는 Go2 실기 보기 없음', async () => {
+  // B2(팀장 12/02 16:38): 로봇 탭 점검 칸의 「실기 보기」 칸은 예전 잔재라 뺌(실제 로봇 화면은 조종 탭 보기 칸). 옛 관제 상세 Side 의 RealView 는 그대로(아래 지도 고르기 시험)
+  it('로봇 탭 점검 칸에는 실기 보기 단추 없음(운영자 · 총괄) · 시뮬 탭에도 없음', async () => {
     await mount('u-lee', [...ROBOTS, { ...SIM, owner: 'u-lee' }]);
-    const real = ROBOTS.find((r) => r.owner === 'u-lee' && !r.sim)!;
-    expect(box.querySelector('[data-robot-head] [data-robot-name]')!.textContent).toBe(real.name);
-    expect(box.querySelector('[data-go2-open]')).toBeNull(); await check();
-    expect(box.querySelector('[data-go2-open]')!.getAttribute('href')).toBe(href(real.id));
-    expect(box.querySelector('[data-go2-open]')!.textContent).toBe('실기 보기 열기');
-    const note = box.querySelector('[data-go2-note]')!.textContent!;   // 운영 화면에 개발자 용어 없음(03-UX-SPEC)
-    expect(note).toContain('지도와 맞지 않을 수 있습니다');
-    expect(note).not.toMatch(/원점|기동|미확인|전용/);
+    await check();
+    expect(box.querySelector('[aria-label="점검"]')).not.toBeNull();
+    expect(box.querySelector('[data-go2-open], [data-go2-map]')).toBeNull();
+    expect(box.textContent).not.toContain('실기 보기 열기');
     act(() => { location.hash = '#/sim'; }); await flush();
     expect(box.querySelector('[data-go2-replay], [data-go2-open]')).toBeNull();
-    expect(box.textContent).not.toContain('Go2 실기 보기');
-  });
-  it('총괄: 실기 줄을 고르고 점검 창을 열면 실기 보기 단추(창을 닫으면 없음)', async () => {
+    act(() => root?.unmount()); root = null; box.remove();
     await mount('u-kim');
-    expect(box.querySelector('[data-go2-open]')).toBeNull();
-    const real = ROBOTS.find((r) => !r.sim)!;
-    act(() => { fleetRow(box, real.name).click(); }); await flush();
+    act(() => { fleetRow(box, ROBOTS.find((r) => !r.sim)!.name).click(); }); await flush();
     await check();
-    expect(box.querySelector('[aria-label="점검"] [data-go2-open]')!.getAttribute('href')).toBe(href(real.id));
-    act(() => { box.querySelector<HTMLElement>('.u4 .seg2 [data-seg="조종"]')!.click(); }); await flush();   // 점검 → 조종
-    expect(box.querySelector('[data-go2-open]')).toBeNull();
+    expect(box.querySelector('[aria-label="점검"] [data-go2-open]')).toBeNull();
   });
   it('지도 고르기: 로봇이 있는 층이 기본, 3D 지도 판은 그 시뮬 지형으로 열고(누르는 순간 지형 사본), 지형 없는 판은 꺼짐 + 이유, 지도 없이는 기본 지형', async () => {
     const TREE = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [
@@ -68,7 +60,9 @@ describe('실기 보기 열기(로봇 탭 실기 상세)', () => {
       if (path === '/map-versions/v1/simulation-twin') return ok({ error: { code: 'NOT_FOUND', message: '없음' } }, 404);
       return ok({ items: [], next_cursor: null });
     };
-    await mount('u-lee', ROBOTS.map((r) => (r.id === real.id ? real : r)), '#/fleet', fetcher); await flush(); await check();
+    vi.stubGlobal('fetch', fetcher);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<RealView r={real as never} />); }); await flush(); await flush();
     const pickEl = () => box.querySelector('[data-go2-map]') as HTMLSelectElement, open = () => box.querySelector('[data-go2-open]') as HTMLAnchorElement;
     expect(Array.from(pickEl().options).map((o) => o.textContent)).toEqual(['지도 없이(기본 지형)', '본관 · 본동 1층', '본관 · 본동 2층']);   // 판 없는 3층은 없음
     expect(pickEl().value).toBe('f1');

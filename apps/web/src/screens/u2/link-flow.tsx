@@ -31,6 +31,7 @@ export const T = {
   unread: '로봇이 QR을 읽지 못했어요.', wrong: '비밀번호가 맞지 않아요.', wrongPhone: '비밀번호가\n맞지 않아요.', expired: '등록 시간이 지났어요.',
   done: '입력 완료', again: '다시 비추기', repass: '비밀번호 다시 입력', restart: '다시 시작',
   pick: '망을 선택하세요', psk: '비밀번호 입력', hotspot: '이 폰 핫스팟 쓰기', settings: 'Android 설정 열기',
+  switching: '로봇이 새 망으로 옮기는 중', joined: '새 망에 붙음 · 서버 확인 중', moveNext: '못 붙으면 1 분 안에 옛 망으로 돌아옵니다', wifiQr: 'Wi-Fi QR',
   noScan: '이 폰에서는 주변 망을 읽지 못했어요. 망 이름을 직접 입력하세요.', closed: 'PC 에서 로봇 추가 창을 닫았어요.',
   badKey: '등록 QR 을 풀지 못했어요. PC 의 앱 열기 QR 을 다시 읽어 주세요.', noSetup: '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.',
   noLink: '이 서버는 아직 폰 Wi-Fi 연결을 지원하지 않아요. 서버를 새 판으로 올린 뒤 다시 열어 주세요.',
@@ -47,13 +48,17 @@ type Opts = {
   /** 로봇이 QR 을 읽음(READ). PC 만: 등록(confirm)하고 로봇을 돌려준다 */
   read?: (s: PairingOfferStatus, signal: AbortSignal) => Promise<RobotSummary>;
   paired: (robot: RobotSummary | string, via: 'QR' | '6 자리', serial?: string) => void;
+  /** 등록된 로봇의 「Wi-Fi 바꾸기」(B2 · 조정 17:10): 새 망만 담은 QR(wifi_only) · 등록 안 함 · 로봇이 새 망에 붙으면(PAIRED) 끝.
+   *  못 붙으면 에이전트가 1 분 안에 옛 망으로 돌아가 RETURNED 를 알린다(에이전트 ff36ebd3 join_wifi) → 까닭 글 */
+  robotId?: string;
 };
 
 /** 짝 맺기 세션 한 판의 상태 · 동작(PC · 폰 같이 씀) */
-export function useLink({ side, keyText, cancel, name, open, read, paired }: Opts) {
+export function useLink({ side, keyText, cancel, name, open, read, paired, robotId }: Opts) {
   const [link, setLink] = useState<PairingLink | null>(null), [code, setCode] = useState('');
   const [psk, setPsk] = useState(''), [draft, setDraft] = useState<string | null>(null);
   const [fault, setFault] = useState<LinkFault>(null), [why, setWhy] = useState(''), [gone, setGone] = useState('');
+  const [stage, setStage] = useState<'SWITCHING' | 'JOINED' | null>(null);
   const [busy, setBusy] = useState(false), [offerExp, setOfferExp] = useState<number | null>(null), [clock, setClock] = useState(Date.now);
   const linkRef = useRef<PairingLink | null>(null), shown = useRef<{ offer: string; at: number } | null>(null);
   const done = useRef(false), confirming = useRef(false), claiming = useRef(false), halt = useRef(false), cb = useRef({ read, paired, name });
@@ -84,8 +89,11 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
       if (op.signal.aborted) return;
       const exp = Date.parse(s.expires_at);
       setOfferExp(Number.isFinite(exp) ? exp : null);
-      if (s.state === 'PAIRED' && s.robot_id) { finish(s.robot_id, 'QR', s.robot_serial ?? undefined); return; }
-      if (s.state === 'READ' && s.pairing_id && s.robot_serial) {
+      if (robotId) {   // Wi-Fi 바꾸기: 등록(READ → confirm)은 없다. 새 망에 붙어 서버에 다시 오면 PAIRED
+        if (s.wifi_only === true && s.state === 'PAIRED') { finish(robotId, 'QR'); return; }
+        setStage(s.wifi_stage === 'SWITCHING' || s.wifi_stage === 'JOINED' ? s.wifi_stage : null);
+      } else if (s.state === 'PAIRED' && s.robot_id) { finish(s.robot_id, 'QR', s.robot_serial ?? undefined); return; }
+      if (!robotId && s.state === 'READ' && s.pairing_id && s.robot_serial) {
         if (cb.current.read && !confirming.current && !claiming.current) {   // 6 자리 등록 중이면 QR 쪽은 기다린다(두 길로 두 번 등록 금지)
           confirming.current = true;
           try { finish(await cb.current.read(s, op.signal), 'QR', s.robot_serial); }
@@ -100,6 +108,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
           : { kind: 'failed', text: (reason && FAIL[reason]) || FAIL.QR_INVALID });
         return;
       }
+      if (s.wifi_stage) return;   // 로봇이 읽고 망을 옮기는 중: 「읽지 못했어요」 시계를 세지 않는다
       if (shown.current?.offer !== l.offer_id) shown.current = { offer: l.offer_id!, at: Date.now() };
       else if (shown.current && Date.now() - shown.current.at >= UNREAD_MS) setFault((f) => f ?? { kind: 'unread' });
     };
@@ -111,7 +120,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
         if (op.signal.aborted) return;
         if (!id && 'code' in l && typeof l.code === 'string') setCode(l.code);
         apply(l);
-        if (l.robot_id) { finish(l.robot_id, 'QR'); return; }
+        if (l.robot_id && (!robotId || l.robot_id === robotId)) { finish(l.robot_id, 'QR'); return; }
         if (l.step === 'QR' && l.offer_id) await offer(l);
         setGone(''); setClock(Date.now());
       } catch (e) {
@@ -133,7 +142,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps -- 한 판에 한 번(세션은 창이 닫힐 때 닫는다)
 
   const plain = useMemo(() => (link?.sealed ? unseal(keyText, link.sealed) : null), [link?.sealed?.mac, keyText]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const qr = useMemo(() => (plain && link?.ssid ? setupQr(plain.code, link.ssid, plain.psk) : null), [plain, link?.ssid]);
+  const qr = useMemo(() => (plain && link?.ssid ? setupQr(plain.code, link.ssid, plain.psk, !!robotId) : null), [plain, link?.ssid]);
   const badKey = !!link?.sealed && !plain;
   const secs = offerExp ? Math.max(0, Math.ceil((offerExp - clock) / 1000)) : 0;
   const ssid = draft ?? link?.ssid ?? '';
@@ -153,7 +162,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
     setBusy(true); setWhy(''); setFault(null); halt.current = false;
     try {
       if (net !== l.ssid) apply(await api.updatePairingLink(l.link_id, { ssid: net }, cancel));
-      const o = await api.newPairingOffer(cancel, { network: { ssid: net } });
+      const o = await api.newPairingOffer(cancel, { network: { ssid: net }, ...(robotId && { robot_id: robotId }) });
       if (!o.setup) { setFault({ kind: 'failed', text: T.noSetup }); return; }
       const box = seal(keyText, side, { code: o.code, psk: secret });
       secret = '';
@@ -164,7 +173,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
     } catch (e) { const f = e as ApiFail; if (f.code !== 'CANCELED') setWhy(f.message || 'QR을 만들지 못했습니다. 잠시 뒤 다시 시도하세요.'); }
     finally { secret = ''; setBusy(false); }
   };
-  const retry = () => { halt.current = false; setFault(null); setPsk(''); shown.current = null; void patch({ clear: true }); };
+  const retry = () => { halt.current = false; setFault(null); setStage(null); setPsk(''); shown.current = null; void patch({ clear: true }); };
   const again = () => { if (shown.current) shown.current = { ...shown.current, at: Date.now() }; setFault(null); };
   /** 6 자리(로봇이 말해 주는 숫자) → claim → 등록. 실패면 까닭 글 */
   const claim = async (digits: string) => {
@@ -179,7 +188,7 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
     finally { claiming.current = false; }
   };
   const hotspot = (on: boolean) => { setPsk(''); setDraft(on ? '' : null); void patch(on ? { hotspot: true } : { hotspot: false }); };
-  return { link, code, psk, setPsk, ssid, setDraft, pick, submit, retry, again, claim, hotspot, patch, busy, fault: badKey ? { kind: 'failed' as const, text: T.badKey } : fault, why, gone, qr, live, secs };
+  return { link, code, psk, setPsk, ssid, setDraft, pick, submit, retry, again, claim, hotspot, patch, busy, fault: badKey ? { kind: 'failed' as const, text: T.badKey } : fault, why, gone, qr, live, secs, robotId, stage };
 }
 export type LinkState = ReturnType<typeof useLink>;
 
@@ -207,7 +216,7 @@ const faultText = (f: LinkFault, phone: boolean) => !f ? '' : f.kind === 'failed
 export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: string; code: ReactNode }) {
   const { link } = s, phone = !!link?.phone, [open, setOpen] = useState(false), field = useRef<HTMLDivElement>(null);
   const nets = link?.networks ?? [];
-  const openArt = useMemo(() => (s.code ? qrGraphic(linkFromQr(s.code, keyText)) : null), [s.code, keyText]);
+  const openArt = useMemo(() => (s.code ? qrGraphic(linkFromQr(s.code, keyText, s.robotId)) : null), [s.code, keyText, s.robotId]);
   useEffect(() => {
     if (!open) return;
     const off = (e: PointerEvent) => { if (!field.current?.contains(e.target as Node)) setOpen(false); };
@@ -215,7 +224,7 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
     return () => removeEventListener('pointerdown', off);
   }, [open]);
   const f = s.fault, warn = !!f, qrStep = link?.step === 'QR';
-  const status = s.gone ? s.gone : !phone ? T.openFirst : f ? faultText(f, false) : s.live ? T.waiting
+  const status = s.gone ? s.gone : !phone ? T.openFirst : f ? faultText(f, false) : s.stage ? (s.stage === 'SWITCHING' ? T.switching : T.joined) : s.live ? T.waiting
     : link?.hotspot ? T.hotspotPc : !s.ssid ? T.pickFirst : !PSK_OK(s.psk) && !qrStep ? T.pskFirst : s.busy ? 'QR 을 만드는 중' : T.pskFirst;
   const showQr = s.live || f?.kind === 'unread';
   const button = f?.kind === 'wrong' ? [T.repass, s.retry] as const : f?.kind === 'unread' ? [T.again, s.again] as const
@@ -224,7 +233,7 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
   return <>
     <section className="addf-card link-qr" data-link-qr={!phone ? 'open' : showQr ? 'setup' : 'blank'}>
       <div className="link-qr-slot">{!phone ? openArt ? <LinkQr art={openArt} label={T.openQr} /> : <Blank />
-        : showQr && s.qr ? <LinkQr art={s.qr} label="로봇 등록 QR" /> : <Blank />}</div>
+        : showQr && s.qr ? <LinkQr art={s.qr} label={s.robotId ? T.wifiQr : '로봇 등록 QR'} /> : <Blank />}</div>
       <p className="addf-small" data-u2-left={showQr || undefined}>{!phone ? T.openQr : showQr ? left(s.secs) : T.pickHint}</p>
     </section>
     <section className="addf-card link-side" data-link-step={link?.step ?? 'PICK'}>
@@ -250,7 +259,7 @@ export function PcLinkConnect({ s, keyText, code }: { s: LinkState; keyText: str
               <b translate="no">{n.ssid}</b><small>{netNote(n)}</small></div>)}</div>}
         </div></div>
       <div className="link-area"><div className="link-stp"><b>2</b>폰 화면을 로봇 얼굴 카메라에 비추기</div>
-        <Camera live={s.live && !f} text={status} small={s.live && !f ? T.next : undefined} warn={warn || !!s.gone} /></div>
+        <Camera live={s.live && !f} text={status} small={s.live && !f ? (s.robotId ? T.moveNext : T.next) : undefined} warn={warn || !!s.gone} /></div>
       {showQr ? <div className="link-code">{code}</div> : <span className="addf-fill" />}
       {s.why && <p className="addf-msg" role="alert">{s.why}</p>}
       {button && <button type="button" className={`addf-big link-big${button[0] === T.done && !ready ? ' inactive' : ''}`} data-link-btn={button[0]}
@@ -286,14 +295,14 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
   }, [scan]);   // eslint-disable-line react-hooks/exhaustive-deps
   const f = s.fault, nets = link?.networks ?? [], picked = nets.find((n) => n.ssid === s.ssid);
   const showQr = (s.live || f?.kind === 'unread') && !!s.qr, qrSide = showQr || qrStep || !!f;
-  const status = s.gone ? s.gone : f ? faultText(f, true) : s.live ? T.waiting : hot ? T.hotspotPhone : !s.ssid ? T.pickFirst : T.pskFirst;
+  const status = s.gone ? s.gone : f ? faultText(f, true) : s.stage ? (s.stage === 'SWITCHING' ? T.switching : T.joined) : s.live ? T.waiting : hot ? T.hotspotPhone : !s.ssid ? T.pickFirst : T.pskFirst;
   const button = f?.kind === 'wrong' ? [T.repass, s.retry] as const : f?.kind === 'unread' ? [T.again, s.again] as const
     : f ? [T.restart, s.retry] as const : !qrStep && !picking ? [T.done, () => void s.submit()] as const : null;
   const ready = !s.busy && SSID_OK(s.ssid.trim()) && PSK_OK(s.psk);
   const stp = (n: number, t: string, cls = '') => <div className={`stp${cls}`}><i>{n}</i>{t}</div>;
   const camera = <div className={`camera scan-live${s.live && !f ? '' : ' scan-idle'}${f || s.gone ? ' warn' : ''}`} data-link-camera>
     <ConnectArt still={!(s.live && !f)} />
-    <div className="scan-copy" role="status"><b>{status}</b>{s.live && !f && <small>{T.next}</small>}</div></div>;
+    <div className="scan-copy" role="status"><b>{status}</b>{s.live && !f && <small>{s.robotId ? T.moveNext : T.next}</small>}</div></div>;
   return <section className={`proto pv u2 u2-offer link-phone${light ? ' light' : ''}`} aria-label="실기 로봇 추가" data-pair="link" data-link-step={link?.step ?? 'PICK'}>
     <div className="bgcam" />
     <div className="g dk top"><button className="bk" type="button" aria-label="닫기" onClick={close}>{BACK}</button><b>실기 로봇 추가</b>
@@ -301,7 +310,7 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
     {scan && <i hidden data-wifi-network-scan={scan} />}
     {tether && <i hidden data-open-tether={tether} />}
     {qrSide ? <div className="g side left" data-link-qr={showQr ? 'setup' : 'blank'}><div className="ph-qr-center">
-      <div className="ph-qr">{showQr ? <LinkQr art={s.qr!} label="로봇 등록 QR" /> : <Blank />}</div>
+      <div className="ph-qr">{showQr ? <LinkQr art={s.qr!} label={s.robotId ? T.wifiQr : '로봇 등록 QR'} /> : <Blank />}</div>
       {showQr && <p className="qr-timer" data-u2-left>{left(s.secs)}</p>}</div></div>
     : <div className="g dk side left" data-link-left={picking ? 'list' : 'fields'}>
       {stp(1, hot ? T.hotspot : picking ? '현장 Wi-Fi 고르기' : '현장 Wi-Fi')}
@@ -327,7 +336,7 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
         <div className="field2">{showQr && WIFI_IC}<span translate="no">{s.ssid}</span>{showQr && picked && <small>{picked.signal >= 70 ? '신호 좋음' : `${picked.signal}%`}</small>}</div></>}
       {stp(2, '폰 화면을 로봇 얼굴 카메라에 비추기', qrSide ? ' scan-stp' : '')}
       {camera}
-      {showQr && <div className="ph-code"><Digits claim={s.claim} /></div>}
+      {showQr && !s.robotId && <div className="ph-code"><Digits claim={s.claim} /></div>}
       {hot && !qrSide && <button type="button" className="field2 hotspot-settings" data-link-settings onClick={() => setTether(Date.now().toString(36))}>{T.settings}</button>}
       {s.why && <p className="u2-code-why" role="alert">{s.why}</p>}
       {button && <button type="button" className={`prim in-panel${button[0] === T.done && !ready ? ' inactive' : ''}`} data-link-btn={button[0]}
@@ -337,10 +346,10 @@ export function PhoneLink({ s, close }: { s: LinkState; close: () => void }) {
 }
 
 /** 폰: 앱 열기 QR 초대로 합류한 한 판. 등록(PC 가 READ 에서 · 또는 6 자리)이 끝나면 그 로봇으로 paired */
-export function PhoneLinkStage({ invite, names, cancel, close, paired }: { invite: { code: string; key: string }; names: string[]; cancel?: AbortSignal; close: () => void; paired: (r: RobotSummary) => void }) {
+export function PhoneLinkStage({ invite, names, cancel, close, paired }: { invite: { code: string; key: string; robot?: string }; names: string[]; cancel?: AbortSignal; close: () => void; paired: (r: RobotSummary) => void }) {
   const name = useMemo(() => nextName(names), []);   // eslint-disable-line react-hooks/exhaustive-deps
   const [why, setWhy] = useState('');
-  const s = useLink({ side: 'PHONE', keyText: invite.key, cancel, name,
+  const s = useLink({ side: 'PHONE', keyText: invite.key, cancel, name, robotId: invite.robot,
     open: (signal) => api.joinPairingLink(invite.code, signal),
     paired: (robot) => {
       if (typeof robot !== 'string') { paired(robot); return; }

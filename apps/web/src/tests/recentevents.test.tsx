@@ -35,6 +35,15 @@ describe('최근 사건(D20)', () => {
     expect(box.querySelector('[aria-label="최근 사건"]')!.textContent).toContain('K-02: 기타 사건');
     expect(box.querySelector('[data-ev-code]')!.textContent).toBe('SOMETHING_NEW');
   });
+  it('merge(B2 로봇 탭 상세): 잇단 같은 사건(코드 · 문장 같음)은 한 줄 · 「n번」 · 따로 「최근 문제」 줄 없음', async () => {
+    const same = ['1', '2', '3', '4'].map((i) => ({ ...ev(i, 'POLICY_STALE', 'WARN'), message: '조종 권한을 확인하지 못해 요청을 거절함' } as Ev));
+    vi.spyOn(api, 'events').mockResolvedValue({ items: [...same, ev('5', 'AGENT_CONNECTED')], next_cursor: null });
+    await render(<RecentEvents robot="r-a" open code merge />); await flush();
+    const rows = [...box.querySelectorAll('[aria-label="최근 사건"] li')];
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector('[data-repeat]')!.getAttribute('data-repeat')).toBe('4');
+    expect(box.querySelector('[data-recent-trouble]')).toBeNull();
+  });
   it('옵션 없이(다른 자리)는 접힌 채 · 코드 없음', async () => {
     vi.spyOn(api, 'events').mockResolvedValue({ items: [ev('1', 'CODE_1')], next_cursor: null });
     await render(<RecentEvents robot="r-a" />); await flush();
@@ -42,6 +51,6 @@ describe('최근 사건(D20)', () => {
     expect(box.querySelector('[data-ev-code]')).toBeNull();
   });
   it('로봇 탭 상세는 open · code 로 부른다', () => {
-    expect(detailSrc).toMatch(/<RecentEvents robot=\{r\.id\} cancel=\{c\.cancel\} open code \/>/);
+    expect(detailSrc).toMatch(/<RecentEvents robot=\{r\.id\} cancel=\{c\.cancel\} open code merge \/>/);   // B2: 잇단 같은 사건은 한 줄 · 횟수
   });
 });
