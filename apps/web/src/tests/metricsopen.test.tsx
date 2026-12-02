@@ -36,7 +36,7 @@ describe('데이터 정보 칸 = 센서 흐름 네 줄(W106 · 팀장 11/30 20:5
     const r = (s: object, rx: object, sim = false) => sensorRows({ ...ON, ...s } as never, sim, rx);
     show({ ...ON, metrics: { cam_fps: 10, lidar_hz: 10 } });   // 화면이 아무 판도 받지 않음
     expect(td('cam_fps')).toBe('안 받음 / 10 fps'); expect(td('lidar_hz')).toBe('안 받음 / 10.0 Hz');
-    expect(td('depth_fps')).toBe('재지 않음');   // 둘 다 없음 = 까닭 글 하나(실기 깊이 = 서버가 재지 않음)
+    expect(td('depth_fps')).toBe(NONE);   // 둘 다 없음 = 줄표 하나(실기 깊이도 시뮬과 같은 규칙 · 팀장 12/03 04:35 옛 「재지 않음」)
     show({ ...ON, metrics: { lidar_hz: 2, imu_hz: 20 } }, true);
     expect(td('cam_fps')).toBe(NONE); expect(td('depth_fps')).toBe(NONE);   // 12/03 조정 04:14: 시뮬 앞 카메라 · 깊이도 센서(현장 3D) · 못 만들 때만 줄표(옛 「실기에서만」 아님)
     const sim = r({ metrics: { lidar_hz: 2 } }, { cam_fps: 2.5 }, true);

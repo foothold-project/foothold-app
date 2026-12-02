@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import u4src from '../screens/u4/robotu4.tsx?raw';
+import islesrc from '../screens/u4/island.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
 import tilesrc from '../proto/tileview.ts?raw';
 import { ORBIT0, orbitBack, orbitCam } from '../orbit3';
@@ -33,8 +34,8 @@ describe('5 · 보기 단추 점', () => {
 
 describe('6 · 7 키 줄', () => {
   it('줄고 펴지는 동안 글이 다시 접히지 않음 · 마우스 올린 동안 펼친 채', () => {
-    expect(flat).toContain('.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}');
-    expect(u4src).toContain("el.setAttribute('data-morph', '')");
+    expect(flat).not.toContain('.u4 .ctl .keys[data-morph]');   // 12/03 그림 155~157: 보간 중 꼴을 바꾸는 규칙 없음(글은 끝 크기에서 한 번 배치)
+    expect(islesrc).toContain("el.setAttribute('data-morph', '')"); expect(islesrc).toContain('clipPath: `inset(');
     expect(u4src).toContain('onMouseLeave={() => hoverKeys(false)}');
   });
 });

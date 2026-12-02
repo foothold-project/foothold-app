@@ -45,7 +45,7 @@ export type Row = { k: string; name: string; v: string | null; unit: string; ton
 export type Rx = { cam_fps?: number | null; lidar_hz?: number | null; depth_fps?: number | null };
 /** 로봇 왕복 지연(ms) 한 원천: 머리 연결 칸 · 왕복 칩 · 펼친 표가 같이 씀(D6). metrics.rtt_ms, 없으면 state.latency_ms(같은 값) · metrics null(낡은 상태)이면 없음 */
 export const rttOf = (s: St): number | null => { const v = s?.metrics === null ? null : s?.metrics?.rtt_ms ?? s?.latency_ms; return v == null || !Number.isFinite(v) ? null : v; };
-export const DEPTH_UNMEASURED = '재지 않음', RX_IDLE = '안 받음';
+export const RX_IDLE = '안 받음';
 export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: Row[] } {
   const gone = s?.metrics === null, m: Metrics = s?.metrics ?? {}, n = (x: number | null | undefined, d = 0) => (x == null || !Number.isFinite(x) ? null : x.toFixed(d));
   const body = gone ? [] : (s?.robot_info?.temperature?.body ?? []).filter((x): x is number => typeof x === 'number');
@@ -69,16 +69,14 @@ export function metricRows(s: St, sim = false, rx?: Rx): { chips: Row[]; rest: R
   if (rx) for (const r of [...chips, ...rest]) if (r.k === 'cam_fps' || r.k === 'lidar_hz' || r.k === 'depth_fps') { r.side = r.v; r.v = n(rx[r.k], 1); }
   // mai 13:01 · app-lx 12:59: 화면이 그 영상을 안 받는 중(칸을 안 열어 소켓 닫힘)이면 「없음」 대신 로봇 값을 앞에 (옛: 받은 값 없음 → 「없음 · 로봇 쪽 15.4 Hz」)
   for (const r of [...chips, ...rest]) if (r.v == null && r.side != null) { r.v = r.side; r.side = null; r.idle = true; }
-  // depth_fps: 서버가 재지 않아 늘 null (app-lx 12:59). 화면이 깊이를 받으면 받은 주기, 아니면 「없음」 대신 「재지 않음」
-  const dep = rest.find((r) => r.k === 'depth_fps');
-  if (dep && dep.v == null && !gone && !sim && s?.metrics) dep.note = DEPTH_UNMEASURED;
+  // depth_fps: 서버가 재지 않아 늘 null (app-lx 12:59). 화면이 깊이를 받으면 받은 주기, 아니면 다른 줄 · 시뮬과 같이 줄표 하나(팀장 12/03 04:35 「시뮬도 값」 · 실기만 「재지 않음」 글이던 것)
   if (sim) for (const r of [...chips, ...rest]) if (r.v == null && r.side == null && SIM_NOT_MADE.has(r.k)) r.simNone = true;
   const pol = rest.find((r) => r.k === 'policy_hz')!;
   if (pol.v == null && !gone && s?.metrics) pol.note = !sim ? REAL_NONE : s?.posture?.state === 'TRANSITIONING' ? undefined : POLICY_REST;
   return { chips, rest };
 }
 // rt 는 이 칸이 보일 글 · 색이 바뀔 때만 다시 그림(날 값 비교는 10 Hz 잡음까지 앱 전체를 다시 그림 · Codex)
-showMetrics((s) => JSON.stringify(sensorRows(s as St)));   // W106: 칸에 보이는 네 줄만 비교
+showMetrics((s) => JSON.stringify([sensorRows(s as St), rttOf(s as St) == null]));   // W106: 칸에 보이는 네 줄 · 머리 연결 칸 왕복(D6 한 원천 · metrics null 이면 왕복도 빔 · 옛 깊이 「재지 않음」 글이 바뀌며 우연히 다시 그리던 것)
 /** W106 데이터 정보 칸 = 센서 흐름 네 줄(팀장 11/30 20:50 승인 · 제안 v8 「데이터 정보 칸」 · mai 21:21). 연결 지연 · 배터리 · 관절 온도 · 조종자 · 걷기 모드는 위 상태 줄에 있어 뺌.
  *  정책 · 앞 카메라 지연 · 본체 온도 · 링크도 센서 흐름이 아니라 뺌. 줄은 값이 없어도 늘 넷(회색 점 = 안 옴) */
 export const SENSOR_ROWS = ['cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz'] as const;
