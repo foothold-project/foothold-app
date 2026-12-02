@@ -79,6 +79,7 @@ class Robot(Tenant, Base):
     # Demo robots run the day cycle in simulation; real robots stay false (0039).
     demo: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text('false'))
     equipment_tier: Mapped[str | None] = mapped_column(Text)  # 'STANDARD' | 'UPPER' | null, admin-set display attribute
+    shift_group: Mapped[str] = mapped_column(Text, default='ON_DUTY', server_default=text("'ON_DUTY'"))  # 'ON_DUTY' | 'STANDBY', 운용 조 (12/02)
     default_gait: Mapped[str | None] = mapped_column(Text)  # GaitName | null, robot settings default (0043)
     disconnected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # sim 「연결 끊기」 (0044)
     max_speed_mps: Mapped[float | None] = mapped_column(Float)  # per-robot planar speed cap, simulation only (0047)
@@ -108,6 +109,7 @@ class Robot(Tenant, Base):
                         "AND serial IS NULL AND sim_state = 'IDLE')", name='robot_history_only'),
         Index('robots_history_org_name', 'org_id', 'name', unique=True, postgresql_where=text('history_only')),
         CheckConstraint("equipment_tier IS NULL OR equipment_tier IN ('STANDARD','UPPER')", name='robot_equipment_tier'),
+        CheckConstraint("shift_group IN ('ON_DUTY','STANDBY')", name='robot_shift_group'),
         CheckConstraint("default_gait IS NULL OR default_gait IN ('classic','sport','start','ame2')", name='robot_default_gait'),
         CheckConstraint('max_speed_mps IS NULL OR (simulation AND max_speed_mps > 0 AND max_speed_mps <= 1.5)', name='robot_max_speed'),
     )

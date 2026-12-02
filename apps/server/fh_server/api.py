@@ -1108,6 +1108,8 @@ def create_app(settings: Settings | None = None):
             fail(409, 'SIM_ROBOT_IDLE', '시뮬 로봇을 띄운 뒤에 담당을 바꿀 수 있습니다.')
         if 'equipment_tier' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
+        if 'shift_group' in body.model_fields_set and user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 · 대기조는 총괄 관리자만 바꿀 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
         if 'demo' in body.model_fields_set and body.demo != row.demo and user.role != 'ORG_ADMIN':
@@ -1122,6 +1124,8 @@ def create_app(settings: Settings | None = None):
             values['charge_pose'] = body.charge_pose.model_dump(mode='json')  # JSONB: UUID as text
         if 'name' in values and values['name'] is None:
             fail(400, 'VALIDATION', '이름을 입력하세요.')
+        if 'shift_group' in values and values['shift_group'] is None:
+            fail(400, 'VALIDATION', '조를 ON_DUTY 또는 STANDBY 로 보내세요.')
         if 'demo' in values and values['demo'] is None:
             fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
         # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.

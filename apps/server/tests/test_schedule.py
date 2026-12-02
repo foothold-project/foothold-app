@@ -368,3 +368,21 @@ def test_equipment_tier_is_admin_only_and_defaults_to_null(maps, seeded):
     assert next(r for r in listing if r['id'] == mine)['equipment_tier'] == 'UPPER'
     assert http.patch(P + '/robots/' + mine, headers=admin, json={'equipment_tier': 'GOLD'}).status_code == 400
     assert http.patch(P + '/robots/' + mine, headers=admin, json={'equipment_tier': None}).json()['equipment_tier'] is None
+
+
+def test_shift_group_is_admin_only_defaults_to_on_duty_and_rejects_null(maps, seeded):
+    """12/02 12:20 근무조 · 대기조. 새 로봇은 ON_DUTY, 총괄만 바꾸고 목록 · 단건이 같은 값을 낸다."""
+    http, admin, _ = maps
+    mine = str(seeded['robots']['mine'])
+    one = auth(http, 'one')  # mine 의 담당 운영자
+    assert http.get(P + '/robots/' + mine, headers=admin).json()['shift_group'] == 'ON_DUTY'
+    denied = http.patch(P + '/robots/' + mine, headers=one, json={'shift_group': 'STANDBY'})
+    assert denied.status_code == 403 and denied.json()['error']['code'] == 'FORBIDDEN'
+    done = http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': 'STANDBY'})
+    assert done.status_code == 200 and done.json()['shift_group'] == 'STANDBY'
+    listing = http.get(P + '/robots?scope=all', headers=admin).json()['items']
+    assert next(r for r in listing if r['id'] == mine)['shift_group'] == 'STANDBY'
+    assert http.patch(P + '/robots/' + mine, headers=one, json={'name': 'mine'}).json()['shift_group'] == 'STANDBY'
+    assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': 'NIGHT'}).status_code == 400
+    assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': None}).status_code == 400
+    assert http.patch(P + '/robots/' + mine, headers=admin, json={'shift_group': 'ON_DUTY'}).json()['shift_group'] == 'ON_DUTY'
