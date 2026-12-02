@@ -556,7 +556,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <Pane open={open} setOpen={setOpen} bar={`요소 ${keys.length}`} label="요소 창" pick={picker?.(keys.length)} name={name}
         head={cur ? <><button type="button" className="btn" aria-label="요소 목록으로" title="목록으로" onClick={() => setSel('')}>‹</button>
           <span className="fh-grow"><Glyph f={f} k={sel} /><span className="mx-cut">{featName(f, sel)}</span><span className="mx-tag">{featSub(f, sel, p.building.floors)}</span></span></>
-          : <span className="fh-grow">요소 {keys.length}</span>}>
+          : picker ? undefined /* 머리 「지도 요소 N」(picker) 이 있으면 「요소 N」 줄은 뺌(같은 수 두 번 · mai 05:11) */ : <span className="fh-grow">요소 {keys.length}</span>}>
         {bad && <p className="fh-msg mx-in" role="alert" tabIndex={-1} data-bad>{label(f, keyOf(bad.path))}{bad.text}</p>}
         {cur ? <div className="fh-form mx-in" role="group" aria-label="고른 요소">
           <b className="mx-sr">{label(f, sel).replace(/: $/, '')}</b>

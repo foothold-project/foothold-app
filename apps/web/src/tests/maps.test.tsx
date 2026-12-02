@@ -820,7 +820,8 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
     expect(rows().map((li) => li.getAttribute('data-el'))).toEqual(['zones.0', 'waypoints.0', 'connectors.0', 'edits.0']);
     expect(rows()[0].textContent).toContain('공사'); expect(rows()[1].textContent).toContain('계기판 A');
     expect(rows().every((li) => li.querySelector('.mx-name svg'))).toBe(true);
-    expect(pane.querySelector('.mx-head')!.textContent).toBe('요소 4');   // 접기 ▸ 는 창 맨 위 [지도 요소 | 시나리오] 줄 끝(MAP-TAB-MERGE)
+    expect(pane.querySelector('.mx-head')).toBeNull();   // 같은 수 두 번 금지(mai 12/03 05:11): 머리 「지도 요소 4」 한 줄만 · 접기 ▸ 는 그 줄 끝(MAP-TAB-MERGE)
+    expect(pane.querySelector('.mx-top')!.textContent).toContain('4');
     expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
     expect($('[aria-label="고른 요소"]')).toBeNull();
     await click(rows()[1].querySelector('.mx-name')!);
