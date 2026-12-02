@@ -3703,6 +3703,7 @@ class Realtime:
         pose = data['pose']
         context = pose.get('floor_context')
         stale_floor = pipeline_stale = False
+        agent_blank = all(pose.get(key) is None for key in ('x', 'y', 'yaw'))   # the agent's own stale sample
         if context is not None:
             token = (context['generation'], context['run_id'], context['epoch'], context['floor_rev'])
             previous = peer.floor_token
@@ -3736,9 +3737,10 @@ class Realtime:
             if fresh_pose:
                 peer.state['location_held'] = None
             elif last and last.get('x') is not None and (
-                    context is None or context.get('reason') == 'approval_unverified' and pipeline_stale):
+                    context is None and agent_blank or context is not None and context.get('reason') == 'approval_unverified' and pipeline_stale):
                 # 12/03: a stale agent sample (older than its 1 s window under load) or an approval
-                # we could not re-read in time. Gates keep seeing no location (unchanged); screens
+                # we could not re-read in time. A pose the server itself voided (alignment cleared or
+                # changed, check_pose) is not held. Gates keep seeing no location (unchanged); screens
                 # get this last verified pose with its age (robots.live_state location_shown).
                 peer.state['location_held'] = last
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
