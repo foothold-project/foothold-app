@@ -93,7 +93,7 @@ it('폰에서 조작을 통해 음성 명령 표를 열고 영어 판과 원문�
   const guide = get('[data-voice-guide]');
   expect(guide.textContent).toContain('Robot commands');
   expect(guide.textContent).toContain('Yes, Sir');
-  for (const [ko, en] of [['충전해', 'Return home'], ['임무 이어서 해', 'Resume']]) {
+  for (const [ko, en] of [['복귀', 'Return home'], ['재개', 'Resume']]) {
     const row = [...guide.querySelectorAll('.voice-command-panel li')].find((li) => li.textContent?.includes(ko));
     expect(row?.querySelector('[lang="en"]')?.textContent).toContain(en);
   }
@@ -161,9 +161,9 @@ it('폰 사용자 기본 목록은 서버의 활성 사용자 이름과 로봇 �
 });
 
 it.each([
-  ['충전해', 'return'],
+  ['복귀', 'return'],
   ['Return home', 'return'],
-  ['임무 이어서 해', 'resume'],
+  ['재개', 'resume'],
   ['Resume', 'resume'],
 ] as const)('인식 결과 %s를 받으면 바로 임무 명령으로 전달한다', (transcript, op) => {
   const id = 'fake-voice-robot';
