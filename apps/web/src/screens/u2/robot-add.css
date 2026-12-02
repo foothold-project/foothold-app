@@ -193,7 +193,7 @@
 .u4 .addf-xy span{color:var(--af-lab);font-size:12px}
 .u4 .addf-xy input{flex:1;min-width:0;padding:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 .u4 .addf-sim .addf-card>.addf-field+.addf-field{margin-top:0}
-.u4 .addf-sim :is([data-sim-maps],[data-sim-name])>.addf-lab{margin-top:12px}
+.u4 .addf-sim [data-sim-maps]>.addf-lab{margin-top:12px}
 .u4 .addf-sim .addf-card>.addf-field>.addf-lab+*{margin-top:8px}
 .u4 .addf-sim .addf-field>small{margin-top:8px}
 .u4 .addf-sim [data-sim-maps]{min-height:0}

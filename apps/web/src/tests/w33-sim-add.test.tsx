@@ -41,7 +41,7 @@ async function open(worlds: SimCatalog['worlds'], robots: SimRobotList['items'] 
   const done = vi.fn();
   host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
-  act(() => root!.render(<SimAdd user={ADMIN} close={() => {}} done={done} />));
+  act(() => root!.render(<SimAdd close={() => {}} done={done} />));
   await flush();
   return done;
 }
@@ -127,27 +127,24 @@ describe('W33 시뮬 로봇 만들기', () => {
     expect([...document.querySelectorAll('[data-sim-map]')].map((card) => card.textContent)).toEqual(['큰 공장 · 1층 · 마당과 배관']);
   });
 
-  it('내 로봇이 있어도 빈 슬롯으로 시작하고 서버가 계정 한도를 반환하면 내 로봇을 연다', async () => {
+  it('내 로봇이 있어도 다른 후보로 만들고 계정 한도는 화면에 표시하지 않는다', async () => {
     const start = vi.spyOn(api, 'simStart').mockRejectedValue(new ApiFail(409, 'SIM_OWNER_LIMIT', 'limit', true));
     const done = await open([OTHER], [{ robot_id: 's1', owner_id: ADMIN.id } as SimRobotList['items'][number]]);
     expect(find<HTMLButtonElement>(make)?.disabled).toBe(false);
     await click(make);
-    expect(start).toHaveBeenCalledWith({ world_id: OTHER.id, robot_id: 's2', spawn_floor_id: 'l1' }, undefined);
-    expect(find(make)).toBeNull();
-    expect(find('[data-sim-make-why]')?.textContent).toBe('이 계정에서 만들 수 있는 시뮬 로봇 수에 도달했습니다.');
-    await click('.addf-big');
-    expect(done).toHaveBeenCalledWith('s1');
+    expect(start).toHaveBeenCalledWith({ world_id: OTHER.id, robot_id: 's2', spawn_floor_id: 'l1', auto_name: true }, undefined);
+    expect(find<HTMLButtonElement>(make)?.disabled).toBe(true);
+    expect(find('[data-sim-make-why]')).toBeNull();
+    expect(done).not.toHaveBeenCalled();
   });
 
-  it('내 로봇과 다른 사람 로봇이 모든 슬롯을 쓰면 안내와 내 로봇 보기만 표시한다', async () => {
-    const done = await open([OTHER], [
+  it('시작할 후보가 없으면 자리 안내와 내 로봇 보기 없이 만든다 단추를 비활성화한다', async () => {
+    await open([OTHER], [
       { robot_id: 's1', owner_id: ADMIN.id }, { robot_id: 's2', owner_id: 'other' },
     ] as SimRobotList['items']);
-    expect(find(make)).toBeNull();
-    expect(find('[data-sim-make-why]')?.textContent).toBe('시뮬 자리 2개가 모두 쓰이고 있어 새로 만들 수 없습니다. 안 쓰는 시뮬 로봇을 지우면 만들 수 있습니다.');
-    expect([...document.querySelectorAll('.addf-big')].map((button) => button.textContent)).toEqual(['내 시뮬 로봇 보기']);
-    await click('.addf-big');
-    expect(done).toHaveBeenCalledWith('s1');
+    expect(find<HTMLButtonElement>(make)?.disabled).toBe(true);
+    expect(find('[data-sim-make-why]')).toBeNull();
+    expect([...document.querySelectorAll('.addf-big')].map((button) => button.textContent)).toEqual(['만들기']);
   });
 
   it('서버에 고를 세계가 없으면 한 줄을 만드는 단추 바로 위에 둔다', async () => {

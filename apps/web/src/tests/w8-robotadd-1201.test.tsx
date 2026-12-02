@@ -146,24 +146,25 @@ it('폰을 열기 전에 도착한 PC QR을 새로 발급하지 않고 표시하
   expect(select('[data-pair="waiting"]')).toBeTruthy();
 });
 
-it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 띄운 뒤 빈 이름을 K-08로 저장한다', async (env) => {
+it.each(['empty', 'obstacles'] as const)('시뮬 환경 %s의 세계를 자동 이름으로 띄우고 로봇을 연다', async (env) => {
   const worlds = (['empty', 'obstacles'] as const).map((kind) => ({ id: `sim-${kind}`, name: kind, description: '', env: kind }));
   simCatalog(worlds);
   const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 'slot' } as never);
   const save = vi.spyOn(api, 'saveRobot').mockResolvedValue(robot);
-  await act(async () => root.render(<SimAdd user={user} close={noop} done={noop} names={['K-07']} />));
+  const done = vi.fn();
+  await act(async () => root.render(<SimAdd close={noop} done={done} />));
   expect(box.querySelectorAll('[data-sim-env-chip]')).toHaveLength(2);
-  expect(select<HTMLInputElement>('input[name="name"]').placeholder).toBe('K-08');
+  expect(box.querySelector('input[name="name"]')).toBeNull();
   await click(`[data-sim-env-chip="${env}"]`);
   await click('[data-sim-make]');
-  expect(start.mock.calls).toEqual([[{ world_id: `sim-${env}`, robot_id: 'slot' }, undefined]]);
-  expect(save.mock.calls).toEqual([['slot', { name: 'K-08' }, undefined]]);
-  expect(select('[data-u2="sim_done"]').textContent).toContain('K-08');
+  expect(start.mock.calls).toEqual([[{ world_id: `sim-${env}`, robot_id: 'slot', auto_name: true }, undefined]]);
+  expect(save).not.toHaveBeenCalled();
+  expect(done).toHaveBeenCalledWith('slot');
 });
 
 it('시뮬 지도가 없는 환경은 흐린 단추와 까닭 한 줄로 표시한다', async () => {
   simCatalog([{ id: 'site', name: '시험 지도', description: '' }]);
-  await act(async () => root.render(<SimAdd user={user} close={noop} done={noop} />));
+  await act(async () => root.render(<SimAdd close={noop} done={noop} />));
   const reason = select('[data-sim-env-why]');
   expect(reason.textContent).toBe('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.');
   expect(en(reason.textContent!)).toBe('The open space and obstacle environments are not available yet.');
