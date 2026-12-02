@@ -45,16 +45,18 @@ const cellOf = (u: number) => Math.fround((Math.floor(u / CELL_M) + 0.5) * CELL_
 
 /** 버퍼 채우기: n 개 중 cap 이하로 고르게 솎아 솎은 순번 [from, to) 만 버퍼 앞에서부터 채운다. [채운 수, 앞 내용과 달라졌나]
  *  box = 상자(5 cm 칸 가운데 자리 — 상자 하나당 16칸 행렬의 이동 자리 12·13·14), 아니면 점(받은 자리 그대로 x·y·z) */
-export function fillRange(mat: Float32Array, col: Float32Array, xyz: Float32Array, n: number, cap: number, floor: number, from: number, to: number, box = true): [number, boolean] {
+/** zs = 높이 색 눈금 배율(1 = 색표 그대로 0 ~ TOP_M m · wide 는 쌓은 점 높이 범위를 색표 하나에 펼침 · heightSpan) · fd = 바닥 띠 밝기(wide WIDE_FLOOR · 색 값은 그대로 어둡게만) */
+export function fillRange(mat: Float32Array, col: Float32Array, xyz: Float32Array, n: number, cap: number, floor: number, from: number, to: number, box = true, zs = 1, fd = 1): [number, boolean] {
   const step = Math.max(1, Math.ceil(n / cap)), end = Math.min(to, cap, Math.ceil(n / step)), w = box ? 16 : 3, at = box ? 12 : 0;
   const snap = (u: number) => (box ? cellOf(u) : u);   // 버퍼(f32)와 같은 값으로 비교
   let m = 0, diff = false;
   for (let j = from; j < end; j++, m++) {
-    const i = j * step, z = xyz[i * 3 + 2], k = levelOf(z, floor) * 3, o = m * w + at;
+    const i = j * step, z = xyz[i * 3 + 2], k = levelOf(floor + (z - floor) * zs, floor) * 3, o = m * w + at;
     const x = snap(xyz[i * 3]), y = snap(xyz[i * 3 + 1]), h = snap(z);
-    if (mat[o] !== x || mat[o + 1] !== y || mat[o + 2] !== h || col[m * 3] !== LUT[k] || col[m * 3 + 1] !== LUT[k + 1] || col[m * 3 + 2] !== LUT[k + 2]) diff = true;
+    if (mat[o] !== x || mat[o + 1] !== y || mat[o + 2] !== h || col[m * 3] !== Math.fround(LUT[k] * (k ? 1 : fd)) || col[m * 3 + 1] !== Math.fround(LUT[k + 1] * (k ? 1 : fd)) || col[m * 3 + 2] !== Math.fround(LUT[k + 2] * (k ? 1 : fd))) diff = true;
     mat[o] = x; mat[o + 1] = y; mat[o + 2] = h;
-    col[m * 3] = LUT[k]; col[m * 3 + 1] = LUT[k + 1]; col[m * 3 + 2] = LUT[k + 2];
+    const d = k ? 1 : fd;
+    col[m * 3] = LUT[k] * d; col[m * 3 + 1] = LUT[k + 1] * d; col[m * 3 + 2] = LUT[k + 2] * d;
   }
   return [m, diff];
 }
@@ -90,7 +92,15 @@ export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'li
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
 const BACK = 2, UP = 1.6, AHEAD = 1.5;
 /** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 쌓은 점(lidaracc · Point-LIO 결)이 둘레 · 높은 곳까지 보이게 뒤 · 위로 물러나 로봇 조금 앞을 본다 · 점은 조금 크게 */
-const WIDE_BACK = 7, WIDE_UP = 5.5, WIDE_AHEAD = 2, WIDE_DOT = 2.2;
+const WIDE_BACK = 12, WIDE_UP = 18, WIDE_AHEAD = 10, WIDE_DOT = 2.2, WIDE_FLOOR = 0.3;
+/** wide 높이 색 눈금: 바닥 위 점 높이 95 % 를 색표 끝(TOP_M)에 맞춤(공장 배관 · 탱크 10 m 넘어도 층마다 색이 갈림 · 실내는 그대로) */
+export function heightSpan(xyz: Float32Array, n: number, floor: number) {
+  const h: number[] = [], step = Math.max(1, Math.floor(n / 4000));
+  for (let i = 0; i < n; i += step) { const z = xyz[i * 3 + 2] - floor; if (z > 0.1) h.push(z); }
+  if (h.length < 20) return 1;
+  h.sort((a, b) => a - b);
+  return TOP_M / Math.max(TOP_M, h[Math.floor(h.length * 0.95)]);
+}
 /** «위» 높이 · «3D» 비스듬히 보는 거리(m) */
 const TOP_H = 12, ISO = 5;
 
@@ -303,10 +313,10 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     const pump = () => {
       p.raf = 0;
       if (p.b < 0 || off() || !ready) return;   // 안 보이면 멈춤 — tick 이 다시 부른다
-      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + FLOOR_DZ, t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK);
+      const c = cur.current, r = robotOf(c), floor = (r?.z ?? 0) + FLOOR_DZ, t0 = performance.now(), need = Math.ceil(Math.min(c.n, p.cap) / BLOCK), zs = wide ? heightSpan(c.xyz, c.n, floor) : 1;
       let up = 0;
       while (p.b < need && up < BLOCK_UP && performance.now() - t0 < SLICE_MS) {
-        const b = blocks[p.b] ?? block(), [k, diff] = fillRange(b.pos, b.col, c.xyz, c.n, p.cap, floor, p.b * BLOCK, (p.b + 1) * BLOCK, kind === 'boxes');
+        const b = blocks[p.b] ?? block(), [k, diff] = fillRange(b.pos, b.col, c.xyz, c.n, p.cap, floor, p.b * BLOCK, (p.b + 1) * BLOCK, kind === 'boxes', zs, wide ? WIDE_FLOOR : 1);
         if (diff || k !== b.k) { b.set(k); up++; }
         p.b++;
       }

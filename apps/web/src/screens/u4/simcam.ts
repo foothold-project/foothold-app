@@ -116,7 +116,8 @@ export class Quality {
 const Q = new Quality();
 
 /** 렌더러 하나 + 칸 목록. 칸 = 2D 캔버스 · 현장 · 지금 자리. 자리가 바뀐 칸만 다시 그린다(초당 최대 15번) */
-type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string };
+/** frame = 그 칸 그림이 지금 자리를 보이는 틱마다(센서 흐름 「받는 값」 · mai 15:09) */
+type View = { cv: HTMLCanvasElement; s: Site | null; pose: { x: number; y: number; yaw: number } | null; drawn: string; frame?: () => void };
 const VIEWS = new Set<View>();
 let gl: THREE.WebGLRenderer | null | undefined, cam: THREE.PerspectiveCamera | null = null, raf = 0, last = 0;
 function renderer() {
@@ -136,6 +137,7 @@ function tick(t: number) {
     if (!v.s || !v.pose) continue;
     const light = lightNow();
     const w = v.cv.clientWidth, h = v.cv.clientHeight, key = `${w}x${h}:${v.pose.x.toFixed(3)},${v.pose.y.toFixed(3)},${v.pose.yaw.toFixed(3)}:${light}`;
+    if (w && h) v.frame?.();
     if (!w || !h || key === v.drawn) continue;
     const dpr = Math.min(2, devicePixelRatio || 1) * Q.scale, t0 = performance.now();
     r.setPixelRatio(dpr); r.setSize(w, h, false);
@@ -185,9 +187,9 @@ export function probe(s: Site, cam: THREE.PerspectiveCamera, w: number, h: numbe
 }
 export type { Site };
 /** 칸 하나를 붙인다. 돌려받은 set 으로 자리 · 현장을 바꾸고 drop 으로 뗀다. WebGL 이 없으면 null */
-export function attach(cv: HTMLCanvasElement) {
+export function attach(cv: HTMLCanvasElement, frame?: () => void) {
   if (typeof WebGLRenderingContext === 'undefined' || !renderer()) return null;
-  const v: View = { cv, s: null, pose: null, drawn: '' };
+  const v: View = { cv, s: null, pose: null, drawn: '', frame };
   VIEWS.add(v);
   if (!raf) raf = requestAnimationFrame(tick);
   return {

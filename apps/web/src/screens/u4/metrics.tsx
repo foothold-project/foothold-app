@@ -109,6 +109,8 @@ const Val = ({ r }: { r: SensorRow }) => {
   const unit = r.unit ? <small>{` ${r.unit}`}</small> : null;
   if (r.rec == null && r.rob == null) return <span className="none">{r.note ?? (r.simNone ? SIM_NONE : NONE)}</span>;
   if (!r.pair) return <><b>{r.rob}</b>{unit}</>;
+  // mai 15:09: 시뮬 앞 카메라 · 깊이는 이 화면이 현장 3D 에서 직접 그림 → 받는 값만(「/ 시뮬 없음」 꼬리 없음)
+  if (r.rec != null && r.rob == null && r.robMiss === SIM_NONE) return <><b>{r.rec}</b>{unit}</>;
   return <>{r.rec != null ? <><b>{r.rec}</b>{r.rob == null && unit}</> : <small className="side">{r.recMiss}</small>}<small className="side">{' / '}</small>
     {r.rob != null ? <><small className="side">{r.rob}</small>{unit}</> : <small className="side">{r.robMiss}</small>}</>;
 };

@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../../contracts/ts';
 import type { DriveFeed } from '../../drivemedia';
 import { Accum } from '../../lidaracc';
+import { noteRx } from '../../drivemedia';
 import { CAM_FOV, camPose, probe, site, siteKey, type Site } from './simcam';
 
 type At = { x: number; y: number; yaw: number };
@@ -41,7 +42,7 @@ export function depthRgba(d: Float32Array, w: number, h: number) {
 /** 시뮬 깊이 그림 크기(16:9 · 실기 V2 판 크기 결) · 다시 재는 간격(ms) */
 export const DEPTH_W = 256, DEPTH_H = 144, DEPTH_MS = 250;
 /** 라이다: 몸 위 높이(m · L1 이 머리 위) · 한 방향 칸 수 · 잴 거리(m) · 다시 재는 간격(ms, 2 Hz = 실기 판 주기) */
-export const LIDAR_H = 0.4, LIDAR_PX = 128, LIDAR_RANGE = 25, LIDAR_MS = 500;
+export const LIDAR_H = 0.4, LIDAR_PX = 160, LIDAR_RANGE = 40, LIDAR_MS = 500;
 
 /** 현장 받기 + 자리 따라 일정 간격으로 fn · 현장 3D 가 없으면 아무것도 안 함. 자리는 ref 로(그릴 때마다 effect 를 다시 걸지 않음) */
 function useSiteTick(v: MapVersion | null | undefined, at: At | null, on: boolean, ms: number, fn: (s: Site, q: At) => void) {
@@ -60,9 +61,11 @@ function useSiteTick(v: MapVersion | null | undefined, at: At | null, on: boolea
 const moved = (a: At | null, b: At) => !a || Math.hypot(a.x - b.x, a.y - b.y) > 0.02 || Math.abs(a.yaw - b.yaw) > 0.01;
 
 /** 시뮬 · 데모 깊이 칸(DriveFeed v2 꼴). 현장 3D 가 없거나 아직 못 쟀으면 null */
-export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on: boolean): DriveFeed | null {
+export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on: boolean, robot = ''): DriveFeed | null {
+  const n = useRef(0);
   const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), cv = useRef<HTMLCanvasElement | null>(null);
   const has = useSiteTick(v, at, on, DEPTH_MS, (s, q) => {
+    if (robot && last.current) noteRx(robot, 'depth', `sim:${++n.current}`);   // 센서 흐름 「받는 값」: 시뮬이 그리는 깊이 주기(mai 15:09)
     if (!moved(last.current, q)) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }   // 그대로면 «받는 중» 만 이어 줌(점 · 흐림 규칙)
     const c = cam.current ??= new THREE.PerspectiveCamera(CAM_FOV, DEPTH_W / DEPTH_H), p = camPose(q, s.z);
     c.up.set(0, 0, 1); c.position.set(...p.at); c.lookAt(...p.look);
@@ -80,43 +83,48 @@ export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on:
   return on && has ? f : null;
 }
 
-/** 빔 배치(실제 회전 라이다처럼 방위 × 고도 줄): 방위 AZ_STEP° 마다, 고도 -EL_MAX ~ +EL_MAX 를 EL_STEP° 마다 → 바닥에 동심 고리가 생긴다.
- *  네 방향 90° 정사각 칸(LIDAR_PX)에서 그 빔 방향의 화소 거리를 읽는다(칸 모서리에서도 들어가게 EL_MAX = 35°) */
-export const AZ_STEP = 1, EL_STEP = 2, EL_MAX = 34;
-const BEAMS = (() => {
-  const out: number[] = [];   // [화소 번호, 카메라 좌표 방향 x y z] (한 칸 · 방위 -45° ~ 45°)
-  for (let a = -45; a < 45; a += AZ_STEP) for (let e = -EL_MAX; e <= EL_MAX; e += EL_STEP) {
-    const ar = (a * Math.PI) / 180, er = (e * Math.PI) / 180, u = Math.tan(ar), v = Math.tan(er) / Math.cos(ar);
-    const x = Math.min(LIDAR_PX - 1, Math.floor(((u + 1) / 2) * LIDAR_PX)), y = Math.min(LIDAR_PX - 1, Math.floor(((1 - v) / 2) * LIDAR_PX));
-    out.push(y * LIDAR_PX + x, Math.sin(ar) * Math.cos(er), Math.sin(er), -Math.cos(ar) * Math.cos(er));
-  }
-  return Float32Array.from(out);
-})();
-/** 한 번 재기: 자리 q 에서 네 방향 → 지도 좌표 점(LIDAR_RANGE 안) */
-export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera): { xyz: Float32Array; n: number } | null {
-  const o = new THREE.Vector3(q.x, q.y, s.z + LIDAR_H), out = new Float32Array(BEAMS.length * 3)   /* 네 방향 × 빔(BEAMS 는 빔마다 4 칸) × xyz */, dir = new THREE.Vector3();
-  let n = 0;
-  cam.fov = 90; cam.aspect = 1; cam.up.set(0, 0, 1);
+/** 빔 배치 = Livox Mid-360 결(mai 15:09): 수평 360° · 수직 MID_LO ~ MID_HI°. 판마다 방위 · 고도를 조금씩 흔들어(비반복 스캔처럼) 몇 초 쌓이면 구조물 윤곽이 촘촘해진다.
+ *  네 방향 칸(수평 90° · 수직 SIDE_VFOV°)을 SIDE_PITCH° 위로 들어 찍고, 빔 방향을 그 칸 화소로 옮겨 거리를 읽는다 */
+export const MID_LO = -7, MID_HI = 52, AZ_STEP = 0.7, EL_STEP = 1.6, SIDE_PITCH = 22.5, SIDE_VFOV = 76;
+/** 바닥 점(바닥 + FLOOR_BAND m 아래)은 FLOOR_KEEP 만 남겨 옅게 · 구조물이 먼저 보이게 */
+export const FLOOR_BAND = 0.08, FLOOR_KEEP = 0.1, STILL_SCANS = 12;
+const R = Math.PI / 180;
+/** 한 번 재기: 자리 q 에서 네 방향 → 지도 좌표 점(LIDAR_RANGE 안) · rnd = 흔들기 · 바닥 솎기 난수(시험은 고정) */
+export function lidarScan(s: Site, q: At, cam: THREE.PerspectiveCamera, rnd = Math.random): { xyz: Float32Array; n: number } | null {
+  const o = new THREE.Vector3(q.x, q.y, s.z + LIDAR_H), d4: Float32Array[] = [], qs: THREE.Quaternion[] = [];
+  const ty = Math.tan((SIDE_VFOV / 2) * R), tx = 1;   // 수평 90° = tan 45°
+  cam.fov = SIDE_VFOV; cam.aspect = tx / ty; cam.up.set(0, 0, 1);
   for (let k = 0; k < 4; k++) {
-    const a = q.yaw + (k * Math.PI) / 2;
-    cam.position.copy(o); cam.lookAt(o.x + Math.cos(a), o.y + Math.sin(a), o.z);
+    const a = q.yaw + (k * Math.PI) / 2, p = SIDE_PITCH * R;
+    cam.position.copy(o); cam.lookAt(o.x + Math.cos(a) * Math.cos(p), o.y + Math.sin(a) * Math.cos(p), o.z + Math.sin(p));
     const d = probe(s, cam, LIDAR_PX, LIDAR_PX);
     if (!d) return null;
-    for (let b = 0; b < BEAMS.length; b += 4) {
-      const m = d[BEAMS[b]];
-      if (!(m > 0.15 && m <= LIDAR_RANGE)) continue;
-      dir.set(BEAMS[b + 1], BEAMS[b + 2], BEAMS[b + 3]).applyQuaternion(cam.quaternion);
-      out[n * 3] = o.x + dir.x * m; out[n * 3 + 1] = o.y + dir.y * m; out[n * 3 + 2] = o.z + dir.z * m; n++;
-    }
+    d4.push(d); qs.push(cam.quaternion.clone().invert());
   }
-  return { xyz: out, n };
+  const out: number[] = [], dir = new THREE.Vector3(), c = new THREE.Vector3(), ja = rnd() * AZ_STEP, je = rnd() * EL_STEP;
+  for (let az = ja; az < 360; az += AZ_STEP) for (let el = MID_LO + je; el <= MID_HI; el += EL_STEP) {
+    const A = q.yaw + az * R, E = el * R;
+    dir.set(Math.cos(A) * Math.cos(E), Math.sin(A) * Math.cos(E), Math.sin(E));
+    const k = Math.floor((((az + 45) % 360) + 360) % 360 / 90);   // 어느 방향 칸
+    c.copy(dir).applyQuaternion(qs[k]);
+    if (c.z >= 0) continue;
+    const u = c.x / -c.z / tx, v = c.y / -c.z / ty;
+    if (Math.abs(u) > 1 || Math.abs(v) > 1) continue;
+    const m = d4[k][Math.min(LIDAR_PX - 1, Math.floor(((1 - v) / 2) * LIDAR_PX)) * LIDAR_PX + Math.min(LIDAR_PX - 1, Math.floor(((u + 1) / 2) * LIDAR_PX))];
+    if (!(m > 0.15 && m <= LIDAR_RANGE)) continue;
+    const z = o.z + dir.z * m;
+    if (z < s.z + FLOOR_BAND && rnd() > FLOOR_KEEP) continue;
+    out.push(o.x + dir.x * m, o.y + dir.y * m, z);
+  }
+  return { xyz: Float32Array.from(out), n: out.length / 3 };
 }
 
 /** 시뮬 · 데모 라이다 칸: 잰 점을 쌓은 frame odom 판(자리 z = 바닥 + 0.3 · lidar3d FLOOR_DZ 와 짝). 현장 3D 가 없으면 null */
 export function useSimLidar(v: MapVersion | null | undefined, at: At | null, on: boolean, robot: string): DriveFeed | null {
-  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), acc = useRef<Accum | null>(null);
+  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), acc = useRef<Accum | null>(null), still = useRef(0);
   const has = useSiteTick(v, at, on, LIDAR_MS, (s, q) => {
-    if (!moved(last.current, q)) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }
+    // 서 있어도 STILL_SCANS 판(약 몇 초)까지는 흔든 빔으로 더 쏴 쌓는다(Mid-360 비반복 결) · 그 뒤엔 움직일 때만
+    if (moved(last.current, q)) still.current = 0; else if (++still.current > STILL_SCANS) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }
     const r = lidarScan(s, q, cam.current ??= new THREE.PerspectiveCamera());
     if (!r) return;
     last.current = q;
