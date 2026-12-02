@@ -103,6 +103,8 @@
 .proto.light .u7{--u7-same:#5E6662}
 /* u7_1 미리 보기 아래 글 받침(시안 어둠 값 그대로) · 밝은 판 = 칸 흰색으로 옅어짐 · 밝음 1 글자 */
 .u7 .pv-fade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(12,15,20,0) 40%,rgba(12,15,20,.6) 68%,rgba(12,15,20,.94))}
+/* 3D 질감 위의 그라데이션은 아래 글 받침에만 깐다. */
+.u7 [data-u7-preview]:has([data-map3d])+.pv-fade{top:auto;height:260px}
 .u7 .pv-ttl{color:#fff}
 .u7 .pv-meta{color:#c9ced6}
 .u7 .pv-hist{background:rgba(12,15,20,.5);color:#fff}

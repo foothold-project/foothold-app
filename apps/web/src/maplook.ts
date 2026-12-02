@@ -1,34 +1,49 @@
 import * as THREE from 'three';
 import type { MapVersion } from '../../contracts/ts';
-import { clayBox, clayCam, clayCoat, clayCut, clayFocus, clayLight, clayShade } from './clay3d';
+import { clayBox, clayCam, clayCoat, clayCut, clayFocus, clayLight, clayShade, claySpan } from './clay3d';
 import { TEX_LOOK, TEX_TONE } from './proto/site';
 
-/** 미리 보기의 공장 1층 시점. 모형 둘레 상자를 카메라 면에 투영하고, 가로 또는 세로의 84%를 채운다. */
-export function framePreview(cam: THREE.OrthographicCamera, box: THREE.Box3) {
-  const center = box.getCenter(new THREE.Vector3());
-  const span = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
-  const p = clayCam({ x: 0, y: 0 }, span);
-  cam.position.copy(center).add(new THREE.Vector3(p.x, p.y, p.z).setLength(span));
-  cam.up.set(0, 0, 1);
-  cam.lookAt(center);
-  cam.updateMatrixWorld(true);
-  const half = box.getSize(new THREE.Vector3()).multiplyScalar(0.5);
-  const projected = (axis: number) => Math.max(0.01, half.x * Math.abs(cam.matrixWorld.elements[axis])
-    + half.y * Math.abs(cam.matrixWorld.elements[axis + 1]) + half.z * Math.abs(cam.matrixWorld.elements[axis + 2]));
-  const width = projected(0), height = projected(4);
-  cam.near = 0.005;
-  cam.far = span * 4;
-  return (aspect: number) => {
-    cam.top = Math.max(height, width / aspect) / 0.84;
-    cam.bottom = -cam.top;
-    cam.right = cam.top * aspect;
-    cam.left = -cam.right;
-    cam.updateProjectionMatrix();
-  };
+// 기존 실제 큰 공장 1층 GLB 둘레와 시점. 가로·세로가 520 m를 넘어 옛 claySpan에서 둘 다 잘렸다.
+const FACTORY_SIZE = new THREE.Vector3(1000, 4000 / 7, 70);
+const factoryCam = clayCam({ x: 0, y: 0 }, claySpan(FACTORY_SIZE));
+const factoryDistance = Math.hypot(factoryCam.x, factoryCam.y, factoryCam.z);
+const backward = new THREE.Vector3(factoryCam.x, factoryCam.y, factoryCam.z).normalize();
+const right = new THREE.Vector3(-backward.y, backward.x, 0).normalize();
+
+function horizontalRange(size: THREE.Vector3, bottom: number, distance: number) {
+  let left = Infinity, end = -Infinity;
+  for (const x of [-size.x / 2, size.x / 2]) {
+    for (const y of [-size.y / 2, size.y / 2]) {
+      for (const z of [bottom, bottom + size.z]) {
+        const depth = distance - (x * backward.x + y * backward.y + z * backward.z);
+        const projected = (x * right.x + y * right.y) / depth;
+        left = Math.min(left, projected); end = Math.max(end, projected);
+      }
+    }
+  }
+  return end - left;
+}
+const factoryWidth = horizontalRange(FACTORY_SIZE, 0, factoryDistance);
+
+/** 큰 공장 1층의 원근 구도에서 모형 가로 폭을 맞춘다. 화면 밖까지 이어지는 원래 구도를 유지한다. */
+export function framePreview(box: THREE.Box3, floor: number) {
+  const target = box.getCenter(new THREE.Vector3()).setZ(floor);
+  if (box.isEmpty()) return { target, position: target.clone().addScaledVector(backward, factoryDistance) };
+  const size = box.getSize(new THREE.Vector3()), bottom = box.min.z - floor;
+  // 가까운 꼭짓점보다 앞에서 시작하여 공장 1층과 투영 폭이 같은 거리를 찾는다.
+  let near = Math.abs(backward.x) * size.x / 2 + Math.abs(backward.y) * size.y / 2
+    + backward.z * (bottom + size.z) + 0.001;
+  let far = near + size.length() * 4 + 1;
+  for (let i = 0; i < 32; i++) {
+    const mid = (near + far) / 2;
+    if (horizontalRange(size, bottom, mid) > factoryWidth) near = mid;
+    else far = mid;
+  }
+  return { target, position: target.clone().addScaledVector(backward, far) };
 }
 
 /** 질감이 있는 모형은 원래 재질의 색과 질감에 관제의 색과 빛을 적용한다. 질감 없는 판은 점토 결을 유지한다. */
-export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE.Object3D, model: THREE.Object3D, z: number, v: MapVersion) {
+export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE.Object3D, model: THREE.Object3D, z: number, v: MapVersion, preview = false) {
   const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight();
   scene.add(hemi, sun, sun.target);
   let textured = false;
@@ -63,6 +78,10 @@ export function mapLook(gl: THREE.WebGLRenderer, scene: THREE.Scene, root: THREE
   });
   clayCut(root);
   const box = clayBox(model), center = box.getCenter(new THREE.Vector3()).setZ(z);
+  if (preview) {
+    // 관제의 y-up 반구광을 미리 보기의 z-up 좌표로 옮긴다.
+    hemi.position.set(0, 0, 1);
+  }
   const rim = new THREE.DirectionalLight(0x6fd6b8);
   sun.position.copy(center).add(new THREE.Vector3(-300, -400, 500)); sun.target.position.copy(center);
   rim.position.copy(center).add(new THREE.Vector3(300, 500, 200)); rim.target.position.copy(center);
