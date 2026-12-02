@@ -16,6 +16,13 @@ describe('simcam · route', () => {
     expect(factoryFrame({ ...F, origin: [F.origin[0], F.origin[1], 0.3] })).toBe(false);
     expect(factoryFrame({ width: 760, height: 440, resolution: 0.05, origin: [-1, -1, 0] })).toBe(false);   // plant_a l1
   });
+  it('공장 좌표계 판은 모형이 있어도 질감판이 먼저(관제 · 지도 탭과 같은 색 현장) · 아니면 판 모형 · 둘 다 없으면 없음', () => {
+    const v = (o: object) => ({ id: 'v1', model_sha256: null, ...F, ...o }) as unknown as MapVersion;
+    expect(siteKey(v({ model_sha256: 'c'.repeat(64) }))).toBe('factory');
+    expect(siteKey(v({}))).toBe('factory');
+    expect(siteKey(v({ resolution: 0.05, model_sha256: 'c'.repeat(64) }))).toBe(`m:v1:${'c'.repeat(64)}`);
+    expect(siteKey(v({ resolution: 0.05 }))).toBeNull();
+  });
   it('카메라 = 서버 위치 · 바닥 + CAM_H · yaw 쪽으로 조금 숙여 봄', () => {
     const p = camPose({ x: 3, y: 4, yaw: Math.PI / 2 }, 1.5);
     expect(p.at).toEqual([3, 4, 1.5 + CAM_H]);

@@ -2,6 +2,7 @@
 // Go2 앞 카메라 높이로 놓은 카메라에서 본 그림. 칸 아래에 늘 「시뮬 시점」 표지를 붙인다(robotu4.tsx).
 // 큰 공장 좌표는 관제 · 지도 탭과 같은 공장 질감판(proto/site.ts loadSite)으로 그린다.
 // 다른 현장은 서버에 첨부된 3D 모형을 지도 좌표로 그린다.
+// 질감판을 못 받으면 판 모형으로 (Draco 압축도 읽음). 시뮬 사진(simcam-renderer.ts)도 같은 순서.
 // WebGL 맥락은 렌더러 하나(브라우저 한도 약 16): 화면 밖 캔버스 하나에 칸마다 차례로 그려 각 칸의 2D 캔버스로 옮긴다.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -35,7 +36,7 @@ const factoryTexture = (v: MapVersion) => factoryFrame(v)
 type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (light: boolean) => number };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
-export const siteKey = (v: MapVersion) => factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null;
+export const siteKey = (v: MapVersion) => (factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null);   // 공장 좌표계 판끼리는 질감판 하나를 함께 씀
 
 function wrap(root: THREE.Object3D, z: number): Site {
   const scene = new THREE.Scene(), g = worldGroup();
@@ -67,13 +68,14 @@ function wrap(root: THREE.Object3D, z: number): Site {
 }
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   const sha = modelOf(v);
-  if (sha && !factoryTexture(v)) {
-    const buf = await modelBytes(v.id, sha, cancel), g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
-    const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
+  if (factoryTexture(v)) {
+    const g = await loadSite();   // 공장 좌표계 판은 모형이 있어도 질감판이 먼저(관제 · 지도 탭과 같은 색 현장)
+    if (g) return wrap(g, 0);
+    if (!sha) throw new Error('공장 모형을 받지 못함');   // 질감판을 못 받으면 판 모형으로
   }
-  const g = await loadSite();
-  if (!g) throw new Error('공장 모형을 받지 못함');
-  return wrap(g, 0);
+  if (!sha) throw new Error('판 3D 모형 없음');
+  const buf = await modelBytes(v.id, sha, cancel), g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
+  const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
 }
 export function site(v: MapVersion, cancel?: AbortSignal) {
   const k = siteKey(v);
