@@ -18,7 +18,7 @@ const GONE = '이 기록을 찾을 수 없습니다. 지워졌을 수 있어 새
 const CLOUD_REASON = '점 지도 파일에서 지도·시뮬 지형 자동 생성';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 
-/** list = 같은 층 판 목록(최신이 위), now = 지금 승인 판. restore = 그 판으로 되돌리기 확인 열기(한때 승인된 판만 · 실기 현장만). back = 층 화면(u7_3) */
+/** list = 같은 층 판 목록(최신이 위), now = 지금 승인 판. restore = 그 판으로 되돌리기 확인 열기(한때 승인된 판만 · 실기 현장만). back = 지도 탭 처음(고르기 · B1 확정 「버전 기록 뒤로 = 지도 탭 처음」) */
 /** form = 되돌리기 확인(바꾼 이유 칸 · Rollback). 열려 있으면 「vN 로 되돌리기」 자리에 그린다(떠 있는 창 없음) */
 export function History({ p, list, now, names, real, cancel, back, restore, gone, form }: {
   p: Place; list: MapVersion[]; now: MapVersion; names: (id: string) => string | undefined; real: boolean; cancel?: AbortSignal;

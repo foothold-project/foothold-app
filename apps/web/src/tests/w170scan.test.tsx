@@ -22,6 +22,9 @@ import type { Robot, User as FakeUser } from '../fake';
 import type { MapBuilding, MapFloor, MapSite } from '../../../contracts/ts';
 import type { Place } from '../screens/maps';
 import { PhoneScan } from '../screens/phonescan';
+/** 층 화면에서 스캔 화면 열기 = 스캔 주소(B1 12/03: 층 화면 「더 보기 › 지도 스캔」 뺌 · 스캔 입구는 지도 없는 층과 스캔 주소) */
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -95,7 +98,7 @@ async function open(take = true) {
   if (b) { act(() => b.click()); await flush(); }
   { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
   const w = FakeWS.last; act(() => w.open()); push(); await flush();
-  await click($('[data-make-open]')); expect(dlg()).toBeTruthy();
+  await scanAddr(); expect(dlg()).toBeTruthy();
   { const r = $('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => (r as HTMLElement).click()); await flush(); } }   // 고르기 = 첫 단계(mai 04:08)
   w.auto = (m) => {
     if (m.t === 'gait') return null as never;   // 시험이 답을 정함

@@ -16,9 +16,9 @@ export const PICK_OFF = '로봇 연결 안 됨';
 
 /** 끊김이 확실한 로봇. 남의 로봇(실시간 구독 밖 · unknown summary)은 연결을 모르니 막지 않고 서버(409 ROBOT_OFFLINE)에 맡긴다 */
 export const scanOff = (r: Robot) => !r.online && r.unknown !== 'summary';
-/** 스캔에 고를 로봇(실기만): 연결되고 임무 없는 로봇 위 → 연결된 임무 중 → 연결 안 됨, 같은 칸이면 내 담당 먼저 */
+/** 스캔에 고를 로봇(실기 · sim 이면 시뮬도): 연결되고 임무 없는 로봇 위 → 연결된 임무 중 → 연결 안 됨, 같은 칸이면 내 담당 먼저 */
 export const busyRun = (r: Robot) => !!r.run || r.status === 'RUNNING' || r.status === 'PAUSED';
-export const scanRobots = (u: User, robots: Robot[], demo = false) => robots.filter((r) => (demo ? !!r.sim && r.demo === true : !r.sim))   // demo = 데모 층(W132)
+export const scanRobots = (u: User, robots: Robot[], demo = false, sim = false) => robots.filter((r) => (demo ? !!r.sim && r.demo === true : !r.sim || (sim && r.demo !== true)))   // demo = 데모 층(W132) · sim = 시뮬 로봇도(지도 탭 PC 스캔 고르기 · B1 확정 「시뮬 로봇 파랑 배지」)
   .map((r) => [scanOff(r) ? 3 : busyRun(r) ? 1 : r.online ? 0 : 2, r.owner === u.id ? 0 : 1, r] as const)
   .sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2].name.localeCompare(b[2].name)).map((x) => x[2]);
 /** 로봇 한 줄 상태: 담당 · 연결 · 임무. 연결을 모르는 남의 로봇은 연결 글 없음('') */

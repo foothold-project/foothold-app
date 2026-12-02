@@ -27,6 +27,9 @@ import { PARTIAL_SAVE_LINE } from '../screens/mapmake';
 import type { Place } from '../screens/maps';
 import { FakeWS, state } from './fakeWs';
 import { SD_NOTE } from '../serverdrive';
+/** 층 화면에서 스캔 화면 열기 = 스캔 주소(B1 12/03: 층 화면 「더 보기 › 지도 스캔」 뺌 · 스캔 입구는 지도 없는 층과 스캔 주소) */
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -96,7 +99,7 @@ async function toScan() {
   if (b) { act(() => b.click()); await flush(); }
   { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
   live(); await flush();
-  await click($('[data-make-open]'));
+  await scanAddr();
   expect($('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')).toBeTruthy();
 }
 const media = () => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; };
@@ -346,7 +349,7 @@ describe('W135 둘째 판 (mai 04:44 · 04:45)', () => {
     expect($('[data-chip="robot"]')!.textContent).toContain('Go2-A');
   });
   it('(나) 실기 0 대 → 섬 「스캔할 로봇 없음」 + 「로봇 연결」 하나 · 다 연결 안 됨 → 섬 「로봇 연결 안 됨」 + 같은 단추', async () => {
-    await openWith(null, [R('r-s', 'Sim-1', { simulation: true })]);
+    await openWith(null, []);   // 로봇 0 대(B1 12/03: PC 고르기에 시뮬도 들어가므로 「실기 0 대」 = 로봇 0 대)
     let go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
     expect(go.map((x) => [x.textContent, x.getAttribute('href')])).toEqual([['로봇 연결', '#/drive']]);
     expect(isle()).toBe('스캔할 로봇 0 대');

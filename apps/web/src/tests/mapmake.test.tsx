@@ -20,6 +20,9 @@ import { en } from '../lang';
 import { FakeWS, lease, state } from './fakeWs';
 import u7css from '../screens/u7/u7.css?raw';
 import { FakeVox } from './fakeVox';
+/** 층 화면에서 스캔 화면 열기 = 스캔 주소(B1 12/03: 층 화면 「더 보기 › 지도 스캔」 뺌 · 스캔 입구는 지도 없는 층과 스캔 주소) */
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
+
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -114,7 +117,7 @@ const gets = () => calls.filter((c) => c.method === 'GET' && c.path === '/robots
 const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam'));
 /** 스캔 로봇 고르기는 늘 첫 단계(mai 04:08) · 연결된 첫 줄을 누름 */
 const pickRobot = async () => { const r = document.querySelector<HTMLElement>('[data-scan-pick] [data-scan-robot]:not([aria-disabled])'); if (r) { act(() => r.click()); await flush(); } };
-const openMake = async (pick = true) => { await click($('[data-make-open]')); expect(dlg()).toBeTruthy(); if (pick) await pickRobot(); };
+const openMake = async (pick = true) => { await scanAddr(); expect(dlg()).toBeTruthy(); if (pick) await pickRobot(); };
 
 describe('지도 만들기 — 보이는 조건', () => {
 
@@ -199,12 +202,12 @@ describe('지도 만들기 — 진행', () => {
     await click($('[data-u7-back]'));
     now = prog('SAVED', { map_version_id: 'v3', terrain_id: 't-1' }); s.saved = true;
     await click($('[data-floor="f2"]'));
-    await openMake();
+    await scanAddr('f2'); expect(dlg()).toBeTruthy(); await pickRobot();
     expect(btn('스캔 시작', dlg())).toBeTruthy();   // 2층에서는 1층 저장을 알리지 않는다
     expect(box.textContent).not.toContain('로봇으로 만든 지도와 시뮬 지형을 만들었습니다.');
     await click($('[data-u7-back]'));
     await click($('[data-floor="f1"]'));
-    await click($('[data-make-open]')); await flush();   // 열자마자 이 층 SAVED 를 받아 완료 처리(창 닫힘)
+    await scanAddr(); await flush();   // 열자마자 이 층 SAVED 를 받아 완료 처리(창 닫힘)
     madeV3();
   });
 
