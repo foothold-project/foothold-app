@@ -201,6 +201,12 @@ def splat_meta(upload):
     return splat if isinstance(splat, dict) and isinstance(splat.get('sha256'), str) and isinstance(splat.get('path'), str) else {}
 
 
+def splat_frames(upload):
+    """Camera colour frames behind the 3DGS (trainer report `frames`), or None when absent or malformed."""
+    n = splat_meta(upload).get('frames')
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
 def version_object(row, floor, upload, db):
     # The immutable upload belongs to this snapshot, unlike Floor.terrain_id
     # which points at the terrain's current revision. Edits/rollbacks reuse it.
@@ -220,7 +226,7 @@ def version_object(row, floor, upload, db):
         copied_from_id=row.copied_from_id,
         status='SUPERSEDED' if row.status == 'APPROVED' and floor.approved_version_id != row.id else row.status,
         image_sha256=row.image_sha256.hex(), model_sha256=row.model_sha256.hex() if row.model_sha256 else None,
-        model_floor_z=floor.floor_z if row.model_sha256 else None, splat_sha256=splat_meta(upload).get('sha256'), width=row.width, height=row.height, resolution=row.resolution,
+        model_floor_z=floor.floor_z if row.model_sha256 else None, splat_sha256=splat_meta(upload).get('sha256'), splat_frames=splat_frames(upload), width=row.width, height=row.height, resolution=row.resolution,
         origin=(row.origin_x, row.origin_y, row.origin_yaw), features=row.features, reason=row.reason,
         source=row.source, provenance=row.provenance, terrain_spec=terrain_spec, voxel_map=voxel_summary(db, row, upload),
         slam_bundle=bundle_link, created_by=row.created_by, created_at=row.created_at,
