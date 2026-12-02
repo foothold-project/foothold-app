@@ -452,7 +452,7 @@ export const runDot = (): 1 | 2 => (urlParam('runDot') === '2' ? 2 : 1);
 export const badgeDot = (b: Badge): string =>
   b.key === 'run' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'simrun' ? 'var(--u5-sim)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
 /** 머리 줄 수 칸 = 필터 갈래(팀장 02:21 · 조정 02:29). 수와 필터 모두 tileBadge 의 key 에서 센다(배지와 어긋나지 않음).
- *  임무 중 = 임무 중 · 임무 멈춤 배지(실기 · 데모), 시뮬 = 시뮬 로봇 전체(시뮬 중 + 대기), 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
+ *  임무 중 = 임무 중 · 임무 멈춤 · 시뮬 중 배지(실기 · 데모 · 시뮬), 시뮬 = 임무 없는 시뮬 로봇, 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
 export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '대기' | '시뮬' | '경고' | '주의';
 /** 상태 칩: 한 로봇이 꼭 하나에만 듦(합 = 전체 · lead 14:08). 실기 · 데모는 임무 중 · 충전 · 점검 · 연결 중, 그 밖(대기 · 조종 중 · 연결 전 · 잠금 · 넘어짐 · 배터리 교체 · 상태 모름)은 대기 = 로봇 탭 넷째 묶음(railgroup)과 같은 「남는 것은 대기」. 시뮬은 충전 · 점검이 아니면 시뮬 하나.
  *  경고 · 주의는 테두리 축이라 상태 칩과 겹쳐 셈(칩 줄에서 세로 선으로 나눔) */
@@ -465,12 +465,12 @@ export const wallOrder = (l: TileFacts[]) => order(l);
 export const wallRank = (f: TileFacts, l: TileFacts[] = [f]) => isFake(f.x.id) ? 99 : wallOrder(l).indexOf(f);
 const keyIn = (f: TileFacts, ...k: Badge['key'][]) => { const b = tileBadge(f); return !!b && k.includes(b.key); };
 export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
-  '임무 중': (f) => !f.sim && keyIn(f, 'run', 'paused'),
+  '임무 중': (f) => keyIn(f, 'run', 'paused', 'simrun'),   // 임무 도는 시뮬도 임무 중(12/03 K-10 지형 코스 임무가 「임무 중 0」 으로 빠짐 · 조정 04:39)
   '충전': (f) => keyIn(f, 'charging'),
   '점검': (f) => keyIn(f, 'maint'),
   '연결 중': (f) => !f.sim && keyIn(f, 'relink', 'lost'),
   '대기': (f) => !f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint', 'relink', 'lost'),
-  '시뮬': (f) => f.sim && !keyIn(f, 'charging', 'maint'),   // 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
+  '시뮬': (f) => f.sim && !keyIn(f, 'charging', 'maint', 'run', 'paused', 'simrun'),   // 충전 · 점검 · 임무 중인 시뮬은 그 칩 하나에(합 = 전체)
   '경고': (f) => f.level === 'bad' || f.level === 'crit',   // 경고 테두리 축: 경고 · 위험 = 「경고」, 주의 = 「주의」(조정 02:30)
   '주의': (f) => f.level === 'warn',
 };
@@ -636,7 +636,7 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   }, []);
   const W = bw || 400, k = Math.min(1, W / 400);
   // 판 = 등록 판 그림 · 판 좌표 · 축척 그대로(W52 · 데모 현장도 시안 공장 그림 · 시안 변환 없음). 그 판 위 로봇만 점
-  // 등록 판 그림(현장 꼴 아닌 판)은 실기 로봇 위치일 때만(mai 20:45 · GATE 3d2468c3). 데모 · 시뮬은 현장 판(boards) 위치만 판 고르기에 넣음 = 그 밖 판이면 3D Top 바탕 · 그 점은 그리지 않음(Top 에 자리가 없음)
+  // 등록 판 그림(현장 꼴 아닌 판)은 실기 로봇 위치일 때만(mai 20:45 · GATE 3d2468c3). 데모 · 시뮬은 현장 판(boards) 위치만 판 고르기에 넣음 = 그 밖 판이면 3D Top 바탕 · 그 점은 그리지 않음(Top 에 자리가 없음).
   const real = (f: TileFacts) => !f.demo && !f.sim;
   const vid = miniBoard(all.map((f) => { const b = onMap(locOf(f))?.map_version_id; return { id: f.x.id, v: b && (real(f) || boards.has(b)) ? b : null }; }), sel), v0 = useMiniVersion(vid), [miss, setMiss] = useState('');
   // 작은 지도 판이 현장 판(boards · 공장 꼴)이거나 판이 없으면 원래 3D Top 그림(u5.css .mini 바탕 · 점 · 경로 = 시안 변환 · W103 팀장 20:18). 다른 등록 판만 W52 판 그림. 점 · 경로는 두 쪽 다 그 판 위 것만

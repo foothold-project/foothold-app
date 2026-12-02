@@ -43,7 +43,8 @@ describe('관제 상태 칩 합 = 전체', () => {
       tf(robot('simm', { sim: true }), { sim: true, job: job('maint') }), tf(robot('simrun', { sim: true }), { sim: true, onRun: true }),
     ];
     for (const f of odd) expect(STATE_GROUPS.filter((g) => GROUP[g](f)), f.x.id).toHaveLength(1);
-    expect([odd[6], odd[7], odd[8]].map((f) => STATE_GROUPS.find((g) => GROUP[g](f)))).toEqual(['충전', '점검', '시뮬']);
+    // 임무 도는 시뮬은 임무 중(12/03 조정 04:39 · K-10 지형 코스 임무가 「임무 중 0」 이던 것)
+    expect([odd[6], odd[7], odd[8]].map((f) => STATE_GROUPS.find((g) => GROUP[g](f)))).toEqual(['충전', '점검', '임무 중']);
   });
   it('머리 줄: 대기 칩을 그리고 · 경고 · 주의 앞에 세로 선(겹쳐 셈)', () => {
     expect(u5src).toContain("{cnt('대기', IC.home, n(GROUP['대기']))}");

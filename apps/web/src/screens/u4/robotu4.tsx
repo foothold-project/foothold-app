@@ -337,13 +337,16 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
   const done = nx != null && me ? [...wps.filter(({ i }) => i < nx).map(({ w }) => at(w.x, w.y)), me] : [];
   const left = nx != null && me ? [me, ...wps.filter(({ i }) => i >= nx).map(({ w }) => at(w.x, w.y))] : wps.map(({ w }) => at(w.x, w.y));
   const fac = useSiteTop(light(), miss === 'server' && !!v && factoryFrame(v));
-  const src = !v ? null : miss === 'server' ? fac : api.imageUrl(v.id);   // 서버 그림이 없고 공장 좌표계인 판이면 같은 자리에 공장 그림
-  // 어두운 판에서 서버 판 그림(흰 바탕 · 검은 벽)을 그대로 깔면 흰 판이 된다 → 밝기를 어두운 바탕 --paper(#12161d) ~ 벽(관제 공장 그림 어두운 판의 건물 회색 #464e56)으로 옮겨 칠함. 공장 그림은 그대로
-  const dark = !light() && !!src && src !== fac;
+  // 시뮬 판에 3D 모형이 있으면(지형 코스처럼 점유 그림이 거의 빈 판) 지도 탭 미리 보기와 같은 위에서 본 그림(thumbnail · 판 px 그대로)을 먼저, 못 받으면 서버 판 그림(12/03 조정 04:39).
+  // 공장 좌표계 판은 원래대로(공장 그림 대체 길)
+  const thumb = v && r.sim && v.model_sha256 && v.source !== 'SLAM' && !factoryFrame(v) ? api.mapThumbUrl(v.id, v.model_sha256) : null;
+  const src = !v ? null : miss === 'server' ? fac : thumb && !miss ? thumb : api.imageUrl(v.id);   // 서버 그림이 없고 공장 좌표계인 판이면 같은 자리에 공장 그림
+  // 어두운 판에서 서버 판 그림(흰 바탕 · 검은 벽)을 그대로 깔면 흰 판이 된다 → 밝기를 어두운 바탕 --paper(#12161d) ~ 벽(관제 공장 그림 어두운 판의 건물 회색 #464e56)으로 옮겨 칠함. 공장 그림 · 모형 그림은 그대로
+  const dark = !light() && !!src && src !== fac && src !== thumb;
   return <div className="mapv" ref={view} data-u4-map={v?.id ?? ''} data-u4-goal-pick={pick ? '' : undefined}><div className="mapin" ref={inner} style={{ transform: shift }}>
     {dark && <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden><filter id="u4-plan-d" colorInterpolationFilters="sRGB">{PLAN_DARK}</filter></svg>}
-    {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={miss ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
-      onError={() => setMiss((m) => (m ? 'none' : 'server'))} />}
+    {src && <img src={src} alt="" style={{ width: `${W}px`, height: `${H}px`, filter: dark ? 'url(#u4-plan-d)' : undefined }} data-u4-mapimg={src === thumb ? 'model' : miss === 'server' ? 'factory' : 'server'} data-u4-plan={dark ? 'dark' : undefined}
+      onError={() => setMiss((m) => (thumb && !m ? 'thumb' : m && m !== 'thumb' ? 'none' : 'server'))} />}
     <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} style={{ position: 'absolute', left: '0', top: '0' }}>
       {left.length > 1 && <polyline points={pts(left)} fill="none" stroke="rgba(255,255,255,.75)" strokeWidth="4" strokeDasharray="2 12" strokeLinecap="round" data-u4-route="left" />}
       {done.length > 1 && <polyline id="done" points={pts(done)} fill="none" stroke="#00c389" strokeWidth="6" strokeLinejoin="round" strokeLinecap="round" data-u4-route="done" />}
