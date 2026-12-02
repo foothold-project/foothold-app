@@ -903,6 +903,7 @@ export interface GasReading {
   remeasured: boolean;
   hz: 1;
   window_s: number;
+  sample_s: number;
   channels: GasChannelReading[];
 }
 

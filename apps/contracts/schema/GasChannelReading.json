@@ -30,7 +30,8 @@
       "items": {
         "type": "number"
       },
-      "maxItems": 600,
+      "maxItems": 20,
+      "minItems": 1,
       "title": "Samples",
       "type": "array"
     },

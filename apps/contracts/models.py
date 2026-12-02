@@ -3760,13 +3760,18 @@ class RunBatteryLog(Contract):
 GasKey = Literal['O2', 'CO2', 'H2S', 'CO', 'LEL']
 
 
+GAS_SERIES_POINTS = 20
+
+
 class GasChannelReading(Contract):
     gas: GasKey
     unit: Literal['%', 'ppm', '% LEL']
     avg: float = Field(strict=True, allow_inf_nan=False)       # 판정 창 (30 초 뒤) 평균
     lo: float = Field(strict=True, allow_inf_nan=False)
     hi: float = Field(strict=True, allow_inf_nan=False)
-    samples: list[float] = Field(max_length=600)                  # 마지막 측정 창 1 Hz (가상)
+    # 마지막 측정 창을 sample_s 초 묶음 평균으로 (최대 GAS_SERIES_POINTS 점). 판정은 1 Hz 전체로 하고, 기록은 실행기 링크 한 프레임
+    # (realtime MAX_FRAME 4096 B) 안에 들게 줄인다 (격리 주행 12/02: 120 초 x 다섯 가스 1 Hz 는 4 976 B 라 링크가 1009 로 끊김).
+    samples: list[float] = Field(min_length=1, max_length=GAS_SERIES_POINTS)
 
 
 class GasReading(Contract):
@@ -3777,8 +3782,9 @@ class GasReading(Contract):
     first_level: Literal['NORMAL', 'WARN', 'DANGER']
     trigger: GasKey | None
     remeasured: StrictBool
-    hz: Literal[1]
+    hz: Literal[1]                                                # 재는 빈도 (가상 1 Hz)
     window_s: int = Field(ge=30, le=600, strict=True)
+    sample_s: int = Field(ge=1, le=30, strict=True)               # samples 한 점이 묶은 초
     channels: list[GasChannelReading] = Field(min_length=5, max_length=5)
 
 

@@ -71,15 +71,20 @@ def judge(window):
     return level, trigger, avg
 
 
+SERIES_POINTS = 20   # contracts GAS_SERIES_POINTS: 기록은 묶음 평균으로 (실행기 링크 한 프레임 4 KB 안)
+
+
 def reading(spot, window_s, first_level, level, trigger, avg, window, remeasured):
-    """contracts GasReading"""
+    """contracts GasReading. 판정 · lo · hi 는 1 Hz 전체, samples 는 sample_s 초 묶음 평균 (최대 SERIES_POINTS 점)."""
+    step = max(1, math.ceil(len(window) / SERIES_POINTS))
     channels = []
     for key, unit, *_ in GASES:
         xs = [s[key] for s in window]
+        blocks = [xs[i:i + step] for i in range(0, len(xs), step)]
         channels.append(dict(gas=key, unit=unit, avg=round(float(avg[key]), 3), lo=float(min(xs)), hi=float(max(xs)),
-                             samples=[float(x) for x in xs]))
+                             samples=[round(sum(b) / len(b), 3) for b in blocks]))
     return dict(virtual=True, spot=spot, level=level, first_level=first_level, trigger=trigger,
-                remeasured=remeasured, hz=1, window_s=window_s, channels=channels)
+                remeasured=remeasured, hz=1, window_s=window_s, sample_s=step, channels=channels)
 
 
 SPOT_TEXT = {'normal': '', 'wastewater': '폐수 ', 'loading': '적재구 ', 'underground': '지하 '}

@@ -140,7 +140,7 @@ def test_gas_normal_one_hz_window_and_bands():
     assert gas.level == 'NORMAL' and gas.window_s == 60 and not gas.remeasured
     for ch in gas.channels:
         lo, hi = gas_virtual.BANDS['loading'][ch.gas]
-        assert len(ch.samples) == 60 and lo <= ch.lo and ch.hi <= hi
+        assert gas.sample_s == 3 and len(ch.samples) == 20 and lo <= ch.lo and ch.hi <= hi
 
 
 def test_gas_warn_remeasures_then_alerts():
@@ -149,7 +149,7 @@ def test_gas_warn_remeasures_then_alerts():
     res = r.results[0]
     gas = res['gas']
     assert gas['first_level'] == 'WARN' and gas['remeasured'] is True
-    assert len(gas['channels'][0]['samples']) == 120          # 다시 재기 = 두 배 창
+    assert gas['sample_s'] == 6 and len(gas['channels'][0]['samples']) == 20          # 다시 재기 = 두 배 창 (120 초 · 6 초 묶음)
     assert alerts[0][1]['remeasure'] is True and alerts[0][1]['level'] == 'WARN'
     for _, data in alerts:
         C.RunGasAlert.model_validate(dict(run_id=r.run, waypoint_idx=3, step_idx=0, **data))
@@ -212,3 +212,15 @@ def test_plan_validation_accepts_new_nodes_only_when_supported():
     bad = dict(mission_steps=[dict(action='GAS_MEASURE', params={'spot': 'roof'})], required_capabilities=['gas.virtual'])
     with pytest.raises(ValueError):
         validate_steps(bad, gait=True, gas=True)
+
+
+def test_gas_record_fits_one_agent_frame():
+    """격리 주행 12/02: 다시 잰 가스 기록이 실행기 링크 한 프레임 (4096 B) 을 넘어 링크가 끊겼다. 가장 긴 창 (300 초 · 다시 재면 600) 도 안에 든다."""
+    import json
+    for seconds in (60, 300):
+        clock, r, _ = gas_runner(seed_for('WARN'))
+        r.steps[0]['params']['seconds'] = seconds
+        drive(clock, r, seconds * 4, dt=1)
+        frame = json.dumps(dict(t='event', code='RUN_WAYPOINT_RECORDED', data=dict(results=dict(steps=r.results))))
+        assert len(frame.encode()) < 2048, len(frame.encode())
+        C.RunStepResult.model_validate(r.results[0])

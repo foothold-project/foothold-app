@@ -301,7 +301,8 @@
           "items": {
             "type": "number"
           },
-          "maxItems": 600,
+          "maxItems": 20,
+          "minItems": 1,
           "title": "Samples",
           "type": "array"
         },
@@ -366,6 +367,12 @@
           "title": "Remeasured",
           "type": "boolean"
         },
+        "sample_s": {
+          "maximum": 30,
+          "minimum": 1,
+          "title": "Sample S",
+          "type": "integer"
+        },
         "spot": {
           "enum": [
             "normal",
@@ -415,6 +422,7 @@
         "remeasured",
         "hz",
         "window_s",
+        "sample_s",
         "channels"
       ],
       "title": "GasReading",
