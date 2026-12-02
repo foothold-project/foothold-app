@@ -26,7 +26,7 @@ def project_velocity(vx, vy, wz):
 
 
 class DriveSession(Session):
-    attach_resume = True  # 켜짐 · 붙음 · 조종권 없이 다시 붙음은 잠금으로 알리지 않는다 (팀장 12/03 06:44)
+    attach_resume = True  # 서버 재시작 · 조종권 없이 다시 붙음은 잠금으로 알리지 않는다 (팀장 12/03 06:44 · 켜짐은 잠김)
 
     def __init__(self, feedback, *, identity_gate=None, **kwargs):
         self.feedback = feedback

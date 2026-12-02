@@ -261,9 +261,15 @@ class Core:
                 self._quiet_logged = False
         if d['fallen'] and not (prev or {}).get('fallen'):
             self.ev('bad', '넘어짐 (시뮬 판정)')
-        if d['fallen'] and self.reconnect_watch:
-            # 넘어짐은 연결 쪽 잠금이 아니다: 붙을 때 · 재연결 이어 가기를 끝내 잠금으로 알리고 사람 풀기를 기다린다 (Codex 12/03 반려 2)
-            self.reconnect_watch = False
+        if d['fallen']:
+            # 넘어짐은 연결 쪽 잠금이 아니다: 재연결 이어 가기를 끝내고, 진행 중인 풀기 확인도 끊는다. 잠금은 남고
+            # 다시 선 뒤 사람이 「조종 시작」 을 다시 눌러야 풀린다 (Codex 12/03 07:21 · 07:39 반려)
+            if self.reconnect_watch:
+                self.reconnect_watch = False
+            if self.resume_pending:
+                self.resume_pending = None; self._void()
+                self._safety_log.emit('resume_rejected', 'fallen', _log_source(), stop_gen=self.stop_gen)
+                self.ev('bad', '넘어짐 · STOP 해제 확인 취소 (잠금 유지)')
         if self.episode is not None and d['episode'] != self.episode:
             self.ep_change_t = self.now()               # 사진: 바뀐 직후 도착한 프레임은 옛 episode 렌더일 수 있음
             self._lock('episode_changed')
