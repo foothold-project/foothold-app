@@ -380,6 +380,17 @@ describe('임무 탭(W2)', () => {
     await click(c());
     expect(bands()).toBe(1); expect($('.u6-busyleg')).toBeTruthy();
   });
+  it('혼잡 시간 이름표 = busy_hours 시작 · 끝 그대로(HH:MM~HH:MM) · 칸이 좁으면 이름을 빼고 시각만(06~06 · 잘림 금지 12/03)', async () => {
+    fresh();
+    const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
+    srv.org = { battery_low_pct: 20, busy_hours: [{ day: today, start: '06:00', end: '06:45', label: '교대 통행' }, { day: today, start: '08:00', end: '10:00', label: '출하장 지게차 반출' },
+      { day: today, start: '13:45', end: '14:45', label: '교대 통행' }] };
+    await mount('#/missions'); await click($('[data-span="day"]'));
+    const tag = (s: string) => $$('[data-busy-band]').find((b) => b.dataset.busyAt === s)!.textContent;
+    expect(tag('06:00')).toBe('06:00~06:45');   // 다음 혼잡(08:00)까지 자리가 모자라 이름을 뺌
+    expect(tag('08:00')).toBe('출하장 지게차 반출 08:00~10:00');
+    expect(tag('13:45')).toBe('교대 통행 13:45~14:45');
+  });
   it('모의 실행: 혼잡 줄 = 일정 시간과 오늘 혼잡 시간이 겹치는지 · 기준 칸 중복 = dup_inspect_min · 혼잡 = 오늘 혼잡 시간', async () => {
     const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
     srv.org = { battery_low_pct: 20, dup_inspect_min: 240, busy_hours: [{ day: today, start: '08:00', end: '08:45', label: '점심' }] };
@@ -1050,12 +1061,16 @@ describe('임무 탭(W2)', () => {
     expect($$('[data-pt]').map((g) => g.dataset.pt)).toEqual(['1', '2']);
     expect($('[data-seg="0"]')!.dataset.hit).toBe('true');
     expect($('[data-pt="2"]')!.dataset.hit).toBeUndefined();   // 3.5 m 지점 자체는 구역 밖, 가는 길만 겹침
-    expect($('[data-overlap]')!.textContent).toContain('접근 금지 구역과 겹침');
+    // 판정 한 곳(3cf 임무 화면 판정 12/03): 서버 미리 확인이 「갈 수 있음」 이어도 금지 구역과 겹치면 미리 확인 칸이 그 사실을 같은 말로 · 지도 위 따로 된 경고 알약 없음
+    expect($$('[data-overlap]').length).toBe(1);
+    expect($('.u6-tags [data-overlap]')).toBeNull();
+    expect($('[data-check]')!.textContent).toBe(' 접근 금지 구역과 겹침 1 곳');
+    expect($('[data-check]')!.hasAttribute('data-overlap')).toBe(true);
     expect($$('.u6-tags > *').length).toBeLessThanOrEqual(2);
     expect($('[data-length]')!.textContent).toBe('1.28 km');
+    await click($('[data-mission="s2"]'));
     expect($('[data-check]')!.textContent).toBe(' 모두 갈 수 있음');   // 시안: 초록 ✓ 그림 + 글
     expect($('[data-check] svg')).toBeTruthy();
-    await click($('[data-mission="s2"]'));
     expect($('[data-overlap]')).toBeNull();
     expect($$('[data-seg][data-hit]')).toEqual([]);
     expect($('[data-length]')!.textContent).toBe('30 m');

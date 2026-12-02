@@ -9,6 +9,8 @@ export const durText = (min: number) => { const h = Math.floor(min / 60), m = mi
 /** 그 날(요일) 혼잡 시간 가운데 start ~ end(HH:MM) 와 겹치는 것 */
 export const busyOverlap = (list: BusyHour[], day: BusyHour['day'], start: string, end: string) => list.filter((b) => b.day === day && b.start < end && start < b.end);
 export const busyText = (b: BusyHour) => `${b.label} ${b.start}~${b.end}`;
+/** 좁은 칸 이름표 후보(긴 것부터): 이름 + 시각 → 시각만. 시각은 busy_hours 시작 · 끝 그대로(HH:MM) */
+export const busyTags = (b: BusyHour) => [busyText(b), `${b.start}~${b.end}`];
 /** 조직 설정을 한 번 받음(GET /org/settings). 못 받거나 옛 서버면 그 칸이 undefined = 「서버에 값 없음」 */
 export function useOrgBusy(cancel?: AbortSignal) {
   const [o, setO] = useState<OrgSettings | null>(null);

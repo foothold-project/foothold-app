@@ -29,12 +29,12 @@ import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, 
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
-import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, withSpot, type MapCount } from './missionsu6b4';
+import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, fitText, unstack, withSpot, type MapCount } from './missionsu6b4';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
 import { useToast } from '../proto/toasts';
-import { DAY_KEYS, busyText, useOrgBusy } from '../orgbusy';
+import { DAY_KEYS, busyTags, busyText, useOrgBusy } from '../orgbusy';
 import { KIND_NAME, robotKind } from '../fleetorder';
 import { Pick as FieldPick } from './u4/pick';
 import './mission-history-pick.css';
@@ -265,27 +265,34 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (!v) return mapErr ? <p className="lab u6-why" role="alert">지도를 받지 못했습니다. {mapErr} <button type="button" className="btns" onClick={retry}>다시 시도</button></p>
     : <Why>지도를 불러오는 중…</Why>;
   /** 경로 · 지점(2D = 판 그림 px, 3D = 칸 화면 px) */
-  const marks = (rv: Route) => bare ? null : <>
+  // 이름표 칩 상자(점 위 가운데) · 겹치면 아래 → 한 칸 더 위 → 더 아래로 비킴(12/03 「주차장 앞」 · 「출하장 옆 (마지막 위치)」 겹침)
+  const chipW = (t: string, r: number) => t.length * r * 0.92 + r * 2.6;
+  const chipDy = (rv: Route) => { const r = rv.r, named = rv.on.filter(({ w }) => isStop(w, jobs ?? {}));
+    const dys = unstack(named.map(({ w }) => { const [a, b] = rv.px(w), cw = chipW(`${w.name}`, r); return { x: a - cw / 2, y: b - r * 3.1, w: cw, h: r * 1.9 }; }), [0, r * 4.3, -r * 2.2, r * 6.5, -r * 4.4]);
+    return new Map(named.map(({ i }, k) => [i, dys[k]])); };
+  // 이름표는 모든 점 · 선 위 한 겹(뒤 지점의 점이 앞 이름표 글을 덮지 않게)
+  const marks = (rv: Route) => { const dyOf = cam3 ? chipDy(rv) : null, chips: ReactNode[] = []; return bare ? null : <>
     {!hide?.route && rv.segs.map((s, i) => <g key={i}><line x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]} style={{ stroke: 'rgba(255,255,255,.85)', strokeWidth: 7, strokeLinecap: 'round' }} vectorEffect="non-scaling-stroke" />
       <line data-seg={i} data-hit={s.hit || undefined} x1={s.a[0]} y1={s.a[1]} x2={s.b[0]} y2={s.b[1]}
         style={{ stroke: s.hit ? '#ff4d4f' : line, strokeWidth: 4, strokeLinecap: 'round', strokeDasharray: s.hit || rehearse ? '6 5' : undefined }} vectorEffect="non-scaling-stroke" /></g>)}
     {rv.on.map(({ w, i }) => { const [a, b] = rv.px(w), bad = inNoGo(w), r = rv.r;
       // 임무 탭 첫 화면(시안 s1 · s3): 할 일이 붙은(이름 있는) 지점만 번호 · 이름 칩, 꺾는 자리는 작은 점, 따라가는 지점은 점선 고리
-      if (cam3) { const stop = (o: typeof w) => isStop(o, jobs ?? {}), named = stop(w), no = named ? rv.on.filter((o) => o.i <= i && stop(o.w)).length : 0, chip = named ? `${w.name}` : '', cw = chip.length * r * 0.92 + r * 2.6;
-        return <g key={i} data-pt={i + 1} data-hit={bad || undefined} data-named={named || undefined}>
-          {cam3.follow != null && cam3.pts?.[cam3.follow] === w && <circle cx={a} cy={b} r={r * 2} style={{ fill: 'none', stroke: '#fff', strokeWidth: 2, strokeDasharray: '4 4' }} vectorEffect="non-scaling-stroke" data-follow-ring />}
-          <circle cx={a} cy={b} r={named ? r * 0.85 : r * 0.42} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: named ? 3 : 2 }} vectorEffect="non-scaling-stroke" />
-          {named && <g className="u6-ptchip" transform={`translate(${a - cw / 2} ${b - r * 3.1})`}>
+      if (cam3) { const stop = (o: typeof w) => isStop(o, jobs ?? {}), named = stop(w), no = named ? rv.on.filter((o) => o.i <= i && stop(o.w)).length : 0, chip = named ? `${w.name}` : '', cw = chipW(chip, r), dy = dyOf?.get(i) ?? 0;
+        if (named) chips.push(<g key={i} className="u6-ptchip" transform={`translate(${a - cw / 2} ${b - r * 3.1 + dy})`} data-chip-pt={i + 1} data-chip-dy={dy ? Math.round(dy) : undefined}>
             <rect width={cw} height={r * 1.9} rx={r * 0.95} style={{ fill: 'rgba(15,18,17,.86)', stroke: 'rgba(255,255,255,.18)', strokeWidth: 1 }} vectorEffect="non-scaling-stroke" />
             <circle cx={r * 0.95} cy={r * 0.95} r={r * 0.62} style={{ fill: '#00c389' }} />
             <text x={r * 0.95} y={r * 1.27} fontSize={r * 0.85} fontWeight={800} textAnchor="middle" style={{ fill: '#0f1211', pointerEvents: 'none' }}>{no}</text>
-            <text x={r * 1.85} y={r * 1.3} fontSize={r * 0.95} fontWeight={700} style={{ fill: '#fff', pointerEvents: 'none' }}>{chip}</text></g>}
+            <text x={r * 1.85} y={r * 1.3} fontSize={r * 0.95} fontWeight={700} style={{ fill: '#fff', pointerEvents: 'none' }}>{chip}</text></g>);
+        return <g key={i} data-pt={i + 1} data-hit={bad || undefined} data-named={named || undefined}>
+          {cam3.follow != null && cam3.pts?.[cam3.follow] === w && <circle cx={a} cy={b} r={r * 2} style={{ fill: 'none', stroke: '#fff', strokeWidth: 2, strokeDasharray: '4 4' }} vectorEffect="non-scaling-stroke" data-follow-ring />}
+          <circle cx={a} cy={b} r={named ? r * 0.85 : r * 0.42} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: named ? 3 : 2 }} vectorEffect="non-scaling-stroke" />
         </g>; }
       return <g key={i} data-pt={i + 1} data-hit={bad || undefined} aria-pressed={pickAt ? sel === i : undefined} onClick={pickAt ? (ev) => pickAt(i, rel(ev)) : undefined} style={pickAt ? { cursor: 'pointer' } : undefined}>
         {sel === i && <circle cx={a} cy={b} r={r * 1.9} style={{ fill: 'rgba(0,195,137,.22)', stroke: '#00c389', strokeWidth: 2.5 }} vectorEffect="non-scaling-stroke" />}
         <circle cx={a} cy={b} r={r} style={{ fill: '#fff', stroke: bad ? '#ff4d4f' : line, strokeWidth: 3 }} vectorEffect="non-scaling-stroke" />
         <text x={a} y={b + r * 0.38} fontSize={r * 1.05} fontWeight={800} textAnchor="middle" style={{ fill: '#1f2421', pointerEvents: 'none' }}>{i + 1}</text></g>; })}
-  </>;
+    {chips.length > 0 && <g data-chips>{chips}</g>}
+  </>; };
   /** 접근 금지 구역(지도 판 features.zones). 2D = 판 그림 px 그대로, 3D = 변을 잘게 나눠 칸 화면 px 로 투영 · 카메라 뒤 점(-9999)은 뺌 · 칠은 3D 장면의 빗금 면이 하므로 테두리만(B4.4) */
   const zones = (to: (w: { x: number; y: number }) => [number, number], d3?: boolean) => !hide?.zone && v.features.zones.filter((z) => z.type === 'NO_GO').map((z, i) => {
     const pg = d3 ? z.polygon.flatMap(([a, b], k) => { const [c, d] = z.polygon[(k + 1) % z.polygon.length]; return Array.from({ length: 12 }, (_, t) => [a + ((c - a) * t) / 12, b + ((d - b) * t) / 12]); }) : z.polygon;
@@ -382,7 +389,6 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
         {showFix && c.robots.filter((r) => r.status === 'ERROR' && r.id !== rob?.id).map((r) => <RobotPill key={r.id} robot={r} route={route} bad label={`${r.name} 정지 · 오류`} />)}</RouteStage></div>
       <Chips hide={hide} flip={(k) => setHide((h) => ({ ...h, [k]: !h[k] }))} busy={org.busy} />
       {x && route.v && <div className="u6-tags">
-        {route.hits > 0 && <span className="g pill" data-overlap><span style={{ color: '#e04a2f', gap: '6px' }} className="row"><Ic d={IC.warn} s={15} />접근 금지 구역과 겹침 {route.hits} 곳</span></span>}
         {has3D(route.v) && <span className="g seg2 u6-dim" role="group" aria-label="2D · 3D">{(['top', 'tilt'] as const).map((k) => <button key={k} type="button" className={cam.view === k ? 'on' : ''} aria-pressed={cam.view === k} data-view={k === 'top' ? '2d' : '3d'}
           onClick={() => setCam({ view: k, follow: null, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>)}</span>}
         <FleetPill robots={c.robots} floor={route.floor} /></div>}
@@ -428,18 +434,27 @@ function Chips({ hide, flip, busy }: { hide: Hide; flip: (k: keyof Hide) => void
       : <span className="g dk" aria-disabled="true" title="혼잡 시간은 서버에 값이 없습니다" data-locked>혼잡 시간</span>}</div>;
 }
 
+/** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */
+export function routeCheck(x: Scenario, route: Route): { tone: 'ok' | 'bad' | 'wait' | 'fail'; text: string } {
+  const pr = route.pr;
+  if (!x.waypoints.length) return { tone: 'ok', text: '지점 0' };
+  if (route.hits > 0) return { tone: 'bad', text: `${pr?.r && !pr.r.reachable ? '갈 수 없는 지점 · ' : ''}접근 금지 구역과 겹침 ${route.hits} 곳` };
+  if (!pr) return { tone: 'wait', text: '확인하는 중…' };
+  if (!pr.r) return { tone: 'fail', text: '확인하지 못했습니다' };
+  return pr.r.reachable ? { tone: 'ok', text: '모두 갈 수 있음' } : { tone: 'bad', text: '갈 수 없는 지점이 있음' };
+}
 /** 지도 아래 요약(길이 · 걷기 + 할 일 · 미리 확인) */
 function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: Estimate | null; jobs: Record<string, Mission>; gait: string }) {
-  const [n, u] = dist(x.est_distance_m), pr = route.pr, task = taskSeconds(x.waypoints, jobs);
+  const [n, u] = dist(x.est_distance_m), pr = route.pr, task = taskSeconds(x.waypoints, jobs), ck = routeCheck(x, route);
   // 서버 예상 전에는 같은 표(걷기 모드 속도 · 할 일 초)로 낸 «약» 값(「없음」 글 대신 · 팀장 12/02)
   const rough = !est && x.est_distance_m > 0 && task != null ? roughEst(x.est_distance_m, task, (gait || 'start') as Gait, '00:00') : null;
   return <div className="g dk stat" aria-label="경로 요약">
     <div><div className="lab">길이</div><span data-length>{x.est_distance_m > 0 ? <><b className="num">{n}</b> <small>{u}</small></> : <b className="num">계산 전</b>}</span></div>
     <div><div className="lab">걷기 + 할 일</div><span data-walk-task>{est ? <><b className="num">{mins(est.walk_s)} + {mins(est.task_s)}</b> <small>분</small><Guess e={est} /></> : rough ? <><small>약 </small><b className="num">{mins(rough.walk_s)} + {mins(rough.task_s)}</b> <small>분</small><SimMeasured /></> : <b className="num" style={{ fontSize: '15px' }}>계산 중</b>}</span></div>
-    <div><div className="lab">미리 확인</div><b style={{ fontSize: '16px' }} className="row u6-check" data-check>{!x.waypoints.length ? '지점 0'
-      : !pr ? <span role="status">확인하는 중…</span>
-      : pr.r ? <><span style={{ color: pr.r.reachable ? '#00c389' : '#ff4d4f', display: 'flex' }}><Ic d={pr.r.reachable ? IC.check : IC.warn} s={17} /></span>{pr.r.reachable ? ' 모두 갈 수 있음' : ' 갈 수 없는 지점이 있음'}</>
-      : <span className="bad" title={pr.err}>확인하지 못했습니다</span>}</b></div>
+    <div><div className="lab">미리 확인</div><b style={{ fontSize: '16px' }} className="row u6-check" data-check data-overlap={route.hits > 0 || undefined}>{!x.waypoints.length ? ck.text
+      : ck.tone === 'wait' ? <span role="status">{ck.text}</span>
+      : ck.tone === 'fail' ? <span className="bad" title={pr?.err}>{ck.text}</span>
+      : <><span style={{ color: ck.tone === 'ok' ? '#00c389' : '#ff4d4f', display: 'flex' }}><Ic d={ck.tone === 'ok' ? IC.check : IC.warn} s={17} /></span>{` ${ck.text}`}</>}</b></div>
   </div>;
 }
 
@@ -670,7 +685,12 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
   // 누른 자리(그 줄 · 그 시각 분). 막대 · 칸 밖은 무시
   const minAt = (e: { clientX: number }) => { const g = grid.current!.getBoundingClientRect(), cw = grid.current!.clientWidth || g.width, k = g.width ? cw / g.width : 1, xx = (e.clientX - g.left) * k;
     return Math.round(((xx - 78) / (cw - 112)) * span * 60 + lo * 60); };
-  const today = busy?.filter((b) => b.day === DAY_KEYS[now.getDay()]) ?? [];
+  const today = (busy?.filter((b) => b.day === DAY_KEYS[now.getDay()]) ?? []).slice().sort((a, b) => a.start.localeCompare(b.start));
+  // 혼잡 이름표(눈금 줄 · 11.5 px): 빗금 왼쪽 + 6 px 부터 다음 혼잡 이름표(또는 칸 끝)까지 · 줄임 규칙 fitText(이름 + 시각 → 시각만 → 없음) · 이름표 밑 시각 눈금은 비움
+  const bandL = today.map((b) => { const a = (minOf(b.start) / 60 - lo) / span, z = (minOf(b.end) / 60 - lo) / span; return z <= 0 || a >= 1 ? null : 78 + px(Math.max(0, a)) + 6; });
+  const tags = today.map((b, k) => { const l = bandL[k]; if (l == null) return null; const nx = bandL.slice(k + 1).find((y) => y != null) ?? gw, t = fitText(busyTags(b), nx - l - 6 - 14, 11.5);
+    return t ? { t, l, r: l + (textPx(t) * 11.5) / 13 + 14 } : null; });
+  const underTag = (i: number) => { const hx = 78 + px(i / span) + 5; return tags.some((g) => g && hx < g.r && g.l < hx + 16); };
   const insBox = ins ? (() => { const r = rows.findIndex((y) => y.id === ins.robot); if (r < 0) return null; const a = (minOf(p.start) / 60 - lo) / span, b = (minOf(p.end) / 60 - lo) / span;
     return <div className="bk k2" data-ins-bar style={{ left: X(Math.max(0, a)), width: W(Math.max(0.01, Math.min(1, b) - Math.max(0, a))), top: `${30 + r * pitch}px`, height: `${bh}px`, lineHeight: `${bh - 2}px` }}>새로 넣기</div>; })() : null;
   return <div ref={box} className="pane tl" style={{ left: '388px' }} aria-label="오늘 일정">
@@ -689,9 +709,9 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
       onDrop={(e) => { const id = e.dataTransfer.getData('text/x-fh-scenario'); if (!id || !grid.current) return; e.preventDefault();
         const yy = (e.clientY - grid.current.getBoundingClientRect().top) * ((grid.current.clientHeight || 1) / (grid.current.getBoundingClientRect().height || grid.current.clientHeight || 1));
         const r = rows[Math.floor((yy - 26) / pitch)]; if (r) insert(r.id, minAt(e), id); }} data-day-grid>
-      {today.map((b) => { const a = (minOf(b.start) / 60 - lo) / span, z = (minOf(b.end) / 60 - lo) / span; if (z <= 0 || a >= 1) return null; const [l, r] = clip(a, z);
-        return <div key={b.label + b.start} className="u6-busy" style={{ left: X(l), width: W(r - l) }} data-busy-band={b.label}><span className="num">{b.label} {b.start.slice(0, 2)}~{b.end.slice(0, 2)}</span></div>; })}
-      {HOURS.map((hh, i) => <div key={hh} style={{ position: 'absolute', left: X(i / span), top: '0', bottom: '0', borderLeft: '1px solid rgba(255,255,255,.06)', fontSize: '12px', color: '#9aa19d', paddingLeft: '5px', pointerEvents: 'none' }} className="num u6-hour">{Math.abs(i / span - at) * span < (span8 ? 0.45 : 1.2) ? '' : two(hh)}</div>)}
+      {today.map((b, k) => { const a = (minOf(b.start) / 60 - lo) / span, z = (minOf(b.end) / 60 - lo) / span; if (z <= 0 || a >= 1) return null; const [l, r] = clip(a, z), t = tags[k]?.t;
+        return <div key={b.label + b.start} className="u6-busy" style={{ left: X(l), width: W(r - l) }} data-busy-band={b.label} data-busy-at={b.start}>{t && <span className="num">{t}</span>}</div>; })}
+      {HOURS.map((hh, i) => <div key={hh} style={{ position: 'absolute', left: X(i / span), top: '0', bottom: '0', borderLeft: '1px solid rgba(255,255,255,.06)', fontSize: '12px', color: '#9aa19d', paddingLeft: '5px', pointerEvents: 'none' }} className="num u6-hour">{Math.abs(i / span - at) * span < (span8 ? 0.45 : 1.2) || underTag(i) ? '' : two(hh)}</div>)}
       {rows.map((r, k) => <div key={r.id} data-day-robot={r.id} style={{ display: 'contents' }}>
         <div style={{ position: 'absolute', left: '0', top: `${30 + k * pitch + (bh - 20) / 2}px`, fontSize: '14px', fontWeight: '600', display: 'flex', alignItems: 'center', gap: '6px', ...(r.bad ? { color: '#ff4d4f' } : {}) }}><span translate="no">{r.name}</span>{r.bad && <Ic d={IC.warn} s={15} />}</div>
         {mapSlots.filter((x) => x.robot_id === r.id && shown(x)).map((x) => bar(x, 30 + k * pitch))}
