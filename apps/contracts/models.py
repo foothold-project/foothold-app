@@ -245,9 +245,10 @@ class Battery(Contract):
 
 # Sim worlds whose observations carry a floor context; the only world-to-floor table.
 SIM_WORLD_FLOORS = {'v5_building': ('l1', 'l2'), 'plant_a': ('l1', 'l2', 'l3'), 'warehouse': ('f1',), 'factory_site': ('f1',),
-                    'sim_empty': ('f1',), 'sim_obstacles': ('f1',)}
+                    'sim_empty': ('f1',), 'sim_obstacles': ('f1',), 'terrain_course': ('f1',)}
 # Environment worlds (app-design 11/30 chip): everything else is a site world. No stairs or steps.
-SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles'}
+# terrain_course (지형 코스): 학습 지형 판을 걸어 보는 시험 자리, 임무 배정 공간이 아님 (팀장 12/02 12:42 장애물 경기장과 같은 성격).
+SIM_WORLD_ENVS = {'sim_empty': 'empty', 'sim_obstacles': 'obstacles', 'terrain_course': 'course'}
 
 
 class FloorContext(Contract):
@@ -261,7 +262,7 @@ class FloorContext(Contract):
     run_id: str = Field(min_length=1, max_length=128)
     epoch: int = Field(ge=0, strict=True)
     floor_rev: int = Field(ge=0, strict=True)
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course']
     building_id: UUID
     spawn_floor_id: Literal['l1', 'l2', 'l3', 'f1']
     current_floor_id: Literal['l1', 'l2', 'l3', 'f1'] | None
@@ -4985,7 +4986,7 @@ class SimWorld(Contract):
     id: str = Field(min_length=1, max_length=128)
     name: str = Field(min_length=1, max_length=40)
     description: str = Field(default='', max_length=200)
-    env: Literal['site', 'empty', 'obstacles'] = 'site'
+    env: Literal['site', 'empty', 'obstacles', 'course'] = 'site'
 
 
 class SimWorldStart(Contract):
@@ -5064,7 +5065,7 @@ class SimRemove(Contract):
 
 class SimMapBinding(Contract):
     """Server-verified canonical GT registration; PNG and PGM hashes are distinct."""
-    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles']
+    world_id: Literal['v5_building', 'plant_a', 'warehouse', 'factory_site', 'sim_empty', 'sim_obstacles', 'terrain_course']
     building_id: UUID
     ros_building_id: str = Field(min_length=1, max_length=64)
     ros_floor_id: Literal['l1', 'l2', 'l3', 'f1']

@@ -40,7 +40,8 @@ def connected_source(meta, version, world_id):
 # Approved floor heights; plant_a, factory_site and the environment worlds mirror simmgr/worlds/worlds.json.
 FLOOR_Z = {('warehouse', 'f1'): .034226, ('v5_building', 'l1'): 0.0, ('v5_building', 'l2'): 2.4,
            ('plant_a', 'l1'): 0.0, ('plant_a', 'l2'): 3.375, ('plant_a', 'l3'): 6.75, ('factory_site', 'f1'): 0.0,
-           ('sim_empty', 'f1'): 0.0, ('sim_obstacles', 'f1'): 0.0}
+           ('sim_empty', 'f1'): 0.0, ('sim_obstacles', 'f1'): 0.0,
+           ('terrain_course', 'f1'): 0.0}
 
 
 def approved_bindings(db, org_id, world_id='v5_building'):

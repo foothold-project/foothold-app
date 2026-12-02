@@ -148,7 +148,8 @@
         "warehouse",
         "factory_site",
         "sim_empty",
-        "sim_obstacles"
+        "sim_obstacles",
+        "terrain_course"
       ],
       "title": "World Id",
       "type": "string"
