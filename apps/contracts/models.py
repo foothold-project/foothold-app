@@ -1382,6 +1382,8 @@ class ScreenRunStart(ScreenRobot):
     assignment_id: UUID
     # 중복 점검 (u9_8): RUN_DUPLICATE_INSPECTION 을 사람이 보고 그래도 시작할 때만 true. 에이전트로는 넘기지 않는다.
     confirm_duplicate: bool = Field(default=False, strict=True)
+    # 저전력 넘기기 대기가 있어도 첫 지점부터 시작하겠다는 화면의 선택.
+    start_from_beginning: bool = Field(default=False, strict=True)
 
 
 class ScreenRunControl(ScreenRobot):

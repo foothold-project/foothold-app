@@ -65,6 +65,11 @@
       "title": "Screen Id",
       "type": "string"
     },
+    "start_from_beginning": {
+      "default": false,
+      "title": "Start From Beginning",
+      "type": "boolean"
+    },
     "t": {
       "const": "run.start",
       "title": "T",

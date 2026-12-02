@@ -2465,7 +2465,8 @@ class Realtime:
             raise LeaseError('LEASE_MISMATCH', '현재 연결의 조종권이 아닙니다.', 403)
         self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
         peer = self.agents[rid]
-        fields = msg.model_dump(mode='json', exclude={'t', 'id', 'robot', 'proto', 'confirm_duplicate'})
+        fields = msg.model_dump(mode='json',
+            exclude={'t', 'id', 'robot', 'proto', 'confirm_duplicate', 'start_from_beginning'})
         model = C.AgentRunStart if msg.t == 'run.start' else C.AgentRunControl
         body = model(request_id=msg.id, user_id=actor.user, **fields).model_dump(mode='json')
         if self.blocked_agent_control(peer, body):
@@ -2490,6 +2491,8 @@ class Realtime:
                 peer.run_replies[body['request_id']] = reply_to
             if body.get('t') == 'run.control' and body.get('op') in ('pause', 'abort'):
                 peer.__dict__.setdefault('halts', set()).add(body['request_id'])  # A3: until it is sent or dropped
+            if msg.t == 'run.start' and msg.start_from_beginning:
+                body['_start_from_beginning'] = True
             self.put(peer, body)
             if peer.closing and peer.run_replies.get(body['request_id']) is reply_to:
                 self.run_delivered(peer, body, False, 'ROBOT_OFFLINE')  # the queue refused it
@@ -2518,7 +2521,8 @@ class Realtime:
             self.run_not_delivered(screen, body['request_id'], code)
 
     async def run_start_send(self, peer, body):
-        code = await self.run_start_recheck(peer, body)
+        start_from_beginning = body.pop('_start_from_beginning', False)
+        code = await self.run_start_recheck(peer, body, start_from_beginning=start_from_beginning)
         prepared = code is None
         try:
             sent = code is None and await self.send_body(peer, body)  # every send gate again, after the read
@@ -2533,7 +2537,7 @@ class Realtime:
                 peer.real_start_proofs.pop(body['run_id'], None)
         self.run_delivered(peer, body, sent, code or 'RUN_NOT_DELIVERED')
 
-    async def run_start_recheck(self, peer, body):
+    async def run_start_recheck(self, peer, body, *, start_from_beginning=False):
         """The assignment again right before run.start leaves (Codex M4): removal between the start gate and
         the send must not start a withdrawn mission. A STOP during this read cancels it (J1 rule)."""
         rid = next((key for key, value in self.agents.items() if value is peer), None)
@@ -2567,8 +2571,9 @@ class Realtime:
                 if pending is not None:
                     if not self.settings.schedule_real_robots:
                         return 'REAL_ROBOT_SCHEDULE_DISABLED'
-                    handover_id, cutoff = pending
-                    request = request.model_copy(update={'start_from': cutoff})
+                    if not start_from_beginning:
+                        handover_id, cutoff = pending
+                        request = request.model_copy(update={'start_from': cutoff})
             policy_epoch = self.real_mission_policy_epoch
             checked, settings = await self.read(precheck.run_precheck, self.factory, self.settings.org_id,
                                                 request.assignment_id, precheck.agent_snapshot(peer.state))

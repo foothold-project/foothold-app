@@ -1,5 +1,6 @@
 """Continue confirmed low-battery returns on a reserve of the same kind."""
 import asyncio
+from datetime import timedelta
 from functools import partial
 import math
 from uuid import UUID, uuid5
@@ -8,8 +9,8 @@ from sqlalchemy import select
 
 from apps.contracts import models as C
 from .event_messages import plain, render
-from .handover import keep_target_run
-from .models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion, ScheduleSlot, User
+from .handover import KEEP_S, keep_target_run
+from .models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion, ScheduleSlot, User, now
 from .runs import TERMINAL, remaining_m
 
 NAMESPACE = UUID('3f2b5219-601d-42bb-9954-a2f3d351b470')
@@ -171,9 +172,11 @@ def claim_handover(factory, org_id, source, reserve, location, at):
                 or owner.archived_at is not None or owner.role not in ('ORG_ADMIN', 'OPERATOR')):
             return None
         if not run.simulation:
+            created = now()
             db.add(render(db, Event(org_id=org_id, robot_id=reserve, run_id=run.id, category='RUN', code=WAITING,
-                data={'from_robot_id': str(source), 'assignment_id': str(assignment),
-                      'floor_id': str(run.floor_id), 'map_version_id': str(run.map_version_id), 'start_from': cutoff})))
+                at=created, data={'from_robot_id': str(source), 'assignment_id': str(assignment),
+                    'floor_id': str(run.floor_id), 'map_version_id': str(run.map_version_id),
+                    'start_from': cutoff, 'expires_at': (created + timedelta(seconds=KEEP_S)).isoformat()})))
             return None  # The normal screen run.start uses this claim.
         job = uuid5(NAMESPACE, 'handover:' + str(run.id))
         new_run = uuid5(NAMESPACE, 'continuation:' + str(run.id))
@@ -186,18 +189,17 @@ def claim_handover(factory, org_id, source, reserve, location, at):
 
 
 def pending_start(factory, org_id, rid, request):
-    """Find the reserve's latest claim for the exact assignment and map."""
+    """Find a live claim for this assignment and map before the reserve starts any run."""
     with factory() as db:
         event = db.scalar(select(Event).where(Event.org_id == org_id, Event.robot_id == UUID(rid),
-            Event.code == WAITING, Event.message_code == WAITING,
+            Event.code == WAITING, Event.message_code == WAITING, Event.at > now() - timedelta(seconds=KEEP_S),
             Event.data['assignment_id'].astext == str(request.assignment_id),
             Event.data['floor_id'].astext == str(request.floor_id),
             Event.data['map_version_id'].astext == str(request.map_version_id)).order_by(Event.id.desc()).limit(1))
         if event is None:
             return None
         started = db.scalar(select(Run.id).where(Run.org_id == org_id, Run.robot_id == UUID(rid),
-            Run.plan['low_battery_handover_id'].astext == str(event.id),
-            Run.fail_code.is_distinct_from('START_AUTHORIZATION_LOST')).limit(1))
+            Run.started_at >= event.at, Run.fail_code.is_distinct_from('START_AUTHORIZATION_LOST')).limit(1))
         if started is None:
             return event.id, event.data['start_from']
 

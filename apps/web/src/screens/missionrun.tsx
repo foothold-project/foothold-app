@@ -119,7 +119,14 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   // 「다시 시작」 확인 창(u4_10 · 연 때의 stop_gen · 조종권에 묶음 · 21:08 결정)
   const restart = useRestartAsk(() => { const x = rt.get(robot.id); return { mine: !!x.lease, latched: x.state?.latched, gen: x.state?.stop_gen, lease: x.lease }; });
   const busy = !!q && (q.phase === 'sending' || q.phase === 'sent' || (q.phase === 'done' && !shows(q, r)));
-  const send = (op: RunReq['op']) => { setAsk(false); if (op === 'start') { if (ref && (robot.sim || check.ok)) rt.run(robot.id, 'start', { run_id: crypto.randomUUID(), ...ref }); } else if (r) rt.run(robot.id, op, { run_id: r.run_id }); };
+  const send = (op: RunReq['op'], fromBeginning = false) => {
+    setAsk(false);
+    if (op === 'start') {
+      if (ref && (robot.sim || check.ok)) rt.run(robot.id, 'start', {
+        run_id: crypto.randomUUID(), ...ref, ...(fromBeginning && { start_from_beginning: true }),
+      });
+    } else if (r) rt.run(robot.id, op, { run_id: r.run_id });
+  };
 
   // 앞 단계: 조종권 · 다시 시작(잠금 해제) · 배정. 단추를 회색으로 두지 않고 그다음 할 일로 잇는다
   let gate: JSX.Element | null = null;
@@ -151,6 +158,8 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
     {gate ? <p className="mr-gate" data-run-gate>{gate}</p>
       : <div className="mr-row">
         <button type="button" className="btn pri" data-run-main={main[0]} disabled={busy || (checking && !check.ok)} onClick={() => send(main[0] as RunReq['op'])}>{main[1]}</button>
+        {!on && !robot.sim && <button type="button" className="btn" disabled={busy || !check.ok}
+          onClick={() => send('start', true)}>처음부터 실행</button>}
         {on && !ask && <button type="button" className="btn" disabled={busy} onClick={() => setAsk(true)}>취소</button>}
       </div>}
     {ask && on && !gate && <p className="mr-gate" data-run-confirm><span>임무를 취소할까요? 로봇은 그 자리에서 멈춥니다.</span>

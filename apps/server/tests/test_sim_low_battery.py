@@ -10,11 +10,13 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server import scheduler as S, sim_low_battery as SLB
-from apps.server.fh_server.models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion
+from apps.server.fh_server.handover import KEEP_S
+from apps.server.fh_server.models import Assignment, Event, Robot, Run, RunStep, ScenarioVersion, now
 from apps.server.fh_server.sim_low_battery import (HANDOVER, RETURN, RETURN_READY, claim_handover, needs_return, return_request_id)
 from .test_mission_handover import Agent, pair, store_run, tick  # noqa: F401
 from .test_run_scheduler import add_slot, agent_ws, demo, slot_row  # noqa: F401
 from .test_realtime import app_token, hello
+from .test_run_relay import synthetic_assignment
 
 
 @pytest.mark.parametrize(('soc', 'minutes', 'expected'), [(10.1, 2, False),
@@ -300,21 +302,23 @@ def test_inactive_sim_source_cannot_handover(pair, seeded):
     assert claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0])['sim_only'] is True
 
 
-@pytest.mark.parametrize('reserve_sim', [True, False])
-def test_real_source_waits_for_operator_only_on_real_reserve(pair, seeded, monkeypatch, reserve_sim):
+@pytest.mark.parametrize(('reserve_sim', 'gate'), [(True, 'open'), (False, 'open'),
+                                                   (False, 'disabled'), (False, 'stale')])
+def test_real_source_waits_for_operator_only_on_real_reserve(pair, seeded, monkeypatch, reserve_sim, gate):
     client, sched, clock, good, _ = pair
     source, reserve, assignment, old = returned_run(pair, seeded, source_sim=False, reserve_sim=reserve_sim)
-    sched.real_enabled = True
+    sched.real_enabled = gate != 'disabled'
     sched.settings = S.org_settings(sched.factory, sched.org_id)
     location = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
     robot_id = str(reserve)
-    peer = SimpleNamespace(simulation=reserve_sim, closing=False, auth_checked=sched.rt.clock(),
-                           state_received_at=sched.rt.clock(),
+    peer = SimpleNamespace(simulation=reserve_sim, closing=False, auth_checked=100.,
+                           state_received_at=99.49 if gate == 'stale' else 100.,
                            state={'location': location, 'battery': {'soc': 80}, 'latched': True})
     def no_automatic_start(*args):
         pytest.fail('handover must not invoke scheduler.begin for a real source')
 
     with monkeypatch.context() as patch:
+        patch.setattr(sched.rt, 'clock', lambda: 100.)
         patch.setitem(sched.rt.agents, robot_id, peer)
         patch.setattr(sched, 'unready', lambda rid: None)
         patch.setattr(sched, 'live_charge_until', lambda rid: None)
@@ -323,11 +327,12 @@ def test_real_source_waits_for_operator_only_on_real_reserve(pair, seeded, monke
         client.portal.call(SLB.tick, sched, clock[0])
     events = history(sched, WAITING)
     assert not history(sched, HANDOVER)
-    if reserve_sim:
+    if reserve_sim or gate != 'open':
         assert not events
     else:
         [pending] = events
         assert pending.robot_id == reserve and pending.run_id == old
+        assert datetime.fromisoformat(pending.data['expires_at']) == pending.at + timedelta(seconds=KEEP_S)
         assert pending.data['from_robot_id'] == str(source)
         assert pending.data['assignment_id'] == str(assignment) and pending.data['start_from'] == 1
         assert robot_id not in sched.rt.scheduled_runs
@@ -338,10 +343,11 @@ def test_real_source_waits_for_operator_only_on_real_reserve(pair, seeded, monke
 
 
 
-def test_real_low_battery_records_return_required_without_sending_command(pair, seeded, monkeypatch):
+@pytest.mark.parametrize('gate', ['open', 'disabled', 'stale'])
+def test_real_low_battery_records_return_required_without_sending_command(pair, seeded, monkeypatch, gate):
     client, sched, clock, good, _ = pair
     source, _, _ = configure(sched, seeded, good, source_sim=False, reserve_sim=False)
-    sched.real_enabled = True
+    sched.real_enabled = gate != 'disabled'
     sched.settings = S.org_settings(sched.factory, sched.org_id)
     old = uuid4()
     store_run(seeded, good, str(old))
@@ -355,8 +361,8 @@ def test_real_low_battery_records_return_required_without_sending_command(pair, 
     engine.dispose()
     source_id = str(source)
     location = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'], x=1., y=2.)
-    peer = SimpleNamespace(simulation=False, closing=False, auth_checked=sched.rt.clock(),
-                           state_received_at=sched.rt.clock(), state=dict(location=location,
+    peer = SimpleNamespace(simulation=False, closing=False, auth_checked=100.,
+                           state_received_at=99.49 if gate == 'stale' else 100., state=dict(location=location,
                                battery={'soc': 9, 'minutes_left': 1}, reported_run={
                                    'run_id': str(old), 'status': 'MOVING', 'progress': {'done': 1, 'total': 3}}))
 
@@ -364,12 +370,16 @@ def test_real_low_battery_records_return_required_without_sending_command(pair, 
         pytest.fail('real low-battery observation must not send a command')
 
     with monkeypatch.context() as patch:
+        patch.setattr(sched.rt, 'clock', lambda: 100.)
         patch.setitem(sched.rt.agents, source_id, peer)
         patch.setattr(sched.rt, 'put', no_automatic_return)
         client.portal.call(SLB.tick, sched, clock[0])
+        # A new scheduler process has no low_battery_sent cache.
+        sched.low_battery_sent.clear()
         client.portal.call(SLB.tick, sched, clock[0])
-    [required] = history(sched, REAL_RETURN)
-    assert required.run_id == old and required.message_code == REAL_RETURN
+    required = history(sched, REAL_RETURN)
+    assert [(event.run_id, event.message_code) for event in required] == (
+        [(old, REAL_RETURN)] if gate == 'open' else [])
     assert not history(sched, WAITING)
 
 
@@ -398,3 +408,58 @@ def test_sim_handover_rechecks_the_map_at_start():
     assert out == [] and [body['t'] for body in puts] == ['run.start'] and puts[0]['start_from'] == 1
     out, puts = handover_step({'floor_id': F, 'map_version_id': str(uuid4())})
     assert out == [('slot', 'SKIPPED', 'HANDOVER_TARGET_MAP')] and puts == []
+
+
+
+@pytest.mark.parametrize('missing', ['reason', 'low_battery_event'])
+def test_real_return_requires_low_battery_and_completed_operator_return(pair, seeded, missing):
+    _, sched, clock, good, _ = pair
+    source, reserve, _, old = returned_run(pair, seeded, source_sim=False, reserve_sim=False)
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db, db.begin():
+        if missing == 'reason':
+            db.get(Run, old).fail_code = 'OPERATOR_ABORT'
+        else:
+            db.delete(db.scalar(select(Event).where(Event.run_id == old, Event.code == REAL_RETURN)))
+    engine.dispose()
+    loc = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0])
+    assert not history(sched, WAITING)
+
+
+@pytest.mark.parametrize('case', ['other_map', 'lost_authorization', 'expired', 'boundary', 'before_boundary',
+                                  'ordinary_start', 'scheduled_start', 'existing_run'])
+def test_real_low_battery_pending_lifecycle(pair, seeded, monkeypatch, case):
+    _, sched, clock, good, _ = pair
+    source, reserve, assignment, _ = returned_run(pair, seeded, source_sim=False, reserve_sim=False)
+    location = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    checked_at = now()
+    monkeypatch.setattr(SLB, 'now', lambda: checked_at)
+    claim_handover(sched.factory, sched.org_id, source, reserve, location, clock[0])
+    [waiting] = history(sched, WAITING)
+    request = SimpleNamespace(assignment_id=assignment, **location)
+    pending = lambda: SLB.pending_start(sched.factory, sched.org_id, str(reserve), request)
+    assert pending() == (waiting.id, 1)
+    if case == 'other_map':
+        request.map_version_id = str(uuid4())
+    else:
+        age = {'expired': KEEP_S + 1, 'boundary': KEEP_S, 'before_boundary': KEEP_S - .001}.get(case)
+        new_run = uuid4()
+        started = synthetic_assignment(seeded, robot='theirs') if case == 'scheduled_start' else good
+        if age is None:
+            store_run(seeded, started, str(new_run), robot='theirs')
+        engine = create_engine(seeded['urls']['migrate'])
+        with Session(engine) as db, db.begin():
+            if age is not None:
+                db.get(Event, waiting.id).at = checked_at - timedelta(seconds=age)
+            else:
+                run = db.get(Run, new_run)
+                run.simulation, run.status = False, 'COMPLETED'
+                run.assignment_id = UUID(started['assignment_id']) if case == 'scheduled_start' else assignment
+                run.started_at = waiting.at + timedelta(milliseconds=-1 if case == 'existing_run' else 1)
+                if case == 'lost_authorization':
+                    run.plan = {'low_battery_handover_id': waiting.id}
+                    run.status, run.fail_code = 'CANCELED', 'START_AUTHORIZATION_LOST'
+        engine.dispose()
+    expected = (waiting.id, 1) if case in ('lost_authorization', 'before_boundary', 'existing_run') else None
+    assert pending() == expected
