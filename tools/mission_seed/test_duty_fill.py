@@ -47,3 +47,24 @@ def test_shift_start_patrols_first_for_every_robot():
     assert all(v == ('CONFIRMED', at(7)) for v in first.values())
     swaps = sorted(s for r, k, s, _, _ in out if k == 'BATTERY_SWAP' and s < at(10))
     assert len(set(swaps)) > 1   # 충전 시각은 로봇마다 갈림
+
+
+def test_one_robot_per_patrol_at_a_time():
+    """8830 12/03 07:00: K-02 · K-03 · K-04 · K-06 이 모두 F-A 를 같은 시각에 돌았다. 메뉴가 같아도 갈라 돈다."""
+    robots = [dict(id=f'r{i}', name=f'K-0{i + 2}', shift_crew='DAY') for i in range(4)]
+    menu = [dict(name=n, scenario_id=n, dur=30, first=(0., 0.), last=(0., 0.)) for n in ('F-A', 'F-B', 'F-C', 'F-H')]
+    out = plan(robots, {r['id']: list(menu) for r in robots}, [('DAY', at(7), at(12))], [], False, TZ)
+    patrols = [(s, e, item['scenario_id']) for _, k, s, e, item in out if k == 'CONFIRMED']
+    assert {sc for s, _, sc in patrols if s == at(7)} == {'F-A', 'F-B', 'F-C', 'F-H'}
+    for i, (s, e, sc) in enumerate(patrols):
+        assert not any(sc == o and s < oe and os_ < e for j, (os_, oe, o) in enumerate(patrols) if j != i)
+
+
+def test_slot_length_includes_walking_to_the_first_point():
+    """07:36 칸: 시작점까지 10 분 넘게 걸어 칸 안에 할 일 0/13. 칸 = 걷기 + 순찰."""
+    robot = dict(id='a', name='K-04', shift_crew='DAY', location=dict(x=0., y=0.), charge_pose=dict(x=0., y=0.))
+    far = dict(name='F-C', scenario_id='F-C', dur=30, first=(300., 0.), last=(300., 200.))
+    out = plan([robot], {'a': [far]}, [('DAY', at(7), at(9))], [], False, TZ)
+    (_, kind, s, e, _), (_, _, s2, e2, _) = out[:2]
+    assert kind == 'CONFIRMED' and e - s == timedelta(minutes=30 + 15)   # 300 m x 1.5 / 0.5 m/s = 15 분
+    assert e2 - s2 == timedelta(minutes=30 + 10)                           # 끝 (300, 200) -> 첫 (300, 0): 200 m = 10 분

@@ -29,6 +29,40 @@ GAP_MIN = 3          # 순찰과 순찰 사이 (출발점으로 가는 몫)
 PATROL_MIN = 80      # 순찰 묶음 길이 (분)
 SWAP_MIN = 60        # 배터리 교체 · 충전 (분). 시뮬 충전 43.75 %/h (apps/simagent/vitals.mjs CHARGER)
 AFTER_SHIFT_MIN = 90 # 교대 뒤 들어간 조의 충전 칸
+WALK_MPS = 0.5       # 시작점까지 걷기 (서버 GAIT_TABLE start 0.5 m/s, 8830 12/03 실측 0.54-0.57 m/s 직선)
+DETOUR = 1.5         # 직선 대비 실제 길 (건물 · 둑 돌아가기)
+APPROACH_UNKNOWN_MIN = 10  # 앞 자리를 모를 때 (8830 12/03 07:36 칸: 시작점까지 10 분 넘게 걸음)
+
+
+def approach_min(here, there):
+    """지금 자리에서 다음 순찰 첫 지점까지 걷는 분 (올림). 자리를 모르면 APPROACH_UNKNOWN_MIN."""
+    if here is None or there is None:
+        return APPROACH_UNKNOWN_MIN
+    metres = ((here[0] - there[0]) ** 2 + (here[1] - there[1]) ** 2) ** .5
+    return -(-int(metres * DETOUR / WALK_MPS) // 60)
+
+
+def ends(scenario):
+    """(첫 지점, 순찰을 마친 자리) 의 (x, y): finish STAY = 마지막 지점, RETURN_TO_START = 첫 지점, GO_TO = 목표."""
+    points = scenario.get('waypoints') or []
+    if not points:
+        return None, None
+    first = (points[0]['x'], points[0]['y'])
+    finish = scenario.get('finish') or {}
+    if finish.get('mode') == 'RETURN_TO_START':
+        return first, first
+    if finish.get('mode') == 'GO_TO' and finish.get('target'):
+        return first, (finish['target']['x'], finish['target']['y'])
+    return first, (points[-1]['x'], points[-1]['y'])
+
+
+def spot(robot):
+    """로봇의 지금 자리 (location), 없으면 충전 자리 (charge_pose) 의 (x, y), 둘 다 없으면 None."""
+    for key in ('location', 'charge_pose'):
+        p = robot.get(key) or {}
+        if p.get('x') is not None and p.get('y') is not None:
+            return p['x'], p['y']
+    return None
 
 
 def account(path):
@@ -73,20 +107,41 @@ def busy_at(t, hours, tz):
 
 
 def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
-    """[(robot, kind, start, end, item)] 로봇마다 순찰 묶음 · 충전 차례. 로봇 순번으로 엇갈려 다 같이 충전하지 않게."""
+    """[(robot, kind, start, end, item)] 로봇마다 순찰 묶음 · 충전 차례. 로봇 순번으로 엇갈려 다 같이 충전하지 않게.
+
+    8830 12/03 07:00 고침 둘:
+    - 같은 순찰 (시나리오) 을 같은 시각에 두 대 이상 돌리지 않는다 (07:00 F-A 에 4 대). 로봇마다 메뉴 시작을 엇갈리고,
+      고를 때 그 시각에 다른 로봇이 돌고 있는 순찰은 건너뛴다. 메뉴가 모두 겹치면 그 로봇은 그 순찰을 그대로 둔다.
+    - 칸 길이 = 시작점까지 걷기 (approach_min) + 순찰 길이. 순찰 길이 (v3 칸 길이) 는 첫 지점부터 잰 값이라
+      앞 자리에서 첫 지점까지가 빠져 있었다 (07:36 칸: 시작점까지 10 분 넘게 걸어 할 일 0/13).
+      item 의 first · last (지점 좌표) 와 robot 의 location · charge_pose 로 잰다. 충전 칸 뒤 자리는 충전 자리.
+    """
     out = []
-    cycle = PATROL_MIN + SWAP_MIN
     for crew, s, e in spans:
         crew_robots = sorted((r for r in robots if r['shift_crew'] == crew and menus.get(r['id'])), key=lambda r: r['name'])
-        for i, r in enumerate(crew_robots):
+        rounds = []  # (start, end, scenario) of patrols placed in this span, for the one-robot-per-patrol rule
+        order = {r['id']: i for i, r in enumerate(crew_robots)}  # 엇갈림 순번은 이름 순
+        # 고르기는 메뉴가 짧은 로봇부터 (고를 순찰이 적은 로봇이 먼저 자리를 잡는다)
+        for r in sorted(crew_robots, key=lambda r: (len(menus[r['id']]), r['name'])):
+            i = order[r['id']]
             menu = menus[r['id']]
-            t, k = s, 0
+            t, k = s, i % len(menu)
+            here, dock = spot(r), spot(dict(location=r.get('charge_pose')))
             # 엇갈림: 첫 순찰 묶음만 로봇 순번에 따라 짧게 (교대 시작은 가득 찬 배터리로 모두 순찰부터, 충전 시각만 갈림)
             first = max(20, round(PATROL_MIN * (1 - i / max(len(crew_robots), 1))))
             block_end = t + timedelta(minutes=first)
             while t < e:
-                item = menu[k % len(menu)]
-                end = t + timedelta(minutes=item['dur'])
+                best = None
+                for j in range(len(menu)):   # 그 시각에 같은 순찰을 도는 로봇이 가장 적은 것 (0 이면 바로), 같으면 메뉴 차례
+                    cand = menu[(k + j) % len(menu)]
+                    cand_end = t + timedelta(minutes=approach_min(here, cand.get('first')) + cand['dur'])
+                    key = cand.get('scenario_id', cand['name'])
+                    crowd = sum(key == other and a < cand_end and t < b for a, b, other in rounds)
+                    if best is None or crowd < best[0]:
+                        best = (crowd, cand, cand_end, (k + j) % len(menu))
+                    if crowd == 0:
+                        break
+                _, item, end, k = best
                 if end > e:
                     break
                 if t >= block_end:   # 묶음 끝: 충전
@@ -97,16 +152,20 @@ def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
                         continue
                     out.append((r, 'BATTERY_SWAP', t, swap_end, None))
                     t = swap_end
+                    here = dock or here
                     block_end = t + timedelta(minutes=PATROL_MIN)
                     continue
                 clash = [b for a, b in (taken or {}).get(r['id'], []) if a < end and t < b]
-                if clash:   # 이미 있는 칸 (v3 순찰 등): 그 칸이 순찰 몫, 끝난 뒤 이어서
+                if clash:   # 이미 있는 칸 (v3 순찰 등): 그 칸이 순찰 몫, 끝난 뒤 이어서 (자리는 모름)
                     t = max(clash) + timedelta(minutes=GAP_MIN)
+                    here = None
                     continue
                 if hold_busy and (busy_at(t, hours, tz) or busy_at(end - timedelta(minutes=1), hours, tz)):
                     t += timedelta(minutes=5)
                     continue
                 out.append((r, 'CONFIRMED', t, end, item))
+                rounds.append((t, end, item.get('scenario_id', item['name'])))
+                here = item.get('last') or None
                 k += 1
                 t = end + timedelta(minutes=GAP_MIN)
     return out
@@ -172,6 +231,15 @@ def main():
                 assignment_id=s['assignment_id'], dur=int(dur), name=(s.get('memo') or '').split(' ')[1]))
     for m in menus.values():
         m.sort(key=lambda x: x['name'])
+    # 순찰마다 첫 지점 · 마친 자리 (시작점까지 걷는 시간을 칸 길이에 넣으려고)
+    points = {}
+    for m in menus.values():
+        for item in m:
+            key = (item['scenario_id'], item['scenario_version'])
+            if key not in points:
+                points[key] = ends(api.call('GET', f"/api/v1/scenarios/{item['scenario_id']}",
+                                            params=dict(version=item['scenario_version'])))
+            item['first'], item['last'] = points[key]
     spans = duty_spans(start, until, times, hold_min, tz)
     todo = plan(robots, menus, spans, hours, args.hold_busy, tz, taken)
     # 교대 뒤 대기조 충전: 각 근무 구간 끝 (보류 시작) 부터 교대 시각 + AFTER_SHIFT_MIN
