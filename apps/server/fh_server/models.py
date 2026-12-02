@@ -1,9 +1,9 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import re
 from uuid import UUID, uuid4
 
 from sqlalchemy import event as sa_event
-from sqlalchemy import BigInteger, Boolean, Computed, Float, Integer, CheckConstraint, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
+from sqlalchemy import BigInteger, Boolean, Computed, Float, Integer, CheckConstraint, Date, DateTime, ForeignKeyConstraint, Index, LargeBinary, Text, UniqueConstraint, func, text
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID as PGUUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -562,6 +562,27 @@ class Assignment(Tenant, Base):
     created_by: Mapped[UUID] = mapped_column(PGUUID)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MissionReport(Tenant, Base):
+    """예행 · 실제 임무 보고서 (웹 fh.mission-report/1 본문 그대로). 날 · 층 · 실행으로 찾는다."""
+    __tablename__ = 'mission_reports'
+    __table_args__ = (
+        ForeignKeyConstraint(['org_id'], ['organizations.id']),
+        ForeignKeyConstraint(['org_id', 'made_by'], ['users.org_id', 'users.id']),
+        CheckConstraint("kind IN ('REHEARSAL','ACTUAL')", name='mission_report_kind'),
+        Index('mission_reports_day', 'org_id', 'day'),
+        Index('mission_reports_run', 'org_id', 'run_id'),
+    )
+    org_id: Mapped[UUID] = mapped_column(PGUUID, primary_key=True)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    kind: Mapped[str] = mapped_column(Text)
+    day: Mapped[date] = mapped_column(Date)
+    floor_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    run_id: Mapped[UUID | None] = mapped_column(PGUUID)
+    made_by: Mapped[UUID] = mapped_column(PGUUID)
+    made_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, server_default=func.now())
+    body: Mapped[dict] = mapped_column(JSONB)
 
 
 class ScheduleSlot(Tenant, Base):

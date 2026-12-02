@@ -78,6 +78,7 @@ def test_alembic_upgrade_downgrade_upgrade(monkeypatch):
             expected.add('mapping_tiles')
             expected.update({'mapping_voxel_states', 'mapping_voxels'})
             expected.add('schedule_slots')
+            expected.add('mission_reports')
             assert set(inspect(engine).get_table_names()) == expected
             command.downgrade(config, 'base')
             assert set(inspect(engine).get_table_names()) == {'alembic_version'}

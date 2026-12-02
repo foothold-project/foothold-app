@@ -913,6 +913,8 @@ def create_app(settings: Settings | None = None):
     events_api.install(app, DB, Identity, fail)
     from . import records
     records.install(app, DB, Identity, fail, authorize)
+    from . import mission_reports
+    mission_reports.install(app, DB, Identity, fail)
     notifications.install(app, DB, Identity, fail)
     maps.install(app, DB, Identity, fail, authorize, event, settings, UploadIdentity, upload_write)
     from . import terrains
