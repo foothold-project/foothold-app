@@ -44,7 +44,7 @@ import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from
 import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
-import { LATCH_HEAD, LATCH_LINE, latchLine } from '../../stopcopy';
+import { LATCH_HEAD, LATCH_LINE, REMOTE_LINE, latchGapLine, latchLine, latchWith, sentence } from '../../stopcopy';
 import { ACTS, ACT_NEED_LEASE, ACT_OFFLINE, requestLine, stickTok, usePoseActs, useRestartAsk, RESTART_ASK } from '../../robotact';
 import { approvedMapPlaces, floorName, floorsOf, isVersion, shape, toPixel, useTree } from '../mapbase';
 import type { Ctx } from '../../screens';
@@ -937,13 +937,13 @@ export function lockShort(c: Ctx, r: Robot, holder: Live['holder'], can: boolean
 }
 export function lockHow(c: Ctx, r: Robot, holder: Live['holder'], can: boolean) {
   const a = leaseNow(r);
-  if (a === 'request') return '정지 잠금 · 조종권을 요청해 받으면 풀 수 있습니다';
-  if (a === 'cancel') return '정지 잠금 · 보낸 요청이 받아들여지면 풀 수 있습니다';
-  if (a === 'recall') return '정지 잠금 · 조종권을 회수하면 풀 수 있습니다';
-  if (holder?.type === 'USER' && holder.id !== c.user.id && r.owner === c.user.id) return '정지 잠금 · 내 담당 로봇이라 조종 시작으로 풀 수 있습니다';   // 담당자는 쥔 사람 승인 없이 되찾음(useServerDrive.take · Codex P3)
-  if (holder?.type === 'USER' && holder.id !== c.user.id) return `정지 잠금 · ${holder.name ? `${holder.name} 님이 조종 중` : '다른 운영자가 조종 중'} · 그 사람이 풀 수 있습니다`;
-  if (holder?.type === 'RUN') return '정지 잠금 · 임무 실행이 조종권을 쥐고 있습니다';
-  if (!can) return `정지 잠금 · ${noDrive(c, r)}`;
+  if (a === 'request') return latchWith('조종권을 요청해 받으면 풀 수 있습니다');
+  if (a === 'cancel') return latchWith('보낸 요청이 받아들여지면 풀 수 있습니다');
+  if (a === 'recall') return latchWith('조종권을 회수하면 풀 수 있습니다');
+  if (holder?.type === 'USER' && holder.id !== c.user.id && r.owner === c.user.id) return latchWith('내 담당 로봇이라 조종 시작을 눌러 풀 수 있습니다');   // 담당자는 쥔 사람 승인 없이 되찾음(useServerDrive.take · Codex P3)
+  if (holder?.type === 'USER' && holder.id !== c.user.id) return latchWith(`${holder.name ? `${holder.name} 님이 조종 중입니다` : '다른 운영자가 조종 중입니다'}. 그 사람이 풀 수 있습니다`);
+  if (holder?.type === 'RUN') return latchWith('임무 실행이 조종권을 쥐고 있습니다');
+  if (!can) return latchWith(noDrive(c, r));
   return LATCH_LINE;   // 정지 잠금 한 줄 하나(mai 01:39 · 「…풉니다」 보다 짧게 · W123)
 }
 /** 정지 잠김인데 「재개」 를 못 누르는 까닭 한 줄(짧게 · 팀장 12:50). 조종권이 없으면 받는 길, 있으면 정지 확인이 모자란 것 */
@@ -1430,7 +1430,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 옛 내 STOP 의 실패 · 접수 확인 못함 뒤(이 소켓에서 새 세대 잠금 = stop.latched) 관문 닫힘이면 지금 잠금 줄(「리모컨으로」)이 이김(Codex P2).
   // 그 밖의 빈칸(출력 · 속도 확인 못 함)은 실패 줄의 「현장 확인」 을 정지 확인까지 남기고 빈칸은 꼬리로(Codex 31e82e66 P2)
   const gap = gapNow, oldGate = gap === GATE_STOP_TEXT && !!l.stop?.latched && l.stop.g0 >= 0 && (l.stop.phase === 'failed' || l.stop.phase === 'unsure');   // g0 ≥ 0 = 누를 때 세대를 앎(첫 상태 전 STOP 의 실패는 첫 잠김 상태가 덮지 않음 · Codex 00a68908 P2)
-  const gapTag = gap && (!d.stopLine || oldGate) ? `정지 잠금 · ${gap}` : null;
+  const gapTag = gap && (!d.stopLine || oldGate) ? latchGapLine(gap) : null;
   // 정지 줄이 이미 말하는 것(관문 · 적용 미확인)은 겹쳐 붙이지 않음 · 출력 · 속도 · 실기 현장 폰 길만 꼬리로(Codex b77e858c P3)
   const gapTail = gap && gap !== GATE_STOP_TEXT && gap !== '정지 적용 확인 못 함' ? gap : '';
   // 내 STOP 이 닿지 않았다는 경고(관문 · 실패 · 미전달)는 옛 잠금의 풀 길 줄보다 이김(Codex 99003c5a P1)
@@ -1447,7 +1447,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     : resumeWhy && !stopNewer && s?.latched === false ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div>
     // 관문 닫힘은 알림 카드(제목 · 설명 · 뜻 마디에서만 줄바꿈 · W59 팀장 12:01). 그 밖의 빈칸은 옛 줄(앞말 · 글을 따로 번역 · Codex 00a68908 P2)
     : gapTag ? gap === GATE_STOP_TEXT ? <StopCard className="g dk" title={GATE_STOP_TITLE} parts={GATE_STOP_PARTS} data-u4-held-gap data-a23="stop-line" />
-      : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={`정지 잠금 · ${gap}`} /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
+      : <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-held-gap data-a23="stop-line"><IsleText t={latchGapLine(gap)} /></div>   // 정지 잠금 = 한 색(빨강 · 팀장 12/03 07:25 그림 181 노랑 ↔ 180 빨강)
     : resumeWhy && !d.stopLine ? <div className="g dk tag" style={{ ...COL_TAG, color: '#ff4d4f' }} role="status" data-u4-resume-why><IsleText t={resumeWhy} /></div> : null;
   // STOP 직후 섬 한 줄(W128 · mai 02:43): 보내는 중 · 접수 뒤 확인 대기 = 「정지 확인 중」 → 확인되면 같은 자리에 아래 잠금 줄(정지 확인 줄은 뺌 · 두 줄 동시 없음).
   //  실패 · 접수 모름 · 관문 · 닿지 않음 · 미확인(서버 보고 없음)은 그 줄 그대로. 접수 뒤 1 초 넘게 로봇이 잠금을 알리지 않으면 짧은 한 줄(STOP_NOT_LATCHED)
@@ -1754,9 +1754,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const leadHeads = new Set([offTag, lostLine, lineTxt, inote ? inote.title : '', d.stopLine?.text ?? ''].filter(Boolean).map((t) => headKey(t as string)));
   // 서버 끊김 줄이 있으면 아래 「서버 연결이 끊겨 조종할 수 없습니다 …」 주의 줄은 같은 뜻(W123 · 섬 한 상태 한 줄)
   const linkSaid = line?.at === 'link';
-  const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` · ${inote.title}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
+  const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` ${sentence(inote.title)}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
-  const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
+  const leaseEl = remote ? <b data-u4-whyb="drive">{REMOTE_LINE}</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
     : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
     : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음

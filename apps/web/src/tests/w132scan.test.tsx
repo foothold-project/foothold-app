@@ -279,7 +279,7 @@ describe('W132 실시간 · 저장 · GLIM · 실패', () => {
     expect(btn('취소', dlg())).toBeTruthy();
     expect($('[data-scan-walk="time"]')).toBeNull();
   };
-  for (const [code, reason] of [['SCAN_LATCHED', '정지 잠금 · 조종 시작으로 풀기'], ['SCAN_POSE_LOST', '위치 추정 다시 띄우기'], ['SCAN_GAIT_FAILED', '일어선 뒤 다시 누르기']] as const) {
+  for (const [code, reason] of [['SCAN_LATCHED', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.'], ['SCAN_POSE_LOST', '위치 추정 다시 띄우기'], ['SCAN_GAIT_FAILED', '일어선 뒤 다시 누르기']] as const) {
     it(`스캔이 시작되지 않음(app-lx 03:48): CANCELLED + ${code} → 섬 「스캔이 시작되지 않음 · reason 그대로」 만 · 다시 시작 = 새 slam/start`, async () => {
       gait = { gait: 'classic', available: ['classic'] };
       let now: MappingProgress | null = prog('STARTING', { times: { start_requested_at: 't' } });

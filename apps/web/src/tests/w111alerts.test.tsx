@@ -85,7 +85,7 @@ describe('W111 알림 섬 한 자리(로봇 탭)', () => {
     open();
     act(() => { push('r7', { devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }] as never, speed: WALK_MIN_SPEED + 0.2 } as never); });
     expect($('.stage3d .foot [data-u4-whyb="mode"]')!.textContent).toContain('걷는 중 · 멈춘 뒤 바꾸기');
-    expect($('[data-u4-alert] [data-u4-whyb="drive"]')!.textContent).toBe('리모컨 조종 중');
+    expect($('[data-u4-alert] [data-u4-whyb="drive"]')!.textContent).toBe('리모컨으로 조종 중입니다.');
   });
   it('넘기기 완료(pushIsland done): 펼침 → 4 초 뒤 접힘 · 종에 남음 · 다른 로봇 알림은 안 펼침', () => {
     open(); act(() => { push('r7', { latched: false }); });

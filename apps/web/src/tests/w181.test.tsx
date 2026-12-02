@@ -24,6 +24,7 @@ import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
 import { EN } from '../lang.en';
+import { en } from '../lang';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
@@ -86,7 +87,7 @@ describe('W181 1 · 큰 조종 화면 정지 잠금', () => {
     expect($('.right[data-u4-zoom] .ctl')!.classList.contains('dim')).toBe(true);
     expect(go.closest('.isle')!.parentElement!.classList.contains('ctl')).toBe(true);   // CSS 규칙(.ctl.dim>*:not(.isle))이 이 섬은 빼므로 눌림
     expect(text(go)).toBe('조종 시작');
-    expect(text($('[data-u4-stopped]'))).toBe(LATCH_HEAD);   // 「정지 잠금 · 조종 시작으로 풀기」 + 단추 「조종 시작」 겹말 없음
+    expect(text($('[data-u4-stopped]'))).toBe(LATCH_HEAD);   // 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 + 단추 「조종 시작」 겹말 없음
     expect($('.right[data-u4-zoom] .zdock [data-u4-restart] [data-sd-stop="u4"], .right[data-u4-zoom] .zdock [data-u4-restart] [data-u4-damp]')).not.toBeNull();
     click(go); click($('[data-u4-restart-go]')!);
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
@@ -99,15 +100,15 @@ describe('W181 2 · 풀기 결과 한 출처', () => {
     driveZoom();
     click($('[data-sd-stop="u4"]')!);
     click($('[data-u4-isle-go]')!); click($('[data-u4-restart-go]')!);
-    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} · ${UNLOCK_WAIT_LINE}`);
+    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} ${UNLOCK_WAIT_LINE}`);
     tick(3100);
-    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} · ${UNLOCK_KEPT_LINE}`);
+    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} ${UNLOCK_KEPT_LINE}`);
     expect(box.textContent).not.toContain('정지 확인을 못 해');
     act(() => { push('r7', { unlock_refused: { reason: 'OUTPUT_HELD', at: '2026-12-01T09:00:00Z', axes: [] } } as Partial<ScreenState>); });
     const why = refusedText(rt.get('r7').state?.unlock_refused);
     expect(why).not.toBe('');
-    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} · ${why}`);
-    expect(tileStop(rt.get('r7'))!.text).toBe(`${LATCH_HEAD} · ${why}`);   // 관제 타일과 같은 말
+    expect(text($('[data-u4-stopped]'))).toBe(`${LATCH_HEAD} ${why}.`);
+    expect(tileStop(rt.get('r7'))!.text).toBe(`${LATCH_HEAD} ${why}.`);   // 관제 타일과 같은 말
   });
   it('관제 타일: 정지 확인 줄은 사람 말(「출력 0 · 수평 속도 0」 없음) · 엎드림은 엎드린 글', () => {
     mount(false, '#/fleet'); serve('r7');
@@ -154,9 +155,9 @@ describe('W181 3 · 폰 정지 뒤 다시 시작', () => {
     click(rise);
     click($('[data-restart-ask] button.dpri')!);
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
-    expect(text($('[data-u1-unlock]'))).toBe(`${LATCH_HEAD} · ${UNLOCK_WAIT_LINE}`);
+    expect(text($('[data-u1-unlock]'))).toBe(`${LATCH_HEAD} ${UNLOCK_WAIT_LINE}`);
     tick(3100);
-    expect(text($('[data-u1-unlock]'))).toBe(`${LATCH_HEAD} · ${UNLOCK_KEPT_LINE}`);
+    expect(text($('[data-u1-unlock]'))).toBe(`${LATCH_HEAD} ${UNLOCK_KEPT_LINE}`);
     act(() => { push('r7', { latched: false }); });
     expect($('[data-u1-unlock]')).toBeNull();
   });
@@ -172,8 +173,8 @@ describe('W181 5 · 틀린 말', () => {
   it('엎드림 거절(POLICY_NOT_RUNNING): 「미확인」 · 「로봇이 잠금을 풀지 않음」 대신 엎드린 까닭 · 영어판 있음', () => {
     const t = refusedText({ reason: 'POLICY_NOT_RUNNING' } as Parameters<typeof refusedText>[0]);
     expect(t).toBe('엎드린 상태라 로봇이 정지 확인을 못 함');
-    expect(latchLine({ why: t })).toBe('정지 잠금 · 엎드린 상태라 로봇이 정지 확인을 못 함');
-    expect(EN[t]).toBeTruthy(); expect(EN[latchLine({ why: t })]).toBeTruthy();
+    expect(latchLine({ why: t })).toBe('정지 잠금 중입니다. 엎드린 상태라 로봇이 정지 확인을 못 함.');
+    expect(EN[t]).toBeTruthy(); expect(en(latchLine({ why: t }))).toMatch(/^[^가-힣]+$/);
   });
   it('대기 묶음 머리: 연결된 대기와 끊긴 로봇을 따로 셈(연결된 로봇을 「연결 끊김」 으로 세지 않음)', () => {
     const R9: Robot = { id: 'r9', name: 'Go2-9', owner: 'u-park', ownerName: '박OO', battery: 50, online: false, seenAt: '13:00:00', status: 'IDLE' };

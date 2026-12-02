@@ -368,13 +368,13 @@ describe('자세 단추 — 일어서기·엎드리기(11-16)', () => {
     click(pose('down'));
     expect(msg()).toBe(`${POSE.down.fail} · ${SITTING_TEXT}`);
   });
-  // W123(app-lx 01:31 · mai 01:39): 잠긴 로봇의 자세 거절 LATCHED = 동작(ACT_LATCHED)과 같은 글 하나 「정지 잠금 · 조종 시작으로 풀기」 · 앞말(「일어서지 못했습니다 · 」) 없이 한 줄
-  it('[W123] 자세 LATCHED(답 거절 · 로봇 결과 둘 다) = 「정지 잠금 · 조종 시작으로 풀기」 한 줄 · 동작 글과 같은 상수', () => {
+  // W123(app-lx 01:31 · mai 01:39): 잠긴 로봇의 자세 거절 LATCHED = 동작(ACT_LATCHED)과 같은 글 하나 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 · 앞말(「일어서지 못했습니다 · 」) 없이 한 줄
+  it('[W123] 자세 LATCHED(답 거절 · 로봇 결과 둘 다) = 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 한 줄 · 동작 글과 같은 상수', () => {
     ready(); view(); posture('STANDING');
     const auto = w.auto;
     w.auto = (m) => (m.t === 'posture' ? w.recv({ t: 'reply', id: m.id, ok: false, error: { code: 'LATCHED', message: 'latched' } }) : auto?.(m));
     click(pose('down'));
-    expect(msg()).toBe('정지 잠금 · 조종 시작으로 풀기'); expect(msg()).toBe(ACT_LATCHED);
+    expect(msg()).toBe('정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.'); expect(msg()).toBe(ACT_LATCHED);
     w.auto = auto;
     click(pose('up')); const n = w.of('posture').pop()!.id as string;
     result(n, 'stand_up', 'REJECTED', 'LATCHED');
@@ -1050,7 +1050,7 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
     act(() => push('r7', { unlock_refused: { reason: 'STILL_MOVING', at: '2026-11-01T00:00:00Z', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } })); tick(300);
     expect($('[data-sd-unlock]')!.textContent).toContain('로봇이 아직 움직임 · vz 0.12 m/s > 기준 0.05 m/s'); expect($('[data-sd-unlock]')!.textContent).not.toMatch(/[A-Z]{2,}_[A-Z]/);
     act(() => push('r7', { unlock_refused: { reason: 'GENERATION_MISMATCH', at: '2026-11-01T00:00:01Z', axes: [] } })); tick(300);
-    expect($('[data-sd-unlock]')!.textContent).toContain('정지 잠금 · 조종 시작으로 풀기'); expect($('[data-sd-unlock]')!.textContent).not.toContain('GENERATION_MISMATCH');
+    expect($('[data-sd-unlock]')!.textContent).toContain('정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.'); expect($('[data-sd-unlock]')!.textContent).not.toContain('GENERATION_MISMATCH');
     act(() => push('r7', { latched: false })); tick(10);
     expect($('[data-sd-unlock]')).toBeNull();
   });
@@ -1525,7 +1525,7 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
 // W147 · C2: 잠금 해제 거절 코드는 화면에 그대로 나가지 않는다(GENERATION_MISMATCH = 정지 잠금 줄 · 모르는 코드 = 일반 한 줄)
 describe('refusedText 사람 말', () => {
   it('알려진 코드 · 모르는 코드 · 코드 글자 없음', () => {
-    expect(refusedText({ reason: 'GENERATION_MISMATCH', at: 'x', axes: [] } as never)).toBe('정지 잠금 · 조종 시작으로 풀기');
+    expect(refusedText({ reason: 'GENERATION_MISMATCH', at: 'x', axes: [] } as never)).toBe('정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.');
     expect(refusedText({ reason: 'LEASE_MISMATCH', at: 'x', axes: [] } as never)).toBe('조종권이 바뀌었습니다. 조종 시작부터 다시 하세요.');
     expect(refusedText({ reason: 'SIM_BUSY', at: 'x', axes: [] } as never)).toBe(UNLOCK_WHY_ELSE);
     expect(refusedText({ reason: 'STILL_MOVING', at: 'x', axes: [{ axis: 'vz', value: 0.12, limit: 0.05, unit: 'm/s' }] } as never)).toBe('로봇이 아직 움직임 · vz 0.12 m/s > 기준 0.05 m/s');

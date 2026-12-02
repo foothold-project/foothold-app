@@ -49,15 +49,15 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); setLan
 
 describe('W184 2 · 글', () => {
   it('한국어: 제목 「{robot} 정지 잠금」 · 본문 「{actor} 정지 · 조종 시작으로 풀기」 · actor 없음 = 풀 길만', () => {
-    expect(latchNote(note('a'), 'ko')).toEqual({ robot: 'Go2-7', title: 'Go2-7 정지 잠금', body: '박OO 정지 · 조종 시작으로 풀기' });
-    expect(latchNote(note('a', null), 'ko')).toEqual({ robot: 'Go2-7', title: 'Go2-7 정지 잠금', body: '조종 시작으로 풀기' });
+    expect(latchNote(note('a'), 'ko')).toEqual({ robot: 'Go2-7', title: 'Go2-7 정지 잠금', body: '박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.' });
+    expect(latchNote(note('a', null), 'ko')).toEqual({ robot: 'Go2-7', title: 'Go2-7 정지 잠금', body: '조종 시작을 눌러 조종을 시작해 주세요.' });
     expect(latchNote({ ...note('a'), message_code: 'BATTERY_LOW' }, 'ko')).toBeNull();
   });
   it('영어: message_code + message_params → evmsg 문장(사람 없으면 풀 길만)', () => {
-    expect(enMessage('STOP_LATCHED', { robot: 'Go2-7', actor: 'Park' })).toBe('Go2-7 stop latched · Park stopped it · start driving to release');
-    expect(enMessage('STOP_LATCHED', { robot: 'Go2-7', actor: null })).toBe('Go2-7 stop latched · Start driving to release');
-    expect(latchNote(note('a', 'Park'), 'en')).toEqual({ robot: 'Go2-7', title: 'Go2-7 stop latched', body: 'Park stopped it · start driving to release' });
-    expect(latchNote(note('a', null), 'en')!.body).toBe('Start driving to release');
+    expect(enMessage('STOP_LATCHED', { robot: 'Go2-7', actor: 'Park' })).toBe('Go2-7 stop latched · Stopped by Park. Press Start driving to take control.');
+    expect(enMessage('STOP_LATCHED', { robot: 'Go2-7', actor: null })).toBe('Go2-7 stop latched · Press Start driving to take control.');
+    expect(latchNote(note('a', 'Park'), 'en')).toEqual({ robot: 'Go2-7', title: 'Go2-7 stop latched', body: 'Stopped by Park. Press Start driving to take control.' });
+    expect(latchNote(note('a', null), 'en')!.body).toBe('Press Start driving to take control.');
   });
   it('서버 본문에 제목이 겹쳐 와도 bodyBesides 가 한 번만 남김', () => {
     expect(bodyBesides('Go2-7 정지 잠금', 'Go2-7 정지 잠금 · 박OO 정지 · 조종 시작으로 풀기')).toBe('박OO 정지 · 조종 시작으로 풀기');
@@ -70,10 +70,10 @@ describe('W184 3 · 알림 종 줄', () => {
     await act(async () => { root = createRoot(box); root.render(<Bell />); });
     const li = [...box.querySelectorAll('[aria-label="알림 목록"] li')];
     expect(li.map((x) => [x.querySelector('b')!.textContent, x.querySelector('[data-bell-said]')!.textContent]))
-      .toEqual([['Go2-7 정지 잠금', '박OO 정지 · 조종 시작으로 풀기'], ['Go2-7 정지 잠금', '조종 시작으로 풀기']]);
+      .toEqual([['Go2-7 정지 잠금', '박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.'], ['Go2-7 정지 잠금', '조종 시작을 눌러 조종을 시작해 주세요.']]);
     act(() => { setLang('en'); });
     expect(box.querySelector('[aria-label="알림 목록"] li b')!.textContent).toBe('Go2-7 stop latched');
-    expect(box.querySelector('[aria-label="알림 목록"] li [data-bell-said]')!.textContent).toBe('박OO stopped it · start driving to release');
+    expect(box.querySelector('[aria-label="알림 목록"] li [data-bell-said]')!.textContent).toBe('Stopped by 박OO. Press Start driving to take control.');
   });
 });
 
@@ -87,7 +87,7 @@ describe('W184 1 · 새 알림이 섬으로', () => {
     expect(row).not.toBeNull();
     expect(row.getAttribute('data-tone')).toBe('stop');
     expect(row.querySelector('[data-note-title]')!.textContent).toBe('Go2-7 정지 잠금');
-    expect(row.querySelector('[data-note-body]')!.textContent).toBe('박OO 정지 · 조종 시작으로 풀기');
+    expect(row.querySelector('[data-note-body]')!.textContent).toBe('박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.');
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
     expect($('.isle')).toBeNull();
     await wait(BELL_MS);   // 같은 알림을 다시 받아도 다시 띄우지 않음
@@ -101,8 +101,8 @@ describe('W184 1 · 새 알림이 섬으로', () => {
     await wait(BELL_MS);
     const b = $('[data-band]')!;
     expect(b.querySelector('[data-latch-note] [data-note-title]')!.textContent).toBe('Go2-7 정지 잠금');
-    expect(b.querySelector('[data-latch-note] [data-note-body]')!.textContent).toBe('조종 시작으로 풀기');
-    expect(count(b.textContent ?? '', '조종 시작으로 풀기')).toBe(1);
+    expect(b.querySelector('[data-latch-note] [data-note-body]')!.textContent).toBe('조종 시작을 눌러 조종을 시작해 주세요.');
+    expect(count(b.textContent ?? '', '조종 시작을 눌러 조종을 시작해 주세요.')).toBe(1);
     expect(b.querySelector('[data-u1-latch]')).toBeNull();
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
     expect($('[data-latch-note]')).toBeNull();
@@ -134,8 +134,8 @@ describe('W184 1 · 2 · 로봇 탭 섬', () => {
     const rows = () => [...($('[data-u4-alert]')?.querySelectorAll('.irow') ?? [])].map((x) => flat(x.textContent));
     expect(rows()).toEqual([LATCH_HEAD]);   // W181: 「조종 시작」 단추가 옆에 있으면 머리말만
     await wait(BELL_MS);
-    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO 정지 · 조종 시작으로 풀기']);
-    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작으로 풀기')).toBe(1);
+    expect(rows()).toEqual(['Go2-7 정지 잠금 · 박OO의 정지로 잠겼습니다. 조종 시작을 눌러 조종을 시작해 주세요.']);
+    expect(count($('[data-u4-alert]')!.textContent ?? '', '조종 시작을 눌러 조종을 시작해 주세요.')).toBe(1);
     expect($('.fh-band.u4 .isle')).toBeNull();   // 머리줄 작은 섬에 따로 뜨지 않음(섬 한 자리)
     await wait(TOAST_MS + TOAST_LEAVE_MS + 50);
     expect(rows()).toEqual([LATCH_HEAD]);

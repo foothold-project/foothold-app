@@ -1340,13 +1340,13 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     expect($('[data-u4-isle-lease]')).toBeNull();
     act(() => push('r7', { remote_held: true, latched: true } as never)); tick(50);
     expect($('[data-u4-zoom]')).not.toBeNull();   // 조종권을 받으면 큰 보기
-    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');
+    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨으로 조종 중입니다.');
     expect($('[data-u4-isle-hold]')).not.toBeNull();   // 잠금은 그대로
     expect(box.querySelectorAll('[data-u4-isle-lease]').length).toBe(1);   // 한 줄만
     expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);   // 같은 뜻 「현장 리모컨이 조종하고 있습니다」 는 뺌(GUARD eb38dd29 1)
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true })); }); tick(50);
     expect($('[data-u4-zoom]')).toBeNull();
-    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨 조종 중');   // 로봇 탭
+    expect($('[data-u4-isle-lease]')?.textContent).toBe('리모컨으로 조종 중입니다.');   // 로봇 탭
     expect($('[data-u4-alert]')!.textContent).not.toContain(REMOTE_TEXT);
     act(() => push('r7', { remote_held: false, latched: true } as never)); tick(50);
     expect($('[data-u4-isle-lease]')).toBeNull();
@@ -1356,7 +1356,7 @@ describe('W115 조종 입력 끊김 · 리모컨 먼저 · 걷기 모드 모름'
     mount('u-park'); serve('r7');
     act(() => push('r7', { remote_held: true, latched: true } as never)); tick(50);
     const isle = $('[data-u4-alert]')!.textContent ?? '';
-    expect(isle.split('리모컨 조종 중').length - 1).toBe(1);
+    expect(isle.split('리모컨으로 조종 중입니다.').length - 1).toBe(1);
     expect(isle).not.toContain(REMOTE_TEXT);
   });
 

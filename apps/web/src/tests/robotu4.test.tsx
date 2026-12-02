@@ -314,16 +314,16 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($('.views .vstop')).toBeNull();
     expect(text($('[data-u4-restart]'))).toBe('힘 빼기');   // W133(mai 03:14): 한국어 = 「힘 빼기」 하나(폰과 같게)   // W95: 「정지 풀기」 없앰 · 「조종 시작」 이 풂(팀장 11/30 17:24 · GUARD 2)
     expect($('[data-u4-isle-go]')!.hasAttribute('data-u4-drive-unlock')).toBe(true); expect(text($('[data-u4-isle-go]'))).toBe('조종 시작'); expect(text($('[data-u4-drive]'))).toBe('조종 끝내기');   // W133: 풀기는 섬 「조종 시작」 · 조종 단추 자리는 「조종 놓기」
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금');   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 만(옛 W127 LATCH_LINE) · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다.');   // W181: 옆 단추 「조종 시작」 과 겹말 없이 「정지 잠금」 만(옛 W127 LATCH_LINE) · 「한 번 더 누르면 엎드려」 는 첫 누름 때 잠깐
     expect($('.ctl')!.className).toBe('ctl dim'); expect($('.deck')!.className).toBe('deck joybig dim');
     key('keydown', 'Space'); key('keyup', 'Space');
     expect(w.of('stop').filter((m) => m.robot === 'r7').length).toBe(2);
     // 다시 시작 = 잠금 해제 요청 → 해제 대기 → 풀리면 정지 칸이 다시
     click($('[data-u4-drive-unlock]')!); click($('[data-u4-restart-go]')!);   // 시안 u4_10 확인 창 뒤
     expect(w.of('unlock').map((m) => m.robot)).toEqual(['r7']);
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 푸는 중 · 로봇 확인 기다림');   // W181: 관제 타일과 같은 함수(latchLine)
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.');   // W181: 관제 타일과 같은 함수(latchLine)
     tick(3000);
-    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 · 풀리지 않음 · 현장에서 로봇 확인');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
+    expect(text($('[data-u4-stopped]'))).toBe('정지 잠금 중입니다. 잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.');   // W181: 옛 「로봇이 정지 확인을 못 해」 는 관제 타일 「로봇 정지 확인」 과 반대 말
     act(() => { push('r7', { latched: false }); });
     expect($('.views .vstop')).not.toBeNull(); expect($('[data-u4-stopped]')).toBeNull();
     act(() => { push('r7', { connection: 'OFFLINE' }); });
@@ -1550,7 +1550,7 @@ describe('조종권 단추 · 머리 칩 글 (시안 u11_2 ~ u11_4)', () => {
   it('리모컨 우선 덧말 둘은 시안 자리 · 모드 덧말은 걷는 동안만', () => {
     // W111: 「걷는 중 · 멈춘 뒤 바꾸기」 = 정보 한 줄(로봇 뷰 아래) · 「리모컨 조종 중」 = 알림 섬 조종권 알약
     expect(u4src).toContain("line?.at === 'remote' && moving ? <span className=\"g dk tag\" style={{ position: 'static' }} data-u4-whyb=\"mode\">");
-    expect(u4src).toContain('<b data-u4-whyb="drive">리모컨 조종 중</b>');
+    expect(u4src).toContain('<b data-u4-whyb="drive">{REMOTE_LINE}</b>');
     expect(u4css).toMatch(/\.u4 \.whyb\{position:absolute;z-index:3;height:30px/);
   });
 });
@@ -1565,7 +1565,7 @@ describe('W102 큰 보기 위 조종권 줄 · 창(시안 u11_1 ~ u11_4 · mai 1
     // W118 round 2b(팀장 01:06): 노란 위 띠 「리모컨이 우선입니다 …」 없음 · 섬 한 줄 「리모컨 조종 중」 만(큰 보기 = 키 안내 알약 자리 한 몸)
     expect($$('[data-drive-line]').length).toBe(0);
     expect(box.textContent).not.toContain('리모컨이 우선입니다');
-    expect(text($('[data-u4-keys] [data-u4-whyb="drive"]'))).toBe('리모컨 조종 중');
+    expect(text($('[data-u4-keys] [data-u4-whyb="drive"]'))).toBe('리모컨으로 조종 중입니다.');
     expect($$('[data-u4-whyb="drive"]').length).toBe(1);
     expect($('[data-u4-whyb="mode"]')).toBeNull();
     act(() => { push('r7', { speed: WALK_MIN_SPEED + 0.2 } as Partial<ScreenState>); });
@@ -1814,7 +1814,7 @@ describe('W121 끊긴 뒤 실시간 칸(팀장 12/01 01:06 · 끊긴 뒤 배터�
   const TEMP = { temperature: { joints: [33, 35, 36, 34, 37, 38, 52, 40, 41, 39, 39, 36], battery: [30], imu: 36, body: [38], age_s: 0.2 } };
   const cells = () => ({ bat: text($('[data-cell="battery"]')), mode: text($('[data-cell="mode"]')), temp: text($('[data-cell="temp"]')), link: text($('[data-cell="link"]')),
     rail: text($('.rail .rcard[data-robot-row="r7"] [data-rail-bat]')), cam: $('[data-metric-row="cam_fps"]')?.getAttribute('data-dot') ?? null,
-    remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨 조종 중'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
+    remote: ($('[data-u4-isle-lease]')?.textContent ?? '').includes('리모컨으로 조종 중입니다.'), chip: document.querySelector('[data-bar-chip]')?.getAttribute('data-bar-chip') ?? null });
   const livePush = (p: Partial<ScreenState> = {}) => push('r7', { connection: 'ONLINE', battery: { soc: 29, updated_at: '2026-12-01T00:00:00Z' }, gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] },
     control: 'FACTORY', devices: [{ key: 'go2-drive-input', kind: 'OTHER', label: '리모컨 조종 중', state: 'OK' }], latency_ms: 40, metrics: { rtt_ms: 40, cam_fps: 15, lidar_hz: 10, imu_hz: 250 }, robot_info: TEMP, ...p } as unknown as Partial<ScreenState>);
   const LIVE = { bat: '29 %', mode: 'Sports순정', temp: '52 °C최고 관절 온도', link: '연결40 ms', rail: '29', remote: true, chip: null };   // W123: 리모컨은 섬 한 곳 · 로봇 탭 머리줄 「리모컨 우선」 칩 없음

@@ -173,13 +173,13 @@ describe('W116 동작 결과 새 code · 로봇 탭', () => {
     res(id, 'PREPARING'); expect(why()).toBe('일어서는 중 · 이어서 악수'); expect(why()).not.toContain('거부');
     res(id, 'SDK_ACCEPTED', 'SUCCEEDED'); expect(why()).toBe('악수: 접수 · 동작 결과는 현장에서 확인하세요');
   });
-  it.each([['ALREADY_LYING', '이미 엎드려 있습니다'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기'], ['RUNNER_IGNORED_STOPPED', '정지 잠금 · 조종 시작으로 풀기']])('%s = %s', (code, text) => {
+  it.each([['ALREADY_LYING', '이미 엎드려 있습니다'], ['LATCHED', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.'], ['RUNNER_IGNORED_STOPPED', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.']])('%s = %s', (code, text) => {
     take({ posture: { state: 'LYING' } as never });
     click(btn('StandUp')); const id = w.of('action')[0].id as string;   // W181: 엎드림의 일어서기 = 제 칸
     res(id, code, 'REJECTED', 'StandUp'); expect(why()).toBe(text);
   });
-  // W123(app-lx 01:31 · mai 01:39): 잠긴 START 로봇에서 앱 자세 · 동작 단추는 error.code LATCHED 로 거절 → 섬 한 줄 「정지 잠금 · 조종 시작으로 풀기」 누를 때마다 한 번
-  const LATCH = '정지 잠금 · 조종 시작으로 풀기';
+  // W123(app-lx 01:31 · mai 01:39): 잠긴 START 로봇에서 앱 자세 · 동작 단추는 error.code LATCHED 로 거절 → 섬 한 줄 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 누를 때마다 한 번
+  const LATCH = '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.';
   it.each(['Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'])('[W123] %s 거절 reply LATCHED = 섬 한 줄(「거부 · 」 없음) · 누름마다 한 번 · 같은 글 두 곳 없음', (name) => {
     take({ posture: { state: 'STANDING' } as never });
     const b = $(`[data-u4-act="${name}"]`)!; expect(b).not.toBeNull();
@@ -188,6 +188,6 @@ describe('W116 동작 결과 새 code · 로봇 탭', () => {
     expect(why()).toBe(LATCH);
     const isle = $('[data-u4-alert]')!.textContent ?? '';
     expect(isle.split(LATCH).length - 1).toBe(1);
-    expect(en(LATCH)).toBe('Stop lock · start driving to release');
+    expect(en(LATCH)).toBe('Stop lock is on. Press Start driving to take control.');
   });
 });

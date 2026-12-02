@@ -1,4 +1,4 @@
-// W127 (mai 02:16 빌드 사진): 끊김 섬 = 「로봇 연결 끊김 · 다시 연결 중」 한 줄(리모컨 · 조종권 줄 없음) · 정지 잠금 섬 = 「정지 잠금 · 조종 시작으로 풀기」 한 줄(키 안내 없음) ·
+// W127 (mai 02:16 빌드 사진): 끊김 섬 = 「로봇 연결 끊김 · 다시 연결 중」 한 줄(리모컨 · 조종권 줄 없음) · 정지 잠금 섬 = 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 한 줄(키 안내 없음) ·
 // 로봇 탭에서 보는 로봇이 잠기면 머리줄 「… 조종 중」 칩 없음. 가짜 WS 만
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -44,10 +44,10 @@ describe('W127 끊김 섬 한 줄', () => {
   it('내 조종 + 리모컨 조종 중이던 로봇이 끊기면 「로봇 연결 끊김 · 다시 연결 중」 한 줄만(리모컨 · 내 조종 · 연결 확인 줄 없음)', () => {
     open();
     act(() => { push('r7', { devices: REMOTE } as never); });
-    expect(rows()).toEqual(['리모컨 조종 중']);
+    expect(rows()).toEqual(['리모컨으로 조종 중입니다.']);
     act(() => { push('r7', { connection: 'OFFLINE' } as never); });
     expect(rows()).toEqual([ROBOT_OFF_LINE]);
-    expect($('[data-u4-isle-lease]')).toBeNull(); expect($('[data-u4-alert]')!.textContent).not.toContain('리모컨 조종 중');
+    expect($('[data-u4-isle-lease]')).toBeNull(); expect($('[data-u4-alert]')!.textContent).not.toContain('리모컨으로 조종 중입니다.');
     expect($('[data-u4-alert] .isub')).toBeNull();   // 제목 · 설명 두 줄로 나누지 않음
     tick(10_000);
     expect(rows()).toEqual([ROBOT_OFF_LINE]);

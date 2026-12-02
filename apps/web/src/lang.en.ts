@@ -500,7 +500,7 @@ export const EN: Record<string, string> = {
   // 팀장 14:33 정지 잠금 풀기 · 임무 재개(robotu4 lockHow · 재개 단추)
   '조종권을 요청해 받으면 풀 수 있습니다': 'Request control; once granted you can release it', '보낸 요청이 받아들여지면 풀 수 있습니다': 'You can release it once your request is accepted',
   '조종권을 회수하면 풀 수 있습니다': 'Recall control to release it', '그 사람이 풀 수 있습니다': 'They can release it', '임무 실행이 조종권을 쥐고 있습니다': 'A mission run holds control',
-  '내 담당 로봇': 'My assigned robot', '내 담당 로봇이라 조종 시작으로 풀 수 있습니다': 'Your robot · start driving to release it', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '복귀': 'Return', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '다른 운영자가 조종 중': 'Another operator is driving',
+  '내 담당 로봇': 'My assigned robot', '정지 적용 확인 못 함': 'Stop application not confirmed', '잠금을 풀면 임무를 이어 갈 수 있습니다': 'Release the lock to continue the mission', '복귀': 'Return', '조종 키 · 손잡이에서 손을 뗀 뒤 재개할 수 있습니다': 'Release the drive keys and sticks before resuming', '현장 폰에서 정지': 'Stop from the field phone', '출력 확인 못 함': 'Output not confirmed', '속도 확인 못 함': 'Speed not confirmed', '임무 재개': 'Resume mission', '다른 운영자가 조종 중': 'Another operator is driving',
   // W100 로봇 탭 셋째(팀장 11/30 18:59): 임무 흐름 · 조종 끝내기 고르기 · 대기 로봇 단추 · 위치 맞추기 단추 하나
   '위치 맞추기': 'Align position', '이전 지점': 'Previous point', '다음 지점': 'Next point',
   '멈춘 임무가 없습니다': 'No paused mission',
@@ -1516,10 +1516,15 @@ export const EN: Record<string, string> = {
   '서버 연결이 끊겼습니다. 다시 연결되면 누르세요.': 'Server disconnected. Press again once reconnected.',
   '서버가 실시간 연결을 거부했습니다(권한 없음). 다시 로그인하거나 총괄 운영 관리자에게 권한을 확인하세요.': 'The server refused the live connection (no permission). Log in again or check permissions with the Admin.',
   '서버가 답하지 않습니다.': 'The server is not answering.', '로봇 상태를 아직 받지 못했습니다. 잠시 뒤 다시 누르세요.': 'Robot status not received yet. Press again shortly.', '앉은 자세에서 일어서기': 'Rise from sitting', '균형 서기': 'Balance stand',
+  // 팀장 12/03 07:25 6 항: 정지 잠금 · 리모컨 알림 문장(stopcopy LATCH_LINE · latchWith · latchGapLine · REMOTE_LINE)
+  '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.': 'Stop lock is on. Press Start driving to take control.', '정지 잠금 중입니다.': 'Stop lock is on.',
+  '조종 시작을 눌러 조종을 시작해 주세요.': 'Press Start driving to take control.', '리모컨으로 조종 중입니다.': 'The remote controller is driving.',
+  '잠금을 푸는 중입니다. 로봇 확인을 기다리고 있습니다.': 'Releasing the lock. Waiting for the robot to confirm.', '잠금이 풀리지 않았습니다. 현장에서 로봇을 확인해 주세요.': 'The lock was not released. Check the robot on site.',
+  '엎드린 뒤 다리 힘을 뺐습니다.': 'Lying down with legs limp.', '현장 폰에서 정지하고 잠금을 풀어 주세요.': 'Stop it and release the lock from the field phone.',
+  '출력을 확인하지 못했습니다.': 'Output could not be confirmed.', '속도를 확인하지 못했습니다.': 'Speed could not be confirmed.', '정지 적용을 확인하지 못했습니다.': 'Stop application could not be confirmed.', '내 담당 로봇이라 조종 시작을 눌러 풀 수 있습니다': 'This is your robot. Press Start driving to release it',
+  '다른 운영자가 조종 중입니다': 'Another operator is driving',
   '정지 잠금 · 조종 시작으로 풀기': 'Stop lock · start driving to release', '이미 엎드려 있습니다': 'Already lying down',   // W116 동작 결과 code LATCHED · RUNNER_IGNORED_STOPPED · ALREADY_LYING(app-lx 01:12)
-  // W181 정지 잠금 한 줄(stopcopy latchLine) · 풀기 결과 · 대기 묶음 머리
-  '정지 잠금 · 푸는 중 · 로봇 확인 기다림': 'Stop lock · releasing · waiting for the robot', '정지 잠금 · 풀리지 않음 · 현장에서 로봇 확인': 'Stop lock · not released · check the robot on site',
-  '푸는 중 · 로봇 확인 기다림': 'Releasing · waiting for the robot', '풀리지 않음 · 현장에서 로봇 확인': 'Not released · check the robot on site',
+  // W181 정지 잠금 한 줄(stopcopy latchLine) · 풀기 결과 · 대기 묶음 머리 '정지 잠금 · 풀리지 않음 · 현장에서 로봇 확인': 'Stop lock · not released · check the robot on site', '풀리지 않음 · 현장에서 로봇 확인': 'Not released · check the robot on site',
   '정지 잠금 · 로봇이 잠금을 풀지 않음 · 현장에서 로봇 확인': 'Stop lock · the robot did not release · check the robot on site',
   '쓰러짐에서 일어나기': 'Recover from a fall', '기쁨 표현': 'Show joy', '춤 1': 'Dance 1', '춤 2': 'Dance 2', '발 긁기': 'Scrape', '몸 기울이기': 'Tilt body', '조이스틱 입력': 'Joystick input', '자세 모드': 'Pose mode', '정적 걸음': 'Static walk',
   '뛰는 걸음': 'Trot run', '절약 걸음': 'Economy gait', '자유 걸음': 'Free walk', '자유 회피': 'Free avoid', '기본 걸음': 'Classic walk', '교차 걸음': 'Cross step', '회피 모드 바꾸기': 'Switch avoid mode', '자동 일어나기 설정': 'Set auto recovery',
@@ -1799,6 +1804,9 @@ const enR = (t: string): string => { const k = t.trim(); if (EN[k] != null) retu
 /** 폰 직결 끊김 글의 「마지막으로 받은 보고(새 연결)」 조각 (없으면 빈 글) */
 const newConn = (x: string) => { const m = /^ · 마지막으로 받은 보고\(새 연결\): 로봇 (잠김|풀림) · 출력 (0|있음|보고 없음)$/.exec(x); return m ? ` · last report (new connection): robot ${m[1] === '잠김' ? 'latched' : 'unlatched'} · output ${({ '0': '0', '있음': 'nonzero', '보고 없음': 'not reported' } as Record<string, string>)[m[2]]}` : x; };
 export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
+  // 팀장 12/03 07:25 6 항: 「정지 잠금 중입니다. 문장 …」 = 문장마다 번역(stopcopy latchWith · latchGapLine). 모르는 문장이 있으면 번역 없음
+  [/^정지 잠금 중입니다\. (.+)$/, (m) => { const out = m[1].split(/(?<=[.?!]) /).map(enSentence); return out.every((x) => x != null) ? `Stop lock is on. ${out.join(' ')}` : (null as unknown as string); }],
+  [/^(.+)의 정지로 잠겼습니다\. 조종 시작을 눌러 조종을 시작해 주세요\.$/, (m) => `Stopped by ${m[1]}. Press Start driving to take control.`],   // stopcopy latchNoteBody
   [/^폰에 보냄 · (\d{2}:\d{2})$/, (m) => `Sent to phone · ${m[1]}`],
   [/^\(남은 시간 (\d+:\d{2})\)$/, (m) => `(${m[1]} remaining)`],
   // W26 로봇 추가 연결 점검(시안 s3 2 「Go2 X 를 찾았습니다」 · 「읽은 곳」 6 자리 · 시각)
@@ -2004,7 +2012,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^■ (.+) 정지 요청됨\(대체 경로\)(?: · | · )(.+)$/, (m) => `■ Stop requested for ${m[1]} (fallback path) · ${en0(m[2])}`],
   [/^▲ (.+) 정지 요청 뒤 로봇 연결이 끊겼습니다\. 지금 상태는 알 수 없습니다\. 현장을 확인하세요\.$/, (m) => `▲ ${m[1]} disconnected after the stop request. Current status unknown. Check on site.`],
   [/^■ (.+) 정지 잠금 · 로봇이 잠금과 멈춤 출력을 알렸습니다\.$/, (m) => `■ ${m[1]} stop latched · the robot reported latch and zero output.`],
-  [/^([^.·]+) 정지 잠금 · 조종 시작으로 풀기$/, (m) => `${m[1]} stop lock · start driving to release`],   // W181 drive stopLine 잠금 확인 줄(이름 + LATCH_LINE)
+  [/^([^.·]+) 정지 잠금 중입니다\. 조종 시작을 눌러 조종을 시작해 주세요\.$/, (m) => `${m[1]} stop lock is on. Press Start driving to take control.`],   // W181 drive stopLine 잠금 확인 줄(이름 + LATCH_LINE)
   // 폰 직결 STOP 이 끊긴 뒤(phone.ts simStopText · chunk df483bc2): 새 연결의 가장 새 보고 · 옛 STOP 확인은 이력
   [/^지금 상태는 알 수 없습니다\(연결 끊김\) · 마지막으로 받은 보고: ([\s\S]+)$/, (m) => `Current status unknown (disconnected) · last report received: ${enR(m[1])}`],
   [/^지금 상태는 알 수 없습니다\(연결 끊김\)((?: · 마지막으로 받은 보고\(새 연결\): .+?)?) · 이력 (\S+) STOP 확인: ([\s\S]+)$/, (m) => `Current status unknown (disconnected)${newConn(m[1])} · history ${m[2]} STOP confirmed: ${enR(m[3])}`],
@@ -2547,3 +2555,13 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [JOIN, (m) => join(m[0])],
 ];
 
+
+/** 한 문장 번역: 그대로 · 마침표 뺀 글(+ 마침표) · 「N 님이 조종 중입니다.」 */
+function enSentence(s: string): string | null {
+  const bare = s.replace(/\.$/, ''), who = /^(.+) 님이 조종 중입니다\.$/.exec(s);
+  if (who) return `${who[1]} is driving.`;
+  const v = EN[s] ?? (EN[bare] != null ? `${EN[bare].replace(/[.]$/, '')}.` : null);
+  if (v != null) return v;
+  for (const [re, f] of EN_RULES.slice(2)) { const g = re.exec(bare); if (g) return `${f(g).replace(/[.]$/, '')}.`; }
+  return null;
+}

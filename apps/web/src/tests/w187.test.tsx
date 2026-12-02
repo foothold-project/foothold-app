@@ -62,7 +62,7 @@ beforeEach(() => {
 afterEach(() => { act(() => root?.unmount()); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); localStorage.clear(); });
 
 describe('W187 1 · 2 · 폰 고른 로봇', () => {
-  it('Go2-7 정지 잠금 띠는 Go2-3 화면에 따라오지 않음(이름 없는 「정지 잠금 · 조종 시작으로 풀기」 없음)', () => {
+  it('Go2-7 정지 잠금 띠는 Go2-3 화면에 따라오지 않음(이름 없는 「정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.」 없음)', () => {
     mount('#/drive/r7'); serve('r7', 'r3');
     take();
     space(); tick(200); act(() => { push('r7'); }); tick(50);

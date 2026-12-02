@@ -200,8 +200,8 @@ export const EN_MSG: Record<string, string> = {
   LEASE_HANDOVER: '{person} handed the {robot} lease to {other}.',
   STOP_PRESSED: '{person} pressed {robot} STOP.',
   // 정지 잠금 알림(W184 · 서버 notification STOP_LATCHED): 제목 · 본문을 첫 « · » 로 나눔(한국어 「{robot} 정지 잠금 · {actor} 정지 · 조종 시작으로 풀기」). 누른 사람 모름 = _NO_ACTOR
-  STOP_LATCHED: '{robot} stop latched · {actor} stopped it · start driving to release',
-  STOP_LATCHED_NO_ACTOR: '{robot} stop latched · Start driving to release',
+  STOP_LATCHED: '{robot} stop latched · Stopped by {actor}. Press Start driving to take control.',
+  STOP_LATCHED_NO_ACTOR: '{robot} stop latched · Press Start driving to take control.',
   APPROVAL_DECIDED: '{person} {decision} {other}\'s {kind} request.',
   EMERGENCY_RUN: '{person} ran \'{scenario}\' as an emergency without approval. Reason: {reason}.',
   BATTERY_LOW: '{robot} battery is low. Battery left: {battery_text}.',

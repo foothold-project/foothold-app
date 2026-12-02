@@ -164,7 +164,7 @@ describe('W119 goal.ts = GOAL-API 판 1.2 여러 점', () => {
 describe('W123 goal.ts = GOAL-API 판 1.3 (app-lx 01:27 · 01:41)', () => {
   const st = (id: string, p: Record<string, unknown>) => frame({ t: 'goal.state', robot_id: 'r7', goal_id: id, ...p });
   const M2 = [{ x: 1, y: 0, yaw: null, state: 'current' }, { x: 2, y: 1, yaw: null, state: 'pending' }];
-  it.each([['NO_PATH', '길 없음'], ['MAP_MISMATCH', '다른 지도'], ['NO_POSE', '위치 모름'], ['LATCHED', '정지 잠금 · 조종 시작으로 풀기']])('moving + reason %s = 섬 한 줄 「%s」 4 초 · 목록 · marks · 남은 m 그대로', (reason, text) => {
+  it.each([['NO_PATH', '길 없음'], ['MAP_MISMATCH', '다른 지도'], ['NO_POSE', '위치 모름'], ['LATCHED', '정지 잠금 중입니다. 조종 시작을 눌러 조종을 시작해 주세요.']])('moving + reason %s = 섬 한 줄 「%s」 4 초 · 목록 · marks · 남은 m 그대로', (reason, text) => {
     const a = sendGoal('r7', ASK)!;
     st(a, { state: 'moving', remaining_m: 5, index: 0, marks: M2 });
     const b = sendGoal('r7', { ...ASK, x: 9 })!;   // 이어 붙인 점(화면에 먼저 pending)

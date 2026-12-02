@@ -122,7 +122,7 @@ it('R21 · R22: a connected view-only robot shows remote control once, inside th
   open(false, false);
   await wait(0);
   act(() => ws.recv(state('r7', { latched: true, remote_held: true, stop_applied: true })));
-  expect($('[data-u4-alert] [data-u4-whyb="drive"]')?.textContent).toBe('리모컨 조종 중');
+  expect($('[data-u4-alert] [data-u4-whyb="drive"]')?.textContent).toBe('리모컨으로 조종 중입니다.');
   expect(box.querySelectorAll('[data-u4-whyb="drive"]')).toHaveLength(1);
   expect($('[data-bar-chip="remote"]')).toBeNull();
   act(() => ws.recv(state('r7', { connection: 'OFFLINE' })));
