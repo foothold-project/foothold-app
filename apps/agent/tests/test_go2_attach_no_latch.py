@@ -22,13 +22,14 @@ from test_setup_pairing import NIC_VALUE, OfflineSink, SERIAL
 
 class Robot:
     """에이전트 프로세스가 막 켜진 실기 Go2 X: 조종권 · 앱 풀기 없음. 보고 (서버로 가는 latched) 를 모두 적는다."""
-    def __init__(self, monkeypatch):
+    def __init__(self, monkeypatch, stop_marker=None):
         self.clock = clock = Clock()
         monkeypatch.setattr(runtime, 'time', NS(monotonic=clock, time=clock))
         self.inputs = Inputs()
         self.inputs.feedback = Feedback(SERIAL, now=clock)
         self.gate = Gate(NIC_VALUE, SERIAL, self.inputs, ready=True, nic_matches=lambda: True, now=clock, wall=clock)
-        self.session = session = GatedSession(self.inputs.feedback, self.gate)
+        self.session = session = GatedSession(self.inputs.feedback, self.gate,
+                                                   **({} if stop_marker is None else {'stop_marker': stop_marker}))
         session.now = session.core.now = session.core.lock_log.now = clock
         self.client = Client(session, self.gate, Settings('ws://127.0.0.1/ws', 'fake-token'))
         self.seq = self.cmd_seq = 0
@@ -204,3 +205,49 @@ def test_other_session_kinds_keep_their_boot_latch():
     session = Session(now=lambda: 0.)
     hello = session.connect().messages[0]
     assert hello['latched'] is True and session._state()['latched'] is True
+
+
+# Codex 12/03 07:21 반려 재현 (/home/jay/data/tmp/no-attach-c854.FozMST/probe.py) 을 시험으로 옮김
+
+def test_agent_process_restart_retains_explicit_stop(monkeypatch, tmp_path):
+    marker = str(tmp_path / 'operator-stop-robot')
+    first = Robot(monkeypatch, stop_marker=marker)
+    first.attach()
+    first.take()
+    first.app_stop()
+    assert first.session.operator_stop and first.session._state()['latched'] is True
+    new = Robot(monkeypatch, stop_marker=marker)   # 에이전트 프로세스 재시작: 메모리는 없고 표시 파일만 남음
+    new.attach()
+    assert new.hellos[-1]['latched'] is True and new.session.operator_stop
+    new.take('lease-b')
+    new.run(40)
+    assert new.session._state()['latched'] is True and not new.drives()
+    # 「조종 시작」 (사람 풀기) 만 풀고, 표시도 지운다
+    new.frame('unlock', lease_id='lease-b', stop_gen=new.session.core.stop_gen)
+    new.run(5)
+    assert new.session._state()['latched'] is False and new.drives()
+    assert not (tmp_path / 'operator-stop-robot').exists()
+    third = Robot(monkeypatch, stop_marker=marker)
+    third.attach()
+    assert third.hellos[-1]['latched'] is False
+
+
+def test_bootstrap_fall_requires_explicit_unlock(monkeypatch):
+    robot = Robot(monkeypatch)
+    feed = robot.feed
+
+    def fallen_feed():
+        robot.seq += 1
+        robot.inputs.lowstate(low(robot.seq, sn=(1234, 5678), rpy=(1.2, 0., 0.)))
+        robot.inputs.sportmodestate(sport(robot.seq))
+        if robot.gate.allowed():
+            robot.inputs.feedback.consume(robot.client)
+            assert not robot.inputs.feedback.healthy()
+    robot.feed = fallen_feed
+    robot.attach()
+    assert robot.session.core.st['fallen'] is True
+    assert robot.session._state()['latched'] is True
+    robot.feed = feed   # 다시 선 실측
+    robot.take()
+    robot.run(40)
+    assert robot.session._state()['latched'] is True and robot.session.core.latch and not robot.drives()

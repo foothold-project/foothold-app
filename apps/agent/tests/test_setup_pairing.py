@@ -400,7 +400,8 @@ def test_fake_http_dds_and_real_loopback_ws_pair_save_approve_move_expire(tmp_pa
                 await ws.send(json.dumps(dict(t='stop', stop_ref=42)))
                 await asyncio.sleep(.1)
                 assert motion == []
-                state = await read(ws, lambda m:m['t']=='state')
+                # 붙을 때 잠금은 알리지 않으므로 (팀장 12/03 06:44) 승인 전 STOP 이 잠금으로 보고되는 상태를 기다린다
+                state = await read(ws, lambda m:m['t']=='state' and m['latched'])
                 assert state['latched'] and state['stop_ref'] == 0
                 approval = time.time()+1.1
                 await ws.send(json.dumps(dict(t='field_approval', expires_at=datetime.fromtimestamp(approval, timezone.utc).isoformat())))

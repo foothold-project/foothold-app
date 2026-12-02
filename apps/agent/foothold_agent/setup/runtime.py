@@ -692,7 +692,8 @@ class Gate:
 async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, status, stop,
               client_factory=Client, connect=connect_approved, sink_factory=Go2Sink, remember=None,
               depth_source=None, media_factory=approved_publisher, recorder_factory=Recorder,
-              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None):
+              mapping_factory=None, media_uplink=None, registered=False, run_journal_path=None,
+              stop_marker_path=None):
     builtin_mapping = mapping_factory is None
     if mapping_factory is None:
         from foothold_agent.mapping.runtime import attach as mapping_factory
@@ -713,7 +714,8 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
     gate = Gate(nic, credentials.robot_serial, inputs, ready=ready, nic_matches=lambda: nic_valid,
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
-    session = GatedSession(inputs.feedback, gate)
+    session = GatedSession(inputs.feedback, gate,
+                           stop_marker=None if stop_marker_path is None else str(stop_marker_path))
     if run_journal_path is not None:
         from pathlib import Path
         from foothold_agent.executor.run_outbox import RunOutbox

@@ -261,6 +261,9 @@ class Core:
                 self._quiet_logged = False
         if d['fallen'] and not (prev or {}).get('fallen'):
             self.ev('bad', '넘어짐 (시뮬 판정)')
+        if d['fallen'] and self.reconnect_watch:
+            # 넘어짐은 연결 쪽 잠금이 아니다: 붙을 때 · 재연결 이어 가기를 끝내 잠금으로 알리고 사람 풀기를 기다린다 (Codex 12/03 반려 2)
+            self.reconnect_watch = False
         if self.episode is not None and d['episode'] != self.episode:
             self.ep_change_t = self.now()               # 사진: 바뀐 직후 도착한 프레임은 옛 episode 렌더일 수 있음
             self._lock('episode_changed')

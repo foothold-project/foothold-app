@@ -82,9 +82,32 @@ class Session:
     # 붙을 때 · 켜질 때 · 조종권 없이 다시 붙을 때 잠금을 화면에 알리지 않는 길 (Go2 직접 조종 DriveSession 만 켠다)
     attach_resume = False
 
+    @property
+    def operator_stop(self):
+        return self._operator_stop
+
+    @operator_stop.setter
+    def operator_stop(self, value):
+        value = bool(value)
+        if value != getattr(self, '_operator_stop', None) and getattr(self, 'stop_marker', None) is not None:
+            import os
+            try:
+                if value:
+                    with open(self.stop_marker, 'w') as marker:
+                        marker.write('user_stop\n')
+                        marker.flush()
+                        os.fsync(marker.fileno())
+                elif os.path.exists(self.stop_marker):
+                    os.remove(self.stop_marker)
+            except OSError:
+                pass  # 표시를 못 써도 이 프로세스의 STOP · 잠금은 그대로 (안전 쪽)
+        self._operator_stop = value
+
     def __init__(self, now: Callable[[], float] = time.monotonic, *, identity: dict | None = None,
-                 server_link: bool = True, velocity_projection=quantize, axes_validator=_axes):
+                 server_link: bool = True, velocity_projection=quantize, axes_validator=_axes,
+                 stop_marker=None):
         self.now = now
+        self.stop_marker = stop_marker  # 사람 STOP 영속 표시 파일 (프로세스 재시작에도 남음 · 「조종 시작」 으로만 지움)
         self.server_link = server_link
         self.axes_validator = axes_validator
         self.core = _MemoryCore(now=now, velocity_projection=velocity_projection)
@@ -94,7 +117,12 @@ class Session:
             "devices": [], "map_versions": [], "last_floor_id": None,
             **deepcopy(identity or {}),
         }
-        self.operator_stop = False
+        self._operator_stop = False
+        if self.stop_marker is not None:
+            import os
+            if os.path.exists(self.stop_marker):
+                # 팀장 정지 규칙: 사람이 누른 STOP 은 에이전트 재시작에도 남고 「조종 시작」 으로만 풀린다 (Codex 12/03 반려 1)
+                self._operator_stop = True
         self.movement_gate = None
         self.automatic_stop_gate = None  # optional physical-output policy; Core/CAS stays unchanged
         self._devices = []
@@ -115,7 +143,7 @@ class Session:
         self._connections = 0
         self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
         self._reconnect_tried = float('-inf')
-        if self.attach_resume:
+        if self.attach_resume and not self._operator_stop:
             # 팀장 12/03 06:44 「붙을 때 잠금 빼」: 켜짐 잠금 (startup) 은 안쪽 잠금으로만 둔다. 화면에는 잠금으로 알리지
             # 않고, 첫 조종권이 오면 사람 풀기와 같은 관문 (정지 실측 · 승인 · 세대) 을 지나 스스로 푼다. 손 뗌 한 번은 그대로.
             self._reconnect_resume = (None, None, self._connections, None)

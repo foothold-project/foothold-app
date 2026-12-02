@@ -146,6 +146,7 @@ async def connect(args, status, stop, *, discover=candidates, subscriptions_fact
         if runtime is run:
             config = Path(args.config or default_path())
             media_args['run_journal_path'] = config.with_name('run-' + credentials.robot_id + '.sqlite3')
+            media_args['stop_marker_path'] = config.with_name('operator-stop-' + credentials.robot_id)
         await runtime(credentials, nic, inputs, subscriptions, remember=remember, ready=report['installation_ready'],
                       check_nic=check_nic, status=status, stop=stop, depth_source=depth,
                       registered=pairing is not None, **media_args)
