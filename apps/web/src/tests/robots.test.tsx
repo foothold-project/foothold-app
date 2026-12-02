@@ -533,7 +533,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect([...box.querySelectorAll('[data-robot-kind]')].map((x) => [x.closest('[data-u4-tab="settings"]') ? 'set' : 'hdr', x.textContent])).toEqual([['set', '실제']]);   // 설정 탭: 제목 옆 하나(머리 줄에서 뺌)
     expect($('[data-u4-tab="settings"] .ttl')!.textContent).toBe('Go2-A\u00a0로봇 설정실제');
     expect([wifi().childNodes[0].textContent, wifi().querySelector('small')!.textContent]).toEqual(['FACTORY-5G', '지금 연결됨']);
-    expect([agent().childNodes[0].textContent, agent().querySelector('small')!.textContent, agent().className]).toEqual(['판 1.4', '켜짐', 'sval']);
+    expect([agent().childNodes[0].textContent, agent().querySelector('small')!.textContent, agent().className]).toEqual(['판 1.4', `마지막 연결 ${seenText(SEEN)}`, 'sval']);   // 「켜짐」 글 없음(mai 12/03)
     again();
     serve(signedIn(LEE, [{ ...RA, ...link, connection: 'OFFLINE' } as RobotSummary]));
     await open('#/fleet'); await settings();
@@ -575,6 +575,20 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       expect([serial().textContent, serial().className]).toEqual(['연결 때 받음', 'sval mu2']);
       again();
     }
+  });
+
+  it('B2.3 (mai 12/03 2 차): 시뮬 로봇 프로그램 줄도 실기와 같은 꼴(판 · 마지막 연결 · 「켜짐」 없음) · 운영자가 보는 빈 담당은 「없음」 대신 회색 할 일', async () => {
+    const SEEN = '2026-12-01T11:52:00Z', again = () => { act(() => root?.unmount()); root = null; box.remove(); };
+    serve(signedIn(LEE, [robot('s-9', 'K-08', LEE, { simulation: true, connection: 'ONLINE', status: 'IDLE', agent_version: '0.2.0', agent_seen_at: SEEN } as Partial<RobotSummary>)]));
+    await open('#/fleet'); let s = await settings();
+    const agent = s.querySelector('[data-u4-row="로봇 프로그램"] [data-u4-agent]')!;
+    expect([agent.childNodes[0].textContent, agent.querySelector('small')!.textContent, agent.className]).toEqual(['판 0.2.0', `시뮬 서버 · 마지막 연결 ${seenText(SEEN)}`, 'sval']);
+    expect(s.textContent).not.toContain('켜짐');
+    again();
+    serve(signedIn(LEE, [RA, robot('r-x', 'Go2-X', null, { connection: 'OFFLINE' })]));
+    await open('#/fleet'); await detail('Go2-X'); s = await settings();
+    expect([s.querySelector('[data-u4-owner]')!.textContent, s.querySelector('[data-u4-owner]')!.className]).toEqual(['총괄이 지정합니다', 'fld mu2']);
+    expect(s.textContent).not.toContain('담당 없음');
   });
 
   it('B2.3 마지막 연결 시각 꼴 = 시안 m5 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글', () => {
@@ -800,9 +814,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         serve(signedIn(me, [{ ...RA, max_speed_mps: 0.6 } as RobotSummary]));
         await open('#/fleet');
         await settings();
-        expect(lim().tagName).not.toBe('INPUT');
-        expect(lim().getAttribute('aria-disabled')).toBe('true');
-        expect(lim().textContent).toBe(`0.6 m/s${SPEED_REAL}`);
+        // mai 12/03: 시뮬과 같은 입력칸 · 회색 잠금(disabled) + 까닭 한 줄(숨기지 않음)
+        expect([lim().tagName, lim().getAttribute('aria-disabled'), (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value, lim().className]).toEqual(['INPUT', 'true', true, '0.6', 'fld mu2']);
         expect($('[data-u4-limit-why]')!.textContent).toBe('실기는 아직 상한 적용 안 됨');
         act(() => root?.unmount()); root = null; box.remove();
       }
@@ -819,7 +832,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       serve(signedIn(PARK, [SIMC(null)]));
       await open('#/fleet');
       const s0 = await settings();
-      expect(s0.querySelector('[data-u4-limit]')).not.toBeNull(); expect(lim().tagName).not.toBe('INPUT'); expect(lim().textContent).toBe(`기본${SPEED_ADMIN}`);
+      expect(s0.querySelector('[data-u4-limit]')).not.toBeNull(); expect([lim().tagName, (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value, (lim() as HTMLInputElement).placeholder]).toEqual(['INPUT', true, '', '기본']); expect($('[data-u4-limit-why]')!.textContent).toBe(SPEED_ADMIN);
       expect(sent('PATCH', '/robots/s-1')).toEqual([]);
     });
     it('서버 거절로 잠금: 409 SPEED_CAP_REQUIRES_SIMULATION → 「실기는 아직 상한 적용 안 됨」 · 403 → 총괄만 · 값은 되돌림', async () => {
@@ -830,8 +843,8 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
         expect((lim() as HTMLInputElement).value).toBe('0.5');
         await enter(lim(), '0.9');
         expect(sent('PATCH', '/robots/s-1')).toHaveLength(1);
-        expect(lim().tagName).not.toBe('INPUT');
-        expect(lim().textContent).toBe(`0.5 m/s${why}`);
+        expect([lim().tagName, (lim() as HTMLInputElement).disabled, (lim() as HTMLInputElement).value]).toEqual(['INPUT', true, '0.5']);   // 잠금 = 같은 칸 회색
+        expect($('[data-u4-limit-why]')!.textContent).toBe(why);
         expect($('[data-u4-settings] .fh-msg')!.textContent).toBe(why);
         act(() => root?.unmount()); root = null; box.remove(); calls = [];
       }
@@ -1096,7 +1109,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect([dl('위치'), dl('장치')]).toEqual(['위치 받기 전', '장치 받기 전']);
     expect($('.u4 [data-cell="battery"]')!.textContent).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // W124: 값이 없으면 덧말 「배터리」 없음
     const s = await settings();
-    expect(s.querySelector('[data-u4-owner]')!.textContent).toBe('담당 없음 · 담당 지정');
+    expect(s.querySelector('[data-u4-owner]')!.textContent).toBe('담당 지정');   // 「없음」 글 없이 할 일만(mai 12/03)
     // mai 12/03 B2.3: 「담당」 은 정보 묶음 한 곳. 담당 지정은 그 줄을 눌러 같은 줄 값 칸 아래(관리 묶음 아래 따로 없음)
     expect(s.querySelector('[data-assign-owner]')).toBeNull();
     expect(s.textContent).not.toContain('담당 운영 관리자');

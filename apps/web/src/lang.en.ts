@@ -7,7 +7,6 @@ export const EN: Record<string, string> = {
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
   "서버 위치 받기 전": "Server location not yet received",
   "연결 방식 받기 전": "Link type not yet received",
-  "판은 설정 › 시스템": "Version in Settings › System",
   "로봇 0 대": "0 robots",
   "실기에서만": "Real robot only",
   "시뮬에서만": "Sim only",
@@ -1589,7 +1588,7 @@ export const EN: Record<string, string> = {
   '계정을 만들었습니다. 임시 비밀번호를 본인에게 전하세요. 이 창을 닫으면 다시 볼 수 없습니다.': 'account created. Give the temporary password to that person. It cannot be shown again after you close this window.', '한국어': 'Korean', '카드 넘기기': 'Switch card',
   '지금 임무': 'Current mission', '다음 일': 'Next task', '같은 이름의 배정이 여럿이라 경로를 고를 수 없습니다': 'Several assignments share this name, so the route cannot be chosen',
   '이 임무의 배정을 찾지 못했습니다': 'Could not find this mission\'s assignment', '경로를 받지 못했습니다': 'Could not load the route', '3D 지도. 끌어 돌리기, 오른쪽 끌기 이동, 휠 확대': '3D map. Drag to rotate, right-drag to move, wheel to zoom',
-  '이 브라우저에서는 3D 화면을 볼 수 없습니다. 지도 보기로 보세요.': 'This browser cannot show the 3D view. Use Map.', 'm 까지 보기': 'm max', '보이는 높이': 'Visible height', '· 담당자 바꾸기': '· Change owner', '· 담당 지정': '· Assign owner', '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.': 'Revokes the connection key. To use it again, reconnect from Add robot.', '걷기 모드를': 'Switch walking mode to',
+  '이 브라우저에서는 3D 화면을 볼 수 없습니다. 지도 보기로 보세요.': 'This browser cannot show the 3D view. Use Map.', 'm 까지 보기': 'm max', '보이는 높이': 'Visible height', '· 담당자 바꾸기': '· Change owner', '총괄이 지정합니다': 'Assigned by an admin', '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.': 'Revokes the connection key. To use it again, reconnect from Add robot.', '걷기 모드를': 'Switch walking mode to',
   '로 바꿀까요?': '?', '로 바꾸기': '· switch', '요약 형식이 맞지 않습니다.': 'The summary format is invalid.', '상태 늦음': 'Status late', '장치 오류': 'Device error', '연결 확인 중': 'Checking connection',
   '결재 대기': 'Pending approvals', '요약을 받지 못했습니다.': 'Could not load the summary.', '운영 관리자 계정이 없습니다.': 'No operator accounts.', '연결 끊겨 확인 안 됨': 'Disconnected, not confirmed', '측정 안 됨': 'Not measured',
   '장치·위치': 'Devices · location', '현재 임무': 'Current mission', '연결·잠금': 'Link · latch', '▲ 장치 문제:': '▲ Device problem:', '대기열': 'Queued', '(최근': '(last', '회 중앙값': 'samples, median', '로봇 컴퓨터↔서버:': 'Robot computer↔server:',
