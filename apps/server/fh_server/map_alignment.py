@@ -95,6 +95,7 @@ def changed(rt, rid, value):
         location = peer.state.get('location') or {}
         if not (location.get('floor_context') or {}).get('floor_id'):
             peer.state['location'] = None  # Previous placement is no longer valid for a new start.
+            peer.state['location_held'] = None
             peer.record_pose = None
         rt.put(peer, frame(value, anchor=True))
 

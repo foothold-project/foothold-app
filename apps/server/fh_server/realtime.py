@@ -2441,7 +2441,7 @@ class Realtime:
             response_health=state.get('response_health'),
             phone_relay=phone_relay(self, rid),
             status=state.get('status'), battery=state.get('battery'),
-            location=presented_location(self, rid, state.get('location')),
+            location=presented_location(self, rid, state.get('location_shown')),
             devices=state.get('devices', []), speed=state.get('speed'), latency_ms=link_rtt_ms,
             metrics=screen_metrics(state.get('metrics'), link_rtt_ms),
             latched=state.get('latched'), safety_reason=state.get('safety_reason'),
@@ -3702,7 +3702,7 @@ class Realtime:
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None
         pose = data['pose']
         context = pose.get('floor_context')
-        stale_floor = False
+        stale_floor = pipeline_stale = False
         if context is not None:
             token = (context['generation'], context['run_id'], context['epoch'], context['floor_rev'])
             previous = peer.floor_token
@@ -3711,8 +3711,9 @@ class Realtime:
             if not stale_floor:
                 peer.floor_token = token
                 pipeline = self.agent_pipeline
+                pipeline_stale = pipeline is None or self.clock() - pipeline.stamp > .5
                 authority = (getattr(pipeline.latest, 'floor_authority', None)
-                    if pipeline is not None and self.clock() - pipeline.stamp <= .5 else None)
+                    if not pipeline_stale else None)
                 entry = authority.get(rid) if authority else None
                 if (entry is None or entry[0] != context['generation']
                         or not matches_context(context, entry[1])):
@@ -3730,8 +3731,18 @@ class Realtime:
         peer.record_pose = None
         if not stale_floor:
             peer.record_pose = dict(pose)
+            fresh_pose = any(pose[key] is not None for key in ('x', 'y', 'yaw'))
+            last = peer.state.get('location')
+            if fresh_pose:
+                peer.state['location_held'] = None
+            elif last and last.get('x') is not None and (
+                    context is None or context.get('reason') == 'approval_unverified' and pipeline_stale):
+                # 12/03: a stale agent sample (older than its 1 s window under load) or an approval
+                # we could not re-read in time. Gates keep seeing no location (unchanged); screens
+                # get this last verified pose with its age (robots.live_state location_shown).
+                peer.state['location_held'] = last
             peer.state['location'] = (C.Location(**pose, updated_at=now()).model_dump(mode='json')
-                if context is not None or any(pose[key] is not None for key in ('x', 'y', 'yaw')) else None)
+                if context is not None or fresh_pose else None)
         if msg.robot_info is not None:
             Realtime.watch_fall(self, rid, peer, msg)
         run = data.get('reported_run') if 'reported_run' in msg.model_fields_set else self.runs.get(rid)

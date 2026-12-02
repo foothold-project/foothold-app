@@ -884,6 +884,19 @@
           ],
           "title": "Map Version Id"
         },
+        "stale_ms": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stale Ms"
+        },
         "updated_at": {
           "format": "date-time",
           "title": "Updated At",

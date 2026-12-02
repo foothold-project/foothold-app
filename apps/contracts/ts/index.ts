@@ -1051,6 +1051,7 @@ export interface LiveMetrics {
 
 export interface Location {
   floor_context?: FloorContext | null;
+  stale_ms?: number | null;
   floor_id: string | null;
   map_version_id: string | null;
   x: number | null;

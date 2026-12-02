@@ -293,8 +293,11 @@ class FloorContext(Contract):
 
 
 class Location(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('floor_context'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('floor_context', 'stale_ms'))
     floor_context: FloorContext | None = None
+    # 12/03: age of the last fresh pose when the server keeps showing it (agent sample went
+    # stale under load). null = fresh. Display only; screens mark a weak signal, never re-fetch.
+    stale_ms: Annotated[int, Field(ge=0)] | None = None
     floor_id: UUID | None
     map_version_id: UUID | None
     x: float | None

@@ -91,6 +91,10 @@ def save_inventory(factory, org_id, rid, devices, model=None, token_hash=None):
 
 
 
+LOCATION_FRESH_S = 1.0
+LOCATION_HOLD_S = 10.0
+
+
 def live_state(realtime, rid):
     peer = realtime.agents.get(rid)
     online = peer is not None and not peer.closing
@@ -106,8 +110,19 @@ def live_state(realtime, rid):
                 info[key] = {**info[key], 'age_s': info[key]['age_s'] + max(0, realtime.clock() - peer.state_received_at)}
         state['robot_info'] = info
     location = state.get('location')
+    # 12/03 screens only (location_shown): a pose older than LOCATION_FRESH_S is the last value
+    # plus its age (stale_ms), not null, so screens keep the map and mark a weak signal. Past
+    # LOCATION_HOLD_S it is no longer a position. Gates keep reading 'location' as before.
+    raw = location if location and location.get('x') is not None else state.get('location_held')
+    state['location_shown'] = location
+    from datetime import datetime
+    if raw and raw.get('x') is not None:
+        stamp = raw['updated_at']
+        stamp = datetime.fromisoformat(stamp.replace('Z', '+00:00')) if isinstance(stamp, str) else stamp
+        age = max(0.0, (now() - stamp).total_seconds())
+        state['location_shown'] = (None if age > LOCATION_HOLD_S
+            else {**raw, 'stale_ms': int(age * 1000)} if age > LOCATION_FRESH_S else raw)
     if location and location.get('floor_context'):
-        from datetime import datetime
         stamp = location['updated_at']
         stamp = datetime.fromisoformat(stamp.replace('Z', '+00:00')) if isinstance(stamp, str) else stamp
         if (now() - stamp).total_seconds() > 1:
@@ -312,7 +327,7 @@ def robot_objects(db, robots, user, realtime, session=None):
             status_since=state.get('status_since') if full else None,
             latch_reason=state.get('latch_reason') if full else None,
             battery=state.get('battery'),
-            location=presented_location(realtime, str(robot.id), state.get('location')), lease=lease,
+            location=presented_location(realtime, str(robot.id), state.get('location_shown')), lease=lease,
             lease_actions=realtime.arbiter.lease_actions(str(robot.id), str(user.id),
                 owner=user.role != 'ORG_ADMIN' and robot.owner_user_id == user.id, admin=user.role == 'ORG_ADMIN',
                 supervisor=lease_admin, session=session),
