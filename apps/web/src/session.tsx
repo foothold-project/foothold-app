@@ -124,9 +124,10 @@ export function Root({ boot }: { boot?: ReturnType<typeof connectBoot> } = {}) {
       throw e;
     });
   };
-  // 운영 관리자는 새로 배정된 로봇을 실시간으로 알 수 없어 목록을 주기적으로 다시 받는다. 실패하면 이전 값 + 받은 시각 그대로(401 은 로그인 화면).
+  // 새로 배정된 로봇 · 운용 조(shift_group)는 실시간으로 오지 않아 목록을 주기적으로 다시 받는다. 실패하면 이전 값 + 받은 시각 그대로(401 은 로그인 화면).
+  // 총괄도 받음(팀장 12/03 07:25: 서버가 06:30 · 18:30 에 스스로 교대 SHIFT_CHANGED 를 해도 총괄 화면의 관제 타일 · 지도 보기 · 작은 지도 · 로봇 목록이 그대로였음 · 옛 「총괄은 바꾼 사람이라 안 받음」)
   // 갱신은 이 로그인 세션(사용자·n)에 묶는다: 세션이 바뀌면 진행 중인 요청을 거두고 늦은 답은 버린다. 앞 요청이 안 끝났으면 다음은 건너뜀
-  const session = st.at === 'app' && st.user.role !== 'ORG_ADMIN' ? `${st.user.id}-${st.n}` : '';
+  const session = st.at === 'app' ? `${st.user.id}-${st.n}` : '';
   useEffect(() => {
     const user = st.at === 'app' ? st.user : null;
     if (!session || !user) return;

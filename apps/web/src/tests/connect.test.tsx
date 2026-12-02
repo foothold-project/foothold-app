@@ -281,8 +281,10 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       await login('kim', 'pw');
       expect($('.bar .who')!.getAttribute('aria-label')).toBe('김총괄(총괄)');
       expect(names()).toEqual(['Go2-B', 'Go2-A']);
-      act(() => { vi.advanceTimersByTime(LIST_MS * 2); }); await flush();   // 총괄은 주기 갱신 없음
+      const k = scopes().length;
+      act(() => { vi.advanceTimersByTime(LIST_MS * 2); }); await flush();   // 총괄도 주기 갱신(서버 자동 교대 shift_group 을 받음 · 팀장 12/03 07:25)
       const m = scopes().length;
+      expect(m).toBeGreaterThan(k);
       expect(new Set(scopes().slice(n))).toEqual(new Set(['all']));   // 상세 404 뒤 다시 받기도 같은 범위
 
       openWho(); act(() => btn('로그아웃')!.click()); await flush();
@@ -334,15 +336,20 @@ describe('로봇 목록 = GET /robots?scope=<역할>(ADR-003 결정 2: 운영 �
       expect(detail()).not.toContain('조종하는 사람 없음');
     } finally { vi.useRealTimers(); }
   });
-  it('[B6] 총괄은 모두 실시간 구독이라 목록을 다시 받지 않음', async () => {
+  // 옛 [B6] 「총괄은 실시간 구독이라 목록을 다시 받지 않음」 을 바꿈(팀장 12/03 07:25): 운용 조(shift_group)는 실시간으로 오지 않고 서버가 06:30 · 18:30 에 스스로 교대하므로 총괄도 주기 갱신
+  it('[B6] 총괄도 주기 갱신(서버 교대 shift_group 을 받음)', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     try {
-      serve(signedIn(KIM, [robot('r-a', 'Go2-A', 'o1', '이운영')]));
+      let group: 'ON_DUTY' | 'STANDBY' = 'ON_DUTY';
+      const bots = () => [{ ...robot('r-a', 'Go2-A', 'o1', '이운영'), shift_group: group }, { ...robot('r-b', 'Go2-B', 'o1', '이운영'), shift_group: 'ON_DUTY' as const }];
+      serve(signedIn(KIM, bots(), { 'GET /robots': () => ({ status: 200, body: { items: bots(), next_cursor: null } }) }));
       await open();
-      const n = calls.length;
-      act(() => { vi.advanceTimersByTime(LIST_MS * 3); });
+      const n = calls.filter((c) => c.path.startsWith('/robots')).length;
+      group = 'STANDBY';   // 서버 교대(SHIFT_CHANGED) · 네 화면이 이 목록 값 하나를 같이 읽는 것은 shiftsync.test.ts
+      act(() => { vi.advanceTimersByTime(LIST_MS); });
       await flush();
-      expect(calls.filter((c) => c.path.startsWith('/robots')).length).toBe(calls.slice(0, n).filter((c) => c.path.startsWith('/robots')).length);
+      expect(calls.filter((c) => c.path.startsWith('/robots')).length).toBe(n + 1);
+      expect(new URLSearchParams(calls.filter((c) => c.path.startsWith('/robots')).pop()!.path.split('?')[1]).get('scope')).toBe('all');
     } finally { vi.useRealTimers(); }
   });
   it('[N4] 앞 사람의 늦은 목록 응답은 버림 — 로그아웃 뒤 다음 계정의 목록·화면을 덮지 않음', async () => {

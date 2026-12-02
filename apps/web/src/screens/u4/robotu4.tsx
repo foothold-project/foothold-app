@@ -18,6 +18,7 @@ import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } fr
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
 import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
+import { mapDots } from '../../proto/u5map';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
@@ -371,7 +372,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
   const sh = me ? (mid ? [box.w / 2 - me[0], box.h / 2 - me[1]] : fitShift(box, me, W, H)) : [0, 0], shift = `translate(${sh[0].toFixed(1)}px,${sh[1].toFixed(1)}px)`;
   const yaw = loc?.yaw ?? null;
   // 이름표 글 = 관제 타일 배지와 같은 상태 낱말(stateWord) · 내 위치 · 다른 이름표와 겹치면 다른 자리, 그래도 겹치면 이름만(otherLabels) · 보이는 칸 = 지도 칸에서 옮긴 만큼 뺀 자리
-  const tags = otherLabels(others.map(({ x, p }) => ({ id: x.id, x: p[0], y: p[1], name: x.name, word: x.unknown === 'link' ? '' : stateWord(facts(x, c.user.id, NOPLACE, avs?.get(x.id))) ?? railLine(x, c.user.id).split(' · ')[1] ?? '' })), me,
+  // 대기조 로봇 = 이름 없는 점(지도 보기 · 관제 작은 지도와 같은 mapDots 한 함수 · 팀장 12/03 07:25 교대하면 네 곳이 같이). 이 로봇(r)은 고른 로봇
+  const dotIds = mapDots(others.map(({ x }) => facts(x, c.user.id, NOPLACE, avs?.get(x.id))), r.id, null);
+  const tags = otherLabels(others.filter(({ x }) => !dotIds.has(x.id)).map(({ x, p }) => ({ id: x.id, x: p[0], y: p[1], name: x.name, word: x.unknown === 'link' ? '' : stateWord(facts(x, c.user.id, NOPLACE, avs?.get(x.id))) ?? railLine(x, c.user.id).split(' · ')[1] ?? '' })), me,
     [-sh[0], -sh[1], box.w - sh[0], box.h - sh[1]], inset ? [[-sh[0], -sh[1], -sh[0] + INSET_CAP[0], -sh[1] + INSET_CAP[1]]] : []);
   const wps = route && 'wps' in route && v ? route.wps.map((w, i) => ({ w, i })).filter(({ w }) => w.map_version_id === v.id) : [];
   const nx = run && route && 'wps' in route ? nextIdx(run.progress, route.wps.length) : null;
@@ -392,9 +395,9 @@ function MapView({ c, r, b, run, route, avs, mid = false, inset = false, pick, w
       {wps.map(({ w, i }) => { const p = at(w.x, w.y), ok = nx != null && i < nx; return <g key={i} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`} data-u4-wp={i + 1} data-done={ok || undefined}>
         <circle r="15" fill="#0b0e12" stroke={ok ? '#00c389' : 'rgba(255,255,255,.55)'} strokeWidth="2.5" />
         <text y="5" textAnchor="middle" fontSize="14" fontWeight="800" fill={ok ? '#00c389' : '#fff'}>{i + 1}</text></g>; })}
-      {others.map(({ x, p, weak: wk }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other data-u4-weak={wk || undefined} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
+      {others.map(({ x, p, weak: wk }) => { const lb = tags.get(x.id); return <g key={x.id} data-u4-other data-u4-other-dot={dotIds.has(x.id) || undefined} data-u4-weak={wk || undefined} transform={`translate(${p[0].toFixed(0)},${p[1].toFixed(0)})`}>
         <circle r="9" fill={x.online ? '#9aa4ae' : '#5e6662'} stroke="#0b0e12" strokeWidth="3" />
-        <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text></g>; })}
+        {!dotIds.has(x.id) && <text x={(lb?.at === 'left' ? -16 : lb?.at === 'right' || !lb ? 16 : 0) + (lb?.dx ?? 0)} y={(lb?.at === 'below' ? 26 : lb?.at === 'above' ? -16 : 5) + (lb?.dy ?? 0)} textAnchor={lb?.at === 'left' ? 'end' : lb?.at === 'right' || !lb ? 'start' : 'middle'} fontSize="15" fontWeight="700" fill="#cfd6dc" data-u4-other-label={lb?.at ?? 'right'}>{lb?.text ?? x.name}</text>}</g>; })}
       {goal && v && goal.frame === 'map' && goal.map_version_id === v.id && <GoalMarks g={goal} at={at} from={me} />}
       {me && <g id="me" data-u4-weak={weak || undefined} transform={`translate(${me[0].toFixed(1)},${me[1].toFixed(1)}) rotate(${yaw == null ? 0 : (-yaw * 180 / Math.PI).toFixed(1)})`}>
         <circle r="46" fill="rgba(0,195,137,.10)" />

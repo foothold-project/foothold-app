@@ -31,7 +31,7 @@ import { sitePose, toMapPx } from './site';
 import { useSiteTop } from './site-top';
 import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
-import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
+import { SiteView, mapDots, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
 import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
@@ -576,10 +576,13 @@ function useSiteBoards(ids: string[]) {
 export const resetSiteBoards = () => boardSeen.clear();
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)
   .flatMap((s) => s.buildings.flatMap((b) => b.floors.map((f) => f.approved_version_id))).filter((v): v is string => !!v));
-/** 작은 지도 이름표를 달 로봇(지도 보기 mapDots 와 같은 규칙 · 팀장 12/02 17:28 · 12/03 03:46 K-10~K-15 이름표가 세로로 쌓임):
- *  고른 로봇 · 마우스를 올린 로봇 · 경고 · 주의 · 끊김(tileUrgent) · 임무 중(railGroup run = 임무 · 멈춤 · 조종 중)만 이름표, 그 밖 대기 로봇은 이름 없는 점 */
-export const miniTags = (all: readonly TileFacts[], sel: string, hov: string | null) =>
-  new Set(all.filter((f) => f.x.id === sel || f.x.id === hov || tileUrgent(f) != null || railGroup(tileBadge(f)) === 'run').map((f) => f.x.id));
+/** 작은 지도 이름표를 달 로봇 = 지도 보기 mapDots 의 나머지(한 함수 · 팀장 12/03 07:25 「근무조 · 대기조가 바뀌면 작은 지도 · 지도 보기 · 타일 · 로봇 목록이 같이」).
+ *  대기조(임무 중 아님 · 경고 · 주의 · 끊김 아님 · 고르거나 올리지 않음) = 이름 없는 점, 그 밖(임무 중 · 근무조 · 경고 · 고른 로봇) = 이름표.
+ *  옛 12/03 03:46 규칙은 조를 보지 않고 임무 중만 이름표라 교대해도 작은 지도가 그대로였음(K-10~K-15 세로 쌓임은 대기조 점으로 그대로 막힘) */
+export const miniTags = (all: readonly TileFacts[], sel: string, hov: string | null) => {
+  const dots = mapDots(all, sel, hov);
+  return new Set(all.filter((f) => !dots.has(f.x.id)).map((f) => f.x.id));
+};
 /** 작은 지도 이름표 자리(01:18 r0118: 가까운 K-02 · K-04 이름표가 겹침 · 서로 덮지 않게).
  *  x · y = 점 자리 px, w = 이름표 폭 추정(글자 7 px + 여백 12), 높이 19 px. 고른 로봇 먼저, 그다음 위쪽 점부터 놓는다.
  *  자리 차례: 점 위 → 점 아래 → 오른쪽 → 왼쪽 → 한 줄 더 위 · 아래 … 앞에 놓인 이름표와 겹치지 않는 첫 자리. dx · dy = 이름표 가운데의 점 기준 위치 */
