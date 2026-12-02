@@ -7,14 +7,16 @@
 - mobile: mobile/ 의 Capacitor 앱을 `npm run apk:dev` 로 빌드 (시작 화면 자체 시험 · 네이티브 단위 시험 포함).
   서명은 Android 디버그 키 (mobile/README 의 기존 사용자 설치용 개발 빌드와 같음, 스토어 아님). 키 값은 다루지 않는다.
   저장소에 넣지 않는 시뮬 자산은 --sim-assets (기본 /home/jay/data/foothold-sim-assets) 에서 sync-web 이 읽는 꼴로 잇는다.
-- pc: Windows 10 · 11 용 ZIP. install.cmd 를 누르면 바탕화면 · 시작 메뉴에 「FOOTHOLD 관제」 아이콘이 생기고
-  Edge (없으면 Chrome) 앱 창으로 --origin 서버를 연다 (deploy/pc-app). 관리자 권한 · 서명 · 외부 내려받기 없음.
+- pc: Windows 10 · 11 용 설치 마법사 EXE (NSIS, deploy/pc-app/installer.nsi). 관리자 권한 없이 이 사용자에게 설치하고
+  바탕 화면 · 시작 메뉴에 「FOOTHOLD 관제」 바로가기 (채택 로고 아이콘) 와 「앱 및 기능」 제거 항목을 만든다.
+  바로가기는 Edge (없으면 Chrome) 앱 창으로 --origin 서버를 연다. 코드 서명은 하지 않는다 (SmartScreen 경고 가능).
+  makensis 3 이 필요하다: PATH 에 있거나 --makensis 로 준다 (deb 를 풀어 쓴다면 NSISDIR 도 함께).
 
 산출물은 --out 아래에만 쓴다. --place <files_root> 를 주면 apps/<kind>/ 에 파일과 manifest.json 을 새로 놓는다
 (옛 파일은 지우지 않는다. manifest 를 마지막에 바꿔 받는 쪽이 반쯤 쓴 파일을 보지 않게 한다).
 
 예) python3 deploy/build_app_installers.py --out /home/jay/data/foothold/app-installers/1203 \\
-        --origin https://app.foothold-project.dev [--only pc] [--place /var/lib/foothold/files]
+        --origin https://app.foothold-project.dev [--only pc] [--makensis makensis] [--place /var/lib/foothold/files]
 """
 import argparse
 import hashlib
@@ -26,14 +28,13 @@ import shutil
 import subprocess
 import sys
 from urllib.parse import urlsplit
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 MOBILE = ROOT / 'mobile'
 PC = ROOT / 'deploy' / 'pc-app'
 ICON = MOBILE / 'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png'
 APK = MOBILE / 'android/app/build/outputs/apk/dev/app-dev.apk'
-PC_FILES = ('install.cmd', 'install.ps1', 'uninstall.cmd', 'uninstall.ps1')
+BRAND_BG = (0xf6, 0xf5, 0xf1)  # 로고 바탕색 (ui/public/brand/assets/logo/v1/foothold-favicon.svg)
 
 
 def commit():
@@ -102,31 +103,27 @@ def build_mobile(out, assets, tag):
     return target, version
 
 
-def windows_text(path):
-    """PowerShell 5.1 reads BOM-less scripts as the ANSI code page: UTF-8 BOM + CRLF."""
-    text = path.read_text(encoding='utf-8').replace('\r\n', '\n').replace('\n', '\r\n')
-    return ('﻿' + text if path.suffix == '.ps1' else text).encode('utf-8')
+def pc_assets(folder):
+    """설치 마법사 그림 둘: 아이콘 (16~256 px) 과 첫 · 끝 화면 왼쪽 그림 (164x314, 로고 가운데)."""
+    from PIL import Image  # 이미 깔린 Pillow
+    folder.mkdir(parents=True, exist_ok=True)
+    logo = Image.open(ICON).convert('RGBA')
+    logo.save(folder / 'foothold.ico', sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
+    side = Image.new('RGB', (164, 314), BRAND_BG)
+    flat = Image.alpha_composite(Image.new('RGBA', logo.size, BRAND_BG + (255,)), logo).convert('RGB')
+    flat = Image.composite(flat, Image.new('RGB', flat.size, BRAND_BG), flat.convert('L').point(lambda v: 255 if v < 200 else 0))
+    side.paste(flat.resize((112, 112), Image.LANCZOS), ((164 - 112) // 2, (314 - 112) // 2))  # 로고만, 둥근 모서리 테두리 없이
+    side.save(folder / 'welcome.bmp')
+    return folder
 
 
-def build_pc(out, origin, tag):
-    from PIL import Image  # 이미 깔린 Pillow 로 아이콘 한 장 (16~256 px)
-    target = out / 'pc' / f'FOOTHOLD-PC-{tag}.zip'
-    target.parent.mkdir(parents=True, exist_ok=True)
-    icon = out / 'pc' / 'foothold.ico'
-    Image.open(ICON).convert('RGBA').save(icon, sizes=[(s, s) for s in (16, 24, 32, 48, 64, 128, 256)])
-    readme = ('FOOTHOLD 관제 PC 앱 (Windows 10 · 11)\r\n\r\n'
-              '1. 압축을 풉니다.\r\n2. install.cmd 를 두 번 누릅니다. 관리자 권한은 필요 없습니다.\r\n'
-              '3. 바탕화면의 「FOOTHOLD 관제」 아이콘으로 엽니다.\r\n\r\n'
-              f'서버: {origin}\r\n판: {tag}\r\n지우기: %LOCALAPPDATA%\\FOOTHOLD\\pc-app\\uninstall.cmd\r\n')
-    with zipfile.ZipFile(target.with_suffix('.part'), 'w', zipfile.ZIP_DEFLATED) as archive:
-        for name in PC_FILES:
-            data = windows_text(PC / name)
-            if name == 'install.ps1':
-                data = data.replace(b'__FH_ORIGIN__', origin.encode())
-            archive.writestr(f'FOOTHOLD-PC/{name}', data)
-        archive.write(icon, 'FOOTHOLD-PC/foothold.ico')
-        archive.writestr('FOOTHOLD-PC/README.txt', ('﻿' + readme).encode('utf-8'))
-    target.with_suffix('.part').replace(target)
+def build_pc(out, origin, tag, makensis='makensis'):
+    target = out / 'pc' / f'FOOTHOLD-PC-{tag}-setup.exe'
+    assets = pc_assets(out / 'pc' / 'assets')
+    part = target.with_name(target.name + '.part')
+    subprocess.run([makensis, '-V2', '-INPUTCHARSET', 'UTF8', f'-DORIGIN={origin}', f'-DVERSION={tag}',
+                    f'-DOUTFILE={part}', f'-DASSETS={assets}', str(PC / 'installer.nsi')], check=True)
+    part.replace(target)
     return target, f'pc · {tag}'
 
 
@@ -149,6 +146,7 @@ def main(argv=None):
     ap.add_argument('--out', required=True, type=Path, help='산출물 자리 (/home/jay/data 아래)')
     ap.add_argument('--origin', help='PC 앱이 열 서버 https 주소 (pc 빌드에 필요)')
     ap.add_argument('--only', choices=('mobile', 'pc'))
+    ap.add_argument('--makensis', default='makensis', help='NSIS 3 makensis 경로')
     ap.add_argument('--sim-assets', default='/home/jay/data/foothold-sim-assets')
     ap.add_argument('--place', metavar='FILES_ROOT', help='서버 files_root: apps/<kind>/ 에 놓기')
     args = ap.parse_args(argv)
@@ -159,7 +157,7 @@ def main(argv=None):
     if args.only in (None, 'pc'):
         if not args.origin:
             raise SystemExit('--origin 이 필요합니다')
-        built['pc'] = build_pc(out, server_origin(args.origin), tag)
+        built['pc'] = build_pc(out, server_origin(args.origin), tag, args.makensis)
     if args.only in (None, 'mobile'):
         built['mobile'] = build_mobile(out, args.sim_assets, tag)
     record = {}
