@@ -2,6 +2,7 @@
 // 칸 하나 = 그 로봇 한 대: 서버 위치가 있으면 시안 3D 현장을 그 로봇 자리 · 방향에 두고 뒤 2.0 m(또는 정면) 시점, 없으면 시안 타일 그대로 바닥 점 위의 로봇만.
 // 빛 · 바닥 점 · 핀 조명 · 그림자 · 시점 값은 시안 go2view.js 그대로. 걷기는 임무 · 조종 중일 때 시안 걷기 기록(go2_walk.json)을 튼다.
 import * as THREE from 'three';
+import { MeshBVH, acceleratedRaycast } from 'three-mesh-bvh';
 import { STAGE_ANG, STAND, camAngStep, ground, toStage } from '../screens/u4/go2view';
 import { tiltOf } from '../go2model';
 import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
@@ -22,7 +23,8 @@ export type TileLook = {
   /** 사람이 끌어 옮긴 몫(orbit3 · 로봇 탭 조종 큰 보기 · 팀장 11/30 17:24 10 · W95): 기본 시점(뒤 2 m 따라가기) 위에 얹어 로봇 둘레로 돎 · 따라가면서도 그대로 */ orbit?: Orbit3;
   /** 사람이 돌린 시점을 땅에 붙잡음(mai 18:18 (3) · W98): 참이면 로봇이 돌아도 시점 각도는 그대로(로봇 자리만 따라감) · 거짓이 되는 판에 그동안 쌓인 몫을 bake 로 돌려줌(컷 없이 「뒤 2 m」 로 날아옴) */ hold?: boolean; bake?: (dAz: number) => void;
   /** 날아오기 시작 시각(performance.now): 로봇 앞 카메라 자리에서 이 칸 시점(뒤 2.0 m)까지 FLY_MS 동안 날아온다(컷 금지 · 로봇 탭 조종 큰 보기 · 팀장 11/30 00:53) */ fly?: number;
-  /** 조종 전체 화면 Front / Back 전환 시각. 관제 타일은 지정하지 않는다. */ sideAt?: number;
+  /** Front / Back 전환 시각. 관제 타일들은 누른 시각 하나를 공유한다. */ sideAt?: number;
+  /** 관제 타일에서 정면 보기를 고르면 점 바닥을 보인다. */ frontDots?: boolean;
   /** 찍은 목표점 · 받은 경로(지도 좌표 m · W119 목표점 이동). 동작은 옛 앱 · 꼴은 지금 앱 색(초록 #00c389 고리 · 파란 테) */ goal?: TileGoal | null;
 };
 /** 목표점 그림(지도 좌표: x 오른쪽 · y 위 · z 높이) */
@@ -67,7 +69,7 @@ export type TilePad = 'charge' | 'check' | null;
 type Pose = { x: number; z: number; rot: number };
 export type Held = Pose & { travel: number };
 type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?: { x: number; z: number; rot: number; yaw: number; k: number }; /** 붙잡기 시작 때 로봇 방향 */ rot0?: number | null;
-  sideAngle?: number; sideFrame?: number;
+  sideAngle?: number; sideFrame?: number; sideAt?: number; sideTarget?: number; turning?: boolean;
   /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt;
   /** 마지막으로 그린 시점(찍기 광선용): 카메라 · 투영 역 · 현장 행렬 · 현장을 그렸나 */ snap?: { cam: THREE.Matrix4; projInv: THREE.Matrix4; world: THREE.Matrix4; site: boolean };
   /** 경로 · 점 높이를 다시 잰 열쇠(경로 · 점 · 현장이 바뀔 때만 바닥 광선) */ pathKey?: unknown; goalPts?: { x: number; y: number; z: number }[]; goalYs?: number[] };
@@ -467,39 +469,81 @@ class Tiles {
       for (const [l, k, c] of this.rims) { l.color.setHex(light ? 0xffffff : c); l.intensity = light ? k * 0.7 : k; } };
     // 밝은 판: 민트 · 파랑 테두리 빛은 흰 빛으로 바꿔(벽이 물들지 않게) 카메라 쪽 면을 밝히고, 하늘 빛을 올려 흰 점토가 검게 죽지 않게
     if (this.site) toneSite(this.site, light);
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const queued: { v: View; look: TileLook; w: number; h: number; ctx: CanvasRenderingContext2D }[] = [];
     for (const v of this.views) {
-      const w = v.c.clientWidth, h = v.c.clientHeight;
+      let w = v.c.clientWidth, h = v.c.clientHeight;
       if (!w || !h) continue;
-      const look = v.look(), dpr = Math.min(2, devicePixelRatio || 1);
-      if (v.c.width !== Math.round(w * dpr)) { v.c.width = Math.round(w * dpr); v.c.height = Math.round(h * dpr); }
+      const look = v.look();
+      if (look.frontDots) {
+        // 축소 타일은 실제 화면 픽셀만 그린다. CSS zoom 전 크기의 버퍼를 16번 칠할 필요가 없다.
+        const box = v.c.getBoundingClientRect();
+        w = Math.min(w, Math.round(box.width) || w);
+        h = Math.min(h, Math.round(box.height) || h);
+      }
+      const width = Math.round(w * dpr), height = Math.round(h * dpr);
+      if (v.c.width !== width || v.c.height !== height) { v.c.width = width; v.c.height = height; }
       const ctx = v.c.getContext('2d'); if (!ctx) continue;
       if (look.video && (('videoWidth' in look.video && look.video.videoWidth) || ('width' in look.video && !('videoWidth' in look.video) && look.video.width))) {
         ctx.drawImage(look.video, 0, 0, v.c.width, v.c.height); continue;   // 시뮬 영상이 오면 그것을 먼저
       }
-      r.setPixelRatio(dpr); r.setSize(w, h, false);
+      queued.push({ v, look, w, h, ctx });
+    }
+    if (!queued.length) return;
+    // 한 장에 모든 타일을 그리고 나서 옮긴다. 타일 사이마다 WebGL 버퍼를 복사하면 GPU를 기다리게 된다.
+    const cellW = Math.max(...queued.map(({ v }) => v.c.width)), cellH = Math.max(...queued.map(({ v }) => v.c.height));
+    const cols = Math.ceil(Math.sqrt(queued.length));
+    const width = cols * cellW, height = Math.ceil(queued.length / cols) * cellH;
+    if (r.domElement.width !== width || r.domElement.height !== height) r.setSize(width, height, false);
+    r.setScissorTest(true);
+    r.setClearColor(0x000000, 0);
+    for (const [i, { v, look, w, h }] of queued.entries()) {
+      const x = (i % cols) * cellW, bottom = height - Math.floor(i / cols) * cellH - v.c.height;
+      r.setViewport(x, bottom, v.c.width, v.c.height);
+      r.setScissor(x, bottom, v.c.width, v.c.height);
       // 시점: 시안 go2view (뒤 = yaw π · REAR_DIST 2.0 m(0db6092c) · 높이 0.55, 정면 = yaw 0 · 1.25 m). 현장은 로봇 자리 · 방향의 반대로 옮겨 로봇이 늘 가운데
-      const dist = look.front ? look.frontDist ?? FRONT_DIST : REAR_DIST;
-      let yaw = look.front ? 0 : Math.PI, ty = aimY(look), turning = false;
+      const frontDist = look.frontDist ?? FRONT_DIST;
+      let yaw = look.front ? 0 : Math.PI, dist = look.front ? frontDist : REAR_DIST, ty = aimY(look), turning = false;
       const calm = look.sideAt != null && calmMotion();
       if (look.sideAt != null) {
         const want = STAGE_ANG[look.front ? 'front' : 'follow'];
         const since = Math.max(v.sideFrame ?? now, look.sideAt);
-        const angle = camAngStep(v.sideAngle ?? want, want, Math.max(0, now - since) / 1000);
+        // 임무 상태가 바뀌어 생긴 타일 시점은 바로 맞추고, 단추를 누른 전환만 이어 간다.
+        const changedByRun = look.frontDots && v.sideAt === look.sideAt && v.sideTarget !== want;
+        const angle = changedByRun ? want : camAngStep(v.sideAngle ?? want, want, Math.max(0, now - since) / 1000);
         turning = Math.abs(angle - want) > 1e-3;
         v.sideAngle = turning ? angle : want;
         if (calm && look.sideAt >= (v.sideFrame ?? now)) v.rot0 = null;
-        v.sideFrame = now;
+        v.sideFrame = now; v.sideAt = look.sideAt; v.sideTarget = want;
         yaw = v.sideAngle - Math.PI;   // 로봇 보기와 같은 방향으로 돈다(+z = Front).
-        if (look.pose) ty = THREE.MathUtils.lerp(SITE_AIM, BODY_AIM, v.sideAngle / Math.PI);
+        const front = v.sideAngle / Math.PI;
+        dist = THREE.MathUtils.lerp(REAR_DIST, frontDist, front);
+        if (look.pose) ty = THREE.MathUtils.lerp(SITE_AIM, BODY_AIM, front);
+      }
+      if (look.frontDots && v.turning !== turning) {
+        v.turning = turning;
+        v.c.toggleAttribute('data-view-turning', turning);
       }
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
-      v.at = look.pose ? follow(v.at, look.pose, dt) : null;
+      const pose = look.frontDots && look.front ? null : look.pose;
+      v.at = pose ? follow(v.at, pose, dt) : null;
       const p = v.at;
       if (p && !this.siteRequested) {
         this.siteRequested = true;
-        void loadSite().then((g) => { if (g) { this.site = g; this.world.add(g); } });
+        void loadSite().then((g) => {
+          if (!g) return;
+          // 한 재질에 합쳐진 공장 메시를 매 타일의 가림 광선마다 전수 검사하지 않도록, 정적 현장에만 공간 인덱스를 만든다.
+          g.traverse((o) => {
+            const mesh = o as THREE.Mesh;
+            if (!mesh.isMesh || !mesh.geometry.hasAttribute('position')) return;
+            mesh.geometry.boundsTree ??= new MeshBVH(mesh.geometry, { indirect: true });
+            mesh.raycast = acceleratedRaycast;
+          });
+          this.site = g;
+          this.world.add(g);
+        });
       }
       const ly = layers(!!p, !!this.site); this.world.visible = ly.world; this.grid.visible = ly.dots;
       if (this.pads) this.pads.forEach((p, i) => { p.charge.visible = ly.dots && look.pad === 'charge' && i === +light; p.check.visible = ly.dots && look.pad === 'check' && i === +light; });
@@ -532,12 +576,16 @@ class Tiles {
       (this.floor.material as THREE.ShaderMaterial).uniforms.op.value = light && ly.dots ? LIGHT_FLOOR.op : 0;
       r.toneMappingExposure = ly.world ? TEX_LOOK[light ? 'light' : 'dark'].exp + 0.15 : rl.exp;   // 현장 위: 지도 보기 질감판 노출(어둠 0.72 · 밝음 0.9)보다 조금 밝게(로봇이 묻히지 않게) · 점 바닥은 그대로
       this.drawGoal(v, look);
-      r.setClearColor(0x000000, 0); r.clear();
       r.render(this.scene, this.cam);
       this.cam.updateMatrixWorld(); this.world.updateMatrixWorld();
       v.snap ??= { cam: new THREE.Matrix4(), projInv: new THREE.Matrix4(), world: new THREE.Matrix4(), site: false };
       v.snap.cam.copy(this.cam.matrixWorld); v.snap.projInv.copy(this.cam.projectionMatrixInverse); v.snap.world.copy(this.world.matrixWorld); v.snap.site = ly.world;
-      ctx.clearRect(0, 0, v.c.width, v.c.height); ctx.drawImage(r.domElement, 0, 0, v.c.width, v.c.height);
+    }
+    r.setScissorTest(false);
+    for (const [i, { v, ctx }] of queued.entries()) {
+      const x = (i % cols) * cellW, y = Math.floor(i / cols) * cellH, { width, height } = v.c;
+      ctx.clearRect(0, 0, width, height);
+      ctx.drawImage(r.domElement, x, y, width, height, 0, 0, width, height);
     }
   }
 }
