@@ -67,7 +67,9 @@ def plan_from_data(data, request, support=None):
                 steps, required = validate_steps(p, battery_log=support.battery_sample is not None,
                                                  operator_confirm=support.operator_poll is not None,
                                                  file_logs=(('lidar',) if logs and getattr(support, 'lidar_sample', None) is not None else ())
-                                                 + (('rgb',) if logs else ()))
+                                                 + (('rgb',) if logs else ()),
+                                                 gait=getattr(support, 'gait', None) is not None,
+                                                 gas=bool(getattr(support, 'gas_virtual', False)))
                 support.require(required, revision)
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
@@ -89,8 +91,13 @@ def plan_from_data(data, request, support=None):
         raise ValueError('PLAN_UNAVAILABLE') from None
 
 
-def validate_steps(point, *, battery_log=False, operator_confirm=False, file_logs=()):
-    """file_logs: SENSOR_LOG devices this executor records as files (steps.ExecutionSupport log_uploader)."""
+GAITS = ('classic', 'sport', 'start', 'ame2')
+GAS_SPOTS = ('normal', 'wastewater', 'loading', 'underground')
+
+
+def validate_steps(point, *, battery_log=False, operator_confirm=False, file_logs=(), gait=False, gas=False):
+    """file_logs: SENSOR_LOG devices this executor records as files (steps.ExecutionSupport log_uploader).
+    gait: this executor can switch walking mode (GAIT_SWITCH). gas: it measures virtual gas (GAS_MEASURE, 상위)."""
     steps, required = deepcopy(point['mission_steps']), point['required_capabilities']
     if not isinstance(steps, list) or len(steps) > 100 or not isinstance(required, list):
         raise ValueError('EXECUTION_UNAVAILABLE')
@@ -124,6 +131,19 @@ def validate_steps(point, *, battery_log=False, operator_confirm=False, file_log
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(prompt=prompt)
             wanted.add('operator_confirm')
+        elif gait and step['action'] == 'GAIT_SWITCH':
+            name = params.get('gait', 'ame2')
+            if set(params) - {'gait'} or name not in GAITS:
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(gait=name)
+            wanted.add('gait.' + name)
+        elif gas and step['action'] == 'GAS_MEASURE':
+            spot, seconds, rate = params.get('spot', 'normal'), params.get('seconds', 60), params.get('alert_rate', 0.009)
+            if (set(params) - {'spot', 'seconds', 'alert_rate'} or spot not in GAS_SPOTS or type(seconds) is not int
+                    or not 30 <= seconds <= 300 or type(rate) not in (int, float) or not 0 <= rate <= 1):
+                raise ValueError('EXECUTION_UNAVAILABLE')
+            step['params'] = dict(spot=spot, seconds=seconds, alert_rate=float(rate))
+            wanted.add('gas.virtual')
         else:
             raise ValueError('EXECUTION_UNAVAILABLE')
     if sorted(wanted) != sorted(required) or len(set(required)) != len(required):

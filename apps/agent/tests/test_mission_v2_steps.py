@@ -5,6 +5,7 @@ import pytest
 
 from apps.contracts import models as C
 from foothold_agent.executor import gas_virtual
+from foothold_agent.executor.scenario import validate_steps
 from foothold_agent.executor.steps import ExecutionSupport, StepRunner
 from test_phone import Clock
 
@@ -169,3 +170,19 @@ def test_contract_params_capabilities_and_result_rules():
                                             gas=gas_virtual.reading('normal', 60, 'NORMAL', 'NORMAL', None,
                                                                     {k: 0 for k in gas_virtual.BANDS['normal']},
                                                                     [{k: 0. for k in gas_virtual.BANDS['normal']}], False)))
+
+
+def test_plan_validation_accepts_new_nodes_only_when_supported():
+    """에이전트 계획 검사 (scenario.validate_steps): 서버가 준 단계 · 필요 기능을 그대로 받는다. 지원 안 하면 거절."""
+    steps = [dict(action='GAIT_SWITCH', params={'gait': 'ame2'}),
+             dict(action='GAS_MEASURE', params={'spot': 'wastewater', 'seconds': 60, 'alert_rate': 1}),
+             dict(action='GAIT_SWITCH', params={'gait': 'start'})]
+    point = dict(mission_steps=steps, required_capabilities=['gait.ame2', 'gas.virtual', 'gait.start'])
+    out, required = validate_steps(point, gait=True, gas=True)
+    assert out[1]['params'] == {'spot': 'wastewater', 'seconds': 60, 'alert_rate': 1.0} and required == point['required_capabilities']
+    for kwargs in (dict(gait=True), dict(gas=True), {}):
+        with pytest.raises(ValueError):
+            validate_steps(point, **kwargs)
+    bad = dict(mission_steps=[dict(action='GAS_MEASURE', params={'spot': 'roof'})], required_capabilities=['gas.virtual'])
+    with pytest.raises(ValueError):
+        validate_steps(bad, gait=True, gas=True)
