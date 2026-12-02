@@ -187,9 +187,11 @@ describe('폰 실기 조종 화면 영상 (시안 u1_2 · PC 와 같은 drive-me
     expect($('.dv-stage img[data-sd-cam]').getAttribute('src')).toBe('data:image/jpeg;base64,AAAA');
     click(btn('지도로'));   // W80 · W88: 큰 바탕 = 지도 층(판 · 라이다가 없으면 「지도 없음」) · 작은 칸 없음(오른쪽 「카메라로」 로 돌아옴 · 시안 u1_2 「지도로」)
     expect($('.u1d [data-u1-bigmap] [data-u1-map-none]')!.getAttribute('aria-label')).toBe('지도 없음');   // W171: 그림만 · 글 없음
-    expect($('.dv-mini')).toBeNull();
+    expect($('.dv-mini')!.hasAttribute('data-u1-mini-cam')).toBe(true);   // 작은 칸 = 카메라(맞바꿈 · 팀장 12/03 06:44) · 누르면 카메라가 다시 크게
     expect(btn('깊이')).toBeUndefined();
-    click(btn('카메라로'));
+    click($('.dv-mini[data-u1-mini-cam]')!);
+    expect($('.dv-stage img[data-sd-cam]')).not.toBeNull(); expect($('[data-u1-bigmap]')).toBeNull();
+    click(btn('지도로')); click(btn('카메라로'));
     expect($('.dv-stage img[data-sd-cam]')).not.toBeNull();
     expect(media('depth')).toBeUndefined();
     expect(rgb.sent.length + lid.sent.length).toBe(0);

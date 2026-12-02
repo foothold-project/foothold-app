@@ -33,8 +33,8 @@ describe('D10 말하기 · 단축키', () => {
     expect(rule('.u4 .right:not([data-u4-zoom]) .ctl.dim .talk')).toBe('');   // W95: 잠김 칸도 정지 · Damping 하나(96 · 「정지 풀기」 없앰) = 평소 자리
   });
   it('단축키 글 = 실제 키(serverdrive KEY)와 같게 · W S 는 안내에서 뺌(팀장 01:06 · 키는 그대로) · 확대도 같은 틀', () => {
-    // W95 · GUARD 208d5a68 5: 두 곳 같은 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드」
-    expect(hintText(KEY_HINT)).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 화면 · Shift 1~4 모드');
+    // W95 · GUARD 208d5a68 5: 두 곳 같은 글 「방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드」
+    expect(hintText(KEY_HINT)).toBe('방향키 이동 · A D 돌기 · Space 정지 · 1~4 작은 칸 · Shift 1~4 모드');
     expect(hintText(KEY_HINT_ZOOM)).toBe(hintText(KEY_HINT));
     const shown = (h: [string, string][]) => h.map(([k]) => k).join(' ');
     const glyph: Record<string, string> = { ArrowUp: '방향키', ArrowDown: '방향키', ArrowLeft: '방향키', ArrowRight: '방향키' };   // W95 GUARD 5: 네 화살표 = 「방향키」 한 칸

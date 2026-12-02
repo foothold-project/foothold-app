@@ -138,7 +138,8 @@ it('R3 · R17 · R31: the live front camera and its label move to the inset with
   expect(video).toBeTruthy();
   expect($('[data-u4-big="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
   for (const view of ['depth', 'lidar']) {
-    click(`[data-view="${view}"]`);
+    click(`[data-view="${view}"]`);   // 단추 = 작은 칸 고르기 · 작은 칸 누름 = 큰 칸과 맞바꿈(팀장 12/03 06:44)
+    click(`.views .small[data-u4-sub-view="${view}"]`);
     expect($(`[data-u4-big="${view}"]`)).toBeTruthy();
     expect($('[data-u4-sub-view="rgb"] [data-test-front-camera]')).toBe(video);
     expect($('[data-u4-sub-view="rgb"] [data-u4-camtag]')?.textContent).toBe('앞 카메라');
