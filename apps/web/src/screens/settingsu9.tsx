@@ -9,7 +9,7 @@ import '../proto/light.pv.css';
 import './settingsu9.css';
 import './settingsu9.app.css';
 import { api, expireAuth, voiceFeature, type ApiFail } from '../api';
-import type { User as ApiUser } from '../../../contracts/ts';
+import type { Session, User as ApiUser } from '../../../contracts/ts';
 import type { User } from '../fake';
 import type { Ctx } from '../screens';
 import { Account as AccountDetail, failText, OrgPage, PW_DONE, TAKEN, tempPassword } from './settings';
@@ -20,7 +20,7 @@ import { setLang, useLang, type Lang } from '../lang';
 import { usePad } from '../gamepad';
 import { VoiceGuide, VOICE_DIRECT } from './voice-guide';
 import { useMicTest, useVoicePref, voicePref, VOICE_NO_SERVER } from '../voice';
-import { Crowd, Network, System, ONLY_ADMIN, Pager, Why, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
+import { Crowd, Network, System, ONLY_ADMIN, LOG_LOADING, Pager, Why, accountEvents, grow, md, more, useLoad, useOrgSettings, when } from './field-settings';
 
 export { NO, netCheck, when } from './field-settings';
 
@@ -72,6 +72,11 @@ const initial = (name: string) => [...(name.trim().split(/\s+/).pop() ?? '')][0]
 const ago = (iso: string, now = new Date()) => { const w = when(iso, false, now); return now.getTime() - Date.parse(iso) < 120000 ? '지금' : w.includes(' ') ? w.split(' ')[0] : w; };
 /** 바꾼 기록에 보이는 계정 사건(서버 event code). 로그인 · 토큰 갱신은 뺀다 */
 const CHANGE = ['USER_CREATED', 'USER_UPDATED', 'USER_ARCHIVED', 'PASSWORD_CHANGED', 'SESSION_REVOKED'];
+/** 사용자 바꾼 기록이 받은 기록에 없을 때 한 줄(빈 칸 금지) */
+export const USERS_LOG_ZERO = '사용자를 추가하거나 이름 · 역할 · 담당 로봇을 고치면 누가 언제 바꿨는지 여기 남습니다.';
+/** 로그인 기기를 받는 동안(세션 기록이 많으면 몇 초) · 살아 있는 기기가 없을 때 */
+export const DEV_LOADING = '로그인 기기 목록을 받는 중입니다.';
+export const DEV_ZERO = '로그인한 기기 0 대 · 기기에서 로그인하면 여기 보이고 끊을 수 있습니다.';
 const FIXED_SETTING = <span className="mu2">설정에서 변경할 수 없음</span>;
 /** 임시 비밀번호 다시 발급(서버 단위 4 cf56cf89, 배포 전): 거절 → 읽을 글. 경로가 없는 옛 서버(봉투 없는 404 · 405)는 기능 없음 */
 export const PW_NO_SERVER = '서버가 아직 이 기능을 주지 않습니다';
@@ -134,14 +139,22 @@ function Account({ user, admin, cancel, logout, openPw, setMe }: { user: User; a
   </>;
 }
 
+type DevRow = { u: ApiUser; x: Session };
 /** 로그인 기기(총괄만): 모든 사용자의 살아 있는 세션. 서버가 지금 이 기기의 세션 id 를 주지 않아 「이 기기」 표는 달지 않는다 */
 function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; phone: ReactNode }) {
   const [n, setN] = useState(0), [at, setAt] = useState(0), [msg, setMsg] = useState('');
-  const rows = useLoad(async () => {
-    const users = await api.users(cancel), now = Date.now();
-    const per = await Promise.all(users.map(async (u) => (await api.sessions(u.id, cancel)).filter((x) => !x.revoked_at && Date.parse(x.expires_at) > now).map((x) => ({ u, x }))));
-    return per.flat().sort((p, q) => Date.parse(q.x.last_seen_at) - Date.parse(p.x.last_seen_at));
-  }, [n]);
+  // 사람마다 받은 대로 바로 그림(팀장 12/03 07:25 그림 177: 세션 기록이 수천 건인 계정을 다 받을 때까지 칸이 비어 있었음). 다 받으면 done
+  const [rows, setRows] = useState<{ v?: DevRow[]; err?: string; done?: boolean }>({});
+  useEffect(() => {
+    let live = true; const got: DevRow[][] = [];
+    const show = (done: boolean) => live && setRows({ v: got.flat().sort((p, q) => Date.parse(q.x.last_seen_at) - Date.parse(p.x.last_seen_at)), done });
+    api.users(cancel).then(async (users) => {
+      const now = Date.now();
+      await Promise.all(users.map(async (u, i) => { got[i] = (await api.sessions(u.id, cancel)).filter((x) => !x.revoked_at && Date.parse(x.expires_at) > now).map((x) => ({ u, x })); show(false); }));
+      show(true);
+    }).catch((e) => live && setRows({ err: (e as ApiFail).message ?? String(e) }));
+    return () => { live = false; };
+  }, [n]);   // eslint-disable-line react-hooks/exhaustive-deps
   const cut = async (uid: string, sid: string) => {
     setMsg('');
     try { await api.endSession(uid, sid, cancel); setN(n + 1); } catch (e) { setMsg((e as ApiFail).message); }
@@ -149,7 +162,7 @@ function Devices({ cancel, pc, phone }: { cancel?: AbortSignal; pc: ReactNode; p
   const list = rows.v ?? [];
   return <div className="pane" style={{left:"1252px",top:"160px",width:"644px",height:grow(896)}} aria-label="로그인 기기">
     <div className="ph"><span className="ttl">로그인 기기</span><span className="only">총괄만</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={list.length} per={DEV_PER()} at={at} go={setAt} /></span></div>
-    {rows.err && <Why>{rows.err}</Why>}
+    {rows.err ? <Why>{rows.err}</Why> : !list.length && <Why>{rows.done ? DEV_ZERO : DEV_LOADING}</Why>}
     {list.slice(at * DEV_PER(), at * DEV_PER() + DEV_PER()).map(({ u, x }) => <div key={x.id} className="rw" style={{minHeight:"76px"}} data-u9-dev><span className="av2">{x.client === 'web' ? pc : phone}</span>
       <div>{x.client === 'web' ? 'PC' : '폰'} · <span translate="no">{u.display_name}</span><small>{when(x.last_seen_at)}</small></div>
       <div className="r"><button type="button" className="btns sb" onClick={() => cut(u.id, x.id)}>끊기</button></div></div>)}
@@ -169,7 +182,8 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     return { users, names: Object.fromEntries(robots.map((r) => [r.id, r.name])) };
   }, [n]);
   const seen = useOldSeen(data.v?.users, cancel);
-  const log = useLoad(() => api.events(new URLSearchParams({ category: 'ACCOUNT', limit: '100' }), cancel), [n]);
+  // 바꾼 기록 = 계정 사건(CHANGE)만 쪽을 넘겨 찾음(로그인 · 토큰 갱신이 수천 건이라 첫 100 건에는 없곤 함 · 팀장 12/03 07:25 그림 176)
+  const log = useLoad(() => accountEvents((e) => CHANGE.includes(e.code), 30, cancel), [n]);
   // 표에는 잠기지 않은 계정만(W54 · 팀장 11:32): 판정은 서버 User.locked 하나(이름 목록 없음). 숨긴 계정은 서버에 그대로 · 고치기 창 · 바꾼 기록 이름은 전체에서 찾는다
   // 잠긴 계정(W57): 표 아래 접힌 줄 「잠긴 계정 N」(총괄만 · 처음엔 접힘 = 다섯만). 펼치면 표가 잠긴 계정으로 바뀌고 줄마다 잠금 풀기(PATCH locked false) · 임시 비밀번호 다시 발급
   const [lockOpen, setLockOpen] = useState(false), [unlocking, setUnlocking] = useState('');
@@ -182,7 +196,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     catch (err) { setWhy((err as ApiFail).message || UNLOCK_FAIL); }
     finally { setUnlocking(''); }
   };
-  const changes = (log.v?.items ?? []).filter((e) => CHANGE.includes(e.code));
+  const changes = log.v ?? [];
   return <>
   <div className="hd"><span className="ttl">사용자와 권한</span><span className="only" style={{height:"26px",fontSize:"12.5px"}}>총괄만</span></div>
   <div className="pane" style={{left:"368px",top:"160px",width:"940px",height:"640px"}} aria-label="사용자">
@@ -215,7 +229,7 @@ function Users({ me, cancel }: { me: User; cancel?: AbortSignal }) {
     <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"18px",lineHeight:1.6}}>총괄은 운영자가 하는 일을 모두 합니다. 남이 담당한 로봇의 조종권은 뺏지 않고 요청합니다.</p></div>
   <div className="pane" style={{left:"368px",top:"824px",width:"1528px",height:grow(232)}} aria-label="바꾼 기록">
     <div className="ph"><span className="ttl">바꾼 기록</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={changes.length} per={LOG_PER()} at={logAt} go={setLogAt} /></span></div>
-    {log.err && <Why alert>{log.err}</Why>}
+    {log.err ? <Why alert>{log.err}</Why> : !changes.length && <Why>{log.v ? USERS_LOG_ZERO : LOG_LOADING}</Why>}
     {changes.slice(logAt * LOG_PER(), logAt * LOG_PER() + LOG_PER()).map((e) => <div key={e.id} className="rw" style={{minHeight:"48px",fontSize:"14px"}} data-u9-change><span className="mu2" style={{width:"130px",fontWeight:600}}>{when(e.at, false, undefined, false)}</span><span style={{width:"60px"}} translate="no">{(e.user_id && who[e.user_id]) ?? ''}</span><span style={{fontWeight:600}}>{e.message}</span></div>)}</div>
   {reset && reset.id !== me.id && <ResetPassword u={reset} cancel={cancel} close={() => setReset(null)} done={() => { setReset(null); setWhy(PW_RESET_DONE); }} />}
   {adding && <AddUser cancel={cancel} close={() => { setAdding(false); if (made) setSel(made); setMade(''); }} done={(id) => { setMade(id); setN(n + 1); }} />}

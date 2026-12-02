@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../fake';
 import { en } from '../lang';
-import { SettingsU9, type Page } from '../screens/settingsu9';
+import { DEV_ZERO, SettingsU9, USERS_LOG_ZERO, type Page } from '../screens/settingsu9';
 import u9src from '../screens/settingsu9.tsx?raw';
 import stSrc from '../screens/settings.tsx?raw';
 import fieldSrc from '../screens/field-settings.tsx?raw';
@@ -35,17 +35,38 @@ const EMPTY = ['서버에 값 없음', '최근 활동이 없습니다', '로그�
 const clean = (t: string) => { for (const bad of EMPTY) expect(t, bad).not.toContain(bad); };
 
 describe('W183 설정: 빈 상태 글 · 「서버에 값 없음」 없음', () => {
-  it('계정: 최근 활동 · 로그인 기기가 비면 글 없이 칸만(끊기 안내는 그대로)', async () => {
+  // 팀장 12/03 07:25 그림 177 · 178: 빈 판 금지 · 「없음」 금지 → 받는 동안 · 받은 뒤 0 이면 할 일 한 줄(옛 W183 「글 없이 칸만」 을 바꿈)
+  it('계정: 최근 활동이 비면 글 없이 칸만 · 로그인 기기는 0 대 한 줄(끊기 안내는 그대로)', async () => {
     await open('account', { 'GET /me': { status: 200, body: U('u-lead', 'lead01', '나', 'ORG_ADMIN') }, 'GET /users': list([]) });
     clean(body());
     expect(box.querySelector('[aria-label="최근 활동"] [data-why]')).toBeNull();
-    expect(box.querySelector('[aria-label="로그인 기기"] [data-why]')).toBeNull();
+    expect(box.querySelector('[aria-label="로그인 기기"] [data-why]')!.textContent).toBe(DEV_ZERO);
   });
-  it('사용자와 권한: 세션 없는 사용자의 마지막 접속은 빈 칸 · 바꾼 기록이 비면 글 없음', async () => {
+  it('사용자와 권한: 세션 없는 사용자의 마지막 접속은 빈 칸 · 바꾼 기록이 비면 할 일 한 줄', async () => {
     await open('users', { 'GET /users': list([U('u-e', 'op-e', '운영자 E', 'OPERATOR')]) });
     clean(body());
     const cells = box.querySelectorAll('tr[data-u9-user] td');
     expect(cells[4].textContent).toBe('');
+    expect(box.querySelector('[aria-label="바꾼 기록"] [data-why]')!.textContent).toBe(USERS_LOG_ZERO);
+  });
+  it('사용자와 권한: 첫 100 건이 로그인뿐이어도 다음 쪽의 계정 바꿈을 찾아 보임(팀장 12/03 07:25 그림 176)', async () => {
+    const ev = (id: string, code: string, message: string) => ({ id, at: '2026-12-02T01:00:00Z', category: 'ACCOUNT', severity: 'INFO', code, message, data: {}, user_id: 'u-lead', robot_id: null, run_id: null });
+    const seen: string[] = [];
+    vi.stubGlobal('fetch', async (input: string) => {
+      const u = new URL(String(input), 'http://x'), p = u.pathname.replace('/api/v1', '');
+      const body = p === '/events' ? (seen.push(u.searchParams.get('cursor') ?? ''), u.searchParams.get('cursor') === 'c2'
+        ? { items: [ev('e3', 'USER_UPDATED', '총괄님이 계정 권한·정보를 변경했습니다.')], next_cursor: null }
+        : { items: [ev('e1', 'LOGIN', '로그인'), ev('e2', 'TOKEN_REFRESHED', '갱신')], next_cursor: 'c2' })
+        : p === '/users' ? { items: [U('u-lead', 'lead01', '나', 'ORG_ADMIN')], next_cursor: null } : { items: [], next_cursor: null };
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    });
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<SettingsU9 user={ADMIN} setMe={() => {}} refresh={() => {}} initial="users" />); });
+    await flush(); await flush();
+    expect(seen).toEqual(['', 'c2']);
+    const rows = box.querySelectorAll('[data-u9-change]');
+    expect(rows.length).toBe(1);
+    expect(rows[0].textContent).toContain('계정 권한·정보를 변경했습니다');
     expect(box.querySelector('[aria-label="바꾼 기록"] [data-why]')).toBeNull();
   });
   it('알림: 조직 설정을 못 받으면 배터리 주의 자리는 비움', async () => {

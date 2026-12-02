@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DependencyList, type FormEvent, type ReactNode } from 'react';
-import type { BusyHour, OrgSettingsPatch } from '../../../contracts/ts';
+import type { BusyHour, Event as FhEvent, OrgSettingsPatch } from '../../../contracts/ts';
 import { ApiFail, api, notBuilt, type OrgNet, type SiteNetwork } from '../api';
 import type { AppDownload, SystemInfo } from '../../../contracts/ts';
 import { durText } from '../orgbusy';
@@ -36,6 +36,23 @@ export function useLoad<T>(get: () => Promise<T>, deps: DependencyList) {
     return () => { live = false; };
   }, deps);   // eslint-disable-line react-hooks/exhaustive-deps
   return st;
+}
+/** 바꾼 기록 칸: 받는 동안 · 받은 기록에 바꾼 일이 없을 때 한 줄(빈 칸 금지 · 팀장 12/03 07:25 그림 176 · 178) */
+export const LOG_LOADING = '바꾼 기록을 받는 중입니다.';
+export const CROWD_LOG_ZERO = '혼잡 시간이나 중복 점검 기준을 바꾸면 누가 언제 바꿨는지 여기 남습니다.';
+/** 계정 기록(ACCOUNT)을 새것부터 쪽마다 넘기며 match 인 것만 want 개까지(서버에 사건 이름 거르기가 없음 · 로그인 · 토큰 갱신이 수천 건이라 첫 100 건에는 바꾼 기록이 없곤 함 · 팀장 12/03 07:25 그림 176 · 178). 끝 · pages 쪽에서 멈춤 */
+export async function accountEvents(match: (e: FhEvent) => boolean, want: number, cancel?: AbortSignal, pages = 40): Promise<FhEvent[]> {
+  const out: FhEvent[] = [];
+  let cursor: string | null | undefined;
+  for (let i = 0; i < pages && out.length < want; i++) {
+    const q = new URLSearchParams({ category: 'ACCOUNT', limit: '100' });
+    if (cursor) q.set('cursor', cursor);
+    const r = await api.events(q, cancel);
+    out.push(...r.items.filter(match));
+    cursor = r.next_cursor;
+    if (!cursor) break;
+  }
+  return out.slice(0, want);
 }
 /** 그 길이 아직 없는 서버(라우트 404 · 501, 예: 운영 3e21ea2f 의 B5 설정 몫) = 값 없음(undefined) · 오류 아님. 다른 실패는 그대로 */
 export const orAbsent = <T,>(p: Promise<T>): Promise<T | undefined> => p.catch((e: unknown) => { if (e instanceof ApiFail && notBuilt(e)) return undefined; throw e; });
@@ -74,6 +91,8 @@ const NET_MAX = 32, NET_PER = 4;
 const NET_FULL = '현장 네트워크는 32 개까지 넣을 수 있습니다.';
 const NET_KIND: [SiteNetwork['kind'], string][] = [['WIFI', 'Wi-Fi'], ['LTE', 'LTE'], ['ETHERNET', '유선']];
 const NO_PW = '비밀번호를 적지 마세요';
+/** 「끊겼을 때」 최근 끊김 한 쪽 줄 수: 칸 352 px 에 셋(줄 72 px · 화면이 길면 그만큼 더) */
+const CUT_PER = () => more(3, 72);
 const NET_ZERO = '저장된 현장 네트워크 0 개', NET_ZERO_ADMIN = '저장된 현장 네트워크 0 개 · 「네트워크 추가」 로 현장 Wi-Fi · 유선 · LTE 를 넣으세요.', CUT_ZERO = '최근 끊김 0 번';
 type NetForm = { kind: SiteNetwork['kind']; name: string; priority: string; note: string; at: number | null };
 const netName = (n: SiteNetwork) => n.ssid ?? n.apn ?? '유선';
@@ -157,6 +176,8 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
   }, [check]);
   const link = rt.link(), live = link.at === 'open', cut = link.at === 'lost' || link.at === 'denied', net = typeof navigator === 'undefined' || navigator.onLine !== false;
   const cuts = linkCuts(), since = cut && cuts[0]?.end == null ? cuts[0]?.start : undefined;
+  // 최근 끊김은 칸 안에서 끝남(팀장 12/03 07:25 그림 175 · 넷째 줄이 칸 밖으로): 칸 높이에 들어가는 줄 수만 · 넘치면 쪽 넘김(다른 설정 칸 Pager 와 같은 꼴 · 스크롤 없음)
+  const [cutAt, setCutAt] = useState(0), cutPer = CUT_PER(), cutPage = Math.min(cutAt, Math.max(0, Math.ceil(cuts.length / cutPer) - 1));
   const down = !!ping.err || cut;
   // 실시간 연결이 끊기거나 다시 붙으면 서버 점검을 새로 함(지난 점검의 「연결됨」 이 끊긴 동안 남지 않게)
   const wasCut = useRef(cut);
@@ -214,7 +235,7 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
     {checks.map((c) => <Check key={String(c.attr?.['data-ck'])} {...c} />)}</div>
   {/* 현장 확인(첫 연결 승인) 칸은 서버 기능이 없어 뺌(R-06 · TABS 11/30) */}
   <div className="pane" style={{left:"368px",top:"704px",width:"1528px",height:grow(352)}} aria-label="끊겼을 때">
-    <div className="ph"><span className="ttl">끊겼을 때</span></div>
+    <div className="ph"><span className="ttl">끊겼을 때</span><span style={{marginLeft:"auto",display:"flex",gap:"10px",alignItems:"center"}}><Pager n={cuts.length} per={cutPer} at={cutPage} go={setCutAt} /></span></div>
     <div className="b5-cols"><div data-u9-cut={down ? 'now' : 'rule'}>{down ? <>
       <div className="b5-h">지금</div>
       <div className="b5-alert" role="alert"><span className="ico">{WARN}</span><div><b>서버에 연결되지 않습니다</b><small>{net ? '이 기기는 네트워크에 붙어 있고, 서버만 답하지 않습니다' : '이 기기의 네트워크가 끊겼습니다. Wi-Fi 나 유선을 확인하세요'}</small></div>
@@ -228,7 +249,7 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
     </>}</div>
     <div data-u9-cuts><div className="b5-h">최근 끊김</div>
       {!cuts.length && <Fact k={CLOCK} name={CUT_ZERO} small="이 기기 기준 · 끊기면 시각과 까닭이 여기 쌓입니다" attr={{ 'data-u9-cut-zero': '' }} />}
-      {cuts.slice(0, 5).map((c) => <Fact key={c.start} k={CLOCK} name={`${c.denied ? '서버 연결 거부' : '서버 답 없음'}${c.why ? ` · ${c.why}` : ''}`} small={when(new Date(c.start).toISOString(), true)}
+      {cuts.slice(cutPage * cutPer, cutPage * cutPer + cutPer).map((c) => <Fact key={c.start} k={CLOCK} name={`${c.denied ? '서버 연결 거부' : '서버 답 없음'}${c.why ? ` · ${c.why}` : ''}`} small={when(new Date(c.start).toISOString(), true)}
         r={c.end != null ? durSay(c.end - c.start) : '끊김 중'} attr={{ 'data-u9-cutrow': '' }} />)}</div></div></div>
   </div>;
 }
@@ -244,11 +265,10 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
   const [why, setWhy] = useState(''), [add, setAdd] = useState<BusyHour | null>(null), [addWhy, setAddWhy] = useState('');
   const [editing, setEditing] = useState<BusyHour | null>(null), [revision, setRevision] = useState(0);
   const audit = useLoad(
-    () => admin ? api.events(new URLSearchParams({ category: 'ACCOUNT', limit: '100' }), cancel) : Promise.resolve(null),
+    () => admin ? accountEvents((entry) => entry.code === 'ORG_SETTINGS_UPDATED' && ('busy_hours' in entry.data || 'dup_inspect_min' in entry.data), 4, cancel) : Promise.resolve(null),
     [admin, revision, cancel],
   );
-  const changes = audit.v?.items.filter((entry) => entry.code === 'ORG_SETTINGS_UPDATED' &&
-    ('busy_hours' in entry.data || 'dup_inspect_min' in entry.data)).slice(0, 4);
+  const changes = audit.v;
   const save = async (patch: OrgSettingsPatch) => {
     if (!admin || !await org.save(patch)) return false;
     setRevision((n) => n + 1);
@@ -348,7 +368,7 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
     {!admin ? <Why>{ONLY_ADMIN}</Why> : audit.err ? <Why alert>{audit.err}</Why> : changes?.length
       ? changes.map((entry) => <div key={entry.id} className="rw" data-crowd-audit>
         <span>{'busy_hours' in entry.data ? '혼잡 시간' : '중복 점검 기준'}</span><time dateTime={entry.at}>{when(entry.at, true)}</time>
-      </div>) : null}</div>
+      </div>) : <Why>{changes ? CROWD_LOG_ZERO : LOG_LOADING}</Why>}</div>
   </div>;
 }
 
