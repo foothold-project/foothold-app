@@ -486,6 +486,8 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
 }
 
 /** 가용 한 줄 글: 바쁨 = 까닭 · 언제까지, 연결 전 · 끊김 = 관제 칩과 같은 판정(robotStatus) */
+/** 로봇 줄 이름: 일정 응답의 robot_name · 비면 로봇 목록(GET /robots) 이름 (12/03 검증 A2.1: 이름 칸이 비어 상태 글만 보임) */
+export const availName = (a: RobotAvailability, robots: Robot[]) => a.robot_name || robots.find((y) => y.id === a.robot_id)?.name || '';
 export function stateText(a: RobotAvailability, robots: Robot[]) {
   // 바쁨 까닭이 임무 이름이면 표지만(「F-F 임무」 · 긴 자리 이름이 로봇 줄에서 잘리던 것 · 온 이름은 title)
   if (a.state === 'BUSY') { const c = a.busy_label ? codeOf(a.busy_label) : null; return `${c?.code ? `${c.code} 임무` : a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`; }
@@ -554,7 +556,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
         {avail.slice(availabilityPage * ROBOTS_PER, availabilityPage * ROBOTS_PER + ROBOTS_PER).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
             title={a.state === 'BUSY' && a.busy_label ? a.busy_label : undefined} onClick={() => p.setRid(a.robot_id)}>
-            <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{a.robot_name}</span>
+            <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{availName(a, robots)}</span>
             <small>{KIND_NAME[robotKind(a)]} · {stateText(a, robots)}</small>
             {free ? <span className="r num">{a.battery_pct == null ? '받는 중' : `${Math.round(a.battery_pct)} %`}</span>
               : <span className="r mu2"><Ic d={IC.clock} /></span>}</button>; })}
@@ -843,7 +845,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
       <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
         {avail.slice(robotPage * per, robotPage * per + per).map((a) => { const free = isFree(a), on = r?.robot_id === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} style={{ height: '76px' }} disabled={!free && !on} aria-pressed={on} data-setup-robot={a.robot_id} onClick={() => setRobot(on ? '' : a.robot_id)}>
-            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{a.robot_name}</span><small style={{ display: 'block', marginTop: '2px' }}>{robotKind(a) === 'sim' ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
+            <Ic d={IC.robot} s={20} /><div style={{ width: '250px', textAlign: 'left' }}><span translate="no">{availName(a, robots)}</span><small style={{ display: 'block', marginTop: '2px' }}>{robotKind(a) === 'sim' ? '실제 로봇 없이 화면 속에서만' : `${stateText(a, robots)}${a.battery_pct == null ? '' : ` · ${Math.round(a.battery_pct)} %`}`}</small></div>
             <Mini t0={t0} a={hm2h(p.start)} b={hm2h(p.end)} slots={(p.slots ?? []).filter((x) => x.robot_id === a.robot_id)} />
             <span className="r"><span className="u6-kind" data-kind={robotKind(a)}>{KIND_NAME[robotKind(a)]}</span></span></button>; })}
         {p.avail && !avail.length && <Why>이 조직에 보이는 로봇이 없습니다.</Why>}
@@ -870,7 +872,7 @@ function Setup({ robots, maps, cancel, p, initialRobot, close, make }: { robots:
     </div>
     <div className="pane" style={{ left: '24px', right: '24px', bottom: '24px', height: '80px', display: 'flex', alignItems: 'center', gap: '18px', padding: '0 24px' }} aria-label="고른 것">
       <span className="row" style={{ gap: '10px', fontSize: '15px', fontWeight: '700' }}><Ic d={IC.map} s={18} />{first ? floorName(first.floor.name) : '지도 고르기'}<span className="mu2">·</span>
-        <Ic d={IC.robot} s={18} />{r ? <><span translate="no">{r.robot_name}</span> {KIND_NAME[robotKind(r)]}</> : '로봇 고르지 않음'}<span className="mu2">·</span><Ic d={IC.mount} s={18} />{MODE[gait][0]}</span>
+        <Ic d={IC.robot} s={18} />{r ? <><span translate="no">{availName(r, robots)}</span> {KIND_NAME[robotKind(r)]}</> : '로봇 고르지 않음'}<span className="mu2">·</span><Ic d={IC.mount} s={18} />{MODE[gait][0]}</span>
       <span className="lab row" style={{ gap: '6px' }}><Ic d={IC.cube} />물리 계산 MuJoCo</span>
       <button type="button" className="btns" style={{ marginLeft: 'auto', width: '120px', height: '50px', fontSize: '14.5px' }} onClick={close} data-setup-close>닫기</button>
       <button type="button" className="btnp start" style={{ width: '220px', height: '50px', fontSize: '15.5px' }} disabled={!first} data-setup-make onClick={() => make(f, r?.robot_id ?? '', gait)}>임무 만들기<Ic d={IC.arrow} s={17} /></button>

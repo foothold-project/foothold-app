@@ -1443,7 +1443,7 @@ describe('관제 탭', () => {
     vi.spyOn(api, 'robot').mockResolvedValue(ROBOT({ id: 'g3', location: null, current_run: null, lease: null }) as never);
     mount('u-kim', TWENTY);
     await act(async () => { tile('g3').click(); });
-    expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['진행 중인 임무가 없습니다', '위치 없음', '없음']);
+    expect([kv('임무'), kv('위치'), kv('조종')]).toEqual(['진행 중인 임무가 없습니다', '위치 없음', '0 명']);
   });
   it('선택 칸: 운영 관리자가 남의 로봇(요약만) = 확인 안 됨 · 상세 실패 = 까닭 한 줄 · 404 = 목록 다시 받기', async () => {
     vi.spyOn(api, 'robot').mockRejectedValue({ code: 'INTERNAL', status: 500, message: '서버 오류' });

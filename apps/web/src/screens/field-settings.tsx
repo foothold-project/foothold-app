@@ -385,7 +385,7 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
     {info.err && <Why alert>{info.err}</Why>}
     <div className="b5-app" data-app="mobile">
       {qr ? <span className="qr"><svg viewBox={`0 0 ${qr.size} ${qr.size}`} role="img" aria-label="모바일 앱 내려받기 QR" data-u9-qr><path d={qr.path} fill="#111" /></svg></span>
-        : <span className="qr off">{mobile && !mobile.available ? '설치 파일 없음' : 'QR'}</span>}
+        : <span className="qr off">{mobile && !mobile.available ? '설치 파일 0 개' : 'QR'}</span>}
       <div className="t"><b>{PHONE_IC}모바일 앱 · Android</b>
         <small>{link.v ? '폰 카메라로 QR 을 찍으면 설치 파일을 받습니다. 조종 · 스캔 · 기록용, 가로 화면 · QR 은 10 분 동안' : '폰 카메라로 QR 을 찍으면 설치 파일을 받습니다. 조종 · 스캔 · 기록용, 가로 화면'}</small>
         <small data-why={!mobile?.available || undefined}>{mobile ? (mobile.available ? appLine(mobile) : NO_FILE) : ''}</small></div>

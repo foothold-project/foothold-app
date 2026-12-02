@@ -90,7 +90,7 @@ export const EN: Record<string, string> = {
   "10 분 안": "Within 10 min",
   "이 앱과 로봇의 판, 앱 설치 파일": "Versions of this app and robots, app installers",
   "앱 내려받기": "App downloads",
-  "설치 파일 없음": "No installer",
+  "설치 파일 0 개": "0 installers",
   "모바일 앱 · Android": "Mobile app · Android",
   "폰 카메라로 QR 을 찍으면 설치 파일을 받습니다. 조종 · 스캔 · 기록용, 가로 화면": "Scan the QR with a phone camera to get the installer. For driving, scanning and records, landscape",
   "폰 카메라로 QR 을 찍으면 설치 파일을 받습니다. 조종 · 스캔 · 기록용, 가로 화면 · QR 은 10 분 동안": "Scan the QR with a phone camera to get the installer. For driving, scanning and records, landscape · QR valid for 10 min",
