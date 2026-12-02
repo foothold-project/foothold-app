@@ -1,8 +1,9 @@
-// W130 임무 탭 3D 지도(팀장 02:5x): 3D 공간 안을 WASD · 방향키 · 끌기로 돌아다님 · 우클릭 자리 = 그 픽셀 아래 표면 · 계단 윗면 높이 · 지붕 거절 · 위에서 본 실내 허용.
+// W130 임무 탭 3D 지도(팀장 02:5x): 3D 공간 안을 WASD · 방향키로 돌아다님 · 마우스는 관제 지도 보기와 같은 조작(12/02 15:20 · 끌기 돌리기 · 휠 확대 · 전체 보기) · 우클릭 자리 = 그 픽셀 아래 표면 · 계단 윗면 높이 · 지붕 거절 · 위에서 본 실내 허용.
 // 시험 셋(누름 → 보여야 할 것)
 //  1 W · ↑ (3D 칸 초점) → 카메라 앞으로 · A · D 옆 · ← → 돌기 · 한 틀에 다 가지 않음(컷 없음 · 부드럽게 따라감)
 //  2 글 입력칸 초점에서 W → 카메라 그대로 · Space → 카메라 그대로 · 이 칸이 막지 않음(늘 STOP)
-//  3 왼쪽 끌기 → 둘러보기(방향 바뀜) · 끈 뒤 click 은 먹음(창 · 지점 없음)
+//  3 왼쪽 끌기 → 돌리기(방향 바뀜) · 끈 뒤 click 은 먹음(창 · 지점 없음)
+//  6 안내 칩 · 「전체 보기」 칩 → 첫 시점으로 날아 돌아옴
 //  4 무대가 scale 0.7 로 줄어도 우클릭 client 자리 → 그 픽셀 아래 표면(알려진 점 1 cm 안)
 //  5 계단 윗면 우클릭 → z = 그 계단 높이 · 지붕(비스듬한 시점) → 거절 · 위에서 본 실내 → 허용(옛 goal-pick-fix-selftest)
 //  옛 정본: mobile/sim/goal-pick-fix-selftest.mjs · mobile/scripts/sim-elevated-goal-selftest.mjs(계단 · 실내 바닥 z > 1)
@@ -110,7 +111,10 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     const a = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth')!, b = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight')!;
     Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get: () => W });
     Object.defineProperty(Element.prototype, 'clientHeight', { configurable: true, get: () => H });
-    undo = () => { Object.defineProperty(Element.prototype, 'clientWidth', a); Object.defineProperty(Element.prototype, 'clientHeight', b); };
+    // jsdom 에 없는 포인터 잡기(OrbitControls 가 부름)
+    const E = Element.prototype as unknown as Record<string, unknown>, had = ['setPointerCapture', 'releasePointerCapture', 'hasPointerCapture'].map((k) => [k, E[k]] as const);
+    E.setPointerCapture = () => {}; E.releasePointerCapture = () => {}; E.hasPointerCapture = () => false;
+    undo = () => { Object.defineProperty(Element.prototype, 'clientWidth', a); Object.defineProperty(Element.prototype, 'clientHeight', b); for (const [k, f] of had) E[k] = f; };
     fake.root = house();
     host = document.createElement('div'); document.body.append(host); root = createRoot(host);
     let p: Proj | null = null;
@@ -123,7 +127,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
   const cam = (el: HTMLElement) => el.dataset.cam!.split(',').map(Number);
   const key = (t: Element, code: string, type = 'keydown') => { const e = new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true }); act(() => { t.dispatchEvent(e); }); return e; };
   const run = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
-  it('1 W 를 쥔 동안 앞으로 · 첫 틀은 조금만(부드럽게) · 놓으면 멈춤 · ← 는 방향만 · 칸은 초점을 받음(tabIndex 0)', async () => {
+  it('1 W 를 쥔 동안 앞으로 · 첫 틀은 조금만(부드럽게) · 놓으면 멈춤 · ← 는 돌기(높이 그대로) · 칸은 초점을 받음(tabIndex 0)', async () => {
     const el = await mount();
     expect(el.tabIndex).toBe(0);
     el.focus();
@@ -138,8 +142,8 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     const yaw0 = cam(el)[3];
     key(el, 'ArrowLeft'); run(400); key(el, 'ArrowLeft', 'keyup'); run(1500);
     const c3 = cam(el);
-    expect(c3[3]).not.toBeCloseTo(yaw0, 2);
-    expect(Math.hypot(c3[0] - c2[0], c3[1] - c2[1], c3[2] - c2[2])).toBeLessThan(1e-6);
+    expect(c3[3]).not.toBeCloseTo(yaw0, 2);   // ← → = 바라볼 점 둘레로 돌기(마우스 돌리기와 같은 중심): 높이는 그대로
+    expect(Math.abs(c3[2] - c2[2])).toBeLessThan(1e-6);
     const e = key(el, 'ArrowDown'); expect(e.defaultPrevented).toBe(true); key(el, 'ArrowDown', 'keyup');   // 방향키로 쪽이 밀리지 않게
   });
   it('2 글 입력칸 초점에서 W → 그대로 · Space → 그대로 · 막지 않음(App 의 STOP 이 받음)', async () => {
@@ -149,7 +153,7 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     expect(cam(el)).toEqual(c0); expect(w.defaultPrevented).toBe(false);
     const sp = key(el, 'Space'); run(500); key(el, 'Space', 'keyup');
     expect(cam(el)).toEqual(c0); expect(sp.defaultPrevented).toBe(false);
-    expect(WALK.ease).toBeGreaterThan(0);
+    expect(WALK.run).toBeGreaterThan(1);
   });
   it('3 왼쪽 끌기 → 방향 바뀜 · 끈 뒤 click 은 먹음 · 끌지 않은 click 은 지나감', async () => {
     const el = await mount(), c0 = cam(el);
@@ -161,5 +165,17 @@ describe('W130 시험 1 · 2 · 3: 3D 칸 안 걷기(가짜 WebGL)', () => {
     expect(clicks).toBe(0);
     ev('pointerdown', 400, 300); ev('pointerup', 401, 300); ev('click', 401, 300);
     expect(clicks).toBe(1);
+  });
+  it('6 관제 지도 보기와 같은 안내 칩 · 「전체 보기」 칩 · 끌어 돌린 뒤 누르면 첫 시점으로 날아 돌아옴(컷 아님)', async () => {
+    const el = await mount(), c0 = cam(el), box = el.parentElement!;
+    expect(box.textContent).toContain('실시간 3D · 끌어서 돌리기 · 휠 확대');
+    const ev = (type: string, x: number, y: number) => { const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0 }); Object.assign(e, { pointerId: 2 }); act(() => { el.dispatchEvent(e); }); return e; };
+    ev('pointerdown', 400, 300); ev('pointermove', 560, 360); ev('pointerup', 560, 360); run(1500);
+    const c1 = cam(el); expect(Math.hypot(c1[0] - c0[0], c1[1] - c0[1], c1[2] - c0[2])).toBeGreaterThan(0.5);
+    const home = box.querySelector<HTMLElement>('[data-home]')!; expect(home.textContent).toContain('전체 보기');
+    act(() => { home.click(); }); run(100);
+    const mid = cam(el); expect(Math.hypot(mid[0] - c0[0], mid[1] - c0[1], mid[2] - c0[2])).toBeGreaterThan(1e-3);   // 한 틀에 가지 않음
+    run(1500);
+    const c2 = cam(el); expect(Math.hypot(c2[0] - c0[0], c2[1] - c0[1], c2[2] - c0[2])).toBeLessThan(1e-2);
   });
 });

@@ -2,9 +2,10 @@
  *  경로 · 지점 번호 · 로봇 · 둥근 메뉴는 그 위 SVG 겹(칸 px)에 얹는다. 좌표 = 지도 world(m, x 동 · y 북 · z 위).
  *  지점 · 로봇은 카메라로 투영한 화면 좌표(toScreen), 누름은 바닥면(z = 바닥 높이)과의 광선 교차로 지도 좌표(fromScreen).
  *  모형이 없거나(404) 3D 를 못 그리면 부르는 쪽이 2D 로 돌아간다(까닭 줄 없음 · 2D 가 그대로 보이므로).
- *  W130(팀장 02:5x): 3D 공간 안을 걷는다. 칸에 초점이 있을 때 WASD · 방향키 · 왼쪽 끌기로 둘러보기 · 휠 앞뒤(카메라는 목표 자세를 부드럽게 따라감 · 컷 없음).
+ *  마우스 조작 = 관제 지도 보기와 같은 것(proto/u5map siteOrbit · 팀장 12/02 15:20): 왼쪽 끌기 돌리기 · 휠 확대 · 오른쪽 끌기 옮기기 · 감쇠 · 「전체 보기」 칩 · 안내 칩.
+ *  W130(팀장 02:5x) 키는 그대로: 칸에 초점이 있을 때 WASD 앞뒤 · 옆, ← → 돌기(바라볼 점과 카메라가 함께 움직여 돌리기 중심이 따라감).
  *  우클릭 자리 = 그 픽셀 아래 표면(goalpick surfaceGoal · 로봇 탭 목표점과 같은 규칙: 계단 윗면 높이 · 지붕 거절 · 위에서 본 실내 허용) */
-import { createContext, useContext, useEffect, useRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import type { MapVersion } from '../../../contracts/ts';
 import { ApiFail } from '../api';
@@ -15,6 +16,7 @@ import { mapLook } from '../maplook';
 import type { Route } from './missiontab';
 import { MIN_UP, surfaceGoal, PICK_NOTE, type Hit } from '../goalpick';
 import { floorMeshes } from '../proto/tileview';
+import { SiteHint, SiteHome, flight, siteOrbit, type SiteShot } from '../proto/u5map';
 
 type P2 = [number, number];
 
@@ -92,36 +94,28 @@ export function surfaceAt(cam: THREE.Camera, [px, py]: P2, w: number, h: number,
   return { x: s.hit.x, y: s.hit.y, z: s.hit.z, up: s.hit.up };
 }
 
-/** 걷기 카메라(W130): 자리 p(지도 좌표 z 위) · 방향 yaw(x 축에서 반시계) · 숙임 pitch(위 +). 키 → 목표 자세, 그리는 자세는 목표를 ease(1/s)로 따라감(컷 없음) */
-export type Walk = { p: THREE.Vector3; yaw: number; pitch: number };
-export const WALK = { turn: 1.4, look: 0.004, ease: 9, pitch: [-1.5, 1.2] as const, eye: 0.6, run: 3 };
+/** 키 이동(W130): 앞뒤 · 옆 = 바닥 위에서 보는 쪽으로 · 돌기 = 바라볼 점 둘레. 빠르기는 판 크기에 맞춤 · Shift 세 배 */
+export const WALK = { turn: 1.4, run: 3 };
 export type Move = 'f' | 'b' | 'l' | 'r' | 'tl' | 'tr';
 const KEYS: Record<string, Move> = { KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', KeyD: 'r', ArrowLeft: 'tl', ArrowRight: 'tr' };
 /** 키(code) → 움직임. Space(늘 STOP) · 다른 키는 null */
 export const walkKey = (code: string): Move | null => KEYS[code] ?? null;
 const typed = (t: EventTarget | null) => t instanceof Element && !!t.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
-export const walkOf = (cam: THREE.Camera): Walk => {
-  const d = new THREE.Vector3(); cam.getWorldDirection(d);
-  return { p: cam.position.clone(), yaw: Math.atan2(d.y, d.x), pitch: Math.asin(Math.max(-1, Math.min(1, d.z))) };
-};
-const dirOf = (w: Pick<Walk, 'yaw' | 'pitch'>) => new THREE.Vector3(Math.cos(w.pitch) * Math.cos(w.yaw), Math.cos(w.pitch) * Math.sin(w.yaw), Math.sin(w.pitch));
-/** 쥔 키만큼 목표 자세를 옮김: 앞뒤 = 보는 쪽(숙이면 내려감) · 옆 = 수평 · 돌기 = yaw. 바닥(floor + eye) 아래로 가지 않음 */
-export function walkStep(g: Walk, held: ReadonlySet<Move>, dt: number, speed: number, floor: number) {
+/** 쥔 키만큼 카메라와 바라볼 점을 함께 옮김(z 위 지도 좌표). 앞 = 카메라가 보는 쪽을 바닥에 눕힌 쪽 · 돌기 = 바라볼 점 둘레 z 축 */
+export function walkStep(cam: THREE.Camera, tgt: THREE.Vector3, held: ReadonlySet<Move>, dt: number, speed: number) {
   const f = (held.has('f') ? 1 : 0) - (held.has('b') ? 1 : 0), s = (held.has('r') ? 1 : 0) - (held.has('l') ? 1 : 0), t = (held.has('tl') ? 1 : 0) - (held.has('tr') ? 1 : 0);
-  g.yaw += t * WALK.turn * dt;
-  if (f) g.p.addScaledVector(dirOf(g), f * speed * dt);
-  if (s) g.p.add(new THREE.Vector3(Math.sin(g.yaw), -Math.cos(g.yaw), 0).multiplyScalar(s * speed * dt));
-  g.p.z = Math.max(g.p.z, floor + WALK.eye);
+  if (t) { const o = cam.position.clone().sub(tgt).applyAxisAngle(new THREE.Vector3(0, 0, 1), t * WALK.turn * dt); cam.position.copy(tgt).add(o); }
+  if (!f && !s) return;
+  const fw = tgt.clone().sub(cam.position).setZ(0); if (fw.lengthSq() < 1e-9) fw.set(Math.cos(0), Math.sin(0), 0); fw.normalize();
+  const mv = fw.clone().multiplyScalar(f).add(new THREE.Vector3(fw.y, -fw.x, 0).multiplyScalar(s)).multiplyScalar(speed * dt);
+  cam.position.add(mv); tgt.add(mv);
 }
-/** 그리는 자세 → 목표 자세 한 틀(지수 따라감). 다 왔으면 참 */
-export function walkEase(c: Walk, g: Walk, dt: number) {
-  const k = 1 - Math.exp(-WALK.ease * dt);
-  c.p.lerp(g.p, k); c.yaw += (g.yaw - c.yaw) * k; c.pitch += (g.pitch - c.pitch) * k;
-  const done = c.p.distanceTo(g.p) < 1e-3 && Math.abs(g.yaw - c.yaw) < 1e-4 && Math.abs(g.pitch - c.pitch) < 1e-4;
-  if (done) { c.p.copy(g.p); c.yaw = g.yaw; c.pitch = g.pitch; }
-  return done;
-}
-const walkApply = (cam: THREE.PerspectiveCamera, w: Walk) => { cam.position.copy(w.p); cam.lookAt(w.p.clone().add(dirOf(w))); cam.updateMatrixWorld(); };
+/** 시점 값(proto/u5map SiteShot · 날기 flight 를 같이 씀) ↔ z 위 카메라: 방위 az = x 쪽 sin · y 쪽 cos, 높이각 el = 바닥에서 */
+export const shotOfZ = (pos: THREE.Vector3, tgt: THREE.Vector3): SiteShot => {
+  const o = pos.clone().sub(tgt), d = o.length() || 1;
+  return { tgt: tgt.clone(), el: Math.asin(Math.min(1, Math.max(-1, o.z / d))), az: Math.atan2(o.x, o.y), d };
+};
+export const posOfZ = (s: SiteShot) => new THREE.Vector3(s.tgt.x + Math.sin(s.az) * Math.cos(s.el) * s.d, s.tgt.y + Math.cos(s.az) * Math.cos(s.el) * s.d, s.tgt.z + Math.sin(s.el) * s.d);
 
 /** 3D 칸 위 겹에서 쓰는 경로(px = 화면 투영 · r = 화면 px 반지름 · 구간 다시 계산). 2D 면 받은 그대로 */
 export function route3(route: Route, p: Proj): Route {
@@ -141,11 +135,16 @@ export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 /** 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
  *  W130: 이 칸(tabIndex 0)에 초점이 있을 때만 WASD · 방향키를 받는다(글 입력칸 · Space 는 건드리지 않음). 왼쪽 끌기 = 둘러보기(끈 뒤 click 은 먹음) · 휠 = 앞뒤.
  *  children(경로 · 지점 겹)은 이 칸 안에 놓여 키 · 끌기가 겹 위에서도 닿는다. data-cam = 지금 카메라(x,y,z,yaw,pitch · 시험 · 사진 확인용) */
-export function MissionMap3D({ v, ready, off, children, label, factory = false }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string }) {
+export function MissionMap3D({ v, ready, off, children, label, factory = false, menu = false, tags = false }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string;
+  /** 우클릭 = 할 일 창(만들기): 오른쪽 끌기 옮기기를 끔 */ menu?: boolean;
+  /** 칸 오른쪽 위에 층 칩(.u6-tags)이 있음: 「전체 보기」 를 그 밑으로 */ tags?: boolean }) {
+  const home = useRef<(() => void) | null>(null), [can, setCan] = useState(false), menuNow = useRef(menu);
+  menuNow.current = menu;
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
   useEffect(() => {
+    setCan(false);
     let live = true, gl: THREE.WebGLRenderer | null = null, ro: ResizeObserver | null = null, unbind = () => {};
     const stop = new AbortController(), scene = new THREE.Scene();
     let pickModel: THREE.Group | null = null;
@@ -177,60 +176,77 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false }
         cam.far = Math.max(cam.far, span * 8 + 200); cam.near = 0.05;
         const floorAt = floorAtOf(surface), named = floorMeshes(surface).length > 0;
         const at = (q: { x: number; y: number }) => { const hz = named ? floorAt(q.x, q.y) : NaN; return Number.isFinite(hz) ? hz : z; };
-        // 걷기: 지금(cur) · 목표(goal) 자세. 빠르기 = 판 크기에 맞춤(작은 집 2 m/s · 큰 공장 60 m/s 까지) · Shift 세 배
-        const cur = walkOf(cam), goal = walkOf(cam), held = new Set<Move>(), speed = Math.min(60, Math.max(2, span * 0.12));
-        let fast = false;
+        // 마우스 = 관제 지도 보기 조작(siteOrbit · 같은 감쇠 · 같은 단추). 거리 한계만 첫 시점 거리에 맞춤(가까이 0.08 배 · 멀리 3 배)
+        const tgt = new THREE.Vector3(c.x, c.y, z), d0 = cam.position.distanceTo(tgt), first = shotOfZ(cam.position, tgt);
+        const ctl = siteOrbit(cam, el, Math.max(0.5, d0 * 0.08), d0 * 3);
+        ctl.target.copy(tgt); ctl.update();
+        // 우클릭이 할 일 창인 칸(만들기)은 오른쪽 끌기 옮기기를 끔(Shift + 왼쪽 끌기로 옮김 · OrbitControls 기본)
+        if (menuNow.current) ctl.mouseButtons.RIGHT = null;
+        // 키: 빠르기 = 판 크기에 맞춤(작은 집 2 m/s · 큰 공장 60 m/s 까지) · Shift 세 배
+        const held = new Set<Move>(), speed = Math.min(60, Math.max(2, span * 0.12)), dir = new THREE.Vector3();
+        let fast = false, trip: ReturnType<typeof flight> | null = null;
         const draw = () => {
           const w = el.clientWidth, h = el.clientHeight; if (!gl || !w || !h || !live) return;
           gl.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); gl.render(scene, cam);
-          el.dataset.cam = [cur.p.x, cur.p.y, cur.p.z, cur.yaw, cur.pitch].map((n) => n.toFixed(4)).join(',');
+          cam.getWorldDirection(dir);
+          const yaw = Math.atan2(dir.y, dir.x), pitch = Math.asin(Math.max(-1, Math.min(1, dir.z)));
+          el.dataset.cam = [cam.position.x, cam.position.y, cam.position.z, yaw, pitch].map((n) => n.toFixed(4)).join(',');
           // 위에서 내려다봄(60° 넘게 숙임) = 지붕 너머 실내 허용(옛 topIndoor) · 그 밖은 가림 검사
-          const top = cur.pitch < -Math.PI / 3;
+          const top = pitch < -Math.PI / 3;
           ready({ w, h, to: (q) => toScreen(cam, [q.x, q.y], at(q), w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h),
             pick: (s) => surfaceAt(cam, s, w, h, surface, floorAt, top) });
         };
-        // 틀 돌기: 쥔 키 · 따라가는 중일 때만(가만히 있으면 그리지 않음)
+        // 틀 돌기: 끄는 중 · 감쇠로 미끄러지는 중 · 날아가는 중 · 쥔 키가 있을 때만(가만히 있으면 그리지 않음)
         let raf = 0, last = 0;
         const frame = (t: number) => {
           raf = 0; const dt = Math.min(0.1, last ? (t - last) / 1000 : 1 / 60); last = t;
-          walkStep(goal, held, dt, speed * (fast ? WALK.run : 1), z);
-          goal.pitch = Math.max(WALK.pitch[0], Math.min(WALK.pitch[1], goal.pitch));
-          const done = walkEase(cur, goal, dt); walkApply(cam, cur); draw();
-          if (!done || held.size) kick(); else last = 0;
+          let moving = false;
+          if (trip) {
+            const sh = trip.step(dt); if (sh) { cam.position.copy(posOfZ(sh)); ctl.target.copy(sh.tgt); cam.lookAt(sh.tgt); }
+            if (trip.done) { trip = null; ctl.enabled = true; ctl.update(); }
+            moving = true;
+          } else {
+            if (held.size) { walkStep(cam, ctl.target, held, dt, speed * (fast ? WALK.run : 1)); moving = true; }
+            if (ctl.update()) moving = true;
+          }
+          draw();
+          if (moving) kick(); else last = 0;
         };
         const kick = () => { if (!raf && live) raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(frame) : (setTimeout(() => frame(performance.now()), 16) as unknown as number); };
+        ctl.addEventListener('change', kick); ctl.addEventListener('start', kick);
         const kd = (e: KeyboardEvent) => {
           const m = walkKey(e.code);
           if (!m || typed(e.target) || e.ctrlKey || e.altKey || e.metaKey) return;   // Space · 글 입력칸 · 단축키는 그대로 지나감
-          e.preventDefault(); fast = e.shiftKey; held.add(m); kick();
+          e.preventDefault(); fast = e.shiftKey; if (trip) { trip.stop(); trip = null; ctl.enabled = true; } held.add(m); kick();
         };
         const ku = (e: KeyboardEvent) => { const m = walkKey(e.code); if (m && held.delete(m)) kick(); fast = e.shiftKey; };
         const blur = () => { held.clear(); };
+        // 날아가는 중 끌거나 휠을 굴리면 그 자리에서 멈추고 손을 넘김(관제 지도 보기와 같음)
+        const grab = () => { if (!trip || trip.done) return; trip.stop(); trip = null; ctl.enabled = true; ctl.update(); };
+        // 끈 뒤 떼는 click 은 먹음(지점 · 창 없음). 끌지 않은 click 은 겹(지점 · 우클릭)으로 지나가도록 OrbitControls 가 잡은 포인터를 놓음
         let drag: { id: number; x: number; y: number; moved: boolean } | null = null, eat = false;
         const pd = (e: PointerEvent) => {
+          try { if (el.hasPointerCapture?.(e.pointerId)) el.releasePointerCapture(e.pointerId); } catch { /* 없음 */ }
           if (e.button !== 0) return;
           drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }; eat = false;
           if (document.activeElement !== el && !el.contains(document.activeElement)) el.focus({ preventScroll: true });
         };
-        const pm = (e: PointerEvent) => {
-          if (!drag || drag.id !== e.pointerId) return;
-          const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-          if (!drag.moved && Math.hypot(dx, dy) <= 4) return;
-          if (!drag.moved) { drag.moved = true; try { el.setPointerCapture?.(e.pointerId); } catch { /* 없음 */ } }
-          drag.x = e.clientX; drag.y = e.clientY;
-          goal.yaw -= dx * WALK.look; goal.pitch -= dy * WALK.look; kick();
-        };
+        const pm = (e: PointerEvent) => { if (drag && drag.id === e.pointerId && !drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true; };
         const pu = (e: PointerEvent) => { if (drag?.id === e.pointerId) { eat = drag.moved; drag = null; } };
         const ck = (e: MouseEvent) => { if (eat) { eat = false; e.stopPropagation(); e.preventDefault(); } };
-        const wh = (e: WheelEvent) => { e.preventDefault(); goal.p.addScaledVector(dirOf(goal), -Math.sign(e.deltaY) * speed * 0.35); goal.p.z = Math.max(goal.p.z, z + WALK.eye); kick(); };
         el.addEventListener('keydown', kd); el.addEventListener('keyup', ku); el.addEventListener('focusout', blur);
-        el.addEventListener('pointerdown', pd); el.addEventListener('pointermove', pm); el.addEventListener('pointerup', pu); el.addEventListener('pointercancel', pu);
-        el.addEventListener('click', ck, true); el.addEventListener('wheel', wh, { passive: false });
+        el.addEventListener('pointerdown', grab, true); el.addEventListener('wheel', grab, { capture: true, passive: true });
+        el.addEventListener('pointerdown', pd); document.addEventListener('pointermove', pm); document.addEventListener('pointerup', pu); el.addEventListener('pointercancel', pu);
+        el.addEventListener('click', ck, true);
+        home.current = () => { trip = flight(shotOfZ(cam.position, ctl.target), first); ctl.enabled = false; kick(); };
+        setCan(true);
         unbind = () => {
           if (raf) { if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf); clearTimeout(raf); }
+          home.current = null; ctl.dispose();
           el.removeEventListener('keydown', kd); el.removeEventListener('keyup', ku); el.removeEventListener('focusout', blur);
-          el.removeEventListener('pointerdown', pd); el.removeEventListener('pointermove', pm); el.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
-          el.removeEventListener('click', ck, true); el.removeEventListener('wheel', wh);
+          el.removeEventListener('pointerdown', grab, true); el.removeEventListener('wheel', grab, true);
+          el.removeEventListener('pointerdown', pd); document.removeEventListener('pointermove', pm); document.removeEventListener('pointerup', pu); el.removeEventListener('pointercancel', pu);
+          el.removeEventListener('click', ck, true);
         };
         look.current = (l) => { appearance.apply(l); draw(); };
         appearance.apply(lightNow.current);
@@ -244,5 +260,8 @@ export function MissionMap3D({ v, ready, off, children, label, factory = false }
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
   }, [v.id, modelOf(v), factory]);   // eslint-disable-line react-hooks/exhaustive-deps
-  return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>;
+  // 안내 칩 · 「전체 보기」 칩 = 관제 지도 보기와 같은 것(조작 칸 밖 형제라 끌기와 섞이지 않음). 임무 칸 왼쪽 위 칩 줄 · 왼쪽 위 할 일 순서 · 왼쪽 아래 요약을 비켜
+  // 안내는 오른쪽 아래, 전체 보기는 오른쪽 위(missionsu6.css 칸 안쪽 16 px). 층 칩이 있으면 그 밑(칩 높이 34 px + 틈 8 px)
+  return <><div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>
+    {can && <><SiteHint at={{ right: '16px', bottom: '16px' }} /><SiteHome at={{ right: '16px', top: tags ? '58px' : '16px' }} go={() => home.current?.()} /></>}</>;
 }

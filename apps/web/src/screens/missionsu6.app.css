@@ -152,3 +152,5 @@
 /* 새 임무 지도 카드 3D: 불러오는 중 글은 칸 가운데 한 줄(기본 .vx-over 는 큰 칸 왼쪽 아래 · 작은 칸에서 한 단어씩 꺾였음 · mai 12/02 15:11) */
 .u6 [data-setup-3d] .vx-over{inset:0;max-width:none;align-items:center;justify-content:center}
 .u6 [data-setup-3d] .vx-over>*{white-space:nowrap}
+/* 3D 지도 안내 칩 · 「전체 보기」 칩(proto/u5map SiteHint · SiteHome): 관제 지도 보기 .u5 .ov 와 같은 값(팀장 12/02 15:20 「마우스 조작 단추도 동일하게」) */
+.u6 .ov{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;font-size:11.5px;font-weight:700}
