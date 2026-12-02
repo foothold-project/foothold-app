@@ -219,11 +219,29 @@ def test_plan_refuses_a_withdrawn_assignment_or_unusable_approved_map(relay, mon
         db.rows[Assignment].status = 'CANCELED'
     elif change == 'approval':
         db.rows[Floor].approved_version_id = uuid4()
-    else:
-        db.rows[MapVersion].features['zones'] = [{'type': 'NO_GO'}]
+    else:  # 12/03: a NO_GO zone on the route (here around the only waypoint), not any zone on the map
+        db.rows[MapVersion].features['zones'] = [{'id': 'n', 'type': 'NO_GO', 'name': '변전소',
+                                                  'polygon': [[.5, -.5], [1.5, -.5], [1.5, .5], [.5, .5]]}]
     with pytest.raises(runs.ReportRejected, match=reason):
         runs.fixed_scenario(db, robot, request.scenario_id, 1, runs.reject, capabilities=caps,
                             revision=1, real_start=proof)
+
+
+def test_real_plan_runs_beside_a_no_go_zone_and_slows_for_a_slow_zone_on_its_route(relay, monkeypatch):
+    # 12/03 (팀장 12/02 11:24 · 실측 지도 하나): zones off the route no longer refuse the whole map version.
+    db, robot, request, proof, caps = planning_fixture(relay, monkeypatch)
+    far = [[3., 3.], [4., 3.], [4., 4.], [3., 4.]]
+    db.rows[MapVersion].features['zones'] = [{'id': 'n', 'type': 'NO_GO', 'name': '변전소', 'polygon': far}]
+    _, plan = runs.fixed_scenario(db, robot, request.scenario_id, 1, runs.reject, capabilities=caps,
+                                  revision=1, real_start=proof)
+    assert plan.real_authorization == proof.authorization()
+    around = [[.5, -.5], [1.5, -.5], [1.5, .5], [.5, .5]]
+    db.rows[MapVersion].features['zones'].append(
+        {'id': 's', 'type': 'SLOW', 'name': '감속', 'polygon': around, 'max_speed_mps': .4})
+    _, plan = runs.fixed_scenario(db, robot, request.scenario_id, 1, runs.reject, capabilities=caps,
+                                  revision=1, real_start=proof)
+    assert plan.real_authorization.max_vx == min(.4, proof.motion_caps[0])
+    assert plan.real_authorization.max_wz == proof.motion_caps[1]
 
 
 def test_agent_plan_endpoint_requires_a_matching_run_id_and_returns_checked_scope(relay, monkeypatch):

@@ -70,6 +70,9 @@
 .u6 .ck .o{width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex:none;background:rgba(0,195,137,.16);color:#00c389}
 .u6 .ck .w{background:rgba(242,183,5,.18);color:#f2b705}
 .u6 .ck em{margin-left:auto;font-style:normal;font-size:13.5px;font-weight:600;color:var(--mu2)}
+/* 긴 까닭(경로 구역 12/03)은 오른쪽 글만 두 줄로 · 항목 이름은 한 줄 */
+.u6 .ck{white-space:nowrap}
+.u6 .ck em{white-space:normal;text-align:right}
 .u6 .toastw{position:absolute;z-index:21;border-radius:18px;background:linear-gradient(180deg,#2a2412,#211c0f);border:1px solid rgba(242,183,5,.45);box-shadow:0 18px 44px rgba(0,0,0,.45);color:#fff;padding:16px 18px}
 .u6 .chipb{height:40px;padding:0 14px;border-radius:12px;display:inline-flex;align-items:center;gap:6px;font-size:13.5px;font-weight:700;background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14)}
 .u6 .tbl{width:100%;border-collapse:collapse;font-size:14px}

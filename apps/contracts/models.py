@@ -4022,7 +4022,7 @@ class AssignmentList(Contract):
 
 # 실행 전 점검 SF-12 (05 §6.5 POST /runs/precheck, 02 F-MS-06). 실기만. 시뮬은 생략 (simulation true · items 빈 목록).
 # 읽기 전용: 아무것도 쓰지 않고 로봇에 아무것도 보내지 않는다. 잰 값이 없으면 measured null · ok false.
-RunPrecheckKey = Literal['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES']
+RunPrecheckKey = Literal['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES']
 
 
 class RunPrecheckRequest(Contract):
@@ -5387,7 +5387,7 @@ RouteRecoveryErrorCode = Literal[
     'RUN_STATE_CONFLICT', 'NO_NEXT_WAYPOINT', 'REAL_ROBOT_SCHEDULE_DISABLED',
     'RUN_STOPPED', 'RUN_MOVING', 'RUN_BATTERY_LOW', 'RUN_ASSIGNMENT_INVALID',
     'RUN_UNSUPPORTED', 'RUN_PRECHECK_FAILED', 'RUN_SPEED_POLICY',
-    'FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE', 'VALIDATION',
+    'FLOOR_TRANSITION_UNSUPPORTED', 'MAP_PROOF_UNAVAILABLE', 'ROUTE_NO_GO', 'VALIDATION',
     'ROBOT_OFFLINE', 'RUN_NOT_DELIVERED', 'SERVER_BUSY', 'POLICY_STALE',
 ]
 

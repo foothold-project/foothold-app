@@ -398,6 +398,24 @@ describe('[P2 e7c6d551 2 · 3] 조종권 안내: 받음 안내는 조종권과 �
     act(() => { w.recv({ t: 'lease.result', robot: 'r1', request_id: null, result: 'CANCELED', error: 'STOP_CONFIRM_FAILED' }); });
     expect(say).toBe(FAIL_TEXT);
   });
+  it('경로 구역 거절(12/03): 서버 문구(구역 · 구간 · 겹친 지점)를 그대로 보임 · 다른 거절은 화면 글', () => {
+    const why = '경로가 접근 금지 구역을 지납니다 · 구역 변전소 · 지점 1 → 지점 2 · 겹친 지점 x 2.00 m, y 0.00 m.';
+    expect(runSay('ROUTE_NO_GO', 'A', why)).toBe(`A ${why}`);
+    expect(runSay('ROUTE_NO_GO', 'A')).toBe('A 경로가 접근 금지 구역을 지나 임무를 시작하지 않았습니다.');
+    expect(runSay('RUN_MOVING', 'A', '서버 글')).toBe('A 정지가 확인되지 않아 임무 시작 · 이어 가기 요청을 거절했습니다.');
+    rt.connect(['r1']);
+    let say = '';
+    const Probe = () => { const g = useRunGate(R, SC, ADMIN); say = g.say; return <button type="button" onClick={() => g.act?.run()}>{g.act?.label}</button>; };
+    vi.spyOn(api, 'assignments').mockResolvedValue([AS] as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<Probe />); });
+    const w = FakeWS.last;
+    w.auto = (m: Msg) => (m.t === 'run.start' ? fail('ROUTE_NO_GO', why) : { ok: true });
+    act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-kim', name: '김OO' }, 'LK')); });
+    act(() => { rt.run('r1', 'start', { run_id: 'x1', scenario_id: 'sc1' } as never); });
+    expect(rt.get('r1').runReq).toMatchObject({ phase: 'rejected', code: 'ROUTE_NO_GO', why });
+    expect(say).toContain('구역 변전소 · 지점 1 → 지점 2 · 겹친 지점 x 2.00 m, y 0.00 m');
+  });
 });
 
 describe('[P2 e7c6d551 2] 받음 안내는 lease 프레임으로 조종권이 끝나도 지워짐(소켓 끊김 없이)', () => {

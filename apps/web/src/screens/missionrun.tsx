@@ -48,6 +48,9 @@ export function useRef0(scen: Scenario | null | undefined, a: Assignment | null 
 }
 
 const PRECHECK_KEYS = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'] as const;
+/** 경로 구역(12/03): 서버가 더하는 다섯째 항목. 없는 서버(이전 판)와도 맞도록 있어도 되고 없어도 된다 */
+const PRECHECK_OPTIONAL = ['ROUTE_ZONES'] as const;
+const PRECHECK_KNOWN: readonly string[] = [...PRECHECK_KEYS, ...PRECHECK_OPTIONAL];
 
 /** Refresh the current assignment's server assessment while the start panel is open. */
 export function useRunPrecheck(assignment: string | undefined, connected: boolean, cancel?: AbortSignal) {
@@ -64,9 +67,10 @@ export function useRunPrecheck(assignment: string | undefined, connected: boolea
       try {
         const value = await api.runPrecheck(assignment, controller.signal);
         result = value?.simulation === false && Array.isArray(value.items) &&
-          value.items.length === PRECHECK_KEYS.length &&
-          PRECHECK_KEYS.every((key) => value.items.some((item) => item?.key === key && typeof item.ok === 'boolean' &&
-            typeof item.name === 'string' && typeof item.message === 'string')) ? value : null;
+          value.items.every((item) => PRECHECK_KNOWN.includes(item?.key)) &&
+          new Set(value.items.map((item) => item.key)).size === value.items.length &&
+          PRECHECK_KEYS.every((key) => value.items.some((item) => item?.key === key)) &&
+          value.items.every((item) => typeof item.ok === 'boolean' && typeof item.name === 'string' && typeof item.message === 'string') ? value : null;
       } catch {
         result = null;
       }
@@ -142,7 +146,7 @@ export function RunCtl({ robot, scen, assign, watch = false, user }: { robot: Ro
   else if (!on && assign === null) gate = <span>이 로봇에 이 임무의 배정이 없습니다. PC 임무 탭에서 로봇에 배정하세요.</span>;
   else if (!on && !ref) gate = <span role="status">배정 · 지도 판을 확인하는 중…</span>;
 
-  const say = q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name)
+  const say = q?.phase === 'rejected' ? runSay(q.code ?? '', robot.name, q.why)
     : busy ? robot.sim ? '보내는 중…' : q?.phase === 'sending' ? '서버에 보내는 중…' : '로봇의 실행 응답을 기다리는 중…'
       : q?.phase === 'done' ? OK[q.op] : '';
   const main = on ? (r!.status === 'PAUSED' ? ['resume', '이어 가기'] : ['pause', '일시정지']) : ['start', '실행'];

@@ -269,6 +269,14 @@ def run_rehearsal_start_blocker(factory, org_id, rid, msg):
                 return 'MAP_PROOF_UNAVAILABLE'
         except Blocked as exc:
             return str(exc)
+        # 경로 구역 (12/03): the same rule as a real robot's plan. NO_GO on the route refuses,
+        # SLOW caps the run's speed (RouteZones returned, the caller sends t='limits').
+        from .runs import run_route_zones
+        zones = run_route_zones(db, org_id, version)
+        if zones is None:
+            return 'MAP_PROOF_UNAVAILABLE'
+        if zones.no_go or zones.max_speed_mps is not None:
+            return zones
 
 
 def duplicate_inspection(factory, org_id, rid, msg):
@@ -1691,7 +1699,39 @@ class Realtime:
         self.speed_caps[rid] = (self.clock(), value)
         peer = self.agents.get(rid)
         if peer is not None and peer.simulation:
-            self.put(peer, C.AgentLimits(max_speed_mps=value).model_dump(mode='json'))
+            peer.robot_speed_cap = value
+            self.put_limits(rid, peer)
+
+    # 감속 구역 (12/03): a simulation run whose route touches a SLOW zone runs under that zone's speed.
+    # The agent caps planar output with t='limits' (safety.core speed_cap), so the run's cap is the lower
+    # of the robot's own cap and the zone speed, from its start until its durable terminal report.
+    def put_limits(self, rid, peer):
+        robot = getattr(peer, 'robot_speed_cap', None)
+        zone = self.__dict__.setdefault('zone_caps', {}).get(rid)
+        value = robot if zone is None else zone[1] if robot is None else min(robot, zone[1])
+        self.put(peer, C.AgentLimits(max_speed_mps=value).model_dump(mode='json'))
+
+    def set_zone_cap(self, rid, peer, run_id, cap):
+        caps = self.__dict__.setdefault('zone_caps', {})
+        if cap is None and rid not in caps:
+            return
+        if cap is None:
+            caps.pop(rid, None)
+        else:
+            caps[rid] = (str(run_id), cap)
+        self.put_limits(rid, peer)
+
+    def zone_cap_ended(self, rid, run_id=None):
+        from .runs import TERMINAL
+        caps = self.__dict__.setdefault('zone_caps', {})
+        zone, run = caps.get(rid), self.runs.get(rid) or {}
+        if zone is None or (zone[0] != str(run_id) if run_id is not None
+                            else not (str(run.get('run_id')) == zone[0] and run.get('status') in TERMINAL)):
+            return
+        caps.pop(rid, None)
+        peer = self.agents.get(rid)
+        if peer is not None and peer.simulation and not peer.closing:
+            self.put_limits(rid, peer)
 
     def voice_output_changed(self, org_id, output, seq):
         if org_id != self.settings.org_id or seq <= self.voice_output_update[0]:
@@ -2568,7 +2608,7 @@ class Realtime:
         if sent:
             self.put(screen, C.ScreenReply(id=body['request_id'], ok=True).model_dump(mode='json'))
         else:
-            self.run_not_delivered(screen, body['request_id'], code)
+            self.run_not_delivered(screen, body['request_id'], code, body.pop('_why', None))
 
     async def run_start_send(self, peer, body, *, guard=None):
         start_from_beginning = body.pop('_start_from_beginning', False)
@@ -2583,6 +2623,10 @@ class Realtime:
             with suppress(Exception):
                 await peer.socket.close(code=1013)
             sent, code = False, 'ROBOT_OFFLINE'
+        if prepared and not sent and peer.simulation:
+            rid = next((key for key, value in self.agents.items() if value is peer), None)
+            if rid is not None:
+                self.zone_cap_ended(rid, body['run_id'])
         if prepared and not sent and not peer.simulation:
             proof = peer.real_start_proofs.get(body['run_id'])
             if proof is not None and proof.request.request_id == body['request_id']:
@@ -2609,6 +2653,14 @@ class Realtime:
             return 'SERVER_BUSY'
         if (record.stop_ref, record.stop_gen) != mark:
             return 'RUN_STOPPED'
+        zones = None
+        if blocker is not None and not isinstance(blocker, str):
+            zones, blocker = blocker, None
+            if zones.no_go:
+                body['_why'] = zones.message()
+                blocker = 'ROUTE_NO_GO'
+        if peer.simulation and not blocker:
+            self.set_zone_cap(rid, peer, body['run_id'], zones.max_speed_mps if zones else None)
         if blocker or peer.simulation:
             return blocker
         if not self.real_run_capable(peer):
@@ -2719,7 +2771,7 @@ class Realtime:
             items['MAP_VERSION'].measured, items['MAP_VERSION'].threshold, items['DEVICES'].threshold)
         return proof if all(item.ok for item in current) else None
 
-    def run_not_delivered(self, screen, request_id, code):
+    def run_not_delivered(self, screen, request_id, code, why=None):
         message = {'RUN_STOPPED': '정지 · 조종권 변경으로 명령을 보내지 않았습니다. 다시 누르세요.',
                    'RUN_ASSIGNMENT_INVALID': '배정이 바뀌어 임무를 시작하지 않았습니다.',
                    'FLOOR_TRANSITION_UNSUPPORTED': '시뮬 예행은 한 층에서만 실행할 수 있습니다.',
@@ -2731,6 +2783,8 @@ class Realtime:
                    'SERVER_BUSY': '배정 확인을 다시 시도하세요.',
                    'ROBOT_OFFLINE': '로봇 연결이 끊겨 명령을 보내지 못했습니다.'}.get(
                        code, '조종권 · 연결 확인에서 막혀 명령을 보내지 않았습니다. 다시 누르세요.')
+        if why:
+            message = why  # 경로 구역: which zone, which leg, where
         self.put(screen, {'t': 'reply', 'id': request_id, 'ok': False,
                           'error': {'code': code, 'message': message, 'detail': {'status': 409}}})
 
@@ -3267,6 +3321,7 @@ class Realtime:
                             previous.update(status=payload.status, step=payload.step,
                                             wait_reason=payload.wait_reason, fail_code=payload.fail_code)
                         self.run_lease_end(rid)
+                        self.zone_cap_ended(rid)
                         await self.load_route(rid, peer, identifier)
             except Exception:
                 raw = payload if isinstance(payload, dict) else payload.model_dump(mode='json', exclude_unset=True)
@@ -3411,8 +3466,8 @@ class Realtime:
                 # Right after the first lease frame, with no await since publishing this peer:
                 # a later PATCH reaches it through speed_cap_changed.
                 changed_at, latest = self.speed_caps.get(rid, (float('-inf'), None))
-                self.put(peer, C.AgentLimits(max_speed_mps=latest if changed_at >= cap_read_at else speed_cap)
-                         .model_dump(mode='json'))
+                peer.robot_speed_cap = latest if changed_at >= cap_read_at else speed_cap
+                self.put_limits(rid, peer)  # with a running route's SLOW zone cap, if any
             if voice_output is not None:
                 _, changed_at, latest = self.voice_output_update
                 self.set_voice_output(peer, latest if changed_at >= voice_read_at else voice_output)

@@ -504,7 +504,7 @@ function Screen(c: Ctx) {
       {exp && mine && ban('u1-info', DEMO_EXP, { 'data-demo-exp': true })}
       {myRun && <p className="ban u1-info dv-run" role="status" data-u1-runctl><span>임무 {RUN_STATUS[myRun.status]} · {myRun.progress.done}/{myRun.progress.total}</span>
         {runGate ? <span>{runGate}</span> : <button type="button" className="banbt" disabled={runBusy} onClick={() => rt.run(r.id, runMain[0], { run_id: myRun.run_id })}>{runMain[1]}</button>}</p>}
-      {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name), { 'data-u1-run-why': true })}
+      {myRun && rq?.phase === 'rejected' && ban('amb', runSay(rq.code ?? '', r.name, rq.why), { 'data-u1-run-why': true })}
       {r.mission && <p className="ban u1-info dv-run"><span>시나리오: {r.mission}</span><span data-run-stop>멈추려면 STOP</span></p>}
     </>}
     </div>

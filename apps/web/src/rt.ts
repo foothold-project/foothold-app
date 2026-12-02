@@ -29,7 +29,7 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 서버가 이 화면의 구독을 거둠(담당 바뀜·로봇 지움, apps/server README). n = 몇 번째인지(화면이 한 번씩 처리) */
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
-export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number };   // at = 거절을 담은 차례(failStamp)
+export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; why?: string; at?: number };   // at = 거절을 담은 차례(failStamp) · why = 서버 거절 문구(경로 구역은 구역 · 구간 · 겹친 지점)
 export type RunStartRef = Pick<ScreenRunStart, 'assignment_id' | 'scenario_id' | 'scenario_version'
   | 'floor_id' | 'map_version_id' | 'start_from_beginning'>;
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
@@ -104,8 +104,11 @@ const RUN_TEXT: Record<string, string> = {
   RUN_BATTERY_LOW: '{robot} 배터리가 실행 기준보다 낮습니다. 충전 뒤 다시 누르세요.',
   REAL_ROBOT_SCHEDULE_DISABLED: '{robot} 실기 임무 넘기기가 꺼져 있습니다.',
   RUN_UNSUPPORTED: '{robot} 이 실행기에서 실기 임무를 지원하지 않습니다.',
+  ROUTE_NO_GO: '{robot} 경로가 접근 금지 구역을 지나 임무를 시작하지 않았습니다.',
 };
-export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
+/** 경로 구역 거절(12/03)은 서버 문구(어느 구역 · 어느 구간 · 겹친 지점)를 그대로 붙인다 */
+export const runSay = (code: string, robot: string, why?: string) => (code === 'ROUTE_NO_GO' && why ? `${robot} ${why}` : null)
+  ?? RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
 const say = (e?: ErrorBody | null) => (e && (TEXT[e.code] ?? e.message)) || '요청을 처리하지 못했습니다. 잠시 뒤 다시 누르세요.';
 const RESULT_ERR: Record<string, string> = {
   STOP_CONFIRM_FAILED: FAIL_TEXT,
@@ -584,7 +587,7 @@ export const rt = {
     const mine = () => get(id).runReq?.id === rid;
     return send({ ...body, robot: id, lease_id: l.lease, screen_id: screenId() }, (r) => {
       if (!mine() || get(id).runReq!.phase !== 'sending') return;
-      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', at: failStamp() } });
+      set(id, { runReq: r.ok ? { ...q, phase: 'sent' } : { ...q, phase: 'rejected', code: r.error?.code ?? 'NETWORK', why: r.error?.message, at: failStamp() } });
     }, rid);
   },
   /** 50 ms 마다(0 포함, 조종권 심장 박동 겸). 넘기는 중·잠금 중(또는 상태 모름)은 0, 새 lease·잠금 해제 뒤에는 중립을 본 다음부터 보낸다.

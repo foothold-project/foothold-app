@@ -1,7 +1,7 @@
 """실행 전 점검 SF-12 (02 F-MS-06 · 05 §6.5 POST /runs/precheck). 실기만, 시뮬은 생략 (ADR-003 §11).
 
 읽기 전용이다: DB 에 쓰지 않고 로봇에 아무것도 보내지 않는다. 판정 항목은 배터리 · 위치 확신도 ·
-지도 판 · 장치 넷이다 (배정 · 조종권 · 정지 잠금 · 현장 승인은 run.start 의 기존 관문이 본다).
+지도 판 · 장치 · 경로 구역 다섯이다 (배정 · 조종권 · 정지 잠금 · 현장 승인은 run.start 의 기존 관문이 본다).
 """
 from uuid import UUID
 
@@ -16,7 +16,8 @@ from .models import Assignment, Floor, Organization, Robot, ScenarioVersion
 #   아래 0.5 는 출처 없는 임시 상수이며 «팀장 결정 대기 값» 이다. 정해지면 조직 설정으로 옮긴다.
 LOCALIZATION_MIN_CONFIDENCE = 0.5
 
-NAMES = {'BATTERY': '배터리', 'LOCALIZATION': '위치 확신도', 'MAP_VERSION': '지도 판', 'DEVICES': '장치'}
+NAMES = {'BATTERY': '배터리', 'LOCALIZATION': '위치 확신도', 'MAP_VERSION': '지도 판', 'DEVICES': '장치',
+         'ROUTE_ZONES': '경로 구역'}
 
 
 def agent_snapshot(state):
@@ -62,9 +63,24 @@ def approved_versions(db, org_id, version):
                   if f.archived_at is None and f.approved_version_id is not None)
 
 
+def route_item(db, org_id, version):
+    """경로 구역 (12/03): 경로가 접근 금지 구역을 지나면 실패, 감속 구역을 지나면 그 속도로 실행한다고 알린다."""
+    from .runs import run_route_zones
+    zones = run_route_zones(db, org_id, version)
+    if zones is None:
+        return _item('ROUTE_ZONES', False, None, [], '시나리오 지도 판을 찾을 수 없습니다.')
+    if zones.no_go:
+        return _item('ROUTE_ZONES', False, sorted({zone['name'] for _, zone, _ in zones.no_go}), [], zones.message())
+    if zones.max_speed_mps is not None:
+        return _item('ROUTE_ZONES', True, [], [],
+                     f'접근 금지 구역을 지나지 않습니다 · 감속 구역을 지나 이 실행은 최고 {zones.max_speed_mps:g} m/s 로 갑니다.')
+    return _item('ROUTE_ZONES', True, [], [], '경로에 접근 금지 · 감속 구역이 없습니다.')
+
+
 def judge(db, org_id, version, state, settings):
     items = evaluate(settings, state, sorted(str(v) for v in version.map_version_ids),
                      approved_versions(db, org_id, version), version.required_devices or [])
+    items.append(route_item(db, org_id, version))
     return C.RunPrecheckResult(ok=all(i.ok for i in items), simulation=False, items=items)
 
 

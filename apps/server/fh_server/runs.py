@@ -62,11 +62,13 @@ class RealStartProof:
                 and all(getattr(body, key) == getattr(self.request, key) for key in (
                     'run_id', 'user_id', 'screen_id', 'scenario_id', 'scenario_version', 'floor_id', 'map_version_id')))
 
-    def authorization(self):
+    def authorization(self, zone_max_vx=None):
+        # zone_max_vx: lowest SLOW zone speed on the route (run_route_zones); the run is capped as a whole.
         threshold = next(item.threshold for item in self.checked.items if item.key == 'BATTERY')
+        max_vx = self.motion_caps[0] if zone_max_vx is None else min(self.motion_caps[0], zone_max_vx)
         return C.RealRunAuthorization(**self.request.model_dump(include={
             'run_id', 'assignment_id', 'user_id', 'screen_id', 'lease_id'}), battery_min_pct=int(threshold),
-            max_vx=self.motion_caps[0], max_wz=self.motion_caps[1])
+            max_vx=max_vx, max_wz=self.motion_caps[1])
 
 
 def assigned_version(db, org_id, robot_id, msg, *, match_map=True):
@@ -95,8 +97,6 @@ def map_proof(db, robot, floor_id, version_id, fail, *, offline_static=False):
                 or upload.png_sha256 != version.image_sha256
                 or (upload.width, upload.height) != (version.width, version.height)):
             fail(422, 'MAP_PROOF_UNAVAILABLE', '현재 승인된 실측 지도 판을 확인하세요.')
-        if any(z['type'] in ('NO_GO', 'SLOW') for z in version.features.get('zones', [])):
-            fail(422, 'MAP_PROOF_UNAVAILABLE', '이 지도 판에는 실행기가 적용할 수 없는 주행 제한 구역이 있습니다.')
         try:
             return C.RunMapProof(floor_id=floor_id, map_version_id=version_id,
                 image_sha256=version.image_sha256.hex(), source_pgm_sha256=None,
@@ -164,6 +164,19 @@ def require_execution(capabilities, required, revision, fail):
             raise ValueError('깊이 사진 저장은 아직 지원하지 않습니다.')
     except ValueError as exc:
         fail(422, 'EXECUTION_UNAVAILABLE', '아직 실행할 수 없습니다: ' + str(exc))
+
+
+def run_route_zones(db, org_id, snapshot):
+    """Zone rule of a fixed scenario on its own field map versions (팀장 12/02 11:24: one field map;
+    real and simulation robots run on it). Same for both: NO_GO on the route refuses, SLOW caps speed."""
+    from .zones import route_zones
+    features = {}
+    for identifier in snapshot.map_version_ids:
+        version = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == identifier))
+        if version is None:
+            return None
+        features[str(identifier)] = version.features
+    return route_zones(snapshot, features)
 
 
 def scenario_map_keys(snapshot):
@@ -281,9 +294,17 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
                   for floor, version_id in dict.fromkeys((p.floor_id, p.map_version_id) for p in all_points)]
     else:
         proofs = list({(p.floor_id, p.map_version_id): p for p in proof_by_source.values()}.values())
+    zones = None
+    if not offline_static:  # a recorded history replay moves no robot
+        zones = run_route_zones(db, robot.org_id, row)
+        if zones is None:
+            fail(422, 'MAP_PROOF_UNAVAILABLE', '시나리오 지도 판을 찾을 수 없습니다.')
+        if zones.no_go:
+            fail(422, 'ROUTE_NO_GO', zones.message(), zones.detail())
     if revision is not None:
         require_execution(capabilities, [], revision, fail)
-        extra = {'real_authorization': real_start.authorization()} if real_start is not None else {}
+        extra = ({'real_authorization': real_start.authorization(zones.max_speed_mps if zones else None)}
+                 if real_start is not None else {})
         if proof_by_source and len(proof_by_source) == 1:
             (source_floor, source_version), proof = next(iter(proof_by_source.items()))
             if (source_floor, source_version) != (proof.floor_id, proof.map_version_id):
@@ -444,6 +465,7 @@ def reject(status, code, message, detail=None):
                           'MAP_PROOF_UNAVAILABLE': 'RUN_REPORT_MAP',
                           'FLOOR_TRANSITION_UNSUPPORTED': 'RUN_REPORT_MAP',
                           'MAP_UPDATE_REQUIRED': 'RUN_REPORT_MAP',
+                          'ROUTE_NO_GO': 'RUN_REPORT_MAP',
                           'PLAN_UNAVAILABLE': 'RUN_REPORT_PLAN',
                           'PRECHECK_FAILED': 'RUN_REPORT_PROVENANCE',
                           'EXECUTION_UNAVAILABLE': 'RUN_REPORT_PLAN'}.get(code, 'RUN_REPORT_INVALID'))

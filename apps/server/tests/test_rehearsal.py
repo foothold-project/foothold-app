@@ -235,3 +235,37 @@ def test_fixed_agent_plan_names_original_map_for_a_realistic_simulation_twin(map
     plan = response.json()
     assert plan['rehearsal_source'] == {'floor_id': original['floor_id'], 'map_version_id': original['id']}
     assert plan['map_proofs'][0]['map_version_id'] == tile['terrain']['map_version_id']
+
+
+@pytest.mark.parametrize('kind', ['NO_GO', 'SLOW'])
+def test_simulation_start_gate_uses_the_route_zone_rule_of_real_robots(scenario, kind):
+    # 12/03: a sim robot on the field map gets the real robot's rule. NO_GO on a leg refuses with
+    # zone · leg · point; SLOW returns its speed for t='limits'. Zones are set on the scenario's own map.
+    s = scenario
+    robot_id, org_id, start = s['seeded']['robots']['mine'], s['seeded']['org'], s['started']
+    assignment = s['client'].post(P + '/assignments', headers=auth(s['client']), json={
+        'scenario_id': start['scenario_id'], 'scenario_version': 1, 'robot_id': str(robot_id)})
+    assert assignment.status_code == 201, assignment.text
+    fields = {key: start[key] for key in ('screen_id', 'user_id', 'scenario_id', 'scenario_version',
+                                         'floor_id', 'map_version_id')}
+    request = C.AgentRunStart(request_id='zone', lease_id=uuid4(), run_id=uuid4(),
+                              assignment_id=assignment.json()['id'], **fields)
+    assert run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), request) is None
+    a, b = s['body']['waypoints'][:2]
+    mx, my = (a['x'] + b['x']) / 2, (a['y'] + b['y']) / 2  # the middle of the leg, off both waypoints
+    r = min(.05, abs(a['x'] - b['x']) / 4 + abs(a['y'] - b['y']) / 4)
+    zone = dict(id='z', type=kind, name='변전소', polygon=[[mx - r, my - r], [mx + r, my - r], [mx + r, my + r], [mx - r, my + r]],
+                **({'max_speed_mps': .4} if kind == 'SLOW' else {}))
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            version = db.get(MapVersion, UUID(a['map_version_id']))
+            version.features = {**version.features, 'zones': [zone]}
+    finally:
+        engine.dispose()
+    found = run_rehearsal_start_blocker(s['factory'], org_id, str(robot_id), request)
+    if kind == 'NO_GO':
+        assert [(where, z['id']) for where, z, _ in found.no_go] == [('지점 1 → 지점 2', 'z')]
+        assert '변전소' in found.message() and found.max_speed_mps is None
+    else:
+        assert found.no_go == [] and found.max_speed_mps == .4

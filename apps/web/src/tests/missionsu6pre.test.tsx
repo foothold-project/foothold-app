@@ -22,8 +22,7 @@ let root: Root | null = null, box: HTMLDivElement;
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); vi.spyOn(api, 'assignments').mockResolvedValue([AS]); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); rt.disconnect(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mount(r: RunSnapshot | null, sim = true, fail?: string) {
-  const keys = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'];
+async function mount(r: RunSnapshot | null, sim = true, fail?: string, keys = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES']) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
     ok: !fail, simulation: false, items: keys.map((key) => ({
       key, name: key, ok: key !== fail, measured: null, threshold: null, message: '점검 결과 ' + key,
@@ -61,7 +60,18 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect($('[data-preflight-go]')!.textContent).toBe('시작함');
     expect($('[data-preflight-why]')!.textContent).toContain('K-01 임무를 시작했습니다');
   });
-  it.each(['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES'])('SF-12 %s 실패가 표시되고 실행을 막는다', async (key) => {
+  it('경로 구역 항목이 없는 이전 서버 답(넷)도 받아 실행할 수 있다 · 모르는 항목이 끼면 결과를 버린다', async () => {
+    const w = await mount(null, false, undefined, ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES']);
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(false);
+    expect($('[data-ck="ROUTE_ZONES"]')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove(); rt.disconnect();
+    const v = await mount(null, false, undefined, ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'SOMETHING']);
+    await act(async () => v.recv(state('r1', { latched: false, real_run_ready: true })));
+    expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(true);
+    expect($('[data-ck="BATTERY"]')).toBeNull();
+  });
+  it.each(['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES'])('SF-12 %s 실패가 표시되고 실행을 막는다', async (key) => {
     const w = await mount(null, false, key);
     await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
     const go = $('[data-preflight-go]') as HTMLButtonElement;

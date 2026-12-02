@@ -5,7 +5,8 @@
     "BATTERY",
     "LOCALIZATION",
     "MAP_VERSION",
-    "DEVICES"
+    "DEVICES",
+    "ROUTE_ZONES"
   ],
   "type": "string"
 }

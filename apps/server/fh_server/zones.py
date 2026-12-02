@@ -3,6 +3,7 @@
 No robot radius, navigation policy or real-device control belongs here.
 """
 import math
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Annotated
 from uuid import UUID
@@ -115,20 +116,22 @@ def rasterize(origin, resolution, width, height, zones):
     return [cells[index] for index in sorted(cells)]
 
 
-def scenario_geometry(db, snapshot, replacements=None):
+def scenario_geometry(db, snapshot, replacements=None, *, features_by_version=None):
     """Fixed route endpoints plus shortest direct connector approaches.
 
     Use snapshot features, not mutable FloorConnector projections, so annotation
     drafts and historical scenarios can be inspected without writing or preview.
+    features_by_version ({map_version_id str: features}) skips the map version read.
     """
     replacements = replacements or {}
     points = [(f'waypoints.{i}', dict(p)) for i, p in enumerate(snapshot.waypoints)]
     if snapshot.finish.get('mode') == 'GO_TO':
         points.append(('finish.target', dict(snapshot.finish['target'])))
-    versions = {str(v.id): v for v in db.scalars(select(MapVersion).where(
-        MapVersion.org_id == snapshot.org_id, MapVersion.id.in_(snapshot.map_version_ids)))}
+    if features_by_version is None:
+        features_by_version = {str(v.id): v.features for v in db.scalars(select(MapVersion).where(
+            MapVersion.org_id == snapshot.org_id, MapVersion.id.in_(snapshot.map_version_ids)))}
     def features(point):
-        return replacements.get(str(point['floor_id']), versions[str(point['map_version_id'])].features)
+        return replacements.get(str(point['floor_id']), features_by_version[str(point['map_version_id'])])
     routes = list(zip(points, points[1:]))
     if snapshot.finish.get('mode') == 'RETURN_TO_START':
         routes.append((points[-1], points[0]))
@@ -159,6 +162,98 @@ def scenario_geometry(db, snapshot, replacements=None):
             endpoints.extend([(ae, pa), (be, pb)])
             segments.extend([(f'{start}->{ae}', a, pa), (f'{be}->{end}', pb, b)])
     return endpoints, segments
+
+
+def first_contact(a, b, polygon):
+    """Earliest point of the straight leg a->b that touches the closed polygon, else None."""
+    if inside_polygon(*a, polygon):
+        return tuple(a)
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    length2 = dx * dx + dy * dy
+    best = None
+    for c, d in zip(polygon, polygon[1:] + polygon[:1]):
+        if not intersects(a, b, c, d):
+            continue
+        ex, ey = d[0] - c[0], d[1] - c[1]
+        denominator = dx * ey - dy * ex
+        if abs(denominator) > 1e-12:
+            ts = [((c[0] - a[0]) * ey - (c[1] - a[1]) * ex) / denominator]
+        else:  # collinear overlap: the nearer edge end that lies on the leg
+            ts = [((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2 for p in (c, d)] if length2 else [0.]
+        for t in ts:
+            t = min(1., max(0., t))
+            best = t if best is None else min(best, t)
+    if best is None:
+        return tuple(b) if inside_polygon(*b, polygon) else None
+    return (a[0] + best * dx, a[1] + best * dy)
+
+
+# Map editor default for a new SLOW zone (web mapedit SPEED.dflt) and the lowest
+# MapZone.max_speed_mps. A legacy SLOW zone saved without a speed runs at this.
+SLOW_DEFAULT_MPS = 0.3
+
+
+@dataclass
+class RouteZones:
+    """Zone rule of one fixed run route, shared by real and simulation robots (12/03).
+
+    no_go: (where, zone, (x, y)) per NO_GO zone a waypoint or straight leg touches,
+    with the first touching point of that leg. max_speed_mps: lowest SLOW zone speed
+    the route touches, None when it touches none."""
+    no_go: list = field(default_factory=list)
+    max_speed_mps: float | None = None
+
+    def message(self):
+        where, zone, (x, y) = self.no_go[0]
+        more = f' 외 {len(self.no_go) - 1} 곳' if len(self.no_go) > 1 else ''
+        return (f'경로가 접근 금지 구역을 지납니다 · 구역 {zone["name"]} · {where} · '
+                f'겹친 지점 x {x:.2f} m, y {y:.2f} m{more}. 지점을 옮기거나 돌아가는 지점을 넣으세요.')
+
+    def detail(self):
+        return {'hits': [{'where': where, 'zone_id': zone['id'], 'zone_name': zone['name'], 'x': x, 'y': y}
+                         for where, zone, (x, y) in self.no_go]}
+
+
+def element_label(element, snapshot):
+    """'waypoints.1->finish.target' -> '지점 2 → 끝 지점' (waypoint names when saved)."""
+    def one(part):
+        if part.startswith('waypoints.'):
+            index = int(part.split('.')[1])
+            name = (snapshot.waypoints[index] if index < len(snapshot.waypoints) else {}).get('name')
+            return f'지점 {index + 1}' + (f' {name}' if name else '')
+        if part == 'finish.target':
+            return '끝 지점'
+        if '.via.' in part:
+            return '연결점 ' + part.split(':', 1)[1]
+        return part
+    return ' → '.join(one(part) for part in element.split('->'))
+
+
+def route_zones(snapshot, features_by_version):
+    """NO_GO and SLOW zones on this scenario's own (field) map versions along its fixed route.
+
+    The executor drives each leg straight to the next goal, so a leg is checked as a
+    straight segment (closed polygon: boundary touch counts), like overlap_hits."""
+    points, segments = scenario_geometry(None, snapshot, features_by_version=features_by_version)
+    result = RouteZones()
+    legs = [(element, p, p) for element, p in points] + segments
+    for element, a, b in legs:
+        zones = features_by_version[str(a['map_version_id'])].get('zones', [])
+        if str(a['floor_id']) != str(b['floor_id']):
+            continue
+        for zone in zones:
+            if zone['type'] == 'AREA':
+                continue
+            hit = first_contact((a['x'], a['y']), (b['x'], b['y']), zone['polygon'])
+            if hit is None:
+                continue
+            if zone['type'] == 'NO_GO':
+                if not any(z['id'] == zone['id'] and w == element_label(element, snapshot) for w, z, _ in result.no_go):
+                    result.no_go.append((element_label(element, snapshot), zone, hit))
+            else:
+                speed = zone.get('max_speed_mps') or SLOW_DEFAULT_MPS
+                result.max_speed_mps = speed if result.max_speed_mps is None else min(result.max_speed_mps, speed)
+    return result
 
 
 def overlap_hits(db, snapshot, floor_id, features):
