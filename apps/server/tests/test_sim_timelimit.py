@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Event, PhonePass, PhoneRevocation, Robot
+from apps.server.fh_server.simulation import RelayError
 from .test_simulation import (simulation_context, start_slot, clean_ros_environment,
                               isolated_manager_startup)
 from .test_sim_recovery import snapshot
@@ -54,6 +55,78 @@ def test_background_deadline_release_revokes_pass_and_allows_next_generation(sim
     assert client.get('/api/v1/simulation/robots').json()['expired'] == []
 
 
+def test_background_deadline_retries_after_lost_removal_receipt(simulation_context, monkeypatch):
+    client, sim, _, rid, _ = simulation_context
+    started, _ = start_slot(simulation_context)
+    assert started.status_code == 201
+    before = snapshot(client, rid)
+    reconcile = client.app.state.simulation_reconcile
+    monkeypatch.setattr(client.app.state, 'simulation_reconcile', lambda: None)
+    relay = client.app.state.simmgr
+    original = relay.request
+    nonces = []
+
+    def lose_first_receipt(method, path, body=None):
+        result = original(method, path, body)
+        if method == 'DELETE':
+            nonces.append(body['request_nonce'])
+            if len(nonces) == 1:
+                raise RelayError()
+        return result
+
+    monkeypatch.setattr(relay, 'request', lose_first_receipt)
+    sim.portal.call(expire_now, sim.app.state.manager)
+    reconcile()
+    assert snapshot(client, rid) == ('STOPPING', *before[1:])
+    reconcile()
+    assert snapshot(client, rid)[:3] == ('IDLE', None, before[2])
+    assert len(nonces) == len(set(nonces)) == 2
+    next_start, _ = start_slot(simulation_context, 'two')
+    assert next_start.status_code == 201, next_start.text
+
+
+@pytest.mark.parametrize('proof', ['matching', 'wrong_manager', 'failed_cleanup'])
+def test_deadline_receipt_with_startup_resource_warning(simulation_context, monkeypatch, proof):
+    client, sim, _, rid, launcher = simulation_context
+    sim.app.state.preflight = {'resources_ok': False}
+    reconcile = client.app.state.simulation_reconcile
+    monkeypatch.setattr(client.app.state, 'simulation_reconcile', lambda: None)
+    started, _ = start_slot(simulation_context)
+    assert started.status_code == 201
+    before = snapshot(client, rid)
+
+    async def fail_world_cleanup():
+        raise RuntimeError('synthetic world cleanup failure')
+
+    if proof == 'failed_cleanup':
+        with monkeypatch.context() as cleanup:
+            cleanup.setattr(launcher, 'close_world', fail_world_cleanup)
+            sim.portal.call(expire_now, sim.app.state.manager)
+    else:
+        sim.portal.call(expire_now, sim.app.state.manager)
+
+    relay = client.app.state.simmgr
+    original = relay.request
+    receipts = []
+
+    def capture(method, path, body=None):
+        reply = original(method, path, body)
+        if method == 'DELETE':
+            if proof == 'wrong_manager':
+                reply['manager_instance_id'] = str(uuid4())
+            receipts.append(reply)
+        return reply
+
+    monkeypatch.setattr(relay, 'request', capture)
+    reconcile()
+    assert len(receipts) == 1 and receipts[0]['startup_clean'] is False
+    if proof == 'matching':
+        assert snapshot(client, rid)[:3] == ('IDLE', None, before[2])
+        assert start_slot(simulation_context, 'two')[0].status_code == 201
+    else:
+        assert snapshot(client, rid) == ('STOPPING', *before[1:])
+
+
 def test_listing_relays_stopping_without_timeout_or_cleanup_card(simulation_context, monkeypatch):
     client, sim, cfg, rid, launcher = simulation_context
     result, _ = start_slot(simulation_context)
@@ -94,11 +167,13 @@ def test_listing_relays_stopping_without_timeout_or_cleanup_card(simulation_cont
 
 
 @pytest.mark.parametrize('broken', ['request_nonce', 'robot_id', 'generation', 'startup_clean'])
-def test_expiration_release_requires_existing_bound_removal_proof(simulation_context, broken):
+def test_expiration_release_requires_existing_bound_removal_proof(simulation_context, broken, monkeypatch):
     client, sim, cfg, rid, launcher = simulation_context
     result, headers = start_slot(simulation_context)
     assert result.status_code == 201
     before = snapshot(client, rid)
+    reconcile = client.app.state.simulation_reconcile
+    monkeypatch.setattr(client.app.state, 'simulation_reconcile', lambda: None)
     original = client.app.state.simmgr.request
     def corrupt(method, path, body=None):
         result = original(method, path, body)
@@ -108,8 +183,12 @@ def test_expiration_release_requires_existing_bound_removal_proof(simulation_con
         return result
     client.app.state.simmgr.request = corrupt
     sim.portal.call(expire_now, sim.app.state.manager)
-    client.app.state.simulation_reconcile()
+    reconcile()
     assert snapshot(client, rid) == ('STOPPING', *before[1:])
+    reconcile()
+    with Session(client.app.state.engine) as db:
+        failures = list(db.scalars(select(Event).where(Event.code == 'SIM_ROBOT_REMOVE_FAILED')))
+        assert len(failures) == 1
     listed = client.get('/api/v1/simulation/robots').json()
     assert listed['expired'] == [] and listed['cleanup'][0]['robot_id'] == rid
     client.app.state.simmgr.request = original

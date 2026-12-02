@@ -4780,6 +4780,8 @@ export interface SessionList {
 export interface SimCatalog {
   worlds: SimWorld[];
   slots: string[];
+  /** Unclaimed start candidates with a provisioned pass key. Snapshot only. */
+  available_slots?: string[];
   max_robots: number;
   launcher: "fake" | "native-single" | "mujoco-local";
   manager_instance_id: string | null;
@@ -4857,6 +4859,8 @@ export interface SimRemoval {
   manager_instance_id: string;
   absent: boolean;
   startup_clean: boolean;
+  /** The current manager confirmed cleanup at the deadline for this slot and generation. */
+  deadline_clean?: boolean;
 }
 
 export interface SimRemove {

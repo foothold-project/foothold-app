@@ -120,6 +120,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "available_slots": {
+      "description": "Unclaimed start candidates with a provisioned pass key. Snapshot only.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Available Slots",
+      "type": "array"
+    },
     "launcher": {
       "enum": [
         "fake",

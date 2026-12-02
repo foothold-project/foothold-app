@@ -96,7 +96,8 @@ def create_app(settings, launcher=None):
     async def retain_stop():
         return await manager.prepare_retained_shutdown()
 
-    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog)
+    @app.get('/v1/worlds', dependencies=[Depends(authenticate)], response_model=C.SimCatalog,
+             response_model_exclude={'available_slots'})
     def worlds(org_id: str):
         items = []
         for w in settings.worlds.values():
@@ -146,12 +147,18 @@ def create_app(settings, launcher=None):
     @app.delete('/v1/robots/{robot_id}', dependencies=[Depends(authenticate)])
     async def remove(robot_id: UUID, body: C.SimRemove):
         absent = await manager.remove(str(robot_id), body.generation)
+        healthy = not (manager.failed or manager.closing or getattr(manager.launcher, 'failure', False))
+        startup_clean = app.state.preflight.get('resources_ok') is True and healthy
+        completion = manager.expired.get(str(robot_id))
+        proof = {}
+        if not startup_clean and healthy and absent and completion and completion['generation'] == body.generation:
+            # A confirmed cleanup of this generation is independent of the
+            # resource sample taken when this manager process started.
+            proof['deadline_clean'] = True
         return C.SimRemoval(robot_id=robot_id, generation=body.generation,
                             request_nonce=body.request_nonce,
                             manager_instance_id=app.state.instance_id, absent=absent,
-                            startup_clean=app.state.preflight.get('resources_ok') is True
-                            and not manager.failed and not manager.closing
-                            and not getattr(manager.launcher, 'failure', False))
+                            startup_clean=startup_clean, **proof).model_dump(mode='json', exclude_unset=True)
 
     async def observer_request(robot_id, body, op):
         from .external_camera import log_ipc_failure
