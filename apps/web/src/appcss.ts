@@ -42,6 +42,7 @@ import './screens/u2/u2.css';
 import './screens/u4/pick.css';
 import './screens/u2/robot-add.css';
 import './screens/u2/wifi.css';
+import './screens/u2/link.css';   // 실기 로봇 추가 · 폰 Wi-Fi 짝 맺기(시안 4차)
 import './screens/u4/u4.css';
 import './proto/u5.css';
 import './realdrive.css';

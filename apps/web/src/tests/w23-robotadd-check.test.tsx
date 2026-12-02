@@ -1,6 +1,6 @@
 // W23 · PC 실기 로봇 추가 연결 점검의 「카메라 · 라이다」 줄 (승인 시안 #6 · proposal-1130 PC 탭 2).
 // 값은 계약 Robot.devices (에이전트 hello · devices_changed). 목록이 아직 없으면 확인 중, 다 OK 면 받는 중, 하나라도 아니면 끊김 + 한 줄 까닭.
-import { chooseWired } from './pairing-helpers';
+import { fakeLink, pcWifi, withSetup } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -13,21 +13,25 @@ import { PairFlow } from '../screens/u2/pairflow';
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const user = { id: 'o1', name: '운영 관리자', role: 'OPERATOR' } as User;
 const noop = () => {};
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 let box: HTMLDivElement, root: Root;
 
 beforeEach(() => { box = document.createElement('div'); document.body.append(box); root = createRoot(box); });
-afterEach(() => { act(() => root.unmount()); box.remove(); vi.restoreAllMocks(); });
+afterEach(() => { act(() => root.unmount()); box.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const dev = (key: string, kind: Device['kind'], label: string, state: Device['state'] = 'OK') => ({ key, kind, label, state }) as Device;
 
 async function check(devices: Device[] | undefined) {
   const robot = { id: 'r1', robot_serial: 'Go2-1234', name: 'K-09', model: 'unitree_go2', connection: 'ONLINE', devices } as RobotSummary;
-  vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'o', code: 'abcdefghijklmnopqrstuvwx', expires_at: new Date(Date.now() + 300_000).toISOString() });
+  vi.spyOn(api, 'newPairingOffer').mockResolvedValue(withSetup({ offer_id: 'o', code: 'abcdefghijklmnopqrstuvwx', expires_at: new Date(Date.now() + 300_000).toISOString() }));
+  vi.spyOn(api, 'pairingOffer').mockResolvedValue({ offer_id: 'o', state: 'WAITING', expires_at: new Date(Date.now() + 300_000).toISOString() } as never);
+  fakeLink();
   vi.spyOn(api, 'claimPairing').mockResolvedValue({ pairing_id: 'p', robot_serial: 'Go2-1234', expires_at: new Date(Date.now() + 300_000).toISOString() });
   vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
   vi.spyOn(api, 'robot').mockResolvedValue(robot);
   await act(async () => root.render(<PairFlow user={user} mine={[]} close={noop} done={noop} />));
-  chooseWired(box);
+  await flush();
+  await pcWifi(flush);
   const input = box.querySelector<HTMLInputElement>('[data-u2-code="0"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '048293');

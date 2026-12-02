@@ -35,6 +35,18 @@ export type PairingOfferStatus = import('../../contracts/ts').PairingOfferStatus
   wifi_only?: boolean;
 };
 type PairingWifiRequest = { network: { ssid: string }; robot_id?: string };
+// PC · 폰 짝 맺기 세션(wifilink-1202 · 서버 가지 vfxpedia/pairing-link-server). 계약 생성물이 웹 기준 가지에 합쳐지기 전까지 쓰는 REST 필드.
+// 서버는 없는 칸을 빼고 보낸다(exclude_none) → 모두 선택 칸으로 읽는다.
+export type NearbyWifiNetwork = { ssid: string; signal: number; locked: boolean };
+export type PairingSide = 'PC' | 'PHONE';
+export type PairingSealed = { by: PairingSide; nonce: string; data: string; mac: string };
+export type PairingLink = {
+  link_id: string; expires_at: string; rev: number; step?: 'PICK' | 'QR';
+  phone?: { label: string; joined_at: string } | null; networks?: NearbyWifiNetwork[] | null;
+  ssid?: string | null; ssid_by?: PairingSide | null; hotspot?: boolean;
+  offer_id?: string | null; sealed?: PairingSealed | null; sealed_expires_at?: string | null; robot_id?: string | null;
+};
+export type PairingLinkUpdate = { networks?: NearbyWifiNetwork[]; ssid?: string; hotspot?: boolean; offer_id?: string; sealed?: PairingSealed; clear?: true; robot_id?: string };
 /** 오류 본문이 없을 때(중간 프록시 오류 등)만 쓰는 문구. 서버 message 가 있으면 그것을 그대로 보인다(§1.4) */
 /** 서버 글이 없을 때 채우는 글(이 글이면 서버 글 없음) */
 export const fallbackText = (status: number) => FALLBACK[status] ?? '요청을 처리하지 못했습니다. 잠시 뒤 다시 시도하세요.';
@@ -203,6 +215,12 @@ export const api = {
   confirmPairing: (id: string, name: string, cancel?: AbortSignal) => call<RobotSummary>('POST', `/pairing/${encodeURIComponent(id)}/confirm`, { name }, { cancel }),
   /** PC 에서 만든 등록 QR 을 같은 사람의 다른 로그인(폰 앱) 실시간 연결에 넣어 달라고 서버에 부탁한다 (OWNER-1859 · BUTTONS-SERVER-1130).
    *  코드는 주소가 아니라 본문에(접속 기록에 남지 않게). delivered = 받은 연결 수(0 = 폰 앱이 열려 있지 않음). 틀린 코드 · 시간 지남 = 404 PAIRING_NOT_FOUND */
+  newPairingLink: (cancel?: AbortSignal) => call<PairingLink & { code: string }>('POST', '/pairing/link', undefined, { cancel, ms: 10000 }),
+  joinPairingLink: (code: string, cancel?: AbortSignal) => call<PairingLink>('POST', '/pairing/link/join', { code }, { cancel, ms: 10000 }),
+  pairingLink: (id: string, cancel?: AbortSignal) => call<PairingLink>('GET', `/pairing/link/${encodeURIComponent(id)}`, undefined, { cancel, ms: 10000 }),
+  updatePairingLink: (id: string, p: PairingLinkUpdate, cancel?: AbortSignal) => call<PairingLink>('PATCH', `/pairing/link/${encodeURIComponent(id)}`, p, { cancel, ms: 10000 }),
+  closePairingLink: (id: string) => call<void>('DELETE', `/pairing/link/${encodeURIComponent(id)}`, undefined, { ms: 5000 }),
+  nearbyWifi: (cancel: AbortSignal) => call<{ items: NearbyWifiNetwork[] }>('GET', '/pairing/wifi-networks', undefined, { cancel, ms: 17_000 }),
   sendPairingToPhone: (offerId: string, code: string, cancel?: AbortSignal) => call<{ delivered: number }>('POST', `/pairing/offer/${encodeURIComponent(offerId)}/send-to-phone`, { code }, { cancel, ms: 10000 }),
   /** 노트북 연결 프로그램 설치 파일 상태(운영체제별). 받기는 링크 GET /robot-installer/{linux|windows}(로그인 쿠키) — apps/server/ROBOT-INSTALLER.md */
   installerInfo: (cancel?: AbortSignal) => call<RobotInstallerInfo>('GET', '/robot-installer/info', undefined, { cancel, ms: 15_000 }),

@@ -1,7 +1,7 @@
 // W26 (팀장 12/02 00:12): PC 실기 로봇 추가 · 시뮬 로봇 등록을 승인 시안대로 (proposal-1130 s3 · 승인 #6 · #9), 결은 우리 앱 어두운 유리.
 // 실기: 연결 점검 = 「<기종> 를 찾았습니다」 · 기체번호 · 읽은 곳 + 점검 줄 넷 (서버와 연결 ms · 로봇 프로그램 켜짐 · 카메라 · 라이다 · 배터리). 현장 Wi-Fi 칸은 넣지 않음.
 // 시뮬: 제목 「시뮬 로봇 만들기」 · 왼쪽 큰 지도 + 출발점 핀 · 오른쪽 환경 칩 셋 (빈 공간 · 장애물 · 지도) · 지도 그림 카드 · 이름 · 오른쪽 칸 안 「만들기」. 계단 · 턱 칩 없음.
-import { chooseWired } from './pairing-helpers';
+import { fakeLink, pcWifi, withSetup } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -30,7 +30,7 @@ function serve() {
     'GET /me': { status: 200, body: LEE },
     'GET /robots': { status: 200, body: { items: [], next_cursor: null } },
     'GET /dashboard': { status: 200, body: { robots_total: 0, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } },
-    'POST /pairing/offer': { status: 200, body: { offer_id: 'of1', code: 'ABCDEFGHIJKLMNOPQRSTUVWX', expires_at: inMin(5) } },
+    'POST /pairing/offer': { status: 200, body: withSetup({ offer_id: 'of1', code: 'ABCDEFGHIJKLMNOPQRSTUVWX', expires_at: inMin(5) }) },
     'POST /pairing/p1/confirm': { status: 200, body: ROBOT },
     'GET /robots/r-new': { status: 200, body: ROBOT },
     'GET /scenarios': { status: 200, body: { items: [], next_cursor: null } },
@@ -56,26 +56,28 @@ afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.uns
 async function realCheck() {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  serve();
+  serve(); fakeLink();
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
   await click($('[data-u4-add]')); await click($('[data-u4-next]'));
-  chooseWired(); await flush();
 }
 
 describe('W26 실기 로봇 추가 = 승인 시안 #6', () => {
-  it('연결: 현장 Wi-Fi 칸 · 자리 없음 · 폰으로 보내기 · 6 자리 칸은 그대로', async () => {
+  it('연결(시안 4차 · 팀장 12/02 14:52): 현장 Wi-Fi 칸 · 자리 없음 · 폰으로 보내기 없음 · 6 자리 칸은 등록 QR 뒤', async () => {
     await realCheck();
     const m = $('[data-u2="u2_connect"]')!;
-    expect(m.textContent).not.toMatch(/Wi-?Fi|와이파이/i);
-    expect(m.querySelector('[data-u2-wifi]')).toBeNull();
-    expect($('[data-u2-phone]')).not.toBeNull();
+    expect(m.querySelector('[data-wifi-ssid]')).not.toBeNull();
+    expect(m.textContent).not.toContain('자리');
+    expect($('[data-u2-phone]')).toBeNull();
+    expect($$('[data-u2-code]')).toHaveLength(0);
+    await pcWifi(flush);
     expect($$('[data-u2-code]')).toHaveLength(6);
   });
   it('연결 점검: 「Go2 X 를 찾았습니다」 · 기체번호 · 읽은 곳 · 점검 줄 넷 (시안 순서 · 담당자 줄 없음)', async () => {
     await realCheck();
+    await pcWifi(flush);
     st = 'READ';
     await tick();
     expect($('[data-u2]')!.dataset.u2).toBe('u2_check');
