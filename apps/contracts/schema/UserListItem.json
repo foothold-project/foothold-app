@@ -1,0 +1,87 @@
+{
+  "$id": "fh-app/1/UserListItem",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "created_at": {
+      "format": "date-time",
+      "title": "Created At",
+      "type": "string"
+    },
+    "display_name": {
+      "title": "Display Name",
+      "type": "string"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "last_seen_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null).",
+      "title": "Last Seen At"
+    },
+    "lease_site": {
+      "anyOf": [
+        {
+          "enum": [
+            "factory",
+            "tunnel",
+            "overseas"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Lease Site"
+    },
+    "locked": {
+      "title": "Locked",
+      "type": "boolean"
+    },
+    "robot_ids": {
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Robot Ids",
+      "type": "array"
+    },
+    "role": {
+      "enum": [
+        "ORG_ADMIN",
+        "OPERATOR"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "username": {
+      "title": "Username",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "username",
+    "display_name",
+    "role",
+    "locked",
+    "robot_ids",
+    "created_at",
+    "last_seen_at"
+  ],
+  "title": "UserListItem",
+  "type": "object"
+}
