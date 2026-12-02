@@ -25,7 +25,8 @@ from .security import digest
 FRAME = TypeAdapter(C.MediaMessage)
 SLAM_FRAME = TypeAdapter(C.SlamMessage)
 SLAM_CHANNELS = ('slam', 'slam_pose')
-# depth_v2 is produced on the server (depth_v2.py) and only viewed; agents cannot upload it.
+# depth_v2 is produced on the server (depth_v2.py); agents cannot upload it. Its source: the agent's front camera
+# for a physical robot, the browser's front render sent on the depth_v2 viewer socket for a simulated or demo one.
 VIEW_ONLY = ('depth_v2',)
 CHANNELS = ('rgb', 'lidar', 'depth', *SLAM_CHANNELS, *VIEW_ONLY)
 SLAM_TTL = 2.5
@@ -52,6 +53,7 @@ MAX_POINT_UPLOAD = MAX_POINT_BASE64 + 4*((MAX_POINTS+2)//3) + 8192
 UPLINK_CHANNELS = ('rgb', 'lidar', 'depth')
 UPLINK_PERIOD = {'rgb': .03, 'lidar': .05, 'depth': .05}  # 팀장 11/30 13:01: 카메라 15 · 라이다 10 · 깊이 10 이상 (HTTP 길도 같은 값) · rgb .03 = 에이전트 0.05 s 흔들림 받기 · 라이다 · 깊이 .05 = 에이전트 0.085~0.1 s 흔들림 받기 (11/30 16:2x 429 약 12 %)
 UPLINK_CHUNK = 4096
+SIM_PIECE_WAIT = .5   # one simulated front render on a depth_v2 viewer socket arrives within this
 UPLINK_HEADER = 32768
 UPLINK_FRAME = UPLINK_HEADER + MAX_POINTS * 12
 LOG = logging.getLogger(__name__)
@@ -189,7 +191,9 @@ class Relay:
         actor = self.rt.identity(headers, cookies, 'drive-media-'+str(uuid4()), factory=self.factory)
         self.rt.access(actor, [rid], 'ROBOT_READ', factory=self.factory)
         with self.factory() as db:
-            self.require_eligible(db.get(Robot, UUID(rid)), channel)
+            robot = db.get(Robot, UUID(rid))
+            self.require_eligible(robot, channel)
+            return robot.simulation is True
 
     def agent_auth(self, headers, channel):
         raw = headers.get('authorization', '')
@@ -454,8 +458,10 @@ class Relay:
         #   4401 login missing/expired · 4403 no ROBOT_READ, robot ineligible,
         #   or Origin rejected (permanent) · 1008 unknown channel or input on
         #   this receive-only socket · 1013 capacity, DB/timeout, send stall,
-        #   any other server error (retry later).
+        #   any other server error (retry later). The one exception to receive-only:
+        #   depth_v2 of a simulated robot takes its front render (sim_input).
         queue = None
+        simulated = False
         accepted = False
         held = False
         key = robot_id, channel
@@ -484,10 +490,11 @@ class Relay:
                 if not ws.headers.get('origin') or ws.headers['origin'] not in (*expected, self.rt.settings.tunnel_origin):
                     raise Close(4403)
             async def check():
+                nonlocal simulated
                 try:
                     async with asyncio.timeout(2):
                         async with self.view_reads:
-                            await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id, channel)
+                            simulated = await self.read(self.viewer_auth, ws.headers, ws.cookies, robot_id, channel)
                 except self.rt.api_error as exc:
                     # 401 login; 403 rights or 404 robot outside scope (as realtime.py).
                     raise Close(4401 if exc.status == 401 else 4403) from None
@@ -521,7 +528,8 @@ class Relay:
             async def reject_input():
                 if (await ws.receive())['type'] != 'websocket.disconnect':
                     raise Close(1008)
-            await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reject_input()])
+            reader = self.sim_input(ws, robot_id, lambda: simulated) if channel == 'depth_v2' else reject_input()
+            await self.run_tasks([self.frames(ws, key, queue), self.monitor(ws, check), reader])
         except Exception as exc:
             release()
             upgrade = not accepted and self.refusing < REFUSE_LIMIT
@@ -543,6 +551,40 @@ class Relay:
                 self.refusing -= upgrade
         finally:
             release()
+            if channel == 'depth_v2':
+                self.depth_v2.release(robot_id, ws)
+
+    async def sim_input(self, ws, rid, simulated):
+        """Front renders on a simulated robot's depth_v2 viewer socket. One JPEG is one message, or, under the
+        4096-byte WebSocket message limit (the web sends 3072-byte pieces: compression can grow 4096 past it),
+        a first message [u32 total][bytes] and further pieces until total
+        arrives (SIM_PIECE_WAIT). Input on a physical robot's socket or broken framing closes 1008; a render
+        that is too large, too fast or from a second session is dropped (DepthV2.sim_frame)."""
+        from .depth_v2 import MAX_JPEG
+        while True:
+            message = await ws.receive()
+            if message['type'] == 'websocket.disconnect':
+                return
+            first = message.get('bytes')
+            if not simulated() or not isinstance(first, bytes) or len(first) < 4:
+                raise Close(1008)
+            total, = struct.unpack_from('!I', first)
+            data = bytearray(first[4:])
+            if not 4 <= total <= MAX_JPEG or len(data) > total:
+                raise Close(1008)
+            try:
+                async with asyncio.timeout(SIM_PIECE_WAIT):
+                    while len(data) < total:
+                        piece = await ws.receive()
+                        if piece['type'] == 'websocket.disconnect':
+                            return
+                        chunk = piece.get('bytes')
+                        if not isinstance(chunk, bytes) or not chunk or len(data) + len(chunk) > total:
+                            raise Close(1008)
+                        data.extend(chunk)
+            except TimeoutError:
+                raise Close(1008) from None
+            self.depth_v2.sim_frame(rid, ws, bytes(data))
 
     async def frames(self, ws, key, queue):
         ttl = SLAM_TTL if key[1] in SLAM_CHANNELS else 1

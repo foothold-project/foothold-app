@@ -10,6 +10,12 @@ One picture the worker cannot use (ok=False, e.g. a broken JPEG) is dropped. A w
 INFER_TIMEOUT is started again, up to RESTARTS times in a row without a good picture.
 Off (not configured, no GPU, missing weights, worker failing past RESTARTS): depth_v2 viewers close 4404 and the
 screen keeps the old depth channel.
+Simulation and demo robots have no front camera on the server: the browser renders it (simcam). The one session
+that holds the depth_v2 viewer socket of such a robot first may send that render (sim_frame: JPEG at most 640x360,
+at most SIM_HZ per second, one uploading session per robot; anything past that is dropped). It goes through the same
+worker and comes back on depth_v2 with no depth_points: the screen keeps its own 3D distance for the number.
+All simulated conversions share SIM_TOTAL_HZ per second, so with many open tiles each robot slows down instead of
+starving the hardware robots or the GPU (only open tiles are ever converted).
 """
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +38,9 @@ READY_TIMEOUT = 180
 INFER_TIMEOUT = 2.
 RESTARTS = 3       # worker restarts in a row without a good picture before the channel goes off
 MAX_JPEG = 65536
+SIM_HZ = 5.         # uploads per second per simulated robot (faster ones are dropped)
+SIM_TOTAL_HZ = 20.  # conversions per second shared by all simulated robots (measured 12/03, report depth-v2-ops)
+SIM_W, SIM_H = 640, 360
 WORKER = Path(__file__).with_name('depth_v2_worker.py')
 U32 = struct.Struct('!I')
 
@@ -139,6 +148,42 @@ class DepthV2:
         self.last = {}       # rid -> (monotonic of last run, (epoch, seq) of the rgb used)
         self.failures = 0    # worker failures since the last good picture
         self.timings = []    # last inference milliseconds (bounded), for tests and logs
+        self.sim = {}        # rid -> (monotonic, jpeg, width, height, seq) of the latest simulated front render
+        self.uploader = {}   # rid -> the one viewer socket allowed to send that render
+        self.sim_seq = {}    # rid -> seq of the last accepted render
+        self.sim_drops = 0
+
+    def sim_frame(self, rid, owner, data):
+        """A simulated front render from a depth_v2 viewer. True if kept; dropped (False) when another session
+        uploads for this robot, faster than SIM_HZ, not a JPEG, larger than MAX_JPEG or SIM_W x SIM_H."""
+        from .drive_media import jpeg_dimensions
+        stamp = time.monotonic()
+        holder = self.uploader.setdefault(rid, owner)
+        last = self.sim.get(rid)
+        ok = (holder is owner and not self.off and isinstance(data, (bytes, bytearray)) and 4 <= len(data) <= MAX_JPEG
+              and data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9')
+              and (last is None or stamp - last[0] >= 1 / SIM_HZ - .01))
+        if ok:
+            try:
+                width, height = jpeg_dimensions(bytes(data))
+                ok = 0 < width <= SIM_W and 0 < height <= SIM_H
+            except (ValueError, TypeError, IndexError):
+                ok = False
+        if not ok:
+            self.sim_drops += 1
+            return False
+        seq = self.sim_seq.get(rid, 0) + 1
+        self.sim_seq[rid] = seq
+        self.sim[rid] = stamp, bytes(data), width, height, seq
+        if self.wakeup is not None:
+            self.wakeup.set()
+        return True
+
+    def release(self, rid, owner):
+        """The uploading viewer closed: another session may upload; its last render is forgotten."""
+        if self.uploader.get(rid) is owner:
+            self.uploader.pop(rid)
+            self.sim.pop(rid, None)
 
     @property
     def off(self):
@@ -182,10 +227,22 @@ class DepthV2:
                 continue
             stamp = time.monotonic()
             due = []
+            simulated = sum(rid in self.sim for rid in robots)
             for rid in robots:
                 ran, used = self.last.get(rid, (-1e9, None))
-                if stamp - ran < PERIOD:
-                    due.append(ran + PERIOD)
+                period = max(1 / SIM_HZ, simulated / SIM_TOTAL_HZ) if rid in self.sim else PERIOD
+                if stamp - ran < period:
+                    due.append(ran + period)
+                    continue
+                if rid in self.sim:
+                    item = self.sim[rid]
+                    if stamp - item[0] > FRESH or ('sim', item[4]) == used:
+                        due.append(stamp + .05)
+                        continue
+                    await self.convert_sim(rid, item, stamp)
+                    due.append(stamp + period)
+                    if self.off:
+                        return
                     continue
                 item = self.relay.latest.get((rid, 'rgb'))
                 if (item is None or stamp - item[0] > FRESH or item[1].get('t') != 'media.video'
@@ -198,13 +255,8 @@ class DepthV2:
                     return
             await asyncio.sleep(max(0., min(due) - time.monotonic()))
 
-    async def convert(self, rid, rgb, stamp):
-        depth = self.relay.latest.get((rid, 'depth'))
-        args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'])
-        if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
-                and depth[1].get('depth_min_m') is not None):
-            args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
-        self.last[rid] = stamp, (rgb['epoch'], rgb['seq'])
+    async def picture(self, args):
+        """Worker JPEG within bounds, or None when the picture was dropped or the worker restarted."""
         try:
             meta, jpeg = await asyncio.get_running_loop().run_in_executor(self.executor, self.engine.infer, *args)
             from .drive_media import jpeg_dimensions
@@ -213,12 +265,39 @@ class DepthV2:
                 raise FrameFailed('depth_v2 JPEG bounds')
         except FrameFailed as exc:
             LOG.info('DEPTH_V2 picture dropped: %s', exc)
-            return
+            return None
         except Exception as exc:
             await self.restart('inference failed (%s)' % type(exc).__name__)
-            return
+            return None
         self.failures = 0
         self.timings = (self.timings + [meta.get('ms')])[-50:]
+        return meta, jpeg, width, height
+
+    async def convert_sim(self, rid, item, stamp):
+        _, data, width, height, seq = item
+        self.last[rid] = stamp, ('sim', seq)
+        done = await self.picture((data, width, height))
+        if done is None:
+            return
+        _, jpeg, width, height = done
+        from .models import now
+        header = dict(t='media.video', version='media/1', robot=rid, epoch=0, episode_id=None,
+                      channel=CHANNEL, source='depth_anything_v2_small', seq=seq,
+                      captured_at=now().isoformat(), frame='sim_front_camera', mime='image/jpeg',
+                      width=width, height=height, jpeg=base64.b64encode(jpeg).decode('ascii'), depth_points=[])
+        self.relay.publish((rid, CHANNEL), header)
+
+    async def convert(self, rid, rgb, stamp):
+        depth = self.relay.latest.get((rid, 'depth'))
+        args = (base64.b64decode(rgb['jpeg']), rgb['width'], rgb['height'])
+        if (depth is not None and stamp - depth[0] <= FRESH and depth[1].get('t') == 'media.video'
+                and depth[1].get('depth_min_m') is not None):
+            args += (base64.b64decode(depth[1]['jpeg']), depth[1]['depth_min_m'], depth[1]['depth_max_m'])
+        self.last[rid] = stamp, (rgb['epoch'], rgb['seq'])
+        done = await self.picture(args)
+        if done is None:
+            return
+        meta, jpeg, width, height = done
         header = dict(t='media.video', version='media/1', robot=rid, epoch=rgb['epoch'], episode_id=None,
                       channel=CHANNEL, source='depth_anything_v2_small', seq=rgb['seq'],
                       captured_at=rgb['captured_at'], frame=rgb['frame'], mime='image/jpeg',

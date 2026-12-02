@@ -333,3 +333,89 @@ def test_missing_setting_logs_one_info_line_with_names_only(monkeypatch, tmp_pat
     text = lines[0].getMessage()
     assert 'FH_DEPTH_V2_REPO' in text and 'FH_DEPTH_V2_CKPT' in text
     assert 'FH_DEPTH_V2_PYTHON' not in text and sys.executable not in text
+
+
+# Simulated and demo robots (12/03): the depth tile session sends the browser's front render on the depth_v2 socket.
+def sized(width, height):
+    """The 64x36 test JPEG with its SOF0 size rewritten (jpeg_dimensions reads SOF only)."""
+    data = bytearray(base64.b64decode(JPEG))
+    at = data.index(b'\xff\xc0')
+    data[at+5:at+9] = height.to_bytes(2, 'big') + width.to_bytes(2, 'big')
+    return bytes(data)
+
+
+def send_render(ws, data, piece=3072):
+    """[u32 total][bytes] then pieces, each WebSocket message at most `piece` bytes (uvicorn --ws-max-size 4096; the web sends 3072)."""
+    blob = len(data).to_bytes(4, 'big') + data
+    for at in range(0, len(blob), piece):
+        ws.send_bytes(blob[at:at+piece])
+
+
+def test_sim_robot_tile_session_render_comes_back_as_depth_v2_without_points(trial, seeded):
+    from .test_drive_media import set_robot
+    from apps.server.fh_server.drive_media import FRAME
+    set_robot(seeded, 'mine', simulation=True, serial=None, field_approval_expires_at=None)
+    rid = seeded['robots']['mine']; engine = FakeEngine(); relay = use(trial, engine)
+    with trial.websocket_connect(path(rid), headers=app_token(trial)) as viewer:
+        send_render(viewer, base64.b64decode(JPEG), piece=200)   # many pieces
+        got = receive(viewer, 'media.video')
+        FRAME.validate_python(got)
+        assert got['channel'] == 'depth_v2' and got['source'] == 'depth_anything_v2_small'
+        assert got['frame'] == 'sim_front_camera' and got['depth_points'] == [] and got['seq'] == 1
+        assert (got['width'], got['height'], got['jpeg']) == (64, 36, JPEG)
+        assert engine.calls[-1][1] is False            # no D435i: the number stays the screen's 3D distance
+    time.sleep(.1)
+    assert str(rid) not in relay.depth_v2.uploader and str(rid) not in relay.depth_v2.sim   # released on close
+
+
+def test_physical_robot_depth_v2_socket_stays_receive_only(trial, seeded):
+    from starlette.websockets import WebSocketDisconnect
+    rid = seeded['robots']['mine']; engine = FakeEngine(); use(trial, engine)
+    with trial.websocket_connect(path(rid), headers=app_token(trial)) as viewer:
+        send_render(viewer, base64.b64decode(JPEG))
+        with pytest.raises(WebSocketDisconnect) as closed:
+            while True:
+                receive(viewer, 'media.video')
+        assert closed.value.code == 1008
+    assert engine.calls == []
+
+
+def test_sim_frame_drops_second_session_fast_large_and_non_jpeg():
+    v2 = D.DepthV2(StubRelay(watched=False), FakeEngine()); one, two = object(), object()
+    good = base64.b64decode(JPEG)
+    assert v2.sim_frame(RID, one, good) is True
+    assert v2.sim_frame(RID, two, good) is False                         # one uploading session per robot
+    assert v2.sim_frame(RID, one, good) is False                         # faster than SIM_HZ
+    v2.sim[RID] = (time.monotonic() - 1, *v2.sim[RID][1:])
+    assert v2.sim_frame(RID, one, sized(641, 360)) is False              # wider than 640
+    assert v2.sim_frame(RID, one, sized(640, 361)) is False              # taller than 360
+    assert v2.sim_frame(RID, one, b'not a jpeg') is False
+    assert v2.sim_frame(RID, one, sized(640, 360)) is True and v2.sim[RID][2:] == (640, 360, 2)
+    v2.release(RID, two)                                                 # not the holder: nothing changes
+    assert v2.uploader[RID] is one
+    v2.release(RID, one)
+    assert RID not in v2.uploader and v2.sim_frame(RID, two, good) is True
+    assert v2.sim_drops == 5
+
+
+def test_many_open_sim_tiles_share_sim_total_rate():
+    """16 open simulated tiles: total conversions stay near SIM_TOTAL_HZ; one tile alone gets SIM_HZ."""
+    jpeg = base64.b64decode(JPEG)
+
+    async def scenario(count, seconds=1.5):
+        rids = ['s%02d' % i for i in range(count)]
+        relay = StubRelay(watched=False)
+        relay.viewers = {(rid, 'depth_v2'): {object()} for rid in rids}
+        engine = FakeEngine(); v2 = D.DepthV2(relay, engine)
+        v2.wake()
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            for rid in rids:
+                v2.sim_frame(rid, rid, jpeg)
+            await asyncio.sleep(.02)
+        await v2.close()
+        return len(engine.calls) / seconds
+
+    one, many = asyncio.run(scenario(1)), asyncio.run(scenario(16))
+    assert D.SIM_HZ - 1.5 <= one <= D.SIM_HZ + .7, one
+    assert many <= D.SIM_TOTAL_HZ + 2, many
