@@ -6,6 +6,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Estimate, MapVersion, Mission, RobotAvailability, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { App } from '../App';
+import { MissionTab } from '../screens/missiontab';
 import { en, setLang, syncLang } from '../lang';
 import { leaving, oldScenario, tabFromHash } from '../menu';
 import { clearPlans } from '../screens/missions';
@@ -1076,6 +1077,25 @@ describe('임무 탭(W2)', () => {
     expect($('[data-length]')!.textContent).toBe('30 m');
   });
 
+  it('지점 줄: 할 일 이름이 자리 이름으로 끝나면(「K-07 출하장 옆」 · 「출하장 옆」) 자리 이름을 다시 쓰지 않음 · 다른 이름은 그대로(12/03)', async () => {
+    moreJobs = [{ ...M1, id: 'm9', name: 'K-07 출하장 옆 (마지막 위치)' }];
+    ALL.unshift(scen('s9', '야간 순찰', [{ ...wp(1, 1, '출하장 옆 (마지막 위치)'), mission_id: 'm9' }, wp(0, 1, '펌프')]));
+    try {
+      await mount('#/missions');
+      expect($$('[data-step-no]').map((l) => l.textContent)).toEqual(['1K-07 출하장 옆 (마지막 위치)', '2게이지 읽기펌프']);
+    } finally { ALL.shift(); }
+  });
+  it('옛 임무 탭 RouteView(폰 판) 미리 확인도 같은 판정 한 곳: 겹침은 미리 확인 칸에만 한 번(12/03)', async () => {
+    // 옛 MissionTab(RouteMap · RouteView) 은 App 길로는 안 열림(PC = u6 · 폰 탭에 임무 없음) → 직접 그림
+    fresh(); serve(); location.hash = '#/missions';
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<MissionTab user={USERS.find((u) => u.id === 'u-kim')!} robots={ROBOTS} />); });
+    await flush(); await flush(); await flush();
+    expect($('.mt-facts')).toBeTruthy();
+    expect($$('[data-overlap]').length).toBe(1);
+    expect($('.mt-tags [data-overlap]')).toBeNull();
+    expect($('[data-check]')!.textContent).toBe('⚠ 접근 금지 구역과 겹침 1 곳');
+  });
   it('시안 u6_1 + 새 임무는 칠한 단추 (계산된 바탕 = 초록 · 시안 html 의 테두리 꼴 .newm 아님)', async () => {
     await mount('#/missions');
     const cls = $('[data-new-mission]')!.className;

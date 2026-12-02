@@ -204,6 +204,15 @@ export function useRoute(x: Scenario | undefined, places: Place[], cancel?: Abor
   return { floor, place, vid, v, look, mapErr, retry: () => setMn((k) => k + 1), pr, on, segs, hits, inNoGo, px, r, more };
 }
 export type Route = ReturnType<typeof useRoute>;
+/** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */
+export function routeCheck(x: Scenario, route: Pick<Route, 'pr' | 'hits'>): { tone: 'ok' | 'bad' | 'wait' | 'fail'; text: string } {
+  const pr = route.pr;
+  if (!x.waypoints.length) return { tone: 'ok', text: '지점 0' };
+  if (route.hits > 0) return { tone: 'bad', text: `${pr?.r && !pr.r.reachable ? '갈 수 없는 지점 · ' : ''}접근 금지 구역과 겹침 ${route.hits} 곳` };
+  if (!pr) return { tone: 'wait', text: '확인하는 중…' };
+  if (!pr.r) return { tone: 'fail', text: '확인하지 못했습니다' };
+  return pr.r.reachable ? { tone: 'ok', text: '모두 갈 수 있음' } : { tone: 'bad', text: '갈 수 없는 지점이 있음' };
+}
 
 function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, segs, hits, inNoGo, px, r, more }: Route & { x?: Scenario; est: Estimate | null }) {
   return <div className="mt-card mt-map" aria-label="임무 지도">
@@ -223,15 +232,14 @@ function RouteView({ x, est, floor, place, vid, v, look, mapErr, retry, pr, on, 
         </MapFrame>}
     {/* 지도 위 글자는 둘까지(이름표 규칙): 층 이름 · 금지 구역 겹침 */}
     {x && v && <div className="mt-tags">
-      <span className="mt-tag">{floorName(place!.floor.name)}{more > 0 ? ` · 다른 층 지점 ${more}` : ''}</span>
-      {hits > 0 && <span className="mt-tag bad" data-overlap>{ICON.warn}접근 금지 구역과 겹침 {hits}곳</span>}</div>}
+      <span className="mt-tag">{floorName(place!.floor.name)}{more > 0 ? ` · 다른 층 지점 ${more}` : ''}</span></div>}
     {x && <dl className="mt-facts" aria-label="경로 요약">
       <div><dt>길이</dt><dd data-length>{x.est_distance_m > 0 ? <>{x.est_distance_m >= 1000 ? (x.est_distance_m / 1000).toFixed(2) : Math.round(x.est_distance_m)}<small>{x.est_distance_m >= 1000 ? 'km' : 'm'}</small></> : '계산 전'}</dd></div>
       <div><dt>걷기 + 할 일</dt><dd data-walk-task>{est ? <>{mins(est.walk_s)} + {mins(est.task_s)}<small>분</small><Guess e={est} /></> : '계산 전'}</dd></div>
-      <div><dt>미리 확인</dt><dd data-check>{!x.waypoints.length ? '지점 0 곳'
-        : !pr ? <span role="status">확인하는 중…</span>
-        : pr.r ? <span className={pr.r.reachable ? 'mt-ok' : 'mt-bad'}>{pr.r.reachable ? '✓ 모두 갈 수 있음' : '⚠ 갈 수 없는 지점이 있음'}</span>
-        : <span className="mt-bad" title={pr.err}>확인하지 못했습니다</span>}</dd></div>
+      <div><dt>미리 확인</dt><dd data-check data-overlap={hits > 0 || undefined}>{(() => { const ck = routeCheck(x, { pr, hits });   // 판정 한 곳(u6 지도 아래 요약과 같은 말)
+        return !x.waypoints.length ? '지점 0 곳' : ck.tone === 'wait' ? <span role="status">{ck.text}</span>
+          : ck.tone === 'fail' ? <span className="mt-bad" title={pr?.err}>{ck.text}</span>
+          : <span className={ck.tone === 'ok' ? 'mt-ok' : 'mt-bad'}>{`${ck.tone === 'ok' ? '✓' : '⚠'} ${ck.text}`}</span>; })()}</dd></div>
     </dl>}
   </div>;
 }

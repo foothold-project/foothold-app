@@ -25,7 +25,7 @@ import { Thumb } from './mapthumb';
 import { Map3D, modelOf } from './map3d';
 import { regionKey } from './u7/pick';
 import { FINISH } from './missions';
-import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, routeCheck, type Gait, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
@@ -434,15 +434,6 @@ function Chips({ hide, flip, busy }: { hide: Hide; flip: (k: keyof Hide) => void
       : <span className="g dk" aria-disabled="true" title="혼잡 시간은 서버에 값이 없습니다" data-locked>혼잡 시간</span>}</div>;
 }
 
-/** 미리 확인 판정 한 곳(12/03): 서버 미리 확인(갈 수 있는가) + 지도 판의 접근 금지 구역 겹침(route.hits). 겹치면 서버가 「갈 수 있음」 이어도 겹침을 알림 · 같은 정보를 지도 위에 따로 두지 않음 */
-export function routeCheck(x: Scenario, route: Route): { tone: 'ok' | 'bad' | 'wait' | 'fail'; text: string } {
-  const pr = route.pr;
-  if (!x.waypoints.length) return { tone: 'ok', text: '지점 0' };
-  if (route.hits > 0) return { tone: 'bad', text: `${pr?.r && !pr.r.reachable ? '갈 수 없는 지점 · ' : ''}접근 금지 구역과 겹침 ${route.hits} 곳` };
-  if (!pr) return { tone: 'wait', text: '확인하는 중…' };
-  if (!pr.r) return { tone: 'fail', text: '확인하지 못했습니다' };
-  return pr.r.reachable ? { tone: 'ok', text: '모두 갈 수 있음' } : { tone: 'bad', text: '갈 수 없는 지점이 있음' };
-}
 /** 지도 아래 요약(길이 · 걷기 + 할 일 · 미리 확인) */
 function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: Estimate | null; jobs: Record<string, Mission>; gait: string }) {
   const [n, u] = dist(x.est_distance_m), pr = route.pr, task = taskSeconds(x.waypoints, jobs), ck = routeCheck(x, route);
@@ -458,6 +449,8 @@ function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: E
   </div>;
 }
 
+/** 할 일 이름이 자리 이름 그대로거나 그것으로 끝나면(「K-07 출하장 옆」 · 「출하장 옆」) 같은 정보: 지점 줄에 자리 이름을 다시 쓰지 않음 */
+export const sameSpot = (job: string, spot?: string | null) => !!spot && (job === spot || job.endsWith(` ${spot}`));
 /** 왼쪽 임무 목록(B4 s1 · 화면 높이 전체 열): 지도 카드(누르면 지도 고르기) · 임무 · 지점 찾기 · 고른 임무는 .mcard(할 일 번호 · 끝 동작 · 편집), 나머지는 .mrow(표지 · 자리 · 약 분 · 오늘 번).
  *  줄은 끌어서 오늘 일정 로봇 줄에 놓을 수 있다(s4 새로 넣기). 칸에 다 안 들어가면 쪽으로 넘김(스크롤 없음) */
 function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Scenario; m: List; p: Plan; mi: MapInfo; picking: boolean; togglePick: () => void; select: (id: string) => void; edit: (id: string) => void; add: () => void }) {
@@ -494,8 +487,9 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
           <span className="mu2 num" style={{ fontSize: '13px' }} data-dur>{p.est ? `${mins(p.est.walk_s + p.est.task_s)} 분` : ''}</span></button>
         <div className="mmeta num" style={{ margin: '0 0 6px' }}>{[cd.tail, y.est_distance_m > 0 ? `${d} ${u}` : '', dm != null ? `${dm} 분` : '', k ? `오늘 ${k} 번` : ''].filter(Boolean).join(' · ')}{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div>
         {(() => { const st = stopsOf(y.waypoints, m.jobs);   // 할 일 지점만(지도 번호 칩과 같은 번호) · 없으면 모든 지점
-          return <><ol aria-label={`${y.name} 할 일`}>{st.slice(0, 5).map((w, i) => <li key={i} className="step" data-step-no={i + 1}><b className={i === 0 ? 'on' : ''}>{i + 1}</b>{m.jobs[w.mission_id]?.name ?? '할 일'}
-            {w.name && <span className="mu2" style={{ marginLeft: 'auto', fontSize: '13px' }}>{w.name}</span>}</li>)}</ol>
+          return <><ol aria-label={`${y.name} 할 일`}>{st.slice(0, 5).map((w, i) => { const job = m.jobs[w.mission_id]?.name ?? '할 일', spot = sameSpot(job, w.name) ? '' : w.name;
+            return <li key={i} className="step" data-step-no={i + 1}><b className={i === 0 ? 'on' : ''}>{i + 1}</b><span className="u6-ellip" title={spot ? `${job} · ${spot}` : job}>{job}</span>
+            {spot && <span className="mu2 u6-ellip" style={{ marginLeft: 'auto', fontSize: '13px', flexShrink: 0, maxWidth: '45%' }}>{spot}</span>}</li>; })}</ol>
           {st.length > 5 && <div className="step mu2">그 밖 지점 {st.length - 5}</div>}</>; })()}
         <div className="step mu2" style={{ fontWeight: '600' }}><Ic d={IC.flag} /><span data-finish-mode={y.finish?.mode ?? 'STAY'}>{FINISH[y.finish?.mode ?? 'STAY']}</span>
           <button type="button" className="btns u6-edit" data-edit-mission onClick={() => edit(y.id)}>{y.archived_at ? '열기' : '편집'}</button></div>
