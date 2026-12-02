@@ -175,7 +175,7 @@ export function SimAdd({ close, done, cancel }: {
     try {
       for (const robot_id of dynamic ? [undefined] : available) {
         try {
-          const robot = await api.simStart({ world_id: world.id, robot_id, auto_name: true, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
+          const robot = await api.simStart({ world_id: world.id, ...(robot_id === undefined ? {} : { robot_id }), auto_name: true, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
           done(robot.robot_id);
           return;
         } catch (e) {
