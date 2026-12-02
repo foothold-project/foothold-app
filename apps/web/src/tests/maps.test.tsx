@@ -569,6 +569,27 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect($('.mx-menu.more')).toBeNull();   // B1 12/03: 층 화면 「더 보기」 뺌(올리기 입구는 현장 추가 · 지도 없는 층)
   });
+  it('시안 u7_5 (OWNER-0124 B1): 왼쪽 학습 지형 넷 · 고른 것 · 오른쪽 크기 칸, 지도 요소를 고르면 그 요소 크기 · 구역 · 지점 편집은 같은 화면 요소 창', async () => {
+    serve(editSrv());
+    await startEdit();
+    const list = $('[data-u7-terrains]')!, size = () => $('[data-u7-size]')!;
+    expect([...list.querySelectorAll('[data-terrain]')].map((b) => b.getAttribute('data-terrain'))).toEqual(['stairs', 'ramp', 'gap', 'box']);
+    expect($('[data-terrain="ramp"]')!.getAttribute('aria-checked')).toBe('true');                       // 시안 = 경사 고름
+    expect($('.u7 .view')!.classList.contains('nr')).toBe(true);                                         // 지도 칸은 크기 칸 자리만큼 비움
+    expect([...size().querySelectorAll('[data-size-card]')].map((c) => c.textContent)).toEqual(['2.0가로 m', '1.2세로 m', '0.3높이 m', '0°돌림']);
+    expect($('[data-terrain-pick]')!.textContent).toBe('크기2.0 × 1.2 m높이0.3 m기울기9°');               // 편집기 처음 값(경사 2 m · 0.3 m)
+    await click($('[data-terrain="stairs"]'));
+    expect(location.hash).toBe('#/map');                                                                  // 고르기만 · 나가지 않음
+    expect(size().querySelector('.u7-size-name')!.textContent).toBe('계단');
+    expect(size().textContent).toContain('0.6높이 m');                                                    // 5 단 × 0.12 m
+    expect(btn('계단 놓으러 가기')).toBeTruthy();
+    await click($('[data-el="zones.0"] .mx-name'));                                                       // 구역 고름 → 그 구역 크기(좌표에서 셈)
+    const z = UP.features.zones[0].polygon, w = Math.max(...z.map((q) => q[0])) - Math.min(...z.map((q) => q[0]));
+    expect(size().querySelector('[data-size-card="가로 m"]')!.textContent).toBe(`${w >= 10 ? Math.round(w) : w.toFixed(1)}가로 m`);
+    expect(size().querySelector('[data-size-card="넓이 m²"]')).not.toBeNull();
+    expect(card('요소 창')).toBeTruthy();                                                                  // 같은 화면 요소 창에서 구역 속성
+    expect(writes()).toEqual([]);
+  });
   it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 편집 중 · 저장 안 됨', async () => {
     serve(editSrv());
     await startEdit();
@@ -799,7 +820,8 @@ describe('지도 편집 — 오른쪽 요소 창·구역 끌기·X(10-27)', () =
     expect(rows().map((li) => li.getAttribute('data-el'))).toEqual(['zones.0', 'waypoints.0', 'connectors.0', 'edits.0']);
     expect(rows()[0].textContent).toContain('공사'); expect(rows()[1].textContent).toContain('계기판 A');
     expect(rows().every((li) => li.querySelector('.mx-name svg'))).toBe(true);
-    expect(pane.querySelector('.mx-head')!.textContent).toBe('요소 4');   // 접기 ▸ 는 창 맨 위 [지도 요소 | 시나리오] 줄 끝(MAP-TAB-MERGE)
+    expect(pane.querySelector('.mx-head')).toBeNull();   // 같은 수 두 번 금지(mai 12/03 05:11): 머리 「지도 요소 4」 한 줄만 · 접기 ▸ 는 그 줄 끝(MAP-TAB-MERGE)
+    expect(pane.querySelector('.mx-top')!.textContent).toContain('4');
     expect(pressed()).toEqual(['false', 'false', 'false', 'false']);
     expect($('[aria-label="고른 요소"]')).toBeNull();
     await click(rows()[1].querySelector('.mx-name')!);
@@ -1042,11 +1064,13 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     localStorage.setItem(`fh.customTerrain.${old.id}`, JSON.stringify(old));
     serve(editSrv({ 'GET /terrains': { status: 200, body: { items: [], next_cursor: null } } })); await startEdit();
     await click($('[aria-label="2번 요소 지우기"]'));
-    await click($('[data-terrain="stairs"]'));
+    await click($('[data-terrain="stairs"]'));   // 시안 u7_5 왼쪽 학습 지형 = 고르기만(오른쪽 크기 칸) · 놓기는 아래 단추
+    expect(location.hash).toBe('#/map');
+    await click($('[data-terrain-place]'));
     expect(location.hash).toBe('#/map');
     await click(btn('계속 편집', card('확인')));
     expect(wp()).toBeNull();
-    await click($('[data-terrain="stairs"]'));
+    await click($('[data-terrain-place]'));
     await click(btn('지형 만들기로', card('확인')));
     await hashed(); await flush();
     expect(location.hash).toBe('#/terrain?add=stairs');
@@ -2595,59 +2619,20 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
   });
 });
 
-// W60 판 이름 · 메모 고치기(mai 12:16): 층 줄 「⋯」 · 층 화면 「⋯」 → 같은 칸 · PATCH /map-versions/{id}/meta { label } · 데모 현장도 같음
-describe('지도 탭 — 판 이름 · 메모 고치기(W60)', () => {
-  const toPick = async () => { await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]')); };
-  // B1 12/03: 층 줄 「이름 · 메모」 뺌 → 층 화면 왼쪽 「이 지도」 머리
-  const openSheet = async (floor: string) => { await click($(`[data-floor-row="${floor}"]`)); await click($('[data-open-map]')); await click($('[data-map-side] [data-meta-edit]')); return $('[data-meta-sheet]')!; };
-  const nameIn = () => $<HTMLInputElement>('[data-meta-sheet] input')!;
-  it('층 줄 ⋯ → 칸 · 저장 = PATCH { label } (앞뒤 빈칸 뺌) · 목록에 새 이름이 바로', async () => {
-    serve(signedIn(KIM, { 'PATCH /map-versions/v2/meta': (_q, body) => ({ status: 200, body: { ...V2, ...(body as object) } }) }));
-    await toPick();
-    const sheet = await openSheet('f1');
-    expect(sheet.querySelector('h2')!.textContent).toBe('이름 · 메모 고치기');
-    expect($('[data-meta-memo-wait]')).not.toBeNull();                                   // 메모 칸 이름 미확인 → 잠금 · 까닭
-    await setVal(nameIn(), '  본동 정밀 스캔 ');
-    await click($('[data-meta-save]'));
-    expect(sent('PATCH', '/map-versions/v2/meta').map((c) => c.body)).toEqual([{ label: '본동 정밀 스캔' }]);
+// 「이름 · 메모」 뺌(팀장 OWNER-PCAPP-1430 B1 「이름 메모 필요 없음」 · 12/03): 층 화면 왼쪽 「이 지도」 머리에 단추 · 고치기 창 없음. 판 이름(label)은 보기만
+describe('지도 탭 — 「이름 · 메모」 없음(B1)', () => {
+  it('지도 열기 왼쪽 「이 지도」 = 머리 글만 · 이름 줄은 보임 · 고치기 창 · PATCH 없음', async () => {
+    serve(signedIn(KIM, { 'GET /map-versions/v2': { status: 200, body: { ...V2, label: '본동 정밀 스캔' } }, 'GET /floors/f1/map-versions': { status: 200, body: { items: [{ ...V2, label: '본동 정밀 스캔' }, V1], next_cursor: null } } }));
+    await open('#/map'); if ($('[data-to-chooser]')) await click($('[data-to-chooser]'));
+    await click($('[data-floor-row="f1"]')); await click($('[data-open-map]'));
+    const side = $('[data-map-side] [aria-label="이 지도"]')!;
+    expect(side).not.toBeNull();
+    expect(side.querySelector('.h3')!.textContent).toBe('이 지도');
+    expect($('[data-meta-edit]')).toBeNull();
+    expect(box.textContent).not.toContain('이름 · 메모');
     expect($('[data-meta-sheet]')).toBeNull();
-    expect($('[data-ver-label]')!.textContent).toBe('본동 정밀 스캔');                     // 층 화면 「이 지도」 이름 줄
-    expect(sent('GET', '/sites').length).toBe(1);                                          // 다시 받지 않음
-  });
-  it('빈 이름은 요청 0 · 칸 옆 오류, 서버 422 는 이름 칸 옆, 403 은 서버 문구, Esc = 닫기', async () => {
-    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(422, 'VALIDATION_ERROR', 'bad') }));
-    await toPick();
-    await openSheet('f1');
-    await setVal(nameIn(), '   ');
-    await click($('[data-meta-save]'));
+    expect($('[data-ver-label]')!.textContent).toBe('본동 정밀 스캔');
     expect(sent('PATCH', '/map-versions/v2/meta')).toHaveLength(0);
-    expect($('[data-meta-name-err]')!.textContent).toBe('이름을 입력하세요.');
-    await setVal(nameIn(), '새 이름');
-    await click($('[data-meta-save]'));
-    expect($('[data-meta-name-err]')!.textContent).toContain('서버가 이 이름을 받지 않았습니다');
-    serve(signedIn(LEE, { 'PATCH /map-versions/v2/meta': err(403, 'FORBIDDEN', '권한이 없습니다.') }));
-    await click($('[data-meta-save]'));
-    expect($('[data-meta-err]')!.textContent).toBe('권한이 없습니다.');
-    act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
-    expect($('[data-meta-sheet]')).toBeNull();
-  });
-  it('데모 층 화면 ⋯ 에서 판 메모를 저장하고 영어 글을 유지한다', async () => {
-    const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, 'v9', 'b9')] }] }], next_cursor: null };
-    let V9: MapVersion = { ...V2, id: 'v9', floor_id: 'f9' };
-    serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /map-versions/v9': () => ({ status: 200, body: V9 }), 'GET /floors/f9/map-versions': () => ({ status: 200, body: { items: [V9], next_cursor: null } }),
-      'PATCH /map-versions/v9/meta': (_q, body) => { V9 = { ...V9, ...(body as object) }; return { status: 200, body: V9 }; } }));
-    keptPlan.floor = 'f9';
-    await open('#/map');
-    const item = $('[data-map-side] [data-meta-edit]')!;
-    await click(item);
-    await setVal(nameIn(), '데모 판');
-    await click($('[data-meta-save]'));
-    expect(sent('PATCH', '/map-versions/v9/meta').map((c) => c.body)).toEqual([{ label: '데모 판' }]);
-    await click(item);
-    expect($<HTMLInputElement>('[data-meta-sheet] input')!.value).toBe('데모 판');
-    // 영어: 화면 글은 사전(lang.en.ts)으로 바뀜. 새 글이 모두 사전에 있는지
-    for (const k of [item.textContent!, $('[data-meta-sheet] h2')!.textContent!, ...$$('[data-meta-sheet] .u7-meta-note').map((x) => x.textContent!)]) expect(en(k), k).not.toBeNull();
-    expect(en('이름 · 메모 고치기')).toBe('Edit name and memo');
   });
 });
 

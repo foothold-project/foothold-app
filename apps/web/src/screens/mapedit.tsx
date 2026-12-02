@@ -5,7 +5,7 @@
 import { loginResets } from '../session';
 import { useLang } from '../lang';
 import { mapName } from './u7/map-names';
-import { useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type PointerEvent, type ReactNode } from 'react';
 import type { MapConnector, MapEdit, MapFeatures, MapVersion, MapWaypoint, MapZone } from '../../../contracts/ts';
 import { ApiFail, api, type ZoneOverlaps } from '../api';
 import { MapFrame, MapImage, toView } from '../mapframe';
@@ -13,6 +13,7 @@ import { leaving } from '../menu';
 import { EDIT, KIND, Note, Shapes, ZONE, canon, fillOf, isVersion, reasonBad, shape, toPixel, useFit, type Msg, type Place } from './maps';
 import { Hint, Pane } from './mapscen';
 import { Pick } from './u4/pick';
+import { TERRAIN_KINDS } from './terrain';
 
 type P = [number, number];
 type Drawing = { pts: P[]; tool: Tool; dots: boolean; width: number };
@@ -240,6 +241,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
 
   // 연결점 짝: 짝 층 승인 판의 연결점 중 이 층을 짝으로 둔 것 — 같은 id·종류를 쓰면 서버가 두 층을 잇는다
   const [pairs, setPairs] = useState<Record<string, MapConnector[]>>({});
+  const [tk, setTk] = useState(TERRAIN_KINDS[1]);   // 왼쪽 학습 지형 고른 것(시안 u7_5 = 경사)
   const [sg, si] = sel ? split(sel) : ['', -1] as const, cur = sg ? (f[sg][si] as Item | undefined) : undefined;
   const pairFloor = sg === 'connectors' && cur ? (cur as MapConnector).pair_floor_id : '';
   useEffect(() => {
@@ -425,13 +427,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   const zx = sg === 'zones' && cur && !lock ? (cur as MapZone).polygon.map(([x, y]) => toPixel(v, x, y)) : null;   // 고른 구역의 X 자리 = 그림 오른쪽 위 모서리
   const note = <Note m={msg} />;
 
-  const terrains = [
-    ['stairs', '계단', '<path d="M3 20h4v-4h4v-4h4V8h4V4"/>'],
-    ['ramp', '경사', '<path d="M3 20 21 6v14z"/>'],
-    ['gap', '틈', '<path d="M3 8h6v8H3m12-8h6v8h-6"/>'],
-    ['box', '상자', '<rect x="5" y="5" width="14" height="14" rx="1"/>'],
-  ] as const;
-  const addTerrain = (tool: typeof terrains[number][0] | 'select') => {
+  // 시안 u7_5: 왼쪽 「학습 지형」 고른 것 · 오른쪽 크기 칸(고른 지도 요소가 있으면 그 요소 크기, 없으면 고른 학습 지형의 처음 크기). 값은 요소 좌표 · 편집기 처음 값에서만
+  const tkv: [string, string][] = [['크기', `${m1(tk.L)} × ${m1(tk.W)} m`], [tk.h < 0 ? '깊이' : '높이', `${m1(Math.abs(tk.h))} m`],
+    ...(tk.it.kind === 'ramp' ? [['기울기', `${deg(Math.atan2(tk.it.h, tk.it.length))}°`] as [string, string]] : tk.it.kind === 'stairs' ? [['단', `${tk.it.steps} 단 · 단 높이 ${tk.it.rise} m`] as [string, string]] : [])];
+  const size: { name: string; cells: [string, string][] } = (() => {
+    if (!cur) return { name: tk.name, cells: [[m1(tk.L), '가로 m'], [m1(tk.W), '세로 m'], [m1(Math.abs(tk.h)), tk.h < 0 ? '깊이 m' : '높이 m'], ['0°', '돌림']] };
+    const ps = pointsOf(cur), xs = ps.map((q) => q[0]), ys = ps.map((q) => q[1]), name = featName(f, sel) || label(f, sel).replace(/: $/, '');
+    if (sg === 'zones') return { name, cells: [[m1(Math.max(...xs) - Math.min(...xs)), '가로 m'], [m1(Math.max(...ys) - Math.min(...ys)), '세로 m'], [m1(areaOf(ps)), '넓이 m²']] };
+    if (sg === 'edits') return { name, cells: [[m1(lenOf(ps)), '길이 m'], [m1((cur as MapEdit).width), '굵기 m']] };
+    const w = cur as MapWaypoint;
+    return { name, cells: [[m1(w.x), 'X m'], [m1(w.y), 'Y m'], ...(sg === 'waypoints' && Number.isFinite(w.yaw) ? [[`${deg(w.yaw)}°`, '방향'] as [string, string]] : [])] };
+  })();
+  const addTerrain = (tool: typeof TERRAIN_KINDS[number]['kind'] | 'select') => {
     const go = () => { location.hash = `#/terrain?add=${tool}`; };
     if (unsaved) setAsk({ text: '저장하지 않은 지도 편집이 있습니다. 편집 내용을 버리고 지형 만들기로 갈까요?', yes: '지형 만들기로', go: () => {
       leaving.ask = null; left.current = true; go();
@@ -442,12 +449,18 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
   // 시안 u7_5_edit: 머리줄 = ‹ · 층 이름 · 편집 중 · 2D/3D · 취소 · 바꾼 이유 + 새 버전으로 저장(옛 «지도 저장» 창 없음). 지형 추가는 시뮬 지형 편집기를 연다
   return <div className={`proto${document.documentElement.dataset.theme === 'light' ? ' light' : ''} u7`} aria-label="지도 편집 화면" data-u7="u7_5_edit">
     <div className="pane side"><span className="ttl">지형 추가</span>
-      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>시뮬 지형을 만들고 모의 실행으로 확인합니다.</p>
-      <div className="h3">시뮬 지형</div>
-      {terrains.map(([kind, name, icon]) => <button key={kind} type="button" className="btns lay" disabled={lock} style={{ width: '100%', marginBottom: 6 }} data-terrain={kind} onClick={() => addTerrain(kind)}>{ic(icon)}{name}</button>)}
+      <p className="mu2" style={{ fontSize: '12.5px', margin: '8px 4px 0', lineHeight: '1.5' }}>학습 지형에서 골라 시뮬 지형 편집기에서 지도 위에 놓습니다.</p>
+      <div className="h3">학습 지형</div>
+      <div role="radiogroup" aria-label="학습 지형" data-u7-terrains>{TERRAIN_KINDS.map((t) =>
+        <button key={t.kind} type="button" role="radio" aria-checked={t.kind === tk.kind} className={`lay u7-tk${t.kind === tk.kind ? ' on' : ''}`} disabled={lock} data-terrain={t.kind} onClick={() => setTk(t)}>
+          <svg className="ic" aria-hidden="true" viewBox="0 0 24 24" style={{ width: '17px', height: '17px' }}>{t.icon}</svg>{t.name}
+          <span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}>{m1(t.L)} × {m1(t.W)} m</span></button>)}</div>
+      <div className="h3" style={{ marginTop: '22px' }}>고른 것 · {tk.name}</div>
+      <div className="kv" data-terrain-pick>{tkv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b>{x}</b></Fragment>)}</div>
+      <button type="button" className="btns" style={{ width: '100%', height: '42px', marginTop: '12px', fontSize: '13.5px' }} disabled={lock} data-terrain-place onClick={() => addTerrain(tk.kind)}>{tk.name} 놓으러 가기</button>
       <div className="h3" style={{ marginTop: '22px' }}>이번 편집</div>
       <div className="esum" data-edit-sum>
-        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-new" />바뀐 요소 {changed}</div>
+        <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div></div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
@@ -459,7 +472,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
-      <span className="tag" style={{ height: '30px', fontSize: '13px' }} data-changed>바뀐 요소 {changed}</span>
       <div className="seg2" style={{ marginLeft: 'auto' }}><span className="on">2D 보기</span><span aria-disabled="true" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5 }}>3D 보기</span></div>
       <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}>취소</div>
       <form className="row" style={{ gap: '8px' }} onSubmit={save} noValidate aria-label="지도 저장">
@@ -485,7 +497,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       {busy && <p className="lv-note" role="status">저장하는 중</p>}
       {saving && note}
     </div>}
-    <div className="view" style={{ right: '24px', overflow: 'hidden' }}>
+    {/* 시안 u7_5 오른쪽 크기 칸(.rcol 120 px · 지도 칸은 .nr) */}
+    <div className="pane u7-size" aria-label="크기" data-u7-size><span className="u7-size-name" title={size.name}>{size.name}</span>
+      {size.cells.map(([x, k]) => <div key={k} className="u7-size-card" data-size-card={k}>{x}<small>{k}</small></div>)}</div>
+    <div className="view nr" style={{ overflow: 'hidden' }}>
     {/* 저장 중엔 편집 입력을 모두 막는다(요청 뒤 바꾼 것이 201 뒤 사라지지 않게) — STOP 은 App 머리줄이라 그대로 */}
     <fieldset disabled={lock} style={{ display: 'contents' }}>
     <div className="mx-body" aria-label="지도 편집">
@@ -540,7 +555,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <Pane open={open} setOpen={setOpen} bar={`요소 ${keys.length}`} label="요소 창" pick={picker?.(keys.length)} name={name}
         head={cur ? <><button type="button" className="btn" aria-label="요소 목록으로" title="목록으로" onClick={() => setSel('')}>‹</button>
           <span className="fh-grow"><Glyph f={f} k={sel} /><span className="mx-cut">{featName(f, sel)}</span><span className="mx-tag">{featSub(f, sel, p.building.floors)}</span></span></>
-          : <span className="fh-grow">요소 {keys.length}</span>}>
+          : picker ? undefined /* 머리 「지도 요소 N」(picker) 이 있으면 「요소 N」 줄은 뺌(같은 수 두 번 · mai 05:11) */ : <span className="fh-grow">요소 {keys.length}</span>}>
         {bad && <p className="fh-msg mx-in" role="alert" tabIndex={-1} data-bad>{label(f, keyOf(bad.path))}{bad.text}</p>}
         {cur ? <div className="fh-form mx-in" role="group" aria-label="고른 요소">
           <b className="mx-sr">{label(f, sel).replace(/: $/, '')}</b>

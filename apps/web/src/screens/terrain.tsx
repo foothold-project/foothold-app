@@ -91,6 +91,12 @@ const KIND: Record<Kind, { name: string; make: () => Item; icon: ReactNode; hint
   gap: { name: '틈', make: () => ({ kind: 'gap', x: 0, y: 0, yaw: 0, length: 0.4, width: 1.5 }), hint: '판을 눌러 바닥이 빠진 틈을 놓습니다',
     icon: <path d="M3 8h6v8H3M21 8h-6v8h6M11 4v2M11 10v2M11 16v2M13 4v2M13 10v2M13 16v2" /> },
 };
+/** 지도 편집(시안 u7_5) 왼쪽 「학습 지형」 목록 · 오른쪽 크기 칸: 시뮬 지형 편집기가 실제로 놓는 네 종과 처음 크기(KIND.make 그대로 · 지어낸 값 없음). h = 바닥 위 높이(틈은 바닥 아래 깊이 0.5 m) */
+export const TERRAIN_KINDS = (['stairs', 'ramp', 'gap', 'box'] as Kind[]).map((kind) => {
+  const it = KIND[kind].make(), [L, W] = foot(it);
+  return { kind, name: KIND[kind].name, icon: KIND[kind].icon, L, W, it,
+    h: it.kind === 'box' || it.kind === 'ramp' ? it.h : it.kind === 'stairs' ? +(it.steps * it.rise).toFixed(2) : -0.5 };
+});
 type Tool = 'select' | Kind | 'spawn';
 const HINT3 = '물체를 끌어 바닥 위로 옮기고 둥근 손잡이로 돌립니다(R 15°) · 화살로 높이 · 빈 곳 끌기 = 카메라 돌리기, 오른쪽 끌기 = 이동, 휠 = 확대';
 const HINT: Record<'select' | 'spawn', string> = { select: '물체를 끌어 옮기고 둥근 손잡이로 돌립니다 · 방향키 5 cm(Shift 50 cm) · Delete 지우기', spawn: '판을 눌러 로봇 시작 위치를 정합니다' };
