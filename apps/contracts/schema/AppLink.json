@@ -1,0 +1,22 @@
+{
+  "$id": "fh-app/1/AppLink",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "url": {
+      "title": "Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "url",
+    "expires_at"
+  ],
+  "title": "AppLink",
+  "type": "object"
+}

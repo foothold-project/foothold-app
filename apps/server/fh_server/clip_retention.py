@@ -1,5 +1,9 @@
 """Unit 6: expire event videos after the org's clip_retention_days (OrgSettings).
 
+12/02 B5 (팀장): an expired clip only looks deleted. The CLIP_EXPIRED marker hides it from records,
+events and media like before, but the .mp4 stays on disk while DELETE_FILES is False. The delete path
+(remove) is kept and tested so it can be switched back on for a demo by setting DELETE_FILES = True.
+
 - A clip is a sim history event video (Event.data.joint_log.video, file <files_root>/sim-history/<robot>/*.mp4).
   It is expired once its event time (Event.at) is older than clip_retention_days at sweep time.
 - Only the .mp4 is removed. The event row, its joint log replay (.json) and the run stay: events are
@@ -32,6 +36,9 @@ CODE = 'CLIP_EXPIRED'
 REFUSED = 'CLIP_EXPIRE_REFUSED'
 SWEEP_INTERVAL_S = 600
 BATCH = 50
+# Off: expiry hides clips, files stay (B5 12/02). True restores the real delete below.
+DELETE_FILES = False
+last_sweep_at = None  # set by every sweep call; GET /org/clip-storage derives the next one
 
 
 def clip_id(event):
@@ -95,7 +102,9 @@ def remove(root, event):
 
 def sweep(factory, root, org_id, *, at=None, limit=BATCH):
     """Expire at most `limit` due clips of one org. Returns how many were expired in this call."""
+    global last_sweep_at
     root = Path(root).resolve()
+    last_sweep_at = at or now()
     with factory() as db:
         stored = db.get(Organization, org_id).settings or {}
         if 'clip_retention_days' not in stored:
@@ -104,7 +113,8 @@ def sweep(factory, root, org_id, *, at=None, limit=BATCH):
         rows = due(db, org_id, (at or now()) - timedelta(days=days), limit)
         done = {}
         for row in rows:
-            outcome = remove(root, row)  # file first: a lost marker is retried, the file is already missing then
+            # file first: a lost marker is retried, the file is already missing then
+            outcome = remove(root, row) if DELETE_FILES else CODE
             done.setdefault((outcome, row.robot_id), []).append(row)
         for (outcome, robot_id), items in done.items():
             code = CODE if outcome == CODE else REFUSED

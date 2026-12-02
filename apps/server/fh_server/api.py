@@ -1408,6 +1408,8 @@ def create_app(settings: Settings | None = None):
     external_camera.install(app, UploadIdentity, upload_write, fail, authorize)
     from . import robot_installer_api
     robot_installer_api.install(app, Identity, fail, authorize, settings)
+    from . import system_info
+    system_info.install(app, DB, Identity, fail, authorize, settings)
     app.state.phone_pass_issuer = issuer
     app.state.realtime.phone_pass_clock = lambda: issuer.clock()
     from . import phone_telemetry

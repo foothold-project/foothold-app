@@ -399,6 +399,20 @@ export interface ApiError {
   error: ErrorBody;
 }
 
+export interface AppDownload {
+  kind: "mobile" | "pc";
+  available: boolean;
+  version: string | null;
+  built_at: string | null;
+  size: number | null;
+  filename: string | null;
+}
+
+export interface AppLink {
+  url: string;
+  expires_at: string;
+}
+
 export interface Approval {
   id: string;
   kind: "MAP_REVISION" | "MAP_ROLLBACK" | "SCENARIO_ASSIGNMENT" | "LEASE_REQUEST";
@@ -567,6 +581,17 @@ export interface ChargePose {
   x: number;
   y: number;
   yaw?: number;
+}
+
+export interface ClipStorage {
+  clips: number;
+  bytes: number;
+  oldest_at: string | null;
+  free_bytes: number | null;
+  /** 저장한 보관 기간. 저장하지 않았으면 null (숨기지 않음). */
+  retention_days: number | null;
+  due: number;
+  next_sweep_at: string | null;
 }
 
 export interface ConfirmParams {
@@ -3317,8 +3342,10 @@ export interface OrgSettings {
   networks?: SiteNetwork[];
   /** 같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다. */
   dup_inspect_min?: number;
-  /** 클립을 서버에 두는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다 (사건 기록은 남음). 값을 저장하지 않았으면 지우지 않는다. */
+  /** 클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다. */
   clip_retention_days?: number;
+  /** 시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다. */
+  sim_default_gait?: "classic" | "sport" | "start" | "ame2";
   voice_reply_output?: "body" | "app";
   /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */
   joint_temp_caution_c?: number;
@@ -3374,6 +3401,7 @@ export interface OrgSettingsPatch {
   networks?: SiteNetwork[];
   dup_inspect_min?: number;
   clip_retention_days?: number;
+  sim_default_gait?: "classic" | "sport" | "start" | "ame2";
   joint_temp_caution_c?: number;
   joint_temp_warning_c?: number;
   joint_temp_danger_c?: number;
@@ -4219,6 +4247,16 @@ export interface RobotSummary {
   current_run: CurrentRun | null;
   devices: Device[];
   attention: string[];
+}
+
+export interface RobotVersion {
+  robot_id: string;
+  name: string;
+  robot_model: string | null;
+  firmware: string | null;
+  agent_version: string | null;
+  /** 이 서버가 켜진 뒤 로봇 연결 프로그램이 마지막으로 hello 를 보낸 때. 없으면 null. */
+  seen_at: string | null;
 }
 
 export interface RouteRecoveryRequest {
@@ -5185,6 +5223,12 @@ export interface StopRequestStatus {
   robot_id: string;
   status: "REQUESTED" | "PHONE_RECEIVED" | "HUMAN_CONFIRMED" | "STOP_CONFIRMED";
   message: string;
+}
+
+export interface SystemInfo {
+  server_version: string | null;
+  apps: AppDownload[];
+  robots: RobotVersion[];
 }
 
 export interface Terrain {

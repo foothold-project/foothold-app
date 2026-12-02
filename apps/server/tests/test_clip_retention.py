@@ -5,12 +5,19 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import select
 
 from apps.server.fh_server import clip_retention as R
 from apps.server.fh_server import sim_history as H
 from apps.server.fh_server.models import Event, Organization, Run, User, now
 from .test_sim_history import auth, episode, events_of, maps, plan_of, rt, scenario  # noqa: F401
+
+
+@pytest.fixture(autouse=True)
+def delete_files(request, monkeypatch):
+    """Most tests below cover the kept delete path (DELETE_FILES True); test_hide_* run with the shipped False."""
+    monkeypatch.setattr(R, 'DELETE_FILES', not request.node.name.startswith('test_hide_'))
 
 
 def clip(s, tmp_path, days_ago, batch='keep'):
@@ -279,3 +286,31 @@ def test_clips_that_keep_failing_do_not_block_newer_ones(scenario, tmp_path):
         marks = db.scalars(select(Event).where(Event.code == 'CLIP_EXPIRE_REFUSED')).all()
         assert sum(len(m.data['clip_ids']) for m in marks) == 3
     assert (root / folder / 'stuck-0.mp4').is_dir()
+
+
+def test_hide_expiry_hides_the_clip_but_keeps_the_file(scenario, tmp_path):
+    """B5 12/02: an expired clip answers 410 and leaves the lists, the .mp4 stays on disk."""
+    s = scenario
+    assert R.DELETE_FILES is False
+    old, old_mp4 = clip(s, tmp_path, 5, 'old')
+    young, young_mp4 = clip(s, tmp_path, 1, 'young')
+    retain(s, 3)
+    headers = auth(s['client'], 'admin')
+    before = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert before['clips'] == 2 and before['due'] == 1 and before['retention_days'] == 3
+    assert before['bytes'] == old_mp4.stat().st_size + young_mp4.stat().st_size
+    assert sweep(s) == 1
+    assert old_mp4.exists() and young_mp4.exists()
+    base, one, media = urls(s, old)
+    assert s['client'].get(media, headers=headers).status_code == 410
+    after = s['client'].get('/api/v1/org/clip-storage', headers=headers).json()
+    assert after['clips'] == 1 and after['due'] == 0 and after['bytes'] == young_mp4.stat().st_size
+    assert after['next_sweep_at'] is not None and after['free_bytes'] > 0
+
+
+def test_hide_clip_storage_without_a_saved_period_hides_nothing(scenario, tmp_path):
+    s = scenario
+    clip(s, tmp_path, 400, 'old')
+    retain(s, None)
+    got = s['client'].get('/api/v1/org/clip-storage', headers=auth(s['client'], 'one')).json()
+    assert got['retention_days'] is None and got['due'] == 0 and got['clips'] == 1

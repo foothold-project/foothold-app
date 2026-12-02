@@ -1,0 +1,88 @@
+"""설정 탭 B5 (12/02): 시뮬 기본 보행 정책 · 시스템 판과 앱 설치 파일 · 실기 로봇 펌웨어."""
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+from sqlalchemy import create_engine, update
+from sqlalchemy.orm import Session
+
+from apps.server.fh_server.models import Robot
+from .test_maps import P, auth, maps  # noqa: F401  (maps 는 fixture)
+from .test_robot_admin import WAIT
+from .test_schedule import scenario, slot
+
+
+def set_sim(seeded, rid, value=True):
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db:
+        db.execute(update(Robot).where(Robot.id == rid).values(simulation=value))
+        db.commit()
+    engine.dispose()
+
+
+def test_sim_default_gait_setting_default_patch_and_validation(maps):
+    http, admin, _ = maps
+    assert http.get(P + '/org/settings', headers=admin).json()['sim_default_gait'] == 'ame2'
+    done = http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'sport'})
+    assert done.status_code == 200 and done.json()['sim_default_gait'] == 'sport'
+    assert http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'run'}).status_code == 400
+    assert http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': None}).status_code == 400
+    assert http.patch(P + '/org/settings', headers=auth(http, 'one'), json={'sim_default_gait': 'classic'}).status_code == 403
+
+
+def test_sim_robot_without_default_walks_the_org_policy_real_robot_does_not(maps, seeded):
+    http, admin, _ = maps
+    value = scenario(http, admin, points=((.1, .1), (1.3, 1.7)), steps=(WAIT, WAIT))
+    mine, theirs = seeded['robots']['mine'], seeded['robots']['theirs']
+    assert http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'sport'}).status_code == 200
+    body = {'scenario_id': value['id'], 'robot_id': str(theirs), 'start': '2026-12-04T03:00:00Z'}
+    real = http.post(P + '/estimates', headers=admin, json=body)
+    assert real.status_code == 400  # real robot: org sim policy never applies
+    set_sim(seeded, theirs)
+    sim = http.post(P + '/estimates', headers=admin, json=body)
+    assert sim.status_code == 200, sim.text
+    assert abs(sim.json()['walk_s'] - 2.5) < 1e-9  # sport 0.8 m/s · 2.0 m
+    set_sim(seeded, mine)
+    made = slot(http, admin, mine, '2026-12-04T00:00:00Z', '2026-12-04T00:10:00Z', value)
+    assert made.status_code == 201, made.text
+    assert made.json()['gait'] == 'sport'
+    # 로봇 기본 걷기가 있으면 그것이 먼저.
+    assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': 'classic'}).status_code == 200
+    later = slot(http, admin, mine, '2026-12-04T01:00:00Z', '2026-12-04T01:10:00Z', value)
+    assert later.json()['gait'] == 'classic'
+
+
+def test_system_info_versions_and_app_downloads(maps, seeded):
+    http, admin, _ = maps
+    root = Path(http.app.state.realtime.settings.files_root)
+    info = http.get(P + '/system/info', headers=auth(http, 'one'))
+    assert info.status_code == 200, info.text
+    body = info.json()
+    assert {a['kind']: a['available'] for a in body['apps']} == {'mobile': False, 'pc': False}
+    assert all(r['seen_at'] is None for r in body['robots'])
+    assert http.get(P + '/system/apps/mobile', headers=admin).status_code == 404
+    assert http.post(P + '/system/apps/mobile/link', headers=admin).status_code == 404
+    folder = root / 'apps' / 'mobile'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'foothold-old.apk').write_bytes(b'old')
+    (folder / 'foothold-1.4.2.apk').write_bytes(b'apk bytes')
+    (folder / 'manifest.json').write_text(json.dumps({'version': '1.4.2', 'filename': 'foothold-1.4.2.apk'}))
+    rid = str(seeded['robots']['mine'])
+    http.app.state.realtime.agent_versions[rid] = {'robot_model': 'Go2 EDU', 'firmware': '1.1.7',
+                                                   'agent_version': '0.9.3', 'seen_at': '2026-12-02T06:20:00Z'}
+    body = http.get(P + '/system/info', headers=admin).json()
+    mobile = next(a for a in body['apps'] if a['kind'] == 'mobile')
+    assert mobile == {**mobile, 'available': True, 'version': '1.4.2', 'filename': 'foothold-1.4.2.apk', 'size': 9}
+    row = next(r for r in body['robots'] if r['robot_id'] == rid)
+    assert row['firmware'] == '1.1.7' and row['agent_version'] == '0.9.3' and row['robot_model'] == 'Go2 EDU'
+    got = http.get(P + '/system/apps/mobile', headers=admin)
+    assert got.status_code == 200 and got.content == b'apk bytes'
+    assert got.headers['content-type'] == 'application/vnd.android.package-archive'
+    link = http.post(P + '/system/apps/mobile/link', headers=admin)
+    assert link.status_code == 200, link.text
+    url = link.json()['url']
+    anonymous = http.get(url)  # QR on a phone: no session
+    assert anonymous.status_code == 200 and anonymous.content == b'apk bytes'
+    assert http.get(url[:-4] + 'beef').status_code == 404
+    assert http.get(url.replace('/mobile/', '/pc/')).status_code == 404
+    assert http.get(P + '/system/apps/mobile').status_code == 401
