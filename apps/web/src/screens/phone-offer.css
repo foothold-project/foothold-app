@@ -67,13 +67,13 @@ to{transform:rotate(360deg)}
 .u2[data-sent-state="read"] .howto.u2-connect-art .wait{top:50%;transform:translateY(-50%)}
 /* 밝은 판(앱이 더한 것 · 시안은 어둠 한 장): 칸 바탕 = 시안 밝은 바탕 #edefea · 흰 빛줄은 밝은 바탕에서 안 보여 앱 초록으로 · 폰과 로봇 그림은 그대로 */
 .proto.pv.u2.light .u2-connect-art{background:#edefea;border-color:rgba(0,0,0,.08);color:#1f2421}
-.proto.pv.u2.light .u2-connect-art .u2c-bg0{stop-color:#f6f7f4}
-.proto.pv.u2.light .u2-connect-art .u2c-bg1{stop-color:#edefea}
-.proto.pv.u2.light .u2-connect-art .u2c-f{stop-color:#12b886}
-.proto.pv.u2.light .u2-connect-art .u2c-b0{stop-color:#0ca678}
-.proto.pv.u2.light .u2-connect-art .u2c-b1{stop-color:#2fd39a}
-.proto.pv.u2.light .u2-connect-art .u2c-glow{fill:#12b886}
-.proto.pv.u2.light .u2-connect-art [data-art-scan]{stroke:#0ca678}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-bg0{stop-color:#f6f7f4}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-bg1{stop-color:#edefea}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-f{stop-color:#12b886}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-b0{stop-color:#0ca678}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-b1{stop-color:#2fd39a}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) .u2c-glow{fill:#12b886}
+:is(.proto.pv.u2.light .u2-connect-art,.u4.light .addf-scan) [data-art-scan]{stroke:#0ca678}
 .proto.pv.u2.light .howto.u2-connect-art .wait small{color:#5d6573}
 /* 시안 안쪽 폭은 364 px. 그보다 좁을 때만 그림과 기다림 글을 함께 맞춘다. */
 @container (width < 364px){

@@ -46,6 +46,7 @@ type View =
   | { phase: 'form' | 'issuing' }
   | { phase: 'waiting' | 'switching' | 'joined'; ssid: string; expires: number; art: Graphic | null }
   | { phase: 'failed'; message: string }
+  | { phase: 'unsupported' }
   | { phase: 'done'; ssid: string };
 
 type Props = {
@@ -108,6 +109,11 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
     try {
       const offer = await api.newPairingOffer(signal, { network: { ssid }, ...(robotId && { robot_id: robotId }) });
       if (signal.aborted) return;
+      if (!offer.setup) {
+        setView({ phase: 'unsupported' });
+        op.abort();
+        return;
+      }
       const art = setupGraphic(offer, ssid, psk, !!robotId);
       psk = '';
       if (!art) { fail(FAIL.QR_INVALID); return; }
@@ -190,7 +196,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
       {view.phase === 'form' ? <>
         {!robotId && <h3>현장 Wi-Fi</h3>}
         <form noValidate onSubmit={(event) => void issue(event)}>
-          {!wired && <div className="wifi-fields" onChange={() => setInvalid(null)}>
+          <fieldset className="wifi-fields" disabled={wired} onChange={() => setInvalid(null)}>
             <div className="addf-field"><label className="addf-lab" htmlFor={fieldId + '-ssid'}>망 이름</label>
               <span className="wifi-input wifi-ssid">
                 <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0" /></svg>
@@ -207,7 +213,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
                 </button>
               </span>
             </div>
-          </div>}
+          </fieldset>
           {skip && <label className="wifi-skip"><input type="checkbox" data-wifi-skip checked={wired} onChange={(event) => {
             setWired(event.currentTarget.checked); setInvalid(null); setShow(false);
           }} />Wi-Fi 없이 (유선 · 이미 연결)</label>}
@@ -217,6 +223,15 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
         </form>
         {!phone && !robotId && !wired && <p>폰 화면을 쓰려면 폰 앱에서 로봇 연결을 여세요.</p>}
       </> : view.phase === 'issuing' ? <p className="wifi-notice" role="status">QR 을 만드는 중</p>
+        : view.phase === 'unsupported' ? <>
+          <p className="wifi-notice" role="alert">{skip
+            ? '이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요'
+            : '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.'}</p>
+          <button className="addf-pri wifi-primary" type="button" onClick={() => {
+            setWired(!!skip);
+            reset();
+          }}>{skip ? '유선 · 이미 연결 선택' : '새 QR'}</button>
+        </>
         : view.phase === 'failed' ? <>
           <p className="wifi-notice" role="alert">{view.message}</p>
           <button className="addf-pri wifi-primary" type="button" onClick={reset}>새 QR</button>

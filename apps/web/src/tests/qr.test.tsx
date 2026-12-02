@@ -213,7 +213,8 @@ describe('PC 로봇 추가 흐름 (W101)', () => {
     expect(calls.filter((c) => c.path.endsWith('/send-to-phone')).map((c) => [c.method, c.path, c.body])).toEqual([['POST', '/pairing/offer/of1/send-to-phone', { code: OFFER.code }]]);
     expect(calls.some((c) => c.path.includes(OFFER.code))).toBe(false);
     expect($('[data-u2-how]')!.textContent).toBe(HOW);   // 한 문장(같은 뜻 두 번 없음 · mai 20:04)
-    expect($('[data-u2-wait]')!.textContent).toMatch(/^기다리는 중 \(남은 시간 \d:\d\d\)$/);
+    expect($('[data-u2-wait]')!.textContent).toBe('기다리는 중');
+    expect($('[data-u2-qr] [data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
     expect($('[data-u2-phone]')!.textContent).toMatch(/^폰에 보냄 · \d\d:\d\d$/);
     st = 'READ';
     await tick();

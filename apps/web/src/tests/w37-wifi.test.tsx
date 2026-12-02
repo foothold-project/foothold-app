@@ -49,7 +49,7 @@ function issueOffer(wifiOnly = false) {
   return { issue, expires_at, code };
 }
 
-async function enter(box: HTMLElement) {
+async function fillWifi(box: HTMLElement) {
   const ssid = box.querySelector<HTMLInputElement>('[data-wifi-ssid]');
   const psk = box.querySelector<HTMLInputElement>('[data-wifi-psk]');
   expect(ssid).toBeTruthy();
@@ -60,6 +60,11 @@ async function enter(box: HTMLElement) {
       input.dispatchEvent(new Event('input', { bubbles: true }));
     }
   });
+  return { ssid: ssid!, psk: psk! };
+}
+
+async function enter(box: HTMLElement) {
+  await fillWifi(box);
   await act(async () => box.querySelector<HTMLButtonElement>('[data-wifi-make]')!.click());
 }
 
@@ -90,13 +95,53 @@ it.each([['PC', pc], ['phone', phone]] as const)('%s renders the registration QR
   });
 });
 
-it('keeps phone delivery available for the PC QR without Wi-Fi', async () => {
+it('locks Wi-Fi fields in place, restores their values, and keeps the wired QR available', async () => {
   const { issue } = issueOffer();
   await panel(pc(), async (box) => {
-    await act(async () => box.querySelector<HTMLInputElement>('[data-wifi-skip]')!.click());
-    await act(async () => box.querySelector<HTMLButtonElement>('[data-wifi-make]')!.click());
+    const { ssid, psk } = await fillWifi(box);
+    const skip = box.querySelector<HTMLInputElement>('[data-wifi-skip]')!;
+    const make = box.querySelector<HTMLButtonElement>('[data-wifi-make]')!;
+    const eye = box.querySelector<HTMLButtonElement>('.wifi-eye')!;
+    const form = make.form!;
+    const fieldset = ssid.closest('fieldset')!;
+    expect(fieldset.disabled).toBe(false);
+    await act(async () => skip.click());
+    expect(fieldset.disabled).toBe(true);
+    expect(fieldset.contains(psk)).toBe(true);
+    expect(fieldset.contains(eye)).toBe(true);
+    expect(fieldset.contains(skip)).toBe(false);
+    expect(fieldset.contains(make)).toBe(false);
+    expect(new FormData(form).has('ssid')).toBe(false);
+    expect(new FormData(form).has('wifi-password')).toBe(false);
+    await act(async () => skip.click());
+    expect(fieldset.disabled).toBe(false);
+    expect(ssid.value).toBe('현장망');
+    expect(psk.value).toBe(secret);
+    await act(async () => skip.click());
+    await act(async () => make.click());
     expect(issue).toHaveBeenCalledWith(expect.any(AbortSignal));
     expect(box.querySelector('[data-u2-phone]')).toBeTruthy();
+  });
+});
+
+it.each([['PC', pc], ['phone', phone]] as const)('%s offers wired QR when the server omits Wi-Fi setup', async (_device, view) => {
+  const issue = vi.spyOn(api, 'newPairingOffer').mockResolvedValue({
+    offer_id: 'offer', code: 'w'.repeat(24), expires_at: new Date(Date.now() + 300_000).toISOString(),
+  });
+  await panel(view(), async (box) => {
+    await enter(box);
+    const alert = box.querySelector('[role="alert"]')!;
+    expect(alert.textContent).toBe('이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요');
+    expect(box.querySelector('[data-wifi-qr]')).toBeNull();
+    expect(qrInputs).not.toHaveBeenCalled();
+    const wired = alert.nextElementSibling as HTMLButtonElement;
+    expect(wired.textContent).toBe('유선 · 이미 연결 선택');
+    await act(async () => wired.click());
+    expect(box.querySelector<HTMLInputElement>('[data-wifi-skip]')?.checked).toBe(true);
+    expect(box.querySelector<HTMLFieldSetElement>('.wifi-fields')?.disabled).toBe(true);
+    expect(issue).toHaveBeenCalledTimes(1);
+    await act(async () => box.querySelector<HTMLButtonElement>('[data-wifi-make]')!.click());
+    expect(issue).toHaveBeenNthCalledWith(2, expect.any(AbortSignal));
   });
 });
 

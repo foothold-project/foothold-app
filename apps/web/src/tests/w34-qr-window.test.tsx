@@ -64,9 +64,10 @@ it('폰으로 보내면 실제 전달에 성공한 시각을 잠깐 보여 주�
 
 it('QR 이 만료되면 상태 줄의 돌기와 조회가 멎고 새 QR 로 다시 기다린다', async () => {
   const { offer, poll } = await open(2500);
-  expect(row().textContent).toContain('기다리는 중 (남은 시간 0:03)');
+  expect(row().textContent).toBe('기다리는 중');
+  expect($('[data-u2-qr] [data-u2-left]').textContent).toBe('0:03 남음 · 한 번만 씀');
   await advance(1000);
-  expect(row().textContent).toContain('0:02');
+  expect($('[data-u2-qr] [data-u2-left]').textContent).toBe('0:02 남음 · 한 번만 씀');
   await advance(1500);
   expect(row().textContent).toContain('QR 시간이 지났습니다');
   expect(row().querySelector('.addf-spin')).toBeNull();
@@ -81,7 +82,8 @@ it('QR 이 만료되면 상태 줄의 돌기와 조회가 멎고 새 QR 로 다�
   offer.mockImplementationOnce(async () => issue('of2', 60_000));
   await click('[data-u2-new]');
   expect(offer).toHaveBeenCalledTimes(2);
-  expect(row().textContent).toContain('기다리는 중 (남은 시간 1:00)');
+  expect(row().textContent).toBe('기다리는 중');
+  expect($('[data-u2-qr] [data-u2-left]').textContent).toBe('1:00 남음 · 한 번만 씀');
   expect(document.querySelectorAll('[data-u2-code]')).toHaveLength(6);
 });
 
