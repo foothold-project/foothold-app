@@ -25,6 +25,8 @@ export type MissionReport = {
   runs: ReportRun[]; checks: ReportCheck[];
 };
 
+/** 끝 배터리 주의선(%) · 설계 2·3 차 C-1 과 같은 값(dayrehearse 가 다시 내보냄: 보고서 화면이 무거운 임무 탭 계산을 끌어오지 않게 여기 둠) */
+export const LOW_BAT = 35;
 const iso = (ms: number) => new Date(ms).toISOString();
 const ALL: CheckKey[] = ['OVERLAP', 'DOCK_CROWD', 'LOW_BATTERY', 'LATE', 'PHYSICS'];
 const KIND_TEXT = { FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as const;
@@ -43,7 +45,7 @@ export function rehearsalReport(r: DayResult, o: { id: string; day: string; floo
     checks: [
       { key: 'OVERLAP', count: r.conflicts.length, items: r.conflicts.map((c) => ({ t: iso(c.t), robots: [c.a, c.b], text: `${n(c.a)} · ${n(c.b)} ${KIND_TEXT[c.kind]} · 간격 ${c.gap_m} m`, x: c.at.x, y: c.at.y, floor_id: c.floor })) },
       { key: 'DOCK_CROWD', count: r.dock.length, items: r.dock.map((c) => ({ t: iso(c.t), robots: [c.a, c.b], text: `${n(c.a)} · ${n(c.b)} 1 분 안 같은 입구`, x: c.at.x, y: c.at.y, floor_id: c.floor })) },
-      { key: 'LOW_BATTERY', count: r.lowBattery, items: r.runs.filter((x) => x.endBattery < 35).map((x) => ({ t: iso(x.end), robots: [x.robot], text: `${n(x.robot)} 끝 배터리 ${x.endBattery} %` })) },
+      { key: 'LOW_BATTERY', count: r.lowBattery, items: r.runs.filter((x) => x.endBattery < LOW_BAT).map((x) => ({ t: iso(x.end), robots: [x.robot], text: `${n(x.robot)} 끝 배터리 ${x.endBattery} %` })) },
       { key: 'LATE', count: null, items: [] },
       { key: 'PHYSICS', count: null, items: [] },
     ],
@@ -113,3 +115,72 @@ export function keepReport(r: MissionReport) {
   const l = [r, ...keptReports().filter((x) => x.id !== r.id)].slice(0, KEEP);
   try { localStorage.setItem(KEY, JSON.stringify(l)); return true; } catch { return false; }
 }
+
+/* ── 보고서 화면(팀장 12/02 19:16 승인 시안 r1 · r2 · r3) 이 쓰는 계산 ── */
+
+/** r1 예행 보고서 표: 임무마다 한 줄(횟수 · 한 번 평균 분 · 길이 · 가장 낮은 끝 배터리 · 로봇 · 처음 ~ 끝) */
+export type DayRow = { scenario_id: string; count: number; minutes: number | null; walk_m: number | null; low_battery: number | null; robots: string[]; first: string; last: string | null };
+export function dayRows(r: MissionReport): DayRow[] {
+  const by = new Map<string, ReportRun[]>();
+  for (const x of r.runs) by.set(x.scenario_id, [...(by.get(x.scenario_id) ?? []), x]);
+  return [...by.entries()].map(([id, l]) => {
+    const mins = l.map((x) => x.minutes).filter((x): x is number => x != null), bats = l.map((x) => x.end_battery_pct).filter((x): x is number => x != null);
+    const ends = l.map((x) => x.end).filter((x): x is string => !!x).sort();
+    return { scenario_id: id, count: l.length, minutes: mins.length ? Math.round(mins.reduce((a, b) => a + b, 0) / mins.length) : null, walk_m: l.find((x) => x.walk_m != null)?.walk_m ?? null,
+      low_battery: bats.length ? Math.min(...bats) : null, robots: [...new Set(l.map((x) => x.robot_id))], first: l.map((x) => x.start).sort()[0], last: ends[ends.length - 1] ?? null };
+  });
+}
+
+/** 실제 실행 하나에 맞댈 예행 출동: 같은 일정 칸이 먼저, 없으면 같은 로봇이 30 분 안에 시작한 출동. 가장 최근 예행 보고서부터 */
+export function planFor(reports: MissionReport[], a: { slot_id: string | null; robot_id: string | null; start: string; scenario_id?: string | null }): { report: MissionReport; run: ReportRun } | null {
+  const plans = reports.filter((r) => r.kind === 'REHEARSAL').sort((x, y) => y.made_at.localeCompare(x.made_at));
+  for (const r of plans) { const run = a.slot_id ? r.runs.find((x) => x.slot_id === a.slot_id) : undefined; if (run) return { report: r, run }; }
+  const t = Date.parse(a.start);
+  for (const r of plans) {
+    const run = r.runs.find((x) => x.robot_id === a.robot_id && (!a.scenario_id || x.scenario_id === a.scenario_id) && Math.abs(Date.parse(x.start) - t) <= 30 * 60_000);
+    if (run) return { report: r, run };
+  }
+  return null;
+}
+
+/** r2 · r3 지점 줄: 예행 도착 · 실제 도착 · 차이(초) · 까닭. 까닭은 실제 기록에서(실패 단계 · 이 지점에서 더 늘어남 · 앞 지점 지연이 이어짐) */
+export type SideRow = { idx: number; name: string | null; plan_s: number | null; real_s: number | null; diff_s: number | null; why: string };
+/** 차이를 「같음」 으로 볼 초 · 앞 지점보다 이만큼 더 늘면 그 지점 까닭 */
+export const SAME_S = 30;
+export function sideRows(plan: ReportRun | null, real: ReportRun | null, fails: Record<number, string> = {}): SideRow[] {
+  const idx = [...new Set([...(plan?.points ?? []), ...(real?.points ?? [])].filter((p) => p.name || real?.points.some((q) => q.idx === p.idx)).map((p) => p.idx))].sort((a, b) => a - b);
+  let prev = 0;
+  return idx.map((i) => {
+    const p = plan?.points.find((x) => x.idx === i), q = real?.points.find((x) => x.idx === i);
+    const plan_s = p?.arrive_s ?? null, real_s = q?.arrive_s ?? null, diff_s = plan_s != null && real_s != null ? real_s - plan_s : null;
+    let why = fails[i] ?? (q?.result === 'FAIL' ? '할 일을 마치지 못함' : q && q.result === 'NOT_REACHED' ? '도착 기록 없음' : '');
+    if (!why && diff_s != null && diff_s > SAME_S) why = diff_s - prev > SAME_S ? `이 지점에서 ${Math.round((diff_s - prev) / 6) / 10} 분 더 걸림` : '앞 지점 지연이 이어짐';
+    if (diff_s != null) prev = diff_s;
+    return { idx: i, name: p?.name ?? q?.name ?? null, plan_s, real_s, diff_s, why };
+  });
+}
+/** 처음 늦어진 지점이 표에서 몇 번째 줄인가(1 부터) · 없으면 null */
+export const firstLate = (rows: SideRow[]) => { const i = rows.findIndex((x) => x.diff_s != null && x.diff_s > SAME_S); return i >= 0 ? i + 1 : null; };
+
+/** 저장: 이 브라우저에 먼저 두고 서버(POST /mission-reports)에도 올림. 서버에 칸이 없거나(404) 못 닿으면 이 브라우저에만 */
+export async function storeReport(r: MissionReport, post: (w: { id: string; kind: ReportKind; day: string; floor_id: string | null; run_id: string | null; body: Record<string, unknown> }) => Promise<unknown>): Promise<'server' | 'local' | 'none'> {
+  const local = keepReport(r);
+  try {
+    await post({ id: r.id, kind: r.kind, day: r.scope.day, floor_id: uuidOr(r.scope.floor_id), run_id: uuidOr(r.scope.run_ids[0] ?? null), body: r as unknown as Record<string, unknown> });
+    return 'server';
+  } catch (e) {
+    if ((e as { code?: string }).code === 'MISSION_REPORT_EXISTS') return 'server';
+    return local ? 'local' : 'none';
+  }
+}
+const uuidOr = (x: string | null) => (x && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(x) ? x : null);
+/** 읽기: 서버 것과 이 브라우저 것을 id 로 합침(서버가 먼저). 서버를 못 읽으면 이 브라우저 것만 */
+export async function findReports(day: string | null, get: (q: URLSearchParams) => Promise<{ items: { body: unknown }[] }>): Promise<MissionReport[]> {
+  const local = keptReports().filter((r) => !day || r.scope.day === day);
+  let remote: MissionReport[] = [];
+  try { const q = new URLSearchParams({ limit: '100' }); if (day) q.set('day', day); remote = (await get(q)).items.map((x) => parseReport(x.body)).filter((x): x is MissionReport => !!x); } catch { /* 옛 서버 · 끊김: 이 브라우저 것만 */ }
+  const seen = new Set(remote.map((r) => r.id));
+  return [...remote, ...local.filter((r) => !seen.has(r.id))];
+}
+/** 현지 날짜 yyyy-mm-dd(UTC 날짜는 06:00 KST 가 전날로 감) */
+export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');

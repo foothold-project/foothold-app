@@ -6,6 +6,7 @@ import type { Action, Assignment, AssignmentCreate, ApiError, Approval, Approval
 // 구역 지키기 1차(RB-ZONE-WEB 11-12) — 타입은 계약 생성물 그대로(정본 apps/server/ZONES.md)
 export type { ScenarioMapUpdate as MapUpdate, ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
 import type { ZoneGrid, MapSimulationTwin as SimTwin, ZoneOverlaps } from '../../contracts/ts';
+import type { MissionReportList, MissionReportRecord, MissionReportWrite } from '../../contracts/ts';
 import type { GaitName } from '../../contracts/ts';
 /** GET /robots/archived 한 줄(계약 ts 에 아직 없음 · W4 계약 메모 그대로) */
 export type ArchivedRobot = { id: string; name: string; model: string; simulation: boolean; demo: boolean; robot_serial: string | null; owner: { id: string; display_name: string } | null; archived_at: string };
@@ -362,6 +363,9 @@ export const api = {
   dropSlot: (id: string, cancel?: AbortSignal) => call<void>('DELETE', `/schedule/slots/${encodeURIComponent(id)}`, undefined, { cancel }),
   availability: (start: string, end: string, cancel?: AbortSignal) => call<RobotAvailabilityList>('GET', `/robots/availability?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`, undefined, { cancel }),
   estimate: (p: EstimateRequest, cancel?: AbortSignal) => call<Estimate>('POST', '/estimates', p, { cancel }),
+  /** 예행 · 실제 임무 보고서(fh.mission-report/1). 같은 id 다시 = 409 MISSION_REPORT_EXISTS. 옛 서버(칸 없음)는 404 → 부른 쪽이 이 브라우저에만 둠 */
+  missionReports: (q: URLSearchParams, cancel?: AbortSignal) => call<MissionReportList>('GET', `/mission-reports?${q}`, undefined, { cancel }),
+  saveMissionReport: (p: MissionReportWrite, cancel?: AbortSignal) => call<MissionReportRecord>('POST', '/mission-reports', p, { cancel }),
   // 배정(05 §6.4, S5b). 총괄 = 바로 ACTIVE, 운영 관리자 = PENDING + 시나리오 배정 결재. 남의 로봇 403, 없음 404, 같은 로봇·판이 ACTIVE·PENDING 이면 409 ASSIGNMENT_EXISTS, 보관 시나리오 422
   /** robot 없음 = 조직 전체(서버에 시나리오 거르기가 없어 부른 쪽이 scenario_id 로 거른다). archived = 휴지통·삭제된 시나리오의 배정 이력까지(§5.1 — scenario_id·판 null) */
   assignments: (robot: string | null, cancel?: AbortSignal, archived = false) => pages<Assignment>(`/assignments?${robot ? `robot_id=${encodeURIComponent(robot)}&` : ''}${archived ? 'archived=true' : ''}`.replace(/[?&]$/, ''), cancel),
