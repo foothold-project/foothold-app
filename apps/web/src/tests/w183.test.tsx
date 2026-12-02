@@ -93,6 +93,17 @@ describe('W183 설정: 빈 상태 글 · 「서버에 값 없음」 없음', () 
     await open('crowd', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, busy_hours: [], dup_inspect_min: 240 } } });
     clean(body());
   });
+  // C6(팀장 12/02 14:30 · 12/03 그림 「아…」 「저…」): 30 분 칸은 이름보다 좁아 줄임표로 잘렸음 → 칸 옆에 이름을 다 씀
+  it('혼잡 시간: 좁은 칸은 이름을 칸 밖 옆에 다 씀 · 넓은 칸은 칸 안', async () => {
+    await open('crowd', { 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, dup_inspect_min: 240, busy_hours: [
+      { day: 'mon', start: '07:00', end: '07:30', label: '아침 출근' }, { day: 'mon', start: '13:00', end: '16:00', label: '설비 반입' }, { day: 'tue', start: '23:30', end: '24:00', label: '저녁' }] } } });
+    const labs = [...box.querySelectorAll('[data-crowd-lab]')] as HTMLElement[];
+    expect(labs.map((x) => x.textContent)).toEqual(['아침 출근', '저녁']);
+    expect(labs[1].style.right).not.toBe('');   // 끝(24:00) 쪽은 칸 왼쪽에
+    expect(box.querySelectorAll('[data-crowd-out]').length).toBe(2);
+    const wide = [...box.querySelectorAll('.tl2 b')].find((x) => !x.hasAttribute('data-crowd-out'))!;
+    expect(wide.textContent).toBe('설비 반입');
+  });
   it('원본에 빈 상태 글 · 「서버에 값 없음」 자리가 남지 않음(폰 설정 판 포함)', () => {
     for (const src of [u9src, stSrc, fieldSrc]) {
       for (const bad of EMPTY.slice(1)) expect(src, bad).not.toContain(bad);

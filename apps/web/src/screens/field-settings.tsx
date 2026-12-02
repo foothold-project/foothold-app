@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DependencyList, type FormEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type DependencyList, type FormEvent, type ReactNode } from 'react';
 import type { BusyHour, Event as FhEvent, OrgSettingsPatch } from '../../../contracts/ts';
 import { ApiFail, api, notBuilt, type OrgNet, type SiteNetwork } from '../api';
 import type { AppDownload, SystemInfo } from '../../../contracts/ts';
@@ -259,6 +259,8 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
 const DAYS: [BusyHour['day'], string][] = [['mon', '월'], ['tue', '화'], ['wed', '수'], ['thu', '목'], ['fri', '금'], ['sat', '토'], ['sun', '일']];
 // 막대 눈금 06:00 ~ 24:00(1400 px). 기본 혼잡 시간의 밤 교대 21:45 ~ 22:30 까지 막대로 보이게 22 시 끝에서 늘림(12/02 A4)
 const H0 = 6, H1 = 24, PX_H = 1400 / (H1 - H0);
+/** 혼잡 칸 이름 폭 어림(12.5 px 굵은 한글 한 자 ≈ 13 px · 칸 안 여백 8 px 둘) */
+export const crowdLabelW = (s: string) => [...s].reduce((n, ch) => n + (/[가-힣]/.test(ch) ? 13 : 7.5), 0) + 16;
 const hours = (hm: string) => { const [h, m] = hm.split(':').map(Number); return h + m / 60; };
 export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cancel?: AbortSignal; mobile?: boolean }) {
   const org = useOrgSettings(cancel), list = org.v?.busy_hours, dup = org.v?.dup_inspect_min;
@@ -309,10 +311,14 @@ export function Crowd({ admin, cancel, mobile = false }: { admin: boolean; cance
     {!mobile && <div style={{position:"relative",height:"22px",marginBottom:"8px"}}>{Array.from({ length: (H1 - H0) / 2 + 1 }, (_, i) => <span key={i} style={{position:"absolute",left:`${48 + i * 2 * PX_H}px`,transform:"translateX(-50%)",fontSize:"12.5px",fontWeight:600,color:"#9aa19d"}}>{two(H0 + i * 2)}:00</span>)}</div>}
     {!mobile && DAYS.map(([d, name]) => <div key={d} className="row" style={{gap:"20px",marginBottom:"10px"}}><span style={{width:"28px",fontSize:"15px",fontWeight:800}}>{name}</span>
       <div className="tl2" style={{width:"1400px"}}>{(list ?? []).filter((x) => x.day === d).map((x) => {
-        const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end));
-        return b > a && <b key={`${x.start}-${x.end}-${x.label}`} style={{left:`${(a - H0) * PX_H}px`,width:`${(b - a) * PX_H}px`}} title={`${x.start} ~ ${x.end}`}>
-          {admin && hours(x.start) >= H0 && hours(x.end) <= H1
-            ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}><span translate="no">{x.label}</span></button> : <span translate="no">{x.label}</span>}</b>;
+        const a = Math.max(H0, hours(x.start)), b = Math.min(H1, hours(x.end)), l = (a - H0) * PX_H, w = (b - a) * PX_H, canEdit = admin && hours(x.start) >= H0 && hours(x.end) <= H1;
+        // C6(팀장 12/02 14:30 · 12/03 그림 「아…」 「저…」): 칸이 이름보다 좁으면 이름을 칸 밖 옆에 다 씀(줄임표 없음 · 끝 쪽이면 왼쪽)
+        const out = w < crowdLabelW(x.label), left = l + w + 6 + crowdLabelW(x.label) > 1400;
+        const lab = <span translate="no">{x.label}</span>, key = `${x.start}-${x.end}-${x.label}`;
+        return b > a && <Fragment key={key}><b style={{left:`${l}px`,width:`${w}px`}} title={`${x.start} ~ ${x.end}`} data-crowd-out={out || undefined}>
+          {canEdit ? <button className="st-crowd-edit" type="button" aria-label={`${x.label} 고치기`} disabled={org.busy} onClick={() => edit(x)}>{out ? null : lab}</button> : out ? null : lab}</b>
+          {out && (canEdit ? <button type="button" className="st-crowd-lab" style={left ? { right: `${1400 - l + 6}px` } : { left: `${l + w + 6}px` }} tabIndex={-1} aria-hidden="true" disabled={org.busy} onClick={() => edit(x)} data-crowd-lab>{lab}</button>
+            : <span className="st-crowd-lab" style={left ? { right: `${1400 - l + 6}px` } : { left: `${l + w + 6}px` }} data-crowd-lab>{lab}</span>)}</Fragment>;
       })}</div></div>)}
     {scheduleRows.length > 0 && <ul className="st-crowd-rows">
       {scheduleRows.map((entry) => <li className="rw" key={`${entry.day}-${entry.start}-${entry.end}-${entry.label}`} data-busy>
