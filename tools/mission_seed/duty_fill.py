@@ -96,6 +96,10 @@ def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
                     break
                 if t >= block_end:   # 묶음 끝: 충전
                     swap_end = min(t + timedelta(minutes=SWAP_MIN), e)
+                    busy = [b for a, b in (taken or {}).get(r['id'], []) if a < swap_end and t < b]
+                    if busy:   # 충전 자리에 기존 칸: 그 칸 뒤로 미룸
+                        t = max(busy) + timedelta(minutes=GAP_MIN)
+                        continue
                     out.append((r, 'BATTERY_SWAP', t, swap_end, None))
                     t = swap_end
                     block_end = t + timedelta(minutes=PATROL_MIN)
