@@ -173,6 +173,8 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20 · 한 화면). 처음은 근무조. chosen = 사용자가 머리 줄을 눌러 고름
   const [fold, setFoldNow] = useState<Shift>('duty'), [chosen, setChosen] = useState(false);
   const setFold = (k: Shift) => { setFoldNow(k); setChosen(true); };
+  // M18(12/03): 관제 타일 조 넘김(u5 turnBy)과 같은 동작 · 같은 아이콘. 세로 휠 = 근무조 ↔ 대기조(목록이 그 쪽 끝일 때만 · 한 번 멈춘 뒤 새 휠 = 180 ms) · 펼친 조 머리 오른쪽 위 · 아래 단추
+  const lastWheel = useRef(-Infinity), turnRef = useRef<(d: number) => boolean>(() => false);
   // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
   const rows = railOrder(c.robots, demo, (x) => stageOf(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.key)), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
@@ -197,6 +199,23 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   const [fit, setFit] = useState({ key: '', lv: 0 }), lv = fit.key === fitKey ? fit.lv : 0, lvMax = want !== 'all' ? 0 : chosen ? 1 + rows.length : 2;
   useLayoutEffect(() => { const el = list.current; if (el && lv < lvMax && el.scrollHeight > el.clientHeight + 1) setFit({ key: fitKey, lv: lv + 1 }); });
   const runFold = fold !== 'run' && (chosen ? lv >= 1 : lv >= 2), cutN0 = chosen ? Math.max(0, lv - 1) : 0;
+  const folds = want === 'all' ? (['duty', 'rest'] as const).filter((k) => sh[k].length) : [], at = folds.indexOf(fold as 'duty' | 'rest');
+  turnRef.current = (d: number) => { const to = folds[at + d]; if (folds.length < 2 || at < 0 || !to) return false; setFold(to); return true; };
+  useEffect(() => {
+    const el = list.current; if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      const fresh = e.timeStamp - lastWheel.current > 180; lastWheel.current = e.timeStamp;
+      const room = e.deltaY > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0;
+      if (room) return;   // 목록이 그 쪽으로 더 내려갈 수 있으면 보통 스크롤
+      if (fresh && turnRef.current(Math.sign(e.deltaY))) e.preventDefault();
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  const pager = folds.length > 1 && <span className="rpage" role="group" aria-label="조 넘기기" data-rail-pager>
+    <button type="button" aria-label="이전 조" aria-disabled={at <= 0 || undefined} onClick={() => turnRef.current(-1)}>{ic(14, IC.up)}</button>
+    <button type="button" aria-label="다음 조" aria-disabled={at + 1 >= folds.length || undefined} onClick={() => turnRef.current(1)}>{ic(14, IC.down)}</button></span>;
   return <div className="pane rail"><div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl" data-rail-title><span>로봇</span> <b className="rn" data-rail-count>{rows.length}</b></span>
     <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
       <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
@@ -215,7 +234,8 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
         const cut = k === 'run' ? 0 : sh[k].filter(isCut).length;
         const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - cut}</b>{cut > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cut}</b></>}</>;
         return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
-          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
+          {!down && (can && open && pager ? <div className="rhead rfold" data-rail-open>{head}{pager}</div>   /* 펼친 조 머리 = 관제와 같은 위 · 아래 단추(M18) */
+            : can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
             {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
           {f.show.map(card)}
           {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
@@ -690,6 +710,9 @@ export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_NOMAP;
 export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
 export const KEYS_MORPH_MS = ISLAND_MORPH_MS, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
+/** R10 · R35(12/03): 큰 보기에서 조종권이 있고 키 안내가 접히면 「조종 중」 글은 머리줄 칩과 같은 말이라 숨김(W181) · 대신 키보드 아이콘 알약 하나를 남겨 다시 펼칠 자리(글 없음 · 화면 밖 이름) */
+export const KEYS_REOPEN = '키 안내 펼치기';
+const KEYS_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }} aria-hidden="true"><rect width="20" height="16" x="2" y="4" rx="2" /><path d="M6 8h.01" /><path d="M10 8h.01" /><path d="M14 8h.01" /><path d="M18 8h.01" /><path d="M8 12h.01" /><path d="M12 12h.01" /><path d="M16 12h.01" /><path d="M7 16h10" /></svg>;   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
 /** 섬 잠깐 펼쳐 보이기(W109 · 팀장 21:32): 조종권 없이 이동 · 동작 입력을 쓰면 섬이 커지며 이 글, ISLAND_PEEK_MS 뒤 원래 꼴로(크기 보간 · 컷 없음) */
 export const ISLAND_PEEK_MS = 2200;
 export { PEEK_START, PEEK_TAKE };   // 글은 rt.ts 한 곳(폰 목표점 길게 누름도 같은 글 · W119)   // GUARD d7ad3456: 아무도 안 쥔 로봇은 「회수」 가 아니라 지금 할 일
@@ -995,10 +1018,18 @@ export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
 export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 /** 「Wi-Fi 바꾸기」 자리 단추를 눌렀을 때 한 줄(기능은 다음 판 · 팀장 12/02 16:38) */
 const LINK_WORD: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
+/** 로봇 설정 「연결」 묶음의 로봇 쪽 프로그램 줄 제목(사용자 말) */
+export const AGENT_ROW = '로봇 프로그램';
+/** 관리 단추 아래 설명 · 단추마다 한 줄 */
+export const CUT_NOTE = '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.';
+export const DELETE_NOTE = '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.';
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
+/** 마지막 연결 시각 = 시안 m5 꼴 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글 */
+export const seenText = (iso: string) => { const d = new Date(iso), t = (n: number) => String(n).padStart(2, '0');
+  return Number.isNaN(d.getTime()) ? '' : `${t(d.getMonth() + 1)}/${t(d.getDate())} ${t(d.getHours())}:${t(d.getMinutes())}`; };
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1056,14 +1087,21 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
-  const owner = () => (admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);
+  //  담당 없는 실기(총괄)는 같은 줄 값 칸 아래에 담당 지정(AssignOwner) · 관리 묶음 아래 따로 두지 않음(mai 12/03 B2.3 「담당」 두 번)
+  const assignable = admin && !r.sim && !r.owner;
+  const owner = () => (assignable ? setAssign((v) => !v) : admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);
   // 연결 묶음(팀장 12/02 16:38 B2 가): 실제 · 데모 = 현장 Wi-Fi(지금 망) + 「Wi-Fi 바꾸기」 자리, 시뮬 = 시뮬 세계. 둘 다 foothold-robot 줄.
   //  망 이름 · 프로그램 판은 서버가 아직 보내지 않음(계약 RobotSummary · LiveMetrics 에 칸 없음) → 받은 것(연결 방식 · 켜짐)만, 나머지는 「서버 값 없음」
   const kind = robotKind(r, useContext(Demo).has(r.id)), simLook = kind === 'sim', live = r.online && !r.unknown;
   const m = live ? (rt.get(r.id).state?.metrics ?? null) : null, linkName = m?.link ? LINK_WORD[m.link.toLowerCase()] ?? m.link : null;
   const tree = useTree(c.cancel), loc = rt.get(r.id).state?.location ?? r.location ?? null, fp = floorsOf(tree.tree).find((x) => x.floor.id === loc?.floor_id);
   const world = fp ? `${fp.building.name} ${floorName(fp.floor.name)}` : '';
-  const agentNow = r.unknown === 'summary' ? '확인 안 됨' : live ? '켜짐' : r.status ? '끊김' : '연결 전';
+  // 실기(B2.3 · 시안 m5): 망 이름 = 서버 last_ssid · 판 = agent_version · 마지막 연결 = agent_seen_at. 값이 없으면 칸은 두고 회색 상태 글(「없음」 글 없음)
+  const real = kind === 'real', ssid = real ? r.lastSsid ?? null : null, wifiName = ssid ?? linkName;
+  const wifiWait = r.unknown === 'summary' ? '확인 안 됨' : real && !live && !r.status && !r.agentSeenAt ? '연결 전' : '연결 방식 받기 전';
+  // 로봇 프로그램 줄(mai 12/03): 실기 · 데모 · 시뮬 한 꼴 = 「판 X」 + 마지막 연결 시각(시뮬은 시뮬 서버 쪽 에이전트 판). 「켜짐」 글 없음
+  const ver = r.agentVersion ?? null, seen = r.agentSeenAt ? seenText(r.agentSeenAt) : '';
+  const verWait = r.unknown === 'summary' ? '확인 안 됨' : live || r.status || r.agentSeenAt ? '판 받기 전' : '연결 전';
   // 한 줄 = 이름 | 값 · 줄마다 아래 선(시안 B2 m5 · m6 .kv 꼴 · 상세 칸과 같은 선 · 점검표 B2.3 · S05). more = 같은 줄 값 칸 아래(담당 넘기기 목록)
   const row = (t: string, v: ReactNode, more?: ReactNode) => <div className="srow" data-u4-row={t}><span className="slab">{t}</span>{v}{more}</div>;
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind}>
@@ -1072,11 +1110,14 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
+      {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
-      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
-        : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>,
+      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{!r.owner ? '담당 지정' : <>{own ? '나' : ownerName(r)}{' · 담당자 바꾸기'}</>}{CHEV}</div>
+        /* 담당이 비었으면 「없음」 글 대신 할 일(mai 12/03 「없음」 글 금지): 총괄 = 「담당 지정」 단추 · 운영자 = 회색 「총괄이 지정합니다」 */
+        : <div className={r.owner ? 'fld' : 'fld mu2'} data-u4-owner>{own ? '나' : r.owner ? ownerName(r) : '총괄이 지정합니다'}</div>,
       /* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */
-      admin && (r.sim || !!r.owner) && <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
+      admin && (r.sim || !!r.owner) ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
@@ -1088,39 +1129,44 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
           {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <span key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
             onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>)}
+      {/* 속도 한도(mai 12/03): 시뮬 · 실기 같은 입력칸. 못 바꾸면(실기 · 권한) 같은 칸을 회색 잠금 + 까닭 한 줄(숨기지 않음) */}
       {row('속도 한도', r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
-        : speedWhy ? <b className="sval" aria-disabled="true" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
-          <small data-u4-limit-why>{speedWhy}</small></b>
-        : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
-          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
+        : <div className="sspd"><input className={speedWhy ? 'fld mu2' : 'fld'} style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: speedWhy ? undefined : 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
+          min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speedWhy ? (r.maxSpeed == null ? '' : String(r.maxSpeed)) : speed}
+          disabled={busy || !!speedWhy} aria-disabled={speedWhy ? true : undefined} title={speedWhy || undefined}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          <span className="mu2" style={{ fontSize: '13px' }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>)}
+          {speedWhy ? <span className="mu2" style={{ fontSize: '13px' }} data-u4-limit-why>{speedWhy}</span>
+            : <span className="mu2" style={{ fontSize: '13px' }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span>}</div>)}
       {row('충전 자리', <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
         save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />)}
     </div>
     <div className="sgrp" data-u4-group="link">연결</div>
     <div className="mrow">
       {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
-        : row('현장 Wi-Fi', <div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '연결 방식 받기 전'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
+        : row('현장 Wi-Fi', <div className="sline"><b className={wifiName ? 'sval' : 'sval mu2'} translate={ssid ? 'no' : undefined} data-u4-wifi={wifiName ? '' : 'wait'}>{wifiName ?? wifiWait}
+          <small>{ssid && !live ? '마지막으로 붙은 망 · 지금 연결 안 됨' : live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
-      {row('foothold-robot', <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>)}
+      {/* 줄 제목은 사용자 말(mai 12/03 B2.3 · 서비스 이름 foothold-robot 은 줄 제목에 쓰지 않음) */}
+      {row(AGENT_ROW, <b className={ver ? 'sval' : 'sval mu2'} data-u4-agent={ver ? 'ver' : 'wait'}>{ver ? <span translate="no">판 {ver}</span> : verWait}
+        <small>{[simLook ? '시뮬 서버' : '', seen ? `마지막 연결 ${seen}` : ''].filter(Boolean).join(' · ')}</small></b>)}
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);
       if (moved !== null) { setMsg({ text: moved ? `현장 Wi-Fi 를 ${moved} 로 바꿨습니다.` : '현장 Wi-Fi 를 바꿨습니다.', ok: true }); c.refresh(); }
     }} />}
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
-    <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-      <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
-      <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
-        aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
+    {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
+    <div className="smanage" data-u4-manage>
+      <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
+        <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
+      <div className="smcol"><div className="fld sdel" role="button" tabIndex={0} aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
+        <p className="mu" data-u4-delete-note>{DELETE_NOTE}</p></div>
     </div>
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
-      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}
-    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
+      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -1128,7 +1174,6 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
-    {admin && !r.sim && !r.owner && <AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
   </div>;
 }
 
@@ -1226,7 +1271,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       { duration: 280, easing: 'cubic-bezier(.2,.8,.2,1)' });
   }, [zoom]);
   useEffect(() => { if (tab !== 'drive') { setZoom(false); setRecallRear(false); } }, [tab]);
-  const [keysOn, , hoverKeys] = useKeyShow(mine, zoom);
+  const [keysOn, showKeys, hoverKeys] = useKeyShow(mine, zoom);
   const peekNeed = useRef(() => {});   // peekNeed 는 아래(까닭 계산 뒤)에서 채움
   // 조종권 없이 이동 키(방향키 · W S A D) · 걷기 모드 키(Shift+숫자)를 누르면 섬 펼침. Space(정지) · 보기 숫자 키는 그대로 · 입력은 로봇에 보내지 않음(useServerDrive 가 mine 일 때만 보냄)
   useEffect(() => {
@@ -1838,9 +1883,11 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.repeat) { if (voiceSrv) void talk.down(); else say(VOICE_NO_SERVER); } }} onKeyUp={(e) => { if (e.key === 'Enter') talk.up(); }}>
           <svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="M12 19v3" /><path d="M19 10v2a7 7 0 0 1-14 0v-2" /><rect x="9" y="2" width="6" height="13" rx="3" /></svg>{talk.phase === 'listen' ? '듣는 중' : talk.phase === 'send' ? '보내는 중' : '말하기'}</div>}
   </>;
+  // 종류 표지 한 자리(B2.3 · 시안 m5 · m6): 로봇 설정 탭은 설정 제목 옆, 그 밖 탭은 머리 줄 이름 옆. 두 곳에 함께 두지 않음(같은 정보 두 번)
+  const kindTag = demo ? DEMO : r.sim ? SIM_TAG : REAL_TAG;
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
-      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo ? DEMO : r.sim ? SIM_TAG : REAL_TAG}</span>
+      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{tab !== 'settings' && kindTag}</span>
       <span className="g dk st" data-cell="link" data-cut={cut || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{linkMain}<small>{linkSub}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>
@@ -1879,7 +1926,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         <span className="mu2 jnote" data-u4-jointnote={pose ? 'q' : down ? 'posture' : moving ? 'walk' : 'none'}>{pose ? '' : down ? (pad === 'charge' ? '관절값이 없어 충전 자세(엎드림)로 그림' : '관절값이 없어 자세 값(엎드림)으로 그림') : moving ? '관절값이 없어 걷는 속도로 걷기 꼴을 그림' : ''}</span></div>}</div>
     {tab === 'settings' ? <div className="right" data-u4-can={can || undefined}>{/* 로봇 설정도 점검처럼 오른쪽 칸(팀장 20:03 · 16) · 창(팝업) 아님 */}
       <div className="pane2 set" role="region" aria-label="로봇 설정" data-u4-tab="settings">
-        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl"><span translate="no">{r.name}</span> 로봇 설정</span></div>{/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98) */}
+        <div className="row u4-check-tools" style={{ padding: '0 0 16px' }}><span className="ttl" style={{ display: 'inline-flex', alignItems: 'center' }}><span translate="no">{r.name}</span>&nbsp;로봇 설정{kindTag}</span></div>{/* 「점검으로 돌아가기」 는 위 탭(점검)과 같은 일이라 뺌(시안 u4_5 · W98) */}
         <Settings c={c} r={r} /></div></div>
       : tab === 'check' ? <div className="right" data-u4-can={can || undefined}><Check key={r.id} c={c} r={r} meas={c.user.role === 'ORG_ADMIN' && can && d.measure ? <Measure m={d.measure} /> : null} /></div>
       : <div className="right" data-u4-can={can || undefined} {...(zoom ? { 'data-u4-zoom': '' } : {})}><div className="views" ref={viewsEl} aria-label="로봇 보기" onDoubleClick={zoomDbl} title={zoom ? undefined : '더블클릭하면 크게 봅니다'}>
@@ -1918,8 +1965,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
         {/* 큰 보기 키 안내(팀장 12:50): 들어오면 3 초 다 보이고, 그 뒤 다이나믹 아일랜드처럼 폭 · 높이가 줄며 한 줄(까닭 · 지금 상태)로. 마우스 · ? 로 다시 펼침 */}
         {merged ? <div ref={keysEl} className="isle" data-u4-keys data-u4-island="alert" data-u4-keys-hide={keysMini || undefined} data-u4-alert={isleShown} data-u4-alert-tone={isleTone} aria-live="polite" onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)}>
           {isleInner}</div>
-          : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && (goalOwns || mine) ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={keysMini ? undefined : hintText(keyHint)}>
-          {keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
+          : <div ref={keysEl} className={`g dk keys${isle === 'mini' ? ' mini' : ''}`} data-u4-keys data-u4-island={isle} data-u4-keys-hide={keysMini || undefined} data-u4-keys-cut={cutIsle || undefined} style={cutIsle ? { visibility: 'hidden' } : keysMini && goalOwns ? { display: 'none' } : undefined} data-u4-keys-goal={(keysMini && goalOwns) || undefined} onMouseEnter={() => hoverKeys(true)} onMouseLeave={() => hoverKeys(false)} title={keysMini ? undefined : hintText(keyHint)}>
+          {keysMini && mine ? <button type="button" className="kre" aria-label={KEYS_REOPEN} title={KEYS_REOPEN} onClick={showKeys} data-u4-keys-reopen>{KEYS_IC}</button>
+          : keysMini ? <div className="kmini" role="status" data-u4-keys-mini title={miniLine}>{miniLine}</div> : <div className="kin">
           <KeyLine><Hint h={keyHint} /></KeyLine></div>}</div>}
         {zoom && !merged && island}{/* 큰 보기: 알림이 없을 때 자리 없는 섬(덧말 재기용) · 알림이 있으면 위 키 안내 알약이 곧 섬(W118) */}
       </div>

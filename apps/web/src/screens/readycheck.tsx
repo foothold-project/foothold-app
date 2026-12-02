@@ -77,7 +77,7 @@ export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | n
 export const SEQ_NAME: Record<string, string> = { server: '서버', agent: 'foothold-robot', wifi: 'Wi-Fi', policy: '걷기 정책', body: '몸통', sensors: '센서', power: '배터리 · 관절' };
 export const SEQ_ORDER = ['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power'] as const;
 export const SEQ_NO_VALUE = '받기 전', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
-const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sport', start: 'START', ame2: 'AME-2' };
+const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' };
 const LINK_NAME: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
 const POSE_NAME: Record<string, string> = { STANDING: '서 있음', SITTING: '앉아 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중' };
 const STREAM_NAME: [keyof NonNullable<NonNullable<SeqLive>['metrics']>, string][] = [['cam_fps', '앞 카메라'], ['lidar_hz', '라이다'], ['depth_fps', '깊이'], ['imu_hz', 'IMU']];

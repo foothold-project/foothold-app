@@ -136,6 +136,27 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     av.mockRestore();
   });
 
+  it('M18: Rail 세로 휠 = 관제 조 넘김처럼 근무조 ↔ 대기조(같은 위 · 아래 아이콘 단추) · 목록이 더 내려가면 보통 스크롤 · 한 번 멈춘 뒤 새 휠만', () => {
+    const shifted = ON.map((r, i) => ({ ...r, shiftGroup: i % 2 ? 'STANDBY' as const : 'ON_DUTY' as const }));
+    mount('u-kim', shifted); serve(...shifted.map((r) => r.id));
+    const open = () => $$('.rail .rgrp[data-open]').map((g) => g.getAttribute('data-rail-shift'));
+    const list = $('.rail .rlist')!;
+    const wheel = (dy: number, t: number) => { const e = new WheelEvent('wheel', { deltaY: dy, bubbles: true, cancelable: true }); Object.defineProperty(e, 'timeStamp', { value: t }); act(() => { list.dispatchEvent(e); }); return e.defaultPrevented; };
+    expect(open()).toEqual(['duty']);
+    const pager = $('.rail [data-rail-shift="duty"] [data-rail-pager]')!;
+    expect([...pager.querySelectorAll('button')].map((b) => [b.getAttribute('aria-label'), b.innerHTML.includes('m6 15 6-6 6 6') ? 'up' : 'down', b.getAttribute('aria-disabled')]))
+      .toEqual([['이전 조', 'up', 'true'], ['다음 조', 'down', null]]);   // 관제 .page-controls 와 같은 이름 · 같은 IC.up · IC.down
+    expect(wheel(120, 1000)).toBe(true); expect(open()).toEqual(['rest']);   // 아래 = 다음 조(대기조)
+    expect(wheel(120, 1100)).toBe(false); expect(open()).toEqual(['rest']);   // 마지막 조 · 이어지는 휠은 그대로
+    expect(wheel(-120, 1150)).toBe(false); expect(open()).toEqual(['rest']);  // 180 ms 안 = 같은 휠 묶음(관제와 같음)
+    expect(wheel(-120, 2000)).toBe(true); expect(open()).toEqual(['duty']);
+    click($('.rail [data-rail-pager] [aria-label="다음 조"]')!); expect(open()).toEqual(['rest']);
+    // 목록에 아래로 더 내려갈 자리가 있으면 조를 넘기지 않음(보통 스크롤)
+    click($('.rail [data-rail-pager] [aria-label="이전 조"]')!); expect(open()).toEqual(['duty']);
+    Object.defineProperty(list, 'scrollHeight', { value: 900, configurable: true }); Object.defineProperty(list, 'clientHeight', { value: 400, configurable: true });
+    expect(wheel(120, 4000)).toBe(false); expect(open()).toEqual(['duty']);
+  });
+
   it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;
@@ -457,6 +478,10 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
     expect(l.map((x) => x.value)).toEqual(['연결됨', '켜짐 · 응답 38 ms', 'Wi-Fi 연결', 'START 실행 중 · 50 Hz', '서 있음', '라이다 · IMU 받는 중', '71 % · 최고 관절 온도 48 °C']);
     expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
     expect(checkLooks(l, null)).toEqual(Array(7).fill('ok'));
+  });
+  it('걷기 정책 줄 이름은 앱 공통 이름(Sport 아님 Sports · 요구 B2.2 12/03)', () => {
+    const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 71.6024, robotInfo: joints } as unknown as Robot;
+    expect(seqLines(r, true, { ...live, metrics: { ...live.metrics, gait_mode: 'sport' } }, false)[3].value).toBe('Sports 실행 중 · 50 Hz');
   });
   it('실제 · 데모 로봇이 끊기면 2 번째에서 멈추고 그 아래는 빈 동그라미 · 막힌 줄에 까닭과 할 일', () => {
     const r = { id: 'r', name: 'Go2 X', online: false, status: 'IDLE', battery: null } as unknown as Robot;
