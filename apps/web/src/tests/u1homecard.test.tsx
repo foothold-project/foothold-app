@@ -4,7 +4,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
-import { HomeCard } from '../screens/u1mission';
+import { HomeCard, endedLine } from '../screens/u1mission';
+import { setLang } from '../lang';
 import u1AppCss from '../screens/u1.app.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -42,6 +43,14 @@ describe('V15 폰 첫 화면 다음 일 카드', () => {
     act(() => b.click());
     expect(add).toHaveBeenCalledTimes(1);
   });
+  it('다음 칸은 있는데 시나리오를 받는 중이면 그리지 않음(「임무 추가」 가 비치지 않게 · 부하 05:00 그림)', async () => {
+    vi.spyOn(api, 'schedule').mockResolvedValue({ slots: [slot(30, 55)] } as never);
+    vi.spyOn(api, 'plan').mockReturnValue(new Promise(() => {}) as never);
+    box = document.createElement('div'); document.body.append(box);
+    act(() => { root = createRoot(box); root.render(<HomeCard robot="r7" add={() => {}} />); });
+    await flush();
+    expect(box.innerHTML).toBe('');
+  });
   it('일정을 받기 전에는 그리지 않음(「임무 추가」 가 잠깐 비치지 않게)', () => {
     vi.spyOn(api, 'schedule').mockReturnValue(new Promise(() => {}) as never);
     box = document.createElement('div'); document.body.append(box);
@@ -50,5 +59,17 @@ describe('V15 폰 첫 화면 다음 일 카드', () => {
   });
   it('가로 임무 칩(꺾쇠)은 펼친 칩과 같은 틈 4 · 끝 8 (915 에서 「K...」 줄던 것)', () => {
     expect(u1AppCss).toContain('.u1d .u1-chip:has(>[data-u1-chip-fold]){gap:4px!important;padding-inline-end:8px!important}');
+  });
+});
+
+describe('폰 지난 일 끝 말: 「건너뜀」 대신 까닭(팀장 12/02 04:11 · 조정 05:07)', () => {
+  it('SKIPPED · MISSED 는 서버 run_code 까닭 · 모르는 코드는 「시작 못 함」 · 영어도', () => {
+    expect(endedLine({ run_state: 'SKIPPED', run_code: 'LEASE_HELD' })).toBe('사람이 조종 중이라 미룸');
+    expect(endedLine({ run_state: 'SKIPPED', run_code: 'STOP_LATCHED' })).toBe('사람이 멈춰 둬서 미룸');
+    expect(endedLine({ run_state: 'MISSED', run_code: 'ROBOT_OFFLINE' })).toBe('로봇 연결이 끊겨 시작 못 함');
+    expect(endedLine({ run_state: 'SKIPPED', run_code: 'NEW_CODE' })).toBe('시작 못 함');
+    expect(endedLine({ run_state: 'DONE', run_code: null })).toBe('끝남');
+    for (const c of ['LEASE_HELD', 'STOP_LATCHED', 'NEW_CODE']) expect(endedLine({ run_state: 'SKIPPED', run_code: c })).not.toContain('건너뜀');
+    try { setLang('en'); expect(endedLine({ run_state: 'SKIPPED', run_code: 'LEASE_HELD' })).toBe('Held back: someone was driving'); } finally { setLang('ko'); }
   });
 });

@@ -147,6 +147,7 @@ describe('W150 (2) 알림 한 자리 · 한 줄', () => {
     vi.spyOn(api, 'slam').mockResolvedValue(null as never);
     await phone();
     push('r7', { connection: 'OFFLINE' } as Partial<ScreenState>); await flush();   // W140 run7 G1 처럼 연결 안 된 로봇(조종권을 저절로 잡지 않음)
+    act(() => FakeWS.last.recv(lease('r7', { id: 'u-kim', name: '김OO' }))); await flush();   // 남이 쥔 줄(아무도 안 쥐면 섬 글 없음 · mai 04:48)
     expect($('.u1-says .u1-who')).not.toBeNull();   // 겹 없음 = 지금 동작 그대로
     expect($('.u1-says [data-why]')).not.toBeNull();
     await menuScan();

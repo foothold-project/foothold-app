@@ -69,8 +69,10 @@ export const CAP_BLOCK = '조직 속도 상한을 넘는 명령입니다.';
 /** 조종권 요청 창 단추는 마우스·터치로만(F-TO-04 규칙 4): 키보드로 생긴 click 은 detail 0 */
 const pointerOnly = (f: () => void) => (e: MouseEvent) => { if (e.detail > 0) f(); };
 
+/** 아무도 조종권을 쥐지 않음(칩 판 「조종」 줄 · 섬에는 띄우지 않음) */
+const NO_HOLDER = '조종하는 사람 없음';
 function who(h: Holder | null, me: string) {
-  if (!h) return '조종하는 사람 없음';
+  if (!h) return NO_HOLDER;
   if (h.type === 'RUN') return '시나리오 실행 중';
   return h.id === me ? '다른 창에서 조종 중(나)' : `${h.name}님 조종 중`;
 }
@@ -629,6 +631,7 @@ function Screen(c: Ctx) {
   useEffect(() => { if (!modeNo) return; const t = window.setTimeout(() => setModeNo(''), 4000); return () => clearTimeout(t); }, [modeNo]);
   const unknown = ready && !(real && ok);
   useEffect(() => { setLong(false); if (!unknown) return; const id = window.setTimeout(() => setLong(true), 10000); return () => clearTimeout(id); }, [unknown]);
+  const whoLine = holderText(l, me, r);
   const ban = (cls: string, x: ReactNode, p: Record<string, string | boolean> = {}) => <p className={`ban ${cls}`} role="status" {...p}>{x}</p>;
   // 정지 잠금 중(시안 u1_3): 조이스틱 · 동작 줄은 숨긴다(visibility · u1.app.css). 지우지 않는 까닭: 누른 손가락 · 세대(RV-425)는 부품이 붙어 있어야 그대로 판정
   // 임무 화면(시안 u1_1 · u1_15 · 보이기만): 끝나지 않은 실행이 있고 내 조종이 아닐 때 바탕 층 지도 · 왼쪽 아래 카드 · 칩 글. 칩 글만 바꾸고 lock(조종 판정)은 그대로
@@ -767,7 +770,7 @@ function Screen(c: Ctx) {
         {see && (['rgb', 'lidar'] as const).filter((ch) => feedRefused(fs[ch])).slice(0, 1).map((ch) => ban('amb', driveFeedText(fs[ch], ch), { 'data-u1-feed-refused': ch }))}   {/* 영상 거절 글은 띠로(W133 · mai 04:24: 조종 중에도 칸은 「… 신호 없음」 한 줄) */}
         {see && (fs.rgb.why === BODY_FAULT || fs.lidar.why === BODY_FAULT) && ban('amb', MEDIA_FAULT, { 'data-u1-media-fault': true })}   {/* W133(mai 04:24): 칸은 「… 신호 없음」 한 줄 · 사람이 할 일(랜선)만 띠 한 줄 */}
         {/* 스캔 겹 · 고르기 칸이 떠 있는 동안(scanOn)은 조종 상태 두 줄(조종하는 사람 · 막는 까닭)을 쉼: 겹 · 고르기가 그 자리 한 줄(알림 한 자리 C1 · W150 run7). 겹이 없으면 그대로 */}
-        {!mine && !mapRun && !scanOn && !chip && ban('u1-who', holderText(l, me, r))}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) · 칩 판을 펼치면 판 「조종」 줄 한 곳(W182) */}
+        {!mine && !mapRun && !scanOn && !chip && !actMsg && whoLine !== NO_HOLDER && ban('u1-who', whoLine)}   {/* mai 04:48: 아무도 안 쥠 = 섬 글 없음(「없음」 글 금지 · 할 일 「조종」 은 오른쪽 단추) · 동작 결과 한 줄이 뜨면 그 하나만(섬 하나 · 하나씩) */}   {/* 임무 화면은 칩 · 카드가 같은 정보(시안 u1_1) · 칩 판을 펼치면 판 「조종」 줄 한 곳(W182) */}
         {why && !scanOn && <p className={`ban ${driveBlock(c.user, r) ? 'amb' : 'u1-info'}`} role="status"><span id={whyId} className="fh-why" data-why>{why}</span>
           {l.outgoing && <button type="button" className="banbt" disabled={l.outgoing.canceling} onClick={() => rt.cancel(r.id)}>요청 취소</button>}</p>}
         {stalled && ban('red', STALLED, { 'data-stalled': true })}

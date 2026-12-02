@@ -114,13 +114,12 @@ function useSlotGot(robot: string, key: string, pick: Choose, orphan?: (signal: 
     api.schedule(day(), Intl.DateTimeFormat().resolvedOptions().timeZone, ac.signal).then((d) => {
       const mine = d.slots.filter((x) => x.robot_id === robot && x.kind === 'CONFIRMED').sort((a, b) => a.start.localeCompare(b.start));
       const i = pick(mine), x = mine[i];
-      if (!ac.signal.aborted) setGot(true);
       if (!x && orphan) return orphan(ac.signal).then(async (m) => { if (!m || ac.signal.aborted) return; setS(m); const jobs = await jobsOf(m.wps, ac.signal); if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
-      if (!x?.scenario_id) return;
+      if (!x?.scenario_id) { if (!ac.signal.aborted) setGot(true); return; }   // 고른 칸 없음 = 받음(빈 칸) · 칸이 있으면 판 · 이름을 받은 뒤에 got(그 사이 「임무 추가」 가 비치지 않게)
       return api.plan('scenarios', x.scenario_id, x.scenario_version, ac.signal).then((p) => {
         const sc = p as Scenario, wps = sc.waypoints ?? [], m: Mission = { n: i + 1, of: mine.length, slot: x, name: sc.name, wps, mv: sc.map_version_ids?.[0] ?? sc.waypoints?.[0]?.map_version_id ?? null };
         if (ac.signal.aborted) return;
-        setS(m);   // 판 · 이름 먼저, 할 일 말은 임무를 받은 뒤
+        setS(m); setGot(true);   // 판 · 이름 먼저, 할 일 말은 임무를 받은 뒤
         return jobsOf(wps, ac.signal).then((jobs) => { if (!ac.signal.aborted && Object.keys(jobs).length) setS({ ...m, jobs }); });
       });
     }).catch(() => {});
@@ -304,11 +303,34 @@ export const ADD_MISSION_PC = '임무는 PC 임무 탭에서 추가합니다';
 export const ADD_MISSION_PC_EN = 'Add missions in the PC Missions tab';
 
 /** 지난 일 칸의 끝 말(일정 run_state) */
-const ENDED: Partial<Record<NonNullable<ScheduleSlot['run_state']>, string>> = { DONE: '끝남', FAILED: '실패', SKIPPED: '건너뜀', MISSED: '못 함' };
+const ENDED: Partial<Record<NonNullable<ScheduleSlot['run_state']>, string>> = { DONE: '끝남', FAILED: '실패' };
+/** 시작하지 않은 칸(SKIPPED · MISSED)의 까닭 = 서버 스케줄러 run_code(scheduler.py settle). 「건너뜀」 같은 말 대신 사람이 아는 까닭(팀장 12/02 04:11 · 조정 05:07). [한국어, 영어] */
+const NOT_RUN: Record<string, [string, string]> = {
+  LEASE_HELD: ['사람이 조종 중이라 미룸', 'Held back: someone was driving'],
+  STOP_LATCHED: ['사람이 멈춰 둬서 미룸', 'Held back: stopped by a person'],
+  SAFETY_STOP: ['안전 정지 중이라 미룸', 'Held back: safety stop'],
+  RUN_ACTIVE: ['다른 임무가 도는 중이라 미룸', 'Held back: another mission was running'],
+  ROBOT_OFFLINE: ['로봇 연결이 끊겨 시작 못 함', 'Not started: robot offline'],
+  WINDOW_PASSED: ['시작 시간이 지나 시작 못 함', 'Not started: start time passed'],
+  SCHEDULER_RESTARTED: ['서버를 다시 켜는 사이라 시작 못 함', 'Not started: server restarted'],
+  SERVER_BUSY: ['서버가 바빠 시작 못 함', 'Not started: server busy'],
+  REAL_ROBOT_SCHEDULE_DISABLED: ['실기 자동 시작이 꺼져 있음', 'Not started: auto start is off for real robots'],
+  CONFIRMER_NOT_ALLOWED: ['일정을 확정한 사람 권한이 없어 시작 못 함', 'Not started: confirmer lacks permission'],
+  NO_ASSIGNMENT: ['이 로봇에 임무 배정이 없어 시작 못 함', 'Not started: mission not assigned to this robot'],
+  ASSIGNMENT_INVALID: ['임무 배정이 바뀌어 시작 못 함', 'Not started: assignment changed'],
+  MULTI_FLOOR: ['여러 층 임무라 시작 못 함', 'Not started: multi-floor mission'],
+  RUN_NOT_ALLOWED: ['로봇이 시작을 거절함', 'Not started: robot refused to start'],
+};
+/** 지난 일 아래 줄: 끝남 · 실패 · 시작 못 한 까닭(모르는 코드 = 「시작 못 함」) */
+export function endedLine(slot: Pick<ScheduleSlot, 'run_state' | 'run_code'>): string {
+  const st = slot.run_state, en = langPref() === 'en';
+  if (st === 'SKIPPED' || st === 'MISSED') { const t = slot.run_code ? NOT_RUN[slot.run_code] : undefined; return t ? t[en ? 1 : 0] : en ? 'Not started' : '시작 못 함'; }
+  return (st && ENDED[st]) || '지난 일';
+}
 /** 지난 일 카드(시안 u1_1 넘기기 점의 왼쪽 칸 · 카드 꼴은 시안에 없어 같은 카드 틀): 오늘 n / m · 이름 · 끝 시각 · 일정의 끝 말 */
 export function PrevCard({ m, dots }: { m: Mission | null; dots?: ReactNode }) {
   if (!m?.slot) return null;
-  return <Card head={`오늘 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.end)} 끝`} total={0} done={0} line={(m.slot.run_state && ENDED[m.slot.run_state]) || '지난 일'} dots={dots} />;
+  return <Card head={`오늘 ${m.n} / ${m.of}`} title={m.name} right={`${hhmm(m.slot.end)} 끝`} total={0} done={0} line={endedLine(m.slot)} dots={dots} />;
 }
 /** 지금 실행 칸 바로 앞 칸(오늘 이 로봇 · 시작 순) */
 const usePrev = (robot: string, runId: string) => useSlot(robot, runId, (mine) => mine.findIndex((x) => x.run_id === runId) - 1);

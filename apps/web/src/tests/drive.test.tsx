@@ -492,7 +492,7 @@ describe('조종 화면', () => {
     expect(lastAxes()).toEqual([0, 0, 0]);
     click(btn('끝내기'));
     expect(w.of('lease.release')).toHaveLength(1);
-    expect(text()).toContain('조종하는 사람 없음');
+    expect(box.querySelector('.u1-says .u1-who')).toBeNull();   // mai 04:48: 아무도 안 쥐면 섬 글 없음(「없음」 글 금지 · 할 일 = 오른쪽 「조종」 · 칩 판에만)
   });
 
   it('잠금 사유 OUTPUT_STALLED 면 출력 지연 안내(사유만 바뀌어도 다시 그림), 사유 없음·해제면 기존 그대로(잠금 해제·STOP 그대로)', () => {
@@ -1498,7 +1498,8 @@ describe('PR #12 검토 1차', () => {
     act(() => FakeWS.last.recv(lease('r7', { id: 'u-kim', name: '김OO' })));   // 첫 state 전이라도 서버가 알린 조종권자는 보인다
     expect(text()).toContain('김OO님 조종 중');
     act(() => { FakeWS.last.recv(state('r7')); FakeWS.last.recv(lease('r7', null)); });
-    expect(text()).toContain('조종하는 사람 없음');
+    expect(text()).not.toContain('김OO님 조종 중');
+    expect(box.querySelector('.u1-says .u1-who')).toBeNull();   // mai 04:48: 비면 섬 글 없음(칩 판에만)
   });
   it('[N5] 담당 로봇이 바뀌면(목록 갱신) 같은 소켓으로 sub 를 다시 보내고, 빠진 로봇은 조종권을 돌려줌', () => {
     const mine = [ROBOTS[0], { ...ROBOTS[1], owner: 'u-lee' }, ROBOTS[2]];   // r7 이 이운영 담당이 됨

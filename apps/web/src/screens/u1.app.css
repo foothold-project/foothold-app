@@ -136,10 +136,10 @@
 /* 임무 카드(시안 u1_1 · u1_11 왼쪽 아래 값 그대로 · screens/u1mission.tsx). 남은 거리 칸은 서버 값이 없어 없음 */
 .u1d .u1-mission{position:absolute;left:12px;bottom:12px;width:300px;padding:10px 14px 9px;border-radius:18px;color:#fff;z-index:2}
 .u1d .u1-mission .row{display:flex;align-items:center}
-.u1d .u1-mission .mh{justify-content:space-between}.u1d .u1-mission .mh>.row{gap:7px;min-width:0}
+.u1d .u1-mission .mh{justify-content:space-between;gap:12px}.u1d .u1-mission .mh>.row{gap:7px;min-width:0}
 .u1d .u1-mission .mn{font-size:11px;font-weight:700;opacity:.75;white-space:nowrap}
 .u1d .u1-mission b{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.u1d .u1-mission .me{font-size:11px;font-weight:600;opacity:.75;white-space:nowrap}
+.u1d .u1-mission .me{font-size:11px;font-weight:600;opacity:.75;white-space:nowrap;flex:none}
 .u1d .u1-mission .mb{gap:4px;margin-top:9px}
 .u1d .u1-mission .mb i{flex:1;height:5px;border-radius:3px;background:rgba(255,255,255,.28)}
 .u1d .u1-mission .mb i.on{background:var(--pr)}
