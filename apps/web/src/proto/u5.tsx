@@ -911,10 +911,11 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         {view === 'tiles' && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
           onClick={() => setFront(faceTo)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(faceTo); }}>{I(16, IC.flip)}{FACE_LABEL[faceTo]}</span>}
         {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
-        {/* 팀장 12/02 14:30 A1: 타일 보기 「전면 보기」 와 같은 꼴(.flipb · 44 px) · 같은 자리(.tbr 첫 칸 = 오른쪽 칸 왼쪽 선). 고른 로봇이 없으면 자리만 두고 숨김(옆 칸이 밀리지 않게) */}
-        {view === 'map' && (picked ? <span className="btns flipb" style={isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} role="button" tabIndex={0} data-map-open={picked.x.id}
-          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(16, IC.dog)}로봇 탭에서 열기</span>
-          : <span className="btns flipb" style={{ visibility: 'hidden' }} aria-hidden="true" data-map-open-slot>{I(16, IC.dog)}로봇 탭에서 열기</span>)}
+        {/* 팀장 12/02 14:30 A1: 같은 자리(.tbr 첫 칸 = 오른쪽 칸 왼쪽 선). 고른 로봇이 없으면 자리만 두고 숨김(옆 칸이 밀리지 않게).
+            꼴 = 타일 보기 오른쪽 칸의 같은 단추(.btns.openb · 46 px · 모서리 14 · 글 14 · 아이콘 17, 12/02 A1 검증 · u5.css .tbr .openb) */}
+        {view === 'map' && (picked ? <span className="btns openb" style={isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} role="button" tabIndex={0} data-map-open={picked.x.id}
+          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(17, IC.dog)}로봇 탭에서 열기</span>
+          : <span className="btns openb" style={{ visibility: 'hidden' }} aria-hidden="true" data-map-open-slot>{I(17, IC.dog)}로봇 탭에서 열기</span>)}
         <span className={demo ? 'tgl on' : 'tgl'} role="switch" aria-checked={demo} tabIndex={0} data-demo-show onClick={() => setDemo(!demo)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDemo(!demo); } }}>데모 표시<i></i></span>
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>

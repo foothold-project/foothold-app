@@ -567,6 +567,7 @@
 .u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
 .u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}
 .u4 .isle[data-morph] .irows,.u4 .isle[data-morph] .itx{white-space:nowrap}
+.u4 .isle[data-morph] .itx *{text-overflow:clip}/* 보간 중 말줄임 없음 · 칸 밖은 섬 테가 자름(12/02 A1 검증) */
 .u4 .isle[data-morph]>.ibody,.u4 .isle[data-morph]>.kin{flex:none}/* 보간 중 안 글 칸은 못 박은 폭 그대로(islandMorph · 팀장 12/02 14:30 A1) */
 .u4 .isle .irows{display:flex;flex-direction:column;gap:10px}
 .u4 .isle .irow{display:flex;align-items:center;gap:12px;min-width:0}
