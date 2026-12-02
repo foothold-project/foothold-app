@@ -2489,6 +2489,18 @@ describe('지도 탭 D13(팀장 11/29 05:24): 머리 「새 지도 만들기」 
     act(() => setLang('en'));
     try { expect(card('현장').querySelector('[data-add-place] [translate="no"]')!.textContent).toBe('Add site'); } finally { act(() => setLang('ko')); }
   });
+  it('R39 빈 칸 = 「없음」 글 대신 할 일 · 개수: 등록 미리 보기 「첫 지도 만들기」 · 빈 휴지통 「0 개」', async () => {
+    serve(signedIn(KIM, { 'GET /trash': { status: 200, body: { items: [] } } })); await open('#/map'); await toPick();
+    await click($('[data-add-place]'));
+    const pre = $('[data-add-preview] [data-empty="site-registration"]')!;
+    expect(pre.querySelector('h2')!.textContent).toBe('첫 지도 만들기');
+    expect(pre.textContent).not.toMatch(/없습니다/); expect(pre.querySelector('[data-add-scan]')).toBeTruthy();
+    await click($('[data-add-close]'));
+    await click($('[data-seg="관리"]'));
+    const tr = $('[data-manage-trash]')!;
+    expect(tr.querySelector('[data-trash-count]')!.textContent).toBe('0 개');
+    expect(tr.textContent).not.toMatch(/없습니다/); expect(tr.querySelector('[data-trash-empty]')!.textContent).toBe('지운 현장 · 층은 여기서 복원합니다.');
+  });
   it('등록 중에 왼쪽 현장을 누르면 등록을 닫고 그 현장의 지도를 미리 본다', async () => {
     serve(signedIn(KIM)); await open('#/map'); await toPick();
     await click($('[data-add-place]'));

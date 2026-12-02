@@ -1200,7 +1200,7 @@ export const EN: Record<string, string> = {
   '휴지통을 받지 못했습니다.': 'Could not load the trash.', '휴지통을 불러오는 중…': 'Loading the trash…', '두 버전을 골라 비교합니다.': 'Pick two versions to compare.', '현재 버전': 'Current version',
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
-  '지운 장소 · 건물 · 층이 없습니다.': 'No deleted sites · buildings · floors.', '지움': 'deleted',
+  '지운 현장 · 층은 여기서 복원합니다.': 'Restore deleted sites · floors here.', '지움': 'deleted',
   '로봇을 조종해 한 바퀴 걸으면 지도가 만들어집니다.': 'Drive the robot around once and a map is made.',
   // W51 지도 탭 새 흐름(새 현장 등록 · 층 고르기 · 관리 칸 · 지형 u7 틀)
   '현장 이름과 첫 층을 정하면 그 층에 지도를 스캔하거나 올릴 수 있습니다.': 'Name the site and its first floor, then scan or upload a map for that floor.',
@@ -1211,7 +1211,7 @@ export const EN: Record<string, string> = {
   '현장 추가': 'Add site', '지도 파일 (있으면)': 'Map file (optional)', '지도 파일을 여기에 놓기': 'Drop a map file here', '.pcd · .ply · 파일이 없어도 등록할 수 있습니다': '.pcd · .ply · You can register without a file',
   '등록하면 이 층의 지도가 됩니다': 'Becomes this floor\'s map when registered', '올릴 지도가 없나요?': 'No map to upload?', '등록한 뒤 이 층을 로봇으로 스캔합니다': 'Scan this floor with a robot after registering',
   '등록하면 목록에 썸네일과 3D 보기가 바로 생깁니다.': 'The list shows its thumbnail and 3D view right after registering.', '파일이 없으면 등록 뒤 스캔 화면으로 이어집니다.': 'Without a file, the scan screen opens after registering.',
-  '이 층에는 아직 지도가 없습니다': 'This floor has no map yet', '등록하면 바로 스캔을 시작할 수 있습니다': 'You can start scanning right after registering', '등록하고 스캔하기': 'Register and scan',
+  '첫 지도 만들기': 'Make the first map', '로봇으로 스캔하거나 왼쪽에 지도 파일을 놓습니다': 'Scan with a robot or drop a map file on the left', '등록하고 스캔하기': 'Register and scan',
   '지도 받기': 'Download map', '고른 층의 지금 지도를 파일로 받습니다. 올리기는 「현장 추가」 와 지도 없는 층에서 합니다.': 'Download the current map of the chosen floor. Upload from Add site or a floor without a map.',
   '고르기에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.': 'Choose a floor with a map in Pick to download it here.', '평면도': 'Floor plan',
   '실측 지도 없이 시험할 지형을 새 지도로 만듭니다.': 'Make a test terrain as a new map without a measured map.', '어떤 로봇으로 스캔할까요': 'Which robot should scan?', '파일을 받지 못했습니다.': 'Could not download the file.',
