@@ -382,9 +382,10 @@ class StopRequest(Contract):
 
 
 # START · AME-2 저수준 제어 중 누를 수 있는 동작 (팀장 11/26 08:01 · 동작표 action-table-1126).
-# Greet (인사 · L1+A) 는 순정 SDK 번호가 없어 START 실행기에서만 된다.
+# 팀장 12/01 00:09 · 00:35: 앱 일곱 동작 (앉기 · 일어서기 · 엎드리기 · 기지개 · 악수 · 하트 · 인사) 은 어떤 모드에서도 된다.
+# 일어서기 StandUp 은 실행기 L2+A (서 있으면 에이전트가 키 없이 끝낸다).
 LowlevelGestureAction = Literal['Stretch', 'Hello', 'Heart', 'Greet']
-LowlevelAction = Literal['Sit', 'RiseSit', 'StandDown', LowlevelGestureAction, 'Damp']
+LowlevelAction = Literal['Sit', 'RiseSit', 'StandUp', 'StandDown', LowlevelGestureAction, 'Damp']
 
 # 음성 명령 (A6 · 11/29 mai 결정: 서버 안 STT, 소리는 밖으로 나가지 않는다).
 # POST /api/v1/robots/{id}/voice 에 녹음 조각을 그대로 올린다 (Content-Type audio/webm · audio/ogg · audio/wav ·
@@ -1352,7 +1353,7 @@ class ScreenPing(ScreenEnvelope):
 # Experimental Go2 high-level requests; SDK success is not physical completion.
 Go2ActionName = Literal['Damp', 'BalanceStand', 'StopMove', 'StandUp', 'StandDown', 'RecoveryStand', 'Euler', 'Sit', 'RiseSit', 'SpeedLevel', 'Hello', 'Stretch', 'Content', 'Dance1', 'Dance2', 'SwitchJoystick', 'Pose', 'Scrape', 'FrontFlip', 'FrontJump', 'FrontPounce', 'Heart', 'StaticWalk', 'TrotRun', 'EconomicGait', 'LeftFlip', 'BackFlip', 'HandStand', 'FreeWalk', 'FreeBound', 'FreeJump', 'FreeAvoid', 'ClassicWalk', 'WalkUpright', 'CrossStep', 'AutoRecoverySet', 'AutoRecoveryGet', 'SwitchAvoidMode', 'CheckMode', 'SelectMode', 'Greet']
 
-# 순정 (FACTORY) 에서 안 되는 동작: SDK 번호를 모름 → FACTORY_UNSUPPORTED (화면은 회색)
+# 옛 이름 (서버는 더 쓰지 않음). 팀장 12/01 00:09: 순정에서도 일곱 동작을 거절하지 않는다. Greet 은 에이전트가 순정 Scrape (1029) 로 보낸다 (04219fd2).
 FactoryUnsupportedAction = Literal['Greet']
 # 저수준 중에도 켜는 읽기 전용 순정 SDK 조회 (팀장 11/26 10:19 · #498 그대로). 실행기 키가 아니다
 LowlevelQuery = Literal['CheckMode', 'AutoRecoveryGet']

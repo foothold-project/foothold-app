@@ -2496,8 +2496,7 @@ class Realtime:
         else:
             if peer.state.get('control') == 'LOWLEVEL' and msg.action not in get_args(C.LowlevelAction) + get_args(C.LowlevelQuery):
                 raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 이 동작을 쓸 수 없습니다.')
-            if peer.state.get('control') != 'LOWLEVEL' and msg.action in get_args(C.FactoryUnsupportedAction):
-                raise LeaseError('FACTORY_UNSUPPORTED', '이 동작은 START 저수준 제어 중에만 쓸 수 있습니다.')
+            # 순정의 인사 (Greet) 는 거절하지 않는다 (팀장 12/01 00:09 「모드 때문에 안 됨 금지」 · 에이전트가 Scrape 로).
         if msg.action != 'RiseSit' and self.sitting(peer):
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         if (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
