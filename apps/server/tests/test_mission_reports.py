@@ -35,3 +35,18 @@ def test_shape_is_checked(client, seeded):
     huge = body('a4', blob='x' * (C.MISSION_REPORT_MAX_BYTES + 1))
     assert client.post(f'{P}/mission-reports', headers=one, json=huge).status_code == 400
     assert client.post(f'{P}/mission-reports', json=body('a5')).status_code == 401
+
+
+def test_list_by_day_range(client, seeded):
+    """기록 탭 기간(오늘 · 7 일 · 30 일): from · to 두 날 포함, 거꾸로 된 기간은 400."""
+    one = auth(client, 'one')
+    for i, day in enumerate(['2026-11-03', '2026-11-20', '2026-12-02']):
+        b = body(f'r{i}'); b['day'] = day
+        assert client.post(f'{P}/mission-reports', headers=one, json=b).status_code == 201
+    got = client.get(f'{P}/mission-reports?from=2026-11-20&to=2026-12-02', headers=one)
+    assert got.status_code == 200, got.text
+    assert sorted(x['id'] for x in got.json()['items']) == ['r1', 'r2']
+    assert [x['id'] for x in client.get(f'{P}/mission-reports?from=2026-12-01', headers=one).json()['items']] == ['r2']
+    assert [x['id'] for x in client.get(f'{P}/mission-reports?to=2026-11-03', headers=one).json()['items']] == ['r0']
+    bad = client.get(f'{P}/mission-reports?from=2026-12-02&to=2026-11-20', headers=one)
+    assert bad.status_code == 400 and bad.json()['error']['code'] == 'VALIDATION'

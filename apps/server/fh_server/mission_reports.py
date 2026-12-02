@@ -33,10 +33,18 @@ def install(app, DB, Identity, fail):
 
     @app.get('/api/v1/mission-reports', response_model=C.MissionReportList)
     def listing(auth: Identity, db: DB, day: date | None = None, floor_id: UUID | None = None, run_id: UUID | None = None,
-                kind: C.MissionReportKind | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50):
+                kind: C.MissionReportKind | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 50,
+                start: Annotated[date | None, Query(alias='from')] = None, end: Annotated[date | None, Query(alias='to')] = None):
+        # from · to: 기록 탭 기간(오늘 · 7 일 · 30 일)의 보고서. 두 날 모두 포함
+        if start is not None and end is not None and start > end:
+            fail(400, 'VALIDATION', '시작 날은 끝 날보다 늦을 수 없습니다.')
         query = select(MissionReport).where(MissionReport.org_id == auth[0].org_id)
         if day is not None:
             query = query.where(MissionReport.day == day)
+        if start is not None:
+            query = query.where(MissionReport.day >= start)
+        if end is not None:
+            query = query.where(MissionReport.day <= end)
         if floor_id is not None:
             query = query.where(MissionReport.floor_id == floor_id)
         if run_id is not None:
