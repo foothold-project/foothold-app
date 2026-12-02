@@ -238,6 +238,10 @@
 /* 지도 보기 고른 로봇(팀장 13:58): 이름표 · 오른쪽 줄을 타일 .sel 과 같은 초록으로. 이름표는 누르면 로봇 탭 */
 .u5 .mk3{pointer-events:auto;cursor:pointer}
 .u5 .mk3.sel .lb{border-color:#00c389;box-shadow:0 0 0 3px rgba(0,195,137,.28)}
+/* 대기조 점(팀장 12/02 17:28): 이름 없는 작은 점 · 올리거나 고르면 이름표 */
+.u5 .mk3[data-dot] .lb{display:none}
+.u5 .mk3[data-dot] i{width:8px;height:8px;border-radius:50%;background:#a9b8c6;box-shadow:0 0 0 2px rgba(7,9,11,.55)}
+.u5 .mk3.sim[data-dot] i{background:#4c9bff}
 .u5 .rrow[aria-pressed="true"]{box-shadow:inset 3px 0 0 #00c389;background:rgba(0,195,137,.08)}
 .proto.light .u5 .mk3.sel .lb{border-color:#18A07E;box-shadow:0 0 0 3px rgba(24,160,126,.22)}
 .proto.light .u5 .rrow[aria-pressed="true"]{box-shadow:inset 3px 0 0 #18A07E;background:rgba(24,160,126,.08)}
@@ -319,5 +323,7 @@
 .proto.light .u5 .mk3.r .lb{border-color:#E04A2F}
 .proto.light .u5 .mk3.o .lb{border-color:#D9A21F}
 .proto.light .u5 .mk3.sim .lb{border-color:#2F6FE0}
+.proto.light .u5 .mk3[data-dot] i{background:#5E6662;box-shadow:0 0 0 2px rgba(255,255,255,.9)}
+.proto.light .u5 .mk3.sim[data-dot] i{background:#2F6FE0}
 .u5 .alist{flex:1;min-height:0;display:flex;flex-flow:column wrap;overflow:hidden;column-gap:40px}
 .u5 .alist .al{width:100%}

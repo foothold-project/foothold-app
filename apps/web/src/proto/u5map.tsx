@@ -8,7 +8,8 @@ import { STATUS_NAME } from '../fake';
 import { rt } from '../rt';
 import { TEX_LOOK, K, OX, OY, SITE_PX_H, SITE_PX_W, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, ringLine, sitePose, toWorld, toneSite, type Body, type Walk } from './site';
 import { follow, robotLight, type Held } from './tileview';
-import { GROUP, IC, ic, isFake, stateWord, type TileFacts } from './u5';
+import { GROUP, IC, ic, isFake, stateWord, tileBadge, tileUrgent, type TileFacts } from './u5';
+import { railGroup, shiftBuckets } from '../screens/u4/railgroup';
 import { controlPick } from '../screens/control';
 import { routeOf, runOf, type Route, type Run } from '../screens/u4/route';
 
@@ -71,6 +72,13 @@ export function groupTags<T extends { id: string; x: number; y: number; hw: numb
   const out = new Map<number, TagGroup<T>>();
   vis.forEach((L, i) => { const r = find(i); const g = out.get(r); if (g) g.ids.push(L.id); else out.set(r, { head: vis[r], ids: [L.id] }); });
   return [...out.values()];
+}
+
+/** 대기조 점(팀장 12/02 17:28): 대기조 로봇은 지도에서 이름 없는 작은 점. 고른 로봇 · 마우스를 올린 로봇 · 경고 · 주의 · 끊김(놓치면 안 됨)은 이름표.
+ *  대기조 = 오른쪽 목록과 같은 나눔(shiftBuckets · 임무 중이면 조와 상관없이 임무 중). 점은 묶음 「K-06 외 N」 셈에 들지 않음 */
+export function mapDots(all: readonly TileFacts[], sel: string, hov: string | null): Set<string> {
+  const rest = shiftBuckets(all, (f) => railGroup(tileBadge(f)), (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo).rest;
+  return new Set(rest.filter((f) => f.x.id !== sel && f.x.id !== hov && tileUrgent(f) == null).map((f) => f.x.id));
 }
 
 /** 겹치는 곳 문턱(m): 두 동선이 이 거리 안으로 다가오면 겹침. 앱 · 서버에 동선끼리 거리 문턱이 따로 없어(SIM_ROUTE_CONFLICT 는 거리 값만 실어 옴),
@@ -265,7 +273,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const cv = useRef<HTMLCanvasElement>(null), marks = useRef<HTMLDivElement>(null), now = useRef(all);
   // 고른 로봇(controlPick): 3D 고리 강조 · 고르면 지금 카메라에서 그 로봇으로 날아감(컷 없음 · 팀장 13:58)
-  const picked = useRef(sel), flyTo = useRef<((id: string) => void) | null>(null), zoomTo = useRef<((id: string) => void) | null>(null);
+  const picked = useRef(sel), hov = useRef<string | null>(null), flyTo = useRef<((id: string) => void) | null>(null), zoomTo = useRef<((id: string) => void) | null>(null);
   picked.current = sel;
   useEffect(() => { if (sel) flyTo.current?.(sel); }, [sel]);
   const goHome = useRef<(() => void) | null>(null);
@@ -386,6 +394,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
+      const dots = mapDots(now.current, picked.current, hov.current);
       const seen = new Set<string>(), vis: { id: string; el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
       for (const f of now.current) {
         const p = poseOf(f), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
@@ -402,6 +411,11 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
         v.copy(R.g.position); v.y += R.top + 2; v.project(cam);
         const on = v.z < 1 && Math.abs(v.x) < 1.1 && Math.abs(v.y) < 1.1;
         el.style.display = on ? '' : 'none'; if (!on) continue;
+        if (dots.has(f.x.id)) {   // 대기조 점: 이름표 칸 · 묶음 · 겹침 피하기에서 빠지고 로봇 머리 위 제자리
+          if (el.dataset.dot == null) { el.dataset.dot = ''; delete el.dataset.grp; const t = el.querySelector<HTMLElement>('[data-more]'); if (t) t.textContent = ''; const st = el.querySelector<HTMLElement>('i'); if (st) st.style.height = ''; }
+          el.style.transform = `translate(${(((v.x + 1) / 2) * w).toFixed(1)}px,${(((1 - v.y) / 2) * h).toFixed(1)}px) translate(-50%,-100%)`; continue;
+        }
+        if (el.dataset.dot != null) { delete el.dataset.dot; delete el.dataset.fw; }
         // bh = 이름표 칸(.lb) 높이만. 예전 el 높이 − STEM 은 지난 틀에 늘린 줄기(STEM + lift)까지 넣어 칸을 키워 LIFT_MAX 에 걸리고 겹친 채 남음(실서버 live-0953 K-02 를 K-06 이 가림)
         // 묶음 머리는 글이 짧아지므로(「외 n」) 묶기 재는 폭은 혼자일 때 잰 폭(data-fw). 짧아진 폭으로 재면 묶음이 풀렸다 다시 묶이며 깜빡임
         if (!el.dataset.grp || !el.dataset.fw) el.dataset.fw = String(el.offsetWidth || 120);
@@ -462,7 +476,14 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
   };
   // 이름표 누름: 혼자인 이름표 = 로봇 탭 · 묶음 이름표(data-grp) = 그 묶음으로 다가감
   const tagPress = (el: HTMLElement, id: string) => { if (el.dataset.grp) zoomTo.current?.(id); else open(id); };
-  return <div className="big st3" ref={box} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}
+  // 마우스를 올린 로봇(대기조 점 → 이름표): 이름표 위면 그 로봇, 아니면 로봇 머리 둘레(robotAt · 점이 이름표로 바뀌어도 같은 자리라 오락가락 없음)
+  const hover = (e: { clientX: number; clientY: number; target: EventTarget }) => {
+    const on = (e.target as HTMLElement).closest?.<HTMLElement>('[data-r3]'), m = marks.current;
+    if (on) { hov.current = on.dataset.r3 ?? null; return; }
+    if (!m) return; const b = m.getBoundingClientRect(), k = m.offsetWidth ? b.width / m.offsetWidth : 1;
+    hov.current = robotAt(m, (e.clientX - b.left) / (k || 1), (e.clientY - b.top) / (k || 1));
+  };
+  return <div className="big st3" ref={box} onPointerMove={hover} onPointerLeave={() => { hov.current = null; }} data-from-mini={from ? '' : undefined} data-focus={focus || undefined}
     data-routes={new Set(lines.map((l) => l.id)).size} data-overlaps={marksAt.length} data-lines={show ? 'on' : 'off'}>
     <canvas id="site" ref={cv} aria-label="현장 3D" onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
       onClick={(e) => { if (e.detail >= 2) return; const id = hit(e); first.current = id; if (id) controlPick.set(id); }} onDoubleClick={(e) => { const id = first.current ?? hit(e); first.current = null; if (id) open(id); }}></canvas>
