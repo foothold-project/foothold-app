@@ -349,6 +349,31 @@ describe('시안 그림이 없는 묶음', () => {
     for (const b of [...box.querySelectorAll('.proto.u9 button[type="submit"]')]) { expect(b.classList.contains('btnp')).toBe(true); expect(b.closest('.ph')).not.toBeNull(); }
     for (const sw of box.querySelectorAll('.proto.u9 input[role="switch"]')) expect(sw.nextElementSibling?.classList.contains('sw')).toBe(true);
   });
+  it('현장 연결: 저장된 네트워크 0 개 · 최근 끊김 0 번은 빈 칸 대신 개수 · 할 일(점검 B5.1)', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); localStorage.removeItem('fh.linkcuts');
+    await open(ADMIN, 'network');
+    expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개 · 「네트워크 추가」 로 현장 Wi-Fi · 유선 · LTE 를 넣으세요.');
+    expect($('[data-u9-cut-zero]').textContent).toContain('최근 끊김 0 번');
+    act(() => root?.unmount()); root = null; box.remove();
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); await open(OP, 'network');
+    expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개');   // 운영자: 할 일 없이 개수만(아래 「총괄만 바꿀 수 있습니다」)
+  });
+  it('영어판: 현장 연결 「N 번 잰 가운데 값」 · 안전 스위치 꼬리 「(실기)」 가 한글로 남지 않음(점검 R41)', () => {
+    expect(en('5 번 잰 가운데 값')).toBe('Median of 5');
+    expect(en('(실기)')).toBe('(real)');
+  });
+  it('시스템: 서버 답을 받기 전에는 서버 몫 칸을 그리지 않음(빈 값 칸이 떴다 접히던 것 · 점검 M04c · S06)', async () => {
+    let answer: (() => void) | null = null;
+    serve({}); const base = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => String(input).includes('/system/info') ? new Promise<Response>((ok) => { answer = () => ok(new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'x', detail: {} } }), { status: 404 })); }) : base(input, init));
+    await open(ADMIN, 'system');
+    expect(box.querySelector('[data-u9-system]')).toBeNull();
+    expect(box.querySelector('[data-u9-fw]')).toBeNull();
+    expect(box.querySelector('[data-v="server"]')).toBeNull();
+    expect($('[data-v="web"]')).not.toBeNull();
+    await act(async () => { answer?.(); }); await flush();
+    expect(box.querySelector('[data-u9-system]')).toBeNull();   // 이 몫이 없는 서버: 그대로(틀이 튀지 않음)
+  });
   it('로봇: 조직 기준값 · 조종권 · 시뮬 값이 각자 u9 칸에 · 시스템은 앱 내려받기 · 판 · 실기 펌웨어(B5)', async () => {
     serve({ 'GET /org/settings': { status: 200, body: ORG }, 'GET /robots': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'robot');

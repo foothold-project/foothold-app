@@ -56,6 +56,10 @@ export const EN: Record<string, string> = {
   "최근 끊김": "Recent drops",
   "서버 답 없음": "Server not answering",
   "끊김 중": "Still down",
+  "저장된 현장 네트워크 0 개": "0 site networks saved",
+  "저장된 현장 네트워크 0 개 · 「네트워크 추가」 로 현장 Wi-Fi · 유선 · LTE 를 넣으세요.": "0 site networks saved · Use Add network to put in the site Wi-Fi · wired · LTE.",
+  "최근 끊김 0 번": "0 recent drops",
+  "이 기기 기준 · 끊기면 시각과 까닭이 여기 쌓입니다": "This device · drops are listed here with time and reason",
   "위에 있는 네트워크부터 연결합니다.": "Networks higher in the list connect first.",
   "위에 있는 네트워크부터 연결합니다. 끌어서 순서를 바꿀 수 있습니다.": "Networks higher in the list connect first. Drag to reorder.",
   "이름(예: 공장 A 동 · 64 자까지)": "Name (e.g. Plant A · up to 64 chars)",
@@ -75,6 +79,7 @@ export const EN: Record<string, string> = {
   "실기 0~1 · 시뮬 0~0.5 m/s": "Real 0~1 · sim 0~0.5 m/s",
   "시뮬 0~0.5 m/s · 이보다 느린 명령은 0": "Sim 0~0.5 m/s · slower commands become 0",
   "PC 조종 빠른 이동 끄기 (실기)": "Turn off fast PC drive (real)",
+  "(실기)": "(real)",   // 설정 › 안전 스위치 이름 뒤 꼬리(settings.tsx · 점검 R41)
   "클립 보관": "Clip retention",
   "기간이 지난 영상은 기록에서 지움": "Clips past the period are removed from records",
   "사건 기록": "Event records",
@@ -1929,6 +1934,7 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   [/^어제$/, () => 'Yesterday'],
   [/^(\d+\/\d+) 에 바꿈$/, (m) => `Changed ${m[1]}`],
   [/^(\d+) ms · (\d+) 번 잰 가운데 값$/, (m) => `${m[1]} ms · median of ${m[2]}`],
+  [/^(\d+) 번 잰 가운데 값$/, (m) => `Median of ${m[1]}`],   // 설정 › 현장 연결 「서버까지 연결됨」 작은 글(점검 R41)
   [/^마지막 점검 ([\d:]+) · (\d+) 초 걸림$/, (m) => `Last checked ${m[1]} · took ${m[2]} s`],
   [/^임무 중 로봇은 (\d+) 초 뒤 그 자리에 멈춥니다$/, (m) => `Robots on a mission stop in place after ${m[1]} s`],
   [/^(?:(.+) 부터 · )?연결 끊김 대기 시간 (\d+) 초$/, (m) => `${m[1] ? `Since ${m[1]} · ` : ''}link loss wait ${m[2]} s`],
