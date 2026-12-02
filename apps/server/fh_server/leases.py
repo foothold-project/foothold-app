@@ -124,6 +124,9 @@ class RobotLease:
     stop_gen: int = 0
     stop_ref: int = 0  # causal server STOP reference; never wrap or reuse for grants
     latched: bool = True
+    # 사람이 누른 STOP (cause user_stop) 뒤 아직 풀린 보고가 없음 (팀장 12/03 04:20). 이미 잠긴 로봇에 누른 STOP 은
+    # 에이전트 latch_cause (처음 건 까닭) 를 바꾸지 않으므로 예약 실행 (scheduler.latch_kind) 이 이 값도 본다.
+    user_stop: bool = False
     # ORG_ADMIN recall (11/29): (admin who recalled, USER actor it was taken from or None, whether that
     # actor's lease was granted, that actor's A4 (duration, until) or None). lease.return hands the lease
     # back through the same safe handover, with the same period end (the remaining time goes on).
@@ -230,7 +233,7 @@ class Arbiter:
             effects += [Effect(h.actor.connection, robot, body)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
-        elif tr and tr.actor and (cause == 'admin_takeover' or notice == 'same_user_handover'):
+        elif tr and tr.actor and (cause in ('admin_takeover', 'scheduled_run') or notice == 'same_user_handover'):
             effects += [self.effect(tr.actor.connection, robot, t='lease.result', request_id=None, result='CANCELED')]
         if op is not None and (h or tr):
             # A forced take names the ORG_ADMIN who took it as the other party.
@@ -270,6 +273,13 @@ class Arbiter:
         r.transfer = Transfer(actor, self.clock() + 2, r.stop_ref, req, hold=cause in HOLD_CAUSES,
                               granted=req is not None if granted is None else granted)
         return effects
+
+    def preempt(self, robot):
+        """예약 칸이 사람 조종권을 거둔다 (시뮬 · 데모만, 팀장 12/03 04:20 「조종권은 테스트로 잡은 것이지 실제 업무가
+        아니다」). 쥔 사람 · 넘겨받는 중인 사람 · 요청은 모두 끝나고, 평소 넘김 그대로 lease null → STOP (scheduled_run,
+        HOLD: 잠그지 않음) → 0 확인 뒤 RUN. 쥐었던 화면은 cause scheduled_run 을 받는다. 실기 칸은 부르지 않는다."""
+        self.robot(robot).recall = None
+        return self.begin(robot, None, op='RELEASE', cause='scheduled_run', notice='scheduled_run')
 
     def held(self, other, actor, message='다른 연결이 조종 중입니다.'):
         detail = None if other is None else {'client_kind': other.client, 'same_user': other.user == actor.user}
@@ -544,6 +554,8 @@ class Arbiter:
         r = self.robot(robot)
         tr, r.transfer = r.transfer, None
         r.stop_ref = min(MAX_SAFE_INTEGER, r.stop_ref + 1)
+        if cause == 'user_stop':
+            r.user_stop = True
         effects = [self.effect('agent', robot, t='stop', by_user_id=actor.user, stop_ref=r.stop_ref, cause=cause)]
         if tr and tr.request:
             effects += self.result(robot, tr.request, 'CANCELED')
@@ -557,6 +569,8 @@ class Arbiter:
                 or type(stop_ref) is not int or not 0 <= stop_ref <= MAX_SAFE_INTEGER):
             return []
         r.stop_gen, r.latched = max(r.stop_gen, stop_gen), latched
+        if latched is False:
+            r.user_stop = False
         tr = r.transfer
         if (not tr or self.clock() >= tr.deadline or not (latched or tr.hold) or applied != [0, 0, 0]
                 or stop_ref != tr.stop_ref):

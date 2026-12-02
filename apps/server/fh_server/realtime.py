@@ -1894,7 +1894,13 @@ class Realtime:
             rid = next((key for key, value in self.agents.items() if value is peer), None)
             record = self.arbiter.robots.get(rid)
             holder = record.holder if record else None
-            if not holder or holder.holder_type != 'USER' or holder.lease_id != body.get('lease_id'):
+            if not holder or holder.lease_id != body.get('lease_id'):
+                return True
+            if holder.holder_type != 'USER' and not (
+                    # 시뮬 · 데모 예약 칸 (팀장 12/03 04:20): 칸이 잡은 RUN lease 로 자동 잠금 (조종권 놓음 · 끊김) 풀기만.
+                    # 칸이 preempt 표시를 단다 (scheduler.begin · latch_kind). cmd 는 여전히 USER lease 만.
+                    body.get('t') == 'unlock' and holder.holder_type == 'RUN' and holder.actor is None
+                    and peer.simulation and (self.__dict__.get('scheduled_runs', {}).get(rid) or {}).get('preempt')):
                 return True
         if body.get('t') in ('run.start', 'run.control'):
             # 실기 · 데모 같은 관문. 현장 승인 · 서버 조종 켬은 지금처럼 실기에만.

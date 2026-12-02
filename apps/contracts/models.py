@@ -2665,7 +2665,10 @@ class ScreenLeaseUpdate(Contract):
     # robot's assignee taking it back (owner_takeover, 11/29), to the same person's other device
     # (same_user_handover, 11/29 20:09), or when the requested period (H1 · TODAY) ended
     # (lease_period_end, A4 11/29). holder.client_kind: 'web' | 'app' (None for a RUN holder).
-    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end'] | None = Field(default=None, exclude_if=lambda v: v is None)
+    # 시뮬 · 데모 로봇의 예약 칸 (팀장 12/03 04:20): 시작 60 초 전 쥔 화면에 scheduled_run_soon (조종권은 그대로),
+    # 시각이 되어 서버가 거두면 scheduled_run.
+    cause: Literal['admin_takeover', 'owner_takeover', 'same_user_handover', 'lease_period_end',
+                   'scheduled_run_soon', 'scheduled_run'] | None = Field(default=None, exclude_if=lambda v: v is None)
     # 이 화면 사용자가 누를 조종권 단추 (11/29 D11). 서버가 받는 사람마다 넣는다.
     lease_actions: LeaseAction | None = Field(default=None, exclude_if=lambda v: v is None)
 
@@ -4092,7 +4095,8 @@ SCENARIOLESS_KINDS = ('BATTERY_SWAP', 'MAINTENANCE')
 SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 # 예약 실행 상태. STARTING 은 서버가 칸을 잡고 시작 중 (다시 켜면 MISSED SCHEDULER_RESTARTED).
 # SKIPPED 까닭: LEASE_HELD · RUN_ACTIVE · NO_ASSIGNMENT · ASSIGNMENT_INVALID ·
-#   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
+#   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · USER_STOP (시뮬 · 데모 칸: 사람이 누른 STOP 으로 잠김.
+#   조종권 놓음 · 끊김 같은 자동 잠금은 예약 실행이 풀고 시작한다, 12/03) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
 #   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐) ·
 #   SHIFT_HANDOVER_HOLD (교대 전 shift_handover_min 분, 교대에 드는 로봇의 새 순찰 시작 보류). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
