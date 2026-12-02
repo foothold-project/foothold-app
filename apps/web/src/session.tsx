@@ -60,20 +60,11 @@ const ENDED = '로그인이 끝났습니다. 다시 로그인하세요.';
 // HTML이 먼저 그린 스플래시를 첫 화면 위에서 한 번만 걷는다(W31).
 export function connectBoot() {
   const splash = document.getElementById('fh-splash');
-  const fill = splash?.querySelector<HTMLElement>('.boot-fill');
-  if (!splash || !fill) return;
+  if (!splash) return;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let shownAt: number | undefined;
   let ready = false;
   return {
     active: () => splash.isConnected,
-    startSession: () => {
-      const timer = window.setTimeout(() => {
-        shownAt = performance.now();
-        fill.hidden = false;
-      }, 180);
-      return () => clearTimeout(timer);
-    },
     screenReady: () => {
       if (ready) return;
       ready = true;
@@ -86,10 +77,7 @@ export function connectBoot() {
       };
       if (motion.matches) return exit();
       // 뒤의 화면을 한 프레임 그린 후 페이드를 시작한다.
-      const afterPaint = () => requestAnimationFrame(() => requestAnimationFrame(exit));
-      const hold = shownAt === undefined ? 0 : shownAt + 150 - performance.now();
-      if (hold > 0) setTimeout(afterPaint, hold);
-      else afterPaint();
+      requestAnimationFrame(() => requestAnimationFrame(exit));
     },
   };
 }
@@ -161,11 +149,9 @@ export function Root({ boot }: { boot?: ReturnType<typeof connectBoot> } = {}) {
     addEventListener('pagehide', away); addEventListener('pageshow', back);
     const fail = (e: ApiFail) => { if (!leaving) toLogin(e.status === 401 ? undefined : e.message, e.status !== 401); };
     const brief = (e: ApiFail) => e.status !== 401 && !e.said && (e.status === 0 || e.status >= 500);
-    const stopFillTimer = boot?.startSession();
     api.session().catch((e: ApiFail) => (leaving || !brief(e) ? Promise.reject(e) : new Promise((r) => { setTimeout(r, SESSION_RETRY_MS); }).then(() => (leaving ? Promise.reject(e) : api.session()))))
-      .finally(stopFillTimer)
       .then(enter).catch(fail);
-    return () => { stopFillTimer?.(); removeEventListener('pagehide', away); removeEventListener('pageshow', back); };
+    return () => { removeEventListener('pagehide', away); removeEventListener('pageshow', back); };
   }, []);
   const logout = () => api.logout().then(() => toLogin(),
     (e: ApiFail) => (e.status === 401 ? toLogin() : setSt((s) => (s.at === 'app' ? { ...s, note: `로그아웃하지 못했습니다. ${e.message}` } : s))));
