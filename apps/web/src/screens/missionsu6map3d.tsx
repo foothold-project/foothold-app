@@ -9,8 +9,9 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../contracts/ts';
 import { ApiFail } from '../api';
 import { useTheme } from '../theme';
-import { CLAY_CAM, clayCam, clayCoat, clayBox, clayFocus, clayLight, clayShade, claySpan, withDraco } from '../clay3d';
-import { floorZ, modelBytes, modelOf, worldGroup } from './map3d';
+import { CLAY_CAM, clayCam, clayBox, clayCoat, clayFocus, claySpan } from '../clay3d';
+import { decodeMapModel, disposeMapScene, floorZ, modelBytes, modelOf, readFactoryModel, worldGroup } from './map3d';
+import { mapLook } from '../maplook';
 import type { Route } from './missiontab';
 import { MIN_UP, surfaceGoal, PICK_NOTE, type Hit } from '../goalpick';
 import { floorMeshes } from '../proto/tileview';
@@ -137,16 +138,17 @@ export const useRouteView = (route: Route) => useContext(RouteView) ?? route;
 /** 이 판을 3D 로 그릴지(모형 sha 있음) */
 export const has3D = (v?: MapVersion | null) => !!modelOf(v);
 
-/** 점토 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
+/** 3D 칸: 모형을 받아 시안 시점에서 시작해(칸 크기가 바뀌면 다시) 투영을 ready 로 넘긴다. 못 그리면 off.
  *  W130: 이 칸(tabIndex 0)에 초점이 있을 때만 WASD · 방향키를 받는다(글 입력칸 · Space 는 건드리지 않음). 왼쪽 끌기 = 둘러보기(끈 뒤 click 은 먹음) · 휠 = 앞뒤.
  *  children(경로 · 지점 겹)은 이 칸 안에 놓여 키 · 끌기가 겹 위에서도 닿는다. data-cam = 지금 카메라(x,y,z,yaw,pitch · 시험 · 사진 확인용) */
-export function MissionMap3D({ v, ready, off, children, label, still }: { v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string; still?: boolean }) {
+export function MissionMap3D({ v, ready, off, children, label, still, factory = false }: { factory?: boolean; v: MapVersion; ready: (p: Proj | null) => void; off: (why: string) => void; children?: ReactNode; label?: string; still?: boolean }) {
   const host = useRef<HTMLDivElement>(null), look = useRef<((light: boolean) => void) | null>(null), [, light] = useTheme(), lightNow = useRef(light);
   lightNow.current = light;
   useEffect(() => { look.current?.(light); }, [light]);   // 판이 바뀌면 빛만 다시 입히고 다시 그림
   useEffect(() => {
     let live = true, gl: THREE.WebGLRenderer | null = null, ro: ResizeObserver | null = null, unbind = () => {};
     const stop = new AbortController(), scene = new THREE.Scene();
+    let pickModel: THREE.Group | null = null;
     ready(null);
     (async () => {
       let buf: ArrayBuffer;
@@ -155,23 +157,25 @@ export function MissionMap3D({ v, ready, off, children, label, still }: { v: Map
         return off(e instanceof ApiFail ? e.message : '3D 모형을 받지 못했습니다.');
       }
       try {
-        const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-        const g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
-        if (!live) return;
+        const approved = await decodeMapModel(buf);
+        if (!live) { disposeMapScene(approved); return; }
+        const painted = factory ? await readFactoryModel(stop.signal).catch(() => null) : null;
+        if (!live) { disposeMapScene(approved); if (painted) disposeMapScene(painted); return; }
+        const root = painted ?? approved;
+        const z = floorZ(approved, v), model = worldGroup();
+        model.add(root); scene.add(model);
+        // 질감판은 표시용이다. 지점 높이와 누른 표면은 등록 판에서 잰다.
+        if (painted) { pickModel = worldGroup(); pickModel.add(approved); clayCoat(approved); }
+        const surface = pickModel ?? model;
         try { gl = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { return off('이 브라우저에서 3D 를 그릴 수 없습니다.'); }
         const el = host.current!;
         gl.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); gl.outputColorSpace = THREE.SRGBColorSpace;
-        if (gl.shadowMap) { gl.shadowMap.enabled = true; gl.shadowMap.type = THREE.PCFSoftShadowMap; }
         el.prepend(gl.domElement);
-        const z = floorZ(g.scene, v), model = worldGroup(); model.add(g.scene); scene.add(model);
-        clayCoat(g.scene);
-        const { c, size } = clayFocus(g.scene, clayBox(model));
-        const hemi = new THREE.HemisphereLight(), sun = new THREE.DirectionalLight(); scene.add(hemi, sun, sun.target);
-        if ('localClippingEnabled' in gl) gl.localClippingEnabled = true;
-        clayShade(scene, sun, size, z, v, c);
+        const appearance = mapLook(gl, scene, root, model, z, v);
+        const { c, size } = clayFocus(approved, clayBox(surface));
         const span = claySpan(size), cam = clayCamera(c, span, z, 1);
         cam.far = Math.max(cam.far, span * 8 + 200); cam.near = 0.05;
-        const floorAt = floorAtOf(model), named = floorMeshes(model).length > 0;
+        const floorAt = floorAtOf(surface), named = floorMeshes(surface).length > 0;
         const at = (q: { x: number; y: number }) => { const hz = named ? floorAt(q.x, q.y) : NaN; return Number.isFinite(hz) ? hz : z; };
         // 걷기: 지금(cur) · 목표(goal) 자세. 빠르기 = 판 크기에 맞춤(작은 집 2 m/s · 큰 공장 60 m/s 까지) · Shift 세 배
         const cur = walkOf(cam), goal = walkOf(cam), held = new Set<Move>(), speed = Math.min(60, Math.max(2, span * 0.12));
@@ -183,7 +187,7 @@ export function MissionMap3D({ v, ready, off, children, label, still }: { v: Map
           // 위에서 내려다봄(60° 넘게 숙임) = 지붕 너머 실내 허용(옛 topIndoor) · 그 밖은 가림 검사
           const top = cur.pitch < -Math.PI / 3;
           ready({ w, h, to: (q) => toScreen(cam, [q.x, q.y], at(q), w, h) ?? [-9999, -9999], from: (s) => fromScreen(cam, s, z, w, h),
-            pick: (s) => surfaceAt(cam, s, w, h, model, floorAt, top) });
+            pick: (s) => surfaceAt(cam, s, w, h, surface, floorAt, top) });
         };
         // 틀 돌기: 쥔 키 · 따라가는 중일 때만(가만히 있으면 그리지 않음)
         let raf = 0, last = 0;
@@ -230,18 +234,17 @@ export function MissionMap3D({ v, ready, off, children, label, still }: { v: Map
             el.removeEventListener('click', ck, true); el.removeEventListener('wheel', wh);
           };
         }
-        const g0 = gl;
-        look.current = (l) => { clayLight(g0, hemi, sun, g.scene, l); draw(); };
-        clayLight(g0, hemi, sun, g.scene, lightNow.current);
+        look.current = (l) => { appearance.apply(l); draw(); };
+        appearance.apply(lightNow.current);
         ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(draw); ro?.observe(el);
         draw();
       } catch { if (live) off('3D 모형을 읽지 못했습니다.'); }
     })();
     return () => {
       live = false; stop.abort(); ro?.disconnect(); look.current = null; unbind();
-      scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); const mt = m.material as (THREE.Material & { map?: THREE.Texture }) | undefined; mt?.map?.dispose(); mt?.dispose?.(); });
+      disposeMapScene(scene); if (pickModel) disposeMapScene(pickModel);
       if (gl) { gl.dispose(); gl.forceContextLoss(); gl.domElement.remove(); }
     };
-  }, [v.id, modelOf(v), still]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [v.id, modelOf(v), still, factory]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <div ref={host} style={{ position: 'absolute', inset: 0 }} data-map3d-mission tabIndex={still ? undefined : 0} aria-label={label ? `${label} · 3D` : '3D 지도'}>{children}</div>;
 }

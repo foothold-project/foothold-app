@@ -140,6 +140,9 @@ export const placeLabels = (list: readonly Place[], name: (p: Place) => string) 
 };
 /** 지도 탭 데모 판(시안 공장 그림을 깐다): 데모 SIM 현장 안의 데모 건물(mapTabSite 와 같은 규칙). 실제 현장(REAL)은 서버 판 그대로 */
 export const demoBoard = (s: MapSite, b: MapBuilding) => purposeOf(s) !== 'REAL' && !!mapTabSite(s)?.buildings.some((x) => x.id === b.id);
+/** 관제 질감판과 좌표를 공유하는 데모 공장 1층. 다른 시뮬 세계의 데모 판은 자체 모형을 쓴다. */
+export const factoryDemo = (p?: Place) => p?.building.sim_world_id === 'factory_site'
+  && p.floor.level === 1 && demoBoard(p.site, p.building);
 /** act = 안내 옆 단추 하나(휴지통으로 옮긴 뒤 «되돌리기») */
 export type Msg = { text: string; ok?: boolean; act?: { label: string; run: () => void } } | null;
 export const Note = ({ m }: { m: Msg }) => (m ? <p className={`fh-msg${m.ok ? ' ok' : ''}`} role={m.ok ? 'status' : 'alert'}>{m.text}

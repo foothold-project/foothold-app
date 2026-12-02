@@ -2210,8 +2210,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect($('[data-open-map]')).toBeNull(); expect($('[data-open-history]')).toBeNull(); expect($('[data-pv-fade]')).toBeNull();   // 지도 없음에서 지도 열기 = 거짓 단추라 없음
   });
 
-  // 팀장 11/30 11:21 「등록한 지도는 실제 지도 · 데모도 실제처럼」: 지도 탭 = REAL 현장 + 서버 demo 현장의 demo 건물(mapTabSite). 다른 SIM 현장은 시뮬 탭 몫 · 머리 수 = 보이는 현장 판 수
-  it('지도 탭 현장 = REAL + 데모 현장(demo true 건물) · 다른 SIM 은 없음 · 데모 2D는 등록 판 그림 · 3D는 시안 공장 모형 · 「지도 N 개」 = 보이는 판 수', async () => {
+  it('지도 탭 현장과 지도 수에서 데모 건물을 빼고 기존 데모 층 주소는 연다', async () => {
     const t = { items: [...TREE.items,
       { id: 's9', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '큰 공장', demo: true, floors: [floor('f9', '1층', 1, 'v2', 'b9')] }] },
       { id: 's8', name: '연습장', purpose: 'SIM', buildings: [{ id: 'b8', site_id: 's8', name: '시험동', floors: [floor('f8', '1층', 1, null, 'b8')] }] }], next_cursor: null };
@@ -2219,12 +2218,11 @@ describe('지도 탭 · 시안 u7', () => {
     await toPick();
     const sites = card('현장');
     expect(sites.querySelector('[data-building="b1"]')).not.toBeNull();
-    expect(sites.querySelector('[data-building="b9"]')).not.toBeNull(); expect(sites.querySelector('[data-building="b8"]')).toBeNull();
+    expect(sites.querySelector('[data-building="b9"]')).toBeNull(); expect(sites.querySelector('[data-building="b8"]')).toBeNull();
     const real = TREE.items.flatMap((s) => s.buildings.flatMap((b) => b.floors)).filter((f) => f.approved_version_id).length;
-    expect(sites.querySelector('[data-map-count]')!.textContent).toBe(`지도 ${real + 1} 개`);
-    await click(sites.querySelector('[data-building="b9"]'));
-    expect($('[data-floor-row="f9"] [data-factory]')).toBeNull();                                  // A4: 썸네일에 시안 공장 그림 없음
-    await click($('[data-open-map]'));
+    expect(sites.querySelector('[data-map-count]')!.textContent).toBe(`지도 ${real} 개`);
+    await open('#/map/scan/f9');
+    await click($('[data-u7="u7_6_scan"] [data-u7-back]'));
     expect($('[data-factory]')).toBeNull(); expect($('[data-demo-ro]')!.textContent).toContain('서버에서 아직 바꿀 수 없습니다');   // A2 · A1: 등록 판 그림 · 사실대로 한 줄
     await click($('[data-model-toggle="3D"]'));
     expect($('[data-u7="u7_4_open3d"] [data-site3d="view"]')).toBeTruthy();
@@ -2599,19 +2597,18 @@ describe('지도 탭 — 판 이름 · 메모 고치기(W60)', () => {
     act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); }); await flush();
     expect($('[data-meta-sheet]')).toBeNull();
   });
-  it('데모 현장 판 줄 · 층 화면 ⋯ 에도 같은 칸 · 영어 글', async () => {
+  it('데모 층 화면 ⋯ 에서 판 메모를 저장하고 영어 글을 유지한다', async () => {
     const t = { items: [...TREE.items, { id: 's9', name: '데모 창고', purpose: 'SIM', demo: true, buildings: [{ id: 'b9', site_id: 's9', name: '데모 창고', demo: true, floors: [floor('f9', '1층', 1, 'v9', 'b9')] }] }], next_cursor: null };
     let V9: MapVersion = { ...V2, id: 'v9', floor_id: 'f9' };
     serve(signedIn(KIM, { 'GET /sites': { status: 200, body: t }, 'GET /map-versions/v9': () => ({ status: 200, body: V9 }), 'GET /floors/f9/map-versions': () => ({ status: 200, body: { items: [V9], next_cursor: null } }),
       'PATCH /map-versions/v9/meta': (_q, body) => { V9 = { ...V9, ...(body as object) }; return { status: 200, body: V9 }; } }));
-    await toPick();
-    await click(card('현장').querySelector('[data-building="b9"]'));
-    await openSheet('f9');
+    keptPlan.floor = 'f9';
+    await open('#/map');
+    const item = $('.u7-more [data-meta-edit]')!;
+    await click(item);
     await setVal(nameIn(), '데모 판');
     await click($('[data-meta-save]'));
     expect(sent('PATCH', '/map-versions/v9/meta').map((c) => c.body)).toEqual([{ label: '데모 판' }]);
-    await click($('[data-open-map]'));
-    const item = $('.u7-more [data-meta-edit]')!;
     await click(item);
     expect($<HTMLInputElement>('[data-meta-sheet] input')!.value).toBe('데모 판');
     // 영어: 화면 글은 사전(lang.en.ts)으로 바뀜. 새 글이 모두 사전에 있는지
