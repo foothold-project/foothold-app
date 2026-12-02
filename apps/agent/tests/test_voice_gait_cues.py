@@ -178,7 +178,7 @@ def test_factory_chip_for_voice_matches_app_chip(tmp_path, monkeypatch, code, mo
 def test_action_wording_covers_the_seven_buttons():
     from foothold_agent.voice.runner import ACT, ACT_NO, ACT_OF, WHY, WHY_OF
     assert {ACT_OF[a] for a in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')} == set(ACT)
-    assert ACT['sit'] == '앉아서 대기하겠습니다.' and ACT['shake'] == '반가워요'  # 팀장 12/03 07:25
+    assert ACT['sit'] == '앉아서 대기하겠습니다.' and ACT['shake'] == '만나서 반갑습니다.'  # 팀장 12/03 07:25 · 07:48
     assert ACT_NO == '지금은 동작을 할 수 없습니다.' and WHY['held'] == '현재 조종권이 없습니다. 조종권 요청을 진행하세요.'
     assert set(WHY_OF.values()) <= set(WHY) and all('—' not in a for a in [*ACT.values(), *WHY.values()])
 

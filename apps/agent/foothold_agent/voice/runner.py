@@ -54,7 +54,7 @@ _UNSEEN = object()
 # 글귀는 팀장 12/03 07:25 (동작 끝은 펌웨어가 알려 주지 않아 받아 시작한 같은 자리). 못 함 말은 동작마다 따로 하지 않고 하나.
 # 동작 · 자세 이름 → 시작 말. 소리 파일은 act-<이름>.wav · 못 함은 act-no.wav.
 ACT = {'sit': '앉아서 대기하겠습니다.', 'stand': '다시 한번 시작하겠습니다.', 'lie': '엎드려 잠시 대기하겠습니다.',
-       'stretch': '하아아아암', 'shake': '반가워요', 'heart': '사랑합니다. 제 하트를 받아주세요.',
+       'stretch': '하아아아암', 'shake': '만나서 반갑습니다.', 'heart': '사랑합니다. 제 하트를 받아주세요.',
        'greet': '놀라지 마세요. 반가움의 표현이에요.'}
 ACT_NO = '지금은 동작을 할 수 없습니다.'
 ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'stand', 'StandDown': 'lie', 'stand_down': 'lie',
