@@ -37,6 +37,7 @@ import math
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
 from .robots import battery_blocks_run
 from .runs import recent_inspection
+from .schedule import DEFAULT_GAIT
 
 log = logging.getLogger(__name__)
 NAMESPACE = UUID('5d7c4c8e-62a5-4f0e-9a51-1f0d2e8b7c11')
@@ -57,6 +58,10 @@ def screen_id_for(slot_id):
 
 def request_id_for(slot_id):
     return 'schedule:' + str(slot_id)
+
+
+def gait_request_id_for(slot_id):
+    return 'schedule-gait:' + str(slot_id)
 
 
 def note(db, org_id, row, code, *, user=None, severity='INFO', **data):
@@ -126,7 +131,7 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
-                map_version_id=version.map_version_ids[0]))
+                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT))
     return claimed
 
 
@@ -405,6 +410,9 @@ class Scheduler:
             if fresh and self.settings is not None and battery_blocks_run(peer.state, self.settings):
                 return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')  # 30 % 아래: 충전 먼저 (mai 11/30)
             if fresh and peer.state.get('latched') is False and peer.state.get('applied') == [0, 0, 0]:
+                switching = self.gait_first(slot_id, p, peer)
+                if switching is not None:
+                    return switching
                 body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),
                     scenario_id=p['scenario_id'], scenario_version=p['scenario_version'], floor_id=p['floor_id'],
@@ -415,12 +423,44 @@ class Scheduler:
                 rt.put(peer, body)
                 p['phase'] = 'RESULT'
             return []
+        if p['phase'] == 'GAIT':
+            return self.gait_wait(slot_id, p, peer)
         result = peer.state.get('run_result') or {}
         if result.get('request_id') != request_id_for(slot_id):
             return []
         if result.get('status') == 'SUCCEEDED':
             return self._end(slot_id, p, 'STARTED', None)
         return self._end(slot_id, p, 'FAILED', str(result.get('code') or 'REJECTED')[:64])
+
+    # -- 걷기 모드 (팀장 12/02 14:52 「기본 운행 모드는 START」): run.start 앞에 칸의 gait 로 바꾼다 --
+
+    def gait_first(self, slot_id, p, peer):
+        """None: go on to run.start. A list: the step's outcome (a switch sent, phase GAIT, or the slot ended).
+
+        칸의 gait (null 이면 start, claim_due) 를 수동 걷기 전환과 같은 AgentGait 로 RUN lease 아래 보낸다.
+        로봇이 이미 그 모드면 보내지 않는다. 걷기 상태를 알리지 않는 에이전트 (gait 미지원) 에게도 보내지 않는다."""
+        want = p.get('gait')
+        current = (peer.state.get('gait') or {}).get('gait')
+        if want is None or p.get('gait_done') or not peer.state.get('gait') or current == want:
+            return None
+        body = C.AgentGait(request_id=gait_request_id_for(slot_id), lease_id=p['lease'], gait=want).model_dump(mode='json')
+        if self.rt.blocked_agent_control(peer, body):
+            return self._end(slot_id, p, 'SKIPPED', 'GAIT_NOT_ALLOWED')
+        if not self.rt.put(peer, body):
+            return self._end(slot_id, p, 'FAILED', 'ROBOT_OFFLINE')
+        p['phase'] = 'GAIT'
+        return []
+
+    def gait_wait(self, slot_id, p, peer):
+        result = peer.state.get('gait_result') or {}
+        if result.get('request_id') != gait_request_id_for(slot_id) or result.get('status') == 'RUNNING':
+            return []
+        if result.get('status') == 'SUCCEEDED':
+            if (peer.state.get('gait') or {}).get('gait') == p['gait']:
+                p['gait_done'], p['phase'] = True, 'START'  # run.start on the next tick, with fresh state
+            return []
+        # 거절 · 실패: 다른 모드로 임무를 걷지 않는다. 칸 FAILED + 사건 SCHEDULE_RUN_FAILED (까닭 = 에이전트 code).
+        return self._end(slot_id, p, 'FAILED', str(result.get('code') or 'GAIT_REJECTED')[:64])
 
     # -- STARTED: finish when the agent reports the run terminal --
 
