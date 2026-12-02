@@ -426,8 +426,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     mount('u-park', []);
     expect($('[data-u4]')).not.toBeNull();
     expect(text($('.rail .ttl'))).toBe('로봇');
-    expect(text($('.hdr .ttl'))).toBe('로봇 없음');
-    expect($$('.hdr .st').map(text)).toEqual(['없음연결', '없음모드', '없음배터리', '없음최고 관절 온도', '없음조종자']);
+    expect(text($('.hdr .ttl'))).toBe('로봇 0 대');
+    expect($$('.hdr .st').map(text)).toEqual(['연결', '모드', '배터리', '최고 관절 온도', '조종자']);
     expect($$('.hdr .st').length).toBe(5);
     expect($('.stage3d')).not.toBeNull(); expect($('.views')).not.toBeNull();
   });
@@ -475,9 +475,9 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
   it('서버가 값을 보내지 않는 줄은 회색 「서버 값 없음」 · 멈추지 않음', () => {
     const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 50 } as unknown as Robot;
     const l = seqLines(r, true, { metrics: {} }, false);
-    expect(l[2]).toMatchObject({ state: 'none', value: '서버 값 없음' });
-    expect(l[3]).toMatchObject({ state: 'none', value: '서버 값 없음' });
-    expect(checkHead(l, '09:00', null)).toMatch(/^09:00 · \d 곳 값 없음$/);
+    expect(l[2]).toMatchObject({ state: 'none', value: '받기 전' });
+    expect(l[3]).toMatchObject({ state: 'none', value: '받기 전' });
+    expect(checkHead(l, '09:00', null)).toMatch(/^09:00 · \d 곳 받기 전$/);
   });
 });
 
@@ -1620,7 +1620,7 @@ describe('관절 경고 말풍선 · 마우스 온도 (시안 u4_2 · u4_4)', ()
   });
   it('마우스 꼬리표: 관절 이름 + 온도 · 값 없으면 보고 없음', () => {
     expect(jointTip('FR_calf', 48.2)).toBe('오른쪽 앞다리 무릎 48 °C');
-    expect(jointTip('RL_hip', null)).toBe('왼쪽 뒷다리 고관절 온도 보고 없음');
+    expect(jointTip('RL_hip', null)).toBe('왼쪽 뒷다리 고관절 온도 받기 전');
     expect(u4src).toContain("temps={tab === 'check' ? temps?.joints ?? null : null}");
   });
 });

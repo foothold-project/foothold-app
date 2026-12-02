@@ -2019,7 +2019,7 @@ describe('지도 탭 REAL · 시뮬 탭 SIM', () => {
     it('카드: 짝 없는 층만 있는 건물은 지형 없음, 지형 층 건물은 칩 없음', async () => {
       serve(signedIn(KIM, routes)); await open('#/sim'); await toChooser();
       const chip = (b: string) => $(`[data-building="${b}"] [data-lone]`)?.textContent ?? null;
-      expect([chip('b9'), chip('b8'), chip('b7')]).toEqual([null, '지형 없음', '지형 없음']);
+      expect([chip('b9'), chip('b8'), chip('b7')]).toEqual([null, '지형 만들기 전', '지형 만들기 전']);
       expect($$('.lv-chip', card('지도 고르기')).map((c) => c.textContent)).not.toContain('지도 없음');   // 칩은 «지형 없음»만(작은 지도 칸의 «지도 없음» 글은 칩 아님)
     });
     it('짝 없는 층(옛 손그림): 편집·새 지도 올리기·되돌리기 없음 + 안내, 저장 기록 보기·비교는 남음', async () => {
@@ -2107,8 +2107,8 @@ describe('구역 지키기 — 지도 편집', () => {
     await startEdit();
     await tool('고르기'); await tap(1.8, 0.8, canvas().querySelectorAll('[data-zone]')[1]);
     expect(field('이름', card('고른 요소')).value).toBe('옛 감속');
-    expect(speed()!.value).toBe(''); expect(speed()!.placeholder).toBe('값 없음');
-    expect(box.textContent).toContain('속도 값 없음');
+    expect(speed()!.value).toBe(''); expect(speed()!.placeholder).toBe('한도 안 둠');
+    expect(box.textContent).toContain('한도 안 둠');
     await setVal(field('이름', card('고른 요소')), '옛 감속 2');
     await save('이름만');
     expect(body().features.zones.map((x) => Object.keys(x).sort().join())).toEqual(['id,name,polygon,type', 'id,name,polygon,type']);
@@ -2297,7 +2297,7 @@ describe('지도 탭 · 시안 u7', () => {
     expect(ed.querySelector('[data-manage-floor="f1"] .th [data-thumb="v2"]')).toBeTruthy();
     expect(u7Css).toContain('.u7 [data-manage-floor] .th .mx-thumb{height:100%;border:0;border-radius:0}');
     const none = ed.querySelector('[data-manage-floor="f2"] .th')!;
-    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('img[data-empty-art]')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 없음');
+    expect(none.querySelector('.mx-thumb')).toBeNull(); expect(none.querySelector('img[data-empty-art]')).toBeTruthy(); expect(none.getAttribute('title')).toBe('지도 만들기 전');
     await click(ed.querySelector('[data-rename="f2"]'));                                   // 연필 = 그 줄 자리 입력(이름 · 층 번호)
     expect(ed.querySelector('[data-manage-floor="f2"] [data-inline-edit="f2"]')!.querySelectorAll('input')).toHaveLength(2);
     await click(ed.querySelector('[data-del="b1"]'));                                       // 휴지통 = 그 줄 확인 뒤에만 지움
@@ -2371,7 +2371,7 @@ describe('지도 탭 · 시안 u7', () => {
     await open('#/map');
     const side = card('지도 정보');
     const kv = side.querySelector('[aria-label="이 지도"]')!.textContent!;
-    expect(kv).toContain('5 × 4 m'); expect(kv).toContain('0.05 m'); expect(kv).toContain('지도 고침'); expect(kv).toContain('없음');
+    expect(kv).toContain('5 × 4 m'); expect(kv).toContain('0.05 m'); expect(kv).toContain('지도 고침'); expect(kv).toContain('만들기 전');
     expect($$('[data-map] polygon[data-zone]')).toHaveLength(1);
     expect($$('[data-map] [data-waypoint]')).toHaveLength(1);
     const tog = (k: string) => side.querySelector<HTMLInputElement>(`[data-map-layer="${k}"] input`)!;

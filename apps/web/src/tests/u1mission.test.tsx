@@ -101,7 +101,7 @@ describe('임무 카드', () => {
     await mount(run('MOVING', 2, 2, 3), null);
     expect($('.u1-mission b')!.textContent).toBe('임무');
     expect($('.u1-mission .mn')).toBeNull();
-    expect($('.u1-mission .me')!.textContent).toBe('예상 끝 없음');
+    expect($('.u1-mission .me')!.textContent).toBe('예상 끝 계산 전');
     expect($('.u1-mission .ml')!.textContent).toBe('3 / 3');
   });
 

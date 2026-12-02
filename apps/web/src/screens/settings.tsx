@@ -21,8 +21,8 @@ import { NotificationPreferences } from './notification-preferences';
 import { Crowd, Network, ONLY_ADMIN, Pager, Why, grow, md, orAbsent, useLoad, when as whenAt } from './field-settings';
 import { GAITS } from '../gait';
 
-/** 서버가 값을 주지 않은 칸: 회색 「없음」 하나(까닭 글 없음 · W125 P1) */
-const NO_VALUE = '없음';
+/** 서버가 값을 주지 않은 칸: 회색 「기본값」 하나(서버가 따로 정하지 않아 기본값이 적용됨 · 까닭 글 없음 · W125 P1 · 팀장 빈 칸 규칙 11/30 21:32) */
+const NO_VALUE = '기본값';
 /** 슬라이더 옆 값 글: 빈 값 · null · 숫자가 아닌 값(NaN · 무한)은 0.00 으로 그리지 않는다(REVIEW-PR573 P2 · 낮은 지적) */
 export const simOut = (v: unknown, unit = '') => {
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN;
@@ -187,7 +187,7 @@ function VoiceOutput({ org, admin, cancel }: { org: Org; admin: boolean } & Canc
     <div className="rw"><div>{label}</div>
       <span className="r">{value ? <Pick style={{ width: 230 }} label={label} value={value} items={options} disabled={!admin || busy}
         onChange={(v) => { if (v === 'body' || v === 'app') void save(v); }} />
-        : org.saved && <span className="mu2" data-none>{en ? 'None' : NO_VALUE}</span>}</span></div>
+        : org.saved && <span className="mu2" data-none>{en ? 'Default' : NO_VALUE}</span>}</span></div>
     <Note msg={message} />
   </section>;
 }
@@ -258,12 +258,13 @@ const SIM_CAP = [
 ];
 /** 안전 속도 한도 표의 시뮬 열(B5 · 미끄럼 막대 대신 실기 열과 같은 숫자 칸) */
 const SIM_CAP_NUM = SIM_CAP.map((f) => ({ ...f, kind: undefined }));
-const SPEED_ROWS: [string, string, Field | null, Field | null][] = [
+/** 칸이 없는 자리(글) = 그 칸에 실제로 적용되는 값(팀장 빈 칸 규칙 · 「없음」 대신) */
+const SPEED_ROWS: [string, string, Field | string, Field | string][] = [
   ['최대 전진 속도', '실기 0~1.5 · 시뮬 0.2~1.5 m/s', REAL[0], SIM_CAP_NUM[0]],
-  ['최대 후진 속도', '실기 0~1.5 m/s · 시뮬은 전진 값을 씀', REAL[1], null],
+  ['최대 후진 속도', '실기 0~1.5 m/s · 시뮬은 전진 값을 씀', REAL[1], '전진 값 씀'],
   ['최대 옆걸음', '실기 0~1 · 시뮬 0~0.5 m/s', REAL[2], SIM_CAP_NUM[2]],
   ['최대 회전', `실기 0~${REAL_CAPS.real_max_wz} · 시뮬 0~1.2 라디안/초 · 실기를 낮추면 PC 회전 단추 꺼짐`, REAL[3], SIM_CAP_NUM[3]],
-  ['최소 이동 속도', '시뮬 0~0.5 m/s · 이보다 느린 명령은 0', null, SIM_CAP_NUM[1]],
+  ['최소 이동 속도', '시뮬 0~0.5 m/s · 이보다 느린 명령은 0', '로봇 자체 값', SIM_CAP_NUM[1]],
 ];
 const SIM_INPUT = [
   num('sim_key_vx', '키보드 전진 속도', 'm/s', 0.1, 1.5, 0.05, { hint: '기본 1.5' }),
@@ -632,7 +633,7 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
   const at = Math.min(pg, Math.max(0, Math.ceil((list?.length ?? 0) / ROBOT_PER) - 1));
   return <section className="u9-sub" aria-label="로봇">
     <div className="ph"><span className="ttl">시뮬 로봇{list?.length ? ` (${list.length})` : ''}</span><span className="u9-act">{list && <Pager n={list.length} per={ROBOT_PER} at={at} go={setPg} />}</span></div>
-    {list && !list.length && <div className="rw"><span className="mu2" data-none>{NO_VALUE}</span></div>}
+    {list && !list.length && <div className="rw"><span className="mu2" data-none>0 대</span></div>}
     {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
       {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} />
         : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
@@ -715,7 +716,7 @@ function OrgCardU9(p: CardProps & { frame?: CSSProperties; phone: boolean; extra
 function SpeedTable(p: Omit<CardProps, 'fields' | 'label' | 'id'> & { frame: CSSProperties }) {
   const fields = [...REAL, ...SIM_CAP_NUM], sw = REAL[4];
   const form = useOrgForm({ ...p, id: 'speed', label: '속도 한도', confirm: true, fields }), { saved, msg, check, setCheck, warned, why, save, tail, busy } = form;
-  const cell = (f: Field | null) => f ? <>{control(f, form, p.admin)}{tail(f)}</> : <span className="na" data-none>{NO_VALUE}</span>;
+  const cell = (f: Field | string) => typeof f !== 'string' ? <>{control(f, form, p.admin)}{tail(f)}</> : <span className="na" data-none>{f}</span>;
   return <section className="pane u9-org" style={p.frame} aria-label="속도 한도" data-u9-org="speed">
     <form onSubmit={save} noValidate>
       <div className="ph"><span className="ttl">속도 한도</span><span className="only">총괄만</span>

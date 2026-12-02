@@ -349,7 +349,7 @@ describe('W135 둘째 판 (mai 04:44 · 04:45)', () => {
     await openWith(null, [R('r-s', 'Sim-1', { simulation: true })]);
     let go = [...box.querySelectorAll<HTMLAnchorElement>('[data-scan-pick] [data-scan-act="add"]')];
     expect(go.map((x) => [x.textContent, x.getAttribute('href')])).toEqual([['로봇 연결', '#/drive']]);
-    expect(isle()).toBe('스캔할 로봇 없음');
+    expect(isle()).toBe('스캔할 로봇 0 대');
     act(() => root?.unmount()); root = null; box.remove();
     await openWith(null, [R('r-a', 'Go2-A', { connection: 'OFFLINE' } as Partial<RobotSummary>)]);
     act(() => FakeWS.last.recv(state('r-a', { connection: 'OFFLINE' } as never))); await flush();

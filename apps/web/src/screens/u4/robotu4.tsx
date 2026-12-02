@@ -83,7 +83,7 @@ import '../../proto/light.pv.css';
 import './u4.css';
 
 /** 값 없음 표시(시안 u4_8 배터리 칸 「없음」) · em dash 는 쓰지 않는다 */
-const NONE = '없음';
+const NONE = '이름 모름';
 /** 값 없는 칸(W133 · mai 03:56 「빈 상태 글 금지」): 글 대신 줄표 하나 · 회색은 칸의 data-empty */
 export const EMPTY = '–';
 /** 서버 끊김 때 머리 연결 칸은 아이콘만 · 읽기 프로그램 이름(섬 「서버 연결 끊김 …」 과 같은 말을 두 번 쓰지 않음) */
@@ -406,7 +406,7 @@ function MapName({ place, b }: { place: string; b: Board }) {
 }
 /** 임무 칸(시안 「공정 순찰 A」 · 「할 일 2 / 4 · 게이지 읽기로 가는 중 · 남은 약 330 m」 · 막대). 남은 거리는 지점까지 곧은 줄을 더한 값이라 「직선」 */
 export function jobLine(run: Run | null, route: Route | null, b: Board) {
-  if (!run) return { name: '임무 없음', line: '', pct: 0 };
+  if (!run) return { name: '대기 중', line: '', pct: 0 };
   const { done, total } = run.progress, wps = route && 'wps' in route ? route.wps : null, nx = wps ? nextIdx(run.progress, wps.length) : null;
   const to = wps && nx != null ? wps[nx] : null, nm = to ? to.name || `${nx! + 1} 번 지점` : '';
   const go = to && run.status === 'MOVING' ? `${nm}${ro(nm)} 가는 중` : RUN_STATUS[run.status as RunSnapshot['status']] ?? '';
@@ -429,7 +429,7 @@ function useFeeds(id: string, view: string, can: boolean, sim: boolean, sensor =
 //  W133(mai 03:28 · GUARD c1fa8b59): 까닭과 상관없이 한 줄(받지 못하는 동안의 까닭 덧줄 · 「로봇에서 영상을 받지 못하고 있습니다」 등은 지움)
 const useQuiet = (f: DriveFeed) => useMemo(() => (f.state !== 'live' && f.why ? { ...f, why: '' } : f), [f]);
 /** 지도가 없는 현장(로봇 위치에 지도 판이 없음): 빈 검은 칸 대신 할 일 한 줄(팀장 23:07) */
-export const NO_MAP_HERE = '이 현장 지도 없음 · 지도 탭에서 스캔';
+export const NO_MAP_HERE = '지도 탭에서 이 현장 스캔';
 const NoMap = () => <div className="mapv nomap" role="status" data-u4-nomap><span>{NO_MAP_HERE}</span></div>;
 type Feeds = ReturnType<typeof useFeeds>;
 /** 보기만 하는 로봇의 빈 칸 까닭(영상 연결을 열지 않음) */
@@ -522,7 +522,7 @@ function Cam({ fs, big, can, b, demo = false, see = false, sim = false, robot = 
   const held = can && !!driveFeedHeld(f);
   if (can && (!driveFeedText(f, 'rgb') || held)) return <><DriveView f={f} ch="rgb" big={big} quiet />
     <span className={`g dk tag simtag${held ? ' held' : ''}`} data-u4-simtag data-u4-camtag data-u4-held={held ? '' : undefined}>앞 카메라</span></>;   // 멈춤은 그림 위 글 없이 흐림 + 보기 단추 옆 점(팀장 11/30 13:02 · 옛 판: 「앞 카메라 · 멈춤」)
-  const why = !l || l.x == null || l.y == null ? '서버 위치 없음' : l.yaw == null ? '서버 방향 값 없음' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 없음')
+  const why = !l || l.x == null || l.y == null ? '서버 위치 받기 전' : l.yaw == null ? '서버 방향 받기 전' : !b.v ? (l.map_version_id ? '지도판 받는 중' : '지도판 정하기 전')
     : !siteKey(b.v) ? null : '';   // null = 지도판에 3D 현장 없음 · 「카메라 신호 없음」 만(GUARD cc2e06e9 문구 · 까닭 설명 뺌)
   if (why === '') return <SimCam v={b.v!} pose={{ x: l!.x!, y: l!.y!, yaw: l!.yaw! }} sim={!demo} robot={robot} />;
   return can && !sim ? <DriveView f={f} ch="rgb" big={big} quiet /> : <NoFeed ch="rgb" why={sim ? why ?? '' : VIEW_ONLY} />;   // 시뮬 · 데모: 보기만이어도 시뮬 시점을 못 그리는 실제 까닭(서버 위치 없음 등 · 팀장 23:41)
@@ -573,7 +573,7 @@ function Stage({ r, q, down, walk, pad, drive, hot, temps, tracks = [], at, atAt
 /** 「뒤 2 m」 단추는 rearback.tsx 한 곳(라이다 3D 와 같이 씀 · W73) */
 export { RearBack };
 /** 시안 u4_4 마우스 온도 꼬리표: 「앞 오른 종아리 48 °C」 · 값이 없으면 「온도 보고 없음」(지어내지 않음) */
-export const jointTip = (j: string, c: number | null | undefined) => `${jointName(`${j}_joint`)} ${c == null ? '온도 보고 없음' : `${Math.round(c)} °C`}`;
+export const jointTip = (j: string, c: number | null | undefined) => `${jointName(`${j}_joint`)} ${c == null ? '온도 받기 전' : `${Math.round(c)} °C`}`;
 
 /** 손잡이 뜻(실패 49 · 마우스를 올리면): 왼쪽 = 앞뒤 · 옆걸음(키 W S ↑↓ · ← →) · 오른쪽 = 돌기(키 A D) */
 export const STICK_TITLE: Record<'L' | 'R', string> = { L: '왼쪽 손잡이 · 위아래 = 앞뒤(W S ↑ ↓) · 좌우 = 옆걸음(← →)', R: '오른쪽 손잡이 · 좌우 = 돌기(A D)' };
@@ -1040,7 +1040,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>}
       {lab('기체번호')}
-      <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>기체번호 없음</small></> : r.serial ? serialGroups(r.serial) : NONE}</b>
+      <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>
       {lab('담당')}
       {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
@@ -1052,15 +1052,15 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       {lab('운용 조')}
       {admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
         items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '서버에 값 없음' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>}
+        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>}
       {lab('기본 걷기 모드')}
-      {r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>서버에 값 없음</div>
+      {r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
           {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <span key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
             onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>}
       {lab('속도 한도')}
-      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">서버에 아직 없음</div>
+      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
         : speedWhy ? <b className="sval" aria-disabled="true" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
           <small data-u4-limit-why>{speedWhy}</small></b>
         : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
@@ -1074,12 +1074,12 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     <div className="sgrp" data-u4-group="link">연결</div>
     <div className="mrow">
       {simLook ? <>{lab('시뮬 세계')}<b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b></>
-        : <>{lab('현장 Wi-Fi')}<div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '망 이름 서버 값 없음'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
+        : <>{lab('현장 Wi-Fi')}<div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '연결 방식 받기 전'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div></>}
       {lab('foothold-robot')}
-      <b className="sval" data-u4-agent>{agentNow}<small>판 서버 값 없음{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>
+      <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);
@@ -1119,7 +1119,7 @@ const hhmm = () => { const t = new Date(); return `${String(t.getHours()).padSta
 export function checkHead(list: SeqLine[], at: string, i: number | null): string {
   if (i != null) return `점검 중 · ${i + 1} / ${list.length}`;
   const stop = list.findIndex((x) => x.state === 'blocked'), none = list.filter((x) => x.state === 'none').length;
-  return `${at} · ${stop >= 0 ? `${stop + 1} 번째에서 멈춤` : none ? `${none} 곳 값 없음` : '모두 통과'}`;
+  return `${at} · ${stop >= 0 ? `${stop + 1} 번째에서 멈춤` : none ? `${none} 곳 받기 전` : '모두 통과'}`;
 }
 /** 줄마다 보이는 꼴: 재는 중(i)이면 앞은 결과 · i 는 돎 · 뒤는 빈 동그라미. 끝났으면 처음 막힌 줄까지 결과, 그 아래는 빈 동그라미 */
 export function checkLooks(list: SeqLine[], i: number | null): CheckLook[] {
@@ -1980,8 +1980,8 @@ function Empty({ add, none }: { add: () => void; none?: ReactNode }) {
       <span data-go="u4_6_add" className="btns addbtn" style={{ height: '34px', padding: '0 11px', fontSize: '12.5px' }} role="button" tabIndex={0} onClick={add} data-u4-add>
         <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="M5 12h14" /><path d="M12 5v14" /></svg>로봇 추가</span></div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} /></div>
-    <div className="hdr" data-robot-head=""><span className="ttl" style={{ fontSize: '26px', marginRight: '6px' }}>로봇 없음</span>
-      {['연결', '모드', '배터리', '최고 관절 온도', '조종자'].map((k) => <span key={k} className="g dk st">{NONE}<small>{k}</small></span>)}</div>
+    <div className="hdr" data-robot-head=""><span className="ttl" style={{ fontSize: '26px', marginRight: '6px' }}>로봇 0 대</span>
+      {['연결', '모드', '배터리', '최고 관절 온도', '조종자'].map((k) => <span key={k} className="g dk st"><small>{k}</small></span>)}</div>
     <div className="stage3d">{none}</div>
     <div className="right"><div className="views" aria-label="로봇 보기" /></div>
   </>;

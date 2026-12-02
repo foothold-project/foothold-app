@@ -514,7 +514,7 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, upload }: { t: ReturnTyp
           {note(b)}
           {byLevel(b.floors).map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined;
             return <Fragment key={f.id}><div className={`u7-manage-floor${edit?.id === f.id || ask?.x.id === f.id ? ' u7-editing' : ''}`} data-manage-floor={f.id}>
-              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 없음'}>
+              <span className="th" style={{ width: '54px', height: '34px', borderRadius: '7px', overflow: 'hidden', flex: 'none', background: '#000', border: '1px solid var(--line)' }} title={f.approved_version_id ? undefined : '지도 만들기 전'}>
                 {f.approved_version_id ? <Thumb id={f.approved_version_id} v={x} /> : <EmptyThumb />}</span>
               {edit?.id === f.id ? inline('floors') : ask?.x.id === f.id ? confirmRow(f) : <>
                 <div className="row u7-floor-name"><span title={mapName(f.name, lang)} translate="no">{mapName(f.name, lang)}</span>

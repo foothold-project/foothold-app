@@ -53,11 +53,11 @@ export function Detail({ c, r: r0 }: { c: Ctx; r: Robot }) {
   return <section aria-label="로봇 상세" data-u4-detail>
     {broken.length > 0 && <p className="fh-msg" role="status" data-detail-alert>장치 문제: {broken.map((x) => `${x.label} ${(DEVICE[x.state] ?? DEVICE.ERROR).text}`).join(', ')}</p>}
     {note && kv('주의', note)}
-    {kv('자세', hidden ? '확인 안 됨' : <>{word ?? (v ? '자세 낱말 없음' : info?.why ?? '모름')}{fallen}</>, tilt, { 'data-robot-info': v ? (info?.via ? 'phone' : 'direct') : 'none' })}
-    {kv('위치', hidden ? '확인 안 됨' : !loc ? '위치 없음' : place || '지도 모름', loc && !hidden ? xy : '')}
-    {kv('배터리', hidden ? '확인 안 됨' : live && r.battery != null ? `${batPct(r.battery)} %` : '지금 값 없음', left != null ? `약 ${left} 분` : '')}
-    {kv('관절 온도', hidden ? '확인 안 됨' : !live || !hm || hm[1].startsWith('서버') ? '지금 값 없음' : `최고 ${hm[1]}`, live && hm?.[2] ? hm[2] : '')}
-    {kv('장치', hidden ? '확인 안 됨' : sensors.length ? sensors.map((x) => x.label).join(' · ') : streams.length ? streams.join(' · ') : '장치 정보 없음',
+    {kv('자세', hidden ? '확인 안 됨' : <>{word ?? (v ? '자세 모름' : info?.why ?? '모름')}{fallen}</>, tilt, { 'data-robot-info': v ? (info?.via ? 'phone' : 'direct') : 'none' })}
+    {kv('위치', hidden ? '확인 안 됨' : !loc ? '위치 받기 전' : place || '지도 모름', loc && !hidden ? xy : '')}
+    {kv('배터리', hidden ? '확인 안 됨' : live && r.battery != null ? `${batPct(r.battery)} %` : '받기 전', left != null ? `약 ${left} 분` : '')}
+    {kv('관절 온도', hidden ? '확인 안 됨' : !live || !hm || hm[1].startsWith('서버') ? '받기 전' : `최고 ${hm[1]}`, live && hm?.[2] ? hm[2] : '')}
+    {kv('장치', hidden ? '확인 안 됨' : sensors.length ? sensors.map((x) => x.label).join(' · ') : streams.length ? streams.join(' · ') : '장치 받기 전',
       hidden ? '' : sensors.length ? (sBad.length ? sBad.map((x) => `${x.label} ${(DEVICE[x.state] ?? DEVICE.ERROR).text}`).join(' · ') : `${sensors.length}개 다 정상`) : streams.length ? '받는 중' : '')}
     {/* 문제 · 상태 코드가 있는 장치는 낱낱이(종류 · 상태 · 코드) · 다 정상이면 위 한 줄만 */}
     {!hidden && devices.filter((x) => x.state !== 'OK' || (x.status_code && x.status_code.level !== 'OK')).map((x) => <div className="kv" key={x.key} data-device={x.key}><span />

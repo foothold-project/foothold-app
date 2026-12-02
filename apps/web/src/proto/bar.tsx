@@ -16,7 +16,7 @@ export type BarTab = { id: string; label: string };
 const SERVER_CUT_IC = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true" style={{ width: '18px', height: '18px' }}><path d="m2 2 20 20" /><path d="M5.8 5.8A7 7 0 0 0 7 19h10" /><path d="M10.4 5.1A7 7 0 0 1 17.7 9H18a4.5 4.5 0 0 1 3.2 7.7" /></svg>;
 export const serverText = (at: string) => (at === 'open' ? '서버 정상' : at === 'connecting' || at === 'idle' ? '서버 연결 중' : at === 'denied' ? '서버 연결 거부' : '서버 연결 끊김');
 /** 시안 «로봇 8 대 연결» (총괄) · «내 로봇 4 대 연결» (운영자) · 0 대면 «연결된 로봇 없음» (u11_6) */
-export const linkText = (role: Role, n: number) => (!n ? '연결된 로봇 없음' : role === 'ORG_ADMIN' ? `로봇 ${n} 대 연결` : `내 로봇 ${n} 대 연결`);
+export const linkText = (role: Role, n: number) => (!n ? '연결된 로봇 0 대' : role === 'ORG_ADMIN' ? `로봇 ${n} 대 연결` : `내 로봇 ${n} 대 연결`);
 /** 시안 나 칸: 총괄 = «나 총괄», 운영자 = 이름 끝 글자 + 이름 («A 운영자 A», u5_6) */
 export const whoFace = (role: Role, name: string): [string, string] => (role === 'ORG_ADMIN' ? ['나', '총괄'] : [name.trim().slice(-1) || '나', name]);
 

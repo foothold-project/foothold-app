@@ -13,7 +13,7 @@ import './readycheck.css';
 
 type State = 'ok' | 'blocked' | 'none';
 type Step = { key: string; name: string; state: State; why: string };
-const STATE: Record<State, [string, string]> = { ok: ['✓', '확인됨'], blocked: ['!', '막힘'], none: ['·', '서버에 값 없음'] };
+const STATE: Record<State, [string, string]> = { ok: ['✓', '확인됨'], blocked: ['!', '막힘'], none: ['·', '받기 전'] };
 const SENSORS = new Set(['CAMERA_RGB', 'CAMERA_DEPTH', 'LIDAR']);
 const NOW_NONE = '로봇이 연결되어 있지 않아 지금 값이 없습니다.';
 
@@ -36,7 +36,7 @@ export function checks(r: Robot, server: boolean): Step[] {
   const sensors: [State, string] = !live ? ['none', NOW_NONE] : !dev.length ? ['none', '카메라 · 라이다 목록을 받지 못했습니다.']
     : bad ? ['blocked', `${bad.label} ${bad.state === 'MISSING' ? '없음' : '오류'}`] : ['ok', dev.map((d) => d.label).join(' · ')];
   const bat = live && r.battery != null, joints = live && !!r.robotInfo?.joints;
-  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${batPct(r.battery!)} %` : '배터리 값 없음'} · ${joints ? '관절 값 받음' : '관절 값 없음'} · ${hotJoint(r)}`];
+  const power: [State, string] = !live ? ['none', NOW_NONE] : [bat && joints ? 'ok' : 'none', `${bat ? `배터리 ${batPct(r.battery!)} %` : '배터리 받기 전'} · ${joints ? '관절 값 받음' : '관절 받기 전'} · ${hotJoint(r)}`];
   return ([
     ['wifi', '에이전트 Wi-Fi', ['none', '에이전트가 붙은 Wi-Fi 이름은 서버가 아직 보내지 않습니다.']],
     ['server', '서버', server ? ['ok', '이 화면이 관제 서버와 연결되어 있습니다.'] : ['blocked', '이 화면이 관제 서버와 연결되어 있지 않습니다.']],
@@ -76,7 +76,7 @@ export type SeqLive = { metrics?: { link?: string | null; gait_mode?: string | n
   latency_ms?: number | null; gait?: { gait?: string | null } | null; posture?: { state?: string | null } | null } | null | undefined;
 export const SEQ_NAME: Record<string, string> = { server: '서버', agent: 'foothold-robot', wifi: 'Wi-Fi', policy: '걷기 정책', body: '몸통', sensors: '센서', power: '배터리 · 관절' };
 export const SEQ_ORDER = ['server', 'agent', 'wifi', 'policy', 'body', 'sensors', 'power'] as const;
-export const SEQ_NO_VALUE = '서버 값 없음', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
+export const SEQ_NO_VALUE = '받기 전', SEQ_SIM_WIFI = '시뮬 로봇은 재지 않음';
 const GAIT_NAME: Record<string, string> = { classic: 'Classic', sport: 'Sport', start: 'START', ame2: 'AME-2' };
 const LINK_NAME: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
 const POSE_NAME: Record<string, string> = { STANDING: '서 있음', SITTING: '앉아 있음', LYING: '엎드림', TRANSITIONING: '자세 바꾸는 중' };
@@ -107,12 +107,12 @@ export function seqLines(r: Robot, server: boolean, s: SeqLive, sim: boolean): S
   const b = base.body, pose = live ? POSE_NAME[s?.posture?.state ?? ''] : undefined;
   out.push(b.state === 'blocked' ? line('body', 'blocked', '넘어짐 의심', b.why, '로봇이 넘어진 것 같습니다. 주변을 확인하고 조종 탭에서 일어서기를 한 뒤 점검 하기를 누르세요.')
     : b.state === 'ok' ? line('body', 'ok', pose ?? '넘어지지 않음', b.why)
-    : pose ? line('body', 'ok', pose, '로봇이 알린 자세') : line('body', 'none', live ? '자세 값 없음' : SEQ_NO_VALUE, b.why));
+    : pose ? line('body', 'ok', pose, '로봇이 알린 자세') : line('body', 'none', live ? '자세 받기 전' : SEQ_NO_VALUE, b.why));
   const sn = base.sensors, streams = STREAM_NAME.filter(([k]) => { const v = m?.[k]; return typeof v === 'number' && Number.isFinite(v) && v > 0; }).map(([, n]) => n);
   out.push(sn.state === 'blocked' ? line('sensors', 'blocked', sn.why, sn.why, `${sn.why.replace(/ (없음|오류)$/, '')} 연결을 확인한 뒤 점검 하기를 누르세요.`)
     : sn.state === 'ok' ? line('sensors', 'ok', sn.why, sn.why)
-    : streams.length ? line('sensors', 'ok', `${streams.join(' · ')} 받는 중`, '로봇이 보내는 센서 흐름') : line('sensors', 'none', live ? '목록 없음' : SEQ_NO_VALUE, sn.why));
-  const p = base.power, bat = live && r.battery != null ? `${batPct(r.battery)} %` : null, hot = hotJoint(r).replace(/ \(.*\)$/, '').replace(`최고 관절 온도 ${STATE.none[1]}`, '관절 온도 값 없음');
-  out.push(!live ? line('power', 'none', SEQ_NO_VALUE, p.why) : line('power', bat ? 'ok' : 'none', `${bat ?? '배터리 값 없음'} · ${hot}`, p.why));
+    : streams.length ? line('sensors', 'ok', `${streams.join(' · ')} 받는 중`, '로봇이 보내는 센서 흐름') : line('sensors', 'none', live ? '목록 받기 전' : SEQ_NO_VALUE, sn.why));
+  const p = base.power, bat = live && r.battery != null ? `${batPct(r.battery)} %` : null, hot = hotJoint(r).replace(/ \(.*\)$/, '').replace(`최고 관절 온도 ${STATE.none[1]}`, '관절 온도 받기 전');
+  out.push(!live ? line('power', 'none', SEQ_NO_VALUE, p.why) : line('power', bat ? 'ok' : 'none', `${bat ?? '배터리 받기 전'} · ${hot}`, p.why));
   return out;
 }

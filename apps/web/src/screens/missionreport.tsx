@@ -45,7 +45,7 @@ export function DayBody({ report, scen, robot, draft = 0, max = 12, notes = true
     <div className="mrep-kps">
       <Kp k="runs" label="출동 · 걸린 시간 합" v={`${report.runs.length} 번`} s={`${total.toFixed(1)} 시간`} />
       <Kp k="overlap" label="겹침 · 같은 길 2 m 안" v={`${overlap?.count ?? 0} 곳`} s={overlap?.count ? overlap.items[0]?.text : undefined} up={!!overlap?.count} />
-      <Kp k="dock" label="충전소 입구 몰림 · 1 분 안" v={`${dock?.count ?? 0} 번`} s={dock?.count ? dock.items[0]?.text : '없음'} up={!!dock?.count} />
+      <Kp k="dock" label="충전소 입구 몰림 · 1 분 안" v={`${dock?.count ?? 0} 번`} s={dock?.count ? dock.items[0]?.text : undefined} up={!!dock?.count} />
       <Kp k="battery" label="끝 배터리 · 가장 낮음" v={report.runs.length ? `${batPct(low)} %` : '계산 전'} s={`${LOW_BAT} % 아래 ${lowN?.count ?? 0} 번`} up={!!lowN?.count} />
     </div>
     <div className="mrep-tblbox"><table className="tbl" aria-label="임무별 예행"><thead><tr><th>임무</th><th className="n">횟수</th><th className="n">한 번</th><th className="n">길이</th><th className="n">끝 배터리</th><th>로봇</th><th className="n">처음 ~ 끝</th></tr></thead>
@@ -151,7 +151,7 @@ export function compareNumbers(c: NonNullable<Compare['v']>, running: boolean) {
   const bat = pb != null && rb != null ? { v: `${batPct(pb)} → ${batPct(rb)} %`, s: sign(batPct(rb) - batPct(pb), '%'), up: rb < pb - 1 }
     : { v: pb != null ? `${batPct(pb)} %` : '실제 기다림', s: '실제 값이 오면 맞댐', up: false };
   const pts = { v: `${ok} / ${c.a.points.length || c.plan?.run.points.filter((p) => p.name).length || 0}`, s: late ? `${late} 번 지점부터 늦어짐` : c.plan ? '예행과 1 분 안' : '', up: !!late };
-  const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 · 위험 없음' };
+  const ev = { v: String(c.events.length), s: c.events.length ? [warn && `주의 ${warn}`, info && `정보 ${info}`].filter(Boolean).join(' · ') : '주의 0 · 위험 0' };
   return { took, bat, pts, ev };
 }
 
@@ -172,7 +172,7 @@ export function guide(c: NonNullable<Compare['v']>, running: boolean, name: stri
     : running ? '임무가 끝나면 예행과 맞대어 다음 모의 실행에 반영할 것을 여기에 씁니다.'
       : more(c, code).length ? `${more(c, code).join(' · ')}.` : '예행과 실제가 1 분 안으로 맞습니다. 다음 모의 실행도 그대로 둡니다.';
   const n = c.later[0], rm = c.a.minutes, pm = c.plan?.run.minutes;
-  const ahead = !n ? `오늘 ${code} 남은 출동 없음` : `다음 ${code} (${hmOf(n.start)}) ${rm != null && pm != null && rm - pm >= 1 ? `부터 ${Math.ceil(rm)} 분 칸으로` : '는 지금 칸 그대로'}`;
+  const ahead = !n ? `오늘 ${code} 남은 출동 0 번` : `다음 ${code} (${hmOf(n.start)}) ${rm != null && pm != null && rm - pm >= 1 ? `부터 ${Math.ceil(rm)} 분 칸으로` : '는 지금 칸 그대로'}`;
   return { next, ahead, left: c.later.length };
 }
 
@@ -193,7 +193,7 @@ export function CompareBody({ c, running, name, robot, tag = '' }: { c: NonNulla
     {c.events.length > 2 && <p className="mrep-none mu">나머지 {c.events.length - 2} 건은 내보내기 CSV 에 있습니다.</p>}
     <div className="mrep-notes">
       <Note k="next" label="다음 모의 실행에 반영">{g.next}</Note>
-      <Note k="basis" label="비교의 근거">예행 = {c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '아직 없음'} · 실제 = 실행 기록의 지점 도착 시각{c.a.end_battery_pct != null ? '과 끝 배터리' : ''}</Note>
+      <Note k="basis" label="비교의 근거">예행 = {c.plan ? `${hmOf(c.plan.report.made_at)} 에 저장한 모의 실행 보고서` : '저장 전'} · 실제 = 실행 기록의 지점 도착 시각{c.a.end_battery_pct != null ? '과 끝 배터리' : ''}</Note>
     </div>
   </>;
 }

@@ -151,7 +151,7 @@ export function MissionCard({ m, run, dots, hold, pose }: { m: Mission | null; r
     : paused ? <>{PAUSE_IC}{`\u00a0${wp || `${at} / ${total} 지점`} ${far ? `${meters(far.next)} 전에` : '가기 전에'} 서 있음`}</>
     // 번호 · 지점 이름(서버 값) · 할 일 · 거리. inline-flex에서 간격을 유지하려고 할 일 앞에 \u00a0을 쓴다.
     : <>{`${at} / ${total}`}{wp ? ` \u00a0${wp}` : ''}{k && <span translate="no">{`${wp ? '\u00a0' : ' \u00a0'}${en ? jobLabelEn(k) : kindLabel(k)}`}</span>}{left != null && <span className="mu">{` · ${meters(left)} 남음`}</span>}</>;
-  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={blocked ? undefined : `예상 끝 ${m?.slot ? hhmm(m.slot.end) : '없음'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
+  return <Card head={m?.slot ? `오늘 ${m.n} / ${m.of}` : undefined} title={m?.name || '임무'} right={blocked ? undefined : `예상 끝 ${m?.slot ? hhmm(m.slot.end) : '계산 전'}`} total={total} done={done} line={line} pz={paused || !!hold} dots={dots} />;
 }
 
 /** 바탕 2D 지도(시안 u1_1 평면): 시나리오 판 그림 + 경로(지난 길 따로) + 지점 점 + 지금 지점 번호표 + 로봇 점(같은 판일 때만) */

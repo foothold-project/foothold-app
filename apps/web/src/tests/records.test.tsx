@@ -176,7 +176,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     serve({ 'GET /events': { status: 200, body: { items: [ev('2'), ev('1')], next_cursor: 'c1' } } });
     await open();
     const sum = () => $('[data-hs-sum]')!;
-    expect(sum().textContent).toContain('필터 없음');
+    expect(sum().textContent).toContain('전체');
     expect($('[data-count]')!.textContent).toBe('사건 2 건 이상');   // 전체 수는 서버가 주지 않음: 받은 수 + 더 있으면 «이상»
     await click(btn('안전', card('묶음')));
     await click(btn('위험', card('등급')));
@@ -189,7 +189,7 @@ describe('필터 줄(u8_3): 칩 · 모두 풀기 · 건수', () => {
     expect(lastQuery()).toHaveProperty('category', 'SAFETY');
     await click($('#n-clear'));
     expect(lastQuery()).toEqual({});
-    expect(sum().textContent).toContain('필터 없음');
+    expect(sum().textContent).toContain('전체');
     expect(card('기간').querySelector('[aria-pressed="true"]')).toBeNull();
     expect($('[data-history-robot]')!.getAttribute('data-pick-value')).toBe('');
   });

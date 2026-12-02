@@ -107,7 +107,7 @@ describe('총괄 — 계정 관리', () => {
     await open();
     await go('users');
     // W54(팀장 11:32): 잠긴 계정(최운영 · 서버 User.locked)은 표에서 숨기고 숨긴 수만 작게 · 나 = 내 줄 aria-current
-    expect(users()).toEqual([['김총괄', '총괄', 'kim', '없음', NO], ['이운영', '운영자', 'lee', '없음', NO], ['박운영', '운영자', 'park', 'r1 · r2', NO]]);
+    expect(users()).toEqual([['김총괄', '총괄', 'kim', '0 대', NO], ['이운영', '운영자', 'lee', '0 대', NO], ['박운영', '운영자', 'park', 'r1 · r2', NO]]);
     expect([...card('사용자').querySelectorAll('tr[data-u9-user]')].map((tr) => tr.getAttribute('aria-current'))).toEqual(['true', null, null]);
     expect($('[data-u9-locked-hidden]', card('사용자'))!.textContent).toBe('잠긴 계정 1 개 숨김');
     expect($('[data-u9-locked-row]', card('사용자'))!.getAttribute('aria-expanded')).toBe('false');   // W57: 총괄에게 접힌 줄 「잠긴 계정 1」
@@ -199,7 +199,7 @@ describe('총괄 — 계정 관리', () => {
     await click($('[data-pick="ORG_ADMIN"]', d));
     await submit($('form', d)!);
     expect(sent('PATCH', '/users/o1').map((c) => c.body)).toEqual([{ display_name: '이총괄', role: 'ORG_ADMIN' }]);
-    expect(users()[1]).toEqual(['이총괄', '총괄', 'lee', '없음', NO]);
+    expect(users()[1]).toEqual(['이총괄', '총괄', 'lee', '0 대', NO]);
     expect(d.textContent).toContain('저장했습니다.');
   });
 
@@ -777,7 +777,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
       const later = [...legacy().querySelectorAll('[data-later]')];
       expect(later.map((l) => l.firstElementChild!.textContent), name(id)).toEqual(items);
       for (const l of later) {
-        expect(l.querySelector('[data-none]')!.textContent, name(id)).toBe('없음');
+        expect(l.querySelector('[data-none]')!.textContent, name(id)).toBe('기본값');
         expect(l.querySelector('[data-why]'), name(id)).toBeNull();
         expect(l.querySelectorAll('input, button, select, [role="switch"]'), name(id)).toHaveLength(0);
       }

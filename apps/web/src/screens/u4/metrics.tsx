@@ -26,10 +26,10 @@ export const RULES = {
 export const SIM_RULES = { ...RULES, lidar_hz: { lo: [1.5, 1] }, imu_hz: { lo: [15, 10] } } as const;
 /** 시뮬이 만들지 않는 줄(app-lx 01:42): 값이 비면 「없음」 대신 까닭이 보이는 SIM_NONE */
 export const SIM_NOT_MADE = new Set(['cam_fps', 'cam_lat', 'depth_fps', 'body', 'link']);
-export const SIM_NONE = '시뮬 없음';
+export const SIM_NONE = '실기에서만';
 /** 정책 주기(app-lx 03:29 · 03:30): MuJoCo 다리만 policy_hz 를 냄. 시뮬 · 데모는 멈춰 서기 · 앉음 · 엎드림(PD 붙잡기)에서 1 s 넘게 정책이 안 돌면 null = 「정책 쉼」(색 없음).
  *  실기 에이전트는 policy_hz 를 내지 않음(늘 null) = 「실기 값 없음」. metrics 자체가 없으면(낡은 상태) 「없음」 */
-export const POLICY_REST = '정책 쉼', REAL_NONE = '실기 값 없음';
+export const POLICY_REST = '정책 쉼', REAL_NONE = '시뮬에서만';
 export function tone(k: keyof typeof RULES, v: number | null | undefined, sim = false): Tone {
   if (v == null || !Number.isFinite(v)) return null;
   const r: { hi?: readonly number[]; lo?: readonly number[] } = (sim ? SIM_RULES : RULES)[k];

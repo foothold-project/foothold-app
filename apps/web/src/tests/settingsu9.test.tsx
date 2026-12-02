@@ -227,7 +227,7 @@ describe('사용자와 권한(u9_3)', () => {
     serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN', ['k1']), U('u-e', 'op-e', '운영자 E', 'OPERATOR')]), 'GET /robots': list([{ id: 'k1', name: 'K-01' }]),
       'GET /users/u-lead/sessions': list([S('s1', 'web', new Date(Date.now() - 30000).toISOString())]), 'GET /users/u-e/sessions': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'users');
-    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', 'E운영자 E운영자op-e없음']);
+    expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', 'E운영자 E운영자op-e0 대']);
     expect(calls.find((c) => c.url.pathname.endsWith('/robots'))!.url.searchParams.get('scope')).toBe('all');
   });
   // 12/02 A4 (팀장 14:30 「사용자 불러오는 데 5 초」): 표는 사용자 · 로봇 목록만 기다린다. 새 서버 목록의 last_seen_at 이면 세션 요청 0
@@ -377,7 +377,7 @@ describe('시안 그림이 없는 묶음', () => {
     expect($('[data-v="mobile"]').textContent).toBe('1.4.2 · 12/01');
     expect($('[data-v="agent"]').textContent).toBe('0.9.3');
     expect(texts('[data-fw="r1"] td')).toEqual(['K-01', 'Go2 EDU', '1.1.7', '0.9.3', expect.stringMatching(/12\/2 \d\d:\d\d|\d\d:\d\d/)]);
-    expect(texts('[data-fw="r2"] td').slice(1)).toEqual(['없음', '없음', '없음', '없음']);
+    expect(texts('[data-fw="r2"] td').slice(1)).toEqual(['받기 전', '받기 전', '받기 전', '받기 전']);
   });
 });
 
@@ -716,8 +716,8 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     for (const bad of ['«', '»', '값을 받지 못했습니다', '서버에 대답 소리 출력 설정이 없습니다', '값은 총괄만 바꿉니다', '모든 모델의 기본값입니다']) expect(t, bad).not.toContain(bad);
     expect(pane('시뮬').querySelectorAll('input[type="range"]')).toHaveLength(0);
     expect(texts('[data-none]', pane('시뮬')).every((x) => x === '없음')).toBe(true);
-    expect(texts('[data-none]', pane('시뮬 로봇 · 대답 소리'))).toEqual(['없음', '없음']);   // 시뮬 로봇 없음 · 대답 소리 없음
-    expect(box.querySelector<HTMLInputElement>('input[name="sim_key_vx"]')!.placeholder).toBe('없음');
+    expect(texts('[data-none]', pane('시뮬 로봇 · 대답 소리'))).toEqual(['0 대', '기본값']);   // 시뮬 로봇 없음 · 대답 소리 없음
+    expect(box.querySelector<HTMLInputElement>('input[name="sim_key_vx"]')!.placeholder).toBe('기본값');
   });
   it('M10: 사용자가 넣은 이름(담당자 · 로봇)은 영어 판에서 번역하지 않는다(translate="no")', async () => {
     serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list([SIM('s1', '정지', { id: 'u-a', display_name: '총괄' }), SIM('s2', 'K-2', null)]), 'GET /events': list([]) });
@@ -756,7 +756,7 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     routes['GET /org/clip-storage'] = { status: 200, body: { clips: 3, bytes: 2e9, oldest_at: null, free_bytes: 8e9, retention_days: null, due: 0, next_sweep_at: null } };
     await open(ADMIN, 'clip');
     expect(pane('클립 보관').parentElement).toBe(pane('서버 저장 공간').parentElement);   // B5: 「기록으로 가기」 칸 대신 서버 저장 공간
-    expect(texts('[data-later] [data-none]')).toEqual(['없음']);
+    expect(texts('[data-later] [data-none]')).toEqual(['기본값']);
   });
   // W127(mai 02:16): 조작 · 사용자도 머리 설명 줄 없음(로봇 · 안전 · 기록과 클립과 같게) · 안전 「속도 제한」 칸은 내용 높이(옆 칸 높이로 늘지 않음) · 시뮬 모델 이름 「nvidia」 대신 「기본 걷기」
   it('W127: 조작 · 사용자 머리 줄은 제목만 · 속도 제한 칸 내용 높이 · 시뮬 모델 이름', async () => {

@@ -690,7 +690,7 @@ function Screen(c: Ctx) {
     </div>
     {/* 칩 펼침(시안 u1_10 .pane 네 줄): 기종 · 기체번호 / 조종 / Wi-Fi / 관절 최고 °C. 속도 · 지연 · 걷기 · 제어 줄과 시나리오 · 지도·목표 · 정책 단추는 시안에 없어 뺌(W88 · 폰 범위 lead 16:10) */}
     <div className="g pane" id="u1-pane" aria-label="로봇 상태" hidden={!chip}>
-      <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '기체번호 없음'}</span></div>
+      <div className="row" style={{ gap: '7px' }} data-pane-id><span className="tag">{KIND_NAME[robotKind(r)]}</span><span style={{ fontSize: '11.5px', fontWeight: 700, color: 'var(--mu)' }}>{r.serial || '연결 때 받음'}</span></div>
       <div className="r" data-pane-holder><Ic s={15}>{PERSON}</Ic><span className="k">조종</span>{mine ? '나' : holderText(l, me, r)}{mine && <span className="v">폰</span>}</div>
       {/* 시안 u1_10 Wi-Fi 줄 자리: 로봇이 붙은 망 이름(SSID)은 서버가 주지 않음. 옛 「Wi-Fi 없음 · 로봇 연결됨」 은 「망 이름 모름」 과 「서버 연결됨」 을 한 줄에 붙여 반대 말로 읽혔다(W182 · 5195 흐름 48).
           실시간 metrics.link(망 종류 · 로봇 탭 링크 칸과 같은 값)가 있을 때만 「연결 · Wi-Fi/LTE/유선」 한 줄 · 없으면 줄 없음. 로봇 연결 상태는 오른쪽 위 연결 아이콘 한 곳(시안 u1_10 「서버 · 로봇 연결됨은 겹쳐 뺌」) */}

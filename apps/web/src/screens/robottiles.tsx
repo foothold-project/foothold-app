@@ -62,7 +62,7 @@ function Tile({ x, flipped, flip, open }: { x: Robot; flipped: boolean; flip: ()
         <div className="rt-media" data-tile-media><span className="lbl">뒤 1 m 영상 · {NONE}</span></div>
         <div className="rt-head"><strong className="rt-name" translate="no">{x.name}</strong><Chip {...s} /></div>
         <div className="rt-facts">
-          <Fact k="mission" label="임무">{x.mission ?? '임무 없음'}</Fact>
+          <Fact k="mission" label="임무">{x.mission ?? '대기 중'}</Fact>
           <Fact k="battery" label="배터리">{x.battery == null ? NONE : `${batPct(x.battery)}%`}</Fact>
           <Fact k="temp" label="최고 관절 온도">{hotText(temps)}</Fact>
           <Fact k="link" label="연결">{linkText(x)}{ms != null && <small className="lbl"> {ms} ms</small>}</Fact>

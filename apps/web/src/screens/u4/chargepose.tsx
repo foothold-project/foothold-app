@@ -83,7 +83,7 @@ export function ChargePoseField({ pose, may, why, busy, cancel, save }: Props) {
     save({ floor_id: floor, map_version_id: ver, x: pt[0], y: pt[1], yaw: Math.round(((((d % 360) + 540) % 360) - 180) * Math.PI / 180 * 1000) / 1000 });
     setOpen(false);
   };
-  if (pose === undefined) return <div className="fld mu2" data-charge-pose>서버에 아직 없음</div>;
+  if (pose === undefined) return <div className="fld mu2" data-charge-pose>기본값</div>;
   const now = <span className="cname" data-charge-now title={chargeText(pose, name(pose?.floor_id))}>{pose ? <>{name(pose.floor_id) ?? pose.floor_id}<small>방향 {deg(pose.yaw)}°{name(pose.floor_id) ? '' : ' · 지도 모름'}</small></> : CHARGE_NONE}</span>;
   if (!may) return <div className="cpose" aria-disabled="true" title={why} data-charge-pose>{pose && <ChargeThumb pose={pose} cancel={cancel} />}{now}</div>;
   const at = v && pt ? toPixel(v, pt[0], pt[1]) : null, r = v ? Math.max(4, 0.25 / v.resolution) : 4, a = (Number(yaw) || 0) * Math.PI / 180;

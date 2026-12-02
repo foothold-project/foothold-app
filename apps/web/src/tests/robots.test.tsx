@@ -149,7 +149,7 @@ it('실기 robot_info: 상세 배터리 옆 자세·상태 번호·넘어짐 추
   act(() => w.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, devices: [], latched: null, stop_gen: null, applied: null, robot_info: null, phone_relay: relay })));
   expect(small('pose')).toBe('roll +1.0° · pitch -30.0° · 상태 번호 0(정상 범위) · 폰 경유');   // 끊겨도 폰 경유 값은 신선할 때만 — «마지막 수신값» 아님
   act(() => w.recv(state('r-a', { connection: 'OFFLINE', status: null, battery: null, devices: [], latched: null, stop_gen: null, applied: null, robot_info: null, phone_relay: null })));
-  expect([big('pose'), small('pose')]).toEqual(['없음', '모름(끊김)']);
+  expect([big('pose'), small('pose')]).toEqual(['받기 전', '모름(끊김)']);
 });
 
 describe('관제 요약 = GET /dashboard(05 §4)', () => {
@@ -549,7 +549,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [RA]));
     await open('#/fleet');
     s = await settings();
-    expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('서버에 값 없음');
+    expect(s.querySelector('[data-u4-gait]')!.textContent).toBe('기본값');
   });
 
   it('운용 조(12/02 shift_group): 총괄은 근무조 · 대기조를 골라 PATCH · 담당 운영자는 보기만 · 옛 서버(칸 없음)는 「서버에 값 없음」', async () => {
@@ -574,7 +574,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(KIM, [RA]));
     await open('#/fleet');
     s = await settings();
-    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('서버에 값 없음');
+    expect(s.querySelector('[data-u4-shift]')!.textContent).toBe('기본값');
     expect(sent('PATCH', '/robots/r-a')).toHaveLength(0);
   });
 
@@ -582,7 +582,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [RA]));
     await open('#/fleet');
     const s = await settings();
-    expect(s.querySelector('[data-u4-limit]')!.textContent).toBe('서버에 아직 없음');
+    expect(s.querySelector('[data-u4-limit]')!.textContent).toBe('기본값');
     expect(s.querySelector('[data-u4-net]')).toBeNull();
     expect(s.querySelector('[data-u4-link]')).toBeNull();
     expect(s.querySelectorAll('[data-u4-limit] input, [data-u4-limit] select')).toHaveLength(0);
@@ -693,7 +693,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
       act(() => root?.unmount()); box.remove();
       serve(signedIn(LEE, [RA], MAPS));
       await open('#/fleet'); await settings();
-      expect(cp().textContent).toBe('서버에 아직 없음');
+      expect(cp().textContent).toBe('기본값');
     });
     it('A11: 승인 지도가 있는 층이 하나도 없으면 층 고르기 대신 그 까닭 한 줄 · 저장 막음', async () => {
       const NOMAP = { ...MAPS, 'GET /sites': { status: 200, body: { ...TREE, items: [{ ...TREE.items[0], buildings: [{ ...TREE.items[0].buildings[0], floors: [TREE.items[0].buildings[0].floors[1]] }] }] } } };
@@ -1028,7 +1028,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     live(KIM);
     act(() => FakeWS.last.recv(state('r-n', { battery: null, location: null, devices: [] })));
     await detail('Go2-N');
-    expect([dl('위치'), dl('장치')]).toEqual(['위치 없음', '장치 정보 없음']);
+    expect([dl('위치'), dl('장치')]).toEqual(['위치 받기 전', '장치 받기 전']);
     expect($('.u4 [data-cell="battery"]')!.textContent).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // W124: 값이 없으면 덧말 「배터리」 없음
     const s = await settings();
     expect(s.textContent).toContain('담당 없음 · 담당자 바꾸기');

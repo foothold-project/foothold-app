@@ -553,10 +553,10 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
                 swap('zones', si, { ...z, type: t, ...(t === 'SLOW' && { max_speed_mps: SPEED.dflt }) }); }} /></div>
             {/* 감속 구역만: 비우면 «값 없음»(옛 구역 그대로 저장 가능). 접근 금지 구역에는 칸이 없다 */}
             {(cur as MapZone).type === 'SLOW' && <label className="fh-field"><span>최고 속도(m/s)</span>
-              <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="값 없음" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
+              <input className="inp" type="number" min={SPEED.min} max={SPEED.max} step={0.1} inputMode="decimal" placeholder="한도 안 둠" data-zone-speed aria-invalid={bad?.path.endsWith('.max_speed_mps') || undefined}
                 value={(cur as MapZone).max_speed_mps == null || Number.isNaN((cur as MapZone).max_speed_mps) ? '' : (cur as MapZone).max_speed_mps!}
                 onChange={(e) => swap('zones', si, { ...(cur as MapZone), max_speed_mps: e.target.value.trim() === '' ? null : Number(e.target.value) })} />
-              <span className="lbl">{SPEED.min}~{SPEED.max} m/s · 비우면 값 없음</span></label>}
+              <span className="lbl">{SPEED.min}~{SPEED.max} m/s · 비우면 한도 안 둠</span></label>}
           </>}
           {sg === 'waypoints' && <>
             <label className="fh-field"><span>이름</span><input className="inp" maxLength={128} value={(cur as MapWaypoint).name} onChange={(e) => swap('waypoints', si, { ...(cur as MapWaypoint), name: e.target.value })} /></label>
@@ -615,7 +615,7 @@ export function featName(f: MapFeatures, k: string) {
 export function featSub(f: MapFeatures, k: string, floors: { id: string; name: string }[] = []) {
   const [g, i] = split(k), x = f[g]?.[i] as Item | undefined;
   if (!x) return '';
-  if (g === 'zones') { const z = x as MapZone; return (ZONE[z.type]?.text ?? '') + (z.type === 'SLOW' ? ` · ${z.max_speed_mps == null || Number.isNaN(z.max_speed_mps) ? '속도 값 없음' : `${z.max_speed_mps} m/s`}` : ''); }
+  if (g === 'zones') { const z = x as MapZone; return (ZONE[z.type]?.text ?? '') + (z.type === 'SLOW' ? ` · ${z.max_speed_mps == null || Number.isNaN(z.max_speed_mps) ? '한도 안 둠' : `${z.max_speed_mps} m/s`}` : ''); }
   if (g === 'waypoints') return Number.isFinite((x as MapWaypoint).yaw) ? `지점 · ${deg((x as MapWaypoint).yaw)}°` : '지점';
   if (g === 'connectors') return `연결점 → ${floors.find((o) => o.id === (x as MapConnector).pair_floor_id)?.name ?? '?'}`;
   return Number.isFinite((x as MapEdit).width) ? `${(x as MapEdit).width} m` : '';

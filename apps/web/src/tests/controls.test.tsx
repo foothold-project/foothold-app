@@ -68,7 +68,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
   it('시뮬 속도 값이 비면 0.00 이 아니라 회색 「없음」 (REVIEW-PR573 P2 · W125)', async () => {
     const outs = [...(await open()).querySelectorAll('output')].map((o) => o.textContent);
     expect(outs.length).toBeGreaterThan(0);
-    expect(outs.every((t) => t === '없음')).toBe(true);
+    expect(outs.every((t) => t === '기본값')).toBe(true);
     act(() => root?.unmount()); box?.remove(); root = null;
     const p = await open({ sim_max_vx: 0.5 });
     const vx = p.querySelector<HTMLInputElement>('input[name="sim_max_vx"]')!.closest('label')!.querySelector('output')!;
@@ -84,7 +84,7 @@ describe('설정 › 조작 설명 칸 (u9_7)', () => {
   });
 
   it('#573 후속: simOut 은 숫자가 아닌 값(NaN · 무한 · 글 · 빈 값 · null)을 0.00 으로 그리지 않음', () => {
-    for (const v of ['', null, undefined, 'abc', NaN, Infinity, '1e999']) expect(simOut(v, 'm/s')).toBe('없음');
+    for (const v of ['', null, undefined, 'abc', NaN, Infinity, '1e999']) expect(simOut(v, 'm/s')).toBe('기본값');
     expect(simOut('0', 'm/s')).toBe('0.00 m/s');
     expect(simOut(1.2, '라디안/초')).toBe('1.20 라디안/초');
   });

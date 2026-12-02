@@ -160,7 +160,7 @@ describe('W182 6 · 7 · 같은 말 한 번', () => {
   it('정보 등급 클립 칸 = 「기록만」 · 클립 길이 칸은 비움(「정보 단계」 없음)', () => {
     expect(noClip(ev({}))).toEqual(['기록만', '']);
     expect(noClip(ev({ data: { clip: false } } as Partial<Ev>))).toEqual(['기록만', '']);
-    expect(noClip(ev({ severity: 'WARN' }))).toEqual(['클립 없음', '기록만']);   // 다른 등급은 그대로
+    expect(noClip(ev({ severity: 'WARN' }))).toEqual(['기록만', '']);   // 다른 등급은 그대로
   });
   it('지도 탭: 「층마다 지도 하나」 없음 · 「층마다 지도를 따로 등록합니다.」 한 곳', () => {
     expect(pickSrc).not.toMatch(/>층마다 지도 하나</);

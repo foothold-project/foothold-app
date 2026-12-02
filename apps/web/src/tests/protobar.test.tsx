@@ -49,12 +49,12 @@ describe('PC 시안 머리줄', () => {
   it('시안 글: 로봇 8 대 연결 · 서버 정상 · 나 칸 나 총괄 / 운영자 A 운영자 A', () => {
     expect(linkText('ORG_ADMIN', 8)).toBe('로봇 8 대 연결');
     expect(linkText('OPERATOR', 4)).toBe('내 로봇 4 대 연결');
-    expect(linkText('ORG_ADMIN', 0)).toBe('연결된 로봇 없음');
+    expect(linkText('ORG_ADMIN', 0)).toBe('연결된 로봇 0 대');
     expect(serverText('open')).toBe('서버 정상');
     expect(whoFace('ORG_ADMIN', '김총괄')).toEqual(['나', '총괄']);
     expect(whoFace('OPERATOR', '운영자 A')).toEqual(['A', '운영자 A']);
     mount('u-kim');
-    expect($('.bar .rt > .row').textContent).toBe(''); expect($('.bar .rt > .row').getAttribute('aria-label')).toBe('연결된 로봇 없음');   // W133(mai 04:24): 아이콘 + aria-label   // 실시간 상태 전에는 연결로 세지 않음
+    expect($('.bar .rt > .row').textContent).toBe(''); expect($('.bar .rt > .row').getAttribute('aria-label')).toBe('연결된 로봇 0 대');   // W133(mai 04:24): 아이콘 + aria-label   // 실시간 상태 전에는 연결로 세지 않음
     expect($('.bar .who').textContent).toBe('나총괄');
     expect($('.bar .mu2').textContent).toBe('서버 연결 중');
     act(() => { FakeWS.last.open(); for (const r of EIGHT) if (r.online) FakeWS.last.recv(state(r.id, {})); });

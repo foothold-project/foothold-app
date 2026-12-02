@@ -177,7 +177,7 @@ describe('스캔 로봇 고르기 (mai 04:08)', () => {
     expect(rows()).toEqual([]);
     expect(pick.textContent).toBe('로봇 고르기로봇 연결');   // 빈 글 없음 · 할 일 단추 「로봇 연결」 하나(mai 04:44 (나))
     expect(off(start())).toBe(true);
-    expect(isle()).toBe('스캔할 로봇 없음');
+    expect(isle()).toBe('스캔할 로봇 0 대');
     act(() => start().click()); await flush();
     expect(starts()).toEqual([]);
   });

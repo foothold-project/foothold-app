@@ -871,7 +871,7 @@ describe('사진 사건(VQ-F1)', () => {
     expect($('[data-info-pane] img')).toBeNull();
     expect($('[data-info-pane]')!.textContent).toContain('사진을 불러오지 못함');
     await click($(`[data-sev="p2"]`));
-    expect($('[data-info-pane] [data-photo="failed"]')!.textContent).toBe('사진 저장 실패 · 사진 없음');
+    expect($('[data-info-pane] [data-photo="failed"]')!.textContent).toBe('사진 저장 실패');
     expect($('[data-info-pane] img')).toBeNull();
     stopOk();
   });

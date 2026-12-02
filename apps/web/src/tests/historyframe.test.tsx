@@ -225,12 +225,12 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
   it('표 위 한 줄: 필터 없음 · 받은 사건 n 건 → 고르면 고른 필터 칩 (요청은 서버 매개변수 그대로)', async () => {
     serve(); await open(false);
     const line = () => $('[data-hs-main] [data-hs-sum]')!.textContent;
-    expect(line()).toContain('필터 없음'); expect(line()).toContain('사건 5 건');
+    expect(line()).toContain('전체'); expect(line()).toContain('사건 5 건');
     act(() => { btn('안전', $('[data-hs-side]')!)!.click(); }); await flush();
     act(() => { btn('주의', $('[data-hs-side] [aria-label="등급"]')!)!.click(); }); await flush();
     expect(asked[asked.length - 1].get('category')).toBe('SAFETY');
     expect(asked[asked.length - 1].get('severity')).toBe('WARN');
-    expect(line()).not.toContain('필터 없음');
+    expect(line()).not.toContain('전체');
     expect(line()).toContain('안전'); expect(line()).toContain('주의'); expect(line()).toContain('필터 모두 풀기');
   });
   it('서버가 더 있다고 하면(next_cursor) 받은 수 뒤에 이상 · 지어낸 전체 수 없음', async () => {

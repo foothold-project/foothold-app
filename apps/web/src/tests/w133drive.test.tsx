@@ -242,7 +242,7 @@ describe('W133d PC 맨 위 줄 오른쪽 = 아이콘 + aria-label(mai 04:24 · �
     const srv = $('.bar [data-server]')!, cnt = $('.bar .rt > .row')!;
     expect(srv.textContent).toBe(''); expect(srv.getAttribute('aria-label')).toBe('서버 연결 끊김'); expect(srv.querySelector('svg')).not.toBeNull();
     expect(srv.getAttribute('data-link')).toBe('lost');
-    expect(cnt.textContent).toBe(''); expect(cnt.getAttribute('aria-label')).toBe('연결된 로봇 없음');
+    expect(cnt.textContent).toBe(''); expect(cnt.getAttribute('aria-label')).toBe('연결된 로봇 0 대');
     expect($('.bar')!.textContent).not.toMatch(/서버 연결 끊김|연결된 로봇 없음/);
   });
 });

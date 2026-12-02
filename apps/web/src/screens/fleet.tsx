@@ -133,15 +133,15 @@ function Telemetry({ r }: { r: Robot }) {
   useRelayExpiry(r.phoneRelay, r.phoneRelayAt);
   const k = kindOf(r), stale = k === 'lost' || k === 'server', info = pickInfo(r), v = info?.v ?? null, loc = where(r);
   const sub = (has: boolean, none: string) => (!has ? none : stale ? '마지막 수신값' : '');
-  const pose = !v ? '없음' : v.fallen ? <Chip tone="warn" text="넘어짐 의심" /> : v.fallen === false ? '넘어지지 않음' : '모름';
+  const pose = !v ? '받기 전' : v.fallen ? <Chip tone="warn" text="넘어짐 의심" /> : v.fallen === false ? '넘어지지 않음' : '모름';
   const code = v && (v.code == null ? '상태 번호 모름' : v.code === 0 ? '상태 번호 0(정상 범위)' : `상태 번호 ${v.code}`);
   const cell = (t: string, val: ReactNode, small: ReactNode, attr: string) => <div className="fl-tele-cell" data-tele={attr}><span className="lbl">{t}</span><b>{val}</b>{small && <small className="lbl">{small}</small>}</div>;
   return <section className="fl-tele" aria-label="로봇 상태" data-stale={stale || undefined}>
     <div className="fh-row"><h2 className="fh-grow">로봇 상태</h2><span className="lbl">{k === 'on' ? '수신 중' : stale ? '현재 상태가 아닙니다' : '수신 후 표시됩니다'}</span></div>
     <div className="fl-tele-grid">
-      {cell('배터리', r.battery == null ? '없음' : `${batPct(r.battery)}%`, sub(r.battery != null, '측정값 없음'), 'battery')}
+      {cell('배터리', r.battery == null ? '받기 전' : `${batPct(r.battery)}%`, sub(r.battery != null, ''), 'battery')}
       {cell('본체 자세', pose, v ? [`roll ${sdeg(v.roll) ?? '모름'} · pitch ${sdeg(v.pitch) ?? '모름'}`, code, info?.via].filter(Boolean).join(' · ') : info?.why ?? '수신 안 됨', 'pose')}
-      {cell('현재 위치', loc ? `x ${m1(loc.x)} · y ${m1(loc.y)} m` : '없음', loc ? `${new Date(loc.updated_at).toTimeString().slice(0, 8)} 기준${stale ? ' · 마지막 수신값' : ''}` : '지도 위치 없음', 'where')}
+      {cell('현재 위치', loc ? `x ${m1(loc.x)} · y ${m1(loc.y)} m` : '받기 전', loc ? `${new Date(loc.updated_at).toTimeString().slice(0, 8)} 기준${stale ? ' · 마지막 수신값' : ''}` : '지도 위치 없음', 'where')}
     </div>
     <p className="lv-note">{stale ? '현재 자세와 넘어짐 여부는 알 수 없습니다.' : v ? '넘어짐은 기울기로 추정한 표시입니다(안전 판단에 쓰지 않음).' : '넘어짐 여부는 자세 정보를 받은 뒤 확인할 수 있습니다.'}</p>
   </section>;
@@ -408,7 +408,7 @@ function Admin({ d, ...c }: Ctx & { d: Dashboard | null }) {
             <span className="lbl">{ownerName(x)}</span>
             <span><span className="lbl" data-link-text>{linkText(x)}</span></span>
             <span className="mono">{pct(x.battery)}</span>
-            <span>{x.mission ?? '없음'}{a && <span className="lbl" data-attention> ▲ {a}</span>}</span>
+            <span>{x.mission ?? '대기 중'}{a && <span className="lbl" data-attention> ▲ {a}</span>}</span>
             <span><Seen x={x} /><PhoneRelay report={x.phoneRelay} receivedAt={x.phoneRelayAt} compact /></span>
           </button></li>; })}</ul>
       </section>

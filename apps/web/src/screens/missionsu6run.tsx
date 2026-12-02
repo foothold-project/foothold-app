@@ -174,7 +174,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
           <div><div className="lab">실패 지점</div><b className="num" style={{ fontSize: '22px' }}>{badN}</b><small className="mu2"> 곳</small></div>
           <div><div className="lab">층</div><b style={{ fontSize: '16px' }}>{floorName(r.floor_name)}</b></div></div>
         {!pass && <div className="row" style={{ gap: '14px', padding: '14px 0', borderBottom: '1px solid var(--line)' }} data-fail><span className="bad"><Ic d={IC.warn} /></span>
-          <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }}>{RUN_STATUS[r.status] ?? r.status}</div><div className="lab" style={{ marginTop: '3px' }}>{failCode ? RUN_FAIL[failCode] ?? failCode : '까닭 기록 없음'}</div></div>
+          <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }}>{RUN_STATUS[r.status] ?? r.status}</div><div className="lab" style={{ marginTop: '3px' }}>{failCode ? RUN_FAIL[failCode] ?? failCode : '까닭 받기 전'}</div></div>
           <span className="bad" style={{ fontSize: '14px', fontWeight: '800' }}>통과 못 함</span></div>}
         {/* 겹침은 저장된 예행 기록만 표시한다. 사건이 없으면 측정 여부를 알 수 없다. */}
         {['겹침', '충돌', '중복', '혼잡', '물리 점검'].map((t) => <div key={t} className="row" style={{ gap: '14px', padding: '12px 0', borderBottom: '1px solid var(--line)' }} data-chk={t}>

@@ -68,7 +68,7 @@ describe('빈 줄 까닭 글은 metricRows 가 그대로 셈', () => {
     const s = all({ ...ON, posture: { state: 'STANDING' }, metrics: { lidar_hz: 2, imu_hz: 20, policy_hz: null } }, true);
     expect(row(s, 'cam_fps').simNone).toBe(true); expect(row(s, 'policy_hz').note).toBe(POLICY_REST);
     expect(row(all({ ...ON, metrics: { lidar_hz: 10 } }), 'policy_hz').note).toBe(REAL_NONE);
-    expect(en(SIM_NONE)).toBe('Not in sim'); expect(en(POLICY_REST)).toBe('Policy idle'); expect(en(REAL_NONE)).toBe('Not reported by robot');
+    expect(en(SIM_NONE)).toBe('Real robot only'); expect(en(POLICY_REST)).toBe('Policy idle'); expect(en(REAL_NONE)).toBe('Sim only');
   });
 });
 

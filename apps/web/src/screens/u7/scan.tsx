@@ -33,7 +33,7 @@ const PAUSABLE = new Set(['STARTING', 'RUNNING', 'UNKNOWN']);
 /** 스캔 고르기에서 연결 안 된 실기 줄을 누름 = 섬 한 줄(mai 04:08) */
 /** rbtn 열쇠 → 기다리는 동작(회전 표시) */
 const ACT_OF: Record<string, string> = { start: 'start', restart: 'start', finish: 'save', 'cancel-yes': 'cancel', cancel: 'cancel', pause: 'pause', resume: 'resume' };
-export const OFF_PICK = '로봇 연결 안 됨', NO_PICK = '스캔할 로봇 없음';
+export const OFF_PICK = '로봇 연결 안 됨', NO_PICK = '스캔할 로봇 0 대';
 export const PAUSED_TEXT = '잠시 멈춤 · 점을 더하지 않습니다(위치 · 녹화는 이어 감). 「이어 하기」 를 누르면 다시 모읍니다.';
 const light = () => typeof document !== 'undefined' && document.documentElement.dataset.theme === 'light';
 const fin = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;

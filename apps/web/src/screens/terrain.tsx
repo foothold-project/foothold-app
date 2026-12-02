@@ -456,7 +456,7 @@ export function Terrain() {
       <aside className="pane mx-pane tr-pane" aria-label="지형 내용">
         {failed && <p className="fh-msg tr-pad" role="alert" data-terrain-failed>이 브라우저에 저장하지 못했습니다 · 저장 공간을 확인해 주세요. 저장되기 전에는 시뮬로 열 수 없습니다.</p>}
         {general.length > 0 && <ul className="tr-general" aria-label="지형 전체 오류·경고">{general.map((g) => <li key={g.msg} className="fh-msg">✕ {g.msg}</li>)}</ul>}
-        <div className="mx-head"><b className="fh-grow">{chosen ? `${(sel as number) + 1} · ${KIND[chosen.kind].name}` : sel === 'spawn' ? '시작 위치' : '고른 것 없음'}</b>
+        <div className="mx-head"><b className="fh-grow">{chosen ? `${(sel as number) + 1} · ${KIND[chosen.kind].name}` : sel === 'spawn' ? '시작 위치' : '고르기 전'}</b>
           {chosen && <button type="button" className="btn" data-terrain-del onClick={() => remove(sel as number)}>지우기</button>}</div>
         <div className="mx-in" data-terrain-fields>
           {sel == null ? <p className="lv-note">왼쪽 도구로 판에 물체를 놓거나, 판·목록에서 물체를 고르면 여기서 고칩니다. 고친 내용은 이 브라우저에 바로 저장됩니다.</p>

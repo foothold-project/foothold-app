@@ -97,7 +97,7 @@ export function noClip(e: Ev): [string, string] {
   if (clipEvent(e)) return ['클립 요청됨', '영상 미생성'];
   if (e.code === 'PHOTO_STORE_FAILED') return ['사진 저장 실패', '기록만'];
   if (e.data?.clip === false) return e.severity === 'INFO' ? ['기록만', ''] : e.severity === 'WARN' ? ['골라서 · 안 남김', '안 남김'] : ['안 남김', '안 남김'];
-  return e.severity === 'INFO' ? ['기록만', ''] : ['클립 없음', '기록만'];
+  return e.severity === 'INFO' ? ['기록만', ''] : ['기록만', ''];
 }
 function clipDuration(e: Ev) {
   const video = videoOf(e);
@@ -320,7 +320,7 @@ function Chips({ c, f, quick, set, period, clear, clearSearch, filtered, count, 
     <span className="mu2" style={{ fontWeight: '600' }}>필터</span>
     {chips.map(([name, ic, off]) => <button key={name} type="button" className="chip" aria-label={`${name} 거르기 풀기`} onClick={off}><Ic d={ic} s={14} />{name}<Ic d={IC.x} s={13} /></button>)}
     <button type="button" id="n-clear" style={{ marginLeft: '6px', color: 'var(--mu2)', fontWeight: '700' }} onClick={clear}>필터 모두 풀기</button>
-  </> : <span className="mu2" style={{ fontWeight: '600' }}>필터 없음</span>}
+  </> : <span className="mu2" style={{ fontWeight: '600' }}>전체</span>}
     <span className="mu2" style={{ marginLeft: 'auto', fontWeight: '600' }} data-count>{num}</span></div>;
 }
 
@@ -522,7 +522,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
       <div className="row" style={{ gap: '26px', marginTop: '30px', justifyContent: 'center' }}>
         {photo && !bad && <img className="u8-photo" src={api.photoUrl(photo)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} />}
         {(e.code === 'PHOTO_STORED' && (!photo || bad)) && <span className="u8-photo u8-nophoto" data-photo="bad">사진을 불러오지 못함</span>}
-        {e.code === 'PHOTO_STORE_FAILED' && <span className="u8-photo u8-nophoto" data-photo="failed">사진 저장 실패 · 사진 없음</span>}
+        {e.code === 'PHOTO_STORE_FAILED' && <span className="u8-photo u8-nophoto" data-photo="failed">사진 저장 실패</span>}
         {e.code === 'SENSOR_LOG_STORED' && <SensorLog e={e} />}
         {move ? <>{card(move.from, false)}<span style={{ color: '#9aa19d', display: 'flex' }}><Ic d={IC.back} s={28} style={{ transform: 'scaleX(-1)' }} /></span>{card(move.to, true)}</>
         : <div className="u8-said" style={{ minHeight: '200px', borderRadius: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'rgba(0,195,137,.12)', boxShadow: 'inset 0 0 0 1px rgba(0,195,137,.45)', color: '#fff' }}>
@@ -533,11 +533,11 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
       <div style={{ marginTop: '52px', fontSize: '15px', fontWeight: '800', marginBottom: '8px' }}>진행 순서</div>
       {step ? <div className="row" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-step>
         <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={g?.ic ?? IC.info} s={19} style={{ color: '#00c389' }} />
-        <span>{step.name}</span><span className="mu2">임무 {step.mission ?? '이름 없음'} · {step.point} 번째 지점 · {step.step} 번째 단계</span></div>
+        <span>{step.name}</span><span className="mu2">임무 {step.mission ?? '이름 모름'} · {step.point} 번째 지점 · {step.step} 번째 단계</span></div>
         : <div className="row mu2" style={{ height: '64px', gap: '14px', borderBottom: '1px solid var(--line)', fontSize: '14.5px', fontWeight: '700' }} data-missing="steps">
         <span className="mu2" style={{ width: '80px', fontSize: '13.5px' }}>{clock(stamp(e))}</span><Ic d={IC.info} s={19} />진행 순서는 서버에 값 없음</div>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: '0', position: 'absolute', left: '30px', right: '30px', bottom: '28px', borderTop: '1px solid var(--line)', paddingTop: '24px' }}>
-        <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>사람</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{n.user(e) || '없음'}</div></div>
+        <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>사람</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="who">{n.user(e) || '로봇'}</div></div>
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>로봇 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="robot-at">{e.robot_at ? full(e.robot_at) : NONE_TEXT}</div></div>
         <div><div className="mu2" style={{ fontSize: '13px', fontWeight: '600' }}>서버가 받은 시각</div><div style={{ fontSize: '18px', fontWeight: '800', marginTop: '6px' }} data-fact="at">{full(e.at)}</div></div>
       </div>

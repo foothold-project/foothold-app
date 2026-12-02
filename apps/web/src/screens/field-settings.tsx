@@ -169,7 +169,7 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
     ping.v && !ping.err ? { s: 'ok', name: '서버까지 연결됨', small: `${PING_N} 번 잰 가운데 값`, r: `${ping.v.ms} ms`, attr: { 'data-ck': 'server', 'data-u9-ping': '', role: 'status' } }
       : ping.err ? { s: 'bad', name: '서버까지 연결 안 됨', small: ping.err, attr: { 'data-ck': 'server', 'data-u9-ping': '', role: 'status' } }
         : { s: 'skip', name: '서버까지 연결', small: '점검 중…', attr: { 'data-ck': 'server', 'data-u9-ping': '', role: 'status' } },
-    live ? { s: 'ok', name: '실시간 연결', small: '로봇 상태 받는 중 · 끊김 없음', attr: { 'data-ck': 'live' } }
+    live ? { s: 'ok', name: '실시간 연결', small: '로봇 상태 받는 중 · 끊김 0 번', attr: { 'data-ck': 'live' } }
       : cut ? { s: 'bad', name: '실시간 연결 끊김', small: `로봇 상태를 받지 못함${since ? ` · ${clock(new Date(since))} 부터` : ''}`, attr: { 'data-ck': 'live' } }
         : { s: 'skip', name: '실시간 연결 중', small: '로봇 상태를 기다리는 중', attr: { 'data-ck': 'live' } },
     down || online == null ? { s: 'skip', name: '로봇이 서버에 붙음', small: down ? '서버가 답해야 잴 수 있음' : '', attr: { 'data-ck': 'robots' } }
@@ -372,7 +372,7 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
   const robots = info.v?.robots ?? [], [pg, setPg] = useState(0), at = Math.min(pg, Math.max(0, Math.ceil(robots.length / FW_PER) - 1));
   const web = import.meta.env.FH_WEB_COMMIT as string | undefined, built = import.meta.env.FH_WEB_BUILT as string | undefined;
   const agent = robots.map((r) => r.agent_version).filter((v): v is string => !!v).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
-  const none = <span className="mu2" data-none>없음</span>;
+  const none = <span className="mu2" data-none>받기 전</span>;   // 아직 알려 오지 않은 값 = 회색 「받기 전」(팀장 빈 칸 규칙 11/30 21:32 · 「없음」 금지)
   return <>
   <div className="hd"><span className="ttl">시스템</span><p>이 앱과 로봇의 판, 앱 설치 파일</p></div>
   {!gone && <div className="pane" style={{left:"368px",top:"160px",width:"1000px",height:"440px"}} aria-label="앱 내려받기" data-u9-system>
@@ -407,6 +407,6 @@ export function System({ cancel }: { cancel?: AbortSignal }) {
       <tbody>{robots.slice(at * FW_PER, at * FW_PER + FW_PER).map((r) => <tr key={r.robot_id} data-fw={r.robot_id}>
         <td><b translate="no">{r.name}</b></td><td className="v mu" translate="no">{r.robot_model ?? none}</td><td className="v" translate="no">{r.firmware ?? none}</td>
         <td className="v" translate="no">{r.agent_version ?? none}</td><td className="v mu">{r.seen_at ? when(r.seen_at, true) : none}</td></tr>)}</tbody></table>}
-    {info.v && robots.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px"}}>로봇 연결 프로그램이 서버에 붙을 때 알려 주는 값입니다. 서버를 다시 켠 뒤 아직 붙지 않은 로봇은 없음으로 보입니다.</p>}
+    {info.v && robots.length > 0 && <p className="mu2" style={{fontSize:"13px",fontWeight:600,marginTop:"14px"}}>로봇 연결 프로그램이 서버에 붙을 때 알려 주는 값입니다. 서버를 다시 켠 뒤 아직 붙지 않은 로봇은 「받기 전」 으로 보입니다.</p>}
   </div>}</>;
 }
