@@ -116,7 +116,9 @@ it.each([true, false])('기록과 클립의 밝기와 언어를 기기 설정으
   }
   expect(panel.classList.contains('light')).toBe(true);
   expect(panel.querySelector('.hd .ttl')?.textContent).toBe('Records & clips');
-  expect(panel.querySelector('a')?.textContent).toBe('Open Records');
+  // B5: PC 는 「기록으로 가기」 칸 대신 서버 저장 공간(폰은 그대로)
+  if (phone) expect(panel.querySelector('a')?.textContent).toBe('Open Records');
+  else expect(panel.querySelector('[data-u9-clip-space] .ttl')?.textContent).toBe('Server storage');
   act(() => { setThemePref('dark'); setLang('ko'); });
   expect(panel.classList.contains('light')).toBe(false);
   expect(panel.querySelector('.hd .ttl')?.textContent).toBe('기록과 클립');

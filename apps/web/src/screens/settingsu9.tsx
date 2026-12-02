@@ -26,7 +26,7 @@ export { NO, netCheck, when } from './field-settings';
 
 export type Page = 'account' | 'users' | 'network' | 'crowd' | 'robot' | 'safety' | 'alerts' | 'clip' | 'controls' | 'display' | 'voice' | 'demo' | 'system';
 
-export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { logout?: () => void; initial?: Page; pw?: boolean }) {
+export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'> & { logout?: () => void; initial?: Page; pw?: boolean; /** 현장 연결 「로봇이 서버에 붙음」 = 머리줄 연결 수 / 그 목록 수(App pool) */ online?: number; total?: number }) {
   const admin = c.user.role === 'ORG_ADMIN', [page, setPage] = useState<Page>(c.initial ?? 'account'), [pw, setPw] = useState(!!c.pw), light = useTheme()[1];
   const at = page === 'demo' ? 'display' : page;
   // 고른 항목 = page(데모 로봇 표시는 표시 화면을 같이 쓰지만 항목은 따로 고른 것으로 보인다).
@@ -50,14 +50,14 @@ export function SettingsU9(c: Pick<Ctx, 'user' | 'setMe' | 'refresh' | 'cancel'>
     <Nav ni={ni} onKey={key} />
     {at === 'account' && <Account user={c.user} admin={admin} cancel={c.cancel} logout={c.logout} openPw={() => setPw(true)} setMe={c.setMe} />}
     {at === 'users' && admin && <Users me={c.user} cancel={c.cancel} />}
-    {at === 'network' && <Network admin={admin} cancel={c.cancel} />}
+    {at === 'network' && <Network admin={admin} cancel={c.cancel} online={c.online} total={c.total} />}
     {at === 'alerts' && <Alerts admin={admin} cancel={c.cancel} />}
     {at === 'display' && <Display admin={admin} cancel={c.cancel} />}
     {(at === 'controls' || at === 'voice') && <Controls admin={admin} cancel={c.cancel} openVoiceGuide={() => setPage('voice')} />}
     {at === 'voice' && <VoiceModal close={() => { setPage('controls'); requestAnimationFrame(() => document.querySelector<HTMLElement>('[data-open-voice-guide]')?.focus()); }} />}
     {at === 'crowd' && <Crowd admin={admin} cancel={c.cancel} />}
     {(at === 'robot' || at === 'safety' || at === 'clip') && <OrgPage key={at} page={at} user={c.user} refresh={c.refresh} cancel={c.cancel} />}
-    {at === 'system' && <System cancel={c.cancel} toNetwork={() => setPage('network')} />}
+    {at === 'system' && <System cancel={c.cancel} />}
     {pw && <PwModal close={() => setPw(false)} cancel={c.cancel} />}
   </div>;
 }

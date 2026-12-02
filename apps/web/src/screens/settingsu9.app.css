@@ -205,3 +205,63 @@
 /* 조작 화면의 스위치(.sw)는 전역 frame.css .sw 의 z-index 50 을 이어받아 가림막 · 창 위로 떠 보였다 → 이 창과 가림막을 그 위로 */
 .u9 .u9-voice-scrim{z-index:51}
 .u9 .u9-voice-modal{z-index:52}
+
+/* B5 12/02 설정 탭 다섯 쪽(시안 pcapp-1430/B5-settings mock CSS 를 그대로 옮김 · 시안 표시용 노란 점선 · 「새로」 표는 뺌) */
+.u9 .b5-net{display:flex;align-items:center;gap:14px;min-height:84px;border-top:1px solid var(--line);font-size:15px;font-weight:700}
+.u9 .b5-net .gr{color:#4a5260;display:flex}
+.u9 .b5-net .nm small{display:block;font-size:12.5px;font-weight:600;color:var(--mu2);margin-top:3px}
+.u9 .b5-net .r{margin-left:auto;font-size:13px;font-weight:700;color:var(--mu2)}
+.u9 .b5-net .r.on{color:var(--pr3)}
+.u9 .b5-ck{display:flex;align-items:center;gap:12px;min-height:72px;border-top:1px solid var(--line);font-size:14.5px;font-weight:700}
+.u9 .b5-ck small{display:block;font-size:12.5px;font-weight:600;color:var(--mu2);margin-top:2px}
+.u9 .b5-ck .r{margin-left:auto;font-size:13.5px;font-weight:700;color:var(--mu2)}
+.u9 .b5-ck.bad .ico{color:#ff5a52}.u9 .b5-ck.bad{color:#ffd9d6}
+.u9 .b5-ck .ico{color:var(--pr3);display:flex}
+.u9 .b5-ck.skip .ico{color:#4a5260}.u9 .b5-ck.skip{color:var(--mu2)}
+.u9 .b5-cols{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+.u9 .b5-h{font-size:13px;font-weight:700;color:var(--mu2);margin:0 0 8px}
+.u9 .b5-fact{display:flex;gap:12px;align-items:flex-start;padding:14px 0;border-top:1px solid var(--line);font-size:14.5px;font-weight:700;line-height:1.5}
+.u9 .b5-fact small{display:block;font-size:12.5px;font-weight:600;color:var(--mu2);margin-top:2px}
+.u9 .b5-fact .k{flex:none;width:28px;height:28px;border-radius:9px;background:#2a3340;display:flex;align-items:center;justify-content:center}
+.u9 .b5-fact .r{margin-left:auto;font-size:13px;color:var(--mu2);white-space:nowrap}
+.u9 .b5-alert{display:flex;gap:14px;align-items:center;padding:16px 18px;border-radius:14px;background:rgba(255,90,82,.10);border:1px solid rgba(255,90,82,.35);margin-bottom:10px}
+.u9 .b5-alert .ico{color:#ff5a52;display:flex}
+.u9 .b5-alert b{font-size:15.5px}.u9 .b5-alert small{display:block;font-size:13px;font-weight:600;color:#ffcfcb;margin-top:3px}
+.u9 .b5-alert .act{margin-left:auto;display:flex;gap:8px}
+.u9 .b5-bad{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:700;color:#ff8a84;background:rgba(255,90,82,.12);border:1px solid rgba(255,90,82,.4)}
+.u9 .b5-pol{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:6px}
+.u9 .b5-pol button{height:104px;border-radius:12px;border:1px solid var(--line);display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:5px;padding:0 14px;text-align:left;color:var(--tx,#e8ebee)}
+.u9 .b5-pol button b{font-size:15.5px;display:flex;gap:8px;align-items:center}
+.u9 .b5-pol button kbd{font:700 11px/1 Pretendard,system-ui;color:var(--mu2);border:1px solid var(--line);border-radius:5px;padding:3px 5px}
+.u9 .b5-pol button small{font-size:12.5px;font-weight:600;color:var(--mu2)}
+.u9 .b5-pol button.on{border-color:#00c38999;background:#00c38914;box-shadow:inset 0 1px 0 rgba(255,255,255,.05)}
+.u9 .b5-pol button.on b{color:var(--pr3)}
+.u9 .b5-tbl{width:100%;border-collapse:collapse}
+.u9 .b5-tbl th{font-size:13px;font-weight:700;color:var(--mu2);text-align:right;padding:0 0 10px;white-space:nowrap}
+.u9 .b5-tbl th:first-child{text-align:left}
+.u9 .b5-tbl td{color:#fff;border-top:1px solid var(--line);height:68px;font-size:15px;font-weight:700;vertical-align:middle}
+.u9 .b5-tbl td small{display:block;font-size:12.5px;font-weight:600;color:var(--mu2);margin-top:3px}
+.u9 .b5-tbl td.c{text-align:right;width:220px}
+.u9 .b5-tbl td.c .inp{display:inline-flex;width:180px}
+.u9 .b5-tbl td.c .na{display:inline-block;width:180px;text-align:right;padding-right:14px;color:#4a5260;font-size:14px}
+.u9 .b5-tbl th .rp{margin-left:6px}
+.u9 .b5-fw td{height:58px}
+.u9 .b5-fw td.v{text-align:right;font-variant-numeric:tabular-nums;color:var(--tx,#e8ebee)}
+.u9 .b5-fw td.v.mu{color:var(--mu2)}
+.u9 .b5-app{display:flex;gap:22px;align-items:center;padding:18px 0;border-top:1px solid var(--line)}
+.u9 .b5-app .qr{flex:none;width:132px;height:132px;border-radius:12px;background:#fff;padding:10px}
+.u9 .b5-app .qr svg{width:112px;height:112px;display:block}
+.u9 .b5-app .t b{font-size:16.5px;display:flex;gap:10px;align-items:center}
+.u9 .b5-app .t small{display:block;font-size:13px;font-weight:600;color:var(--mu2);margin-top:6px;line-height:1.55}
+.u9 .b5-app .act{margin-left:auto;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+.u9 .b5-app .act .btns,.u9 .b5-app .act .btnp{display:inline-flex;align-items:center;gap:7px;width:200px;justify-content:center}
+.u9 .b5-big{font-size:34px;font-weight:800;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.u9 .b5-big small{font-size:15px;font-weight:700;color:var(--mu2);margin-left:6px}
+.u9 .b5-meter{height:8px;border-radius:5px;background:#ffffff12;overflow:hidden;margin:14px 0 8px}
+.u9 .b5-meter i{display:block;height:100%;background:var(--pr3);border-radius:5px}
+.u9 .b5-fw{table-layout:fixed}.u9 .b5-fw th:nth-child(1){width:34%}
+.u9 .b5-net{cursor:grab}.u9 .b5-net.drag{opacity:.4}.u9 .b5-net.over{box-shadow:inset 0 2px 0 var(--pr3)}
+.u9 .b5-net .act{display:flex;gap:8px;margin-left:14px}
+.u9 .b5-app .qr.off{display:flex;align-items:center;justify-content:center;background:#2a3340;color:var(--mu2);font-size:13px;font-weight:700;text-align:center}
+.u9 .b5-pol button:disabled{opacity:1;cursor:default}
+.u9 .hd .u9-reset{margin-left:auto}
