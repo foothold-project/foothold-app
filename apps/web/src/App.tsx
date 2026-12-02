@@ -11,7 +11,7 @@ import { Component, Suspense, useEffect, useRef, useState, useSyncExternalStore,
 import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { api } from './api';
-import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
+import { ROBOTS, ROLE_NAME, RUN_END, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
@@ -337,6 +337,17 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     simAsked.current = ''; simFrom.current = null; sim.opened();
     if (stay) return;
     if (phone) go('drive', id); else { setRid(id); go('fleet'); }
+  });
+  // 목록에 아직 없는 실시간 임무(예약 칸 · 다른 화면 · 총괄은 목록 주기 받기가 없음 · 12/03 K-10 「임무 이름 받는 중」 · 「임무 전」):
+  // 새 run 을 보면 목록을 한 번 다시 받아 임무 이름 · 할 일을 채운다. 받았는데도 아직 없으면 5 초마다 한 번만 다시
+  const runAsked = useRef({ ids: '', at: 0 });
+  useEffect(() => {
+    const ids = pool.map((r) => { const run = rt.get(r.id).state?.run; return run && !RUN_END.has(run.status) && run.run_id !== r.run?.id ? run.run_id : ''; })
+      .filter(Boolean).sort().join(',');
+    if (!ids) { runAsked.current.ids = ''; return; }
+    if (ids === runAsked.current.ids && now() - runAsked.current.at < 5000) return;
+    runAsked.current = { ids, at: now() };
+    refresh();
   });
   const dash = useDash(cancel);   // 관제 칸과 결재 탭 배지가 같은 값(한 곳에서 받음)
   const [later, setLater] = useState<string | null>(null), [laterWhy, setLaterWhy] = useState('');   // laterWhy = 미룬 곳을 열 수 없게 된 까닭   // 조종 중 알림 종에서 골랐지만 못 연 곳(폰)

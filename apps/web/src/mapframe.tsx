@@ -65,6 +65,11 @@ export const SIM_TOP = new Map([
   ['7f13f624d68b79f07491ce6f6552589a5344251cdd1179ccd912b1679edf79d5', 'plant-a'],   // plant_a/l2
   ['88416e9c507d85cedfc268c9768e52fba8db27f9fa7dab269cdb2a0faa1f2f42', 'plant-a'],   // plant_a/l3
 ]);
+/** 사진만 있는 시뮬 월드: 판 «실제 모습»(시뮬 로봇 만들기 카드 · 지도 칸)에는 깔지만 브라우저 시뮬(simstart simAt · SIM_TOP)에는 없는 세계.
+ *  지형 코스(terrain_course/f1 · 서버 apps/simmgr/worlds/terrain_course/maps/f1.png 의 sha256) · 팀장 12/02 「시뮬 만들기 썸네일은 3D 탑뷰」 */
+export const VIEW_TOP = new Map([
+  ['8e1a3891a40b361407c869bb321c9d1dc2741ffb9e96d4f484ac5401f0bce349', 'terrain-course'],   // terrain_course/f1
+]);
 type TopGrid = { origin: number[]; res: number; w: number; h: number };
 type TopMeta = { bounds: [number, number, number, number]; map: TopGrid; floors?: { image_sha256: string; top: string; map: TopGrid }[] };
 const TOP_PNG = import.meta.glob<string>('../../../mobile/sim/assets/*/top*.png', { eager: true, query: '?url', import: 'default' });
@@ -73,7 +78,7 @@ export type Top = { href: string; x: number; y: number; width: number; height: n
 type Ver = Pick<MapVersion, 'provenance' | 'image_sha256' | 'origin' | 'resolution' | 'width' | 'height'> & Pick<Partial<MapVersion>, 'terrain_spec'>;
 /** 판에 깔 사진 자리(그림 픽셀). 시뮬 등록 판이 아니거나 연결된 시뮬 그림이 아니거나 판 좌표(origin·해상도·크기)가 사진을 구운 지도와 다르면 null */
 export function topOf(v?: Ver | null): Top | null {
-  const id = v?.provenance === 'SIMULATION' && SIM_TOP.get(v.image_sha256), t = id && TOP_META[`../../../mobile/sim/assets/${id}/top.json`];
+  const id = v?.provenance === 'SIMULATION' && (SIM_TOP.get(v.image_sha256) ?? VIEW_TOP.get(v.image_sha256)), t = id && TOP_META[`../../../mobile/sim/assets/${id}/top.json`];
   const floor = t && t.floors?.find((f) => f.image_sha256 === v?.image_sha256);
   const href = id && TOP_PNG[`../../../mobile/sim/assets/${id}/${floor ? floor.top : 'top.png'}`];
   if (!v || !t || !href) return null;
