@@ -175,7 +175,9 @@
 .u4 .addf-board-map{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
 .u4 .addf-board-map[aria-hidden]{cursor:default}
 .u4 .addf-board-none{position:absolute;inset:0 0 auto;display:flex;flex-direction:column;gap:10px;padding:22px;color:var(--af-mu)}
-.u4 .addf-wp{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke;cursor:pointer}
+.u4 .addf-wp{cursor:pointer}
+.u4 .addf-wp circle{fill:var(--af-ok);stroke:#fff;stroke-width:1.5px;vector-effect:non-scaling-stroke}
+.u4 .addf-wp text{fill:#fff;stroke:#12161c;stroke-linejoin:round;paint-order:stroke;font-weight:750}
 .u4 .addf-board-bar{position:relative;z-index:1;margin:0 12px 12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
 .u4.light .addf-board-bar{background:rgba(255,255,255,.82);border-color:rgba(0,0,0,.08);color:rgba(31,36,33,.62)}
 .u4 .addf-board-bar small{font-size:12px}
@@ -192,9 +194,11 @@
 .u4 .addf-xy span{color:var(--af-lab);font-size:12px}
 .u4 .addf-xy input{flex:1;min-width:0;padding:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 .u4 .addf-sim .addf-card>.addf-field+.addf-field{margin-top:0}
+.u4 .addf-sim :is([data-sim-maps],[data-sim-name])>.addf-lab{margin-top:12px}
+.u4 .addf-sim .addf-card>.addf-field>.addf-lab+*{margin-top:8px}
 .u4 .addf-sim .addf-field>small{margin-top:8px}
 .u4 .addf-sim [data-sim-maps]{min-height:0}
-.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;overflow-y:auto}
+.u4 .addf-maps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;overflow-y:auto;scrollbar-color:var(--af-lab) transparent;scrollbar-width:thin}
 .u4 .addf-map{display:flex;flex-direction:column;padding:0;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:var(--af-ink);font:inherit;font-size:12.5px;font-weight:700;text-align:left;cursor:pointer}
 .u4.light .addf-map{border-color:rgba(0,0,0,.1);background:rgba(255,255,255,.7)}
 .u4 .addf-map svg{display:block;width:100%;height:78px;opacity:.85}

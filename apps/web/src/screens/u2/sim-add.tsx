@@ -275,8 +275,17 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
                 onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
                 <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
                 {factory ? <FactoryImage v={ver} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
-                {waypoints.map((w) => { const [x, y] = toPixel(ver, w.x, w.y); return <circle key={w.id} cx={x} cy={y} r={k * 1.1} className="addf-wp" data-sim-wp={w.id}
-                  onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}><title>{w.name || w.id}</title></circle>; })}
+                {waypoints.filter((w) => choice.kind !== 'waypoint' || w.id !== choice.id).map((w) => {
+                  const [x, y] = toPixel(ver, w.x, w.y);
+                  const left = x > ver.width * .75, label = w.name || w.id;
+                  return <g key={w.id} transform={`translate(${x} ${y})`} className="addf-wp" data-sim-wp={w.id} {...{ translate: 'no' }}
+                    onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}>
+                    <title>{label}</title>
+                    <circle r={k * 1.1} />
+                    <text x={k * (left ? -2 : 2)} textAnchor={left ? 'end' : 'start'} dominantBaseline="central"
+                      fontSize={k * 2.4} strokeWidth={k * .65}>{label}</text>
+                  </g>;
+                })}
                 {pin && <g data-sim-pin transform={`translate(${pin[0]} ${pin[1]})`} style={{ pointerEvents: 'none' }}>
                   <line y1={0} y2={-k * 3.6} style={{ stroke: '#fff', strokeWidth: k * 0.35 }} />
                   <rect x={-k * 5.2} y={-k * 7.8} width={k * 10.4} height={k * 4.2} rx={k * 2.1} style={{ fill: '#12161c', stroke: 'rgba(255,255,255,.25)', strokeWidth: k * 0.2 }} />
