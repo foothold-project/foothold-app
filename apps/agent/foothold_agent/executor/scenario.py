@@ -4,10 +4,14 @@ from copy import deepcopy
 import math
 from urllib.request import Request
 from urllib.parse import urlsplit
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 import json
 
 from foothold_agent.phone.tickets import uuid
+
+
+FETCH_TIMEOUT_S = 10.  # per attempt; the run stays PREPARING (motion ZERO) while it waits
+FETCH_ATTEMPTS = 3     # first try + 2 retries on no reply (never on an HTTP answer)
 
 
 def plan_from_data(data, request, support=None):
@@ -183,8 +187,18 @@ class ScenarioSource:
             if request.get('start_reason') == 'ROUTE_RECOVERY':
                 url += '&simulation_map_version_id=' + uuid(request['map_version_id'])
             try:
-                with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}), timeout=3) as reply:
-                    raw = reply.read(1048577)
+                for attempt in range(FETCH_ATTEMPTS):
+                    try:
+                        with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
+                                                           timeout=FETCH_TIMEOUT_S) as reply:
+                            raw = reply.read(1048577)
+                        break
+                    except HTTPError:
+                        raise  # the server answered: its refusal is final
+                    except (URLError, TimeoutError, ConnectionError):
+                        # A busy server (8830 12/03 07:20 K-07: no reply in 3 s) is not a missing plan.
+                        if attempt + 1 == FETCH_ATTEMPTS:
+                            raise
             except HTTPError as error:
                 if error.code == 422:
                     try:

@@ -288,8 +288,39 @@ def test_negotiated_scenario_query_and_422(step_env, monkeypatch):
         with pytest.raises(ExecutionUnavailable, match='EXECUTION_UNAVAILABLE') as error:
             source.fetch(dict(scenario_id=str(uuid4()), scenario_version=7)).result(timeout=2)
         assert error.value.reason == 'RGB unavailable'
+        assert len(seen) == 1  # an HTTP answer is final: no retry
         assert '?version=7&run_contract=scenario/2&execution_capability_revision=1' in seen[0].full_url
         assert seen[0].get_header('Authorization') == 'Bearer test-token'
+    finally:
+        source.pool.shutdown()
+
+
+def test_scenario_fetch_outlasts_a_busy_server(step_env, monkeypatch):
+    """8830 12/03 07:20 K-07: the plan request got no reply within 3 s and the duty slot failed PLAN_UNAVAILABLE."""
+    from urllib.error import URLError
+    _, _, _, support, _ = step_env
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    timeouts = []
+    class Reply:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self, limit): return b'{"id": "x"}'
+    class Opener:
+        def __init__(self, fails): self.fails = fails
+        def open(self, request, timeout):
+            timeouts.append(timeout)
+            if len(timeouts) <= self.fails:
+                raise URLError(TimeoutError('timed out'))
+            return Reply()
+    try:
+        monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(2))
+        assert source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2) == {'id': 'x'}
+        assert timeouts == [10.] * 3
+        timeouts.clear()
+        monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(3))
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2)
+        assert len(timeouts) == 3
     finally:
         source.pool.shutdown()
 
