@@ -28,7 +28,7 @@ import { TerrainLink, VoxelView, voxelOf } from './voxelmap';
 import { makers } from './mapmake';
 import { UploadScreen } from './u7/upload';
 import { FloorScan, ScanScreen } from './u7/scan';
-import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, ic, light, tagOf } from './u7/pick';
+import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { MetaSheet } from './u7/vermeta';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
@@ -508,7 +508,7 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     if (mk && own) { if (/^#\/?map(\/|$|\?)/.test(location.hash) && location.hash !== h) history.replaceState(null, '', h); }
     else if (location.hash === h) history.replaceState(null, '', '#/map'); }, [mk, own, sim, p.floor.id]);
   const mkBtn = (e?: { currentTarget: Element }) => { if (e) shut(e as never); setMk(true); };
-  // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(점 수 · 보정 · 실사 표면 · 카메라 · 충전소 · 지나온 경로는 값 없음)
+  // 지도 탭 층 화면 왼쪽 칸(시안 u7_3 · u7_4): 층 단추 · 보이기 · 이 지도 · 저장 기록. 받은 값만(보정 · 충전소 · 지나온 경로는 값 없음 · 점 · 카메라는 서버 값이 있을 때)
   const [lay, setLay] = useState<Layers>({ zones: true, waypoints: true, connectors: true, edits: true }), left = !sim && !editing;
   const bar = <div className="mx-bar">
       {top}{editing && side}
@@ -597,10 +597,10 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
     </details>;
   const LAY: [keyof Layers, string, string][] = [['zones', '구역 (접근 금지 · 감속)', 'var(--bad)'], ['waypoints', '지점', 'var(--accent)'], ['connectors', '연결점 (계단 · 엘리베이터)', 'var(--warn)'], ['edits', '벽 · 지운 선', 'var(--muted)']];
   const who = now && names(now.created_by);
-  // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만 · 서버가 주지 않는 칸(점 · 보정 · 실사 표면 · 카메라)은 「확인 안 됨」
+  // 시안 u7_3 (2D) · u7_4 (3D) 층 화면 DOM 그대로. 받은 값만: 점 = point_count, 카메라 = 3DGS 컬러 프레임 수(splat_frames). 서버가 주지 않는 칸(보정 · 값 없는 판)은 「확인 안 됨」
   const NA = '확인 안 됨', kv: [string, ReactNode][] = v ? [...(v.label ? [['이름', <span key="l" translate="no" data-ver-label>{v.label}</span>] as [string, ReactNode]] : []), ['찍은 날', `${md(v.created_at)} · v${v.number}`], ['만든 방법', howMade(v)], ['넓이', `${meters(v).area} · ${meters(v).wh}`], ['해상도', `${+v.resolution.toFixed(3)} m / 칸`],
-    ['점', NA], ['보정', NA], ['3D 모형', has3D ? '있음' : '만들기 전'], ...(splat ? [['실사 표면', '있음'] as [string, ReactNode]] : []),
-    ['카메라', NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
+    ['점', pointsText(v) || NA], ['보정', NA], ['3D 모형', has3D ? '있음' : '만들기 전'], ...(splat ? [['실사 표면', '있음'] as [string, ReactNode]] : []),
+    ['카메라', framesText(v) || NA], ...(who ? [['만든 사람', who] as [string, ReactNode]] : [])] : [];
   const flz = byLevel(p.building.floors), lays = v && (!show3 || demo3) && !on3d && !cmp;
   // D14 글 잘림: 본문(층 · 보이기 · 이 지도)만 굴러가고 아래 한 줄 · 버전 기록 단추는 칸 아래에 그대로(옛 absolute 겹침 없음)
   const panel = left && <div className="pane side" aria-label="지도 정보" data-map-side><div data-side-body>

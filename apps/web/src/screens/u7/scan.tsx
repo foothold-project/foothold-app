@@ -1,6 +1,6 @@
 // 지도 탭 지도 만들기 = 시안 u7_6_scan (걷는 중) · u7_7_lost (위치 잃음) · u7_8_process (저장 · GLIM 다듬는 중). 시안 body 틀 그대로, 값은 서버 지도 만들기 진행(GET /robots/{id}/slam)만.
 // 모드 칩 = 로봇 실시간 state.gait(계약 GaitState) · 처리 화면 GLIM 칸 = 진행 glim_preview(0.25 m 칸).
-// 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 카메라 사진 · 3DGS · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」.
+// 동작은 옛 창과 같은 useMakeMap: 시작 · 저장(= 스캔 끝내기) · 취소. 서버에 없는 값(남은 시간 · 출발점까지 · 닫은 바퀴 · 길 어긋남)은 「확인 안 됨」. 카메라 사진 = 3DGS 작업 보고 splat.frames(없으면 「확인 안 됨」).
 import { useLang } from '../../lang';
 import { mapName, placeLabel } from './map-names';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -74,7 +74,7 @@ const postSteps = (j: MappingPostJob, at: Place) => {
   const none = splatNone(j), sp: '' | 'done' | 'now' = none ? '' : st('SPLAT') === 'DONE' ? 'done' : run('SPLAT') ? 'now' : '';
   const save: '' | 'done' | 'now' = j.state === 'DONE' ? 'done' : run('TOPVIEW') || run('POINTS') ? 'now' : '';
   return [['glim', glim, '지도 다듬기', glim === 'now' ? (j.state === 'RUNNING' ? POST_STAGE.GLIM : j.state === 'WAITING_UPLOAD' ? `로봇 원본을 받는 중${fin(j.received_bytes) && j.received_bytes > 0 ? ` · ${mb(j.received_bytes)}` : ''}` : '차례를 기다리는 중') : glim === 'done' ? '다듬음' : '실패'],
-    ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? '만듦' : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '만들지 못함' : NOPE],
+    ['3dgs', sp, '실사 표면 만들기', none ? SPLAT_NONE : sp === 'done' ? (fin(j.splat?.frames) ? `카메라 사진 ${j.splat!.frames!.toLocaleString('ko-KR')} 장` : '만듦') : sp === 'now' ? POST_STAGE.SPLAT : st('SPLAT') === 'FAILED' ? '만들지 못함' : NOPE],
     ['save', save, '실측 지도로 저장', save === 'now' ? POST_STAGE[j.stage ?? ''] ?? '' : `${at.building.name} · ${at.floor.name}`]] as const;
 };
 /** 스캔 화면 조종 조각: 조종할 수 있는 로봇(canDrive)만 useServerDrive(키 · 조이스틱 · 조종권 · 정지 = 로봇 탭과 같은 길 하나). 보기만이면 정지 요청만 */
@@ -257,7 +257,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <div className="g dk tl" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: '700' }}><Ic d={I.chip} s={16} />다듬은 지도 · {GLIM_STAGE[g?.stage ?? ''] ?? NOPE}</div></div>
     <div className="pane" style={{ left: '24px', top: '886px', width: '930px', bottom: '24px', padding: '18px 20px', display: 'flex', gap: '18px' }}>
       <div style={{ width: '210px', flex: 'none' }}><div className="row" style={{ gap: '8px', fontSize: '14px', fontWeight: '700' }}><Ic d={I.cam} />카메라 사진</div>
-        <div className="big" style={{ marginTop: '10px' }}>{NOPE}</div><div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px' }}>실사 표면 층에 씁니다</div></div>
+        {/* 컬러 프레임 수 = 3DGS 작업 보고 splat.frames(서버 slam_worker · 시안 「1,284 장」) · 끝나기 전 · 3DGS 없음은 「확인 안 됨」 */}
+        <div className="big" style={{ marginTop: '10px' }} data-post-frames>{fin(j?.splat?.frames) ? <>{j!.splat!.frames!.toLocaleString('ko-KR')}<small>장</small></> : NOPE}</div><div className="mu2" style={{ fontSize: '12.5px', marginTop: '4px' }}>실사 표면 층에 씁니다</div></div>
       <div style={{ flex: '1', borderRadius: '12px', border: '1px solid var(--line)' }} /></div>
     <div className="pane" style={{ left: '978px', top: '886px', right: '24px', bottom: '24px', padding: '22px 24px', display: 'flex', alignItems: 'center', gap: '44px' }}>
       <div><div className="mu2" style={{ fontSize: '12.5px', fontWeight: '600' }}>처리한 조각</div><div className="big" style={{ fontSize: '26px', marginTop: '6px' }}>{fin(g?.processed_chunks) ? g!.processed_chunks!.toLocaleString('ko-KR') : NOPE}</div></div>
