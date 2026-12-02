@@ -11,7 +11,7 @@ import { robotStatus, type Robot } from '../fake';
 import { pct, type Ctx } from '../screens';
 import { MapFrame, MapImage } from '../mapframe';
 import { Note, floorName, floorsOf, isVersion, shape, toPixel, useFit, useTree, type Msg, type Place } from './maps';
-import { isFactorySimulator } from './mapbase';
+import { mapTabSite } from './mapbase';
 import { FINISH, ScenarioEdit, bodyOf, isPlan, keptPlan } from './missions';
 import { crosses, inPolygon, loadNoGo, noGoAt } from './zoneroute';
 import { RunCtl } from './missionrun';
@@ -89,10 +89,12 @@ export function useMissionList(cancel?: AbortSignal) {
 /** 임무 탭. user·robots·cancel 은 App 이 준 값(로봇 0대여도 열린다) */
 export function MissionTab(c: Pick<Ctx, 'user' | 'robots' | 'cancel'>) {
   const tree = useTree(c.cancel), catalog = useMemo(() => floorsOf(tree.tree), [tree.tree]);
-  const places = catalog.filter(({ site, building }) => !isFactorySimulator(site, building));
-  const legacy = new Set(catalog.filter(({ site, building }) => isFactorySimulator(site, building)).map(({ floor }) => floor.id));
+  const places = catalog.filter(({ site, building }) => !site.purpose
+    || mapTabSite(site)?.buildings.some((b) => b.id === building.id));
+  const visible = new Set(places.map(({ floor }) => floor.id));
+  const hidden = new Set(catalog.filter(({ floor }) => !visible.has(floor.id)).map(({ floor }) => floor.id));
   const { all, err, again, jobs, sel, setSel, list: raw, lost } = useMissionList(c.cancel);
-  const list = tree.tree ? raw.filter((s) => !s.floor_ids.some((id) => legacy.has(id))) : [];
+  const list = tree.tree ? raw.filter((s) => !s.floor_ids.some((id) => hidden.has(id))) : [];
   const cur = list.find((s) => s.id === sel) ?? list[0];
   const [edit, setEdit] = useState<string | null>(null), [en, setEn] = useState(0), [msg, setMsg] = useState<Msg>(null), [slot, setSlot] = useState<HTMLElement | null>(null);
   const floorOf = (x?: Scenario) => x?.floor_ids?.[0] ?? x?.waypoints[0]?.floor_id ?? '';
