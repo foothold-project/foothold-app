@@ -20,6 +20,7 @@ from sqlalchemy.orm import sessionmaker
 from apps.server.fh_server.models import Building, Floor, MapVersion, Organization, Robot, Site, Upload, User, now
 from apps.server.fh_server.sim_maps import identifier
 from apps.server.fh_server.ui1_factory import APPROVED_SHA
+from apps.server.tools import s30_dayframe as F
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
 from apps.server.tools import sim_history_batch as B
@@ -73,7 +74,7 @@ def validate_fleet_roster(rosters, links, excluded, *, s8_only=False):
 
 def validate_roster_owners(db, org, roster, *, s8_only=False, auxiliary_only=False):
     """Check ownership in the registry before creating the rehearsal maps."""
-    robot_ids = [robot for members in roster.values() for robot in members]
+    robot_ids = list(dict.fromkeys(robot for members in roster.values() for robot in members))
     query = (select(Robot.id, Robot.owner_user_id)
         .join(User, (User.id == Robot.owner_user_id) & (User.org_id == Robot.org_id))
         .where(Robot.id.in_(robot_ids), Robot.org_id == org, Robot.simulation.is_(True),
@@ -276,8 +277,9 @@ def select_clips(specs, episodes):
 
 
 def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, end_day, jobs=16,
-             fleet_links=None):
-    if fleet_links is not None:
+             fleet_links=None, frame=None, ids=None):
+    """frame/ids: a s30_dayframe frame and robot name -> UUID; the frame then sets every run of each world."""
+    if fleet_links is not None and frame is None:
         validate_fleet_roster(rosters, fleet_links, excluded)
     if set(profiles) != set(rosters):
         raise B.BatchError('each roster floor must have a verified UI1 map')
@@ -290,7 +292,8 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
             raise B.BatchError(f'{world}: a verified UI1 source map is required')
         batch = world.replace('/', '-')
         specs, grid, thresholds = D.prepare_plan(factory, org, files, rosters[world], batch, seed, end_day,
-            world_key=world, overlay=entry, excluded=excluded, full_roster=True, retain_names=True)
+            world_key=world, overlay=entry, excluded=excluded, full_roster=True, retain_names=True,
+            dates=F.calendar(frame, world, ids) if frame else None)
         groups.append((world, batch, specs))
         tasks.extend((spec, grid, thresholds) for spec in specs)
     with ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -310,10 +313,26 @@ def rehearse(factory, org, files, output, profiles, rosters, excluded, *, seed, 
             episode['videos'] = S.episode_videos(episode, output/'videos', render=True)
         reports = D.write_all(factory, org, files, batch, specs, episodes, output/'videos')
         refused = [row for row in reports if row['status'] not in ('WRITTEN', 'EXISTS')]
-        if len(reports) != D.DAYS * len(rosters[world]) or refused:
+        if len(reports) != (len(specs) if frame else D.DAYS * len(rosters[world])) or refused:
             raise B.BatchError(f'{world}: rehearsal storage rejected a run: {refused[:3]}')
         B.replace_json(output/f'{batch}.json', D.summary(specs, episodes, reports))
         print('STORED', world, len(reports), sum(len(episode['videos']) for episode in episodes), flush=True)
+
+
+def frame_robot_ids(org, frame):
+    """Active simulation robots of the organization named in the frame, by name."""
+    names = sorted({run['robot'] for run in frame['runs']})
+    engine = create_engine(os.environ['FH_DATABASE_URL'])
+    try:
+        with sessionmaker(engine)() as db:
+            rows = db.execute(select(Robot.name, Robot.id).where(Robot.org_id == org, Robot.name.in_(names),
+                Robot.simulation.is_(True), Robot.archived_at.is_(None))).all()
+    finally:
+        engine.dispose()
+    ids = dict(rows)
+    if len(rows) != len(names) or set(ids) != set(names):
+        raise B.BatchError(f'day frame robots are not unique active simulators: {sorted(set(names) - set(ids))}')
+    return ids
 
 
 def main(argv=None):
@@ -323,7 +342,9 @@ def main(argv=None):
     parser.add_argument('--actor', required=True, type=UUID, help='active admin in the rehearsal organization')
     parser.add_argument('--approved-files', required=True, type=Path)
     parser.add_argument('--out', required=True, type=Path)
-    parser.add_argument('--roster', required=True, type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
+    team = parser.add_mutually_exclusive_group(required=True)
+    team.add_argument('--roster', type=Path, help='JSON mapping world/floor to distinct simulation robot UUIDs')
+    team.add_argument('--day-frame', type=Path, help='s30_dayframe JSON: robots by name, runs and times per world')
     parser.add_argument('--fleet', '--exclude-fleet', dest='fleet', required=True, type=Path,
                         help='S8 fleet8.json, used to pin the seven real registry UUIDs for simulation history')
     mode = parser.add_mutually_exclusive_group()
@@ -338,16 +359,32 @@ def main(argv=None):
     if args.source_org != args.org or args.end_date >= now().astimezone(D.H.ZONE).date():
         parser.error('use the organization that owns the S8 robot UUIDs and an approved historical end date')
     counts = {'s30_' + entry[0].replace('-', '_') + '/f1': entry[-1] for entry in MAPS}
-    roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     links, excluded = fleet_history_links(args.fleet)
+    frame = ids = None
+    if args.day_frame:
+        if args.s8_only or args.auxiliary_only:
+            parser.error('--day-frame sets its own roster; do not combine it with --s8-only or --auxiliary-only')
+        frame = F.load(args.day_frame)
+        if frame['end_day'] != str(args.end_date) or frame['seed'] != args.seed:
+            parser.error('--end-date and --seed must match the day frame')
+        ids = frame_robot_ids(args.org, frame)
+        roster = {world: [ids[name] for name in F.robots_for(frame, world)]
+                  for world in sorted({run['world'] for run in frame['runs']})}
+        links = {}  # the frame's crews replace the S8 history pins
+    else:
+        roster = {key: [UUID(value) for value in ids] for key, ids in json.loads(args.roster.read_text()).items()}
     if args.provision_history and not args.auxiliary_only:
         parser.error('--provision-history requires --auxiliary-only')
     if args.auxiliary_only:
         excluded |= set(links)
         counts = Counter(counts) - Counter(links.values())
         links = {}
-    validate_fleet_roster(roster, links, excluded, s8_only=args.s8_only)
-    if not args.s8_only and {key: len(ids) for key, ids in roster.items()} != counts:
+    if frame:  # a frame crew robot may cover two maps of its crew (s30_dayframe.assign_maps)
+        if {robot for members in roster.values() for robot in members} & excluded:
+            parser.error('the day frame uses an off-screen fleet member')
+    else:
+        validate_fleet_roster(roster, links, excluded, s8_only=args.s8_only)
+    if not frame and not args.s8_only and {key: len(ids) for key, ids in roster.items()} != counts:
         parser.error('roster must contain the required number of simulation robots per map')
     args.out.mkdir(mode=0o700, exist_ok=True, parents=True)
     files, assets = Path(os.environ['FH_FILES_ROOT']), args.out / 'assets'
@@ -368,7 +405,7 @@ def main(argv=None):
                              args.approved_files, files, assets, worlds=roster)
         B.replace_json(args.out/'source-maps.json', profiles)
         rehearse(factory, args.org, files, args.out, profiles, roster, excluded, seed=args.seed,
-                 end_day=args.end_date, jobs=args.jobs, fleet_links=links)
+                 end_day=args.end_date, jobs=args.jobs, fleet_links=links, frame=frame, ids=ids)
     finally:
         engine.dispose()
 

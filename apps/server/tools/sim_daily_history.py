@@ -182,7 +182,8 @@ def roster_robots(factory, org_id):
 
 
 def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, world_key=PLANT_ENTRY,
-                 excluded=frozenset(), overlay=None, full_roster=False, retain_names=False):
+                 excluded=frozenset(), overlay=None, full_roster=False, retain_names=False, dates=None):
+    """dates: optional (day, [(robot, start, busy_label, drill, extra)]) from s30_dayframe.calendar."""
     catalogue = json.loads((WORLD_FOLDER / 'worlds.json').read_text())['worlds']
     entry = catalogue.get(world_key) or overlay
     if entry is None:
@@ -256,14 +257,18 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, w
     thresholds = (settings.battery_low_pct, settings.deviation_m)
     run_specs = []
     conditions = overlay['conditions'] if overlay else ('사람 감지', '지게차 통행', '교대 작업')
-    dates = (roster_calendar(seed, end_day, robots, settings, conditions, demo=bool(demo_plan))
-             if full_roster else calendar(seed, end_day, robots, settings))
+    if dates is None:
+        dates = (roster_calendar(seed, end_day, robots, settings, conditions, demo=bool(demo_plan))
+                 if full_roster else calendar(seed, end_day, robots, settings))
     for day, scheduled in dates:
-        for leg, (robot_id, start, busy_label, drill) in enumerate(scheduled):
+        for leg, (robot_id, start, busy_label, drill, *more) in enumerate(scheduled):
+            # A day frame runs one robot several times a day: its key keeps the stored ids apart.
+            extra = more[0] if more else {}
+            suffix = f":{extra['key']}" if extra.get('key') else ''
             rid = str(robot_id)
             rng = random.Random(f'{seed}:{day}:{leg}')
             spawn = spawns[leg % 2]
-            condition = drill if drill in conditions else None
+            condition = drill if drill in conditions or extra.get('condition') else None
             mission = None
             if drill == 'demo' and demo_plan:
                 plan = demo_plan
@@ -287,12 +292,12 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, w
                     else:
                         points = route_points(grid, spawn, rng,
                             short=bool(busy_label) or rng.choice([True, False]), candidates=candidates)
-                purpose = condition or ('출입 통로 점검' if busy_label else rng.choice(
+                purpose = extra.get('purpose') or condition or ('출입 통로 점검' if busy_label else rng.choice(
                     ('통로 장애물 확인', '설비 주변 순찰', '정리 상태 확인', '교대 인수 점검')))
                 name = f'{day:%m/%d} {site_name} · {purpose} · {leg + 1}호'
                 mission = C.MissionWrite(name=purpose, steps=[]).model_dump(mode='json')
-                mid = resource_id(org_id, batch, day, rid, 'mission')
-                sid = resource_id(org_id, batch, day, rid, 'scenario')
+                mid = resource_id(org_id, batch, day, rid, 'mission' + suffix)
+                sid = resource_id(org_id, batch, day, rid, 'scenario' + suffix)
                 waypoints = [C.ScenarioWaypoint(floor_id=proof['floor_id'], map_version_id=proof['map_version_id'],
                     x=x, y=y, yaw=yaw, mission_id=mid, mission_version=1) for x, y, yaw in points]
                 finish = C.ScenarioFinish(mode='STAY')
@@ -306,11 +311,11 @@ def prepare_plan(factory, org_id, files_root, robots, batch, seed, end_day, *, w
             battery = rng.uniform(55., 97.)
             if drill == 'battery':
                 battery = max(0., thresholds[0] - .5)
-            busy_windows = [f'{item.start}–{item.end}' for item in settings.busy_hours
+            busy_windows = extra.get('busy_windows', [f'{item.start}–{item.end}' for item in settings.busy_hours
                             if item.day == ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')[day.weekday()]
-                            and item.label == busy_label]
+                            and item.label == busy_label])
             owner, operator = owners[rid]
-            run_specs.append(dict(day=str(day), robot=rid, owner=owner, operator=operator, start=start.isoformat(),
+            run_specs.append(dict(**({'suffix': suffix} if suffix else {}),day=str(day), robot=rid, owner=owner, operator=operator, start=start.isoformat(),
                 busy_label=busy_label, drill=drill, spawn=spawn, seed=rng.randrange(2**31),
                           busy_windows=busy_windows, world=world_key, floor_z=entry['floor_z'],
                           condition=condition, source_map=overlay.get('source_map') if overlay else None,
@@ -375,8 +380,9 @@ def measure_all(specs, grid, thresholds, out, jobs):
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         episodes = list(pool.map(run, specs))
     opposing = [(episode, spec) for spec, episode in zip(specs, episodes) if spec['drill'] == 'opposing']
-    (left, left_spec), (right, right_spec) = opposing
-    record_conflict(left, right, left_spec, right_spec)
+    if opposing:  # a day frame has no opposing drill; the calendars always have exactly two
+        (left, left_spec), (right, right_spec) = opposing
+        record_conflict(left, right, left_spec, right_spec)
     expected = {'heat': 'SIM_JOINT_HOT', 'battery': 'BATTERY_LOW', 'opposing': 'SIM_ROUTE_CONFLICT',
                 'stop': 'SIM_REHEARSAL_STOP', 'tip': 'ROBOT_FALLEN'}
     for spec, episode in zip(specs, episodes):
@@ -394,7 +400,7 @@ def persist(db, org_id, batch, spec, episode, run_id):
     plan, rid = spec['plan'], UUID(spec['robot'])
     sid, actor = UUID(plan['scenario_id']), UUID(spec['owner'])
     start = datetime.fromisoformat(spec['start'])
-    ids = lambda name: resource_id(org_id, batch, spec['day'], rid, name)
+    ids = lambda name: resource_id(org_id, batch, spec['day'], rid, name + spec.get('suffix', ''))
     common = dict(org_id=org_id, created_by=actor, created_at=start)
     if spec['mission'] is not None:
         mid, name = ids('mission'), spec['mission']['name']
@@ -442,7 +448,7 @@ def write_all(factory, org_id, files_root, batch, specs, episodes, videos):
             prepare=lambda db, run_id: persist(db, org_id, batch, spec, episode, run_id))
         if result['status'] == 'EXISTS':
             with factory() as db:
-                slot_id = resource_id(org_id, batch, spec['day'], rid, 'slot')
+                slot_id = resource_id(org_id, batch, spec['day'], rid, 'slot' + spec.get('suffix', ''))
                 slot, run = db.get(ScheduleSlot, slot_id), db.get(Run, UUID(result['run_id']))
                 if (slot is None or slot.run_id != run.id or str(slot.scenario_id) != spec['plan']['scenario_id']
                         or str(run.started_by) != spec['owner'] or run.status != episode['end']['status']
