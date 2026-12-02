@@ -11,7 +11,14 @@ import '../App';   // 앱 틀을 session 바로 뒤에(11-29 session 이 App 을
 
 let root: ReactRoot | null = null, box: HTMLDivElement;
 const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
-afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); });
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  box?.remove();
+  document.getElementById('fh-lit-defs')?.remove();
+  localStorage.clear();
+  vi.unstubAllGlobals();
+});
 
 describe('시안 로그인 카드 (u10_1)', () => {
   it('카드 안에 시안 글자 · 칸 · 로그인 단추 · 비밀번호 바꾸기 · 계정 요청 한 줄, 바탕 층이 있다', async () => {
@@ -62,6 +69,25 @@ describe('시안 로그인 카드 (u10_1)', () => {
     await open(390, 844, true);
     expect(box.querySelector('main[data-u13="login"]')).not.toBeNull();
     expect([box.querySelector('.fh.lg'), box.querySelector('[data-fit]'), box.querySelector('form.lg-card')]).toEqual([null, null, null]);
+  });
+  // 2bed71bc N4 (reviewer 통과) 를 지금 판(W110 · W120)에 맞춰 옮김: 폰 로그인 로고는 tone 을 직접 받아 html data-theme 없이도 테마별 필터를 고른다
+  it.each([
+    ['dark', 'fh-lit-d'],
+    ['light', 'fh-lit-l'],
+  ] as const)('N4 폰 로그인 %s 판 로고에 테마별 필터와 빛 세기를 적용한다', async (theme, filterId) => {
+    const strength = String(LIT[theme].k3);   // 밝은 판 세기는 5a16e657 에서 .45 → .35 로 낮춤 · 값은 BrandLogo 정본을 따름
+    const style = document.createElement('style');
+    style.textContent = brandCss.replace(/^@import[^;]+;/m, '');
+    document.head.append(style);
+    localStorage.setItem('fh.theme', theme);
+    try {
+      await open(844, 390, true);
+      const logo = box.querySelector('main[data-u13="login"] .u13-logo [data-brand-box]')!;
+      expect(getComputedStyle(logo).filter).toBe(`url(#${filterId})`);
+      expect(document.querySelector(`#${filterId} feComposite[result="lit"]`)?.getAttribute('k3')).toBe(strength);
+    } finally {
+      style.remove();
+    }
   });
 });
 
