@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import { keptMission } from '../screens/keep';
+import { modelLabel } from '../screens/u2/pairflow';
 import '../App';
 import addCss from '../screens/u2/robot-add.css?raw';
 
@@ -142,7 +143,8 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     act(() => { $<HTMLFormElement>('form.addf-form')!.requestSubmit(); }); await flush();
     expect(scr()).toBe('u2_3_done');
     const left = $('[data-pair-done]')!;
-    expect(left.querySelector('[data-u2-robot-art]')).not.toBeNull();
+    expect(left.querySelector('canvas[data-u2-robot-3d]')).not.toBeNull();   // 로봇 탭과 같은 회색 3D 모형(파란 시뮬 그림 아님)
+    expect(left.querySelector('[data-u2-robot-art]')).toBeNull();
     expect(left.querySelector('[data-pair-serial]')!.textContent).toBe(SERIAL);
     expect(left.querySelector('[data-pair-name]')!.textContent).toBe('Go2-5678');
     const right = document.querySelectorAll('[data-u2="u2_3_done"] .addf-card')[1]!;
@@ -155,6 +157,12 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect(keptMission.robot).toBe('r-new');
     expect(location.hash).toBe('#/missions');
     keptMission.setupRobot = null; keptMission.robot = '';
+  });
+  it('기종 표기(mai 05:02): 서버 기본 id unitree_go2 를 그대로 보이지 않음', () => {
+    expect(modelLabel('unitree_go2')).toBe('Unitree Go2');
+    expect(modelLabel(' go2x ')).toBe('Go2 X');
+    expect(modelLabel('some_new_model')).toBe('some new model');
+    expect(modelLabel(null)).toBe('');
   });
   it('팀장 12/02 · 조정 12/03: 「입력 완료」 뒤 같은 단추 자리에 「폰에 전해졌어요 · <폰 이름>」 확인 칸(사라지지 않음) · 폰 합류 전 단추는 회색 잠금 + 「폰에서 QR 을 열어 주세요」', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
