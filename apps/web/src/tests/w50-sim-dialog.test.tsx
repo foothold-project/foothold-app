@@ -95,21 +95,19 @@ it('tries only server candidates and uses the next candidate after SIM_SLOT_BUSY
   const start = vi.spyOn(api, 'simStart')
     .mockRejectedValueOnce(new ApiFail(409, 'SIM_SLOT_BUSY', 'busy', true))
     .mockRejectedValueOnce(new ApiFail(409, 'SIM_WORLD_BUSY', 'busy', true));
-  await act(async () => root.render(<SimAdd user={user} close={vi.fn()} done={vi.fn()} />));
+  await act(async () => root.render(<SimAdd close={vi.fn()} done={vi.fn()} />));
   click('[data-sim-env-chip="empty"]');
   await act(async () => find('[data-sim-make]')!.click());
-  expect(start).toHaveBeenNthCalledWith(1, { world_id: 'sim_empty', robot_id: 'first' }, undefined);
-  expect(find('.addf-msg[role="alert"]')?.textContent).toContain('다시 누르면 다른 자리를 확인합니다.');
-  await act(async () => find('[data-sim-make]')!.click());
-  expect(start).toHaveBeenNthCalledWith(2, { world_id: 'sim_empty', robot_id: 'second' }, undefined);
+  expect(start).toHaveBeenNthCalledWith(1, { world_id: 'sim_empty', robot_id: 'first', auto_name: true }, undefined);
+  expect(start).toHaveBeenNthCalledWith(2, { world_id: 'sim_empty', robot_id: 'second', auto_name: true }, undefined);
   expect(find('.addf-msg[role="alert"]')?.textContent).toContain('다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.');
   expect(find('[data-u2="sim_start"]')).toBeTruthy();
 });
 
-it('shows the existing disabled reason when the server sends no start candidates', async () => {
+it('disables creation without showing slot information when no candidates are available', async () => {
   serveSlots([]);
-  await act(async () => root.render(<SimAdd user={user} close={vi.fn()} done={vi.fn()} />));
+  await act(async () => root.render(<SimAdd close={vi.fn()} done={vi.fn()} />));
   click('[data-sim-env-chip="empty"]');
   expect(find('[data-sim-make]')).toHaveProperty('disabled', true);
-  expect(find('[data-sim-make-why]')?.textContent).toBe('사용할 수 있는 시뮬 자리가 없습니다.');
+  expect(find('[data-sim-make-why]')).toBeNull();
 });
