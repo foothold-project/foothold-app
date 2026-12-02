@@ -10,7 +10,7 @@ import type { RunHistory, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { legOf, posAt, rehearseDay, robotsAt } from '../screens/dayrehearse';
 import { GAIT_TABLE } from '../screens/missiontab';
 import { actualReport, compare, parseReport, rehearsalReport } from '../screens/rehearsereport';
-import { nameIn, placeOf, spotOf, withSpot } from '../screens/missionsu6b4';
+import { groupSame, nameIn, placeOf, spotOf, tailOf, withSpot } from '../screens/missionsu6b4';
 import type { MapVersion } from '../../../contracts/ts';
 
 const wp = (x: number, y: number, name: string | null = null) => ({ floor_id: 'f1', map_version_id: 'v1', x, y, mission_id: 'm', mission_version: 1, name });
@@ -130,7 +130,22 @@ describe('할 일 지점(목록 · 지도 번호 칩 · 따라가기 차례)', (
     expect(spotOf(d, v)).toBe('');
     expect(spotOf(b, null)).toBe('');
     const names = [withSpot('가스 점검', spotOf(a, v)), withSpot('가스 점검', spotOf(b, v)), withSpot('가스 점검', spotOf(d, v)), withSpot('가스 점검 · 14:10', spotOf(b, v))];
-    expect(names.map((n) => nameIn(n, names).title)).toEqual(['가스 점검 · 서편 탱크 마당 2', '가스 점검 · 공정 F', '가스 점검', '가스 점검 · 14:10']);
+    // 시각 꼬리가 붙은 이름도 자리를 붙이고 꼬리는 따로(줄 안 작은 글 · b96284f3 손질)
+    expect(names[3]).toBe('가스 점검 · 공정 F 가스 설비 둘레 · 14:10');
+    expect(names.map((n) => nameIn(n, names).title)).toEqual(['가스 점검 · 서편 탱크 마당 2', '가스 점검 · 공정 F', '가스 점검', '가스 점검 · 공정 F']);
+    expect(nameIn(names[3], names).tail).toBe('14:10');
+    expect(withSpot('가스 점검 · 14:10 · 제안', '탱크 마당 1 동쪽')).toBe('가스 점검 · 탱크 마당 1 동쪽 · 14:10 · 제안');
+  });
+  it('시각 · 제안 꼬리 떼기 · 같은 화면 이름 묶기(운영 8830 판 넷 · 자료는 그대로)', () => {
+    expect(tailOf('가스 점검 · 14:10 · 제안')).toEqual({ base: '가스 점검', tail: '14:10 · 제안' });
+    expect(tailOf('게이지 읽기 · 12:48')).toEqual({ base: '게이지 읽기', tail: '12:48' });
+    expect(tailOf('충전 기다림 칸 1 · 제안')).toEqual({ base: '충전 기다림 칸 1', tail: '제안' });
+    expect(tailOf('F-A 교대 순찰 · 공정 C · D')).toEqual({ base: 'F-A 교대 순찰 · 공정 C · D', tail: '' });
+    const l = [{ id: 'a', n: '야간 순찰' }, { id: 'b', n: '가스 점검' }, { id: 'c', n: '야간 순찰' }, { id: 'd', n: '야간 순찰' }];
+    const g = groupSame(l, (y) => y.n);
+    expect(g.map((x) => [x.rep.id, x.ids])).toEqual([['a', ['a', 'c', 'd']], ['b', ['b']]]);
+    expect(groupSame(l, (y) => y.n, (id) => (id === 'd' ? 1 : 0))[0].rep.id).toBe('d');   // 오늘 일정 · 고른 판이 얼굴
+    expect(l).toHaveLength(4);
   });
 });
 

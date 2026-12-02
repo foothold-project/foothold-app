@@ -220,6 +220,19 @@ export function barGap(band: HTMLElement | null): { left: number; width: number 
   return { left, width: Math.max(0, right - left) };
 }
 
+/** 섬이 머리줄 아래로 내려온 자리(무대 좌표 · 남는 경고 + 지나가는 줄 두 줄 이상일 때). 머리줄 안이면 · 못 재면 null.
+ *  폰 띠가 --fh-band-h 로 자리를 알리듯(PhoneBand), PC 는 --ap-isle-left · --ap-isle-right 로 알려 머리줄 바로 아래 띠(임무 탭 모의 실행 띠 등)가 그 가로 자리를 비킴 */
+export function isleHang(band: HTMLElement | null): { left: number; right: number; bottom: number } | null {
+  const isle = band?.querySelector<HTMLElement>(':scope > .isle'), bar = band?.closest('.proto')?.querySelector<HTMLElement>(':scope > .bar');
+  if (!band || !isle || !bar || !bar.offsetWidth || !isle.offsetWidth) return null;
+  // 섬 크기 · 자리는 offset(내려오기 움직임 transform 을 빼고 멈춘 자리) · 띠 자리만 화면 좌표를 무대 배율로
+  const b = bar.getBoundingClientRect(), k = b.width / bar.offsetWidth, d = band.getBoundingClientRect();
+  if (!k) return null;
+  const left = (d.left - b.left) / k + isle.offsetLeft, bottom = (d.top - b.top) / k + isle.offsetTop + isle.offsetHeight;
+  if (bottom <= bar.offsetHeight + 1) return null;
+  return { left: Math.floor(left), right: Math.ceil(left + isle.offsetWidth), bottom: Math.ceil(bottom) };
+}
+
 function PcToasts({ children }: { children: ReactNode }) {
   const all = toCards(children);
   // 정지 결과를 한 장으로 묶음(모두 정지 열 대 = 한 장 열 줄 · 경고가 차례를 기다리지 않음)
@@ -288,6 +301,15 @@ function PcToasts({ children }: { children: ReactNode }) {
   const solo = !!cur && (cur.el.props as Record<string, unknown>)['data-solo'] !== undefined;
   const heldOn = solo ? held.filter((c) => c === stopCard || (c.el.props as Record<string, unknown>)['data-stop-none'] !== undefined) : held;
   const shown = [...heldOn, ...(cur ? [cur] : [])];
+  // 섬이 머리줄 밑으로 내려오면 그 가로 자리를 무대에 알림(머리줄 바로 아래 띠가 비킴 · 12/02 b96284f3 m08 「모의 실행 끝」 띠 가림). 섬 크기 바뀜도 따라감
+  const putHang = () => {
+    const band = bandEl.current, root = band?.closest<HTMLElement>('.proto'); if (!root) return;
+    const h = isleHang(band);
+    if (h) { root.style.setProperty('--ap-isle-left', `${h.left}px`); root.style.setProperty('--ap-isle-right', `${h.right}px`); }
+    else { root.style.removeProperty('--ap-isle-left'); root.style.removeProperty('--ap-isle-right'); }
+  };
+  useLayoutEffect(putHang);   // 섬 글 · 줄 · 펼치기는 모두 이 칸을 다시 그리므로 그릴 때마다 잼(감시자 없음)
+  useLayoutEffect(() => () => { const root = bandEl.current?.closest<HTMLElement>('.proto'); root?.style.removeProperty('--ap-isle-left'); root?.style.removeProperty('--ap-isle-right'); }, []);
   const tone = shown.length ? isleTop(shown.map((c) => { const t = toneOf(c); return t === 'info' ? null : t; })) : 'caution';
   // 남은 줄이 다 올라가는 중이면 섬째 위로(폰 알림처럼 · W180) · 남는 경고가 있으면 그 줄만
   const lifting = !!shown.length && shown.every((c) => leaving === c.sig);

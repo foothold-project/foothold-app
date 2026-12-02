@@ -33,9 +33,26 @@ export function placeOf(area: string) {
 /** 같은 지도에 제목이 같은 임무(가스 측정 F-E · F-F · F-H)는 제목에 자리를 붙여 구별(등록 이름 「F-E 가스 측정 · 공정 F 가스 설비 둘레」 의 자리).
  *  short = 오늘 일정 막대처럼 좁은 칸(25 분 막대 ≈ 글 네 자): 표지 + 제목 첫 낱말(「F-E 가스」). 겹치지 않으면 제목 그대로 */
 export function nameIn(name: string, all: string[]) {
-  const c = codeOf(name), dup = !!c.area && all.some((n) => n !== name && codeOf(n).title === c.title), place = dup ? placeOf(c.area) : '';
-  return { ...c, title: place ? `${c.title} · ${place}` : c.title, short: place ? `${c.code ? `${c.code} ` : ''}${c.title.split(' ')[0]}` : c.title };
+  const { base, tail } = tailOf(name), c = codeOf(base), dup = !!c.area && all.some((n) => n !== name && codeOf(tailOf(n).base).title === c.title), place = dup ? placeOf(c.area) : '';
+  return { ...c, tail, title: place ? `${c.title} · ${place}` : c.title, short: place ? `${c.code ? `${c.code} ` : ''}${c.title.split(' ')[0]}` : c.title };
 }
+/** 이름 끝 시각 · 상태 꼬리(운영 「가스 점검 · 14:10 · 제안」 · 「게이지 읽기 · 12:48」 · 「… · 제안」): 자리 칸이 아니라 줄 안 작은 글로 따로 보임.
+ *  base = 꼬리 뗀 이름(자리 · 구별은 이것으로), tail = 「14:10 · 제안」 */
+const TAIL = /\s·\s((?:\d{1,2}:\d{2}(?:\s·\s제안)?)|제안)$/;
+export function tailOf(name: string) {
+  const t = name.trim(), m = TAIL.exec(t);
+  return m ? { base: t.slice(0, m.index), tail: m[1] } : { base: t, tail: '' };
+}
+/** 왼쪽 목록에서 같은 화면 이름(같은 지도 · 같은 자리 · 같은 꼬리)인 임무를 한 줄로 묶음. 자료는 그대로 두고 보임만.
+ *  운영 8830: 같은 임무를 씨앗으로 네 번(11/28 · 11/29) 넣고 12/02 새 지도로 통째 복사해 이름마다 판이 넷씩.
+ *  대표 = 고른 임무 › 오늘 일정이 있는 판 › 목록 앞(새것). ids = 묶인 판 전부(목록 차례) */
+export function groupSame<T extends { id: string }>(list: T[], name: (y: T) => string, prefer: (id: string) => number = () => 0) {
+  const by = new Map<string, T[]>();
+  for (const y of list) { const k = name(y), g = by.get(k); if (g) g.push(y); else by.set(k, [y]); }
+  return [...by.values()].map((g) => ({ rep: g.reduce((a, b) => (prefer(b.id) > prefer(a.id) ? b : a)), ids: g.map((y) => y.id) }));
+}
+/** 일정 막대 글 폭 어림(13 px · 굵게): 한글 · 넓은 글 13 · 숫자 · 영문 7.6 · 빈칸 · 가운뎃점 4 */
+export const textPx = (t: string) => [...t].reduce((n, ch) => n + (/[\s·]/.test(ch) ? 4 : /[\x20-\x7e]/.test(ch) ? 7.6 : 13), 0);
 /** 이름에 자리가 없는 임무(운영 「가스 점검」)의 자리: 할 일 지점을 가장 많이 품은 구역(AREA) 이름 · 없으면 할 일 지점의 지도 노드 이름(waypoint_ref).
  *  못 찾으면 '' (이름 그대로). 임무 이름 데이터는 바꾸지 않고 화면에서만 붙인다 */
 export function spotOf(stops: Pick<ScenarioWaypoint, 'x' | 'y' | 'waypoint_ref'>[], v: MapVersion | null | undefined) {
@@ -51,7 +68,8 @@ export function spotOf(stops: Pick<ScenarioWaypoint, 'x' | 'y' | 'waypoint_ref'>
   return '';
 }
 /** 화면 이름: 이름에 자리 칸이 없을 때만 찾은 자리를 붙임(「가스 점검」 → 「가스 점검 · 탱크 마당 1 동쪽」 · nameIn 이 같은 제목끼리 자리로 구별) */
-export const withSpot = (name: string, spot: string) => (spot && !codeOf(name).area ? `${name} · ${spot}` : name);
+export const withSpot = (name: string, spot: string) => { const { base, tail } = tailOf(name);
+  return spot && !codeOf(base).area ? `${base} · ${spot}${tail ? ` · ${tail}` : ''}` : name; };
 /** 표지 칩(시안 s1 「F-A」): 기존 .u6-kind 와 같은 칩 꼴 · 테두리만 */
 export const Code = ({ c }: { c: string | null }) => (c ? <span className="u6-code" translate="no" data-code>{c}</span> : null);
 

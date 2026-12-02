@@ -916,7 +916,9 @@ describe('임무 탭(W2)', () => {
     expect(Number(bar('sl1').dataset.x) * 100).toBeCloseTo((9 / 24) * 100, 1);   // B4 하루 보기: 09:00 = 00~24 눈금의 9/24
     expect($('[data-legend]')!.textContent).toBe('끝남진행 중예정작성 중배터리 교체점검8 시간하루');   // 점검(MAINTENANCE) 도 범례에(Codex 702e285e)   // 시안 범례(확정은 지금 시각으로 끝남 · 진행 중 · 예정)
     // 확정 칸 모양은 지금 시각(08:05) 기준: 09:00~10:00 = 예정 · 작성 중 = k2 · 배터리 교체 = k3
-    expect([bar('sl1').className, bar('sl2').className, bar('sl3').className]).toEqual(['bk kp', 'bk k2', 'bk k3']);
+    // 하루 보기 1 시간 막대(약 58 px)에 「가스 점검」 이 다 안 들어가 막대 밖 같은 줄 빈 곳에 다 보임(말줄임 없음 · b96284f3 「게...」)
+    expect([bar('sl1').className, bar('sl2').className, bar('sl3').className]).toEqual(['bk kp u6-bk-out', 'bk k2 u6-bk-out', 'bk k3']);
+    expect(bar('sl1').querySelector('[data-bk-out]')!.textContent).toBe('가스 점검');
   });
 
   it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 일정 N건 과 그린 막대 수가 같다', async () => {

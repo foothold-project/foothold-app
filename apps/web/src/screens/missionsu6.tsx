@@ -29,7 +29,7 @@ import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, 
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
-import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, nameIn, minOf, minText, roughMin, spotOf, withSpot, type MapCount } from './missionsu6b4';
+import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, groupSame, nameIn, minOf, minText, roughMin, spotOf, tailOf, textPx, withSpot, type MapCount } from './missionsu6b4';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
@@ -86,15 +86,16 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   // 이름에 자리가 없는 임무(운영 「가스 점검」)는 지도 구역 · 노드에서 찾은 자리를 화면 이름에만 붙임(검증 3857a1f8 · 못 찾으면 이름 그대로)
   const shownName = useMemo(() => { const o = new Map<string, string>();
     for (const s of missions.all ?? []) { const pl = missionMaps.find((p) => p.floor.id === s.floor_ids[0]), v = pl ? vers[pl.floor.approved_version_id!] : null;
-      o.set(s.id, withSpot(s.name, codeOf(s.name).area ? '' : spotOf(stopsOf(s.waypoints, missions.jobs), v))); }
+      o.set(s.id, withSpot(s.name, codeOf(tailOf(s.name).base).area ? '' : spotOf(stopsOf(s.waypoints, missions.jobs), v))); }
     return o; }, [missions.all, missions.jobs, missionMaps, vers]);
   const nm = (y: Pick<Scenario, 'id' | 'name'>) => shownName.get(y.id) ?? y.name;
-  const m = { ...missions, nm, list: onMap, cur: onMap.find((s) => s.id === missions.sel) ?? onMap[0],
+  const assigned = useAssigned(c.cancel);
+  const m = { ...missions, nm, assigned, list: onMap, cur: onMap.find((s) => s.id === missions.sel) ?? onMap[0],
     ready: !!tree.tree && !!missions.all, err: tree.err || missions.err,
     retry: () => { if (tree.err) tree.again(); if (missions.err) missions.again(); } };
   const plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
   const count = (floor: string): MapCount => { const ids = new Set((m.all ?? []).filter((s) => s.floor_ids[0] === floor).map((s) => s.id)), sl = (plan.slots ?? []).filter((s) => s.scenario_id && ids.has(s.scenario_id));
-    return { missions: listed.filter((s) => s.floor_ids[0] === floor).length, today: sl.length, robots: new Set(sl.map((s) => s.robot_id)).size }; };
+    return { missions: groupSame(listed.filter((s) => s.floor_ids[0] === floor), nm).length, today: sl.length, robots: new Set(sl.map((s) => s.robot_id)).size }; };
   const mi = { floor: floor0, place: missionMaps.find((p) => p.floor.id === floor0) ?? places.find((p) => p.floor.id === floor0), maps: missionMaps, vers, count,
     pick: (f: string) => { setMapFloor(f); const first = listed.find((s) => s.floor_ids[0] === f); m.setSel(first?.id ?? ''); } };
   const [view, setView] = useState<View>(() => {
@@ -148,7 +149,20 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   </div>;
 }
 
-type List = ReturnType<typeof useMissionList> & { ready: boolean; retry: () => void; /** 화면 이름(자리 붙임) */ nm: (y: Pick<Scenario, 'id' | 'name'>) => string };
+type List = ReturnType<typeof useMissionList> & { ready: boolean; retry: () => void; /** 화면 이름(자리 붙임) */ nm: (y: Pick<Scenario, 'id' | 'name'>) => string;
+  /** 임무 → 배정된 로봇(ACTIVE · PENDING · GET /assignments) */ assigned: Record<string, string[]> };
+/** 임무마다 배정된 로봇(목록 묶음 줄 「로봇 n」). 못 받으면 빈 표(오늘 일정 로봇만 셈) */
+function useAssigned(cancel?: AbortSignal) {
+  const [o, setO] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    let live = true;
+    api.assignments(null, cancel).then((l) => { if (!live) return; const r: Record<string, string[]> = {};
+      for (const a of l) if (a.scenario_id && (a.status === 'ACTIVE' || a.status === 'PENDING')) (r[a.scenario_id] ??= []).push(a.robot_id);
+      setO(r); }, () => {});
+    return () => { live = false; };
+  }, []);   // eslint-disable-line react-hooks/exhaustive-deps
+  return o;
+}
 /** 지도 카드 · 지도 고르기에 쓰는 승인 판(새 임무 Setup 과 같은 GET /map-versions/{id}). 받기 전 null */
 function useVers(maps: Place[], cancel?: AbortSignal) {
   const [vers, setVers] = useState<Record<string, MapVersion | null>>({});
@@ -424,7 +438,12 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   const [page, setPage] = useState(0), [q, setQ] = useState(''), box = useRef<HTMLDivElement>(null), [h, setH] = useState(1096);
   useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setH(el.clientHeight || 1096)); ro.observe(el); return () => ro.disconnect(); }, []);
   const ql = q.trim().toLowerCase();
-  const list = !ql ? m.list : m.list.filter((y) => [y.name, ...y.waypoints.map((w) => w.name ?? ''), ...y.waypoints.map((w) => m.jobs[w.mission_id]?.name ?? '')].some((t) => t.toLowerCase().includes(ql)));
+  const found = !ql ? m.list : m.list.filter((y) => [m.nm(y), ...y.waypoints.map((w) => w.name ?? ''), ...y.waypoints.map((w) => m.jobs[w.mission_id]?.name ?? '')].some((t) => t.toLowerCase().includes(ql)));
+  const today = (id: string) => (p.slots ?? []).filter((s) => s.scenario_id === id).length;
+  // 같은 화면 이름(같은 지도 · 자리 · 꼬리) = 한 줄. 고른 판이 있으면 그 판이 줄의 얼굴 · 묶인 판 · 로봇 수는 줄 안 작은 글(자료는 그대로)
+  const groups = groupSame(found, m.nm, (id) => (id === x?.id ? 2 : today(id) ? 1 : 0)), list = groups.map((g) => g.rep), idsOf = new Map(groups.map((g) => [g.rep.id, g.ids]));
+  const bundle = (id: string) => { const ids = idsOf.get(id) ?? [id], rb = new Set(ids.flatMap((k) => [...(m.assigned[k] ?? []), ...(p.slots ?? []).filter((s) => s.scenario_id === k).map((s) => s.robot_id)]));
+    return [ids.length > 1 ? `판 ${ids.length}` : '', rb.size ? `로봇 ${rb.size}` : ''].filter(Boolean).join(' · '); };
   const steps = x ? Math.min(x.waypoints.length, 5) : 0;
   // 칸 높이 - 머리(52) · 지도 카드(84) · 찾기(56) · 여백 = 줄 자리. 고른 카드(108 + 할 일 30) · 줄 58
   const room = h - 40 - 52 - 84 - 56 - (ql ? 36 : 0);
@@ -433,7 +452,6 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
   const selectedIndex = list.findIndex((y) => y.id === x?.id);
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / per)); }, [x?.id, per, selectedIndex]);
   useEffect(() => setPage(0), [ql, mi.floor]);
-  const today = (id: string) => (p.slots ?? []).filter((s) => s.scenario_id === id).length;
   const drag = (id: string) => (e: React.DragEvent) => { e.dataTransfer.setData('text/x-fh-scenario', id); e.dataTransfer.effectAllowed = 'copy'; };
   const n = mi.count(mi.floor);
   return <div ref={box} className="pane" style={{ left: '24px', top: '80px', width: '340px', bottom: '24px', padding: '20px 18px' }} aria-label="임무 목록">
@@ -443,12 +461,12 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
     <MapCard place={mi.place} v={mi.place ? mi.vers[mi.place.floor.approved_version_id!] : null} missions={n.missions} robots={n.robots} open={picking} onClick={togglePick} />
     <label className="u6-find"><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="임무 · 지점 찾기" aria-label="임무 · 지점 찾기" data-find /></label>
     {m.lost && <Why alert data-lost>주소의 임무를 찾을 수 없습니다. 지워졌을 수 있습니다 · 목록에서 고르세요.</Why>}
-    {shown.map((y) => { const on = y.id === x?.id, k = today(y.id), [d, u] = dist(y.est_distance_m), cd = nameIn(m.nm(y), m.list.map(m.nm)), dm = roughMin(y, m.jobs);
+    {shown.map((y) => { const on = y.id === x?.id, k = (idsOf.get(y.id) ?? [y.id]).reduce((n, id) => n + today(id), 0), [d, u] = dist(y.est_distance_m), cd = nameIn(m.nm(y), m.list.map(m.nm)), dm = roughMin(y, m.jobs), bd = bundle(y.id);
       return on ? <div key={y.id} className="mcard" style={{ margin: '4px 0 8px' }} draggable onDragStart={drag(y.id)}>
         <button type="button" className="row" style={{ justifyContent: 'space-between', marginBottom: '4px', width: '100%', gap: '8px' }} aria-pressed data-mission={y.id} onClick={() => select(y.id)}>
           <span className="row" style={{ gap: '8px', minWidth: 0 }}><Code c={cd.code} /><b style={{ fontSize: '16px' }} className="u6-ellip">{cd.title}</b></span>{y.archived_at && <span className="lab" data-trash>휴지통</span>}
           <span className="mu2 num" style={{ fontSize: '13px' }} data-dur>{p.est ? `${mins(p.est.walk_s + p.est.task_s)} 분` : ''}</span></button>
-        <div className="mmeta num" style={{ margin: '0 0 6px' }}>{[y.est_distance_m > 0 ? `${d} ${u}` : '', dm != null ? `${dm} 분` : '', k ? `오늘 ${k} 번` : ''].filter(Boolean).join(' · ')}</div>
+        <div className="mmeta num" style={{ margin: '0 0 6px' }}>{[cd.tail, y.est_distance_m > 0 ? `${d} ${u}` : '', dm != null ? `${dm} 분` : '', k ? `오늘 ${k} 번` : ''].filter(Boolean).join(' · ')}{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div>
         {(() => { const st = stopsOf(y.waypoints, m.jobs);   // 할 일 지점만(지도 번호 칩과 같은 번호) · 없으면 모든 지점
           return <><ol aria-label={`${y.name} 할 일`}>{st.slice(0, 5).map((w, i) => <li key={i} className="step" data-step-no={i + 1}><b className={i === 0 ? 'on' : ''}>{i + 1}</b>{m.jobs[w.mission_id]?.name ?? '할 일'}
             {w.name && <span className="mu2" style={{ marginLeft: 'auto', fontSize: '13px' }}>{w.name}</span>}</li>)}</ol>
@@ -458,7 +476,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
       </div>
         : <button key={y.id} type="button" className="mrow u6-mrow2" aria-pressed={false} data-mission={y.id} onClick={() => select(y.id)} draggable onDragStart={drag(y.id)}>
           <div style={{ minWidth: 0 }}><div className="row" style={{ gap: '8px' }}><Code c={cd.code} /><span className="u6-ellip">{cd.title}</span>{y.archived_at && <span className="lab" data-trash> 휴지통</span>}</div>
-            <div className="mmeta num u6-ellip">{cd.area || `${y.waypoints.length} 지점${y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}`}</div></div>
+            <div className="mmeta num row" style={{ gap: '8px' }}><span className="u6-mtxt">{[cd.tail, cd.area || `${y.waypoints.length} 지점${y.est_distance_m > 0 ? ` · ${d} ${u}` : ''}`].filter(Boolean).join(' · ')}</span>{bd && <span className="u6-bundle" data-bundle>{bd}</span>}</div></div>
           <span className="mu2 num u6-mrow-r" data-dur>{dm != null && <span>{dm} 분</span>}{k > 0 && <span>오늘 {k}</span>}</span></button>; })}
     {ql && <Why data-find-why>{list.length ? `「${q.trim()}」 이 있는 임무 ${list.length} · 지점 이름 · 할 일로도 찾습니다` : `「${q.trim()}」 이 있는 임무 0 · 다른 말로 찾기`}</Why>}
     {m.ready && !m.list.length && !m.err && <div className="u6-empty" data-empty="mission"><EmptyArt kind="mission" w={240} /><b>{mi.place ? `${floorName(mi.place.floor.name)} 첫 임무 만들기` : '첫 임무 만들기'}</b><Why>새 임무를 눌러 만드세요</Why></div>}
@@ -586,9 +604,10 @@ const LEGEND: [string, React.CSSProperties][] = [['끝남', { border: '1px solid
 function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scens }: { robots: Robot[]; p: Plan; names: (id: string) => string | undefined; fix: Fix | null; made: string | null; pick: (id: string) => void;
   ins: Ins | null; insert: (robot: string, atMin: number, scen?: string) => void; busy?: BusyHour[]; floor: string; scens: Scenario[] }) {
   const [now, setNow] = useState(() => new Date()), [page, setPage] = useState(0), [span8, setSpan8] = useState(true);
-  const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), [h, setH] = useState(464);
+  const box = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null), [h, setH] = useState(464), [gw, setGw] = useState(1500);
   useEffect(() => { const t = setInterval(() => setNow(new Date()), 60_000); return () => clearInterval(t); }, []);
   useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setH(el.clientHeight || 464)); ro.observe(el); return () => ro.disconnect(); }, []);
+  useEffect(() => { const el = grid.current; if (!el || typeof ResizeObserver === 'undefined') return; const ro = new ResizeObserver(() => setGw(el.clientWidth || 1500)); ro.observe(el); return () => ro.disconnect(); }, []);
   const slots = p.slots ?? [];
   // 이 지도 일정만. 임무를 못 찾는 칸(지워짐 · 목록 밖)은 어느 지도인지 모르므로 숨기지 않고 보임(누르면 까닭 한 줄)
   const onMap = (s: ScheduleSlot) => { const x = s.scenario_id ? scens.find((y) => y.id === s.scenario_id) : undefined; return !x || x.floor_ids[0] === floor; };
@@ -617,12 +636,20 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
   const shown = (x: { start: string; end: string }) => f(x.end) > 0 && f(x.start) < 1;
   const clip = (a: number, b: number) => [Math.max(0, a), Math.min(1, b)] as const;
   const mapNames = scens.filter((y) => y.floor_ids[0] === floor).map((y) => names(y.id) ?? y.name);
+  const px = (k: number) => k * Math.max(1, gw - 112);
+  // 같은 줄 다른 막대(일정 · 진행 · 재배정안) 자리: 좁은 막대 글을 막대 밖 빈 곳에 둘 때 겹치지 않게
+  const spans = (robot: string, self: string) => [...mapSlots.filter((y) => y.robot_id === robot && y.id !== self), ...runs.filter((y) => y.robot_id === robot)].map((y) => [f(y.start), f(y.end)] as const);
   const bar = (x: ScheduleSlot, top: number) => { const [a, b] = clip(f(x.start), Math.max(f(x.start), f(x.end))), clash = p.clash.includes(x.id) || !!fix?.items.some((i) => i.slot.id === x.id);
-    const label = slotLabel(x, (id) => { const nm = names(id); return nm ? nameIn(nm, mapNames).short : nm; });
-    // 제목이 겹치는 임무(가스 측정 셋)는 좁은 막대(30 분 안팎)에서 표지만(「F-F」) · 넓으면 「F-F 가스」
-    const nm = x.scenario_id ? names(x.scenario_id) : undefined, ni = nm ? nameIn(nm, mapNames) : null, tight = !!ni?.code && ni.short !== ni.title && label === ni.short && (b - a) * 1500 < 100;
-    const text = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE' || (b - a) * 1500 < 40 ? '' : tight ? ni!.code! : label;
-    return <div key={x.id} className={`bk ${clash ? 'kx' : look(x, now.getTime())}${made === x.id ? ' u6-made' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={clash || undefined} data-x={a} data-w={b - a}
+    // 막대 글 = 목록과 같은 제목(자리 붙임 · 첫 낱말로 줄이지 않음 · 12/02 b96284f3 「가스」 「게...」). 표지가 있으면 앞에
+    const nm = x.scenario_id ? names(x.scenario_id) : undefined, ni = nm ? nameIn(nm, mapNames) : null;
+    const label = slotLabel(x, () => (ni ? `${ni.code ? `${ni.code} ` : ''}${ni.title}` : undefined));
+    // 글이 막대에 다 안 들어가면(지금 뒤 짧은 예정 칸) 막대 밖 같은 줄 빈 곳에 다 보임: 오른쪽 › 왼쪽 › 표지만 › 없음(말줄임 금지 · 온 이름은 title)
+    const need = textPx(label) + 22, w = px(b - a), sp = spans(x.robot_id, x.id), gap = 8;
+    const right = Math.min(1, ...sp.filter(([s]) => s >= b).map(([s]) => s)), left = Math.max(0, ...sp.filter(([, e]) => e <= a).map(([, e]) => e));
+    const quiet = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE';
+    const out: 'in' | 'r' | 'l' | 'code' | '' = quiet || w < 6 ? '' : need <= w ? 'in' : px(right - b) >= need - 20 + gap ? 'r' : px(a - left) >= need - 20 + gap ? 'l' : ni?.code && textPx(ni.code) + 22 <= w ? 'code' : '';
+    const text = out === 'in' ? label : out === 'code' ? ni!.code! : out ? <span className="u6-bkout" data-bk-out={out} style={out === 'r' ? { left: `calc(100% + ${gap}px)` } : { right: `calc(100% + ${gap}px)` }}>{label}</span> : '';
+    return <div key={x.id} className={`bk ${clash ? 'kx' : look(x, now.getTime())}${made === x.id ? ' u6-made' : ''}${out === 'r' || out === 'l' ? ' u6-bk-out' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={clash || undefined} data-x={a} data-w={b - a}
       style={{ left: X(a), width: W(b - a), top: `${top}px`, height: `${bh}px`, lineHeight: `${bh - 2}px`, ...(x.scenario_id ? { cursor: 'pointer' } : {}) }} title={`${slotLabel(x, names)} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}
       {...(x.scenario_id ? { role: 'button', tabIndex: 0, onClick: (e: React.MouseEvent) => { e.stopPropagation(); pick(x.id); }, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(x.id); } } } : {})} aria-label={label}>{text}</div>; };
   const plans = fix?.items.flatMap((i) => (i.to ? [{ ...i.slot, id: `fix-${i.slot.id}`, robot_id: i.to }] : [])) ?? [];

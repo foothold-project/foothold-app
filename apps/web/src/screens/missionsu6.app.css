@@ -248,3 +248,16 @@
 /* 쓸 수 있는 로봇 줄(s1): 이름은 한 줄 그대로 · 긴 바쁨 글은 줄임표(44 px 줄 높이 유지) */
 .u6 .rob>span[translate]{flex:none;white-space:nowrap}
 .u6 .rob small{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 묶인 판 · 로봇 수(같은 이름 임무 한 줄 · 12/02 b96284f3 손질): 줄 안 작은 글, 자리 글 옆 오른쪽 */
+.u6 .u6-bundle{flex:none;margin-left:auto;font-size:12px;font-weight:600;color:rgba(255,255,255,.46);white-space:nowrap}
+.proto.light.u6 .u6-bundle{color:#8A918D}
+.u6 .mcard .mmeta{display:flex;gap:8px}
+/* 좁은 일정 막대(지금 뒤 짧은 예정 칸): 글을 말줄임 없이 막대 밖 같은 줄 빈 곳에(막대 꼴 · 시각 폭은 그대로 · 12/02 b96284f3 「게...」) */
+/* 밖 글은 지금 선 위에 칸 바탕색 받침(선이 글을 긋지 않게) · 빈 곳 누름(새로 넣기)은 막지 않음 · 막대 자체가 누름 자리 */
+.u6 .bk.u6-bk-out{overflow:visible;z-index:2}
+.u6 .bk .u6-bkout{position:absolute;top:0;padding:0 4px;border-radius:4px;white-space:nowrap;color:inherit;background:#121417;pointer-events:none}
+.proto.light.u6 .bk .u6-bkout{background:#FFFFFF}
+/* 위 알림 섬이 머리줄 밑으로 두 줄 이상 내려오면(남는 경고 + 지나가는 줄) 띠 글은 섬 왼쪽 빈 곳 가운데로 비킴.
+   섬 자리 = PcToasts 가 무대에 단 --ap-isle-left(폰 띠 --fh-band-h 와 같은 규칙 · 12/02 b96284f3 m08). 섬이 머리줄 안이면 값이 없어 그대로 가운데 */
+.u6 .band{padding-right:max(0px,calc(100% + 16px - var(--ap-isle-left,calc(100% + 16px))));box-sizing:border-box}
+.u6 .u6-mtxt{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
