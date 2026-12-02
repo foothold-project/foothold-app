@@ -358,6 +358,10 @@ describe('시안 그림이 없는 묶음', () => {
     serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25, networks: [] } }, 'GET /events': list([]) }); await open(OP, 'network');
     expect($('[data-u9-net-zero]').textContent).toBe('저장된 현장 네트워크 0 개');   // 운영자: 할 일 없이 개수만(아래 「총괄만 바꿀 수 있습니다」)
   });
+  it('영어판: 현장 연결 「N 번 잰 가운데 값」 · 안전 스위치 꼬리 「(실기)」 가 한글로 남지 않음(점검 R41)', () => {
+    expect(en('5 번 잰 가운데 값')).toBe('Median of 5');
+    expect(en('(실기)')).toBe('(real)');
+  });
   it('시스템: 서버 답을 받기 전에는 서버 몫 칸을 그리지 않음(빈 값 칸이 떴다 접히던 것 · 점검 M04c · S06)', async () => {
     let answer: (() => void) | null = null;
     serve({}); const base = globalThis.fetch;
