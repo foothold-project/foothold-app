@@ -650,7 +650,7 @@ function VoicePane({ openVoiceGuide }: { openVoiceGuide: () => void }) {
  *  옛 판은 설정 화면 자리를 바꿔 「조작으로 돌아가기」 를 띄웠다(12/02 A4 검증 부분 통과). 닫기 = 단추 · Esc · 가림막 */
 function VoiceModal({ close }: { close: () => void }) {
   return <>
-    <div className="scrim" onClick={close} />
+    <div className="scrim u9-voice-scrim" onClick={close} />
     <div className="g modal u9-voice-modal" style={{ width: '1280px' }} role="dialog" aria-modal="true" aria-label="음성 명령"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }} data-u9-voice-modal>
       <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">음성 명령</span></div>
