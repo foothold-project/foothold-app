@@ -22,7 +22,7 @@ def set_sim(seeded, rid, value=True):
 
 def test_sim_default_gait_setting_default_patch_and_validation(maps):
     http, admin, _ = maps
-    assert http.get(P + '/org/settings', headers=admin).json()['sim_default_gait'] == 'ame2'
+    assert http.get(P + '/org/settings', headers=admin).json()['sim_default_gait'] == 'start'  # 팀장 12/02 기본 운행 모드 START
     done = http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'sport'})
     assert done.status_code == 200 and done.json()['sim_default_gait'] == 'sport'
     assert http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'run'}).status_code == 400
@@ -37,7 +37,8 @@ def test_sim_robot_without_default_walks_the_org_policy_real_robot_does_not(maps
     assert http.patch(P + '/org/settings', headers=admin, json={'sim_default_gait': 'sport'}).status_code == 200
     body = {'scenario_id': value['id'], 'robot_id': str(theirs), 'start': '2026-12-04T03:00:00Z'}
     real = http.post(P + '/estimates', headers=admin, json=body)
-    assert real.status_code == 400  # real robot: org sim policy never applies
+    assert real.status_code == 200, real.text  # real robot: org sim policy never applies, START instead
+    assert abs(real.json()['walk_s'] - 4.0) < 1e-9  # start 0.5 m/s · 2.0 m
     set_sim(seeded, theirs)
     sim = http.post(P + '/estimates', headers=admin, json=body)
     assert sim.status_code == 200, sim.text

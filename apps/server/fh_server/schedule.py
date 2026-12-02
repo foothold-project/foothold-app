@@ -20,10 +20,12 @@ from .zones import location_zone
 
 
 def robot_gait(db, robot):
-    """Robot default gait; a simulation robot without one walks the org sim_default_gait (B5 12/02). Real robots never inherit it."""
-    if robot.default_gait is not None or not robot.simulation:
+    """Robot default gait, then (simulation only) the org sim_default_gait (B5 12/02), then DEFAULT_GAIT start (팀장 12/02 14:52)."""
+    if robot.default_gait is not None:
         return robot.default_gait
-    return C.OrgSettings.from_stored(db.get(Organization, robot.org_id).settings).sim_default_gait
+    if robot.simulation:
+        return C.OrgSettings.from_stored(db.get(Organization, robot.org_id).settings).sim_default_gait
+    return DEFAULT_GAIT
 
 # 미실측 추정 표. 실기 · 시뮬에서 잰 값이 아니다. 잰 값이 생기기 전까지 estimate_source 는
 # 항상 TABLE_UNMEASURED 다. 값을 바꿀 때는 이 표 한 곳만 고친다.
@@ -83,6 +85,8 @@ def lock_robots(db, user, ids, fail, *, creating):
 # 모델 자리 · 꼴 검사는 로봇 쪽 (foothold_agent/policy/ame2.py) 이 하고, 준비되면 GaitState.available 에 ame2 를 넣는다.
 # 서버는 그 보고만 믿는다: 연결 중인 로봇이 ame2 를 알릴 때만 확정 칸, 아니면 (모델 없음 · 꼴 다름 · 연결 없음) 초안만.
 GAITS_NEED_MODEL = frozenset({'ame2'})
+# 로봇 기본 걷기 (default_gait) 가 비었을 때 임무가 쓰는 걷기 (팀장 12/02 14:52). 웹도 null 을 START 로 보인다.
+DEFAULT_GAIT = 'start'
 AME2_NOT_READY_TEXT = 'AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.'
 
 
@@ -231,7 +235,9 @@ def install(app, DB, Identity, fail):
                 Assignment.org_id == user.org_id, Assignment.id == body.assignment_id)) is None:
             fail(404, 'NOT_FOUND', '배정을 찾을 수 없습니다.')
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
-        # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22). 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
+        # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22), 그것도 없으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」).
+        # 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
+        # 시뮬은 조직 sim_default_gait 가 그 사이에 든다 (robot_gait).
         gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot_gait(db, robot)
         require_gait_ready(body.kind, gait, fail, app.state.realtime, body.robot_id)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
@@ -390,8 +396,6 @@ def install(app, DB, Identity, fail):
         _, version = scenario_version(db, user, body.scenario_id, body.scenario_version, fail)
         zone = zone_of(body.tz, fail)
         gait = body.gait or robot_gait(db, robot)
-        if gait is None:
-            fail(400, 'VALIDATION', '걷기 모드를 고르거나 로봇 설정에서 기본 걷기 모드를 정하세요.')
         table = GAIT_TABLE_UNMEASURED[gait]
         # 길이는 시나리오 저장 때 지점 순서로 잰 직선 · 연결점 경유 거리다 (Nav2 경로 아님).
         length = float(version.est_distance_m)

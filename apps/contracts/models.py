@@ -658,7 +658,7 @@ class RobotSummary(Contract):
         '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.'))
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
-        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02).'))
     charge_pose: 'ChargePose | None' = Field(default=None, description=(
         '로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. '
         '정하지 않으면 null (복귀는 임무 출발점으로).'))
@@ -1069,7 +1069,7 @@ class OrgSettings(Contract):
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다.")
-    sim_default_gait: GaitName = Field(default='ame2', description="시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다.")
+    sim_default_gait: GaitName = Field(default='start', description="시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다.")
     voice_reply_output: VoiceReplyOutput = 'body'
     # Alert policy (u9_5). Defaults are the former fixed tiers (agent demo 50 / 60, web 50 / 60 / 70).
     # Alerts only: motor protection and robot stopping thresholds are not here.
@@ -4106,7 +4106,7 @@ class EstimateRequest(Contract):
     scenario_id: UUID
     scenario_version: int | None = Field(default=None, ge=1, le=2147483647)
     robot_id: UUID
-    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait. 둘 다 없으면 400.')
+    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait, 그것도 없으면 start.')
     start: UTCDateTime | None = None
     # 이미 넣은 칸을 다시 예상할 때 그 칸 자신은 「다음 칸」 에서 뺀다.
     exclude_slot_id: UUID | None = None

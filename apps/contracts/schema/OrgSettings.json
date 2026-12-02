@@ -340,8 +340,8 @@
       "type": "boolean"
     },
     "sim_default_gait": {
-      "default": "ame2",
-      "description": "시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다.",
+      "default": "start",
+      "description": "시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다.",
       "enum": [
         "classic",
         "sport",

@@ -6,6 +6,7 @@ from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from apps.server.fh_server.models import Event, Robot
+from apps.server.fh_server.schedule import GAIT_TABLE_UNMEASURED
 from .test_maps import P, auth, maps  # noqa: F401  (maps 는 fixture)
 from .test_schedule import scenario, slot, online
 
@@ -60,9 +61,15 @@ def test_default_gait_fills_slot_and_estimate(maps, seeded):
     sport = http.post(P + '/estimates', headers=admin, json=body)
     assert sport.status_code == 200, sport.text
     assert abs(sport.json()['walk_s'] - 2.5) < 1e-9  # sport 0.8 m/s · 2.0 m
+    # 기본 걷기가 비었으면 START (팀장 12/02 14:52 「기본 운행 모드는 START」): 칸에도 예상에도 start.
     theirs = seeded['robots']['theirs']
-    missing = http.post(P + '/estimates', headers=admin, json={**body, 'robot_id': str(theirs)})
-    assert missing.status_code == 400 and missing.json()['error']['code'] == 'VALIDATION'
+    unset = http.post(P + '/estimates', headers=admin, json={**body, 'robot_id': str(theirs)})
+    assert unset.status_code == 200, unset.text
+    assert abs(unset.json()['walk_s'] - 2.0 / GAIT_TABLE_UNMEASURED['start']['speed_mps']) < 1e-9
+    assert http.patch(P + '/robots/' + str(mine), headers=admin, json={'default_gait': None}).status_code == 200
+    started = slot(http, admin, mine, '2026-12-04T02:00:00Z', '2026-12-04T02:10:00Z', value)
+    assert started.status_code == 201, started.text
+    assert started.json()['gait'] == 'start'
 
 
 # ---- S2: 보관 로봇 목록 · 되살리기 ----

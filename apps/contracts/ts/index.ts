@@ -679,7 +679,7 @@ export interface EstimateRequest {
   scenario_id: string;
   scenario_version?: number | null;
   robot_id: string;
-  /** 생략하면 로봇 default_gait. 둘 다 없으면 400. */
+  /** 생략하면 로봇 default_gait, 그것도 없으면 start. */
   gait?: "classic" | "sport" | "start" | "ame2" | null;
   start?: string | null;
   exclude_slot_id?: string | null;
@@ -3400,7 +3400,7 @@ export interface OrgSettings {
   dup_inspect_min?: number;
   /** 클립을 보이는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상을 기록에서 지운 것으로 표시한다 (사건 기록은 남음). 서버 파일은 지우지 않는다 (clip_retention.DELETE_FILES 꺼 둠, 12/02). 값을 저장하지 않았으면 표시하지 않는다. */
   clip_retention_days?: number;
-  /** 시뮬 기본 보행 정책. 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않는다. */
+  /** 시뮬 기본 보행 정책 (기본 start, 팀장 12/02 기본 운행 모드 START). 시뮬 로봇에 기본 걷기가 없고 임무가 걷기를 비우면 이 값으로 걷는다. 실기 로봇에는 쓰지 않고 START 로 걷는다. */
   sim_default_gait?: "classic" | "sport" | "start" | "ame2";
   voice_reply_output?: "body" | "app";
   /** 최고 관절 온도 주의 단계 시작 °C. 주의 < 경고 < 위험. */
@@ -4335,7 +4335,7 @@ export interface RobotSummary {
   equipment_tier?: "STANDARD" | "UPPER" | null;
   /** 운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. */
   shift_group?: "ON_DUTY" | "STANDBY";
-  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
+  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02). */
   default_gait?: "classic" | "sport" | "start" | "ame2" | null;
   /** 로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. 정하지 않으면 null (복귀는 임무 출발점으로). */
   charge_pose?: ChargePose | null;
