@@ -83,6 +83,8 @@ afterEach(() => {
 });
 
 it('M1 · M10 네 현장 미리 보기는 등록 3D 모형을 쓰고, 층 썸네일과 영어 이름은 유지한다', async () => {
+  const arena = tree.items[3];
+  arena.purpose = 'REAL'; arena.demo = false; arena.buildings[0].demo = false;
   const model = vi.spyOn(api, 'model').mockRejectedValue(new ApiFail(0, 'CANCELED', ''));
   setLang('en');
   await open();
@@ -198,29 +200,21 @@ it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔과 다
   expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
 });
 
-it('M9 · M13 실제 현장과 데모는 같은 판 열기 흐름을 쓰고 기존 층용 3D 올리기는 지정 층·기준판을 보낸다', async () => {
+it('M9 · M13 실제 현장 판을 열고 기존 층용 3D 올리기는 지정 층·기준판을 보낸다', async () => {
   const source = new File(['xyz'], 'next.ply');
   const upload = vi.spyOn(api, 'voxelUpload').mockResolvedValue({ map: version(2, 'new') } as never);
   vi.spyOn(api, 'versions').mockImplementation(async (id) => [version(Number(id.slice(1)))]);
   const model = vi.spyOn(api, 'model').mockImplementation(() => new Promise(() => {}));
   await open();
-  for (const i of [2, 3]) {
-    await click(`[data-building="b${i}"]`);
-    expect($('[data-open-map]')).toBeTruthy();
-    expect($('[data-open-history]')).toBeTruthy();
-    if (i === 3) {
-      expect($('[data-floor-add]')).toBeTruthy();
-      expect($('[data-scan-start]')).toBeNull();
-    }
-    await click('[data-open-map]');
-    expect($('[data-model-toggle="2D"]')?.getAttribute('aria-pressed')).toBe('true');
-    if (i === 2) {
-      await click('[data-model-toggle="3D"]');
-      expect($('[data-u7="u7_4_open3d"] [data-map3d]')).toBeTruthy();
-      expect(model.mock.lastCall?.[0]).toBe('v2');
-    }
-    await click('[data-to-chooser]');
-  }
+  await click('[data-building="b2"]');
+  expect($('[data-open-map]')).toBeTruthy();
+  expect($('[data-open-history]')).toBeTruthy();
+  await click('[data-open-map]');
+  expect($('[data-model-toggle="2D"]')?.getAttribute('aria-pressed')).toBe('true');
+  await click('[data-model-toggle="3D"]');
+  expect($('[data-u7="u7_4_open3d"] [data-map3d]')).toBeTruthy();
+  expect(model.mock.lastCall?.[0]).toBe('v2');
+  await click('[data-to-chooser]');
   await click('[data-building="b2"]');
   await click('[data-flow-open]');
   await file('[data-flow-input]', source);

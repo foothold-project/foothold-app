@@ -19,7 +19,7 @@ import { MapFrame, MapImage, toView } from '../mapframe';
 import { useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
-import { approvedMapPlaces, purposeOf } from './mapbase';
+import { approvedMapPlaces, factoryDemo, purposeOf } from './mapbase';
 import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
@@ -170,7 +170,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   /** 지점 누름(번호 · 그 자리 화면 좌표(칸 안 px)) */ pickAt?: (i: number, at: [number, number]) => void; sel?: number | null }) {
   const { v, vid, look, mapErr, retry, inNoGo, place, floor } = route;
   const svg = useRef<SVGSVGElement | null>(null);
-  // 판에 3D 모형이 있으면 점토 3D(missionsu6map3d) 위 겹에 같은 경로 · 지점 · 로봇. 못 그리면(404 · WebGL 없음) 그 판은 2D 로
+  // 판에 3D 모형이 있으면 3D(missionsu6map3d) 위 겹에 같은 경로 · 지점 · 로봇. 못 그리면(404 · WebGL 없음) 그 판은 2D 로
   const [p3, setP3] = useState<Proj | null>(null);
   const [off3, setOff3] = useState<MapVersion | null>(null);
   const can3 = !still && !top && has3D(v), failed3 = v != null && off3 === v;
@@ -223,7 +223,7 @@ export function RouteStage({ x, route, rehearse, children, pick, pickAt, sel, st
   if (use3) {
     const rv = p3 && route3(route, p3);
     return <><div style={{ position: 'absolute', inset: 0 }} className={`u6-stage${rehearse ? ' u6-reh' : ''}`}>
-      <MissionMap3D v={v} label={label} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
+      <MissionMap3D v={v} factory={factoryDemo(place)} label={label} ready={setP3} off={() => { setOff3(v); setP3(null); }}>
       {rv && p3 && <svg ref={svg} viewBox={`0 0 ${p3.w} ${p3.h}`} style={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} role={pick ? 'application' : 'img'} aria-label={label}
         data-map data-mission-map data-map3d onClick={pick ? (e) => hit(e, false) : undefined} onContextMenu={(e) => { e.preventDefault(); if (pick) hit(e, true); }}>
         {marks(rv)}<RouteView.Provider value={rv}>{children}</RouteView.Provider></svg>}</MissionMap3D>

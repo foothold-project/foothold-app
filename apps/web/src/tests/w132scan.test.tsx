@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MappingPostJob, MappingProgress, MapVersion, RobotSummary, User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { clearPlans } from '../screens/missions';
+import { clearPlans, keptPlan } from '../screens/missions';
 import { kept } from '../screens/mapedit';
 import { DEMO_DONE, NOT_CLASSIC, POST_WAIT } from '../screens/u7/scan';
 import { NOT_STARTED, plainReason } from '../screens/mapmake';
@@ -350,6 +350,7 @@ describe('W132 데모 로봇 = 서버 없이 그 층 승인 지도를 쌓아 보
       for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) cells[j * w + i] = i === 0 || j === 0 || i === w - 1 || j === h - 1 ? 2 : 1;
       return { w, h, x0: -1, y0: -2, cells }; };
     serve(() => null);
+    keptPlan.floor = 'f1';
     await open();
     await click(btn('스캔 시작', dlg()));
     await wait(600); await flush(); await wait(1100); await flush(); await wait(400); await flush();
