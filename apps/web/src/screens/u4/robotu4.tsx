@@ -702,11 +702,18 @@ export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w
   }
   const fade = grow || ghost ? body?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, easing: 'ease-out', fill: 'backwards' }) : undefined;
   const animations = [m, ...(fade ? [fade] : []), ...(out ? [out] : [])];
-  islandAnimations.set(el, animations);
-  const end = () => {
+  // 되돌림은 한 번만 · 바로(취소 이벤트는 뒤에 비동기로 옴): 예전엔 취소한 앞 보간의 되돌림이 늦게 돌아, 다음 보간이 못 박힌 좁은 폭을 「원래 폭」 으로 읽고
+  //  끝에 그 폭을 다시 박았음 → 큰 보기 섬 글이 세로로 흐름 · 보통 보기 키 안내가 좁게 접혀 아래 막대 위로 넘침(팀장 12/03 03:46 그림 140 · 141)
+  let done = false;
+  const restore = () => {
+    if (done) return; done = true;
     ghost?.remove();
     if (body) body.style.width = pin;
-    if (islandAnimations.get(el) !== animations) return;
+  };
+  islandAnimations.set(el, { animations, restore });
+  const end = () => {
+    restore();
+    if (islandAnimations.get(el)?.animations !== animations) return;
     islandAnimations.delete(el);
     el.removeAttribute('data-morph');
   };
@@ -714,12 +721,13 @@ export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w
 }
 /** 섬 꼴 바뀜 곡선: 빠르게 출발해 길게 감속(옛 .32,.72,0,1 은 끝에서 툭 멈춤) */
 export const ISLAND_EASE = 'cubic-bezier(.22,1,.36,1)';
-const islandAnimations = new WeakMap<HTMLElement, Animation[]>();
+const islandAnimations = new WeakMap<HTMLElement, { animations: Animation[]; restore: () => void }>();
 function clearIslandMotion(el: HTMLElement) {
   const running = islandAnimations.get(el);
   if (!running) return;
   islandAnimations.delete(el);
-  running.forEach((animation) => animation.cancel());
+  running.restore();   // 못 박은 글 폭을 지금 바로 되돌림(다음 보간이 원래 폭을 읽게)
+  running.animations.forEach((animation) => animation.cancel());
   el.removeAttribute('data-morph');
 }
 export const reducedMotion = () => typeof matchMedia === 'function' && !!matchMedia('(prefers-reduced-motion: reduce)')?.matches;

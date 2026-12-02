@@ -61,6 +61,20 @@ describe('배치 · 보간', () => {
     shrink.onfinish();
     expect(el.hasAttribute('data-morph')).toBe(false);
   });
+  it('12/03 그림 140 · 141: 보간 중 새 보간 = 앞 보간의 못 박은 폭을 바로 되돌림(취소 이벤트가 늦게 와도) · 끝나면 글 칸 폭이 남지 않음', () => {
+    const el = document.createElement('div'), content = el.appendChild(document.createElement('div'));
+    let w = 129.39; content.getBoundingClientRect = () => ({ width: w } as DOMRect);
+    const first = { cancel: vi.fn(), oncancel: () => {}, onfinish: () => {} }, second = { cancel: vi.fn(), oncancel: () => {}, onfinish: () => {} };
+    el.animate = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
+    content.animate = vi.fn().mockReturnValue({ cancel: vi.fn() });
+    islandMorph(el, { w: 450, h: 44 }, { w: 140, h: 44 }, false);   // 접힘(좁은 알약) · 글 칸 129.39 px 로 못 박음
+    expect(content.style.width).toBe('129.89px');
+    w = 480;
+    islandMorph(el, { w: 140, h: 44 }, { w: 500, h: 120 }, true);   // 접히는 중 펼침(알림 · 보통 보기로)
+    expect(first.cancel).toHaveBeenCalledOnce();
+    first.oncancel(); second.onfinish();   // 앞 보간 취소 이벤트는 다음 틱에 · 새 보간은 그 뒤 끝남
+    expect(content.style.width).toBe('');
+  });
   it('12/02 A1 검증: 접힐 때 앞 글(ghost)은 제 크기로 투명도만 · 새 글 칸 폭은 소수까지 못 박음(정수로 깎여 말줄임 나던 것) · 끝나면 ghost 지움', () => {
     const el = document.createElement('div'), content = el.appendChild(document.createElement('div'));
     content.getBoundingClientRect = () => ({ width: 187.1 } as DOMRect);
