@@ -185,6 +185,7 @@ def test_notification_titles_have_codes_and_keep_the_korean_title():
     expected = {**OLD_TITLES, 'DEMO_TEMP_CAUTION': '관절 온도 주의',
                 'DEMO_TEMP_WARNING': '관절 온도 경고', 'DEMO_PERSON_STOP': '사람 감지 정지',
                 'JOINT_TEMP_SPIKE': '관절 온도 급상승', 'JOINT_TEMP_OUTLIER': '한 관절만 뜨거움',
+                'ROBOT_FALL_OBSERVED': '넘어짐 감지',
                 'STOP': '정지 잠금'}  # 사람 STOP → NOTICE_STOP_LATCHED (12/01)
     assert set(notifications.KINDS) == set(expected)
     assert set(notifications.TITLES) == set(R.NOTICE_TITLE_CODES)

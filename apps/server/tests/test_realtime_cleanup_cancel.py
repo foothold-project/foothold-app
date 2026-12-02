@@ -75,9 +75,15 @@ def test_hub_close_cancelled_while_tasks_unwind_stays_a_scope_cancellation():
         await asyncio.sleep(0)
         async def inventory_close():
             pass
-        hub = SimpleNamespace(starts=1, inventory=SimpleNamespace(close=inventory_close),
+        hub = SimpleNamespace(starts=1, incidents=None, inventory=SimpleNamespace(close=inventory_close),
                               tasks=[slow, quick], archive_closers=set(), deferred_alerts=set())
-        return await cancelled_during_cleanup(lambda: Realtime.close(hub), unwinding, release)
+        try:
+            return await asyncio.wait_for(
+                cancel_once(lambda: Realtime.close(hub), unwinding, release, 'scope'), timeout=10,
+            )
+        finally:
+            # asyncio.run also cancels pending children if close fails before cancelling them.
+            release.set()
     assert asyncio.run(scenario()) is True
 
 
