@@ -64,7 +64,7 @@ export function islandMorph(el: HTMLElement, a: IsleBox, b: IsleBox, grow: boole
   if (ghost) {
     // 단추는 하나(그림 149): 지금 섬에 단추가 있으면 앞 그림의 단추는 지움(지금 단추가 앞 자리에서 옮겨 감)
     ghost.querySelectorAll(':scope>[data-isle-ghost],:scope>[data-isle-shell]').forEach((g) => g.remove());
-    if (btn) ghost.querySelectorAll(':scope>.ibtn').forEach((g) => g.remove());
+    ghost.querySelectorAll(':scope>.ibtn').forEach((g) => g.remove());   // 앞 단추는 늘 지움(줄어드는 테에 잘려 보이지 않게 · 판정 12/03 33306 ms)
     ghost.removeAttribute('data-morph');
     ghost.setAttribute('aria-hidden', 'true'); ghost.setAttribute('inert', ''); ghost.setAttribute('data-isle-ghost', '');
     for (const x of ['role', 'aria-live', 'id']) ghost.removeAttribute(x);
@@ -72,7 +72,11 @@ export function islandMorph(el: HTMLElement, a: IsleBox, b: IsleBox, grow: boole
     Object.assign(ghost.style, { position: 'absolute', left: '50%', top: `${-bt}px`, margin: '0', translate: '-50% 0', width: `${a.w}px`, height: `${a.h}px`, maxWidth: 'none',
       background: 'none', borderColor: 'transparent', boxShadow: 'none', backdropFilter: 'none', pointerEvents: 'none', animation: 'none', clipPath: 'none' });
     el.append(ghost);
-    out = ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: ISLAND_MORPH_MS * (grow ? 0.45 : 0.3), easing: 'ease-out', fill: 'forwards' });
+    // 줄 때 앞 글은 테와 같은 비율로(가로세로 같은 배율 · 위 가운데 기준) 같이 줄어 늘 테 안(잘린 글 조각이 테 가장자리에 남지 않게 · 판정 12/03 33306 · 33668 ms)
+    const k = Math.min(1, b.w / a.w, b.h / a.h);
+    ghost.style.transformOrigin = '50% 0';
+    out = ghost.animate(k < 1 ? [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, offset: 0.45 }, { opacity: 0, transform: `scale(${k})` }] : [{ opacity: 1 }, { opacity: 0 }],
+      k < 1 ? { ...opt, fill: 'forwards' } : { duration: ISLAND_MORPH_MS * 0.45, easing: 'ease-out', fill: 'forwards' });
   }
   // 새 글: 펼칠 때는 테가 거의 다 커진 뒤(좁은 테에 잘려 보이지 않게) · 줄 때는 새 글이 처음부터 테 안에 들어가므로 일찍(빈 테만 보이는 동안 없게 · 판정 12/03 큰 보기 잠금 풀림)
   const fade = grow || ghost ? body?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: ISLAND_MORPH_MS * (grow ? 0.6 : 0.5), delay: ISLAND_MORPH_MS * (grow ? 0.4 : 0.1), easing: 'ease-out', fill: 'backwards' }) : undefined;
@@ -83,7 +87,7 @@ export function islandMorph(el: HTMLElement, a: IsleBox, b: IsleBox, grow: boole
     if (a.btn) {
       const mx = (a.btn.x - a.w / 2) - (nx - b.w / 2), my = a.btn.y - ny;
       if (mx || my) move = btn.animate?.([{ transform: `translate(${mx}px,${my}px)` }, { transform: 'none' }], opt);
-    } else move = btn.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: ISLAND_MORPH_MS * 0.6, delay: ISLAND_MORPH_MS * 0.4, easing: 'ease-out', fill: 'backwards' });
+    } else move = btn.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: ISLAND_MORPH_MS * 0.4, delay: ISLAND_MORPH_MS * 0.6, easing: 'ease-out', fill: 'backwards' });   // 테가 거의 다 커진 뒤(오른쪽 끝 단추가 테에 잘려 보이지 않게)
   }
   const animations = [m, ...[grown, fade, out, move].filter((x): x is Animation => !!x)];
   let done = false;

@@ -641,6 +641,11 @@
 .u4 .isle:not([data-app-isle]) .stopcard-s,.u4 .isle:not([data-app-isle]) .stopcard-seg{display:inline}
 .u4 .isle:not([data-app-isle]) .inotes>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .isle:not([data-app-isle]) .irow[data-tone="done"] .itx[data-u4-isle-note]>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 한 번에 안내 하나(조정 12/03 06:03 · 판정 33306 ms 세 줄 겹침): 앞(우선순위 높은) 줄 하나만 보임 · 나머지는 그 줄이 사라지면 다음 차례. 줄 안의 둘째 안내 · 덧말(inotes)도 같음 */
+.u4 .isle:not([data-app-isle]) .irows>.irow~.irow{display:none}
+.u4 .isle:not([data-app-isle]) .irows:has(>.irow)~.inotes{display:none}
+.u4 .isle:not([data-app-isle]) .itx>:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub])~:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub]){display:none}
+.u4 .isle:not([data-app-isle]) .itx>.ifeed~.ifeed{display:none}
 /* 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 칸 · 큰 보기 = 동작 단추 줄 위 가운데 */
 .u4 .right[data-u4-zoom] .deck .zinfo{position:absolute;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .u4 .foot [data-u4-qr-wait],.u4 .foot [data-u4-whyb],.u4 .foot [data-u4-sim-pose]{white-space:nowrap}
@@ -703,3 +708,7 @@
 .u4 .set .cname{min-width:0;font-weight:800;overflow:hidden;text-overflow:ellipsis}
 .u4 .set .cname small{display:block;margin-top:6px;font-size:13px;font-weight:600;color:var(--mu2)}
 .proto.light .u4 .set .cthumb{background:#F6F7F6}
+/* 큰 보기 키 안내 칸(.keys)이 알림 섬에서 줄어들 때 그 안에 남는 앞 글 그림(ghost)은 섬 꼴 그대로: 키 줄 규칙(span 사이 「·」 · inline-flex)이 섬 글에 붙어 떠도는 「·」 줄이 생겼음(판정 12/03 33306 ms) */
+.u4 .ctl .keys>[data-isle-ghost]{font-size:14.5px;white-space:normal}
+.u4 .ctl .keys>[data-isle-ghost] span+span::before{content:none}
+.u4 .ctl .keys>[data-isle-ghost] .isep{display:none}
