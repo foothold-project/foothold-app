@@ -2,14 +2,16 @@ import { useLang } from '../lang';
 import guide from './voice-guide.json';
 import './voice-guide.css';
 
-type Phrase = { ko: string; en: string };
+type Phrase = { ko: string; en: string; also?: string };
 
 export const VOICE_DIRECT = '움직이는 말은 바로 실행 · 비상 정지는 단추로';
 
-function PhrasePair({ ko, en }: Phrase) {
+/** also = 서버가 같은 명령으로 알아듣는 다른 말(운영 voice.py WORDS · 12/02 A4 검증 뒤 창에 더함) */
+function PhrasePair({ ko, en, also }: Phrase) {
   return <span className="voice-phrases">
     <span lang="ko">{ko}</span>
     <span lang="en">{en}</span>
+    {also && <span lang="ko" className="voice-also" data-voice-also>{also}</span>}
   </span>;
 }
 
@@ -36,7 +38,7 @@ export function VoiceGuide() {
       </div>
       <ul className="voice-list">
         {commands.map((command) => <li className="voice-grid" key={command.en}>
-          <PhrasePair ko={command.ko} en={command.en} />
+          <PhrasePair ko={command.ko} en={command.en} also={(command as { also?: string }).also} />
           <dl>
             <dt>{terms[1]}</dt><dd>{en ? command.actionEn : command.action}</dd>
             <dt>{terms[2]}</dt><dd>{en ? command.wakeEn : command.wake}</dd>
