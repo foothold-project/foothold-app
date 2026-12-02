@@ -11,7 +11,7 @@ from .test_automatic_field_gate import relay  # noqa: F401 — connected fake pe
 from .test_server_drive import trial  # noqa: F401 — isolated fixture
 
 # robot_objects reads these Robot columns too (4a4bd8e2 and later); defaults match an unset DB row.
-UNSET = dict(equipment_tier=None, default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
+UNSET = dict(equipment_tier=None, shift_group='ON_DUTY', default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
 
 
 @pytest.mark.parametrize('simulation', [False, True])
