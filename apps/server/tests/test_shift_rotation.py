@@ -439,3 +439,65 @@ def test_hold_slots_are_not_warned_before_start(demo, seeded):
     assert {sid for sid, _ in S.upcoming(factory, seeded['org'], at)} == {rows['mine'], rows['theirs']}
     assert [sid for sid, _ in S.upcoming(factory, seeded['org'], at, hold=True)] == [rows['theirs']]
     engine.dispose()
+
+
+@pytest.mark.parametrize('case', ['charging_standby', 'charging_low', 'free_on_duty'])
+def test_charging_standby_is_called_out_and_else_the_next_free_robot(demo, seeded, case):
+    """8830 12/03 07:05 K-03 과열: 대기조 7 대가 모두 07:09 배터리 교체 칸이라 SHIFT_SUBSTITUTE_NONE (ready 10).
+    충전 중이라도 60 % 위인 대기조는 불려 나가고 그 교체 칸은 지금 끝난다. 대기조가 없으면 비어 있는 근무조가 받는다."""
+    client, sched, clock = demo
+    group = 'ON_DUTY' if case == 'free_on_duty' else 'STANDBY'
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, shift_crew='DAY' if group == 'ON_DUTY' else 'NIGHT', shift_group=group,
+                           owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        start = kst(3, 10, 0)
+        slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+            start_at=start, end_at=start + timedelta(minutes=30), memo='', created_by=seeded['users']['one'],
+            confirmed_by=seeded['users']['one'])
+        db.add(slot)
+        swap = None
+        if case != 'free_on_duty':
+            swap = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['theirs'], kind='BATTERY_SWAP',
+                start_at=kst(3, 9, 50), end_at=kst(3, 11, 20), memo='충전', created_by=seeded['users']['one'])
+            db.add(swap)
+        db.commit()
+        slot_id, swap_id = slot.id, swap and swap.id
+    engine.dispose()
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a = Worker(wa, soc=90.0, floor=where)
+        b = Worker(wb, soc=55.0 if case == 'charging_low' else 80.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, slot_id)['state'] == 'STARTED':
+                break
+        a.run = {**a.run, 'status': 'FAILED', 'fail_code': 'PAUSE_TIMEOUT', 'progress': {'done': 2, 'total': 3}}
+        sub = shift.substitute_slot_id(slot_id)
+        for k in range(40):
+            clock[0] = kst(3, 10, 1, k)
+            tick(client, sched, a, b)
+            if any(r[1].startswith('대신 맡기') and r[2] == 'STARTED' for r in slots(seeded)):
+                break
+        if case == 'charging_low':
+            assert 'run.start' not in b.kinds() and len(events(seeded, 'SHIFT_SUBSTITUTE_NONE')) == 1
+            return
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        assert next(f for f in b.seen if f.get('t') == 'run.start')['start_from'] == 2
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert data['from_crew'] == group
+    if case == 'charging_standby':
+        [cut] = data['swap_cut']
+        assert cut['slot_id'] == str(swap_id) and cut['action'] == 'ENDED'
+        engine = create_engine(seeded['urls']['migrate'])
+        with DBSession(engine) as db:
+            ended = db.get(ScheduleSlot, swap_id).end_at
+        engine.dispose()
+        assert kst(3, 10, 1) <= ended <= kst(3, 10, 2)  # 충전 칸이 불려 나간 시각에 끝났다
+    else:
+        assert data['swap_cut'] == []
