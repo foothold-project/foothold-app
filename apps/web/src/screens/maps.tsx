@@ -31,7 +31,7 @@ import { FloorScan, ScanScreen } from './u7/scan';
 import { CUBE, EDIT as PEN, HIST, LAYERS, FloorPick, PickU7, framesText, ic, light, pointsText, tagOf } from './u7/pick';
 import { SlamSavedView } from './slammap';
 import { MapSplat, splatKey } from './u4/mapsplat';
-import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
+import { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isUpload, isVersion, pixelTo, reasonBad, shape, str, toPixel, useFit, useTree, keptVersion, keepVersion, versionFresh, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 export { EDIT, KIND, Shapes, ZONE, aim, featPx, fillOf, floorName, floorsOf, isVersion, pixelTo, reasonBad, shape, toPixel, useFit, useTree, type Place, purposeOf, demoOf, inMapTab, mapTabSite, demoBoard, Note, canon, type Purpose, type Msg } from './mapbase';
 
 /** 시뮬 탭 «짝 없는 층»(SIM-PAIR 11-09): 지도가 없거나 시뮬 세계·지형과 이어지지 않은 층(simAt 실패). v = 승인 판(못 받았으면 undefined → 모름 = false) */
@@ -123,7 +123,7 @@ type Form = { kind: Kind; id?: string; parent?: string; title: string; at?: stri
  *  장소 고치기는 총괄·운영 관리자 모두(서버 'O', PLACE-EDIT-OPEN 11-02) — ① 화면의 창에서. dash = PENDING 으로 받힌 뒤 배지 다시 받기 */
 export function Maps(c: Pick<Ctx, 'user' | 'cancel'> & { robots?: Robot[]; dash?: Dash; purpose?: Purpose }) {
   const lang = useLang();
-  const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel);
+  const purpose = c.purpose ?? 'REAL', sim = purpose === 'SIM', t0 = useTree(c.cancel, true);   // 지도 탭 = 받아 둔 장소 나무를 첫 그림부터(팀장 12/03 06:44)
   // 지도 탭 = 실기 장소 + 데모 현장(mapTabSite · 등록 지도는 실제 지도와 같은 규칙 · 팀장 11/30 11:21), 시뮬 탭 = 시뮬 + 실기 장소(RB-SCEN-SIMTAB 11-11). 이름으로 거르지 않음 · 서버 purpose.
   // 장소 고치기(이름·삭제·만들기)는 그 탭 쓰임의 장소만(own · 데모 SIM 현장은 서버가 409 SIM_PLACE_BY_TERRAIN 으로 막아 지도 탭 관리에 넣지 않음)
   const own = (s: MapSite) => purposeOf(s) === purpose;
@@ -424,12 +424,15 @@ function Route({ v, x, floor }: { v: Pick<MapVersion, 'origin' | 'resolution' | 
 
 /** 층마다 승인 판(요소 수·시뮬 짝 판정) — /sites 층에는 판 id 만 있어 판 정보(GET /map-versions/{id})를 한 번씩 받는다. 못 받으면 없음 */
 function useVers(places: Place[], cancel?: AbortSignal) {
-  const [feats, setFeats] = useState<Record<string, MapVersion>>({}), ids = places.map((p) => p.floor.approved_version_id).filter((x): x is string => !!x);
+  const ids = places.map((p) => p.floor.approved_version_id).filter((x): x is string => !!x);
+  // 받아 둔 판(mapbase memo)은 처음 그림부터 · 열 때 한 번 뒤에서 다시 받아 바뀐 판만 바꿈(팀장 12/03 06:44 · 지도 탭을 다시 열어도 「불러오는 중」 없음)
+  const [feats, setFeats] = useState<Record<string, MapVersion>>(() => Object.fromEntries(ids.flatMap((id) => { const v = keptVersion(id); return v ? [[id, v]] : []; })));
+  const asked = useRef(new Set<string>());
   useEffect(() => {
-    for (const id of ids) if (feats[id] == null) api.version(id, cancel).then(shape(isVersion)).then((v) => setFeats((o) => ({ ...o, [id]: v })), () => {});
+    for (const id of ids) if (!asked.current.has(id)) { asked.current.add(id); versionFresh(id, cancel).then((v) => setFeats((o) => (o[id] === v ? o : { ...o, [id]: v })), () => { asked.current.delete(id); }); }
   }, [ids.join()]);
   /** 판 이름을 고친 뒤 서버가 돌려준 판으로 바로 바꾼다(받아 둔 판만) */
-  const put = (v: MapVersion) => setFeats((o) => (o[v.id] ? { ...o, [v.id]: v } : o));
+  const put = (v: MapVersion) => { if (keptVersion(v.id)) keepVersion(v); setFeats((o) => (o[v.id] ? { ...o, [v.id]: v } : o)); };
   return [feats, put] as const;
 }
 
@@ -687,10 +690,10 @@ export function FloorMap({ cancel }: { cancel?: AbortSignal }) {
 }
 
 function Approved({ id, cancel }: { id: string; cancel?: AbortSignal }) {
-  const [v, setV] = useState<MapVersion | null>(null), [err, setErr] = useState(''), [n, setN] = useState(0);
+  const [v, setV] = useState<MapVersion | null>(() => keptVersion(id) ?? null), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
     let live = true;
-    api.version(id, cancel).then(shape(isVersion)).then((x) => { if (live) { setV(x); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
+    versionFresh(id, cancel).then((x) => { if (live) { setV(x); setErr(''); } }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setErr(e.message); });
     return () => { live = false; };
   }, [n]);
   if (v) return <MapView v={v} />;
