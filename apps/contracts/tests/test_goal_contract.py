@@ -115,3 +115,32 @@ def test_link_lost_reason():
     raw = {'t': 'goal.state', 'goal_id': str(uuid4()), 'state': 'failed', 'reason': 'LINK_LOST',
            'path': None, 'remaining_m': None, 'policy': 'start'}
     assert AGENT_IN.validate_python(raw).reason == 'LINK_LOST'
+
+
+def test_goal_z_is_optional_and_forwarded():
+    """판 1.4 (mai 03:06): 계단 위 · 언덕 목표의 높이 z (m, 지도 좌표 위쪽). 없으면 null, 있으면 에이전트까지 그대로."""
+    assert SCREEN.validate_python(doc_goal()).z is None  # 판 1.3 화면 그대로
+    screen = SCREEN.validate_python(doc_goal(z=1.25))
+    agent = C.AgentGoal(request_id=screen.id, lease_id=screen.lease_id,
+                        **screen.model_dump(include=set(C.GoalPoint.model_fields)))
+    wire = agent.model_dump(mode='json')
+    assert wire['z'] == 1.25 and AGENT_OUT.validate_python(wire).z == 1.25
+    Draft202012Validator(C.AgentGoal.model_json_schema()).validate(wire)
+    for bad in (float('nan'), float('inf'), -float('inf'), 1e9, 'high'):  # x · y 와 같은 GoalCoordinate 규칙
+        with pytest.raises(ValidationError):
+            SCREEN.validate_python(doc_goal(z=bad))
+
+
+def test_marks_carry_z_and_old_marks_still_pass():
+    """판 1.4: goal.state marks 의 z 는 받은 목표 z 의 되돌림. z 없는 (판 1.3) 에이전트 marks 도 받고 화면엔 칸 없이."""
+    gid, rid = str(uuid4()), str(uuid4())
+    marks = [{'x': 1.0, 'y': 0.0, 'yaw': None, 'z': 1.25, 'state': 'current'},
+             {'x': 2.0, 'y': 1.0, 'yaw': None, 'state': 'pending'}]
+    raw = {'t': 'goal.state', 'goal_id': gid, 'state': 'moving', 'reason': None, 'path': None,
+           'remaining_m': 2.4, 'policy': 'start', 'marks': marks, 'index': 0}
+    agent = AGENT_IN.validate_python(raw)
+    out = C.ScreenGoalState(robot=rid, robot_id=rid, **agent.model_dump(exclude={'t'})).model_dump(mode='json')
+    assert out['marks'] == marks  # z 없는 점은 칸 없이 그대로
+    Draft202012Validator(C.ScreenGoalState.model_json_schema(mode='serialization')).validate(out)
+    with pytest.raises(ValidationError):
+        AGENT_IN.validate_python({**raw, 'marks': [{**marks[0], 'z': float('nan')}]})

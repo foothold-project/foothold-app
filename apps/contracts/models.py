@@ -1544,6 +1544,7 @@ class GoalMark(Contract):
     x: GoalCoordinate
     y: GoalCoordinate
     yaw: GoalYaw | None
+    z: GoalCoordinate | None = Field(default=None, exclude_if=lambda v: v is None)  # 판 1.4: 받은 목표 z 되돌림 (없으면 칸 없음)
     state: GoalMarkState
 
 
@@ -1569,6 +1570,9 @@ class GoalPoint(Contract):
     x: GoalCoordinate
     y: GoalCoordinate
     yaw: GoalYaw | None = None
+    # 판 1.4 (mai 03:06): 계단 위 · 언덕 목표의 높이 (m, 지도 좌표 위쪽). 고리 그리기 · 되돌리기만, 길 · 도착은 x · y.
+    # 없으면 칸을 빼고 내보낸다 (판 1.3 서버 · 에이전트가 받던 모양 그대로)
+    z: GoalCoordinate | None = Field(default=None, exclude_if=lambda v: v is None)
     # 판 1.2: true 면 가는 목록 끝에 이어 붙임 (같은 출발 설정 · goal_id 는 지금 목록 것), false 면 새 목록 (앞은 REPLACED)
     append: StrictBool = False
 

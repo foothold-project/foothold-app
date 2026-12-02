@@ -99,6 +99,20 @@
       ],
       "default": null,
       "title": "Yaw"
+    },
+    "z": {
+      "anyOf": [
+        {
+          "maximum": 10000,
+          "minimum": -10000,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Z"
     }
   },
   "required": [

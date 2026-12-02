@@ -40,6 +40,17 @@ def test_goal_is_forwarded_as_agent_goal(relay):
     assert realtime.goals[rid] == str(msg.goal_id)
 
 
+
+def test_goal_z_reaches_the_agent_only_when_set(relay):
+    """판 1.4: z 가 있으면 그대로 넘기고, 없으면 칸을 빼 판 1.3 에이전트가 받던 모양 그대로 보낸다."""
+    realtime, rid, peer, actor, msg = prepare(relay, z=1.25)
+    realtime.send_goal(rid, actor, msg)
+    body = peer.queue.get_nowait()
+    assert body['z'] == 1.25 and (body['x'], body['y']) == (3.2, -1.05)
+    realtime, rid, peer, actor, msg = prepare(relay)
+    realtime.send_goal(rid, actor, msg)
+    assert 'z' not in peer.queue.get_nowait()
+
 @pytest.mark.parametrize('gate', ['other_connection', 'wrong_lease', 'approval', 'changed', 'switch', 'auth',
                                   'owner', 'remote', 'latched', 'latched_unknown', 'map'])
 def test_goal_rechecks_server_gates(relay, gate):

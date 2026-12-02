@@ -95,6 +95,7 @@ export interface AgentGoal {
   x: number;
   y: number;
   yaw: number | null;
+  z?: number | null;
   append: boolean;
   t: "goal";
   request_id: string;
@@ -1029,6 +1030,7 @@ export interface GoalMark {
   x: number;
   y: number;
   yaw: number | null;
+  z?: number | null;
   state: "passed" | "current" | "pending";
 }
 
@@ -1040,6 +1042,7 @@ export interface GoalPoint {
   x: number;
   y: number;
   yaw: number | null;
+  z?: number | null;
   append: boolean;
 }
 
@@ -4917,6 +4920,7 @@ export interface ScreenGoal {
   x: number;
   y: number;
   yaw?: number | null;
+  z?: number | null;
   append?: boolean;
   id: string;
   /** 첫 메시지는 필수, 후속은 생략 가능; null은 거부한다. */
