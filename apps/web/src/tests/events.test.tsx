@@ -906,6 +906,24 @@ describe('조종권 되돌림 사건(RUN_HANDBACK)', () => {
   });
 });
 
+describe('센서 기록 파일 사건(SENSOR_LOG_STORED)', () => {
+  const LID = '7f1c2d3e-0000-4000-8000-0000000000aa';
+  it('자세히 = 사진 칸 자리에 «라이다 기록 · 프레임 · 크기» 와 /sensor-logs/{id} 받기 링크, log_id 가 없으면 받기 없음', async () => {
+    const logged = ev('s1', { category: 'RUN', code: 'SENSOR_LOG_STORED', severity: 'INFO', message: 'K-08 라이다 기록 파일을 저장했습니다.', run_id: 'run-1',
+      data: { log_id: LID, run_id: 'run-1', waypoint_idx: 0, step_idx: 1, device: 'lidar', frame_count: 20, byte_length: 118000 } });
+    serve(signedIn(KIM, { 'GET /events': list([logged, { ...logged, id: 's2', message: 'K-08 RGB 기록 파일을 저장했습니다.', data: { device: 'rgb' } }]) }));
+    await open('#/history');
+    await click(evs()[0]);
+    const link = $<HTMLAnchorElement>('[data-info-pane] a[data-sensor-log="lidar"]')!;
+    expect(link.getAttribute('href')).toBe(`/api/v1/sensor-logs/${LID}`);
+    expect(link.textContent).toContain('라이다 기록 · 20 프레임 · 115 KB');
+    await click($('[data-sev="s2"]'));
+    expect($('[data-info-pane] a[data-sensor-log]')).toBeNull();
+    expect($('[data-info-pane] [data-sensor-log="bad"]')!.textContent).toBe('RGB 기록 · 파일 주소 없음');
+    stopOk();
+  });
+});
+
 // u8_4 사건 자세히(기록만 남은 사건): 시안의 칸 중 서버 /events 응답에 있는 것만(시각 둘 · 등급 · 묶음 · 로봇 · 사람 · 코드). 진행 순서 · 당시 모드는 서버에 값 없음
 describe('사건 자세히(u8_4)', () => {
   const AT = '2026-11-26T04:58:12Z', RAT = '2026-11-26T04:58:10Z';
