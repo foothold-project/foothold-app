@@ -32,10 +32,17 @@ def test_first_contact_is_the_first_touching_point_along_the_leg(a, b, hit):
 
 def test_no_go_crossed_by_a_straight_leg_refuses_with_zone_leg_and_point():
     found = route_zones(scenario(point(0, 0, '입구'), point(6, 0)), zones(dict(id='n', type='NO_GO', name='변전소', polygon=BOX)))
-    assert [(where, zone['id'], hit) for where, zone, hit in found.no_go] == [('지점 1 입구 → 지점 2', 'n', (2., 0.))]
-    message = found.message()
-    assert '변전소' in message and '지점 1 입구 → 지점 2' in message and 'x 2.00 m, y 0.00 m' in message
-    assert found.detail()['hits'][0] == dict(where='지점 1 입구 → 지점 2', zone_id='n', zone_name='변전소', x=2., y=0.)
+    assert [(where, zone['id'], hit) for where, zone, hit in found.no_go] == [('지점 1 → 지점 2', 'n', (2., 0.))]
+    # 팀장 12/03: one line, zone and leg only; the point stays in detail (map), not in the text
+    assert found.message() == '변전소 를 지나갑니다 · 지점 1 → 지점 2'
+    assert found.detail()['hits'][0] == dict(where='지점 1 → 지점 2', zone_id='n', zone_name='변전소', x=2., y=0.)
+
+
+@pytest.mark.parametrize('name,said', [('금지 구역 2', '금지 구역 2 를'), ('금지 구역 3', '금지 구역 3 을'),
+                                       ('변전실', '변전실 을'), ('탱크', '탱크 를'), ('Zone A', 'Zone A을(를)')])
+def test_object_particle_follows_the_last_sound(name, said):
+    from apps.server.fh_server.zones import object_particle
+    assert object_particle(name) == said
 
 
 def test_no_go_beside_the_route_and_area_zones_do_not_refuse():

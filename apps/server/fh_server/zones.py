@@ -204,23 +204,33 @@ class RouteZones:
     max_speed_mps: float | None = None
 
     def message(self):
-        where, zone, (x, y) = self.no_go[0]
+        # One line for the precheck row (팀장 12/03): zone and leg only. Points stay in detail and on the map.
+        where, zone, _ = self.no_go[0]
         more = f' 외 {len(self.no_go) - 1} 곳' if len(self.no_go) > 1 else ''
-        return (f'경로가 접근 금지 구역을 지납니다 · 구역 {zone["name"]} · {where} · '
-                f'겹친 지점 x {x:.2f} m, y {y:.2f} m{more}. 지점을 옮기거나 돌아가는 지점을 넣으세요.')
+        return f'{object_particle(zone["name"])} 지나갑니다 · {where}{more}'
 
     def detail(self):
         return {'hits': [{'where': where, 'zone_id': zone['id'], 'zone_name': zone['name'], 'x': x, 'y': y}
                          for where, zone, (x, y) in self.no_go]}
 
 
-def element_label(element, snapshot):
-    """'waypoints.1->finish.target' -> '지점 2 → 끝 지점' (waypoint names when saved)."""
+def object_particle(name):
+    """name + 을/를 by its last sound (Hangul final consonant; digits read in Korean)."""
+    last = name.rstrip()[-1:] or ' '
+    if '가' <= last <= '힣':
+        final = (ord(last) - ord('가')) % 28 != 0
+    elif last.isdigit():
+        final = last in '013678'
+    else:
+        return name + '을(를)'
+    return name + (' 을' if final else ' 를')
+
+
+def element_label(element):
+    """'waypoints.1->finish.target' -> '지점 2 → 끝 지점'."""
     def one(part):
         if part.startswith('waypoints.'):
-            index = int(part.split('.')[1])
-            name = (snapshot.waypoints[index] if index < len(snapshot.waypoints) else {}).get('name')
-            return f'지점 {index + 1}' + (f' {name}' if name else '')
+            return f'지점 {int(part.split(".")[1]) + 1}'
         if part == 'finish.target':
             return '끝 지점'
         if '.via.' in part:
@@ -248,8 +258,8 @@ def route_zones(snapshot, features_by_version):
             if hit is None:
                 continue
             if zone['type'] == 'NO_GO':
-                if not any(z['id'] == zone['id'] and w == element_label(element, snapshot) for w, z, _ in result.no_go):
-                    result.no_go.append((element_label(element, snapshot), zone, hit))
+                if not any(z['id'] == zone['id'] and w == element_label(element) for w, z, _ in result.no_go):
+                    result.no_go.append((element_label(element), zone, hit))
             else:
                 speed = zone.get('max_speed_mps') or SLOW_DEFAULT_MPS
                 result.max_speed_mps = speed if result.max_speed_mps is None else min(result.max_speed_mps, speed)

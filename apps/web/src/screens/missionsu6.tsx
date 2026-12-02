@@ -200,6 +200,7 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix }:
       : <Side x={slot && sx ? sx : x} robots={c.robots} p={p} slot={slot} rehearse={() => go({ at: 'rehearse' })} made={!!slot} preflight={() => setPre(true)} unpick={() => setPick(null)} />}
     <Day robots={c.robots} p={p} names={(id) => m.list.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} pick={(id) => { setPick(id); setPre(false); }} />
     {pre && slot && sr && sx && <Preflight robot={sr} scen={sx} user={c.user} cancel={c.cancel} close={() => setPre(false)}
+      showMap={() => { setPre(false); m.setSel(sx.id); setHide((h) => ({ ...h, route: false })); }}
       stop={c.stopRobot ? () => c.stopRobot!(sr.id) : undefined}
       sub={`${sx.name} · ${route.place && sx.floor_ids[0] === route.place.floor.id ? floorName(route.place.floor.name) : '층'} · ${hm(slot.start)} ~ ${hm(slot.end)}`} />}
     {p.msg?.ok && x && <div className="g toast" role="status" data-add-msg>

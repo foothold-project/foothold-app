@@ -22,7 +22,7 @@ let root: Root | null = null, box: HTMLDivElement;
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); vi.spyOn(api, 'assignments').mockResolvedValue([AS]); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); rt.disconnect(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mount(r: RunSnapshot | null, sim = true, fail?: string, keys = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES']) {
+async function mount(r: RunSnapshot | null, sim = true, fail?: string, keys = ['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES'], showMap?: () => void) {
   vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({
     ok: !fail, simulation: false, items: keys.map((key) => ({
       key, name: key, ok: key !== fail, measured: null, threshold: null, message: '점검 결과 ' + key,
@@ -30,7 +30,7 @@ async function mount(r: RunSnapshot | null, sim = true, fail?: string, keys = ['
   }), { headers: { 'Content-Type': 'application/json' } })));
   rt.connect(['r1']);
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(<Preflight robot={{ ...R, sim }} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
+  act(() => { root = createRoot(box); root.render(<Preflight robot={{ ...R, sim }} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} showMap={showMap} />); });
   const w = FakeWS.last;
   act(() => { w.open(); w.recv(state('r1', { latched: false, run: r })); w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, 'L-1')); });
   await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
@@ -70,6 +70,16 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     await act(async () => v.recv(state('r1', { latched: false, real_run_ready: true })));
     expect(($('[data-preflight-go]') as HTMLButtonElement).disabled).toBe(true);
     expect($('[data-ck="BATTERY"]')).toBeNull();
+  });
+  it('경로 구역 실패 행에만 «지도에서 보기» · 누르면 showMap', async () => {
+    const shown = vi.fn();
+    const w = await mount(null, false, 'ROUTE_ZONES', undefined, shown);
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    const link = $('[data-ck="ROUTE_ZONES"] [data-preflight-map]') as HTMLButtonElement;
+    expect(link.textContent).toContain('지도에서 보기');
+    expect(box.querySelectorAll('[data-preflight-map]')).toHaveLength(1);
+    act(() => link.click());
+    expect(shown).toHaveBeenCalledTimes(1);
   });
   it.each(['BATTERY', 'LOCALIZATION', 'MAP_VERSION', 'DEVICES', 'ROUTE_ZONES'])('SF-12 %s 실패가 표시되고 실행을 막는다', async (key) => {
     const w = await mount(null, false, key);

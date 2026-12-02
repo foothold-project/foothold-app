@@ -107,7 +107,8 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
 export type Gate = ReturnType<typeof useRunGate>;
 
 /** 시안 u15_2: 일정 칸 위에 뜨는 «○○ 실제 로봇으로 시작» 창 */
-export function Preflight({ robot, scen, sub, user, cancel, close, stop }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void; stop?: () => void }) {
+/** showMap: 경로 구역 실패 행의 「지도에서 보기」 (12/03) · 창을 닫고 임무 지도에 이 임무 경로(겹친 구간 빨강)를 띄운다 */
+export function Preflight({ robot, scen, sub, user, cancel, close, stop, showMap }: { robot: Robot; scen: Scenario; sub: string; user: User; cancel?: AbortSignal; close: () => void; stop?: () => void; showMap?: () => void }) {
   const g = useRunGate(robot, scen, user, cancel);
   const started = g.accepted;
   const stopPress = useStopPress(stop ?? (() => rt.stop(robot.id)));
@@ -118,7 +119,8 @@ export function Preflight({ robot, scen, sub, user, cancel, close, stop }: { rob
         <button type="button" aria-label="닫기" onClick={close} data-preflight-x style={{ marginLeft: 'auto', width: '40px', height: '40px', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(255,255,255,.06)' }}><Ic d={IC.x} /></button></div>
       <div style={{ marginTop: '16px' }}>
         {g.rows.map((r, i) => <div key={r.key} className="ck" data-ck={r.key} data-ok={r.ok} style={i === g.rows.length - 1 ? { border: '0' } : undefined}>
-          <span className={`o${r.ok ? '' : ' w'}`}><Ic d={r.ok ? IC.check : IC.warn} /></span>{r.label}<em className={r.ok ? undefined : 'up'} style={r.ok ? undefined : { color: '#f2b705' }}>{r.text}</em></div>)}
+          <span className={`o${r.ok ? '' : ' w'}`}><Ic d={r.ok ? IC.check : IC.warn} /></span>{r.label}<em className={r.ok ? undefined : 'up'} style={r.ok ? undefined : { color: '#f2b705' }}>{r.text}</em>
+          {r.key === 'ROUTE_ZONES' && !r.ok && showMap && <button type="button" className="lab u6-link" data-preflight-map onClick={showMap}>지도에서 보기 ›</button>}</div>)}
       </div>
       {!g.rows[3].ok && g.rows[3].text.includes('어긋남') && <div style={{ display: 'flex', gap: '16px', alignItems: 'center', marginTop: '4px' }}>
         <div style={{ flex: '1', fontSize: '13.5px', fontWeight: '600', lineHeight: '1.6', color: 'rgba(255,255,255,.8)' }}>로봇이 지도에서 생각하는 자리와 첫 지점이 다릅니다. 로봇을 첫 지점으로 옮긴 뒤 시작하세요.</div></div>}
