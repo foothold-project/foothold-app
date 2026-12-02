@@ -910,14 +910,20 @@ describe('센서 기록 파일 사건(SENSOR_LOG_STORED)', () => {
   const LID = '7f1c2d3e-0000-4000-8000-0000000000aa';
   it('자세히 = 사진 칸 자리에 «라이다 기록 · 프레임 · 크기» 와 /sensor-logs/{id} 받기 링크, log_id 가 없으면 받기 없음', async () => {
     const logged = ev('s1', { category: 'RUN', code: 'SENSOR_LOG_STORED', severity: 'INFO', message: 'K-08 라이다 기록 파일을 저장했습니다.', run_id: 'run-1',
-      data: { log_id: LID, run_id: 'run-1', waypoint_idx: 0, step_idx: 1, device: 'lidar', frame_count: 20, byte_length: 118000 } });
+      robot_at: '2026-12-02T04:29:50Z',
+      data: { log_id: LID, run_id: 'run-1', waypoint_idx: 22, step_idx: 0, device: 'lidar', frame_count: 20, byte_length: 118000, mission_name: 'K-01 탱크 마당' } });
     serve(signedIn(KIM, { 'GET /events': list([logged, { ...logged, id: 's2', message: 'K-08 RGB 기록 파일을 저장했습니다.', data: { device: 'rgb' } }]) }));
     await open('#/history');
     await click(evs()[0]);
     const link = $<HTMLAnchorElement>('[data-info-pane] a[data-sensor-log="lidar"]')!;
     expect(link.getAttribute('href')).toBe(`/api/v1/sensor-logs/${LID}`);
     expect(link.textContent).toContain('라이다 기록 · 20 프레임 · 115 KB');
+    // 진행 순서 = 사건 이름 · 임무 · 지점 · 단계(서버 data), 로봇 시각 = 기록 시작(robot_at)
+    expect($('[data-info-pane] [data-step]')!.textContent).toContain('라이다 기록 저장임무 K-01 탱크 마당 · 23 번째 지점 · 1 번째 단계');
+    expect($('[data-info-pane] [data-missing="steps"]')).toBeNull();
+    expect($('[data-info-pane] [data-fact="robot-at"]')!.textContent).not.toBe('서버에 값 없음');
     await click($('[data-sev="s2"]'));
+    expect($('[data-info-pane] [data-missing="steps"]')).not.toBeNull();   // 지점 · 단계 값이 없으면 지어내지 않음
     expect($('[data-info-pane] a[data-sensor-log]')).toBeNull();
     expect($('[data-info-pane] [data-sensor-log="bad"]')!.textContent).toBe('RGB 기록 · 파일 주소 없음');
     stopOk();

@@ -6,13 +6,12 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapVersion } from '../../../../contracts/ts';
+import { withDraco } from '../../clay3d';
+import { camPose, camera } from './simcam-scene';
 import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadSite, toneSite } from '../../proto/site';
 
-/** Go2 앞 카메라 높이(m, 바닥 위). 제조사 제원 서 있는 몸 크기 70 × 31 × 40 cm(높이 0.40 m), 앞 카메라는 머리 앞면 위쪽이라 몸 위끝보다 조금 아래 */
-export const CAM_H = 0.36;
-/** 세로 화각(도) · 아래로 숙임(라디안). 앞 카메라 실제 값을 받는 계약이 없어 보기용으로 정한 값(넓은 앞 카메라 느낌) */
-export const CAM_FOV = 62, CAM_PITCH = 0.08;
+export { CAM_FOV, CAM_H, CAM_PITCH, camPose } from './simcam-scene';   // 카메라 규칙 한 곳(시뮬 사진 렌더 simcam-renderer.ts 와 같이 씀)
 const FW = SITE_PX_W, FH = SITE_PX_H;   // 부지 상수는 proto/site.ts 한 곳
 /** 서버 판 m(x 동 · y 북) → 시안 공장 그림 px. 시안 design 변환 그대로(px = 25 + 3.5 x, py = 20 − 3.5 y) · 데모 현장 판에만 쓴다 */
 export const factoryPx = (x: number, y: number) => [OX + K * x, OY - K * y] as const;
@@ -31,12 +30,6 @@ const FACTORY_COLLISION_PNG = '7b1fba00a0feca74888da6235553b331bef6f95024d5e6cdd
 const factoryTexture = (v: MapVersion) => factoryFrame(v)
   || (v.image_sha256 === FACTORY_COLLISION_PNG && v.width === 1800 && v.height === 1120
       && v.resolution === 0.5 && v.origin[0] === 0 && v.origin[1] === -560 && v.origin[2] === 0);
-
-/** 지도 world(m, x 동 · y 북 · z 위)의 카메라 자리와 바라보는 점 */
-export function camPose(l: { x: number; y: number; yaw: number }, floor: number) {
-  const z = floor + CAM_H, c = Math.cos(l.yaw), s = Math.sin(l.yaw);
-  return { at: [l.x, l.y, z] as const, look: [l.x + c * 10, l.y + s * 10, z - Math.tan(CAM_PITCH) * 10] as const };
-}
 
 /** floor = 바닥 밖을 채우는 4 km 한 장(그림용 · 거리 재기에서는 숨기고 z 평면으로 셈) */
 type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (light: boolean) => number };
@@ -75,7 +68,7 @@ function wrap(root: THREE.Object3D, z: number): Site {
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   const sha = modelOf(v);
   if (sha && !factoryTexture(v)) {
-    const buf = await modelBytes(v.id, sha, cancel), g = await new GLTFLoader().parseAsync(buf, '');
+    const buf = await modelBytes(v.id, sha, cancel), g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
     const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
   }
   const g = await loadSite();
@@ -124,7 +117,7 @@ function renderer() {
   if (gl !== undefined) return gl;
   try { gl = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: Q.aa, preserveDrawingBuffer: true }); gl.outputColorSpace = THREE.SRGBColorSpace; }
   catch { gl = null; }
-  cam = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.05, 400); cam.up.set(0, 0, 1);
+  cam = camera(16 / 9);
   return gl;
 }
 function tick(t: number) {
