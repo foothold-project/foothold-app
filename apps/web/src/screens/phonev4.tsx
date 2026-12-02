@@ -1,0 +1,181 @@
+/** 폰 흐름 4 판(팀장 12/03 07:48 승인 시안 phone-flow-v4 · 화면 꼴 v4-src/screens.html): 홈 · 로봇 대시보드 · 출발 전 점검.
+ *  한 면을 선으로 나눈 한 페이지(배경 그림 위에 떠 있는 카드 없음). 머리줄은 이 화면들이 직접 그리고, 정지 단추는 없다(로봇이 움직이는 조종 · 스캔 화면에만).
+ *  값은 받은 것만: 로봇 = 서버 목록 · 실시간(rt), 사건 수 = /events 첫 쪽, 점검 = readycheck seqLines(PC 로봇 탭 「순서 점검」 과 같은 판정).
+ *  「지도」 칸은 시안의 제안이라 넣지 않고 자리만 비운다(팀장 지시 · 빈 칸 글 없음). 새 API 없음 */
+import { useState, type ReactNode } from 'react';
+import { batPct, ownerName, type Robot, type User } from '../fake';
+import { rt, useRt } from '../rt';
+import { BrandLogo } from '../BrandLogo';
+import { Bell } from './history';
+import { NONE, useEvents } from './history';
+import { BellFace } from '../proto/bar';
+import { GAITS, GAIT_NOTE, gaitShown } from '../gait';
+import { KIND_NAME, robotKind } from '../fleetorder';
+import { seqLines, type SeqLine } from './readycheck';
+import { ADD_MISSION_PC } from './u1mission';
+import type { TabId } from '../menu';
+import './phonev4.css';
+
+const Ic = ({ s = 18, children }: { s?: number; children: ReactNode }) => <svg className="p4-ic" viewBox="0 0 24 24" style={{ width: s, height: s }} aria-hidden="true">{children}</svg>;
+export const P4I = {
+  back: <path d="m15 18-6-6 6-6" />,
+  dog: <><path d="M4 13h11l3-3h2v4l-2 1H5z" /><path d="M6 15l-1 4M10 15v4M14 15l1 4M17 15l1 4" /></>,
+  drive: <><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="3" /></>,
+  log: <><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M8 9h8M8 13h8M8 17h5" /></>,
+  gear: <><circle cx="12" cy="12" r="3" /><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68 1.65 1.65 0 0 0 10 3.17V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.32.22.66.22 1" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  swap: <><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></>,
+  refresh: <><path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" /></>,
+  scan: <><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7 12h10" /></>,
+  check: <path d="M20 6 9 17l-5-5" />,
+  x: <path d="M18 6 6 18M6 6l12 12" />,
+  alert: <><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4M12 17h.01" /></>,
+  wait: <circle cx="12" cy="12" r="3" />,
+};
+export const P4Icon = Ic;
+/** 로봇 그림(공개 빌드에 든 회색 Go2 · 등록 화면과 같은 그림) */
+export const P4_ROBOT = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
+
+/** 한 페이지 머리줄(시안 .hd): 바탕과 같은 면 · 아래 선 하나 · 왼쪽 「뒤로」 · 오른쪽 칸 */
+export function P4Head({ back, title, right, label }: { back?: () => void; title: ReactNode; right?: ReactNode; label?: string }) {
+  return <div className="p4-hd" data-p4-head>
+    {back && <button type="button" className="p4-back" aria-label={label ?? '뒤로'} onClick={back} data-p4-back><Ic s={20}>{P4I.back}</Ic></button>}
+    {title}<span className="p4-sp" />{right}
+  </div>;
+}
+
+/** 배터리 알약(시안 .bat · 칸 채움 = 남은 양) */
+export const P4Bat = ({ v }: { v: number }) => <span className="p4-bat" style={{ ['--soc' as string]: `${Math.max(0, Math.min(100, v))}%` }}><i />{batPct(v)} %</span>;
+export const P4Kind = ({ r }: { r: Robot }) => { const k = robotKind(r); return <span className={`p4-tag t-${k}`}>{KIND_NAME[k] === '실제' ? '실기' : KIND_NAME[k]}</span>; };
+
+/** 로봇 한 대의 상태 점 · 글(대시보드 카드 · 홈 아래 띠가 같이 씀) */
+export function botState(r: Robot, me: string): { dot: '' | 'off' | 'warn' | 'bad'; text: string; other: string } {
+  const l = rt.get(r.id), h = l.holder ?? r.holder ?? null;
+  const other = h && !l.lease && h.type === 'USER' && h.id !== me ? `${h.name || '다른 사람'} 조종 중` : '';
+  if (!r.online) return { dot: r.status ? 'bad' : 'off', text: r.unknown ? '상태 확인 중' : r.status ? '연결 끊김' : '연결 전', other };
+  if (l.lease) return { dot: '', text: '조종 중', other };
+  if (other) return { dot: 'warn', text: '사람 조종', other };
+  if (l.state?.latched || r.status === 'STOP_LATCHED') return { dot: 'bad', text: '정지 잠금', other };
+  if (r.status === 'RUNNING' || r.run) return { dot: '', text: '임무 중', other };
+  return { dot: '', text: '대기', other };
+}
+
+function MeMenu({ user, roleName, logout }: { user: User; roleName: string; logout?: () => void }) {
+  const [open, setOpen] = useState(false);
+  return <span className="p4-mewrap">
+    <button type="button" className="p4-me" aria-expanded={open} aria-label={`${user.name} · 내 메뉴`} onClick={() => setOpen(!open)} data-p4-me><i>나</i><span translate="no">{user.name}</span></button>
+    {open && <span className="p4-pop" role="menu"><b>{user.name}({roleName})</b>
+      {logout && <button type="button" className="p4-btns" role="menuitem" onClick={() => { setOpen(false); logout(); }} data-menu-logout>로그아웃</button>}</span>}
+  </span>;
+}
+
+const TODAY = () => new Date().toDateString();
+/** 홈(상위 층 · 시안 home): 칸 넷(로봇 · 조종 · 기록 · 설정) + 비운 다섯째 자리 · 아래 띠 = 지금 고른 로봇 */
+export function PhoneHome({ user, roleName, robots, robot, go, logout, cancel, light }: { user: User; roleName: string; robots: Robot[]; robot?: Robot; go: (t: TabId, id?: string) => void;
+  logout?: () => void; cancel?: AbortSignal; light: boolean }) {
+  useRt();
+  const [say, setSay] = useState('');
+  const ev = useEvents(NONE, cancel, 50), today = ev.items.filter((e) => new Date(e.at).toDateString() === TODAY());
+  const n = (s: string) => today.filter((e) => e.severity === s).length;
+  const l = robot ? rt.get(robot.id) : null, g = l ? gaitShown(l.state) : null, gName = g ? GAITS.find((x) => x.g === g)?.name : '';
+  const ms = l?.state?.latency_ms ?? l?.state?.metrics?.rtt_ms ?? null, st = robot ? botState(robot, user.id) : null;
+  const cells: { id: TabId; t: string; ic: ReactNode; a: string; b: string; pri?: boolean; to: () => void }[] = [
+    { id: 'fleet', t: '로봇', ic: P4I.dog, a: `내 로봇 ${robots.length} 대`, b: '로봇 보기 · 로봇 등록', to: () => go('fleet') },
+    { id: 'drive', t: '조종', ic: P4I.drive, a: robot ? `${robot.name}${gName ? ` · ${gName}` : ''}` : '', b: robot ? '출발 전 점검 뒤 조종' : '', pri: true, to: () => (robot ? go('check', robot.id) : go('fleet')) },
+    { id: 'history', t: '기록', ic: P4I.log, a: ev.busy && !ev.items.length ? '' : `오늘 사건 ${today.length}`, b: today.length ? `위험 ${n('ERROR')} · 주의 ${n('WARN')} · 정보 ${n('INFO')}` : '', to: () => go('history') },
+    { id: 'settings', t: '설정', ic: P4I.gear, a: '계정 · 알림 · 밝기', b: '', to: () => go('settings') },
+  ];
+  return <section className={`p4 p4-home${light ? ' L' : ' D'}`} aria-label="홈" data-p4="home">
+    <P4Head title={<span className="p4-logo"><BrandLogo kind="primary" h={22} lit tone={light ? 'light' : 'dark'} /></span>}
+      right={<><span className="p4-bell"><Bell cancel={cancel} face={(k) => <BellFace unread={k} round />} pop={`fh${light ? ' light' : ''}`} /></span><MeMenu user={user} roleName={roleName} logout={logout} /></>} />
+    <div className="p4-body p4-col">
+      <div className="p4-cells">
+        {cells.map((c) => <button key={c.id} type="button" className={`p4-cell${c.pri ? ' pri' : ''}`} onClick={c.to} data-p4-cell={c.id}>
+          <span className="p4-cic"><Ic s={22}>{c.ic}</Ic></span><span className="p4-grow" />
+          <b>{c.t}</b><span className="p4-ca">{c.a}</span><span className="p4-cb">{c.b}</span></button>)}
+        <div className="p4-cell p4-spare" aria-hidden="true" data-p4-cell="spare" />
+      </div>
+      {robot && st && <div className="p4-strip" data-p4-strip>
+        <img src={P4_ROBOT} alt="" className="p4-sbot" />
+        <div><div className="p4-row" style={{ gap: 7 }}><b className="p4-sname" translate="no">{robot.name}</b><P4Kind r={robot} /></div><div className="p4-mu p4-small">지금 고른 로봇</div></div>
+        <span className="p4-vl" />
+        <span className="p4-row p4-sv"><span className={`p4-dot ${st.dot}`} />{robot.online ? `연결${ms != null && Number.isFinite(ms) ? ` ${Math.round(ms)} ms` : ''}` : st.text}</span>
+        {robot.battery != null && <P4Bat v={robot.battery} />}
+        <span className="p4-vl" />
+        {robot.online && <span className="p4-sv">{st.text}</span>}
+        <button type="button" className="p4-hb p4-hb-s" onClick={() => setSay(ADD_MISSION_PC)} data-p4-add-mission><Ic s={14}>{P4I.plus}</Ic>임무 추가</button>
+        {say && <span className="p4-mu p4-small" role="status" data-p4-say>{say}</span>}
+        <span className="p4-sp" /><button type="button" className="p4-hb" onClick={() => go('fleet')} data-p4-switch><Ic s={15}>{P4I.swap}</Ic>로봇 바꾸기</button>
+      </div>}
+    </div>
+  </section>;
+}
+
+/** 로봇 대시보드(시안 robots): 내 로봇이 한 화면에 · 칸을 누르면 고름 · 「조종」 = 출발 전 점검 → 조종 · 「+ 로봇 등록」 = 등록 연결 페이지 */
+export function PhoneRobots({ user, robots, picked, pick, go, refresh, scan, light, canAdd }: { user: User; robots: Robot[]; picked?: string; pick: (id: string) => void;
+  go: (t: TabId, id?: string) => void; refresh: () => void; scan: (r: Robot) => void; light: boolean; canAdd: boolean }) {
+  useRt();
+  // 시안은 여섯 대(3 × 2). 그보다 많으면 한 줄 꼴 4 열로 줄여 한 화면에(다섯 줄 = 20 대까지 스크롤 없음 · 넘으면 칸 안 스크롤)
+  const dense = robots.length > 6, on = robots.filter((r) => r.online).length, cols = dense ? 4 : robots.length <= 4 ? 2 : 3, rows = Math.max(1, Math.ceil(robots.length / cols));
+  return <section className={`p4 p4-robots${light ? ' L' : ' D'}`} aria-label="내 로봇" data-p4="robots">
+    <P4Head back={() => go('home')} title={<><h1>내 로봇</h1><span className="p4-mu p4-cnt">{robots.length}</span></>}
+      right={<><span className="p4-row p4-mu p4-legend"><span className="p4-row"><span className="p4-dot" />연결 {on}</span>{robots.length > on && <span className="p4-row"><span className="p4-dot off" />연결 전 {robots.length - on}</span>}</span>
+        {canAdd && <button type="button" className="p4-btnp p4-hbp" onClick={() => go('fleet', 'add')} data-pair-start data-robot-connect><Ic s={16}>{P4I.plus}</Ic>로봇 등록</button>}</>} />
+    <div className={`p4-body p4-grid${dense ? ' dense' : ''}`} style={{ gridTemplateColumns: `repeat(${cols},1fr)`, gridTemplateRows: `repeat(${rows},minmax(${dense ? 64 : 120}px,1fr))` }}>
+      {robots.map((r, i) => {
+        const st = botState(r, user.id), off = !r.online, sel = r.id === picked, real = robotKind(r) === 'real';
+        return <div key={r.id} className={`p4-bot${sel ? ' sel' : ''}${i % cols < cols - 1 ? ' br' : ''}${i < (rows - 1) * cols ? ' bb' : ''}`} data-p4-bot={r.id}>
+          <button type="button" className="p4-botpick" aria-pressed={sel} aria-label={`${r.name} 고르기`} onClick={() => pick(r.id)}><img src={P4_ROBOT} alt="" className={off ? 'off' : undefined} /></button>
+          <div className="p4-botmain">
+            <div className="p4-binfo">
+              <div className="p4-row" style={{ gap: 6 }}><b className="p4-bname" translate="no">{r.name}</b><P4Kind r={r} />{sel && <span className="p4-tag p4-tag-sel">고름</span>}</div>
+              <div className="p4-row p4-bline"><span className="p4-row" style={{ gap: 6 }}><span className={`p4-dot ${st.dot}`} />{st.text}</span>{!off && r.battery != null && <P4Bat v={r.battery} />}</div>
+              <div className="p4-mu p4-bsub">{st.other || ownerName(r)}</div>
+            </div>
+            <div className="p4-bact">
+              {off ? <button type="button" className="p4-btnl p4-bb" onClick={refresh} data-p4-recheck><Ic s={14}>{P4I.refresh}</Ic>연결 확인</button>
+                : st.other ? <button type="button" className="p4-btns p4-bb" onClick={() => go('drive', r.id)} data-p4-view>보기</button>
+                : <button type="button" className="p4-btnp p4-bb" onClick={() => { pick(r.id); go('check', r.id); }} data-p4-drive>조종</button>}
+              {real && !off && <button type="button" className="p4-btnl p4-bb p4-bscan" onClick={() => scan(r)} data-scan-start><Ic s={14}>{P4I.scan}</Ic><span className="p4-bscan-t">지도 스캔</span></button>}
+            </div>
+          </div>
+        </div>;
+      })}
+    </div>
+  </section>;
+}
+
+const hm = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
+/** 출발 전 점검(시안 pre): 왼쪽 결과 · 오른쪽 일곱 줄을 선 하나로 나눈 한 면. 판정은 PC 로봇 탭 「순서 점검」(seqLines) 그대로 · 보기 전용.
+ *  막힘이 없으면 「조종 시작」, 막히면 「다시 점검」 + 「나중에」(조종 화면으로 · 조종 가부는 조종 화면 판정). 다시 점검 = 서버 값 다시 받기만(로봇 명령 없음) */
+export function PhonePre({ robot, server, go, again, light }: { robot: Robot; server: boolean; go: (t: TabId, id?: string) => void; again: () => void; light: boolean }) {
+  useRt();
+  const [at, setAt] = useState(() => new Date());
+  const l = rt.get(robot.id), lines: SeqLine[] = seqLines(robot, server, l.state ?? null, robotKind(robot) === 'sim');
+  const first = lines.find((x) => x.state === 'blocked');
+  const toDrive = () => go('drive', robot.id);
+  return <section className={`p4 p4-pre${light ? ' L' : ' D'}`} aria-label={`${robot.name} 출발 전 점검`} data-p4="pre">
+    <P4Head back={() => go('home')} title={<h1><span translate="no">{robot.name}</span> 출발 전 점검</h1>} right={<span className="p4-mu p4-small b">{hm(at)} 점검</span>} />
+    <div className="p4-body p4-split">
+      <div className="p4-pl">
+        <span className={`p4-pico${first ? ' bad' : ''}`}><Ic s={20}>{first ? P4I.alert : P4I.check}</Ic></span>
+        <b className="p4-ph" role={first ? 'alert' : 'status'} data-check-head>{first ? `${first.name} 막힘` : '막힌 단계가 없습니다'}</b>
+        <span className="p4-mu p4-pt">{first ? first.fix ?? first.why : '보기 전용입니다. 조종 가부는 조종 화면이 정합니다.'}</span>
+        <span className="p4-grow" />
+        <div className="p4-row" style={{ gap: 8 }}>
+          {first ? <><button type="button" className="p4-btnp p4-flex" onClick={() => { again(); setAt(new Date()); }} data-p4-again><Ic s={16}>{P4I.refresh}</Ic>다시 점검</button>
+            <button type="button" className="p4-btns p4-flex" onClick={toDrive} data-p4-later>나중에</button></>
+            : <><button type="button" className="p4-btns p4-flex" onClick={() => { again(); setAt(new Date()); }} data-p4-again><Ic s={16}>{P4I.refresh}</Ic>다시 점검</button>
+              <button type="button" className="p4-btnp p4-flex" onClick={toDrive} data-p4-go><Ic s={16}>{P4I.drive}</Ic>조종 시작</button></>}
+        </div>
+      </div>
+      <div className="p4-vl" />
+      <div className="p4-pr" data-chk>
+        {lines.map((x) => <div key={x.key} className={`p4-ck ${x.state}`} data-check={x.key} data-state={x.state} title={x.why}>
+          <span className="p4-ckm"><Ic s={12}>{x.state === 'ok' ? P4I.check : x.state === 'blocked' ? P4I.x : P4I.wait}</Ic></span>{x.name}<span className="p4-sp" /><span className="p4-ckv">{x.value}</span></div>)}
+      </div>
+    </div>
+  </section>;
+}
+
+export { GAIT_NOTE };

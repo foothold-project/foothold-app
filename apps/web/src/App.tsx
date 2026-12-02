@@ -12,7 +12,7 @@ import type { User as ApiUser } from '../../contracts/ts';
 import { BrandLogo } from './BrandLogo';
 import { api } from './api';
 import { ROBOTS, ROLE_NAME, RUN_END, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
-import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
+import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, PHONE_V4, labelOf, leaving, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
 import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
@@ -47,6 +47,8 @@ import { later, preloadLater, slowNet, wantTab, watchTabs } from './later';
 // 폰 로그인은 session.tsx 가 앱 틀과 함께 받는다(가져오기 맨 끝: 그 css 차례는 앞 화면들이 정한 그대로)
 export { PhoneLogin } from './screens/phonelogin';
 import { RotateHint } from './screens/rotatehint';
+import { PhoneHome, PhonePre, PhoneRobots } from './screens/phonev4';
+import { AddRobot } from './pairing';
 
 // 탭 화면은 길별로 나중에 받는다(11-29 가볍게 · later.tsx). 관제 첫 묶음 = 머리줄 · 관제 · 조종 · 시뮬 창. 로그인 때 비우는 편집 상태는 각 화면이 loginResets 에 넣는다
 const RobotTab = later(() => import('./screens/u4/robotu4').then((m) => m?.RobotTab), ['fleet']);
@@ -313,10 +315,12 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   const [list, setList] = useState(false);
   useEffect(() => { if (open) setList(false); }, [open]);
   // 앱 열기 QR 초대(wifilink-1202): 어느 화면에 있든 로봇 연결(list) → 로봇 추가 화면으로(「로봇 연결」 메뉴와 같은 길)
-  useEffect(() => { const on = (v: unknown) => { if (v && phone) { setList(true); go('drive'); } }; on(linkInvite()); return onLinkInvite(on); }, [phone]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const homeBot = phone && !list && PHONE_HOME.on ? pool.find((r) => !!rt.get(r.id).lease && serverDrive(r, user.id)) ?? pool.find((r) => serverDrive(r, user.id)) : undefined;
+  useEffect(() => { const on = (v: unknown) => { if (v && phone) { if (PHONE_V4.on) go('fleet', 'add'); else { setList(true); go('drive'); } } }; on(linkInvite()); return onLinkInvite(on); }, [phone]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const v4 = phone && PHONE_V4.on;   // 폰 흐름 4 판(menu PHONE_V4): 첫 화면 = 홈 · #/drive(로봇 없음) 는 홈으로 · 내 로봇 화면 바로 열기(W78) 없음
+  const homeBot = phone && !list && PHONE_HOME.on && !v4 ? pool.find((r) => !!rt.get(r.id).lease && serverDrive(r, user.id)) ?? pool.find((r) => serverDrive(r, user.id)) : undefined;
   const home = !!homeBot && tab === 'drive' && !simOpen;   // open · borrow 이면 path 가 그 주소를 먼저 고른다
-  const path = open || borrow ? `#/drive/${sub}` : home ? `#/drive/${homeBot.id}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
+  const v4Home = v4 && tab === 'drive' && !open && !borrow && !simOpen && !list && !invited;
+  const path = open || borrow ? `#/drive/${sub}` : home ? `#/drive/${homeBot.id}` : v4Home ? '#/home' : v4 && (tab === 'fleet' || tab === 'check') && sub ? `#/${tab}/${sub}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;
   // 두 영상 채널은 조종 화면·작은 창이 바뀌는 사이에도 받는다(일회 토큰 — 받는 칸이 0 이 되면 닫혀 부모 연결을 다시 열어야 함). 구독은 안 함(App 다시 그림 0)
   useEffect(() => { if (!simUp) return; media.want('external', 1); media.want('rgb', 1); return () => { media.want('external', -1); media.want('rgb', -1); }; }, [simUp]);
   useEffect(() => () => { if (!appDown.on) sim.clear(); }, []);   // 앱 전체 오류(AppGuard)로 내려가면 연결을 남김 · 안내 화면의 STOP · 나가기가 씀(Codex P1)
@@ -544,6 +548,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 겹이 열린 동안 주소 = #/drive/<로봇>/scan(PC #/map/scan/<층> 과 같은 길 · 새로고침 · 다시 로그인 뒤 같은 스캔 화면 · W148 S2-4)
   const scanAt = open ? `#/drive/${sub}/scan` : '';
   const [scan, setScan] = useState<false | 'pick' | 'go'>(() => (!!scanAt && want === scanAt ? 'pick' : false)), more = useRef<HTMLDetailsElement>(null);
+  const [scanBot, setScanBot] = useState(''), checkBot = v4 && tab === 'check' ? pool.find((r) => r.id === sub) : undefined;   // 폰 4 판: 대시보드 「지도 스캔」 로봇 · 출발 전 점검 로봇
   useEffect(() => setScan(!open ? false : takeScanAfter(robot?.id) ? 'go' : location.hash === scanAt ? 'pick' : false), [open, open && robot?.id]);   // 스캔 칸 「조종하며 스캔」 으로 연 조종 화면이면 스캔 겹을 바로(W70)   // 조종 화면을 열거나 닫으면 스캔 칸 · 겹은 내려간다(서버 스캔은 그대로 · 다시 열면 진행이 보임)
   useEffect(() => { if (!open) return; const h = scan ? scanAt : `#/drive/${sub}`; if (want !== h && (want === scanAt || want === `#/drive/${sub}`)) { history.replaceState(null, '', h); setWant(h); } }, [scan, open, sub]);   // eslint-disable-line react-hooks/exhaustive-deps
   const [bye, setBye] = useState(false);   // 폰 ⋯ 로그아웃 확인 창(W182)
@@ -565,6 +570,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {t.icon}{labelOf(t, user.role)}{badge > 0 && <span className="fh-badge" aria-hidden="true">{badge}</span>}</a>;
   };
 
+  const p4page = v4 && !open && !simOpen && !borrow && !(scan && tab === 'fleet') && (['home', 'fleet', 'check', 'history', 'settings'] as TabId[]).includes(tab);
   const u1 = phone && open;   // 폰 실기 조종 화면 = 시안 u1 틀(머리줄 없음 · 정지는 화면 안)
   const dotEl = (() => {   // 좁은 폰은 점만 보이고 글은 화면 읽기용으로 남는다(frame.css .fh-dot-t)
         const [cls, dot, t] = net.at === 'open' ? ['ok', '●', '연결'] : net.at === 'connecting' || net.at === 'idle' ? ['', '○', '연결 중'] : ['bad', '■', net.at === 'denied' ? '연결 거부' : '연결 끊김'];
@@ -696,6 +702,11 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // PC 설정(시안 u9) = 무대(.proto) 바로 아래 1920 × 1080 화면. 옛 틀(.fh-main 여백 16 · 스크롤 · 머리줄 아래로 밀림)에 넣지 않는다
   const bare = !phone && tab === 'settings' && !simOpen;
   const mainEl = <main className="fh-main" aria-label={title} style={bare ? { display: 'contents' } : undefined}><Guard key={`${tab}${simOpen ? '-sim' : ''}`} exit={simOpen ? sim.leave : undefined}>{simOpen ? sv.real ? <RealDrive /> : <SimDrive shrink={setSmall} />
+        : v4 && tab === 'home' ? <PhoneHome user={user} roleName={ROLE_NAME[user.role]} robots={pool} robot={robot} go={go} logout={logout} cancel={cancel} light={light} />   // 폰 4 판 홈(로그인 뒤 첫 화면)
+        : v4 && tab === 'fleet' && sub === 'add' ? <AddRobot user={user} mine={pool.map((r) => r.id)} names={pool.map((r) => r.name)} close={() => go('fleet')} refresh={refresh} cancel={cancel} />   // 「+ 로봇 등록」 = 기존 QR 등록 흐름
+        : v4 && tab === 'fleet' && scan ? <ScanPanel key={user.id} user={user} robots={pool.filter((r) => r.id === scanBot)} close={() => setScan(false)} cancel={cancel} />   // 대시보드 「지도 스캔」(실기 · 기존 스캔 호출)
+        : v4 && tab === 'fleet' ? <PhoneRobots user={user} robots={pool} picked={robot?.id} pick={setRid} go={go} refresh={refresh} scan={(r) => { setScanBot(r.id); setScan('pick'); }} light={light} canAdd />
+        : v4 && tab === 'check' ? (checkBot ? <PhonePre key={checkBot.id} robot={checkBot} server={net.at === 'open'} go={go} again={refresh} light={light} /> : none)   // 출발 전 점검 → 조종
         : phone && scan && tab === 'drive' && !open ? <ScanPanel key={user.id} user={user} robots={robotsFor(user, robots)} close={() => setScan(false)} cancel={cancel} />   // ⋯ 지도 스캔(u14_2) · 스캔은 담당 무관 실기 전부(서버 2348eab9)
         : borrow && !open ? <BorrowRequest robot={borrow} back={() => go('drive')} />
         : phone && tab === 'drive' && !open ? <Connect user={user} robots={pool} borrowable={borrowable} go={go} refresh={refresh} cancel={cancel} phone={phone} logout={logout} />
@@ -778,7 +789,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   return <DemoIncidents.Provider value={incidents.items}><div className={`fh${light ? ' light' : ''}${phone ? ' phone' : ''}`} data-layout={phone ? 'phone' : 'pc'} data-drive={open || simOpen ? '' : undefined}>
     {phone && <RotateHint />}   {/* W45 세로 = 「가로로 돌려 주세요」 덮개 · 정지 단추만 그 위(screens/rotatehint) */}
     {/* 시뮬 조종 화면(10-26): 머리줄은 STOP 만 — 영상 위 오른쪽 위에 뜬다(drive.css .fh-head[data-bare]). 시뮬 끝내기·연결 표시는 조종 화면 메뉴·알약으로 */}
-    <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
+    {/* 폰 4 판 한 페이지(홈 · 로봇 · 등록 · 점검 · 기록 · 설정): 머리줄은 화면이 그림 · 정지 단추 없음(팀장 12/03 07:48 · 로봇이 움직이는 조종 · 스캔 화면에만) */}
+    {!p4page && <header className="fh-head" data-bare={simOpen || undefined} data-u1={u1 || undefined}>{simOpen ? (canStop || toSim) && <Stop phone onStop={stop} />
       : u1 ? <>{/* 시안 u1: 머리줄 없이 오른쪽 위 상태 줄(연결 · ⋯) · 오른쪽 아래 정지. 끝내기는 ⋯ 맨 위 */}
         {/* 시안 u1_2: 알림 종(PC 머리줄과 같은 Bell · 안 읽은 수) · 상태 줄 Wi-Fi(로봇 연결) · 구름(서버 연결) · 설정(⋯ 메뉴) */}
         <div className="u1-bell"><Guard quiet><Bell cancel={cancel} face={(n) => <BellFace unread={n} round />} pop={`fh${light ? ' light' : ''}`}
@@ -796,7 +808,7 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
       {!phone && logout && <button type="button" className="btn" onClick={logout}>로그아웃</button>}
       {phone && moreEl}
       {(canStop || toSim) && !calm && <Stop phone={phone} onStop={stop} />}
-    </>}</header>
+    </>}</header>}
     {open && robot && rel && (rel.why
       ? <div className="fh-pick" role="alertdialog" aria-label="조종권 반납 확인 못함" data-end-fail>
           <span>조종권 반납을 확인하지 못했습니다. {rel.why} 확인되면 내 로봇 화면으로 돌아갑니다.</span>

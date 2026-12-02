@@ -2,7 +2,7 @@
 // 아이콘 선은 원본 화면(ui/src/screens/PcSettings.view.tsx 주 메뉴)에서 옮겼다. 결재 아이콘만 새로 그림.
 import type { Role } from './fake';
 
-export type TabId = 'control' | 'fleet' | 'missions' | 'drive' | 'sim' | 'terrain' | 'approval' | 'history' | 'map' | 'trash' | 'settings';
+export type TabId = 'control' | 'fleet' | 'missions' | 'drive' | 'sim' | 'terrain' | 'approval' | 'history' | 'map' | 'trash' | 'settings' | 'home' | 'check';
 export type Tab = { id: TabId; label: string | Record<Role, string>; icon: JSX.Element; hidden?: boolean };   // hidden = 메뉴에 안 보임(주소·알림 링크로는 열림)
 
 const I = (d: JSX.Element) => <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">{d}</svg>;
@@ -52,7 +52,16 @@ export const PHONE_SHEETS: { id: SheetId; label: string }[] = [
   { id: 'scenario', label: '시나리오' }, { id: 'goal', label: '지도·목표' }, { id: 'policy', label: '정책' },
 ];
 
-export const tabsFor = (phone: boolean) => (phone ? [...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
+/** 폰 흐름 4 판(팀장 12/03 07:48 승인 시안 phone-flow-v4): 로그인 뒤 첫 화면 = 홈(#/home · 로봇 · 조종 · 기록 · 설정).
+ *  로봇 대시보드 = #/fleet(등록 = #/fleet/add), 출발 전 점검 = #/check/<로봇 id> → 조종 #/drive/<로봇 id>. 기록 · 설정은 한 페이지.
+ *  on = 이 흐름. 옛 흐름(첫 화면 = 내 로봇 조종 화면 · 로봇 연결 목록)을 지키는 시험만 그 안에서 끄고 되돌린다 */
+export const PHONE_V4 = { on: true };
+const PHONE_V4_TABS: Tab[] = [
+  { id: 'home', label: '홈', icon: ICON.control },
+  { id: 'fleet', label: '로봇', icon: ICON.fleet, hidden: true },
+  { id: 'check', label: '출발 전 점검', icon: ICON.drive, hidden: true },
+];
+export const tabsFor = (phone: boolean) => (phone ? [...(PHONE_V4.on ? PHONE_V4_TABS : []), ...PHONE_TABS, { ...PC_BOTTOM, hidden: true }] : [...PC_TABS, PC_BOTTOM]);
 export const labelOf = (t: Tab, role: Role) => (typeof t.label === 'string' ? t.label : t.label[role]);
 /** 지도 탭 스캔 화면 주소 #/map/scan/<층 id> · 새로고침 · 다시 로그인 뒤 같은 층 스캔 화면으로(W139 S2-4 · S2-5) */
 export const scanHash = (floor: string) => `#/map/scan/${encodeURIComponent(floor)}`;
