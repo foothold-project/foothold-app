@@ -10,7 +10,7 @@ import { fleetView } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 import { FakeWS, state } from './fakeWs';
 import { EmptyControl, UNPICK_MS, actOf, controlPick, lastly } from '../screens/control';
-import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, resetMiniVersions, miniBoard, miniPx, miniTopPx, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, wallGrid, wallH, wallPick, walking } from '../proto/u5';
+import { CELLS_MAX, MIN_TEXT_PX, WALK_MIN_SPEED, badgeDot, dropLines, facts, fakeRobots, lightBadge, runDot, wallOrder, wallRank, jointLerp, jointsNow, lying, order, resetSiteBoards, resetMiniVersions, miniBoard, miniPx, miniTopPx, labelsBelow, labelSpots, tempLevel, tileBadge, tileView, faceNext, wallGrid, wallH, wallPick, walking } from '../proto/u5';
 import { JOINTS } from '../go2model';
 import { api } from '../api';
 import { sim } from '../phone';
@@ -255,16 +255,15 @@ describe('관제 탭', () => {
     expect(n.style.overflowWrap).toBe('anywhere');
     expect(n.style.minWidth).toBe('0');
   });
-  it('네 칸이 빠진 판: 로봇을 한 번 누르면 오른쪽 정보 칸에 배터리 · 온도 · 연결 · 담당자 · 고르지 않으면 최근 경고 그대로', () => {
+  it('작게 16 칸(팀장 12/02 14:30 A1 · 시안 A): 칸마다 네 칩(값만) · 고르면 오른쪽 정보 칸에는 칩을 다시 두지 않음 · 고르지 않으면 최근 경고 그대로', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
     act(() => $('button.size-toggle').click());
     expect(tiles()).toHaveLength(16);
-    expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
+    expect(tiles().every((t) => [...t.querySelectorAll<HTMLElement>('.sts [data-fact]')].map((e) => e.dataset.fact).join() === 'battery,temp,link,who')).toBe(true);
+    expect(tiles().every((t) => !t.querySelector('.sts small'))).toBe(true);   // 덧말 없이 값만
     expect($('[data-picked]')).toBeNull(); expect($('[aria-label="최근 경고"]')).not.toBeNull();
     act(() => { tile('g3').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
-    const cells = $('[data-picked] [data-picked-cells]');
-    expect([...cells.querySelectorAll<HTMLElement>('[data-fact]')].map((e) => e.dataset.fact)).toEqual(['battery', 'temp', 'link', 'who']);
-    expect($('[aria-label="최근 경고"]')).not.toBeNull();
+    expect($('[data-picked]')).not.toBeNull(); expect($('[data-picked] [data-picked-cells]')).toBeNull();
   });
   it('가짜 모드(?fake=10|20): 서버 로봇에 가짜를 더해 그 대수 · 띠가 늘 보임 · 가짜는 서버에 묻지 않고 열기 · 쓰기 막음', async () => {
     const robot = vi.spyOn(api, 'robot');
@@ -293,16 +292,17 @@ describe('관제 탭', () => {
     act(() => $('.size-toggle').click());
     expect($('main.u5').dataset.drop).toBe('0');
     const t = tile('g9');
-    expect(t.querySelectorAll('.inf .ln')).toHaveLength(2);
-    expect(t.querySelector('.inf .ln:last-child [data-tile-place]')).not.toBeNull();
+    expect(t.classList.contains('cp')).toBe(true);   // 작게 = 줄인 꼴(zoom 없이 같은 폭 · 반 높이)
+    expect(t.querySelectorAll('.cpln .ln')).toHaveLength(2);   // 임무 · 위치 줄은 뷰 안에 겹침(팀장 14:52)
+    expect(t.querySelector('.cpln .ln:last-child [data-tile-place]')).not.toBeNull();
     expect(t.querySelector('.nm b')!.textContent).toBe(t.dataset.t); expect(t.querySelector('[data-badge], [data-stop-line]')).not.toBeNull(); expect(t.querySelector('[data-warn-flag]')).not.toBeNull();
-    const z = t.closest<HTMLElement>('[data-tz]')!; expect(z.style.getPropertyValue('--minpx')).toBe(`${(10 / Number(z.dataset.tz)).toFixed(2)}px`);
+    expect(t.closest('[data-tz]')).toBeNull();
+    expect(u5Css).toContain('.u5 .tile.cp .cv .ov{display:none}');   // 칸 안 「정면 보기」 · 「뒤 2 m」 꼬리표 없음
     expect(u5Css).toContain('.u5 .tile .chip,.u5 .tile .s small{font-size:max(11px,var(--minpx,0px))}');
     act(() => root!.unmount()); root = null; box.remove();
     url('?minpx=0'); mount('u-kim', TWENTY); feed(TWENTY);   // 바닥 끈 판(빠지기 전): 줄을 빼지 않고 글도 키우지 않음
     act(() => $('.size-toggle').click());
-    expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.inf .ln').length).toBe(2);
-    expect(tile('g9').closest<HTMLElement>('[data-tz]')!.style.getPropertyValue('--minpx')).toBe('');
+    expect($('main.u5').dataset.drop).toBe('0'); expect(tile('g9').querySelectorAll('.cpln .ln').length).toBe(2);
   });
   it('가짜 로봇(조정 03:00): 데모 꼴(카메라 칸 신호 없음 없음) · 줄은 진짜 로봇 뒤', async () => {
     url('?fake=20'); mount('u-kim', EIGHT); feed(EIGHT);
@@ -579,8 +579,7 @@ describe('관제 탭', () => {
     const flag = () => tile('g3').querySelector('[data-warn-flag]')!.textContent;
     expect(flag()).toBe('경고 · 정지 잠금 · 까닭 미상');   // 칸 없음
     expect(tile('g3').dataset.tone).toBe('bad');
-    act(() => { $('.u5 .flipb').click(); });
-    const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;
+    const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;   // 임무 없는 로봇 = 기본이 정면(시점 단추를 누르면 오히려 뒤 보기 · A1)
     expect(ov.textContent).toBe('최고 관절 온도 41 °C'); expect(ov.style.color).toBe('');
     expect(small('g3', 'temp')).toBe('보통');
     const row = $('[aria-label="최근 경고"] [data-alert="g3"]');
@@ -627,7 +626,6 @@ describe('관제 탭', () => {
     expect(tile('g3').querySelector('[data-warn-flag]')!.textContent).toBe('경고 · 정지 잠금 · 까닭 미상');
     expect(tile('g3').querySelector('[data-fact="temp"]')!.className).toBe('s w');
     expect(tile('g5').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 앞 왼 허벅지 62 °C');
-    act(() => { $('.u5 .flipb').click(); });
     const ov = tile('g3').querySelector<HTMLElement>('.cv .ov')!;
     expect(ov.textContent).toBe('앞 왼 허벅지 61 °C'); expect(ov.style.color).toBe('var(--u5-amb)');
     expect(tile('g5').querySelector<HTMLElement>('.cv .ov')!.style.color).toBe('var(--u5-amb)');   // 주의(60 °C ~) = 주황
@@ -870,8 +868,15 @@ describe('관제 탭', () => {
     expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
     expect(tile('g3').querySelector('.cv .ov')).toBeNull();   // W133: 값 없는 「최고 관절 온도」 빈 칩은 뺌
     expect(tile('g2').querySelector('.cv .ov')!.textContent).toBe('임무 중 · 정면 보기');
-    expect($('.u5 .flipb').textContent).toBe('뒤 시점 보기');
+    expect($('.u5 .flipb').textContent).toBe('뒤 보기');
     expect(tile('g3').dataset.sel).toBeUndefined();
+    // A1(팀장 12/02 14:30): 「뒤 보기」 = 임무 전 로봇까지 모두 뒤 2 m · 다시 누르면 모두 정면. 글이 바뀌어도 단추 폭 고정(CSS min-width)
+    act(() => { $('.u5 .flipb').click(); });
+    expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'live')).toBe(true);
+    expect(tile('g1').querySelector('.cv .ov')!.textContent).toBe('뒤 2 m');   // 임무 전 실기도 모형 뒤 2 m(카메라 흐름 새로 열지 않음)
+    expect($('.u5 .flipb').textContent).toBe('전면 보기');
+    act(() => { $('.u5 .flipb').click(); });
+    expect(tiles().every((t) => t.querySelector('.cv')!.getAttribute('data-face') === 'front')).toBe(true);
   });
 
   // 팀장 21:16: 임무 중(그 로봇에 진행 중인 run) = 뒤 1 m 따라가기 + 현장 glb · 임무 전(대기 · 정지 · 충전 · 임무 없음) = 초록 점 바닥 + 로봇을 정면에서 · 현장 없음. 시뮬 · Go2 X 도 같은 규칙
@@ -890,9 +895,13 @@ describe('관제 탭', () => {
     // 현장 판: 임무 중이면 서버 위치 그대로 현장 좌표, 임무 전이면 null(현장 glb · 가림 당김 없이 초록 바닥)
     const loc = { floor_id: 'f1', map_version_id: 'v1', x: 1, y: 2, yaw: 0, confidence: 1, updated_at: '' }, boards = new Set(['v1']);
     const on = { ...facts(TWENTY[1], 'u-kim', new Map()), onRun: true }, off = { ...on, onRun: false };
-    expect(tileView(on, false, loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
-    expect(tileView(on, true, loc, boards)).toEqual({ front: true, pose: null });   // 뒤집기 = 임무 중이어도 정면 · 현장 없음(시안 u5_4 · 조정 22:03)
-    expect(tileView(off, false, loc, boards)).toEqual({ front: true, pose: null });
+    expect(tileView(on, null, loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
+    expect(tileView(on, 'front', loc, boards)).toEqual({ front: true, pose: null });   // 뒤집기 = 임무 중이어도 정면 · 현장 없음(시안 u5_4 · 조정 22:03)
+    expect(tileView(off, null, loc, boards)).toEqual({ front: true, pose: null });
+    expect(tileView(off, 'rear', loc, boards)).toEqual({ front: false, pose: null });   // A1 뒤 보기: 임무 전도 뒤 · 현장은 임무 중일 때만
+    expect(tileView(on, 'rear', loc, boards)).toEqual({ front: false, pose: { x: 1, z: -2, rot: Math.PI / 2 } });
+    // 단추 글 = 누르면 될 시점: 기본에서 임무 중이 없으면(모두 이미 정면) 「뒤 보기」 · 있으면 「전면 보기」
+    expect([faceNext(null, false), faceNext(null, true), faceNext('front', true), faceNext('rear', false)]).toEqual(['rear', 'front', 'rear', 'front']);
     // Go2 X(관절 · 자세를 보내는 실기) 도 임무가 없으면 정면 · 서 있음 / 앉음은 관절 그대로
     expect(facts(TWENTY[3], 'u-kim', new Map()).onRun).toBe(false);
   });

@@ -272,7 +272,7 @@ export const order = (l: TileFacts[]) => { const o = fleetOrder(l, tileUrgent, (
  *  4) 남은 실기  5) 데모(임무 중 먼저)  6) 시뮬 하나  7) 그 밖은 받은 차례(order).
  *  고른 로봇은 원래 줄 차례(order)대로 둔다. 남은 로봇은 지도 보기 · 작은 지도 · 최근 경고 · 로봇 탭 목록에 그대로 나온다 */
 export const WALL_MAX = 8;
-const SMALL_WALL_MAX = 16;
+const SMALL_WALL_MAX = 16, SMALL_COLS = 4;   // 작게 = 한 장 16 칸 · 조마다 4 열 × 2 줄(팀장 12/02 14:30 A1 · 시안 A)
 export function wallPick(all: TileFacts[], max = WALL_MAX): TileFacts[] {
   if (all.length <= max) return all;
   const red = (f: TileFacts) => f.level === 'crit' || f.level === 'bad', sims = all.filter((f) => f.sim);
@@ -322,8 +322,15 @@ function fitGrid(n: number, H: number): { cols: number; rows: number; zoom: numb
 export const tilePose = (l: Location | null | undefined, boards: Set<string>) => (l?.map_version_id && boards.has(l.map_version_id) ? sitePose(l) : null);
 /** 타일 시점(팀장 21:16): 임무 중 = 뒤 2.0 m 따라가기(0db6092c) + 현장 glb(서버 위치 그대로), 임무 전 = 늘 정면 + 초록 점 바닥(현장 · 가림 당김 없음).
  *  뒤집기(정면)는 임무 중이어도 시안 u5_4 대로 현장 없이 어두운 바탕(조정 22:03) */
-export const tileView = (f: TileFacts, front: boolean, l: Location | null | undefined, boards: Set<string>) =>
-  ({ front: front || !f.onRun, pose: f.onRun && !front ? tilePose(l, boards) : null });
+/** 머리줄 시점 단추(팀장 12/02 14:30 A1): null = 기본(위 규칙) · 'front' = 모두 정면 · 'rear' = 모두 뒤 2 m(임무 전 로봇도 · 현장은 임무 중일 때만) */
+export type Face = 'front' | 'rear' | null;
+export const tileView = (f: TileFacts, face: Face, l: Location | null | undefined, boards: Set<string>) => {
+  const front = face === 'front' || (face !== 'rear' && !f.onRun);
+  return { front, pose: f.onRun && !front ? tilePose(l, boards) : null };
+};
+/** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
+export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
+export const FACE_LABEL = { front: '전면 보기', rear: '뒤 보기' } as const;
 /** 바닥 표시(시안 pad): 충전 = 가용 state CHARGING(f.charging) · 점검 = 가용 state MAINTENANCE(f.job.kind maint). 시뮬은 없음 */
 export const tilePad = (f: Pick<TileFacts, 'charging' | 'job' | 'sim'>): TilePad => (f.sim ? null : f.charging ? 'charge' : f.job?.kind === 'maint' ? 'check' : null);
 /** 숨: 임무 전 시뮬 로봇이 서 있을 때만(걷기 · 엎드림 아님). 실기 · 데모는 실제 자세만 */
@@ -340,8 +347,8 @@ function TempOv({ f }: { f: TileFacts }) {
   if (!f.hot) return null;   // 값 없는 「최고 관절 온도」 빈 칩은 뺌(W133 · 빈 상태 글 금지)
   return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`}</span>;
 }
-function Cv({ f, front, hotMap, boards, lockInFlag }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string>; lockInFlag: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
+function Cv({ f, front, hotMap, boards, lockInFlag, compact = false }: { f: TileFacts; front: Face; hotMap: Record<string, string>; boards: Set<string>; lockInFlag: boolean; /** 작게 16 칸: 칸 높이를 글이 아니라 줄(.cp) 이 정함 · 시점 꼬리표는 CSS 로 숨김(팀장 14:52) */ compact?: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front: front !== 'rear', cyber: f.sim, walk: false, down: false, hot: {} });
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
   const v = tileView(f, front, locOf(f), boards);
   const down = lying(f), pad = tilePad(f);
@@ -352,12 +359,12 @@ function Cv({ f, front, hotMap, boards, lockInFlag }: { f: TileFacts; front: boo
   useEffect(() => { if (!ref.current) return undefined; const lerp = jointLerp(); return tileGl().add(ref.current, () => ({ ...look.current, q: lerp(jointsNow(id), rt.now()), tilt: tiltNow(id) })); }, []);
   const go2 = JSON.stringify({ walk: f.walk, glow: !f.sim, pin: !f.sim, hot: hotMap, cyber: f.sim, scene: v.pose ? 'site' : 'dots', yaw: v.front ? 0 : 'back', dist: v.front ? FRONT_DIST : REAR_DIST, ...(pad && !v.pose ? { pad } : {}), ...(down ? { pose: 'down' } : {}), floor: 0.5 });
   const showFront = v.front;
-  return <div style={{ height: '222px' }} className={showFront ? 'cv st' : 'cv'} data-face={showFront ? 'front' : 'live'}>
+  return <div style={compact ? undefined : { height: '222px' }} className={showFront ? 'cv st' : 'cv'} data-face={showFront ? 'front' : 'live'}>
     <canvas ref={ref} className={showFront ? 'front' : 'rear'} data-go2={go2}></canvas>
     {f.lostNow ? <div className="lk">{I(24, IC.wifi, 'var(--u5-amb)')}다시 연결 중<small>마지막 화면 {f.lostAt}</small></div>   /* 끊김은 시점과 상관없이 먼저(임무 전 정면이어도) */
       : (f.sim || (idleNow(f.x) && !f.onRun && !f.charging && !f.job && !(f.hot && tempLevel(f.hot.t)))) && showFront ? <span className="g dk ov" style={{ left: '8px', bottom: '8px' }}>{I(14, IC.temp)}{f.x.status === 'STOP_LATCHED' ? '정면 보기' : `${stText(f.x)} · 정면 보기`}</span>
       : showFront ? <TempOv f={f} />
-      : f.x.sim ? <span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}{REAR_LABEL}</span>
+      : f.x.sim || !f.onRun ? <span className="g dk ov" style={{ left: '8px', top: '8px' }}>{I(14, IC.cam)}{REAR_LABEL}</span>   /* 임무 전 실기를 뒤 보기로 본 것 = 모형 뒤 2 m(카메라 흐름을 새로 열지 않음) */
       : <RealCam id={f.x.id} />}
     {f.stop ? <span className="stb" style={{ color: TONE_COL[f.stop.tone] ?? 'var(--mu2)' }} data-stop-line={f.stop.tone} title={f.stop.text}>{I(14, IC.stop)}{f.stop.text}</span>
       : (() => { const b = tileBadge(f); return b && !(lockInFlag && b.key === 'latched') && <BadgeTag b={b} />; })()}
@@ -466,23 +473,39 @@ function BadgeTag({ b }: { b: Badge }) {
 }
 
 /** 아래 네 칸: 배터리 · 관절 온도 · 연결 · 담당자. 타일(대수가 문턱 이하) 또는 고른 로봇 정보 칸(문턱 넘음)에 */
-function Sts({ f }: { f: TileFacts }) {
+function Sts({ f, compact = false }: { f: TileFacts; compact?: boolean }) {
+  if (compact) {   // 작게 16 칸(시안 A): 아이콘과 값만 한 줄 넷. 연결은 왕복 ms 가 있으면 그 값(「연결」 낱말 대신)
+    const link = f.link[0] === '연결' && f.link[1] ? f.link[1] : f.link[0];
+    return <div className="sts"><div className={`s${f.bat[2]}`} data-fact="battery" data-tone={f.bat[2].trim() || undefined}>{I(14, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}</div><div className={`s${f.temp[2]}`} data-fact="temp">{I(14, IC.temp)}{f.temp[0]}</div><div className={`s${f.link[2]}`} data-fact="link">{I(14, IC.wifi)}{link}</div><div className="s" data-fact="who">{I(14, IC.user)}<span translate="no">{f.who[0]}</span></div></div>;
+  }
   return <div className="sts"><div className={`s${f.bat[2]}`} data-fact="battery" data-tone={f.bat[2].trim() || undefined}>{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
 /** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
-function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
+function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true, compact = false }: { f: TileFacts; sel: boolean; front: Face; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean; compact?: boolean }) {
   const q = f.x.online && !f.x.unknown ? f.x.robotInfo?.temperature?.joints : null, qk = q ? q.join(',') : '';
   const hotMap = useMemo(() => Object.fromEntries((q && q.length === 12 ? q : []).flatMap((c, i) => { const lv = tempLevel(c ?? null); return lv ? [[JOINTS[i].replace(/_joint$/, ''), heatName(lv)]] : []; })), [qk]);
   const cls = `tile${f.level ? ` lv-${f.level}` : ''}${f.sim ? ' sim' : ''}${sel ? ' sel' : ''}${f.level ? ' warncell' : ''}`;
   const red = f.level === 'bad' || f.level === 'crit';
   const lockInFlag = !!f.flag && !f.incident && !f.byTemp && f.x.status === 'STOP_LATCHED';
   const flag = lockInFlag && f.stop?.text.startsWith('정지 잠금') ? f.flag?.replace('정지 잠금 · ', '') : f.flag;
-  const press = pickPress(f.x.id, sel, open);   // 더블 클릭 = 그 로봇이 골라진 로봇 탭(c35760c6 · 팀장 22:22 되돌림: 지도 보기는 작은 지도 더블 클릭만) · 두 번째 click 이 풀기를 거둠
+  const press = pickPress(f.x.id, sel, open);
+  const nm = <div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>;
+  // 작게 16 칸(팀장 12/02 14:30 A1 · 14:52 수정): 로봇 뷰가 네 칩 바로 위까지. 이름 · 배지 · 경고는 뷰 위쪽, 임무(진행 · n/m) · 위치 줄은 뷰 아래쪽에 겹침 · 시점 꼬리표 없음
+  if (compact) return <div className={`${cls} cp`} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`} {...press}>
+    {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
+    <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} compact />
+    {nm}
+    <div className="cpln">
+      <div className="ln" data-tile-mission>{I(14, IC.flag, undefined, !f.mission)}<span>{f.mission?.name ?? ''}</span>{f.mission && f.mission.total > 0 && <em><i className="pgi"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></i>{f.mission.done}/{f.mission.total}</em>}</div>
+      <div className="ln">{I(14, IC.pin, undefined, !f.place)}<span data-tile-place>{f.place}</span></div></div>
+    <div className="inf"><Sts f={f} compact /></div>
+  </div>;
+  // 더블 클릭 = 그 로봇이 골라진 로봇 탭(c35760c6 · 팀장 22:22 되돌림: 지도 보기는 작은 지도 더블 클릭만) · 두 번째 click 이 풀기를 거둠
   return <div className={cls} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`}
     {...press}>
     {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
-    <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
+    <div className="inf">{nm}
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
         return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
@@ -760,7 +783,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     if (v === 'map') { finishTurn(); clearNotice(); }
   };
   const [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine');
-  const [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
+  const [front, setFront] = useState<Face>(null), [demo, setDemoNow] = useState(demoShown);
   // 데모 표시 = 조직 설정 show_demo_label(서버 값이 앞섬 · 못 받으면 이 브라우저 기억). 총괄이 바꾸면 PATCH, 실패하면 되돌림
   useEffect(() => { let live = true; api.settings(c.cancel).then((o) => { if (live && typeof o.show_demo_label === 'boolean') setDemoNow(o.show_demo_label); }, () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDemo = (on: boolean) => { setDemoNow(on); keepDemo(on); if (admin) api.saveSettings({ show_demo_label: on }, c.cancel).catch(() => { setDemoNow(!on); keepDemo(!on); }); };
@@ -821,27 +844,32 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     return () => el.removeEventListener('wheel', wheel);
   }, [hasTiles, turnBy]);
   // 크게는 한 조에 보이는 대수로 카드 아래 네 칸을 정한다.
-  const cells = cellsOn(small ? wall.length : Math.min(wall.length, pageSize)), split = pick.length > 0 && wall.length <= 2;
+  // 작게(시안 A)는 칸마다 네 칩을 늘 보임(줄인 꼴 · 값만). 크게는 한 조에 보이는 대수로 정함
+  const cells = small || cellsOn(Math.min(wall.length, pageSize)), split = pick.length > 0 && wall.length <= 2;
   const largeGrid = wallGridFor(Math.min(wall.length, WALL_MAX), split);
-  const zoom = small ? 0.68 : 1, drop = 0;
+  const drop = 0;
   const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
+  const faceTo = faceNext(front, wall.some((f) => f.onRun));
+  // 한 묶음(조 머리 + 칸). 크게 = 한 장에 한 묶음(8 칸), 작게 = 한 장에 두 묶음(시안 A · 근무조 8 + 대기조 8 · 4 열 × 2 줄씩). 머리 이름은 묶음 차례로(첫 묶음 근무조 · 크게의 장 나눔과 같음)
+  const block = (group: TileFacts[], at: number, out: boolean) => {
+    const g = small ? { cols: SMALL_COLS, rows: 2, units: undefined, span: undefined } : largeGrid;
+    const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
+    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{at === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+      <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
+        style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`, gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,1fr)' : '1fr'})` }}
+        aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
+        {group.map((f, i) => <ZoomBox key={f.x.id} zoom={1} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front}
+          open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} compact={small} /></ZoomBox>)}
+      </div></>;
+  };
   const layer = (index: number) => {
     const out = index === leaving;
     const group = wall.slice(index * pageSize, (index + 1) * pageSize);
-    const rows = group.length > 5 ? 2 : 1;
-    const g = small ? fillWallRows(group.length, { cols: Math.ceil(group.length / rows), rows, zoom }) : largeGrid;
-    const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
-    return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}`}
+    return <div key={index} className={`wall-layer${out ? ' leaving' : moving ? ' entering' : ''}${small ? ' halves' : ''}`}
       aria-hidden={out || undefined} ref={(el) => { el?.toggleAttribute('inert', moving); }}
       onAnimationEnd={(e) => { if (moving && !out && e.target === e.currentTarget) finishTurn(); }}>
-      <div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{index === 0 ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
-      <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
-        style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`,
-          gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,196px)' : '1fr'})` }}
-        aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
-        {group.map((f, i) => <ZoomBox key={f.x.id} zoom={zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front}
-          open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}
-      </div>
+      {small ? [0, 1].map((k) => { const part = group.slice(k * WALL_MAX, (k + 1) * WALL_MAX); return part.length ? <div key={k} className="half">{block(part, index * 2 + k, out)}</div> : null; })
+        : block(group, index, out)}
     </div>;
   };
   const seg = (on: boolean, v: string, icon: ReactNode, go: () => void) => <span className={on ? 'on' : ''} data-v={v} role="button" tabIndex={0} aria-pressed={on} onClick={go} onKeyDown={(e) => { if (e.key === 'Enter') go(); }}>{I(16, icon)}{v}</span>;
@@ -880,11 +908,13 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       </div>}
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
-        {view === 'tiles' && <span className="btns flipb" style={{ ...(front ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front}
-          onClick={() => setFront(!front)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(!front); }}>{I(16, IC.flip)}{front ? '뒤 시점 보기' : '전면 보기'}</span>}
+        {view === 'tiles' && <span className="btns flipb" style={{ ...(front === 'front' ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front === 'front'} data-face={front ?? 'auto'}
+          onClick={() => setFront(faceTo)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(faceTo); }}>{I(16, IC.flip)}{FACE_LABEL[faceTo]}</span>}
         {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
-        {view === 'map' && picked && <span className="btns" style={{ height: '42px', padding: '0 14px', fontSize: '13.5px', ...(isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }} role="button" tabIndex={0} data-map-open={picked.x.id}
-          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(16, IC.dog)}로봇 탭에서 열기</span>}
+        {/* 팀장 12/02 14:30 A1: 타일 보기 「전면 보기」 와 같은 꼴(.flipb · 44 px) · 같은 자리(.tbr 첫 칸 = 오른쪽 칸 왼쪽 선). 고른 로봇이 없으면 자리만 두고 숨김(옆 칸이 밀리지 않게) */}
+        {view === 'map' && (picked ? <span className="btns flipb" style={isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : undefined} role="button" tabIndex={0} data-map-open={picked.x.id}
+          aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(16, IC.dog)}로봇 탭에서 열기</span>
+          : <span className="btns flipb" style={{ visibility: 'hidden' }} aria-hidden="true" data-map-open-slot>{I(16, IC.dog)}로봇 탭에서 열기</span>)}
         <span className={demo ? 'tgl on' : 'tgl'} role="switch" aria-checked={demo} tabIndex={0} data-demo-show onClick={() => setDemo(!demo)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setDemo(!demo); } }}>데모 표시<i></i></span>
         <div className="seg2 flt" role="group" aria-label="범위"><span className={scope === 'all' ? 'on' : ''} data-f="모두" role="button" tabIndex={0} aria-pressed={scope === 'all'} onClick={() => see('all')}>모두</span><span className={scope === 'mine' ? 'on' : ''} data-f="내 로봇" role="button" tabIndex={0} aria-pressed={scope === 'mine'} onClick={() => see('mine')}>내 로봇</span></div></div></div>
     {none ? <div className="wall mu2" data-filter-empty style={{ placeItems: 'center', fontSize: '14px' }}>고른 상태의 로봇이 없습니다 · 머리 줄 칸을 다시 누르면 풀립니다</div>

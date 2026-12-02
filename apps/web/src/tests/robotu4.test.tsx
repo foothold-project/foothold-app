@@ -131,7 +131,8 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
   it('머리: 이름 · 칩 넷(연결 · 모드 · 배터리 · 온도) 순서 · 조종자는 알림 섬 알약(W111) · 오른쪽 탭 조종 · 점검 · 로봇 설정', () => {
     mount('u-park'); serve('r7');
     const hdr = $('.hdr')!;
-    expect(text(hdr.querySelector('.ttl'))).toBe('Go2-7');
+    expect(text(hdr.querySelector('[data-robot-name]'))).toBe('Go2-7');
+    expect(hdr.querySelector('[data-robot-kind]')!.getAttribute('data-robot-kind')).toBe('real');   // A1: 아무도 안 쥔 로봇의 섬 한 줄(조종 가능할 때) expect(text(hdr.querySelector('[data-robot-kind]'))).toBe('실제');   // A1: 실기 「· 실제」 초록 · 시뮬 「· 시뮬」 파랑 · 데모 = 관제 데모 칩
     expect($$('.hdr .st').map((s) => s.getAttribute('data-cell'))).toEqual(['link', 'mode', 'battery', 'temp']);
     expect($$('.hdr .st small').map(text)).toEqual(['', '', '', '']);   // W124: 값이 없는 칸은 덧말 없음(왕복 없음 · 모드 모름 · 온도 없음)   // 모드 칸 둘째 줄 = 순정 · 저수준(보고 전 모름 = 비움 · 「모름 · 모드 확인 못 함」 같은 말 두 번 없음 · GUARD bf53a6ee W120)   // 왕복 ms · 남은 시간은 서버 값이 없어 비움
     expect(text($('[data-cell="mode"]'))).toMatch(/^모름/);   // 걷기 모드 보고(state.gait) 전 = 모름(W115 · 옛 「없음」)

@@ -384,6 +384,7 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
   // got = 이 화면이 조직 설정을 받음(그리고 지금 공용 설정이 검증된 객체 — simTune(null) 로 비면 못 받음). 받기 전(앞 화면이 남긴 값 포함)·못 받으면 입력은 0 — 기본 상한 1.5 로 보내 서버가 거절·STOP 하지 않게(폰 drive.tsx 와 같게)
   const [got, setGot] = useState(false), gotRef = useRef(got); gotRef.current = got;
   const l = useLive(r.id), link = rt.link().at, mine = !!l.lease, s = l.state;
+  const mineAt = useRef(mine); mineAt.current = mine;   // 창 이벤트 때의 조종권(rt 가 가려짐에서 먼저 반납해도 그 직전 값)
   const [on, setOn] = useState(''), [why, setWhy] = useState('');
   const sim = !!r.sim && r.demo !== true;   // 사용자 시뮬 = 공용 식(teleop) · 실기 · 데모 로봇 = 고정 명령표 · 실기 천장(W57 · 팀장 11:21 · mai 11:24 「데모 손 조종 = 실기와 같은 축 식 · 같은 조종권 흐름」 · 폰 drive.tsx simIn 과 같음)
   const [asked, setAsked] = useState<number | null>(null);   // asked = 잠금 해제 요청을 보낸 때(rt.now)
@@ -536,8 +537,10 @@ export function useServerDrive(c: Pick<Ctx, 'user'>, r: Robot, esc?: { current: 
     const up = (e: KeyboardEvent) => { if (metaCut(e)) cut(); else if (keys.current.delete(e.code)) changed(); };
     const cut = () => { if (keys.current.size) { keys.current.clear(); zero(); } };
     // 창 밖에서 뗀 키는 keyup 이 안 온다 — 적은 키를 모두 지우고 세대 +1(앞 세대는 이미 무시되므로 지워도 안전, RV-426 ⑦)
-    const blur = () => { keys.current.clear(); zero(SD_NOTE.blur); };
-    const hide = () => { if (document.visibilityState === 'hidden') { keys.current.clear(); zero(SD_NOTE.hidden); } };
+    // 안내 글은 이 로봇 조종권을 쥐고 있을 때만(팀장 12/02 14:30 A1: 조종하지 않는 시뮬에 「창 초점 빠짐 · 조종 입력 0」 이 남아 알 수 없는 알림이 됨). 입력 0 과 세대 +1 은 늘
+    const held = () => mineAt.current || !!rt.get(r.id).lease;
+    const blur = () => { const had = held() && (keys.current.size > 0 || pads.current.size > 0); keys.current.clear(); zero(had ? SD_NOTE.blur : ''); };
+    const hide = () => { if (document.visibilityState === 'hidden') { const had = held(); keys.current.clear(); zero(had ? SD_NOTE.hidden : ''); } };
     // 포인터 놓음은 창 전체에서도 받는다(단추가 사라져 캡처를 잃어도 — RV-426 ⑥)
     const pup = (e: Event) => lift((e as globalThis.PointerEvent).pointerId);
     addEventListener('keydown', down, true); addEventListener('keyup', up, true); addEventListener('blur', blur); document.addEventListener('visibilitychange', hide);

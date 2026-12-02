@@ -104,7 +104,11 @@ function useDemo(cancel?: AbortSignal) {
   }, []);
   return got;
 }
-const DEMO = <span className="tag" style={{ position: 'static', display: 'inline-flex', verticalAlign: 'middle', marginLeft: '10px', fontSize: '12px', color: '#9aa4ae' }} data-demo>데모</span>;
+/** 이름 옆 종류 표지(팀장 12/02 14:30 A1): 시뮬 = 「· 시뮬」 파랑 · 실기 = 「· 실제」 초록 · 데모 = 실기와 같은 로봇이라 관제 타일 「데모」 칩과 같은 꼴(u5 .chip 값 그대로 · u4.css .u4 .kchip) */
+const KIND_TAG = { position: 'static', display: 'inline-flex', verticalAlign: 'middle', marginLeft: '10px', fontSize: '12px' } as const;
+const DEMO = <span className="kchip" style={{ marginLeft: '10px' }} data-demo data-robot-kind="demo">데모</span>;
+const SIM_TAG = <span className="tag ksim" style={KIND_TAG} data-robot-kind="sim">시뮬</span>;
+const REAL_TAG = <span className="tag kreal" style={KIND_TAG} data-robot-kind="real">실제</span>;
 /** 남은 시간 = 서버 battery.minutes_left(정수 0 ~ 1440 · 실기는 null). 계약 타입이 base 에 오기 전이라 선택 칸으로 읽음. 없으면 null(지어내지 않음) */
 export const minutesLeft = (b: unknown) => { const m = (b as { minutes_left?: unknown } | null | undefined)?.minutes_left; return typeof m === 'number' && Number.isInteger(m) && m >= 0 && m <= 1440 ? m : null; };
 
@@ -596,7 +600,7 @@ export const KEY_HINT_ZOOM_NOMAP: [string, string][] = KEY_HINT_NOMAP;
 /** 키 안내 보이는 시간(팀장 01:06 「계속 떠 있어야 하겠어? 3 초 있다 없어지게」). 안내 글에서 W S 는 뺐고 키(W · S)는 그대로 동작 */
 export const KEY_SHOW_MS = 3000;
 /** 큰 보기 키 안내가 한 줄로 줄 때 보간 시간 · 줄어든 한 줄(웹 조종이 되는 로봇: 지금 상태 짧게 · 팀장 12:50) */
-export const KEYS_MORPH_MS = 420, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
+export const KEYS_MORPH_MS = 520, KEYS_MINE = '조종 중', KEYS_READY = '조종 시작 전';   // 팀장 21:32(W109): 조종 중이면 「조종 중」 만(옛 「조종 중 · ? 키 안내」 는 틀린 글)
 /** 섬 잠깐 펼쳐 보이기(W109 · 팀장 21:32): 조종권 없이 이동 · 동작 입력을 쓰면 섬이 커지며 이 글, ISLAND_PEEK_MS 뒤 원래 꼴로(크기 보간 · 컷 없음) */
 export const ISLAND_PEEK_MS = 2200;
 export { PEEK_START, PEEK_TAKE };   // 글은 rt.ts 한 곳(폰 목표점 길게 누름도 같은 글 · W119)   // GUARD d7ad3456: 아무도 안 쥔 로봇은 「회수」 가 아니라 지금 할 일
@@ -617,6 +621,8 @@ export const lineShort = (f: { at: string; title: string; sub: string } | null, 
   : f.title.replace(/^조종권을 (.+) 님에게 넘겼습니다$/, '$1 님에게 조종권 넘김');
 /** 조종권 알약 글(내 조종 · 로봇 탭. 큰 보기는 키 안내 섬 「조종 중」) */
 export const LEASE_MINE = '내가 조종 중';
+/** 아무도 조종권을 쥐지 않은 로봇의 섬 한 줄(남이 쥐면 「총괄 조종 중」 · 회수 글과 같은 자리 · 팀장 12/02 14:30 A1) */
+export const START_NEXT = '조종하려면 조종 시작을 누르세요';
 /** 섬 지나가는 알림 한 장 + 옛 자리 표지(why = 옛 조이스틱 칸 위 글 data-u4-why · voice = 말하기 답) */
 export type IsleFlash = IslandNote & { mark?: 'why' | 'voice' | 'peek' };
 export { ISLE_IC, isleTop } from '../../proto/toasts';   // 섬 아이콘 · 단계 고르기는 알림 한 자리(proto/toasts)로 옮김(W126 · 다른 탭 작은 섬과 같은 줄 부품)
@@ -638,18 +644,25 @@ export function useIslandPeek<T = string>(): [T | '', (x: T, ms?: number) => voi
 /** 섬 꼴 바뀜 보간(키 안내 섬 · 알림 섬 같은 움직임): 앞 크기 a → 지금 크기 b 로 폭 · 높이 보간 · 펼칠 때만 글을 늦게 보임(컷 없음) */
 export function islandMorph(el: HTMLElement, a: { w: number; h: number }, b: { w: number; h: number }, grow: boolean) {
   clearIslandMotion(el);
+  // 안 글은 다 펼친 꼴의 폭에 못 박아(보간 중 틀만 줄고 펴짐 · 칸 밖은 잘림) 글 줄이 다시 접히며 뒤틀리지 않게(팀장 12/02 14:30 A1 「더 부드럽게 · 안 글씨가 뒤틀리지 않게」)
+  const body = el.firstElementChild as HTMLElement | null, pin = body ? body.style.width : '';
+  if (body && body.offsetWidth) body.style.width = `${body.offsetWidth}px`;
   el.setAttribute('data-morph', '');
-  const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: 'cubic-bezier(.32,.72,0,1)' });
-  const fade = grow ? (el.firstElementChild as HTMLElement | null)?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, fill: 'backwards' }) : undefined;
+  const m = el.animate([{ width: `${a.w}px`, height: `${a.h}px` }, { width: `${b.w}px`, height: `${b.h}px` }], { duration: KEYS_MORPH_MS, easing: ISLAND_EASE });
+  // 펼칠 때만 글을 늦게(접힐 때 늦추면 빈 띠 · mai 18:18)
+  const fade = grow ? body?.animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: KEYS_MORPH_MS * 0.6, delay: KEYS_MORPH_MS * 0.4, easing: 'ease-out', fill: 'backwards' }) : undefined;
   const animations = fade ? [m, fade] : [m];
   islandAnimations.set(el, animations);
   const end = () => {
+    if (body) body.style.width = pin;
     if (islandAnimations.get(el) !== animations) return;
     islandAnimations.delete(el);
     el.removeAttribute('data-morph');
   };
   m.onfinish = end; m.oncancel = end;
 }
+/** 섬 꼴 바뀜 곡선: 빠르게 출발해 길게 감속(옛 .32,.72,0,1 은 끝에서 툭 멈춤) */
+export const ISLAND_EASE = 'cubic-bezier(.22,1,.36,1)';
 const islandAnimations = new WeakMap<HTMLElement, Animation[]>();
 function clearIslandMotion(el: HTMLElement) {
   const running = islandAnimations.get(el);
@@ -1030,7 +1043,7 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
 }
 
 /** 점검(시안 u4_4): 오른쪽 칸 = 순서 점검 일곱 줄(readycheck checks 그대로 · 보기 전용) + 다시 점검. 시안에 없는 «조종 준비» 세 단계 · 실기 보기는 같은 줄 모양으로 그 아래 */
-function Check({ c, r, guide, meas, openSettings, moveWifi }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode; openSettings: () => void; moveWifi: () => void }) {
+function Check({ c, r, guide, meas, moveWifi }: { c: Ctx; r: Robot; guide: () => void; meas?: ReactNode; /** 옛 「설정 열기」 지름길(팀장 12/02 14:30 A1 에서 뺌 · 로봇 설정은 위 탭) */ openSettings?: () => void; moveWifi: () => void }) {
   useRt();
   const mineOrAdmin = r.owner === c.user.id || c.user.role === 'ORG_ADMIN';
   const { pill, steps, net } = prepSteps(c, r), list = checks(r, net), bad = list.filter((x) => x.state === 'blocked').length, unknown = list.filter((x) => x.state === 'none').length;
@@ -1041,10 +1054,9 @@ function Check({ c, r, guide, meas, openSettings, moveWifi }: { c: Ctx; r: Robot
     <span style={{ color: tone[state] }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '20px', height: '20px' }}>{CHECK_IC[state]}</svg></span>{name}<small>{small}</small></div>;
   return <div className="pane2 chk" style={{ position: 'absolute', inset: '0', padding: '22px 8px 8px' }} aria-label="점검" data-u4-tab="check">
     <div className="row u4-check-tools" style={{ padding: '0 18px 12px' }}><span className="ttl">순서 점검</span>
-      <div className="seg2 chksub" role="tablist" aria-label="점검 보기">{([['list', '순서 점검'], ['detail', '상세']] as const).map(([k, t]) =>
-        <button type="button" key={k} className={sub === k ? 'on' : ''} role="tab" aria-selected={sub === k} data-u4-sub={k} onClick={() => setSub(k)}>{t}</button>)}</div>
-      {meas}{/* 측정은 「순서 점검 · 상세」 옆(팀장 20:03 · 15) */}
-      {mineOrAdmin && <button type="button" className="btns u4-settings-shortcut" onClick={openSettings}>설정 열기</button>}
+      {/* 팀장 12/02 14:30 A1: 「순서 점검 | 상세」 · 「설정 열기」 가운데 「상세」 만. 제목이 이미 「순서 점검」 이라 같은 칸 꼴 한 칸 = 상세 켜고 끄기 */}
+      <div className="seg2 chksub" role="group" aria-label="점검 보기"><button type="button" className={sub === 'detail' ? 'on' : ''} aria-pressed={sub === 'detail'} data-u4-sub="detail" onClick={() => setSub(sub === 'detail' ? 'list' : 'detail')}>상세</button></div>
+      {meas}{/* 측정은 「상세」 옆(팀장 20:03 · 15) */}
       <span className="mu2" style={{ fontSize: '13px', marginLeft: 'auto' }} data-u4-check-head>{mineOrAdmin ? `${at} · ${bad ? `${bad} 곳 막힘` : unknown ? `${unknown} 곳 확인 전` : '모두 통과'}` : ''}</span></div>
     {sub === 'detail' ? <Detail key={r.id} c={c} r={r} moveWifi={moveWifi} /> : !mineOrAdmin ? <p className="mu" style={{ padding: '0 18px' }} data-u4-check-none>내 담당 로봇만 점검할 수 있습니다 · 이 로봇은 요약만 보입니다.</p> : <>
       <div data-readycheck-list>{list.map((x) => row(x.key, x.state, CHECK_NAME[x.key] ?? x.name, checkShort(x.key, x.state, x.why, r), { 'data-check': x.key, 'data-state': x.state, title: x.why }))}</div>
@@ -1057,7 +1069,7 @@ function Check({ c, r, guide, meas, openSettings, moveWifi }: { c: Ctx; r: Robot
       </section>
       <RealView r={r} />
     </>}
-    <button type="button" className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} onClick={c.refresh} data-u4-recheck>다시 점검</button>
+    <button type="button" className="btns" style={{ position: 'absolute', left: '18px', bottom: '18px', height: '50px', width: '200px', fontSize: '14.5px' }} onClick={c.refresh} data-u4-recheck>점검 하기</button>
   </div>;
 }
 /** 고정 속도 측정(조정 18:36 · 총괄만): 점검 칸 머리 「측정」 단추 → 아래 칸(vy 단추 넷 · 마지막 한 줄 · 「JSON 받기」 = 이 탭 메모리의 마지막 20 개) */
@@ -1628,7 +1640,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const inoteDup = !!inote && (cutOnLink || (!!lineTxt && headKey(inote.title) === headKey(lineTxt)) || (inote.title === LATCH_LINE && (!!stopTag || lockTag === LATCH_LINE)) || (!!lockTag && lockTag.endsWith(` · ${inote.title}`)));   // W133(mai 04:17): 잠금 줄 꼬리에 이미 있는 까닭(「로봇 연결 안 됨」 · 「웹 조종 꺼짐」)은 다시 쓰지 않음   // 잠금 줄이 이미 있으면 LATCHED 거절 알림(같은 글)은 다시 쓰지 않음(W127 · 섬 한 줄)   // 지나가는 알림이 위 줄과 같은 제목(「서버 연결 끊김 · 입력 0 전달 모름」)이면 그 줄 하나
   const keyWhyRow = keyWhyIsle && !linkSaid && !leadHeads.has(headKey(keyWhyIsle)) ? keyWhyIsle : '', actWhyRow = actWhyShown && !linkSaid && !leadHeads.has(headKey(actWhyShown)) ? actWhyShown : '';
   const leaseEl = remote ? <b data-u4-whyb="drive">리모컨 조종 중</b> : mine ? (zoom ? null : <b>{LEASE_MINE}</b>)
-    : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b> : null;
+    : holder?.type === 'USER' ? <b><span translate="no">{holder.name || NONE}</span> <span>조종 중</span></b>
+    : !holder && can && !d.off && !zoom ? <b data-u4-isle-start>{START_NEXT}</b> : null;   // 큰 보기는 키 안내 알약 「조종 시작 전」 이 같은 말   // 아무도 안 쥔 로봇(시뮬 등)도 남이 쥔 로봇과 같은 섬 한 줄(팀장 12/02 14:30 A1)
   // 알약은 보일 줄이 있을 때만(W118 · 팀장 「조종 시작 전 아래 빈 알약」): 주의가 덧말(d.notes)뿐이면 알약 꼴에서 덧말을 숨기므로 빈 알약이 됐음 → 조종권 줄로, 그것도 없으면 섬 없음
   const cautionRow = !!((heatEl && !heatHold) || keyWhyRow || actWhyRow);
   const isleLead = holdEl || heatHold || inote || warnRows || feedOn || !!lineTxt;
@@ -1713,7 +1726,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   </>;
   return <>
     <div className="hdr" data-robot-head={r.id}><span className="ttl" style={{ fontSize: '26px', marginRight: '6px', display: 'inline-flex', alignItems: 'center', minWidth: 0, maxWidth: '300px', flexShrink: 1 }}>
-      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo && DEMO}</span>
+      <span translate="no" title={r.name} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', minWidth: 0 }} data-robot-name>{r.name}</span>{demo ? DEMO : r.sim ? SIM_TAG : REAL_TAG}</span>
       <span className="g dk st" data-cell="link" data-cut={cut || undefined} aria-label={cut ? LINK_CUT : undefined} title={cut ? LINK_CUT : undefined}>{cut ? <span style={{ color: '#f2b705', display: 'inline-flex' }}>{IC_LINK}</span> : IC_LINK}{linkMain}<small>{linkSub}</small></span>
       <span data-go="u4_7_mode" className="g dk st" data-cell="mode" data-a23="mode" aria-disabled={noGait || d.gait.scan || undefined} data-scan-lock={d.gait.scan || undefined} title={noGait ? NO_GAIT : 'Shift + 1 ~ 4'} role="button" tabIndex={0} data-empty={modeNone || undefined}
         onClick={modeTap} onKeyDown={(e) => { if (e.key === 'Enter') modeTap(); }}>{IC_MODE}{mode}<small data-control={s?.control ?? ''} {...(noGait ? { 'data-gait-none': '' } : {})}>{modeSub}</small></span>

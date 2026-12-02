@@ -32,6 +32,11 @@
 .u4 .stage3d canvas{position:absolute;inset:0;width:100%;height:100%}
 .u4 .tag{position:absolute;display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
 .u4 .tag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+/* 이름 옆 종류 표지(팀장 12/02 14:30 A1): 시뮬 파랑 · 실제 초록(foothold-brand sim #4C9BFF / #2F6FE0 · ok #00c389 / #0E7F63) · 데모 칩 = 관제 u5 .chip 값 그대로 */
+.u4 .tag.ksim{color:#4C9BFF}.u4 .tag.kreal{color:#00c389}
+.proto.light .u4 .tag.ksim{color:#2F6FE0}.proto.light .u4 .tag.kreal{color:#0E7F63}
+.proto.light .u4 .kchip{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
+.u4 .kchip{height:21px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;font-size:11px;font-weight:700;color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10);white-space:nowrap;letter-spacing:0}
 /* 정지 상태 줄(보통 보기 왼쪽 위): 글 + 뒷말(data-u4-stop-more · data-u4-gap-tail)이 flex 두 칸으로 갈라져 「…힘을 뺍니다 ·」 | 「잠금을 풀면…」 두 단이 됨 → 한 문단으로 흐름(큰 보기 ztoast 와 같은 꼴 · W37 · 팀장 그림 29 정지 줄 OWNER-0243 12) */
 .u4 .tag[data-sd-stop-phase],.u4 .tag[data-u4-stopped]{display:block}
 .u4 .tag[data-sd-stop-phase]::before,.u4 .tag[data-u4-stopped]::before{display:inline-block;margin-right:6px;vertical-align:1px}
@@ -562,6 +567,7 @@
 .u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
 .u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}
 .u4 .isle[data-morph] .irows,.u4 .isle[data-morph] .itx{white-space:nowrap}
+.u4 .isle[data-morph]>.ibody,.u4 .isle[data-morph]>.kin{flex:none}/* 보간 중 안 글 칸은 못 박은 폭 그대로(islandMorph · 팀장 12/02 14:30 A1) */
 .u4 .isle .irows{display:flex;flex-direction:column;gap:10px}
 .u4 .isle .irow{display:flex;align-items:center;gap:12px;min-width:0}
 .u4 .isle .iic{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--isle-c);background:color-mix(in srgb,var(--isle-c) 16%,transparent)}

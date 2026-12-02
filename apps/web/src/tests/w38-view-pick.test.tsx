@@ -26,7 +26,7 @@ const wheel = (deltaY: number, timeStamp: number) => act(() => {
   current().dispatchEvent(event);
 });
 const settle = () => act(() => find('.u5 .wall-layer.entering').dispatchEvent(new Event('animationend', { bubbles: true })));
-const ids = () => Array.from(current().querySelectorAll<HTMLElement>('.tile'), (el) => el.dataset.robot);
+const ids = () => Array.from(find('.u5 .wall-layer:not(.leaving)').querySelectorAll<HTMLElement>('.tile'), (el) => el.dataset.robot);   // 작게 = 한 장에 두 묶음(A1)
 
 beforeEach(async () => {
   pcBoard.on = true;
