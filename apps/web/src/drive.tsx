@@ -706,7 +706,7 @@ function Screen(c: Ctx) {
         「조종 끝내기」 는 시안에 없어 ⋯ 메뉴 「끝내기」 하나로(W88). 조종권 단추(D11 lease_actions)는 그 일이 있을 때만 */}
     <div className="col u1-col">
       {/* 걷기 모드를 모름(「모름」) + 스캔 겹 · 서버 끊김 = 칩을 숨김(빈 상태 글 금지 · W153). 그 밖(조종 · 조종 전)은 「모름」 칩 그대로 */}
-      {!(gaitCur == null && (scanOn || down)) && <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? undefined : controlText(l.state?.control)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
+      {!(gaitCur == null && (scanOn || down)) && <button type="button" className="g dk u1-mode" data-a23="mode" title={r.sim ? undefined : controlText(l.state?.control, gaitCur)} aria-expanded={sheet === 'policy'} onClick={modeTap}>
         <b>{gaitNow}</b><span data-control={l.state?.control ?? ''}>{gaitSub}</span></button>}
       {drv ? <button type="button" className="g dk btn u1-tomap" style={{ height: '44px', borderRadius: '14px' }} data-u1-tomap={view === 'map' ? 'cam' : 'map'} onClick={() => setView(view === 'map' ? 'rgb' : 'map')}>
           <Ic s={18}>{view === 'map' ? <><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z" /><circle cx="12" cy="13" r="3" /></> : MAP_IC}</Ic><span translate="no">{view === 'map' ? (en ? 'Camera' : '카메라로') : (en ? 'Map' : '지도로')}{/* 92 px 칸: 영어 글은 여기서 고름(사전 「지도로」 = Back to map 은 두 줄 · W89 16:48) */}</span></button>

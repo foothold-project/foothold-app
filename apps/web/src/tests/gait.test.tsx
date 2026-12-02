@@ -332,6 +332,14 @@ describe('걷기 모드 칸 (폰 조종)', () => {
       tick(200); expect(msg()).toContain('결과를 받지 못했습니다');
     } finally { r7patch = {}; }
   });
+  it('폰 실기 모드 단추 title = 고른 정책 이름: 저수준 + AME-2 면 「저수준 (AME-2)」, START 면 「저수준 (START)」 (PC 로봇 탭 모드 칸과 같은 controlText)', () => {
+    mountPhone(); serve(FakeWS.last);
+    click(btn('조종')); click(btn('조종 시작')); click(document.querySelector('[data-restart-ask] button.dpri')!); tick(100);
+    push('r7', { control: 'LOWLEVEL', gait: { gait: 'ame2', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>);
+    expect($('[data-a23="mode"]')!.getAttribute('title')).toBe('저수준 (AME-2)');
+    push('r7', { control: 'LOWLEVEL', gait: { gait: 'start', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>);
+    expect($('[data-a23="mode"]')!.getAttribute('title')).toBe('저수준 (START)');
+  });
   it('폰 데모: 바꾼 뒤 손 뗌 줄 · 폰 실기는 없음', () => {
     for (const [patch, note] of [[{ sim: true, demo: true }, true], [{}, false]] as const) {
       r7patch = patch; gaitMode = 'ok';
