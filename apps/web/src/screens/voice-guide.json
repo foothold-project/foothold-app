@@ -160,6 +160,61 @@
       "actionEn": "Reads out the battery level and mission",
       "wakeEn": "Required",
       "conditionEn": "Any time"
+    },
+    {
+      "command": "Stretch",
+      "ko": "기지개 켜",
+      "en": "Stretch",
+      "action": "기지개 동작",
+      "wake": "필요",
+      "condition": "조종권 · 멈춘 상태",
+      "actionEn": "Stretches",
+      "wakeEn": "Required",
+      "conditionEn": "Control · stopped"
+    },
+    {
+      "command": "Hello",
+      "ko": "악수",
+      "en": "Shake hands",
+      "action": "앞발 내밀어 악수",
+      "wake": "필요",
+      "condition": "조종권 · 멈춘 상태",
+      "actionEn": "Offers a paw",
+      "wakeEn": "Required",
+      "conditionEn": "Control · stopped"
+    },
+    {
+      "command": "Heart",
+      "ko": "하트",
+      "en": "Heart",
+      "action": "앞발로 하트",
+      "wake": "필요",
+      "condition": "조종권 · 멈춘 상태",
+      "actionEn": "Draws a heart with its paws",
+      "wakeEn": "Required",
+      "conditionEn": "Control · stopped"
+    },
+    {
+      "command": "Greet",
+      "ko": "인사해",
+      "en": "Greet",
+      "action": "인사 동작",
+      "wake": "필요",
+      "condition": "조종권 · 멈춤 · START 만",
+      "actionEn": "Greets",
+      "wakeEn": "Required",
+      "conditionEn": "Control · stopped · START only"
+    },
+    {
+      "command": "pair_qr",
+      "ko": "QR 등록",
+      "en": "Register QR",
+      "action": "QR 읽기 대기만 켬",
+      "wake": "필요",
+      "condition": "로봇 마이크로 말할 때",
+      "actionEn": "Only starts waiting for a QR",
+      "wakeEn": "Required",
+      "conditionEn": "Spoken to the robot microphone"
     }
   ],
   "replies": [

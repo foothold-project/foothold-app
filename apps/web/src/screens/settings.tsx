@@ -625,7 +625,10 @@ function Robots({ refresh, cancel }: { refresh: () => void } & Cancel) {
     {list && !!list.length && <ul className="u9-list">{list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).map((r) => <li key={r.id}>
       {r.id === sel ? <RobotEdit key={r.id} r={r} cancel={cancel} changed={changed} gone={gone} close={() => setSel('')} />
         : <button type="button" className="rw u9-pickrow" aria-pressed={false} onClick={() => { setSel(r.id); setMsg(null); }}>
-          <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}</ul>}
+          <KindIcon kind="sim" /><b translate="no">{robotName(r)}</b><Owner r={r} className="mu2" /><span className="r mu2">이름 바꾸기</span></button>}</li>)}
+      {/* 쪽을 넘겨 마지막 쪽 줄이 모자라도 칸 높이가 그대로이도록 빈 줄로 채운다(한 대만 남은 쪽에서 아래 칸이 올라오던 것 · 12/02 A4) */}
+      {list.length > ROBOT_PER && Array.from({ length: ROBOT_PER - list.slice(at * ROBOT_PER, at * ROBOT_PER + ROBOT_PER).length }, (_, i) =>
+        <li key={`gap-${i}`} aria-hidden="true" data-u9-robot-gap><span className="rw u9-pickrow" style={{ visibility: 'hidden' }}><KindIcon kind="sim" /><b>-</b></span></li>)}</ul>}
     <Note msg={msg} />
   </section>;
 }

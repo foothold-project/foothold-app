@@ -86,7 +86,7 @@ const tabName = (t: Element) => [...t.childNodes].filter((n) => !(n instanceof E
 /** 지금 열린 묶음 id(data-u9). 데모 로봇 표시는 표시 화면에 함께 있다 */
 const at = () => $('.proto.u9')!.getAttribute('data-u9');
 /** 그 묶음을 연다(이미 열려 있으면 그대로 · 열린 화면의 쓰던 칸을 지우지 않게) */
-const go = async (id: string) => { if (at() !== (id === 'demo' ? 'display' : id)) await click($(`#nav-${id}`)); };
+const go = async (id: string) => { id = id === 'demo' ? 'display' : id; if (at() !== id) await click($(`#nav-${id}`)); };   // 데모 로봇 표시는 표시 화면 안 칸(왼쪽 항목 없음 · 12/02 A4)
 /** 시안 그림이 없는 묶음(로봇 · 안전 · 기록과 클립 · 시스템)의 칸. W54: 로봇 · 안전 · 기록과 클립은 옛 칸 하나(.u9-legacy)가 아니라 u9 판 .pane 여럿 → 설정 화면 전체에서 찾는다 */
 const legacy = () => $('.proto.u9')!;
 /** 사용자 표 한 줄: [이름, 역할, 아이디, 담당 로봇, 마지막 접속] */
@@ -357,8 +357,9 @@ describe('설정 묶음(U9-04 시안 배치)', () => {
   const ORG = { ...LIMITS, sim_max_vx: 0.5, sim_min_vx: 0.2, sim_max_vy: 0.3, sim_max_wz: 0.5, sim_key_vx: 0.4, stick_deadzone: 0.1, sim_runner_vx: 0.4, sim_runner_wz: 0.6, lidar_view_m: 12, real_no_fast_server_drive: false };
   const key = (el: Element, k: string) => act(() => { el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })); });
   // W54(팀장 11:32): 음성 명령은 왼쪽 항목이 없고 조작 › 음성 카드 「음성 명령」 으로 들어간다
-  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '데모 로봇 표시', '시스템'];
-  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'display', 'system'];
+  // 「데모 로봇 표시」 는 표시 화면 아래 칸에 있어 왼쪽 항목에서 뺐다(팀장 12/02 14:30 A4)
+  const ALL = ['계정', '사용자와 권한', '현장 연결', '현장 혼잡 시간', '로봇', '안전', '알림', '기록과 클립', '조작', '표시', '시스템'];
+  const IDS = ['account', 'users', 'network', 'crowd', 'robot', 'safety', 'alerts', 'clip', 'controls', 'display', 'system'];
   /** 그 묶음을 열고 화면 안 이름 있는 칸 */
   const names = async (id: string) => { await go(id); return [...box.querySelectorAll('.proto.u9 input[name]')].map((i) => i.getAttribute('name')); };
   it('시안 묶음 순서(나 · 현장 · 로봇과 안전 · 화면과 조작 · 기기), 처음 계정, 칸 자리: 알림=조직 기준값, 로봇=조종권 · 시뮬 로봇, 안전=속도 제한 · 고정 안전값, 조작=시뮬 값', async () => {
@@ -862,12 +863,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     for (let i = 0; i < 12; i++) { press('ArrowRight'); seen.push(sel() ?? ''); }
     expect(seen).not.toContain('데모 로봇 표시'); expect(seen).not.toContain('사용자와 권한');
     press('End'); expect(sel()).toBe('시스템');
-    // 눌러서 연 데모 로봇 표시에서도 화면 순서대로 앞뒤
-    await click($('#nav-demo')); $<HTMLElement>('#nav-demo')!.focus();
-    expect(sel()).toBe('데모 로봇 표시');
-    press('ArrowRight'); expect(sel()).toBe('시스템');
-    await click($('#nav-demo')); $<HTMLElement>('#nav-demo')!.focus();
-    press('ArrowLeft'); expect(sel()).toBe('표시');
+    expect($('#nav-demo')).toBeNull();   // 데모 로봇 표시 항목 없음(표시 화면 안 칸 · 12/02 A4)
   });
   it('묶음을 고르면 그 항목을 보이는 곳으로 밀어 줌(좁은 화면 가로 한 줄), 처음 열 때는 밀지 않음', async () => {
     const seen: string[] = [];
@@ -893,8 +889,7 @@ describe('U9-03 밝기 · U9-04 서버 값 없는 칸', () => {
     const WHY: [string, string[]][] = [
       ['network', ['현장 네트워크']],
       ['crowd', ['혼잡 시간', '기준 시간']],
-      ['display', ['영어로 바뀌는 곳']],   // 언어는 이제 고를 수 있음(lang.tsx) · 사전이 모든 탭을 덮기 전까지 범위 한 줄
-      ['demo', ['켜고 끄는 값']],
+      ['display', ['영어로 바뀌는 곳', '켜고 끄는 값']],   // 언어는 이제 고를 수 있음(lang.tsx) · 사전이 모든 탭을 덮기 전까지 범위 한 줄 · 데모 로봇 표시 칸도 이 화면
     ];
     for (const [id, words] of WHY) {
       await go(id);

@@ -216,6 +216,28 @@ describe('사용자와 권한(u9_3)', () => {
     expect(texts('tr[data-u9-user]').map((t) => t!.replace('임시 비밀번호 다시 발급', ''))).toEqual(['나나총괄lead01K-01지금', 'E운영자 E운영자op-e없음']);
     expect(calls.find((c) => c.url.pathname.endsWith('/robots'))!.url.searchParams.get('scope')).toBe('all');
   });
+  // 12/02 A4 (팀장 14:30 「사용자 불러오는 데 5 초」): 표는 사용자 · 로봇 목록만 기다린다. 새 서버 목록의 last_seen_at 이면 세션 요청 0
+  it('마지막 접속 = 목록의 last_seen_at · 사람마다 /sessions 를 부르지 않음', async () => {
+    const seen = new Date(Date.now() - 30000).toISOString();
+    serve({ 'GET /users': list([{ ...U('u-lead', 'lead01', '나', 'ORG_ADMIN'), last_seen_at: seen }, { ...U('u-e', 'op-e', '운영자 E', 'OPERATOR'), last_seen_at: null }]),
+      'GET /robots': list([]), 'GET /events': list([]) });
+    await open(ADMIN, 'users');
+    expect(texts('tr[data-u9-user] td:nth-child(5)')).toEqual(['지금', '']);
+    expect(calls.filter((c) => c.url.pathname.endsWith('/sessions'))).toHaveLength(0);
+  });
+  it('옛 서버(칸 없음): 세션 답을 기다리지 않고 표부터 · 마지막 접속은 받은 뒤 채움', async () => {
+    let answer: () => void = () => {};
+    const late = new Promise<void>((r) => { answer = r; });
+    const T = new Date(Date.now() - 30000).toISOString();
+    serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN')]), 'GET /robots': list([]), 'GET /events': list([]),
+      'GET /users/u-lead/sessions': list([S('s1', 'web', T)]) });
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => { if (String(input).includes('/sessions')) await late; return real(input, init); });
+    await open(ADMIN, 'users');
+    expect(texts('tr[data-u9-user] td:nth-child(5)')).toEqual(['']);   // 세션 답 전: 표는 이미 있음
+    answer(); await flush();
+    expect(texts('tr[data-u9-user] td:nth-child(5)')).toEqual(['지금']);
+  });
   it('임시 비밀번호 다시 발급: 내 줄에는 단추 없음 · 남의 줄은 창을 연다(요청은 보내기 전까지 없음)', async () => {
     serve({ 'GET /users': list([U('u-lead', 'lead01', '나', 'ORG_ADMIN'), U('u-a', 'op-a', '운영자 A', 'OPERATOR')]), 'GET /robots': list([]), 'GET /users/u-lead/sessions': list([]), 'GET /users/u-a/sessions': list([]), 'GET /events': list([]) });
     await open(ADMIN, 'users');
@@ -238,11 +260,14 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(pane('현장 네트워크 목록').textContent).toContain('현장 네트워크를 저장하는 서버 기능이 아직 없습니다.');
     expect(pane('현장 네트워크 목록').querySelectorAll('.rw')).toHaveLength(0);
     expect(pane('서버').textContent).toContain(location.host);
-    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
+    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms · 5 번 잰 가운데 값$/);
     expect(box.querySelector('[aria-label="현장 확인"]')).toBeNull();   // 기능 없는 칸은 보이지 않음(R-06)
     expect(box.textContent).not.toContain('현재 설정에서 지원하지 않습니다');
+    expect($('[data-u9-check]').textContent).toBe('점검 하기');   // 「다시 점검」 → 「점검 하기」(12/02 A4)
+    const pings = calls.filter((c) => c.url.pathname.endsWith('/me')).length;
     await click(pane('서버').querySelector('button')!);
-    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms$/);
+    expect(calls.filter((c) => c.url.pathname.endsWith('/me')).length - pings).toBe(5);   // 누르면 다섯 번 다시 잼
+    expect($('[data-u9-ping]').textContent).toMatch(/^\d+ ms · 5 번 잰 가운데 값$/);
     expect(pane('끊겼을 때').textContent).not.toContain('핫스팟으로 바꾸기');
   });
   it('알림: 배터리 주의 = 조직 설정 값, 관절 온도 단계는 시안 값 50 · 60 · 70 °C, 미지원 항목은 변경 불가로 표시', async () => {
@@ -276,7 +301,8 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     serve(r()); await open(ADMIN, 'controls');
     expect($('[data-pad]').textContent).toBe('연결 안 됨');
     expect(pane('조이스틱').textContent).not.toContain('연결됨');
-    expect(pane('음성').querySelector('[data-open-voice-guide]')?.textContent).toBe('음성 명령');
+    expect(pane('음성').querySelector('[data-open-voice-guide]')?.textContent).toBe('음성 명령 보기');
+    expect(pane('음성').querySelector('.u9-voice-side [data-u9-ptt]')).not.toBeNull();   // 「누르는 동안 듣기」 = 오른쪽 그림 자리(12/02 A4)
     act(() => root?.unmount()); root = null; box.remove();
     Object.defineProperty(navigator, 'getGamepads', { configurable: true, value: () => [null, { id: 'Xbox Wireless Controller', index: 1, connected: true, axes: [0, 0, 0, 0] }] });
     serve(r()); await open(ADMIN, 'controls');
@@ -339,12 +365,12 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
   const patches = () => calls.filter((c) => c.method === 'PATCH').map((c) => c.body);
   const row = (d: string) => [...box.querySelectorAll('.tl2')].find((x) => x.parentElement!.firstElementChild!.textContent === d)!;
 
-  it('혼잡 시간: 요일 줄에 서버 막대(06:00 = 0 · 시간당 87.5 px) · 이름', async () => {
+  it('혼잡 시간: 요일 줄에 서버 막대(06:00 = 0 · 24:00 = 1400 px) · 이름', async () => {
     serve(r()); await open(ADMIN, 'crowd');
     const b = row('월').querySelectorAll('b');
     expect(b).toHaveLength(1);
     expect(b[0].textContent).toContain('출근');
-    expect((b[0] as HTMLElement).style.left).toBe('218.75px'); expect((b[0] as HTMLElement).style.width).toBe('65.625px');
+    expect(parseFloat((b[0] as HTMLElement).style.left)).toBeCloseTo(2.5 * 1400 / 18); expect(parseFloat((b[0] as HTMLElement).style.width)).toBeCloseTo(0.75 * 1400 / 18);
     expect(row('수').querySelector('b')!.textContent).toContain('설비 반입');
     expect(row('화').querySelectorAll('b')).toHaveLength(0);
     expect(pane('혼잡 시간').textContent).not.toContain(NO);
@@ -354,9 +380,9 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     await click(pane('혼잡 시간').querySelector('[data-u9-crowd-add-open]')!);
     const f = $('[data-u9-crowd-add]');
     const set = async (sel: string, v: string) => { await act(async () => { const el = f.querySelector<HTMLInputElement | HTMLSelectElement>(sel)!; const proto = Object.getPrototypeOf(el); Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, v); el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); }); };
-    await click(f.querySelector('[aria-label="요일"]')!);
     const time = async (k: string, v: string) => { await click(f.querySelector(`[data-crowd-time="${k}"] [data-pick-open]`)!); await click(f.querySelector(`[data-crowd-time="${k}"] [data-pick="${v}"]`)!); };
-    await click(f.querySelector('[data-pick="fri"]')!); await time('start', '12:00'); await time('end', '13:00'); await set('input[name="label"]', '점심');
+    expect(f.getAttribute('role')).toBe('dialog');   // 「시간 추가」 = 앱 창 꼴(사용자 추가 창과 같음 · 아래에 박힌 줄 아님 · 12/02 A4)
+    await click([...f.querySelectorAll('[aria-label="요일"] [role="radio"]')].find((x) => x.textContent === '금')!); await time('start', '12:00'); await time('end', '13:00'); await set('input[name="label"]', '점심');
     expect(f.querySelector('input[type="time"]')).toBeNull();   // 브라우저 기본 시계 없음(팀장 02:43 8 번)
     await click(f.querySelector('button[type="submit"]')!);
     expect(patches()).toEqual([{ busy_hours: [...ORG.busy_hours, { day: 'fri', start: '12:00', end: '13:00', label: '점심' }] }]);
@@ -391,6 +417,14 @@ describe('조직 설정 네 칸 = 서버 값 읽고 쓰기', () => {
     expect(pane('혼잡 시간').querySelector<HTMLButtonElement>('[data-u9-crowd-add-open]')!.disabled).toBe(true);
     expect(($('[data-u9-dup-up]') as HTMLButtonElement).disabled).toBe(true);
     expect($('[data-u9-dup]').textContent).toBe('4 시간');
+  });
+  it('데모 로봇 표시 켬 · 끔 그림 = 공개 판 관문이 내주는 관제 공장 그림(pc_route.jpg 아님 · 12/02 A4)', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { show_demo_label: true } }, 'GET /events': list([]) });
+    await open(ADMIN, 'display');
+    expect(pane('데모 로봇 표시').textContent).toContain('K-07');   // jsdom 은 background 줄임 값을 버려 그림 주소는 원문으로 본다
+    expect(u9src.match(/url\(\/proto-assets\/shared\/map_large_factory_k01\.jpg\)/g)).toHaveLength(2);
+    expect(u9src).not.toContain('url(/proto-assets/assets/real/pc_route.jpg');
+    expect(box.querySelector('#nav-demo')).toBeNull();
   });
   it('데모 로봇 표시: 서버 값(끔) · 총괄이 누르면 PATCH show_demo_label', async () => {
     serve(r()); await open(ADMIN, 'display');
@@ -661,6 +695,17 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
     expect(rows[0].querySelector('b')!.getAttribute('translate')).toBe('no');
     expect([...rows[0].querySelectorAll('[translate="no"]')].map((e) => e.textContent)).toEqual(['정지', '총괄']);
     expect(rows[1].querySelector('.mu2:not([translate])')!.textContent).toBe('담당 없음');   // 고정 글은 번역됨
+  });
+  // 12/02 A4: 시뮬 로봇 넷 = 3 대씩 두 쪽. 둘째 쪽(한 대)도 빈 줄 둘로 칸 높이를 그대로 둔다(아래 대답 소리 · 조종권 칸이 올라오지 않음)
+  it('시뮬 로봇 마지막 쪽에 줄이 모자라면 보이지 않는 빈 줄로 채움', async () => {
+    serve({ 'GET /org/settings': { status: 200, body: { battery_low_pct: 25 } }, 'GET /robots': list(['1', '2', '3', '4'].map((n) => SIM(`s${n}`, `K-${n}`, null))), 'GET /events': list([]) });
+    await open(ADMIN, 'robot');
+    const sim = pane('시뮬 로봇 · 대답 소리');
+    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
+    expect(sim.querySelectorAll('[data-u9-robot-gap]')).toHaveLength(0);
+    await click(sim.querySelector('[aria-label="다음 쪽"]')!);
+    expect(sim.querySelectorAll('.u9-list > li')).toHaveLength(3);
+    expect(sim.querySelectorAll('[data-u9-robot-gap][aria-hidden="true"]')).toHaveLength(2);
   });
   it('P4: 음성 칸은 「움직이는 말은 바로 실행」 · 확인 뒤 실행 글 없음', async () => {
     serve({ 'GET /org/settings': { status: 200, body: {} } });
