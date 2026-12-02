@@ -1086,6 +1086,39 @@
         "map": "798d4c6c1adc6a6e088a4ceb8c5102f9443228f4eaef9dcafec80529ded09d43",
         "metadata": "54b7443b422a64d71076cfc891bbcb1573bdd10f7d0868564f656fed1f5caa5d"
       }
+    },
+    "terrain_course/f1": {
+      "world_id": "terrain_course",
+      "floor_id": "f1",
+      "building_id": "terrain_course",
+      "name": "지형 코스",
+      "floor_name": "코스 전체",
+      "level": 1,
+      "description": "학습 지형 판 12 개 (EX-42 학습 메쉬, 종류 · 레벨 골라) 를 놓은 67 x 57 m 코스. 임무 배정 공간이 아니라 시뮬 로봇을 올려 걸어 보는 곳.",
+      "floor_z": 0.0,
+      "spawn_xyyaw": [
+        41.0,
+        6.0,
+        1.570796
+      ],
+      "spawn_z": 0.4,
+      "spawn_source": "make_terrain_course.py 출발 마당 · 무대 계단 앞",
+      "world": "terrain_course/course.json",
+      "gt_map": "terrain_course/maps/f1.yaml",
+      "map_metadata": "terrain_course/maps/metadata.json",
+      "ledger_key": "terrain_course/f1",
+      "height_source": "terrain_mesh.npz heightfield",
+      "readiness": "offline_prepared",
+      "native_supported": false,
+      "notes": "MuJoCo 로컬 전용 (apps/simmgr/tools/make_terrain_course.py). 3D 모형 glb 는 저장소 밖.",
+      "sha256": {
+        "world": "279fae2fb1dafd5a5d64535fe01050394f51b72c7bfb04830742a709503eaf94",
+        "map": "d1809413973cd986feb7acc27b5fd911b0e94e1f0038762e6b66cb7e4a681d96",
+        "metadata": "e6aaafab6635d19606d36f1f17baeeb1c63647c3e1f7dfad4e06f37c7d2ecf3f",
+        "model": "0eb96aba20301000c76db233cfca6bb793f075b03e6e467bb835b1e806ae585e"
+      },
+      "mesh_sha256": {},
+      "model": "terrain_course/models/terrain_course_f1.glb"
     }
   }
 }

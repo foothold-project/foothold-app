@@ -1,4 +1,4 @@
-"""환경 세계 (sim_empty · sim_obstacles) 를 서버 시드 (sim_maps.sync_worlds) 로 올린 뒤:
+"""환경 세계 (sim_empty · sim_obstacles · terrain_course 지형 코스) 를 서버 시드 (sim_maps.sync_worlds) 로 올린 뒤:
 목록에 env · 지도 판이 붙고, 시뮬 시작이 그 층의 승인 판을 map_bindings 로 넘긴다 (지도 위 위치)."""
 import json
 import os
@@ -15,7 +15,7 @@ from apps.server.fh_server.sim_maps import sync_worlds
 from .test_maps import P, maps  # noqa: F401  (maps 는 fixture)
 
 SOURCE = Path(__file__).resolve().parents[2] / 'simmgr/worlds'
-IDS = ('sim_empty', 'sim_obstacles')
+IDS = ('sim_empty', 'sim_obstacles', 'terrain_course')
 
 
 @pytest.fixture
@@ -29,7 +29,7 @@ def env_folder(tmp_path):
     return root
 
 
-@pytest.mark.parametrize('world,env', [('sim_empty', 'empty'), ('sim_obstacles', 'obstacles')])
+@pytest.mark.parametrize('world,env', [('sim_empty', 'empty'), ('sim_obstacles', 'obstacles'), ('terrain_course', 'course')])
 def test_env_world_lists_with_env_and_start_binds_its_approved_version(maps, seeded, env_folder, monkeypatch, world, env):
     from apps.simmgr.api import create_app as manager_app
     from apps.simmgr.config import Settings as ManagerSettings, Slot, World
@@ -61,7 +61,8 @@ def test_env_world_lists_with_env_and_start_binds_its_approved_version(maps, see
         http.app.state.phone_pass_issuer.keys[rid] = ('test', {'test': b'x' * 32})
         headers = csrf(http, 'one')
         listed = {w['id']: w for w in http.get(P + '/simulation/worlds', headers=headers).json()['worlds']}
-        assert {k: w['env'] for k, w in listed.items()} == {'plant_a': 'site', 'sim_empty': 'empty', 'sim_obstacles': 'obstacles'}
+        assert {k: w['env'] for k, w in listed.items()} == {'plant_a': 'site', 'sim_empty': 'empty', 'sim_obstacles': 'obstacles',
+                                                            'terrain_course': 'course'}
         assert listed[world]['map_id'] == building['id'] and listed[world]['floors'][0]['ros_floor_id'] == 'f1'
         result = http.post(P + '/simulation/robots', headers=headers, json=dict(world_id=world, robot_id=rid))
         assert result.status_code == 201, result.text

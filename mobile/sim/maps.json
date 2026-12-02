@@ -42,5 +42,9 @@
   {
     "id": "sim-obstacles",
     "name": "장애물"
+  },
+  {
+    "id": "terrain-course",
+    "name": "지형 코스"
   }
 ]

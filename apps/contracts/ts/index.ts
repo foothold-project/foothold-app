@@ -861,7 +861,7 @@ export interface FloorContext {
   run_id: string;
   epoch: number;
   floor_rev: number;
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course";
   building_id: string;
   spawn_floor_id: "l1" | "l2" | "l3" | "f1";
   current_floor_id: "l1" | "l2" | "l3" | "f1" | null;
@@ -5184,7 +5184,7 @@ export interface SimFailureDetail {
 }
 
 export interface SimMapBinding {
-  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles";
+  world_id: "v5_building" | "plant_a" | "warehouse" | "factory_site" | "sim_empty" | "sim_obstacles" | "terrain_course";
   building_id: string;
   ros_building_id: string;
   ros_floor_id: "l1" | "l2" | "l3" | "f1";
@@ -5303,7 +5303,7 @@ export interface SimWorld {
   id: string;
   name: string;
   description: string;
-  env?: "site" | "empty" | "obstacles";
+  env?: "site" | "empty" | "obstacles" | "course";
 }
 
 export interface SimWorldFloor {
