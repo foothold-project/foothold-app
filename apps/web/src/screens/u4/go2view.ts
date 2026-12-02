@@ -480,7 +480,8 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     if (back) { user = cut ? ORBIT0 : orbitBack(user, dt); back = user !== ORBIT0; }
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
-      const c = chase(P), k = 1, kc = seen && !real && !cut ? 1 - Math.exp(-dt * 4) : 1;   // 몸 자리는 잇기(tp) · 실기는 steady 가 이미 거름
+      // 몸 자리 · 카메라는 잇기(tp)를 그대로 따른다 · 실기는 steady 가 이미 거름. 카메라만 지수로 늦게 따라가면 하트 뒤 내려올 때(0.6 m/s) 몸이 카메라에 붙었다(12/02 촬영)
+      const c = chase(P), k = 1, kc = 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
       camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
       const now = orbitCam(stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng), user);
