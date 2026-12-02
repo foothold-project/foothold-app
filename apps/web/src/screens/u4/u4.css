@@ -251,6 +251,13 @@
 .u4 .rhead .rchev{margin-left:auto;display:inline-flex;transition:transform .2s ease}
 .u4 .rhead .rchev .ic{width:14px;height:14px}
 .u4 .rhead.rfold[aria-expanded="false"] .rchev{transform:rotate(-90deg)}
+/* M18: 펼친 조 머리 오른쪽 위 · 아래 단추(관제 조 넘기기 .page-controls 와 같은 아이콘) */
+.u4 .rhead[data-rail-open]{cursor:default}
+.u4 .rhead .rpage{margin-left:auto;display:inline-flex;gap:2px}
+.u4 .rhead .rpage button{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}
+.u4 .rhead .rpage button:hover{color:var(--text,#E8EBF0);background:rgba(255,255,255,.06)}
+.u4 .rhead .rpage button[aria-disabled="true"]{opacity:.35;cursor:default}
+.u4 .rhead .rpage .ic{width:14px;height:14px}
 .u4 .rpeek{display:flex;align-items:center;height:40px;padding:0 14px;border-radius:12px;border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .rpeek span{overflow:hidden;text-overflow:ellipsis}
 /* 대기조 펼침 = 한 줄 줄(40 px · 아이콘 · 이름 · 상태 한 줄 · 배터리)로 열다섯 대도 한 화면(팀장 12/02 15:20 «웬만해서 한 화면을 넘어가지 않는다») */
@@ -371,6 +378,9 @@
 /* 옛: 숨김 = opacity 0(.keys[data-u4-keys-hide]:not(.haswhy) · .khint opacity 0 · haswhy 면 .khint 없앰). W67(팀장 12:50): 큰 보기는 3 초 뒤 한 줄(.mini)로 줄어듦(폭 · 높이 보간은 robotu4 KEYS_MORPH_MS) */
 .u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}
 .u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;min-height:0;padding:0 16px;border-radius:18px}
+/* R10 · R35: 조종 중 접힌 키 안내 = 키보드 아이콘 하나(누르면 펼침) · 알약 높이 36 그대로 · 폭은 아이콘 */
+.u4 .right[data-u4-zoom] .ctl .keys.mini:has(.kre){padding:0 6px}
+.u4 .ctl .keys .kre{display:inline-flex;align-items:center;justify-content:center;width:36px;height:32px;padding:0;border:0;border-radius:16px;background:none;color:inherit;cursor:pointer;pointer-events:auto}
 .u4 .ctl .keys .kmini{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:1060px}
 @media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}
 /* 큰 보기 배열 한 벌(팀장 11/30 02:43 29.png · 02:48 30.png 「하나씩 다 설명해줘야 하냐」): 상태마다 자리를 따로 셈하지 않고 세 칸 흐름으로만 쌓는다.

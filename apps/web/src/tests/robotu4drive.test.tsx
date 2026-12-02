@@ -25,7 +25,7 @@ import pickSrc from '../screens/u7/pick.tsx?raw';
 import mapsSrc from '../screens/maps.tsx?raw';
 import { DriveLine, HOT_TOP } from '../proto/u11';
 import { barChipText } from '../screens/u4/barchip';
-import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEY_SHOW_MS, KeyLine, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
+import { ISLAND_PEEK_MS, KEYS_MINE, KEYS_READY, KEYS_REOPEN, KEY_SHOW_MS, KeyLine, PEEK_START, PEEK_TAKE, continueShown, releaseShown } from '../screens/u4/robotu4';
 import { REPORT_STALE_MS, TEMP_STALE_S, go2Pose, go2Temps } from '../go2model';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -302,7 +302,7 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     click(begin());
     expect($('[data-zc="holder"]')).toBeNull();   // W181(5195 같은 말 셋): 내 조종은 머리줄 「Go2-7 조종 중」 칩 한 곳 · 카드 「조종 나」 · 가운데 「조종 중」 없음
     expect($('[data-u4-keys]')!.textContent).toContain('조종권을 받았습니다');   // W118: 안내는 키 안내 알약 자리 한 섬
-    tick(ISLAND_CAUTION_MS + 100); expect($('[data-u4-keys-mini]')!.textContent).toBe(KEYS_MINE); expect($('[data-u4-keys]')!.style.display).toBe('none'); expect($('[data-u4-isle-lease]')).toBeNull();   // W181: 접힌 「조종 중」 알약은 숨김(머리줄 칩과 같은 말)   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
+    tick(ISLAND_CAUTION_MS + 100); expect($('[data-u4-keys-mini]')).toBeNull(); expect($('[data-u4-keys] [data-u4-keys-reopen]')).not.toBeNull(); expect($('[data-u4-keys]')!.style.display).not.toBe('none'); expect($('[data-u4-keys]')!.textContent).toBe(''); expect($('[data-u4-isle-lease]')).toBeNull();   // W181: 접힌 「조종 중」 글은 숨김(머리줄 칩과 같은 말) · R35: 다시 펼칠 키보드 아이콘 알약은 남김   // 키 안내가 접힌 뒤 「조종 중」   // 큰 보기 내 조종은 알림 섬 알약을 다시 쓰지 않음
   });
 
   it('키 조종은 이 화면이 보이는 동안 그대로, 창 초점 잃음 = 바로 0 + 안내, 자동 재개 없음 · 다른 로봇을 고르면 키는 더 보내지 않음', () => {
@@ -1201,9 +1201,20 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
     key('keydown', 'ArrowLeft'); expect(isle()).toBe('alert'); expect(peek()).toBe(PEEK_START); expect($('[data-u4-keys] [data-u4-peek]')).not.toBeNull(); key('keyup', 'ArrowLeft');
     tick(ISLAND_PEEK_MS + 50); expect(isle()).toBe('mini');
     click(begin()); unlock(); tick(ISLAND_CAUTION_MS + 100);
-    expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')!.textContent).toBe('조종 중');
+    expect(isle()).toBe('mini'); expect($('[data-u4-keys-mini]')).toBeNull(); expect($('[data-u4-keys] [data-u4-keys-reopen]')).not.toBeNull();   // R35: 조종 중 접힘 = 키보드 아이콘 알약(글 없음 · 머리줄 「조종 중」 칩 한 곳)
     expect(KEYS_MINE).toBe('조종 중'); expect(box.textContent).not.toContain('키 안내');
     key('keydown', 'ArrowUp'); expect(isle()).toBe('mini'); key('keyup', 'ArrowUp');
+  });
+  it('R10 · R35: 큰 보기에서 조종권이 있고 키 안내가 접혀도 다시 펼칠 자리 한 곳(키보드 아이콘 알약)이 늘 보임 · 누르면 펼침 · 글은 「조종 중」 · 「키 안내」 를 다시 쓰지 않음', () => {
+    mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));
+    zoomIn(); click(begin()); unlock(); tick(Math.max(KEY_SHOW_MS, ISLAND_CAUTION_MS) + 100);
+    const k = $('[data-u4-keys]')!;
+    expect(isle()).toBe('mini'); expect(k.style.display).not.toBe('none'); expect(k.style.visibility).not.toBe('hidden');
+    const re = k.querySelector<HTMLElement>('[data-u4-keys-reopen]')!;
+    expect(re).not.toBeNull(); expect(re.getAttribute('aria-label')).toBe(KEYS_REOPEN);
+    expect(k.textContent).toBe('');   // 머리줄 「조종 중」 칩과 같은 말을 다시 쓰지 않음(W181) · 옛 「? 키 안내」 글 없음(W109)
+    click(re); expect(isle()).toBe('full'); expect(k.hasAttribute('data-u4-keys-hide')).toBe(false);
+    tick(KEY_SHOW_MS + 100); expect(isle()).toBe('mini'); expect($('[data-u4-keys-reopen]')).not.toBeNull();
   });
   it('권한 없음(웹 조종 허용 안 됨): 펼침 글 = 동작 단추와 같은 지금 글', () => {
     mount('u-park', NODRIVE); serve('r7');

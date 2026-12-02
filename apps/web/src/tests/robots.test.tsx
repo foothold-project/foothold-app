@@ -13,7 +13,7 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
 import { en } from '../lang';
-import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL } from '../screens/u4/robotu4';
+import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL, seenText } from '../screens/u4/robotu4';
 import { CHARGE_NONE, CHARGE_NO_PLACE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -519,6 +519,45 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     // 점검표 B2.3 · S05: 한 줄 = 이름 | 값(.srow · 시안 m5 .kv 꼴 · 줄마다 아래 선) · 이름은 흐린 글(.slab)
     expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', 'foothold-robot']);
     expect([...s.querySelectorAll('.srow')].every((x) => x.firstElementChild?.className === 'slab')).toBe(true);
+  });
+
+  it('B2.3 실기 연결 칸: 마지막 Wi-Fi 이름 · 에이전트 판 · 마지막 연결 시각, 값이 없으면 칸은 두고 회색 상태 · 종류 표지는 설정 제목 옆 한 자리', async () => {
+    const SEEN = '2026-12-01T11:52:00Z', link = { agent_version: '1.4', agent_seen_at: SEEN, last_ssid: 'FACTORY-5G' };
+    const wifi = () => $('[data-u4-settings] [data-u4-wifi]')!, agent = () => $('[data-u4-settings] [data-u4-agent]')!;
+    const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
+    serve(signedIn(LEE, [{ ...RA, ...link } as RobotSummary]));
+    await open('#/fleet');
+    expect($('[data-robot-head] [data-robot-kind]')?.getAttribute('data-robot-kind')).toBe('real');   // 조종 탭: 머리 줄 이름 옆
+    await settings();
+    act(() => { FakeWS.last.open(); FakeWS.last.recv(state('r-a')); });   // 실시간 연결됨
+    expect([...box.querySelectorAll('[data-robot-kind]')].map((x) => [x.closest('[data-u4-tab="settings"]') ? 'set' : 'hdr', x.textContent])).toEqual([['set', '실제']]);   // 설정 탭: 제목 옆 하나(머리 줄에서 뺌)
+    expect($('[data-u4-tab="settings"] .ttl')!.textContent).toBe('Go2-A\u00a0로봇 설정실제');
+    expect([wifi().childNodes[0].textContent, wifi().querySelector('small')!.textContent]).toEqual(['FACTORY-5G', '지금 연결됨']);
+    expect([agent().childNodes[0].textContent, agent().querySelector('small')!.textContent, agent().className]).toEqual(['판 1.4', '켜짐', 'sval']);
+    again();
+    serve(signedIn(LEE, [{ ...RA, ...link, connection: 'OFFLINE' } as RobotSummary]));
+    await open('#/fleet'); await settings();
+    expect(wifi().querySelector('small')!.textContent).toBe('마지막으로 붙은 망 · 지금 연결 안 됨');
+    expect(agent().querySelector('small')!.textContent).toBe(`마지막 연결 ${seenText(SEEN)}`);
+    again();
+    // 연결한 적 없음: 칸 그대로 · 회색 「연결 전」 · 「없음」 글 없음
+    serve(signedIn(LEE, [{ ...RA, connection: 'OFFLINE', status: null } as RobotSummary]));
+    await open('#/fleet'); const s = await settings();
+    expect([wifi().childNodes[0].textContent, wifi().className, wifi().dataset.u4Wifi]).toEqual(['연결 전', 'sval mu2', 'wait']);
+    expect([agent().childNodes[0].textContent, agent().className, agent().querySelector('small')!.textContent]).toEqual(['연결 전', 'sval mu2', '']);
+    expect(s.textContent).not.toContain('없음');
+    again();
+    // 서버가 다시 켜져 판은 아직 모름 · 저장된 마지막 연결 시각만
+    serve(signedIn(LEE, [{ ...RA, connection: 'OFFLINE', agent_seen_at: SEEN } as RobotSummary]));
+    await open('#/fleet'); await settings();
+    expect([agent().childNodes[0].textContent, agent().className, agent().querySelector('small')!.textContent]).toEqual(['판 받기 전', 'sval mu2', `마지막 연결 ${seenText(SEEN)}`]);
+    expect(wifi().childNodes[0].textContent).toBe('연결 방식 받기 전');
+  });
+
+  it('B2.3 마지막 연결 시각 꼴 = 시안 m5 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글', () => {
+    expect(seenText(new Date(2026, 11, 1, 20, 52).toISOString())).toBe('12/01 20:52');
+    expect(seenText(new Date(2026, 0, 5, 7, 3).toISOString())).toBe('01/05 07:03');
+    expect(seenText('x')).toBe('');
   });
 
   it('W4 ② 기본 걷기 모드: 담당은 골라 PATCH default_gait(정하지 않음 = null) · 남의 로봇은 보기만 · 옛 서버(칸 없음)는 「서버에 값 없음」', async () => {
