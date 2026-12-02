@@ -19,9 +19,17 @@
 .wifi-notice[role="status"]{display:flex;align-items:center;gap:8px}
 .wifi-form .wifi-notice[role="alert"]{color:var(--af-bad,var(--stop));background:color-mix(in srgb,var(--af-bad,var(--stop)) 12%,transparent)}
 .wifi-fallback{display:grid;gap:inherit}
-.u4 [data-u2="u2_connect"] .wifi-fallback{flex:1;align-content:center}
 .wifi-spin{width:14px;height:14px;flex:none;border:2px solid var(--pr);border-right-color:transparent;border-radius:50%;animation:wifi-spin 1s linear infinite}
 .u4 .addf-r .addf-card.wifi-form{gap:14px;overflow:auto}
+.u4 .wifi-connect{display:grid;gap:6px;flex:none}
+.u4 .wifi-connect>*{animation:none}
+.u4 .wifi-connect .wifi-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.u4 .wifi-connect .addf-field{gap:4px}
+.u4 .wifi-connect .addf-lab{margin:0}
+.u4 .wifi-connect .wifi-connect-options{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.u4 .wifi-connect-options .wifi-skip{min-height:30px}
+.u4 .wifi-connect-options .wifi-skip:has(:disabled){color:var(--af-mu)}
+.u4 .wifi-connect .wifi-connect-error{color:var(--af-bad)}
 .u4 .wifi-form .wifi-primary{width:100%;margin:0;flex:none}
 .u4 .wifi-qr{color:#1f2421}
 .u4 .addf-r .wifi-qr p{color:#5d6573;text-align:center}

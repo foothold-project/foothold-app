@@ -4,9 +4,9 @@
 // 6 자리(W113 · 팀장 22:38): 로봇이 QR 을 못 읽으면 로봇이 말해 주는 6 자리를 칸에 넣는다 → POST /pairing/claim(옛 새 로봇 추가 카드의 claim 길 · 문구 pairFail) → 기본 이름으로 confirm → 연결 점검.
 // 폰으로 보내기 = POST /pairing/offer/{offer_id}/send-to-phone 본문 {code} → {delivered}(OWNER-1859 · /home/jay/data/foothold/BUTTONS-SERVER-1130.md).
 //  delivered 0 = 폰 앱이 열려 있지 않음(안내 한 줄). 그 길이 없는 옛 서버(404 NOT_FOUND · 501)면 그 단추만 끄고 까닭 한 줄
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
-import { api, notBuilt, type ApiFail } from '../../api';
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
+import type { RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
+import { api, notBuilt, type ApiFail, type PairingOffered } from '../../api';
 import { batPct, type User } from '../../fake';
 import { useLang } from '../../lang';
 import { EN_PAIR_STATUS } from '../../lang.en';
@@ -14,7 +14,7 @@ import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
 import { CODE_LAB, ConnectArt, qr } from '../phone-offer';
 import { Pick } from '../u4/pick';
-import { WifiStep } from './wifi-step';
+import { ConnectWifi, setupGraphic, WIFI_FAIL, WifiStep, type WifiCredentials } from './wifi-step';
 import './robot-add.css';
 
 const NOT_FOUND = '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.';
@@ -129,54 +129,56 @@ function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code
 }
 
 type QrPhase = 'read' | 'linking' | 'done';
+type ActiveQr = { offer: PairingOffered; art: ReturnType<typeof qr>; wifi: boolean };
 
-function Connect({ offer, left, ended, expired, phase, busy, sent, sending, showPhoneSend, phoneWhy, send, renew, code, why, bad }: {
-  offer: PairingOffered | null; left: number; ended: boolean; expired: boolean; phase: QrPhase | null; busy: boolean;
-  sent: { at: string; fresh: boolean } | null; sending: boolean; showPhoneSend: boolean; phoneWhy: string;
+function Connect({ active, left, ended, expired, phase, busy, refreshing, wifiSwitching, wifi, sent, sending, phoneWhy, send, renew, code, why, bad }: {
+  active: ActiveQr | null; left: number; ended: boolean; expired: boolean; phase: QrPhase | null; busy: boolean;
+  refreshing: boolean; wifiSwitching: boolean; wifi: ReactNode;
+  sent: { at: string; fresh: boolean } | null; sending: boolean; phoneWhy: string;
   send: () => void; renew: () => void; code: ReactNode; why: ReactNode; bad: boolean;
 }) {
   const lang = useLang();
-  const art = useMemo(() => offer && QR_CODE.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
-  const live = !!art && !expired && !ended && !phase;
+  const art = active?.art;
+  const live = !!art && !refreshing && !expired && !ended && !phase && !wifiSwitching;
   const waiting = live && !busy && !sending;
-  const retry = !phase && (expired || ended);
+  const retry = !refreshing && !phase && (expired || ended);
   const counter = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   const status = phase === 'read' ? '로봇이 읽음' : phase === 'linking' ? '연결 중' : phase === 'done' ? '끝'
     : sending ? '폰으로 보내는 중' : busy ? '확인하는 중' : expired ? '만료된 QR 은 보낼 수 없습니다'
     : ended ? 'QR 을 사용할 수 없습니다'
-    : live ? '인식 기다리는 중' : 'QR 을 만드는 중';
+    : wifiSwitching ? '현장 Wi-Fi에 연결 중' : art ? '인식 기다리는 중' : 'QR 을 만드는 중';
   const warning = why || phoneWhy;
   return <>
     <section className="addf-card addf-qr" data-u2-qr>
       <div className="addf-qr-stage">
         {art ? <svg className="addf-qr-code" role={live ? 'img' : undefined} aria-label={live ? '로봇 등록 QR' : undefined}
-          aria-hidden={live ? undefined : true} viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges">
+          data-wifi-qr={active?.wifi && live ? '' : undefined} aria-hidden={live ? undefined : true} viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges">
           <rect width={art.size} height={art.size} fill="white" /><path d={art.path} fill="#1f2421" /></svg> : <div className="addf-qr-code" aria-hidden="true" />}
         {retry && <div className="addf-qr-overlay">
           {expired && <strong role="status" data-u2-qr-state>QR 시간이 지났습니다</strong>}
           <button type="button" className="addf-pri" disabled={busy} data-u2-new onClick={renew}>새 QR 만들기</button>
         </div>}
       </div>
-      {live && <p className="addf-small" role="timer" data-u2-left>{`${counter} 남음 · 한 번만 씀`}</p>}
+      <p className="addf-small" role="timer" data-u2-left>{live && `${counter} 남음 · 한 번만 씀`}</p>
+      <p className="addf-small" aria-live="polite">{refreshing && art ? 'QR 바꾸는 중' : live && active?.wifi ? '현장 Wi-Fi 포함' : ''}</p>
     </section>
     <section className="addf-card addf-connect-side">
-      <h3 className="addf-stp">폰으로 보내서 로봇 얼굴에 비추기</h3>
+      {wifi}
+      <h3 className="addf-stp addf-scan-heading"><span aria-hidden="true">2</span>폰 화면을 로봇 얼굴 카메라에 비추기</h3>
       <div className="addf-scan" data-u2-scan>
         <ConnectArt />
         <div id="addf-connect-state" className="addf-scan-state" role="status" data-u2-qr-state data-u2-wait={waiting || undefined}>
-          {(waiting || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
+          {(waiting || wifiSwitching || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
           <div><strong>{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</strong>
             {waiting && <small>읽히면 다음으로</small>}
           </div>
         </div>
       </div>
-      {showPhoneSend && <>
-        <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
+      <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
           disabled={busy || !live || !!phoneWhy} aria-disabled={sent?.fresh || undefined}
           aria-describedby={warning ? 'addf-connect-state addf-connect-warning' : 'addf-connect-state'}
           onClick={send}>{PHONE}<span aria-live="polite">{sent?.fresh ? `폰에 보냄 · ${sent.at}` : sent ? '다시 보내기' : '폰으로 보내기'}</span></button>
-        <p className="addf-how" data-u2-how>{HOW}</p>
-      </>}
+      <p className="addf-how" data-u2-how>{!active?.wifi && HOW}</p>
       {code}
       {warning && <div id="addf-connect-warning" className="addf-state addf-connect-warning" data-bad={bad ? '' : undefined}>
         {why ?? <span data-u2-phone-why>{phoneWhy}</span>}
@@ -229,12 +231,17 @@ function Info({ user, robot, name, setName, owner, setOwner, mission, setMission
 
 export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const [state, setState] = useState<At>({ at: 'u2_connect' });
-  const [wired, setWired] = useState(false);
-  const [offer, setOffer] = useState<PairingOffered | null>(null), [gen, setGen] = useState(0), [clock, setClock] = useState(Date.now);
+  const [active, setActive] = useState<ActiveQr | null>(null), [gen, setGen] = useState(0), [clock, setClock] = useState(Date.now);
+  const [refreshing, setRefreshing] = useState(true), [wifiBlocked, setWifiBlocked] = useState(false);
+  const [wifiSwitching, setWifiSwitching] = useState(false);
+  const wifi = useRef<WifiCredentials | null>(null);
+  const issueLifetime = useRef<AbortController>();
+  const issuing = useRef<Promise<PairingOffered | null>>();
+  const offer = active?.offer;
   const [ended, setEnded] = useState(false), [phase, setPhase] = useState<QrPhase | null>(null);
   const [sent, setSent] = useState<{ at: string; fresh: boolean } | null>(null), [sending, setSending] = useState(false);
   const [phoneWhy, setPhoneWhy] = useState(phoneOff ? PHONE_OFF : '');
-  const showPhoneSend = wired && state.at === 'u2_connect';
+  const showPhoneSend = state.at === 'u2_connect';
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const working = useRef(false), linked = useRef(false), key = useRef('');
@@ -251,15 +258,33 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   };
   const left = offer ? Math.max(0, Math.ceil((Date.parse(offer.expires_at) - clock) / 1000)) : 0;
   const expired = !!offer && left === 0;
+  const renew = () => { setRefreshing(true); setGen((n) => n + 1); };
+  useEffect(() => {
+    if (showPhoneSend) return;
+    wifi.current = null;
+    setActive(null);
+  }, [showPhoneSend]);
+  const changeWifi = (next: WifiCredentials | null) => {
+    if (working.current || wifiBlocked || (wifi.current?.ssid === next?.ssid && wifi.current?.psk === next?.psk)) return;
+    wifi.current = next;
+    renew();
+  };
   useEffect(() => {
     if (!sent?.fresh || !showPhoneSend) return;
     const timer = setTimeout(() => setSent({ ...sent, fresh: false }), SENT_MS);
     return () => clearTimeout(timer);
   }, [sent, showPhoneSend]);
 
+  useEffect(() => {
+    const lifetime = new AbortController(), abort = () => lifetime.abort();
+    issueLifetime.current = lifetime;
+    cancel?.addEventListener('abort', abort, { once: true });
+    return () => { abort(); cancel?.removeEventListener('abort', abort); };
+  }, [cancel]);
+
   // 연결: QR 받기 → 1 초마다 읽음 확인. 읽히면 기본 이름으로 등록(confirm)하고 연결 점검으로. 10 초 동안 답이 없으면 서버 무응답 화면
   useEffect(() => {
-    if (state.at !== 'u2_connect' || !wired) return;
+    if (state.at !== 'u2_connect' || cancel?.aborted) return;
     const op = new AbortController(), abort = () => op.abort();
     cancel?.addEventListener('abort', abort, { once: true });
     let poll: ReturnType<typeof setTimeout> | undefined, expiry: ReturnType<typeof setTimeout> | undefined;
@@ -313,12 +338,15 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
           } else done();
           return;
         }
-        if (s.state !== 'WAITING') {
+        if (s.wifi_stage === 'RETURNED' || s.state !== 'WAITING') {
           stopClock();
           if (s.state === 'EXPIRED') setClock(deadline);
+          if (s.wifi_reason) setMessage(WIFI_FAIL[s.wifi_reason]);
+          setWifiSwitching(false);
           setEnded(true);
           return;
         }
+        setWifiSwitching(s.wifi_stage === 'SWITCHING');
       } catch (e) {
         const f = e as ApiFail;
         if (op.signal.aborted || linked.current || f.code === 'CANCELED') return;
@@ -342,12 +370,33 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       }
       retry();
     };
-    setOffer(null); setEnded(false); setPhase(null); setSent(null); setCodeWhy(''); setMessage('');
-    api.newPairingOffer(op.signal).then((o) => {
-      if (op.signal.aborted) return;
+    setRefreshing(true); setEnded(false); setPhase(null); setWifiSwitching(false); setSent(null); setCodeWhy(''); setMessage('');
+    const credentials = wifi.current, issueSignal = issueLifetime.current!.signal;
+    // 새 발급은 앞 QR을 폐기한다. 변경 중이던 요청이 서버에서 늦게 끝나도 새 요청과 순서가 뒤집히지 않게 한다.
+    const previous = issuing.current;
+    const request = async () => {
+      await previous?.catch(() => {});
+      if (op.signal.aborted) return null;
+      return credentials
+        ? api.newPairingOffer(issueSignal, { network: { ssid: credentials.ssid } })
+        : api.newPairingOffer(issueSignal);
+    };
+    const issued = request();
+    issuing.current = issued;
+    void issued.then((o) => {
+      if (!o || op.signal.aborted) return;
+      setRefreshing(false);
       const deadline = Date.parse(o.expires_at);
       if (!Number.isFinite(deadline) || !QR_CODE.test(o.code)) { setEnded(true); return; }
-      heard = Date.now(); setClock(heard); setOffer(o);
+      if (credentials && !o.setup) {
+        setWifiBlocked(true);
+        wifi.current = null;
+      }
+      const wifiArt = credentials && o.setup ? setupGraphic(o, credentials.ssid, credentials.psk, false) : null;
+      if (credentials && o.setup && !wifiArt) { setMessage(WIFI_FAIL.QR_INVALID); setEnded(true); return; }
+      heard = Date.now();
+      setClock(heard);
+      setActive({ offer: o, art: wifiArt ?? qr(o.code), wifi: !!wifiArt });
       const updateClock = () => {
         const now = Date.now();
         setClock(now);
@@ -356,18 +405,19 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       tick = setInterval(updateClock, POLL_MS);
       expiry = setTimeout(updateClock, Math.max(0, deadline - heard));
       if (heard + POLL_MS < deadline) poll = setTimeout(() => void read(o, deadline), POLL_MS);
-    }, (e: ApiFail) => {
+    }).catch((e: ApiFail) => {
       if (op.signal.aborted || e.code === 'CANCELED') return;
+      setRefreshing(false);
       if (e.status === 0) setState({ at: 'u2_4_check_blocked' }); else { setMessage(failText(e)); setEnded(true); }
     });
     return () => {
       abort(); clearTimeout(poll); stopClock(); clearTimeout(notice); clearTimeout(complete); clearTimeout(linkTimeout);
       cancel?.removeEventListener('abort', abort);
     };
-  }, [state.at, gen, cancel, wired]);
+  }, [state.at, gen, cancel]);
 
   const sendToPhone = async () => {
-    if (!showPhoneSend || working.current || !offer || ended || Date.now() >= Date.parse(offer.expires_at) || phoneWhy || sent?.fresh) return;
+    if (!showPhoneSend || working.current || refreshing || wifiSwitching || !offer || ended || Date.now() >= Date.parse(offer.expires_at) || phoneWhy || sent?.fresh) return;
     start(); setSending(true); setCodeWhy('');
     try {
       const { delivered } = await api.sendPairingToPhone(offer.offer_id, offer.code, cancel);
@@ -449,23 +499,10 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
       {big('다시 점검', { type: 'button', disabled: busy, 'data-u2-retry': '', onClick: () => { setState({ at: 'u2_connect' }); setGen((n) => n + 1); } })}</section>
   </Frame>;
 
-  if (state.at === 'u2_connect' && !wired) return <Frame at={state.at} step={0} close={close}>
-    <WifiStep cancel={cancel} skip={() => setWired(true)} linked={async (status, signal) => {
-      if (status.state === 'READ' && status.pairing_id && status.robot_serial) {
-        const robot = await api.confirmPairing(status.pairing_id, `Go2-${status.robot_serial.replace(/\D/g, '').slice(-4)}`, signal);
-        if (!signal.aborted) finishLink(robot, 'QR', status.robot_serial);
-      } else if (status.state === 'PAIRED' && status.robot_id) {
-        const robot = await api.robot(status.robot_id, signal);
-        if (!signal.aborted) finishLink(robot, 'QR');
-      }
-    }} />
-  </Frame>;
-
-  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close} backDisabled={busy} back={() => {
-    if (!working.current) { setOffer(null); setWired(false); }
-  }}>
-    <Connect offer={offer} left={left} ended={ended} expired={expired} phase={phase} busy={busy} sent={sent} sending={sending} showPhoneSend={showPhoneSend} phoneWhy={phoneWhy}
-      send={() => void sendToPhone()} renew={() => setGen((n) => n + 1)}
+  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close} backDisabled={busy}>
+    <Connect active={active} left={left} ended={ended} expired={expired} phase={phase} busy={busy} refreshing={refreshing}
+      wifiSwitching={wifiSwitching} wifi={<ConnectWifi blocked={wifiBlocked} busy={busy || wifiSwitching} change={changeWifi} />}
+      sent={sent} sending={sending} phoneWhy={phoneWhy} send={() => void sendToPhone()} renew={renew}
       bad={!!(codeWhy || message)}
       why={codeWhy ? <span role="alert" data-u2-code-why>{codeWhy}</span> : message ? <span role="alert">{message}</span> : null}
       code={<Code busy={busy} clear={clear} send={(c) => void claim(c)} />} />

@@ -3,7 +3,7 @@ import { create } from 'qrcode';
 import { api, type ApiFail, type PairingOffered, type PairingOfferStatus, type PairingWifiReason } from '../../api';
 import './wifi.css';
 
-const FAIL: Record<PairingWifiReason, string> = {
+export const WIFI_FAIL: Record<PairingWifiReason, string> = {
   NETWORK_NOT_FOUND: '망을 찾지 못했습니다. 로봇을 공유기 가까이 옮겨 다시 시도하세요.',
   AUTH_FAILED: '비밀번호가 맞지 않습니다. 비밀번호를 확인하고 새 QR을 만드세요.',
   TIMEOUT: '연결 시간이 지났습니다. 공유기 가까이에서 새 QR을 만드세요.',
@@ -28,9 +28,9 @@ export function qrGraphic(value: string) {
   return { size: modules.size + 8, path: path.join('') };
 }
 
-function setupGraphic({ setup }: PairingOffered, ssid: string, psk: string, moving: boolean) {
+export function setupGraphic({ setup, code }: PairingOffered, ssid: string, psk: string, moving: boolean) {
   if (!setup || setup.v !== 1 || setup.scheme !== 'foothold-setup:'
-    || setup.ssid !== ssid || !/^[\w-]{24}$/.test(setup.code)
+    || setup.ssid !== ssid || setup.code !== code || !/^[\w-]{24}$/.test(setup.code)
     || (setup.wifi_only === true) !== moving) return null;
   const payload = {
     v: setup.v, server: window.location.origin, code: setup.code, ssid: setup.ssid, psk,
@@ -39,6 +39,94 @@ function setupGraphic({ setup }: PairingOffered, ssid: string, psk: string, movi
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const data = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return qrGraphic(setup.scheme + data);
+}
+
+type WifiError = 'ssid' | 'psk';
+function wifiError(ssid: string, psk: string): WifiError | null {
+  if (ssid.startsWith('-') || /[\u0000-\u001f\u007f]/.test(ssid) || !ssid.length || new TextEncoder().encode(ssid).length > 32) return 'ssid';
+  if (!/^[\x20-\x7e]{8,63}$/.test(psk) && !/^[0-9a-fA-F]{64}$/.test(psk)) return 'psk';
+  return null;
+}
+
+function WifiFields({ fieldId, disabled, invalid, show, setShow, onChange }: {
+  fieldId: string; disabled: boolean; invalid: WifiError | null; show: boolean;
+  setShow: (value: boolean) => void; onChange: () => void;
+}) {
+  return <fieldset className="wifi-fields" disabled={disabled} onChange={onChange}>
+    <div className="addf-field"><label className="addf-lab" htmlFor={fieldId + '-ssid'}>망 이름</label>
+      <span className="wifi-input wifi-ssid">
+        <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0" /></svg>
+        <input className="addf-inp" id={fieldId + '-ssid'} name="ssid" data-wifi-ssid autoComplete="off" autoCapitalize="none" spellCheck={false}
+          aria-invalid={invalid === 'ssid' || undefined} aria-describedby={invalid === 'ssid' ? fieldId + '-error' : undefined} required />
+      </span>
+    </div>
+    <div className="addf-field"><label className="addf-lab" htmlFor={fieldId + '-psk'}>비밀번호</label>
+      <span className="wifi-input"><input className="addf-inp" id={fieldId + '-psk'} type={show ? 'text' : 'password'} name="wifi-password"
+        data-wifi-psk autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64}
+        aria-invalid={invalid === 'psk' || undefined} aria-describedby={invalid === 'psk' ? fieldId + '-error' : undefined} required />
+        <button type="button" className="wifi-eye" aria-label="비밀번호 보기" aria-pressed={show} onClick={() => setShow(!show)}>
+          <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="2.5" />{show && <path d="m4 4 16 16" />}</svg>
+        </button>
+      </span>
+    </div>
+  </fieldset>;
+}
+
+export type WifiCredentials = { ssid: string; psk: string };
+
+export function ConnectWifi({ blocked, busy, change }: {
+  blocked: boolean; busy: boolean; change: (wifi: WifiCredentials | null) => void;
+}) {
+  const fieldId = useId();
+  const form = useRef<HTMLFormElement>(null);
+  const [wired, setWired] = useState(false), [show, setShow] = useState(false);
+  const [invalid, setInvalid] = useState<WifiError | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (busy || blocked) clearTimeout(timer.current);
+    if (blocked) {
+      form.current?.reset();
+      setShow(false);
+      setInvalid(null);
+    }
+  }, [busy, blocked]);
+
+  const apply = () => {
+    const data = new FormData(form.current!);
+    const ssid = String(data.get('ssid') ?? ''), psk = String(data.get('wifi-password') ?? '');
+    if (!ssid || !psk) {
+      setInvalid(null);
+      change(null);
+      return;
+    }
+    const error = wifiError(ssid, psk);
+    setInvalid(error);
+    change(error ? null : { ssid, psk });
+  };
+
+  return <form ref={form} className="wifi-form wifi-connect" noValidate
+    onSubmit={(event) => { event.preventDefault(); if (!busy && !wired && !blocked) { clearTimeout(timer.current); apply(); } }}>
+    <h3 className="addf-stp"><span aria-hidden="true">1</span>현장 Wi-Fi</h3>
+    <WifiFields fieldId={fieldId} disabled={busy || wired || blocked} invalid={invalid} show={show} setShow={setShow}
+      onChange={() => {
+        setInvalid(null);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(apply, 500);
+      }} />
+    <div className="wifi-connect-options">
+      <label className="wifi-skip"><input type="checkbox" data-wifi-skip checked={wired || blocked} disabled={busy || blocked} onChange={(event) => {
+        clearTimeout(timer.current);
+        const checked = event.currentTarget.checked;
+        setWired(checked); setInvalid(null); setShow(false);
+        if (checked) change(null);
+        else timer.current = setTimeout(apply, 0);
+      }} />Wi-Fi 없이 (유선 · 이미 연결)</label>
+      {blocked && <p role="alert">이 서버는 아직 Wi-Fi QR 을 받지 않습니다.</p>}
+    </div>
+    {invalid && <p className="wifi-connect-error" id={fieldId + '-error'} role="alert">{invalid === 'ssid' ? '망 이름을 확인하세요.'
+      : '비밀번호는 8~63자의 영문·숫자·기호 또는 64자의 16진수로 입력하세요.'}</p>}
+  </form>;
 }
 
 type Graphic = ReturnType<typeof qrGraphic>;
@@ -87,12 +175,8 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
     const data = new FormData(event.currentTarget);
     const ssid = String(data.get('ssid') ?? '');
     let psk = String(data.get('wifi-password') ?? '');
-    if (ssid.startsWith('-') || /[\u0000-\u001f\u007f]/.test(ssid) || !ssid.length || new TextEncoder().encode(ssid).length > 32) {
-      setInvalid('ssid'); return;
-    }
-    if (!/^[\x20-\x7e]{8,63}$/.test(psk) && !/^[0-9a-fA-F]{64}$/.test(psk)) {
-      setInvalid('psk'); return;
-    }
+    const error = wifiError(ssid, psk);
+    if (error) { setInvalid(error); return; }
     // 입력 칸을 비우고, 서버 응답을 기다리는 동안의 지역 변수만 비밀번호를 가진다.
     event.currentTarget.reset();
     data.delete('wifi-password');
@@ -116,9 +200,9 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
       }
       const art = setupGraphic(offer, ssid, psk, !!robotId);
       psk = '';
-      if (!art) { fail(FAIL.QR_INVALID); return; }
+      if (!art) { fail(WIFI_FAIL.QR_INVALID); return; }
       const deadline = Date.parse(offer.expires_at);
-      if (!Number.isFinite(deadline) || deadline <= Date.now()) { fail(FAIL.QR_EXPIRED); return; }
+      if (!Number.isFinite(deadline) || deadline <= Date.now()) { fail(WIFI_FAIL.QR_EXPIRED); return; }
       setClock(Date.now());
       setView({ phase: 'waiting', art, ssid, expires: deadline });
       let lastResponse = Date.now(), phase: 'waiting' | 'switching' | 'joined' = 'waiting';
@@ -128,7 +212,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
           if (signal.aborted) return;
           lastResponse = Date.now();
           if (state.wifi_stage === 'RETURNED' || state.state === 'FAILED' || state.state === 'EXPIRED') {
-            fail((state.wifi_reason && FAIL[state.wifi_reason]) || (state.state === 'EXPIRED' ? FAIL.QR_EXPIRED : UNKNOWN));
+            fail((state.wifi_reason && WIFI_FAIL[state.wifi_reason]) || (state.state === 'EXPIRED' ? WIFI_FAIL.QR_EXPIRED : UNKNOWN));
             return;
           }
           if (robotId && state.wifi_only === true && state.state === 'PAIRED') {
@@ -143,7 +227,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
             catch { if (!signal.aborted) fail(UNKNOWN); }
             return;
           }
-          if (Date.now() >= deadline) { fail(FAIL.QR_EXPIRED); return; }
+          if (Date.now() >= deadline) { fail(WIFI_FAIL.QR_EXPIRED); return; }
           const next = state.wifi_stage === 'SWITCHING' ? 'switching' : state.wifi_stage === 'JOINED' ? 'joined' : phase;
           if (next !== phase) {
             phase = next;
@@ -153,7 +237,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
           if (signal.aborted) return;
           const status = (error as ApiFail).status;
           if (status || Date.now() >= deadline || Date.now() - lastResponse >= 10_000) {
-            fail(Date.now() >= deadline ? FAIL.QR_EXPIRED : status ? UNKNOWN : FAIL.SERVER_UNREACHABLE);
+            fail(Date.now() >= deadline ? WIFI_FAIL.QR_EXPIRED : status ? UNKNOWN : WIFI_FAIL.SERVER_UNREACHABLE);
             return;
           }
         }
@@ -164,7 +248,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
       if (signal.aborted) return;
       const status = (error as ApiFail).status;
       fail(robotId && status === 404 ? '이 로봇을 찾을 수 없습니다. 로봇 목록을 다시 확인하세요.'
-        : status === 0 ? FAIL.SERVER_UNREACHABLE : 'QR을 만들지 못했습니다. 잠시 뒤 다시 시도하세요.');
+        : status === 0 ? WIFI_FAIL.SERVER_UNREACHABLE : 'QR을 만들지 못했습니다. 잠시 뒤 다시 시도하세요.');
     } finally {
       psk = '';
     }
@@ -196,24 +280,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
       {view.phase === 'form' ? <>
         {!robotId && <h3>현장 Wi-Fi</h3>}
         <form noValidate onSubmit={(event) => void issue(event)}>
-          <fieldset className="wifi-fields" disabled={wired} onChange={() => setInvalid(null)}>
-            <div className="addf-field"><label className="addf-lab" htmlFor={fieldId + '-ssid'}>망 이름</label>
-              <span className="wifi-input wifi-ssid">
-                <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.86a10 10 0 0 1 14 0M8.5 16.43a5 5 0 0 1 7 0" /></svg>
-                <input className="addf-inp" id={fieldId + '-ssid'} name="ssid" data-wifi-ssid autoComplete="off" autoCapitalize="none" spellCheck={false}
-                  aria-invalid={invalid === 'ssid' || undefined} aria-describedby={invalid === 'ssid' ? fieldId + '-error' : undefined} required />
-              </span>
-            </div>
-            <div className="addf-field"><label className="addf-lab" htmlFor={fieldId + '-psk'}>비밀번호</label>
-              <span className="wifi-input"><input className="addf-inp" id={fieldId + '-psk'} type={show ? 'text' : 'password'} name="wifi-password"
-                data-wifi-psk autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={64}
-                aria-invalid={invalid === 'psk' || undefined} aria-describedby={invalid === 'psk' ? fieldId + '-error' : undefined} required />
-                <button type="button" className="wifi-eye" aria-label="비밀번호 보기" aria-pressed={show} onClick={() => setShow(!show)}>
-                  <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6-10-6-10-6Z" /><circle cx="12" cy="12" r="2.5" />{show && <path d="m4 4 16 16" />}</svg>
-                </button>
-              </span>
-            </div>
-          </fieldset>
+          <WifiFields fieldId={fieldId} disabled={wired} invalid={invalid} show={show} setShow={setShow} onChange={() => setInvalid(null)} />
           {skip && <label className="wifi-skip"><input type="checkbox" data-wifi-skip checked={wired} onChange={(event) => {
             setWired(event.currentTarget.checked); setInvalid(null); setShow(false);
           }} />Wi-Fi 없이 (유선 · 이미 연결)</label>}
@@ -251,7 +318,7 @@ export function WifiStep({ cancel, robotId, phone, skip, finish, linked }: Props
           </div> : <dl className="wifi-network"><dt>망 이름</dt><dd translate="no">{view.ssid}</dd></dl>)}
           <p className="wifi-notice" role="status">{remaining > 0 && view.phase !== 'joined' && <i className="wifi-spin" aria-hidden="true" />}{view.phase === 'joined' ? '현장 Wi-Fi에 연결했습니다.'
             : view.phase === 'switching' ? '로봇과 서버가 다시 연결되기를 기다리는 중'
-              : remaining ? '로봇이 QR을 읽기를 기다리는 중' : FAIL.QR_EXPIRED}</p>
+              : remaining ? '로봇이 QR을 읽기를 기다리는 중' : WIFI_FAIL.QR_EXPIRED}</p>
         </>}
     </section>
   </>;

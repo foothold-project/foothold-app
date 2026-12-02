@@ -75,12 +75,12 @@ function decode() {
   return JSON.parse(Buffer.from(value.slice('foothold-setup:'.length), 'base64url').toString('utf8'));
 }
 
-it.each([['PC', pc], ['phone', phone]] as const)('%s renders the registration QR locally and sends only the SSID', async (_device, view) => {
+it('phone renders the registration QR locally and sends only the SSID', async () => {
   const { issue, code } = issueOffer();
   const storage = vi.spyOn(Storage.prototype, 'setItem');
   const logs = ['log', 'warn', 'info', 'debug', 'error'].map((level) =>
     vi.spyOn(console, level as 'log').mockImplementation(() => {}));
-  await panel(view(), async (box) => {
+  await panel(phone(), async (box) => {
     expect(issue).not.toHaveBeenCalled();
     await enter(box);
     expect(issue).toHaveBeenCalledTimes(1);
@@ -95,40 +95,82 @@ it.each([['PC', pc], ['phone', phone]] as const)('%s renders the registration QR
   });
 });
 
-it('locks Wi-Fi fields in place, restores their values, and keeps the wired QR available', async () => {
-  const { issue } = issueOffer();
+it('PC starts with a wired QR and changes it in place after Wi-Fi input settles', async () => {
+  vi.useFakeTimers();
+  const { issue, code } = issueOffer();
+  const storage = vi.spyOn(Storage.prototype, 'setItem');
+  const send = vi.spyOn(api, 'sendPairingToPhone').mockResolvedValue({ delivered: 1 });
   await panel(pc(), async (box) => {
+    const left = box.querySelector('[data-u2-qr]');
+    const right = box.querySelector('.addf-connect-side');
+    const sendButton = box.querySelector<HTMLButtonElement>('[data-u2-phone]')!;
+    const digits = box.querySelectorAll('[data-u2-code]');
+    expect(digits).toHaveLength(6);
+    expect(sendButton.disabled).toBe(false);
+    expect(issue).toHaveBeenCalledOnce();
+    expect(qrInputs).toHaveBeenLastCalledWith(`foothold-offer:${code}`);
     const { ssid, psk } = await fillWifi(box);
+    await act(async () => vi.advanceTimersByTimeAsync(499));
+    expect(issue).toHaveBeenCalledOnce();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(issue).toHaveBeenCalledTimes(2);
+    expect(issue).toHaveBeenLastCalledWith(expect.any(AbortSignal), { network: { ssid: '현장망' } });
+    expect(decode()).toEqual({ v: 1, server: location.origin, code, ssid: '현장망', psk: secret });
+    expect(box.querySelector('[data-wifi-qr]')).toBeTruthy();
+    expect(box.querySelector('[data-wifi-make]')).toBeNull();
+    expect(box.querySelector('[data-u2-qr]')).toBe(left);
+    expect(box.querySelector('.addf-connect-side')).toBe(right);
+    expect(box.querySelector('[data-u2-phone]')).toBe(sendButton);
+    expect(box.querySelectorAll('[data-u2-code]')[0]).toBe(digits[0]);
+    expect(box.textContent).not.toContain(secret);
+    expect(JSON.stringify(storage.mock.calls)).not.toContain(secret);
+    await act(async () => sendButton.click());
+    expect(send.mock.calls).toEqual([['offer', code, undefined]]);
+
     const skip = box.querySelector<HTMLInputElement>('[data-wifi-skip]')!;
-    const make = box.querySelector<HTMLButtonElement>('[data-wifi-make]')!;
-    const eye = box.querySelector<HTMLButtonElement>('.wifi-eye')!;
-    const form = make.form!;
     const fieldset = ssid.closest('fieldset')!;
-    expect(fieldset.disabled).toBe(false);
     await act(async () => skip.click());
     expect(fieldset.disabled).toBe(true);
-    expect(fieldset.contains(psk)).toBe(true);
-    expect(fieldset.contains(eye)).toBe(true);
-    expect(fieldset.contains(skip)).toBe(false);
-    expect(fieldset.contains(make)).toBe(false);
-    expect(new FormData(form).has('ssid')).toBe(false);
-    expect(new FormData(form).has('wifi-password')).toBe(false);
+    expect(new FormData(psk.form!).has('wifi-password')).toBe(false);
+    expect(issue).toHaveBeenLastCalledWith(expect.any(AbortSignal));
+    expect(box.querySelector('[data-wifi-qr]')).toBeNull();
     await act(async () => skip.click());
+    await act(async () => vi.advanceTimersByTimeAsync(1));
     expect(fieldset.disabled).toBe(false);
     expect(ssid.value).toBe('현장망');
     expect(psk.value).toBe(secret);
-    await act(async () => skip.click());
-    await act(async () => make.click());
-    expect(issue).toHaveBeenCalledWith(expect.any(AbortSignal));
-    expect(box.querySelector('[data-u2-phone]')).toBeTruthy();
+    expect(box.querySelector('[data-wifi-qr]')).toBeTruthy();
   });
 });
 
-it.each([['PC', pc], ['phone', phone]] as const)('%s offers wired QR when the server omits Wi-Fi setup', async (_device, view) => {
+it('PC locks only Wi-Fi when the server replies with a wired offer', async () => {
+  vi.useFakeTimers();
+  const code = 'w'.repeat(24);
+  const issue = vi.spyOn(api, 'newPairingOffer').mockResolvedValue({
+    offer_id: 'offer', code, expires_at: new Date(Date.now() + 300_000).toISOString(),
+  });
+  await panel(pc(), async (box) => {
+    const wiredQr = box.querySelector('[aria-label="로봇 등록 QR"]');
+    const send = box.querySelector<HTMLButtonElement>('[data-u2-phone]')!;
+    const { ssid, psk } = await fillWifi(box);
+    await act(async () => vi.advanceTimersByTimeAsync(500));
+    expect(box.querySelector('[role="alert"]')?.textContent).toBe('이 서버는 아직 Wi-Fi QR 을 받지 않습니다.');
+    expect(ssid.closest('fieldset')?.disabled).toBe(true);
+    expect(psk.value).toBe('');
+    expect(box.querySelector('[data-wifi-qr]')).toBeNull();
+    expect(box.querySelector('[aria-label="로봇 등록 QR"]')).toBe(wiredQr);
+    expect(send.disabled).toBe(false);
+    expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(6);
+    expect(issue).toHaveBeenCalledTimes(2);
+    expect(qrInputs).toHaveBeenLastCalledWith(`foothold-offer:${code}`);
+  });
+});
+
+it('phone offers wired QR when the server omits Wi-Fi setup', async () => {
   const issue = vi.spyOn(api, 'newPairingOffer').mockResolvedValue({
     offer_id: 'offer', code: 'w'.repeat(24), expires_at: new Date(Date.now() + 300_000).toISOString(),
   });
-  await panel(view(), async (box) => {
+  await panel(phone(), async (box) => {
     await enter(box);
     const alert = box.querySelector('[role="alert"]')!;
     expect(alert.textContent).toBe('이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요');
@@ -183,7 +225,8 @@ it.each([
     wifi_stage: 'RETURNED', wifi_reason, wifi_only: false,
   });
   await panel(pc(), async (box) => {
-    await enter(box);
+    await fillWifi(box);
+    await act(async () => vi.advanceTimersByTimeAsync(500));
     await act(async () => vi.advanceTimersByTimeAsync(1000));
     expect(box.querySelector('[role="alert"]')?.textContent).toBe(message);
     expect(box.querySelector('[data-wifi-qr]')).toBeNull();
