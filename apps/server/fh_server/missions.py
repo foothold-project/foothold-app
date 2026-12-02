@@ -252,6 +252,8 @@ def install(app, DB, Identity, fail, authorize, event, page):
                 if not devices and robot.last_seen_at is None:
                     devices = None
         caps = execution_capabilities(app.state.realtime, robot_id) if robot_id else None
+        physical_robot = robot_id is not None and not simulation
+
         def unavailable(required, capability=None):
             if map_reason:
                 return map_reason
@@ -272,6 +274,8 @@ def install(app, DB, Identity, fail, authorize, event, page):
             return reason
         items = []
         for key, label in LABELS.items():
+            physical_reason = (f'실기 임무에서 {label}을 지원하지 않습니다'
+                               if physical_robot and key in ('OPERATOR_CONFIRM', 'SENSOR_LOG') else None)
             step = C.MissionStep(action=key)
             options = []
             parameter = {'PHOTO': 'camera', 'SENSOR_LOG': 'device'}.get(key)
@@ -280,17 +284,18 @@ def install(app, DB, Identity, fail, authorize, event, page):
                     choice = C.MissionStep(action=key, params={parameter: value})
                     required = requirements(choice)
                     capability = C.mission_capabilities([choice])[0] if simulation or key == 'PHOTO' else None
-                    reason = unavailable(required, capability)
+                    reason = physical_reason or unavailable(required, capability)
                     options.append(C.ActionOption(param=parameter, value=value, requires=required,
                         available=reason is None, why_unavailable=reason))
                 # Only unconditional requirements belong on the action itself.
                 required = sorted(set.intersection(*(set(o.requires) for o in options)))
-                reason = None if any(o.available for o in options) else '; '.join(
-                    f'{option.value}: {option.why_unavailable}' for option in options)
+                reason = physical_reason
+                if reason is None and not any(o.available for o in options):
+                    reason = '; '.join(f'{option.value}: {option.why_unavailable}' for option in options)
             else:
                 required = requirements(step)
                 capability = C.mission_capabilities([step])[0] if simulation or key == 'WAIT' else None
-                reason = unavailable(required, capability)
+                reason = physical_reason or unavailable(required, capability)
             items.append(C.Action(key=key, label=label, params=step.params, requires=required,
                 available=reason is None, why_unavailable=reason, options=options))
         return items

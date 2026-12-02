@@ -1,7 +1,13 @@
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import create_engine
+from sqlalchemy.orm import Session
 
 from apps.contracts import models as C
+from apps.server.fh_server.models import MapVersion, Robot, Upload
+from apps.server.fh_server.runs import ReportRejected, fixed_scenario, reject
 from .test_maps import P, auth, maps
 from .test_missions import setup_scenario
 from .test_runs import scenario
@@ -16,6 +22,55 @@ def test_preview_rehearsal_can_use_proven_simulation_map(scenario):
                            params={'simulation_robot_id': s['seeded']['robots']['mine']})
     assert response.status_code == 200, response.text
     assert response.json()['rehearsal_blockers'] == []
+
+
+@pytest.mark.parametrize('mismatch', ['missing_proof', 'wrong_world'])
+def test_preview_rejects_unproven_simulation_map(scenario, mismatch):
+    s = scenario
+    client, headers = s['client'], auth(s['client'])
+    point = s['body']['waypoints'][0]
+    rid = s['seeded']['robots']['mine']
+    engine = create_engine(s['seeded']['urls']['migrate'])
+    try:
+        with Session(engine) as db, db.begin():
+            if mismatch == 'missing_proof':
+                version = db.get(MapVersion, UUID(point['map_version_id']))
+                upload = db.get(Upload, version.upload_id)
+                upload.metadata_json = {key: value for key, value in upload.metadata_json.items()
+                                        if key != 'connected_gt'}
+            else:
+                db.get(Robot, rid).sim_world_id = 'another-world'
+    finally:
+        engine.dispose()
+    response = client.post(P + '/scenarios/preview', headers=headers, json=s['body'],
+                           params={'simulation_robot_id': rid})
+    assert response.status_code == 200, response.text
+    assert response.json()['rehearsal_blockers'] == [
+        {'code': 'MAP_PROOF_UNAVAILABLE', 'floor_id': point['floor_id']}]
+
+
+def test_fixed_rehearsal_plan_rejects_different_target_map_version(scenario):
+    s = scenario
+    caps = C.ExecutionCapabilities(contract='scenario/2', revision=7, actions=[
+        C.ExecutionCapability(key=key, state='SUPPORTED', reason=None) for key in ('wait', 'photo.rgb')])
+    with s['factory']() as db:
+        robot = db.get(Robot, s['seeded']['robots']['mine'])
+        identifier = UUID(s['started']['scenario_id'])
+        correct = UUID(s['started']['map_version_id'])
+        fixed_scenario(db, robot, identifier, 1, reject, capabilities=caps, revision=7,
+                       simulation_map_version_id=correct)
+        with pytest.raises(ReportRejected, match='^RUN_REPORT_MAP$'):
+            fixed_scenario(db, robot, identifier, 1, reject, capabilities=caps, revision=7,
+                           simulation_map_version_id=uuid4())
+
+
+def test_sim_action_catalog_requires_robot_scope(scenario):
+    s = scenario
+    client = s['client']
+    params = {'robot_id': s['seeded']['robots']['mine'],
+              'map_version_id': s['started']['map_version_id']}
+    assert client.get(P + '/actions', headers=auth(client, 'two'), params=params).status_code == 404
+    assert client.get(P + '/actions', headers=auth(client, 'one'), params=params).status_code == 200
 
 
 def test_preview_and_agent_plan_reject_mapped_floor_transition_or_missing_twin(maps, seeded):
@@ -74,18 +129,26 @@ def test_action_catalog_uses_robot_executor_and_map_proof(scenario):
     rid = str(s['seeded']['robots']['mine'])
     map_id = s['body']['waypoints'][0]['map_version_id']
     rt = client.app.state.realtime
-    rt.agents[rid] = SimpleNamespace(closing=False, simulation=True, state={
+    peer = SimpleNamespace(closing=False, simulation=True, state={
         'devices': [{'kind': 'BATTERY', 'state': 'OK'}, {'kind': 'LIDAR', 'state': 'OK'},
                     {'kind': 'CAMERA_RGB', 'state': 'OK'}],
         'execution_capabilities': {'contract': 'scenario/2', 'revision': 1, 'actions': [
             {'key': key, 'state': 'SUPPORTED', 'reason': None} for key in ('wait', 'sensor_log.battery')]}})
+    rt.agents[rid] = peer
     try:
-        response = client.get(P + '/actions', headers=headers, params={'robot_id': rid, 'map_version_id': map_id})
+        params = {'robot_id': rid, 'map_version_id': map_id}
+        response = client.get(P + '/actions', headers=headers, params=params)
         assert response.status_code == 200, response.text
         items = {a['key']: a for a in response.json()}
         assert items['WAIT']['available']
         assert not items['PHOTO']['available'] and not items['OPERATOR_CONFIRM']['available']
         assert [o['value'] for o in items['SENSOR_LOG']['options'] if o['available']] == ['battery']
+        caps = peer.state['execution_capabilities']
+        caps['revision'] += 1
+        caps['actions'].append({'key': 'operator_confirm', 'state': 'SUPPORTED', 'reason': None})
+        response = client.get(P + '/actions', headers=headers, params=params)
+        assert response.status_code == 200, response.text
+        assert next(a for a in response.json() if a['key'] == 'OPERATOR_CONFIRM')['available']
         assert client.get(P + '/actions', headers=headers, params={
             'robot_id': rid, 'map_version_id': uuid4()}).status_code == 404
     finally:

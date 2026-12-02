@@ -64,9 +64,8 @@ def test_actions_inventory_scope_and_live_hello(client, seeded):
         db.commit()
     engine.dispose()
     stored = client.get(P + '/actions', params={'robot_id': rid}, headers=headers).json()
-    assert not stored[0]['available'] and not stored[1]['available'] and stored[3]['available']
-    lidar = next(o for o in stored[3]['options'] if o['value'] == 'lidar')
-    assert not lidar['available'] and 'LIDAR' in lidar['why_unavailable']
+    assert all(not a['available'] for a in stored)
+    assert all(o['why_unavailable'] for o in stored[3]['options'])
     client.app.state.realtime.agents[rid] = SimpleNamespace(closing=False, state={'devices': [],
         'execution_capabilities': {'contract': 'scenario/2', 'revision': 1, 'actions': [
             {'key': 'wait', 'state': 'SUPPORTED', 'reason': None},
@@ -79,6 +78,33 @@ def test_actions_inventory_scope_and_live_hello(client, seeded):
     for identifier in (seeded['robots']['theirs'], seeded['robots']['foreign'], uuid4()):
         response = client.get(P + '/actions', params={'robot_id': str(identifier)}, headers=headers)
         assert response.status_code == 404 and response.json()['error']['code'] == 'NOT_FOUND'
+
+
+@pytest.mark.parametrize('advertises_simulation_actions', [False, True])
+def test_real_action_catalog_requires_an_executable_path_even_with_healthy_devices(
+        client, seeded, advertises_simulation_actions):
+    rid = str(seeded['robots']['mine'])
+    agents = client.app.state.realtime.agents
+    capabilities = ['wait', 'photo.rgb']
+    if advertises_simulation_actions:
+        capabilities += ['operator_confirm', *(f'sensor_log.{d}' for d in ('rgb', 'depth', 'lidar', 'battery'))]
+    agents[rid] = SimpleNamespace(closing=False, simulation=False, state={
+        'devices': [{'kind': kind, 'state': 'OK'}
+                    for kind in ('CAMERA_RGB', 'CAMERA_DEPTH', 'LIDAR', 'BATTERY')],
+        'execution_capabilities': {'contract': 'scenario/2', 'revision': 1, 'actions': [
+            {'key': key, 'state': 'SUPPORTED', 'reason': None} for key in capabilities]}})
+    try:
+        response = client.get(P + '/actions', params={'robot_id': rid}, headers=auth(client, 'one'))
+        assert response.status_code == 200, response.text
+        actions = {item['key']: item for item in response.json()}
+        assert actions['PHOTO']['available'] and actions['WAIT']['available']
+        for key in ('OPERATOR_CONFIRM', 'SENSOR_LOG'):
+            assert not actions[key]['available'] and actions[key]['why_unavailable']
+        options = actions['SENSOR_LOG']['options']
+        assert {o['value'] for o in options} == {'rgb', 'depth', 'lidar', 'battery'}
+        assert all(not o['available'] and o['why_unavailable'] for o in options)
+    finally:
+        agents.pop(rid)
 
 
 def test_mission_versions_conflicts_archive_permissions_events(client, seeded):

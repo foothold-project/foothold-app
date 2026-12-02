@@ -17,6 +17,7 @@ from apps.contracts.models import MediaPointCloudHeader, MediaStatus
 from foothold_agent.go2_direct.media import Publisher
 from foothold_agent.link.client import Settings
 from foothold_agent.mujoco_bridge import media as M
+from foothold_agent.mujoco_bridge.camera import SimCamera
 
 
 def box_map(half=4.0, res=.05):
@@ -241,6 +242,7 @@ class FakeNode:
     def __init__(self, *args, **kwargs):
         self.inputs = SimpleNamespace(telemetry=SimpleNamespace(snapshot=lambda: {}),
                                       device_observations=lambda: [])
+        self.camera = SimCamera(self.action)
 
     async def start(self, on_state, **kwargs):
         return object()

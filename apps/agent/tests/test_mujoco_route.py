@@ -175,6 +175,13 @@ def test_arrival_aligns_to_wrapped_heading_in_place(r):
     assert abs(math.remainder(yaw - heading, math.tau)) <= .15
 
 
+def test_arrival_heading_already_within_tolerance_across_angle_seam():
+    from foothold_agent.mujoco_bridge.route import Follower
+
+    follower = Follower()
+    assert follower.align(math.pi - .01, -math.pi + .01, .15) is None
+
+
 def test_arrival_yaw_timeout_fails_and_stops(r):
     sim, local = rig(r, [(1., 1.)])
     local.yaw_timeout_s = 1.2

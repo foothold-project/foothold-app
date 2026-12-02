@@ -401,3 +401,32 @@ def test_sensor_log_without_measured_values_fails(step_env):
     runner.tick()
     assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
     assert runner.results[0].get('sensor_log') is None
+
+
+@pytest.mark.parametrize('invalid', [-.001, 100.001, float('nan'), float('inf'), float('-inf')])
+def test_sensor_log_ignores_invalid_battery_values(step_env, invalid):
+    clock, _, _, _, _ = step_env
+    support = ExecutionSupport(now=clock, battery_sample=lambda: invalid)
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=[dict(action='SENSOR_LOG', params=dict(device='battery', seconds=1))],
+                        now=clock)
+    runner.tick()
+    clock.t += 1
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'DEVICE_UNAVAILABLE'
+    assert 'sensor_log' not in runner.results[0]
+
+
+@pytest.mark.parametrize('device', ['rgb', 'depth', 'lidar'])
+def test_battery_executor_rejects_other_sensor_logs(step_env, device):
+    from foothold_agent.executor.scenario import validate_steps
+
+    clock, _, _, _, _ = step_env
+    steps = [dict(action='SENSOR_LOG', params=dict(device=device, seconds=1))]
+    with pytest.raises(ValueError, match='EXECUTION_UNAVAILABLE'):
+        validate_steps(dict(mission_steps=steps, required_capabilities=['sensor_log.battery']), battery_log=True)
+    support = ExecutionSupport(now=clock, battery_sample=lambda: pytest.fail('sampled the wrong device'))
+    runner = StepRunner(support, org=str(uuid4()), robot=str(uuid4()), run=str(uuid4()),
+                        waypoint=0, steps=steps, now=clock)
+    runner.tick()
+    assert runner.done and runner.results[0]['failure_code'] == 'UNSUPPORTED'

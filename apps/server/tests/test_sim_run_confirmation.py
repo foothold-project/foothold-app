@@ -1,14 +1,21 @@
 """Durable simulation confirmation request and authorized reply."""
+from datetime import timedelta
 from uuid import uuid4
 
+import pytest
+
 from apps.contracts import models as C
+from apps.server.fh_server import run_confirmations
+from apps.server.fh_server.runs import record
 from .test_maps import P, auth, maps
 from .test_missions import make_mission
 from .test_photos import photos_record, waypoint
+from .test_run_resume_point import revisited
 from .test_runs import event, save, scenario, update
 
 
-def test_confirmation_is_bound_to_fixed_step_robot_and_operator(scenario):
+@pytest.fixture
+def confirmation(scenario):
     s = scenario
     client, headers = s['client'], auth(s['client'])
     prompt = '계기판을 확인했습니까?'
@@ -22,14 +29,30 @@ def test_confirmation_is_bound_to_fixed_step_robot_and_operator(scenario):
     caps = C.ExecutionCapabilities(contract='scenario/2', revision=7, actions=[
         C.ExecutionCapability(key='operator_confirm', state='SUPPORTED', reason=None)])
     assert photos_record(s, event(s), caps)['t'] == 'run.recorded'
+    request = dict(run_id=s['started']['run_id'], request_id=str(uuid4()),
+                   waypoint_idx=0, step_idx=0, prompt=prompt)
+    return s, client, headers, request
+
+
+def performing(s):
     assert save(s, waypoint(s, 'RUN_WAYPOINT_ARRIVED', 2))['t'] == 'run.recorded'
     assert save(s, update(s, seq=3, status='PERFORMING'))['t'] == 'run.recorded'
-    run, request_id = s['started']['run_id'], str(uuid4())
-    request = dict(run_id=run, request_id=request_id, waypoint_idx=0, step_idx=0, prompt=prompt)
+
+
+def confirmation_result(request_id):
+    return dict(mode='EXECUTED', run_contract='scenario/2', execution_capability_revision=7, steps=[
+        dict(step_idx=0, action='OPERATOR_CONFIRM', source=None, status='SUCCEEDED', failure_code=None,
+             failure_reason=None, photo=None, confirmation_id=request_id)])
+
+
+def test_confirmation_is_bound_to_fixed_step_robot_and_operator(confirmation):
+    s, client, headers, request = confirmation
+    performing(s)
+    run, request_id = request['run_id'], request['request_id']
     assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 4, request))['t'] == 'run.recorded'
     events = client.get(P + '/events', headers=headers).json()['items']
     seen = next(x for x in events if x['code'] == 'RUN_CONFIRMATION_REQUESTED')
-    assert seen['data']['prompt'] == prompt and seen['data']['request_id'] == request_id
+    assert seen['data']['prompt'] == request['prompt'] and seen['data']['request_id'] == request_id
 
     path = P + f'/runs/{run}/confirmations/{request_id}'
     agent_path = path.replace(P, P + '/agent')
@@ -45,11 +68,76 @@ def test_confirmation_is_bound_to_fixed_step_robot_and_operator(scenario):
     assert client.post(path, headers=headers, json={'approved': False}).status_code == 409
     assert client.get(agent_path, headers=agent).json() == {'approved': True}
 
-    result = dict(mode='EXECUTED', run_contract='scenario/2', execution_capability_revision=7, steps=[
-        dict(step_idx=0, action='OPERATOR_CONFIRM', source=None, status='SUCCEEDED', failure_code=None,
-             failure_reason=None, photo=None, confirmation_id=request_id)])
+    result = confirmation_result(request_id)
     forged = {**result, 'steps': [{**result['steps'][0], 'confirmation_id': str(uuid4())}]}
     assert save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', 5, results=forged))['code'] == 'RUN_REPORT_PLAN'
     assert save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', 6, results=result))['t'] == 'run.recorded'
     assert sum(x['code'] == 'RUN_CONFIRMATION_ANSWERED'
                for x in client.get(P + '/events', headers=headers).json()['items']) == 1
+
+
+def test_confirmation_request_requires_active_fixed_step_and_unique_id(confirmation):
+    s, _, _, request = confirmation
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 2, request))['code'] == 'RUN_REPORT_PLAN'
+    assert save(s, waypoint(s, 'RUN_WAYPOINT_ARRIVED', 3))['t'] == 'run.recorded'
+    assert save(s, update(s, seq=4, status='PERFORMING'))['t'] == 'run.recorded'
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 5, {**request, 'prompt': '다른 질문'}))[
+        'code'] == 'RUN_REPORT_PLAN'
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 6, request))['t'] == 'run.recorded'
+    # A new transport sequence rules out replay deduplication as the cause.
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 7, request))['code'] == 'RUN_REPORT_PLAN'
+
+
+def test_history_cannot_create_confirmation_request(confirmation):
+    s, _, _, request = confirmation
+    performing(s)
+    message = event(s, 'RUN_CONFIRMATION_REQUESTED', 4, request)
+    rejected = record(s['factory'], s['seeded']['org'], str(s['seeded']['robots']['mine']),
+                      message, history_at=run_confirmations.now() - timedelta(seconds=1))
+    assert rejected['code'] == 'RUN_REPORT_PLAN'
+
+
+@pytest.mark.parametrize('closed_by', ['newer_request', 'deadline', 'left_waypoint'])
+def test_answer_requires_latest_active_request_before_deadline(confirmation, monkeypatch, closed_by):
+    s, client, headers, request = confirmation
+    performing(s)
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 4, request))['t'] == 'run.recorded'
+    if closed_by == 'newer_request':
+        newer = {**request, 'request_id': str(uuid4())}
+        assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 5, newer))['t'] == 'run.recorded'
+    elif closed_by == 'deadline':
+        from apps.server.fh_server.models import Event
+        from .test_runs import stored
+
+        requested_at = next(row.at for row in stored(s, Event) if row.code == 'RUN_CONFIRMATION_REQUESTED')
+        deadline = requested_at + timedelta(seconds=C.RUN_CONFIRMATION_TIMEOUT_S)
+        monkeypatch.setattr(run_confirmations, 'now', lambda: deadline)
+    else:
+        assert save(s, update(s, seq=5, status='MOVING'))['t'] == 'run.recorded'
+
+    path = P + '/runs/{run_id}/confirmations/{request_id}'.format(**request)
+    response = client.post(path, headers=headers, json={'approved': True})
+    assert response.status_code == 409 and response.json()['error']['code'] == 'RUN_CONFIRMATION_CLOSED'
+
+
+@pytest.mark.parametrize('invalid', ['declined', 'previous_visit', 'superseded'])
+def test_confirmation_receipt_cannot_attest_success(confirmation, invalid):
+    s, client, headers, request = confirmation
+    performing(s)
+    assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 4, request))['t'] == 'run.recorded'
+    path = P + '/runs/{run_id}/confirmations/{request_id}'.format(**request)
+    approved = invalid != 'declined'
+    response = client.post(path, headers=headers, json={'approved': approved})
+    assert response.status_code == 200 and response.json() == {'approved': approved}
+
+    seq = 5
+    if invalid == 'previous_visit':
+        assert save(s, event(s, 'RUN_WAYPOINT_REVISITED', 5, revisited(s, 5)))['t'] == 'run.recorded'
+        assert save(s, waypoint(s, 'RUN_WAYPOINT_ARRIVED', 6))['t'] == 'run.recorded'
+        seq = 7
+    elif invalid == 'superseded':
+        newer = {**request, 'request_id': str(uuid4())}
+        assert save(s, event(s, 'RUN_CONFIRMATION_REQUESTED', 5, newer))['t'] == 'run.recorded'
+        seq = 6
+    result = confirmation_result(request['request_id'])
+    assert save(s, waypoint(s, 'RUN_WAYPOINT_RECORDED', seq, results=result))['code'] == 'RUN_REPORT_PLAN'
