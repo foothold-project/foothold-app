@@ -11,6 +11,7 @@ import { en } from '../lang';
 import { Settings } from '../screens/settings';
 import uiCss from '../proto/ui.css?raw';
 import { setStage } from '../stage';
+import { rt } from '../rt';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -269,6 +270,16 @@ describe('서버 값이 없는 칸(u9_4 · u9_5 · u9_6 · u9_7 · u9_8): 지어
     expect(calls.filter((c) => c.url.pathname.endsWith('/me')).length - pings).toBe(5);   // 누르면 다섯 번 다시 잼
     expect($('[data-u9-ping]').textContent).toMatch(/^서버까지 연결됨5 번 잰 가운데 값\d+ ms$/);
     expect(pane('끊겼을 때').textContent).not.toContain('핫스팟으로 바꾸기');
+  });
+  it('현장 연결: 실시간이 끊기면 서버 점검을 새로 함(지난 「연결됨」 이 남지 않음)', async () => {
+    serve(r()); await open(ADMIN, 'network');
+    const pings = calls.filter((c) => c.url.pathname.endsWith('/me')).length;
+    const spy = vi.spyOn(rt, 'link').mockReturnValue({ at: 'lost' } as ReturnType<typeof rt.link>);
+    try {
+      await click($('[data-u9-net-add]'));   // 다시 그리기만(서버 기능이 없어 까닭 한 줄)
+      expect($('[data-ck="live"]').textContent).toContain('실시간 연결 끊김');
+      expect(calls.filter((c) => c.url.pathname.endsWith('/me')).length - pings).toBe(5);
+    } finally { spy.mockRestore(); }
   });
   it('알림: 배터리 주의 = 조직 설정 값, 관절 온도 단계는 시안 값 50 · 60 · 70 °C, 미지원 항목은 변경 불가로 표시', async () => {
     serve(r()); await open(ADMIN, 'alerts');

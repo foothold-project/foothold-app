@@ -155,6 +155,9 @@ export function Network({ admin, cancel, mobile = false, online, total }: { admi
   const link = rt.link(), live = link.at === 'open', cut = link.at === 'lost' || link.at === 'denied', net = typeof navigator === 'undefined' || navigator.onLine !== false;
   const cuts = linkCuts(), since = cut && cuts[0]?.end == null ? cuts[0]?.start : undefined;
   const down = !!ping.err || cut;
+  // 실시간 연결이 끊기거나 다시 붙으면 서버 점검을 새로 함(지난 점검의 「연결됨」 이 끊긴 동안 남지 않게)
+  const wasCut = useRef(cut);
+  useEffect(() => { if (wasCut.current !== cut) { wasCut.current = cut; setCheck((n) => n + 1); } }, [cut]);
   // 끊긴 동안은 남은 초가 줄어들게 1 초마다 다시 그림
   const [, tick] = useState(0);
   useEffect(() => { if (!cut) return; const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, [cut]);
