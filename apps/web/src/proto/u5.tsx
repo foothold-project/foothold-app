@@ -324,6 +324,10 @@ export function wallBlocks(wall: readonly TileFacts[], size = WALL_MAX): { shift
   for (const k of ['duty', 'rest'] as const) for (let i = 0; i < sh[k].length; i += size) out.push({ shift: k, robots: sh[k].slice(i, i + size) });
   return out;
 }
+/** 걸러 1 · 2 대(2 분할 · 팀장 11/30 03:25): 두 대가 근무조 · 대기조로 갈려도 한 장에 나란히(장부 G9 · 전에는 한 장에 한 대만 반쪽) */
+export function splitBlocks(blocks: ReturnType<typeof wallBlocks>, split: boolean): { shift: 'duty' | 'rest' | 'both'; robots: TileFacts[] }[] {
+  return split && blocks.length > 1 ? [{ shift: 'both', robots: blocks.flatMap((b) => b.robots) }] : blocks;
+}
 /** 타일 칸 배치. 8 대까지는 시안 그대로(2×2 · 4×2). 9 대부터는 시안 한 칸(357.5 × 440)을 줄여 가장 크게 들어가는 열 · 줄을 고르고,
  *  남는 칸이 생기면 줄마다 대수를 고르게 나눠(예: 9 대 = 5 + 4) 빈 칸 없이 한 줄을 꽉 채운다(span = 각 타일이 차지하는 칸 수, 열 = 줄별 대수의 최소공배수) */
 /** 타일 벽 높이: 시안 무대 1080 - 위 156 - 아래 24. 무대가 세로로 늘면(stage.ts · 16:10 · 4:3) 그만큼 커짐 */
@@ -852,7 +856,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const lines = [...runRoutes].flatMap(([id, r]) => routeLines(id, r));
   const wall = wallOrder(shown), pageSize = small ? SMALL_WALL_MAX : WALL_MAX;
   // 장 = 조 묶음(wallBlocks). 크게 = 한 장에 한 묶음, 작게 = 한 장에 두 묶음
-  const blocks = wallBlocks(wall), per = small ? 2 : 1;
+  const blocks = splitBlocks(wallBlocks(wall), pick.length > 0 && wall.length <= 2 && !small), per = small ? 2 : 1;
   const pageTotal = Math.max(1, Math.ceil(blocks.length / per));
   const hasTiles = view === 'tiles' && wall.length > 0;
   const start = turn.start < pageTotal * pageSize ? turn.start : Math.max(0, (pageTotal - 1) * pageSize);
@@ -897,10 +901,10 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
   const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');
   const faceTo = faceNext(front, wall.some((f) => f.onRun));
   // 한 묶음(조 머리 + 칸). 크게 = 한 장에 한 묶음(8 칸), 작게 = 한 장에 두 묶음(시안 A · 근무조 8 + 대기조 8 · 4 열 × 2 줄씩). 머리 이름 = 그 묶음의 조(wallBlocks)
-  const block = (group: TileFacts[], shift: 'duty' | 'rest', out: boolean) => {
+  const block = (group: TileFacts[], shift: 'duty' | 'rest' | 'both', out: boolean) => {
     const g = small ? { cols: SMALL_COLS, rows: 2, units: undefined, span: undefined } : largeGrid;
     const firstRowFlag = group.slice(0, g.cols).some((f) => f.flag);
-    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{shift === 'duty' ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
+    return <><div className="identity" data-first-row-flag={firstRowFlag || undefined}><h2>{shift === 'both' ? '근무조 · 대기조' : shift === 'duty' ? '근무조' : '대기조'}</h2><span>{group.length}{' 대'}</span></div>
       <div className={`wall${split && !small ? ' split' : ''}${small ? ' small' : ''}`} data-split={split && !small ? group.length : undefined}
         style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`, gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,1fr)' : '1fr'})` }}
         aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>

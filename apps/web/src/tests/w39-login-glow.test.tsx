@@ -55,6 +55,11 @@ it.each([
     return [Number(contact.getAttribute('opacity')), Number(card!.style.getPropertyValue('--login-pulse'))];
   }
   frame(0);
+  // 밝음 = 발자국이 찍힌 뒤 한동안 남아 다가오는 자국이 보임(장부 D1) · 어둠 = 빛 점이 바로 사라짐
+  const firstStep = route!.querySelector('g')!;
+  frame(540);
+  if (tone === 'light') expect(Number(firstStep.getAttribute('opacity'))).toBeGreaterThan(.5);
+  else expect(Number(firstStep.getAttribute('opacity'))).toBe(0);
   expect(frame(2140)).toEqual([0, 0]);
   expect(frame(2160)).toEqual([0.35, 0.12]);
   expect(frame(2960)[1]).toBeCloseTo(1);

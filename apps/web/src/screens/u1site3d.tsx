@@ -23,6 +23,14 @@ export type Sight = 'follow' | 'top' | '3d';
 export const SIGHT_EL: Record<Sight, number> = { follow: 50, '3d': 24, top: 89 };
 export const FOV = 40, D_MIN = 60, D_MAX = 520;
 /** 로봇 둘레 거리: 남은 지점 가운데 가장 먼 것이 들어오게(없으면 D_MIN) · 세로 화면(aspect < 1)은 가로가 좁아 그만큼 멀리. 방위(az)는 지금 그대로 */
+/** 이름표가 같은 조종 틀의 위 띠(.u1-says 의 띠 하나라도)와 겹치는지 */
+export function underSays(el: HTMLElement): boolean {
+  const bans = el.closest('.u1d')?.querySelectorAll('.u1-says .ban');
+  if (!bans?.length) return false;
+  const a = el.getBoundingClientRect();
+  return [...bans].some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top; });
+}
+
 export function sightShot(s: Sight, at: { x: number; z: number }, az: number, far: number, aspect = 2): SiteShot {
   return { tgt: new THREE.Vector3(at.x, 0, at.z), el: (SIGHT_EL[s] * Math.PI) / 180, az, d: Math.min(D_MAX, Math.max(D_MIN, (far * 1.6) / Math.min(1, aspect))) };
 }
@@ -115,7 +123,9 @@ export function MissionSite3D({ v, wps, step, blocked, pose, sight, fail, goalRo
         gMarks.current.forEach((el, i) => { const m = g?.marks[i], q = m && scr(m.x, -m.y, 0); if (!el) return; el.style.display = q ? '' : 'none';
           if (q) el.setAttribute('transform', `translate(${q[0].toFixed(1)},${q[1].toFixed(1)}) scale(${m!.state === 'pending' ? 0.62 : 1})`); });
         const nx = all.find(([, i]) => i === n.step), ls = nx && scr(pt(nx[0]).x, pt(nx[0]).z);
-        if (lbl.current) { lbl.current.style.display = ls ? '' : 'none'; if (ls) lbl.current.style.transform = `translate(${ls[0].toFixed(1)}px,${(ls[1] - 9).toFixed(1)}px) translate(-50%,-100%)`; }
+        if (lbl.current) { lbl.current.style.display = ls ? '' : 'none'; if (ls) lbl.current.style.transform = `translate(${ls[0].toFixed(1)}px,${(ls[1] - 9).toFixed(1)}px) translate(-50%,-100%)`;
+          // 위 띠 줄(.u1-says · 반투명) 뒤로 이름표가 비치면 숨김(장부 P9 · 「시나리오 … STOP」 뒤 「5 다음」 겹침)
+          if (ls) lbl.current.style.visibility = underSays(lbl.current) ? 'hidden' : ''; }
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);

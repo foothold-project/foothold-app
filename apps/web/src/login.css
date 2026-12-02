@@ -168,7 +168,7 @@
 .fh.lg.light, .u13.light[data-u13="login"] {
   --login-glow-color: #0e7f63;
   --login-glow-core: #0e7f63;
-  --login-glow-tint: 4%;
+  --login-glow-tint: 12%; /* 밝은 유리 카드(바탕 불투명 .8)가 숨 색을 가려 4 % 는 255 중 4 단계 = 안 보였음 (장부 D1) */
 }
 .login-glow-route { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .login-glow-route .trail { fill: var(--login-glow-core); opacity: .48; }

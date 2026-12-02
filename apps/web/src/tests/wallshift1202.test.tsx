@@ -4,7 +4,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '../App';
-import { fleetView, wallBlocks, type TileFacts } from '../proto/u5';
+import { fleetView, splitBlocks, wallBlocks, type TileFacts } from '../proto/u5';
 import { USERS, type Robot } from './fixtures';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -27,6 +27,11 @@ describe('wallBlocks: 타일 장 = 조 묶음', () => {
     const rows = [...Array.from({ length: 10 }, (_, i) => bot(`D-${i + 1}`, 'ON_DUTY')), ...Array.from({ length: 3 }, (_, i) => bot(`S-${i + 1}`, 'STANDBY'))].map(tf);
     const b = wallBlocks(rows);
     expect(b.map((x) => [x.shift, x.robots.length])).toEqual([['duty', 8], ['duty', 2], ['rest', 3]]);
+  });
+  it('걸러 두 대가 근무조 · 대기조로 갈리면 2 분할 한 장에 나란히(G9) · 거르지 않으면 조대로', () => {
+    const b = wallBlocks([bot('Go2 X', 'ON_DUTY', { sim: false }), bot('K-10', 'STANDBY')].map(tf));
+    expect(splitBlocks(b, true).map((x) => [x.shift, names(x)])).toEqual([['both', ['Go2 X', 'K-10']]]);
+    expect(splitBlocks(b, false).map((x) => x.shift)).toEqual(['duty', 'rest']);
   });
   it('조 값이 아무에게도 없으면(옛 서버) 앞 8 대 근무조 · 나머지 대기조(지도 목록과 같음)', () => {
     const b = wallBlocks(Array.from({ length: 11 }, (_, i) => tf(bot(`K-${i + 1}`, undefined))));
