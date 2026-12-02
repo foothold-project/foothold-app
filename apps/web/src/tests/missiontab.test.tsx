@@ -68,6 +68,8 @@ let floor2 = false;
 let factory2 = false;
 /** 시험 현장(region TEST · 장애물 경기장) 하나 더 */
 let arena = false;
+/** 지형 코스(sim_world_id terrain_course · 데모 현장 건물) 하나 더 · 그 층 임무 s-tc */
+let course = false;
 let legacyMap = false;
 let effective: Scenario | null = null;
 let sitesLate = 0;
@@ -114,6 +116,9 @@ function serve() {
     if (path === '/sites') return ok({ items: [{ id: 'st', name: '공장', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 'st', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v1', pending_count: 0 },
       ...(floor2 ? [{ id: 'f2', building_id: 'b1', name: '2층', level: 2, approved_version_id: 'v2', pending_count: 0 }] : [])] }] },
       ...(arena ? [{ id: 'arena', name: '경기장', purpose: 'REAL', region: 'TEST', buildings: [{ id: 'b-ar', site_id: 'arena', name: '경기장', floors: [{ id: 'f-ar', building_id: 'b-ar', name: '전체', level: 1, approved_version_id: 'v1', pending_count: 0 }] }] }] : []),
+      ...(course ? [{ id: 'sim-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
+        { id: 'b-tc', site_id: 'sim-site', name: '지형 코스', demo: true, sim_world_id: 'terrain_course', floors: [{ id: 'tc-floor', building_id: 'b-tc', name: '코스 전체', level: 1, approved_version_id: 'v-tc', pending_count: 0 }] },
+      ] }] : []),
       ...(legacyMap ? [{ id: 'legacy-site', name: '시뮬 월드', purpose: 'SIM', demo: true, buildings: [
         { id: 'legacy-building', name: '작은 창고', demo: false, floors: [{ id: 'legacy-floor', name: '1층', approved_version_id: 'legacy-map' }] },
       ] }] : [])], next_cursor: null });
@@ -128,6 +133,7 @@ function serve() {
       for (let r = 0; r < 80; r++) for (let c = 0; c < 100; c++) { const x = -1 + (c + 0.5) * 0.05; if (x >= 2 && x <= 3) cells.push({ index: r * 100 + c, no_go: true, slow: false, max_speed_mps: null }); }
       return ok({ format_version: 1, map_version_id: 'v1', origin: V1.origin, resolution: 0.05, width: 100, height: 80, row_order: 'TOP_TO_BOTTOM', cursor: 0, cells, next_cursor: null });
     }
+    if (path === '/scenarios' && course) return ok({ items: [scen('s-tc', '지형 코스 걷기', [], { floor_ids: ['tc-floor'], map_version_ids: ['v-tc'] }), ...ALL], next_cursor: null });
     if (path === '/scenarios') return ok({ items: legacyMap ? [
       scen('s9', '작은 창고 · 옛 임무', [], { floor_ids: ['legacy-floor'], map_version_ids: ['legacy-map'] }),
       ...ALL,
@@ -576,6 +582,37 @@ describe('임무 탭(W2)', () => {
       expect($('[data-setup-map="legacy-floor"]')).toBeNull();
     } finally {
       legacyMap = false;
+    }
+  });
+
+  it('지형 코스는 임무 지도 고르기 · 새 임무 · 목록 · 일정에서 빠진다(리얼투심 점검 자리 · 팀장 12/02 12:42)', async () => {
+    course = true;
+    try {
+      fresh();
+      srv.slots.push(slot('tc-slot', 'r1', 'DRAFT', 10, 0, 10, 30, 's-tc'));
+      await mount('#/missions'); await flush();
+      expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('지형 코스');
+      expect($('[data-slot="tc-slot"]')).toBeNull();
+      await click($('[data-map-card]')); await flush();
+      expect($('[data-pick-map="f1"]')).toBeTruthy();
+      expect($('[data-pick-map="tc-floor"]')).toBeNull();
+      await click($('[data-new-mission]')); await flush();
+      expect($('[data-setup-map="f1"]')).toBeTruthy();
+      expect($('[data-setup-map="tc-floor"]')).toBeNull();
+    } finally {
+      course = false;
+    }
+  });
+
+  it('지도 탭에서 지형 코스 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
+    course = true;
+    try {
+      keptMission.rehearse = { floor: 'tc-floor', version: 'v-tc' };
+      await mount('#/missions'); await flush();
+      expect($('[aria-label="임무 편집"]')).toBeNull();
+      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+    } finally {
+      course = false; keptMission.rehearse = null;
     }
   });
 
