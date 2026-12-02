@@ -394,7 +394,8 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
       if (routes) routes.visible = showNow.current;
       const cw = canvas.clientWidth, ch = canvas.clientHeight;
       if (cw && ch && (cw !== w || ch !== h)) { w = cw; h = ch; r.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); }
-      const dots = mapDots(now.current, picked.current, hov.current);
+      // 마우스를 올린 대기조 로봇 = 고른 로봇처럼 묶지 않고 따로 섬(묶음에 들어가면 이름이 안 보임). 근무조 묶음 머리는 그대로(누르면 다가감)
+      const dots = mapDots(now.current, picked.current, null), up = hov.current && dots.has(hov.current) ? hov.current : null; if (up) dots.delete(up);
       const seen = new Set<string>(), vis: { id: string; el: HTMLElement; x: number; y: number; hw: number; bh: number; sel: boolean }[] = [];
       for (const f of now.current) {
         const p = poseOf(f), el = marks.current?.querySelector<HTMLElement>(`[data-r3="${CSS.escape(f.x.id)}"]`);
@@ -420,7 +421,7 @@ export function SiteView({ all, sel, open, from, focus, home, homeTick = 0, line
         // 묶음 머리는 글이 짧아지므로(「외 n」) 묶기 재는 폭은 혼자일 때 잰 폭(data-fw). 짧아진 폭으로 재면 묶음이 풀렸다 다시 묶이며 깜빡임
         if (!el.dataset.grp || !el.dataset.fw) el.dataset.fw = String(el.offsetWidth || 120);
         const hw = Number(el.dataset.fw) / 2, bh = el.querySelector<HTMLElement>('.lb')?.offsetHeight || 26;
-        vis.push({ id: f.x.id, el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh, sel: f.x.id === picked.current });
+        vis.push({ id: f.x.id, el, x: Math.min(w - hw - 10, Math.max(hw + 10, ((v.x + 1) / 2) * w)), y: ((1 - v.y) / 2) * h, hw, bh, sel: f.x.id === picked.current || f.x.id === up });
       }
       for (const [id, R] of robots) if (!seen.has(id)) { over.remove(R.g); robots.delete(id); }
       const groups = groupTags(vis, tagHead); tagHead.clear();

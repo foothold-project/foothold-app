@@ -105,7 +105,8 @@ describe('관제 탭', () => {
     expect($('[data-sum="시뮬"] b').textContent).toBe('1');
     expect($('.u5 .tb .flipb').textContent).toBe('앞 보기');
     expect($$('.u5 .tb .flt [data-f]').map((e) => e.textContent)).toEqual(['모두', '내 로봇']);
-    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-08', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06']);   // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저
+    // 배열 우선순위(11/28 16:14 · 11/30 00:47): 끊김(K-07 실기 · K-08 시뮬) 먼저. 단 조 안에서는 실기가 맨 앞(wallBlocks = 지도 목록 shiftBuckets · 조정 12/02 17:47) → 시뮬 K-08 은 실기 뒤
+    expect(tiles().map((t) => t.dataset.t)).toEqual(['K-07', 'K-01', 'K-02', 'K-03', 'K-04', 'K-05', 'K-06', 'K-08']);
     expect($('.u5 .wall').style.gridTemplateColumns).toBe('repeat(4,1fr)');
     expect($$('.u5 .side > .pane').map((e) => e.querySelector('.ttl')!.textContent)).toEqual(['작은 지도', '최근 경고']);
   });
