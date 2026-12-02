@@ -1045,13 +1045,14 @@ class BusyHour(Contract):
 
 
 BusyHours = Annotated[list[BusyHour], Field(max_length=64)]
-# 조직이 혼잡 시간을 한 번도 저장하지 않았을 때의 값 (현장 벽시계 · 매일). 근거: 7 지도 임무 설계 시안 12/02 13:05 (map-missions-1202)
-# 의 출발 피하는 때 = 교대 통행 세 번 + 큰 공장 1층 출하장 지게차 반출. 총괄이 고쳐 저장하면 그 목록이 이긴다.
+# 조직이 혼잡 시간을 한 번도 저장하지 않았을 때의 값 (현장 벽시계 · 매일). 근거: 승인 시나리오 정본 SCENARIO-MISSIONS-1202
+# 「30일 예행의 하루 일정」 의 보류 구간 (팀장 12/03 04:31). 교대에 드는 로봇은 이 안에 새 예약 순찰을 시작하지 않는다
+# (서버 shift.py · BUSY_HOUR_HOLD). 총괄이 고쳐 저장하면 그 목록이 이긴다.
 DEFAULT_BUSY_HOURS = tuple(
     {'day': day, 'start': start, 'end': end, 'label': label}
     for day in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
-    for start, end, label in (('06:00', '06:45', '교대 통행'), ('08:00', '10:00', '출하장 지게차 반출'),
-                              ('13:45', '14:45', '교대 통행'), ('21:45', '22:30', '교대 통행')))
+    for start, end, label in (('06:30', '07:00', '아침 교대'), ('07:00', '08:30', '출근 집중'),
+                              ('11:45', '13:00', '점심 집중'), ('18:30', '19:00', '저녁 교대')))
 
 
 def _shift_times(value):
@@ -4098,7 +4099,8 @@ SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 #   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · USER_STOP (시뮬 · 데모 칸: 사람이 누른 STOP 으로 잠김.
 #   조종권 놓음 · 끊김 같은 자동 잠금은 예약 실행이 풀고 시작한다, 12/03) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
 #   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐) ·
-#   SHIFT_HANDOVER_HOLD (교대 전 shift_handover_min 분, 교대에 드는 로봇의 새 순찰 시작 보류). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
+#   SHIFT_HANDOVER_HOLD (교대 전 shift_handover_min 분, 교대에 드는 로봇의 새 순찰 시작 보류) ·
+#   BUSY_HOUR_HOLD (혼잡 시간 busy_hours 안, 교대에 드는 로봇의 정규 순찰 보류). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
 #   RUN_REPORT_LOST (end_at + 60 초 넘게 보고 없음, 늦은 보고는 SCHEDULE_RUN_LATE_REPORT 사건만).
 ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', 'MISSED']

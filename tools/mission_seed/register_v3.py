@@ -4,7 +4,8 @@
 입력은 설계가 만든 plan-v3.json (map-missions-1202/design/src3/export_v3.py). 표준 라이브러리만 쓴다.
 
   멱등   같은 이름의 임무 · 시나리오가 같은 내용이면 그대로 쓰고, 내용이 다르면 새 판 (PUT).
-         배정은 (로봇, 시나리오, 판) 이 이미 있으면 그대로, 일정 칸은 메모 표지 「mission-v3 <임무> <시각>」 이 있으면 건너뜀.
+         배정은 (로봇, 시나리오, 판) 이 이미 있으면 그대로, 일정 칸은 메모 표지 「mission-v3 <임무> <시각> <로봇>」 이 있으면 건너뜀.
+  하루 틀 두 조 (기본) 는 설계 시각을 정본 창 (WINDOWS) 에 다시 담는다. 창에 못 든 회차는 ledger dropped 에 남긴다.
   되돌리기  실행마다 ledger (JSON) 를 남긴다. --rollback <ledger> 는 만든 일정 칸 · 배정을 지우고, 만든 임무 · 시나리오를
          보관 (DELETE), 고친 것은 앞 판 내용으로 다시 PUT, 충전 자리는 앞 값으로 되돌린다.
          도는 회차가 쓰는 시나리오 · 임무 (409 RESOURCE_IN_USE) 는 남기고 이름을 알린 뒤 종료 코드 3. 회차가 끝난 뒤 같은 ledger 로 다시.
@@ -41,6 +42,64 @@ SPREAD_GAP_MIN = 10   # 나눠 담을 때 그 로봇의 앞뒤 일정과 띄우�
 NIGHT_ROBOTS = {f'F{i}': f'K-{i + 8:02d}' for i in range(1, 9)}   # F1 -> K-09 ... F8 -> K-16
 SHIFT_TIMES = '07:00,19:00'   # 서버 OrgSettings.shift_change_times 기본 · 정본 SCENARIO-MISSIONS-1202 주간 07:00–19:00
 HOLD_MIN = 30   # 교대 전 새 순찰 시작 보류 (정본 06:30–07:00 · 18:30–19:00, 서버 shift_handover_min)
+# 정본 하루 틀 (SCENARIO-MISSIONS-1202 「30일 예행의 하루 일정」, 팀장 12/03 04:31): 정규 순찰은 오전 09:00–11:17 ·
+# 오후 13:15–14:42 · 야간 19:00–22:42 안에서만 시작하고 끝난다. 06:30–09:00 · 11:45–13:00 · 18:30–19:00 보류 구간과
+# 22:42–다음 날 06:30 지연분 처리 구간에는 칸을 만들지 않는다. 설계 시각은 버리고 조의 로봇에 차례로 다시 담는다.
+WINDOWS = {'DAY': (('09:00', '11:17'), ('13:15', '14:42')), 'NIGHT': (('19:00', '22:42'),)}
+
+# 혼잡 시간의 순찰 사건 (정본 65-78 줄). 30 일 예행 하루 틀 (feat/s30-dayframe-1203 s30_dayframe.CONGESTION) 과 같은 줄:
+# s30 지도, 시각, 다음 날, 조, 혼잡 이름, 사건, 사건 위치, 대기점, 대기 초, 이동, 못 지나가면.
+# v3 는 칸을 만들지 않고 표지만 남긴다: 그 지도 시나리오 notes 의 예행 입력 한 줄 + ledger drills (s30 회차 모양).
+# 실제 주행은 30 일 예행 (sim_ui1_history --day-frame) 이 같은 모양으로 한다.
+DRILLS = (
+    ('factory-yard', '07:20', False, 'DAY', '출근', '통행 대기', (350, -284.5), (310, -284.5), 60,
+     ((350, -284.5),), '대기 계속'),
+    ('factory-inside', '11:55', False, 'DAY', '점심', '경로 막힘 → 우회', (60, -117), (4.75, -117), 60,
+     ((4.75, -58), (120, -58), (120, -117)), '대기 계속'),
+    ('factory-roof', '18:35', False, 'DAY', '저녁 교대 직전', '경로 막힘 → 우회', (145.3, -59), (4.7, -59), 60,
+     ((4.7, -4.7), (75, -4.7), (145.3, -4.7)), '막힌 동쪽 교차부 다음 조 인계'),
+    ('tunnel-a', '07:50', False, 'DAY', '출근', '통행 대기', (7.322, 12.786), (10.828, 13.006), 45,
+     ((7.322, 12.786),), '대기 계속'),
+    ('tunnel-b', '18:45', False, 'DAY', '저녁 교대 직전', '경로 막힘', (41.775, 23.85), (14.846, 15.614), 60,
+     ((41.775, 23.85),), '마지막 도착 기록과 남은 지점 인계'),
+    ('overseas-ground', '08:05', False, 'DAY', '출근', '통행 대기', (310, -720), (340, -720), 90,
+     ((310, -720),), '대기 계속'),
+    ('overseas-pipes', '06:45', True, 'NIGHT', '아침 교대 직전', '경로 막힘', (334, -62.82), (323.75, -62.82), 60,
+     ((334, -62.82),), '쉼판 도착 기록과 남은 구간 주간조 인계'),
+    ('arena', '12:35', False, 'DAY', '점심', '경로 막힘 → 우회', (18.5, -48.5), (63.5, -83), 60,
+     ((63.5, -79), (78.5, -79), (78.5, -48.5), (41, -48.5)), '대기 계속'),
+)
+# v3 설계 지도 key -> s30 지도 (경기장은 v3 에 없음: 표지는 ledger 에만)
+V3_MAP = {'f1': 'factory-yard', 'f2': 'factory-inside', 'f3': 'factory-roof', 't1': 'tunnel-a', 't2': 'tunnel-b',
+          'p1': 'overseas-ground', 'p2': 'overseas-pipes'}
+
+
+def _xy(p):
+    return f'({p[0]:g}, {p[1]:g})'
+
+
+def drill_note(row):
+    """시나리오 notes 의 예행 입력 한 줄 (정본 78 줄: 사건 종류 · 모의 발생 시각 · 예정 대응)."""
+    _, at, next_day, crew, label, event, where, wait_at, wait_s, route, otherwise = row
+    return (f"예행 {'다음 날 ' if next_day else ''}{at} {label} · {event} · 사건 위치 {_xy(where)} · "
+            f"대기점 {_xy(wait_at)} {wait_s}초 · 확인 뒤 {' → '.join(map(_xy, route))} 도착 기록 · 안 되면 {otherwise}")
+
+
+def drills(day, tz):
+    """운영일 day (07:00 시작) 의 사건 표지 8 개. 모양은 s30_dayframe 회차 (kind congestion) 에서 robot · world 를 뺀 것."""
+    out = []
+    for row in DRILLS:
+        key, at, next_day, crew, label, event, where, wait_at, wait_s, route, otherwise = row
+        d = day + timedelta(days=int(next_day))
+        when = datetime(d.year, d.month, d.day, int(at[:2]), int(at[3:]), tzinfo=tz)
+        out.append(dict(id=f'{day}:{key}:{crew}:congestion', day=str(day), map=key,
+                        v3_map=next((k for k, v in V3_MAP.items() if v == key), None), crew=crew, kind='congestion',
+                        drill=f'{label} · {event}', start=when.isoformat(), end=(when + timedelta(minutes=10)).isoformat(),
+                        busy_label=label, held=held(at, SHIFT_TIMES.split(',')),
+                        waypoints=[dict(x=wait_at[0], y=wait_at[1], name='대기점', wait_s=wait_s)]
+                                  + [dict(x=x, y=y, name='이동') for x, y in route],
+                        event=dict(kind=event, at=list(where), wait_s=wait_s, otherwise=otherwise), note=drill_note(row)))
+    return out
 
 
 class ApiError(Exception):
@@ -200,6 +259,42 @@ def spread_runs(runs, robot_map, spread=SPREAD):
     return out
 
 
+def _clock(hhmm):
+    return int(hhmm[:2]) * 60 + int(hhmm[3:])
+
+
+def retime(runs, robot_map, windows, gap=SPREAD_GAP_MIN):
+    """한 조의 회차를 정본 창 (windows) 안에 다시 담는다.
+
+    설계 시각 순서대로 회차마다 그 조 로봇 (robot_map 의 설계 이름) 가운데 가장 일찍 시작할 수 있는 로봇에 넣는다
+    (같으면 맡은 분이 적은 로봇 · 설계 이름 순). 한 로봇의 앞 회차와 gap 분을 띄우고, 회차는 창이 끝나기 전에 끝나야
+    한다. 어느 창에도 들지 않는 회차는 빠진다. 입력이 같으면 결과도 같다.
+    반환: (placed [(run, 설계 로봇, 'HH:MM')], dropped [run])
+    """
+    hosts = sorted(robot_map)
+    free = {h: None for h in hosts}   # 그 로봇이 다음 회차를 시작할 수 있는 분 (None = 아직 없음)
+    load = {h: 0 for h in hosts}
+    spans = [(_clock(a), _clock(b)) for a, b in windows]
+    placed, dropped = [], []
+    for r in sorted(runs, key=lambda r: (_day_min(r['start']), r['mission'], r['robot'])):
+        need = math.ceil(r['dur_min'])
+        best = None
+        for h in hosts:
+            for a, b in spans:
+                s = a if free[h] is None else max(a, free[h])
+                if s + need <= b:
+                    if best is None or (s, load[h], h) < best[:3]:
+                        best = (s, load[h], h)
+                    break
+        if best is None:
+            dropped.append(r)
+            continue
+        s, _, h = best
+        free[h], load[h] = s + need + gap, load[h] + need
+        placed.append((r, h, f'{s // 60:02d}:{s % 60:02d}'))
+    return placed, dropped
+
+
 def upsert(api, kind, existing, name, body, ledger):
     """kind = 'missions' | 'scenarios'. returns (id, version)"""
     row = existing.get(name)
@@ -282,6 +377,7 @@ def register(args):
     print(json.dumps(dict(created=len(ledger['created']), updated=len(ledger['updated']), charge=len(ledger['charge']),
                           assignments=len(ledger['assignments']), slots=len(ledger['slots']), conflicts=len(ledger['conflicts']),
                           spread=len(ledger.get('spread', [])), crews=len(ledger['crews']), held=len(ledger.get('held', [])),
+                          dropped=len(ledger.get('dropped', [])), drills=len(ledger.get('drills', [])),
                           by_robot=ledger.get('by_robot'),
                           skipped=ledger['skipped'], maps=ledger.get('summary'), dry_run=args.dry_run), ensure_ascii=False))
 
@@ -298,6 +394,10 @@ def _register(api, args, plan, ledger):
     exclude = set(args.exclude or [])
     maps = dict(zip(('DAY', 'NIGHT'), crew_maps(day_map, night_map, exclude)))
     crew_for = (lambda hhmm: 'DAY') if args.single_crew else (lambda hhmm: crew_of(hhmm, times))
+    windows = dict(WINDOWS)
+    for spec in args.windows or []:   # 'DAY=09:00-11:17,13:15-14:42'
+        crew, spans = spec.split('=', 1)
+        windows[crew] = tuple(tuple(x.split('-')) for x in spans.split(','))
     if args.set_crews and robots:
         set_crews(api, robots, maps, exclude, ledger)
     keys = set(args.maps.split(',')) if args.maps else None
@@ -329,8 +429,10 @@ def _register(api, args, plan, ledger):
                 if pt['label']:
                     wp['name'] = pt['label'][:60]
                 wps.append(wp)
-            body = dict(name=ms['name'][:128], waypoints=wps, finish=dict(mode='STAY'),
-                        notes=f'{TAG} · {ms["kind"]} · {ms["length_m"]} m · {ms["dur_min"]} 분 (설계 3 차)')
+            notes = f'{TAG} · {ms["kind"]} · {ms["length_m"]} m · {ms["dur_min"]} 분 (설계 3 차)'
+            if not args.single_crew:   # 정본 혼잡 사건 표지 (그 지도 것 하나)
+                notes += ''.join(' · ' + drill_note(row) for row in DRILLS if row[0] == V3_MAP.get(m['key']))
+            body = dict(name=ms['name'][:128], waypoints=wps, finish=dict(mode='STAY'), notes=notes)
             scen[ms['id']] = upsert(api, 'scenarios', scenarios, body['name'], body, ledger)
         summary.append((m['key'], len(m['missions'])))
         if not args.day or m['key'] not in (args.schedule_maps or 'f1').split(','):
@@ -353,33 +455,50 @@ def _register(api, args, plan, ledger):
         assigned = {(a['robot_id'], a['scenario_id'], a['scenario_version']): a for a in
                     api.all('/api/v1/assignments', params=dict(status='ACTIVE'))}
         day0 = date.fromisoformat(args.day)
+        if not args.single_crew:   # 표지만: 칸 · 주행 없음 (30 일 예행이 같은 모양으로 돈다)
+            ledger['drills'] = drills(day0, tz)
         existing = set()
         for d in (day0, day0 + timedelta(days=1)):
             for s in api.call('GET', '/api/v1/schedule', params=dict(day=d.isoformat(), tz=args.tz))['slots']:
                 if s.get('memo', '').startswith(TAG):
                     existing.add(s['memo'])
         crews = {c: [r for r in m['runs'] if crew_for(r['start']) == c] for c in maps}
-        spread = {}
-        for c, cmap in maps.items():
-            spread.update(spread_runs(crews[c], cmap, spread={r['robot'] for r in crews[c]} - set(cmap)))
-        for run in m['runs']:
-            memo = f"{TAG} {run['mission']} {run['start']}"
-            if memo in existing:          # 이미 넣은 칸 (어느 로봇이든): 배정도 만들지 않는다
+        spread, todo = {}, []
+        if args.single_crew:   # 예전 한 조: 설계 시각 그대로, F8 만 나눠 담음
+            for c, cmap in maps.items():
+                spread.update(spread_runs(crews[c], cmap, spread={r['robot'] for r in crews[c]} - set(cmap)))
+            todo = [(run, None, run['start']) for run in m['runs']]
+        else:   # 두 조: 정본 하루 틀 창에 다시 담는다 (설계 시각의 조를 따름)
+            for c, cmap in maps.items():
+                placed, dropped = retime(crews[c], cmap, windows[c])
+                todo += [(run, cmap[h], at) for run, h, at in placed]
+                ledger.setdefault('dropped', []).extend(
+                    dict(map=m['key'], crew=c, mission=r['mission'], design_start=r['start'], dur_min=r['dur_min'])
+                    for r in dropped)
+        for run, name, at in todo:
+            memo = f"{TAG} {run['mission']} {at}" + (f' {name}' if name else '')
+            if memo in existing:          # 이미 넣은 칸: 배정도 만들지 않는다
                 continue
-            if not args.single_crew and held(run['start'], times, args.hold_min):
-                ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다
+            if not args.single_crew and held(at, times, args.hold_min):
+                ledger.setdefault('held', []).append(memo)   # 교대 전 보류: 칸을 만들지 않는다 (창 밖이면 생기지 않음)
                 continue
-            robot_map = maps[crew_for(run['start'])]
-            designs = spread.get(id(run), [run['robot']])
-            cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
+            if name is not None:
+                cands = [robots[name]] if name in robots else []
+                if not cands:
+                    ledger['skipped'].append(dict(map=m['key'], why=f'{memo}: 로봇 {name} 없음'))
+                    continue
+            else:
+                robot_map = maps[crew_for(run['start'])]
+                designs = spread.get(id(run), [run['robot']])
+                cands = [robots[robot_map[x]] for x in designs if robot_map.get(x) in robots]
             if not cands:
                 if id(run) in spread:
                     ledger['skipped'].append(dict(map=m['key'], why=f'{memo} ({run["robot"]}) 를 담을 빈 로봇 없음'))
                 continue
             sid, sv = scen[run['mission']]
-            hh, mm = map(int, run['start'].split(':'))
+            hh, mm = map(int, at.split(':'))
             # 운영일 = 주간 시작 (07:00) 부터 다음 날 주간 시작 전 (정본). 예전 한 조는 06:00 기준 그대로.
-            d = day0 + timedelta(days=1 if (hh < 6 if args.single_crew else run['start'] < times[0]) else 0)
+            d = day0 + timedelta(days=1 if (hh < 6 if args.single_crew else at < times[0]) else 0)
             start = datetime(d.year, d.month, d.day, hh, mm, tzinfo=tz)
             end = start + timedelta(minutes=math.ceil(run['dur_min']))
             for i, r in enumerate(cands):
@@ -464,7 +583,8 @@ def main(argv=None):
     p.add_argument('--night-robot-map', nargs='*', help='야간 조: 설계 이름=운영 로봇 이름 (기본 F1=K-09 ... F8=K-16)')
     p.add_argument('--shift-times', default=SHIFT_TIMES, help='주간 시작,야간 시작 (HH:MM, 서버 shift_change_times 와 같게)')
     p.add_argument('--hold-min', type=int, default=HOLD_MIN, help='교대 전 새 순찰 시작 보류 분 (서버 shift_handover_min 과 같게)')
-    p.add_argument('--single-crew', action='store_true', help='예전처럼 하루 전부를 주간 조 (--robot-map) 에 담는다')
+    p.add_argument('--single-crew', action='store_true', help='예전처럼 하루 전부를 주간 조 (--robot-map) 에 설계 시각 그대로 담는다')
+    p.add_argument('--windows', nargs='*', help="정규 순찰 창 바꾸기: 'DAY=09:00-11:17,13:15-14:42' 'NIGHT=19:00-22:42' (기본 = 정본 하루 틀)")
     p.add_argument('--exclude', nargs='*', help='교대 · 일정에서 뺄 로봇 이름 (예: 지형 코스 전용). 그 설계 로봇의 회차는 같은 조에 나눠 담음')
     p.add_argument('--set-crews', action='store_true', help='로봇 shift_crew 를 조에 맞춰 PATCH (뺀 로봇은 null). ledger 로 되돌림')
     p.add_argument('--alert', nargs='*', help="격리 시연만: '임무:가스노드순번:확률'")

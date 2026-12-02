@@ -3,6 +3,9 @@
 교대
 - 조직 설정 shift_change_times = [주간 시작, 야간 시작] (현장 벽시계, 기본 07:00 · 19:00). 빈 목록이면 교대 없음.
   정본 /home/jay/data/foothold/SCENARIO-MISSIONS-1202.md 「주간조 07:00–19:00, 야간조 19:00–다음 날 07:00」.
+- 혼잡 시간 (조직 busy_hours, 기본 = 정본 「06:30–07:00 아침 교대 · 07:00–08:30 출근 집중 · 11:45–13:00 점심 집중 ·
+  18:30–19:00 저녁 교대」) 에도 교대에 드는 로봇의 새 예약 칸은 SKIPPED BUSY_HOUR_HOLD (정본 「정규 순찰 예약 보류」).
+  우회는 정본 혼잡 사건 표 (모의 사건) 의 몫이라 여기서 길을 바꾸지 않는다.
 - 교대 전 shift_handover_min 분 (기본 30, 정본 06:30–07:00 · 18:30–19:00 「새 순찰 시작 보류 · 인계」) 동안
   교대에 드는 로봇의 새 예약 칸은 시작하지 않고 SKIPPED SHIFT_HANDOVER_HOLD (scheduler.claim_due). 그 구간 첫 틱에
   인계 사건 SHIFT_HANDOVER 하나: 나가는 조 로봇마다 배터리 · 도는 임무 · 끝낸 지점 수 · 남은 지점 수.
@@ -27,7 +30,7 @@
 - 받은 로봇의 시작이 확인된 (STARTED) 뒤에만, 배터리 · 과열 때 원래 로봇에 run.control return (충전 자리로) 을 보낸다.
   실패로 끝난 실행은 보낼 실행이 없어 원래 로봇은 그 자리에 둔다 (잠김 · 넘어짐은 사람이 푼다).
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
@@ -35,7 +38,7 @@ from sqlalchemy import func, select
 
 from apps.contracts import models as C
 from .event_messages import render
-from .models import Assignment, Event, Robot, Scenario, ScenarioVersion, ScheduleSlot, User
+from .models import Assignment, Event, Robot, Run, RunStep, Scenario, ScenarioVersion, ScheduleSlot, User
 
 SITE_TZ = ZoneInfo('Asia/Seoul')  # 일정 · 혼잡 시간과 같은 현장 벽시계
 NAMESPACE = UUID('8a5d0c3e-1f47-4b6a-9e2d-5c7b3a1f0e64')
@@ -98,11 +101,44 @@ def handover(factory, org_id, at, nxt, incoming, minutes, states):
             rows.append(dict(robot_id=str(robot.id), name=robot.name, connected=str(robot.id) in states,
                              soc=(state.get('battery') or {}).get('soc'), run_id=run.get('run_id'),
                              run_status=run.get('status'), done=done,
-                             remaining=total - done if type(done) is int and type(total) is int else None))
+                             remaining=total - done if type(done) is int and type(total) is int else None,
+                             last_arrival=last_arrival(db, org_id, robot.id)))
         data = dict(boundary=stamp, crew=incoming, action=CREW_LABEL[incoming], minutes=minutes,
                     count=len(rows), robots=rows)
         db.add(render(db, Event(org_id=org_id, category='ACCOUNT', code='SHIFT_HANDOVER', at=at, data=data)))
         return data
+
+
+def last_arrival(db, org_id, robot_id):
+    """마지막 도착 기록 (정본 「마지막 도착 기록과 배터리 상태를 인계」): 그 로봇 실행의 가장 늦은 arrived_at 지점.
+    {at, run_id, idx, name, floor_id, map_version_id, x, y, remaining} 또는 None (도착한 적 없음)."""
+    row = db.execute(select(RunStep.run_id, RunStep.idx, RunStep.arrived_at, Run.plan).join(Run, Run.id == RunStep.run_id)
+        .where(Run.org_id == org_id, Run.robot_id == robot_id, RunStep.arrived_at.is_not(None))
+        .order_by(RunStep.arrived_at.desc()).limit(1)).first()
+    if row is None:
+        return None
+    segment = ((row.plan or {}).get('segments') or [{}])[0]
+    goals = segment.get('goals') or []
+    goal = goals[row.idx] if 0 <= row.idx < len(goals) else {}
+    pending = db.scalar(select(func.count()).select_from(RunStep).where(RunStep.run_id == row.run_id,
+        RunStep.status.in_(('PENDING', 'ARRIVED'))))
+    return dict(at=row.arrived_at.astimezone(timezone.utc).isoformat(), run_id=str(row.run_id), idx=row.idx,
+                name=goal.get('name') or goal.get('waypoint_ref'), floor_id=goal.get('floor_id') or segment.get('floor_id'),
+                map_version_id=goal.get('map_version_id') or segment.get('map_version_id'),
+                x=goal.get('x'), y=goal.get('y'), remaining=pending)
+
+
+WEEKDAYS = ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+
+
+def busy(at, hours, tz=SITE_TZ):
+    """혼잡 시간 (조직 busy_hours, 정본 출근 07:00–08:30 · 점심 11:45–13:00) 의 이름표, 아니면 None."""
+    local = at.astimezone(tz)
+    day, hhmm = WEEKDAYS[local.weekday()], local.strftime('%H:%M')
+    for row in hours:
+        if row.day == day and row.start <= hhmm < row.end:
+            return row.label
+    return None
 
 
 def rotate(factory, org_id, at, times):

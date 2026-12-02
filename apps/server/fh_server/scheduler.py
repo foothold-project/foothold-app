@@ -113,7 +113,8 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
                 settle(db, org_id, row, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')
                 continue
             if hold and robot.simulation is True and robot.shift_crew is not None:
-                settle(db, org_id, row, 'SKIPPED', 'SHIFT_HANDOVER_HOLD')  # 교대 전 새 순찰 시작 보류 (shift.py)
+                # 교대 전 새 순찰 시작 보류 (SHIFT_HANDOVER_HOLD) · 혼잡 시간 정규 순찰 보류 (BUSY_HOUR_HOLD), shift.py
+                settle(db, org_id, row, 'SKIPPED', hold if isinstance(hold, str) else 'SHIFT_HANDOVER_HOLD')
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -282,10 +283,15 @@ class Scheduler:
     async def tick(self):
         at = self.clock()
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
-        hold = shift.holding(at, self.settings.shift_change_times, self.settings.shift_handover_min) is not None
-        # 교대 전 보류에 들 칸 (shift_crew 시뮬) 은 알리지 않는다: 시작하지 않을 칸으로 사람 조종권을 거둔다고 말하지 않게
-        hold_soon = hold or shift.holding(at + WARN_BEFORE, self.settings.shift_change_times,
-                                          self.settings.shift_handover_min) is not None
+        hold = ('SHIFT_HANDOVER_HOLD' if shift.holding(at, self.settings.shift_change_times,
+                                                       self.settings.shift_handover_min) is not None
+                else 'BUSY_HOUR_HOLD' if self.settings.shift_change_times and shift.busy(at, self.settings.busy_hours)
+                else False)
+        # 보류에 들 칸 (shift_crew 시뮬) 은 60 초 전 알리지 않는다: 시작하지 않을 칸으로 사람 조종권을 거둔다고 말하지 않게
+        soon = at + WARN_BEFORE
+        hold_soon = bool(hold) or shift.holding(soon, self.settings.shift_change_times,
+                                                self.settings.shift_handover_min) is not None or bool(
+            self.settings.shift_change_times and shift.busy(soon, self.settings.busy_hours))
         self.warn(await asyncio.to_thread(upcoming, self.factory, self.org_id, at, hold=hold_soon))
         claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
                                           hold=hold)
