@@ -339,12 +339,14 @@ function TempOv({ f }: { f: TileFacts }) {
   if (!f.hot) return null;   // 값 없는 「최고 관절 온도」 빈 칩은 뺌(W133 · 빈 상태 글 금지)
   return <span className="g dk ov" style={{ left: '8px', bottom: '8px', ...(col ? { color: col } : {}) }}>{I(14, IC.temp)}{lv ? heatGroup(f.hots)?.line : `최고 관절 온도 ${Math.round(f.hot.t)} °C`}</span>;
 }
-function Cv({ f, front, hotMap, boards, lockInFlag }: { f: TileFacts; front: boolean; hotMap: Record<string, string>; boards: Set<string>; lockInFlag: boolean }) {
-  const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front, cyber: f.sim, walk: false, down: false, hot: {} });
+type TileSide = { front: boolean; at: number };
+function Cv({ f, side, hotMap, boards, lockInFlag }: { f: TileFacts; side: TileSide; hotMap: Record<string, string>; boards: Set<string>; lockInFlag: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null), look = useRef<TileLook>({ pose: null, front: side.front, cyber: f.sim, walk: false, down: false, hot: {} });
   // 시뮬도 실기 · 데모와 같은 규칙(팀장 20:49 · 21:16). 파란 결은 로봇 재질 · 테두리 · 이름표로만
-  const v = tileView(f, front, locOf(f), boards);
+  const loc = locOf(f), v = tileView(f, side.front, loc, boards);
+  const pose = f.onRun && v.front ? tilePose(loc, boards) : v.pose;
   const down = lying(f), pad = tilePad(f);
-  look.current = { pose: v.pose, front: v.front, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down) };
+  look.current = { pose, front: v.front, sideAt: side.at, frontDots: true, cyber: f.sim, walk: f.walk, down, hot: hotMap, pad, breathe: tileBreathe(f, down) };
   const id = f.x.id;
   // 서버 관절은 그릴 때마다 새로 읽어 보간한다(같은 화면 값이면 다시 그리지 않아도 관절은 바뀜 · 1 초 넘게 묵으면 버림).
   // 구독하지 않는 로봇(unknown 'summary')은 state 가 오지 않아 jointsNow 가 null = 걷기 기록. 관절값이 오면 그 갈래와 상관없이 관절이 먼저
@@ -469,7 +471,7 @@ function Sts({ f }: { f: TileFacts }) {
   return <div className="sts"><div className={`s${f.bat[2]}`} data-fact="battery" data-tone={f.bat[2].trim() || undefined}>{I(16, f.charging ? IC.bolt : IC.bat)}{f.bat[0]}<small>{f.bat[1]}</small></div><div className={`s${f.temp[2]}`} data-fact="temp">{I(16, IC.temp)}{f.temp[0]}<small>{f.temp[1]}</small></div><div className={`s${f.link[2]}`} data-fact="link">{I(16, IC.wifi)}{f.link[0]}<small>{f.link[1]}</small></div><div className="s" data-fact="who">{I(16, IC.user)}{f.who[0]}<small>{f.who[1]}</small></div></div>;
 }
 /** label = 「데모」 칩을 보일지(조직 설정 show_demo_label · 끄면 칩만 사라짐 · 로봇은 그대로 W52) */
-function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; front: boolean; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
+function Tile({ f, sel, side, open, boards, cells = true, drop = 0, label = true }: { f: TileFacts; sel: boolean; side: TileSide; open: () => void; boards: Set<string>; cells?: boolean; drop?: number; label?: boolean }) {
   const q = f.x.online && !f.x.unknown ? f.x.robotInfo?.temperature?.joints : null, qk = q ? q.join(',') : '';
   const hotMap = useMemo(() => Object.fromEntries((q && q.length === 12 ? q : []).flatMap((c, i) => { const lv = tempLevel(c ?? null); return lv ? [[JOINTS[i].replace(/_joint$/, ''), heatName(lv)]] : []; })), [qk]);
   const cls = `tile${f.level ? ` lv-${f.level}` : ''}${f.sim ? ' sim' : ''}${sel ? ' sel' : ''}${f.level ? ' warncell' : ''}`;
@@ -480,7 +482,7 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
   return <div className={cls} data-t={f.x.name} data-robot={f.x.id} data-tone={f.level ?? undefined} data-act={f.act} data-sel={sel || undefined} data-live={f.walk ? '1' : undefined} role="button" tabIndex={0} aria-pressed={sel} aria-label={`${f.x.name} 타일`}
     {...press}>
     {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
-    <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
+    <Cv f={f} side={side} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
     <div className="inf"><div className="nm"><b style={red ? { color: 'var(--u5-red)' } : undefined} translate="no">{f.x.name}</b>{f.sim && <span className="chip sim">시뮬</span>}{f.demo && label && <span className="chip" data-demo>데모</span>}<span className="md">{f.mode && I(15, IC.mode)}{f.mode}</span></div>
       {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
         const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
@@ -759,7 +761,9 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     if (v === 'map') { finishTurn(); clearNotice(); }
   };
   const [scope, setScope] = useState<'all' | 'mine'>(admin ? 'all' : 'mine');
-  const [front, setFront] = useState(false), [demo, setDemoNow] = useState(demoShown);
+  const [side, setSide] = useState<TileSide>({ front: false, at: 0 }), [demo, setDemoNow] = useState(demoShown);
+  const { front } = side;
+  const flipSide = () => { const at = performance.now(); setSide((s) => ({ front: !s.front, at })); };
   // 데모 표시 = 조직 설정 show_demo_label(서버 값이 앞섬 · 못 받으면 이 브라우저 기억). 총괄이 바꾸면 PATCH, 실패하면 되돌림
   useEffect(() => { let live = true; api.settings(c.cancel).then((o) => { if (live && typeof o.show_demo_label === 'boolean') setDemoNow(o.show_demo_label); }, () => {}); return () => { live = false; }; }, []);   // eslint-disable-line react-hooks/exhaustive-deps
   const setDemo = (on: boolean) => { setDemoNow(on); keepDemo(on); if (admin) api.saveSettings({ show_demo_label: on }, c.cancel).catch(() => { setDemoNow(!on); keepDemo(!on); }); };
@@ -837,7 +841,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
         style={{ gridTemplateColumns: `repeat(${g.units ?? g.cols},${small ? 'minmax(0,1fr)' : '1fr'})`,
           gridTemplateRows: `repeat(${g.rows},${small ? 'minmax(0,196px)' : '1fr'})` }}
         aria-label={out ? undefined : '로봇 타일'} data-count={group.length} data-all={all.length}>
-        {group.map((f, i) => <ZoomBox key={f.x.id} zoom={zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} front={front}
+        {group.map((f, i) => <ZoomBox key={f.x.id} zoom={zoom} span={g.span?.[i]}><Tile f={f} sel={f.x.id === sel} side={side}
           open={() => open(f.x.id)} boards={boards} cells={cells} drop={drop} label={demo} /></ZoomBox>)}
       </div>
     </div>;
@@ -879,7 +883,7 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
       {/* 오른쪽 묶음(.tbr) = 오른쪽 칸과 같은 열(--u5-side · W25): 첫 칸 「전면 보기」 왼쪽 끝이 작은 지도 왼쪽 선 */}
       <div className="tbr">
         {view === 'tiles' && <span className="btns flipb" style={{ ...(front ? { background: 'var(--u5-ok-bg)', borderColor: 'var(--u5-ok-line)', color: 'var(--u5-ok)' } : {}) }} role="button" tabIndex={0} aria-pressed={front}
-          onClick={() => setFront(!front)} onKeyDown={(e) => { if (e.key === 'Enter') setFront(!front); }}>{I(16, IC.flip)}{front ? '뒤 시점 보기' : '전면 보기'}</span>}
+          onClick={flipSide} onKeyDown={(e) => { if (e.key === 'Enter') flipSide(); }}>{I(16, IC.flip)}{front ? '뒤 시점 보기' : '전면 보기'}</span>}
         {/* 지도 보기에서 고른 로봇이 있을 때만: 그 로봇의 로봇 탭(정보 · 조종 · 조종권은 로봇 탭 규칙 · 팀장 13:58). 가짜 로봇은 열지 않음 */}
         {view === 'map' && picked && <span className="btns" style={{ height: '42px', padding: '0 14px', fontSize: '13.5px', ...(isFake(picked.x.id) ? { opacity: 0.45, cursor: 'not-allowed' } : {}) }} role="button" tabIndex={0} data-map-open={picked.x.id}
           aria-disabled={isFake(picked.x.id) || undefined} onClick={() => open(picked.x.id)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(picked.x.id); } }}>{I(16, IC.dog)}로봇 탭에서 열기</span>}

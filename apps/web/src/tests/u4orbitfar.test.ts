@@ -4,12 +4,13 @@
 // 옛 시험(먼 자리 로봇에서 카메라가 원점 곁으로 당겨지지 않음 · 자세 없는 로봇도 같은 거리 · 높이)도 여기서 그대로 본다.
 import * as THREE from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CHASE, ORBIT0, STAGE_ANG, chase, mount, orbitBack, orbitCam, stageCam, type Go2Api } from '../screens/u4/go2view';
+import { CHASE, ORBIT0, STAGE_ANG, camAngStep, chase, mount, orbitBack, orbitCam, stageCam, type Go2Api } from '../screens/u4/go2view';
+import { FRONT_DIST, REAR_DIST, tiles, type TileLook } from '../proto/tileview';
 
 const seen = vi.hoisted(() => ({ cam: null as null | { position: { x: number; y: number; z: number } } }));
 vi.mock('three', async (orig) => {
   const m = await orig<typeof import('three')>();
-  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} render(_: unknown, c: never) { seen.cam = c; } dispose() {} forceContextLoss() {} }
+  class NoGL { domElement = document.createElement('canvas'); setPixelRatio() {} setSize() {} setClearColor() {} clear() {} setScissorTest() {} setViewport() {} setScissor() {} render(_: unknown, c: never) { seen.cam = c; } dispose() {} forceContextLoss() {} }
   return { ...m, WebGLRenderer: NoGL };
 });
 
@@ -101,5 +102,57 @@ describe('끌기 · 휠 · 두 손가락 · 「뒤 2 m」 단추', () => {
     expect(orbitCam(b, ORBIT0).cam.distanceTo(b.cam)).toBeLessThan(1e-9);
     const u = orbitBack({ az: 2 * Math.PI - 0.1, el: 0, zoom: 1 }, 1 / 60);
     expect(u.az).toBeLessThan(0); expect(u.az).toBeGreaterThan(-0.1);   // 6.18 rad 를 거꾸로 감지 않음
+  });
+  it('조종 전체 화면은 로봇 보기와 같은 속도로 돌고 움직임 줄이기에서는 바로 전환한다', () => {
+    run(400);
+    api!.view = 'front';
+    run(18);
+    const stageYaw300 = Math.atan2(camP().x, camP().z);
+    run(18);
+    const stageYaw600 = Math.atan2(camP().x, camP().z);
+    api!.dispose(); api = null; frames = [];
+
+    Object.defineProperties(canvas, { clientWidth: { value: 640 }, clientHeight: { value: 360 } });
+    vi.spyOn(canvas, 'getContext').mockReturnValue({ clearRect() {}, drawImage() {} } as never);
+    const look: TileLook = { pose: null, front: false, frontDist: REAR_DIST, cyber: true, walk: false, down: false, hot: {}, sideAt: T };
+    const off = tiles().add(canvas, () => look);
+    const frameAt = (at: number) => { T = at; frames.shift()!(T); return camP(); };
+    try {
+      expect(frameAt(T + 50).z).toBeCloseTo(-REAR_DIST, 6);
+      const start = T;
+      look.sideAt = start; look.front = true;
+      for (let i = 1; i <= 6; i++) frameAt(start + 50 * i);
+      expect(Math.atan2(camP().x, camP().z)).toBeCloseTo(stageYaw300, 6);
+      for (let i = 7; i <= 12; i++) frameAt(start + 50 * i);
+      expect(Math.atan2(camP().x, camP().z)).toBeCloseTo(stageYaw600, 6);
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      look.sideAt = T; look.front = false;
+      expect(frameAt(T + 50).z).toBeCloseTo(-REAR_DIST, 6);
+    } finally { off(); }
+  });
+  it('관제 타일은 같은 각도 곡선으로 돌면서 정면 거리로 다가가고 움직임 줄이기에서는 즉시 돌아간다', () => {
+    api!.dispose(); api = null; frames = [];
+    const renderer = tiles();
+    T = Math.max(T, renderer.last);
+    Object.defineProperties(canvas, { clientWidth: { value: 160 }, clientHeight: { value: 120 } });
+    vi.spyOn(canvas, 'getContext').mockReturnValue({ clearRect() {}, drawImage() {} } as never);
+    const look: TileLook = { pose: null, front: false, frontDots: true, cyber: true, walk: false, down: false, hot: {}, sideAt: 0 };
+    const off = renderer.add(canvas, () => look);
+    const step = () => { T += 50; frames.shift()!(T); return camP(); };
+    try {
+      expect(step().z).toBeCloseTo(-REAR_DIST, 6);
+      look.front = true; look.sideAt = T;
+      for (let i = 0; i < 12; i++) {
+        const p = step();
+        const angle = camAngStep(STAGE_ANG.follow, STAGE_ANG.front, (i + 1) / 20);
+        expect(Math.atan2(p.x, p.z)).toBeCloseTo(angle - Math.PI, 6);
+        expect(Math.hypot(p.x, p.z)).toBeCloseTo(THREE.MathUtils.lerp(REAR_DIST, FRONT_DIST, angle / Math.PI), 6);
+      }
+      expect(canvas.hasAttribute('data-view-turning')).toBe(true);
+      vi.stubGlobal('matchMedia', () => ({ matches: true }));
+      look.front = false; look.sideAt = T;
+      expect(step().z).toBeCloseTo(-REAR_DIST, 6);
+      expect(canvas.hasAttribute('data-view-turning')).toBe(false);
+    } finally { off(); }
   });
 });
