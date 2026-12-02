@@ -1053,6 +1053,12 @@ describe('관제 탭', () => {
       over = 2; mount('u-kim', TWENTY); feed(TWENTY);
       act(() => { seg('보기', 1).click(); });
       expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('2');
+      // 사용자가 머리 줄을 눌러 펼친 칸은 지킴(조정 16:16): 임무 중 줄을 줄이고, 그래도 넘치면 펼친 칸 안 남는 로봇을 「외 N」 한 줄로
+      over = 3;
+      act(() => { $<HTMLElement>('[data-map-shift="duty"] .mhead')!.click(); });
+      expect($('[data-map-shift="duty"] .mhead')!.getAttribute('aria-expanded')).toBe('true');
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('3');
+      expect($('[data-map-peek="duty"]')!.textContent).toMatch(/외 \d+$|^[^외]+$/);
       over = 0;
     } finally {
       if (sh) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', sh); else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
