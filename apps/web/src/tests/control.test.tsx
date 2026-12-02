@@ -1038,6 +1038,28 @@ describe('관제 탭', () => {
     expect(groupNumber()).toBe('1 / 3');
   });
 
+  it('지도 보기 목록 한 화면 맞춤(Codex 16:06 · 조정 16:07): 넘치면 펼친 칸도 접고 · 그래도 넘치면 임무 중 줄을 한 줄 꼴 · 스크롤로 풀지 않음', () => {
+    const sh = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollHeight'), ch = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+    let over = 0;   // 넘침 흉내: 단계(data-fit)가 over 보다 작으면 내용이 칸보다 큼
+    Object.defineProperty(HTMLElement.prototype, 'scrollHeight', { configurable: true, get() { return this.classList?.contains('mlist') && Number(this.dataset.fit) < over ? 900 : 834; } });
+    Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get() { return this.classList?.contains('mlist') ? 834 : 0; } });
+    try {
+      over = 1; mount('u-kim', TWENTY); feed(TWENTY);
+      act(() => { seg('보기', 1).click(); });
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('1');
+      expect($$('.u5 .mlist [aria-expanded="true"]')).toHaveLength(0);   // 근무조도 접힌 한 줄
+      expect($('[data-map-peek="duty"]')).not.toBeNull();
+      act(() => { root?.unmount(); }); root = null; box.remove();
+      over = 2; mount('u-kim', TWENTY); feed(TWENTY);
+      act(() => { seg('보기', 1).click(); });
+      expect($('.u5 .mlist')!.getAttribute('data-fit')).toBe('2');
+      over = 0;
+    } finally {
+      if (sh) Object.defineProperty(HTMLElement.prototype, 'scrollHeight', sh); else delete (HTMLElement.prototype as { scrollHeight?: number }).scrollHeight;
+      if (ch) Object.defineProperty(HTMLElement.prototype, 'clientHeight', ch); else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight;
+    }
+  });
+
   // GATE d279366c(W15): 경고는 시뮬 색보다 먼저(머리 줄 경고 수 = 3D 빨간 이름표 수). 경고 없는 시뮬은 그대로 K-08 꼴
   it('지도 보기 이름표: 경고 시뮬 로봇은 경고 빨강(시뮬 파랑보다 먼저) · 경고 없는 시뮬은 시안 K-08 꼴', () => {
     const R: Robot[] = [
