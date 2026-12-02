@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import { onBoard } from '../lidarmap';
-import { SiteMini } from '../screens/u4/robotu4';
+import { BOARD_HOLD_MS, SiteMini } from '../screens/u4/robotu4';
 import type { DriveFeed } from '../drivemedia';
 import type { Ctx } from '../screens';
 import type { Robot } from '../fake';
@@ -59,6 +59,25 @@ describe('SiteMini: PC 로봇 탭 지도 칸을 반 크기로 · 로봇 점 가�
   it('W61 floor_id 없는 위치(Point-LIO · 판 id 가 있어도)는 none · 판도 받지 않음', async () => {
     const lidar = await mount({ floor_id: null, map_version_id: 'v1', x: 1, y: 1, yaw: 1.5 } as never);
     expect(box!.querySelector('[data-test-none]')).not.toBeNull(); expect(lidar).not.toHaveBeenCalled(); expect(api.version).not.toHaveBeenCalled();
+  });
+  it('12/03 그림 141 · 142: 위치가 지도에서 잠깐 빠져도 BOARD_HOLD_MS 안이면 앞 판 그대로 · 같은 판은 다시 받지 않음 · 시한 넘으면 none', async () => {
+    let t = 1000; vi.spyOn(performance, 'now').mockImplementation(() => t);
+    vi.spyOn(api, 'version').mockResolvedValue({ ...V, id: 'vh' } as never);
+    vi.spyOn(api, 'sites').mockResolvedValue({ items: [] } as never);
+    const on = { floor_id: 'f1', map_version_id: 'vh', x: 1, y: 1, yaw: 0 }, r0 = { id: 'rh', name: 'K-02', location: on } as unknown as Robot;
+    const c = { robots: [r0], user: { id: 'u' }, cancel: new AbortController().signal } as unknown as Ctx;
+    box = document.createElement('div'); document.body.append(box); root = createRoot(box);
+    const draw = async (r: Robot) => { await act(async () => { root!.render(<SiteMini c={c} r={r} lidar={() => null} none={<b data-test-none />} />); }); await act(async () => { await Promise.resolve(); }); };
+    await draw(r0);
+    expect(box.querySelector('[data-u4-map="vh"]')).not.toBeNull();
+    t += 400; await draw({ ...r0, location: null } as Robot);   // 한 state 빠짐(시뮬 에이전트 묵음)
+    expect(box.querySelector('[data-u4-map="vh"]')).not.toBeNull(); expect(box.querySelector('[data-test-none]')).toBeNull();
+    t += 100; await draw(r0);   // 돌아옴
+    expect(box.querySelector('[data-u4-map="vh"]')).not.toBeNull();
+    expect(api.version).toHaveBeenCalledTimes(1);   // 판을 비웠다 다시 받지 않음(판 id 는 앞 시험과 겹치지 않게 vh · 판 캐시가 모듈 하나)
+    t += 100; await draw({ ...r0, location: null } as Robot);
+    t += BOARD_HOLD_MS + 1; await draw({ ...r0, location: null } as Robot);   // 정말 빠짐
+    expect(box.querySelector('[data-test-none]')).not.toBeNull();
   });
   it('로봇 위치에 판이 없으면 none(오늘 라이다만)', async () => {
     const lidar = await mount({ map_version_id: null, x: null, y: null } as never);

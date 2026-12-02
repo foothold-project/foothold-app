@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vitest';
 import { LiveMetrics, NONE, POLICY_REST, REAL_NONE, SENSOR_ROWS, SIM_NONE, metricRows, sensorRows } from '../screens/u4/metrics';
 import { en } from '../lang';
+import { noteRx } from '../drivemedia';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u4css from '../screens/u4/u4.css?raw';
 
@@ -12,9 +13,9 @@ import u4css from '../screens/u4/u4.css?raw';
 let root: Root | null = null, box: HTMLDivElement;
 const ON = { connection: 'ONLINE' };
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); });
-const show = (s: object | null, sim = false) => {
+const show = (s: object | null, sim = false, robot = 'r7') => {
   if (!root) { box = document.createElement('div'); document.body.append(box); root = createRoot(box); }
-  act(() => { root!.render(<div className="u4"><LiveMetrics s={s as never} robot="r7" sim={sim} /></div>); });
+  act(() => { root!.render(<div className="u4"><LiveMetrics s={s as never} robot={robot} sim={sim} /></div>); });
 };
 const $ = (q: string) => box.querySelector<HTMLElement>(q);
 const rows = () => [...box.querySelectorAll('[data-metric-row]')].map((x) => x.getAttribute('data-metric-row'));
@@ -37,11 +38,19 @@ describe('데이터 정보 칸 = 센서 흐름 네 줄(W106 · 팀장 11/30 20:5
     expect(td('cam_fps')).toBe('안 받음 / 10 fps'); expect(td('lidar_hz')).toBe('안 받음 / 10.0 Hz');
     expect(td('depth_fps')).toBe('재지 않음');   // 둘 다 없음 = 까닭 글 하나(실기 깊이 = 서버가 재지 않음)
     show({ ...ON, metrics: { lidar_hz: 2, imu_hz: 20 } }, true);
-    expect(td('cam_fps')).toBe(SIM_NONE);       // 시뮬 · 둘 다 없음
+    expect(td('cam_fps')).toBe(NONE); expect(td('depth_fps')).toBe(NONE);   // 12/03 조정 04:14: 시뮬 앞 카메라 · 깊이도 센서(현장 3D) · 못 만들 때만 줄표(옛 「실기에서만」 아님)
     const sim = r({ metrics: { lidar_hz: 2 } }, { cam_fps: 2.5 }, true);
-    expect([sim[0].rec, sim[0].rob, sim[0].robMiss]).toEqual(['2.5', null, SIM_NONE]);   // 시뮬이 만들지 않는 로봇 값 = 시뮬 없음
+    expect([sim[0].rec, sim[0].rob, sim[0].own]).toEqual(['2.5', null, true]);   // 시뮬 앞 카메라 = 이 화면이 만든 주기 하나
     const real = r({ metrics: {} }, { cam_fps: 2.5 });
     expect([real[0].rec, real[0].rob, real[0].robMiss]).toEqual(['2.5', null, NONE]);
+  });
+  it('12/03 조정 04:14 (R35 K-08): 시뮬 앞 카메라 · 깊이는 화면이 만든 실제 주기(Hz) 하나 · 「실기에서만」 없음', () => {
+    const t0 = performance.now() - 900;
+    for (let i = 0; i < 10; i++) noteRx('r8', 'rgb', `t:${i}`, t0 + i * 100);
+    for (let i = 0; i < 4; i++) noteRx('r8', 'depth', `t:${i}`, t0 + 300 + i * 250);
+    show({ ...ON, metrics: { lidar_hz: 2, imu_hz: 20 } }, true, 'r8');
+    expect(td('cam_fps')).toBe('10.0 fps'); expect(td('depth_fps')).toBe('4.0 fps');
+    expect(box.textContent).not.toContain(SIM_NONE);
   });
   it('점(mai 21:21): 받는 값이 있으면 그 값에 문턱 · 안 받음이면 로봇 값 · 2.5 / 15 카메라 = 노랑', () => {
     const r = sensorRows({ ...ON, metrics: { cam_fps: 15, lidar_hz: 10, imu_hz: 50 } } as never, false, { cam_fps: 2.5, lidar_hz: null, depth_fps: null });

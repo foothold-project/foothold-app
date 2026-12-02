@@ -6,10 +6,11 @@ import { STAGE_ANG, STAND, camAngStep, ground, toStage } from '../screens/u4/go2
 import { tiltOf } from '../go2model';
 import { ORBIT0, orbitCam, type Orbit3 } from '../orbit3';
 import { PAD_LINE_PX, calmMotion, padFlow, padGroup, padRes } from './padanim';
-import { TEX_LOOK, applyDown, applyRest, applyWalk, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
+import { TEX_LOOK, LEGS, lightNow, loadGo2, loadSite, loadWalk, toneSite, type Body, type Walk } from './site';
 
 export type TileLook = {
   /** 현장 좌표(site.ts sitePose) · 없으면 현장 없이 */ pose: { x: number; z: number; rot: number } | null;
+  /** 틀마다 읽는 외삽 자리(현장 좌표 · 로봇 탭 posetrack · 12/03). 있으면 pose 대신 따라감(pose 가 null 이면 쓰지 않음) */ predict?: () => { x: number; z: number; rot: number } | null;
   /** 정면(뒤집기 · 시뮬) */ front: boolean; /** 정면 거리(m) · 없으면 FRONT_DIST(관제 타일). 로봇 탭 조종 큰 보기는 REAR_DIST(W100 · 로봇 전체가 동작 단추 줄 위) */ frontDist?: number; /** 시뮬 = 파란 테두리 빛 */ cyber: boolean; walk: boolean; down: boolean;
   /** 부위 색(시안 hot: {FL_calf: 'hot'}) */ hot: Record<string, string>;
   /** 조종 전체 뷰에서만 밝은 주변 빛을 몸에 반사한다. */ driveLight?: boolean;
@@ -70,6 +71,7 @@ type View = { c: HTMLCanvasElement; look: () => TileLook; at: Held | null; ray?:
   sideAngle?: number; sideFrame?: number;
   /** 발밑 현장 바닥 높이(groundAt: 현장이 바뀌거나 0.2 m 넘게 움직였을 때만 다시 잼) */ ground?: GroundAt;
   /** 마지막으로 그린 시점(찍기 광선용): 카메라 · 투영 역 · 현장 행렬 · 현장을 그렸나 */ snap?: { cam: THREE.Matrix4; projInv: THREE.Matrix4; world: THREE.Matrix4; site: boolean };
+  /** 그리던 다리 · 기울기(갈래 전환 보간 · 칸마다) */ pose?: PoseBlend;
   /** 경로 · 점 높이를 다시 잰 열쇠(경로 · 점 · 현장이 바뀔 때만 바닥 광선) */ pathKey?: unknown; goalPts?: { x: number; y: number; z: number }[]; goalYs?: number[] };
 /** 붙잡은 시점의 돌림 몫(mai 18:18 (3)): 현장은 -rot 로 돌므로 카메라 둘레 각에 -(rot - rot0) 를 더하면 땅에서 본 시점 각도가 그대로 */
 export const heldAz = (rot: number, rot0: number) => -(rot - rot0);
@@ -247,21 +249,64 @@ function tiltRoot(b: Body, wxyz: readonly number[]) {
  *  서버 관절 > 걷기 기록(실제로 움직일 때만) > 엎드림 > 선 자세. 흔들림은 위로만(발이 바닥 아래로 가지 않게).
  *  서버 관절이면 받은 몸 기울기(tilt)로 몸을 기울인 뒤 최저점을 바닥에(앉기 pitch -0.85 · 인사 -1.36: 수평으로 그리면 접은 뒷발이 뜨고 인사가 눕혀 보임 · 12/01 00:09).
  *  floor = 발밑 바닥 윗면(현장 위) · 최저점이 그 높이에 */
-export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | 'breathe' | 'tilt' | 'floor'>, walk: Walk | null, t: number, keep?: Map<string, number>) {
+export function poseBody(b: Body, look: Pick<TileLook, 'q' | 'walk' | 'down' | 'breathe' | 'tilt' | 'floor'>, walk: Walk | null, t: number, keep?: Map<string, number>, st?: PoseBlend) {
   const at = (k: string, f: () => number) => { let y = keep?.get(k); if (y === undefined) { y = f(); keep?.set(k, y); } b.root.position.y = y; };
   const base = (b.root.userData.tileBase ??= { x: b.root.position.x, z: b.root.position.z }) as { x: number; z: number };
   b.root.quaternion.identity(); b.root.position.x = base.x; b.root.position.z = base.z;   // 지난 판 기울기를 풂(기울기 없는 갈래 · keep 높이는 수평 기준)
-  if (look.q && look.q.length === 12) {
-    ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`)).forEach((n, i) => { const j = b.joints[n]; if (!j) return; j.o.rotation.copy(j.r0); j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += look.q![i] - STAND[i]; });
-    if (look.tilt && look.tilt.length === 4 && look.tilt.every(Number.isFinite)) tiltRoot(b, look.tilt);
-    ground(b.root);   // 서버 자세는 엎드림 · 넘어짐일 수 있어 몸 전체 기준(로봇 탭 go2view 와 같음)
-    if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2;   // 임무 전 시뮬 숨: 관절이 오는 시뮬도(GAP 64 · 전에는 관절 갈래에서 빠짐)
-  } else if (look.walk && walk) {
-    applyWalk(b, walk, t); b.root.position.y = feetUp(b) + 0.003 * (1 + Math.sin(t * 14));
-  } else if (look.down) { applyDown(b); at('down', () => { ground(b.root); return b.root.position.y; }); }
-  else { applyRest(b); at('rest', () => feetUp(b)); if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2; }
+  const q = look.q && look.q.length === 12 ? look.q : null;
+  const mode: PoseMode = q ? 'q' : look.walk && walk ? 'walk' : look.down ? 'down' : 'rest';
+  const goal = legGoal(mode, q, walk, t);
+  const tiltGoal = mode === 'q' && look.tilt && look.tilt.length === 4 && look.tilt.every(Number.isFinite) ? look.tilt : null;
+  // 갈래 전환(관절 ↔ 걷기 기록 ↔ 엎드림 ↔ 선 자세)은 그리던 자세에서 POSE_BLEND_MS 에 걸쳐 옮김(12/03 팀장 04:35 「다리 갑자기 오므림」). st 가 없으면(시험 · 한 장 그림) 바로
+  const k = st ? blendStep(st, mode, goal, tiltGoal, t) : 1;
+  const legs = st?.d ?? goal, tilt = st ? st.tilt : tiltGoal;
+  for (const j of Object.values(b.joints)) j.o.rotation.copy(j.r0);
+  LEG_JOINTS.forEach((n, i) => { const j = b.joints[n]; if (j) j.o.rotation[n.endsWith('hip') ? 'z' : 'x'] += legs[i]; });
+  const tilted = !!tilt && (Math.abs(tilt[0]) < 1 - 1e-9 || mode === 'q');
+  if (tilted) tiltRoot(b, tilt!);
+  if (mode === 'q' || k < 1 || tilted) {
+    ground(b.root);   // 서버 자세는 엎드림 · 넘어짐일 수 있어 몸 전체 기준(로봇 탭 go2view 와 같음) · 전환 중에도 그 판 자세로 바닥 맞춤
+    if (look.breathe && mode !== 'walk' && mode !== 'down') b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2;   // 임무 전 시뮬 숨: 관절이 오는 시뮬도(GAP 64)
+  } else if (mode === 'walk') b.root.position.y = feetUp(b) + 0.003 * (1 + Math.sin(t * 14));
+  else if (mode === 'down') at('down', () => { ground(b.root); return b.root.position.y; });
+  else { at('rest', () => feetUp(b)); if (look.breathe) b.root.position.y += BREATH * (1 + Math.sin(t * 2)) / 2; }
   if (look.floor) b.root.position.y += look.floor;
   b.root.updateMatrixWorld(true);
+}
+/** 다리 그리는 갈래: 서버 관절 > 걷기 기록(실제로 움직일 때만) > 엎드림 > 선 자세 */
+export type PoseMode = 'q' | 'walk' | 'down' | 'rest';
+/** 칸(보기)마다 그리던 다리 · 기울기(전환 보간). 몸 모형은 칸끼리 같이 쓰므로 칸마다 따로 둠 */
+export type PoseBlend = { mode?: PoseMode; d?: number[]; from?: number[]; at?: number; tilt?: number[] | null; tiltFrom?: number[] | null };
+/** 갈래 전환 보간 시간(ms) */
+export const POSE_BLEND_MS = 400;
+/** 관절 12 개 순서(서버 q · STAND 와 같음) */
+const LEG_JOINTS = ['FR', 'FL', 'RR', 'RL'].flatMap((l) => ['hip', 'thigh', 'calf'].map((p) => `${l}_${p}`));
+/** 갈래의 다리 각(기본 회전 r0 에 더할 값 · LEG_JOINTS 순서) */
+export function legGoal(mode: PoseMode, q: readonly number[] | null, walk: Walk | null, t: number): number[] {
+  if (mode === 'q') return q!.map((v, i) => v - STAND[i]);
+  if (mode === 'down') return LEG_JOINTS.map((n) => (n.endsWith('thigh') ? 0.8 : n.endsWith('calf') ? -1.6 : 0));
+  if (mode === 'walk' && walk) {
+    const n = walk.frames.length, f = (t / walk.dt) % n, i0 = Math.floor(f), i1 = (i0 + 1) % n, a = f - i0;
+    return LEG_JOINTS.map((nm) => { const li = (LEGS as readonly string[]).indexOf(nm.slice(0, 2)), ji = nm.endsWith('hip') ? 0 : nm.endsWith('thigh') ? 1 : 2, c = ji * 4 + li; return walk.frames[i0][c] * (1 - a) + walk.frames[i1][c] * a; });
+  }
+  return LEG_JOINTS.map(() => 0);
+}
+const ease = (k: number) => k * k * (3 - 2 * k);
+const LEVEL = [1, 0, 0, 0];
+function nlerp(a: readonly number[], b: readonly number[], k: number) {
+  const s = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3] < 0 ? -1 : 1, m = a.map((v, i) => v + (s * b[i] - v) * k), n = Math.hypot(...m) || 1;
+  return m.map((v) => v / n);
+}
+/** 전환 보간 한 걸음: st.d(그릴 다리) · st.tilt(그릴 기울기)를 채우고 진행 k(1 = 끝) */
+export function blendStep(st: PoseBlend, mode: PoseMode, goal: number[], tilt: readonly number[] | null, t: number) {
+  const ms = t * 1000;
+  if (st.mode !== undefined && st.mode !== mode && st.d) { st.from = st.d.slice(); st.tiltFrom = st.tilt ?? null; st.at = ms; }
+  st.mode = mode;
+  const k = st.from && st.at != null ? ease(Math.min(1, Math.max(0, (ms - st.at) / POSE_BLEND_MS))) : 1;
+  if (k >= 1) { st.from = undefined; st.tiltFrom = undefined; st.d = goal; st.tilt = tilt ? [...tilt] : null; return 1; }
+  st.d = goal.map((g, i) => st.from![i] + (g - st.from![i]) * k);
+  st.tilt = st.tiltFrom || tilt ? nlerp(st.tiltFrom ?? LEVEL, tilt ?? LEVEL, k) : null;
+  return k;
 }
 
 /** 숨 높이(m · 위로만): 시안 go2view.js 쉬는 자세 흔들림(0.003 · sin 2t)과 같은 폭. 임무 전 시뮬만(look.breathe) */
@@ -495,7 +540,8 @@ class Tiles {
       this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
-      v.at = look.pose ? follow(v.at, look.pose, dt) : null;
+      const to = look.pose ? look.predict?.() ?? look.pose : null;
+      v.at = to ? follow(v.at, to, dt) : null;
       const p = v.at;
       if (p && !this.siteRequested) {
         this.siteRequested = true;
@@ -524,7 +570,7 @@ class Tiles {
         this.paint(b, look, driveEnvironment(light, look.driveLight));
         // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
         v.ground = ly.world && p && this.site ? groundAt(v.ground, p, this.site, () => siteFloor(this.world)) : undefined;
-        poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
+        poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep, v.pose ??= {});   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);

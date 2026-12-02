@@ -89,7 +89,8 @@ const STREAM = new Set<SensorKey>(['cam_fps', 'lidar_hz', 'depth_fps']);
 /** 점: ok 초록 = 정상 · slow 노랑 = 느림(RULES · SIM_RULES 문턱의 주의 · 나쁨 둘 다) · none 회색 = 안 옴(서버 3 s 낡음 = metrics null, 화면 받은 주기도 STALE_MS 지나면 null) */
 export type Dot = 'ok' | 'slow' | 'none';
 /** rec = 화면이 받는 값 · rob = 로봇 값(글). recMiss · robMiss = 그 칸이 비었을 때 글. pair = 두 칸 꼴 */
-export type SensorRow = Row & { dot: Dot; pair: boolean; rec: string | null; rob: string | null; recMiss: string; robMiss: string };
+export type SensorRow = Row & { dot: Dot; pair: boolean; rec: string | null; rob: string | null; recMiss: string; robMiss: string;
+  /** 시뮬 · 데모 앞 카메라 · 깊이(12/03 조정 04:14 · 실기 = 데모 = 시뮬): 이 화면이 현장 3D 에서 직접 만드는 센서라 로봇 값 칸이 없고 받는 값 하나(옛: 「실기에서만」) */ own: boolean };
 export const NONE = '–';   // W133(mai 03:56): 빈 상태 글 없음 · 값 없으면 줄표 하나
 export function sensorRows(s: St, sim = false, rx?: Rx): SensorRow[] {
   const { chips, rest } = metricRows(s, sim, rx), all = [...chips, ...rest];
@@ -101,16 +102,15 @@ export function sensorRows(s: St, sim = false, rx?: Rx): SensorRow[] {
     // 점(mai 21:21): 받는 값이 있으면 그 값에 문턱, 없으면(안 받음 포함) 로봇 값에 문턱(metricRows 의 tone 은 로봇 값으로 셈)
     const t = rec != null && raw != null ? tone(k, raw, sim) : rob != null ? r.tone : null;
     return { ...r, name: SENSOR_NAME[k], tone: t, dot: rec == null && rob == null ? 'none' : t ? 'slow' : 'ok', pair, rec, rob,
-      recMiss: rx ? RX_IDLE : NONE, robMiss: sim && SIM_NOT_MADE.has(k) ? SIM_NONE : NONE };
+      recMiss: rx ? RX_IDLE : NONE, robMiss: sim && SIM_NOT_MADE.has(k) ? SIM_NONE : NONE, own: sim && SIM_NOT_MADE.has(k) };
   });
 }
 /** 값 칸: 둘 다 없으면 까닭 글 하나. 두 칸 줄은 「받는 값 / 로봇 값 단위」, 한쪽이 비면 그 자리에 「안 받음」 · 「없음」 · 「시뮬 없음」. 단위는 마지막 숫자 뒤 */
 const Val = ({ r }: { r: SensorRow }) => {
   const unit = r.unit ? <small>{` ${r.unit}`}</small> : null;
+  if (r.own) return r.rec != null ? <><b>{r.rec}</b>{unit}</> : <span className="none">{NONE}</span>;   // 시뮬 앞 카메라 · 깊이: 받는 값 하나 · 못 만들면(WebGL · 현장 3D 없음) 줄표
   if (r.rec == null && r.rob == null) return <span className="none">{r.note ?? (r.simNone ? SIM_NONE : NONE)}</span>;
   if (!r.pair) return <><b>{r.rob}</b>{unit}</>;
-  // mai 15:09: 시뮬 앞 카메라 · 깊이는 이 화면이 현장 3D 에서 직접 그림 → 받는 값만(「/ 시뮬 없음」 꼬리 없음)
-  if (r.rec != null && r.rob == null && r.robMiss === SIM_NONE) return <><b>{r.rec}</b>{unit}</>;
   return <>{r.rec != null ? <><b>{r.rec}</b>{r.rob == null && unit}</> : <small className="side">{r.recMiss}</small>}<small className="side">{' / '}</small>
     {r.rob != null ? <><small className="side">{r.rob}</small>{unit}</> : <small className="side">{r.robMiss}</small>}</>;
 };
