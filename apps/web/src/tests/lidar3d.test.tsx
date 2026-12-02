@@ -558,6 +558,11 @@ describe('W73 라이다 3D 시점 = 로봇 탭 가운데 3D 와 같은 규칙(or
     expect(dy).toBe(0);
     expect($('[data-u4-home3d]')).toBeNull();
   });
+  it('팀장 12/03 04:40 (158.png): 로봇 탭 큰 라이다(wide)도 기본 = 로봇 뒤 2 m 따라가기(옛 뒤 12 m · 위 18 m 아님)', () => {
+    act(() => { root!.render(<Lidar3D feed={at(1, 1)} small={false} views={false} wide onFail={() => {}} />); }); act(() => { vi.advanceTimersByTime(5); }); run(50);
+    const [dx, dy, dz] = nums('l3Cam'), [ax] = nums('l3At');
+    expect(ax + dx).toBeCloseTo(1 - 2, 5); expect(dy).toBe(0); expect(dz).toBeLessThan(2);
+  });
   it('끈 시점은 30 Hz 자세 갱신(판 · 관절)에도 그대로 · 로봇을 따라감', () => {
     put(at(1, 1)); run(50);
     const c0 = nums('l3Cam');
