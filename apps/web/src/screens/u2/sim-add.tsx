@@ -136,9 +136,9 @@ export function SimAdd({ close, done, cancel, names = [] }: {
   const site = sites.find((w) => w.id === siteId) ?? sites[0];
   // 지도 탭에 등록된 시뮬 세계(빈 공간 · 장애물은 위 칩) 가운데 서버 목록(sites)에 없는 것 = 회색 잠금 카드(기존 .addf-map:disabled)
   const served = new Set(sites.flatMap((w) => [w.id.split('/')[0], w.map_id ?? '']));
-  const lockedMaps = data ? [...new Map(places.filter(({ site: s, building: b, floor: f }) => (s as { purpose?: string }).purpose !== 'REAL' && b.sim_world_id
+  const lockedMaps = data ? places.filter(({ site: s, building: b, floor: f }) => (s as { purpose?: string }).purpose !== 'REAL' && b.sim_world_id
     && b.sim_world_id !== 'sim_empty' && b.sim_world_id !== 'sim_obstacles' && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
-    .map((p) => [p.building.id, p] as const)).values()] : [];
+    .filter((p, i, all) => all.findIndex((q) => q.building.id === p.building.id) === i) : [];   // 세계(건물)마다 카드 하나 · 그림은 첫 층
   const world = env ? environments[env] : site;
   const spawns = world?.spawn_floor_ids ?? [];
   const from = spawns.includes(spawn as Spawn) ? spawn as Spawn : spawns[0];
@@ -303,7 +303,7 @@ export function SimAdd({ close, done, cancel, names = [] }: {
             return <button key={w.id} type="button" className="addf-map" title={label} aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
               <SimMapThumb id={thumb} load={loadVersion} />
               <span>{label}</span></button>;
-          })}{lockedMaps.map((p) => { const label = placeLabel(p.site.name === '시뮬 월드' ? { ...p, site: p.building } : p, lang);
+          })}{lockedMaps.map((p) => { const label = shown(p.building.name);
             return <button key={p.building.id} type="button" className="addf-map" title={label} aria-pressed={false} disabled aria-describedby={mapLockedWhy} data-sim-map-locked={p.building.sim_world_id ?? ''}>
               <SimMapThumb id={p.floor.approved_version_id ?? undefined} load={loadVersion} />
               <span>{label}</span></button>; })}</div>

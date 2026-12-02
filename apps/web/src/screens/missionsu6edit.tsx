@@ -1,6 +1,7 @@
 /** 시안 u6_3 목록 · u6_4 노드 · u6_5 지도 편집 칸(만들기 가운데 · 왼쪽). 마크업은 시안 body 그대로, 상태 · 저장 · 저장 확인 · 충돌은 지도 탭 편집 칸과 같은 훅(missions.tsx usePlanEdit).
  *  지점 = 지도 좌표(m) + 할 일(임무 GET /missions). 지도 누름 · 우클릭 = 그 자리에 할 일 고르는 둥근 차림(u6_5). 경로 검사 = POST /scenarios/preview(저장 전 · 초안 내용).
  *  단계별 분은 서버 Estimate.legs 가 오면 채운다(서버에 요청함) · 그 전엔 빈칸 */
+import { KIND_NAME, robotKind } from '../fleetorder';
 import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import type { Mission, Scenario, ScenarioWaypoint, ScenarioWrite } from '../../../contracts/ts';
 import type { Robot } from '../fake';
@@ -161,7 +162,7 @@ export function EditMap({ e, x, route, sel, setSel, pending, setPending, robot, 
           // 3D(W130): 우클릭만 차림을 띄움 · 좌클릭 = 닫기(고르는 임무가 정해져 있으면 그 자리에 바로). 2D 는 누름 · 우클릭 그대로
           const ok = Number.isFinite(m[0]) && Number.isFinite(m[1]);
           if (pending) { if (ok) add(pending, m); } else if (ok && (ctx || !s?.d3)) setMenu({ m, at }); else setMenu(null);
-        }}>{robot && <RobotPill robot={robot} route={route} label={`${robot.name} ${robot.sim ? '시뮬' : '실제'} · 지금 자리`} />}</RouteStage></div>
+        }}>{robot && <RobotPill robot={robot} route={route} label={`${robot.name} ${KIND_NAME[robotKind(robot)]} · 지금 자리`} />}</RouteStage></div>
     {menu && <Radial at={menu.at} jobs={Object.values(e.jobs)} cur={menu.i != null && e.body.waypoints[menu.i] ? kindOf(e.body.waypoints[menu.i], e.jobs) : undefined}
       pick={(m) => (menu.i != null ? swap(menu.i, m) : add(m, menu.m))} close={() => setMenu(null)} />}
     {children}
