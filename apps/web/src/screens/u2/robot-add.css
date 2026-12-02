@@ -127,15 +127,19 @@
 .u4 .addf-qr-overlay{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;color:#1f2421;text-align:center}
 .u4 .addf-qr-overlay strong{font-size:22px;font-weight:800}
 .u4 .addf-qr-overlay .addf-pri{height:52px;margin:0;padding:0 24px}
-.u4 .addf-scan{display:flex;align-items:center;justify-content:center;height:112px;flex:none;margin-top:12px;padding:0 14px;box-sizing:border-box;border:1px solid var(--af-pn-line);border-radius:14px;background:#161b21}
+.u4 .addf-scan{display:grid;grid-template-columns:64.5% minmax(0,1fr);align-items:center;flex:none;margin-top:12px;border:1px solid var(--af-pn-line);border-radius:14px;background:#161b21;overflow:hidden}
 .u4.light .addf-scan{background:#edefea}
-.u4 .addf-scan .s{width:236px;max-width:100%;height:auto}
+.u4 .addf-scan .s{display:block;width:100%;height:auto}
+.u4 .addf-scan-state{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;color:var(--af-ink);font-size:16px;line-height:1.25;overflow-wrap:anywhere}
+.u4 .addf-scan-state .addf-spin{margin-top:3px}
+.u4 .addf-scan-state strong{display:block;font-weight:800}
+.u4 .addf-scan-state small{display:block;margin-top:3px;color:var(--af-lab);font-size:13px;font-weight:600}
 .u4 .addf-connect-side .addf-pri{flex:none}
 .u4 .addf-connect-side .addf-secondary:not(:disabled){border:1px solid var(--af-chip-line);background:var(--af-btns);color:var(--af-ink)}
 .u4 .addf-connect-side .addf-secondary:not(:disabled):hover{background:var(--af-inp)}
 .u4 .addf-connect-side [aria-disabled="true"]{cursor:default}
-.u4 .addf-connect-state{display:grid;gap:6px;margin-top:auto;padding-top:12px;flex:none}
-.u4.light .addf-connect-state .addf-state:not([data-bad]){color:#087557}
+.u4 .addf-connect-side .addf-connect-warning{margin-top:8px;flex:none}
+.u4.light .addf-connect-warning:not([data-bad]){color:#087557}
 .u4 .addf-found{display:flex;gap:16px;align-items:center}
 .u4 .addf-art{width:120px;height:110px;border-radius:18px;background:#0c0f13;overflow:hidden;display:flex;align-items:center;justify-content:center;flex:none}
 .u4 .addf-art img{width:104px}
