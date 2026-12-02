@@ -178,6 +178,17 @@ describe('폰 화면(PhoneLinkStage · 시안 4차 폰 장면)', () => {
     expect($('[data-open-tether]')).toBeTruthy();
   });
 
+  it('짝 맺기 길이 없는 옛 서버(라우트 없음 404 NOT_FOUND)면 깨지지 않고 안내 글 · 세션 없음(PAIRING_NOT_FOUND)은 서버 글 그대로', async () => {
+    const answer = (code: string, message: string) => vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: { code, message, detail: {} } }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
+    answer('NOT_FOUND', '찾을 수 없습니다.');
+    await show();
+    expect($('[data-link-camera]')!.textContent).toContain(T.noLink);
+    act(() => root.unmount()); root = createRoot(box);
+    answer('PAIRING_NOT_FOUND', '연결 코드를 확인하거나 새로 발급하세요.');
+    await show();
+    expect($('[data-link-camera]')!.textContent).toContain('연결 코드를 확인하거나 새로 발급하세요.');
+  });
+
   it('상대가 등록을 마치면(robot_id) 그 로봇을 읽어 다음으로', async () => {
     const robot = { id: 'r-new', name: 'K-08' } as RobotSummary;
     vi.spyOn(api, 'robot').mockResolvedValue(robot);

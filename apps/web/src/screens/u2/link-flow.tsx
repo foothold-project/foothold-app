@@ -33,6 +33,7 @@ export const T = {
   pick: '망을 선택하세요', psk: '비밀번호 입력', hotspot: '이 폰 핫스팟 쓰기', settings: 'Android 설정 열기',
   noScan: '이 폰에서는 주변 망을 읽지 못했어요. 망 이름을 직접 입력하세요.', closed: 'PC 에서 로봇 추가 창을 닫았어요.',
   badKey: '등록 QR 을 풀지 못했어요. PC 의 앱 열기 QR 을 다시 읽어 주세요.', noSetup: '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.',
+  noLink: '이 서버는 아직 폰 Wi-Fi 연결을 지원하지 않아요. 서버를 새 판으로 올린 뒤 다시 열어 주세요.',
 };
 /** 이름 제안(팀장 14:52 「시뮬 로봇 추가처럼 다음 번호 기본」): 지금 보이는 이름 가운데 가장 큰 K-번호 다음. 등록 정보 칸에서 바꿀 수 있다 */
 export const nextName = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => Number(/^K-(\d+)$/.exec(n.trim())?.[1] ?? 0))) + 1).padStart(2, '0')}`;
@@ -116,7 +117,8 @@ export function useLink({ side, keyText, cancel, name, open, read, paired }: Opt
       } catch (e) {
         const f = e as ApiFail;
         if (op.signal.aborted || f.code === 'CANCELED') return;
-        if (f.status === 404) { setGone(linkRef.current ? T.closed : (f.message || FAIL.QR_INVALID)); return; }
+        // 짝 맺기 길이 없는 옛 서버(라우트 없음 = 일반 NOT_FOUND · 세션 없음은 PAIRING_NOT_FOUND)는 「찾을 수 없습니다」 대신 그 까닭 안내
+        if (f.status === 404) { setGone(linkRef.current ? T.closed : f.code === 'NOT_FOUND' ? T.noLink : (f.message || FAIL.QR_INVALID)); return; }
         if (f.status && f.status !== 429 && !linkRef.current) { setGone(f.message); return; }
       }
       timer = setTimeout(() => void loop(), POLL_MS);

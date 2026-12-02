@@ -33,6 +33,7 @@ export const EN: Record<string, string> = {
   'QR 만들기': 'Create QR',
   'Wi-Fi 없이 (유선 · 이미 연결)': 'Without Wi-Fi (wired or already connected)',
   '이 서버는 아직 Wi-Fi QR 을 받지 않습니다.': 'This server does not support Wi-Fi QR codes yet.',
+  '이 서버는 아직 폰 Wi-Fi 연결을 지원하지 않아요. 서버를 새 판으로 올린 뒤 다시 열어 주세요.': 'This server does not support phone Wi-Fi linking yet. Update the server, then open this again.',
   '이 서버는 아직 Wi-Fi QR 을 받지 않습니다. 유선 · 이미 연결로 만드세요': 'This server does not support Wi-Fi QR codes yet. Use the wired or already connected option.',
   '유선 · 이미 연결 선택': 'Choose wired or already connected',
   'QR에 현장 Wi-Fi를 담았습니다.': 'This QR includes the site Wi-Fi.',
