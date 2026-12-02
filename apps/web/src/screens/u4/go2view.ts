@@ -95,16 +95,20 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b
 /** 시뮬 · 데모 보고 사이 잇기(팀장 12/02 15:20 「동작이 부드럽지 않고 툭툭 끊긴다 · 바닥이 밀린다」): 서버 보고는 약 10 Hz 라 관절을 받은 값 그대로
  *  놓으면 0.1 s 마다 다리가 튀었고, 자리 · 방향만 따로 지수로 따라가(약 0.17 s 늦음) 바닥이 다리보다 늦게 움직여 발이 미끄러져 보였다.
  *  새 값이 오면 지금 보이는 값에서 새 값까지 앞 보고 간격(40 ~ maxMs)에 걸쳐 곧게 옮긴다. 관절 · 기울기 · 자리를 같은 시계로 옮겨 서로 맞는다.
- *  ang = 각도라 감아서 옮길 칸 번호. 값이 없어지면 잊는다(다음 값은 바로 그 자리) */
+ *  ang = 각도라 감아서 옮길 칸 번호. 값이 없어지면 잊는다(다음 값은 바로 그 자리)
+ *  틀 수와 무관하게 시계로만(Codex 16:28 검증: 5 · 8 · 10 fps 에서 틀마다 새 값이 와 있으면 앞 틀 값에서 진행 0 으로 다시 시작해 멈췄다):
+ *  새 값을 받는 틀에서는 먼저 지금 시각의 앞 구간 값을 구하고, 그 값에서 새 구간을 시작한다 */
 export function tween(maxMs = 250, ang: readonly number[] = []) {
-  let shown: number[] | null = null, from: number[] = [], to: number[] | null = null, at = 0, dur = 100, got = 0;
+  let from: number[] = [], to: number[] | null = null, at = 0, dur = 100, got = 0;
+  const at_ = (now: number) => {
+    const k = Math.min(1, (now - at) / dur), goal = to!;
+    return from.map((a, i) => (ang.includes(i) ? a + angDiff(a, goal[i]) * k : a + (goal[i] - a) * k));
+  };
   return (v: readonly number[] | null, now: number): number[] | null => {
-    if (!v) { shown = to = null; return null; }
-    if (!to || !shown || v.length !== to.length) { shown = v.slice(); from = v.slice(); to = v.slice(); at = got = now; return shown; }
-    if (!sameArr(v, to)) { from = shown.slice(); to = v.slice(); dur = Math.min(maxMs, Math.max(40, now - got)); got = at = now; }
-    const k = Math.min(1, (now - at) / dur), goal = to;
-    shown = from.map((a, i) => (ang.includes(i) ? a + angDiff(a, goal[i]) * k : a + (goal[i] - a) * k));
-    return shown;
+    if (!v) { to = null; return null; }
+    if (!to || v.length !== to.length) { from = v.slice(); to = v.slice(); at = got = now; return v.slice(); }
+    if (!sameArr(v, to)) { from = at_(now); to = v.slice(); dur = Math.min(maxMs, Math.max(40, now - got)); got = at = now; return from.slice(); }
+    return at_(now);
   };
 }
 /** 몸 사원수(wxyz) 잇기: 앞 값과 같은 반구로 뒤집어 칸마다 잇고 길이 1 로 */

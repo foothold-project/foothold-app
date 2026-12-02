@@ -1570,7 +1570,7 @@ export const EN: Record<string, string> = {
   '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.': 'Enter a speed limit between 0.2 and 1.5 m/s. Leave it empty for the default.',
   '속도 한도를 바꿨습니다.': 'Speed limit changed.', '속도 한도를 기본으로 돌렸습니다.': 'Speed limit set back to the default.',
   // A7 순정 · 저수준 표시(lead 16:55)
-  '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
+  '순정': 'Stock', '저수준 (START)': 'Low-level (START)', '저수준 (AME-2)': 'Low-level (AME-2)', '모드 확인 못 함': 'Mode unknown', '제어': 'Control',
   '시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'In the sim both modes walk with the same canonical ONNX',
   'Shift + 1 ~ 4 · 시뮬은 두 모드 모두 같은 정본 ONNX 로 걷는다': 'Shift + 1 ~ 4 · In the sim both modes walk with the same canonical ONNX',
   '깊이 · 서버가 아직 보내지 않음': 'Depth · not sent by the server yet',

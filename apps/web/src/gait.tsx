@@ -60,7 +60,8 @@ const STEP: Record<string, string> = { RUNNER_SENT: '실행기에 보냄', RUNNE
 /** 로봇이 보낸 쓸 수 있는 모드가 빈 목록(시뮬 등) = 바꾸기 단추 꺼짐 · 까닭 */
 /** 다리를 쥔 쪽(로봇 보고 state.control · 계약 ControlMode). 보고가 없으면 짐작하지 않고 「모드 확인 못 함」(A7 · lead 16:55) */
 export const CONTROL_NONE = '모드 확인 못 함';
-export const controlText = (c?: string | null) => (c === 'FACTORY' ? '순정' : c === 'LOWLEVEL' ? '저수준 (START)' : CONTROL_NONE);
+/** 저수준 실행기는 START · AME-2 둘 다 돈다: 지금 걷기 모드가 AME-2 면 그 이름(Codex 16:28 검증 · AME-2 성공 뒤 「저수준 (START)」 가 남음) */
+export const controlText = (c?: string | null, g?: GaitName | null) => (c === 'FACTORY' ? '순정' : c === 'LOWLEVEL' ? (g === 'ame2' ? '저수준 (AME-2)' : '저수준 (START)') : CONTROL_NONE);
 export const NO_GAIT = '이 로봇은 걷기 모드를 바꿀 수 없습니다 (로봇이 보낸 쓸 수 있는 모드 없음).';
 /** 거절 · 실패 코드(계약 GaitRejectCode, 열린 문자열) → 다음 할 일 한 줄 */
 const WHY: Record<string, string> = {

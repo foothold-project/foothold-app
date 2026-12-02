@@ -21,6 +21,19 @@ describe('tween', () => {
     expect(t(null, 160)).toBeNull();
     expect(t([0.5], 170)).toEqual([0.5]);
   });
+  it('느린 그리기(5 · 8 · 10 fps)에서 틀마다 새 보고가 와 있어도 멈추지 않음 · 틀 수가 아니라 시계로', () => {
+    for (const fps of [5, 8, 10]) {
+      const t = tween();
+      let prev: number[] | null = null, still = 0, pairs = 0;
+      for (let n = 0; n < 40; n++) {
+        const now = (1000 * n) / fps, v = [Math.floor(now / 100) * 0.1];   // 10 Hz 보고 · 값이 계속 바뀜
+        const s = t(v, now)!;
+        if (prev && n > 1) { pairs++; if (Math.abs(s[0] - prev[0]) < 1e-9) still++; }
+        prev = s;
+      }
+      expect(still / pairs).toBe(0);
+    }
+  });
   it('사원수는 같은 반구로 맞춰 잇고 길이 1', () => {
     const q = tweenQuat();
     q([1, 0, 0, 0], 0);
