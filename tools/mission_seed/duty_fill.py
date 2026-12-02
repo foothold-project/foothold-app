@@ -106,7 +106,7 @@ def busy_at(t, hours, tz):
     return any(h['day'] == wd and h['start'] <= hhmm < h['end'] for h in hours)
 
 
-def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
+def plan(robots, menus, spans, hours, hold_busy, tz, taken=None, others=()):
     """[(robot, kind, start, end, item)] 로봇마다 순찰 묶음 · 충전 차례. 로봇 순번으로 엇갈려 다 같이 충전하지 않게.
 
     8830 12/03 07:00 고침 둘:
@@ -119,7 +119,9 @@ def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
     out = []
     for crew, s, e in spans:
         crew_robots = sorted((r for r in robots if r['shift_crew'] == crew and menus.get(r['id'])), key=lambda r: r['name'])
-        rounds = []  # (start, end, scenario) of patrols placed in this span, for the one-robot-per-patrol rule
+        # (start, end, scenario) of patrols on this span: placed here, plus every robot's existing patrols
+        # (others: v3 칸 등, 12/03 검토 9) so a pick also avoids a patrol another robot already has then.
+        rounds = list(others)
         order = {r['id']: i for i, r in enumerate(crew_robots)}  # 엇갈림 순번은 이름 순
         # 고르기는 메뉴가 짧은 로봇부터 (고를 순찰이 적은 로봇이 먼저 자리를 잡는다)
         for r in sorted(crew_robots, key=lambda r: (len(menus[r['id']]), r['name'])):
@@ -135,15 +137,17 @@ def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
                 for j in range(len(menu)):   # 그 시각에 같은 순찰을 도는 로봇이 가장 적은 것 (0 이면 바로), 같으면 메뉴 차례
                     cand = menu[(k + j) % len(menu)]
                     cand_end = t + timedelta(minutes=approach_min(here, cand.get('first')) + cand['dur'])
+                    if cand_end > e:
+                        continue  # 구간을 넘는 것은 건너뛰고 더 짧은 것을 본다 (12/03 검토 9)
                     key = cand.get('scenario_id', cand['name'])
                     crowd = sum(key == other and a < cand_end and t < b for a, b, other in rounds)
                     if best is None or crowd < best[0]:
                         best = (crowd, cand, cand_end, (k + j) % len(menu))
                     if crowd == 0:
                         break
+                if best is None:
+                    break   # 남은 시간에 들어가는 순찰이 없다
                 _, item, end, k = best
-                if end > e:
-                    break
                 if t >= block_end:   # 묶음 끝: 충전
                     swap_end = min(t + timedelta(minutes=SWAP_MIN), e)
                     busy = [b for a, b in (taken or {}).get(r['id'], []) if a < swap_end and t < b]
@@ -212,7 +216,7 @@ def main():
     want = set(args.robots.split(',')) if args.robots else None
     robots = [r for r in rb if r.get('simulation') and r.get('shift_crew') and (want is None or r['name'] in want)]
     # 메뉴: 로봇마다 그 로봇의 v3 CONFIRMED 칸 (시나리오 · 판 · 배정 · 길이), 시나리오마다 하나
-    menus, seen, taken = {}, set(), {}
+    menus, seen, taken, others = {}, set(), {}, []
     iso = lambda v: datetime.fromisoformat(v.replace('Z', '+00:00'))
     d0 = (start - timedelta(days=1)).date()
     for k in range(3):
@@ -220,6 +224,8 @@ def main():
         for s in api.call('GET', '/api/v1/schedule', params=dict(day=day, tz=args.tz))['slots']:
             if s.get('run_state') not in ('SKIPPED', 'MISSED'):
                 taken.setdefault(s['robot_id'], []).append((iso(s['start']), iso(s['end'])))
+                if s['kind'] == 'CONFIRMED' and s.get('scenario_id'):
+                    others.append((iso(s['start']), iso(s['end']), s['scenario_id']))
             if s['kind'] != 'CONFIRMED' or not (s.get('memo') or '').startswith(TAG) or not s.get('assignment_id'):
                 continue
             key = (s['robot_id'], s['scenario_id'], s['scenario_version'])
@@ -241,7 +247,7 @@ def main():
                                             params=dict(version=item['scenario_version'])))
             item['first'], item['last'] = points[key]
     spans = duty_spans(start, until, times, hold_min, tz)
-    todo = plan(robots, menus, spans, hours, args.hold_busy, tz, taken)
+    todo = plan(robots, menus, spans, hours, args.hold_busy, tz, taken, others)
     # 교대 뒤 대기조 충전: 각 근무 구간 끝 (보류 시작) 부터 교대 시각 + AFTER_SHIFT_MIN
     for crew, s, e in spans:
         for r in robots:

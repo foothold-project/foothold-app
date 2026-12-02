@@ -68,3 +68,11 @@ def test_slot_length_includes_walking_to_the_first_point():
     (_, kind, s, e, _), (_, _, s2, e2, _) = out[:2]
     assert kind == 'CONFIRMED' and e - s == timedelta(minutes=30 + 15)   # 300 m x 1.5 / 0.5 m/s = 15 분
     assert e2 - s2 == timedelta(minutes=30 + 10)                           # 끝 (300, 200) -> 첫 (300, 0): 200 m = 10 분
+
+
+def test_existing_patrol_of_another_robot_counts_as_crowd():
+    """12/03 검토 9: 다른 로봇의 기존 v3 순찰과 같은 시각의 같은 순찰은 피한다."""
+    robots = [dict(id='a', name='K-02', shift_crew='DAY')]
+    menu = [dict(name=n, scenario_id=n, dur=30, first=(0., 0.), last=(0., 0.)) for n in ('F-A', 'F-B')]
+    out = plan(robots, {'a': menu}, [('DAY', at(7), at(8))], [], False, TZ, others=[(at(7), at(8), 'F-A')])
+    assert out[0][4]['scenario_id'] == 'F-B'
