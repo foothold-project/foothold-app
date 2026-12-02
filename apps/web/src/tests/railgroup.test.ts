@@ -6,7 +6,7 @@ const b = (key: Badge['key']) => ({ key } as Badge);
 
 describe('로봇 목록 상태 묶음(D1)', () => {
   it('관제 배지 → 넷 묶음. 어디에도 안 드는 상태는 대기 묶음', () => {
-    expect(['run', 'simrun', 'paused', 'driving'].map((k) => railGroup(b(k as Badge['key'])))).toEqual(['run', 'run', 'run', 'run']);
+    expect(['run', 'paused', 'driving'].map((k) => railGroup(b(k as Badge['key'])))).toEqual(['run', 'run', 'run']);
     expect(['charging', 'swap'].map((k) => railGroup(b(k as Badge['key'])))).toEqual(['charge', 'charge']);
     expect(railGroup(b('maint'))).toBe('maint');
     expect(['idle', 'pre', 'lost', 'relink', 'latched', 'fallen'].map((k) => railGroup(b(k as Badge['key'])))).toEqual(Array(6).fill('idle'));

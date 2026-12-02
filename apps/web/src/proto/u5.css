@@ -139,7 +139,6 @@
 .proto.light .u5 .stb{backdrop-filter:none;--acc:#5E6662;--tx:#5E6662;--tx-a:#5E6662}
 .proto.light .u5 .stb[data-badge="run"],.proto.light .u5 .stb[data-badge="driving"]{--acc:#18A07E;--tx:#0E7F63;--tx-a:#1F2421;--fill:#0E7F63}
 .proto.light .u5 .stb[data-badge="charging"]{--acc:#18A07E;--tx:#1F2421;--tx-a:#1F2421;--fill:#1F2421}
-.proto.light .u5 .stb[data-badge="simrun"]{--acc:var(--u5-sim-vivid);--tx:#2F6FE0;--tx-a:#1F2421}
 .proto.light .u5 .stb[data-badge="paused"],.proto.light .u5 .stb[data-badge="lost"],.proto.light .u5 .stb[data-badge="relink"]{--acc:#D9A21F;--tx:#1F2421;--tx-a:#1F2421}
 .proto.light .u5 .stb[data-badge="latched"],.proto.light .u5 .stb[data-badge="fallen"]{--acc:#E04A2F;--tx:#B8361F;--tx-a:#B8361F}
 .proto.light .u5[data-lb="a"] .stb{background:color-mix(in srgb,var(--acc) 12%,#FFFFFF);border-color:color-mix(in srgb,var(--acc) 35%,#FFFFFF);color:var(--tx-a)!important}
@@ -147,7 +146,6 @@
 .proto.light .u5[data-lb="c"] .stb[data-badge="run"],.proto.light .u5[data-lb="c"] .stb[data-badge="driving"],.proto.light .u5[data-lb="c"] .stb[data-badge="charging"]{background:var(--fill);border-color:var(--fill);color:#FFFFFF!important}
 .proto.light .u5[data-lb="c"] .stb[data-badge="run"] i,.proto.light .u5[data-lb="c"] .stb[data-badge="driving"] i{background:#FFFFFF!important}
 /* 밝은 판 시뮬 맑은 파랑(팀장 03:31 · 리드 03:48): 글이 아닌 파랑(배지 채움 · 테두리 · 점 · 시뮬 태그 테두리 · 타일 점선)만 --u5-sim-vivid #4C9BFF(브랜드 dark-sim). 글은 sim #2F6FE0(흰 칸 위 4.7, #4C9BFF 는 2.82 라 글에 못 씀) */
-.proto.light .u5 .stb[data-badge="simrun"] i{background:var(--u5-sim-vivid)!important}
 .proto.light .u5 .chip.sim{background:color-mix(in srgb,var(--u5-sim-vivid) 12%,#FFFFFF);border-color:var(--u5-sim-vivid)}
 /* 밝은 판 주의 칩(리드 03:48 · 노랑 글 2.3): 글 · 수 = 글자 색, 노랑은 아이콘 · 고른 테두리 · 채움만 */
 .proto.light .u5 .cnt[data-sum="주의"],.proto.light .u5 .cnt[data-sum="주의"] b{color:#1F2421!important}
@@ -201,7 +199,7 @@
 .u5 .dotl{position:absolute;transform:translate(-50%,-150%);font-size:11px;font-weight:800;color:#1f2421;padding:2px 6px;border-radius:6px;background:rgba(255,255,255,.9);white-space:nowrap}
 .u5 .dotl.sel{background:#00c389;color:#fff;transform:translate(-50%,-180%)}
 .u5 .dotl.dn{transform:translate(-50%,40%)}
-/* 팀장 20:03: 모든 점 이름표 · 자리는 labelSpots 가 left · top 로(가운데 기준) · 점 · 이름 누르면 고름 */
+/* 이름표는 miniTags 로봇만(대기 = 점 · 팀장 12/03) · 자리는 labelSpots 가 left · top 로(가운데 기준) · 점 · 이름 누르면 고름 */
 .u5 .dotl.at,.u5 .dotl.at.sel,.u5 .dotl.at.dn{transform:translate(-50%,-50%)}
 .u5 .dotm,.u5 .dotl.at{cursor:pointer}
 .u5 .dotl.at:not(.sel){z-index:1}.u5 .dotl.at.sel{z-index:2}

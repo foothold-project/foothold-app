@@ -391,9 +391,9 @@ function RealCam({ id }: { id: string }) {
 
 /** 타일 오른쪽 위 상태 배지(팀장 01:17 · 01:19 · 시안 K-06 «점검 중» 꼴). 시뮬 · 데모 · 실기 · 새 로봇 모두 이 함수 하나, 위에서 먼저 맞는 하나:
  *  1 끊김(다시 붙는 중 = «다시 연결 중», 꺼짐 = «연결 끊김») 2 정지 잠금 3 넘어짐(robot_info.fallen) 4 점검(가용 MAINTENANCE)
- *  5 충전(가용 CHARGING) · 그 둘이 아닐 때 일정 칸 배터리 교체 6 임무(사용자 시뮬 = «시뮬 중», 데모 · 실기 = «임무 중», 멈춤 = «임무 멈춤») 7 그 밖 «대기 · 임무 전».
+ *  5 충전(가용 CHARGING) · 그 둘이 아닐 때 일정 칸 배터리 교체 6 임무(실기 · 데모 · 시뮬 모두 «임무 중», 멈춤 = «임무 멈춤» · 팀장 12/03 03:46) 7 그 밖 «대기 · 임무 전».
  *  «조종 중»은 서버가 조종권 안에 실제 입력 여부를 줄 때까지 내지 않는다(값 없으면 7). 상태를 아직 모르면(요약 · 받는 중) null */
-export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'simrun' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
+export type Badge = { key: 'relink' | 'lost' | 'pre' | 'latched' | 'fallen' | 'maint' | 'swap' | 'charging' | 'paused' | 'run' | 'driving' | 'idle'; text: string; icon: keyof typeof IC; col: string; pulse: boolean; dim?: boolean; why?: string };
 const GREY = 'var(--u5-grey)';   // 어둠 #a9b8c6 · 밝음 on-surface-muted #5E6662(u5.css · 팀장 03:14 밝은 판 전용)
 /** «연결 전» 점(팀장 02:14 두 안): 'still' = B 하얀 점 멈춤 · 흐리게(기본), 'pulse' = A 하얀 점 펄스. 주소 ?preDot=pulse(또는 #… ?preDot=pulse)로 A 를 볼 수 있음 */
 export const PRE_DOT: 'still' | 'pulse' = 'still';
@@ -434,8 +434,8 @@ export function tileBadge(f: TileFacts): Badge | null {
   if (f.job?.kind === 'maint') return { key: 'maint', text: '점검 중', icon: 'wrench', col: GREY, pulse: true };
   if (f.charging) return { key: 'charging', text: '충전 중', icon: 'bolt', col: 'var(--u5-on)', pulse: true };   // 글 하양(밝은 판 그라파이트) · 점 초록(팀장 02:14)
   if (f.job) return { key: 'swap', text: '배터리 교체', icon: 'bat', col: GREY, pulse: false };
-  if (f.onRun) return f.paused ? { key: 'paused', text: '임무 멈춤', icon: 'warn', col: 'var(--u5-amb)', pulse: true, why: f.paused }
-    : f.sim ? { key: 'simrun', text: '시뮬 중', icon: 'box', col: 'var(--u5-sim)', pulse: true } : { key: 'run', text: '임무 중', icon: 'flag', col: 'var(--u5-ok)', pulse: true };
+  // 실기 = 데모 = 시뮬(팀장 12/03 03:46): 시뮬의 진행 중 run 도 «임무 중» 하나. 시뮬인 것은 이름 옆 «시뮬» 칩이 이미 말함(같은 정보 두 번 금지)
+  if (f.onRun) return f.paused ? { key: 'paused', text: '임무 멈춤', icon: 'warn', col: 'var(--u5-amb)', pulse: true, why: f.paused } : { key: 'run', text: '임무 중', icon: 'flag', col: 'var(--u5-ok)', pulse: true };
   // 조종 중: 서버 lease.driving === true 일 때만(팀장 01:4x) · 임무 다음 · 대기 앞. 틀은 임무 중과 같게(글 초록 · 점 빨강 · 펄스)
   if (f.driving) return { key: 'driving', text: '조종 중', icon: 'mode', col: 'var(--u5-ok)', pulse: true };
   return { key: 'idle', text: '대기 · 임무 전', icon: 'home', col: GREY, pulse: false };
@@ -448,13 +448,13 @@ export const stateWord = (f: TileFacts): string | null => { const b = tileBadge(
 /** 밝은 판 배지 후보(팀장 03:31 · 주소 ?lightBadge=a|b|c, 없으면 a): a = 상태색 옅은 채움 + 진한 글, b = 흰 바탕 + 상태색 테두리 + 진한 글, c = b 에 임무 · 충전만 상태색 채움 + 흰 글. 색은 u5.css */
 export const lightBadge = (): 'a' | 'b' | 'c' => { const v = urlParam('lightBadge'); return v === 'b' || v === 'c' ? v : 'a'; };
 export const runDot = (): 1 | 2 => (urlParam('runDot') === '2' ? 2 : 1);
-/** 배지 점 색은 여기 한 곳(팀장 02:14 · 03:14 임무 = 초록): 임무 중 = 빨강(--u5-dot-red) · 충전 = 초록 · 시뮬 = 파랑 · 연결 전 = 하양(--u5-on), 나머지 = 배지 글 색 */
+/** 배지 점 색은 여기 한 곳(팀장 02:14 · 03:14 임무 = 초록): 임무 중 = 빨강(--u5-dot-red) · 충전 = 초록 · 연결 전 = 하양(--u5-on), 나머지 = 배지 글 색 */
 export const badgeDot = (b: Badge): string =>
-  b.key === 'run' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'simrun' ? 'var(--u5-sim)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
+  b.key === 'run' || b.key === 'driving' ? 'var(--u5-dot-run)' : b.key === 'charging' ? 'var(--u5-dot-ok)' : b.key === 'pre' ? 'var(--u5-on)' : b.col;
 /** 머리 줄 수 칸 = 필터 갈래(팀장 02:21 · 조정 02:29). 수와 필터 모두 tileBadge 의 key 에서 센다(배지와 어긋나지 않음).
- *  임무 중 = 임무 중 · 임무 멈춤 배지(실기 · 데모), 시뮬 = 시뮬 로봇 전체(시뮬 중 + 대기), 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
+ *  임무 중 = 임무 중 · 임무 멈춤 배지(실기 · 데모 · 시뮬 · 팀장 12/03 03:46), 시뮬 = 임무 · 충전 · 점검이 아닌 시뮬 로봇, 경고만 배지가 아닌 경고 테두리 축(겹쳐 셈) */
 export type Group = '임무 중' | '충전' | '점검' | '연결 중' | '대기' | '시뮬' | '경고' | '주의';
-/** 상태 칩: 한 로봇이 꼭 하나에만 듦(합 = 전체 · lead 14:08). 실기 · 데모는 임무 중 · 충전 · 점검 · 연결 중, 그 밖(대기 · 조종 중 · 연결 전 · 잠금 · 넘어짐 · 배터리 교체 · 상태 모름)은 대기 = 로봇 탭 넷째 묶음(railgroup)과 같은 「남는 것은 대기」. 시뮬은 충전 · 점검이 아니면 시뮬 하나.
+/** 상태 칩: 한 로봇이 꼭 하나에만 듦(합 = 전체 · lead 14:08). 실기 · 데모는 임무 중 · 충전 · 점검 · 연결 중, 그 밖(대기 · 조종 중 · 연결 전 · 잠금 · 넘어짐 · 배터리 교체 · 상태 모름)은 대기 = 로봇 탭 넷째 묶음(railgroup)과 같은 「남는 것은 대기」. 임무 중(실기 · 데모 · 시뮬 같음) · 충전 · 점검이 아닌 시뮬은 시뮬 하나.
  *  경고 · 주의는 테두리 축이라 상태 칩과 겹쳐 셈(칩 줄에서 세로 선으로 나눔) */
 export const STATE_GROUPS: readonly Group[] = ['임무 중', '충전', '점검', '연결 중', '대기', '시뮬'];
 /** 타일 벽 차례 = 줄 차례(order)와 같은 배열 우선순위(팀장 11/28 16:14 · 11/30 00:47 다시). 11/29 03:14 의 「점검 · 충전 · 연결 전 · 시뮬 중 · 실기 · 데모」 칸 차례와
@@ -465,12 +465,12 @@ export const wallOrder = (l: TileFacts[]) => order(l);
 export const wallRank = (f: TileFacts, l: TileFacts[] = [f]) => isFake(f.x.id) ? 99 : wallOrder(l).indexOf(f);
 const keyIn = (f: TileFacts, ...k: Badge['key'][]) => { const b = tileBadge(f); return !!b && k.includes(b.key); };
 export const GROUP: Record<Group, (f: TileFacts) => boolean> = {
-  '임무 중': (f) => !f.sim && keyIn(f, 'run', 'paused'),
+  '임무 중': (f) => keyIn(f, 'run', 'paused'),
   '충전': (f) => keyIn(f, 'charging'),
   '점검': (f) => keyIn(f, 'maint'),
   '연결 중': (f) => !f.sim && keyIn(f, 'relink', 'lost'),
   '대기': (f) => !f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint', 'relink', 'lost'),
-  '시뮬': (f) => f.sim && !keyIn(f, 'charging', 'maint'),   // 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
+  '시뮬': (f) => f.sim && !keyIn(f, 'run', 'paused', 'charging', 'maint'),   // 임무 · 충전 · 점검 중인 시뮬은 그 칩 하나에(합 = 전체)
   '경고': (f) => f.level === 'bad' || f.level === 'crit',   // 경고 테두리 축: 경고 · 위험 = 「경고」, 주의 = 「주의」(조정 02:30)
   '주의': (f) => f.level === 'warn',
 };
@@ -515,8 +515,8 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
     {flag && <span className="flag warntag" style={{ background: red ? 'var(--u5-red)' : 'var(--u5-amb)' }} data-warn-flag data-demo-event={f.incident?.id}>{I(13, IC.warn)}{flag}</span>}
     <Cv f={f} front={front} hotMap={hotMap} boards={boards} lockInFlag={lockInFlag} />
     <div className="inf">{nm}
-      {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»
-        const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
+      {drop < 3 && <div className="ln">{(() => { // 임무 없는 타일도 늘 상태 줄(팀장 01:08 · 시안 K-08): 데모 · 실기 대기 = «임무 전 · 대기», 시뮬 대기 = «임무 전 · 시뮬 등록»(임무 중 시뮬은 실기 · 데모와 같게 · 12/03)
+        const txt = f.mission?.name || (f.charging ? '충전 중' : f.job ? f.job.text : f.sim && !f.onRun ? '임무 전 · 시뮬 등록' : idleNow(f.x) ? '임무 전 · 대기' : '');
         return <>{I(16, f.mission ? IC.flag : f.charging ? IC.bolt : f.job ? (f.job.kind === 'maint' ? IC.wrench : IC.bat) : f.sim || txt ? IC.home : IC.flag, undefined, !txt)}<span>{txt}</span></>; })()}{drop < 2 && f.mission && f.mission.total > 0 && <em>할 일 {f.mission.done} / {f.mission.total}</em>}</div>}
       {drop < 2 && f.mission && f.mission.total > 0 && <div className="pg"><i style={{ width: `${Math.round((f.mission.done / f.mission.total) * 100)}%` }}></i></div>}
       {drop < 1 && <div className="ln">{I(16, IC.pin, undefined, !f.place)}<span data-tile-place>{f.place}</span></div>}{/* 위치 없음 = 빈 줄(자리 · 높이는 그대로 · 아이콘 숨김 · 빈 상태 글 없음 W133) */}
@@ -550,7 +550,11 @@ function useSiteBoards(ids: string[]) {
 export const resetSiteBoards = () => boardSeen.clear();
 export const demoBoards = (tree: SiteTree | null | undefined) => new Set((tree?.items ?? []).filter((s) => (s as MapSite & { demo?: boolean }).demo === true)
   .flatMap((s) => s.buildings.flatMap((b) => b.floors.map((f) => f.approved_version_id))).filter((v): v is string => !!v));
-/** 작은 지도 이름표 자리(01:18 r0118: 가까운 K-02 · K-04 이름표가 겹침 · 팀장 20:03: 모든 점에 이름 · 서로 덮지 않게).
+/** 작은 지도 이름표를 달 로봇(지도 보기 mapDots 와 같은 규칙 · 팀장 12/02 17:28 · 12/03 03:46 K-10~K-15 이름표가 세로로 쌓임):
+ *  고른 로봇 · 마우스를 올린 로봇 · 경고 · 주의 · 끊김(tileUrgent) · 임무 중(railGroup run = 임무 · 멈춤 · 조종 중)만 이름표, 그 밖 대기 로봇은 이름 없는 점 */
+export const miniTags = (all: readonly TileFacts[], sel: string, hov: string | null) =>
+  new Set(all.filter((f) => f.x.id === sel || f.x.id === hov || tileUrgent(f) != null || railGroup(tileBadge(f)) === 'run').map((f) => f.x.id));
+/** 작은 지도 이름표 자리(01:18 r0118: 가까운 K-02 · K-04 이름표가 겹침 · 서로 덮지 않게).
  *  x · y = 점 자리 px, w = 이름표 폭 추정(글자 7 px + 여백 12), 높이 19 px. 고른 로봇 먼저, 그다음 위쪽 점부터 놓는다.
  *  자리 차례: 점 위 → 점 아래 → 오른쪽 → 왼쪽 → 한 줄 더 위 · 아래 … 앞에 놓인 이름표와 겹치지 않는 첫 자리. dx · dy = 이름표 가운데의 점 기준 위치 */
 export type LabelSpot = { dx: number; dy: number; dn: boolean };
@@ -623,7 +627,7 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   // 칸 너비(잰 값 · 못 재면 400). 칸이 400 px 보다 좁으면 바탕 그림(400×250)과 점을 같은 비율 k 로 줄임(조정 20:46 · 358 대 400). 칸만 바뀌어도 다시 잼(ResizeObserver)
   const box = useRef<HTMLDivElement>(null), [bw, setBw] = useState(0);
   // 작은 지도 고름(팀장 11/30 03:25 · 03:37): 한 번 = 로봇 카드처럼 초록 테두리 + 지도 안 오른쪽 아래 태그 · 잡힌 채 한 번 더(또는 더블 클릭) = 지도 보기. 칸 밖을 누르면 풂
-  const pane = useRef<HTMLDivElement>(null), [armed, setArmed] = useState(false);
+  const pane = useRef<HTMLDivElement>(null), [armed, setArmed] = useState(false), [hov, setHov] = useState<string | null>(null);
   useEffect(() => {
     if (!armed) return;
     const off = (e: PointerEvent) => { if (!pane.current?.contains(e.target as Node)) setArmed(false); };
@@ -654,20 +658,22 @@ function Mini({ all, sel, boards, toMap, routes }: { all: TileFacts[]; sel: stri
   const pos = (q: { dx: number; dy: number }) => ({ x: Math.round(q.dx), y: Math.round(125 + q.dy) });
   const kindOf = (f: TileFacts) => (f.sim ? 'sim' : f.level === 'bad' || f.level === 'crit' ? 'r' : f.level === 'warn' || f.lostNow ? 'o' : '');
   const sorted = [...all].sort((a, b) => a.x.name.localeCompare(b.x.name, 'ko', { numeric: true }));
-  // 팀장 20:03: 모든 점에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
+  // 이름표는 miniTags 로봇만(대기 = 점) · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 정보 칸과 같은 고름 · 한 번 더 = 풂)
   const seen = (q: { dx: number; dy: number } | null) => { if (!q) return null; const p = pos(q); return top ? (Math.abs(p.x) <= Math.min(W / 2, 200 * k) && Math.abs(p.y - 125) <= 125 * k ? p : null) : Math.abs(p.x) <= iw / 2 + 0.5 && Math.abs(p.y - 125) <= ih / 2 + 0.5 ? p : null; };   // 판 그림(가운데 iw × ih) 밖 점은 점도 이름표도 그리지 않음(Codex P2 · 칸 여백에 그리지 않음)
-  const spots = labelSpots(sorted.flatMap((f) => { const p = seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
+  const tags = miniTags(all, sel, hov);
+  const spots = labelSpots(sorted.flatMap((f) => { const p = tags.has(f.x.id) && seen(at(f)); return p ? [{ id: f.x.id, ...p, w: f.x.name.length * 7 + 12, first: f.x.id === sel }] : []; }), { w: W, h: 250 });
   const dots = sorted.flatMap((f) => {
     // 작은 지도 판(miniBoard)의 위치만: 판 id 가 다르거나 없으면 그리지 않음(엉뚱한 자리보다 뺌). 서버 판 m → 판 그림 px = toPixel × 줄인 비율(miniPx · 실기 · 데모 같음)
     const p = seen(at(f));
     if (!p) return [];
     const left = `calc(50% + ${p.x}px)`, top = `${p.y}px`;
     const kind = kindOf(f), me = f.x.id === sel;
-    const sp = spots.get(f.x.id) ?? { dx: 0, dy: -28, dn: false }, press = pickPress(f.x.id, me, () => {});
+    const press = pickPress(f.x.id, me, () => {});
     const choose = { onClick: (e: { detail: number; stopPropagation: () => void }) => { e.stopPropagation(); press.onClick(e); }, onDoubleClick: (e: { stopPropagation: () => void }) => e.stopPropagation() };   // 두 번 = 고름 그대로(지도 보기로 가지 않음)
-    return [<i key={f.x.id} className={`dotm ${kind}${sel ? (me ? ' sel' : ' dim') : ''}`} style={{ left, top }} data-walk={f.walk ? '1' : undefined} data-dot={f.x.id} {...choose}></i>,
-      <span key={`${f.x.id}-l`} className={`dotl at${me ? ' sel' : ''}${sp.dn ? ' dn' : ''}`} style={{ left: `calc(50% + ${p.x + sp.dx}px)`, top: `${p.y + sp.dy}px` }} translate="no"
-        role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose}
+    const over = { onPointerEnter: () => setHov(f.x.id), onPointerLeave: () => setHov((h) => (h === f.x.id ? null : h)) }, sp = spots.get(f.x.id);
+    return [<i key={f.x.id} className={`dotm ${kind}${sel ? (me ? ' sel' : ' dim') : ''}`} style={{ left, top }} data-walk={f.walk ? '1' : undefined} data-dot={f.x.id} {...choose} {...over}></i>,
+      sp && <span key={`${f.x.id}-l`} className={`dotl at${me ? ' sel' : ''}${sp.dn ? ' dn' : ''}`} style={{ left: `calc(50% + ${p.x + sp.dx}px)`, top: `${p.y + sp.dy}px` }} translate="no"
+        role="button" tabIndex={0} aria-pressed={me} data-dot-label={f.x.id} {...choose} {...over}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); controlPick.set(me ? '' : f.x.id); } }}>{f.x.name}</span>];
   });
   return <div className={armed ? 'pane minisel' : 'pane'} ref={pane} data-mini-sel={armed || undefined} style={{ padding: '10px' }}><div className="row" style={{ justifyContent: 'space-between', padding: '4px 6px 10px' }}><span className="ttl" style={{ fontSize: '17px' }}>작은 지도</span><span className="mu2" style={{ fontSize: '12.5px' }}>{sel ? '선택한 로봇 강조' : '점 = 로봇 · 점선 = 시뮬'}</span></div><div className="mini" ref={box} style={miniStyle} data-mini-board={(top ? vid : v?.id) ?? ''} data-mini-top={top || undefined} role={toMap ? 'button' : undefined} tabIndex={toMap ? 0 : undefined} aria-label={toMap ? '작은 지도 · 두 번 누르면 지도 보기' : undefined} data-to-map={toMap ? '' : undefined}

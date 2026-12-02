@@ -22,7 +22,7 @@ export type Stage = 'run' | 'charge' | 'maint' | 'idle' | 'pre';
 const STAGE: Record<Stage, number> = { run: 0, charge: 1, maint: 2, idle: 3, pre: 4 };
 /** 타일 배지 key 로 상태 단계(관제 타일 · 로봇 탭 목록이 같은 배지를 쓴다) */
 export const stageOf = (key: string | undefined): Stage =>
-  key === 'run' || key === 'simrun' || key === 'paused' || key === 'driving' ? 'run'
+  key === 'run' || key === 'paused' || key === 'driving' ? 'run'
     : key === 'charging' || key === 'swap' ? 'charge' : key === 'maint' ? 'maint' : key === 'pre' ? 'pre' : 'idle';
 
 /** 정렬한 새 배열(원본 그대로). 위험 → 경고 → 주의 → 연결 끊김 → 임무 중 → 충전 → 점검 → 대기 → 연결 전, 같은 단계는 실기 → 데모 → 시뮬 → 이름 → 받은 순서 */

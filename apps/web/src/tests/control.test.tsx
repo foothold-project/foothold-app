@@ -421,7 +421,7 @@ describe('관제 탭', () => {
     const k10 = F({ id: 'k10', name: 'K-10', sim: true, status: 'IDLE' }, av(false));
     expect(wallPick(order([k01, ...demos, go2, k10])).map((f) => f.x.name).filter((n) => ['K-01', 'K-10'].includes(n))).toEqual(['K-01']);
   });
-  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(시뮬 임무만 시뮬 중)', () => {
+  it('상태 배지 tileBadge(팀장 01:17 · 01:19): 갈래마다 하나 · 같은 사실이면 실기 · 데모 · 시뮬 종류가 달라도 같은 배지(임무 중도 같음 · 12/03)', () => {
     const base = { owner: 'u-kim', ownerName: '김OO', battery: 70, online: true, seenAt: '14:05:20', status: 'IDLE' };
     const RUNX = (status: string) => ({ id: 'r1', run_id: 'r1', scenario_name: '순찰', status, step: 0, wait_reason: null, fail_code: null, progress: { done: 1, total: 4 } }) as unknown as Robot['run'];
     const kinds = { real: { sim: false, demo: false }, demo: { sim: true, demo: true }, sim: { sim: true, demo: false } } as const;
@@ -433,7 +433,7 @@ describe('관제 탭', () => {
     expect(B('real', { robotInfo: { fallen: true } as Robot['robotInfo'] })).toBe('넘어짐');
     expect(all({}, { job: { kind: 'maint', text: '정기 점검' } })).toEqual(['점검 중', '점검 중', '점검 중']);
     expect(all({}, { charging: true })).toEqual(['충전 중', '충전 중', '충전 중']);
-    expect(all({ status: 'RUNNING', run: RUNX('MOVING') })).toEqual(['임무 중', '임무 중', '시뮬 중']);
+    expect(all({ status: 'RUNNING', run: RUNX('MOVING') })).toEqual(['임무 중', '임무 중', '임무 중']);   // 팀장 12/03 03:46 실기 = 데모 = 시뮬
     expect(all({ status: 'RUNNING', run: RUNX('PAUSED') })).toEqual(['임무 멈춤', '임무 멈춤', '임무 멈춤']);
     expect(all()).toEqual(['대기 · 임무 전', '대기 · 임무 전', '대기 · 임무 전']);
     expect(all({ status: 'STOP_LATCHED' }, { charging: true })).toEqual(['정지 잠금', '정지 잠금', '정지 잠금']);   // 위에서 먼저 맞는 하나
@@ -448,7 +448,7 @@ describe('관제 탭', () => {
     expect(look(B({ status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 임무 중: 글 그대로 · 점 초록(팀장 03:14 · 안 1 다른 톤 / 안 2 같은 초록 테 두름)
     expect(look(B({ status: 'RUNNING', run: RUNX('MOVING') }, {}, true))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 데모도 같음
     expect(look(B({}, { charging: true }))).toEqual(['charging', 'var(--u5-on)', 'var(--u5-dot-ok)', true]);   // 충전 중: 글 하양 · 점 초록
-    expect(look(B({ sim: true, status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['simrun', 'var(--u5-sim)', 'var(--u5-sim)', true]);   // 시뮬 중: 파랑 · 파랑
+    expect(look(B({ sim: true, status: 'RUNNING', run: RUNX('MOVING') }))).toEqual(['run', 'var(--u5-ok)', 'var(--u5-dot-run)', true]);   // 시뮬도 같음(팀장 12/03 03:46 실기 = 데모 = 시뮬)
     expect(look(B({}, { job: { kind: 'maint', text: '점검' } }))).toEqual(['maint', 'var(--u5-grey)', 'var(--u5-grey)', true]);   // 점검 중: 색 그대로
     expect(look(B({ status: 'RUNNING', run: RUNX('PAUSED') }))).toEqual(['paused', 'var(--u5-amb)', 'var(--u5-amb)', true]);
     expect(look(B({ online: false, status: null }))).toEqual(['lost', 'var(--u5-amb)', 'var(--u5-amb)', false]);
@@ -518,12 +518,13 @@ describe('관제 탭', () => {
       (globalThis as { ResizeObserver?: unknown }).ResizeObserver = RO0; sites.mockRestore();
     }
   });
-  it('시뮬 파랑(팀장 02:07): 임무 중 시뮬 배지 글 · 점 = --u5-sim, 이름 옆 시뮬 태그도 --u5-sim(어둠 #4C9BFF · 밝음 #2F6FE0 = foothold-brand sim 토큰)', () => {
+  it('임무 중 시뮬(팀장 12/03 03:46): 배지는 실기와 같은 «임무 중» · 머리줄 임무 중에 셈 · 시뮬 칩에서 빠짐, 시뮬인 것은 이름 옆 시뮬 태그(--u5-sim · 어둠 #4C9BFF · 밝음 #2F6FE0)', () => {
     const L: Robot[] = EIGHT.map((r) => (r.id === 'k8' ? { ...r, online: true, status: 'RUNNING' as const } : r));   // EIGHT 의 k8 은 꺼진 시뮬 · 붙은 임무 중 시뮬로
     mount('u-kim', L); feed(L, { k8: RUN() });
-    const b = tile('k8').querySelector<HTMLElement>('[data-badge="simrun"]')!;
-    expect(b.textContent).toBe('시뮬 중'); expect(b.style.color).toBe('var(--u5-sim)');
-    expect(b.querySelector<HTMLElement>(':scope > i')!.style.background).toBe('var(--u5-sim)');
+    const b = tile('k8').querySelector<HTMLElement>('[data-badge="run"]')!;
+    expect(b.textContent).toBe('임무 중'); expect(b.style.color).toBe('var(--u5-ok)');
+    expect(tile('k8').querySelector('[data-badge="simrun"]')).toBeNull(); expect(tile('k8').textContent).not.toContain('임무 전'); expect(tile('k8').querySelector('.chip.sim')!.textContent).toBe('시뮬');
+    expect(Number($('[data-sum="임무 중"] b')!.textContent)).toBe($$('.u5 .tile [data-badge="run"], .u5 .tile [data-badge="paused"]').length);   // k8 도 머리줄 임무 중에 듦
     expect(u5Css).toContain('.u5 .chip.sim{border-style:dashed;border-color:var(--u5-sim);color:var(--u5-sim)}');
     expect(u5Css).toMatch(/\.u5\{[^}]*--u5-sim:#4C9BFF/); expect(u5Css).toMatch(/\.proto\.light \.u5\{[^}]*--u5-sim:#2F6FE0/);
   });
@@ -1097,25 +1098,30 @@ describe('관제 탭', () => {
     act(() => { seg('보기', 1).click(); });
     expect($('.u5 .big')!.hasAttribute('data-from-mini')).toBe(false);
   });
-  it('[팀장 20:03] 작은 지도: 모든 점 옆에 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 칸 같은 로봇) · 고른 이름 다시 = 풂', async () => {
+  it('[팀장 12/03 03:46] 작은 지도: 대기 = 점 · 임무 중 · 고름 · 마우스 올림만 이름 · 점이나 이름을 누르면 그 로봇을 고름(타일 · 오른쪽 칸 같은 로봇) · 고른 이름 다시 = 풂', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const floor = (id: string, v: string | null) => ({ id, building_id: 'b', name: '1층', level: 1, approved_version_id: v });
     const sites = vi.spyOn(api, 'sites').mockResolvedValue({ next_cursor: null, items: [
       { id: 'demo', name: '공장 터', purpose: 'SIM', demo: true, buildings: [{ id: 'b', site_id: 'demo', name: '공장', floors: [floor('f1', 'fac')] }] }] } as never);
     try {
       const at = (x: number) => ({ location: { floor_id: 'f1', map_version_id: 'fac', x, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
-      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: at(101) });
+      mount('u-kim', EIGHT); feed(EIGHT, { k3: at(100), k4: { ...(at(101) as object), ...RUN() } });
       await act(async () => {});
       const name = (id: string) => EIGHT.find((r) => r.id === id)!.name;
       const lab = (id: string) => $(`.u5 .mini [data-dot-label="${id}"]`);
-      expect(lab('k3')!.textContent).toBe(name('k3')); expect(lab('k4')!.textContent).toBe(name('k4'));   // 고르기 전에도 이름
+      const hover = (id: string, on: boolean) => act(() => { $(`.u5 .mini .dotm[data-dot="${id}"]`).dispatchEvent(new MouseEvent(on ? 'pointerover' : 'pointerout', { bubbles: true })); });
+      expect(lab('k3')).toBeNull(); expect(lab('k4')!.textContent).toBe(name('k4'));   // 대기 k3 = 이름 없는 점 · 임무 중 k4 = 이름표
+      hover('k3', true); expect(lab('k3')!.textContent).toBe(name('k3'));   // 마우스를 올리면 이름표
       expect(lab('k3')!.style.top).not.toBe(lab('k4')!.style.top);   // 붙은 두 점 이름표가 같은 자리에 겹치지 않음
+      hover('k3', false); expect(lab('k3')).toBeNull();
       act(() => { $('.u5 .mini .dotm[data-dot="k4"]').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
       expect(controlPick.get()).toBe('k4');
       expect(tile('k4').dataset.sel).toBe('true');
       expect($('.u5 .side')!.textContent).toContain(name('k4'));
+      expect(lab('k3')).toBeNull(); hover('k3', true);
       act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
       expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true'); expect(lab('k3')!.getAttribute('aria-pressed')).toBe('true');
+      hover('k3', false); expect(lab('k3')!.textContent).toBe(name('k3'));   // 고르면 마우스를 떼도 대기 로봇 이름표
       act(() => { lab('k3')!.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
       act(() => { vi.advanceTimersByTime(UNPICK_MS + 10); });
       expect(controlPick.get()).toBe('');
@@ -1124,7 +1130,7 @@ describe('관제 탭', () => {
       key(lab('k4')!, 'Enter');
       expect(controlPick.get()).toBe('k4'); expect(tile('k4').dataset.sel).toBe('true'); expect(lab('k4')!.getAttribute('aria-pressed')).toBe('true');
       expect($('.u5 .big')).toBeNull();
-      key(lab('k3')!, ' ');
+      hover('k3', true); key(lab('k3')!, ' ');
       expect(controlPick.get()).toBe('k3'); expect(tile('k3').dataset.sel).toBe('true');
       expect($('.u5 .big')).toBeNull();
       key($('.u5 .mini[data-to-map]')!, 'Enter');   // 대조: 작은 지도 칸 자체의 Enter 는 지도 보기
