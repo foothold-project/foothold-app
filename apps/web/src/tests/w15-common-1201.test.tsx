@@ -172,9 +172,9 @@ it.each([10, 20])('%i대를 조로 나눈 타일과 작은 지도의 3D Top 배�
   await control(count);
   expect(box.querySelectorAll('.wall .tile')).toHaveLength(8);
   expect(find('.page-controls span').textContent).toBe(`1 / ${Math.ceil(count / 8)}`);
-  expect(box.querySelectorAll('.wall [data-fact]')).toHaveLength(0);
+  expect(box.querySelectorAll('.wall [data-fact]')).toHaveLength(32);
   mouse(find('.wall .tile'), 'click', 1);
-  expect(box.querySelectorAll('[data-picked-cells] [data-fact]')).toHaveLength(4);
+  expect(box.querySelectorAll('[data-picked-cells] [data-fact]')).toHaveLength(0);
   expect(find('.mini').hasAttribute('data-mini-top')).toBe(true);
   expect(find('.mini').querySelector('[data-mini-img]')).toBeNull();
   expect(controlCss).toMatch(/\.mini\{[^}]*top_dark\.png/);

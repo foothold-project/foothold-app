@@ -24,6 +24,7 @@ import { rt, useRt } from '../rt';
 import type { Ctx } from '../screens';
 import { actOf, controlPick, pickPress, flagNote, isLost, lastly, needs, useControlPick } from '../screens/control';
 import { floorName, floorsOf, toPixel, useTree } from '../screens/mapbase';
+import { factoryFrame } from '../screens/u4/simcam';
 import { EmptyPane } from './u11';
 import { sitePose, toMapPx } from './site';
 import { useSiteTop } from './site-top';
@@ -496,9 +497,9 @@ function Tile({ f, sel, front, open, boards, cells = true, drop = 0, label = tru
 /** 작은 지도 · 현장 그림(factory_kr top · 시안 design.json transform 25 + u·3.5)이 그려진 층 판의 꼴(팀장 00:36: demo 플래그가 아니라 층 대조).
  *  로봇 위치 판(map_version_id)을 서버에서 받아(GET /map-versions/{id} · 판마다 한 번) 크기 · 해상도 · 원점이 이 꼴과 같으면 그 층으로 본다 */
 export const SITE_BOARD = { width: 1800, height: 1120, resolution: 0.5, origin: [0, -560] } as const;
-export const isSiteBoard = (v: { width: number; height: number; resolution: number; origin: number[] }) =>
-  v.width === SITE_BOARD.width && v.height === SITE_BOARD.height && Math.abs(v.resolution - SITE_BOARD.resolution) < 1e-9
-  && Math.abs((v.origin[0] ?? NaN) - SITE_BOARD.origin[0]) < 1e-6 && Math.abs((v.origin[1] ?? NaN) - SITE_BOARD.origin[1]) < 1e-6;
+export const isSiteBoard = (v: Pick<MapVersion, 'width' | 'height' | 'resolution' | 'origin'>) =>
+  factoryFrame(v) || (v.width === SITE_BOARD.width && v.height === SITE_BOARD.height && Math.abs(v.resolution - SITE_BOARD.resolution) < 1e-9
+    && Math.abs((v.origin[0] ?? NaN) - SITE_BOARD.origin[0]) < 1e-6 && Math.abs((v.origin[1] ?? NaN) - SITE_BOARD.origin[1]) < 1e-6);
 const boardSeen = new Map<string, boolean | null>();   // 판 id → 현장 층인가(null = 묻는 중)
 /** 위치 판 가운데 현장 층인 것. 못 받으면(실패) 그 판은 그리지 않고 다음에 다시 묻는다 */
 function useSiteBoards(ids: string[]) {
@@ -819,7 +820,8 @@ export function Control5(c: Ctx & { stop?: (id: string) => void; mayStop?: (id: 
     el.addEventListener('wheel', wheel, { passive: false });
     return () => el.removeEventListener('wheel', wheel);
   }, [hasTiles, turnBy]);
-  const cells = cellsOn(wall.length), split = pick.length > 0 && wall.length <= 2;
+  // 크게는 한 조에 보이는 대수로 카드 아래 네 칸을 정한다.
+  const cells = cellsOn(small ? wall.length : Math.min(wall.length, pageSize)), split = pick.length > 0 && wall.length <= 2;
   const largeGrid = wallGridFor(Math.min(wall.length, WALL_MAX), split);
   const zoom = small ? 0.68 : 1, drop = 0;
   const picked = all.find((f) => f.x.id === sel), crit = all.find((f) => f.level === 'crit');

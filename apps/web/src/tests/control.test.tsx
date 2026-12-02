@@ -167,7 +167,7 @@ describe('관제 탭', () => {
     expect(tile('k2').querySelector('.nm .md')!.textContent).toBe('');   // 걷기 모드를 받기 전
   });
 
-  it('PC 첫 화면 = 관제, 20대: 첫 조 8대 · 아래 네 칸 뺌 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
+  it('PC 첫 화면 = 관제, 20대: 첫 조 8대 · 아래 네 칸 유지 · 경고 타일이 맨 앞 + 테두리 · 머리표', async () => {
     dashOk({ robots_attention: 1 });
     mount('u-kim', TWENTY); feed(TWENTY);
     await act(async () => {});
@@ -177,7 +177,8 @@ describe('관제 탭', () => {
     expect($('[aria-label="로봇 타일"]').dataset.count).toBe('8'); expect($('[aria-label="로봇 타일"]').dataset.all).toBe('20');
     expect(groupNumber()).toBe('1 / 3');
     expect($('[data-wall-rest]')).toBeNull();   // 안내문 없음
-    expect($('main.u5').dataset.cells).toBe('off'); expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
+    expect($('main.u5').dataset.cells).toBe('on');
+    expect(tiles().every((t) => t.querySelectorAll('.sts [data-fact]').length === 4)).toBe(true);
     expect(tiles()[0].dataset.robot).toBe('g9');
     expect(tile('g9').dataset.tone).toBe('warn'); expect(tile('g9').classList.contains('lv-warn')).toBe(true); expect(tile('g9').classList.contains('warncell')).toBe(true);
     expect(tile('g9').querySelector('[data-warn-flag]')!.textContent).toBe('주의 · 배터리 낮음');
@@ -256,6 +257,9 @@ describe('관제 탭', () => {
   });
   it('네 칸이 빠진 판: 로봇을 한 번 누르면 오른쪽 정보 칸에 배터리 · 온도 · 연결 · 담당자 · 고르지 않으면 최근 경고 그대로', () => {
     mount('u-kim', TWENTY); feed(TWENTY);
+    act(() => $('button.size-toggle').click());
+    expect(tiles()).toHaveLength(16);
+    expect(tiles().every((t) => !t.querySelector('.sts'))).toBe(true);
     expect($('[data-picked]')).toBeNull(); expect($('[aria-label="최근 경고"]')).not.toBeNull();
     act(() => { tile('g3').dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 })); });
     const cells = $('[data-picked] [data-picked-cells]');
@@ -1247,8 +1251,23 @@ describe('관제 탭', () => {
 
   // W52(팀장 11:21 「등록한 지도는 실제 지도 · 데모도 실제 로봇」): 예전 두 시험(판 꼴 1800 × 1120 만 점 · 데모 현장 승인 판만 시안 변환 25 + u·3.5)을 뺌.
   //  작은 지도 = 고른 로봇(없으면 가장 많은 로봇)의 위치 판 그림 · 판 좌표 · 축척 그대로 · 데모 현장 판 · 실기 판 같은 식
+  it('현장 1층 공장 판에서도 데모와 시뮬 로봇의 작은 지도 점을 실제 위치에 표시한다', async () => {
+    vi.spyOn(api, 'version').mockResolvedValue({
+      ...BOARD('field'), width: 3200, height: 2000, resolution: 1 / 3.5, origin: [-25 / 3.5, (20 - 2000) / 3.5, 0],
+    } as never);
+    const R = EIGHT.map((r, i) => i < 2 ? { ...r, sim: true, demo: i === 0 } : r);
+    const location = { floor_id: 'f1', map_version_id: 'field', x: 449.95, y: -284.51, yaw: 0, confidence: 1, updated_at: '' };
+    mount('u-kim', R); feed(R, { k1: { location }, k2: { location: { ...location, x: 100, y: -50 } } });
+    await act(async () => {});
+    const mini = $('.u5 .mini');
+    expect(mini.dataset.miniBoard).toBe('field');
+    expect(mini.dataset.miniTop).toBe('true');
+    const d = mini.querySelector<HTMLElement>('[data-dot="k1"]');
+    expect([d?.style.left, d?.style.top]).toEqual(['calc(50% + 0px)', '127px']);
+    expect(mini.querySelector('[data-dot="k2"].sim')).not.toBeNull();
+  });
   it('작은 지도 판(W52): 가장 많은 로봇이 선 판 하나 · 판마다 한 번 받음 · 그 판 위 로봇만 점(데모 · 시뮬 · 실기 같음) · 판 못 받음은 그림 · 점 없음', async () => {
-    const ver = vi.spyOn(api, 'version').mockImplementation(async (id: string) => { if (id === 'gone') throw new Error('404'); return { ...BOARD(id), ...(id === 'other' ? { width: 3200, height: 2000, resolution: 0.2857, origin: [-7.1, -565.7, 0] } : {}) } as never; });
+    const ver = vi.spyOn(api, 'version').mockImplementation(async (id: string) => { if (id === 'gone') throw new Error('404'); return { ...BOARD(id), ...(id === 'other' ? { width: 1600, height: 1000, resolution: 0.5, origin: [0, -480, 0] } : {}) } as never; });
     const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
     const R = EIGHT.map((r, i) => (i === 1 ? { ...r, sim: true } : r));
     mount('u-kim', R); feed(R, { k1: at('fac'), k2: at('fac'), k3: at('fac'), k4: at('other'), k5: at('gone') });
@@ -1265,7 +1284,7 @@ describe('관제 탭', () => {
     expect($$('.u5 .mini .dotm').map((e) => e.dataset.dot)).toEqual(['k4']);
   });
   it.each(['real', 'demo', 'sim'] as const)('작은 지도 등록 판 그림 = 실기 로봇일 때만(mai 20:45 · GATE 3d2468c3): 같은 비현장 판 위 데모 · 시뮬 = 3D Top 바탕 · 그 점 · 경로 없음 (%s)', async (kind) => {
-    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'other' ? { width: 3200, height: 2000, resolution: 0.2857, origin: [-7.1, -565.7, 0] } : {}) } as never));
+    vi.spyOn(api, 'version').mockImplementation(async (id: string) => ({ ...BOARD(id), ...(id === 'other' ? { width: 1600, height: 1000, resolution: 0.5, origin: [0, -480, 0] } : {}) } as never));
     const at = (v: string) => ({ location: { floor_id: 'f1', map_version_id: v, x: 100, y: -50, yaw: 0, confidence: 1, updated_at: '' } } as never);
     const R = EIGHT.map((r) => (r.id === 'k1' ? { ...r, ...(kind === 'sim' ? { sim: true } : kind === 'demo' ? { demo: true } : {}) } : r));
     mount('u-kim', R); feed(R, { k1: at('other') });
