@@ -401,8 +401,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
     {none && !manage && picking && <MapEmpty kind="map" className="pane empty" style={{ left: '348px', top: '160px', right: '24px', bottom: '24px' }} title="아직 지도가 없습니다"
       why="현장과 층을 먼저 등록한 뒤 로봇으로 걸으며 스캔합니다.">
       <button type="button" className="btnp" data-empty-add onClick={add}>{ic(18, PLUS)}새 현장 등록</button></MapEmpty>}
-    {manage ? (!cloudPick && <Manage t={t} lang={lang} vers={vers} ed={ed} cancel={cancel} onRestore={onRestore}
-        upload={admin ? () => { resetFlow(); setCloudPick(true); setWhy(''); setAdded(''); } : undefined} />)
+    {manage ? (!cloudPick && <Manage t={t} lang={lang} vers={vers} ed={ed} cancel={cancel} onRestore={onRestore} />)
       : picking && cur && <><div className="pane" style={{ left: '348px', top: '160px', width: '620px', bottom: '24px', padding: '22px 18px 66px', display: 'flex', flexDirection: 'column' }} aria-label="층 목록">
         <div className="row" style={{ justifyContent: 'space-between', padding: '0 6px 12px' }}><span className="ttl">{mapName(cur.building.name, lang)} · {lang === 'en' ? 'Floors' : '층'}</span></div>{/* 「층마다 지도 하나」 는 왼쪽 줄 아래 「층마다 지도를 따로 등록합니다.」 와 같은 말이라 뺌(W182) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', flex: '0 1 auto', minHeight: 0, overflowY: 'auto' }} data-floor-list>{floors.map((f) => { const x = f.approved_version_id ? vers[f.approved_version_id] : undefined, [tc, tt] = x ? tagOf(x) : ['', ''];
@@ -454,10 +453,10 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
 
 type PK = 'sites' | 'buildings' | 'floors';
 type Row = { id: string; name: string; level?: number };
-/** 관리(시안 u7_2 · 팀장 12:38 「추가 단추 필요 없음」): 가운데 나무 = 줄 안 이름 바꾸기 · 휴지통만, 오른쪽 = 휴지통 되돌리기. 만들기 입구는 왼쪽 「추가」 · 오른쪽 큰 칸 「층 추가」 둘뿐.
+/** 관리(시안 u7_2 · 팀장 12:38 「추가 단추 필요 없음」 · 12/02 12:16 「3D 지도 올리기 단추 빼, 거기 위치가 아니야」 → 머리 단추 없음, 새 자리는 시안 컨펌 뒤): 가운데 나무 = 줄 안 이름 바꾸기 · 휴지통만, 오른쪽 = 휴지통 되돌리기. 만들기 입구는 왼쪽 「추가」 · 오른쪽 큰 칸 「층 추가」 둘뿐.
  *  가운데 나무: 연필 = 그 줄 자리에서 바로 고치기(목록 아래 폼 없음) · 휴지통 = 그 줄에서 확인 · 서버가 거절하면 까닭을 그 줄 아래 한 줄로.
  *  장소 · 건물을 지우면 안의 층 · 건물도 같이 휴지통으로(서버는 안이 남은 장소를 409 로 거절하므로 안쪽부터 지운다 · Maps.trash) */
-function Manage({ t, lang, vers, ed, cancel, onRestore, upload }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void; upload?: () => void }) {
+function Manage({ t, lang, vers, ed, cancel, onRestore }: { t: ReturnType<typeof useTree>; lang: Lang; vers: Record<string, MapVersion>; ed: Ed; cancel?: AbortSignal; onRestore: () => void }) {
   const sites = t.tree?.items.filter(ed.own) ?? [];
   const [edit, setEdit] = useState<{ kind: PK; id: string; name: string; level: string } | null>(null);
   const [ask, setAsk] = useState<{ kind: PK; x: Row & { buildings?: MapSite['buildings']; floors?: MapFloor[] } } | null>(null);
@@ -499,8 +498,7 @@ function Manage({ t, lang, vers, ed, cancel, onRestore, upload }: { t: ReturnTyp
   const name = (x: Row, k: PK, body: ReactNode) => (edit?.id === x.id ? inline(k) : ask?.x.id === x.id ? <>{body}{confirmRow(x)}</> : body);
   return <>
     <div className="pane" style={{ left: '348px', top: '160px', width: '760px', bottom: '24px', padding: '22px 20px', overflowY: 'auto' }} aria-label="장소 · 건물 · 층 편집" data-manage-edit>
-      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span>
-        {upload && <button type="button" className="btns u7-cloud-file-button" data-new-cloud onClick={upload}>{ic(16, UP)}3D 지도 올리기</button>}</div>
+      <div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl">장소 · 건물 · 층 편집</span></div>
       <p className="mu2" style={{ fontSize: '13px', margin: '8px 0 4px' }}>연필로 이름을 바꾸고 휴지통으로 지웁니다. 지운 것은 오른쪽에서 되돌립니다.</p>
       {sites.map((s) => <div key={s.id} aria-label={`${mapText('장소', lang)} ${mapName(s.name, lang)}`}>
         <div className="row" style={{ minHeight: '50px', gap: '10px', padding: '0 12px', borderRadius: '12px', background: 'rgba(255,255,255,.04)', marginTop: '14px', fontWeight: 700, fontSize: '14.5px' }} data-manage-site={s.id}>{ic(18, PIN)}

@@ -147,35 +147,13 @@ it('M2 · M8 날짜와 판이 한 열이고, 행 안 편집 뒤 삭제·오른�
   expect($(row)).toBeTruthy();
 });
 
-it('M4 파일을 확인하면 새 현장 등록과 우측 3D 미리 보기, 등록 후 새 층에 파일 저장', async () => {
-  const f = floor(5, '1층', null);
-  const source = new File(['xyz'], 'cloud.pcd');
-  const createSite = vi.spyOn(api, 'createSite').mockResolvedValue({ id: 's5' } as never);
-  const createBuilding = vi.spyOn(api, 'createBuilding').mockResolvedValue({ id: 'b5' } as never);
-  const createFloor = vi.spyOn(api, 'createFloor').mockResolvedValue(f);
-  const upload = vi.spyOn(api, 'voxelUpload').mockImplementation(async () => {
-    const building = { id: 'b5', site_id: 's5', name: '새 현장 A', demo: false, floors: [{ ...f, approved_version_id: 'v5' }] };
-    tree = { ...tree, items: [...tree.items, { id: 's5', name: '새 현장 A', purpose: 'REAL', demo: false, buildings: [building] }] };
-    return { map: version(5) } as never;
-  });
+it('관리 머리에 「3D 지도 올리기」 단추 없음 (팀장 12/02 12:16 「거기 위치가 아니야」 · 새 자리는 시안 컨펌 뒤)', async () => {
   await open();
   expect($('[data-new-cloud]')).toBeNull();
   await click('[data-seg="관리"]');
-  expect($('[data-u7="u7_2_manage"] [data-new-cloud]')).toBeTruthy();
-  await click('[data-new-cloud]');
-  await file('[data-new-cloud-file]', source);
-  expect(createSite).not.toHaveBeenCalled();
-  await click('[data-new-cloud-confirm]');
-  expect($('[data-add-pane] h2')?.textContent).toBe('새 현장 등록');
-  expect($('[data-cloud-view="3d"]')).toBeTruthy();
-  input($<HTMLInputElement>('[data-add-pane] input')!, '새 현장 A');
-  await click('[data-add-save]');
-  expect(createSite).toHaveBeenCalledWith('새 현장 A', 'REAL', undefined);
-  expect(createBuilding).toHaveBeenCalledWith('s5', '새 현장 A', undefined);
-  expect(createFloor).toHaveBeenCalledWith('b5', { name: '1층', level: 1 }, undefined);
-  expect(upload).toHaveBeenCalledWith('f5', source, { name: 'cloud', format: 'pcd', base: null }, undefined);
-  expect($('[data-floor-row="f5"]')?.getAttribute('aria-pressed')).toBe('true');
-  expect($('[data-open-map]')).toBeTruthy();
+  expect($('[data-u7="u7_2_manage"]')).toBeTruthy();
+  expect($('[data-new-cloud]')).toBeNull();
+  expect([...document.querySelectorAll('[data-manage-edit] button')].some((b) => b.textContent?.includes('3D 지도 올리기'))).toBe(false);
 });
 
 it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔과 다시 열기는 층의 u7_6을 연다', async (role) => {
