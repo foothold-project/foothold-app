@@ -1435,7 +1435,7 @@ class Realtime:
         self.__dict__.setdefault('handoffs', {})[rid] = (str(run['run_id']), record.holder.lease_id)
         # Codex r3 P1: the person's queued manual inputs never reach the agent after the handoff.
         kept = [item for item in list(getattr(peer.queue, '_queue', ()))
-                if item.get('t') not in ('cmd', 'unlock', 'posture', 'action', 'gait')]
+                if item.get('t') not in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')]
         while not peer.queue.empty():
             peer.queue.get_nowait()
         for item in kept:
@@ -1796,7 +1796,7 @@ class Realtime:
                             run = self.scheduled_runs.get(rid) or self.runs[rid]
                             run['lease_id'] = body['lease_id']
                             body['holder_type'] = 'RUN:' + run['run_id']
-                        if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait') or (body['t'] == 'lease' and body['lease_id'] is not None):
+                        if body['t'] in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal') or (body['t'] == 'lease' and body['lease_id'] is not None):
                             if self.owner_uncertain or self.clock() - peer.auth_checked > 0.5:
                                 if body['t'] == 'cmd':
                                     # Still dropped, now visible: note_audit groups (robot, code) to the first
@@ -1816,7 +1816,7 @@ class Realtime:
                             retained = []
                             while not peer.queue.empty():
                                 item = peer.queue.get_nowait()
-                                if item.get('t') not in (('cmd', 'ping', 'streams', 'posture', 'action', 'run.start', 'run.control', 'gait')
+                                if item.get('t') not in (('cmd', 'ping', 'streams', 'posture', 'action', 'run.start', 'run.control', 'gait', 'goal')
                                         if body['t'] in ('stop', 'lease') else ('cmd', 'ping', 'streams')):
                                     retained.append(item)
                                 elif item.get('t') in ('run.start', 'run.control'):
@@ -1886,7 +1886,7 @@ class Realtime:
 
     def blocked_agent_control(self, peer, body):
         if peer.state.get('remote_held') is True and (
-                body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait')
+                body.get('t') in ('cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                 or (body.get('t') == 'lease' and body.get('holder_type') == 'USER')):
             return True
         if body.get('t') in ('cmd', 'unlock'):
@@ -1926,7 +1926,7 @@ class Realtime:
                     # 예약 실행 (11/28): 칸이 잡은 RUN lease 로 그 칸의 run.start 만. 실기 · 시뮬 같은 길 (팀장 02:02),
                     # 실기는 이어서 SF-12 증명 (run_start_recheck · real_plan_proof) 을 그대로 거친다.
                     holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'run.start' and same_run)))
-        if body.get('t') in ('gait', 'posture', 'action'):
+        if body.get('t') in ('gait', 'posture', 'action', 'goal'):
             # 시뮬은 실기 시험 스위치 · 현장 승인 없이 받는다.
             # (걷기를 바꿀 수 없으면 시뮬 에이전트가 GAIT_UNSUPPORTED 로 답한다. 자세는 시뮬도 실기와 같은
             # 수락 · 결과 규칙으로 MuJoCo 몸을 엎드리고 일으킨다, 11/29). lease · 인증 · 주인 확인은 둘 다.
@@ -2236,7 +2236,7 @@ class Realtime:
                     if (msg.t in ('lease.take', 'lease.request', 'lease.recall') and rid in peer.revoked_robots
                             and 'ROBOT_READ' in peer.policy.rights.get(rid, ())):
                         raise LeaseError('SUBSCRIPTION_REQUIRED', '로봇 화면을 다시 열어 주세요.')
-                    if msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return', 'cmd', 'unlock', 'posture', 'action', 'run.start', 'run.control', 'gait'):
+                    if msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return', 'cmd', 'unlock', 'posture', 'action', 'run.start', 'run.control', 'gait', 'goal'):
                         self.policy_controls.add(actor.session)
                     if (rid and msg.t != 'lease.cancel' and isinstance(self.audit, FairAuditQueue)
                             and not self.audit.admission_open(rid)):
@@ -2272,7 +2272,7 @@ class Realtime:
                             count_refusal(self, 'auth_pending')
                             raise LeaseError('ROBOT_AUTH_PENDING', '로봇 인증 확인을 기다리고 있습니다.', 503)
                         if (msg.t in ('lease.take', 'lease.request', 'lease.recall', 'lease.return',
-                                      'cmd', 'unlock', 'posture', 'action', 'gait')
+                                      'cmd', 'unlock', 'posture', 'action', 'gait', 'goal')
                                 or (msg.t == 'lease.respond' and msg.accept)):
                             self.check_remote_control(rid)
                         # The assignee takes without asking, others request from their site supervisor or director.
@@ -2342,11 +2342,17 @@ class Realtime:
                             elif not screen_cmd_axes_ok(msg.axes, simulation=self.agents[rid].simulation,
                                                         settings=settings):
                                 raise self.api_error(400, 'VALIDATION', '입력 형식을 확인하세요.')
+                            if any(msg.axes):
+                                self.cancel_goal(rid, 'HAND')  # 손 조종이 찍은 목표를 끊는다 (잠그지 않음, 예전 앱 hand)
                             self.apply(self.arbiter.cmd(rid, actor, str(msg.lease_id), msg.seq, msg.axes))
                         elif msg.t == 'action':
                             self.send_action(rid, actor, msg)
                         elif msg.t == 'posture':
                             self.send_posture(rid, actor, msg)
+                        elif msg.t == 'goal':
+                            self.send_goal(rid, actor, msg)
+                        elif msg.t == 'goal.cancel':
+                            self.cancel_goal(rid, 'CANCELLED', str(msg.goal_id))
                         elif msg.t == 'run.start':
                             # 배정 확인은 DB 라 따로 돈다. 이 화면의 STOP 처리를 막지 않는다.
                             self.send_run(rid, actor, msg, enqueue=False, settings=peer.policy.settings if peer.policy is not None else None)  # fast reject; nothing queued yet
@@ -2496,8 +2502,7 @@ class Realtime:
         else:
             if peer.state.get('control') == 'LOWLEVEL' and msg.action not in get_args(C.LowlevelAction) + get_args(C.LowlevelQuery):
                 raise LeaseError('LOWLEVEL_UNSUPPORTED', '저수준 제어 중에는 이 동작을 쓸 수 없습니다.')
-            if peer.state.get('control') != 'LOWLEVEL' and msg.action in get_args(C.FactoryUnsupportedAction):
-                raise LeaseError('FACTORY_UNSUPPORTED', '이 동작은 START 저수준 제어 중에만 쓸 수 있습니다.')
+            # 순정의 인사 (Greet) 는 거절하지 않는다 (팀장 12/01 00:09 「모드 때문에 안 됨 금지」 · 에이전트가 Scrape 로).
         if msg.action != 'RiseSit' and self.sitting(peer):
             raise LeaseError('WRONG_POSTURE', SITTING_TEXT)
         if (not 0 <= self.clock()-peer.state_received_at <= .5 or peer.state.get('applied') != [0, 0, 0]
@@ -2803,6 +2808,49 @@ class Realtime:
                 or peer.server_drive_axes != (0, 0, 0)):
             raise LeaseError('POSTURE_MOVING', '이동 입력을 놓고 완전히 멈춘 뒤 다시 누르세요.')
         self.put(peer, body)
+
+    def send_goal(self, rid, actor, msg):
+        """찍은 목표점 (약속 판 1.2): posture · action 과 같은 관문 (조종권 · 실기 승인 · 리모컨 · 인증), 정지 잠김이면
+        GOAL_LATCHED, 로봇이 알린 지도 판과 다르면 GOAL_MAP_MISMATCH. 경로 · 속도 · AME-2 목표는 에이전트 몫."""
+        self.arbiter.owned(self.arbiter.robot(rid), actor, str(msg.lease_id))
+        peer = self.agents[rid]
+        body = C.AgentGoal(request_id=msg.id, lease_id=msg.lease_id,
+                           **msg.model_dump(include=set(C.GoalPoint.model_fields))).model_dump(mode='json')
+        if self.blocked_agent_control(peer, body):
+            raise LeaseError('GOAL_NOT_ALLOWED', '실기 조종 승인과 조종권을 확인하세요.', 403)
+        if peer.state.get('latched') is not False:
+            raise LeaseError('GOAL_LATCHED', '정지 잠김을 푼 뒤 다시 찍으세요.')
+        seen = (peer.state.get('location') or {}).get('map_version_id')
+        if msg.frame == 'map' and seen is not None and str(seen) != str(msg.map_version_id):
+            raise LeaseError('GOAL_MAP_MISMATCH', '로봇이 다른 지도 판에 있습니다. 지도를 다시 여세요.')
+        goals = self.__dict__.setdefault('goals', {})
+        self.put(peer, body)
+        if not (msg.append and rid in goals):
+            goals[rid] = str(msg.goal_id)  # 판 1.2: 이어 붙이면 목록 goal_id 는 앞 목록 것 그대로
+
+    def cancel_goal(self, rid, reason, goal_id=None):
+        """진행 중 목표 취소를 에이전트로 (HAND: 막대 입력 · CANCELLED: 화면). 목표가 없으면 아무것도 보내지 않는다."""
+        goals = self.__dict__.setdefault('goals', {})
+        current = goals.get(rid)
+        if current is None or (goal_id is not None and goal_id != current):
+            return
+        peer = self.agents.get(rid)
+        if peer is not None and not peer.closing:
+            self.put(peer, C.AgentGoalCancel(goal_id=current, reason=reason).model_dump(mode='json'))
+        goals.pop(rid, None)
+
+    def deliver_goal_state(self, rid, agent, msg):
+        """에이전트의 goal.state 를 그 로봇을 구독한 화면에. 끝난 상태면 서버가 아는 진행 목표를 지운다."""
+        goals = self.__dict__.setdefault('goals', {})
+        if msg.state in ('arrived', 'cancelled', 'failed'):
+            if goals.get(rid) == str(msg.goal_id):
+                goals.pop(rid, None)
+        else:
+            goals[rid] = str(msg.goal_id)  # 에이전트가 지금 도는 목록 (도착과 이어 붙이기가 엇갈려 새로 연 목록 포함)
+        body = C.ScreenGoalState(robot=rid, robot_id=rid, **msg.model_dump(exclude={'t'})).model_dump(mode='json')
+        for screen in self.screens.values():
+            if rid in screen.subscriptions and screen.queue.qsize() < screen.queue.maxsize // 2:
+                self.put(screen, body)
 
     def send_gait(self, rid, actor, msg):
         # 멈춰 있을 때만 (속도 입력 0 · 에이전트 보고 0 · 0.5 초 안 상태). 실제 전환 여부는 에이전트의 gait_result.
@@ -3521,6 +3569,8 @@ class Realtime:
                     self.accept_ping(peer, msg.ping_id)
                 elif msg.t == 'voice.reply':
                     self.deliver_voice_reply(rid, peer, msg.cue)
+                elif msg.t == 'goal.state':
+                    self.deliver_goal_state(rid, peer, msg)
                 elif msg.t == 'slam.update':
                     if getattr(self, 'mapping', None) is not None:
                         try:

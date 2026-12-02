@@ -218,9 +218,40 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     return hub, session, local, journal, verifier
 
 
-async def hub_loop(hub, local):
+def goal_map(env, floor):
+    """찍은 목표의 층 지도: 몸이 선 층의 mobile/sim/assets/<지도>/map-<층>.json, 없으면 map.json (시뮬 라이다와 같은 칸)."""
+    import json
+    import re
+    from .route import OccupancyMap
+    map_id = env.get('FH_SIM_MAP', 'collapsed-house-v2')
+    if not re.fullmatch(r'[a-z0-9-]+', map_id) or not re.fullmatch(r'[A-Za-z0-9_-]+', floor or ''):
+        return None
+    folder = Path(__file__).resolve().parents[4] / 'mobile' / 'sim' / 'assets' / map_id
+    for name in ('map-%s.json' % floor, 'map.json'):
+        if (folder / name).is_file():
+            try:
+                return OccupancyMap.from_json(json.loads((folder / name).read_text()))
+            except (OSError, ValueError, KeyError, TypeError):
+                log.info('GOAL map unreadable: %s', name)
+                return None
+    return None
+
+
+def attach_goal(session, cfg, pose, bridge, gait, now, env=os.environ):
+    """찍은 목표점 (mujoco_bridge.goal) 을 Hub Observer 에 꽂는다. 몸이 선 층의 승인 지도 판만 frame=map 으로 받는다."""
+    from .goal import SimGoal
+    binding = next((b for b in cfg['bindings'] if b.get('ros_floor_id') == cfg['spawn_floor']), None)
+    session.goal = SimGoal(session, pose=pose, occupancy=goal_map(env, cfg['spawn_floor']),
+                           map_version=str(binding['map_version_id']) if binding else None,
+                           gait=lambda: gait.current, child_goal=lambda point: bridge.goal(point), now=now)
+    return session.goal
+
+
+async def hub_loop(hub, local, goal=None):
     while True:  # Hub is the only run/link timer (phone Server._watchdog does this at 50 ms)
         local.spin()
+        if goal is not None:
+            goal.spin()
         hub.tick()
         await asyncio.sleep(.02)
 
@@ -270,7 +301,7 @@ def install_battery_gate(observer, posture, bridge):
 async def run(settings, command, cfg=None):
     bridge = MujocoNode(command, cwd=str(CHILD.parent), state_log=os.environ.get('FH_SIM_STATE_LOG'),
                         map_binding=body_binding(cfg))
-    client = hub = local = journal = verifier = None
+    client = hub = local = journal = verifier = goal = None
     pose = Pose(__import__('time').monotonic)
     tasks = []
     media = voice = None
@@ -334,6 +365,8 @@ async def run(settings, command, cfg=None):
         # Walking mode (A7): starts classic (FACTORY) like a booted Go2, or start (LOWLEVEL) when FH_SIM_POLICY_DIR
         # is a START policy folder; the child walks its START ONNX in every mode but ame2 (AME-2 ame2-m30001).
         driver.gait_handler = SimGait(initial=initial_gait(os.environ), child=bridge)
+        goal = (attach_goal(session, cfg, pose, bridge, driver.gait_handler, __import__('time').monotonic)
+                if hub is not None else None)
         driver.action_handler = SimActions(bridge.action, battery=bridge.battery_refusal)
         install_battery_gate(session, posture, bridge)  # S16: Observer (hub) or the plain Session
         session.receive = charge_receiver(session.receive, bridge.charge)  # the session the Client reads into
@@ -342,7 +375,7 @@ async def run(settings, command, cfg=None):
         tasks = [asyncio.create_task(client.run()), asyncio.create_task(bridge.wait_failure()),
                  asyncio.create_task(stop.wait())]
         if hub is not None:
-            tasks.append(asyncio.create_task(hub_loop(hub, local)))
+            tasks.append(asyncio.create_task(hub_loop(hub, local, goal)))
         # Drive-media lidar beside the link (media.py); off/unavailable = None. Not in `tasks`:
         # its end never ends the agent.
         try:
@@ -375,7 +408,8 @@ async def run(settings, command, cfg=None):
                 bridge.camera.close()
             bridge.close()
         finally:
-            for closer in (local and local.close, journal and journal.close, verifier and verifier.close):
+            for closer in (local and local.close, journal and journal.close, verifier and verifier.close,
+                           goal and goal.close):
                 if closer:
                     closer()
             for sig in (signal.SIGINT, signal.SIGTERM):

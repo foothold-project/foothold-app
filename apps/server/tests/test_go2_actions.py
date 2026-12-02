@@ -97,8 +97,6 @@ def test_voice_action_uses_button_gate(relay, action, control, posture, applied,
     voice = result(action, action)
     assert voice.action == action
     assert voice.drive is voice.posture is voice.run_op is None
-    if action == 'Greet' and control == 'FACTORY':
-        blocked = 'FACTORY_UNSUPPORTED'
 
     for request_id, name in (('button', action), ('voice', voice.action)):
         req = C.ScreenAction(t='action', id=request_id, robot=rid, lease_id=button.lease_id, action=name)
@@ -185,16 +183,13 @@ def test_lowlevel_control_allows_only_contract_list(relay, control):
     realtime, rid, peer, actor, msg, records = prepared(relay)
     peer.state['control'] = control
     allowed = set(get_args(C.LowlevelAction)) | set(get_args(C.LowlevelQuery))
-    for name in ('Hello', 'Sit', 'Greet', 'Scrape', 'FrontFlip', 'CheckMode', 'AutoRecoveryGet', 'RecoveryStand'):
+    for name in ('Hello', 'Sit', 'StandUp', 'Greet', 'Scrape', 'FrontFlip', 'CheckMode', 'AutoRecoveryGet', 'RecoveryStand'):
         while not peer.queue.empty(): peer.queue.get_nowait()
         req = C.ScreenAction(t='action', id='r-' + name, robot=rid, lease_id=msg.lease_id, action=name,
                              confirmed=name == 'FrontFlip')
         if control == 'LOWLEVEL' and name not in allowed:
             with pytest.raises(LeaseError) as e: realtime.send_action(rid, actor, req)
             assert e.value.code == 'LOWLEVEL_UNSUPPORTED' and peer.queue.empty()
-        elif control != 'LOWLEVEL' and name == 'Greet':
-            with pytest.raises(LeaseError) as e: realtime.send_action(rid, actor, req)
-            assert e.value.code == 'FACTORY_UNSUPPORTED' and peer.queue.empty()
         else:
             realtime.send_action(rid, actor, req)
             assert peer.queue._queue[-1]['action'] == name
@@ -247,3 +242,15 @@ def test_unknown_posture_keeps_todays_gates(relay):
     req = C.ScreenPosture(t='posture', id='p', robot=rid, lease_id=msg.lease_id, action='stand_down')
     realtime.send_posture(rid, actor, req)
     assert peer.queue.get_nowait()['action'] == 'stand_down'
+
+
+@pytest.mark.parametrize('control', ['LOWLEVEL', 'FACTORY', None])
+def test_seven_app_actions_pass_every_mode(relay, control):
+    # 팀장 12/01 00:09 · 00:35: 앱 일곱 동작은 Classic · Sports (순정) · START · AME-2 (저수준) 어디서도 서버가 거절하지 않는다.
+    realtime, rid, peer, actor, msg, records = prepared(relay)
+    peer.state.update(control=control, posture={'state': 'STANDING'})
+    for name in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet'):
+        while not peer.queue.empty(): peer.queue.get_nowait()
+        realtime.send_action(rid, actor, C.ScreenAction(t='action', id='s-' + name, robot=rid,
+                                                        lease_id=msg.lease_id, action=name))
+        assert peer.queue._queue[-1]['action'] == name

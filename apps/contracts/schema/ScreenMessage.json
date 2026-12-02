@@ -385,6 +385,174 @@
       "title": "ScreenGait",
       "type": "object"
     },
+    "ScreenGoal": {
+      "additionalProperties": false,
+      "properties": {
+        "append": {
+          "default": false,
+          "title": "Append",
+          "type": "boolean"
+        },
+        "floor_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Id"
+        },
+        "frame": {
+          "enum": [
+            "map",
+            "odom"
+          ],
+          "title": "Frame",
+          "type": "string"
+        },
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Version Id"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal",
+          "title": "T",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        }
+      },
+      "required": [
+        "goal_id",
+        "frame",
+        "x",
+        "y",
+        "id",
+        "robot",
+        "t",
+        "lease_id"
+      ],
+      "title": "ScreenGoal",
+      "type": "object"
+    },
+    "ScreenGoalCancel": {
+      "additionalProperties": false,
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "proto": {
+          "const": "fh-rt/1",
+          "description": "첫 메시지는 필수, 후속은 생략 가능; null은 거부한다.",
+          "title": "Proto",
+          "type": "string"
+        },
+        "robot": {
+          "format": "uuid",
+          "title": "Robot",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal.cancel",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "robot",
+        "t",
+        "goal_id"
+      ],
+      "title": "ScreenGoalCancel",
+      "type": "object"
+    },
     "ScreenLease": {
       "additionalProperties": false,
       "properties": {
@@ -856,6 +1024,8 @@
       "action": "#/$defs/ScreenAction",
       "cmd": "#/$defs/ScreenCmd",
       "gait": "#/$defs/ScreenGait",
+      "goal": "#/$defs/ScreenGoal",
+      "goal.cancel": "#/$defs/ScreenGoalCancel",
       "hidden": "#/$defs/ScreenLease",
       "lease.cancel": "#/$defs/ScreenLease",
       "lease.recall": "#/$defs/ScreenLease",
@@ -907,6 +1077,12 @@
     },
     {
       "$ref": "#/$defs/ScreenRunControl"
+    },
+    {
+      "$ref": "#/$defs/ScreenGoal"
+    },
+    {
+      "$ref": "#/$defs/ScreenGoalCancel"
     }
   ]
 }

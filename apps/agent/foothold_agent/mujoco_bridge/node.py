@@ -333,6 +333,16 @@ class MujocoNode:
         """One child posture line (stand_down / stand_up / halt); acceptance is posture.SimPosture's."""
         self._send({'t': 'posture', 'action': action})
 
+    def goal(self, point):
+        """AME-2 세계 목표 (mujoco_bridge.goal): (x, y, heading) 또는 None (지움). 자식은 살아 있는 cmd 가 있을 때만 쓴다."""
+        if point is None:
+            if getattr(self, '_goal_sent', False):
+                self._send({'t': 'goal', 'clear': True})
+                self._goal_sent = False
+            return
+        self._send({'t': 'goal', 'x': float(point[0]), 'y': float(point[1]), 'yaw': float(point[2])})
+        self._goal_sent = True
+
     def action(self, frame):
         self._send(frame)
 

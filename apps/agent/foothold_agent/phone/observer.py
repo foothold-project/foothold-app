@@ -52,6 +52,7 @@ class Observer:
         self.seq_lease = None  # last lease UUID seen: a reconnect clears authority, not the seq (rule 10)
         self._cmd_ack = None  # latest relayed cmd outcome, sent with the next state (05 §10 cmd.ack)
         self.server_lease = self.relay_lease = self.server_run = None
+        self.goal = None  # 찍은 목표점 (mujoco_bridge.goal.SimGoal): 시뮬 Hub 에서만 꽂는다
         from uuid import uuid5, NAMESPACE_URL
         self.relay_device = str(uuid5(NAMESPACE_URL, 'fh-server-relay:' + str(phone.robot)))
 
@@ -124,6 +125,8 @@ class Observer:
             reports, self.phone.runs.outgoing = self.phone.runs.outgoing, []
             messages = (*messages, *self._replay, *reports)
             self._replay = []
+            if self.goal is not None and self.goal.outgoing:
+                messages, self.goal.outgoing = (*messages, *self.goal.outgoing), []
         return Effects((), messages)
 
     tick = _finish
@@ -150,6 +153,9 @@ class Observer:
 
     def disconnect(self):
         self.phone.session.cancel_action('DISCONNECTED')
+        if self.goal is not None:
+            self.goal.cancel('LEASE_LOST')
+            self.goal.outgoing = []  # 끊긴 연결로는 보낼 곳이 없다
         if self.phone.session.posture_handler is not None:
             self.phone.session.posture_handler.cancel('DISCONNECTED')
         if self.phone.session.gait_handler is not None:
@@ -203,6 +209,8 @@ class Observer:
                 # A server handover STOP (lease null came first) stands the robot; anything else latches.
                 # Malformed STOP also only moves toward safety.
                 hold = self._hold(f)
+                if self.goal is not None:
+                    self.goal.cancel('LEASE_LOST' if hold else 'STOP')
                 if hold:
                     self.phone.session.cancel_action('LEASE_CHANGED')
                     self.phone.hold()
@@ -234,6 +242,11 @@ class Observer:
                 self._gait(f)
             elif f.get('t') == 'action' and self.connected:
                 self._action(f)
+            elif f.get('t') == 'goal' and self.connected and self.goal is not None:
+                self.goal.request(f)
+            elif f.get('t') == 'goal.cancel' and self.connected and self.goal is not None:
+                if f.get('reason') in ('HAND', 'STOP', 'REMOTE', 'LEASE_LOST', 'REPLACED', 'CANCELLED'):
+                    self.goal.cancel(f['reason'], f.get('goal_id'))
             elif f.get('t') == 'cmd' and self.connected:
                 self._server_cmd(f)
             elif f.get('t') == 'limits' and self.connected:
@@ -322,6 +335,8 @@ class Observer:
         self.server_run = run if self.server_lease else None
         if self.server_lease != self.relay_lease:
             self.phone.session.cancel_action('LEASE_CHANGED')
+            if self.goal is not None:
+                self.goal.cancel('LEASE_LOST')
         if self.phone.session.posture_handler is not None and self.server_lease != self.relay_lease:
             self.phone.session.posture_handler.cancel('LEASE_CHANGED')
         if self.phone.session.gait_handler is not None and self.server_lease != self.relay_lease:
@@ -433,6 +448,10 @@ class Observer:
                 self.server_seq = seq
             return
         self.server_seq = seq
+        if self.goal is not None and (self.goal.active or self.goal.braking is not None):
+            if not any(axes):
+                return  # 찍은 목표가 움직이는 동안 화면의 0 (손 뗌 · 심장 박동) 은 목표 명령을 덮지 않는다
+            self.goal.cancel('HAND')  # 막대 · 키: 목표만 끊고 잠그지 않는다 (예전 앱 hand), 이 입력이 바로 이어진다
         if h.session.action_busy and h.owner is None:
             return  # A queued command must not claim the free Hub during the action.
         name = f.get('display_name')
@@ -448,6 +467,28 @@ class Observer:
             return
         if reply.get('t') == 'cmd.ack':
             self._cmd_ack = {'t': 'cmd.ack', 'seq': seq, 'applied': reply['applied'], 'reason': reply['reason']}
+
+    def goal_control(self):
+        """찍은 목표가 움직일 relay 조종 (손 조종과 같은 Hub lease). 없으면 거절 code."""
+        if self.relay is None or self.relay not in self.phone.peers:
+            return 'LEASE_LOST'  # 서버 unlock · cmd 로 relay 가 생긴 적이 없다
+        return self._relay_control()
+
+    def goal_velocity(self, vx, vy, wz):
+        """찍은 목표의 속도를 서버 손 조종과 같은 Hub cmd 로 (owner · lease · seq · 잠금 · 손 뗌 · deadman 그대로).
+        SIMULATION_LIMITS 로만 자른다. 성공이면 None, 아니면 이유."""
+        from .hub import PhoneError
+        from .protocol import SIMULATION_LIMITS as L
+        h = self.phone
+        if h.simulation is not True or h.owner is not self.relay or self.relay is None:
+            return 'LEASE_LOST'
+        vx, vy, wz = (min(L[k + '_max'], max(L[k + '_min'], float(a))) + 0.0
+                      for a, k in zip((vx, vy, wz), ('vx', 'vy', 'wz')))
+        try:
+            reply = self._hub('cmd', lease_id=h.session.lease_id, seq=h.session.last_seq + 1, vx=vx, vy=vy, wz=wz)
+        except PhoneError as error:
+            return error.code
+        return None if reply.get('t') == 'cmd.ack' else reply.get('error', {}).get('code', 'REFUSED')
 
     def _relay_run(self, f):
         """Server run.* -> the phone frame -> the SAME Hub.receive -> ScenarioRun.handle."""

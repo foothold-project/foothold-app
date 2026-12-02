@@ -272,7 +272,7 @@ def test_main_run_installs_the_battery_gate_on_both_paths(monkeypatch, tmp_path,
     if hub:
         cfg = dict(robot=uid(), org=uid(), outbox=str(tmp_path / 'outbox.sqlite'), origin='http://127.0.0.1:9', spawn_floor='f1',
                    bindings=[dict(world_id='warehouse', floor_id=uid(), sha256='a' * 64, map_version_id=uid())])
-        monkeypatch.setattr(main, 'hub_loop', lambda hub, local: asyncio.Event().wait())
+        monkeypatch.setattr(main, 'hub_loop', lambda hub, local, goal=None: asyncio.Event().wait())
     settings = Settings(url='ws://127.0.0.1:9/api/v1/agent/ws', token='fake-sim-token')
     asyncio.run(asyncio.wait_for(main.run(settings, ['unused'], cfg), timeout=5))
     session = seen['session']

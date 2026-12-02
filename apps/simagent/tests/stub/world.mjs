@@ -13,6 +13,8 @@ export async function loadWorld() {
       for (let k = 0; k < 4; k++) this.physStep(); this.t += 0.02;
     },
   };
-  return { sim, mj: { mj_step() {} }, upright: () => 1, baseHeight: () => 0.32, dispose() {}, command: (v) => v.slice(), policy: { model: 'stub' } };
+  return { sim, mj: { mj_step() {} }, upright: () => 1, baseHeight: () => 0.32, dispose() {}, command: (v) => v.slice(), policy: { model: 'stub' },
+    // STUB_AME2=1: 찍은 목표 줄 시험 (tests/goal-line.test.mjs). 몸에 들어간 값이 목표에서 왔는지 길이 4 와 x+100 으로 알아본다
+    goalCommand: process.env.STUB_AME2 === '1' ? (g) => [100 + g.x, g.y, Math.sin(g.yaw), Math.cos(g.yaw)] : null };
 }
 export function carryBody() {} // 걷기 정책 바꾸기 (world.mjs) 자리만

@@ -286,6 +286,164 @@
       "title": "AgentGait",
       "type": "object"
     },
+    "AgentGoal": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 확인한 ScreenGoal (request_id = 화면 id).",
+      "properties": {
+        "append": {
+          "default": false,
+          "title": "Append",
+          "type": "boolean"
+        },
+        "floor_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Floor Id"
+        },
+        "frame": {
+          "enum": [
+            "map",
+            "odom"
+          ],
+          "title": "Frame",
+          "type": "string"
+        },
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "lease_id": {
+          "format": "uuid",
+          "title": "Lease Id",
+          "type": "string"
+        },
+        "map_version_id": {
+          "anyOf": [
+            {
+              "format": "uuid",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Map Version Id"
+        },
+        "request_id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal",
+          "default": "goal",
+          "title": "T",
+          "type": "string"
+        },
+        "x": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "maximum": 10000,
+          "minimum": -10000,
+          "title": "Y",
+          "type": "number"
+        },
+        "yaw": {
+          "anyOf": [
+            {
+              "maximum": 6.283185307179586,
+              "minimum": -6.283185307179586,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Yaw"
+        },
+        "z": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": -10000,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Z"
+        }
+      },
+      "required": [
+        "goal_id",
+        "frame",
+        "map_version_id",
+        "floor_id",
+        "x",
+        "y",
+        "yaw",
+        "append",
+        "t",
+        "request_id",
+        "lease_id"
+      ],
+      "title": "AgentGoal",
+      "type": "object"
+    },
+    "AgentGoalCancel": {
+      "additionalProperties": false,
+      "description": "서버 -> 에이전트: 목표 취소. HAND 는 막대 입력 (잠그지 않음), CANCELLED 는 화면 goal.cancel.",
+      "properties": {
+        "goal_id": {
+          "format": "uuid",
+          "title": "Goal Id",
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "HAND",
+            "STOP",
+            "REMOTE",
+            "LEASE_LOST",
+            "REPLACED",
+            "CANCELLED"
+          ],
+          "title": "Reason",
+          "type": "string"
+        },
+        "t": {
+          "const": "goal.cancel",
+          "default": "goal.cancel",
+          "title": "T",
+          "type": "string"
+        }
+      },
+      "required": [
+        "t",
+        "goal_id",
+        "reason"
+      ],
+      "title": "AgentGoalCancel",
+      "type": "object"
+    },
     "AgentLease": {
       "additionalProperties": false,
       "properties": {
@@ -1489,6 +1647,8 @@
       "cmd": "#/$defs/AgentCommand",
       "field_approval": "#/$defs/AgentFieldApproval",
       "gait": "#/$defs/AgentGait",
+      "goal": "#/$defs/AgentGoal",
+      "goal.cancel": "#/$defs/AgentGoalCancel",
       "lease": "#/$defs/AgentLease",
       "limits": "#/$defs/AgentLimits",
       "map.align": "#/$defs/AgentMapAlignment",
@@ -1568,6 +1728,12 @@
     },
     {
       "$ref": "#/$defs/AgentMapAlignment"
+    },
+    {
+      "$ref": "#/$defs/AgentGoal"
+    },
+    {
+      "$ref": "#/$defs/AgentGoalCancel"
     }
   ]
 }
