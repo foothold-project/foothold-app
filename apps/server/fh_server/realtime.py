@@ -1926,10 +1926,16 @@ class Realtime:
             rid = next((key for key, value in self.agents.items() if value is peer), None)
             record = self.arbiter.robots.get(rid)
             holder = record.holder if record else None
+            scheduled = self.__dict__.get('scheduled_runs', {}).get(rid) or {}
+            from .scheduler import gait_request_id_for
             return not (peer.actor is None and (peer.simulation or (peer.server_drive and self.field_approved(rid)))
                 and rid not in self.robot_changes
                 and not self.owner_uncertain and self.clock()-peer.auth_checked <= .5
-                and holder and holder.holder_type == 'USER' and holder.lease_id == body.get('lease_id'))
+                and holder and holder.lease_id == body.get('lease_id') and (holder.holder_type == 'USER' or (
+                    # 예약 실행 (12/02): 칸이 잡은 RUN lease 로 그 칸의 run.start 앞 걷기 전환만 (scheduler.gait_first).
+                    holder.holder_type == 'RUN' and holder.actor is None and body.get('t') == 'gait'
+                    and scheduled.get('slot_id') is not None
+                    and body.get('request_id') == gait_request_id_for(scheduled['slot_id']))))
         if body.get('t') == 'slam':
             rid = next((key for key, value in self.agents.items() if value is peer), None)
             mapping = getattr(self, 'mapping', None)

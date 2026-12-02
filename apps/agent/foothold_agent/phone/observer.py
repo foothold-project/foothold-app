@@ -373,11 +373,13 @@ class Observer:
         h._emit(h.session.posture(f, authorized, busy=driving))
 
     def _gait(self, f):
-        """Server gait on a simulation Hub (MuJoCo bridge, A7): same authority as _posture."""
+        """Server gait on a simulation Hub (MuJoCo bridge, A7): same authority as _posture, plus a schedule
+        slot's RUN lease before its run starts (server scheduler.gait_first, 12/02: the slot's gait, START by
+        default, is set before run.start). Once that run is active the RUN lease switches nothing."""
         h = self.phone
         if h.session.gait_handler is None or h.simulation is not True:
             return
-        authorized = (self.server_lease is not None and self.server_run is None
+        authorized = (self.server_lease is not None and (self.server_run is None or not h.runs.active)
                       and f.get('lease_id') == self.server_lease and h.owner in (None, self.relay))
         driving = h.runs.active and h.runs.current['status'] != 'PAUSED'
         h._emit(h.session.gait(f, authorized, busy=driving))

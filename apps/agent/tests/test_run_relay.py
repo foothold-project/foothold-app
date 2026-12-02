@@ -415,3 +415,32 @@ def test_scheduled_low_battery_return_reaches_only_the_matching_simulation(cloud
     assert len([m for m in r.runs.journal.entries.values() if m.get('code') == 'RUN_WAYPOINT_SKIPPED']) == 1
     [ready] = [m for m in r.runs.journal.entries.values() if m.get('code') == 'SIM_LOW_BATTERY_RETURN_READY']
     assert ready['data']['start_idx'] == 0 and ready['data']['run_id'] == r.run_id
+
+
+def test_schedule_run_lease_switches_gait_only_before_its_run(cloud):
+    """12/02 (팀장 14:52 「기본 운행 모드는 START」): the server's scheduler sets the slot's gait under the slot's RUN
+    lease before run.start (server scheduler.gait_first). Before the run the RUN lease is authority for that gait;
+    once the run exists (even paused) it is not (GAIT_LEASE_LOST), as before."""
+    from foothold_agent.mujoco_bridge.gait import SimGait
+    r = cloud
+    free_phone(r)
+    r.run_id = uid()
+    session = r.hub.session
+    gait = session.gait_handler = SimGait()
+    r.observer.receive({'t': 'lease', 'lease_id': r.lease, 'holder_type': 'RUN:' + r.run_id})
+    r.state(True)
+    r.observer.receive({'t': 'unlock', 'lease_id': r.lease, 'stop_gen': r.hub.session._generation(), 'user_id': r.user})
+    r.state(False)
+    at = time.monotonic()  # a still, standing MuJoCo body (test_mujoco_posture.telemetry)
+    session.update_telemetry({'observation': {'clock': 'simulation', 'received_monotonic_s': at, 'progress_monotonic_s': at},
+                              'posture_sample': ('STANDING', True, at), 'posture': {'state': 'STANDING', 'mode': None}})
+    r.observer.receive({'t': 'gait', 'request_id': 'schedule-gait:1', 'lease_id': r.lease, 'gait': 'classic'})
+    assert (gait.result['request_id'], gait.result['code']) == ('schedule-gait:1', 'OK')  # already classic: at once
+    r.observer.receive({'t': 'gait', 'request_id': 'schedule-gait:2', 'lease_id': uid(), 'gait': 'start'})
+    assert gait.result['code'] == 'GAIT_LEASE_LOST'  # another lease id is still no authority
+    assert send_run(r, 'run.start')['code'] == 'OK' and wait_moving(r) == 'MOVING'
+    r.observer.receive({'t': 'gait', 'request_id': 'schedule-gait:3', 'lease_id': r.lease, 'gait': 'start'})
+    assert gait.result['code'] == 'GAIT_BUSY'  # a moving run: busy first, as before
+    r.runs.current['status'] = 'PAUSED'  # an existing, not driving run under the same RUN lease
+    r.observer.receive({'t': 'gait', 'request_id': 'schedule-gait:3', 'lease_id': r.lease, 'gait': 'start'})
+    assert (gait.result['request_id'], gait.result['code']) == ('schedule-gait:3', 'GAIT_LEASE_LOST')

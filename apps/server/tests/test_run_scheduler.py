@@ -43,7 +43,8 @@ class FakeAgent:
 
     A handover STOP (HOLD_CAUSES, owner 11/28 19:24) is confirmed with zero output and never latches.
     Any other STOP latches until an unlock."""
-    def __init__(self, ws, *, result='OK', answer=True, latched=False, stop_ref=0, extra=None):
+    def __init__(self, ws, *, result='OK', answer=True, latched=False, stop_ref=0, extra=None, gait=None,
+                 gait_answer='OK', available=('classic', 'sport', 'start')):
         # latched=False: the robot is unlatched at slot time. The real server STOPs (latches) every agent on
         # connect; the fake skips that connect STOP to stand for «a person cleared the latch once».
         self.ws, self.result, self.answer = ws, result, answer
@@ -51,6 +52,9 @@ class FakeAgent:
         self.latched, self.gen, self.stop_ref = latched, 1, stop_ref
         self.extra = extra or {}
         self.seen, self.run, self.run_result = [], None, None
+        # gait=None: an agent that announces no walking mode (the old fake). Otherwise GaitState · GaitResult
+        # like mujoco_bridge.gait: gait_answer 'OK' switches at once, any other code REJECTs with it.
+        self.gait, self.gait_answer, self.available, self.gait_result = gait, gait_answer, list(available), None
 
     def state(self):
         body = dict(t='state', pose={'floor_id': None, 'x': None, 'y': None, 'yaw': None, 'confidence': None},
@@ -60,6 +64,9 @@ class FakeAgent:
         body.update(self.extra)  # extra may replace a default (battery · location)
         if self.run_result is not None:
             body['run_result'] = self.run_result
+        if self.gait is not None:
+            body['gait'] = dict(gait=self.gait, available=self.available)
+            body['gait_result'] = self.gait_result
         self.ws.send_json(body)
 
     def pump(self):
@@ -83,6 +90,12 @@ class FakeAgent:
                 self.run_result = dict(request_id=f['request_id'], op='resume', run_id=f['run_id'],
                                        status='SUCCEEDED', code='OK')
                 self.run = {**self.run, 'status': 'MOVING', 'wait_reason': None}
+            elif t == 'gait' and self.gait is not None:
+                ok = self.gait_answer == 'OK'
+                self.gait_result = dict(request_id=f['request_id'], gait=f['gait'], status='SUCCEEDED' if ok else 'REJECTED',
+                                        code=self.gait_answer, sdk_code=None)
+                if ok:
+                    self.gait = f['gait']
             elif t == 'run.start' and self.answer:
                 self.run_result = dict(request_id=f['request_id'], op='start', run_id=f['run_id'],
                                        status='SUCCEEDED' if self.result == 'OK' else 'REJECTED', code=self.result)
@@ -113,14 +126,14 @@ def demo(client, seeded):
 
 
 def add_slot(seeded, good=None, *, robot='mine', kind='CONFIRMED', start=T0 + timedelta(minutes=2),
-             minutes=30, assignment=True, confirmer='one'):
+             minutes=30, assignment=True, confirmer='one', gait=None):
     engine = create_engine(seeded['urls']['migrate'])
     with DBSession(engine) as db:
         row = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][robot], kind=kind,
             scenario_id=UUID(good['scenario_id']) if good and kind != 'BATTERY_SWAP' else None,
             scenario_version=good['scenario_version'] if good and kind != 'BATTERY_SWAP' else None,
             assignment_id=UUID(good['assignment_id']) if good and assignment and kind != 'BATTERY_SWAP' else None,
-            start_at=start, end_at=start + timedelta(minutes=minutes), memo='', created_by=seeded['users']['one'],
+            start_at=start, end_at=start + timedelta(minutes=minutes), memo='', created_by=seeded['users']['one'], gait=gait,
             confirmed_by=seeded['users'][confirmer] if kind == 'CONFIRMED' and confirmer else None)
         db.add(row); db.commit()
         slot_id = row.id
@@ -926,3 +939,72 @@ def test_real_robot_reconnect_with_a_run_gets_no_zero_confirm_reservation(demo, 
         assert rt.runs[rid]['wait_reason'] == 'RECONNECTED'  # the reconnect branch ran
         assert not any(t.hold for t in made), made
         assert rt.arbiter.robot(rid).holder is None and not agent.latched
+
+
+# ---- 걷기 모드 (팀장 12/02 14:52 「기본 운행 모드는 START」): run.start 앞에 칸의 gait 로 바꾼다 ----
+
+@pytest.mark.parametrize('slot_gait,sent_gait', [(None, 'start'), ('ame2', 'ame2'), ('sport', 'sport')])
+def test_slot_gait_is_switched_before_run_start(demo, seeded, slot_gait, sent_gait):
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded), gait=slot_gait)
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, gait='classic', available=('classic', 'sport', 'start', 'ame2'))
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        kinds = agent.kinds()
+        gait = next(f for f in agent.seen if f.get('t') == 'gait')
+        start = next(f for f in agent.seen if f.get('t') == 'run.start')
+        lease = next(f for f in agent.seen if f.get('t') == 'lease' and f.get('lease_id'))
+        assert gait == dict(t='gait', request_id=S.gait_request_id_for(slot_id), lease_id=lease['lease_id'], gait=sent_gait)
+        assert lease['holder_type'].startswith('RUN:') and kinds.index('gait') < kinds.index('run.start')
+        assert kinds.count('gait') == 1 and start['lease_id'] == lease['lease_id'] and agent.gait == sent_gait
+
+
+def test_same_gait_is_not_sent_again(demo, seeded):
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, gait='start')
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        assert 'gait' not in agent.kinds() and agent.kinds().count('run.start') == 1
+
+
+def test_gait_rejection_fails_the_slot_with_a_run_event_and_no_run(demo, seeded):
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded), gait='ame2')
+    clock[0] = T0 + timedelta(minutes=3)
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, gait='start', gait_answer='GAIT_NOT_READY')
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'FAILED')
+        assert slot_row(seeded, slot_id)['code'] == 'GAIT_NOT_READY'
+        assert 'gait' in agent.kinds() and 'run.start' not in agent.kinds() and agent.gait == 'start'
+        assert client.app.state.realtime.arbiter.robot(str(seeded['robots']['mine'])).holder is None
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        event = db.scalar(select(Event).where(Event.code == 'SCHEDULE_RUN_FAILED'))
+        assert event.category == 'RUN' and event.data['slot_id'] == str(slot_id) and event.data['reason'] == 'GAIT_NOT_READY'
+    engine.dispose()
+
+
+def test_run_lease_carries_only_its_own_slot_gait(demo, seeded):
+    """The RUN lease gate opens for the slot's own gait request id only, never for a person's gait."""
+    client, sched, clock = demo
+    slot_id = add_slot(seeded, synthetic_assignment(seeded))
+    clock[0] = T0 + timedelta(minutes=3)
+    rt = client.app.state.realtime
+    rid = str(seeded['robots']['mine'])
+    with agent_ws(client, seeded) as ws:
+        ws.send_json(hello())
+        agent = FakeAgent(ws, gait='start')
+        assert run_ticks(client, sched, agent, 40, until=lambda: slot_row(seeded, slot_id)['state'] == 'STARTED')
+        agent.pump()
+        lease = rt.arbiter.robot(rid).holder.lease_id
+        peer = rt.agents[rid]
+        own = dict(t='gait', request_id=S.gait_request_id_for(slot_id), lease_id=lease, gait='start')
+        assert rt.blocked_agent_control(peer, own) is False
+        assert rt.blocked_agent_control(peer, {**own, 'request_id': 'person'}) is True
+        assert rt.blocked_agent_control(peer, {**own, 'request_id': S.gait_request_id_for(uuid4())}) is True
