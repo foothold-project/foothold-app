@@ -46,14 +46,14 @@ class BatteryAgent(Agent):
         self.ws.send_json(body)
 
 
-def configure(sched, seeded, good, *, reserve_sim=True):
+def configure(sched, seeded, good, *, source_sim=True, reserve_sim=True):
     a, b = seeded['robots']['mine'], seeded['robots']['theirs']
     sched.low_battery_pairs = ((a, b),)
     sched.paired_simulators = frozenset((a, b))
     with sched.factory.begin() as db:
         for robot_id in (a, b):
             row = db.get(Robot, robot_id)
-            row.simulation = robot_id == a or reserve_sim
+            row.simulation = source_sim if robot_id == a else reserve_sim
             row.demo = robot_id == b and reserve_sim
             row.sim_state, row.sim_generation = ('ACTIVE', 1) if row.simulation else ('IDLE', 0)
             row.sim_manager_instance_id = uuid4() if row.simulation else None
@@ -159,7 +159,7 @@ def test_keeps_work_with_range_then_hands_off_once_after_confirmed_cutoff(pair, 
 @pytest.mark.parametrize('reserve', ['offline', 'maintenance'])
 def test_empty_reserve_never_delays_return(pair, seeded, reserve):
     client, sched, clock, good, slot_id = pair
-    configure(sched, seeded, good, reserve_sim=reserve != 'real')
+    configure(sched, seeded, good)
     floor = (good['floor_id'], good['map_version_id'])
     if reserve == 'maintenance':
         add_slot(seeded, robot='theirs', kind='MAINTENANCE', start=clock[0] - timedelta(minutes=1))
@@ -208,9 +208,7 @@ def test_concurrent_claims_keep_only_one_durable_handover(pair, seeded):
     assert len(history(replacement, HANDOVER)) == 1
 
 
-def test_real_reserve_is_a_handover_target_behind_the_sf12_gate(pair, seeded, monkeypatch):
-    # mai 결정 (가): 넘기기 대상도 실기 · 시뮬 같게. 실기 예비도 넘기기를 받고 (칸과 같은 unready 관문 ·
-    # 실기 예약 켬), run.start 는 SF-12 증명 관문 (run_start_recheck) 을 넘어야 나간다.
+def test_sim_source_never_hands_over_to_real_reserve(pair, seeded, monkeypatch):
     client, sched, clock, good, slot_id = pair
     configure(sched, seeded, good, reserve_sim=False)
     sched.real_enabled = True
@@ -235,37 +233,168 @@ def test_real_reserve_is_a_handover_target_behind_the_sf12_gate(pair, seeded, mo
         a.run['status'] = 'CANCELED'
         a.x = 4.0
         tick(client, sched, a, b, n=8)
-        [claimed] = history(sched, HANDOVER)
-        assert claimed.run_id == old
-        [item] = [item for _, item in claims if item]
-        assert item['robot_id'] == str(seeded['robots']['theirs']) and item['handover'] and 'sim_only' not in item
-        assert 'run.start' not in b.kinds()   # 지도 맞춤 · scenario/2 실행기 없는 실기: 시작 관문에서 막힘
+        assert any(reserve == seeded['robots']['theirs'] for reserve, _ in claims)
+        assert all(item is None for _, item in claims)
+        assert not history(sched, HANDOVER) and 'run.start' not in b.kinds()
+
+
+REAL_RETURN = 'LOW_BATTERY_RETURN_REQUIRED'
+WAITING = 'LOW_BATTERY_HANDOVER_WAITING'
+
+
+def returned_run(pair, seeded, *, source_sim, reserve_sim):
+    _, sched, _, good, _ = pair
+    source, reserve, assignment = configure(sched, seeded, good, source_sim=source_sim, reserve_sim=reserve_sim)
+    old = uuid4()
+    store_run(seeded, good, str(old))
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db, db.begin():
+        run = db.get(Run, old)
+        run.simulation, run.status, run.fail_code = source_sim, 'CANCELED', 'OPERATOR_RETURN'
+        db.add(Event(org_id=sched.org_id, robot_id=source, run_id=old, category='RUN',
+                     code=RETURN if source_sim else REAL_RETURN, message='return',
+                     message_code=None if source_sim else REAL_RETURN))
+        db.add(RunStep(org_id=sched.org_id, run_id=old, idx=1, status='SKIPPED',
+                       results={'mode': 'SKIPPED', 'reason': 'OPERATOR_RETURN'}))
+        if source_sim:
+            db.add(Event(org_id=sched.org_id, robot_id=source, run_id=old, category='RUN',
+                         code=RETURN_READY, message='ready', data={'start_idx': 1}))
+    engine.dispose()
+    return source, reserve, assignment, old
+
+
+@pytest.mark.parametrize('change', ['foreign', 'archived'])
+def test_real_reserve_requires_same_org_and_unarchived(pair, seeded, monkeypatch, change):
+    _, sched, clock, good, _ = pair
+    source, reserve, _, _ = returned_run(pair, seeded, source_sim=False, reserve_sim=False)
+    loc = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    original_get = Session.get
+
+    def get(db, entity, ident, **kw):
+        row = original_get(db, entity, ident, **kw)
+        if entity is Robot and ident == reserve:
+            # Isolate the Robot lookup from the real assignment and tenant FKs.
+            return SimpleNamespace(org_id=uuid4() if change == 'foreign' else row.org_id,
+                                   archived_at=clock[0] if change == 'archived' else None,
+                                   simulation=False, owner_user_id=row.owner_user_id)
+        return row
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, 'get', get)
+        assert claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0]) is None
+    assert not history(sched, WAITING)
+    assert claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0]) is None
+    assert len(history(sched, WAITING)) == 1
+
+
+def test_inactive_sim_source_cannot_handover(pair, seeded):
+    _, sched, clock, good, _ = pair
+    source, reserve, _, _ = returned_run(pair, seeded, source_sim=True, reserve_sim=True)
+    loc = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    with sched.factory.begin() as db:
+        db.get(Robot, source).sim_state = 'IDLE'
+    assert claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0]) is None
+    assert not history(sched, HANDOVER)
+    with sched.factory.begin() as db:
+        db.get(Robot, source).sim_state = 'ACTIVE'
+    assert claim_handover(sched.factory, sched.org_id, source, reserve, loc, clock[0])['sim_only'] is True
+
+
+@pytest.mark.parametrize('reserve_sim', [True, False])
+def test_real_source_waits_for_operator_only_on_real_reserve(pair, seeded, monkeypatch, reserve_sim):
+    client, sched, clock, good, _ = pair
+    source, reserve, assignment, old = returned_run(pair, seeded, source_sim=False, reserve_sim=reserve_sim)
+    sched.real_enabled = True
+    sched.settings = S.org_settings(sched.factory, sched.org_id)
+    location = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'])
+    robot_id = str(reserve)
+    peer = SimpleNamespace(simulation=reserve_sim, closing=False, auth_checked=sched.rt.clock(),
+                           state_received_at=sched.rt.clock(),
+                           state={'location': location, 'battery': {'soc': 80}, 'latched': True})
+    def no_automatic_start(*args):
+        pytest.fail('handover must not invoke scheduler.begin for a real source')
+
+    with monkeypatch.context() as patch:
+        patch.setitem(sched.rt.agents, robot_id, peer)
+        patch.setattr(sched, 'unready', lambda rid: None)
+        patch.setattr(sched, 'live_charge_until', lambda rid: None)
+        patch.setattr(sched, 'begin', no_automatic_start)
+        client.portal.call(SLB.tick, sched, clock[0])
+        client.portal.call(SLB.tick, sched, clock[0])
+    events = history(sched, WAITING)
+    assert not history(sched, HANDOVER)
+    if reserve_sim:
+        assert not events
+    else:
+        [pending] = events
+        assert pending.robot_id == reserve and pending.run_id == old
+        assert pending.data['from_robot_id'] == str(source)
+        assert pending.data['assignment_id'] == str(assignment) and pending.data['start_from'] == 1
+        assert robot_id not in sched.rt.scheduled_runs
+        response = client.get('/api/v1/events', headers=app_token(client), params={'code': WAITING, 'robot_id': robot_id})
+        assert response.status_code == 200
+        [visible] = response.json()['items']
+        assert visible['code'] == WAITING and '운영자가 시작을 누르세요.' in visible['message']
+
+
+
+def test_real_low_battery_records_return_required_without_sending_command(pair, seeded, monkeypatch):
+    client, sched, clock, good, _ = pair
+    source, _, _ = configure(sched, seeded, good, source_sim=False, reserve_sim=False)
+    sched.real_enabled = True
+    sched.settings = S.org_settings(sched.factory, sched.org_id)
+    old = uuid4()
+    store_run(seeded, good, str(old))
+    engine = create_engine(seeded['urls']['migrate'])
+    with Session(engine) as db, db.begin():
+        run = db.get(Run, old)
+        run.simulation = False
+        run.plan = {'segments': [{'floor_id': good['floor_id'], 'map_version_id': good['map_version_id'],
+                                  'goals': [{'x': x, 'y': 2} for x in (1, 40, 80)]}],
+                    'finish': {'mode': 'STAY'}}
+    engine.dispose()
+    source_id = str(source)
+    location = dict(floor_id=good['floor_id'], map_version_id=good['map_version_id'], x=1., y=2.)
+    peer = SimpleNamespace(simulation=False, closing=False, auth_checked=sched.rt.clock(),
+                           state_received_at=sched.rt.clock(), state=dict(location=location,
+                               battery={'soc': 9, 'minutes_left': 1}, reported_run={
+                                   'run_id': str(old), 'status': 'MOVING', 'progress': {'done': 1, 'total': 3}}))
+
+    def no_automatic_return(*args):
+        pytest.fail('real low-battery observation must not send a command')
+
+    with monkeypatch.context() as patch:
+        patch.setitem(sched.rt.agents, source_id, peer)
+        patch.setattr(sched.rt, 'put', no_automatic_return)
+        client.portal.call(SLB.tick, sched, clock[0])
+        client.portal.call(SLB.tick, sched, clock[0])
+    [required] = history(sched, REAL_RETURN)
+    assert required.run_id == old and required.message_code == REAL_RETURN
+    assert not history(sched, WAITING)
 
 
 L, F, M = str(uuid4()), str(uuid4()), str(uuid4())
 
 
-def handover_step(*, simulation, location):
-    from types import SimpleNamespace as NS
+def handover_step(location):
     puts = []
-    peer = NS(closing=False, simulation=simulation, state_received_at=0.,
+    peer = SimpleNamespace(closing=False, simulation=True, state_received_at=0.,
               state=dict(location=location, battery={'soc': 80}, latched=False, applied=[0, 0, 0]))
-    record = NS(stop_ref=1, holder=NS(holder_type='RUN', actor=None, lease_id=L), transfer=None)
-    rt = NS(agents={'r': peer}, clock=lambda: 0., arbiter=NS(robot=lambda rid: record, revoke=lambda *a, **k: []), scheduled_runs={},
+    record = SimpleNamespace(stop_ref=1, holder=SimpleNamespace(holder_type='RUN', actor=None, lease_id=L), transfer=None)
+    rt = SimpleNamespace(agents={'r': peer}, clock=lambda: 0., arbiter=SimpleNamespace(robot=lambda rid: record, revoke=lambda *a, **k: []), scheduled_runs={},
             blocked_agent_control=lambda peer, body: False, put=lambda peer, body: puts.append(body),
             apply=lambda effects: None)
     sched = S.Scheduler(rt, None, None)
     at = datetime(2026, 12, 2, tzinfo=timezone.utc)
-    p = dict(robot_id='r', phase='START', ref=1, lease=L, deadline=at + timedelta(seconds=30), handover=True,
+    p = dict(robot_id='r', phase='START', ref=1, lease=L, deadline=at + timedelta(seconds=30), handover=True, sim_only=True,
              user_id=uuid4(), run_id=uuid4(), scenario_id=uuid4(), scenario_version=1, floor_id=F, map_version_id=M,
              assignment_id=uuid4(), start_from=1)
     sched.pending['slot'] = p
     return sched.step('slot', p, at), puts
 
 
-@pytest.mark.parametrize('simulation', [True, False])
-def test_handover_start_step_is_the_same_for_real_and_sim(simulation):
-    out, puts = handover_step(simulation=simulation, location={'floor_id': F, 'map_version_id': M})
+def test_sim_handover_rechecks_the_map_at_start():
+    out, puts = handover_step({'floor_id': F, 'map_version_id': M})
     assert out == [] and [body['t'] for body in puts] == ['run.start'] and puts[0]['start_from'] == 1
-    out, puts = handover_step(simulation=simulation, location={'floor_id': F, 'map_version_id': str(uuid4())})
+    out, puts = handover_step({'floor_id': F, 'map_version_id': str(uuid4())})
     assert out == [('slot', 'SKIPPED', 'HANDOVER_TARGET_MAP')] and puts == []

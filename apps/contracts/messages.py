@@ -254,6 +254,8 @@ EVENT_MESSAGE_PARAMS = {
     'SIM_MODEL_REJECTED_DETACHED': (),
     'SIM_LOW_BATTERY_RETURN': (),
     'SIM_LOW_BATTERY_HANDOVER': (),
+    'LOW_BATTERY_RETURN_REQUIRED': ('time', 'robot'),
+    'LOW_BATTERY_HANDOVER_WAITING': ('time', 'robot'),
     'SIM_LOW_BATTERY_HANDOVER_STARTED': ('time',),
     'SIM_LOW_BATTERY_HANDOVER_FAILED': ('time', 'reason', 'robot'),
 }
