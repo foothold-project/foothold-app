@@ -75,7 +75,7 @@ it('uses the empty schedule position for loading and shows one status until the 
 
   await act(async () => finish({ day: '2026-12-02', tz: 'Asia/Seoul', slots: [] }));
   const empty = timeline.querySelector<HTMLElement>('.u6-dayempty[data-empty="schedule"]');
-  expect(empty?.textContent).toContain('오늘 일정이 없습니다');
+  expect(empty?.textContent).toContain('빈 곳을 누르거나 임무를 끌어 놓아 일정 넣기');
   expect(empty?.style.left).toBe(loading?.style.left);
   expect(timeline.textContent).not.toContain('오늘 일정을 불러오는 중…');
 });

@@ -201,6 +201,14 @@ describe('임무 탭(W2)', () => {
     await click($('[data-preflight-cancel]'));
     expect($('[data-preflight-box]')).toBeNull(); expect($('[data-schedule-add]')).toBeTruthy();
   });
+  it('B4 s6: 하루 모의 실행 「결과 바로 보기」 뒤 위 띠는 「모의 실행 끝」(진행 중 글이 남지 않음 · 검증 3857a1f8)', async () => {
+    await mount('#/missions');
+    await click([...document.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent === '모의 실행')!);
+    expect($('[data-band]')!.getAttribute('data-band')).toBe('run'); expect($('[data-band]')!.textContent).toContain('모의 실행 중');
+    await click($('[data-day-result]'));
+    expect($('[data-band]')!.getAttribute('data-band')).toBe('done');
+    expect($('[data-band]')!.textContent).toContain('모의 실행 끝'); expect($('[data-band]')!.textContent).not.toContain('모의 실행 중');
+  });
   it('다른 임무를 고르면 오늘 일정 상세를 닫고 새 임무를 일정에 넣는 칸을 보인다', async () => {
     await mount('#/missions');
     await click($('[data-slot="sl1"]'));
@@ -340,6 +348,13 @@ describe('임무 탭(W2)', () => {
     expect(c.getAttribute('title')).toBe('출근 08:30~09:15 · 점심 12:00~13:00');
     expect($('.chips [data-locked]')).toBeNull();
   });
+  it('지도 칩 혼잡 시간이 오늘 0 이면 「없음」 없이 회색 「혼잡 시간」 · 누르면 설정 › 현장 혼잡 시간(#/settings/crowd)', async () => {
+    const other = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][(new Date().getDay() + 1) % 7];
+    srv.org = { battery_low_pct: 20, busy_hours: [{ day: other, start: '10:00', end: '11:00', label: '딴 날' }] };
+    await mount('#/missions');
+    const c = $('.chips [data-busy]')!;
+    expect(c.textContent).toBe('혼잡 시간'); expect(c.className).toContain('dk'); expect(c.getAttribute('href')).toBe('#/settings/crowd');
+  });
   it('모의 실행: 혼잡 줄 = 일정 시간과 오늘 혼잡 시간이 겹치는지 · 기준 칸 중복 = dup_inspect_min · 혼잡 = 오늘 혼잡 시간', async () => {
     const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
     srv.org = { battery_low_pct: 20, dup_inspect_min: 240, busy_hours: [{ day: today, start: '08:00', end: '08:45', label: '점심' }] };
@@ -456,7 +471,7 @@ describe('임무 탭(W2)', () => {
     // 여유 = 같은 로봇의 다음 일정 시작 - 예상 끝(#531 margin_s). null = 다음 일정 없음 · 실기 실측(REAL_MEASURED)은 표시 없음
     srv.est = { ...EST, margin_s: null, estimate_source: 'REAL_MEASURED' };
     await click($('[data-mode="Sports"]'));
-    expect($('[data-est="margin"]')!.textContent).toBe('다음 일정 없음');
+    expect($('[data-est="margin"]')!.textContent).toBe('하루 끝까지 여유');
     expect($('[data-est="margin"]')!.closest('div')!.querySelector('.lab')!.getAttribute('title')).toBe('다음 일정까지 여유');   // 무엇과 비교한 값인지(마감과 비교하는 «마감 넘음» 과 헷갈리지 않게)
     expect($$('[data-sim-measured]')).toEqual([]);
     expect($$('[data-guess]')).toEqual([]);   // 실기 실측이면 «추정» 없음
@@ -645,7 +660,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-plan-walk]')!.textContent).toMatch(/^43 \+ \d+$/);
     expect($('[data-plan-eta]')!.textContent).toMatch(/^\d\d:\d\d$/);
     expect($('[data-sim-measured]')!.textContent).toBe('시뮬에서 잰 값');
-    expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');   // 시작 배터리를 몰라 배터리 소모 표를 셈에 쓰지 않음
+    expect($('[data-plan-bat]')!.textContent).toBe('계산 전'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');   // 시작 배터리를 몰라 배터리 소모 표를 셈에 쓰지 않음
     expect($('[data-plan-why]')!.textContent).toBe('로봇 고르기 전 값');
     expect($$('[data-about]').length).toBe(2);
     expect(en('약')).toBe('about'); expect(en('로봇 고르기 전 · 걷기 모드별 범위')).toMatch(/^Before robot/);
@@ -653,8 +668,8 @@ describe('임무 탭(W2)', () => {
   it('W16 u6_3: 지점이 없는 새 임무는 길이 · 예상 「없음」 + 까닭 한 줄', async () => {
     await mount('#/missions');
     await click($('[data-new-mission]')); await click($('[data-setup-make]')); await flush();
-    expect($('[data-plan-len]')!.textContent).toBe('없음'); expect($('[data-plan-walk]')!.textContent).toBe('없음');
-    expect($('[data-plan-why]')!.textContent).toBe('지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.');
+    expect($('[data-plan-len]')!.textContent).toBe('계산 전'); expect($('[data-plan-walk]')!.textContent).toBe('계산 전');
+    expect($('[data-plan-why]')!.textContent).toBe('지점을 찍고 경로를 확인하면 예상이 나옵니다.');
   });
   it('W16 → W65: 예상 표 값 = 시뮬 실측 · 걷기 모드 이름과 할 일 표는 서버 schedule.py 와 같다 · 할 일 초는 서버 task_seconds 규칙', async () => {
     const { readFileSync } = await import('node:fs');
@@ -1002,13 +1017,13 @@ describe('임무 탭(W2)', () => {
     // D16: 임무 없는 층 = 그 층 빈 지도 위 새 임무 만들기(목록 · 고른 임무의 다른 지도로 가지 않음)
     expect($('[data-u6]')!.getAttribute('data-u6')).toBe('plan');
     expect($<HTMLInputElement>('[data-name]')!.value).toBe('');
-    expect($('[data-no-scen]')!.textContent).toContain('에는 임무가 없습니다');
+    expect($('[data-no-scen]')!.textContent).toContain('첫 임무');
   });  it('지도 탭에서 넘긴 층에 임무가 없고 층 목록이 늦게 와도 안내 줄은 그 층 이름(「그 층」 아님)', async () => {
     const all = ALL.splice(0); sitesLate = 30;
     try {
       keptMission.rehearse = { floor: 'f1', version: 'v1' };
       await mount('#/missions'); await flush(); await act(async () => { await new Promise((r) => setTimeout(r, 60)); }); await flush();
-      expect($('[data-no-scen]')!.textContent).toBe('1층 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');   // 새 임무 만들기 칸에 맞는 안내(app-lx 14:39)
+      expect($('[data-no-scen]')!.textContent).toBe('1층 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');   // 새 임무 만들기 칸에 맞는 안내(app-lx 14:39)
     } finally { ALL.push(...all); sitesLate = 0; }
   });
   it('D16: 임무 없는 2 층에서 「이 지도로 모의 실행」 = 그 층 · 그 판 빈 지도 위 새 임무 만들기(1 층 임무 지도로 가지 않음)', async () => {
@@ -1021,7 +1036,7 @@ describe('임무 탭(W2)', () => {
       expect($('[data-u6="plan"]')!.textContent).not.toContain('1층');
       const imgs = $$('[data-u6="plan"] image').map((i) => i.getAttribute('href'));
       expect(imgs).toContain('/api/v1/map-versions/v2/image'); expect(imgs).not.toContain('/api/v1/map-versions/v1/image');
-      expect($('[data-no-scen]')!.textContent).toBe('2층 에는 임무가 없습니다 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');
+      expect($('[data-no-scen]')!.textContent).toBe('2층 첫 임무 · 할 일을 넣고 저장하면 모의 실행할 수 있습니다');
       expect($('[data-band] > .isle .irow [data-no-scen]')).not.toBeNull();   // 머리줄 가운데 알림 자리(임무 탭 칩 줄을 덮는 .toast 아님)
       expect($('.toast[data-no-scen]')).toBeNull();
       expect(keptMission.rehearse).toBeNull();

@@ -43,7 +43,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   rows.push({ key: 'link', ok: net && s?.connection === 'ONLINE', label: '연결',
     text: !net ? link.why ?? '서버에 연결하는 중' : s?.connection !== 'ONLINE' ? '로봇이 끊겨 있음' : `서버 · 로봇${lat != null ? ` ${Math.round(lat)} ms` : ''}` });
   rows.push({ key: 'lease', ok: !!l.lease, label: '조종권',
-    text: l.lease ? '나 · 다른 사람 없음' : l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중` : l.holder ? '다른 실행이 쥐고 있음' : '아무도 없음 · 잡아야 시작' });
+    text: l.lease ? '나만 조종' : l.holder?.type === 'USER' ? `${l.holder.name} 님이 조종 중` : l.holder ? '다른 실행이 쥐고 있음' : '비어 있음 · 잡아야 시작' });
   const temps = (s?.robot_info?.temperature?.joints ?? []).filter((t): t is number => t != null), hot = temps.length ? Math.max(...temps) : null;
   const bat = s?.battery?.soc ?? robot?.battery ?? null;
   rows.push({ key: 'state', ok: !s?.latched && s?.status !== 'ERROR' && s?.posture?.state !== 'SITTING', label: '로봇 상태',
@@ -52,7 +52,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const w0 = scen?.waypoints[0], at = s?.location;
   const off = w0 && at && at.x != null && at.y != null && at.floor_id === w0.floor_id ? Math.hypot(at.x - w0.x, at.y - w0.y) : null;
   rows.push({ key: 'start', ok: off != null && off <= START_OFF_M, label: '시작 자리',
-    text: !w0 ? '지점 없음' : off == null ? (at?.floor_id && at.floor_id !== w0.floor_id ? '로봇이 다른 층에 있음' : '로봇 위치를 받지 못함') : off <= START_OFF_M ? `첫 지점과 ${off.toFixed(1)} m` : `첫 지점에서 ${off.toFixed(1)} m 떨어짐` });   // 로봇 지금 자리 ↔ 첫 지점 직선 거리(위치 오류 아님 · 주의만 · app-lx 23:42)
+    text: !w0 ? '지점을 먼저 찍기' : off == null ? (at?.floor_id && at.floor_id !== w0.floor_id ? '로봇이 다른 층에 있음' : '로봇 위치를 받지 못함') : off <= START_OFF_M ? `첫 지점과 ${off.toFixed(1)} m` : `첫 지점에서 ${off.toFixed(1)} m 떨어짐` });   // 로봇 지금 자리 ↔ 첫 지점 직선 거리(위치 오류 아님 · 주의만 · app-lx 23:42)
 
   // 실행을 막는 관문(옛 RunCtl 과 같은 순서). 시작 자리는 주의만(서버가 막지 않음)
   let why = '', act: Act = null;
@@ -60,7 +60,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   if (!robot || !scen) why = '로봇과 임무를 고르세요.';
   else if (mapMismatch) why = REHEARSE_MAP_MISMATCH;
   else if (!on && assign === null) {
-    why = may ? '이 로봇에 이 임무의 배정이 없습니다.' : '이 로봇에 이 임무의 배정이 없습니다. 배정은 담당 로봇에만 할 수 있습니다.';
+    why = may ? '이 로봇에 배정하면 시작합니다.' : '이 로봇에 배정해야 시작합니다. 배정은 담당 로봇에만 할 수 있습니다.';
     // 답을 못 받은 시도를 다시 보내면 같은 key(서버가 첫 결과를 돌려줌 · 두 번 배정 안 됨). 서버가 답한 거절이면 key 를 비운다
     if (may) act = { label: busy ? '배정하는 중…' : '이 로봇에 배정', busy, run: () => {
       const k = key || crypto.randomUUID();

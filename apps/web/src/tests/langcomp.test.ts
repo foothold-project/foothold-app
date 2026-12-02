@@ -106,8 +106,8 @@ describe('안전 글 사전(정지 · 조종권 · 임무 제어)', () => {
   it('지도 가지 새 틀 글(차이 목록 단추 · 지하 층 이름 · 지도 탭 → 임무 없음 안내)', () => {
     expect(en('차이 목록 보기 (4)')).toBe('Show changes (4)');
     expect(en('지하 1층')).toBe('Basement 1'); expect(en('지하 12층')).toBe('Basement 12');
-    expect(en('1층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Floor 1 has no missions · Make a mission, then simulate');
-    expect(en('지하 2층 에는 임무가 없습니다 · 새 임무를 만든 뒤 모의 실행하세요')).toBe('Basement 2 has no missions · Make a mission, then simulate');
+    expect(en('1층 첫 임무를 만든 뒤 모의 실행하세요')).toBe('Floor 1: make the first mission, then simulate');
+    expect(en('지하 2층 첫 임무를 만든 뒤 모의 실행하세요')).toBe('Basement 2: make the first mission, then simulate');
   });
   it('지도 탭 D13 · D15 틀 글(지도 가지 합치기 전 · 규칙만)', () => {
     expect(en('본동 에 층')).toBe('Floor in 본동');

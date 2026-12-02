@@ -13,6 +13,8 @@ import { dupText } from '../robotact';
 import { rt } from '../rt';
 import { RunCtl } from '../screens/missionrun';
 import { Preflight } from '../screens/missionsu6pre';
+import { PreSide } from '../screens/missionsu6b4';
+import type { ScheduleSlot } from '../../../contracts/ts';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,20 +32,23 @@ let root: Root | null = null, box: HTMLDivElement;
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); vi.spyOn(api, 'assignments').mockResolvedValue([AS]); });
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); rt.disconnect(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function mount(kind: 'runctl' | 'preflight') {
+type Kind = 'runctl' | 'preflight' | 'preside';
+// 일정 칸 시작 전 점검(B4 s5 PreSide) 「지금 시작」 도 같은 확인 창(검증 3857a1f8 · 창이 안 떴음)
+const SLOT = { id: 'sl1', robot_id: 'r1', scenario_id: 'sc1', scenario_version: 3, start: '2026-12-02T05:00:00Z', end: '2026-12-02T05:30:00Z', kind: 'MISSION', gait: 'start' } as unknown as ScheduleSlot;
+async function mount(kind: Kind) {
   rt.connect(['r1']);
   box = document.createElement('div'); document.body.append(box);
-  act(() => { root = createRoot(box); root.render(kind === 'runctl' ? <RunCtl robot={R} scen={SC} assign={AS} watch user={ME} /> : <Preflight robot={R} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
+  act(() => { root = createRoot(box); root.render(kind === 'runctl' ? <RunCtl robot={R} scen={SC} assign={AS} watch user={ME} /> : kind === 'preside' ? <PreSide robot={R} scen={SC} slot={SLOT} user={ME} close={() => {}} /> : <Preflight robot={R} scen={SC} sub="15:00 ~ 15:30" user={ME} close={() => {}} />); });
   const w = FakeWS.last;
   act(() => { w.open(); w.recv(state('r1', { latched: false, run: null })); w.recv(lease('r1', { id: 'u-lee', name: '이OO' }, 'L-1')); });
   await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
   return w;
 }
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
-const start = (kind: 'runctl' | 'preflight') => act(() => { ($(kind === 'runctl' ? '[data-run-main="start"]' : '[data-preflight-go]') as HTMLButtonElement).click(); });
+const start = (kind: Kind) => act(() => { ($(kind === 'runctl' ? '[data-run-main="start"]' : '[data-preflight-go]') as HTMLButtonElement).click(); });
 const strip = (m: Msg) => { const { id: _id, confirm_duplicate: _c, ...rest } = m; void _id; void _c; return rest; };
 
-describe.each(['runctl', 'preflight'] as const)('중복 점검 확인 창 (%s)', (kind) => {
+describe.each(['runctl', 'preflight', 'preside'] as const)('중복 점검 확인 창 (%s)', (kind) => {
   it('409 RUN_DUPLICATE_INSPECTION → 창: 분 · 지난 점검 끝 03:40 · 겹치지 않는 시각 04:10 · 그래도 시작 · 취소 · 거절 줄은 없음', async () => {
     const w = await mount(kind);
     w.auto = (m) => (m.t === 'run.start' ? dup409() : { ok: true });

@@ -106,7 +106,7 @@ function CandButton({ c, on, ro, pick }: { c: Cand; on: boolean; ro: boolean; pi
 }
 export function CandList({ cands, on, ro, pick, per }: { cands: Cand[]; on: string | null; ro: boolean; pick: (c: Cand) => void; per: number }) {
   const [page, setPage] = useState(0), at = Math.min(page, Math.max(0, Math.ceil(cands.length / per) - 1));
-  if (!cands.length) return <Why data-cand-none>이 지도에 정해 둔 점검 자리가 없습니다. 지도를 눌러 자리를 찍으세요.</Why>;
+  if (!cands.length) return <Why data-cand-none>지도를 눌러 점검 자리를 찍으세요.</Why>;
   return <div data-cands>{cands.slice(at * per, at * per + per).map((c) => <CandButton key={c.key} c={c} on={on === c.key} ro={ro} pick={pick} />)}
     <Pager n={cands.length} per={per} at={at} go={setPage} label="후보" /></div>;
 }

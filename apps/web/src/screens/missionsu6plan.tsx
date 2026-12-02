@@ -67,7 +67,7 @@ function Body({ id, floor, user, robots, cancel, places, p: p0, jobs, at, scens,
       <span className="lab" style={{ marginRight: '8px' }}>{e.view ? `${e.view.number}번째 저장 · 보기만` : e.archived ? '휴지통' : !id ? '작성 중' : e.dirty ? '고치는 중' : '저장됨'}</span>
       <span className="g dk chip"><Ic d={IC.map} />{place ? floorName(place.floor.name) : '층 고르지 않음'}<small>{route.v ? `판 ${route.v.number}` : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.robot} />{r ? <span translate="no">{r.name}</span> : '로봇 고르지 않음'}<small>{r ? KIND_NAME[robotKind(r)] : ''}</small></span>
-      <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 없음'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
+      <span className="g dk chip"><Ic d={IC.mount} />{gName ?? '걷기 모드 고르기'}<small>{g ? GAIT_NOTE[g] : ''}</small></span>
       <span className="g dk chip"><Ic d={IC.clock} />{p.start} ~ {p.end}<small /></span>
       <div className="row" style={{ marginLeft: 'auto', gap: '10px' }}>
         {/* 시안 밖 · 새로 그림: 목록으로 돌아가기(시안 u6_3 에는 없음) */}<button type="button" className="btns" style={{ height: '44px', padding: '0 16px', fontSize: '14.5px' }} onClick={close} data-back-list>‹ 임무 목록</button>
@@ -134,7 +134,7 @@ function Over({ p, est, last, drop, jobs, body }: { p: Plan; est: Estimate; last
 /** 오른쪽 «이 임무»: 길이 · 걷기 + 할 일 · 예상 끝 · 끝 배터리(일정 칸에서 고른 로봇 · 걷기 모드로 받은 예상) · 모의 실행 전 · 같은 시간대 다른 로봇(오늘 일정) */
 function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robots: Robot[]; rehearse: () => void; ready: boolean; names: (id: string | null) => string | undefined;
   /** 미리 확인(POST /scenarios/preview)이 잰 길이 m · 할 일 초(taskSeconds) — 서버 예상이 없을 때 «약» 예상에 씀 */ len: number | null; task: number | null }) {
-  const e: Estimate | null = p.est, L = e ? e.length_m : len != null && len > 0 ? len : null, [ln, lu] = L != null ? dist(L) : ['없음', ''];
+  const e: Estimate | null = p.est, L = e ? e.length_m : len != null && len > 0 ? len : null, [ln, lu] = L != null ? dist(L) : ['계산 전', ''];
   const a = hourOf(new Date(new Date().toDateString() + ' ' + p.start).toISOString()), b = hourOf(new Date(new Date().toDateString() + ' ' + p.end).toISOString());
   const lo = a - 0.5, hi = b + 0.5, f = (h: number) => `${Math.max(0, Math.min(1, (h - lo) / (hi - lo))) * 100}%`;
   const mine = robots.find((r) => r.id === p.rid);   // 시안 첫 줄: 고른 로봇 · 이 임무(예상 끝까지)
@@ -152,13 +152,13 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
     <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: '16px', rowGap: '14px', marginTop: '14px' }}>
       <div><div className="lab">길이</div><b className="num" style={{ fontSize: '22px' }} data-plan-len>{ln}</b><small className="mu2"> {lu}</small></div>
       <div><div className="lab">걷기 + 할 일</div>{e ? <><b className="num" style={{ fontSize: '22px' }}>{`${mins(e.walk_s)} + ${mins(e.task_s)}`}</b><small className="mu2"> 분</small><Guess e={e} /></>
-        : rough ? <>{about}<b className="num" style={big} data-plan-walk>{`${rWalk} + ${mins(task!)}`}</b><small className="mu2"> 분</small><SimMeasured /></> : <b className="num" style={{ fontSize: '22px' }} data-plan-walk>없음</b>}</div>
+        : rough ? <>{about}<b className="num" style={big} data-plan-walk>{`${rWalk} + ${mins(task!)}`}</b><small className="mu2"> 분</small><SimMeasured /></> : <b className="num" style={{ fontSize: '22px' }} data-plan-walk>계산 전</b>}</div>
       <div><div className="lab">예상 끝</div>{e ? <b className="num" style={{ fontSize: '22px' }} data-plan-eta>{hm(e.eta)}</b>
-        : rough ? <>{about}<b className="num" style={big} data-plan-eta>{rEta}</b></> : <b className="num" style={{ fontSize: '22px' }} data-plan-eta>없음</b>}</div>
+        : rough ? <>{about}<b className="num" style={big} data-plan-eta>{rEta}</b></> : <b className="num" style={{ fontSize: '22px' }} data-plan-eta>계산 전</b>}</div>
       <div><div className="lab">종료 시 배터리</div>{e?.end_battery_pct != null ? <><b className="num" style={{ fontSize: '22px' }}>{Math.round(e.end_battery_pct)}</b><small className="mu2"> %</small></>
-        : <><b className="num" style={{ fontSize: '22px' }} data-plan-bat>없음</b>{!e && !mine && <div className="lab" style={{ fontSize: '12px', marginTop: '2px' }} data-plan-bat-why>로봇 고르지 않음</div>}</>}</div>
+        : <><b className="num" style={{ fontSize: '22px' }} data-plan-bat>계산 전</b>{!e && !mine && <div className="lab" style={{ fontSize: '12px', marginTop: '2px' }} data-plan-bat-why>로봇 고르지 않음</div>}</>}</div>
     </div>
-    {!e && <Why data-plan-why>{L == null ? '지점이 없거나 경로를 확인하기 전이라 예상이 없습니다.' : mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
+    {!e && <Why data-plan-why>{L == null ? '지점을 찍고 경로를 확인하면 예상이 나옵니다.' : mine ? (p.estErr ? `예상을 받지 못했습니다. ${p.estErr}` : '로봇과 걷기 모드를 고르면 예상이 나옵니다.') : task == null ? '할 일 정보를 받지 못해 예상이 없습니다.'
       : !GAIT_MEASURED ? '로봇을 고르면 서버 예상'
       : ranged ? '로봇 고르기 전 · 걷기 모드별 범위' : '로봇 고르기 전 값'}</Why>}
     <div style={{ marginTop: '18px', padding: '14px', borderRadius: '14px', border: '1.5px dashed rgba(159,182,255,.5)', background: 'rgba(159,182,255,.06)' }}>
@@ -179,7 +179,7 @@ function This({ p, robots, rehearse, ready, names, len, task }: { p: Plan; robot
       <span className="lab" style={{ width: '70px', textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={names(s.scenario_id) ?? undefined}>{names(s.scenario_id) ?? hm(s.start)}</span></div>)}
     {(mine || others.length > 0) && <div className="row lab num" style={{ gap: '10px', fontSize: '11.5px' }}><span style={{ width: '64px' }} /><span style={{ flex: '1', display: 'flex', justifyContent: 'space-between' }}>
       {[0, 1, 2, 3].map((k) => <span key={k}>{hhmm(lo + (k * (hi - lo)) / 3)}</span>)}</span><span style={{ width: '70px' }} /></div>}
-    {p.slots && !others.length && !mine && <Why>이 시간대({p.start} ~ {p.end})에 다른 일정이 없습니다.</Why>}
+    {p.slots && !others.length && !mine && <Why>이 시간대({p.start} ~ {p.end})는 다른 일정 없이 비어 있습니다.</Why>}
     <button type="button" className="btnp" style={{ position: 'absolute', left: '22px', right: '22px', bottom: '22px', height: '54px', fontSize: '15.5px' }} disabled={!sims.length || !ready}
       title={!sims.length ? '모의 실행은 시뮬 로봇으로 돌립니다. 이 조직에 시뮬 로봇이 없습니다.' : !ready ? '저장한 뒤 모의 실행합니다.' : undefined} onClick={rehearse} data-plan-rehearse><Ic d={IC.play} />모의 실행 돌리기</button>
   </div>;

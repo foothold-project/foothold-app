@@ -2,7 +2,8 @@
  *  s1 왼쪽 지도 카드 · 임무 줄 표지 / s2 지도 고르기(컬러 위에서 본 3D) / s3 렌트식 10 분 칸 / s5 시작 전 점검(오른쪽 칸 · 창 없음) / s6 하루 모의 실행.
  *  꼴은 기존 임무 탭(.u6) 칸 · 단추 · 칩을 그대로 쓴다(.pane · .fld · .rob · .mseg · .btns · .btnp · .g · .ck · .chk · .bk). */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { MapVersion, Scenario, ScheduleSlot } from '../../../contracts/ts';
+import type { MapVersion, Scenario, ScenarioWaypoint, ScheduleSlot } from '../../../contracts/ts';
+import { inPolygon } from './zoneroute';
 import type { Mission } from '../../../contracts/ts';
 import type { Robot, User } from '../fake';
 import { floorName, type Place } from './maps';
@@ -12,7 +13,7 @@ import { Map3D, modelOf } from './map3d';
 import { Thumb } from './mapthumb';
 import { GAIT_TABLE, hm, hourOf, taskSeconds, two, type Gait, type Plan, type Route } from './missiontab';
 import { IC, Ic, RouteStage, Why } from './missionsu6';
-import { useRunGate } from './missionsu6pre';
+import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
 import { LOW_BAT, rehearseDay, robotsAt, type DayResult } from './dayrehearse';
 import { keepReport, rehearsalReport } from './rehearsereport';
@@ -35,6 +36,22 @@ export function nameIn(name: string, all: string[]) {
   const c = codeOf(name), dup = !!c.area && all.some((n) => n !== name && codeOf(n).title === c.title), place = dup ? placeOf(c.area) : '';
   return { ...c, title: place ? `${c.title} · ${place}` : c.title, short: place ? `${c.code ? `${c.code} ` : ''}${c.title.split(' ')[0]}` : c.title };
 }
+/** 이름에 자리가 없는 임무(운영 「가스 점검」)의 자리: 할 일 지점을 가장 많이 품은 구역(AREA) 이름 · 없으면 할 일 지점의 지도 노드 이름(waypoint_ref).
+ *  못 찾으면 '' (이름 그대로). 임무 이름 데이터는 바꾸지 않고 화면에서만 붙인다 */
+export function spotOf(stops: Pick<ScenarioWaypoint, 'x' | 'y' | 'waypoint_ref'>[], v: MapVersion | null | undefined) {
+  if (!v || !stops.length) return '';
+  let best = '', n = 0;
+  for (const z of v.features?.zones ?? []) {
+    if (z.type !== 'AREA' || !z.name) continue;
+    const k = stops.filter((w) => inPolygon(z.polygon, w.x, w.y)).length;
+    if (k > n) { best = z.name; n = k; }
+  }
+  if (best) return best;
+  for (const w of stops) { const p = w.waypoint_ref ? v.features?.waypoints?.find((q) => q.id === w.waypoint_ref) : undefined; if (p?.name) return p.name; }
+  return '';
+}
+/** 화면 이름: 이름에 자리 칸이 없을 때만 찾은 자리를 붙임(「가스 점검」 → 「가스 점검 · 탱크 마당 1 동쪽」 · nameIn 이 같은 제목끼리 자리로 구별) */
+export const withSpot = (name: string, spot: string) => (spot && !codeOf(name).area ? `${name} · ${spot}` : name);
 /** 표지 칩(시안 s1 「F-A」): 기존 .u6-kind 와 같은 칩 꼴 · 테두리만 */
 export const Code = ({ c }: { c: string | null }) => (c ? <span className="u6-code" translate="no" data-code>{c}</span> : null);
 
@@ -48,8 +65,8 @@ export function roughMin(x: Scenario, jobs: Record<string, Mission>, gait: Gait 
 export function MapCard({ place, v, missions, robots, open, onClick }: { place?: Place; v?: MapVersion | null; missions: number; robots: number; open: boolean; onClick: () => void }) {
   return <button type="button" className={`u6-mapsel${open ? ' on' : ''}`} aria-expanded={open} onClick={onClick} data-map-card={place?.floor.id ?? ''}>
     <span className="u6-mapsel-img"><Shot place={place} v={v} small /></span>
-    <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? floorName(place.floor.name) : '지도 없음'}</b>
-      <small className="num">{place ? `${place.site.name} · 임무 ${missions} · 로봇 ${robots}` : '승인된 지도가 없습니다'}</small></span>
+    <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? floorName(place.floor.name) : '지도 고르기'}</b>
+      <small className="num">{place ? `${place.site.name} · 임무 ${missions} · 로봇 ${robots}` : '지도 탭에서 지도를 올리고 승인'}</small></span>
     <span className="u6-mapsel-k" aria-hidden="true"><Ic d={open ? <path d="m9 18 6-6-6-6" /> : <path d="m6 9 6 6 6-6" />} s={18} /></span>
   </button>;
 }
@@ -109,7 +126,7 @@ export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: s
 
 /** s5 시작 전 점검(오른쪽 칸 · 시뮬 · 데모 · 실기 같음). 창을 띄우지 않아 「팝업이 뒤에 뜨는」 일이 없다(R-05).
  *  줄: 연결 · 배정 · 지도 판 · 로봇 상태 · 시작 자리 · 조종권(useRunGate 실제 값). 「지금 시작」 = 막힌 관문(배정 · 조종권 · 잠금)을 차례로 풀고 실행(R-04) */
-export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [] }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[] }) {
+export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [], name = scen.name }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[]; /** 화면 이름(자리 붙임 · 없으면 임무 이름) */ name?: string }) {
   const g = useRunGate(robot, scen, user, cancel);
   const [want, setWant] = useState(false), tried = useRef('');
   useEffect(() => { setWant(false); tried.current = ''; }, [robot.id, scen.id, slot.id]);
@@ -121,14 +138,14 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     if (g.act && !g.act.busy && tried.current !== g.act.label) { tried.current = g.act.label; g.act.run(); return; }
     if (!g.act && !g.sending && g.why && !/확인하는 중/.test(g.why)) setWant(false);
   }, [want, g.can, g.act?.label, g.act?.busy, g.why, g.sending, g.say]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const { code, title } = nameIn(scen.name, all), started = !!g.own;
+  const { code, title } = nameIn(name, all), started = !!g.own;
   const rows: { key: string; ok: boolean | null; label: string; text: string }[] = [
     ...g.rows.filter((r) => r.key === 'link'),
-    { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '배정 없음 · 시작을 누르면 배정' : '배정을 확인하는 중' },
+    { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '시작을 누르면 배정' : '배정을 확인하는 중' },
     ...g.rows.filter((r) => r.key === 'state' || r.key === 'start'),
-    { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나 · 다른 사람 없음' : (g.rows.find((r) => r.key === 'lease')?.text ?? '') + ' · 시작을 누르면 이 실행이 잡음' },
+    { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나만 조종' : `${(g.rows.find((r) => r.key === 'lease')?.text ?? '').replace(' · 잡아야 시작', '')} · 시작을 누르면 이 실행이 잡음` },
   ];
-  return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
+  return <><div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
     <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">시작 전 점검 · 시뮬 · 데모 · 실기 같음</div>
       <button type="button" className="lab u6-link" aria-label="점검 닫기" onClick={close} data-preflight-x>‹</button></div>
     <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
@@ -143,7 +160,9 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
         // 지난 실패 글(g.say)이 남아 있으면 효과가 바로 멈추므로, 막힌 관문 단추를 여기서 한 번 누름(같은 시도면 같은 key 로 다시 보냄)
         if (g.say && g.act && !g.act.busy) { tried.current = g.act.label; g.act.run(); }
         setWant(true); }} data-preflight-go><Ic d={IC.play} />{started ? '시작함' : g.sending || want ? '시작하는 중…' : '지금 시작'}</button></div>
-  </div>;
+  </div>
+    {/* 중복 점검 거절(RUN_DUPLICATE_INSPECTION)은 다른 시작 자리(Preflight · 모의 실행)와 같은 확인 창을 맨 앞에(검증 3857a1f8) */}
+    {g.dup && <DupAsk dup={g.dup} cancel={g.dupCancel} go={g.dupGo} />}</>;
 }
 
 /** s6 하루 모의 실행: 오늘 이 지도 일정 전체(로봇 n 대)를 배속으로 재생 · 지금까지 점검 · 로봇마다 맡은 양 · 아래 시각 줄.
@@ -183,7 +202,8 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
   const fx = (ms: number) => (ms - day0) / (day1 - day0);
   const loadRange = res.loads.length ? `많게 ${Math.max(...res.loads.map((l) => l.hours))} · 적게 ${Math.min(...res.loads.map((l) => l.hours))} 시간` : '';
   return <>
-    <div className="band" data-band><Ic d={IC.play} />모의 실행 중 · 시뮬 · {speed} 배<span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></div>
+    <div className="band" data-band={done ? 'done' : 'run'}>{done ? <><Ic d={IC.check} />모의 실행 끝 · 시뮬 · 다음 {clock(day1)} 까지<span className="u6-bandsub">실제 로봇은 움직이지 않았습니다</span></>
+      : <><Ic d={IC.play} />모의 실행 중 · 시뮬 · {speed} 배<span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></>}</div>
     <div className="map" style={{ left: '24px', top: '124px', width: '1486px', height: '700px', border: '1.5px dashed rgba(159,182,255,.5)' }} aria-label="하루 모의 실행 지도" data-day-map>
       <div className="stage" style={{ inset: 0 }}><RouteStage x={scens.find((s) => s.floor_ids[0] === floor)} route={route} rehearse bare cam3={{ view: 'tilt', pts: res.legs.flatMap((l) => l.pts) }}>
         <DayLayer res={res} t={t} name={name} last={last && t - last.t < 20 * 60_000 ? last : null} clock={clock} route={route} /></RouteStage></div>
@@ -197,8 +217,8 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
       <div className="mseg" role="group" aria-label="배속">{DAY_SPEEDS.map((k) => <button key={k} type="button" className={speed === k && !done ? 'on' : ''} aria-pressed={speed === k} onClick={() => { setSpeed(k); setRun(true); }} data-speed={k}>{k} 배</button>)}
         <button type="button" className={done ? 'on' : ''} aria-pressed={done} onClick={() => { setT(day1); setRun(false); }} data-speed="end">끝까지</button></div>
       <div className="lab" style={{ margin: '18px 0 2px' }}>지금까지 점검</div>
-      <Chk tone={conf.length ? 'bad' : 'ok'} k="overlap" t={`겹침 ${conf.length} 곳`} s={conf.length ? `${['FOLLOW', 'HEAD_ON', 'CROSS'].map((k) => [k, conf.filter((c) => c.kind === k).length] as const).filter(([, n]) => n).map(([k, n]) => `${({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[k]} ${n}`).join(' · ')}` : '같은 길 같은 시각 2 m 안 없음'} />
-      <Chk tone={dock.length ? 'wn' : 'ok'} k="dock" t={`충전소 입구 몰림 ${dock.length} 번`} s={dock.length ? '같은 출발 자리 1 분 안 · 1 분씩 엇갈리기' : '1 분 안 같은 입구 없음'} />
+      <Chk tone={conf.length ? 'bad' : 'ok'} k="overlap" t={`겹침 ${conf.length} 곳`} s={conf.length ? `${['FOLLOW', 'HEAD_ON', 'CROSS'].map((k) => [k, conf.filter((c) => c.kind === k).length] as const).filter(([, n]) => n).map(([k, n]) => `${({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[k]} ${n}`).join(' · ')}` : '같은 길 같은 시각 2 m 안 0 곳'} />
+      <Chk tone={dock.length ? 'wn' : 'ok'} k="dock" t={`충전소 입구 몰림 ${dock.length} 번`} s={dock.length ? '같은 출발 자리 1 분 안 · 1 분씩 엇갈리기' : '1 분 안 같은 입구 0 번'} />
       <Chk tone={lowNow ? 'bad' : 'ok'} k="battery" t={`끝 배터리 ${LOW_BAT} % 아래 ${lowNow}`} s={`걷기 모드 분당 소모로 셈${res.skipped.length ? ` · 못 그린 칸 ${res.skipped.length}` : ''}`} />
       <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 6px' }}><span className="lab">로봇마다 맡은 양</span><span className="lab num" style={{ color: '#f2b705' }}>{loadRange}</span></div>
       <div className="u6-loads">{rows.slice(0, 10).map((id) => { const l = res.loads.find((x) => x.robot === id)!;
@@ -219,7 +239,7 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
               title={`${sc?.name ?? ''} · ${clock(r.start)}~${clock(r.end)}`} data-dbk={r.slot}>{codeOf(sc?.name ?? '').code ?? ''}</i>; })}</div>)}
         <span className="u6-dtl-now" style={{ left: `calc(64px + (100% - 64px) * ${Math.min(1, fx(t))})` }} data-day-now />
       </div>
-      {!res.runs.length && <Why>이 지도에 오늘 일정이 없어 돌릴 것이 없습니다.</Why>}
+      {!res.runs.length && <Why>오늘 일정을 넣으면 하루를 돌려 봅니다.</Why>}
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
   </>;

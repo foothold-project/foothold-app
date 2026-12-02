@@ -69,7 +69,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
       <div className="lab" style={{ margin: '18px 0 8px' }}>배속</div>
       <div className="mseg" aria-disabled="true" title="배속은 서버에 값이 없어 바꿀 수 없습니다" data-locked>{SPEEDS.map((k) => <span key={k} className={k === SPEED ? 'on' : undefined}>{k} 배</span>)}</div>
       <div className="row" style={{ justifyContent: 'space-between', margin: '20px 0 6px' }}><span className="lab">지금까지 점검</span><span className="lab">생기면 지도에 표시</span></div>
-      {['겹침', '충돌', '중복', '혼잡'].map((t) => <div key={t} className="chk" data-chk={t}><span className="mu2"><Ic d={IC.clock} /></span><div>{t}</div><span className="v mu2">{t === '혼잡' && hits ? (hits.length ? `겹침 · ${hits.map(busyText).join(' · ')}` : '없음') : NO}</span></div>)}
+      {['겹침', '충돌', '중복', '혼잡'].map((t) => <div key={t} className="chk" data-chk={t}><span className="mu2"><Ic d={IC.clock} /></span><div>{t}</div><span className="v mu2">{t === '혼잡' && hits ? (hits.length ? `겹침 · ${hits.map(busyText).join(' · ')}` : '겹치지 않음') : NO}</span></div>)}
       {sim && <Battery robot={sim} />}
       <div style={{ marginTop: '22px', padding: '16px 18px', borderRadius: '14px', background: 'rgba(255,255,255,.03)', border: '1px solid var(--line)' }} data-rehearse-basis>
         <div className="lab" style={{ marginBottom: '10px' }}>이 모의 실행의 기준</div>
@@ -77,7 +77,7 @@ export function Rehearse({ x, route, robots, chosenMap, savedMapMismatch, user, 
           <span className="lab">지도</span><span>{route.place ? `${floorName(route.place.floor.name)}${route.v ? ` · 판 ${route.v.number}` : ''}` : NO}</span>
           <span className="lab">물리</span><span>MuJoCo{p.gait ? ` · ${MODES.find(([, v]) => v === p.gait)?.[0] ?? p.gait} Mode` : ''}</span>
           <span className="lab">중복</span><span className="mu2">{org.dup != null ? `같은 곳을 ${durText(org.dup)} 안에 다시 점검하면 겹침` : NO}</span>
-          <span className="lab">혼잡</span><span className="mu2">{todayBusy ? (todayBusy.length ? `오늘 ${todayBusy.length} 번 · ${todayBusy.map(busyText).join(' · ')}` : '오늘 없음') : NO}</span></div></div>
+          <span className="lab">혼잡</span><span className="mu2">{todayBusy ? (todayBusy.length ? `오늘 ${todayBusy.length} 번 · ${todayBusy.map(busyText).join(' · ')}` : '오늘 0 번') : NO}</span></div></div>
       {mapMismatch && <Why alert data-rehearse-map-mismatch>{REHEARSE_MAP_MISMATCH}</Why>}
       {!sim && <Why alert>이 조직에 시뮬 로봇이 없어 모의 실행을 돌릴 수 없습니다.</Why>}
       {sim && !mapMismatch && !g.on && (g.why || g.say) && <div className="u6-whyslot" style={{ bottom: '92px' }}>
@@ -117,7 +117,7 @@ function Progress({ sims, x, own, at }: { sims: Robot[]; x: Scenario; own: strin
     <div style={{ position: 'relative' }}>{sims.slice(0, 3).map((r, k) => <Row key={r.id} r={r} name={x.name} now={now.getTime()} own={k === 0 ? own : ''} />)}</div>
     {sims.length > 0 && at.length > 0 && <div className="row lab num" style={{ gap: '14px', fontSize: '11.5px', marginTop: '4px' }} data-ticks>
       <span style={{ width: '64px' }} /><span style={{ flex: '1', display: 'flex', justifyContent: 'space-between' }}>{at.map((t, k) => <span key={k}>{t}</span>)}</span><span style={{ width: '300px' }} /></div>}
-    {!sims.length && <Why>시뮬 로봇이 없습니다.</Why>}
+    {!sims.length && <Why>로봇 탭에서 시뮬 로봇을 만들면 여기서 고릅니다.</Why>}
   </div>;
 }
 /** 이 화면이 보낸 실행(own)만 이 임무의 진행. 로봇이 다른 실행 중이면 그렇다고만 적는다 */
@@ -181,7 +181,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
           <span className="mu2"><Ic d={IC.clock} /></span><div style={{ flex: '1', fontSize: '15px', fontWeight: '800' }}>{t}</div>
           <span className="lab" style={{ fontSize: '13px', fontWeight: '700', maxWidth: '75%', overflowWrap: 'anywhere' }}>
             {t === '겹침' && crossing ? <a className="u6-link" translate="no" href={`#/history?event_id=${encodeURIComponent(crossing.id)}`}>{evText(crossing, lang)}</a>
-              : t === '혼잡' && busyRun ? (busyRun.length ? `겹침 · ${busyRun.map(busyText).join(' · ')}` : '없음') : NO}
+              : t === '혼잡' && busyRun ? (busyRun.length ? `겹침 · ${busyRun.map(busyText).join(' · ')}` : '겹치지 않음') : NO}
           </span></div>)}
         <div className="lab" style={{ margin: '18px 0 6px' }}>지점</div>
         {shown.map((s) => { const bad = s.results?.steps?.some((t) => t.status === 'FAILED');
@@ -189,7 +189,7 @@ export function Result({ x, route, run, robot, cancel, close, again, edit, fix, 
             <span className={bad ? 'bad' : s.arrived ? 'ok' : 'wn'}><Ic d={bad ? IC.warn : s.arrived ? IC.check : IC.clock} /></span>
             <div style={{ flex: '1' }}><div style={{ fontSize: '15px', fontWeight: '800' }}>{s.idx + 1} · {s.name || '지점'}</div><div className="lab" style={{ marginTop: '3px' }}>{s.arrived ? `${hm(s.arrived)} 도착` : '도착 기록 없음'} · {result(s.results)}</div></div>
             <span className={bad ? 'bad' : 'ok'} style={{ fontSize: '14px', fontWeight: '800' }}>{bad ? '실패' : s.arrived ? '도착' : ''}</span></div>; })}
-        {evs && 'ok' in evs && !list.length && <Why>이 실행에는 지점 기록이 없습니다.</Why>}
+        {evs && 'ok' in evs && !list.length && <Why>이 실행의 지점 기록 0 건</Why>}
         {evs && 'why' in evs && <p className="lab u6-why" role="alert">지점 기록을 받지 못했습니다. {evs.why}</p>}
         <div style={{ marginTop: '10px' }}><Pager n={list.length} per={3} at={page} go={setPage} label="지점" /></div>
         <div className="lab row" style={{ gap: '6px', position: 'absolute', left: '24px', bottom: '24px' }}><Ic d={IC.doc} />보고서는 기록 탭에 남습니다 · {hm(r.started_at)} 모의 실행{robot ? ` · ${robot.name}` : ''}</div>

@@ -10,7 +10,8 @@ import type { RunHistory, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { legOf, posAt, rehearseDay, robotsAt } from '../screens/dayrehearse';
 import { GAIT_TABLE } from '../screens/missiontab';
 import { actualReport, compare, parseReport, rehearsalReport } from '../screens/rehearsereport';
-import { nameIn, placeOf } from '../screens/missionsu6b4';
+import { nameIn, placeOf, spotOf, withSpot } from '../screens/missionsu6b4';
+import type { MapVersion } from '../../../contracts/ts';
 
 const wp = (x: number, y: number, name: string | null = null) => ({ floor_id: 'f1', map_version_id: 'v1', x, y, mission_id: 'm', mission_version: 1, name });
 const scen = (id: string, pts: [number, number, string?][]): Scenario => ({ id, name: id, waypoints: pts.map(([x, y, n]) => wp(x, y, n ?? null)), finish: { mode: 'STAY' }, notes: '', number: 1, latest_version: 1, version: 1,
@@ -117,6 +118,19 @@ describe('할 일 지점(목록 · 지도 번호 칩 · 따라가기 차례)', (
     expect(all.map((n) => nameIn(n, all).short)).toEqual(['교대 순찰', 'F-E 가스', 'F-F 가스', 'F-H 가스']);
     expect(nameIn(all[1], [all[1]]).title).toBe('가스 측정');   // 혼자면 자리 없이
     expect(placeOf('사무동 · 소방서 출입')).toBe('사무동');
+  });
+  it('이름에 자리가 없는 임무(운영 「가스 점검」): 할 일 지점이 든 구역 · 노드 이름을 화면 이름에만 붙임 · 못 찾으면 그대로(검증 3857a1f8)', () => {
+    const sq = (x: number, y: number): [number, number][] => [[x, y], [x + 10, y], [x + 10, y + 10], [x, y + 10]];
+    const v = { features: { zones: [{ id: 'z1', type: 'AREA', name: '공정 F 가스 설비 둘레', polygon: sq(0, 0) }, { id: 'z2', type: 'AREA', name: '서편 탱크 마당 2', polygon: sq(100, 0) },
+      { id: 'z3', type: 'NO_GO', name: '금지 구역 1', polygon: sq(200, 0) }], waypoints: [{ id: 'n1', name: '제어실 앞', x: 300, y: 0, yaw: 0 }], connectors: [], edits: [] } } as unknown as MapVersion;
+    const a = [{ x: 1, y: 1 }, { x: 101, y: 1 }, { x: 105, y: 5 }], b = [{ x: 2, y: 2 }], c = [{ x: 205, y: 5, waypoint_ref: 'n1' }], d = [{ x: 500, y: 500 }];
+    expect(spotOf(a, v)).toBe('서편 탱크 마당 2');   // 지점을 가장 많이 품은 구역
+    expect(spotOf(b, v)).toBe('공정 F 가스 설비 둘레');
+    expect(spotOf(c, v)).toBe('제어실 앞');   // 금지 구역은 자리 이름으로 안 씀 · 노드 이름
+    expect(spotOf(d, v)).toBe('');
+    expect(spotOf(b, null)).toBe('');
+    const names = [withSpot('가스 점검', spotOf(a, v)), withSpot('가스 점검', spotOf(b, v)), withSpot('가스 점검', spotOf(d, v)), withSpot('가스 점검 · 14:10', spotOf(b, v))];
+    expect(names.map((n) => nameIn(n, names).title)).toEqual(['가스 점검 · 서편 탱크 마당 2', '가스 점검 · 공정 F', '가스 점검', '가스 점검 · 14:10']);
   });
 });
 
