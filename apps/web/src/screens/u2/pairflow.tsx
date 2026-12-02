@@ -138,13 +138,14 @@ function Connect({ offer, left, ended, expired, phase, busy, sent, sending, show
   const lang = useLang();
   const art = useMemo(() => offer && QR_CODE.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
   const live = !!art && !expired && !ended && !phase;
-  const waiting = live && !busy;
+  const waiting = live && !busy && !sending;
   const retry = !phase && (expired || ended);
   const counter = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   const status = phase === 'read' ? '로봇이 읽음' : phase === 'linking' ? '연결 중' : phase === 'done' ? '끝'
     : sending ? '폰으로 보내는 중' : busy ? '확인하는 중' : expired ? '만료된 QR 은 보낼 수 없습니다'
     : ended ? 'QR 을 사용할 수 없습니다'
-    : live ? '기다리는 중' : 'QR 을 만드는 중';
+    : live ? '인식 기다리는 중' : 'QR 을 만드는 중';
+  const warning = why || phoneWhy;
   return <>
     <section className="addf-card addf-qr" data-u2-qr>
       <div className="addf-qr-stage">
@@ -160,24 +161,26 @@ function Connect({ offer, left, ended, expired, phase, busy, sent, sending, show
     </section>
     <section className="addf-card addf-connect-side">
       <h3 className="addf-stp">폰으로 보내서 로봇 얼굴에 비추기</h3>
-      <div className="addf-scan" data-u2-scan><ConnectArt /></div>
+      <div className="addf-scan" data-u2-scan>
+        <ConnectArt />
+        <div id="addf-connect-state" className="addf-scan-state" role="status" data-u2-qr-state data-u2-wait={waiting || undefined}>
+          {(waiting || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
+          <div><strong>{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</strong>
+            {waiting && <small>읽히면 다음으로</small>}
+          </div>
+        </div>
+      </div>
       {showPhoneSend && <>
         <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
           disabled={busy || !live || !!phoneWhy} aria-disabled={sent?.fresh || undefined}
-          aria-describedby="addf-connect-state"
+          aria-describedby={warning ? 'addf-connect-state addf-connect-warning' : 'addf-connect-state'}
           onClick={send}>{PHONE}<span aria-live="polite">{sent?.fresh ? `폰에 보냄 · ${sent.at}` : sent ? '다시 보내기' : '폰으로 보내기'}</span></button>
         <p className="addf-how" data-u2-how>{HOW}</p>
       </>}
       {code}
-      <div id="addf-connect-state" className="addf-connect-state">
-        {status && <div className="addf-state" data-u2-qr-state data-u2-wait={waiting || undefined}>
-          {(waiting || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
-          <span role="status">{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</span>
-        </div>}
-        {(why || phoneWhy) && <div className="addf-state" data-bad={bad ? '' : undefined}>
-          {why ?? <span data-u2-phone-why>{phoneWhy}</span>}
-        </div>}
-      </div>
+      {warning && <div id="addf-connect-warning" className="addf-state addf-connect-warning" data-bad={bad ? '' : undefined}>
+        {why ?? <span data-u2-phone-why>{phoneWhy}</span>}
+      </div>}
     </section>
   </>;
 }
