@@ -42,8 +42,8 @@ export function depthRgba(d: Float32Array, w: number, h: number) {
 /** 시뮬 깊이 그림 크기(16:9 · 실기 V2 판 크기 결) · 다시 재는 간격(ms) */
 export const DEPTH_W = 256, DEPTH_H = 144, DEPTH_MS = 250;
 /** 서버 V2(12/03 · 팀장 「실기 = 데모 = 시뮬」): 앞 카메라 렌더 크기(서버 상한 640 × 360) · JPEG 상한(서버 65536) · 한 메시지 조각(서버 --ws-max-size 4096 · 압축 확장이 붙여도 넘지 않게 3072, 격리 실측 4096 조각이 4107 로 1009 닫힘) ·
- *  서버 그림이 이만큼 안 오면 화면에서 잰 그림으로 · 움직이지 않아도 서버 그림이 아직 없으면 이 간격으로 다시 보냄 */
-export const SHOT_W = 640, SHOT_H = 360, SHOT_MAX = 65536, SHOT_PIECE = 3072, V2_STALE_MS = 2000, RESEND_MS = 1000;
+ *  움직이지 않아도 서버 그림이 아직 없으면 이 간격으로 다시 보냄 */
+export const SHOT_W = 640, SHOT_H = 360, SHOT_MAX = 65536, SHOT_PIECE = 3072, RESEND_MS = 1000;
 /** 보낼 틀: [u32 총 길이 big-endian][JPEG] 을 SHOT_PIECE 바이트 조각으로(server drive_media.sim_input) */
 export function shotPieces(jpeg: Uint8Array, piece = SHOT_PIECE): Uint8Array[] {
   const all = new Uint8Array(4 + jpeg.length);
@@ -121,8 +121,8 @@ function useSiteTick(v: MapVersion | null | undefined, at: At | null, on: boolea
 }
 const moved = (a: At | null, b: At) => !a || Math.hypot(a.x - b.x, a.y - b.y) > 0.02 || Math.abs(a.yaw - b.yaw) > 0.01;
 
-/** 시뮬 · 데모 깊이 칸(DriveFeed v2 꼴). 그림 = 서버 V2(앞 카메라 렌더 → 실기와 같은 Depth Anything V2 · Spectral_r)가 오면 그것,
- *  서버 V2 가 꺼졌거나 V2_STALE_MS 넘게 안 오면 화면에서 잰 거리 색(예전). 숫자 = 늘 화면에서 잰 3D 거리(가운데). 현장 3D 가 없거나 아직 못 쟀으면 null */
+/** 시뮬 · 데모 깊이 칸(DriveFeed v2 꼴). 그림 = 서버 V2(앞 카메라 렌더 → 실기와 같은 Depth Anything V2 · Spectral_r)를 한 번 받으면 늘 그 마지막 판,
+ *  받기 전이거나 서버 V2 가 꺼졌으면(4404) 화면에서 잰 거리 색. 숫자 = 늘 화면에서 잰 3D 거리(가운데). 현장 3D 가 없거나 아직 못 쟀으면 null */
 export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on: boolean, robot = ''): DriveFeed | null {
   const n = useRef(0), v2 = useSimV2(robot, on && !!v && !!siteKey(v)), sent = useRef(0), pic = useRef<V2Pic | null>(null);
   pic.current = v2.pic;
@@ -150,8 +150,10 @@ export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on:
   });
   useEffect(() => { if (!on || !has) { setF(null); last.current = null; } }, [on, has]);
   if (!(on && has) || !f) return null;
-  const p = v2.pic, fresh = !!p && performance.now() - p.at <= V2_STALE_MS;
-  return fresh ? { ...f, img: p.img, at: Math.max(f.at, p.at) } : f;   // 서버 그림 640 × 360 · 화면에서 잰 그림 256 × 144
+  // 서버 V2 판을 한 번 받으면 늦어도 화면에서 잰 그림으로 돌아가지 않고 마지막 V2 판 그대로(팀장 12/03 04:42 「이전껀 에러 같으니 버려」 · 실기와 같음).
+  // 화면에서 잰 그림은 V2 판이 오기 전 · 서버 V2 꺼짐(4404) · 거절일 때만. 숫자는 늘 화면 3D 거리
+  const p = v2.pic;
+  return p ? { ...f, img: p.img, at: Math.max(f.at, p.at) } : f;   // 서버 그림 640 × 360 · 화면에서 잰 그림 256 × 144
 }
 
 /** 빔 배치 = Livox Mid-360 결(mai 15:09): 수평 360° · 수직 MID_LO ~ MID_HI°. 판마다 방위 · 고도를 조금씩 흔들어(비반복 스캔처럼) 몇 초 쌓이면 구조물 윤곽이 촘촘해진다.

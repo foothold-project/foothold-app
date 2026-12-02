@@ -16,7 +16,7 @@ import { DRIVE_CUT } from '../rt';
 import { NEED_NEUTRAL, isSettings, POSE, POSE_LOST, POSE_WAIT_MS, POWER_HINT, poseWhy, REAL_WAIT, SD_NOTE, SIDE_BLOCK, COMBO_BLOCK, ServerDrive, TRIAL, UNLOCK_WAIT_MS } from '../serverdrive';
 import { api } from '../api';
 import { en, setLang, syncLang } from '../lang';
-import { BODY_CHECK, BODY_FAULT, DEPTH_HINT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
+import { BODY_CHECK, BODY_FAULT, IDENTITY_FAULT_LABEL, NO_SIGNAL, RETRY_MS, closedText, useDriveFeed } from '../drivemedia';
 import { DriveView, refusedText, UNLOCK_WHY_ELSE } from '../serverdrive';
 import { FeedDot } from '../lidarmap';
 import { ROBOTS as LIST, toRobot } from '../fake';
@@ -787,7 +787,7 @@ describe('서버 경유 카메라·라이다', () => {
       expect(media()).toBe(0);
       act(() => push('r7', { devices: [{ key: 'go2-preflight', kind: 'OTHER', label: '연결 프로그램 자동 점검', state: 'OK' }] }));
       expect(media()).toBe(3);   // +1 = 로봇 탭의 실기 보기(카메라 · 조종 관문 없이 · s20)
-      view(); ch('depth'); expect(media()).toBe(5);   // 깊이 + depth_v2(W122 · 실기는 둘 다 받아 v2 먼저)
+      view(); ch('depth'); expect(media()).toBe(4);   // depth_v2 하나(팀장 12/03 04:42 · 옛 깊이 소켓 없음)
     } finally { LIST.length = 0; }
   });
 
@@ -1130,73 +1130,57 @@ describe('UIUX-1101 정지·해제 안내와 전체화면', () => {
   });
 });
 
-// RB-DEPTH-WEB(11-12): 뎁스 = 서버 drive-media/depth, 고른 동안만 연결 · source=go2_depth + depth_min_m/max_m 있는 프레임만 그림 · 범례 소수 한 자리
+// RB-DEPTH-WEB(11-12) → W122 · 팀장 12/03 04:42: 깊이 = 서버 drive-media/depth_v2 하나(옛 depth 소켓 · 주황 덮개 · 범례 없음), 고른 동안만 연결
 describe('서버 경유 뎁스', () => {
-  const depth = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', depth_min_m: 0.2, depth_max_m: 5, ...p });
+  const depth = (p: object = {}) => ({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', depth_points: [{ u: 0.5, v: 0.5, m: 1.2 }], ...p });
   const pic = () => $('[data-sd-full] [data-sd-depth]')!;
-  const has = () => FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth') && x.readyState !== 3);
+  const has = () => FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2') && x.readyState !== 3);
 
   it('뎁스를 고를 때만 연결하고, 다른 보기로 가면 닫는다 — 신호 없으면 안내', () => {
     mount('u-park', RUNNING); serve('r7'); click(row('Go2-7')); view();
     expect(has()).toBe(false);
     ch('depth');
-    const d = mediaSock('depth');
-    expect(d.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/depth`);
+    const d = mediaSock('depth_v2');
+    expect(d.url).toBe(`ws://${location.host}/api/v1/robots/r7/drive-media/depth_v2`);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);
     expect($('[data-sd-full]')!.getAttribute('aria-label')).toBe('깊이 전체화면');
-    expect(pic().textContent).toContain(NO_SIGNAL.depth); expect(pic().textContent).toContain(DEPTH_HINT);
+    expect(pic().textContent).toContain(NO_SIGNAL.depth);
     ch('rgb');
     expect(d.readyState).toBe(3); expect(has()).toBe(false);
     expect(mediaSock('rgb').readyState).not.toBe(3);   // RGB 는 그대로
     expect(d.sent.length).toBe(0);
   });
 
-  it('거리 필드가 없거나 go2_depth 가 아닌 프레임은 그리지 않는다, 맞는 프레임은 그림 + 범례', () => {
+  it('V2 판은 그대로 그림 · 범례 없음 · 늦으면 마지막 판을 흐리지 않고 · 「새 자료 없음」 으로 회색이 되지 않음', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7')); view(); ch('depth');
-    let d = mediaSock('depth');
-    act(() => { d.open(); d.recv(depth({ depth_min_m: undefined, depth_max_m: undefined })); });
-    expect(pic().tagName).toBe('DIV'); expect(pic().textContent).toContain(NO_SIGNAL.depth); expect($('[data-sd-depth-legend]')).toBeNull();
-    tick(RETRY_MS); d = mediaSock('depth');   // 재연결 뒤에도 같은 epoch 순번은 이어 센다
-    act(() => { d.open(); d.recv(depth({ seq: 2, source: 'go2_front' })); });   // RGB 를 뎁스로 보이지 않기
-    expect(pic().tagName).toBe('DIV');
-    tick(RETRY_MS); d = mediaSock('depth');
-    act(() => { d.open(); d.recv(depth({ seq: 3, depth_min_m: 3, depth_max_m: 3 })); });   // min<max 아님
-    expect(pic().tagName).toBe('DIV');
-    tick(RETRY_MS); d = mediaSock('depth');
-    act(() => { d.open(); d.recv(depth({ seq: 4, depth_min_m: 0.25, depth_max_m: 4.96 })); });
+    const d = mediaSock('depth_v2');
+    act(() => { d.open(); d.recv(depth()); });
     expect(pic().tagName).toBe('IMG'); expect(pic().getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
-    const lg = $('[data-sd-depth-legend]')!.textContent!;
-    // W69 · 팀장 12:59: 오른쪽 아래 작은 막대 + 양끝 「0.3 m」 「5 m」(끝 .0 뺌 · 「거리 모름」 칸 없음). 옛 기대(W58): 「가까움 0.3 m ▬ 멂 5 m」 · 그 전: 「멀리 5.0 m」 · 「거리 모름」
-    expect([...$('[data-sd-depth-legend] .dv-depth-ends')!.children].map((e) => e.textContent)).toEqual(['0.3 m', '5 m']); expect(lg).not.toContain('거리 모름');
-    expect($('[data-sd-depth-hud] [data-sd-depth-legend]')).not.toBeNull();
-    expect($('[data-sd-depth-legend] .dv-depth-bar')!.getAttribute('style')).toContain('linear-gradient');
-    const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!;
+    expect($('[data-sd-depth-legend]')).toBeNull(); expect($('[data-sd-full] [data-sd-depth-pt]')!.textContent).toBe('1.2 m');
+    const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!, frame = () => $('[data-sd-full] .dv-depth-frame')!;
     expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(dot().getAttribute('data-tip')).toBe('받는 중');
-    tick(2100);   // 새 프레임 없음 → 마지막 그림 · 범례를 흐리게 남기고, 그림 위 글 없이 깊이 단추 옆 노란 점 + 마우스 올림 한 줄
-    expect(pic().tagName).toBe('IMG'); expect($('[data-sd-depth-legend]')).not.toBeNull();
-    // 팀장 11/30 13:02: 영상 위 멈춤 글 없음(옛 기대 W58: 그림 위 «깊이 영상이 잠시 멈췄습니다 · 2초 전 그림» · 그 전: «마지막 그림 · 2초 전» + 까닭 줄)
-    expect($('[data-sd-full] [data-feed-held]')).toBeNull(); expect($('[data-sd-full]')!.textContent).not.toContain('멈췄습니다');
-    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('');   // 2.1 초는 아직 받는 중 · 흐림 없음
-    tick(1000);
+    tick(1100);
+    act(() => { d.recv({ ...depth(), t: 'media.status', state: 'NO_VIDEO', reason: 'No fresh source sample within 1 second' }); });   // 판 사이 서버 「새 자료 없음」
+    expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(pic().tagName).toBe('IMG'); expect(frame().style.opacity).toBe('');
+    tick(2000);
     expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
-    expect($('[data-sd-full] [data-sd-depth-wrap] .dv-depth-frame')!.style.opacity).toBe('0.55');   // 흐리게만
-    act(() => { d.recv({ ...depth({ seq: 4 }), t: 'media.status', reason: 'No fresh source sample within 1 second' }); });   // 로봇이 알린 «새 자료 없음» = 회색 점 · 글은 같은 한 줄
-    expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('3초 전 그림');
-    expect(document.body.textContent).not.toContain('No fresh source sample');
+    expect(frame().style.opacity).toBe('');   // 흐리지 않음(팀장 12/03 「회색 · 깜박임 금지」)
+    expect($('[data-sd-full] [data-feed-held]')).toBeNull(); expect(document.body.textContent).not.toContain('No fresh source sample');
   });
 
-  it('실기 깊이 0.5 장/초(app-lx 13:31 · 2 초마다 한 판): 판 사이에 점이 초록 그대로 · 흐림 · 깜박임 없음 · 판마다 새 그림, 멈추면 3 초 뒤 노랑 · 10 초 뒤 회색', () => {
+  it('실기 깊이 0.5 장/초(2 초마다 한 판): 판 사이에 점이 초록 그대로 · 흐림 · 깜박임 없음 · 판마다 새 그림, 멈추면 3 초 뒤 노랑 · 10 초 뒤 회색 · 그림은 그대로', () => {
     mount('u-park'); serve('r7'); click(row('Go2-7')); view(); ch('depth');
-    const d = mediaSock('depth'); act(() => { d.open(); });
+    const d = mediaSock('depth_v2'); act(() => { d.open(); });
     const dot = () => $('[data-sd-full] [data-sd-ch="depth"] [data-feed-dot]')!, frame = () => $('[data-sd-full] .dv-depth-frame');
     for (let k = 1; k <= 6; k++) {
-      act(() => { d.recv(depth({ seq: k, jpeg: `F${k}`, width: 160, height: 120 })); });
+      act(() => { d.recv(depth({ seq: k, jpeg: `F${k}` })); });
       expect(pic().getAttribute('src')).toBe(`data:image/jpeg;base64,F${k}`);
       for (const step of [500, 500, 500, 499]) { tick(step); expect(dot().getAttribute('data-feed-dot')).toBe('live'); expect(frame()!.style.opacity).toBe(''); expect(pic().tagName).toBe('IMG'); }
       tick(1);
     }
-    tick(1100); expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(frame()!.style.opacity).toBe('0.55');   // 마지막 판 뒤 3.1 초
+    tick(1100); expect(dot().getAttribute('data-feed-dot')).toBe('late'); expect(frame()!.style.opacity).toBe('');   // 마지막 판 뒤 3.1 초
     tick(7000); expect(dot().getAttribute('data-feed-dot')).toBe('off'); expect(dot().getAttribute('data-tip')).toBe('10초 전 그림');   // 10.1 초
-    expect(pic().tagName).toBe('IMG');   // 마지막 그림은 그대로
+    expect(pic().tagName).toBe('IMG'); expect(frame()!.style.opacity).toBe('');   // 마지막 그림은 그대로
   });
 
   it('로봇 관측 칸에 뎁스 보기 — 조종 허용 없는 내 실기도 받는 연결을 연다(s20) · 그림 전 뎁스 카메라 신호 없음', () => {
@@ -1512,7 +1496,7 @@ describe('로봇 탭 실기 보기 · 조종권과 따로', () => {
     mount('u-kim', ON.map((r) => (r.id === 'r7' ? { ...r, leaseActions: 'take' } : r)), false); serve('r3', 'r7', 'r1'); click(row('Go2-7'));
     expect($('[data-u4-can]')).not.toBeNull();
     click($('.u4 .views .vsel [data-view="depth"]')!);
-    const depth = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/depth')), d0 = depth().length;
+    const depth = () => FakeWS.all.filter((x) => x.url.endsWith('/robots/r7/drive-media/depth_v2')), d0 = depth().length;
     expect(d0).toBe(1);
     act(() => { w.recv({ ...lease('r7', { id: 'u-park', name: '박OO' }, null), lease_actions: 'recall' }); });
     expect($('[data-u4-can]')).toBeNull();   // 조종 → 보기

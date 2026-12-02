@@ -12,7 +12,7 @@ import { FakeWS, lease, state } from './fakeWs';
 import { api } from '../api';
 import { PHONE_HOME } from '../menu';
 import { simTune } from '../phone';
-import { DEPTH_V2_CH, DEPTH_V2_META, NO_SIGNAL, RETRY_MS } from '../drivemedia';
+import { DEPTH_V2_CH, DEPTH_V2_META, DEPTH_V2_OFF, NO_SIGNAL, RETRY_MS } from '../drivemedia';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -45,7 +45,6 @@ const push = (r: string, p: Partial<ScreenState> = {}) => act(() => { st[r] = { 
 
 const base = { version: 'media/1', robot: 'r7', epoch: 1, episode_id: null, mime: 'image/jpeg', t: 'media.video' };
 const v2 = (seq: number, pts: unknown = [{ u: 0.5, v: 0.5, m: 1.8 }]) => ({ ...base, channel: DEPTH_V2_CH, seq, jpeg: 'V2', [DEPTH_V2_META.points]: pts });
-const old = (seq: number) => ({ ...base, channel: 'depth', seq, source: 'go2_depth', jpeg: 'OLD', depth_min_m: 0.2, depth_max_m: 5 });
 const socks = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/robots/r7/drive-media/${ch}`));
 const live = (ch: string) => socks(ch).filter((x) => x.readyState !== 3).pop();
 const ptText = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('[data-sd-depth-pt]')].map((p) => p.textContent);
@@ -85,26 +84,22 @@ describe('W178 PC 로봇 탭 깊이 칸', () => {
     expect(big().textContent).not.toContain('0 m');
   });
 
-  it('서버 V2 꺼짐(4404): 조용히 예전 깊이 · depth_v2 다시 열지 않음 · 글 · 호버 글 없음', () => {
+  it('서버 V2 꺼짐(4404): 같은 빈 칸(옛 깊이 아님) · depth_v2 다시 열지 않음 · 칸 글 · 호버 글 없음 · 섬 한 줄', () => {
     const big = pcDepth();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const n = live(DEPTH_V2_CH)!, before = socks(DEPTH_V2_CH).length;
     act(() => { n.drop(4404); });
     act(() => { vi.advanceTimersByTime(RETRY_MS * 5); });
     expect(socks(DEPTH_V2_CH).length).toBe(before);   // 다시 열기 폭주 없음
-    // 예전 깊이도 아직 없음 = 흐린 그림(FeedNone) · 글 없음 · title 없음
+    // 흐린 그림(FeedNone) · 글 없음 · title 없음
     const none = big().querySelector<HTMLElement>('[data-feed-none="depth"]')!;
     expect(none).not.toBeNull();
     expect(none.textContent).toBe('');
     expect(big().querySelector('[title]')).toBeNull();
     noCodeWords(big());
-    // 예전 깊이 판이 오면 예전 깊이 칸(V2 아님 · 점 없음)
-    const o = live('depth')!;
-    act(() => { o.open(); o.recv(old(1)); });
-    expect(big().querySelector('img[data-sd-depth]')!.getAttribute('src')).toBe('data:image/jpeg;base64,OLD');
-    expect(big().querySelector('[data-depth-mode="v2"]')).toBeNull();
-    expect(ptText(big())).toEqual([]);
-    noCodeWords(big());
+    // 옛 깊이로 돌아가지 않음(팀장 12/03 04:42): 옛 depth 소켓 없음 · 섬 한 줄로만 알림
+    expect(live('depth')).toBeUndefined();
+    expect(document.querySelector('[data-u4-isle-media]')!.textContent).toContain(DEPTH_V2_OFF);
   });
 
   it('현장 3D 가 없는 시뮬 로봇은 depth_v2 를 열지 않는다(실기 길 useDepthFeed 는 실기만 · 시뮬 V2 는 simsense 가 현장 3D 렌더가 있을 때만)', () => {

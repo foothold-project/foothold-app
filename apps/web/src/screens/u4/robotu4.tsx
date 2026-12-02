@@ -24,7 +24,7 @@ import { heatCss, heatPaint, jointHeat } from './jointheat';
 import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
-import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
+import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, depthIsle, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
 import { WebRtcCamera } from '../../cameraWebrtc';
 import { ZERO_HOLD_MS } from '../../fleetunlock';
 import { DriveView, FeedNone, KEY as DRIVE_KEY, MEAS_VY, POSE_WAIT_MS, POSTURE_HALTED, SD_NOTE, canDrive, keepDrive, measLine, measLog, postureHalted, stopConfirmed, stopLine, tokStick, useServerDrive, type Tok } from '../../serverdrive';
@@ -453,7 +453,7 @@ const NoFeed = ({ ch }: { ch: 'rgb' | 'depth'; why?: string }) => <FeedNone ch={
 /** simF = 시뮬 · 데모 깊이(A3 · simsense: 현장 3D 에서 잰 거리 → 실기 V2 와 같은 그림 · 숫자). 현장 3D 가 없는 지도판이면 null → 예전 빈칸 */
 const Feed = ({ fs, ch, big, can, sim, see, simF = null }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean; simF?: DriveFeed | null }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
   : sim && simMedia.on ? (simF ? <DriveView f={simF} ch="depth" big={big} quiet /> : <FeedNone ch="depth" label={SIM_DEPTH_NONE} />)   // W172: 이름 붙은 빈칸(D7)도 글 없이 그림만 · 읽기 도구에만 「깊이 · 서버가 아직 보내지 않음」
-  : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} quiet />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69) · 그림 없으면 FeedNone(W172)
+  : <DriveView f={fs[ch]} ch={ch} big={big} quiet />);   // 실기 깊이 = 서버 V2 판만(옛 겹쳐 보기 없음 · 팀장 12/03 04:42) · 그림 없으면 FeedNone(W172)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
 /** feed = 그릴 판(A3): 실기는 받은 odom 판을 쌓은 것(lidaracc), 시뮬 · 데모는 현장 3D 에서 잰 점을 쌓은 것(simsense) · 둘 다 없으면 받은 판 그대로 */
 const Lidar = ({ feed, compact = false, sim = false, go2 = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
@@ -1739,7 +1739,9 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const alignWeakTxt = weak ? ALIGN_WEAK_LINE : '';
   // W133 결정 (가)(mai 03:56): 카메라 · 라이다 칸은 「… 신호 없음」 한 줄 · 사람이 할 일이 있는 까닭만 섬 한 줄(랜선 · 현장 승인). 「보기만 하는 로봇」 · 시뮬 「서버 위치 없음」 은 버림
   //  섬 한 줄(W149 · run6 R-11): 서버 끊김이면 끊김 줄 하나 · 연결 전 · 끊긴 실기면 「로봇 연결 안 됨」(주의 줄)이 더 급해 「현장 승인 뒤 보임」 은 뺌
-  const mediaTxt = line?.at === 'link' ? '' : o.fs.fault ? MEDIA_FAULT : !can && see && !r.sim && r.online && !hasPicture(o.fs.rgb) && !!driveFeedText(o.fs.rgb, 'rgb') ? FIELD_LATER : '';
+  //  깊이 보기(실기): 서버 V2 꺼짐(4404) · 늦음(마지막 판 그대로)은 칸 위 글 · 흐림 대신 섬 한 줄(팀장 12/03 04:42)
+  const mediaTxt = line?.at === 'link' ? '' : o.fs.fault ? MEDIA_FAULT : !can && see && !r.sim && r.online && !hasPicture(o.fs.rgb) && !!driveFeedText(o.fs.rgb, 'rgb') ? FIELD_LATER
+    : o.view === 'depth' && !r.sim && (can || see) ? depthIsle(o.fs.depth) : '';
   // 목표점 한 줄이 내 조종 알약(로봇 탭 「내가 조종 중」 · 큰 보기 키 안내 「조종 중」)을 대신함 = 섬 한 줄(mai 01:13 · 정지 · 경고 · 주의 · 리모컨이 있으면 그쪽이 먼저)
   const goalOwns = !!goalRow && mine && !isleLead && !cautionRow && !remote;
   const leaseRow = !!leaseEl && !goalOwns && (remote || (!isleLead && !cautionRow && !alignWeakTxt && !mediaTxt));

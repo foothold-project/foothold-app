@@ -400,8 +400,12 @@
 .u4 .right[data-u4-zoom] .u4-splat-status{right:446px}
 /* W58 큰 칸 깊이(mai 12:22): 그림은 카메라 큰 칸처럼 칸을 꽉(겹 칸은 카메라 때처럼 위에 얹음) · 범례는 그림 아래쪽 안 · 정지 단추(오른쪽 16 + 132) 왼쪽 끝 전까지 */
 /* W69: 깊이 오른쪽 아래 작은 칸은 정지 칸(오른쪽 16 · 폭 132) 왼쪽 · 옛 판: 범례 한 줄 right 160px */
-.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px, calc((100cqw - min(100cqw, 100cqh * var(--har, 1.3333))) / 2 + 10px))}
-.u4 .right[data-u4-zoom] .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(24px, calc((100cqw - min(100cqw, 100cqh * var(--har, 1.3333))) / 2 + 10px));bottom:max(24px, calc((100cqh - min(100cqh, 100cqw / var(--har, 1.3333))) / 2 + 10px))}
+/* 큰 보기 맞춤(팀장 12/03 04:44 「깊이랑 카메라 Fit 하게」): 카메라(받은 그림 · WebRTC) · 깊이 V2(실기 · 시뮬 · 데모) 모두 칸을 빈 띠 없이 덮음(cover · 가운데 · 넘치는 쪽 잘림).
+   두 그림 비율이 같으면(V2 = 앞 카메라 판에서 만듦) 같은 자리 · 같은 잘림 · 가운데 거리 숫자(u · v = 0.5)는 잘림 뒤에도 화면 가운데 */
+.u4 .mapv[data-u4-big] :is(img,video).dv-video{object-fit:cover!important}
+.u4 .mapv[data-u4-big] .dv-depth-frame{width:max(100cqw, 100cqh * var(--ar, 1.3333))}
+/* 깊이 보기의 유리 칸 · 단추(팀장 12/03 04:42 「색에 묻힘」): 카메라 · 라이다 보기 때처럼 어두운 유리 — 뒤 색을 빼고(saturate 0) 어둡게 비침 */
+.u4:has(.mapv[data-u4-big="depth"]) :is(.g, .stick, .act span){backdrop-filter:blur(22px) saturate(0) brightness(.6);-webkit-backdrop-filter:blur(22px) saturate(0) brightness(.6)}
 /* W68 지도 위치 맞추기(팀장 12:32): 3D 칸 아래 글 옆 단추 · 보기 칸 안 맞추기 칸(제목 줄 왼쪽 위 · 판 왼쪽 · 오른쪽 위 작은 칸(라이다) 아래 단추 줄). 정지 칸(오른쪽 아래 vslot)과 겹치지 않게 위로 붙임 */
 .u4 .u4-al-open{font-family:inherit;cursor:pointer;color:#00c389;border-color:rgba(0,195,137,.55)}
 .u4 .u4-al-open::before{display:none}

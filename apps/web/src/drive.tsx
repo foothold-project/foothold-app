@@ -856,7 +856,7 @@ const Ic = ({ s, children }: { s: number; children: ReactNode }) => <svg classNa
  *  fs 가 없으면(서버 경유가 아닌 로봇) 연결 시도 없이 같은 꼴. 지도 칸 = 라이다 한 판을 위에서 본 그림(지도 만들기는 지도 탭) */
 type Fs = Record<'rgb' | 'lidar' | 'depth', DriveFeed>;
 function Video({ fs, depth, small, bright }: { fs: Fs | null; depth?: boolean; small?: boolean; bright?: boolean }) {
-  if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} under={depth && hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} quiet />;
+  if (fs) return <DriveView f={depth ? fs.depth : quietFeed(fs.rgb)} ch={depth ? 'depth' : 'rgb'} big={!small} bright={bright} quiet />;
   return <FeedNone ch={depth ? 'depth' : 'rgb'} label={depth ? '깊이 영상' : '카메라 영상'} />;   // 서버 경유가 아닌 로봇: 같은 칸 받는 중 빈 상태와 같은 흐린 카메라 꼴 · 글 없음(W171)
 }
 /** site = 폰 작은 지도(시안 u1_2 .mm · W31): 로봇 위치에 현장 판이 있으면 PC 로봇 탭 지도 칸(robotu4 SiteMini · 받는 대로)을 깔고 그 위에 같은 축척 · 로봇 가운데로 라이다.

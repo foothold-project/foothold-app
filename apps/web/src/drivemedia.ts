@@ -126,25 +126,29 @@ export const closedText = (code: number | undefined): string | null =>
   : code === 4401 ? '로그인이 끝나 영상을 받지 않습니다 · 다시 로그인한 뒤 여세요'
   : code === 4403 ? MEDIA_DENIED   // 권한 없음 · 로봇 자격 잃음 · 접속 주소(Origin) 거부 — 서버(S17)가 reason 을 싣지 않아 가를 수 없어 두 까닭을 다 말함
   : code === 1008 ? '서버가 이 영상 채널을 받지 않습니다'
+  : code === 4404 ? DEPTH_V2_OFF   // depth_v2 만: 서버에 V2 일꾼이 없음(설정 없음 · GPU 없음 · 일꾼 실패) — 이번 서버 실행 동안 그대로
   : `서버가 영상 연결을 닫았습니다 (코드 ${code})`;
 /** 화면이 실제로 받은 주기(W49 · mai 11:10 실서버 Go2 X: 로봇이 보낸 LiDAR 15.4 Hz 인데 브라우저는 1.9 Hz).
  *  로봇 · 채널마다 그린 새 판의 받은 시각을 최근 RX_WINDOW_MS 만 둔다. 같은 판(epoch · 순번)을 두 칸의 소켓이 함께 받아도 한 번만 센다 */
 export const RX_WINDOW_MS = 5000;
+/** 느린 깊이 그림(실기 V2 0.4 ~ 2 장/초 · 판 사이 3 초 넘김도 흔함)의 창 · 멈춤 문턱: 5 초 창이면 판이 둘 아래로 떨어져 「재지 않음」 과 값 사이를 오갔다(팀장 12/03 04:42) */
+export const RX_SLOW_MS = 10_000;
 const RX = new Map<string, { t: number; k: string }[]>();
 export function noteRx(robot: string, ch: DriveCh | DepthV2Ch, k: string, t = performance.now()) {
   const key = `${robot}\n${ch}`, a = RX.get(key) ?? [];
   if (a.some((x) => x.k === k)) return;
   a.push({ t, k });
-  while (a.length && t - a[0].t > RX_WINDOW_MS) a.shift();
+  while (a.length && t - a[0].t > RX_SLOW_MS) a.shift();
   RX.set(key, a);
 }
-/** 받은 주기(Hz · fps) = 창 안 판 수 - 1 / 첫 판 ~ 끝 판 시간. 판이 둘 미만이거나, 끝 판 뒤로 평소 간격 두 배(최소 STALE_MS)가 지나면 null(「없음」) */
-export function rxRate(robot: string, ch: DriveCh, at = performance.now()): number | null {
-  const a = (RX.get(`${robot}\n${ch}`) ?? []).filter((x) => at - x.t <= RX_WINDOW_MS && x.t <= at);
+/** 받은 주기(Hz · fps) = 창 안 판 수 - 1 / 첫 판 ~ 끝 판 시간. 판이 둘 미만이거나, 끝 판 뒤로 평소 간격 두 배(최소 STALE_MS)가 지나면 null(「없음」).
+ *  slow = 느린 깊이 그림: 창 RX_SLOW_MS · 끝 판 뒤 RX_SLOW_MS 까지 값을 유지(그림도 그동안 마지막 판을 그대로 둠) */
+export function rxRate(robot: string, ch: DriveCh | DepthV2Ch, at = performance.now(), slow = false): number | null {
+  const win = slow ? RX_SLOW_MS : RX_WINDOW_MS, a = (RX.get(`${robot}\n${ch}`) ?? []).filter((x) => at - x.t <= win && x.t <= at);
   if (a.length < 2) return null;
   const span = a[a.length - 1].t - a[0].t;
   if (!(span > 0)) return null;
-  if (at - a[a.length - 1].t > Math.max(STALE_MS, (2 * span) / (a.length - 1))) return null;
+  if (at - a[a.length - 1].t > (slow ? RX_SLOW_MS : Math.max(STALE_MS, (2 * span) / (a.length - 1)))) return null;
   return ((a.length - 1) * 1000) / span;
 }
 /** sim = 이 로봇이 시뮬(simMedia.on 이면 SIM_CH 만 열음) · demo = 데모 로봇(같은 채널 규칙 · 빈칸 글만 DEMO_*). 닫힘 코드 규칙은 실기와 같음(closedText) */
@@ -250,18 +254,21 @@ export function useFeedClock(on = true) {
   useEffect(() => { if (!on) return; const i = setInterval(() => tick((n) => n + 1), 250); return () => clearInterval(i); }, [on]);
 }
 
-/** 실기 깊이 칸(W122): depth_v2 와 예전 깊이를 함께 받아 v2 가 새것이면 v2, 아니면 예전 깊이(새것) · 둘 다 멈췄으면 더 최근 그림 · 그림이 없으면 예전 깊이의 글.
- *  멈춤 판정은 예전 그대로(whyNot · STALE_MS 2 초 · 시계는 useFeedClock). 시뮬 · 데모는 v2 를 열지 않음(예전 그대로) */
+/** 깊이 칸(W122 · 팀장 12/03 04:42 「이전껀 에러 같으니 버려」): 실기는 depth_v2 하나만 받는다. 옛 깊이(depth · 주황 덮개)로 돌아가지 않음.
+ *  V2 판이 늦으면 받아 둔 마지막 판을 그대로 둔다(흐림 · 깜박임 없음 · 늦음은 섬 한 줄). 서버 V2 꺼짐(4404)은 그림 없는 같은 칸 + 섬 한 줄(DEPTH_V2_OFF).
+ *  시뮬 · 데모는 이 소켓을 열지 않음(robotu4 useSimDepth 가 같은 꼴 DriveFeed 를 만든다) */
 export function useDepthFeed(robot: string, on: boolean, sim = false, demo = false): DriveFeed {
-  const real = !sim && !demo, old = useDriveFeed(robot, 'depth', on, sim, demo), v2 = useDriveFeed(robot, DEPTH_V2_CH, on && real, sim, demo);
+  const real = !sim && !demo, f = useDriveFeed(robot, DEPTH_V2_CH, on && real, sim, demo);
   useFeedClock(on && real);
-  return real ? pickDepth(v2, old) : old;
+  return f;
 }
-export function pickDepth(v2: DriveFeed, old: DriveFeed, at = performance.now()): DriveFeed {
-  if (!hasPicture(v2)) return old;
-  if (whyNot(v2, at) === null) return v2;
-  if (hasPicture(old) && (whyNot(old, at) === null || old.at > v2.at)) return old;
-  return v2;
+export const DEPTH_V2_OFF = '서버의 깊이 그림이 꺼져 있습니다';
+/** 깊이 그림이 늦음(마지막 판 그대로 · 섬 한 줄): 점이 노랑 · 회색(feedTone)인데 그림이 있을 때 */
+export const DEPTH_LATE = '깊이 그림 늦음 · 마지막 그림';
+/** 깊이 칸 섬 한 줄: 서버 V2 꺼짐 · 늦음. 받는 중이거나 그림도 까닭도 없으면 '' */
+export function depthIsle(f: Feed, at = performance.now()) {
+  if (f.why === DEPTH_V2_OFF) return DEPTH_V2_OFF;
+  return hasPicture(f) && at - f.at > LATE_MS ? DEPTH_LATE : '';   // 판 사이 1 초마다 오는 「새 자료 없음」 상태(state none)로는 늦음이라 하지 않음 — 받은 지 LATE_MS 넘을 때만
 }
 
 /** 지금 그림이 아닌 까닭 — 받는 중이고 새것이면 null */
@@ -291,7 +298,8 @@ export type FeedTone = 'live' | 'late' | 'off';
  *  10 초까지 늦음, 그 뒤 끊김. 연결이 닫히거나 로봇이 «새 자료 없음» 을 알리면(state 가 live 아님) 바로 끊김. 주기 · 크기(160 × 120 · 320 × 240 · 10 장/초)에 매이지 않음 */
 export const LATE_MS = 3000, OFF_MS = 10_000;
 export function feedTone(f: Feed, at = performance.now()): FeedTone {
-  if (f.state !== 'live' || !hasPicture(f)) return 'off';
+  // 깊이 V2 판(v2): 판 사이에 오는 「새 자료 없음」 · 끊김 상태로 바로 회색이 되지 않음 — 받은 뒤 시간만으로(느린 V2 에서 점이 깜박였음 · 팀장 12/03 04:42)
+  if (!hasPicture(f) || (f.state !== 'live' && !(f as DriveFeed).v2)) return 'off';
   const age = at - f.at;
   return age <= LATE_MS ? 'live' : age <= OFF_MS ? 'late' : 'off';
 }
