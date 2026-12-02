@@ -114,6 +114,7 @@ def create_app(settings, launcher=None):
                 items.append(dict(id=w.id, name=w.name, description=w.description, env=C.SIM_WORLD_ENVS.get(world, 'site')))
         return dict(worlds=items,
                     slots=[rid for rid, slot in settings.slots.items() if slot.org_id == org_id],
+                    dynamic_slots=settings.dynamic_org == org_id,
                     max_robots=1 if manager.launcher.real else settings.max_robots,
                     manager_instance_id=app.state.instance_id,
                     launcher='native-single' if manager.launcher.real else getattr(manager.launcher, 'label', 'fake'))

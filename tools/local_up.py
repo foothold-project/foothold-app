@@ -35,7 +35,7 @@ from docker import seed  # noqa: E402  (stdlib only at import time)
 
 # Values from the developer's machine must not reach the local server.
 DROPPED = ('FH_SIM_MANAGER_URL', 'FH_SIM_AUTH_FILE', 'FH_PHONE_PASS_KEYS', 'FH_SERVER_DRIVE_ROBOTS',
-           'FH_TUNNEL_ORIGIN', 'FH_MIGRATE_DATABASE_URL', 'FH_BOOTSTRAP_DATABASE_DSN')
+           'FH_TUNNEL_ORIGIN', 'FH_MIGRATE_DATABASE_URL', 'FH_BOOTSTRAP_DATABASE_DSN', 'FH_SIM_PASS_KEY_FILE')
 
 
 def default_path(variable, fallback):
@@ -226,9 +226,9 @@ def check_weak_joints(values):
 def sim_setup(repository, values, data):
     """Private files for simmgr with the local MuJoCo backend.
 
-    Default: one slot = the seeded robot, world collapsed-house-v2. FH_SIM_WORLD names another
-    world (plant_a: the server sends its approved map bindings) and FH_SIM_SLOTS 1..9 adds slots.
-    Up to 8 robots run concurrently."""
+    FH_SIM_MAX_ROBOTS enables on-demand slots with a separate concurrent limit.
+    Existing catalogue entries retain their IDs and pass keys. FH_SIM_SLOTS is the
+    legacy fixed local stack option. FH_SIM_WORLD defaults to collapsed-house-v2."""
     if not (Path(repository) / 'apps/simmgr/mujoco_launcher.py').exists():
         raise SystemExit('--sim mujoco 는 simmgr 로컬 MuJoCo 백엔드 (#594) 가 들어간 저장소에서만 됩니다')
     check_weak_joints(values)
@@ -242,25 +242,43 @@ def sim_setup(repository, values, data):
     folder = Path(data) / 'sim'
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     org = values['FH_ORG_ID']
+    capacity = os.environ.get('FH_SIM_MAX_ROBOTS') or values.get('FH_SIM_MAX_ROBOTS')
     count = os.environ.get('FH_SIM_SLOTS') or values.get('FH_SIM_SLOTS') or '1'
+    if capacity is not None and (not capacity.isdigit() or not 1 <= int(capacity) <= 19):
+        raise SystemExit('FH_SIM_MAX_ROBOTS 는 1..19 (MuJoCo 동시 실행 수)')
     if not count.isdigit() or not 1 <= int(count) <= 9:
         raise SystemExit('FH_SIM_SLOTS 는 1..9 (MuJoCo 로컬 등록 수)')
     world = os.environ.get('FH_SIM_WORLD') or values.get('FH_SIM_WORLD') or 'collapsed-house-v2'
     robots = [str(seed.sim_robot_id(UUID(org)))] + [str(extra_sim_robot_id(UUID(org), n))
                                                     for n in range(2, int(count) + 1)]
     secret = lambda size: base64.urlsafe_b64encode(os.urandom(size)).rstrip(b'=').decode()
+    catalog_file = folder / 'catalog.json'
+    if capacity is not None and catalog_file.exists():
+        # Preserve legacy registered IDs, keys and configured demo starts during migration.
+        old_slots = json.loads(catalog_file.read_text())['slots']
+        robots = [slot['robot_id'] for slot in old_slots if slot['org_id'] == org] or robots
     catalog = {'worlds': [{'id': item, 'name': '무너진 집 (MuJoCo)' if item == 'collapsed-house-v2' else item + ' (MuJoCo)',
                            'world_file': '/nonexistent/mujoco', 'map_file': '/nonexistent/mujoco'}
                           for item in world.split(',')],  # connected worlds: one key per spawn floor
                'slots': catalog_slots(org, robots, slot_spawns(os.environ.get('FH_SIM_SPAWNS') or values.get('FH_SIM_SPAWNS'),
                                                                robots, world.split(',')), int(values['FH_SIM_PORT']))}
-    catalog_file = folder / 'catalog.json'
     if catalog_file.exists() and json.loads(catalog_file.read_text()) != catalog:
         catalog_file.unlink()  # organization/world/slots changed; derived, holds no secret
+    dynamic = {}
+    if capacity is not None:
+        key = folder / 'dynamic-pass.key'
+        if not key.exists():
+            try:
+                with os.fdopen(os.open(key, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), 'wb') as stream:
+                    stream.write(os.urandom(32))
+            except FileExistsError:
+                pass
+        dynamic = {'FH_SIM_DYNAMIC_ORG': org, 'FH_SIM_PASS_KEY_FILE': str(key)}
     passes = folder / 'pass-keys.json'
     return {'FH_SIM_AUTH_FILE': private_file(folder / 'service.key', secret(32)),
             'FH_PHONE_PASS_KEYS': update_pass_keys(passes, robots, secret),
-            'max_robots': str(min(len(robots), 8)),
+            'max_robots': capacity or str(min(len(robots), 8)),
+            **dynamic,
             **{key: os.environ.get(key) or values[key] for key in POLICY_KEYS if os.environ.get(key) or values.get(key)},
             'FH_SIM_CATALOG': private_file(catalog_file, json.dumps(catalog, ensure_ascii=False)),
             'FH_SIM_SRC': source, 'SIM_RUN_DIR': str(folder / 'runs'),
@@ -280,6 +298,7 @@ def simmgr_env(repository, values, sim):
         'FH_SIM_LOCAL_BACKEND': 'mujoco', 'FH_SIM_AGENT_PYTHON': sys.executable,
         'FH_SIM_SRC': sim['FH_SIM_SRC'], 'SIM_RUN_DIR': sim['SIM_RUN_DIR'],
         'FH_SIM_MAX_ROBOTS': sim.get('max_robots', '1'),
+        **{key: sim[key] for key in ('FH_SIM_DYNAMIC_ORG',) if key in sim},
         **{key: sim[key] for key in POLICY_KEYS if key in sim},
         # A24 로봇 이름 부르기: 켠 사람이 둔 FOOTHOLD_VOICE_* 만 시뮬 에이전트까지 (mujoco_launcher SIM_KEYS).
         **{key: value for key, value in os.environ.items() if key.startswith('FOOTHOLD_VOICE_')},
@@ -342,6 +361,8 @@ def server_env(values, passwords, data, sim=None):
         env.update({'FH_SIM_MANAGER_URL': f"http://127.0.0.1:{values['FH_SIM_PORT']}",
                     'FH_SIM_AUTH_FILE': sim['FH_SIM_AUTH_FILE'], 'FH_PHONE_PASS_KEYS': sim['FH_PHONE_PASS_KEYS'],
                     'FH_SIM_EXTRA_PORTS': values['FH_API_PORT']})
+        if 'FH_SIM_PASS_KEY_FILE' in sim:
+            env['FH_SIM_PASS_KEY_FILE'] = sim['FH_SIM_PASS_KEY_FILE']
     return env
 
 

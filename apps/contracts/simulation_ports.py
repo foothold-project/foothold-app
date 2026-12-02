@@ -2,6 +2,9 @@
 import os
 
 
+LOCAL_AGENT_PORTS = range(9430, 9450)
+
+
 def extra_ports_from_env(env=None):
     env = os.environ if env is None else env
     raw = env.get('FH_SIM_EXTRA_PORTS', '')
@@ -19,4 +22,4 @@ def allowed_ports(extra_ports=()):
     if any(type(port) is not int or not 1 <= port <= 65535 or port in (8453, 8792)
            for port in extra_ports):
         raise ValueError('invalid or protected simulation port')
-    return frozenset(range(9430, 9450)).union(extra_ports)
+    return frozenset(LOCAL_AGENT_PORTS).union(extra_ports)

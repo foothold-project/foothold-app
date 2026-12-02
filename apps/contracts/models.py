@@ -4775,7 +4775,7 @@ class SimStartPoint(Contract):
 
 
 class SimStartRequest(SimWorldStart):
-    robot_id: UUID
+    robot_id: UUID | None = Field(default=None, description="Omit to allocate a new local simulation robot.")
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
     name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
         description='로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.')
@@ -4840,6 +4840,7 @@ class SimVitalsStart(Contract):
 
 
 class SimProvision(SimStartRequest):
+    robot_id: UUID
     map_bindings: list[SimMapBinding] = Field(default_factory=list, max_length=3)
     vitals: SimVitalsStart | None = Field(default=None, description='같은 몸을 다시 띄울 때 마지막 배터리 · 관절 온도. 없으면 시뮬 기본값.')
     generation: int = Field(ge=1, le=9223372036854775807)
@@ -4849,11 +4850,12 @@ class SimProvision(SimStartRequest):
 
 
 class SimCatalog(Contract):
-    model_config = ConfigDict(json_schema_extra=optional_response_fields('available_slots'))
+    model_config = ConfigDict(json_schema_extra=optional_response_fields('available_slots', 'dynamic_slots'))
     worlds: list[SimWorld]
     slots: list[UUID]
     available_slots: list[UUID] = Field(default_factory=list, description='Unclaimed start candidates with a provisioned pass key. Snapshot only.')
-    max_robots: int = Field(ge=1, le=8)  # MuJoCo local up to 8; native Gazebo stays 1..2 in simmgr config
+    dynamic_slots: bool = False
+    max_robots: int = Field(ge=1, le=19)  # One reserved manager port in the local MuJoCo range
     launcher: Literal['fake', 'native-single', 'mujoco-local']
     manager_instance_id: UUID | None = None
 

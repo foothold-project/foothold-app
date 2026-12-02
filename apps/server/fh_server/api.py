@@ -144,6 +144,7 @@ class Settings:
     ws_origin: tuple[str, ...] = ()
     files_root: str = '/var/lib/foothold/files'
     phone_pass_keys: str | None = None
+    sim_pass_key_file: str | None = None
     simmgr_url: str | None = None
     simmgr_auth_file: str | None = None
     tunnel_origin: str | None = None
@@ -178,6 +179,7 @@ class Settings:
                    ws_origin=os.environ.get('FH_WS_ORIGIN'),
                    files_root=os.environ.get('FH_FILES_ROOT', '/var/lib/foothold/files'),
                    phone_pass_keys=os.environ.get('FH_PHONE_PASS_KEYS'),
+                   sim_pass_key_file=os.environ.get('FH_SIM_PASS_KEY_FILE'),
                    push_vapid_key_file=os.environ.get('FH_PUSH_VAPID_KEY_FILE'),
                    push_vapid_subject=os.environ.get('FH_PUSH_VAPID_SUBJECT'),
                    camera_turn_url=os.environ.get('FH_GO2_WEBRTC_TURN_URL'),
@@ -354,7 +356,7 @@ def protect_last_admin(db, user, values=None, *, archive=False):
 
 def create_app(settings: Settings | None = None):
     settings = settings or Settings.from_env()
-    issuer = phone_pass.Issuer(phone_pass.load_keys(settings.phone_pass_keys), fail)
+    issuer = phone_pass.Issuer(phone_pass.load_keys(settings.phone_pass_keys), fail, sim_key_file=settings.sim_pass_key_file)
     push_sender = web_push.load_sender(settings.push_vapid_key_file, settings.push_vapid_subject)
     # 12/01 8840 hang: a waiter on a row lock or on this pool holds one of anyio's
     # 40 request threads while the lock/connection holder waits for a thread to

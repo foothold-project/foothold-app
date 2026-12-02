@@ -129,6 +129,11 @@
       "title": "Available Slots",
       "type": "array"
     },
+    "dynamic_slots": {
+      "default": false,
+      "title": "Dynamic Slots",
+      "type": "boolean"
+    },
     "launcher": {
       "enum": [
         "fake",
@@ -152,7 +157,7 @@
       "title": "Manager Instance Id"
     },
     "max_robots": {
-      "maximum": 8,
+      "maximum": 19,
       "minimum": 1,
       "title": "Max Robots",
       "type": "integer"

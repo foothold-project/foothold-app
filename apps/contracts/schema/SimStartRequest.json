@@ -91,9 +91,18 @@
       "title": "Name"
     },
     "robot_id": {
-      "format": "uuid",
-      "title": "Robot Id",
-      "type": "string"
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Omit to allocate a new local simulation robot.",
+      "title": "Robot Id"
     },
     "spawn_floor_id": {
       "anyOf": [
@@ -132,8 +141,7 @@
     }
   },
   "required": [
-    "world_id",
-    "robot_id"
+    "world_id"
   ],
   "title": "SimStartRequest",
   "type": "object"

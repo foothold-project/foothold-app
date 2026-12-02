@@ -17,17 +17,22 @@ def b64(raw):
     return base64.urlsafe_b64encode(raw).rstrip(b'=').decode('ascii')
 
 
-def load_keys(path):
-    if path is None:
-        return {}
+def read_private(path, max_bytes):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
     with os.fdopen(fd, 'rb') as source:
         info = os.fstat(source.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.geteuid():
             raise ValueError('phone key file requires process ownership and private regular file')
-        raw = source.read(1048577)
-    if len(raw) > 1048576:
+        raw = source.read(max_bytes + 1)
+    if len(raw) > max_bytes:
         raise ValueError('phone key file too large')
+    return raw
+
+
+def load_keys(path):
+    if path is None:
+        return {}
+    raw = read_private(path, 1048576)
     def unique(pairs):
         result = {}
         for key, value in pairs:
@@ -130,8 +135,18 @@ def reserved_count(db, org_id, robot_id, current):
 
 
 class Issuer:
-    def __init__(self, keys, fail, clock=time.time):
+    def __init__(self, keys, fail, clock=time.time, *, sim_key_file=None):
         self.keys, self.fail, self.clock = keys, fail, clock
+        self.sim_key = None if sim_key_file is None else read_private(sim_key_file, 32)
+        if self.sim_key is not None and len(self.sim_key) != 32:
+            raise ValueError('local simulation pass seed must contain 32 random bytes')
+
+    def key_for(self, robot_id, *, sim_org=None):
+        entry = self.keys.get(str(robot_id))
+        if entry is None and self.sim_key is not None and sim_org is not None and robot_id.version == 4:
+            key = hmac.digest(self.sim_key, b'fh-local-sim-pass/v1:' + sim_org.bytes + robot_id.bytes, 'sha256')
+            entry = ('sim-local', {'sim-local': key})
+        return entry
 
     def deny(self, db, user, status, code, retry_after=None, *, limit=None):
         current = self.clock()
@@ -182,7 +197,7 @@ class Issuer:
         reserved_rows, reserved_bytes = reserved_usage(db,user.org_id,robot.id,current)
         if reserved_rows + 1 > MAX_REVOCATIONS or reserved_bytes + MAX_REVOCATION_FRAME > MAX_REVOCATION_BYTES:
             self.deny(db,user,503,'PASS_REVOCATION_CAPACITY',600)
-        entry = self.keys.get(str(robot.id))
+        entry = self.key_for(robot.id, sim_org=robot.org_id if robot.simulation is True else None)
         if entry is None:
             self.deny(db, user, 503, 'PASS_KEY_MISSING')
         live = list(db.scalars(select(PhonePass).where(PhonePass.org_id == user.org_id,

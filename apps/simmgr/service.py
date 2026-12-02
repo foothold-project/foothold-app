@@ -5,10 +5,12 @@ from datetime import datetime, timedelta, timezone
 import logging
 import math
 import os
+import socket
 from uuid import UUID
 
 from apps.contracts.models import SIM_WORLD_ENVS, SimWorldStart
 
+from .config import Slot
 from .launcher import FakeLauncher, NativeLauncher
 from .environment import validate_control_environment
 from .native_catalogue import WorldValidationError
@@ -190,6 +192,24 @@ class Manager:
         return [{k: v for k, v in row.items() if k != 'org_id'}
                 for row in self.expired.values() if row['org_id'] == org_id]
 
+    def available_port(self, preferred=None):
+        occupied = {row.slot.port for row in self.robots.values()}
+        ports = self.settings.dynamic_ports
+        if preferred in ports:
+            ports.remove(preferred)
+            ports.insert(0, preferred)
+        for port in ports:
+            if port in occupied:
+                continue
+            with socket.socket() as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    probe.bind((self.settings.agent_host, port))
+                except OSError:
+                    continue
+            return port
+        raise SimError('SIM_ROBOT_LIMIT')
+
     async def add(self, world_id, robot_id, owner_id, org_id, agent_token, generation, spawn_floor_id=None, map_bindings=(),
                   vitals=None, spawn=None):
         async with self.lock:
@@ -199,7 +219,8 @@ class Manager:
                 if str(UUID(value)) != value:
                     raise SimError('SIM_IDENTITY_INVALID', 400)
             slot = self.settings.slots.get(robot_id)
-            if slot is None or slot.org_id != org_id:
+            if ((slot is None and (self.settings.dynamic_org != org_id or UUID(robot_id).version != 4))
+                    or (slot is not None and slot.org_id != org_id)):
                 raise SimError('SIM_SLOT_NOT_FOUND', 404)
             if generation <= self.removed_generation.get(robot_id, 0):
                 raise SimError('SIM_GENERATION_STALE')
@@ -228,6 +249,10 @@ class Manager:
                 except WorldValidationError as error:
                     raise SimError(error.code, 400) from None
                 spawn = [float(v) for v in spawn]
+            if slot is None:
+                slot = Slot(robot_id, org_id, '/nonexistent/key', '/nonexistent/replay', self.available_port())
+            elif self.settings.dynamic_org == org_id:
+                slot = replace(slot, port=self.available_port(slot.port))
             row = Robot(slot, owner_id, world_id, 'STARTING', generation, spawn_floor_id)
             self.starting = row
             try:

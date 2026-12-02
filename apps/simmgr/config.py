@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from .environment import validate_control_environment
 from foothold_agent.phone.origins import with_tunnel_origin
 from apps.contracts.models import SimWorld
-from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
+from apps.contracts.simulation_ports import LOCAL_AGENT_PORTS, allowed_ports, extra_ports_from_env
 
 
 @dataclass(frozen=True)
@@ -73,6 +73,14 @@ class Settings:
     # Robots one person may own at once (SIM_OWNER_LIMIT). 1 everywhere; MuJoCo local demo may raise it
     # (app-design-lx 11/28 12:41) up to the robot cap.
     max_per_owner: int = 1
+    dynamic_org: str | None = None
+
+    @property
+    def dynamic_ports(self):
+        reserved = {self.port, *self.extra_ports}
+        legacy = {slot.port for slot in self.slots.values()}
+        return sorted((port for port in LOCAL_AGENT_PORTS if port not in reserved),
+                      key=lambda port: (port in legacy, port))
 
     @property
     def unit_runtime_seconds(self):
@@ -95,6 +103,12 @@ class Settings:
         # fake 2 for namespace/topic/port planning). A local MuJoCo agent is one Node + one Python process
         # per robot with no ROS graph; local integration allows 4 (demo-day 11/28, not a product decision).
         robot_cap = 8 if self.local_backend == "mujoco" else 2
+        if self.dynamic_org is not None:
+            if self.local_backend != 'mujoco' or str(UUID(self.dynamic_org)) != self.dynamic_org:
+                raise ValueError('dynamic simulation requires an explicit local MuJoCo organization')
+            if any(slot.org_id != self.dynamic_org for slot in self.slots.values()):
+                raise ValueError('dynamic simulation only supports its configured organization')
+            robot_cap = min(19, len(self.dynamic_ports))
         slot_cap = 9 if self.local_backend == 'mujoco' else robot_cap
         if self.local_backend not in (None, 'mujoco') or (self.local_backend and self.real):
             raise ValueError('local backend must be mujoco and never with the native launcher')
@@ -106,7 +120,7 @@ class Settings:
         if self.host != '127.0.0.1' or type(self.port) is not int or self.port not in ports_allowed:
             raise ValueError('manager requires loopback and approved port range')
         if not 32 <= len(self.secret) <= 256 or not self.secret.isascii() or any(ord(c) < 33 for c in self.secret) or not 1 <= self.max_robots <= robot_cap:
-            raise ValueError('private service credential and robot cap 1..2 required')
+            raise ValueError(f'private service credential and robot cap 1..{robot_cap} required')
         if type(self.max_per_owner) is not int or not 1 <= self.max_per_owner <= (robot_cap if self.local_backend == 'mujoco' else 1):
             raise ValueError('max_per_owner is 1, or 1..robot cap for the local MuJoCo backend')
         if not self.worlds or not self.slots or len(self.slots) > slot_cap:
@@ -164,4 +178,5 @@ class Settings:
                    arrival_pose_max_age_s=(float(env['FH_RUN_ARRIVAL_POSE_MAX_AGE_S'])
                        if 'FH_RUN_ARRIVAL_POSE_MAX_AGE_S' in env else None),
                    local_backend=env.get('FH_SIM_LOCAL_BACKEND') or None,
-                   max_per_owner=int(env.get('FH_SIM_MAX_PER_OWNER', '1')))
+                   max_per_owner=int(env.get('FH_SIM_MAX_PER_OWNER', '1')),
+                   dynamic_org=env.get('FH_SIM_DYNAMIC_ORG') or None)

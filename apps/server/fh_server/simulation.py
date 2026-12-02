@@ -15,7 +15,7 @@ from urllib.request import Request, build_opener, ProxyHandler, HTTPRedirectHand
 from uuid import UUID, uuid4
 
 from fastapi import Response
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from .floor_maps import approved_bindings
 from . import sim_maps
@@ -23,7 +23,7 @@ from apps.contracts import models as C
 from apps.contracts.simulation_ports import allowed_ports, extra_ports_from_env
 from .map_files import cell_free, gray_pixels
 from .maps import bounded_features, within_map
-from .models import Building, Event, Floor, MapVersion, Robot, Upload, now
+from .models import Building, Event, Floor, MapVersion, Robot, Upload, User, now
 from .zones import inside_polygon
 from . import phone_pass
 from .security import digest, token
@@ -292,6 +292,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         unavailable = {row.id for row in rows if row.org_id != user.org_id or not row.simulation
                        or row.sim_state != 'IDLE' or row.owner_user_id is not None}
         catalogue.available_slots = [slot for slot in catalogue.slots if slot not in unavailable and str(slot) in issuer.keys]
+        catalogue.dynamic_slots = catalogue.dynamic_slots and issuer.sim_key is not None
         for world in catalogue.worlds:
             for building in buildings:
                 floors = list(db.scalars(select(Floor).where(Floor.org_id == user.org_id,
@@ -340,24 +341,43 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
 
     @app.post('/api/v1/simulation/robots', response_model=C.SimRobot, status_code=201)
     def add(body: C.SimStartRequest, auth: Identity, db: DB, response: Response):
-        user = auth[0]
+        return start(body, auth[0], db, response)
+
+    def start(body, user, db, response, *, expected_generation=None):
         authorize(user, 'O')
-        rid = str(body.robot_id)
         name = None if body.name is None else body.name.strip()
         if name == '':
             fail(400, 'VALIDATION', '로봇 이름을 입력하세요.')
-        # Keys are provisioned by the existing PR43 key path; never issue a new scheme.
-        if rid not in issuer.keys:
-            fail(503, 'PASS_KEY_MISSING', '시뮬 로봇 출입증 키가 없습니다.')
         # Identity takes the organization write lock. Release it before any relay IO.
         db.commit()
         catalogue = C.SimCatalog.model_validate(call('GET', '/v1/worlds?' + urlencode({'org_id': str(user.org_id)})))
-        if body.robot_id not in catalogue.slots:
-            fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
         lock_organization(db, user.org_id)
-        row = db.get(Robot, body.robot_id)
+        dynamic = catalogue.dynamic_slots and issuer.sim_key is not None
+        robot_id = body.robot_id
+        if robot_id is None:
+            if not dynamic:
+                fail(400, 'VALIDATION', '이 시뮬 관리자에는 로봇 슬롯을 지정해야 합니다.')
+            running = db.scalar(select(func.count()).select_from(Robot).where(
+                Robot.org_id == user.org_id, Robot.simulation.is_(True), Robot.archived_at.is_(None),
+                Robot.sim_state.in_(('ACTIVE', 'STARTING', 'STOPPING'))))
+            if running >= catalogue.max_robots:
+                fail(409, 'SIM_ROBOT_LIMIT', '동시에 실행할 수 있는 시뮬 로봇 수에 도달했습니다.')
+            robot_id = uuid4()
+        rid = str(robot_id)
+        row = db.get(Robot, robot_id, populate_existing=expected_generation is not None)
+        if expected_generation is not None and (row is None or row.owner_user_id != user.id
+                or row.sim_generation != expected_generation or row.sim_state != 'ACTIVE'
+                or row.disconnected_at is not None):
+            return None  # The user changed this robot while startup was checking it.
         if row is not None and (row.org_id != user.org_id or not row.simulation or row.archived_at):
             fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
+        dynamic_robot = dynamic and robot_id.version == 4 and (body.robot_id is None or row is not None)
+        if robot_id not in catalogue.slots and not dynamic_robot:
+            if rid not in issuer.keys:
+                fail(503, 'PASS_KEY_MISSING', '시뮬 로봇 출입증 키가 없습니다.')
+            fail(404, 'NOT_FOUND', '시뮬 로봇을 찾을 수 없습니다.')
+        if issuer.key_for(robot_id, sim_org=user.org_id if dynamic_robot else None) is None:
+            fail(503, 'PASS_KEY_MISSING', '시뮬 로봇 출입증 키가 없습니다.')
         world_key = body.world_id.split('/')[0]
         resumed = False  # same owner re-attaches after a manager restart: owner/demo stay
         if row is not None and row.owner_user_id is not None:
@@ -372,7 +392,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             generation = row.sim_generation
             db.commit()
             current = C.SimRobotList.model_validate(call('GET', '/v1/robots?' + urlencode({'org_id': str(user.org_id)})))
-            found = next((r for r in current.items if r.robot_id == body.robot_id), None)
+            found = next((r for r in current.items if r.robot_id == robot_id), None)
             previous_manager = row.sim_manager_instance_id
             if (found is None and current.manager_error is None and row.sim_world_id == world_key
                     and previous_manager is not None and catalogue.manager_instance_id is not None
@@ -385,7 +405,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 try:
                     receipt = C.SimRemoval.model_validate(app.state.simmgr.request('DELETE', '/v1/robots/' + rid,
                         {'generation': generation, 'request_nonce': str(nonce)}))
-                    proven = (receipt.robot_id == body.robot_id and receipt.generation == generation
+                    proven = (receipt.robot_id == robot_id and receipt.generation == generation
                               and receipt.request_nonce == nonce and receipt.absent and receipt.startup_clean
                               and receipt.manager_instance_id == catalogue.manager_instance_id)
                 except (RelayError, ValueError, TypeError):
@@ -393,7 +413,8 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                 lock_organization(db, user.org_id)
                 db.refresh(row)
                 if (not proven or row.sim_generation != generation or row.sim_state != 'ACTIVE'
-                        or row.owner_user_id != user.id or row.sim_manager_instance_id != previous_manager):
+                        or row.owner_user_id != user.id or row.sim_manager_instance_id != previous_manager
+                        or (expected_generation is not None and row.disconnected_at is not None)):
                     fail(409, 'SIM_SLOT_BUSY', '이 시뮬 슬롯은 사용 중입니다.', {'reason': 'slot_busy'})
                 phone_pass.revoke(db, row.org_id, robot_id=row.id, clock=issuer.clock)  # old generation passes
                 event(db, user.org_id, 'SIM_ROBOT_RESUMED', user.id, {'robot_id': rid,
@@ -427,7 +448,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             numbers = (int(match[1]) for existing in names if (match := re.fullmatch(r'K-([0-9]+)', existing)))
             name = f'K-{max(numbers, default=0) + 1:02d}'
         if name is not None and db.scalar(select(Robot.id).where(Robot.org_id == user.org_id,
-                Robot.archived_at.is_(None), Robot.name == name, Robot.id != body.robot_id).limit(1)):
+                Robot.archived_at.is_(None), Robot.name == name, Robot.id != robot_id).limit(1)):
             fail(409, 'ROBOT_NAME_TAKEN', '같은 이름의 로봇이 있습니다. 다른 이름을 쓰세요.')
         if body.start is not None and not simulator_world(body.world_id, body.spawn_floor_id):
             fail(409, 'SIM_SPAWN_UNSUPPORTED', '이 시뮬 월드는 시작 자리를 고를 수 없습니다. 시작 자리 없이 띄우세요.')
@@ -441,10 +462,15 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                     db, user.org_id, body.world_id.split('/')[0])]
             except (ValueError, KeyError, TypeError):
                 fail(409, 'SIM_MAP_BINDING_INVALID', '양 층 승인 지도 등록을 확인하세요.')
-        vitals = last_vitals(db, user.org_id, body.robot_id)
+        if resumed and spawn is None:
+            spawn = started_at(db, user.org_id, rid, generation)
+        vitals = last_vitals(db, user.org_id, robot_id)
         raw = token()
+        new_dynamic_robot = body.robot_id is None
+        resume_values = ((row.sim_generation, row.sim_manager_instance_id, row.agent_token_hash)
+                         if resumed else None)
         if row is None:
-            row = Robot(id=body.robot_id, org_id=user.org_id, name='시뮬 ' + rid[:8], model='unitree_go2',
+            row = Robot(id=robot_id, org_id=user.org_id, name='시뮬 ' + rid[:8], model='unitree_go2',
                 simulation=True, sim_generation=0, agent_token_hash=digest(raw))
             db.add(row)
         previous_name = row.name
@@ -465,6 +491,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
         db.flush()
         event(db, user.org_id, 'SIM_ROBOT_REQUESTED', user.id, {'robot_id': rid,
               'world_id': body.world_id, 'generation': generation, 'simulation': True, 'demo': body.demo,
+              **({'spawn_floor_id': body.spawn_floor_id} if body.spawn_floor_id is not None else {}),
               **({'start': spawn} if spawn is not None else {})}, category='LINK')
         db.commit()
         def start_rejected(error):
@@ -474,10 +501,16 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
             db.refresh(row)
             if row.sim_generation == generation and row.sim_state == 'STARTING':
                 phone_pass.revoke(db, user.org_id, robot_id=row.id, clock=issuer.clock)
-                row.sim_state = 'IDLE'
-                row.owner_user_id = None
-                row.demo = False
-                row.agent_token_hash = digest(token())
+                if resume_values is not None:
+                    row.sim_state = 'ACTIVE'
+                    row.sim_generation, row.sim_manager_instance_id, row.agent_token_hash = resume_values
+                else:
+                    row.sim_state = 'IDLE'
+                    row.owner_user_id = None
+                    row.demo = False
+                    row.agent_token_hash = digest(token())
+                    if new_dynamic_robot:
+                        row.archived_at = now()
                 event(db, user.org_id, 'SIM_ROBOT_START_REJECTED', user.id,
                       {'robot_id': rid, 'generation': generation, 'reason': error.code}, category='LINK')
                 db.commit()
@@ -645,7 +678,7 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
 
         for robot_id, owner_id, generation, manager_id in candidates:
             if (catalogue.manager_instance_id is None or catalogue.manager_instance_id == manager_id
-                    or robot_id not in catalogue.slots):
+                    or (robot_id not in catalogue.slots and not (catalogue.dynamic_slots and robot_id.version == 4))):
                 continue
             lock_organization(db, org_id)
             row = db.get(Robot, robot_id, populate_existing=True)
@@ -724,18 +757,64 @@ def install(app, DB, Identity, fail, authorize, event, issuer, settings, lock_or
                     db.rollback()
                     logging.getLogger(__name__).warning('simulation expiration check unavailable')
 
+    def restore_active():
+        from sqlalchemy.orm import Session
+        if issuer.sim_key is None:
+            return
+        org_id = settings.org_id
+        catalogue = C.SimCatalog.model_validate(call('GET', '/v1/worlds?' + urlencode({'org_id': str(org_id)})))
+        if not catalogue.dynamic_slots or catalogue.manager_instance_id is None:
+            return
+        with Session(app.state.engine, expire_on_commit=False) as db:
+            pending = list(db.execute(select(Robot.id, Robot.owner_user_id).where(
+                Robot.org_id == org_id, Robot.simulation.is_(True), Robot.sim_state == 'ACTIVE',
+                Robot.archived_at.is_(None), Robot.disconnected_at.is_(None),
+                Robot.sim_manager_instance_id != catalogue.manager_instance_id).order_by(Robot.created_at, Robot.id)))
+            db.commit()
+            for robot_id, owner_id in pending:
+                try:
+                    robot = db.get(Robot, robot_id, populate_existing=True)
+                    owner = db.get(User, owner_id) if owner_id is not None else None
+                    if (robot is None or robot.sim_state != 'ACTIVE' or robot.owner_user_id != owner_id
+                            or robot.disconnected_at is not None or owner is None or owner.locked
+                            or owner.archived_at is not None):
+                        continue
+                    requested = db.scalar(select(Event.data).where(Event.org_id == org_id,
+                        Event.code == 'SIM_ROBOT_REQUESTED', Event.data['robot_id'].astext == str(robot.id),
+                        Event.data['generation'].astext == str(robot.sim_generation)).order_by(Event.id.desc()).limit(1))
+                    world_id = (requested or {}).get('world_id')
+                    if not world_id:
+                        continue
+                    spawn_floor_id = None
+                    if len(C.SIM_WORLD_FLOORS.get(world_id, ())) > 1:
+                        spawn_floor_id = (requested or {}).get('spawn_floor_id')
+                        if spawn_floor_id is None:
+                            continue
+                    body = C.SimStartRequest(robot_id=robot.id, world_id=world_id, spawn_floor_id=spawn_floor_id)
+                    start(body, owner, db, Response(), expected_generation=robot.sim_generation)
+                    db.commit()
+                except Exception as error:
+                    logging.getLogger(__name__).warning('simulation startup reattach failed robot=%s code=%s',
+                                                         robot_id, getattr(error, 'code', type(error).__name__))
+                finally:
+                    db.rollback()
+
+    app.state.simulation_restore_active = restore_active
     app.state.simulation_reconcile = reconcile
 
 
 async def watch(app):
     """Lifespan-owned reconciliation independent of phone/client presence."""
+    restored = False
     while True:
         await asyncio.sleep(2)
         if app.state.simmgr is None:
             continue
-        work = asyncio.create_task(asyncio.to_thread(app.state.simulation_reconcile))
+        action = app.state.simulation_reconcile if restored else app.state.simulation_restore_active
+        work = asyncio.create_task(asyncio.to_thread(action))
         try:
             await asyncio.shield(work)
+            restored = True
         except asyncio.CancelledError:
             # Do not leave an in-flight DB/DELETE sweep behind at shutdown.
             await work
