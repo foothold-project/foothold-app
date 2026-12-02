@@ -19,7 +19,7 @@ import { MapFrame, MapImage, toView } from '../mapframe';
 import { useLive } from '../rt';
 import { toMap } from './mapedit';
 import { floorName, floorsOf, useTree, type Place } from './maps';
-import { approvedMapPlaces, factoryDemo, purposeOf } from './mapbase';
+import { approvedMapPlaces, factoryDemo, isFactorySimulator, purposeOf } from './mapbase';
 import { Thumb } from './mapthumb';
 import { FINISH } from './missions';
 import { DAY_FROM, DAY_TO, GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Plan, type Route } from './missiontab';
@@ -53,7 +53,8 @@ export type View = { at: 'main' } | { at: 'setup'; robot?: string } | { at: 'pla
 export const frontSite = (site: MapSite) => purposeOf(site) === 'REAL' || (site as { demo?: boolean }).demo === true;
 export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initial?: View }) {
   const light = useTheme()[1];
-  const tree = useTree(c.cancel), places = useMemo(() => floorsOf(tree.tree), [tree.tree]);
+  const tree = useTree(c.cancel), catalogPlaces = useMemo(() => floorsOf(tree.tree), [tree.tree]);
+  const places = useMemo(() => catalogPlaces.filter(({ site, building }) => !isFactorySimulator(site, building)), [catalogPlaces]);
   const maps = useMemo(() => approvedMapPlaces(places), [places]);
   // D16: 지도 탭이 넘긴 층 · 판(at)으로 모의 실행 지도를 그린다 · 목록으로 돌아가면 다시 승인 판
   const [at, setAt] = useState<AtMap | null>(null);
@@ -61,13 +62,16 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   const listed = useMemo(() => {
     if (!tree.tree) return [];
     const catalog = new Map(maps.map((p) => [p.floor.id, p]));
+    const hidden = new Set(catalogPlaces.filter(({ site, building }) =>
+      isFactorySimulator(site, building)).map((p) => p.floor.id));
     const current = missions.list.filter((s) => s.floor_ids.length && s.floor_ids.every((id) => catalog.has(id)));
     const real = (s: Scenario) => s.floor_ids.every((id) => frontSite(catalog.get(id)!.site));
     const selected = missions.sel ? missions.cur : undefined;
-    return [...(selected && !current.some((s) => s.id === selected.id) ? [selected] : []),
+    return [...(selected && !selected.floor_ids.some((id) => hidden.has(id))
+      && !current.some((s) => s.id === selected.id) ? [selected] : []),
       ...current.sort((a, b) => Number(real(b)) - Number(real(a)) || newest(a, b))];
-  }, [maps, missions.list, missions.cur, missions.sel, tree.tree]);
-  const m = { ...missions, list: listed, cur: missions.sel ? missions.cur : listed[0],
+  }, [maps, catalogPlaces, missions.list, missions.cur, missions.sel, tree.tree]);
+  const m = { ...missions, list: listed, cur: listed.find((s) => s.id === missions.sel) ?? listed[0],
     ready: !!tree.tree && !!missions.all, err: tree.err || missions.err,
     retry: () => { if (tree.err) tree.again(); if (missions.err) missions.again(); } };
   const plan = usePlan(m.cur, c.cancel), route = useRoute(m.cur, places, c.cancel, undefined, at);
@@ -82,8 +86,10 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
   // 지도 탭에서 고른 판의 임무로 바로 이동한다. 층에 임무가 없으면 선택한 판으로 새 임무를 연다.
   const [noScen, setNoScen] = useState('');
   useEffect(() => {
-    const req = keptMission.rehearse; if (!req || !m.all) return;
+    const req = keptMission.rehearse; if (!req || !m.all || !tree.tree) return;
     keptMission.rehearse = null;
+    if (catalogPlaces.some(({ site, building, floor }) =>
+      floor.id === req.floor && isFactorySimulator(site, building))) return;
     const fl = req.floor, selected = m.all.find((y) => y.id === m.sel);
     const ordered = [...m.all].sort(newest);
     const x = selected && usesMap(selected, req) ? selected : ordered.find((y) => usesMap(y, req))
@@ -92,7 +98,7 @@ export function MissionsU6(c: Pick<Ctx, 'user' | 'robots' | 'cancel'> & { initia
     // 그 층에 임무가 없으면 그 층 빈 지도 위 새 임무 만들기(D16 · 목록에 남으면 고른 임무의 다른 지도가 떠 「창고 1층」 처럼 보였음)
     if (x) rehearse(x.id);
     else { setNoScen(fl); setView({ at: 'plan', id: '', floor: fl, robot: '', gait: '' }); }   // 층 id · 이름은 그릴 때(층 목록이 임무 목록보다 늦게 올 수 있음)
-  }, [m.all]);   // eslint-disable-line react-hooks/exhaustive-deps
+  }, [m.all, tree.tree]);   // eslint-disable-line react-hooks/exhaustive-deps
   // 알림은 머리줄 가운데 한 자리(proto/toasts · 팀장 14:33)
   // D16: 임무 없는 층이면 그 층 새 임무 만들기 칸으로 넘어가므로, 안내도 지금 칸에 맞게(app-lx 14:39)
   // 첫 임무를 저장해 그 층에 임무가 생기면 안내를 내림(Codex P3)

@@ -113,6 +113,8 @@ export type Purpose = 'SIM' | 'REAL';
 export const purposeOf = (s: MapSite): Purpose => ((s as { purpose?: string }).purpose === 'REAL' ? 'REAL' : 'SIM');
 /** 데모 현장(11-28): SIM 현장에 데모 로봇이 배정돼 있으면 서버가 sites[].demo = true. 값이 아직 없으면 false. 로봇 위치나 이름으로 가리지 않는다 */
 export const demoOf = (s: MapSite) => (s as { demo?: boolean }).demo === true;
+export const isFactorySimulator = (s: MapSite, b: MapBuilding) =>
+  purposeOf(s) === 'SIM' && b.sim_world_id === 'factory_site';
 /** 지도 탭에 보이는 현장 = purpose REAL 이거나 데모 현장. 다른 SIM 현장은 시뮬 탭에만 */
 export const inMapTab = (s: MapSite) => purposeOf(s) === 'REAL' || demoOf(s);
 /** 지도 탭에 보일 현장: 실기(REAL)는 그대로, 시뮬 현장은 site.demo 일 때만이고 그 안에서도 building.demo === true 인 건물만.
@@ -121,8 +123,8 @@ export const mapTabSite = (s: MapSite): MapSite | null => {
   if (purposeOf(s) === 'REAL') return s;
   if (!demoOf(s)) return null;
   const has = s.buildings.some((b) => typeof (b as { demo?: unknown }).demo === 'boolean');
-  if (!has) return s;
-  const bs = s.buildings.filter((b) => (b as { demo?: boolean }).demo === true);
+  const bs = s.buildings.filter((b) => !isFactorySimulator(s, b)
+    && (!has || (b as { demo?: boolean }).demo === true));
   return bs.length ? { ...s, buildings: bs } : null;
 };
 /** 새 작업에는 지도 탭의 승인된 층을 쓴다. 데모 현장도 실제 현장과 같은 규칙(서버 목록 순서 그대로 · 팀장 11/30 11:21).
