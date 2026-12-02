@@ -73,6 +73,32 @@ def test_gait_switch_rejected_fails_step():
     C.RunStepResult.model_validate(r.results[0])
 
 
+class SettlingGait(FakeGait):
+    """지점에 막 선 몸: 처음 두 번은 GAIT_MOVING 으로 거절, 그다음은 받음."""
+    def __init__(self, refusals=2, **kw):
+        super().__init__(**kw)
+        self.refusals = refusals
+
+    def result(self, request_id):
+        if len(self.requests) <= self.refusals:
+            return dict(request_id=request_id, status='REJECTED', code='GAIT_MOVING')
+        return super().result(request_id)
+
+
+def test_gait_switch_waits_for_settled_body_then_succeeds():
+    gait = SettlingGait()
+    clock, _, _, r = runner([dict(action='GAIT_SWITCH', params=dict(gait='ame2'))], gait=gait)
+    drive(clock, r, 15, dt=.25)
+    assert r.state == 'DONE' and gait.requests == ['ame2'] * 3 and r.results[0]['gait'] == 'ame2'
+
+
+def test_gait_switch_still_moving_at_deadline_fails():
+    gait = SettlingGait(refusals=10_000)
+    clock, _, _, r = runner([dict(action='GAIT_SWITCH', params=dict(gait='ame2'))], gait=gait)
+    drive(clock, r, 60, dt=.5)
+    assert r.state == 'FAILED' and 'GAIT_MOVING' in r.results[0]['failure_reason'] and len(gait.requests) > 10
+
+
 def test_gait_without_handler_is_unsupported():
     clock, _, caps, r = runner([dict(action='GAIT_SWITCH', params=dict(gait='start'))])
     assert not any(a['key'].startswith('gait.') for a in caps['actions'])

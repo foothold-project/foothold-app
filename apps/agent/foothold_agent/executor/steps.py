@@ -11,6 +11,9 @@ from foothold_agent.camera.stream import MAX_BYTES, jpeg_size
 from .photos import validate_log_receipt, validate_receipt
 from . import gas_virtual
 
+GAIT_SETTLING = ('GAIT_MOVING', 'GAIT_NOT_STANDING')   # 지점에 막 선 몸: 잠깐 뒤 다시 청하면 받는 거절
+GAIT_RETRY_S = .5
+
 
 class PhotoFrameTooLarge(ValueError):
     pass
@@ -108,6 +111,7 @@ class StepRunner:
         self.operator_request = operator_request
         self.gas_alert = gas_alert          # (step_idx, RunGasAlert data without run/waypoint) -> None
         self.gait_timeout = gait_timeout_s
+        self.gait_retry_at = None
         self.support, self.now = support, now
         self.org, self.robot, self.run, self.waypoint = org, robot, run, waypoint
         self.steps = deepcopy(steps)
@@ -230,6 +234,7 @@ class StepRunner:
                     self.fail('ACTION_FAILED', 'Gait switch could not start')
                     return
                 self.deadline = now + self.gait_timeout
+                self.gait_retry_at = None
                 self.state = 'GAIT'
             elif step['action'] == 'GAS_MEASURE' and self.support.gas_virtual:
                 params = step['params']
@@ -429,10 +434,22 @@ class StepRunner:
             self.sensor_next = now + self.sensor_period
 
     def _gait_tick(self, now):
+        if self.gait_retry_at is not None:
+            if now < self.gait_retry_at:
+                return
+            self.gait_retry_at = None
+            try:
+                self.gait_request = self.support.gait.request(self.gait_target)
+            except (OSError, ValueError, KeyError, TypeError):
+                self.fail('ACTION_FAILED', 'Gait switch could not start')
+            return
         result = self.support.gait.result(self.gait_request)
         status = (result or {}).get('status')
         if status == 'SUCCEEDED':
             self._result(gait=self.gait_target)
+        elif status == 'REJECTED' and result.get('code') in GAIT_SETTLING and now + GAIT_RETRY_S < self.deadline:
+            # 지점에 막 서서 몸이 아직 흔들림 (실기 넘김도 1 초 가만히 기다림): 시한 안에서 0.5 초 뒤 다시 청함
+            self.gait_retry_at = now + GAIT_RETRY_S
         elif status in ('REJECTED', 'FAILED'):
             self.fail('ACTION_FAILED', f"Gait switch to {self.gait_target} {status.lower()}: {result.get('code')}")
         elif now >= self.deadline:
