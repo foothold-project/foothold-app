@@ -491,6 +491,21 @@ export function SimCam({ v, pose, sim, robot = '' }: { v: MapVersion; pose: { x:
         데모(가용 demo = 실기 꼴 · 목록 아이콘 · 칩과 같은 useSimLook 판정)의 3D 그림 = 「앞 카메라」 */}
     {sim ? <span className="g dk tag rehearse simtag" data-u4-simtag>시뮬 시점</span> : <span className="g dk tag simtag" data-u4-simtag>앞 카메라</span>}</>;
 }
+/** 시뮬 앞 카메라 숨은 칸(12/03 조정 04:14 · 실기 = 데모 = 시뮬): 카메라 칸이 화면에 없을 때(큰 보기 뒤 3D · 지도 · 라이다)도 시뮬 카메라를 작은 크기로 계속 그려
+ *  센서 흐름 「앞 카메라」 에 실제 그린 주기를 싣는다(실기는 카메라 소켓을 늘 열어 둠 · 옛: 「실기에서만」). 자리가 그대로면 다시 그리지 않음(simcam tick) */
+export const SIM_CAM_HIDDEN = { w: 160, h: 90 };
+function useSimCamRate(v: MapVersion | null | undefined, pose: { x: number; y: number; yaw: number } | null, on: boolean, robot: string) {
+  const h = useRef<ReturnType<typeof attach>>(null), key = v ? siteKey(v) : null, vv = useRef(v), p = useRef(pose);
+  vv.current = v; p.current = pose;
+  useEffect(() => {
+    if (!on || !key || !vv.current) return;
+    let n = 0, alive = true;
+    const a = attach(document.createElement('canvas'), () => noteRx(robot, 'rgb', `sim:${++n}`), SIM_CAM_HIDDEN); h.current = a;
+    site(vv.current)?.then((x) => { if (alive) a?.set(x, p.current); }, () => {});
+    return () => { alive = false; h.current = null; a?.drop(); };
+  }, [on, key, robot]);
+  useEffect(() => { const a = h.current; if (a) a.setPose(pose); });
+}
 /** 조종 큰 보기의 뒤 2.0 m(팀장 11/30 00:53): 관제 타일과 같은 그리개 · 같은 시점 값(REAR_DIST · 높이 0.55 · 가림 당김). 현장은 그 판이 시안 공장 터 좌표일 때만(관제 타일과 같은 현장 glb),
  *  아니면 점 바닥 위 로봇. 열릴 때 앞 카메라 자리에서 뒤 2.0 m 로 날아온다(FLY_MS · 컷 없음) */
 function RearCam({ r, b, site, cyber, down, walk, pick }: { r: Robot; b: Board; site: boolean; cyber: boolean; down: boolean; walk: boolean; /** 우클릭 · 길게 누름 목표점(W119) */ pick?: (s: GoalSrc) => void }) {
@@ -1564,11 +1579,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // A3 라이다 · 깊이(팀장 12/02 14:30): 실기 = 받은 odom 판을 쌓음 · 시뮬 · 데모 = 시뮬 시점과 같은 현장 3D · 같은 서버 자리에서 재어 쌓음(현장 3D 가 없으면 받은 판)
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
-  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody && (vw === 'lidar' || subV === 'lidar'), r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody && vw === 'depth', r.id);
+  // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
+  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody && (vw === 'lidar' || subV === 'lidar'), r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
   const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={pose} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
+  useSimCamRate(simBody ? b.v : null, at, simBody && !mainCamera && !insetCamera, r.id);
   const camera = <Cam fs={fs} big={mainCamera} can={can} see={see} b={b} demo={demo} sim={!!r.sim} robot={r.id} />;
   const canStream = (can || see) && !r.sim && !demo && driveMediaGate(r.id, s) === 'ok';
   const front = canStream ? <WebRtcCamera key={r.id} robot={r.id} fallback={camera} onLive={setCameraLive} /> : camera;
