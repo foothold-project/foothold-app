@@ -16,7 +16,9 @@ from .scenario_targets import site_purposes
 from .zones import inside_polygon
 
 DEVICE_KINDS = {'rgb': 'CAMERA_RGB', 'depth': 'CAMERA_DEPTH', 'lidar': 'LIDAR', 'battery': 'BATTERY'}
-LABELS = {'PHOTO': '사진 찍기', 'WAIT': '대기', 'OPERATOR_CONFIRM': '운영자 확인', 'SENSOR_LOG': '센서 값 기록'}
+LABELS = {'PHOTO': '사진 찍기', 'WAIT': '대기', 'OPERATOR_CONFIRM': '운영자 확인', 'SENSOR_LOG': '센서 값 기록',
+          'GAIT_SWITCH': '걷기 모드 바꾸기', 'GAS_MEASURE': '가스 측정 (상위)'}
+PHYSICAL_UNSUPPORTED = ('OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE')
 
 
 def requirements(step):
@@ -275,10 +277,10 @@ def install(app, DB, Identity, fail, authorize, event, page):
         items = []
         for key, label in LABELS.items():
             physical_reason = (f'실기 임무에서 {label}을 지원하지 않습니다'
-                               if physical_robot and key in ('OPERATOR_CONFIRM', 'SENSOR_LOG') else None)
+                               if physical_robot and key in PHYSICAL_UNSUPPORTED else None)
             step = C.MissionStep(action=key)
             options = []
-            parameter = {'PHOTO': 'camera', 'SENSOR_LOG': 'device'}.get(key)
+            parameter = {'PHOTO': 'camera', 'SENSOR_LOG': 'device', 'GAIT_SWITCH': 'gait', 'GAS_MEASURE': 'spot'}.get(key)
             if parameter is not None:
                 for value in get_args(C.ACTION_PARAMS[key].model_fields[parameter].annotation):
                     choice = C.MissionStep(action=key, params={parameter: value})

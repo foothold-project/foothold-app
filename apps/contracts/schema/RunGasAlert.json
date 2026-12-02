@@ -1,0 +1,97 @@
+{
+  "$id": "fh-app/1/RunGasAlert",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "RUN_GAS_ALERT 사건 (가상 값): GAS_MEASURE 판정이 주의 · 위험일 때 실행기가 바로 알림. 기록은 RUN_WAYPOINT_RECORDED 의 gas",
+  "properties": {
+    "avg": {
+      "title": "Avg",
+      "type": "number"
+    },
+    "gas": {
+      "enum": [
+        "O2",
+        "CO2",
+        "H2S",
+        "CO",
+        "LEL"
+      ],
+      "title": "Gas",
+      "type": "string"
+    },
+    "level": {
+      "enum": [
+        "WARN",
+        "DANGER"
+      ],
+      "title": "Level",
+      "type": "string"
+    },
+    "reason": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "remeasure": {
+      "title": "Remeasure",
+      "type": "boolean"
+    },
+    "run_id": {
+      "format": "uuid",
+      "title": "Run Id",
+      "type": "string"
+    },
+    "spot": {
+      "enum": [
+        "normal",
+        "wastewater",
+        "loading",
+        "underground"
+      ],
+      "title": "Spot",
+      "type": "string"
+    },
+    "step_idx": {
+      "maximum": 99,
+      "minimum": 0,
+      "title": "Step Idx",
+      "type": "integer"
+    },
+    "unit": {
+      "enum": [
+        "%",
+        "ppm",
+        "% LEL"
+      ],
+      "title": "Unit",
+      "type": "string"
+    },
+    "virtual": {
+      "const": true,
+      "title": "Virtual",
+      "type": "boolean"
+    },
+    "waypoint_idx": {
+      "maximum": 199,
+      "minimum": 0,
+      "title": "Waypoint Idx",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "run_id",
+    "waypoint_idx",
+    "step_idx",
+    "virtual",
+    "spot",
+    "level",
+    "gas",
+    "avg",
+    "unit",
+    "remeasure",
+    "reason"
+  ],
+  "title": "RunGasAlert",
+  "type": "object"
+}

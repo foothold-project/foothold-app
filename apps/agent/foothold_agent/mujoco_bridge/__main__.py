@@ -30,7 +30,7 @@ from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
 from .node import MujocoNode, sim_charge
-from .gait import SimGait, initial_gait
+from .gait import RunGait, SimGait, initial_gait
 from .posture import SimPosture
 from .actions import SimActions
 
@@ -196,7 +196,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
     if bridge is not None:
         hub.runs.confirmation_client = ConfirmationClient(source.origin, settings.token)
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
-            operator_poll=hub.runs.confirmation_client.poll,
+            operator_poll=hub.runs.confirmation_client.poll, gait=RunGait(hub),
             uploader=PhotoClient(source.origin, settings.token),
             battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'))
     source.support = hub.runs.support

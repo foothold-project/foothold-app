@@ -1589,7 +1589,7 @@
           "items": {
             "$ref": "#/$defs/ExecutionCapability"
           },
-          "maxItems": 8,
+          "maxItems": 13,
           "title": "Actions",
           "type": "array"
         },
@@ -1625,7 +1625,12 @@
             "sensor_log.rgb",
             "sensor_log.depth",
             "sensor_log.lidar",
-            "sensor_log.battery"
+            "sensor_log.battery",
+            "gait.classic",
+            "gait.sport",
+            "gait.start",
+            "gait.ame2",
+            "gas.virtual"
           ],
           "title": "Key",
           "type": "string"
