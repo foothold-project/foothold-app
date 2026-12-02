@@ -7,6 +7,7 @@ import { api } from './api';
 import { rt, useLive } from './rt';
 import { en, langPref } from './lang';
 import type { GaitName } from '../../contracts/ts';
+import { useStateCueLine } from './statecue';
 
 // 스캔 중 걷기 모드 잠금(W132 · mai 03:06 · app-lx 03:08): 지도 스캔이 녹화 중 · 잠시 멈춤이면 모드 단추 회색 · 누름 = 아무것도 안 보냄 · 글 없음.
 // 스캔 시작 때 Classic 은 서버가 slam/start 안에서 바꿈(화면은 걸음 바꾸기를 따로 부르지 않음). 값 = 스캔 화면 · 데모 재생이 알려 주는 것 + 조종 중이면 GET slam 3 초마다(실기)
@@ -118,9 +119,12 @@ export function useGait(id: string, moving: () => boolean, real: boolean, confir
     const rid = rt.gait(id, g, (bad, code, said) => { if (bad) { failed = true; setAsk(null); setMsg(code === 'GAIT_NOT_READY' ? notReady(said) : code && WHY[code] ? WHY[code] : bad); } });
     if (rid && !failed) setAsk({ g, rid });
   };
+  // 결과 알림(팀장 12/03 04:23): 「○○ 모드 준비 완료」 · 「모드 전환 실패, 지금 모드 유지 · 까닭」 은 섬 한 줄(statecue · 실기 스피커와 같은 글 · 같은 때).
+  //  여기 작은 글에는 같은 말을 두 번 넣지 않는다. 시뮬 · 데모의 「막대를 한 번 뗀 뒤」(섬 글에 없는 다음 할 일)와 정지로 끊김만 남김
+  useStateCueLine(id, (code) => (code === 'GAIT_NOT_READY' ? notReady((res as { message?: string | null } | null)?.message) : gaitWhy(code, real)));
   useEffect(() => {
     if (!ask || !res || res.request_id !== ask.rid || res.status === 'RUNNING') return;
-    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? `${NAME[res.gait]} 모드로 바꿨습니다.${real ? '' : ` ${GAIT_RELEASE_NOTE}`}` : res.code === 'GAIT_NOT_READY' ? notReady((res as { message?: string | null }).message) : gaitWhy(res.code, real));
+    setAsk(null); setMsg(res.status === 'SUCCEEDED' ? (real ? '' : GAIT_RELEASE_NOTE) : res.code === 'GAIT_CANCELLED' ? gaitWhy(res.code, real) : '');   // 정지로 끊김은 섬 줄이 없어(정지 알림이 말함) 여기 한 줄
   }, [ask, res?.request_id, res?.status]);
   useEffect(() => { if (!ask) return; const t = setTimeout(() => { setAsk(null); setMsg(LOST); }, GAIT_WAIT_MS); return () => clearTimeout(t); }, [ask]);
   useEffect(() => { if (!mine) { setAsk(null); setMsg(''); } }, [mine]);

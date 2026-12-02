@@ -12,6 +12,7 @@ import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 import { simTune } from '../phone';
 import { ServerDrive } from '../serverdrive';
 import { GAITS, GAIT_RELEASE_NOTE, GAIT_WAIT_MS, gaitWhy, notReady } from '../gait';
+import { GAIT_FAILED, GAIT_READY, GAIT_SETTLE_MS } from '../statecue';
 import { applyLang, setLang } from '../lang';
 import { api } from '../api';
 import { rt } from '../rt';
@@ -79,11 +80,13 @@ function readyPc(gait: ScreenState['gait'] = AVAIL) {
   mountPc(); serve(rtSock());
   click(fleetRow(box, 'Go2-7'));
   click(btn('조종 시작')); click(btn('② 잠금 해제')); tick(100);
-  push('r7', { gait });
+  push('r7', { gait }); tick(GAIT_SETTLE_MS);   // 처음 보고한 모드 = 섬 알림 기준(말 없음)
   expect($('[data-server-drive]')!.textContent).toContain('움직일 수 있음');
 }
 const gb = (g: string) => $(`[data-gait="${g}"]`) as HTMLButtonElement;
 const msg = () => $('[data-gait-msg]')?.textContent ?? '';
+/** 상태 바뀜 섬 한 줄(statecue · 실기 스피커와 같은 글): 모드 준비 완료 · 모드 전환 실패 */
+const cue = () => [...box.ownerDocument.querySelectorAll('[data-state-cue]')].map((e) => e.textContent).join(' | ');
 const sent = () => w.of('gait');
 const result = (n: string, gait: 'classic' | 'sport' | 'start' | 'ame2', status: 'RUNNING' | 'SUCCEEDED' | 'REJECTED' | 'FAILED', code = '') =>
   push('r7', { gait_result: { request_id: n, gait, status, code, sdk_code: null } });
@@ -127,9 +130,9 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     // 로봇 결과(state.gait_result)로 온 거절: 글 칸이 있으면 그 글, 없으면 우리 한 줄
     gaitMode = 'ok'; click(gb('ame2'));
     push('r7', { gait_result: { request_id: String(sent()[2].id), gait: 'ame2', status: 'REJECTED', code: 'GAIT_NOT_READY', sdk_code: null, message: '모델 준비 중' } as never });
-    expect(msg()).toBe('모델 준비 중');
+    expect(msg()).toBe(''); expect(cue()).toContain(`${GAIT_FAILED} · 모델 준비 중`);   // 결과 거절은 섬 한 줄(statecue)
     click(gb('ame2')); result(String(sent()[3].id), 'ame2', 'REJECTED', 'GAIT_NOT_READY');
-    expect(msg()).toBe(gaitWhy('GAIT_NOT_READY'));
+    expect(cue()).toContain(`${GAIT_FAILED} · ${gaitWhy('GAIT_NOT_READY')}`);
     expect(gb('classic').getAttribute('aria-pressed')).toBe('true');
   });
   it('영어 화면: 사전에 있는 거절 글은 그대로(화면이 옮김) · 사전에 없는 한국어 글은 우리 한 줄(영어 사전 있음)로 · 한글 남지 않음', () => {
@@ -156,16 +159,18 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     expect(msg()).toContain('바꾸는 중'); expect(msg()).not.toContain('바꿨');
     shift(3); expect(sent()).toHaveLength(1);   // 바꾸는 중에는 또 보내지 않음
     push('r7', { gait: { gait: 'start', available: ['classic', 'start'] } }); result(id1, 'start', 'SUCCEEDED', 'CONFIRMED');
-    expect(msg()).toBe('START 모드로 바꿨습니다.');
+    expect(msg()).toBe('');   // 결과 글은 섬 한 줄(같은 말 두 번 없음) · 칩이 GAIT_SETTLE_MS 머문 뒤
+    expect(cue()).not.toContain(GAIT_READY.start); tick(GAIT_SETTLE_MS); expect(cue()).toContain(GAIT_READY.start);
     expect(gb('start').getAttribute('aria-pressed')).toBe('true');
     click(gb('classic'));
     result(String(sent()[1].id), 'classic', 'REJECTED', 'GAIT_MOVING');
-    expect(msg()).toBe(gaitWhy('GAIT_MOVING'));
-    expect(msg()).toContain('멈춘 뒤');
+    expect(msg()).toBe('');
+    expect(cue()).toContain(`${GAIT_FAILED} · ${gaitWhy('GAIT_MOVING')}`);
+    expect(cue()).toContain('멈춘 뒤');
     expect(gb('start').getAttribute('aria-pressed')).toBe('true');
     click(gb('classic'));
     result(String(sent()[2].id), 'classic', 'FAILED', 'GAIT_SOMETHING_NEW');
-    expect(msg()).toContain('GAIT_SOMETHING_NEW');
+    expect(cue()).toContain('GAIT_SOMETHING_NEW');
   });
 
   it('결과가 35 초 안에 안 오면 결과를 받지 못함 (모든 로봇 · 모드 · 에이전트 GAIT_TIMEOUT(실기 20 초 · 시뮬 30 초)보다 길게 · app-lx 19:15)', () => {
@@ -194,7 +199,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     result(id1, 'start', 'RUNNING', 'RUNNER_SENT'); expect(msg()).toBe('START 모드로 바꾸는 중… 실행기에 START 를 보냄');
     result(id1, 'start', 'RUNNING', 'RUNNER_STARTED'); expect(msg()).toBe('START 모드로 바꾸는 중… 실행기 시작 · 정책 확인 중');
     result('other', 'start', 'RUNNING', 'RUNNER_SENT'); expect(msg()).toBe('START 모드로 바꾸는 중…');
-    result(id1, 'start', 'SUCCEEDED', 'OK'); expect(msg()).toBe('START 모드로 바꿨습니다.');   // 실기는 손 뗌 줄 없음
+    result(id1, 'start', 'SUCCEEDED', 'OK'); expect(msg()).toBe('');   // 실기는 손 뗌 줄 없음 · 결과는 섬(칩이 바뀐 때)
   });
 
   it('옛 RUNNER_WAIT_REMOTE 는 없어짐: 와도 단계 글 없음 · 보통 35 초에 풀림', () => {
@@ -209,7 +214,8 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
   ])('거절 %s = 쉬운 한 줄', (code, part) => {
     gaitMode = 'ok'; readyPc();
     shift(3); result(String(sent()[0].id), 'start', code === 'GAIT_TIMEOUT' ? 'FAILED' : 'REJECTED', code);
-    expect(msg()).toBe(gaitWhy(code, true)); expect(msg()).toContain(part);   // readyPc = 실기(GAIT_TIMEOUT 은 실기 20 초 글 · 조정 15:51)
+    const out = code === 'GAIT_CANCELLED' ? msg() : cue();   // 정지로 끊김은 섬 줄 없음(정지 알림이 말함) · 나머지는 섬 「모드 전환 실패, 지금 모드 유지 · 까닭」
+    expect(out).toContain(gaitWhy(code, true)); expect(out).toContain(part);   // readyPc = 실기(GAIT_TIMEOUT 은 실기 20 초 글 · 조정 15:51)
   });
 
   it.each([['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]])('%s: 바꾼 뒤 「막대를 한 번 뗀 뒤 움직입니다」 한 줄', (_n, patch) => {
@@ -217,7 +223,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     try {
       readyPc();
       shift(3); result(String(sent()[0].id), 'start', 'SUCCEEDED', 'OK');
-      expect(msg()).toBe(`START 모드로 바꿨습니다. ${GAIT_RELEASE_NOTE}`);
+      expect(msg()).toBe(GAIT_RELEASE_NOTE);
     } finally { r7patch = {}; }
   });
 
@@ -225,7 +231,7 @@ describe('걷기 모드 칸 (PC 서버 경유 조종)', () => {
     gaitMode = 'ok'; readyPc();
     shift(3); const id1 = String(sent()[0].id);
     result(id1, 'start', 'RUNNING', 'RUNNER_LAUNCHING'); expect(msg()).toBe('START 모드로 바꾸는 중…');
-    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(msg()).toBe(gaitWhy('GAIT_DRY_RUN')); expect(msg()).toContain('GAIT_DRY_RUN');
+    result(id1, 'start', 'REJECTED', 'GAIT_DRY_RUN'); expect(cue()).toContain(gaitWhy('GAIT_DRY_RUN')); expect(cue()).toContain('GAIT_DRY_RUN');
   });
 
   it('움직이는 중(입력 0 아님)에는 보내지 않고 까닭 한 줄 · 떼면 보냄', () => {
@@ -442,5 +448,21 @@ describe('시뮬 AME-2 바꾸는 중 단계 글 (app-lx 19:15 · c4ce1c1f)', () 
     expect(gaitWhy('GAIT_TIMEOUT')).toBe('30 초 안에 바뀌지 않아 이전 모드로 걷습니다.');
     expect(gaitWhy('GAIT_TIMEOUT', true)).toBe('20 초 안에 바뀌지 않아 이전 모드로 걷습니다.');   // 실기 마감 20 초(조정 15:51)
     for (const k of ['20 초 안에 바뀌지 않아 이전 모드로 걷습니다.', '실행기에 AME-2 를 보냄', '실행기에 보냄']) expect(en(k), k).toBeTruthy();
+  });
+});
+
+
+// 팀장 12/03 04:23: 실기 스피커와 같은 글 · 같은 때를 섬 한 줄로(실기 = 데모 = 시뮬, 소리는 실기만)
+describe('상태 바뀜 섬 한 줄 (statecue · 걸음 모드)', () => {
+  it.each([['실기', {}], ['시뮬', { sim: true }], ['데모', { sim: true, demo: true }]] as const)('%s 걸음: 처음 모드는 말 없음 · 잇따라 바꾸면 머문 모드 하나만', (_n, patch) => {
+   r7patch = patch; gaitMode = 'ok';
+   try {
+    readyPc();
+    expect(cue()).toBe('');
+    push('r7', { gait: { gait: 'start', available: ['classic', 'start'] } }); tick(500);
+    push('r7', { gait: null as never }); tick(500);
+    push('r7', { gait: { gait: 'ame2', available: ['classic', 'start', 'ame2'] } as never }); tick(GAIT_SETTLE_MS - 100);
+    expect(cue()).toBe(''); tick(200); expect(cue()).toBe(GAIT_READY.ame2);
+   } finally { r7patch = {}; }
   });
 });
