@@ -523,7 +523,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     serve(signedIn(LEE, [mine], { 'PATCH /robots/r-a': { status: 200, body: { ...mine, default_gait: 'start' } } }));
     await open('#/fleet');
     let s = await settings();
-    // B2(팀장 12/02 16:38): 끌어내림 대신 네 칸 고르기(seg2) · 고른 칸을 다시 누르면 정하지 않음(null)
+    // B2(팀장 12/02 16:38): 끌어내림 대신 네 칸 고르기(seg2) · 값 없음(null) 은 START 로 보임(조정 17:33)
     expect(s.querySelector('select')).toBeNull();
     const seg4 = () => [...s.querySelectorAll<HTMLElement>('[data-u4-gait] [role="radio"]')];
     expect(seg4().map((o) => o.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
@@ -531,9 +531,15 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     await click(s.querySelector('[data-u4-gait-pick="start"]')); await flush();
     expect(sent('PATCH', '/robots/r-a').map((c) => c.body)).toEqual([{ default_gait: 'start' }]);
     expect(s.textContent).toContain('기본 걷기 모드를 바꿨습니다.');
-    await click(s.querySelector('[data-u4-gait-pick="classic"]')); await flush();   // 목록이 아직 classic(시험 서버는 목록을 다시 주지 않음) → 다시 누름 = 정하지 않음
-    expect(sent('PATCH', '/robots/r-a').map((c) => c.body)[1]).toEqual({ default_gait: null });
-    expect(sent('PATCH', '/robots/r-a')).toHaveLength(2);
+    await click(s.querySelector('[data-u4-gait-pick="classic"]')); await flush();   // 목록이 아직 classic(시험 서버는 목록을 다시 주지 않음) → 고른 칸 다시 누름 = 그대로(보내지 않음)
+    expect(sent('PATCH', '/robots/r-a')).toHaveLength(1);
+    act(() => root?.unmount()); root = null; box.remove();
+    // 값 없음(null) = 기본 운행 모드 START 칸이 골라져 보임(팀장 14:52 · 조정 17:33) · 다섯째 칸 · 설명 줄 없음
+    serve(signedIn(LEE, [{ ...RA, default_gait: null } as RobotSummary]));
+    await open('#/fleet');
+    s = await settings();
+    expect(seg4().map((o) => o.textContent)).toEqual(['Classic', 'Sports', 'START', 'AME-2']);
+    expect(seg4().filter((o) => o.getAttribute('aria-checked') === 'true').map((o) => o.dataset.u4GaitPick)).toEqual(['start']);
     act(() => root?.unmount()); root = null; box.remove();
     serve(signedIn(KIM, [mine, RB]));
     await open('#/fleet');

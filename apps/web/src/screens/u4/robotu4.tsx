@@ -1055,9 +1055,10 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
         : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '서버에 값 없음' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>}
       {lab('기본 걷기 모드')}
       {r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>서버에 값 없음</div>
-        : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? '고른 칸을 다시 누르면 정하지 않음(일정 · 임무가 고르지 않으면 서버 기본)' : not} data-u4-gait>
-          {GAITS.map((x) => <span key={x.g} className={r.defaultGait === x.g ? 'on' : undefined} role="radio" aria-checked={r.defaultGait === x.g} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
-            onClick={() => (!may ? why(not) : !busy && setGait(r.defaultGait === x.g ? null : x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); setGait(r.defaultGait === x.g ? null : x.g); } }}>{x.name}</span>)}</div>}
+        : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
+          {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
+          {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <span key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
+            onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>}
       {lab('속도 한도')}
       {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">서버에 아직 없음</div>
         : speedWhy ? <b className="sval" aria-disabled="true" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
