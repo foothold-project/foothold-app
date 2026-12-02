@@ -615,6 +615,8 @@ EquipmentTier = Literal['STANDARD', 'UPPER']
 
 # 운용 조 (팀장 12/02 12:20 「근무조 · 대기조」). ON_DUTY = 근무조, STANDBY = 대기조.
 ShiftGroup = Literal['ON_DUTY', 'STANDBY']
+# 주간 · 야간 조 (팀장 12/03 03:46). 정해진 로봇만 조직 설정 shift_change_times 에 shift_group 이 바뀐다 (서버 shift.py).
+ShiftCrew = Literal['DAY', 'NIGHT']
 
 
 # 로봇별 속도 상한 (11/29 D22): 0 초과 · 시뮬 전진 상한 (teleop.SIM_CEILING max_vx) 이하.
@@ -637,7 +639,7 @@ class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'shift_group', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
+        'shift_group', 'shift_crew', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -656,7 +658,10 @@ class RobotSummary(Contract):
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
     shift_group: ShiftGroup = Field(default='ON_DUTY', description=(
         '운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. '
-        '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.'))
+        '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. shift_crew 가 있는 시뮬 로봇은 조 교대 시각마다 서버가 바꾼다.'))
+    shift_crew: ShiftCrew | None = Field(default=None, description=(
+        '주간 · 야간 조 (12/03). DAY 는 주간 시간에, NIGHT 는 야간 시간에 근무조. 조직 설정 shift_change_times 의 '
+        '시각에 서버가 shift_group 을 바꾸고 사건 SHIFT_CHANGED 를 남긴다. null = 교대에 들지 않음 (실기는 늘 null 취급).'))
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02).'))
@@ -1039,6 +1044,17 @@ DEFAULT_BUSY_HOURS = tuple(
                               ('13:45', '14:45', '교대 통행'), ('21:45', '22:30', '교대 통행')))
 
 
+def _shift_times(value):
+    if value and (len(value) != 2 or value[0] >= value[1]):
+        raise ValueError('조 교대 시각은 비우거나 [주간 시작, 야간 시작] 두 개를 이른 순으로 보내세요.')
+    return value
+
+
+# 조 교대 시각 (12/03): [] = 교대 없음, [주간 시작, 야간 시작]. 서버 shift.py 가 이 시각에 shift_group 을 바꾼다.
+ShiftChangeTimes = Annotated[list[ClockTime], Field(max_length=2), AfterValidator(_shift_times)]
+DEFAULT_SHIFT_CHANGE_TIMES = ('07:00', '19:00')  # 정본 SCENARIO-MISSIONS-1202 「주간 07:00-19:00 · 야간 19:00-07:00」
+
+
 class SiteNetwork(Contract):
     """현장 네트워크 한 줄 (설정 탭 「네트워크 추가」, 11/29 D22 · D23). 실기로 보내지 않고 저장 · 조회만 한다.
 
@@ -1082,7 +1098,7 @@ class OrgSettings(Contract):
         'voice_reply_output', 'joint_temp_caution_c', 'joint_temp_warning_c', 'joint_temp_danger_c',
         'alert_sound', 'joint_temp_spike_alert', 'joint_temp_spike_c', 'joint_temp_spike_window_s',
         'joint_temp_outlier_alert', 'joint_temp_outlier_c', 'battery_critical_pct',
-        'input_keyboard_enabled', 'input_joystick_enabled', 'input_mobile_enabled'))
+        'input_keyboard_enabled', 'input_joystick_enabled', 'input_mobile_enabled', 'shift_change_times', 'shift_handover_min'))
 
     battery_low_pct: int = Field(default=20, ge=5, le=50, strict=True)
     battery_critical_pct: int = Field(default=10, ge=3, le=30, strict=True, description="배터리 경고 문턱 %, 기본 10. 주의 (battery_low_pct) 보다 아래만 뜻이 있다.")
@@ -1130,6 +1146,12 @@ class OrgSettings(Contract):
     input_keyboard_enabled: bool = Field(default=True, strict=True, description="웹 키보드 조종 입력 허용.")
     input_joystick_enabled: bool = Field(default=True, strict=True, description="웹 조이스틱 (게임패드) 조종 입력 허용.")
     input_mobile_enabled: bool = Field(default=True, strict=True, description="모바일 앱 (폰) 조종 입력 허용. 서버를 지나는 조종만 막는다.")
+    shift_change_times: ShiftChangeTimes = Field(default_factory=lambda: list(DEFAULT_SHIFT_CHANGE_TIMES), description=(
+        "조 교대 시각 (현장 벽시계 HH:MM, 매일). 첫 시각부터 둘째 시각 전까지가 주간 (DAY 가 근무조), 나머지가 야간. "
+        "빈 목록이면 교대하지 않는다. 기본 07:00 · 19:00 (승인 시나리오 SCENARIO-MISSIONS-1202)."))
+    shift_handover_min: int = Field(default=30, ge=0, le=120, strict=True, description=(
+        "교대 시각 전 이 분 동안 교대에 드는 로봇의 새 예약 순찰 시작을 보류하고 (칸 SKIPPED SHIFT_HANDOVER_HOLD), "
+        "그 시작에 인계 사건 SHIFT_HANDOVER (나가는 근무조의 배터리 · 도는 임무 남은 지점) 를 남긴다. 0 = 보류 없음. 기본 30."))
 
     @classmethod
     def from_stored(cls, settings):
@@ -1211,6 +1233,8 @@ class OrgSettingsPatch(Contract):
     input_keyboard_enabled: bool = omitted(strict=True)
     input_joystick_enabled: bool = omitted(strict=True)
     input_mobile_enabled: bool = omitted(strict=True)
+    shift_change_times: ShiftChangeTimes = omitted()
+    shift_handover_min: int = omitted(ge=0, le=120, strict=True)
 
     @field_validator('model_overrides', mode='before')
     @classmethod
@@ -2724,6 +2748,8 @@ class RobotPatch(Contract):
     demo: bool = omitted(description='총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
     shift_group: ShiftGroup = omitted(description='운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다.')
+    shift_crew: ShiftCrew | None = omitted(description=(
+        '주간 · 야간 조. 총괄만 (403 FORBIDDEN). 시뮬 로봇만 (실기는 409 SHIFT_CREW_REQUIRES_SIMULATION). null = 교대에서 뺌.'))
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
     max_speed_mps: RobotSpeedCap | None = omitted(description=(
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
@@ -4055,7 +4081,8 @@ SlotLabel = Annotated[str, Field(min_length=1, max_length=64)]
 # 예약 실행 상태. STARTING 은 서버가 칸을 잡고 시작 중 (다시 켜면 MISSED SCHEDULER_RESTARTED).
 # SKIPPED 까닭: LEASE_HELD · RUN_ACTIVE · NO_ASSIGNMENT · ASSIGNMENT_INVALID ·
 #   MULTI_FLOOR · STOP_LATCHED (로봇이 잠겨 있음, 사람만 푼다) · SAFETY_STOP · CONFIRMER_NOT_ALLOWED (확정한 사람이
-#   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
+#   없거나 지금 그 로봇 권한이 없음) · REAL_ROBOT_SCHEDULE_DISABLED (실기는 아직 예약 실행 안 함, 설정 기본 꺼짐) ·
+#   SHIFT_HANDOVER_HOLD (교대 전 shift_handover_min 분, 교대에 드는 로봇의 새 순찰 시작 보류). MISSED 까닭: ROBOT_OFFLINE · WINDOW_PASSED · SCHEDULER_RESTARTED · SERVER_BUSY.
 # FAILED 코드: 에이전트 run_result 거절 코드 · 실행 fail_code · START_TIMEOUT · LEASE_LOST · STOP_CONFIRM_FAILED ·
 #   RUN_REPORT_LOST (end_at + 60 초 넘게 보고 없음, 늦은 보고는 SCHEDULE_RUN_LATE_REPORT 사건만).
 ScheduleRunState = Literal['STARTING', 'STARTED', 'DONE', 'FAILED', 'SKIPPED', 'MISSED']

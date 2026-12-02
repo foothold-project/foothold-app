@@ -1,0 +1,364 @@
+"""근무조 · 대기조 교대와 대신 맡기 (팀장 12/03 03:46 · shift.py).
+
+가짜 시계로 하루 (05:00 → 다음 날 05:00 KST) 를 돌린다: 07:00 · 19:00 교대 두 번 (정본 SCENARIO-MISSIONS-1202), 근무조의 예약 실행이 배터리 낮음이
+되면 대기조 한 대가 남은 지점을 이어받고 원래 로봇은 충전 자리로 (run.control return). 가짜 에이전트 소켓만 쓴다.
+"""
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session as DBSession, sessionmaker
+
+from apps.server.fh_server import scheduler as S, shift
+from apps.server.fh_server.models import Assignment, Event, Robot, ScheduleSlot
+from .test_maps import auth
+from .test_mission_handover import Agent, tick
+from .test_realtime import hello
+from .test_run_relay import synthetic_assignment
+from .test_run_scheduler import agent_ws, slot_row
+from .test_run_scheduler import demo  # noqa: F401  (fixture)
+
+KST = ZoneInfo('Asia/Seoul')
+TIMES = ['07:00', '19:00']
+
+
+def kst(day, hh, mm, ss=0):
+    return datetime(2026, 12, day, hh, mm, ss, tzinfo=KST).astimezone(timezone.utc)
+
+
+def test_period_follows_the_two_change_times():
+    assert shift.period(kst(3, 5, 0), TIMES) == ('NIGHT', datetime(2026, 12, 2, 19, 0, tzinfo=KST))
+    assert shift.period(kst(3, 7, 0), TIMES) == ('DAY', datetime(2026, 12, 3, 7, 0, tzinfo=KST))
+    assert shift.period(kst(3, 18, 59, 59), TIMES)[0] == 'DAY'
+    assert shift.period(kst(3, 19, 0), TIMES) == ('NIGHT', datetime(2026, 12, 3, 19, 0, tzinfo=KST))
+    assert shift.period(kst(3, 23, 59), TIMES)[0] == 'NIGHT'
+    assert shift.period(kst(3, 12, 0), []) is None
+
+
+def test_hold_is_the_thirty_minutes_before_each_change():
+    # 정본: 06:30–07:00 야간 → 주간 · 18:30–19:00 주간 → 야간 「새 순찰 시작 보류 · 인계」
+    assert shift.holding(kst(3, 6, 29, 59), TIMES, 30) is None
+    assert shift.holding(kst(3, 6, 30), TIMES, 30) == (datetime(2026, 12, 3, 7, 0, tzinfo=KST), 'DAY')
+    assert shift.holding(kst(3, 6, 59, 59), TIMES, 30)[1] == 'DAY'
+    assert shift.holding(kst(3, 7, 0), TIMES, 30) is None
+    assert shift.holding(kst(3, 18, 30), TIMES, 30) == (datetime(2026, 12, 3, 19, 0, tzinfo=KST), 'NIGHT')
+    assert shift.holding(kst(3, 18, 45), TIMES, 0) is None and shift.holding(kst(3, 18, 45), [], 30) is None
+
+
+def set_robots(seeded, **rows):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        for key, values in rows.items():
+            row = db.get(Robot, seeded['robots'][key])
+            for k, v in values.items():
+                setattr(row, k, v)
+        db.commit()
+    engine.dispose()
+
+
+def groups(seeded):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        out = {key: db.get(Robot, rid).shift_group for key, rid in seeded['robots'].items()}
+    engine.dispose()
+    return out
+
+
+def events(seeded, *codes):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        out = [(e.code, e.robot_id, e.data, e.message) for e in db.scalars(
+            select(Event).where(Event.code.in_(codes)).order_by(Event.id))]
+    engine.dispose()
+    return out
+
+
+def test_rotate_once_per_change_skips_real_and_unmarked_robots(seeded):
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='STANDBY'),
+               theirs=dict(simulation=False, shift_crew='NIGHT', shift_group='STANDBY'))
+    engine = create_engine(seeded['urls']['app'])
+    factory = sessionmaker(engine, expire_on_commit=False)
+    org = seeded['org']
+    data = shift.rotate(factory, org, kst(3, 7, 0), TIMES)
+    assert data['crew'] == 'DAY' and data['on_duty'] == ['mine'] and data['changed'] == 1
+    assert groups(seeded)['mine'] == 'ON_DUTY' and groups(seeded)['theirs'] == 'STANDBY'  # 실기는 그대로
+    assert shift.rotate(factory, org, kst(3, 8, 0), TIMES) is None  # 같은 교대 시각: 한 번만
+    set_robots(seeded, mine=dict(shift_group='STANDBY'))  # 총괄이 그 사이 바꾼 조는 다음 교대까지 그대로
+    assert shift.rotate(factory, org, kst(3, 9, 0), TIMES) is None and groups(seeded)['mine'] == 'STANDBY'
+    night = shift.rotate(factory, org, kst(3, 19, 0, 1), TIMES)
+    assert night['crew'] == 'NIGHT' and night['standby'] == ['mine'] and night['changed'] == 0
+    assert shift.rotate(factory, org, kst(4, 6, 31), []) is None  # 빈 목록 = 교대 없음
+    set_robots(seeded, mine=dict(shift_crew=None))  # 표지 없음 (예: 지형 코스 전용)
+    assert shift.rotate(factory, org, kst(4, 6, 31), TIMES) is None and groups(seeded)['mine'] == 'STANDBY'
+    found = events(seeded, 'SHIFT_CHANGED')
+    assert [d['crew'] for _, _, d, _ in found] == ['DAY', 'NIGHT']
+    assert found[0][3].endswith('조 교대 · 주간 조가 근무조가 됐습니다 (로봇 1대).')
+    engine.dispose()
+
+
+def test_trouble_reads_battery_and_hottest_joint():
+    from apps.contracts import models as C
+    settings = C.OrgSettings()
+    assert shift.trouble({'battery': {'soc': 20}}, settings) == 'BATTERY_LOW'
+    assert shift.trouble({'battery': {'soc': 21}}, settings) is None
+    hot = {'battery': {'soc': 80}, 'robot_info': {'temperature': {'joints': [40] * 11 + [60]}}}
+    assert shift.trouble(hot, settings) == 'OVERHEAT'
+    assert shift.trouble({'battery': {'soc': 0}}, settings) is None  # 0 = 값 없음과 같이 본다
+
+
+class Worker(Agent):
+    """Agent + joint temperatures, and a returned run that ends CANCELED (OPERATOR_RETURN) at the dock."""
+    def __init__(self, ws, **kw):
+        super().__init__(ws, **kw)
+        self.joints = None
+
+    def state(self):
+        if self.joints is None:
+            return super().state()
+        floor_id, map_version_id = self.floor or (None, None)
+        body = dict(t='state', pose={'floor_id': floor_id, 'map_version_id': map_version_id, 'x': 1.0, 'y': 2.0,
+                                     'yaw': 0.0, 'confidence': 1.0}, speed=None, battery={'soc': self.soc},
+                    latched=self.latched, stop_gen=self.gen, stop_ref=self.stop_ref, applied=[0, 0, 0], mode='FREE',
+                    reported_run=self.run, robot_info=dict(
+                        source='GO2_DDS', attitude=dict(roll=0., pitch=0.), error_code=None, fallen=False,
+                        fallen_source='imu_tilt_estimate', temperature=dict(joints=self.joints, battery=[30] * 4,
+                                                                             imu=30, body=[30, 30], age_s=0.)))
+        if self.run_result is not None:
+            body['run_result'] = self.run_result
+        self.ws.send_json(body)
+
+
+def slots(seeded):
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        out = [(r.robot_id, r.memo, r.run_state, r.run_code, r.start_at, r.end_at)
+               for r in db.scalars(select(ScheduleSlot).order_by(ScheduleSlot.start_at))]
+    engine.dispose()
+    return out
+
+
+@pytest.mark.parametrize('why', ['BATTERY_LOW', 'OVERHEAT'])
+def test_a_day_two_changes_and_one_substitute(demo, seeded, why):
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'),
+               theirs=dict(simulation=True, shift_crew='NIGHT', owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:  # 받는 로봇도 같은 시나리오 판 배정이 있다 (없으면 shift.claim 이 만든다)
+        version = db.get(Assignment, UUID(good['assignment_id'])).scenario_version_id
+        db.add(Assignment(org_id=seeded['org'], scenario_version_id=version, robot_id=seeded['robots']['theirs'],
+                          status='ACTIVE', memo='', created_by=seeded['users']['admin']))
+        start = kst(3, 10, 0)
+        slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+            start_at=start, end_at=start + timedelta(minutes=30), memo='mission-v3 F-A 10:00',
+            created_by=seeded['users']['one'], confirmed_by=seeded['users']['one'])
+        db.add(slot); db.commit()
+        slot_id = slot.id
+    engine.dispose()
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 5, 0)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=90.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        tick(client, sched, a, b, n=2)
+        assert groups(seeded)['theirs'] == 'ON_DUTY' and groups(seeded)['mine'] == 'STANDBY'  # 켜질 때 야간에 맞춤
+        clock[0] = kst(3, 7, 0, 1)
+        tick(client, sched, a, b, n=2)
+        assert groups(seeded)['mine'] == 'ON_DUTY' and groups(seeded)['theirs'] == 'STANDBY'  # 교대 1
+        clock[0] = kst(3, 10, 0, 1)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, slot_id)['state'] == 'STARTED':
+                break
+        assert slot_row(seeded, slot_id)['state'] == 'STARTED'
+        a.run = {**a.run, 'step': 1, 'progress': {'done': 1, 'total': 3}}
+        clock[0] = kst(3, 10, 12)
+        if why == 'BATTERY_LOW':
+            a.soc = 18.0
+        else:
+            a.joints = [45] * 11 + [63]
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if any(f.get('t') == 'run.control' and f.get('op') == 'return' for f in a.seen):
+                break
+        sub = shift.substitute_slot_id(slot_id)
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        begun = next(f for f in b.seen if f.get('t') == 'run.start')
+        assert begun['start_from'] == 1 and begun['run_id'] == str(S.run_id_for(sub))
+        home = [f for f in a.seen if f.get('t') == 'run.control' and f.get('op') == 'return']
+        assert len(home) == 1 and home[0]['run_id'] == str(S.run_id_for(slot_id))
+        tick(client, sched, a, b, n=3)
+        assert sum(f.get('t') == 'run.start' for f in b.seen) == 1  # 한 칸에 한 번
+        b.run = {**b.run, 'status': 'COMPLETED', 'progress': {'done': 3, 'total': 3}}
+        a.run = {**a.run, 'status': 'CANCELED', 'fail_code': 'OPERATOR_RETURN'}
+        for _ in range(20):
+            tick(client, sched, a, b)
+            if slot_row(seeded, sub)['state'] == 'DONE' and slot_row(seeded, slot_id)['state'] == 'FAILED':
+                break
+        assert slot_row(seeded, sub)['state'] == 'DONE'
+        assert slot_row(seeded, slot_id) == dict(state='FAILED', run_id=S.run_id_for(slot_id), code='OPERATOR_RETURN')
+        a.soc, a.joints = 90.0, None
+        clock[0] = kst(3, 19, 0, 1)
+        tick(client, sched, a, b, n=2)
+        assert groups(seeded)['theirs'] == 'ON_DUTY' and groups(seeded)['mine'] == 'STANDBY'  # 교대 2
+        clock[0] = kst(4, 5, 0)
+        tick(client, sched, a, b, n=2)
+        assert sum(f.get('t') == 'run.start' for f in b.seen) == 1
+    changed = events(seeded, 'SHIFT_CHANGED')
+    assert [d['crew'] for _, _, d, _ in changed] == ['NIGHT', 'DAY', 'NIGHT']
+    assert [d['boundary'][:16] for _, _, d, _ in changed] == ['2026-12-02T19:00', '2026-12-03T07:00', '2026-12-03T19:00']
+    [(code, robot, data, message)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert robot == seeded['robots']['mine'] and data['reason'] == why and data['action'] == 'theirs'
+    assert data['to_slot_id'] == str(sub) and data['start_from'] == 1
+    assert '대기조 로봇이 대신 맡았습니다 · 받은 로봇 theirs' in message
+    assert events(seeded, 'SHIFT_SUBSTITUTE_NONE', 'SHIFT_SUBSTITUTE_FAILED') == []
+    # 일정에 남는다: 받은 로봇의 칸 (지금부터 원래 칸 끝까지) 이 API 일정 조회에 보인다.
+    headers = auth(client, 'admin')
+    day = client.get('/api/v1/schedule', headers=headers, params={'day': '2026-12-03', 'tz': 'Asia/Seoul'}).json()
+    memos = {(s['robot_id'], s['memo']) for s in day['slots']}
+    assert (str(seeded['robots']['theirs']), '대신 맡기 · mission-v3 F-A 10:00') in memos
+    assert (str(seeded['robots']['mine']), 'mission-v3 F-A 10:00') in memos
+    listing = client.get('/api/v1/events', headers=headers, params={'limit': 100}).json()['items']
+    assert {'SHIFT_CHANGED', 'SHIFT_SUBSTITUTED'} <= {e['code'] for e in listing}
+
+
+def test_no_standby_robot_leaves_one_warning_and_the_run_going(demo, seeded):
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY'))  # theirs: 표지 없음 -> 받지 않는다
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        start = kst(3, 10, 0)
+        slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+            start_at=start, end_at=start + timedelta(minutes=30), memo='', created_by=seeded['users']['one'],
+            confirmed_by=seeded['users']['one'])
+        db.add(slot); db.commit()
+        slot_id = slot.id
+    engine.dispose()
+    set_robots(seeded, theirs=dict(simulation=True, shift_group='STANDBY', owner_user_id=seeded['users']['one']))
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=90.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, slot_id)['state'] == 'STARTED':
+                break
+        a.run = {**a.run, 'step': 1, 'progress': {'done': 1, 'total': 3}}
+        a.soc = 15.0
+        for k in range(30):
+            clock[0] = kst(3, 10, 1, k)
+            tick(client, sched, a, b)
+        assert slot_row(seeded, slot_id)['state'] == 'STARTED'
+        assert not any(f.get('t') == 'run.control' for f in a.seen) and 'run.start' not in b.kinds()
+    assert len(events(seeded, 'SHIFT_SUBSTITUTE_NONE')) == 1
+
+
+def test_failed_run_goes_to_a_standby_robot_without_a_return(demo, seeded):
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, shift_crew='NIGHT', shift_group='STANDBY',
+                           owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:  # 받는 로봇에 배정이 없다: shift.claim 이 POST /assignments 규칙으로 만든다
+        start = kst(3, 10, 0)
+        slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots']['mine'], kind='CONFIRMED',
+            scenario_id=UUID(good['scenario_id']), scenario_version=1, assignment_id=UUID(good['assignment_id']),
+            start_at=start, end_at=start + timedelta(minutes=30), memo='', created_by=seeded['users']['one'],
+            confirmed_by=seeded['users']['one'])
+        db.add(slot); db.commit()
+        slot_id = slot.id
+    engine.dispose()
+    where = (good['floor_id'], good['map_version_id'])
+    clock[0] = kst(3, 10, 0, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a, b = Worker(wa, soc=90.0, floor=where), Worker(wb, soc=95.0, floor=where)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, slot_id)['state'] == 'STARTED':
+                break
+        a.run = {**a.run, 'status': 'FAILED', 'fail_code': 'NAV_TIMEOUT', 'progress': {'done': 2, 'total': 3}}
+        sub = shift.substitute_slot_id(slot_id)
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, sub)['state'] == 'STARTED':
+                break
+        assert slot_row(seeded, slot_id)['code'] == 'NAV_TIMEOUT'
+        assert slot_row(seeded, sub)['state'] == 'STARTED'
+        assert next(f for f in b.seen if f.get('t') == 'run.start')['start_from'] == 2
+        assert not any(f.get('t') == 'run.control' for f in a.seen)  # 끝난 실행: 보낼 return 이 없다
+    [(_, _, data, _)] = events(seeded, 'SHIFT_SUBSTITUTED')
+    assert data['reason'] == 'RUN_FAILED'
+    engine = create_engine(seeded['urls']['migrate'])
+    with DBSession(engine) as db:
+        made = db.scalars(select(Assignment).where(Assignment.robot_id == seeded['robots']['theirs'])).all()
+    engine.dispose()
+    assert [m.memo for m in made] == ['대신 맡기']
+
+
+def test_shift_crew_patch_is_admin_only_and_simulation_only(client, seeded):
+    set_robots(seeded, mine=dict(simulation=True))
+    admin, one = auth(client, 'admin'), auth(client, 'one')
+    mine, theirs = str(seeded['robots']['mine']), str(seeded['robots']['theirs'])
+    url = '/api/v1/robots/'
+    assert client.get(url + mine, headers=admin).json()['shift_crew'] is None
+    denied = client.patch(url + mine, headers=one, json={'shift_crew': 'DAY'})
+    assert denied.status_code == 403
+    assert client.patch(url + mine, headers=admin, json={'shift_crew': 'DAY'}).json()['shift_crew'] == 'DAY'
+    real = client.patch(url + theirs, headers=admin, json={'shift_crew': 'NIGHT'})
+    assert real.status_code == 409 and real.json()['error']['code'] == 'SHIFT_CREW_REQUIRES_SIMULATION'
+    assert client.patch(url + mine, headers=admin, json={'shift_crew': None}).json()['shift_crew'] is None
+    assert client.patch(url + mine, headers=admin, json={'shift_crew': 'EVENING'}).status_code in (400, 422)
+    settings = client.get('/api/v1/org/settings', headers=admin).json()
+    assert settings['shift_change_times'] == ['07:00', '19:00'] and settings['shift_handover_min'] == 30
+    bad = client.patch('/api/v1/org/settings', headers=admin, json={'shift_change_times': ['19:00', '07:00']})
+    assert bad.status_code in (400, 422)
+    off = client.patch('/api/v1/org/settings', headers=admin, json={'shift_change_times': []})
+    assert off.status_code == 200 and off.json()['shift_change_times'] == []
+    moved = client.patch('/api/v1/org/settings', headers=admin, json={'shift_change_times': ['07:00', '19:00']})
+    assert moved.json()['shift_change_times'] == ['07:00', '19:00']
+
+
+def test_hold_skips_new_patrols_and_writes_one_handover(demo, seeded):
+    """18:30–19:00: 교대에 드는 로봇의 새 칸은 SKIPPED SHIFT_HANDOVER_HOLD, 표지 없는 로봇은 그대로 시작.
+    도는 임무는 끊지 않고, 인계 사건 하나에 나가는 조의 배터리 · 남은 지점이 남는다."""
+    client, sched, clock = demo
+    set_robots(seeded, mine=dict(simulation=True, shift_crew='DAY', shift_group='ON_DUTY'),
+               theirs=dict(simulation=True, shift_crew=None, owner_user_id=seeded['users']['one']))
+    good = synthetic_assignment(seeded)
+    other = synthetic_assignment(seeded, robot='theirs')
+    engine = create_engine(seeded['urls']['migrate'])
+    rows = {}
+    with DBSession(engine) as db:
+        for key, g, start in (('mine', good, kst(3, 18, 40)), ('theirs', other, kst(3, 18, 40))):
+            slot = ScheduleSlot(org_id=seeded['org'], robot_id=seeded['robots'][key], kind='CONFIRMED',
+                scenario_id=UUID(g['scenario_id']), scenario_version=1, assignment_id=UUID(g['assignment_id']),
+                start_at=start, end_at=start + timedelta(minutes=15), memo='', created_by=seeded['users']['one'],
+                confirmed_by=seeded['users']['one'])
+            db.add(slot); db.flush(); rows[key] = slot.id
+        db.commit()
+    engine.dispose()
+    clock[0] = kst(3, 18, 40, 1)
+    with agent_ws(client, seeded, 'mine') as wa, agent_ws(client, seeded, 'theirs') as wb:
+        wa.send_json(hello()); wb.send_json(hello())
+        a = Worker(wa, soc=64.0, floor=(good['floor_id'], good['map_version_id']))
+        b = Worker(wb, soc=90.0, floor=(other['floor_id'], other['map_version_id']))
+        for _ in range(40):
+            tick(client, sched, a, b)
+            if slot_row(seeded, rows['theirs'])['state'] == 'STARTED':
+                break
+        assert slot_row(seeded, rows['mine'])['state'] == 'SKIPPED'
+        assert slot_row(seeded, rows['mine'])['code'] == 'SHIFT_HANDOVER_HOLD'
+        assert slot_row(seeded, rows['theirs'])['state'] == 'STARTED'  # 교대에 들지 않는 로봇 (예: 지형 코스)
+        assert 'run.start' not in a.kinds()
+    [(_, robot, data, message)] = events(seeded, 'SHIFT_HANDOVER')
+    assert robot is None and data['crew'] == 'NIGHT' and data['boundary'].startswith('2026-12-03T19:00')
+    assert [(r['name'], r['soc']) for r in data['robots']] == [('mine', 64.0)]
+    assert message.endswith('교대 30분 전 · 새 순찰 시작을 보류하고 야간 조에 인계합니다 (로봇 1대).')

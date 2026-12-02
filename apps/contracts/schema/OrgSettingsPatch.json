@@ -291,6 +291,21 @@
       "title": "Run Min Battery Pct",
       "type": "integer"
     },
+    "shift_change_times": {
+      "items": {
+        "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+        "type": "string"
+      },
+      "maxItems": 2,
+      "title": "Shift Change Times",
+      "type": "array"
+    },
+    "shift_handover_min": {
+      "maximum": 120,
+      "minimum": 0,
+      "title": "Shift Handover Min",
+      "type": "integer"
+    },
     "show_demo_label": {
       "title": "Show Demo Label",
       "type": "boolean"

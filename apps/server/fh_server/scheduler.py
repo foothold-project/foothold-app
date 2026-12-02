@@ -31,7 +31,7 @@ from sqlalchemy import and_, or_, select
 
 from apps.contracts import models as C
 from .event_messages import render
-from . import sim_low_battery
+from . import shift, sim_low_battery
 import math
 
 from .models import Assignment, Event, Organization, Robot, ScenarioVersion, ScheduleSlot, User, now
@@ -77,7 +77,7 @@ def settle(db, org_id, row, state, code=None):
                            'MISSED': 'SCHEDULE_RUN_MISSED'}[state], reason=code)
 
 
-def claim_due(factory, org_id, at, *, real_enabled=False):
+def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
     """Claim due CONFIRMED slots exactly once. Returns start requests for slots left STARTING."""
     claimed = []
     with factory() as db, db.begin():
@@ -100,6 +100,9 @@ def claim_due(factory, org_id, at, *, real_enabled=False):
                 continue
             if robot.simulation is not True and not real_enabled:
                 settle(db, org_id, row, 'SKIPPED', 'REAL_ROBOT_SCHEDULE_DISABLED')
+                continue
+            if hold and robot.simulation is True and robot.shift_crew is not None:
+                settle(db, org_id, row, 'SKIPPED', 'SHIFT_HANDOVER_HOLD')  # 교대 전 새 순찰 시작 보류 (shift.py)
                 continue
             confirmer = row.confirmed_by and db.scalar(select(User).where(
                 User.org_id == org_id, User.id == row.confirmed_by))
@@ -246,21 +249,33 @@ class Scheduler:
         self.low_battery_sent = {}  # robot ID -> source run ID, a return already queued on this process
         self.settings = None   # org settings read each tick (run_min_battery_pct)
         self.handovers = {}  # 임무 넘기기 id -> callback(state, code): a start machine that is not a slot (handover.py)
+        # 근무조 · 대기조 (shift.py, 12/03): memory only, a restart loses nothing a slot row does not keep
+        self.shift_log = []          # SHIFT_CHANGED data this process wrote
+        self.failed_runs = {}        # slot_id -> (run_id, done) whose run ended FAILED · ABORTED this tick
+        self.substitutes = {}        # substitute slot_id -> the source run to send home once it STARTED
+        self.substitute_items = {}   # substitute slot_id -> its start item (until STARTED or ended)
+        self.substitute_tried = {}   # source slot_id -> last time a substitute was looked for
 
     async def tick(self):
         at = self.clock()
         self.settings = await asyncio.to_thread(org_settings, self.factory, self.org_id)  # run_min_battery_pct (mai 11/30)
-        claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled)
+        hold = shift.holding(at, self.settings.shift_change_times, self.settings.shift_handover_min) is not None
+        claimed = await asyncio.to_thread(claim_due, self.factory, self.org_id, at, real_enabled=self.real_enabled,
+                                          hold=hold)
         outcomes = []
         for item in claimed:
             outcomes += self.begin(item, at)
         for slot_id, p in list(self.pending.items()):
             outcomes += self.step(slot_id, p, at)
         outcomes = [o for o in outcomes if not self.handed(o)]
-        for item in await asyncio.to_thread(started, self.factory, self.org_id, at):
+        items = await asyncio.to_thread(started, self.factory, self.org_id, at)
+        for item in items:
             outcomes += self.watch(item, at)
+        failed, self.failed_runs = self.failed_runs, {}
+        outcomes += await shift.tick(self, at, items, failed)
         if outcomes:
             await asyncio.to_thread(write, self.factory, self.org_id, outcomes)
+        await shift.settled(self, outcomes)
         charge_slots = await asyncio.to_thread(charging, self.factory, self.org_id, at)
         docks = await asyncio.to_thread(demo_charge_poses, self.factory, self.org_id, self.paired_simulators)
         for rid in self.paired_simulators:
@@ -491,6 +506,8 @@ class Scheduler:
             return []
         state = TERMINAL[run['status']]
         code = None if state == 'DONE' else str(run.get('fail_code') or run['status'])[:64]
+        if run['status'] in shift.FAILED_RUNS:  # 대신 맡기 (shift.py): the remaining points go to a standby robot
+            self.failed_runs[item['slot_id']] = (item['run_id'], (run.get('progress') or {}).get('done') or 0)
         holder = rt.arbiter.robot(rid).holder
         handed = (rt.__dict__.get('handoffs', {}).get(rid) or (None, None))[1]
         if holder and holder.holder_type == 'RUN' and holder.actor is None and holder.lease_id != handed:

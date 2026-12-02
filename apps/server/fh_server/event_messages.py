@@ -93,6 +93,12 @@ TEMPLATES = {
     'SCHEDULE_BATTERY_SWAP_NEXT': '{robot} 다음 일정은 배터리 교체입니다.',
     'SCHEDULE_PRE_UNLOCK': '{person}님이 확정한 일정대로 {robot} 잠금을 풀고 임무를 시작합니다.',
     'SCHEDULE_RUN_LATE_REPORT': '{person}님의 일정 임무 보고가 늦게 왔습니다 ({reason}). 일정 상태는 그대로 둡니다.',
+    # 근무조 · 대기조 교대 (팀장 12/03 03:46, shift.py)
+    'SHIFT_CHANGED': '조 교대 · {action}가 근무조가 됐습니다 (로봇 {count}대).',
+    'SHIFT_HANDOVER': '교대 {minutes}분 전 · 새 순찰 시작을 보류하고 {action}에 인계합니다 (로봇 {count}대).',
+    'SHIFT_SUBSTITUTED': '{robot} 일정 임무를 대기조 로봇이 대신 맡았습니다 · 받은 로봇 {action} · 까닭 {reason}.',
+    'SHIFT_SUBSTITUTE_FAILED': '대기조 {robot}{subject} 대신 맡은 일정 임무를 시작하지 못했습니다 ({reason}).',
+    'SHIFT_SUBSTITUTE_NONE': '{robot} 일정 임무를 대신 맡을 대기조 로봇이 없습니다 ({reason}).',
     'SIM_ROBOT_START_STALE': '{person}님의 이전 시뮬 시작 응답을 거부했습니다. {compensation}',
     'SIM_ROBOT_START_REJECTED': '{person}님의 시뮬 시작 요청이 생성 전에 거부되어 슬롯을 해제했습니다.',
     'SIM_ROBOT_REMOVE_STALE': '{person}님의 이전 시뮬 종료 요청을 현재 세대에서 거부했습니다.',
