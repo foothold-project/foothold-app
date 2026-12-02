@@ -104,6 +104,40 @@ def test_scene_loads_once_shots_use_the_latest_pose_and_bad_hash_restarts(tmp_pa
     refused.close()
 
 
+def test_a_fetched_plan_warms_a_camera_refused_at_startup(tmp_path):
+    """8830 12/03 07:08 · 07:12: K-04 · K-06 warm-up got 403 at 06:21 (no plan on the map yet), so the first PHOTO
+    started Chrome inside the 3 s capture deadline and failed CAPTURE_TIMEOUT. A fetched plan warms it again."""
+    from concurrent.futures import Future
+    from foothold_agent.mujoco_bridge.route import GridSource
+    glb, allowed = box_glb(), {'ok': False}
+    def scene():
+        if not allowed['ok']:
+            raise OSError('HTTP 403')
+        return hashlib.sha256(glb).hexdigest(), glb, None, 'map-model'
+    FakeBrowser.made.clear()
+    cam = camera(tmp_path, lambda: (0, 1., 2., 0., 0.), scene)
+    cam.warm()
+    cam.pool.submit(lambda: None).result(timeout=5)
+    assert cam.loaded is None
+    class Plans:
+        origin, token, support = 'http://127.0.0.1:1', 't', None
+        def fetch(self, request):
+            allowed['ok'] = True  # the server records AgentPlanMap with the plan
+            done = Future()
+            done.set_result({'map_proofs': []})
+            return done
+    source = GridSource(Plans(), {})
+    source.on_plan = cam.warm
+    assert source.fetch({}).result(timeout=5) == {'map_proofs': []}
+    cam.pool.submit(lambda: None).result(timeout=5)
+    assert cam.loaded == hashlib.sha256(glb).hexdigest() and cam.browser is not None
+    cam.warm()  # an already-warm camera stays as it is (no second Chrome, no reload)
+    cam.pool.submit(lambda: None).result(timeout=5)
+    assert sum(c.startswith('SimCamera.load') for b in FakeBrowser.made for c in b.calls) == 1
+    cam.close()
+    source.pool.shutdown()
+
+
 @pytest.mark.skipif(not (RENDERER.is_file() and (shutil.which('google-chrome') or shutil.which('chromium'))),
                     reason='needs the web build (apps/web/dist/simcam-renderer) and Chrome')
 def test_real_chrome_renders_the_model_at_the_robot_pose():

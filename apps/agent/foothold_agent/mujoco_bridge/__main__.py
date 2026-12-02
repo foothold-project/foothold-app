@@ -206,6 +206,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
             from .render_camera import RenderCamera, view_model_fetcher
             bridge.camera = RenderCamera(pose, view_model_fetcher(source.origin, settings.token, body.map_version_id))
             bridge.camera.warm()
+            source.on_plan = bridge.camera.warm  # 06:21 warm-up gets 403 until the robot has a plan on that map
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
             operator_poll=hub.runs.confirmation_client.poll, gait=RunGait(hub), gas_virtual=True,
             uploader=PhotoClient(source.origin, settings.token),
