@@ -3311,7 +3311,7 @@ export interface OrgSettings {
   model_overrides?: Record<string, Record<string, number | boolean>>;
   /** 데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다. */
   show_demo_label?: boolean;
-  /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. */
+  /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값. */
   busy_hours?: BusyHour[];
   /** 현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음. */
   networks?: SiteNetwork[];
@@ -5311,8 +5311,21 @@ export interface UserCreate {
 }
 
 export interface UserList {
-  items: User[];
+  items: UserListItem[];
   next_cursor: string | null;
+}
+
+export interface UserListItem {
+  id: string;
+  username: string;
+  display_name: string;
+  role: "ORG_ADMIN" | "OPERATOR";
+  lease_site?: "factory" | "tunnel" | "overseas" | null;
+  locked: boolean;
+  robot_ids: string[];
+  created_at: string;
+  /** 그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null). */
+  last_seen_at: string | null;
 }
 
 export interface UserPasswordReset {

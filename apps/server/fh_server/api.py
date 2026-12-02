@@ -261,6 +261,13 @@ def user_object(db, user):
                   robot_ids=robots, created_at=user.created_at)
 
 
+def users_with_last_seen(db, users):
+    """GET /users: 마지막 접속을 세션 목록 대신 한 번의 묶음 질의로 (사람마다 세션을 다 받던 N+1 · 12/02 A4)."""
+    ids = [user.id for user in users]
+    seen = dict(db.execute(select(Session.user_id, func.max(Session.last_seen_at))
+                           .where(Session.user_id.in_(ids)).group_by(Session.user_id)).all()) if ids else {}
+    return [C.UserListItem(**user_object(db, user).model_dump(), last_seen_at=seen.get(user.id)) for user in users]
+
 
 def cursor_value(cursor, *, sort_field='created_at'):
     if not cursor:
@@ -813,7 +820,7 @@ def create_app(settings: Settings | None = None):
         user = auth[0]
         authorize(user, 'A')
         return page(db, select(User).where(User.org_id == user.org_id, User.archived_at.is_(None)),
-                    User, limit, cursor, user_object)
+                    User, limit, cursor, user_object, users_with_last_seen)
 
     @app.post(prefix + '/users', response_model=C.User, status_code=201)
     def create_user(body: C.UserCreate, auth: Identity, db: DB):
