@@ -658,7 +658,7 @@ class RobotSummary(Contract):
         '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.'))
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
-        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
+        '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02).'))
     charge_pose: 'ChargePose | None' = Field(default=None, description=(
         '로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. '
         '정하지 않으면 null (복귀는 임무 출발점으로).'))
@@ -4014,7 +4014,7 @@ class EstimateRequest(Contract):
     scenario_id: UUID
     scenario_version: int | None = Field(default=None, ge=1, le=2147483647)
     robot_id: UUID
-    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait. 둘 다 없으면 400.')
+    gait: GaitName | None = Field(default=None, description='생략하면 로봇 default_gait, 그것도 없으면 start.')
     start: UTCDateTime | None = None
     # 이미 넣은 칸을 다시 예상할 때 그 칸 자신은 「다음 칸」 에서 뺀다.
     exclude_slot_id: UUID | None = None

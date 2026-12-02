@@ -654,7 +654,7 @@ export interface EstimateRequest {
   scenario_id: string;
   scenario_version?: number | null;
   robot_id: string;
-  /** 생략하면 로봇 default_gait. 둘 다 없으면 400. */
+  /** 생략하면 로봇 default_gait, 그것도 없으면 start. */
   gait?: "classic" | "sport" | "start" | "ame2" | null;
   start?: string | null;
   exclude_slot_id?: string | null;
@@ -4268,7 +4268,7 @@ export interface RobotSummary {
   equipment_tier?: "STANDARD" | "UPPER" | null;
   /** 운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. */
   shift_group?: "ON_DUTY" | "STANDBY";
-  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
+  /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null (그때 일정 칸 · 예상은 start, 팀장 12/02). */
   default_gait?: "classic" | "sport" | "start" | "ame2" | null;
   /** 로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. 정하지 않으면 null (복귀는 임무 출발점으로). */
   charge_pose?: ChargePose | null;
