@@ -178,7 +178,7 @@ it.each(['OPERATOR', 'ORG_ADMIN'] as const)('M6 · M7 %s의 지도 스캔과 다
   expect($('[data-u7="u7_1_pick"]')).toBeTruthy();
 });
 
-it('M9 · M13 실제 현장 판을 열고 기존 층용 3D 올리기는 지정 층·기준판을 보낸다', async () => {
+it('M9 · M13 실제 현장 판을 열고 2D · 3D 를 보며 · 지도 있는 층에는 올리기 입구가 없다(B1)', async () => {
   const source = new File(['xyz'], 'next.ply');
   const upload = vi.spyOn(api, 'voxelUpload').mockResolvedValue({ map: version(2, 'new') } as never);
   vi.spyOn(api, 'versions').mockImplementation(async (id) => [version(Number(id.slice(1)))]);
@@ -194,9 +194,7 @@ it('M9 · M13 실제 현장 판을 열고 기존 층용 3D 올리기는 지정 �
   expect(model.mock.lastCall?.[0]).toBe('v2');
   await click('[data-to-chooser]');
   await click('[data-building="b2"]');
-  await click('[data-flow-open]');
-  await file('[data-flow-input]', source);
-  expect(upload).toHaveBeenCalledWith('f2', source, { name: 'next', format: 'ply', base: 'v2' }, undefined);
-  expect($('[data-flow-pane] [data-flow-made="APPROVED"]')).toBeTruthy();
-  expect($('[data-flow-pane] [data-cloud-view="3d"]')).toBeTruthy();
+  // B1 12/03: 지도 있는 층의 「새 지도」 입구를 뺌(올리기 = 현장 추가 · 지도 없는 층 두 곳만)
+  expect($('[data-flow-open]')).toBeNull();
+  expect(upload).not.toHaveBeenCalled(); void source;
 });

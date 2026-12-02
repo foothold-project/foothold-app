@@ -192,10 +192,8 @@ export const EN: Record<string, string> = {
 
 
   '지하 1층은 -1을 입력하세요.': 'Enter -1 for the first basement level.',
-  '등록하고 올리기': 'Register and upload',
   '층마다 지도를 따로 등록합니다.': 'Each floor has its own map.',
   '아직 층이 있는 건물이 없습니다.': 'No buildings with registered floors yet.',
-  '등록한 층에서 지도를 추가하세요': 'Add a map to the registered floor',
   '작은 창고': 'Small Warehouse',
   '큰 공장 · 초안': 'Large Factory · Draft',
   '큰 공장 심화 · 초안': 'Large Factory Advanced · Draft',
@@ -208,7 +206,6 @@ export const EN: Record<string, string> = {
   '1층 · 펌프 · 압축기': 'Floor 1 · Pumps · Compressors',
   '2층 · 관제 · 전기': 'Floor 2 · Control · Electrical',
   '3층 · 옥상 밸브': 'Floor 3 · Roof Valves',
-  '파일 고르기': 'Choose file',
   'PCD 또는 PLY 파일을 고르세요.': 'Choose a PCD or PLY file.',
   '현장과 층을 저장했습니다. 지도 스캔 또는 파일 올리기를 선택하세요.': 'Site and floor saved. Scan the floor or upload a map file.',
   '3D 지도를 저장했습니다.': '3D map saved.',
@@ -1205,6 +1202,14 @@ export const EN: Record<string, string> = {
   '이 3D 지도를 둘 현장 이름과 층을 정하세요.': 'Name the site and floor for this 3D map.',
   '지하 1층은 -1을 입력하세요. 층은 등록한 뒤 관리에서 더 넣습니다.': 'Enter -1 for basement 1. Add more floors in Manage after registering.',
   '등록하면 왼쪽 현장 목록에 이렇게 들어갑니다.': 'After registering, the site appears in the list on the left like this.',
+  // B1 지도 탭(12/03): 현장 추가 · 등록 칸 지도 파일 · 관리 지도 받기 · 스캔 로봇 고르기
+  '현장 추가': 'Add site', '지도 파일 (있으면)': 'Map file (optional)', '지도 파일을 여기에 놓기': 'Drop a map file here', '.pcd · .ply · 파일이 없어도 등록할 수 있습니다': '.pcd · .ply · You can register without a file',
+  '등록하면 이 층의 지도가 됩니다': 'Becomes this floor\'s map when registered', '올릴 지도가 없나요?': 'No map to upload?', '등록한 뒤 이 층을 로봇으로 스캔합니다': 'Scan this floor with a robot after registering',
+  '등록하면 목록에 썸네일과 3D 보기가 바로 생깁니다.': 'The list shows its thumbnail and 3D view right after registering.', '파일이 없으면 등록 뒤 스캔 화면으로 이어집니다.': 'Without a file, the scan screen opens after registering.',
+  '이 층에는 아직 지도가 없습니다': 'This floor has no map yet', '등록하면 바로 스캔을 시작할 수 있습니다': 'You can start scanning right after registering', '등록하고 스캔하기': 'Register and scan',
+  '지도 받기': 'Download map', '고른 층의 지금 지도를 파일로 받습니다. 올리기는 「현장 추가」 와 지도 없는 층에서 합니다.': 'Download the current map of the chosen floor. Upload from Add site or a floor without a map.',
+  '고르기에서 지도가 있는 층을 누르면 여기서 그 지도를 받습니다.': 'Choose a floor with a map in Pick to download it here.', '평면도': 'Floor plan',
+  '실측 지도 없이 시험할 지형을 새 지도로 만듭니다.': 'Make a test terrain as a new map without a measured map.', '어떤 로봇으로 스캔할까요': 'Which robot should scan?', '파일을 받지 못했습니다.': 'Could not download the file.',
   '등록 미리 보기': 'Registration preview',
   '등록 결과를 확인하지 못했습니다. 관리 목록에서 현장을 확인하세요.': 'Could not confirm the registration. Check the site in the Manage list.',
   '지도를 올릴 층을 고르세요. 새 현장은 지도 탭 「추가」 에서 등록합니다.': 'Pick the floor to upload the map to. Register a new site with Add on the map tab.',

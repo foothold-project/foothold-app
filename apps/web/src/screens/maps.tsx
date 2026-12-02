@@ -616,6 +616,9 @@ function FloorView({ scanN = 0, pickFloor, p, sim, admin, names, cancel, again, 
       <p className="mu2" id="mp-trail-why" style={{ fontSize: '11.5px', margin: '2px 8px 0' }} data-trail-why>{TRAIL_WHY}</p></div>}
     {v && <div aria-label="이 지도"><div className="h3 row" style={{ marginTop: '22px', justifyContent: 'space-between' }}>이 지도
       <button type="button" className="u7-link" data-meta-edit onClick={() => setMeta(v)}>이름 · 메모</button></div><div className="kv">{kv.map(([k, x]) => <Fragment key={k}><span>{k}</span><b className={x === NA ? 'mu2' : undefined}>{x}</b></Fragment>)}</div></div>}
+    {/* 3D 지도 파일 판: 지도 요소 칸(편집 때만 · B1)에 있던 「시뮬 지형 수정하기」 길을 이 칸으로 */}
+    {v && vox && <div data-voxel-summary style={{ marginTop: '16px', fontSize: '12.5px', lineHeight: '1.55' }}><p className="mu2" style={{ margin: 0 }}>3D 지도 파일에서 만든 지도입니다. 연결된 시뮬 지형이 함께 만들어졌습니다.</p>
+      <TerrainLink id={vox.terrain_id} /></div>}
     </div><div data-side-foot>
     {v && <div style={{ fontSize: '12.5px', lineHeight: '1.55', color: 'var(--mu2)' }}>{md(v.created_at)} · {howMade(v)} 지도입니다. {real ? (toScen ? '모의 실행도 이 지도 위에서 합니다.' : '') : <span data-demo-ro>{SIM_SAVE}</span>}</div>}
     {!!list?.length && now && <button type="button" className="btns" style={{ width: '100%', height: '46px', fontSize: '13.5px', marginTop: '12px' }} data-open-u79 onClick={() => { setCmp(false); setH9(true); }}>{ic(17, HIST)}버전 기록 · 비교 · 되돌리기</button>}
