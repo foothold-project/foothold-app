@@ -134,7 +134,8 @@ export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: s
 
 /** s5 시작 전 점검(오른쪽 칸 · 시뮬 · 데모 · 실기 같음). 창을 띄우지 않아 「팝업이 뒤에 뜨는」 일이 없다(R-05).
  *  줄: 연결 · 배정 · 지도 판 · 로봇 상태 · 시작 자리 · 조종권(useRunGate 실제 값). 「지금 시작」 = 막힌 관문(배정 · 조종권 · 잠금)을 차례로 풀고 실행(R-04) */
-export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [], name = scen.name }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[]; /** 화면 이름(자리 붙임 · 없으면 임무 이름) */ name?: string }) {
+export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [], name = scen.name, showMap }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[]; /** 화면 이름(자리 붙임 · 없으면 임무 이름) */ name?: string;
+  /** 경로 구역 실패 줄의 「지도에서 보기」: 임무 지도에 경로 · 구역을 켜고 겹친 구간(빨간 점선)을 보임 */ showMap?: () => void }) {
   const g = useRunGate(robot, scen, user, cancel);
   const [want, setWant] = useState(false), tried = useRef('');
   useEffect(() => { setWant(false); tried.current = ''; }, [robot.id, scen.id, slot.id]);
@@ -151,6 +152,7 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     ...g.rows.filter((r) => r.key === 'link'),
     { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '시작을 누르면 배정' : '배정을 확인하는 중' },
     ...g.rows.filter((r) => r.key === 'state' || r.key === 'start'),
+    ...(g.zone ? [{ key: 'route', ok: g.zone.ok, label: '경로 구역', text: g.zone.text }] : []),
     { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나만 조종' : `${(g.rows.find((r) => r.key === 'lease')?.text ?? '').replace(' · 잡아야 시작', '')} · 시작을 누르면 이 실행이 잡음` },
   ];
   return <><div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
@@ -160,7 +162,11 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [
     <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
     <div style={{ marginTop: '10px' }}>{rows.map((r, i) => <div key={r.key} className="ck u6-ck2" data-ck={r.key} data-ok={r.ok ?? 'wait'}>
       <span className={`o${r.ok ? '' : ' w'}${r.ok == null ? ' n' : ''}`}>{r.ok ? <Ic d={IC.check} /> : r.ok == null ? <b className="num">{i + 1}</b> : '!'}</span>
-      <span className="u6-ck2-t"><b>{r.label}</b><em className={r.ok === false ? 'up' : undefined}>{r.text}</em></span></div>)}</div>
+      <span className="u6-ck2-t" style={r.key === 'route' ? { flex: '1' } : undefined}>
+        {/* 경로 구역 실패: 「지도에서 보기」 는 이름 줄 오른쪽(좁은 칸에서 까닭 글이 한 줄을 다 쓰게) */}
+        {r.key === 'route' && r.ok === false && showMap ? <span className="row" style={{ justifyContent: 'space-between' }}><b>{r.label}</b>
+          <button type="button" className="lab u6-link" onClick={showMap} data-preflight-map>지도에서 보기 ›</button></span> : <b>{r.label}</b>}
+        <em className={r.ok === false ? 'up' : undefined} style={r.key === 'route' ? { whiteSpace: 'nowrap' } : undefined}>{r.text}</em></span></div>)}</div>
     <div className="u6-whyslot"><p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-preflight-why>{g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : want ? '시작하는 중…' : g.can ? '' : g.why)}</p></div>
     <div className="row u6-schedule-actions">
       <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} onClick={close} data-preflight-cancel>닫기</button>
