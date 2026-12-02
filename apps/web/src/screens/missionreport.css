@@ -1,0 +1,68 @@
+/* 예행 · 실제 임무 보고서(승인 시안 report-sian-2 r1 · r2 · r3). 창 · 칸 · 표 값은 시안 u15_3 (historyu8.css 「시안 u15_3 임무 보고서」) 그대로를 .mrep 한 겹으로.
+   임무 탭(.u6)에는 .kp · .tbl 이 없고(.bk.kp 와 이름 겹침) 기록 탭(.u8)에는 있으므로, 둘 다 같은 꼴이 되게 여기서 다시 적는다. 새 값 없음 */
+.mrep .dim{position:absolute;inset:64px 0 0 0;background:rgba(6,8,11,.62);z-index:20}
+.mrep .md{position:absolute;z-index:21;border-radius:24px;background:linear-gradient(180deg,#1b2027,#14181e);border:1px solid rgba(255,255,255,.12);box-shadow:0 30px 80px rgba(0,0,0,.55);color:#fff}
+.mrep .md h2{font-size:24px;font-weight:800;letter-spacing:-.02em;margin:0;outline:none}
+.mrep .md .sb{font-size:14px;font-weight:600;color:var(--mu2);margin-top:6px}
+.mrep .tbl{width:100%;border-collapse:collapse;font-size:14px}
+.mrep .tbl th{font-size:12.5px;font-weight:700;color:var(--mu2);text-align:left;padding:0 10px 10px;border-bottom:1px solid rgba(255,255,255,.1)}
+.mrep .tbl td{padding:12px 10px;border-bottom:1px solid rgba(255,255,255,.06);font-weight:600}
+.mrep .tbl td.n,.mrep .tbl th.n{text-align:right;font-variant-numeric:tabular-nums}
+.mrep .tbl.mrep-t3 td{padding:14px 10px}
+.mrep .up{color:#f2b705}
+.mrep .ok{color:#00c389}
+.mrep .mu{color:var(--mu2)}
+.mrep .kp{flex:1;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);padding:14px 16px}
+.mrep .kp>span{display:block;font-size:12.5px;font-weight:700;color:var(--mu2)}
+.mrep .kp b{display:block;font-size:24px;font-weight:800;margin-top:6px;letter-spacing:-.02em}
+.mrep .kp b em{font-style:normal;display:inline;font-size:inherit;color:inherit;margin:0}
+.mrep .kp b small{font-size:13.5px;font-weight:700;color:var(--mu2);margin-left:8px;letter-spacing:0}
+.mrep .kp b small.up{color:#f2b705}
+.mrep .kp.mrep-note b{font-size:15px;font-weight:700;line-height:1.6;letter-spacing:0}
+.mrep .kp.next{border-color:rgba(0,195,137,.45)}
+
+.mrep-head{display:flex;align-items:flex-start;gap:14px}
+.mrep-btns{margin-left:auto;display:flex;gap:8px}
+.mrep .mrep-btn{height:44px;padding:0 16px;font-size:14px}
+.mrep-x{width:44px;height:44px;border-radius:12px;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.06);color:#fff}
+.mrep-kps{display:flex;gap:12px;margin-top:22px}
+.mrep-tblbox{margin-top:22px}
+.mrep-notes{margin-top:18px;display:flex;gap:12px}
+.mrep-code{display:inline-block;font-size:12px;font-weight:800;padding:2px 7px;border-radius:7px;border:1px solid rgba(255,255,255,.22);margin-right:9px}
+.mrep .mrep-no{width:44px}
+.mrep .mrep-why{font-size:13px}
+.mrep-sec{font-size:13px;font-weight:800;color:var(--mu2);margin:22px 0 8px}
+.mrep-ev{display:grid;grid-template-columns:96px 1fr 170px 120px;gap:0 18px;align-items:center;height:62px;padding:0 12px;border-radius:12px;font-size:14.5px;font-weight:700}
+.mrep-ev+.mrep-ev{box-shadow:0 -1px 0 var(--line)}
+.mrep-ev .lv{height:30px;padding:0 10px 0 8px;border-radius:9px;display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:800;width:max-content}
+.mrep-ev .lv.r{color:#ff4d4f;background:rgba(255,77,79,.13);box-shadow:inset 0 0 0 1px rgba(255,77,79,.45)}
+.mrep-ev .lv.w{color:#f2b705;background:rgba(242,183,5,.12);box-shadow:inset 0 0 0 1px rgba(242,183,5,.4)}
+.mrep-ev .lv.i{color:#c3cad5;background:rgba(255,255,255,.06);box-shadow:inset 0 0 0 1px rgba(255,255,255,.14)}
+.mrep-ev .rb{display:flex;flex-direction:column;gap:5px}
+.mrep-ev .rt2{height:24px;padding:0 9px;border-radius:7px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;width:max-content;color:#cfd5de;border:1px solid rgba(255,255,255,.28)}
+.mrep-ev .tm{font-variant-numeric:tabular-nums}
+.mrep-none{font-size:13.5px;font-weight:600;margin:6px 12px 0}
+
+/* r3 기록 탭 임무 묶음 아래 칸(시안 .pane.rep left 348 · right 24 · 아래 24 · 높이 556) */
+.mrep.mrep-panel{left:348px;right:24px;bottom:24px;height:556px;padding:22px 26px;overflow:hidden;display:flex;flex-direction:column}
+.mrep-panel .mrep-head{align-items:center}
+.mrep-ttl{font-size:20px;font-weight:800}
+.mrep-sub{font-size:13.5px;font-weight:600;color:var(--mu2);margin-top:5px}
+.mrep-panel .mrep-seg{margin-left:auto}
+.mrep-panel .mrep-seg button:disabled{opacity:.45;cursor:default}
+.mrep-stats{display:flex;gap:34px;align-items:center;height:56px;margin-top:14px;padding:0 4px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.mrep-stat{display:flex;align-items:baseline;gap:8px}
+.mrep-stat span{font-size:13px;font-weight:700;color:var(--mu2)}
+.mrep-stat b{font-size:20px;font-weight:800}
+.mrep-stat small{font-size:13px;font-weight:700;color:var(--mu2)}
+.mrep-stat small.up{color:#f2b705}
+.mrep-grid{display:grid;grid-template-columns:1fr 400px;gap:26px;margin-top:16px;min-height:0;flex:1}
+.mrep-side{display:flex;flex-direction:column;gap:12px}
+.mrep-side .kp{flex:none}
+.mrep-side .kp.mrep-grow{flex:1}
+.mrep .mrep-again{height:40px;padding:0 14px;font-size:13.5px;margin-top:12px;width:max-content}
+.mrep-panel-body{min-height:0;overflow:hidden}
+.mrep-panel-body .mrep-kps{margin-top:14px}
+.mrep-panel-body .mrep-tblbox{margin-top:12px}
+.mrep-panel-body .tbl td{padding:9px 10px}
+.mrep-empty{margin:auto;max-width:640px;text-align:center;font-size:15px;font-weight:600;color:var(--mu2);line-height:1.6;display:flex;flex-direction:column;align-items:center;gap:16px}

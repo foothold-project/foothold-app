@@ -439,7 +439,7 @@ describe('재현 재생기(u8_2 · U8-08 · U8-09: READY 클립)', () => {
   });
 });
 
-describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 없음)', () => {
+describe('실행 기록 보기 = 승인 시안 r2 실제 임무 보고서(예행 보고서가 없으면 예행 칸은 할 일 글)', () => {
   const RUN = 'run-1', S0 = T0 - 31 * 60_000;
   const t = (min: number) => new Date(S0 + min * 60_000).toISOString();
   const HIST = { id: RUN, scenario_version_id: 'sv1', floor_id: 'f1', map_version_id: 'm1', scenario_name: '공정 순찰 A', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null,
@@ -472,31 +472,32 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     expect($('[data-run]')).not.toBeNull();
     expect(calls.some((c) => c.path.startsWith('/runs/'))).toBe(false);
   });
-  it('누르면 실행 한 건 + 그 실행의 사건(run_id 거르기)을 받아 시나리오 · 층 · 상태 · 시작 ~ 끝 · 걸린 시간', async () => {
+  it('누르면 실행 한 건 + 그 실행의 사건(run_id 거르기)을 받아 시나리오 · 상태 · 시작 ~ 끝 · 걸린 시간', async () => {
     await openRun();
     expect(sent('GET', `/runs/${RUN}/history`)).toHaveLength(1);
     expect(lastQuery()).toEqual({ run_id: RUN });
     const r = report()!;
     expect(r.textContent).toContain('공정 순찰 A');
-    expect(r.textContent).toContain('1층');
     expect($('[data-run-status]', r)!.textContent).toBe('완료');
-    expect($('[data-run-took]', r)!.textContent).toBe('31 분예상 서버에 값 없음');   // 실제(예상은 서버 빈칸)
-    expect(r.querySelector('h2')!.textContent).toBe('임무 보고서 · 공정 순찰 A');
+    expect($('[data-run-took]', r)!.textContent).toBe('31 분');   // 실제(예행 보고서 없음)
+    expect($('[data-rep-kp="took"]', r)!.textContent).toContain('모의 실행을 돌리면 여기서 맞댐');
+    expect(r.querySelector('h2')!.textContent).toBe('실제 임무 보고서 · 공정 순찰 A');
   });
-  it('예상 칸은 수 없이 비움(「서버에 값 없음」 · 표의 예상 · 차이는 「없음」)', async () => {
+  it('예행 보고서가 없으면 예행 칸은 수 없이 할 일 글(「없음」 아님) · 차이는 비움 · 다음 모의 실행 안내', async () => {
     await openRun();
-    expect($('[data-run-took]', report()!)!.textContent).toContain('예상 서버에 값 없음');
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.every((x) => x[2] === '없음' && x[4] === '없음')).toBe(true);
+    expect(trs.every((x) => x[2] === '모의 실행 뒤' && x[4] === '')).toBe(true);
+    expect($('[data-rep-note="next"]', report()!)!.textContent).toContain('임무 탭에서 하루 모의 실행을 돌리면');
+    expect(report()!.textContent).not.toContain('서버에 값 없음');
   });
   it('지점마다 도착 시각 순서 · 구간 걸린 시간(이전 도착 또는 시작부터) · 단계 결과(실패 까닭), 결과 기록이 없으면 그렇게', async () => {
     await openRun();
     const trs = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent));
-    expect(trs.map((x) => [x[0], x[1]])).toEqual([['펌프실 앞', '지점 1'], ['압력 G-14', '지점 2'], ['관제실', '지점 3']]);   // 시안 열: 작업 · 장소 · 예상 · 실제 · 차이 · 까닭
-    expect(trs.map((x) => x[3])).toEqual(['4 분 0 초', '8 분 0 초', '8 분 0 초']);
-    expect(trs[0][5]).toBe('단계 1 개 마침');
+    expect(trs.map((x) => [x[0], x[1]])).toEqual([['1', '펌프실 앞'], ['2', '압력 G-14'], ['3', '관제실']]);   // 시안 r2 열: # · 지점 · 예행 도착 · 실제 도착 · 차이 · 까닭
+    expect(trs.map((x) => x[3])).toEqual(['4 분 00 초', '12 분 00 초', '20 분 00 초']);   // 출발 뒤 도착(예행 도착과 같은 잣대)
+    expect(trs[0][5]).toBe('');
     expect(trs[1][5]).toBe('단계 2 개 중 1 개 실패 · 카메라 새 화면이 없습니다.');
-    expect(trs[2][5]).toBe('결과 기록 없음');
+    expect(trs[2][5]).toBe('');
   });
   it('걸린 시간 글: 한 시간 아래 분 초, 넘으면 시간 분', () => {
     expect([took(0), took(59_400), took(31 * 60_000), took(3_725_000), took(-5)]).toEqual(['0 분 0 초', '0 분 59 초', '31 분 0 초', '1 시간 2 분', '0 분 0 초']);
@@ -505,17 +506,18 @@ describe('실행 기록 보기(u15_3 중 실제 값만 · 예상은 서버에 �
     const again = wp('36', 'RUN_WAYPOINT_ARRIVED', 6, { idx: 0, mission_name: '펌프실 앞' });
     await openRun({ 'GET /events': list([again, ...RUN_EVENTS]) });
     const first = [...report()!.querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((td) => td.textContent))[0];
-    expect(first[3]).toBe('4 분 0 초');
+    expect(first[3]).toBe('4 분 00 초');
     expect($('[data-run-status]', report()!)!.closest('[hidden]')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove();
     await openRun({ 'GET /events': list([wp('41', 'RUN_WAYPOINT_ARRIVED', 6, { idx: 0, mission_name: '가' }), wp('42', 'RUN_WAYPOINT_ARRIVED', 3, { idx: 1, mission_name: '나' })]) });
-    expect([...report()!.querySelectorAll('tbody tr')].map((tr) => tr.children[1].textContent)).toEqual(['지점 1', '지점 2']);
+    expect([...report()!.querySelectorAll('tbody tr')].map((tr) => tr.children[0].textContent)).toEqual(['1', '2']);
   });
   it('끝나지 않은 실행은 끝나지 않음, 걸린 시간 없음', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 200, body: { ...HIST, status: 'PAUSED', ended_at: null } } });
     expect($('[data-run-status]', report()!)!.textContent).toBe('일시정지');
     expect(report()!.textContent).toContain('끝나지 않음');
-    expect($('[data-run-took]', report()!)!.textContent).toBe('끝나지 않음예상 서버에 값 없음');   // 걸린 시간 수 없음
+    expect($('[data-run-took]', report()!)!.textContent).toBe('가는 중');   // 걸린 시간 수 없음
+    expect($('[data-rep-kp="took"]', report()!)!.textContent).toContain('끝나면 여기서 맞댐');
   });
   it('실행을 못 받으면 서버 문장, 사건만 못 받으면 머리는 그대로 + 까닭 · 다시 시도', async () => {
     await openRun({ [`GET /runs/${RUN}/history`]: { status: 404, body: { error: { code: 'NOT_FOUND', message: '실행을 찾을 수 없습니다.', detail: {} } } } });

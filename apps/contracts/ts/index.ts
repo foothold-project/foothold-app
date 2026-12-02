@@ -3023,6 +3023,30 @@ export interface MissionStep {
   params?: Record<string, JsonValue>;
 }
 
+export interface MissionReportList {
+  items: MissionReportRecord[];
+}
+
+export interface MissionReportRecord {
+  id: string;
+  kind: "REHEARSAL" | "ACTUAL";
+  day: string;
+  floor_id: string | null;
+  run_id: string | null;
+  made_by: string;
+  made_at: string;
+  body: Record<string, JsonValue>;
+}
+
+export interface MissionReportWrite {
+  id: string;
+  kind: "REHEARSAL" | "ACTUAL";
+  day: string;
+  floor_id: string | null;
+  run_id: string | null;
+  body: Record<string, JsonValue>;
+}
+
 export interface MissionWrite {
   name: string;
   steps: MissionStep[];

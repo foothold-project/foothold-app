@@ -16,33 +16,13 @@ import { IC, Ic, RouteStage, Why } from './missionsu6';
 import { DupAsk, useRunGate } from './missionsu6pre';
 import { useRouteView } from './missionsu6map3d';
 import { LOW_BAT, rehearseDay, robotsAt, type DayResult } from './dayrehearse';
-import { keepReport, rehearsalReport } from './rehearsereport';
+import { rehearsalReport, storeReport, type MissionReport } from './rehearsereport';
+import { RehearsalWin, openInHistory } from './missionreport';
+import { api } from '../api';
 import { useToast } from '../proto/toasts';
 
-/** 임무 이름 「F-A 교대 순찰 · 공정 C · D」 → 표지 F-A · 제목 교대 순찰 · 자리 공정 C · D (설계 2 · 3 차 이름 규칙). 표지가 없으면 이름 그대로 */
-export function codeOf(name: string): { code: string | null; title: string; area: string } {
-  const m = /^([A-Z]{1,2}-[A-Z0-9]{1,3})\s+(.+)$/.exec(name.trim());
-  const rest = m ? m[2] : name.trim(), k = rest.indexOf(' · ');
-  return { code: m ? m[1] : null, title: k > 0 ? rest.slice(0, k) : rest, area: k > 0 ? rest.slice(k + 3) : '' };
-}
-/** 자리 이름 앞부분: 「공정 F 가스 설비 둘레」 → 공정 F · 「서편 탱크 마당 2 · 구형 저장」 → 서편 탱크 마당 2 (첫 묶음에서 한 글자 표지까지, 없으면 두 낱말) */
-export function placeOf(area: string) {
-  const seg = area.split(' · ')[0].trim(), w = seg.split(/\s+/), i = w.findIndex((t, k) => k > 0 && /^[A-Z0-9]{1,2}$/.test(t));
-  return i > 0 ? w.slice(0, i + 1).join(' ') : w.length > 2 ? w.slice(0, 2).join(' ') : seg;
-}
-/** 같은 지도에 제목이 같은 임무(가스 측정 F-E · F-F · F-H)는 제목에 자리를 붙여 구별(등록 이름 「F-E 가스 측정 · 공정 F 가스 설비 둘레」 의 자리).
- *  short = 오늘 일정 막대처럼 좁은 칸(25 분 막대 ≈ 글 네 자): 표지 + 제목 첫 낱말(「F-E 가스」). 겹치지 않으면 제목 그대로 */
-export function nameIn(name: string, all: string[]) {
-  const { base, tail } = tailOf(name), c = codeOf(base), dup = !!c.area && all.some((n) => n !== name && codeOf(tailOf(n).base).title === c.title), place = dup ? placeOf(c.area) : '';
-  return { ...c, tail, title: place ? `${c.title} · ${place}` : c.title, short: place ? `${c.code ? `${c.code} ` : ''}${c.title.split(' ')[0]}` : c.title };
-}
-/** 이름 끝 시각 · 상태 꼬리(운영 「가스 점검 · 14:10 · 제안」 · 「게이지 읽기 · 12:48」 · 「… · 제안」): 자리 칸이 아니라 줄 안 작은 글로 따로 보임.
- *  base = 꼬리 뗀 이름(자리 · 구별은 이것으로), tail = 「14:10 · 제안」 */
-const TAIL = /\s·\s((?:\d{1,2}:\d{2}(?:\s·\s제안)?)|제안)$/;
-export function tailOf(name: string) {
-  const t = name.trim(), m = TAIL.exec(t);
-  return m ? { base: t.slice(0, m.index), tail: m[1] } : { base: t, tail: '' };
-}
+export { codeOf, placeOf, nameIn, tailOf } from './missionname';
+import { codeOf, nameIn, tailOf } from './missionname';
 /** 왼쪽 목록에서 같은 화면 이름(같은 지도 · 같은 자리 · 같은 꼬리)인 임무를 한 줄로 묶음. 자료는 그대로 두고 보임만.
  *  운영 8830: 같은 임무를 씨앗으로 네 번(11/28 · 11/29) 넣고 12/02 새 지도로 통째 복사해 이름마다 판이 넷씩.
  *  대표 = 고른 임무 › 오늘 일정이 있는 판 › 목록 앞(새것). ids = 묶인 판 전부(목록 차례) */
@@ -196,7 +176,9 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
   const day1 = day0 + 24 * 3600_000;
   // 재생은 첫 출동 5 분 전부터(빈 새벽을 돌리지 않음) · 시각 줄은 하루 그대로
   const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0;
-  const [t, setT] = useState(t0), [speed, setSpeed] = useState<number>(60), [run, setRun] = useState(true), [saved, setSaved] = useState(false);
+  const [t, setT] = useState(t0), [speed, setSpeed] = useState<number>(60), [run, setRun] = useState(true);
+  // 끝나면 예행 보고서(r1): 이 브라우저 · 서버(POST /mission-reports)에 저장하고 창으로 보임. saved = 저장된 곳
+  const [report, setReport] = useState<MissionReport | null>(null), [saved, setSaved] = useState<'server' | 'local' | 'none' | null>(null), [win, setWin] = useState(false);
   useEffect(() => { setT(t0); }, [t0]);
   useEffect(() => {
     if (!run) return;
@@ -206,12 +188,14 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
     raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
   }, [run, speed, day1]);
   const done = t >= day1;
-  useToast('day-rehearse-saved', saved ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />예행 보고서 저장 · 오늘 일정 {res.runs.length} 회</span> : null);
+  useToast('day-rehearse-saved', saved && saved !== 'none' && !win ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />예행 보고서 저장 · 오늘 일정 {res.runs.length} 회
+    <button type="button" className="btn" onClick={() => setWin(true)} data-report-open>보고서 보기</button></span> : null);
   useEffect(() => {
-    if (!done || saved) return;
+    if (!done || report) return;
     const d = new Date(day0), key = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;   // 이 브라우저 시각의 날(UTC 날짜는 06:00 KST 가 전날로 감)
-    const id = `reh-${floor}-${key}-${Date.now()}`;
-    setSaved(keepReport(rehearsalReport(res, { id, day: key, floor, speed, names: name })));
+    const r = rehearsalReport(res, { id: `reh-${floor}-${key}-${Date.now()}`, day: key, floor, speed, names: name });
+    setReport(r); setWin(true);
+    void storeReport(r, (w) => api.saveMissionReport(w as Parameters<typeof api.saveMissionReport>[0])).then(setSaved);
   }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
   const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
   const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
@@ -260,6 +244,8 @@ export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft
       {!res.runs.length && <Why>오늘 일정을 넣으면 하루를 돌려 봅니다.</Why>}
     </div>
     <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
+    {report && win && <RehearsalWin report={report} mapName={mapName} saved={saved} draft={report.scope.slot_ids.filter((x) => x === draft?.id).length}
+      scen={(id) => byId.get(id)?.name ?? '임무'} robot={name} close={() => setWin(false)} toHistory={() => openInHistory(report.id)} />}
   </>;
 }
 

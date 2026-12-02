@@ -18,8 +18,9 @@ export type DayResult = { from: number; to: number; legs: Leg[]; runs: DayRun[];
 export const NEAR_M = 2.0, SAME_PAIR_S = 300, STEP_S = 6;
 /** 충전소 입구 몰림: 서로 다른 로봇이 같은 출발 자리(이 거리 안)에서 이 초 안에 나가거나 들어옴 */
 export const DOCK_M = 6, DOCK_S = 60;
-/** 끝 배터리 주의선(%) · 설계 2·3 차 C-1 과 같은 값 */
-export const LOW_BAT = 35;
+/** 끝 배터리 주의선(%) · 설계 2·3 차 C-1 과 같은 값(정본 rehearsereport) */
+export { LOW_BAT } from './rehearsereport';
+import { LOW_BAT } from './rehearsereport';
 const GAITS = Object.keys(GAIT_TABLE) as Gait[];
 
 const d2 = (a: XY, b: XY) => Math.hypot(a.x - b.x, a.y - b.y);

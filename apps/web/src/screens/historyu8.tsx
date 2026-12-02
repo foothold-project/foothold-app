@@ -18,7 +18,7 @@ import { ApiFail, api, records } from '../api';
 import { idleSim, myRobots, robotStatus } from '../fake';
 import { inApp } from '../screens';
 import { useTheme } from '../theme';
-import { RunReportU15 } from './runreport';
+import { ReportPanel, RunReportU15, takeOpen } from './missionreport';
 import { CLIP_EXPIRED, DOWNLOAD_EXPIRED, clipEvent, fail, mediaExpired, playable, reason, videoOf } from './records';
 import { BAD_DAY, MODE_SWITCHES, NONE, QUICK, full, historyRange, isEvent, namesOf, params, evText, sentence, sevOf, shape, stamp, told, useEvents, why, type Filter, type HistoryCtx, type Names } from './history';
 import { JointReplay } from './simhistory';
@@ -163,7 +163,19 @@ export function HistoryU8(c: HistoryCtx) {
   useToast('history-mark', toast ? <span data-mark-out data-tone="info"><span style={{ color: 'var(--pr3)', display: 'flex' }}><Ic d={IC.check} s={20} /></span>{toast.text}{toast.sub && <small>{toast.sub}</small>}
     <button type="button" className="btn" onClick={() => setToast(null)}>닫기</button></span> : null);
   // 1920x1080 스크롤 0: 표는 쪽으로 나눈다(시안 줄 96 px · 한 쪽 PAGE 줄). 마지막 쪽에서 서버에 더 있으면 「더 보기」 가 다음 묶음을 받는다
-  const PAGE = pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더
+  // 승인 시안 r3: 임무 묶음이면 사건 목록 아래에 임무 보고서 칸(예행 | 실제). 임무 탭 예행 창의 「기록 탭에서 보기」 로 오면 임무 묶음으로 열고 그 예행을 보임
+  const [want] = useState(takeOpen);
+  useEffect(() => { if (want) setF((o) => ({ ...o, category: 'RUN' })); }, [want]);
+  const rep = f.category === 'RUN' && !f.source;
+  const runEv = rep ? items.find((x) => x.run_id) ?? null : null;
+  const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
+  const repCsv = async () => {
+    if (!runEv?.run_id) return;
+    setRepBusy(true); setRepNote('');
+    try { const g = await download(new URLSearchParams({ run_id: runEv.run_id }), `foothold-${FILE().log}-${FILE().run}-${runEv.run_id}.csv`, c.cancel); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
+    catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
+  };
+  const PAGE = rep ? (stageGrow() >= 96 ? 3 : 2) : pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더 · 보고서 칸이 있으면 위 세 줄
   const [pg, setPg] = useState(0), pages = Math.max(1, Math.ceil(items.length / PAGE));
   useEffect(() => { if (pg >= pages) setPg(pages - 1); }, [pg, pages]);
   const set = (p: Partial<Filter>) => { setF((o) => ({ ...o, ...p })); setGot(null); };
@@ -193,7 +205,7 @@ export function HistoryU8(c: HistoryCtx) {
       : view.at === 'event' ? <EventView key={view.e.id} e={view.e} list={items} n={n} c={c} f={f} quick={quick} back={leave} pick={(e) => setView({ at: 'event', e })} fromBell={view.e.id === c.focus} />
         : <>
           <Filters c={c} f={f} set={set} scope={scope} date={(key, value) => { setQuick(-1); set({ [key]: value }); }} />
-          <div className="pane lst" data-hs-main>
+          <div className="pane lst" data-hs-main style={rep ? { bottom: '598px' } : undefined}>
             <div className="tool">
               <form className="srch" role="search" onSubmit={(e) => { e.preventDefault(); set({ search: search.trim() }); }}>
                 <input type="search" placeholder={en ? 'Event, robot or note' : '사건 · 로봇 · 메모'} aria-label={en ? 'Search records' : '기록 검색'}
@@ -227,6 +239,8 @@ export function HistoryU8(c: HistoryCtx) {
                 {!ev.busy && pg >= pages - 1 && (ev.next || (ev.err && ev.err !== BAD_DAY)) && <button type="button" className="btns" onClick={ev.more}>{ev.err ? '다시 시도' : '더 보기'}</button>}</div>}
             </div>
           </div>
+          {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
+            exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
         </>}
     {modal === 'export' && <ExportModal c={c} f={f} close={() => setModal('')} done={(g) => { setModal(''); setGot(g); }} />}
     {modal === 'mark' && <MarkModal c={c} close={() => setModal('')} done={(t) => { setModal(''); setToast(t); ev.again(); }} />}
@@ -385,7 +399,7 @@ function EventView({ e, list, n, c, f, quick, back: leave, pick, fromBell }: { e
     {err && <p className="u8-msg u8-ehmsg" role="alert">{err}</p>}
     {clipEvent(e) ? <ClipView e={e} n={n} c={c} /> : <InfoView e={e} n={n} c={c} pick={pick} />}
     {run && e.run_id && <div className="dim" onClick={shut} />}
-    {run && e.run_id && <RunReportU15 id={e.run_id} cancel={c.cancel} close={shut} robot={n.robot(e) || undefined} exp={{ busy: runBusy, note: runNote, go: runCsv }} />}
+    {run && e.run_id && <RunReportU15 id={e.run_id} cancel={c.cancel} close={shut} robot={n.robot(e) || undefined} robotId={e.robot_id ?? null} sim={n.sim(e)} exp={{ busy: runBusy, note: runNote, go: runCsv }} />}
   </>;
 }
 /** 왼쪽 사건 줄(u8_2 .sev) */

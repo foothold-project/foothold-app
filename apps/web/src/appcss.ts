@@ -12,6 +12,7 @@ import './proto/light.pv.css';
 import './screens/historyu8.css';
 import './screens/historyu8.app.css';
 import './screens/records.css';
+import './screens/missionreport.css';
 import './screens/u33.css';
 import './screens/u33.app.css';
 import '@xyflow/react/dist/style.css';
