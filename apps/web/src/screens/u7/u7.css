@@ -403,3 +403,5 @@
 /* 스캔 로봇 고르기: 실제 = 초록 · 시뮬 = 파랑 점선(로봇 탭 .rehearse 와 같은 색) */
 .u7 .tag.rehearse{background:transparent;border:1px dashed #4C9BFF;color:#4C9BFF}
 .proto.light .u7 .tag.rehearse{border-color:#2F6FE0;color:#2F6FE0}
+/* 모의 스캔 영상 칸: 시뮬 시점 표지(로봇 탭 SimCam)는 카메라 · 라이다 고르기와 겹치지 않게 오른쪽 위(값은 u4 .simtag 그대로) */
+.u7 .u7-scancam .simtag{left:auto;right:14px;top:14px;bottom:auto;z-index:1;padding:3px 9px;font-size:11px;pointer-events:none}

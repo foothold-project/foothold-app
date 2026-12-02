@@ -459,7 +459,7 @@ const Feed = ({ fs, ch, big, can, sim, see, simF = null }: { fs: Feeds; ch: 'dep
 const Lidar = ({ feed, compact = false, sim = false, go2 = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
-function SimCam({ v, pose, sim, robot = '' }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean; /** 센서 흐름 앞 카메라 「받는 값」(그린 주기 · noteRx) */ robot?: string }) {
+export function SimCam({ v, pose, sim, robot = '' }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean; /** 센서 흐름 앞 카메라 「받는 값」(그린 주기 · noteRx) */ robot?: string }) {
   const cv = useRef<HTMLCanvasElement>(null), h = useRef<ReturnType<typeof attach>>(null);
   const [s, setS] = useState<Awaited<ReturnType<typeof site>>>(null), [why, setWhy] = useState(''), key = siteKey(v);
   useEffect(() => { let n = 0; const a = cv.current ? attach(cv.current, robot ? () => noteRx(robot, 'rgb', `sim:${++n}`) : undefined) : null; h.current = a; if (!a) setWhy('이 브라우저는 3D 를 그리지 못합니다'); return () => a?.drop(); }, []);

@@ -14,7 +14,8 @@ import { usePhone, useStopPress } from '../../App';
 import { GAITS, gaitShown } from '../../gait';
 import { TOAST_MS, useToast } from '../../proto/toasts';
 import { leaseNow, rt, useLive } from '../../rt';
-import { Stick } from '../u4/robotu4';
+import { SimCam, Stick } from '../u4/robotu4';
+import { useSimLidar } from '../u4/simsense';
 import { scanNext, scanOff, scanRobotTags, scanRobots } from '../scanentry';
 import { CANCEL_LABEL, CANCEL_YES, devPlain, makers, POST_DONE, NOT_STARTED, notStarted, notStartedLine, ROBOT_CUT, KEEPS_REC, LINK_LOST } from '../mapmake';
 import { demoSlamApi } from '../demoscan';
@@ -96,6 +97,14 @@ function Cam({ r, ch }: { r: Robot; ch: DriveCh }) {
   const f = quietFeed(f0);
   return ch === 'lidar' ? <LidarMap feed={f} empty="" small /> : <DriveView f={f} ch={ch} big={false} quiet />;
 }
+/** 모의 스캔 카메라 · 라이다 칸 = 로봇 탭의 시뮬 로봇 칸 그대로: 카메라 = 서버 위치에서 본 현장 3D(SimCam · 「시뮬 시점」 표지),
+ *  라이다 = 같은 현장에서 잰 시뮬 라이다를 쌓은 판(useSimLidar · 로봇 탭 작은 라이다 칸과 같은 LidarMap compact). 위치 · 현장 3D 를 받기 전만 흐린 카메라 꼴 */
+function MockCam({ r, ch, v }: { r: Robot; ch: DriveCh; v: MapVersion | null }) {
+  const l = useLive(r.id).state?.location, at = l && l.x != null && l.y != null && l.yaw != null && v && l.map_version_id === v.id ? { x: l.x, y: l.y, yaw: l.yaw } : null;
+  const lidar = useSimLidar(v, at, ch === 'lidar', r.id);
+  if (ch === 'lidar') return lidar ? <LidarMap feed={lidar} empty="" bare compact rear={false} /> : <FeedNone ch="rgb" />;
+  return v && at ? <SimCam v={v} pose={at} sim robot={r.id} /> : <FeedNone ch="rgb" />;
+}
 const LEASE_TEXT: Record<string, string> = { request: '조종권 요청', cancel: '요청 취소', recall: '조종권 회수', return: '돌려주기' };
 
 type Args = { floor: string; user: User; robots: Robot[]; places: Place[]; cancel?: AbortSignal; made: (version: string, text: string) => void; approved: string | null; list: MapVersion[] | null; demo?: boolean };
@@ -125,7 +134,7 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
   const simR = !a.demo && !phone ? pool.find((r) => r.id === m.rid && r.sim === true) ?? null : null, mock = !!simR;
   const mk = useMockScan(m.rid, a.floor, a.list, mock && !!place), mp = mock ? mk.phase : null;
   const covPct = mk.stat.cov == null ? null : Math.round(mk.stat.cov * 1000) / 10;
-  const [mockAsk, setMockAsk] = useState(false);
+  const [mockAsk, setMockAsk] = useState(false), [cloudV, setCloudV] = useState<'top' | '3d'>('top');
   const cur = robot ?? simR ?? null, canPick = pool.length > 1 && !busy && !(m.here && !m.stuck);
   const pickShown = picking && !m.open && !p;   // 실기 0 대 = 빈 목록 · 섬 「스캔할 로봇 없음」(mai 04:11 · 격리 스택)
   const nextFor = !pickShown && !m.open && !m.mine.length && !mock ? scanNext(null) : null;
@@ -319,7 +328,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       <span className="g dk st" style={{ position: 'relative' }} data-chip="robot" role={canPick ? 'button' : undefined} tabIndex={canPick ? 0 : undefined} aria-label={canPick ? '로봇 바꾸기' : undefined}
         onClick={canPick ? () => setPicking(true) : undefined}><Ic d={I.robot} />{cur?.name ?? '로봇 고르기'}
         <small>{cur && scanOff(cur) && !linkSaid ? '연결 안 됨' : canPick ? '바꾸기' : '스캔 로봇'}</small></span>
-      {gait && chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic')}
+      {/* 실기 스캔은 서버가 slam/start 안에서 Classic 으로 바꿈(NOT_CLASSIC · mai 03:06). 모의 스캔은 slam/start 를 부르지 않아 시뮬 로봇의 지금 걸음 그대로 */}
+      {gait && (mock ? chip('mode', I.mode, `${mode} Mode`, '지금 걸음') : chip('mode', I.mode, `${mode} Mode`, gait === 'classic' ? '지도 만들기 걸음' : 'Classic 아님', gait !== 'classic'))}
       {mock ? chip('lidar', I.box, '시뮬 라이다', 'Mid-360 모의')
         : chip('lio', I.pin, lio === 'ok' ? '위치 잡힘' : lio === 'bad' ? '위치 잃음' : '위치 대기', '실시간 지도', lio === 'bad')}
       {cur?.battery != null && chip('bat', I.bat, `${batPct(cur.battery)} %`, '배터리')}</div>
@@ -353,12 +363,18 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       </div>}
     </div>
     <div className="pane" style={{ right: '168px', top: '160px', width: '400px', height: '380px', overflow: 'hidden', padding: '0' }} aria-label="실시간 3D">
-      {(mock ? mk.pic : pic).n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />{mock ? '쌓은 점' : '받은 3D 칸'} {(mock ? mk.pic : pic).n.toLocaleString('ko-KR')}</div>}
-      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={mock ? mk.pic3d : pic} empty="" first3d /></div></div>
+      {mock ? <>{/* 모의 스캔 점구름 = 로봇 탭 라이다 보기와 같은 점 · 높이 색(LidarMap). 기본 = 위에서 본 층 전체(벽 윤곽) · 보기 고르기는 칸 머리 줄(점과 겹치지 않게) */}
+        <div className="row" style={{ position: 'absolute', left: '18px', right: '10px', top: '8px', height: '36px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}>
+          <Ic d={I.box} s={16} />쌓은 점{mk.pic.n > 0 && ` ${mk.pic.n.toLocaleString('ko-KR')}`}
+          <span className="g dk" style={{ position: 'relative', marginLeft: 'auto', height: '34px', padding: '0 3px', borderRadius: '10px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="점구름 보기">
+            {(['top', '3d'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={cloudV === k} data-mock-view={k} onClick={() => setCloudV(k)}>{k === 'top' ? '위에서' : '3D'}</button>)}</span></div>
+        <div style={{ position: 'absolute', left: '0', right: '0', top: '50px', bottom: '0' }} data-mock-cloud={cloudV}><LidarMap key={cloudV} feed={mk.cloud} empty="" start={cloudV} fit={mk.fit} bare compact rear={false} /></div></>
+      : <>{pic.n > 0 && <div className="row" style={{ position: 'absolute', left: '18px', top: '16px', gap: '8px', fontSize: '13px', fontWeight: '700', zIndex: 2 }}><Ic d={I.box} s={16} />받은 3D 칸 {pic.n.toLocaleString('ko-KR')}</div>}
+      <div style={{ position: 'absolute', left: '0', right: '0', top: '44px', bottom: '0' }}><SlamView pic={pic} empty="" first3d /></div></>}</div>
     {/* 시안 카메라 칸 = 로봇 영상(카메라 · 라이다, 로봇 탭과 같은 DriveView) + 조종할 수 있으면 조이스틱 둘(로봇 탭 Stick · 같은 useServerDrive) */}
     <div className="pane u7-scancam" style={{ right: '168px', top: '556px', width: '400px', bottom: '24px', overflow: 'hidden', padding: '0' }} data-scan-cam={ch}
       data-mine={d.mine || undefined} {...(d.can ? { 'data-make-drive': '' } : {})}>
-      {cur ? <div style={{ position: 'absolute', inset: '0' }}><Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} /></div>
+      {cur ? <div style={{ position: 'absolute', inset: '0' }}>{mock ? <MockCam key={`${cur.id}:${ch}`} r={cur} ch={ch} v={mk.v} /> : <Cam key={`${cur.id}:${ch}`} r={cur} ch={ch} />}</div>
         : <FeedNone ch="rgb" label="로봇을 고르면 영상이 보입니다" />}{/* 고르기 전 = 흐린 카메라 꼴만(W172 · 빈 상태 글 금지 · 할 일은 왼쪽 고르기 칸) */}
       <div className="g dk tl" style={{ left: '14px', top: '14px', height: '36px', padding: '0 4px', borderRadius: '11px', display: 'flex', alignItems: 'center', gap: '2px' }} role="group" aria-label="영상">
         {(['rgb', 'lidar'] as const).map((k) => <button key={k} type="button" className="u7-seg" aria-pressed={ch === k} data-scan-ch={k} onClick={() => setCh(k)}>{k === 'rgb' ? '카메라' : '라이다'}</button>)}</div>
@@ -384,7 +400,8 @@ export function ScanScreen({ a, place, back, toList, floors = [], pick }: { a: A
       {cur && d.can && <div className={`g dk btn${d.mine ? ' drv' : ''}`} role="button" tabIndex={0} data-scan-drive={d.mine ? 'mine' : 'take'} aria-disabled={(!d.mine && !!d.takeWhy) || undefined} title={d.mine ? undefined : d.takeWhy || undefined}
         onClick={() => { if (d.mine) { d.zero(); rt.release(cur.id); } else if (d.takeWhy) setSay(d.takeWhy); else { setSay(''); d.take(); } }}><Ic d={I.joy} s={18} />{d.mine ? '조종 끝내기' : '조종 시작'}</div>}
       {lease(d)}
-      {cur && d.stopPress && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop {...d.stopPress}
+      {/* 모의 스캔이 끝난 뒤 = 실기 끝(u7_8 처리 화면)처럼 큰 정지 없음 · 정지는 머리줄 「모두 정지」 */}
+      {cur && d.stopPress && mp !== 'done' && <div className="stop" role="button" tabIndex={0} aria-label="비상 정지 · 이 로봇" data-scan-stop {...d.stopPress}
         style={{ position: 'relative', marginTop: 'auto', height: '96px', flex: 'none', fontSize: '15px' }}><Ic d={I.stop} s={24} />정지</div>}
     </div>
   </div>;

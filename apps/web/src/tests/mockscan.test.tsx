@@ -192,6 +192,20 @@ describe('모의 스캔 · 화면', () => {
     expect(starts()).toEqual([]);
   });
 
+  it('(5) 2 차: 걸음 칩 = 시뮬 로봇 지금 걸음(Classic 경고 없음) · 점구름 보기 고르기 = 칸 머리 줄 · 기본 위에서 · 영상 칸은 모의 칸', async () => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, gait: { gait: 'start' } } as never))); await flush();
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
+    expect($('[data-chip="mode"]')!.textContent).toBe('START Mode지금 걸음');
+    expect(($('[data-chip="mode"]') as HTMLElement).style.borderColor).toBe('');
+    expect($('[data-mock-view="top"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('top');
+    expect($('[data-mock-cloud] [data-slam-pick]')).toBeNull();   // 옛 칸 안 「위에서 · 3D 상자」 겹 없음
+    await click($('[data-mock-view="3d"]') as HTMLElement);
+    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('3d');
+    expect(document.body.textContent).not.toContain('자세 정보 없음');
+  });
+
   it('(4) 실기를 고르면 예전 흐름(slam/start) · 모의 표시 없음', async () => {
     await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
     await click(rows().find((x) => x.dataset.scanRobot === 'r-a'));

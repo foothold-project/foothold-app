@@ -11,7 +11,8 @@ import { Accum } from '../../lidaracc';
 import { rt } from '../../rt';
 import { cellOf } from '../../goalpick';
 import { RES, TILE, addTrail, type Patch, type SlamPic } from '../slammap';
-import type { Pose } from '../../drivemedia';
+import type { DriveFeed, Pose } from '../../drivemedia';
+import type { Fit } from '../../lidarmap';
 import { LIDAR_MS, lidarScan } from '../u4/simsense';
 import { site, siteKey, type Site } from '../u4/simcam';
 
@@ -227,8 +228,10 @@ export function useMockScan(robot: string, floor: string, list: MapVersion[] | n
   }, [floor]);
   const x = st.current;
   const pic = useMemo<SlamPic>(() => ({ xyz: x.acc.xyz, n: x.acc.n, ver: x.acc.ver, patches: x.patches, tver: tick, pose: x.last, gap: false, frame: 'map' }), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
-  // 오른쪽 3D 칸: 점이 쌓이기 전에는 빈 칸(층 조각만 있으면 SlamView 가 「3D 칸을 아직 받지 못했습니다」 를 띄움 · 빈 상태 글 금지)
-  const pic3d = useMemo<SlamPic>(() => (pic.n > 0 ? pic : { ...pic, patches: [] }), [pic]);
+  // 오른쪽 점구름 칸 = 로봇 탭 라이다 보기와 같은 그리개(LidarMap · 점 · 높이 색)에 넣을 판(지도 좌표 · 자리 z = 바닥 + 0.3 = simsense 와 같은 짝)
+  const cloud = useMemo<DriveFeed>(() => ({ state: 'live', why: '', at: Infinity /* 쌓은 점 = 받는 판이 아니라 묵어도 흐리지 않음(LidarMap feedTone) */, seq: x.acc.ver, img: '', xyz: x.acc.xyz, n: x.acc.n, frame: 'map', truncated: false, ver: x.acc.ver, range: null, pose: x.last }), [tick]);   // eslint-disable-line react-hooks/exhaustive-deps
+  /** 위에서 본 점구름을 맞출 범위 = 덮인 칸 격자(지도판 벽 범위 + MARGIN) */
+  const c = x.cov, fit = useMemo<Fit | undefined>(() => (c ? { x0: c.x0, y0: c.y0, x1: c.x0 + c.w * COV, y1: c.y0 + c.h * COV } : undefined), [c]);
   const stat: MockStat = { t: x.t, dist: x.dist, pts: x.acc.n, cov: x.cov?.coverage ?? null, kept: x.kept };
-  return { phase, why, stat, pic, pic3d, trail: x.trail, start: () => { if (!why) setPhase('run'); }, pause: () => setPhase('paused'), resume: () => setPhase('run'), finish, reset, download };
+  return { phase, why, stat, pic, cloud, fit, v, trail: x.trail, start: () => { if (!why) setPhase('run'); }, pause: () => setPhase('paused'), resume: () => setPhase('run'), finish, reset, download };
 }
