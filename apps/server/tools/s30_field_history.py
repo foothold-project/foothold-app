@@ -33,7 +33,7 @@ from apps.server.tools import s30_dayframe as F
 from apps.server.tools import sim_daily_history as D
 from apps.server.tools import sim_history as S
 from apps.server.tools import sim_history_batch as B
-from apps.server.tools import sim_ui1_history as U
+from apps.server.tools import sim_ui1_history as U  # noqa: F401 (MAPS)
 
 
 def field_maps(db, org_id):
@@ -127,6 +127,23 @@ def measured(spec, grid):
     return episode
 
 
+def choose_clips(specs, episodes):
+    """sim_ui1_history.select_clips without its one-incident-per-robot rule: a robot whose 30 days had
+    no event keeps no clip (the frame still records its runs)."""
+    from collections import defaultdict
+    eligible = defaultdict(list)
+    for index, (spec, episode) in enumerate(zip(specs, episodes, strict=True)):
+        priority = 0 if spec['drill'] in ('battery', 'heat') else 1
+        for key, _ in D.H.clip_marks(episode):
+            eligible[spec['robot']].append((priority, index, key))
+    keep = {min(candidates)[1:3] for candidates in eligible.values()}
+    for index, episode in enumerate(episodes):
+        episode['clip_keys'] = [key for i, key in keep if i == index]
+        marks = [stamp for _, stamp in D.H.clip_marks(episode)]
+        episode['frames']['items'] = S.clip_frames(episode['frames']['items'], marks)
+    return len(keep)
+
+
 def outline(specs, episodes):
     rows = []
     for spec, episode in zip(specs, episodes):
@@ -179,15 +196,25 @@ def main(argv=None):
             plans = {world: specs_for(db, args.org, frame, world, *fields[world],
                                       {n: ids[n] for n in names}, args.batch, thresholds, days=args.days)
                      for world in worlds}
-        grids = {world: world_grid(S.mujoco_map(plans[world][0]['plan']['map_proof']['world_id']))[0]
-                 for world in worlds}
+        worlds_raster = {world: world_grid(S.mujoco_map(plans[world][0]['plan']['map_proof']['world_id']))
+                         for world in worlds}
+        grids = {world: grid for world, (grid, _) in worlds_raster.items()}
         tasks = [(world, spec) for world in worlds for spec in plans[world]]
-        for _, spec in tasks:
+        for world, spec in tasks:
             spec['thresholds'] = thresholds
+            spec['floor_z'] = worlds_raster[world][1]  # e.g. the pipe deck stands 7 m up
+        # Measured episodes are kept next to the output, so a rerun after an interruption only writes.
+        cache = args.out / 'episodes.json'
+        key = dict(frame=frame['digest'], runs=[spec['frame_run'] for _, spec in tasks])
         began = time.monotonic()
-        # One pool across all maps keeps every job busy; results come back in task order.
-        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            measured_all = list(pool.map(lambda task: measured(task[1], grids[task[0]]), tasks))
+        stored = json.loads(cache.read_text()) if cache.is_file() else None
+        if stored and stored['key'] == key:
+            measured_all = stored['episodes']
+        else:
+            # One pool across all maps keeps every job busy; results come back in task order.
+            with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+                measured_all = list(pool.map(lambda task: measured(task[1], grids[task[0]]), tasks))
+            B.replace_json(cache, dict(key=key, episodes=measured_all))
         wall = time.monotonic() - began
         for _, spec in tasks:
             spec.pop('thresholds')
@@ -205,7 +232,7 @@ def main(argv=None):
             print('MEASURED', world, json.dumps(total['maps'][world], ensure_ascii=False), flush=True)
             if args.measure_only:
                 continue
-            U.select_clips(specs, episodes)
+            choose_clips(specs, episodes)
             for episode in episodes:
                 episode['videos'] = S.episode_videos(episode, args.out / 'videos', render=True)
             results = D.write_all(factory, args.org, files, args.batch, specs, episodes, args.out / 'videos')
