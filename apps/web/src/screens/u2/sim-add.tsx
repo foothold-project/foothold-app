@@ -163,6 +163,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const imageReady = image?.id === vid && image.loaded;
   const imageFailed = image?.id === vid && !image.loaded;
   const fit = useFit(ver);
+  const mapRatio = fit.fit[2] / fit.fit[3];
   const choice = choiceOf(startPick, xs, ys), picked = choice.kind === 'xy' ? startOf(choice) : null;
   const dot = picked && typeof picked !== 'string' && picked.start && ver ? toPixel(ver, picked.start.x!, picked.start.y!) : null;
   const myPrevious = data?.robots.items.find((r) => r.owner_id === user.id);
@@ -269,21 +270,31 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
       <section className="addf-card addf-board" data-sim-board data-start-xy={choice.kind === 'xy' && ver ? '' : undefined}>
         <div className="addf-board-preview">
-        {ver && !imageFailed ? <MapFrame key={`${vid}:${imageReady}`} ref={mapSvg} {...fit} edit still={!imageReady} noScale at={{ right: 10, top: 10 }} role="application" aria-label="시작 자리 찍기" className="addf-board-map"
-            onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
-            <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
-            {factory ? <FactoryImage v={ver} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
-            {waypoints.map((w) => { const [x, y] = toPixel(ver, w.x, w.y); return <circle key={w.id} cx={x} cy={y} r={k * 1.1} className="addf-wp" data-sim-wp={w.id}
-              onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}><title>{w.name || w.id}</title></circle>; })}
-            {pin && <g data-sim-pin transform={`translate(${pin[0]} ${pin[1]})`} style={{ pointerEvents: 'none' }}>
-              <line y1={0} y2={-k * 3.6} style={{ stroke: '#fff', strokeWidth: k * 0.35 }} />
-              <rect x={-k * 5.2} y={-k * 7.8} width={k * 10.4} height={k * 4.2} rx={k * 2.1} style={{ fill: '#12161c', stroke: 'rgba(255,255,255,.25)', strokeWidth: k * 0.2 }} />
-              <text y={-k * 5.7} fontSize={k * 2.4} textAnchor="middle" dominantBaseline="central" style={{ fill: '#fff', fontWeight: 750 }}>출발점</text>
-              <circle r={k * 1.7} style={{ fill: '#fff', stroke: '#12b886', strokeWidth: k * 0.8 }} />
-            </g>}
-          </MapFrame>
-          : vid && !imageFailed ? <svg className="addf-board-map" viewBox="0 0 100 100" aria-hidden="true"><MapImage id={vid} width={100} height={100} preserveAspectRatio="xMidYMid meet" onError={() => setImage({ id: vid, loaded: false })} /></svg>
-          : <div className="addf-board-none" aria-hidden="true"><KindIcon kind="sim" size={30} /></div>}
+          {ver && !imageFailed ? <div className="addf-board-canvas" style={{ aspectRatio: mapRatio, width: `min(100%, ${mapRatio * 100}cqh)` }}>
+              <MapFrame key={`${vid}:${imageReady}`} ref={mapSvg} {...fit} edit still={!imageReady} noScale at={{ right: 20, top: 8, gap: 4 }} role="application" aria-label="시작 자리 찍기" className="addf-board-map"
+                onClick={(e) => { if (!mapSvg.current || locked || !imageReady) return; const [x, y] = fromScreen(mapSvg.current, ver, e.clientX, e.clientY); setStartPick('xy'); setXs(x.toFixed(2)); setYs(y.toFixed(2)); setMessage(''); }}>
+                <MapImage id={ver.id} width={ver.width} height={ver.height} onLoad={() => setImage({ id: vid, loaded: true })} onError={() => setImage({ id: vid, loaded: false })} />
+                {factory ? <FactoryImage v={ver} /> : top && <image href={top.href} x={top.x} y={top.y} width={top.width} height={top.height} preserveAspectRatio="none" style={{ pointerEvents: 'none' }} />}
+                {waypoints.filter((w) => choice.kind !== 'waypoint' || w.id !== choice.id).map((w) => {
+                  const [x, y] = toPixel(ver, w.x, w.y);
+                  const left = x > ver.width * .75, label = w.name || w.id;
+                  return <g key={w.id} transform={`translate(${x} ${y})`} className="addf-wp" data-sim-wp={w.id} {...{ translate: 'no' }}
+                    onClick={(e) => { e.stopPropagation(); if (!locked) { setStartPick(`wp:${w.id}`); setMessage(''); } }}>
+                    <title>{label}</title>
+                    <circle r={k * 1.1} />
+                    <text x={k * (left ? -2 : 2)} textAnchor={left ? 'end' : 'start'} dominantBaseline="central"
+                      fontSize={k * 2.4} strokeWidth={k * .65}>{label}</text>
+                  </g>;
+                })}
+                {pin && <g data-sim-pin transform={`translate(${pin[0]} ${pin[1]})`} style={{ pointerEvents: 'none' }}>
+                  <line y1={0} y2={-k * 3.6} style={{ stroke: '#fff', strokeWidth: k * 0.35 }} />
+                  <rect x={-k * 5.2} y={-k * 7.8} width={k * 10.4} height={k * 4.2} rx={k * 2.1} style={{ fill: '#12161c', stroke: 'rgba(255,255,255,.25)', strokeWidth: k * 0.2 }} />
+                  <text y={-k * 5.7} fontSize={k * 2.4} textAnchor="middle" dominantBaseline="central" style={{ fill: '#fff', fontWeight: 750 }}>출발점</text>
+                  <circle r={k * 1.7} style={{ fill: '#fff', stroke: '#12b886', strokeWidth: k * 0.8 }} />
+                </g>}
+              </MapFrame></div>
+            : vid && !imageFailed ? <svg className="addf-board-map" viewBox="0 0 100 100" aria-hidden="true"><MapImage id={vid} width={100} height={100} preserveAspectRatio="xMidYMid meet" onError={() => setImage({ id: vid, loaded: false })} /></svg>
+            : <div className="addf-board-none" aria-hidden="true"><KindIcon kind="sim" size={30} /></div>}
         </div>
         {world && <div className="addf-board-bar">
           <div className="addf-board-row">
@@ -328,9 +339,10 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
         {!env && sites.length > 0 && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
-            return <button key={w.id} type="button" className="addf-map" aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
+            const label = titleOf(w, site?.id === w.id ? floor : undefined);
+            return <button key={w.id} type="button" className="addf-map" title={label} aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
               <SimMapThumb id={thumb} load={loadVersion} />
-              <span>{titleOf(w, site?.id === w.id ? floor : undefined)}</span></button>;
+              <span>{label}</span></button>;
           })}</div></div>}
         <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
           <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={auto} disabled={busy || uncertain} onChange={(e) => setName(e.target.value)} />
