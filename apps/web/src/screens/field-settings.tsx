@@ -359,7 +359,8 @@ const FW_PER = 6;
 const DL_IC = ic(<><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><path d="m7 10 5 5 5-5" /><path d="M12 15V3" /></>, 17);
 const PHONE_IC = ic(<><rect width="14" height="20" x="5" y="2" rx="2" /><path d="M12 18h.01" /></>);
 const MON = (s: number) => ic(<><rect width="20" height="14" x="2" y="3" rx="2" /><path d="M8 21h8" /><path d="M12 17v4" /></>, s);
-const mb = (n: number) => `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`;
+/** 1 MB 아래(PC 앱 설치 ZIP 약 22 KB)는 KB 로: 「0.0 MB」 가 빈 파일처럼 보였음(12/03) */
+const mb = (n: number) => (n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(n >= 104857600 ? 0 : 1)} MB`);
 /** 시스템 쪽 날짜 = 시안 꼴 MM/DD(12/02) */
 const mmdd = (iso: string) => { const d = new Date(iso); return `${two(d.getMonth() + 1)}/${two(d.getDate())}`; };
 const appLine = (a?: AppDownload) => (a?.available ? [a.version, a.built_at && mmdd(a.built_at), a.size != null && mb(a.size)].filter(Boolean).join(' · ') : '');

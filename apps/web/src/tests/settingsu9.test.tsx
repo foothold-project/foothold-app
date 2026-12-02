@@ -404,6 +404,16 @@ describe('시안 그림이 없는 묶음', () => {
     expect(texts('[data-fw="r1"] td')).toEqual(['K-01', 'Go2 EDU', '1.1.7', '0.9.3', expect.stringMatching(/12\/2 \d\d:\d\d|\d\d:\d\d/)]);
     expect(texts('[data-fw="r2"] td').slice(1)).toEqual(['받기 전', '받기 전', '받기 전', '받기 전']);
   });
+  it('시스템: 1 MB 아래 설치 파일은 KB 로 (PC 앱 ZIP 22 KB 가 0.0 MB 로 보이지 않게)', async () => {
+    serve({ 'GET /system/info': { status: 200, body: { server_version: 'abcdef0123', robots: [], apps: [
+      { kind: 'mobile', available: false, version: null, built_at: null, size: null, filename: null },
+      { kind: 'pc', available: true, version: 'pc · d87a59ca', built_at: '2026-12-03T04:13:00Z', size: 22457, filename: 'FOOTHOLD-PC-d87a59ca.zip' }] } } });
+    await open(ADMIN, 'system');
+    const pc = $('[data-u9-system] [data-app="pc"]');
+    expect(pc.textContent).toContain('FOOTHOLD-PC-d87a59ca.zip · pc · d87a59ca · 12/03 · 22 KB');
+    expect(pc.textContent).not.toContain('0.0 MB');
+    expect(pc.querySelector<HTMLAnchorElement>('[data-u9-dl="pc"]')!.getAttribute('href')).toBe('/api/v1/system/apps/pc');
+  });
 });
 
 describe('시안 공통 css 를 앱 판이 덮지 않음', () => {
