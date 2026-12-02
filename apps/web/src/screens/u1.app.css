@@ -448,3 +448,8 @@
 /* 임무 없는 첫 화면 「임무 추가」(V15 · PC 로봇 탭 .job.idle 과 같은 꼴: 카드 자리 한 단추) */
 .u1d .u1-mission.u1-idle{padding:10px}
 .u1d .u1-mission.u1-idle .btns{width:100%;height:40px;font-family:inherit;font-size:13.5px;font-weight:700;cursor:pointer}
+/* 오른쪽 줄 못 누르는 단추(임무 일시정지 등 · mai 05:27): 바탕 · 테두리는 같은 줄 단추(조종 · START) 그대로 꽉 차게, 글 · 아이콘만 흐리게(opacity 를 단추 전체에 걸면 유리가 비쳐 지도 선이 글 위로 지나감) */
+.u1d .u1-col .g.btn:disabled{opacity:1;color:var(--mu)}
+/* 임무 칩(꺾쇠)은 틈 4 로 줄였으나 아이콘 ↔ 이름은 닫힌 칩과 같은 9(mai 05:27) */
+.u1d .u1-chip:has(>[data-u1-chip-fold])>.u1-ico{margin-right:5px}
+
