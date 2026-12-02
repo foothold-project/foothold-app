@@ -109,7 +109,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w-factory' } as never);
     box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} names={['K-08']} />); });
+    act(() => { root = createRoot(box); root.render(<SimAdd close={() => {}} done={() => {}} />); });
     await flush();
     return start;
   }
@@ -140,14 +140,13 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     await click($('[data-sim-site-chip]'));
     expect($$('[data-sim-map]')).toHaveLength(2);
   });
-  it('왼쪽 큰 지도: 누르면 그 자리가 출발점 (핀 · start = x · y) · 이름 칸은 「이름」 · 비우면 K-##', async () => {
+  it('왼쪽 큰 지도: 누르면 그 자리가 출발점 (핀 · start = x · y) · 이름은 서버가 자동 부여', async () => {
     const start = await openSim();
     act(() => $('[data-sim-board] image')!.dispatchEvent(new Event('load')));
     const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
     expect(board).not.toBeNull();
     expect($('[data-sim-pin]')).toBeNull();
-    expect($('[data-sim-name] .addf-lab')!.textContent).toBe('이름');
-    expect($<HTMLInputElement>('input[name="name"]')!.placeholder).toBe('K-09');
+    expect($('input[name="name"]')).toBeNull();
     board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 80, right: 100, bottom: 80, x: 0, y: 0, toJSON() {} }) as DOMRect;
     act(() => board.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40, clientY: 40 }))); await flush();
     expect($('[data-sim-pin]')!.textContent).toBe('출발점');
@@ -155,6 +154,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     const body = start.mock.calls[0][0] as { world_id: string; start?: { x: number; y: number } };
     expect(body.world_id).toBe('w-factory');
     expect(Object.keys(body.start ?? {})).toEqual(['x', 'y']);
-    expect(vi.mocked(api.saveRobot).mock.calls[0][1]).toEqual({ name: 'K-09' });
+    expect(body).toHaveProperty('auto_name', true);
+    expect(api.saveRobot).not.toHaveBeenCalled();
   });
 });

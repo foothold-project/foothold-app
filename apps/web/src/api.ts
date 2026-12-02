@@ -377,7 +377,7 @@ export const api = {
   /** 내 시뮬 로봇(총괄은 조직 전체). 빈 목록만으로 «정리됨(IDLE)»이라고 단정하지 않는다 */
   simRobots: (cancel?: AbortSignal) => call<SimRobotList>('GET', '/simulation/robots', undefined, { cancel, ms: 10_000 }),
   /** 201 = 서버 ACTIVE. 답을 못 받음(status 0)·5xx = 서버에 STARTING 이 남았을 수 있음 — 같은 권한 DELETE 로 정리 */
-  simStart: (p: SimStartRequest, cancel?: AbortSignal) => call<SimRobot>('POST', '/simulation/robots', p, { cancel, ms: SIM_WRITE_MS }),
+  simStart: (p: SimStartRequest & { auto_name?: boolean }, cancel?: AbortSignal) => call<SimRobot>('POST', '/simulation/robots', p, { cancel, ms: SIM_WRITE_MS }),
   /** 204 = 서버 IDLE(이미 IDLE 이어도 204) */
   simEnd: (robot: string, cancel?: AbortSignal) => call<void>('DELETE', `/simulation/robots/${encodeURIComponent(robot)}`, undefined, { cancel, ms: SIM_WRITE_MS }),
   /** 출입증(05 §13.7) — 토큰은 응답 본문에만. 저장·로그 금지(부른 쪽이 hello 에만 싣고 버린다). surface = 'pc'(PC «시뮬» 탭, ADR-003 §6.2) */

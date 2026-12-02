@@ -7,7 +7,7 @@ import type { User } from '../fake';
 import { en } from '../lang';
 import { ADD_FAIL, START_400, pairFail } from '../pairing';
 import { failText } from '../screens/u2/pairflow';
-import { NAME_WHY, NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, nextK, startOf, worldEnv } from '../screens/u2/sim-add';
+import { NO_MAPS, SimAdd, WORLD_BUSY, XY_WHY, startOf, worldEnv } from '../screens/u2/sim-add';
 import { ONLY_ADMIN } from '../screens/field-settings';
 import { clipWarn } from '../screens/settings';
 import { CLIP_EXPIRED, fail as clipFail, reason as clipReason } from '../screens/records';
@@ -259,13 +259,12 @@ describe('로봇 추가 거절 글(서버 단위 1 · 2)', () => {
     vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
     const start = vi.spyOn(api, 'simStart');
     box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    act(() => { root = createRoot(box); root.render(<SimAdd close={() => {}} done={() => {}} />); });
     await flush();
     for (const [code, status] of CODES.slice(0, 4)) {
       start.mockRejectedValueOnce(new ApiFail(status, code, `server ${code}`));
       const card = $<HTMLButtonElement>('[data-sim-map="w1"]', document)!;   // W26 시안 #9: 지도 = 그림 카드(첫 지도는 골라져 있음)
       if (card.getAttribute('aria-pressed') !== 'true') { act(() => card.click()); await flush(); }
-      setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
       act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush();
       expect($('[role="alert"]', document)!.textContent, code).toBe(ADD_FAIL[code]);
     }
@@ -282,11 +281,10 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
     vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
     box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    act(() => { root = createRoot(box); root.render(<SimAdd close={() => {}} done={() => {}} />); });
     await flush();
     act(() => $<HTMLElement>('[data-sim-map="w1"]', document)!.click()); await flush();   // W26: 지도 = 그림 카드
     act(() => $('[data-sim-board] image', document)?.dispatchEvent(new Event('load')));
-    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     return start;
   }
   const choose = async (label: string, v: string) => { act(() => $<HTMLButtonElement>(`button[aria-label="${label}"]`, document)!.click()); await flush(); act(() => $<HTMLElement>(`[data-pick="${v}"]`, document)!.click()); await flush(); };
@@ -303,7 +301,7 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
   it('기본 출발점은 start 키를 보내지 않음', async () => {
     const start = await openAdd();
     await go();
-    expect(body(start)).toEqual({ world_id: 'w1', robot_id: 's1', spawn_floor_id: 'l1' });
+    expect(body(start)).toEqual({ world_id: 'w1', robot_id: 's1', spawn_floor_id: 'l1', auto_name: true });
   });
   it('승인 지도 지점을 고르면 start = { waypoint_id } 만', async () => {
     const start = await openAdd();
@@ -334,16 +332,12 @@ describe('시뮬 추가 출발점(서버 단위 1 · start 꼴 하나만)', () =
     await go();
     expect($('[role="alert"]', document)!.textContent).toBe(ADD_FAIL.SIM_SPAWN_UNSUPPORTED);
   });
-  it('이름 128 자 넘으면 보내지 않음 · 승인 판이 아니면 기본 출발점만', async () => {
+  it('승인 판이 아니면 기본 출발점만', async () => {
     const start = await openAdd('PENDING');
     expect($<HTMLButtonElement>('button[aria-label="출발점"]', document)!.disabled).toBe(true);
     expect($('[data-start-why]', document)!.textContent).toContain('승인 판이 아니라');
-    const input = $<HTMLInputElement>('input[name="name"]', document)!;
-    input.removeAttribute('maxlength');
-    setVal(input, 'x'.repeat(129));
     await go();
-    expect(start).not.toHaveBeenCalled();
-    expect($('[role="alert"]', document)!.textContent).toBe(NAME_WHY);
+    expect(body(start)).not.toHaveProperty('start');
   });
 });
 
@@ -470,7 +464,7 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     vi.spyOn(api, 'simRobots').mockResolvedValue({ items: [], cleanup: [], manager_error: null } as never);
     vi.spyOn(api, 'saveRobot').mockResolvedValue({} as never);
     box = document.createElement('div'); document.body.append(box);
-    act(() => { root = createRoot(box); root.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} />); });
+    act(() => { root = createRoot(box); root.render(<SimAdd close={() => {}} done={() => {}} />); });
     await flush();
   }
   const go = async () => { act(() => { $<HTMLFormElement>('form.addf-form', document)!.requestSubmit(); }); await flush(); };
@@ -483,9 +477,8 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     expect([...document.querySelectorAll<HTMLElement>('[data-sim-env-why]')].map((x) => x.textContent)).toEqual(['빈 공간 · 장애물 환경은 아직 제공되지 않습니다.']);
     expect($('[data-start-why]', document)!.textContent).toBe('이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.');
     await pickMap('w1');
-    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
-    expect(start.mock.calls[0][0]).toEqual({ world_id: 'w1', robot_id: 's1' });
+    expect(start.mock.calls[0][0]).toEqual({ world_id: 'w1', robot_id: 's1', auto_name: true });
   });
   it('환경 칸: env empty · obstacles 세계가 있으면 켜짐 · 고르면 그 world_id · 지도 고르기에는 site 세계만', async () => {
     const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'sim-obstacles' } as never);
@@ -499,9 +492,8 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     act(() => $<HTMLButtonElement>('[data-sim-env-chip="obstacles"]', document)!.click()); await flush();
     expect($('[data-sim-env-chip="obstacles"]', document)!.getAttribute('aria-pressed')).toBe('true');
     expect($('[data-sim-map]', document)).toBeNull();   // 환경 칩을 고르면 지도 카드는 접힘(W26)
-    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
-    expect(start.mock.calls[0][0]).toEqual({ world_id: 'sim-obstacles', robot_id: 's1' });
+    expect(start.mock.calls[0][0]).toEqual({ world_id: 'sim-obstacles', robot_id: 's1', auto_name: true });
   });
   it('한 환경만 서버에 있으면 그 칩만 켜짐 · 까닭 한 줄', async () => {
     await openSim({ worlds: [{ id: 'w1', name: '시험 지도', spawn_floor_ids: [] }, { id: 'sim-empty', name: '빈 공간', spawn_floor_ids: [], env: 'empty' }], slots: ['s1'] });
@@ -512,22 +504,21 @@ describe('시뮬 추가 환경(W101 · 빈 공간 · 장애물 = 서버 세계 e
     vi.spyOn(api, 'simStart').mockRejectedValue(new ApiFail(409, 'SIM_WORLD_BUSY', 'busy', true));
     await openSim();
     await pickMap('w1');
-    setVal($<HTMLInputElement>('input[name="name"]', document)!, 'Sim-1');
     await go();
     expect($('[role="alert"]', document)!.textContent).toBe(WORLD_BUSY);
     expect(en(WORLD_BUSY)).toMatch(/^[^가-힣]+$/); expect(en('빈 공간 · 장애물 환경은 아직 제공되지 않습니다.')).toMatch(/^[^가-힣]+$/);
   });
-  it('이름을 비우면 K-## 다음 번호로 저장 · 자리표시도 그 번호(OWNER-2050)', async () => {
-    expect(nextK([])).toBe('K-01'); expect(nextK(['K-07', 'K-03', '시뮬 1', 'K-1x', ' K-09 '])).toBe('K-10'); expect(nextK(['K-99'])).toBe('K-100');
-    vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
+  it('자동 이름을 요청하고 별도 이름 입력이나 이름 저장 요청 없이 로봇을 연다', async () => {
+    const start = vi.spyOn(api, 'simStart').mockResolvedValue({ robot_id: 's1', world_id: 'w1' } as never);
     await openSim();
-    const save = vi.mocked(api.saveRobot);
-    act(() => { root!.render(<SimAdd user={ADMIN} close={() => {}} done={() => {}} names={['K-07', 'K-02']} />); }); await flush();
-    expect($<HTMLInputElement>('input[name="name"]', document)!.placeholder).toBe('K-08');
+    const done = vi.fn();
+    act(() => { root!.render(<SimAdd close={() => {}} done={done} />); }); await flush();
+    expect($('input[name="name"]', document)).toBeNull();
     await pickMap('w1');
-    expect($<HTMLButtonElement>('[data-sim-make]', document)!.disabled).toBe(false);
     await go();
-    expect(save.mock.calls.map((c) => c[1])).toEqual([{ name: 'K-08' }]);
+    expect(start).toHaveBeenCalledWith({ world_id: 'w1', robot_id: 's1', auto_name: true }, undefined);
+    expect(api.saveRobot).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledWith('s1');
   });
   it('세계 목록이 비면 고르기 꺼짐 + 까닭 한 줄', async () => {
     await openSim({ worlds: [], slots: ['s1'] });
