@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapVersion } from '../../../../contracts/ts';
 import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
-import { K, OX, OY, SITE_PX_H, SITE_PX_W, loadSite, toneSite } from '../../proto/site';
+import { K, OX, OY, SITE_PX_H, SITE_PX_W, TEX_LOOK, lightNow, loadSite, toneSite } from '../../proto/site';
 
 /** Go2 앞 카메라 높이(m, 바닥 위). 제조사 제원 서 있는 몸 크기 70 × 31 × 40 cm(높이 0.40 m), 앞 카메라는 머리 앞면 위쪽이라 몸 위끝보다 조금 아래 */
 export const CAM_H = 0.36;
@@ -38,7 +38,7 @@ export function camPose(l: { x: number; y: number; yaw: number }, floor: number)
   return { at: [l.x, l.y, z] as const, look: [l.x + c * 10, l.y + s * 10, z - Math.tan(CAM_PITCH) * 10] as const };
 }
 
-type Site = { scene: THREE.Scene; z: number };
+type Site = { scene: THREE.Scene; z: number; look?: (light: boolean) => number };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
 export const siteKey = (v: MapVersion) => factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null;
@@ -48,11 +48,24 @@ function wrap(root: THREE.Object3D, z: number): Site {
   g.add(root); scene.add(g);
   scene.background = new THREE.Color(0x0e1116);
   scene.fog = new THREE.Fog(0x0e1116, 8, 70);
-  scene.add(new THREE.HemisphereLight(0xdfe8f0, 0x14181d, 1.1));
+  const hemi = new THREE.HemisphereLight(0xdfe8f0, 0x14181d, 1.1);
+  scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(30, -20, 60); scene.add(sun);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x161b21, roughness: 0.95 }));
   floor.position.z = z - 0.01; scene.add(floor);   // 시안 glb 는 땅판을 뺐다(site3d.js) · 모형 판도 바닥 밖은 비어 보이지 않게
-  return { scene, z };
+  if (!root.userData.tex) return { scene, z };
+  const rim = new THREE.DirectionalLight(0x6fd6b8); rim.position.set(300, 500, 200); scene.add(rim);
+  sun.position.set(-300, -400, 500);
+  return { scene, z, look: (light) => {
+    const k = TEX_LOOK[light ? 'light' : 'dark'];
+    (scene.background as THREE.Color).setHex(k.bg); scene.fog!.color.setHex(k.bg);
+    floor.material.color.setHex(k.bg);
+    hemi.position.set(0, 0, 1);
+    hemi.color.setHex(k.hemi[0]); hemi.groundColor.setHex(k.hemi[1]); hemi.intensity = k.hemi[2];
+    sun.intensity = k.sun; rim.intensity = light ? 0.05 : 0.35;
+    toneSite(root, light);
+    return k.exp;
+  } };
 }
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   const sha = modelOf(v);
@@ -60,9 +73,8 @@ async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
     const buf = await modelBytes(v.id, sha, cancel), g = await new GLTFLoader().parseAsync(buf, '');
     const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
   }
-  const g = await loadSite();   // 부를 때마다 새 복제 · 어두운 시점 칸이라 어둠 판 색 곱
+  const g = await loadSite();
   if (!g) throw new Error('공장 모형을 받지 못함');
-  toneSite(g, false);
   return wrap(g, 0);
 }
 export function site(v: MapVersion, cancel?: AbortSignal) {
@@ -117,13 +129,16 @@ function tick(t: number) {
   if (!r || !cam) return;
   for (const v of VIEWS) {
     if (!v.s || !v.pose) continue;
-    const w = v.cv.clientWidth, h = v.cv.clientHeight, key = `${w}x${h}:${v.pose.x.toFixed(3)},${v.pose.y.toFixed(3)},${v.pose.yaw.toFixed(3)}`;
+    const light = lightNow();
+    const w = v.cv.clientWidth, h = v.cv.clientHeight, key = `${w}x${h}:${v.pose.x.toFixed(3)},${v.pose.y.toFixed(3)},${v.pose.yaw.toFixed(3)}:${light}`;
     if (!w || !h || key === v.drawn) continue;
     const dpr = Math.min(2, devicePixelRatio || 1) * Q.scale, t0 = performance.now();
     r.setPixelRatio(dpr); r.setSize(w, h, false);
     const p = camPose(v.pose, v.s.z);
     cam.aspect = w / h; cam.updateProjectionMatrix();
     cam.position.set(...p.at); cam.lookAt(...p.look);
+    r.toneMapping = v.s.look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+    r.toneMappingExposure = v.s.look?.(light) ?? 1;
     r.render(v.s.scene, cam);
     if (v.cv.width !== Math.round(w * dpr)) { v.cv.width = Math.round(w * dpr); v.cv.height = Math.round(h * dpr); }
     v.cv.getContext('2d')?.drawImage(r.domElement, 0, 0, v.cv.width, v.cv.height);
