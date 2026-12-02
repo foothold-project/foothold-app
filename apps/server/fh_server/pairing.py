@@ -124,6 +124,9 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
             fail(403, 'FORBIDDEN', '담당 운영자나 총괄만 로봇을 연결할 수 있습니다.')
         return user
 
+    from . import pairing_link
+    pairing_link.install(app, DB, Identity, fail, operator, lambda db, request, lane, user=None: rate(db, request, lane, user), prefix)
+
     @app.get(prefix + '/pairing/wifi-networks', response_model=C.NearbyWifiNetworks)
     def wifi_networks(auth: Identity):
         operator(auth)
@@ -213,7 +216,8 @@ def install(app, DB, Identity, fail, authorize, settings, find_robot, robot_even
         db.add(row)
         response.headers['Cache-Control'] = 'no-store'
         # wifiqr-1202: the SSID is only echoed, never stored. The phone adds its own origin and the
-        # typed password to build the QR, so the Wi-Fi password never reaches this server.
+        # typed password to build the QR. A PC hands the password to its joined phone only sealed
+        # with the link key (pairing_link · PairingSealed), so the plaintext never reaches this server.
         setup = None if body is None or body.network is None else C.PairingSetupQr(
             code=code, ssid=body.network.ssid, wifi_only=True if robot_id is not None else None)
         return C.PairingOffered(offer_id=row.id, code=code, expires_at=row.expires_at, setup=setup)
