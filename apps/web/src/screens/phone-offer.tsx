@@ -28,7 +28,7 @@ const WIFI = <path d="M12 20h.01M2 8.82a15 15 0 0 1 20 0M5 12.859a10 10 0 0 1 14
 
 /** 시안 .digits · 로봇이 말해 주는 6 자리. 칸 위 투명 input 하나로 받는다(키보드 · 붙여넣기 · 자동 채움) */
 /** 여섯째 자리가 차면 claim 한 번(W113 후속 · mai 23:07): 채운 여섯 칸을 그대로 둔 채 기다리고, 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸 초점. 옛 카드로 넘기지 않는다 */
-function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
+export function Digits({ claim }: { claim: (code: string) => Promise<string> }) {
   const [v, setV] = useState(''), [busy, setBusy] = useState(false), [why, setWhy] = useState('');
   const box = useRef<HTMLInputElement>(null);
   const send = async (c: string) => {

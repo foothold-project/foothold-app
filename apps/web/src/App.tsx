@@ -13,6 +13,7 @@ import { BrandLogo } from './BrandLogo';
 import { api } from './api';
 import { ROBOTS, ROLE_NAME, USERS, idleSim, lost, lostText, myRobots, robotsFor, runOn, eunNeun, setBatteryLevels, type Robot, type User } from './fake';
 import { PC_BOTTOM, PC_TABS, PHONE_HOME, PHONE_SCAN, labelOf, leaving, oldScenario, scanFloorOf, tabFromHash, tabsFor, type Tab, type TabId } from './menu';
+import { linkInvite, onLinkInvite } from './linkinvite';
 import { ANSWER_FAIL, ANSWER_LOST, HIDDEN_RUN_WHY, HIDDEN_STOP, HIDDEN_WHY, holderOf, inUse, leaseNow, leaseParty, now, rt, useRt, withLive, type Live } from './rt';
 import { TAB_NOTE, isReal, resumeAll, resumePlan, type FleetNote } from './fleetunlock';
 import { BODY, EmptyFleet, inApp, useDash, type Ctx } from './screens';
@@ -288,7 +289,10 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
     r.owner !== user.id && (leaseParty(r.id) || (leaseNow(r) === 'request' && !idleSim(r, liveOf(r))))) : [];
   const borrow = tab === 'drive' ? borrowable.find((r) => r.id === sub) : undefined;
   const borrowed = !!borrow && !!rt.get(borrow.id).lease;
-  const open = phone && tab === 'drive' && (borrowed || pool.some((r) => r.id === sub && serverDrive(r, user.id)));
+  // 앱 열기 QR 초대가 남아 있는 동안은 로봇 조종 화면 대신 로봇 추가(짝 맺기)를 연다(폰 브라우저가 그 주소로 새로 열려 옛 주소가 되살아나도)
+  const [invited, setInvited] = useState(() => !!linkInvite());
+  useEffect(() => onLinkInvite((v) => setInvited(!!v)), []);
+  const open = phone && tab === 'drive' && !invited && (borrowed || pool.some((r) => r.id === sub && serverDrive(r, user.id)));
   // 요청 화면과 발급 후 조종 화면이 같은 로봇을 계속 지킨다. 이 주소를 떠나면 늦은 발급은 rt가 반납한다.
   const watchedDrive = open || borrow ? sub : undefined;
   useEffect(() => {
@@ -308,6 +312,8 @@ export function App({ user = USERS[0], robots: listed = ROBOTS, fresh = 0, refre
   // 로봇 목록(옛 「로봇 연결」 · 다른 로봇 · 새 로봇 연결 · 조종권 요청)은 메뉴 「로봇 연결」 로만(list). 로봇 화면이 열리면 list 는 풀려 끝내기 뒤 다시 내 로봇으로
   const [list, setList] = useState(false);
   useEffect(() => { if (open) setList(false); }, [open]);
+  // 앱 열기 QR 초대(wifilink-1202): 어느 화면에 있든 로봇 연결(list) → 로봇 추가 화면으로(「로봇 연결」 메뉴와 같은 길)
+  useEffect(() => { const on = (v: unknown) => { if (v && phone) { setList(true); go('drive'); } }; on(linkInvite()); return onLinkInvite(on); }, [phone]);   // eslint-disable-line react-hooks/exhaustive-deps
   const homeBot = phone && !list && PHONE_HOME.on ? pool.find((r) => !!rt.get(r.id).lease && serverDrive(r, user.id)) ?? pool.find((r) => serverDrive(r, user.id)) : undefined;
   const home = !!homeBot && tab === 'drive' && !simOpen;   // open · borrow 이면 path 가 그 주소를 먼저 고른다
   const path = open || borrow ? `#/drive/${sub}` : home ? `#/drive/${homeBot.id}` : `#/${tab}${focus ? `?${fk}=${encodeURIComponent(focus)}` : ''}`;

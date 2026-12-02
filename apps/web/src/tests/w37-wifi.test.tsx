@@ -7,6 +7,8 @@ import { PhonePairOffer } from '../screens/phone-offer';
 import { Detail } from '../screens/u4/detail';
 import type { Robot } from '../fake';
 import type { Ctx } from '../screens';
+import { fakeLink, pcWifi } from './pairing-helpers';
+import { T } from '../screens/u2/link-flow';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -24,6 +26,7 @@ const secret = 'TEST-field-password-93';
 const user = { id: 'op', name: 'Operator', role: 'OPERATOR' } as const;
 const pc = () => <PairFlow user={user} mine={[]} close={() => {}} done={() => {}} />;
 const move = () => <WifiMove robotId="robot" close={() => {}} done={() => {}} />;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 const phone = () => <PhonePairOffer close={() => {}} claim={async () => ''} ready={() => {}} />;
 
 async function panel(view: ReactNode, check: (box: HTMLElement) => Promise<void>) {
@@ -75,7 +78,31 @@ function decode() {
   return JSON.parse(Buffer.from(value.slice('foothold-setup:'.length), 'base64url').toString('utf8'));
 }
 
-it.each([['PC', pc], ['phone', phone]] as const)('%s renders the registration QR locally and sends only the SSID', async (_device, view) => {
+it('PC renders the registration QR locally from the sealed box and sends only the SSID (평문은 서버 · 저장소 · 기록에 없음)', async () => {
+  const { issue, code } = issueOffer();
+  vi.spyOn(api, 'pairingOffer').mockResolvedValue({ offer_id: 'offer', expires_at: new Date(Date.now() + 300_000).toISOString(), state: 'WAITING', robot_id: null, robot_serial: null, pairing_id: null });
+  const storage = vi.spyOn(Storage.prototype, 'setItem');
+  const logs = ['log', 'warn', 'info', 'debug', 'error'].map((level) =>
+    vi.spyOn(console, level as 'log').mockImplementation(() => {}));
+  const link = fakeLink();
+  await panel(pc(), async (box) => {
+    await flush();
+    expect(issue).not.toHaveBeenCalled();
+    await pcWifi(flush, '현장-WiFi', secret);
+    expect(issue).toHaveBeenCalledTimes(1);
+    expect(issue).toHaveBeenCalledWith(undefined, { network: { ssid: '현장-WiFi' } });
+    expect(decode()).toEqual({ v: 1, server: location.origin, code, ssid: '현장-WiFi', psk: secret });
+    expect(box.querySelector('[data-link-qr="setup"] [aria-label="로봇 등록 QR"]')).toBeTruthy();
+    expect(box.textContent).not.toContain(secret);
+    expect(box.querySelector<HTMLInputElement>('[data-wifi-psk]')!.value).toBe('');
+    expect(JSON.stringify(link.patches)).not.toContain(secret);
+    expect(JSON.stringify(link.st)).not.toContain(secret);
+    expect(JSON.stringify(storage.mock.calls)).not.toContain(secret);
+    expect(JSON.stringify(logs.map((log) => log.mock.calls))).not.toContain(secret);
+  });
+});
+
+it.each([['phone', phone]] as const)('%s renders the registration QR locally and sends only the SSID', async (_device, view) => {
   const { issue, code } = issueOffer();
   const storage = vi.spyOn(Storage.prototype, 'setItem');
   const logs = ['log', 'warn', 'info', 'debug', 'error'].map((level) =>
@@ -95,36 +122,32 @@ it.each([['PC', pc], ['phone', phone]] as const)('%s renders the registration QR
   });
 });
 
-it('locks Wi-Fi fields in place, restores their values, and keeps the wired QR available', async () => {
-  const { issue } = issueOffer();
+it('PC keeps the Wi-Fi fields closed until the phone app joins (유선 · 이미 연결 선택 없음 · 시안 4차)', async () => {
+  issueOffer();
+  fakeLink({ phone: null });
   await panel(pc(), async (box) => {
-    const { ssid, psk } = await fillWifi(box);
-    const skip = box.querySelector<HTMLInputElement>('[data-wifi-skip]')!;
-    const make = box.querySelector<HTMLButtonElement>('[data-wifi-make]')!;
-    const eye = box.querySelector<HTMLButtonElement>('.wifi-eye')!;
-    const form = make.form!;
-    const fieldset = ssid.closest('fieldset')!;
-    expect(fieldset.disabled).toBe(false);
-    await act(async () => skip.click());
-    expect(fieldset.disabled).toBe(true);
-    expect(fieldset.contains(psk)).toBe(true);
-    expect(fieldset.contains(eye)).toBe(true);
-    expect(fieldset.contains(skip)).toBe(false);
-    expect(fieldset.contains(make)).toBe(false);
-    expect(new FormData(form).has('ssid')).toBe(false);
-    expect(new FormData(form).has('wifi-password')).toBe(false);
-    await act(async () => skip.click());
-    expect(fieldset.disabled).toBe(false);
-    expect(ssid.value).toBe('현장망');
-    expect(psk.value).toBe(secret);
-    await act(async () => skip.click());
-    await act(async () => make.click());
-    expect(issue).toHaveBeenCalledWith(expect.any(AbortSignal));
-    expect(box.querySelector('[data-u2-phone]')).toBeTruthy();
+    await flush();
+    expect(box.querySelector('[data-wifi-skip]')).toBeNull();
+    expect(box.querySelector<HTMLInputElement>('[data-wifi-ssid]')!.disabled).toBe(true);
+    expect(box.querySelector<HTMLInputElement>('[data-wifi-psk]')!.disabled).toBe(true);
+    expect(box.querySelector('[data-link-camera]')!.textContent).toBe(T.openFirst);
   });
 });
 
-it.each([['PC', pc], ['phone', phone]] as const)('%s offers wired QR when the server omits Wi-Fi setup', async (_device, view) => {
+it('PC says so when the server omits Wi-Fi setup and seals nothing', async () => {
+  vi.spyOn(api, 'newPairingOffer').mockResolvedValue({ offer_id: 'offer', code: 'w'.repeat(24), expires_at: new Date(Date.now() + 300_000).toISOString() });
+  const link = fakeLink();
+  await panel(pc(), async (box) => {
+    await flush();
+    await pcWifi(flush, '현장-WiFi', secret);
+    expect(box.querySelector('[data-link-camera]')!.textContent).toBe(T.noSetup);
+    expect(link.patches.some((b) => 'sealed' in b)).toBe(false);
+    expect(qrInputs.mock.calls.some(([v]) => String(v).startsWith('foothold-setup:'))).toBe(false);
+    expect(box.querySelector('[data-link-btn="다시 시작"]')).toBeTruthy();
+  });
+});
+
+it.each([['phone', phone]] as const)('%s offers wired QR when the server omits Wi-Fi setup', async (_device, view) => {
   const issue = vi.spyOn(api, 'newPairingOffer').mockResolvedValue({
     offer_id: 'offer', code: 'w'.repeat(24), expires_at: new Date(Date.now() + 300_000).toISOString(),
   });
@@ -176,17 +199,21 @@ it.each([
   ['QR_INVALID', '이 QR을 읽을 수 없습니다. 앱에서 새 QR을 만드세요.'],
   ['WIFI_TOOL_FAILED', '로봇이 망 설정을 읽지 못해 옮기지 않았습니다. 로봇을 다시 켠 뒤 새 QR 을 만드세요.'],
 ] as const)('shows the approved message for %s', async (wifi_reason, message) => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const { expires_at } = issueOffer();
+  fakeLink();
   vi.spyOn(api, 'pairingOffer').mockResolvedValue({
     offer_id: 'offer', expires_at, state: 'WAITING', robot_id: null, robot_serial: null, pairing_id: null,
     wifi_stage: 'RETURNED', wifi_reason, wifi_only: false,
   });
   await panel(pc(), async (box) => {
-    await enter(box);
-    await act(async () => vi.advanceTimersByTimeAsync(1000));
-    expect(box.querySelector('[role="alert"]')?.textContent).toBe(message);
-    expect(box.querySelector('[data-wifi-qr]')).toBeNull();
+    await flush();
+    await pcWifi(flush, '현장-WiFi', secret);
+    await act(async () => vi.advanceTimersByTimeAsync(1000)); await flush();
+    // 시안 4차: 비밀번호 오류 · 등록 시간 지남은 시안 문구, 나머지는 승인된 까닭 글
+    expect(box.querySelector('[data-link-camera]')?.textContent).toBe(wifi_reason === 'AUTH_FAILED' ? T.wrong : wifi_reason === 'QR_EXPIRED' ? T.expired : message);
+    expect(box.querySelector('[aria-label="로봇 등록 QR"]')).toBeNull();
+    if (wifi_reason === 'AUTH_FAILED') expect(box.querySelector('[data-link-btn]')?.textContent).toBe(T.repass);
   });
 });
 

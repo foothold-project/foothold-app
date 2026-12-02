@@ -1,4 +1,4 @@
-import { chooseWired } from './pairing-helpers';
+import { chooseWired, fakeLink, pcWifi, withSetup, last } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -28,8 +28,10 @@ afterEach(() => {
   rt.disconnect();
   box.remove();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
 
 const offer = (id = 'pc-offer'): PairingOffered => ({
   offer_id: id, code: 'abcdefghijklmnopqrstuvwx', expires_at: new Date(Date.now() + 300_000).toISOString(),
@@ -55,26 +57,30 @@ function enterCode() {
   input.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
-it('QR 발급이 처음 503이어도 새 QR 요청을 보낼 수 있고, 6자리 코드는 별도로 등록할 수 있다', async () => {
-  const issued = offer();
+it('QR 발급이 처음 503이어도 「입력 완료」 로 다시 요청할 수 있고, 6자리 코드는 별도로 등록할 수 있다', async () => {
+  const issued = withSetup(offer());
   const issue = vi.spyOn(api, 'newPairingOffer')
     .mockRejectedValueOnce(new ApiFail(503, 'UNAVAILABLE', '잠시 뒤 다시 하세요.'))
     .mockResolvedValueOnce(issued);
+  vi.spyOn(api, 'pairingOffer').mockResolvedValue(status(issued, 'WAITING'));
   const claim = vi.spyOn(api, 'claimPairing').mockResolvedValue({ pairing_id: 'manual-pair', robot_serial: 'Go2-1234', expires_at: issued.expires_at });
   const confirm = vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
   vi.spyOn(api, 'plans').mockResolvedValue({ items: [], next_cursor: null });
+  const link = fakeLink();
   const done = vi.fn();
   await act(async () => root.render(pc(done)));
-  chooseWired(box);
-  await act(async () => {});
+  await flush();
+  await pcWifi(flush);
   expect(box.textContent).not.toContain('QR 을 만드는 중');
-  expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(6);
-  await click('[data-u2-new]');
+  expect(box.querySelectorAll('[data-u2-code]')).toHaveLength(0);
+  await click('[data-link-btn="입력 완료"]');
+  await flush();
   expect(issue).toHaveBeenCalledTimes(2);
-  expect(select('[data-u2-qr] svg[role="img"]')).toBeTruthy();
+  expect(select('[data-link-qr="setup"] svg[role="img"]')).toBeTruthy();
   await act(async () => enterCode());
   expect(claim.mock.calls).toEqual([['048293', undefined]]);
-  expect(confirm.mock.calls).toEqual([['manual-pair', 'Go2-1234', undefined]]);
+  expect(confirm.mock.calls).toEqual([['manual-pair', 'K-01', undefined]]);
+  expect(last(link.patches)).toEqual({ robot_id: robot.id });
   expect(select('[data-u2="u2_check"] [data-pair-serial]').textContent).toBe('Go2-1234');
   await click('[data-pair-finish]');
   expect(select('[data-u2="u2_info"] [aria-label="지역"]').hasAttribute('disabled')).toBe(true);
@@ -85,8 +91,8 @@ it('QR 발급이 처음 503이어도 새 QR 요청을 보낼 수 있고, 6자리
 });
 
 it('QR 확인 응답이 6자리 코드 처리 중 도착하면 두 경로로 중복 등록하지 않는다', async () => {
-  vi.useFakeTimers();
-  const issued = offer();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const issued = withSetup(offer());
   vi.spyOn(api, 'newPairingOffer').mockResolvedValue(issued);
   let read!: (value: PairingOfferStatus) => void;
   vi.spyOn(api, 'pairingOffer').mockImplementationOnce(() => new Promise((resolve) => { read = resolve; }));
@@ -95,14 +101,17 @@ it('QR 확인 응답이 6자리 코드 처리 중 도착하면 두 경로로 중
     manual = () => resolve({ pairing_id: 'manual-pair', robot_serial: 'Go2-1234', expires_at: issued.expires_at });
   }));
   const confirm = vi.spyOn(api, 'confirmPairing').mockResolvedValue(robot);
+  fakeLink();
   await act(async () => root.render(pc()));
-  chooseWired(box);
+  await flush();
+  await pcWifi(flush);
   await tick();
+  expect(read).toBeTypeOf('function');
   await act(async () => enterCode());
   await act(async () => read(status(issued, 'READ')));
   expect(confirm).not.toHaveBeenCalled();
   await act(async () => manual());
-  expect(confirm.mock.calls).toEqual([['manual-pair', 'Go2-1234', undefined]]);
+  expect(confirm.mock.calls).toEqual([['manual-pair', 'K-01', undefined]]);
   expect(select('[data-u2="u2_check"]')).toBeTruthy();
 });
 

@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { en } from '../lang';
 import { rt, runSay } from '../rt';
 import { qrWaitLeft, qrWaitText } from '../screens/u4/robotu4';
-import { PHONE_NONE } from '../screens/u2/pairflow';
 import { FakeWS, fail, lease, state, type Msg } from './fakeWs';
 
 beforeEach(() => { FakeWS.all = []; vi.stubGlobal('WebSocket', FakeWS); });
@@ -67,6 +66,6 @@ describe('state.qr_wait · 새 글 영어', () => {
     expect(qrWaitLeft(null)).toBeNull();
   });
   it('영어에 한글이 남지 않음', () => {
-    for (const t of [qrWaitText(87), PHONE_NONE, runSay('RESUME_REJECTED', 'K-04')]) expect(en(t), t).toMatch(/^[^가-힣]+$/);
+    for (const t of [qrWaitText(87), runSay('RESUME_REJECTED', 'K-04')]) expect(en(t), t).toMatch(/^[^가-힣]+$/);
   });
 });

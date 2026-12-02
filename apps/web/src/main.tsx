@@ -1,4 +1,5 @@
 import { createRoot } from 'react-dom/client';
+import './linkinvite';   // 앱 열기 QR 조각(#/link/…)을 다른 화면보다 먼저 읽고 주소에서 지운다(wifilink-1202)
 import { connectBoot, Root } from './session';
 import './frame.css';
 import './brand.css';
