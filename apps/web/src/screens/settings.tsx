@@ -739,7 +739,7 @@ function SpeedTable(p: Omit<CardProps, 'fields' | 'label' | 'id'> & { frame: CSS
 const GAIT_SMALL: Record<GaitName, string> = { classic: '순정 · 기본 걸음', sport: '순정 · 빠른 걸음', start: '학습 정책', ame2: '학습 정책 · 지형' };
 function PolicyPick({ org, admin, cancel }: { org: Org; admin: boolean } & Cancel) {
   const cur = org.saved?.sim_default_gait, [pick, setPick] = useState<GaitName | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState<Msg>(null);
-  const shown = pick ?? cur;
+  const shown = pick ?? cur ?? 'start';   // 서버 값 없음(옛 서버 · null) = 기본 START 로 보임(팀장 14:52 · 조정 17:43 · 로봇 설정 걷기 칸과 같은 규칙)
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!admin || busy || !org.saved) return;

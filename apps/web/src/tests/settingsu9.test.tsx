@@ -764,6 +764,7 @@ describe('W125 설정 로봇 · 안전 · 기록과 클립 · 조작', () => {
       expect(box.querySelector('.hd p'), page).toBeNull();
       if (page === 'safety') expect(pane('속도 한도').style.alignSelf).toBe('flex-start');
       if (page === 'robot') expect([...box.querySelectorAll('[data-gait]')].map((b) => b.getAttribute('data-gait'))).toEqual(['classic', 'sport', 'start', 'ame2']);   // B5: 정책별 탭 대신 기본 보행 정책(Shift 1~4 순)
+      if (page === 'robot') expect([...box.querySelectorAll('[data-gait][aria-checked="true"]')].map((b) => b.getAttribute('data-gait'))).toEqual(['start']);   // 서버 값 없음(sim_default_gait 없음) = 기본 START 로 보임(조정 17:43)
       act(() => root?.unmount()); root = null; box.remove();
     }
     expect(en('기본 걷기')).toBe('Default walk');
