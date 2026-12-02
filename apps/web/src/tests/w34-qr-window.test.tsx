@@ -4,7 +4,6 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { api } from '../api';
 import type { User } from '../fake';
 import { PairFlow } from '../screens/u2/pairflow';
-import { chooseWired } from './pairing-helpers';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -27,9 +26,7 @@ async function open(ttl = 60_000) {
     ...issue('of1', ttl), state: 'WAITING', pairing_id: null, robot_serial: null, robot_id: null,
   }));
   await act(async () => { root.render(<div className="u4"><PairFlow user={USER} mine={[]} close={() => {}} done={() => {}} /></div>); });
-  expect(offer).not.toHaveBeenCalled();
-  chooseWired(host);
-  await act(async () => {});
+  expect(offer).toHaveBeenCalledOnce();
   return { offer, poll };
 }
 
