@@ -47,6 +47,29 @@ def warning(core):
     return bool(st.get('stop_requested') or getattr(core, 'sim_busy', '') or getattr(core, 'bad_state', False))
 
 
+def _result(r):
+    return (r['request_id'], r['action'], r['status'], r['code']) if r else None
+
+
+def gait_cues(session):
+    """걸음 모드 · 앱 동작 알림 말 (runner._gait_track · _act_track) 이 보는 칸. 실기 Go2 (DriveSession.posture_sink ·
+    go2_direct.gait · actions) 만: 시뮬 · 데모 Session 에는 posture_sink 가 없어 모두 None (소리는 실기 스피커만, 팀장 12/03 04:23).
+    gait: 지금 걸음 칩 (앱 칩과 같은 실측 값, 모르면 None). gait_result: 마지막 걷기 요청 결과 (request_id, status, code).
+    action_result · posture_result: 마지막 동작 · 자세 요청 결과 (request_id, action, status, code)."""
+    sink = getattr(session, 'posture_sink', None)
+    gait = getattr(sink, 'gait', None)
+    if gait is None:
+        return {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None}
+    try:
+        mode = gait.mode()
+    except Exception:  # 읽기 실패는 「모름」 (알림 말은 짐작하지 않는다)
+        mode = None
+    r = gait.result
+    return {'gait': mode, 'gait_result': (r['request_id'], r['status'], r['code']) if r else None,
+            'action_result': _result(getattr(getattr(sink, 'actions', None), 'result', None)),
+            'posture_result': _result(getattr(sink, 'posture_result', None))}
+
+
 class Actor:
     def __init__(self, hub, *, sleep=asyncio.sleep):
         self.hub, self.sleep = hub, sleep
@@ -88,7 +111,7 @@ class Actor:
         return {'ready': fresh, 'policy': fresh and bool(st.get('policy_running')), 'latch': core.latch,
                 'cause': core.latch_cause, 'run': bool(hub.runs.active),
                 # 주기 알림이 건너뛰는 때: 사람이 조종권을 쥠 (임무의 RUN 쥠은 아님) · 경고 (몸 STOP 요청 · 시뮬 바쁨 · 틀린 상태)
-                'held': hub.holder()['holder_type'] == 'USER', 'warn': warning(core)}
+                'held': hub.holder()['holder_type'] == 'USER', 'warn': warning(core), **gait_cues(hub.session)}
 
     def voice_settings(self):
         """서버 로봇 설정의 주기 알림 값 (voice.settings 프레임, 없으면 None). runner.periodic_settings 가 검사."""
@@ -272,7 +295,7 @@ class SessionActor(Actor):
                 'cause': core.latch_cause, 'run': self.session.holder_type == 'RUN' or getattr(self.session, 'mission_active', False),
                 'held': self.session.holder_type == 'USER' or self.session.remote_held,
                 # The first latch cause can still be startup after an operator STOP.
-                'warn': self.session.operator_stop or warning(core)}
+                'warn': self.session.operator_stop or warning(core), **gait_cues(self.session)}
 
     def voice_settings(self):
         return getattr(self.session, 'voice_settings', None)

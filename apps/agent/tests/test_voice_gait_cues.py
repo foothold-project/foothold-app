@@ -1,0 +1,259 @@
+"""팀장 12/03 04:23: 걸음 모드를 바꾸면 본체 스피커로 「○○ 모드 준비 완료」. 명령을 받은 때가 아니라 걸음 칩 (앱 칩과 같은
+실측 값) 이 새 모드로 머문 때. 거절 · 실패는 「모드 전환 실패, 지금 모드 유지」. 잇따른 말은 묶는다. 시뮬 · 데모는 말 없음."""
+import pytest
+
+from test_go2_gait import gait, start_rig
+from test_go2_start_input import runner  # noqa: F401 (fixture)
+from test_voice_cues import CueActor, frame
+from test_voice_wake import NAMES, Clock, fake_relay, quiet, scripted_local, tone
+from foothold_agent.voice import sound
+from foothold_agent.voice.actor import gait_cues
+from foothold_agent.voice.runner import CUES, GAIT_SETTLE_S, Runner
+from foothold_agent.voice.wake import Flow
+
+GAIT_NAMES = ('ready', 'gait-classic', 'gait-sport', 'gait-start', 'gait-ame2', 'gait-failed', 'cue-policy',
+              'act-sit', 'act-sit-no', 'act-shake', 'act-shake-no', 'act-stand', 'act-lie', 'why-moving', 'why-held', 'why-robot',
+              'why-posture')
+
+
+def test_gait_wording():
+    assert CUES['gait-classic'][0] == '클래식 모드 준비 완료'
+    assert CUES['gait-sport'][0] == '스포츠 모드 준비 완료'
+    assert CUES['gait-start'][0] == '스타트 모드 준비 완료'
+    assert CUES['gait-ame2'][0] == '에이엠이 투 모드 준비 완료'
+    assert CUES['gait-failed'][0] == '모드 전환 실패, 지금 모드 유지'
+    assert all(CUES[n][1] == (n,) for n in GAIT_NAMES[1:6])
+
+
+class StepActor(CueActor):
+    def __init__(self):
+        super().__init__([frame()])
+        self.now_frame = frame()
+
+    def cues(self):
+        return self.now_frame
+
+
+def rig(tmp_path):
+    for i, name in enumerate(GAIT_NAMES):  # 길이로 어느 파일인지 가린다
+        (tmp_path / f'{name}.wav').write_bytes(sound.to_wav(tone(0.3 + i * 0.01)))
+    sizes = {len(tone(0.3 + i * 0.01)): name for i, name in enumerate(GAIT_NAMES)}
+    for i, no in enumerate(GAIT_NAMES):  # 「지금은 … 수 없습니다」 + 까닭 한 마디를 이은 소리도 그 말 이름으로
+        for j, why in enumerate(GAIT_NAMES):
+            if no.endswith('-no') and why.startswith('why-'):
+                sizes[len(tone(0.3 + i * 0.01)) + len(tone(0.3 + j * 0.01))] = no
+    io, clock, act = sound.Recorded([]), Clock(), StepActor()
+    played = []
+    io.play = lambda p: played.append((round(clock.t, 2), sizes.get(len(p), len(p))))
+    r = Runner(io, Flow(scripted_local([]), NAMES, now=clock), fake_relay([]), act, None,
+               now=clock, replies=sound.Replies(str(tmp_path)))
+
+    def run(seconds, mode, result=None, step=0.1, action=None, posture=None):
+        """seconds 동안 step 마다 같은 로봇 상태 (칩 mode · 마지막 걷기 결과 result · 동작 · 자세 결과) 로 한 조각."""
+        for _ in range(round(seconds / step)):
+            clock.t = round(clock.t + step, 6)
+            act.now_frame = frame(gait=mode, gait_result=result, action_result=action, posture_result=posture)
+            r.feed(quiet(0.1))
+    return r, played, run
+
+
+def said(played):
+    return [n for _, n in played if n != 'ready']
+
+
+def test_switch_is_spoken_when_the_chip_settles_not_when_asked(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(3, 'classic')                                 # 켜짐: 처음 모드는 「준비됐습니다」 가 대신 (모드 말 없음)
+    assert [n for _, n in played] == ['ready']
+    run(2, 'classic', ('g1', 'RUNNING', 'RUNNER_SENT'))   # 명령 받음 · 보냄: 아직 말 없음
+    run(4, None, ('g1', 'RUNNING', 'RUNNER_STARTED'))     # 넘김 도중 (앉기 · 다시 서기) 칩 모름: 말 없음
+    assert said(played) == []
+    run(GAIT_SETTLE_S - 0.2, 'start', ('g1', 'SUCCEEDED', 'OK'))
+    assert said(played) == []                         # 바뀐 지 GAIT_SETTLE_S 가 안 됨
+    run(3, 'start', ('g1', 'SUCCEEDED', 'OK'))
+    assert said(played) == ['gait-start']             # 한 번만
+
+
+@pytest.mark.parametrize('status,code', [('REJECTED', 'GAIT_MOVING'), ('REJECTED', 'GAIT_NOT_READY'),
+                                         ('FAILED', 'GAIT_TIMEOUT'), ('FAILED', 'GAIT_SDK_ERROR')])
+def test_refused_or_failed_switch_says_mode_kept(tmp_path, status, code):
+    r, played, run = rig(tmp_path)
+    run(3, 'start')
+    run(5, 'start', ('a1', status, code))
+    assert said(played) == ['gait-failed']
+    assert r.cue_log.count('gait-failed') == 1
+
+
+def test_rapid_switches_say_only_the_mode_that_stays(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(3, 'classic')
+    run(0.5, 'sport', ('g1', 'SUCCEEDED', 'OK'))      # 곧바로 다시 바꿈
+    run(0.5, None, ('g2', 'RUNNING', 'RUNNER_SENT'))
+    run(0.5, 'start', ('g2', 'SUCCEEDED', 'OK'))
+    run(0.5, None, ('g3', 'RUNNING', 'RUNNER_SENT'))
+    run(4, 'ame2', ('g3', 'SUCCEEDED', 'OK'))
+    assert said(played) == ['gait-ame2']
+
+
+def test_refusal_then_quick_success_says_only_the_new_mode(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(3, 'start')
+    run(0.3, 'start', ('a1', 'REJECTED', 'GAIT_MOVING'))
+    run(0.5, None, ('a2', 'RUNNING', 'RUNNER_SENT'))
+    run(4, 'ame2', ('a2', 'SUCCEEDED', 'OK'))
+    assert said(played) == ['gait-ame2']
+
+
+def test_repeated_refusals_are_grouped(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(3, 'start')
+    for i in range(4):                                # 1 초마다 거절 넷: 묶여 한 번
+        run(1, 'start', (f'a{i}', 'REJECTED', 'GAIT_MOVING'))
+    run(3, 'start', ('a3', 'REJECTED', 'GAIT_MOVING'))
+    assert said(played) == ['gait-failed']
+
+
+def test_switch_back_and_forth_says_each_settled_mode(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(3, 'start')
+    run(3, 'ame2', ('b1', 'SUCCEEDED', 'OK'))
+    run(3, 'start', ('b2', 'SUCCEEDED', 'OK'))
+    assert said(played) == ['gait-ame2', 'gait-start']
+
+
+def test_old_result_at_startup_is_not_spoken(tmp_path):
+    # 앞 연결 · 앞 요청의 실패가 남아 있어도 켜질 때 다시 말하지 않음
+    r, played, run = rig(tmp_path)
+    run(5, 'classic', ('old', 'FAILED', 'GAIT_TIMEOUT'))
+    assert said(played) == []
+
+
+def test_sim_and_demo_sessions_have_no_gait_cue():
+    # 시뮬 · 데모 Session 은 posture_sink (go2_direct 실기 출력) 가 없다: 칸이 비어 말 없음 (소리는 실기 스피커만)
+    from types import SimpleNamespace as NS
+    empty = {'gait': None, 'gait_result': None, 'action_result': None, 'posture_result': None}
+    assert gait_cues(NS()) == empty and gait_cues(NS(posture_sink=None)) == empty
+
+
+def test_real_go2_switch_reaches_the_speaker(tmp_path, monkeypatch, runner):
+    """실기 출력 (go2_direct.Gait · 가짜 실행기 소켓) START -> AME-2: 실행기가 새 정책을 말한 뒤에만 「에이엠이 투 모드 준비 완료」."""
+    monkeypatch.setenv('FH_AME2_ENABLED', '1')
+    _, (_, sink, _, _, session, _, _, frame_) = start_rig(tmp_path, monkeypatch, runner.port, runner)
+    folder = tmp_path / 'voice'
+    folder.mkdir()
+    r, played, _ = rig(folder)
+    act = r.actor
+
+    def run(seconds, policy, step=0.1):
+        for _ in range(round(seconds / step)):
+            runner.serve(policy=policy); sink.drain(); session._state()
+            r.now.t = round(r.now.t + step, 6)
+            act.now_frame = frame(**gait_cues(session))
+            r.feed(quiet(0.1))
+
+    run(3, 'start')
+    assert act.now_frame['gait'] == 'start'
+    gait(frame_, 'ame2', request_id='sw')
+    run(3, 'start')                                   # 키 보냄 · 실행기 STARTED, 아직 start
+    assert said(played) == [] and sink.gait.result['status'] == 'RUNNING'
+    run(3, 'ame2')
+    assert sink.gait.result['status'] == 'SUCCEEDED'
+    assert said(played) == ['gait-ame2']
+
+
+@pytest.mark.parametrize('code,mode', [(2010, 'classic'), (100, 'sport'), (0, None), (None, None)])
+def test_factory_chip_for_voice_matches_app_chip(tmp_path, monkeypatch, code, mode):
+    # 순정: SportModeState error_code 2010 classic · 100 sport · 그 밖은 모름 (state() 의 칩과 같은 규칙)
+    from types import SimpleNamespace as NS
+    from foothold_agent.go2_direct.gait import Gait
+    from foothold_agent.policy import trace
+    monkeypatch.setattr(trace, 'START_FLAG', tmp_path / 'none')
+    g = Gait(NS(_posture_sample=lambda: {'motion_state': code}, runner=None))
+    assert g.mode() == mode == g.state()['gait']
+
+
+# ---------------------------------------------------------------- 앱 동작 단추 일곱 (팀장 12/03 04:28)
+
+def test_action_wording_covers_the_seven_buttons():
+    from foothold_agent.voice.runner import ACT, ACT_OF, WHY, WHY_OF
+    assert {ACT_OF[a] for a in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')} == set(ACT)
+    assert ACT['sit'] == ('앉습니다', '지금은 앉을 수 없습니다') and ACT['greet'][0] == '인사합니다'
+    assert set(WHY_OF.values()) <= set(WHY) and all('—' not in a + b for a, b in ACT.values())
+
+
+def test_action_said_when_the_robot_takes_it_not_when_queued(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(1, 'classic')
+    run(0.3, 'classic', action=('h1', 'Hello', 'RUNNING', 'STARTED'))      # 줄에 넣음: 아직 말 없음
+    assert said(played) == []
+    run(0.3, 'classic', action=('h1', 'Hello', 'SUCCEEDED', 'SDK_ACCEPTED'))
+    run(2, 'classic', action=('h1', 'Hello', 'SUCCEEDED', 'SDK_ACCEPTED'))
+    assert said(played) == ['act-shake']
+
+
+def test_refused_action_says_why(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(1, 'classic')
+    run(1, 'classic', action=('s1', 'Sit', 'REJECTED', 'MOVING'))
+    assert said(played) == ['act-sit-no']               # 「지금은 앉을 수 없습니다」 + 「움직이는 중」 한 소리로 이어 붙임
+
+
+def test_refusal_reason_is_joined_to_the_sentence(tmp_path):
+    from foothold_agent.voice import sound as snd
+    r, played, run = rig(tmp_path)
+    lengths = []
+    r.io.play = lambda p: lengths.append(len(p))
+    run(1, 'classic')
+    run(1, 'classic', action=('s1', 'Sit', 'REJECTED', 'NOT_AUTHORIZED'))
+    folder = snd.Replies(str(tmp_path))
+    assert lengths[-1] == len(folder.pcm('act-sit-no', chime=False)) + len(folder.pcm('why-held', chime=False))
+
+
+def test_chain_steps_and_stop_are_not_spoken(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(1, 'classic')
+    run(0.5, 'classic', action=('h2~1', 'RiseSit', 'SUCCEEDED', 'SDK_ACCEPTED'))   # 이어 하기 앞 단계
+    run(0.5, 'classic', action=('h2', 'Hello', 'FAILED', 'STOPPED'))               # 정지로 끊김
+    assert said(played) == []
+
+
+def test_posture_start_and_old_results(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(1, 'classic', posture=('old', 'stand_down', 'FAILED', 'TIMEOUT'))         # 켜질 때 남은 결과: 말 없음
+    run(0.5, 'classic', posture=('p1', 'stand_down', 'RUNNING', 'STARTED'))
+    run(0.5, 'classic', posture=('p1', 'stand_down', 'SUCCEEDED', 'CONFIRMED'))
+    assert said(played) == ['act-lie']
+
+
+def test_same_button_twice_is_grouped(tmp_path):
+    r, played, run = rig(tmp_path)
+    run(1, 'classic')
+    run(0.3, 'classic', action=('a', 'Sit', 'REJECTED', 'MOVING'))
+    run(3.5, 'classic', action=('b', 'Sit', 'REJECTED', 'MOVING'))
+    run(1, 'classic', action=('c', 'Sit', 'REJECTED', 'MOVING'))
+    assert said(played) == ['act-sit-no', 'act-sit-no']   # 3 초 안 두 번째는 묶고, 3 초 뒤 세 번째는 말함
+
+
+def test_real_go2_action_reaches_the_speaker(tmp_path):
+    """실기 출력 (go2_direct Actions · 가짜 SDK): 악수 접수 → 「악수합니다」, 움직이는 중 앉기 → 「지금은 앉을 수 없습니다, 움직이는 중」."""
+    from test_go2_actions import send
+    from test_go2_gait import rig as go2_rig
+    clock, sink, normal, _, session, _, measured, frame_ = go2_rig(0)
+    normal.Hello = lambda: 0
+    r, played, _ = rig(tmp_path)
+
+    def run(n=10):
+        for _ in range(n):
+            sink.drain(); session._state()
+            r.now.t = round(r.now.t + 0.1, 6)
+            r.actor.now_frame = frame(**gait_cues(session))
+            r.feed(quiet(0.1))
+    run()
+    send(frame_, 'Hello', request_id='h1')
+    run()
+    assert sink.actions.result['code'] == 'SDK_ACCEPTED' and said(played) == ['act-shake']
+    sink.actions.job = sink.actions.executing = None
+    sink._ramp_velocity = (.1, 0, 0)
+    send(frame_, 'Sit', request_id='s1')
+    run()
+    assert sink.actions.result['code'] == 'MOVING' and said(played) == ['act-shake', 'act-sit-no']

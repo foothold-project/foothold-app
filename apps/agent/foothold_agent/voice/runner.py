@@ -38,8 +38,43 @@ CUES = {
     'idle': ('풋홀드, 준비됐습니다', ('ready',)),
     'running': ('풋홀드, 임무 중입니다', ('mission-active',)),
     'registered': ('로봇이 풋홀드에 등록되었습니다', ('registered',)),  # 등록 (QR · 코드 페어링) 을 마친 프로세스에서 한 번
+    # 걸음 모드 (팀장 12/03 04:23): 명령을 받은 때가 아니라 걸음 칩 (앱 칩과 같은 실측 값) 이 새 모드로 GAIT_SETTLE_S 머문 때.
+    # 요청이 거절 · 실패하고 칩이 그대로면 실패 말. 실기 스피커만 (actor.gait_cues: 시뮬 · 데모는 두 칸이 비어 말 없음).
+    'gait-classic': ('클래식 모드 준비 완료', ('gait-classic',)),
+    'gait-sport': ('스포츠 모드 준비 완료', ('gait-sport',)),
+    'gait-start': ('스타트 모드 준비 완료', ('gait-start',)),
+    'gait-ame2': ('에이엠이 투 모드 준비 완료', ('gait-ame2',)),
+    'gait-failed': ('모드 전환 실패, 지금 모드 유지', ('gait-failed',)),
 }
 CUE_GAP_S = 10.0  # 같은 알림 말은 이만큼 안에 다시 내지 않는다 (정책 깜빡임)
+# 걸음 모드 말 묶기: 칩이 이만큼 그대로여야 말한다. 잇따라 바꾸면 마지막에 머문 모드 하나만, 실패 뒤 곧 성공하면 성공 말만.
+GAIT_SETTLE_S = 1.5
+_UNSEEN = object()
+# 앱 동작 단추 일곱 (팀장 12/03 04:28): 로봇이 받아 시작한 때 짧게, 못 하면 「지금은 … 수 없습니다」 + 까닭 한 마디.
+# 동작 · 자세 이름 → (소리 이름, 시작 말, 못 함 말). 소리 파일은 act-<이름>.wav · act-<이름>-no.wav.
+ACT = {'sit': ('앉습니다', '지금은 앉을 수 없습니다'), 'stand': ('일어섭니다', '지금은 일어설 수 없습니다'),
+       'lie': ('엎드립니다', '지금은 엎드릴 수 없습니다'), 'stretch': ('기지개를 켭니다', '지금은 기지개를 켤 수 없습니다'),
+       'shake': ('악수합니다', '지금은 악수할 수 없습니다'), 'heart': ('하트를 그립니다', '지금은 하트를 그릴 수 없습니다'),
+       'greet': ('인사합니다', '지금은 인사할 수 없습니다')}
+ACT_OF = {'Sit': 'sit', 'StandUp': 'stand', 'RiseSit': 'stand', 'stand_up': 'stand', 'StandDown': 'lie', 'stand_down': 'lie',
+          'Stretch': 'stretch', 'Hello': 'shake', 'Heart': 'heart', 'Greet': 'greet'}
+# 받아 시작함 (동작 끝 확인은 펌웨어가 알려 주지 않음): 동작은 순정 SDK 접수 · 실행기가 그 키로 상태를 바꿈 (일감을 줄에 넣은
+# RUNNING STARTED 는 아직 아님). 자세는 자세 일감 시작 (SDK 접수를 따로 적지 않음) · 실행기 키 · 앉음에서 RiseSit 접수.
+ACT_STARTED = {'action_result': {'SDK_ACCEPTED', 'RUNNER_STARTED'},
+               'posture_result': {'STARTED', 'SDK_ACCEPTED', 'RUNNER_STARTED'}}
+# 까닭 한 마디 (why-<이름>.wav). 동작 · 자세 · 걷기 거절 코드 → 이름. 표에 없는 것은 'robot'.
+WHY = {'held': '조종권 없음', 'moving': '움직이는 중', 'remote': '리모컨 사용 중', 'busy': '다른 동작 중',
+       'posture': '지금 자세에서 안 됨', 'latched': '정지 잠김', 'mode': '이 모드에서 안 됨', 'robot': '로봇이 받지 않음'}
+WHY_OF = {**dict.fromkeys(('NOT_AUTHORIZED', 'AUTHORITY_LOST', 'LEASE_CHANGED', 'DISCONNECTED'), 'held'),
+          **dict.fromkeys(('MOVING', 'STALE_STATE'), 'moving'), 'REMOTE_ACTIVE': 'remote',
+          **dict.fromkeys(('BUSY', 'DUPLICATE', 'SDK_BUSY'), 'busy'),
+          **dict.fromkeys(('STANDING_REQUIRED', 'POSTURE_CHANGED', 'RUNNER_IGNORED_PHASE', 'RUNNER_IGNORED_NOT_STOPPED'), 'posture'),
+          **dict.fromkeys(('LATCHED', 'RUNNER_IGNORED_STOPPED'), 'latched'),
+          **dict.fromkeys(('START_ACTIVE', 'LOWLEVEL_UNSUPPORTED', 'FACTORY_UNSUPPORTED', 'UNSUPPORTED', 'RUNNER_NOT_CONNECTED',
+                           'MODE_READ_ONLY'), 'mode'),
+          'RUNNER_IGNORED_REMOTE': 'remote', 'RUNNER_IGNORED_BUSY': 'busy'}
+ACT_QUIET = {'STOPPED'}  # 정지로 끊김: 「정지했습니다」 가 말한다
+ACT_GAP_S = 3.0  # 같은 동작 말을 이만큼 안에 다시 내지 않는다 (같은 단추 잇따라 누름)
 # 주기 알림 설정: 서버 로봇 설정 (voice.settings 프레임 · Session.voice_settings). 없거나 틀리면 이 값.
 PERIODIC_DEFAULT = {'periodic_enabled': True, 'periodic_min': 60, 'quiet_hours': None}
 PERIODIC_MIN_RANGE = (5, 720)
@@ -151,13 +186,21 @@ class Runner:
         self.registered_pending = False  # 「로봇이 풋홀드에 등록되었습니다」 를 낼 차례 (registered())
         self.registered_next = 0.0
         self.missing = set()  # 파일이 없다고 이미 적은 알림 말 (한 번만 적음)
+        self.gait_mode = None  # 마지막으로 머문 걸음 모드 (처음 머문 값은 말 없이 기준으로만)
+        self.gait_cand, self.gait_since = None, 0.0  # 지금 칩 값과 그 값이 된 시각
+        self.gait_res = _UNSEEN  # 마지막으로 본 걷기 요청 결과 (처음 본 것은 기준, 앞 프로세스 · 앞 연결 결과를 다시 말하지 않음)
+        self.gait_fail_at = None  # 아직 말하지 않은 거절 · 실패를 본 시각
+        self.act_seen = {'action_result': _UNSEEN, 'posture_result': _UNSEEN}  # 마지막으로 본 동작 · 자세 결과
+        self.act_next = None  # 낼 동작 말 (이름, 글, 소리 이름들). 여럿이 잇따르면 마지막 하나만
 
     def registered(self):
         """등록 (QR · 코드 페어링) 을 이 프로세스에서 막 마침: 로봇 상태가 신선해지면 한 번 알린다 (조용한 시간에도)."""
         self.registered_pending = True
 
     def say(self, *names, worker=False, chime=True):
-        pcm = self.replies.pcm(*names, chime=chime)
+        return self._play(self.replies.pcm(*names, chime=chime), worker)
+
+    def _play(self, pcm, worker=False):
         if pcm is None:
             return False
         self.play_failed = False
@@ -176,11 +219,18 @@ class Runner:
         self.echo_until = self.now() + 0.6
         return True
 
-    def _cue(self, name):
-        text, files = CUES[name]
+    def _cue(self, name, parts=None, text=None):
+        """알림 말 하나. parts: 이어 붙일 소리 이름 차례 (첫 것이 없으면 말하지 않음, 뒤 것은 없으면 뺌)."""
+        if parts is None:
+            text, files = CUES[name]
+            pcm = self.replies.pcm(*files, chime=False)
+        else:
+            files = parts
+            pcms = [self.replies.pcm(p, chime=False) for p in parts]
+            pcm = b''.join(p for p in pcms if p is not None) if pcms[0] is not None else None
         self.cue_at[name] = self.now()
         self.cue_log.append(name)
-        if not self.say(*files, chime=False):
+        if not self._play(pcm):
             self.play_failed = False
             if name not in self.missing:  # 주기 알림이 같은 줄을 되풀이하지 않게 이름마다 한 번
                 self.missing.add(name)
@@ -193,6 +243,8 @@ class Runner:
         except Exception:
             return
         prev, self.cue_prev = self.cue_prev, now
+        self._gait_track(now)
+        self._act_track(now)
         if not speak or self._busy():  # 명령 스레드가 도는 중: 그 대답이 말함 (바뀜은 흘려보냄)
             return
         if self.registered_pending:  # 등록 알림이 먼저 (낼 때까지 다른 알림 말은 기다림)
@@ -221,7 +273,67 @@ class Runner:
             if changed and self.now() - self.cue_at.get(name, float('-inf')) >= CUE_GAP_S:
                 self._cue(name)
                 return
+        if self.act_next is not None:
+            name, text, parts = self.act_next
+            self.act_next = None
+            if self.now() - self.cue_at.get(name, float('-inf')) >= ACT_GAP_S:
+                self._cue(name, parts, text)
+                return
+        name = self._gait_due()
+        if name is not None:
+            self._cue(name)
+            return
         self._periodic(now)
+
+    def _act_track(self, now):
+        """앱 동작 단추 일곱의 결과를 따라간다. 사용자 요청 번호만 (이어 하기 앞 단계 <번호>~<n> 은 말하지 않음)."""
+        for slot in ('action_result', 'posture_result'):
+            res, seen = now.get(slot), self.act_seen[slot]
+            if res == seen:
+                continue
+            self.act_seen[slot] = res
+            if seen is _UNSEEN or res is None:
+                continue  # 처음 본 결과는 기준 (앞 연결 · 앞 프로세스 결과를 다시 말하지 않음)
+            request_id, action, status, code = res
+            act = ACT_OF.get(action)
+            if act is None or '~' in request_id:
+                continue
+            same = seen is not None and seen[0] == request_id
+            if status in ('REJECTED', 'FAILED') and code not in ACT_QUIET:
+                why = WHY_OF.get(code, 'robot')
+                self.act_next = (f'act-{act}-no', f'{ACT[act][1]}, {WHY[why]}', (f'act-{act}-no', f'why-{why}'))
+            elif code in ACT_STARTED[slot] and status in ('RUNNING', 'SUCCEEDED') and not (
+                    same and seen[3] in ACT_STARTED[slot]):  # 한 요청에 한 번 (STARTED → SDK_ACCEPTED 를 두 번 말하지 않음)
+                self.act_next = (f'act-{act}', ACT[act][0], (f'act-{act}',))
+
+    def _gait_track(self, now):
+        """걸음 칩 · 걷기 결과를 조각마다 따라간다 (말하지 않는 조각에서도: 바쁜 동안 바뀐 것도 놓치지 않게)."""
+        t = self.now()
+        res = now.get('gait_result')
+        if res != self.gait_res:
+            if self.gait_res is not _UNSEEN and res is not None and res[1] in ('REJECTED', 'FAILED'):
+                self.gait_fail_at = t
+            self.gait_res = res
+        mode = now.get('gait')
+        if mode != self.gait_cand:
+            self.gait_cand, self.gait_since = mode, t
+        if self.gait_mode is None and self.gait_cand is not None and t - self.gait_since >= GAIT_SETTLE_S:
+            self.gait_mode = self.gait_cand  # 켜질 때 · 처음 보인 모드는 「준비됐습니다」 가 대신한다
+
+    def _gait_due(self):
+        """낼 걸음 모드 말 이름 또는 None. 칩이 GAIT_SETTLE_S 머문 뒤에만 (바뀌는 도중에는 아무 말도 하지 않음)."""
+        t = self.now()
+        if self.gait_cand is None or t - self.gait_since < GAIT_SETTLE_S:
+            return None
+        if self.gait_cand != self.gait_mode:
+            self.gait_mode, self.gait_fail_at = self.gait_cand, None  # 바뀐 모드를 말하면 그 사이 실패는 묻는다
+            name = 'gait-' + self.gait_cand
+            return name if name in CUES else None  # 실행기가 모르는 정책 이름을 말함: 짐작해 읽지 않는다
+        if self.gait_fail_at is not None and t - self.gait_fail_at >= GAIT_SETTLE_S:
+            self.gait_fail_at = None
+            if t - self.cue_at.get('gait-failed', float('-inf')) >= CUE_GAP_S:  # 거절이 잇따르면 한 번만
+                return 'gait-failed'
+        return None
 
     def _periodic(self, now):
         """주기 알림: 쉬는 중 「풋홀드, 준비됐습니다」 · 임무 중 「풋홀드, 임무 중입니다」. 누가 조종 중 · 정지 잠김 ·

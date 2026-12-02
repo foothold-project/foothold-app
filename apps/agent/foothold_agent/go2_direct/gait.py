@@ -231,6 +231,15 @@ class Gait:
     def stand_up_key(self):
         return ('START+UP', 'StandUp') if self.ame2_enabled else START_KEY
 
+    def mode(self):
+        """지금 걸음 칩 값만 (state() 의 gait 와 같은 규칙, 기록 없음). 본체 스피커 알림 말 (voice.actor.gait_cues) 이
+        음성 스레드에서 읽는다: 실행기 상태 · SportModeState 표본은 각자 잠금 · 신선도 검사를 거친다."""
+        from .sink import start_active
+        if start_active():
+            return self.policy
+        state = self.sink._posture_sample().get('motion_state')
+        return FACTORY_GAITS.get(state) if type(state) is int else None
+
     def state(self):
         """지금 모드 · 고를 수 있는 모드. 칩 규칙은 이 파일 머리 「걸음 칩」."""
         from .sink import start_active
