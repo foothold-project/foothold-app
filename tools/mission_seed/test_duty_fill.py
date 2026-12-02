@@ -34,3 +34,16 @@ def test_hold_busy_keeps_patrols_out():
     hours = [dict(day='thu', start='07:00', end='08:30', label='출근 집중')]
     out = plan(robots, {'a': [dict(name='F-A', dur=30)]}, [('DAY', at(7), at(10))], hours, True, TZ)
     assert all(s >= at(8, 30) for _, k, s, _, _ in out if k == 'CONFIRMED')
+
+
+def test_shift_start_patrols_first_for_every_robot():
+    """교대 시작에 충전부터 하는 로봇이 없다 (07:07 K-07 · K-08 충전 출발 고침)."""
+    robots = [dict(id=f'r{i}', name=f'K-0{i + 2}', shift_crew='DAY') for i in range(7)]
+    menus = {r['id']: [dict(name='F-A', dur=30)] for r in robots}
+    out = plan(robots, menus, [('DAY', at(7), at(18, 30))], [], False, TZ)
+    first = {}
+    for r, k, s, _, _ in sorted(out, key=lambda x: x[2]):
+        first.setdefault(r['id'], (k, s))
+    assert all(v == ('CONFIRMED', at(7)) for v in first.values())
+    swaps = sorted(s for r, k, s, _, _ in out if k == 'BATTERY_SWAP' and s < at(10))
+    assert len(set(swaps)) > 1   # 충전 시각은 로봇마다 갈림

@@ -81,14 +81,9 @@ def plan(robots, menus, spans, hours, hold_busy, tz, taken=None):
         for i, r in enumerate(crew_robots):
             menu = menus[r['id']]
             t, k = s, 0
-            # 엇갈림: i 번째 로봇은 i/n 주기만큼 앞 충전부터 (첫 주기만 짧게)
-            lead = timedelta(minutes=round(cycle * i / max(len(crew_robots), 1)))
-            if lead >= timedelta(minutes=PATROL_MIN):
-                swap_end = min(t + lead - timedelta(minutes=PATROL_MIN), e)
-                if swap_end - t >= timedelta(minutes=10):
-                    out.append((r, 'BATTERY_SWAP', t, swap_end, None))
-                t = swap_end
-            block_end = t + timedelta(minutes=PATROL_MIN) - (lead if lead < timedelta(minutes=PATROL_MIN) else timedelta())
+            # 엇갈림: 첫 순찰 묶음만 로봇 순번에 따라 짧게 (교대 시작은 가득 찬 배터리로 모두 순찰부터, 충전 시각만 갈림)
+            first = max(20, round(PATROL_MIN * (1 - i / max(len(crew_robots), 1))))
+            block_end = t + timedelta(minutes=first)
             while t < e:
                 item = menu[k % len(menu)]
                 end = t + timedelta(minutes=item['dur'])
