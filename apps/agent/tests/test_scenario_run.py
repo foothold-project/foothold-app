@@ -9,6 +9,7 @@ import pytest
 from test_phone import Harness, signed
 from foothold_agent.executor.nav2 import NavExecutor
 from foothold_agent.executor.run_outbox import RunOutbox
+from foothold_agent.phone.hub import PhoneError
 from foothold_agent.phone.observer import Observer
 from foothold_agent.phone.tickets import TicketError
 from foothold_agent.safety.core import Z
@@ -39,14 +40,14 @@ class Adapter:
 
 
 @pytest.fixture
-def r():
+def r(request):
     h = Harness()
     runs = h.hub.runs
     actions = Actions()
     runs.nav = NavExecutor(Adapter(), actions, now=h.clock)
     runs.journal = RunOutbox(':memory:')
     runs.context = lambda request, plan: True  # mock verified map binding
-    h.peer, h.claim, _ = h.connect(surface='pc', exp=int(h.clock.wall())+600)
+    h.peer, h.claim, _ = h.connect(surface=getattr(request, 'param', 'pc'), exp=int(h.clock.wall())+600)
     assert h.take(h.peer)['ok']
     h.unlock(h.peer)
     h.cmd(h.peer, 0)
@@ -269,6 +270,25 @@ def test_physical_phone_start_denied(r):
     r.hub.peers[r.peer].surface = 'phone'
     assert r.send(r.peer, 'run.start', **r.start)['error']['code'] == 'FORBIDDEN'
     assert not r.actions.goals
+
+
+@pytest.mark.parametrize('r', ['phone', 'pc'], indirect=True)
+def test_direct_peer_cannot_start_route_recovery(r):
+    reply = r.send(r.peer, 'run.start', **r.start, start_from=0, start_reason='ROUTE_RECOVERY')
+    assert reply['error']['code'] == 'FORBIDDEN'
+    assert r.runs.current is None
+    assert not r.actions.goals
+
+
+@pytest.mark.parametrize('fields', [
+    {'start_reason': 'HANDOVER', 'start_from': 0},
+    {'start_reason': 'ROUTE_RECOVERY'},
+], ids=['unsupported-reason', 'missing-start-step'])
+def test_run_start_rejects_invalid_recovery_fields(r, fields):
+    with pytest.raises(PhoneError) as rejected:
+        r.send(r.peer, 'run.start', **r.start, **fields)
+    assert rejected.value.code == 'VALIDATION'
+    assert r.runs.current is None
 
 
 def test_start_idempotence_conflict_and_no_token_to_new_connection(r):
