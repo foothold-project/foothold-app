@@ -306,6 +306,7 @@ class Tiles {
     if (!this.r) {
       try { this.r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); }
       catch { this.failed = true; return; }   // WebGL 없음: 칸은 시안 바탕만
+      this.r.autoClear = false;   // 겹치지 않는 타일 영역은 그리기 전에 한 번만 함께 지운다.
       this.r.outputColorSpace = THREE.SRGBColorSpace; this.r.toneMapping = THREE.ACESFilmicToneMapping; this.r.toneMappingExposure = 1.05;
       this.build();
     }
@@ -495,8 +496,10 @@ class Tiles {
     const cols = Math.ceil(Math.sqrt(queued.length));
     const width = cols * cellW, height = Math.ceil(queued.length / cols) * cellH;
     if (r.domElement.width !== width || r.domElement.height !== height) r.setSize(width, height, false);
-    r.setScissorTest(true);
     r.setClearColor(0x000000, 0);
+    r.clear();
+    r.setScissorTest(true);
+    let bodyLook: TileLook | undefined, bodyY = 0;
     for (const [i, { v, look, w, h }] of queued.entries()) {
       const x = (i % cols) * cellW, bottom = height - Math.floor(i / cols) * cellH - v.c.height;
       r.setViewport(x, bottom, v.c.width, v.c.height);
@@ -524,7 +527,8 @@ class Tiles {
         v.turning = turning;
         v.c.toggleAttribute('data-view-turning', turning);
       }
-      this.cam.aspect = w / h; this.cam.updateProjectionMatrix();
+      const aspect = w / h;
+      if (this.cam.aspect !== aspect) { this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); }
       this.cam.position.set(Math.sin(yaw) * dist, 0.55, Math.cos(yaw) * dist); this.cam.lookAt(0, ty, 0);
       // 현장 = 그 로봇 지도 안 실제 자리 · 방향(서버 위치 · yaw 를 보간). 로봇은 늘 가운데 · 시점은 뒤쪽 위 그대로라 걷고 돌면 현장이 지나가고 돈다
       const pose = look.frontDots && look.front ? null : look.pose;
@@ -566,9 +570,20 @@ class Tiles {
       this.gm.uniforms.off.value = p ? -p.travel : look.walk ? -this.t * 0.45 : 0;   // 자리가 있으면 실제로 간 거리만큼, 없으면 시안 걷기 흐름
       if (b) {
         this.paint(b, look, driveEnvironment(light, look.driveLight));
-        // 현장 위면 발밑 바닥 윗면(길 0.10 · 포장 0.06)에 세움 · 점 바닥이면 0
-        v.ground = ly.world && p && this.site ? groundAt(v.ground, p, this.site, () => siteFloor(this.world)) : undefined;
-        poseBody(b, { ...look, floor: v.ground?.y ?? 0 }, this.walk, this.t, this.keep);   // 엎드림은 로봇 탭과 같은 바닥 맞춤(go2view ground · 꼭짓점 기준 최저점 y = 0)
+        // 정면에서 점 바닥을 쓰는 동안에도 현장 높이 캐시를 보관한다. 실제 자리가 움직인 경우만 다시 잰다.
+        let floor = 0;
+        if (ly.world && p && this.site) {
+          v.ground = groundAt(v.ground, p, this.site, () => siteFloor(this.world));
+          floor = v.ground?.y ?? 0;
+        }
+        if (!bodyLook || look.q !== bodyLook.q || look.tilt !== bodyLook.tilt || look.walk !== bodyLook.walk
+          || look.down !== bodyLook.down || look.breathe !== bodyLook.breathe) {
+          poseBody(b, { ...look, floor: 0 }, this.walk, this.t, this.keep);
+          bodyY = b.root.position.y;
+          bodyLook = look;
+        }
+        // 같은 기록·시각의 관절을 공유해도 발밑 현장 높이는 로봇마다 다르다.
+        b.root.position.y = bodyY + floor;
       }
       if (this.cyber) { this.cyber.uniforms.site.value = ly.world ? 1 : 0; this.cyber.blending = ly.world ? THREE.NormalBlending : simLook(light).blend; }
       let rl = robotLight(light); if (ly.world) siteLight(); else rl = lightRobot(light, this.hemi, this.key, this.rims);
