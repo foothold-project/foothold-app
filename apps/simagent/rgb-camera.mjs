@@ -3,8 +3,12 @@ const WIDTH = 64, HEIGHT = 48, RANGE = 12;
 const FOV = Math.tan(Math.PI / 6), PITCH = Math.PI / 12;
 const GROUPS = [1, 1, 0, 0, 1, 0];
 
-export function rgbCaptureAvailable({ mj, sim: { m } }) {
-  if (typeof mj.mj_multiRay !== 'function' || m.ngeom > 512) return false;
+// A still is taken only while the body stands (child.mjs), but it runs on the step loop: keep it short.
+export const CAPTURE_BUDGET_MS = 80;
+
+export function rgbCaptureAvailable(world, clock = () => performance.now()) {
+  const { mj, sim: { m } } = world;
+  if (typeof mj.mj_multiRay !== 'function') return false;
   // Keep synchronous native rays bounded so a photograph cannot stall the state/STOP loop.
   // Primitive terrain is cheap. Triangle meshes and heightfields have a separate budget.
   let faces = 0, heightSamples = 0;
@@ -14,7 +18,16 @@ export function rgbCaptureAvailable({ mj, sim: { m } }) {
     if (m.geom_type[i] === 7) faces += m.mesh_facenum[data];
     if (m.geom_type[i] === 1) heightSamples += m.hfield_nrow[data] * m.hfield_ncol[data];
   }
-  return faces <= 8000 && heightSamples <= 262144;
+  if (faces > 8000 || heightSamples > 262144) return false;
+  // Primitive-only sites can hold thousands of geoms (factory_site 6298). Time real captures
+  // at load instead of a geom count; the faster of two absorbs the first-call warm-up.
+  let best = Infinity;
+  for (let i = 0; i < 2; i++) {
+    const t0 = clock();
+    captureRgb(world);
+    best = Math.min(best, clock() - t0);
+  }
+  return best <= CAPTURE_BUDGET_MS;
 }
 
 export function captureRgb({ mj, sim: { m, d } }) {

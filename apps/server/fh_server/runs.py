@@ -757,7 +757,14 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
                     except ValueError:
                         raise ReportRejected('RUN_REPORT_PLAN') from None
                     for result in body.results.steps:
-                        if result.sensor_log_id is not None:
+                        if result.sensor_log_id is not None and result.source in ('lidar', 'rgb'):
+                            from .sensor_logs import stored_event
+                            event = stored_event(db, org_id, run.id, result.sensor_log_id)
+                            if (event is None or event.robot_id != robot.id
+                                    or (event.data['waypoint_idx'], event.data['step_idx'], event.data['device'])
+                                    != (body.idx, result.step_idx, result.source)):
+                                raise ReportRejected('RUN_REPORT_PLAN')
+                        elif result.sensor_log_id is not None:
                             event = battery_log_event(db, run, result.sensor_log_id)
                             if (event is None or step.arrived_at is None or event.at < step.arrived_at
                                     or (event.data['waypoint_idx'], event.data['step_idx']) != (body.idx, result.step_idx)):

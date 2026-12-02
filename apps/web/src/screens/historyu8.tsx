@@ -386,6 +386,17 @@ function ClipView({ e, n, c }: { e: Ev; n: Names; c: HistoryCtx }) {
   </>;
 }
 
+/** 라이다 · RGB 기록 파일(SENSOR_LOG_STORED): 사진 칸과 같은 자리 · 크기에 «무엇 · 몇 장 · 크기» 와 받기 링크. log_id 가 없으면 받기 없음 */
+function SensorLog({ e }: { e: Ev }) {
+  const d = e.data ?? {}, id = typeof d.log_id === 'string' ? d.log_id : '', what = d.device === 'lidar' ? '라이다' : d.device === 'rgb' ? 'RGB' : '센서';
+  const kb = typeof d.byte_length === 'number' ? `${Math.max(1, Math.round(d.byte_length / 1024))} KB` : '';
+  const frames = typeof d.frame_count === 'number' ? `${d.frame_count} 프레임` : '';
+  const said = [`${what} 기록`, frames, kb].filter(Boolean).join(' · ');
+  return id ? <a className="u8-photo u8-nophoto" data-sensor-log={d.device} href={api.sensorLogUrl(id)} download style={{ flexDirection: 'column', gap: '8px', textDecoration: 'none' }}>
+    <Ic d={IC.film} s={26} style={{ color: '#00c389' }} /><span>{said}</span><span className="mu2" style={{ fontSize: '12.5px' }}>눌러서 기록 파일 받기</span></a>
+    : <span className="u8-photo u8-nophoto" data-sensor-log="bad">{said} · 파일 주소 없음</span>;
+}
+
 /** 기록만 남은 사건(u8_4): 무엇이 있었나(서버 문장) · 진행 순서(서버에 없음) · 사람 · 시각, 오른쪽 = 같은 로봇의 그날 사건(GET /events robot_id · 그날) */
 function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e: Ev) => void }) {
   const g = groupOf(e.category), r = n.robot(e), day = new Date(stamp(e)).toLocaleDateString('sv'), photo = photoOf(e);
@@ -398,6 +409,7 @@ function InfoView({ e, n, c, pick }: { e: Ev; n: Names; c: HistoryCtx; pick: (e:
         {photo && !bad && <img className="u8-photo" src={api.photoUrl(photo)} alt="찍은 사진" loading="lazy" decoding="async" onError={() => setBad(true)} />}
         {(e.code === 'PHOTO_STORED' && (!photo || bad)) && <span className="u8-photo u8-nophoto" data-photo="bad">사진을 불러오지 못함</span>}
         {e.code === 'PHOTO_STORE_FAILED' && <span className="u8-photo u8-nophoto" data-photo="failed">사진 저장 실패 · 사진 없음</span>}
+        {e.code === 'SENSOR_LOG_STORED' && <SensorLog e={e} />}
         <div className="u8-said" style={{ minHeight: '200px', borderRadius: '20px', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '10px', background: 'rgba(0,195,137,.12)', boxShadow: 'inset 0 0 0 1px rgba(0,195,137,.45)', color: '#fff' }}>
           <Ic d={g?.ic ?? IC.info} s={30} style={{ color: '#00c389' }} />
           <span style={{ fontSize: '22px', fontWeight: '800' }} data-said>{title(e)}</span>

@@ -166,9 +166,11 @@ class ScanSource:
         self.latest = None
         self.closing = threading.Event()
         self.thread = None
+        self.on_scan = None  # received_monotonic -> None: the sim-lidar device receipt (node.SimInputs)
 
     def start(self):
-        if 'lidar' in self.cfg.channels:
+        # Shared by the drive-media publisher and the SENSOR_LOG lidar step (one ring, one thread).
+        if 'lidar' in self.cfg.channels and self.thread is None:
             self.thread = threading.Thread(target=self.run, daemon=True, name='sim-media-lidar')
             self.thread.start()
 
@@ -198,6 +200,8 @@ class ScanSource:
             header.update(version='media/1', robot=self.cfg.robot, epoch=self.epoch, episode_id=None,
                           channel='lidar', seq=self.seq, captured_at=datetime.now(timezone.utc).isoformat())
             self.latest = received, header, payload
+        if self.on_scan is not None:
+            self.on_scan(received)
 
     def sample(self, channel):
         if channel != 'lidar' or self.closing.is_set():
@@ -214,10 +218,11 @@ class SimPublisher(Publisher):
     """go2_direct Publisher with exponential back-off: 8 sims against a refusing
     server must not retry every second."""
 
-    def __init__(self, cfg, settings, pose):
+    def __init__(self, cfg, settings, pose, source=None):
         self.failures = {}
+        source = source or ScanSource(cfg, pose)
         super().__init__(SimpleNamespace(robot=cfg.robot, link=settings), {}, None,
-                         source_factory=lambda *_: ScanSource(cfg, pose), channels=cfg.channels)
+                         source_factory=lambda *_: source, channels=cfg.channels)
 
     def upload(self, channel, header, payload, attempt=None):
         super().upload(channel, header, payload, attempt)
@@ -232,8 +237,18 @@ class SimPublisher(Publisher):
         return min(BACKOFF_MAX_S, 2**(count - 1))
 
 
-def publisher(cfg, settings, pose):
-    return SimPublisher(cfg, settings, pose)
+def publisher(cfg, settings, pose, source=None):
+    return SimPublisher(cfg, settings, pose, source)
+
+
+def scan_source(env, pose):
+    """The started lidar ring for the SENSOR_LOG lidar step, or None when sim media/lidar is off."""
+    cfg = media_config(env)
+    if cfg is None or 'lidar' not in cfg.channels:
+        return None
+    source = ScanSource(cfg, pose)
+    source.start()
+    return source
 
 
 async def guarded(pub):
@@ -245,10 +260,11 @@ async def guarded(pub):
         log.info('SIM_MEDIA stopped', exc_info=True)  # media never ends the agent
 
 
-def start(env, settings, pose):
-    """Media task beside the agent, or None when off. Its failure never ends the agent."""
-    cfg = media_config(env)
+def start(env, settings, pose, source=None):
+    """Media task beside the agent, or None when off. Its failure never ends the agent.
+    source: the ScanSource already serving the step executor (scan_source), shared instead of a second ring."""
+    cfg = media_config(env) if source is None else source.cfg
     if cfg is None:
         return None
     log.info('SIM_MEDIA on channels=%s lidar_hz=%s', ','.join(cfg.channels), cfg.lidar_hz)
-    return asyncio.create_task(guarded(publisher(cfg, settings, pose)))
+    return asyncio.create_task(guarded(publisher(cfg, settings, pose, source)))

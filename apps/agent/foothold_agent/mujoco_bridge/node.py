@@ -31,7 +31,8 @@ from .actions import child_result
 from .camera import Image, SimCamera
 
 # key -> (kind, label); same descriptor shape as ros_bridge SENSOR_TOPICS.
-DEVICES = {'sim-camera': ('CAMERA_RGB', '시뮬 앞 카메라'), 'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도')}
+DEVICES = {'sim-camera': ('CAMERA_RGB', '시뮬 앞 카메라'), 'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도'),
+           'sim-lidar': ('LIDAR', '시뮬 L1 라이다')}  # sim-lidar: media.ScanSource ring (map grid, same as the relay)
 FIRST_STATE_TIMEOUT = 30.0  # wasm compile + world load on a cold start
 MAX_LINE = 65536
 
@@ -191,6 +192,9 @@ class SimInputs(Inputs):
         camera = bundle.pop('camera', None)
         if camera is not None:
             self.devices['sim-camera'] = camera
+        lidar = bundle.pop('lidar', None)
+        if lidar is not None:
+            self.devices['sim-lidar'] = lidar
         battery = bundle.pop('battery', None)
         if battery is not None:
             self.telemetry.battery = battery

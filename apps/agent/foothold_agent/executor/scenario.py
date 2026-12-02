@@ -63,8 +63,11 @@ def plan_from_data(data, request, support=None):
                           ('waypoint_ref', 'x', 'y', 'yaw', 'mission_id', 'mission_version', 'mission_name')})
             goals[-1]['idx'] = idx
             if executable:
+                logs = getattr(support, 'log_uploader', None) is not None
                 steps, required = validate_steps(p, battery_log=support.battery_sample is not None,
-                                                 operator_confirm=support.operator_poll is not None)
+                                                 operator_confirm=support.operator_poll is not None,
+                                                 file_logs=(('lidar',) if logs and getattr(support, 'lidar_sample', None) is not None else ())
+                                                 + (('rgb',) if logs else ()))
                 support.require(required, revision)
                 goals[-1].update(mission_steps=steps, required_capabilities=required)
         end = deepcopy(points[0] if mode == 'RETURN_TO_START' else finish.get('target'))
@@ -86,7 +89,8 @@ def plan_from_data(data, request, support=None):
         raise ValueError('PLAN_UNAVAILABLE') from None
 
 
-def validate_steps(point, *, battery_log=False, operator_confirm=False):
+def validate_steps(point, *, battery_log=False, operator_confirm=False, file_logs=()):
+    """file_logs: SENSOR_LOG devices this executor records as files (steps.ExecutionSupport log_uploader)."""
     steps, required = deepcopy(point['mission_steps']), point['required_capabilities']
     if not isinstance(steps, list) or len(steps) > 100 or not isinstance(required, list):
         raise ValueError('EXECUTION_UNAVAILABLE')
@@ -107,12 +111,13 @@ def validate_steps(point, *, battery_log=False, operator_confirm=False):
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(camera=camera)
             wanted.add('photo.rgb')
-        elif battery_log and step['action'] == 'SENSOR_LOG':
+        elif step['action'] == 'SENSOR_LOG' and (battery_log or file_logs):
             device, seconds = params.get('device', 'lidar'), params.get('seconds', 10)
-            if set(params) - {'device', 'seconds'} or device != 'battery' or type(seconds) is not int or not 1 <= seconds <= 3600:
+            allowed = (('battery',) if battery_log else ()) + tuple(file_logs)
+            if set(params) - {'device', 'seconds'} or device not in allowed or type(seconds) is not int or not 1 <= seconds <= 3600:
                 raise ValueError('EXECUTION_UNAVAILABLE')
             step['params'] = dict(device=device, seconds=seconds)
-            wanted.add('sensor_log.battery')
+            wanted.add('sensor_log.' + device)
         elif operator_confirm and step['action'] == 'OPERATOR_CONFIRM':
             prompt = params.get('prompt', '계기판 이상 없음?')
             if set(params) - {'prompt'} or not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 500:
