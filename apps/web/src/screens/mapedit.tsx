@@ -460,7 +460,7 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <button type="button" className="btns" style={{ width: '100%', height: '42px', marginTop: '12px', fontSize: '13.5px' }} disabled={lock} data-terrain-place onClick={() => addTerrain(tk.kind)}>{tk.name} 놓으러 가기</button>
       <div className="h3" style={{ marginTop: '22px' }}>이번 편집</div>
       <div className="esum" data-edit-sum>
-        <div className="row" style={{ gap: '8px' }}><i className="sw2 e-new" />바뀐 요소 {changed}</div>
+        <div className="row" style={{ gap: '8px' }} data-changed><i className="sw2 e-new" />바뀐 요소 {changed}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-nogo" />{tool === 'NO_GO' ? '금지 구역 그리는 중' : `금지 구역 ${nNoGo} · 감속 구역 ${nSlow}`}</div>
         <div className="row" style={{ gap: '8px' }}><i className="sw2 e-line" />벽 · 지우개 선 {f.edits.length}</div></div>
       <div role="group" aria-label="겹" data-edit-layers><div className="h3" style={{ marginTop: '18px' }}>겹</div>
@@ -472,7 +472,6 @@ export function Editor({ v, p, cancel, saved, toScen, quit, recheck, moved, slot
       <span className="g dk" style={{ position: 'relative', width: '44px', height: '44px', borderRadius: '13px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} role="button" tabIndex={0} aria-label="보기로" data-u7-back onClick={() => lock || out()}>{ic('<path d="m15 18-6-6 6-6"/>', 20)}</span>
       <span className="ttl" style={{ fontSize: '26px' }}>{mapName(p.building.name, lang)} · {mapName(p.floor.name, lang)}</span>
       <span className="tag w" style={{ height: '30px', fontSize: '13px' }} data-editing>{unsaved ? '편집 중 · 저장 안 됨' : '편집 중'}</span>
-      <span className="tag" style={{ height: '30px', fontSize: '13px' }} data-changed>바뀐 요소 {changed}</span>
       <div className="seg2" style={{ marginLeft: 'auto' }}><span className="on">2D 보기</span><span aria-disabled="true" title="3D 편집은 서버에 아직 없습니다" style={{ opacity: 0.5 }}>3D 보기</span></div>
       <div className="btns" style={{ height: '46px', width: '110px', fontSize: '14px' }} role="button" tabIndex={0} aria-disabled={lock || undefined} data-edit-cancel onClick={() => lock || out()}>취소</div>
       <form className="row" style={{ gap: '8px' }} onSubmit={save} noValidate aria-label="지도 저장">

@@ -413,4 +413,4 @@
 .u7 .side .lay.u7-tk.on{background:rgba(0,195,137,.10);border-color:rgba(0,195,137,.45)}
 /* u7_5 왼쪽 아래 도구 줄(지형 추가 · 물체 추가 · 점 정리 · 금지 구역)은 지도 위에 겹치지 않게 지도 칸을 그 폭만큼 비움(mai 05:11 · 지도 금지 구역 고리가 유리 단추 뒤로 비침).
    도구 줄 = view 왼쪽 56 ~ 120 px, 편집 도구 띠(.mx-tools) = 61 px → 지도 칸은 61 + 72 = 133 px 부터 */
-.u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{padding-left:72px;box-sizing:border-box}
+.u7[data-u7="u7_5_edit"] .view>fieldset>.mx-body>.mx-map{padding-left:72px;box-sizing:border-box;background:var(--bg)}   /* 비운 자리 = 지도 그림(MapFrame svg background var(--bg)) 과 같은 바탕 · 이음매 없음(mai 05:22) */
