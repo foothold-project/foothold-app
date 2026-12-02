@@ -174,3 +174,46 @@ class SimGait:
     def state(self):
         """GaitState: the gait being switched to is not current until it finished (and the child walks it)."""
         return {'gait': self.current, 'available': AVAILABLE + (['ame2'] if self.ame2.ready else [])}
+
+
+class RunGait:
+    """A mission GAIT_SWITCH step (임무 설계 3 차 12/02) through the run's own Session gait path.
+
+    The run holds the robot (authorized), the executor already holds zero at the waypoint, and the same
+    SimGait gates decide (still · standing · ame2 model ready · not latched). The switch is reported in
+    GaitState like a person's switch, so the screen chip follows the body. Reads hub.session.gait_handler
+    lazily (it is installed after the hub is built)."""
+
+    def __init__(self, hub, ids=None):
+        self.hub = hub
+        self._n = 0
+        self.ids = ids or self._next_id
+
+    def _next_id(self):
+        self._n += 1
+        return f'run-gait-{id(self):x}-{self._n}'
+
+    @property
+    def handler(self):
+        return getattr(self.hub.session, 'gait_handler', None)
+
+    def available(self):
+        return self.handler.state()['available'] if self.handler is not None else []
+
+    def request(self, gait):
+        if self.handler is None:
+            raise ValueError('no gait handler')
+        request_id = self.ids()
+        self.hub._emit(self.hub.session.gait({'request_id': request_id, 'gait': gait}, True, busy=False))
+        return request_id
+
+    def result(self, request_id):
+        if self.handler is None:
+            return None
+        self.handler.refresh()
+        result = self.handler.result
+        return result if result is not None and result.get('request_id') == request_id else None
+
+    def cancel(self):
+        if self.handler is not None:
+            self.handler.cancel()

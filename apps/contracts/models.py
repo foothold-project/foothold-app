@@ -1496,7 +1496,8 @@ class RunCopy(AgentInput):
 
 ExecutionCapabilityKey = Literal['wait', 'photo.rgb', 'photo.depth', 'operator_confirm',
                                  'sensor_log.rgb', 'sensor_log.depth', 'sensor_log.lidar',
-                                 'sensor_log.battery']
+                                 'sensor_log.battery', 'gait.classic', 'gait.sport', 'gait.start', 'gait.ame2',
+                                 'gas.virtual']
 CapabilityRevision = Annotated[int, Field(ge=1, le=2**53 - 1, strict=True)]
 
 
@@ -1519,7 +1520,7 @@ class ExecutionCapabilities(Contract):
     """Revision changes on executor/source/freshness/storage readiness changes."""
     contract: Literal['scenario/2']
     revision: CapabilityRevision
-    actions: list[ExecutionCapability] = Field(max_length=8)
+    actions: list[ExecutionCapability] = Field(max_length=13)
 
     @model_validator(mode='after')
     def unique_actions(self):
@@ -1814,6 +1815,10 @@ class AgentEvent(AgentInput):
             RunConfirmationRequest.model_validate(self.data)
         if self.code == 'RUN_CONFIRMATION_ANSWERED':
             raise ValueError('confirmation answers are issued by the server')
+        if self.code == 'RUN_GAS_ALERT':
+            if len(identity) != 3:
+                raise ValueError('gas alerts require durable report identity')
+            RunGasAlert.model_validate(self.data)
         if self.code in ('RUN_WAYPOINT_ARRIVED', 'RUN_WAYPOINT_RECORDED', 'RUN_WAYPOINT_SKIPPED', 'RUN_WAYPOINT_REVISITED'):
             payload = {'RUN_WAYPOINT_ARRIVED': RunWaypointArrived, 'RUN_WAYPOINT_RECORDED': RunWaypointRecorded,
                        'RUN_WAYPOINT_SKIPPED': RunWaypointSkipped,
@@ -3280,9 +3285,28 @@ class SensorLogParams(Contract):
     seconds: int = Field(default=10, strict=True, ge=1, le=3600)
 
 
+class GaitSwitchParams(Contract):
+    """걷기 모드 바꾸기 노드 (임무 설계 3 차 12/02): 서서 바꾸고 다음 구간을 그 모드로 걷는다. 출발은 늘 START,
+    계단 앞 START -> AME-2, 지난 뒤 AME-2 -> START. 실기 · 시뮬 모두 GaitRequest 와 같은 규칙 (서서 · 멈춤)"""
+    gait: GaitName = 'ame2'
+
+
+GasSpot = Literal['normal', 'wastewater', 'loading', 'underground']
+
+
+class GasMeasureParams(Contract):
+    """가스 측정 노드 (상위 · 가상 값, 12/02): 센서가 없어 실행기가 장소별 보통 범위로 값을 만든다.
+    정지 seconds 초 1 Hz, 30 초 뒤 평균으로 판정 (산업안전보건기준 규칙 제618조 적정공기 · LEL 은 검지기 통상 설정).
+    주의면 120 초 다시 재고, 위험이면 단계 실패 (임무 중단). alert_rate = 노드마다 경보 사례가 생길 확률 (가상)"""
+    spot: GasSpot = 'normal'
+    seconds: int = Field(default=60, strict=True, ge=30, le=300)   # 다시 재기는 두 배 (최대 600 초)
+    alert_rate: float = Field(default=0.009, ge=0, le=1)
+
+
 ACTION_PARAMS = {'PHOTO': PhotoParams, 'WAIT': WaitParams,
-                 'OPERATOR_CONFIRM': ConfirmParams, 'SENSOR_LOG': SensorLogParams}
-ActionKey = Literal['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG']
+                 'OPERATOR_CONFIRM': ConfirmParams, 'SENSOR_LOG': SensorLogParams,
+                 'GAIT_SWITCH': GaitSwitchParams, 'GAS_MEASURE': GasMeasureParams}
+ActionKey = Literal['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE']
 
 
 class MissionStep(Contract):
@@ -3297,8 +3321,9 @@ class MissionStep(Contract):
 
 
 class ActionOption(Contract):
-    param: Literal['camera', 'device']
-    value: Literal['rgb', 'depth', 'lidar', 'battery']
+    param: Literal['camera', 'device', 'gait', 'spot']
+    value: Literal['rgb', 'depth', 'lidar', 'battery', 'classic', 'sport', 'start', 'ame2',
+                   'normal', 'wastewater', 'loading', 'underground']
     requires: list[str]
     available: bool
     why_unavailable: str | None
@@ -3407,6 +3432,10 @@ def mission_capabilities(steps: list[MissionStep]) -> list[ExecutionCapabilityKe
             keys.add('photo.' + step.params['camera'])
         elif step.action == 'SENSOR_LOG':
             keys.add('sensor_log.' + step.params['device'])
+        elif step.action == 'GAIT_SWITCH':
+            keys.add('gait.' + step.params['gait'])
+        elif step.action == 'GAS_MEASURE':
+            keys.add('gas.virtual')
         else:
             keys.add('operator_confirm')
     return sorted(keys)
@@ -3728,6 +3757,52 @@ class RunBatteryLog(Contract):
     samples: BatterySamples
 
 
+GasKey = Literal['O2', 'CO2', 'H2S', 'CO', 'LEL']
+
+
+GAS_SERIES_POINTS = 20
+
+
+class GasChannelReading(Contract):
+    gas: GasKey
+    unit: Literal['%', 'ppm', '% LEL']
+    avg: float = Field(strict=True, allow_inf_nan=False)       # 판정 창 (30 초 뒤) 평균
+    lo: float = Field(strict=True, allow_inf_nan=False)
+    hi: float = Field(strict=True, allow_inf_nan=False)
+    # 마지막 측정 창을 sample_s 초 묶음 평균으로 (최대 GAS_SERIES_POINTS 점). 판정은 1 Hz 전체로 하고, 기록은 실행기 링크 한 프레임
+    # (realtime MAX_FRAME 4096 B) 안에 들게 줄인다 (격리 주행 12/02: 120 초 x 다섯 가스 1 Hz 는 4 976 B 라 링크가 1009 로 끊김).
+    samples: list[float] = Field(min_length=1, max_length=GAS_SERIES_POINTS)
+
+
+class GasReading(Contract):
+    """GAS_MEASURE 결과. virtual 은 늘 true (상위 · 가상 값). level 은 마지막 창 판정, first_level 은 처음 창"""
+    virtual: Literal[True]
+    spot: GasSpot
+    level: Literal['NORMAL', 'WARN', 'DANGER']
+    first_level: Literal['NORMAL', 'WARN', 'DANGER']
+    trigger: GasKey | None
+    remeasured: StrictBool
+    hz: Literal[1]                                                # 재는 빈도 (가상 1 Hz)
+    window_s: int = Field(ge=30, le=600, strict=True)
+    sample_s: int = Field(ge=1, le=30, strict=True)               # samples 한 점이 묶은 초
+    channels: list[GasChannelReading] = Field(min_length=5, max_length=5)
+
+
+class RunGasAlert(Contract):
+    """RUN_GAS_ALERT 사건 (가상 값): GAS_MEASURE 판정이 주의 · 위험일 때 실행기가 바로 알림. 기록은 RUN_WAYPOINT_RECORDED 의 gas"""
+    run_id: UUID
+    waypoint_idx: int = Field(ge=0, le=199, strict=True)
+    step_idx: int = Field(ge=0, le=99, strict=True)
+    virtual: Literal[True]
+    spot: GasSpot
+    level: Literal['WARN', 'DANGER']
+    gas: GasKey
+    avg: float = Field(strict=True, allow_inf_nan=False)
+    unit: Literal['%', 'ppm', '% LEL']
+    remeasure: StrictBool     # true = 첫 창 주의 -> 다시 재는 중, false = 마지막 판정
+    reason: str = Field(min_length=1, max_length=200)
+
+
 class RunStepResult(Contract):
     step_idx: int = Field(ge=0, le=99, strict=True)
     action: ActionKey
@@ -3741,6 +3816,8 @@ class RunStepResult(Contract):
     confirmation_id: UUID = omitted(exclude_if=lambda value: value is None)
     sensor_log: BatterySamples = omitted(exclude_if=lambda value: value is None)
     sensor_log_id: UUID = omitted(exclude_if=lambda value: value is None)
+    gas: GasReading = omitted(exclude_if=lambda value: value is None)
+    gait: GaitName = omitted(exclude_if=lambda value: value is None)   # GAIT_SWITCH 가 바꾼 뒤 모드
 
     @model_validator(mode='after')
     def result_consistency(self):
@@ -3759,8 +3836,16 @@ class RunStepResult(Contract):
                 raise ValueError('failed PHOTO cannot claim committed success')
         elif self.photo is not None:
             raise ValueError('only PHOTO can carry a photo reference')
-        if self.action in ('WAIT', 'OPERATOR_CONFIRM') and self.source is not None:
-            raise ValueError('WAIT/OPERATOR_CONFIRM have no media source')
+        if self.action in ('WAIT', 'OPERATOR_CONFIRM', 'GAIT_SWITCH', 'GAS_MEASURE') and self.source is not None:
+            raise ValueError('WAIT/OPERATOR_CONFIRM/GAIT_SWITCH/GAS_MEASURE have no media source')
+        if self.gas is not None and self.action != 'GAS_MEASURE':
+            raise ValueError('only GAS_MEASURE carries a gas reading')
+        if self.action == 'GAS_MEASURE' and self.status == 'SUCCEEDED' and (self.gas is None or self.gas.level == 'DANGER'):
+            raise ValueError('successful gas measure requires a non-danger reading')
+        if self.gait is not None and (self.action, self.status) != ('GAIT_SWITCH', 'SUCCEEDED'):
+            raise ValueError('only a successful GAIT_SWITCH reports the new gait')
+        if (self.action, self.status) == ('GAIT_SWITCH', 'SUCCEEDED') and self.gait is None:
+            raise ValueError('successful GAIT_SWITCH requires the new gait')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
@@ -3803,6 +3888,11 @@ class RunExecutedResults(Contract):
             source = step.params.get('camera') if step.action == 'PHOTO' else step.params.get('device')
             if result.action != step.action or result.source != source:
                 raise ValueError('step result differs from fixed action/source')
+            if step.action == 'GAIT_SWITCH' and result.gait is not None and result.gait != step.params['gait']:
+                raise ValueError('gait result differs from fixed gait')
+            if step.action == 'GAS_MEASURE' and result.gas is not None and (
+                    result.gas.spot != step.params['spot'] or result.gas.window_s != step.params['seconds']):
+                raise ValueError('gas reading differs from fixed spot/window')
             if simulation and (step.action, source, result.status) == ('SENSOR_LOG', 'battery', 'SUCCEEDED'):
                 if result.sensor_log_id is None and (
                         not result.sensor_log or result.sensor_log[-1].elapsed_s > step.params['seconds']):
@@ -5459,7 +5549,7 @@ REQUEST_MODELS.update({PushSubscribe, PushUnsubscribe})
 REQUEST_MODELS.add(AgentVoiceCommand)
 REQUEST_MODELS.update({MappingRawComplete, MappingRawFile})
 REQUEST_MODELS.update({PhonePassRequest, CameraHello, SimWorldStart, SimStartRequest, SimProvision, SimVitalsStart, SimRemove})
-REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, MissionStep,
+REQUEST_MODELS.update({PhotoParams, WaitParams, ConfirmParams, SensorLogParams, GaitSwitchParams, GasMeasureParams, MissionStep,
                        MissionWrite, ScenarioPoint, ScenarioWaypoint, ScenarioFinish, ScenarioWrite})
 
 TOP['RobotDemoErrorCode'] = Literal['DEMO_REQUIRES_SIMULATION']

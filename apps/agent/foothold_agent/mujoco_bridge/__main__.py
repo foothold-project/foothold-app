@@ -30,7 +30,7 @@ from foothold_agent.link.client import Client, Settings
 from foothold_agent.link.session import Session
 from . import media as sim_media
 from .node import MujocoNode, sim_charge
-from .gait import SimGait, initial_gait
+from .gait import RunGait, SimGait, initial_gait
 from .posture import SimPosture
 from .actions import SimActions
 
@@ -207,7 +207,7 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
             bridge.camera = RenderCamera(pose, view_model_fetcher(source.origin, settings.token, body.map_version_id))
             bridge.camera.warm()
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
-            operator_poll=hub.runs.confirmation_client.poll,
+            operator_poll=hub.runs.confirmation_client.poll, gait=RunGait(hub), gas_virtual=True,
             uploader=PhotoClient(source.origin, settings.token),
             battery_sample=lambda: (bridge.inputs.telemetry.snapshot().get('battery') or {}).get('soc'),
             lidar_sample=None if scans is None else (lambda: scans.sample('lidar')),

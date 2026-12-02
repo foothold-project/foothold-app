@@ -9,6 +9,10 @@ from urllib.error import HTTPError, URLError
 
 from foothold_agent.camera.stream import MAX_BYTES, jpeg_size
 from .photos import validate_log_receipt, validate_receipt
+from . import gas_virtual
+
+GAIT_SETTLING = ('GAIT_MOVING', 'GAIT_NOT_STANDING')   # 지점에 막 선 몸: 잠깐 뒤 다시 청하면 받는 거절
+GAIT_RETRY_S = .5
 
 
 class PhotoFrameTooLarge(ValueError):
@@ -18,13 +22,18 @@ class PhotoFrameTooLarge(ValueError):
 class ExecutionSupport:
     """Snapshot only on hello; advertised revision is fixed until next hello."""
     def __init__(self, *, camera=None, media=None, now, uploader=None, sim_camera=None, battery_sample=None, operator_poll=None,
-                 lidar_sample=None, log_uploader=None):
+                 lidar_sample=None, log_uploader=None, gait=None, gas_virtual=False):
         self.camera, self.media, self.now, self.uploader = camera, media, now, uploader
         self.sim_camera, self.battery_sample = sim_camera, battery_sample
         self.operator_poll = operator_poll
         # SENSOR_LOG lidar/rgb files: lidar_sample() -> (received, media.points header, xyz payload) or None,
         # log_uploader = SensorLogClient. Without both, those keys are never SUPPORTED.
         self.lidar_sample, self.log_uploader = lidar_sample, log_uploader
+        # GAIT_SWITCH: gait = object with available() -> [GaitName], request(gait) -> request_id,
+        # result(request_id) -> GaitResult dict or None, cancel(). None = the executor cannot switch (never SUPPORTED).
+        # GAS_MEASURE: virtual values only (상위 · 가상 값, executor/gas_virtual.py). Only the sim bridge turns it on;
+        # the hardware path (ros_bridge) keeps advertising exactly what it did before.
+        self.gait, self.gas_virtual = gait, gas_virtual
         self.revision = 0
         self.advertised = None
 
@@ -52,6 +61,13 @@ class ExecutionSupport:
             actions.append(dict(key='sensor_log.lidar', state='SUPPORTED', reason=None))
         if self.log_uploader is not None and self.rgb_ready():
             actions.append(dict(key='sensor_log.rgb', state='SUPPORTED', reason=None))
+        if self.gait is not None:
+            available = self.gait.available()
+            actions.extend(dict(key='gait.' + g, state='SUPPORTED' if g in available else 'UNAVAILABLE',
+                                reason=None if g in available else 'Gait not ready on this robot')
+                           for g in ('classic', 'sport', 'start', 'ame2'))
+        if self.gas_virtual:
+            actions.append(dict(key='gas.virtual', state='SUPPORTED', reason=None))
         if self.advertised is None or self.advertised['actions'] != actions:
             self.revision += 1
         self.advertised = dict(contract='scenario/2', revision=self.revision, actions=actions)
@@ -90,8 +106,12 @@ class ExecutionSupport:
 
 class StepRunner:
     def __init__(self, support, *, org, robot, run, waypoint, steps, now,
-                 capture_timeout_s=3, upload_timeout_s=4, max_attempts=3, operator_request=None):
+                 capture_timeout_s=3, upload_timeout_s=4, max_attempts=3, operator_request=None, gas_alert=None,
+                 gait_timeout_s=45):
         self.operator_request = operator_request
+        self.gas_alert = gas_alert          # (step_idx, RunGasAlert data without run/waypoint) -> None
+        self.gait_timeout = gait_timeout_s
+        self.gait_retry_at = None
         self.support, self.now = support, now
         self.org, self.robot, self.run, self.waypoint = org, robot, run, waypoint
         self.steps = deepcopy(steps)
@@ -116,6 +136,9 @@ class StepRunner:
         self.generation += 1
         if self.state == 'WAITING':
             self.remaining = max(0, self.deadline - self.now())
+        if self.state == 'GAIT' and self.support.gait is not None:
+            self.support.gait.cancel()   # a switch never finishes across a pause: it is asked again on resume
+        # GAS: an interrupted measure starts its window again from zero (never one window over two stops).
         if not self.done:
             self.state = 'SUSPENDED'
         # Keep a bounded in-flight request and the immutable packet. Never cancel
@@ -125,7 +148,8 @@ class StepRunner:
         if self.state == 'SUSPENDED':
             self.state = 'READY'
 
-    def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, sensor_log_id=None):
+    def _result(self, code=None, reason=None, receipt=None, *, sensor_log=None, confirmation_id=None, sensor_log_id=None,
+                gas=None, gait=None):
         step = self.steps[len(self.results)]
         photo = None if receipt is None else {k: receipt[k] for k in ('photo_id', 'source', 'captured_at', 'sha256')}
         source = step['params'].get('camera', step['params'].get('device'))
@@ -138,6 +162,10 @@ class StepRunner:
             result['confirmation_id'] = confirmation_id
         if sensor_log_id is not None:
             result['sensor_log_id'] = sensor_log_id
+        if gas is not None:
+            result['gas'] = gas
+        if gait is not None:
+            result['gait'] = gait
         self.results.append(result)
         self.state = 'FAILED' if code else 'DONE' if len(self.results) == len(self.steps) else 'READY'
         self.remaining = None
@@ -147,9 +175,9 @@ class StepRunner:
         self.confirm_future = None
         self.attempts = 0
 
-    def fail(self, code, reason):
+    def fail(self, code, reason, *, gas=None):
         if len(self.results) < len(self.steps) and not self.done:
-            self._result(code, reason)
+            self._result(code, reason, gas=gas)
         else:
             self.state = 'FAILED'
 
@@ -198,6 +226,23 @@ class StepRunner:
                     self.deadline = now + seconds
                     self.sensor_frames, self.sensor_seq, self.capture = [], None, None
                     self.state = 'RECORDING'
+            elif step['action'] == 'GAIT_SWITCH' and self.support.gait is not None:
+                self.gait_target = step['params']['gait']
+                try:
+                    self.gait_request = self.support.gait.request(self.gait_target)
+                except (OSError, ValueError, KeyError, TypeError):
+                    self.fail('ACTION_FAILED', 'Gait switch could not start')
+                    return
+                self.deadline = now + self.gait_timeout
+                self.gait_retry_at = None
+                self.state = 'GAIT'
+            elif step['action'] == 'GAS_MEASURE' and self.support.gas_virtual:
+                params = step['params']
+                self.gas = gas_virtual.GasSource(f'{self.run}:{self.waypoint}:{len(self.results)}',
+                                                 params['spot'], params['alert_rate'])
+                self.gas_start, self.gas_window, self.gas_len = now, [], params['seconds']
+                self.gas_first, self.gas_remeasured = None, False
+                self.state = 'GAS'
             elif step['action'] == 'PHOTO' and step['params']['camera'] == 'rgb':
                 if self.packet is not None:
                     self.state = 'RETRY'
@@ -216,6 +261,10 @@ class StepRunner:
                 self.fail('UNSUPPORTED', 'Action is not implemented')
         if self.state == 'WAITING' and now >= self.deadline:
             self._result()
+        elif self.state == 'GAIT':
+            self._gait_tick(now)
+        elif self.state == 'GAS':
+            self._gas_tick(step, now)
         elif self.state == 'CONFIRMING':
             if now >= self.deadline:
                 self.fail('ACTION_FAILED', 'Operator confirmation timed out')
@@ -383,3 +432,59 @@ class StepRunner:
             except (OSError, ValueError):
                 return
             self.sensor_next = now + self.sensor_period
+
+    def _gait_tick(self, now):
+        if self.gait_retry_at is not None:
+            if now < self.gait_retry_at:
+                return
+            self.gait_retry_at = None
+            try:
+                self.gait_request = self.support.gait.request(self.gait_target)
+            except (OSError, ValueError, KeyError, TypeError):
+                self.fail('ACTION_FAILED', 'Gait switch could not start')
+            return
+        result = self.support.gait.result(self.gait_request)
+        status = (result or {}).get('status')
+        if status == 'SUCCEEDED':
+            self._result(gait=self.gait_target)
+        elif status == 'REJECTED' and result.get('code') in GAIT_SETTLING and now + GAIT_RETRY_S < self.deadline:
+            # 지점에 막 서서 몸이 아직 흔들림 (실기 넘김도 1 초 가만히 기다림): 시한 안에서 0.5 초 뒤 다시 청함
+            self.gait_retry_at = now + GAIT_RETRY_S
+        elif status in ('REJECTED', 'FAILED'):
+            self.fail('ACTION_FAILED', f"Gait switch to {self.gait_target} {status.lower()}: {result.get('code')}")
+        elif now >= self.deadline:
+            self.support.gait.cancel()
+            self.fail('ACTION_FAILED', f'Gait switch to {self.gait_target} did not finish in time')
+
+    def _gas_tick(self, step, now):
+        """1 Hz virtual samples; judge each full window by its average after 30 s (gas_virtual)."""
+        due = min(self.gas_len, int(now - self.gas_start) + 1)
+        while len(self.gas_window) < due:
+            self.gas_window.append(self.gas.sample(len(self.gas_window) + (self.gas_len // 2 if self.gas_remeasured else 0)))
+        if len(self.gas_window) < self.gas_len:
+            return
+        level, trigger, avg = gas_virtual.judge(self.gas_window)
+        params = step['params']
+        if self.gas_first is None:
+            self.gas_first = level
+        if level == 'WARN' and not self.gas_remeasured:
+            self._gas_alert(params, level, trigger, avg, remeasure=True)
+            # 주의: 같은 자리에서 두 배 길이로 다시 잰다 (설계 · 2 분)
+            self.gas_start, self.gas_window, self.gas_len, self.gas_remeasured = now, [], self.gas_len * 2, True
+            return
+        gas = gas_virtual.reading(params['spot'], params['seconds'], self.gas_first, level, trigger, avg,
+                                  self.gas_window, self.gas_remeasured)
+        if level != 'NORMAL':
+            self._gas_alert(params, level, trigger, avg, remeasure=False)
+        if level == 'DANGER':
+            self.fail('ACTION_FAILED', 'Gas danger (virtual): ' + gas_virtual.alert_reason(params['spot'], level, trigger, avg, False),
+                      gas=gas)
+        else:
+            self._result(gas=gas)
+
+    def _gas_alert(self, params, level, trigger, avg, *, remeasure):
+        if self.gas_alert is None:
+            return
+        self.gas_alert(len(self.results), dict(virtual=True, spot=params['spot'], level=level, gas=trigger,
+                       avg=round(float(avg[trigger]), 3), unit=gas_virtual.UNIT[trigger], remeasure=remeasure,
+                       reason=gas_virtual.alert_reason(params['spot'], level, trigger, avg, remeasure)))

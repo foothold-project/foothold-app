@@ -745,6 +745,19 @@ def apply_report(db, robot, msg, received, capabilities=None, *, history=False, 
             if ((step['action'], step['params'].get('device')) != ('SENSOR_LOG', 'battery')
                     or log.samples[-1].elapsed_s > step['params']['seconds']):
                 raise ReportRejected('RUN_REPORT_PLAN')
+        if msg.code == 'RUN_GAS_ALERT':
+            alert = C.RunGasAlert.model_validate(msg.data)
+            if history or run is None or run.status in TERMINAL or run.plan.get('run_contract') != 'scenario/2':
+                raise ReportRejected('RUN_REPORT_PLAN')
+            slot = db.get(RunStep, (run.id, alert.waypoint_idx))
+            if slot is None or slot.status != 'ARRIVED':   # only while that waypoint's steps run
+                raise ReportRejected('RUN_REPORT_PLAN')
+            try:
+                step = run.plan['segments'][0]['goals'][alert.waypoint_idx]['mission_steps'][alert.step_idx]
+            except IndexError:
+                raise ReportRejected('RUN_REPORT_PLAN') from None
+            if step['action'] != 'GAS_MEASURE' or step['params'].get('spot') != alert.spot:
+                raise ReportRejected('RUN_REPORT_PLAN')
         if msg.code == run_confirmations.REQUEST:
             payload = C.RunConfirmationRequest.model_validate(msg.data)
             if history or not run_confirmations.request_matches(db, run, payload):

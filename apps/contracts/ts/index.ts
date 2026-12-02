@@ -5,7 +5,7 @@ export const CONTRACT_VERSION = "fh-api/1";
 export const VOICE_ACTIONS = ["Stretch", "Hello", "Heart", "Greet"] as const;
 
 export interface Action {
-  key: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG";
+  key: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG" | "GAIT_SWITCH" | "GAS_MEASURE";
   label: string;
   params: Record<string, JsonValue>;
   requires: string[];
@@ -15,8 +15,8 @@ export interface Action {
 }
 
 export interface ActionOption {
-  param: "camera" | "device";
-  value: "rgb" | "depth" | "lidar" | "battery";
+  param: "camera" | "device" | "gait" | "spot";
+  value: "rgb" | "depth" | "lidar" | "battery" | "classic" | "sport" | "start" | "ame2" | "normal" | "wastewater" | "loading" | "underground";
   requires: string[];
   available: boolean;
   why_unavailable: string | null;
@@ -296,7 +296,7 @@ export interface AgentScenarioWaypoint {
   mission_version: number;
   mission_name: string;
   mission_steps?: MissionStep[];
-  required_capabilities?: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery")[];
+  required_capabilities?: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual")[];
 }
 
 export interface AgentServerPing {
@@ -732,12 +732,12 @@ export interface ExecutableAgentScenarioWaypoint {
   mission_version: number;
   mission_name: string;
   mission_steps: MissionStep[];
-  required_capabilities: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery")[];
+  required_capabilities: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual")[];
 }
 
 export interface ExecutableRunGoal {
   mission_steps: MissionStep[];
-  required_capabilities: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery")[];
+  required_capabilities: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual")[];
   idx: number;
   waypoint_ref: string | null;
   x: number;
@@ -783,7 +783,7 @@ export interface ExecutionCapabilities {
 }
 
 export interface ExecutionCapability {
-  key: "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery";
+  key: "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual";
   state: "SUPPORTED" | "UNAVAILABLE" | "UNSUPPORTED";
   reason: string | null;
 }
@@ -873,6 +873,38 @@ export interface GaitState {
   gait: "classic" | "sport" | "start" | "ame2" | null;
   /** 지금 고를 수 있는 모드. 겹치지 않고 GAIT_ORDER 순서. ame2 는 로봇에 student 모델이 있고 꼴이 맞을 때만 들어 있다. 없으면 골라도 GAIT_NOT_READY 로 거절되고 문구는 「AME-2 모델 준비 중입니다. 모델 파일이 들어오면 고를 수 있습니다.」 */
   available: ("classic" | "sport" | "start" | "ame2")[];
+}
+
+export interface GaitSwitchParams {
+  gait?: "classic" | "sport" | "start" | "ame2";
+}
+
+export interface GasChannelReading {
+  gas: "O2" | "CO2" | "H2S" | "CO" | "LEL";
+  unit: "%" | "ppm" | "% LEL";
+  avg: number;
+  lo: number;
+  hi: number;
+  samples: number[];
+}
+
+export interface GasMeasureParams {
+  spot?: "normal" | "wastewater" | "loading" | "underground";
+  seconds?: number;
+  alert_rate?: number;
+}
+
+export interface GasReading {
+  virtual: true;
+  spot: "normal" | "wastewater" | "loading" | "underground";
+  level: "NORMAL" | "WARN" | "DANGER";
+  first_level: "NORMAL" | "WARN" | "DANGER";
+  trigger: "O2" | "CO2" | "H2S" | "CO" | "LEL" | null;
+  remeasured: boolean;
+  hz: 1;
+  window_s: number;
+  sample_s: number;
+  channels: GasChannelReading[];
 }
 
 export interface Go2ActionParams {
@@ -2004,6 +2036,7 @@ export interface MessageParamsByCode {
   SERVER_RETRY: MessageParamsServerRetry;
   RUN_SENSOR_LOG_RECORDED: MessageParamsRunSensorLogRecorded;
   RUN_CONFIRMATION_REQUESTED: MessageParamsRunConfirmationRequested;
+  RUN_GAS_ALERT: MessageParamsRunGasAlert;
   RUN_CONFIRMATION_ANSWERED: MessageParamsRunConfirmationAnswered;
   RUN_SERVER_CMD_IGNORED: MessageParamsRunServerCmdIgnored;
   VOICE_COMMAND: MessageParamsVoiceCommand;
@@ -2720,6 +2753,12 @@ export interface MessageParamsRunFailed {
   step_text: string | null;
 }
 
+export interface MessageParamsRunGasAlert {
+  time: string;
+  robot: string | null;
+  reason: string | null;
+}
+
 export interface MessageParamsRunHandback {
   time: string;
   person: string | null;
@@ -3248,7 +3287,7 @@ export interface MissionList {
 }
 
 export interface MissionStep {
-  action: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG";
+  action: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG" | "GAIT_SWITCH" | "GAS_MEASURE";
   params?: Record<string, JsonValue>;
 }
 
@@ -4372,9 +4411,23 @@ export interface RunExecutedResults {
   steps: RunStepResult[];
 }
 
+export interface RunGasAlert {
+  run_id: string;
+  waypoint_idx: number;
+  step_idx: number;
+  virtual: true;
+  spot: "normal" | "wastewater" | "loading" | "underground";
+  level: "WARN" | "DANGER";
+  gas: "O2" | "CO2" | "H2S" | "CO" | "LEL";
+  avg: number;
+  unit: "%" | "ppm" | "% LEL";
+  remeasure: boolean;
+  reason: string;
+}
+
 export interface RunGoal {
   mission_steps?: MissionStep[];
-  required_capabilities?: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery")[];
+  required_capabilities?: ("wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual")[];
   idx: number;
   waypoint_ref: string | null;
   x: number;
@@ -4503,7 +4556,7 @@ export interface RunStarted {
 
 export interface RunStepResult {
   step_idx: number;
-  action: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG";
+  action: "PHOTO" | "WAIT" | "OPERATOR_CONFIRM" | "SENSOR_LOG" | "GAIT_SWITCH" | "GAS_MEASURE";
   source: "rgb" | "depth" | "lidar" | "battery" | null;
   status: "SUCCEEDED" | "FAILED";
   failure_code: "UNSUPPORTED" | "CAPABILITY_CHANGED" | "DEVICE_UNAVAILABLE" | "NO_FRESH_FRAME" | "CAPTURE_TIMEOUT" | "UPLOAD_FAILED" | "STORAGE_UNAVAILABLE" | "INTERRUPTED" | "ACTION_FAILED" | null;
@@ -4512,6 +4565,8 @@ export interface RunStepResult {
   confirmation_id?: string;
   sensor_log?: RunBatterySample[];
   sensor_log_id?: string;
+  gas?: GasReading;
+  gait?: "classic" | "sport" | "start" | "ame2";
 }
 
 export interface RunWaypointArrived {
@@ -5564,7 +5619,7 @@ export interface ZoneOverlaps {
 }
 
 export type RobotDemoErrorCode = "DEMO_REQUIRES_SIMULATION";
-export type MessageCode = "DEMO_TEMP_CAUTION" | "DEMO_TEMP_WARNING" | "DEMO_PERSON_STOP" | "JOINT_TEMP_SPIKE" | "JOINT_TEMP_OUTLIER" | "REMOTE_HELD" | "REMOTE_CONTROL_CHANGED" | "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "SIM_ACTION_UNSUPPORTED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "ROBOT_FALL_OBSERVED" | "ROBOT_FALL_RECOVERED" | "GAIT_CHANGED" | "CLIP_EXPIRED" | "CLIP_EXPIRE_REFUSED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "SENSOR_LOG_STORED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_RUN_DUPLICATE" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "LEASE_PERIOD_END" | "LEASE_OWNER_CHANGED" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "RUN_HANDBACK" | "RUN_HANDOVER" | "RUN_HANDOVER_RECEIVED" | "RUN_HANDOVER_FAILED" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_RELINK_KEPT" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "CMD_DROPPED" | "SERVER_DRIVE_COMMAND" | "INPUT_SOURCE_DISABLED" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SENSOR_LOG_RECORDED" | "RUN_CONFIRMATION_REQUESTED" | "RUN_CONFIRMATION_ANSWERED" | "RUN_SERVER_CMD_IGNORED" | "VOICE_COMMAND" | "VOICE_SOURCE" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SIM_JOINT_HOT" | "SIM_ROUTE_CONFLICT" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "RUN_HANDBACK_AUTO" | "RUN_HANDBACK_PERIOD_END" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "SIM_LOW_BATTERY_RETURN" | "SIM_LOW_BATTERY_HANDOVER" | "LOW_BATTERY_RETURN_REQUIRED" | "LOW_BATTERY_HANDOVER_WAITING" | "SIM_LOW_BATTERY_HANDOVER_STARTED" | "SIM_LOW_BATTERY_HANDOVER_FAILED" | "STOP_LATCHED" | "NOTICE_DEMO_TEMP_CAUTION" | "NOTICE_DEMO_TEMP_WARNING" | "NOTICE_DEMO_PERSON_STOP" | "NOTICE_JOINT_TEMP_SPIKE" | "NOTICE_JOINT_TEMP_OUTLIER" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_STOP_LATCHED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LEASE_PERIOD_END" | "NOTICE_LEASE_OWNER_CHANGED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED" | "NOTICE_ROBOT_FALL_OBSERVED";
+export type MessageCode = "DEMO_TEMP_CAUTION" | "DEMO_TEMP_WARNING" | "DEMO_PERSON_STOP" | "JOINT_TEMP_SPIKE" | "JOINT_TEMP_OUTLIER" | "REMOTE_HELD" | "REMOTE_CONTROL_CHANGED" | "GO2_ACTION" | "ACTION_NOT_ALLOWED" | "SIM_ACTION_UNSUPPORTED" | "ACTION_MOVING" | "POSTURE_NOT_ALLOWED" | "POSTURE_MOVING" | "FACTORY_UNSUPPORTED" | "GAIT_UNSUPPORTED" | "RUN_NOT_ALLOWED" | "RUN_MOVING" | "RUN_ASSIGNMENT_INVALID" | "RUN_PAUSE_REQUESTED" | "RUN_STOPPED" | "GO2_GAIT" | "GAIT_NOT_ALLOWED" | "GAIT_LATCHED" | "GAIT_MOVING" | "LOWLEVEL_UNSUPPORTED" | "TERRAIN_ARCHIVED" | "TERRAIN_RESTORED" | "SITE_RESTORED" | "SITE_PURGED" | "BUILDING_RESTORED" | "BUILDING_PURGED" | "FLOOR_RESTORED" | "FLOOR_PURGED" | "SCENARIO_RESTORED" | "SCENARIO_PURGED" | "FIELD_APPROVAL_GRANTED" | "FIELD_APPROVAL_REVOKED" | "FIELD_APPROVAL_EXPIRED" | "ROBOT_DISCONNECTED" | "ROBOT_RECONNECTED" | "ROBOT_REPAIRED" | "FIELD_APPROVAL_REQUIRED" | "STOP_REQUEST_RECEIVED" | "STOP_REQUEST_ACKNOWLEDGED" | "STOP_REQUESTED" | "STOP_REQUEST_CONFIRMED" | "RECORD_MARKED" | "ROBOT_FALL_OBSERVED" | "ROBOT_FALL_RECOVERED" | "GAIT_CHANGED" | "CLIP_EXPIRED" | "CLIP_EXPIRE_REFUSED" | "PHOTO_STORED" | "PHOTO_STORE_FAILED" | "SENSOR_LOG_STORED" | "ASSIGNMENT_CREATED" | "ASSIGNMENT_REMOVED" | "SCHEDULE_SLOT_CREATED" | "SCHEDULE_SLOT_UPDATED" | "SCHEDULE_SLOT_DELETED" | "SCHEDULE_RUN_STARTED" | "SCHEDULE_RUN_DONE" | "SCHEDULE_RUN_FAILED" | "SCHEDULE_RUN_SKIPPED" | "SCHEDULE_RUN_MISSED" | "SCHEDULE_RUN_DUPLICATE" | "SCHEDULE_BATTERY_SWAP_NEXT" | "SCHEDULE_PRE_UNLOCK" | "SCHEDULE_RUN_LATE_REPORT" | "SIM_ROBOT_START_STALE" | "SIM_ROBOT_START_REJECTED" | "SIM_ROBOT_REMOVE_STALE" | "SIM_ROBOT_REMOVE_FAILED" | "SIM_ROBOT_REQUESTED" | "SIM_ROBOT_REGISTERED" | "SIM_ROBOT_RESUMED" | "SIM_ROBOT_REMOVED" | "SIM_VITALS_ADJUSTED" | "PHONE_PASS_ISSUED" | "PHONE_PASS_DENIED" | "MISSION_CREATED" | "MISSION_VERSION_CREATED" | "MISSION_ARCHIVED" | "SCENARIO_CREATED" | "SCENARIO_VERSION_CREATED" | "SCENARIO_ARCHIVED" | "APPROVAL_REQUESTED" | "APPROVAL_CANCELED" | "APPROVAL_STALE" | "SITE_CREATED" | "SITE_UPDATED" | "SITE_DELETED" | "BUILDING_CREATED" | "BUILDING_UPDATED" | "BUILDING_DELETED" | "FLOOR_CREATED" | "FLOOR_UPDATED" | "FLOOR_DELETED" | "MAP_VERSION_ROLLED_BACK" | "MAP_VERSION_APPROVED" | "MAP_VERSION_UPDATED" | "MAP_VERSION_MODEL_ATTACHED" | "LOGIN" | "LOGIN_FAILED" | "LOGOUT" | "TOKEN_REFRESHED" | "SESSION_REVOKED" | "PASSWORD_CHANGE_FAILED" | "PASSWORD_CHANGED" | "LOGIN_RATE_LIMITED" | "PASSWORD_CHANGE_RATE_LIMITED" | "USER_CREATED" | "USER_UPDATED" | "USER_ARCHIVED" | "ORG_SETTINGS_UPDATED" | "ROBOT_CREATED" | "ROBOT_UPDATED" | "ROBOT_ARCHIVED" | "ROBOT_RESTORED" | "AGENT_TOKEN_ROTATED" | "TAKE" | "RELEASE" | "REQUEST" | "ACCEPT" | "DECLINE" | "TIMEOUT" | "EXPIRE" | "LEASE_PERIOD_END" | "LEASE_OWNER_CHANGED" | "RUN_TAKE" | "RUN_PAUSE_TAKEOVER" | "RUN_HANDBACK" | "RUN_HANDOVER" | "RUN_HANDOVER_RECEIVED" | "RUN_HANDOVER_FAILED" | "STOP" | "STOP_CONFIRM_FAILED" | "AUDIT_DROPPED" | "AUDIT_QUARANTINED" | "HISTORY_STORAGE_BLOCKED" | "AGENT_HISTORY_STORAGE_BLOCKED" | "AGENT_INVENTORY_FAILED" | "AGENT_INVALID_HELLO" | "AGENT_CONNECTED" | "AGENT_RELINK_KEPT" | "AGENT_DISCONNECTED" | "AGENT_PROTOCOL_MISMATCH" | "AGENT_INVALID_FRAME" | "AGENT_BACKLOG_OVERFLOW" | "AGENT_EVENT" | "LEASE_MISMATCH" | "LEASE_REQUEST_STALE" | "LEASE_HELD" | "LEASE_REQUEST_COOLDOWN" | "LEASE_FREE" | "LEASE_REQUEST_PENDING" | "LEASE_REQUEST_REQUIRED" | "LEASE_NOT_APPROVER" | "LEASE_NO_APPROVER" | "LEASE_ADMIN_ONLY" | "LEASE_NOT_RECALLED" | "NOT_FOUND" | "POLICY_STALE" | "ROBOT_ARCHIVE_BUSY" | "ROBOT_AUTH_PENDING" | "ROBOT_OFFLINE" | "SERVER_BUSY" | "SUBSCRIPTION_REQUIRED" | "CMD_SEQ" | "CMD_RATE_LIMIT" | "CMD_DROPPED" | "SERVER_DRIVE_COMMAND" | "INPUT_SOURCE_DISABLED" | "STOP_GEN_MISMATCH" | "SERVER_LINK_LOST" | "LINK_LOSS_TIMEOUT" | "EXECUTOR_STALLED" | "PROTOCOL_MISMATCH" | "TRANSPORT_BACKPRESSURE" | "STOP_GEN_EXHAUSTED" | "LEASE_INVALID" | "BRIDGE_STATE_INVALID" | "LINK_BUFFER_DROPPED" | "SERVER_CLOSED" | "SERVER_RETRY" | "RUN_SENSOR_LOG_RECORDED" | "RUN_CONFIRMATION_REQUESTED" | "RUN_GAS_ALERT" | "RUN_CONFIRMATION_ANSWERED" | "RUN_SERVER_CMD_IGNORED" | "VOICE_COMMAND" | "VOICE_SOURCE" | "RUN_COMPLETED" | "RUN_FAILED" | "ROUTE_DEVIATION" | "LINK_LOST" | "OPERATOR_DISCONNECTED" | "LEASE_HANDOVER" | "STOP_PRESSED" | "APPROVAL_DECIDED" | "EMERGENCY_RUN" | "BATTERY_LOW" | "SIM_JOINT_HOT" | "SIM_ROUTE_CONFLICT" | "SCENARIO_VERSION_AUTO_MAP" | "APPROVAL_STALE_ASSIGNMENT" | "ROBOT_DISCONNECTED_SIM" | "RUN_HANDBACK_AUTO" | "RUN_HANDBACK_PERIOD_END" | "SIM_PAIR_REPAIRED" | "SIM_MAP_REGISTERED" | "SIM_MODEL_REJECTED" | "SIM_MODEL_REJECTED_DETACHED" | "SIM_LOW_BATTERY_RETURN" | "SIM_LOW_BATTERY_HANDOVER" | "LOW_BATTERY_RETURN_REQUIRED" | "LOW_BATTERY_HANDOVER_WAITING" | "SIM_LOW_BATTERY_HANDOVER_STARTED" | "SIM_LOW_BATTERY_HANDOVER_FAILED" | "STOP_LATCHED" | "NOTICE_DEMO_TEMP_CAUTION" | "NOTICE_DEMO_TEMP_WARNING" | "NOTICE_DEMO_PERSON_STOP" | "NOTICE_JOINT_TEMP_SPIKE" | "NOTICE_JOINT_TEMP_OUTLIER" | "NOTICE_STOP_REQUESTED" | "NOTICE_STOP_CONFIRMED" | "NOTICE_STOP_LATCHED" | "NOTICE_APPROVAL_REQUESTED" | "NOTICE_APPROVAL_DECIDED" | "NOTICE_APPROVAL_CANCELED" | "NOTICE_APPROVAL_STALE" | "NOTICE_ASSIGNMENT_STALE" | "NOTICE_LEASE_REQUESTED" | "NOTICE_LEASE_PERIOD_END" | "NOTICE_LEASE_OWNER_CHANGED" | "NOTICE_LINK_LOST" | "NOTICE_BATTERY_LOW" | "NOTICE_ROUTE_DEVIATION" | "NOTICE_RUN_FAILED" | "NOTICE_RUN_COMPLETED" | "NOTICE_ROBOT_FALL_OBSERVED";
 export type ScenarioTargetErrorCode = "SIM_MAP_REQUIRES_SIM_ROBOT" | "SIM_SCENARIO_NO_ASSIGN" | "SCENARIO_MIXED_PURPOSE";
 export type RunHandbackReason = "manual" | "hidden" | "disconnect" | "heartbeat" | "period_end";
 export type RunStatus = "QUEUED" | "PREPARING" | "MOVING" | "AT_WAYPOINT" | "PERFORMING" | "WAIT_CONFIRM" | "PAUSED" | "COMPLETED" | "FAILED" | "CANCELED";
@@ -5586,7 +5641,7 @@ export type SlamMessage = SlamPointCloudHeader | SlamPoseFrame | SlamStatus;
 export type MediaMessage = MediaVideoFrame | MediaPointCloudHeader | MediaStatus;
 export type MediaChannel = "rgb" | "external" | "lidar" | "depth";
 export type MediaSource = "d435i_rgb" | "go2_front" | "gazebo_external" | "l1" | "go2_depth" | "depth_anything_v2_small";
-export type ExecutionCapabilityKey = "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery";
+export type ExecutionCapabilityKey = "wait" | "photo.rgb" | "photo.depth" | "operator_confirm" | "sensor_log.rgb" | "sensor_log.depth" | "sensor_log.lidar" | "sensor_log.battery" | "gait.classic" | "gait.sport" | "gait.start" | "gait.ame2" | "gas.virtual";
 export type GaitName = "classic" | "sport" | "start" | "ame2";
 export type GaitRejectCode = "GAIT_MOVING" | "GAIT_NOT_STANDING" | "GAIT_NOT_READY" | "GAIT_LATCHED" | "GAIT_BUSY" | "GAIT_UNSUPPORTED" | "GAIT_CANCELLED" | "GAIT_LEASE_LOST" | "GAIT_TIMEOUT" | "GAIT_SDK_ERROR" | "GAIT_NOT_ALLOWED";
 export type ScheduleKind = "CONFIRMED" | "DRAFT" | "BATTERY_SWAP" | "MAINTENANCE";

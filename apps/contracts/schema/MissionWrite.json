@@ -9,7 +9,9 @@
             "PHOTO",
             "WAIT",
             "OPERATOR_CONFIRM",
-            "SENSOR_LOG"
+            "SENSOR_LOG",
+            "GAIT_SWITCH",
+            "GAS_MEASURE"
           ],
           "title": "Action",
           "type": "string"

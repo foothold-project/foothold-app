@@ -49,7 +49,7 @@ def test_actions_inventory_scope_and_live_hello(client, seeded):
     headers = auth(client, 'one')
     assert client.get(P + '/actions').status_code == 401
     catalog = client.get(P + '/actions', headers=headers).json()
-    assert [a['key'] for a in catalog] == ['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG']
+    assert [a['key'] for a in catalog] == ['PHOTO', 'WAIT', 'OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE']
     assert catalog[0]['params'] == {'camera': 'rgb'} and catalog[0]['requires'] == [] and catalog[0]['options'][0]['requires'] == ['CAMERA_RGB']
     assert not catalog[0]['available'] and not catalog[1]['available']
     assert all(a['available'] for a in catalog[2:])
@@ -98,7 +98,7 @@ def test_real_action_catalog_requires_an_executable_path_even_with_healthy_devic
         assert response.status_code == 200, response.text
         actions = {item['key']: item for item in response.json()}
         assert actions['PHOTO']['available'] and actions['WAIT']['available']
-        for key in ('OPERATOR_CONFIRM', 'SENSOR_LOG'):
+        for key in ('OPERATOR_CONFIRM', 'SENSOR_LOG', 'GAIT_SWITCH', 'GAS_MEASURE'):
             assert not actions[key]['available'] and actions[key]['why_unavailable']
         options = actions['SENSOR_LOG']['options']
         assert {o['value'] for o in options} == {'rgb', 'depth', 'lidar', 'battery'}

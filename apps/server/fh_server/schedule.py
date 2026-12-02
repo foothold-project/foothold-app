@@ -29,7 +29,7 @@ GAIT_TABLE_UNMEASURED = {
     'ame2': {'speed_mps': 0.5, 'battery_pct_per_min': 0.9},
 }
 # 시간 값이 없는 할 일의 미실측 고정 시간 (초). WAIT · SENSOR_LOG 는 임무에 적힌 초를 쓴다.
-TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0}
+TASK_TABLE_UNMEASURED = {'PHOTO': 5.0, 'OPERATOR_CONFIRM': 30.0, 'GAIT_SWITCH': 18.0}   # 걷기 모드: 서서 0.3 분 (설계 가정)
 
 LABELS = {'BATTERY_SWAP': '배터리 교체', 'MAINTENANCE': '정비'}
 
@@ -131,6 +131,8 @@ def task_seconds(db, org_id, version, fail):
                 total += point.get('wait_s') or params.get('seconds', C.WaitParams().seconds)
             elif step['action'] == 'SENSOR_LOG':
                 total += params.get('seconds', C.SensorLogParams().seconds)
+            elif step['action'] == 'GAS_MEASURE':
+                total += params.get('seconds', C.GasMeasureParams().seconds)
             else:
                 total += TASK_TABLE_UNMEASURED[step['action']]
     return total

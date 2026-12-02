@@ -722,7 +722,8 @@ class ScenarioRun:
             if c['plan'].get('run_contract') == 'scenario/2':
                 self.performer = StepRunner(self.support, org=h.verifier.org, robot=h.robot,
                     run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now,
-                    operator_request=self._operator_request if h.simulation is True else None)
+                    operator_request=self._operator_request if h.simulation is True else None,
+                    gas_alert=self._gas_alert)
                 self.execution = dict(data=data, arrived=self._record_key(arrived),
                                       cancel_started=h.now(), phase='GATING')
                 self._execution_tick()
@@ -748,6 +749,12 @@ class ScenarioRun:
         report = self._event('RUN_CONFIRMATION_REQUESTED', dict(run_id=c['run_id'], request_id=request_id,
             waypoint_idx=c['step'], step_idx=step_idx, prompt=prompt))
         return request_id if report is not None else None
+
+    def _gas_alert(self, step_idx, alert):
+        """RUN_GAS_ALERT (상위 · 가상 값): 주의 · 위험 판정을 단계가 끝나기 전에 바로 알린다."""
+        c = self.current
+        self._event('RUN_GAS_ALERT', dict(run_id=c['run_id'], waypoint_idx=c['step'], step_idx=step_idx, **alert),
+                    severity='error' if alert['level'] == 'DANGER' else 'warn')
 
     def _execution_results(self):
         return dict(mode='EXECUTED', run_contract='scenario/2',
