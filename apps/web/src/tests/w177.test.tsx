@@ -47,9 +47,9 @@ const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTime
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const scr = () => $('[data-u2]')?.dataset.u2;
-async function start(wifi = true) {
+async function start(wifi = true, link: Record<string, unknown> = {}) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  serve(); fakeLink();
+  serve(); fakeLink(link);
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
@@ -132,6 +132,24 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect(addCss).toMatch(/\.u4\.light \.modal\.addf\{/);
   });
 
+  it('팀장 12/02 · 조정 12/03: 「입력 완료」 뒤 같은 단추 자리에 「폰에 전해졌어요 · <폰 이름>」 확인 칸(사라지지 않음) · 폰 합류 전 단추는 회색 잠금 + 「폰에서 QR 을 열어 주세요」', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await start(false, { phone: null });
+    const lock = $<HTMLButtonElement>('.link-side .link-big')!;
+    expect(lock.textContent).toBe('폰에서 QR 을 열어 주세요');
+    expect(lock.disabled).toBe(true);
+    expect(lock.classList.contains('inactive')).toBe(true);
+    expect($('[data-link-sent]')).toBeNull();
+    act(() => root?.unmount()); root = null; box.remove();
+    await start();
+    const sent = $('[data-link-sent]')!;
+    expect(sent.textContent).toBe('폰에 전해졌어요·Galaxy S24');
+    expect(sent.closest('.link-side')).not.toBeNull();
+    expect(sent.querySelector('svg circle')).not.toBeNull();   // 글자 ✓ 아닌 앱 공통 확인 아이콘
+    expect($('[data-link-btn]')).toBeNull();
+    await tick(30_000);
+    expect($('[data-link-sent]')).not.toBeNull();   // 시간이 지나도 사라지지 않음
+  });
   it('GATE-3e7ffc55: 첫 QR 만들기가 503 이면 「QR 을 만드는 중」 을 거두고 까닭 · 「입력 완료」 다시 → QR 을 보임', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     offerFail = 1;
