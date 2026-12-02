@@ -234,11 +234,8 @@
 .u4 .mapv[data-u4-map]{background:#12161d}
 .proto.light .u4 .mapv[data-u4-map]{background:#F6F7F6}
 .u4 .right[data-u4-zoom] .deck .act{left:50%;right:auto;transform:translate(-50%,-50%);justify-content:center;gap:22px}
-/* R-13(팀장 11/29 05:24 · 12/03 04:44 160.png): 조이스틱을 바깥 끝에 두지 않고 동작 줄 양옆에 붙여 가운데로 모음. 간격 = 작은 조종 칸과 같은 28 px
-   (옛 3739ffdd 11/29 06:11: 동작 줄을 가운데로 좁히면서 막대는 left 72 · right 236 에 남아 멀리 떨어졌음). --acth = 동작 일곱 줄 반 폭 */
-.u4 .right[data-u4-zoom] .deck{--acth:250px}
-.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]{left:calc(50% - var(--acth) - 28px - var(--js,150px))!important}
-.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:calc(50% - var(--acth) - 28px - var(--js,150px))!important}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="L"]{left:72px!important}
+.u4 .right[data-u4-zoom] .deck [data-u4-stick="R"]{right:236px!important}
 /* 왼쪽 목록 상태 묶음(D1 · 11-29): 「로봇 9」 수 · 골라 보기 칩 · 묶음 머리. 색은 시안 변수만 */
 .u4 .rail{display:flex;flex-direction:column}
 .u4 .rail .ttl .rn{font-weight:800;color:var(--mu2);margin-left:4px}
