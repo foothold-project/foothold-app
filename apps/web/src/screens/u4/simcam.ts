@@ -148,6 +148,24 @@ function tick(t: number) {
     if (Q.add(performance.now() - t0) && !Q.aa && Q.level === 1) { r.forceContextLoss(); r.dispose(); gl = undefined; return; }   // 1 단계: 다음 틱에 antialias 없는 렌더러
   }
 }
+/** 앞 카메라 RGB 한 장(시뮬 깊이 V2 · 12/03): 카메라 칸과 같은 현장 · 빛 · 노출 · 자리 규칙으로 w × h 를 그려 out 캔버스에. 서버 V2 일꾼이 이 그림을 실기 앞 카메라처럼 깊이 그림으로 바꾼다.
+ *  렌더러 크기만 바꾸고(카메라 칸은 다음 틱에 제 크기로 다시 잡음) 칸 그림은 건드리지 않는다. WebGL 이 없으면 false */
+const shotCam = camera(16 / 9);
+export function shot(s: Site, at: { x: number; y: number; yaw: number }, w: number, h: number, out: HTMLCanvasElement) {
+  const r = renderer();
+  if (!r) return false;
+  const p = camPose(at, s.z), light = lightNow();
+  shotCam.aspect = w / h; shotCam.updateProjectionMatrix();
+  shotCam.position.set(...p.at); shotCam.lookAt(...p.look);
+  r.setPixelRatio(1); r.setSize(w, h, false);
+  r.toneMapping = s.look ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
+  r.toneMappingExposure = s.look?.(light) ?? 1;
+  r.render(s.scene, shotCam);
+  if (out.width !== w || out.height !== h) { out.width = w; out.height = h; }
+  out.getContext('2d')?.drawImage(r.domElement, 0, 0, w, h);
+  for (const v of VIEWS) v.drawn = '';   // 렌더러 크기가 바뀌었으니 칸들은 다음 틱에 다시
+  return true;
+}
 /** 거리 재기(A3 · 시뮬 깊이 · 가상 라이다 · simsense.ts): 같은 렌더러로 현장을 작은 칸에 그리되 화소마다 카메라에서 그 면까지 거리(m)를 24 비트로 싣고 읽는다.
  *  PROBE_MAX m 넘게 비거나(하늘) 아무것도 없으면 NaN. 줄 0 = 위. 렌더러 · 현장 상태(배경 · 안개 · 재질)는 원래대로 돌려놓는다 */
 export const PROBE_MAX = 60;

@@ -9,8 +9,8 @@ import * as THREE from 'three';
 import type { MapVersion } from '../../../../contracts/ts';
 import type { DriveFeed } from '../../drivemedia';
 import { Accum } from '../../lidaracc';
-import { noteRx } from '../../drivemedia';
-import { CAM_FOV, camPose, probe, site, siteKey, type Site } from './simcam';
+import { DEPTH_V2_CH, RETRY_MS, closedText, driveMediaUrl, noteRx } from '../../drivemedia';
+import { CAM_FOV, camPose, probe, shot, site, siteKey, type Site } from './simcam';
 
 type At = { x: number; y: number; yaw: number };
 const live = (p: Partial<DriveFeed>): DriveFeed => ({ state: 'live', why: '', at: performance.now(), seq: 0, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null, ...p });
@@ -41,6 +41,67 @@ export function depthRgba(d: Float32Array, w: number, h: number) {
 
 /** 시뮬 깊이 그림 크기(16:9 · 실기 V2 판 크기 결) · 다시 재는 간격(ms) */
 export const DEPTH_W = 256, DEPTH_H = 144, DEPTH_MS = 250;
+/** 서버 V2(12/03 · 팀장 「실기 = 데모 = 시뮬」): 앞 카메라 렌더 크기(서버 상한 640 × 360) · JPEG 상한(서버 65536) · 한 메시지 조각(서버 --ws-max-size 4096 · 압축 확장이 붙여도 넘지 않게 3072, 격리 실측 4096 조각이 4107 로 1009 닫힘) ·
+ *  서버 그림이 이만큼 안 오면 화면에서 잰 그림으로 · 움직이지 않아도 서버 그림이 아직 없으면 이 간격으로 다시 보냄 */
+export const SHOT_W = 640, SHOT_H = 360, SHOT_MAX = 65536, SHOT_PIECE = 3072, V2_STALE_MS = 2000, RESEND_MS = 1000;
+/** 보낼 틀: [u32 총 길이 big-endian][JPEG] 을 SHOT_PIECE 바이트 조각으로(server drive_media.sim_input) */
+export function shotPieces(jpeg: Uint8Array, piece = SHOT_PIECE): Uint8Array[] {
+  const all = new Uint8Array(4 + jpeg.length);
+  new DataView(all.buffer).setUint32(0, jpeg.length);
+  all.set(jpeg, 4);
+  const out: Uint8Array[] = [];
+  for (let i = 0; i < all.length; i += piece) out.push(all.subarray(i, i + piece));
+  return out;
+}
+const jpegOf = (cv: HTMLCanvasElement, q: number) => new Promise<Uint8Array | null>((ok) => cv.toBlob((b) => (b ? b.arrayBuffer().then((a) => ok(new Uint8Array(a)), () => ok(null)) : ok(null)), 'image/jpeg', q));
+
+type V2Pic = { img: string; at: number };
+/** 시뮬 · 데모 깊이 칸의 서버 V2 연결: 열린 칸만 depth_v2 시청 소켓을 열고, 앞 카메라 렌더를 올리고, 돌아온 V2 그림을 받는다.
+ *  서버 V2 꺼짐(4404) · 거절이면 off(다시 열지 않음 · 화면에서 잰 그림 그대로). 끊김(1006 · 1013 등)은 RETRY_MS 뒤 다시 */
+function useSimV2(robot: string, on: boolean) {
+  const [pic, setPic] = useState<V2Pic | null>(null), ws = useRef<WebSocket | null>(null), off = useRef(false), busy = useRef(false);
+  useEffect(() => {
+    if (!on || !robot || off.current || typeof WebSocket === 'undefined') return;
+    let alive = true, retry: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      if (!alive) return;
+      const w = ws.current = new WebSocket(driveMediaUrl(robot, DEPTH_V2_CH));
+      w.binaryType = 'arraybuffer';
+      w.onmessage = (e) => {
+        if (typeof e.data !== 'string') return;
+        let m: Record<string, unknown>;
+        try { m = JSON.parse(e.data); } catch { return; }
+        if (m.t === 'media.video' && m.channel === DEPTH_V2_CH && m.robot === robot && typeof m.jpeg === 'string' && m.jpeg) {
+          noteRx(robot, DEPTH_V2_CH, `${m.epoch}:${m.seq}`);
+          setPic({ img: `data:image/jpeg;base64,${m.jpeg}`, at: performance.now() });
+        }
+      };
+      w.onclose = (e) => {
+        if (ws.current === w) ws.current = null;
+        if (!alive) return;
+        if (e.code === 4404 || closedText(e.code)) { off.current = true; setPic(null); return; }
+        retry = setTimeout(open, RETRY_MS);
+      };
+    };
+    open();
+    return () => { alive = false; clearTimeout(retry); const w = ws.current; ws.current = null; if (w) { w.onclose = w.onmessage = null; w.close(1000); } setPic(null); };
+  }, [robot, on]);
+  /** 앞 카메라 렌더 한 장을 보냄(앞 것을 아직 싸는 중이면 건너뜀). 열린 소켓이 없으면 false */
+  const send = (cv: HTMLCanvasElement) => {
+    const w = ws.current;
+    if (!w || w.readyState !== 1 || busy.current) return false;
+    busy.current = true;
+    void (async () => {
+      try {
+        let j = await jpegOf(cv, 0.8);
+        if (j && j.length > SHOT_MAX) j = await jpegOf(cv, 0.5);
+        if (j && j.length <= SHOT_MAX && ws.current === w && w.readyState === 1) for (const p of shotPieces(j)) w.send(p);
+      } finally { busy.current = false; }
+    })();
+    return true;
+  };
+  return { pic, send };
+}
 /** 라이다: 몸 위 높이(m · L1 이 머리 위) · 한 방향 칸 수 · 잴 거리(m) · 다시 재는 간격(ms, 2 Hz = 실기 판 주기) */
 export const LIDAR_H = 0.4, LIDAR_PX = 160, LIDAR_RANGE = 40, LIDAR_MS = 500;
 
@@ -60,13 +121,21 @@ function useSiteTick(v: MapVersion | null | undefined, at: At | null, on: boolea
 }
 const moved = (a: At | null, b: At) => !a || Math.hypot(a.x - b.x, a.y - b.y) > 0.02 || Math.abs(a.yaw - b.yaw) > 0.01;
 
-/** 시뮬 · 데모 깊이 칸(DriveFeed v2 꼴). 현장 3D 가 없거나 아직 못 쟀으면 null */
+/** 시뮬 · 데모 깊이 칸(DriveFeed v2 꼴). 그림 = 서버 V2(앞 카메라 렌더 → 실기와 같은 Depth Anything V2 · Spectral_r)가 오면 그것,
+ *  서버 V2 가 꺼졌거나 V2_STALE_MS 넘게 안 오면 화면에서 잰 거리 색(예전). 숫자 = 늘 화면에서 잰 3D 거리(가운데). 현장 3D 가 없거나 아직 못 쟀으면 null */
 export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on: boolean, robot = ''): DriveFeed | null {
-  const n = useRef(0);
-  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), cv = useRef<HTMLCanvasElement | null>(null);
+  const n = useRef(0), v2 = useSimV2(robot, on && !!v && !!siteKey(v)), sent = useRef(0), pic = useRef<V2Pic | null>(null);
+  pic.current = v2.pic;
+  const [f, setF] = useState<DriveFeed | null>(null), last = useRef<At | null>(null), cam = useRef<THREE.PerspectiveCamera | null>(null), cv = useRef<HTMLCanvasElement | null>(null), sh = useRef<HTMLCanvasElement | null>(null);
   const has = useSiteTick(v, at, on, DEPTH_MS, (s, q) => {
     if (robot && last.current) noteRx(robot, 'depth', `sim:${++n.current}`);   // 센서 흐름 「받는 값」: 시뮬이 그리는 깊이 주기(mai 15:09)
-    if (!moved(last.current, q)) { setF((o) => (o && performance.now() - o.at > 1000 ? { ...o, at: performance.now() } : o)); return; }   // 그대로면 «받는 중» 만 이어 줌(점 · 흐림 규칙)
+    const go = moved(last.current, q), now = performance.now();
+    // 서버 V2 로 앞 카메라 렌더를 보냄: 움직였을 때, 또는 서버 그림이 아직 없을 때 RESEND_MS 마다(서버는 초당 5 장까지 받음)
+    if (go || (!pic.current && now - sent.current > RESEND_MS)) {
+      const c = sh.current ??= document.createElement('canvas');
+      if (shot(s, q, SHOT_W, SHOT_H, c) && v2.send(c)) sent.current = now;
+    }
+    if (!go) { setF((o) => (o && now - o.at > 1000 ? { ...o, at: now } : o)); return; }   // 그대로면 «받는 중» 만 이어 줌(점 · 흐림 규칙)
     const c = cam.current ??= new THREE.PerspectiveCamera(CAM_FOV, DEPTH_W / DEPTH_H), p = camPose(q, s.z);
     c.up.set(0, 0, 1); c.position.set(...p.at); c.lookAt(...p.look);
     const d = probe(s, c, DEPTH_W, DEPTH_H);
@@ -80,7 +149,9 @@ export function useSimDepth(v: MapVersion | null | undefined, at: At | null, on:
     setF((o) => live({ img: el.toDataURL('image/jpeg', 0.85), v2: true, pts: mid > 0 ? [{ u: 0.5, v: 0.5, m: mid }] : [], seq: (o?.seq ?? 0) + 1, ver: (o?.ver ?? 0) + 1 }));
   });
   useEffect(() => { if (!on || !has) { setF(null); last.current = null; } }, [on, has]);
-  return on && has ? f : null;
+  if (!(on && has) || !f) return null;
+  const p = v2.pic, fresh = !!p && performance.now() - p.at <= V2_STALE_MS;
+  return fresh ? { ...f, img: p.img, at: Math.max(f.at, p.at) } : f;   // 서버 그림 640 × 360 · 화면에서 잰 그림 256 × 144
 }
 
 /** 빔 배치 = Livox Mid-360 결(mai 15:09): 수평 360° · 수직 MID_LO ~ MID_HI°. 판마다 방위 · 고도를 조금씩 흔들어(비반복 스캔처럼) 몇 초 쌓이면 구조물 윤곽이 촘촘해진다.

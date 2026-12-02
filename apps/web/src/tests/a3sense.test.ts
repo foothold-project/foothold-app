@@ -1,7 +1,7 @@
 // A3 라이다 · 깊이(팀장 12/02 14:30): 누적 고리(lidaracc) · 시뮬 깊이 색(simsense) 순수 셈만 본다. 그림 확인은 격리 5293 사진(pcapp-1430/A3/shots)
 import { describe, expect, it } from 'vitest';
 import { ACC_CELL, Accum, cellKey, stackable } from '../lidaracc';
-import { SPECTRAL, depthRgba, spectralR } from '../screens/u4/simsense';
+import { SHOT_MAX, SHOT_PIECE, SPECTRAL, depthRgba, shotPieces, spectralR } from '../screens/u4/simsense';
 
 const pts = (...p: number[][]) => Float32Array.from(p.flat());
 
@@ -52,5 +52,22 @@ describe('시뮬 깊이 색(실기 V2 와 같은 Spectral_r)', () => {
     expect([...px.slice((7 * w) * 4, (7 * w) * 4 + 3)]).toEqual(SPECTRAL[0]);   // 맨 아래 = 가장 가까움
     expect(mid).toBeGreaterThan(0);
     expect(mid).toBeLessThanOrEqual(2.5);
+  });
+});
+
+describe('시뮬 깊이 V2 올림 틀(12/03 · server drive_media.sim_input)', () => {
+  it('[u32 총 길이 big-endian][JPEG] 을 3072 바이트 조각으로 · 이어 붙이면 그대로', () => {
+    const jpeg = Uint8Array.from({ length: 10_000 }, (_, i) => i % 251);
+    const parts = shotPieces(jpeg);
+    expect(SHOT_PIECE).toBe(3072); expect(SHOT_MAX).toBe(65536);
+    expect(parts.every((p) => p.length <= SHOT_PIECE)).toBe(true);
+    expect(parts.length).toBe(Math.ceil((jpeg.length + 4) / SHOT_PIECE));
+    const all = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0; for (const p of parts) { all.set(p, at); at += p.length; }
+    expect(new DataView(all.buffer).getUint32(0)).toBe(jpeg.length);
+    expect(all.subarray(4)).toEqual(jpeg);
+  });
+  it('작은 그림은 한 조각', () => {
+    expect(shotPieces(Uint8Array.of(0xff, 0xd8, 0xff, 0xd9)).length).toBe(1);
   });
 });

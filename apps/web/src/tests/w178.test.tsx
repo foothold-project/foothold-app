@@ -107,7 +107,7 @@ describe('W178 PC 로봇 탭 깊이 칸', () => {
     noCodeWords(big());
   });
 
-  it('시뮬 로봇은 depth_v2 를 열지 않는다(서버 V2 입력은 실기 앞 카메라 + D435i 뿐)', () => {
+  it('현장 3D 가 없는 시뮬 로봇은 depth_v2 를 열지 않는다(실기 길 useDepthFeed 는 실기만 · 시뮬 V2 는 simsense 가 현장 3D 렌더가 있을 때만)', () => {
     mount('#/fleet', ROBOTS.map((r) => (r.id === 'r7' ? { ...r, sim: true, online: true } : r)), false);
     push('r7');
     click($$('.rail .rcard').find((x) => x.getAttribute('data-r') === 'Go2-7')!);
