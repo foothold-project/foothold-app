@@ -264,6 +264,8 @@ class ScenarioRun:
             if 'start_reason' in f and not isinstance(peer, ServerRelay):
                 return 'FORBIDDEN', None
             request = {k: v for k, v in f.items() if k not in ('id', 'proto')}
+            if isinstance(peer, ServerRelay) and str(f.get('id', '')).startswith('schedule:'):
+                request['request_id'] = f['id']  # 서버 예약 표지는 서버 relay 에서만 (폰 프레임 id 는 믿지 않음)
             old = self.starts.get(f['run_id'], False)
             if old is not False:
                 if old is None or old != request:
@@ -724,7 +726,7 @@ class ScenarioRun:
                     run=c['run_id'], waypoint=c['step'], steps=goal['mission_steps'], now=h.now,
                     operator_request=self._operator_request if h.simulation is True else None,
                     gas_alert=self._gas_alert,
-                    unattended=str(c['request'].get('request_id', '')).startswith('schedule:'))
+                    unattended=str(c['request'].get('request_id', '')).startswith('schedule:duty:'))
                 self.execution = dict(data=data, arrived=self._record_key(arrived),
                                       cancel_started=h.now(), phase='GATING')
                 self._execution_tick()

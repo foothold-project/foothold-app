@@ -12,6 +12,8 @@ from foothold_agent.phone.tickets import uuid
 
 FETCH_TIMEOUT_S = 10.  # per attempt; the run stays PREPARING (motion ZERO) while it waits
 FETCH_ATTEMPTS = 3     # first try + 2 retries on no reply (never on an HTTP answer)
+FETCH_BUDGET_S = 30.   # whole fetch wall clock, retries and waits included
+FETCH_JITTER_S = (.2, 1.)  # random wait x attempt before a retry: robots that lost the same reply do not return together
 
 
 def plan_from_data(data, request, support=None):
@@ -187,10 +189,18 @@ class ScenarioSource:
             if request.get('start_reason') == 'ROUTE_RECOVERY':
                 url += '&simulation_map_version_id=' + uuid(request['map_version_id'])
             try:
+                import random
+                import time
+                give_up = time.monotonic() + FETCH_BUDGET_S
                 for attempt in range(FETCH_ATTEMPTS):
+                    if attempt:
+                        time.sleep(random.uniform(*FETCH_JITTER_S) * attempt)
+                    left = give_up - time.monotonic()
+                    if left <= 0:
+                        raise URLError(TimeoutError('plan fetch budget spent'))
                     try:
                         with build_opener(NoRedirect).open(Request(url, headers={'Authorization': 'Bearer ' + self.token}),
-                                                           timeout=FETCH_TIMEOUT_S) as reply:
+                                                           timeout=min(FETCH_TIMEOUT_S, left)) as reply:
                             raw = reply.read(1048577)
                         break
                     except HTTPError:

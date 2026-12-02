@@ -501,3 +501,40 @@ def test_charging_standby_is_called_out_and_else_the_next_free_robot(demo, seede
         assert kst(3, 10, 1) <= ended <= kst(3, 10, 2)  # 충전 칸이 불려 나간 시각에 끝났다
     else:
         assert data['swap_cut'] == []
+
+
+def test_failed_call_out_restores_the_cut_swap_slots(seeded):
+    """12/03 검토 4: 대신 맡기 시작이 거절되면 잘라 낸 배터리 교체 칸을 원래 시각으로 되살린다."""
+    engine = create_engine(seeded['urls']['migrate'])
+    rid, owner, at = seeded['robots']['theirs'], seeded['users']['one'], kst(3, 10, 1)
+    with DBSession(engine) as db:
+        rows = [ScheduleSlot(org_id=seeded['org'], robot_id=rid, kind='BATTERY_SWAP', memo=m, created_by=owner,
+                             start_at=a, end_at=b) for m, a, b in (('now', kst(3, 9, 50), kst(3, 11, 20)),
+                                                                  ('inside', kst(3, 10, 10), kst(3, 10, 20)),
+                                                                  ('after', kst(3, 10, 25), kst(3, 11, 0)))]
+        db.add_all(rows); db.commit()
+        before = {r.id: (r.start_at, r.end_at, r.memo) for r in rows}
+        cut = shift.call_out(db, seeded['org'], rid, at, kst(3, 10, 30)); db.commit()
+        assert sorted(n['action'] for n in cut) == ['DELAYED', 'ENDED', 'REMOVED']
+        shift.restore(db, seeded['org'], cut); db.commit()
+        after = {r.id: (r.start_at, r.end_at, r.memo) for r in db.scalars(select(ScheduleSlot).where(
+            ScheduleSlot.robot_id == rid, ScheduleSlot.kind == 'BATTERY_SWAP'))}
+    engine.dispose()
+    assert after == before
+
+
+def test_duty_slot_is_only_a_crew_patrol(seeded):
+    """12/03 검토 5: 운영자 확인 무응답 넘기기는 근무조 순찰 칸만 (조 · 근무조 · 일정 도구 memo)."""
+    from types import SimpleNamespace as N
+    from apps.server.fh_server.scheduler import request_id_for
+    crew = N(simulation=True, shift_crew='DAY', shift_group='ON_DUTY')
+    slot = lambda memo, **kw: N(kind='CONFIRMED', sim_history=False, memo=memo, **kw)
+    assert shift.duty_slot(crew, slot('mission-v3 F-A 10:00')) and shift.duty_slot(crew, slot('duty-fill 12-03 07:00 K-02 F-A'))
+    assert not shift.duty_slot(crew, slot('안전 확인 예행'))
+    assert not shift.duty_slot(N(simulation=True, shift_crew=None, shift_group=None), slot('mission-v3 F-A'))
+    assert not shift.duty_slot(N(simulation=False, shift_crew='DAY', shift_group='ON_DUTY'), slot('mission-v3 F-A'))
+    standby = N(simulation=True, shift_crew='NIGHT', shift_group='STANDBY')
+    assert not shift.duty_slot(standby, slot('mission-v3 F-A')) and shift.duty_slot(standby, slot('대신 맡기 · mission-v3 F-A'))
+    assert shift.duty_slot(standby, slot('mission-v3 F-A'), started=True)  # 시작 뒤 교대가 지나도
+    sid = uuid4()
+    assert request_id_for(sid, True) == f'schedule:duty:{sid}' and request_id_for(sid) == f'schedule:{sid}'

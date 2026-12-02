@@ -312,10 +312,13 @@ def test_scenario_fetch_outlasts_a_busy_server(step_env, monkeypatch):
             if len(timeouts) <= self.fails:
                 raise URLError(TimeoutError('timed out'))
             return Reply()
+    waits = []
+    monkeypatch.setattr('time.sleep', waits.append)
     try:
         monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(2))
         assert source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2) == {'id': 'x'}
         assert timeouts == [10.] * 3
+        assert len(waits) == 2 and .2 <= waits[0] <= 1. and .4 <= waits[1] <= 2.  # 흩어진 재시도 (12/03 검토 8)
         timeouts.clear()
         monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener(3))
         with pytest.raises(URLError):
@@ -518,3 +521,27 @@ def test_battery_executor_rejects_other_sensor_logs(step_env, device):
                         waypoint=0, steps=steps, now=clock)
     runner.tick()
     assert runner.done and runner.results[0]['failure_code'] == 'UNSUPPORTED'
+
+
+def test_scenario_fetch_stops_at_its_wall_clock_budget(step_env, monkeypatch):
+    """12/03 검토 8: 재시도는 전체 벽시계 한도 안에서만 (시도당 시간 = 남은 한도와 10 초 중 작은 쪽)."""
+    from urllib.error import URLError
+    from foothold_agent.executor import scenario
+    _, _, _, support, _ = step_env
+    clock, timeouts = [0.], []
+    monkeypatch.setattr('time.monotonic', lambda: clock[0])
+    monkeypatch.setattr('time.sleep', lambda s: clock.__setitem__(0, clock[0] + s))
+    class Opener:
+        def open(self, request, timeout):
+            timeouts.append(timeout)
+            clock[0] += timeout
+            raise URLError(TimeoutError('timed out'))
+    monkeypatch.setattr('urllib.request.build_opener', lambda *a: Opener())
+    monkeypatch.setattr(scenario, 'FETCH_BUDGET_S', 15.)
+    source = ScenarioSource('https://example.test', 'test-token', support=support)
+    try:
+        with pytest.raises(URLError):
+            source.fetch(dict(scenario_id=str(uuid4()), scenario_version=1)).result(timeout=2)
+        assert timeouts[0] == 10. and len(timeouts) == 2 and timeouts[1] < 5.  # 두 번째는 남은 한도만큼
+    finally:
+        source.pool.shutdown()

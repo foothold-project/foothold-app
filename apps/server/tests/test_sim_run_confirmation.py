@@ -158,13 +158,13 @@ def unanswered_result():
              failure_reason='운영자 확인 없음 (2분 안에 응답 없음)', photo=None)])
 
 
-@pytest.mark.parametrize('case', ['duty', 'not_duty', 'early', 'answered'])
+@pytest.mark.parametrize('case', ['duty', 'not_duty', 'early', 'answered', 'safety_check', 'not_crew'])
 def test_duty_run_records_unanswered_confirmation_and_goes_on(confirmation, monkeypatch, case):
     """8830 12/03 07:28 K-02 · 07:31 K-05: duty runs failed because nobody answered. A schedule slot's run may record
     CONFIRM_UNANSWERED after the whole window with no answer: the waypoint is DONE and the control room gets a
     RUN_CONFIRMATION_UNANSWERED event (no person, not an approval). Anything else stays a rejected report."""
     from apps.server.fh_server import runs as runs_module
-    from apps.server.fh_server.models import Event, Run, RunStep, ScheduleSlot, now
+    from apps.server.fh_server.models import Event, Robot, Run, RunStep, ScheduleSlot, now
     from .test_runs import stored
     s, client, headers, request = confirmation
     performing(s)
@@ -172,9 +172,15 @@ def test_duty_run_records_unanswered_confirmation_and_goes_on(confirmation, monk
     run = next(r for r in stored(s, Run) if str(r.id) == request['run_id'])
     if case != 'not_duty':
         with s['factory']() as db:
+            # 근무조 순찰 칸 (shift.duty_slot): 조가 있는 근무조 시뮬 로봇 + 근무조 일정 도구 memo. safety_check = 사람이
+            # 잡은 안전 확인용 시뮬 예약 (다른 memo), not_crew = 조 없는 시뮬 로봇 (12/03 검토 5).
+            robot = db.get(Robot, run.robot_id)
+            if case != 'not_crew':
+                robot.shift_crew, robot.shift_group = 'DAY', 'ON_DUTY'
             db.add(ScheduleSlot(org_id=run.org_id, robot_id=run.robot_id, scenario_id=run.scenario_version_id,
                 scenario_version=1, start_at=run.started_at, end_at=run.started_at + timedelta(minutes=30),
-                kind='CONFIRMED', memo='', created_by=run.started_by, run_id=run.id, run_state='STARTED', run_at=now()))
+                kind='CONFIRMED', memo='안전 확인 예행' if case == 'safety_check' else 'mission-v3 F-A 10:00',
+                created_by=run.started_by, run_id=run.id, run_state='STARTED', run_at=now()))
             db.commit()
     if case == 'answered':
         path = P + '/runs/{run_id}/confirmations/{request_id}'.format(**request)

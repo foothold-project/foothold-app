@@ -4028,6 +4028,11 @@ class RunStepResult(Contract):
     gas: GasReading = omitted(exclude_if=lambda value: value is None)
     gait: GaitName = omitted(exclude_if=lambda value: value is None)   # GAIT_SWITCH 가 바꾼 뒤 모드
 
+    @property
+    def goes_on(self) -> bool:
+        """근무조 무응답 확인: 기록상 FAILED (승인 아님) 이지만 지점의 다음 단계는 이어진다."""
+        return self.failure_code == 'CONFIRM_UNANSWERED'
+
     @model_validator(mode='after')
     def result_consistency(self):
         if self.status == 'SUCCEEDED':
@@ -4057,7 +4062,7 @@ class RunStepResult(Contract):
             raise ValueError('successful GAIT_SWITCH requires the new gait')
         if self.action == 'SENSOR_LOG' and self.source is None:
             raise ValueError('SENSOR_LOG requires device source')
-        if self.failure_code == 'CONFIRM_UNANSWERED' and self.action != 'OPERATOR_CONFIRM':
+        if self.goes_on and (self.action, self.status) != ('OPERATOR_CONFIRM', 'FAILED'):
             raise ValueError('only an operator step can go unanswered')
         if self.confirmation_id is not None and (self.action, self.status) != ('OPERATOR_CONFIRM', 'SUCCEEDED'):
             raise ValueError('confirmation receipt requires a successful operator step')
@@ -4082,7 +4087,8 @@ class RunExecutedResults(Contract):
     def ordered_results(self):
         if [s.step_idx for s in self.steps] != list(range(len(self.steps))):
             raise ValueError('results must be ordered step_idx=0..N-1')
-        failures = [i for i, s in enumerate(self.steps) if s.status == 'FAILED']
+        # 근무조 무응답 확인 (CONFIRM_UNANSWERED) 은 실행을 멈추는 실패가 아니다: 뒤 단계가 이어진다.
+        failures = [i for i, s in enumerate(self.steps) if s.status == 'FAILED' and not s.goes_on]
         if failures and failures != [len(self.steps) - 1]:
             raise ValueError('no step may follow a failed step')
         return self
@@ -4093,7 +4099,8 @@ class RunExecutedResults(Contract):
             raise ValueError('result capability revision differs from run snapshot')
         if len(self.steps) > len(goal.mission_steps):
             raise ValueError('too many step results')
-        if (not self.steps or self.steps[-1].status == 'SUCCEEDED') and len(self.steps) != len(goal.mission_steps):
+        ended = bool(self.steps) and self.steps[-1].status == 'FAILED' and not self.steps[-1].goes_on
+        if not ended and len(self.steps) != len(goal.mission_steps):
             raise ValueError('successful waypoint requires all fixed steps')
         for result, step in zip(self.steps, goal.mission_steps):
             source = step.params.get('camera') if step.action == 'PHOTO' else step.params.get('device')

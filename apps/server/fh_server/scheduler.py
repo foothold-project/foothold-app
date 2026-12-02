@@ -67,8 +67,10 @@ def screen_id_for(slot_id):
     return uuid5(NAMESPACE, 'screen:' + str(slot_id))
 
 
-def request_id_for(slot_id):
-    return 'schedule:' + str(slot_id)
+def request_id_for(slot_id, duty=False):
+    """run.start request id. schedule:duty:<slot> = 근무조 순찰 칸 (shift.duty_slot): 에이전트가 운영자 확인
+    무응답을 「확인 없음」 으로 넘기는 표지. 서버도 기록 때 같은 조건을 다시 본다 (run_confirmations)."""
+    return ('schedule:duty:' if duty else 'schedule:') + str(slot_id)
 
 
 def gait_request_id_for(slot_id):
@@ -146,7 +148,8 @@ def claim_due(factory, org_id, at, *, real_enabled=False, hold=False):
             claimed.append(dict(slot_id=row.id, robot_id=str(row.robot_id), run_id=row.run_id,
                 user_id=row.confirmed_by, assignment_id=row.assignment_id, scenario_id=row.scenario_id,
                 scenario_version=row.scenario_version, floor_id=version.floor_ids[0],
-                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True))
+                map_version_id=version.map_version_ids[0], gait=row.gait or DEFAULT_GAIT, preempt=True,
+                duty=shift.duty_slot(robot, row)))
     return claimed
 
 
@@ -326,7 +329,11 @@ class Scheduler:
             if peer is None or peer.closing or not peer.simulation:
                 continue
             last = self.charge_sent.get(rid)
-            if until is None and poses and at is not None:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
+            # 예약 실행이 잡혔거나 시작 중인 로봇 (대신 맡기로 불려 나감 포함) 은 도크 충전을 끈다: 충전 중이면
+            # 에이전트가 run.start 를 거절한다 (BATTERY_CHARGING). 12/03 검토 4.
+            starting = rid in getattr(self.rt, 'scheduled_runs', {}) or any(
+                str(p.get('robot_id')) == rid for p in self.pending.values())
+            if until is None and poses and at is not None and not starting:  # 일정 칸이 없으면 충전 자리에 닿았는지 (mai 11/30)
                 on_now = last is not None and last[0] is peer and last[1].get('on') is True
                 until = pose_charge(peer.state, poses.get(rid), at, charging_now=on_now)
             frame = C.AgentSimCharge(on=until is not None, until=until).model_dump(mode='json')
@@ -502,7 +509,8 @@ class Scheduler:
                         != (str(p['floor_id']), str(p['map_version_id']))):
                     return self._end(slot_id, p, 'SKIPPED', 'HANDOVER_TARGET_MAP')
                 soc = (peer.state.get('battery') or {}).get('soc')
-                if soc is None or soc <= C.HANDOVER_MIN_BATTERY:
+                floor = shift.CALL_OUT_PCT if p.get('call_out') else C.HANDOVER_MIN_BATTERY  # 충전 중 불려 나감: 60 %
+                if soc is None or soc <= floor:
                     return self._end(slot_id, p, 'SKIPPED', 'BATTERY_LOW')
             if fresh and peer.state.get('latched') is True:
                 kind = self.latch_kind(rid, peer) if p.get('preempt') else None
@@ -522,7 +530,7 @@ class Scheduler:
                 switching = self.gait_first(slot_id, p, peer)
                 if switching is not None:
                     return switching
-                body = C.AgentRunStart(request_id=request_id_for(slot_id), user_id=p['user_id'],
+                body = C.AgentRunStart(request_id=request_id_for(slot_id, p.get('duty', False)), user_id=p['user_id'],
                     lease_id=p['lease'], run_id=p['run_id'], screen_id=screen_id_for(slot_id),
                     scenario_id=p['scenario_id'], scenario_version=p['scenario_version'], floor_id=p['floor_id'],
                     map_version_id=p['map_version_id'], assignment_id=p['assignment_id'],
@@ -535,7 +543,7 @@ class Scheduler:
         if p['phase'] == 'GAIT':
             return self.gait_wait(slot_id, p, peer)
         result = peer.state.get('run_result') or {}
-        if result.get('request_id') != request_id_for(slot_id):
+        if result.get('request_id') != request_id_for(slot_id, p.get('duty', False)):
             return []
         if result.get('status') == 'SUCCEEDED':
             return self._end(slot_id, p, 'STARTED', None)

@@ -550,6 +550,8 @@ class Observer:
             body['lease_id'] = h.session.lease_id or f['lease_id']  # Hub-local lease
             if scheduled_return and self.server_run is not None:
                 body['id'] = request_id
+            if op == 'start' and request_id.startswith('schedule:'):
+                body['id'] = request_id  # 예약 표지 (schedule:duty:<칸> = 근무조 순찰): ScenarioRun 이 relay 에서만 받는다
             reply = self._hub(f['t'], **body)
         except PhoneError as error:
             return done(error.code)

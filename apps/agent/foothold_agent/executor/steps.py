@@ -267,14 +267,7 @@ class StepRunner:
         elif self.state == 'GAS':
             self._gas_tick(step, now)
         elif self.state == 'CONFIRMING':
-            if now >= self.deadline:
-                if self.unattended:
-                    # 근무조 칸 (팀장 원칙: 끝까지 돈다): 아무도 답하지 않은 확인은 승인이 아니다. 「확인 없음」 으로
-                    # 남기고 다음 할 일로 간다. 서버가 칸 실행 · 120 초 · 무응답을 다시 확인한다 (runs.py).
-                    self._result('CONFIRM_UNANSWERED', '운영자 확인 없음 (2분 안에 응답 없음)', go_on=True)
-                else:
-                    self.fail('ACTION_FAILED', 'Operator confirmation timed out')
-                return
+            # 이미 끝난 조회 (승인 · 거절) 가 마감보다 먼저다: 마감 틱에 도착한 거절도 그대로 실패.
             if self.confirm_future is not None and self.confirm_future.done():
                 try:
                     approved = self.confirm_future.result()
@@ -287,6 +280,14 @@ class StepRunner:
                 if approved is False:
                     self.fail('ACTION_FAILED', 'Operator declined confirmation')
                     return
+            if now >= self.deadline:
+                if self.unattended:
+                    # 근무조 순찰 칸 (팀장 원칙: 끝까지 돈다): 아무도 답하지 않은 확인은 승인이 아니다. 「확인 없음」 으로
+                    # 남기고 다음 할 일로 간다. 서버가 근무조 칸 실행 · 120 초 · 무응답을 다시 확인한다 (runs.py).
+                    self._result('CONFIRM_UNANSWERED', '운영자 확인 없음 (2분 안에 응답 없음)', go_on=True)
+                else:
+                    self.fail('ACTION_FAILED', 'Operator confirmation timed out')
+                return
             if self.confirm_future is None and now >= self.confirm_next:
                 self.confirm_future = self.support.operator_poll(self.run, self.confirm_id)
                 self.confirm_next = now + .5

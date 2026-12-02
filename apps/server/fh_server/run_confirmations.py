@@ -70,9 +70,10 @@ def unanswered_matches(db, run, waypoint_idx, step_idx, received):
     """CONFIRM_UNANSWERED is true only for a duty run (a schedule slot's run) whose recorded request for this
     step went its whole window with no person's answer. The agent's clock starts before the request reaches
     the server, so a few seconds of transit are allowed. It is never an approval."""
-    if not run.simulation or db.scalar(select(ScheduleSlot.id).where(ScheduleSlot.org_id == run.org_id,
-            ScheduleSlot.run_id == run.id).limit(1)) is None:
-        return None
+    from .shift import duty_slot
+    slot = db.scalar(select(ScheduleSlot).where(ScheduleSlot.org_id == run.org_id, ScheduleSlot.run_id == run.id).limit(1))
+    if not run.simulation or slot is None or not duty_slot(db.get(Robot, run.robot_id), slot, started=True):
+        return None  # 근무조 순찰 칸 실행만 (12/03 검토 5)
     request = request_event(db, run, slot=(waypoint_idx, step_idx))
     waypoint = db.get(RunStep, (run.id, waypoint_idx))
     if (request is None or waypoint is None or waypoint.arrived_at is None or request.at < waypoint.arrived_at
