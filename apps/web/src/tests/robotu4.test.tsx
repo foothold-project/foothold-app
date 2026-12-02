@@ -691,11 +691,11 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
   it('[팀장 11:55] 작은 칸 규칙: 임무 전 큰 칸 카메라 = 작은 칸 라이다 (깊이가 와도) · 큰 칸 깊이 · 라이다 = 작은 칸 앞 카메라 (카메라 늘 보임)', () => {
     // 옛 기대(23:10 ① · 조정 23:26): 깊이 그림이 오면 작은 칸 = 깊이. 팀장 11:55 「메인 카메라 → 작은 칸 라이다 · 메인 깊이 · 라이다 → 작은 칸 카메라」 로 바뀜
     mount('u-park'); serve('r7');
-    expect(sockOf('depth')).toBeFalsy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
+    expect(sockOf('depth_v2')).toBeFalsy(); expect(sockOf('lidar')!.readyState).not.toBe(3);
     expect(text(inset().querySelector('.cl'))).toBe('라이다');
     click($('[data-view="depth"]')!);
-    const d = sockOf('depth')!;
-    act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
+    const d = sockOf('depth_v2')!;
+    act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90 }); });
     expect($('[data-u4-big="depth"] [data-sd-depth]')).not.toBeNull();
     expect(text(inset().querySelector('.cl'))).toBe('앞 카메라');
     click($('[data-view="lidar"]')!);
@@ -759,7 +759,7 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect(text($('[data-u4-big="rgb"]'))).toBe(''); expect($('[data-u4-big="rgb"] [data-feed-none]')).not.toBeNull();   // W171: 칸은 흐린 카메라 꼴 · 글 없음(읽기 도구에만 「카메라 신호 없음」)   // W133(mai 03:28): 로봇 탭 · 큰 보기 카메라 · 라이다 칸은 까닭과 상관없이 「… 신호 없음」 한 줄
   });
 
-  it('라이다 · 깊이 보기(11/28): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음(.vsel 뒤에 가려졌던 것) · 깊이는 drive-media/depth 를 받아 그림 + 범례', () => {
+  it('라이다 · 깊이 보기(11/28 · 12/03): 라이다 칸 왼쪽 위 「3D · 상자 · 위에서」 단추 없음 · 깊이는 drive-media/depth_v2 하나 · 옛 주황 덮개 · 범례 · 겹쳐 보기 없음 · 큰 칸 cover', () => {
     mount('u-park'); serve('r7');
     const sock = (ch: string) => FakeWS.all.filter((x) => x.url.endsWith(`/api/v1/robots/r7/drive-media/${ch}`)).pop();
     click($('[data-view="lidar"]')!);
@@ -767,45 +767,24 @@ describe('로봇 탭 보기 칸 · 지도 경로 · 시뮬 시점(서버 값만)
     expect($('[data-u4-big="lidar"] [data-lidar-map]')).not.toBeNull();
     expect($('[data-u4-big="lidar"] [data-lm-view]')).toBeNull();
     click($('[data-view="depth"]')!);
-    const d = sock('depth')!;
-    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).toBe(3);   // 팀장 11:55: 큰 칸 깊이면 작은 칸 = 앞 카메라라 라이다는 닫음 (옛 기대: 작은 칸 라이다라 계속 받음)
-    act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_depth', mime: 'image/jpeg', jpeg: 'BBBB', width: 160, height: 90, depth_min_m: 0.2, depth_max_m: 5 }); });
+    expect(sock('depth')).toBeUndefined();   // 옛 깊이 소켓 없음(팀장 12/03 04:42 「이전껀 에러 같으니 버려」)
+    const d = sock('depth_v2')!;
+    expect(d).toBeTruthy(); expect(sock('lidar')!.readyState).toBe(3);   // 팀장 11:55: 큰 칸 깊이면 작은 칸 = 앞 카메라라 라이다는 닫음
+    act(() => { d.open(); d.recv({ t: 'media.video', version: 'media/1', channel: 'depth_v2', robot: 'r7', epoch: 1, episode_id: null, seq: 1, mime: 'image/jpeg', jpeg: 'BBBB', width: 480, height: 270, depth_points: [{ u: 0.5, v: 0.5, m: 0.4 }] }); });
     const pic = $('[data-u4-big="depth"] [data-sd-depth]')!;
     expect(pic.tagName).toBe('IMG'); expect(pic.getAttribute('src')).toBe('data:image/jpeg;base64,BBBB');
-    expect(text($('[data-u4-big="depth"] [data-sd-depth-legend]'))).toBe('0.2 m5 m');   // W69 · 팀장 12:59 작은 막대 양끝 숫자(옛 기대 W58: 「가까움 0.2 m ▬ 멂 5 m」 · 그 전: 「멀리 5.0 m」)
-    expect($('[data-u4-big="depth"] [data-sd-depth-wrap] [data-sd-depth-canvas]')).not.toBeNull();   // 다시 칠할 canvas(시험 환경은 그리기 없음 → 받은 그림 그대로)
-    // mai 12:22: 그림은 큰 칸을 꽉(겹 칸은 위에) · 범례는 그림 아래쪽 안(그림 비율 --ar 로 밑변 계산 · drive.css)
     const wrap = $('[data-u4-big="depth"] [data-sd-depth-wrap]')!;
-    expect(wrap.parentElement!.getAttribute('data-u4-big')).toBe('depth'); expect(wrap.style.getPropertyValue('--ar')).not.toBe('');
-    expect(wrap.querySelector('[data-sd-depth-legend]')).not.toBeNull();
-    // W69: 카메라 그림이 아직 없으면 깊이만(고르기 단추 없음)
-    expect(wrap.getAttribute('data-depth-mode')).toBe('pure'); expect($('[data-sd-depth-mode]')).toBeNull();
-    // 앞 카메라 그림이 오면 기본 겹쳐 보기(카메라 위 깊이) · 「깊이만」 으로 바꾸면 카메라 그림을 빼고 깊이만 · 다시 「겹쳐 보기」
-    const rgb = sock('rgb')!;
-    act(() => { rgb.open(); rgb.recv({ t: 'media.video', version: 'media/1', channel: 'rgb', robot: 'r7', epoch: 1, episode_id: null, seq: 1, source: 'go2_front', mime: 'image/jpeg', jpeg: 'CCCC', width: 640, height: 360 }); });
-    const w2 = () => $('[data-u4-big="depth"] [data-sd-depth-wrap]')!;
-    expect(w2().getAttribute('data-depth-mode')).toBe('over');
-    expect(w2().querySelector('[data-sd-depth-cam]')!.getAttribute('src')).toBe('data:image/jpeg;base64,CCCC');
-    const modeBtns = () => [...w2().querySelectorAll<HTMLButtonElement>('[data-sd-depth-mode] button')];
-    expect(modeBtns().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['겹쳐 보기', 'true'], ['깊이만', 'false']]);
-    expect(w2().querySelector('[data-sd-depth-mode]')!.getAttribute('title')).toContain('대략');   // 정확한 정합이 아님을 숨기지 않음
-    click(modeBtns()[1]);
-    expect(w2().getAttribute('data-depth-mode')).toBe('pure'); expect(w2().querySelector('[data-sd-depth-cam]')).toBeNull();
-    expect(w2().style.getPropertyValue('--har')).not.toBe(w2().style.getPropertyValue('--ar'));   // 깊이만: 판은 깊이 비율 · 작은 칸 자리는 카메라 비율 그대로(옛: 깊이만에서 작은 칸이 아래로 내려감)
-    click(modeBtns()[0]);
-    expect(w2().getAttribute('data-depth-mode')).toBe('over');
-    // 범례 · 앞 거리 · 고르기는 그림 안 오른쪽 아래 작은 칸 하나(옛: 바닥 가운데 긴 한 줄 left:50%) · 로봇 탭은 정지 칸(오른쪽 16 + 폭 132) 왼쪽
-    const flat = drivecss.replace(/\/\*[\s\S]*?\*\//g, '');
-    expect(flat).toMatch(/\.dv-depth-hud\{position:absolute;z-index:2;right:calc\(\(100cqw - min\(100cqw, 100cqh \* var\(--har, 1\.3333\)\)\) \/ 2 \+ 10px\);bottom:calc\(/);   // --har: 두 보기 같은 자리(리더 13:44)
-    expect(w2().style.getPropertyValue('--har')).toBe(w2().style.getPropertyValue('--ar'));   // 겹쳐 보기: 카메라 비율
-    expect(flat).not.toMatch(/\.dv-depth-legend\{[^}]*left:50%/);
-    // 겹쳐 보기 깊이는 카메라 판 폭 · 높이를 빈틈없이 덮음(cover · 오른쪽에 잘린 세로 선 없음 · mai 13:46). 옛: 화각 비율 폭 calc(var(--k, 0.725) * 100%)
-    expect(flat).toContain('[data-depth-mode="over"] .dv-depth-area{inset:auto;left:50%;top:50%;transform:translate(-50%,-50%);width:max(100%, calc(100% / var(--kr, 1.3333)));height:max(100%, calc(var(--kr, 1.3333) * 100%))}');
+    expect(wrap.parentElement!.getAttribute('data-u4-big')).toBe('depth'); expect(wrap.getAttribute('data-depth-mode')).toBe('v2');
+    expect($('[data-sd-depth-legend]')).toBeNull(); expect($('[data-sd-depth-mode]')).toBeNull(); expect($('[data-sd-depth-cam]')).toBeNull();
+    const flat = drivecss.replace(/\/\*[\s\S]*?\*\//g, ''), u4flat = u4css.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(flat).not.toContain('data-depth-mode="over"'); expect(flat).not.toContain('.dv-depth-legend'); expect(flat).not.toContain('.dv-depth-hud');
     expect(flat).toContain('.dv-depth-frame{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(100cqw, 100cqh * var(--ar, 1.3333));aspect-ratio:var(--ar, 1.3333);overflow:hidden}');
-    expect(flat).not.toContain('--k,');
-    expect(flat).toContain('.dv-depth-legend{display:flex;flex-direction:column;gap:3px;width:96px}');
-    expect(flat).toContain('.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}');   // 모름 칸은 투명 → 검은 판
-    expect(u4css).toContain('.u4 .mapv[data-u4-big="depth"] .dv-depth-hud{right:max(160px,');
+    expect(flat).toContain('.dv-depth{position:absolute;inset:0;container-type:size;background:#000;overflow:hidden}');
+    // 팀장 12/03 04:44: 큰 칸 카메라 · 깊이 같은 맞춤(cover · 빈 띠 없음 · 같은 잘림)
+    expect(u4flat).toContain('.u4 .mapv[data-u4-big] :is(img,video).dv-video{object-fit:cover!important}');
+    expect(u4flat).toContain('.u4 .mapv[data-u4-big] .dv-depth-frame{width:max(100cqw, 100cqh * var(--ar, 1.3333))}');
+    // 팀장 12/03 04:42: 깊이 보기의 유리 칸 · 단추는 색에 묻히지 않게 어두운 유리(뒤 색 뺌)
+    expect(u4flat).toContain('.u4:has(.mapv[data-u4-big="depth"]) :is(.g, .stick, .act span){backdrop-filter:blur(22px) saturate(0) brightness(.6)');
     expect(d.sent.length).toBe(0);   // 받기만
   });
 

@@ -434,10 +434,10 @@ describe('로봇 탭(시안 u4) 조종 논리 · 옛 세 칸 화면 시험 옮�
     const img = (ch: string) => (ch === 'rgb' ? $('.views .small img') : $('[data-u4-big="depth"] img[data-sd-depth]'))?.getAttribute('src')?.split(',')[1];   // W69: 깊이 칸에 겹쳐 보기 밑 카메라 그림도 있어 깊이 그림만(옛: 첫 img)
     // 카메라 = 지도 보기의 작은 칸, 깊이 = 큰 칸
     { const s = sock('rgb'); act(() => { s.open(); s.recv(vid('rgb', 71, 5, 'A71')); s.recv(vid('rgb', 14, 1, 'A14')); }); }
-    view('depth'); { const s = sock('depth'); act(() => { s.open(); s.recv(vid('depth', 71, 5, 'A71')); s.recv(vid('depth', 14, 1, 'A14')); }); }
+    view('depth'); { const s = sock('depth_v2'); act(() => { s.open(); s.recv(vid('depth_v2', 71, 5, 'A71')); s.recv(vid('depth_v2', 14, 1, 'A14')); }); }
     view('lidar');   // 깊이 숨김 · 카메라는 작은 칸(팀장 11:55 · 큰 칸이 카메라가 아니면 작은 칸 = 앞 카메라 · 카메라는 늘 받음 → 카메라 다시 열기 경우는 없어짐)
     expect(img('depth')).toBeUndefined();
-    for (const ch of ['depth']) {
+    for (const ch of ['depth_v2']) {
       view(ch === 'rgb' ? 'map' : 'depth');
       const s = sock(ch), seen: (string | undefined)[] = [];
       act(() => { s.open(); });

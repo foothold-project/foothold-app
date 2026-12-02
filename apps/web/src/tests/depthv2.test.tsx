@@ -1,15 +1,16 @@
-// W122: 실기 깊이 칸은 depth_v2 를 먼저 · 없거나 멈추면 예전 깊이 · 다시 오면 v2 · 거리 점(D435i)을 그 자리에 「1.8 m」
+// W122 · 팀장 12/03 04:42: 실기 깊이 칸은 depth_v2 하나만(옛 깊이 소켓 · 주황 덮개 없음) · 늦으면 마지막 V2 판 그대로(흐림 없음) · 4404 는 빈 칸 + 섬 한 줄 · 거리 점(D435i)을 그 자리에 「1.8 m」
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEPTH_V2_CH, DEPTH_V2_META, DEPTH_V2_UV, depthPtAt, depthPts, pickDepth, useDepthFeed, type DriveFeed } from '../drivemedia';
+import { DEPTH_LATE, DEPTH_V2_CH, DEPTH_V2_META, DEPTH_V2_OFF, DEPTH_V2_UV, LATE_MS, closedText, depthIsle, depthPtAt, depthPts, feedTone, rxRate, useDepthFeed } from '../drivemedia';
 import { DriveView } from '../serverdrive';
 import { FakeWS } from './fakeWs';
+import { noteRx } from '../drivemedia';
+const noteRxAt = (t: number, k: number) => noteRx('slowbot', DEPTH_V2_CH, `1:${k}`, t);
 
 vi.mock('../rt', async (orig) => ({ ...(await orig<typeof import('../rt')>()), useLive: () => ({ state: { connection: 'ONLINE' } }) }));
 
 const base = { version: 'media/1', robot: 'r7', epoch: 1, episode_id: null, mime: 'image/jpeg' };
-const old = (seq: number, jpeg = 'OLD') => ({ ...base, t: 'media.video', channel: 'depth', seq, source: 'go2_depth', jpeg, depth_min_m: 0.2, depth_max_m: 5 });
 const v2 = (seq: number, pts: unknown = [{ u: 0.5, v: 0.5, m: 1.8 }], jpeg = 'V2') => ({ ...base, t: 'media.video', channel: DEPTH_V2_CH, seq, jpeg, [DEPTH_V2_META.points]: pts });
 const sock = (ch: string) => FakeWS.all.filter((w) => w.url.endsWith(`/drive-media/${ch}`) && w.readyState !== 3).slice(-1)[0];
 
@@ -23,8 +24,10 @@ beforeEach(() => {
 });
 afterEach(() => { act(() => root.unmount()); box.remove(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+let last: ReturnType<typeof useDepthFeed> | null = null;
 function Probe({ sim = false, demo = false }: { sim?: boolean; demo?: boolean }) {
-  return createElement(DriveView, { f: useDepthFeed('r7', true, sim, demo), ch: 'depth', big: true });
+  const f = last = useDepthFeed('r7', true, sim, demo);
+  return createElement(DriveView, { f, ch: 'depth', big: true, quiet: true });
 }
 const pic = () => box.querySelector('img[data-sd-depth]');
 const src = () => pic()?.getAttribute('src');
@@ -39,22 +42,14 @@ describe('depth_v2 이름 · 점', () => {
     expect(depthPts({})).toEqual([]);
     expect(depthPtAt({ u: 0.25, v: 0.75, m: 1 }, 320, 240)).toEqual([0.25, 0.75]);
   });
-  it('pickDepth: v2 새것 > 예전 새것 > 더 최근 그림 > 예전 글', () => {
-    const f = (p: Partial<DriveFeed>): DriveFeed => ({ state: 'live', why: '', at: 0, seq: 1, img: '', xyz: new Float32Array(0), n: 0, frame: '', truncated: false, ver: 0, range: null, pose: null, ...p });
-    const a = f({ img: 'v2', at: 900, v2: true }), b = f({ img: 'old', at: 950 }), none = f({ state: 'wait' });
-    expect(pickDepth(a, b, 1000)).toBe(a);
-    expect(pickDepth(a, b, 3000)).toBe(b);   // 둘 다 멈춤: 더 최근(예전)
-    expect(pickDepth(a, none, 3000)).toBe(a);   // 예전 그림이 없으면 멈춘 v2 라도 남김(빈 칸 없음)
-    expect(pickDepth(none, b, 1000)).toBe(b);
-  });
 });
 
 describe('실기 깊이 칸', () => {
-  it('v2 를 먼저 · 거리 점은 그 자리에 「1.8 m」 · 가운데 한 점', () => {
+  it('depth_v2 하나만 연다 · 거리 점은 그 자리에 「1.8 m」 · 가운데 한 점', () => {
     act(() => root.render(createElement(Probe)));
-    const o = sock('depth'), n = sock(DEPTH_V2_CH);
-    expect(o).toBeTruthy(); expect(n).toBeTruthy();
-    act(() => { o.open(); o.recv(old(1)); n.open(); n.recv(v2(1)); });
+    expect(sock('depth')).toBeUndefined();   // 옛 깊이 소켓 없음
+    const n = sock(DEPTH_V2_CH);
+    act(() => { n.open(); n.recv(v2(1)); });
     expect(src()).toBe('data:image/jpeg;base64,V2');
     const pts = [...box.querySelectorAll<HTMLElement>('[data-sd-depth-pt]')];
     expect(pts.map((p) => p.textContent)).toEqual(['1.8 m']);
@@ -70,27 +65,45 @@ describe('실기 깊이 칸', () => {
     expect(pts.map((p) => [p.textContent, p.style.left, p.style.top])).toEqual([['0.8 m', '10%', '20%'], ['3.2 m', '90%', '75%']]);
   });
 
-  it('v2 가 없으면 예전 깊이 · 멈추면 예전 깊이 · 다시 오면 v2', () => {
+  it('V2 판이 늦으면 마지막 판 그대로 · 흐림 없음 · 점은 시간으로만 · 섬 한 줄', () => {
     act(() => root.render(createElement(Probe)));
-    const o = sock('depth'), n = sock(DEPTH_V2_CH);
-    act(() => { o.open(); o.recv(old(1)); });
-    expect(src()).toBe('data:image/jpeg;base64,OLD');   // v2 없음
-    expect(box.querySelector('[data-sd-depth-pt]')).toBeNull();
+    const n = sock(DEPTH_V2_CH);
     act(() => { n.open(); n.recv(v2(1)); });
+    later(1200); act(() => n.recv({ ...base, t: 'media.status', channel: DEPTH_V2_CH, epoch: 1, state: 'NO_VIDEO', reason: 'No fresh source sample within 1 second' }));
     expect(src()).toBe('data:image/jpeg;base64,V2');
-    later(1500); act(() => o.recv(old(2, 'OLD2')));   // 예전 깊이는 계속 옴
-    later(1000);   // v2 는 2.5 초째 멈춤(STALE_MS 2 초)
-    expect(src()).toBe('data:image/jpeg;base64,OLD2');
+    expect(feedTone(last!)).toBe('live');   // 판 사이 「새 자료 없음」 으로 회색이 되지 않음
+    expect(depthIsle(last!)).toBe('');
+    later(LATE_MS);
+    expect(src()).toBe('data:image/jpeg;base64,V2');   // 늦어도 그림은 그대로
+    expect(box.querySelector<HTMLElement>('.dv-depth-frame')!.style.opacity).toBe('');   // 흐리지 않음
+    expect(depthIsle(last!)).toBe(DEPTH_LATE);
     act(() => n.recv(v2(2, undefined, 'V2B')));
-    expect(src()).toBe('data:image/jpeg;base64,V2B');
+    expect(src()).toBe('data:image/jpeg;base64,V2B'); expect(depthIsle(last!)).toBe('');
   });
 
-  it('v2 연결이 끊겨도 칸은 비지 않는다', () => {
+  it('V2 연결이 끊겨도 마지막 판 그대로', () => {
     act(() => root.render(createElement(Probe)));
-    const o = sock('depth'), n = sock(DEPTH_V2_CH);
-    act(() => { o.open(); o.recv(old(1)); n.open(); n.recv(v2(1)); });
+    const n = sock(DEPTH_V2_CH);
+    act(() => { n.open(); n.recv(v2(1)); });
     act(() => n.drop(1006));
-    expect(src()).toBe('data:image/jpeg;base64,OLD');
+    expect(src()).toBe('data:image/jpeg;base64,V2');
+  });
+
+  it('서버 V2 꺼짐(4404): 옛 그림 대신 빈 칸 · 섬 한 줄 · 다시 열지 않음', () => {
+    expect(closedText(4404)).toBe(DEPTH_V2_OFF);
+    act(() => root.render(createElement(Probe)));
+    const n = sock(DEPTH_V2_CH);
+    act(() => { n.open(); n.drop(4404); });
+    expect(pic()).toBeNull(); expect(box.querySelector('[data-feed-none="depth"]')).not.toBeNull();
+    expect(depthIsle(last!)).toBe(DEPTH_V2_OFF);
+    later(5000); expect(sock(DEPTH_V2_CH)).toBeUndefined();
+  });
+
+  it('받는 값: 느린 V2(0.5 장/초 · 판 사이 3 초)도 10 초 창에서 값이 끊기지 않음', () => {
+    const t0 = 50_000; [0, 1500, 4600, 6000].forEach((d, k) => noteRxAt(t0 + d, k));
+    expect(rxRate('slowbot', DEPTH_V2_CH, t0 + 9000, true)).toBeCloseTo(0.5, 1);
+    expect(rxRate('slowbot', DEPTH_V2_CH, t0 + 9000)).toBeNull();   // 옛 5 초 규칙이면 「재지 않음」
+    expect(rxRate('slowbot', DEPTH_V2_CH, t0 + 16_500, true)).toBeNull();   // 10 초 넘게 없으면 없음
   });
 
   it('시뮬 · 데모는 v2 를 열지 않는다', () => {

@@ -11,11 +11,11 @@ import { Chip, DriveButton, inApp, type Ctx } from './screens';
 import { STALLED } from './simdrive';
 import { NoteText } from './proto/toasts';
 import { FeedDot, LidarMap } from './lidarmap';
-import { DEPTH_GRADIENT, depthField, depthM, nearest, paint, upField } from './depthcolor';
+import { depthM } from './depthcolor';
 import { REPORT_STALE_MS, go2Pose, type Pose } from './go2model';
 import { DriveInputNote } from './driveinput';
 import type { Look } from './lidar3d';
-import { DEPTH_HINT, NO_SIGNAL, depthFeedText, depthPtAt, useDepthFeed, type DepthPt, feedTone, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
+import { NO_SIGNAL, depthFeedText, depthPtAt, useDepthFeed, type DepthPt, feedTone, hasPicture, driveFeedHeld, driveFeedText, useDriveFeed, useFeedClock, type DriveCh, type DriveFeed } from './drivemedia';
 import { driveBlock, type Robot, type Tone, batPct } from './fake';
 import { api, measureFeature } from './api';
 import { ActionTrial } from './screens/actiontrial';
@@ -236,81 +236,15 @@ const CH_NAME: Record<DriveCh, string> = { rgb: '카메라', lidar: '라이다',
 /** 조종 화면 큰 화면 고르기 — 채널 셋 + «상자»(라이다 받은 판을 5 cm 상자로, 11-20 RB-UNITREE-LOOK-FIX) */
 type Big = DriveCh | 'box';
 const BIG_NAME: Record<Big, string> = { ...CH_NAME, box: '상자' };
-/** 깊이 범례(W69 · 팀장 12:59): 그림 오른쪽 아래 작은 막대 + 양끝 숫자 「0.2 m」 「5 m」(가까움 → 멂) · 띠는 그림을 다시 칠한 색 목록 그대로(depthcolor DEPTH_GRADIENT).
- *  범위는 받은 프레임의 depth_min_m·depth_max_m(소수 한 자리 · 끝 .0 뺌). 옛 판(W58): 바닥 가운데 긴 한 줄 「가까움 0.2 m ▬ 멂 5 m」 */
-export const DepthLegend = ({ range: [a, b] }: { range: [number, number] }) => <div className="dv-depth-legend" aria-label="깊이 색 범례" data-sd-depth-legend>
-  <span aria-hidden="true" className="dv-depth-bar" style={{ background: DEPTH_GRADIENT }} /><span className="dv-depth-ends"><span>{`${depthM(a)} m`}</span><span>{`${depthM(b)} m`}</span></span>
-</div>;
-export type DepthMode = 'over' | 'pure';
-/** 겹쳐 보기 · 깊이만 고른 것(화면을 바꿔도 이어 감) */
-let depthMode: DepthMode = 'over';
-/** 겹쳐 보기 자리(근사): 깊이를 앞 카메라 판 가운데에 빈틈없이 덮어 둠(cover). 두 카메라는 자리 · 방향 · 화각이 달라 정확한 정합이 아님(옛: 화각 비율 87/120 폭 → 잘린 선이 보임 · mai 13:46) */
-export const DEPTH_OVER_NOTE = '카메라와 깊이는 자리를 대략 맞춰 겹친 것입니다';
-/** 뎁스 그림(W69): 받은 JPEG(서버 TURBO 색)을 거리로 되돌려 고르게 한 뒤(depthcolor) 두 배 크기 canvas 에 부드럽게 늘려 그림. 원래 비율 그대로 칸 안에 다(contain · 카메라 큰 칸과 같은 크기).
- *  under = 앞 카메라 그림이 있으면 기본은 그 위에 옅은 깊이 + 경계선(겹쳐 보기) · 작은 단추로 깊이만. 가장 가까운 곳 「앞 0.4 m」 + 그림 안 작은 표식.
- *  canvas 를 못 쓰면(그리기 실패 · 시험 환경) 받은 그림을 그대로 */
-const DEPTH_ALT = '깊이 카메라 · 가까울수록 밝은 주황, 멀수록 어두운 남색';
-function DepthPic({ src, range, under, held, dim }: { src: string; range: [number, number]; under?: string; held: boolean; dim?: number }) {
-  const cv = useRef<HTMLCanvasElement>(null), [ok, setOk] = useState(false), [ar, setAr] = useState(4 / 3), [car, setCar] = useState(16 / 9);
-  const [mode, setMode] = useState<DepthMode>(depthMode), over = mode === 'over' && !!under;
-  const [near, setNear] = useState<ReturnType<typeof nearest>>(null);
-  const [lo, hi] = range;
-  useEffect(() => {
-    let live = true;
-    const im = new Image();
-    im.onload = () => {
-      const c = cv.current, w = im.naturalWidth, h = im.naturalHeight;
-      if (!live || !c || !w || !h) return;
-      setAr(w / h);
-      try {
-        const off = document.createElement('canvas'); off.width = w; off.height = h;
-        const g = off.getContext('2d', { willReadFrequently: true }), o = c.getContext('2d');
-        if (!g || !o) return setOk(false);
-        g.drawImage(im, 0, 0);
-        const d = g.getImageData(0, 0, w, h), fd = depthField(d);
-        setNear(nearest(fd, [lo, hi]));
-        // 폭 960 px 안팎으로 거리 판 자체를 부드럽게 키운 뒤 그 크기에서 칠함(받은 160 × 120 · 320 × 240 … 어느 것이든): 투명도 테두리 · 0.5 m 윤곽이 칸 모양 계단 없이
-        // 그 위 화면 크기까지는 브라우저가 부드럽게(image-rendering auto). 고리(nearest)도 같은 판 · 같은 칸 가운데 좌표
-        const up = Math.max(2, Math.ceil(960 / w)), uf = upField(fd, up);
-        if (c.width !== uf.w || c.height !== uf.h) { c.width = uf.w; c.height = uf.h; }
-        const big = o.createImageData(uf.w, uf.h); paint(uf, big.data, over, [lo, hi]); o.putImageData(big, 0, 0);
-        setOk(true);
-      } catch { setOk(false); }
-    };
-    im.src = src;
-    return () => { live = false; im.onload = null; };
-  }, [src, over, lo, hi]);
-  const alt = `${DEPTH_ALT}${held ? ' (마지막 그림)' : ''}`;
-  const pick = (m: DepthMode) => { depthMode = m; setMode(m); };
-  // --ar = 보이는 판 비율(겹쳐 보기 = 카메라 · 깊이만 = 깊이): 판 자리 · 오른쪽 아래 작은 칸을 그 판 안에 두는 CSS(drive.css · cqh · cqw)가 씀
-  // --har = 오른쪽 아래 작은 칸 자리 기준 비율: 카메라 그림이 있으면 두 보기 모두 카메라 판 기준(겹쳐 보기 · 깊이만 바꿔도 작은 칸이 같은 자리 · 리더 13:44)
-  return <div className="dv-depth" style={{ ['--ar' as string]: over ? car : ar, ['--har' as string]: under ? car : ar }} data-sd-depth-wrap data-depth-mode={over ? 'over' : 'pure'}>
-    <div className="dv-depth-frame" style={{ opacity: dim }}>
-      {over && <img className="dv-depth-cam" src={under} alt="" draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setCar(i.naturalWidth / i.naturalHeight); }} data-sd-depth-cam />}
-      <div className="dv-depth-area" style={over ? { ['--kr' as string]: car / ar } : undefined}>
-        <img src={src} alt={alt} draggable={false} hidden={ok} data-sd-depth />
-        <canvas ref={cv} role="img" aria-label={alt} hidden={!ok} data-sd-depth-canvas />
-        {ok && near && <i className="dv-depth-mark" style={{ left: `${(near.x * 100).toFixed(1)}%`, top: `${(near.y * 100).toFixed(1)}%` }} aria-hidden="true" data-sd-depth-mark />}
-      </div>
-    </div>
-    <div className="dv-depth-hud" data-sd-depth-hud>
-      {ok && near && <b className="dv-depth-near" data-sd-depth-near>{`앞 ${depthM(near.m)} m`}</b>}
-      {under && <div className="dv-depth-mode" role="group" aria-label="깊이 보기" title={DEPTH_OVER_NOTE} data-sd-depth-mode>
-        <button type="button" aria-pressed={over} onClick={() => pick('over')}>겹쳐 보기</button><button type="button" aria-pressed={!over} onClick={() => pick('pure')}>깊이만</button></div>}
-      <DepthLegend range={range} />
-    </div>
-  </div>;
-}
-
 /** 새 깊이 그림(W122 · depth_v2 · 시안 #s2): 서버가 이미 색칠한 그림(Spectral_r)을 그대로 · 원래 비율로 칸 안에 다(contain · DepthPic 과 같은 판).
  *  거리 점(D435i)마다 그 자리에 작은 「1.8 m」 · 범례 · 겹쳐 보기 · 「앞 N m」 없음(v2 는 색이 거리 눈금이 아님)
  *  0 m 로 보일 점(0.05 m 아래 · 반올림 0)은 그리지 않음(W178 · 가짜 「0 m」 금지) */
 const DEPTH_V2_ALT = '깊이 그림 · 숫자는 그 자리까지 거리';
-function DepthV2Pic({ src, pts, held, dim }: { src: string; pts: DepthPt[]; held: boolean; dim?: number }) {
+function DepthV2Pic({ src, pts, held }: { src: string; pts: DepthPt[]; held: boolean }) {
   const [wh, setWh] = useState<[number, number]>([4, 3]);
   const alt = `${DEPTH_V2_ALT}${held ? ' (마지막 그림)' : ''}`;
   return <div className="dv-depth" style={{ ['--ar' as string]: wh[0] / wh[1], ['--har' as string]: wh[0] / wh[1] }} data-sd-depth-wrap data-depth-mode="v2">
-    <div className="dv-depth-frame" style={{ opacity: dim }}>
+    <div className="dv-depth-frame">
       <div className="dv-depth-area">
         <img src={src} alt={alt} draggable={false} onLoad={(e) => { const i = e.currentTarget; if (i.naturalWidth && i.naturalHeight) setWh([i.naturalWidth, i.naturalHeight]); }} data-sd-depth data-held={held ? '' : undefined} />
         {pts.map((p, k) => { const at = depthM(p.m) !== '0' && depthPtAt(p, wh[0], wh[1]); return at && <b key={k} className="dv-depth-pt" style={{ left: `${(at[0] * 100).toFixed(1)}%`, top: `${(at[1] * 100).toFixed(1)}%` }} data-sd-depth-pt>{`${depthM(p.m)} m`}</b>; })}
@@ -679,7 +613,7 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
   }, [!!full]);
 
   const go2 = go2Pose(d.s, !!d.s && rt.now() - d.l.stateAt < REPORT_STALE_MS);   // 3D 속 Go2 관절각(없거나 오래되면 null = 선 자세)
-  const view = (ch: Big, big: boolean) => (ch === 'box' ? <DriveView f={feeds.lidar} ch="lidar" big={big} look="boxes" go2={go2} /> : <DriveView f={feeds[ch]} ch={ch} big={big} go2={go2} under={ch === 'depth' && hasPicture(feeds.rgb) ? feeds.rgb.img || undefined : undefined} />);
+  const view = (ch: Big, big: boolean) => (ch === 'box' ? <DriveView f={feeds.lidar} ch="lidar" big={big} look="boxes" go2={go2} /> : <DriveView f={feeds[ch]} ch={ch} big={big} go2={go2} />);
   const box = (children: ReactNode, h?: number) => <div style={{ position: 'relative', flex: 1, minHeight: h, background: '#070A0C', borderRadius: 8, overflow: 'hidden' }}>{children}</div>;
   const open = (ch: Big) => (e: { currentTarget: HTMLElement }) => { opener.current = e.currentTarget; setFull(ch); };
   // 조종 시작/끝내기 한 줄 — 작은 패널과 조종 화면 중 보이는 쪽 하나에만(같은 id 두 번 없게)
@@ -725,21 +659,21 @@ export function ServerDrive({ c, r, inline }: { c: Pick<Ctx, 'user'>; r: Robot; 
 
 /** 카메라·라이다·뎁스 한 칸 그림(받은 feed 그대로 — 없으면 «…신호 없음» + 까닭, 받았던 그림은 끊겨도 흐리게만 남김). 패널 전체화면과 세 칸 화면 가운데 칸이 같이 쓴다.
  *  끊김 · 늦음은 그림 위 글 없이 보기 단추 옆 작은 점(FeedDot · 팀장 11/30 13:02). 옛 판: 그림 위 «마지막 그림 · N초 전» + 까닭 줄(HeldTag)
- *  look·go2 = 3D 점/상자·Go2 관절각(RB-UNITREE-LOOK-FIX). under = 깊이 겹쳐 보기 밑 앞 카메라 그림(W69). 11-25 RB-SLAM-WEB2: «로봇 지도»(Unitree 내장 지도) 고르기는 없앰 — 지도는 지도 탭 «지도 만들기» */
+ *  look·go2 = 3D 점/상자·Go2 관절각(RB-UNITREE-LOOK-FIX). 11-25 RB-SLAM-WEB2: «로봇 지도»(Unitree 내장 지도) 고르기는 없앰 — 지도는 지도 탭 «지도 만들기» */
 /** 카메라 꼴(로봇 탭 · 관제 「앞 카메라」 표지와 같은 그림 · proto/u5 IC.cam) */
 const CAM_IC = <><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" /><rect x="2" y="6" width="14" height="12" rx="2" /></>;
 /** 받은 그림이 없는 카메라 · 깊이 칸(W171 · 팀장 규칙 빈 상태 글 금지): 글 없이 흐린 카메라 그림 하나 · 읽기 도구에만 「… 신호 없음」 */
 export const FeedNone = ({ ch, label }: { ch: 'rgb' | 'depth'; label?: string }) => <div className="dv-video" role="img" aria-label={label ?? NO_SIGNAL[ch]} data-feed-none={ch} {...(ch === 'rgb' ? { 'data-sd-cam': '' } : { 'data-sd-depth': '' })}>
   <svg className="ic dv-none-ic" viewBox="0 0 24 24" aria-hidden="true" data-feed-none-ic>{CAM_IC}</svg></div>;
 /** quiet = 그림이 없을 때 글 대신 FeedNone(로봇 탭 카메라 칸 · 폰 조종 영상 칸 · W171). 다른 화면은 옛 글 그대로 */
-export function DriveView({ f, ch, big, look, go2, under, bright, quiet = false }: { f: DriveFeed; ch: DriveCh; big: boolean; look?: Look; go2?: Pose; under?: string; bright?: boolean; quiet?: boolean }) {
+export function DriveView({ f, ch, big, look, go2, bright, quiet = false }: { f: DriveFeed; ch: DriveCh; big: boolean; look?: Look; go2?: Pose; bright?: boolean; quiet?: boolean }) {
   // bright = 그림은 흐리지 않음(폰 u1_8 서버 끊김: 위 띠가 끊김을 알리고 시안은 정지만 흐림 · 마지막 그림 표지 data-held · alt 는 그대로)
   const text = driveFeedText(f, ch), held = driveFeedHeld(f), pic = !text || !!held, dim = held && feedTone(f) !== 'live' && !bright ? 0.55 : undefined;   // 흐림은 점이 노랑 · 회색일 때만(느린 판 사이 깜박임 없음 · LATE_MS)
   if (ch === 'lidar') return <LidarMap small={!big} feed={f} empty={text} look={look} go2={go2} />;
-  if (ch === 'depth' && f.v2 && pic) return <DepthV2Pic src={f.img} pts={f.pts ?? []} held={!!held} dim={dim} />;
-  if (quiet && (ch === 'depth' ? !pic || !f.range : !pic)) return <FeedNone ch={ch} />;
-  if (ch === 'depth') return !pic || !f.range ? <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}<br />{DEPTH_HINT}</span></div>
-    : <DepthPic src={f.img} range={f.range} under={under} held={!!held} dim={dim} />;
+  // 깊이 = V2 판만(옛 주황 덮개 없음 · 팀장 12/03 04:42). 받아 둔 판은 늦어도 흐리지 않고 그대로(늦음은 섬 한 줄 · 점), 판이 없으면 빈 칸(서버 V2 꺼짐 4404 도 같은 칸)
+  if (ch === 'depth') return f.v2 && hasPicture(f) ? <DepthV2Pic src={f.img} pts={f.pts ?? []} held={!!held} />
+    : quiet ? <FeedNone ch="depth" /> : <div className="dv-video" role="img" aria-label="깊이 카메라" data-sd-depth><span style={{ padding: 12, textAlign: 'center' }}>{depthFeedText(f)}</span></div>;
+  if (quiet && !pic) return <FeedNone ch={ch} />;
   return !pic ? <div className="dv-video" role="img" aria-label="카메라" data-sd-cam><span>{text}</span></div>
     : <img className="dv-video" src={f.img} alt={held ? '카메라(마지막 그림)' : '카메라'} draggable={false} style={{ width: '100%', height: '100%', objectFit: 'contain', opacity: dim }} data-sd-cam data-held={held ? '' : undefined} />;
 }

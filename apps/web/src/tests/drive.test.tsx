@@ -1126,12 +1126,12 @@ describe('화면 안전 규칙', () => {
     expect($('[data-menu-depth]')).toBeNull();   // 조종 전(큰 바탕 = 지도)에는 메뉴에도 없음
     ready();
     expect([...box.querySelectorAll('.u1-col > button')].map((b) => b.textContent)).not.toContain('깊이 보기');
-    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(false);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2'))).toBe(false);
     const d = () => $('header .fh-more [data-menu-depth]');
     expect(d().textContent).toBe('깊이 보기');
     click(d());
     expect(box.querySelector('.dv-stage.depth')).not.toBeNull();
-    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth'))).toBe(true);
+    expect(FakeWS.all.some((x) => x.url.endsWith('/drive-media/depth_v2'))).toBe(true);
     expect(d().textContent).toBe('카메라 보기');
     expect($('header .fh-more').hasAttribute('open')).toBe(false);   // 고르면 메뉴는 닫힘
     click(d());

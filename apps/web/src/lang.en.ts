@@ -6,6 +6,8 @@ export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connectin
 export const EN: Record<string, string> = {
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
   "서버 위치 받기 전": "Server location not yet received",
+  "서버의 깊이 그림이 꺼져 있습니다": "Depth picture is off on the server",
+  "깊이 그림 늦음 · 마지막 그림": "Depth picture late · last frame",
   "연결 방식 받기 전": "Link type not yet received",
   "판은 설정 › 시스템": "Version in Settings › System",
   "로봇 0 대": "0 robots",
@@ -523,7 +525,7 @@ export const EN: Record<string, string> = {
   'START 실행기에 보내지 못했습니다. 리모컨 L2+A 로 엎드리세요.': 'Could not send to the START runner. Lie down with remote L2+A.', '로봇에서 결과를 받지 못했습니다. 현장에서 로봇을 확인하세요.': 'No result from the robot. Check the robot on site.',
   '로봇이 동작을 하지 못했습니다. 현장에서 로봇을 확인하세요.': 'The robot could not do the action. Check the robot on site.', '로봇이 동작을 하지 않았습니다': 'The robot did not do the action', '알 수 없는 동작': 'Unknown action',
   '전원을 끄기 전에 엎드리게 하세요.': 'Lie the robot down before powering off.', 'START 실행기에 보냈습니다. 현장에서 로봇을 확인하세요.': 'Sent to the START runner. Check the robot on site.', '측정 대기': 'Waiting to measure', '0.1초 넘음': 'over 0.1 s',
-  '시간 초과 포함': 'incl. timeouts', '로봇 응답:': 'Robot response:', '상자': 'Box', '깊이 색 범례': 'Depth color legend', '가까움': 'Near', '멀리': 'Far', '거리 모름': 'Distance unknown', '엎드려 있음': 'Lying down',
+  '시간 초과 포함': 'incl. timeouts', '로봇 응답:': 'Robot response:', '상자': 'Box', '가까움': 'Near', '멀리': 'Far', '거리 모름': 'Distance unknown', '엎드려 있음': 'Lying down',
   '자세 바꾸는 중': 'Changing pose', '자세 모름': 'Pose unknown',
   // 서버 SITTING(043a4349) · 앉아 있는 동안 RiseSit 만
   '앉아 있음': 'Sitting', '앉아 있어 앉은 자세에서 일어서기만 할 수 있습니다.': 'The robot is sitting, so only Rise from sitting is available.',
