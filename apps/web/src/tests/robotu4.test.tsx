@@ -13,7 +13,7 @@ import { simTune } from '../phone';
 import { COMBO_BLOCK, SIDE_BLOCK, axesOf, canDrive, tokStick } from '../serverdrive';
 import { deadzone, keyStick, stickVelocity, teleopCaps } from '../../../contracts/teleop';
 import { keyAxes } from '../simdrive';
-import { IDLE_MISSION, NO_MAP_HERE, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
+import { IDLE_MISSION, NO_MAP_HERE, forgetBoards, barChipText, checkHead, checkLooks, driveLabel, hotBub, jointTip, railOrder, sideLabel, simTok } from '../screens/u4/robotu4';
 import { seqLines } from '../screens/readycheck';
 import { EN } from '../lang.en';
 import { en, setLang } from '../lang';
@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
 });
-afterEach(() => { act(() => root?.unmount()); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
+afterEach(() => { act(() => root?.unmount()); forgetBoards(); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
 
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];
@@ -1765,13 +1765,13 @@ describe('W48 임무 전 = 지도 보기 없음(PC 로봇 탭)', () => {
       expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
     });
   }
-  it('지도 보기 중 임무가 끝나면(COMPLETED) 카메라로 · 지도 단추는 자리 그대로 회색 잠금(W114)', async () => {
+  it('지도 보기 중 임무가 끝나도(COMPLETED) 현장 지도가 있으면 지도 그대로 · 단추 넷 자리 그대로(팀장 12/03 03:46 · 옛 W114 「임무 전 잠금」 대체)', async () => {
     verOk(); mount('u-park', RUN_ON); serve('r7'); act(() => { push('r7', { location: MAP_LOC } as never); }); await settle();
     click($('[data-view="map"]')!); expect(big()).toBe('map');
     act(() => { push('r7', { run: { run_id: 'run1', status: 'COMPLETED', step: 4, progress: { done: 4, total: 4 }, wait_reason: null, fail_code: null } } as unknown as Partial<ScreenState>); });
-    expect(big()).toBe('rgb'); expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
-    expect($('.views .vsel [data-view="map"]')!.getAttribute('aria-disabled')).toBe('true');
-    expect($('[data-u4-big="rgb"]')).not.toBeNull();
+    expect(big()).toBe('map'); expect(views()).toEqual(['rgb', 'lidar', 'depth', 'map']);
+    expect($('.views .vsel [data-view="map"]')!.hasAttribute('aria-disabled')).toBe(false);
+    expect(sub()).not.toBe('map');   // 오른쪽 위 작은 칸 지도는 임무 중에만
   });
   // GATE 2e4e702c: 일시정지 임무는 남았는데 위치 · 지도 판이 없으면 4 가 빈 지도를 열었다. 잠금 조건 = 「그릴 지도 있음」(지도 판 + 위치) · 4 단추 · 4 키 · 작은 칸 같은 조건
   it('일시정지 임무 · 위치 지도 판 없음: 4 단추 회색 잠금 · 4 키 아무것도 · 작은 칸 지도 0 · 위치가 오면 풀림(GATE 2e4e702c)', async () => {

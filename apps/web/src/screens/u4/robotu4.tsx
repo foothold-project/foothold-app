@@ -218,6 +218,8 @@ const BOARD_RETRY_MS = 3000;
 export const BOARD_HOLD_MS = 1500;
 /** 받은 지도판(판 id → 판): 같은 판으로 돌아오면 다시 받지 않고 바로 그림(판 내용은 id 마다 바뀌지 않음) */
 const boardCache = new Map<string, MapVersion>();
+/** 시험 사이 판 캐시 비움(같은 판 id 를 다른 모양으로 쓰는 시험) */
+export const forgetBoards = () => boardCache.clear();
 function useBoard(c: Ctx, r: Robot) {
   // floor_id 없는 위치(11/30 Go2 X Point-LIO · 원점 = 켠 자리, 승인 지도와 안 맞춤)는 지도 칸 · 작은 지도에 찍지 않음(onMap)
   const live = onMap(rt.get(r.id).state?.location ?? r.location ?? null), held = useRef<{ loc: NonNullable<typeof live>; at: number } | null>(null), [, setTick] = useState(0);
