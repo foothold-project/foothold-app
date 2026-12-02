@@ -18,6 +18,8 @@
 .wifi-notice{padding:10px 12px;border-radius:12px;background:var(--af-state,var(--paper-2));font-weight:650}
 .wifi-notice[role="status"]{display:flex;align-items:center;gap:8px}
 .wifi-form .wifi-notice[role="alert"]{color:var(--af-bad,var(--stop));background:color-mix(in srgb,var(--af-bad,var(--stop)) 12%,transparent)}
+.wifi-fallback{display:grid;gap:inherit}
+.u4 [data-u2="u2_connect"] .wifi-fallback{flex:1;align-content:center}
 .wifi-spin{width:14px;height:14px;flex:none;border:2px solid var(--pr);border-right-color:transparent;border-radius:50%;animation:wifi-spin 1s linear infinite}
 .u4 .addf-r .addf-card.wifi-form{gap:14px;overflow:auto}
 .u4 .wifi-form .wifi-primary{width:100%;margin:0;flex:none}
