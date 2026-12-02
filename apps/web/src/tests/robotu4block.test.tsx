@@ -180,7 +180,7 @@ describe('키 안내 보이기(팀장 01:06)', () => {
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys.mini{height:36px;');
     expect(u4css).toContain('.u4 .right[data-u4-zoom] .ctl .keys{overflow:hidden;box-sizing:border-box}');
     expect(u4css).not.toContain('.vwhy');   // W95: 정지 위 까닭 상자 없앰(웹 조종 불가 글은 상태 줄 한 곳 · GUARD 208d5a68 1)
-    expect(u4css).toContain('.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}');   // 줄고 펴지는 동안 글이 다시 접히지 않음(그림 58)
+    expect(u4css).not.toContain('.u4 .ctl .keys[data-morph]');   // 줄고 펴지는 동안 글은 끝 크기 배치 그대로(그림 58 · 12/03 그림 155~157 · island.tsx 테 보간)
     expect(u4css).toContain('@media (prefers-reduced-motion:reduce){.u4 .ctl .keys,.u4 .ctl .keys .khint{transition:none}}');
   });
 });

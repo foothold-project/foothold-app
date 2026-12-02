@@ -282,7 +282,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const N = GRID_N, step = GRID_STEP, pts = new Float32Array(N * N * 3);
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const k = (i * N + j) * 3; pts[k] = (i - N / 2) * step; pts[k + 1] = 0; pts[k + 2] = (j - N / 2) * step; }
   const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-  const gm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { off: { value: new THREE.Vector2() }, col: { value: new THREE.Color(opt.cyber ? SIM : 0x00c389) } },
+  const gm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { off: { value: new THREE.Vector2() }, col: { value: new THREE.Color(0x00c389) } },   // 바닥 점은 실기 · 데모 · 시뮬 한 색(팀장 12/03 04:55 · 시뮬 파란 몸 R-20 은 모형만)
     vertexShader: `uniform vec2 off; varying float a; void main(){ vec3 p=position; p.xz=mod(p.xz+off+${(N * step / 2).toFixed(3)},${(N * step).toFixed(3)})-${(N * step / 2).toFixed(3)}; a=1.0-smoothstep(0.35,1.9,length(p.xz)); gl_PointSize=2.6; gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);} `,
     fragmentShader: `uniform vec3 col; varying float a; void main(){ vec2 c=gl_PointCoord-0.5; if(length(c)>0.5) discard; gl_FragColor=vec4(col,a*0.55);} ` });
   const grid = new THREE.Points(gg, gm); scene.add(grid);
@@ -400,14 +400,14 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   api.home = () => { back = true; hand?.clear(); moved(false); };
 
   // 밝은 판(.light 틀 안): 바닥 점을 보통 섞기 · 밝음 1 민트로. 판이 바뀌면 다음 그림부터 따라감
-  // 시뮬(cyber): 파란 선 로봇 · 파란 점. 밝은 판은 관제 타일 simLook 과 같은 값(보통 섞기 · 예행 색)
+  // 시뮬(cyber): 파란 선 로봇(바닥 점은 12/03 부터 실기 · 데모와 같음). 밝은 판은 관제 타일 simLook 과 같은 값(보통 섞기 · 예행 색)
   const dark = { col: gm.uniforms.col.value.clone(), blend: gm.blending }, mint = new THREE.Color(0x18a07e);
   let lit: boolean | null = null, padNow: PadKind | null = null, padG: THREE.Group | null = null;
   const tone = () => {
     const l = !!canvas.closest('.light'); if (l === lit) return; lit = l;
     const sl = simLook(l);
     grid.traverse((o) => { const m = (o as THREE.Points).material as THREE.ShaderMaterial | undefined; if (!m?.uniforms?.col) return;
-      m.blending = opt.cyber ? sl.blend : l ? THREE.NormalBlending : dark.blend; m.uniforms.col.value.copy(opt.cyber ? new THREE.Color(sl.col) : l ? mint : dark.col); m.needsUpdate = true; });
+      m.blending = l ? THREE.NormalBlending : dark.blend; m.uniforms.col.value.copy(l ? mint : dark.col); m.needsUpdate = true; });   // 바닥은 시뮬도 같은 점(12/03)
     if (opt.cyber) { cm.blending = sl.blend; cm.uniforms.col.value.setHex(sl.col); cm.needsUpdate = true; cyberHot.forEach((m) => { m.blending = sl.blend; m.needsUpdate = true; }); }
     pools.forEach((o) => { o.visible = !l; });
     const k = lightRobot(l, hemi, key, rims); r.toneMappingExposure = k.exp;   // 판마다 나눈 로봇 라이팅(어둠 = 옛 값)

@@ -478,10 +478,7 @@
 .u4 .ctl .keys .kin{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;max-width:100%}
 .u4 .ctl .keys .khint{gap:3px}
 .u4 .ctl .keys span+span::before{margin:0 4px 0 1px}
-/* 6: 큰 보기 키 줄이 줄고 펴지는 동안(data-morph) 글이 좁은 폭에 다시 접히지 않음 · 칸 밖은 잘림(뒤틀림 없음) */
-.u4 .ctl .keys[data-morph] .khint{flex-wrap:nowrap}
-.u4 .ctl .keys[data-morph] .dwhy{white-space:nowrap;display:block}
-.u4 .ctl .keys[data-morph] .kin{width:max-content}
+/* 6: 큰 보기 키 줄이 줄고 펴지는 동안 글은 끝 크기에서 한 번 배치(island.tsx 테 보간 · 팀장 12/03 그림 155~157 「한 단어씩 세로로」) */
 /* GUARD 3: 큰 보기 임무 단추 묶음(조종 끝내기 위) · 취소 확인 줄은 그 묶음 안 */
 .u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm]{margin:2px 0 0;padding:8px 10px;border-radius:12px;font-size:12px;line-height:1.4;background:rgba(12,15,20,.82);color:#fff}
 .u4 .right[data-u4-zoom] .zdock [data-u4-run-confirm] .btns{height:30px;padding:0 10px;margin-top:6px;font-size:12px}
@@ -586,9 +583,6 @@
 .u4 .isle[data-u4-alert="pill"]{padding:6px 16px 6px 6px;border-radius:999px}
 .u4 .isle[data-u4-alert-tone="stop"],.u4 .isle[data-u4-alert-tone="warn"]{--isle-c:#ff4d4f}
 .u4 .isle[data-u4-alert-tone="caution"]{--isle-c:#f2b705}
-.u4 .isle[data-morph] .irows,.u4 .isle[data-morph] .itx{white-space:nowrap}
-.u4 .isle[data-morph] .itx *{text-overflow:clip}/* 보간 중 말줄임 없음 · 칸 밖은 섬 테가 자름(12/02 A1 검증) */
-.u4 .isle[data-morph]>.ibody,.u4 .isle[data-morph]>.kin{flex:none}/* 보간 중 안 글 칸은 못 박은 폭 그대로(islandMorph · 팀장 12/02 14:30 A1) */
 .u4 .isle .irows{display:flex;flex-direction:column;gap:10px}
 .u4 .isle .irow{display:flex;align-items:center;gap:12px;min-width:0}
 .u4 .isle .iic{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--isle-c);background:color-mix(in srgb,var(--isle-c) 16%,transparent)}
@@ -635,6 +629,27 @@
 .proto.light .u4 .isle{background:rgba(255,255,255,.96);color:#1F2421;box-shadow:0 10px 26px rgba(31,36,33,.16)}
 .proto.light .u4 .isle .isub,.proto.light .u4 .isle .inotes{color:#5E6662}
 .proto.light .u4 .isle .ibtn{background:#1F2421;color:#FFFFFF}
+/* 섬 한 틀(팀장 12/03 04:35 그림 145~152 · 04:37 그림 153~157): 실기 · 데모 · 시뮬 · 로봇 탭 · 큰 보기 같은 규칙.
+   펼침(full) = 폭 하나(560 · 칸이 좁으면 칸 폭 - 40) · 줄마다 아이콘 36 · 제목 한 줄 · 설명 두 줄까지(넘으면 말줄임) · 단추는 하나, 섬 오른쪽 끝 세로 가운데(글과 겹치지 않음 · 줄바꿈으로 아래로 떨어지지 않음).
+   알약(pill) = 높이 44 · 작은 아이콘 28 · 제목 한 줄(말줄임). 꼴 바뀜은 island.tsx(글은 끝 크기에서 한 번 배치 · 테만 보간 · 글 교차 페이드) */
+.u4 .isle:not([data-app-isle]){isolation:isolate}
+.u4 .isle:not([data-app-isle]):not(:has(>.kin)){flex-wrap:nowrap}
+.u4 .isle:not([data-app-isle])[data-u4-alert="full"],.u4 .right[data-u4-zoom] .ctl>.isle[data-u4-alert="full"]{width:min(560px,calc(100% - 40px));max-width:none}
+.u4 .isle:not([data-app-isle])[data-u4-alert="pill"]{height:44px}
+.u4 .isle:not([data-app-isle])>.ibtn{align-self:center;margin-left:16px}
+.u4 .isle:not([data-app-isle]) .irow{min-height:36px}
+.u4 .isle:not([data-app-isle]) .itx{flex:1 1 auto}
+.u4 .isle:not([data-app-isle]) .itx>*,.u4 .isle:not([data-app-isle]) .ihead,.u4 .isle:not([data-app-isle]) .stopcard-t,.u4 .isle:not([data-app-isle]) .itx .tag{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .isle:not([data-app-isle]) .itx>.stopcard{white-space:normal}
+.u4 .isle:not([data-app-isle]) .isub,.u4 .isle:not([data-app-isle]) .stopcard-d,.u4 .isle:not([data-app-isle]) .itx>small{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:keep-all;overflow-wrap:anywhere}
+.u4 .isle:not([data-app-isle]) .stopcard-s,.u4 .isle:not([data-app-isle]) .stopcard-seg{display:inline}
+.u4 .isle:not([data-app-isle]) .inotes>*{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.u4 .isle:not([data-app-isle]) .irow[data-tone="done"] .itx[data-u4-isle-note]>b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 한 번에 안내 하나(조정 12/03 06:03 · 판정 33306 ms 세 줄 겹침): 앞(우선순위 높은) 줄 하나만 보임 · 나머지는 그 줄이 사라지면 다음 차례. 줄 안의 둘째 안내 · 덧말(inotes)도 같음 */
+.u4 .isle:not([data-app-isle]) .irows>.irow~.irow{display:none}
+.u4 .isle:not([data-app-isle]) .irows:has(>.irow)~.inotes{display:none}
+.u4 .isle:not([data-app-isle]) .itx>:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub])~:is(.tag,.stopcard,[data-u4-drive-why],[data-u4-act-why],[data-u4-hotbub]){display:none}
+.u4 .isle:not([data-app-isle]) .itx>.ifeed~.ifeed{display:none}
 /* 정보 한 줄(W111): 로봇 탭 = 3D 칸 아래 줄(foot) 앞 칸 · 큰 보기 = 동작 단추 줄 위 가운데 */
 .u4 .right[data-u4-zoom] .deck .zinfo{position:absolute;left:50%;top:0;translate:-50% 0;display:flex;align-items:center;gap:8px;white-space:nowrap}
 .u4 .foot [data-u4-qr-wait],.u4 .foot [data-u4-whyb],.u4 .foot [data-u4-sim-pose]{white-space:nowrap}
@@ -697,3 +712,7 @@
 .u4 .set .cname{min-width:0;font-weight:800;overflow:hidden;text-overflow:ellipsis}
 .u4 .set .cname small{display:block;margin-top:6px;font-size:13px;font-weight:600;color:var(--mu2)}
 .proto.light .u4 .set .cthumb{background:#F6F7F6}
+/* 큰 보기 키 안내 칸(.keys)이 알림 섬에서 줄어들 때 그 안에 남는 앞 글 그림(ghost)은 섬 꼴 그대로: 키 줄 규칙(span 사이 「·」 · inline-flex)이 섬 글에 붙어 떠도는 「·」 줄이 생겼음(판정 12/03 33306 ms) */
+.u4 .ctl .keys>[data-isle-ghost]{font-size:14.5px;white-space:normal}
+.u4 .ctl .keys>[data-isle-ghost] span+span::before{content:none}
+.u4 .ctl .keys>[data-isle-ghost] .isep{display:none}

@@ -10,6 +10,7 @@ import css from '../proto/frame.pv.css?raw';
 import framecss from '../frame.css?raw';
 import u4css from '../screens/u4/u4.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
+import islesrc from '../screens/u4/island.tsx?raw';
 import { TOAST_LEAVE_MS, TOAST_MS, Toasts, isleDrop, isleLift } from '../proto/toasts';
 import { App } from '../App';
 import { ROBOTS, USERS, type Robot } from './fixtures';
@@ -138,8 +139,8 @@ describe('1) 알림은 위에서 내려와 덮고 · 위로 사라짐', () => {
   });
 
   it('로봇 탭 섬: 나타남 = 위에서 내려옴(옛 제자리 부풀기 scale(.7) 없음) · 사라짐 = 마지막 그림이 위로', () => {
-    expect(u4src).toContain('isleDrop(el)');
-    expect(u4src).toMatch(/isleLift\(/);
+    expect(islesrc).toContain('isleDrop(el)');   // 섬 꼴 바뀜은 island.tsx 한 곳(팀장 12/03 04:35 섬 한 틀) · 로봇 탭 섬은 drop: true 로 부름
+    expect(islesrc).toMatch(/isleLift\(/); expect(u4src).toContain('useIslandMorph(isleEl, isleKey, { on: true, drop: true, keep: `isle:${r.id}` })');
     expect(u4src).not.toContain("transform: 'scale(.7)'");
   });
 });

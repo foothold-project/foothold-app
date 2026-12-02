@@ -2,7 +2,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { describe, expect, it, vi } from 'vitest';
-import { ActLabel, islandMorph, modeKeySay, serialGroups, voiceCard } from '../screens/u4/robotu4';
+import { ActLabel, modeKeySay, serialGroups, voiceCard } from '../screens/u4/robotu4';
+import { islandMorph } from '../screens/u4/island';
 import { RESTART_ASK } from '../robotact';
 import { en, setLang } from '../lang';
 import u4src from '../screens/u4/robotu4.tsx?raw';
@@ -61,36 +62,43 @@ describe('배치 · 보간', () => {
     shrink.onfinish();
     expect(el.hasAttribute('data-morph')).toBe(false);
   });
-  it('12/03 그림 140 · 141: 보간 중 새 보간 = 앞 보간의 못 박은 폭을 바로 되돌림(취소 이벤트가 늦게 와도) · 끝나면 글 칸 폭이 남지 않음', () => {
+  it('12/03 그림 153~157(팀장 04:37): 글은 끝 크기에서 한 번 배치(글 칸 폭을 못 박지 않음 · 섬 몸 폭 · 높이를 보간하지 않음) · 테 한 장만 크기 보간 · 섬은 그 테 모양으로 잘림', () => {
     const el = document.createElement('div'), content = el.appendChild(document.createElement('div'));
-    let w = 129.39; content.getBoundingClientRect = () => ({ width: w } as DOMRect);
     const first = { cancel: vi.fn(), oncancel: () => {}, onfinish: () => {} }, second = { cancel: vi.fn(), oncancel: () => {}, onfinish: () => {} };
     el.animate = vi.fn().mockReturnValueOnce(first).mockReturnValueOnce(second);
     content.animate = vi.fn().mockReturnValue({ cancel: vi.fn() });
-    islandMorph(el, { w: 450, h: 44 }, { w: 140, h: 44 }, false);   // 접힘(좁은 알약) · 글 칸 129.39 px 로 못 박음
-    expect(content.style.width).toBe('129.89px');
-    w = 480;
-    islandMorph(el, { w: 140, h: 44 }, { w: 500, h: 120 }, true);   // 접히는 중 펼침(알림 · 보통 보기로)
-    expect(first.cancel).toHaveBeenCalledOnce();
-    first.oncancel(); second.onfinish();   // 앞 보간 취소 이벤트는 다음 틱에 · 새 보간은 그 뒤 끝남
+    islandMorph(el, { w: 450, h: 44 }, { w: 140, h: 44 }, false);
     expect(content.style.width).toBe('');
+    const frames = (el.animate as ReturnType<typeof vi.fn>).mock.calls[0][0] as Record<string, string>[];
+    expect(frames.every((f) => !('width' in f) && !('height' in f))).toBe(true);
+    expect(frames[0].clipPath).toBe('inset(0px -155px 0px -155px round 0px)');   // 앞 꼴(450) 이 끝 꼴(140) 보다 넓음 = 테 밖으로 넓게 보임 · 위 가운데 기준
+    const shell = el.querySelector<HTMLElement>(':scope>[data-isle-shell]')!;
+    expect(shell.style.width).toBe('450px'); expect(el.style.background).toBe('transparent');
+    islandMorph(el, { w: 140, h: 44 }, { w: 500, h: 120 }, true);   // 보간 중 새 보간 = 앞 테 지우고 다시
+    expect(first.cancel).toHaveBeenCalledOnce();
+    expect(el.querySelectorAll(':scope>[data-isle-shell]')).toHaveLength(1);
+    first.oncancel(); second.onfinish();
+    expect(el.querySelector('[data-isle-shell]')).toBeNull(); expect(el.style.background).toBe(''); expect(el.hasAttribute('data-morph')).toBe(false);
   });
-  it('12/02 A1 검증: 접힐 때 앞 글(ghost)은 제 크기로 투명도만 · 새 글 칸 폭은 소수까지 못 박음(정수로 깎여 말줄임 나던 것) · 끝나면 ghost 지움', () => {
+  it('12/02 A1 · 12/03 그림 149: 앞 글(ghost)은 제 크기로 투명도만 · 새 글은 늦게 · 단추는 하나(앞 그림 단추 지움 · 지금 단추가 앞 자리에서 옮겨 감) · 끝나면 ghost 지움', () => {
     const el = document.createElement('div'), content = el.appendChild(document.createElement('div'));
-    content.getBoundingClientRect = () => ({ width: 187.1 } as DOMRect);
+    const btn = el.appendChild(document.createElement('button')); btn.className = 'ibtn'; btn.textContent = '조종 시작';
     const morph = { cancel: vi.fn(), onfinish: () => {} }, fade = { cancel: vi.fn() }, out = { cancel: vi.fn() };
     el.animate = vi.fn().mockReturnValue(morph);
     content.animate = vi.fn().mockReturnValue(fade);
-    const ghost = document.createElement('div'); ghost.animate = vi.fn().mockReturnValue(out);
-    islandMorph(el, { w: 348, h: 62 }, { w: 249, h: 42 }, false, ghost);
-    expect(parseFloat(content.style.width)).toBeGreaterThanOrEqual(187.1);
+    btn.animate = vi.fn().mockReturnValue({ cancel: vi.fn() });
+    const ghost = document.createElement('div'); ghost.appendChild(document.createElement('div')); ghost.appendChild(btn.cloneNode(true)); ghost.animate = vi.fn().mockReturnValue(out);
+    islandMorph(el, { w: 348, h: 62, btn: { x: 250, y: 11 } }, { w: 560, h: 120 }, true, ghost);
+    expect(content.style.width).toBe('');
     expect(ghost.parentElement).toBe(el);
     expect(ghost.style.width).toBe('348px');
+    expect(ghost.querySelector('.ibtn')).toBeNull();   // 「조종 시작」 둘 아님
+    expect([...el.querySelectorAll('.ibtn')]).toEqual([btn]);
+    expect((btn.animate as ReturnType<typeof vi.fn>).mock.calls[0][0][0].transform).toBe('translate(356px,11px)');   // 앞 자리(가운데 기준 250 - 174 = 76 · 지금 0 - 280 = -280) 에서 제자리로
     expect((ghost.animate as ReturnType<typeof vi.fn>).mock.calls[0][0]).toEqual([{ opacity: 1 }, { opacity: 0 }]);
-    expect(content.animate).toHaveBeenCalledOnce();   // 새 글은 늦게 나타남(앞 글이 덮어 빈 띠 없음)
+    expect(content.animate).toHaveBeenCalledOnce();
     morph.onfinish();
     expect(ghost.parentElement).toBeNull();
-    expect(content.style.width).toBe('');
   });
   it('GUARD 5d890ced 2 큰 보기 단추 묶음 한 폭', () => {
     expect(flat).toContain('.u4 .right[data-u4-zoom] .zdock>.vgos{width:auto}');
