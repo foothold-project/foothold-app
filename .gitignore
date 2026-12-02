@@ -36,5 +36,5 @@ mobile/android/app/src/*/res/raw/
 # 시뮬 월드 실내 3D 모형(GLB)은 저장소에 넣지 않는다 (배포 때 놓는다)
 apps/simmgr/worlds/**/models/
 
-# 지도 컬러 렌더 그림 (지도 자산은 커밋하지 않음 · B1 renders.ts · 배포 때 dist 에 복사)
+# 지도 컬러 렌더 그림 (지도 자산은 커밋하지 않음 · B1 renders.ts). 그림은 FH_MAP_RENDERS 폴더에서 vite 가 /map-renders 로 주고 빌드 때 dist 로 복사 (localsim.js mapRenders)
 apps/web/public/map-renders/

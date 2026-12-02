@@ -476,7 +476,7 @@ export function PickU7({ admin, t, places, vers, choose, note, manage, setManage
         {v && <div className="pv-fade" data-pv-fade />}
         {v && <div className="g dk" style={{ left: '20px', top: '20px', height: '38px', padding: '0 14px', borderRadius: '12px', display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', fontWeight: 700 }} data-tag3d>
           {ic(16, CUBE)}3D 보기 · 미리 보기</div>}
-        <button type="button" className="btns u7-pv-add" data-floor-add onClick={() => setFloorAdd(true)}>층 추가</button>
+        <button type="button" className="btns g dk u7-pv-add" data-floor-add onClick={() => setFloorAdd(true)}>층 추가</button>
         <div style={{ position: 'absolute', left: '28px', right: '28px', bottom: '26px' }}>
           <div className="row" style={{ gap: '10px' }}><span className="pv-ttl" style={{ fontSize: '28px', fontWeight: 800, letterSpacing: '-.03em' }} data-prev-title translate="no">{mapName(cur.building.name, lang)} · {mapName(fl.name, lang)}</span>{v && <span className={tagOf(v)[0]}>{tagOf(v)[1]}</span>}</div>
           {v && <div className="row pv-meta" style={{ gap: '22px', marginTop: '12px', fontSize: '13.5px', fontWeight: 600 }}>
