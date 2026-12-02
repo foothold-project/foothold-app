@@ -213,19 +213,33 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
 const STAGE_REVIVE_MS = 300;
 /** 지도판 받기 실패 뒤 다시 받기까지 */
 const BOARD_RETRY_MS = 3000;
+/** 위치가 지도에서 잠깐 빠져도(시뮬 · 데모 에이전트가 CPU 에 밀려 한 state 가 묵음 · 실기 한 박자 끊김) 앞 위치 · 판을 이만큼 그대로 둠.
+ *  예전엔 한 번 빠지면 판을 비우고 다시 받아 카메라 칸 회색 · 큰 보기 공장 장면이 점 바닥으로 바뀌었다 돌아옴(팀장 12/03 03:46 그림 141 · 142) */
+export const BOARD_HOLD_MS = 1500;
+/** 받은 지도판(판 id → 판): 같은 판으로 돌아오면 다시 받지 않고 바로 그림(판 내용은 id 마다 바뀌지 않음) */
+const boardCache = new Map<string, MapVersion>();
 function useBoard(c: Ctx, r: Robot) {
   // floor_id 없는 위치(11/30 Go2 X Point-LIO · 원점 = 켠 자리, 승인 지도와 안 맞춤)는 지도 칸 · 작은 지도에 찍지 않음(onMap)
-  const loc = onMap(rt.get(r.id).state?.location ?? r.location ?? null), vid = loc?.map_version_id ?? null;
-  const [v, setV] = useState<MapVersion | null>(null);
+  const live = onMap(rt.get(r.id).state?.location ?? r.location ?? null), held = useRef<{ loc: NonNullable<typeof live>; at: number } | null>(null), [, setTick] = useState(0);
+  const nowMs = performance.now();
+  if (live) held.current = { loc: live, at: nowMs };
+  else if (held.current && nowMs - held.current.at > BOARD_HOLD_MS) held.current = null;
+  const loc = live ?? held.current?.loc ?? null, vid = loc?.map_version_id ?? null, holding = !live && !!held.current;
+  // 붙든 동안 새 state 가 안 오면(끊김) 시한 끝에 한 번 다시 그림
+  useEffect(() => { if (!holding) return; const t = window.setTimeout(() => setTick((n) => n + 1), BOARD_HOLD_MS + 50); return () => clearTimeout(t); }, [holding]);
+  const [v, setV] = useState<MapVersion | null>(() => (vid ? boardCache.get(vid) ?? null : null));
   useEffect(() => {
-    setV(null); if (!vid) return;
+    if (!vid) { setV(null); return; }
+    const had = boardCache.get(vid); if (had) { setV(had); return; }
+    setV(null);
     // 한 번 실패하면(서버 잠깐 끊김 · 재기동) 3 초 뒤 다시: 예전엔 그대로 두어 지도 칸 · 시뮬 시점 · 「현장」 이 판이 바뀔 때까지 비었음(팀장 23:41)
     let alive = true, t = 0;
-    const get = () => api.version(vid, c.cancel).then(shape(isVersion)).then((x) => { if (alive) setV(x); }, () => { if (alive) t = window.setTimeout(get, BOARD_RETRY_MS); });
+    const get = () => api.version(vid, c.cancel).then(shape(isVersion)).then((x) => { boardCache.set(x.id, x); if (alive) setV(x); }, () => { if (alive) t = window.setTimeout(get, BOARD_RETRY_MS); });
     get();
     return () => { alive = false; clearTimeout(t); };
   }, [vid]);
-  return { loc, v: v && v.id === vid ? v : null };
+  const shown = v && v.id === vid ? v : vid ? boardCache.get(vid) ?? null : null;
+  return { loc, v: shown };
 }
 type Board = ReturnType<typeof useBoard>;
 const xy = (l: Board['loc']) => (l && l.x != null && l.y != null ? { x: l.x, y: l.y } : null);
@@ -1218,7 +1232,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.repeat || field(e.target)) return;
-      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 임무 전 4 키(지도) = 아무것도 안 함(W48 · W114)
+      const v = VIEW_KEY[e.code]; if (!v || (v === 'map' && noMapR.current)) return;   // 지도 없으면 4 키(지도) = 아무것도 안 함(W48 · W114 · 12/03 임무 조건 뺌)
       e.preventDefault(); setView(v);
     };
     addEventListener('keydown', down); return () => removeEventListener('keydown', down);
@@ -1248,7 +1262,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
     const go = () => { if (document.visibilityState === 'hidden') return; hiddenSaid.current = true; const run = !!leftMe.run; pushIsland(r.id, { tone: 'warn', title: HIDDEN_STOP(r.name, run), ms: ISLAND_WARN_MS, bell: true, bellSub: run ? HIDDEN_RUN_WHY : HIDDEN_WHY, bellKey: `left-${r.id}-${leftMe.n}` }); /* 한 줄 「K 세움 · 화면 벗어남」(임무 쪽 「 · 재개로 이어 가기」) · 긴 까닭은 종에만(W128) */ rt.dismissLeft(r.id); };
     go(); document.addEventListener('visibilitychange', go); return () => document.removeEventListener('visibilitychange', go);
   }, [leftMe?.n]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const noMapR = useRef(false);   // 임무 전(아래 noMap) · 숫자 키 처리기가 본다
+  const noMapR = useRef(false);   // 그릴 지도 없음(아래 noMap) · 숫자 키 처리기가 본다
   const [modeAsk, setModeAsk] = useState<GaitName | null>(null);   // 시안 u4_7 「걷기 모드를 X 로 바꿀까요?」 창 · 고른 모드
   /** 시안 u4_10 「K 을 일으킬까요?」 창 · 일어서기만 잠금 풀기(unlockAsk)를 보낸다. 값 = 창을 연 때의 stop_gen(그 STOP 하나에만 · 검토 H1 11/28) */
   const say = (m: string) => { if (m) flashNote({ tone: 'caution', title: m, mark: 'why' }, SAY_MS); };
@@ -1443,12 +1457,13 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   const driveWhy = [lentWhy, askLine].filter(Boolean).join(' · ') || (mine ? '' : next || (!can ? noDrive(c, r, demo) : d.off ? ROBOT_OFF : d.takeWhy || ''));
   const b = useBoard(c, r), [place, demoSite, nowVer, hasMaps] = usePlace(c, b),
     run = runNow, route = useRoute(r.id, run && run.name !== RUN_NAME_WAIT ? run.name : null, c.cancel, run), job = jobLine(run, route, b);
-  // 임무 전이면 「지도」 보기 단추 · 작은 지도 칸 없음 · 지도 보기 중이었으면 카메라로(W48 · 팀장 11:02 「기준을 '임무전' 인 상태는 지도 탭을 뺀다로 하자. 임무 중은 지도를 쓰잖아」)
+  // 임무 전이면 작은 지도 칸 없음(W48 · 팀장 11:02). 「지도」 보기 단추는 12/03 03:46 부터 현장 지도만 있으면 엶(아래 noMap)
   // 지도 위치 맞추기(W68 · 실기만 · 서버가 REAL 만 받음): 위치 판이 그 층 지금 승인 판과 다르면(새 판 승인) 그리지 않고 다시 맞추게(RELOC-WEB-NOTE 「남은 것」)
   // 새 판 승인으로 서버가 맞춤을 지운 때(floor 없음 · GET null · W72)도 「판 바뀜」
   const realBot = !r.sim && !demo, lostAlign = useAlignLost(r.id, realBot, online ? s?.location?.floor_id : undefined, c.cancel);
   const stale = realBot && (aligned ? !!nowVer && nowVer !== s?.location?.map_version_id : located && lostAlign), placed = aligned && !stale;
-  const mapOk = !!b.loc?.map_version_id && !!b.v && !stale, noMap = !run || !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
+  // 지도 보기는 현장 지도가 있으면 임무가 없어도 엶(팀장 12/03 03:46 · K-02 대기 중 큰 공장 1 층): 잠금은 그릴 지도가 정말 없을 때만 · 실기 · 데모 · 시뮬 같은 규칙. 오른쪽 위 작은 칸은 임무 중에만 지도(그 밖은 라이다 그대로)
+  const mapOk = !!b.loc?.map_version_id && !!b.v && !stale, noMap = !mapOk, vw: View = noMap && view === 'map' ? 'rgb' : view; noMapR.current = noMap;   // noMap = 그릴 지도 없음(임무 전 · 또는 지도 판 · 위치 없음 · 판 바뀜) → 4 단추 · 4 키 · 작은 칸 같은 조건(GATE 2e4e702c) · vw = 그리는 보기
   useEffect(() => { if (noMap && view === 'map') setView('rgb'); }, [noMap, view]);
   const keyHint = noMap ? (zoom ? KEY_HINT_ZOOM_NOMAP : KEY_HINT_NOMAP) : zoom ? KEY_HINT_ZOOM : KEY_HINT;
   // 큰 보기 키 안내 줄임(팀장 12:50): 3 초 뒤 한 줄 = 못 하는 까닭(driveWhy) · 아니면 지금 상태 짧게. 줄 때는 폭 · 높이 보간(컷 없음) · 움직임 줄이기면 바로 좁은 꼴(useKeyShow)
@@ -1535,7 +1550,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 작은 칸 규칙(팀장 11/30 11:55): 큰 칸이 깊이 · 라이다 · 지도면 작은 칸은 앞 카메라(안전 · 카메라는 늘 보임).
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
   const rear = zoom && vw === 'rgb' && (r.sim === true || demo || recallRear);
-  const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : noMap ? 'lidar' : 'map';
+  const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : !run || noMap ? 'lidar' : 'map';
   // A3 라이다 · 깊이(팀장 12/02 14:30): 실기 = 받은 odom 판을 쌓음 · 시뮬 · 데모 = 시뮬 시점과 같은 현장 3D · 같은 서버 자리에서 재어 쌓음(현장 3D 가 없으면 받은 판)
   const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
   const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
