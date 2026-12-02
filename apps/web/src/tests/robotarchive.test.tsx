@@ -40,10 +40,10 @@ describe('보관한 로봇(W4 ③)', () => {
     expect(box.querySelector('[role="alert"]')!.textContent).toContain('같은 기체번호의 로봇이 이미 등록돼 있습니다');
     expect(refresh).not.toHaveBeenCalled();
   });
-  it('비면 「보관한 로봇이 없습니다」, 옛 서버 404 는 기능 없음 문구 · 휴지통 화면 아래에 붙음', async () => {
+  it('비면 「보관한 로봇 0 대」, 옛 서버 404 는 기능 없음 문구 · 휴지통 화면 아래에 붙음', async () => {
     vi.spyOn(api, 'archivedRobots').mockResolvedValueOnce({ items: [] });
     await draw();
-    expect(box.querySelector('[data-empty]')!.textContent).toBe('보관한 로봇이 없습니다.');
+    expect(box.querySelector('[data-empty]')!.textContent).toBe('보관한 로봇 0 대');
     act(() => root?.unmount()); box.remove();
     vi.spyOn(api, 'archivedRobots').mockRejectedValueOnce(new ApiFail(404, 'NOT_FOUND', 'x'));
     await draw();

@@ -51,7 +51,7 @@ export function RobotArchive(c: Pick<Ctx, 'cancel'> & { refresh?: () => void }) 
         <span className="lbl fh-grow">{x.owner ? `담당 ${x.owner.display_name}` : '담당 없음'}{' · '}{when(x.archived_at)}</span>
         <button type="button" className="btn" disabled={busy} onClick={() => restore(x)}>되살리기</button>
       </li>)}</ul>
-    {items && !items.length && !err && <p className="lv-note" data-empty>보관한 로봇이 없습니다.</p>}
+    {items && !items.length && !err && <p className="lv-note" data-empty>보관한 로봇 0 대</p>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">보관한 로봇을 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={() => setN((k) => k + 1)}>다시 시도</button></div>}
     {!items && !err && <p className="lv-note" role="status">보관한 로봇을 불러오는 중…</p>}
   </section>;

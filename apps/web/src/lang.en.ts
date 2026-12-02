@@ -5,6 +5,11 @@ export const EN_ACTION: Record<string, string> = { 일시정지: 'Pause' };
 export const EN_PAIR_STATUS: Record<string, string> = { '연결 중': 'Connecting', '끝': 'Complete' };
 export const EN: Record<string, string> = {
   // 빈 칸 문구 정리 12/02(팀장 11/30 21:32 규칙 · 「없음」 대신 할 일 · 출처 · 0 숫자)
+  // R41 영어판 한글 잔류(12/03 · 영어 PC 화면 전수): 임무 일정 폭 · 찾기 칸 · 지도 받기 단추 · 로봇 설정 운용 · 연결 · 빈 휴지통 개수
+  '하루': 'Day', '일정 폭': 'Schedule span', '임무 · 지점 찾기': 'Find missions · points',
+  '3D 지도 받기 (.glb)': 'Download 3D map (.glb)', '평면도 받기 (.png)': 'Download floor plan (.png)',
+  '운용': 'Operations', '지금 연결됨': 'Connected now', '지금 연결 안 됨': 'Not connected now', 'Wi-Fi 바꾸기': 'Change Wi-Fi',
+  '지운 항목 0 개': '0 deleted items', '보관한 로봇 0 대': '0 archived robots',
   "서버 위치 받기 전": "Server location not yet received",
   "연결 방식 받기 전": "Link type not yet received",
   "판은 설정 › 시스템": "Version in Settings › System",
@@ -1196,7 +1201,7 @@ export const EN: Record<string, string> = {
   '받은 휴지통 형식이 맞지 않습니다. 잠시 뒤 다시 시도하세요.': 'The trash data received has the wrong shape. Try again shortly.', '완전히 지웠습니다.': 'Permanently deleted.', '복원했습니다.': 'Restored.', '지도·시나리오': 'Maps · scenarios',
   '지도·시나리오에서 삭제한 것이 여기 남습니다. 복원은 장소 → 건물 → 층 순서, 완전 삭제는 시나리오 → 층 → 건물 → 장소 순서로 하세요.': 'Items deleted in Maps · scenarios stay here. Restore in site → building → floor order; permanently delete in scenario → floor → building → site order.',
   '완전 삭제 확인': 'Confirm permanent delete', '완전히 지울까요?': '· delete permanently?', '되돌릴 수 없습니다. 끝난 실행 기록은 이름만 남습니다.': 'This cannot be undone. Finished run records keep only the name.', '완전 삭제': 'Delete permanently',
-  '처리하는 중… 끝나면 단추가 다시 켜집니다.': 'Processing… The buttons come back when done.', '휴지통 목록': 'Trash list', '안': '(parent)', '지운 사람 모름': 'Deleted by: unknown', '휴지통이 비었습니다.': 'The trash is empty.',
+  '처리하는 중… 끝나면 단추가 다시 켜집니다.': 'Processing… The buttons come back when done.', '휴지통 목록': 'Trash list', '안': '(parent)', '지운 사람 모름': 'Deleted by: unknown', 
   '휴지통을 받지 못했습니다.': 'Could not load the trash.', '휴지통을 불러오는 중…': 'Loading the trash…', '두 버전을 골라 비교합니다.': 'Pick two versions to compare.', '현재 버전': 'Current version',
   '로 되돌리기': '· roll back', '지도로': 'Back to map', '추가됨': 'Added', '지워짐': 'Removed', '같음': 'Same', '두 기록을 비교하는 중': 'Comparing two versions', '바뀐 것': 'Changes', '구역 · 지점 · 연결점 · 선': 'Zones · points · links · lines',
   '바뀌지 않음': 'Unchanged', '바뀜 · 두 그림을 겹쳐 봄': 'Changed · two images overlaid', '국내': 'Domestic', '해외': 'Overseas', '시험': 'Test', '로봇 탭으로': 'Go to Robots tab', '파일 올리기': 'Upload file', '모두 보기': 'View all',
@@ -1623,7 +1628,7 @@ export const EN: Record<string, string> = {
   '정지 요청 받음 · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received · robot stop unverified (no server report)', '정지 요청 받음(대체 경로) · 로봇 정지 미확인 (서버 보고 없음)': 'Stop request received (fallback path) · robot stop unverified (no server report)',
   '화면을 불러오지 못했습니다': 'Could not load the screen', '망 연결을 확인한 뒤 다시 시도하세요.': 'Check the network connection, then try again.', '조종 중 · 리모컨이나 현장에서 로봇을 멈추세요 · 조종이 끝나면 다시 엽니다': 'Driving · stop the robot with the remote or on site · the page reopens when driving ends',
   '이 로봇은 서버를 거친 정지가 꺼져 있습니다.': 'Server-relayed stop is turned off for this robot.', '지금 리모컨이나 현장에서 멈추세요.': 'Now use the remote or stop it on site.',
-  '기본 걷기 모드': 'Default gait', '기본 걷기': 'Default walk', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇이 없습니다.': 'No archived robots.', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
+  '기본 걷기 모드': 'Default gait', '기본 걷기': 'Default walk', '정하지 않음': 'Not set', '기본 걷기 모드를 바꿨습니다.': 'Default gait changed.', '보관한 로봇': 'Archived robots', '되살리기': 'Restore', '보관한 로봇 목록': 'Archived robot list', '로봇 설정에서 「로봇 삭제」 한 로봇이 여기 남습니다. 기록은 그대로이고, 되살리면 로봇 목록에 다시 나옵니다.': 'Robots removed in robot settings stay here. Records are kept; restored robots return to the robot list.', '보관한 로봇을 불러오는 중…': 'Loading archived robots…',
   // S2 2 단계(W4 07:14): 로봇 409 쉬운 글 · 현장 네트워크 칸
   '쉬고 있는 시뮬 자리라 담당을 바꿀 수 없습니다. 시뮬을 띄운 뒤 다시 바꾸세요.': 'This sim slot is idle, so its owner cannot change. Start the sim, then try again.',
   '시뮬을 시작하거나 정리하는 중입니다. 끝난 뒤 다시 시도하세요.': 'The sim is starting or shutting down. Try again when it finishes.',
@@ -2542,6 +2547,8 @@ export const EN_RULES: [RegExp, (m: RegExpExecArray) => string][] = [
   // 지도 비교 · 편집 글의 구역 · 지점 이름(mapdiff nameOf · mapedit) · 이름을 묶던 괄호를 뺐으므로 다른 규칙이 모두 지난 뒤에만(W143)
   [/^(?:(접근 금지|감속) )?구역 ((?:(?! · ).)+?)(:?)$/, (m) => `${m[1] ? part(m[1]) + ' zone' : 'Zone'} ${m[2]}${m[3]}`],
   [/^지점 ((?:(?! · ).)+?)(:?)$/, (m) => `Point ${m[1]}${m[2]}`],
+  // 임무 지도 카드 「현장 · 임무 n · 로봇 n」(R41 12/03) · 현장 이름은 서버 값이라 그대로
+  [/^(.+) · 임무 (\d+) · 로봇 (\d+)$/, (m) => `${m[1]} · Missions ${m[2]} · Robots ${m[3]}`],
   [JOIN, (m) => join(m[0])],
 ];
 

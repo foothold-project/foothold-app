@@ -1,6 +1,7 @@
 // 로봇 탭 왼쪽 목록 상태 묶음(팀장 11-29 05:24 D1): 「로봇 9」 전체 수 · 임무 중 · 충전 중 · 점검 중 · 대기 · 연결 끊김.
 // 묶음은 관제 타일 배지(proto/u5 tileBadge)와 같은 판정에서 나온다. 셋 어디에도 들지 않는 로봇(대기 · 연결 전 · 끊김 · 잠금 · 넘어짐 · 상태 모름)은 넷째 묶음에 남아 사라지지 않는다
 import type { Badge } from '../../proto/u5';
+import { langPref } from '../../lang';
 
 export type RailGroup = 'run' | 'charge' | 'maint' | 'idle';
 export type RailPick = RailGroup | 'all';
@@ -51,4 +52,4 @@ export function foldShift<T>(rows: readonly T[], open: boolean, keep: (x: T) => 
   return open ? { show: [...rows], hid: [] } : { show: rows.filter(keep), hid: rows.filter((x) => !keep(x)) };
 }
 /** 접힌 줄 미리 보기: 앞 셋 이름 · 「외 n」 */
-export const foldPeek = (names: readonly string[], max = 3) => (names.length > max ? `${names.slice(0, max).join(' · ')} 외 ${names.length - max}` : names.join(' · '));
+export const foldPeek = (names: readonly string[], max = 3) => (names.length > max ? `${names.slice(0, max).join(' · ')} ${langPref() === 'en' ? '+' : '외 '}${names.length - max}` : names.join(' · '));   // 이름 칸은 translate="no" 라 영어 「+n」 은 여기서(R41)

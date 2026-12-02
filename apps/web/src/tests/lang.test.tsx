@@ -53,6 +53,22 @@ describe('사전 · 규칙', () => {
   });
 });
 
+describe('R41 영어판 잔류(12/03 영어 PC 화면 전수)', () => {
+  it('일정 폭 · 찾기 · 지도 받기 · 로봇 설정 · 빈 휴지통 글', () => {
+    expect(['하루', '일정 폭', '임무 · 지점 찾기', '3D 지도 받기 (.glb)', '평면도 받기 (.png)', '운용', '지금 연결 안 됨', 'Wi-Fi 바꾸기', '지운 항목 0 개', '보관한 로봇 0 대'].map((k) => en(k)))
+      .toEqual(['Day', 'Schedule span', 'Find missions · points', 'Download 3D map (.glb)', 'Download floor plan (.png)', 'Operations', 'Not connected now', 'Change Wi-Fi', '0 deleted items', '0 archived robots']);
+  });
+  it('임무 지도 카드 「현장 · 임무 n · 로봇 n」 · 현장 이름(서버 값)은 그대로', () => {
+    expect(en('큰 공장 · 임무 0 · 로봇 2')).toBe('큰 공장 · Missions 0 · Robots 2');
+  });
+  it('접힌 줄 미리 보기 「외 n」 은 영어면 「+n」', async () => {
+    const { foldPeek } = await import('../screens/u4/railgroup');
+    expect(foldPeek(['K-09', 'K-10', 'K-11', 'K-12'])).toBe('K-09 · K-10 · K-11 외 1');
+    act(() => setLang('en'));
+    expect(foldPeek(['K-09', 'K-10', 'K-11', 'K-12'])).toBe('K-09 · K-10 · K-11 +1');
+  });
+});
+
 describe('조종 단추 글 「조종」 · 「다시 시작」 · 확인 창 · 이어 가기 안내', () => {
   it('화면 글(robotact · run.tsx · phone.ts RESUME_REJECTED · screens/sim.tsx)이 모두 사전 · 규칙에 있음', async () => {
     const { RESTART_ASK, RESTART_TEXT } = await import('../robotact');

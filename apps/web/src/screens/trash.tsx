@@ -69,7 +69,7 @@ export function Trash(c: Pick<Ctx, 'cancel'> & { refresh?: () => void }) {
       <button type="button" className="btn" disabled={busy} onClick={() => run(x, false)}>복원</button>
       <button type="button" className="btn" disabled={busy} onClick={() => { setAsk(x); setMsg(null); }}>완전 삭제</button>
     </li>)}</ul>
-    {items && !items.length && !err && <div className="fh-row" style={{ justifyContent: 'center' }}><EmptyArt kind="archive" w={168} /><p className="lv-note" data-empty>휴지통이 비었습니다.</p></div>}
+    {items && !items.length && !err && <div className="fh-row" style={{ justifyContent: 'center' }}><EmptyArt kind="archive" w={168} /><p className="lv-note" data-empty>지운 항목 0 개</p></div>}
     {err && <div className="fh-row"><p className="fh-msg" role="alert">휴지통을 받지 못했습니다. {err}</p><button type="button" className="btn" onClick={() => setN((k) => k + 1)}>다시 시도</button></div>}
     {!items && !err && <p className="lv-note" role="status">휴지통을 불러오는 중…</p>}
   </section>
