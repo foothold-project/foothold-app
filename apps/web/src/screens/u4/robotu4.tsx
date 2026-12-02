@@ -72,6 +72,8 @@ import { ISLAND_CAUTION_MS, ISLAND_DONE_MS, ISLAND_WARN_MS, ISLE_IC, TOAST_MS, h
 import { stageRect, sx, sy } from '../../stage';
 import { useSiteTop } from '../../proto/site-top';
 import { attach, factoryFrame, site, siteKey } from './simcam';
+import { useSimDepth, useSimLidar } from './simsense';
+import { useLidarAccum } from '../../lidaracc';
 import { beforeRun, nextIdx, remaining, ro, runOf, useRoute, type Route, type Run } from './route';
 import { STATUS as RUN_STATUS } from '../missionrun';
 import '../../proto/ui.pv.css';
@@ -426,11 +428,13 @@ export const VOICE_CARD_MS = 6000;
 export const MODE_NEED_DRIVE = '조종을 시작해야 걷기 모드를 바꿀 수 있습니다.';
 const NoFeed = ({ ch }: { ch: 'rgb' | 'depth'; why?: string }) => <FeedNone ch={ch} />;   // 카메라 · 깊이 칸 = 글 없이 흐린 카메라 꼴(W171 · W172 · 빈 상태 글 금지 · 읽기 도구에만 「… 신호 없음」 · 까닭 덧줄 없음)
 /** sim = 시뮬 · 데모(r.sim): 서버가 깊이를 보내지 않아 받기 칸 대신 이름 붙은 빈칸(D7 · 소켓도 열지 않음 — drivemedia SIM_CH) · see = 조종 관문 없이 보기(s20) */
-const Feed = ({ fs, ch, big, can, sim, see }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
-  : sim && simMedia.on ? <FeedNone ch="depth" label={SIM_DEPTH_NONE} />   // W172: 이름 붙은 빈칸(D7)도 글 없이 그림만 · 읽기 도구에만 「깊이 · 서버가 아직 보내지 않음」
+/** simF = 시뮬 · 데모 깊이(A3 · simsense: 현장 3D 에서 잰 거리 → 실기 V2 와 같은 그림 · 숫자). 현장 3D 가 없는 지도판이면 null → 예전 빈칸 */
+const Feed = ({ fs, ch, big, can, sim, see, simF = null }: { fs: Feeds; ch: 'depth'; big: boolean; can: boolean; sim: boolean; see?: boolean; simF?: DriveFeed | null }) => (!(can || see) ? <NoFeed ch={ch} why={VIEW_ONLY} />
+  : sim && simMedia.on ? (simF ? <DriveView f={simF} ch="depth" big={big} quiet /> : <FeedNone ch="depth" label={SIM_DEPTH_NONE} />)   // W172: 이름 붙은 빈칸(D7)도 글 없이 그림만 · 읽기 도구에만 「깊이 · 서버가 아직 보내지 않음」
   : <DriveView f={fs[ch]} ch={ch} big={big} under={hasPicture(fs.rgb) ? fs.rgb.img || undefined : undefined} quiet />);   // 깊이 겹쳐 보기 밑 = 앞 카메라 그림(W69) · 그림 없으면 FeedNone(W172)
 /** compact = 작은 칸(점만 · 이름은 칸 아래 「라이다」 · 조정 23:39) */
-const Lidar = ({ fs, can, see, compact = false, sim = false, go2 = null }: { fs: Feeds; can: boolean; see?: boolean; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={fs.lidar} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
+/** feed = 그릴 판(A3): 실기는 받은 odom 판을 쌓은 것(lidaracc), 시뮬 · 데모는 현장 3D 에서 잰 점을 쌓은 것(simsense) · 둘 다 없으면 받은 판 그대로 */
+const Lidar = ({ feed, compact = false, sim = false, go2 = null }: { feed: DriveFeed; compact?: boolean; sim?: boolean; /** 받은 관절 · 기울기(W61 · 라이다 속 모형도 실제 자세) */ go2?: Go2Pose }) => <LidarMap feed={feed} go2={go2} real={!sim} empty="" bare compact={compact} rear={false} wide={!compact} />;   // 「뒤 2 m」 따로 없음(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180)   // 점이 없으면 점 없는 판(바닥 · 모형) 그대로 · 글 없음(W171)
 
 /** 시뮬 시점 칸: 렌더러 하나(simcam)에 붙여 서버 위치에서 본 현장을 그린다. 못 그리면 「카메라 신호 없음 · 까닭」 */
 function SimCam({ v, pose, sim }: { v: MapVersion; pose: { x: number; y: number; yaw: number }; sim: boolean }) {
@@ -1444,7 +1448,12 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 큰 칸이 카메라면 임무 전은 라이다, 임무 중은 지도(W48 · 임무 중은 지도를 씀)
   const rear = zoom && vw === 'rgb' && (r.sim === true || demo || recallRear);
   const subV: View = aligning ? 'lidar' : vw !== 'rgb' || (rear && recallRear && realBot) ? 'rgb' : noMap ? 'lidar' : 'map';
-  const small = subV === 'lidar' ? <Lidar fs={fs} can={can} see={see} compact sim={!!r.sim} go2={pose} /> : map;
+  // A3 라이다 · 깊이(팀장 12/02 14:30): 실기 = 받은 odom 판을 쌓음 · 시뮬 · 데모 = 시뮬 시점과 같은 현장 3D · 같은 서버 자리에서 재어 쌓음(현장 3D 가 없으면 받은 판)
+  const simBody = r.sim === true && simMedia.on && (can || see), l0 = b.loc;
+  const at = l0 && l0.x != null && l0.y != null && l0.yaw != null ? { x: l0.x, y: l0.y, yaw: l0.yaw } : null;
+  const simLidar = useSimLidar(simBody ? b.v : null, at, simBody && (vw === 'lidar' || subV === 'lidar'), r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody && vw === 'depth');
+  const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
+  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={pose} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
   const camera = <Cam fs={fs} big={mainCamera} can={can} see={see} b={b} demo={demo} sim={!!r.sim} />;
@@ -1760,7 +1769,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar fs={fs} can={can} see={see} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} />}</div>}
+        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}</div>}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
         role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}

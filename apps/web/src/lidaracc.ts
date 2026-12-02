@@ -1,0 +1,66 @@
+// 로봇 탭 라이다 칸 누적(A3 · 팀장 12/02 14:30 「Point-LIO 가 보여 주던 것처럼」): 지도 기준(frame odom · map) 판의 점을 ACC_CELL 칸 하나에 점 하나로 쌓는다.
+// 실기는 받은 odom 판(agent deskew + pose)을, 시뮬 · 데모는 simsense.ts 가 현장 3D 에서 잰 점을 넣는다. 색은 lidar3d 높이 색 그대로(값 수정 없음).
+// 몸 좌표 판(lidar_link · 시뮬 body)은 자리가 없어 쌓지 않고 받은 그대로. 칸이 ACC_CAP 를 넘으면 가장 오래된 칸부터 비운다. 그림만 · 명령 0.
+import { useMemo, useRef } from 'react';
+import type { DriveFeed } from './drivemedia';
+
+/** 쌓는 칸 한 변(m) · 칸 수 상한(lidar3d CAP_BIG 200 000 아래) */
+export const ACC_CELL = 0.1, ACC_CAP = 150_000;
+/** 칸 열쇠: x · y 는 ±52 km(20 비트) · z 는 ±102 m(11 비트) · 51 비트라 수 하나로 정확 */
+const XY = 2 ** 19, Z = 2 ** 10;
+/** 판 번호는 모든 고리가 함께 센다(로봇을 바꿔도 lidar3d 가 옛 번호와 헷갈리지 않게) */
+let VER = 0;
+export const cellKey = (x: number, y: number, z: number) => {
+  const i = Math.floor(x / ACC_CELL) + XY, j = Math.floor(y / ACC_CELL) + XY, k = Math.floor(z / ACC_CELL) + Z;
+  return i < 0 || j < 0 || k < 0 || i >= 2 * XY || j >= 2 * XY || k >= 2 * Z ? -1 : (i * 2 * XY + j) * 2 * Z + k;
+};
+
+/** 칸 고리: 새 칸은 cur 자리에 쓰고, 가득 차면 그 자리에 있던 가장 오래된 칸을 지운다 */
+export class Accum {
+  readonly xyz: Float32Array;
+  n = 0;
+  ver = 0;
+  private keys: Float64Array;
+  private at = new Map<number, number>();
+  private cur = 0;
+  constructor(readonly cap = ACC_CAP) { this.xyz = new Float32Array(cap * 3); this.keys = new Float64Array(cap).fill(-1); }
+  /** 지도 기준 점 n 개를 넣는다. 이미 있는 칸은 새 자리로 덮음(움직인 물체가 남지 않게). 새로 생긴 칸 수 */
+  add(xyz: ArrayLike<number>, n: number) {
+    let fresh = 0;
+    for (let p = 0; p < n; p++) {
+      const x = xyz[p * 3], y = xyz[p * 3 + 1], z = xyz[p * 3 + 2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      const key = cellKey(x, y, z);
+      if (key < 0) continue;
+      let s = this.at.get(key);
+      if (s === undefined) {
+        s = this.cur; this.cur = (this.cur + 1) % this.cap;
+        const old = this.keys[s];
+        if (old >= 0) this.at.delete(old); else this.n++;
+        this.keys[s] = key; this.at.set(key, s); fresh++;
+      }
+      this.xyz[s * 3] = x; this.xyz[s * 3 + 1] = y; this.xyz[s * 3 + 2] = z;
+    }
+    this.ver = ++VER;
+    return fresh;
+  }
+  clear() { this.at.clear(); this.keys.fill(-1); this.n = this.cur = 0; this.ver = ++VER; }
+}
+
+/** 쌓을 수 있는 판: 지도 기준이고 자리가 있음 */
+export const stackable = (f: Pick<DriveFeed, 'frame' | 'pose' | 'body'>) => !f.body && (f.frame === 'odom' || f.frame === 'map') && !!f.pose;
+
+/** 받은 판 → 쌓은 판(같은 로봇 · 같은 흐름 · 같은 기준인 동안). 새 판(ver)마다 한 번만 넣는다.
+ *  흐름(lidarStream · epoch)이나 기준이 바뀌면 비우고 다시. 쌓을 수 없는 판은 받은 그대로 */
+export function useLidarAccum(f: DriveFeed, robot: string): DriveFeed {
+  const st = useRef<{ acc: Accum; key: string; ver: number } | null>(null);
+  return useMemo(() => {
+    if (!stackable(f) || f.n <= 0) return f;
+    const key = `${robot}\n${f.lidarStream ?? ''}\n${f.frame}`;
+    if (!st.current) st.current = { acc: new Accum(), key, ver: -1 };
+    const s = st.current;
+    if (s.key !== key) { s.acc.clear(); s.key = key; s.ver = -1; }
+    if (f.ver !== s.ver) { s.acc.add(f.xyz, Math.min(f.n, Math.floor(f.xyz.length / 3))); s.ver = f.ver; }
+    return { ...f, xyz: s.acc.xyz, n: s.acc.n, ver: s.acc.ver, edge: undefined, lidarStream: undefined };
+  }, [f, robot]);
+}

@@ -38,7 +38,8 @@ export function camPose(l: { x: number; y: number; yaw: number }, floor: number)
   return { at: [l.x, l.y, z] as const, look: [l.x + c * 10, l.y + s * 10, z - Math.tan(CAM_PITCH) * 10] as const };
 }
 
-type Site = { scene: THREE.Scene; z: number; look?: (light: boolean) => number };
+/** floor = 바닥 밖을 채우는 4 km 한 장(그림용 · 거리 재기에서는 숨기고 z 평면으로 셈) */
+type Site = { scene: THREE.Scene; z: number; floor?: THREE.Object3D; look?: (light: boolean) => number };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
 export const siteKey = (v: MapVersion) => factoryTexture(v) ? 'factory' : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null;
@@ -53,13 +54,13 @@ function wrap(root: THREE.Object3D, z: number): Site {
   const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(30, -20, 60); scene.add(sun);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x161b21, roughness: 0.95 }));
   floor.position.z = z - 0.01; scene.add(floor);   // 시안 glb 는 땅판을 뺐다(site3d.js) · 모형 판도 바닥 밖은 비어 보이지 않게
-  if (!root.userData.tex) return { scene, z };
+  if (!root.userData.tex) return { scene, z, floor };
   // 관제처럼 공장 안에서는 거리 안개를 걷고, 지상에서 그늘지는 표면에는 중성 반사광을 보탠다.
   scene.fog = new THREE.Fog(0x0e1116, Math.hypot(FW, FH) / K, 2400);
   const fill = new THREE.AmbientLight(0xffffff, 1.15); scene.add(fill);
   const rim = new THREE.DirectionalLight(0x6fd6b8); rim.position.set(300, 500, 200); scene.add(rim);
   sun.position.set(-300, -400, 500);
-  return { scene, z, look: (light) => {
+  return { scene, z, floor, look: (light) => {
     const k = TEX_LOOK[light ? 'light' : 'dark'];
     (scene.background as THREE.Color).setHex(k.bg); scene.fog!.color.setHex(k.bg);
     floor.material.color.setHex(k.bg);
@@ -150,6 +151,39 @@ function tick(t: number) {
     if (Q.add(performance.now() - t0) && !Q.aa && Q.level === 1) { r.forceContextLoss(); r.dispose(); gl = undefined; return; }   // 1 단계: 다음 틱에 antialias 없는 렌더러
   }
 }
+/** 거리 재기(A3 · 시뮬 깊이 · 가상 라이다 · simsense.ts): 같은 렌더러로 현장을 작은 칸에 그리되 화소마다 카메라에서 그 면까지 거리(m)를 24 비트로 싣고 읽는다.
+ *  PROBE_MAX m 넘게 비거나(하늘) 아무것도 없으면 NaN. 줄 0 = 위. 렌더러 · 현장 상태(배경 · 안개 · 재질)는 원래대로 돌려놓는다 */
+export const PROBE_MAX = 60;
+//  거리는 깊이 버퍼(gl_FragCoord.z)에서 푼 축 거리를 싣고 CPU 에서 화소 방향 반지름 거리로 바꾼다. 바닥판(4 km 한 장)은 비스듬히 그리면 값이 깨져(실측 5293 swiftshader)
+//  재는 동안 숨기고 바닥 높이 s.z 평면과의 거리를 셈으로 넣는다(더 가까운 물체가 있으면 그것)
+const PROBE_NEAR = 0.05;
+const ENC = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { maxd: { value: PROBE_MAX }, n: { value: PROBE_NEAR } },
+  vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+  fragmentShader: 'uniform float maxd; uniform float n; void main() { float c = gl_FragCoord.z * 2.0 - 1.0; float z = 2.0 * n * maxd / (maxd + n - c * (maxd - n)); float v = clamp(z / maxd, 0.0, 0.999); vec3 e = fract(v * vec3(1.0, 255.0, 65025.0)); e.xy -= e.yz / 255.0; gl_FragColor = vec4(e, 1.0); }' });
+const WHITE = new THREE.Color(1, 1, 1), ray = new THREE.Vector3();
+let probeRt: THREE.WebGLRenderTarget | null = null, probeBuf = new Uint8Array(0);
+/** cam = 자리 · 방향을 맞춰 둔 카메라(화각 · 비율도) · w × h 화소 */
+export function probe(s: Site, cam: THREE.PerspectiveCamera, w: number, h: number): Float32Array | null {
+  const r = renderer();
+  if (!r) return null;
+  if (!probeRt || probeRt.width !== w || probeRt.height !== h) { probeRt?.dispose(); probeRt = new THREE.WebGLRenderTarget(w, h); probeBuf = new Uint8Array(w * h * 4); }
+  const sc = s.scene, bg = sc.background, fog = sc.fog, ov = sc.overrideMaterial, tm = r.toneMapping, fv = s.floor?.visible;
+  sc.background = WHITE; sc.fog = null; sc.overrideMaterial = ENC; r.toneMapping = THREE.NoToneMapping; if (s.floor) s.floor.visible = false;
+  cam.near = PROBE_NEAR; cam.far = PROBE_MAX; cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+  try { r.setRenderTarget(probeRt); r.render(sc, cam); r.readRenderTargetPixels(probeRt, 0, 0, w, h, probeBuf); }
+  finally { r.setRenderTarget(null); sc.background = bg; sc.fog = fog; sc.overrideMaterial = ov; r.toneMapping = tm; if (s.floor) s.floor.visible = fv!; }
+  const d = new Float32Array(w * h), ty = Math.tan((cam.fov * Math.PI) / 360), tx = ty * cam.aspect;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = ((h - 1 - y) * w + x) * 4, v = probeBuf[i] / 255 + probeBuf[i + 1] / 65025 + probeBuf[i + 2] / 16581375;
+    const u = (((x + 0.5) / w) * 2 - 1) * tx, t = (1 - ((y + 0.5) / h) * 2) * ty, l = Math.hypot(1, u, t);   // 축 거리 → 그 화소 방향 반지름 거리
+    const hit = v >= 0.995 ? NaN : v * PROBE_MAX * l;
+    ray.set(u / l, t / l, -1 / l).applyQuaternion(cam.quaternion);
+    const g = ray.z < -1e-6 ? (cam.position.z - s.z) / -ray.z : NaN;   // 바닥 평면
+    d[y * w + x] = g > 0 && g <= PROBE_MAX && !(hit <= g) ? g : hit;
+  }
+  return d;
+}
+export type { Site };
 /** 칸 하나를 붙인다. 돌려받은 set 으로 자리 · 현장을 바꾸고 drop 으로 뗀다. WebGL 이 없으면 null */
 export function attach(cv: HTMLCanvasElement) {
   if (typeof WebGLRenderingContext === 'undefined' || !renderer()) return null;

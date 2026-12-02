@@ -89,6 +89,8 @@ export function edgeTexture(line = 'rgba(0,0,0,0.55)') {
 export const robotOf = (f: DriveFeed): Pose | null => f.pose ?? (f.frame === 'lidar_link' ? { x: 0, y: 0, z: 0, yaw: 0 } : null);
 /** 3인칭 시점: 로봇 뒤 BACK m(「뒤 2 m」 · W73) · 위 UP m 에서 로봇 앞 AHEAD m 를 본다 */
 const BACK = 2, UP = 1.6, AHEAD = 1.5;
+/** 넓게(wide · A3 로봇 탭 큰 라이다 칸): 쌓은 점(lidaracc · Point-LIO 결)이 둘레 · 높은 곳까지 보이게 뒤 · 위로 물러나 로봇 조금 앞을 본다 · 점은 조금 크게 */
+const WIDE_BACK = 7, WIDE_UP = 5.5, WIDE_AHEAD = 2, WIDE_DOT = 2.2;
 /** «위» 높이 · «3D» 비스듬히 보는 거리(m) */
 const TOP_H = 12, ISO = 5;
 
@@ -126,7 +128,7 @@ type Blk = { o: THREE.Object3D; pos: Float32Array; col: Float32Array; k: number;
 /** ratio = 그리는 픽셀 비율 상한(기본 2 — 그대로). 실기 직결 조종은 1: 큰 화면 교환 때 다시 그리는 비용이 조종 명령 주기를 막지 않게(RV-455 1).
  *  legend = 칸 안 색 범례(작은 칸이 아니면 기본으로). views = 시점 단추 셋(따라 · 위 · 3D, U1-08). 「보기」 줄이 따로 있는 LidarMap · 저장 지도는 끄고 옛 «로봇 뒤에서 보기» 하나 */
 /** compact = 로봇 탭 작은 칸: 점을 가리는 «센서 잔상» 단추 · «자세 정보 없음» · 높이 범례를 빼고 점만(조정 23:39). 끌기 · 상한 등 나머지는 small 과 따로 */
-export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean }) {
+export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legend = !small && !compact, look = 'points', go2 = null, views = true, real = false, rear = true, wide = false }: { feed: DriveFeed; small: boolean; onFail: () => void; ratio?: number; compact?: boolean; legend?: boolean; look?: Look; go2?: Go2Pose; views?: boolean; /** 실기 = 자세 떨림 거르기(steady · W71) */ real?: boolean; /** 「뒤 2 m」(RearBack) 되돌림 단추. 로봇 탭은 false(시점 = 앞 / 뒤 한 단추 · APPROVED-SIAN 15 · W180) */ rear?: boolean; /** 넓게 보기(WIDE_* · A3) */ wide?: boolean }) {
   const host = useRef<HTMLDivElement>(null), cur = useRef(feed), joints = useRef(go2), [mode, setMode] = useState<Mode>('chase'), again = useRef(() => {}), aim = useRef((_: 'top' | 'free') => {}), [narrow, setNarrow] = useState(false), first = useRef(look), relook = useRef((_: Look) => {}), stance = useRef(() => {}), home = useRef(() => {}), [moved, setMoved] = useState(false), realR = useRef(real);
   realR.current = real;
   const [sensorTrail, setSensorTrail] = useState<string | null>(null);
@@ -226,7 +228,7 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
     const sun = new THREE.DirectionalLight(0xffffff, 0.9); sun.position.set(-2, -3, 8); scene.add(sun);
     // BLOCK 개씩 묶음. 상자 행렬은 InstancedMesh 가 단위 행렬로 깔아 두고, 판마다 이동 자리만 채운다
     const mat = new THREE.MeshLambertMaterial({ map: edgeTexture('rgba(0,0,0,0.35)') }), cube = new THREE.BoxGeometry(CELL_M, CELL_M, CELL_M);
-    const dot = new THREE.PointsMaterial({ size: 1.5, sizeAttenuation: false, vertexColors: true });   // 저장 지도 점(voxel3d DOT_PX)과 같은 작은 점
+    const dot = new THREE.PointsMaterial({ size: wide ? WIDE_DOT : 1.5, sizeAttenuation: false, vertexColors: true });   // 저장 지도 점(voxel3d DOT_PX)과 같은 작은 점
     // 모서리 층(RB-LIDAR-EDGEWEB): 같은 재질 종류로 큰 점·큰 상자 한 묶음 — 큰 점(테두리 색)을 먼저 그려 가운데는 보통 점(높이 색)이 덮는다 = 테두리 두른 점
     const bigDot = new THREE.PointsMaterial({ size: EDGE_PX, sizeAttenuation: false, vertexColors: true }), bigCube = new THREE.BoxGeometry(CELL_M * EDGE_SCALE, CELL_M * EDGE_SCALE, CELL_M * EDGE_SCALE);
     const boxes = new THREE.Group(), blocks: Blk[] = [];
@@ -331,7 +333,8 @@ export function Lidar3D({ feed, small, onFail, ratio = 2, compact = false, legen
       const r = v.r ?? { x: 0, y: 0, z: 0, yaw: 0 }, c = Math.cos(r.yaw), s = Math.sin(r.yaw);
       if (v.mode === 'top') return { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - c * 0.01, r.y - s * 0.01, r.z + TOP_H) };
       if (v.mode === 'free') return v.fixed = { look: new THREE.Vector3(r.x, r.y, r.z), cam: new THREE.Vector3(r.x - (c - s) * ISO * 0.7, r.y - (s + c) * ISO * 0.7, r.z + ISO) };
-      return { look: new THREE.Vector3(r.x + c * AHEAD, r.y + s * AHEAD, r.z), cam: new THREE.Vector3(r.x - c * BACK, r.y - s * BACK, r.z + UP) };
+      const [bk, up, ah] = wide ? [WIDE_BACK, WIDE_UP, WIDE_AHEAD] : [BACK, UP, AHEAD];
+      return { look: new THREE.Vector3(r.x + c * ah, r.y + s * ah, r.z), cam: new THREE.Vector3(r.x - c * bk, r.y - s * bk, r.z + up) };
     };
     /** 카메라 = 기본 시점 + 손댄 몫(orbit3 orbitCam · 자세가 바뀌어도 몫은 그대로) */
     const place = () => {
