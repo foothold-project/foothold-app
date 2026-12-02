@@ -434,14 +434,14 @@ describe('임무 탭(W2)', () => {
     expect(small('k6')).toBe('데모 · 점검');
     expect(small('r2')).toBe('시뮬 · 비어 있음');
   });
-  it('예상(POST /estimates): 로봇 · 걷기 모드를 고르기 전엔 숫자 없음 · 고르면 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = 다음 일정 없음', async () => {
+  it('예상(POST /estimates): 쓸 수 있는 첫 로봇 · START 를 미리 골라 바로 예상 끝 · 여유 · 끝 배터리 · 걷기 + 할 일, 시뮬 실측이면 「시뮬에서 잰 값」, 여유 null = 다음 일정 없음', async () => {
     await mount('#/missions');
-    for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
-    expect(calls.filter((c) => c.path === '/estimates')).toEqual([]);
-    expect($('[data-est-why]')!.textContent).toContain('로봇과 걷기 모드를 고르면');
-    await click($('[data-robot="r1"]'));
-    expect(calls.filter((c) => c.path === '/estimates')).toEqual([]);   // 걷기 모드도 골라야
-    await click($('[data-mode="START"]'));
+    // 팀장 12/02: 빈 칸에 「없음」 글 금지 · 기본 운행 모드 START → 첫 FREE 로봇(r1) · START 가 눌린 채로 예상을 받음
+    expect($('[data-robot="r1"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-mode="START"]')!.getAttribute('aria-pressed')).toBe('true');
+    for (const e of $$('[data-est]')) expect(e.textContent).not.toBe('없음');
+    await click($('[data-mode="START"]'));   // 다시 눌러도 풀리지 않음(풀면 다시 「없음」 칸이 됨)
+    expect($('[data-mode="START"]')!.getAttribute('aria-pressed')).toBe('true');
     const b = last(calls.filter((c) => c.path === '/estimates'))!.body!;
     expect(b).toMatchObject({ scenario_id: 's1', scenario_version: 1, robot_id: 'r1', gait: 'start' });
     expect(typeof b.start).toBe('string');
@@ -469,15 +469,15 @@ describe('임무 탭(W2)', () => {
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);
   });
 
-  it('W27 u6_1 예상 칸: 고르기 전 「없음」 이 보임(빈칸 아님) · 서버 예상에 끝 배터리가 없으면 「없음」 + 까닭 한 줄', async () => {
+  it('W27 u6_1 예상 칸: 「없음」 글 없음(팀장 12/02 · 기본 로봇 · START 로 바로 값) · 서버 예상에 끝 배터리가 없으면 「모름」 + 까닭 한 줄', async () => {
     expect(u6AppCss).not.toMatch(/\.u6-est\.none b\{visibility:hidden\}/);   // 값 자리를 숨기지 않는다
     fresh(); srv.est = { ...EST, end_battery_pct: null };   // 혼자 돌려도(-t) srv 가 있게
     await mount('#/missions');
-    for (const e of $$('[data-est]')) expect(e.textContent).toBe('없음');
+    for (const e of $$('[data-est]')) expect(e.textContent).not.toBe('없음');
     await setTime('end', '23:50');   // 마감 넘음 줄이 까닭 자리를 먼저 쓰지 않게
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-est="eta"]')!.textContent).toBe(new Date(EST.eta).toTimeString().slice(0, 5));
-    expect($('[data-est="battery"]')!.textContent).toBe('없음');
+    expect($('[data-est="battery"]')!.textContent).toBe('모름');
     expect($('[data-bat-why]')!.textContent).toContain('배터리');
   });
   it('W29 u6_1 예상 칸: 끝 배터리 없음과 혼잡 겹침이 한 응답에 같이 오면 두 줄 다 보임(GATE 6dfb9a64) · 영어 사전으로 한글 0', async () => {
@@ -485,7 +485,7 @@ describe('임무 탭(W2)', () => {
     await mount('#/missions');
     await setTime('end', '23:50');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
-    expect($('[data-est="battery"]')!.textContent).toBe('없음');
+    expect($('[data-est="battery"]')!.textContent).toBe('모름');
     const busy = $('[data-busy-overlap]')!, bat = $('[data-bat-why]')!;
     expect(busy).not.toBeNull(); expect(bat).not.toBeNull();
     for (const t of [busy.textContent!, bat.textContent!]) { const e = en(t); expect(e, t).not.toBeNull(); expect(e!, t).not.toMatch(/[가-힣]/); }
@@ -503,8 +503,8 @@ describe('임무 탭(W2)', () => {
 
   it('W4 ④ 혼잡 시간 겹침(예상 busy_overlaps): 알리기만 · 일정에 추가 단추는 그대로 켜짐 · 옛 서버(칸 없음)는 줄 없음', async () => {
     await mount('#/missions');
+    srv.est = { ...EST, eta: at(12, 40), busy_overlaps: [{ label: '점심', start: at(12, 0), end: at(13, 0) }] } as Estimate;   // 로봇 · START 는 이미 골라져 있어 시각을 바꿀 때 받음
     await setTime('end', '13:30'); await setTime('start', '12:00');
-    srv.est = { ...EST, eta: at(12, 40), busy_overlaps: [{ label: '점심', start: at(12, 0), end: at(13, 0) }] } as Estimate;
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     const hm = (iso: string) => new Date(iso).toTimeString().slice(0, 5);
     expect($('[data-busy-overlap]')!.textContent).toBe(`혼잡 시간과 겹침 · 점심 ${hm(at(12, 0))}~${hm(at(13, 0))} · 그래도 넣을 수 있습니다`);
@@ -516,10 +516,9 @@ describe('임무 탭(W2)', () => {
 
   it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 실제 로봇 시작 전 점검', async () => {
     await mount('#/missions'); await click($('[data-span="day"]'));
-    expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);   // 로봇 · 걷기 모드 전
     expect($<HTMLButtonElement>('[data-rehearse]')!.disabled).toBe(false);   // 모의 실행 = 하루 모의 실행(시뮬 로봇이 있어야)
-    await setTime('end', '11:00'); await setTime('start', '10:30');
     srv.est = { ...EST, eta: at(10, 57) };
+    await setTime('end', '11:00'); await setTime('start', '10:30');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     srv.conflict = ['sl1'];
     await click($('[data-schedule-add]'));
@@ -603,7 +602,7 @@ describe('임무 탭(W2)', () => {
     expect($('[data-band]')!.textContent).toContain('모의 실행 · 시뮬 · 1 배');
     expect($('[data-band] .u6-bandsub')!.style.color).toBe('');   // 덧글 색은 판별 칸에서
     expect($('[data-locked] .on')!.textContent).toBe('1 배');
-    expect($$('[data-ticks] span span').map((e) => e.textContent)).toEqual(['08:30', '08:40', '08:50', '09:00']);
+    expect($$('[data-ticks] span span').map((e) => e.textContent)).toEqual(['08:30', '08:47', '09:03', '09:20']);   // 마감 = 시작 + 임무 약 분(10 분 올림 · B4 12/02)
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);   // 화면만 열고 보내지 않음
   });
   it('값이 없을 때 「없음 분」 · 「없음 %」 가 나오지 않음: 새 임무 걷기 모드는 「예상 시간 · 미확인」, 편집기 이 임무 칸은 단위를 뺌', async () => {
@@ -633,18 +632,21 @@ describe('임무 탭(W2)', () => {
     expect(est('sport')).toBe('1 km 에 약 22 분');
     expect(en('1 km 에 약')).toBe('Per 1 km, about'); expect(en('경로가 아직 없어 1 km 기준')).toBe('No route yet · per 1 km'); expect(en('시뮬에서 잰 값')).toBe('Measured in sim');
   });
-  it('W16 u6_3 ~ u6_5: 로봇을 안 고른 편집기 이 임무 칸 = 미리 확인 길이 · 걷기 모드별 약 범위 · 예상 끝 범위, 배터리는 「없음」 + 까닭', async () => {
+  it('W16 u6_3 ~ u6_5: 로봇을 안 고른 편집기 이 임무 칸 = 미리 확인 길이 · 기본 START 약 값 · 예상 끝, 배터리는 「없음」 + 까닭', async () => {
     previewLen = 1200;
+    srv.avail = srv.avail.map((a) => ({ ...a, state: 'BUSY' }));   // 쓸 수 있는 로봇이 없어 기본 로봇을 고르지 못한 때(B4 12/02 기본 고름)
+    keptMission.robot = '';
     await mount('#/missions');
     await click($('[data-edit-mission]')); await flush();
     await act(async () => { await new Promise((r) => setTimeout(r, 450)); }); await flush();   // 미리 확인은 손을 멈춘 뒤 400 ms(useDraftRoute)
     expect($('[data-plan-len]')!.textContent).toBe('1.20');
     // W65 · mai 12:31 시뮬 실측: 로봇을 안 고른 «약» 범위를 다시 보임. 1200 m ÷ 0.76 · 0.38 m/s = 26 ~ 53 분 (+ 할 일 분)
-    expect($('[data-plan-walk]')!.textContent).toMatch(/^26~53 \+ \d+$/);
-    expect($('[data-plan-eta]')!.textContent).toMatch(/^\d\d:\d\d~\d\d:\d\d$/);
+    // B4 12/02: 걷기 모드는 기본 START 가 골라져 있어 범위 대신 START 값(1200 m ÷ 0.47 m/s = 43 분 + 할 일 분)
+    expect($('[data-plan-walk]')!.textContent).toMatch(/^43 \+ \d+$/);
+    expect($('[data-plan-eta]')!.textContent).toMatch(/^\d\d:\d\d$/);
     expect($('[data-sim-measured]')!.textContent).toBe('시뮬에서 잰 값');
     expect($('[data-plan-bat]')!.textContent).toBe('없음'); expect($('[data-plan-bat-why]')!.textContent).toBe('로봇 고르지 않음');   // 시작 배터리를 몰라 배터리 소모 표를 셈에 쓰지 않음
-    expect($('[data-plan-why]')!.textContent).toBe('로봇 고르기 전 · 걷기 모드별 범위');
+    expect($('[data-plan-why]')!.textContent).toBe('로봇 고르기 전 값');
     expect($$('[data-about]').length).toBe(2);
     expect(en('약')).toBe('about'); expect(en('로봇 고르기 전 · 걷기 모드별 범위')).toMatch(/^Before robot/);
   });
@@ -808,8 +810,8 @@ describe('임무 탭(W2)', () => {
 
   it('마감 넘음: 예상 끝이 고른 마감보다 늦으면 빨간 한 줄 마감 넘음 · 예상 끝 HH:MM + 일정에 추가 막음, 안이면 풀림', async () => {
     await mount('#/missions');
-    await setTime('end', '10:30'); await setTime('start', '10:00');
     srv.est = { ...EST, eta: at(10, 50), margin_s: null };
+    await setTime('end', '10:30'); await setTime('start', '10:00');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-late]')!.textContent).toBe('마감 넘음 · 예상 끝 10:50');
     expect($('[data-late]')!.className).toContain('mt-bad');
@@ -823,9 +825,9 @@ describe('임무 탭(W2)', () => {
   it('지난 시각: 처음 값은 다음 30분 칸, 지금보다 이른 시작은 한 줄 + 일정에 추가 막음', async () => {
     await mount('#/missions');
     expect($<HTMLInputElement>('[data-start]')!.value).toBe('08:30');
-    expect($<HTMLInputElement>('[data-end]')!.value).toBe('09:00');
-    await setTime('start', '07:00');
+    expect($<HTMLInputElement>('[data-end]')!.value).toBe('09:20');   // 마감 = 시작 + 첫 임무 약 분(10 분 올림 · B4 12/02)
     srv.est = { ...EST, eta: at(7, 27) };
+    await setTime('start', '07:00');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-past]')!.textContent).toContain('지난 시각');
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);
@@ -834,8 +836,8 @@ describe('임무 탭(W2)', () => {
   });
 
   it('예상이 없으면(오기 전 · 오류) 마감 넘음을 볼 수 없어 넣지 않는다 · 까닭 한 줄', async () => {
-    await mount('#/missions');
     srv.est = null;
+    await mount('#/missions');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-est-why]')!.textContent).toContain('예상을 받지 못했습니다');
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);
@@ -847,8 +849,8 @@ describe('임무 탭(W2)', () => {
 
   it('폼을 열어 둔 채 시각이 지나면(분마다 다시 잼) 그 시작은 지난 시각으로 막힌다', async () => {
     await mount('#/missions');
-    await setTime('start', '08:10'); await setTime('end', '09:00');
     srv.est = { ...EST, eta: at(8, 37) };
+    await setTime('start', '08:10'); await setTime('end', '09:00');
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
     expect($('[data-past]')).toBeNull();
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(false);

@@ -138,7 +138,7 @@ export function Map3D({ v, robots, missing, still, factory = false, top = false,
         cam.up.set(0, 0, 1);
         const z = floorZ(root, v);   // 무리에 넣기 전(glTF 좌표의 y = world z)
         const model = worldGroup(); model.add(root); scene.add(model);
-        const look = still ? mapLook(gl, scene, root, model, z, v, true) : undefined;
+        const look = still ? mapLook(gl, scene, root, model, z, v) : undefined;
         const box = still ? clayBox(model) : new THREE.Box3().setFromObject(model), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
         if (!still) {
           const hemi = new THREE.HemisphereLight(0xffffff, 0x8a8580, 1.6), sun = new THREE.DirectionalLight(0xffffff, 1.4);

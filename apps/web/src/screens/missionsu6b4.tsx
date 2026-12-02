@@ -24,6 +24,17 @@ export function codeOf(name: string): { code: string | null; title: string; area
   const rest = m ? m[2] : name.trim(), k = rest.indexOf(' · ');
   return { code: m ? m[1] : null, title: k > 0 ? rest.slice(0, k) : rest, area: k > 0 ? rest.slice(k + 3) : '' };
 }
+/** 자리 이름 앞부분: 「공정 F 가스 설비 둘레」 → 공정 F · 「서편 탱크 마당 2 · 구형 저장」 → 서편 탱크 마당 2 (첫 묶음에서 한 글자 표지까지, 없으면 두 낱말) */
+export function placeOf(area: string) {
+  const seg = area.split(' · ')[0].trim(), w = seg.split(/\s+/), i = w.findIndex((t, k) => k > 0 && /^[A-Z0-9]{1,2}$/.test(t));
+  return i > 0 ? w.slice(0, i + 1).join(' ') : w.length > 2 ? w.slice(0, 2).join(' ') : seg;
+}
+/** 같은 지도에 제목이 같은 임무(가스 측정 F-E · F-F · F-H)는 제목에 자리를 붙여 구별(등록 이름 「F-E 가스 측정 · 공정 F 가스 설비 둘레」 의 자리).
+ *  short = 오늘 일정 막대처럼 좁은 칸(25 분 막대 ≈ 글 네 자): 표지 + 제목 첫 낱말(「F-E 가스」). 겹치지 않으면 제목 그대로 */
+export function nameIn(name: string, all: string[]) {
+  const c = codeOf(name), dup = !!c.area && all.some((n) => n !== name && codeOf(n).title === c.title), place = dup ? placeOf(c.area) : '';
+  return { ...c, title: place ? `${c.title} · ${place}` : c.title, short: place ? `${c.code ? `${c.code} ` : ''}${c.title.split(' ')[0]}` : c.title };
+}
 /** 표지 칩(시안 s1 「F-A」): 기존 .u6-kind 와 같은 칩 꼴 · 테두리만 */
 export const Code = ({ c }: { c: string | null }) => (c ? <span className="u6-code" translate="no" data-code>{c}</span> : null);
 
@@ -98,7 +109,7 @@ export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: s
 
 /** s5 시작 전 점검(오른쪽 칸 · 시뮬 · 데모 · 실기 같음). 창을 띄우지 않아 「팝업이 뒤에 뜨는」 일이 없다(R-05).
  *  줄: 연결 · 배정 · 지도 판 · 로봇 상태 · 시작 자리 · 조종권(useRunGate 실제 값). 「지금 시작」 = 막힌 관문(배정 · 조종권 · 잠금)을 차례로 풀고 실행(R-04) */
-export function PreSide({ robot, scen, slot, user, cancel, close, place }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place }) {
+export function PreSide({ robot, scen, slot, user, cancel, close, place, all = [] }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place; /** 같은 지도 임무 이름(제목 겹침 구별) */ all?: string[] }) {
   const g = useRunGate(robot, scen, user, cancel);
   const [want, setWant] = useState(false), tried = useRef('');
   useEffect(() => { setWant(false); tried.current = ''; }, [robot.id, scen.id, slot.id]);
@@ -110,7 +121,7 @@ export function PreSide({ robot, scen, slot, user, cancel, close, place }: { rob
     if (g.act && !g.act.busy && tried.current !== g.act.label) { tried.current = g.act.label; g.act.run(); return; }
     if (!g.act && !g.sending && g.why && !/확인하는 중/.test(g.why)) setWant(false);
   }, [want, g.can, g.act?.label, g.act?.busy, g.why, g.sending, g.say]);   // eslint-disable-line react-hooks/exhaustive-deps
-  const { code, title } = codeOf(scen.name), started = !!g.own;
+  const { code, title } = nameIn(scen.name, all), started = !!g.own;
   const rows: { key: string; ok: boolean | null; label: string; text: string }[] = [
     ...g.rows.filter((r) => r.key === 'link'),
     { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '배정 없음 · 시작을 누르면 배정' : '배정을 확인하는 중' },

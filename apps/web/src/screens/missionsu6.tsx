@@ -25,11 +25,11 @@ import { Thumb } from './mapthumb';
 import { Map3D, modelOf } from './map3d';
 import { regionKey } from './u7/pick';
 import { FINISH } from './missions';
-import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Gait, type Plan, type Route } from './missiontab';
+import { GAIT_MEASURED, GAIT_TABLE, Guess, SimMeasured, busyOverlaps, roughEst, taskSeconds, KIND, MODES, STATE, slotLabel, hm, hourOf, isoAt, keptMission, mins, two, useMissionList, usePlan, useRoute, type Gait, type Plan, type Route } from './missiontab';
 import type { Rehearse as AtMap } from './keep';
 import { MissionPlan } from './missionsu6plan';
 import { Rehearse, Result } from './missionsu6run';
-import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, minOf, minText, roughMin, type MapCount } from './missionsu6b4';
+import { Code, DayRehearse, FollowChip, MapCard, MapPick, PreSide, RobotTags, TimeGrid, codeOf, gapAt, nameIn, minOf, minText, roughMin, type MapCount } from './missionsu6b4';
 import { has3D, MissionMap3D, route3, RouteView, useRouteView, viewPx, type Cam3, type Proj } from './missionsu6map3d';
 import { useTheme } from '../theme';
 import { en as toEnglish, useLang } from '../lang';
@@ -334,6 +334,14 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
     const st = minOf(p.start); p.setEnd(minText(Math.min(ins.to, st + Math.ceil(d / 10) * 10)));
   }, [ins?.robot, ins?.at, x?.id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const insRobot = ins ? c.robots.find((r) => r.id === ins.robot) : undefined;
+  // 팀장 12/02: 빈 칸에 「없음」 글 금지 · 기본 운행 모드 START → 쓸 수 있는 첫 로봇과 START 를 미리 골라 예상 끝 · 여유 · 끝 배터리가 바로 나오게
+  // 임무를 고르면 마감 = 시작 + 그 임무 «약» 분(10 분 올림): 기본 마감 그대로면 「마감 넘음」 빨간 줄이 먼저 보였음
+  useEffect(() => {
+    if (slot || ins || !x) return; const d = roughMin(x, m.jobs, (p.gait || 'start') as Gait); if (d == null) return;
+    p.setEnd(minText(Math.min(23 * 60 + 50, minOf(p.start) + Math.ceil((d + 1) / 10) * 10)));
+  }, [x?.id, !!slot, !!ins]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const free0 = p.avail?.find((a) => a.state === 'FREE' || a.state === 'CHARGING')?.robot_id;
+  useEffect(() => { if (slot) return; if (!p.gait) p.setGait('start'); if (!p.rid && free0) p.setRid(free0); }, [free0, p.rid, p.gait, !!slot]);   // eslint-disable-line react-hooks/exhaustive-deps
   return <>
     <List x={x} m={m} p={p} mi={mi} picking={picking} togglePick={() => setPicking((k) => !k)} select={select}
       edit={(id) => go({ at: 'plan', id, floor: route.floor, robot: p.rid, gait: p.gait })} add={() => go({ at: 'setup' })} />
@@ -350,12 +358,12 @@ function Main({ c, m, plan: p, route, go, fix, fixOff, setFixOff, rehearseFix, m
           onClick={() => setCam({ view: k, follow: null, stopped: k === 'top' })}>{k === 'top' ? '2D' : '3D'}</button>)}</span>}
         <FleetPill robots={c.robots} floor={route.floor} /></div>}
       {fix.running && <div className="g dk rrun u6-rrun" data-live-run><Ic d={IC.robot} s={16} />실제 로봇 실행 중 <span className="lab">{fix.running}</span></div>}
-      {x && <Stat x={x} route={route} est={p.est} />}
+      {x && <Stat x={x} route={route} est={p.est} jobs={m.jobs} gait={p.gait} />}
       {x && cam.view === 'tilt' && cam.follow != null && <FollowChip ws={pts} jobs={m.jobs} i={cam.follow} stopped={cam.stopped} go={(i) => setCam({ view: 'tilt', follow: i, stopped: true })} />}
       </>}
     </div>
     {showFix ? <Fix f={fix} close={() => setFixOff(true)} names={(id) => m.all?.find((y) => y.id === id)?.name} rehearse={rehearseFix} />
-      : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined} />
+      : slot && sr && sx ? <PreSide key={slot.id} robot={sr} scen={sx} slot={slot} all={(m.all ?? []).filter((y) => y.floor_ids[0] === sx.floor_ids[0]).map((y) => y.name)} user={c.user} cancel={c.cancel} close={unpick} place={route.place && sx.floor_ids[0] === route.place.floor.id ? route.place : undefined} />
       : <Side x={slot ? sx : x} robots={c.robots} p={p} slot={slot} ins={ins} insRobot={insRobot} m={m} pickScen={(id) => { m.setSel(id); setCam({ view: 'tilt', follow: null, stopped: false }); }}
         cancelIns={() => setIns(null)} rehearse={() => go({ at: 'day' })} preWhy={preWhy} unpick={unpick} />}
     <Day robots={c.robots} p={p} names={(id) => m.all?.find((y) => y.id === id)?.name} fix={showFix ? fix : null} made={made} ins={ins} busy={org.busy} floor={mi.floor} scens={m.all ?? []}
@@ -388,11 +396,13 @@ function Chips({ hide, flip, busy }: { hide: { route?: boolean; zone?: boolean }
 }
 
 /** 지도 아래 요약(길이 · 걷기 + 할 일 · 미리 확인) */
-function Stat({ x, route, est }: { x: Scenario; route: Route; est: Estimate | null }) {
-  const [n, u] = dist(x.est_distance_m), pr = route.pr;
+function Stat({ x, route, est, jobs, gait }: { x: Scenario; route: Route; est: Estimate | null; jobs: Record<string, Mission>; gait: string }) {
+  const [n, u] = dist(x.est_distance_m), pr = route.pr, task = taskSeconds(x.waypoints, jobs);
+  // 서버 예상 전에는 같은 표(걷기 모드 속도 · 할 일 초)로 낸 «약» 값(「없음」 글 대신 · 팀장 12/02)
+  const rough = !est && x.est_distance_m > 0 && task != null ? roughEst(x.est_distance_m, task, (gait || 'start') as Gait, '00:00') : null;
   return <div className="g dk stat" aria-label="경로 요약">
     <div><div className="lab">길이</div><span data-length>{x.est_distance_m > 0 ? <><b className="num">{n}</b> <small>{u}</small></> : <b className="num">없음</b>}</span></div>
-    <div><div className="lab">걷기 + 할 일</div><span data-walk-task>{est ? <><b className="num">{mins(est.walk_s)} + {mins(est.task_s)}</b> <small>분</small><Guess e={est} /></> : <b className="num">없음</b>}</span></div>
+    <div><div className="lab">걷기 + 할 일</div><span data-walk-task>{est ? <><b className="num">{mins(est.walk_s)} + {mins(est.task_s)}</b> <small>분</small><Guess e={est} /></> : rough ? <><small>약 </small><b className="num">{mins(rough.walk_s)} + {mins(rough.task_s)}</b> <small>분</small><SimMeasured /></> : <b className="num" style={{ fontSize: '15px' }}>계산 중</b>}</span></div>
     <div><div className="lab">미리 확인</div><b style={{ fontSize: '16px' }} className="row u6-check" data-check>{!x.waypoints.length ? '지점 없음'
       : !pr ? <span role="status">확인하는 중…</span>
       : pr.r ? <><span style={{ color: pr.r.reachable ? '#00c389' : '#ff4d4f', display: 'flex' }}><Ic d={pr.r.reachable ? IC.check : IC.warn} s={17} /></span>{pr.r.reachable ? ' 모두 갈 수 있음' : ' 갈 수 없는 지점이 있음'}</>
@@ -425,7 +435,7 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
     <MapCard place={mi.place} v={mi.place ? mi.vers[mi.place.floor.approved_version_id!] : null} missions={n.missions} robots={n.robots} open={picking} onClick={togglePick} />
     <label className="u6-find"><Ic d={<><circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" /></>} /><input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="임무 · 지점 찾기" aria-label="임무 · 지점 찾기" data-find /></label>
     {m.lost && <Why alert data-lost>주소의 임무를 찾을 수 없습니다. 지워졌을 수 있습니다 · 목록에서 고르세요.</Why>}
-    {shown.map((y) => { const on = y.id === x?.id, k = today(y.id), [d, u] = dist(y.est_distance_m), cd = codeOf(y.name), dm = roughMin(y, m.jobs);
+    {shown.map((y) => { const on = y.id === x?.id, k = today(y.id), [d, u] = dist(y.est_distance_m), cd = nameIn(y.name, m.list.map((z) => z.name)), dm = roughMin(y, m.jobs);
       return on ? <div key={y.id} className="mcard" style={{ margin: '4px 0 8px' }} draggable onDragStart={drag(y.id)}>
         <button type="button" className="row" style={{ justifyContent: 'space-between', marginBottom: '4px', width: '100%', gap: '8px' }} aria-pressed data-mission={y.id} onClick={() => select(y.id)}>
           <span className="row" style={{ gap: '8px', minWidth: 0 }}><Code c={cd.code} /><b style={{ fontSize: '16px' }} className="u6-ellip">{cd.title}</b></span>{y.archived_at && <span className="lab" data-trash>휴지통</span>}
@@ -451,7 +461,8 @@ function List({ x, m, p, mi, picking, togglePick, select, edit, add }: { x?: Sce
 
 /** 가용 한 줄 글: 바쁨 = 까닭 · 언제까지, 연결 전 · 끊김 = 관제 칩과 같은 판정(robotStatus) */
 export function stateText(a: RobotAvailability, robots: Robot[]) {
-  if (a.state === 'BUSY') return `${a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`;
+  // 바쁨 까닭이 임무 이름이면 표지만(「F-F 임무」 · 긴 자리 이름이 로봇 줄에서 잘리던 것 · 온 이름은 title)
+  if (a.state === 'BUSY') { const c = a.busy_label ? codeOf(a.busy_label) : null; return `${c?.code ? `${c.code} 임무` : a.busy_label ?? STATE.BUSY}${a.busy_until ? ` · ${hm(a.busy_until)}까지` : ''}`; }
   if (a.state !== 'OFFLINE') return STATE[a.state] ?? a.state;   // MAINTENANCE 「점검」 · 모르는 state 는 값 그대로
   const r = robots.find((y) => y.id === a.robot_id);
   return r && !r.online ? robotStatus(r).text : STATE.OFFLINE;
@@ -474,9 +485,11 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
   useEffect(() => { if (selectedIndex >= 0) setPage(Math.floor(selectedIndex / ROBOTS_PER)); }, [selectedIndex]);
   useEffect(() => setGrid(false), [ins?.robot, ins?.at, slot?.id]);
   const availabilityPage = Math.min(page, Math.max(0, Math.ceil(avail.length / ROBOTS_PER) - 1));
-  const cd = x ? codeOf(x.name) : null;
+  const cd = x ? nameIn(x.name, m.list.map((z) => z.name)) : null;
   const heading = ins ? '새로 넣기 · 빈 곳을 누르거나 임무를 끌어 놓음' : slot ? (english ? 'Scheduled mission' : '등록된 일정') : '일정에 추가';
   const crowd = e ? busyOverlaps(e) : [];
+  // 예상 전 자리 글(「없음」 대신 · 팀장 12/02): 받는 중 · 못 받음 · 고를 것
+  const wait = p.estErr ? '받지 못함' : !x ? '임무 고르기' : p.rid && p.gait ? '계산 중' : '로봇 고르기';
   const time = (k: 'start' | 'end') => (slot ? <span data-slot-time={k}>{hm(slot[k])}</span> : <TimeBox k={k} value={k === 'start' ? p.start : p.end} set={k === 'start' ? p.setStart : p.setEnd} />);
   // 새로 넣기: 그 빈 시간에 들어가는 임무(약 분 ≤ 빈 시간 · 이 지도 · 휴지통 뺌), 짧은 순
   const fit = ins ? m.list.filter((y) => !y.archived_at).map((y) => ({ y, d: roughMin(y, m.jobs, (p.gait || 'start') as Gait) })).filter((o) => o.d != null && o.d <= ins.to - Math.max(ins.at, minOf(p.start))).slice(0, 4) : [];
@@ -502,8 +515,8 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
     {flds}
     {ins ? <>
       <div className="lab" style={{ margin: '14px 0 8px' }}>이 빈 시간에 들어가는 임무</div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = codeOf(y.name), on = y.id === x?.id;
-        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span translate="no" className="u6-ellip">{c2.title}{c2.area ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="들어가는 임무">{fit.map(({ y, d }) => { const c2 = nameIn(y.name, m.list.map((z) => z.name)), on = y.id === x?.id;
+        return <button key={y.id} type="button" className={`rob${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pickScen(y.id)} data-fit={y.id}><Code c={c2.code} /><span translate="no" className="u6-ellip">{c2.title}{c2.area && !c2.title.includes(' · ') ? ` · ${c2.area.split(' · ')[0]}` : ''}</span><span className="r num">{d} 분</span></button>; })}
         {!fit.length && <Why>이 빈 시간에 들어가는 임무가 없습니다. 더 긴 빈 곳을 누르세요.</Why>}</div>
       {m.list.length > fit.length && fit.length > 0 && <div className="lab" style={{ marginTop: '6px' }}>더 긴 임무 {m.list.length - fit.length} 개는 목록에서 끌어 놓으면 들어가는지 봅니다</div>}
     </> : grid && !slot ? <TimeGrid p={p} robotName={robots.find((r) => r.id === p.rid)?.name} busy={(p.slots ?? []).filter((y) => y.robot_id === p.rid)} close={() => setGrid(false)} /> : <>
@@ -514,7 +527,7 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }} aria-label="로봇">
         {avail.slice(availabilityPage * ROBOTS_PER, availabilityPage * ROBOTS_PER + ROBOTS_PER).map((a) => { const free = a.state === 'FREE' || a.state === 'CHARGING', on = rid === a.robot_id;
           return <button key={a.robot_id} type="button" className={`rob ${on ? 'on' : free ? '' : 'off'}`} aria-pressed={on} data-robot={a.robot_id} data-state={a.state} disabled={!free || !!slot}
-            onClick={() => p.setRid(on ? '' : a.robot_id)}>
+            title={a.state === 'BUSY' && a.busy_label ? a.busy_label : undefined} onClick={() => p.setRid(a.robot_id)}>
             <i style={{ width: '8px', height: '8px', borderRadius: '50%', background: on ? '#00c389' : '#5e6662' }} /><span translate="no">{a.robot_name}</span>
             <small>{KIND_NAME[robotKind(a)]} · {stateText(a, robots)}</small>
             {free ? <span className="r num">{a.battery_pct == null ? '없음' : `${Math.round(a.battery_pct)} %`}</span>
@@ -525,16 +538,17 @@ function Side({ x, robots, p, slot, ins, insRobot, m, pickScen, cancelIns, rehea
       </div>}
       <div className="lab" style={{ margin: '14px 0 8px' }}>걷기 모드</div>
       {/* AME-2 도 고른다(lead 16:10 · W87). 모델 준비 전이면 서버가 확정 일정을 GAIT_NOT_READY 로 거절하고 그 글이 「일정에 넣지 못했습니다. …」 로 보인다 */}
-      <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(p.gait === g ? '' : g)}>{t}</button>)}</div>
+      <div className="mseg" role="group" aria-label="걷기 모드">{MODES.map(([t, g]) => <button key={g} type="button" className={gait === g ? 'on' : ''} aria-pressed={gait === g} disabled={!!slot} data-mode={t} onClick={() => p.setGait(g)}>{t}</button>)}</div>
     </>}
     {!slot &&
-    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '12px', padding: '10px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)' }} aria-label="예상">
-      <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: '22px' }} data-est="eta">{e ? hm(e.eta) : '없음'}</b>{e && <Guess e={e} />}</div>
-      <div><div className="lab" title="다음 일정까지 여유">여유</div><b className={`num${e?.margin_s != null && e.margin_s < 0 ? ' bad mt-bad' : ''}`} style={{ fontSize: e && (e.margin_s == null || e.margin_s < 0) ? '15px' : '22px' }} data-est="margin">
-        {!e ? '없음' : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : <>{mins(e.margin_s)}<small className="mu2"> 분</small></>}</b>{e && e.margin_s != null && e.margin_s >= 0 && <Guess e={e} />}</div>
-      <div><div className="lab">종료 시 배터리</div><b className="num" style={{ fontSize: '22px' }} data-est="battery">{e && e.end_battery_pct != null ? <>{Math.round(e.end_battery_pct)}<small className="mu2"> %</small></> : '없음'}</b>
-        {e && e.end_battery_pct != null && <Guess e={e} />}</div>
+    <div className={`row u6-est${e ? '' : ' none'}`} style={{ marginTop: '12px', padding: '10px 4px', gap: '12px', justifyContent: 'space-between', borderTop: '1px solid var(--line)', whiteSpace: 'nowrap' }} aria-label="예상">
+      <div><div className="lab">예상 끝</div><b className="num" style={{ fontSize: e ? '22px' : '15px' }} data-est="eta">{e ? hm(e.eta) : wait}</b></div>
+      <div><div className="lab" title="다음 일정까지 여유">여유</div><b className={`num${e?.margin_s != null && e.margin_s < 0 ? ' bad mt-bad' : ''}`} style={{ fontSize: !e || e.margin_s == null || e.margin_s < 0 ? '15px' : '22px' }} data-est="margin">
+        {!e ? wait : e.margin_s == null ? '다음 일정 없음' : e.margin_s < 0 ? '겹침' : <>{mins(e.margin_s)}<small className="mu2"> 분</small></>}</b></div>
+      <div><div className="lab">종료 시 배터리</div><b className="num" style={{ fontSize: e && e.end_battery_pct != null ? '22px' : '15px' }} data-est="battery">{e && e.end_battery_pct != null ? <>{Math.round(e.end_battery_pct)}<small className="mu2"> %</small></> : e ? '모름' : wait}</b></div>
     </div>}
+    {/* 세 값의 «추정 · 시뮬에서 잰 값» 은 한 줄로(값마다 붙이면 좁은 칸에서 줄이 꺾였음) */}
+    {!slot && e && <div className="lab u6-est-src" style={{ margin: '-6px 0 0', padding: '0 4px' }}><Guess e={e} /></div>}
     <div className="u6-whyslot">{why}</div>
     <div className="row u6-schedule-actions">
       {slot ? <button type="button" className="btnp preflight" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} data-preflight disabled><Ic d={IC.check} s={17} />시작 전 점검</button> : ins ? <>
@@ -594,9 +608,12 @@ function Day({ robots, p, names, fix, made, pick, ins, insert, busy, floor, scen
   const rows = all.slice(page * ROWS, page * ROWS + ROWS), bh = Math.min(28, pitch - 6);
   const shown = (x: { start: string; end: string }) => f(x.end) > 0 && f(x.start) < 1;
   const clip = (a: number, b: number) => [Math.max(0, a), Math.min(1, b)] as const;
+  const mapNames = scens.filter((y) => y.floor_ids[0] === floor).map((y) => y.name);
   const bar = (x: ScheduleSlot, top: number) => { const [a, b] = clip(f(x.start), Math.max(f(x.start), f(x.end))), clash = p.clash.includes(x.id) || !!fix?.items.some((i) => i.slot.id === x.id);
-    const label = slotLabel(x, (id) => { const nm = names(id); return nm ? codeOf(nm).title : nm; });
-    const text = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE' || (b - a) * 1500 < 40 ? '' : label;
+    const label = slotLabel(x, (id) => { const nm = names(id); return nm ? nameIn(nm, mapNames).short : nm; });
+    // 제목이 겹치는 임무(가스 측정 셋)는 좁은 막대(30 분 안팎)에서 표지만(「F-F」) · 넓으면 「F-F 가스」
+    const nm = x.scenario_id ? names(x.scenario_id) : undefined, ni = nm ? nameIn(nm, mapNames) : null, tight = !!ni?.code && ni.short !== ni.title && label === ni.short && (b - a) * 1500 < 100;
+    const text = x.kind === 'BATTERY_SWAP' || (x.kind as string) === 'MAINTENANCE' || (b - a) * 1500 < 40 ? '' : tight ? ni!.code! : label;
     return <div key={x.id} className={`bk ${clash ? 'kx' : look(x, now.getTime())}${made === x.id ? ' u6-made' : ''}`} data-slot={x.id} data-kind={x.kind} data-conflict={clash || undefined} data-x={a} data-w={b - a}
       style={{ left: X(a), width: W(b - a), top: `${top}px`, height: `${bh}px`, lineHeight: `${bh - 2}px`, ...(x.scenario_id ? { cursor: 'pointer' } : {}) }} title={`${slotLabel(x, names)} · ${hm(x.start)}~${hm(x.end)} · ${KIND[x.kind]}`}
       {...(x.scenario_id ? { role: 'button', tabIndex: 0, onClick: (e: React.MouseEvent) => { e.stopPropagation(); pick(x.id); }, onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(x.id); } } } : {})} aria-label={label}>{text}</div>; };

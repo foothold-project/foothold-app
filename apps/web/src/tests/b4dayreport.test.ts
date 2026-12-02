@@ -10,6 +10,7 @@ import type { RunHistory, Scenario, ScheduleSlot } from '../../../contracts/ts';
 import { legOf, posAt, rehearseDay, robotsAt } from '../screens/dayrehearse';
 import { GAIT_TABLE } from '../screens/missiontab';
 import { actualReport, compare, parseReport, rehearsalReport } from '../screens/rehearsereport';
+import { nameIn, placeOf } from '../screens/missionsu6b4';
 
 const wp = (x: number, y: number, name: string | null = null) => ({ floor_id: 'f1', map_version_id: 'v1', x, y, mission_id: 'm', mission_version: 1, name });
 const scen = (id: string, pts: [number, number, string?][]): Scenario => ({ id, name: id, waypoints: pts.map(([x, y, n]) => wp(x, y, n ?? null)), finish: { mode: 'STAY' }, notes: '', number: 1, latest_version: 1, version: 1,
@@ -109,4 +110,13 @@ describe('할 일 지점(목록 · 지도 번호 칩 · 따라가기 차례)', (
     expect(stopsOf(ws, jobs).map((w) => w.name)).toEqual(['공정 D', '교차']);
     expect(stopsOf([{ name: null, mission_id: 'p' }, { name: null, mission_id: 'p' }], jobs)).toHaveLength(2);
   });
+
+  it('7 임무 이름 구별(B4 12/02): 같은 제목(가스 측정 셋)은 자리를 붙임 · 일정 막대용 짧은 이름 = 표지 + 첫 낱말 · 겹치지 않으면 그대로', () => {
+    const all = ['F-A 교대 순찰 · 공정 C · D', 'F-E 가스 측정 · 공정 F 가스 설비 둘레', 'F-F 가스 측정 · 서편 탱크 마당 2 · 구형 저장 · 폐수', 'F-H 가스 측정 · 공정 E · 변전소 둘레'];
+    expect(all.map((n) => nameIn(n, all).title)).toEqual(['교대 순찰', '가스 측정 · 공정 F', '가스 측정 · 서편 탱크 마당 2', '가스 측정 · 공정 E']);
+    expect(all.map((n) => nameIn(n, all).short)).toEqual(['교대 순찰', 'F-E 가스', 'F-F 가스', 'F-H 가스']);
+    expect(nameIn(all[1], [all[1]]).title).toBe('가스 측정');   // 혼자면 자리 없이
+    expect(placeOf('사무동 · 소방서 출입')).toBe('사무동');
+  });
 });
+
