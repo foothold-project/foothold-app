@@ -90,6 +90,15 @@ def test_bundle_has_every_name_the_code_plays():
         real(n)  # 16 kHz mono s16 (아니면 ValueError)
 
 
+def test_bundle_is_loud_and_not_clipped():
+    """팀장 12/03 05:25 「순정 소리보다 5 배 작다」: 옛 판은 최고 진폭 0.2 (-14 dBFS). 이제 make.py level (-12 LUFS · -1 dBTP).
+    모든 파일 최고 표본이 -3 dBFS (0.708) 위 · -1 dBFS (0.891) 아래여야 한다 (작게 되돌아감 · 찢어짐 둘 다 잡음)."""
+    from array import array
+    for path in sorted(REPLIES.glob('*.wav')):
+        top = max(abs(x) for x in array('h', sound.read_wav(str(path)))) / 32768
+        assert 0.708 <= top <= 0.891, (path.name, round(top, 3))
+
+
 # ---------------------------------------------------------------- 명령 대답
 
 def test_stand_done_says_done_stand():

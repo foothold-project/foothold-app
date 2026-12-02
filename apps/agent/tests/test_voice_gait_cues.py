@@ -177,7 +177,7 @@ def test_factory_chip_for_voice_matches_app_chip(tmp_path, monkeypatch, code, mo
 def test_action_wording_covers_the_seven_buttons():
     from foothold_agent.voice.runner import ACT, ACT_OF, WHY, WHY_OF
     assert {ACT_OF[a] for a in ('Sit', 'StandUp', 'StandDown', 'Stretch', 'Hello', 'Heart', 'Greet')} == set(ACT)
-    assert ACT['sit'] == ('앉을게요', '지금은 앉을 수 없습니다') and ACT['greet'][0] == '인사할게요'
+    assert ACT['sit'] == ('앉아서 대기하겠습니다.', '지금은 앉을 수 없습니다') and ACT['shake'][0] == '반가워요'
     assert set(WHY_OF.values()) <= set(WHY) and all('—' not in a + b for a, b in ACT.values())
 
 
@@ -235,7 +235,7 @@ def test_same_button_twice_is_grouped(tmp_path):
 
 
 def test_real_go2_action_reaches_the_speaker(tmp_path):
-    """실기 출력 (go2_direct Actions · 가짜 SDK): 악수 접수 → 「악수할게요」, 움직이는 중 앉기 → 「지금은 앉을 수 없습니다, 움직이는 중」."""
+    """실기 출력 (go2_direct Actions · 가짜 SDK): 악수 접수 → 「반가워요」, 움직이는 중 앉기 → 「지금은 앉을 수 없습니다, 움직이는 중」."""
     from test_go2_actions import send
     from test_go2_gait import rig as go2_rig
     clock, sink, normal, _, session, _, measured, frame_ = go2_rig(0)

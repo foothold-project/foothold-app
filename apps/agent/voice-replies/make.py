@@ -2,10 +2,11 @@
 
 만든 길: MeloTTS 한국어 (코드 MIT · myshell-ai/MeloTTS-Korean 가중치 MIT · BERT kykim/bert-kor-base), 이 기기 CPU.
 11/30 23:32 mai: MMS-TTS (CC-BY-NC) 는 납품에 못 써서 묶음 전체를 이 목소리로 다시 만듦.
-형식: 44.1 kHz 출력 → 16 kHz mono s16 · 앞뒤 조용한 곳 잘라 냄 · 최대 진폭 0.2 (11/30 22:35 본체에서 들은 ready.wav 와 같은 크기).
+형식: 44.1 kHz 출력 → 16 kHz mono s16 · 앞뒤 조용한 곳 잘라 냄 · -12 LUFS · true peak -1 dBTP 아래 (12/03 05:25 크기 고침, 아래 level).
 후보: 말마다 (씨앗 × 빠르기 × 적기) 를 만들고 (cand/<이름>~<표시>.wav), 고르기는 stt.py (faster-whisper small) 가 한다.
 
 쓰기: HF_HOME=~/data/models/hf-melo ~/data/venvs/melo-ko/bin/python make.py <후보 폴더> [씨앗 a-b] [이름 …]
+     크기만 다시: ~/data/venvs/melo-ko/bin/python make.py --level <wav …>
 """
 import os
 import sys
@@ -69,8 +70,10 @@ SAY = {
     'gait-ame2': '에이엠이 투 모드 준비 완료',
     'gait-failed': '모드 전환 실패, 지금 모드 유지',
     # 앱 동작 단추 일곱 (runner.ACT · WHY, 팀장 12/03 04:28): 시작 말 · 못 함 말 · 까닭 한 마디 (못 함 말 뒤에 이어 붙임)
-    'act-sit': '앉을게요', 'act-stand': '일어날게요', 'act-lie': '엎드릴게요', 'act-stretch': '기지개를 켤게요',
-    'act-shake': '악수할게요', 'act-heart': '하트를 그릴게요', 'act-greet': '인사할게요',
+    # 시작 말 (팀장 12/03 05:25 문구 그대로): 동작을 받아 시작한 때 (펌웨어가 끝을 알려 주지 않아 같은 자리)
+    'act-sit': '앉아서 대기하겠습니다.', 'act-stand': '다시 한번, 시작해보자!', 'act-lie': '엎드려서 잠시 쉬겠습니다.',
+    'act-stretch': '하아아아암', 'act-shake': '반가워요', 'act-heart': '사랑해요, 하투하투',
+    'act-greet': '놀라지 마세요. 반가움의 표현이예요',
     'act-sit-no': '지금은 앉을 수 없습니다', 'act-stand-no': '지금은 일어설 수 없습니다', 'act-lie-no': '지금은 엎드릴 수 없습니다',
     'act-stretch-no': '지금은 기지개를 켤 수 없습니다', 'act-shake-no': '지금은 악수할 수 없습니다',
     'act-heart-no': '지금은 하트를 그릴 수 없습니다', 'act-greet-no': '지금은 인사할 수 없습니다',
@@ -87,6 +90,8 @@ SPELL = {
     'digit-1': ['일', '일.'], 'digit-7': ['칠', '칠.'], 'digit-2': ['이', '이.'], 'digit-3': ['삼', '삼.'],
     'cue-mission': ['임 무를 시작합니다'],  # 붙여 쓰면 「인물을」 로 들림
     'gait-ame2': ['에이엠이 투 모드 준비 완료', '에이 엠 이 투, 모드 준비 완료', '에이, 엠, 이, 투. 모드 준비 완료'],
+    # 「하아아아암」 (하품) 은 그대로 적으면 0.9 s 「하암」 으로 줄어서 늘여 적은 것도 후보로 (12/03 05:46)
+    'act-stretch': ['하아아아암', '하아아아아아아암', '하아~아아아암~', '하아, 아아아암'],
     'gait-failed': ['모드 전환 실패, 지금 모드 유지', '모드 전환 실패. 지금 모드 유지.', '모오드 전환 실패, 지금 모오드 유지'],
 }
 SPEEDS = (1.0, 0.85)
@@ -95,12 +100,73 @@ PARAMS = {'digit-8': {'speeds': (0.75,), 'noise_scale': 1.0}}
 SEEDS = range(1, 5)
 
 
+# 크기 (팀장 12/03 05:25 「순정 "I'm Here" 보다 5 배 작다」): 11/30 ~ 12/03 판은 최고 진폭 0.2 (-14 dBFS) 로 묶어
+# 76 개가 -23 ~ -30 LUFS 였다. 순정과 같은 스피커 길 (audiohub megaphone, 우리는 음량을 건드리지 않음) 이라 파일 크기가 원인.
+# 이제 말마다 LUFS_TARGET 로 맞추고, 넘치는 봉우리는 부드러운 제한기로 눌러 true peak 를 PEAK_DBTP 아래로 (찢어짐 없음).
+LUFS_TARGET = -12.0
+PEAK_DBTP = -1.0
+
+
+def lufs(x, fs=16000):
+    """BS.1770-4 통합 loudness (K 가중 · 400 ms 창 · 절대 -70 · 상대 -10 문). 997 Hz -20 dBFS 사인 → -23.0."""
+    from scipy import signal
+    A, w0 = 10 ** (4.0 / 40), 2 * np.pi * 1500.0 / fs
+    al, c = np.sin(w0) * np.sqrt(0.5), np.cos(w0)
+    y = signal.lfilter([A * ((A + 1) + (A - 1) * c + 2 * np.sqrt(A) * al), -2 * A * ((A - 1) + (A + 1) * c),
+                        A * ((A + 1) + (A - 1) * c - 2 * np.sqrt(A) * al)],
+                       [(A + 1) - (A - 1) * c + 2 * np.sqrt(A) * al, 2 * ((A - 1) - (A + 1) * c),
+                        (A + 1) - (A - 1) * c - 2 * np.sqrt(A) * al], x)
+    w0 = 2 * np.pi * 38.0 / fs
+    al, c = np.sin(w0), np.cos(w0)
+    y = signal.lfilter([(1 + c) / 2, -(1 + c), (1 + c) / 2], [1 + al, -2 * c, 1 - al], y)
+    n, hop = int(0.4 * fs), int(0.1 * fs)
+    y = np.pad(y, (0, max(0, n - len(y))))
+    z = np.array([np.mean(y[i:i + n] ** 2) for i in range(0, len(y) - n + 1, hop)])
+    z = z[-0.691 + 10 * np.log10(z + 1e-12) > -70]
+    z = z[-0.691 + 10 * np.log10(z + 1e-12) > -0.691 + 10 * np.log10(z.mean()) - 10]
+    return -0.691 + 10 * np.log10(z.mean())
+
+
+def true_peak(x):
+    from scipy import signal
+    return float(np.abs(signal.resample_poly(x, 4, 1)).max())
+
+
+def level(x, fs=16000, target=LUFS_TARGET, peak_dbtp=PEAK_DBTP):
+    """말 하나를 target LUFS 로 키우고, 천장을 넘는 봉우리만 미리 보기 3 ms · 풀림 80 ms 제한기로 누른다."""
+    from scipy import ndimage
+    y = x * 10 ** ((target - lufs(x, fs)) / 20)
+    ceil = 10 ** ((peak_dbtp - 0.5) / 20)  # 표본 천장은 0.5 dB 낮게 (표본 사이 봉우리 몫)
+    need = np.minimum(1.0, ceil / np.maximum(np.abs(y), 1e-9))
+    ahead = int(0.003 * fs)
+    need = ndimage.minimum_filter1d(need, 2 * ahead + 1)  # 봉우리 앞뒤 3 ms 부터 미리 줄임
+    g, rel, out = 1.0, np.exp(-1 / (0.08 * fs)), np.empty_like(need)
+    for i, v in enumerate(need):
+        g = v if v < g else v + (g - v) * rel
+        out[i] = g
+    y = y * out
+    tp = true_peak(y)
+    if tp > 10 ** (peak_dbtp / 20):  # 마지막 안전: 그래도 넘으면 전체를 낮춤
+        y = y * 10 ** (peak_dbtp / 20) / tp
+    return y
+
+
 def to16k(w, sr):
     nz = np.flatnonzero(abs(w) > 0.02 * abs(w).max())
     w = w[max(0, nz[0] - int(0.05 * sr)):nz[-1] + int(0.1 * sr)]
-    x = librosa.resample(w.astype(np.float32), orig_sr=sr, target_sr=16000)
-    x = x / max(1e-6, abs(x).max()) * 0.2
-    return (x * 32767).astype(np.int16)
+    x = librosa.resample(w.astype(np.float32), orig_sr=sr, target_sr=16000).astype(np.float64)
+    return np.round(level(x) * 32767).astype(np.int16)
+
+
+def relevel(paths):
+    """이미 고른 소리 (<이름>.wav, 16 kHz mono s16) 를 같은 목소리 그대로 크기만 다시 맞춘다 (제자리 덮어쓰기)."""
+    for path in paths:
+        with wave.open(path) as f:
+            x = np.frombuffer(f.readframes(f.getnframes()), np.int16).astype(np.float64) / 32768
+        y = np.round(level(x) * 32767).astype(np.int16)
+        with wave.open(path, 'wb') as f:
+            f.setnchannels(1); f.setsampwidth(2); f.setframerate(16000); f.writeframes(y.tobytes())
+        print(f'{os.path.basename(path)} {lufs(x):.1f} -> {lufs(y / 32768):.1f} LUFS, tp {20 * np.log10(true_peak(y / 32768)):.1f} dBTP')
 
 
 def main(out, seeds=SEEDS, only=()):
@@ -126,5 +192,8 @@ def main(out, seeds=SEEDS, only=()):
 
 
 if __name__ == '__main__':
+    if sys.argv[1] == '--level':  # make.py --level <wav …>
+        relevel(sys.argv[2:])
+        sys.exit()
     a, b = (sys.argv[2].split('-') if len(sys.argv) > 2 else (1, 4))
     main(sys.argv[1], range(int(a), int(b) + 1), sys.argv[3:])
