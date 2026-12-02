@@ -12,11 +12,12 @@ CHUNK_SIZE = 4096  # deployment's existing WS message limit, including framing
 HEADER_MAX = 32768
 FRAME_MAX = HEADER_MAX + 240000
 LOG = logging.getLogger(__name__)
-ACK_WAIT = .45   # a frame whose ack comes later than this after its send began: reconnect (per frame)
+ACK_WAIT = .45   # the oldest unacknowledged frame, 450 ms after its send began: reconnect (also mid-send · mid-wait)
 # The relay's per-channel spacing (apps/server/fh_server/drive_media.py UPLINK_PERIOD, rgb .03 · lidar · depth .05,
-# other channels .2) counts from when it accepted the channel's previous frame. That moment lies after our send and
-# before its ack reaches us, so the next frame of a channel waits this long after both: a frame that sat in the
-# relay behind a slow ack is never followed by one too soon (Codex 12/03: 429 after an 80 ms ack stall).
+# other channels .2) counts from when it accepted the channel's previous frame. We estimate that moment as
+# ack arrival minus the fastest round trip seen on this socket (send end to ack): a frame that sat in the relay
+# behind a slow ack moves the estimate later (Codex 12/03: 429 after an 80 ms ack stall), an ordinary ack does
+# not, so a camera slower than the gap never waits for it (Codex 12/03: rgb alone at 100 ms acks 49 -> 38).
 MIN_GAP = {'rgb': .03, 'lidar': .05, 'depth': .05}
 OTHER_GAP = .2
 ACKS = ('202', '400', '403', '409', '410', '413', '422', '425', '429')
@@ -87,13 +88,14 @@ class Uplink:
 
     async def acks(self, ws, pending, ready, wake):
         """Acknowledgements arrive in send order (the relay handles one socket's frames one after another)."""
+        fastest = None
         while True:
             result = await ws.recv()
             if not pending:
                 raise ConnectionError('unexpected media acknowledgement')
-            channel, sent = pending.popleft()
+            channel, started, ended = pending.popleft()
             received = time.monotonic()
-            if received-sent > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
+            if received-started > ACK_WAIT:   # each frame keeps its own limit, also while other frames were sent
                 self.stats[channel, 'timeout'] += 1
                 raise asyncio.TimeoutError()
             if result not in ACKS:
@@ -101,45 +103,59 @@ class Uplink:
             self.stats[channel, result] += 1
             if result == '403':
                 raise PermissionError('media uplink access rejected')
-            ready[channel] = max(ready.get(channel, 0.), received+MIN_GAP.get(channel, OTHER_GAP))
+            trip = max(0., received-(ended if ended is not None else started))
+            fastest = trip if fastest is None else min(fastest, trip)
+            accepted = received-fastest   # estimated relay acceptance of this frame
+            ready[channel] = max(ready.get(channel, 0.), accepted+MIN_GAP.get(channel, OTHER_GAP))
             wake.set()
 
     async def stream(self, ws):
         # One frame in flight per channel, not per socket (12/03 Go2 X: one shared in-flight frame waited about
         # 36 ms per ack in turn, so rgb · lidar · depth stopped near 12 · 8 · 8 per second on a 1 ms wired link).
         # Frames never interleave on the socket: each is sent whole before the next. A channel sends its next
-        # frame only after its own ack and MIN_GAP after both that ack and its previous send.
+        # frame only after its own ack and MIN_GAP after its previous send and the relay's estimated acceptance.
+        # Every wait (a send, the idle wait) ends by the oldest unacknowledged frame's deadline.
         pending, ready, wake = deque(), {}, asyncio.Event()
         reader = asyncio.ensure_future(self.acks(ws, pending, ready, wake))
         next_report = time.monotonic()+30
+
+        def left():
+            return pending[0][1]+ACK_WAIT-time.monotonic() if pending else None
+
+        def expire():
+            self.stats[pending[0][0], 'timeout'] += 1
+            raise asyncio.TimeoutError()
+
         try:
             while True:
                 if reader.done():
                     reader.result()   # raises the ack failure; a clean end is a closed socket
                     raise ConnectionError('media acknowledgements ended')
-                if pending and time.monotonic()-pending[0][1] > ACK_WAIT:
-                    self.stats[pending[0][0], 'timeout'] += 1
-                    raise asyncio.TimeoutError()
-                busy = {channel for channel, _ in pending}
+                if pending and left() <= 0:
+                    expire()
+                busy = {entry[0] for entry in pending}
                 activity = False
                 for channel, source in tuple(self.sources.items()):
                     if (self.sources.get(channel) is not source or channel in busy
                             or time.monotonic() < ready.get(channel, 0.)):
                         continue
+                    if pending and left() <= 0:
+                        expire()
                     chunks = self.item(channel, source)
                     if chunks is None:
                         continue
                     activity = True
                     started = time.monotonic()
-                    pending.append((channel, started))
+                    entry = [channel, started, None]
+                    pending.append(entry)
                     busy.add(channel)
                     ready[channel] = started+MIN_GAP.get(channel, OTHER_GAP)
                     try:
                         # asyncio.timeout is 3.11+; the Jetson runs CPython 3.10.
-                        await asyncio.wait_for(self.send(ws, chunks), ACK_WAIT)
+                        await asyncio.wait_for(self.send(ws, chunks), max(0., left()))
                     except asyncio.TimeoutError:
-                        self.stats[channel, 'timeout'] += 1
-                        raise
+                        expire()
+                    entry[2] = time.monotonic()
                 if time.monotonic() >= next_report:
                     self.report()
                     next_report = time.monotonic()+30
@@ -147,11 +163,19 @@ class Uplink:
                     await asyncio.sleep(0)
                 else:
                     wake.clear()
-                    due = [at-time.monotonic() for channel, at in ready.items() if channel not in busy]
+                    now = time.monotonic()
+                    # poll every 8 ms only for a channel that may send now (its source has no new frame yet);
+                    # otherwise sleep until a gap ends, an ack arrives or the oldest frame's deadline
+                    free = [channel for channel in self.sources if channel not in busy]
+                    waits = [ready[channel]-now if ready.get(channel, 0.) > now else .008 for channel in free] or ([] if pending else [.008])
+                    if pending:
+                        waits.append(max(0., left()))
+                    # call_later, not wait_for: no task per idle wait (one ack to next send cost ~0.4 ms more)
+                    timer = asyncio.get_running_loop().call_later(min(waits), wake.set)
                     try:
-                        await asyncio.wait_for(wake.wait(), min([.008]+[max(0., d) for d in due if d > 0]))
-                    except asyncio.TimeoutError:
-                        pass
+                        await wake.wait()
+                    finally:
+                        timer.cancel()
         finally:
             reader.cancel()
             await asyncio.gather(reader, return_exceptions=True)
