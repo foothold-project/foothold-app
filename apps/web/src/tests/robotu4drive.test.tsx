@@ -1187,6 +1187,12 @@ describe('W109 섬: 조종 중 · 조종권 없이 입력하면 잠깐 펼침', 
     act(() => { st.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 })); });
     expect(w.of('cmd').length).toBe(0);
   });
+  it('A1(팀장 12/02 14:30): 아무도 안 쥔 로봇 = 섬 알약 「조종하려면 조종 시작을 누르세요」(남이 쥔 로봇의 「… 조종 중」 과 같은 자리) · 큰 보기는 키 안내 알약이 같은 말이라 뺌', () => {
+    mount('u-park'); serve('r7'); act(() => push('r7', { latched: false })); tick(ISLAND_CAUTION_MS + 100);
+    expect($('[data-u4-isle-start]')!.textContent).toBe('조종하려면 조종 시작을 누르세요');
+    zoomIn(); tick(ISLAND_CAUTION_MS + 100);
+    expect($('[data-u4-isle-start]')).toBeNull();
+  });
   it('큰 보기: 접힌 섬 「조종 시작 전」 → 입력하면 펼침 → 다시 접힌 꼴 · 조종 중이면 「조종 중」 만 · 조종 중 입력은 펼치지 않음', () => {
     mount('u-park'); serve('r7'); act(() => push('r7', { latched: false }));   // 정지 잠금이면 그 잠금 줄이 이 자리를 씀(W118) · 여기는 잠금 없는 「조종 시작 전」
     zoomIn(); tick(Math.max(KEY_SHOW_MS, ISLAND_CAUTION_MS) + 100);   // 들어올 때 주의(6 초 펼침)가 같은 자리를 쓰므로 그 뒤
@@ -1439,6 +1445,7 @@ describe('W118 섬 하나 · 빈 알약 없음 · 같은 줄 두 번 없음', ()
 
   it('3) 같은 줄 두 번 없음: 입력 0 글이 섬 줄(굵게)과 덧말(작게)에 겹치지 않음 · 섬 알림 설명이 제목과 같으면 한 줄', () => {
     vis(); driving();
+    key('keydown', 'ArrowUp');   // 창 초점 빠짐 글은 조종권을 쥐고 입력하던 때만(A1 · 조종하지 않는 로봇에 남지 않게)
     act(() => { window.dispatchEvent(new Event('blur')); }); tick(50);
     const t = seen(isle());
     expect(times(t, '창 초점 빠짐')).toBe(1);

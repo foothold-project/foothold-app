@@ -6,6 +6,8 @@
 .u5 .tb .tbr>*{flex:none;white-space:nowrap}   /* 칸이 줄어 「전면/보기」 두 줄로 꺾이지 않게 */
 /* 세 칸이 380 안에 들게 좌우 여백만 14 → 10(뒤집기 · 데모 표시) · 12(범위 칸): 「뒤 시점 보기」 일 때 제 폭 합 382 → 358 · 높이 · 글 크기는 그대로 */
 .u5 .tb .tbr .flipb,.u5 .tb .tbr .tgl{padding:0 10px}
+/* 시점 단추 글이 「전면 보기」 ↔ 「뒤 보기」 로 바뀌어도 폭 그대로(팀장 12/02 14:30 A1 · 옆 칸이 밀리지 않게): 긴 글 폭에 고정 · 글은 가운데 */
+.u5 .tb .tbr .flipb{justify-content:center;min-width:98px}
 .u5 .tb .tbr .seg2 span{padding:0 12px}
 .u5 .wall-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
 .u5 .wall-tools+.tbr{margin-left:0}
@@ -19,7 +21,6 @@
 .u5 .page-controls button:hover:not([aria-disabled="true"]),.u5 .size-toggle:hover{background:color-mix(in srgb,var(--u5-on) 8%,transparent)}
 .u5 .page-controls span{min-width:38px;text-align:center;font-size:13px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap}
 .u5 .page-controls .turn-notice{z-index:8;top:calc(100% + 8px);right:0;padding:7px 12px;border-radius:10px;color:var(--u5-on);font-size:13px;font-weight:700;white-space:nowrap;pointer-events:none}
-.u5[data-view="map"] .tb .tbr{width:auto}   /* 지도 보기 = 「전면 보기」 없음 · 「로봇 탭에서 열기」 가 들어오면 380 을 넘으므로 제 폭으로 */
 /* 화면 검토용 가짜 자료 띠(팀장 02:41): 위 메뉴 줄과 머리 줄 사이 가운데(타일 경고 띠와 겹치지 않게), 늘 보임 */
 .u5 .fakeband{position:absolute;z-index:6;left:50%;top:66px;transform:translateX(-50%);height:16px;padding:0 10px;border-radius:8px;border:1px solid currentColor;color:var(--u5-amb);font-size:11px;font-weight:800;line-height:14px;white-space:nowrap}
 .u5 .tb .seg2 span{gap:7px;height:34px;padding:0 14px}
@@ -50,9 +51,34 @@
 .u5 .wall-layer .identity h2{margin:0;font-size:22px;line-height:32px;letter-spacing:-.03em;font-weight:800}
 .u5 .wall-layer .identity span{color:var(--mu2);font-size:13px;font-weight:700;white-space:nowrap}
 .u5 .wall-layer .wall{left:0;top:48px;width:100%;bottom:0}
-.u5 .wall-layer .wall.small{gap:10px 12px;align-content:start}
-.u5 .wall.small .ln{min-height:18px}
-.u5 .wall.small .ln em{flex:none}
+/* 작게 16 칸(팀장 12/02 14:30 A1 · 시안 A share16): 한 장 = 위아래 두 묶음(근무조 · 대기조), 묶음마다 4 열 × 2 줄. 칸 폭은 크게와 같고 높이는 반 */
+.u5 .wall-layer.halves .half{position:absolute;left:0;right:0;top:0;height:50%}
+.u5 .wall-layer.halves .half+.half{top:50%}
+.u5 .wall-layer .wall.small{gap:10px 14px}
+.u5 .tile.cp{border-radius:14px}
+.u5 .tile.cp .cv{flex:1 1 0;min-height:0;margin:5px 5px 0;border-radius:10px}
+.u5 .tile.cp .flag{left:12px;top:11px;height:auto;min-height:21px;padding:0 8px;border-radius:7px}
+.u5 .tile.cp .stb{right:7px;top:6px;padding:0 8px;gap:6px}
+/* 이름 줄은 뷰 위에 겹침(배지 · 경고 띠 아래 줄) · 누름은 칸이 받음 */
+.u5 .tile.cp>.nm{position:absolute;z-index:2;left:16px;right:15px;top:36px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.55)}
+.u5 .tile.cp>.nm .chip{text-shadow:none;background:rgba(10,13,16,.55)}
+.u5 .tile.cp .cv .ov{display:none}/* 칸 안 「정면 보기」 · 「뒤 2 m」 · 카메라 꼬리표 뺌(팀장 14:52) */
+.u5 .tile.cp .inf{flex:none;padding:5px 9px 7px;gap:0}
+/* 임무 · 위치 줄 = 뷰 아래쪽 안에 겹침(아래 = 칩 줄 위 5 px + 뷰 안 여백 8 px) */
+.u5 .tile.cp .cpln{position:absolute;z-index:2;left:15px;right:15px;bottom:46px;display:flex;flex-direction:column;gap:1px;pointer-events:none;text-shadow:0 1px 3px rgba(0,0,0,.6)}
+.u5 .tile.cp .ln{height:16px;min-height:16px;font-size:max(12px,var(--minpx,0px));gap:6px;color:rgba(240,243,246,.9)}
+.proto.light .u5 .tile.cp .cpln{text-shadow:0 0 3px rgba(255,255,255,.9)}
+.proto.light .u5 .tile.cp .ln{color:#1F2421}
+.u5 .tile.cp .ln em{display:flex;align-items:center;gap:7px;flex:none;font-size:max(12px,var(--minpx,0px))}
+.u5 .tile.cp .pgi{display:block;width:26px;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.u5 .tile.cp .pgi i{display:block;height:100%;border-radius:2px;background:#00c389}
+.u5 .tile.cp .sts{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:0}
+.u5 .tile.cp .s{height:26px;padding:0 6px;border-radius:8px;justify-content:center;gap:5px;font-size:max(12.5px,var(--minpx,0px))}
+.u5 .tile.cp .s>span{overflow:hidden;text-overflow:ellipsis}
+.proto.light .u5 .tile.cp>.nm{text-shadow:none}
+.proto.light .u5 .tile.cp>.nm .chip{background:rgba(255,255,255,.75)}
+.proto.light .u5 .tile.cp .pgi{background:#DCE0DE}
+.proto.light .u5 .tile.cp .pgi i{background:#18A07E}
 .u5 .wall-layer .tile{min-width:0;min-height:0}
 .u5 .wall-layer .wall .cv{flex:1 1 0;min-height:0}
 .u5 .wall-layer .wall .inf{flex:none}

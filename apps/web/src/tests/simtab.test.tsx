@@ -330,13 +330,13 @@ describe('PC 시뮬 탭', () => {
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }], '#/fleet');
     expect(fleetNames(box)).toEqual(['시뮬-1']);
-    expect($('[data-robot-head] .ttl')!.textContent).toBe('시뮬-1');
+    expect($('[data-robot-head] [data-robot-name]')!.textContent).toBe('시뮬-1'); expect($('[data-robot-head] [data-robot-kind]')!.textContent).toBe('시뮬');
     expect($('[aria-label="로봇 연결 상태"]')).toBeNull();
     act(() => root?.unmount()); root = null; box.remove(); sim.clear();
     serve();
     await mount('u-lee', [{ ...ROBOTS[0], id: S1, name: '시뮬-1', owner: 'u-lee', sim: true }, ...ROBOTS], '#/fleet');
     expect(fleetNames(box)).toContain('시뮬-1');
-    const shown = $('[data-robot-head] .ttl')!.textContent!;
+    const shown = $('[data-robot-head] [data-robot-name]')!.textContent!;
     expect($('.u4 .rail .rcard.on')!.getAttribute('data-r')).toBe(shown);
   });
 
