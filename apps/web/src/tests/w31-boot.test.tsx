@@ -71,6 +71,15 @@ async function open({ phone = false, reduce = false, theme, systemLight = false 
   return { request, chunk, art, decode, completeChunk };
 }
 
+it('첫 HTML · 앱 스크립트 실행 전부터 사선 로고 채움 하나 · 진행 줄 없음', () => {
+  const page = new DOMParser().parseFromString(html, 'text/html');
+  expect(page.querySelectorAll('#fh-splash .boot-fill:not([hidden])')).toHaveLength(1);
+  expect(page.querySelector('#fh-splash .boot-progress')).toBeNull();
+  expect(html).toMatch(/\.boot-fill\{[^}]*mask:[^}]*foothold-lockup-primary-dark\.svg/);
+  expect(html).toMatch(/\.boot-fill::before\{[^}]*linear-gradient\(160deg[^}]*animation:fh-boot-fill/);
+  expect(html).toMatch(/#fh-splash\[data-exit\]\{animation:fh-splash-out \.24s/);
+});
+
 it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 한 번만 흐린다', async () => {
   const { request, chunk, art, decode } = await open();
   noWaitCard();
@@ -82,29 +91,26 @@ it('즉시 401 · PC 카드가 커밋되고 바탕이 디코딩되면 로고를 
   expect(decode).toHaveBeenCalledTimes(1);
   await tick(400);
   booting();
-  expect(fills()).toHaveLength(0);
+  expect(fills()).toHaveLength(1);
   await act(async () => art.resolve());
   await tick(40);
   expect(splash().hasAttribute('data-exit')).toBe(true);
+  fills()[0].dispatchEvent(new Event('animationend', { bubbles: true }));
+  expect(splash()).not.toBeNull();
   splash().dispatchEvent(new Event('animationend'));
   expect(splash()).toBeNull();
 });
 
-it('지연 401 · 180 ms부터 사선 로고 채움 하나 · 진행 줄 없음', async () => {
+it('지연 401 · 요청 중 계속 채우고 첫 화면이 준비되면 걷는다', async () => {
   const { request, chunk, art } = await open({ theme: 'light' });
   expect(splash().querySelector('img')?.getAttribute('src')).toBe('./brand/assets/logo/v1/foothold-lockup-primary-light.svg');
-  await tick(179);
-  noWaitCard();
-  expect(fills()).toHaveLength(0);
-  await tick(1);
   expect(fills()).toHaveLength(1);
-  expect(splash().querySelector('.boot-progress')).toBeNull();
-  expect(html).toMatch(/\.boot-fill\{[^}]*mask:[^}]*foothold-lockup-primary-dark\.svg/);
-  expect(html).toContain('linear-gradient(160deg');
-  await act(async () => { request.reject(denied); chunk.resolve(); art.resolve(); });
-  await tick(149);
-  booting();
+  await tick(400);
   noWaitCard();
+  booting();
+  expect(fills()).toHaveLength(1);
+  await act(async () => { request.reject(denied); chunk.resolve(); art.resolve(); });
+  booting();
   await tick(40);
   expect(splash().hasAttribute('data-exit')).toBe(true);
   expect(fills()).toHaveLength(1);
@@ -118,7 +124,7 @@ it('즉시 401 뒤 늦은 폰 조각 · 실제 폰 로그인 커밋까지 같은
   booting();
   noWaitCard();
   expect(screen()).toBeNull();
-  expect(fills()).toHaveLength(0);
+  expect(fills()).toHaveLength(1);
   await act(completeChunk);
   await tick(40);
   expect(screen()?.getAttribute('data-u13')).toBe('login');
@@ -155,7 +161,6 @@ it('앱 오류 화면 · 바탕 파일 실패에도 오류 화면으로 전환',
 it('움직임 줄이기 · 지연 중 정지한 사선 채움, 준비 시 즉시 전환', async () => {
   const { request, chunk, art } = await open({ reduce: true, theme: 'system', systemLight: true });
   expect(splash().dataset.t).toBe('light');
-  await tick(181);
   expect(fills()).toHaveLength(1);
   expect(html).toMatch(/prefers-reduced-motion:reduce[^}]*\}[^}]*\.boot-fill::before[^}]*animation:none/);
   noWaitCard();
