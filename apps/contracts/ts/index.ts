@@ -4666,6 +4666,8 @@ export interface SimProvision {
   demo?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
+  /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
+  auto_name?: boolean;
   /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
   start?: SimStartPoint | null;
   map_bindings?: SimMapBinding[];
@@ -4731,6 +4733,8 @@ export interface SimStartRequest {
   demo?: boolean;
   /** 로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로. */
   name?: string | null;
+  /** 새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다. */
+  auto_name?: boolean;
   /** 처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다. */
   start?: SimStartPoint | null;
 }

@@ -95,6 +95,7 @@ class Settings:
         # fake 2 for namespace/topic/port planning). A local MuJoCo agent is one Node + one Python process
         # per robot with no ROS graph; local integration allows 4 (demo-day 11/28, not a product decision).
         robot_cap = 8 if self.local_backend == "mujoco" else 2
+        slot_cap = 9 if self.local_backend == 'mujoco' else robot_cap
         if self.local_backend not in (None, 'mujoco') or (self.local_backend and self.real):
             raise ValueError('local backend must be mujoco and never with the native launcher')
         if self.real and self.runtime_seconds < 300:
@@ -108,8 +109,8 @@ class Settings:
             raise ValueError('private service credential and robot cap 1..2 required')
         if type(self.max_per_owner) is not int or not 1 <= self.max_per_owner <= (robot_cap if self.local_backend == 'mujoco' else 1):
             raise ValueError('max_per_owner is 1, or 1..robot cap for the local MuJoCo backend')
-        if not self.worlds or not self.slots or len(self.slots) > robot_cap:
-            raise ValueError('catalogue requires worlds and at most two provisioned slots')
+        if not self.worlds or not self.slots or len(self.slots) > slot_cap:
+            raise ValueError(f'catalogue requires worlds and at most {slot_cap} provisioned slots')
         ports = [slot.port for slot in self.slots.values()]
         if len(set(ports)) != len(ports) or self.port in ports or any(type(p) is not int or p not in ports_allowed for p in ports):
             raise ValueError('separate agent ports in approved range required')

@@ -4540,8 +4540,16 @@ class SimStartRequest(SimWorldStart):
     demo: bool = Field(default=False, description='새로 여는 세대를 데모 로봇으로 둔다. 이미 같은 사람이 쓰는 슬롯이면 바꾸지 않는다.')
     name: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None,
         description='로봇 이름 (로봇 설정 이름과 같은 규칙 · 앞뒤 공백 제거, 조직 안 같은 이름이면 409 ROBOT_NAME_TAKEN). 없으면 지금 이름 그대로.')
+    auto_name: bool = Field(default=False, exclude_if=lambda value: not value,
+        description='새로 시작하는 로봇에 조직의 다음 K-번호를 부여한다. name과 함께 쓸 수 없다.')
     start: SimStartPoint | None = Field(default=None, exclude_if=lambda value: value is None,
         description='처음 자리. 없으면 월드 · 슬롯 기본 자리. 관리자에게는 x · y · yaw 로만 간다.')
+
+    @model_validator(mode='after')
+    def exclusive_name(self):
+        if self.auto_name and self.name is not None:
+            raise ValueError('name or auto_name, not both')
+        return self
 
 
 class SimOwnerChange(Contract):

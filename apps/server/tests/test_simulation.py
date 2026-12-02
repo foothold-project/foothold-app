@@ -1,6 +1,7 @@
 """Private PostgreSQL + fake manager: permission, provenance and PR43 pass path."""
+from datetime import datetime, timezone
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -132,6 +133,23 @@ def start_slot(context,username='one'):
     headers=csrf(client,username)
     result=client.post('/api/v1/simulation/robots',headers=headers,json=dict(world_id='test',robot_id=rid))
     return result,headers
+
+
+def test_sim_automatic_name_uses_archived_names_and_is_stable_on_retry(simulation_context, seeded):
+    client, _, _, rid, _ = simulation_context
+    with DBSession(client.app.state.engine) as db:
+        archived = db.get(Robot, seeded['robots']['mine'])
+        archived.simulation, archived.name = True, 'K-08'
+        archived.archived_at = datetime.now(timezone.utc)
+        db.get(Robot, seeded['robots']['foreign']).name = 'K-99'
+        db.commit()
+    headers = csrf(client, 'one')
+    request = dict(world_id='test', robot_id=rid, auto_name=True)
+    for _ in range(2):
+        result = client.post('/api/v1/simulation/robots', headers=headers, json=request)
+        assert result.status_code == 201, result.text
+    with DBSession(client.app.state.engine) as db:
+        assert db.get(Robot, UUID(rid)).name == 'K-09'
 
 
 def test_released_slot_can_change_owner_and_revokes_live_passes(simulation_context,seeded):
