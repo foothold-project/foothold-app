@@ -579,6 +579,9 @@ class PhoneRelayState(Contract):
 # 로봇 장비 등급 (11/28 15:04): 총괄이 정하는 속성. 로봇 동작 · 권한 판단에는 쓰지 않는다.
 EquipmentTier = Literal['STANDARD', 'UPPER']
 
+# 운용 조 (팀장 12/02 12:20 「근무조 · 대기조」). ON_DUTY = 근무조, STANDBY = 대기조.
+ShiftGroup = Literal['ON_DUTY', 'STANDBY']
+
 
 # 로봇별 속도 상한 (11/29 D22): 0 초과 · 시뮬 전진 상한 (teleop.SIM_CEILING max_vx) 이하.
 RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx'], allow_inf_nan=False)]
@@ -600,7 +603,7 @@ class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
+        'shift_group', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -617,6 +620,9 @@ class RobotSummary(Contract):
     simulation: bool = False
     demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
+    shift_group: ShiftGroup = Field(default='ON_DUTY', description=(
+        '운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. '
+        '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.'))
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
@@ -2467,6 +2473,7 @@ class RobotPatch(Contract):
         '같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).'))
     demo: bool = omitted(description='총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
+    shift_group: ShiftGroup = omitted(description='운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다.')
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
     max_speed_mps: RobotSpeedCap | None = omitted(description=(
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '

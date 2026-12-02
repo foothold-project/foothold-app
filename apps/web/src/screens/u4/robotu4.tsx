@@ -16,12 +16,12 @@ import { PEEK_START, PEEK_TAKE, ANSWER_FAIL, ANSWER_LOST, ASK_APPROVAL, CHIEF_NO
 import { typing, useStopPress } from '../../App';
 import { RUN_END, idleSim, lost, ownerName, robotStatus, type Robot, batPct } from '../../fake';
 import { KIND_NAME, fleetOrder, robotKind, stageOf, type Stage, type Urgent } from '../../fleetorder';
-import { HEAT_SAY, HEAT_WORD, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
+import { HEAT_SAY, HEAT_WORD, IC, ic, heatGroup, hotOver, PLAN_DARK, facts, heatRed, heatStage, onMap, hotJoint as hotOf, lying as tileLying, stateWord, tempLevel, tileBadge, useAvail, type Avail, type HeatStage } from '../../proto/u5';
 import { Battery } from './battery';
 import { KindIcon } from './kindicon';
 import { LiveMetrics, rttOf } from './metrics';
 import { heatCss, heatPaint, jointHeat } from './jointheat';
-import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, railBuckets, railGroup, type RailPick } from './railgroup';
+import { RAIL_CHIP, RAIL_CUT, RAIL_GROUPS, RAIL_HEAD, SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railBuckets, railGroup, shiftBuckets, type RailPick, type Shift } from './railgroup';
 import { actOf, isLost, needs } from '../control';
 import type { ApiFail } from '../../api';
 import { BODY_FAULT, MEDIA_FAULT, SIM_DEPTH_NONE, type DriveFeed, driveFeedHeld, driveFeedText, driveMediaGate, hasPicture, noteRx, simMedia, useDepthFeed, useDriveFeed } from '../../drivemedia';
@@ -164,6 +164,8 @@ const NOPLACE = new Map<string, string>();
 function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
   useRt();
   const look = useSimLook(), demo = useContext(Demo), av = useAvail(c.cancel), [want, setWant] = useState<RailPick>('all');
+  // 근무조 · 대기조 중 펼친 하나(팀장 12/02 15:20 · 한 화면). 처음은 근무조
+  const [fold, setFold] = useState<Shift>('duty');
   // 상태 묶음(D1): 관제 타일 배지와 같은 판정(facts → tileBadge)
   const rows = railOrder(c.robots, demo, (x) => stageOf(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))?.key)), by = railBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))));
   const card = (x: Robot) => <div key={x.id} className={`rcard ${x.id === sel ? 'on' : ''}${look(x) ? ' rehearse' : ''}`} data-r={x.name} data-robot-row={x.id} role="button" tabIndex={0}
@@ -171,7 +173,7 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
     <span className="av"><KindIcon kind={robotKind(x, demo.has(x.id))} /></span>
     <div style={{ flex: '1', minWidth: 0 }}><span translate="no" title={x.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} data-rail-name>{x.name}</span><small>{railLine(x, c.user.id, demo.has(x.id), stateWord(facts(x, c.user.id, NOPLACE, av?.get(x.id))))}</small></div>
     <span className="mu2 rbat" data-rail-bat>{look(x) ? '시뮬' : bat(x, !!av?.get(x.id)?.charging)}</span></div>;
-  const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want];
+  const shown = want === 'all' ? RAIL_GROUPS.filter((k) => by[k].length) : [want], sh = shiftBuckets(rows, (x) => railGroup(tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id)))), (x) => x.shiftGroup, (x) => robotKind(x, demo.has(x.id)) === 'real');
   // W181: 대기 묶음 머리는 연결된 대기와 끊긴 로봇을 따로 셈(옛 「대기 · 연결 끊김 8」 이 연결 1 ms 로봇까지 셌음) · 끊김 = 관제 배지 lost · relink
   //  배지를 아직 모르면(상태 받기 전) 줄 글(railLine 「연결 끊김」)과 같은 규칙
   const cutN = by.idle.filter((x) => { const b = tileBadge(facts(x, c.user.id, NOPLACE, av?.get(x.id))); return b ? b.key === 'lost' || b.key === 'relink' : x.unknown !== 'link' && x.unknown !== 'summary' && !x.online && (!x.sim || demo.has(x.id)); }).length;
@@ -184,7 +186,17 @@ function Rail({ c, sel, add }: { c: Ctx; sel: string; add: () => void }) {
       className={want === k ? 'on' : ''} data-rail-chip={k} onClick={() => setWant(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setWant(k); } }}>{/* Space 는 STOP 만(F-COM-01 · Codex 재검토) */}
       <span>{RAIL_CHIP[k]}</span>{' '}<b>{k === 'all' ? rows.length : by[k].length}</b></span>)}</div>
     <div className="rlist">
-      {shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
+      {want === 'all' ? SHIFTS.filter((k) => sh[k].length).map((k) => {
+        // 임무 중은 늘 펼침. 근무조 · 대기조는 머리 줄을 눌러 펼침(하나만) · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖
+        const can = k !== 'run', open = !can || fold === k, f = foldShift(sh[k], open, (x) => x.id === sel || railUrgent(x) != null);
+        const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length - (k === 'rest' ? cutN : 0)}</b>{k === 'rest' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</>;
+        return <div key={k} className="rgrp" data-rail-shift={k} data-open={open || undefined}>
+          {!down && (can ? <div className="rhead rfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
+            {head}<span className="rchev">{ic(14, IC.down)}</span></div> : <div className="rhead">{head}</div>)}
+          {f.show.map(card)}
+          {f.hid.length > 0 && <div className="rpeek" role="button" tabIndex={0} data-rail-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>
+            <span translate="no">{foldPeek(f.hid.map((x) => x.name))}</span></div>}</div>;
+      }) : shown.map((k) => <div key={k} className="rgrp" data-rail-group={k}>
         {!down && <div className="rhead"><span>{RAIL_HEAD[k]}</span>{' '}<b>{by[k].length - (k === 'idle' ? cutN : 0)}</b>{k === 'idle' && cutN > 0 && <>{' · '}<span>{RAIL_CUT}</span>{' '}<b data-rail-cut>{cutN}</b></>}</div>}
         {by[k].length ? by[k].map(card) : <p className="rnone">이 상태인 로봇이 없습니다</p>}</div>)}
     </div></div>;

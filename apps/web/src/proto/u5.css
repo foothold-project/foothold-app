@@ -241,6 +241,21 @@
 .proto.light .u5 .rrow[aria-pressed="true"]{box-shadow:inset 3px 0 0 #18A07E;background:rgba(24,160,126,.08)}
 .u5 .rrow{display:flex;align-items:center;gap:10px;height:60px;padding:0 6px;border-bottom:1px solid var(--line);font-size:13.5px;font-weight:700}
 .u5 .rrow:last-child{border-bottom:0}
+.u5 .side .pane.mlist{min-height:0;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--mu2) transparent}   /* 스크롤바 = 앱 기존 꼴 */
+/* 지도 보기 목록 세 칸 머리 줄 = 로봇 탭 왼쪽 목록 머리(.u4 .rhead) 값 그대로 · 접힌 줄 미리 보기(팀장 12/02 15:20) */
+.u5 .mgrp{display:flex;flex-direction:column}
+.u5 .mgrp+.mgrp{margin-top:6px}
+.u5 .mhead{display:flex;align-items:center;gap:6px;height:30px;padding:0 6px;font-size:12px;font-weight:700;color:var(--mu2)}
+.u5 .mhead b{font-weight:800}
+.u5 .mhead.mfold{cursor:pointer}
+.u5 .mhead.mfold:hover{color:var(--tx,#E8EBF0)}
+.u5 .mhead .rchev{margin-left:auto;display:inline-flex;transition:transform .2s ease}
+.u5 .mhead.mfold[aria-expanded="false"] .rchev{transform:rotate(-90deg)}
+.u5 .mpeek{display:flex;align-items:center;height:40px;margin:4px 0 2px;padding:0 12px;border-radius:12px;border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--mu2);cursor:pointer;white-space:nowrap;overflow:hidden}
+.u5 .mpeek span{overflow:hidden;text-overflow:ellipsis}
+/* 대기조 펼침 = 한 줄 줄(38 px · 위치 줄 뺌)로 한 화면 */
+.u5 .mgrp[data-map-shift="rest"] .rrow{height:38px}
+.u5 .mgrp[data-map-shift="rest"] .rrow [data-row-place]{display:none!important}
 .u5 .rrow small{font-size:12px;color:var(--mu2);font-weight:600}
 .u5 .rrow em{width:44px;text-align:right;font-style:normal;font-size:12.5px;color:rgba(232,235,240,.78);font-variant-numeric:tabular-nums}
 /* 밝은 판: 어두운 판 글 색(흰 78 %)이 흰 바탕에 거의 안 보였음(W15 D) · 밝은 판 보조 글 토큰 --mu2(#5E6662) */

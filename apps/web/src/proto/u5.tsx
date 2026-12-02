@@ -32,6 +32,7 @@ import { useTheme } from '../theme';
 import { FRONT_DIST, REAR_DIST, REAR_LABEL, heatName, tiles as tileGl, type TileLook, type TilePad } from './tileview';
 import { SiteView, routeLines, useRunRoutes, type RouteLine } from './u5map';
 import type { Route } from '../screens/u4/route';
+import { SHIFTS, SHIFT_HEAD, foldPeek, foldShift, railGroup, shiftBuckets, type Shift } from '../screens/u4/railgroup';
 import { DemoIncidents, incidentLink, incidentText } from '../demoIncidents';
 import './u5.css';
 
@@ -946,13 +947,23 @@ const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; childr
 function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: string; open: (id: string) => void; lines: RouteLine[]; on: boolean; flip: () => void }) {
   // 「임무 중 N 대」 = 3D 에 기존 동선을 그린 로봇 수(같은 lines). 걷는 로봇 수(f.walk)를 세던 것은 그린 선과 어긋났음
   const moving = new Set(lines.map((l) => l.id)).size;
+  const [fold, setFold] = useState<Shift>('duty'), sh = shiftBuckets(all, (f) => railGroup(tileBadge(f)), (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo);
+  const row = (f: TileFacts) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
+      <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-row-place>{f.mission?.name && f.place ? <><span>{f.mission.name}</span> · <span>{f.place}</span></> : f.mission?.name || f.place}</small></div>
+      {/* 상태 낱말 = 관제 타일 배지와 같은 함수(stateWord · W15). 임무 이름은 위치 줄 앞으로 */}
+      <small style={{ marginLeft: 'auto', width: '92px', flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-state-word>{stateWord(f) ?? stText(f.x)}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>;
   return <><div className="pane" style={{ padding: '16px 18px' }}><div className="row" style={{ justifyContent: 'space-between' }}><span className="ttl" style={{ fontSize: '17px' }}>동선 겹쳐 보기</span>
     <span className={on ? 'tgl on' : 'tgl'} role="switch" aria-checked={on} aria-label="동선 겹쳐 보기" tabIndex={0} data-lines-switch onClick={flip} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); flip(); } }}>{/* Space 는 STOP 만(App 한 자리 규칙 · Codex 11-29) · 스위치는 누름 · Enter */}<i></i></span></div>
     <div className="lg" style={{ marginTop: '6px' }}><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" stroke="#00c389" strokeWidth="2" strokeLinecap="round" /></svg>기존 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }} data-run-lines={moving}>임무 중 {moving} 대</span></div>
     <div className="lg"><svg width="40" height="8"><line x1="2" y1="4" x2="38" y2="4" style={{ stroke: 'var(--u5-on)' }} strokeWidth="2" strokeDasharray="6 4" strokeLinecap="round" /></svg>새 동선<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div>
     <div className="lg" style={{ color: 'var(--u5-amb)' }}><svg width="40" height="18"><circle cx="20" cy="9" r="7" fill="none" stroke="#f2b705" strokeWidth="1.5" /></svg>겹치는 곳<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div></div>
-    <div className="pane" style={{ padding: '8px 14px', flex: '1' }}>{all.map((f) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
-      <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-row-place>{f.mission?.name && f.place ? <><span>{f.mission.name}</span> · <span>{f.place}</span></> : f.mission?.name || f.place}</small></div>
-      {/* 상태 낱말 = 관제 타일 배지와 같은 함수(stateWord · W15). 임무 이름은 위치 줄 앞으로 */}
-      <small style={{ marginLeft: 'auto', width: '92px', flexShrink: 0, textAlign: 'right', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-state-word>{stateWord(f) ?? stText(f.x)}</small><em>{f.sim ? '없음' : f.x.battery != null ? `${batPct(f.x.battery)} %` : ''}</em></div>)}</div></>;
+    {/* 목록 세 칸(팀장 12/02 15:20 · 로봇 탭 왼쪽 목록과 같은 묶음 railgroup): 임무 중 늘 펼침 · 근무조 · 대기조는 머리 줄을 눌러 하나만 펼침 · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖 */}
+    <div className="pane mlist" style={{ padding: '8px 14px', flex: '1' }}>{SHIFTS.filter((k) => sh[k].length).map((k) => {
+      const can = k !== 'run', open = !can || fold === k, f2 = foldShift(sh[k], open, (f) => f.x.id === sel || tileUrgent(f) != null);
+      const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length}</b>{can && <span className="rchev">{I(14, IC.down)}</span>}</>;
+      return <div key={k} className="mgrp" data-map-shift={k} data-open={open || undefined}>
+        {can ? <div className="mhead mfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{head}</div> : <div className="mhead">{head}</div>}
+        {f2.show.map(row)}
+        {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}><span translate="no">{foldPeek(f2.hid.map((f) => f.x.name))}</span></div>}</div>;
+    })}</div></>;
 }
