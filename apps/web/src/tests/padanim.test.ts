@@ -90,14 +90,14 @@ describe('바닥 표시 오르는 층', () => {
 
   it('관제 타일 · 로봇 탭 큰 무대가 같은 꼴(padGroup) · 타일 = padFlow · 로봇 탭 = padTick · 로봇 탭 padMesh = padGroup 한 줄', () => {
     // 관제 타일은 11/30 03:25 부터 같은 무리(padGroup)를 흐름(padFlow)으로 · 로봇 탭은 박 계단(padTick) 그대로
-    expect(tileSrc).toContain("import { PAD_LINE_PX, padFlow, padGroup, padRes } from './padanim';");
+    expect(tileSrc).toMatch(/import \{[^}]*\bPAD_LINE_PX\b[^}]*\bpadFlow\b[^}]*\bpadGroup\b[^}]*\bpadRes\b[^}]*\} from '\.\/padanim';/);
     expect(tileSrc).toContain('padFlow(this.pads[+light][look.pad], this.t)'); expect(tileSrc).not.toContain('padTick(');
     // 관제 타일도 밝은 판이면 밝음 1 색(점검 #5E6662) 바닥 표시를 고름
     expect(tileSrc).toContain("this.pads = [false, true].map((l) => ({ charge: padGroup('charge', l, undefined, PAD_LINE_PX.tile), check: padGroup('check', l, undefined, PAD_LINE_PX.tile) }));");
     expect(tileSrc).toContain("i === +light");
     const lightCheck = padGroup('check', true);
     expect(((lightCheck.children[0] as THREE.LineLoop).material as THREE.LineBasicMaterial).color.getHex()).toBe(0x5e6662);
-    expect(go2Src).toContain("import { padGroup, padTick } from '../../proto/padanim';");
+    expect(go2Src).toMatch(/import \{[^}]*\bpadGroup\b[^}]*\bpadTick\b[^}]*\} from '\.\.\/\.\.\/proto\/padanim';/);
     expect(go2Src).toContain("export const padMesh = (kind: PadKind, light = false): THREE.Group => padGroup(kind === 'maint' ? 'check' : kind, light);");
     expect(go2Src).toContain('if (padG) padTick(padG, t);');
   });

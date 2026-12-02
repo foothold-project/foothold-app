@@ -3,7 +3,7 @@
 // 바닥 점 흐름은 api.drive = {v, turn, side} (서버 state.applied [vx, vy, wz]) 로 로봇 기준으로 흐른다(flow). 늘 정면(팀장 23:48 · 현장 장면 없음).
 // 멈춘 로봇 바닥 표시(충전 · 점검)는 시안 u5_1_tiles pad() 값(padMesh · 관제 타일과 같이 씀). 모형 파일은 저장소 밖 자산 폴더(/proto-assets/, FH_ASSET_DIR)에서 읽는다.
 import * as THREE from 'three';
-import { padGroup, padTick } from '../../proto/padanim';
+import { calmMotion, padGroup, padTick } from '../../proto/padanim';
 import { applyWalk, GO2_GLB, loadGo2Scene, loadWalk, type Walk } from '../../proto/site';
 import { go2Body, loadGo2, tiltOf, yawOf } from '../../go2model';
 import { rollPitch, steadyPose, tiltWxyz, type Steady } from '../../steady';
@@ -84,7 +84,7 @@ export function stageCam(p: MapPose, ang: number) {
   return { ...c, cam: c.at.clone().add(back).setY(CHASE.height) };
 }
 /** 시점 옮김은 컷 없이: 카메라 각을 짧은 쪽으로 틀마다 조금씩(로봇 둘레를 돌며 날아감 · 약 1 s) */
-export const camAngStep = (a: number, want: number, dt: number) => a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * (1 - Math.exp(-dt * 4));
+export const camAngStep = (a: number, want: number, dt: number) => calmMotion() ? want : a + Math.atan2(Math.sin(want - a), Math.cos(want - a)) * (1 - Math.exp(-dt * 4));
 /** 바닥 점을 세계에 붙인 채 로봇 둘레로 다시 감기: 점 무리 자리 = 로봇 자리, 셰이더 off = -자리 → 점 세계 좌표는 늘 같은 격자 */
 export const gridLock = (at: THREE.Vector3) => ({ x: at.x, z: at.z, off: [-at.x, -at.z] as [number, number] });
 /** 셰이더(vertexShader)와 같은 감기 · 시험용 */
@@ -448,10 +448,11 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const R = api.real ? steady.step(api, dt) : null, real = !!R;
     const P = R ? R.pose : api.pose;
     if (api.view !== viewNow) { viewNow = api.view; if (user !== ORBIT0) api.home(); }   // 뒤따라 · 앞에서 보기를 고르면 그 시점으로 · 사람이 옮긴 것은 풂
-    if (back) { user = orbitBack(user, dt); back = user !== ORBIT0; }
+    const cut = calmMotion() && (camAng !== STAGE_ANG[api.view] || back);
+    if (back) { user = cut ? ORBIT0 : orbitBack(user, dt); back = user !== ORBIT0; }
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
-      const c = chase(P), k = seen && !real ? 1 - Math.exp(-dt * 6) : 1, kc = seen && !real ? 1 - Math.exp(-dt * 4) : 1;
+      const c = chase(P), k = seen && !real ? 1 - Math.exp(-dt * 6) : 1, kc = seen && !real && !cut ? 1 - Math.exp(-dt * 4) : 1;
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
       camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
       const now = orbitCam(stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng), user);
