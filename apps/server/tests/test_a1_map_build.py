@@ -80,6 +80,7 @@ def test_done_post_job_becomes_the_floors_approved_2d_3d_map_once(setup, tmp_pat
     model = http.get(P + f'/map-versions/{version_id}/model', headers=admin)
     assert model.status_code == 200 and model.content[:4] == b'glTF'
     assert mine[0]['splat_sha256'] is None   # dump input: no camera, no 3DGS
+    assert mine[0].get('splat_frames') is None
     assert http.get(P + f'/map-versions/{version_id}/splat', headers=admin).json()['error']['code'] == 'SPLAT_NOT_FOUND'
 
     # Polling again, and the background watcher, never add a second version.
@@ -101,7 +102,7 @@ def test_done_3dgs_is_published_with_the_map_version(setup, tmp_path):
             job = J.read(folder) if folder.is_dir() else None
             if job and job['state'] == 'DONE':
                 (folder / 'out' / 'splat.splat').write_bytes(web)
-                job['stages']['SPLAT'], job['splat'] = 'DONE', dict(status='DONE', gaussians=3, psnr_test=21.5)
+                job['stages']['SPLAT'], job['splat'] = 'DONE', dict(status='DONE', gaussians=3, psnr_test=21.5, frames=240)
                 J.write_json(folder / 'job.json', job)
         return True
     s = setup
@@ -115,6 +116,7 @@ def test_done_3dgs_is_published_with_the_map_version(setup, tmp_path):
     admin = auth(http)
     version = http.get(P + f"/map-versions/{job['map_version_id']}", headers=admin).json()
     assert version['splat_sha256'] == hashlib.sha256(web).hexdigest()
+    assert version['splat_frames'] == 240   # camera colour frames behind the 3DGS (map open · 카메라)
     got = http.get(P + f"/map-versions/{job['map_version_id']}/splat", headers=admin)
     assert got.status_code == 200 and got.content == web and got.headers['etag'] == f'"{version["splat_sha256"]}"'
     assert http.get(P + f"/map-versions/{job['map_version_id']}/splat").status_code == 401

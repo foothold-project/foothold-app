@@ -179,7 +179,8 @@ def prepare_publication(root, floor_id, job, outputs, fail, created):
             leveled_deg=meta.get('leveled_deg'), glim=job['stages'].get('GLIM'), input_kind=job.get('input_kind')))
     if splat is not None:
         metadata['slam_post']['splat'] = dict(path=str(rel / 'splat.splat'), sha256=sha256(splat).hex(), size_bytes=len(splat),
-            gaussians=len(splat) // 32, psnr_test=(job.get('splat') or {}).get('psnr_test'))
+            gaussians=len(splat) // 32, psnr_test=(job.get('splat') or {}).get('psnr_test'),
+            frames=(job.get('splat') or {}).get('frames'))
     ensure_space(root, len(png) + (len(glb) if glb else 0) + (len(splat) if splat else 0) + 65536, fail)
     (root / rel).mkdir(parents=True, exist_ok=False)
     files = (('image.png', png), ('image.yaml', yaml_bytes(metadata, 'image.png'))) + ((('splat.splat', splat),) if splat else ())
