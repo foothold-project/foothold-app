@@ -569,6 +569,27 @@ describe('지도 편집 — 보기/편집 토글·권한', () => {
     await click($('[data-u7-back]'));
     expect(canvas()).toBeNull(); expect($('.mx-menu.more')).toBeNull();   // B1 12/03: 층 화면 「더 보기」 뺌(올리기 입구는 현장 추가 · 지도 없는 층)
   });
+  it('시안 u7_5 (OWNER-0124 B1): 왼쪽 학습 지형 넷 · 고른 것 · 오른쪽 크기 칸, 지도 요소를 고르면 그 요소 크기 · 구역 · 지점 편집은 같은 화면 요소 창', async () => {
+    serve(editSrv());
+    await startEdit();
+    const list = $('[data-u7-terrains]')!, size = () => $('[data-u7-size]')!;
+    expect([...list.querySelectorAll('[data-terrain]')].map((b) => b.getAttribute('data-terrain'))).toEqual(['stairs', 'ramp', 'gap', 'box']);
+    expect($('[data-terrain="ramp"]')!.getAttribute('aria-checked')).toBe('true');                       // 시안 = 경사 고름
+    expect($('.u7 .view')!.classList.contains('nr')).toBe(true);                                         // 지도 칸은 크기 칸 자리만큼 비움
+    expect([...size().querySelectorAll('[data-size-card]')].map((c) => c.textContent)).toEqual(['2.0가로 m', '1.2세로 m', '0.3높이 m', '0°돌림']);
+    expect($('[data-terrain-pick]')!.textContent).toBe('크기2.0 × 1.2 m높이0.3 m기울기9°');               // 편집기 처음 값(경사 2 m · 0.3 m)
+    await click($('[data-terrain="stairs"]'));
+    expect(location.hash).toBe('#/map');                                                                  // 고르기만 · 나가지 않음
+    expect(size().querySelector('.u7-size-name')!.textContent).toBe('계단');
+    expect(size().textContent).toContain('0.6높이 m');                                                    // 5 단 × 0.12 m
+    expect(btn('계단 놓으러 가기')).toBeTruthy();
+    await click($('[data-el="zones.0"] .mx-name'));                                                       // 구역 고름 → 그 구역 크기(좌표에서 셈)
+    const z = UP.features.zones[0].polygon, w = Math.max(...z.map((q) => q[0])) - Math.min(...z.map((q) => q[0]));
+    expect(size().querySelector('[data-size-card="가로 m"]')!.textContent).toBe(`${w >= 10 ? Math.round(w) : w.toFixed(1)}가로 m`);
+    expect(size().querySelector('[data-size-card="넓이 m²"]')).not.toBeNull();
+    expect(card('요소 창')).toBeTruthy();                                                                  // 같은 화면 요소 창에서 구역 속성
+    expect(writes()).toEqual([]);
+  });
   it('시안 u7_5: 금지 구역 = 접근 금지 그리기 · 바꾸면 편집 중 · 저장 안 됨', async () => {
     serve(editSrv());
     await startEdit();
@@ -1042,11 +1063,13 @@ describe('지도 편집 D15(팀장 11/29): 되돌리기 · 다시 · Delete · �
     localStorage.setItem(`fh.customTerrain.${old.id}`, JSON.stringify(old));
     serve(editSrv({ 'GET /terrains': { status: 200, body: { items: [], next_cursor: null } } })); await startEdit();
     await click($('[aria-label="2번 요소 지우기"]'));
-    await click($('[data-terrain="stairs"]'));
+    await click($('[data-terrain="stairs"]'));   // 시안 u7_5 왼쪽 학습 지형 = 고르기만(오른쪽 크기 칸) · 놓기는 아래 단추
+    expect(location.hash).toBe('#/map');
+    await click($('[data-terrain-place]'));
     expect(location.hash).toBe('#/map');
     await click(btn('계속 편집', card('확인')));
     expect(wp()).toBeNull();
-    await click($('[data-terrain="stairs"]'));
+    await click($('[data-terrain-place]'));
     await click(btn('지형 만들기로', card('확인')));
     await hashed(); await flush();
     expect(location.hash).toBe('#/terrain?add=stairs');

@@ -402,3 +402,12 @@
  background:linear-gradient(180deg,rgba(28,32,40,.52),rgba(18,20,26,.38))}
 .u7 .u7-scancam .simtag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .proto.light .u7 .u7-scancam .simtag{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48))}
+/* u7_5 편집 오른쪽 크기 칸(시안 u7_5 .pane right:24 · width:120 · 카드 64 px 값 그대로) */
+.u7 .pane.u7-size{right:24px;top:160px;width:120px;bottom:24px;transform:translateZ(0);padding:16px 10px;display:flex;flex-direction:column;gap:10px}
+.u7 .u7-size-name{font-size:12.5px;font-weight:700;color:var(--mu2);text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u7 .u7-size-card{height:64px;border-radius:14px;background:linear-gradient(180deg,rgba(255,255,255,.08),rgba(255,255,255,.04));border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 1px 0 rgba(255,255,255,.1);display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:15px;font-weight:800;font-variant-numeric:tabular-nums}
+.u7 .u7-size-card small{font-size:11px;font-weight:600;color:var(--mu2)}
+.proto.light .u7 .u7-size-card{background:#F6F7F6;border-color:#DCE0DE;box-shadow:none}
+/* u7_5 왼쪽 학습 지형 줄(시안 .lay · 고른 줄 = 초록 테두리) */
+.u7 .side .lay.u7-tk{width:100%;border:1px solid transparent;background:transparent;color:inherit;font:inherit;font-size:13.5px;font-weight:600;cursor:pointer;text-align:left}
+.u7 .side .lay.u7-tk.on{background:rgba(0,195,137,.10);border-color:rgba(0,195,137,.45)}
