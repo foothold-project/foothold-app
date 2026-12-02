@@ -183,7 +183,7 @@ def test_server_keeps_same_person_stop_zero_then_same_lease_no_latch(monkeypatch
     assert stop_moves(rig) == []
 
 
-@pytest.mark.parametrize('cause', ['agent_connected', 'lease_expired', 'screen_disconnected'])
+@pytest.mark.parametrize('cause', ['lease_expired', 'screen_disconnected'])
 def test_lease_null_while_waiting_reconnect_does_not_resume_anyone(monkeypatch, cause):
     rig, sink = walking(monkeypatch)
     silent(rig, 3.5)
@@ -199,3 +199,26 @@ def test_lease_null_while_waiting_reconnect_does_not_resume_anyone(monkeypatch, 
     rig.up(lease='lease-b')
     rig.run(20)
     assert rig.session.core.latch and rig.gate.active.sink.latched and not rig.resumed()
+
+
+def test_server_restart_lease_null_agent_connected_stands_and_anyone_next_resumes(monkeypatch):
+    # 팀장 12/03 06:44 「붙을 때 잠금 빼」: 8830 재시작 뒤 서버는 조종권을 비우고 (agent_connected) 승인도 비운다.
+    # 잠금이 아니므로 서버 · 화면에 잠금을 알리지 않고, 새 승인 · 새 조종권 (다른 사람이어도) 뒤 손 뗌 한 번에 움직인다.
+    rig, sink = walking(monkeypatch)
+    silent(rig, 3.5)
+    rig.client._emit(rig.session.connect())
+    rig.feed()
+    rig.frame('lease', lease_id=None, holder_type=None, cause='agent_connected')
+    rig.frame('stop', by_user_id=None, stop_ref=7, cause='agent_connected')
+    rig.frame('field_approval', expires_at=None)
+    rig.run(5)
+    assert rig.session._state()['latched'] is False and not rig.session.operator_stop
+    rig.up(lease='lease-b')
+    rig.run(20)
+    assert rig.session._state()['latched'] is False
+    sink = rig.gate.active.sink
+    rig.frame('cmd', lease_id='lease-b', seq=1, axes=[0., 0., 0.])
+    rig.frame('cmd', lease_id='lease-b', seq=2, axes=[1.5, 0., 0.])
+    rig.clock.value += .05
+    sink.drain()
+    assert sink.client.calls[-1][0] == 'Move' and sink.client.calls[-1][1][0] > 0

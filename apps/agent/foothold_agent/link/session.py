@@ -79,6 +79,9 @@ class Session:
     The executor and bridge feed their observations through the local methods.
     """
 
+    # 붙을 때 · 켜질 때 · 조종권 없이 다시 붙을 때 잠금을 화면에 알리지 않는 길 (Go2 직접 조종 DriveSession 만 켠다)
+    attach_resume = False
+
     def __init__(self, now: Callable[[], float] = time.monotonic, *, identity: dict | None = None,
                  server_link: bool = True, velocity_projection=quantize, axes_validator=_axes):
         self.now = now
@@ -112,6 +115,11 @@ class Session:
         self._connections = 0
         self._reconnect_resume = None   # 끊기기 직전 같은 조종권자 · 잠금 없음이었을 때만 (lease_id, lost_at, 연결 번호)
         self._reconnect_tried = float('-inf')
+        if self.attach_resume:
+            # 팀장 12/03 06:44 「붙을 때 잠금 빼」: 켜짐 잠금 (startup) 은 안쪽 잠금으로만 둔다. 화면에는 잠금으로 알리지
+            # 않고, 첫 조종권이 오면 사람 풀기와 같은 관문 (정지 실측 · 승인 · 세대) 을 지나 스스로 푼다. 손 뗌 한 번은 그대로.
+            self._reconnect_resume = (None, None, self._connections, None)
+            self.core.reconnect_watch = True
         self.run = None
         self.link_loss_wait_s = 30.0
         self.executor_t = None
@@ -506,6 +514,12 @@ class Session:
             # mai 12/01 02:24: RUN 도 같은 방식 (연결이 닫혀도 잠금으로 알리지 않음). 다만 임무는 setup runtime disconnect 가 CANCELED · LEASE_LOST 로 끊는다 (승인 · 조종권은 남김)
             self._reconnect_resume = (self.lease_id, self.last_server, self._connections, self.holder_type)
             self.core.reconnect_watch = True
+        elif (self.attach_resume and self._reconnect_resume is None and self.connected
+                and self.lease_id is None and not self.core.latch and not self.operator_stop
+                and not self._output_stall_locked):
+            # 팀장 12/03 06:44: 아무도 쥐지 않은 채 끊겨도 다시 붙을 때 잠금으로 알리지 않는다. 다음 조종권 누구든 이어 간다.
+            self._reconnect_resume = (None, self.last_server, self._connections, None)
+            self.core.reconnect_watch = True
 
     def link_hold(self):
         """같은 조종권자 (같은 lease = 같은 사용자 · 같은 기기) 의 재연결을 기다리는 중: 링크 사유로는 승인 · 출력을
@@ -653,7 +667,13 @@ class Session:
             self._event("LEASE_INVALID")
         if invalid or lease is None:
             lease, holder, run_id = None, None, None
-        if lease is None and not invalid and self._reconnect_resume is not None:
+        if (lease is None and not invalid and self.attach_resume and self._reconnect_resume is not None
+                and server_cause(frame) in RESUME_ANY_CAUSES):
+            # 팀장 12/03 06:44: 서버 재시작 · 다시 붙음으로 조종권이 빈 것 (agent_connected 등 · 넘김 이름) 은 잠금 까닭이
+            # 아니다. 같은 조종권자 후보를 「조종권 없음」 후보로 바꿔 다음 조종권 누구든 이어 간다 (12/01 19:11 규칙을 바꿈).
+            # 빼앗김 (robot_changed · access_revoked 등) · 사람 STOP 은 이 집합에 없어 아래처럼 후보를 지우고 잠금으로 알린다.
+            self._reconnect_resume = (None,) + self._reconnect_resume[1:3] + (None,)
+        elif lease is None and not invalid and self._reconnect_resume is not None:
             # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 같은 조종권자 재연결을 기다리는 중 조종권이 비면 (lease null)
             # 이어 가기가 아니다. 후보를 지우고 지금처럼 거둔다 (실기 서버는 승인도 비워 다시 승인). 「lease null 뒤
             # 누구든 이어 감」 (옛 reviewer C1) 을 없앤다. 넘김 이름 (HOLD) 은 아래처럼 서기만, 그 밖은 잠금.
@@ -706,6 +726,10 @@ class Session:
             else:
                 self.unlock_refused = None
             return (MotionCommand("unlock"),)
+        if (not local and reason is None and self.attach_resume and self.core.resume_refused == 'resume_pending'
+                and self.core.resume_pending is not None):
+            # 붙을 때 안쪽 풀기가 이미 같은 관문으로 도는 중 (팀장 12/03 06:44): 사람이 누른 풀기와 같은 결과라 거절로 알리지 않는다
+            return ()
         if not local:
             if reason is None:
                 reason = {'sim_stop_unconfirmed': 'STOP_UNCONFIRMED', 'sim_unseen': 'STATE_UNSEEN',

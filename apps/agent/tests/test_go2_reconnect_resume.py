@@ -159,15 +159,24 @@ def test_waiting_reconnect_lease_null_not_taken_stands_and_next_lease_drives(cau
 
 @pytest.mark.parametrize('lease', ['fake-lease', 'lease-b'])
 @pytest.mark.parametrize('cause', ['agent_disconnected', 'agent_silent', 'agent_connected'])
-def test_waiting_reconnect_link_cause_lease_null_ends_resume_and_latches(cause, lease):
-    # LINK-CHAIN 서버 단위 (mai 12/01 19:11): 서버는 같은 사람이 쥔 채면 lease null 을 보내지 않는다. 연결 쪽 원인의
-    # lease null 은 조종권이 비었다는 뜻이라 이어 가지 않고 잠금 (옛 reviewer C1 「null 뒤 누구든 이어 감」 없앰).
+def test_waiting_reconnect_link_cause_lease_null_stands_and_next_lease_drives(cause, lease):
+    # 팀장 12/03 06:44 「붙을 때 잠금 빼」: 서버 재시작 · 다시 붙음으로 조종권이 비면 (연결 쪽 원인의 lease null) 잠금이
+    # 아니다. 0 으로 서고, 서버 · 화면에 잠금을 한 번도 알리지 않고, 다음 조종권 (같든 다르든) 이 오면 손 뗌 뒤 움직인다.
+    # (mai 12/01 19:11 「연결 쪽 lease null 은 잠금」 을 뒤집음)
     now, sink, normal, emergency, session, client, measured, frame = _drop_reconnect_then_null(cause)
-    assert reported(session) is True and session._reconnect_resume is None
+    seen = [reported(session)]
     frame('lease', lease_id=lease, holder_type='USER')
-    settle(now, sink, measured, steps=40)
-    assert reported(session) is True and session.core.latch
-    assert moves_after_neutral(frame, now, sink, 10)[1] in ((), ZERO)
+    for _ in range(40):
+        settle(now, sink, measured, steps=1)
+        seen.append(reported(session))
+    assert seen == [False] * len(seen), (cause, lease, seen)
+    assert not sink.latched and not session.core.latch and not session.operator_stop
+    frame('cmd', seq=10, lease_id=lease, axes=[0., 0., 0.])
+    frame('cmd', seq=11, lease_id=lease, axes=[1.5, 0., 0.])
+    now.value += .05
+    sink.drain()
+    call = sink.client.calls[-1]
+    assert call[0] == 'Move' and call[1][0] > 0, call
 
 
 @pytest.mark.parametrize('cause', ['robot_changed', 'access_revoked'])

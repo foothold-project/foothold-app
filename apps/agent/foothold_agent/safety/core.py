@@ -32,9 +32,11 @@ BOOT_LOCK_CAUSES = frozenset({'startup', 'connection_changed'})
 # agent_connected · agent_disconnected · agent_silent: 서버가 연결이 바뀌거나 끊겨 보낸 원인 (사람 STOP 아님, mai 12/01 01:36).
 # robot_stop: 끊김으로 출력이 조용히 선 (sink.automatic_stop_allowed · _hold) 정지 실측의 메아리 (12/01 02:05). 이어 가기를
 # 기다리는 동안만 뜻이 있다 (reconnect_watch). SDK 멈춤 · 출력 고장은 세션의 output stalled 로 따로 끝낸다.
+# approval_revoked: 실기 서버는 조종권 없이 다시 붙는 에이전트에 승인 비움 (expires_at null) 을 보낸다 (붙을 때 잠금 아님,
+# 팀장 12/03 06:44). 승인이 없는 동안은 출력 자체가 없고, 풀기는 새 승인 · 정지 실측 관문을 그대로 지난다.
 RECONNECT_LOCK_CAUSES = frozenset({'link_lost', 'connection_changed', 'transport_closed', 'shutdown',
-                                   'approval_replaced', 'agent_connected', 'agent_disconnected', 'agent_silent',
-                                   'robot_stop'})
+                                   'approval_replaced', 'approval_revoked', 'agent_connected', 'agent_disconnected',
+                                   'agent_silent', 'robot_stop'})
 
 
 class _SafetyLog:

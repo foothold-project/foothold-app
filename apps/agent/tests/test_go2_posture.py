@@ -38,6 +38,9 @@ def rig(mode=5):
     sink = Go2Sink(normal, emergency, now=clock, offline_test_mode=True)
     feedback.sink = sink
     session = DriveSession(feedback, now=clock)
+    # 이 틀은 잠긴 채 (「조종 시작」 전) 의 동작 · 자세 관문을 본다. 붙을 때 잠금은 안쪽 풀기로 스스로 풀리므로
+    # (팀장 12/03 06:44 · test_go2_attach_no_latch) 여기서는 그 후보를 꺼 사람 풀기 전 잠금을 그대로 둔다.
+    session._forget_reconnect()
     client = Client(session, ServerSink(sink, session), Settings('ws://127.0.0.1/ws', 'fake-token'))
     client._emit(session.connect())
     count = 0
