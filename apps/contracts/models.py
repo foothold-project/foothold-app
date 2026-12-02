@@ -937,6 +937,47 @@ class RecordMarkSource(Contract):
     at: UTCDateTime
 
 
+
+# 예행 · 실제 임무 보고서 (팀장 12/02 16:38 · 19:16 승인 시안). 본문은 웹이 만든 fh.mission-report/1 그대로 둔다.
+# 서버는 형식 이름 · 종류 · 크기만 보고, 날 · 층 · 실행으로 다시 찾게 한다. 지우기 · 고치기 없음 (같은 id 를 다시 보내면 409).
+MissionReportKind = Literal['REHEARSAL', 'ACTUAL']
+MISSION_REPORT_FORMAT = 'fh.mission-report/1'
+MISSION_REPORT_MAX_BYTES = 256 * 1024
+
+
+class MissionReportWrite(Contract):
+    id: Annotated[str, Field(min_length=1, max_length=128, pattern=r'^[A-Za-z0-9._:-]+$')]
+    kind: MissionReportKind
+    day: date
+    floor_id: UUID | None = None
+    run_id: UUID | None = None
+    body: dict[str, JsonValue]
+
+    @model_validator(mode='after')
+    def shape(self):
+        import json
+        if self.body.get('format') != MISSION_REPORT_FORMAT or self.body.get('kind') != self.kind or self.body.get('id') != self.id:
+            raise ValueError('보고서 형식 · 종류 · id 가 머리와 맞지 않습니다.')
+        if len(json.dumps(self.body, ensure_ascii=False).encode()) > MISSION_REPORT_MAX_BYTES:
+            raise ValueError('보고서가 너무 큽니다.')
+        return self
+
+
+class MissionReportRecord(Contract):
+    id: str
+    kind: MissionReportKind
+    day: date
+    floor_id: UUID | None
+    run_id: UUID | None
+    made_by: UUID
+    made_at: UTCDateTime
+    body: dict[str, JsonValue]
+
+
+class MissionReportList(Contract):
+    items: list[MissionReportRecord]
+
+
 # Canonical IDs in mobile/sim/policy-modes.js. go2-demo is display-only;
 # no running real policy is registered, so real policies inherit common values.
 SIM_SETTING_FIELDS = frozenset(('sim_max_vx', 'sim_min_vx', 'sim_max_vy', 'sim_max_wz',
