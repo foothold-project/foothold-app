@@ -213,6 +213,7 @@
 /* 3D 칸 아래 오른쪽 안내: 바닥 점이 글자 위로 비치지 않게 판 바탕을 깐다 */
 .u4 .stage3d .foot .jnote{margin-left:auto;font-size:12.5px;padding:5px 10px;border-radius:9px;background:rgba(12,15,20,.82);position:relative;z-index:1}
 .proto.light .u4 .stage3d .foot .jnote{background:#FFFFFF}
+.u4 .stage3d .foot .jnote:empty{display:none}   /* 글 없는 안내(관절값 받음 · 서 있음)는 빈 회색 알약으로 남지 않게(12/03 조정 반려 2) */
 /* 점검 탭: 시안 일곱 줄 아래 「조종 준비」 작은 머리(시안 밖 · 새로 그림) */
 /* 시안 u11_4 .whyb(리모컨 우선 덧말) 값 그대로 · 밝은 판 = 밝음 1 칸 · 글자 */
 .u4 .whyb{position:absolute;z-index:3;height:30px;padding:0 12px;border-radius:9px;display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;color:#ffffff;background:rgba(12,15,20,.78);border:1px solid rgba(255,255,255,.14)}
