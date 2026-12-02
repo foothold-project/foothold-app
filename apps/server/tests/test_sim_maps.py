@@ -135,7 +135,7 @@ def test_removed_world_keeps_registered_maps_but_cannot_start(maps, seeded, worl
 def test_import_approved_idempotent_image_replacement_and_snapshots(maps, seeded, world_folder):
     http, admin, files = maps
     http.headers.update(admin)
-    assert http.get(P + '/sites').json()['items'] == []  # Opt-in, no startup import.
+    assert http.get(P + '/sites').json()['items'] == []  # No manager configured on this fixture.
     changed = sync(http, seeded, world_folder, files)
     assert len(changed) == 1
     assert http.get(P + '/sites').json()['items'][0]['purpose'] == 'SIM'
@@ -337,7 +337,7 @@ def test_sim_upload_yaml_copy_and_rollback_keep_snapshot_provenance(maps, seeded
     assert edited.status_code == 201 and edited.json()['provenance'] == 'SIMULATION'
 
 
-def test_explicit_management_command_is_the_only_trigger(maps, seeded, world_folder):
+def test_explicit_management_command_imports_when_manager_is_disabled(maps, seeded, world_folder):
     http, _, files = maps
     args = [sys.executable, '-m', 'apps.server.fh_server.sim_maps', '--worlds-dir', str(world_folder),
         '--org-id', str(seeded['org']), '--actor-id', str(seeded['users']['admin']), '--files-root', str(files)]

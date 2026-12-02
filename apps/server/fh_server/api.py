@@ -35,7 +35,7 @@ from .security import digest, hash_password, token, verify_password, web_csrf
 from .robots import attention, device_error, is_running, live_state, mac_placeholder_serial, robot_object, robot_objects
 from .rate_limits import close_rate_windows, record_rate_limit
 from .event_messages import render
-from . import approvals, assignments, clip_retention, phone_pass, precheck, trash, web_push
+from . import approvals, assignments, clip_retention, phone_pass, precheck, sim_maps, trash, web_push
 from .tunnel import tunnel_origin
 
 
@@ -371,6 +371,15 @@ def create_app(settings: Settings | None = None):
     if engine.dialect.name != 'postgresql':
         raise ValueError('PostgreSQL is required')
     factory = sessionmaker(engine, expire_on_commit=False)
+
+    def sync_startup_worlds():
+        with factory.begin() as db:
+            actor_id = db.scalar(select(User.id).where(
+                User.org_id == settings.org_id, User.role == 'ORG_ADMIN',
+                User.archived_at.is_(None), User.locked.is_(False)).order_by(User.id).limit(1))
+            sim_maps.sync_worlds(db, settings.org_id, actor_id, sim_maps.WORLD_FOLDER,
+                                 settings.files_root, missing_only=True)
+
     @asynccontextmanager
     async def lifespan(app):
         with engine.connect() as conn:
@@ -418,6 +427,11 @@ def create_app(settings: Settings | None = None):
                 FROM pg_roles WHERE rolname = current_user"""))
             if unsafe:
                 raise RuntimeError('Server must use a restricted fh_app database role')
+        if app.state.simmgr is not None:
+            try:
+                await finish_in_thread(sync_startup_worlds)
+            except Exception:
+                logging.getLogger(__name__).warning('Static simulation world sync failed during startup')
         await app.state.realtime.start()
         async def denial_auditor():
             while True:
