@@ -266,8 +266,8 @@ def test_rechecks_recovery_guard_before_socket_send(recovery, monkeypatch, chang
     r = recovery
     recheck = r.rt.run_start_recheck
 
-    async def after_assignment_check(peer, body):
-        assert await recheck(peer, body) is None
+    async def after_assignment_check(peer, body, *, start_from_beginning=False):
+        assert await recheck(peer, body, start_from_beginning=start_from_beginning) is None
         # Change one input after the ordinary start checks have already passed.
         if change == 'server-latch':
             r.row.latched = True
