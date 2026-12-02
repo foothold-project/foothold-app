@@ -687,6 +687,11 @@
 .u4 .set .srow{display:grid;grid-template-columns:150px minmax(0,1fr);column-gap:14px;align-items:center;min-height:56px;padding:6px 18px;margin:0 -18px;box-sizing:border-box;border-bottom:1px solid var(--line)}
 .u4 .set .slab{color:var(--mu);font-weight:600}
 .u4 .set .smore{grid-column:2;min-width:0}
+.u4 .set .smanage{display:grid;grid-template-columns:1fr 1fr;column-gap:10px;margin-top:10px}   /* 관리 단추 둘 · 단추마다 바로 아래 설명(mai 12/03 B2.3) */
+.u4 .set .smcol{display:flex;flex-direction:column;gap:6px;min-width:0}
+.u4 .set .smcol .fld{justify-content:center;height:50px}
+.proto .u4 .set[data-u4-tab="settings"] .smcol .fld.sdel{background:rgba(255,77,79,.10);color:#e04a2f;border-color:transparent}
+.u4 .set .smcol p{margin:0;font-size:12.5px;line-height:1.5}
 .u4 .set .sval{font-weight:800;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u4 .set .sval small{margin-left:8px;font-size:13px;font-weight:600;color:var(--mu2)}
 .u4 .set .sline{display:flex;align-items:center;gap:12px;min-width:0}

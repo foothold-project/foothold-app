@@ -19,12 +19,11 @@ import { Shapes, floorsOf, isVersion, shape, toPixel, useFit, useTree } from './
 import { FallChip, pickInfo, sdeg } from '../go2status';
 import { ReadyCheck } from './readycheck';
 import { RobotTiles } from './robottiles';
-import { useSimAt } from './simat';
 import { realDash } from '../fleetorder';
 import { ManageRobot } from '../pairing';
 import { RobotTab } from './u4/robotu4';
 import { pcBoard } from '../pcboard';
-import { Chip, Detail, Kpi, LINK, Operators, Pair, Seen, attn, inApp, linkText, pct, type Ctx } from '../screens';
+import { Chip, Detail, Kpi, LINK, Operators, Pair, Seen, attn, linkText, pct, type Ctx } from '../screens';
 
 /** 화면이 아는 위치: 구독 로봇은 실시간 state, 아니면 목록 요약(남의 로봇은 서버가 감춤 — 그리지 않음) */
 const where = (x: Robot): Location | null => (x.unknown === 'summary' ? null : rt.get(x.id).state?.location ?? x.location ?? null);
@@ -272,41 +271,8 @@ function SummaryRow({ c, x }: { c: Ctx; x: Robot }) {
   </button></li>;
 }
 
-/** 실기 보기(옛 시뮬 탭 «Go2 실기 보기» — 같은 조건: 폰 앱 밖·실기만). 상세 칸 아래.
- *  지도 고르기(RB-REPLAY-LIVE 11-18): 승인 판이 있는 층 → 층 화면 «시뮬 열기»와 같은 규칙(useSimAt)으로 그 지형을 연다(못 열면 꺼짐 + 이유). 기본 = 로봇이 있는 층, 없으면 «지도 없이»(기본 지형) */
-export function RealView({ r }: { r: Robot }) {
-  if (inApp() || r.sim) return null;   // 로봇 탭은 이미 실기만 — 서버 목록은 simulation 을 늘 보낸다
-  return <RealViewPick r={r} />;
-}
-function RealViewPick({ r }: { r: Robot }) {
-  const t = useTree(), places = floorsOf(t.tree).filter((x) => x.floor.approved_version_id), here = where(r)?.floor_id ?? '';
-  const [pick, setPick] = useState<string | null>(null), fid = pick ?? (places.some((x) => x.floor.id === here) ? here : '');
-  const p = places.find((x) => x.floor.id === fid), vid = p?.floor.approved_version_id ?? '';
-  const [v, setV] = useState<MapVersion | null>(null), [verr, setVerr] = useState(''), [err, setErr] = useState('');
-  useEffect(() => {
-    setV(null); setVerr('');
-    if (!vid) return;
-    let live = true;
-    api.version(vid).then(shape(isVersion)).then((x) => { if (live) setV(x); }, (e: ApiFail) => { if (live && e.code !== 'CANCELED') setVerr(`지도를 받지 못했습니다. ${e.message}`); });
-    return () => { live = false; };
-  }, [vid]);
-  const o = useSimAt(p?.floor, v?.id === vid ? v : undefined);
-  const name = p ? `${p.site.name} · ${p.building.name} ${p.floor.name}` : '', me = `&policy=go2-demo&robot=${encodeURIComponent(r.id)}`;
-  const why = !p ? (t.err ? '지도 목록을 받지 못해 지도 없이 엽니다.' : '') : verr || (!v || v.id !== vid ? '지도를 불러오는 중입니다.' : typeof o.at === 'string' ? o.at : o.terWhy);
-  const href = !p ? `/sim/index.html?from=web${me}` : why ? undefined : `${o.url}${me}&mapName=${encodeURIComponent(name)}`;
-  return <section className="lv-card" aria-label="실기 보기" data-go2-replay>
-    <div className="fh-row"><h2>실기 보기</h2><span className="fh-grow" />
-      <label className="fh-row lbl">지도<select className="fh-user fh-sel" aria-label="실기 보기 지도" data-go2-map value={fid} onChange={(e) => { setPick(e.target.value); setErr(''); }}>
-        <option value="">지도 없이(기본 지형)</option>
-        {places.map((x) => <option key={x.floor.id} value={x.floor.id}>{`${x.site.name} · ${x.building.name} ${x.floor.name}`}</option>)}</select></label>
-      <a className="btn" data-go2-open href={href} aria-disabled={href ? undefined : true}
-        onClick={(e) => { const no = !href ? '-' : p ? o.prep() : ''; if (no) { e.preventDefault(); if (no !== '-') setErr(no); } }}>실기 보기 열기</a></div>
-    {(err || why) && <p className="fh-why" role={err ? 'alert' : 'status'} data-go2-why>{err || why}</p>}
-    <p className="lv-note" data-go2-note>로봇 움직임을 화면으로 보기만 합니다(조종 안 됨) · 처음에는 위치가 지도와 맞지 않을 수 있습니다 · 열린 화면에서 로봇 지금 여기 맞추기로 한 번 맞추세요</p>
-  </section>;
-}
-/** 상세 + 실기 보기 한 칸(격자 자리 detail — 총괄 서랍은 이 칸째 붙어 내린다) */
-const Side = ({ r, children }: { r: Robot; children: ReactNode }) => <div className="fl-detail fl-side">{children}<RealView r={r} /></div>;
+/** 상세 한 칸(격자 자리 detail — 총괄 서랍은 이 칸째 붙어 내린다). 옛 「실기 보기」 칸(시뮬 페이지로 여는 단추 · 지도 고르기)은 뺌(요구 B2.2 · 실제 로봇 화면은 로봇 탭 조종 보기 칸) */
+const Side = ({ children }: { r: Robot; children: ReactNode }) => <div className="fl-detail fl-side">{children}</div>;
 
 /** 로봇 탭은 실기만: 목록에서 시뮬(끝낸 슬롯 포함)을 빼고, App 에서 고른 로봇(머리줄 STOP 대상)이 시뮬이면 첫 실기로 바꾼다(운영 관리자 — 화면의 로봇 = STOP 대상). 실기 0대면 null.
  *  총괄이 고른 시뮬은 그대로 둔다: 총괄 머리줄 STOP·Space 는 내 시뮬뿐(실기 STOP 없음 — App)이라 실기로 바꾸면 이 탭에서 멈출 길이 사라진다(REVIEW-315 1). 서랍은 행을 눌러야 열리고 그때 실기를 고른다 */

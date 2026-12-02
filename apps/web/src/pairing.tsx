@@ -367,7 +367,8 @@ export function ManageRobot({ r, admin, refresh, cancel }: { r: Robot; admin: bo
 }
 
 /** 총괄: 담당 없는 실기 로봇에만 담당 운영 관리자 지정(PATCH owner_user_id 한 필드). 연결 키·조종 권한은 주지 않는다 */
-export function AssignOwner({ r, refresh, cancel }: { r: Robot; refresh: () => void } & Cancel) {
+/** bare = 로봇 설정 「담당」 줄 값 칸 아래(줄 이름이 이미 「담당」 이라 칸 이름 없이 고르기만 · mai 12/03 B2.3) */
+export function AssignOwner({ r, refresh, cancel, bare }: { r: Robot; refresh: () => void; bare?: boolean } & Cancel) {
   const [ops, setOps] = useState<ApiUser[]>([]), [owner, setOwner] = useState(''), [ask, setAsk] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false);
   useEffect(() => { api.users(cancel).then((us) => setOps(us.filter((u) => u.role === 'OPERATOR' && !u.locked)), (e: ApiFail) => setMsg({ text: `운영 관리자 목록을 받지 못했습니다. ${e.message}` })); }, []);
@@ -380,7 +381,9 @@ export function AssignOwner({ r, refresh, cancel }: { r: Robot; refresh: () => v
     finally { setBusy(false); }
   };
   return <div className="fh-form" role="group" aria-label="담당 지정" data-assign-owner>
-    <OwnerSelect ops={ops} value={owner} onChange={(v) => { setOwner(v); setAsk(false); }} />
+    {bare ? <Pick label="담당 운영 관리자" value={owner} onChange={(v) => { setOwner(v); setAsk(false); }}
+      items={[{ value: '', label: '운영 관리자 선택' }, ...ops.map((u) => ({ value: u.id, label: <span translate="no">{u.display_name}</span> }))]} />
+      : <OwnerSelect ops={ops} value={owner} onChange={(v) => { setOwner(v); setAsk(false); }} />}
     <div className="fh-row"><button type="button" className="btn pri" disabled={busy || !owner} onClick={() => setAsk(true)}>담당 지정</button>
       <span className="lbl">담당 없는 실기 로봇만 지정할 수 있습니다.</span></div>
     {ask && <div className="fh-row" role="group" aria-label="확인">

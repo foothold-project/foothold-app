@@ -477,6 +477,10 @@ describe('순서 점검(팀장 12/02 B2): 위에서부터 한 줄씩 · 처음 �
     expect(checkHead(l, '15:42', null)).toBe('15:42 · 모두 통과');
     expect(checkLooks(l, null)).toEqual(Array(7).fill('ok'));
   });
+  it('걷기 정책 줄 이름은 앱 공통 이름(Sport 아님 Sports · 요구 B2.2 12/03)', () => {
+    const r = { id: 'r', name: 'Go2 X', online: true, status: 'IDLE', battery: 71.6024, robotInfo: joints } as unknown as Robot;
+    expect(seqLines(r, true, { ...live, metrics: { ...live.metrics, gait_mode: 'sport' } }, false)[3].value).toBe('Sports 실행 중 · 50 Hz');
+  });
   it('실제 · 데모 로봇이 끊기면 2 번째에서 멈추고 그 아래는 빈 동그라미 · 막힌 줄에 까닭과 할 일', () => {
     const r = { id: 'r', name: 'Go2 X', online: false, status: 'IDLE', battery: null } as unknown as Robot;
     const l = seqLines(r, true, null, false);

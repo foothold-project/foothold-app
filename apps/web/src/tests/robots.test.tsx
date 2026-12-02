@@ -13,7 +13,7 @@ import { fleetNames, fleetRow } from './fleetRow';
 import { pcBoard } from '../pcboard';
 import { SHOWN, attn } from '../screens';
 import { en } from '../lang';
-import { SPEED_ADMIN, SPEED_RANGE, SPEED_REAL, seenText } from '../screens/u4/robotu4';
+import { CUT_NOTE, DELETE_NOTE, SPEED_ADMIN, SPEED_RANGE, SPEED_REAL, seenText } from '../screens/u4/robotu4';
 import { CHARGE_NONE, CHARGE_NO_PLACE, CHARGE_NO_FLOOR, CHARGE_NO_MAP, CHARGE_OLD, CHARGE_OUT, CHARGE_PICK } from '../screens/u4/chargepose';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -517,7 +517,7 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect(s.textContent).toContain('이운영 · 담당자 바꾸기');
     expect(s.textContent).toContain('B42D 4000 0P61');   // W98 시안 u4_5 네 자씩
     // 점검표 B2.3 · S05: 한 줄 = 이름 | 값(.srow · 시안 m5 .kv 꼴 · 줄마다 아래 선) · 이름은 흐린 글(.slab)
-    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', 'foothold-robot']);
+    expect([...s.querySelectorAll('.srow')].map((x) => x.getAttribute('data-u4-row'))).toEqual(['이름', '기체번호', '담당', '운용 조', '기본 걷기 모드', '속도 한도', '충전 자리', '현장 Wi-Fi', '로봇 프로그램']);
     expect([...s.querySelectorAll('.srow')].every((x) => x.firstElementChild?.className === 'slab')).toBe(true);
   });
 
@@ -552,6 +552,29 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     await open('#/fleet'); await settings();
     expect([agent().childNodes[0].textContent, agent().className, agent().querySelector('small')!.textContent]).toEqual(['판 받기 전', 'sval mu2', `마지막 연결 ${seenText(SEEN)}`]);
     expect(wifi().childNodes[0].textContent).toBe('연결 방식 받기 전');
+  });
+
+  it('B2.3 (mai 12/03): 기체번호 칸은 값 또는 회색 할 일(빈 칸 없음) · 서비스 이름 대신 「로봇 프로그램」 · 관리 단추마다 바로 아래 설명', async () => {
+    const again = () => { act(() => root?.unmount()); root = null; box.remove(); };
+    const serial = () => $('[data-u4-settings] [data-u4-serial]')!;
+    serve(signedIn(LEE, [{ ...RA, robot_serial: 'B42D40000P61' }]));
+    await open('#/fleet'); let s = await settings();
+    expect([serial().textContent, serial().className]).toEqual(['B42D 4000 0P61', 'sval']);
+    expect(s.querySelector('[data-u4-row="로봇 프로그램"] [data-u4-agent]')).not.toBeNull();
+    expect(s.textContent).not.toContain('foothold-robot');
+    // 관리: 연결 끊기 · 로봇 삭제 각 단추와 그 설명이 한 칸(설명이 단추 묶음 아래 따로 떠 있지 않음)
+    const cut = s.querySelector('[data-u4-cut]')!, del = s.querySelector('[data-u4-delete]')!;
+    expect(cut.nextElementSibling!.textContent).toBe(CUT_NOTE);
+    expect(del.nextElementSibling!.textContent).toBe(DELETE_NOTE);
+    expect(cut.parentElement!.parentElement).toBe(s.querySelector('[data-u4-manage]'));
+    expect(s.querySelector('[data-u4-manage]')!.nextElementSibling?.tagName).not.toBe('P');
+    again();
+    for (const v of [null, '']) {
+      serve(signedIn(LEE, [{ ...RA, robot_serial: v } as RobotSummary]));
+      await open('#/fleet'); s = await settings();
+      expect([serial().textContent, serial().className]).toEqual(['연결 때 받음', 'sval mu2']);
+      again();
+    }
   });
 
   it('B2.3 마지막 연결 시각 꼴 = 시안 m5 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글', () => {
@@ -1073,8 +1096,15 @@ describe('로봇 탭 u4 = 옛 상세 서랍 값의 새 자리', () => {
     expect([dl('위치'), dl('장치')]).toEqual(['위치 받기 전', '장치 받기 전']);
     expect($('.u4 [data-cell="battery"]')!.textContent).toBe('–');   // W133(mai 03:56): 빈 상태 글 대신 「–」   // W124: 값이 없으면 덧말 「배터리」 없음
     const s = await settings();
-    expect(s.textContent).toContain('담당 없음 · 담당자 바꾸기');
-    expect(s.querySelector('[data-assign-owner]')).not.toBeNull();   // 총괄: 담당 없는 실기에 담당 지정(옛 서랍 AssignOwner)
+    expect(s.querySelector('[data-u4-owner]')!.textContent).toBe('담당 없음 · 담당 지정');
+    // mai 12/03 B2.3: 「담당」 은 정보 묶음 한 곳. 담당 지정은 그 줄을 눌러 같은 줄 값 칸 아래(관리 묶음 아래 따로 없음)
+    expect(s.querySelector('[data-assign-owner]')).toBeNull();
+    expect(s.textContent).not.toContain('담당 운영 관리자');
+    act(() => { s.querySelector<HTMLElement>('[data-u4-owner]')!.click(); }); await flush();
+    const g = s.querySelector('[data-assign-owner]')!;   // 총괄: 담당 없는 실기에 담당 지정(AssignOwner bare)
+    expect(g.closest('.srow')?.getAttribute('data-u4-row')).toBe('담당');
+    expect(s.querySelector('[data-u4-owner]')!.getAttribute('aria-expanded')).toBe('true');
+    expect(s.textContent!.match(/담당 운영 관리자/g) ?? []).toHaveLength(0);
   });
 
   it('운영 관리자가 남의 로봇(UNKNOWN): 배터리 칩 · 위치 · 장치 「확인 안 됨」, 조종 시작 꺼짐 + STOP 은 됨', async () => {

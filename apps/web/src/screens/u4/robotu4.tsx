@@ -985,13 +985,18 @@ export const SPEED_REAL = '실기는 아직 상한 적용 안 됨';
 export const SPEED_ADMIN = '담당자와 총괄만 바꿀 수 있습니다';   // A9: 시뮬 · 데모 담당 운영자도 바꿈(서버 087e97bc)
 /** 「Wi-Fi 바꾸기」 자리 단추를 눌렀을 때 한 줄(기능은 다음 판 · 팀장 12/02 16:38) */
 const LINK_WORD: Record<string, string> = { wifi: 'Wi-Fi 연결', lte: 'LTE 연결', wired: '유선 연결', ethernet: '유선 연결' };
+/** 로봇 설정 「연결」 묶음의 로봇 쪽 프로그램 줄 제목(사용자 말) */
+export const AGENT_ROW = '로봇 프로그램';
+/** 관리 단추 아래 설명 · 단추마다 한 줄 */
+export const CUT_NOTE = '연결 키를 폐기합니다. 다시 쓰려면 로봇 추가로 다시 연결합니다.';
+export const DELETE_NOTE = '지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.';
 export const SPEED_RANGE = '속도 한도는 0.2 ~ 1.5 m/s 사이로 넣으세요. 비우면 기본입니다.';
 /** 마지막 연결 시각 = 시안 m5 꼴 「12/01 20:52」(이 브라우저 시각) · 읽지 못하면 빈 글 */
 export const seenText = (iso: string) => { const d = new Date(iso), t = (n: number) => String(n).padStart(2, '0');
   return Number.isNaN(d.getTime()) ? '' : `${t(d.getMonth() + 1)}/${t(d.getDate())} ${t(d.getHours())}:${t(d.getMinutes())}`; };
 function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const own = r.owner === c.user.id, admin = c.user.role === 'ORG_ADMIN', may = own || admin;   // 비담당 운영자: 남의 로봇은 보기만(담당 전용 단추 없음 · lead 09:14)
-  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false);
+  const [name, setName] = useState(r.name), [ask, setAsk] = useState<'cut' | 'delete' | null>(null), [wifi, setWifi] = useState(false), [assign, setAssign] = useState(false);
   const [msg, setMsg] = useState<{ text: string; ok?: boolean } | null>(null), [busy, setBusy] = useState(false), box = useRef<HTMLDivElement>(null);
   const run = async (f: () => Promise<unknown>, ok: string, fail: (e: unknown) => string = robotFail) => {
     if (busy) return;
@@ -1049,7 +1054,9 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
     return k === 'cut' ? run(() => api.disconnectRobot(r.id, c.cancel), '연결을 끊었습니다. 연결 키를 폐기했습니다.') : run(() => api.deleteRobot(r.id, c.cancel), archivedText(r.name), delFail);
   };
   // 담당 바꾸기는 총괄만(A9 · 서버 PATCH owner_user_id 403 · 후보 목록도 총괄만). 운영자 화면에는 「담당자 바꾸기」 · 「담당 넘기기」 가 없다
-  const owner = () => (admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);
+  //  담당 없는 실기(총괄)는 같은 줄 값 칸 아래에 담당 지정(AssignOwner) · 관리 묶음 아래 따로 두지 않음(mai 12/03 B2.3 「담당」 두 번)
+  const assignable = admin && !r.sim && !r.owner;
+  const owner = () => (assignable ? setAssign((v) => !v) : admin ? box.current?.querySelector<HTMLButtonElement>('[data-transfer] button[aria-expanded]')?.click() : undefined);
   // 연결 묶음(팀장 12/02 16:38 B2 가): 실제 · 데모 = 현장 Wi-Fi(지금 망) + 「Wi-Fi 바꾸기」 자리, 시뮬 = 시뮬 세계. 둘 다 foothold-robot 줄.
   //  망 이름 · 프로그램 판은 서버가 아직 보내지 않음(계약 RobotSummary · LiveMetrics 에 칸 없음) → 받은 것(연결 방식 · 켜짐)만, 나머지는 「서버 값 없음」
   const kind = robotKind(r, useContext(Demo).has(r.id)), simLook = kind === 'sim', live = r.online && !r.unknown;
@@ -1070,11 +1077,13 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
         : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
+      {/* 기체번호: 값이 있으면 네 자씩 · 없으면 회색 할 일 「연결 때 받음」(빈 칸 없음 · mai 12/03 B2.3) */}
       {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
-      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} aria-expanded={assignable ? assign : undefined} data-u4-owner>{own ? '나' : ownerName(r)}{assignable ? ' · 담당 지정' : ' · 담당자 바꾸기'}{CHEV}</div>
         : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>,
       /* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */
-      admin && (r.sim || !!r.owner) && <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
+      admin && (r.sim || !!r.owner) ? <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>
+        : assignable && assign && <div className="smore" data-u4-assign-row><AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
@@ -1104,24 +1113,26 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
             onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
-      {real ? row('foothold-robot', <b className={ver ? 'sval' : 'sval mu2'} data-u4-agent={ver ? 'ver' : 'wait'}>{ver ? <span translate="no">판 {ver}</span> : verWait}
+      {/* 줄 제목은 사용자 말(mai 12/03 B2.3 · 서비스 이름 foothold-robot 은 줄 제목에 쓰지 않음) */}
+      {real ? row(AGENT_ROW, <b className={ver ? 'sval' : 'sval mu2'} data-u4-agent={ver ? 'ver' : 'wait'}>{ver ? <span translate="no">판 {ver}</span> : verWait}
         <small>{live ? '켜짐' : seen ? `마지막 연결 ${seen}` : ''}</small></b>)
-        : row('foothold-robot', <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>)}
+        : row(AGENT_ROW, <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>)}
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);
       if (moved !== null) { setMsg({ text: moved ? `현장 Wi-Fi 를 ${moved} 로 바꿨습니다.` : '현장 Wi-Fi 를 바꿨습니다.', ok: true }); c.refresh(); }
     }} />}
 {may && <>    <div className="sgrp" data-u4-group="manage">관리</div>
-    <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
-      <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
-      <div className="fld" style={{ flex: '1', justifyContent: 'center', height: '50px', background: 'rgba(255,77,79,.10)', color: '#e04a2f', borderColor: 'transparent' }} role="button" tabIndex={0}
-        aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
+    {/* 관리 단추 둘 · 각 단추 바로 아래 그 단추 설명(mai 12/03 B2.3: 단추 묶음 아래 떠 있던 「지우면 …」 이 어느 단추 글인지 모호) */}
+    <div className="smanage" data-u4-manage>
+      <div className="smcol"><div className="fld" role="button" tabIndex={0} aria-disabled={!link || busy || undefined} onClick={() => press('cut')} data-u4-cut>연결 끊기</div>
+        <p className="mu" data-u4-cut-note>{CUT_NOTE}</p></div>
+      <div className="smcol"><div className="fld sdel" role="button" tabIndex={0} aria-disabled={!del || busy || undefined} onClick={() => press('delete')} data-u4-delete>로봇 삭제</div>
+        <p className="mu" data-u4-delete-note>{DELETE_NOTE}</p></div>
     </div>
     {/* r.sim 하나로 데모도 든다: 서버 Robot 은 CHECK(simulation OR NOT demo) · 실기에 demo 를 줄 수 없음(models.py · api.py PATCH) = 데모는 늘 simulation=true */}
     {r.sim && r.disconnectedAt && <div className="fld" style={{ marginTop: '10px', justifyContent: 'center', height: '50px' }} role="button" tabIndex={0} aria-disabled={!link || busy || undefined}
-      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}
-    <p className="mu" style={{ fontSize: '12.5px', marginTop: '14px', lineHeight: '1.5' }}>지우면 다시 연결하기 전까지 이 로봇에 명령을 보낼 수 없습니다. 기록은 남습니다.</p></>}
+      onClick={() => (link ? !busy && run(() => api.reconnectRobot(r.id, c.cancel), '다시 연결했습니다.') : why(not))} data-u4-reconnect>다시 연결</div>}</>}
     {ask && askOk && <div className="fh-row" role="group" aria-label="확인" style={{ marginTop: '12px' }}>
       <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{ask === 'cut'
         ? `${r.name} 연결을 끊을까요? 연결 키가 폐기되고 진행 중인 조종은 정지·잠금됩니다. 다시 쓰려면 로봇 추가에서 다시 연결합니다.`
@@ -1129,7 +1140,6 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
       <button type="button" className="btn bad" onClick={() => send(ask)}>{ask === 'cut' ? '연결 끊기' : '보관'}</button>
       <button type="button" className="btn" onClick={() => setAsk(null)}>취소</button></div>}
     {msg && <p className={`fh-msg${msg.ok ? ' ok' : ''}`} role={msg.ok ? 'status' : 'alert'} style={{ marginTop: '10px' }}>{msg.text}</p>}
-    {admin && !r.sim && !r.owner && <AssignOwner r={r} refresh={c.refresh} cancel={c.cancel} />}
   </div>;
 }
 
