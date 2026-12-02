@@ -112,9 +112,10 @@ export const versionFresh = (id: string, cancel?: AbortSignal): Promise<MapVersi
 const linkAt = () => rt.link().at;
 /** 장소 나무(GET /sites). again = 다시 받기.
  *  받지 못한 채(err) 서버가 돌아오면(실시간이 끊김 뒤 다시 열림 · REST 200 이면 W142 nudge 로 앞당김) 한 번 다시 받는다(W151 · 「다시 시도」 안 눌러도 풀림). 열림 한 번에 한 번 */
-/*  kept = 받아 둔 나무를 첫 그림부터 씀(지도 탭만 · 팀장 12/03 06:44). 서버가 끊긴 동안(lost · denied)은 쓰지 않음(W156: 끊김 중엔 목록 칸 · 복귀 뒤 받기) */
+/*  kept = 받아 둔 나무를 첫 그림부터 씀(지도 탭만 · 팀장 12/03 06:44). 실시간이 끊긴 동안(lost · denied)에도 먼저 보이고 뒤에서 다시 받아 바뀐 때만 바꿈
+ *  (조정 12/03 08:00 · 팀장 「지도가 5 초 불러오는 중이면 안 됨」 · 옛 W156 은 끊김 중엔 쓰지 않았음) */
 export function useTree(cancel?: AbortSignal, kept = false) {
-  const [tree, setTree] = useState<SiteTree | null>(() => { const at = rt.link().at; return kept && at !== 'lost' && at !== 'denied' ? memoNow().tree : null; }), [err, setErr] = useState(''), [n, setN] = useState(0);
+  const [tree, setTree] = useState<SiteTree | null>(() => (kept ? memoNow().tree : null)), [err, setErr] = useState(''), [n, setN] = useState(0);
   useEffect(() => {
     let live = true;   // 다시 받기가 겹치면 지난 요청의 늦은 답은 버린다
     api.sites(cancel).then(shape(isTree)).then((t) => {

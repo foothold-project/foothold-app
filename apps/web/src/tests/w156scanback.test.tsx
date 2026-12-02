@@ -87,7 +87,7 @@ describe('W156 PC 스캔 주소 복귀 · 끊김 표시', () => {
     await go('#/map');
     expect(scanOpen()).toBe(false);
     await go('#/map/scan/f1');
-    expect(scanOpen()).toBe(false);   // 끊김 중 = 층 목록을 못 받아 목록 칸
+    expect(scanOpen()).toBe(true);   // 끊김 중에도 받아 둔 층 목록으로 바로 그 층 스캔 화면(조정 12/03 08:00 · 옛 W156 = 목록 칸 · 복귀 뒤)
     expect(location.hash).toBe('#/map/scan/f1');
     const sites0 = n('/sites'), slam0 = n('/robots/r-a/slam');
     await serverOn();
@@ -131,7 +131,7 @@ describe('W156 PC 스캔 주소 복귀 · 끊김 표시', () => {
     await serverOff();
     await go('#/map');
     await go('#/map/scan/f1');
-    expect(scanOpen()).toBe(false);
+    expect(scanOpen()).toBe(true);   // 받아 둔 층 목록으로 바로(조정 12/03 08:00)
     const slam0 = n('/robots/r-a/slam');
     await serverOn();
     expect(scanOpen()).toBe(true);
