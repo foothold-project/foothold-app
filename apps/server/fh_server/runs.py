@@ -21,6 +21,7 @@ from .event_messages import render, CATEGORIES, AGENT_CODES, HISTORY_ONLY_CODES
 from .notifications import append_for_event
 from .floor_maps import connected_source
 from .resource_archive import require_live_floors
+from .ui1_factory import WORLD as FACTORY_WORLD, registered_yards
 from .models import (AgentPlanMap, Assignment, Building, Event, Floor, MapVersion, MissionVersion, Organization,
                      Robot, Scenario, Run, RunReport, RunReportRejection, RunStep, ScenarioVersion, Upload, User, Photo, now)
 
@@ -341,8 +342,8 @@ def install(app, DB, fail):
             fail(422, 'PRECHECK_FAILED', '계획을 받는 동안 실기 실행 승인이 바뀌었습니다.')
         return plan
 
-    @app.get('/api/v1/agent/map-versions/{identifier}/image', response_class=FileResponse)
-    def image(identifier: UUID, request: Request, db: DB):
+    def planned_map(identifier, request, db):
+        """A map version of this agent's authenticated fixed plans (AgentPlanMap), else 403/404."""
         rid = UUID(app.state.realtime.agent_identity(request.headers))
         org_id = app.state.realtime.settings.org_id
         allowed = db.scalar(select(AgentPlanMap).where(AgentPlanMap.org_id == org_id,
@@ -352,13 +353,39 @@ def install(app, DB, fail):
         row = db.scalar(select(MapVersion).where(MapVersion.org_id == org_id, MapVersion.id == identifier))
         if row is None:
             fail(404, 'NOT_FOUND', '지도 판을 찾을 수 없습니다.')
+        return rid, row
+
+    def stored(row, attribute):
         root = Path(app.state.realtime.settings.files_root).resolve()
-        path = (root / row.image_path).resolve()
+        path = (root / getattr(row, attribute)).resolve()
         if not path.is_relative_to(root) or not path.is_file():
             fail(503, 'FILE_STORAGE_ERROR', '지도 파일을 찾을 수 없습니다.')
-        return FileResponse(path, media_type='image/png', headers={
+        return path
+
+    @app.get('/api/v1/agent/map-versions/{identifier}/image', response_class=FileResponse)
+    def image(identifier: UUID, request: Request, db: DB):
+        _, row = planned_map(identifier, request, db)
+        return FileResponse(stored(row, 'image_path'), media_type='image/png', headers={
             'Cache-Control': 'private, no-store', 'ETag': '"' + row.image_sha256.hex() + '"'})
 
+    @app.get('/api/v1/agent/map-versions/{identifier}/view-model', response_class=FileResponse)
+    def view_model(identifier: UUID, request: Request, db: DB):
+        """3D model of the map operators see this sim robot on (robots.presented_location): the sim camera
+        photographs the same scene as the app's robot-tab view. The big-factory collision grid shows the field yard."""
+        rid, row = planned_map(identifier, request, db)
+        robot = db.scalar(select(Robot).where(Robot.org_id == row.org_id, Robot.id == rid, Robot.archived_at.is_(None)))
+        if robot is None or not robot.simulation:
+            fail(403, 'FORBIDDEN', '시뮬 로봇만 시점 모형을 받습니다.')
+        pair = registered_yards(db, row.org_id) if robot.sim_world_id == FACTORY_WORLD else None
+        shown = pair[0] if pair is not None and pair[1].id == row.id else row
+        if shown.model_sha256 is None:
+            fail(404, 'MODEL_NOT_FOUND', '이 지도 판은 3D 모형이 없습니다.')
+        floor = db.scalar(select(Floor).where(Floor.org_id == shown.org_id, Floor.id == shown.floor_id))
+        headers = {'Cache-Control': 'private, no-store', 'ETag': '"' + shown.model_sha256.hex() + '"',
+                   'X-Map-Version-Id': str(shown.id)}
+        if floor is not None and floor.floor_z is not None:
+            headers['X-Model-Floor-Z'] = repr(float(floor.floor_z))
+        return FileResponse(stored(shown, 'model_path'), media_type='model/gltf-binary', headers=headers)
 
 def recent_inspection(db, org_id, robot_id, scenario_id, at):
     """중복 점검 기준 (설정 u9_8 · OrgSettings.dup_inspect_min, 11/30).

@@ -108,15 +108,26 @@ def receipt(row):
     return C.PhotoUploadReceipt(**metadata(row).model_dump(), photo_id=row.id, stored_at=row.stored_at)
 
 
-def photo_event(db, meta, *, row=None, failure=None):
+def plan_mission(run, waypoint_idx):
+    """Mission of the fixed plan's waypoint (history shows which mission and step stored the file)."""
+    try:
+        goal = run.plan['segments'][0]['goals'][waypoint_idx]
+    except (IndexError, KeyError, TypeError):
+        return {}
+    return {k: goal[k] for k in ('mission_id', 'mission_name') if goal.get(k) is not None}
+
+
+def photo_event(db, meta, *, row=None, failure=None, run=None):
     data = dict(run_id=str(meta.run_id), waypoint_idx=meta.waypoint_idx, step_idx=meta.step_idx,
                 source=meta.source, captured_at=meta.captured_at.isoformat(), sha256=meta.sha256)
+    robot_at = None
     if row is not None:
         data.update(photo_id=str(row.id), url=f'/api/v1/photos/{row.id}',
-                    thumbnail_url=f'/api/v1/photos/{row.id}/thumbnail')
+                    thumbnail_url=f'/api/v1/photos/{row.id}/thumbnail', **plan_mission(run, meta.waypoint_idx))
+        robot_at = meta.captured_at  # admitted: inside the run and not in the future
     if failure:
         data['reason'] = failure
-    db.add(render(db, Event(org_id=meta.org_id, robot_id=meta.robot_id, run_id=meta.run_id,
+    db.add(render(db, Event(org_id=meta.org_id, robot_id=meta.robot_id, run_id=meta.run_id, robot_at=robot_at,
         code='PHOTO_STORE_FAILED' if failure else 'PHOTO_STORED', category='RUN',
         severity='ERROR' if failure else 'INFO', data=data)))
 
@@ -225,7 +236,7 @@ def save_photo(factory, settings, rid, meta, payload, token_hash, fail, limits=L
             row = existing or Photo(id=identifier, **meta.model_dump(exclude={'mime'}), path=relative)
             row.status, row.stored_at = 'STORED', now()
             db.add(row)
-            photo_event(db, meta, row=row)
+            photo_event(db, meta, row=row, run=run)
             result = receipt(row)
             db.commit()  # No success response can escape before commit.
             return result

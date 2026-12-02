@@ -92,6 +92,7 @@ def test_lidar_and_rgb_logs_are_stored_bound_and_downloadable(log_run):
     assert len(rows) == 2 and {e.data['device'] for e in rows} == {'lidar', 'rgb'}
     lidar_row = next(e for e in rows if e.data['device'] == 'lidar')
     assert (root / lidar_row.data['path']).read_bytes() == lidar and lidar_row.message.endswith('라이다 기록 파일을 저장했습니다.')
+    assert lidar_row.robot_at == start and 'mission_id' in lidar_row.data  # robot time = recording start
 
     assert save(s, update(s, seq=3, status='PERFORMING'))['t'] == 'run.recorded'
     good = results(str(receipt.log_id), second.json()['log_id'])

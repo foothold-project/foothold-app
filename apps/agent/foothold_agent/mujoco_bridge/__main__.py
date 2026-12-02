@@ -110,7 +110,7 @@ def body_binding(cfg):
     if cfg is None:
         return None
     for b in cfg['bindings']:
-        if b.get('ros_floor_id') == cfg['spawn_floor']:
+        if b.get('ros_floor_id') == cfg.get('spawn_floor', 'l1'):  # run_config's default
             return MapBinding(b['world_id'], b['ros_floor_id'], b.get('ros_map_version') or b['ros_floor_id'],
                               b['floor_id'], b['map_version_id'], b['sha256'], 0, 'mujoco-local')
     return None
@@ -200,6 +200,12 @@ def build_hub(cfg, sink, settings, pose, now, *, bridge=None):
         scans = hub.runs.sim_scans = sim_media.scan_source(os.environ, pose)
         if scans is not None:  # LIDAR device OK while the ring is fresh, like ros_bridge's L1 topic receipt
             scans.on_scan = lambda received: bridge.inputs.mailbox.put(lidar=received)
+        # PHOTO rgb / SENSOR_LOG rgb: the map model operators see, rendered at the body pose (render_camera.py).
+        body = body_binding(cfg)
+        if body is not None:
+            from .render_camera import RenderCamera, view_model_fetcher
+            bridge.camera = RenderCamera(pose, view_model_fetcher(source.origin, settings.token, body.map_version_id))
+            bridge.camera.warm()
         hub.runs.support = ExecutionSupport(now=now, sim_camera=bridge.camera,
             operator_poll=hub.runs.confirmation_client.poll,
             uploader=PhotoClient(source.origin, settings.token),
@@ -365,6 +371,8 @@ async def run(settings, command, cfg=None):
             task.cancel()
         await asyncio.gather(*tasks, *([media] if media else []), return_exceptions=True)
         try:
+            if bridge.camera is not None:
+                bridge.camera.close()
             bridge.close()
         finally:
             for closer in (local and local.close, journal and journal.close, verifier and verifier.close):

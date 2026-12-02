@@ -17,7 +17,7 @@ from starlette.concurrency import run_in_threadpool
 from apps.contracts import models as C
 from .event_messages import render
 from .models import Event, Organization, Robot, Run, RunStep, now
-from .photos import safe_path
+from .photos import plan_mission, safe_path
 from .runs import TERMINAL
 from .security import digest
 
@@ -111,8 +111,10 @@ def save_log(factory, settings, rid, meta, payload, token_hash, fail):
                         step_idx=meta.step_idx, device=meta.device, action=LABEL[meta.device],
                         frame_count=meta.frame_count, byte_length=meta.byte_length, sha256=meta.sha256,
                         idempotency_key=meta.idempotency_key, path=relative, stored_at=stored.isoformat(),
-                        url=f'/api/v1/sensor-logs/{identifier}', metadata=meta.model_dump(mode='json'))
+                        url=f'/api/v1/sensor-logs/{identifier}', metadata=meta.model_dump(mode='json'),
+                        **plan_mission(run, meta.waypoint_idx))
             db.add(render(db, Event(org_id=meta.org_id, robot_id=meta.robot_id, run_id=meta.run_id, at=stored,
+                robot_at=meta.started_at,  # admitted: inside the run, frames not in the future
                 code=CODE, category='RUN', severity='INFO', data=data)))
             result = receipt(meta, data)
             db.commit()  # No success response can escape before commit.

@@ -28,7 +28,6 @@ from foothold_agent.ros_bridge.node import Inputs
 from foothold_agent.ros_bridge.sink import RosSink
 from foothold_agent.ros_bridge.telemetry import Telemetry
 from .actions import child_result
-from .camera import Image, SimCamera
 
 # key -> (kind, label); same descriptor shape as ros_bridge SENSOR_TOPICS.
 DEVICES = {'sim-camera': ('CAMERA_RGB', '시뮬 앞 카메라'), 'sim-battery': ('BATTERY', '시뮬 배터리'), 'sim-joint-temp': ('OTHER', '시뮬 관절 온도'),
@@ -254,7 +253,7 @@ class MujocoNode:
         self.diagnostics = StallDiagnostics(now=now)
         self.sink = self.inputs = self.child = None
         self.error = None
-        self.camera = SimCamera(self._send)
+        self.camera = None  # render_camera.RenderCamera, set by build_hub when runs are configured
         self._write_lock = threading.Lock()
         self._closing = threading.Event()
         self._threads = []
@@ -385,11 +384,7 @@ class MujocoNode:
                     raw = json.loads(text)
                 except (ValueError, RecursionError):
                     raw = None
-                if isinstance(raw, dict) and raw.get('t') == 'photo.frame':
-                    self.camera.receive(raw)
-                    continue
-                self.camera.available = Image is not None and isinstance(raw, dict) and raw.get('rgb_capture') is True
-                if self.camera.available:
+                if self.camera is not None and self.camera.available:  # renderer ready and a body pose to shoot from
                     self.inputs.mailbox.put(camera=received)
                 soc = raw.get('battery_soc') if isinstance(raw, dict) else None
                 if finite(soc) and 0 <= soc <= 100:

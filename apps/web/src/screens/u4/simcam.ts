@@ -6,13 +6,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapVersion } from '../../../../contracts/ts';
-import { floorZ, modelBytes, modelOf, worldGroup } from '../map3d';
+import { modelBytes, modelOf } from '../map3d';
+import { camPose, camera, floorZ, wrap, type Site } from './simcam-scene';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, loadSite, toneSite } from '../../proto/site';
 
-/** Go2 앞 카메라 높이(m, 바닥 위). 제조사 제원 서 있는 몸 크기 70 × 31 × 40 cm(높이 0.40 m), 앞 카메라는 머리 앞면 위쪽이라 몸 위끝보다 조금 아래 */
-export const CAM_H = 0.36;
-/** 세로 화각(도) · 아래로 숙임(라디안). 앞 카메라 실제 값을 받는 계약이 없어 보기용으로 정한 값(넓은 앞 카메라 느낌) */
-export const CAM_FOV = 62, CAM_PITCH = 0.08;
+export { CAM_FOV, CAM_H, CAM_PITCH, camPose } from './simcam-scene';   // 카메라 규칙 한 곳(시뮬 사진 렌더와 같이 씀)
 const FW = SITE_PX_W, FH = SITE_PX_H;   // 부지 상수는 proto/site.ts 한 곳
 /** 서버 판 m(x 동 · y 북) → 시안 공장 그림 px. 시안 design 변환 그대로(px = 25 + 3.5 x, py = 20 − 3.5 y) · 데모 현장 판에만 쓴다 */
 export const factoryPx = (x: number, y: number) => [OX + K * x, OY - K * y] as const;
@@ -26,28 +24,10 @@ export function factoryFrame(v: Pick<MapVersion, 'width' | 'height' | 'resolutio
     && Math.abs(ox + OX / K) < 0.05 && Math.abs(oy - (OY - FH) / K) < 0.05 && Math.abs(yaw) < 1e-3;
 }
 
-/** 지도 world(m, x 동 · y 북 · z 위)의 카메라 자리와 바라보는 점 */
-export function camPose(l: { x: number; y: number; yaw: number }, floor: number) {
-  const z = floor + CAM_H, c = Math.cos(l.yaw), s = Math.sin(l.yaw);
-  return { at: [l.x, l.y, z] as const, look: [l.x + c * 10, l.y + s * 10, z - Math.tan(CAM_PITCH) * 10] as const };
-}
-
-type Site = { scene: THREE.Scene; z: number };
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
 export const siteKey = (v: MapVersion) => (modelOf(v) ? `m:${v.id}:${modelOf(v)}` : factoryFrame(v) ? 'factory' : null);
 
-function wrap(root: THREE.Object3D, z: number): Site {
-  const scene = new THREE.Scene(), g = worldGroup();
-  g.add(root); scene.add(g);
-  scene.background = new THREE.Color(0x0e1116);
-  scene.fog = new THREE.Fog(0x0e1116, 8, 70);
-  scene.add(new THREE.HemisphereLight(0xdfe8f0, 0x14181d, 1.1));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(30, -20, 60); scene.add(sun);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: 0x161b21, roughness: 0.95 }));
-  floor.position.z = z - 0.01; scene.add(floor);   // 시안 glb 는 땅판을 뺐다(site3d.js) · 모형 판도 바닥 밖은 비어 보이지 않게
-  return { scene, z };
-}
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
   const gl = new GLTFLoader(), sha = modelOf(v);
   if (sha) {
@@ -79,7 +59,7 @@ function renderer() {
   if (gl !== undefined) return gl;
   try { gl = new THREE.WebGLRenderer({ canvas: document.createElement('canvas'), antialias: true, preserveDrawingBuffer: true }); gl.outputColorSpace = THREE.SRGBColorSpace; }
   catch { gl = null; }
-  cam = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.05, 400); cam.up.set(0, 0, 1);
+  cam = camera(16 / 9);
   return gl;
 }
 function tick(t: number) {

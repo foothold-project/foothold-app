@@ -1,43 +1,122 @@
-"""On-demand camera accepts only the matching, complete RGB frame."""
-import base64
+"""Sim front camera: the operator-view map model rendered in headless Chrome (render_camera.py)."""
+import hashlib
 from io import BytesIO
+import json
+import shutil
+import struct
 
 import pytest
 
-from foothold_agent.mujoco_bridge.camera import SIZE, SimCamera
+from foothold_agent.mujoco_bridge import render_camera
+from foothold_agent.mujoco_bridge.render_camera import RENDERER, SIZE, RenderCamera
 
-Image = pytest.importorskip('PIL.Image')
-
-
-def frame(seq, payload):
-    return dict(seq=seq, rgb=base64.b64encode(payload).decode(), captured_at='2026-12-02T00:00:00Z')
+JPEG = b'\xff\xd8' + b'\0' * 100 + b'\xff\xd9'
 
 
-def test_capture_ignores_delayed_reply_for_previous_request():
-    commands = []
-    camera = SimCamera(commands.append)
-    camera.available = True
-    old = camera.request()
-    current = camera.request()
-    assert old.cancelled()
-    pixels = bytes((64, 128, 192)) * (SIZE[0] * SIZE[1])
-    camera.receive(frame(commands[0]['seq'], pixels))
-    assert not current.done()
-    matching = frame(commands[1]['seq'], pixels)
-    camera.receive(matching)
-    jpeg, captured_at = current.result(timeout=0)
-    assert captured_at == matching['captured_at']
-    with Image.open(BytesIO(jpeg)) as decoded:
-        assert decoded.format == 'JPEG' and decoded.size == SIZE
+def box_glb():
+    """A 4 m red cube standing on z = 0 at map (5, 0) (glTF y up: map (x, y, z) = gltf (x, z, -y))."""
+    corners = [(x, y, z) for x in (3., 7.) for y in (0., 4.) for z in (-2., 2.)]
+    faces = [(0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5), (0, 4, 5), (0, 5, 1),
+             (2, 3, 7), (2, 7, 6), (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3)]
+    positions = b''.join(struct.pack('<3f', *c) for c in corners)
+    indices = b''.join(struct.pack('<3H', *f) for f in faces)
+    binary = positions + indices
+    doc = dict(asset=dict(version='2.0'), scene=0, scenes=[dict(nodes=[0])], nodes=[dict(mesh=0)],
+               meshes=[dict(primitives=[dict(attributes=dict(POSITION=0), indices=1, material=0)])],
+               materials=[dict(pbrMetallicRoughness=dict(baseColorFactor=[.8, .1, .1, 1], metallicFactor=0))],
+               buffers=[dict(byteLength=len(binary))],
+               bufferViews=[dict(buffer=0, byteOffset=0, byteLength=len(positions)),
+                            dict(buffer=0, byteOffset=len(positions), byteLength=len(indices))],
+               accessors=[dict(bufferView=0, componentType=5126, count=8, type='VEC3', min=[3, 0, -2], max=[7, 4, 2]),
+                          dict(bufferView=1, componentType=5123, count=36, type='SCALAR')])
+    text = json.dumps(doc).encode()
+    text += b' ' * (-len(text) % 4)
+    binary += b'\0' * (-len(binary) % 4)
+    body = struct.pack('<II', len(text), 0x4E4F534A) + text + struct.pack('<II', len(binary), 0x004E4942) + binary
+    return struct.pack('<III', 0x46546C67, 2, 12 + len(body)) + body
 
 
-@pytest.mark.parametrize('extra_bytes', [-1, 1])
-def test_capture_rejects_incorrect_rgb_byte_length(extra_bytes):
-    commands = []
-    camera = SimCamera(commands.append)
-    camera.available = True
-    pending = camera.request()
-    payload = bytes(SIZE[0] * SIZE[1] * 3 + extra_bytes)
-    camera.receive(frame(commands[0]['seq'], payload))
-    with pytest.raises(ValueError, match='invalid MuJoCo RGB frame'):
-        pending.result(timeout=0)
+class FakeBrowser:
+    made = []
+
+    def __init__(self, chrome):
+        self.calls, self.closed = [], False
+        FakeBrowser.made.append(self)
+
+    def evaluate(self, expression):
+        self.calls.append(expression[:40])
+        if expression.startswith('SimCamera.shot'):
+            import base64
+            return base64.b64encode(JPEG).decode()
+        return 0
+
+    def close(self):
+        self.closed = True
+
+
+def camera(tmp_path, pose, scene, **kw):
+    renderer = tmp_path / 'render.js'
+    renderer.write_text('var SimCamera = {}')
+    return RenderCamera(pose, scene, chrome='/bin/true', renderer=renderer, browser=FakeBrowser, **kw)
+
+
+def test_unavailable_without_renderer_chrome_or_pose(tmp_path):
+    glb = box_glb()
+    scene = lambda: (hashlib.sha256(glb).hexdigest(), glb, None)
+    assert not RenderCamera(lambda: (0, 1., 2., 0., 0.), scene, chrome='/bin/true', renderer=tmp_path / 'none.js').available
+    assert not RenderCamera(lambda: (0, 1., 2., 0., 0.), scene, chrome='', renderer=tmp_path).available
+    pose = {'p': None}
+    cam = camera(tmp_path, lambda: pose['p'], scene)
+    assert not cam.available
+    with pytest.raises(ValueError):
+        cam.request()
+    pose['p'] = (0, 1., 2., 0., 0.)
+    assert cam.available
+    cam.close()
+
+
+def test_scene_loads_once_shots_use_the_latest_pose_and_bad_hash_restarts(tmp_path):
+    glb, fetched = box_glb(), []
+    def scene():
+        fetched.append(1)
+        return hashlib.sha256(glb).hexdigest(), glb, 1.5
+    pose = {'p': (0, 1., 2., .5, 0.)}
+    FakeBrowser.made.clear()
+    cam = camera(tmp_path, lambda: pose['p'], scene)
+    jpeg, captured = cam.request().result(timeout=5)
+    assert jpeg == JPEG and captured.endswith('+00:00')
+    pose['p'] = (0, 9., 8., -1., 0.)
+    cam.request().result(timeout=5)
+    browser = FakeBrowser.made[0]
+    assert len(fetched) == 1 and len(FakeBrowser.made) == 1
+    assert sum(c.startswith('SimCamera.load') for c in browser.calls) == 1
+    assert browser.calls[-1].startswith('SimCamera.shot(9.0, 8.0, -1.0, 640')
+    cam.close()
+    bad = camera(tmp_path, lambda: pose['p'], lambda: ('0' * 64, glb, None))
+    with pytest.raises(ValueError, match='hash'):
+        bad.request().result(timeout=5)
+    assert FakeBrowser.made[-1].closed  # a failed scene never stays half-loaded
+    bad.close()
+
+
+@pytest.mark.skipif(not (RENDERER.is_file() and (shutil.which('google-chrome') or shutil.which('chromium'))),
+                    reason='needs the web build (apps/web/dist/simcam-renderer) and Chrome')
+def test_real_chrome_renders_the_model_at_the_robot_pose():
+    from PIL import Image
+    glb = box_glb()
+    pose = {'p': (0, 0., 0., 0., 0.)}  # facing +x: the red cube fills the middle of the frame
+    cam = RenderCamera(lambda: pose['p'], lambda: (hashlib.sha256(glb).hexdigest(), glb, None))
+    try:
+        jpeg, _ = cam.request().result(timeout=30)
+        assert len(jpeg) <= render_camera.MAX_JPEG
+        with Image.open(BytesIO(jpeg)) as image:
+            assert image.format == 'JPEG' and image.size == SIZE
+            r, g, b = image.convert('RGB').getpixel((SIZE[0] // 2, SIZE[1] // 2))
+            assert r > 2 * g and r > 2 * b, (r, g, b)
+        pose['p'] = (0, 0., 0., 3.14159, 0.)  # turned around: no cube
+        jpeg, _ = cam.request().result(timeout=30)
+        with Image.open(BytesIO(jpeg)) as image:
+            r, g, b = image.convert('RGB').getpixel((SIZE[0] // 2, SIZE[1] // 4))
+            assert not r > 2 * g, (r, g, b)
+    finally:
+        cam.close()
