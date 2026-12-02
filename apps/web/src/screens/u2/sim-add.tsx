@@ -36,9 +36,13 @@ const ENV_MISSING = {
 };
 const OWNER_LIMIT = '이 계정에서 만들 수 있는 시뮬 로봇 수에 도달했습니다.';
 const NO_SLOTS = '사용할 수 있는 시뮬 자리가 없습니다.';
-const SLOTS_FULL = '모든 시뮬 자리가 사용 중입니다.';
+const slotsFull = (count?: number) => (count && count > 0
+  ? `시뮬 자리 ${count}개가 모두 쓰이고 있어 새로 만들 수 없습니다.`
+  : '모든 시뮬 자리가 사용 중입니다.') + ' 안 쓰는 시뮬 로봇을 지우면 만들 수 있습니다.';
 const LOADING_MAPS = '시뮬 지도를 받는 중…';
 const CHECK_ROBOTS = '시뮬 로봇이 만들어졌는지 확인하지 못했습니다. 로봇 목록을 확인하세요.';
+// 공개 MuJoCo 세계 054a309b:mobile/sim/assets/factory-site/map.json 의 spawn_xyyaw.
+const FACTORY_START = { x: 350, y: -260 };
 /** 시뮬 관리자는 한 번에 세계 하나만 돌림: 다른 세계 로봇이 떠 있으면 409 SIM_WORLD_BUSY(app-lx 21:01) */
 export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지금은 띄울 수 없습니다.';
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
@@ -91,7 +95,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const [name, setName] = useState(''), [busy, setBusy] = useState(false), [message, setMessage] = useState('');
   const [created, setCreated] = useState<SimRobot | null>(null), [saved, setSaved] = useState(false);
   const [uncertain, setUncertain] = useState(false), [excluded, setExcluded] = useState<string[]>([]);
-  const [limit, setLimit] = useState('');
+  const [limit, setLimit] = useState<'owner' | 'runtime' | null>(null);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
   const envWhy = useId(), makeWhy = useId();
@@ -169,15 +173,19 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
   const available = candidates?.find((id) => !excluded.includes(id));
   const allInUse = !!data?.catalog.slots.length && data.catalog.slots.every((id) =>
     excluded.includes(id) || data.robots.items.some((r) => r.robot_id === id));
+  const fullReason = limit === 'runtime' ? slotsFull(data?.catalog.max_robots)
+    : allInUse ? slotsFull(data?.catalog.slots.length) : '';
   const blocked = !data ? message || LOADING_MAPS
-    : limit ? limit
+    : limit === 'owner' ? OWNER_LIMIT
+    : limit ? fullReason
     : recovery && !available ? '먼저 시뮬 탭에서 이전 로봇을 정리하세요.'
     : data.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
     : !worlds.length ? NO_MAPS
     : !world ? '시뮬 환경을 고르세요.'
-    : !available ? allInUse ? SLOTS_FULL : NO_SLOTS : '';
+    : !available ? fullReason || NO_SLOTS : '';
   const reason = busy ? '저장하는 중…' : uncertain ? CHECK_ROBOTS : created ? '' : blocked;
-  const viewRobots = reason === OWNER_LIMIT || reason === SLOTS_FULL || (reason === NO_SLOTS && !!myPrevious);
+  const full = !!reason && reason === fullReason;
+  const viewRobots = reason === OWNER_LIMIT || full || (reason === NO_SLOTS && !!myPrevious);
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
@@ -205,7 +213,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
       } else if (f.code === 'SIM_WORLD_BUSY') {
         setMessage(WORLD_BUSY);
       } else if (f.code === 'SIM_OWNER_LIMIT' || f.code === 'SIM_ROBOT_LIMIT' || f.code === 'SIM_NATIVE_SINGLE_ONLY') {
-        setLimit(f.code === 'SIM_OWNER_LIMIT' ? OWNER_LIMIT : SLOTS_FULL);
+        setLimit(f.code === 'SIM_OWNER_LIMIT' ? 'owner' : 'runtime');
         if (!myPrevious) {
           void api.simRobots(cancel).then((robots) => setData((current) => current && { ...current, robots }), () => {});
         }
@@ -247,15 +255,18 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
 
   const locked = busy || !!created || uncertain;
   const pickSite = (id: string) => { setSiteId(id); setEnv(''); setSpawn(''); setMessage(''); };
-  // 출발점 핀 자리(그 판 그림 픽셀): 지점이면 그 지점 · 찍은 자리면 그 자리 · 기본이면 없음(서버 기본 자리는 화면이 모름)
-  const wp = choice.kind === 'waypoint' ? waypoints.find((w) => w.id === choice.id) : undefined;
-  const pin = dot ?? (wp && ver ? toPixel(ver, wp.x, wp.y) : null), k = Math.max(fit.fit[2], fit.fit[3]) / 100;
+  const factoryDefault = world?.id === 'factory_site/f1' && floor?.ros_floor_id === 'f1'
+    && data?.catalog.launcher === 'mujoco-local' && factory ? FACTORY_START : undefined;
+  const point = choice.kind === 'default' ? factoryDefault
+    : choice.kind === 'waypoint' ? waypoints.find((w) => w.id === choice.id) : undefined;
+  const pin = dot ?? (point && ver ? toPixel(ver, point.x, point.y) : null), k = Math.max(fit.fit[2], fit.fit[3]) / 100;
   const { empty, obstacles } = environments;
   const missing = !worlds.length ? '' : site
     ? empty ? (obstacles ? '' : ENV_MISSING.obstacles) : (obstacles ? ENV_MISSING.empty : ENV_MISSING.both)
     : empty ? (obstacles ? ENV_MISSING.site : ENV_MISSING.siteAndObstacles) : ENV_MISSING.siteAndEmpty;
   const unavailableDescription = missing ? envWhy : reason ? makeWhy : undefined;
   const startWhy = board?.id === vid && board.why;
+  const showCoordinates = choice.kind === 'xy' && !!ver;
   return <form className="addf-form" noValidate onSubmit={(e) => void create(e)}><AddModal at="sim_start" title="시뮬 로봇 만들기" close={exit} back={exit} cls="addf-sim">
       <section className="addf-card addf-board" data-sim-board data-start-xy={choice.kind === 'xy' && ver ? '' : undefined}>
         <div className="addf-board-preview">
@@ -284,15 +295,24 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
             <Pick label="출발점" value={startPick} disabled={locked || !ver}
               items={[{ value: '', label: '기본 출발점' }, ...waypoints.map((w) => ({ value: `wp:${w.id}`, label: <span translate="no">{w.name || w.id}</span>, text: w.name || w.id })), ...(imageReady ? [{ value: 'xy', label: '지도에서 찍기' }] : [])]}
               onChange={(v) => { setStartPick(v); setMessage(''); }} />
-            {choice.kind === 'xy' && ver && <>
-              <label className="addf-xy"><span>x (m)</span><input className="addf-inp" inputMode="decimal" name="start_x" value={xs} disabled={busy} onChange={(e) => setXs(e.target.value)} /></label>
-              <label className="addf-xy"><span>y (m)</span><input className="addf-inp" inputMode="decimal" name="start_y" value={ys} disabled={busy} onChange={(e) => setYs(e.target.value)} /></label>
-            </>}
+            {showCoordinates && [
+              { axis: 'x', value: xs, setValue: setXs },
+              { axis: 'y', value: ys, setValue: setYs },
+            ].map(({ axis, value, setValue }) => <label key={axis} className="addf-xy addf-inp">
+              <span>{axis}</span><input inputMode="decimal" name={`start_${axis}`} value={value} disabled={locked} onChange={(e) => setValue(e.target.value)} /><span>m</span>
+            </label>)}
           </div>
           {startWhy && <small data-start-why>{startWhy}</small>}
           {imageFailed && !startWhy && <small data-start-why>지도 그림을 불러오지 못했습니다.</small>}
           {world && !vid && <small data-start-why>이 지도는 층 지도가 없어 기본 출발점만 쓸 수 있습니다.</small>}
-          {world && !startWhy && !imageFailed && vid && <small data-sim-how>{choice.kind === 'xy' && ver ? '그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.' : '출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.'}</small>}
+          {!startWhy && !imageFailed && vid && <div className="addf-board-how">
+            <small data-sim-how={showCoordinates ? '' : undefined} aria-hidden={!showCoordinates}>
+              그 층 지도 좌표입니다. 막힌 칸 · 진입 금지 구역이면 서버가 거절하고 옮겨 맞추지 않습니다.
+            </small>
+            <small data-sim-how={!showCoordinates ? '' : undefined} aria-hidden={showCoordinates}>
+              {choice.kind === 'waypoint' ? '고른 지점에서 시작합니다.' : '출발점을 고르지 않으면 그 층 기본 자리에서 시작합니다.'}
+            </small>
+          </div>}
         </div>}
       </section>
       <section className="addf-card">
@@ -328,7 +348,7 @@ export function SimAdd({ user, close, done, cancel, names = [] }: {
         {viewRobots
           ? (myPrevious
             ? <button type="button" className="addf-big" aria-describedby={makeWhy} onClick={() => done(myPrevious.robot_id)}>내 시뮬 로봇 보기</button>
-            : <a className="addf-big" href="#/sim" aria-describedby={makeWhy} onClick={close}>시뮬 탭 열기</a>)
+            : <a className="addf-big" href="#/sim" aria-describedby={makeWhy} onClick={close}>{full ? '내 시뮬 로봇 보기' : '시뮬 탭 열기'}</a>)
           : <button type="submit" className="addf-big" data-sim-make disabled={!!reason} aria-describedby={reason ? makeWhy : undefined}>
             {created ? '이름 저장' : '만들기'}
           </button>}

@@ -179,12 +179,18 @@
 .u4 .addf-board-bar{position:relative;z-index:1;margin:0 12px 12px;display:flex;flex-direction:column;gap:6px;padding:10px 12px;border-radius:14px;background:rgba(18,22,28,.72);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:600;line-height:1.45;color:#aab3be}
 .u4.light .addf-board-bar{background:rgba(255,255,255,.82);border-color:rgba(0,0,0,.08);color:rgba(31,36,33,.62)}
 .u4 .addf-board-bar small{font-size:12px}
+.u4 .addf-board-how{display:grid}
+.u4 .addf-board-how small{grid-area:1/1}
+.u4 .addf-board-how [aria-hidden="true"]{visibility:hidden}
 .u4 .addf-board-row{display:flex;gap:8px;align-items:flex-end}
-.u4 .addf-board-row>.pick{flex:1}
+.u4 .addf-board-row>.pick{flex:1;min-width:0}
 .u4 .addf-r .addf-board-row .pick>.fld{height:44px;border-radius:12px}
 .u4 .addf-board .pick-list{inset:auto 0 calc(100% + 5px)}
-.u4 .addf-xy{display:flex;flex-direction:column;gap:4px;width:86px;flex:none}
-.u4 .addf-xy .addf-inp{height:44px}
+.u4 .addf-board[data-start-xy] .addf-board-row .pick>.fld{padding:0 8px;gap:6px;font-size:13px}
+.u4 .addf-board-row .addf-xy{display:flex;align-items:center;gap:5px;width:108px;padding:0 8px;border-radius:12px;flex:none;cursor:text}
+.u4 .addf-xy:focus-within{border-color:var(--pr)}
+.u4 .addf-xy span{color:var(--af-lab);font-size:12px}
+.u4 .addf-xy input{flex:1;min-width:0;padding:0;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums}
 .u4 .addf-sim .addf-card>.addf-field+.addf-field{margin-top:0}
 .u4 .addf-sim .addf-field>small{margin-top:8px}
 .u4 .addf-sim [data-sim-maps]{min-height:0}
