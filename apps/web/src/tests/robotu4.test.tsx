@@ -210,7 +210,7 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect($$('.ctl .keys kbd').map(text)).toEqual(['방향키', 'A', 'D', 'Space', '1', '4', 'Shift', '1', '4']);   // 임무 전도 같은 줄(W114)
     expect($$('.deck .stick').length).toBe(2);
     expect($$('.deck .act > div').map((d) => d.childNodes[1].textContent)).toEqual(['앉기', '일어서기', '엎드리기', '기지개', '악수', '하트', '인사']);
-    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', '', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // W181: 일어서기 키는 키 표 정본(agent actions.py LOWLEVEL)에 없어 글 없음(옛 엎드리기와 같은 L2+A) · 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
+    expect($$('.deck .act > div em').map(text)).toEqual(['R1+B', 'L2+A', 'L2+A', 'R2+A', 'R2+B', 'R2+Y', 'L1+A']);   // 팀장 12/02 15:20 일어서기 = L2+A (옛 W181: 일어서기 키는 키 표 정본(agent actions.py LOWLEVEL)에 없어 글 없음(옛 엎드리기와 같은 L2+A) · 인사 = L1+A(순정 · 저수준 막음 없음 · 팀장 12/01 00:09)
     click($$('.views .vsel span')[1]);   // 라이다를 크게 → 작은 칸은 앞 카메라(임무 전 · 지도 칸 없음 · W48 팀장 11:02. 옛 「지도를 크게 → 앞 카메라」 는 임무 중 W48 시험)
     expect($('[data-u4-big="lidar"]')).not.toBeNull();
     expect(text($('.views .small .cl'))).toBe('앞 카메라');
@@ -1622,13 +1622,13 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
     expect(tokStick(['up', 'rotl'], ORG, true)).toEqual(keyStick(['forward', 'turn_left'], caps, 0.6));
     expect(tokStick(['up', 'rotl'], ORG, false)).toEqual([1, 0, 1]);
   });
-  it('표 밖 조합 옆 + 돌기(키 ← + A · 손잡이 왼 + 왼 돌기): 서버 경유 사용자 시뮬은 COMBO_BLOCK 줄 없이 값을 보냄 · 실기 · 데모는 0 + COMBO_BLOCK (fe299a01 M2 · M3 · 데모 = 실기 식 W57 · mai 11:24)', () => {
+  it('표 밖 조합 옆 + 돌기(키 ← + A · 손잡이 왼 + 왼 돌기): 서버 경유 시뮬 · 데모는 COMBO_BLOCK 줄 없이 값을 보냄 · 실기는 0 + COMBO_BLOCK (fe299a01 M2 · M3 · 데모 = 시뮬 식 팀장 12/02 15:20 대각선)', () => {
     const box1 = (el: HTMLElement) => { el.getBoundingClientRect = () => ({ left: 100, top: 100, width: 150, height: 150, right: 250, bottom: 250, x: 100, y: 100, toJSON() {} }) as DOMRect; };
     const pp = (el: Element, type: string, x: number, y: number, pointerId: number) => act(() => { el.dispatchEvent(Object.assign(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }), { pointerId })); });
     for (const kind of ['real', 'sim', 'demo'] as const) {
       const r7 = ROBOTS.find((r) => r.id === 'r7')!;
       mount('u-park', ROBOTS.map((r) => (r.id === 'r7' ? { ...r7, serverDrive: true, ...(kind === 'real' ? {} : { sim: true, demo: kind === 'demo' }) } : r))); serve('r7'); drive();
-      const real = kind !== 'sim', why = () => text($('[data-u4-why]'));   // 데모 로봇 = 실기 식(W57 · 팀장 11:21 · mai 11:24)
+      const real = kind === 'real', why = () => text($('[data-u4-why]'));   // 데모 로봇 = 시뮬 식(몸이 시뮬 · 서버가 시뮬 상한으로 봄 · 팀장 12/02 15:20)
       // 키: ← (왼 옆) + A (왼 돌기)
       key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(60);
       if (real) { expect(lastAxes(), kind).toBe('0,0,0'); expect(why(), kind).toBe(COMBO_BLOCK); }
@@ -1640,6 +1640,14 @@ describe('조종 한 식 (contracts teleop · 팀장 11-28 23:08)', () => {
       if (real) { expect(lastAxes(), kind).toBe('0,0,0'); expect(why(), kind).toBe(COMBO_BLOCK); }
       else { const [, vy, wz] = lastAxes()!.split(',').map(Number); expect(vy, kind).toBeGreaterThan(0); expect(wz, kind).toBeGreaterThan(0); expect(why(), kind).not.toContain(COMBO_BLOCK); }
       pp(L, 'pointerup', 135, 175, 1); pp(R, 'pointerup', 135, 175, 2); tick(60);
+      // 대각선(팀장 12/02 15:20): 키 ↑ + ← · 왼쪽 손잡이 왼쪽 위 → 시뮬 · 데모는 앞 · 옆 둘 다, 실기는 표에 없어 0
+      key('keydown', 'ArrowUp'); key('keydown', 'ArrowLeft'); tick(60);
+      if (real) expect(lastAxes(), kind).toBe('0,0,0');
+      else { const [vx, vy, wz] = lastAxes()!.split(',').map(Number); expect(vx, kind).toBeGreaterThan(0); expect(vy, kind).toBeGreaterThan(0); expect(wz, kind).toBe(0); }
+      key('keyup', 'ArrowLeft'); key('keyup', 'ArrowUp'); tick(60);
+      pp(L, 'pointerdown', 140, 140, 3); tick(60);   // 가운데(175, 175) 에서 왼쪽 위로
+      if (!real) { const [vx, vy] = lastAxes()!.split(',').map(Number); expect(vx, kind).toBeGreaterThan(0); expect(vy, kind).toBeGreaterThan(0); }
+      pp(L, 'pointerup', 140, 140, 3); tick(60);
       act(() => root!.unmount()); root = null; box.remove();
     }
   });

@@ -3472,27 +3472,26 @@ describe('폰 데모 로봇 = 서버 경유 u1 조종 화면', () => {
     key('keyup', 'ArrowLeft');
   });
 
-  it('W52 데모 = 실기 식: 데모 로봇 키 · 손잡이 값이 같은 설정의 실기 로봇과 똑같음(command 표 · permitted · 실기 천장) · 표 밖 조합 0 + COMBO_BLOCK · 「시험 기능」 표시 없음 · REAL_STICK 띠', () => {
-    // 근거: 서버 realtime.py:186 은 화면 조종 축을 그대로 받음(app-lx 11:27) → 웹이 실기 식을 쓰면 그대로 감
+  it('데모 = 시뮬 식(팀장 12/02 15:20 대각선 · 옛 W52 실기 식을 대신함): 데모 로봇 키 조합 ← + A · ↑ + ← 를 막지 않고 보냄 · 실기는 표 밖 조합 0 + COMBO_BLOCK', () => {
+    // 근거: 데모 몸은 MuJoCo 시뮬이고 서버 realtime screen_cmd_axes_ok 는 데모 cmd 를 시뮬 상한으로 본다(실기 표 옆 1 · 돌기 2.5 는 거절)
     const org = { ...ORG, real_max_vx: 1.5, real_max_wz: MAX_TURN_RATE };
     const run = (demo: boolean) => {
       if (demo) open(true, org);
       else { settingsMock.mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(org); } }) as never); mount(true, 'u-park', '#/drive/r7'); serve(PARK, 'r7'); }
       ready();
-      const { fwd, turn } = sticks();
-      const out = { keys: ['KeyW', 'KeyS', 'KeyA', 'KeyD', 'ArrowLeft', 'ArrowRight'].map(press), sticks: [lstick(fwd, 0.25), lstick(fwd, 0.35), lstick(fwd, 1), rstick(turn, 0.5)] };
       key('keydown', 'ArrowLeft'); key('keydown', 'KeyA'); tick(100);
-      const combo = { axes: lastAxes(), why: text().includes(COMBO_BLOCK) };
+      const combo = { axes: lastAxes() as number[], why: text().includes(COMBO_BLOCK) };
       key('keyup', 'KeyA'); key('keyup', 'ArrowLeft'); tick(100);
-      key('keydown', 'KeyS'); tick(200); const exp = !!$('[data-demo-exp]'); key('keyup', 'KeyS'); tick(100);
-      const stickBan = !!$('[data-real-stick]');   // W88: 두 줄 안내 뺌 → 둘 다 false
+      key('keydown', 'ArrowUp'); key('keydown', 'ArrowLeft'); tick(100);
+      const diag = lastAxes() as number[];
+      key('keyup', 'ArrowLeft'); key('keyup', 'ArrowUp'); tick(100);
       act(() => root!.unmount()); root = null; box.remove();
-      return { ...out, combo, exp, stickBan };
+      return { combo, diag };
     };
     const demo = run(true), real = run(false);
-    expect(demo).toEqual(real);
-    expect(demo.keys[0]).toEqual([1.5, 0, 0]); expect(demo.sticks[0]).toEqual([0, 0, 0]); expect(demo.sticks[1]).toEqual([1.5, 0, 0]);
-    expect(demo.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(demo.exp).toBe(false); expect(demo.stickBan).toBe(false);
+    expect(real.combo).toEqual({ axes: [0, 0, 0], why: true }); expect(real.diag).toEqual([0, 0, 0]);
+    expect(demo.combo.why).toBe(false); expect(demo.combo.axes![1]).toBeGreaterThan(0); expect(demo.combo.axes![2]).toBeGreaterThan(0);
+    expect(demo.diag![0]).toBeGreaterThan(0); expect(demo.diag![1]).toBeGreaterThan(0); expect(demo.diag![2]).toBe(0);
   });
 
   it('실기 값은 그대로(같은 문턱 · 최소값 함수): 손잡이 0.25 는 0 · 0.35 는 표 1.5 · 키는 표 값', () => {

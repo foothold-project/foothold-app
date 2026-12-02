@@ -7,10 +7,10 @@ import { ASK_APPROVAL, type DupInspect, type Live } from './rt';
 import { eulReul } from './fake';
 
 /** 자세 · 동작 단추 일곱(시안 순서 · 글 · 리모컨 조합 글 그대로) → 계약 ScreenAction 이름.
- *  W186: 일어서기(StandUp)는 리모컨 키 표 정본(agent go2_direct/actions.py LOWLEVEL)에 없어 키 글 없음(옛 엎드리기와 같은 L2+A) · PC 는 앉은 뒤 RiseSit 만 R1+B */
+ *  일어서기(StandUp) = L2+A(팀장 12/02 15:20 「일어서기 단추는 L2+A 인데 안 적혀 있다」 · 리모컨 L2+A 가 엎드리기 · 서기를 오감 · 옛 W186 빈 글을 대신함) · 앉은 뒤 일어서기(RiseSit)만 R1+B */
 export const ACTS: [ScreenAction['action'], string, string, ReactNode][] = [
   ['Sit', '앉기', 'R1+B', <><path d="M8 20v-6l-2-4 4-2 4 2v4h4v6" /><circle cx="10" cy="5" r="2" /></>],
-  ['StandUp', '일어서기', '', <><circle cx="12" cy="4.5" r="2" /><path d="M12 7v7M8 10h8M9 21l3-7 3 7" /></>],
+  ['StandUp', '일어서기', 'L2+A', <><circle cx="12" cy="4.5" r="2" /><path d="M12 7v7M8 10h8M9 21l3-7 3 7" /></>],
   ['StandDown', '엎드리기', 'L2+A', <><path d="M3 18h18M6 14h12l-2-4H8z" /><path d="M12 3v5M9.5 6L12 8.5 14.5 6" /></>],
   ['Stretch', '기지개', 'R2+A', <><path d="M3 16c3-6 6-6 9-3s6 3 9-3" /><path d="M4 20h4M16 20h4" /></>],
   ['Hello', '악수', 'R2+B', <><path d="M7 11l3-3 4 1 3-2 3 3-6 6-3-2-2 1z" /><path d="M4 13l3-2" /></>],

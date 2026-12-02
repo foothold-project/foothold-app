@@ -92,6 +92,32 @@ export const gridPoint = (p0: number, off: number, center: number) => center + w
 /** 각도 차를 -π..π 로(돌 때 짧은 쪽) */
 const sameArr = (a: readonly number[] | null, b: readonly number[] | null) => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+/** 시뮬 · 데모 보고 사이 잇기(팀장 12/02 15:20 「동작이 부드럽지 않고 툭툭 끊긴다 · 바닥이 밀린다」): 서버 보고는 약 10 Hz 라 관절을 받은 값 그대로
+ *  놓으면 0.1 s 마다 다리가 튀었고, 자리 · 방향만 따로 지수로 따라가(약 0.17 s 늦음) 바닥이 다리보다 늦게 움직여 발이 미끄러져 보였다.
+ *  새 값이 오면 지금 보이는 값에서 새 값까지 앞 보고 간격(40 ~ maxMs)에 걸쳐 곧게 옮긴다. 관절 · 기울기 · 자리를 같은 시계로 옮겨 서로 맞는다.
+ *  ang = 각도라 감아서 옮길 칸 번호. 값이 없어지면 잊는다(다음 값은 바로 그 자리) */
+export function tween(maxMs = 250, ang: readonly number[] = []) {
+  let shown: number[] | null = null, from: number[] = [], to: number[] | null = null, at = 0, dur = 100, got = 0;
+  return (v: readonly number[] | null, now: number): number[] | null => {
+    if (!v) { shown = to = null; return null; }
+    if (!to || !shown || v.length !== to.length) { shown = v.slice(); from = v.slice(); to = v.slice(); at = got = now; return shown; }
+    if (!sameArr(v, to)) { from = shown.slice(); to = v.slice(); dur = Math.min(maxMs, Math.max(40, now - got)); got = at = now; }
+    const k = Math.min(1, (now - at) / dur), goal = to;
+    shown = from.map((a, i) => (ang.includes(i) ? a + angDiff(a, goal[i]) * k : a + (goal[i] - a) * k));
+    return shown;
+  };
+}
+/** 몸 사원수(wxyz) 잇기: 앞 값과 같은 반구로 뒤집어 칸마다 잇고 길이 1 로 */
+export function tweenQuat(maxMs = 250) {
+  const t = tween(maxMs); let last: number[] | null = null;
+  return (q: readonly number[] | null, now: number): number[] | null => {
+    if (!q) { last = null; return t(null, now); }
+    const flip = last && last[0] * q[0] + last[1] * q[1] + last[2] * q[2] + last[3] * q[3] < 0, aligned = flip ? q.map((v) => -v) : q.slice();
+    last = aligned;
+    const m = t(aligned, now)!, n = Math.hypot(...m) || 1;
+    return m.map((v) => v / n);
+  };
+}
 /** 멈춘 로봇 바닥 표시(시안 u5_1_tiles.html pad() 값 그대로 · 가는 선): 충전 = 받침 테두리 두 겹(초록) · 점검 = 점검대 네모 두 겹(회색).
  *  밝은 판 = 밝음 1 값(충전 #18A07E · 점검 #5E6662). 관제 타일(tileview)도 이것을 씀 */
 export type PadKind = 'charge' | 'maint';
@@ -431,6 +457,7 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
   const poseAge = poseClock();
   const clock = new THREE.Clock(); let t = 0.35, gpos = { x: 0, z: 0, th: 0 }, raf = 0, lastQ: number[] | null = null, lastTilt: number[] | null = null, odomOn = false;
   const steady = realPose();
+  const tq = tween(), tt = tweenQuat(), tp = tween(250, [2]);   // 시뮬 · 데모: 관절 · 기울기 · 지도 자세를 같은 시계로 잇기
   function frame() {
     tone();
     const dt = Math.min(0.05, clock.getDelta()); t += dt;
@@ -445,14 +472,15 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
     const d = api.drive;
     const frozen = !!api.pose && poseAge(api.poseAt, performance.now()) > POSE_STALE_MS;   // 묵은 자세: 자리는 그대로(받은 마지막 값), 다리는 서기 · 실제 시계(틀 시계 t 는 한 틀 50 ms 까지만)
     // 실기(W71): 거른 한 자세(steady)가 몸 자리 · 방향 · 기울기 · 관절을 함께 정하고 아래 따라가기는 바로(k = 1) · 데모 · 시뮬은 받은 값 그대로 · 옛 부드럽게
-    const R = api.real ? steady.step(api, dt) : null, real = !!R;
-    const P = R ? R.pose : api.pose;
+    const R = api.real ? steady.step(api, dt) : null, real = !!R, ms = performance.now();
+    const pt = R ? null : tp(api.pose ? [api.pose.x, api.pose.y, api.pose.yaw] : null, ms);
+    const P = R ? R.pose : pt ? { x: pt[0], y: pt[1], yaw: pt[2] } : null;
     if (api.view !== viewNow) { viewNow = api.view; if (user !== ORBIT0) api.home(); }   // 뒤따라 · 앞에서 보기를 고르면 그 시점으로 · 사람이 옮긴 것은 풂
     const cut = calmMotion() && (camAng !== STAGE_ANG[api.view] || back);
     if (back) { user = cut ? ORBIT0 : orbitBack(user, dt); back = user !== ORBIT0; }
     if (P) {
       // 받은 자세 사이는 부드럽게 따라감(처음은 바로 그 자리) · 카메라는 로봇 방향에 붙어 같은 각도로(기본 앞 · 고르면 뒤 · 바꾸면 둘레를 돌며 옮김)
-      const c = chase(P), k = seen && !real ? 1 - Math.exp(-dt * 6) : 1, kc = seen && !real && !cut ? 1 - Math.exp(-dt * 4) : 1;
+      const c = chase(P), k = 1, kc = seen && !real && !cut ? 1 - Math.exp(-dt * 4) : 1;   // 몸 자리는 잇기(tp) · 실기는 steady 가 이미 거름
       body.position.lerp(c.at, k); body.rotation.y += angDiff(body.rotation.y, c.rot) * k;
       camAng = seen ? camAngStep(camAng, STAGE_ANG[api.view], dt) : STAGE_ANG[api.view];
       const now = orbitCam(stageCam({ x: body.position.x / UNIT, y: -body.position.z / UNIT, yaw: body.rotation.y - Math.PI / 2 }, camAng), user);
@@ -475,12 +503,12 @@ export function mount(canvas: HTMLCanvasElement, opt: Go2Opt = {}): Go2Api {
         if (d) { gpos = flow(gpos, d, dt); gm.uniforms.off.value.set(gpos.x, gpos.z); grid.rotation.y = gpos.th; }
       }
     }
-    const q = R ? R.q : api.q;
+    const q = R ? R.q : tq(api.q, ms);
     // 관절값이 바뀐 때만 다시 놓는다(바닥 맞춤은 꼭짓점을 훑으므로 같은 배열이면 건너뜀)
     // 기울기는 관절과 함께 다시 놓는다(관절 → 모형 바닥 맞춤 → 틀 기울임 · 바닥 맞춤). 같은 배열이면 건너뜀
     if (root && !posed && gait && legMode(q, api.down, api.walk && !frozen) === 'walk') { att.quaternion.identity(); att.position.set(0, 0, 0); walkPose(root, joints, gait, t); lastQ = null; lastTilt = null; }
     else if (root) {
-      const want = poseQ(q, api.down), tl = R ? R.tilt : api.tilt;
+      const want = poseQ(q, api.down), tl = R ? R.tilt : tt(api.tilt, ms);
       if (!sameArr(want, lastQ) || !sameArr(tl, lastTilt)) { att.quaternion.identity(); att.position.set(0, 0, 0); if (!posed) applyQ(root, joints, want); setTilt(att, tl); lastQ = want; lastTilt = tl; }
     }
     if (api.tags.size && root) track();

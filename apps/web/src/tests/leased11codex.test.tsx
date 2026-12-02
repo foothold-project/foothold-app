@@ -48,6 +48,8 @@ function serve(...ids: string[]) {
 }
 const pick = (name: string) => click([...box.querySelectorAll('.rail .rcard')].find((x) => x.getAttribute('data-r') === name)!);
 const btn = () => $('[data-u4-lease]');
+/** 회수로 쥔 조종권을 돌려주는 단추 = 「조종 끝내기」(팀장 12/02 15:20 · 따로 돌려주기 단추 없음) */
+const endBtn = () => $('[data-u4-drive="mine"]');
 const ON = (extra: Partial<Robot> = {}) => ROBOTS.map((r) => (r.id === 'r7' ? { ...r, serverDrive: true, ...extra } : r));
 beforeEach(() => { reply = () => ({ ok: true }); });
 
@@ -127,7 +129,7 @@ describe('[P2] 회수는 정지 확인 성공 · 실패까지 따라감', () => 
     act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
     expect(rt.get('r7').lease).toBe('LK');
     expect(rt.get('r7').busy).toBeNull();
-    expect(btn()?.textContent).toBe('돌려주기');
+    expect(btn()).toBeNull(); expect(endBtn()?.textContent).toContain('조종 끝내기');
   });
 });
 
@@ -374,7 +376,7 @@ describe('[실서버 W2 cand-real] 총괄이 로봇 탭에서 남의 로봇을 �
       act(() => { w.recv(leaseA('r7', null, null, 'none')); w.recv(leaseA('r7', KIM, 'LK', 'return')); });
       expect(w.of('hidden')).toEqual([]);
       expect(rt.get('r7').lease).toBe('LK');
-      expect(btn()?.textContent).toBe('돌려주기');
+      expect(btn()).toBeNull(); expect(endBtn()?.textContent).toContain('조종 끝내기');
       const other = [...box.querySelectorAll('.rail .rcard')].map((x) => x.getAttribute('data-r')).find((n) => n && n !== 'Go2-7')!;
       pick(other);
       expect(w.of('hidden').map((m) => m.robot)).toContain('r7');
@@ -398,9 +400,9 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowUp', key: 'ArrowUp' })); });
     tick(300);
     expect(w.of('cmd').every((m) => (m.axes as number[]).every((x) => x === 0))).toBe(true);
-    expect(btn()?.textContent).toBe('돌려주기');
-    expect(btn()?.getAttribute('aria-disabled')).toBeNull();
-    click(btn()!);
+    expect(btn()).toBeNull(); expect(endBtn()?.textContent).toContain('조종 끝내기');
+    expect(endBtn()?.getAttribute('aria-disabled')).toBeNull();
+    click(endBtn()!);
     expect(w.of('lease.return').length).toBe(1);
   });
   it('[Codex P2 0b3264b4] 정지 잠김이어도 「다시 시작」 · Damping · 걷기 모드는 같은 까닭으로 막힘 · 창 없음 · 보낸 것 없음 · 정지 · 돌려주기는 그대로', () => {
@@ -427,8 +429,8 @@ describe('[Codex P2 400be3ff] 총괄이 회수로 쥔 남의 실기 · 서버 �
     act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Digit2', key: '@', shiftKey: true })); });
     expect($('[data-u4-mode]')).toBeNull();
     expect(sent()).toBe(n0);
-    expect(btn()?.textContent).toBe('돌려주기');
-    expect(btn()?.getAttribute('aria-disabled')).toBeNull();
+    expect(btn()).toBeNull(); expect(endBtn()?.textContent).toContain('조종 끝내기');
+    expect(endBtn()?.getAttribute('aria-disabled')).toBeNull();
   });
 });
 
@@ -474,8 +476,8 @@ describe('[D2 lead 09:17] 총괄 회수 뒤 조종 조각(Driven): 첫 입력 0 
     const first = w.of('cmd').slice(n0)[0]?.axes as number[] | undefined;
     expect(first?.every((x) => x === 0)).toBe(true);
     expect(drive()).toEqual(ref);
-    expect(btn()?.textContent).toBe('돌려주기');
-    click(btn()!);
+    expect(btn()).toBeNull(); expect(endBtn()?.textContent).toContain('조종 끝내기');
+    click(endBtn()!);
     expect(w.of('lease.return').length).toBe(1);
     act(() => { w.recv(leaseA('r7', LEE, null, 'recall')); });
     expect($('.right[data-u4-can]')).toBeNull();

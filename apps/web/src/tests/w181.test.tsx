@@ -200,12 +200,12 @@ describe('W181 6 · 7 · 8 큰 보기 같은 말 · 개발자 말 · 단추 표'
     expect(u4src).not.toContain('SIM_GAIT_NOTE');
     expect(driveSrc).not.toContain('SIM_GAIT_NOTE');
   });
-  it('단추 표: 일어서기에 엎드리기와 같은 키(L2+A) 없음 · 엎드림 중 「엎드리기」 는 회색으로 남고 누르면 까닭 한 줄', () => {
+  it('단추 표: 일어서기 · 엎드리기 둘 다 L2+A(팀장 12/02 15:20) · 엎드림 중 「엎드리기」 는 회색으로 남고 누르면 까닭 한 줄', () => {
     mount(false, '#/fleet'); serve('r7');
     driveZoom();
     const em = (n: string) => text($(`[data-u4-act="${n}"] em`));
     expect(em('StandDown')).toBe('L2+A');
-    expect(em('StandUp')).not.toBe('L2+A');
+    expect(em('StandUp')).toBe('L2+A');
     act(() => { push('r7', { posture: { state: 'LYING' } } as Partial<ScreenState>); });
     const down = $('[data-u4-act="StandDown"]')!, up = $('[data-u4-act="StandUp"]')!;
     expect(up).not.toBeNull(); expect(text(up)).toContain('일어서기');

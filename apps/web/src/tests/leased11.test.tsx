@@ -71,9 +71,12 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     expect(sent('lease.recall').map((m) => m.robot)).toEqual(['r7']);
 
     act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });
-    expect(btn()!.textContent).toBe('돌려주기');
-    click(btn()!);
+    expect(btn()).toBeNull();   // 돌려주기 단추 없음 · 「조종 끝내기」 가 돌려줌(팀장 12/02 15:20 같은 역할 단추 둘 금지)
+    const end = $('[data-u4-drive="mine"]')!;
+    expect(end.textContent).toContain('조종 끝내기');
+    click(end);
     expect(sent('lease.return').map((m) => m.robot)).toEqual(['r7']);
+    expect(sent('lease.release')).toEqual([]);
 
     act(() => { w.recv(leaseA('r7', PARK, 'L9', 'none')); });
     expect(btn()).toBeNull();
@@ -85,15 +88,15 @@ describe('D11 조종권 단추 = 서버 lease_actions 그대로', () => {
     act(() => { w.recv(leaseA('r7', LEE, null, 'steal')); });
     expect(btn()).toBeNull();
   });
-  it('정지 잠금(조종 칸 흐림) 중에도 돌려주기 단추는 누를 수 있음(css 예외)', () => {
+  it('정지 잠금(조종 칸 흐림) 중에도 회수로 쥔 조종권은 「조종 끝내기」 로 돌려줌', () => {
     mount('u-park'); serve('r7');
     act(() => { w.recv(leaseA('r7', PARK, 'L9', 'return')); });
     push('r7', { latched: true });
     expect($('.ctl.dim')).not.toBeNull();
-    expect(btn()!.closest('.ctl')).not.toBeNull();
-    expect(btn()!.getAttribute('aria-disabled')).toBeNull();
-    expect(u4css).toContain('.u4 .ctl.dim .btn.lease:not([data-u4-lease="request"]){opacity:1;pointer-events:auto;filter:none}');
-    click(btn()!);
+    expect(btn()).toBeNull();
+    const end = $('[data-u4-drive="mine"]')!;
+    expect(end.getAttribute('aria-disabled')).toBeNull();
+    click(end);
     expect(sent('lease.return').map((m) => m.robot)).toEqual(['r7']);
   });
   it('새 오류 code 는 한국어 안내 · 담당자가 되찾으면(owner_takeover) 알림', () => {
