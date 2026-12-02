@@ -40,6 +40,11 @@ export const WORLD_BUSY = '다른 세계의 시뮬 로봇이 돌고 있어 지�
 /** 세계의 환경(계약 생성물에 env 칸이 오기 전이라 선택 칸으로 읽음 · 없으면 site) */
 export const worldEnv = (w: SimWorld): SimEnv | 'site' => { const e = (w as { env?: unknown }).env; return e === 'empty' || e === 'obstacles' ? e : 'site'; };
 export const envWorld = (env: SimEnv, worlds: SimWorld[]) => worlds.find((w) => worldEnv(w) === env);
+export const NAME_MAX = 128;
+/** 이름을 비우면 붙는 이름(팀장 11/30 20:50 · 12/02 14:30 A2): 서버 auto_name(조직의 다음 K-번호). 칸의 흐린 글은 지금 보이는 이름으로 짐작한 다음 번호 */
+export const nextK = (names: string[]) => `K-${String(Math.max(0, ...names.map((n) => /^K-(\d+)$/.exec(n.trim())?.[1]).filter(Boolean).map(Number)) + 1).padStart(2, '0')}`;
+/** 서버 시뮬 목록에 없는 등록 지도(회색 잠금 카드) 아래 까닭 한 줄 */
+export const MAP_LOCKED = '회색 지도는 서버 시뮬 목록에 아직 없어 띄울 수 없습니다.';
 export const XY_WHY = '지도를 눌러 자리를 찍거나 x · y 를 숫자(m)로 넣으세요.';
 /** 고른 출발점 → 요청에 더할 칸(꼴 하나만: 지점이면 waypoint_id 만, 좌표면 x · y 만) 또는 까닭 글. 기본은 빈 칸(start 키 없음) */
 export function startOf(c: StartChoice): { start?: SimStartPoint } | string {
@@ -76,9 +81,10 @@ function SimMapThumb({ id, load }: { id?: string; load: (id: string) => Promise<
   </svg>;
 }
 
-export function SimAdd({ close, done, cancel }: {
-  close: () => void; done: (id: string) => void; cancel?: AbortSignal;
+export function SimAdd({ close, done, cancel, names = [] }: {
+  close: () => void; done: (id: string) => void; cancel?: AbortSignal; /** 지금 보이는 로봇 이름(빈 이름 칸의 흐린 K-## 글) */ names?: string[];
 }) {
+  const [name, setName] = useState('');
   const [data, setData] = useState<Catalogue | null>(null), [read, setRead] = useState(0);
   const [siteId, setSiteId] = useState(''), [spawn, setSpawn] = useState<Spawn | ''>('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
@@ -86,7 +92,7 @@ export function SimAdd({ close, done, cancel }: {
   const [limited, setLimited] = useState(false);
   const [startPick, setStartPick] = useState(''), [xs, setXs] = useState(''), [ys, setYs] = useState('');
   const [env, setEnv] = useState<SimEnv | ''>('');
-  const envWhy = useId(), makeWhy = useId();
+  const envWhy = useId(), makeWhy = useId(), mapLockedWhy = useId();
   const [board, setBoard] = useState<{ id: string; v?: MapVersion; why?: string } | null>(null);
   const [image, setImage] = useState<{ id: string; loaded: boolean } | null>(null);
   const working = useRef(false), mapSvg = useRef<SVGSVGElement | null>(null);
@@ -128,6 +134,11 @@ export function SimAdd({ close, done, cancel }: {
   const sites = worlds.filter((w) => worldEnv(w) === 'site');
   const environments = { empty: envWorld('empty', worlds), obstacles: envWorld('obstacles', worlds) };
   const site = sites.find((w) => w.id === siteId) ?? sites[0];
+  // 지도 탭에 등록된 시뮬 세계(빈 공간 · 장애물은 위 칩) 가운데 서버 목록(sites)에 없는 것 = 회색 잠금 카드(기존 .addf-map:disabled)
+  const served = new Set(sites.flatMap((w) => [w.id.split('/')[0], w.map_id ?? '']));
+  const lockedMaps = data ? places.filter(({ site: s, building: b, floor: f }) => (s as { purpose?: string }).purpose !== 'REAL' && b.sim_world_id
+    && b.sim_world_id !== 'sim_empty' && b.sim_world_id !== 'sim_obstacles' && f.approved_version_id && !served.has(b.sim_world_id) && !served.has(b.id))
+    .filter((p, i, all) => all.findIndex((q) => q.building.id === p.building.id) === i) : [];   // 세계(건물)마다 카드 하나 · 그림은 첫 층
   const world = env ? environments[env] : site;
   const spawns = world?.spawn_floor_ids ?? [];
   const from = spawns.includes(spawn as Spawn) ? spawn as Spawn : spawns[0];
@@ -175,7 +186,7 @@ export function SimAdd({ close, done, cancel }: {
     try {
       for (const robot_id of dynamic ? [undefined] : available) {
         try {
-          const robot = await api.simStart({ world_id: world.id, ...(robot_id === undefined ? {} : { robot_id }), auto_name: true, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
+          const robot = await api.simStart({ world_id: world.id, ...(robot_id === undefined ? {} : { robot_id }), ...(name.trim() ? { name: name.trim() } : { auto_name: true }), ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
           done(robot.robot_id);
           return;
         } catch (e) {
@@ -285,14 +296,21 @@ export function SimAdd({ close, done, cancel }: {
               onClick={() => pickSite(site?.id ?? '')}>지도</button></div>
           {missing && <small id={envWhy} data-sim-env-why>{missing}</small>}
         </div>
-        {!env && sites.length > 0 && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
+        {!env && (sites.length > 0 || lockedMaps.length > 0) && <div className="addf-field" data-sim-maps><span className="addf-lab">지도</span>
           <div className="addf-maps" role="group" aria-label="지도">{sites.map((w) => {
             const thumb = previewFloor(w)?.map_version_id;
             const label = titleOf(w, site?.id === w.id ? floor : undefined);
             return <button key={w.id} type="button" className="addf-map" title={label} aria-pressed={site?.id === w.id} disabled={locked} data-sim-map={w.id} onClick={() => pickSite(w.id)}>
               <SimMapThumb id={thumb} load={loadVersion} />
               <span>{label}</span></button>;
-          })}</div></div>}
+          })}{lockedMaps.map((p) => { const label = shown(p.building.name);
+            return <button key={p.building.id} type="button" className="addf-map" title={label} aria-pressed={false} disabled aria-describedby={mapLockedWhy} data-sim-map-locked={p.building.sim_world_id ?? ''}>
+              <SimMapThumb id={p.floor.approved_version_id ?? undefined} load={loadVersion} />
+              <span>{label}</span></button>; })}</div>
+          {lockedMaps.length > 0 && <small id={mapLockedWhy} data-sim-map-locked-why>{MAP_LOCKED}</small>}</div>}
+        <label className="addf-field" data-sim-name><span className="addf-lab">이름</span>
+          <input className="addf-inp addf-name" name="name" maxLength={NAME_MAX} value={name} placeholder={nextK(names)} autoComplete="off" disabled={locked} onChange={(e) => { setName(e.target.value); setMessage(''); }} />
+        </label>
         <span className="addf-fill" />
         {message && !reason && !busy && <p className="addf-msg" role="alert">{message}</p>}
         {reason && <div className="addf-make-why" data-sim-make-why>

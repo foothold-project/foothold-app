@@ -143,3 +143,12 @@
 @media (prefers-reduced-motion:no-preference){
   .u6 .u6-plan-pane,.u6-plan-pane .u6-stage,.u6-plan-pane .u6-map-guide{animation:u6-plan-enter .2s ease-out both}
 }
+/* 새 임무 로봇 줄 종류 배지(팀장 12/02 14:30 A2): 데모 = 관제 타일 「데모」 칩과 같은 꼴(proto/u5.css .u5 .chip 값) · 시뮬 = 파란 점선 · 실제 = 초록 실선(시안 u6_2) */
+.u6 .u6-kind{height:24px;padding:0 9px;border-radius:8px;font-size:12px;font-weight:800;display:flex;align-items:center;white-space:nowrap}
+.u6 .u6-kind[data-kind="real"]{border:1.5px solid #00c389;color:#00c389}
+.u6 .u6-kind[data-kind="sim"]{border:1.5px dashed #4c9bff;color:#4c9bff}
+.u6 .u6-kind[data-kind="demo"]{color:rgba(232,235,240,.78);background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.10)}
+.proto.light.u6 .u6-kind[data-kind="demo"]{color:#5E6662;background:#F6F7F6;border-color:#DCE0DE}
+/* 새 임무 지도 카드 3D: 불러오는 중 글은 칸 가운데 한 줄(기본 .vx-over 는 큰 칸 왼쪽 아래 · 작은 칸에서 한 단어씩 꺾였음 · mai 12/02 15:11) */
+.u6 [data-setup-3d] .vx-over{inset:0;max-width:none;align-items:center;justify-content:center}
+.u6 [data-setup-3d] .vx-over>*{white-space:nowrap}

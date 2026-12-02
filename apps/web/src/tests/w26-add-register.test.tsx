@@ -145,7 +145,7 @@ describe('W26 시뮬 로봇 만들기 = 승인 시안 #9', () => {
     const board = $<SVGSVGElement>('[data-sim-board] svg[aria-label="시작 자리 찍기"]')!;
     expect(board).not.toBeNull();
     expect($('[data-sim-pin]')).toBeNull();
-    expect($('input[name="name"]')).toBeNull();
+    expect($<HTMLInputElement>('input[name="name"]')!.value).toBe('');   // 이름 칸(12/02 A2) · 비우면 서버 자동 이름
     board.getBoundingClientRect = () => ({ left: 0, top: 0, width: 100, height: 80, right: 100, bottom: 80, x: 0, y: 0, toJSON() {} }) as DOMRect;
     act(() => board.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 40, clientY: 40 }))); await flush();
     expect($('[data-sim-pin]')!.textContent).toBe('출발점');
