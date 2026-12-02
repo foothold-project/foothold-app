@@ -70,6 +70,9 @@ let factory2 = false;
 let arena = false;
 /** 지형 코스(sim_world_id terrain_course · 데모 현장 건물) 하나 더 · 그 층 임무 s-tc */
 let course = false;
+/** 경기장 층(f-ar)에 걸린 옛 임무 s7 을 임무 목록에 더함(검증 b0db0ef9 · 운영 DB 의 옛 링크) */
+let arenaScen = false;
+const S7 = scen('s7', '장애물 경기장 검수 임무', [], { floor_ids: ['f-ar'], map_version_ids: ['v1'] });
 let legacyMap = false;
 let effective: Scenario | null = null;
 let sitesLate = 0;
@@ -133,6 +136,7 @@ function serve() {
       for (let r = 0; r < 80; r++) for (let c = 0; c < 100; c++) { const x = -1 + (c + 0.5) * 0.05; if (x >= 2 && x <= 3) cells.push({ index: r * 100 + c, no_go: true, slow: false, max_speed_mps: null }); }
       return ok({ format_version: 1, map_version_id: 'v1', origin: V1.origin, resolution: 0.05, width: 100, height: 80, row_order: 'TOP_TO_BOTTOM', cursor: 0, cells, next_cursor: null });
     }
+    if (path === '/scenarios' && arenaScen) return ok({ items: [S7, ...ALL], next_cursor: null });
     if (path === '/scenarios' && course) return ok({ items: [scen('s-tc', '지형 코스 걷기', [], { floor_ids: ['tc-floor'], map_version_ids: ['v-tc'] }), ...ALL], next_cursor: null });
     if (path === '/scenarios') return ok({ items: legacyMap ? [
       scen('s9', '작은 창고 · 옛 임무', [], { floor_ids: ['legacy-floor'], map_version_ids: ['legacy-map'] }),
@@ -141,7 +145,7 @@ function serve() {
     if (path === '/missions') return ok({ items: [M1, ...moreJobs], next_cursor: null });
     const m = path.match(/^\/scenarios\/(s\d)$/);
     if (m && method === 'PUT') { const x = ALL.find((s) => s.id === m[1])!; return ok({ ...x, ...body, version: x.version + 1 }); }
-    if (m) { const x = effective?.id === m[1] && new URLSearchParams(qs).get('version') === String(effective.version) ? effective : ALL.find((s) => s.id === m[1]); return x ? ok(x) : new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 }); }
+    if (m) { const x = effective?.id === m[1] && new URLSearchParams(qs).get('version') === String(effective.version) ? effective : [...ALL, S7].find((s) => s.id === m[1]); return x ? ok(x) : new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: '없음', detail: {} } }), { status: 404 }); }
     if (method === 'POST' && path === '/scenarios/preview') return ok({ reachable: true, points: [], segments: [], floor_ids: ['f1'], map_version_ids: ['v1'], required_devices: [], est_distance_m: previewLen, distance_note: '' });
     const rh = path.match(/^\/runs\/([^/]+)\/history$/);
     if (rh && runStarts[rh[1]]) return ok({ id: rh[1], scenario_version_id: null, floor_id: 'f1', map_version_id: 'v1', scenario_name: '야간 순찰', floor_name: '1층', scenario_name_snapshot: null, floor_name_snapshot: null, status: 'MOVING', started_at: runStarts[rh[1]], ended_at: null });
@@ -613,6 +617,41 @@ describe('임무 탭(W2)', () => {
       expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
     } finally {
       course = false; keptMission.rehearse = null;
+    }
+  });
+
+  it('장애물 경기장 층에 걸린 옛 임무는 링크로 들어와도 목록 · 일정 · 하루 · 모의 실행에 나오지 않는다(검증 b0db0ef9 · 팀장 12/02 12:42)', async () => {
+    arena = true; arenaScen = true;
+    try {
+      fresh();
+      srv.slots.push(slot('ar-slot', 'r1', 'DRAFT', 10, 0, 10, 30, 's7'));
+      await mount('#/mission/s7'); await flush();
+      expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('경기장');
+      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+      expect($('[data-slot="ar-slot"]')).toBeNull();
+      await click($('[data-span="day"]')); await flush();
+      expect($('[data-slot="ar-slot"]')).toBeNull();
+      expect(box.textContent).not.toContain('경기장');
+      await click($('[data-rehearse]')); await flush();   // 일정 칸 모의 실행 = 하루 모의 실행
+      await click($('[data-day-result]')); await flush();
+      expect($('[data-day-side]')).toBeTruthy();
+      expect(box.textContent).not.toContain('경기장');
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    } finally {
+      arena = false; arenaScen = false;
+    }
+  });
+
+  it('지도 탭에서 장애물 경기장 판으로 넘어와도 임무 모의 실행 · 새 임무를 열지 않는다', async () => {
+    arena = true; arenaScen = true;
+    try {
+      keptMission.rehearse = { floor: 'f-ar', version: 'v1' };
+      await mount('#/missions'); await flush();
+      expect($('[aria-label="임무 편집"]')).toBeNull();
+      expect($('[aria-label="모의 실행"]')).toBeNull();
+      expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
+    } finally {
+      arena = false; arenaScen = false; keptMission.rehearse = null;
     }
   });
 
