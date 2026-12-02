@@ -86,6 +86,65 @@ def test_media_uplink_binary_and_numeric_rejection_reasons(trial, seeded):
         assert relay.media_results['stale'] == 1 and relay.media_results['replay'] == 1
 
 
+def _ws_send(socket, packet, payload=b''):
+    import json
+    header = json.dumps(packet).encode()
+    raw = struct.pack('!II', len(header) + len(payload), len(header)) + header + payload
+    for index in range(0, len(raw), 4096):
+        socket.send_bytes(raw[index:index+4096])
+    started = time.monotonic()
+    return socket.receive_text(), time.monotonic() - started
+
+
+def test_media_uplink_ack_does_not_wait_for_identity_read(trial, seeded, monkeypatch):
+    # 12/03 Go2 X: the 1 s identity read (150~800 ms under load) sat before the ack; the agent waits 0.45 s per
+    # frame, so it reconnected about 7 times in 30 s. The read now runs beside the frames.
+    from apps.server.fh_server import drive_media
+    rid = seeded['robots']['mine']
+    relay = trial.app.state.realtime.drive_media
+    real = relay.agent_auth
+    calls = []
+    def slow(headers, channel):
+        calls.append(time.monotonic())
+        if len(calls) > 1:
+            time.sleep(.7)   # a loaded DB: longer than the agent's 0.45 s ack wait
+        return real(headers, channel)
+    monkeypatch.setattr(relay, 'agent_auth', slow)
+    monkeypatch.setattr(drive_media, 'UPLINK_RECHECK', .2)
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    with trial.websocket_connect('/api/v1/agent/media-ws', headers=headers) as socket:
+        rgb = frame(rid, 'rgb')
+        jpg = base64.b64decode(rgb.pop('jpeg'))
+        waits = []
+        for seq in range(1, 31):
+            code, waited = _ws_send(socket, {**rgb, 'seq': seq, 'captured_at': datetime.now(timezone.utc).isoformat()}, jpg)
+            assert code == '202'
+            waits.append(waited)
+            time.sleep(.04)
+        assert max(waits) < .3, waits   # before: one frame per read waited the whole 0.7 s
+        assert len(calls) >= 3   # identity re-read while frames flowed
+
+
+def test_media_uplink_identity_change_still_closes_4403(trial, seeded, monkeypatch):
+    from apps.server.fh_server import drive_media
+    rid = seeded['robots']['mine']
+    relay = trial.app.state.realtime.drive_media
+    real = relay.agent_auth
+    calls = []
+    def changed(headers, channel):
+        calls.append(1)
+        if len(calls) > 1:
+            raise ValueError('agent authentication rejected')
+        return real(headers, channel)
+    monkeypatch.setattr(relay, 'agent_auth', changed)
+    monkeypatch.setattr(drive_media, 'UPLINK_RECHECK', .1)
+    headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
+    with trial.websocket_connect('/api/v1/agent/media-ws', headers=headers) as socket:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            socket.receive_text()
+    assert closed.value.code == 4403
+
+
 def test_media_uplink_limits_duplicate_senders_and_discards_partial_frames(trial, seeded):
     rid = seeded['robots']['mine']
     headers = {'Authorization': 'Bearer fake-test-' + str(rid)}
