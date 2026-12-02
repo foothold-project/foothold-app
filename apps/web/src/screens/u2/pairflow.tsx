@@ -160,7 +160,8 @@ function Connect({ active, left, ended, expired, phase, busy, refreshing, wifiSw
         </div>}
       </div>
       <p className="addf-small" role="timer" data-u2-left>{live && `${counter} 남음 · 한 번만 씀`}</p>
-      <p className="addf-small" aria-live="polite">{refreshing && art ? 'QR 바꾸는 중' : live && active?.wifi ? '현장 Wi-Fi 포함' : ''}</p>
+      <p className="addf-small" aria-live="polite">{refreshing && art ? (lang === 'en' ? 'Updating QR' : 'QR 바꾸는 중')
+        : live && active?.wifi ? 'QR에 현장 Wi-Fi를 담았습니다.' : ''}</p>
     </section>
     <section className="addf-card addf-connect-side">
       {wifi}
@@ -169,12 +170,13 @@ function Connect({ active, left, ended, expired, phase, busy, refreshing, wifiSw
         <ConnectArt />
         <div id="addf-connect-state" className="addf-scan-state" role="status" data-u2-qr-state data-u2-wait={waiting || undefined}>
           {(waiting || wifiSwitching || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
-          <div><strong>{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</strong>
+          <div><strong>{lang === 'en' ? (wifiSwitching && !expired && !ended && !phase ? 'Connecting to site Wi-Fi' : EN_PAIR_STATUS[status] ?? status) : status}</strong>
             {waiting && <small>읽히면 다음으로</small>}
           </div>
         </div>
       </div>
       <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
+          title={!active?.wifi && !sent?.fresh ? '폰으로 보내서 로봇 얼굴에 비추기' : undefined}
           disabled={busy || !live || !!phoneWhy} aria-disabled={sent?.fresh || undefined}
           aria-describedby={warning ? 'addf-connect-state addf-connect-warning' : 'addf-connect-state'}
           onClick={send}>{PHONE}<span aria-live="polite">{sent?.fresh ? `폰에 보냄 · ${sent.at}` : sent ? '다시 보내기' : '폰으로 보내기'}</span></button>

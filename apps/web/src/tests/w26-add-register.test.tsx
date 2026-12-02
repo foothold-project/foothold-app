@@ -69,8 +69,9 @@ describe('W26 실기 로봇 추가 = 승인 시안 #6', () => {
   it('연결: 현장 Wi-Fi 칸 · 자리 없음 · 폰으로 보내기 · 6 자리 칸은 그대로', async () => {
     await realCheck();
     const m = $('[data-u2="u2_connect"]')!;
-    expect(m.textContent).not.toMatch(/Wi-?Fi|와이파이/i);
-    expect(m.querySelector('[data-u2-wifi]')).toBeNull();
+    expect(m.querySelector('.wifi-connect')).not.toBeNull();
+    expect(m.querySelector('[data-u2-qr] [role="img"]')).not.toBeNull();
+    expect(m.querySelector('[data-wifi-make]')).toBeNull();
     expect($('[data-u2-phone]')).not.toBeNull();
     expect($$('[data-u2-code]')).toHaveLength(6);
   });
