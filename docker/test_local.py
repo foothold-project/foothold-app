@@ -279,3 +279,16 @@ def test_exec_proxy_flags_follow_forwarded_allow_ips(local_env, monkeypatch, all
     assert args[-len(expected):] == expected
     if allow is None:
         assert '--proxy-headers' not in args
+
+
+@pytest.mark.parametrize('value, off', [(None, False), ('1', False), ('0', True)])
+def test_access_log_off_only_when_asked(local_env, monkeypatch, value, off):
+    if value is None:
+        monkeypatch.delenv('FH_API_ACCESS_LOG', raising=False)
+    else:
+        monkeypatch.setenv('FH_API_ACCESS_LOG', value)
+    monkeypatch.setattr(server, 'initialize', lambda *args: None)
+    seen = []
+    monkeypatch.setattr(os, 'execvp', lambda executable, args: seen.append(args))
+    server.main()
+    assert ('--no-access-log' in seen[0]) is off
