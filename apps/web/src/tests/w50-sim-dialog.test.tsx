@@ -80,10 +80,10 @@ it('uses the empty schedule position for loading and shows one status until the 
   expect(timeline.textContent).not.toContain('오늘 일정을 불러오는 중…');
 });
 
-function serveSlots(available_slots: string[]) {
+function serveSlots(available_slots: string[], dynamic_slots = false) {
   const catalogue: SimCatalog = {
     worlds: [{ id: 'sim_empty', name: '빈 공간', description: '', env: 'empty' }],
-    slots: ['without-key', 'first', 'second'], available_slots,
+    slots: ['without-key', 'first', 'second'], available_slots, dynamic_slots,
     max_robots: 3, launcher: 'fake', manager_instance_id: null,
   };
   vi.spyOn(api, 'simWorlds').mockResolvedValue(catalogue);
@@ -110,4 +110,18 @@ it('disables creation without showing slot information when no candidates are av
   click('[data-sim-env-chip="empty"]');
   expect(find('[data-sim-make]')).toHaveProperty('disabled', true);
   expect(find('[data-sim-make-why]')).toBeNull();
+});
+
+
+it('creates a new robot without sending a slot ID when dynamic allocation is supported', async () => {
+  serveSlots([], true);
+  const done = vi.fn();
+  const start = vi.spyOn(api, 'simStart').mockRejectedValueOnce(new ApiFail(409, 'SIM_ROBOT_LIMIT', 'busy', true));
+  await act(async () => root.render(<SimAdd close={vi.fn()} done={done} />));
+  click('[data-sim-env-chip="empty"]');
+  expect(find('[data-sim-make]')).toHaveProperty('disabled', false);
+  await act(async () => find('[data-sim-make]')!.click());
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(start).toHaveBeenCalledWith({ world_id: 'sim_empty', auto_name: true }, undefined);
+  expect(done).not.toHaveBeenCalled();
 });
