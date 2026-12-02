@@ -124,6 +124,15 @@
       ],
       "description": "담당 바꾸기는 총괄만 (시뮬 · 데모 · 실기 같음, 운영자는 403 FORBIDDEN). 같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).",
       "title": "Owner User Id"
+    },
+    "shift_group": {
+      "description": "운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다.",
+      "enum": [
+        "ON_DUTY",
+        "STANDBY"
+      ],
+      "title": "Shift Group",
+      "type": "string"
     }
   },
   "title": "RobotPatch",
