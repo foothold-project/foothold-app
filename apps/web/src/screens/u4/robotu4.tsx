@@ -40,7 +40,7 @@ import { activeGoal, cancelGoal, drawMarks, goalBusy, goalLine, sendGoal, useGoa
 import { loadWalls } from '../zoneroute';
 import { REPORT_STALE_MS, go2Pose, go2Temps, JOINTS, type Pose as Go2Pose } from '../../go2model';
 /** 로봇 탭 관절 이름은 시안 u4_2 꼴 「오른쪽 앞다리 고관절」(W98 · 관제 · 폰의 짧은 이름 「앞 오른 고관절」 은 그대로) */
-import { jointName } from '../../proto/u5';
+import { FACE_LABEL, jointName } from '../../proto/u5';
 import { ACT_ALREADY_LYING, useActionSay } from '../actiontrial';
 import { ACT_WAIT, actionTimeoutText } from '../../actioncopy';
 import { LATCH_HEAD, LATCH_LINE, latchLine } from '../../stopcopy';
@@ -127,9 +127,11 @@ const DRAG_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', 
 /** 앞 · 뒤 한 단추 글 = 지금 보는 쪽(팀장 11/30 18:59 「Front / Back」 · W100). 로봇 탭 3D · 조종 큰 보기 3D 둘 다 기본 Front */
 /** 조종 큰 보기 3D 의 Front 거리 = Back 과 같은 2 m(app-design 19:50: 관제 FRONT_DIST 1.25 m 면 발이 동작 단추 줄을 덮음 · 관제 값은 그대로) */
 export const BIG_FRONT_DIST = REAR_DIST;
-export const sideLabel = (front: boolean) => (front ? 'Front' : 'Back');
+/** 시점 단추 글 = 지금 보는 쪽(W100 · mai 20:04 그대로). 낱말은 관제 시점 단추(u5 FACE_LABEL)와 같게 「앞 보기」 · 「뒤 보기」:
+ *  글 길이가 같아 단추 자리가 틀어지지 않음(팀장 12/02 14:30 · 옛 영어 Front · Back) */
+export const sideLabel = (front: boolean) => (front ? FACE_LABEL.front : FACE_LABEL.rear);
 /** 시점 단추의 화면 밖 글(툴팁 없음 · GUARD w100-pre 2-1): 지금 쪽과 누르면 갈 쪽 */
-export const sideAria = (front: boolean) => `시점 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
+export const sideAria = (front: boolean) => `지금 ${sideLabel(front)} · 누르면 ${sideLabel(!front)}`;
 const SWAP_IC = <svg className="ic" viewBox="0 0 24 24" style={{ width: '14px', height: '14px' }}><path d="m16 3 4 4-4 4" /><path d="M20 7H4" /><path d="m8 21-4-4 4-4" /><path d="M4 17h16" /></svg>;
 const INFO = <svg className="ic" viewBox="0 0 24 24" style={{ width: '15px', height: '15px' }}><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg>;
 /** 시안 u4_2 경고 말풍선 첫 줄 「(관절)이/가 온도가 높습니다 · 62 °C」 · 조사는 끝 글자 받침대로(시안 「고관절가」 는 틀린 조사라 고침) */

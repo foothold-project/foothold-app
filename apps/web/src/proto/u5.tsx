@@ -330,7 +330,7 @@ export const tileView = (f: TileFacts, face: Face, l: Location | null | undefine
 };
 /** 단추 글 = 누르면 될 시점. 기본에서 보이는 타일이 이미 모두 정면이면(임무 중 0 대) 「뒤 보기」 를 내어 누를 때마다 실제로 바뀜(옛: 「전면 보기」 를 눌러도 그대로라 「기능이 안 된다」) */
 export const faceNext = (face: Face, anyRun: boolean): 'front' | 'rear' => (face === 'front' || (face === null && !anyRun) ? 'rear' : 'front');
-export const FACE_LABEL = { front: '전면 보기', rear: '뒤 보기' } as const;
+export const FACE_LABEL = { front: '앞 보기', rear: '뒤 보기' } as const;   // 두 글 길이가 같아 단추 폭 · 옆 칸 자리가 그대로(팀장 12/02 14:30 · 로봇 탭 시점 단추도 이 낱말)
 /** 바닥 표시(시안 pad): 충전 = 가용 state CHARGING(f.charging) · 점검 = 가용 state MAINTENANCE(f.job.kind maint). 시뮬은 없음 */
 export const tilePad = (f: Pick<TileFacts, 'charging' | 'job' | 'sim'>): TilePad => (f.sim ? null : f.charging ? 'charge' : f.job?.kind === 'maint' ? 'check' : null);
 /** 숨: 임무 전 시뮬 로봇이 서 있을 때만(걷기 · 엎드림 아님). 실기 · 데모는 실제 자세만 */

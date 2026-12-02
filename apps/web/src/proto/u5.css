@@ -8,8 +8,8 @@
 .u5 .tb .tbr .flipb,.u5 .tb .tbr .tgl{padding:0 10px}
 /* 시점 단추 글이 「전면 보기」 ↔ 「뒤 보기」 로 바뀌어도 폭 그대로(팀장 12/02 14:30 A1 · 옆 칸이 밀리지 않게): 긴 글 폭에 고정 · 글은 가운데 */
 .u5 .tb .tbr .flipb{justify-content:center;min-width:98px}
-/* 지도 보기 「로봇 탭에서 열기」 = 타일 보기 오른쪽 칸 같은 단추 규격(u5.tsx openb: 46 · 14 · 14 · 12/02 A1 검증). 좌우 여백만 380 칸에 들게 10 */
-.u5 .tb .tbr .openb{box-sizing:border-box;height:46px;padding:0 10px;border-radius:14px;font-size:14px}
+/* 지도 보기 「로봇 탭에서 열기」 = 타일 보기 오른쪽 칸 같은 단추 규격(u5.tsx openb: 46 · 14 · 14 · 12/02 A1 검증). 좌우 여백만 8 (옛 시점 단추 폭과 같게 · 오른쪽 묶음 380 칸을 더 밀지 않게) */
+.u5 .tb .tbr .openb{box-sizing:border-box;height:46px;padding:0 8px;border-radius:14px;font-size:14px}
 .u5 .tb .tbr .seg2 span{padding:0 12px}
 .u5 .wall-tools{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none}
 .u5 .wall-tools+.tbr{margin-left:0}

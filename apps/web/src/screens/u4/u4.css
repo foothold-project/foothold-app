@@ -6,7 +6,7 @@
 /* 목록 배터리는 이름 줄 오른쪽 위에 작게(팀장 20:03 · 14): 아래 줄(「데모 · 조종 중 · 운영자 C」)이 배터리 밑으로 들어가지 않게 */
 .u4 .rcard .rbat{position:absolute;right:12px;top:11px;font-size:12px;white-space:nowrap;line-height:1}
 .u4 .rcard [data-rail-name]{padding-right:40px}
-.u4 .rcard .rbat .bat-body{width:30px;height:15px;border-radius:4px}
+.u4 .rcard .rbat .bat-body{width:34px;height:15px;border-radius:4px}/* 충전 번개 + 「100」 이 안 칸(30 - 테 3)보다 넓어 왼쪽이 잘리던 것 → 34(이름 칸 오른쪽 여백 40 안 · 12/02 K-04) */
 .u4 .rcard .rbat .bat-n{font-size:9.5px}
 .u4 .rcard .rbat .bat-nub{height:6px;width:2px}
 .u4 .rcard .rbat .bat-bolt{width:6px;height:8px}

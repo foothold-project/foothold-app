@@ -37,11 +37,11 @@ describe('W25 관제 머리줄 「전면 보기」 · 세로선', () => {
   it('단추 글 = 누르면 될 시점(「전면 보기」 ↔ 「뒤 보기」) · 글이 바뀌어도 폭 고정 · 영어 판 Full view · Rear view', async () => {
     await act(async () => {});
     const first = $('.u5 .tb .flipb').textContent;
-    expect(['전면 보기', '뒤 보기']).toContain(first);
+    expect(['앞 보기', '뒤 보기']).toContain(first);
     act(() => { $('.u5 .tb .flipb').click(); });
-    expect($('.u5 .tb .flipb').textContent).toBe(first === '전면 보기' ? '뒤 보기' : '전면 보기');
+    expect($('.u5 .tb .flipb').textContent).toBe(first === '앞 보기' ? '뒤 보기' : '앞 보기');
     expect(rule('.u5 .tb .tbr .flipb')).toBe('justify-content:center;min-width:98px');   // 팀장 12/02 14:30 A1: 글 길이가 달라도 옆 칸이 밀리지 않게
-    expect(en('전면 보기')).toBe('Full view'); expect(en('뒤 보기')).toBe('Rear view');
+    expect(en('앞 보기')).toBe('Front view'); expect(en('뒤 보기')).toBe('Rear view');
   });
   it('단추는 머리줄 오른쪽 묶음(.tbr)의 첫 칸 · 묶음 폭 = 오른쪽 칸 폭 = 같은 변수 --u5-side', async () => {
     await act(async () => {});
