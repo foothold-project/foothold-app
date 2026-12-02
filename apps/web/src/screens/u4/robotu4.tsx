@@ -62,7 +62,7 @@ import { robotFail } from '../settings';
 import { DRIVE_BLOCKED } from '../fleet';
 import { Empty as EmptyCard } from '../../empty';
 import { attOf, legMode, mapPose, mount, type Go2Api, type MapPose, type Odom, type PadKind, type StageView } from './go2view';
-import { WALK_MIN_SPEED, poseNow } from '../../proto/u5';
+import { WALK_MIN_SPEED, poseLast, poseNow } from '../../proto/u5';
 import { REAR_DIST, tiles as tileGl, type TileLook, type TileRay } from '../../proto/tileview';
 import { RearBack } from '../../rearback';
 import { ORBIT0, dragOrbit, orbitBack, type Orbit3 } from '../../orbit3';
@@ -1325,6 +1325,8 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   //  live = 로봇 연결(online · state.connection) 이고 서버 실시간도 열림(!cut · 머리 연결 칸 「서버 연결 안 됨」 과 같은 조건). 아니면 마지막 값을 지우고 「없음」 · 「모름」(새 타이머 없음)
   const live = online && !cut, rtt = live ? rttOf(s) : null, ms = rtt != null ? `${Math.round(rtt)} ms` : '';
   const now = rt.now(), fresh = !!s && live && now - l.stateAt < REPORT_STALE_MS;
+  // 모형 자세(12/03 팀장 04:58): 관제 타일 · 큰 보기와 같은 추적기의 마지막 받은 자세. 묵어도(fresh 아님) 선 자세로 되돌리지 않음 · 끊김은 섬 「신호 약함」 으로만
+  const shown = poseLast(r.id);
   const pose = go2Pose(s, fresh), att = attOf(s, fresh), temps = go2Temps(s, fresh, s ? (now - l.stateAt) / 1000 : 0);
   const gaitNow = live ? gaitShown(s) : null, modeName = gaitNow ? GAITS.find((x) => x.g === gaitNow)?.name : null, mode = modeName ?? GAIT_UNKNOWN;
   // 칩 덧글: 다리 쥔 쪽(control)을 알면 그 값(순정 · 저수준), 모르면 비움(「Classic · 모드 확인 못 함」 · 「모름 · 모드 확인 못 함」 처럼 같은 말 두 번이 되지 않게 · GUARD eb38dd29 nit · GUARD bf53a6ee W120)
@@ -1593,7 +1595,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
   // 깊이는 칸이 닫혀도 재어 센서 흐름 「깊이」 에 실제 주기(12/03 조정 04:14 · 옛: 깊이 칸일 때만 → 「실기에서만」)
   const simLidar = useSimLidar(simBody ? b.v : null, at, simBody && (vw === 'lidar' || subV === 'lidar'), r.id), simDepth = useSimDepth(simBody ? b.v : null, at, simBody, r.id);
   const stacked = useLidarAccum(fs.lidar, r.id), lidarFeed = simLidar ?? stacked;
-  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={pose} /> : map;
+  const small = subV === 'lidar' ? <Lidar feed={lidarFeed} compact sim={!!r.sim} go2={shown} /> : map;
   const mainCamera = !aligning && vw === 'rgb' && !rear;
   const insetCamera = subV === 'rgb';
   useSimCamRate(simBody ? b.v : null, at, simBody && !mainCamera && !insetCamera, r.id);
@@ -1885,7 +1887,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
           <span key={k} {...(go ? { 'data-go': go } : {})} className={tab === k ? 'on' : ''} data-seg={t} role="tab" aria-selected={tab === k} tabIndex={0} onClick={() => setTab(k)}>{t}</span>)}
       </div></div>
     {/* 시안 u11_4: 리모컨 우선이면 모드 칸 아래 「걷는 중 · 멈춘 뒤 바꾸기」(걷는 동안만) · 조종 단추 위 「리모컨 조종 중」. 큰 보기는 임무 카드 아래 · 조종 단추 칸 맨 위 */}
-    <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(pose?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={pose?.q ?? null} tilt={att?.wxyz ?? null} odom={att?.odom ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
+    <div className="stage3d" data-stale={pose ? undefined : ''} data-line={line?.at} data-u4-legs={legMode(shown?.q ?? null, down, moving)} data-u4-pad={pad ?? ''} data-u4-sim={sim ? '' : undefined}><Stage r={r} q={shown?.q ?? null} tilt={shown?.wxyz ?? null} odom={att?.odom ?? null} down={down} walk={moving} pad={pad} drive={drive} hot={hot} temps={tab === 'check' ? temps?.joints ?? null : null}
       at={mapPose(online && !stale ? onMap(s?.location) : null)} atAt={online ? s?.location?.updated_at ?? null : null} view={stageView}
       tracks={tracks} />
       <RobotDemoIncident robotId={r.id} />
@@ -1921,7 +1923,7 @@ function Body({ c, r, d, can, see = false, o }: { c: Ctx; r: Robot; d: D; can: b
       {/* 큰 보기 왼쪽 위: 돌아가기 · 보기 고르기 줄 아래에 어떤 로봇인지(이름 · 종류 · 팀장 11/30 00:53) */}
       {zoom && <div className="g dk zback" role="button" tabIndex={0} data-u4-zback onClick={() => flip(false)} onKeyDown={(e) => { if (e.key === 'Enter') flip(false); }}><svg className="ic" viewBox="0 0 24 24" style={{ width: '18px', height: '18px' }}><path d="m15 18-6-6 6-6" /></svg>돌아가기<small>Esc</small></div>}
       {aligning ? <AlignPane robot={r.id} loc={online ? s?.location : null} may={mayAlign} moving={moving} cancel={c.cancel} close={() => setAligning(false)} done={(m) => { setAligning(false); say(m); }} />
-        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={pose} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}</div>}
+        : vw === 'map' ? map : !mainCamera && <div className="mapv" data-u4-big={vw}>{vw === 'lidar' ? <Lidar feed={lidarFeed} sim={!!r.sim} go2={shown} /> : vw === 'rgb' ? <RearCam r={r} b={b} site={demoSite} cyber={sim} down={down} walk={moving} pick={goalPick} /> : <Feed fs={fs} ch={vw} big can={can} sim={!!r.sim} see={see} simF={simDepth} />}</div>}
       {(mainCamera || insetCamera) && <div className={insetCamera ? 'small' : 'mapv'} data-u4-big={mainCamera ? 'rgb' : undefined}
         data-swap={insetCamera ? '1' : undefined} data-cam-inset={insetCamera || undefined} data-u4-sub-view={insetCamera ? 'rgb' : undefined}
         role={insetCamera ? 'button' : undefined} tabIndex={insetCamera ? 0 : undefined}

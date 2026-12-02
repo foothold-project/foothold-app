@@ -26,7 +26,7 @@ import drivecss from '../drive.css?raw';
 import u4src from '../screens/u4/robotu4.tsx?raw';
 import u5src from '../proto/u5.tsx?raw';
 import driveSrc from '../drive.tsx?raw';
-import { WALK_MIN_SPEED } from '../proto/u5';
+import { WALK_MIN_SPEED, resetPoseTracks } from '../proto/u5';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock('../screens/u4/splatview', () => ({ mountSplat: vi.fn().mockResolvedValue(undefined) }));
@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
   settingsMock = vi.spyOn(api, 'settings').mockImplementation(() => ({ then: (ok: (o: object) => void) => { ok(ORG); } }) as never);
 });
-afterEach(() => { act(() => root?.unmount()); forgetBoards(); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
+afterEach(() => { act(() => root?.unmount()); forgetBoards(); resetPoseTracks(); settingsMock.mockRestore(); simTune(null); root = null; box?.remove(); vi.useRealTimers(); });
 
 const $ = (s: string) => box.querySelector<HTMLElement>(s);
 const $$ = (s: string) => [...box.querySelectorAll<HTMLElement>(s)];

@@ -183,24 +183,29 @@ export function jointLerp() {
     return blend(t);
   };
 }
-/** 관절 · 기울기가 빠졌을 때 마지막 값을 붙드는 시간(ms · 12/03 팀장 04:35 「다리를 갑자기 오므리거나 순간 튐」). 서버 state 가 1 초 넘게 묵으면(부하 54/64)
- *  jointsNow 가 null 이 되어 걷기 기록 · 선 자세로 바로 바뀌었다가 값이 오면 다시 튀었다. 이 안에서는 마지막 자세 그대로, 넘으면 놓음(poseBody 가 갈래 전환을 보간) */
-export const JOINT_HOLD_MS = 5000;
+/** 관절 · 기울기가 빠졌을 때(12/03 팀장 04:35 · 04:58 「앉아 있던 로봇이 갑자기 일어섰다 다시 앉는다」): 서버 state 가 묵으면(부하에서 5 s 넘게도)
+ *  jointsNow 가 null 이 되어 걷기 기록 · 선 자세로 바뀌었다. 이제 한 번 받은 자세는 시간과 상관없이 마지막 값을 그대로 둔다(기본 자세로 되돌리지 않음).
+ *  오래 끊긴 것은 섬의 상태 표시(신호 약함)로만 알린다 */
 const LEVEL = [1, 0, 0, 0];
-/** 관절 12 · 몸 기울기(wxyz)를 같은 시계로 잇고, 빠지면 JOINT_HOLD_MS 동안 마지막 값 유지(기본 자세로 되돌리지 않음). 실기 · 데모 · 시뮬 같은 규칙 */
+/** 관절 12 · 몸 기울기(wxyz)를 같은 시계로 잇고, 빠지면 마지막 값 유지. now = 그릴 값(보간 중), last = 마지막으로 받은 값. 실기 · 데모 · 시뮬 같은 규칙 */
 export function poseTrack() {
-  let lerp = jointLerp(), tw = tweenQuat(300), last: { q: number[]; tilt: number[]; at: number } | null = null;
-  const reset = () => { lerp = jointLerp(); tw = tweenQuat(300); last = null; };
-  return (q: number[] | null, tilt: number[] | null, t: number): { q: number[] | null; tilt: number[] | null } => {
-    if (last && t - last.at > JOINT_HOLD_MS) reset();
-    if (q) last = { q, tilt: tilt ?? LEVEL, at: t };
-    if (!last) return { q: null, tilt: null };
-    return { q: lerp(last.q, t), tilt: tw(last.tilt, t) };
+  const lerp = jointLerp(), tw = tweenQuat(300);
+  let last: { q: number[]; tilt: number[] } | null = null;
+  const feed = (q: number[] | null, tilt: number[] | null) => { if (q) last = { q, tilt: tilt ?? LEVEL }; };
+  return {
+    now(q: number[] | null, tilt: number[] | null, t: number): { q: number[] | null; tilt: number[] | null } {
+      feed(q, tilt);
+      return last ? { q: lerp(last.q, t), tilt: tw(last.tilt, t) } : { q: null, tilt: null };
+    },
+    last(q: number[] | null, tilt: number[] | null) { feed(q, tilt); return last; },
   };
 }
 const TRACKS = new Map<string, ReturnType<typeof poseTrack>>();
-/** 로봇마다 하나(관제 타일 · 로봇 탭 큰 보기가 같은 값을 그림) */
-export const poseNow = (id: string) => { let f = TRACKS.get(id); if (!f) { f = poseTrack(); TRACKS.set(id, f); } return f(jointsNow(id), tiltNow(id), rt.now()); };
+const trackOf = (id: string) => { let f = TRACKS.get(id); if (!f) { f = poseTrack(); TRACKS.set(id, f); } return f; };
+/** 로봇마다 하나(관제 타일 · 로봇 탭 큰 보기가 같은 값을 그림 · 틀마다 부름) */
+export const poseNow = (id: string) => trackOf(id).now(jointsNow(id), tiltNow(id), rt.now());
+/** 같은 추적기의 마지막 받은 자세(라이다 뷰 · 미니 라이다 · 로봇 탭 가운데 3D: 그릴 때마다 읽지 않고 화면이 바뀔 때 읽는 곳). 받은 적 없으면 null */
+export const poseLast = (id: string): { q: number[]; wxyz: number[] } | null => { const l = trackOf(id).last(jointsNow(id), tiltNow(id)); return l ? { q: l.q, wxyz: l.tilt } : null; };
 /** 시험 사이 비움 */
 export const resetPoseTracks = () => TRACKS.clear();
 /** 관절이 없을 때 엎드림으로 그릴지: 자세 보고(posture) 가 먼저 · 보고가 없을 때만 상태(잠금 · 오류) · 충전 중은 엎드림.
