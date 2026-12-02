@@ -605,7 +605,8 @@ def test_view_model_is_the_map_operators_see_for_a_planned_sim_map(scenario, mon
     # The big-factory collision grid shows the approved field yard (robots.presented_location), not itself.
     with s['factory']() as db:
         grid = db.get(MapVersion, UUID(planned))
-        field = SimpleNamespace(id=uuid4(), org_id=grid.org_id, floor_id=grid.floor_id, model_sha256=None, model_path=None)
+        field = SimpleNamespace(id=uuid4(), org_id=grid.org_id, floor_id=grid.floor_id, model_sha256=None, model_path=None,
+                                width=760, height=440, resolution=.05, origin_x=-1., origin_y=-1., origin_yaw=0.)
     monkeypatch.setattr(runs_module, 'registered_yards', lambda db, org: (field, grid))
     engine = create_engine(s['seeded']['urls']['migrate'])
     try:
@@ -616,6 +617,20 @@ def test_view_model_is_the_map_operators_see_for_a_planned_sim_map(scenario, mon
     assert client.get(path, headers=token()).json()['error']['code'] == 'MODEL_NOT_FOUND'  # field yard has no model
     field.model_sha256, field.model_path = grid.model_sha256, grid.model_path
     assert client.get(path, headers=token()).headers['x-map-version-id'] == str(field.id)
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'
+    # A version in the factory drawing's frame gets the coloured texture board the app draws (FH_ASSET_DIR).
+    board = root / 'assets' / runs_module.SITE_TEX
+    board.parent.mkdir(parents=True, exist_ok=True)
+    board.write_bytes(b'glTF-factory-board')
+    field.width, field.height, field.resolution = 3200, 2000, 1 / 3.5
+    field.origin_x, field.origin_y = -25 / 3.5, -1980 / 3.5
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'  # host without the web assets
+    monkeypatch.setenv('FH_ASSET_DIR', str(root / 'assets'))
+    site = client.get(path, headers=token())
+    assert site.status_code == 200 and site.content == b'glTF-factory-board' and site.headers['x-scene'] == 'factory-site'
+    assert site.headers['etag'] == '"' + hashlib.sha256(b'glTF-factory-board').hexdigest() + '"'
+    field.origin_yaw = .3
+    assert client.get(path, headers=token()).headers['x-scene'] == 'map-model'  # same size, other frame
     with s['factory'].begin() as db:
         db.get(Robot, s['seeded']['robots']['mine']).simulation = False
     assert client.get(path, headers=token()).status_code == 403  # hardware never gets a rendered scene

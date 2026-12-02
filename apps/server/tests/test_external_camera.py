@@ -25,7 +25,7 @@ def serialized_manager_slots(seeded, monkeypatch, *, native=True):
     from apps.simmgr.api import create_app as manager_app
     from apps.simmgr.config import Slot
     from apps.simmgr.launcher import FakeLauncher
-    from apps.simmgr.service import Robot as ManagerRobot
+    from apps.simmgr.service import Robot as ManagerRobot, Run
     import os
 
     for name in tuple(os.environ):
@@ -38,10 +38,11 @@ def serialized_manager_slots(seeded, monkeypatch, *, native=True):
         secret='fake-test-service-secret-xxxxxxxx'), launcher)
     app.state.ready = True
     manager = app.state.manager
+    # 83e7aedc 뒤 남은 시간은 로봇이 속한 세계 실행 묶음 (Run) 에서 읽는다.
     manager.robots[rid] = ManagerRobot(Slot(rid, org, 'unused', 'unused', 9608),
-        owner, 'warehouse/f1', 'RUNNING', 1)
-    manager.expires_at = datetime.now(timezone.utc) + timedelta(seconds=1800)
-    manager.deadline = time.monotonic() + 1800
+        owner, 'warehouse/f1', 'RUNNING', 1, run='warehouse/f1')
+    manager.runs['warehouse/f1'] = Run('warehouse/f1', None, (),
+        datetime.now(timezone.utc) + timedelta(seconds=1800), time.monotonic() + 1800)
     # No context manager: do not invoke startup_preflight or lifecycle teardown.
     http = TestClient(app, client=('127.0.0.1', 9609))
     try:

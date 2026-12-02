@@ -2,6 +2,7 @@
 import hashlib
 import json
 import math
+import os
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -378,14 +379,43 @@ def install(app, DB, fail):
             fail(403, 'FORBIDDEN', '시뮬 로봇만 시점 모형을 받습니다.')
         pair = registered_yards(db, row.org_id) if robot.sim_world_id == FACTORY_WORLD else None
         shown = pair[0] if pair is not None and pair[1].id == row.id else row
+        site = factory_site(shown)
+        if site is not None:  # the coloured factory board the app's map view and robot-tab view draw (proto/site.ts)
+            return FileResponse(site[0], media_type='model/gltf-binary', headers={
+                'Cache-Control': 'private, no-store', 'ETag': '"' + site[1] + '"',
+                'X-Map-Version-Id': str(shown.id), 'X-Scene': 'factory-site'})
         if shown.model_sha256 is None:
             fail(404, 'MODEL_NOT_FOUND', '이 지도 판은 3D 모형이 없습니다.')
         floor = db.scalar(select(Floor).where(Floor.org_id == shown.org_id, Floor.id == shown.floor_id))
         headers = {'Cache-Control': 'private, no-store', 'ETag': '"' + shown.model_sha256.hex() + '"',
-                   'X-Map-Version-Id': str(shown.id)}
+                   'X-Map-Version-Id': str(shown.id), 'X-Scene': 'map-model'}
         if floor is not None and floor.floor_z is not None:
             headers['X-Model-Floor-Z'] = repr(float(floor.floor_z))
         return FileResponse(stored(shown, 'model_path'), media_type='model/gltf-binary', headers=headers)
+
+
+SITE_TEX = 'assets/maps_v2/factory_kr/factory_kr.glb'  # web proto/site.ts SITE_TEX_GLB, under the same FH_ASSET_DIR
+SITE_HASHES = {}
+
+
+def factory_site(version):
+    """(path, sha256) of the factory texture board when this version shares its frame (web simcam factoryFrame:
+    3200 x 2000 px, 1/3.5 m, origin (-25/3.5, -1980/3.5), yaw 0) and the host has the web assets; else None."""
+    if ((version.width, version.height) != (3200, 2000) or abs(version.resolution - 1 / 3.5) >= 1e-4
+            or abs(version.origin_x + 25 / 3.5) >= .05 or abs(version.origin_y + 1980 / 3.5) >= .05
+            or abs(version.origin_yaw) >= 1e-3):
+        return None
+    root = os.environ.get('FH_ASSET_DIR', '').strip()
+    path = Path(root, SITE_TEX).resolve() if root else None
+    if path is None or not path.is_file():
+        return None
+    stat = path.stat()
+    key = (str(path), stat.st_mtime_ns, stat.st_size)
+    if key not in SITE_HASHES:
+        SITE_HASHES.clear()
+        SITE_HASHES[key] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return path, SITE_HASHES[key]
+
 
 def recent_inspection(db, org_id, robot_id, scenario_id, at):
     """중복 점검 기준 (설정 u9_8 · OrgSettings.dup_inspect_min, 11/30).

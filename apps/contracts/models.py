@@ -126,6 +126,11 @@ class User(Contract):
     created_at: UTCDateTime
 
 
+class UserListItem(User):
+    # GET /users 목록 한 줄. 설정 사용자 표 「마지막 접속」 이 사람마다 세션 목록을 다 받지 않게 한다 (PC 앱 12/02 A4).
+    last_seen_at: UTCDateTime | None = Field(description='그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null).')
+
+
 class Me(User):
     # GET/PATCH /me only. Other users' lists never carry personal alert choices.
     notify_prefs: dict[str, bool] = Field(default_factory=dict)
@@ -607,6 +612,9 @@ class PhoneRelayState(Contract):
 # 로봇 장비 등급 (11/28 15:04): 총괄이 정하는 속성. 로봇 동작 · 권한 판단에는 쓰지 않는다.
 EquipmentTier = Literal['STANDARD', 'UPPER']
 
+# 운용 조 (팀장 12/02 12:20 「근무조 · 대기조」). ON_DUTY = 근무조, STANDBY = 대기조.
+ShiftGroup = Literal['ON_DUTY', 'STANDBY']
+
 
 # 로봇별 속도 상한 (11/29 D22): 0 초과 · 시뮬 전진 상한 (teleop.SIM_CEILING max_vx) 이하.
 RobotSpeedCap = Annotated[float, Field(strict=True, gt=0, le=SIM_CEILING['max_vx'], allow_inf_nan=False)]
@@ -628,7 +636,7 @@ class RobotSummary(Contract):
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'last_state_received_at', 'status_since', 'latch_reason', 'state_stale', 'controller', 'controller_device', 'controller_connected', 'phone_relay',
         'robot_serial', 'field_approval_expires_at', 'robot_info', 'server_drive_blocked', 'demo', 'equipment_tier',
-        'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
+        'shift_group', 'lease_actions', 'default_gait', 'disconnected_at', 'max_speed_mps', 'charge_pose', 'measure_vy'))
     robot_info: Go2RobotInfo | None = None
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
@@ -645,6 +653,9 @@ class RobotSummary(Contract):
     simulation: bool = False
     demo: bool = Field(default=False, description='하루 일과를 계속 도는 시연 로봇. 시뮬 로봇만 true 일 수 있고 실기는 늘 false.')
     equipment_tier: EquipmentTier | None = Field(default=None, description='장비 등급 (11/28 15:04). 정하지 않으면 null.')
+    shift_group: ShiftGroup = Field(default='ON_DUTY', description=(
+        '운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. '
+        '새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다.'))
     default_gait: GaitName | None = Field(default=None, description=(
         '로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. '
         '지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null.'))
@@ -977,6 +988,13 @@ class BusyHour(Contract):
 
 
 BusyHours = Annotated[list[BusyHour], Field(max_length=64)]
+# 조직이 혼잡 시간을 한 번도 저장하지 않았을 때의 값 (현장 벽시계 · 매일). 근거: 7 지도 임무 설계 시안 12/02 13:05 (map-missions-1202)
+# 의 출발 피하는 때 = 교대 통행 세 번 + 큰 공장 1층 출하장 지게차 반출. 총괄이 고쳐 저장하면 그 목록이 이긴다.
+DEFAULT_BUSY_HOURS = tuple(
+    {'day': day, 'start': start, 'end': end, 'label': label}
+    for day in ('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun')
+    for start, end, label in (('06:00', '06:45', '교대 통행'), ('08:00', '10:00', '출하장 지게차 반출'),
+                              ('13:45', '14:45', '교대 통행'), ('21:45', '22:30', '교대 통행')))
 
 
 class SiteNetwork(Contract):
@@ -1046,7 +1064,8 @@ class OrgSettings(Contract):
     real_no_fast_server_drive: bool = Field(default=False, strict=True)
     model_overrides: dict[str, dict[str, SettingValue]] = Field(default_factory=dict)
     show_demo_label: bool = Field(default=True, strict=True, description="데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다.")
-    busy_hours: BusyHours = Field(default_factory=list, description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다.")
+    busy_hours: BusyHours = Field(default_factory=lambda: [BusyHour(**row) for row in DEFAULT_BUSY_HOURS],
+                                  description="현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값.")
     networks: SiteNetworks = Field(default_factory=list, description="현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음.")
     dup_inspect_min: int = Field(default=240, ge=30, le=1440, strict=True, description="같은 지점을 이 분 안에 다시 점검하면 겹침으로 알린다.")
     clip_retention_days: int = Field(default=30, ge=1, le=365, strict=True, description="클립을 서버에 두는 날 수 1~365. 저장한 조직만 10 분마다 사건 시각이 이보다 오래된 영상 파일을 지운다 (사건 기록은 남음). 값을 저장하지 않았으면 지우지 않는다.")
@@ -1161,7 +1180,7 @@ class RobotList(Contract):
 
 
 class UserList(Contract):
-    items: list[User]
+    items: list[UserListItem]
     next_cursor: str | None
 
 
@@ -2660,6 +2679,7 @@ class RobotPatch(Contract):
         '같은 조직의 활성 운영을 지정하며 null은 허용하지 않는다. 시뮬은 띄운 몸만 (쉬는 슬롯 409 SIM_ROBOT_IDLE).'))
     demo: bool = omitted(description='총괄만, 시뮬 로봇만 바꿀 수 있다. 실기는 409 DEMO_REQUIRES_SIMULATION.')
     equipment_tier: EquipmentTier | None = omitted(description='총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음.')
+    shift_group: ShiftGroup = omitted(description='운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다.')
     default_gait: GaitName | None = omitted(description='로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움.')
     max_speed_mps: RobotSpeedCap | None = omitted(description=(
         '로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: '
@@ -5186,6 +5206,16 @@ class PairingPaired(Contract):
     agent_ws_url: str
 
 
+class NearbyWifiNetwork(Contract):
+    ssid: str
+    signal: int = Field(ge=0, le=100)
+    locked: bool
+
+
+class NearbyWifiNetworks(Contract):
+    items: list[NearbyWifiNetwork]
+
+
 # u08 phone-shown QR pairing. QR text is `foothold-offer:<code>`; the phone never
 # receives a poll secret or robot key. The robot claims with the code it read and
 # its serial, then uses the existing poll path; the phone confirms the read serial.
@@ -5221,8 +5251,8 @@ class PairingOfferRequest(Contract):
 
 class PairingSetupQr(Contract):
     """QR 한 장 (Wi-Fi + 서버 등록) 에 실을 서버 몫. 폰이 여기에 자기 서버 origin 과 사용자가 친 비밀번호를 더해
-    scheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 비밀번호는 폰과 Jetson 만
-    지나고 서버를 지나지 않는다. code 는 5 분짜리 1 회용."""
+    scheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 평문 비밀번호는 서버를 지나지
+    않는다: 입력한 기기 · QR 을 그리는 기기 · Jetson 만 평문을 보고, PC 와 폰 사이는 PairingSealed 로 봉해 중계한다 (wifilink-1202). code 는 5 분짜리 1 회용."""
     v: Literal[1] = 1
     scheme: Literal['foothold-setup:'] = 'foothold-setup:'
     code: str = Field(pattern=PAIRING_OFFER_CODE)
@@ -5388,6 +5418,80 @@ class ScreenPairingQr(Contract):
     offer_id: UUID
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     expires_at: UTCDateTime
+
+
+PairingLinkSide = Literal['PC', 'PHONE']
+PairingLinkStep = Literal['PICK', 'QR']
+"""짝 맺기 세션 단계 (wifilink-1202): PICK 망 고르기 · 비밀번호, QR 한쪽이 입력을 마쳐 등록 QR 을 봉해 올림."""
+
+
+class PairingLinkPhone(Contract):
+    """세션에 합류한 폰 (같은 사람의 다른 로그인 세션). label 은 그 세션의 기기 이름."""
+    label: str = Field(max_length=128)
+    joined_at: UTCDateTime
+
+
+class PairingSealed(Contract):
+    """종단 간 봉한 덩어리 (wifilink-1202 · 조정 14:57). PC 가 만든 일회용 키 32 바이트는 앱 열기 QR 의 URL 조각
+    (# 뒤) 에만 있어 서버로 가지 않는다. 입력을 마친 쪽이 JSON {code, psk} 를 그 키로 봉한다:
+    키 흐름 = HMAC-SHA256(K, "fh-link-enc" ‖ nonce ‖ 카운터) XOR, 꼬리표 = HMAC-SHA256(K, "fh-link-mac" ‖ by ‖ nonce ‖ data).
+    서버는 풀 수 없고 저장하지 않으며 5 분 뒤 버린다. 평문 비밀번호는 서버를 지나지 않는다."""
+    by: PairingLinkSide
+    nonce: str = Field(pattern=r'^[A-Za-z0-9_-]{22}$')
+    data: str = Field(pattern=r'^[A-Za-z0-9_-]{1,683}$')
+    mac: str = Field(pattern=r'^[A-Za-z0-9_-]{43}$')
+
+
+class PairingLink(Contract):
+    """GET · PATCH /pairing/link/{link_id} (wifilink-1202): PC 실기 로봇 추가와 합류한 폰이 함께 보는 상태.
+    만든 PC 세션과 합류한 폰 세션만 읽고 쓴다. 메모리에만 있고 DB · 로그에 남지 않는다. rev 는 바뀔 때마다 1 씩."""
+    link_id: UUID
+    expires_at: UTCDateTime
+    phone: PairingLinkPhone | None = None
+    networks: list[NearbyWifiNetwork] | None = None
+    ssid: str | None = None
+    ssid_by: PairingLinkSide | None = None
+    hotspot: bool = False
+    step: PairingLinkStep = 'PICK'
+    offer_id: UUID | None = None
+    sealed: PairingSealed | None = None
+    sealed_expires_at: UTCDateTime | None = None
+    robot_id: UUID | None = None
+    rev: int = Field(ge=0)
+
+
+class PairingLinkCreated(PairingLink):
+    """POST /pairing/link: code 는 앱 열기 QR 에 싣는 24 자 1 회용 합류 코드 (원문은 이 응답에만, 서버는 해시만)."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingLinkJoin(Contract):
+    """POST /pairing/link/join: 폰이 앱 열기 QR 의 code 로 합류. 만든 사람과 같은 사용자 · 다른 세션만, 아니면 404."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingLinkUpdate(Contract):
+    """PATCH /pairing/link/{link_id}. 준 칸만 바꾼다. networks 는 폰만 (SSID · 신호 · 잠금 여부만, 64 개까지).
+    ssid 를 바꾸면 봉한 덩어리와 offer 를 지우고 PICK 으로. sealed 는 offer_id 와 함께, 그러면 QR.
+    clear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로.
+    robot_id = 한쪽이 등록(confirm)을 마친 로봇. 상대는 그 id 로 GET /robots/{id} 를 읽어 (권한은 거기서) 같은 확인 화면으로 간다."""
+    networks: list[NearbyWifiNetwork] | None = Field(default=None, max_length=64)
+    ssid: str | None = None
+    hotspot: bool | None = None
+    offer_id: UUID | None = None
+    sealed: PairingSealed | None = None
+    clear: bool = False
+    robot_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def checked(self):
+        if self.ssid is not None:
+            PairingNetwork(ssid=self.ssid)
+        if (self.sealed is None) != (self.offer_id is None):
+            raise ValueError('sealed and offer_id go together')
+        if self.clear and self.sealed is not None:
+            raise ValueError('clear and sealed cannot go together')
+        return self
 
 
 class PairingOfferClaimed(Contract):

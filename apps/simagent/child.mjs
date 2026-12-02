@@ -132,6 +132,9 @@ function emit() {
     posture: wirePosture(posture.state, up),
     action_result: posture.actionResult,
     x: q[0], y: q[1], z: q[2], yaw: Math.atan2(2 * (q[3] * q[6] + q[4] * q[5]), 1 - 2 * (q[5] * q[5] + q[6] * q[6])),
+    // 몸 방향 (지도 자세용) = 몸 옆 (y) 축의 수평 방향 (posture.mjs bodyOf 와 같은 식). yaw (ZYX) 는 roll · pitch 와 짝이라 그대로 두지만,
+    // 몸이 수직을 넘으면 (하트 · 인사 뒷발 서기, pitch -1.8) π 뒤집혀 지도 자세 · 화면 몸이 반 바퀴 돌았다 (12/02 잼: 하트 동안 177°).
+    heading: Math.atan2(-2 * (q[4] * q[5] - q[3] * q[6]), 1 - 2 * (q[4] * q[4] + q[6] * q[6])),
     vx: sim.linB[0], vy: sim.linB[1], wz: sim.angB[2], tilt_deg: Math.acos(Math.max(-1, Math.min(1, up))) * 180 / Math.PI,
     upright: up, base_height: world.baseHeight(), fallen: up < 0.5,
     body_still: Math.hypot(sim.linB[0], sim.linB[1]) < 0.05 && Math.abs(sim.angB[2]) < 0.05,

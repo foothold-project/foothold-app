@@ -3295,6 +3295,16 @@ export interface MissionWrite {
   steps: MissionStep[];
 }
 
+export interface NearbyWifiNetwork {
+  ssid: string;
+  signal: number;
+  locked: boolean;
+}
+
+export interface NearbyWifiNetworks {
+  items: NearbyWifiNetwork[];
+}
+
 export interface Notification {
   id: string;
   event_id: string | null;
@@ -3356,7 +3366,7 @@ export interface OrgSettings {
   model_overrides?: Record<string, Record<string, number | boolean>>;
   /** 데모 로봇에 「데모」 표시. 끄면 표시만 숨긴다. */
   show_demo_label?: boolean;
-  /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. */
+  /** 현장 혼잡 시간. PATCH 는 목록 전체를 바꾼다. 저장한 적 없으면 교대 · 출하 기본값. */
   busy_hours?: BusyHour[];
   /** 현장 네트워크 (Wi-Fi · LTE · 유선). PATCH 는 목록 전체를 바꾼다. 비밀번호 없음. */
   networks?: SiteNetwork[];
@@ -3451,6 +3461,58 @@ export interface PairingConfirm {
   owner_user_id?: string | null;
 }
 
+export interface PairingLink {
+  link_id: string;
+  expires_at: string;
+  phone: PairingLinkPhone | null;
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  ssid_by: "PC" | "PHONE" | null;
+  hotspot: boolean;
+  step: "PICK" | "QR";
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  sealed_expires_at: string | null;
+  robot_id: string | null;
+  rev: number;
+}
+
+export interface PairingLinkCreated {
+  link_id: string;
+  expires_at: string;
+  phone: PairingLinkPhone | null;
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  ssid_by: "PC" | "PHONE" | null;
+  hotspot: boolean;
+  step: "PICK" | "QR";
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  sealed_expires_at: string | null;
+  robot_id: string | null;
+  rev: number;
+  code: string;
+}
+
+export interface PairingLinkJoin {
+  code: string;
+}
+
+export interface PairingLinkPhone {
+  label: string;
+  joined_at: string;
+}
+
+export interface PairingLinkUpdate {
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  hotspot: boolean | null;
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  clear: boolean;
+  robot_id: string | null;
+}
+
 export interface PairingNetwork {
   ssid: string;
 }
@@ -3518,6 +3580,13 @@ export interface PairingPoll {
 export interface PairingQrWait {
   state: "WAITING";
   left_s: number;
+}
+
+export interface PairingSealed {
+  by: "PC" | "PHONE";
+  nonce: string;
+  data: string;
+  mac: string;
 }
 
 export interface PairingSetupQr {
@@ -4197,6 +4266,8 @@ export interface RobotPatch {
   demo?: boolean;
   /** 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null = 정하지 않음. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 운용 조. 총괄만 바꾼다 (담당 운영자는 403 FORBIDDEN). null 은 받지 않는다. */
+  shift_group?: "ON_DUTY" | "STANDBY";
   /** 로봇 기본 걷기 모드. 총괄 또는 담당. null = 지움. */
   default_gait?: "classic" | "sport" | "start" | "ame2" | null;
   /** 로봇별 속도 상한 m/s, 0 초과 · 시뮬 전진 상한 이하. 시뮬 로봇만 (실기는 409 SPEED_CAP_REQUIRES_SIMULATION: 실기 출력은 정해진 속도 표라 자를 수 없다). 권한은 다른 로봇 설정과 같다. null = 지움 (정책 · 조직 상한 그대로). */
@@ -4233,6 +4304,8 @@ export interface RobotSummary {
   demo?: boolean;
   /** 장비 등급 (11/28 15:04). 정하지 않으면 null. */
   equipment_tier?: "STANDARD" | "UPPER" | null;
+  /** 운용 조 (12/02). ON_DUTY = 근무조, STANDBY = 대기조. 관제 조 넘기기의 1/2 · 2/2 가 이 값을 따른다. 새 로봇은 ON_DUTY. 예비 인계 때 저절로 바뀌지 않는다. */
+  shift_group?: "ON_DUTY" | "STANDBY";
   /** 로봇 기본 걷기 모드 (로봇 설정, 11/29 D22). 일정 칸 · 예상에서 gait 를 생략하면 이 값. 지금 걷는 모드를 바꾸지 않는다 (그것은 조종 화면 gait 명령). 정하지 않으면 null. */
   default_gait?: "classic" | "sport" | "start" | "ame2" | null;
   /** 로봇의 충전 자리 (로봇 설정, 11/29 A6 복귀). 복귀 (run.control return) 가 같은 층이면 여기로 간다. 정하지 않으면 null (복귀는 임무 출발점으로). */
@@ -5426,8 +5499,21 @@ export interface UserCreate {
 }
 
 export interface UserList {
-  items: User[];
+  items: UserListItem[];
   next_cursor: string | null;
+}
+
+export interface UserListItem {
+  id: string;
+  username: string;
+  display_name: string;
+  role: "ORG_ADMIN" | "OPERATOR";
+  lease_site?: "factory" | "tunnel" | "overseas" | null;
+  locked: boolean;
+  robot_ids: string[];
+  created_at: string;
+  /** 그 사람 세션 가운데 가장 늦은 last_seen_at (끝난 세션 포함, 없으면 null). */
+  last_seen_at: string | null;
 }
 
 export interface UserPasswordReset {

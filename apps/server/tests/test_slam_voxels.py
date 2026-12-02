@@ -1,6 +1,7 @@
 """Live recovery uses persisted latest states; no robots or listening HTTP ports."""
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from threading import Event
 from time import perf_counter, sleep
 from fastapi.testclient import TestClient
@@ -356,7 +357,8 @@ def test_migration_preserves_history_and_refuses_lossy_downgrade(setup, seeded, 
         command.downgrade(config, '0033')
     assert cells(get(s, initial).json()) == {(4, 5, 6): 2}
     with engine.begin() as conn:
-        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == '0034'
+        # The refused downgrade rolls back as a whole: still at head (0034 when written).
+        assert conn.scalar(text('SELECT version_num FROM alembic_version')) == ScriptDirectory.from_config(config).get_current_head()
         conn.execute(text('DELETE FROM mapping_sessions WHERE id=:id'), {'id': initial['session_id']})
     command.downgrade(config, '0033')
     command.upgrade(config, 'head')

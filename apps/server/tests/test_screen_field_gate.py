@@ -14,7 +14,7 @@ from .test_realtime import state
 from .test_screen_safety_reason import runtime  # noqa: F401
 
 # robot_objects reads these Robot columns too (4a4bd8e2 and later); defaults match an unset DB row.
-UNSET = dict(equipment_tier=None, default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
+UNSET = dict(equipment_tier=None, shift_group='ON_DUTY', default_gait=None, max_speed_mps=None, charge_pose=None, disconnected_at=None)
 
 
 @pytest.mark.parametrize('value', ['OPEN', 'CLOSED', None])

@@ -471,3 +471,12 @@ def test_main_wires_gait_switches_to_the_child():
     import inspect
     from foothold_agent.mujoco_bridge import __main__ as main
     assert 'child=bridge' in inspect.getsource(main.run)
+
+
+def test_map_pose_uses_heading_not_flipped_zyx_yaw():
+    """Heart rear stand (pitch past vertical): ZYX yaw flips by pi, the child's heading does not (12/02)."""
+    from foothold_agent.mujoco_bridge.node import heading_of
+    assert heading_of({'yaw': 3.1, 'heading': 0.04}) == 0.04
+    assert heading_of({'yaw': 0.2}) == 0.2                    # older child without heading
+    assert heading_of({'yaw': 0.2, 'heading': float('nan')}) == 0.2
+    assert heading_of({'yaw': 0.2, 'heading': 9.0}) == 0.2

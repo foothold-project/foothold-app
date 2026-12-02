@@ -261,6 +261,13 @@ def user_object(db, user):
                   robot_ids=robots, created_at=user.created_at)
 
 
+def users_with_last_seen(db, users):
+    """GET /users: 마지막 접속을 세션 목록 대신 한 번의 묶음 질의로 (사람마다 세션을 다 받던 N+1 · 12/02 A4)."""
+    ids = [user.id for user in users]
+    seen = dict(db.execute(select(Session.user_id, func.max(Session.last_seen_at))
+                           .where(Session.user_id.in_(ids)).group_by(Session.user_id)).all()) if ids else {}
+    return [C.UserListItem(**user_object(db, user).model_dump(), last_seen_at=seen.get(user.id)) for user in users]
+
 
 def cursor_value(cursor, *, sort_field='created_at'):
     if not cursor:
@@ -813,7 +820,7 @@ def create_app(settings: Settings | None = None):
         user = auth[0]
         authorize(user, 'A')
         return page(db, select(User).where(User.org_id == user.org_id, User.archived_at.is_(None)),
-                    User, limit, cursor, user_object)
+                    User, limit, cursor, user_object, users_with_last_seen)
 
     @app.post(prefix + '/users', response_model=C.User, status_code=201)
     def create_user(body: C.UserCreate, auth: Identity, db: DB):
@@ -1108,6 +1115,8 @@ def create_app(settings: Settings | None = None):
             fail(409, 'SIM_ROBOT_IDLE', '시뮬 로봇을 띄운 뒤에 담당을 바꿀 수 있습니다.')
         if 'equipment_tier' in body.model_fields_set and user.role != 'ORG_ADMIN':
             fail(403, 'FORBIDDEN', '장비 등급은 총괄 관리자만 바꿀 수 있습니다.')
+        if 'shift_group' in body.model_fields_set and user.role != 'ORG_ADMIN':
+            fail(403, 'FORBIDDEN', '근무조 · 대기조는 총괄 관리자만 바꿀 수 있습니다.')
         if not row.simulation and 'demo' in body.model_fields_set:
             fail(409, C.DEMO_REQUIRES_SIMULATION, '데모 로봇은 시뮬 로봇만 될 수 있습니다.')
         if 'demo' in body.model_fields_set and body.demo != row.demo and user.role != 'ORG_ADMIN':
@@ -1122,6 +1131,8 @@ def create_app(settings: Settings | None = None):
             values['charge_pose'] = body.charge_pose.model_dump(mode='json')  # JSONB: UUID as text
         if 'name' in values and values['name'] is None:
             fail(400, 'VALIDATION', '이름을 입력하세요.')
+        if 'shift_group' in values and values['shift_group'] is None:
+            fail(400, 'VALIDATION', '조를 ON_DUTY 또는 STANDBY 로 보내세요.')
         if 'demo' in values and values['demo'] is None:
             fail(400, 'VALIDATION', '데모 여부를 true 또는 false 로 보내세요.')
         # default_gait: null = 기본 걷기 지움 (계약 RobotPatch). 지금 걷는 모드는 바꾸지 않는다.

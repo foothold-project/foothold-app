@@ -1,11 +1,13 @@
 // 시뮬 시점(로봇 탭 앞 카메라 칸 · 「카메라」 보기): 실제 카메라 영상이 아니다. 서버 지도판의 3D 현장 안, 서버가 준 그 로봇 위치(x · y · yaw)에
 // Go2 앞 카메라 높이로 놓은 카메라에서 본 그림. 칸 아래에 늘 「시뮬 시점」 표지를 붙인다(robotu4.tsx).
-// 현장: 판의 3D 모형(MapVersion.model_sha256 · GET …/model, map3d.tsx 와 같은 좌표 변환)이 먼저. 모형이 없으면 그 판이 시안 공장 터와
-// 같은 좌표계(factoryFrame)일 때만 공장 질감판(proto/site.ts loadSite · 관제 · 지도 탭과 같은 로더 · 색 곱). 둘 다 아니면 그리지 않는다(부르는 쪽이 「카메라 신호 없음」 + 까닭).
+// 현장: 그 판이 시안 공장 터와 같은 좌표계(factoryFrame)면 공장 질감판(proto/site.ts loadSite · 관제 · 지도 탭과 같은 로더 · 색 곱)이 먼저.
+// 아니면(또는 질감판을 못 받으면) 판의 3D 모형(MapVersion.model_sha256 · GET …/model, map3d.tsx 와 같은 좌표 변환 · Draco 압축도 읽음).
+// 둘 다 없으면 그리지 않는다(부르는 쪽이 「카메라 신호 없음」 + 까닭). 시뮬 사진(simcam-renderer.ts)도 같은 순서(서버 view-model).
 // WebGL 맥락은 렌더러 하나(브라우저 한도 약 16): 화면 밖 캔버스 하나에 칸마다 차례로 그려 각 칸의 2D 캔버스로 옮긴다.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { MapVersion } from '../../../../contracts/ts';
+import { withDraco } from '../../clay3d';
 import { modelBytes, modelOf } from '../map3d';
 import { camPose, camera, floorZ, wrap, type Site } from './simcam-scene';
 import { K, OX, OY, SITE_PX_H, SITE_PX_W, loadSite, toneSite } from '../../proto/site';
@@ -26,18 +28,18 @@ export function factoryFrame(v: Pick<MapVersion, 'width' | 'height' | 'resolutio
 
 /** 받은 현장(판 · 모형 sha 마다 하나, 최근 2개) */
 const SITES = new Map<string, Promise<Site>>();
-export const siteKey = (v: MapVersion) => (modelOf(v) ? `m:${v.id}:${modelOf(v)}` : factoryFrame(v) ? 'factory' : null);
+export const siteKey = (v: MapVersion) => (factoryFrame(v) ? `factory:${modelOf(v) ?? ''}` : modelOf(v) ? `m:${v.id}:${modelOf(v)}` : null);
 
 async function load(v: MapVersion, cancel?: AbortSignal): Promise<Site> {
-  const gl = new GLTFLoader(), sha = modelOf(v);
-  if (sha) {
-    const buf = await modelBytes(v.id, sha, cancel), g = await gl.parseAsync(buf, '');
-    const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
+  const sha = modelOf(v);
+  if (factoryFrame(v)) {
+    const g = await loadSite();   // 부를 때마다 새 복제 · 어두운 시점 칸이라 어둠 판 색 곱
+    if (g) { toneSite(g, false); return wrap(g, 0); }
+    if (!sha) throw new Error('공장 모형을 받지 못함');
   }
-  const g = await loadSite();   // 부를 때마다 새 복제 · 어두운 시점 칸이라 어둠 판 색 곱
-  if (!g) throw new Error('공장 모형을 받지 못함');
-  toneSite(g, false);
-  return wrap(g, 0);
+  if (!sha) throw new Error('판 3D 모형 없음');
+  const buf = await modelBytes(v.id, sha, cancel), g = await withDraco(new GLTFLoader()).parseAsync(buf, '');
+  const s = wrap(g.scene, 0); s.z = floorZ(g.scene, v); return s;
 }
 export function site(v: MapVersion, cancel?: AbortSignal) {
   const k = siteKey(v);

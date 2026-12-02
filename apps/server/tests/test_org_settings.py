@@ -340,7 +340,11 @@ def test_site_settings_defaults_admin_write_operator_read_and_audit(client, seed
     from apps.server.fh_server.models import Event
     operator = csrf(client, 'one')
     got = client.get(P).json()
-    assert (got['show_demo_label'], got['busy_hours'], got['dup_inspect_min']) == (True, [], 240)
+    assert (got['show_demo_label'], got['busy_hours'], got['dup_inspect_min']) == (True, list(C.DEFAULT_BUSY_HOURS), 240)
+    # 저장한 적 없는 조직 = 매일 교대 통행 셋 + 출하장 반출 (임무 설계 시안 12/02 의 출발 피하는 때)
+    assert {(b['start'], b['end'], b['label']) for b in got['busy_hours'] if b['day'] == 'sat'} == {
+        ('06:00', '06:45', '교대 통행'), ('08:00', '10:00', '출하장 지게차 반출'),
+        ('13:45', '14:45', '교대 통행'), ('21:45', '22:30', '교대 통행')}
     change = {'show_demo_label': False, 'busy_hours': BUSY, 'dup_inspect_min': 180}
     for key, value in change.items():
         assert client.patch(P, headers=operator, json={key: value}).status_code == 403

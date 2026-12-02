@@ -133,6 +133,11 @@ class Gait:
         p = self.pending   # 한 번만 읽는다: 다른 스레드가 사이에 지울 수 있다
         return p is not None and p['route'] == 'start_key'
 
+    def start_key_target(self):
+        """넘기는 중인 걸음 이름 (화면 글용, 조정 15:51: AME-2 로 갈 때도 「START 로」 가 나왔음). 넘기는 중이 아니면 None."""
+        p = self.pending
+        return ('AME-2' if p['gait'] == 'ame2' else 'START') if p is not None and p['route'] == 'start_key' else None
+
     def cancel(self):
         """실행기 넘김을 끊었다 (앱 STOP · 조종권 회수). 실행기 쪽은 정지 묶음이 다시 서기를 지운다."""
         p = self.pending

@@ -461,6 +461,9 @@ def test_drive_input_is_held_through_app_start_and_needs_a_fresh_neutral(tmp_pat
     (clock, sink, normal, _, _, _, _, frame), _ = factory_with_runner(tmp_path, monkeypatch, runner)
     gait(frame, 'start', request_id='h1')
     assert sink.movement_reason(neutral=True) == 'START 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+    sink.gait.pending = {**sink.gait.pending, 'gait': 'ame2'}   # 조정 15:51: AME-2 로 넘기는 중이면 그 이름
+    assert sink.movement_reason(neutral=True) == 'AME-2 로 바꾸는 중이라 화면 조종은 멈춰 있습니다'
+    sink.gait.pending = {**sink.gait.pending, 'gait': 'start'}
     with sink._lock:
         sink.pending = (.5, 0., 0.)   # 문을 지나 들어온 것처럼 놓아도
     normal.calls.clear()

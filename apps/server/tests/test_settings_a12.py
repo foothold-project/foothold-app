@@ -30,7 +30,8 @@ def test_network_crowd_and_robot_controls_survive_restart_and_warn_in_estimate(s
         value = scenario(client, admin, steps=(({'action': 'WAIT', 'params': {'seconds': 5}},),))
         estimate = {'scenario_id': value['id'], 'robot_id': str(seeded['robots']['mine']), 'gait': 'classic',
                     'start': '2026-12-01T00:00:00Z', 'tz': 'Asia/Seoul'}
-        assert client.post('/api/v1/estimates', headers=operator, json=estimate).json()['busy_overlaps'] == []
+        # 2d74c59a: 저장한 적 없는 조직은 혼잡 시간 기본값 (OrgSettings.busy_hours) 으로 경고한다.
+        assert [o['label'] for o in client.post('/api/v1/estimates', headers=operator, json=estimate).json()['busy_overlaps']] == ['출하장 지게차 반출']
         assert client.patch(path, headers=operator, json=values).status_code == 403
         assert client.patch(path, headers=admin, json=values).status_code == 200
         assert client.patch(path, headers=admin, json={'networks': [network, network]}).status_code in (400, 422)
