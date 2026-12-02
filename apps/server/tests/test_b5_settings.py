@@ -90,7 +90,7 @@ def test_system_info_versions_and_app_downloads(maps, seeded):
 
 
 def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
-    """B2.3 로봇 설정 「연결」: 실기 상세 · 목록에 에이전트 판 · 마지막 연결 · 마지막 SSID (SSID 는 에이전트가 안 보내 늘 null)."""
+    """B2.3 로봇 설정 「연결」: 실기 상세 · 목록에 에이전트 판 · 마지막 연결 · 마지막 SSID (hello · 상태 metrics 의 마지막 ssid · 없으면 null)."""
     http, admin, _ = maps
     rid = str(seeded['robots']['mine'])
     pick = lambda: {k: v for k, v in http.get(P + '/robots/' + rid, headers=admin).json().items()
@@ -107,6 +107,9 @@ def test_robot_link_fields_real_only_from_hello_then_stored_seen(maps, seeded):
     http.app.state.realtime.agent_versions[rid] = {'robot_model': 'Go2 EDU', 'firmware': '1.1.7',
                                                    'agent_version': '1.4', 'seen_at': '2026-12-02T06:20:00Z'}
     want = {'agent_version': '1.4', 'agent_seen_at': '2026-12-02T06:20:00Z', 'last_ssid': None}
+    assert pick() == want and listed() == want   # 옛 에이전트 hello (ssid 칸 없음) = null
+    http.app.state.realtime.agent_versions[rid]['ssid'] = 'FACTORY-5G'
+    want = {**want, 'last_ssid': 'FACTORY-5G'}
     assert pick() == want and listed() == want
     set_sim(seeded, rid)  # 시뮬 · 데모는 이 칸을 쓰지 않음
     assert pick() == {'agent_version': None, 'agent_seen_at': None, 'last_ssid': None}

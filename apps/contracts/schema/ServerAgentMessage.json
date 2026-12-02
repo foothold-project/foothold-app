@@ -931,7 +931,8 @@
               "items": {
                 "enum": [
                   "metrics",
-                  "gait_message"
+                  "gait_message",
+                  "ssid"
                 ],
                 "type": "string"
               },

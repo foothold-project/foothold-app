@@ -321,6 +321,19 @@
         }
       ]
     },
+    "ssid": {
+      "anyOf": [
+        {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Ssid"
+    },
     "stop_gen": {
       "maximum": 9007199254740991,
       "minimum": 0,

@@ -7,7 +7,7 @@ on_robot_state() must receive real bridge feedback before Core can allow motion.
 """
 
 from .history import History
-from .metrics import GAIT_MESSAGE, advertised, attach, gait_message
+from .metrics import GAIT_MESSAGE, SSID, advertised, attach, gait_message
 from foothold_agent.safety.lock_log import AGENT_CAUSES, HOLD_CAUSES, SERVER_CAUSES, server_cause
 import asyncio
 from copy import deepcopy
@@ -109,6 +109,9 @@ class Session:
         self.last_report = float("-inf")
         self.server_metrics = False  # 서버 ping 이 알린 연결에서만 AgentState.metrics
         self.server_gait_message = False  # 같은 방식으로 gait_result.message
+        self.server_ssid = False  # 같은 방식으로 metrics.ssid (B2.3 현장 Wi-Fi)
+        # 지금 붙은 Wi-Fi 이름 (부르면 str | None · 막지 않음). 실기 진입점만 link.wifi.SsidReader 를 꽂는다 · 시뮬 · 시험은 None
+        self.wifi = None
         self._produced_metrics = None
         self._telemetry = None
         self.unlock_refused = None
@@ -265,7 +268,20 @@ class Session:
     def _report(self):
         """서버로 가는 상태: 마지막 _state (하위 클래스 투영 뒤) 에 metrics 를 붙인다."""
         state = self._state()
-        return gait_message(attach(state, self._produced_metrics, self.server_metrics), self.server_gait_message)
+        state = gait_message(attach(state, self._produced_metrics, self.server_metrics), self.server_gait_message)
+        if self.server_ssid and isinstance(state.get("metrics"), dict):
+            state["metrics"]["ssid"] = self._ssid()  # 알린 서버만 (옛 서버는 모르는 metrics 칸이 든 상태 전체를 거절)
+        return state
+
+    def _ssid(self):
+        """지금 Wi-Fi 이름 · 모르면 None. 읽기 실패는 보기 칸만 비운다 (상태 · hello 는 그대로 간다)."""
+        if self.wifi is None:
+            return None
+        try:
+            value = self.wifi()
+        except Exception:
+            return None
+        return value if isinstance(value, str) and value else None
 
     def _generation(self):
         return min(MAX_SEQ, self.core.stop_gen)
@@ -441,6 +457,7 @@ class Session:
         self.connected = True
         self.server_metrics = False  # 새 연결 (되돌린 서버일 수 있음) 은 다시 알릴 때까지 싣지 않는다
         self.server_gait_message = False
+        self.server_ssid = False
         self.stop_ref = 0  # a new transport cannot acknowledge an earlier server epoch
         self.reconnect_required = False
         self.protocol_rejected = False
@@ -450,6 +467,9 @@ class Session:
                  "devices": self._device_snapshot(),
                  "stop_gen": self._generation(), "lease_id": self.lease_id,
                  "run": deepcopy(self.run)}
+        ssid = self._ssid()
+        if ssid is not None:
+            hello["ssid"] = ssid  # AgentInput 은 모르는 칸을 버린다: 옛 서버에도 보낼 수 있음
         effects = self._finish((MotionCommand("stop"),), state=True)
         return Effects(effects.motion, (hello,) + effects.messages)
 
@@ -800,6 +820,7 @@ class Session:
         if kind == 'ping':
             self.server_metrics = advertised(frame)
             self.server_gait_message = advertised(frame, GAIT_MESSAGE)
+            self.server_ssid = advertised(frame, SSID)
         if kind == 'ping' and isinstance(ping_id, str) and 0 < len(ping_id) <= 64:
             return Effects(effects.motion, effects.messages + ({'t': 'ping', 'ping_id': ping_id},))
         return effects

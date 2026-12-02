@@ -5,6 +5,7 @@ import logging
 
 from foothold_agent.link.client import Client
 from foothold_agent.link.session import Session, MotionCommand, Effects, LINK_TIMEOUT
+from foothold_agent.link.wifi import SsidReader
 from foothold_agent.phone.tickets import json_object
 from . import sdk
 from .feedback import Feedback
@@ -263,6 +264,7 @@ async def run(config, env, *, stop=None, startup_timeout=5., channel_factory=Non
         if getattr(config.approval, 'serial_unavailable', False):
             gate = ResumeGate(config.approval, feedback, check=identity_check)
         session = DriveSession(feedback, identity_gate=gate)
+        session.wifi = SsidReader().start()   # B2.3 현장 Wi-Fi 이름 (보기 전용 · 뒤쪽 스레드)
         client = client_factory(session, ServerSink(sink, session), config.link)
         from foothold_agent.mapping.runtime import attach
         mapping_task = attach(session, channel, config.link, getattr(config, 'robot', None), env)

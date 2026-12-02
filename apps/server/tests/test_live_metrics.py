@@ -44,6 +44,30 @@ def test_server_ping_advertises_metrics_support():
     """에이전트는 이 알림을 받은 연결에서만 metrics 를 싣는다 (옛 서버는 알리지 않음)."""
     runtime, peer, rid = rig()
     frame = Realtime.agent_ping(runtime, peer)
-    assert frame['features'] == ['metrics', 'gait_message']   # gait_message: gait_result.message (AME-2 11/30)
-    assert C.AgentServerPing.model_validate(frame).features == ['metrics', 'gait_message']
+    assert frame['features'] == ['metrics', 'gait_message', 'ssid']   # gait_message: gait_result.message (AME-2 11/30) · ssid: metrics.ssid (B2.3 12/03)
+    assert C.AgentServerPing.model_validate(frame).features == ['metrics', 'gait_message', 'ssid']
     assert 'features' not in C.AgentServerPing(t_server='2026-11-29T06:50:00Z').model_dump(mode='json')
+
+
+def test_metrics_ssid_keeps_last_wifi_name_and_bad_value_is_null():
+    """B2.3 현장 Wi-Fi: 상태 metrics.ssid 가 오면 마지막 값 (hello 값을 덮음) · null 은 지우지 않음 · 틀린 값은 null 로 (상태는 받음)."""
+    runtime, peer, rid = rig()
+    runtime.agent_versions = {rid: {'agent_version': '1.4', 'ssid': 'FACTORY-2G'}}
+    assert Realtime.accept_state(runtime, rid, peer, C.AgentState.model_validate(state(metrics={**MEASURED, 'ssid': 'FACTORY-5G'})))
+    assert runtime.agent_versions[rid]['ssid'] == 'FACTORY-5G'
+    assert Realtime.screen_state(runtime, rid)['metrics']['ssid'] == 'FACTORY-5G'
+    assert Realtime.accept_state(runtime, rid, peer, C.AgentState.model_validate(state(metrics=MEASURED)))
+    assert runtime.agent_versions[rid]['ssid'] == 'FACTORY-5G'   # 모름 (null) 은 마지막 값을 지우지 않음
+    for bad in ('', 'x' * 33, '\u4e00' * 11, 'a\nb', 7):   # 빈 글 · 33 바이트 · 한자 11 자 = 33 바이트 · 제어 글자 · 수
+        frame = C.AgentState.model_validate(state(metrics={**MEASURED, 'ssid': bad}))
+        assert frame.metrics.ssid is None
+    assert C.LiveMetrics.model_validate({'ssid': '\ud55c\uae00 \ud604\uc7a5'}).ssid == '\ud55c\uae00 \ud604\uc7a5'
+
+
+def test_hello_ssid_is_optional_and_bad_value_does_not_reject_hello():
+    base = dict(t='hello', proto='fh-agent/2', agent_version='1.4', robot_model=None, firmware=None, devices=[],
+                map_versions=[], last_floor_id=None, latched=True, stop_gen=0, lease_id=None, run=None)
+    assert C.AgentHello.model_validate(base).ssid is None
+    assert 'ssid' not in C.AgentHello.model_validate(base).model_dump(mode='json')
+    assert C.AgentHello.model_validate({**base, 'ssid': 'FACTORY-5G'}).ssid == 'FACTORY-5G'
+    assert C.AgentHello.model_validate({**base, 'ssid': 'x' * 40}).ssid is None

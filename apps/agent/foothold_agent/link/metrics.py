@@ -21,6 +21,7 @@ RATE_KEYS = {'cam': 'cam_fps', 'lidar': 'lidar_hz', 'imu': 'imu_hz'}
 PRODUCER_KEYS = ('cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz')
 FEATURE = 'metrics'   # 서버 ping 의 features 에 이 이름이 있으면 그 연결에서만 metrics 를 싣는다
 GAIT_MESSAGE = 'gait_message'   # 같은 방식: 알린 연결에서만 gait_result.message 를 싣는다
+SSID = 'ssid'   # 같은 방식: 알린 연결에서만 metrics.ssid (현장 Wi-Fi 이름 · link/wifi.py) 를 싣는다
 
 
 def finite(value):

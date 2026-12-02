@@ -1255,7 +1255,7 @@
             }
           ],
           "default": null,
-          "description": "실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null (LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용.",
+          "description": "실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 에이전트 hello · 상태 metrics 의 ssid 중 마지막으로 받은 값 (서버 메모리 · 서버가 다시 켜진 뒤 아직 받지 못했거나, 유선 · 읽지 못함 · 시뮬 · 전체 보기가 아니면 null). 표시 전용.",
           "title": "Last Ssid"
         },
         "last_state_received_at": {

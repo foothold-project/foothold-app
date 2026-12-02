@@ -646,8 +646,8 @@ class RobotSummary(Contract):
         '실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, '
         '없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용.'))
     last_ssid: str | None = Field(default=None, max_length=32, description=(
-        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null '
-        '(LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용.'))
+        '실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 에이전트 hello · 상태 metrics 의 ssid 중 마지막으로 받은 값 '
+        '(서버 메모리 · 서버가 다시 켜진 뒤 아직 받지 못했거나, 유선 · 읽지 못함 · 시뮬 · 전체 보기가 아니면 null). 표시 전용.'))
     phone_relay: PhoneRelayState | None = None
     last_state_received_at: UTCDateTime | None = None
     status_since: UTCDateTime | None = Field(default=None,
@@ -1589,7 +1589,19 @@ class ExecutionCapabilities(Contract):
             raise ValueError('required execution capability is not supported/ready')
 
 
+def _display_ssid(v):
+    """보기 전용 Wi-Fi 이름 (SSID · 1~32 바이트 · 제어 글자 없음). 틀리면 None: 이 칸 하나로 hello · 상태가 버려지면 안 된다."""
+    ok = type(v) is str and 1 <= len(v.encode('utf-8', 'surrogatepass')) <= 32 and not any(unicodedata.category(c) in ('Cc', 'Cs') for c in v)
+    return v if ok else None
+
+
+DisplaySsid = Annotated[Annotated[str, Field(min_length=1, max_length=32)] | None, BeforeValidator(_display_ssid)]
+
+
 class AgentHello(AgentInput):
+    # 실기 에이전트가 지금 붙은 현장 Wi-Fi 이름 (B2.3 로봇 설정 「현장 Wi-Fi」 · 보기 전용). 모르면 (유선 · 읽기 도구 없음 · 시뮬) 칸 없음.
+    # AgentInput 은 모르는 칸을 버리므로 옛 서버에도 보낼 수 있다.
+    ssid: DisplaySsid = omitted(exclude_if=lambda value: value is None)
     voice_reply_routing: StrictBool = omitted(exclude_if=lambda value: value is None)
     execution_capabilities: ExecutionCapabilities = omitted(exclude_if=lambda value: value is None)
     # 이 에이전트가 받는 실기 server-drive 추가 표. 'measure_vy' = server_drive.MEASURE (측정 고정 옆 속도).
@@ -1738,7 +1750,7 @@ class LiveMetrics(Contract):
     """
     model_config = ConfigDict(json_schema_extra=optional_response_fields(
         'rtt_ms', 'cam_latency_ms', 'cam_fps', 'lidar_hz', 'depth_fps', 'imu_hz', 'policy_hz',
-        'gait_mode', 'link', 'body_temp_c'))
+        'gait_mode', 'link', 'body_temp_c', 'ssid'))
     rtt_ms: DisplayMs = None
     cam_latency_ms: DisplayMs = None
     cam_fps: DisplayHz = Field(default=None, description='앱이 받아 온 그림 횟수 (앞 카메라 GetImageSample 성공 · 초당, 지금 읽기 주기로 최대 약 5). 센서 fps 가 아니다.')
@@ -1749,6 +1761,7 @@ class LiveMetrics(Contract):
     gait_mode: _display_choice(*get_args(GaitName)) = None
     link: _display_choice('wifi', 'lte', 'wired') = None
     body_temp_c: _display_number(-40, 150) = None
+    ssid: DisplaySsid = Field(default=None, description='지금 붙은 현장 Wi-Fi 이름 (실기 에이전트 · 보기 전용). 서버 ping features 에 ssid 가 있는 연결에서만 싣는다 (옛 서버는 모르는 칸을 거절). 모르면 null.')
 
 
 class StartMapState(Contract):
@@ -2436,9 +2449,9 @@ class AgentServerPing(Contract):
     t: Literal['ping'] = 'ping'
     t_server: UTCDateTime
     ping_id: str | None = Field(default=None, max_length=64)
-    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics, 'gait_message' = gait_result.message.
+    # 이 서버가 받는 추가 칸. 'metrics' = AgentState.metrics, 'gait_message' = gait_result.message, 'ssid' = AgentState.metrics.ssid.
     # 옛 에이전트는 모르는 칸을 읽지 않는다.
-    features: list[Literal['metrics', 'gait_message']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
+    features: list[Literal['metrics', 'gait_message', 'ssid']] | None = Field(default=None, max_length=8, exclude_if=lambda v: v is None)
 
 
 class AgentStreams(Contract):

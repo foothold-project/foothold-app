@@ -19,6 +19,7 @@ from foothold_agent.go2_direct.reporting import devices
 from foothold_agent.go2_direct.sdk import SportBoundary, connect_approved
 from foothold_agent.go2_direct.identity import ResumeGate
 from foothold_agent.go2_direct.server import DriveSession, ServerSink
+from foothold_agent.link.wifi import SsidReader
 from foothold_agent.go2_direct.sink import Go2Sink, OutputError
 from foothold_agent.go2_readonly.sdk import ReceiptIntervals
 from foothold_agent.go2_readonly.state import integer
@@ -508,6 +509,7 @@ async def run(credentials, nic, inputs, subscriptions, *, ready, check_nic, stat
                 last_expiry=credentials.last_field_approval_expires_at, remember=remember,
                 nic_cause=lambda: nic_cause)
     session = GatedSession(inputs.feedback, gate)
+    session.wifi = SsidReader().start()   # B2.3 현장 Wi-Fi 이름 (보기 전용 · 뒤쪽 스레드)
     if identity is not None:
         session.identity_gate = ResumeGate(None, inputs.feedback, check=identity.verify_resume)
     client = client_factory(session, gate, credentials.link)

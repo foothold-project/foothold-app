@@ -3384,7 +3384,8 @@ class Realtime:
             self.agents[rid] = peer
             self.agent_connected_at[rid] = self.clock()
             self.agent_versions[rid] = {'robot_model': hello.robot_model, 'firmware': hello.firmware,
-                                        'agent_version': hello.agent_version, 'seen_at': datetime.now(timezone.utc)}
+                                        'agent_version': hello.agent_version, 'seen_at': datetime.now(timezone.utc),
+                                        'ssid': hello.ssid}   # B2.3 현장 Wi-Fi (보기 전용 · 모르면 None)
             # A real-agent connection needs a new field confirmation unless the same
             # person (same user · same screen session · same lease) kept holding the
             # robot through the link loss (reason above). Otherwise persisted approval
@@ -3646,7 +3647,7 @@ class Realtime:
                                 if 0 <= at-sent < 3}
         token = str(uuid4())
         peer.ping_challenges[token] = at
-        return C.AgentServerPing(t_server=now(), ping_id=token, features=['metrics', 'gait_message']).model_dump(mode='json')
+        return C.AgentServerPing(t_server=now(), ping_id=token, features=['metrics', 'gait_message', 'ssid']).model_dump(mode='json')
 
     def accept_ping(self, peer, token):
         sent = peer.ping_challenges.pop(token, None)
@@ -3697,6 +3698,9 @@ class Realtime:
         peer.state['control'] = data.get('control')
         peer.state['response_health'] = data.get('response_health')
         peer.state['metrics'] = data.get('metrics')  # D6 보기 전용 · 관문은 읽지 않는다
+        ssid = (data.get('metrics') or {}).get('ssid')
+        if ssid is not None and rid in self.agent_versions:   # B2.3: 붙은 망이 바뀌면 (Wi-Fi 바꾸기) 마지막 값으로 · 모름 (null) 은 마지막 값을 지우지 않는다
+            self.agent_versions[rid]['ssid'] = ssid
         # Display only: the latch decision is the agent's latched bit, not this name.
         peer.state['latch_reason'] = latch_reason(msg.latch_cause) if msg.latched else None
         peer.state['battery'] = C.Battery(soc=msg.battery.soc, updated_at=now(), minutes_left=msg.battery.minutes_left).model_dump(mode='json') if msg.battery.soc is not None else None

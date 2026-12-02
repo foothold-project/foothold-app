@@ -88,6 +88,7 @@ export interface AgentGait {
 }
 
 export interface AgentHello {
+  ssid?: string | null;
   voice_reply_routing?: boolean;
   execution_capabilities?: ExecutionCapabilities;
   drive_features?: "measure_vy"[];
@@ -303,7 +304,7 @@ export interface AgentServerPing {
   t: "ping";
   t_server: string;
   ping_id: string | null;
-  features?: ("metrics" | "gait_message")[] | null;
+  features?: ("metrics" | "gait_message" | "ssid")[] | null;
 }
 
 export interface AgentSimCharge {
@@ -1047,6 +1048,8 @@ export interface LiveMetrics {
   gait_mode?: "classic" | "sport" | "start" | "ame2" | null;
   link?: "wifi" | "lte" | "wired" | null;
   body_temp_c?: number | null;
+  /** 지금 붙은 현장 Wi-Fi 이름 (실기 에이전트 · 보기 전용). 서버 ping features 에 ssid 가 있는 연결에서만 싣는다 (옛 서버는 모르는 칸을 거절). 모르면 null. */
+  ssid?: string | null;
 }
 
 export interface Location {
@@ -4346,7 +4349,7 @@ export interface RobotSummary {
   agent_version?: string | null;
   /** 실기 로봇 연결 프로그램이 마지막으로 연결 (hello) 한 UTC (B2.3 「마지막 연결」). 이 서버가 켜진 뒤 hello 시각, 없으면 저장된 robots.last_seen_at (장치 목록을 마지막으로 저장한 때). 한 번도 연결하지 않았거나 시뮬 · 전체 보기가 아니면 null. 표시 전용. */
   agent_seen_at?: string | null;
-  /** 실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 지금 에이전트는 SSID 를 보내지 않아 늘 null (LiveMetrics.link 는 wifi · lte · wired 종류만). 에이전트가 보내기 시작하면 채운다. 표시 전용. */
+  /** 실기 로봇이 마지막으로 붙은 Wi-Fi 이름 (B2.3 「현장 Wi-Fi」). 에이전트 hello · 상태 metrics 의 ssid 중 마지막으로 받은 값 (서버 메모리 · 서버가 다시 켜진 뒤 아직 받지 못했거나, 유선 · 읽지 못함 · 시뮬 · 전체 보기가 아니면 null). 표시 전용. */
   last_ssid?: string | null;
   phone_relay?: PhoneRelayState | null;
   last_state_received_at?: string | null;
