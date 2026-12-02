@@ -145,6 +145,9 @@ describe('로봇 탭 PC = 시안 u4_1', () => {
     expect(text($('[data-cell="mode"] small'))).toBe('');   // W124: 모드 모름 = 덧말 없음(「모름 · 순정」 두 말 없음)
     act(() => { push('r7', { control: 'LOWLEVEL', gait: { gait: 'sport', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('저수준 (START)');
+    act(() => { push('r7', { gait: { gait: 'ame2', available: ['classic', 'sport', 'start', 'ame2'] } } as Partial<ScreenState>); });   // AME-2 전환 성공 뒤: 고른 모드 이름 하나(「AME-2 · 저수준 (START)」 아님 · Codex 16:28)
+    expect(text($('[data-cell="mode"]'))).toBe('AME-2');
+    expect(text($('[data-cell="mode"] small'))).toBe('');
     act(() => { push('r7', { gait: null } as unknown as Partial<ScreenState>); });
     act(() => { push('r7', { control: null } as Partial<ScreenState>); });
     expect(text($('[data-cell="mode"] small'))).toBe('');
