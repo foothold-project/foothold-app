@@ -169,10 +169,9 @@ export function HistoryU8(c: HistoryCtx) {
   const rep = f.category === 'RUN' && !f.source;
   const runEv = rep ? items.find((x) => x.run_id) ?? null : null;
   const [repBusy, setRepBusy] = useState(false), [repNote, setRepNote] = useState('');
-  const repCsv = async () => {
-    if (!runEv?.run_id) return;
+  const repCsv = async (run: string) => {
     setRepBusy(true); setRepNote('');
-    try { const g = await download(new URLSearchParams({ run_id: runEv.run_id }), `foothold-${FILE().log}-${FILE().run}-${runEv.run_id}.csv`, c.cancel); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
+    try { const g = await download(new URLSearchParams({ run_id: run }), `foothold-${FILE().log}-${FILE().run}-${run}.csv`, c.cancel); setRepNote(`내려받음 · ${g.name} · ${bytes(g.size)}`); }
     catch (x) { if (!(x instanceof ApiFail && x.code === 'CANCELED')) setRepNote(`내보내지 못했습니다. ${(x as Error).message}`); } finally { setRepBusy(false); }
   };
   const PAGE = rep ? (stageGrow() >= 96 ? 3 : 2) : pageRows();   // 무대가 세로로 늘면(16:10 · 4:3) 늘어난 높이에 드는 줄만큼 더 · 보고서 칸이 있으면 위 세 줄
@@ -240,7 +239,7 @@ export function HistoryU8(c: HistoryCtx) {
             </div>
           </div>
           {rep && <ReportPanel runEv={runEv} robot={runEv ? n.robot(runEv) : ''} robotOf={(id) => c.robots.find((r) => r.id === id)?.name ?? '로봇'} cancel={c.cancel}
-            exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} />}
+            exp={{ go: repCsv, busy: repBusy, note: repNote }} toMissions={() => c.go('missions')} want={want} from={f.from} to={f.to} />}
         </>}
     {modal === 'export' && <ExportModal c={c} f={f} close={() => setModal('')} done={(g) => { setModal(''); setGot(g); }} />}
     {modal === 'mark' && <MarkModal c={c} close={() => setModal('')} done={(t) => { setModal(''); setToast(t); ev.again(); }} />}
@@ -293,8 +292,10 @@ function Filters({ c, f, set, scope, date }: { c: HistoryCtx; f: Filter; set: (p
           .map((r) => ({ value: r.id, label: <span translate="no">{r.name}</span> }))]} />
     <button type="button" className="tg" role="switch" aria-checked={!!f.clips} onClick={() => set({ clips: !f.clips })}>
       {en ? 'Playable clips only' : '재생 가능한 클립만'}<span className={f.clips ? 'sw on' : 'sw'} aria-hidden="true" /></button>
-    {retention != null && <div data-keep className="u8-retention"><Ic d={IC.server} s={16} />
-      {en ? `Retention setting · ${retention} days` : `클립 보관 설정 · ${retention}일`}</div>}
+    {/* 시안 u15_3 아래 안내: 보관 기간이 지난 클립은 목록에서 지운 것으로 보이고(서버 CLIP_EXPIRED), 사건 기록은 남음 */}
+    {retention != null && <div data-keep className="u8-retention"><div className="row"><Ic d={IC.server} s={16} />
+      {en ? `Clips kept on the server for ${retention} days` : `클립은 서버에 ${retention} 일 보관`}</div>
+      {en ? 'Records are never deleted. Change the period in Settings › Records and clips.' : '기록은 지우지 않고 남습니다. 보관 기간은 설정 · 기록과 클립에서 바꿉니다.'}</div>}
   </aside>;
 }
 

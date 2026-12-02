@@ -20,7 +20,8 @@
 .u8 .flt{overflow-y:auto}
 .u8 .flt .u8-history-scope{display:grid;grid-template-columns:repeat(3,1fr);gap:3px}
 .u8 .flt button.tg{width:100%;margin-top:6px}
-.u8 .u8-retention{display:flex;align-items:center;gap:8px;margin:16px 8px 0;padding-top:14px;border-top:1px solid var(--line);color:var(--mu2);font-size:13px}
+.u8 .u8-retention{margin:18px 10px 0;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--mu2);line-height:1.6}
+.u8 .u8-retention .row{gap:8px;color:#cfd5de;font-weight:700;font-size:13px}
 
 /* 오른쪽 목록 판: 머리(찾기 · 필터 줄 · 표 머리)는 고정, 줄만 판 안에서 넘김 */
 .u8 .lst{display:flex;flex-direction:column}

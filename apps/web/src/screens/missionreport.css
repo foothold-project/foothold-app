@@ -66,3 +66,12 @@
 .mrep-panel-body .mrep-tblbox{margin-top:12px}
 .mrep-panel-body .tbl td{padding:9px 10px}
 .mrep-empty{margin:auto;max-width:640px;text-align:center;font-size:15px;font-weight:600;color:var(--mu2);line-height:1.6;display:flex;flex-direction:column;align-items:center;gap:16px}
+/* 쌓인 보고서 고르기(기록 탭 임무 묶음 칸 머리 · 기록 탭 로봇 고르기와 같은 칸 u4/pick) */
+.mrep-panel .mrep-hl{min-width:0;flex:1}
+.mrep-panel .mrep-hl .mrep-ttl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mrep-panel .mrep-seg{margin-left:0}
+.mrep-pick-n{font-size:12.5px;font-weight:600;color:var(--mu2)}
+/* 기록 탭 고르기 목록은 위로 열리지만(mission-history-pick) 이 칸은 보고서 칸 머리에 있어 아래로 연다(칸 안 · 칸이 overflow 를 자르지 않게 몸통 위로 겹침) */
+.proto.u8 .mrep-panel .pick-list{inset:calc(100% + 6px) 0 auto auto;width:460px;max-height:330px;z-index:30}
+.proto.u8 .mrep-panel .pick-list [role="option"]{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mrep.mrep-panel:has(.pick-list){overflow:visible}

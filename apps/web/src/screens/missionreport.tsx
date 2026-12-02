@@ -8,7 +8,8 @@ import { batPct } from '../fake';
 import { PAGES, PER, clock, result, span, stops, useRun } from './runreport';
 import { RUN_STATUS } from '../run';
 import { codeOf, nameIn } from './missionname';
-import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, planFor, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
+import { LOW_BAT, SAME_S, actualReport, compare, dayRows, findReports, firstLate, localDay, periodReports, planFor, reportWhen, sideRows, storeReport, type MissionReport, type ReportRun, type SideRow } from './rehearsereport';
+import { Pick as FieldPick } from './u4/pick';
 import './missionreport.css';
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -206,42 +207,72 @@ function EvRow({ e, robot, tag }: { e: Ev; robot: string; tag: string }) {
 
 /* ── r3 기록 탭 임무 묶음 아래 칸 ── */
 
-/** 기록 탭 임무 묶음 아래 칸: 가장 최근 실행이 있으면 예행 | 실제 맞대기, 없으면 가장 최근 예행 보고서 */
-export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, want }: { runEv: Ev | null; robot: string; robotOf: (id: string) => string; cancel?: AbortSignal;
-  exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void; /** r1 「기록 탭에서 보기」 로 연 예행 id */ want: string | null }) {
+/** 기록 탭 임무 묶음 아래 칸: 고른 보고서(기간 안에 쌓인 예행 · 실제) · 안 골랐으면 목록의 가장 최근 실행을 예행 | 실제로 맞대고, 실행이 없으면 가장 최근 예행 보고서 */
+export function ReportPanel({ runEv, robot, robotOf, cancel, exp, toMissions, want, from = '', to = '' }: { runEv: Ev | null; robot: string; robotOf: (id: string) => string; cancel?: AbortSignal;
+  /** 보이는 실행의 사건 CSV 받기(실행 id) */ exp?: { go: (run: string) => void; busy: boolean; note?: string }; toMissions: () => void; /** r1 「기록 탭에서 보기」 로 연 예행 id */ want: string | null
+  /** 기록 탭 기간(yyyy-mm-dd · 비면 끝 없음) */ from?: string; to?: string }) {
   const [mode, setMode] = useState<Mode>('both');
-  const [day, setDay] = useState<MissionReport[] | null>(null), [scens, setScens] = useState<Record<string, string>>({});
+  const [list, setList] = useState<MissionReport[] | null>(null), [scens, setScens] = useState<Record<string, string>>({});
+  const [sel, setSel] = useState(want ?? '');
   useEffect(() => {
     let live = true;
-    findReports(null, (q) => api.missionReports(q, cancel)).then((l) => live && setDay(l.filter((x) => x.kind === 'REHEARSAL').sort((a, b) => b.made_at.localeCompare(a.made_at))));
+    setList(null);
+    periodReports(from, to, (q) => api.missionReports(q, cancel)).then((l) => live && setList(l));
+    return () => { live = false; };
+  }, [from, to]);   // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    let live = true;
     api.allPlans('scenarios', cancel).then((l) => live && setScens(Object.fromEntries(l.map((x) => [x.id, x.name]))), () => undefined);
     return () => { live = false; };
   }, []);   // eslint-disable-line react-hooks/exhaustive-deps
-  const wanted = want ? day?.find((x) => x.id === want) : undefined;
-  if (runEv?.run_id && !wanted) return <RunPanel key={runEv.run_id} id={runEv.run_id} robotId={runEv.robot_id ?? null} robot={robot} mode={mode} setMode={setMode} cancel={cancel} exp={exp} toMissions={toMissions} />;
-  const rep = wanted ?? day?.[0];
+  const scen = (id: string) => scens[id] ?? '임무';
+  const picked = sel ? list?.find((x) => x.id === sel) : undefined;
+  const picker = <ReportPick list={list} sel={picked ? sel : ''} set={setSel} scen={scen} robot={robotOf} auto={runEv?.run_id ? '목록의 가장 최근 임무' : '가장 최근 예행'} />;
+  const actual = picked?.kind === 'ACTUAL' && picked.scope.run_ids[0] ? picked : null;
+  if (actual) { const rid = actual.runs[0]?.robot_id || null;
+    return <RunPanel key={actual.id} id={actual.scope.run_ids[0]} robotId={rid} robot={rid ? robotOf(rid) : ''} mode={mode} setMode={setMode} cancel={cancel} exp={exp} toMissions={toMissions} picker={picker} picked />; }
+  if (!picked && runEv?.run_id) return <RunPanel key={runEv.run_id} id={runEv.run_id} robotId={runEv.robot_id ?? null} robot={robot} mode={mode} setMode={setMode} cancel={cancel} exp={exp} toMissions={toMissions} picker={picker} />;
+  const rep = picked ?? list?.find((x) => x.kind === 'REHEARSAL');
+  const day = rep ? new Date(`${rep.scope.day}T00:00:00`) : null;
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel={rep ? 'rehearsal' : 'empty'}>
-    <div className="mrep-head"><div><div className="mrep-ttl">{rep ? `예행 보고서 · ${new Date(`${rep.scope.day}T00:00:00`).getMonth() + 1}월 ${new Date(`${rep.scope.day}T00:00:00`).getDate()}일 하루` : '임무 보고서'}</div>
-      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : day == null ? '보고서를 찾는 중…' : '아직 저장된 보고서가 없습니다'}</div></div>
+    <div className="mrep-head"><div className="mrep-hl"><div className="mrep-ttl">{rep && day ? `예행 보고서 · ${day.getMonth() + 1}월 ${day.getDate()}일 하루` : '임무 보고서'}</div>
+      <div className="mrep-sub">{rep ? `${hmOf(rep.made_at)} 에 저장한 하루 모의 실행 · 실제 임무가 끝나면 같은 지점끼리 맞댑니다` : list == null ? '보고서를 찾는 중…' : '이 기간에 저장된 보고서가 없습니다'}</div></div>
+      {picker}
       <div className="seg2 mrep-seg" role="group" aria-label="보기"><button type="button" className="on" aria-pressed>예행</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">실제</button><button type="button" disabled title="실제 임무가 끝나면 고를 수 있습니다">예행 | 실제</button></div></div>
-    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={(id) => scens[id] ?? '임무'} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={6} notes={false} /></div>
-      : day != null && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
+    {rep ? <div className="mrep-panel-body"><DayBody report={rep} scen={scen} robot={robotOf} draft={rep.scope.slot_ids.filter((x) => x === 'draft').length} max={6} notes={false} /></div>
+      : list != null && <div className="mrep-empty"><p>임무 탭에서 하루 모의 실행을 돌리면 예행 보고서가 여기 쌓이고, 실제 임무가 끝나면 지점마다 맞대어 다음 임무 설정을 안내합니다.</p>
         <button type="button" className="btns mrep-btn" onClick={toMissions} data-report-to-missions>임무 탭에서 모의 실행</button></div>}
   </div>;
 }
 
-function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
-  exp?: { go: () => void; busy: boolean; note?: string }; toMissions: () => void }) {
+/** 쌓인 보고서 고르기(기간 안 · 늦은 것부터). 첫 칸 = 고르지 않음(목록의 가장 최근). 실제 줄은 걸린 분 · 늦음 · 못 마친 지점을 함께 */
+export function reportLabel(r: MissionReport, scen: (id: string) => string, robot: (id: string) => string) {
+  const w = new Date(reportWhen(r)), md = `${w.getMonth() + 1}월 ${w.getDate()}일`;
+  if (r.kind === 'REHEARSAL') return `${md} 하루 예행 · 출동 ${r.runs.length} 번 · ${hmOf(r.made_at)} 저장`;
+  const a = r.runs[0], late = r.checks.find((c) => c.key === 'LATE')?.count, miss = a ? a.points.filter((p) => p.result && p.result !== 'OK').length : 0;
+  return [`${md} ${hmOf(reportWhen(r))} 실제`, a ? robot(a.robot_id) : '', a ? a.scenario_name || scen(a.scenario_id) : '', a?.minutes != null ? `${Math.round(a.minutes)} 분` : '', late ? '늦음' : '', miss ? `못 마친 지점 ${miss}` : ''].filter(Boolean).join(' · ');
+}
+function ReportPick({ list, sel, set, scen, robot, auto }: { list: MissionReport[] | null; sel: string; set: (id: string) => void; scen: (id: string) => string; robot: (id: string) => string; auto: string }) {
+  const n = list ? { plan: list.filter((x) => x.kind === 'REHEARSAL').length, real: list.filter((x) => x.kind === 'ACTUAL').length } : null;
+  return <FieldPick label="쌓인 보고서" value={sel} onChange={set} style={{ width: '330px', flex: 'none' }} disabled={!list?.length}
+    attrs={{ 'data-report-pick': '', 'data-report-count': n ? `${n.plan}:${n.real}` : '' }}
+    items={[{ value: '', label: <span>{auto}{n ? <small className="mrep-pick-n"> · 이 기간 예행 {n.plan} · 실제 {n.real}</small> : null}</span> },
+      ...(list ?? []).map((r) => ({ value: r.id, label: <span translate="no" data-report-kind={r.kind}>{reportLabel(r, scen, robot)}</span> }))]} />;
+}
+
+function RunPanel({ id, robotId, robot, mode, setMode, cancel, exp, toMissions, picker, picked }: { id: string; robotId: string | null; robot: string; mode: Mode; setMode: (m: Mode) => void; cancel?: AbortSignal;
+  exp?: { go: (run: string) => void; busy: boolean; note?: string }; toMissions: () => void; /** 쌓인 보고서 고르기 칸 · 고른 보고서인가 */ picker?: ReactNode; picked?: boolean }) {
   const c = useCompare(id, robotId, cancel), r = c.r, v = c.v, running = !r?.ended_at;
   const name = r?.scenario_name ?? '', k = codeOf(name);
   const n = v ? compareNumbers(v, running) : null, g = v ? guide(v, running, name) : null;
   const Stat = ({ l, x }: { l: string; x?: { v: string; s?: string; up?: boolean } }) => <div className="mrep-stat"><span>{l}</span><b>{x?.v ?? ''}</b>{x?.s && <small className={x.up ? 'up' : undefined}>{x.s}</small>}</div>;
   return <div className="pane mrep mrep-panel" aria-label="임무 보고서" data-report-panel="run" data-report-run={id}>
-    <div className="mrep-head"><div><div className="mrep-ttl" data-run-title>임무 보고서{r ? <> · <span translate="no">{k.code ? `${k.code} ${k.title}` : name}</span> · <span translate="no">{robot}</span> · {hmOf(r.started_at)}</> : ''}</div>
-      <div className="mrep-sub">가장 최근 임무 · 예행(오늘 모의 실행)과 실제를 같은 지점끼리 한 줄로</div></div>
+    <div className="mrep-head"><div className="mrep-hl"><div className="mrep-ttl" data-run-title>임무 보고서{r ? <> · <span translate="no">{k.code ? `${k.code} ${k.title}` : name}</span> · <span translate="no">{robot}</span> · {hmOf(r.started_at)}</> : ''}</div>
+      <div className="mrep-sub">{picked ? '고른 임무' : '가장 최근 임무'} · 예행(그날 모의 실행)과 실제를 같은 지점끼리 한 줄로</div></div>
+      {picker}
       <div className="seg2 mrep-seg" role="group" aria-label="보기">{([['plan', '예행'], ['real', '실제'], ['both', '예행 | 실제']] as const).map(([m, t]) =>
         <button key={m} type="button" className={mode === m ? 'on' : undefined} aria-pressed={mode === m} onClick={() => setMode(m)} data-rep-mode={m}>{t}</button>)}</div>
-      <button type="button" className="btns mrep-btn" disabled={!exp || exp.busy} onClick={exp?.go} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button></div>
+      <button type="button" className="btns mrep-btn" disabled={!exp || exp.busy} onClick={() => exp?.go(id)} data-run-export>{DL}{exp?.busy ? '내보내는 중…' : '내보내기'}</button></div>
     {exp?.note && <p className="u8-msg" role="status">{exp.note}</p>}
     {c.run && 'why' in c.run && <p className="u8-msg" role="alert">실행 기록을 받지 못했습니다. {c.run.why} <button type="button" className="btns" onClick={() => c.setHead((x) => x + 1)}>다시 시도</button></p>}
     {c.evs && 'why' in c.evs && <p className="u8-msg" role="alert">지점 기록을 받지 못했습니다. {c.evs.why} <button type="button" className="btns" onClick={() => c.setAgain((x) => x + 1)}>다시 시도</button></p>}

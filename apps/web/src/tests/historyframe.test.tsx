@@ -205,7 +205,7 @@ describe('PC 기록 틀 = 왼쪽 거르기 판 + 오른쪽 사건 판 (u8_1)', (
     act(() => { clips.click(); }); await flush();
     expect(asked[asked.length - 1].get('has_clip')).toBe('true');
     expect(side.textContent).not.toContain('서버가 주지 않습니다');   // 개발 글 없음 · 건수 칸은 비움
-    expect(side.querySelector('[data-keep]')!.textContent).toContain('30일');
+    expect(side.querySelector('[data-keep]')!.textContent).toContain('클립은 서버에 30 일 보관');   // 시안 u15_3 왼쪽 판 아래 글
   });
   it('날짜마다 머리 한 줄(.day data-day) 뒤에 그날 줄 · 줄 = 등급 · 클립 · 사건 · 묶음 · 로봇 · 시각 · 클립 길이', async () => {
     serve(); await open(false);

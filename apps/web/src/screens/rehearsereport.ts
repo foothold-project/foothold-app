@@ -10,6 +10,7 @@ export type ReportKind = 'REHEARSAL' | 'ACTUAL';
 /** 한 출동(일정 칸 하나 = 로봇 한 번)의 값. 예행은 계산값, 실제는 실행 기록값 */
 export type ReportRun = {
   slot_id: string | null; run_id: string | null; scenario_id: string; robot_id: string;
+  /** 실제 보고서: 실행 기록의 임무 이름(일정 칸이 없으면 scenario_id 가 판 id 라 이름을 못 찾음). 옛 보고서에는 없음 */ scenario_name?: string;
   /** ISO 시각 */ start: string; end: string | null;
   minutes: number | null; end_battery_pct: number | null; walk_m: number | null;
   /** 지점별: 도착(출발 뒤 초) · 결과 */ points: { idx: number; name: string | null; arrive_s: number | null; result: 'OK' | 'FAIL' | 'NOT_REACHED' | null }[];
@@ -59,9 +60,9 @@ export function actualReport(h: RunHistory, o: { id: string; slot_id: string | n
   const late = o.planned_end && t1 != null && t1 > Date.parse(o.planned_end) ? [{ t: h.ended_at!, robots: [o.robot_id], text: `예정 끝보다 ${Math.round((t1 - Date.parse(o.planned_end)) / 60000)} 분 늦음` }] : [];
   return {
     format: REPORT_FORMAT, kind: 'ACTUAL', id: o.id, made_at: iso(o.now ?? Date.now()),
-    scope: { day: h.started_at.slice(0, 10), floor_id: h.floor_id, slot_ids: o.slot_id ? [o.slot_id] : [], run_ids: [h.id] },
+    scope: { day: localDay(t0), floor_id: h.floor_id, slot_ids: o.slot_id ? [o.slot_id] : [], run_ids: [h.id] },   // 이 브라우저 날(기록 탭 기간 · 예행 보고서 날과 같은 셈)
     basis: { speed: 1, source: 'ROBOT_RUN', note: '실행 기록 · 지점 사건' },
-    runs: [{ slot_id: o.slot_id, run_id: h.id, scenario_id: o.scenario_id, robot_id: o.robot_id, start: h.started_at, end: h.ended_at, minutes: t1 != null ? Math.round((t1 - t0) / 6000) / 10 : null,
+    runs: [{ slot_id: o.slot_id, run_id: h.id, scenario_id: o.scenario_id, ...(h.scenario_name ? { scenario_name: h.scenario_name } : {}), robot_id: o.robot_id, start: h.started_at, end: h.ended_at, minutes: t1 != null ? Math.round((t1 - t0) / 6000) / 10 : null,
       end_battery_pct: o.end_battery_pct, walk_m: o.walk_m,
       points: o.stops.map((s) => ({ idx: s.idx, name: s.name, arrive_s: s.arrived ? Math.round((Date.parse(s.arrived) - t0) / 1000) : null, result: s.failed ? 'FAIL' : s.arrived ? 'OK' : 'NOT_REACHED' })), tasks: [] }],
     checks: [{ key: 'OVERLAP', count: null, items: [] }, { key: 'DOCK_CROWD', count: null, items: [] }, { key: 'LOW_BATTERY', count: o.end_battery_pct == null ? null : o.end_battery_pct < 35 ? 1 : 0, items: [] },
@@ -184,3 +185,23 @@ export async function findReports(day: string | null, get: (q: URLSearchParams) 
 }
 /** 현지 날짜 yyyy-mm-dd(UTC 날짜는 06:00 KST 가 전날로 감) */
 export const localDay = (ms: number) => new Date(ms).toLocaleDateString('sv');
+
+/** 보고서가 가리키는 때: 실제 = 실행 시작, 예행 = 그날 첫 출동(없으면 그날) */
+export const reportWhen = (r: MissionReport) => r.runs.map((x) => x.start).sort()[0] ?? `${r.scope.day}T00:00:00`;
+/** 기록 탭 기간(from · to = yyyy-mm-dd, 비면 끝 없음)에 쌓인 예행 · 실제 보고서. 서버는 종류마다 최근 100 개(GET /mission-reports?kind&from&to),
+ *  이 브라우저 것과 id 로 합쳐 가리키는 때가 늦은 것부터. 기간을 모르는 옛 서버가 다 돌려줘도 여기서 다시 거른다. 서버를 못 읽으면 이 브라우저 것만 */
+export async function periodReports(from: string, to: string, get: (q: URLSearchParams) => Promise<{ items: { body: unknown }[] }>): Promise<MissionReport[]> {
+  const inside = (r: MissionReport) => (!from || r.scope.day >= from) && (!to || r.scope.day <= to);
+  let remote: MissionReport[] = [];
+  try {
+    const lists = await Promise.all((['REHEARSAL', 'ACTUAL'] as const).map((kind) => {
+      const q = new URLSearchParams({ limit: '100', kind });
+      if (from) q.set('from', from);
+      if (to) q.set('to', to);
+      return get(q);
+    }));
+    remote = lists.flatMap((l) => l.items.map((x) => parseReport(x.body)).filter((x): x is MissionReport => !!x));
+  } catch { /* 옛 서버 · 끊김: 이 브라우저 것만 */ }
+  const seen = new Set(remote.map((r) => r.id));
+  return [...remote, ...keptReports().filter((r) => !seen.has(r.id))].filter(inside).sort((a, b) => reportWhen(b).localeCompare(reportWhen(a)) || b.made_at.localeCompare(a.made_at));
+}
