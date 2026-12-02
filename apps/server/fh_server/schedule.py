@@ -18,6 +18,13 @@ from .models import (Assignment, Building, Event, Floor, MapVersion, MissionVers
                      ScenarioVersion, ScheduleSlot, now)
 from .zones import location_zone
 
+
+def robot_gait(db, robot):
+    """Robot default gait; a simulation robot without one walks the org sim_default_gait (B5 12/02). Real robots never inherit it."""
+    if robot.default_gait is not None or not robot.simulation:
+        return robot.default_gait
+    return C.OrgSettings.from_stored(db.get(Organization, robot.org_id).settings).sim_default_gait
+
 # 미실측 추정 표. 실기 · 시뮬에서 잰 값이 아니다. 잰 값이 생기기 전까지 estimate_source 는
 # 항상 TABLE_UNMEASURED 다. 값을 바꿀 때는 이 표 한 곳만 고친다.
 #   speed_mps: 직선 경로 평균 걷기 속도 (m/s)
@@ -225,7 +232,7 @@ def install(app, DB, Identity, fail):
             fail(404, 'NOT_FOUND', '배정을 찾을 수 없습니다.')
         robot = lock_robots(db, user, [body.robot_id], fail, creating=True)[body.robot_id]
         # gait 생략이면 로봇 기본 걷기 (로봇 설정, 11/29 D22). 시나리오 없는 칸 (교체 · 정비) 은 걷지 않으니 비운다.
-        gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot.default_gait
+        gait = body.gait if 'gait' in body.model_fields_set or body.scenario_id is None else robot_gait(db, robot)
         require_gait_ready(body.kind, gait, fail, app.state.realtime, body.robot_id)
         require_free(db, user.org_id, body.robot_id, body.start, body.end, fail)
         row = ScheduleSlot(org_id=user.org_id, robot_id=body.robot_id, scenario_id=body.scenario_id,
@@ -382,7 +389,7 @@ def install(app, DB, Identity, fail):
             fail(404, 'NOT_FOUND', '로봇을 찾을 수 없습니다.')
         _, version = scenario_version(db, user, body.scenario_id, body.scenario_version, fail)
         zone = zone_of(body.tz, fail)
-        gait = body.gait or robot.default_gait
+        gait = body.gait or robot_gait(db, robot)
         if gait is None:
             fail(400, 'VALIDATION', '걷기 모드를 고르거나 로봇 설정에서 기본 걷기 모드를 정하세요.')
         table = GAIT_TABLE_UNMEASURED[gait]

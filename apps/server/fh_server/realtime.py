@@ -8,7 +8,7 @@ import asyncio
 import threading
 from contextlib import suppress
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 import json
 import hmac
 import logging
@@ -455,6 +455,7 @@ class Realtime:
             {'op': 'AGENT_INVENTORY_FAILED', 'severity': 'WARN', 'data': {'error_type': error}}))
         self.tasks = []
         self.agent_connected_at = {}  # rid -> clock() of the latest registered agent link
+        self.agent_versions = {}  # rid -> hello robot_model · firmware · agent_version · seen_at (B5 settings > system, memory only)
         self.deferred_alerts = set()
         self.failed = False
         self.owner_connection = None
@@ -3376,6 +3377,8 @@ class Realtime:
             self.inventory.forget(rid)
             self.agents[rid] = peer
             self.agent_connected_at[rid] = self.clock()
+            self.agent_versions[rid] = {'robot_model': hello.robot_model, 'firmware': hello.firmware,
+                                        'agent_version': hello.agent_version, 'seen_at': datetime.now(timezone.utc)}
             # A real-agent connection needs a new field confirmation unless the same
             # person (same user · same screen session · same lease) kept holding the
             # robot through the link loss (reason above). Otherwise persisted approval

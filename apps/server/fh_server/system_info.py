@@ -1,0 +1,154 @@
+"""설정 탭 B5 (12/02): 기록과 클립의 서버 저장 공간, 시스템의 판 · 앱 설치 파일 · 실기 로봇 펌웨어.
+
+- GET /org/clip-storage: 지금 기록에 보이는 클립 (보관 기간이 지나 숨긴 것은 뺌) 의 수 · 크기 · 가장 오래된 때,
+  서버 파일 자리의 남은 공간, 다음 정리 때 숨길 수. 파일은 clip_retention 이 지우지 않는다 (DELETE_FILES 꺼 둠).
+- GET /system/info: 서버 판 (소스의 COMMIT), 앱 설치 파일 둘 (mobile · pc), 실기 로봇 판 (이 서버가 켜진 뒤 받은 hello).
+- 앱 설치 파일은 <files_root>/apps/<kind>/ 의 가장 새 파일 하나. manifest.json {"version", "filename"} 이 있으면 그 파일과 판.
+  GET /system/apps/<kind> = 로그인한 사용자 내려받기. POST /system/apps/<kind>/link = 10 분짜리 링크 (폰 QR 용, 로그인 없이 받음).
+"""
+import hashlib
+import hmac
+import json
+import os
+import shutil
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import get_args
+
+from fastapi import Request, Response
+from fastapi.responses import FileResponse
+from sqlalchemy import func, select
+
+from apps.contracts import models as C
+from . import clip_retention as R
+from .models import Event, Organization, Robot, Run, now
+from .robot_installer import SOURCE_ROOT, commit_at
+from .runs import TERMINAL
+from .sim_history import HISTORY_DEVICE, HISTORY_DIR
+
+KINDS = get_args(C.AppKind)
+SUFFIX = {'mobile': ('.apk',), 'pc': ('.exe', '.msi', '.AppImage', '.deb', '.dmg', '.zip')}
+MEDIA = {'.apk': 'application/vnd.android.package-archive'}
+LINK_S = 600
+_KEY = os.urandom(32)  # link signatures last until the server restarts
+
+
+def visible_clips(org_id):
+    video = Event.data['joint_log']['video']['id'].as_string()
+    runs = select(Run.id).where(Run.org_id == org_id, Run.simulation.is_(True), Run.device_id == HISTORY_DEVICE,
+                                Run.status.in_(TERMINAL))
+    return (Event.org_id == org_id, Event.run_id.in_(runs) | R.scene_mark(), video.is_not(None),
+            ~R.marked(org_id), ~R.marked(org_id, R.REFUSED))
+
+
+def clip_storage(db, root, org_id, at=None):
+    where = visible_clips(org_id)
+    count, oldest = db.execute(select(func.count(Event.id), func.min(Event.at)).where(*where)).one()
+    size = 0
+    root = Path(root)
+    for log in db.scalars(select(Event.data['joint_log']['path'].as_string()).where(*where)):
+        try:
+            size += (root / log).with_suffix('.mp4').stat().st_size
+        except (OSError, TypeError, ValueError):
+            pass
+    try:
+        free = shutil.disk_usage(root).free
+    except OSError:
+        free = None
+    stored = db.get(Organization, org_id).settings or {}
+    days = C.OrgSettings.from_stored(stored).clip_retention_days if 'clip_retention_days' in stored else None
+    due = 0
+    if days is not None:
+        cutoff = (at or now()) - timedelta(days=days)
+        due = db.scalar(select(func.count(Event.id)).where(*where, Event.at < cutoff)) or 0
+    last = R.last_sweep_at
+    return C.ClipStorage(clips=count or 0, bytes=size, oldest_at=oldest, free_bytes=free, retention_days=days,
+                         due=due, next_sweep_at=last + timedelta(seconds=R.SWEEP_INTERVAL_S) if last else None)
+
+
+def app_file(root, kind):
+    """(path, version, built_at) of the newest installer of this kind, or None."""
+    folder = Path(root) / 'apps' / kind
+    try:
+        if not folder.is_dir() or folder.is_symlink():
+            return None
+        manifest = {}
+        try:
+            manifest = json.loads((folder / 'manifest.json').read_text())
+        except (OSError, ValueError):
+            pass
+        name = manifest.get('filename') if isinstance(manifest, dict) else None
+        files = [p for p in folder.iterdir() if p.is_file() and not p.is_symlink() and p.suffix in SUFFIX[kind]]
+        pick = next((p for p in files if p.name == name), None) if isinstance(name, str) else None
+        pick = pick or max(files, key=lambda p: p.stat().st_mtime, default=None)
+        if pick is None or not pick.resolve().is_relative_to(folder.resolve()):
+            return None
+        version = manifest.get('version') if pick.name == name and isinstance(manifest.get('version'), str) else None
+        built = datetime.fromtimestamp(pick.stat().st_mtime, timezone.utc)
+        return pick, (version or pick.stem)[:64], built
+    except OSError:
+        return None
+
+
+def app_info(root, kind):
+    found = app_file(root, kind)
+    if found is None:
+        return C.AppDownload(kind=kind, available=False, version=None, built_at=None, size=None, filename=None)
+    path, version, built = found
+    return C.AppDownload(kind=kind, available=True, version=version, built_at=built, size=path.stat().st_size,
+                         filename=path.name)
+
+
+def sign(kind, exp):
+    return hmac.new(_KEY, f'{kind}:{exp}'.encode(), hashlib.sha256).hexdigest()
+
+
+def install(app, DB, Identity, fail, authorize, settings):
+    root = settings.files_root
+
+    @app.get('/api/v1/org/clip-storage', response_model=C.ClipStorage)
+    def get_clip_storage(response: Response, auth: Identity, db: DB):
+        authorize(auth[0], 'O')
+        response.headers['Cache-Control'] = 'private, no-store'
+        return clip_storage(db, root, auth[0].org_id)
+
+    @app.get('/api/v1/system/info', response_model=C.SystemInfo)
+    def system_info(response: Response, auth: Identity, db: DB):
+        user = auth[0]
+        authorize(user, 'O')
+        response.headers['Cache-Control'] = 'private, no-store'
+        seen = getattr(app.state.realtime, 'agent_versions', {})
+        robots = db.scalars(select(Robot).where(Robot.org_id == user.org_id, Robot.archived_at.is_(None),
+                                                Robot.simulation.is_(False)).order_by(Robot.name)).all()
+        return C.SystemInfo(server_version=commit_at(SOURCE_ROOT), apps=[app_info(root, k) for k in KINDS],
+            robots=[C.RobotVersion(robot_id=r.id, name=r.name, **seen.get(str(r.id), seen.get(r.id, {
+                'robot_model': None, 'firmware': None, 'agent_version': None, 'seen_at': None}))) for r in robots])
+
+    def send(kind):
+        found = app_file(root, kind) if kind in KINDS else None
+        if found is None:
+            fail(404, 'NOT_FOUND', '설치 파일이 서버에 없습니다.')
+        path = found[0]
+        return FileResponse(path, media_type=MEDIA.get(path.suffix, 'application/octet-stream'), filename=path.name,
+                            headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
+    @app.get('/api/v1/system/apps/{kind}')
+    def download_app(kind: str, auth: Identity):
+        authorize(auth[0], 'O')
+        return send(kind)
+
+    @app.post('/api/v1/system/apps/{kind}/link', response_model=C.AppLink)
+    def app_link(kind: str, request: Request, auth: Identity):
+        authorize(auth[0], 'O')
+        if kind not in KINDS or app_file(root, kind) is None:
+            fail(404, 'NOT_FOUND', '설치 파일이 서버에 없습니다.')
+        exp = int(time.time()) + LINK_S
+        return C.AppLink(url=f'/api/v1/system/apps/{kind}/t/{exp}/{sign(kind, exp)}',
+                         expires_at=datetime.fromtimestamp(exp, timezone.utc))
+
+    @app.get('/api/v1/system/apps/{kind}/t/{exp}/{sig}')
+    def download_app_link(kind: str, exp: int, sig: str):
+        if kind not in KINDS or exp < time.time() or not hmac.compare_digest(sig, sign(kind, exp)):
+            fail(404, 'NOT_FOUND', '링크가 지났거나 맞지 않습니다.')
+        return send(kind)

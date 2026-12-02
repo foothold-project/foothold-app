@@ -1,0 +1,183 @@
+{
+  "$defs": {
+    "AppDownload": {
+      "additionalProperties": false,
+      "properties": {
+        "available": {
+          "title": "Available",
+          "type": "boolean"
+        },
+        "built_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Built At"
+        },
+        "filename": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Filename"
+        },
+        "kind": {
+          "enum": [
+            "mobile",
+            "pc"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "size": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Size"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Version"
+        }
+      },
+      "required": [
+        "kind",
+        "available",
+        "version",
+        "built_at",
+        "size",
+        "filename"
+      ],
+      "title": "AppDownload",
+      "type": "object"
+    },
+    "RobotVersion": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Agent Version"
+        },
+        "firmware": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Firmware"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "robot_id": {
+          "format": "uuid",
+          "title": "Robot Id",
+          "type": "string"
+        },
+        "robot_model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Robot Model"
+        },
+        "seen_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "이 서버가 켜진 뒤 로봇 연결 프로그램이 마지막으로 hello 를 보낸 때. 없으면 null.",
+          "title": "Seen At"
+        }
+      },
+      "required": [
+        "robot_id",
+        "name",
+        "robot_model",
+        "firmware",
+        "agent_version",
+        "seen_at"
+      ],
+      "title": "RobotVersion",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/SystemInfo",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "apps": {
+      "items": {
+        "$ref": "#/$defs/AppDownload"
+      },
+      "title": "Apps",
+      "type": "array"
+    },
+    "robots": {
+      "items": {
+        "$ref": "#/$defs/RobotVersion"
+      },
+      "title": "Robots",
+      "type": "array"
+    },
+    "server_version": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Server Version"
+    }
+  },
+  "required": [
+    "server_version",
+    "apps",
+    "robots"
+  ],
+  "title": "SystemInfo",
+  "type": "object"
+}
