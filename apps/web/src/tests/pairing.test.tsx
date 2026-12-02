@@ -496,7 +496,8 @@ describe('PC 총괄 — 담당 넘기기(A9 · 운영자 화면에는 없음)', 
     await open('#/fleet', false); await seg('로봇 설정');
     const row = $('[data-u4-owner]')!, at = transfer().closest('[data-u4-transfer-row]')!;
     expect(at).not.toBeNull();
-    expect(at.previousElementSibling?.previousElementSibling).toBe(row);   // 담당 줄(이름칸 · 값칸) 바로 다음 칸
+    expect(at.previousElementSibling).toBe(row);   // 담당 줄 안 값 칸 바로 아래(점검표 B2.3: 한 줄 = .srow · 넘기기 목록도 그 줄 안)
+    expect(at.closest('.srow')?.getAttribute('data-u4-row')).toBe('담당');
     expect(at.compareDocumentPosition($('[data-u4-delete]')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // 변이 46d37007 P8 · 09115b96 U1: 이 칸에서는 펼침이 「담당」 줄 몫 · 넘기기 단추 줄은 인라인 display none(hidden 속성은 .fh-row display 에 짐)
     expect(btn('담당 넘기기', at)!.closest<HTMLElement>('.fh-row')!.style.display).toBe('none');

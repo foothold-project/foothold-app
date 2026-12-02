@@ -1031,55 +1031,48 @@ function Settings({ c, r }: { c: Ctx; r: Robot }) {
   const tree = useTree(c.cancel), loc = rt.get(r.id).state?.location ?? r.location ?? null, fp = floorsOf(tree.tree).find((x) => x.floor.id === loc?.floor_id);
   const world = fp ? `${fp.building.name} ${floorName(fp.floor.name)}` : '';
   const agentNow = r.unknown === 'summary' ? '확인 안 됨' : live ? '켜짐' : r.status ? '끊김' : '연결 전';
-  const lab = (t: string) => <span className="mu" style={{ fontWeight: 600 }}>{t}</span>;
+  // 한 줄 = 이름 | 값 · 줄마다 아래 선(시안 B2 m5 · m6 .kv 꼴 · 상세 칸과 같은 선 · 점검표 B2.3 · S05). more = 같은 줄 값 칸 아래(담당 넘기기 목록)
+  const row = (t: string, v: ReactNode, more?: ReactNode) => <div className="srow" data-u4-row={t}><span className="slab">{t}</span>{v}{more}</div>;
   return <div ref={box} role="group" aria-label={own ? '내 로봇 관리' : '로봇 설정'} {...(own ? { 'data-manage': '' } : {})} data-u4-settings data-u4-kind={kind}>
     <div className="sgrp" data-u4-group="info">정보</div>
     <div className="mrow">
-      {lab('이름')}
-      {may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
+      {row('이름', may ? <input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '100%', boxSizing: 'border-box' }} name="name" maxLength={128} aria-label="로봇 이름"
         value={name} disabled={busy} onChange={(e) => setName(e.target.value)} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); }} data-u4-name />
-        : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>}
-      {lab('기체번호')}
-      <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>
-      {lab('담당')}
-      {admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
-        : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>}
-      {/* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */}
-      {admin && (r.sim || !!r.owner) && <><span aria-hidden="true" /><div style={{ minWidth: 0 }} data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div></>}
+        : <div className="fld" style={{ fontWeight: 800 }} translate="no">{r.name}</div>)}
+      {row('기체번호', <b className={simLook || r.serial ? 'sval' : 'sval mu2'} translate="no" data-u4-serial>{simLook ? <>시뮬 로봇<small>시뮬 서버</small></> : r.serial ? serialGroups(r.serial) : '연결 때 받음'}</b>)}
+      {row('담당', admin ? <div className="fld" role="button" tabIndex={0} onClick={owner} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); owner(); } }} data-u4-owner>{own ? '나' : ownerName(r)} · 담당자 바꾸기{CHEV}</div>
+        : <div className="fld" data-u4-owner>{own ? '나' : ownerName(r)}</div>,
+      /* 담당 넘기기 목록은 「담당」 줄 바로 아래 값 칸(reviewer b89d7c74 낮음 · 삭제 단추 밑에 따로 두지 않음). 펼침은 그 줄이 함 */
+      admin && (r.sim || !!r.owner) && <div className="smore" data-u4-transfer-row><TransferOwner r={r} refresh={c.refresh} cancel={c.cancel} bare /></div>)}
     </div>
     <div className="sgrp" data-u4-group="ops">운용</div>
     <div className="mrow">
-      {lab('운용 조')}
-      {admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
+      {row('운용 조', admin && r.shiftGroup !== undefined ? <Pick label="운용 조" disabled={busy} value={r.shiftGroup} onChange={(v) => setShift(v as ShiftGroup)} attrs={{ 'data-u4-shift': '' }}
         items={SHIFT_PICK.map(([value, label]) => ({ value, label }))} />
-        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>}
-      {lab('기본 걷기 모드')}
-      {r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
+        : <div className="fld" style={{ fontWeight: 800 }} data-u4-shift>{r.shiftGroup === undefined ? '기본값' : SHIFT_PICK.find(([g]) => g === r.shiftGroup)?.[1]}</div>)}
+      {row('기본 걷기 모드', r.defaultGait === undefined ? <div className="fld mu2" data-u4-gait>기본값</div>
         : <div className="seg2 gait4" role="radiogroup" aria-label="기본 걷기 모드" aria-disabled={!may || busy || undefined} title={may ? undefined : not} data-u4-gait>
           {/* 값 없음(null) = 기본 운행 모드 START 로 보임(팀장 14:52 「기본 운행 모드는 START」 · 조정 17:33). 고른 칸을 다시 눌러도 그대로 */}
           {GAITS.map((x) => { const on = (r.defaultGait ?? 'start') === x.g; return <span key={x.g} className={on ? 'on' : undefined} role="radio" aria-checked={on} tabIndex={may ? 0 : -1} data-u4-gait-pick={x.g}
-            onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>}
-      {lab('속도 한도')}
-      {r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
+            onClick={() => (!may ? why(not) : !busy && !on && setGait(x.g))} onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && may && !busy) { e.preventDefault(); if (!on) setGait(x.g); } }}>{x.name}</span>; })}</div>)}
+      {row('속도 한도', r.maxSpeed === undefined ? <div className="fld mu2" data-u4-limit data-a23="speedcap">기본값</div>
         : speedWhy ? <b className="sval" aria-disabled="true" title={speedWhy} data-u4-limit data-a23="speedcap">{r.maxSpeed == null ? '기본' : `${r.maxSpeed} m/s`}
           <small data-u4-limit-why>{speedWhy}</small></b>
         : <div className="sspd"><input className="fld" style={{ fontWeight: 800, font: 'inherit', fontSize: '15px', color: 'inherit', width: '180px', boxSizing: 'border-box' }} type="number" inputMode="decimal"
           min={SPEED_MIN} max={SPEED_MAX} step={0.1} placeholder="기본" aria-label="속도 한도 m/s(비우면 기본)" value={speed} disabled={busy}
           onChange={(e) => setSpeed(e.target.value)} onBlur={(e) => saveSpeed(e.currentTarget)} onKeyDown={(e) => { if (e.key === 'Enter') saveSpeed(e.currentTarget); }} data-u4-limit data-a23="speedcap" />
-          <span className="mu2" style={{ fontSize: '13px' }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>}
-      {lab('충전 자리')}
-      <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
-        save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />
+          <span className="mu2" style={{ fontSize: '13px' }}>{SPEED_MIN} ~ {SPEED_MAX} m/s</span></div>)}
+      {row('충전 자리', <ChargePoseField pose={r.chargePose} may={may} why={not} busy={busy} cancel={c.cancel}
+        save={(p) => run(() => api.saveRobot(r.id, { charge_pose: p }, c.cancel), p ? '충전 자리를 저장했습니다.' : '충전 자리를 지웠습니다. 복귀는 임무 출발점으로 갑니다.')} />)}
     </div>
     <div className="sgrp" data-u4-group="link">연결</div>
     <div className="mrow">
-      {simLook ? <>{lab('시뮬 세계')}<b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b></>
-        : <>{lab('현장 Wi-Fi')}<div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '연결 방식 받기 전'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
+      {simLook ? row('시뮬 세계', <b className="sval" data-u4-world>{world || (loc ? '지도 모름' : '위치 없음')}<small>시뮬 서버</small></b>)
+        : row('현장 Wi-Fi', <div className="sline"><b className="sval" data-u4-wifi>{linkName ?? '연결 방식 받기 전'}<small>{live ? '지금 연결됨' : '지금 연결 안 됨'}</small></b>
           {/* 「Wi-Fi 바꾸기」(팀장 16:38 · 조정 17:10): 실기 로봇 추가 Wi-Fi 시안 4차와 같은 QR 흐름(wifichange.tsx). 담당 · 총괄만 */}
           <button type="button" className="btns" style={{ height: '40px', padding: '0 16px', fontSize: '13.5px', whiteSpace: 'nowrap' }} aria-disabled={!may || undefined} title={may ? undefined : not}
-            onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div></>}
-      {lab('foothold-robot')}
-      <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>
+            onClick={() => (may ? (setMsg(null), setWifi(true)) : why(not))} data-u4-wifi-change>Wi-Fi 바꾸기</button></div>)}
+      {row('foothold-robot', <b className="sval" data-u4-agent>{agentNow}<small>판은 설정 › 시스템{!live && r.status ? ` · 마지막 확인 ${r.seenAt}` : ''}</small></b>)}
     </div>
 {wifi && <WifiChange robot={r.id} name={r.name} cancel={c.cancel} close={(moved) => {
       setWifi(false);

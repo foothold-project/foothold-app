@@ -60,5 +60,8 @@ describe('W25 관제 머리줄 「전면 보기」 · 세로선', () => {
     expect(u5Css).not.toContain('.u5[data-view="map"] .tb .tbr{');   // A1: 지도 보기도 같은 열(「로봇 탭에서 열기」 = .flipb 꼴 · 왼쪽 끝 = 오른쪽 칸 왼쪽 선)
     expect(rule('.u5 .tb .tbr .flipb,.u5 .tb .tbr .tgl')).toBe('padding:0 10px');   // 「뒤 시점 보기」 일 때도 세 칸이 380 안에(화면 확인: 14 px 그대로면 382 로 넘침)
     expect(g.getAttribute('style')).toBeNull();   // 옛 인라인 margin-left:auto 묶음 꼴은 지움(변수 한 곳)
+    // 점검표 A1.3(12/03): 지도 보기 「로봇 탭에서 열기」 · 데모 표시 · 범위 세 칸도 380 안(1440 x 900 실측 넘침 14 px → 0)
+    expect(rule('.u5 .tb .tbr .openb')).toContain('padding:0 6px');
+    expect(rule('.u5 .tb .tbr .seg2 span')).toBe('padding:0 9px');
   });
 });
