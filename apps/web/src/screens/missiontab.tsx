@@ -345,7 +345,7 @@ export function usePlan(x: Scenario | undefined, cancel?: AbortSignal) {
             setClash(ids); setMsg({ text: '같은 로봇의 다른 일정과 겹칩니다. 오늘 일정에 표시한 막대를 피해 시각이나 로봇을 바꾸세요.' }); setDn((k) => k + 1); }
           else setMsg({ text: `일정에 넣지 못했습니다. ${e.message}` }); });
   };
-  return { start, end, ok, past, nowM, late, setStart: (v: string) => setTimes([v, end]), setEnd: (v: string) => setTimes([start, v]), rid, setRid, gait, setGait,
+  return { start, end, ok, past, nowM, late, setStart: (v: string) => setTimes(([, e]) => [v, e]), setEnd: (v: string) => setTimes(([st]) => [st, v]), rid, setRid, gait, setGait,
     avail, availErr, est, estErr, slots, dayErr, clash, msg, busy, add, again: () => setDn((k) => k + 1), made: made?.id ?? null };
 }
 export type Plan = ReturnType<typeof usePlan>;

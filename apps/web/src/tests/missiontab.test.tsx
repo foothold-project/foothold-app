@@ -30,6 +30,13 @@ vi.mock('three', async (orig) => {
   class GL { domElement = document.createElement('canvas'); outputColorSpace = ''; shadowMap = { enabled: false, type: 0 }; setPixelRatio() {} setSize() {} dispose() {} forceContextLoss() {} render() {} }
   return { ...t, WebGLRenderer: function (this: unknown, ...a: unknown[]) { return fake3.on ? new GL() : new (t.WebGLRenderer as unknown as new (...x: unknown[]) => object)(...a); } };
 });
+// 임무 지도 3D 의 GLB 읽기도 가짜로: 지도 카드(Map3D)와 같은 때 GLTFLoader 를 두 번째로 import 하면 vitest 가 진짜를 돌려줌(mock 이 첫 번만 걸림)
+vi.mock('../screens/map3d', async (orig) => {
+  const m = await orig<typeof import('../screens/map3d')>();
+  const T = await import('three');
+  const scene = () => { const g = new T.Group(), b = new T.Mesh(new T.BoxGeometry(5, 1.4, 4), new T.MeshBasicMaterial()); b.position.set(1.5, 0.7, 0); g.add(b); return g; };
+  return { ...m, decodeMapModel: (buf: ArrayBuffer) => (fake3.on ? Promise.resolve(scene()) : m.decodeMapModel(buf)) };
+});
 vi.mock('three/examples/jsm/loaders/GLTFLoader.js', async (orig) => {
   const m = await orig<typeof import('three/examples/jsm/loaders/GLTFLoader.js')>();
   const T = await import('three');
@@ -182,24 +189,24 @@ describe('임무 탭(W2)', () => {
   });
 
   // 시안 u15_2: 배정 · 실행은 오늘 일정 칸을 눌러 «실제 로봇 시작 전 점검» 창에서. 로봇은 그 칸의 로봇(sl2 = 시뮬 r2 · s2 배정 없음, sl1 = 실기 r1 · s2 ACTIVE)
-  const preflight = async (slotId: string) => { await click($(`[data-slot="${slotId}"]`)); await click($('[data-preflight]')); expect($('[data-preflight-box]')).toBeTruthy(); };
-  it('u6_8: 오늘 일정 칸을 누르면 오른쪽에 그 칸의 시각 · 로봇을 읽기로 보이고 「새로 넣기 ›」 로 돌아감', async () => {
+  // B4 s5(12/02): 칸을 누르면 오른쪽 칸이 바로 시작 전 점검(창 없음 · 「팝업이 뒤에 뜨는」 일 없음) · 「지금 시작」 하나가 막힌 관문을 차례로 풂
+  const dayView = async () => { if ($('[data-span="day"]')?.getAttribute('aria-pressed') !== 'true') await click($('[data-span="day"]')); };
+  const preflight = async (slotId: string) => { await dayView(); await click($(`[data-slot="${slotId}"]`)); expect($('[data-preflight-box]')).toBeTruthy(); expect($('.dim')).toBeNull(); };
+  it('B4 s5: 오늘 일정 칸을 누르면 오른쪽 칸이 그 칸의 시작 전 점검(시각 · 로봇 · 점검 줄) · 닫기 = 일정에 추가로', async () => {
     await mount('#/missions');
     await click($('[data-slot="sl1"]'));
-    expect($('[data-slot-time="start"]')!.textContent).toBe('09:00'); expect($('[data-slot-time="end"]')!.textContent).toBe('10:00');
-    expect($('[data-scheduled-robot="r1"]')!.textContent).toContain('K-01');
+    const box = $('[data-preflight-box]')!;
+    expect(box.textContent).toContain('09:00 ~ 10:00'); expect(box.textContent).toContain('K-01');
     expect($('[data-robot="r1"]')).toBeNull();
-    expect($('[data-preflight]')).toBeTruthy();
-    await click($('[data-unpick]'));
-    expect($('[data-slot-time="start"]')).toBeNull(); expect($('[data-schedule-add]')).toBeTruthy();
+    await click($('[data-preflight-cancel]'));
+    expect($('[data-preflight-box]')).toBeNull(); expect($('[data-schedule-add]')).toBeTruthy();
   });
   it('다른 임무를 고르면 오늘 일정 상세를 닫고 새 임무를 일정에 넣는 칸을 보인다', async () => {
     await mount('#/missions');
     await click($('[data-slot="sl1"]'));
-    expect($('[data-side-name]')!.textContent).toBe(S2.name);
+    expect($('[data-preflight-box]')!.textContent).toContain(S2.name);
     await click($('[data-mission="s1"]'));
-    expect($('[data-scheduled-robot]')).toBeNull();
-    expect($('[data-slot-time="start"]')).toBeNull();
+    expect($('[data-preflight-box]')).toBeNull();
     expect($('[data-side-name]')!.textContent).toBe(S1.name);
     expect($('[data-schedule-add]')).toBeTruthy();
   });
@@ -207,69 +214,85 @@ describe('임무 탭(W2)', () => {
     let done!: () => void;
     assignReply = (b) => new Promise((ok) => { done = () => ok(new Response(JSON.stringify({ id: 'as9', robot_id: b.robot_id, scenario_id: b.scenario_id, scenario_version: b.scenario_version, status: 'ACTIVE' }), { status: 201, headers: { 'Content-Type': 'application/json' } })); });
     await mount('#/missions');
-    await preflight('sl1');   // r1 은 s2 에 이미 ACTIVE(as3) → 배정 단추 없음, 실기라 실행 못 함 까닭
-    expect($('[data-preflight-act]')).toBeNull();
+    await preflight('sl1');   // r1 은 s2 에 이미 ACTIVE(as3) → 배정 줄 초록, 실기라 실행 못 함 까닭 · 지금 시작 꺼짐(풀 관문 없음)
+    expect($('[data-ck="assign"]')!.dataset.ok).toBe('true');
     expect($('[data-preflight-why]')!.textContent).toContain('실기는 아직 화면에서 임무를 실행할 수 없습니다');
     expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);
     await click($('[data-preflight-cancel]'));
-    await preflight('sl2');   // r2(시뮬) · s2 배정 없음
-    expect($('[data-preflight-act]')!.textContent).toContain('이 로봇에 배정');
-    await click($('[data-preflight-act]'));
+    await preflight('sl2');   // r2(시뮬) · s2 배정 없음 → 지금 시작이 배정부터
+    expect($('[data-ck="assign"]')!.textContent).toContain('시작을 누르면 배정');
+    await click($('[data-preflight-go]'));
     const post = calls.filter((c) => c.method === 'POST' && c.path === '/assignments');
     expect(post).toHaveLength(1);
     expect(post[0].body).toEqual({ scenario_id: 's2', scenario_version: 1, robot_id: 'r2' });
     expect(post[0].key).toMatch(/^[0-9a-f-]{36}$/);
-    expect($('[data-preflight-why]')!.textContent).toContain('배정이 없습니다');   // 답 전엔 그대로
+    expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);   // 답 전엔 그대로 · 두 번 보내지 않음
     await act(async () => { done(); }); await flush();
-    expect($('[data-preflight-act]')!.textContent).toContain('조종권 잡기');   // 배정 뒤 다음 관문
-    expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);
+    expect($('[data-ck="assign"]')!.dataset.ok).not.toBe('false');   // 배정 뒤 다음 관문(조종권)으로
+    expect(calls.filter((c) => c.method === 'POST' && c.path === '/assignments')).toHaveLength(1);
   });
   it('로봇에 배정: 서버 거절(409 ASSIGNMENT_EXISTS)은 문구 한 줄 · 다음 관문으로 넘어가지 않음 · 답 못 받으면 다시 보낼 때 같은 key', async () => {
     let n = 0;
     assignReply = async () => (++n === 1 ? Promise.reject(new TypeError('network')) : new Response(JSON.stringify({ error: { code: 'ASSIGNMENT_EXISTS', message: '이미 배정되었거나 결재를 기다리는 시나리오 판입니다.', detail: {} } }), { status: 409, headers: { 'Content-Type': 'application/json' } }));
     await mount('#/missions');
     await preflight('sl2');
-    await click($('[data-preflight-act]'));
-    await click($('[data-preflight-act]'));
+    await click($('[data-preflight-go]'));
+    expect($('[data-preflight-why]')!.textContent).toContain('배정 요청의 답을 받지 못했습니다');   // 실패면 멈추고 그 글 · 다시 누를 수 있음
+    await click($('[data-preflight-go]'));
     const post = calls.filter((c) => c.method === 'POST' && c.path === '/assignments');
     expect(post).toHaveLength(2);
     expect(post[1].key).toBe(post[0].key);   // 같은 시도의 다시 보내기
     expect($('[data-preflight-why]')!.textContent).toContain('이미 배정되었거나 결재를 기다리는 시나리오 판입니다.');
-    expect($('[data-preflight-act]')!.textContent).toContain('이 로봇에 배정');
+    expect($('[data-ck="assign"]')!.dataset.ok).toBe('false');
   });
   it('로봇에 배정: 담당 로봇이 아닌 운영 관리자는 배정 단추 대신 까닭 한 줄 · 보내지 않음', async () => {
     await mount('#/missions', 'u-park');
     await preflight('sl2');
-    expect($('[data-preflight-act]')).toBeNull();
+    expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);
     expect($('[data-preflight-why]')!.textContent).toContain('배정은 담당 로봇에만 할 수 있습니다');
     expect(calls.some((c) => c.method === 'POST' && c.path === '/assignments')).toBe(false);
   });
   it('u15_2(W6 1130): 로봇 목록에 없는 로봇의 칸 · 목록에 없는 임무의 칸 = 실제 로봇 시작 전 점검 꺼짐 + 까닭 한 줄(눌러도 아무 일 없는 단추 금지)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl7', 'r99', 'CONFIRMED', 11, 0, 11, 30, 's2'), slot('sl6', 'r2', 'CONFIRMED', 12, 0, 12, 30, 's77')];
-    await mount('#/missions');
+    await mount('#/missions'); await dayView();
     await click($('[data-slot="sl7"]'));
     const b = $<HTMLButtonElement>('[data-preflight]')!;
     expect(b.disabled).toBe(true);
     expect($('[data-pre-why]')!.textContent).toBe(PRE_NO_ROBOT);
-    await click(b); expect($('[data-preflight-box]')).toBeNull();
+    expect($('[data-preflight-box]')).toBeNull();
     await click($('[data-slot="sl6"]'));
     expect($<HTMLButtonElement>('[data-preflight]')!.disabled).toBe(true);
     expect($('[data-pre-why]')!.textContent).toBe(PRE_NO_SCEN);
-    await click($('[data-slot="sl1"]'));   // 찾을 수 있는 칸은 그대로 켜짐 · 까닭 없음
-    expect($<HTMLButtonElement>('[data-preflight]')!.disabled).toBe(false); expect($('[data-pre-why]')).toBeNull();
+    await click($('[data-slot="sl1"]'));   // 찾을 수 있는 칸은 점검 칸 · 까닭 없음
+    expect($('[data-preflight-box]')).toBeTruthy(); expect($('[data-pre-why]')).toBeNull();
     for (const k of [PRE_NO_ROBOT, PRE_NO_SCEN]) expect([k, /[가-힣]/.test(en(k) ?? '가')]).toEqual([k, false]);
+  });
+  it('B4 s4 새로 넣기: 일정 빈 곳 누름 = 그 로봇 · 지금부터의 빈 시간 · 시작은 누른 칸 · 다 지난 빈 곳은 아무 일 없음', async () => {
+    fresh(); srv.slots = [...srv.slots, slot('sl8', 'r1', 'CONFIRMED', 6, 0, 7, 0, 's1')];   // 지금 08:05 · r1 = 06~07 · 09~10 · 15~15:20
+    await mount('#/missions'); await dayView();
+    const g = $<HTMLElement>('[data-day-grid]')!, W = 1136, H = 400;
+    vi.spyOn(g, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
+    Object.defineProperty(g, 'clientWidth', { configurable: true, value: W }); Object.defineProperty(g, 'clientHeight', { configurable: true, value: H });
+    const y = parseFloat($<HTMLElement>('[data-slot="sl1"]')!.style.top) + 4, xOf = (h: number, m = 0) => 78 + ((h * 60 + m) / (24 * 60)) * (W - 112);
+    await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: xOf(5), clientY: y })); }); await flush();
+    expect($('[data-ins-gap]')).toBeNull();   // 00:00 ~ 06:00 은 다 지남
+    await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: xOf(11, 2), clientY: y })); }); await flush();
+    expect($('[data-ins-gap]')!.textContent).toContain('10:00 ~ 15:00');
+    expect($('[data-side-name]')!.textContent).toContain('K-01 · 11:00 부터');
+    expect($<HTMLInputElement>('[data-start]')!.value).toBe('11:00');   // 시작 · 마감을 한 번에 바꿔도 시작이 지난 값으로 돌아가지 않음
+    await act(async () => { g.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: xOf(7, 30), clientY: y })); }); await flush();
+    expect($('[data-ins-gap]')!.textContent).toContain('08:10 ~ 09:00');   // 지난 자리를 눌러도 빈 시간은 지금부터
   });
   it('지금 실행(u15_2): 점검 줄 넷(연결 · 조종권 · 로봇 상태 · 시작 자리) · 조종권 없으면 조종권 잡기로 이음 · 취소 = 창 닫힘(u6_8)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl9', 'r2', 'CONFIRMED', 11, 0, 11, 30, 's1')];   // r2 · s1 ACTIVE(as1)
     await mount('#/missions');
     await preflight('sl9');
-    expect($$('[data-ck]').map((e) => e.dataset.ck)).toEqual(['link', 'lease', 'state', 'start']);
-    expect($('[data-ck="lease"]')!.dataset.ok).toBe('false');
-    expect($('[data-preflight-act]')!.textContent).toContain('조종권 잡기');
-    expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(true);
+    expect($$('[data-ck]').map((e) => e.dataset.ck)).toEqual(['link', 'assign', 'state', 'start', 'lease']);
+    expect($('[data-ck="lease"]')!.dataset.ok).toBe('wait');
+    expect($('[data-ck="lease"]')!.textContent).toContain('시작을 누르면 이 실행이 잡음');
+    expect($<HTMLButtonElement>('[data-preflight-go]')!.disabled).toBe(false);   // 조종권은 지금 시작이 잡음(R-04)
     await click($('[data-preflight-cancel]'));
     expect($('[data-preflight-box]')).toBeNull();
-    expect($('[data-slot="sl9"]')!.className).toContain('u6-made');   // 누른 칸 그대로(u6_8)
   });
   it('탭 열림: 세 칸(목록 · 지도 · 일정 칸) + 오늘 일정, 첫 임무를 펼쳐 할 일 번호와 끝 동작', async () => {
     await mount('#/missions');
@@ -319,15 +342,14 @@ describe('임무 탭(W2)', () => {
   });
   it('모의 실행: 혼잡 줄 = 일정 시간과 오늘 혼잡 시간이 겹치는지 · 기준 칸 중복 = dup_inspect_min · 혼잡 = 오늘 혼잡 시간', async () => {
     const today = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'][new Date().getDay()];
-    srv.org = { battery_low_pct: 20, dup_inspect_min: 240, busy_hours: [{ day: today, start: '10:00', end: '10:45', label: '점심' }] };
-    await mount('#/missions');
-    await setTime('end', '11:00'); await setTime('start', '10:30');
-    await click($('[data-rehearse]')); await flush();
-    expect($('[data-chk="혼잡"] .v')!.textContent).toBe('겹침 · 점심 10:00~10:45');
+    srv.org = { battery_low_pct: 20, dup_inspect_min: 240, busy_hours: [{ day: today, start: '08:00', end: '08:45', label: '점심' }] };
+    keptMission.rehearse = { floor: 'f1', version: 'v1' };   // B4: 한 임무 모의 실행은 지도 탭 「이 지도로 모의 실행」 길(일정 칸 모의 실행 단추는 하루 모의 실행)
+    await mount('#/missions'); await flush();
+    expect($('[data-chk="혼잡"] .v')!.textContent).toBe('겹침 · 점심 08:00~08:45');
     expect($('[data-chk="중복"] .v')!.textContent).toBe('서버에 값 없음');   // 점검 기록 판정은 서버 몫(아직 없음)
     const basis = $('[data-rehearse-basis]')!.textContent!;
     expect(basis).toContain('4 시간 안에 다시 점검하면 겹침');
-    expect(basis).toContain('오늘 1 번 · 점심 10:00~10:45');
+    expect(basis).toContain('오늘 1 번 · 점심 08:00~08:45');
   });
   it.each(['#/mission/s2', '#/mission?scenario_id=s2', '#/missions/s2'])('옛 주소 %s → 임무 탭에서 그 임무를 고름', async (h) => {
     await mount(h);
@@ -391,13 +413,13 @@ describe('임무 탭(W2)', () => {
     const q = last(calls.filter((c) => c.path === '/robots/availability'))!.q;
     expect(new Date(q.get('end')!).getTime() - new Date(q.get('start')!).getTime()).toBeGreaterThan(0);
     const row = (id: string) => $<HTMLButtonElement>(`[data-robot="${id}"]`)!;
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2']);   // D17: 두 대씩 · 옆으로 넘기기
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r1', 'r2', 'r3']);   // B4 s1: 세 대씩 · 옆으로 넘기기
     expect($('[data-u6-pager="로봇"] .lab')!.textContent).toBe('1 / 2');
     expect(row('r1').disabled).toBe(false); expect(row('r1').textContent).toContain('비어 있음'); expect(row('r1').textContent).toContain('86 %');
     expect(row('r2').disabled).toBe(true); expect(row('r2').textContent).toContain('가스 점검'); expect(row('r2').textContent).toContain('14:30까지');
+    expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');
     await click($('[aria-label="로봇 다음 쪽"]'));
-    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r3', 'r4']);
-    expect(row('r3').disabled).toBe(true); expect(row('r3').textContent).toContain('연결 전');   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
+    expect($$('[data-robot]').map((b) => b.dataset.robot)).toEqual(['r4']);   // 한 번도 연결된 적 없는 로봇(관제 칩과 같은 robotStatus)
     expect(row('r4').disabled).toBe(false); expect(row('r4').textContent).toContain('충전 중');
     // 시각을 바꾸면 그 시각으로 다시 묻는다
     await setTime('end', '23:50'); await setTime('start', '09:30');
@@ -493,9 +515,9 @@ describe('임무 탭(W2)', () => {
   });
 
   it('일정에 추가(POST /schedule/slots): 본문 · 성공이면 오늘 일정에 막대, 409 SCHEDULE_CONFLICT 면 겹치는 막대 표시 + 한 줄 까닭 · 넣은 뒤 실제 로봇 시작 전 점검', async () => {
-    await mount('#/missions');
+    await mount('#/missions'); await click($('[data-span="day"]'));
     expect($<HTMLButtonElement>('[data-schedule-add]')!.disabled).toBe(true);   // 로봇 · 걷기 모드 전
-    expect($<HTMLButtonElement>('[data-rehearse]')!.disabled).toBe(false);   // 모의 실행 = 시뮬 로봇(r2)으로 run.start
+    expect($<HTMLButtonElement>('[data-rehearse]')!.disabled).toBe(false);   // 모의 실행 = 하루 모의 실행(시뮬 로봇이 있어야)
     await setTime('end', '11:00'); await setTime('start', '10:30');
     srv.est = { ...EST, eta: at(10, 57) };
     await click($('[data-robot="r1"]')); await click($('[data-mode="START"]'));
@@ -515,12 +537,11 @@ describe('임무 탭(W2)', () => {
     expect($('[data-add-msg]')!.closest('.irow')?.getAttribute('data-tone')).toBe('done');   // 성공 = 끝남 단계(초록 · W126 섬 줄)   // mai 18:00 결정 2: 성공 알림 = 성공 색(빨간 판 · 빨간 테 아님)
     // 넣은 뒤 예상을 다시 받는다 · 방금 넣은 칸은 빼고(자기 칸과 겹침으로 나오지 않게)
     expect(last(calls.filter((c) => c.path === '/estimates'))!.body).toMatchObject({ robot_id: 'r1', gait: 'start', exclude_slot_id: 'new1' });
-    // 시안 u6_8: 방금 넣은 칸에 고리 · 단추는 «실제 로봇 시작 전 점검»(배정 · 실행 칸으로)
+    // 시안 u6_8 · B4 s5: 방금 넣은 칸에 고리 · 오른쪽 칸은 그 칸의 시작 전 점검
     expect($('[data-slot="new1"]')!.className).toContain('u6-made');
     expect($('[data-schedule-add]')).toBeNull();
-    await click($('[data-preflight]'));
-    expect($('[data-preflight-box]')!.textContent).toContain('K-01 실제 로봇으로 시작');   // u15_2 점검 창
-    await click($('[data-unpick]'));
+    expect($('[data-preflight-box]')!.textContent).toContain('K-01');
+    await click($('[data-preflight-cancel]'));
     expect($('[data-schedule-add]')).toBeTruthy();
     expect($('[data-preflight-box]')).toBeNull();
     expect($('[data-slot="new1"]')).toBeTruthy();
@@ -534,7 +555,8 @@ describe('임무 탭(W2)', () => {
       await mount('#/missions');
       expect($('[data-side-name]')!.textContent).toBe('공정 순찰 A');
       expect($('[aria-label="임무 목록"]')!.textContent).not.toContain('작은 창고');
-      expect($('[data-slot="legacy-slot"]')!.getAttribute('aria-label')).toBe('작은 창고 · 옛 임무');
+      expect($('[data-slot="legacy-slot"]')).toBeNull();   // B4 s1: 오늘 일정은 고른 지도(층)의 것만 · 다른 지도 칸은 지우지 않고 그 지도에서 보임
+      expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
       await click($('[data-new-mission]'));
       expect($('[data-setup-map="f1"]')).toBeTruthy();
       expect($('[data-setup-map="legacy-floor"]')).toBeNull();
@@ -544,8 +566,8 @@ describe('임무 탭(W2)', () => {
   });
 
   it('u6_7 (mai 11/30 18:00 결정 1): 모의 실행을 끝내고 나가도 시뮬 로봇을 세우지 않음 · 「그 자리에 세웠습니다」 띠 없음 · 조종권만 반납(hidden 안 보냄)', async () => {
-    await mount('#/missions');
-    await click($('[data-rehearse]')); await flush();
+    keptMission.rehearse = { floor: 'f1', version: 'v1' };
+    await mount('#/missions'); await flush();
     const w = FakeWS.last;
     act(() => { w.open(); w.recv(lease('r2', { id: 'u-kim', name: '김OO' }, 'L9')); w.recv(state('r2', { latched: false, run: { run_id: 'run-x', status: 'COMPLETED', progress: { done: 2, total: 2 } } as never })); });
     await flush();
@@ -572,17 +594,16 @@ describe('임무 탭(W2)', () => {
     keptMission.robot = 'r4';
     await mount('#/missions', 'u-kim', R);
     hashAgain('#/missions'); await flush(); await flush();
-    await click($('[data-rehearse]')); await flush();
+    act(() => { keptMission.rehearse = { floor: 'f1', version: 'v1' }; }); hashAgain('#/missions'); await flush(); await flush();
     expect($('[data-progress]')!.getAttribute('data-progress')).toBe('r4');
   });
   it('시안 u6_6 모의 실행: 위 띠에 배속 · 배속 칸 고른 값과 같음 · 아래 진행 칸에 일정 시작 ~ 끝 시간 눈금 넷', async () => {
-    await mount('#/missions');
-    await setTime('end', '11:00'); await setTime('start', '10:30');
-    await click($('[data-rehearse]')); await flush();
+    keptMission.rehearse = { floor: 'f1', version: 'v1' };
+    await mount('#/missions'); await flush();
     expect($('[data-band]')!.textContent).toContain('모의 실행 · 시뮬 · 1 배');
     expect($('[data-band] .u6-bandsub')!.style.color).toBe('');   // 덧글 색은 판별 칸에서
     expect($('[data-locked] .on')!.textContent).toBe('1 배');
-    expect($$('[data-ticks] span span').map((e) => e.textContent)).toEqual(['10:30', '10:40', '10:50', '11:00']);
+    expect($$('[data-ticks] span span').map((e) => e.textContent)).toEqual(['08:30', '08:40', '08:50', '09:00']);
     expect(calls.filter((c) => c.method !== 'GET' && !['/scenarios/preview', '/estimates'].includes(c.path))).toEqual([]);   // 화면만 열고 보내지 않음
   });
   it('값이 없을 때 「없음 분」 · 「없음 %」 가 나오지 않음: 새 임무 걷기 모드는 「예상 시간 · 미확인」, 편집기 이 임무 칸은 단위를 뺌', async () => {
@@ -669,7 +690,7 @@ describe('임무 탭(W2)', () => {
     fresh(); srv.slots = [...srv.slots, { ...slot('sl9', 'r1', 'CONFIRMED', 0, 0, 23, 50), run_id: 'run2', run_state: 'STARTED' }];
     const robots: Robot[] = [...ROBOTS.slice(0, 2), { ...ROBOTS[2], online: true, status: 'RUNNING', run: { id: 'run1', status: 'MOVING', scenario_name: '야간 순찰', progress: { done: 1, total: 2 }, assignment_id: null, scenario_version_id: null } },
       { ...ROBOTS[0], id: 'r4', name: 'K-04', run: { id: 'run2', status: 'MOVING', scenario_name: '공정 순찰', progress: { done: 1, total: 4 }, assignment_id: null, scenario_version_id: null } }];
-    await mount('#/missions', 'u-kim', robots); await flush();
+    await mount('#/missions', 'u-kim', robots); await flush(); await click($('[data-span="day"]'));
     expect(calls.filter((c) => c.path === '/runs/run1/history').length).toBe(1);
     expect(calls.filter((c) => c.path === '/runs/run2/history').length).toBe(0);   // 칸(sl9)이 그 실행을 이미 그림
     const b = $('[data-run="run1"]')!;
@@ -853,7 +874,7 @@ describe('임무 탭(W2)', () => {
 
   it('점검(MAINTENANCE) 칸: 배터리 교체와 다른 표지(k5) · 좁아도 글 대신 표지 · 범례에 「점검」 (Codex 702e285e)', async () => {
     fresh(); srv.slots = [...srv.slots, slot('sl4', 'r2', 'MAINTENANCE' as ScheduleSlot['kind'], 16, 0, 16, 10, null)];   // 다른 시험의 srv 를 바꾸지 않게 새로
-    await mount('#/missions');
+    await mount('#/missions'); await click($('[data-span="day"]'));
     const m = $('[data-slot="sl4"]')!, b = $('[data-slot="sl3"]')!;
     expect(m.className).toBe('bk k5');
     expect(b.className).toBe('bk k3');
@@ -865,7 +886,7 @@ describe('임무 탭(W2)', () => {
     expect(u6css).toMatch(/\.u6 \.bk\.k5,\s*\.u6 \.leg i\[data-leg="k5"\]\{[^}]*var\(--warn\)/);   // 기존 토큰(--warn) 띠 · 막대와 범례가 같은 규칙
   });
   it('오늘 일정(GET /schedule?day=&tz=): 로봇 줄마다 막대 · kind 별 모양 · 범례 한 줄 · 막대 이름은 임무 이름(배터리 교체는 그 말)', async () => {
-    await mount('#/missions');
+    await mount('#/missions'); await click($('[data-span="day"]'));
     const q = calls.find((c) => c.path === '/schedule')!.q;
     const d = new Date();
     expect(q.get('day')).toBe(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
@@ -875,8 +896,8 @@ describe('임무 탭(W2)', () => {
     expect(bar('sl2').closest('[data-day-robot]')!.getAttribute('data-day-robot')).toBe('r2');
     expect([bar('sl1').dataset.kind, bar('sl2').dataset.kind, bar('sl3').dataset.kind]).toEqual(['CONFIRMED', 'DRAFT', 'BATTERY_SWAP']);
     expect(bar('sl1').textContent).toBe('가스 점검'); expect(bar('sl3').textContent).toBe(''); expect(bar('sl3').getAttribute('aria-label')).toBe('배터리 교체');   // 시안: 배터리 교체 칸은 빗금만 · 이름은 aria-label
-    expect(Number(bar('sl1').dataset.x) * 100).toBeCloseTo((1 / 12) * 100, 1);   // 09:00 = 08~20 눈금의 1/12
-    expect($('[data-legend]')!.textContent).toBe('끝남진행 중예정작성 중배터리 교체점검');   // 점검(MAINTENANCE) 도 범례에(Codex 702e285e)   // 시안 범례(확정은 지금 시각으로 끝남 · 진행 중 · 예정)
+    expect(Number(bar('sl1').dataset.x) * 100).toBeCloseTo((9 / 24) * 100, 1);   // B4 하루 보기: 09:00 = 00~24 눈금의 9/24
+    expect($('[data-legend]')!.textContent).toBe('끝남진행 중예정작성 중배터리 교체점검8 시간하루');   // 점검(MAINTENANCE) 도 범례에(Codex 702e285e)   // 시안 범례(확정은 지금 시각으로 끝남 · 진행 중 · 예정)
     // 확정 칸 모양은 지금 시각(08:05) 기준: 09:00~10:00 = 예정 · 작성 중 = k2 · 배터리 교체 = k3
     expect([bar('sl1').className, bar('sl2').className, bar('sl3').className]).toEqual(['bk kp', 'bk k2', 'bk k3']);
   });
@@ -884,12 +905,12 @@ describe('임무 탭(W2)', () => {
   it('오늘 일정 칸 밖: 08~20 밖 일정이 있으면 눈금을 그 일정까지 넓혀 일정 N건 과 그린 막대 수가 같다', async () => {
     fresh();
     srv.slots = [...srv.slots, slot('late', 'r1', 'CONFIRMED', 21, 0, 21, 40), slot('early', 'r2', 'DRAFT', 6, 30, 7, 0)];
-    await mount('#/missions');
+    await mount('#/missions'); await click($('[data-span="day"]'));
     expect($('[data-day-count]')!.textContent).toBe('임무 5 건');
     expect($$('[data-slot]').length).toBe(5);
     for (const b of $$('[data-slot]')) { const l = Number(b.dataset.x) * 100, w = Number(b.dataset.w) * 100; expect(l).toBeGreaterThanOrEqual(0); expect(l + w).toBeLessThanOrEqual(100.001); }
     const ticks = $$('.u6-hour').map((x) => x.textContent);
-    expect(ticks[0]).toBe('06'); expect(last(ticks)).toBe('22');
+    expect(ticks[0]).toBe('00'); expect(last(ticks)).toBe('24');   // B4 하루 보기 = 00 ~ 24
   });
 
   it('지도: 경로 · 지점 번호 · 금지 구역 겹침(같은 구역 칸 판정) · 길이 · 미리 확인 한 줄, 지도 위 글자 둘까지', async () => {

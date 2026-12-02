@@ -1,0 +1,272 @@
+/** 임무 탭 B4(시안 /home/jay/data/foothold/pcapp-1430/B4-mission/mock s1 ~ s6 · 팀장 12/02 16:38 「이대로만 진행하면 perfect」).
+ *  s1 왼쪽 지도 카드 · 임무 줄 표지 / s2 지도 고르기(컬러 위에서 본 3D) / s3 렌트식 10 분 칸 / s5 시작 전 점검(오른쪽 칸 · 창 없음) / s6 하루 모의 실행.
+ *  꼴은 기존 임무 탭(.u6) 칸 · 단추 · 칩을 그대로 쓴다(.pane · .fld · .rob · .mseg · .btns · .btnp · .g · .ck · .chk · .bk). */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { MapVersion, Scenario, ScheduleSlot } from '../../../contracts/ts';
+import type { Mission } from '../../../contracts/ts';
+import type { Robot, User } from '../fake';
+import { floorName, type Place } from './maps';
+import { factoryDemo } from './mapbase';
+import { factoryFrame } from './u4/simcam';
+import { Map3D, modelOf } from './map3d';
+import { Thumb } from './mapthumb';
+import { GAIT_TABLE, hm, hourOf, taskSeconds, two, type Gait, type Plan, type Route } from './missiontab';
+import { IC, Ic, RouteStage, Why } from './missionsu6';
+import { useRunGate } from './missionsu6pre';
+import { useRouteView } from './missionsu6map3d';
+import { LOW_BAT, rehearseDay, robotsAt, type DayResult } from './dayrehearse';
+import { keepReport, rehearsalReport } from './rehearsereport';
+import { useToast } from '../proto/toasts';
+
+/** 임무 이름 「F-A 교대 순찰 · 공정 C · D」 → 표지 F-A · 제목 교대 순찰 · 자리 공정 C · D (설계 2 · 3 차 이름 규칙). 표지가 없으면 이름 그대로 */
+export function codeOf(name: string): { code: string | null; title: string; area: string } {
+  const m = /^([A-Z]{1,2}-[A-Z0-9]{1,3})\s+(.+)$/.exec(name.trim());
+  const rest = m ? m[2] : name.trim(), k = rest.indexOf(' · ');
+  return { code: m ? m[1] : null, title: k > 0 ? rest.slice(0, k) : rest, area: k > 0 ? rest.slice(k + 3) : '' };
+}
+/** 표지 칩(시안 s1 「F-A」): 기존 .u6-kind 와 같은 칩 꼴 · 테두리만 */
+export const Code = ({ c }: { c: string | null }) => (c ? <span className="u6-code" translate="no" data-code>{c}</span> : null);
+
+/** 임무 한 번 걸리는 «약» 분: 길이 ÷ 걷기 모드 속도(시뮬에서 잰 값) + 할 일 초. 할 일을 모르면 걷기만 */
+export function roughMin(x: Scenario, jobs: Record<string, Mission>, gait: Gait = 'start') {
+  if (!(x.est_distance_m > 0)) return null;
+  return Math.round((x.est_distance_m / GAIT_TABLE[gait].speed_mps + (taskSeconds(x.waypoints, jobs) ?? 0)) / 60);
+}
+
+/** s1 왼쪽 위 지도 카드: 컬러 썸네일 · 층 이름 · 현장 · 임무 수 · 로봇 수. 누르면 지도 칸이 지도 고르기로(s2) */
+export function MapCard({ place, v, missions, robots, open, onClick }: { place?: Place; v?: MapVersion | null; missions: number; robots: number; open: boolean; onClick: () => void }) {
+  return <button type="button" className={`u6-mapsel${open ? ' on' : ''}`} aria-expanded={open} onClick={onClick} data-map-card={place?.floor.id ?? ''}>
+    <span className="u6-mapsel-img"><Shot place={place} v={v} small /></span>
+    <span className="u6-mapsel-t"><b translate="no" data-floor-tag>{place ? floorName(place.floor.name) : '지도 없음'}</b>
+      <small className="num">{place ? `${place.site.name} · 임무 ${missions} · 로봇 ${robots}` : '승인된 지도가 없습니다'}</small></span>
+    <span className="u6-mapsel-k" aria-hidden="true"><Ic d={open ? <path d="m9 18 6-6-6-6" /> : <path d="m6 9 6 6 6-6" />} s={18} /></span>
+  </button>;
+}
+
+/** 컬러 위에서 본 지도(새 임무 지도 카드와 같은 Map3D still top bright · 팀장 「3D Top 뷰 컬러」). 모형이 없거나 못 그리면 썸네일 */
+function Shot({ place, v, small }: { place?: Place; v?: MapVersion | null; small?: boolean }) {
+  const [bad, setBad] = useState(false);
+  const factory = !!place && (factoryDemo(place) || (!!v && factoryFrame(v)));
+  if (v && modelOf(v) && !bad) return <span className="u6-shot" data-shot3d={small ? 'small' : 'card'}><Map3D key={v.id} v={v} still top bright robots={[]} factory={factory} missing={() => setBad(true)} /></span>;
+  return <Thumb id={place?.floor.approved_version_id} v={v ?? undefined} className="u6-mapimg" overview />;
+}
+
+export type MapCount = { missions: number; today: number; robots: number };
+/** s2 지도 고르기: 지도 칸 자리에서 7 지도 카드(4 칸 × 2 줄) + 지도 탭에서 새 현장 등록 */
+export function MapPick({ maps, cur, vers, count, pick, close }: { maps: Place[]; cur: string; vers: Record<string, MapVersion | null>; count: (floor: string) => MapCount; pick: (floor: string) => void; close: () => void }) {
+  // 지금 지도가 맨 앞(시안 s2 「지금」) · 일곱 칸 밖으로 밀려 안 보이는 일이 없게
+  const shown = [...maps.filter((p) => p.floor.id === cur), ...maps.filter((p) => p.floor.id !== cur)].slice(0, 7);
+  return <div className="u6-pick" aria-label="지도 고르기" data-map-pick>
+    <div className="row" style={{ gap: '12px', marginBottom: '14px' }}><span className="ttl">지도 고르기</span>
+      <span className="lab">고르면 이 칸이 그 지도 3D 로 바뀌고, 왼쪽 목록이 그 지도 임무로 바뀝니다</span>
+      <button type="button" className="btns" style={{ marginLeft: 'auto', height: '36px', padding: '0 16px' }} onClick={close} data-map-pick-close>닫기</button></div>
+    <div className="u6-pick-grid">
+      {shown.map((p) => { const on = p.floor.id === cur, n = count(p.floor.id), v = vers[p.floor.approved_version_id!];
+        return <button key={p.floor.id} type="button" className={`u6-pick-card${on ? ' on' : ''}`} aria-pressed={on} onClick={() => pick(p.floor.id)} data-pick-map={p.floor.id}>
+          <span className="u6-pick-img"><Shot place={p} v={v} />{on && <span className="g u6-now"><Ic d={IC.check} s={14} />지금</span>}</span>
+          <span className="u6-pick-t"><small translate="no">{p.site.name}</small><b translate="no">{floorName(p.floor.name)}</b>
+            <small className="num">임무 {n.missions} · 오늘 {n.today} 번 · 로봇 {n.robots}</small></span></button>; })}
+      <a className="u6-pick-card u6-pick-add" href="#/maps" data-pick-add><Ic d={IC.map} s={20} /><span>지도 탭에서 새 현장 등록</span></a>
+    </div>
+  </div>;
+}
+
+const M = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const T = (m: number) => `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`;
+/** s3 렌트식 시간 고르기: 10 분 칸 16 개(4 × 4). 처음 누른 칸 = 시작, 다음 칸 = 마감. 줄 그은 칸 = 고른 로봇이 바쁜 시간(오늘 일정) · 지난 시각 */
+export function TimeGrid({ p, robotName, busy, close }: { p: Plan; robotName?: string; busy: ScheduleSlot[]; close: () => void }) {
+  const [from, setFrom] = useState(() => Math.max(0, Math.min(24 * 60 - 160, Math.floor(M(p.nowM) / 10) * 10)));
+  const [first, setFirst] = useState<number | null>(null);
+  const cells = Array.from({ length: 16 }, (_, i) => from + i * 10);
+  const now = M(p.nowM), s = M(p.start), e = M(p.end);
+  const taken = (m: number) => busy.some((x) => { const a = hourOf(x.start) * 60, b = hourOf(x.end) * 60; return m + 10 > a && m < b; });
+  const click = (m: number) => {
+    if (first == null || m <= first) { setFirst(m); p.setStart(T(m)); if (m + 10 > e || e - m > 240) p.setEnd(T(m + 30)); return; }
+    p.setEnd(T(m + 10)); setFirst(null); close();
+  };
+  const day = new Date(), date = `${two(day.getMonth() + 1)}/${two(day.getDate())}`;
+  return <div data-time-grid>
+    <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 8px' }}><span className="lab">오늘 {date} · 10 분 칸</span>
+      <span className="row u6-pager" style={{ gap: '6px' }}><button type="button" className="btns" aria-label="앞 시간" disabled={from <= 0} onClick={() => setFrom((f) => Math.max(0, f - 160))}>‹</button>
+        <span className="lab num">{T(from)} ~ {T(from + 160)}</span>
+        <button type="button" className="btns" aria-label="다음 시간" disabled={from >= 24 * 60 - 160} onClick={() => setFrom((f) => Math.min(24 * 60 - 160, f + 160))}>›</button></span></div>
+    <div className="u6-tgrid">{cells.map((m) => { const off = m < now - 9 || taken(m), on = m >= s && m < e, edge = m === s || m === e - 10;
+      return <button key={m} type="button" className={`u6-tc${on ? (edge ? ' on' : ' in') : ''}${off ? ' off' : ''}`} disabled={off} aria-pressed={on} onClick={() => click(m)} data-tc={T(m)}>{T(m)}</button>; })}</div>
+    <p className="lab" style={{ marginTop: '8px', lineHeight: '1.5' }}>{first != null ? `시작 ${T(first)} · 마감 칸을 누르세요.` : '처음 누른 칸이 시작, 다음 칸이 마감.'}{robotName ? ` 줄 그은 칸은 ${robotName} 가 바쁜 시간.` : ' 줄 그은 칸은 지난 시각.'}</p>
+  </div>;
+}
+
+/** s5 시작 전 점검(오른쪽 칸 · 시뮬 · 데모 · 실기 같음). 창을 띄우지 않아 「팝업이 뒤에 뜨는」 일이 없다(R-05).
+ *  줄: 연결 · 배정 · 지도 판 · 로봇 상태 · 시작 자리 · 조종권(useRunGate 실제 값). 「지금 시작」 = 막힌 관문(배정 · 조종권 · 잠금)을 차례로 풀고 실행(R-04) */
+export function PreSide({ robot, scen, slot, user, cancel, close, place }: { robot: Robot; scen: Scenario; slot: ScheduleSlot; user: User; cancel?: AbortSignal; close: () => void; place?: Place }) {
+  const g = useRunGate(robot, scen, user, cancel);
+  const [want, setWant] = useState(false), tried = useRef('');
+  useEffect(() => { setWant(false); tried.current = ''; }, [robot.id, scen.id, slot.id]);
+  // 누른 뒤: 실행할 수 있으면 실행 · 막힌 관문의 단추가 있으면 한 번씩 누름 · 단추 없는 까닭이면 멈추고 까닭을 보임
+  useEffect(() => {
+    if (!want) return;
+    if (g.say) { setWant(false); return; }   // 관문 실패(배정 거절 · 조종권 실패 · 실행 거절)는 멈추고 그 글을 보임 · 다시 누르면 다시 시도
+    if (g.can) { setWant(false); g.go(); return; }
+    if (g.act && !g.act.busy && tried.current !== g.act.label) { tried.current = g.act.label; g.act.run(); return; }
+    if (!g.act && !g.sending && g.why && !/확인하는 중/.test(g.why)) setWant(false);
+  }, [want, g.can, g.act?.label, g.act?.busy, g.why, g.sending, g.say]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const { code, title } = codeOf(scen.name), started = !!g.own;
+  const rows: { key: string; ok: boolean | null; label: string; text: string }[] = [
+    ...g.rows.filter((r) => r.key === 'link'),
+    { key: 'assign', ok: g.assigned && g.mapReady && !g.mapMismatch, label: '배정 · 지도 판', text: g.assigned ? `${robot.name} 에 배정됨${place ? ` · ${floorName(place.floor.name)}` : ''}` : g.why.includes('배정') ? '배정 없음 · 시작을 누르면 배정' : '배정을 확인하는 중' },
+    ...g.rows.filter((r) => r.key === 'state' || r.key === 'start'),
+    { key: 'lease', ok: g.lease ? true : null, label: '조종권', text: g.lease ? '나 · 다른 사람 없음' : (g.rows.find((r) => r.key === 'lease')?.text ?? '') + ' · 시작을 누르면 이 실행이 잡음' },
+  ];
+  return <div className="pane u6-schedule-side" style={{ left: '1524px', top: '80px', width: '372px', height: '608px', padding: '20px' }} aria-label="시작 전 점검" data-preflight-box>
+    <div className="row" style={{ justifyContent: 'space-between' }}><div className="lab">시작 전 점검 · 시뮬 · 데모 · 실기 같음</div>
+      <button type="button" className="lab u6-link" aria-label="점검 닫기" onClick={close} data-preflight-x>‹</button></div>
+    <div className="ttl u6-schedule-name row" style={{ marginTop: '4px', gap: '8px' }}><Code c={code} /><span translate="no">{title} · <span data-scheduled-robot={robot.id}>{robot.name}</span></span></div>
+    <div className="lab num" style={{ marginTop: '4px' }}>{hm(slot.start)} ~ {hm(slot.end)}{slot.gait ? ` · ${({ classic: 'Classic', sport: 'Sports', start: 'START', ame2: 'AME-2' } as Record<string, string>)[slot.gait]}` : ''}</div>
+    <div style={{ marginTop: '10px' }}>{rows.map((r, i) => <div key={r.key} className="ck u6-ck2" data-ck={r.key} data-ok={r.ok ?? 'wait'}>
+      <span className={`o${r.ok ? '' : ' w'}${r.ok == null ? ' n' : ''}`}>{r.ok ? <Ic d={IC.check} /> : r.ok == null ? <b className="num">{i + 1}</b> : '!'}</span>
+      <span className="u6-ck2-t"><b>{r.label}</b><em className={r.ok === false ? 'up' : undefined}>{r.text}</em></span></div>)}</div>
+    <div className="u6-whyslot"><p className={`lab u6-why${g.say ? ' bad' : ''}`} role={g.say ? 'alert' : 'status'} data-preflight-why>{g.say || (started ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.` : want ? '시작하는 중…' : g.can ? '' : g.why)}</p></div>
+    <div className="row u6-schedule-actions">
+      <button type="button" className="btns" style={{ flex: 'none', width: '118px', height: '52px', fontSize: '14.5px' }} onClick={close} data-preflight-cancel>닫기</button>
+      <button type="button" className="btnp" style={{ flex: '1', height: '52px', fontSize: '15.5px' }} disabled={started || want || g.sending || (!g.can && !g.act)} onClick={() => { tried.current = '';
+        // 지난 실패 글(g.say)이 남아 있으면 효과가 바로 멈추므로, 막힌 관문 단추를 여기서 한 번 누름(같은 시도면 같은 key 로 다시 보냄)
+        if (g.say && g.act && !g.act.busy) { tried.current = g.act.label; g.act.run(); }
+        setWant(true); }} data-preflight-go><Ic d={IC.play} />{started ? '시작함' : g.sending || want ? '시작하는 중…' : '지금 시작'}</button></div>
+  </div>;
+}
+
+/** s6 하루 모의 실행: 오늘 이 지도 일정 전체(로봇 n 대)를 배속으로 재생 · 지금까지 점검 · 로봇마다 맡은 양 · 아래 시각 줄.
+ *  계산은 dayrehearse(서버 일정 · 임무 지점 · 걷기 모드 속도). 끝나면 예행 보고서(rehearsereport 형식)를 이 브라우저에 쌓는다. 보고서 화면은 팀장 시안 논의 뒤 */
+export const DAY_SPEEDS = [1, 10, 60] as const;
+export function DayRehearse({ slots, scens, robots, route, floor, mapName, draft, close }: { slots: ScheduleSlot[]; scens: Scenario[]; robots: Robot[]; route: Route; floor: string; mapName: string;
+  /** 오른쪽 칸에서 고르던 칸(아직 넣지 않음)도 함께 돌림 */ draft?: ScheduleSlot | null; close: () => void }) {
+  const byId = useMemo(() => new Map(scens.map((x) => [x.id, x])), [scens]);
+  const mine = useMemo(() => [...slots, ...(draft ? [draft] : [])].filter((s) => s.scenario_id && byId.get(s.scenario_id)?.floor_ids[0] === floor), [slots, draft, byId, floor]);
+  const res = useMemo(() => rehearseDay(mine, (id) => byId.get(id)), [mine, byId]);
+  const name = (id: string) => robots.find((r) => r.id === id)?.name ?? '로봇';
+  const day0 = useMemo(() => { const d = new Date(res.from || Date.now()); d.setHours(6, 0, 0, 0); if (res.from && res.from < d.getTime()) d.setHours(0); return d.getTime(); }, [res.from]);
+  const day1 = day0 + 24 * 3600_000;
+  // 재생은 첫 출동 5 분 전부터(빈 새벽을 돌리지 않음) · 시각 줄은 하루 그대로
+  const t0 = res.from ? Math.max(day0, res.from - 5 * 60_000) : day0;
+  const [t, setT] = useState(t0), [speed, setSpeed] = useState<number>(60), [run, setRun] = useState(true), [saved, setSaved] = useState(false);
+  useEffect(() => { setT(t0); }, [t0]);
+  useEffect(() => {
+    if (!run) return;
+    let raf = 0, last = 0;
+    const step = (now: number) => { const dt = last ? Math.min(0.25, (now - last) / 1000) : 0; last = now;
+      setT((x) => { const y = Math.min(day1, x + dt * 1000 * speed); if (y >= day1) setRun(false); return y; }); raf = requestAnimationFrame(step); };
+    raf = requestAnimationFrame(step); return () => cancelAnimationFrame(raf);
+  }, [run, speed, day1]);
+  const done = t >= day1;
+  useToast('day-rehearse-saved', saved ? <span data-tone="ok" data-report-saved><Ic d={IC.doc} s={18} />예행 보고서 저장 · 오늘 일정 {res.runs.length} 회</span> : null);
+  useEffect(() => {
+    if (!done || saved) return;
+    const d = new Date(day0), key = `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;   // 이 브라우저 시각의 날(UTC 날짜는 06:00 KST 가 전날로 감)
+    const id = `reh-${floor}-${key}-${Date.now()}`;
+    setSaved(keepReport(rehearsalReport(res, { id, day: key, floor, speed, names: name })));
+  }, [done]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const seen = <X extends { t: number }>(l: X[]) => l.filter((c) => c.t <= t);
+  const conf = seen(res.conflicts), dock = seen(res.dock), lowNow = res.runs.filter((r) => r.end <= t && r.endBattery < LOW_BAT).length;
+  const rows = [...new Set(res.runs.map((r) => r.robot))].sort((a, b) => name(a).localeCompare(name(b))), max = Math.max(1, ...res.loads.map((l) => l.hours));
+  const last = conf[conf.length - 1], clock = (ms: number) => { const d = new Date(ms); return `${two(d.getHours())}:${two(d.getMinutes())}`; };
+  const fx = (ms: number) => (ms - day0) / (day1 - day0);
+  const loadRange = res.loads.length ? `많게 ${Math.max(...res.loads.map((l) => l.hours))} · 적게 ${Math.min(...res.loads.map((l) => l.hours))} 시간` : '';
+  return <>
+    <div className="band" data-band><Ic d={IC.play} />모의 실행 중 · 시뮬 · {speed} 배<span className="u6-bandsub">실제 로봇은 움직이지 않습니다</span></div>
+    <div className="map" style={{ left: '24px', top: '124px', width: '1486px', height: '700px', border: '1.5px dashed rgba(159,182,255,.5)' }} aria-label="하루 모의 실행 지도" data-day-map>
+      <div className="stage" style={{ inset: 0 }}><RouteStage x={scens.find((s) => s.floor_ids[0] === floor)} route={route} rehearse bare cam3={{ view: 'tilt', pts: res.legs.flatMap((l) => l.pts) }}>
+        <DayLayer res={res} t={t} name={name} last={last && t - last.t < 20 * 60_000 ? last : null} clock={clock} route={route} /></RouteStage></div>
+      <div className="chips"><span className="g dk" style={{ gap: '8px' }}><Ic d={IC.map} />{mapName} · 로봇 {rows.length} 대 · {res.runs.length} 회</span>
+        <span className="g dk" style={{ gap: '10px' }}><i style={{ width: '22px', borderTop: '3px dashed #4c9bff' }} />모의 실행</span></div>
+    </div>
+    <div className="pane" style={{ left: '1534px', top: '124px', right: '24px', height: '700px', padding: '22px', display: 'flex', flexDirection: 'column' }} aria-label="하루 모의 실행" data-day-side>
+      <div className="lab">모의 실행 · 오늘 일정 전체</div>
+      <div className="ttl num" style={{ marginTop: '4px' }}>{clock(day0)} ~ 다음 {clock(day1)} · {rows.length} 대</div>
+      <div className="lab" style={{ margin: '16px 0 8px' }}>배속</div>
+      <div className="mseg" role="group" aria-label="배속">{DAY_SPEEDS.map((k) => <button key={k} type="button" className={speed === k && !done ? 'on' : ''} aria-pressed={speed === k} onClick={() => { setSpeed(k); setRun(true); }} data-speed={k}>{k} 배</button>)}
+        <button type="button" className={done ? 'on' : ''} aria-pressed={done} onClick={() => { setT(day1); setRun(false); }} data-speed="end">끝까지</button></div>
+      <div className="lab" style={{ margin: '18px 0 2px' }}>지금까지 점검</div>
+      <Chk tone={conf.length ? 'bad' : 'ok'} k="overlap" t={`겹침 ${conf.length} 곳`} s={conf.length ? `${['FOLLOW', 'HEAD_ON', 'CROSS'].map((k) => [k, conf.filter((c) => c.kind === k).length] as const).filter(([, n]) => n).map(([k, n]) => `${({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[k]} ${n}`).join(' · ')}` : '같은 길 같은 시각 2 m 안 없음'} />
+      <Chk tone={dock.length ? 'wn' : 'ok'} k="dock" t={`충전소 입구 몰림 ${dock.length} 번`} s={dock.length ? '같은 출발 자리 1 분 안 · 1 분씩 엇갈리기' : '1 분 안 같은 입구 없음'} />
+      <Chk tone={lowNow ? 'bad' : 'ok'} k="battery" t={`끝 배터리 ${LOW_BAT} % 아래 ${lowNow}`} s={`걷기 모드 분당 소모로 셈${res.skipped.length ? ` · 못 그린 칸 ${res.skipped.length}` : ''}`} />
+      <div className="row" style={{ justifyContent: 'space-between', margin: '14px 0 6px' }}><span className="lab">로봇마다 맡은 양</span><span className="lab num" style={{ color: '#f2b705' }}>{loadRange}</span></div>
+      <div className="u6-loads">{rows.slice(0, 10).map((id) => { const l = res.loads.find((x) => x.robot === id)!;
+        return <div key={id} className="row" data-load={id}><b translate="no">{name(id)}</b><span className="u6-loadbar"><i style={{ width: `${(l.hours / max) * 100}%` }} /></span><span className="lab num">{l.runs} 회 · {l.hours} 시간</span></div>; })}</div>
+      <div className="row" style={{ gap: '8px', marginTop: 'auto' }}>
+        <button type="button" className="btns" style={{ width: '104px', height: '52px', fontSize: '14.5px' }} disabled={done} onClick={() => setRun((r) => !r)} data-day-pause><Ic d={run ? IC.pause : IC.play} />{run ? '멈춤' : '이어 가기'}</button>
+        <button type="button" className="btns" style={{ flex: '1', height: '52px', fontSize: '14.5px' }} onClick={() => { setT(day1); setRun(false); }} data-day-result>결과 바로 보기</button></div>
+    </div>
+    <div className="pane" style={{ left: '24px', top: '848px', right: '24px', bottom: '24px', padding: '16px 22px' }} aria-label="모의 실행 시각" data-day-time>
+      <div className="row" style={{ gap: '18px' }}><span className="ttl" style={{ fontSize: '18px' }}>모의 실행 시각</span><b className="num" style={{ fontSize: '24px', color: '#4c9bff' }} data-day-clock>{clock(t)}</b>
+        <span className="row lab" style={{ marginLeft: 'auto', gap: '6px' }}><Ic d={IC.cube} />물리 점검 MuJoCo · 이 재생 밖 (일정 · 경로 · 걷기 속도로 셈)</span></div>
+      <div className="u6-dtl">
+        {Array.from({ length: 13 }, (_, i) => <span key={i} className="u6-dtl-h num" style={{ left: `calc(64px + (100% - 64px) * ${i / 12})` }}>{clock(day0 + i * 2 * 3600_000).slice(0, 2)}</span>)}
+        {rows.map((id, k) => <div key={id} className="u6-dtl-row" style={{ top: `calc(22px + (100% - 22px) * ${k / Math.max(1, rows.length)})`, height: `calc((100% - 22px) / ${Math.max(1, rows.length)} - 3px)` }}>
+          <b translate="no">{name(id)}</b>
+          {res.runs.filter((r) => r.robot === id).map((r) => { const bad = res.conflicts.some((c) => c.t >= r.start && c.t <= r.end && (c.a === id || c.b === id)), sc = byId.get(r.scenario);
+            return <i key={r.slot} className={`u6-dbk${bad ? ' bad' : ''}${r.start <= t ? ' seen' : ''}${draft && r.slot === draft.id ? ' draft' : ''}`} style={{ left: `calc(64px + (100% - 64px) * ${fx(r.start)})`, width: `calc((100% - 64px) * ${Math.max(0.004, fx(r.end) - fx(r.start))})` }}
+              title={`${sc?.name ?? ''} · ${clock(r.start)}~${clock(r.end)}`} data-dbk={r.slot}>{codeOf(sc?.name ?? '').code ?? ''}</i>; })}</div>)}
+        <span className="u6-dtl-now" style={{ left: `calc(64px + (100% - 64px) * ${Math.min(1, fx(t))})` }} data-day-now />
+      </div>
+      {!res.runs.length && <Why>이 지도에 오늘 일정이 없어 돌릴 것이 없습니다.</Why>}
+    </div>
+    <button type="button" className="u6-close lab u6-link" onClick={close} data-day-close>‹ 임무 목록</button>
+  </>;
+}
+
+function Chk({ tone, k, t, s }: { tone: 'ok' | 'wn' | 'bad'; k: string; t: string; s: string }) {
+  return <div className="chk u6-chk2" data-day-chk={k}><span className={tone}><Ic d={tone === 'ok' ? IC.check : IC.warn} /></span><div><div>{t}</div><div className="lab" style={{ marginTop: '2px' }}>{s}</div></div></div>;
+}
+
+/** 하루 모의 실행 지도 겹: 오늘 임무 길(파란 점선) · 로봇 점과 이름 · 가장 최근 겹침 안내 */
+function DayLayer({ res, t, name, last, clock, route }: { res: DayResult; t: number; name: (id: string) => string; last: DayResult['conflicts'][number] | null; clock: (ms: number) => string; route: Route }) {
+  const rv = useRouteView(route);
+  if (!rv.v) return null;
+  const seenPath = new Set<string>();
+  const paths = res.legs.filter((l) => { const k = l.scenario; if (seenPath.has(k) || l.floor !== rv.floor) return false; seenPath.add(k); return true; });
+  const now = robotsAt(res, t).filter((x) => x.floor === rv.floor), r = rv.r;
+  return <g data-day-layer>
+    {paths.map((l) => <polyline key={l.scenario} points={l.pts.map((p) => rv.px(p).join(',')).join(' ')} style={{ fill: 'none', stroke: '#4c9bff', strokeWidth: 2.5, strokeDasharray: '7 6', opacity: 0.85 }} vectorEffect="non-scaling-stroke" />)}
+    {now.map((x) => { const [a, b] = rv.px(x.at), nm = name(x.robot), w = nm.length * r * 0.95 + r * 1.6;
+      return <g key={x.robot} data-day-robot={x.robot}><circle cx={a} cy={b} r={r * 1.5} style={{ fill: 'rgba(76,155,255,.25)' }} />
+        <circle cx={a} cy={b} r={r * 0.75} style={{ fill: '#1d3b7a', stroke: '#4c9bff', strokeWidth: 2.5 }} vectorEffect="non-scaling-stroke" />
+        <rect x={a - w / 2} y={b - r * 3.6} width={w} height={r * 1.9} rx={r * 0.5} style={{ fill: 'rgba(14,18,24,.82)', stroke: 'rgba(159,182,255,.6)' }} />
+        <text x={a} y={b - r * 3.6 + r * 1.32} fontSize={r * 1.0} fontWeight={700} textAnchor="middle" style={{ fill: '#fff' }}>{nm}</text></g>; })}
+    {last && (() => { const [a, b] = rv.px(last.at);
+      return <foreignObject x={a - 110} y={b + r * 1.5} width={220} height={64} data-day-conflict><div className="u6-callout"><b><Ic d={IC.warn} s={13} /> 겹침 · {name(last.a)} 과 {name(last.b)}</b><span>{clock(last.t)} · {({ FOLLOW: '따라붙음', HEAD_ON: '마주침', CROSS: '엇갈림' } as Record<string, string>)[last.kind]} · 간격 {last.gap_m} m</span></div></foreignObject>; })()}
+  </g>;
+}
+
+/** 시안 s1 지도 위 로봇 이름표 묶음: 같은 층 로봇의 지금 자리(실시간 state.location) · 가까운 로봇은 한 이름표로(「K-06 · K-07 · K-08」) */
+export function RobotTags({ robots, route }: { robots: Robot[]; route: Route }) {
+  const rv = useRouteView(route);
+  const at = robots.map((r) => ({ r, l: r.location })).filter((x): x is { r: Robot; l: NonNullable<Robot['location']> } => !!x.l && x.l.floor_id === rv.floor && x.l.x != null && x.l.y != null);
+  if (!rv.v || !at.length) return null;
+  const groups: { xy: [number, number]; names: string[]; on: boolean }[] = [];
+  for (const { r, l } of at) { const p = rv.px({ x: l.x!, y: l.y! }), g = groups.find((y) => Math.hypot(y.xy[0] - p[0], y.xy[1] - p[1]) < rv.r * 3);
+    if (g) { g.names.push(r.name); g.on ||= r.status === 'RUNNING'; } else groups.push({ xy: p, names: [r.name], on: r.status === 'RUNNING' }); }
+  const r = rv.r;
+  return <g data-robot-tags style={{ pointerEvents: 'none' }}>{groups.map((g) => { const t = g.names.sort().join(' · '), fs = r * 0.95, w = t.length * fs * 0.62 + r * 2.4, h = r * 2;
+    return <g key={t} data-robot-tag={t}><circle cx={g.xy[0]} cy={g.xy[1]} r={r * 0.9} style={{ fill: '#fff', stroke: '#1f2421', strokeWidth: 2.5 }} vectorEffect="non-scaling-stroke" />
+      <rect x={g.xy[0] - w / 2} y={g.xy[1] - r * 3.6} width={w} height={h} rx={h * 0.3} style={{ fill: 'rgba(14,18,24,.82)', stroke: 'rgba(255,255,255,.35)' }} />
+      <circle cx={g.xy[0] - w / 2 + r * 0.9} cy={g.xy[1] - r * 3.6 + h / 2} r={r * 0.28} style={{ fill: g.on ? '#00c389' : '#9aa19d' }} />
+      <text x={g.xy[0] - w / 2 + r * 1.5} y={g.xy[1] - r * 3.6 + h / 2 + fs * 0.36} fontSize={fs} fontWeight={700} style={{ fill: '#fff' }}>{t}</text></g>; })}</g>;
+}
+
+/** 시안 s3 지도 아래 따라가기 칩: 「3/6 공정 F 서쪽 · 가스 측정 1 분 ●●▬●●● 끌면 멈춤」 · 누르면 그 지점으로 */
+export function FollowChip({ ws, jobs, i, go, stopped }: { /** 따라가는 지점(할 일 지점) */ ws: Scenario['waypoints']; jobs: Record<string, Mission>; i: number; go: (i: number) => void; stopped: boolean }) {
+  const w = ws[i], job = w ? jobs[w.mission_id] : undefined, n = ws.length;
+  if (!w) return null;
+  return <div className="g dk u6-follow" data-follow={i + 1}><Ic d={IC.pin} s={16} /><b className="num">{i + 1}/{n}</b><span translate="no">{w.name ?? '지점'}{job ? ` · ${job.name}` : ''}</span>
+    <span className="u6-dots" role="group" aria-label="지점 차례">{ws.slice(0, 12).map((_, k) => <button key={k} type="button" className={k === i ? 'on' : ''} aria-label={`지점 ${k + 1}`} aria-pressed={k === i} onClick={() => go(k)} />)}</span>
+    <span className="lab">{stopped ? '멈춤 · 점을 누르면 그 지점' : '끌면 멈춤'}</span></div>;
+}
+
+/** 오늘 일정 한 로봇 줄의 빈 시간(누른 시각을 품은 칸 사이) */
+export function gapAt(slots: ScheduleSlot[], robot: string, atMin: number): [number, number] {
+  const mine = slots.filter((s) => s.robot_id === robot).map((s) => [hourOf(s.start) * 60, hourOf(s.end) * 60] as const).sort((a, b) => a[0] - b[0]);
+  let a = 0, b = 24 * 60;
+  for (const [s, e] of mine) { if (e <= atMin) a = Math.max(a, e); else if (s >= atMin) { b = Math.min(b, s); break; } else return [atMin, atMin]; }
+  return [Math.ceil(a / 10) * 10, Math.floor(b / 10) * 10];
+}
+export const minText = T, minOf = M;

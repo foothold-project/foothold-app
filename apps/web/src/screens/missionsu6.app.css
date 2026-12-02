@@ -36,7 +36,7 @@
 .u6 .u6-stage{display:block;width:100%;height:100%}
 .u6 .map .u6-why{color:var(--mu2);padding:24px}
 .u6 .u6-tags{position:absolute;right:16px;top:16px;display:flex;gap:6px;z-index:3}
-.u6 .u6-tags .pill{position:relative}
+.u6 .u6-tags .pill,.u6 .u6-tags .seg2{position:relative}
 .u6 .u6-rrun{right:16px;top:60px}
 .u6 .stat [data-check]{gap:4px}
 .u6 .chips span[data-locked]{cursor:default}
@@ -154,3 +154,97 @@
 .u6 [data-setup-3d] .vx-over>*{white-space:nowrap}
 /* 3D 지도 안내 칩 · 「전체 보기」 칩(proto/u5map SiteHint · SiteHome): 관제 지도 보기 .u5 .ov 와 같은 값(팀장 12/02 15:20 「마우스 조작 단추도 동일하게」) */
 .u6 .ov{position:absolute;z-index:2;display:flex;align-items:center;gap:6px;height:24px;padding:0 9px;border-radius:8px;font-size:11.5px;font-weight:700}
+
+/* B4 임무 탭(시안 B4-mission s1 ~ s6 · 팀장 12/02 16:38). 값은 이 파일 · missionsu6.css 의 기존 칸 · 칩 · 단추 값을 옮겨 씀 */
+.u6 .u6-ellip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 임무 표지 칩(F-A): .u6-kind 와 같은 칩 꼴 · 테두리 흐린 흰색 */
+.u6 .u6-code{flex:none;height:22px;padding:0 7px;border-radius:7px;display:inline-flex;align-items:center;font-size:11.5px;font-weight:800;letter-spacing:0;color:rgba(232,235,240,.86);border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.05)}
+.proto.light.u6 .u6-code{color:#3A413D;border-color:#C9CFCC;background:#F6F7F6}
+/* 왼쪽 위 지도 카드(.mcard 결) · 고르기 열림 = 초록 테두리(.rob.on 값) */
+.u6 .u6-mapsel{display:flex;align-items:center;gap:12px;width:100%;height:70px;padding:8px 12px 8px 8px;margin-bottom:12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.22);text-align:left}
+.u6 .u6-mapsel.on{border-color:rgba(0,195,137,.55);background:rgba(0,195,137,.09)}
+.u6 .u6-mapsel-img{position:relative;flex:none;width:84px;height:54px;border-radius:10px;overflow:hidden;background:var(--paper)}
+.u6 .u6-mapsel-t{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.u6 .u6-mapsel-t b{font-size:15px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u6 .u6-mapsel-t small{font-size:12px;font-weight:600;color:var(--mu2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u6 .u6-mapsel-k{color:var(--mu2);display:flex}
+.proto.light.u6 .u6-mapsel{background:#F6F7F6;border-color:#DCE0DE}
+.proto.light.u6 .u6-mapsel.on{border-color:#18A07E;background:rgba(24,160,126,.08)}
+.u6 .u6-shot{position:absolute;inset:0;display:flex;flex-direction:column}
+.u6 .u6-shot .vx-over{inset:0;max-width:none;align-items:center;justify-content:center;font-size:11px}
+.u6 .u6-shot .vx-over>*{white-space:nowrap}
+/* 임무 · 지점 찾기(.fld 칸 꼴) */
+.u6 .u6-find{display:flex;align-items:center;gap:8px;height:42px;padding:0 14px;margin-bottom:8px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--line);color:var(--mu2)}
+.u6 .u6-find input{flex:1;min-width:0;border:0;background:none;color:inherit;font:600 14px/1 inherit;outline:none;color-scheme:dark}
+.u6 .u6-find input::-webkit-search-cancel-button{filter:grayscale(1)}
+.proto.light.u6 .u6-find input{color:#1F2421;color-scheme:light}
+.u6 .mrow.u6-mrow2{padding:11px 6px;gap:10px}
+.u6 .u6-mrow-r{display:flex;flex-direction:column;align-items:flex-end;gap:4px;font-size:12.5px;white-space:nowrap;flex:none}
+/* 지도 고르기(s2): 지도 칸 안 4 × 2 카드 · 카드 = 새 임무 지도 카드 꼴(.u6-mapcard 값) */
+.u6 .u6-pick{position:absolute;inset:0;padding:20px 22px;background:var(--panel);display:flex;flex-direction:column}
+.u6 .u6-pick-grid{flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:1fr 1fr;gap:14px;min-height:0}
+.u6 .u6-pick-card{position:relative;display:flex;flex-direction:column;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:rgba(255,255,255,.03);text-align:left;color:inherit;text-decoration:none}
+.u6 .u6-pick-card.on{border:1.5px solid rgba(0,195,137,.7);box-shadow:0 0 0 4px rgba(0,195,137,.12)}
+.u6 .u6-pick-img{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--paper)}
+.u6 .u6-pick-t{display:flex;flex-direction:column;gap:3px;padding:10px 14px 12px}
+.u6 .u6-pick-t b{font-size:15.5px;font-weight:800}
+.u6 .u6-pick-t small{font-size:12px;font-weight:600;color:var(--mu2)}
+.u6 .u6-now{position:absolute;right:10px;top:10px;height:28px;padding:0 10px;border-radius:9px;display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:800;color:#00c389;z-index:2}
+.u6 .u6-pick-add{align-items:center;justify-content:center;gap:10px;border-style:dashed;color:var(--mu2);font-size:13.5px;font-weight:700}
+/* 렌트식 10 분 칸(s3): .fld 칸 결 · 고른 끝 칸 = .btnp 초록 · 사이 = .rob.on · 못 고름 = 줄 그음 */
+.u6 .u6-fld-on{border-color:rgba(0,195,137,.55)}
+.u6 .u6-tgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.u6 .u6-tc{height:36px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);font-size:13.5px;font-weight:700;text-align:center!important;font-variant-numeric:tabular-nums}
+.u6 .u6-tc.in{border-color:rgba(0,195,137,.55);background:rgba(0,195,137,.09)}
+.u6 .u6-tc.on{background:#00c389;border-color:#00c389;color:#06231a}
+.u6 .u6-tc.off{text-decoration:line-through;color:var(--mu2)}
+.proto.light.u6 .u6-tc.on{background:#18A07E;border-color:#18A07E;color:#fff}
+/* 시작 전 점검 줄(오른쪽 칸 · .ck 두 줄 꼴) */
+.u6 .u6-ck2{height:auto;min-height:52px;padding:7px 0;align-items:flex-start}
+.u6 .u6-ck2 .o{margin-top:2px;font-weight:800}
+.u6 .u6-ck2 .o.n{background:rgba(255,255,255,.08);color:var(--mu2)}
+.u6 .u6-ck2-t{display:flex;flex-direction:column;gap:3px;min-width:0}
+.u6 .u6-ck2-t b{font-size:15px}
+.u6 .u6-ck2 em{margin-left:0;font-size:12.5px}
+.proto.light.u6 .u6-ck2{border-bottom-color:#DCE0DE}
+/* 지도 오른쪽 위 2D · 3D(.seg2) */
+.u6 .u6-dim{height:34px;padding:0 3px;border-radius:11px;display:flex;align-items:center;gap:2px}
+.u6 .u6-dim button{height:28px;padding:0 12px;border-radius:8px;font-size:13px}
+/* 따라가기 칩(s3 지도 아래 가운데) */
+.u6 .u6-follow{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:3;height:42px;padding:0 16px;border-radius:14px;display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:700;white-space:nowrap;max-width:62%}
+.u6 .u6-follow>span[translate]{overflow:hidden;text-overflow:ellipsis}
+.u6 .u6-dots{display:flex;gap:5px;align-items:center}
+.u6 .u6-dots button{width:8px;height:8px;border-radius:4px;background:rgba(255,255,255,.35);padding:0}
+.u6 .u6-dots button.on{width:22px;background:#00c389}
+.proto.light.u6 .u6-dots button{background:#C9CFCC}
+.proto.light.u6 .u6-dots button.on{background:#18A07E}
+/* 오늘 일정: 혼잡 시간 빗금(s1 출하장 지게차) · 8 시간 / 하루 */
+.u6 .u6-busy{position:absolute;top:22px;bottom:0;background:repeating-linear-gradient(135deg,rgba(242,183,5,.16) 0 6px,transparent 6px 12px);border-left:1px solid rgba(242,183,5,.45);border-right:1px solid rgba(242,183,5,.45);pointer-events:none}
+.u6 .u6-busy span{position:absolute;left:6px;top:-22px;height:20px;padding:0 7px;border-radius:6px;display:flex;align-items:center;font-size:11.5px;font-weight:800;color:#f2b705;background:rgba(242,183,5,.14);white-space:nowrap}
+.u6 .leg i.u6-busyleg{border:1px solid rgba(242,183,5,.6);background:repeating-linear-gradient(135deg,rgba(242,183,5,.35) 0 2px,transparent 2px 4px)}
+.u6 .u6-span{padding:3px;margin-left:4px}
+.u6 .u6-span button{height:26px;padding:0 12px;flex:none}
+.u6 .tlg{cursor:copy}
+.u6 .tlg .bk{cursor:pointer}
+/* 하루 모의 실행(s6) */
+.u6 .u6-chk2{height:auto;min-height:54px;padding:8px 4px;align-items:flex-start}
+.u6 .u6-chk2>span{margin-top:2px}
+.u6 .u6-loads{display:flex;flex-direction:column;gap:5px}
+.u6 .u6-loads .row{gap:10px;font-size:12.5px}
+.u6 .u6-loads b{width:44px;font-size:12.5px}
+.u6 .u6-loadbar{flex:1;height:8px;border-radius:4px;background:rgba(255,255,255,.06);overflow:hidden}
+.u6 .u6-loadbar i{display:block;height:100%;border-radius:4px;background:#4c9bff}
+.u6 .u6-dtl{position:absolute;left:22px;right:22px;top:58px;bottom:14px}
+.u6 .u6-dtl-h{position:absolute;top:0;font-size:12px;color:#9aa19d;padding-left:4px;border-left:1px solid rgba(255,255,255,.06);height:100%}
+.u6 .u6-dtl-row{position:absolute;left:0;right:0}
+.u6 .u6-dtl-row>b{position:absolute;left:0;top:50%;transform:translateY(-50%);font-size:13px}
+.u6 .u6-dbk{position:absolute;top:0;bottom:0;border-radius:6px;border:1.5px dashed rgba(76,155,255,.55);background:rgba(159,182,255,.06);font-style:normal;font-size:11px;font-weight:800;color:rgba(159,182,255,.9);overflow:hidden;white-space:nowrap;padding:0 3px;display:flex;align-items:center}
+.u6 .u6-dbk.seen{background:rgba(159,182,255,.18)}
+.u6 .u6-dbk.bad{border-color:#e5383b;background:rgba(229,56,59,.18);color:#fff}
+.u6 .u6-dbk.draft{border-color:#12b886;color:#5ef0bf}
+.u6 .u6-dtl-now{position:absolute;top:18px;bottom:0;width:2px;background:#fff}
+.u6 .u6-callout{border-radius:12px;padding:8px 10px;background:rgba(40,14,16,.9);border:1px solid rgba(229,56,59,.7);color:#fff;display:flex;flex-direction:column;gap:3px;font-size:11.5px;font-weight:600}
+.u6 .u6-callout b{font-size:12px;color:#ff8a8c;display:flex;align-items:center;gap:4px}
+/* 쓸 수 있는 로봇 줄(s1): 이름은 한 줄 그대로 · 긴 바쁨 글은 줄임표(44 px 줄 높이 유지) */
+.u6 .rob>span[translate]{flex:none;white-space:nowrap}
+.u6 .rob small{min-width:0;flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
