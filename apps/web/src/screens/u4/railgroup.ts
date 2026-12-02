@@ -12,10 +12,10 @@ export const RAIL_HEAD: Record<RailGroup, string> = { run: '임무 중', charge:
 /** 대기 묶음 안 끊긴 로봇 수 머리(W181 · 있을 때만 「대기 N · 연결 끊김 M」) */
 export const RAIL_CUT = '연결 끊김';
 
-/** 배지 하나 → 묶음. 임무(시뮬 중 · 멈춤 · 조종 중 포함) · 충전(배터리 교체 포함) · 점검, 그 밖은 모두 대기 */
+/** 배지 하나 → 묶음. 임무(멈춤 · 조종 중 포함) · 충전(배터리 교체 포함) · 점검, 그 밖은 모두 대기 */
 export function railGroup(b: Badge | null): RailGroup {
   switch (b?.key) {
-    case 'run': case 'simrun': case 'paused': case 'driving': return 'run';
+    case 'run': case 'paused': case 'driving': return 'run';
     case 'charging': case 'swap': return 'charge';
     case 'maint': return 'maint';
     default: return 'idle';

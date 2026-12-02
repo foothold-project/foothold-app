@@ -63,3 +63,18 @@ describe('지도 보기 대기조 점 (mapDots)', () => {
     expect(g).toHaveLength(1); expect(g[0].ids).toHaveLength(6); expect(g[0].ids).not.toContain('K-06');
   });
 });
+
+describe('작은 지도 이름표 (miniTags · 팀장 12/03 03:46 K-10~K-15 세로 쌓임)', () => {
+  it('대기 로봇(근무조 · 대기조)은 점 · 임무 중 · 경고 · 주의 · 끊김만 이름표', async () => {
+    const { miniTags } = await import('../proto/u5');
+    expect([...miniTags(FLEET, '', null)].sort()).toEqual(['K-08', 'K-09', 'K-10', 'K-11']);
+  });
+  it('고른 로봇 · 마우스를 올린 로봇은 대기여도 이름표', async () => {
+    const { miniTags } = await import('../proto/u5');
+    expect([...miniTags(FLEET, 'K-01', 'K-06')].sort()).toEqual(['K-01', 'K-06', 'K-08', 'K-09', 'K-10', 'K-11']);
+  });
+  it('임무 중 시뮬도 임무 중과 같이 이름표(실기 = 데모 = 시뮬)', async () => {
+    const { miniTags } = await import('../proto/u5');
+    expect([...miniTags([tf(bot('S-1', 'STANDBY'), { sim: true, demo: false, onRun: true }), tf(bot('S-2', 'STANDBY'), { sim: true, demo: false })], '', null)]).toEqual(['S-1']);
+  });
+});
