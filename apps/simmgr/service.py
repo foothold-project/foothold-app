@@ -106,6 +106,12 @@ class Manager:
         run = self._sole()
         return None if run is None else run.expiry_task
 
+    @expiry_task.setter
+    def expiry_task(self, value):
+        run = self._sole()
+        if run is not None:
+            run.expiry_task = value
+
     @property
     def expires_at(self):
         run = self._sole()

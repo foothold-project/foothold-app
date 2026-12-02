@@ -100,7 +100,8 @@ def test_live_demo_fleet_ids_and_names_are_excluded(tmp_path):
 def test_full_roster_has_one_slot_each_day_and_defined_site_incidents(robot_count):
     robots = list(range(robot_count))
     conditions = ['forklift', 'shift handoff', 'person']
-    schedule = list(daily.roster_calendar(1129, date(2026, 11, 28), robots, OrgSettings(), conditions, demo=True))
+    # 혼잡 시간 없음이 이 시험의 전제. 2d74c59a 뒤 OrgSettings() 는 혼잡 기본값을 담는다.
+    schedule = list(daily.roster_calendar(1129, date(2026, 11, 28), robots, OrgSettings(busy_hours=[]), conditions, demo=True))
     assert len(schedule) == 30
     for day, shifts in schedule:
         assert [shift[0] for shift in shifts] == robots
