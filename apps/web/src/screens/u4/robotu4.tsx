@@ -1984,7 +1984,7 @@ export function RobotTab({ c, user, refresh, cancel }: { c: Ctx | null; user: Ct
     {c ? <Real c={c} add={add} /> : <Empty add={add} none={user.role === 'ORG_ADMIN'   // 로봇 0대(U11-04 빈 화면) · 문구는 폰 · 옛 PC 와 같게. 관제 요약 · 운영 관리자 표는 W1 u5
       ? <EmptyCard kind="robots" title="등록된 로봇이 없습니다" why="실기를 연결하거나 시뮬을 띄우면 여기에 보입니다"><a className="btn pri" href="#/sim">시뮬 탭 열기</a></EmptyCard>
       : <EmptyCard kind="robots" title="담당 로봇이 없습니다" why="연결 코드로 실기를 등록하거나 총괄에게 담당을 요청하세요"><button type="button" className="btn pri" onClick={add} data-pair-start>+ 새 로봇 추가</button><a className="btn" href="#/sim">시뮬 탭 열기</a></EmptyCard>} />}
-    {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} close={() => setAdding(null)} cancel={cancel}
+    {adding === 'real' && <PairFlow user={user} mine={(c?.robots ?? []).filter((x) => x.owner === user.id).map((x) => x.id)} names={(c?.robots ?? []).map((x) => x.name)} close={() => setAdding(null)} cancel={cancel}
       done={done} />}
     {adding === 'sim' && <SimAdd close={() => setAdding(null)} cancel={cancel} done={done} names={(c?.robots ?? []).map((x) => x.name)} />}
     {adding === 'pick' && <><div className="veil" onClick={() => setAdding(null)} /><div className="g modal" style={{ width: '680px' }} role="dialog" aria-label="로봇 추가" data-u4-adding={adding}>

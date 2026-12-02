@@ -2,13 +2,15 @@
 // 총괄도 로봇을 붙인다(11/28 · 서버 #544) · 담당 없는 실기의 담당 지정(AssignOwner). 남 담당 실기의 관리는 서버 2 차 전. 연결 키는 화면에 오지 않는다(노트북 연결 프로그램이 poll 로 한 번 받음).
 // 담당 넘기기(TransferOwner): 내 로봇 관리 안 — 넘길 대상 목록(owner-candidates) → 같은 화면 확인 → PATCH owner_user_id.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import type { PairingClaimed, PairingOffered, RobotInstallerInfo, RobotOwnerCandidate, User as ApiUser } from '../../contracts/ts';
+import type { PairingClaimed, PairingOffered, RobotInstallerInfo, RobotOwnerCandidate, RobotSummary, User as ApiUser } from '../../contracts/ts';
 import { api, type ApiFail } from './api';
 import { PHONE_Q } from './App';
 import { toRobot, type Robot, type User } from './fake';
 import { ScanPanel, ScanStart } from './screens/scanentry';
 import { PairDone, PairName } from './screens/phonepair';
 import { PhonePairOffer, PhoneSentQr } from './screens/phone-offer';
+import { PhoneLinkStage } from './screens/u2/link-flow';
+import { clearLinkInvite, linkInvite, onLinkInvite } from './linkinvite';
 import { Chip, inApp } from './screens';
 import { OwnerSelect, robotFail } from './screens/settings';
 import { ROBOT_409 } from './screens/robotarchive';
@@ -144,7 +146,7 @@ const Steps = ({ n }: { n: number }) => <span className="pair-steps" role="img" 
 
 /** 새 로봇 추가(운영 관리자). mine = 지금 내 로봇 id(확정 답의 id 가 이미 있으면 재연결).
  *  PC(넓은 화면·마우스)는 «설치 파일 받기 | 코드 넣기» 두 칸, 6자리 코드가 주 동작이고 QR(노트북 카메라)은 보조. 폰·앱은 한 줄로 QR 먼저(11-12) */
-export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; mine: string[]; close: () => void; refresh: () => void } & Cancel) {
+export function AddRobot({ user, mine, names = [], close, refresh, cancel }: { user?: User; mine: string[]; /** 이름 제안(다음 K-번호) */ names?: string[]; close: () => void; refresh: () => void } & Cancel) {
   const [step, setStep] = useState<Step>({ at: 'code' }), [msg, setMsg] = useState(''), [busy, setBusy] = useState(false);
   const [legacy, setLegacy] = useState(false);
   const [byCode, setByCode] = useState(false);   // 폰 QR 화면 여섯 칸으로 확인함(「코드를 확인했습니다」 쪽 글)
@@ -156,6 +158,9 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   const phoneNow = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;
   const [sent, setSent] = useState<PairingOffered | null>(() => phoneNow ? rt.pendingPairingQr() : null);
   useEffect(() => (phoneNow ? rt.onPairingQr(setSent) : undefined), [phoneNow]);
+  // PC 실기 로봇 추가의 앱 열기 QR 로 합류(wifilink-1202 · 시안 4차). 등록은 PC(또는 6 자리)가 마치고, 폰은 그 로봇의 이름을 확인 화면(u2_2)에서 바꾼다
+  const [invite, setInvite] = useState(() => (phoneNow ? linkInvite() : null)), [linked, setLinked] = useState<RobotSummary | null>(null);
+  useEffect(() => (phoneNow ? onLinkInvite(setInvite) : undefined), [phoneNow]);
   const claim = async (c: string) => {
     setScan(false);
     if (busy) return;
@@ -185,7 +190,7 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
     if (!n) return setMsg('로봇 이름을 넣으세요.');
     setBusy(true); setMsg('');
     try {
-      const r = await api.confirmPairing(p.pairing_id, n, cancel);   // 목록은 «내 로봇으로»에서 다시 받음 — 첫 로봇이면 목록 0→1 로 이 화면이 다시 그려져 안내가 사라짐
+      const r = linked ? await api.saveRobot(linked.id, n === linked.name ? {} : { name: n }, cancel) : await api.confirmPairing(p.pairing_id, n, cancel);   // 목록은 «내 로봇으로»에서 다시 받음 — 첫 로봇이면 목록 0→1 로 이 화면이 다시 그려져 안내가 사라짐
       setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) });
     } catch (err) {
       const f = err as ApiFail;
@@ -198,6 +203,9 @@ export function AddRobot({ user, mine, close, refresh, cancel }: { user?: User; 
   const phone = inApp() || !!globalThis.matchMedia?.(PHONE_Q).matches;   // 폰 틀(App PHONE_Q)·앱 — 짧게 열리는 카드라 폭 변화는 따라가지 않음
   // 폰(앱 · 폰 브라우저 둘 다)의 첫 단계 = 시안 u2_1: 폰이 QR(POST /pairing/offer)을 띄우고 로봇 앞 카메라가 읽는다. 설치 파일 · 옛 코드 단계는 legacy
   // 폰 QR 화면의 6 자리 칸(로봇이 말해 주는 코드)을 다 채우면 그 화면에서 바로 확인한다(phoneClaim)
+  if (phone && step.at === 'code' && !legacy && invite) return <PhoneLinkStage invite={invite} names={names} cancel={cancel}
+    close={() => { clearLinkInvite(); close(); }}
+    paired={(r) => { clearLinkInvite(); setLinked(r); setName(r.name); setStep({ at: 'name', p: { pairing_id: '', robot_serial: r.robot_serial ?? '', expires_at: '' } }); }} />;
   if (phone && step.at === 'code' && !legacy && sent) return <PhoneSentQr offer={sent} close={close} cancel={cancel}
     paired={(r) => { rt.clearPairingQr(sent.offer_id); setStep({ at: 'done', name: r.name, again: mine.includes(r.id), robot: toRobot(r) }); }} />;
   if (phone && step.at === 'code' && !legacy) return <PhonePairOffer close={close} cancel={cancel} claim={phoneClaim} ready={(p) => {

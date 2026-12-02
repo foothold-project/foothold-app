@@ -1,0 +1,108 @@
+/* 실기 로봇 추가 · 폰 Wi-Fi (시안 4차 index-v4.html · 팀장 12/02 14:52). 값은 시안 <style> 그대로 옮기고, 앱 창(.addf-r · .u2) 변수만 이어 쓴다.
+   PC = .addf-r 두 칸(420 · 나머지) 안: 왼쪽 QR 칸(.qr · .qr-slot 368) · 오른쪽 .connect(위 띠 22 · 망 112 · 나머지 · 단추 48) */
+.u4 .addf-r .addf-card.link-qr{align-items:center;justify-content:center;gap:12px;background:var(--af-pn)}
+.u4 .link-qr-slot{width:368px;max-width:100%;aspect-ratio:1;border-radius:6px;border:1px solid var(--af-pn-line);background:rgba(255,255,255,.03);display:grid;place-items:center;overflow:hidden}
+.u4 [data-link-qr="open"] .link-qr-slot,.u4 [data-link-qr="setup"] .link-qr-slot{border:0;background:none}
+.u4 .link-qr-code{display:block;width:88%;height:auto;aspect-ratio:1;image-rendering:pixelated}
+.u4 [data-link-qr="open"] .link-qr-code,.u4 [data-link-qr="setup"] .link-qr-code{width:100%}
+.link-qr-blank{display:grid;place-items:center;width:100%;height:100%;color:rgba(255,255,255,.28)}
+.link-qr-blank svg{width:42%;height:42%;fill:none;stroke:currentColor;stroke-width:1.6}
+.u4.light .link-qr-blank{color:rgba(31,36,33,.25)}
+.u4 .addf-r .link-qr .addf-small{color:var(--af-lab);font-size:13px;font-weight:600;text-align:center}
+.u4 .addf-r .addf-card.link-side{display:flex;flex-direction:column;gap:11px;overflow:visible}
+.u4 .link-presence{display:flex;align-items:center;gap:8px;height:22px;color:var(--af-lab);font-size:13px;font-weight:750}
+.u4 .link-presence[data-link-phone]{color:#bce9dc}
+.u4.light .link-presence[data-link-phone]{color:#087557}
+.u4 .link-presence .ic{width:18px;height:18px}
+.u4 .link-area{position:relative}
+.u4 .link-stp{display:flex;align-items:center;gap:10px;height:24px;font-size:15px;font-weight:750}
+.u4 .link-stp b{width:24px;height:24px;border-radius:50%;background:var(--pr);color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center}
+.u4 .link-area+.link-area .link-stp{margin:0 0 10px}
+.u4 .link-fields{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;position:relative}
+.u4 .link-fields span{display:block;font-size:12px;line-height:18px;margin-bottom:4px;color:var(--af-lab);font-weight:650}
+.u4 .link-net{box-sizing:border-box;width:100%;height:44px;display:flex;align-items:center;gap:9px;padding:0 12px;background:var(--af-inp);border:1px solid var(--af-inp-line);border-radius:11px;font:inherit;font-size:14px;font-weight:700;color:var(--af-ink)}
+.u4 .link-net .ic{width:18px;height:18px;flex:none}
+.u4 .link-net i{margin-left:auto;font-style:normal}
+.u4 .link-net-in{flex:1;min-width:0;height:100%;padding:0;border:0;outline:0;background:none;color:inherit;font:inherit}
+.u4 .link-net:focus-within,.u4 .link-psk:focus{outline:none;border-color:var(--pr)}
+.u4 .link-net-in::placeholder,.u4 .link-psk::placeholder{color:var(--af-ink);opacity:.92}
+.u4 .link-net-in:disabled,.u4 .link-psk:disabled{cursor:default;opacity:1}
+.u4 .link-hide{visibility:hidden}
+.u4 .link-nets{position:absolute;z-index:2;right:0;top:-5px;width:calc((100% - 10px)/2);border:1px solid #56626f;border-radius:10px;overflow:auto;max-height:180px;background:#1a222e;color:#fff;font-size:13px;box-shadow:0 8px 16px #0005}
+.u4 .link-nets>div{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:29px;padding:0 12px;cursor:pointer}
+.u4 .link-nets>div+div{border-top:1px solid #39424a}
+.u4 .link-nets>div:hover,.u4 .link-nets>div[aria-selected="true"]{background:#243040}
+.u4 .link-nets b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u4 .link-nets small{flex:none;color:#c3ccd3}
+.u4 .link-camera{width:100%;height:124px;display:grid;grid-template-columns:minmax(0,62%) minmax(0,38%);align-items:center;justify-items:start;border-radius:14px;background:radial-gradient(ellipse at 40% 50%,#1d2630,#161b21);border:1px solid rgba(255,255,255,.12);overflow:hidden;color:#fff}
+.u4 .link-camera .s{display:block;width:100%;height:100%}
+.u4 .link-camera:not(.live) .s{opacity:.66}
+.u4 .link-camera-copy{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:0 12px 0 2px;font-size:14px;font-weight:800;line-height:1.35;white-space:pre-line}
+.u4 .link-camera-copy .addf-spin{margin-top:2px}
+.u4 .link-camera-copy small{display:block;margin-top:3px;color:#aab3be;font-size:13px;font-weight:600}
+.u4 .link-camera.warn .link-camera-copy{color:#ffb39e}
+.u4 .link-code{display:flex;flex-direction:column;align-items:center;min-height:0}
+.u4 .link-code .addf-code{align-items:center}
+.u4 .link-code .addf-code-lab{margin-top:0;font-size:12.5px;color:#c4ccd4}
+.u4.light .link-code .addf-code-lab{color:var(--af-lab)}
+.u4 .link-code .addf-code-row{margin-top:7px}
+.u4 .link-code .addf-code-box{height:44px;width:40px;font-size:22px}
+.u4 .link-code .addf-msg{margin:6px 0 0;text-align:center}
+.u4 .addf-r .link-side .addf-msg{margin:0}
+.u4 .link-big{height:48px;border-radius:14px;box-shadow:none}
+.u4 .link-big.inactive,.u4 .link-big:disabled{background:#4a545f;color:#d7dfe4;box-shadow:none;cursor:not-allowed}
+.u4.light .link-big.inactive{background:#8f97a3;color:#fff}
+@media (prefers-reduced-motion:reduce){.u4 .link-camera .addf-spin{animation:none}}
+
+/* 폰 · 가로(시안 4차 폰 장면 iframe <style> 값 그대로 · proto u2.pv.css 의 .top · .stp · .field2 · .lab · .prim 위에) */
+.u2.link-phone .stage-label{font-size:11.5px;font-weight:700;opacity:.68}
+.u2.link-phone .side{position:absolute;top:68px;bottom:12px;width:404px;border-radius:22px;padding:16px 18px;box-sizing:border-box;display:flex;flex-direction:column}
+.u2.link-phone .side.left{left:12px}
+.u2.link-phone .side.right{right:12px}
+.u2.link-phone .network-list{margin-top:8px;border-radius:11px;overflow:auto;border:1px solid #69747b;background:#1a222b;flex:none;max-height:150px}
+.u2.link-phone .network-list>button{display:flex;width:100%;min-height:36px;align-items:center;justify-content:space-between;gap:8px;padding:0 12px;font:inherit;font-size:13.5px;color:#fff;background:none;border:0;text-align:left}
+.u2.link-phone .network-list>button+button{border-top:1px solid #39424a}
+.u2.link-phone .network-list b{font-weight:800;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.u2.link-phone .network-list small{flex:none;color:#c3ccd3;font-size:11.5px}
+.u2.link-phone button.field2{width:100%;font:inherit;font-size:13.5px;font-weight:800;color:inherit;text-align:left}
+.u2.link-phone input.field2{box-sizing:border-box;width:100%;font:inherit;font-size:13.5px;font-weight:800;color:inherit;outline:0}
+.u2.link-phone input.field2::placeholder{color:inherit;opacity:.95}
+.u2.link-phone input.field2:focus{border-color:#5fe0b6}
+.u2.link-phone .field2 small{margin-left:auto;font-size:10.5px;color:#c3ccd3;font-weight:600}
+.u2.link-phone .field2 .ic{width:18px;height:18px}
+.u2.link-phone .hotspot{color:#d8ffed}
+.u2.link-phone .hotspot-settings{justify-content:center;margin-top:12px;color:#d8ffed}
+.u2.link-phone .dk .lab{color:#d6dce2;opacity:1;display:block}
+.u2.link-phone .link-empty{margin:8px 0 0;font-size:12px;font-weight:600;line-height:1.45;color:#c9d2db}
+.u2.link-phone .camera{display:grid;grid-template-columns:236px minmax(0,1fr);align-items:center;height:98px;margin-top:8px;border-radius:14px;border:1px solid rgba(255,255,255,.14);background:#161b21;overflow:hidden;flex:none}
+.u2.link-phone .camera .s{width:236px;height:96px;display:block}
+.u2.link-phone .camera.scan-idle .s{opacity:.64}
+.u2.link-phone .scan-copy{min-width:0;padding:0 12px;color:#fff;font-size:13px;font-weight:800;line-height:1.35;word-break:keep-all;white-space:pre-line}
+.u2.link-phone .scan-copy small{display:block;margin-top:2px;color:#c3ccd3;font-size:10.5px;font-weight:600}
+.u2.link-phone .camera.scan-idle .scan-copy{font-size:12px}
+.u2.link-phone .camera.warn .scan-copy{color:#ffb39e}
+.u2.link-phone .scan-stp{margin-top:14px}
+.u2.link-phone .ph-qr-center{display:flex;align-items:center;justify-content:center;flex-direction:column;height:100%;gap:14px}
+.u2.link-phone .ph-qr{width:220px;height:220px;max-height:calc(100cqh - 130px);aspect-ratio:1;background:#fff;border-radius:14px;overflow:hidden;display:grid;place-items:center}
+.u2.link-phone .ph-qr .link-qr-code{width:100%;height:100%;display:block;image-rendering:pixelated}
+.u2.link-phone .ph-qr .link-qr-blank{color:#1f2421;opacity:.2;filter:blur(3px)}
+.u2.link-phone .ph-qr .link-qr-blank svg{width:62%;height:62%}
+.u2.link-phone .qr-timer{font-size:11.5px;font-weight:700;color:var(--mu)}
+.u2.link-phone .ph-code{margin-top:9px}
+.u2.link-phone .ph-code .u2-code-entry{margin-top:0}
+.u2.link-phone .ph-code .lab{font-size:10.5px;line-height:17px;color:#c9d2db;font-weight:600;opacity:1;margin:0}
+.u2.link-phone .ph-code .u2-code-box{margin:4px auto 0}
+.u2.link-phone .in-panel{left:18px;right:18px;bottom:16px;height:52px;border:0;font:inherit;font-size:14px;font-weight:800}
+.u2.link-phone .in-panel.inactive,.u2.link-phone .in-panel:disabled{background:#4a545f;color:#d7dfe4;box-shadow:none}
+.u2.link-phone .u2-code-why{margin-top:6px}
+/* 밝은 판(폰 기본 밝음): 흰 칸 위 값은 PC 추가 창 밝은 토큰(robot-add.css .u4.light .modal.addf --af-inp · --af-inp-line · --af-row-line · --af-lab)과 같게 */
+.u2.link-phone.light .field2,.u2.link-phone.light .digits b{background:#fff;border-color:rgba(0,0,0,.1)}
+.u2.link-phone.light .network-list{background:#fff;border-color:rgba(0,0,0,.1)}
+.u2.link-phone.light .network-list>button{color:#1f2421}
+.u2.link-phone.light .network-list>button+button{border-top-color:rgba(0,0,0,.07)}
+.u2.link-phone.light :is(.network-list small,.field2 small,.link-empty,.ph-code .lab,.dk .lab){color:rgba(31,36,33,.62)}
+.u2.link-phone.light :is(.hotspot,.hotspot-settings){color:#087557}
+.u2.link-phone.light input.field2:focus{border-color:#087557}
+@media (orientation:portrait){
+.u2.link-phone .side{position:relative!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;width:auto!important;margin-top:12px;min-height:200px;padding-bottom:84px}
+}

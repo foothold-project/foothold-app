@@ -1,13 +1,12 @@
 // W177 (팀장 승인 시안 6 줄 · /home/jay/data/foothold/APPROVED-SIAN-1201.md): 로봇 추가 실기 PC 흐름을 시안 proposal-1130 s3 (.mdl 어두운 유리) 결로.
 // 머리 = 뒤로 · 제목 · 단계 막대 셋 + 지금 단계 이름 · 닫기. 아래 단추 줄 없이 오른쪽 칸 안 큰 단추(시안 .big). 연결 → 연결 점검 → 등록 정보.
-import { chooseWired } from './pairing-helpers';
+import { fakeLink, pcWifi, withSetup } from './pairing-helpers';
 import { act } from 'react';
 import { createRoot, type Root as ReactRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { User } from '../../../contracts/ts';
 import { Root } from '../session';
 import '../App';
-import { HOW } from '../screens/u2/pairflow';
 import addCss from '../screens/u2/robot-add.css?raw';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +24,7 @@ function serve() {
     'GET /me': { status: 200, body: LEE },
     'GET /robots': { status: 200, body: { items: [], next_cursor: null } },
     'GET /dashboard': { status: 200, body: { robots_total: 0, robots_online: 0, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } },
-    'POST /pairing/offer': { status: 200, body: { offer_id: 'of1', code: 'ABCDEFGHIJKLMNOPQRSTUVWX', expires_at: inMin(5) } },
+    'POST /pairing/offer': { status: 200, body: withSetup({ offer_id: 'of1', code: 'ABCDEFGHIJKLMNOPQRSTUVWX', expires_at: inMin(5) }) },
     'POST /pairing/p1/confirm': { status: 200, body: { id: 'r-new', name: 'Go2-5678', robot_serial: SERIAL, connection: 'ONLINE', battery: { soc: 0.8, updated_at: inMin(0) }, owner: { id: LEE.id, display_name: LEE.display_name }, devices: [] } },
     'GET /scenarios': { status: 200, body: { items: [{ id: 'sc1', name: '공정 순찰 A', version: 3 }], next_cursor: null } },
     'GET /scenarios/sc1': { status: 200, body: { id: 'sc1', name: '공정 순찰 A', version: 3 } },
@@ -48,22 +47,22 @@ const tick = async (ms = 2600) => { await act(async () => { await vi.advanceTime
 const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
 const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
 const scr = () => $('[data-u2]')?.dataset.u2;
-async function start() {
+async function start(wifi = true) {
   window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-  serve();
+  serve(); fakeLink();
   location.hash = '#/fleet';
   box = document.createElement('div'); document.body.append(box);
   act(() => { root = createRoot(box); root.render(<Root />); });
   await flush();
   await click($('[data-u4-add]')); await click($('[data-u4-next]'));
-  chooseWired(); await flush();
+  if (wifi) await pcWifi(flush);
 }
 afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); vi.unstubAllGlobals(); vi.useRealTimers(); st = 'WAITING'; offerFail = 0; });
 
 describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 → 등록 정보)', () => {
-  it('연결: 머리 뒤로 · 단계 막대 · 지금 단계 이름 · 아래 단추 줄 없음 · 폰으로 보내기는 오른쪽 칸 안 · 음성 줄 없음', async () => {
+  it('연결: 머리 뒤로 · 단계 막대 · 지금 단계 이름 · 아래 단추 줄 없음 · 시안 4차 두 칸(QR · 폰 연결 · Wi-Fi · 카메라) · 큰 단추는 오른쪽 칸 안', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    await start();
+    await start(false);
     expect(scr()).toBe('u2_connect');
     const m = $('[data-u2]')!;
     expect(m.classList.contains('addf-r')).toBe(true);
@@ -73,15 +72,17 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect(m.querySelector('[data-u2-pgn]')!.textContent).toBe('연결');
     expect(m.querySelector('.addf-foot')).toBeNull();
     expect(m.querySelector('[data-u2-voice]')).toBeNull();
-    expect($('[data-u2-phone]')!.closest('.addf-card')).not.toBeNull();
-    expect($('[data-u2-phone]')!.textContent).toBe('폰으로 보내기');
-    expect($('[data-u2-how]')!.textContent).toBe(HOW);
-    expect(HOW).toBe('폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.');
-    expect($('[data-u2-qr] [data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
-    const guide = $('[data-u2-scan]')!;
-    expect(guide.querySelector('[data-pair-art] [data-art-scan]')).not.toBeNull();
-    expect(guide.textContent).not.toContain('30 cm');
-    expect($('[data-u2-new]')).toBeNull();   // QR 이 살아 있는 동안 「새 QR」 없음
+    expect($('[data-u2-phone]')).toBeNull();   // 「폰으로 보내기」 없음(폰 앱이 세션에 합류)
+    expect($('.link-qr[data-link-qr="blank"] .addf-small')!.textContent).toBe('Wi-Fi 를 고르면 QR 이 나옵니다');
+    expect([...m.querySelectorAll('.link-stp')].map((e) => e.textContent)).toEqual(['1현장 Wi-Fi', '2폰 화면을 로봇 얼굴 카메라에 비추기']);
+    expect($('[data-link-camera]')!.textContent).toBe('Wi-Fi를 먼저 골라 주세요.');
+    const big = $<HTMLButtonElement>('[data-link-btn="입력 완료"]')!;
+    expect(big.closest('.addf-card')).not.toBeNull();
+    expect(big.disabled).toBe(true);
+    await pcWifi(flush);
+    expect($('[data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
+    expect($('[data-link-camera] [data-pair-art], [data-link-camera] svg')).not.toBeNull();
+    expect($('[data-link-btn]')).toBeNull();   // QR 이 살아 있는 동안 큰 단추 없음
   });
   it('연결 점검: 로봇 그림 · 「로봇을 찾았습니다」 · 기체번호 · 점검 줄 · 「다음」 큰 단추 하나(나중에 쓰기 · 다시 점검 없음)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -131,15 +132,16 @@ describe('W177 로봇 추가 실기 PC = 시안 s3 (연결 → 연결 점검 →
     expect(addCss).toMatch(/\.u4\.light \.modal\.addf\{/);
   });
 
-  it('GATE-3e7ffc55: 첫 QR 만들기가 503 이면 「QR 을 만드는 중」 을 거두고 「새 QR」 → 다시 받아 QR 을 보임 (7ad20c29 와 같은 재시도)', async () => {
+  it('GATE-3e7ffc55: 첫 QR 만들기가 503 이면 「QR 을 만드는 중」 을 거두고 까닭 · 「입력 완료」 다시 → QR 을 보임', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     offerFail = 1;
     await start();
     expect(scr()).toBe('u2_connect');
     expect($('[data-u2]')!.textContent).not.toContain('QR 을 만드는 중');
-    await click($('[data-u2-new]'));
+    expect($('.link-side [role="alert"]')!.textContent).toBe('잠시 뒤 다시 하세요.');
+    await click($('[data-link-btn="입력 완료"]'));
     expect(calls.filter((c) => c.method === 'POST' && c.path === '/pairing/offer')).toHaveLength(2);
-    expect($('[data-u2-qr] [data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
-    expect($('[data-u2-new]')).toBeNull();
+    expect($('[data-u2-left]')!.textContent).toMatch(/^\d:\d\d 남음 · 한 번만 씀$/);
+    expect($('[data-link-btn]')).toBeNull();
   });
 });

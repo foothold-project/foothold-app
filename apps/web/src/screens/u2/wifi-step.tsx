@@ -3,7 +3,7 @@ import { create } from 'qrcode';
 import { api, type ApiFail, type PairingOffered, type PairingOfferStatus, type PairingWifiReason } from '../../api';
 import './wifi.css';
 
-const FAIL: Record<PairingWifiReason, string> = {
+export const FAIL: Record<PairingWifiReason, string> = {
   NETWORK_NOT_FOUND: '망을 찾지 못했습니다. 로봇을 공유기 가까이 옮겨 다시 시도하세요.',
   AUTH_FAILED: '비밀번호가 맞지 않습니다. 비밀번호를 확인하고 새 QR을 만드세요.',
   TIMEOUT: '연결 시간이 지났습니다. 공유기 가까이에서 새 QR을 만드세요.',
@@ -32,13 +32,15 @@ function setupGraphic({ setup }: PairingOffered, ssid: string, psk: string, movi
   if (!setup || setup.v !== 1 || setup.scheme !== 'foothold-setup:'
     || setup.ssid !== ssid || !/^[\w-]{24}$/.test(setup.code)
     || (setup.wifi_only === true) !== moving) return null;
-  const payload = {
-    v: setup.v, server: window.location.origin, code: setup.code, ssid: setup.ssid, psk,
-    ...(setup.wifi_only === true ? { wifi_only: true } : {}),
-  };
+  return setupQr(setup.code, setup.ssid, psk, setup.wifi_only === true);
+}
+
+/** 설치 QR 한 장(계약 PairingSetupQr): foothold-setup: + base64url(JSON {v, server, code, ssid, psk}). 짝 맺기 세션에서 상대가 봉해 보낸 code · psk 로도 같은 그림 */
+export function setupQr(code: string, ssid: string, psk: string, wifiOnly = false) {
+  const payload = { v: 1, server: window.location.origin, code, ssid, psk, ...(wifiOnly ? { wifi_only: true } : {}) };
   const bytes = new TextEncoder().encode(JSON.stringify(payload));
   const data = btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  return qrGraphic(setup.scheme + data);
+  return qrGraphic('foothold-setup:' + data);
 }
 
 type Graphic = ReturnType<typeof qrGraphic>;

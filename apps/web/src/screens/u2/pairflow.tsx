@@ -1,20 +1,20 @@
-// 로봇 추가 > 실기 (W101 · 팀장 11/30 18:59). 사용자는 PC · 폰에 앱을 이미 깔았다: 설치 안내 없이 우리 앱 창(로봇 추가 고르기와 같은 밝은 유리 창) 안에서 끝난다.
-// 흐름: 연결(PC 가 등록 QR 을 만듦 · 「폰으로 보내기」 · 로봇이 읽음) → 연결 점검 → (바로 쓸 로봇이면) 등록 정보(이름 · 임무 · 지역 · 담당자) → 완료.
-// 서버: QR = POST /pairing/offer · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
-// 6 자리(W113 · 팀장 22:38): 로봇이 QR 을 못 읽으면 로봇이 말해 주는 6 자리를 칸에 넣는다 → POST /pairing/claim(옛 새 로봇 추가 카드의 claim 길 · 문구 pairFail) → 기본 이름으로 confirm → 연결 점검.
-// 폰으로 보내기 = POST /pairing/offer/{offer_id}/send-to-phone 본문 {code} → {delivered}(OWNER-1859 · /home/jay/data/foothold/BUTTONS-SERVER-1130.md).
-//  delivered 0 = 폰 앱이 열려 있지 않음(안내 한 줄). 그 길이 없는 옛 서버(404 NOT_FOUND · 501)면 그 단추만 끄고 까닭 한 줄
+// 로봇 추가 > 실기 (W101 · 팀장 11/30 18:59 · 시안 4차 팀장 12/02 14:52). 사용자는 PC · 폰에 앱을 이미 깔았다: 설치 안내 없이 우리 앱 창 안에서 끝난다.
+// 흐름: 연결(link-flow: 앱 열기 QR → 폰 합류 → 폰이 찾은 망 · 비밀번호 → 등록 QR → 로봇이 읽음) → 연결 점검 → 등록 정보(이름 · 담당자 · 임무) → 완료.
+// 서버: 짝 맺기 = /pairing/link · QR = POST /pairing/offer {network} · 읽음 = GET /pairing/offer/{id} (READ) · 등록 = POST /pairing/{id}/confirm(제안 이름 = 다음 K-번호)
+//  · 점검 = GET /robots/{id} · 이름 · 담당 = PATCH /robots/{id} · 임무 = POST /assignments.
+// 6 자리(W113 · 팀장 22:38): 로봇이 QR 을 못 읽으면 로봇이 말해 주는 6 자리 → POST /pairing/claim → 제안 이름으로 confirm → 연결 점검.
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode } from 'react';
-import type { PairingOffered, RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
-import { api, notBuilt, type ApiFail } from '../../api';
+import type { RobotSummary, Scenario, User as ApiUser } from '../../../../contracts/ts';
+import { api, ApiFail } from '../../api';
 import { batPct, type User } from '../../fake';
-import { useLang } from '../../lang';
-import { EN_PAIR_STATUS } from '../../lang.en';
 import { ADD_FAIL, CODE_NOT_FOUND, codeFail } from '../../pairing';
 export { CODE_NOT_FOUND };   // 한 줄(GUARD 5df321b4 nit · 까닭 셋 나열 뺌) · 폰 QR 화면과 같은 글
-import { CODE_LAB, ConnectArt, qr } from '../phone-offer';
+import { CODE_LAB } from '../phone-offer';
 import { Pick } from '../u4/pick';
 import { WifiStep } from './wifi-step';
+import { nextName, PcLinkConnect, useLink } from './link-flow';
+export { nextName };
+import { newLinkKey } from '../../seal';
 import './robot-add.css';
 
 const NOT_FOUND = '등록 QR 이 맞지 않거나 시간이 지났습니다. 새 QR 로 다시 하세요.';
@@ -25,31 +25,29 @@ export const failText = (f: ApiFail) => {
   if (f.status === 403) return '운영 관리자 계정으로 로그인해야 로봇을 등록할 수 있습니다.';
   return f.message;
 };
-const POLL_MS = 1000, LOST_MS = 10_000, CHECK_MS = 2000;
-const SENT_MS = 2800, READ_MS = 600, LINK_MIN_MS = 900, LINK_DONE_MS = 600;
-export const PHONE_OFF = '아직 폰으로 보낼 수 없습니다. 이 화면을 로봇 카메라에 비춰 주세요.';
-/** 보냈으나 받은 폰 연결이 없음(delivered 0) */
-export const PHONE_NONE = '폰에서 앱을 열어 주세요';
-/** 연결 안내 한 문장(같은 뜻 두 번 쓰지 않음 · mai 20:04 · 글은 승인 시안 proposal-1130 s3 1 · W177) */
-export const HOW = '폰 앱에 QR 이 뜹니다. 이 화면을 그대로 비춰도 됩니다.';
+const CHECK_MS = 2000, LOST_MS = 10_000;
+/** 로봇이 읽은 뒤 등록(confirm) 답을 LOST_MS 안에 못 받으면 끊고 까닭(옛 흐름과 같은 한도 · 글) */
+async function confirmWithin(id: string, name: string, signal: AbortSignal) {
+  const op = new AbortController(), stop = () => op.abort();
+  let t: ReturnType<typeof setTimeout> | undefined;
+  signal.addEventListener('abort', stop, { once: true });
+  const late = new Promise<never>((_, no) => { t = setTimeout(() => { op.abort(); no(new ApiFail(0, 'TIMEOUT', '로봇 연결 시간이 지났습니다.')); }, LOST_MS); });
+  try { return await Promise.race([api.confirmPairing(id, name, op.signal), late]); }
+  finally { clearTimeout(t); signal.removeEventListener('abort', stop); }
+}
 const STEPS = ['연결', '연결 점검', '등록 정보'];
 const ROBOT_ART = `${import.meta.env.BASE_URL}art/pair/go2_app.webp`;
-const QR_CODE = /^[\w-]{8,64}$/;
 const clockTime = (t: Date) => `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
 /** 등록 정보 임무 칩(시안 .fl): 이 수보다 많으면 칩 줄이 넘쳐 고르기 칸(Pick) 하나로 */
 const CHIP_MAX = 4;
-/** 폰으로 보내기가 서버에 없음(404 · 501)을 한 번 알면 이 탭이 닫힐 때까지 단추를 꺼 둔다 */
-let phoneOff = false;
-export const resetPhoneOff = () => { phoneOff = false; };
 
 type At =
   | { at: 'u2_connect' }
   | { at: 'u2_check'; robot: RobotSummary }
   | { at: 'u2_info'; robot: RobotSummary }
-  | { at: 'u2_3_done'; robot: RobotSummary; mission: string }
-  | { at: 'u2_4_check_blocked' };
+  | { at: 'u2_3_done'; robot: RobotSummary; mission: string };
 
-type Props = { user: User; mine: string[]; close: () => void; done: (id: string) => void; cancel?: AbortSignal };
+type Props = { user: User; mine: string[]; /** 지금 보이는 로봇 이름(이름 제안 · 다음 K-번호) */ names?: string[]; close: () => void; done: (id: string) => void; cancel?: AbortSignal };
 
 const X = <svg className="ic" viewBox="0 0 24 24" style={{ width: '22px', height: '22px' }} aria-hidden="true"><path d="M18 6 6 18" /><path d="m6 6 12 12" /></svg>;
 const BACK = <svg className="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6" /></svg>;
@@ -128,62 +126,29 @@ function Code({ busy, clear, send }: { busy: boolean; clear: number; send: (code
   </div>;
 }
 
-type QrPhase = 'read' | 'linking' | 'done';
-
-function Connect({ offer, left, ended, expired, phase, busy, sent, sending, showPhoneSend, phoneWhy, send, renew, code, why, bad }: {
-  offer: PairingOffered | null; left: number; ended: boolean; expired: boolean; phase: QrPhase | null; busy: boolean;
-  sent: { at: string; fresh: boolean } | null; sending: boolean; showPhoneSend: boolean; phoneWhy: string;
-  send: () => void; renew: () => void; code: ReactNode; why: ReactNode; bad: boolean;
-}) {
-  const lang = useLang();
-  const art = useMemo(() => offer && QR_CODE.test(offer.code) ? qr(offer.code) : null, [offer?.code]);
-  const live = !!art && !expired && !ended && !phase;
-  const waiting = live && !busy && !sending;
-  const retry = !phase && (expired || ended);
-  const counter = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
-  const status = phase === 'read' ? '로봇이 읽음' : phase === 'linking' ? '연결 중' : phase === 'done' ? '끝'
-    : sending ? '폰으로 보내는 중' : busy ? '확인하는 중' : expired ? '만료된 QR 은 보낼 수 없습니다'
-    : ended ? 'QR 을 사용할 수 없습니다'
-    : live ? '인식 기다리는 중' : 'QR 을 만드는 중';
-  const warning = why || phoneWhy;
-  return <>
-    <section className="addf-card addf-qr" data-u2-qr>
-      <div className="addf-qr-stage">
-        {art ? <svg className="addf-qr-code" role={live ? 'img' : undefined} aria-label={live ? '로봇 등록 QR' : undefined}
-          aria-hidden={live ? undefined : true} viewBox={`0 0 ${art.size} ${art.size}`} shapeRendering="crispEdges">
-          <rect width={art.size} height={art.size} fill="white" /><path d={art.path} fill="#1f2421" /></svg> : <div className="addf-qr-code" aria-hidden="true" />}
-        {retry && <div className="addf-qr-overlay">
-          {expired && <strong role="status" data-u2-qr-state>QR 시간이 지났습니다</strong>}
-          <button type="button" className="addf-pri" disabled={busy} data-u2-new onClick={renew}>새 QR 만들기</button>
-        </div>}
-      </div>
-      {live && <p className="addf-small" role="timer" data-u2-left>{`${counter} 남음 · 한 번만 씀`}</p>}
-    </section>
-    <section className="addf-card addf-connect-side">
-      <h3 className="addf-stp">폰으로 보내서 로봇 얼굴에 비추기</h3>
-      <div className="addf-scan" data-u2-scan>
-        <ConnectArt />
-        <div id="addf-connect-state" className="addf-scan-state" role="status" data-u2-qr-state data-u2-wait={waiting || undefined}>
-          {(waiting || phase === 'linking') && <span className="addf-spin" aria-hidden="true" />}
-          <div><strong>{lang === 'en' ? EN_PAIR_STATUS[status] ?? status : status}</strong>
-            {waiting && <small>읽히면 다음으로</small>}
-          </div>
-        </div>
-      </div>
-      {showPhoneSend && <>
-        <button type="button" className={`addf-pri${sent && !sent.fresh ? ' addf-secondary' : ''}`} data-u2-phone
-          disabled={busy || !live || !!phoneWhy} aria-disabled={sent?.fresh || undefined}
-          aria-describedby={warning ? 'addf-connect-state addf-connect-warning' : 'addf-connect-state'}
-          onClick={send}>{PHONE}<span aria-live="polite">{sent?.fresh ? `폰에 보냄 · ${sent.at}` : sent ? '다시 보내기' : '폰으로 보내기'}</span></button>
-        <p className="addf-how" data-u2-how>{HOW}</p>
-      </>}
-      {code}
-      {warning && <div id="addf-connect-warning" className="addf-state addf-connect-warning" data-bad={bad ? '' : undefined}>
-        {why ?? <span data-u2-phone-why>{phoneWhy}</span>}
-      </div>}
-    </section>
-  </>;
+/** 연결(시안 4차 PC 장면 · 팀장 14:52 · 조정 14:57): 짝 맺기 세션 · 앱 열기 QR · 폰이 찾은 망 · 등록 QR · 6 자리 = link-flow.
+ *  로봇이 QR 을 읽으면(READ) 제안 이름(다음 K-번호)으로 등록(confirm)하고 연결 점검으로. 6 자리도 같은 이름 */
+function LinkConnect({ name, cancel, linked }: { name: string; cancel?: AbortSignal; linked: (robot: RobotSummary, via: 'QR' | '6 자리', serial?: string) => void }) {
+  const keyText = useMemo(newLinkKey, []);
+  const [busy, setBusy] = useState(false), [clear, setClear] = useState(0), [why, setWhy] = useState('');
+  const s = useLink({ side: 'PC', keyText, cancel, name,
+    open: (signal) => api.newPairingLink(signal),
+    read: (st, signal) => confirmWithin(st.pairing_id!, name, signal),
+    paired: (robot, via, serial) => {
+      if (typeof robot !== 'string') { linked(robot, via, serial); return; }
+      void api.robot(robot, cancel).then((r) => linked(r, via, serial), () => setWhy('등록한 로봇을 읽지 못했습니다. 로봇 목록을 다시 확인하세요.'));
+    } });
+  const send = async (c: string) => {
+    setBusy(true); setWhy('');
+    const fail = await s.claim(c);
+    if (fail) { setWhy(fail); setClear((n) => n + 1); }
+    setBusy(false);
+  };
+  return <PcLinkConnect s={s} keyText={keyText} code={<>
+    <Code busy={busy} clear={clear} send={(c) => void send(c)} />
+    {why && <p className="addf-msg" role="alert" data-u2-code-why>{why}</p>}</>} />;
 }
+
 
 /** 등록 정보(시안 s3 3): 왼쪽 = 이름 · 담당자, 오른쪽 = 지역 · 임무 칩(.fl · 「나중에」 포함) · 아래 「등록」 큰 단추(foot).
  *  지역은 서버에 정하는 길이 없어(RobotPatch 에 칸 없음) 「나중에」 하나만 · 칩 줄은 꺼 둠(첫 지도 위치로 정해짐) */
@@ -227,172 +192,21 @@ function Info({ user, robot, name, setName, owner, setOwner, mission, setMission
   </>;
 }
 
-export function PairFlow({ user, mine, close, done, cancel }: Props) {
+export function PairFlow({ user, mine: mineNow, names = [], close, done, cancel }: Props) {
+  const mine = useMemo(() => mineNow, []);   // eslint-disable-line react-hooks/exhaustive-deps -- 창을 연 때의 내 로봇(등록 뒤 목록이 새로 와도 새 로봇을 「다시 연결」 로 읽지 않게)
   const [state, setState] = useState<At>({ at: 'u2_connect' });
-  const [wired, setWired] = useState(false);
-  const [offer, setOffer] = useState<PairingOffered | null>(null), [gen, setGen] = useState(0), [clock, setClock] = useState(Date.now);
-  const [ended, setEnded] = useState(false), [phase, setPhase] = useState<QrPhase | null>(null);
-  const [sent, setSent] = useState<{ at: string; fresh: boolean } | null>(null), [sending, setSending] = useState(false);
-  const [phoneWhy, setPhoneWhy] = useState(phoneOff ? PHONE_OFF : '');
-  const showPhoneSend = wired && state.at === 'u2_connect';
   const [name, setName] = useState(''), [owner, setOwner] = useState(''), [mission, setMission] = useState('');
   const [busy, setBusy] = useState(false), [message, setMessage] = useState('');
-  const working = useRef(false), linked = useRef(false), key = useRef('');
-  const [codeWhy, setCodeWhy] = useState(''), [clear, setClear] = useState(0);
+  const working = useRef(false), key = useRef('');
+  const proposed = useMemo(() => nextName(names), []);   // eslint-disable-line react-hooks/exhaustive-deps -- 창을 연 때의 목록으로 한 번
   // 연결 점검 「읽은 곳」(시안 s3 2 「폰 · 11:52」): 어떻게 읽혔나(QR · 6 자리) · 그 시각. 「서버와 연결」 = 점검 받기 한 번의 왕복 ms
   const [read, setRead] = useState(''), [ms, setMs] = useState<number | null>(null);
   const start = () => { working.current = true; setBusy(true); setMessage(''); };
   const settled = () => { working.current = false; setBusy(false); };
   const finishLink = (robot: RobotSummary, via: 'QR' | '6 자리', serial?: string) => {
-    linked.current = true;
     setRead(`${via} · ${clockTime(new Date())}`); setMs(null);
     setName(robot.name);
     setState({ at: 'u2_check', robot: !robot.robot_serial && serial ? { ...robot, robot_serial: serial } : robot });
-  };
-  const left = offer ? Math.max(0, Math.ceil((Date.parse(offer.expires_at) - clock) / 1000)) : 0;
-  const expired = !!offer && left === 0;
-  useEffect(() => {
-    if (!sent?.fresh || !showPhoneSend) return;
-    const timer = setTimeout(() => setSent({ ...sent, fresh: false }), SENT_MS);
-    return () => clearTimeout(timer);
-  }, [sent, showPhoneSend]);
-
-  // 연결: QR 받기 → 1 초마다 읽음 확인. 읽히면 기본 이름으로 등록(confirm)하고 연결 점검으로. 10 초 동안 답이 없으면 서버 무응답 화면
-  useEffect(() => {
-    if (state.at !== 'u2_connect' || !wired) return;
-    const op = new AbortController(), abort = () => op.abort();
-    cancel?.addEventListener('abort', abort, { once: true });
-    let poll: ReturnType<typeof setTimeout> | undefined, expiry: ReturnType<typeof setTimeout> | undefined;
-    let tick: ReturnType<typeof setInterval> | undefined, notice: ReturnType<typeof setTimeout> | undefined;
-    let complete: ReturnType<typeof setTimeout> | undefined;
-    let linkTimeout: ReturnType<typeof setTimeout> | undefined, heard = Date.now();
-    const stopClock = () => { clearInterval(tick); clearTimeout(expiry); };
-    const lost = (e: unknown) => (e as ApiFail).status === 0 && Date.now() - heard >= LOST_MS;
-    const read = async (o: PairingOffered, deadline: number) => {
-      if (op.signal.aborted || linked.current || Date.now() >= deadline) return;
-      const retry = () => { if (Date.now() + POLL_MS < deadline) poll = setTimeout(() => void read(o, deadline), POLL_MS); };
-      let confirming = false, succeeded = false;
-      try {
-        const s = await api.pairingOffer(o.offer_id, op.signal);
-        if (op.signal.aborted || linked.current) return;
-        heard = Date.now();
-        // QR 자동 확인과 6 자리 확인이 동시에 등록하지 않도록 같은 잠금을 쓴다.
-        if (working.current) { retry(); return; }
-        const pairing = s.state === 'READ' && s.robot_serial ? s.pairing_id : null;
-        const pairedRobot = s.state === 'PAIRED' ? s.robot_id : null;
-        if (pairing || pairedRobot) {
-          confirming = true;
-          start();
-          setPhase('read');
-          notice = setTimeout(() => setPhase('linking'), READ_MS);
-          linkTimeout = setTimeout(() => {
-            abort();
-            clearTimeout(notice);
-            stopClock();
-            setPhase(null);
-            setEnded(true);
-            setMessage('로봇 연결 시간이 지났습니다.');
-            settled();
-          }, LOST_MS);
-          // 서버 등록은 읽음 표시와 동시에 보낸다. QR 만료 가까이 읽혀도 표시 시간 때문에 늦어지지 않는다.
-          const serial = s.robot_serial ?? '';
-          const robot = pairing ? await api.confirmPairing(pairing, `Go2-${serial.replace(/\D/g, '').slice(-4)}`, op.signal)
-            : await api.robot(pairedRobot!, op.signal);
-          if (op.signal.aborted) return;
-          succeeded = true;
-          stopClock();
-          setCodeWhy('');
-          const done = () => {
-            setPhase('done');
-            notice = setTimeout(() => { finishLink(robot, 'QR', serial || undefined); settled(); }, LINK_DONE_MS);
-          };
-          const remaining = LINK_MIN_MS - (Date.now() - heard);
-          if (remaining > 0) {
-            // 읽음 표시가 먼저 지나갈 수 있도록 완료 전환에 별도 타이머를 쓴다.
-            complete = setTimeout(done, remaining);
-          } else done();
-          return;
-        }
-        if (s.state !== 'WAITING') {
-          stopClock();
-          if (s.state === 'EXPIRED') setClock(deadline);
-          setEnded(true);
-          return;
-        }
-      } catch (e) {
-        const f = e as ApiFail;
-        if (op.signal.aborted || linked.current || f.code === 'CANCELED') return;
-        if (confirming) {
-          clearTimeout(notice);
-          stopClock();
-          setPhase(null);
-          setMessage(failText(f));
-          setEnded(true);
-          return;
-        }
-        if (working.current) { retry(); return; }
-        if (Date.now() >= deadline) return;
-        if (lost(e)) { setState({ at: 'u2_4_check_blocked' }); return; }
-        if (f.status) { stopClock(); setMessage(failText(f)); setEnded(true); return; }
-      } finally {
-        if (confirming) {
-          clearTimeout(linkTimeout);
-          if (!succeeded && !op.signal.aborted) settled();
-        }
-      }
-      retry();
-    };
-    setOffer(null); setEnded(false); setPhase(null); setSent(null); setCodeWhy(''); setMessage('');
-    api.newPairingOffer(op.signal).then((o) => {
-      if (op.signal.aborted) return;
-      const deadline = Date.parse(o.expires_at);
-      if (!Number.isFinite(deadline) || !QR_CODE.test(o.code)) { setEnded(true); return; }
-      heard = Date.now(); setClock(heard); setOffer(o);
-      const updateClock = () => {
-        const now = Date.now();
-        setClock(now);
-        if (now >= deadline) { stopClock(); clearTimeout(poll); }
-      };
-      tick = setInterval(updateClock, POLL_MS);
-      expiry = setTimeout(updateClock, Math.max(0, deadline - heard));
-      if (heard + POLL_MS < deadline) poll = setTimeout(() => void read(o, deadline), POLL_MS);
-    }, (e: ApiFail) => {
-      if (op.signal.aborted || e.code === 'CANCELED') return;
-      if (e.status === 0) setState({ at: 'u2_4_check_blocked' }); else { setMessage(failText(e)); setEnded(true); }
-    });
-    return () => {
-      abort(); clearTimeout(poll); stopClock(); clearTimeout(notice); clearTimeout(complete); clearTimeout(linkTimeout);
-      cancel?.removeEventListener('abort', abort);
-    };
-  }, [state.at, gen, cancel, wired]);
-
-  const sendToPhone = async () => {
-    if (!showPhoneSend || working.current || !offer || ended || Date.now() >= Date.parse(offer.expires_at) || phoneWhy || sent?.fresh) return;
-    start(); setSending(true); setCodeWhy('');
-    try {
-      const { delivered } = await api.sendPairingToPhone(offer.offer_id, offer.code, cancel);
-      if (delivered > 0) setSent({ at: clockTime(new Date()), fresh: true });
-      else setMessage(PHONE_NONE);
-    }
-    catch (e) {
-      const f = e as ApiFail;
-      if (f.code === 'CANCELED') return;
-      if (notBuilt(f)) { phoneOff = true; setPhoneWhy(PHONE_OFF); } else setMessage(failText(f));
-    } finally { setSending(false); settled(); }
-  };
-
-  // 6 자리 → claim(옛 카드와 같은 요청 · 문구) → 기본 이름으로 등록 → 연결 점검. 실패면 칸 아래 까닭 한 줄 · 칸 비우고 첫 칸
-  const claim = async (code: string) => {
-    if (working.current || linked.current) return;
-    start(); setCodeWhy('');
-    try {
-      const p = await api.claimPairing(code, cancel);
-      const robot = await api.confirmPairing(p.pairing_id, `Go2-${p.robot_serial.replace(/\D/g, '').slice(-4)}`, cancel);
-      finishLink(robot, '6 자리', p.robot_serial);
-    } catch (e) {
-      if ((e as ApiFail).code === 'CANCELED') return;
-      setCodeWhy(codeFail(e)); setClear((n) => n + 1);
-    } finally { settled(); }
   };
 
   // 연결 점검 줄은 바로 한 번 · 그 뒤 2 초마다 다시 받음(시안 s3 2 · 「다시 점검」 단추 없음). 받은 왕복 시간 = 「서버와 연결」 ms. 못 받으면 앞 값 그대로(점검 줄이 지워지지 않게)
@@ -443,32 +257,8 @@ export function PairFlow({ user, mine, close, done, cancel }: Props) {
   const msg = message && <p className="addf-msg" role="alert">{message}</p>;
   const big = (label: ReactNode, p: Record<string, unknown>) => <><span className="addf-fill" />{msg}<button className="addf-big" {...p}>{label}</button></>;
 
-  if (state.at === 'u2_4_check_blocked') return <Frame at={state.at} step={0} close={close}>
-    <section className="addf-card"><h3>서버가 응답하지 않습니다</h3><p>이 컴퓨터의 네트워크 연결을 확인하고 다시 점검하세요.</p></section>
-    <section className="addf-card"><h3>연결 점검</h3><Rows rows={[{ key: 'pc', name: '이 컴퓨터', state: 'ok', value: '연결 표시' }, { key: 'server', name: '서버', state: 'bad', value: '응답 없음' }]} />
-      {big('다시 점검', { type: 'button', disabled: busy, 'data-u2-retry': '', onClick: () => { setState({ at: 'u2_connect' }); setGen((n) => n + 1); } })}</section>
-  </Frame>;
-
-  if (state.at === 'u2_connect' && !wired) return <Frame at={state.at} step={0} close={close}>
-    <WifiStep cancel={cancel} skip={() => setWired(true)} linked={async (status, signal) => {
-      if (status.state === 'READ' && status.pairing_id && status.robot_serial) {
-        const robot = await api.confirmPairing(status.pairing_id, `Go2-${status.robot_serial.replace(/\D/g, '').slice(-4)}`, signal);
-        if (!signal.aborted) finishLink(robot, 'QR', status.robot_serial);
-      } else if (status.state === 'PAIRED' && status.robot_id) {
-        const robot = await api.robot(status.robot_id, signal);
-        if (!signal.aborted) finishLink(robot, 'QR');
-      }
-    }} />
-  </Frame>;
-
-  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close} backDisabled={busy} back={() => {
-    if (!working.current) { setOffer(null); setWired(false); }
-  }}>
-    <Connect offer={offer} left={left} ended={ended} expired={expired} phase={phase} busy={busy} sent={sent} sending={sending} showPhoneSend={showPhoneSend} phoneWhy={phoneWhy}
-      send={() => void sendToPhone()} renew={() => setGen((n) => n + 1)}
-      bad={!!(codeWhy || message)}
-      why={codeWhy ? <span role="alert" data-u2-code-why>{codeWhy}</span> : message ? <span role="alert">{message}</span> : null}
-      code={<Code busy={busy} clear={clear} send={(c) => void claim(c)} />} />
+  if (state.at === 'u2_connect') return <Frame at={state.at} step={0} close={close}>
+    <LinkConnect name={proposed} cancel={cancel} linked={finishLink} />
   </Frame>;
 
   const robot = state.robot, online = robot.connection === 'ONLINE', again = mine.includes(robot.id);
