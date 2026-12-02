@@ -25,7 +25,7 @@ def ready(relay):
     rt.factory = object()
     rt.real_mission_policy_epoch = 0
     request = C.AgentRunStart(request_id=msg.id, user_id=actor.user, **msg.model_dump(
-        exclude={'t', 'id', 'proto', 'robot', 'confirm_duplicate'}))
+        exclude={'t', 'id', 'proto', 'robot', 'confirm_duplicate', 'start_from_beginning'}))
     return rt, rid, peer, actor, request
 
 

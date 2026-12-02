@@ -4753,6 +4753,7 @@ export interface ScreenRunStart {
   map_version_id: string;
   assignment_id: string;
   confirm_duplicate?: boolean;
+  start_from_beginning?: boolean;
 }
 
 export interface ScreenServerPing {

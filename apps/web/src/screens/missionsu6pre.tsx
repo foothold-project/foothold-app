@@ -83,7 +83,12 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
 
   const sending = !!q && (q.phase === 'sending' || q.phase === 'sent');
   // 이 화면이 보낸 실행만 «내 실행»(멈춤 · 결과 보기). 로봇이 다른 임무를 돌리는 중이면 그 실행은 건드리지 않는다
-  const go = () => { if (!why && !sending && ref && robot) { const rid = crypto.randomUUID(); setMine(rid); rt.run(robot.id, 'start', { run_id: rid, ...ref }); } };
+  const start = (fromBeginning: boolean) => {
+    if (why || sending || !ref || !robot) return;
+    const rid = crypto.randomUUID();
+    setMine(rid);
+    rt.run(robot.id, 'start', { run_id: rid, ...ref, ...(fromBeginning && { start_from_beginning: true }) });
+  };
   const own = run && mine && run.run_id === mine ? run : null;
   const accepted = !!own && (robot?.sim === true || (q?.run_id === mine && q.op === 'start' && q.phase === 'done')
                             || ['MOVING', 'AT_WAYPOINT', 'PERFORMING', 'WAIT_CONFIRM', 'COMPLETED'].includes(own.status));
@@ -96,7 +101,7 @@ export function useRunGate(robot: Robot | undefined, scen: Scenario | undefined,
   const leaseFail = l.fail && l.fail.text === l.notice ? l.fail.text : '',   // 글이 다른 안내로 바뀌면 실패로 보지 않음
     runFail = q?.phase === 'rejected' && robot ? runSay(q.code ?? '', robot.name) : '';
   const say = ([[errAt, err], [l.fail?.seq ?? 0, leaseFail], [q?.at ?? 0, runFail]] as const).filter((x) => x[1]).reduce<readonly [number, string] | null>((b, x) => (!b || x[0] > b[0] ? x : b), null)?.[1] ?? '';
-  return { rows, why, act, go, can: !why && !sending, sending, run, on, control, say, accepted, delivery,
+  return { rows, why, act, go: () => start(false), goFromBeginning: () => start(true), can: !why && !sending, sending, run, on, control, say, accepted, delivery,
     assigned: !!assign && assign.status === 'ACTIVE', lease: !!l.lease, mine, own, ownOn: !!own && !DONE.includes(own.status) };
 }
 export type Gate = ReturnType<typeof useRunGate>;
@@ -117,11 +122,13 @@ export function Preflight({ robot, scen, sub, user, cancel, close, stop }: { rob
       </div>
       {!g.rows[3].ok && g.rows[3].text.includes('어긋남') && <div style={{ display: 'flex', gap: '16px', alignItems: 'center', marginTop: '4px' }}>
         <div style={{ flex: '1', fontSize: '13.5px', fontWeight: '600', lineHeight: '1.6', color: 'rgba(255,255,255,.8)' }}>로봇이 지도에서 생각하는 자리와 첫 지점이 다릅니다. 로봇을 첫 지점으로 옮긴 뒤 시작하세요.</div></div>}
-      <div style={{ display: 'flex', gap: '10px', marginTop: '20px', alignItems: 'center' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', marginTop: '20px', alignItems: 'center' }}>
         <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }} onClick={close} data-preflight-cancel>취소</button>
         {stop && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', borderColor: 'var(--warn)', color: 'var(--warn)' }}
           data-preflight-stop {...stopPress}>STOP</button>}
         {g.act && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px', borderColor: 'rgba(242,183,5,.5)', color: '#f2b705' }} disabled={g.act.busy} onClick={g.act.run} data-preflight-act><Ic d={IC.warn} />{g.act.label}</button>}
+        {!robot.sim && g.can && !started && <button type="button" className="btns" style={{ height: '52px', padding: '0 22px', fontSize: '15px' }}
+          onClick={g.goFromBeginning}>처음부터 실행</button>}
         <button type="button" className="btnp" style={{ height: '52px', flex: '1', fontSize: '15.5px' }} disabled={!g.can || !!started} onClick={g.go} data-preflight-go>{started ? '시작함' : g.sending ? '보내는 중…' : '실행'}</button></div>
       <div style={{ fontSize: '12.5px', fontWeight: '600', color: g.say ? '#ff4d4f' : 'var(--mu2)', marginTop: '10px', textAlign: 'right' }} role={g.say ? 'alert' : 'status'} data-preflight-why>
         {g.say || (started ? (robot.sim ? `${robot.name} 임무를 시작했습니다. 오늘 일정에서 진행을 봅니다.`

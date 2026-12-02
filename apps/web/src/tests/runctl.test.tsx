@@ -183,7 +183,9 @@ describe('임무 실행 단추', () => {
     }));
     expect($('[data-run-check="LOCALIZATION"]')?.textContent).toContain('위치를 다시 맞추세요.');
     expect(btn('실행')?.disabled).toBe(true);
+    expect(btn('처음부터 실행')?.disabled).toBe(true);
     click('실행');
+    click('처음부터 실행');
     expect(runMsgs(w)).toEqual([]);
   });
 

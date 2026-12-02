@@ -71,6 +71,18 @@ describe('u15_2 점검 창 · 내 실행만', () => {
     expect(w.of('run.start')).toHaveLength(0);
   });
 
+  it('실기 처음부터 실행은 같은 점검을 거치고 선택만 서버로 보낸다', async () => {
+    const w = await mount(null, false);
+    const fromBeginning = () => [...box.querySelectorAll('button')].find((button) => button.textContent === '처음부터 실행');
+    expect(fromBeginning()).toBeUndefined();
+    await act(async () => w.recv(state('r1', { latched: false, real_run_ready: true })));
+    expect(fromBeginning()?.disabled).toBe(false);
+    act(() => fromBeginning()?.click());
+    expect(w.of('run.start')).toHaveLength(1);
+    expect(w.of('run.start')[0]).toMatchObject({ assignment_id: 'as1', start_from_beginning: true });
+    expect(w.of('run.start')[0]).not.toHaveProperty('start_from');
+  });
+
   it('실기 준비를 광고한 뒤 실행 · 전달 응답과 로봇 수락을 따로 표시', async () => {
     const w = await mount(null, false);
     const go = $('[data-preflight-go]') as HTMLButtonElement;

@@ -19,7 +19,8 @@ from apps.server.tests.test_server_drive import trial  # noqa: F401
 
 
 @pytest.mark.parametrize('condition', ['normal', 'stop', 'stop_during_record', 'stop_before_ack', 'zero_policy',
-                                      'handover', 'handover_disabled', 'handover_latched'])
+                                      'handover', 'handover_disabled', 'handover_latched', 'handover_restart',
+                                      'handover_disabled_restart'])
 def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monkeypatch, condition):
     rid = seeded['robots']['mine']
     actor = seeded['users']['one']
@@ -28,11 +29,16 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
     floor_id, map_id = scope['floor_id'], scope['map_version_id']
     engine = create_engine(seeded['urls']['migrate'])
     entered, resume = Event(), Event()
+    rt = trial.app.state.realtime
+    # The fake agent only sends observations explicitly. Advance the test clock
+    # with those observations so DB latency cannot make them stale. STOP cases
+    # still change the STOP epoch.
+    clock = [rt.clock()]
+    monkeypatch.setattr(rt, 'clock', lambda: clock[0])
     waiting_id = None
     if condition.startswith('handover'):
-        rt = trial.app.state.realtime
         rt.settings = replace(rt.settings, sim_low_battery_pairs=((seeded['robots']['theirs'], rid),),
-                              schedule_real_robots=condition != 'handover_disabled')
+                              schedule_real_robots='disabled' not in condition)
     if condition == 'stop_during_record':
         original = runs.apply_report
 
@@ -44,7 +50,6 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
 
         monkeypatch.setattr(runs, 'apply_report', held_record)
     elif condition == 'stop_before_ack':
-        rt = trial.app.state.realtime
         original_send = rt.send_body
 
         async def held_send(peer, frame, *args, **kwargs):
@@ -105,19 +110,22 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
                     remote_held=False, battery={'soc': 75}, pose=dict(x=0., y=0., yaw=0., confidence=.9,
                     floor_id=floor_id, map_version_id=map_id))
                 assert reply(ws, send(ws, 'sub', robots=[str(rid)], streams=['state']))['ok']
+                clock[0] += .125  # allow the next throttled screen state broadcast
                 agent.send_json(observation)
                 receive(ws, 'state', predicate=lambda msg: msg.get('real_run_ready') is True and msg.get('latched') is False)
                 if condition == 'handover_latched':
+                    clock[0] += .125
                     agent.send_json(dict(observation, latched=True))
                     receive(ws, 'state', predicate=lambda msg: msg.get('latched') is True)
                 run_id, screen_id = str(uuid4()), str(uuid4())
-                ident = send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id, **scope)
+                choice = {'start_from_beginning': True} if condition.endswith('_restart') else {}
+                ident = send(ws, 'run.start', rid, lease_id=lease, run_id=run_id, screen_id=screen_id, **scope, **choice)
                 answer = reply(ws, ident)
                 if condition == 'zero_policy':
                     assert not answer['ok'] and answer['error']['code'] == 'RUN_SPEED_POLICY', answer
                     return
-                if condition in ('handover_disabled', 'handover_latched'):
-                    expected = 'REAL_ROBOT_SCHEDULE_DISABLED' if condition == 'handover_disabled' else 'RUN_PRECHECK_FAILED'
+                if 'disabled' in condition or condition == 'handover_latched':
+                    expected = 'REAL_ROBOT_SCHEDULE_DISABLED' if 'disabled' in condition else 'RUN_PRECHECK_FAILED'
                     assert not answer['ok'] and answer['error']['code'] == expected, answer
                     assert rt.real_plan_proof(str(rid), run_id) is None
                     return
@@ -179,8 +187,8 @@ def test_real_mission_public_relays_and_durable_idempotence(trial, seeded, monke
                     recorded = db.get(Run, UUID(run_id))
                     assert recorded.assignment_id == UUID(scope['assignment_id'])
                     assert recorded.started_by == actor and recorded.plan['start_precheck']['ok'] is True
-                    assert recorded.plan.get('low_battery_handover_id') == waiting_id
-                if condition == 'handover':
+                    assert recorded.plan.get('low_battery_handover_id') == (waiting_id if condition == 'handover' else None)
+                if condition in ('handover', 'handover_restart'):
                     request = SimpleNamespace(**scope)
                     assert sim_low_battery.pending_start(rt.factory, org, str(rid), request) is None
     finally:

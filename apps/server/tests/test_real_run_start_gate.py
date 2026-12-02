@@ -4,13 +4,17 @@
 - 칸의 sim_only 속성은 칸 설정이라 남는다: sim_only 칸은 실기를 거절한다.
 - 실기 start_from 은 시뮬과 같게 증명 길을 통과한다.
 """
+import asyncio
 from dataclasses import replace
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 import pytest
 
+from apps.contracts import models as C
+from apps.server.fh_server import precheck, realtime
 from apps.server.fh_server.realtime import Realtime
-from .test_real_mission import ready, wire
+from .test_real_mission import check, ready, wire
 from .test_run_relay import relay  # noqa: F401
 
 RID, RUN, LEASE, NOW = 'robot-a', 'run-1', 'lease-1', 100.0
@@ -129,3 +133,39 @@ def test_real_start_refused_when_robot_not_idle_and_safe(relay, lease, name):
     assert sent == [] and replies[0][0] is False
     assert rt.real_plan_proof(rid, request.run_id, phase='pending') is None
     assert rt.real_plan_proof(rid, request.run_id) is None
+
+
+@pytest.mark.parametrize('condition', ['holder', 'safety_reason', 'battery'])
+def test_real_handover_has_additional_proof_gates(relay, condition):
+    rt, rid, peer, _, request = ready(relay)
+    sent, _ = wire(rt, peer, request)
+    assert sent
+    proof = rt.real_plan_proof(rid, request.run_id)
+    assert proof is not None
+    if condition == 'holder':
+        slot_run_lease(rt, rid, request, str(request.run_id))
+    elif condition == 'safety_reason':
+        peer.state['safety_reason'] = 'STOP_PRESSED'
+    else:
+        peer.state['battery']['soc'] = C.HANDOVER_MIN_BATTERY
+    assert rt.real_plan_proof(rid, request.run_id) is proof
+    proof.low_battery_handover_id = 1
+    assert rt.real_plan_proof(rid, request.run_id) is None
+
+
+def test_server_start_without_screen_reply_never_looks_up_handover(relay):
+    rt, rid, peer, _, request = ready(relay)
+    # Keep a valid USER holder to isolate the screen-origin check from the holder check.
+    rt.settings.sim_low_battery_pairs = ((UUID(rid), uuid4()),)
+    rt.settings.schedule_real_robots = True
+
+    async def read(function, *args):
+        if function is realtime.run_assignment_valid:
+            return True
+        assert function is precheck.run_precheck, 'server start read an operator-only continuation'
+        return check(peer)
+
+    rt.read = read
+    body = request.model_dump(mode='json')
+    assert asyncio.run(rt.run_start_recheck(peer, body)) is None
+    assert 'start_from' not in body

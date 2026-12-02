@@ -2,7 +2,7 @@
 // 조종권·넘김·정지 확인 판정은 서버 중재기가 한다. 여기는 서버가 준 lease·state 를 그대로 들고,
 // 화면 쪽 안전 규칙(넘김 중·잠금 중 0, 새 조종권은 새 중립부터, 숨기거나 떠나면 반납)만 더한다. 시각 판정은 단조 시계.
 import { useSyncExternalStore } from 'react';
-import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
+import type { ErrorBody, RobotSummary, ScreenLeaseRequested, ScreenLeaseResult, ScreenLeaseUpdate, ScreenPosture, ScreenAction, ScreenGait, ScreenReply, ScreenRunStart, ScreenState, ScreenSubscriptionRevoked } from '../../contracts/ts';
 import { api, expireAuth, type ApiFail } from './api';
 import type { Holder, Robot, Status } from './fake';
 import { holdReload } from './chunkreload';
@@ -30,7 +30,8 @@ export type Stop = { phase: 'sending' | 'sent' | 'fallback' | 'unsure' | 'failed
 /** 임무 실행 명령 하나(05 §6.5 · ScreenRunStart · ScreenRunControl). sending = 서버 답 전, sent = 서버가 로봇에 넘김, done = 로봇이 SUCCEEDED(화면 반영은 state.run 으로 따로 봄),
  *  rejected = 서버 · 로봇 거절(code). id = request_id(state.run_result 와 맞춤) */
 export type RunReq = { op: 'start' | 'pause' | 'resume' | 'abort' | 'return'; id: string; run_id: string; phase: 'sending' | 'sent' | 'done' | 'rejected'; code?: string; at?: number };   // at = 거절을 담은 차례(failStamp)
-export type RunStartRef = { assignment_id: string; scenario_id: string; scenario_version: number; floor_id: string; map_version_id: string };
+export type RunStartRef = Pick<ScreenRunStart, 'assignment_id' | 'scenario_id' | 'scenario_version'
+  | 'floor_id' | 'map_version_id' | 'start_from_beginning'>;
 export type Revoked = { robot: string; reason: ScreenSubscriptionRevoked['reason']; n: number };
 export type Live = {
   state: ScreenState | null;
@@ -101,6 +102,7 @@ const RUN_TEXT: Record<string, string> = {
   RUN_SPEED_POLICY: '{robot} 조직의 실기 속도 설정에서 임무 주행이 제한되었습니다.',
   RUN_PRECHECK_FAILED: '{robot} 배터리 · 위치 · 지도 판 · 장치를 확인한 뒤 다시 누르세요.',
   RUN_BATTERY_LOW: '{robot} 배터리가 실행 기준보다 낮습니다. 충전 뒤 다시 누르세요.',
+  REAL_ROBOT_SCHEDULE_DISABLED: '{robot} 실기 임무 넘기기가 꺼져 있습니다.',
   RUN_UNSUPPORTED: '{robot} 이 실행기에서 실기 임무를 지원하지 않습니다.',
 };
 export const runSay = (code: string, robot: string) => RUN_TEXT[code]?.replace('{robot}', robot) ?? TEXT[code] ?? `${robot} 실행 요청 거절 (${code}). 서버 기록에서 까닭을 확인하세요.`;
