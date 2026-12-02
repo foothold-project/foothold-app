@@ -13,6 +13,8 @@ import { sx, sy } from './stage';
 
 /** 처음 보이는 범위(로봇 둘레 ±m) · 확대 한계(화면 px / m) */
 const SPAN_M = 6, K_MIN = 4, K_MAX = 400;
+/** 층 전체(fit) 위에서 본 그림에서 숨길 바닥 쪽 높이(바닥 위 m): 바닥 판 · 낮은 턱 점이 방을 덮어 벽 윤곽이 안 읽혔음(모의 스캔 2 차) */
+const FIT_LOW = 0.3;
 /** 높이 색표(3D 와 같음 → 화소 ABGR) — 점마다 글자 색을 만들지 않게 */
 const LUT = Uint32Array.from({ length: N }, (_, i) => { const [r, g, b] = rgbOf(i); return (0xff000000 | (b << 16) | (g << 8) | r) >>> 0; });
 
@@ -20,11 +22,12 @@ const LUT = Uint32Array.from({ length: N }, (_, i) => { const [r, g, b] = rgbOf(
  *  look = 3D 를 점(라이다)·상자(«상자» 보기)로, pick = «보기» 줄에 «상자»도(PC 4칸 — 같은 3D 그림에서 모양만 바꿈), go2 = 3D 속 Go2 관절각·기울기(lidar3d.tsx — 11-20 RB-UNITREE-LOOK-FIX).
  *  bare = «보기» 줄(3D · 상자 · 위에서) 없이 처음 보기만(로봇 탭 보기 칸 · 칸 왼쪽 위 보기 고르기 줄 뒤에 가려졌던 단추, 팀장 11/28 «뺀다»)
  *  compact = 로봇 탭 작은 칸: 점만(센서 잔상 · 자세 정보 없음 · 높이 범례 · 3D 안내 없음, 조정 23:39)
- *  ppm = 위에서 본 그림 축척(화면 px / m) 고정 · 현장 판 위에 겹칠 때 판과 같은 축척(폰 작은 지도 · onBoard · W31) */
-export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false, ppm, real = false, rear = true, wide = false }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean; ppm?: number; /** 실기 = 3D 자세 떨림 거르기(W71 steady · W73) */ real?: boolean; /** 3D 「뒤 2 m」 단추(로봇 탭 false · W180) */ rear?: boolean; /** 3D 넓게 보기(lidar3d wide · A3 로봇 탭 큰 칸) */ wide?: boolean }) {
+ *  ppm = 위에서 본 그림 축척(화면 px / m) 고정 · 현장 판 위에 겹칠 때 판과 같은 축척(폰 작은 지도 · onBoard · W31)
+ *  fit = 위에서 본 그림을 로봇 둘레 대신 이 범위(지도 m) 전체에 맞춤(모의 스캔 쌓은 점 칸 · 층 벽 윤곽이 한눈에) */
+export function LidarMap({ feed, empty, small = false, start = '3d', tag = true, look = 'points', pick = false, go2 = null, bare = false, compact = false, ppm, real = false, rear = true, wide = false, fit }: { feed: DriveFeed; empty: string; small?: boolean; start?: '3d' | 'top'; tag?: boolean; look?: Look; pick?: boolean; go2?: Pose; bare?: boolean; compact?: boolean; ppm?: number; /** 실기 = 3D 자세 떨림 거르기(W71 steady · W73) */ real?: boolean; /** 3D 「뒤 2 m」 단추(로봇 탭 false · W180) */ rear?: boolean; /** 3D 넓게 보기(lidar3d wide · A3 로봇 탭 큰 칸) */ wide?: boolean; fit?: Fit }) {
   const [mode, setMode] = useState<'3d' | 'box' | 'top'>(start), [no3d, setNo3d] = useState(false), is3d = mode !== 'top' && !no3d;
   return <div style={{ position: 'absolute', inset: 0, opacity: feed.n && feedTone(feed) !== 'live' ? 0.55 : undefined }} data-lidar-map={feed.n} data-lidar-frame={feed.body ? 'body' : feed.frame} data-lm-mode={is3d ? '3d' : 'top'}>
-    {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} real={real} views={false} rear={rear} wide={wide} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} ppm={ppm} />}
+    {is3d ? <Lidar3D feed={feed} small={small} compact={compact} look={mode === 'box' ? 'boxes' : look} go2={go2} real={real} views={false} rear={rear} wide={wide} onFail={() => setNo3d(true)} /> : <TopView feed={feed} small={small} ppm={ppm} fit={fit} />}
     {!small && !bare && <div className="fh-row" style={{ position: 'absolute', left: 8, top: 8, flexWrap: 'wrap' }}>
       {!no3d && <div className="fh-row" role="group" aria-label="보기">{(pick ? ['3d', 'box', 'top'] as const : ['3d', 'top'] as const).map((m) =>
         <button key={m} type="button" className="btn" aria-pressed={mode === m} data-lm-view={m} onClick={() => setMode(m)}>{m === '3d' ? '3D' : m === 'box' ? '상자' : '위에서'}</button>)}</div>}
@@ -64,10 +67,11 @@ export function onBoard(f: DriveFeed, rot: number): DriveFeed {
 }
 
 /** 위에서 본 그림(11-13 그대로) — 끌어서 옮기고 휠로 확대 */
-function TopView({ feed, small, ppm }: { feed: DriveFeed; small: boolean; ppm?: number }) {
-  const cv = useRef<HTMLCanvasElement>(null), cur = useRef(feed), sm = useRef(small), kk = useRef(ppm), [free, setFree] = useState(false);
+export type Fit = { x0: number; y0: number; x1: number; y1: number };
+function TopView({ feed, small, ppm, fit }: { feed: DriveFeed; small: boolean; ppm?: number; fit?: Fit }) {
+  const cv = useRef<HTMLCanvasElement>(null), cur = useRef(feed), sm = useRef(small), kk = useRef(ppm), ft = useRef(fit), [free, setFree] = useState(false);
   const view = useRef({ x: 0, y: 0, k: 0, follow: true, ver: -1, w: 0, h: 0, frame: feed.frame }), redraw = useRef(() => {});
-  cur.current = inBase(feed); sm.current = small; kk.current = ppm;   // raw(lidar_link) 판만 몸 좌표로(3D 와 같은 inBase·같은 캐시 — 판마다 1회, 11-26 RB-LIDAR-RAW-MOUNT-2D) · 칸 크기가 바뀌면 끌기·휠도 새 값으로
+  cur.current = inBase(feed); sm.current = small; kk.current = ppm; ft.current = fit;   // raw(lidar_link) 판만 몸 좌표로(3D 와 같은 inBase·같은 캐시 — 판마다 1회, 11-26 RB-LIDAR-RAW-MOUNT-2D) · 칸 크기가 바뀌면 끌기·휠도 새 값으로
   useEffect(() => {
     const el = cv.current!, v = view.current;
     let img: ImageData | null = null, top = new Uint8Array(0);   // top = 그 화소에 이미 그린 높이 단계 + 1
@@ -79,13 +83,15 @@ function TopView({ feed, small, ppm }: { feed: DriveFeed; small: boolean; ppm?: 
       if (el.width !== W || el.height !== H) { el.width = W; el.height = H; }
       if (!img || img.width !== W || img.height !== H) { img = g.createImageData(W, H); top = new Uint8Array(W * H); }
       if (c.frame !== v.frame) { v.frame = c.frame; v.x = v.y = 0; if (!v.follow) { v.follow = true; setFree(false); } }   // 기준이 바뀌면 옛 중심은 뜻이 없다 — 원점·따라가기로
-      if (v.follow && c.pose) { v.x = c.pose.x; v.y = c.pose.y; }
+      const fb = ft.current;
+      if (v.follow && fb) { v.x = (fb.x0 + fb.x1) / 2; v.y = (fb.y0 + fb.y1) / 2; v.k = 0.96 * Math.min(el.clientWidth / Math.max(1, fb.x1 - fb.x0), el.clientHeight / Math.max(1, fb.y1 - fb.y0)); }
+      else if (v.follow && c.pose) { v.x = c.pose.x; v.y = c.pose.y; }
       const k = (kk.current || (v.k ||= Math.min(el.clientWidth, el.clientHeight) / (SPAN_M * 2))) * dpr, px = new Uint32Array(img.data.buffer), z0 = c.pose?.z ?? 0, ceil = z0 + CEIL_M;
       const r = Math.max(1, Math.min(8, Math.ceil(CELL_M * k))), X = (x: number) => W / 2 + (x - v.x) * k, Y = (y: number) => H / 2 - (y - v.y) * k;
       px.fill(0); top.fill(0);
       for (let i = 0; i < c.n; i++) {
         const u = Math.floor(X(c.xyz[i * 3])), w = Math.floor(Y(c.xyz[i * 3 + 1])), z = c.xyz[i * 3 + 2];
-        if (u < 0 || w < 0 || u + r > W || w + r > H || z > ceil) continue;   // 천장 숨김 — 지금 로봇 높이 기준
+        if (u < 0 || w < 0 || u + r > W || w + r > H || z > ceil || (fb && z < z0 + FLOOR_DZ + FIT_LOW)) continue;   // 천장 숨김 — 지금 로봇 높이 기준 · 층 전체(fit)는 바닥 점도 숨겨 벽 · 물건 윤곽만
         const zi = levelOf(z, z0 + FLOOR_DZ), col = LUT[zi];
         for (let b = 0; b < r; b++) for (let a = 0; a < r; a++) { const q = (w + b) * W + u + a; if (zi >= top[q]) { top[q] = zi + 1; px[q] = col; } }
       }
@@ -119,7 +125,7 @@ function TopView({ feed, small, ppm }: { feed: DriveFeed; small: boolean; ppm?: 
       soon();
     };
     const end = (e?: PointerEvent) => { if (d && (!e || e.pointerId === d.id)) d = null; };
-    const wheel = (e: WheelEvent) => { if (sm.current || !v.k) return; e.preventDefault(); v.k = Math.max(K_MIN, Math.min(K_MAX, v.k * Math.exp(-e.deltaY * 0.0015))); soon(); };
+    const wheel = (e: WheelEvent) => { if (sm.current || !v.k) return; e.preventDefault(); if (ft.current && v.follow) { v.follow = false; setFree(true); } v.k = Math.max(K_MIN, Math.min(K_MAX, v.k * Math.exp(-e.deltaY * 0.0015))); soon(); };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('wheel', wheel, { passive: false });
     el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end); el.addEventListener('lostpointercapture', end);
     draw();
@@ -131,6 +137,6 @@ function TopView({ feed, small, ppm }: { feed: DriveFeed; small: boolean; ppm?: 
   const back = () => { view.current.follow = true; setFree(false); redraw.current(); };
   return <>
     <canvas ref={cv} style={{ width: '100%', height: '100%', display: 'block', touchAction: small ? 'auto' : 'none', cursor: small ? undefined : 'grab' }} aria-label={`라이다로 그린 지도 · 위에서 본 그림${small ? '' : '(끌어서 옮기고 휠로 확대)'}`} />
-    {free && !small && <button type="button" className="btn" data-lm-back style={{ position: 'absolute', left: 8, bottom: 8 }} onClick={back}>로봇 위치로</button>}
+    {free && !small && <button type="button" className="btn" data-lm-back style={{ position: 'absolute', left: 8, bottom: 8 }} onClick={back}>{fit ? '전체 보기' : '로봇 위치로'}</button>}
   </>;
 }

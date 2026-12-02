@@ -403,3 +403,9 @@
 /* 스캔 로봇 고르기: 실제 = 초록 · 시뮬 = 파랑 점선(로봇 탭 .rehearse 와 같은 색) */
 .u7 .tag.rehearse{background:transparent;border:1px dashed #4C9BFF;color:#4C9BFF}
 .proto.light .u7 .tag.rehearse{border-color:#2F6FE0;color:#2F6FE0}
+/* 모의 스캔 영상 칸: 시뮬 시점 표지(로봇 탭 SimCam)는 카메라 · 라이다 고르기와 겹치지 않게 오른쪽 위.
+   모양 = 로봇 탭 카메라 칸 그대로(u4 .tag · .simtag · .g.dk 유리 · 점). u7 .tag(회색 바탕 22 px) · .tag.rehearse(바탕 지움)가 덮어 회색 위 파란 글로 안 읽혔음(모의 스캔 3 차) */
+.u7 .u7-scancam .simtag{position:absolute;left:auto;right:14px;top:14px;bottom:auto;z-index:1;display:flex;align-items:center;gap:6px;height:auto;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap;pointer-events:none;
+ background:linear-gradient(180deg,rgba(28,32,40,.52),rgba(18,20,26,.38))}
+.u7 .u7-scancam .simtag::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.proto.light .u7 .u7-scancam .simtag{background:linear-gradient(180deg,rgba(255,255,255,.72),rgba(255,255,255,.48))}

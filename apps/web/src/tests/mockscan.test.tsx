@@ -1,0 +1,221 @@
+// 모의 스캔(팀장 12/03 01:51): PC 스캔 고르기에서 시뮬 로봇을 고르면 서버 스캔 작업(slam/start) 없이 이 화면이 시뮬 라이다로 쌓는다(screens/u7/mockscan.ts).
+// 시험 셋: (1) 덮인 칸 격자 · 지도판 바닥 셈 · PLY (2) 시뮬을 고르면 모의 갈래 · POST 0 · 위치 없으면 시작 회색 + 까닭 한 줄
+// (3) 시뮬 위치가 다른 층 · 현장 3D 없는 판이면 그 까닭 · 실기를 고르면 예전 흐름(slam/start)
+
+import { act, useState } from 'react';
+import { createRoot, type Root as ReactRoot } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MapBuilding, MapFloor, MapSite, MappingProgress, MapVersion, RobotSummary, User as ApiUser } from '../../../contracts/ts';
+import { Root } from '../session';
+import { App } from '../App';
+import { api, expireAuth } from '../api';
+import { setServerData, toRobots, type Robot, type User } from '../fake';
+import { clearPlans } from '../screens/missions';
+import { kept } from '../screens/mapedit';
+import { demoReset } from '../screens/demoscan';
+import { PhoneScan } from '../screens/phonescan';
+import type { Place } from '../screens/maps';
+import { FakeWS, state } from './fakeWs';
+import { COV, CovGrid, MOCK_WHY, covFromMap, fitOf, plyText } from '../screens/u7/mockscan';
+const scanAddr = async (f = 'f1') => { const was = location.href; history.replaceState(null, '', `#/map/scan/${f}`); act(() => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: was, newURL: location.href })); }); await flush(); };
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const LEE: ApiUser = { id: 'o1', username: 'lee', display_name: '이운영', role: 'OPERATOR', locked: false, robot_ids: ['r-a'], created_at: '2026-10-19T00:00:00Z' };
+const ME: User = { id: 'o1', name: '이운영', role: 'OPERATOR' } as User;
+const robot = (): RobotSummary => ({ id: 'r-a', name: 'Go2-A', model: 'unitree_go2', owner: { id: LEE.id, display_name: LEE.display_name }, simulation: false, server_drive_allowed: true,
+  connection: 'ONLINE', status: null, battery: null, location: null, lease: null, current_run: null, devices: [], attention: [] } as unknown as RobotSummary);
+const tree = { items: [{ id: 's1', name: '본관', purpose: 'REAL', buildings: [{ id: 'b1', site_id: 's1', name: '본동', floors: [{ id: 'f1', building_id: 'b1', name: '1층', level: 1, approved_version_id: 'v2', pending_count: 0 }] }] }], next_cursor: null };
+const V2 = { upload_id: 'up-v2', id: 'v2', floor_id: 'f1', number: 2, base_version_id: null, copied_from_id: null, status: 'APPROVED', image_sha256: 'ab'.repeat(32), width: 100, height: 80, resolution: 0.05,
+  origin: [-1, -2, 0], features: { zones: [], waypoints: [], connectors: [], edits: [] }, reason: '', source: 'IMPORT', created_by: LEE.id, created_at: '2026-10-20T05:00:00Z' } as unknown as MapVersion;
+const SID = '11111111-1111-4111-8111-111111111111';
+/** 팀장 실기 03:54 그 상태: UNKNOWN · 녹화 확인됨 · 저장 요청함 */
+const STUCK = (): MappingProgress => ({ session_id: SID, floor_id: 'f1', status: 'UNKNOWN', source: 'point_lio', pipeline: 'point_lio+glim', revision: 1, update_seq: 1,
+  times: { start_ack_at: '2026-12-01T03:00:00Z', save_requested_at: '2026-12-01T03:18:00Z' }, elapsed_s: 600 } as unknown as MappingProgress);
+const CANCELLED = (): MappingProgress => ({ ...STUCK(), status: 'CANCELLED' } as MappingProgress);
+const err = (status: number, code: string, message: string) => ({ status, body: { error: { code, message, detail: {} } } });
+
+type Reply = { status: number; body?: unknown };
+type Route = Reply | ((body?: unknown) => Reply | Promise<Reply>);
+let calls: { method: string; path: string; body?: unknown }[] = [];
+let routes: Record<string, Route> = {};
+let now: MappingProgress | null = null;
+function serve(more: Record<string, Route> = {}) {
+  calls = [];
+  routes = {
+    'GET /auth/session': { status: 200, body: { client: 'web', csrf_token: 'csrf-1' } }, 'POST /auth/login': { status: 200, body: { csrf_token: 'csrf-2', user: LEE } }, 'GET /me': { status: 200, body: LEE },
+    'GET /robots': () => ({ status: 200, body: { items: [robot()], next_cursor: null } }), 'GET /robots/r-a': () => ({ status: 200, body: robot() }),
+    'GET /dashboard': { status: 200, body: { robots_total: 1, robots_online: 1, robots_attention: 0, robots_running: 0, approvals_pending: 0, operators: [] } },
+    'GET /notifications': { status: 200, body: { items: [], next_cursor: null, unread_count: 0 } }, 'GET /events': { status: 200, body: { items: [], next_cursor: null } },
+    'GET /approvals': { status: 200, body: { items: [], next_cursor: null } }, 'GET /users': { status: 200, body: { items: [LEE], next_cursor: null } },
+    'GET /sites': { status: 200, body: tree }, 'GET /map-versions/v2': { status: 200, body: V2 },
+    'GET /floors/f1/map-versions': { status: 200, body: { items: [V2], next_cursor: null } }, 'GET /scenarios': { status: 200, body: { items: [], next_cursor: null } },
+    'GET /org/settings': { status: 200, body: { battery_low_pct: 20, run_min_battery_pct: 30, deviation_m: 1.5, lease_request_timeout_s: 10, link_loss_wait_s: 30 } },
+    'GET /robots/r-a/slam': () => ({ status: 200, body: now }),
+    [`GET /robots/r-a/slam/${SID}/tiles`]: { status: 200, body: { session_id: SID, revision: 1, update_seq: 1, tiles: [], next_cursor: null } },
+    [`GET /robots/r-a/slam/${SID}/voxels`]: { status: 200, body: { session_id: SID, revision: 1, seq: 0, frame_id: 'map', resolution: 0.05, items: [], next_cursor: null } },
+    ...more,
+  };
+  vi.stubGlobal('fetch', (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? 'GET', path = url.replace(/^\/api\/v1/, '').split('?')[0], body = init.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ method, path, body });
+    const hit = routes[`${method} ${path}`];
+    const out = typeof hit === 'function' ? hit(body) : hit ?? err(404, 'NOT_FOUND', '없음');
+    // 답이 안 오는 요청은 fetch 의 signal 이 거둘 때만 끝난다(실제 fetch 처럼)
+    return new Promise<Response>((ok, no) => {
+      init.signal?.addEventListener('abort', () => no(new DOMException('aborted', 'AbortError')));
+      void Promise.resolve(out).then((rep) => ok(new Response(rep.status === 204 ? null : JSON.stringify(rep.body ?? null), { status: rep.status, headers: { 'Content-Type': 'application/json' } })));
+    });
+  });
+}
+/** 답을 쥐고 있다가 시험이 놓는 요청 */
+const hold = () => { let go: (r: Reply) => void = () => {}; const p = new Promise<Reply>((r) => { go = r; }); return { route: () => p, go: (r: Reply) => act(async () => { go(r); }) }; };
+
+let root: ReactRoot | null = null, box: HTMLDivElement;
+const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+const $ = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s);
+const btn = (t: string) => [...box.querySelectorAll('button, [role=button]')].find((b) => b.textContent?.trim() === t) as HTMLElement | undefined;
+const click = async (b: Element | undefined | null) => { expect(b).toBeTruthy(); act(() => (b as HTMLElement).click()); await flush(); };
+const posts = () => calls.filter((c) => c.method === 'POST' && c.path.startsWith('/robots/r-a/slam')).map((c) => c.path.replace('/robots/r-a/slam', ''));
+const isle = () => $('[data-scan-isle]')?.textContent ?? null;
+const busyNote = () => !!$('[data-make-busy]');
+const live = () => { const w = FakeWS.last; if (w) { act(() => w.open()); act(() => w.recv(state('r-a', { connection: 'ONLINE', latched: false, stop_applied: true } as never))); } };
+async function toScan() {
+  const b = box.querySelector<HTMLButtonElement>('[aria-label="지도 고르기"] [data-building]');
+  if (b) { act(() => b.click()); await flush(); }
+  { const o = box.querySelector<HTMLButtonElement>('[data-open-map]'); if (o) { act(() => o.click()); await flush(); } }
+  live(); await flush();
+  await scanAddr();
+  expect($('[data-u7="u7_6_scan"],[data-u7="u7_7_lost"],[data-u7="u7_8_process"]')).toBeTruthy();
+}
+const media = () => { window.matchMedia = ((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {} })) as unknown as typeof window.matchMedia; };
+
+/** App 을 바로 그리고 세션 신호를 시험이 바꾼다(Root 의 enter · toLogin 이 하는 일) */
+let setSig: (s: AbortSignal) => void = () => {};
+function Harness({ first }: { first: AbortSignal }) {
+  const [sig, set] = useState(first); setSig = set;
+  return <App user={ME} robots={rs} cancel={sig} />;
+}
+let rs: Robot[] = [];
+async function openApp(first: AbortSignal) {
+  media(); location.hash = '#/map';
+  rs = toRobots([robot()]); setServerData(ME, rs);
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<Harness first={first} />); });
+  await flush();
+  await toScan();
+}
+/** 「취소」 → 「버리고 취소」 */
+const discard = async () => { await click(btn('취소')); await click(btn('버리고 취소')); };
+
+beforeEach(() => { now = STUCK(); vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); demoReset(); });
+
+const R = (id: string, name: string, p: Partial<RobotSummary> = {}) => ({ ...robot(), id, name, ...p } as RobotSummary);
+async function openRoot(list: RobotSummary[]) {
+  now = null;
+  serve({ 'GET /robots': { status: 200, body: { items: list, next_cursor: null } }, ...Object.fromEntries(list.map((r) => [`GET /robots/${r.id}/slam`, { status: 200, body: null }])),
+    ...Object.fromEntries(list.map((r) => [`POST /robots/${r.id}/slam/start`, { status: 202, body: { session_id: SID, floor_id: 'f1', status: 'STARTING', source: 'point_lio' } }])) });
+  media(); location.hash = '#/map';
+  box = document.createElement('div'); document.body.append(box);
+  act(() => { root = createRoot(box); root.render(<Root />); });
+  await flush();
+  await toScan();
+}
+const rows = () => [...box.querySelectorAll<HTMLElement>('[data-scan-pick] [data-scan-robot]')];
+const start = () => btn('스캔 시작')!;
+const off = (b: HTMLElement) => b.getAttribute('aria-disabled') === 'true';
+const starts = () => calls.filter((c) => c.method === 'POST').map((c) => c.path);
+
+beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });
+afterEach(() => { act(() => root?.unmount()); root = null; box?.remove(); kept.d = null; clearPlans(); localStorage.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); demoReset(); });
+
+describe('모의 스캔 · 계산', () => {
+  it('(1) 빔이 지나간 칸 = 본 바닥 · 끝 = 벽 · 덮인 면적 = 바닥 칸 중 본 칸 · PLY 머리', () => {
+    const floor = new Uint8Array(10 * 10).fill(1), g = new CovGrid(0, 0, 10, 10, floor);
+    expect(g.coverage).toBe(0);
+    g.ray(COV * 0.5, COV * 0.5, COV * 4.5, COV * 0.5, true);   // 첫 줄 다섯 칸
+    expect([...g.code.slice(0, 6)]).toEqual([1, 1, 1, 1, 2, 0]);
+    expect(g.coverage).toBeCloseTo(5 / 100);
+    const ps = g.patches();
+    expect(ps.length).toBe(4);   // 10 × 10 칸 = 조각 2 × 2 · 처음부터 층 전체(모름 = 빗금)
+    expect(ps.find((q) => q.x0 === 0 && q.y0 === 0)!.cells[0]).toBe(1);
+    const seq = ps.map((q) => q.seq);
+    expect(g.patches().map((q) => q.seq)).toEqual(seq);   // 바뀐 것 없으면 같은 조각 · 다시 칠하지 않음
+    expect(new CovGrid(0, 0, 4, 4, null).coverage).toBeNull();   // 지도판을 못 읽음 = 모름
+    const t = plyText(Float32Array.from([1, 2, 3, 4, 5, 6]), 2);
+    expect(t.startsWith('ply\nformat ascii 1.0\n')).toBe(true);
+    expect(t).toContain('element vertex 2');
+    expect(t.trim().split('\n').slice(-2)).toEqual(['1.000 2.000 3.000', '4.000 5.000 6.000']);
+  });
+
+  it('(1b) 지도판 바닥 셈 = 벽 범위 안 빈 칸만(바깥 마당 · 모름 칸 뺌)', () => {
+    // 40 × 40 칸 · 0.1 m: 가운데 2 m 네모 방(벽 0 · 안 254), 그 밖은 빈 마당(254) · 모름(205) 띠
+    const W = 40, px = new Uint8Array(W * W).fill(254);
+    for (let y = 0; y < W; y++) for (let x = 0; x < 4; x++) px[y * W + x] = 205;
+    for (let y = 10; y <= 30; y++) for (let x = 10; x <= 30; x++) px[y * W + x] = y === 10 || y === 30 || x === 10 || x === 30 ? 0 : 254;
+    const g = covFromMap({ width: W, height: W, resolution: 0.1, origin: [0, 0, 0] }, px);
+    const area = g.floorCells * COV * COV;
+    expect(area).toBeGreaterThan(1.6 * 1.6 * 0.8);
+    expect(area).toBeLessThan(2.1 * 2.1);
+    expect(covFromMap({ width: W, height: W, resolution: 0.1, origin: [0, 0, 0] }, null).coverage).toBeNull();
+    // 3 차: 위에서 본 점구름 칸 맞춤 = 층(벽) 범위 x 1.0 ~ 3.1 · y 0.9 ~ 3.0 m · 둘레 여백 MARGIN 없이(격자 칸 반올림 COV 안)
+    const f = fitOf(g);
+    expect(f.x0).toBeCloseTo(1.0, 5); expect(f.y0).toBeCloseTo(0.9, 5);
+    expect(f.x1).toBeGreaterThanOrEqual(3.1 - 1e-9); expect(f.x1).toBeLessThan(3.1 + COV);
+    expect(f.y1).toBeGreaterThanOrEqual(3.0 - 1e-9); expect(f.y1).toBeLessThan(3.0 + COV);
+  });
+});
+
+describe('모의 스캔 · 화면', () => {
+  const pickSim = async (loc: object | null) => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: loc } as never))); await flush();
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
+  };
+  const note = () => $('[data-scan-notes]')?.textContent ?? '';
+
+  it('(2) 시뮬을 고르면 모의 갈래 · 서버 스캔 POST 0 · 위치 없으면 시작 회색 + 까닭', async () => {
+    await pickSim(null);
+    expect($('[data-mock]')?.getAttribute('data-mock')).toBe('idle');
+    expect($('[data-chip="robot"]')!.textContent).toContain('Sim-1');
+    expect(note()).toContain(MOCK_WHY.noloc);
+    expect(off(start())).toBe(true);
+    act(() => start().click()); await flush();
+    expect(starts()).toEqual([]);
+    expect($('[data-scan-next]')).toBeNull();   // 「스캔할 실기 로봇이 없습니다」 겹 없음
+  });
+
+  it('(3) 다른 층 위치 = 그 까닭 · 현장 3D 없는 판 = 그 까닭 · 둘 다 시작 회색', async () => {
+    await pickSim({ floor_id: 'f9', map_version_id: 'v9', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
+    expect(note()).toContain(MOCK_WHY.elsewhere);
+    expect(off(start())).toBe(true);
+    act(() => root?.unmount()); root = null; box.remove();
+    await pickSim({ floor_id: 'f1', map_version_id: 'v2', x: 1, y: 1, yaw: 0, confidence: 1, updated_at: '2026-12-03T00:00:00Z' });
+    expect(note()).toContain(MOCK_WHY.nosite);
+    expect(off(start())).toBe(true);
+    expect(starts()).toEqual([]);
+  });
+
+  it('(5) 2 차: 걸음 칩 = 시뮬 로봇 지금 걸음(Classic 경고 없음) · 점구름 보기 고르기 = 칸 머리 줄 · 기본 위에서 · 영상 칸은 모의 칸', async () => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    const w = FakeWS.last; act(() => w.recv(state('r-s', { connection: 'ONLINE', latched: false, location: null, gait: { gait: 'start' } } as never))); await flush();
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-s'));
+    expect($('[data-chip="mode"]')!.textContent).toBe('START Mode지금 걸음');
+    expect(($('[data-chip="mode"]') as HTMLElement).style.borderColor).toBe('');
+    expect($('[data-mock-view="top"]')!.getAttribute('aria-pressed')).toBe('true');
+    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('top');
+    expect($('[data-mock-cloud] [data-slam-pick]')).toBeNull();   // 옛 칸 안 「위에서 · 3D 상자」 겹 없음
+    await click($('[data-mock-view="3d"]') as HTMLElement);
+    expect($('[data-mock-cloud]')!.getAttribute('data-mock-cloud')).toBe('3d');
+    expect(document.body.textContent).not.toContain('자세 정보 없음');
+  });
+
+  it('(4) 실기를 고르면 예전 흐름(slam/start) · 모의 표시 없음', async () => {
+    await openRoot([R('r-a', 'Go2-A'), R('r-s', 'Sim-1', { simulation: true })]);
+    await click(rows().find((x) => x.dataset.scanRobot === 'r-a'));
+    expect($('[data-mock]')).toBeNull();
+    await click(start());
+    expect(starts()).toEqual(['/robots/r-a/slam/start']);
+  });
+});
