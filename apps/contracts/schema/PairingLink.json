@@ -1,0 +1,245 @@
+{
+  "$defs": {
+    "NearbyWifiNetwork": {
+      "additionalProperties": false,
+      "properties": {
+        "locked": {
+          "title": "Locked",
+          "type": "boolean"
+        },
+        "signal": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Signal",
+          "type": "integer"
+        },
+        "ssid": {
+          "title": "Ssid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "ssid",
+        "signal",
+        "locked"
+      ],
+      "title": "NearbyWifiNetwork",
+      "type": "object"
+    },
+    "PairingLinkPhone": {
+      "additionalProperties": false,
+      "description": "세션에 합류한 폰 (같은 사람의 다른 로그인 세션). label 은 그 세션의 기기 이름.",
+      "properties": {
+        "joined_at": {
+          "format": "date-time",
+          "title": "Joined At",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 128,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "joined_at"
+      ],
+      "title": "PairingLinkPhone",
+      "type": "object"
+    },
+    "PairingSealed": {
+      "additionalProperties": false,
+      "description": "종단 간 봉한 덩어리 (wifilink-1202 · 조정 14:57). PC 가 만든 일회용 키 32 바이트는 앱 열기 QR 의 URL 조각\n(# 뒤) 에만 있어 서버로 가지 않는다. 입력을 마친 쪽이 JSON {code, psk} 를 그 키로 봉한다:\n키 흐름 = HMAC-SHA256(K, \"fh-link-enc\" ‖ nonce ‖ 카운터) XOR, 꼬리표 = HMAC-SHA256(K, \"fh-link-mac\" ‖ by ‖ nonce ‖ data).\n서버는 풀 수 없고 저장하지 않으며 5 분 뒤 버린다. 평문 비밀번호는 서버를 지나지 않는다.",
+      "properties": {
+        "by": {
+          "enum": [
+            "PC",
+            "PHONE"
+          ],
+          "title": "By",
+          "type": "string"
+        },
+        "data": {
+          "pattern": "^[A-Za-z0-9_-]{1,683}$",
+          "title": "Data",
+          "type": "string"
+        },
+        "mac": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "title": "Mac",
+          "type": "string"
+        },
+        "nonce": {
+          "pattern": "^[A-Za-z0-9_-]{22}$",
+          "title": "Nonce",
+          "type": "string"
+        }
+      },
+      "required": [
+        "by",
+        "nonce",
+        "data",
+        "mac"
+      ],
+      "title": "PairingSealed",
+      "type": "object"
+    }
+  },
+  "$id": "fh-app/1/PairingLink",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "GET · PATCH /pairing/link/{link_id} (wifilink-1202): PC 실기 로봇 추가와 합류한 폰이 함께 보는 상태.\n만든 PC 세션과 합류한 폰 세션만 읽고 쓴다. 메모리에만 있고 DB · 로그에 남지 않는다. rev 는 바뀔 때마다 1 씩.",
+  "properties": {
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "hotspot": {
+      "default": false,
+      "title": "Hotspot",
+      "type": "boolean"
+    },
+    "link_id": {
+      "format": "uuid",
+      "title": "Link Id",
+      "type": "string"
+    },
+    "networks": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/NearbyWifiNetwork"
+          },
+          "type": "array"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Networks"
+    },
+    "offer_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Offer Id"
+    },
+    "phone": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingLinkPhone"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "rev": {
+      "minimum": 0,
+      "title": "Rev",
+      "type": "integer"
+    },
+    "robot_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Robot Id"
+    },
+    "sealed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PairingSealed"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sealed_expires_at": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sealed Expires At"
+    },
+    "ssid": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ssid"
+    },
+    "ssid_by": {
+      "anyOf": [
+        {
+          "enum": [
+            "PC",
+            "PHONE"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ssid By"
+    },
+    "step": {
+      "default": "PICK",
+      "enum": [
+        "PICK",
+        "QR"
+      ],
+      "title": "Step",
+      "type": "string"
+    }
+  },
+  "required": [
+    "link_id",
+    "expires_at",
+    "phone",
+    "networks",
+    "ssid",
+    "ssid_by",
+    "hotspot",
+    "step",
+    "offer_id",
+    "sealed",
+    "sealed_expires_at",
+    "robot_id",
+    "rev"
+  ],
+  "title": "PairingLink",
+  "type": "object"
+}

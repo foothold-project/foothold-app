@@ -5122,6 +5122,16 @@ class PairingPaired(Contract):
     agent_ws_url: str
 
 
+class NearbyWifiNetwork(Contract):
+    ssid: str
+    signal: int = Field(ge=0, le=100)
+    locked: bool
+
+
+class NearbyWifiNetworks(Contract):
+    items: list[NearbyWifiNetwork]
+
+
 # u08 phone-shown QR pairing. QR text is `foothold-offer:<code>`; the phone never
 # receives a poll secret or robot key. The robot claims with the code it read and
 # its serial, then uses the existing poll path; the phone confirms the read serial.
@@ -5157,8 +5167,8 @@ class PairingOfferRequest(Contract):
 
 class PairingSetupQr(Contract):
     """QR 한 장 (Wi-Fi + 서버 등록) 에 실을 서버 몫. 폰이 여기에 자기 서버 origin 과 사용자가 친 비밀번호를 더해
-    scheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 비밀번호는 폰과 Jetson 만
-    지나고 서버를 지나지 않는다. code 는 5 분짜리 1 회용."""
+    scheme + base64url(JSON {v, server, code, ssid, psk}) (패딩 없음) 로 QR 을 그린다. 평문 비밀번호는 서버를 지나지
+    않는다: 입력한 기기 · QR 을 그리는 기기 · Jetson 만 평문을 보고, PC 와 폰 사이는 PairingSealed 로 봉해 중계한다 (wifilink-1202). code 는 5 분짜리 1 회용."""
     v: Literal[1] = 1
     scheme: Literal['foothold-setup:'] = 'foothold-setup:'
     code: str = Field(pattern=PAIRING_OFFER_CODE)
@@ -5324,6 +5334,80 @@ class ScreenPairingQr(Contract):
     offer_id: UUID
     code: str = Field(pattern=PAIRING_OFFER_CODE)
     expires_at: UTCDateTime
+
+
+PairingLinkSide = Literal['PC', 'PHONE']
+PairingLinkStep = Literal['PICK', 'QR']
+"""짝 맺기 세션 단계 (wifilink-1202): PICK 망 고르기 · 비밀번호, QR 한쪽이 입력을 마쳐 등록 QR 을 봉해 올림."""
+
+
+class PairingLinkPhone(Contract):
+    """세션에 합류한 폰 (같은 사람의 다른 로그인 세션). label 은 그 세션의 기기 이름."""
+    label: str = Field(max_length=128)
+    joined_at: UTCDateTime
+
+
+class PairingSealed(Contract):
+    """종단 간 봉한 덩어리 (wifilink-1202 · 조정 14:57). PC 가 만든 일회용 키 32 바이트는 앱 열기 QR 의 URL 조각
+    (# 뒤) 에만 있어 서버로 가지 않는다. 입력을 마친 쪽이 JSON {code, psk} 를 그 키로 봉한다:
+    키 흐름 = HMAC-SHA256(K, "fh-link-enc" ‖ nonce ‖ 카운터) XOR, 꼬리표 = HMAC-SHA256(K, "fh-link-mac" ‖ by ‖ nonce ‖ data).
+    서버는 풀 수 없고 저장하지 않으며 5 분 뒤 버린다. 평문 비밀번호는 서버를 지나지 않는다."""
+    by: PairingLinkSide
+    nonce: str = Field(pattern=r'^[A-Za-z0-9_-]{22}$')
+    data: str = Field(pattern=r'^[A-Za-z0-9_-]{1,683}$')
+    mac: str = Field(pattern=r'^[A-Za-z0-9_-]{43}$')
+
+
+class PairingLink(Contract):
+    """GET · PATCH /pairing/link/{link_id} (wifilink-1202): PC 실기 로봇 추가와 합류한 폰이 함께 보는 상태.
+    만든 PC 세션과 합류한 폰 세션만 읽고 쓴다. 메모리에만 있고 DB · 로그에 남지 않는다. rev 는 바뀔 때마다 1 씩."""
+    link_id: UUID
+    expires_at: UTCDateTime
+    phone: PairingLinkPhone | None = None
+    networks: list[NearbyWifiNetwork] | None = None
+    ssid: str | None = None
+    ssid_by: PairingLinkSide | None = None
+    hotspot: bool = False
+    step: PairingLinkStep = 'PICK'
+    offer_id: UUID | None = None
+    sealed: PairingSealed | None = None
+    sealed_expires_at: UTCDateTime | None = None
+    robot_id: UUID | None = None
+    rev: int = Field(ge=0)
+
+
+class PairingLinkCreated(PairingLink):
+    """POST /pairing/link: code 는 앱 열기 QR 에 싣는 24 자 1 회용 합류 코드 (원문은 이 응답에만, 서버는 해시만)."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingLinkJoin(Contract):
+    """POST /pairing/link/join: 폰이 앱 열기 QR 의 code 로 합류. 만든 사람과 같은 사용자 · 다른 세션만, 아니면 404."""
+    code: str = Field(pattern=PAIRING_OFFER_CODE)
+
+
+class PairingLinkUpdate(Contract):
+    """PATCH /pairing/link/{link_id}. 준 칸만 바꾼다. networks 는 폰만 (SSID · 신호 · 잠금 여부만, 64 개까지).
+    ssid 를 바꾸면 봉한 덩어리와 offer 를 지우고 PICK 으로. sealed 는 offer_id 와 함께, 그러면 QR.
+    clear = 비밀번호 다시 입력 · 다시 시작: 망은 두고 덩어리 · offer 를 지우고 PICK 으로.
+    robot_id = 한쪽이 등록(confirm)을 마친 로봇. 상대는 그 id 로 GET /robots/{id} 를 읽어 (권한은 거기서) 같은 확인 화면으로 간다."""
+    networks: list[NearbyWifiNetwork] | None = Field(default=None, max_length=64)
+    ssid: str | None = None
+    hotspot: bool | None = None
+    offer_id: UUID | None = None
+    sealed: PairingSealed | None = None
+    clear: bool = False
+    robot_id: UUID | None = None
+
+    @model_validator(mode='after')
+    def checked(self):
+        if self.ssid is not None:
+            PairingNetwork(ssid=self.ssid)
+        if (self.sealed is None) != (self.offer_id is None):
+            raise ValueError('sealed and offer_id go together')
+        if self.clear and self.sealed is not None:
+            raise ValueError('clear and sealed cannot go together')
+        return self
 
 
 class PairingOfferClaimed(Contract):

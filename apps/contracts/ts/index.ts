@@ -3257,6 +3257,16 @@ export interface MissionWrite {
   steps: MissionStep[];
 }
 
+export interface NearbyWifiNetwork {
+  ssid: string;
+  signal: number;
+  locked: boolean;
+}
+
+export interface NearbyWifiNetworks {
+  items: NearbyWifiNetwork[];
+}
+
 export interface Notification {
   id: string;
   event_id: string | null;
@@ -3413,6 +3423,58 @@ export interface PairingConfirm {
   owner_user_id?: string | null;
 }
 
+export interface PairingLink {
+  link_id: string;
+  expires_at: string;
+  phone: PairingLinkPhone | null;
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  ssid_by: "PC" | "PHONE" | null;
+  hotspot: boolean;
+  step: "PICK" | "QR";
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  sealed_expires_at: string | null;
+  robot_id: string | null;
+  rev: number;
+}
+
+export interface PairingLinkCreated {
+  link_id: string;
+  expires_at: string;
+  phone: PairingLinkPhone | null;
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  ssid_by: "PC" | "PHONE" | null;
+  hotspot: boolean;
+  step: "PICK" | "QR";
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  sealed_expires_at: string | null;
+  robot_id: string | null;
+  rev: number;
+  code: string;
+}
+
+export interface PairingLinkJoin {
+  code: string;
+}
+
+export interface PairingLinkPhone {
+  label: string;
+  joined_at: string;
+}
+
+export interface PairingLinkUpdate {
+  networks: NearbyWifiNetwork[] | null;
+  ssid: string | null;
+  hotspot: boolean | null;
+  offer_id: string | null;
+  sealed: PairingSealed | null;
+  clear: boolean;
+  robot_id: string | null;
+}
+
 export interface PairingNetwork {
   ssid: string;
 }
@@ -3480,6 +3542,13 @@ export interface PairingPoll {
 export interface PairingQrWait {
   state: "WAITING";
   left_s: number;
+}
+
+export interface PairingSealed {
+  by: "PC" | "PHONE";
+  nonce: string;
+  data: string;
+  mac: string;
 }
 
 export interface PairingSetupQr {
