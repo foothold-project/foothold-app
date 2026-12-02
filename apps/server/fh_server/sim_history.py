@@ -72,7 +72,7 @@ def scenario_plan(factory, org_id, robot_id, scenario_id, version):
         if robot is None or robot.simulation is not True or (robot.archived_at and not robot.history_only):
             raise HistoryRefused('history requires an active or history-only simulation robot')
         try:
-            row, plan = fixed_scenario(db, robot, scenario_id, version, reject)
+            row, plan = fixed_scenario(db, robot, scenario_id, version, reject, offline_static=True)
         except ReportRejected as exc:
             raise HistoryRefused('scenario not executable: ' + str(exc)) from None
         return plan_data(row.name, scenario_id, version, plan)

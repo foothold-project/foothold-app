@@ -104,6 +104,18 @@ def map_proof(db, robot, floor_id, version_id, fail, *, offline_static=False):
                 width=version.width, height=version.height, source='HUMAN', world_id=None, ros_floor_id=None)
         except ValidationError:
             fail(422, 'MAP_PROOF_UNAVAILABLE', '실측 지도 PNG 증명이 올바르지 않습니다.')
+    if offline_static and floor.provenance == 'HUMAN':
+        # Simulation history on the real field map itself (history_fields, no simulation copy map).
+        # A simulator's run carries a SIMULATION proof (contract): the world comes from the server-side
+        # table and the approved PNG bytes stand in for the source raster, as no PGM exists for them.
+        from .history_fields import field_world
+        world = field_world(floor, version, upload)
+        if world is None:
+            fail(422, 'MAP_PROOF_UNAVAILABLE', '시뮬 기록을 붙일 수 있는 승인 현장 지도가 아닙니다.')
+        return C.RunMapProof(floor_id=floor_id, map_version_id=version_id,
+            image_sha256=version.image_sha256.hex(), source_pgm_sha256=version.image_sha256.hex(),
+            origin=(version.origin_x, version.origin_y, version.origin_yaw), resolution=version.resolution,
+            width=version.width, height=version.height, source='SIMULATION', world_id=world[0], ros_floor_id=world[1])
     if floor.provenance != 'SIMULATION' or version.provenance != 'SIMULATION':
         fail(422, 'MAP_PROOF_UNAVAILABLE', 'HUMAN 지도는 원본 PGM 증명이 없어 실행할 수 없습니다.')
     building = db.scalar(select(Building).where(Building.org_id == robot.org_id, Building.id == floor.building_id))
@@ -226,12 +238,25 @@ def fixed_scenario(db, robot, identifier, version, fail, *, capabilities=None, r
     if robot.simulation is True and revision is not None and not offline_static:
         proof_by_source = rehearsal_maps(db, robot, scenario_map_keys(row),
             lambda code, _floor, message: fail(422, code, message), target_id=simulation_map_version_id)
+    field_maps = set()
+    if offline_static and robot.simulation is True:
+        from .history_fields import field_world
+        for floor_key, map_key in scenario_map_keys(row):
+            map_floor = db.scalar(select(Floor).where(Floor.org_id == robot.org_id, Floor.id == floor_key))
+            map_row = db.scalar(select(MapVersion).where(MapVersion.org_id == robot.org_id,
+                MapVersion.id == map_key, MapVersion.floor_id == floor_key))
+            image = map_row and db.scalar(select(Upload).where(Upload.org_id == robot.org_id,
+                                                               Upload.id == map_row.upload_id))
+            if field_world(map_floor, map_row, image) is not None:
+                field_maps.add((floor_key, map_key))
 
     def translated(point):
         point = dict(point)
         if robot.simulation is not True:
             return point
         key = UUID(str(point['floor_id'])), UUID(str(point['map_version_id']))
+        if offline_static and key in field_maps:
+            return point
         if proof_by_source is None:
             floor, version_id = simulation_twin(db, robot, *key, fail, simulation_map_version_id)
         else:
@@ -471,6 +496,11 @@ def start_run(db, robot, msg, at, capabilities=None, *, history=False, real_star
         raise ReportRejected('RUN_REPORT_MAP')
     if len(scenario.map_proofs) != 1 or body.map_proof != scenario.map_proofs[0]:
         raise ReportRejected('RUN_REPORT_MAP')
+    if robot.simulation and db.scalar(select(MapVersion.provenance).where(
+            MapVersion.org_id == robot.org_id, MapVersion.id == body.map_version_id)) == 'HUMAN':
+        from .sim_history import HISTORY_DEVICE
+        if not history or body.device_id != HISTORY_DEVICE:  # field-map runs are history only
+            raise ReportRejected('RUN_REPORT_PROVENANCE')
     if db.get(Run, body.run_id) is not None or db.scalar(select(Run.id).where(
             Run.robot_id == robot.id, Run.status.not_in(TERMINAL))) is not None:
         raise ReportRejected('RUN_REPORT_CONFLICT')
