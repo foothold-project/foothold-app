@@ -69,8 +69,8 @@ SAY = {
     'gait-ame2': '에이엠이 투 모드 준비 완료',
     'gait-failed': '모드 전환 실패, 지금 모드 유지',
     # 앱 동작 단추 일곱 (runner.ACT · WHY, 팀장 12/03 04:28): 시작 말 · 못 함 말 · 까닭 한 마디 (못 함 말 뒤에 이어 붙임)
-    'act-sit': '앉습니다', 'act-stand': '일어섭니다', 'act-lie': '엎드립니다', 'act-stretch': '기지개를 켭니다',
-    'act-shake': '악수합니다', 'act-heart': '하트를 그립니다', 'act-greet': '인사합니다',
+    'act-sit': '앉을게요', 'act-stand': '일어날게요', 'act-lie': '엎드릴게요', 'act-stretch': '기지개를 켤게요',
+    'act-shake': '악수할게요', 'act-heart': '하트를 그릴게요', 'act-greet': '인사할게요',
     'act-sit-no': '지금은 앉을 수 없습니다', 'act-stand-no': '지금은 일어설 수 없습니다', 'act-lie-no': '지금은 엎드릴 수 없습니다',
     'act-stretch-no': '지금은 기지개를 켤 수 없습니다', 'act-shake-no': '지금은 악수할 수 없습니다',
     'act-heart-no': '지금은 하트를 그릴 수 없습니다', 'act-greet-no': '지금은 인사할 수 없습니다',
