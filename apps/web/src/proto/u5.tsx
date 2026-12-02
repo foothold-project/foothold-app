@@ -947,15 +947,18 @@ const ZoomBox = ({ zoom, span, children }: { zoom: number; span?: number; childr
 function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: string; open: (id: string) => void; lines: RouteLine[]; on: boolean; flip: () => void }) {
   // 「임무 중 N 대」 = 3D 에 기존 동선을 그린 로봇 수(같은 lines). 걷는 로봇 수(f.walk)를 세던 것은 그린 선과 어긋났음
   const moving = new Set(lines.map((l) => l.id)).size;
-  const [fold, setFold] = useState<Shift>('duty'), sh = shiftBuckets(all, (f) => railGroup(tileBadge(f)), (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo);
+  const [fold, setFoldNow] = useState<Shift>('duty'), [chosen, setChosen] = useState(false), sh = shiftBuckets(all, (f) => railGroup(tileBadge(f)), (f) => f.x.shiftGroup, (f) => !f.sim && !f.demo);
   // 한 화면 맞춤(팀장 「한 화면을 넘어가지 않는다」 · Codex 16:06 임무 중 4 대에서 88 px 넘침 · 조정 16:07): 그린 뒤 목록이 칸을 넘으면 한 단계씩 줄임.
   //  1 = 펼친 칸(근무조 · 대기조)도 접힌 한 줄(경고 · 주의 · 끊김 · 고른 로봇은 밖) · 2 = 임무 중 줄도 한 줄 꼴. 스크롤로 풀지 않음.
   //  로봇 수 · 칸 수 · 펼친 칸 · 고른 로봇 · 창 크기가 바뀌면 0 부터 다시 잼(같은 판에서는 줄이기만 해 오락가락 없음)
   const list = useRef<HTMLDivElement>(null), [win, setWin] = useState(0);
   useEffect(() => { const re = () => setWin((n) => n + 1); addEventListener('resize', re); return () => removeEventListener('resize', re); }, []);
-  const fitKey = [all.map((f) => `${f.x.id}:${railGroup(tileBadge(f))}:${tileUrgent(f) ?? ''}`).join(','), fold, sel, win].join('|');
-  const [fit, setFit] = useState({ key: '', lv: 0 }), lv = fit.key === fitKey ? fit.lv : 0;
-  useLayoutEffect(() => { const el = list.current; if (el && lv < 2 && el.scrollHeight > el.clientHeight + 1) setFit({ key: fitKey, lv: lv + 1 }); });
+  // 사용자가 머리 줄을 눌러 펼친 칸은 지킴(조정 16:16): 그때는 1 = 임무 중 줄 한 줄 꼴 · 2 부터 = 펼친 칸 안에서 남는 로봇을 한 대씩 「외 N」 한 줄로 묶음
+  const setFold = (k: Shift) => { setFoldNow(k); setChosen(true); };
+  const fitKey = [all.map((f) => `${f.x.id}:${railGroup(tileBadge(f))}:${tileUrgent(f) ?? ''}`).join(','), fold, chosen, sel, win].join('|');
+  const [fit, setFit] = useState({ key: '', lv: 0 }), lv = fit.key === fitKey ? fit.lv : 0, lvMax = chosen ? 2 + all.length : 2;
+  useLayoutEffect(() => { const el = list.current; if (el && lv < lvMax && el.scrollHeight > el.clientHeight + 1) setFit({ key: fitKey, lv: lv + 1 }); });
+  const tight = chosen ? lv >= 1 : lv >= 2, cut = chosen ? Math.max(0, lv - 1) : 0;   // cut = 펼친 칸에서 「외 N」 으로 묶은 대수
   const row = (f: TileFacts) => <div key={f.x.id} className="rrow" data-r={f.x.name} role="button" tabIndex={0} aria-pressed={f.x.id === sel} {...pickPress(f.x.id, f.x.id === sel, () => open(f.x.id))}>
       <span style={{ color: GROUP['경고'](f) ? 'var(--u5-red)' : 'var(--mu2)' }}>{I(18, IC.dog)}</span><div style={{ minWidth: '0' }}><span translate="no">{f.x.name}</span><small style={{ display: 'block', marginTop: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} data-row-place>{f.mission?.name && f.place ? <><span>{f.mission.name}</span> · <span>{f.place}</span></> : f.mission?.name || f.place}</small></div>
       {/* 상태 낱말 = 관제 타일 배지와 같은 함수(stateWord · W15). 임무 이름은 위치 줄 앞으로 */}
@@ -967,9 +970,13 @@ function MapSide({ all, sel, open, lines, on, flip }: { all: TileFacts[]; sel: s
     <div className="lg" style={{ color: 'var(--u5-amb)' }}><svg width="40" height="18"><circle cx="20" cy="9" r="7" fill="none" stroke="#f2b705" strokeWidth="1.5" /></svg>겹치는 곳<span className="mu2" style={{ marginLeft: 'auto', fontSize: '12.5px' }}></span></div></div>
     {/* 목록 세 칸(팀장 12/02 15:20 · 로봇 탭 왼쪽 목록과 같은 묶음 railgroup): 임무 중 늘 펼침 · 근무조 · 대기조는 머리 줄을 눌러 하나만 펼침 · 접혀도 경고 · 주의 · 끊김 · 고른 로봇은 밖 */}
     <div className="pane mlist" ref={list} data-fit={lv} style={{ padding: '8px 14px', flex: '1' }}>{SHIFTS.filter((k) => sh[k].length).map((k) => {
-      const can = k !== 'run', open = !can || (fold === k && lv < 1), f2 = foldShift(sh[k], open, (f) => f.x.id === sel || tileUrgent(f) != null);
+      const can = k !== 'run', keep = (f: TileFacts) => f.x.id === sel || tileUrgent(f) != null, open = !can || (fold === k && (chosen || lv < 1)), f2 = foldShift(sh[k], open, keep);
+      if (can && open && cut > 0) {   // 펼친 칸에서 뒤에서부터 cut 대(경고 · 고른 로봇 빼고)를 「외 N」 줄로
+        const drop = new Set(f2.show.filter((f) => !keep(f)).slice(-cut).map((f) => f.x.id));
+        f2.hid = f2.show.filter((f) => drop.has(f.x.id)); f2.show = f2.show.filter((f) => !drop.has(f.x.id));
+      }
       const head = <><span>{SHIFT_HEAD[k]}</span>{' '}<b>{sh[k].length}</b>{can && <span className="rchev">{I(14, IC.down)}</span>}</>;
-      return <div key={k} className={`mgrp${k === 'run' && lv >= 2 ? ' tight' : ''}`} data-map-shift={k} data-open={open || undefined}>
+      return <div key={k} className={`mgrp${k === 'run' && tight ? ' tight' : ''}`} data-map-shift={k} data-open={open || undefined}>
         {can ? <div className="mhead mfold" role="button" tabIndex={0} aria-expanded={open} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}>{head}</div> : <div className="mhead">{head}</div>}
         {f2.show.map(row)}
         {f2.hid.length > 0 && <div className="mpeek" role="button" tabIndex={0} data-map-peek={k} onClick={() => setFold(k)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); setFold(k); } }}><span translate="no">{foldPeek(f2.hid.map((f) => f.x.name))}</span></div>}</div>;
