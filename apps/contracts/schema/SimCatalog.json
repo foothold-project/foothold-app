@@ -120,6 +120,20 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
+    "available_slots": {
+      "description": "Unclaimed start candidates with a provisioned pass key. Snapshot only.",
+      "items": {
+        "format": "uuid",
+        "type": "string"
+      },
+      "title": "Available Slots",
+      "type": "array"
+    },
+    "dynamic_slots": {
+      "default": false,
+      "title": "Dynamic Slots",
+      "type": "boolean"
+    },
     "launcher": {
       "enum": [
         "fake",
@@ -143,7 +157,7 @@
       "title": "Manager Instance Id"
     },
     "max_robots": {
-      "maximum": 8,
+      "maximum": 19,
       "minimum": 1,
       "title": "Max Robots",
       "type": "integer"

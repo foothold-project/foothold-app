@@ -156,6 +156,8 @@ export function SimAdd({ close, done, cancel }: {
   const candidates = data?.catalog.available_slots ?? data?.catalog.slots.filter((id) =>
     !data.robots.items.some((r) => r.robot_id === id) && !data.robots.cleanup?.some((r) => r.robot_id === id));
   const available = candidates?.filter((id) => !excluded.includes(id)) ?? [];
+  const dynamic = data?.catalog.dynamic_slots === true;
+  const canCreate = dynamic || available.length > 0;
   const blocked = !data ? message || LOADING_MAPS
     : data.robots.manager_error ? '시뮬 관리자에 연결하지 못했습니다.'
     : !worlds.length ? NO_MAPS
@@ -164,20 +166,20 @@ export function SimAdd({ close, done, cancel }: {
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (working.current || reason || !world || limited || !available.length) return;
+    if (working.current || reason || !world || limited || !canCreate) return;
     const start = startOf(choice);
     if (typeof start === 'string') { setMessage(start); return; }
     working.current = true;
     setBusy(true);
     setMessage('');
     try {
-      for (const robot_id of available) {
+      for (const robot_id of dynamic ? [undefined] : available) {
         try {
           const robot = await api.simStart({ world_id: world.id, robot_id, auto_name: true, ...(from ? { spawn_floor_id: from } : {}), ...start }, cancel);
           done(robot.robot_id);
           return;
         } catch (e) {
-          if ((e as ApiFail).code !== 'SIM_SLOT_BUSY') throw e;
+          if (robot_id === undefined || (e as ApiFail).code !== 'SIM_SLOT_BUSY') throw e;
           setExcluded((ids) => [...ids, robot_id]);
         }
       }
@@ -297,7 +299,7 @@ export function SimAdd({ close, done, cancel }: {
           <small id={makeWhy} role={uncertain || (!data && message) ? 'alert' : 'status'} data-sim-map-why={reason === NO_MAPS ? '' : undefined}>{reason}</small>
           {!data && message && <button type="button" className="addf-link" onClick={() => setRead((i) => i + 1)}>다시 불러오기</button>}
         </div>}
-        <button type="submit" className="addf-big" data-sim-make disabled={locked || !!reason || limited || !available.length}
+        <button type="submit" className="addf-big" data-sim-make disabled={locked || !!reason || limited || !canCreate}
           aria-busy={busy} aria-describedby={reason ? makeWhy : undefined}>{'만들기'}</button>
       </section>
   </AddModal></form>;
